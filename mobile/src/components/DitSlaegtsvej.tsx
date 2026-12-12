@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
 import type { VejTrin } from '@daa/core';
 import { Colors, DitTraeSize, NavigationSize, Radius, Space, Type } from '@/theme/tokens';
@@ -9,26 +9,34 @@ import { Body, Kicker, Mono, Serif } from './Typography';
 
 const spoergsmaal = 'Er vi i familie med …?';
 
-export function DitSlaegtsfelt({ navn, onPick }: {
+export function DitSlaegtsfelt({ navn, onPick, fraNavn, onVaelgFra }: {
   navn?: string;
+  fraNavn: string | null;
+  onVaelgFra: () => void;
   onPick: (id: string | null) => void;
 }) {
   const [aaben, setAaben] = useState(false);
   return (
-    <View style={styles.felt}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={navn ? `Er vi i familie med ${navn}?` : spoergsmaal}
-        onPress={() => setAaben(true)}
-        style={styles.feltValg}>
-        <Body size={Type.bodySm.fontSize} color={Colors.inkMuted}>{navn ? 'Er vi i familie med' : spoergsmaal}</Body>
-        {navn && <Serif size={Type.body.fontSize} style={styles.feltNavn} numberOfLines={1}>{navn}</Serif>}
+    <View>
+      <Pressable accessibilityRole="button" accessibilityLabel={fraNavn ? `Fra: ${fraNavn}. Skift` : 'Fra: vælg person'}
+        style={styles.fra} onPress={onVaelgFra}>
+        <Mono color={Colors.bordeaux}>fra {fraNavn ?? 'vælg person'} ▾</Mono>
       </Pressable>
-      {navn && (
-        <Pressable accessibilityRole="button" accessibilityLabel="Ryd valget" style={styles.ryd} onPress={() => onPick(null)}>
-          <Body size={Type.lead.fontSize} color={Colors.inkMuted}>×</Body>
+      <View style={styles.felt}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={navn ? `Er vi i familie med ${navn}?` : spoergsmaal}
+          onPress={() => setAaben(true)}
+          style={styles.feltValg}>
+          <Body size={Type.bodySm.fontSize} color={Colors.inkMuted}>{navn ? 'Er vi i familie med' : spoergsmaal}</Body>
+          {navn && <Serif size={Type.body.fontSize} style={styles.feltNavn} numberOfLines={1}>{navn}</Serif>}
         </Pressable>
-      )}
+        {navn && (
+          <Pressable accessibilityRole="button" accessibilityLabel="Ryd valget" style={styles.ryd} onPress={() => onPick(null)}>
+            <Body size={Type.lead.fontSize} color={Colors.inkMuted}>×</Body>
+          </Pressable>
+        )}
+      </View>
       <PersonPicker visible={aaben} title={spoergsmaal} onClose={() => setAaben(false)}
         onPick={(id) => { onPick(id); setAaben(false); }} />
     </View>
@@ -47,7 +55,7 @@ export function DitSlaegtsvej({ svar, trin, startEtiket }: {
     ? `Ét led er ${tvivl === 'sandsynlig' ? 'sandsynligt' : tvivl} i Aarbogen.`
     : usikre.length > 1 ? `${usikre.length} led er usikre i Aarbogen.` : null;
   return (
-    <ScrollView contentContainerStyle={styles.indhold}>
+    <View style={styles.indhold}>
       <View accessibilityLiveRegion="polite" style={styles.svar}>
         {trin.length > 1 && <Kicker color={Colors.bordeaux}>JA · {trin.length - 1} LED</Kicker>}
         <Serif size={Type.title.fontSize}>{svar}</Serif>
@@ -91,14 +99,14 @@ export function DitSlaegtsvej({ svar, trin, startEtiket }: {
           </Pressable>
         );
       })}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   felt: {
     flexDirection: 'row', alignItems: 'center', minHeight: DitTraeSize.felt,
-    marginHorizontal: Space[4], marginVertical: Space[3], borderWidth: DitTraeSize.kant,
+    marginHorizontal: Space[4], borderWidth: DitTraeSize.kant,
     borderColor: Colors.lineStrong, borderRadius: Radius.field, backgroundColor: Colors.surfaceRaised,
   },
   feltValg: {
@@ -109,7 +117,8 @@ const styles = StyleSheet.create({
   ryd: {
     minWidth: NavigationSize.pressTarget, minHeight: NavigationSize.pressTarget, justifyContent: 'center', alignItems: 'center',
   },
-  indhold: { paddingHorizontal: Space[4], paddingBottom: Space[5] },
+  fra: { minHeight: NavigationSize.pressTarget, justifyContent: 'center', alignItems: 'center', paddingHorizontal: Space[4] },
+  indhold: { paddingHorizontal: Space[4], marginTop: Space[3] },
   svar: {
     paddingVertical: DitTraeSize.feltInset, paddingHorizontal: Space[4], gap: Space[1],
     backgroundColor: Colors.surfaceSunken, borderWidth: DitTraeSize.kant, borderColor: Colors.bordeaux,

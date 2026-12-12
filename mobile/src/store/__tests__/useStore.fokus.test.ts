@@ -165,32 +165,106 @@ test('ugyldig JSON i »Senest set« → tom liste', async () => {
 describe('efter indlæsning', () => {
   beforeEach(async () => { mockLoad.mockResolvedValueOnce(svar()); await s().load(); });
 
-  test('pladsskift bevarer hvert træs linje, variant, fokus, kolonner, spor og historik', () => {
+  test('visning gemmes pr. træ', () => {
+    s().setVisning('generationer', 'dit');
+    s().aktiverTrae('slaegt');
+    expect(s().visning).toBe('familie');
+    s().aktiverTrae('dit');
+    expect(s().visning).toBe('generationer');
+  });
+
+  test('Generationer bygger sporet fra fokus', () => {
+    useStore.setState({ focusId: '3', snapPath: [] });
+    s().setVisning('generationer');
+    expect(s()).toMatchObject({ snapPath: ['1', '2', '3'], snapDepth: 2 });
+  });
+
+  test('Senest set noteres ved afgang fra Generationer, ikke ved bevægelser', () => {
+    s().setFocus('3', 'dit', { noter: false });
+    s().setVisning('generationer');
+    s().moveSnapGen(-1);
+    expect(s().focusId).toBe('2');
+    s().moveSnapGen(1);
+    s().moveSnapGen(-1); // Søskendeflokken med 4 ligger under 1.
+    s().moveSnapSib(1, { aktivt: true });
+    expect(s().focusId).toBe('4');
+    expect(s().senestSet).toEqual([]);
+    const noterSet = jest.fn(s().noterSet);
+    useStore.setState({ noterSet });
+    s().setVisning('generationer');
+    expect(noterSet).not.toHaveBeenCalled();
+    s().setVisning('familie');
+    expect(noterSet).toHaveBeenCalledTimes(1);
+    expect(s().senestSet).toEqual(['4']);
+  });
+
+  test('gaaTil i Slægtled noterer det udgående fokus', () => {
+    s().setFocus('2', 'dit', { noter: false });
+    s().setVisning('slaegtled');
+    s().gaaTil('3');
+    expect(s()).toMatchObject({ focusId: '3', visning: 'slaegtled', senestSet: ['2'] });
+  });
+
+  test('gaaTil i Familie noterer målet', () => {
+    s().gaaTil('3');
+    expect(s()).toMatchObject({ focusId: '3', visning: 'familie', senestSet: ['3'] });
+  });
+
+  test('setVisning på det inaktive træ rører ikke det aktive', () => {
+    s().setFocus('3', 'slaegt', { noter: false });
+    s().setVisning('generationer', 'slaegt');
+    expect(s()).toMatchObject({ focusId: '1', visning: 'familie', senestSet: [] });
+    expect(s().traeer.slaegt).toMatchObject({
+      focusId: '3', visning: 'generationer', snapPath: ['1', '2', '3'], snapDepth: 2,
+    });
+    s().setVisning('slaegtled', 'slaegt');
+    expect(s().traeer.slaegt).toMatchObject({ visning: 'slaegtled', anchorId: '3', senestSet: ['3'] });
+    expect(s().senestSet).toEqual([]);
+  });
+
+  test.each([null, 'ukendt'])('ugyldigt udgående fokus (%s) noteres ikke', (focusId) => {
+    useStore.setState({ focusId, visning: 'generationer' });
+    const noterSet = jest.fn(s().noterSet);
+    useStore.setState({ noterSet });
+    s().setVisning('slaegtled');
+    expect(noterSet).not.toHaveBeenCalled();
+  });
+
+  test('linjehop i Generationer noterer det udgående fokus', () => {
+    s().setFocus('4', 'dit', { noter: false });
+    s().setVisning('generationer');
+    s().pickLinje('L', '2');
+    expect(s()).toMatchObject({ focusId: '2', senestSet: ['4'] });
+    s().clearLinje();
+    expect(s()).toMatchObject({ focusId: '1', senestSet: ['2', '4'] });
+  });
+
+  test('pladsskift bevarer hvert træs linje, visning, fokus, kolonner, spor og historik', () => {
     s().pickLinje('Dit L', '2');
-    s().setVariant('B');
+    s().setVisning('slaegtled');
     s().selectAncestor(1, '1');
     s().selectDescendant(1, '3');
 
     s().aktiverTrae('slaegt');
     expect(s()).toMatchObject({
-      variant: 'A', activeLinje: null, focusId: '1', anchorId: '1', up: [], down: [],
+      visning: 'familie', activeLinje: null, focusId: '1', anchorId: '1', up: [], down: [],
       snapPath: ['1', '2', '3'], snapDepth: 0, senestSet: [],
     });
     s().pickLinje('Slægtens L', '1');
-    s().setVariant('C');
+    s().setVisning('generationer');
     s().moveSnapGen(1);
     s().moveSnapSib(1, { aktivt: true });
 
     s().aktiverTrae('dit');
     expect(s()).toMatchObject({
-      variant: 'B', activeLinje: 'Dit L', focusId: '3', anchorId: '2', up: ['1'], down: ['3'],
-      snapPath: ['1', '2', '3'], snapDepth: 1, senestSet: ['3', '1', '2'],
+      visning: 'slaegtled', activeLinje: 'Dit L', focusId: '3', anchorId: '2', up: ['1'], down: ['3'],
+      snapPath: ['1', '2', '3'], snapDepth: 1, senestSet: ['2'],
     });
     s().setFocus('2');
     s().aktiverTrae('slaegt');
     expect(s()).toMatchObject({
-      variant: 'C', activeLinje: 'Slægtens L', focusId: '4', anchorId: '1', up: [], down: [],
-      snapPath: ['1', '4'], snapDepth: 1, senestSet: ['4', '1'],
+      visning: 'generationer', activeLinje: 'Slægtens L', focusId: '4', anchorId: '1', up: [], down: [],
+      snapPath: ['1', '4'], snapDepth: 1, senestSet: ['1'],
     });
     const foer = s();
     s().aktiverTrae('slaegt');
@@ -246,11 +320,13 @@ describe('efter indlæsning', () => {
     expect(s().senestSet).toEqual(foer);
   });
 
-  test('korttryk i Spor (aktivt) noteres', () => {
+  test('korttryk i Generationer noteres ikke', () => {
     s().setFocus('1');
+    s().setVisning('generationer');
     s().moveSnapGen(1);
     s().moveSnapSib(1, { aktivt: true });
-    expect(s().senestSet[0]).toBe('4');
+    expect(s().focusId).toBe('4');
+    expect(s().senestSet).toEqual(['1']);
   });
 
   test('linjechip og »Hele slægten« noteres', () => {
@@ -314,4 +390,53 @@ test.each([
   s().aktiverTrae('dit');
   s().setFocus('s1');
   expect(await AsyncStorage.getItem('daa_trae_fokus')).toBe('3');
+});
+
+test('setDitStart ændrer ikke Dit stamtræs fokus', async () => {
+  const basis = svar();
+  mockLoad.mockResolvedValueOnce({
+    ...basis,
+    db: { persons: [P('101'), P('303')], unions: [], parentChild: [] },
+    rootId: '101',
+    focusId: '101',
+  });
+  await s().load();
+  useStore.setState({ focusId: '101', meId: '101', aktivtTrae: 'dit' });
+
+  s().setDitStart('303');
+
+  expect(s().ditStartId).toBe('303');
+  expect(selectDitFokus(s())).toBe('101');
+});
+
+
+test.each(['2', null])('et valg i eksempeltræet overlever ikke tilbagevenden til live med gemt id %s', async (gemtId) => {
+  if (gemtId) await AsyncStorage.multiSet([['daa_me_id', gemtId], ['daa_me_rolle', 'forfar']]);
+  await s().hydrateMe();
+  mockLoad.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('stadig offline'));
+  await s().load();
+  expect(s().source).toBe('seed');
+  await s().setMe('s3', 'mig');
+  s().setFocus('s1', 'dit');
+  s().gaaHjem('dit');
+  expect(s()).toMatchObject({ focusId: 's3', meId: 's3', meRolle: 'mig' });
+
+  const livePar: [string | null, string][] = [];
+  const afmeld = useStore.subscribe((state) => {
+    if (state.source === 'live' && state.status === 'ready') livePar.push([state.meId, state.meRolle]);
+  });
+  try {
+    mockLoad.mockResolvedValueOnce(svar());
+    await s().load();
+  } finally {
+    afmeld();
+  }
+
+  expect(s()).toMatchObject({
+    source: 'live', meId: gemtId, meRolle: gemtId ? 'forfar' : 'mig', focusId: gemtId ?? '1',
+  });
+  expect(livePar.length).toBeGreaterThan(0);
+  expect(livePar.every(([id, rolle]) => id === gemtId && rolle === (gemtId ? 'forfar' : 'mig'))).toBe(true);
+  expect(await AsyncStorage.getItem('daa_me_id')).toBe(gemtId);
+  expect(await AsyncStorage.getItem('daa_me_rolle')).toBe(gemtId ? 'forfar' : null);
 });
