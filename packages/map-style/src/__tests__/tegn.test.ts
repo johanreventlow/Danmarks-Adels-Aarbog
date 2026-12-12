@@ -116,6 +116,7 @@ describe('segl', () => {
 
   it('ingen flydende-komma-støj i tallene', () => {
     for (const art of SEGL_ARTER) for (const v of SEGL_VARIANTER) expect(seglSvg(art, v)).not.toMatch(/\d\.\d{3,}/);
+    for (const lag of LAG) expect(minitegnSvg(lag)).not.toMatch(/\d\.\d{3,}/);
   });
 
   it('minitegn findes for alle lag', () => {
