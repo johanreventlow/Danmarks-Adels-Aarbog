@@ -130,7 +130,7 @@ begrundelser).
 - Consumes: Task 1-2. Produces: uændrede signaturer.
 
 - [ ] **Step 1: Tests (skal fejle), efter specens overgangstabel:**
-  Hver fixture skal **bestå med fase 3-reglerne og fejle med de nye**. En forskellig detalje, der ikke er `NULL`, giver allerede konflikt i dag, så målene er en ukoblet, markeret `NULL`, hvor den gamle udfyldning ville ske.
+  Hver forventning skal **fejle med fase 3-writerne og bestå efter ændringen**: fase 3 udfylder eller accepterer, hvor de nye regler afviser eller lader stå. En forskellig detalje, der ikke er `NULL`, giver allerede konflikt i dag, så målene er en ukoblet, markeret `NULL`, hvor den gamle udfyldning ville ske.
   - Kildeform F og målform G har samme tekst. F er umarkeret med »koret«, G er ukoblet og markeret med `NULL`: sammenlægning → `PLACE_DETALJE_KONFLIKT`, og begge rækker står urørte.
   - F er markeret med »koret«, G er umarkeret med »koret«: går igennem, og G er markeret bagefter.
   - F er markeret og ukoblet med `NULL`, G er umarkeret med `NULL`, og `opslag` er ens: går igennem, og G er markeret. Er G 7b-åben, afviser målformens 7b-vagt (ren markørændring).
@@ -174,11 +174,12 @@ begrundelser).
 - Create: `tests/sql/test-steder-navneform-detalje-upgrade.sh` (mønster: `test-steder-kontekst-upgrade.sh`, base
   `7e712234`)
 - Modify: `tests/sql/test-steder-navneform-upgrade.sh`. Førbasen er stadig `a2ce435c`. Hele enkeltbloksporet fastlåses til `SELF=7e712234` med historiske DB-filer fra `git show`:
-  - deploy-udsnittet, referencen, verify-enheden, SQL-testene (historisk `test-steder-navneform.sql` i trin 2e) og DDL-fortryd i trin 1, 2 og 5;
+  - deploy-udsnittet, referencen, verify-enheden, SQL-testene og DDL-fortryd i trin 1, 2 og 5. Trin 2e kører den historiske `test-steder-navneform.sql`, som udtrækkes sammen med `tests/sql/fixtures/` fra `SELF` med bevaret relativ placering, fordi testen bruger `\ir fixtures/kalder-matrix.sql`;
   - trin 4 kører `SELF`'s fulde verify;
   - trin 3 sammenligner med en separat nutidig reference efter begge blokke.
   Konteksttestens krav om byte-lighed mellem historisk og nutidig verify-enhed kopieres ikke. Aktiveres 7b-trin 6, bruger det fase 3-enheden, kombineret uden detaljeblokken.
 - Create: `docs/runbooks/2026-12-12-steder-navneform-detalje-ddl-fortryd.sql`
+- Create: `docs/runbooks/2026-12-12-steder-navneform-detalje-foer.sql`, før-DDL-målingerne fra Task 6, Step 1, som én fil. Den kører på fase 3, og 7b-nulvagten stopper med en fejl, hvis tallet ikke er 0. Den samme fil bruges af opgraderingstesten og prod-runbooken.
 - Modify: `.github/workflows/ci.yml` (nyt opgraderingstrin efter navneform-trinnet ~816)
 
 **Interfaces:**
@@ -192,7 +193,8 @@ begrundelser).
     - Enheden `steder-navneform` er rød med den nye kolonne-/triggerkontrol.
     - Blokken køres alene med `-1`: kataloget svarer til den friske reference, enheden er grøn, og bogdetaljen er uændret med markør `false`.
     - Blokken to gange giver uændret katalog.
-    - Kvitteringen fortrydes efter blokken: den går igennem uden en senere rettelse, og efter en senere rettelse afvises den uden force.
+    - Kvitteringen fortrydes efter blokken på to kopier af samme fase 3-tilstand. Testen kontrollerer først, at kvitteringen har et efterbillede for den form, der rettes. På kopi 1 går fortryd igennem uden en senere rettelse. På kopi 2 rettes detaljen frem og tilbage til samme tekst, så rækken kun afviger ved markøren, og så afvises fortryd uden force.
+    - 7b-nulvagten (Task 5's `docs/runbooks/2026-12-12-steder-navneform-detalje-foer.sql`) er grøn på basen. På en kopi med ét syntetisk `place_navneform`-efterhash for en eksisterende række stopper den, før kolonnen tilføjes.
   - Trin 3: Hele `db-migrations.sql` køres to gange. En markeret fri detalje og en markeret `NULL` indsættes efter første kørsel. Begge kørsler er grønne, de to rækkers tekst og markør er ordret uændrede, og kataloget svarer til den friske reference.
   - Trin 4: Fuld nutidig verify (`run-db-verify-disposable.sql`).
   - Trin 5: DDL-fortryd.
@@ -212,7 +214,7 @@ begrundelser).
 - Modify: `docs/runbooks/2026-12-11-steder-fase4.md` (øverst: værktøjerne er pensioneret til nye kørsler efter
   blokken; kvitteringen fra 12/12 fortrydes stadig via `red_fortryd_change_set`)
 
-- [ ] **Step 1:** Skriv decisions-tilføjelsen og runbooken. Runbookens SQL før DDL skal kunne køre på fase 3, hvor kolonnen mangler:
+- [ ] **Step 1:** Skriv decisions-tilføjelsen og runbooken. Runbooken henviser til `…-foer.sql` fra Task 5, som skal indeholde følgende og kunne køre på fase 3, hvor kolonnen mangler:
   - antal `change_event` på `place_navneform` pr. op;
   - for begge snapshotsider (`foer` og `efter`): antal med en detalje, der er tom eller står uden for formens ordlyd (`private.stedform_norm`), som skal være 0;
   - **nulvagt for 7b-hash:** antal gemte `place_navneform`-efterhashes (sidste hash pr. batch og nøgle, schema.sql ~29100/~29300) med en eksisterende række, som skal være 0, ellers stop, fordi den nye kolonne ændrer hashen, også når den er `false`. Nulvagten prøves i opgraderingstesten med én syntetisk påvirket række;
