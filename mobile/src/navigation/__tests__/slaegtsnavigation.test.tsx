@@ -516,53 +516,33 @@ test('vejviser-pillen tæller generationer, ikke slægtled', async () => {
   expect(view.queryByText(/^[▲▼] \d+ slægtled/)).toBeNull();
 });
 
-test.each([
-  { lokale: [7, 7], gennem: null, led: '7. slægtled', navn: 'Prøvelinjen' },
-  { lokale: [7, null], gennem: null, led: '7. slægtled', navn: 'Prøvelinjen' },
-  { lokale: [1], gennem: 12, led: '1. (12.) slægtled', navn: 'Prøvelinjen' },
-  { lokale: [7, 8], gennem: null, led: null, navn: undefined },
-  { lokale: [], gennem: null, led: null, navn: 'Prøvelinjen' },
-])('Generationer viser linjenavnet og slægtleddet som årbogen ($lokale/$gennem)', async ({ lokale, gennem, led, navn }) => {
-  // Som i appen: topbjælken og linjelisten bruger den kanoniske linjenøgle; koordinaten bærer udgave + trykt kode.
-  const linje = 'slaegt:9:lineage:1:scheme:canonical';
+test('Generationer har ingen linje-/slægtledsbjælke og viser kun årstal på kortene', async () => {
   const years = '* 20. juli 1830 † 26. febr. 1837';
-  const coord = { sourceId: 'prøve', linje: 'I', lineageId: null, parentLineageId: null, gennem, kuld: null };
+  const linje = 'slaegt:9:lineage:1:scheme:canonical';
   useStore.setState({
     meId: '101',
     model: {
       ...stitrae,
-      byId: {
-        ...stitrae.byId,
-        '101': { ...stitrae.byId['101'], born: 1830, died: 1837, years },
-      },
+      byId: { ...stitrae.byId, '101': { ...stitrae.byId['101'], born: 1830, died: 1837, years } },
       lineage: {
         byPerson: { '101': [linje] },
-        navn: navn ? { [linje]: navn } : {},
-        list: [{ linje, navn: navn ?? null, count: 1, headId: '101' }],
-        kildeKode: { 'prøve:I': linje },
+        navn: { [linje]: 'Prøvelinjen' },
+        list: [{ linje, navn: 'Prøvelinjen', count: 1, headId: '101' }],
       },
     },
     genCoordsByPerson: {
-      '101': lokale.map((lokal) => ({ ...coord, lokal })),
-      '303': [{ ...coord, lokal: 6 }],
+      '101': [{ sourceId: 'prøve', linje: 'I', lineageId: null, parentLineageId: null, lokal: 7, gennem: 12, kuld: null }],
     },
   });
   const view = await vis('/dit-stamtrae');
   fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
   sporLayout(view);
 
-  // Topbjælken: linjens navn og slægtleddet; fokuspersonens navn gentages ikke (står i søgefeltet og på kortet).
-  expect(view.getByText(`${navn ?? `Linje ${linje}`}${led ? ` · ${led}` : ''}`)).toBeOnTheScreen();
+  expect(view.queryByText(/Prøvelinjen/)).toBeNull();
+  expect(view.queryByText(/slægtled/)).toBeNull();
   expect(view.queryByText(/^Gen \d/)).toBeNull();
-  expect(view.queryByText(/6\. (sl\u00e6gt)?led/)).toBeNull();
   expect(view.getByText('* 1830 † 1837')).toBeOnTheScreen();
   expect(view.queryByText(years)).toBeNull();
-  if (led) {
-    const kort = view.getByLabelText(new RegExp(`Alma Prøvesen.*${led.replace(/[.()]/g, '\\$&')}`));
-    expect(within(kort).queryByText(/\d+\. (\(\d+\.\) )?(sl\u00e6gt)?led/)).toBeNull();
-  } else {
-    expect(view.queryByText(/\d+\. (sl\u00e6gt)?led/)).toBeNull();
-  }
 });
 
 test.each([

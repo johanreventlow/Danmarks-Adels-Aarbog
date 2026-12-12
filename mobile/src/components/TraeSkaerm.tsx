@@ -20,13 +20,13 @@ import { Bundlinje } from '@/components/stamtrae/Bundlinje';
 import { RaekkePil } from '@/components/stamtrae/RaekkePil';
 import { Soegefelt } from '@/components/stamtrae/Soegefelt';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
-import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, konfTekst, kunIAeldreTekst, synligeLinjer, traeTitel, visCentrer, type FokusRelation } from '@daa/core';
+import { buildBidirectionalColumns, byggFokusRaekker, konfTekst, kunIAeldreTekst, synligeLinjer, traeTitel, visCentrer, type FokusRelation } from '@daa/core';
 import { PersonPicker } from '@/components/PersonPicker';
 import { fokusRulY, naboSoeskende } from '@/data/fokusRul';
 import { hjemForslag, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
 import { useDitSlaegtsvej } from '@/data/ditStamtrae';
-import { boernIBogensOrden, childrenOf, grenLinjer, kunAarstal, slaegtledTekst, parentsOf, sporLinje, sporRute, wayToMe, type WayStep } from '@/data/selectors';
+import { boernIBogensOrden, childrenOf, kunAarstal, parentsOf, sporRute, wayToMe, type WayStep } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
 import { selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space, Type } from '@/theme/tokens';
@@ -73,7 +73,6 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
   // Én chip pr. kanonisk linje på tværs af udgaver (6e): 1939 »IV« og 2018-20 »V« for samme linje er én chip, og en
   // teknisk nøgle er aldrig en chip. Opslaget person → linjer bruger samme nøglerum.
   const linjeList = useMemo(() => synligeLinjer(model?.lineage?.list ?? []), [model]);
-  const linjeByPerson = useMemo(() => kanoniskeLinjerPrPerson(model?.lineage), [model]);
 
   const rootId = useStore((s) => s.rootId);
   const meId = useStore(selectMeId);
@@ -173,8 +172,7 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
                 <VariantB model={model} bundpadding={insets.bottom + 90 + (bundlinjeH ?? 0)} />
               ) : visning === 'generationer' ? (
                 <View style={{ flex: 1, paddingBottom: bundlinjeH ?? 0 }}>
-                  <VariantC model={model} activeLinje={activeLinje} linjeByPerson={linjeByPerson}
-                    linjeNavn={model.lineage?.navn ?? {}} visForfar={trae === 'dit' && meRolle === 'forfar'} />
+                  <VariantC model={model} visForfar={trae === 'dit' && meRolle === 'forfar'} />
                 </View>
               ) : (
                 <VariantA key={fokusperson.id} model={model} fokusId={fokusperson.id} trae={trae}
@@ -589,17 +587,13 @@ const FRAME_NUDGE_X = 0.5; // skubber fokus-ramme en anelse mod højre (afbalanc
 const SPINE_COLOR = 'rgba(34,31,26,0.13)';
 const GAP_V = STEPY - CARD_H; // tomt lodret mellemrum under et (top-justeret) kort = rygrad-segment-højde
 
-function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
+function VariantC({ model, visForfar }: {
   model: Model;
-  activeLinje: string | null;
-  linjeByPerson: Record<string, string[]>;
-  linjeNavn: Record<string, string>;
   visForfar: boolean;
 }) {
   const router = useRouter();
   const snapPath = useStore((s) => s.snapPath);
   const snapDepth = useStore((s) => s.snapDepth);
-  const genCoordsByPerson = useStore((s) => s.genCoordsByPerson);
   const meId = useStore(selectMeId);
   const way = useMemo(
     () => (meId ? wayToMe(model, snapPath, snapDepth, meId) : undefined),
@@ -656,10 +650,6 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
   };
 
   const focusPerson = snapPath[snapDepth] ? model.byId[snapPath[snapDepth]] : null;
-  const focusCoords = genCoordsByPerson[snapPath[snapDepth]];
-  const linje = sporLinje(focusPerson ? linjeByPerson[focusPerson.id] : undefined, activeLinje,
-    grenLinjer(focusCoords, model.lineage?.kildeKode));
-  const ledMaerke = slaegtledTekst(focusCoords, linje, model.lineage?.kildeKode, model.udgaver); // topbjælken + fokuskortets label
   // Sporet går op gennem den primære forælder (faderen, når han er kendt; loaderens compareParentOrder). Den anden
   // forælder — i praksis moderen — vises i topbjælken. Står hendes egne forældre i data (sjældent: kun når hun selv
   // er født i slægten), flytter et tryk sporet over på hendes linje; ellers åbner det hendes personside.
@@ -674,12 +664,6 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
   return (
     <View style={{ flex: 1 }}>
       <View>
-        <View style={styles.snapTop} pointerEvents="none">
-          {/* Linjens navn og fokuspersonens slægtled i linjen, fx »Den grevelige linje af 1673 · 6. led«. */}
-          <Mono size={9} color={Colors.goldInk} numberOfLines={1} style={{ flexShrink: 1, letterSpacing: 9 * 0.16, textTransform: 'uppercase' }}>
-            {[linje ? linjeNavn[linje] ?? `Linje ${linje}` : null, ledMaerke].filter(Boolean).join(' · ')}
-          </Mono>
-        </View>
         {andenForaelder ? (
           <Pressable
             style={styles.snapAnden}
@@ -771,11 +755,9 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
                     const isMe = id === meId;
                     const titel = traeTitel(model, id);
                     const years = kunAarstal(p);
-                    const maerke = isSel ? ledMaerke : null;
                     const digMaerke = visForfar ? '★ DIN FORFAR' : '★ DIG';
                     return (
                       <Pressable key={id} onPress={() => tapCard(r.d, i, r.selIndex, id)}
-                        accessibilityLabel={maerke ? [isMe && digMaerke, p.name, years, titel, maerke].filter(Boolean).join(', ') : undefined}
                         style={[styles.snapCard, isMe && styles.snapCardMe, { opacity: isFocusRow ? (isSel ? 1 : 0.62) : 0.45 }]}>
                         {isMe && (
                           <Mono size={visForfar ? Type.label.fontSize : 7.5} color={Colors.bordeaux}
@@ -958,8 +940,6 @@ const styles = StyleSheet.create({
   snapFrame: { position: 'absolute', left: '50%', top: '50%', width: 166, height: 118, marginLeft: -83 + FRAME_NUDGE_X, marginTop: -59 - FRAME_NUDGE, borderWidth: 1.5, borderColor: Colors.bordeaux, borderRadius: 18 },
     // Den anden forælder (i praksis moderen) under topbjælken; samme tætte baggrund, så kortene ikke skinner igennem.
   snapAnden: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: NavigationSize.pressTarget, paddingHorizontal: 16,
-    backgroundColor: Colors.surfaceGround, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint },
-  snapTop: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 9, paddingBottom: 9,
     backgroundColor: Colors.surfaceGround, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint },
   snapHint: { position: 'absolute', bottom: 10, left: 0, right: 0, textAlign: 'center', letterSpacing: 8 * 0.08, textTransform: 'uppercase' },
 });
