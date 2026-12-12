@@ -16,6 +16,8 @@
 #   A2  generalprøvens facit (generer.py --facit/--facit-sql) mod en kopi med forskudte sekvenser og en anden fysisk
 #       rækkefølge af en kildes fakta: sammenligningstilstand, bevis med tilstand=sammenlign; kontrol af, at faktahændelsernes
 #       seq-rækkefølge faktisk er en anden end i A1 (ellers er scenariet ugyldigt);
+#   A3  sammenligning med extra_float_digits = 0 og en anden TimeZone i sessionen (prods server har 0/UTC): samme bevis,
+#       fordi blokken selv låser indstillingerne, og snapshots har koordinaterne uafkortet (#699);
 #   A-kaede  hver afgørelse fortrydes for sig (senest udførte først) -> domænet lig før-kopien;
 #   A-afvigelse  en række i en afgørelses omfang ændres efter kørslen -> dens fortrydelse stopper med EFTER: fortryd;
 #   B   et faktum flyttet ind på en kilde efter foer.json -> STEDER_FASE4_FOERBILLEDE, intet ændret;
@@ -176,6 +178,20 @@ ORDEN_A2=$(fakta_orden "${name}_a2")
   || fail "A2: scenariet er ugyldigt, faktahændelsernes rækkefølge er den samme som i A1 ($ORDEN_A1 / $ORDEN_A2)"
 [ "$(dom "${name}_a2")" != "$FOER_DOM" ] || fail "A2: blokken ændrede intet"
 ok+=(A2)
+
+# --- A3: sammenligning under prods sessionsindstillinger (#699) --------------------------------------------------------
+# Facit er skrevet i A1 med serverens standard (extra_float_digits = 1, lokal tid); prod har extra_float_digits = 0 og
+# TimeZone = UTC. Fixturens koordinater har 16 cifre, så to_jsonb af dem skrives forskelligt med 0 og 1. Blokken låser
+# selv begge indstillinger (extra_float_digits = 1, TimeZone = UTC), så facit er ens uanset sessionen.
+ny "${name}_a3"
+r=$(koer "${name}_a3" -1 -c "SET extra_float_digits = 0" -c "SET TimeZone = 'Pacific/Chatham'" -f "$FACITSQL" -f "$BLOK") \
+  || { echo "$r" >&2; fail "A3: blokken under prods sessionsindstillinger fejlede (facit afhænger af sessionen)"; }
+har "$(tail -1 <<<"$r")" "$BEVIS_SAML" "A3: bevislinjen (sammenlign) mangler eller har forkerte tal"
+# Snapshots har fixturens 16-cifrede koordinater uafkortet (med extra_float_digits = 0 ville de have 15 cifre, og fortryd
+# ville afrunde koordinaten).
+[ "$(a "${name}_a3" "SELECT count(*) FROM public.change_event WHERE tabel = 'place'
+      AND '56.29876543210987' IN (foer->>'lat', efter->>'lat')")" -ge 1 ] || fail "A3: koordinaten er afkortet i snapshottet"
+ok+=(A3)
 
 # --- A-fortryd: hele kørslen fortrydes fra kvitteringen; domænet er lig før-kopien --------------------------------------
 fort() { python3 -I tools/steder-fase4/fortryd.py "$KVIT" "$priv/ud/plan.json" "$tmp/foer.json" "$@"; }

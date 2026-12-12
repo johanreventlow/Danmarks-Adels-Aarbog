@@ -96,6 +96,12 @@ python3 -I tools/steder-fase4/generer.py --facit-sql ~/.private/steder-fase4/ud-
 Prod køres derefter i *sammenligningstilstand* (facit.sql og blokken i samme transaktion, uden flaget): giver writerne i
 prod noget andet end i generalprøven, stopper blokken med `STEDER_FASE4_EFTER: kald <nr> facit`.
 
+Facit afhænger af sessionsindstillingerne `extra_float_digits` og `TimeZone`: koordinater skrives som tal i
+`change_event`-snapshots, og antallet af cifre følger `extra_float_digits`. Prods server har 0 og UTC, en lokal Postgres
+typisk 1 og lokal tid. Blokken sætter selv `SET LOCAL extra_float_digits = 1` (korteste eksakte tal, så fortryd ikke
+afrunder koordinater) og `SET LOCAL TimeZone = 'UTC'` (#699), så generalprøve og prod giver samme facit uden noget fra
+operatøren. Kørslen 12/12 (§94) var genereret før denne rettelse og blev kørt med prods værdier sat på kopien.
+
 ### 4. Fortryd-prøve på kopien (hele kørslen)
 
 Generalprøvens udskrift indeholder kvitteringerne og beviset. `fortryd.py` kræver, at filen har præcis **én** `STEDER_FASE4_BEVIS`-linje
