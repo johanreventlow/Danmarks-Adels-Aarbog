@@ -466,6 +466,9 @@ Revision 4 (12/12) fastlægger arket oven på koden fra trin 1-3 efter Codex' sp
   - Søgefeltets »Gå til person« og hjem bruges fra træet efter luk, ikke inde i arket.
 - **Åbning:**
   - Slægtskab i bundlinjen åbner arket. Knappen kan først bruges, når modellen er klar.
+  - *(rev. 5, projektejeren 13/12)* Tror appen, at arket allerede er åbent, når knappen trykkes (iOS kan i sjældne
+    tilfælde droppe et ark, der vises, mens profilen glider væk), lukker knappen tilstanden og åbner arket igen i
+    næste frame. Knappen kan aldrig blive død.
   - Profilens »Slægtskab« med registreret identitet lukker profilen (`dismissTo`, som i dag) og åbner arket over Dit
     stamtræ med profilen som Til. Uden registreret identitet åbner profilknappen fortsat `/slaegtskab?a=<id>`
     (forskersammenligningen), uændret.
@@ -473,13 +476,19 @@ Revision 4 (12/12) fastlægger arket oven på koden fra trin 1-3 efter Codex' sp
 - **Arkets titel** er »Slægtskab«. Spørgsmålet »Er vi i familie?« står som indledning. *Claudes valg.*
 - **Fra og Til** står øverst, hver med sin »Skift«, som læses op med navn.
   - Fra er forudfyldt med dig. *(rev. 2)* Fra vises kun her.
+  - *(rev. 5)* Fra og Til er felter med etiketten (FRA/TIL) over navnet og »Skift« til højre. Til har desuden »Ryd
+    valget« som et ×-felt yderst til højre (som feltet før trin 4), ikke som egen linje.
   - »Skift« viser søgevælgeren inde i samme ark. »Annullér« vender tilbage til arket med fokus på det felt, der blev
     skiftet. Et tryk på et søgeresultat virker, mens tastaturet er oppe.
-  - Til har »Ryd valget«, som i dag.
+  - *(rev. 5)* Både Fra og Til viser samme genveje over søgningen, mens feltet er tomt (★ Mig/Min forfar, stamfaderen,
+    senest set og linjerne).
 - **Svaret** står i ord. Rækkefølgen er den, koden har i dag: før valg → samme person → blodsforbindelse → ægteskab →
   »Ingen blodsforbindelse i Aarbogen«.
   - Samme person bruger Fra-etikettens selvtekst, som i dag (»Det er dig selv« / »Det er din forfar« / »Det er startpersonen«), og har ingen trin.
   - Ægteskab omfatter både egen ægtefælle og Til gift med en blodslægtning.
+  - *(rev. 5, projektejeren 13/12)* Ægteskab viser også vejen: fra Fra ad den første blodsvej til blodslægtningen,
+    derefter Til som sidste trin, mærket »Ægtefælle til <navn>« med en rude i stedet for en prik. Er Til Fras egen
+    ægtefælle, er vejen to trin. Ægteskabssvaret har ingen »JA · N LED«-kicker. Trinene kan trykkes som de andre.
   - Blodsforbindelse viser den første vej, som i dag, med forbeholdet på det konkrete led.
   - Et ændret svar læses op én gang.
 - **Vejen:** Trinene viser led og årstal og er links til profiler.
@@ -493,7 +502,9 @@ Revision 4 (12/12) fastlægger arket oven på koden fra trin 1-3 efter Codex' sp
   - Profilens »Vis i stamtræ« afslutter den midlertidige tilstand: arket genåbnes ikke, Fra og Til bevares til næste
     gang, og Familie vises ved profilpersonen, også uden identitet.
 - **Rulning:** Arket kan rulle, så knapperne aldrig dækker vejen, også ved største tekst og med tastaturet oppe. »Luk«
-  er altid synlig.
+  er altid synlig. *(rev. 5, projektejeren 13/12)* »Luk« står øverst til højre i arkets faste titellinje sammen med
+  titlen, som i appens øvrige ark; den ruller ikke med. Arkets indhold har én venstrekant (16 pt); svarkortet og
+  vejens trin flugter med felterne.
 - **Åben og lukket** *(rev. 2)*: Beregneren har sin egen tilstand (`ditSammenlignAaben`), adskilt fra Til. Manuel
   genåbning beholder Fra og Til.
 - **Handlinger:**
