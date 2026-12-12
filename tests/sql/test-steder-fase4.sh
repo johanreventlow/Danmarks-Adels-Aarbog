@@ -428,6 +428,9 @@ mkdir -p "$PREPO/tools"
 cp -R tools/steder-fase4 "$PREPO/tools/steder-fase4"
 rm -rf "$PREPO/tools/steder-fase4/__pycache__"
 printf '__pycache__/\n' > "$PREPO/.gitignore"
+# Et nedarvet GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE (fx fra en lokal CI-runner) ville sende init/add/commit ind i det
+# rigtige repo i stedet for $PREPO; ryd dem, så prøverepoet altid er sit eget.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 git -C "$PREPO" init -q
 git -C "$PREPO" add -A
 git -C "$PREPO" -c user.name=t -c user.email=t@example.invalid commit -q -m t
