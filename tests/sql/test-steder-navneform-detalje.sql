@@ -1,6 +1,6 @@
 \set ON_ERROR_STOP on
 
--- Steder (#602): markøren for redaktørens detalje, ordlydsreglen, verify og stedwriterne.
+-- Steder (#602): markøren for redaktørens detalje, ordlydsreglen, verify, stedwriterne og fortryd.
 -- Kør fra repo-roden efter schema.sql og db-rls.sql. Eksempeldata er opdigtede.
 BEGIN;
 
@@ -139,7 +139,8 @@ $f$;
 
 -- Et afvist klientkald ruller både rolle, uid og eventuelle skrivninger tilbage i undertransaktionen.
 CREATE FUNCTION pg_temp.snd_klient_afvist(p_navn text, p_sql text, p_state text, p_kode text,
-                                         p_kalder text DEFAULT 'redaktion', p_hint_moenster text DEFAULT NULL)
+                                         p_kalder text DEFAULT 'redaktion', p_hint_moenster text DEFAULT NULL,
+                                         p_besked text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql AS $f$
 DECLARE v_state text; v_msg text; v_hint text;
 BEGIN
@@ -154,8 +155,9 @@ BEGIN
     GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_hint = PG_EXCEPTION_HINT;
   END;
   IF v_state IS DISTINCT FROM p_state
-     OR (p_kode IS NOT NULL AND split_part(v_msg, ':', 1) IS DISTINCT FROM p_kode) THEN
-    RAISE EXCEPTION 'FEJL: % gav % / %, ventede % / %', p_navn, v_state, v_msg, p_state, p_kode;
+     OR (p_kode IS NOT NULL AND split_part(v_msg, ':', 1) IS DISTINCT FROM p_kode)
+     OR (p_besked IS NOT NULL AND v_msg IS DISTINCT FROM p_besked) THEN
+    RAISE EXCEPTION 'FEJL: % gav % / %, ventede % / %', p_navn, v_state, v_msg, p_state, coalesce(p_besked, p_kode);
   END IF;
   IF p_hint_moenster IS NOT NULL AND coalesce(v_hint, '') !~* p_hint_moenster THEN
     RAISE EXCEPTION 'FEJL: % gav hint %, ventede mønster %', p_navn, v_hint, p_hint_moenster;
@@ -329,6 +331,9 @@ DECLARE
 BEGIN
   FOR v_test IN SELECT * FROM (VALUES
     ('markeret NULL på målet', 'koret', false, NULL, true, false, '23505', 'PLACE_DETALJE_KONFLIKT'),
+    ('markeret NULL på kilden', NULL, true, 'koret', false, false, '23505', 'PLACE_DETALJE_KONFLIKT'),
+    ('markeret detalje på målet og umarkeret NULL på kilden', NULL, false, 'koret', true, false, '23505', 'PLACE_DETALJE_KONFLIKT'),
+    ('forskellige detaljer, én markeret', 'nordre kor', true, 'koret', false, false, '23505', 'PLACE_DETALJE_KONFLIKT'),
     ('ens detaljer', 'koret', true, 'koret', false, false, NULL, NULL),
     ('ens NULL', NULL, true, NULL, false, false, NULL, NULL),
     ('ens NULL, 7b-åben målform', NULL, true, NULL, false, true, '55000', 'PLACE_7B_LAAST'),
@@ -338,7 +343,7 @@ BEGIN
     INSERT INTO public.place(navn, type) VALUES ('Sammenfaldets Kildekirke', 'kirke') RETURNING id INTO v_fra;
     INSERT INTO public.place(navn, type) VALUES ('Sammenfaldets Målkirke', 'kirke') RETURNING id INTO v_til;
     -- Også den markerede detalje passer i ordlyden, så den gamle trigger ville tillade udfyldningen.
-    v_navneform := CASE WHEN v_test.f_detalje = 'nordre kor' THEN 'nordre kor i Prøvevig Kirke'
+    v_navneform := CASE WHEN v_test.f_detalje = 'nordre kor' THEN 'nordre kor ved koret i Prøvevig Kirke'
                        ELSE 'koret i Prøvevig Kirke' END;
     INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, detalje_redaktion)
     VALUES (v_fra, v_navneform, v_test.f_detalje, 'import', v_test.f_markoer) RETURNING id INTO v_f;
@@ -360,8 +365,12 @@ BEGIN
     SELECT to_jsonb(n) INTO v_g_foer FROM public.place_navneform n WHERE n.id = v_g;
     v_kald := format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_fra, v_til);
     IF v_test.fejlkode IS NOT NULL THEN
-      v_hint_moenster := CASE WHEN v_test.f_detalje = 'nordre kor' THEN
-        format('fortryd.*navneform %s([^0-9]|$).*eller.*læg ikke.*former.*sammen', v_f) END;
+      v_hint_moenster := CASE v_test.navn
+        WHEN 'rettet detalje og umarkeret NULL' THEN
+          format('fortryd.*navneform %s([^0-9]|$).*eller.*læg ikke.*former.*sammen', v_f)
+        WHEN 'forskellige detaljer, én markeret' THEN
+          format('^Ret detaljen på navneform %s, så formerne har samme detalje[.]$', v_f)
+      END;
       PERFORM pg_temp.snd_klient_afvist(v_test.navn, v_kald, v_test.fejlkode, v_test.fejlbesked,
                                        p_hint_moenster => v_hint_moenster);
       IF (SELECT to_jsonb(n) FROM public.place_navneform n WHERE n.id = v_f) IS DISTINCT FROM v_f_foer
@@ -487,6 +496,294 @@ BEGIN
   SET CONSTRAINTS ALL DEFERRED;
 END
 $tilbage_til_bogens_tekst$;
+
+CREATE FUNCTION pg_temp.snd_divergens(p_navn text, p_saet bigint, p_tabel text, p_pk jsonb,
+                                     p_force boolean DEFAULT false)
+RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM pg_temp.snd_klient_afvist(p_navn,
+    format('SELECT public.red_fortryd_change_set(%s, p_force => %L)', p_saet, p_force), 'P0001', 'FEJL',
+    p_besked => format('FEJL: nyere ændring rører %s/%s — afvist (brug force)', p_tabel, p_pk));
+END
+$f$;
+
+-- Fortryd logger ingen inverse hændelser. Tæl de faktiske UPDATE-skrivninger i stedet.
+CREATE TEMP TABLE snd_undo_opdatering (id bigint, detalje text, detalje_redaktion boolean) ON COMMIT DROP;
+CREATE FUNCTION pg_temp.snd_log_undo_opdatering() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN
+  INSERT INTO pg_temp.snd_undo_opdatering VALUES (NEW.id, NEW.detalje, NEW.detalje_redaktion);
+  RETURN NULL;
+END
+$f$;
+CREATE TRIGGER snd_log_undo_opdatering AFTER UPDATE ON public.place_navneform
+  FOR EACH ROW EXECUTE FUNCTION pg_temp.snd_log_undo_opdatering();
+
+CREATE FUNCTION pg_temp.snd_en_opdatering(p_id bigint, p_detalje text, p_markoer boolean)
+RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_skrivninger jsonb;
+BEGIN
+  SELECT jsonb_agg(jsonb_build_array(o.detalje, o.detalje_redaktion)) INTO v_skrivninger
+    FROM pg_temp.snd_undo_opdatering o WHERE o.id = p_id;
+  IF v_skrivninger IS DISTINCT FROM jsonb_build_array(jsonb_build_array(p_detalje, p_markoer)) THEN
+    RAISE EXCEPTION 'FEJL: fortryd skrev % for navneform %, ventede én UPDATE til (%, %)',
+      v_skrivninger, p_id, p_detalje, p_markoer;
+  END IF;
+END
+$f$;
+
+DO $fortryd_rettelse_og_fjernelse$
+DECLARE v_sted bigint; v_form bigint; v_rettelse bigint; v_fjernelse bigint;
+BEGIN
+  PERFORM set_config('app.change_set_id', '', true);
+  INSERT INTO public.place(navn, type) VALUES ('Fortrydelsesprøvens Kirke', 'kirke') RETURNING id INTO v_sted;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse)
+  VALUES (v_sted, 'koret i Fortrydelsesprøvens Kirke', 'koret', 'import') RETURNING id INTO v_form;
+  PERFORM pg_temp.snd_ret(v_form, 'nordre kor');
+  v_rettelse := current_setting('app.change_set_id')::bigint;
+  PERFORM pg_temp.snd_ret(v_form, NULL);
+  v_fjernelse := current_setting('app.change_set_id')::bigint;
+
+  DELETE FROM pg_temp.snd_undo_opdatering WHERE id = v_form;
+  PERFORM pg_temp.snd_kald(format('SELECT public.red_fortryd_change_set(%s)', v_fjernelse));
+  PERFORM pg_temp.snd_en_opdatering(v_form, 'nordre kor', true);
+  IF NOT EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_form AND detalje = 'nordre kor' AND detalje_redaktion) THEN
+    RAISE EXCEPTION 'FEJL: fortryd af fjernelse genskabte ikke den markerede fritekst';
+  END IF;
+
+  DELETE FROM pg_temp.snd_undo_opdatering WHERE id = v_form;
+  PERFORM pg_temp.snd_kald(format('SELECT public.red_fortryd_change_set(%s)', v_rettelse));
+  PERFORM pg_temp.snd_en_opdatering(v_form, 'koret', false);
+  IF NOT EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_form AND detalje = 'koret' AND NOT detalje_redaktion) THEN
+    RAISE EXCEPTION 'FEJL: fortryd af rettelse genskabte ikke bogens umarkerede detalje';
+  END IF;
+END
+$fortryd_rettelse_og_fjernelse$;
+
+DO $fortryd_gamle_snapshots$
+DECLARE
+  v_test record; v_sted bigint; v_form bigint; v_saet bigint; v_pk jsonb; v_event public.change_event;
+  v_foer jsonb; v_markeret jsonb; v_efter_detalje text;
+BEGIN
+  FOR v_test IN SELECT * FROM (VALUES
+    ('INSERT', false), ('INSERT', true), ('UPDATE', false), ('UPDATE', true), ('DELETE', false)
+  ) t(op, markeret_null) LOOP
+    PERFORM set_config('app.change_set_id', '', true);
+    INSERT INTO public.place(navn, type) VALUES ('Arkivprøvens Kirke', 'kirke') RETURNING id INTO v_sted;
+    v_efter_detalje := CASE WHEN NOT v_test.markeret_null THEN 'koret' END;
+    IF v_test.op <> 'INSERT' THEN
+      INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse)
+      VALUES (v_sted, 'koret ved tårnet i Arkivprøvens Kirke', 'tårnet', 'import') RETURNING id INTO v_form;
+      SELECT to_jsonb(n) INTO STRICT v_foer FROM public.place_navneform n WHERE n.id = v_form;
+    END IF;
+
+    v_saet := public.begin_change_set('steder', 'Prøve af et gammelt snapshot', 'place', v_sted);
+    CASE v_test.op
+      WHEN 'INSERT' THEN
+        INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse)
+        VALUES (v_sted, 'koret ved tårnet i Arkivprøvens Kirke', v_efter_detalje, 'import') RETURNING id INTO v_form;
+      WHEN 'UPDATE' THEN
+        UPDATE public.place_navneform SET detalje = v_efter_detalje WHERE id = v_form;
+      WHEN 'DELETE' THEN
+        DELETE FROM public.place_navneform WHERE id = v_form;
+    END CASE;
+    PERFORM set_config('app.change_set_id', '', true);
+
+    -- Testbasens ejer fjerner kun den nye nøgle i den valgte hændelse. SQL-NULL bevares.
+    v_pk := jsonb_build_object('id', v_form);
+    UPDATE public.change_event SET foer = foer - 'detalje_redaktion', efter = efter - 'detalje_redaktion'
+     WHERE change_set_id = v_saet AND tabel = 'place_navneform' AND row_pk = v_pk AND op = v_test.op
+     RETURNING * INTO STRICT v_event;
+    IF (v_event.foer IS NULL) IS DISTINCT FROM (v_test.op = 'INSERT')
+       OR (v_event.efter IS NULL) IS DISTINCT FROM (v_test.op = 'DELETE')
+       OR v_event.foer ? 'detalje_redaktion' OR v_event.efter ? 'detalje_redaktion' THEN
+      RAISE EXCEPTION 'FEJL: forkert gammelt snapshot for %', v_test.op;
+    END IF;
+
+    IF v_test.op = 'DELETE' THEN
+      IF EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_form) THEN
+        RAISE EXCEPTION 'FEJL: DELETE-fixturens række findes stadig';
+      END IF;
+      PERFORM pg_temp.snd_kald(format('SELECT public.red_fortryd_change_set(%s)', v_saet));
+    ELSE
+      IF v_test.markeret_null THEN
+        -- En detalje skal være til stede, før redaktøren kan fjerne den.
+        UPDATE public.place_navneform SET detalje = 'koret' WHERE id = v_form;
+        PERFORM pg_temp.snd_ret(v_form, NULL);
+      ELSE
+        PERFORM pg_temp.snd_ret(v_form, 'nordre kor');
+        PERFORM pg_temp.snd_ret(v_form, 'koret');
+      END IF;
+      SELECT to_jsonb(n) INTO STRICT v_markeret FROM public.place_navneform n WHERE n.id = v_form;
+      IF v_markeret - 'detalje_redaktion' IS DISTINCT FROM v_event.efter
+         OR v_markeret->'detalje_redaktion' IS DISTINCT FROM 'true'::jsonb THEN
+        RAISE EXCEPTION 'FEJL: fixturen for gammelt % adskiller sig på andet end markøren', v_test.op;
+      END IF;
+      PERFORM pg_temp.snd_divergens(format('gammelt %s, markeret NULL=%s', v_test.op, v_test.markeret_null),
+        v_saet, 'place_navneform', v_pk);
+      IF (SELECT to_jsonb(n) FROM public.place_navneform n WHERE n.id = v_form) IS DISTINCT FROM v_markeret
+         OR EXISTS (SELECT 1 FROM public.change_set WHERE reverterer_id = v_saet) THEN
+        RAISE EXCEPTION 'FEJL: afvist fortryd af gammelt % skrev noget', v_test.op;
+      END IF;
+      DELETE FROM pg_temp.snd_undo_opdatering WHERE id = v_form;
+      PERFORM pg_temp.snd_kald(format('SELECT public.red_fortryd_change_set(%s, true)', v_saet));
+      IF v_test.op = 'UPDATE' THEN
+        PERFORM pg_temp.snd_en_opdatering(v_form, 'tårnet', false);
+      END IF;
+    END IF;
+    IF v_test.op = 'INSERT' THEN
+      IF EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_form) THEN
+        RAISE EXCEPTION 'FEJL: tvungen fortryd af gammelt INSERT slettede ikke rækken';
+      END IF;
+    ELSIF (SELECT to_jsonb(n) FROM public.place_navneform n WHERE n.id = v_form) IS DISTINCT FROM v_foer THEN
+      RAISE EXCEPTION 'FEJL: fortryd af gammelt % genskabte ikke bogens række med markør false', v_test.op;
+    END IF;
+  END LOOP;
+END
+$fortryd_gamle_snapshots$;
+
+DO $fortryd_sammenlaegning$
+DECLARE
+  v_genoptaget boolean; v_fra bigint; v_til bigint; v_f bigint; v_g bigint; v_pk jsonb;
+  v_sammen bigint; v_rettelser bigint; v_markering public.change_event; v_foer jsonb; v_efter jsonb; v_svar jsonb;
+BEGIN
+  FOREACH v_genoptaget IN ARRAY ARRAY[false, true] LOOP
+    PERFORM set_config('app.change_set_id', '', true);
+    INSERT INTO public.place(navn, type) VALUES ('Historikprøvens Kildekirke', 'kirke') RETURNING id INTO v_fra;
+    INSERT INTO public.place(navn, type) VALUES ('Historikprøvens Målkirke', 'kirke') RETURNING id INTO v_til;
+    -- To flytninger før markeringen gør sammenlægningens seq højere end begge rettelsers.
+    INSERT INTO public.place_navneform(place_id, navneform, oprindelse)
+    VALUES (v_fra, 'Kildekirkens tårn', 'import'), (v_fra, 'Kildekirkens våbenhus', 'import');
+    INSERT INTO public.place_navneform(place_id, navneform, detalje, detalje_redaktion, oprindelse, opslag)
+    VALUES (v_fra, 'koret i Historikprøvens Kirke', 'koret', true, 'import', false) RETURNING id INTO v_f;
+    INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse)
+    VALUES (v_til, 'koret i Historikprøvens Kirke', 'koret', 'import') RETURNING id INTO v_g;
+    SELECT to_jsonb(n) INTO STRICT v_foer FROM public.place_navneform n WHERE n.id = v_g;
+    v_pk := jsonb_build_object('id', v_g);
+
+    IF v_genoptaget THEN
+      v_rettelser := public.begin_change_set('steder', 'Genoptaget detaljeprøve', 'place', v_til);
+    END IF;
+    PERFORM pg_temp.snd_kald(format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_fra, v_til));
+    SELECT * INTO STRICT v_markering FROM public.change_event
+     WHERE tabel = 'place_navneform' AND row_pk = v_pk AND op = 'UPDATE'
+       AND foer @> '{"detalje_redaktion":false}'::jsonb AND efter @> '{"detalje_redaktion":true}'::jsonb;
+    v_sammen := v_markering.change_set_id;
+    SELECT to_jsonb(n) INTO STRICT v_efter FROM public.place_navneform n WHERE n.id = v_g;
+
+    IF NOT v_genoptaget THEN
+      v_rettelser := public.begin_change_set('steder', 'Ny detaljeprøve', 'place', v_til);
+    END IF;
+    PERFORM set_config('app.change_set_id', v_rettelser::text, true);
+    PERFORM set_config('app.change_seq', '0', true);
+    PERFORM pg_temp.snd_ret(v_g, 'nordre kor', false);
+    PERFORM pg_temp.snd_ret(v_g, 'koret', false);
+    IF (SELECT to_jsonb(n) FROM public.place_navneform n WHERE n.id = v_g) IS DISTINCT FROM v_efter
+       OR (SELECT count(*) FROM public.change_event
+            WHERE change_set_id = v_rettelser AND tabel = 'place_navneform' AND row_pk = v_pk
+              AND id > (SELECT max(id) FROM public.change_event
+                         WHERE change_set_id = v_sammen AND tabel = 'place_navneform' AND row_pk = v_pk)
+              AND seq < v_markering.seq) <> 2
+       OR (v_rettelser < v_sammen) IS DISTINCT FROM v_genoptaget THEN
+      RAISE EXCEPTION 'FEJL: rettelsernes sluttilstand eller id/seq-orden er forkert (genoptaget=%)', v_genoptaget;
+    END IF;
+
+    PERFORM pg_temp.snd_divergens(format('sammenlægning efter nyere rettelser, genoptaget=%s', v_genoptaget),
+      v_sammen, 'place_navneform', v_pk);
+    IF (SELECT to_jsonb(n) FROM public.place_navneform n WHERE n.id = v_g) IS DISTINCT FROM v_efter
+       OR EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_f)
+       OR EXISTS (SELECT 1 FROM public.change_set WHERE reverterer_id = v_sammen) THEN
+      RAISE EXCEPTION 'FEJL: afvist fortryd af sammenlægning skrev noget';
+    END IF;
+    IF v_genoptaget THEN
+      PERFORM pg_temp.snd_kald(format('SELECT public.red_fortryd_change_set(%s)', v_rettelser));
+      v_svar := pg_temp.snd_kald(format('SELECT public.red_fortryd_change_set(%s)', v_sammen));
+    ELSE
+      v_svar := pg_temp.snd_kald(format('SELECT public.red_fortryd_change_set(%s, true)', v_sammen));
+    END IF;
+    IF (SELECT to_jsonb(n) FROM public.place_navneform n WHERE n.id = v_g) IS DISTINCT FROM v_foer
+       OR NOT EXISTS (SELECT 1 FROM public.place_navneform
+                       WHERE id = v_f AND place_id = v_fra AND detalje = 'koret' AND detalje_redaktion)
+       OR (v_svar->>'divergenser')::int IS DISTINCT FROM (CASE WHEN v_genoptaget THEN 0 ELSE 1 END) THEN
+      RAISE EXCEPTION 'FEJL: fortryd genskabte ikke formerne med forventet antal divergenser: %', v_svar;
+    END IF;
+    SET CONSTRAINTS ALL IMMEDIATE;
+    SET CONSTRAINTS ALL DEFERRED;
+  END LOOP;
+END
+$fortryd_sammenlaegning$;
+
+DO $fortryd_null_force$
+DECLARE
+  v_sted bigint; v_form bigint; v_person bigint; v_fact bigint; v_formsaet bigint; v_factsaet bigint;
+  v_force boolean; v_form_foer jsonb; v_fact_foer jsonb; v_kobling_foer jsonb;
+BEGIN
+  PERFORM set_config('app.change_set_id', '', true);
+  INSERT INTO public.place(navn, type) VALUES ('Kaskadeprøvens Kirke', 'kirke') RETURNING id INTO v_sted;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Agnes Kaskadeprøve', false) RETURNING id INTO v_person;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse)
+  VALUES (v_sted, 'koret i Kaskadeprøvens Kirke', 'koret', 'import') RETURNING id INTO v_form;
+  -- Markøren er allerede true i før-snapshottet. Her skal den almindelige rækkeafvigelse udløse fejlen.
+  PERFORM pg_temp.snd_ret(v_form, 'vestre kor');
+  PERFORM pg_temp.snd_ret(v_form, 'nordre kor');
+  v_formsaet := current_setting('app.change_set_id')::bigint;
+  PERFORM pg_temp.snd_ret(v_form, 'søndre kor');
+
+  PERFORM set_config('app.change_set_id', '', true);
+  v_factsaet := public.begin_change_set('steder', 'Faktum før koblingen', 'place', v_sted);
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id)
+  VALUES ('person', v_person, 'dåb', v_sted) RETURNING id INTO v_fact;
+  PERFORM pg_temp.snd_kald(format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, %L)',
+    v_fact, v_sted, 'koret i Kaskadeprøvens Kirke'));
+  SET CONSTRAINTS ALL IMMEDIATE;
+  SET CONSTRAINTS ALL DEFERRED;
+
+  SELECT to_jsonb(n) INTO STRICT v_form_foer FROM public.place_navneform n WHERE n.id = v_form;
+  SELECT to_jsonb(f) INTO STRICT v_fact_foer FROM public.fact f WHERE f.id = v_fact;
+  SELECT to_jsonb(s) INTO STRICT v_kobling_foer FROM public.fact_stedform s WHERE s.fact_id = v_fact;
+  FOREACH v_force IN ARRAY ARRAY[false, NULL::boolean] LOOP
+    PERFORM pg_temp.snd_divergens('almindelig rækkedivergens', v_formsaet, 'place_navneform',
+      jsonb_build_object('id', v_form), v_force);
+    PERFORM pg_temp.snd_divergens('nyere faktakobling', v_factsaet, 'fact_stedform',
+      jsonb_build_object('fact_id', v_fact), v_force);
+    IF (SELECT to_jsonb(n) FROM public.place_navneform n WHERE n.id = v_form) IS DISTINCT FROM v_form_foer
+       OR (SELECT to_jsonb(f) FROM public.fact f WHERE f.id = v_fact) IS DISTINCT FROM v_fact_foer
+       OR (SELECT to_jsonb(s) FROM public.fact_stedform s WHERE s.fact_id = v_fact) IS DISTINCT FROM v_kobling_foer
+       OR EXISTS (SELECT 1 FROM public.change_set WHERE reverterer_id IN (v_formsaet, v_factsaet)) THEN
+      RAISE EXCEPTION 'FEJL: afvist fortryd med force=% skrev noget', v_force;
+    END IF;
+  END LOOP;
+END
+$fortryd_null_force$;
+
+-- Mål det faktiske forscan via generationen, som kun forscan øger under inverserne her.
+DO $fortryd_identitetsforscan$
+DECLARE v_test record; v_a bigint; v_b bigint; v_relation bigint; v_saet bigint; v_generation bigint;
+BEGIN
+  FOR v_test IN SELECT * FROM (VALUES
+    (false, false, 0), (false, NULL::boolean, 0), (false, true, 1), (true, false, 1), (true, NULL::boolean, 1)
+  ) t(identitet, force, generationer) LOOP
+    PERFORM set_config('app.change_set_id', '', true);
+    INSERT INTO public.person(visning_navn, levende) VALUES ('Ada Forscan', false) RETURNING id INTO v_a;
+    INSERT INTO public.person(visning_navn, levende) VALUES ('Alma Forscan', false) RETURNING id INTO v_b;
+    IF v_test.identitet THEN
+      v_relation := (pg_temp.snd_kald(format('SELECT to_jsonb(public.red_samme_som(%s, %s))', v_a, v_b)) #>> '{}')::bigint;
+      SELECT change_set_id INTO STRICT v_saet FROM public.change_event
+       WHERE tabel = 'relation' AND row_pk = jsonb_build_object('id', v_relation) AND op = 'INSERT';
+    ELSE
+      v_saet := public.begin_change_set('relation', 'Almindelig relation i forscanprøve');
+      INSERT INTO public.relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle)
+      VALUES ('person', v_a, 'person', v_b, 'bekendt_med') RETURNING id INTO v_relation;
+    END IF;
+    SELECT generation INTO STRICT v_generation FROM private.identity_mutation_generation WHERE singleton;
+    PERFORM pg_temp.snd_kald(format('SELECT public.red_fortryd_change_set(%s, p_force => %L)', v_saet, v_test.force));
+    IF (SELECT generation FROM private.identity_mutation_generation WHERE singleton)
+         IS DISTINCT FROM v_generation + v_test.generationer
+       OR EXISTS (SELECT 1 FROM public.relation WHERE id = v_relation) THEN
+      RAISE EXCEPTION 'FEJL: forkert forscan eller inverse for identitet=% og force=%', v_test.identitet, v_test.force;
+    END IF;
+  END LOOP;
+END
+$fortryd_identitetsforscan$;
 
 ROLLBACK;
 

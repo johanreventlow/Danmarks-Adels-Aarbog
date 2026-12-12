@@ -1923,7 +1923,7 @@ BEGIN
   v_lock_position := strpos(v_definition,'pg_advisory_xact_lock(hashtext(''samme_som_mutation''))');
   IF v_lock_position < 1
      OR strpos(v_definition,'private.guard_identity_mutation_snapshot') <= v_lock_position
-     OR v_definition !~ 'p_force OR CASE ce.op'
+     OR strpos(v_definition,'(p_force IS TRUE) OR CASE ce.op') = 0
      OR strpos(v_definition,'set_config(''app.change_set_id''') <= strpos(v_definition,'private.guard_identity_mutation_snapshot')
      OR strpos(v_definition,'FOR ev IN SELECT') <= strpos(v_definition,'private.guard_identity_mutation_snapshot') THEN
     RAISE EXCEPTION 'IDENTITY_UNDO_PREANALYSIS_ORDER_DRIFT';

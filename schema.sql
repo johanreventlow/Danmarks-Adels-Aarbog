@@ -12720,7 +12720,7 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM change_event ce
     WHERE ce.change_set_id=p_change_set_id AND ce.tabel='relation' AND (
-      p_force OR CASE ce.op
+      (p_force IS TRUE) OR CASE ce.op
         WHEN 'INSERT' THEN ce.efter->>'rolle' IN ('samme_som','ikke_samme_som')
         WHEN 'DELETE' THEN ce.foer->>'rolle' IN ('samme_som','ikke_samme_som')
         WHEN 'UPDATE' THEN ce.foer->>'rolle' IN ('samme_som','ikke_samme_som')
@@ -12831,6 +12831,17 @@ BEGIN
 
   -- inverse-apply i OMVENDT seq-orden, alt i denne ene transaktion
   FOR ev IN SELECT * FROM change_event WHERE change_set_id=p_change_set_id ORDER BY seq DESC LOOP
+    -- Gamle navneformsnapshots mangler markøren og repræsenterer bogens umarkerede tilstand.
+    -- Supplér både til sammenligning og restore. En manglende række (SQL-NULL) bevares.
+    IF ev.tabel = 'place_navneform' THEN
+      IF NOT (ev.foer ? 'detalje_redaktion') THEN
+        ev.foer := ev.foer || '{"detalje_redaktion":false}'::jsonb;
+      END IF;
+      IF NOT (ev.efter ? 'detalje_redaktion') THEN
+        ev.efter := ev.efter || '{"detalje_redaktion":false}'::jsonb;
+      END IF;
+    END IF;
+
     -- optimistisk verifikation (B9): nuværende tilstand skal matche hvad sættet efterlod
     v_cur := _version_current_row(ev.tabel, ev.row_pk);
     -- B9-divergens for ALLE op-typer (review09 H1): DELETE efterlod række ABSENT (NULL),
@@ -12847,9 +12858,23 @@ BEGIN
     ELSE
       v_cur_cmp := v_cur; v_forv_cmp := v_forventet;
     END IF;
-    IF v_cur_cmp IS DISTINCT FROM v_forv_cmp THEN
+    -- En nyere rettelse kan have efterladt samme tekst og markør. Sammenlign hændelses-id med
+    -- sættets sidste hændelse på rækken, også når en senere rettelse genbruger et ældre sæt.
+    IF v_cur_cmp IS DISTINCT FROM v_forv_cmp
+       OR (ev.tabel = 'place_navneform'
+           AND v_cur @> '{"detalje_redaktion":true}'::jsonb
+           AND ev.foer @> '{"detalje_redaktion":false}'::jsonb
+           AND EXISTS (
+             SELECT 1 FROM change_event nyere
+              WHERE nyere.tabel = ev.tabel AND nyere.row_pk = ev.row_pk
+                AND nyere.change_set_id <> p_change_set_id
+                AND nyere.id > (SELECT max(egen.id) FROM change_event egen
+                                 WHERE egen.change_set_id = p_change_set_id
+                                   AND egen.tabel = ev.tabel AND egen.row_pk = ev.row_pk)
+                AND NOT EXISTS (SELECT 1 FROM change_set f WHERE f.reverterer_id = nyere.change_set_id)
+           )) THEN
       v_div := v_div + 1;
-      IF NOT p_force THEN
+      IF p_force IS NOT TRUE THEN
         RAISE EXCEPTION 'FEJL: nyere ændring rører %/% — afvist (brug force)', ev.tabel, ev.row_pk;
       END IF;
     END IF;
@@ -12859,7 +12884,7 @@ BEGIN
     IF ev.op='INSERT' AND ev.tabel='fact'
        AND EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.fact_id = (ev.row_pk->>'id')::bigint) THEN
       v_div := v_div + 1;
-      IF NOT p_force THEN
+      IF p_force IS NOT TRUE THEN
         RAISE EXCEPTION 'FEJL: nyere ændring rører %/% — afvist (brug force)', 'fact_stedform',
           jsonb_build_object('fact_id', (ev.row_pk->>'id')::bigint);
       END IF;
