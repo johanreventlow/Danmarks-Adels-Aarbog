@@ -23,7 +23,7 @@ type DaaKortProps = {
 
 export type DaaKortRef = {
   flyvTil(lat: number, lon: number, zoom?: number): void;
-  visUdsnit(steder: KortSted[], bund?: number): void;
+  visUdsnit(steder: { lat: number; lon: number }[], bund?: number): void;
 };
 
 export const DaaKort = forwardRef<DaaKortRef, DaaKortProps>(function DaaKort({
@@ -49,7 +49,14 @@ export const DaaKort = forwardRef<DaaKortRef, DaaKortProps>(function DaaKort({
   }, []);
 
   const sendSteder = useCallback((nyeSteder: KortSted[]) => {
-    if (klar.current) send({ t: 'steder', v: ++version.current, steder: nyeSteder });
+    if (!klar.current) return;
+    send({
+      t: 'steder', v: ++version.current,
+      visTal: nyeSteder[0]?.egenskaber.visTal ?? true,
+      // Forklaringen vises, når et sted er tegnet hult (omtrentlig placering).
+      forklaring: nyeSteder.some(({ egenskaber: { variant } }) => variant === 'hul' || variant === 'graa-hul'),
+      steder: nyeSteder.map(({ egenskaber, lat, lon }) => ({ ...egenskaber, lat, lon })),
+    });
   }, [send]);
 
   useEffect(() => { sendSteder(steder); }, [sendSteder, steder]);

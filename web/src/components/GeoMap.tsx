@@ -8,7 +8,7 @@ import maplibregl, { type ExpressionSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  KORT_LAG, boundsOf, samlKortSteder,
+  KORT_LAG, boundsOf, kortStedEgenskaber, samlKortSteder,
   type KortLag, type KortSamling, type KortStedSamlet, type Periode,
 } from '@daa/core';
 import { KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
@@ -46,16 +46,8 @@ function advarHvisNoegleMangler(noegle: string | undefined): void {
 }
 
 function stedFeature(s: KortStedSamlet, graa: boolean, visTal: boolean): Feature {
-  const hul = s.omtrentlig !== 'ingen';
-  const props: Record<string, string | number | boolean> = {
-    noegle: s.noegle,
-    antal: s.antal,
-    art: s.lag.length > 1 ? 'samlet' : s.lag[0],
-    variant: graa ? (hul ? 'graa-hul' : 'graa') : hul ? 'hul' : 'fuld',
-    visTal,
-  };
-  for (const l of KORT_LAG) props[`l_${l}`] = s.lag.includes(l);
-  return { type: 'Feature', geometry: { type: 'Point', coordinates: [s.lon, s.lat] }, properties: props };
+  // Egenskaberne kommer fra kernen (delt med mobil); navn/graa er nye felter, som lagene ikke læser.
+  return { type: 'Feature', geometry: { type: 'Point', coordinates: [s.lon, s.lat] }, properties: kortStedEgenskaber(s, graa, visTal) };
 }
 
 const textFont = [...KORT_SKRIFTER.normal];

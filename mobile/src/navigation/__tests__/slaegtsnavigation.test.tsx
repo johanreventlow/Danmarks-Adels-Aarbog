@@ -1,10 +1,15 @@
 import { act, fireEvent, renderRouter, testRouter } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 import { within } from '@testing-library/react-native';
-import { buildModel, type Db } from '@daa/core';
+import {
+  buildGenCoords, buildModel, byggLinjeRaekker, byggUdgaveModel, GRADE_FORAELDER_UKENDT,
+  lineageContextKey, type Db, type LineageSchemeRows, type RawExtId, type RawSource,
+} from '@daa/core';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolve } from 'node:path';
 import { AccessibilityInfo, FlatList, Modal, ScrollView, StyleSheet } from 'react-native';
+import { Line } from 'react-native-svg';
+import { Colors } from '../../theme/tokens';
 import type { Session } from '@supabase/supabase-js';
 import { buildAux } from '../../data/buildAux';
 import type { RawMedia } from '../../data/types';
@@ -476,12 +481,12 @@ const morTrae = buildModel(morData);
 
 const FAMILIE = 'Familier – familien omkring personen';
 const GENERATIONER = 'Generationer – op og ned gennem generationerne';
-const SLAEGTLED = 'Slægtled – ét slægtled ad gangen';
+const SLAEGTLED = 'Slægtled – slægtleddene side om side';
 const SLAEGTSKAB = 'Beregn slægtskab';
 const FOER_VALG = 'Vælg Fra og Til for at se slægtskabet.';
 
 function sporLayout(view: Awaited<ReturnType<typeof vis>>) {
-  fireEvent(view.getByRole('header', { name: 'Generationer' }), 'layout', {
+  fireEvent(view.getByText('træk ↕ generationer · ↔ søskende'), 'layout', {
     nativeEvent: { layout: { x: 0, y: 0, width: 393, height: 480 } },
   });
 }
@@ -501,6 +506,62 @@ test('bundlinjen skifter visning på samme skærm', async () => {
   expect(view.getPathname()).toBe('/dit-stamtrae');
   expect(view.getByRole('button', { name: GENERATIONER, selected: true })).toBeOnTheScreen();
   expect(view.queryByText('Denne generation')).toBeNull();
+  expect(view.queryByRole('header', { name: 'Generationer' })).toBeNull();
+  expect(view.queryByText(/^Gen \d/)).toBeNull();
+});
+
+test('vejviser-pillen tæller generationer, ikke slægtled', async () => {
+  useStore.setState({ meId: '101', model: stitrae });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
+  sporLayout(view);
+  act(() => useStore.getState().setFocus('404'));
+  sporLayout(view);
+  expect(view.getByText(/^▼ 2 generationer/)).toBeOnTheScreen();
+  expect(view.queryByText(/^[▲▼] \d+ slægtled/)).toBeNull();
+});
+
+test('Generationer har ingen linje-/slægtledsbjælke og viser kun årstal på kortene', async () => {
+  const years = '* 20. juli 1830 † 26. febr. 1837';
+  const linje = 'slaegt:9:lineage:1:scheme:canonical';
+  useStore.setState({
+    meId: '101',
+    model: {
+      ...stitrae,
+      byId: { ...stitrae.byId, '101': { ...stitrae.byId['101'], born: 1830, died: 1837, years } },
+      lineage: {
+        byPerson: { '101': [linje] },
+        navn: { [linje]: 'Prøvelinjen' },
+        list: [{ linje, navn: 'Prøvelinjen', count: 1, headId: '101' }],
+      },
+    },
+    genCoordsByPerson: {
+      '101': [{ sourceId: 'prøve', linje: 'I', lineageId: null, parentLineageId: null, lokal: 7, gennem: 12, kuld: null }],
+    },
+  });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
+  sporLayout(view);
+
+  expect(view.queryByText(/Prøvelinjen/)).toBeNull();
+  expect(view.queryByText(/slægtled/)).toBeNull();
+  expect(view.queryByText(/^Gen \d/)).toBeNull();
+  expect(view.getByText('* 1830 † 1837')).toBeOnTheScreen();
+  expect(view.queryByText(years)).toBeNull();
+});
+
+test.each([
+  { meId: '101', farve: Colors.bordeaux },
+  { meId: '404', farve: 'rgba(34,31,26,0.13)' },
+])('Generationer stipler den formodede kant på sporet med $farve', async ({ meId, farve }) => {
+  useStore.setState({ model: stitrae, focusId: '303', meId });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
+  sporLayout(view);
+
+  const stiplet = view.UNSAFE_getAllByType(Line).filter((streg) => streg.props.strokeDasharray);
+  expect(stiplet).toHaveLength(1);
+  expect(stiplet[0].props.stroke).toBe(farve);
 });
 
 test('hjem står øverst i Gå til person og bevarer visningen', async () => {
@@ -529,19 +590,172 @@ test('slægtens træ har bundlinjen uden Slægtskab', async () => {
   expect(view.queryByText('★ Mig')).toBeNull();
 });
 
-test('alle tre visninger bruger deres nye navn som en overskrift i det rullende indhold', async () => {
+test('Familier har en overskrift; Generationer og Slægtled har ingen', async () => {
   useStore.setState({ model: morTrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
-  for (const [name, overskrift] of [[FAMILIE, 'Familier'], [GENERATIONER, 'Generationer'], [SLAEGTLED, 'Slægtled']]) {
+  fireEvent.press(view.getByRole('button', { name: FAMILIE }));
+  expect(view.getByRole('header', { name: 'Familier' })).toBeOnTheScreen();
+  expect(view.UNSAFE_getAllByType(ScrollView).some((rul) =>
+    within(rul).queryByRole('header', { name: 'Familier' }) !== null,
+  )).toBe(true);
+
+  for (const [name, overskrift] of [[GENERATIONER, 'Generationer'], [/^Slægtled – /, 'Slægtled']] as const) {
     fireEvent.press(view.getByRole('button', { name }));
-    expect(view.getByRole('header', { name: overskrift })).toBeOnTheScreen();
-    expect(view.UNSAFE_getAllByType(ScrollView).some((rul) =>
-      within(rul).queryByRole('header', { name: overskrift }) !== null,
-    )).toBe(true);
+    expect(view.queryByRole('header', { name: overskrift })).toBeNull();
+  }
+  for (const name of [FAMILIE, /^Slægtled – /]) {
+    fireEvent.press(view.getByRole('button', { name }));
     for (const tekst of ['Spor', 'Kolonner', 'Fokus', 'Stamlinje', /følg linjen/i, '‹ Fokus', 'Gå til person ▾']) {
       expect(view.queryByText(tekst)).toBeNull();
     }
   }
+});
+
+test('Åbn profil og Centrér er mindst 44 pt', async () => {
+  useStore.setState({ model: morTrae, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: /^Slægtled – / }));
+  fireEvent.press(view.getByText('Carl Papirsen'));
+
+  for (const label of view.getAllByText('Åbn profil ›')) {
+    let knap = label.parent;
+    while (knap && typeof knap.props.onClick !== 'function') knap = knap.parent;
+    expect(knap).not.toBeNull();
+    expect(StyleSheet.flatten(knap?.props.style).minHeight ?? 0).toBeGreaterThanOrEqual(44);
+  }
+  const centrer = view.getByRole('button', { name: '⌖ Centrér' });
+  const stil = StyleSheet.flatten(centrer.props.style);
+  expect(stil.minHeight).toBeGreaterThanOrEqual(44);
+  expect(stil.minWidth).toBeGreaterThanOrEqual(44);
+});
+
+test('Slægtled viser hele navnet i alle tre korttyper', async () => {
+  const navne = {
+    '101': 'Almar Prøvesen Papirkvist Eksempelborg Testgren Slægtsprøvesen',
+    '202': 'Bertel Eksempelsen Papirgren Prøvebjerg Testkilde Stamtavlesen',
+    '303': 'Cilla Prøvedatter Eksempelgren Papirborg Testlinje Kildeskriver',
+  };
+  const modelMedLangeNavne = buildModel({
+    persons: Object.entries(navne).map(([id, name]) => ({ ...model.byId['101'], id, name, koen: 'mand' })),
+    unions: [],
+    parentChild: [],
+  });
+  const koordinat = { sourceId: '1', linje: 'V', lineageId: '1', parentLineageId: null, gennem: null, kuld: null };
+  const markering = { grade: GRADE_FORAELDER_UKENDT, kilde: 'Prøvekilde' };
+  useStore.setState({
+    model: modelMedLangeNavne,
+    meId: '101',
+    genCoordsByPerson: {
+      '101': [{ ...koordinat, lokal: 2 }],
+      '202': [{ ...koordinat, lokal: 1 }],
+      '303': [{ ...koordinat, lokal: 3 }],
+    },
+    parentsUnknownByPerson: { '101': markering, '303': markering },
+  });
+
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: SLAEGTLED }));
+
+  const kolonner = view.UNSAFE_getAllByType(ScrollView).find((rul) => rul.props.horizontal)!;
+  expect(Object.values(navne).map((navn) => within(kolonner).getByText(navn).props.numberOfLines))
+    .toEqual([undefined, undefined, undefined]);
+});
+
+const greveligLinje = 'Den grevelige linje af 1673';
+const mecklenburgskLinje = 'Den mecklenburgske linje';
+
+async function visSlaegtled({ andenLinje = false, offline = false, kandidat = false } = {}) {
+  const kilde: RawSource = { id: -2, aar: 2018, udgave: 'DAA 2018-20', slags: 'DAA-udgave', titel: null, ekstern: null };
+  const skema: LineageSchemeRows = {
+    schemes: [{ id: 2, slaegt_id: 1, source_id: kilde.id, kind: 'stamtavle' }],
+    entries: [
+      { id: 22, scheme_id: 2, code: 'V', label: greveligLinje },
+      { id: 23, scheme_id: 2, code: 'III', label: mecklenburgskLinje },
+    ],
+    mappings: [
+      { entry_id: 22, lineage_id: 100, relation_kind: 'canonical' },
+      { entry_id: 23, lineage_id: 101, relation_kind: 'canonical' },
+    ],
+  };
+  const placeringer: RawExtId[] = [
+    { person_id: '101', source_id: kilde.id, linje: 'V', nr: 1, provenance: 'placement', slaegtled_lokal: 3, slaegtled_gennem: 14 },
+    {
+      person_id: '303', source_id: kilde.id, linje: andenLinje ? 'III' : 'V', nr: 1,
+      provenance: 'placement', slaegtled_lokal: 2, slaegtled_gennem: andenLinje ? null : 13,
+    },
+  ];
+  const raalinjer = skema.entries.map(({ id, code, label }) => ({ id, source_id: kilde.id, kode: code, navn: label }));
+  const basismodel = kandidat ? buildModel({ ...morData, parentChild: [] }) : morTrae;
+  const list = offline
+    ? [{ linje: 'V', navn: greveligLinje, headId: '101', count: 2 }]
+    : skema.entries.map(({ label }, i) => ({
+      linje: lineageContextKey({ slaegtId: '1', lineageId: String(skema.mappings[i].lineage_id) }),
+      navn: label, headId: i === 0 ? '101' : '303', count: i === 0 && !andenLinje ? 2 : 1,
+    }));
+  useStore.setState({
+    model: {
+      ...basismodel,
+      lineage: { byPerson: {}, navn: {}, list },
+      linjeRaekkerBy: offline ? {} : byggLinjeRaekker(placeringer, [kilde], {}, skema),
+      udgaver: offline ? [] : byggUdgaveModel([kilde], placeringer).udgaver,
+    },
+    genCoordsByPerson: offline ? {} : buildGenCoords(placeringer, raalinjer, {}),
+    parentsUnknownByPerson: kandidat ? { '101': { grade: GRADE_FORAELDER_UKENDT, kilde: 'Prøvekilde' } } : {},
+    meId: '101',
+  });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: SLAEGTLED }));
+  return view;
+}
+
+test('Slægtled viser linjens navn én gang i et bånd', async () => {
+  const view = await visSlaegtled();
+  expect(within(view.getByTestId('slaegtled-baand')).getByText(greveligLinje)).toBeOnTheScreen();
+  expect(view.getAllByText(greveligLinje)).toHaveLength(1);
+  const vandrette = view.UNSAFE_getAllByType(ScrollView).filter((rul) => rul.props.horizontal);
+  expect(vandrette).toHaveLength(1);
+  for (const rul of vandrette) {
+    expect(within(rul).queryByTestId('slaegtled-baand')).toBeNull();
+    expect(within(rul).queryByText(greveligLinje)).toBeNull();
+  }
+}, 30_000);
+
+test('kolonneoverskriften har slægtskab og årbogens tælling', async () => {
+  const view = await visSlaegtled();
+  const foraeldre = view.UNSAFE_getAllByType(ScrollView).find(
+    (rul) => !rul.props.horizontal && within(rul).queryByText('Carl Papirsen'),
+  )!;
+  expect(within(foraeldre).getByText('Forældre')).toBeOnTheScreen();
+  expect(within(foraeldre).getByText('2. (13.) slægtled')).toBeOnTheScreen();
+  expect(view.queryByText(/-linjen/)).toBeNull();
+});
+
+test('kolonne i anden linje viser sit eget navn', async () => {
+  const view = await visSlaegtled({ andenLinje: true });
+  const foraeldre = view.UNSAFE_getAllByType(ScrollView).find(
+    (rul) => !rul.props.horizontal && within(rul).queryByText('Carl Papirsen'),
+  )!;
+  expect(within(foraeldre).getByText(mecklenburgskLinje)).toBeOnTheScreen();
+  expect(within(foraeldre).getByText('2. slægtled')).toBeOnTheScreen();
+});
+
+test('intet bånd uden linjedata', async () => {
+  const view = await visSlaegtled({ offline: true });
+  expect(view.queryByTestId('slaegtled-baand')).toBeNull();
+  expect(view.queryByText(greveligLinje)).toBeNull();
+  expect(view.queryByText(mecklenburgskLinje)).toBeNull();
+  expect(view.queryByText(/^\d+\. .*slægtled$/)).toBeNull();
+  expect(view.getByText('Forældre')).toBeOnTheScreen();
+});
+
+test('kandidatkolonnen uden Forældre', async () => {
+  const view = await visSlaegtled({ kandidat: true });
+  const kandidater = view.UNSAFE_getAllByType(ScrollView).find(
+    (rul) => !rul.props.horizontal && within(rul).queryByText('Carl Papirsen'),
+  )!;
+  expect(within(kandidater).queryByText('Forældre')).toBeNull();
+  expect(within(kandidater).getByText('Mulige forældre — kilden navngiver dem ikke')).toBeOnTheScreen();
+  expect(within(kandidater).getByText('2. (13.) slægtled')).toBeOnTheScreen();
 });
 
 test('Fokus viser begge forældre og bedsteforældre på begge sider', async () => {
@@ -732,7 +946,7 @@ test('en anden visningsknap lukker sammenligningen og skifter', async () => {
   expect(useStore.getState()).toMatchObject({ focusId: '101', ditTilId: '202' });
   fireEvent.press(view.getByRole('button', { name: SLAEGTSKAB }));
   fireEvent.press(view.getByRole('button', { name: GENERATIONER, selected: false }));
-  expect(view.getByRole('header', { name: 'Generationer' })).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: GENERATIONER, selected: true })).toBeOnTheScreen();
   expect(view.queryByText('JA · 3 LED')).toBeNull();
 });
 
@@ -852,13 +1066,30 @@ test('første tryk fra en anden fane genoptager visningen', async () => {
   expect(selectDitFokus(useStore.getState())).toBe('303');
 });
 
+test('Generationer starter på den valgte generation, ikke på stamfaderen', async () => {
+  useStore.setState({ model: stitrae, meId: '101', focusId: '303' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
+  const lodret = () => view.UNSAFE_queryAllByType(ScrollView).find((rul) =>
+    !rul.props.horizontal && rul.props.snapToOffsets,
+  );
+  // Startpositionen gælder kun ved oprettelsen: rullefladen må først oprettes, når rækkerne kan tegnes,
+  // ellers klemmes den til toppen af et tomt indhold.
+  expect(lodret()).toBeUndefined();
+  sporLayout(view);
+  const { snapDepth } = useStore.getState();
+  expect(snapDepth).toBeGreaterThan(0);
+  expect(lodret()!.props.contentOffset).toEqual({ x: 0, y: snapDepth * 138 });
+  expect(within(lodret()!).getByText('Carl Papirsen')).toBeOnTheScreen();
+});
+
 test('Vis i stamtræ åbner Familie', async () => {
   useStore.setState({ model: stitrae, meId: '101', focusId: '303' });
   const view = await vis('/dit-stamtrae');
   fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
   sporLayout(view);
   const spor = view.UNSAFE_getAllByType(ScrollView).find((rul) =>
-    within(rul).queryByRole('header', { name: 'Generationer' }),
+    !rul.props.horizontal && rul.props.snapToOffsets,
   );
   expect(spor).toBeDefined();
   fireEvent.press(within(spor!).getByText('Carl Papirsen'));

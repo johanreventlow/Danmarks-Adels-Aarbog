@@ -25,7 +25,7 @@ import {
 } from '@daa/core';
 import type { BioSourceVersion, UdgaveFaktaVisning } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
-import { stedetsIndhold, stedsnoegle } from '../../data/kort';
+import { livsrejseBegivenheder } from '../../data/kort';
 import { godserTilVisning } from '../../data/personGodser';
 import { hentPersonFakta, type PersonFaktaResultat } from '../../data/personFakta';
 import { byggPersonUdgave } from '../../data/personUdgave';
@@ -319,12 +319,8 @@ export default function PersonScreen() {
                   return;
                 }
                 if (!aux) return;
-                const stedetsPunkter = journey.filter((p) => p.placeId === punkt.placeId);
-                const indhold = stedetsIndhold(stedsnoegle(punkt), stedetsPunkter, model, aux);
-                const linje = indhold?.begivenheder.find((b) => b.personId === person.id);
-                if (linje?.begivenheder.some((b) => b.sted.detalje?.trim())) {
-                  Alert.alert(punkt.navn, linje.begivenheder.map(begivenhedsTekst).join('\n'));
-                }
+                const begivenheder = livsrejseBegivenheder(punkt, journey, person.id, model, aux);
+                if (begivenheder) Alert.alert(punkt.navn, begivenheder.map(begivenhedsTekst).join('\n'));
               }}
             />
           </View>

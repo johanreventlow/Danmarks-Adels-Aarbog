@@ -1,4 +1,5 @@
 import { synligeLinjer, type AarSpaend, type LinjeEntry, type Periode } from '@daa/core';
+import { KORT_LAG, type KortLag } from '@daa/core';
 import { useMemo, useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { KortFiltre } from '../../data/kortFiltre';
@@ -8,6 +9,7 @@ import { Border, Colors, NavigationSize, Radius, Space } from '../../theme/token
 const LODRET_SLOP = Math.ceil((NavigationSize.pressTarget - NavigationSize.mapChip) / 2);
 const SLOP = { top: LODRET_SLOP, bottom: LODRET_SLOP };
 import { BtnLabel } from '../Typography';
+import { LagArk } from './LagArk';
 import { LinjeArk, linjeNavn } from './LinjeArk';
 import { PeriodeArk } from './PeriodeArk';
 
@@ -16,16 +18,20 @@ type Props = {
   linjer: LinjeEntry[];
   spaend: AarSpaend[];
   antalUdenAar(periode: Periode): number;
+  lagtal: Record<KortLag, number>;
   onFiltre(f: KortFiltre): void;
 };
 
-export function KortPiller({ filtre, linjer, spaend, antalUdenAar, onFiltre }: Props) {
+export function KortPiller({ filtre, linjer, spaend, antalUdenAar, lagtal, onFiltre }: Props) {
   const [arkSynligt, saetArkSynligt] = useState(false);
   const [periodeArk, saetPeriodeArk] = useState(false);
   const { periode, visUdenAar } = filtre;
   const periodeTekst = periode ? `${periode.fra}–${periode.til}` : 'Periode ▾';
   const valgbareLinjer = useMemo(() => synligeLinjer(linjer), [linjer]);
   const valgtLinje = valgbareLinjer.find(({ linje }) => linje === filtre.linje);
+  const [lagArk, saetLagArk] = useState(false);
+  const lagTilbage = filtre.lag.length < KORT_LAG.length;
+  const lagTekst = lagTilbage ? `Lag · ${filtre.lag.length} af ${KORT_LAG.length}` : 'Lag';
   const linjeTekst = valgtLinje ? linjeNavn(valgtLinje) : 'Linje ▾';
 
   return (
@@ -77,10 +83,12 @@ export function KortPiller({ filtre, linjer, spaend, antalUdenAar, onFiltre }: P
             </Pressable>
           )}
         </View>
-        <FilterPille tekst="Besiddelser" valgt={filtre.besiddelser} laast={!filtre.personer}
-          onTryk={() => onFiltre({ ...filtre, besiddelser: !filtre.besiddelser })} />
-        <FilterPille tekst="Personer" valgt={filtre.personer} laast={!filtre.besiddelser}
-          onTryk={() => onFiltre({ ...filtre, personer: !filtre.personer })} />
+        <Pressable accessibilityRole="button" accessibilityLabel={lagTekst}
+          accessibilityState={{ selected: lagTilbage, expanded: lagArk }}
+          hitSlop={SLOP} style={[styles.pille, styles.tryk, styles.etiket, lagTilbage && styles.valgt]}
+          onPress={() => { Keyboard.dismiss(); saetLagArk(true); }}>
+          <BtnLabel color={lagTilbage ? Colors.inkOnInverse : Colors.ink}>{lagTekst}</BtnLabel>
+        </Pressable>
       </ScrollView>
       {periodeArk && (
         <PeriodeArk spaend={spaend} periode={periode} visUdenAar={visUdenAar} antalUdenAar={antalUdenAar}
@@ -90,6 +98,8 @@ export function KortPiller({ filtre, linjer, spaend, antalUdenAar, onFiltre }: P
             onFiltre({ ...filtre, periode: nyPeriode, visUdenAar: medUdenAar });
           }} />
       )}
+      <LagArk synlig={lagArk} valgte={filtre.lag} lagtal={lagtal}
+        onLuk={() => saetLagArk(false)} onValgte={(lag) => onFiltre({ ...filtre, lag })} />
       <LinjeArk synlig={arkSynligt} linjer={valgbareLinjer} valgt={filtre.linje}
         onLuk={() => saetArkSynligt(false)}
         onVaelg={(linje) => {
@@ -97,21 +107,6 @@ export function KortPiller({ filtre, linjer, spaend, antalUdenAar, onFiltre }: P
           onFiltre({ ...filtre, linje });
         }} />
     </>
-  );
-}
-
-function FilterPille({ tekst, valgt, laast, onTryk }: {
-  tekst: string; valgt: boolean; laast: boolean; onTryk(): void;
-}) {
-  const disabled = valgt && laast;
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={tekst}
-      accessibilityState={{ selected: valgt, disabled }}
-      accessibilityHint={disabled ? 'Mindst én kategori skal være slået til.' : undefined}
-      disabled={disabled} onPress={onTryk} hitSlop={SLOP}
-      style={[styles.pille, styles.tryk, styles.etiket, valgt && styles.valgt]}>
-      <BtnLabel color={valgt ? Colors.inkOnInverse : Colors.ink}>{tekst}</BtnLabel>
-    </Pressable>
   );
 }
 

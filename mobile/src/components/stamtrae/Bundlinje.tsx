@@ -7,7 +7,7 @@ import { FamilieIkon, GenerationerIkon, SlaegtledIkon, SlaegtskabIkon } from './
 const VISNINGER = [
   { id: 'familie', navn: 'Familier', label: 'Familier – familien omkring personen', Ikon: FamilieIkon },
   { id: 'generationer', navn: 'Generationer', label: 'Generationer – op og ned gennem generationerne', Ikon: GenerationerIkon },
-  { id: 'slaegtled', navn: 'Slægtled', label: 'Slægtled – ét slægtled ad gangen', Ikon: SlaegtledIkon },
+  { id: 'slaegtled', navn: 'Slægtled', label: 'Slægtled – slægtleddene side om side', Ikon: SlaegtledIkon },
 ] as const;
 const SLAEGTSKAB_NAVN = 'Beregn slægtskab';
 

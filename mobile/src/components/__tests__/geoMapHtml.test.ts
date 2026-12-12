@@ -3,7 +3,7 @@ import { Colors } from '../../theme/tokens';
 import type { GeoPoint } from '../../data/types';
 
 const punkt = (navn: string, omtrentlig?: boolean): GeoPoint =>
-  ({ id: 'p1', navn, lat: 55.5, lon: 10.5, aar: [], aarUfuldstaendig: false, ...(omtrentlig === undefined ? {} : { omtrentlig }) }) as unknown as GeoPoint;
+  ({ id: 'p1', kind: 'fødsel', personId: 'p1', navn, lat: 55.5, lon: 10.5, aar: [], aarUfuldstaendig: false, ...(omtrentlig === undefined ? {} : { omtrentlig }) }) as unknown as GeoPoint;
 
 describe('skalAabnesEksternt', () => {
   it('lader den første indlæsning være (about:blank, data:, kortets egen origin)', () => {
@@ -64,7 +64,7 @@ describe('geoMapHtml', () => {
 
   describe('det indlejrede script køres mod en maplibre-stub', () => {
     type Lag = { id: string; layout?: Record<string, unknown>; paint?: Record<string, unknown> };
-    type KildeSpec = { cluster?: boolean; attribution?: string; data?: { features: { properties: Record<string, unknown> }[] } };
+    type KildeSpec = { cluster?: boolean; clusterProperties?: unknown; attribution?: string; data?: { features: { properties: Record<string, unknown> }[] } };
     function koer(mode: 'mini' | 'explorer', noegle: string | undefined, points: GeoPoint[] = [punkt('A')]) {
       const html = geoMapHtml(points, mode, noegle);
       const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
@@ -75,7 +75,12 @@ describe('geoMapHtml', () => {
       const kilder: string[] = [];
       const kildeSpecs: KildeSpec[] = [];
       const kontroller: unknown[] = [];
-      const handlers: Record<string, (e?: { id: string }) => void> = {};
+      const handlerListe: Record<string, ((e?: { id: string }) => void)[]> = {};
+      const klik: Record<string, (e: unknown) => void> = {};
+      const handlers = new Proxy({} as Record<string, (e?: { id: string }) => void>, {
+        get: (_, ev: string) => (e?: { id: string }) => (handlerListe[ev] ?? []).forEach((h) => h(e)),
+      });
+      const beskeder: string[] = [];
       const billeder: StubImage[] = [];
       const addImage = jest.fn();
       let fitBoundsKald = 0;
@@ -89,8 +94,8 @@ describe('geoMapHtml', () => {
         touchZoomRotate = deaktiverbar;
         constructor(public opts: unknown) {}
         on(ev: string, a: unknown, b?: unknown) {
-          if (typeof a === 'function') handlers[ev] = a as () => void;
-          else void b;
+          if (typeof a === 'function') (handlerListe[ev] ??= []).push(a as () => void);
+          else if (ev === 'click') klik[a as string] = b as (e: unknown) => void;
         }
         addSource(id: string, spec: KildeSpec) { kilder.push(id); kildeSpecs.push(spec); }
         addLayer(l: Lag) { lag.push(l); }
@@ -112,11 +117,11 @@ describe('geoMapHtml', () => {
         src = '';
         constructor() { billeder.push(this); }
       }
-      const win = { ReactNativeWebView: { postMessage: () => {} } };
+      const win = { ReactNativeWebView: { postMessage: (m: string) => { beskeder.push(m); } } };
       const krop = new Function('maplibregl', 'Image', 'window', scripts[0]);
       expect(() => krop(maplibregl, StubImage, win)).not.toThrow();
       expect(() => handlers.load()).not.toThrow();
-      return { lag, kilder, kildeSpecs, kontroller, fitBoundsKald, fitBoundsMaxZoom, handlers, billeder, addImage };
+      return { lag, kilder, kildeSpecs, kontroller, fitBoundsKald, fitBoundsMaxZoom, handlers, billeder, addImage, klik, beskeder };
     }
 
     it('slår alle seks træmønstre op og indlæser højst ét billede pr. navn', () => {
@@ -132,24 +137,51 @@ describe('geoMapHtml', () => {
       expect(billeder).toHaveLength(6);
     });
 
-    it('kort spor 2: usikre punkter er hule (paint læser omtrentlig)', () => {
-      const { lag } = koer('explorer', 'k', [punkt('A', true)]);
-      const p = lag.find((l) => l.id === 'unclustered-point');
-      expect(p?.paint?.['circle-color']).toEqual(['case', ['get', 'omtrentlig'], 'rgba(0,0,0,0)', Colors.bordeaux]);
-      expect(p?.paint?.['circle-stroke-color']).toEqual(['case', ['get', 'omtrentlig'], Colors.bordeaux, Colors.surfaceGround]);
-    });
-
-    it('kort spor 2: punkternes egenskaber bærer omtrentlig som boolean (også uden feltet)', () => {
-      const { kildeSpecs } = koer('explorer', 'k', [punkt('A', true), punkt('B', false), punkt('C')]);
-      expect(kildeSpecs[0].data?.features.map((f) => f.properties.omtrentlig)).toEqual([true, false, false]);
-    });
-
-    it('livsrejsen har trykbare punkter, også når begivenheder deler et lånt koordinat', () => {
-      const kirke = { ...punkt('Testrup Kirke', true), placeId: '10', laantFra: 'Testrup Sogn' };
-      const punkter = [{ ...kirke, detalje: 'koret' }, { ...kirke, detalje: 'Gravkapellet' }, kirke];
-      const { kildeSpecs } = koer('mini', undefined, punkter);
+    it('mini: segl uden tal og uden klynger', () => {
+      const html = geoMapHtml([punkt('A')], 'mini', 'k');
+      expect(html).toContain('segl-');
+      expect(html).toContain('styleimagemissing');
+      const { kildeSpecs, lag } = koer('mini', undefined, [punkt('A'), { ...punkt('B'), lat: 56 }]);
       expect(kildeSpecs[0].cluster).toBe(false);
-      expect(kildeSpecs[0].data?.features.map(({ properties }) => JSON.parse(String(properties.pointJson)))).toEqual(punkter);
+      expect(html).not.toContain('cluster: true');
+      expect(kildeSpecs[0].data?.features.map((f) => f.properties.visTal)).toEqual([false, false]);
+      expect(lag.map((l) => l.id)).not.toContain('kort-klynger');
+    });
+
+    it('explorer: klynger med sum og tal', () => {
+      const { kildeSpecs, lag } = koer('explorer', 'k', [punkt('A')]);
+      expect(kildeSpecs[0].cluster).toBe(true);
+      expect(kildeSpecs[0].clusterProperties).toEqual({ sum: ['+', ['get', 'antal']] });
+      expect(lag.map((l) => l.id)).toContain('kort-klynger');
+      expect(kildeSpecs[0].data?.features.every((f) => f.properties.visTal === true)).toBe(true);
+    });
+
+    it('tryk sender det oprindelige GeoPoint med sin placeId', () => {
+      const orig = { ...punkt('Testrup', true), placeId: '10', personId: 'p1' } as unknown as GeoPoint;
+      const andet = { ...orig, placeId: '11' } as GeoPoint;
+      const { klik, beskeder, kildeSpecs } = koer('mini', undefined, [orig, andet]);
+      expect(kildeSpecs[0].data?.features).toHaveLength(1);
+      klik['kort-steder']({ features: [{ properties: kildeSpecs[0].data!.features[0].properties }] });
+      expect(beskeder).toHaveLength(1);
+      expect(JSON.parse(beskeder[0])).toEqual(orig);
+    });
+
+    it('0 punkter giver gyldig HTML uden fitBounds', () => {
+      const html = geoMapHtml([], 'mini', 'k');
+      expect(html).toContain('<script>');
+      const { fitBoundsKald, kildeSpecs } = koer('mini', 'k', []);
+      expect(fitBoundsKald).toBe(0);
+      expect(kildeSpecs[0].data?.features).toEqual([]);
+    });
+
+    it('1 punkt giver én feature', () => {
+      expect(koer('explorer', 'k').kildeSpecs[0].data?.features).toHaveLength(1);
+    });
+
+    it('to punkter fra to udgaver på samme sted giver én feature', () => {
+      const a = { ...punkt('A'), personId: 'p1' } as unknown as GeoPoint;
+      const b = { ...a, placeId: '99', navn: 'A (anden udgave)' } as GeoPoint;
+      expect(koer('mini', undefined, [a, b]).kildeSpecs[0].data?.features).toHaveLength(1);
     });
 
     it('kort spor 2: punkterne har ingen kildelinje (Wikidata nævnes ikke, PE 4/12)', () => {
@@ -162,13 +194,13 @@ describe('geoMapHtml', () => {
       ['mini', 'k'],
       ['explorer', undefined],
       ['explorer', 'k'],
-    ] as const)('%s, nøgle=%s: kører uden fejl og tilføjer punktlagene', (mode, noegle) => {
+    ] as const)('%s, nøgle=%s: kører uden fejl og tilføjer segllagene', (mode, noegle) => {
       const { lag, kilder, kontroller, fitBoundsKald, fitBoundsMaxZoom } = koer(mode, noegle);
       expect(fitBoundsMaxZoom).toBe(mode === 'mini' ? 10.5 : 15);
-      expect(kilder).toEqual(['geo-points']);
-      expect(lag.map((l) => l.id)).toEqual(['clusters', 'cluster-count', 'unclustered-point']);
-      expect(lag[1].layout?.['text-font']).toEqual(['eb_garamond_regular']);
-      expect(lag[1].layout?.['text-size']).toBe(11);
+      expect(kilder).toEqual(['kort-steder']);
+      const minitegn = ['foedsel', 'vielse', 'doed', 'begravelse', 'gods'].map((l) => 'kort-minitegn-' + l);
+      expect(lag.map((l) => l.id)).toEqual([...(mode === 'explorer' ? ['kort-klynger'] : []), 'kort-steder', ...minitegn]);
+      expect(lag.find((l) => l.id === 'kort-steder')?.layout?.['text-font']).toEqual(['eb_garamond_regular']);
       expect(kontroller).toHaveLength(mode === 'explorer' ? 1 : 0);
       expect(fitBoundsKald).toBe(1);
     });

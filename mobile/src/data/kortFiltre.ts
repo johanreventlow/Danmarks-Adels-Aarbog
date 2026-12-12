@@ -1,12 +1,12 @@
-import { kanoniskLinje, kanoniskeLinjer, periodeStatus, type Periode, type GeoPoint, type Model } from '@daa/core';
+import { kanoniskLinje, kanoniskeLinjer, KORT_LAG, lagFor, periodeStatus, type KortLag, type Periode, type GeoPoint, type Model } from '@daa/core';
 import type { Aux } from './types';
 
-export type KortFiltre = { linje: string | null; besiddelser: boolean; personer: boolean; periode: Periode | null; visUdenAar: boolean };
-export const STANDARD_KORTFILTRE: KortFiltre = { linje: null, besiddelser: true, personer: true, periode: null, visUdenAar: true };
+export type KortFiltre = { linje: string | null; lag: KortLag[]; periode: Periode | null; visUdenAar: boolean };
+export const STANDARD_KORTFILTRE: KortFiltre = { linje: null, lag: [...KORT_LAG], periode: null, visUdenAar: true };
 export type GodsEjere = Pick<Aux, 'ownersByEstate' | 'estateById'>;
 
 export function filtreAktive(f: KortFiltre): number {
-  return Number(f.linje !== null) + Number(!f.besiddelser) + Number(!f.personer) + Number(f.periode !== null);
+  return Number(f.linje !== null) + Number(f.lag.length < KORT_LAG.length) + Number(f.periode !== null);
 }
 
 // En synlig person hører til linjen, når en af personens kanoniske linjer er linjens kanoniske nøgle.
@@ -46,13 +46,12 @@ export function filtrerKortPunkter(
 
   return points.filter((punkt) => {
     if (!passerTilKortPeriode(punkt, f)) return false;
+    if (!f.lag.includes(lagFor(punkt.kind))) return false;
     if (punkt.kind === 'estate') {
-      if (!f.besiddelser) return false;
       if (linje === null) return true;
       const ejerIds = punkt.estateId ? godsEjere?.get(punkt.estateId) ?? [] : [];
       return ejerIds.some((id) => personHoererTilLinjen(model, linje, id));
     }
-    if (!f.personer) return false;
     if (linje === null) return true;
     if (punkt.kind !== 'vielse') return personHoererTilLinjen(model, linje, punkt.personId);
     const union = punkt.unionId ? model.indexes.unionById[punkt.unionId] : undefined;

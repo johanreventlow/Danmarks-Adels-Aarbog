@@ -8,6 +8,7 @@ import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react';
 import { AccessibilityInfo, findNodeHandle, Platform, Pressable, ScrollView, StyleSheet, View, type LayoutRectangle } from 'react-native';
+import Svg, { Line } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
 import { DitSlaegtsfelt, DitSlaegtsvej } from '@/components/DitSlaegtsvej';
@@ -19,13 +20,13 @@ import { Bundlinje } from '@/components/stamtrae/Bundlinje';
 import { RaekkePil } from '@/components/stamtrae/RaekkePil';
 import { Soegefelt } from '@/components/stamtrae/Soegefelt';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
-import { buildBidirectionalColumns, byggFokusRaekker, kanoniskeLinjerPrPerson, kunIAeldreTekst, synligeLinjer, traeTitel, visCentrer, type FokusRelation } from '@daa/core';
+import { buildBidirectionalColumns, byggFokusRaekker, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
 import { PersonPicker } from '@/components/PersonPicker';
 import { fokusRulY, naboSoeskende } from '@/data/fokusRul';
 import { hjemForslag, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
 import { useDitSlaegtsvej } from '@/data/ditStamtrae';
-import { boernIBogensOrden, childrenOf, parentsOf, sporLinje, sporRute, wayToMe, type WayStep } from '@/data/selectors';
+import { boernIBogensOrden, childrenOf, kunAarstal, parentsOf, sporRute, wayToMe, type WayStep } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
 import { selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space, Type } from '@/theme/tokens';
@@ -72,7 +73,6 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
   // Én chip pr. kanonisk linje på tværs af udgaver (6e): 1939 »IV« og 2018-20 »V« for samme linje er én chip, og en
   // teknisk nøgle er aldrig en chip. Opslaget person → linjer bruger samme nøglerum.
   const linjeList = useMemo(() => synligeLinjer(model?.lineage?.list ?? []), [model]);
-  const linjeByPerson = useMemo(() => kanoniskeLinjerPrPerson(model?.lineage), [model]);
 
   const rootId = useStore((s) => s.rootId);
   const meId = useStore(selectMeId);
@@ -172,8 +172,7 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
                 <VariantB model={model} bundpadding={insets.bottom + 90 + (bundlinjeH ?? 0)} />
               ) : visning === 'generationer' ? (
                 <View style={{ flex: 1, paddingBottom: bundlinjeH ?? 0 }}>
-                  <VariantC model={model} activeLinje={activeLinje} linjeByPerson={linjeByPerson}
-                    linjeNavn={model.lineage?.navn ?? {}} visForfar={trae === 'dit' && meRolle === 'forfar'} />
+                  <VariantC model={model} visForfar={trae === 'dit' && meRolle === 'forfar'} />
                 </View>
               ) : (
                 <VariantA key={fokusperson.id} model={model} fokusId={fokusperson.id} trae={trae}
@@ -432,6 +431,18 @@ function BoerneRaekke({ boern, model, onFocus }: {
 
 // ── Variant B · Kolonner (bidirektionel: aner venstre · fokus · efterkommere højre) ───────────
 const B_STRIDE = 176; // kolonnebredde 166 + gap 10
+
+function SlaegtledKolonneoverskrift({ slaegtskab, tal, afvigendeLinjenavn }: KolonneVisning) {
+  if (!slaegtskab && !tal && !afvigendeLinjenavn) return null;
+  return (
+    <View style={styles.bKolonneEtiket}>
+      {slaegtskab ? <Mono size={10} color={Colors.goldInk} style={styles.bEtiketVersaler}>{slaegtskab}</Mono> : null}
+      {tal ? <Mono size={10} style={styles.bEtiketVersaler}>{slaegtledTalTekst(tal)}</Mono> : null}
+      {afvigendeLinjenavn ? <Serif size={14} italic>{afvigendeLinjenavn}</Serif> : null}
+    </View>
+  );
+}
+
 function VariantB({ model, bundpadding }: { model: Model; bundpadding: number }) {
   const router = useRouter();
   const anchorId = useStore((s) => s.anchorId);
@@ -450,6 +461,10 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
   const cols = useMemo(
     () => (anchorId ? buildBidirectionalColumns(model, anchorId, up, down, childrenOf, parentsOf, genCoordsByPerson, parentsUnknownByPerson) : []),
     [model, anchorId, up, down, genCoordsByPerson, parentsUnknownByPerson],
+  );
+  const vis = useMemo(
+    () => anchorId ? slaegtledVisning(model, cols, genCoordsByPerson, anchorId) : null,
+    [model, cols, genCoordsByPerson, anchorId],
   );
   const anchorIdx = cols.findIndex((c) => c.kind === 'anchor');
 
@@ -474,6 +489,12 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
 
   return (
     <View style={{ flex: 1, paddingTop: 8 }}>
+      {vis?.baand ? (
+        <View testID="slaegtled-baand" style={styles.bLinjeBaand}>
+          <Kicker>Linje</Kicker>
+          <Serif size={18} italic>{vis.baand.navn}</Serif>
+        </View>
+      ) : null}
       <ScrollView
         ref={scrollRef}
         horizontal
@@ -485,12 +506,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
         {cols.map((col) => (
           <View key={col.key} style={{ width: 166 }}>
             <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: bundpadding }}>
-            {col.kind === 'anchor' && <Visningsoverskrift>Slægtled</Visningsoverskrift>}
-            {col.label !== 'Fokus' && (
-              <Mono size={9} color={Colors.goldInk} style={{ letterSpacing: 9 * 0.1, textTransform: 'uppercase', paddingBottom: 2, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.light }}>
-                {col.label}
-              </Mono>
-            )}
+            {vis ? <SlaegtledKolonneoverskrift {...vis.kolonner[col.key]} /> : null}
             {col.candidate && col.candidateNote ? (
               <Mono size={8.5} color={Colors.inkMuted} style={{ lineHeight: 11 }}>{col.candidateNote}</Mono>
             ) : null}
@@ -505,7 +521,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                       <Pressable key={p.id} onPress={() => setFocus(p.id, undefined, { noter: false })} style={styles.bCardFallback}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                           <View style={{ flex: 1, minWidth: 0 }}>
-                            <Serif size={16} style={{ lineHeight: 17 }} numberOfLines={2}>{p.name}</Serif>
+                            <Serif size={16}>{p.name}</Serif>
                             {p.years ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 2 }}>{p.years}</Mono> : null}
                             <Mono size={8} color={Colors.goldInk} style={{ letterSpacing: 8 * 0.06, textTransform: 'uppercase', marginTop: 2 }}>muligt slægtled</Mono>
                           </View>
@@ -530,7 +546,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                     {canAnc ? <Serif size={16} color="#bcae93">‹</Serif> : null}
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      <Serif size={16} style={{ lineHeight: 17 }} numberOfLines={2}>{p.name}</Serif>
+                      <Serif size={16}>{p.name}</Serif>
                       {p.years ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 2 }}>{p.years}</Mono> : null}
                     </View>
                     {canDesc ? <Serif size={16} color="#bcae93">›</Serif> : null}
@@ -558,7 +574,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                       <Pressable key={person.id} onPress={() => setFocus(person.id, undefined, { noter: false })} style={styles.bCardFallback}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                           <View style={{ flex: 1, minWidth: 0 }}>
-                            <Serif size={15} style={{ lineHeight: 16 }} numberOfLines={2}>{person.name}</Serif>
+                            <Serif size={15}>{person.name}</Serif>
                             {person.years ? <Mono size={8.5} color={Colors.inkMuted} style={{ marginTop: 1 }}>{person.years}</Mono> : null}
                             {kilde ? <Mono size={7.5} color={Colors.inkMuted} style={{ marginTop: 2 }}>Kilde: {kilde}</Mono> : null}
                           </View>
@@ -585,13 +601,11 @@ const CARD_H = 104;
 const CARD_GAP = 14; // vandret mellemrum mellem søskende-kort
 const FRAME_NUDGE = 17; // løfter fokus-ramme + badge så det centrerede kort lander i rammen (juster ved skævhed)
 const FRAME_NUDGE_X = 0.5; // skubber fokus-ramme en anelse mod højre (afbalancerer venstre/højre margin)
+const SPINE_COLOR = 'rgba(34,31,26,0.13)';
 const GAP_V = STEPY - CARD_H; // tomt lodret mellemrum under et (top-justeret) kort = rygrad-segment-højde
 
-function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
+function VariantC({ model, visForfar }: {
   model: Model;
-  activeLinje: string | null;
-  linjeByPerson: Record<string, string[]>;
-  linjeNavn: Record<string, string>;
   visForfar: boolean;
 }) {
   const router = useRouter();
@@ -653,8 +667,6 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
   };
 
   const focusPerson = snapPath[snapDepth] ? model.byId[snapPath[snapDepth]] : null;
-  const gen = snapDepth + 1;
-  const linje = sporLinje(focusPerson ? linjeByPerson[focusPerson.id] : undefined, activeLinje);
   // Sporet går op gennem den primære forælder (faderen, når han er kendt; loaderens compareParentOrder). Den anden
   // forælder — i praksis moderen — vises i topbjælken. Står hendes egne forældre i data (sjældent: kun når hun selv
   // er født i slægten), flytter et tryk sporet over på hendes linje; ellers åbner det hendes personside.
@@ -669,13 +681,6 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
   return (
     <View style={{ flex: 1 }}>
       <View>
-        <View style={styles.snapTop} pointerEvents="none">
-          <Mono size={9} color={Colors.goldInk} style={{ letterSpacing: 9 * 0.16, textTransform: 'uppercase' }}>
-            Gen {gen}{linje ? ` · ${linjeNavn[linje] ?? `Linje ${linje}`}` : ''}
-          </Mono>
-          <View style={{ flex: 1 }} />
-          {focusPerson ? <Serif size={13} italic color={Colors.inkMuted} numberOfLines={1} style={{ maxWidth: 155, fontFamily: Fonts.serifItalic }}>{focusPerson.name}</Serif> : null}
-        </View>
         {andenForaelder ? (
           <Pressable
             style={styles.snapAnden}
@@ -695,6 +700,9 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
         ) : null}
       </View>
       <View style={styles.snapContainer} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+        {/* contentOffset gælder kun, når rullefladen oprettes. Den oprettes derfor først, når højden er målt og
+            rækkerne kan tegnes; ellers klemmes startpositionen til toppen (stamfaderen) af et tomt indhold. */}
+        {size.h > 0 ? (
         <ScrollView
           style={{ flex: 1 }}
           showsVerticalScrollIndicator={false}
@@ -704,29 +712,40 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
           onMomentumScrollEnd={(e) => onVEnd(e.nativeEvent.contentOffset.y)}
           contentContainerStyle={{ paddingBottom: vPad }}
         >
-          <View style={{ minHeight: vPad, paddingHorizontal: Space[4] }}>
-            <Visningsoverskrift>Generationer</Visningsoverskrift>
-          </View>
-          {size.h > 0 && rows.map((r) => {
+          <View style={{ minHeight: vPad, paddingHorizontal: Space[4] }} />
+          {rows.map((r) => {
             const isFocusRow = r.d === snapDepth;
+            const usikkerKant = (barn: string) =>
+              !!konfTekst(model.indexes.konfByEdge?.[`${barn}|${snapPath[r.d]}`]);
+            const stiplet = usikkerKant(snapPath[r.d + 1]);
+            const roed = redV.has(r.d);
             return (
               <View key={`${r.d}:${r.sibIds[0]}`} style={{ height: STEPY, justifyContent: 'center' }}>
                 {/* Lodret rygrad-segment i mellemrummet UNDER kortet (kortet er top-justeret),
                     kun mellem kort der har en efterfølger → ingen gennemskin, intet dingl.
                     Rødt når det er på ruten til "mig". */}
-                {r.d < rows.length - 1 && <View pointerEvents="none" style={[styles.spineSeg, redV.has(r.d) && styles.routeSeg]} />}
+                {r.d < rows.length - 1 && (
+                  <View pointerEvents="none" style={[styles.spineSeg, roed && styles.routeSeg, stiplet && styles.stipletSegment]}>
+                    {stiplet && <StipletSporstreg farve={roed ? Colors.bordeaux : SPINE_COLOR} bredde={roed ? 2 : 1.5} />}
+                  </View>
+                )}
                 {rute?.skraa && rute.skraa.gap === r.d && (() => {
                   const midt = size.w / 2;
                   const maal = midt + (rute.skraa.til - rute.skraa.fra) * HSTEP;
                   const synlig = maal >= CARD_W / 4 && maal <= size.w - CARD_W / 4;
                   const slut = Math.max(10, Math.min(size.w - 10, maal));
                   const venstre = Math.min(midt, slut);
+                  const stipletRute = usikkerKant(rows[r.d + 1].sibIds[rute.skraa.til]);
                   return (
                     <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: GAP_V }}>
-                      <View style={{ position: 'absolute', left: midt - 1, top: 0, width: 2, height: GAP_V / 2 + 1, backgroundColor: Colors.bordeaux }} />
+                      <View style={{ position: 'absolute', left: midt - 1, top: 0, width: 2, height: GAP_V / 2 + 1, backgroundColor: stipletRute ? 'transparent' : Colors.bordeaux }}>
+                        {stipletRute && <StipletSporstreg farve={Colors.bordeaux} bredde={2} />}
+                      </View>
                       <View style={{ position: 'absolute', left: venstre, top: GAP_V / 2 - 1, width: Math.abs(slut - midt), height: 2, backgroundColor: Colors.bordeaux }} />
                       {synlig ? (
-                        <View style={{ position: 'absolute', left: slut - 1, top: GAP_V / 2 - 1, width: 2, height: GAP_V / 2 + 1, backgroundColor: Colors.bordeaux }} />
+                        <View style={{ position: 'absolute', left: slut - 1, top: GAP_V / 2 - 1, width: 2, height: GAP_V / 2 + 1, backgroundColor: stipletRute ? 'transparent' : Colors.bordeaux }}>
+                          {stipletRute && <StipletSporstreg farve={Colors.bordeaux} bredde={2} />}
+                        </View>
                       ) : (
                         <Mono size={13} color={Colors.bordeaux} style={{ position: 'absolute', top: GAP_V / 2 - 9, left: slut < midt ? slut - 2 : slut - 10 }}>{slut < midt ? '◂' : '▸'}</Mono>
                       )}
@@ -754,21 +773,25 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
                     if (!p) return <View key={id} style={styles.snapSpacer} />;
                     const isSel = isFocusRow && i === r.selIndex;
                     const isMe = id === meId;
+                    const titel = traeTitel(model, id);
+                    const years = kunAarstal(p);
+                    const digMaerke = visForfar ? '★ DIN FORFAR' : '★ DIG';
                     return (
-                      <Pressable key={id} onPress={() => tapCard(r.d, i, r.selIndex, id)} style={[styles.snapCard, isMe && styles.snapCardMe, { opacity: isFocusRow ? (isSel ? 1 : 0.62) : 0.45 }]}>
+                      <Pressable key={id} onPress={() => tapCard(r.d, i, r.selIndex, id)}
+                        style={[styles.snapCard, isMe && styles.snapCardMe, { opacity: isFocusRow ? (isSel ? 1 : 0.62) : 0.45 }]}>
                         {isMe && (
                           <Mono size={visForfar ? Type.label.fontSize : 7.5} color={Colors.bordeaux}
                             style={{ position: 'absolute', top: 6, right: 9, letterSpacing: 0.8 }}>
-                            {visForfar ? '★ DIN FORFAR' : '★ DIG'}
+                            {digMaerke}
                           </Mono>
                         )}
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <Serif size={17} style={{ lineHeight: 18 }} numberOfLines={2}>{p.name}</Serif>
-                            {p.years ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 2 }}>{p.years}</Mono> : null}
+                            {years ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 2 }}>{years}</Mono> : null}
                           </View>
                         </View>
-                        {traeTitel(model, id) ? <BtnLabel size={10.5} color={Colors.bordeaux} numberOfLines={1} style={{ marginTop: 7, fontFamily: Fonts.sansMedium }}>{traeTitel(model, id)}</BtnLabel> : null}
+                        {titel ? <BtnLabel size={10.5} color={Colors.bordeaux} numberOfLines={1} style={{ marginTop: 7, fontFamily: Fonts.sansMedium }}>{titel}</BtnLabel> : null}
                       </Pressable>
                     );
                   })}
@@ -781,6 +804,7 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
             );
           })}
         </ScrollView>
+        ) : null}
         {/* Center-fokus-ramme */}
         <View style={styles.snapFrame} pointerEvents="none" />
         {/* Wayfinder-badge på linjen, over fokus-rammen */}
@@ -801,7 +825,7 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
         ) : way ? (
           <View style={styles.wayBadge} pointerEvents="none">
             <View style={styles.wayPill}>
-              <Mono size={10} color={Colors.bordeaux}>{ARROW[way.step]} {way.led} slægtled{way.side ? ` · ${way.side} til siden` : ''}</Mono>
+              <Mono size={10} color={Colors.bordeaux}>{ARROW[way.step]} {way.led} {way.led === 1 ? 'generation' : 'generationer'}{way.side ? ` · ${way.side} til siden` : ''}</Mono>
             </View>
           </View>
         ) : null}
@@ -816,6 +840,14 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
         </Mono>
       </View>
     </View>
+  );
+}
+
+function StipletSporstreg({ farve, bredde }: { farve: string; bredde: number }) {
+  return (
+    <Svg width="100%" height="100%">
+      <Line x1="50%" x2="50%" y1={0} y2="100%" stroke={farve} strokeWidth={bredde} strokeDasharray={[4, 3]} />
+    </Svg>
   );
 }
 
@@ -907,18 +939,32 @@ const styles = StyleSheet.create({
   openBtn: { minHeight: NavigationSize.pressTarget, justifyContent: 'center', marginTop: 13, alignSelf: 'flex-start', backgroundColor: Colors.bordeaux, borderRadius: 9, paddingVertical: 8, paddingHorizontal: 14 },
   childCard: { width: 138, backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light, borderRadius: 13, padding: 13, ...Shadow.card },
   // Variant B
+  bLinjeBaand: {
+    marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 12, paddingVertical: 6,
+    backgroundColor: Colors.surfaceRaised, borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light,
+  },
+  bKolonneEtiket: { paddingBottom: 2, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.light },
+  bEtiketVersaler: { textTransform: 'uppercase' },
   bCard: { borderRadius: 12, padding: 12, borderWidth: 1.5 },
   bCardIdle: { backgroundColor: Colors.surfaceRaised, borderColor: Border.light, ...Shadow.card },
   bCardSelected: { backgroundColor: Colors.surfaceRaised, borderColor: Colors.bordeaux, ...Shadow.cardSelected },
   // Fallback-ring (ubevist generations-nabo): dæmpet gul kant+baggrund, adskiller sig klart fra
   // bevist parentsOf-kæde (bCardIdle/bCardSelected) — spejler web (Folgesvend.tsx §Kolonner).
   bCardFallback: { borderRadius: 12, padding: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.gold, backgroundColor: '#faf1dc' },
-  bMidteBtn: { marginTop: 6, alignSelf: 'flex-start', paddingVertical: 4 },
-  bOpenBtn: { marginTop: 10, backgroundColor: Colors.bordeaux, borderRadius: 8, paddingVertical: 7, alignItems: 'center' },
+  bMidteBtn: {
+    marginTop: 6, alignSelf: 'flex-start', paddingVertical: 4, justifyContent: 'center',
+    minHeight: NavigationSize.pressTarget, minWidth: NavigationSize.pressTarget,
+  },
+  bOpenBtn: {
+    marginTop: 10, backgroundColor: Colors.bordeaux, borderRadius: 8, paddingVertical: 7,
+    alignItems: 'center', justifyContent: 'center', minHeight: NavigationSize.pressTarget,
+  },
   // Variant C
   snapContainer: { flex: 1, overflow: 'hidden', backgroundColor: Colors.surfaceGround },
-  spineSeg: { position: 'absolute', left: '50%', marginLeft: -0.75, bottom: 0, width: 1.5, height: GAP_V, backgroundColor: 'rgba(34,31,26,0.13)' },
+  spineSeg: { position: 'absolute', left: '50%', marginLeft: -0.75, bottom: 0, width: 1.5, height: GAP_V, backgroundColor: SPINE_COLOR },
   routeSeg: { width: 2, marginLeft: -1, backgroundColor: Colors.bordeaux }, // rød rute-tråd-segment
+  stipletSegment: { backgroundColor: 'transparent' },
   wayBadge: { position: 'absolute', left: 0, right: 0, top: '50%', marginTop: -94 - FRAME_NUDGE, alignItems: 'center' },
   wayPill: { backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(136,26,51,0.30)', borderRadius: 14, paddingVertical: 5, paddingHorizontal: 12, ...Shadow.card },
   snapSpacer: { width: CARD_W, height: CARD_H },
@@ -928,8 +974,6 @@ const styles = StyleSheet.create({
   snapFrame: { position: 'absolute', left: '50%', top: '50%', width: 166, height: 118, marginLeft: -83 + FRAME_NUDGE_X, marginTop: -59 - FRAME_NUDGE, borderWidth: 1.5, borderColor: Colors.bordeaux, borderRadius: 18 },
     // Den anden forælder (i praksis moderen) under topbjælken; samme tætte baggrund, så kortene ikke skinner igennem.
   snapAnden: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: NavigationSize.pressTarget, paddingHorizontal: 16,
-    backgroundColor: Colors.surfaceGround, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint },
-  snapTop: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 9, paddingBottom: 9,
     backgroundColor: Colors.surfaceGround, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint },
   snapHint: { position: 'absolute', bottom: 10, left: 0, right: 0, textAlign: 'center', letterSpacing: 8 * 0.08, textTransform: 'uppercase' },
 });

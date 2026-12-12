@@ -27,6 +27,7 @@ export * from './geoSelectors';
 export * from './kortSteder';
 export * from './buildModel';
 export * from './tree';
+export * from './slaegtledVisning';
 export * from './navnevarianter';
 export * from './matchUdgaver';
 export * from './kildeProveniens';

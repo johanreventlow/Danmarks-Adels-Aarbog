@@ -29,5 +29,6 @@ describe('laesFraKort', () => {
 });
 
 it('sender en komplet steder-besked som JSON', () => {
-  expect(kodTilKort({ t: 'steder', v: 4, steder: [] })).toBe('{"t":"steder","v":4,"steder":[]}');
+  expect(kodTilKort({ t: 'steder', v: 4, visTal: true, forklaring: false, steder: [] }))
+    .toBe('{"t":"steder","v":4,"visTal":true,"forklaring":false,"steder":[]}');
 });

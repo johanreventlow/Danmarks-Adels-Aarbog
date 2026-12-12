@@ -44,7 +44,7 @@ export function KortSoegeresultater({ resultater, onPerson, onSted, onGods }: {
       renderItem={({ item }) => {
         switch (item.art) {
           case 'sted':
-            return <StedRaekke sted={item.sted} antalPersoner={item.sted.antal} onTryk={onSted} />;
+            return <StedRaekke sted={item.sted} onTryk={onSted} />;
           case 'person': {
             const { id, name, years, title, maerker } = item.person;
             return (

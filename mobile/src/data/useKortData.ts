@@ -1,9 +1,9 @@
-import { EMPTY_GEO, periodeStatus, type AarSpaend, type GeoPoint, type Periode } from '@daa/core';
+import { EMPTY_GEO, KORT_LAG, lagFor, samlKortSteder, type AarSpaend, type GeoPoint, type KortLag, type Periode } from '@daa/core';
 import { useCallback, useMemo, useState } from 'react';
 import { useGeoOnMount } from '../hooks/useGeoOnMount';
 import { useStore } from '../store/useStore';
-import { grupperKortSteder, stedetsIndholdFraPunkter, stedsnoegle, type KortSted, type StedIndhold } from './kort';
-import { filtrerKortPunkter, STANDARD_KORTFILTRE, type KortFiltre } from './kortFiltre';
+import { erSynligtPunkt, kortSteder, stedetsIndholdFraPunkter, stedsnoegle, type KortSted, type StedIndhold } from './kort';
+import { filtrerKortPunkter, passerTilKortPeriode, STANDARD_KORTFILTRE, type KortFiltre } from './kortFiltre';
 import { personensPunkter } from './kortSoegning';
 
 const INGEN_STEDER: KortSted[] = [];
@@ -11,12 +11,13 @@ const INGEN_STEDER: KortSted[] = [];
 export type KortStatus = 'henter' | 'klar' | 'fejl' | 'offline';
 
 export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string | null }): {
-  status: KortStatus; steder: KortSted[]; indhold: (noegle: string) => StedIndhold | null;
+  status: KortStatus; steder: KortSted[]; lagtal: Record<KortLag, number>; tomMedAlleLag: boolean;
+  indhold: (noegle: string) => StedIndhold | null;
   spaend: AarSpaend[]; antalUdenAar: (periode: Periode) => number;
   genhent: () => void; fokus: { personId: string; navn: string } | null;
 } {
   const { filtre = STANDARD_KORTFILTRE, fokusPerson = null } = opts ?? {};
-  const { linje, besiddelser, personer, visUdenAar } = filtre;
+  const { linje, lag, visUdenAar } = filtre;
   const fra = filtre.periode?.fra;
   const til = filtre.periode?.til;
   const periode = useMemo(() => fra === undefined || til === undefined ? null : { fra, til }, [fra, til]);
@@ -40,28 +41,42 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
     return personensPunkter(fokus.personId, geo, aux);
   }, [geo, aux, fokusPerson, fokus]);
   const spaend = useMemo(() => grundPunkter.flatMap((p) => p.aar), [grundPunkter]);
-  const punkterFoerPeriode = useMemo(
-    () => model ? filtrerKortPunkter(grundPunkter, model, { ...STANDARD_KORTFILTRE, linje, besiddelser, personer }, aux) : grundPunkter,
-    [grundPunkter, model, aux, linje, besiddelser, personer],
+  // Kun linjen filtrerer her (ikke lagene), så lagtallene ikke ændrer sig, når et lag slås fra.
+  const punkterFoerPeriode = useMemo(() => {
+    if (!model) return grundPunkter;
+    const synlige = grundPunkter.filter((punkt) => erSynligtPunkt(punkt, model));
+    return filtrerKortPunkter(synlige, model, { ...STANDARD_KORTFILTRE, linje }, aux);
+  }, [grundPunkter, model, aux, linje]);
+  const samling = useMemo(
+    () => samlKortSteder(punkterFoerPeriode, { lag, periode, visUdenAar }),
+    [punkterFoerPeriode, lag, periode, visUdenAar],
   );
-  const points = useMemo(
-    () => model ? filtrerKortPunkter(punkterFoerPeriode, model, { ...STANDARD_KORTFILTRE, periode, visUdenAar }) : punkterFoerPeriode,
-    [punkterFoerPeriode, model, periode, visUdenAar],
+  const steder = useMemo(
+    () => source === 'live' && model ? kortSteder(samling, fokusPerson === null) : INGEN_STEDER,
+    [source, model, samling, fokusPerson],
   );
-  const antalUdenAar = useCallback((valg: Periode) => punkterFoerPeriode.filter(
-    (punkt) => periodeStatus(punkt, valg) === 'uden-aar',
-  ).length, [punkterFoerPeriode]);
-  const steder = useMemo(() => source === 'live' && model ? grupperKortSteder(points, model, periode) : INGEN_STEDER, [source, points, model, periode]);
+  // Kun når kortet er tomt med nogle lag slået fra: er det også tomt med alle lag, er det perioden, ikke lagene, der er skyld.
+  const tomMedAlleLag = useMemo(() => {
+    if (steder.length > 0 || lag.length >= KORT_LAG.length) return false;
+    const alle = samlKortSteder(punkterFoerPeriode, { periode, visUdenAar });
+    return alle.steder.length + alle.graa.length === 0;
+  }, [steder, lag, punkterFoerPeriode, periode, visUdenAar]);
+  const antalUdenAar = useCallback(
+    (valg: Periode) => samlKortSteder(punkterFoerPeriode, { lag, periode: valg }).udenAar,
+    [punkterFoerPeriode, lag],
+  );
   const punkterVedNoegle = useMemo(() => {
     const grupper = new Map<string, GeoPoint[]>();
-    for (const punkt of points) {
+    for (const punkt of punkterFoerPeriode) {
+      if (!lag.includes(lagFor(punkt.kind)) || !passerTilKortPeriode(punkt, { periode, visUdenAar })) continue;
       const noegle = stedsnoegle(punkt);
       const gruppe = grupper.get(noegle);
       if (gruppe) gruppe.push(punkt);
       else grupper.set(noegle, [punkt]);
     }
     return grupper;
-  }, [points]);
+  }, [punkterFoerPeriode, lag, periode, visUdenAar]);
+  const stedNavne = useMemo(() => new Map(steder.map((sted) => [sted.noegle, sted.navn])), [steder]);
   const indhold = useMemo(() => {
     const cache = new Map<string, StedIndhold | null>();
     return (noegle: string) => {
@@ -70,11 +85,11 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
       if (!punkter) return null;
       const gemt = cache.get(noegle);
       if (gemt !== undefined) return gemt;
-      const resultat = stedetsIndholdFraPunkter(punkter, model, aux, periode);
+      const resultat = stedetsIndholdFraPunkter(punkter, model, aux, periode, stedNavne.get(noegle));
       cache.set(noegle, resultat);
       return resultat;
     };
-  }, [source, punkterVedNoegle, model, aux, periode]);
+  }, [source, punkterVedNoegle, model, aux, periode, stedNavne]);
   const genhent = useCallback(() => { void genhentGeo(); }, [genhentGeo]);
 
   let status: KortStatus;
@@ -82,7 +97,7 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
   else if (source !== 'live') status = 'offline';
   else if (geoFejl) status = 'fejl';
   else status = geoLoading || !geoLoaded ? 'henter' : 'klar';
-  return { status, steder, indhold, genhent, fokus, spaend, antalUdenAar };
+  return { status, steder, lagtal: samling.lagtal, tomMedAlleLag, indhold, genhent, fokus, spaend, antalUdenAar };
 }
 
 export function useValgtSted(steder: KortSted[]): [string | null, (n: string | null) => void] {

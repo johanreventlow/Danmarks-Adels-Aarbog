@@ -25,10 +25,9 @@ test('ikonerne tegnes med den givne farve', () => {
   }
 });
 
-test('skjoldets H1-hjerte udfyldes med fanens farve', () => {
+test('skjoldet er et rent skjold uden hjerte', () => {
   const skjold = render(<SkjoldIcon color={FARVE} size={24} />);
-  const hjerte = skjold.UNSAFE_getAllByType(Path).find(({ props }) =>
-    props.d === 'M12 14.2c-2.3-1.55-3.3-2.7-3.3-3.9a1.65 1.65 0 0 1 3.3-.45a1.65 1.65 0 0 1 3.3.45c0 1.2-1 2.35-3.3 3.9z',
-  );
-  expect(hjerte?.props.fill).toBe(FARVE);
+  const stier = skjold.UNSAFE_getAllByType(Path);
+  expect(stier).toHaveLength(1);
+  expect(stier[0].props).toMatchObject({ fill: 'none', stroke: FARVE });
 });
