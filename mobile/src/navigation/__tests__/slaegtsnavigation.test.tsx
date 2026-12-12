@@ -481,7 +481,7 @@ const morTrae = buildModel(morData);
 
 const FAMILIE = 'Familier – familien omkring personen';
 const GENERATIONER = 'Generationer – op og ned gennem generationerne';
-const SLAEGTLED = 'Slægtled – ét slægtled ad gangen';
+const SLAEGTLED = 'Slægtled – slægtleddene side om side';
 const SLAEGTSKAB = 'Beregn slægtskab';
 const FOER_VALG = 'Vælg Fra og Til for at se slægtskabet.';
 
@@ -590,19 +590,43 @@ test('slægtens træ har bundlinjen uden Slægtskab', async () => {
   expect(view.queryByText('★ Mig')).toBeNull();
 });
 
-test('Familier og Slægtled har en overskrift i det rullende indhold', async () => {
+test('Familier har en overskrift; Generationer og Slægtled har ingen', async () => {
   useStore.setState({ model: morTrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
-  for (const [name, overskrift] of [[FAMILIE, 'Familier'], [SLAEGTLED, 'Slægtled']]) {
+  fireEvent.press(view.getByRole('button', { name: FAMILIE }));
+  expect(view.getByRole('header', { name: 'Familier' })).toBeOnTheScreen();
+  expect(view.UNSAFE_getAllByType(ScrollView).some((rul) =>
+    within(rul).queryByRole('header', { name: 'Familier' }) !== null,
+  )).toBe(true);
+
+  for (const [name, overskrift] of [[GENERATIONER, 'Generationer'], [/^Slægtled – /, 'Slægtled']] as const) {
     fireEvent.press(view.getByRole('button', { name }));
-    expect(view.getByRole('header', { name: overskrift })).toBeOnTheScreen();
-    expect(view.UNSAFE_getAllByType(ScrollView).some((rul) =>
-      within(rul).queryByRole('header', { name: overskrift }) !== null,
-    )).toBe(true);
+    expect(view.queryByRole('header', { name: overskrift })).toBeNull();
+  }
+  for (const name of [FAMILIE, /^Slægtled – /]) {
+    fireEvent.press(view.getByRole('button', { name }));
     for (const tekst of ['Spor', 'Kolonner', 'Fokus', 'Stamlinje', /følg linjen/i, '‹ Fokus', 'Gå til person ▾']) {
       expect(view.queryByText(tekst)).toBeNull();
     }
   }
+});
+
+test('Åbn profil og Centrér er mindst 44 pt', async () => {
+  useStore.setState({ model: morTrae, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: /^Slægtled – / }));
+  fireEvent.press(view.getByText('Carl Papirsen'));
+
+  for (const label of view.getAllByText('Åbn profil ›')) {
+    let knap = label.parent;
+    while (knap && typeof knap.props.onClick !== 'function') knap = knap.parent;
+    expect(knap).not.toBeNull();
+    expect(StyleSheet.flatten(knap?.props.style).minHeight ?? 0).toBeGreaterThanOrEqual(44);
+  }
+  const centrer = view.getByRole('button', { name: '⌖ Centrér' });
+  const stil = StyleSheet.flatten(centrer.props.style);
+  expect(stil.minHeight).toBeGreaterThanOrEqual(44);
+  expect(stil.minWidth).toBeGreaterThanOrEqual(44);
 });
 
 test('Slægtled viser hele navnet i alle tre korttyper', async () => {

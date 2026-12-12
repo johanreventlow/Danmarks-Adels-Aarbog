@@ -506,7 +506,6 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
         {cols.map((col) => (
           <View key={col.key} style={{ width: 166 }}>
             <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: bundpadding }}>
-            {col.kind === 'anchor' && <Visningsoverskrift>Slægtled</Visningsoverskrift>}
             {vis ? <SlaegtledKolonneoverskrift {...vis.kolonner[col.key]} /> : null}
             {col.candidate && col.candidateNote ? (
               <Mono size={8.5} color={Colors.inkMuted} style={{ lineHeight: 11 }}>{col.candidateNote}</Mono>
@@ -949,8 +948,14 @@ const styles = StyleSheet.create({
   // Fallback-ring (ubevist generations-nabo): dæmpet gul kant+baggrund, adskiller sig klart fra
   // bevist parentsOf-kæde (bCardIdle/bCardSelected) — spejler web (Folgesvend.tsx §Kolonner).
   bCardFallback: { borderRadius: 12, padding: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.gold, backgroundColor: '#faf1dc' },
-  bMidteBtn: { marginTop: 6, alignSelf: 'flex-start', paddingVertical: 4 },
-  bOpenBtn: { marginTop: 10, backgroundColor: Colors.bordeaux, borderRadius: 8, paddingVertical: 7, alignItems: 'center' },
+  bMidteBtn: {
+    marginTop: 6, alignSelf: 'flex-start', paddingVertical: 4, justifyContent: 'center',
+    minHeight: NavigationSize.pressTarget, minWidth: NavigationSize.pressTarget,
+  },
+  bOpenBtn: {
+    marginTop: 10, backgroundColor: Colors.bordeaux, borderRadius: 8, paddingVertical: 7,
+    alignItems: 'center', justifyContent: 'center', minHeight: NavigationSize.pressTarget,
+  },
   // Variant C
   snapContainer: { flex: 1, overflow: 'hidden', backgroundColor: Colors.surfaceGround },
   spineSeg: { position: 'absolute', left: '50%', marginLeft: -0.75, bottom: 0, width: 1.5, height: GAP_V, backgroundColor: SPINE_COLOR },

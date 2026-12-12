@@ -5,7 +5,7 @@ test('bundlinjen flytter markeringen fra Familier til Beregn slægtskab, når sa
   const visningsnavne = [
     'Familier – familien omkring personen',
     'Generationer – op og ned gennem generationerne',
-    'Slægtled – ét slægtled ad gangen',
+    'Slægtled – slægtleddene side om side',
   ];
   const onVisning = jest.fn();
   const onPress = jest.fn();
