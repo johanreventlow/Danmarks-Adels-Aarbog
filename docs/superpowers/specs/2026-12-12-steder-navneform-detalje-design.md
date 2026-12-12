@@ -33,13 +33,19 @@ gravkapel, som er ét fysisk sted).
 
 ## Tillidsmodel (hvorfor fri tekst ikke er en ny læk)
 
-Ordlydsreglen fra fase 3 stopper **automatisk** overførsel: en writer eller import må ikke koble et faktum til en form,
-hvis detalje stammer fra et andet faktums bogtekst (fx et skjult faktums tekst vist ved et offentligt). Den stopper
-ikke redaktøren og har aldrig skullet det: redaktøren kan i dag skrive vilkårlig tekst i stedets navn
+Ordlydsreglen fra fase 3 håndhæver kun, at en umarkeret detalje er et udsnit af formens egen tekst, og at formens
+tekst er låst, mens formen er koblet. Writer-kontrakten (koble kun et faktum til en form, hvis tekst hører til
+faktummet) sikrer derudover, at bogtekst ikke **automatisk** overføres fra ét faktum til et andet; de eksisterende
+writere kan genbruge en allerede udfyldt bogdetalje på en form med samme tekst. Reglen stopper ikke redaktøren og har
+aldrig skullet det: redaktøren kan i dag skrive vilkårlig tekst i stedets navn
 (`red_ret_sted`), og `place` er offentlig for anon og authenticated (`db-rls.sql`, referencetabeller med
 `USING true`). En redaktørskrevet detalje er steddata med **samme** tillidsmodel som `place.navn`: den vises ved alle
 synlige fakta, der bruger formen, overlever personsletning som stednavnet gør, og indeholder ikke personoplysninger,
 fordi redaktøren ikke skriver dem dér (skærmen: »Detaljen beskriver stedet, ikke personen«). Derfor:
+- **en markeret rettelse er godkendt som offentlig stedtekst** ved alle nuværende og fremtidige koblinger, også når
+  formen i øjeblikket kun bruges af skjulte fakta (den bliver synlig, når et synligt faktum senere kobles til formen ved
+  sammenlægning, flytning eller fortryd). Forskellen til `place.navn` er kun tidspunktet: stednavnet er offentligt fra
+  skrivningen, detaljen fra den første synlige kobling;
 - ingen publiceringsgrænse ud over den eksisterende (`fact_steddetalje` under `fact`'s RLS, kolonne-grants uændret);
 - fortryd af en flytning, der genkobler et faktum til en form med en redaktørdetalje, viser formens nuværende detalje
   (som ved stednavnet) og er ikke en divergens;
@@ -110,13 +116,19 @@ fordi redaktøren ikke skriver dem dér (skærmen: »Detaljen beskriver stedet, 
 markør, ikke det enkelte faktums kobling: redaktøren må flytte et faktum væk fra en markeret form (et eksplicit valg i
 `red_flyt_fakta_sted`), og formen står uændret tilbage. Tilladte overgange:
 
-| Overgang | Hvem |
-|---|---|
-| markør `false` → `true` (med rettet eller fjernet detalje) | kun `red_ret_navneform_detalje` |
-| markeret detalje → anden tekst eller `NULL` | kun `red_ret_navneform_detalje` |
-| markør `true` → `false` | kun fortryd (genskaber bogens tilstand) |
-| markeret række slettes | kun sammenlægning, når markøren og detaljen overføres til en ens form (nedenfor), og fortryd |
-| INSERT med markør `true` | kun fortryd (genskabelse af et snapshot) og sammenlægningens overførsel |
+| Før (detalje, markør) | Efter (detalje, markør) | Hvem |
+|---|---|---|
+| (D, `false`), D ikke `NULL` | (D′ eller `NULL`, `true`), D′ ≠ D | `red_ret_navneform_detalje` |
+| (D, `true`), D ikke `NULL` | (D′ eller `NULL`, `true`), D′ ≠ D | `red_ret_navneform_detalje` |
+| målform G (X, `false`) | (X, `true`), samme X, også `NULL` | sammenlægning, når kildeformen F er (X, `true`) |
+| kildeform F (X, `true`) | slettet | sammenlægning, når G har samme X (markøren overføres til G) |
+| enhver tilstand | snapshottets tilstand, via UPDATE, INSERT eller DELETE | fortryd (inkl. genskabelse af en markeret fjernelse eller rettelse) |
+| (X, `false`) eksisterende | (X, `true`) | **aldrig** af importen (S9/genimport); importen skriver heller aldrig en markeret række |
+
+Fortryd, der ville ændre markøren fra `true` til `false`, kræver force, hvis et nyere, ikke-fortrudt ændringssæt har
+en hændelse på samme række (redaktøren har truffet et nyere valg, også hvis det endte med samme tekst). Det generelle
+mønster »rettet frem og tilbage til samme værdi« passerer ellers divergenstjekket overalt i fortryd; det er en kendt
+rest uden for denne leverance.
 
 Konkret:
 
@@ -168,10 +180,14 @@ Konkret:
 - Den nye blok `steder-navneform-detalje` står sidst og tilføjer kolonnen, erstatter triggerfunktionen og triggeren,
   opdaterer `red_sammenlaeg_sted`, `red_flyt_fakta_sted`, `red_sted_navneformer` og `red_fortryd_change_set` og
   opretter writeren.
-- **Fuld genkørsel** af `db-migrations.sql`: fase 3-blokken geninstallerer den gamle trigger og kører sin dataassert,
-  før den nye blok nås. Fase 3-blokkens dataassert skal derfor undtage markerede rækker, når kolonnen findes
-  (kontrolleret via kataloget, så blokken stadig kører på en base uden kolonnen). Mellem de to blokke skrives intet.
-  Testes med gemt fri tekst og markeret `NULL`.
+- **Fuld genkørsel** af `db-migrations.sql` sker kun på isolerede baser (CI, stand-in), der først bruges efter grøn
+  slutverify; prod tager kun navngivne blokke. Fase 3-blokken geninstallerer den gamle trigger og kører sin dataassert,
+  før den nye blok nås. Fase 3-blokkens dataassert undtager derfor markerede rækker fra **ordlydstjekket**, når
+  kolonnen findes (kontrolleret via kataloget, så blokken stadig kører på en base uden kolonnen); tomhedstjekket gælder
+  i begge grene. Mellem de to blokke skrives intet. Testes med gemt fri tekst og markeret `NULL`.
+- **Opgraderingstests:** fase 3's enkeltbloktest og DDL-fortryd fastlåses til fase 3's egne referencefiler (som
+  `test-steder-kontekst-upgrade.sh` gør), den nye blok testes separat fra en installeret fase 3-base, og begge blokke
+  samlet sammenlignes med nutidens schema og verify.
 - `db-verify.sql`: triggerens kolonneliste bliver `detalje,detalje_redaktion,navneform`; markørens type (`boolean`),
   default (`false`) og `NOT NULL` kontrolleres; ordlydsassertet undtager markerede rækker; writeren står på
   c1/red_*-listen.
