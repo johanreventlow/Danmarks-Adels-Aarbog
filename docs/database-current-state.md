@@ -529,6 +529,31 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 94. Steder fase 4: de 328 godkendte stedafgørelser — data, ingen DDL — LIVE i prod (2026-12-12)
+
+**Kørt 12/12** efter grøn CI på PR #698 (merge `6974a55b`), generalprøve på frisk prod-kopi og projektejerens
+godkendelse (`godkendelse.json`: commit + otte shaer), med `~/.private/steder-fase4/prod.zsh --jeg-mener-det` i
+projektejerens shell. Runbook `docs/runbooks/2026-12-11-steder-fase4.md`; design
+`docs/superpowers/specs/2026-12-11-steder-fase4-koersel-design.md`.
+
+- **Hvad:** fase 2's afgørelser (omdøb, sammenlægning, flytning af fakta, nye steder — bl.a. Surrey, Krain og
+  Møgeltønder — navneformer og bogens detaljer) ført ind gennem de eksisterende writere i ÉN transaktion. Ingen DDL;
+  katalog uændret.
+- **Bevis:** `tilstand=sammenlign kald=405 saet=364 foerste=9348 sidste=9711 detaljer=53 offentlige=53`; plan
+  `52827c3a…`, før-billede `dc0c00aa…` (taget samme morgen; den tørre kørsel i prod gav samme tal).
+- **Efter (MCP, læs):** 364 sæt med `operation='steder'` (id 9348-9711), 53 rækker i `fact_steddetalje`, 53
+  koblinger, 243 navneformer, 1015 steder. Blokken kørte selv GDPR- og anon-kontrollen (53 synlige, 0 ved levende eller
+  private personer).
+- **Backup:** `~/.private/steder-fase4/daa-prod-20261212T071605Z-72291-foer-steder-fase4.dump` (21,9 MB, sha
+  `7d44f542…`, 0600). Fortryd: runbookens »Fortryd efter prod« med `koersel-20261212T071605Z-72291-prod.out`.
+- **Generalprøve (12/12, frisk kopi, 1802 personer/73 levende):** skriv ~2 s; sammenligning med forskudte id'er grøn;
+  fortryd af alle 364 sæt gav stedtabellerne lig prods før-billede; anon-REST (PostgREST 16.6) 53 = 53,
+  `place_navneform` 401; prod-skabelonen øvet med de rigtige filer (tør, `DEPLOY_OK`, gentagelse afvist).
+- **Fund:** prods server har `extra_float_digits = 0` og `TimeZone = UTC` (konfigurationsfil); en lokal kopi har 1 og
+  Europe/Copenhagen. Med 1 stopper sammenligningen (`EFTER: kald 69 facit`), fordi `change_event`-snapshots af
+  koordinater skrives med flere cifre. Generalprøven blev derfor kørt med prods værdier; opfølger: blokken skal selv
+  låse indstillingen (#699).
+
 ## 93. Steder: navneformer og detalje pr. faktum — blok `steder-navneform` — LIVE i prod (2026-12-11)
 
 **Kørt 11/12** efter grøn CI på PR #693 (`7dec19d4`), generalprøve og projektejerens ja, med prod-scriptet

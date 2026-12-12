@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-12 — De 328 godkendte stedafgørelser er ført ind i prod (#602 fase 4, PR #698)
+
+Stednavnelisten er ryddet op efter projektejerens afgørelser fra fase 2: dubletter er lagt sammen, navne er rettet,
+nye forældresteder er oprettet, og 53 begivenheder viser nu bogens detalje ved stedet i Livsrejse og på kortet (fx
+»Slesvig Domkirke (Kor)«). Ingen DDL (`docs/database-current-state.md` §94).
+
+- Kørt i én transaktion med før-billede, facit fra generalprøven, efterkontrol og GDPR/anon-kontrol; kan fortrydes helt
+  eller afgørelse for afgørelse fra kørslens kvittering.
+- Generalprøven afslørede, at prod skriver tal med færre cifre end en lokal kopi; blokken skal låse indstillingen selv
+  (#699).
+
 ## 2026-12-11 — Steder kan få navneformer og en detalje pr. begivenhed (#602, PR #693)
 
 Fase 3, del 1 af stednavne-oprydningen: databasen kan nu huske, hvilken navneform bogen brugte for et sted, og en
