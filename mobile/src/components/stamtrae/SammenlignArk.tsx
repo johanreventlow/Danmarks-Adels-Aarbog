@@ -42,6 +42,13 @@ export function SammenlignArk(props: Props) {
   const titel = useRef<View>(null);
   const varSynlig = useRef(visible);
   const meldLukket = useEffectEvent(() => onLukket?.());
+  // Indholdet bliver stående, mens arket glider ned (iOS tegner modalen til onDismiss), og nulstilles ved næste åbning.
+  const [forrigeSynlig, setForrigeSynlig] = useState(visible);
+  const [aabningNr, setAabningNr] = useState(0);
+  if (visible !== forrigeSynlig) {
+    setForrigeSynlig(visible);
+    if (visible) setAabningNr((n) => n + 1);
+  }
 
   useEffect(() => {
     const lukket = varSynlig.current && !visible;
@@ -59,8 +66,9 @@ export function SammenlignArk(props: Props) {
       allowSwipeDismissal
       onRequestClose={onLuk}
       onDismiss={Platform.OS === 'ios' ? onLukket : undefined}
+      backdropColor={Colors.surfaceGround}
       onShow={() => givFokus(titel.current)}>
-      {visible && <ArkIndhold {...props} titel={titel} />}
+      <ArkIndhold key={aabningNr} {...props} titel={titel} />
     </Modal>
   );
 }

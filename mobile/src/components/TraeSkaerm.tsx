@@ -116,9 +116,8 @@ export function TraeSkaerm({ trae, fokus }:
 
   function lukSammenlignArk() {
     const state = useStore.getState();
-    if (state.ditSammenlignAaben && state.ditSammenlignPause?.fase === 'profil') {
-      state.rydDitSammenlignPause();
-    }
+    // Et almindeligt luk afslutter enhver pause (også en, der hang fra et luk uden fokus).
+    if (state.ditSammenlignAaben && state.ditSammenlignPause) state.rydDitSammenlignPause();
     state.setDitSammenlignAaben(false);
   }
 
@@ -130,6 +129,9 @@ export function TraeSkaerm({ trae, fokus }:
       // Markér pausen før navigatøren kan sende blur.
       state.markerDitSammenlignProfil();
       router.push(`/person/${pause.trinId}`);
+    } else if (pause?.fase === 'lukker') {
+      // Skærmen mistede fokus under lukningen: profilen åbnes ikke senere.
+      state.rydDitSammenlignPause();
     } else if (!pause && navigation.isFocused()) {
       fokuserKort(slaegtskabRef.current ?? titelRef.current);
     }

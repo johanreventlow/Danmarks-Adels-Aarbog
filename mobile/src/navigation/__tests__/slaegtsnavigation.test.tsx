@@ -1090,6 +1090,14 @@ test('forladTrae ved faneskift rydder pausen for Dit stamtræ', async () => {
   expect(view.queryByText('Er vi i familie?')).toBeNull();
 });
 
+test('forladTrae ved faneskift lukker et åbent ark', async () => {
+  useStore.setState({ model: stitrae, meId: '101', ditStartId: '303', ditTilId: '202' });
+  await vis('/dit-stamtrae');
+  await act(async () => useStore.getState().setDitSammenlignAaben(true));
+  await act(async () => useStore.getState().forladTrae('dit'));
+  expect(useStore.getState()).toMatchObject({ ditSammenlignAaben: false, ditStartId: '303', ditTilId: '202' });
+});
+
 test('Vis Til lukker arket, vælger Familie og fokuserer Til', async () => {
   useStore.setState({ model: stitrae, meId: '101' });
   const view = await vis('/dit-stamtrae');

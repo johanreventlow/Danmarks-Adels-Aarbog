@@ -649,6 +649,7 @@ export const useStore = create<State>((set, get) => ({
     noterUdgaaendeFokus(state, trae);
     if (trae === 'dit') {
       state.rydDitSammenlignPause();
+      if (state.ditSammenlignAaben) set({ ditSammenlignAaben: false });
       if (state.ditVistUdefra) set({ ditVistUdefra: false });
     }
   },
