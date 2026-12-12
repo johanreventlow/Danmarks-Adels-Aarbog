@@ -3851,8 +3851,9 @@ REVOKE ALL ON FUNCTION private.validate_place_navneform_regel() FROM PUBLIC,anon
 CREATE OR REPLACE TRIGGER trg_place_navneform_regel BEFORE INSERT OR UPDATE OF place_id, navneform ON public.place_navneform
   FOR EACH ROW EXECUTE FUNCTION private.validate_place_navneform_regel();
 
--- En umarkeret detalje er et udsnit af formens egen tekst (normaliseret med private.stedform_norm). Writerne skal
--- koble bogens detaljer via en form, hvis tekst hører til faktummet. En markeret detalje er redaktørens stedtekst,
+-- En umarkeret detalje er et udsnit af formens ordlyd (normaliseret med private.stedform_norm). Garantien gælder formen.
+-- red_flyt_fakta_sted kan med p_detalje = NULL koble et faktum til en form med en bogdetalje, også når faktummets egen
+-- kildetekst har en anden ordlyd. En markeret detalje er redaktørens stedtekst,
 -- godkendt til visning ved alle nuværende og fremtidige synlige koblinger. En markeret NULL er en fjernet detalje.
 -- En udfyldt detalje må aldrig være tom efter normalisering. Formens normaliserede tekst er låst, mens formen er
 -- koblet til et faktum. Reglerne håndhæves på tabellen. Fejlene nævner kun formens id.
@@ -3988,6 +3989,50 @@ $red_sted_navneformer$;
 REVOKE ALL ON FUNCTION public.red_sted_navneformer(bigint) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_sted_navneformer(bigint) TO authenticated;
 -- ===== slut: steder-navneform: læsning =====
+
+-- Ret eller fjern en eksisterende detalje. En ændring markerer detaljen som redaktørens stedtekst, også ved fjernelse.
+-- Samme detalje efter trimning giver samme svar uden skrivning. antal_fakta tæller også skjulte koblinger.
+CREATE OR REPLACE FUNCTION public.red_ret_navneform_detalje(p_navneform_id bigint, p_detalje text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_ret_navneform_detalje$
+DECLARE
+  v_form public.place_navneform%ROWTYPE;
+  v_detalje text;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM private.steder_isolation_vagt('red_ret_navneform_detalje');
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM private.steder_struktur_laas();
+  SELECT n.* INTO v_form FROM public.place_navneform n WHERE n.id = p_navneform_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PLACE_NAVNEFORM_UKENDT: navneform % findes ikke', p_navneform_id USING ERRCODE = 'P0002';
+  END IF;
+  IF private.kortred_7b_aaben('place_navneform', p_navneform_id) THEN
+    RAISE EXCEPTION 'PLACE_7B_LAAST: navneform % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', p_navneform_id
+      USING ERRCODE = '55000';
+  END IF;
+  IF v_form.detalje IS NULL THEN
+    RAISE EXCEPTION 'PLACE_DETALJE_INGEN: navneform % har ingen detalje', p_navneform_id USING ERRCODE = '22023';
+  END IF;
+
+  v_detalje := nullif(btrim(p_detalje), '');
+  IF v_detalje IS DISTINCT FROM v_form.detalje THEN
+    IF char_length(v_detalje) > 200 THEN
+      RAISE EXCEPTION 'PLACE_DETALJE_FOR_LANG: en navneforms detalje må højst have 200 tegn' USING ERRCODE = '22023';
+    END IF;
+    PERFORM begin_change_set('steder', format('Rettede detaljen for navneform %s på sted %s', p_navneform_id, v_form.place_id),
+      'place', v_form.place_id);
+    UPDATE public.place_navneform n SET detalje = v_detalje, detalje_redaktion = true
+      WHERE n.id = p_navneform_id
+      RETURNING n.* INTO v_form;
+  END IF;
+
+  RETURN jsonb_build_object('id', v_form.id, 'place_id', v_form.place_id, 'detalje', v_form.detalje,
+    'detalje_redaktion', v_form.detalje_redaktion,
+    'antal_fakta', (SELECT count(*) FROM public.fact_stedform s WHERE s.navneform_id = p_navneform_id));
+END
+$red_ret_navneform_detalje$;
+REVOKE ALL ON FUNCTION public.red_ret_navneform_detalje(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_ret_navneform_detalje(bigint,text) TO authenticated;
 
 -- ===== steder-navneform: omdøb og opret steder (red_ret_sted, red_opret_sted) =====
 -- Omdøb/type/forælder for ét sted. Det gamle navn gemmes som navneform (oprindelse redaktion, opslag = true), hvis en form

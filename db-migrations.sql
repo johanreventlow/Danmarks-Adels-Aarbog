@@ -18955,6 +18955,7 @@ DECLARE
     to_regprocedure('public.red_placer_gods(bigint,double precision,double precision,text)'),  -- #602, som ovenfor
     to_regprocedure('public.red_sted_brug(bigint)'),  -- steder-kontekst, defineres i blokken steder-kontekst sidst i filen
     to_regprocedure('public.red_sted_navneformer(bigint)'),  -- steder-navneform, defineres i blokken steder-navneform sidst i filen
+    to_regprocedure('public.red_ret_navneform_detalje(bigint,text)'),  -- steder-navneform-detalje, defineres i en senere blok
     to_regprocedure('public.red_ret_sted(bigint,text,text,bigint)'),  -- steder-navneform, som ovenfor
     to_regprocedure('public.red_opret_sted(text,text,bigint)'),  -- steder-navneform, som ovenfor
     to_regprocedure('public.red_sammenlaeg_sted(bigint,bigint,text,boolean)'),  -- steder-navneform, som ovenfor

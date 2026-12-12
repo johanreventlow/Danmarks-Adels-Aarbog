@@ -3202,6 +3202,7 @@ DECLARE
     'public.red_placer_gods(bigint,double precision,double precision,text)'::regprocedure,
     'public.red_sted_brug(bigint)'::regprocedure,
     to_regprocedure('public.red_sted_navneformer(bigint)'),  -- steder-navneform, defineres sidst
+    to_regprocedure('public.red_ret_navneform_detalje(bigint,text)'),  -- steder-navneform-detalje
     to_regprocedure('public.red_ret_sted(bigint,text,text,bigint)'),  -- steder-navneform, defineres sidst
     to_regprocedure('public.red_opret_sted(text,text,bigint)'),  -- steder-navneform, defineres sidst
     to_regprocedure('public.red_sammenlaeg_sted(bigint,bigint,text,boolean)'),  -- steder-navneform, defineres sidst
