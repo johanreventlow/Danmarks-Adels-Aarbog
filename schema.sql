@@ -3852,6 +3852,7 @@ CREATE OR REPLACE TRIGGER trg_place_navneform_regel BEFORE INSERT OR UPDATE OF p
   FOR EACH ROW EXECUTE FUNCTION private.validate_place_navneform_regel();
 
 -- En umarkeret detalje er et udsnit af formens ordlyd (normaliseret med private.stedform_norm). Garantien gælder formen.
+-- Kontrakten er, at writerne skal koble bogens detaljer via en form, hvis tekst hører til faktummet.
 -- red_flyt_fakta_sted kan med p_detalje = NULL koble et faktum til en form med en bogdetalje, også når faktummets egen
 -- kildetekst har en anden ordlyd. En markeret detalje er redaktørens stedtekst,
 -- godkendt til visning ved alle nuværende og fremtidige synlige koblinger. En markeret NULL er en fjernet detalje.
@@ -3990,6 +3991,7 @@ REVOKE ALL ON FUNCTION public.red_sted_navneformer(bigint) FROM PUBLIC,anon,auth
 GRANT EXECUTE ON FUNCTION public.red_sted_navneformer(bigint) TO authenticated;
 -- ===== slut: steder-navneform: læsning =====
 
+-- ===== steder-navneform-detalje: ret og fjern detalje (red_ret_navneform_detalje) =====
 -- Ret eller fjern en eksisterende detalje. En ændring markerer detaljen som redaktørens stedtekst, også ved fjernelse.
 -- Samme detalje efter trimning giver samme svar uden skrivning. antal_fakta tæller også skjulte koblinger.
 CREATE OR REPLACE FUNCTION public.red_ret_navneform_detalje(p_navneform_id bigint, p_detalje text)
@@ -4033,6 +4035,7 @@ END
 $red_ret_navneform_detalje$;
 REVOKE ALL ON FUNCTION public.red_ret_navneform_detalje(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_ret_navneform_detalje(bigint,text) TO authenticated;
+-- ===== slut: steder-navneform-detalje: ret og fjern detalje =====
 
 -- ===== steder-navneform: omdøb og opret steder (red_ret_sted, red_opret_sted) =====
 -- Omdøb/type/forælder for ét sted. Det gamle navn gemmes som navneform (oprindelse redaktion, opslag = true), hvis en form
@@ -4199,6 +4202,8 @@ GRANT EXECUTE ON FUNCTION public.red_opret_sted(text,text,bigint) TO authenticat
 -- redaktion) med detalje = p_detalje og opslag = p_opslag; findes formen allerede på målet, gælder samme detaljeregel, og
 -- p_opslag = false slår formens opslag fra (redaktørens fravalg; svaret får opslag_aendret: true), mens p_opslag = true
 -- aldrig slår et fravalg til igen; ved sammenfald af to ens former vinder et fravalg (7b-tjek, opslag_aendret: true).
+-- Ved sammenfald med en markeret form skal detaljerne være ens (også NULL), og markøren følger den overlevende form.
+-- Genbruges en markeret form for kildens navn, må p_detalje være NULL eller lig formens detalje.
 -- Er kildens navn NULL eller blankt, oprettes ingen form (med en detalje: PLACE_DETALJE_UDEN_FORM).
 -- Kildens fakta får sted_id = p_til; fakta uden kobling kobles til navnets form, når den har en detalje (fakta, der allerede
 -- er koblet, beholder deres egen form). Godser (sted_id og godssted_id; trg_estate_godssted gælder) og børn omhænges, og
@@ -4215,8 +4220,8 @@ GRANT EXECUTE ON FUNCTION public.red_opret_sted(text,text,bigint) TO authenticat
 -- Låse: fortryd/slet-låsen delt → strukturlåsen (private.steder_struktur_laas) → kildens godser FOR NO KEY UPDATE i id-orden
 -- → ét samlet sæt steder (kilde, mål, kildens børn) FOR UPDATE i id-orden → kildens fakta FOR NO KEY UPDATE i id-orden.
 -- Valideringen læser de låste rækker. Omhængningen sker med prædikat (WHERE … = p_fra), ikke med en id-liste.
--- 7b: kilden, målet, børnene, fakta, godser og kildens former; en eksisterende målform, der får koblinger, en detalje eller
--- opslaget slået fra; hver kobling, der flyttes til en anden form, og hver ny kobling ({fact_id}).
+-- 7b: kilden, målet, børnene, fakta, godser og kildens former; en eksisterende målform, der får koblinger, en detalje, en
+-- markør eller et opslagsfravalg; hver kobling, der flyttes til en anden form, og hver ny kobling ({fact_id}).
 -- Fejl: Kun redaktion; PLACE_SAMME, PLACE_RELATIV, PLACE_EFTERKOMMER, PLACE_DETALJE_UDEN_FORM (22023), PLACE_UKENDT (P0002),
 -- PLACE_DETALJE_KONFLIKT (23505), PLACE_HAR_HENVISNINGER, PLACE_PLACER_MAAL_FOERST, PLACE_QID_KONFLIKT, PLACE_7B_LAAST (55000);
 -- PLACE_PARENT_CYKEL og PLACE_FORAELDER_DYB (23514); fra triggerne bl.a. ESTATE_GODSSTED_ART (23514) og PLACE_NAVNEFORM_RELATIV (22023).
@@ -4225,8 +4230,9 @@ CREATE OR REPLACE FUNCTION public.red_sammenlaeg_sted(p_fra bigint, p_til bigint
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_sammenlaeg_sted$
 DECLARE v_fra public.place%ROWTYPE; v_til public.place%ROWTYPE; v_detalje text; v_navn text; v_henv text;
   v_tabel text; v_pk jsonb; v_km numeric; v_f record; v_g_id bigint; v_g_det text; v_x bigint;
+  v_g_redaktion boolean; v_overfoer_markoer boolean; v_hint text;
   v_form_id bigint; v_form_det text; v_ny_det boolean; v_set bigint[] := '{}'; v_form_opslag boolean;
-  v_opslag_fra boolean := false; v_g_opslag boolean; v_opslag_aendret boolean := false;
+  v_form_redaktion boolean; v_opslag_fra boolean := false; v_g_opslag boolean; v_opslag_aendret boolean := false;
   v_navneformer int := 0; v_fakta int; v_godser int; v_boern int;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
@@ -4313,14 +4319,28 @@ BEGIN
     format('Lagde sted %s (%s) sammen i sted %s (%s)', p_fra, coalesce(v_fra.navn, '(uden navn)'), p_til, coalesce(v_til.navn, '(uden navn)')),
     'place', p_til);
   -- Kildens former: flyttes, eller lægges sammen med målets form med samme normaliserede tekst.
-  FOR v_f IN SELECT n.id, n.navneform, n.detalje, n.opslag FROM public.place_navneform n WHERE n.place_id = p_fra ORDER BY n.id LOOP
+  FOR v_f IN SELECT n.id, n.navneform, n.detalje, n.opslag, n.detalje_redaktion
+               FROM public.place_navneform n WHERE n.place_id = p_fra ORDER BY n.id LOOP
     v_navneformer := v_navneformer + 1;
-    v_g_id := NULL; v_g_det := NULL; v_g_opslag := NULL;
-    SELECT g.id, g.detalje, g.opslag INTO v_g_id, v_g_det, v_g_opslag FROM public.place_navneform g
+    SELECT g.id, g.detalje, g.opslag, g.detalje_redaktion
+      INTO v_g_id, v_g_det, v_g_opslag, v_g_redaktion FROM public.place_navneform g
      WHERE g.place_id = p_til AND private.stedform_norm(g.navneform) = private.stedform_norm(v_f.navneform);
     IF v_g_id IS NULL THEN
       UPDATE public.place_navneform SET place_id = p_til WHERE id = v_f.id;
     ELSE
+      IF (v_f.detalje_redaktion OR v_g_redaktion) AND v_f.detalje IS DISTINCT FROM v_g_det THEN
+        IF (v_f.detalje IS NULL AND NOT v_f.detalje_redaktion) OR (v_g_det IS NULL AND NOT v_g_redaktion) THEN
+          v_hint := format('Fortryd detaljeændringen på navneform %s, eller læg ikke formerne sammen.',
+                           CASE WHEN v_f.detalje_redaktion THEN v_f.id ELSE v_g_id END);
+        ELSE
+          v_hint := format('Ret detaljen på navneform %s, så formerne har samme detalje.',
+                           CASE WHEN v_g_det IS NULL OR (v_f.detalje IS NOT NULL AND v_f.detalje_redaktion)
+                                THEN v_f.id ELSE v_g_id END);
+        END IF;
+        RAISE EXCEPTION 'PLACE_DETALJE_KONFLIKT: formerne »%« har forskellige detaljer, og mindst én er ændret af redaktionen', v_f.navneform
+          USING ERRCODE = '23505', DETAIL = format('navneform_id=%s,%s', v_f.id, v_g_id), HINT = v_hint;
+      END IF;
+      v_overfoer_markoer := v_f.detalje_redaktion AND NOT v_g_redaktion;
       IF v_g_det IS NOT NULL AND v_f.detalje IS NOT NULL AND v_g_det <> v_f.detalje THEN
         RAISE EXCEPTION 'PLACE_DETALJE_KONFLIKT: formen »%« findes på sted % med detaljen »%«, ikke »%«', v_f.navneform, p_til, v_g_det, v_f.detalje
           USING ERRCODE = '23505', DETAIL = format('navneform_id=%s', v_g_id);
@@ -4333,7 +4353,7 @@ BEGIN
           USING ERRCODE = '23505', DETAIL = format('navneform_id=%s,%s; formen er delt', v_f.id, v_g_id);
       END IF;
       IF (EXISTS (SELECT 1 FROM public.fact_stedform s WHERE s.navneform_id = v_f.id) OR (v_g_det IS NULL AND v_f.detalje IS NOT NULL)
-          OR (v_g_opslag AND NOT v_f.opslag))
+          OR v_overfoer_markoer OR (v_g_opslag AND NOT v_f.opslag))
          AND private.kortred_7b_aaben('place_navneform', v_g_id) THEN
         RAISE EXCEPTION 'PLACE_7B_LAAST: place_navneform % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_g_id USING ERRCODE = '55000';
       END IF;
@@ -4346,6 +4366,8 @@ BEGIN
       UPDATE public.fact_stedform SET navneform_id = v_g_id WHERE navneform_id = v_f.id;
       IF v_g_det IS NULL AND v_f.detalje IS NOT NULL THEN
         UPDATE public.place_navneform SET detalje = v_f.detalje WHERE id = v_g_id;
+      ELSIF v_overfoer_markoer THEN
+        UPDATE public.place_navneform SET detalje_redaktion = true WHERE id = v_g_id;
       END IF;
       -- Et opslagsfravalg vinder ved sammenfald (runde 2): er kildens form uden opslag, bliver den overlevende det også.
       IF v_g_opslag AND NOT v_f.opslag THEN
@@ -4357,14 +4379,16 @@ BEGIN
   END LOOP;
   -- Kildens navn som form på målet (ny eller eksisterende).
   IF v_navn IS NOT NULL THEN
-    SELECT g.id, g.detalje, g.opslag INTO v_form_id, v_form_det, v_form_opslag FROM public.place_navneform g
+    SELECT g.id, g.detalje, g.opslag, g.detalje_redaktion
+      INTO v_form_id, v_form_det, v_form_opslag, v_form_redaktion FROM public.place_navneform g
      WHERE g.place_id = p_til AND private.stedform_norm(g.navneform) = private.stedform_norm(v_navn);
     IF v_form_id IS NULL THEN
       INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, opslag)
       VALUES (p_til, v_navn, v_detalje, 'redaktion', coalesce(p_opslag, true)) RETURNING id, detalje INTO v_form_id, v_form_det;
     ELSE
-      IF v_form_det IS NOT NULL AND v_detalje IS NOT NULL AND v_form_det <> v_detalje THEN
-        RAISE EXCEPTION 'PLACE_DETALJE_KONFLIKT: formen »%« findes på sted % med detaljen »%«, ikke »%«', v_navn, p_til, v_form_det, v_detalje
+      IF v_detalje IS NOT NULL AND (v_form_det IS NOT NULL OR v_form_redaktion) AND v_form_det IS DISTINCT FROM v_detalje THEN
+        RAISE EXCEPTION 'PLACE_DETALJE_KONFLIKT: formen »%« findes på sted % med detaljen »%«, ikke »%«',
+          v_navn, p_til, coalesce(v_form_det, '(fjernet)'), v_detalje
           USING ERRCODE = '23505', DETAIL = format('navneform_id=%s', v_form_id);
       END IF;
       v_ny_det := v_form_det IS NULL AND v_detalje IS NOT NULL;
@@ -4383,8 +4407,10 @@ BEGIN
          AND private.kortred_7b_aaben('place_navneform', v_form_id) THEN
         RAISE EXCEPTION 'PLACE_7B_LAAST: place_navneform % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_form_id USING ERRCODE = '55000';
       END IF;
-      IF v_ny_det OR v_opslag_fra THEN
+      IF v_ny_det THEN
         UPDATE public.place_navneform SET detalje = v_form_det, opslag = opslag AND NOT v_opslag_fra WHERE id = v_form_id;
+      ELSIF v_opslag_fra THEN
+        UPDATE public.place_navneform SET opslag = false WHERE id = v_form_id;
       END IF;
     END IF;
   END IF;
@@ -4433,6 +4459,7 @@ GRANT EXECUTE ON FUNCTION public.red_sammenlaeg_sted(bigint,bigint,text,boolean)
 -- et faktum, der allerede står på p_til, beholder sin kobling. p_navneform afvises, hvis den er en relativ ordlyd
 -- (PLACE_NAVNEFORM_RELATIV), og p_detalje kræver en p_navneform (PLACE_DETALJE_UDEN_FORM). Et kildested af typen
 -- relativ_henvisning, som intet længere peger på efter flytningen, slettes i samme kald; andre bliver stående.
+-- Genbruges en markeret målform, må p_detalje være NULL eller lig formens detalje. Kildeformens detalje og markør ændres ikke.
 -- Faktaenes påstande og citater røres aldrig (kun hvilket place stedsangivelsen peger på afklares).
 -- Ét ændringssæt (operation steder, subjekt målet), som red_fortryd_change_set kan fortryde.
 -- Svar: {flyttet (fakta, hvis sted_id skiftede), navneform_id (eller NULL), slettet_relativt: [place-id'er]}.
@@ -4446,7 +4473,7 @@ CREATE OR REPLACE FUNCTION public.red_flyt_fakta_sted(p_fact_ids bigint[], p_til
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_flyt_fakta_sted$
 DECLARE v_til public.place%ROWTYPE; v_navn text; v_detalje text; v_ids bigint[]; v_kilder bigint[]; v_kilder2 bigint[];
   v_form_id bigint; v_form_det text; v_ny_form boolean := false; v_ny_det boolean := false; v_slet bigint[] := '{}';
-  v_tabel text; v_pk jsonb; v_x bigint; v_flyttet int;
+  v_form_redaktion boolean; v_tabel text; v_pk jsonb; v_x bigint; v_flyttet int;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   PERFORM private.steder_isolation_vagt('red_flyt_fakta_sted');
@@ -4493,13 +4520,14 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM private.place_henvisninger(p.id) h WHERE h.kilde <> 'fact.sted_id');
   -- Målform (genkendt på den normaliserede tekst).
   IF v_navn IS NOT NULL THEN
-    SELECT g.id, g.detalje INTO v_form_id, v_form_det FROM public.place_navneform g
+    SELECT g.id, g.detalje, g.detalje_redaktion INTO v_form_id, v_form_det, v_form_redaktion FROM public.place_navneform g
      WHERE g.place_id = p_til AND private.stedform_norm(g.navneform) = private.stedform_norm(v_navn) FOR NO KEY UPDATE;
     IF v_form_id IS NULL THEN
       v_ny_form := true;
     ELSE
-      IF v_form_det IS NOT NULL AND v_detalje IS NOT NULL AND v_form_det <> v_detalje THEN
-        RAISE EXCEPTION 'PLACE_DETALJE_KONFLIKT: formen »%« findes på sted % med detaljen »%«, ikke »%«', v_navn, p_til, v_form_det, v_detalje
+      IF v_detalje IS NOT NULL AND (v_form_det IS NOT NULL OR v_form_redaktion) AND v_form_det IS DISTINCT FROM v_detalje THEN
+        RAISE EXCEPTION 'PLACE_DETALJE_KONFLIKT: formen »%« findes på sted % med detaljen »%«, ikke »%«',
+          v_navn, p_til, coalesce(v_form_det, '(fjernet)'), v_detalje
           USING ERRCODE = '23505', DETAIL = format('navneform_id=%s', v_form_id);
       END IF;
       v_ny_det := v_form_det IS NULL AND v_detalje IS NOT NULL;

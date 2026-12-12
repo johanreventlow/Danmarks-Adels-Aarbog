@@ -1,6 +1,6 @@
 \set ON_ERROR_STOP on
 
--- Steder (#602): markøren for redaktørens detalje, ordlydsreglen, verify-enheden og rettelses-RPC'en.
+-- Steder (#602): markøren for redaktørens detalje, ordlydsreglen, verify og stedwriterne.
 -- Kør fra repo-roden efter schema.sql og db-rls.sql. Eksempeldata er opdigtede.
 BEGIN;
 
@@ -139,9 +139,9 @@ $f$;
 
 -- Et afvist klientkald ruller både rolle, uid og eventuelle skrivninger tilbage i undertransaktionen.
 CREATE FUNCTION pg_temp.snd_klient_afvist(p_navn text, p_sql text, p_state text, p_kode text,
-                                         p_kalder text DEFAULT 'redaktion')
+                                         p_kalder text DEFAULT 'redaktion', p_hint_moenster text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql AS $f$
-DECLARE v_state text; v_msg text;
+DECLARE v_state text; v_msg text; v_hint text;
 BEGIN
   BEGIN
     PERFORM set_config('app.change_set_id', '', true);
@@ -151,11 +151,14 @@ BEGIN
     EXECUTE format('SET LOCAL ROLE %I', CASE WHEN p_kalder = 'gaest' THEN 'anon' ELSE 'authenticated' END);
     EXECUTE p_sql;
   EXCEPTION WHEN OTHERS THEN
-    GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+    GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_hint = PG_EXCEPTION_HINT;
   END;
   IF v_state IS DISTINCT FROM p_state
      OR (p_kode IS NOT NULL AND split_part(v_msg, ':', 1) IS DISTINCT FROM p_kode) THEN
     RAISE EXCEPTION 'FEJL: % gav % / %, ventede % / %', p_navn, v_state, v_msg, p_state, p_kode;
+  END IF;
+  IF p_hint_moenster IS NOT NULL AND coalesce(v_hint, '') !~* p_hint_moenster THEN
+    RAISE EXCEPTION 'FEJL: % gav hint %, ventede mønster %', p_navn, v_hint, p_hint_moenster;
   END IF;
 END
 $f$;
@@ -207,7 +210,9 @@ BEGIN
                                                   'detalje_redaktion', true, 'antal_fakta', 2)
      OR (SELECT count(*) FROM public.change_set) <> v_antal_saet + 1
      OR NOT EXISTS (SELECT 1 FROM public.change_set WHERE id = v_saet AND operation = 'steder'
-                      AND subjekt_type = 'place' AND subjekt_id = v_sted)
+                      AND subjekt_type = 'place' AND subjekt_id = v_sted
+                      AND summary ~ format('navneform %s([^0-9]|$)', v_form)
+                      AND summary ~ format('sted %s([^0-9]|$)', v_sted))
      OR (SELECT count(*) FROM public.change_event WHERE change_set_id = v_saet) <> 1
      OR NOT EXISTS (SELECT 1 FROM public.change_event WHERE change_set_id = v_saet AND tabel = 'place_navneform'
                       AND row_pk = jsonb_build_object('id', v_form) AND op = 'UPDATE'
@@ -300,6 +305,188 @@ BEGIN
     format('SELECT public.red_ret_navneform_detalje(%s, %L)', v_form, 'nordre kor'), '55000', 'PLACE_7B_LAAST');
 END
 $ret_detalje$;
+
+CREATE FUNCTION pg_temp.snd_kald(p_sql text) RETURNS jsonb LANGUAGE plpgsql AS $f$
+DECLARE v_svar jsonb;
+BEGIN
+  PERFORM set_config('app.change_set_id', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
+  SET LOCAL ROLE authenticated;
+  EXECUTE p_sql INTO v_svar;
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('app.change_set_id', '', true);
+  RETURN v_svar;
+END
+$f$;
+
+-- Sammenfaldende former med samme normaliserede tekst, uden faktakoblinger og med samme opslag.
+DO $sammenfald$
+DECLARE
+  v_test record; v_fra bigint; v_til bigint; v_f bigint; v_g bigint; v_f_foer jsonb; v_g_foer jsonb;
+  v_navneform text; v_kald text; v_hint_moenster text; v_import uuid; v_src bigint;
+  v_profiler jsonb := jsonb_build_array(jsonb_build_object('profile_id', 'snd-test', 'profile_sha256', repeat('c', 64)));
+BEGIN
+  FOR v_test IN SELECT * FROM (VALUES
+    ('markeret NULL på målet', 'koret', false, NULL, true, false, '23505', 'PLACE_DETALJE_KONFLIKT'),
+    ('ens detaljer', 'koret', true, 'koret', false, false, NULL, NULL),
+    ('ens NULL', NULL, true, NULL, false, false, NULL, NULL),
+    ('ens NULL, 7b-åben målform', NULL, true, NULL, false, true, '55000', 'PLACE_7B_LAAST'),
+    ('rettet detalje og umarkeret NULL', 'nordre kor', true, NULL, false, false, '23505', 'PLACE_DETALJE_KONFLIKT')
+  ) t(navn, f_detalje, f_markoer, g_detalje, g_markoer, g_7b, fejlkode, fejlbesked) LOOP
+    PERFORM set_config('app.change_set_id', '', true);
+    INSERT INTO public.place(navn, type) VALUES ('Sammenfaldets Kildekirke', 'kirke') RETURNING id INTO v_fra;
+    INSERT INTO public.place(navn, type) VALUES ('Sammenfaldets Målkirke', 'kirke') RETURNING id INTO v_til;
+    -- Også den markerede detalje passer i ordlyden, så den gamle trigger ville tillade udfyldningen.
+    v_navneform := CASE WHEN v_test.f_detalje = 'nordre kor' THEN 'nordre kor i Prøvevig Kirke'
+                       ELSE 'koret i Prøvevig Kirke' END;
+    INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, detalje_redaktion)
+    VALUES (v_fra, v_navneform, v_test.f_detalje, 'import', v_test.f_markoer) RETURNING id INTO v_f;
+    INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse, detalje_redaktion)
+    VALUES (v_til, v_navneform, v_test.g_detalje, 'import', v_test.g_markoer) RETURNING id INTO v_g;
+    IF v_test.g_7b THEN
+      v_import := gen_random_uuid();
+      INSERT INTO public.source(titel) VALUES ('Testkilde (sammenfald med ren markørændring)') RETURNING id INTO v_src;
+      SET LOCAL session_replication_role = replica;
+      INSERT INTO private.creation_import(id, import_key, source_id, profiles, profiles_sha256, status, principal_id)
+      VALUES (v_import, 'snd-' || v_import, v_src, v_profiler, private.reimport_canonical_json_sha256(v_profiler),
+              'skrevet', gen_random_uuid());
+      INSERT INTO private.creation_import_write(import_id, batch_id, seq, tabel, pk, op, klasse, egen)
+      VALUES (v_import, gen_random_uuid(), 1, 'place_navneform', jsonb_build_object('id', v_g), 'INSERT', 'slettes', true);
+      SET LOCAL session_replication_role = origin;
+    END IF;
+
+    SELECT to_jsonb(n) INTO v_f_foer FROM public.place_navneform n WHERE n.id = v_f;
+    SELECT to_jsonb(n) INTO v_g_foer FROM public.place_navneform n WHERE n.id = v_g;
+    v_kald := format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_fra, v_til);
+    IF v_test.fejlkode IS NOT NULL THEN
+      v_hint_moenster := CASE WHEN v_test.f_detalje = 'nordre kor' THEN
+        format('fortryd.*navneform %s([^0-9]|$).*eller.*læg ikke.*former.*sammen', v_f) END;
+      PERFORM pg_temp.snd_klient_afvist(v_test.navn, v_kald, v_test.fejlkode, v_test.fejlbesked,
+                                       p_hint_moenster => v_hint_moenster);
+      IF (SELECT to_jsonb(n) FROM public.place_navneform n WHERE n.id = v_f) IS DISTINCT FROM v_f_foer
+         OR (SELECT to_jsonb(n) FROM public.place_navneform n WHERE n.id = v_g) IS DISTINCT FROM v_g_foer THEN
+        RAISE EXCEPTION 'FEJL: % ændrede en af formerne trods afvisning', v_test.navn;
+      END IF;
+    ELSE
+      PERFORM pg_temp.snd_kald(v_kald);
+      IF EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_f)
+         OR NOT EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_g AND place_id = v_til
+                          AND detalje IS NOT DISTINCT FROM v_test.g_detalje AND detalje_redaktion) THEN
+        RAISE EXCEPTION 'FEJL: % overførte ikke markøren med uændret detalje', v_test.navn;
+      END IF;
+    END IF;
+  END LOOP;
+  SET CONSTRAINTS ALL IMMEDIATE;
+  SET CONSTRAINTS ALL DEFERRED;
+END
+$sammenfald$;
+
+-- Det almindelige navn genbruger en fjernet detalje på målet.
+DO $kildens_navn$
+DECLARE v_fra bigint; v_til bigint; v_g bigint; v_foer jsonb; v_svar jsonb;
+BEGIN
+  PERFORM set_config('app.change_set_id', '', true);
+  INSERT INTO public.place(navn, type) VALUES ('koret i Navneprøvens Kirke', 'kirke') RETURNING id INTO v_fra;
+  INSERT INTO public.place(navn, type) VALUES ('Navneprøvens Målkirke', 'kirke') RETURNING id INTO v_til;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje_redaktion, oprindelse)
+  VALUES (v_til, 'koret i Navneprøvens Kirke', true, 'import') RETURNING id INTO v_g;
+  SELECT to_jsonb(n) INTO v_foer FROM public.place_navneform n WHERE n.id = v_g;
+
+  PERFORM pg_temp.snd_klient_afvist('kildens navn med detalje på markeret NULL',
+    format('SELECT public.red_sammenlaeg_sted(%s, %s, %L)', v_fra, v_til, 'koret'), '23505', 'PLACE_DETALJE_KONFLIKT');
+  v_svar := pg_temp.snd_kald(format('SELECT public.red_sammenlaeg_sted(%s, %s, NULL)', v_fra, v_til));
+  IF (v_svar->>'navneform_id')::bigint IS DISTINCT FROM v_g
+     OR EXISTS (SELECT 1 FROM public.place WHERE id = v_fra)
+     OR (SELECT to_jsonb(n) FROM public.place_navneform n WHERE n.id = v_g) IS DISTINCT FROM v_foer THEN
+    RAISE EXCEPTION 'FEJL: sammenlægning med kildens navn og NULL genbrugte ikke den uændrede målform: %', v_svar;
+  END IF;
+  SET CONSTRAINTS ALL IMMEDIATE;
+  SET CONSTRAINTS ALL DEFERRED;
+END
+$kildens_navn$;
+
+DO $flytning$
+DECLARE v_fra bigint; v_til bigint; v_f bigint; v_g bigint; v_person bigint; v_fact bigint;
+  v_f_foer jsonb; v_g_foer jsonb; v_svar jsonb;
+BEGIN
+  PERFORM set_config('app.change_set_id', '', true);
+  INSERT INTO public.place(navn, type) VALUES ('Flytteprøvens Kildekirke', 'kirke') RETURNING id INTO v_fra;
+  INSERT INTO public.place(navn, type) VALUES ('Flytteprøvens Målkirke', 'kirke') RETURNING id INTO v_til;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, detalje_redaktion, oprindelse)
+  VALUES (v_fra, 'koret i Flytteprøvens Kildekirke', 'nordre kor', true, 'import') RETURNING id INTO v_f;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje_redaktion, oprindelse)
+  VALUES (v_til, 'koret i Flytteprøvens Målkirke', true, 'import') RETURNING id INTO v_g;
+  INSERT INTO public.person(visning_navn, levende) VALUES ('Dagmar Flytteprøve', false) RETURNING id INTO v_person;
+  INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id)
+  VALUES ('person', v_person, 'dåb', v_fra) RETURNING id INTO v_fact;
+  INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (v_fact, v_f);
+  SET CONSTRAINTS ALL IMMEDIATE;
+  SET CONSTRAINTS ALL DEFERRED;
+  SELECT to_jsonb(n) INTO v_f_foer FROM public.place_navneform n WHERE n.id = v_f;
+  SELECT to_jsonb(n) INTO v_g_foer FROM public.place_navneform n WHERE n.id = v_g;
+
+  PERFORM pg_temp.snd_klient_afvist('flytning med detalje til markeret NULL',
+    format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, %L, %L)',
+      v_fact, v_til, 'koret i Flytteprøvens Målkirke', 'koret'), '23505', 'PLACE_DETALJE_KONFLIKT');
+  IF (SELECT sted_id FROM public.fact WHERE id = v_fact) IS DISTINCT FROM v_fra
+     OR (SELECT navneform_id FROM public.fact_stedform WHERE fact_id = v_fact) IS DISTINCT FROM v_f THEN
+    RAISE EXCEPTION 'FEJL: afvist flytning ændrede faktummets sted eller kobling';
+  END IF;
+
+  v_svar := pg_temp.snd_kald(format('SELECT public.red_flyt_fakta_sted(ARRAY[%s]::bigint[], %s, %L, NULL)',
+    v_fact, v_til, 'koret i Flytteprøvens Målkirke'));
+  IF (v_svar->>'flyttet')::int IS DISTINCT FROM 1 OR (v_svar->>'navneform_id')::bigint IS DISTINCT FROM v_g
+     OR (SELECT sted_id FROM public.fact WHERE id = v_fact) IS DISTINCT FROM v_til
+     OR (SELECT navneform_id FROM public.fact_stedform WHERE fact_id = v_fact) IS DISTINCT FROM v_g
+     OR (SELECT to_jsonb(n) FROM public.place_navneform n WHERE n.id = v_f) IS DISTINCT FROM v_f_foer
+     OR (SELECT to_jsonb(n) FROM public.place_navneform n WHERE n.id = v_g) IS DISTINCT FROM v_g_foer THEN
+    RAISE EXCEPTION 'FEJL: flytning med NULL ændrede en markeret form eller flyttede ikke koblingen: %', v_svar;
+  END IF;
+  SET CONSTRAINTS ALL IMMEDIATE;
+  SET CONSTRAINTS ALL DEFERRED;
+END
+$flytning$;
+
+DO $tilbage_til_bogens_tekst$
+DECLARE v_fra bigint; v_til_ens bigint; v_til_tom bigint; v_f bigint; v_g_ens bigint; v_g_tom bigint;
+  v_f_foer jsonb; v_g_foer jsonb;
+BEGIN
+  PERFORM set_config('app.change_set_id', '', true);
+  INSERT INTO public.place(navn, type) VALUES ('Bogprøvens Kildekirke', 'kirke') RETURNING id INTO v_fra;
+  INSERT INTO public.place(navn, type) VALUES ('Bogprøvens Første Målkirke', 'kirke') RETURNING id INTO v_til_ens;
+  INSERT INTO public.place(navn, type) VALUES ('Bogprøvens Anden Målkirke', 'kirke') RETURNING id INTO v_til_tom;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse)
+  VALUES (v_fra, 'koret i Bogprøvens Kirke', 'koret', 'import') RETURNING id INTO v_f;
+  INSERT INTO public.place_navneform(place_id, navneform, detalje, oprindelse)
+  VALUES (v_til_ens, 'koret i Bogprøvens Kirke', 'koret', 'import') RETURNING id INTO v_g_ens;
+  INSERT INTO public.place_navneform(place_id, navneform, oprindelse)
+  VALUES (v_til_tom, 'koret i Bogprøvens Kirke', 'import') RETURNING id INTO v_g_tom;
+  PERFORM pg_temp.snd_ret(v_f, 'nordre kor');
+  PERFORM pg_temp.snd_ret(v_f, 'koret');
+  IF NOT EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_f AND detalje = 'koret' AND detalje_redaktion) THEN
+    RAISE EXCEPTION 'FEJL: tilbagevenden til bogens tekst mistede markøren';
+  END IF;
+  SELECT to_jsonb(n) INTO v_f_foer FROM public.place_navneform n WHERE n.id = v_f;
+  SELECT to_jsonb(n) INTO v_g_foer FROM public.place_navneform n WHERE n.id = v_g_tom;
+
+  PERFORM pg_temp.snd_klient_afvist('bogens tekst på markeret form mod ukoblet umarkeret NULL',
+    format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_fra, v_til_tom), '23505', 'PLACE_DETALJE_KONFLIKT');
+  IF (SELECT to_jsonb(n) FROM public.place_navneform n WHERE n.id = v_f) IS DISTINCT FROM v_f_foer
+     OR (SELECT to_jsonb(n) FROM public.place_navneform n WHERE n.id = v_g_tom) IS DISTINCT FROM v_g_foer THEN
+    RAISE EXCEPTION 'FEJL: afvist sammenlægning efter tilbagevenden til bogens tekst ændrede en form';
+  END IF;
+
+  PERFORM pg_temp.snd_kald(format('SELECT public.red_sammenlaeg_sted(%s, %s)', v_fra, v_til_ens));
+  IF EXISTS (SELECT 1 FROM public.place_navneform WHERE id = v_f)
+     OR NOT EXISTS (SELECT 1 FROM public.place_navneform
+                      WHERE id = v_g_ens AND place_id = v_til_ens AND detalje = 'koret' AND detalje_redaktion) THEN
+    RAISE EXCEPTION 'FEJL: markøren fulgte ikke med bogens tekst ved sammenlægning med ens detalje';
+  END IF;
+  SET CONSTRAINTS ALL IMMEDIATE;
+  SET CONSTRAINTS ALL DEFERRED;
+END
+$tilbage_til_bogens_tekst$;
 
 ROLLBACK;
 
