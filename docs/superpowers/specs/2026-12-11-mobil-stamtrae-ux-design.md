@@ -483,8 +483,13 @@ Revision 4 (12/12) fastlægger arket oven på koden fra trin 1-3 efter Codex' sp
   - Blodsforbindelse viser den første vej, som i dag, med forbeholdet på det konkrete led.
   - Et ændret svar læses op én gang.
 - **Vejen:** Trinene viser led og årstal og er links til profiler.
-  - Et tryk på et trin lukker arket midlertidigt. Når arket er lukket helt, åbnes profilen.
+  - Et tryk på et trin lukker arket midlertidigt. Når arket er lukket helt, åbnes profilen. På iOS er »helt lukket«
+    `onDismiss`. Android har ikke `onDismiss`, så dér åbnes profilen, når modalen er fjernet (`visible` sat til false
+    og næste frame tegnet). Telefontesten sker på iPhone; Android afprøves i emulatoren, ellers står det som kendt
+    rest i PR'en.
   - »Tilbage« fra profilen genåbner arket med samme Fra, Til og rulleposition, med fokus på det trin, der blev trykket.
+    Kun almindeligt »Tilbage« genoptager det midlertidigt lukkede ark. Trykker man på profilens egen »Slægtskab«, er
+    det en ny indgang, som erstatter det gamle forløb (ny Til, Fra nulstilles som ved et link).
   - Profilens »Vis i stamtræ« afslutter den midlertidige tilstand: arket genåbnes ikke, Fra og Til bevares til næste
     gang, og Familie vises ved profilpersonen, også uden identitet.
 - **Rulning:** Arket kan rulle, så knapperne aldrig dækker vejen, også ved største tekst og med tastaturet oppe. »Luk«
@@ -493,10 +498,12 @@ Revision 4 (12/12) fastlægger arket oven på koden fra trin 1-3 efter Codex' sp
   genåbning beholder Fra og Til.
 - **Handlinger:**
   - »Vis [Til] i træet« vises kun ved gyldigt Til. Den lukker arket og bruger samme store-handlinger som profilens »Vis
-    i stamtræ«: Til bliver fokus, visningen bliver Familie, og Til centreres, også når personen allerede var fokus.
+    i stamtræ«: Til bliver fokus, visningen bliver Familie, og Til centreres, også når personen allerede var fokus
+    (samme id skal også udløse centreringen).
   - Én lukkevej: »Luk« eller stryg ned. Begge viser træet præcis, som det stod.
 - **Historik (»Senest set«):** Åbning, luk og valg af Fra og Til giver ingen post. En profil åbnet fra vejen noteres som
-  et profilbesøg. »Vis [Til] i træet« noterer det udgående fokus én gang, når visningen skifter.
+  et profilbesøg. »Vis [Til] i træet« noterer det udgående fokus og Til hver højst én gang, med Til øverst. Er de samme
+  person, noteres personen én gang.
 - **VoiceOver:** Fokus går til arkets titel, når arket er vist, og efter luk til den knap, der åbnede det. Kom arket fra
   en profil eller et link, går fokus til »Slægtskab« i bundlinjen, eller træets overskrift, hvis knappen mangler.
 - **`?til=` er en engangsindgang:**
@@ -507,7 +514,9 @@ Revision 4 (12/12) fastlægger arket oven på koden fra trin 1-3 efter Codex' sp
   - Findes ingen identitet i den aktuelle model, åbner arket med tomt, valgbart Fra. Luk viser derefter introduktionen,
     som enhver almindelig indgang til Dit stamtræ uden identitet.
   - Et ukendt Til åbner arket med »før valg«. Mangler Til i eksempeldata (offline), står offlineforklaringen ved Til.
-  - Skifter modellen (fx fra eksempeldata til live), valideres både Fra og Til igen.
+    Linkets mål gemmes særskilt (ikke kun som valgt Til, som bliver `null`), så det kan bruges, når de rigtige data er
+    klar. Det erstattes af et nyt Til eller »Ryd valget«.
+  - Skifter modellen (fx fra eksempeldata til live), valideres både Fra og Til igen, og et gemt linkmål bruges.
 - **Uden identitet:** Profilens forskersammenligning (`/slaegtskab`, når `meId` mangler) bevares uændret.
 - **Fravalgt i revision 4:** profilen åbnet *over* arket (to view controllers oven på hinanden på iOS) og en separat
   søgevælger-modal oven på arket.
