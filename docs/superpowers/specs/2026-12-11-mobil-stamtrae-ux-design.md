@@ -473,7 +473,9 @@ Revision 4 (12/12) fastlægger arket oven på koden fra trin 1-3 efter Codex' sp
     stamtræ med profilen som Til. Uden registreret identitet åbner profilknappen fortsat `/slaegtskab?a=<id>`
     (forskersammenligningen), uændret.
   - Et link med `?til=` (se nedenfor).
-- **Arkets titel** er »Slægtskab«. Spørgsmålet »Er vi i familie?« står som indledning. *Claudes valg.*
+- **Arkets titel** er »Find familieforbindelse« *(rev. 5, projektejeren 13/12; dækker også ægteskab og passer, når Fra
+  ikke er dig)*. Der er ingen indledning under titlen. Slægtskab-knappen i bundlinjen læses op med samme navn. Ved
+  største tekst må titlen gå over to linjer; »Luk« står fast til højre.
 - **Fra og Til** står øverst, hver med sin »Skift«, som læses op med navn.
   - Fra er forudfyldt med dig. *(rev. 2)* Fra vises kun her.
   - *(rev. 5)* Fra og Til er felter med etiketten (FRA/TIL) over navnet og »Skift« til højre. Til har desuden »Ryd
