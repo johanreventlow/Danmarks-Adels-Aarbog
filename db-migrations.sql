@@ -57950,13 +57950,24 @@ REVOKE ALL ON FUNCTION private.validate_place_navneform_detalje() FROM PUBLIC,an
 CREATE OR REPLACE TRIGGER trg_place_navneform_detalje BEFORE INSERT OR UPDATE OF navneform, detalje ON public.place_navneform
   FOR EACH ROW EXECUTE FUNCTION private.validate_place_navneform_detalje();
 
--- Eksisterende rækker skal overholde reglen om detaljen (tabellen er ny og tom i prod); ellers fejler blokken.
+-- Fase 3 kan køres både før og efter kolonnen detalje_redaktion er tilføjet. Ved en genkørsel er redaktørens
+-- detaljer undtaget fra ordlydskravet. Tomhedstjekket gælder i begge tilfælde.
 DO $place_navneform_detalje_data$
+DECLARE
+  v_har_markoer boolean;
+  v_ugyldig boolean;
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.place_navneform n
-              WHERE n.detalje IS NOT NULL
-                AND (private.stedform_norm(n.detalje) = ''
-                     OR position(private.stedform_norm(n.detalje) IN private.stedform_norm(n.navneform)) = 0)) THEN
+  SELECT EXISTS (SELECT 1 FROM pg_attribute a
+                  WHERE a.attrelid = 'public.place_navneform'::regclass AND a.attname = 'detalje_redaktion'
+                    AND a.attnum > 0 AND NOT a.attisdropped)
+    INTO v_har_markoer;
+  EXECUTE format($sql$
+    SELECT EXISTS (SELECT 1 FROM public.place_navneform n
+                    WHERE n.detalje IS NOT NULL
+                      AND (private.stedform_norm(n.detalje) = ''
+                           OR (%sposition(private.stedform_norm(n.detalje) IN private.stedform_norm(n.navneform)) = 0)))
+  $sql$, CASE WHEN v_har_markoer THEN 'NOT n.detalje_redaktion AND ' ELSE '' END) INTO v_ugyldig;
+  IF v_ugyldig THEN
     RAISE EXCEPTION 'PLACE_DETALJE_UDENFOR_ORDLYD: navneformer har en tom detalje eller en detalje, der ikke står i formens ordlyd'
       USING ERRCODE = '23514';
   END IF;

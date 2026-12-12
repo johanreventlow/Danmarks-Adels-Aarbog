@@ -3815,8 +3815,10 @@ CREATE TABLE IF NOT EXISTS public.place_navneform (
   navneform  TEXT NOT NULL,
   detalje    TEXT,
   oprindelse TEXT NOT NULL CHECK (oprindelse IN ('import','redaktion')),
-  opslag     BOOLEAN NOT NULL DEFAULT true       -- false: formen bruges ikke som opslagsnøgle i bogens tekst
+  opslag     BOOLEAN NOT NULL DEFAULT true,      -- false: formen bruges ikke som opslagsnøgle i bogens tekst
+  detalje_redaktion boolean NOT NULL DEFAULT false
 );
+ALTER TABLE public.place_navneform ADD COLUMN IF NOT EXISTS detalje_redaktion boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS place_navneform_unik ON public.place_navneform (place_id, private.stedform_norm(navneform));
 
 CREATE TABLE IF NOT EXISTS public.fact_stedform (
@@ -3849,13 +3851,11 @@ REVOKE ALL ON FUNCTION private.validate_place_navneform_regel() FROM PUBLIC,anon
 CREATE OR REPLACE TRIGGER trg_place_navneform_regel BEFORE INSERT OR UPDATE OF place_id, navneform ON public.place_navneform
   FOR EACH ROW EXECUTE FUNCTION private.validate_place_navneform_regel();
 
--- Detaljen er en del af bogens ordlyd: en navneforms detalje skal stå i formens egen tekst (begge normaliseret med
--- private.stedform_norm) og må ikke være tom efter normaliseringen. Garantien er afgrænset: detaljens indhold er altid et
--- udsnit af formens egen tekst, og formens tekst kan ikke ændres, mens formen er koblet til et faktum (normaliseret
--- sammenligning; store/små bogstaver og mellemrum må rettes). En detalje deles af alle fakta koblet til samme form, så
--- det er en kontrakt for writerne, at et faktum kun kobles til en form med en tekst, der hører til netop det faktum:
--- tekst, redaktøren har skrevet, faktummets eget stednavn eller faktummets egen tidligere kobling. Håndhævet på
--- tabellen, så hver writer, fortrydelse og runbook er dækket. Fejlene nævner kun formens id, aldrig tekst.
+-- En umarkeret detalje er et udsnit af formens egen tekst (normaliseret med private.stedform_norm). Writerne skal
+-- koble bogens detaljer via en form, hvis tekst hører til faktummet. En markeret detalje er redaktørens stedtekst,
+-- godkendt til visning ved alle nuværende og fremtidige synlige koblinger. En markeret NULL er en fjernet detalje.
+-- En udfyldt detalje må aldrig være tom efter normalisering. Formens normaliserede tekst er låst, mens formen er
+-- koblet til et faktum. Reglerne håndhæves på tabellen. Fejlene nævner kun formens id.
 CREATE OR REPLACE FUNCTION private.validate_place_navneform_detalje()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $place_navneform_detalje$
 BEGIN
@@ -3864,6 +3864,7 @@ BEGIN
       USING ERRCODE = '23514', DETAIL = format('place_navneform %s', NEW.id);
   END IF;
   IF NEW.detalje IS NOT NULL
+     AND NOT NEW.detalje_redaktion
      AND position(private.stedform_norm(NEW.detalje) IN private.stedform_norm(NEW.navneform)) = 0 THEN
     RAISE EXCEPTION 'PLACE_DETALJE_UDENFOR_ORDLYD: en navneforms detalje skal stå i navneformens egen ordlyd'
       USING ERRCODE = '23514', DETAIL = format('place_navneform %s', NEW.id);
@@ -3879,16 +3880,17 @@ END
 $place_navneform_detalje$;
 REVOKE ALL ON FUNCTION private.validate_place_navneform_detalje() FROM PUBLIC,anon,authenticated,service_role;
 
-CREATE OR REPLACE TRIGGER trg_place_navneform_detalje BEFORE INSERT OR UPDATE OF navneform, detalje ON public.place_navneform
+CREATE OR REPLACE TRIGGER trg_place_navneform_detalje BEFORE INSERT OR UPDATE OF navneform, detalje, detalje_redaktion ON public.place_navneform
   FOR EACH ROW EXECUTE FUNCTION private.validate_place_navneform_detalje();
 
--- Eksisterende rækker skal overholde reglen om detaljen (tabellen er ny og tom i prod); ellers fejler blokken.
+-- Eksisterende rækker skal overholde reglen om detaljen.
 DO $place_navneform_detalje_data$
 BEGIN
   IF EXISTS (SELECT 1 FROM public.place_navneform n
               WHERE n.detalje IS NOT NULL
                 AND (private.stedform_norm(n.detalje) = ''
-                     OR position(private.stedform_norm(n.detalje) IN private.stedform_norm(n.navneform)) = 0)) THEN
+                     OR (NOT n.detalje_redaktion
+                         AND position(private.stedform_norm(n.detalje) IN private.stedform_norm(n.navneform)) = 0))) THEN
     RAISE EXCEPTION 'PLACE_DETALJE_UDENFOR_ORDLYD: navneformer har en tom detalje eller en detalje, der ikke står i formens ordlyd'
       USING ERRCODE = '23514';
   END IF;
@@ -3965,8 +3967,8 @@ CREATE OR REPLACE VIEW public.fact_steddetalje WITH (security_invoker = true) AS
 REVOKE ALL ON public.fact_steddetalje FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.fact_steddetalje TO anon, authenticated;
 
--- Redaktionens liste over et steds navneformer: [{id, navneform, detalje, oprindelse, opslag, antal_fakta}] sorteret efter
--- navneform; antal_fakta er antallet af koblede fakta (også skjulte). Fejl: Kun redaktion; PLACE_UKENDT (P0002).
+-- Redaktionens liste over et steds navneformer: [{id, navneform, detalje, detalje_redaktion, oprindelse, opslag,
+-- antal_fakta}] sorteret efter navneform. antal_fakta tæller koblede fakta (også skjulte). Fejl: Kun redaktion, PLACE_UKENDT (P0002).
 CREATE OR REPLACE FUNCTION public.red_sted_navneformer(p_place_id bigint)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public AS $red_sted_navneformer$
 BEGIN
@@ -3976,7 +3978,8 @@ BEGIN
   END IF;
   RETURN coalesce((
     SELECT jsonb_agg(jsonb_build_object(
-             'id', n.id, 'navneform', n.navneform, 'detalje', n.detalje, 'oprindelse', n.oprindelse, 'opslag', n.opslag,
+             'id', n.id, 'navneform', n.navneform, 'detalje', n.detalje, 'detalje_redaktion', n.detalje_redaktion,
+             'oprindelse', n.oprindelse, 'opslag', n.opslag,
              'antal_fakta', (SELECT count(*) FROM public.fact_stedform s WHERE s.navneform_id = n.id))
            ORDER BY n.navneform, n.id)
     FROM public.place_navneform n WHERE n.place_id = p_place_id), '[]'::jsonb);
@@ -26079,7 +26082,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('person_lineage_membership', ARRAY['lineage_id'], 'reference til opslag (lineage)'),
     ('person_lineage_membership', ARRAY['role'], 'kontrolleret værdi'),
     ('person_lineage_membership', ARRAY['source_basis'], 'kildegrundlag for rækkens eget medlemskab (placement-uuid, kilde, hash; S8)'),
-    ('place_navneform', ARRAY['id','place_id','navneform','detalje','oprindelse','opslag'], 'steddata, intet person-id: stedets skrivemåder og præciseringer; ingen P-sti'),
+    ('place_navneform', ARRAY['id','place_id','navneform','detalje','oprindelse','opslag','detalje_redaktion'], 'steddata, intet person-id: stedets skrivemåder og præciseringer; ingen P-sti'),
     ('person_slaegt_membership', ARRAY['slaegt_id'], 'reference til opslag (slaegt)'),
     ('person_slaegt_membership', ARRAY['membership_kind'], 'kontrolleret værdi'),
     ('person_slaegt_membership', ARRAY['source_basis'], 'kildegrundlag for rækkens eget medlemskab (placement-uuid, kilde, hash; S7)'),

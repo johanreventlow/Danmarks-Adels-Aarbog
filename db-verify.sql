@@ -15508,8 +15508,8 @@ END $verify_steder_kontekst$;
 -- Steder fase 3 (blok steder-navneform): katalogen for navneformerne. place_navneform og fact_stedform findes med de
 -- rigtige fremmednøgler, det entydige indeks over stedform_norm, RLS slået til og ingen rettigheder til klientroller (deny-all
 -- men kolonne-SELECT og SELECT-politikker for læsning); reglerne trg_place_navneform_regel og trg_place_navneform_detalje
--- (detaljen står i formens ordlyd), den udskudte invariant (tre triggere) og versioneringen er aktive og
--- registreret; begge tabeller er klasse slettes i 7b-kataloget med fangst- og TRUNCATE-trigger; funktionerne er private,
+-- (bogens detalje står i formens ordlyd, redaktørens detalje er markeret), den udskudte invariant (tre triggere) og
+-- versioneringen er aktive og registreret; begge tabeller er klasse slettes i 7b-kataloget med fangst- og TRUNCATE-trigger; funktionerne er private,
 -- uden klient-EXECUTE, og normaliseringen er IMMUTABLE; stedtypen relativ_henvisning findes. Katalogen udvides af senere
 -- tasks (writere, læsere). Datavilkårlig og kun læsning.
 DO $verify_steder_navneform$
@@ -15525,6 +15525,13 @@ BEGIN
   -- Tabellerne, deres nøgler og RLS.
   IF to_regclass('public.place_navneform') IS NULL OR to_regclass('public.fact_stedform') IS NULL THEN
     RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — place_navneform eller fact_stedform mangler';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute a
+                    JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+                  WHERE a.attrelid = 'public.place_navneform'::regclass AND a.attname = 'detalje_redaktion'
+                    AND NOT a.attisdropped AND a.atttypid = 'boolean'::regtype AND a.attnotnull
+                    AND pg_get_expr(d.adbin, d.adrelid) = 'false') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — detalje_redaktion skal være boolean NOT NULL DEFAULT false';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = 'public.place_navneform'::regclass AND c.contype = 'f'
                     AND c.confrelid = 'public.place'::regclass AND c.confdeltype = 'r')
@@ -15599,19 +15606,20 @@ BEGIN
                           WHERE a.attrelid = t.tgrelid AND a.attnum = ANY (t.tgattr)) = 'navneform,place_id') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — trg_place_navneform_regel mangler eller er ikke BEFORE INSERT OR UPDATE OF place_id, navneform FOR EACH ROW';
   END IF;
-  -- Detaljen er en del af bogens ordlyd: reglen håndhæves på tabellen, og ingen række bryder den.
+  -- Bogens detalje skal stå i formens ordlyd. En udfyldt detalje må aldrig være tom efter normalisering.
   IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.place_navneform'::regclass AND t.tgname = 'trg_place_navneform_detalje'
                     AND NOT t.tgisinternal AND t.tgenabled = 'O'
                     AND t.tgfoid = to_regprocedure('private.validate_place_navneform_detalje()')
                     AND t.tgtype = (1 | 2 | 4 | 16)   -- ROW | BEFORE | INSERT | UPDATE
                     AND (SELECT string_agg(a.attname, ',' ORDER BY a.attname) FROM pg_attribute a
-                          WHERE a.attrelid = t.tgrelid AND a.attnum = ANY (t.tgattr)) = 'detalje,navneform') THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — trg_place_navneform_detalje mangler eller er ikke BEFORE INSERT OR UPDATE OF navneform, detalje FOR EACH ROW';
+                          WHERE a.attrelid = t.tgrelid AND a.attnum = ANY (t.tgattr)) = 'detalje,detalje_redaktion,navneform') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — trg_place_navneform_detalje mangler eller er ikke BEFORE INSERT OR UPDATE OF navneform, detalje, detalje_redaktion FOR EACH ROW';
   END IF;
   IF EXISTS (SELECT 1 FROM public.place_navneform n
               WHERE n.detalje IS NOT NULL
                 AND (private.stedform_norm(n.detalje) = ''
-                     OR position(private.stedform_norm(n.detalje) IN private.stedform_norm(n.navneform)) = 0)) THEN
+                     OR (NOT n.detalje_redaktion
+                         AND position(private.stedform_norm(n.detalje) IN private.stedform_norm(n.navneform)) = 0))) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — en navneform har en tom detalje eller en detalje, der ikke står i formens ordlyd';
   END IF;
   FOR v_navn, v_rel IN SELECT * FROM (VALUES
