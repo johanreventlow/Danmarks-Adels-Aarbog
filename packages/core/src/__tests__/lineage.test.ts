@@ -119,11 +119,6 @@ describe('buildLineage', () => {
       [lineageContextKey({ slaegtId: '10', lineageId: '101' }), 2, 'Grevelig linje'],
     ]);
     expect(result.navn[result.byPerson['from-2018'][0]]).toBe('Grevelig linje');
-    // Kildekoordinaterne (som GenCoord bærer dem) peger på den kanoniske nøgle.
-    expect(result.kildeKode).toEqual({
-      '1:II': lineageContextKey({ slaegtId: '10', lineageId: '101' }),
-      '2:V': lineageContextKey({ slaegtId: '10', lineageId: '101' }),
-    });
   });
 
   test('tolker legacy linje-kode som stamtavle, ikke som lige-kodet præsens-entry', () => {

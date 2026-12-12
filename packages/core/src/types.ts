@@ -320,8 +320,6 @@ export type Lineage = {
   navn: Record<string, string>;
   // Udgavenøgle → kanonisk nøgle (list[].linje). Valgfri: uden den er byPersons nøgler selv listens nøgler.
   kanonisk?: Record<string, string>;
-  // Kildekoordinat »<source_id>:<trykt kode>« (som GenCoord.sourceId/linje) → kanonisk nøgle. Valgfri (ældre producent).
-  kildeKode?: Record<string, string>;
 };
 
 // Delte reference-typer (bruges af Model.sourcesBy/Lineage — og af appernes Aux).

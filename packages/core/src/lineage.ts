@@ -131,15 +131,10 @@ export function buildLineage(
   const medlemmer = new Map<string, Set<string>>();
   const hovedPrUdgave = new Map<string, Map<string, Hoved>>();
   const kanoniskAf = (key: string): string | null => (erTekniskLinje(key) ? null : kanonisk[key] ?? key);
-  // Kildekoordinat (udgave + trykt kode, som GenCoord bærer) → kanonisk linjenøgle, så et slægtled kan kobles til den
-  // linje, en visning viser.
-  const kildeKode: Record<string, string> = {};
   (extIds || []).forEach((x) => {
     if (!x.linje) return;
     const pid = cid(String(x.person_id));
     const key = keyFor(x.source_id, x.linje);
-    const knKilde = kanoniskAf(key);
-    if (knKilde != null) kildeKode[sourceCodeKey(x.source_id, x.linje)] = knKilde;
     const arr = (byPerson[pid] ??= []);
     if (!arr.includes(key)) arr.push(key);
     const kn = kanoniskAf(key);
@@ -208,7 +203,7 @@ export function buildLineage(
     .sort()
     .map((l) => ({ linje: l, count: medlemmer.get(l)!.size, headId: hovedFor(l)?.id ?? null, navn: navn[l] ?? null }));
 
-  return { byPerson, list, navn, kanonisk, kildeKode };
+  return { byPerson, list, navn, kanonisk };
 }
 
 // Listefladernes linjer for en person (slutreview I-1): kanoniske nøgler (list[].linje), uden tekniske, i byPersons
