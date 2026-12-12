@@ -5,253 +5,324 @@
 **Mål:** Mobilens kort skal vise samme segl, lag og tal som webben (#688).
 
 **Arkitektur:**
-- **Tal:** `samlKortSteder` fra `@daa/core` erstatter mobilens `grupperKortSteder`. Én ny kernefunktion
+- **Tal:** `samlKortSteder` fra `@daa/core` erstatter mobilens `grupperKortSteder`. En ny kernefunktion
   `kortStedEgenskaber` giver de flade feature-felter, og både web og mobil bruger den.
-- **Kortet:** WebView-HTML'en registrerer seglene fra `@daa/map-style/tegn` via `styleimagemissing` og tegner samme
-  lag som web.
-- **Lagvalget:** en »Lag«-pille med et ark erstatter pillerne »Besiddelser« og »Personer«.
+- **Kort:** WebView-HTML'en registrerer seglene fra `@daa/map-style/tegn` via `styleimagemissing` og tegner samme lag
+  som web.
+- **Lag:** en »Lag«-pille med et ark erstatter pillerne »Besiddelser« og »Personer«.
 
-**Tech Stack:**
-- React Native/Expo 56 med `react-native-webview` og `react-native-svg`.
-- MapLibre GL JS 5.24 (fra CDN i WebView'et).
-- Jest i mobilen, Vitest i core og web.
+**Tech Stack:** React Native/Expo 56 (`react-native-webview`, `react-native-svg`), MapLibre GL JS 5.24 fra CDN i
+WebView'et, Jest (mobil) og Vitest (core og web).
 
-**Spec:** `docs/superpowers/specs/2026-12-12-mobil-kort-tegn-og-lag-design.md`. Webbens design, som stadig gælder:
+**Spec:** `docs/superpowers/specs/2026-12-12-mobil-kort-tegn-og-lag-design.md`. Webbens design, som stadig gælder, er
 `docs/superpowers/specs/2026-12-10-kort-spor4-tegn-og-lag-design.md`.
 
 ## Global Constraints
 
-- **Lag- og kilde-id'er som på web:** `kort-steder`, `kort-graa`, `kort-klynger`, `kort-minitegn-<lag>`.
+- **Lag- og kilde-id'er som på web:**
+  - kilder: `kort-steder` (med klynger) og `kort-graa` (uden klynger);
+  - lag: `kort-steder`, `kort-graa`, `kort-klynger` og `kort-minitegn-<lag>`;
+  - navnelag: `kort-stednavn` og `kort-stednavn-graa`.
 - **Billed-id'er:** `seglId(art, variant)` og `minitegnId(lag)` fra `@daa/map-style/tegn`, registreret med
-  `addImage(id, img, { pixelRatio: 2 })`.
-- **Klynger:** `clusterProperties: { sum: ['+', ['get', 'antal']] }`, og klyngeteksten er `['to-string', ['get', 'sum']]`.
+  `addImage(id, img, { pixelRatio: 2 })`. Klyngernes ikon er `seglId('samlet', 'fuld')`.
+- **Klynger:** `clusterProperties: { sum: ['+', ['get', 'antal']] }`. Klyngetekst: `['to-string', ['get', 'sum']]`.
+- **Tallenes farve og placering** kopieres fra webbens `web/src/components/kortTalStil.ts` (`talStil`, `talOffset`)
+  med mobilens `Colors`: hvid på fyldt samlet, `inkMuted` på grå, ellers som web.
 - **Hule segl:** et segl er hult, når `omtrentlig !== 'ingen'`. Grå steder har varianterne `graa` og `graa-hul`.
-- **Tal på seglene:** ingen tal i minikortet og ingen tal i fokus-tilstand (projektejeren 12/12, A og A).
+- **Ingen tal** i minikortet og i fokus-tilstand (projektejeren 12/12, A og A).
 - **Lagenes navne i UI:** Fødsel, Vielse, Død, Begravelse, Godser (som webbens `LagVaelger`).
-- **Tekster:** pillen hedder `Lag`, og når lag er slået fra, `Lag · N af 5`. Forklaringen er
-  `Hult segl = omtrentlig placering`. Den tomme besked er som på web: `Ingen steder med de valgte lag`, og
-  periode-varianten fra `web/src/components/OverviewMapView.tsx`. Kopiér teksten derfra ordret.
+- **Tekster:**
+  - pillen: `Lag`, og når lag er slået fra, `Lag · N af 5`;
+  - forklaring (både kort og lagark): `KORT_FORKLARING` fra `mobile/src/components/geoMapHtml.ts`
+    (»Hult punkt = omtrentlig placering«, samme tekst som web);
+  - tom besked, ordret fra web (`OverviewMapView.tsx:98-100`): `Ingen steder med de valgte lag.` når lag er slået fra
+    og kortet ikke også er tomt med alle lag; ellers
+    `Ingen steder kortlagt{ i den valgte periode| endnu}{ for denne linje}.`
 - **Kommandoform** (worktree-vagten): én kommando pr. Bash-kald, ingen `cd`, `&&`, heredocs eller `git -C`.
   `git add` og `git commit` er to kald.
-- **Commits:** Conventional Commits på dansk, med `(#688)` til sidst. Ingen attribution og ingen Claude-Session-linje.
-- **Eksempeldata** i tests skal være opdigtede.
-- **Mobil-tests:** `npm test -w mobile -- <sti>`, og typetjek med `npx tsc --noEmit -p mobile`.
-- **Core- og web-tests:** `npm run test -w @daa/core`, og
-  `env VITE_SUPABASE_URL=https://e2e.invalid VITE_SUPABASE_ANON_KEY=e2e-dummy npm run test -w web`.
+- **Commits:** Conventional Commits på dansk, slut med `(#688)`. Ingen attribution og ingen Claude-Session-linje.
+- **Eksempeldata** i tests er opdigtede. Vielses-fixtures sætter `partnere: [a, b]`, som `buildGeo` gør.
+- **Kommandoer:**
+  - mobil-tests: `npm test -w mobile -- <sti>`, og hele suiten: `npm test -w mobile`;
+  - typetjek: `npx tsc --noEmit -p mobile`;
+  - core: `npm run test -w @daa/core`;
+  - web: `env VITE_SUPABASE_URL=https://e2e.invalid VITE_SUPABASE_ANON_KEY=e2e-dummy npm run test -w web`.
+- **Hver commit efterlader mobilen grøn:** hele `npm test -w mobile` og `tsc` passerer.
 
 ## Review Focus
 
-1. **Et lag slukkes, mens arket ved tryk står åbent.** Arket skal lukke eller opdatere sig, når stedet forsvinder.
-   `useValgtSted` nulstiller allerede, når nøglen mangler i `steder`, og det skal stadig virke med grå steder med.
-   Test i Task 3.
-2. **Linjefilter og lag sammen giver et tomt kort.** Den tomme besked skal stå, og søgningen må ikke vise godser, når
-   Godser er slukket. Test i Task 3.
-3. **Fokus på en person, der kun har en vielse.** Kortet viser seglet uden tal, og listerækken siger »2 personer«.
-   Test i Task 1 (`visTal: false`) og Task 3.
-4. **Seglbilleder, der ikke kan indlæses.** Kortet må ikke hænge. Lagene findes stadig, og `klar` sendes som i dag.
-   Test i Task 2: `klar` sendes uafhængigt af billederne.
-5. **Et minikort med kun ét punkt eller nul punkter.** Det må ikke fejle. Det skal vise ét segl uden tal eller være
-   tomt som i dag. Test i Task 4.
+1. **Et lag slukkes, mens arket ved tryk står åbent:** stedet forsvinder, og arket lukker. Det står i Task 3.
+2. **Linje og lag giver tilsammen et tomt kort:** beskeden vises, og søgningen viser ingen godser, når Godser er
+   slukket. Det står i Task 3.
+3. **Fokus på en person med kun en vielse:** seglet har intet tal, og rækken viser »2 personer«. Det står i Task 1 og
+   Task 3.
+4. **Seglbilleder kan ikke indlæses:** kortet hænger ikke, og `klar` sendes uafhængigt af billederne. Det står i
+   Task 2.
+5. **Minikort med 0 eller 1 punkt:** ingen fejl. Det står i Task 4.
 
 ---
 
-### Task 1: Kerne og mobilens datalag
+### Task 1: Kernen, mobilens datalag og skærmens kaldsteder
 
 **Filer:**
-- Ændr `packages/core/src/kortSteder.ts`: tilføj `kortStedEgenskaber`.
-- Ændr `packages/core/src/index.ts`: eksport, hvis den ikke allerede kommer med.
-- Ændr `web/src/components/GeoMap.tsx`: `stedFeature` bruger `kortStedEgenskaber`. Ingen adfærdsændring.
-- Ændr `mobile/src/data/kortFiltre.ts`, `mobile/src/data/kort.ts`, `mobile/src/data/useKortData.ts` og
-  `mobile/src/data/kortSoegning.ts`.
-- Tests: `packages/core/src/__tests__/kortSteder.test.ts`, `mobile/src/data/__tests__/kort.test.ts`,
-  `mobile/src/data/__tests__/useKortData.test.tsx` og `mobile/src/data/__tests__/kortSoegning.test.ts`.
+- **Ændres:**
+  - `packages/core/src/kortSteder.ts` (ny `kortStedEgenskaber`; `index.ts` eksporterer allerede modulet);
+  - `web/src/components/GeoMap.tsx` (`stedFeature` bruger `kortStedEgenskaber`; ingen adfærdsændring);
+  - `mobile/src/data/kortFiltre.ts`, `mobile/src/data/kort.ts` og `mobile/src/data/useKortData.ts`;
+  - `mobile/src/components/KortSkaerm.tsx` (kun kaldstederne nedenfor);
+  - `mobile/src/components/kort/KortPiller.tsx` (midlertidig bro, se Step 7).
+- **Tests:**
+  - `packages/core/src/__tests__/kortSteder.test.ts`;
+  - `mobile/src/data/__tests__/kort.test.ts`, `kortFiltre.test.ts` og `useKortData.test.tsx`;
+  - `mobile/src/components/__tests__/KortPiller.test.tsx` og `mobile/src/navigation/__tests__/kortskaerm.test.tsx`
+    (kun tilpasning til de nye felter).
 
-**Interfaces:**
-- Produces (core):
-  ```ts
-  export type KortStedEgenskaber = { noegle: string; navn: string; antal: number; art: SeglArtNavn;
-    variant: 'fuld' | 'hul' | 'graa' | 'graa-hul'; graa: boolean; visTal: boolean } & Record<`l_${KortLag}`, boolean>;
-  export function kortStedEgenskaber(s: KortStedSamlet, graa: boolean, visTal: boolean): KortStedEgenskaber;
-  ```
-  `SeglArtNavn = KortLag | 'samlet'` defineres i core. Core må ikke importere fra map-style.
-  `art = s.lag.length > 1 ? 'samlet' : s.lag[0]`. Variant og `l_*` som webbens `stedFeature` i dag.
-- Produces (mobil, `kort.ts`):
-  ```ts
-  export type KortSted = { noegle: string; lat: number; lon: number; navn: string; slags: 'gods' | 'sted';
-    antal: number; personer: number; godser: number; daempet: boolean; omtrentlig: 'alle' | 'nogle' | 'ingen';
-    egenskaber: KortStedEgenskaber };
-  export function kortSteder(samling: KortSamling, visTal: boolean): KortSted[]; // steder (daempet:false) + graa (daempet:true)
-  ```
-  - `personer` er antallet af forskellige `personId`/`partnere`, og `godser` antallet af forskellige `estateId`, talt
-    over `s.punkter`. Så gælder `personer + godser === antal`; test det.
-  - `slags = s.lag.includes('gods') ? 'gods' : 'sted'`.
-- Produces (mobil, `kortFiltre.ts`):
-  `KortFiltre = { linje: string | null; lag: KortLag[]; periode: Periode | null; visUdenAar: boolean }`.
-  - Standard er `lag: [...KORT_LAG]`.
-  - `filtreAktive` tæller `lag.length < 5` som 1.
-  - `besiddelser` og `personer` fjernes overalt.
-- Produces (mobil, `useKortData`):
-  - Returnerer `{ status, steder: KortSted[], lagtal: Record<KortLag, number>, indhold, spaend, antalUdenAar(valg), genhent, fokus }`.
-  - `steder` kommer fra `kortSteder(samlKortSteder(punkterFoerPeriode, { lag, periode, visUdenAar }), visTal)`, med
-    `visTal = fokusPerson === null`.
-  - `indhold(noegle)` bruger rå punkter (`punkterVedNoegle` over punkter, der er filtreret med lag, linje, periode og
-    visUdenAar). Overskriften erstattes af `sted.navn`, når stedet findes.
-  - `antalUdenAar(valg) = samlKortSteder(punkterFoerPeriode, { lag, periode: valg }).udenAar`.
+**Interfaces, som opgaven producerer:**
 
-- [ ] **Step 1: Fejlende core-test.**
-  - Testen hedder `kortStedEgenskaber giver webbens feature-felter`.
-  - Et sted med lag `['foedsel','vielse']` og `omtrentlig: 'nogle'` giver `art: 'samlet'`, `variant: 'hul'`,
-    `l_foedsel: true`, `l_gods: false`.
-  - Med `graa = true` og `omtrentlig: 'ingen'` giver det `variant: 'graa'`.
+*Core:*
+```ts
+export type SeglArtNavn = KortLag | 'samlet';
+export type KortStedEgenskaber = { noegle: string; navn: string; antal: number; art: SeglArtNavn;
+  variant: 'fuld' | 'hul' | 'graa' | 'graa-hul'; graa: boolean; visTal: boolean } & Record<`l_${KortLag}`, boolean>;
+export function kortStedEgenskaber(s: KortStedSamlet, graa: boolean, visTal: boolean): KortStedEgenskaber;
+```
+- Core importerer ikke fra map-style.
+- `art = s.lag.length > 1 ? 'samlet' : s.lag[0]`. `variant` og `l_*` beregnes som i webbens `stedFeature` i dag.
+
+*Mobil, `kortFiltre.ts`:*
+- `KortFiltre = { linje: string | null; lag: KortLag[]; periode: Periode | null; visUdenAar: boolean }`. Standard er
+  `lag: [...KORT_LAG]`.
+- `filtreAktive` tæller `lag.length < KORT_LAG.length` som 1.
+- `filtrerKortPunkter`: estate- og person-tjekket erstattes af `f.lag.includes(lagFor(punkt.kind))`.
+- `besiddelser` og `personer` fjernes overalt.
+
+*Mobil, `kort.ts`:*
+```ts
+export type KortSted = { noegle: string; lat: number; lon: number; navn: string; slags: 'gods' | 'sted';
+  antal: number; personer: number; godser: number; daempet: boolean; omtrentlig: 'alle' | 'nogle' | 'ingen';
+  egenskaber: KortStedEgenskaber };
+export function kortSteder(samling: KortSamling, visTal: boolean): KortSted[]; // steder (daempet:false) + graa (daempet:true)
+```
+- `personer` tæller forskellige `personId` og `partnere` over `s.punkter`; `godser` tæller forskellige `estateId`.
+  Test, at `personer + godser === antal`.
+- `slags = s.lag.includes('gods') ? 'gods' : 'sted'`.
+- `grupperKortSteder` og dens hjælpere fjernes. `stedetsIndholdFraPunkter` beholdes og får en valgfri parameter
+  `navn?: string`. Når den er sat, er den overskriften, og `ogsaa` = alle stedets navne (gods og sted) undtagen den.
+
+*Mobil, `useKortData`, returnerer:*
+`{ status, steder: KortSted[], lagtal: Record<KortLag, number>, tomMedAlleLag: boolean, indhold, spaend, antalUdenAar(valg), genhent, fokus }`.
+- `punkterFoerPeriode` filtreres kun på linje (ikke lag), ellers bliver `lagtal` forkert.
+- `samling = samlKortSteder(punkterFoerPeriode, { lag, periode, visUdenAar })`, og
+  `steder = kortSteder(samling, fokusPerson === null)`.
+- `tomMedAlleLag` er sand, når `steder` er tom, lag er slået fra, og `samlKortSteder(punkterFoerPeriode,
+  { periode, visUdenAar })` også er tom (som på web).
+- `indhold(noegle)` bruger rå punkter (`punkterVedNoegle` over punkter filtreret på lag, periode og visUdenAar) og
+  sender `sted.navn` med som `navn`.
+- `antalUdenAar(valg) = samlKortSteder(punkterFoerPeriode, { lag, periode: valg }).udenAar`.
+
+*`KortSkaerm`, kaldstederne i endelig form:*
+- søgningens godsliste: `filtre.lag.includes('gods') ? linjensGodser : []`;
+- `skjulteSteder`: `samlKortSteder(personensPunkter(...), {})`, med `steder` og `graa` tilsammen større end 0;
+- `visUdsnit` tager `{ lat: number; lon: number }[]`, og `DANMARK_HJOERNER` bliver almindelige `{ lat, lon }`.
+
+**Trin:**
+
+- [ ] **Step 1: Fejlende core-test `kortStedEgenskaber giver webbens feature-felter`.**
+  - lag `['foedsel','vielse']` og `omtrentlig: 'nogle'` giver `art: 'samlet'`, `variant: 'hul'`, `l_foedsel: true` og
+    `l_gods: false`;
+  - `graa = true` med `omtrentlig: 'ingen'` giver `variant: 'graa'`;
   - `visTal` går uændret igennem.
-- [ ] **Step 2:** Kør `npm run test -w @daa/core`. Forventet: FAIL (funktionen findes ikke).
-- [ ] **Step 3:** Implementér `kortStedEgenskaber` og lad webbens `stedFeature` bruge den.
-- [ ] **Step 4:** Core og web er grønne (kommandoer under Global Constraints).
+- [ ] **Step 2:** Kør core-testene. Forventet: FAIL.
+- [ ] **Step 3:** Implementér, og lad webbens `stedFeature` bruge funktionen.
+- [ ] **Step 4:** Core og web er grønne.
 - [ ] **Step 5: Fejlende mobiltests.**
-  - I `kort.test.ts`:
-    - samme person i to udgaver på samme sted giver `antal 1`;
-    - en vielse giver `personer 2`, `godser 0`, `antal 2`;
-    - et gods og en fødsel giver `slags 'gods'`, `personer 1`, `godser 1`;
-    - grå steder giver `daempet: true`.
-  - I `useKortData.test.tsx`:
-    - `lag: ['gods']` fjerner personsteder fra `steder` og fra `indhold`;
-    - `lagtal` ændrer sig ikke, når `lag` ændres;
+  - `kort.test.ts`:
+    - samme person fra to udgaver på samme sted giver `antal 1`;
+    - en vielse giver `personer 2, godser 0, antal 2`;
+    - et gods plus en fødsel giver `slags 'gods'`, `personer 1` og `godser 1`;
+    - grå steder giver `daempet: true`;
+    - `stedetsIndholdFraPunkter` med `navn`: to stednavne, hvor `navn` er det mindst brugte, giver overskrift = `navn`,
+      og det andet navn står i `ogsaa`, uden dublet.
+  - `kortFiltre.test.ts`: `lag: ['gods']` beholder kun estate-punkter, og `lag: ['vielse']` beholder kun vielser.
+    Ret de eksisterende tests med `besiddelser`/`personer` til `lag`.
+  - `useKortData.test.tsx`:
+    - `lag: ['gods']` fjerner personsteder fra `steder` og `indhold`;
+    - `lagtal` er uændret, når `lag` ændres;
     - `antalUdenAar(valg)` tæller én udateret person på to grå steder som 1;
     - med `fokusPerson` er `steder[0].egenskaber.visTal === false`;
-    - arkets `overskrift === sted.navn`;
-    - arkets »også«-navne indeholder begge udgavers stednavn.
-  - I `kortSoegning.test.ts`: uden `'gods'` i `lag` returneres ingen godser.
+    - `tomMedAlleLag` er sand, når perioden alene tømmer kortet, og falsk, når lagene gør det.
 - [ ] **Step 6:** Kør `npm test -w mobile -- src/data`. Forventet: FAIL.
-- [ ] **Step 7: Implementér og fjern det gamle.**
-  - Implementér `kortSteder`, de nye `KortFiltre` og `useKortData`, og ret `kortSoegning`.
-  - Fjern `grupperKortSteder` og de dele af `opsummer`, som kun den brugte. `stedetsIndholdFraPunkter` beholdes.
-  - Kør `npx tsc --noEmit -p mobile`. Fejl i `KortSkaerm.tsx`, `KortPiller.tsx` og `DaaKort.tsx` er forventede og
-    løses i Task 2-3. Ret kun dem, der er nødvendige for at kompilere, med mindst mulig ændring, og nævn dem i
-    rapporten.
-- [ ] **Step 8:** Kør `npm test -w mobile -- src/data` og core-testene. Forventet: PASS.
-- [ ] **Step 9: Commit.**
-  - Først `git add` med de ændrede filer.
-  - Derefter `git commit -m "feat(kort): mobilens tal fra kernen og lag i filtrene (#688)"`.
+- [ ] **Step 7: Implementér.**
+  - `KortSkaerm` får kaldstederne ovenfor.
+  - `KortPiller` får en **midlertidig bro**, som Task 3 erstatter: pillen »Besiddelser« slår `'gods'` til og fra,
+    »Personer« slår de fire begivenhedslag til og fra (valgt = mindst ét af dem tændt), og låsen er uændret.
+  - Tilpas `KortPiller.test.tsx` og `kortskaerm.test.tsx` til de nye filterfelter, uden ny adfærd.
+- [ ] **Step 8:** Kør `npm test -w mobile` (hele suiten), `npx tsc --noEmit -p mobile` og core-testene. Forventet: PASS.
+- [ ] **Step 9: Commit:** `feat(kort): mobilens tal fra kernen og lag i filtrene (#688)`.
 
 ### Task 2: Segl i mobilens store kort (WebView)
 
 **Filer:**
-- Ændr `mobile/src/components/geoMapHtml.ts`: tilføj `seglRegistreringJs()` ved siden af `traeRegistreringJs()`.
-- Ændr `mobile/src/components/kort/daaKortHtml.ts`, `mobile/src/components/kort/daaKortProtokol.ts` og
-  `mobile/src/components/kort/DaaKort.tsx`.
-- Tests: `mobile/src/components/__tests__/daaKortHtml.test.ts` og protokol-testen, hvis den findes.
+- **Ændres:**
+  - `mobile/src/components/geoMapHtml.ts` (ny `seglRegistreringJs()`);
+  - `mobile/src/components/kort/daaKortHtml.ts`, `mobile/src/components/kort/daaKortProtokol.ts` og
+    `mobile/src/components/kort/DaaKort.tsx`.
+- **Tests:**
+  - `mobile/src/components/__tests__/daaKortHtml.test.ts`;
+  - `mobile/src/components/__tests__/daaKortProtokol.test.ts` (linje 32);
+  - `mobile/src/components/__tests__/DaaKort.test.tsx` (linje 56, 73 og 115, som tjekker `steder`-beskeden).
 
 **Interfaces:**
-- Consumes: `KortSted.egenskaber` (Task 1).
-- Produces:
-  - `TilKort` `{ t: 'steder'; v: number; steder: (KortStedEgenskaber & { lat: number; lon: number })[] }`.
-  - `seglRegistreringJs(): string`. Den indlejrer `{ [id]: svg }` for alle `SEGL_ARTER × SEGL_VARIANTER` og alle
-    minitegn. `styleimagemissing` loader en data-URL og kalder `addImage(id, img, { pixelRatio: 2 })`, med samme
-    værn som `traeRegistreringJs`.
-  - `forklaring` (bool) i `TilKort` `steder`. Den er sand, når et synligt sted har `variant` hul eller graa-hul.
-    HTML'en viser så `#forklaring` med `Hult segl = omtrentlig placering`. Teksten er en konstant, aldrig data.
+- **Bruger:** `KortSted.egenskaber` (Task 1).
+- **`TilKort`:**
+  `{ t: 'steder'; v: number; visTal: boolean; forklaring: boolean; steder: (KortStedEgenskaber & { lat: number; lon: number })[] }`.
+  - `DaaKort` beregner `visTal = steder[0]?.egenskaber.visTal ?? true`.
+  - `forklaring` er sand, når et sted har variant `hul` eller `graa-hul`.
+- **`seglRegistreringJs(): string`:**
+  - indlejrer `{ [id]: svg }` for alle `SEGL_ARTER × SEGL_VARIANTER` og alle `minitegnId(lag)` via `indlejr`;
+  - lytter på `styleimagemissing`, indlæser en data-URL og kalder `addImage(id, img, { pixelRatio: 2 })`;
+  - bruger **egne navne**, så de ikke kolliderer med `traeRegistreringJs`' `const TRAER`/`indlaeses` i samme scope:
+    `SEGL` og `seglIndlaeses` (eller hele kroppen i `{ … }`);
+  - ignorerer ukendte id'er.
 
-- [ ] **Step 1: Fejlende tests i `daaKortHtml.test.ts`.**
-  - HTML'en indeholder `addSource('kort-steder'` med `clusterProperties`, `addSource('kort-graa'` med
-    `cluster: false`, og lagene `kort-steder`, `kort-graa`, `kort-klynger` og `kort-minitegn-foedsel`.
-  - Den indeholder `styleimagemissing`, `pixelRatio: 2` og `segl-samlet-graa-hul`.
-  - `send({ t: 'klar' })` står i `load`, uden for enhver billed-callback.
-  - `tryk` spørger `kort-minitegn-` lagene.
-  - Den gamle `'steder-daempede'` findes ikke længere.
-  - `seglRegistreringJs()` går gennem `indlejr` (ingen `</script>` i output).
-- [ ] **Step 2:** Kør `npm test -w mobile -- src/components/__tests__/daaKortHtml.test.ts`. Forventet: FAIL.
+**Trin:**
+
+- [ ] **Step 1: Test-stubbe og fejlende tests.**
+  - Stubben i `daaKortHtml.test.ts` skal:
+    - gemme **en liste** af handlers pr. hændelse og kalde dem alle;
+    - have `hasImage`, `addImage`, `setLayoutProperty` og `getLayer`;
+    - give `new Function` et `Image`-stub.
+  - Tests:
+    - `addSource('kort-steder'` har `clusterProperties`, og `addSource('kort-graa'` har `cluster: false`;
+    - lagene `kort-steder`, `kort-graa`, `kort-klynger`, `kort-minitegn-foedsel` og `kort-stednavn` findes;
+    - `styleimagemissing` med id `segl-samlet-graa-hul` kalder `addImage` med `{ pixelRatio: 2 }`;
+    - `klar` sendes i `load`, også når `Image` aldrig kalder `onload`;
+    - tryk på et minitegn sender `stedTryk` med stedets `noegle`;
+    - et synligt sted vinder over et nærmere gråt (svarer til den eksisterende test ved linje 317);
+    - `'steder-daempede'` findes ikke;
+    - en `steder`-besked med `forklaring: true` viser `#forklaring` med `KORT_FORKLARING`, og `false` skjuler den;
+    - `visTal: false` sætter klyngernes `text-field` til `''` via `setLayoutProperty`.
+  - Ret `daaKortProtokol.test.ts` og `DaaKort.test.tsx` til den nye form af beskeden.
+- [ ] **Step 2:** Kør de tre testfiler. Forventet: FAIL.
 - [ ] **Step 3: Implementér lagene som webbens `tilfoejLag` (`web/src/components/GeoMap.tsx`).**
-  - Symbol-lag med `icon-image` = `['concat','segl-',['get','art'],'-',['get','variant']]`.
-  - Tallet i seglet styres af `visTal`, og klyngetallet af `visTal` på de sendte steder: alle steder har samme værdi,
-    så send den også som et top-felt i beskeden, og sæt `text-field` med `setLayoutProperty`.
-  - Minitegn-lag pr. lag med webbens `MINITEGN_OFFSET`, kopieret fra web.
-  - Valgt sted: `icon-size` = `['case', valgt, 1.25, 1]` via `setLayoutProperty` i `valgt`-beskeden. Navnelaget får
+  - `icon-image` = `['concat','segl-',['get','art'],'-',['get','variant']]`.
+  - Tallet i seglet: som webbens udtryk med `visTal`. Farve og forskydning fra `talStil`/`talOffset`.
+  - Klyngetal: `text-field` sættes med `setLayoutProperty` ud fra `visTal` i hver `steder`-besked.
+  - Minitegn-lag pr. lag med webbens `MINITEGN_OFFSET`.
+  - Valgt sted: `icon-size` = `['case', valgt, 1.25, 1]` via `setLayoutProperty` i `valgt`-beskeden. Navnelaget har
     `text-offset` `[0,-2.6]` for `art == 'samlet'`, ellers `[0,-1.6]`.
-  - `tryk()` bruger `kort-steder`, `kort-klynger`, minitegn og `kort-graa`. Grå taber ved lige afstand.
+  - `tryk()` bruger kilde-id'erne `kort-steder` og `kort-graa` (`isSourceLoaded`, `getSource`) og lagene
+    `kort-steder`, `kort-klynger`, minitegn og `kort-graa`. Grå taber altid: primær sorteringsnøgle som i dag, nu på
+    lag-id `kort-graa`.
   - Egen placering er uændret.
-- [ ] **Step 4:** `DaaKort.tsx` sender `steder.map(s => ({ ...s.egenskaber, lat: s.lat, lon: s.lon }))`, `visTal` og
-  `forklaring`. Kør testene. Forventet: PASS. Kør også `npx tsc --noEmit -p mobile`.
-- [ ] **Step 5: Commit.** `feat(kort): segl, grå steder og små tegn på mobilens kort (#688)`.
+- [ ] **Step 4:** `DaaKort.tsx` sender beskeden. Kør `npm test -w mobile` og `npx tsc --noEmit -p mobile`.
+  Forventet: PASS.
+- [ ] **Step 5: Commit:** `feat(kort): segl, grå steder og små tegn på mobilens kort (#688)`.
 
 ### Task 3: »Lag«-pillen, arket og skærmen
 
 **Filer:**
-- Opret `mobile/src/components/kort/LagArk.tsx`.
-- Ændr `mobile/src/components/kort/KortPiller.tsx`, `mobile/src/components/KortSkaerm.tsx` og
-  `mobile/src/components/kort/StedIndholdVisning.tsx`.
-- Tests: `mobile/src/components/__tests__/KortPiller.test.tsx`, ny `mobile/src/components/__tests__/LagArk.test.tsx`,
-  `mobile/src/navigation/__tests__/kortskaerm.test.tsx` og `mobile/src/components/__tests__/StedIndholdVisning.test.tsx`.
+- **Opret:** `mobile/src/components/kort/LagArk.tsx`.
+- **Ændres:**
+  - `mobile/src/components/kort/KortPiller.tsx` (broen fra Task 1 fjernes);
+  - `mobile/src/components/KortSkaerm.tsx`;
+  - `mobile/src/components/kort/StedIndholdVisning.tsx`;
+  - `mobile/src/components/kort/KortSoegeresultater.tsx`.
+- **Tests:**
+  - `mobile/src/components/__tests__/KortPiller.test.tsx`;
+  - ny `mobile/src/components/__tests__/LagArk.test.tsx`;
+  - `mobile/src/navigation/__tests__/kortskaerm.test.tsx`;
+  - `mobile/src/components/__tests__/StedIndholdVisning.test.tsx`.
 
 **Interfaces:**
-- Consumes: `KortFiltre.lag`, `lagtal` og `KortSted.personer`/`godser` fra Task 1.
-- Produces: `LagArk({ synlig, valgte: KortLag[], lagtal, onValgte(l: KortLag[]), onLuk })`.
-  - Arket har fem rækker i rækkefølgen `KORT_LAG`, hver med `SvgXml` af `seglSvg(lag,'fuld')`, navnet, tallet og en
-    kontakt.
-  - Nederst står en linje med `seglSvg('foedsel','hul')` og teksten `Hult segl = omtrentlig placering`.
-  - Arket bygges som `LinjeArk` eller `PeriodeArk`, med samme ark-komponent som de bruger.
+- **Bruger:** `KortFiltre.lag`, `lagtal`, `tomMedAlleLag` og `KortSted.personer`/`godser` fra Task 1.
+- **`LagArk({ synlig, valgte: KortLag[], lagtal, onValgte(l: KortLag[]), onLuk })`:**
+  - bygget på RN `Modal` med samme mønster og styles som `LinjeArk.tsx`;
+  - fem rækker i rækkefølgen `KORT_LAG`, hver med `SvgXml` af `seglSvg(lag,'fuld')`, navn, tal og kontakt;
+  - nederst `SvgXml` af `seglSvg('foedsel','hul')` plus `KORT_FORKLARING`;
+  - alle lag kan slukkes.
+  - Hvis `SvgXml` ikke renderer i Jest, brug en test-lokal `jest.mock('react-native-svg', …)` for `SvgXml`.
+- **`KortPiller`** får prop'en `lagtal: Record<KortLag, number>`. `KortSkaerm` sender den, og testens `visPiller`
+  sender den også.
+- **`StedRaekke({ sted, afstand?, onTryk })`:**
+  - prop'en `antalPersoner` udgår;
+  - detaljerne er `${slagsTekst(sted.slags)} · ` efterfulgt af tallene, fx `3 personer · 1 gods`, med nuller
+    udeladt (`1 person`, `2 godser`);
+  - accessibilityLabel følger samme tekst;
+  - kaldsteder: `KortSkaerm.tsx` (2), `StedIndholdVisning.tsx` (1) og `KortSoegeresultater.tsx` (1).
+- **Tom besked:** reglen og teksterne under Global Constraints vises i `listeHjaelp`, når
+  `status === 'klar' && steder.length === 0`. Fokuslistens tomme tekst bruger samme regel.
+- Arkets hoved (`StedIndholdHoved`) beholder `antalPersoner` fra arkets egne punkter. Det er en kendt forskel fra
+  seglet med periode (specen: arket beholder sit indhold).
+
+**Trin:**
 
 - [ ] **Step 1: Fejlende tests.**
   - `KortPiller`:
-    - viser pillen `Lag`, og ikke `Besiddelser` eller `Personer`;
-    - med `lag: ['foedsel','doed','gods']` står der `Lag · 3 af 5`;
-    - tryk åbner `LagArk`.
+    - pillen `Lag` findes, `Besiddelser` og `Personer` gør ikke;
+    - `lag: ['foedsel','doed','gods']` giver `Lag · 3 af 5`;
+    - tryk på pillen åbner `LagArk`.
   - `LagArk`:
-    - en kontakt slår et lag fra og kalder `onValgte` uden det lag;
-    - alle lag kan slås fra;
-    - tallene står præcist (`getByText('7')` i rækken);
-    - forklaringslinjen findes.
+    - en kontakt kalder `onValgte` uden laget;
+    - det sidste lag kan slukkes;
+    - tallene står præcist i rækken;
+    - forklaringen findes.
   - `kortskaerm`:
-    - med alle lag slukket står den tomme besked ordret som på web;
-    - i fokus-tilstand står listerækken som `2 personer` for en vielse.
+    - alle lag slukket giver `Ingen steder med de valgte lag.`;
+    - periode uden steder med lag slukket giver `Ingen steder kortlagt i den valgte periode.`;
+    - linje plus lag, der giver tomt kort, viser beskeden;
+    - med Godser slukket giver søgning efter et gods intet godsresultat;
+    - slukkes laget for det åbne steds eneste punkt, lukker arket (`useValgtSted` nulstiller), også når stedet var gråt;
+    - i fokus-tilstand står listerækken for en vielse som `2 personer`.
   - `StedRaekke`:
-    - `personer 3`, `godser 1` giver `3 personer · 1 gods`;
-    - `personer 0`, `godser 2` giver `2 godser`.
+    - `personer 3, godser 1` giver `… · 3 personer · 1 gods`;
+    - `personer 0, godser 2` giver `… · 2 godser`.
 - [ ] **Step 2:** Kør `npm test -w mobile -- src/components src/navigation`. Forventet: FAIL.
-- [ ] **Step 3: Implementér.**
-  - `LagArk` og `KortPiller` (fjern `FilterPille`-låsen og pillerne for besiddelser og personer).
-  - `StedRaekke` får `sted` og læser `personer`/`godser`. Prop'en `antalPersoner` fjernes, og alle tre kaldsteder
-    rettes.
-  - I `KortSkaerm`:
-    - `skjulteSteder` bruger `kortSteder(samlKortSteder(personensPunkter(...)), false).length`;
-    - `DANMARK_HJOERNER` følger typen (bygges som `{ lat, lon }`, der passer til `visUdsnit`'s parametertype; ændr
-      parametertypen til `{ lat: number; lon: number }[]`, hvis den kun bruger dem);
-    - den tomme besked (tekst og regel) kopieres fra webbens `OverviewMapView`.
-- [ ] **Step 4:** Kør `npm test -w mobile` (hele suiten) og `npx tsc --noEmit -p mobile`. Forventet: PASS.
-- [ ] **Step 5: Commit.** `feat(kort): »Lag«-pille med ark og tal, og listernes tal som seglet (#688)`.
+- [ ] **Step 3:** Implementér `LagArk`, `KortPiller` (fjern broen, `FilterPille`-låsen og de to gamle piller),
+  `StedRaekke` med dens fire kaldsteder, og den tomme besked i `KortSkaerm`.
+- [ ] **Step 4:** Kør `npm test -w mobile` og `npx tsc --noEmit -p mobile`. Forventet: PASS.
+- [ ] **Step 5: Commit:** `feat(kort): »Lag«-pille med ark og tal, og listernes tal som seglet (#688)`.
 
 ### Task 4: Minikortet får segl uden tal
 
 **Filer:**
-- Ændr `mobile/src/components/geoMapHtml.ts` (`geoMapHtml`) og `mobile/src/components/GeoMap.tsx`.
-- Test: testfilen for `geoMapHtml` (find den med grep, eller opret
-  `mobile/src/components/__tests__/geoMapHtml.test.ts`).
+- **Ændres:** `mobile/src/components/geoMapHtml.ts` (`geoMapHtml`) og `mobile/src/components/GeoMap.tsx`.
+- **Tests:** `mobile/src/components/__tests__/geoMapHtml.test.ts`. Testene ved linje 135-145 (cirkel-paint og
+  omtrentlig), 147-152 (én feature pr. punkt) og 159-170 (`geo-points` og cirkel-lag) erstattes bevidst.
 
 **Interfaces:**
-- Consumes: `samlKortSteder` og `kortStedEgenskaber` (Task 1), og `seglRegistreringJs` (Task 2).
-- Produces: `geoMapHtml(points, mode, noegle)` har samme signatur som i dag.
-  - Indeni bygges `samlKortSteder(points, {})`, og stederne indlejres som features med `kortStedEgenskaber(s, false,
-    mode === 'explorer')` plus `punkt` (JSON af stedets første originale punkt, `s.punkter[0]`) til `onPointPress`.
-  - Klynger kun i `explorer`, med sum. Forklaringen som i dag (kun `explorer`).
+- **Bruger:** `samlKortSteder` og `kortStedEgenskaber` (Task 1) og `seglRegistreringJs` (Task 2).
+- **`geoMapHtml(points, mode, noegle)`** beholder sin signatur.
+  - Indeni beregnes `samlKortSteder(points, {})`. Features = `kortStedEgenskaber(s, false, mode === 'explorer')` plus
+    `pointJson`.
+  - `pointJson` er JSON af stedets **første originale punkt i input**: det første `p` i `points` med
+    `stedsnoegle(p) === s.noegle`, ikke `s.punkter[0]`, som er en flettet kopi.
+  - Klynger kun i `explorer`, med sum. Forklaringen som i dag, kun i `explorer`.
 
-- [ ] **Step 1: Fejlende tests.**
-  - `mini` indeholder `segl-` og `styleimagemissing`, men ikke `cluster: true`, og `visTal` er `false` i alle
-    features.
-  - `explorer` har `clusterProperties`.
-  - Tryk sender `JSON.stringify` af et `GeoPoint`.
-  - Nul punkter giver en gyldig HTML uden `fitBounds`.
-  - To punkter fra to udgaver på samme sted giver én feature.
+**Trin:**
+
+- [ ] **Step 1: Stub og fejlende tests.**
+  - Stubben i `geoMapHtml.test.ts` gemmer en liste af handlers pr. hændelse og kalder dem alle, så træmønstrene og
+    seglene begge kan lytte på `styleimagemissing`.
+  - Tests:
+    - `mini` indeholder `segl-` og `styleimagemissing`, men ikke `cluster: true`, og alle features har `visTal: false`;
+    - `explorer` har `clusterProperties`;
+    - tryk sender et originalt `GeoPoint` (med den oprindelige `placeId`);
+    - 0 punkter giver gyldig HTML uden `fitBounds`;
+    - 1 punkt giver én feature;
+    - to punkter fra to udgaver på samme sted giver én feature;
+    - træmønstertesten passerer stadig.
 - [ ] **Step 2:** Kør testen. Forventet: FAIL.
-- [ ] **Step 3:** Implementér. Træmønstrene (`traeRegistreringJs`) og seglene kan begge lytte på
-  `styleimagemissing`, fordi hver ignorerer ukendte id'er.
+- [ ] **Step 3:** Implementér.
 - [ ] **Step 4:** Kør `npm test -w mobile` og `npx tsc --noEmit -p mobile`. Forventet: PASS.
-- [ ] **Step 5: Commit.** `feat(kort): segl uden tal på mobilens minikort (#688)`.
+- [ ] **Step 5: Commit:** `feat(kort): segl uden tal på mobilens minikort (#688)`.
 
-### Task 5: Slutkontrol og dokumentation
+### Task 5: Slutkontrol og changelog
 
 - [ ] **Step 1: Kør hele gaten.**
-  - core, map-style, web og mobile (`npm test -w mobile`);
-  - `npx tsc --noEmit -p mobile`;
-  - `npm run lint -w web`;
-  - `npm run build -w web` (fordi web's `GeoMap.tsx` blev rørt i Task 1).
-- [ ] **Step 2: Changelog.** Tilføj en post øverst i `docs/changelog.md` i samme form som posten
-  »2026-12-10 — Tegn og lag på Slægtens kort«. Commit: `docs(changelog): tegn og lag på mobilens kort (#688)`.
+  - Tests: core, map-style, web og `npm test -w mobile`.
+  - `npx tsc --noEmit -p mobile`.
+  - `npm run lint -w web`.
+  - `npm run build -w web` (web's `GeoMap.tsx` blev rørt i Task 1).
+- [ ] **Step 2: Changelog.** Ny post øverst i `docs/changelog.md`, i samme form som »2026-12-10 — Tegn og lag på
+  Slægtens kort«. Commit: `docs(changelog): tegn og lag på mobilens kort (#688)`.

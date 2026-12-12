@@ -28,7 +28,7 @@ tælles dobbelt, og »uden årstal« tæller rå punkter. Den viser også runde 
 4. **Forklaring af usikkerhed** (invariant 7). Med kernens regel er et segl hult, så snart stedet har et usikkert
    punkt (`omtrentlig !== 'ingen'`). I dag er det kun, når alle punkter er usikre. Mobilen har ingen forklaring på
    hovedkortet i dag, så der kommer to:
-   - lagarket får en linje »Hult segl = omtrentlig placering«;
+   - lagarket får en linje »Hult punkt = omtrentlig placering« (samme tekst som web og mobilens `KORT_FORKLARING`);
    - kortet viser samme lille forklaring som web (`visForklaring` i `web/src/components/GeoMap.tsx`), når et synligt
      sted er usikkert.
 
