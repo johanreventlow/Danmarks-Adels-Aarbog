@@ -700,6 +700,9 @@ function VariantC({ model, visForfar }: {
         ) : null}
       </View>
       <View style={styles.snapContainer} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+        {/* contentOffset gælder kun, når rullefladen oprettes. Den oprettes derfor først, når højden er målt og
+            rækkerne kan tegnes; ellers klemmes startpositionen til toppen (stamfaderen) af et tomt indhold. */}
+        {size.h > 0 ? (
         <ScrollView
           style={{ flex: 1 }}
           showsVerticalScrollIndicator={false}
@@ -710,7 +713,7 @@ function VariantC({ model, visForfar }: {
           contentContainerStyle={{ paddingBottom: vPad }}
         >
           <View style={{ minHeight: vPad, paddingHorizontal: Space[4] }} />
-          {size.h > 0 && rows.map((r) => {
+          {rows.map((r) => {
             const isFocusRow = r.d === snapDepth;
             const usikkerKant = (barn: string) =>
               !!konfTekst(model.indexes.konfByEdge?.[`${barn}|${snapPath[r.d]}`]);
@@ -801,6 +804,7 @@ function VariantC({ model, visForfar }: {
             );
           })}
         </ScrollView>
+        ) : null}
         {/* Center-fokus-ramme */}
         <View style={styles.snapFrame} pointerEvents="none" />
         {/* Wayfinder-badge på linjen, over fokus-rammen */}

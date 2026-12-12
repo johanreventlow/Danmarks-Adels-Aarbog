@@ -1066,6 +1066,23 @@ test('første tryk fra en anden fane genoptager visningen', async () => {
   expect(selectDitFokus(useStore.getState())).toBe('303');
 });
 
+test('Generationer starter på den valgte generation, ikke på stamfaderen', async () => {
+  useStore.setState({ model: stitrae, meId: '101', focusId: '303' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
+  const lodret = () => view.UNSAFE_queryAllByType(ScrollView).find((rul) =>
+    !rul.props.horizontal && rul.props.snapToOffsets,
+  );
+  // Startpositionen gælder kun ved oprettelsen: rullefladen må først oprettes, når rækkerne kan tegnes,
+  // ellers klemmes den til toppen af et tomt indhold.
+  expect(lodret()).toBeUndefined();
+  sporLayout(view);
+  const { snapDepth } = useStore.getState();
+  expect(snapDepth).toBeGreaterThan(0);
+  expect(lodret()!.props.contentOffset).toEqual({ x: 0, y: snapDepth * 138 });
+  expect(within(lodret()!).getByText('Carl Papirsen')).toBeOnTheScreen();
+});
+
 test('Vis i stamtræ åbner Familie', async () => {
   useStore.setState({ model: stitrae, meId: '101', focusId: '303' });
   const view = await vis('/dit-stamtrae');
