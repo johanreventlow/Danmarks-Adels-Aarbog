@@ -46,6 +46,12 @@ export function boernIBogensOrden(model: Model, id: string): ModelPerson[] {
   return sorterBoernEfterBogen(childrenOf(model, id), id, model.bogNrBy, model.udgaver);
 }
 
+export function kunAarstal(p: { born: number | null; died: number | null; years: string }): string {
+  const foedt = p.born == null ? '' : `* ${p.born}`;
+  const doed = p.died == null ? '' : `† ${p.died}`;
+  return [foedt, doed].filter(Boolean).join(' ') || p.years;
+}
+
 export function entydigtSlaegtled(
   genCoords: Record<string, readonly Pick<GenCoord, 'lokal'>[]>,
   id: string,

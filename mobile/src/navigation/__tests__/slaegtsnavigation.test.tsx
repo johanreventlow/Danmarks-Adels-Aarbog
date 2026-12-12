@@ -511,11 +511,16 @@ test.each([
   { lokale: [], led: null, navn: 'Prøvelinjen' },
 ])('Generationer viser linjenavnet og kun entydige slægtled ($lokale)', async ({ lokale, led, navn }) => {
   const linje = 'I';
+  const years = '* 20. juli 1830 † 26. febr. 1837';
   const coord = { sourceId: 'prøve', linje, lineageId: null, parentLineageId: null, gennem: null, kuld: null };
   useStore.setState({
     meId: '101',
     model: {
       ...stitrae,
+      byId: {
+        ...stitrae.byId,
+        '101': { ...stitrae.byId['101'], born: 1830, died: 1837, years },
+      },
       lineage: {
         byPerson: { '101': [linje] },
         navn: navn ? { [linje]: navn } : {},
@@ -534,9 +539,12 @@ test.each([
   expect(view.getByText(navn ?? 'Linje I')).toBeOnTheScreen();
   expect(view.queryByText(/^Gen \d/)).toBeNull();
   expect(view.queryByText('6. led')).toBeNull();
+  expect(view.getByText('* 1830 † 1837')).toBeOnTheScreen();
+  expect(view.queryByText(years)).toBeNull();
   if (led) {
     const kort = view.getByLabelText(/Alma Prøvesen.*7\. led/);
-    expect(within(kort).getByText(led)).toHaveStyle({ position: 'absolute' });
+    expect(view.getByText(led)).toBeOnTheScreen();
+    expect(within(kort).queryByText(led)).toBeNull();
   } else {
     expect(view.queryByText(/^\d+\. led$/)).toBeNull();
   }
