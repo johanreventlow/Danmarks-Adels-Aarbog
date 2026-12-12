@@ -2,14 +2,9 @@ import { KORT_LAG } from '@daa/core';
 import { daaKortStil, KORT_SKRIFTER, protomapsKilde } from '@daa/map-style';
 import { Colors, NavigationSize } from '../../theme/tokens';
 import {
-  indlejr, KORT_FORKLARING, KORT_GLYPHS, MAPLIBRE_TAGS, seglRegistreringJs, traeRegistreringJs,
+  indlejr, KORT_FORKLARING, KORT_GLYPHS, MAPLIBRE_TAGS, MINITEGN_OFFSET, seglRegistreringJs, traeRegistreringJs,
 } from '../geoMapHtml';
 import { DANMARK_BBOX, KLYNGE_LOFT_ZOOM } from './daaKortProtokol';
-
-// Som web/GeoMap.tsx: de små tegn står i en række over det samlede segl, ét fast felt pr. lag.
-const MINITEGN_OFFSET: Record<(typeof KORT_LAG)[number], [number, number]> = {
-  foedsel: [-26, -26], vielse: [-13, -26], doed: [0, -26], begravelse: [13, -26], gods: [26, -26],
-};
 
 export function daaKortHtml(noegle?: string): string {
   const stil = daaKortStil({ kilde: protomapsKilde(noegle), glyphs: KORT_GLYPHS });
