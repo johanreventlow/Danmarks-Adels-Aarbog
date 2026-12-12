@@ -1,7 +1,10 @@
 import { act, fireEvent, renderRouter, testRouter } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 import { within } from '@testing-library/react-native';
-import { buildModel, GRADE_FORAELDER_UKENDT, type Db } from '@daa/core';
+import {
+  buildGenCoords, buildModel, byggLinjeRaekker, byggUdgaveModel, GRADE_FORAELDER_UKENDT,
+  lineageContextKey, type Db, type LineageSchemeRows, type RawExtId, type RawSource,
+} from '@daa/core';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolve } from 'node:path';
 import { AccessibilityInfo, FlatList, Modal, ScrollView, StyleSheet } from 'react-native';
@@ -632,6 +635,103 @@ test('Slægtled viser hele navnet i alle tre korttyper', async () => {
   const kolonner = view.UNSAFE_getAllByType(ScrollView).find((rul) => rul.props.horizontal)!;
   expect(Object.values(navne).map((navn) => within(kolonner).getByText(navn).props.numberOfLines))
     .toEqual([undefined, undefined, undefined]);
+});
+
+const greveligLinje = 'Den grevelige linje af 1673';
+const mecklenburgskLinje = 'Den mecklenburgske linje';
+
+async function visSlaegtled({ andenLinje = false, offline = false, kandidat = false } = {}) {
+  const kilde: RawSource = { id: -2, aar: 2018, udgave: 'DAA 2018-20', slags: 'DAA-udgave', titel: null, ekstern: null };
+  const skema: LineageSchemeRows = {
+    schemes: [{ id: 2, slaegt_id: 1, source_id: kilde.id, kind: 'stamtavle' }],
+    entries: [
+      { id: 22, scheme_id: 2, code: 'V', label: greveligLinje },
+      { id: 23, scheme_id: 2, code: 'III', label: mecklenburgskLinje },
+    ],
+    mappings: [
+      { entry_id: 22, lineage_id: 100, relation_kind: 'canonical' },
+      { entry_id: 23, lineage_id: 101, relation_kind: 'canonical' },
+    ],
+  };
+  const placeringer: RawExtId[] = [
+    { person_id: '101', source_id: kilde.id, linje: 'V', nr: 1, provenance: 'placement', slaegtled_lokal: 3, slaegtled_gennem: 14 },
+    {
+      person_id: '303', source_id: kilde.id, linje: andenLinje ? 'III' : 'V', nr: 1,
+      provenance: 'placement', slaegtled_lokal: 2, slaegtled_gennem: andenLinje ? null : 13,
+    },
+  ];
+  const raalinjer = skema.entries.map(({ id, code, label }) => ({ id, source_id: kilde.id, kode: code, navn: label }));
+  const basismodel = kandidat ? buildModel({ ...morData, parentChild: [] }) : morTrae;
+  const list = offline
+    ? [{ linje: 'V', navn: greveligLinje, headId: '101', count: 2 }]
+    : skema.entries.map(({ label }, i) => ({
+      linje: lineageContextKey({ slaegtId: '1', lineageId: String(skema.mappings[i].lineage_id) }),
+      navn: label, headId: i === 0 ? '101' : '303', count: i === 0 && !andenLinje ? 2 : 1,
+    }));
+  useStore.setState({
+    model: {
+      ...basismodel,
+      lineage: { byPerson: {}, navn: {}, list },
+      linjeRaekkerBy: offline ? {} : byggLinjeRaekker(placeringer, [kilde], {}, skema),
+      udgaver: offline ? [] : byggUdgaveModel([kilde], placeringer).udgaver,
+    },
+    genCoordsByPerson: offline ? {} : buildGenCoords(placeringer, raalinjer, {}),
+    parentsUnknownByPerson: kandidat ? { '101': { grade: GRADE_FORAELDER_UKENDT, kilde: 'Prøvekilde' } } : {},
+    meId: '101',
+  });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: SLAEGTLED }));
+  return view;
+}
+
+test('Slægtled viser linjens navn én gang i et bånd', async () => {
+  const view = await visSlaegtled();
+  expect(within(view.getByTestId('slaegtled-baand')).getByText(greveligLinje)).toBeOnTheScreen();
+  expect(view.getAllByText(greveligLinje)).toHaveLength(1);
+  const vandrette = view.UNSAFE_getAllByType(ScrollView).filter((rul) => rul.props.horizontal);
+  expect(vandrette).toHaveLength(1);
+  for (const rul of vandrette) {
+    expect(within(rul).queryByTestId('slaegtled-baand')).toBeNull();
+    expect(within(rul).queryByText(greveligLinje)).toBeNull();
+  }
+}, 30_000);
+
+test('kolonneoverskriften har slægtskab og årbogens tælling', async () => {
+  const view = await visSlaegtled();
+  const foraeldre = view.UNSAFE_getAllByType(ScrollView).find(
+    (rul) => !rul.props.horizontal && within(rul).queryByText('Carl Papirsen'),
+  )!;
+  expect(within(foraeldre).getByText('Forældre')).toBeOnTheScreen();
+  expect(within(foraeldre).getByText('2. (13.) slægtled')).toBeOnTheScreen();
+  expect(view.queryByText(/-linjen/)).toBeNull();
+});
+
+test('kolonne i anden linje viser sit eget navn', async () => {
+  const view = await visSlaegtled({ andenLinje: true });
+  const foraeldre = view.UNSAFE_getAllByType(ScrollView).find(
+    (rul) => !rul.props.horizontal && within(rul).queryByText('Carl Papirsen'),
+  )!;
+  expect(within(foraeldre).getByText(mecklenburgskLinje)).toBeOnTheScreen();
+  expect(within(foraeldre).getByText('2. slægtled')).toBeOnTheScreen();
+});
+
+test('intet bånd uden linjedata', async () => {
+  const view = await visSlaegtled({ offline: true });
+  expect(view.queryByTestId('slaegtled-baand')).toBeNull();
+  expect(view.queryByText(greveligLinje)).toBeNull();
+  expect(view.queryByText(mecklenburgskLinje)).toBeNull();
+  expect(view.queryByText(/^\d+\. .*slægtled$/)).toBeNull();
+  expect(view.getByText('Forældre')).toBeOnTheScreen();
+});
+
+test('kandidatkolonnen uden Forældre', async () => {
+  const view = await visSlaegtled({ kandidat: true });
+  const kandidater = view.UNSAFE_getAllByType(ScrollView).find(
+    (rul) => !rul.props.horizontal && within(rul).queryByText('Carl Papirsen'),
+  )!;
+  expect(within(kandidater).queryByText('Forældre')).toBeNull();
+  expect(within(kandidater).getByText('Mulige forældre — kilden navngiver dem ikke')).toBeOnTheScreen();
+  expect(within(kandidater).getByText('2. (13.) slægtled')).toBeOnTheScreen();
 });
 
 test('Fokus viser begge forældre og bedsteforældre på begge sider', async () => {

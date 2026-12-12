@@ -20,7 +20,7 @@ import { Bundlinje } from '@/components/stamtrae/Bundlinje';
 import { RaekkePil } from '@/components/stamtrae/RaekkePil';
 import { Soegefelt } from '@/components/stamtrae/Soegefelt';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
-import { buildBidirectionalColumns, byggFokusRaekker, konfTekst, kunIAeldreTekst, synligeLinjer, traeTitel, visCentrer, type FokusRelation } from '@daa/core';
+import { buildBidirectionalColumns, byggFokusRaekker, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
 import { PersonPicker } from '@/components/PersonPicker';
 import { fokusRulY, naboSoeskende } from '@/data/fokusRul';
 import { hjemForslag, traeSlot } from '@/data/hjem';
@@ -431,6 +431,18 @@ function BoerneRaekke({ boern, model, onFocus }: {
 
 // ── Variant B · Kolonner (bidirektionel: aner venstre · fokus · efterkommere højre) ───────────
 const B_STRIDE = 176; // kolonnebredde 166 + gap 10
+
+function SlaegtledKolonneoverskrift({ slaegtskab, tal, afvigendeLinjenavn }: KolonneVisning) {
+  if (!slaegtskab && !tal && !afvigendeLinjenavn) return null;
+  return (
+    <View style={styles.bKolonneEtiket}>
+      {slaegtskab ? <Mono size={10} color={Colors.goldInk} style={styles.bEtiketVersaler}>{slaegtskab}</Mono> : null}
+      {tal ? <Mono size={10} style={styles.bEtiketVersaler}>{slaegtledTalTekst(tal)}</Mono> : null}
+      {afvigendeLinjenavn ? <Serif size={14} italic>{afvigendeLinjenavn}</Serif> : null}
+    </View>
+  );
+}
+
 function VariantB({ model, bundpadding }: { model: Model; bundpadding: number }) {
   const router = useRouter();
   const anchorId = useStore((s) => s.anchorId);
@@ -449,6 +461,10 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
   const cols = useMemo(
     () => (anchorId ? buildBidirectionalColumns(model, anchorId, up, down, childrenOf, parentsOf, genCoordsByPerson, parentsUnknownByPerson) : []),
     [model, anchorId, up, down, genCoordsByPerson, parentsUnknownByPerson],
+  );
+  const vis = useMemo(
+    () => anchorId ? slaegtledVisning(model, cols, genCoordsByPerson, anchorId) : null,
+    [model, cols, genCoordsByPerson, anchorId],
   );
   const anchorIdx = cols.findIndex((c) => c.kind === 'anchor');
 
@@ -473,6 +489,12 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
 
   return (
     <View style={{ flex: 1, paddingTop: 8 }}>
+      {vis?.baand ? (
+        <View testID="slaegtled-baand" style={styles.bLinjeBaand}>
+          <Kicker>Linje</Kicker>
+          <Serif size={18} italic>{vis.baand.navn}</Serif>
+        </View>
+      ) : null}
       <ScrollView
         ref={scrollRef}
         horizontal
@@ -485,11 +507,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
           <View key={col.key} style={{ width: 166 }}>
             <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: bundpadding }}>
             {col.kind === 'anchor' && <Visningsoverskrift>Slægtled</Visningsoverskrift>}
-            {col.label !== 'Fokus' && (
-              <Mono size={9} color={Colors.goldInk} style={{ letterSpacing: 9 * 0.1, textTransform: 'uppercase', paddingBottom: 2, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.light }}>
-                {col.label}
-              </Mono>
-            )}
+            {vis ? <SlaegtledKolonneoverskrift {...vis.kolonner[col.key]} /> : null}
             {col.candidate && col.candidateNote ? (
               <Mono size={8.5} color={Colors.inkMuted} style={{ lineHeight: 11 }}>{col.candidateNote}</Mono>
             ) : null}
@@ -918,6 +936,13 @@ const styles = StyleSheet.create({
   openBtn: { minHeight: NavigationSize.pressTarget, justifyContent: 'center', marginTop: 13, alignSelf: 'flex-start', backgroundColor: Colors.bordeaux, borderRadius: 9, paddingVertical: 8, paddingHorizontal: 14 },
   childCard: { width: 138, backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light, borderRadius: 13, padding: 13, ...Shadow.card },
   // Variant B
+  bLinjeBaand: {
+    marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 12, paddingVertical: 6,
+    backgroundColor: Colors.surfaceRaised, borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light,
+  },
+  bKolonneEtiket: { paddingBottom: 2, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.light },
+  bEtiketVersaler: { textTransform: 'uppercase' },
   bCard: { borderRadius: 12, padding: 12, borderWidth: 1.5 },
   bCardIdle: { backgroundColor: Colors.surfaceRaised, borderColor: Border.light, ...Shadow.card },
   bCardSelected: { backgroundColor: Colors.surfaceRaised, borderColor: Colors.bordeaux, ...Shadow.cardSelected },
