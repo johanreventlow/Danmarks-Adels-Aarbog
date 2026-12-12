@@ -102,9 +102,8 @@ ditTilLink: string | null;            // linkets rå mål, bevares selv når Til
 ditSammenlignPause: { trinId: string; scrollY: number; fase: 'lukker' | 'profil' } | null;
 ditCentrerTaeller: number;            // øges af visTilITraeet
 aabnDitSammenlignFraLink: (til: string) => void; // atomisk: ditTilLink=til, ditTilId=kanonisk til (eller null),
-                                                 // ditStartId=null, pause=null, ditSammenlignAaben=true
-                                                 // (IKKE markerDitVistUdefra: efter Luk skal introduktionen vises
-                                                 // for en bruger uden identitet, spec rev. 4)
+                                                 // ditStartId=null, pause=null, ditSammenlignAaben=true,
+                                                 // markerDitVistUdefra (midlertidigt, se nedenfor)
 pauseDitSammenlign: (trinId: string, scrollY: number) => void; // ditSammenlignAaben=false, pause={…, fase:'lukker'}
 markerDitSammenlignProfil: () => void;          // pause.fase → 'profil' (sættes, når profilen er åbnet)
 genoptagDitSammenlign: () => void;              // kun når pause.fase==='profil': pause bevares til fokus er sat, aaben=true
@@ -115,25 +114,26 @@ visTilITraeet: (id: string) => void;
 - `setDitTil(id)` fra brugeren (nyt Til eller `null` = »Ryd valget«) nulstiller `ditTilLink`.
 - `dit-stamtrae.tsx` erstatter sine fire kald (`setDitStart(null)`, `setDitTil(til)`, `setDitSammenlignAaben(true)`,
   `markerDitVistUdefra()`) med `aabnDitSammenlignFraLink(til)`. Fokus-ventningen og parameterrydningen bevares uændret.
-  Fordi linket ikke længere markerer `ditVistUdefra`, viser en bruger uden identitet introduktionen, indtil Task 4
-  tegner arket over den; test, der i Task 2 forventer sammenligningen på samme skærm uden identitet, justeres i Task 4
-  (meld dem, hvis de går røde allerede i Task 2, og lad i så fald `markerDitVistUdefra` blive til Task 4).
+  I Task 2 markerer linkhandlingen stadig `ditVistUdefra` (obligatorisk), så den nuværende sammenligning uden identitet
+  virker (`slaegtsnavigation.test.tsx` ~l. 953). Task 4 fjerner markeringen fra linkhandlingen, når arket tegnes over
+  introduktionen.
 - Ved begge indlæsninger (de steder, hvor `ditStartId: gyldigtDitStart(...)` sættes, `useStore.ts` ~l. 418 og ~l. 482)
   gen-valideres Til mod den nye models `canonicalIdById`: findes `ditTilLink` (kanoniseret), sættes `ditTilId` til det;
   ellers valideres `ditTilId` (ukendt → `null`).
 - Offlineforklaringen ved Til gælder, når `source === 'seed'`, `ditTilLink` er sat, og `ditTilId` er `null`. Selector:
   `selectDitTilManglerOffline(s): boolean`.
-- `rydDitSammenlignPause()` kaldes også, når identiteten fjernes (samme sted som `ditTilId: null` nulstilles i dag,
-  ~l. 559).
+- Når identiteten fjernes (samme sted som `ditTilId: null` nulstilles i dag, ~l. 559), nulstilles også `ditTilLink` og
+  `ditSammenlignPause`. Test, at en efterfølgende `load()` ikke genopretter Til.
 - `visTilITraeet(id)`: lukker arket (`ditSammenlignAaben=false`, pause → null), `markerDitVistUdefra()`, skifter til
   Familie og sætter fokus på `id` i `'dit'`, og øger `ditCentrerTaeller`. Historik (`senestSet` deduplikerer og lægger
   den senest noterede øverst):
-  - Står træet i Generationer eller Slægtled, noterer `setVisning('familie', 'dit')` allerede det udgående fokus. Står
-    det i Familie, noterer `visTilITraeet` selv det udgående fokus (`noterUdgaaendeFokus`), hvis det er et andet gyldigt
-    id end Til.
-  - Til noteres derefter via `setFocus(id, 'dit')`. Er Til samme kanoniske person som det udgående fokus, og blev
-    det allerede noteret af visningsskiftet, kaldes `setFocus` med `{ noter: false }` og `noterSet(id, 'dit')` én gang,
-    så personen står øverst én gang.
+  - Fra Generationer eller Slægtled: `setVisning('familie', 'dit')` noterer det udgående fokus. Er Til samme kanoniske
+    person, kaldes `setFocus(id, 'dit', { noter: false })` (visningsskiftet var eneste notering). Ellers
+    `setFocus(id, 'dit')`, som noterer Til øverst.
+  - Fra Familie: `noterUdgaaendeFokus` springer Familie over (`useStore.ts` ~l. 299), så `visTilITraeet` kalder selv
+    `noterSet(udgaaende, 'dit')`, hvis det udgående fokus er et andet gyldigt id end Til, og derefter `setFocus(id, 'dit')`.
+    Er det samme person, `setFocus(id, 'dit')` alene.
+  - Test kaldene og rækkefølgen (spionér på `noterSet`), ikke kun slutlisten, fordi listen deduplikerer.
 - Profilens »Vis i stamtræ« og »Slægtskab« (`mobile/src/app/person/[id].tsx`) kalder `rydDitSammenlignPause()`; »Vis i
   stamtræ« beholder sit eksisterende `markerDitVistUdefra()`.
 
@@ -179,14 +179,16 @@ export function SammenlignArk(props: {
   onVisTil: (id: string) => void;
   onLuk: () => void;                       // Luk-knap, nedstrygning og Android-tilbage
   onLukket?: () => void;                   // iOS onDismiss; Android: næste frame efter visible=false
+  onGenoptaget?: () => void;               // rulning og trinfokus er sat ved genoptagelse
 });                                        // returtypen infereres
 ```
 
 - `Modal` med `presentationStyle="pageSheet"`, `animationType="slide"`, `allowSwipeDismissal`, `onRequestClose={onLuk}`,
   `onDismiss={onLukket}` (iOS). Android: en effekt kalder `onLukket` i `requestAnimationFrame`, når `visible` er gået fra
   true til false. Kaldet er engangs pr. lukning og annulleres, hvis arket genåbnes eller afmonteres inden.
-- Modalens indhold afmonteres ved luk. Ved genoptagelse sættes `startScrollY` efter første layout, og først derefter
-  fokuseres `fokusTrinId` (én gang).
+- Modalens indhold afmonteres ved luk. Ved genoptagelse er rækkefølgen fast: indholdet er målt (`onContentSizeChange`
+  / `onLayout`) → `scrollTo({ y: startScrollY, animated: false })` → `setAccessibilityFocus` på `fokusTrinId` → kald
+  `onGenoptaget?.()`, som rydder pausen. Ikke ved `onShow`, og titlen fokuseres ikke i det tilfælde.
 - Indhold i en `ScrollView` (`keyboardShouldPersistTaps="handled"`): titel »Slægtskab« (`accessibilityRole="header"`),
   indledning »Er vi i familie?«, Fra-række og Til-række, hver med navn og »Skift« (`accessibilityLabel` »Fra: [navn].
   Skift« / »Til: [navn]. Skift«, uden navn »Fra: vælg person« / »Til: vælg person«), »Ryd valget« ved Til, svaret
@@ -197,8 +199,10 @@ export function SammenlignArk(props: {
   der tilpasser sig tastaturet, og »Annullér«, der vender tilbage med fokus på det felt, der blev skiftet. »Luk« er fast
   synlig også under søgningen.
 - VoiceOver: ved `onShow` → `AccessibilityInfo.setAccessibilityFocus` på titlen; er `fokusTrinId` sat, på det trin.
-  Svaret har `accessibilityLiveRegion="polite"` (Android) og læses på iOS op én gang via
-  `AccessibilityInfo.announceForAccessibility`, når `art` eller svartekst ændres (ikke ved første visning).
+  Oplæsningen af et ændret svar har én ejer: arket. Android: `accessibilityLiveRegion="polite"` på arkets svarboks.
+  iOS: `AccessibilityInfo.announceForAccessibility`, når `art` eller svartekst ændres (ikke ved første visning).
+  `DitSlaegtsvej` får prop `liveRegion?: boolean` (standard `true` som i dag); arket sender `false`, så svaret ikke
+  læses op to gange. Test skift af svar efter et personvalg (én `announceForAccessibility`).
 
 - [ ] **Step 1: Fejlende test:**
   - `'arket viser titel, indledning, Fra og Til med Skift'`.
@@ -234,15 +238,20 @@ export function SammenlignArk(props: {
 - `onTrin(id, scrollY)` → `pauseDitSammenlign(id, scrollY)`. Ved `onLukket` med `pause.fase === 'lukker'` →
   `router.push('/person/' + id)` og `markerDitSammenlignProfil()`. Ingen navigation før `onLukket`. Profilen noterer selv
   besøget, som i dag.
-- `dit-stamtrae.tsx`: i `useFocusEffect` genoptages kun, når `pause.fase === 'profil'` (altså ved retur fra netop den
-  profil), og kun én gang pr. fokus-hændelse; ændrede afhængigheder, mens skærmen allerede har fokus, genoptager ikke.
-  Genoptagelse giver arket `fokusTrinId = pause.trinId` og `startScrollY = pause.scrollY`, og pausen ryddes, når arket er
-  vist.
+- `dit-stamtrae.tsx`: genoptagelse sker ved første fokus-hændelse efter et blur, der skete, mens `pause.fase === 'profil'`
+  (brug navigationens `blur`/`focus`-lyttere eller en ref sat i `useFocusEffect`-oprydningen, ikke en ny kørsel af
+  effekten). Ændrede afhængigheder, mens skærmen har fokus, genoptager ikke. Reglen dækker retur fra vejprofilen også via
+  flere profiler; profilens »Vis i stamtræ« og »Slægtskab« rydder pausen (Task 2), og det gør `forladTrae` også (skift
+  til en anden fane). Genoptagelse giver arket `fokusTrinId = pause.trinId` og `startScrollY = pause.scrollY`; pausen
+  ryddes via `onGenoptaget`.
+- Fallback-fokus efter Luk: `TopBar.tsx` og `TabTopBar` får en `titelRef` (eller `accessibilityRole="header"` på titlen med
+  en ref, der sendes op), som `TraeSkaerm` bruger, når bundlinjens Slægtskab-knap ikke findes.
 - `onVisTil(id)` → `visTilITraeet(id)`. `VariantA`'s `key` bliver `${fokusperson.id}:${ditCentrerTaeller}` i Dit stamtræ,
   så samme id centreres igen på begge akser. Et ventende `soeskendeSkift.current` ryddes samtidig.
 - Arket tegnes også over introduktionen (`foersteGang`), så et `?til=`-link uden identitet viser arket med tomt Fra. Fra er
   `ditStartId ?? meId`, valideret mod modellen (findes personen ikke, er Fra tomt). Efter Luk viser Dit stamtræ
-  introduktionen. `markerDitVistUdefra` sættes kun af »Vis i stamtræ« og »Vis Til«, ikke af linket (Task 2).
+  introduktionen. Fjern `markerDitVistUdefra` fra `aabnDitSammenlignFraLink` (Task 2 lod den stå midlertidigt); den sættes
+  derefter kun af »Vis i stamtræ« og »Vis Til«.
 - `fraForslag` flyttes fra `TraeSkaerm` til arket; »Start fra«-pickeren og `DitSlaegtsfelt` fjernes.
 
 - [ ] **Step 1: Ret og tilføj test** (erstat fase 1-testene for luk via bundlinjen og søgning under sammenligningen):
@@ -258,8 +267,10 @@ export function SammenlignArk(props: {
   - `'Vis Til lukker arket, vælger Familie og fokuserer Til'`.
   - `'?til= uden identitet: tomt Fra, og Luk viser introduktionen'`.
   - Den eksisterende `?til=`-test (samme link åbner igen efter Luk) og parametertesten består, med arkets »Luk«.
-  - Migrér fase 1-forventningerne i `slaegtsnavigation.test.tsx` (~l. 1138, 1185, 1203, 1343, 1367, 1406): luk via
-    bundlinjen og søgning under sammenligningen bliver til: luk arket, søg i træet, genåbn og kontrollér Fra og Til.
+  - Migrér fase 1-forventningerne i `slaegtsnavigation.test.tsx` (~l. 878, 940, 953, 965, 1138, 1185, 1203, 1240, 1272,
+    1343, 1367, 1406): skift af visning eller søgning bag den åbne sammenligning bliver til: luk arket, skift/søg i træet,
+    genåbn og kontrollér Fra og Til. Test, der trykker på et vejtrin, simulerer lukkeafslutningen (`fireEvent(modal,
+    'dismiss')` / kald `onDismiss`) før de handler på vejprofilen.
 - [ ] **Step 2:** `npx jest slaegtsnavigation` → FAIL.
 - [ ] **Step 3:** Implementér.
 - [ ] **Step 4:** Kør kontrollen → grøn.
