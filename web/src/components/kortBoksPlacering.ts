@@ -14,10 +14,12 @@ export function kortBoksPlacering(x: number, y: number, bredde: number, hoejde: 
   if (hoejde <= 0) return { venstre, top: y + AFSTAND };
   const topUnder = Math.max(RAND, y + AFSTAND);
   const pladsUnder = Math.max(0, hoejde - topUnder - RAND);
-  const pladsOver = Math.max(0, y - AFSTAND - RAND);
+  // Bundforankring: ligger seglet under kortets underkant, rykker boksen op, så pladsen over regnes fra den.
+  const bund = Math.max(RAND, hoejde - y + AFSTAND);
+  const pladsOver = Math.max(0, hoejde - bund - RAND);
   // Under seglet, hvis der er plads til hele boksen; ellers over, hvis der er; ellers den side med mest plads.
   const under = pladsUnder >= BOKS_HOEJDE || (pladsOver < BOKS_HOEJDE && pladsUnder >= pladsOver);
   // maxHoejde er præcis den ledige plads (intet gulv): en lav boks, der ruller, er bedre end en, der ryger ud over kanten.
   if (under) return { venstre, top: topUnder, maxHoejde: pladsUnder };
-  return { venstre, bund: Math.max(RAND, hoejde - y + AFSTAND), maxHoejde: pladsOver };
+  return { venstre, bund, maxHoejde: pladsOver };
 }

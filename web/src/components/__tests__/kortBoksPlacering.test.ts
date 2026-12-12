@@ -25,6 +25,14 @@ describe('kortBoksPlacering', () => {
     expect(100 - over.bund! - over.maxHoejde!).toBeGreaterThanOrEqual(8);
   });
 
+  it('seglet under kortets underkant: boksen går ikke over toppen', () => {
+    const p = kortBoksPlacering(300, 700, 800, 600);
+    expect(p.top).toBeUndefined();
+    expect(p.bund).toBe(8);
+    expect(p.maxHoejde).toBe(600 - 8 - 8);
+    expect(600 - p.bund! - p.maxHoejde!).toBeGreaterThanOrEqual(8);
+  });
+
   it('når ingen side er stor nok, vinder den største; under hvis den er lige så stor', () => {
     // 300 px højt kort, y=150: 122 px både over og under -> under (uafgjort)
     expect(kortBoksPlacering(300, 150, 800, 300).top).toBe(170);
