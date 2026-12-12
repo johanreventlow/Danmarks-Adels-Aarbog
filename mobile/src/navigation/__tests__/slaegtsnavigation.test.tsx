@@ -506,14 +506,15 @@ test('bundlinjen skifter visning på samme skærm', async () => {
 });
 
 test.each([
-  { lokale: [7, 7], led: '7. slægtled', navn: 'Prøvelinjen' },
-  { lokale: [7, null], led: '7. slægtled', navn: 'Prøvelinjen' },
-  { lokale: [7, 8], led: null, navn: undefined },
-  { lokale: [], led: null, navn: 'Prøvelinjen' },
-])('Generationer viser linjenavnet og kun entydige slægtled ($lokale)', async ({ lokale, led, navn }) => {
+  { lokale: [7, 7], gennem: null, led: '7. slægtled', navn: 'Prøvelinjen' },
+  { lokale: [7, null], gennem: null, led: '7. slægtled', navn: 'Prøvelinjen' },
+  { lokale: [1], gennem: 12, led: '1. (12.) slægtled', navn: 'Prøvelinjen' },
+  { lokale: [7, 8], gennem: null, led: null, navn: undefined },
+  { lokale: [], gennem: null, led: null, navn: 'Prøvelinjen' },
+])('Generationer viser linjenavnet og slægtleddet som årbogen ($lokale/$gennem)', async ({ lokale, gennem, led, navn }) => {
   const linje = 'I';
   const years = '* 20. juli 1830 † 26. febr. 1837';
-  const coord = { sourceId: 'prøve', linje, lineageId: null, parentLineageId: null, gennem: null, kuld: null };
+  const coord = { sourceId: 'prøve', linje, lineageId: null, parentLineageId: null, gennem, kuld: null };
   useStore.setState({
     meId: '101',
     model: {
@@ -538,14 +539,14 @@ test.each([
   sporLayout(view);
 
   // Topbjælken: linjens navn og slægtleddet; fokuspersonens navn gentages ikke (står i søgefeltet og på kortet).
-  expect(view.getByText(`${navn ?? 'Linje I'}${led ? ' · 7. led' : ''}`)).toBeOnTheScreen();
+  expect(view.getByText(`${navn ?? 'Linje I'}${led ? ` · ${led}` : ''}`)).toBeOnTheScreen();
   expect(view.queryByText(/^Gen \d/)).toBeNull();
   expect(view.queryByText(/6\. (sl\u00e6gt)?led/)).toBeNull();
   expect(view.getByText('* 1830 † 1837')).toBeOnTheScreen();
   expect(view.queryByText(years)).toBeNull();
   if (led) {
-    const kort = view.getByLabelText(/Alma Prøvesen.*7\. slægtled/);
-    expect(within(kort).queryByText(/7\. (sl\u00e6gt)?led/)).toBeNull();
+    const kort = view.getByLabelText(new RegExp(`Alma Prøvesen.*${led.replace(/[.()]/g, '\\$&')}`));
+    expect(within(kort).queryByText(/\d+\. (\(\d+\.\) )?(sl\u00e6gt)?led/)).toBeNull();
   } else {
     expect(view.queryByText(/\d+\. (sl\u00e6gt)?led/)).toBeNull();
   }

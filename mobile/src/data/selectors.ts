@@ -52,13 +52,19 @@ export function kunAarstal(p: { born: number | null; died: number | null; years:
   return [foedt, doed].filter(Boolean).join(' ') || p.years;
 }
 
-export function entydigtSlaegtled(
-  genCoords: Record<string, readonly Pick<GenCoord, 'lokal'>[]>,
-  id: string,
-): number | null {
-  const coords = genCoords[id] ?? [];
-  const lokal = coords.find((coord) => coord.lokal != null)?.lokal;
-  return lokal != null && coords.every((coord) => coord.lokal == null || coord.lokal === lokal) ? lokal : null;
+// Fokuspersonens slægtled i den linje, topbjælken viser, skrevet som årbogen: linjens eget tal og — for linjer, der
+// udgår af en anden (fx den grevelige af 1673 af den mecklenburgske) — det gennemgående tal i parentes: »1. (12.)
+// slægtled«. Kun koordinater i den viste linje med tal tæller (DAA 1939 har ingen); uenige tal giver null.
+export function slaegtledTekst(
+  coords: readonly Pick<GenCoord, 'linje' | 'lokal' | 'gennem'>[] | undefined,
+  linje: string | null,
+): string | null {
+  const iLinjen = (coords ?? []).filter((c) => c.linje === linje && c.lokal != null);
+  const forste = iLinjen[0];
+  if (!forste || iLinjen.some((c) => c.lokal !== forste.lokal || (c.gennem ?? null) !== (forste.gennem ?? null))) return null;
+  return forste.gennem != null && forste.gennem !== forste.lokal
+    ? `${forste.lokal}. (${forste.gennem}.) slægtled`
+    : `${forste.lokal}. slægtled`;
 }
 
 // Linjen i Spors topbjælke: den valgte linje (linjechippen), når fokus-personen står i den; ellers personens
