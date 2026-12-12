@@ -3,13 +3,15 @@ import {
   AccessibilityInfo, findNodeHandle, Modal, Platform, Pressable, ScrollView, StyleSheet,
   View,
 } from 'react-native';
+import { useShallow } from 'zustand/react/shallow';
 import { DitSlaegtsSvar, DitSlaegtsvej } from '@/components/DitSlaegtsvej';
 import { PersonPicker } from '@/components/PersonPicker';
 import { TastaturRamme } from '@/components/TastaturRamme';
 import { Body, Mono, Serif } from '@/components/Typography';
 import { sammenlignSvar, type StartEtiket } from '@/data/ditStamtrae';
-import type { GaaTilForslag } from '@/data/gaaTilForslag';
-import { useStore } from '@/store/useStore';
+import { gaaTilForslag, type GaaTilForslag } from '@/data/gaaTilForslag';
+import { traeSlot } from '@/data/hjem';
+import { selectMeId, useStore } from '@/store/useStore';
 import { Border, Colors, NavigationSize, Space, Type } from '@/theme/tokens';
 
 type Props = {
@@ -20,7 +22,7 @@ type Props = {
   offlineTilMangler: boolean;
   fokusTrinId?: string | null;
   startScrollY?: number;
-  fraForslag: GaaTilForslag[];
+  fraForslag?: GaaTilForslag[];
   onVaelgFra: (id: string) => void;
   onVaelgTil: (id: string | null) => void;
   onTrin: (id: string, scrollY: number) => void;
@@ -70,6 +72,22 @@ function ArkIndhold({
   onVaelgFra, onVaelgTil, onTrin, onVisTil, onLuk, onGenoptaget, titel,
 }: Props & { titel: RefObject<View | null> }) {
   const model = useStore((s) => s.model);
+  const forslagsgrundlag = useStore(useShallow((s) => fraForslag ? null : {
+    meId: selectMeId(s),
+    meRolle: s.meRolle,
+    rootId: s.rootId,
+    senestSet: traeSlot(s, 'dit').senestSet,
+  }));
+  const forslag = useMemo(() => {
+    if (fraForslag) return fraForslag;
+    if (!model || !forslagsgrundlag) return [];
+    const { meId, meRolle, rootId, senestSet } = forslagsgrundlag;
+    const mig = meId ? model.byId[meId] : undefined;
+    const hjem = mig ? {
+      id: mig.id, etiket: meRolle === 'forfar' ? '★ Min forfar' : '★ Mig', undertekst: mig.name,
+    } : null;
+    return gaaTilForslag(model, { hjem, rootId, senestSet });
+  }, [fraForslag, forslagsgrundlag, model]);
   const resultat = useMemo(() => sammenlignSvar(model, fraId, tilId, startEtiket), [model, fraId, tilId, startEtiket]);
   const svar = resultat.art === 'foer-valg' ? 'Vælg Fra og Til for at se slægtskabet.' : resultat.svar;
   const trin = resultat.art === 'blod' ? resultat.trin : [];
@@ -161,7 +179,7 @@ function ArkIndhold({
             inline
             visible
             title={`Vælg ${soegefelt}`}
-            forslag={soegefelt === 'Fra' ? fraForslag : undefined}
+            forslag={soegefelt === 'Fra' ? forslag : undefined}
             onClose={() => {
               setFeltTilFokus(soegefelt);
               setSoegefelt(null);

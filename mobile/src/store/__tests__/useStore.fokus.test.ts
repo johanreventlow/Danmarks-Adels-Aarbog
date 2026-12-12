@@ -455,7 +455,7 @@ describe('Slægtskab i Dit stamtræ', () => {
       expect(opdatering).toHaveBeenCalledTimes(1);
       expect(s()).toMatchObject({
         ditStartId: null, ditTilId: '2', ditTilLink: 'alias2', ditSammenlignPause: null,
-        ditSammenlignAaben: true, ditVistUdefra: true, focusId: '1', senestSet: [],
+        ditSammenlignAaben: true, ditVistUdefra: false, focusId: '1', senestSet: [],
       });
     });
 

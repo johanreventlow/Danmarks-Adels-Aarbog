@@ -1,7 +1,7 @@
 import { render } from '@testing-library/react-native';
 import { Bundlinje } from '../Bundlinje';
 
-test('bundlinjen flytter markeringen fra Familier til Beregn slægtskab, når sammenligningen åbner', () => {
+test('bundlinjen bevarer Familier som valgt, mens Slægtskab er udvidet', () => {
   const visningsnavne = [
     'Familier – familien omkring personen',
     'Generationer – op og ned gennem generationerne',
@@ -22,10 +22,11 @@ test('bundlinjen flytter markeringen fra Familier til Beregn slægtskab, når sa
     <Bundlinje visning="familie" onVisning={onVisning} slaegtskab={{ aaben: true, onPress }} />,
   );
 
-  expect(view.getByRole('button', { name: 'Beregn slægtskab', selected: true, expanded: true })).toBeOnTheScreen();
-  expect(view.getByText('Beregn slægtskab')).toBeOnTheScreen();
-  for (const name of visningsnavne) {
+  const slaegtskab = view.getByRole('button', { name: 'Beregn slægtskab', expanded: true });
+  expect(slaegtskab.props.accessibilityState.selected).toBeUndefined();
+  expect(view.getByRole('button', { name: visningsnavne[0], selected: true })).toBeOnTheScreen();
+  expect(view.getByText('Familier')).toBeOnTheScreen();
+  for (const name of visningsnavne.slice(1)) {
     expect(view.getByRole('button', { name, selected: false })).toBeOnTheScreen();
   }
-  expect(view.queryByText('Familier')).toBeNull();
 });

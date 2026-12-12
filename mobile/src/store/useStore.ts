@@ -606,7 +606,6 @@ export const useStore = create<State>((set, get) => ({
       ditStartId: null,
       ditSammenlignPause: null,
       ditSammenlignAaben: true,
-      ditVistUdefra: true, // Midlertidigt, mens sammenligningen vises på selve træskærmen.
     });
   },
 
@@ -648,7 +647,10 @@ export const useStore = create<State>((set, get) => ({
   forladTrae: (trae) => {
     const state = get();
     noterUdgaaendeFokus(state, trae);
-    if (trae === 'dit' && state.ditVistUdefra) set({ ditVistUdefra: false });
+    if (trae === 'dit') {
+      state.rydDitSammenlignPause();
+      if (state.ditVistUdefra) set({ ditVistUdefra: false });
+    }
   },
 
   aktiverTrae: (noegle) => {

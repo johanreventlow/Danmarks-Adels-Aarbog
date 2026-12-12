@@ -1,6 +1,5 @@
 import { computeRelationship, slaegtskabsKontekst, vejTrin, type Model, type ModelPerson, type VejTrin } from '@daa/core';
-import { useMemo } from 'react';
-import { selectMeId, useStore, type State } from '@/store/useStore';
+import { selectMeId, type State } from '@/store/useStore';
 import { linjeTekst, slaegtskabsLinje } from './slaegtskabsLinje';
 
 export function selectMeBeskrivelse(s: State): string | null {
@@ -48,16 +47,4 @@ export function sammenlignSvar(
     if (linje) return { art: 'aegteskab', til, svar: linjeTekst(linje) };
   }
   return { art: 'ingen', til, svar: 'Ingen blodsforbindelse i Aarbogen' };
-}
-
-// Træskærmen vælger stadig selvteksten ud fra Fra-etiketten.
-export function useDitSlaegtsvej(fraId: string | null, tilId: string | null) {
-  const model = useStore((s) => s.model);
-  return useMemo(() => {
-    const resultat = sammenlignSvar(model, fraId, tilId, 'Startperson');
-    if (resultat.art === 'foer-valg') return null;
-    const { til, svar } = resultat;
-    if (resultat.art === 'samme') return { til, svar: 'Samme person', trin: [] };
-    return { til, svar, trin: resultat.art === 'blod' ? resultat.trin : [] };
-  }, [model, fraId, tilId]);
 }

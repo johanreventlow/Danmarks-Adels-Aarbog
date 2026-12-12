@@ -1,47 +1,10 @@
 import { useRouter } from 'expo-router';
-import { useState, type Ref } from 'react';
+import type { Ref } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
 import type { VejTrin } from '@daa/core';
 import { Colors, DitTraeSize, NavigationSize, Radius, Space, Type } from '@/theme/tokens';
-import { PersonPicker } from './PersonPicker';
 import { Body, Kicker, Mono, Serif } from './Typography';
-
-const spoergsmaal = 'Er vi i familie med …?';
-
-export function DitSlaegtsfelt({ navn, onPick, fraNavn, onVaelgFra }: {
-  navn?: string;
-  fraNavn: string | null;
-  onVaelgFra: () => void;
-  onPick: (id: string | null) => void;
-}) {
-  const [aaben, setAaben] = useState(false);
-  return (
-    <View>
-      <Pressable accessibilityRole="button" accessibilityLabel={fraNavn ? `Fra: ${fraNavn}. Skift` : 'Fra: vælg person'}
-        style={styles.fra} onPress={onVaelgFra}>
-        <Mono color={Colors.bordeaux}>fra {fraNavn ?? 'vælg person'} ▾</Mono>
-      </Pressable>
-      <View style={styles.felt}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={navn ? `Er vi i familie med ${navn}?` : spoergsmaal}
-          onPress={() => setAaben(true)}
-          style={styles.feltValg}>
-          <Body size={Type.bodySm.fontSize} color={Colors.inkMuted}>{navn ? 'Er vi i familie med' : spoergsmaal}</Body>
-          {navn && <Serif size={Type.body.fontSize} style={styles.feltNavn} numberOfLines={1}>{navn}</Serif>}
-        </Pressable>
-        {navn && (
-          <Pressable accessibilityRole="button" accessibilityLabel="Ryd valget" style={styles.ryd} onPress={() => onPick(null)}>
-            <Body size={Type.lead.fontSize} color={Colors.inkMuted}>×</Body>
-          </Pressable>
-        )}
-      </View>
-      <PersonPicker visible={aaben} title={spoergsmaal} onClose={() => setAaben(false)}
-        onPick={(id) => { onPick(id); setAaben(false); }} />
-    </View>
-  );
-}
 
 export function DitSlaegtsSvar({ svar, trin, liveRegion = true }: {
   svar: string;
@@ -122,20 +85,6 @@ export function DitSlaegtsvej({ svar, trin, startEtiket, onTrin, fokusTrinId, fo
 }
 
 const styles = StyleSheet.create({
-  felt: {
-    flexDirection: 'row', alignItems: 'center', minHeight: DitTraeSize.felt,
-    marginHorizontal: Space[4], borderWidth: DitTraeSize.kant,
-    borderColor: Colors.lineStrong, borderRadius: Radius.field, backgroundColor: Colors.surfaceRaised,
-  },
-  feltValg: {
-    flex: 1, minHeight: NavigationSize.pressTarget, flexDirection: 'row', alignItems: 'center',
-    flexWrap: 'wrap', columnGap: Space[2], paddingLeft: DitTraeSize.feltInset, paddingVertical: Space[1],
-  },
-  feltNavn: { flexShrink: 1 },
-  ryd: {
-    minWidth: NavigationSize.pressTarget, minHeight: NavigationSize.pressTarget, justifyContent: 'center', alignItems: 'center',
-  },
-  fra: { minHeight: NavigationSize.pressTarget, justifyContent: 'center', alignItems: 'center', paddingHorizontal: Space[4] },
   indhold: { paddingHorizontal: Space[4], marginTop: Space[3] },
   svar: {
     paddingVertical: DitTraeSize.feltInset, paddingHorizontal: Space[4], gap: Space[1],
