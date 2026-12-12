@@ -3,7 +3,7 @@
 // buildBidirectionalColumns/unknownParentRing/unknownChildSection + TreeColumn-typerne) er
 // ekstraheret til @daa/core/tree — kun de app-specifikke traverseringer (childrenOf/parentsOf,
 // der læser mobilens childrenByUnion/parentsByChild-indekser) og øvrige mobil-selektorer bor her.
-import { compareDanish, initialOf, sorterBoernEfterBogen, synligeLinjer } from '@daa/core';
+import { compareDanish, initialOf, sorterBoernEfterBogen, synligeLinjer, type GenCoord } from '@daa/core';
 import type { Aux, Model, ModelPerson } from './types';
 
 // Forside-tællere: personer / linjer / godser.
@@ -46,7 +46,16 @@ export function boernIBogensOrden(model: Model, id: string): ModelPerson[] {
   return sorterBoernEfterBogen(childrenOf(model, id), id, model.bogNrBy, model.udgaver);
 }
 
-// Linjen i Spors »Gen N · linje«: den valgte linje (linjechippen), når fokus-personen står i den; ellers personens
+export function entydigtSlaegtled(
+  genCoords: Record<string, readonly Pick<GenCoord, 'lokal'>[]>,
+  id: string,
+): number | null {
+  const coords = genCoords[id] ?? [];
+  const lokal = coords[0]?.lokal;
+  return lokal != null && coords.every((coord) => coord.lokal === lokal) ? lokal : null;
+}
+
+// Linjen i Spors topbjælke: den valgte linje (linjechippen), når fokus-personen står i den; ellers personens
 // første kanoniske linje; uden linjer den valgte. Står en person i to linjer (fx én pr. udgave), viser sporet således
 // den linje, man filtrerer på, frem for den, koordinat-RPC'en tilfældigvis leverer først (ORDER BY person_id, source_id).
 export function sporLinje(personLinjer: readonly string[] | undefined, aktivLinje: string | null): string | null {
