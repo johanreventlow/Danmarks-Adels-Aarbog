@@ -416,8 +416,13 @@ Kolonnerne (`VariantB`) beholdes. Indholdet er spec'ens afsnit »Slægtled« (re
   genCoords, linjeRaekkerBy, udgaver, anchorId)`. Den giver pr. kolonne:
   - den valgte koordinat (`lokal` og `gennem` fra samme udgave, nyeste efter `udgaver[].aar`),
   - kolonnens kanoniske linje og linjenavn (gennem stamtavleskemaet, som `linjeRaekker.ts`),
-  - ankerets linje til båndet (én linje, eller `headId`-reglen; ellers `null`),
-  - for kandidatkolonnen: tal og linje kun ved samme udsagn.
+  - ankerets linje til båndet (én linje, eller `headId`-reglen; ellers `null`) og ankerkolonnens tal i båndets
+    linje (linjestamfar i to linjer),
+  - spec'ens regler for, hvad der tæller (kun `model.udgaver`, kun koordinater med kanonisk linje via
+    `lineageIdAfNoegle`) og for uafgjorte valg (ukendt eller ens `aar`, flere rækker i én udgave),
+  - for kandidatkolonnen: tal og linje kun fra de koordinater, kandidaterne blev fundet på, og kun ved samme
+    udsagn,
+  - slægtskabsbetegnelsen som `columnLabel({ kind, depth, slaegtled: null, linje: null })`.
 
   `columnLabel`, `buildBidirectionalColumns` og web ændres ikke.
 
