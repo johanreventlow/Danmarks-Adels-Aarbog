@@ -8,6 +8,12 @@ SELECT op, count(*) AS antal
  WHERE tabel = 'place_navneform'
  GROUP BY op ORDER BY op;
 
+-- Fingeraftryk af detaljerne til efterkontrollen: samme tal før og efter DDL.
+SELECT count(*) AS navneformer_med_detalje,
+       md5(coalesce(string_agg(id::text || ':' || detalje, E'\n' ORDER BY id), '')) AS detalje_md5
+  FROM public.place_navneform
+ WHERE detalje IS NOT NULL;
+
 DO $nulvagt_snapshot$
 DECLARE
   v_foer bigint;
