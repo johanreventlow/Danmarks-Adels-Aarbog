@@ -88,10 +88,26 @@ export function slaegtledTekst(
 // Linjen i Spors topbjælke: den valgte linje (linjechippen), når fokus-personen står i den; ellers personens
 // første kanoniske linje; uden linjer den valgte. Står en person i to linjer (fx én pr. udgave), viser sporet således
 // den linje, man filtrerer på, frem for den, koordinat-RPC'en tilfældigvis leverer først (ORDER BY person_id, source_id).
-export function sporLinje(personLinjer: readonly string[] | undefined, aktivLinje: string | null): string | null {
+// Uden valgt linje foretrækkes en udgået linje (`grenLinjer`): en linjes stamfar står også i den linje, han kom fra (fx
+// Conrad i den mecklenburgske og som første mand i den grevelige af 1673); vis den linje, han grundlægger og hans
+// efterkommere fortsætter i.
+export function sporLinje(
+  personLinjer: readonly string[] | undefined,
+  aktivLinje: string | null,
+  grenLinjer?: ReadonlySet<string>,
+): string | null {
   const mine = personLinjer ?? [];
   if (aktivLinje && mine.includes(aktivLinje)) return aktivLinje;
-  return mine[0] ?? aktivLinje;
+  return mine.find((l) => grenLinjer?.has(l)) ?? mine[0] ?? aktivLinje;
+}
+
+// De kanoniske linjer, hvor personen har et gennemgående slægtled — dvs. linjer, der udgår af en anden (årbogens
+// »Første (tolvte) slægtled«).
+export function grenLinjer(
+  coords: readonly Pick<GenCoord, 'sourceId' | 'linje' | 'gennem'>[] | undefined,
+  kildeKode?: Record<string, string>,
+): Set<string> {
+  return new Set((coords ?? []).filter((c) => c.gennem != null).map((c) => kildeKode?.[`${c.sourceId}:${c.linje}`] ?? c.linje));
 }
 
 // Søskende = den primære forælders børn (inkl. personen selv). Hvis ingen forælder: kun personen.

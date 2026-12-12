@@ -1,4 +1,4 @@
-import { kunAarstal, slaegtledTekst } from '../selectors';
+import { grenLinjer, kunAarstal, slaegtledTekst } from '../selectors';
 
 const k = (linje: string, lokal: number | null, gennem: number | null = null) => ({ sourceId: '1', linje, lokal, gennem });
 
@@ -48,4 +48,12 @@ test('slaegtledTekst tager den nyeste udgaves tal, når udgaverne tæller forske
   // Uenighed inden for nyeste udgave → intet tal.
   const uenig = [{ sourceId: '1', linje: 'III', lokal: 12, gennem: null }, { sourceId: '1', linje: 'III', lokal: 13, gennem: null }];
   expect(slaegtledTekst(uenig, 'meckl', kildeKode, udgaver)).toBeNull();
+});
+
+test('grenLinjer finder linjer med gennemgående slægtled via kanonisk nøgle', () => {
+  const coords = [
+    { sourceId: '1', linje: 'III', gennem: null }, { sourceId: '1', linje: 'V', gennem: 12 }, { sourceId: '3', linje: 'V', gennem: null },
+  ];
+  expect([...grenLinjer(coords, { '1:III': 'meckl', '1:V': 'grevelig', '3:V': 'lensgrevelig' })]).toEqual(['grevelig']);
+  expect([...grenLinjer(undefined)]).toEqual([]);
 });

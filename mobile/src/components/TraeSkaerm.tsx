@@ -26,7 +26,7 @@ import { fokusRulY, naboSoeskende } from '@/data/fokusRul';
 import { hjemForslag, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
 import { useDitSlaegtsvej } from '@/data/ditStamtrae';
-import { boernIBogensOrden, childrenOf, kunAarstal, slaegtledTekst, parentsOf, sporLinje, sporRute, wayToMe, type WayStep } from '@/data/selectors';
+import { boernIBogensOrden, childrenOf, grenLinjer, kunAarstal, slaegtledTekst, parentsOf, sporLinje, sporRute, wayToMe, type WayStep } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
 import { selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space, Type } from '@/theme/tokens';
@@ -656,8 +656,10 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
   };
 
   const focusPerson = snapPath[snapDepth] ? model.byId[snapPath[snapDepth]] : null;
-  const linje = sporLinje(focusPerson ? linjeByPerson[focusPerson.id] : undefined, activeLinje);
-  const ledMaerke = slaegtledTekst(genCoordsByPerson[snapPath[snapDepth]], linje, model.lineage?.kildeKode, model.udgaver); // topbjælken + fokuskortets label
+  const focusCoords = genCoordsByPerson[snapPath[snapDepth]];
+  const linje = sporLinje(focusPerson ? linjeByPerson[focusPerson.id] : undefined, activeLinje,
+    grenLinjer(focusCoords, model.lineage?.kildeKode));
+  const ledMaerke = slaegtledTekst(focusCoords, linje, model.lineage?.kildeKode, model.udgaver); // topbjælken + fokuskortets label
   // Sporet går op gennem den primære forælder (faderen, når han er kendt; loaderens compareParentOrder). Den anden
   // forælder — i praksis moderen — vises i topbjælken. Står hendes egne forældre i data (sjældent: kun når hun selv
   // er født i slægten), flytter et tryk sporet over på hendes linje; ellers åbner det hendes personside.

@@ -73,5 +73,9 @@ describe('Spors linjenavn (sporLinje)', () => {
   test('ingen linjer på personen: den valgte (eller ingen)', () => {
     expect(sporLinje(undefined, 'V')).toBe('V');
     expect(sporLinje([], null)).toBeNull();
+    // Linjestamfar i to linjer: uden valgt linje vises den udgåede linje, han grundlægger; valgt linje vinder stadig.
+    expect(sporLinje(['III', 'V'], null, new Set(['V']))).toBe('V');
+    expect(sporLinje(['III', 'V'], 'III', new Set(['V']))).toBe('III');
+    expect(sporLinje(['III', 'V'], 'II', new Set(['V']))).toBe('V');
   });
 });
