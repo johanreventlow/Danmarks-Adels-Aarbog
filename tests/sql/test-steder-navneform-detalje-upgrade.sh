@@ -10,6 +10,7 @@ BLOK=steder-navneform-detalje
 ENHED=steder-navneform
 FRA="-- BEGIN $BLOK"; TIL="-- END $BLOK"
 LAASE=docs/runbooks/2026-12-12-steder-navneform-detalje-laase.sql
+EKSKLUSIV=docs/runbooks/2026-12-12-steder-navneform-detalje-eksklusiv.sql
 FOER=docs/runbooks/2026-12-12-steder-navneform-detalje-foer.sql
 FORTRYD=docs/runbooks/2026-12-12-steder-navneform-detalje-ddl-fortryd.sql
 tmp=$(mktemp -d)
@@ -104,7 +105,7 @@ awk -v fra="$fra" -v til="$til" '$0==fra {p=1} p{print} $0==til {p=0}' db-verify
 p() { psql -X -v ON_ERROR_STOP=1 -d "$1" "${@:2}"; }
 q() { p "$1" -q "${@:2}" >/dev/null; }
 a() { p "$1" -Atq -c "$2"; }
-deploy() { psql -X -1 -v ON_ERROR_STOP=1 -d "$1" "${@:2}" -f "$LAASE" -f "$FOER" -f "$tmp/deploy.sql"; }
+deploy() { psql -X -1 -v ON_ERROR_STOP=1 -d "$1" "${@:2}" -f "$LAASE" -f "$FOER" -f "$EKSKLUSIV" -f "$tmp/deploy.sql"; }
 kat() { p "$1" -Atq -f tests/sql/inspect-catalog-parity.sql > "$2"; }
 unit() {
   local out

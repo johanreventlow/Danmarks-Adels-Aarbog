@@ -10,5 +10,4 @@ LOCK TABLE public.place_navneform, public.change_event,
            private.creation_import_write, private.creation_import
   IN SHARE ROW EXCLUSIVE MODE NOWAIT;
 
--- Blokkens første ALTER TABLE ville ellers vente på låseopgraderingen.
-LOCK TABLE public.place_navneform IN ACCESS EXCLUSIVE MODE NOWAIT;
+-- ACCESS EXCLUSIVE tages først efter før-filen (…-eksklusiv.sql), så læsere ikke står i kø under målingen.

@@ -37,6 +37,7 @@ commit, der skal prøves. Kør fra repo-roden og udtræk den sidste navngivne bl
 umask 077
 laase=docs/runbooks/2026-12-12-steder-navneform-detalje-laase.sql
 foer=docs/runbooks/2026-12-12-steder-navneform-detalje-foer.sql
+eksklusiv=docs/runbooks/2026-12-12-steder-navneform-detalje-eksklusiv.sql
 blok=$(mktemp)
 awk '$0 == "-- BEGIN steder-navneform-detalje" { skriv = 1 }
      skriv { print }
@@ -44,20 +45,21 @@ awk '$0 == "-- BEGIN steder-navneform-detalje" { skriv = 1 }
 ```
 
 Kontrollér, at udtrækket har præcis ét matchende BEGIN/END-par, og gem commit og blokkens SHA-256 sammen med
-SHA-256 for låsefilen, før-filen og fortrydelsesfilen. Kør kun dette udsnit i prod. Hele `db-migrations.sql` genkøres kun på isolerede
+SHA-256 for låsefilen, før-filen, eksklusiv-filen og fortrydelsesfilen. Kør kun dette udsnit i prod. Hele `db-migrations.sql` genkøres kun på isolerede
 baser med grøn slutverify, før baserne tages i brug.
 
-Kør før-filen som i trin 1. Kør derefter låsefilen, før-filen og blokken i **samme transaktion** med denne kommando,
-både her og i trin 3. Efter timeouts tager låsefilen `daa-fortryd-slet` eksklusivt, så aktive stedwritere kan afslutte
-før tabellåsene, og tager derefter `private.steder_struktur_laas()`. Tabellåsene spærrer skrivning til navneformerne,
-ændringshistorikken og 7b-tabellerne, som før-filen læser. `READ COMMITTED` gør, at målingen ser de transaktioner,
-der blev committet, før låsene blev taget. Den sidste lås opgraderer `place_navneform` til `ACCESS EXCLUSIVE` med
-`NOWAIT`, da blokkens `ALTER TABLE` ellers ville vente. En modstridende tabellås afbryder kørslen straks. Ved succes
-blokeres læsning af `place_navneform` fra denne opgradering gennem før-måling og DDL frem til commit.
-[Låsefilen](2026-12-12-steder-navneform-detalje-laase.sql)
+Kør før-filen som i trin 1. Kør derefter låsefilen, før-filen, eksklusiv-filen og blokken i **samme transaktion** med
+denne kommando, både her og i trin 3. Efter timeouts tager låsefilen `daa-fortryd-slet` eksklusivt, så aktive
+stedwritere kan afslutte før tabellåsene, og tager derefter `private.steder_struktur_laas()`. Tabellåsene spærrer
+skrivning til navneformerne, ændringshistorikken og 7b-tabellerne, som før-filen læser, men læsere kan fortsætte under
+målingen. `READ COMMITTED` gør, at målingen ser de transaktioner, der blev committet, før låsene blev taget. Først efter
+før-filen opgraderer eksklusiv-filen `place_navneform` til `ACCESS EXCLUSIVE` med `NOWAIT`, da blokkens `ALTER TABLE`
+ellers ville vente. En modstridende tabellås afbryder kørslen straks. Ved succes blokeres læsning af `place_navneform`
+kun fra denne opgradering gennem DDL frem til commit.
+[Låsefilen](2026-12-12-steder-navneform-detalje-laase.sql) · [Eksklusiv-filen](2026-12-12-steder-navneform-detalje-eksklusiv.sql)
 
 ```sh
-psql -X -1 -v ON_ERROR_STOP=1 -f "$laase" -f "$foer" -f "$blok"
+psql -X -1 -v ON_ERROR_STOP=1 -f "$laase" -f "$foer" -f "$eksklusiv" -f "$blok"
 ```
 
 Ved fejl fra en af stopvagterne i før-filen afbryder `ON_ERROR_STOP` transaktionen, før blokken køres.
