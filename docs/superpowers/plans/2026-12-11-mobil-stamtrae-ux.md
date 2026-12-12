@@ -408,7 +408,8 @@ Udført som små tilføjelser oven på `VariantC`, ikke som ny komponent (spec r
 
 ## Fase 3 — Slægtled (PR 3, Codex `medium`; Task 3.1 `high`) *(rev. 3)*
 
-Kolonnerne (`VariantB`) beholdes. Indholdet er spec'ens afsnit »Slægtled« (rev. 3), som er bindende. Gren
+Kolonnerne (`VariantB`) beholdes. Indholdet er spec'ens afsnit »Slægtled« (rev. 3), som er bindende.
+**Detaljeplan:** `docs/superpowers/plans/2026-12-12-mobil-stamtrae-fase3-slaegtled.md`. Gren
 `feat/mobil-stamtrae-3-slaegtled` fra `origin/main` (#705 er merget). Detaljeplanen skrives ud fra koden på
 `origin/main`.
 
