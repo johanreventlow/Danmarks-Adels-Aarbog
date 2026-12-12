@@ -1,7 +1,6 @@
 // Placering af boksen ved klik på et sted (kort spor 4): ren funktion, så den kan testes uden kort.
 export const BOKS_BREDDE = 260;
 const BOKS_HOEJDE = 240; // skøn til valget over/under seglet; boksen ruller ved mere indhold
-const MIN_HOEJDE = 80; // aldrig mindre end et par rækker, selv i et meget lille kort
 const RAND = 8;
 const AFSTAND = 20;
 
@@ -13,14 +12,12 @@ export function kortBoksPlacering(x: number, y: number, bredde: number, hoejde: 
     ? Math.min(Math.max(x - BOKS_BREDDE / 2, RAND), Math.max(RAND, bredde - BOKS_BREDDE - RAND))
     : x - BOKS_BREDDE / 2;
   if (hoejde <= 0) return { venstre, top: y + AFSTAND };
-  const over = y + AFSTAND + BOKS_HOEJDE > hoejde;
-  if (!over) {
-    const top = Math.max(RAND, y + AFSTAND);
-    return { venstre, top, maxHoejde: Math.max(MIN_HOEJDE, hoejde - top - RAND) };
-  }
-  return {
-    venstre,
-    bund: Math.max(RAND, hoejde - y + AFSTAND),
-    maxHoejde: Math.max(MIN_HOEJDE, y - AFSTAND - RAND),
-  };
+  const topUnder = Math.max(RAND, y + AFSTAND);
+  const pladsUnder = Math.max(0, hoejde - topUnder - RAND);
+  const pladsOver = Math.max(0, y - AFSTAND - RAND);
+  // Under seglet, hvis der er plads til hele boksen; ellers over, hvis der er; ellers den side med mest plads.
+  const under = pladsUnder >= BOKS_HOEJDE || (pladsOver < BOKS_HOEJDE && pladsUnder >= pladsOver);
+  // maxHoejde er præcis den ledige plads (intet gulv): en lav boks, der ruller, er bedre end en, der ryger ud over kanten.
+  if (under) return { venstre, top: topUnder, maxHoejde: pladsUnder };
+  return { venstre, bund: Math.max(RAND, hoejde - y + AFSTAND), maxHoejde: pladsOver };
 }
