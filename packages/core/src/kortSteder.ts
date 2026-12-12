@@ -45,7 +45,17 @@ export type KortStedSamlet = {
   punkter: GeoPoint[];
   begivenheder?: GeoPoint[]; // Synlige originaler til begivenhedstekst før kortets dubletfletning.
 };
-export type KortSamling = { steder: KortStedSamlet[]; graa: KortStedSamlet[]; lagtal: Record<KortLag, number> };
+export type KortSamling = {
+  steder: KortStedSamlet[];
+  graa: KortStedSamlet[];
+  /** Antal punkter pr. lag efter periode, men uafhængigt af `lag`-valget (så et slukket lag stadig viser sit tal). */
+  lagtal: Record<KortLag, number>;
+  /**
+   * Forskellige personer/godser med udaterede punkter i de valgte lag (kun med periode, ellers 0), på steder uden
+   * punkter i perioden. Beregnes uanset `visUdenAar`, så tallet kan stå ved siden af valget.
+   */
+  udenAar: number;
+};
 
 function deltager(p: GeoPoint): string {
   if (p.estateId) return 'g:' + p.estateId;
@@ -54,11 +64,15 @@ function deltager(p: GeoPoint): string {
 }
 
 // Interne bogføring: hvilke oprindelige punkter hvert flettet punkt dækker (til navne før fletning).
-function flet(points: GeoPoint[]): { flettet: GeoPoint[]; kilder: Map<GeoPoint, GeoPoint[]> } {
+function flet(points: GeoPoint[]): {
+  flettet: GeoPoint[]; kilder: Map<GeoPoint, GeoPoint[]>; orden: Map<GeoPoint, number>;
+} {
   const efterNoegle = new Map<string, GeoPoint>();
   const kilder = new Map<GeoPoint, GeoPoint[]>();
+  const orden = new Map<GeoPoint, number>(); // oprindelig placering i input (første forekomst)
   const flettet: GeoPoint[] = [];
-  for (const p of points) {
+  for (const [i, p] of points.entries()) {
+    if (!orden.has(p)) orden.set(p, i);
     const nk = `${lagFor(p.kind)}|${deltager(p)}|${stedsnoegle(p)}`;
     const første = efterNoegle.get(nk);
     if (!første) {
@@ -74,7 +88,7 @@ function flet(points: GeoPoint[]): { flettet: GeoPoint[]; kilder: Map<GeoPoint, 
     første.year = første.year ?? p.year;
     kilder.get(første)!.push(p);
   }
-  return { flettet, kilder };
+  return { flettet, kilder, orden };
 }
 
 export function fletDubletter(points: GeoPoint[]): GeoPoint[] {
@@ -106,10 +120,12 @@ function navneFor(originaler: GeoPoint[]): { navn: string; ogsaa: string[] } {
 }
 
 function byggSted(
-  noegle: string, punkter: GeoPoint[], kilder: Map<GeoPoint, GeoPoint[]>,
+  noegle: string, punkter: GeoPoint[], kilder: Map<GeoPoint, GeoPoint[]>, orden: Map<GeoPoint, number>,
   visBegivenhed?: (p: GeoPoint) => boolean,
 ): KortStedSamlet {
-  const originaler = punkter.flatMap((p) => kilder.get(p) ?? [p]);
+  // Strengt inputrækkefølge (ikke fletningens), så navnevalg ved lige mange er forudsigeligt.
+  const originaler = punkter.flatMap((p) => kilder.get(p) ?? [p])
+    .sort((a, b) => (orden.get(a) ?? 0) - (orden.get(b) ?? 0));
   const { navn, ogsaa } = navneFor(originaler);
   const begivenheder = visBegivenhed && originaler.some((p) => p.kind !== 'estate' && p.detalje?.trim())
     ? originaler.filter((p) => p.kind !== 'estate' && visBegivenhed(p))
@@ -145,22 +161,24 @@ export function samlKortSteder(
   const periode = opts?.periode ?? null;
   const visUdenAar = opts?.visUdenAar ?? true;
 
-  const { flettet, kilder } = flet(points.filter((p) => lagSet.has(lagFor(p.kind))));
-
-  const vist: GeoPoint[] = [];
-  const graaKandidater: GeoPoint[] = [];
-  for (const p of flettet) {
-    if (!periode) {
-      vist.push(p);
-      continue;
-    }
-    const s = periodeStatus(p, periode);
-    if (s === 'inde') vist.push(p);
-    else if (s === 'uden-aar' && visUdenAar) graaKandidater.push(p);
-  }
+  // Fletningen er pr. lag, så den kan ske over alle punkter; lagfilteret anvendes bagefter.
+  const { flettet, kilder, orden } = flet(points);
 
   const lagtal: Record<KortLag, number> = { foedsel: 0, vielse: 0, doed: 0, begravelse: 0, gods: 0 };
-  for (const p of vist) lagtal[lagFor(p.kind)] += 1;
+  const vist: GeoPoint[] = [];
+  const graaKandidater: GeoPoint[] = [];
+  const udaterede: GeoPoint[] = [];
+  for (const p of flettet) {
+    const lag = lagFor(p.kind);
+    const s = periode ? periodeStatus(p, periode) : 'inde';
+    if (s === 'inde') lagtal[lag] += 1;
+    if (!lagSet.has(lag)) continue;
+    if (s === 'inde') vist.push(p);
+    else if (s === 'uden-aar') {
+      udaterede.push(p);
+      if (visUdenAar) graaKandidater.push(p);
+    }
+  }
 
   const grupper = (ps: GeoPoint[]) => {
     const m = new Map<string, GeoPoint[]>();
@@ -175,12 +193,16 @@ export function samlKortSteder(
   const viste = grupper(vist);
   const graa = grupper(graaKandidater);
   const sorter = (a: KortStedSamlet, b: KortStedSamlet) => (a.noegle < b.noegle ? -1 : a.noegle > b.noegle ? 1 : 0);
-  const steder = [...viste].map(([k, ps]) => byggSted(k, ps, kilder,
+  const steder = [...viste].map(([k, ps]) => byggSted(k, ps, kilder, orden,
     opts?.medBegivenheder ? (p) => !periode || periodeStatus(p, periode) === 'inde' : undefined)).sort(sorter);
   const graaSteder = [...graa]
     .filter(([k]) => !viste.has(k))
-    .map(([k, ps]) => byggSted(k, ps, kilder,
+    .map(([k, ps]) => byggSted(k, ps, kilder, orden,
       opts?.medBegivenheder && periode ? (p) => periodeStatus(p, periode) === 'uden-aar' : undefined))
     .sort(sorter);
-  return { steder, graa: graaSteder, lagtal };
+  // Samme steder som de grå, men uafhængigt af visUdenAar; tæller personer/godser (entitetsnøglen fra fletningen) én gang.
+  const udenAar = new Set(
+    udaterede.filter((p) => !viste.has(stedsnoegle(p))).map(deltager),
+  ).size;
+  return { steder, graa: graaSteder, lagtal, udenAar };
 }
