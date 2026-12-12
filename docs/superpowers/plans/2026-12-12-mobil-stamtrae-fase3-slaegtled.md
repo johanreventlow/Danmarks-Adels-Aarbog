@@ -54,7 +54,8 @@ pusher aldrig. Controlleren læser hver diff, kører kontrollen, bygger til tele
    fra 2018-20 (nyeste `aar`), med `lokal` og `gennem` fra samme række. Test i Task 1.
 3. **Mor uden koordinat i forældrekolonnen:** kolonnen viser stadig faderens tal (personer uden koordinat springes
    over). Test i Task 1.
-4. **Model uden linjedata** (offline-seed, `genCoordsByPerson: {}`, ingen `lineage`/`linjeRaekkerBy`): intet bånd,
+4. **Model uden linjedata** (offline-seed: `genCoordsByPerson: {}`, `lineage` med rå kode, `linjeRaekkerBy: {}`,
+   `udgaver: []`; og en model helt uden linjefelter): intet bånd,
    ingen tal, slægtskabsbetegnelserne vises, intet nedbrud. Test i Task 1 og Task 3.
 5. **Langt navn ved største tekst:** navnet ombrydes uden »…« og uden afskårne bogstaver. Jest i Task 2 og
    telefontest i Task 5.
@@ -87,13 +88,15 @@ pusher aldrig. Controlleren læser hver diff, kører kontrollen, bygger til tele
   export function slaegtledVisning(
     model: Model, cols: TreeColumn[], genCoords: GenCoords | undefined, anchorId: string,
   ): SlaegtledVisning;
-  export function slaegtledTekst(t: Pick<SlaegtledTal, 'lokal' | 'gennem'>): string; // '4. (15.) slægtled' | '4. slægtled'
+  export function slaegtledTalTekst(t: Pick<SlaegtledTal, 'lokal' | 'gennem'>): string; // '4. (15.) slægtled' | '4. slægtled'
   ```
 
 Reglerne er spec'ens afsnit »Hvilken koordinat der gælder«, »Linjebåndet« og »Kolonneoverskriften«. Dette er de
 beslutninger, koden skal følge:
 
-- `kanoniskLinje(model, personId, c: GenCoord): string | null` (intern):
+- **Navnekollisioner:** `slaegtledTekst` (`slaegtskab.ts`) og `kanoniskLinje` (`lineage.ts`) findes allerede i
+  core. Brug derfor `slaegtledTalTekst` og en ueksporteret hjælper `linjeForKoordinat`.
+- `linjeForKoordinat(model, personId, c: GenCoord): string | null` (intern, ikke eksporteret):
   1. Find `LinjeRaekke` i `model.linjeRaekkerBy[personId]` med `sourceId === c.sourceId`,
      `entry.code === c.linje` og `lineageId != null`.
   2. Find præcis én post i `model.lineage.list`, hvor `lineageIdAfNoegle(post.linje) === lineageId`.
@@ -102,14 +105,16 @@ beslutninger, koden skal følge:
   Den bruger ikke `c.lineageId`.
 - **Koordinater, der tæller:**
   - `c.sourceId` findes i `model.udgaver`,
-  - `kanoniskLinje` er ikke `null`.
+  - `linjeForKoordinat` er ikke `null`.
 
-  Til tallene kræves desuden `c.lokal != null`. Til båndets linjer tæller også rækker uden `lokal`.
+  Til tallene filtreres først på `c.lokal != null`, og alle følgende regler om tal arbejder kun på de rækker.
+  Til båndets linjer tæller også rækker uden `lokal`.
 - **Én koordinat pr. person og linje:**
   - Udgaven med højest `aar` vinder. `aar: null` regnes som ældst.
-  - Har den højeste `aar` flere forskellige `lokal` (to udgaver med samme `aar`, eller flere rækker i én udgave),
-    har personen ingen koordinat i linjen.
-  - Er de enige om `lokal`, men uenige om `gennem`, bliver `gennem` `null`.
+  - Har to forskellige udgaver samme højeste `aar`, har personen ingen koordinat i linjen, uanset `lokal`. Det
+    følger spec'ens ordlyd.
+  - Har den vindende udgave flere rækker i linjen med forskelligt `lokal`, har personen ingen koordinat. Er de
+    enige om `lokal`, men uenige om `gennem`, bliver `gennem` `null`.
 - **En persons koordinat i sammenhæng:** Har personen en koordinat i båndets linje, bruges den. Ellers bruges den
   eneste, når personen har præcis én. Ellers har personen ingen koordinat i sammenhængen.
 - **Båndet:** Ankerets linjer er de linjer, dets koordinater kobles til.
@@ -126,8 +131,11 @@ beslutninger, koden skal følge:
 - **Ankerkolonnen:** ankerets koordinat i sammenhængen.
 - **Kandidatkolonnen** (`col.candidate`):
   - Den markerede person er den valgte i ane-kolonnen med `depth - 1`, eller ankeret ved `depth === 1`.
-  - For hver kandidat tæller kun dens `GenCoord`, der har samme `sourceId` og `lineageId` som en af den markeredes
-    koordinater og `lokal === markeret.lokal - 1`. Det er samme match som `unknownParentRing`.
+  - Den markeredes koordinater er dem med `lokal > 1`, som i `unknownParentRing`.
+  - For hver kandidat tæller dens `GenCoord`-rækker, der har samme `sourceId` og samme `GenCoord.lineageId` (det
+    rå lineage-række-id, ikke den kanoniske linje) som en af den markeredes koordinater og
+    `lokal === markeret.lokal - 1`. Rækken skal desuden opfylde »Koordinater, der tæller«, ellers springes den
+    over. To rækker med `lineageId: null` (fx koden »1939«) tæller derfor aldrig.
   - Tallet kommer fra de matchende rækker selv, ikke fra nyeste udgave.
   - Er alle enige om linje og `lokal`, er det tallet. Ellers er der intet tal.
   - `slaegtskab` er altid `null`.
@@ -141,14 +149,19 @@ beslutninger, koden skal følge:
 - [ ] **Step 1: Skriv de fejlende test** i `slaegtledVisning.test.ts`.
 
   **Fixture:**
-  - Kilder: `DAA 1939` (aar 1939, slags `DAA-udgave`) og `DAA 2018-20` (aar 2018).
+  - Kilder: `DAA 1939` (aar 1939) og `DAA 2018-20` (aar 2018), begge med `slags: 'DAA-udgave'`. Alle DAA-kilder i
+    testene har `slags: 'DAA-udgave'`.
   - Skemaer og mappings som i `linjeRaekker.test.ts`: 2018-20 `V` og 1939 `IV` → lineage 100; 2018-20 `III` →
     lineage 101.
   - `model.lineage.list` med to poster:
     - `linje: lineageContextKey(<kanonisk 100>)`, `navn: 'Den grevelige linje af 1673'`, `headId: '1'`,
-    - samme for 101 med `navn: 'Den mecklenburgske linje'`.
-  - `linjeRaekkerBy` bygges med `byggLinjeRaekker(...)` på samme rå rækker. `udgaver` bygges med
-    `byggUdgaveModel(...)`.
+    - samme for 101 med `navn: 'Den mecklenburgske linje'` og `headId: '0'`.
+  - Én liste rå `extIds` (`RawExtId` med `slaegtled_lokal` og `slaegtled_gennem`) fodrer det hele, som i
+    `mobile/src/data/load.ts`:
+    - `genCoords = buildGenCoords(extIds, lineageRows, {})`, hvor `lineageRows` har ét id pr. (kilde, kode), så
+      `GenCoord.lineageId` er sat,
+    - `linjeRaekkerBy = byggLinjeRaekker(extIds, sources, {}, schemeRows)`,
+    - `udgaver = byggUdgaveModel(sources, extIds).udgaver`.
   - Kolonner bygges med `buildBidirectionalColumns`.
 
   **Personer** (opdigtede):
@@ -165,10 +178,18 @@ beslutninger, koden skal følge:
     Aldrig `lokal 1` fra 1939 og aldrig blandet `2 (12.)`.
   - `'forælder uden koordinat springes over'`: anker `'4'` med forældrene `'2'` og `'3'` → forældrekolonnen har
     `tal.lokal === 2`, og `slaegtskab === 'Forældre'`.
-  - `'samme aar med forskelligt lokal giver intet tal'`: en tredje kilde med `aar: 2018` og `V lokal 5` for `'4'`
-    → ankeret `'4'` har `tal === null`.
-  - `'kun gennem uenigt giver lokal alene'` → `tal.gennem === null` og `slaegtledTekst(tal) === '3. slægtled'`.
-  - `'kilde uden for udgaver tæller ikke'`: koordinat fra en kilde, der ikke er `DAA-udgave`, ignoreres.
+  - `'to udgaver med samme aar giver intet tal'`: en tredje DAA-kilde med `aar: 2018`, eget stamtavleskema og `V`
+    mappet `canonical` til 100, og `V lokal 5` for `'4'` → ankeret `'4'` har `tal === null`.
+  - `'ukendt aar regnes som ældst'`: en DAA-kilde med `aar: null`, eget skema (`V` → 100) og `V lokal 9` for `'4'`
+    → ankeret `'4'` har stadig `tal.lokal === 3`.
+  - `'kun gennem uenigt giver lokal alene'`: `'5'`, bror til `'4'`, har `V lokal 3, gennem 15`. Anker `'2'` →
+    børnekolonnen (`'4'`, `'5'`) har `tal.lokal === 3`, `tal.gennem === null` og `slaegtledTalTekst(tal) ===
+    '3. slægtled'`.
+  - `'blandet kolonne: valget afgør'`: i en variant af fixturen har `'5'` kun III `lokal 13`. Børnekolonnen uden
+    valg har `tal === null` og `afvigendeLinjenavn === null`. Med `down = ['5']` er tallet III 13, og
+    `afvigendeLinjenavn === 'Den mecklenburgske linje'`.
+  - `'kilde uden for udgaver tæller ikke'`: en kilde med `slags` ≠ `'DAA-udgave'`, eget skema og mapping (`V` →
+    100) og `V lokal 7` for `'4'` ignoreres → `tal.lokal === 3`.
   - `'flere linjer uden headId giver intet bånd'`: en person i III og V, som ikke er `headId` nogen af stederne →
     `baand === null`, og alle `afvigendeLinjenavn === null`.
   - `'kolonne i anden linje viser sit navn'`: anker `'2'` (bånd V) og `up = ['1', '0']`.
@@ -177,11 +198,14 @@ beslutninger, koden skal følge:
       linje'`.
   - `'kandidatkolonne uden slægtskabsbetegnelse'`: anker med `parentsUnknown`-markering og kandidater i
     `lokal − 1` → `slaegtskab === null`, og tallet kommer fra de matchende rækker.
-  - `'ud over fjerde led udelades betegnelsen, når tal findes'`: en kolonne med `depth 5` og et tal →
-    `slaegtskab === null`. Uden tal → `'2× Tipoldeforældre'`.
+  - `'ud over fjerde led udelades betegnelsen, når tal findes'`: en særskilt kæde af seks opdigtede generationer i
+    V (`lokal` 1-6). Ankeret er den yngste, og `up` går fem led op. Kolonnen med `depth 5` og et tal →
+    `slaegtskab === null`. Samme kæde uden koordinater → `'2× Tipoldeforældre'`.
   - `'model uden linjedata'`: `lineage`, `linjeRaekkerBy` og `genCoords` mangler → `baand === null`, alle `tal`
     er `null`, og `slaegtskab` er sat som `columnLabel` uden slægtled.
-  - `'slaegtledTekst'`: `{ lokal: 4, gennem: 15 }` → `'4. (15.) slægtled'`; `{ lokal: 14, gennem: 25 }` →
+  - `'offline-seedets form'`: `lineage` med den rå kode `'I'` i `list`, `linjeRaekkerBy: {}` og `udgaver: []` (som
+    `mobile/src/data/seed.ts`) → `baand === null` og alle `tal` er `null`.
+  - `'slaegtledTalTekst'`: `{ lokal: 4, gennem: 15 }` → `'4. (15.) slægtled'`; `{ lokal: 14, gennem: 25 }` →
     `'14. (25.) slægtled'`.
 
 - [ ] **Step 2:** `npm run test -w @daa/core -- slaegtledVisning` → FAIL (modulet findes ikke).
@@ -216,13 +240,15 @@ beslutninger, koden skal følge:
 - Test: `mobile/src/navigation/__tests__/slaegtsnavigation.test.tsx`
 
 **Interfaces:**
-- Consumes: `slaegtledVisning`, `slaegtledTekst`, `KolonneVisning` (Task 1). `VariantB` henter `model` (har
+- Consumes: `slaegtledVisning`, `slaegtledTalTekst`, `KolonneVisning` (Task 1). `VariantB` henter `model` (har
   `lineage`, `linjeRaekkerBy`, `udgaver`), `genCoordsByPerson` (store) og `anchorId`.
 
-- [ ] **Step 1: Fejlende test** med samme slags fixture som Task 1 (model med `lineage`, `linjeRaekkerBy`,
-  `udgaver` og `genCoordsByPerson` i store):
-  - `'Slægtled viser linjens navn én gang i et bånd'`: `getAllByText('Den grevelige linje af 1673')` har længde 1,
-    og båndet ligger uden for den vandrette `ScrollView`.
+- [ ] **Step 1: Fejlende test** på ruten `/dit-stamtrae` (Slægtens træ viser linjenavnene også i `LinjeChip`),
+  med samme slags fixture som Task 1 (model med `lineage`, `linjeRaekkerBy`, `udgaver` og `genCoordsByPerson` i
+  store):
+  - `'Slægtled viser linjens navn én gang i et bånd'`: `within(getByTestId('slaegtled-baand'))` finder `'Den
+    grevelige linje af 1673'`. Ingen vandret `ScrollView` indeholder `testID` `slaegtled-baand`, og navnet står
+    ikke i nogen kolonne.
   - `'kolonneoverskriften har slægtskab og årbogens tælling'`: `getByText('Forældre')` og `getByText('2. (13.)
     slægtled')`. `queryByText(/-linjen/)` er `null`.
   - `'kolonne i anden linje viser sit eget navn'`: `getByText('Den mecklenburgske linje')`.
@@ -232,13 +258,15 @@ beslutninger, koden skal følge:
 - [ ] **Step 2:** `npx jest slaegtsnavigation -t 'bånd|kolonneoverskriften|anden linje|linjedata|kandidat'` →
   FAIL.
 - [ ] **Step 3:** Implementér i `VariantB`:
-  - `const vis = useMemo(() => slaegtledVisning(model, cols, genCoordsByPerson, anchorId), [...])`.
+  - `const vis = useMemo(() => anchorId ? slaegtledVisning(model, cols, genCoordsByPerson, anchorId) : null,
+    [...])`. `anchorId` er `string | null` i storen, som når `cols` bygges i dag.
+  - Båndet får `testID="slaegtled-baand"`.
   - **Båndet**, når `vis.baand` findes, over den vandrette `ScrollView` (fast, ruller ikke): `Kicker` »Linje« og
     `Serif italic` med `vis.baand.navn` (størrelse som tavlen: 18).
   - **Etiketten** pr. kolonne, med samme kantlinje som i dag, i stedet for `col.label`:
-    - `Mono` i guld med `slaegtskab`,
-    - `Mono` med `slaegtledTekst(tal)`,
-    - `Serif italic` med `afvigendeLinjenavn`.
+    - `Mono` i guld med `slaegtskab` (versaler som i dag),
+    - `Mono` med `slaegtledTalTekst(tal)` (versaler som i dag),
+    - `Serif italic` med `afvigendeLinjenavn` (ikke versaler).
 
     Hver linje er sit eget felt, og tomme felter udelades. Ankerkolonnens »Fokus«-fallback vises fortsat ikke.
   - `col.candidateNote`, kuld, kilde og uforbundne-afsnittet beholdes.
@@ -266,6 +294,7 @@ beslutninger, koden skal følge:
   - Fjern `Visningsoverskrift` i `VariantB`.
   - Sæt label til `'Slægtled – slægtleddene side om side'`.
   - `bOpenBtn` og `bMidteBtn` får `minHeight: NavigationSize.pressTarget` og `justifyContent: 'center'`.
+    `bMidteBtn` får desuden `minWidth: NavigationSize.pressTarget`.
 - [ ] **Step 4:** Kør kontrollen → grøn.
 - [ ] **Step 5:** Commit: `fix(mobil): Slægtled uden overskrift, ny oplæsning og 44 pt-knapper`
 
@@ -284,6 +313,8 @@ beslutninger, koden skal følge:
   5. Valg til begge sider, »⌖ Centrér« og profil → tilbage virker som før.
   6. Rulningen føles som før.
   7. VoiceOver læser »Slægtled – slægtleddene side om side«.
+  8. Båndet viser linjens navn uden romertal foran (fx »Den grevelige linje af 1673«, ikke »V. Den …«).
+     `buildLineage` falder tilbage til skemaets label, hvis linjen mangler navn. Meld det, hvis det sker.
 - [ ] Draft-PR `[MÅ MERGES] feat(mobil): Slægtled med hele navne, årbogens tælling og linjebånd (fase 3/5)` efter
   `docs/pull_request_template.md`. Linjerne:
   - `mobil: følger med i denne PR`,
