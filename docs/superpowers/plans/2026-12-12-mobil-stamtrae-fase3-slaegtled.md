@@ -190,7 +190,8 @@ beslutninger, koden skal følge:
     `afvigendeLinjenavn === 'Den mecklenburgske linje'`.
   - `'kilde uden for udgaver tæller ikke'`: en kilde med `slags` ≠ `'DAA-udgave'`, eget skema og mapping (`V` →
     100) og `V lokal 7` for `'4'` ignoreres → `tal.lokal === 3`.
-  - `'flere linjer uden headId giver intet bånd'`: en person i III og V, som ikke er `headId` nogen af stederne →
+  - `'flere linjer uden headId giver intet bånd'`: en ny person `'6'` med III `lokal 13` og V `lokal 2` i 2018-20,
+    som ikke er `headId` nogen af stederne, som anker →
     `baand === null`, og alle `afvigendeLinjenavn === null`.
   - `'kolonne i anden linje viser sit navn'`: anker `'2'` (bånd V) og `up = ['1', '0']`.
     - Forældrekolonnen med `'1'` (sammenhængen giver V, `lokal 1`) → `afvigendeLinjenavn === null`.
