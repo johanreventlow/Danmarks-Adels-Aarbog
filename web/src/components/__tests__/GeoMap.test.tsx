@@ -234,6 +234,28 @@ describe('GeoMap (kort spor 4)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('klik på et andet sted, mens boksen står åben, flytter fokus til den nye boks', async () => {
+    const ANDET = { ...SIKKER, placeId: 'p9', lat: 56.5, lon: 10.5 };
+    const ANDET2 = { ...ANDET, kind: 'død' as const, personId: 'per2', placeId: 'p10' };
+    const { udloes } = await monter([SIKKER, SIKKER_DOED, ANDET, ANDET2]);
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    const foer = screen.getByRole('button', { name: 'Luk' });
+    (document.activeElement as HTMLElement).blur();
+    act(() => udloes('click', 'kort-steder', klik(ANDET)));
+    const efter = screen.getByRole('button', { name: 'Luk' });
+    expect(efter).not.toBe(foer);
+    expect(document.activeElement).toBe(efter);
+  });
+
+  it('Escape med fokus på kortets canvas/container lukker boksen', async () => {
+    const { udloes, } = await monter([SIKKER, SIKKER_DOED]);
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    const container = screen.getByRole('dialog').parentElement!.parentElement!.firstElementChild as HTMLElement;
+    fireEvent.keyDown(container, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('Escape på dokumentet (fx fra et andet overlay) lukker ikke boksen', async () => {
     const { udloes } = await monter([SIKKER, SIKKER_DOED]);
     act(() => udloes('click', 'kort-steder', klik(SIKKER)));
