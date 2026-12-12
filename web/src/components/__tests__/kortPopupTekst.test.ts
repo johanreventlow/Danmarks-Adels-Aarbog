@@ -124,3 +124,21 @@ it('bevarer typen ved det viste hovedsted, når samme person har en detalje ved 
   const samlet = { ...sted([sogn], 1), navn: sogn.navn, begivenheder: [sogn, kirke] };
   expect(kortStedPopupTekst(samlet)).toBe('Testrup Sogn (sogn) · Testrup Kirke (koret)');
 });
+
+it('gråt sted med flere punkter beholder »uden årstal« i den valgte periode', () => {
+    const periode = { fra: 1700, til: 1750 };
+    const graa = sted([vesterby('1'), vesterby('2')], 2);
+    expect(kortStedPopupTekst(graa, periode)).toBe('Vesterby · 2 personer/godser · uden årstal');
+    expect(kortStedPopupTekst(graa, periode, false)).toBe('Vesterby · uden årstal');
+    expect(kortStedPopupTekst(graa, null)).toBe('Vesterby · 2 personer/godser');
+});
+
+it('sted med flere punkter nævner »periode omtrentlig«, når et punkt kun er i perioden via omtrentlige år', () => {
+    const periode = { fra: 1700, til: 1750 };
+    const cirka = [{ fra: 1710, til: 1720, omtrentlig: true, relationId: null }];
+    const sikkert = [{ fra: 1710, til: 1720, omtrentlig: false, relationId: null }];
+    const s = sted([{ ...vesterby('1'), aar: cirka }, { ...vesterby('2'), aar: sikkert }], 2);
+    expect(kortStedPopupTekst(s, periode)).toBe('Vesterby · 2 personer/godser · periode omtrentlig');
+    expect(kortStedPopupTekst(sted([{ ...vesterby('1'), aar: sikkert }, { ...vesterby('2'), aar: sikkert }], 2), periode))
+      .toBe('Vesterby · 2 personer/godser');
+});

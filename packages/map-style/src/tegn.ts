@@ -89,7 +89,7 @@ function tegn(lag: SeglLag, cx: number, cy: number, r: number, farve: string, li
 // (rasteriseres i dobbelt opløsning), mens viewBox forbliver i CSS-px, så tegningen er uændret.
 const svgOmslag = (px: number, indhold: string, opacity: number): string => {
   const g = opacity < 1 ? `<g opacity="${opacity}">${indhold}</g>` : indhold;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${px * 2}" height="${px * 2}" viewBox="0 0 ${px} ${px}">${g}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(px * 2)}" height="${fmt(px * 2)}" viewBox="0 0 ${fmt(px)} ${fmt(px)}">${g}</svg>`;
 };
 
 /** Komplet SVG for et segl. Seglets cirkel er altid første `<circle>`. */
@@ -108,12 +108,12 @@ export function seglSvg(art: SeglArt, variant: SeglVariant): string {
   }
   const c = SEGL_PX / 2;
   if (art === 'gods') {
-    const pind = `<path d="M${c} ${c}V1.5" stroke="${color.goldInk}" stroke-width="1.3" stroke-linecap="round" fill="none"/>`;
-    const vimpel = `<path d="M${c} 1.5L${c + 9} 5L${c} 8.5Z" fill="${color.gold}" stroke="${color.goldInk}" stroke-width="0.7" stroke-linejoin="round"/>`;
-    const prik = `<circle cx="${c}" cy="${c}" r="6.2" fill="${m.fyld}" stroke="${m.kant}" stroke-width="1.8"/>`;
+    const pind = `<path d="M${fmt(c)} ${fmt(c)}V1.5" stroke="${color.goldInk}" stroke-width="1.3" stroke-linecap="round" fill="none"/>`;
+    const vimpel = `<path d="M${fmt(c)} 1.5L${fmt(c + 9)} 5L${fmt(c)} 8.5Z" fill="${color.gold}" stroke="${color.goldInk}" stroke-width="0.7" stroke-linejoin="round"/>`;
+    const prik = `<circle cx="${fmt(c)}" cy="${fmt(c)}" r="6.2" fill="${m.fyld}" stroke="${m.kant}" stroke-width="1.8"/>`;
     return svgOmslag(SEGL_PX, pind + vimpel + prik, m.opacity);
   }
-  const cirkel = `<circle cx="${c}" cy="${c}" r="${c - 1.6}" fill="${m.fyld}" stroke="${m.kant}" stroke-width="1.8"/>`;
+  const cirkel = `<circle cx="${fmt(c)}" cy="${fmt(c)}" r="${fmt(c - 1.6)}" fill="${m.fyld}" stroke="${m.kant}" stroke-width="1.8"/>`;
   return svgOmslag(SEGL_PX, cirkel + tegn(art, c, c, 5.2, m.tegn, 1.7), m.opacity);
 }
 

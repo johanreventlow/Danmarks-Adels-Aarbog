@@ -67,11 +67,14 @@ it('tæller steder og viser begivenhedstal pr. lag; lag kan slås fra og til', (
   render(<OverviewMapView model={lagModel()} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
   expect(screen.getByText('1 sted kortlagt', { exact: false })).toBeTruthy();
   const chip = (navn: string) => screen.getByRole('button', { name: new RegExp(navn) });
-  expect(chip('Fødsel').textContent).toContain('1');
-  expect(chip('Død').textContent).toContain('1');
-  expect(chip('Vielse').textContent).toContain('1');
+  expect(chip('Fødsel').textContent).toBe('Fødsel1');
+  expect(chip('Død').textContent).toBe('Død1');
+  expect(chip('Vielse').textContent).toBe('Vielse1');
   fireEvent.click(chip('Død'));
   expect(chip('Død').getAttribute('aria-pressed')).toBe('false');
+  // En slukket chip beholder sit tal (hvad lagtændingen ville give).
+  expect(chip('Død').textContent).toBe('Død1');
+  expect(chip('Fødsel').textContent).toBe('Fødsel1');
   expect(screen.getByText('1 sted kortlagt', { exact: false })).toBeTruthy();
   expect(geoMap.mock.lastCall?.[0]).toMatchObject({ lag: ['foedsel', 'vielse', 'begravelse', 'gods'] });
 });
@@ -91,17 +94,17 @@ it('tæller ikke en vielse, hvor ingen partner er i den valgte linje', () => {
   const model = lagModel([hael('vielse', null, { unionId: 'f1', partnere: ['p2'] })]);
   render(<OverviewMapView model={model} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Nordlinjen' }));
-  expect(screen.getByRole('button', { name: /Vielse/ }).textContent).toContain('0');
+  expect(screen.getByRole('button', { name: /Vielse/ }).textContent).toBe('Vielse0');
   expect(screen.getByText('0 steder kortlagt', { exact: false })).toBeTruthy();
 });
 
-it('»uden årstal«-tallet tæller grå steder (personer), ikke rå punkter, og kun tændte lag', () => {
+it('»uden årstal«-tallet tæller personer, ikke rå punkter eller steder, og kun tændte lag', () => {
   const model = lagModel([
     // Samme person, fødsel og dåb uden år på samme sted: ét grå sted, tæller 1.
     { ...hael('fødsel', 'p1'), aar: [], lat: 56 },
     { ...hael('dåb', 'p1'), aar: [], lat: 56 },
-    // En død uden år på et andet sted.
-    { ...hael('død', 'p1'), aar: [], lat: 57 },
+    // En anden person uden år på et andet sted.
+    { ...hael('død', 'p3'), aar: [], lat: 57 },
     // Et datret punkt, så perioden har noget at vælge.
     hael('fødsel', 'p2', { lat: 55 }),
   ]);
@@ -113,4 +116,35 @@ it('»uden årstal«-tallet tæller grå steder (personer), ikke rå punkter, og
   // Slået fra: tallet viser stadig, hvad der ville komme frem.
   fireEvent.click(screen.getByRole('checkbox', { name: 'Vis også dem uden årstal (1)' }));
   expect(screen.getByRole('checkbox', { name: 'Vis også dem uden årstal (1)' })).toBeTruthy();
+});
+
+it('en udateret person på to grå steder tæller 1 i »uden årstal«', () => {
+  const model = lagModel([
+    { ...hael('fødsel', 'p1'), aar: [], lat: 56 },
+    { ...hael('død', 'p1'), aar: [], lat: 57 },
+    hael('fødsel', 'p2', { lat: 55 }),
+  ]);
+  render(<OverviewMapView model={model} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Til' }), { target: { value: '1700' } });
+  expect(screen.getByRole('checkbox', { name: 'Vis også dem uden årstal (1)' })).toBeTruthy();
+});
+
+it('chippenes tal er tal for tal (også tocifrede) og ændres ikke af, hvilke lag der er tændt', () => {
+  const fodsler = Array.from({ length: 10 }, (_, i) => hael('fødsel', 'f' + i, { lat: 55 + i / 10 }));
+  render(<OverviewMapView model={lagModel([...fodsler, hael('død', 'd1')])} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
+  expect(screen.getByRole('button', { name: /Fødsel/ }).textContent).toBe('Fødsel10');
+  expect(screen.getByRole('button', { name: /Død/ }).textContent).toBe('Død1');
+  fireEvent.click(screen.getByRole('button', { name: /Fødsel/ }));
+  expect(screen.getByRole('button', { name: /Fødsel/ }).textContent).toBe('Fødsel10');
+});
+
+it('tom besked: når perioden alene gør kortet tomt, nævnes perioden, ikke lagene', () => {
+  const sent = { ...hael('død', 'p1'), aar: [{ fra: 1800, til: 1800, omtrentlig: false, relationId: null }] };
+  const model = lagModel([hael('fødsel', 'p1'), sent]);
+  render(<OverviewMapView model={model} geoLoading={false} onPickPerson={vi.fn()} onPickEstate={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: /Vielse/ })); // et lag er slået fra
+  fireEvent.change(screen.getByRole('combobox', { name: 'Fra' }), { target: { value: '1710' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Til' }), { target: { value: '1720' } });
+  expect(screen.getByText('Ingen steder kortlagt i den valgte periode.')).toBeTruthy();
+  expect(screen.queryByText('Ingen steder med de valgte lag.')).toBeNull();
 });

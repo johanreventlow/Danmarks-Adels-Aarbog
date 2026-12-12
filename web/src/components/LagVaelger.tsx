@@ -3,17 +3,14 @@
 import type { CSSProperties } from 'react';
 import { KORT_LAG, type KortLag } from '@daa/core';
 import { seglSvg, svgDataUrl } from '@daa/map-style/tegn';
-import { T } from '../theme';
+import { kortChipStil } from './kortChipStil';
 
 const NAVN: Record<KortLag, string> = {
   foedsel: 'Fødsel', vielse: 'Vielse', doed: 'Død', begravelse: 'Begravelse', gods: 'Godser',
 };
 
 const chip = (active: boolean): CSSProperties => ({
-  display: 'inline-flex', alignItems: 'center', gap: 6,
-  fontSize: 12.5, fontWeight: 600, minHeight: 44, padding: '6px 12px', borderRadius: 999, cursor: 'pointer',
-  border: '1px solid ' + (active ? T.bordeaux : T.line),
-  background: active ? T.bordeauxTint : T.surfaceSunken, color: active ? T.bordeaux : T.inkMuted,
+  ...kortChipStil(active), display: 'inline-flex', alignItems: 'center', gap: 6,
 });
 
 export function LagVaelger({ valgte, lagtal, onValgte }: {

@@ -101,7 +101,7 @@ describe('samlKortSteder', () => {
       lag: ['foedsel'],
     });
     expect(r.steder[0].antal).toBe(1);
-    expect(r.lagtal.doed).toBe(0);
+    expect(r.lagtal.doed).toBe(1); // lagtal gælder alle lag, uafhængigt af lag-valget
   });
 
   it('periode: blandet sted viser kun punkter i vinduet', () => {
@@ -188,5 +188,92 @@ describe('samlKortSteder', () => {
     expect(r.steder[0].punkter.length).toBe(1);
     expect(r.steder[0].navn).toBe('Testby');
     expect(r.steder[0].ogsaa).toEqual(['Testby kirke']);
+  });
+
+  it('navn ved lige mange: det navn, der står først i input, vinder (ikke fletningens rækkefølge)', () => {
+    const r = samlKortSteder([
+      punkt({ kind: 'fødsel', personId: 'p1', navn: 'Cby' }),
+      punkt({ kind: 'død', personId: 'p2', navn: 'Xby' }),
+      punkt({ kind: 'død', personId: 'p3', navn: 'Yby' }),
+      punkt({ kind: 'dåb', personId: 'p1', navn: 'Yby' }),
+      punkt({ kind: 'begravelse', personId: 'p3', navn: 'Xby' }),
+    ]);
+    expect(r.steder[0].navn).toBe('Xby');
+    expect(r.steder[0].ogsaa).toEqual(['Cby', 'Yby']);
+  });
+
+  it('lag: [] giver ingen steder, men lagtal tæller stadig alle lag', () => {
+    const r = samlKortSteder([punkt({ kind: 'fødsel' }), punkt({ kind: 'død', personId: 'p2' })], { lag: [] });
+    expect(r.steder).toEqual([]);
+    expect(r.graa).toEqual([]);
+    expect(r.lagtal).toEqual({ foedsel: 1, vielse: 0, doed: 1, begravelse: 0, gods: 0 });
+    expect(r.udenAar).toBe(0);
+  });
+
+  it('lagtal er uafhængigt af lag-valget, men følger perioden', () => {
+    const pts = [
+      punkt({ kind: 'fødsel', personId: 'p1', aar: aar(1720) }),
+      punkt({ kind: 'død', personId: 'p1', aar: aar(1780), lat: 56.2 }),
+    ];
+    const periode = { fra: 1700, til: 1750 };
+    const alle = samlKortSteder(pts, { periode });
+    const kunDoed = samlKortSteder(pts, { periode, lag: ['doed'] });
+    expect(kunDoed.lagtal).toEqual(alle.lagtal);
+    expect(alle.lagtal.foedsel).toBe(1);
+    expect(alle.lagtal.doed).toBe(0);
+  });
+
+  describe('udenAar', () => {
+    const periode = { fra: 1700, til: 1750 };
+    it('tæller samme person på to grå steder én gang', () => {
+      const pts = [punkt({ personId: 'p1', lat: 55.1 }), punkt({ personId: 'p1', kind: 'død', lat: 56.2 })];
+      const r = samlKortSteder(pts, { periode });
+      expect(r.graa.length).toBe(2);
+      expect(r.udenAar).toBe(1);
+    });
+    it('tæller forskellige personer og godser hver for sig', () => {
+      const pts = [
+        punkt({ personId: 'p1' }),
+        punkt({ personId: 'p2', lat: 56.2 }),
+        punkt({ kind: 'estate', personId: null, estateId: 'g1', lat: 57.3 }),
+      ];
+      expect(samlKortSteder(pts, { periode }).udenAar).toBe(3);
+    });
+    it('beregnes også når visUdenAar er slået fra, og afhænger af de valgte lag', () => {
+      const pts = [punkt({ personId: 'p1' }), punkt({ personId: 'p2', kind: 'død', lat: 56.2 })];
+      expect(samlKortSteder(pts, { periode, visUdenAar: false }).udenAar).toBe(2);
+      expect(samlKortSteder(pts, { periode, visUdenAar: false, lag: ['doed'] }).udenAar).toBe(1);
+    });
+    it('en vielse uden år tæller begge partnere', () => {
+      const r = samlKortSteder([punkt({ kind: 'vielse', personId: null, unionId: 'f1', partnere: ['a', 'b'] })], { periode });
+      expect(r.udenAar).toBe(2);
+    });
+    it('én person med udateret fødsel og vielse tæller 1', () => {
+      const r = samlKortSteder([
+        punkt({ kind: 'fødsel', personId: 'a', lat: 55.1 }),
+        punkt({ kind: 'vielse', personId: null, unionId: 'f1', partnere: ['a'], lat: 56.2 }),
+      ], { periode });
+      expect(r.udenAar).toBe(1);
+    });
+    it('er 0 uden periode, og tæller ikke punkter på steder, der har punkter i perioden', () => {
+      const udaterede = [punkt({ personId: 'p1' })];
+      expect(samlKortSteder(udaterede).udenAar).toBe(0);
+      const blandet = [punkt({ personId: 'p1', aar: aar(1720) }), punkt({ personId: 'p2' })];
+      expect(samlKortSteder(blandet, { periode }).udenAar).toBe(0);
+    });
+  });
+});
+
+describe('fletDubletter', () => {
+  it('ændrer hverken inputlisten eller dens punkter', () => {
+    const pts = [
+      punkt({ kind: 'fødsel', personId: 'p1', aar: aar(1720), omtrentlig: false }),
+      punkt({ kind: 'dåb', personId: 'p1', aar: aar(1721), omtrentlig: true }),
+    ];
+    const foer = structuredClone(pts);
+    const ud = fletDubletter(pts);
+    expect(ud.length).toBe(1);
+    expect(pts).toEqual(foer);
+    expect(ud[0]).not.toBe(pts[0]);
   });
 });

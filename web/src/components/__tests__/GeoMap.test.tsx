@@ -228,8 +228,57 @@ describe('GeoMap (kort spor 4)', () => {
     act(() => udloes('click', 'kort-steder', klik(SIKKER)));
     expect(screen.getByRole('dialog', { name: 'Købstad' })).toBeTruthy();
     expect(onVaelgPerson).not.toHaveBeenCalled();
-    fireEvent.keyDown(document, { key: 'Escape' });
+    // Boksen tager fokus ved åbning, så Escape rammer det fokuserede element
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Luk' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('klik på et andet sted, mens boksen står åben, flytter fokus til den nye boks', async () => {
+    const ANDET = { ...SIKKER, placeId: 'p9', lat: 56.5, lon: 10.5 };
+    const ANDET2 = { ...ANDET, kind: 'død' as const, personId: 'per2', placeId: 'p10' };
+    const { udloes } = await monter([SIKKER, SIKKER_DOED, ANDET, ANDET2]);
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    const foer = screen.getByRole('button', { name: 'Luk' });
+    (document.activeElement as HTMLElement).blur();
+    act(() => udloes('click', 'kort-steder', klik(ANDET)));
+    const efter = screen.getByRole('button', { name: 'Luk' });
+    expect(efter).not.toBe(foer);
+    expect(document.activeElement).toBe(efter);
+  });
+
+  it('Escape med fokus på kortets canvas/container lukker boksen', async () => {
+    const { udloes, } = await monter([SIKKER, SIKKER_DOED]);
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    const container = screen.getByRole('dialog').parentElement!.parentElement!.firstElementChild as HTMLElement;
+    fireEvent.keyDown(container, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('Escape på dokumentet (fx fra et andet overlay) lukker ikke boksen', async () => {
+    const { udloes } = await monter([SIKKER, SIKKER_DOED]);
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('minitegn-lagene er klikbare og åbner samme sted som seglet under dem', async () => {
+    const { udloes, lag } = await monter([SIKKER, SIKKER_DOED]);
+    const minitegn = lag.filter((l) => l.id.startsWith('kort-minitegn-')).map((l) => l.id);
+    expect(minitegn).toHaveLength(5);
+    act(() => udloes('click', 'kort-minitegn-foedsel', klik(SIKKER)));
+    expect(screen.getByRole('dialog', { name: 'Købstad' })).toBeTruthy();
+  });
+
+  it('klyngetallet følger visTal efter montering', async () => {
+    const setLayoutProperty = vi.spyOn(mapProto, 'setLayoutProperty');
+    vi.spyOn(mapProto, 'getLayer').mockImplementation((id: unknown) => (id === 'kort-klynger' ? {} : undefined));
+    const { gengiv } = await monter([SIKKER], { visTal: true });
+    gengiv([SIKKER], { visTal: false });
+    expect(setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', '');
+    gengiv([SIKKER], { visTal: true });
+    expect(setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', ['to-string', ['get', 'sum']]);
   });
 
   it('boksen, der ruller, får en numerisk pixel-maxHeight og overflowY auto', async () => {
@@ -264,8 +313,22 @@ describe('GeoMap (kort spor 4)', () => {
 
   it('klik på en klynge zoomer i stedet for at åbne boksen', async () => {
     const { udloes, onVaelgPerson } = await monter([SIKKER]);
+    const expansionsZoom = vi.fn(() => Promise.resolve(9));
+    vi.spyOn(mapProto, 'getSource').mockReturnValue({ setData: () => {}, getClusterExpansionZoom: expansionsZoom });
+    const easeTo = vi.spyOn(mapProto, 'easeTo');
     act(() => udloes('click', 'kort-klynger', { features: [{ properties: { cluster_id: 7 }, geometry: { type: 'Point', coordinates: [10.1, 56.1] } }] }));
+    await act(async () => { await Promise.resolve(); });
+    expect(expansionsZoom).toHaveBeenCalledWith(7);
+    expect(easeTo).toHaveBeenCalledWith({ center: [10.1, 56.1], zoom: 9 });
     expect(onVaelgPerson).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('boksen lukker, når kortet begynder at flytte sig (movestart)', async () => {
+    const { udloes, udloesKort } = await monter([SIKKER, SIKKER_DOED]);
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    act(() => udloesKort('movestart'));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

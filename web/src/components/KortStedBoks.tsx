@@ -1,6 +1,6 @@
 // Boksen ved klik på et samlet sted (kort spor 4): personer og godser som knapper med små segl, år og navn.
 // Alle navne gengives som React-tekst (aldrig HTML): de kommer fra databasen.
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { lagFor, stedEtiket, type KortLag, type KortStedSamlet } from '@daa/core';
 import { seglSvg, svgDataUrl } from '@daa/map-style/tegn';
 import type { GeoPoint } from '../data/types';
@@ -44,7 +44,7 @@ const lille = (lag: KortLag) => (
   <img key={lag} alt="" aria-hidden="true" src={svgDataUrl(seglSvg(lag, 'fuld'))} width={16} height={16} style={{ flexShrink: 0 }} />
 );
 
-export function KortStedBoks({ sted, maxHoejde, personNavn, onVaelgPerson, onVaelgGods, onLuk }: {
+export function KortStedBoks({ sted, maxHoejde, personNavn, onVaelgPerson, onVaelgGods, onLuk, fokusFallback }: {
   sted: KortStedSamlet;
   /** Pixelhøjde, boksen højst fylder; derover ruller den. */
   maxHoejde?: number;
@@ -52,15 +52,26 @@ export function KortStedBoks({ sted, maxHoejde, personNavn, onVaelgPerson, onVae
   onVaelgPerson?: (personId: string) => void;
   onVaelgGods?: (estateId: string) => void;
   onLuk: () => void;
+  /** Hvor fokus lander ved luk, hvis elementet, der havde fokus før åbningen, ikke længere findes (fx kortets canvas). */
+  fokusFallback?: () => HTMLElement | null;
 }) {
+  const lukRef = useRef<HTMLButtonElement>(null);
+  const fallbackRef = useRef(fokusFallback);
+  useEffect(() => { fallbackRef.current = fokusFallback; });
+  // Fokus: flyt til ×-knappen ved åbning; giv det tilbage ved luk (kun hvis fokus ikke allerede er gået et andet sted hen).
   useEffect(() => {
-    const taste = (e: KeyboardEvent) => { if (e.key === 'Escape') onLuk(); };
-    document.addEventListener('keydown', taste);
-    return () => document.removeEventListener('keydown', taste);
-  }, [onLuk]);
+    const foer = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    lukRef.current?.focus();
+    return () => {
+      const aktiv = document.activeElement;
+      if (aktiv && aktiv !== document.body) return;
+      const mal = foer && foer.isConnected && foer !== document.body ? foer : fallbackRef.current?.();
+      mal?.focus();
+    };
+  }, []);
 
   const { personer, godser } = kortStedDeltagere(sted);
-  const navnFor = (id: string) => personNavn?.(id) ?? 'Ukendt person';
+  const navnFor = (id: string) => personNavn?.(id) || 'Ukendt person';
   const stedEtiketter = (id: string) => [...new Set(sted.begivenheder
     ?.filter((p) => p.personId === id || p.partnere?.includes(id))
     .map(stedEtiket))];
@@ -75,6 +86,8 @@ export function KortStedBoks({ sted, maxHoejde, personNavn, onVaelgPerson, onVae
     <div
       role="dialog"
       aria-label={sted.navn}
+      // Escape lukker kun, når fokus er i boksen (kortets egen ramme lytter for sig); aldrig fra andre overlays.
+      onKeyDown={(e) => { if (e.key === 'Escape') onLuk(); }}
       style={{
         background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 10, padding: '10px 12px',
         boxShadow: '0 4px 16px rgba(34,31,26,.18)', width: 260, maxHeight: maxHoejde, overflowY: 'auto', boxSizing: 'border-box',
@@ -88,7 +101,7 @@ export function KortStedBoks({ sted, maxHoejde, personNavn, onVaelgPerson, onVae
           )}
         </div>
         <button
-          type="button" aria-label="Luk" onClick={onLuk}
+          ref={lukRef} type="button" aria-label="Luk" onClick={onLuk}
           style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 20, lineHeight: 1, color: T.inkMuted, minWidth: 32, minHeight: 32 }}
         >×</button>
       </div>
