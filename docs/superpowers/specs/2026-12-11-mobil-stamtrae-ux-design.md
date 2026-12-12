@@ -1,7 +1,7 @@
 # Mobil »Dit stamtræ« og »Slægtens stamtræ«: roligere skærm, samme funktioner
 
-Dato: 2026-12-11 · Revision 2 (11/12, efter telefontest af trin 1) · Status: revision til projektejerens
-godkendelse · Kun mobil (`mobile/`)
+Dato: 2026-12-11 · Revision 3 (12/12, efter telefontest af trin 2 og valget for trin 3) · Status: revision til
+projektejerens godkendelse · Kun mobil (`mobile/`)
 
 **Revision 2 i korte træk.** Projektejeren prøvede første udgave af trin 1 på telefonen og ændrede konceptet:
 - Visningerne skiftes med en **fast bundlinje** over fanebjælken, ikke med turknapper og underskærme.
@@ -14,6 +14,18 @@ godkendelse · Kun mobil (`mobile/`)
 - **Vejen hjem** (»Til dig«) står øverst i søgefeltets forslag, ikke i bundlinjen (projektejeren 11/12).
 
 Afsnit, der er ændret i revision 2, er mærket *(rev. 2)*. Claudes egne valg er mærket *Claudes valg*.
+
+**Revision 3 i korte træk** (12/12, efter telefontest af trin 2 og projektejerens valg for trin 3). Grundtanken er
+nu: *byg ikke en visning om, der virker; læg små rettelser oven på den.*
+- **Generationer** beholder den eksisterende visning (`VariantC`) med dens rulning og snap. Kun små tilføjelser
+  blev lavet (trin 2, PR #705). Ombygningen med pile op og ned, egen snap-styring, linjenavn øverst og »7. led« er
+  fravalgt: Projektejeren prøvede den på telefonen, og rulningen blev værre.
+- **Slægtled** beholder kolonnerne (`VariantB`). Listen i fuld bredde med vejen øverst, valg pr. forælder og
+  »[N] børn ›« er fravalgt (projektejeren 12/12, efter at have set begge tegnet). Trin 3 retter kun, at navne og
+  kolonneoverskrifter skæres af.
+- **Slægtledstal hører til Slægtled.** De vises ikke i Generationer (projektejeren 12/12).
+- Afsnit, der er ændret i revision 3, er mærket *(rev. 3)*. Det, der er afløst, står i afsnittene som fravalgt, så
+  begrundelsen ikke går tabt.
 
 ## Hvorfor
 
@@ -148,9 +160,9 @@ Reglerne *(rev. 2)*:
    - Tests dækker både historikkens rækkefølge og hvilket træ (`dit` / `slaegt`) der får posten.
 6. **Navigationen har én ejer.**
    - `visning: 'familie' | 'generationer' | 'slaegtled'` afløser den nuværende `variant` som eneste valgtilstand
-     pr. træ, i storen og ikke på disken. Indtil indholdet ombygges, viser Familie `VariantA`, Generationer
-     `VariantC` og Slægtled `VariantB`. Initialiseringen, som `setVariant` laver i dag ved indgang til B og C
-     (spor og anker), bevares.
+     pr. træ, i storen og ikke på disken. Familie viser `VariantA`, Generationer `VariantC` og Slægtled
+     `VariantB`. *(rev. 3)* De to sidste ombygges ikke, men får kun rettelser. Initialiseringen, som `setVariant`
+     laver i dag ved indgang til B og C (spor og anker), bevares.
    - Koldstart åbner Familie med det gemte fokus, som i dag.
    - »Vis i stamtræ« fra en profil sætter fokus og Familie i `dit`, før den navigerer tilbage.
    - Kun et tryk på den allerede aktive Dit stamtræ-fane nulstiller til Familie og beholder fokus. Første tryk fra
@@ -265,69 +277,85 @@ Vandrette rækker ruller i hele skærmens bredde. Det gælder:
   - linjeknapperne,
   - Fra-linjen.
 
-### Generationer (var Spor) *(rev. 2)*
+### Generationer (var Spor) *(rev. 3)*
 
-- **Øverst** under søgefeltet står linjens navn som en lille overskrift. Under den står vejviseren mod dig, når
-  den findes.
-- **Ingen bjælker:** Ingen »‹ Fokus«-linje og ingen generations- eller mor-bjælke over kortene.
-- **»7. led«:** Fokuskortet har et lille mærke med slægtledstallet, når bogen har et entydigt tal for personen.
-  Ellers vises intet mærke.
-- **Sporets vej er uændret:** `buildSnapPath` går fra den ældste kendte ane (via `parentId`, ikke nødvendigvis
-  linjens stamfader) ned gennem fokus. For en person uden forældre i data starter sporet ved personen selv.
-- **Op og ned med synlige knapper:**
-  - De nærmeste kort over og under fokus kan trykkes på og bliver fokus. De læses op som »Gå op til [navn]« og
-    »Gå ned til [navn]«.
-  - Desuden ligger en rund pil ▲ i sporets øverste kant og en ▼ i den nederste, i samme stil som rækkepilene.
-  - Op og ned bruger de tilstødende pladser i hele den aktuelle `snapPath`, også efterkommerhalen under fokus.
-    Pil, kort og stryg flytter samme indeks og genopbygger ikke stien. Næste kan være en datter.
-  - Ved første og sidste plads skjules den pil. Fokuskortets oplæsning siger »Starten af sporet« eller
-    »Slutningen af sporet«. Ved én plads siges begge, og begge pile er skjult.
-- **Søskende** står sidelæns med rækkepilene.
-- **Mor** står som sin egen trykflade ved faderens kort, med profil som handling.
-  - Har hun egne forældre i data, står der også »Hendes slægt ›«, som i dag.
-  - Mor læses fra fokuspersonens egne forældre (`parentsOf`).
-- **Bevares i Dit stamtræ:**
-  - Vejviseren mod dig (»▲ 3 slægtled · 2 til siden«).
-  - Den røde rute og ★ DIG-mærket.
-  - Vejviser og rød rute bruger samme kontrol af identitet og farbar vej. Kan der ikke findes en vej til dig, vises
-    ingen af dem. Rutens farve erstatter aldrig et forbehold på kanten.
-- **Forbehold** *(rev. 2)*:
-  - »Formodet« og andre konfidensmarkører vises og læses op ved den relevante kant.
-  - »Kun i …« står på personen.
-  - Mangler en forælder eller dennes slægt i bogen, forklares det ved forældrekortet. Det afløser den forklaring,
-    der i dag står i bjælken over Mor.
-- **»Åbn profil«** står på fokuskortet. Hjælpeteksten må ikke love »tryk for profil« på kort, der ikke kan det.
-- **Gestus:** Stryg mellem søskende må ikke kollidere med tilbagestryg fra skærmkanten.
+Generationer er den eksisterende visning (`VariantC`) med dens rulning, snap, kortstørrelser, røde rute og
+vejviser. Trin 2 (PR #705) lagde kun dette ovenpå:
+- **Ingen overskrift og ingen bjælke over Mor.** Overskriften »Generationer« og linje- eller navnebjælken over Mor
+  er væk. Navnet står i søgefeltet og på kortet, og slægtled hører til Slægtled. Mors række står derfor øverst,
+  »for nu« (projektejeren 12/12).
+- **Kun årstal på kortene** (»* 1830 † 1837«), så navnet får plads. De fulde datoer står på profilen
+  (`kunAarstal`).
+- **Stiplet streg ved usikre forbindelser** (formodet, omstridt), også på den røde rute til dig. Rutens farve
+  erstatter aldrig forbeholdet.
+- **Vejviser-pillen siger »generationer«** (»▲ 14 generationer · 3 til siden«), så den ikke forveksles med bogens
+  slægtledstal.
 
-### Slægtled (afløser Kolonner)
+**Bevares fra i dag:**
+- vejviser og rød rute mod dig med ★ DIG-mærket,
+- søskende sidelæns,
+- »Hendes slægt ›«,
+- »Åbn profil« på fokuskortet.
 
-- **Ét slægtled i fuld bredde.** Intet afskæres, og overskrifterne knækker ikke midt i ordet.
-- **Startpunkt og vej** (projektejeren 11/12):
-  - Visningen begynder ved den person, man stod ved, da man skiftede til den.
-  - Øverst står vejen fra startpunktet til den liste, man ser, fx »Start: [navn] › far › farfar«. Hvert led kan
-    trykkes på og fører tilbage dertil.
-  - Startpunktet hører kun til Slægtled og påvirker ingen andre visninger.
-  - *Claudes valg (rev. 2):* Hvert skift til Slægtled starter forfra ved fokus.
-- **Startlisten** er fokus' søskendeflok med fokus valgt. Har fokus ingen kendt forælder, er listen fokus alene.
-- **Fokus er altid den valgte i listen.** Den valgte har en synlig »Åbn profil« på mindst 44 pt.
-  - Hver kendt forælder har sit eget valg, fx »‹ Far: [navn]« og »‹ Mor: [navn]«. Valget åbner forælderens
-    slægtled og vælger forælderen.
-  - En separat knap »[N] børn ›« (mindst 44 pt) viser børneflokken under overskriften »Børn af [navn]« og vælger
-    det første barn i bogens rækkefølge.
-  - Et tryk på et navn i listen flytter fokus inden for listen.
-  - Et tryk på et led i vejen gendanner den liste og dens valgte person og fjerner de senere led.
-- **»⌖ Centrér«**, »Gå til person« og hjem starter en ny vej ved målet. Slægtled forbliver valgt.
-- **Overskrift:** Bogens slægtledstal, hvor data har et entydigt tal.
-- **Bevares:**
-  - Afsnittene med mulige slægtled (kuld og kilde) og uforbundne personer med kilde og forbehold.
-  - *(rev. 2)* Et kandidatafsnit vises kun, når bogen har en markering og der er synlige kandidater (`tree.ts`).
-    - Det hedder »Mulige forældre« eller »Andre i forrige slægtled« efter bogens markering, med kuld, kilde og
-      forbehold.
-    - Mangler dokumenterede børn, står »Uforbundne i næste led ›«, når der findes nogen.
-  - At åbne et kandidatafsnit beholder fokus. Vælger man en kandidat eller en uforbunden person, starter en ny vej
-    ved personen.
-  - Vejen øverst viser kun dokumenterede relationer. En kandidat bliver aldrig til et »far«-led.
-  - Afsnittene kaldes aldrig »Børn af …«.
+**Fravalgt** (revision 2's form, bygget, prøvet på telefonen og forkastet 12/12, fordi rulningen blev værre og
+pilene var unødvendige):
+- linjens navn øverst og mærket »7. led«,
+- ▲/▼-pile og trykbare nabokort,
+- egen snap-styring efter målte korthøjder,
+- slægtledstal i topbjælken.
+
+**Kendt rest:** Generationer har ingen VoiceOver-handlinger til at skifte led og søskende (se Detaljekrav). Det
+løses senere som en tilføjelse oven på `VariantC`, ikke ved at bygge visningen om.
+
+### Slægtled (Kolonner beholdes) *(rev. 3)*
+
+Slægtled er de eksisterende kolonner (`VariantB`):
+- Kolonner på 166 pt side om side, med forældre til venstre og børn til højre, og vandret rulning.
+- Tryk vælger. ‹ og › viser, hvor der er flere led.
+- »Åbn profil« står på den valgte, og »⌖ Centrér« findes. Langt tryk gør en person til ny midte.
+- Afsnittene med mulige slægtled (kuld og kilde) og de uforbundne med kilde og forbehold.
+
+**Trin 3 retter kun afskæringen:**
+- **Hele navnet står.**
+  - I dag stopper navne efter to linjer med »…« (`numberOfLines={2}`). Det gælder også afsnittene for mulige
+    slægtled og uforbundne.
+  - Det rammer hver syvende: 245 af bogens 1.729 afdøde har navne over ca. 34 tegn (prod, 12/12).
+  - Kortet bliver højere, og kolonnen ruller lodret som i dag. Kortene har ingen fast højde, så intet andet
+    flytter sig.
+- **Kolonneoverskriften knækker ikke tilfældigt.**
+  - I dag står fx »Forældre · 4. slægtled · V-linjen« som én tekst, der knækker, hvor der tilfældigvis er plads.
+  - Overskriften deles i faste linjer. Hver linje er smal nok til kolonnen ved standardtekst.
+  - Ved største iOS-tekst må en linje ombrydes mellem ord, men aldrig afskæres.
+  - Den nøjagtige form vælger projektejeren på canvasset, på tavlen »Slægtled – kolonnerne beholdes, afskæring
+    rettet«:
+    - **A** *(Claudes anbefaling)*: Slægtskabet står øverst (»Forældre«), og slægtled og linje står under
+      (»4. slægtled · V-linjen«). Ankerkolonnen har kun den anden linje.
+    - **B** (valgfrit tillæg til A): Slægtleddet skrives med årbogens tælling, »4. (11.) slægtled«, og linjen står
+      på en tredje linje.
+      - Tallet i parentes findes kun for IV- og V-linjen.
+      - Når udgaverne er uenige, vises den nyeste udgaves tal (202 af 487 `samme_som`-par er uenige mellem 1939 og
+        2018-20).
+      - Linjestamfædre, der står i to linjer, vises i den linje, de grundlægger.
+- **Uændret:**
+  - kolonnebredden,
+  - den vandrette rulning og den automatiske rulning til ankeret,
+  - tryk og langt tryk,
+  - sidekolonnerne, der stikker ind fra kanten (de viser, at der er mere at rulle til).
+- **Kun mobilen.** Overskriftsteksten kommer fra `columnLabel` i `@daa/core`, som web også bruger.
+  - Mobilen deler teksten i linjer i sin egen gengivelse eller får en ny core-funktion, der kun tilføjer.
+  - `columnLabel`'s output og web ændres ikke.
+
+**Fravalgt** (revision 2's form; projektejeren 12/12, efter at have set den tegnet):
+- ét slægtled i fuld bredde og vejen »Start: [navn] › far«,
+- valg pr. forælder (»‹ Far: …« og »‹ Mor: …«) og »[N] børn ›«,
+- startpunkt pr. indgang,
+- at `anchorId`, `up`, `down`, `selectAncestor` og `selectDescendant` slettes.
+
+**Færdig:** Jest kan ikke se, om tekst skæres af.
+- Beviset er en telefontest med release-build og de længste navne i en kolonne, ved standardtekst og største
+  iOS-tekst.
+- Intet navn ender på »…«, ingen overskriftslinje afskæres, og rulningen føles som før.
+- Jest sikrer kun, at navnekortene ikke har en linjegrænse, og at overskriftens linjer gengives hver for sig.
 
 ### Slægtskab (var »Er vi i familie?«, ark, kun Dit stamtræ)
 
@@ -459,11 +487,13 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
 - **Dynamic Type:**
   - Kort og overskrifter kan vokse, og lange navne får flere linjer.
   - Intet mærke er under `MinimumTypeSize`.
-  - Generationers snap-afstande følger de målte korthøjder og tåler et fokuskort med knap ved stor tekst.
+  - *(rev. 3)* Generationer beholder sine faste kortmål og snap-afstande (rør ikke den native rulning). Kortene
+    viser kun årstal, så navnet har plads.
   - Bundlinjens pille må gerne afkorte navnet, men aldrig ikonet.
 - **VoiceOver:**
   - Man skal kunne høre fokusperson, relation, usikkerhed og position.
-  - Man skal kunne skifte søskende og led med knapper.
+  - Man skal kunne skifte søskende og led med knapper. *(rev. 3)* Generationer mangler det endnu (kendt rest, se
+    Generationer).
   - Arkets svar læses op, og fokus vender tilbage til den knap, der åbnede arket.
   - Bundlinjens visninger har valgt tilstand.
 - **Betegnelser** *(rev. 2)*:
@@ -493,10 +523,13 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
    *Færdig:* Projektejeren kan finde sig selv og forældrene uden at rulle, kan skifte mellem de tre visninger i
    bundlinjen og kommer hjem via søgefeltet. Fra kan kun skiftes i Slægtskab. Tilbage fra en profil lander i samme
    visning.
-2. **Generationer.** Linjenavn og vejviser øverst, »7. led«, kort og pile op og ned i hele sporet, søskendepile,
-   mors trykflade og forbehold ved kanterne. Vejviser og rød rute bruger samme kontrol af identitet og farbar vej.
-3. **Slægtled.** Afløser Kolonner (`VariantB`) med valg pr. forælder, vejen, kandidatafsnittene efter bogens
-   markering og afsnittet for uforbundne personer.
+2. **Generationer** *(rev. 3)*. Den eksisterende visning med små tilføjelser: ingen overskrift eller bjælke over
+   Mor, kun årstal, stiplede usikre kanter og »generationer« i vejviser-pillen. Bygget og prøvet på telefonen
+   (PR #705).
+3. **Slægtled** *(rev. 3)*. Kolonnerne beholdes. Hele navnet står, og kolonneoverskriften deles i faste linjer i
+   den form, projektejeren vælger på canvasset (A, evt. med B).
+
+   *Færdig:* Telefontesten under Slægtled er bestået, og rulning, tryk og kolonnebredde er uændrede.
 4. **Slægtskab som ark.** Alle svartilstande, trin som links og én lukkevej. Sammenligningen på samme skærm fra
    trin 1 fjernes.
 5. **Slægtens udgave.** Linjerne flyttes til slægtens side som linjevalg med kanonisk linjenøgle,
