@@ -244,6 +244,17 @@ describe('samlKortSteder', () => {
       expect(samlKortSteder(pts, { periode, visUdenAar: false }).udenAar).toBe(2);
       expect(samlKortSteder(pts, { periode, visUdenAar: false, lag: ['doed'] }).udenAar).toBe(1);
     });
+    it('en vielse uden år tæller begge partnere', () => {
+      const r = samlKortSteder([punkt({ kind: 'vielse', personId: null, unionId: 'f1', partnere: ['a', 'b'] })], { periode });
+      expect(r.udenAar).toBe(2);
+    });
+    it('én person med udateret fødsel og vielse tæller 1', () => {
+      const r = samlKortSteder([
+        punkt({ kind: 'fødsel', personId: 'a', lat: 55.1 }),
+        punkt({ kind: 'vielse', personId: null, unionId: 'f1', partnere: ['a'], lat: 56.2 }),
+      ], { periode });
+      expect(r.udenAar).toBe(1);
+    });
     it('er 0 uden periode, og tæller ikke punkter på steder, der har punkter i perioden', () => {
       const udaterede = [punkt({ personId: 'p1' })];
       expect(samlKortSteder(udaterede).udenAar).toBe(0);

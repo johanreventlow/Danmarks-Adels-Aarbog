@@ -201,8 +201,14 @@ export function samlKortSteder(
       opts?.medBegivenheder && periode ? (p) => periodeStatus(p, periode) === 'uden-aar' : undefined))
     .sort(sorter);
   // Samme steder som de grå, men uafhængigt af visUdenAar; tæller personer/godser (entitetsnøglen fra fletningen) én gang.
-  const udenAar = new Set(
-    udaterede.filter((p) => !viste.has(stedsnoegle(p))).map(deltager),
-  ).size;
+  // Samme optælling som stedets `antal` (personId + partnere + estateId), så en vielse tæller begge partnere.
+  const udenAarIder = new Set<string>();
+  for (const p of udaterede) {
+    if (viste.has(stedsnoegle(p))) continue;
+    if (p.personId) udenAarIder.add('p:' + p.personId);
+    for (const id of p.partnere ?? []) udenAarIder.add('p:' + id);
+    if (p.estateId) udenAarIder.add('g:' + p.estateId);
+  }
+  const udenAar = udenAarIder.size;
   return { steder, graa: graaSteder, lagtal, udenAar };
 }
