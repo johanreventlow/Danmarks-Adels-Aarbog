@@ -1,7 +1,7 @@
 import { act, fireEvent, renderRouter, testRouter } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 import { within } from '@testing-library/react-native';
-import { buildModel, type Db } from '@daa/core';
+import { buildModel, GRADE_FORAELDER_UKENDT, type Db } from '@daa/core';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolve } from 'node:path';
 import { AccessibilityInfo, FlatList, Modal, ScrollView, StyleSheet } from 'react-native';
@@ -600,6 +600,38 @@ test('Familier og Slægtled har en overskrift i det rullende indhold', async () 
       expect(view.queryByText(tekst)).toBeNull();
     }
   }
+});
+
+test('Slægtled viser hele navnet i alle tre korttyper', async () => {
+  const navne = {
+    '101': 'Almar Prøvesen Papirkvist Eksempelborg Testgren Slægtsprøvesen',
+    '202': 'Bertel Eksempelsen Papirgren Prøvebjerg Testkilde Stamtavlesen',
+    '303': 'Cilla Prøvedatter Eksempelgren Papirborg Testlinje Kildeskriver',
+  };
+  const modelMedLangeNavne = buildModel({
+    persons: Object.entries(navne).map(([id, name]) => ({ ...model.byId['101'], id, name, koen: 'mand' })),
+    unions: [],
+    parentChild: [],
+  });
+  const koordinat = { sourceId: '1', linje: 'V', lineageId: '1', parentLineageId: null, gennem: null, kuld: null };
+  const markering = { grade: GRADE_FORAELDER_UKENDT, kilde: 'Prøvekilde' };
+  useStore.setState({
+    model: modelMedLangeNavne,
+    meId: '101',
+    genCoordsByPerson: {
+      '101': [{ ...koordinat, lokal: 2 }],
+      '202': [{ ...koordinat, lokal: 1 }],
+      '303': [{ ...koordinat, lokal: 3 }],
+    },
+    parentsUnknownByPerson: { '101': markering, '303': markering },
+  });
+
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: SLAEGTLED }));
+
+  const kolonner = view.UNSAFE_getAllByType(ScrollView).find((rul) => rul.props.horizontal)!;
+  expect(Object.values(navne).map((navn) => within(kolonner).getByText(navn).props.numberOfLines))
+    .toEqual([undefined, undefined, undefined]);
 });
 
 test('Fokus viser begge forældre og bedsteforældre på begge sider', async () => {

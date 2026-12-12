@@ -504,7 +504,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                       <Pressable key={p.id} onPress={() => setFocus(p.id, undefined, { noter: false })} style={styles.bCardFallback}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                           <View style={{ flex: 1, minWidth: 0 }}>
-                            <Serif size={16} style={{ lineHeight: 17 }} numberOfLines={2}>{p.name}</Serif>
+                            <Serif size={16}>{p.name}</Serif>
                             {p.years ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 2 }}>{p.years}</Mono> : null}
                             <Mono size={8} color={Colors.goldInk} style={{ letterSpacing: 8 * 0.06, textTransform: 'uppercase', marginTop: 2 }}>muligt slægtled</Mono>
                           </View>
@@ -529,7 +529,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                     {canAnc ? <Serif size={16} color="#bcae93">‹</Serif> : null}
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      <Serif size={16} style={{ lineHeight: 17 }} numberOfLines={2}>{p.name}</Serif>
+                      <Serif size={16}>{p.name}</Serif>
                       {p.years ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 2 }}>{p.years}</Mono> : null}
                     </View>
                     {canDesc ? <Serif size={16} color="#bcae93">›</Serif> : null}
@@ -557,7 +557,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
                       <Pressable key={person.id} onPress={() => setFocus(person.id, undefined, { noter: false })} style={styles.bCardFallback}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                           <View style={{ flex: 1, minWidth: 0 }}>
-                            <Serif size={15} style={{ lineHeight: 16 }} numberOfLines={2}>{person.name}</Serif>
+                            <Serif size={15}>{person.name}</Serif>
                             {person.years ? <Mono size={8.5} color={Colors.inkMuted} style={{ marginTop: 1 }}>{person.years}</Mono> : null}
                             {kilde ? <Mono size={7.5} color={Colors.inkMuted} style={{ marginTop: 2 }}>Kilde: {kilde}</Mono> : null}
                           </View>
