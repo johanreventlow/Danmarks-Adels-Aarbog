@@ -111,10 +111,10 @@ test('viser fem faner i rækkefølge og åbner arket over den aktuelle fane', as
   const view = await vis('/dit-stamtrae');
   const faner = view.getAllByRole('button', { name: /, tab,/ });
   expect(faner.map((fane) => fane.props.accessibilityLabel.split(',')[0])).toEqual([
-    'Hjem', 'Slægterne', 'Dit stamtræ', 'Kort', 'Søg',
+    'Hjem', 'Slægter', 'Dit stamtræ', 'Kort', 'Søg',
   ]);
 
-  fireEvent.press(view.getByRole('button', { name: /^Slægterne, tab/ }));
+  fireEvent.press(view.getByRole('button', { name: /^Slægter, tab/ }));
 
   expect(view.getPathname()).toBe('/dit-stamtrae');
   expect(view.getByRole('button', { name: /^Dit stamtræ, tab/, selected: true })).toBeOnTheScreen();
@@ -124,7 +124,7 @@ test('viser fem faner i rækkefølge og åbner arket over den aktuelle fane', as
 test('fanetryk fra en underside beholder undersiden bag arket', async () => {
   useStore.setState({ geoLoaded: true });
   const view = await vis('/slaegt/reventlow/besiddelser?visning=kort');
-  fireEvent.press(view.getByRole('button', { name: /^Slægterne, tab/ }));
+  fireEvent.press(view.getByRole('button', { name: /^Slægter, tab/ }));
 
   expect(view.getPathnameWithParams()).toBe('/slaegt/reventlow/besiddelser?visning=kort');
   fireEvent.press(view.getByRole('button', { name: 'Luk' }));
@@ -134,7 +134,7 @@ test('fanetryk fra en underside beholder undersiden bag arket', async () => {
 
 test('arkets søgning filtrerer og valg af Reventlow aktiverer fanen og lukker arket', async () => {
   const view = await vis();
-  fireEvent.press(view.getByRole('button', { name: /^Slægterne, tab/ }));
+  fireEvent.press(view.getByRole('button', { name: /^Slægter, tab/ }));
   // Kun slægter, der er i appen, står i arket; ingen pladsholdere for kommende udtræk.
   expect(view.queryByText('Tilføjes i kommende udtræk')).toBeNull();
   fireEvent.changeText(view.getByPlaceholderText('Find en slægt'), 'xyz');
@@ -145,7 +145,7 @@ test('arkets søgning filtrerer og valg af Reventlow aktiverer fanen og lukker a
   fireEvent.press(view.getByRole('button', { name: 'Reventlow' }));
 
   expect(view.getPathname()).toBe('/slaegt/reventlow');
-  expect(view.getByRole('button', { name: /^Slægterne, tab/, selected: true })).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: /^Slægter, tab/, selected: true })).toBeOnTheScreen();
   expect(view.queryByText('Vælg slægt')).toBeNull();
   fireEvent.press(view.getByRole('button', { name: 'Skift slægt ▾' }));
   expect(view.getByText('Vælg slægt')).toBeOnTheScreen();
@@ -156,7 +156,7 @@ test('arkets søgning filtrerer og valg af Reventlow aktiverer fanen og lukker a
 
 test('tilbage lukker modalarket uden at navigere', async () => {
   const view = await vis();
-  fireEvent.press(view.getByRole('button', { name: /^Slægterne, tab/ }));
+  fireEvent.press(view.getByRole('button', { name: /^Slægter, tab/ }));
   const ark = view.UNSAFE_getAllByType(Modal).find((modal) => modal.props.visible);
   expect(ark).toBeDefined();
   fireEvent(ark!, 'requestClose');
@@ -167,7 +167,7 @@ test('tilbage lukker modalarket uden at navigere', async () => {
 
 test('det direkte link til slægtslisten bruger samme søgning og valg', async () => {
   const view = await vis('/slaegter');
-  expect(view.getByRole('header', { name: 'Slægterne' })).toBeOnTheScreen();
+  expect(view.getByRole('header', { name: 'Slægter' })).toBeOnTheScreen();
   fireEvent.changeText(view.getByPlaceholderText('Find en slægt'), 'ingen sådan slægt');
   expect(view.getByText('Ingen slægter fundet.')).toBeOnTheScreen();
   fireEvent.changeText(view.getByPlaceholderText('Find en slægt'), 'reventlow');
@@ -190,7 +190,7 @@ test.each([
   await act(async () => fireEvent.press(view.getByRole('link', { name: titel })));
   expect(view.getPathnameWithParams()).toBe(adresse);
   if (titel !== 'Bogmærker') {
-    expect(view.getByRole('button', { name: /^Slægterne, tab/, selected: true })).toBeOnTheScreen();
+    expect(view.getByRole('button', { name: /^Slægter, tab/, selected: true })).toBeOnTheScreen();
   }
   if (titel === 'Slægtens kort') {
     fireEvent.press(view.getByRole('button', { name: 'Tilbage' }));
@@ -820,7 +820,7 @@ test('faneskift fra Slægtens træ noterer i slægtens slot, mens slægtsarket b
   const view = await vis('/slaegt/reventlow/stamtrae?fokus=303');
   fireEvent.press(view.getByRole('button', { name: SLAEGTLED }));
   noterSet.mockClear();
-  fireEvent.press(view.getByRole('button', { name: /^Slægterne, tab/ }));
+  fireEvent.press(view.getByRole('button', { name: /^Slægter, tab/ }));
   expect(view.getByText('Vælg slægt')).toBeOnTheScreen();
   fireEvent.press(view.getByRole('button', { name: 'Luk slægtsvælger' }));
   expect(noterSet).not.toHaveBeenCalled();

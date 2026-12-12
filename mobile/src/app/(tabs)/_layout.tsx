@@ -82,7 +82,7 @@ export default function TabsLayout() {
           <Tabs.Screen name="index" options={{ title: 'Hjem', tabBarIcon: BorgIcon }} />
           <Tabs.Screen
             name="(slaegter)"
-            options={{ title: 'Slægterne', tabBarIcon: SkjoldIcon }}
+            options={{ title: 'Slægter', tabBarIcon: SkjoldIcon }}
             listeners={{ tabPress: (event) => { event.preventDefault(); aabnArk(); } }}
           />
           <Tabs.Screen
