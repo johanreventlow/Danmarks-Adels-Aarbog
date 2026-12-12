@@ -24,10 +24,7 @@ export default function DitStamtrae() {
       if (!params || !('til' in params)) return;
       const { til: _til, ...resterende } = params;
 
-      state.setDitStart(null);
-      state.setDitTil(til);
-      state.setDitSammenlignAaben(true);
-      state.markerDitVistUdefra();
+      state.aabnDitSammenlignFraLink(til);
 
       // Expo kopierer søgeparametre til den overliggende rute ved navigation gennem rodstakken.
       const tabs = navigation.getParent();

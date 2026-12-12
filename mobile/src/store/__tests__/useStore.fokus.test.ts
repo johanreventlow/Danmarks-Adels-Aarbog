@@ -5,7 +5,7 @@ jest.mock('../../data/seed', () => ({ get SEED() { return mockSeed(); } }));
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { selectDitFokus, useStore } from '../useStore';
+import { selectDitFokus, selectDitTilManglerOffline, useStore } from '../useStore';
 
 const P = (id: string) => ({ id, name: `Person ${id}`, born: null, died: null, years: '', title: '', bio: '', privat: false });
 // 1 → 2 → 3 ; 1 → 4
@@ -407,6 +407,150 @@ test('setDitStart ændrer ikke Dit stamtræs fokus', async () => {
 
   expect(s().ditStartId).toBe('303');
   expect(selectDitFokus(s())).toBe('101');
+});
+
+describe('Slægtskab i Dit stamtræ', () => {
+  test('linkmål overlever eksempeldata og rammer i live-modellen', async () => {
+    mockLoad.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('stadig offline'));
+    await s().load();
+    expect(s().source).toBe('seed');
+
+    s().aabnDitSammenlignFraLink('alias2');
+    expect(s()).toMatchObject({ ditTilId: null, ditTilLink: 'alias2', senestSet: [] });
+    expect(selectDitTilManglerOffline(s())).toBe(true);
+
+    mockLoad.mockResolvedValueOnce(svar({ alias2: '2' }));
+    await s().load();
+    expect(s()).toMatchObject({ source: 'live', ditTilId: '2', ditTilLink: 'alias2' });
+    expect(selectDitTilManglerOffline(s())).toBe(false);
+  });
+
+  test('seed-indlæsning validerer Til igen og beholder linkmålet', async () => {
+    mockLoad.mockResolvedValueOnce(svar({ alias2: '2' }));
+    await s().load();
+    s().aabnDitSammenlignFraLink('alias2');
+
+    mockLoad.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('stadig offline'));
+    await s().load();
+    expect(s()).toMatchObject({ source: 'seed', ditTilId: null, ditTilLink: 'alias2' });
+    expect(selectDitTilManglerOffline(s())).toBe(true);
+  });
+
+  describe('med live-modellen', () => {
+    beforeEach(async () => { mockLoad.mockResolvedValueOnce(svar({ alias2: '2' })); await s().load(); });
+
+    test('linkhandlingen nulstiller Fra og rydder pausen i én opdatering', () => {
+      s().setDitStart('3');
+      s().setDitTil('4');
+      s().setDitSammenlignAaben(true);
+      s().pauseDitSammenlign('4', 42);
+      const opdatering = jest.fn();
+      const afmeld = useStore.subscribe(opdatering);
+      try {
+        s().aabnDitSammenlignFraLink('alias2');
+      } finally {
+        afmeld();
+      }
+
+      expect(opdatering).toHaveBeenCalledTimes(1);
+      expect(s()).toMatchObject({
+        ditStartId: null, ditTilId: '2', ditTilLink: 'alias2', ditSammenlignPause: null,
+        ditSammenlignAaben: true, ditVistUdefra: true, focusId: '1', senestSet: [],
+      });
+    });
+
+    test.each(['4', null])('et nyt Til eller Ryd (%s) nulstiller linkmålet', async (til) => {
+      s().aabnDitSammenlignFraLink('alias2');
+      s().setDitTil(til);
+
+      expect(s()).toMatchObject({ ditTilLink: null, ditTilId: til, senestSet: [] });
+      mockLoad.mockResolvedValueOnce(svar({ alias2: '2' }));
+      await s().load();
+      expect(s()).toMatchObject({ ditTilLink: null, ditTilId: til });
+    });
+
+    test('pause og genoptag beholder Fra, Til og vejtrinnets position', () => {
+      s().setDitStart('3');
+      s().setDitTil('2');
+      s().setDitSammenlignAaben(true);
+      s().pauseDitSammenlign('1', 42);
+      s().genoptagDitSammenlign();
+      expect(s()).toMatchObject({
+        ditSammenlignAaben: false, ditSammenlignPause: { trinId: '1', scrollY: 42, fase: 'lukker' },
+      });
+
+      s().markerDitSammenlignProfil();
+      s().genoptagDitSammenlign();
+      expect(s()).toMatchObject({
+        ditStartId: '3', ditTilId: '2', ditSammenlignAaben: true, senestSet: [],
+        ditSammenlignPause: { trinId: '1', scrollY: 42, fase: 'profil' },
+      });
+    });
+
+    test('ryd pause holder sammenligningen lukket og bevarer Fra og Til', () => {
+      s().aabnDitSammenlignFraLink('alias2');
+      s().setDitStart('3');
+      s().pauseDitSammenlign('1', 42);
+      s().markerDitSammenlignProfil();
+      s().rydDitSammenlignPause();
+      s().markerDitSammenlignProfil();
+      s().genoptagDitSammenlign();
+
+      expect(s()).toMatchObject({
+        ditStartId: '3', ditTilId: '2', ditTilLink: 'alias2', ditSammenlignAaben: false, ditSammenlignPause: null,
+      });
+    });
+
+    test('fjernet identitet rydder pausen og linkmålet, også efter ny indlæsning', async () => {
+      await s().setMe('3');
+      s().aabnDitSammenlignFraLink('alias2');
+      s().pauseDitSammenlign('1', 42);
+      s().markerDitSammenlignProfil();
+
+      await s().setMe(null);
+      const ryddet = { ditTilId: null, ditTilLink: null, ditSammenlignPause: null, ditSammenlignAaben: false };
+      expect(s()).toMatchObject(ryddet);
+      mockLoad.mockResolvedValueOnce(svar({ alias2: '2' }));
+      await s().load();
+      expect(s()).toMatchObject(ryddet);
+    });
+
+    test.each(['familie', 'generationer', 'slaegtled'] as const)(
+      'visTilITraeet centrerer ved samme kanoniske fokus og noterer én gang fra %s', (visning) => {
+        s().setFocus('2', 'dit', { noter: false });
+        s().setVisning(visning, 'dit');
+        const noterSet = jest.fn(s().noterSet);
+        useStore.setState({ noterSet });
+        s().aabnDitSammenlignFraLink('alias2');
+        s().pauseDitSammenlign('1', 42);
+        s().markerDitSammenlignProfil();
+        s().genoptagDitSammenlign();
+        const taeller = s().ditCentrerTaeller;
+
+        s().visTilITraeet('alias2');
+
+        expect(s()).toMatchObject({
+          visning: 'familie', focusId: '2', ditCentrerTaeller: taeller + 1, ditTilId: '2',
+          ditSammenlignAaben: false, ditSammenlignPause: null, ditVistUdefra: true, senestSet: ['2'],
+        });
+        expect(noterSet.mock.calls).toEqual([['2', 'dit']]);
+      },
+    );
+
+    test.each(['familie', 'generationer', 'slaegtled'] as const)(
+      'visTilITraeet med andet fokus noterer begge fra %s, Til øverst', (visning) => {
+        s().setFocus('3', 'dit', { noter: false });
+        s().setVisning(visning, 'dit');
+        const noterSet = jest.fn(s().noterSet);
+        useStore.setState({ noterSet });
+
+        s().visTilITraeet('2');
+
+        expect(s()).toMatchObject({ visning: 'familie', focusId: '2', senestSet: ['2', '3'] });
+        expect(noterSet.mock.calls).toEqual([['3', 'dit'], ['2', 'dit']]);
+      },
+    );
+  });
 });
 
 
