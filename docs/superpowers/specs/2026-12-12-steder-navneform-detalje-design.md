@@ -126,10 +126,10 @@ markør, ikke det enkelte faktums kobling: redaktøren må flytte et faktum væk
 | (X, `false`) eksisterende | (Y, `true`), alle Y inkl. X og `NULL` | **aldrig** af importen (S9/genimport); importen skriver heller aldrig en markeret række |
 
 Fortryd, der ville ændre markøren fra `true` til `false`, kræver force, hvis der findes en `change_event` på samme
-række (`tabel`, `row_pk`) med højere `seq` end sættets egen sidste hændelse på rækken, i et sæt, der hverken er det
-sæt, der fortrydes, eller er fortrudt (redaktøren har truffet et nyere valg, også hvis det endte med samme tekst).
-»Nyere« defineres ved hændelsernes rækkefølge, ikke sættenes id eller oprettelsestid, fordi et sæt kan være åbnet før
-og genbrugt efter (`begin_change_set`). Testes også med et allerede åbent sæt. Det generelle
+række (`tabel`, `row_pk`) med højere `change_event.id` end sættets egen sidste hændelse på rækken, i et sæt, der
+hverken er det sæt, der fortrydes, eller er fortrudt (redaktøren har truffet et nyere valg, også hvis det endte med
+samme tekst). »Nyere« defineres ved hændelsens globale id, ikke ved `seq` (nulstilles pr. sæt) og ikke ved sættenes id
+eller oprettelsestid, fordi et sæt kan være åbnet før og genbrugt efter (`begin_change_set`). Testes også med et allerede åbent sæt. Det generelle
 mønster »rettet frem og tilbage til samme værdi« passerer ellers divergenstjekket overalt i fortryd; det er en kendt
 rest uden for denne leverance.
 
