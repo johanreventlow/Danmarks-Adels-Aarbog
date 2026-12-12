@@ -464,6 +464,21 @@ ejer dry-run/resultat/genindlæsning — genbrug for de nye handlinger), `StedDe
   Step 5: commit** `feat(web): omdøb, opret, læg sammen og flyt fakta i Redaktion → Steder`.
 - [ ] **Step 6: Codex diff-review af PR 2**, Opus afvejer; draft-PR med »mobil: læsning følger med her; redigering i #664«.
 
+**Tilføjet 12/12 (projektejeren, lukker #695): ret og fjern en navneforms detalje.** En redaktør skal altid kunne
+rette og fjerne stedets detalje. Det sker på **navneformen** i stedets liste, ikke pr. faktum: en delt form (prod 12/12:
+32 former med detalje, 12 delt af op til 7 fakta, typisk et gravkapel) er samme bygning, så rettelsen skal gælde alle
+dens fakta. En detalje pr. faktum (egen tabel) er fravalgt som overengineering; den tages op, hvis et reelt tilfælde
+viser sig. Kræver en databasedel før web-delen, med eget design- og planreview, når opgaven tages op:
+- Ny writer (arbejdsnavn `red_ret_navneform_detalje(p_navneform_id, p_detalje)`; `NULL` = fjern), på de tre lister
+  (db-rls, db-verify c1/red_*-vagt, db-migrations' ACL-blok), versioneret (ét ændringssæt, kan fortrydes), 7b-lås.
+- Ordlydsreglen (`PLACE_DETALJE_UDENFOR_ORDLYD`) skal lempes for redaktørens rettelse, ellers kan »koret« ikke blive
+  »nordre kor«. Afgør i designet hvordan (fx et felt, der markerer detaljen som redaktørens, så næste import ikke
+  overskriver den), og at kravet om ikke-tom detalje (`PLACE_DETALJE_TOM`) stadig gælder.
+- Ingen læk: rettelsen er stedets data og sker på stedet, ikke ved en persons faktum. Skærmen viser »gælder N
+  begivenheder« (`antal_fakta` fra `red_sted_navneformer`, som tæller skjulte fakta med).
+- `red_flyt_fakta_sted` med samme navneform og tom detalje svarer OK uden at ændre noget; skærmen må ikke tilbyde det
+  som »fjern detalje«.
+
 ---
 
 ## Afvejning af plan-reviewet (Opus, 10/12)
