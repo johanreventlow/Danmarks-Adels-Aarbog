@@ -209,7 +209,8 @@ redaktørens stedtekst. Decisions-linjen fra 10/12 får en tilføjelse med netop
 
 - Egen DB-PR med blokken `steder-navneform-detalje` sidst i `db-migrations.sql`, opgraderingstest fra prods commit,
   DDL-fortryd-runbook, generalprøve på frisk kopi, prod via projektejerens shell efter grøn CI og ja, `get_advisors`
-  bagefter.
+  bagefter. Den præcise deploykommando (låsefil, før-fil, eksklusiv-fil og blokudsnit i én transaktion) står i
+  `docs/runbooks/2026-12-12-steder-navneform-detalje.md`, som er autoritativ for ceremonien.
 - Tests: rettelse, fjernelse, no-op, `PLACE_DETALJE_INGEN`, for lang, tom, 7b-lås, ikke-redaktør; ordlydsreglen stadig
   aktiv for umarkerede rækker; markøren kan ikke slås fra på en fri detalje; sammenlægning og flytning afviser at ændre
   eller udfylde en markeret række og lader ens detaljer gå igennem (markøren følger); flytning væk fra en markeret form

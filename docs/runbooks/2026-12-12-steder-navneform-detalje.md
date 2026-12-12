@@ -69,6 +69,14 @@ Forvent grøn verify med `red_ret_navneform_detalje(bigint,text)`, 0 markerede o
 navneformhændelser som før. Tjek også, at anon og et almindeligt medlem stadig kun ser detaljer ved synlige fakta,
 og at ingen af rollerne kan læse den nye kolonne.
 
+**Samtidighed og låsetid på kopien.** Kør deploykommandoen én gang mere på en ny kopi, mens to andre sessioner arbejder:
+(a) en læser, der i en løkke kalder `SELECT count(*) FROM public.fact_steddetalje` som anon, og (b) en stedwriter, der
+har en åben transaktion med `red_sammenlaeg_sted` på opdigtede prøvesteder. Forvent, at deployen venter på writeren
+(eksklusiv `daa-fortryd-slet`) i stedet for at deadlocke, og at læseren kun står stille fra eksklusiv-filen til commit.
+Mål den tid med `\timing` omkring eksklusiv-filen og blokken, og skriv tallet i generalprøvens udfald. En afbrydelse med
+`55P03` (NOWAIT) eller `lock_timeout` er ufarlig: transaktionen ruller tilbage uden ændringer, og kommandoen kan køres
+igen, når den modstridende lås er sluppet.
+
 Prøv DDL-fortryd straks på kopien som beskrevet nedenfor og kontrollér fase 3-kataloget og de bevarede data. Sæt
 blokken på igen, og prøv redaktørens rettelse, fjernelse og fortryd på kopien med opdigtede prøverækker. Den
 almindelige fortrydelse skal genskabe detaljen og markøren. DDL-fortryd skal nu afvise, også når den sidste
