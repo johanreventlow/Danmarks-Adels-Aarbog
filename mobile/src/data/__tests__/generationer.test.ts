@@ -33,3 +33,19 @@ test('slaegtledTekst kobler kildekoordinaten til den kanoniske linjenøgle', () 
   // Den trykte kode alene matcher ikke en kanonisk nøgle, når afbildningen findes.
   expect(slaegtledTekst(coords, 'V', kildeKode)).toBeNull();
 });
+
+test('slaegtledTekst tager den nyeste udgaves tal, når udgaverne tæller forskelligt', () => {
+  const kildeKode = { '1:IV': 'lensgrevelig', '3:V': 'lensgrevelig', '1:III': 'meckl', '3:III': 'meckl' };
+  const udgaver = [{ sourceId: '1', aar: 2018 }, { sourceId: '3', aar: 1939 }];
+  // Linjehoved: 2018-20 »1. (14.)«, 1939 »1« uden gennemgående tal → årbogens nyeste form.
+  const hoved = [{ sourceId: '1', linje: 'IV', lokal: 1, gennem: 14 }, { sourceId: '3', linje: 'V', lokal: 1, gennem: null }];
+  expect(slaegtledTekst(hoved, 'lensgrevelig', kildeKode, udgaver)).toBe('1. (14.) slægtled');
+  // 1939 ligger 7 led under 2018-20 → 2018-20 vinder.
+  const forskudt = [{ sourceId: '3', linje: 'III', lokal: 5, gennem: null }, { sourceId: '1', linje: 'III', lokal: 12, gennem: null }];
+  expect(slaegtledTekst(forskudt, 'meckl', kildeKode, udgaver)).toBe('12. slægtled');
+  // Kun 1939 har tal i linjen → 1939's tal.
+  expect(slaegtledTekst([{ sourceId: '3', linje: 'III', lokal: 5, gennem: null }], 'meckl', kildeKode, udgaver)).toBe('5. slægtled');
+  // Uenighed inden for nyeste udgave → intet tal.
+  const uenig = [{ sourceId: '1', linje: 'III', lokal: 12, gennem: null }, { sourceId: '1', linje: 'III', lokal: 13, gennem: null }];
+  expect(slaegtledTekst(uenig, 'meckl', kildeKode, udgaver)).toBeNull();
+});

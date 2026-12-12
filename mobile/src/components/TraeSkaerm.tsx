@@ -657,7 +657,7 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
 
   const focusPerson = snapPath[snapDepth] ? model.byId[snapPath[snapDepth]] : null;
   const linje = sporLinje(focusPerson ? linjeByPerson[focusPerson.id] : undefined, activeLinje);
-  const ledMaerke = slaegtledTekst(genCoordsByPerson[snapPath[snapDepth]], linje, model.lineage?.kildeKode); // topbjælken + fokuskortets label
+  const ledMaerke = slaegtledTekst(genCoordsByPerson[snapPath[snapDepth]], linje, model.lineage?.kildeKode, model.udgaver); // topbjælken + fokuskortets label
   // Sporet går op gennem den primære forælder (faderen, når han er kendt; loaderens compareParentOrder). Den anden
   // forælder — i praksis moderen — vises i topbjælken. Står hendes egne forældre i data (sjældent: kun når hun selv
   // er født i slægten), flytter et tryk sporet over på hendes linje; ellers åbner det hendes personside.

@@ -54,21 +54,35 @@ export function kunAarstal(p: { born: number | null; died: number | null; years:
 
 // Fokuspersonens slægtled i den linje, topbjælken viser, skrevet som årbogen: linjens eget tal og — for linjer, der
 // udgår af en anden (fx den grevelige af 1673 af den mecklenburgske) — det gennemgående tal i parentes: »1. (12.)
-// slægtled«. Kun koordinater i den viste linje med tal tæller (DAA 1939 har ingen); uenige tal giver null.
+// slægtled«. Udgaverne tæller forskelligt (1939 ligger fx 7 led under 2018-20 i den holstenske og mecklenburgske linje,
+// fordi 2018-20 har flere ældre generationer med), så tallet tages fra den NYESTE udgave, der har et slægtled for
+// personen i linjen (ukendt årstal sidst). Uenighed inden for den udgave giver null; et manglende gennemgående tal
+// tæller ikke som uenighed.
 // `linje` er den kanoniske linjenøgle (som topbjælken og linjechippen bruger); koordinaten bærer udgave + trykt kode og
 // oversættes via `kildeKode` (Lineage.kildeKode). Uden afbildning sammenlignes den trykte kode direkte (ældre data).
 export function slaegtledTekst(
   coords: readonly Pick<GenCoord, 'sourceId' | 'linje' | 'lokal' | 'gennem'>[] | undefined,
   linje: string | null,
   kildeKode?: Record<string, string>,
+  udgaver?: readonly { sourceId: string; aar: number | null }[],
 ): string | null {
+  if (linje == null) return null;
   const linjeAf = (c: Pick<GenCoord, 'sourceId' | 'linje'>) => kildeKode?.[`${c.sourceId}:${c.linje}`] ?? c.linje;
-  const iLinjen = (coords ?? []).filter((c) => linje != null && linjeAf(c) === linje && c.lokal != null);
-  const forste = iLinjen[0];
-  if (!forste || iLinjen.some((c) => c.lokal !== forste.lokal || (c.gennem ?? null) !== (forste.gennem ?? null))) return null;
-  return forste.gennem != null && forste.gennem !== forste.lokal
-    ? `${forste.lokal}. (${forste.gennem}.) slægtled`
-    : `${forste.lokal}. slægtled`;
+  const iLinjen = (coords ?? []).filter((c) => linjeAf(c) === linje && c.lokal != null);
+  if (!iLinjen.length) return null;
+  const aar = new Map((udgaver ?? []).map((u) => [u.sourceId, u.aar]));
+  const nyesteKilde = [...new Set(iLinjen.map((c) => c.sourceId))].sort((a, b) => {
+    const aa = aar.get(a) ?? null;
+    const ba = aar.get(b) ?? null;
+    return aa === ba ? 0 : aa == null ? 1 : ba == null ? -1 : ba - aa;
+  })[0];
+  const fraNyeste = iLinjen.filter((c) => c.sourceId === nyesteKilde);
+  const lokale = new Set(fraNyeste.map((c) => c.lokal));
+  const gennem = new Set(fraNyeste.map((c) => c.gennem).filter((g): g is number => g != null));
+  if (lokale.size !== 1 || gennem.size > 1) return null;
+  const [lokal] = lokale;
+  const [g] = gennem;
+  return g != null && g !== lokal ? `${lokal}. (${g}.) slægtled` : `${lokal}. slægtled`;
 }
 
 // Linjen i Spors topbjælke: den valgte linje (linjechippen), når fokus-personen står i den; ellers personens
