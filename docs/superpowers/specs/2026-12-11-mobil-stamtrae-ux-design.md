@@ -21,8 +21,9 @@ nu: *byg ikke en visning om, der virker; læg små rettelser oven på den.*
   blev lavet (trin 2, PR #705). Ombygningen med pile op og ned, egen snap-styring, linjenavn øverst og »7. led« er
   fravalgt: Projektejeren prøvede den på telefonen, og rulningen blev værre.
 - **Slægtled** beholder kolonnerne (`VariantB`). Listen i fuld bredde med vejen øverst, valg pr. forælder og
-  »[N] børn ›« er fravalgt (projektejeren 12/12, efter at have set begge tegnet). Trin 3 retter kun, at navne og
-  kolonneoverskrifter skæres af.
+  »[N] børn ›« er fravalgt (projektejeren 12/12, efter at have set begge tegnet). Trin 3 retter afskårne navne og
+  overskrifter, skriver slægtleddet som i årbogen, sætter linjens navn i et bånd over kolonnerne og fjerner
+  overskriften »Slægtled«.
 - **Slægtledstal hører til Slægtled.** De vises ikke i Generationer (projektejeren 12/12).
 - Afsnit, der er ændret i revision 3, er mærket *(rev. 3)*. Det, der er afløst, står i afsnittene som fravalgt, så
   begrundelsen ikke går tabt.
@@ -187,10 +188,11 @@ blød overgang.
   - Hver knap har en `accessibilityLabel` med navnet og en beskrivende sætning, også når navnet ikke står synligt:
     »Familie – familien omkring personen«, »Generationer – op og ned gennem generationerne«, »Slægtled – ét
     slægtled ad gangen« og »Slægtskab – er vi i familie?«. *(rev. 3)* Slægtled-teksten passer til den fravalgte
-    liste; når kolonnerne beholdes, er »Slægtled – slægtleddene side om side« mere præcis (kendt rest).
+    liste. Trin 3 ændrer den til »Slægtled – slægtleddene side om side«.
 - **Navne i pillen:** »Familie«, »Generationer« og »Slægtled«.
   - Navnet »Generationer« er valgt (projektejeren 11/12; visningen hed før Spor og kortvarigt Stamlinje).
   - Visningens navn står også som overskrift øverst i indholdet og ruller med det. Det er ikke en fast bjælke.
+    *(rev. 3)* Det gælder kun Familie. Generationer og Slægtled har ingen overskrift (projektejeren 12/12).
   - Bundlinjens fulde visningsnavn og valgte tilstand læses op, også når pillen afkorter navnet.
 - **Ikonerne** (projektejeren 11/12; lærredet »Bundlinjens ikoner – runde 2«) tegner hver visnings form. En person
   er en cirkel, og personen i fokus er udfyldt.
@@ -296,7 +298,8 @@ vejviser. Trin 2 (PR #705) lagde kun dette ovenpå:
 - vejviser og rød rute mod dig med ★ DIG-mærket,
 - søskende sidelæns,
 - »Hendes slægt ›«,
-- »Åbn profil« på fokuskortet.
+- tryk på det valgte kort åbner profilen (der er ingen særskilt »Åbn profil«-knap),
+- stryg eller tryk på et søskendekort i fokusrækken skifter søskende.
 
 **Fravalgt** (revision 2's form, bygget, prøvet på telefonen og forkastet 12/12, fordi rulningen blev værre og
 pilene var unødvendige):
@@ -317,60 +320,86 @@ Slægtled er de eksisterende kolonner (`VariantB`):
 - »Åbn profil« står på den valgte, og »⌖ Centrér« findes. Langt tryk gør en person til ny midte.
 - Afsnittene med mulige slægtled (kuld og kilde) og de uforbundne med kilde og forbehold.
 
-**Projektejerens valg 12/12** (efter tavlen »Slægtled – kolonnerne beholdes, afskæring rettet«):
-- **B:** Slægtleddet skrives med årbogens tælling, »4. (15.) slægtled«.
-- **Ingen overskrift »Slægtled«** over ankerkolonnen. Bundlinjen siger allerede, hvilken visning man er i.
-- **»V-linjen« udgår.** I stedet står linjens navn fra bogen (`lineage.navn`, fx »Den grevelige linje af 1673«)
-  **én gang over kolonnerne** (forslag 3 på tavlen »Slægtled – linjens navn, tre forslag«; fravalgt: navnet i hver
-  kolonne og »Linje V«).
-  - Båndet viser ankerpersonens linje. Det står fast over den vandrette rulning og ruller ikke med kolonnerne.
-  - Kolonnerne viser kun slægtskab og slægtled.
-  - En kolonne, hvis slægtled hører til en anden linje end ankerets, viser selv den linjes navn i kursiv under
-    slægtleddet, fx en linjes stamfar, der også står i III.
-  - Har ankeret ingen entydig linje, vises intet bånd, og kolonnerne viser kun slægtskab og slægtled.
-  - Linjens navn findes via kildens trykte kode (`GenCoord.sourceId` + `GenCoord.linje`) → `lineage.navn`. Det
-    testes med rigtige kanoniske linjenøgler, ikke forenklede koder (lærdom fra trin 2).
-- **»Åbn profil« og »⌖ Centrér« får 44 pt høje trykflader** i trin 3.
-- **Sidekolonnerne i kanten bliver**, som de er.
+**Projektejerens valg 12/12** (tavlerne »Slægtled – kolonnerne beholdes, afskæring rettet« og »Slægtled –
+linjens navn, tre forslag«). Trin 3 leverer alt nedenfor:
+- **Hele navnet står** på alle kort.
+- **Årbogens tælling:** slægtleddet skrives som i bogen, »4. (15.) slægtled«.
+- **Ingen overskrift »Slægtled«.** Bundlinjen siger allerede, hvilken visning man er i.
+- **»X-linjen« udgår.** Linjens navn fra bogen (fx »Den grevelige linje af 1673«) står én gang i et bånd over
+  kolonnerne.
+- **»Åbn profil« og »⌖ Centrér«** får trykflader på mindst 44 × 44 pt.
+- **Sidekolonnerne i kanten** bliver, som de er.
+- Fravalgt på tavlerne: overskriften i faste linjer med »V-linjen« (form A alene), linjens navn i hver kolonne og
+  »Linje V«.
 
-**Trin 3 retter kun afskæringen** (og det, projektejeren har valgt ovenfor):
-- **Hele navnet står.**
-  - I dag stopper navne efter to linjer med »…« (`numberOfLines={2}`). Det gælder også afsnittene for mulige
-    slægtled og uforbundne.
-  - Det rammer hver syvende: 245 af bogens 1.729 afdøde har navne over ca. 34 tegn (prod, 12/12).
-  - Kortet bliver højere, og kolonnen ruller lodret som i dag. Kortene har ingen fast højde, så intet andet
-    flytter sig.
-- **Kolonneoverskriften knækker ikke tilfældigt.**
-  - I dag står fx »Forældre · 4. slægtled · V-linjen« som én tekst, der knækker, hvor der tilfældigvis er plads.
-  - Overskriften deles i faste linjer. Hver linje er smal nok til kolonnen ved standardtekst.
-  - Ved største iOS-tekst må en linje ombrydes mellem ord, men aldrig afskæres.
-  - Den nøjagtige form vælger projektejeren på canvasset, på tavlen »Slægtled – kolonnerne beholdes, afskæring
-    rettet«:
-    - **A** *(Claudes anbefaling)*: Hver del af den nuværende tekst står på sin egen linje: slægtskab
-      (»Forældre«), slægtled (»4. slægtled«) og linje (»V-linjen«). Ankerkolonnen har kun de to sidste.
-      - Overskriften vises med mindst 11 pt (`MinimumTypeSize`), og ved den størrelse kan slægtled og linje ikke
-        stå på samme linje i 166 pt.
-      - Teksten er uændret og deles kun ved » · «. Derfor er A ren mobil.
-    - **B** (valgfrit tillæg til A): Slægtleddet skrives med årbogens tælling, »4. (11.) slægtled«.
-      - Kolonnen (`TreeColumn`) bærer kun den færdige tekst, ikke `gennem`. B kræver derfor en ændring i
-        `@daa/core`, som web deler, eller en kopi af kernens udvælgelse i mobilen. Kernen vælger tallet ved
-        enighed, mens B vælger den nyeste udgave, så de to tal kan følge forskellige regler.
-      - Tallet i parentes findes kun for IV- og V-linjen.
-      - Når udgaverne er uenige, vises den nyeste udgaves tal (202 af 487 `samme_som`-par er uenige mellem 1939 og
-        2018-20).
-      - Linjestamfædre, der står i to linjer, vises i den linje, de grundlægger.
-- **44 pt:** I Slægtled er »Åbn profil« ca. 29 pt og »⌖ Centrér« ca. 23 pt høje i dag (`bOpenBtn`, `bMidteBtn`).
-  Trin 3 gør begge mindst 44 pt (projektejeren 12/12). Kortene bliver lidt højere, men rulningen ændres ikke.
-- **Uændret:**
-  - kolonnebredden,
-  - den vandrette rulning og den automatiske rulning til ankeret,
-  - tryk og langt tryk,
-  - sidekolonnerne, der stikker ind fra kanten (de viser, at der er mere at rulle til).
-- **Web ændres ikke.** Overskriftsteksten kommer fra `columnLabel` i `@daa/core`, som web også bruger.
-  - Med B og linjens navn fra bogen (begge valgt) har mobilen brug for mere, end kolonnen bærer i dag
-    (`gennem` og linjens navn). Det kommer fra en ny core-funktion, der kun tilføjer, så web er urørt. Det er en
-    bevidst undtagelse fra »kun `mobile/`« (projektejerens valg af B 12/12).
-  - `columnLabel`'s output ændres ikke. Paritetstesten skal være grøn.
+**Hvilken koordinat der gælder.** Det gælder både slægtledstallene og linjen.
+- **Én koordinat pr. person og kanonisk linje:**
+  - Koordinaten kommer fra den nyeste kendte udgave med et lokalt slægtled, målt på `model.udgaver[].aar`.
+  - `lokal` og `gennem` hentes altid fra samme koordinat og blandes aldrig på tværs af udgaver.
+  - Parentesen vises, når den valgte koordinat har `gennem` (i bogen kun de to linjer med gennemgående tal).
+- **Kanonisk linje for en koordinat:**
+  - Koblingen går fra kanonisk person-id, `sourceId` og trykt kode gennem kildens stamtavleskema til et entydigt
+    lineage-id og den kanoniske linjenøgle (som `model.linjeRaekkerBy` i `linjeRaekker.ts`). Navnet læses fra
+    `model.lineage`.
+  - Den slår ikke rå `lineage`-rækker op på kilde og kode. 1939's IV svarer fx til 2018-20's V.
+  - Mangler koblingen, eller er den tvetydig, har koordinaten ingen linje. Så vises intet linjenavn, og
+    koordinaten tæller ikke som »en anden linje«.
+- **Kolonnens slægtled:**
+  - Har kolonnens personer samme kanoniske linje og samme `lokal`, vises tallet.
+  - Er de uenige, afgør det valgte kort, når dets egen koordinat er entydig. Ellers vises intet tal.
+  - Er de kun uenige om `gennem`, vises `lokal` alene.
+
+**Linjebåndet:**
+- Båndet følger `anchorId`.
+  - Ankerets linje er dets ene kanoniske linje.
+  - Har ankeret flere, er det den ene linje, hvor ankeret er `headId`: linjens stamfar som linjens hoved i den
+    nyeste udgave med rækker.
+  - Giver reglen nul eller flere linjer, vises intet bånd og ingen særskilte linjenavne i kolonnerne.
+- Båndet står fast over den vandrette rulning og ruller ikke med kolonnerne. Det tager lidt lodret plads fra
+  kolonnerne.
+- En kolonne viser kun et linjenavn i kursiv under slægtleddet, når dens viste slægtled hører til én kanonisk
+  linje, der afviger fra båndets. En blandet eller ukendt kolonne viser intet linjenavn.
+
+**Kolonneoverskriften** består af separate tekstfelter:
+- **Almindelige kolonner:**
+  - slægtskab (den eksisterende betegnelse, fx »Forældre«, hvor den findes),
+  - slægtled,
+  - eventuelt linjenavn.
+
+  Ud over fjerde led har `columnLabel` ingen slægtskabsbetegnelse, når slægtleddet kendes. Så vises kun
+  slægtleddet.
+- **Ankerkolonnen** viser kun slægtleddet, når det findes.
+- **Kandidatkolonnen** bevarer forbehold, kuld og kilde.
+  - Den får aldrig en slægtskabsbetegnelse som »Forældre«, for kandidater er ikke dokumenterede forældre.
+  - Tal og linjenavn vises kun, når kandidaternes koordinater siger det samme.
+- **Uforbundne** bevarer deres overskrift og forbehold.
+- **Bredde:** De længste ventede linjer, fx »2× Tipoldeforældre« og »14. (25.) slægtled«, har 18 tegn, ca. 137,5 pt
+  ved 11 pt mono med 0,1 em spatiering.
+  - De skal stå på én linje hver ved standardtekst i 166 pt. Tallet er beregnet, ikke målt på telefonen.
+  - Ved største iOS-tekst ombrydes teksten uden afskæring.
+
+**Navnene:**
+- `numberOfLines` fjernes i alle tre korttyper (almindelige, kandidater, uforbundne).
+- Det rammer hver syvende: 245 af bogens 1.729 afdøde har navne over ca. 34 tegn (prod, 12/12).
+- Navnenes faste `lineHeight` må ikke skære bogstaver af ved største tekst.
+- Kortene vokser med indholdet. De efterfølgende kort skubbes ned, og kolonnen ruller lodret som i dag.
+
+**Uændret:**
+- kolonnebredden,
+- den vandrette rulning og centreringen på ankeret,
+- den uafhængige lodrette rulning pr. kolonne,
+- tryk og langt tryk,
+- `anchorId`, `up` og `down`,
+- sidekolonnerne, der stikker ind fra kanten.
+
+**Bundlinjens oplæsning:** »Slægtled – ét slægtled ad gangen« passer til den fravalgte liste. Trin 3 ændrer den
+til »Slægtled – slægtleddene side om side«.
+
+**Web ændres ikke:**
+- Mobilen får `gennem`, den valgte koordinat og linjens navn pr. kolonne fra en ny core-funktion, der kun tilføjer.
+  Det er en bevidst undtagelse fra »kun `mobile/`« (projektejerens valg af B 12/12).
+- `columnLabel` og webkolonnerne ændres ikke. Deres eksisterende core-tests står uændrede, og paritetstesten er
+  grøn.
 
 **Fravalgt** (revision 2's form; projektejeren 12/12, efter at have set den tegnet):
 - ét slægtled i fuld bredde og vejen »Start: [navn] › far«,
@@ -378,11 +407,29 @@ Slægtled er de eksisterende kolonner (`VariantB`):
 - startpunkt pr. indgang,
 - at `anchorId`, `up`, `down`, `selectAncestor` og `selectDescendant` slettes.
 
-**Færdig:** Jest kan ikke se, om tekst skæres af.
-- Beviset er en telefontest med release-build og de længste navne i en kolonne, ved standardtekst og største
-  iOS-tekst.
-- Intet navn ender på »…«, ingen overskriftslinje afskæres, og rulningen føles som før.
-- Jest sikrer kun, at navnekortene ikke har en linjegrænse, og at overskriftens linjer gengives hver for sig.
+**Færdig:**
+- **Core-test med rigtige kanoniske linjenøgler** (`slaegt:N:lineage:M:scheme:canonical`) dækker:
+  - en omnummereret linje på tværs af udgaver (1939's IV ≡ 2018-20's V),
+  - uenige tal (`lokal` og `gennem` fra samme udgave),
+  - tvetydigt anker og linjestamfar i to linjer,
+  - blandet kolonne, kandidatkolonne og manglende data.
+
+  De eksisterende forventninger til `columnLabel` står uændrede.
+- **Mobilens jest-test** kontrollerer:
+  - viste tal og linjenavne, og båndet,
+  - at overskriften »Slægtled« og tekst med »-linjen« er væk (testen i `slaegtsnavigation.test.tsx`, der i dag
+    kræver overskriften, rettes),
+  - fulde navne i alle tre korttyper,
+  - 44 pt-trykflader og den nye oplæsning i bundlinjen.
+- **Telefontest** med release-build på 393 × 852 pt, ved standardtekst og største iOS-tekst, med VoiceOver. Den
+  dækker:
+  - synlig tekst uden »…«,
+  - båndets placering under vandret rulning,
+  - 44 pt-trykflader,
+  - valg i begge retninger, »⌖ Centrér« og profil → tilbage,
+  - at rulningen føles som før.
+
+  For hvert punkt skrives bestået eller afvigelse i PR'en.
 
 ### Slægtskab (var »Er vi i familie?«, ark, kun Dit stamtræ)
 
@@ -529,7 +576,8 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
   - »Fokus«, »Spor«, »Stamlinje«, »Kolonner« og »Følg linjen« står ikke i UI.
   - Tilbage-knapper bærer destinationens navn.
   - »Led« bruges kun om slægtled.
-- **Ingen pynt, der ligner betjening.** Pile og ▾ står kun ved noget, der kan trykkes på.
+- **Ingen pynt, der ligner betjening.** Pile og ▾ står kun ved noget, der kan trykkes på. *(rev. 3)* Undtaget er
+  Generationers vejviser og rutemarkører fra trin 2.
 
 ## Trinene (én PR hver, testes på telefonen) *(rev. 2)*
 
@@ -554,10 +602,11 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
 2. **Generationer** *(rev. 3)*. Den eksisterende visning med små tilføjelser: ingen overskrift eller bjælke over
    Mor, kun årstal, stiplede usikre kanter og »generationer« i vejviser-pillen. Bygget og prøvet på telefonen
    (PR #705).
-3. **Slægtled** *(rev. 3)*. Kolonnerne beholdes. Hele navnet står, og kolonneoverskriften deles i faste linjer i
-   den form, projektejeren vælger på canvasset (A, evt. med B).
+3. **Slægtled** *(rev. 3)*. Kolonnerne beholdes, og alt under »Projektejerens valg 12/12« i afsnittet Slægtled
+   leveres: hele navne, årbogens tælling, linjebåndet, ingen overskrift, 44 pt-knapper og den nye oplæsning i
+   bundlinjen.
 
-   *Færdig:* Telefontesten under Slægtled er bestået, og rulning, tryk og kolonnebredde er uændrede.
+   *Færdig:* som under »Færdig« i afsnittet Slægtled (core-test, jest og telefontest med resultat pr. punkt).
 4. **Slægtskab som ark.** Alle svartilstande, trin som links og én lukkevej. Sammenligningen på samme skærm fra
    trin 1 fjernes.
 5. **Slægtens udgave.** Linjerne flyttes til slægtens side som linjevalg med kanonisk linjenøgle,

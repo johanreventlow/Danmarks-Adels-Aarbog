@@ -43,6 +43,8 @@ uenighed vinder spec'en, og afvigelsen meldes til controlleren.
 ## Global Constraints
 
 - **Kun `mobile/`:** Ingen ændringer i `web/`, `schema.sql`, `db-*.sql`, RLS eller `packages/`. Ingen prod-DDL.
+  *(rev. 3)* Undtagelse: fase 3 Task 3.1 tilføjer en ren funktion i `packages/core` (projektejerens valg af B
+  12/12). Eksisterende core-funktioner og web ændres ikke.
 - **Fasens kontrol** (ikke Codex' egen vurdering):
 
   ```bash
@@ -404,55 +406,46 @@ Udført som små tilføjelser oven på `VariantC`, ikke som ny komponent (spec r
   rulning og snap.
 - Slægtledsdata, se fase 3.
 
-## Fase 3 — Slægtled (PR 3, Codex `medium`) *(rev. 3)*
+## Fase 3 — Slægtled (PR 3, Codex `medium`; Task 3.1 `high`) *(rev. 3)*
 
-Kolonnerne (`VariantB`) beholdes. Fasen retter kun afskæring (spec rev. 3, »Slægtled«). Gren
-`feat/mobil-stamtrae-3-slaegtled` fra `origin/main` efter merge af #705.
+Kolonnerne (`VariantB`) beholdes. Indholdet er spec'ens afsnit »Slægtled« (rev. 3), som er bindende. Gren
+`feat/mobil-stamtrae-3-slaegtled` fra `origin/main` (#705 er merget). Detaljeplanen skrives ud fra koden på
+`origin/main`.
 
-**Valgt 12/12:** B (årbogens tælling), ingen overskrift »Slægtled«, 44 pt-knapper (Task 3.3b), sidekolonnerne
-bliver, linjens navn fra bogen én gang i et bånd over kolonnerne (forslag 3). Detaljeplanen skrives ud fra koden
-efter merge af #705.
+- **Task 3.1 (core, kun tilføjelse — `packages/core/src/`):** Ny ren funktion, fx `slaegtledKolonner(model, cols,
+  genCoords, linjeRaekkerBy, udgaver, anchorId)`. Den giver pr. kolonne:
+  - den valgte koordinat (`lokal` og `gennem` fra samme udgave, nyeste efter `udgaver[].aar`),
+  - kolonnens kanoniske linje og linjenavn (gennem stamtavleskemaet, som `linjeRaekker.ts`),
+  - ankerets linje til båndet (én linje, eller `headId`-reglen; ellers `null`),
+  - for kandidatkolonnen: tal og linje kun ved samme udsagn.
 
-- **Task 3.0 (overskrift væk):** `Visningsoverskrift` »Slægtled« over ankerkolonnen fjernes. Test: Ingen
-  overskrift »Slægtled« i visningen. Bundlinjens navn står stadig.
+  `columnLabel`, `buildBidirectionalColumns` og web ændres ikke.
 
-- **Task 3.1 (navne):** Fjern `numberOfLines={2}` på navnene i `VariantB`. Det gælder alle tre steder:
-  - almindelige kort,
-  - kort i kandidatafsnittet,
-  - kort blandt de uforbundne.
-
-  Test: Et opdigtet navn på over 60 tegn gengives uden `numberOfLines`.
-- **Task 3.2 (overskrift, form A):**
-  - `columnLabel` i `@daa/core` ændres ikke.
-  - Mobilen viser overskriften som separate `Mono`-linjer: slægtskab og slægtled. »X-linjen« udgår.
-  - Et fast bånd over den vandrette rulning viser ankerets linjenavn fra bogen. En kolonne i en anden linje viser
-    selv sit linjenavn i kursiv. Uden entydig linje: intet bånd.
-  - Test: Bånd med ankerets linjenavn; en kolonne i en anden linje viser sit eget navn; intet bånd uden linje;
-    ingen tekst »-linjen« i visningen.
-  - Hver del er mindst 11 pt (`MinimumTypeSize`). Ved standardtekst er den længste del (fx »2× Tipoldeforældre«
-    eller »14. slægtled«) smal nok til 166 pt.
-  - Test: Hver kolonnetype giver de forventede linjer. Typerne er ane, anker, efterkommer, kandidat og uden
-    slægtledstal (ankerets »Fokus« vises fortsat ikke).
-- **Task 3.3 (B, valgt):** Årbogens tælling »N. (M.) slægtled« (`GenCoord.gennem`).
-  - Ny core-funktion, der kun tilføjer (projektejeren valgte B 12/12). Den giver mobilen `gennem` og linjens
-    navn fra bogen pr. kolonne. `TreeColumn` bærer ingen af delene i dag. `columnLabel` og web
-    ændres ikke, og paritetstesten skal være grøn.
-  - Reglerne er:
-    - den nyeste udgaves tal, når udgaverne er uenige,
-    - linjestamfædre i den linje, de grundlægger,
-    - kun IV- og V-linjen har tallet i parentes.
-  - Testes med rigtige kanoniske linjenøgler (`slaegt:N:lineage:M:scheme:canonical`) og ikke forenklede koder,
-    som i fase 2 skjulte fejlen.
-- **Task 3.3b (valgt 12/12):** »Åbn profil« og »⌖ Centrér« i `VariantB` får mindst 44 pt høje
-  trykflader (`NavigationSize.pressTarget`).
-- **Task 3.4 (controller):**
-  - kontrol,
-  - telefontest efter spec'ens »Færdig« under Slægtled (længste navne, standardtekst og største iOS-tekst,
-    rulningen som før),
-  - draft-PR.
+  Test med rigtige kanoniske nøgler for alle tilfælde under spec'ens »Færdig«: omnummereret linje (1939 IV ≡
+  2018-20 V), uenige tal, tvetydigt anker, linjestamfar i to linjer, blandet kolonne, kandidat og manglende data.
+  De eksisterende `columnLabel`-test står uændrede.
+- **Task 3.2 (navne, mobil):** `numberOfLines` fjernes i alle tre korttyper i `VariantB`. Navnenes `lineHeight`
+  må ikke skære tekst ved største tekst. Test: et opdigtet navn på over 60 tegn uden linjegrænse i hver korttype.
+- **Task 3.3 (overskrift og bånd, mobil):**
+  - Overskriften er separate `Mono`-felter: slægtskab (eksisterende betegnelse, hvor den findes; aldrig i
+    kandidatkolonnen), slægtled (»N. (M.) slægtled«) og eventuelt linjenavn i kursiv.
+  - Et fast bånd over den vandrette `ScrollView` viser ankerets linjenavn.
+  - Ingen »-linjen«.
+  - Test: tal og navne fra Task 3.1 vises; bånd og kolonnens afvigende linje; intet bånd uden ankerlinje;
+    kandidatkolonnen uden »Forældre«.
+- **Task 3.4 (overskrift, oplæsning, 44 pt, mobil):**
+  - `Visningsoverskrift` »Slægtled« fjernes. Den eksisterende test i `slaegtsnavigation.test.tsx`, der kræver
+    den, rettes.
+  - Bundlinjens oplæsning bliver »Slægtled – slægtleddene side om side«.
+  - »Åbn profil« og »⌖ Centrér« får mindst 44 pt (`NavigationSize.pressTarget`).
+- **Task 3.5 (controller):**
+  - kontrol, både mobilens og core's (`npm run test -w @daa/core`),
+  - telefontest efter spec'ens punktliste med resultat pr. punkt i PR'en,
+  - draft-PR med »mobil:« og en web-linje (»ikke relevant, fordi kun en tilføjende core-funktion«).
 
 **Fravalgt** (revision 2): `SlaegtledVisning.tsx`, `byggSlaegtled`, vejen `SlaegtledTrin` og forældre- og
 børnevalgene. Desuden at `VariantB`, `anchorId`, `up`, `down`, `selectAncestor` og `selectDescendant` slettes.
+Fravalgt på tavlerne: form A alene (»V-linjen«), linjens navn i hver kolonne og »Linje V«.
 
 ## Fase 4 — Slægtskab som ark (PR 4, Codex `medium`)
 
