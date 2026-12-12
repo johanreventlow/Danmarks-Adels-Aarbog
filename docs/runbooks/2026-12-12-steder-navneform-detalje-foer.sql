@@ -1,0 +1,60 @@
+-- Før-målinger for steder-navneform-detalje. Kør med psql -X -v ON_ERROR_STOP=1 før DDL.
+-- Hver snapshotside skal have 0 tomme detaljer eller detaljer uden for ordlyden.
+-- Kendt rest: change_event(tabel,row_pk) har intet indeks. Fortryd søger efter nyere hændelser
+-- i den sjældne gren, hvor rækken er markeret og før-snapshottets markør er false.
+
+SELECT op, count(*) AS antal
+  FROM public.change_event
+ WHERE tabel = 'place_navneform'
+ GROUP BY op ORDER BY op;
+
+SELECT count(*) FILTER (WHERE side = 'foer') AS foer_ugyldige_detaljer,
+       count(*) FILTER (WHERE side = 'efter') AS efter_ugyldige_detaljer
+  FROM public.change_event e
+ CROSS JOIN LATERAL (VALUES ('foer', e.foer), ('efter', e.efter)) AS s(side, snapshot)
+ WHERE e.tabel = 'place_navneform'
+   AND s.snapshot->>'detalje' IS NOT NULL
+   AND (private.stedform_norm(s.snapshot->>'detalje') = ''
+        OR coalesce(position(private.stedform_norm(s.snapshot->>'detalje')
+                             IN private.stedform_norm(s.snapshot->>'navneform')), 0) = 0);
+
+-- Samme grundlag som private.kortred_7b_aaben. Antallet er en selvstændig oplysning.
+SELECT count(DISTINCT n.id) AS navneformer_med_aabent_7b_vindue
+  FROM private.creation_import_write w
+  JOIN private.creation_import i ON i.id = w.import_id
+  JOIN public.place_navneform n ON w.pk = jsonb_build_object('id', n.id)
+ WHERE w.tabel = 'place_navneform'
+   AND i.status <> 'fortrudt'
+   AND i.vindue_lukket_at IS NULL;
+
+DO $maal_markoer$
+DECLARE v_antal bigint;
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_attribute a
+              WHERE a.attrelid = 'public.place_navneform'::regclass
+                AND a.attname = 'detalje_redaktion' AND NOT a.attisdropped) THEN
+    SELECT count(*) INTO v_antal FROM public.place_navneform WHERE detalje_redaktion;
+    RAISE NOTICE 'Markerede navneformer: %', v_antal;
+  END IF;
+END
+$maal_markoer$;
+
+-- Finalize gemmer hash på den sidste logrække pr. batch og nøgle. Kolonnen ændrer
+-- hashen for eksisterende rækker, også med false og også ved et lukket vindue.
+DO $nulvagt_7b$
+DECLARE v_antal bigint;
+BEGIN
+  SELECT count(*) INTO v_antal
+    FROM (SELECT DISTINCT ON (w.batch_id, w.pk) w.pk, w.after_sha256
+            FROM private.creation_import_write w
+           WHERE w.tabel = 'place_navneform'
+           ORDER BY w.batch_id, w.pk, w.seq DESC) AS seneste
+    JOIN public.place_navneform n ON seneste.pk = jsonb_build_object('id', n.id)
+   WHERE seneste.after_sha256 IS NOT NULL;
+  RAISE NOTICE '7b-efterhash på eksisterende navneformer: %', v_antal;
+  IF v_antal <> 0 THEN
+    RAISE EXCEPTION 'STEDER_NAVNEFORM_DETALJE_7B_HASH: % gemte efterhashes for eksisterende navneformer', v_antal
+      USING ERRCODE = '55000';
+  END IF;
+END
+$nulvagt_7b$;
