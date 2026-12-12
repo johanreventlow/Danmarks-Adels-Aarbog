@@ -1,4 +1,4 @@
-# Mobil stamtræ — fast bundlinje og tre visninger: implementeringsplan (revision 2)
+# Mobil stamtræ — fast bundlinje og tre visninger: implementeringsplan (revision 3)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -9,13 +9,13 @@ søgefelt med hjem som første forslag og et roligere Familie-billede. Ingen fun
 skærm*. Valget ligger i storen som `visning` pr. træ og afløser `variant`. Der er ingen nye ruter (revision 1's
 stakke og `useTur` udgår). Profilen ligger i rodstakken over fanen, så træet forbliver monteret under den.
 - Ren logik ligger i `mobile/src/data/` med enhedstest, så skærmene kun tegner.
-- Nye komponenter ligger i `mobile/src/components/stamtrae/`. `TraeSkaerm.tsx` tømmes gradvist: Generationer i fase
-  2, Slægtled i fase 3, arket i fase 4.
+- Nye komponenter ligger i `mobile/src/components/stamtrae/`. *(rev. 3)* `VariantC` (Generationer) og `VariantB`
+  (Slægtled) bliver i `TraeSkaerm.tsx` og får kun små rettelser; arket flyttes ud i fase 4.
 
 **Tech Stack:** Expo v56 / expo-router. Læs <https://docs.expo.dev/versions/v56.0.0/> før kode (`mobile/AGENTS.md`).
 Desuden React Native, `react-native-svg`, zustand (`useStore`), jest + `expo-router/testing-library` og `@daa/core`.
 
-**Spec:** `docs/superpowers/specs/2026-12-11-mobil-stamtrae-ux-design.md`, revision 2. Læs den før hver fase. Ved
+**Spec:** `docs/superpowers/specs/2026-12-11-mobil-stamtrae-ux-design.md`, revision 3. Læs den før hver fase. Ved
 uenighed vinder spec'en, og afvigelsen meldes til controlleren.
 
 ## Udførelse (projektejeren 11/12: kodningen sker med Codex)
@@ -43,6 +43,8 @@ uenighed vinder spec'en, og afvigelsen meldes til controlleren.
 ## Global Constraints
 
 - **Kun `mobile/`:** Ingen ændringer i `web/`, `schema.sql`, `db-*.sql`, RLS eller `packages/`. Ingen prod-DDL.
+  *(rev. 3)* Undtagelse: fase 3 Task 3.1 tilføjer en ren funktion i `packages/core` (projektejerens valg af B
+  12/12). Eksisterende core-funktioner og web ændres ikke.
 - **Fasens kontrol** (ikke Codex' egen vurdering):
 
   ```bash
@@ -384,53 +386,72 @@ Rækkefølge: 1.6 → 1.7 → 1.8 → 1.9 → 1.10 → 1.11.
 
 ---
 
-## Fase 2 — Generationer (PR 2, Codex `medium`)
+## Fase 2 — Generationer (PR 2, Codex `medium`) *(rev. 3: bygget, PR #705)*
 
-Afløser `VariantC` på stedet med `components/stamtrae/GenerationerVisning.tsx`.
+Udført som små tilføjelser oven på `VariantC`, ikke som ny komponent (spec rev. 3, »Generationer«). Gren
+`feat/mobil-stamtrae-2-generationer`, netto kun `mobile/`:
+- Ingen overskrift »Generationer« og ingen linje- eller navnebjælke over Mor.
+- Kun årstal på kortene (`kunAarstal` i `mobile/src/data/selectors.ts`).
+- Stiplet streg ved formodet/omstridt, også på den røde rute.
+- Vejviser-pillen siger »generationer«.
 
-- **Task 2.1 (ren logik, `data/selectors.ts`):**
-  - `sporNaboer(model, snapPath, snapDepth): { op: ModelPerson | null; ned: ModelPerson | null }` =
-    `snapPath[snapDepth ∓ 1]`, også i efterkommerhalen; `null` ved enderne.
-  - `vejTilMig(model, snapPath, snapDepth, meId): { way; rute } | null` — én kontrol, som både vejviser og rød rute
-    bruger. `null` uden `meId` eller uden farbar vej.
-  - `entydigtSlaegtled(genCoords, id): number | null` — tal kun, når bogen har ét entydigt `lokal`.
-  - Test: `['404','303','101']` på dybde 1/0/2; forældreløs uden og med børn; `vejTilMig` med `meId: null` og i en
-    uforbundet gren → `null`; to forskellige `lokal` → `null`.
-- **Task 2.2 (visningen):**
-  - Øverst: overskriften »Generationer«, linjens navn og vejviseren (fra `vejTilMig`).
-  - Fokuskortet: »Åbn profil« (44 pt), mærket `` `${n}. led` `` kun ved `entydigtSlaegtled`, og konfidens og »Kun i
-    …« ved kanten.
-  - Op og ned: nabokortene kan trykkes (`'Gå op til [navn]'` / `'Gå ned til [navn]'`), og ▲/▼ som `RaekkePil`-stil
-    i sporets kanter. Pil, kort og stryg flytter samme indeks (`moveSnapGen(±1)`) og genopbygger ikke stien. Ved
-    enderne skjules pilen, og fokuskortets label slutter med `'Starten af sporet'` / `'Slutningen af sporet'`.
-  - Søskende med `RaekkePil` (`moveSnapSib`). Mor som egen trykflade ved faderens kort med profil og »Hendes slægt ›«.
-    Mangler en forælder eller dennes slægt, forklares det ved forældrekortet.
-  - Snap-afstande følger målte korthøjder. Stryg mellem søskende kolliderer ikke med kantstryg.
-  - Test: indgang bygger `['404','303','101']`; `'Gå op til Carl Papirsen'` → fokus `'303'`; ved enden ingen
-    `'Gå op til …'` og `'Starten af sporet'` i fokuskortets label; `'Hendes slægt ›'` → fokus `'606'`; ingen vejviser
-    uden `meId`; profil → tilbage bevarer `snapDepth`.
-- **Task 2.3 (controller):** kontrol, telefon (stryg, kantstryg, stor tekst, VoiceOver), draft-PR.
+**Fravalgt efter telefontest 12/12** (lokal gren `feat/mobil-stamtrae-2-forsoeg1` i Codex-klonen, ikke pushet):
+- `GenerationerVisning.tsx`, `sporNaboer`, ▲/▼ og nabokort som knapper,
+- egen snap-styring,
+- `entydigtSlaegtled` med »7. led«,
+- slægtled i topbjælken med en core-afbildning `Lineage.kildeKode` (rullet tilbage i `8d6f0bff`).
 
-## Fase 3 — Slægtled (PR 3, Codex `medium`)
+**Lærdom til de næste faser:**
+- Grønne test og review fanger ikke, hvordan rulning føles. Rør ikke `VariantC`'s eller `VariantB`'s native
+  rulning og snap.
+- Slægtledsdata, se fase 3.
 
-Afløser `VariantB` på stedet med `components/stamtrae/SlaegtledVisning.tsx`.
+## Fase 3 — Slægtled (PR 3, Codex `medium`; Task 3.1 `high`) *(rev. 3)*
 
-- **Task 3.1 (ren logik, `data/slaegtled.ts`):** `byggSlaegtled(model, trin, genCoords, parentsUnknown)` og vejen
-  `SlaegtledTrin = { id; ophav: string | null }` med `stiOp`, `stiBoern`, `stiVaelg`, `stiTil` (som revision 1's
-  task 3.1). Desuden:
-  - `foraeldre: { person; rolle: 'Far' | 'Mor' | 'Forælder' }[]` — alle kendte forældre, ét valg hver.
-  - `kandidater: { overskrift: 'Mulige forældre' | 'Andre i forrige slægtled'; kolonne: TreeColumn } | null` — kun
-    med bogens markering og synlige kandidater (`buildBidirectionalColumns`).
-  - Test: børneflok i bogens orden; medforælder giver hendes flok; to forældre giver to valg; ingen markering →
-    `kandidater: null`; markering → den rigtige overskrift; vejen indeholder aldrig en kandidat som forælder.
-- **Task 3.2 (visningen):** Listekontrakten: start med fokuspersonens søskendeflok med fokus valgt (eller personen
-  alene uden kendt forælder); den valgte har »Åbn profil«; et forældrevalg vælger forælderen; et børnevalg vælger
-  første barn i bogens orden; tryk på et tidligere led gendanner listen og dens valg; at åbne et kandidatafsnit
-  beholder fokus; et kandidatvalg starter en ny vej. Overskriften »Slægtled« og bogens slægtledstal; vejen øverst (`` `Start: ${navn}` ``,
-  led kan trykkes); `'‹ Far: [navn]'` / `'‹ Mor: [navn]'`; `` `${n} børn ›` ``; »⌖ Centrér«; afsnittene for
-  kandidater og uforbundne med kilde og forbehold. Lokal `sti` starter forfra ved hver indgang til Slægtled og ved
-  `gaaTil`/hjem/Centrér. Slet `VariantB`, `anchorId`, `up`, `down`, `selectAncestor`, `selectDescendant`.
-- **Task 3.3 (controller):** kontrol, telefon, draft-PR.
+Kolonnerne (`VariantB`) beholdes. Indholdet er spec'ens afsnit »Slægtled« (rev. 3), som er bindende.
+**Detaljeplan:** `docs/superpowers/plans/2026-12-12-mobil-stamtrae-fase3-slaegtled.md`. Gren
+`feat/mobil-stamtrae-3-slaegtled` fra `origin/main` (#705 er merget). Detaljeplanen skrives ud fra koden på
+`origin/main`.
+
+- **Task 3.1 (core, kun tilføjelse — `packages/core/src/`):** Ny ren funktion, fx `slaegtledKolonner(model, cols,
+  genCoords, linjeRaekkerBy, udgaver, anchorId)`. Den giver pr. kolonne:
+  - den valgte koordinat (`lokal` og `gennem` fra samme udgave, nyeste efter `udgaver[].aar`),
+  - kolonnens kanoniske linje og linjenavn (gennem stamtavleskemaet, som `linjeRaekker.ts`),
+  - ankerets linje til båndet (én linje, eller `headId`-reglen; ellers `null`) og ankerkolonnens tal i båndets
+    linje (linjestamfar i to linjer),
+  - spec'ens regler for, hvad der tæller (kun `model.udgaver`, kun koordinater med kanonisk linje via
+    `lineageIdAfNoegle`) og for uafgjorte valg (ukendt eller ens `aar`, flere rækker i én udgave),
+  - for kandidatkolonnen: tal og linje kun fra de koordinater, kandidaterne blev fundet på, og kun ved samme
+    udsagn,
+  - slægtskabsbetegnelsen som `columnLabel({ kind, depth, slaegtled: null, linje: null })`.
+
+  `columnLabel`, `buildBidirectionalColumns` og web ændres ikke.
+
+  Test med rigtige kanoniske nøgler for alle tilfælde under spec'ens »Færdig«: omnummereret linje (1939 IV ≡
+  2018-20 V), uenige tal, tvetydigt anker, linjestamfar i to linjer, blandet kolonne, kandidat og manglende data.
+  De eksisterende `columnLabel`-test står uændrede.
+- **Task 3.2 (navne, mobil):** `numberOfLines` fjernes i alle tre korttyper i `VariantB`. Navnenes `lineHeight`
+  må ikke skære tekst ved største tekst. Test: et opdigtet navn på over 60 tegn uden linjegrænse i hver korttype.
+- **Task 3.3 (overskrift og bånd, mobil):**
+  - Overskriften er separate `Mono`-felter: slægtskab (eksisterende betegnelse, hvor den findes; aldrig i
+    kandidatkolonnen), slægtled (»N. (M.) slægtled«) og eventuelt linjenavn i kursiv.
+  - Et fast bånd over den vandrette `ScrollView` viser ankerets linjenavn.
+  - Ingen »-linjen«.
+  - Test: tal og navne fra Task 3.1 vises; bånd og kolonnens afvigende linje; intet bånd uden ankerlinje;
+    kandidatkolonnen uden »Forældre«.
+- **Task 3.4 (overskrift, oplæsning, 44 pt, mobil):**
+  - `Visningsoverskrift` »Slægtled« fjernes. Den eksisterende test i `slaegtsnavigation.test.tsx`, der kræver
+    den, rettes.
+  - Bundlinjens oplæsning bliver »Slægtled – slægtleddene side om side«.
+  - »Åbn profil« og »⌖ Centrér« får mindst 44 pt (`NavigationSize.pressTarget`).
+- **Task 3.5 (controller):**
+  - kontrol, både mobilens og core's (`npm run test -w @daa/core`),
+  - telefontest efter spec'ens punktliste med resultat pr. punkt i PR'en,
+  - draft-PR med »mobil:« og en web-linje (»ikke relevant, fordi kun en tilføjende core-funktion«).
+
+**Fravalgt** (revision 2): `SlaegtledVisning.tsx`, `byggSlaegtled`, vejen `SlaegtledTrin` og forældre- og
+børnevalgene. Desuden at `VariantB`, `anchorId`, `up`, `down`, `selectAncestor` og `selectDescendant` slettes.
+Fravalgt på tavlerne: form A alene (»V-linjen«), linjens navn i hver kolonne og »Linje V«.
 
 ## Fase 4 — Slægtskab som ark (PR 4, Codex `medium`)
 
@@ -458,6 +479,6 @@ indgiftet«).
 - **Task 5.2:** Stop ved indgiftede i Slægtens stamtræ (beskåret model for tegningen, fuld model for Slægtskab og
   profiler) og »Hendes slægt: [navn] ›« kun med et tilgængeligt træ.
 - **Task 5.3:** Linjevalg på slægtens side med kanonisk linjenøgle, stamfader og Generationer. `fokusLinje(model,
-  fokus, indgaaendeLinje)` styrer både linjenavn og hjemmålet. Linjeknapperne i træet fjernes.
+  fokus, indgaaendeLinje)` styrer hjemmålet. *(rev. 3)* Generationer viser ikke længere linjens navn. Linjeknapperne i træet fjernes.
 - **Task 5.4 (controller):** kontrol, telefon, draft-PR. Efter sidste merge: changelog-post og spec-status
   »gennemført« (egen docs-PR).
