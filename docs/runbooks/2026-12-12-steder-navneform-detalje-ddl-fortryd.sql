@@ -26,7 +26,8 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
   IF EXISTS (SELECT 1 FROM public.change_event
-              WHERE foer ? 'detalje_redaktion' OR efter ? 'detalje_redaktion') THEN
+              WHERE tabel = 'place_navneform'
+                AND (foer ? 'detalje_redaktion' OR efter ? 'detalje_redaktion')) THEN
     RAISE EXCEPTION 'STEDER_NAVNEFORM_DETALJE_FORTRYD_HISTORIK: et snapshot indeholder detalje_redaktion'
       USING ERRCODE = '55000';
   END IF;

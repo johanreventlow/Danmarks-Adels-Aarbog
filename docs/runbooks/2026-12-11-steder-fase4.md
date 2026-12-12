@@ -1,5 +1,9 @@
 # Runbook: steder fase 4 — de 328 godkendte stedafgørelser føres ind i prod (#602)
 
+> Efter blokken `steder-navneform-detalje` er fase 4-værktøjerne pensioneret til nye kørsler. De kender ikke
+> markøren for redaktørens valg. Kvitteringen fra 12/12 kan stadig fortrydes via `red_fortryd_change_set`, som
+> beskytter markerede former mod fortryd af ældre ændringer uden `force`. Se [runbooken for navneformsdetaljer](2026-12-12-steder-navneform-detalje.md).
+
 Design: `docs/superpowers/specs/2026-12-11-steder-fase4-koersel-design.md`; plan:
 `docs/superpowers/plans/2026-12-11-steder-fase4.md`. Værktøj: `tools/steder-fase4/` (`generer.py`, `foer.sql`,
 `fortryd.py`, `prod.zsh.skabelon`); test: `tests/sql/test-steder-fase4.sh`.

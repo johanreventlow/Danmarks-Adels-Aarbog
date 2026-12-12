@@ -29,6 +29,18 @@ for fakta, læseren kan se under `fact`'s egen RLS (politikkerne korrelerer mod 
 (`navneform`), `place_id`, `oprindelse` og `opslag` er ikke udleveret. Detaljen hentes i bidder à 200
 faktum-id'er som `geoDatoer`. Nødvendig, fordi læseren ellers mister bogens præcisering ved sammenlægningen.
 
+**Tilføjelse 12/12 om detaljen (#602).** En umarkeret detalje står i **formens** ordlyd. Den kan vises ved et
+faktum med anden kildetekst, når flyttewriteren kobler faktummet til en form med en bogdetalje via
+`p_detalje = NULL`. En markeret detalje er redaktørens stedtekst. Den er godkendt til visning ved alle nuværende og
+fremtidige synlige koblinger. Skjulte fakta giver stadig ingen række i `fact_steddetalje`. Redaktøren kan rette
+eller fjerne en eksisterende detalje, og fjernelsen er også markeret.
+
+**Kendte rester ved fortryd.** En ændring frem og tilbage til samme værdi (A→B→A) kan generelt passere
+divergenstjekket. Det gælder også, hvis fortryd vil slette en række, der blev indsat som markeret og siden blev
+rettet frem og tilbage (en INSERT-invers). Det er latent, da ingen writer indsætter
+markerede rækker. Opslaget efter en nyere ændring kan tage længere tid uden indeks på `change_event(tabel,row_pk)`.
+Det kører kun i den sjældne gren, hvor fortryd vil fjerne markeringen (`true` → `false`).
+
 **Sammenlægning** omhænger kun versionerede referencer (`fact.sted_id`, `estate.sted_id`/`godssted_id`,
 `place.parent_id`) og afviser steder med polymorfe henvisninger eller stedmærker; writeren overtager aldrig
 koordinat eller QID. Fortryd afviser at genskabe henvisninger til slettede steder.
