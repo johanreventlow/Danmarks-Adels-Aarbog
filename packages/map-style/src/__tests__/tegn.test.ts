@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { color } from '@daa/theme';
+import { PAPIR } from '../farver';
 import { describe, expect, it } from 'vitest';
 import {
   MINITEGN_PX,
@@ -18,10 +19,26 @@ import {
 } from '../tegn';
 
 const src = join(dirname(fileURLToPath(import.meta.url)), '..');
-const importer = (fil: string): string[] =>
-  [...readFileSync(join(src, fil), 'utf8').matchAll(/^\s*(?:import|export)\b[^;]*?from\s+['"]([^'"]+)['"]/gms)].map((m) => m[1]);
+// Alle måder at hente en modul på: `import … from`, `export … from`, side-effekt-`import '…'`, `import(…)` og `require(…)`.
+const importerFraKode = (kode: string): string[] => {
+  const moenstre = [
+    /^\s*(?:import|export)\b[^;]*?\bfrom\s+['"]([^'"]+)['"]/gms,
+    /^\s*import\s+['"]([^'"]+)['"]/gm,
+    /\bimport\s*\(\s*['"]([^'"]+)['"]/g,
+    /\brequire\s*\(\s*['"]([^'"]+)['"]/g,
+  ];
+  return moenstre.flatMap((m) => [...kode.matchAll(m)].map((x) => x[1]));
+};
+const importer = (fil: string): string[] => importerFraKode(readFileSync(join(src, fil), 'utf8'));
 
 const LAG: SeglLag[] = ['foedsel', 'vielse', 'doed', 'begravelse', 'gods'];
+
+describe('importvagten', () => {
+  it('fanger alle former for modulindhentning', () => {
+    const kode = "import './a';\nconst b = await import('./b');\nconst c = require('./c');\nimport { x } from './d';\nexport * from './e';";
+    expect(importerFraKode(kode).sort()).toEqual(['./a', './b', './c', './d', './e']);
+  });
+});
 
 describe('segl', () => {
   it('id-navne', () => {
@@ -68,10 +85,37 @@ describe('segl', () => {
     }
   });
 
-  it('samlet er større, har heltalsstørrelse og guldkant', () => {
+  it('samlet er større og har heltalsstørrelse', () => {
     expect(Number.isInteger(SEGL_SAMLET_PX)).toBe(true);
     expect(SEGL_SAMLET_PX).toBeGreaterThan(SEGL_PX);
-    expect(seglSvg('samlet', 'fuld')).toContain(color.gold);
+  });
+
+  it('samlet har guldkant på den ydre cirkel (inkMuted som grå, bordeaux som hul)', () => {
+    const ydre = (v: (typeof SEGL_VARIANTER)[number]) => seglSvg('samlet', v).match(/<circle[^>]*>/)![0];
+    expect(ydre('fuld')).toContain(`stroke="${color.gold}"`);
+    expect(ydre('fuld')).toContain(`fill="${color.bordeaux}"`);
+    expect(ydre('hul')).toContain(`stroke="${color.bordeaux}"`);
+    expect(ydre('hul')).toContain(`fill="${PAPIR}"`);
+    expect(ydre('graa')).toContain(`stroke="${color.inkMuted}"`);
+    expect(ydre('graa')).toContain(`fill="${color.inkMuted}"`);
+    expect(ydre('graa-hul')).toContain(`stroke="${color.inkMuted}"`);
+    expect(ydre('graa-hul')).toContain(`fill="${PAPIR}"`);
+    // den hule variant har sin guldring som anden cirkel
+    expect(seglSvg('samlet', 'hul').match(/<circle[^>]*>/g)![1]).toContain(`stroke="${color.gold}"`);
+  });
+
+  it('hule og grå varianter har de rigtige farver på det enkelte segl', () => {
+    const cirkel = (v: (typeof SEGL_VARIANTER)[number]) => seglSvg('doed', v).match(/<circle[^>]*>/)![0];
+    expect(cirkel('hul')).toContain(`fill="${PAPIR}"`);
+    expect(cirkel('hul')).toContain(`stroke="${color.bordeaux}"`);
+    expect(cirkel('graa')).toContain(`fill="${color.inkMuted}"`);
+    expect(cirkel('graa')).toContain(`stroke="${PAPIR}"`);
+    expect(cirkel('graa-hul')).toContain(`fill="${PAPIR}"`);
+    expect(cirkel('graa-hul')).toContain(`stroke="${color.inkMuted}"`);
+  });
+
+  it('ingen flydende-komma-støj i tallene', () => {
+    for (const art of SEGL_ARTER) for (const v of SEGL_VARIANTER) expect(seglSvg(art, v)).not.toMatch(/\d\.\d{3,}/);
   });
 
   it('minitegn findes for alle lag', () => {
