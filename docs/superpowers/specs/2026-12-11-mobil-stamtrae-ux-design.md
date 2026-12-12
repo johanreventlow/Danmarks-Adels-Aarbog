@@ -478,7 +478,7 @@ Revision 4 (12/12) fastlægger arket oven på koden fra trin 1-3 efter Codex' sp
   - Til har »Ryd valget«, som i dag.
 - **Svaret** står i ord. Rækkefølgen er den, koden har i dag: før valg → samme person → blodsforbindelse → ægteskab →
   »Ingen blodsforbindelse i Aarbogen«.
-  - Samme person bruger Fra-etikettens selvtekst (»Det er dig« / »… din forfar«) og har ingen trin.
+  - Samme person bruger Fra-etikettens selvtekst, som i dag (»Det er dig selv« / »Det er din forfar« / »Det er startpersonen«), og har ingen trin.
   - Ægteskab omfatter både egen ægtefælle og Til gift med en blodslægtning.
   - Blodsforbindelse viser den første vej, som i dag, med forbeholdet på det konkrete led.
   - Et ændret svar læses op én gang.
