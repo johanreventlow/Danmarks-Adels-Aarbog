@@ -1,12 +1,12 @@
-export function fokusRulY({ foraeldreY, generationY, fokusBund, viewportH, feltH }: {
+export function fokusRulY({ foraeldreY, generationY, fokusBund, viewportH, bundlinjeH }: {
   foraeldreY: number | null;
   generationY: number;
   fokusBund: number;
   viewportH: number;
-  feltH: number;
+  bundlinjeH: number;
 }): number {
   const top = (foraeldreY ?? generationY) - 8;
-  const synlig = viewportH - feltH;
+  const synlig = viewportH - bundlinjeH;
   return Math.max(0, fokusBund - top <= synlig ? top : fokusBund - synlig + 8);
 }
 

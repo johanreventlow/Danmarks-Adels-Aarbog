@@ -6,7 +6,7 @@ test.each([
   [{ foraeldreY: 4, generationY: 9, fokusBund: 200 }, 0],
   [{ foraeldreY: 100, generationY: 400, fokusBund: 800 }, 208],
 ] as const)('beregner rullepositionen for %o', (maal, y) => {
-  expect(fokusRulY({ ...maal, viewportH: 700, feltH: 100 })).toBe(y);
+  expect(fokusRulY({ ...maal, viewportH: 700, bundlinjeH: 100 })).toBe(y);
 });
 
 test.each([

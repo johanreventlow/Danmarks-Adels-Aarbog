@@ -4,7 +4,7 @@ import { within } from '@testing-library/react-native';
 import { buildModel, type Db } from '@daa/core';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolve } from 'node:path';
-import { FlatList, Modal, ScrollView, StyleSheet } from 'react-native';
+import { AccessibilityInfo, FlatList, Modal, ScrollView, StyleSheet } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { buildAux } from '../../data/buildAux';
 import type { RawMedia } from '../../data/types';
@@ -1202,17 +1202,105 @@ test('et til-link viser svaret, når Dit stamtræ står i Spor', async () => {
   expect(view.getByRole('button', { name: 'Fra: Alma Prøvesen. Skift' })).toBeOnTheScreen();
 });
 
-test('søskendeknapperne flytter fokus i bogens rækkefølge', async () => {
+test('Næste søskende flytter fokus, og pilen findes ikke ved enden', async () => {
   useStore.setState({ model: morTrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
   expect(view.getByText('halvsøskende')).toBeOnTheScreen();
-  expect(view.queryByRole('button', { name: 'Forrige søskende' })).toBeNull();
-  fireEvent.press(view.getByRole('button', { name: 'Næste søskende' }));
+  expect(view.getByText('1 af 2 søskende').props.accessibilityLiveRegion).toBe('polite');
+  expect(view.queryByRole('button', { name: /^Forrige søskende:/ })).toBeNull();
+
+  const naeste = view.getByRole('button', { name: 'Næste søskende: Hilda Søstersen' });
+  expect(StyleSheet.flatten(naeste.props.style).position).toBe('absolute');
+  fireEvent.press(naeste);
   expect(selectDitFokus(useStore.getState())).toBe('808');
+  expect(view.getByText('2 af 2 søskende').props.accessibilityLiveRegion).toBe('polite');
   expect(view.getAllByText('formodet')[0]).toBeOnTheScreen();
-  expect(view.queryByRole('button', { name: 'Næste søskende' })).toBeNull();
-  fireEvent.press(view.getByRole('button', { name: 'Forrige søskende' }));
+  expect(view.queryByRole('button', { name: /^Næste søskende:/ })).toBeNull();
+  fireEvent.press(view.getByRole('button', { name: 'Forrige søskende: Alma Prøvesen' }));
   expect(selectDitFokus(useStore.getState())).toBe('101');
+});
+
+test('enebarn har ingen søskendepile', async () => {
+  useStore.setState({ model: stitrae, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  expect(view.getByText('Denne generation')).toBeOnTheScreen();
+  expect(view.queryByRole('button', { name: /^(Forrige|Næste) søskende/ })).toBeNull();
+});
+
+test('formodet barn ses og læses op', async () => {
+  useStore.setState({ model: morTrae, focusId: '303', meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  const kort = view.getByRole('button', { name: 'Hilda Søstersen, formodet' });
+  expect(within(kort).getByText('formodet')).toBeOnTheScreen();
+});
+
+test('børnepilen ruller én kortposition og giver det sidste kort VoiceOver-fokus', async () => {
+  const navne = ['Agnes Kladdesen', 'Bastian Kladdesen', 'Clara Kladdesen', 'Dan Kladdesen'];
+  const boern = navne.map((name, i) => ({ ...model.byId['101'], id: String(911 + i), name, born: 1800 + i }));
+  const flok = buildModel({
+    persons: [morTrae.byId['303'], morTrae.byId['606'], ...boern],
+    unions: [{ id: 'u1', p1: '303', p2: '606', p2_name: null, year: null }],
+    parentChild: boern.flatMap(({ id: child }) => ['303', '606'].map((parent) => ({ child, parent, union: 'u1' }))),
+  });
+  // React Native eksponerer funktionen via en getter, som Jest skal spionere på.
+  const native = jest.requireActual<{ findNodeHandle: unknown }>('react-native');
+  const findNodeHandle = jest.fn().mockReturnValue(421);
+  const findHandle = jest.spyOn(native, 'findNodeHandle', 'get').mockReturnValue(findNodeHandle);
+  const voiceOver = jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
+  const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo');
+  voiceOver.mockClear();
+  scrollTo.mockClear();
+  try {
+    useStore.setState({ model: flok, focusId: '303', meId: '303' });
+    const view = await vis('/dit-stamtrae');
+    const raekke = view.UNSAFE_getAllByType(ScrollView).find((rul) => rul.props.horizontal
+      && within(rul).queryByText(navne[0]));
+    expect(raekke).toBeDefined();
+    fireEvent(raekke!, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 284, height: 110 } } });
+    fireEvent(raekke!, 'contentSizeChange', 608, 110);
+    fireEvent(view.getByText(navne[0]), 'layout', { nativeEvent: { layout: { x: 16, y: 0, width: 138, height: 104 } } });
+    fireEvent.scroll(raekke!, { nativeEvent: { contentOffset: { x: 178, y: 0 } } });
+
+    fireEvent.press(view.getByRole('button', { name: 'Flere børn' }));
+    expect(scrollTo).toHaveBeenLastCalledWith({ x: 324, animated: false });
+    expect(view.queryByRole('button', { name: 'Flere børn' })).toBeNull();
+    expect(view.getByRole('button', { name: 'Forrige børn' })).toBeOnTheScreen();
+    expect(selectDitFokus(useStore.getState())).toBe('303');
+    await act(async () => { jest.advanceTimersByTime(20); });
+    expect(findNodeHandle).toHaveBeenCalledWith(expect.objectContaining({
+      props: expect.objectContaining({ accessibilityLabel: 'Dan Kladdesen' }),
+    }));
+    expect(voiceOver.mock.calls).toEqual([[421]]);
+  } finally {
+    findHandle.mockRestore();
+    voiceOver.mockClear();
+    voiceOver.mockRestore();
+    scrollTo.mockClear();
+    scrollTo.mockRestore();
+  }
+});
+
+test('tom tilstand i alle visninger lader læseren søge efter en person', async () => {
+  useStore.setState({ model: stitrae, focusId: null, anchorId: '101', meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  for (const [knap, overskrift] of [[FAMILIE, 'Familie'], [GENERATIONER, 'Generationer'], [SLAEGTLED, 'Slægtled']]) {
+    fireEvent.press(view.getByRole('button', { name: knap }));
+    expect(view.queryByText('Vælg en person med »Gå til person«.')).toBeNull();
+    expect(view.queryByRole('header', { name: overskrift })).toBeNull();
+    fireEvent.press(view.getByRole('button', { name: 'Søg efter en person' }));
+    expect(view.getByText('Gå til person')).toBeOnTheScreen();
+    fireEvent.press(view.getByRole('button', { name: 'Luk' }));
+  }
+});
+
+test.each(['/dit-stamtrae', '/slaegt/reventlow/stamtrae'])('ingen personer tilgængelige i alle visninger på %s', async (sti) => {
+  useStore.setState({ model: buildModel({ persons: [], unions: [], parentChild: [] }), focusId: null });
+  const view = await vis(sti);
+  for (const knap of [FAMILIE, GENERATIONER, SLAEGTLED]) {
+    fireEvent.press(view.getByRole('button', { name: knap }));
+    expect(view.getByText('Ingen personer tilgængelige')).toBeOnTheScreen();
+    expect(view.queryByRole('button', { name: 'Søg efter en person' })).toBeNull();
+  }
 });
 
 test('børnerækken har en overskrift uden pyntepil', async () => {
