@@ -102,7 +102,9 @@ ditTilLink: string | null;            // linkets rå mål, bevares selv når Til
 ditSammenlignPause: { trinId: string; scrollY: number; fase: 'lukker' | 'profil' } | null;
 ditCentrerTaeller: number;            // øges af visTilITraeet
 aabnDitSammenlignFraLink: (til: string) => void; // atomisk: ditTilLink=til, ditTilId=kanonisk til (eller null),
-                                                 // ditStartId=null, pause=null, ditSammenlignAaben=true, markerDitVistUdefra
+                                                 // ditStartId=null, pause=null, ditSammenlignAaben=true
+                                                 // (IKKE markerDitVistUdefra: efter Luk skal introduktionen vises
+                                                 // for en bruger uden identitet, spec rev. 4)
 pauseDitSammenlign: (trinId: string, scrollY: number) => void; // ditSammenlignAaben=false, pause={…, fase:'lukker'}
 markerDitSammenlignProfil: () => void;          // pause.fase → 'profil' (sættes, når profilen er åbnet)
 genoptagDitSammenlign: () => void;              // kun når pause.fase==='profil': pause bevares til fokus er sat, aaben=true
@@ -113,6 +115,9 @@ visTilITraeet: (id: string) => void;
 - `setDitTil(id)` fra brugeren (nyt Til eller `null` = »Ryd valget«) nulstiller `ditTilLink`.
 - `dit-stamtrae.tsx` erstatter sine fire kald (`setDitStart(null)`, `setDitTil(til)`, `setDitSammenlignAaben(true)`,
   `markerDitVistUdefra()`) med `aabnDitSammenlignFraLink(til)`. Fokus-ventningen og parameterrydningen bevares uændret.
+  Fordi linket ikke længere markerer `ditVistUdefra`, viser en bruger uden identitet introduktionen, indtil Task 4
+  tegner arket over den; test, der i Task 2 forventer sammenligningen på samme skærm uden identitet, justeres i Task 4
+  (meld dem, hvis de går røde allerede i Task 2, og lad i så fald `markerDitVistUdefra` blive til Task 4).
 - Ved begge indlæsninger (de steder, hvor `ditStartId: gyldigtDitStart(...)` sættes, `useStore.ts` ~l. 418 og ~l. 482)
   gen-valideres Til mod den nye models `canonicalIdById`: findes `ditTilLink` (kanoniseret), sættes `ditTilId` til det;
   ellers valideres `ditTilId` (ukendt → `null`).
@@ -167,7 +172,7 @@ export function SammenlignArk(props: {
   offlineTilMangler: boolean;              // vis offlineforklaring ved Til
   fokusTrinId?: string | null;             // VoiceOver-fokus ved genoptagelse
   startScrollY?: number;                   // arkets rulleoffset ved genoptagelse
-  fraForslag: GaaTilForslag[];             // flyttes fra TraeSkaerm, med »★ Mig« / »★ Min forfar«
+  fraForslag: GaaTilForslag[];             // (`@/data/gaaTilForslag`) flyttes fra TraeSkaerm, med »★ Mig« / »★ Min forfar«
   onVaelgFra: (id: string) => void;
   onVaelgTil: (id: string | null) => void; // null = Ryd valget
   onTrin: (id: string, scrollY: number) => void;
@@ -237,8 +242,7 @@ export function SammenlignArk(props: {
   så samme id centreres igen på begge akser. Et ventende `soeskendeSkift.current` ryddes samtidig.
 - Arket tegnes også over introduktionen (`foersteGang`), så et `?til=`-link uden identitet viser arket med tomt Fra. Fra er
   `ditStartId ?? meId`, valideret mod modellen (findes personen ikke, er Fra tomt). Efter Luk viser Dit stamtræ
-  introduktionen. `markerDitVistUdefra` sættes kun af »Vis i stamtræ« og »Vis Til«, ikke af linket (fjern det fra
-  linkhandlingen i Task 2, hvis det ellers skjuler introduktionen; meld valget).
+  introduktionen. `markerDitVistUdefra` sættes kun af »Vis i stamtræ« og »Vis Til«, ikke af linket (Task 2).
 - `fraForslag` flyttes fra `TraeSkaerm` til arket; »Start fra«-pickeren og `DitSlaegtsfelt` fjernes.
 
 - [ ] **Step 1: Ret og tilføj test** (erstat fase 1-testene for luk via bundlinjen og søgning under sammenligningen):
