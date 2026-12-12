@@ -80,12 +80,63 @@ describe('KortStedBoks', () => {
     expect(screen.getByText('også: Vesterby Kirke')).toBeTruthy();
   });
 
-  it('×-knappen og Escape lukker', () => {
+  it('tomt navn giver også »Ukendt person«', () => {
+    render(<KortStedBoks sted={sted([punkt({ personId: 'p9' })])} personNavn={() => ''} onLuk={() => {}} />);
+    expect(screen.getByRole('button', { name: /Ukendt person/ })).toBeTruthy();
+  });
+
+  it('×-knappen og Escape i boksen lukker', () => {
     const onLuk = vi.fn();
     render(<KortStedBoks sted={sted([punkt({ personId: 'p1' })])} personNavn={personNavn} onLuk={onLuk} />);
     fireEvent.click(screen.getByRole('button', { name: 'Luk' }));
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onLuk).toHaveBeenCalledTimes(2);
+  });
+
+  it('Escape uden for boksen (fx i et andet overlay) lukker den ikke', () => {
+    const onLuk = vi.fn();
+    render(<KortStedBoks sted={sted([punkt({ personId: 'p1' })])} personNavn={personNavn} onLuk={onLuk} />);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onLuk).not.toHaveBeenCalled();
+  });
+
+  it('flytter fokus til ×-knappen ved åbning og giver det tilbage ved luk', () => {
+    const udloeser = document.createElement('button');
+    document.body.appendChild(udloeser);
+    udloeser.focus();
+    const { unmount } = render(<KortStedBoks sted={sted([punkt({ personId: 'p1' })])} personNavn={personNavn} onLuk={() => {}} />);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Luk' }));
+    unmount();
+    expect(document.activeElement).toBe(udloeser);
+    udloeser.remove();
+  });
+
+  it('falder tilbage til fokusFallback, når det tidligere fokuserede element er væk', () => {
+    const udloeser = document.createElement('button');
+    document.body.appendChild(udloeser);
+    udloeser.focus();
+    const mal = document.createElement('button');
+    document.body.appendChild(mal);
+    const { unmount } = render(
+      <KortStedBoks sted={sted([punkt({ personId: 'p1' })])} personNavn={personNavn} onLuk={() => {}} fokusFallback={() => mal} />,
+    );
+    udloeser.remove();
+    unmount();
+    expect(document.activeElement).toBe(mal);
+    mal.remove();
+  });
+
+  it('stjæler ikke fokus tilbage, hvis det er flyttet et andet sted hen', () => {
+    const udloeser = document.createElement('button');
+    const andet = document.createElement('input');
+    document.body.append(udloeser, andet);
+    udloeser.focus();
+    const { unmount } = render(<KortStedBoks sted={sted([punkt({ personId: 'p1' })])} personNavn={personNavn} onLuk={() => {}} />);
+    andet.focus();
+    unmount();
+    expect(document.activeElement).toBe(andet);
+    udloeser.remove(); andet.remove();
   });
 
   it('er en dialog med stedets navn', () => {

@@ -26,7 +26,10 @@ import { registrerTraeMoenster } from './traeMoenster';
 
 const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
 const OVERLAP = { 'icon-allow-overlap': true, 'text-allow-overlap': true, 'icon-ignore-placement': true } as const;
-const KLIKLAG = ['kort-klynger', 'kort-steder', 'kort-graa'];
+// Minitegnene står over det samlede segl og bærer samme stedsnøgle som seglet under dem, så et klik/hover på dem
+// åbner samme sted.
+const MINITEGN_LAGID = KORT_LAG.map((l) => `kort-minitegn-${l}`);
+const KLIKLAG = ['kort-klynger', 'kort-steder', 'kort-graa', ...MINITEGN_LAGID];
 const TOM: FeatureCollection = { type: 'FeatureCollection', features: [] };
 // Minitegnene står i en række over det samlede segl, ét fast felt pr. lag.
 const MINITEGN_OFFSET: Record<KortLag, [number, number]> = {
@@ -56,6 +59,7 @@ function stedFeature(s: KortStedSamlet, graa: boolean, visTal: boolean): Feature
 }
 
 const textFont = [...KORT_SKRIFTER.normal];
+const klyngeTekst = (tallene: boolean): ExpressionSpecification | '' => (tallene ? ['to-string', ['get', 'sum']] : '');
 
 function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boolean) {
   const klynger = mode === 'explorer';
@@ -84,7 +88,7 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
     map.addLayer({
       id: 'kort-klynger', type: 'symbol', source: 'kort-steder', filter: ['has', 'point_count'],
       layout: {
-        'icon-image': seglId('samlet', 'fuld'), 'text-field': tallene ? ['to-string', ['get', 'sum']] : '',
+        'icon-image': seglId('samlet', 'fuld'), 'text-field': klyngeTekst(tallene),
         'text-size': 12, 'text-font': textFont, ...OVERLAP,
       },
       paint: { 'text-color': '#fff' },
@@ -258,6 +262,8 @@ export function GeoMap({
       const sted = map.getSource('kort-steder') as maplibregl.GeoJSONSource | undefined;
       const graa = map.getSource('kort-graa') as maplibregl.GeoJSONSource | undefined;
       if (!sted || !graa) return; // lagene er ikke tilføjet endnu; tilfoejLag-sporet kalder anvend bagefter
+      // Klyngetallet er layout, ikke data: følg visTal også efter, at laget er oprettet.
+      if (map.getLayer('kort-klynger')) map.setLayoutProperty('kort-klynger', 'text-field', klyngeTekst(tallene));
       sted.setData({ type: 'FeatureCollection', features: samling.steder.map((s) => stedFeature(s, false, tallene)) });
       graa.setData({ type: 'FeatureCollection', features: samling.graa.map((s) => stedFeature(s, true, tallene)) });
       const vist = samling.steder.length ? samling.steder : samling.graa;
@@ -285,6 +291,8 @@ export function GeoMap({
   return (
     <div
       ref={rammeRef}
+      // Escape med fokus på kortet lukker boksen (med fokus i boksen klarer den det selv); ikke et dokument-lyt.
+      onKeyDown={(e) => { if (e.key === 'Escape' && aaben) lukBoks(); }}
       style={{
         position: 'relative',
         height: height ?? (mode === 'mini' ? 160 : '100%'),
@@ -300,6 +308,7 @@ export function GeoMap({
         <div style={{ position: 'absolute', left: aaben.venstre, top: aaben.top, bottom: aaben.bund, zIndex: 4 }}>
           <KortStedBoks
             maxHoejde={aaben.maxHoejde} sted={aaben.sted} personNavn={personNavn} onVaelgPerson={onVaelgPerson} onVaelgGods={onVaelgGods} onLuk={lukBoks}
+            fokusFallback={() => containerRef.current?.querySelector('canvas') ?? containerRef.current}
           />
         </div>
       )}

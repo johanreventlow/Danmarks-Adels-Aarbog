@@ -11,6 +11,10 @@ vi.mock('maplibre-gl', () => {
     off() {}
     addSource() {}
     addLayer() {}
+    getLayer() {
+      return undefined;
+    }
+    setLayoutProperty() {}
     addControl() {}
     removeControl() {}
     addImage() {}

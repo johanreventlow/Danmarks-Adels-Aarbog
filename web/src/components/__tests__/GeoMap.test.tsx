@@ -228,8 +228,35 @@ describe('GeoMap (kort spor 4)', () => {
     act(() => udloes('click', 'kort-steder', klik(SIKKER)));
     expect(screen.getByRole('dialog', { name: 'Købstad' })).toBeTruthy();
     expect(onVaelgPerson).not.toHaveBeenCalled();
-    fireEvent.keyDown(document, { key: 'Escape' });
+    // Boksen tager fokus ved åbning, så Escape rammer det fokuserede element
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Luk' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('Escape på dokumentet (fx fra et andet overlay) lukker ikke boksen', async () => {
+    const { udloes } = await monter([SIKKER, SIKKER_DOED]);
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('minitegn-lagene er klikbare og åbner samme sted som seglet under dem', async () => {
+    const { udloes, lag } = await monter([SIKKER, SIKKER_DOED]);
+    const minitegn = lag.filter((l) => l.id.startsWith('kort-minitegn-')).map((l) => l.id);
+    expect(minitegn).toHaveLength(5);
+    act(() => udloes('click', 'kort-minitegn-foedsel', klik(SIKKER)));
+    expect(screen.getByRole('dialog', { name: 'Købstad' })).toBeTruthy();
+  });
+
+  it('klyngetallet følger visTal efter montering', async () => {
+    const setLayoutProperty = vi.spyOn(mapProto, 'setLayoutProperty');
+    vi.spyOn(mapProto, 'getLayer').mockImplementation((id: unknown) => (id === 'kort-klynger' ? {} : undefined));
+    const { gengiv } = await monter([SIKKER], { visTal: true });
+    gengiv([SIKKER], { visTal: false });
+    expect(setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', '');
+    gengiv([SIKKER], { visTal: true });
+    expect(setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', ['to-string', ['get', 'sum']]);
   });
 
   it('boksen, der ruller, får en numerisk pixel-maxHeight og overflowY auto', async () => {
