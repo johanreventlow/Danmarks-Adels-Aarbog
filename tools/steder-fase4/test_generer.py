@@ -139,6 +139,9 @@ def test_blok_starter_med_transaktionsvagt(blokken):
                                 efter.index("SET LOCAL statement_timeout = '110s';"),
                                 efter.index("STEDER_FASE4_AKTOER"))
     assert i_lock < i_aktoer and i_stmt < i_aktoer
+    # Sessionsindstillingerne låses før første writer (#699).
+    assert efter.index("SET LOCAL extra_float_digits = 1;") < i_aktoer
+    assert efter.index("SET LOCAL TimeZone = 'UTC';") < i_aktoer
     assert f"set_config('request.jwt.claim.sub', {blok._lit(UID)}, true)" in efter[:i_aktoer]
     # Intet skrives før vagten, aktøren og tilstanden: første writer-kald kommer efter alle tre.
     assert blokken.index("STEDER_FASE4_TILSTAND") < blokken.index("public.red_")

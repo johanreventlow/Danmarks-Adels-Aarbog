@@ -368,6 +368,11 @@ BEGIN
 END {DO_TAG};
 SET LOCAL lock_timeout = '10s';
 SET LOCAL statement_timeout = '110s';
+-- Låst (#699): to_jsonb af double precision i change_event-snapshots og dermed facit afhænger af sessionen. 1 giver
+-- korteste eksakte tal (prods server har 0 = 15 cifre, og fortryd fra sådan et snapshot afrunder koordinaten).
+-- Tidszonen som prods server.
+SET LOCAL extra_float_digits = 1;
+SET LOCAL TimeZone = 'UTC';
 SELECT set_config('request.jwt.claim.sub', {_lit(uid)}, true) IS NOT NULL AS aktoer;
 SELECT set_config('app.change_set_id', '', true) = '' AS nulstillet;
 DO {DO_TAG}
