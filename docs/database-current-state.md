@@ -529,6 +529,37 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 95. Steder: redaktøren retter og fjerner en navneforms detalje — blok `steder-navneform-detalje` — LIVE i prod (2026-12-12)
+
+**Kørt 12/12** efter grøn CI på PR #708 (`a5deb404`), generalprøve på frisk prod-kopi og projektejerens ja til
+`937c119b` (SQL-filer = `a5deb404`), med `~/.private/steder-navneform-detalje/prod.zsh --jeg-mener-det` i
+projektejerens shell. Opgave 13's databasedel (#602); design
+`docs/superpowers/specs/2026-12-12-steder-navneform-detalje-design.md`, runbook
+`docs/runbooks/2026-12-12-steder-navneform-detalje.md`. »Ret« og »Fjern« i web følger i opgave 13's web-PR.
+
+- **Hvad:** kolonnen `place_navneform.detalje_redaktion` (boolean NOT NULL DEFAULT false; ikke læsbar for
+  anon/authenticated), writeren `red_ret_navneform_detalje(bigint,text)` (redaktionsvagt, EXECUTE kun `authenticated`;
+  NULL/tom = fjern), ordlydsreglen gælder kun umarkerede former, `PLACE_DETALJE_KONFLIKT` i sammenlægning og flytning,
+  og fortryd fjerner kun en markering uden force, når ingen nyere, ufortrudt ændring rører formen.
+- **Deploy:** runbookens fire filer i én transaktion (låsefil → før-fil → `ACCESS EXCLUSIVE NOWAIT` → blok).
+  Før-vagterne: 0 ugyldige detaljer i begge snapshotsider, 0 7b-efterhashes, 0 åbne 7b-vinduer.
+- **Katalog:** funktioner 544 → 545, kolonner 1191 → 1192, triggere og politikker uændrede; prods katalog før kørslen
+  var lig generalprøvens grundlag.
+- **Efterkontrol (`VERIFY_OK`):** verify-enheden `steder-navneform` grøn; 32 detaljer med uændret md5 (`9f82234c…`);
+  0 markerede former; anon ser stadig 53 rækker i `fact_steddetalje`; anon og authenticated får `42501` på markøren.
+  Security-advisors: kun det forventede `authenticated_security_definer_function_executable` for
+  `red_ret_navneform_detalje`; ingen nye anon- eller performance-fund.
+- **Backup:** `~/.private/steder-navneform-detalje/daa-prod-20261212T214708Z-foer-navneform-detalje-ddl.dump`
+  (22,0 MB, sha `9e8e9766…`, 0600). DDL-fortryd: `docs/runbooks/2026-12-12-steder-navneform-detalje-ddl-fortryd.sql`
+  — kun brugbar, indtil den første navneform er ændret efter deploy.
+- **Generalprøve (12/12, frisk kopi, 1802 personer/73 levende):** låsetid ~32 ms; data og detaljer uændrede; DDL-fortryd
+  gav fase 3-kataloget og data tilbage; ret, fjern og fortryd på opdigtede rækker; DDL-fortryd afviser bagefter.
+  Samtidighed: med en åben stedwriter opgav deployen efter 2,1 s med `55P03` (ingen `40P01`) og lykkedes efter
+  writerens COMMIT (~22 ms); en anon-læser fik 107 svar uden fejl (max 40 ms).
+- **Fund:** hele `db-verify.sql` kan ikke blive grøn på prod eller en prod-kopi — den stopper på kendte afvigelser, der
+  ikke kommer fra repo'et (`service_role` på `red_ret_ocr_paastand`, prods standardrettigheder for funktioner).
+  Runbooken kører derfor kun verify-enheden; hele verify dækkes af CI.
+
 ## 94. Steder fase 4: de 328 godkendte stedafgørelser — data, ingen DDL — LIVE i prod (2026-12-12)
 
 **Kørt 12/12** efter grøn CI på PR #698 (merge `6974a55b`), generalprøve på frisk prod-kopi og projektejerens

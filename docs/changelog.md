@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-12 — Redaktøren kan rette og fjerne en navneforms detalje i databasen (#602 opgave 13, PR #708)
+
+Databasen kan nu huske, at en redaktør har rettet eller fjernet en detalje som »Kor« på en navneform, og den rettelse
+holder mod import og sammenlægning. Prod-blok `steder-navneform-detalje` (`docs/database-current-state.md` §95).
+Læserne ser intet nyt, før knapperne »Ret« og »Fjern« kommer i opgave 13's web-PR; første brug er at ensrette
+Slesvig- og Selent-parrene fra fase 4.
+
+- Rettelsen gælder alle begivenheder på navneformen og er offentlig stedtekst, ligesom stednavnet.
+- Fortryd kan ikke fjerne en rettelse, hvis der er en nyere ændring på formen, uden force.
+
 ## 2026-12-12 — De 328 godkendte stedafgørelser er ført ind i prod (#602 fase 4, PR #698)
 
 Stednavnelisten er ryddet op efter projektejerens afgørelser fra fase 2: dubletter er lagt sammen, navne er rettet,
