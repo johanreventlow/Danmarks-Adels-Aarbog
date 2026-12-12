@@ -822,7 +822,7 @@ function VariantC({ model, activeLinje, linjeByPerson, linjeNavn, visForfar }: {
         ) : way ? (
           <View style={styles.wayBadge} pointerEvents="none">
             <View style={styles.wayPill}>
-              <Mono size={10} color={Colors.bordeaux}>{ARROW[way.step]} {way.led} slægtled{way.side ? ` · ${way.side} til siden` : ''}</Mono>
+              <Mono size={10} color={Colors.bordeaux}>{ARROW[way.step]} {way.led} {way.led === 1 ? 'generation' : 'generationer'}{way.side ? ` · ${way.side} til siden` : ''}</Mono>
             </View>
           </View>
         ) : null}

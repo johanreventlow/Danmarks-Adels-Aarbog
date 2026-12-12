@@ -505,6 +505,17 @@ test('bundlinjen skifter visning på samme skærm', async () => {
   expect(view.queryByText(/^Gen \d/)).toBeNull();
 });
 
+test('vejviser-pillen tæller generationer, ikke slægtled', async () => {
+  useStore.setState({ meId: '101', model: stitrae });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
+  sporLayout(view);
+  act(() => useStore.getState().setFocus('404'));
+  sporLayout(view);
+  expect(view.getByText(/^▼ 2 generationer/)).toBeOnTheScreen();
+  expect(view.queryByText(/^[▲▼] \d+ slægtled/)).toBeNull();
+});
+
 test.each([
   { lokale: [7, 7], gennem: null, led: '7. slægtled', navn: 'Prøvelinjen' },
   { lokale: [7, null], gennem: null, led: '7. slægtled', navn: 'Prøvelinjen' },
