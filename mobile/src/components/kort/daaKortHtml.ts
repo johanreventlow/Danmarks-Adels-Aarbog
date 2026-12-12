@@ -78,6 +78,15 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
     send({ t: 'udsnit', bbox: [...vestsyd, ...oestnord], center: [lng, lat], zoom: map.getZoom(), bruger });
   }
 
+  // Forklaringen følger arkets højde og skjules, når arket ikke levner kort nedenunder.
+  let forklaringOnsket = false;
+  function opdaterForklaring() {
+    const el = document.getElementById('forklaring');
+    const arkDaekker = bundPadding >= map.getCanvas().clientHeight - 1;
+    el.style.bottom = (bundPadding + 6) + 'px';
+    el.style.display = forklaringOnsket && !arkDaekker ? 'block' : 'none';
+  }
+
   const paddingMangler = () => map.getPadding().bottom !== bundPadding;
   function anvendPadding() {
     if (map.isMoving() || !paddingMangler()) return;
@@ -124,7 +133,8 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
         }
         // Klyngetallet er layout, ikke data: følg visTal i hver besked.
         if (map.getLayer('kort-klynger')) map.setLayoutProperty('kort-klynger', 'text-field', klyngeTekst(besked.visTal !== false));
-        document.getElementById('forklaring').style.display = besked.forklaring ? 'block' : 'none';
+        forklaringOnsket = !!besked.forklaring;
+        opdaterForklaring();
         map.getSource('kort-steder').setData(geojson(almindelige));
         map.getSource('kort-graa').setData(geojson(graa));
         break;
@@ -142,6 +152,7 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
         break;
       case 'padding':
         bundPadding = Math.max(0, Math.min(besked.bund, map.getCanvas().clientHeight - 1));
+        opdaterForklaring();
         anvendPadding();
         break;
       case 'flyvTil':
@@ -152,6 +163,7 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
         if (typeof besked.bund === 'number' && Number.isFinite(besked.bund)) {
           bundPadding = Math.max(0, Math.min(besked.bund, map.getCanvas().clientHeight - 1));
           map.setPadding({ top: 0, right: 0, left: 0, bottom: bundPadding });
+          opdaterForklaring();
         }
         const plads = map.getCanvas().clientHeight - bundPadding;
         const kant = Math.max(0, Math.min(24, (plads - 1) / 2));

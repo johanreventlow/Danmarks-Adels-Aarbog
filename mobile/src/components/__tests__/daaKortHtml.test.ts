@@ -204,6 +204,22 @@ it('melder klar ved load, også når billederne aldrig bliver indlæst', () => {
   expect(h.map.addImage).not.toHaveBeenCalled();
 });
 
+it('lader forklaringen følge arkets højde og skjuler den, når arket dækker hele kortet', () => {
+  const h = koerHtml();
+  h.load();
+  h.modtag(tilBesked([gods], 1, { forklaring: true }));
+  h.modtag({ t: 'padding', bund: 200 });
+  expect(h.forklaring.style.bottom).toBe('206px');
+  expect(h.forklaring.style.display).toBe('block');
+
+  h.modtag({ t: 'padding', bund: 700 });
+  expect(h.forklaring.style.display).toBe('none');
+
+  h.modtag({ t: 'padding', bund: 100 });
+  expect(h.forklaring.style.bottom).toBe('106px');
+  expect(h.forklaring.style.display).toBe('block');
+});
+
 it('viser forklaringen kun når beskeden siger det, og følger visTal i klyngernes tekst', () => {
   const h = koerHtml();
   expect(daaKortHtml('k')).toContain(`<div id="forklaring">${KORT_FORKLARING}</div>`);

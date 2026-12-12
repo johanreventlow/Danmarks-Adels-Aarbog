@@ -69,6 +69,14 @@ it('sender seneste tilstand og kun sidste ventende kamerakommando efter klar', (
   ]);
 });
 
+it('sender visTal: false, når stedernes egenskaber siger det (fokustilstand)', () => {
+  const utalt = { ...sted, egenskaber: { ...sted.egenskaber, visTal: false } };
+  render(<DaaKort {...basisProps} steder={[utalt]} />);
+  modtag({ t: 'klar' });
+
+  expect(sendt().find((b) => b.t === 'steder')).toMatchObject({ visTal: false });
+});
+
 it('erstatter hele listen med en nyere version uden at genindlæse HTML', () => {
   const { rerender } = render(<DaaKort {...basisProps} />);
   const kilde = kort().props.source;
