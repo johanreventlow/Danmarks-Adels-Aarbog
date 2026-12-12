@@ -80,13 +80,17 @@ Kontrollér begge nultal for ugyldige detaljer og 7b-nulvagten i kørslens udskr
 
 ```sh
 psql -X -v ON_ERROR_STOP=1 -f "$foer"                    # navneformer_med_detalje + detalje_md5 = som før; »Markerede navneformer: 0«
-psql -X -v ON_ERROR_STOP=1 -f db-verify.sql              # grøn; steder-navneform kræver red_ret_navneform_detalje(bigint,text)
+awk '$0=="-- BEGIN-VERIFY steder-navneform"{p=1} p{print} $0=="-- END-VERIFY steder-navneform"{p=0}' db-verify.sql > "$blok.verify"
+psql -X -v ON_ERROR_STOP=1 -f "$blok.verify"             # »OK: steder-navneform«; kræver red_ret_navneform_detalje(bigint,text)
 psql -X -c "SET ROLE anon; SELECT detalje_redaktion FROM public.place_navneform LIMIT 1;"           # forvent 42501
 psql -X -c "SET ROLE authenticated; SELECT detalje_redaktion FROM public.place_navneform LIMIT 1;"  # forvent 42501
 psql -X -c "SET ROLE anon; SELECT count(*) FROM public.fact_steddetalje;"                          # samme tal som før DDL (kør den også før deploy)
 ```
 
-Forvent også samme antal navneformhændelser pr. `op` som før.
+Forvent også samme antal navneformhændelser pr. `op` som før. Kør kun verify-enheden på prod og på prod-kopier: hele
+`db-verify.sql` stopper på kendte prod-afvigelser, der ikke kommer fra repo'et (`service_role` på
+`red_ret_ocr_paastand` med `EVIDENCE_PUBLIC_RED_ACL_DRIFT`, og prods standardrettigheder for funktioner med
+`EVIDENCE_PUBLIC_RED_DEFAULT_ACL_ANON_OPEN`). Hele verify er dækket af CI på et frisk skema.
 
 **Samtidighed og låsetid på kopien.** Kør deploykommandoen én gang mere på en ny kopi, mens to andre sessioner arbejder:
 (a) en læser, der i en løkke kalder `SELECT count(*) FROM public.fact_steddetalje` som anon, og (b) en stedwriter, der
