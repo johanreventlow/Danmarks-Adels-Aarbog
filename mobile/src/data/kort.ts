@@ -244,6 +244,14 @@ export function stedetsIndhold(noegle: string, points: GeoPoint[], model: Model,
   return stedetsIndholdFraPunkter(points.filter((p) => stedsnoegle(p) === noegle), model, aux, periode);
 }
 
+/** Personens begivenheder på det trykkede sted i livsrejsen, til alerten: ALLE stedets punkter (også med andre placeId'er
+ *  under samme koordinat), og kun når mindst én har en detalje. Ellers null (ingen alert). */
+export function livsrejseBegivenheder(punkt: GeoPoint, journey: GeoPoint[], personId: string, model: Model, aux: Aux) {
+  const indhold = stedetsIndhold(stedsnoegle(punkt), journey, model, aux);
+  const linje = indhold?.begivenheder.find((b) => b.personId === personId);
+  return linje?.begivenheder.some((b) => b.sted.detalje?.trim()) ? linje.begivenheder : null;
+}
+
 // `navn` (stedets navn fra kortets sted) er overskriften, når den er givet, så arket og tegnet er enige.
 export function stedetsIndholdFraPunkter(
   points: GeoPoint[], model: Model, aux: Aux, periode?: Periode | null, navn?: string,

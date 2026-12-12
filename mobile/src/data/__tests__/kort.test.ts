@@ -1,7 +1,7 @@
 import { buildModel, samlKortSteder, type AppPerson, type GeoPoint, type Union } from '@daa/core';
 import { buildAux } from '../buildAux';
 import {
-  afstandTekst, iNaerheden, kompas, kortSteder, stedetsIndhold, stedetsIndholdFraPunkter, stederIUdsnit, stedsnoegle,
+  afstandTekst, iNaerheden, kompas, kortSteder, stedetsIndhold, stedetsIndholdFraPunkter, livsrejseBegivenheder, stederIUdsnit, stedsnoegle,
   type KortSted, type StedGruppe,
 } from '../kort';
 
@@ -346,4 +346,23 @@ test('samler ens linjer uden detalje fra forskellige steder på samme koordinat'
   const kirke = { ...foedsel, placeId: 'kirke', navn: 'Testrup Kirke', laantFra: foedsel.navn };
   const indhold = stedetsIndhold(stedsnoegle(foedsel), [foedsel, kirke], model, tomAux);
   expect(indhold?.begivenheder[0].begivenheder).toHaveLength(1);
+});
+
+describe('livsrejseBegivenheder (alerten ved tryk på livsrejsens segl)', () => {
+  const foedsel = punkt({ kind: 'fødsel', placeId: '10', navn: 'Testrup Kirke', laantFra: 'Testrup Sogn', omtrentlig: true });
+  const doed = punkt({ kind: 'død', placeId: '20', navn: 'Testrup Sogn', year: 1760, detalje: 'Gravkapellet' });
+
+  test('tryk på ét placeId viser begivenhederne fra alle placeId på samme koordinat', () => {
+    const begivenheder = livsrejseBegivenheder(foedsel, [foedsel, doed], '1', model, tomAux)!;
+    expect(begivenheder).toHaveLength(2);
+    expect(begivenheder.map((b) => b.sted.placeId).sort()).toEqual(['10', '20']);
+  });
+
+  test('alerten åbner, når kun det ikke-trykkede punkt har detalje', () => {
+    expect(livsrejseBegivenheder(foedsel, [foedsel, doed], '1', model, tomAux)).not.toBeNull();
+  });
+
+  test('ingen detalje nogen steder: ingen alert', () => {
+    expect(livsrejseBegivenheder(foedsel, [foedsel, { ...doed, detalje: null }], '1', model, tomAux)).toBeNull();
+  });
 });

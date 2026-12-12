@@ -78,7 +78,7 @@ test.each([false, true])('tryk i livsrejsen viser alle tre begivenheder, lånt k
   }
 });
 
-test.each([false, true])('tryk viser kun eget sted og kræver en detalje dér (%p)', async (kirkeHarDetalje) => {
+test.each([false, true])('tryk viser alle stedets begivenheder, også fra et andet placeId, og åbner når blot ét har detalje (%p)', async (kirkeHarDetalje) => {
   const { model, aux, geo, journey } = kirkensData(true);
   const kirke = { ...journey[0], detalje: kirkeHarDetalje ? 'koret' : ' ' };
   const sogn = {
@@ -91,11 +91,10 @@ test.each([false, true])('tryk viser kun eget sted og kræver en detalje dér (%
     render(<PersonScreen />);
     await act(async () => {});
     fireEvent.press(screen.getByRole('button', { name: 'Testrup Kirke' }));
-    if (kirkeHarDetalje) {
-      expect(alert).toHaveBeenCalledWith('Testrup Kirke', 'døbt · Testrup Kirke (koret)');
-    } else {
-      expect(alert).not.toHaveBeenCalled();
-    }
+    expect(alert).toHaveBeenCalledTimes(1);
+    const tekst = String(alert.mock.calls[0][1]);
+    expect(tekst).toContain('prøvehuset');
+    expect(tekst.includes('(koret)')).toBe(kirkeHarDetalje);
   } finally {
     cleanup();
     alert.mockRestore();
