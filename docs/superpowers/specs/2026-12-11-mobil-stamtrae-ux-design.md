@@ -333,27 +333,45 @@ linjens navn, tre forslag«). Trin 3 leverer alt nedenfor:
   »Linje V«.
 
 **Hvilken koordinat der gælder.** Det gælder både slægtledstallene og linjen.
-- **Én koordinat pr. person og kanonisk linje:**
-  - Koordinaten kommer fra den nyeste kendte udgave med et lokalt slægtled, målt på `model.udgaver[].aar`.
-  - `lokal` og `gennem` hentes altid fra samme koordinat og blandes aldrig på tværs af udgaver.
-  - Parentesen vises, når den valgte koordinat har `gennem` (i bogen kun de to linjer med gennemgående tal).
+- **Hvad der tæller:**
+  - Kun kilder i `model.udgaver` (DAA-udgaver) tæller.
+  - Kun koordinater med en kanonisk linje tæller (se næste punkt). Koordinater uden linje springes over, fx
+    koden »1939« (#604). Personer uden koordinat springes også over.
 - **Kanonisk linje for en koordinat:**
   - Koblingen går fra kanonisk person-id, `sourceId` og trykt kode gennem kildens stamtavleskema til et entydigt
-    lineage-id og den kanoniske linjenøgle (som `model.linjeRaekkerBy` i `linjeRaekker.ts`). Navnet læses fra
-    `model.lineage`.
+    lineage-id (`LinjeRaekke.lineageId` i `model.linjeRaekkerBy`, `linjeRaekker.ts`).
+  - Den kanoniske linje er posten i `model.lineage.list`, hvor `lineageIdAfNoegle(nøgle)` er lig `lineageId`
+    (samme mønster som `personensAdelsnavn`, `adelsnavn.ts`). Linjens navn og `headId` læses dér.
   - Den slår ikke rå `lineage`-rækker op på kilde og kode. 1939's IV svarer fx til 2018-20's V.
-  - Mangler koblingen, eller er den tvetydig, har koordinaten ingen linje. Så vises intet linjenavn, og
-    koordinaten tæller ikke som »en anden linje«.
+  - Mangler koblingen, eller er den tvetydig, har koordinaten ingen linje.
+- **Én koordinat pr. person og kanonisk linje:**
+  - Koordinaten kommer fra den nyeste udgave med et lokalt slægtled i linjen, målt på `model.udgaver[].aar`.
+    Ukendt `aar` regnes som ældst, som i `buildLineage`.
+  - Har to udgaver samme `aar`, eller har én udgave flere rækker i linjen med forskelligt `lokal`, har personen
+    ingen koordinat i den linje.
+  - `lokal` og `gennem` hentes altid fra samme koordinat og blandes aldrig på tværs af udgaver.
+  - Parentesen vises, når den valgte koordinat har `gennem` (i bogen kun de to linjer med gennemgående tal).
+- **En persons koordinat i en bestemt sammenhæng:**
+  - Har personen koordinater i flere kanoniske linjer, og er én af dem båndets, bruges den. Det gælder fx en
+    linjestamfar, der står i både III og V.
+  - Ellers er personens koordinat entydig, når personen har koordinat i præcis én kanonisk linje.
 - **Kolonnens slægtled:**
-  - Har kolonnens personer samme kanoniske linje og samme `lokal`, vises tallet.
-  - Er de uenige, afgør det valgte kort, når dets egen koordinat er entydig. Ellers vises intet tal.
-  - Er de kun uenige om `gennem`, vises `lokal` alene.
+  - Kolonnens personer med en entydig koordinat (efter reglen ovenfor) sammenlignes. De øvrige springes over.
+  - Har de samme kanoniske linje og samme `lokal`, vises tallet. Er de kun uenige om `gennem`, vises `lokal`
+    alene.
+  - Ellers afgør det valgte kort, når dets egen koordinat er entydig. Ellers vises intet tal.
+  - Tal fra forskellige udgaver må gerne stå i samme kolonne, når de er enige. Hver person bærer sin nyeste udgaves
+    tal.
+- **Ankerkolonnen** viser ankerets koordinat i båndets linje. Uden bånd følger den kolonnereglen.
 
 **Linjebåndet:**
 - Båndet følger `anchorId`.
-  - Ankerets linje er dets ene kanoniske linje.
-  - Har ankeret flere, er det den ene linje, hvor ankeret er `headId`: linjens stamfar som linjens hoved i den
-    nyeste udgave med rækker.
+  - Ankerets linjer er de kanoniske linjer for dets koordinater efter reglen ovenfor, også rækker uden `lokal`.
+    `model.lineage` bruges kun til navn og `headId`, ikke til at finde linjerne (ikke `kanoniskeLinjer` med dens
+    reserve uden skema).
+  - Har ankeret én linje, er det den.
+  - Har det flere, er det den ene linje, hvor ankeret er `headId`: linjens stamfar som linjens hoved i den nyeste
+    udgave med rækker.
   - Giver reglen nul eller flere linjer, vises intet bånd og ingen særskilte linjenavne i kolonnerne.
 - Båndet står fast over den vandrette rulning og ruller ikke med kolonnerne. Det tager lidt lodret plads fra
   kolonnerne.
@@ -362,16 +380,19 @@ linjens navn, tre forslag«). Trin 3 leverer alt nedenfor:
 
 **Kolonneoverskriften** består af separate tekstfelter:
 - **Almindelige kolonner:**
-  - slægtskab (den eksisterende betegnelse, fx »Forældre«, hvor den findes),
+  - slægtskab: `columnLabel({ kind, depth, slaegtled: null, linje: null })`, fx »Forældre«,
   - slægtled,
   - eventuelt linjenavn.
 
-  Ud over fjerde led har `columnLabel` ingen slægtskabsbetegnelse, når slægtleddet kendes. Så vises kun
-  slægtleddet.
+  Ud over fjerde led udelades betegnelsen (»N× Tipoldeforældre«), når den nye regel giver et slægtled. Så vises
+  kun slægtleddet.
 - **Ankerkolonnen** viser kun slægtleddet, når det findes.
 - **Kandidatkolonnen** bevarer forbehold, kuld og kilde.
   - Den får aldrig en slægtskabsbetegnelse som »Forældre«, for kandidater er ikke dokumenterede forældre.
-  - Tal og linjenavn vises kun, når kandidaternes koordinater siger det samme.
+  - Kun de koordinater, kandidaterne blev fundet på (den markerede persons kilde og `lokal − 1`, `tree.ts`),
+    tæller. Det er ikke hver kandidats nyeste udgave.
+  - Tal og linjenavn vises kun, når de koordinater siger det samme. Ellers har kolonnen ingen talrække, og
+    forbeholdet står øverst.
 - **Uforbundne** bevarer deres overskrift og forbehold.
 - **Bredde:** De længste ventede linjer, fx »2× Tipoldeforældre« og »14. (25.) slægtled«, har 18 tegn, ca. 137,5 pt
   ved 11 pt mono med 0,1 em spatiering.
@@ -411,7 +432,8 @@ til »Slægtled – slægtleddene side om side«.
 - **Core-test med rigtige kanoniske linjenøgler** (`slaegt:N:lineage:M:scheme:canonical`) dækker:
   - en omnummereret linje på tværs af udgaver (1939's IV ≡ 2018-20's V),
   - uenige tal (`lokal` og `gennem` fra samme udgave),
-  - tvetydigt anker og linjestamfar i to linjer,
+  - tvetydigt anker og linjestamfar i to linjer (båndet og ankerkolonnens tal i samme linje),
+  - ukendt og ens `aar`, og en kilde uden for `model.udgaver`,
   - blandet kolonne, kandidatkolonne og manglende data.
 
   De eksisterende forventninger til `columnLabel` står uændrede.
