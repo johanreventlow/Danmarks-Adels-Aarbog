@@ -147,6 +147,12 @@ function visSoegning(fane = true) {
   render(<KortSkaerm fane={fane} />);
 }
 
+function slaaLagFra(...navne: string[]) {
+  fireEvent.press(screen.getByRole('button', { name: /^Lag/ }));
+  for (const navn of navne) fireEvent(screen.getByRole('switch', { name: navn }), 'valueChange', false);
+  fireEvent.press(screen.getByRole('button', { name: 'Luk' }));
+}
+
 function soegEfter(q: string) {
   fireEvent(soegefelt(), 'focus');
   fireEvent.changeText(soegefelt(), q);
@@ -170,7 +176,7 @@ test.each([true, false])('har søgefelt og piller i trækzonen og viser personen
     expect.objectContaining({ noegle: stedsnoegle(gods) }),
   ]), mockKort.bundPadding);
 
-  fireEvent.press(screen.getByRole('button', { name: 'Personer', selected: true }));
+  slaaLagFra('Fødsel', 'Vielse', 'Død', 'Begravelse');
   expect(screen.getByText('Conrad Prøvesen · 1 sted')).toBeOnTheScreen();
   expect(mockKort.steder).toEqual([expect.objectContaining({ noegle: stedsnoegle(gods) })]);
   fireEvent.press(screen.getByRole('button', { name: '× Ryd søgning' }));
@@ -307,7 +313,8 @@ test('logud rydder fokus på en levende person samt søgning og filtre', async (
     rolle: 'redaktion', modelIdentitet: 'testredaktoer:redaktion',
   });
   visSoegning();
-  fireEvent.press(screen.getByRole('button', { name: 'Besiddelser', selected: true }));
+  slaaLagFra('Godser');
+  expect(screen.getByRole('button', { name: 'Lag · 4 af 5' })).toBeOnTheScreen();
   soegEfter('liv');
   fireEvent.press(screen.getByRole('button', { name: /Liv Prøvesen/ }));
   expect(soegefelt()).toHaveDisplayValue('Liv Prøvesen');
@@ -318,7 +325,7 @@ test('logud rydder fokus på en levende person samt søgning og filtre', async (
   expect(screen.queryByText(/Liv Prøvesen/)).toBeNull();
   expect(soegefelt()).toHaveDisplayValue('');
   expect(mockKort.steder).toEqual([]);
-  expect(screen.getByRole('button', { name: 'Besiddelser', selected: true })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Lag' })).toBeOnTheScreen();
   expect(hoejde()).toBe('lille');
 });
 
@@ -628,4 +635,71 @@ test('et gods uden for perioden åbner ikke et andet gods på samme koordinat', 
   soegEfter('prøvegård');
   fireEvent.press(screen.getByRole('button', { name: /Prøvegård/ }));
   expect(screen.getByText('Prøvegård vises ikke med de valgte filtre')).toBeOnTheScreen();
+});
+
+function iFiltre(aendring: Partial<ComponentProps<typeof KortPiller>['filtre']>) {
+  const { filtre, onFiltre } = screen.UNSAFE_getByType(KortPiller).props;
+  act(() => onFiltre({ ...filtre, ...aendring }));
+}
+
+test('alle lag slukket giver beskeden om de valgte lag', () => {
+  render(<KortSkaerm fane />);
+  slaaLagFra('Fødsel', 'Vielse', 'Død', 'Begravelse', 'Godser');
+  expect(screen.getByText('Ingen steder med de valgte lag.')).toBeOnTheScreen();
+});
+
+test('en periode uden steder giver periodebeskeden, selv med lag slukket', () => {
+  render(<KortSkaerm fane />);
+  iFiltre({ periode: { fra: 1500, til: 1510 }, visUdenAar: false, lag: ['gods'] });
+  expect(screen.getByText('Ingen steder kortlagt i den valgte periode.')).toBeOnTheScreen();
+  expect(screen.queryByText('Ingen steder med de valgte lag.')).toBeNull();
+});
+
+test('en linje og et lag, der giver tomt kort, viser lagbeskeden', () => {
+  visSoegning();
+  iFiltre({ linje: 'lund', lag: ['begravelse'] });
+  expect(screen.getByText('Ingen steder med de valgte lag.')).toBeOnTheScreen();
+});
+
+test('med Godser slukket giver søgning efter et gods intet godsresultat', () => {
+  visSoegning();
+  soegEfter('prøvegård');
+  expect(screen.getByRole('button', { name: /Prøvegård/ })).toBeOnTheScreen();
+  iFiltre({ lag: ['foedsel', 'vielse', 'doed', 'begravelse'] });
+  expect(screen.queryByRole('button', { name: /Prøvegård/ })).toBeNull();
+});
+
+test.each([false, true])('lukker arket, når laget for stedets eneste punkt slås fra (gråt sted=%s)', (graa) => {
+  visSoegning();
+  const uden: GeoPoint = { ...foedsel, placeId: 'uden', navn: 'Prøveudenaar', lat: 55.3, year: null };
+  act(() => useStore.setState({ geo: { ...soegeGeo, points: [...soegeGeo.points, uden] } }));
+  const { filtre, onFiltre } = screen.UNSAFE_getByType(KortPiller).props;
+  const medPeriode = graa ? { ...filtre, periode: { fra: 1500, til: 1510 }, visUdenAar: true } : filtre;
+  act(() => onFiltre(medPeriode));
+  // Et punkt uden år bliver gråt, når perioden vises med dem; et med år falder helt ud.
+  const sted = stedsnoegle(graa ? uden : eng);
+  act(() => mockKort.onStedTryk(sted));
+  expect(mockKort.valgt).toBe(sted);
+  expect(mockKort.steder.find(({ noegle }) => noegle === sted)?.daempet).toBe(graa);
+  act(() => onFiltre({ ...medPeriode, lag: ['vielse', 'doed', 'begravelse', 'gods'] }));
+  expect(mockKort.valgt).toBeNull();
+  expect(hoejde()).toBe('lille');
+});
+
+test('i fokus-tilstand står listerækken for en vielse som antal personer', () => {
+  const vielse: GeoPoint = {
+    ...foedsel, placeId: 'kapel', navn: 'Prøvekapel', lat: 55.2, kind: 'vielse', unionId: 'u', partnere: ['1', '2'],
+  };
+  const gift = buildModel({
+    persons: model.persons,
+    unions: [{ id: 'u', p1: '1', p2: '2', p2_name: null, year: null }], parentChild: [],
+  });
+  useStore.setState({
+    model: gift, aux: soegeAux,
+    geo: { points: [vielse], byPerson: { '1': [vielse] }, byEstate: {} },
+  });
+  render(<KortSkaerm fane />);
+  soegEfter('liv');
+  fireEvent.press(screen.getByRole('button', { name: /Liv Prøvesen/ }));
+  expect(screen.getByRole('button', { name: /Prøvekapel/ })).toHaveTextContent('PrøvekapelSted · 2 personer');
 });

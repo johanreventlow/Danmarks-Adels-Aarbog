@@ -11,32 +11,32 @@ const linjer: LinjeEntry[] = [
   { linje: 'legacy-source:test', navn: 'Teknisk linje', count: 1, headId: null },
 ];
 const standard = STANDARD_KORTFILTRE;
+const lagtal = { foedsel: 4, vielse: 2, doed: 3, begravelse: 1, gods: 5 };
 
 function visPiller(filtre: KortFiltre = standard) {
   const onFiltre = jest.fn();
-  render(<KortPiller filtre={filtre} linjer={linjer} spaend={[]} antalUdenAar={() => 0} onFiltre={onFiltre} />);
+  render(<KortPiller filtre={filtre} linjer={linjer} spaend={[]} antalUdenAar={() => 0} lagtal={lagtal} onFiltre={onFiltre} />);
   return onFiltre;
 }
 
-it('viser Linje, Besiddelser og Personer i rækkefølge og kan slå Besiddelser fra', () => {
-  const onFiltre = visPiller();
+it('viser Linje, Periode og Lag i rækkefølge uden de gamle piller', () => {
+  visPiller();
   const piller = screen.getAllByRole('button');
-  expect(piller).toEqual(['Linje ▾', 'Periode ▾', 'Besiddelser', 'Personer'].map((navn) => screen.getByRole('button', { name: navn })));
-  expect(screen.getByRole('button', { name: 'Besiddelser', selected: true })).toBe(piller[2]);
-  fireEvent.press(piller[2]);
-  expect(onFiltre).toHaveBeenCalledWith({ ...standard, lag: ['foedsel', 'vielse', 'doed', 'begravelse'] });
+  expect(piller).toEqual(['Linje ▾', 'Periode ▾', 'Lag'].map((navn) => screen.getByRole('button', { name: navn })));
+  expect(screen.queryByRole('button', { name: 'Besiddelser' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Personer' })).toBeNull();
 });
 
-it.each([
-  ['Personer', { ...standard, lag: ['foedsel', 'vielse', 'doed', 'begravelse'] }],
-  ['Besiddelser', { ...standard, lag: ['gods'] }],
-])('beskytter den sidste aktive pille, %s', (navn, filtre) => {
-  const onFiltre = visPiller(filtre);
-  const pille = screen.getByRole('button', { name: navn });
-  expect(pille).toBeDisabled();
-  expect(pille.props.accessibilityHint).toBeTruthy();
-  fireEvent.press(pille);
-  expect(onFiltre).not.toHaveBeenCalled();
+it('viser Lag · N af 5, når lag er slået fra', () => {
+  visPiller({ ...standard, lag: ['foedsel', 'doed', 'gods'] });
+  expect(screen.getByRole('button', { name: 'Lag · 3 af 5', selected: true })).toBeTruthy();
+});
+
+it('åbner lagarket og slukker et lag', () => {
+  const onFiltre = visPiller();
+  fireEvent.press(screen.getByRole('button', { name: 'Lag' }));
+  fireEvent(screen.getByRole('switch', { name: 'Vielse' }), 'valueChange', false);
+  expect(onFiltre).toHaveBeenCalledWith({ ...standard, lag: ['foedsel', 'doed', 'begravelse', 'gods'] });
 });
 
 it('åbner linjearket og vælger en synlig linje', () => {
@@ -61,7 +61,7 @@ it('viser den valgte linjes navn og åbner arket fra navnet', () => {
 it('lukker linjearket ved Android Tilbage uden at ændre filteret', () => {
   const onFiltre = visPiller();
   fireEvent.press(screen.getByRole('button', { name: 'Linje ▾' }));
-  fireEvent(screen.UNSAFE_getByType(Modal), 'requestClose');
+  fireEvent(screen.UNSAFE_getAllByType(Modal).find((m) => m.props.visible)!, 'requestClose');
   expect(screen.queryByText('Alle linjer')).toBeNull();
   expect(onFiltre).not.toHaveBeenCalled();
 });
@@ -73,7 +73,7 @@ const trykhoejde = (knap: ReturnType<typeof screen.getByRole>) => {
 
 it('pillerne er synligt 32 pt høje men har en trykflade på mindst 44 pt', () => {
   visPiller({ ...standard, linje: 'eng' });
-  for (const navn of [/linje/i, 'Besiddelser', 'Personer']) {
+  for (const navn of [/linje/i, 'Lag']) {
     const knap = screen.getAllByRole('button', { name: navn })[0];
     expect(StyleSheet.flatten(knap.props.style).minHeight).toBe(32);
     expect(trykhoejde(knap)).toBeGreaterThanOrEqual(44);

@@ -4,8 +4,8 @@ import { Alert } from 'react-native';
 import PersonScreen from '../../app/person/[id]';
 import { useStore } from '../../store/useStore';
 import { buildAux } from '../../data/buildAux';
-import { kortSteder, stedetsIndhold } from '../../data/kort';
-import { StedIndholdVisning } from '../kort/StedIndholdVisning';
+import { kortSteder, stedetsIndhold, type KortSted } from '../../data/kort';
+import { StedIndholdVisning, StedRaekke } from '../kort/StedIndholdVisning';
 
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
 jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({ id: '1' }), useRouter: () => ({ push: jest.fn() }) }));
@@ -51,7 +51,7 @@ test.each([false, true])('viser alle tre begivenheders stednavne ved kirken, lå
   const indhold = stedetsIndhold(sted.noegle, journey, model, aux)!;
   const noop = () => {};
   render(<StedIndholdVisning sted={sted} indhold={indhold} hoejde="halv" andreSteder={[]}
-    laesIndhold={() => null} onPerson={noop} onGods={noop} onSted={noop} />);
+    onPerson={noop} onGods={noop} onSted={noop} />);
   expect(screen.getByText('døbt · Testrup Kirke (koret)')).toBeOnTheScreen();
   expect(screen.getByText('døbt · Testrup Kirke (Gravkapellet)')).toBeOnTheScreen();
   expect(screen.getByText('døbt')).toBeOnTheScreen();
@@ -101,4 +101,15 @@ test.each([false, true])('tryk viser kun eget sted og kræver en detalje dér (%
     alert.mockRestore();
     useStore.setState(useStore.getInitialState(), true);
   }
+});
+
+test.each([
+  [3, 1, 'Sted · 3 personer · 1 gods'],
+  [0, 2, 'Sted · 2 godser'],
+  [1, 0, 'Sted · 1 person'],
+])('rækken viser personer %i og godser %i som %s', (personer, godser, tekst) => {
+  const sted = { noegle: 'k', navn: 'Prøveby', lat: 55, lon: 10, slags: 'sted', personer, godser } as KortSted;
+  render(<StedRaekke sted={sted} onTryk={() => {}} />);
+  expect(screen.getByText(tekst)).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: `Prøveby, ${tekst}` })).toBeOnTheScreen();
 });

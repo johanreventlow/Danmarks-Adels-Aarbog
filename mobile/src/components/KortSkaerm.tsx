@@ -1,4 +1,4 @@
-import { samlKortSteder } from '@daa/core';
+import { KORT_LAG, samlKortSteder } from '@daa/core';
 import { useRouter } from 'expo-router';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Keyboard, Pressable, StyleSheet, View } from 'react-native';
@@ -32,6 +32,12 @@ function erIDanmarksUdsnit({ lat, lon }: { lat: number; lon: number }) {
   return lat >= syd && lat <= nord && lon >= vest && lon <= oest;
 }
 
+// Som webbens OverviewMapView: lag slået fra forklarer det tomme kort, medmindre kortet også er tomt med alle lag.
+function tomTekst({ lag, periode, linje }: KortFiltre, tomMedAlleLag: boolean) {
+  if (lag.length < KORT_LAG.length && !tomMedAlleLag) return 'Ingen steder med de valgte lag.';
+  return `Ingen steder kortlagt${periode ? ' i den valgte periode' : ' endnu'}${linje ? ' for denne linje' : ''}.`;
+}
+
 export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
   const router = useRouter();
   const kort = useRef<DaaKortRef>(null);
@@ -45,7 +51,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
   const { periode, visUdenAar } = filtre;
   const [soegning, saetSoegning] = useState<Soegning>(INGEN_SOEGNING);
   const fokusPerson = soegning.art === 'person' ? soegning.id : null;
-  const { status, steder, indhold, genhent, fokus, spaend, antalUdenAar } = useKortData({ filtre, fokusPerson });
+  const { status, steder, indhold, genhent, fokus, spaend, antalUdenAar, lagtal, tomMedAlleLag } = useKortData({ filtre, fokusPerson });
   const q = soegning.art === 'tekst' ? soegning.q : '';
   const harSoegetekst = q.trim().length > 0;
   const udskudtQ = useDeferredValue(q);
@@ -289,7 +295,6 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
             hoejde={hoejde}
             afstand={afstand && afstandOgRetning(afstand, afstandsPlacering?.noejagtighedM ?? null)}
             andreSteder={andreSteder}
-            laesIndhold={indhold}
             onPerson={(id) => router.push(`/person/${id}`)}
             onGods={(id) => router.push(`/besiddelse/${id}`)}
             onSted={aabnStedFraListe}
@@ -316,13 +321,12 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
             ListHeaderComponent={<Serif accessibilityRole="header">{`${navn} · ${stedtal}`}</Serif>}
             ListEmptyComponent={(
               <>
-                <Body>{skjulteSteder ? 'Ingen steder med de valgte filtre'
+                <Body>{skjulteSteder ? tomTekst(filtre, tomMedAlleLag)
                   : `Aarbogen har ingen kortlagte steder for ${navn}`}</Body>
                 <ArkKnap tekst="Åbn personen" rolle="link" onTryk={() => router.push(`/person/${personId}`)} />
               </>
             )}
-            renderItem={({ item }) => <StedRaekke sted={item} antalPersoner={indhold(item.noegle)?.antalPersoner ?? 0}
-              onTryk={aabnStedFraListe} />}
+            renderItem={({ item }) => <StedRaekke sted={item} onTryk={aabnStedFraListe} />}
           />
         ),
       };
@@ -374,7 +378,10 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
             )}
           </>
         )}
-        {visNaerListe && listeSteder.length === 0 && (
+        {status === 'klar' && steder.length === 0 && (
+          <Body accessibilityLiveRegion="polite">{tomTekst(filtre, tomMedAlleLag)}</Body>
+        )}
+        {visNaerListe && listeSteder.length === 0 && steder.length > 0 && (
           <>
             <Body>Ingen steder fra Aarbogen inden for 50 km</Body>
             <ArkKnap tekst="Vis Danmark" onTryk={visDanmark} />
@@ -393,7 +400,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
           keyboardShouldPersistTaps="handled"
           keyExtractor={(sted) => sted.noegle}
           ListHeaderComponent={listeHjaelp}
-          renderItem={({ item }) => <StedRaekke sted={item} antalPersoner={indhold(item.noegle)?.antalPersoner ?? 0}
+          renderItem={({ item }) => <StedRaekke sted={item}
             afstand={visNaerListe ? afstande.get(item.noegle) : undefined} onTryk={aabnStedFraListe} />}
           ListFooterComponent={!erKlynge && !visNaerListe && udsnit.flere
             ? <Body color={Colors.inkMuted}>Zoom ind for at se flere</Body> : null}
@@ -424,7 +431,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
         kanRydde={!!(q || fokus || soegeGods)} onFokus={soegeFokus}
         onTekst={(tekst) => saetSoegning({ art: 'tekst', q: tekst })}
         onRyd={() => { rydSoegning(); saetHoejde('lille'); }} />
-      <KortPiller filtre={filtre} linjer={model?.lineage?.list ?? []} spaend={spaend} antalUdenAar={antalUdenAar} onFiltre={saetFiltre} />
+      <KortPiller filtre={filtre} linjer={model?.lineage?.list ?? []} spaend={spaend} antalUdenAar={antalUdenAar} lagtal={lagtal} onFiltre={saetFiltre} />
       {filterForklaring && (
         <Body size={13} color={Colors.inkMuted} accessibilityLiveRegion="polite" style={styles.linjeForklaring}>
           {filterForklaring}
