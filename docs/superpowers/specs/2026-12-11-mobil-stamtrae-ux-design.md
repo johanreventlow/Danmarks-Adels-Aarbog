@@ -534,8 +534,15 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
   (`load.ts`), så opslaget skal laves før sammenfoldningen eller tåle den.
 - At stå som barn i slægtens stamtavle, at være linjestamfader eller at være uforbunden i slægten vejer tungere end
   partnerstatus.
-- *Åbent til trin 5:* Hvordan adoptivbørn, plejebørn og stedbørn tæller, afgøres med projektejeren, før trin 5
-  planlægges.
+- **Adoptiv-, pleje- og stedbørn hører ikke til slægten** (projektejeren 12/12). De får stop som indgiftede.
+  Adoptivbørn kan ikke arve adelstitlen og regnes strengt taget ikke til slægten. Plejebørn og stedbørn hører til
+  deres egen slægt.
+  - Kun rollerne `adopteret_barn`, `plejebarn` og `stedbarn` gør et barn til ikke-slægt. Rollen `barn` tæller som
+    slægt.
+  - I prod (12/12) står der kun `barn` (943) og `partner` (1.319) i `family_member.rolle`. De tre koder findes i
+    `vocab`, men bruges ikke. Adoption nævnes kun i fri tekst (5 narrativer, stedbørn i 2). Et adoptivbarn, der er
+    registreret som `barn`, tæller derfor som slægt, indtil en genimport giver det den rigtige rolle. Trin 5 skal
+    tage de tre roller med i klassifikationen, så det virker uden ny kode, når de dukker op.
 - Ét opslag styrer søgevalg, direkte links (`?fokus=`) og alle tre visninger. En indgiftet kan findes og åbnes med
   profil, men vedkommendes aner og søskende kan ikke følges i dette træ.
 - Åbnes en indgiftet direkte, vises vedkommende med profil og stop, ikke en fejl.
