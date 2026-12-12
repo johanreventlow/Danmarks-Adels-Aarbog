@@ -420,18 +420,23 @@ kolonnerne beholdes, afskæring rettet«. Detaljeplanen skrives ud fra koden eft
   Test: Et opdigtet navn på over 60 tegn gengives uden `numberOfLines`.
 - **Task 3.2 (overskrift, form A):**
   - `columnLabel` i `@daa/core` ændres ikke.
-  - Mobilen viser overskriften som separate linjer: slægtskab øverst og »N. slægtled · X-linjen« under.
-  - Delingen bygges i mobilen ud fra de samme felter (`kind`, `depth`, slægtled og linje), så web er urørt.
-  - Om det er en ren hjælper i `mobile/src/data/` eller en ny, kun tilføjende core-funktion, afgøres i
-    detaljeplanen. En core-funktion bryder »kun `mobile/`« og kræver projektejerens ja.
-  - Test: hver kolonnetype (ane, anker, efterkommer, kandidat, ingen slægtledstal) giver de forventede linjer.
-- **Task 3.3 (kun ved B):** Årbogens tælling »N. (M.) slægtled« (`GenCoord.gennem`) med disse regler:
-  - den nyeste udgaves tal, når udgaverne er uenige,
-  - linjestamfædre i den linje, de grundlægger,
-  - kun IV- og V-linjen har tallet i parentes.
-
-  Testes med rigtige kanoniske linjenøgler (`slaegt:N:lineage:M:scheme:canonical`) og ikke forenklede koder, som
-  i fase 2 skjulte fejlen.
+  - Mobilen viser `col.label` delt ved » · «, én `Mono`-linje pr. del: slægtskab, »N. slægtled« og »X-linjen«.
+    Det er ren mobil, fordi `TreeColumn` kun bærer den færdige tekst.
+  - Hver del er mindst 11 pt (`MinimumTypeSize`). Ved standardtekst er den længste del (fx »2× Tipoldeforældre«
+    eller »14. slægtled«) smal nok til 166 pt.
+  - Test: Hver kolonnetype giver de forventede linjer. Typerne er ane, anker, efterkommer, kandidat og uden
+    slægtledstal (ankerets »Fokus« vises fortsat ikke).
+- **Task 3.3 (kun ved B):** Årbogens tælling »N. (M.) slægtled« (`GenCoord.gennem`).
+  - Kræver projektejerens ja til at ændre `@daa/core`, som web deler, eller en kopi af kernens udvælgelse i
+    mobilen. `TreeColumn` bærer ikke `gennem`.
+  - Reglerne er:
+    - den nyeste udgaves tal, når udgaverne er uenige,
+    - linjestamfædre i den linje, de grundlægger,
+    - kun IV- og V-linjen har tallet i parentes.
+  - Testes med rigtige kanoniske linjenøgler (`slaegt:N:lineage:M:scheme:canonical`) og ikke forenklede koder,
+    som i fase 2 skjulte fejlen.
+- **Task 3.3b (kun ved projektejerens ja):** »Åbn profil« og »⌖ Centrér« i `VariantB` får mindst 44 pt høje
+  trykflader (`NavigationSize.pressTarget`).
 - **Task 3.4 (controller):**
   - kontrol,
   - telefontest efter spec'ens »Færdig« under Slægtled (længste navne, standardtekst og største iOS-tekst,

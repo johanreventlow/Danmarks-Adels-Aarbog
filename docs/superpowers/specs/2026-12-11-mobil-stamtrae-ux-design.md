@@ -142,8 +142,8 @@ Reglerne *(rev. 2)*:
      målet ikke findes i eksempeltræet.
    - **Stamfaderen i Slægtens stamtræ** er slægtens standardstamfader (`hjemMaal` i dag) frem til trin 5. Fra
      trin 5 åbner et linjevalg på slægtens side træet med en kanonisk linjenøgle, stamfader og Generationer valgt.
-     Linjens navn i Generationer og hjemmålet læses af samme opslag: den indgående linje, hvis fokus hører til
-     den, ellers fokuspersonens første kanoniske linje, ellers slægtens standardstamfader.
+     Hjemmålet læses af ét opslag: den indgående linje, hvis fokus hører til den, ellers fokuspersonens første
+     kanoniske linje, ellers slægtens standardstamfader. *(rev. 3)* Generationer viser ikke linjens navn.
 4. **Et skift af Fra flytter ikke træet.** I trin 1 er `setDitStart` ændret, så den ikke længere kalder
    `setFocus`.
 5. **»Senest set« følger konkrete handlinger:**
@@ -186,7 +186,8 @@ blød overgang.
   - Hver knap er mindst 44 × 44 pt.
   - Hver knap har en `accessibilityLabel` med navnet og en beskrivende sætning, også når navnet ikke står synligt:
     »Familie – familien omkring personen«, »Generationer – op og ned gennem generationerne«, »Slægtled – ét
-    slægtled ad gangen« og »Slægtskab – er vi i familie?«.
+    slægtled ad gangen« og »Slægtskab – er vi i familie?«. *(rev. 3)* Slægtled-teksten passer til den fravalgte
+    liste; når kolonnerne beholdes, er »Slægtled – slægtleddene side om side« mere præcis (kendt rest).
 - **Navne i pillen:** »Familie«, »Generationer« og »Slægtled«.
   - Navnet »Generationer« er valgt (projektejeren 11/12; visningen hed før Spor og kortvarigt Stamlinje).
   - Visningens navn står også som overskrift øverst i indholdet og ruller med det. Det er ikke en fast bjælke.
@@ -232,13 +233,13 @@ blød overgang.
 
 Vandrette rækker ruller i hele skærmens bredde. Det gælder:
 - »Denne generation« og »Børn og grene« i Familie,
-- søskende i Generationer.
+- søskende i Generationer. *(rev. 3)* Generationer har ingen pile: søskende skiftes ved at rulle, som i dag.
 
 - **Pilene:** ‹ og › er runde, halvgennemsigtige pile, der ligger over rækkens kanter som overlag, som ved et
   opslag på Instagram.
   - Den synlige cirkel er ca. 32 pt, men trykfladen er mindst 44 pt.
   - Begge pile er skjult ved nul eller én person.
-- **Søskendepilene** (»Denne generation« og Generationer) vælger nabopersonen, som bliver fokus, og rækken
+- **Søskendepilene** (»Denne generation«) vælger nabopersonen, som bliver fokus, og rækken
   ruller til den. Pilen vises, når fokus har en nabo i den retning, også når begge kort allerede er synlige.
 - **Børnepilene** (»Børn og grene«) ruller rækken én kortposition. Pilen vises, når der er en kortposition uden for
   udsnittet i den retning. Et tryk på et barn gør det til fokus.
@@ -304,8 +305,9 @@ pilene var unødvendige):
 - egen snap-styring efter målte korthøjder,
 - slægtledstal i topbjælken.
 
-**Kendt rest:** Generationer har ingen VoiceOver-handlinger til at skifte led og søskende (se Detaljekrav). Det
-løses senere som en tilføjelse oven på `VariantC`, ikke ved at bygge visningen om.
+**Kendt rest (skal efterprøves med VoiceOver):** `VariantC` har ingen `accessibilityActions` til at gå et led op
+eller ned. Søskende nås kun ved at trykke på kortene (se Detaljekrav). Det løses senere som en tilføjelse oven på
+`VariantC`, ikke ved at bygge visningen om.
 
 ### Slægtled (Kolonner beholdes) *(rev. 3)*
 
@@ -328,14 +330,22 @@ Slægtled er de eksisterende kolonner (`VariantB`):
   - Ved største iOS-tekst må en linje ombrydes mellem ord, men aldrig afskæres.
   - Den nøjagtige form vælger projektejeren på canvasset, på tavlen »Slægtled – kolonnerne beholdes, afskæring
     rettet«:
-    - **A** *(Claudes anbefaling)*: Slægtskabet står øverst (»Forældre«), og slægtled og linje står under
-      (»4. slægtled · V-linjen«). Ankerkolonnen har kun den anden linje.
-    - **B** (valgfrit tillæg til A): Slægtleddet skrives med årbogens tælling, »4. (11.) slægtled«, og linjen står
-      på en tredje linje.
+    - **A** *(Claudes anbefaling)*: Hver del af den nuværende tekst står på sin egen linje: slægtskab
+      (»Forældre«), slægtled (»4. slægtled«) og linje (»V-linjen«). Ankerkolonnen har kun de to sidste.
+      - Overskriften vises med mindst 11 pt (`MinimumTypeSize`), og ved den størrelse kan slægtled og linje ikke
+        stå på samme linje i 166 pt.
+      - Teksten er uændret og deles kun ved » · «. Derfor er A ren mobil.
+    - **B** (valgfrit tillæg til A): Slægtleddet skrives med årbogens tælling, »4. (11.) slægtled«.
+      - Kolonnen (`TreeColumn`) bærer kun den færdige tekst, ikke `gennem`. B kræver derfor en ændring i
+        `@daa/core`, som web deler, eller en kopi af kernens udvælgelse i mobilen. Kernen vælger tallet ved
+        enighed, mens B vælger den nyeste udgave, så de to tal kan følge forskellige regler.
       - Tallet i parentes findes kun for IV- og V-linjen.
       - Når udgaverne er uenige, vises den nyeste udgaves tal (202 af 487 `samme_som`-par er uenige mellem 1939 og
         2018-20).
       - Linjestamfædre, der står i to linjer, vises i den linje, de grundlægger.
+- **Spørgsmål til projektejeren:** I Slægtled er »Åbn profil« ca. 29 pt og »⌖ Centrér« ca. 23 pt høje
+  (`bOpenBtn`, `bMidteBtn`), under kravet på 44 pt. At rette det gør kortene lidt højere, men rører ikke
+  rulningen. Det kommer kun med i trin 3, hvis projektejeren siger ja. Ellers er det en kendt rest.
 - **Uændret:**
   - kolonnebredden,
   - den vandrette rulning og den automatiske rulning til ankeret,
@@ -478,8 +488,9 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
 
 ## Detaljekrav
 
-- **Trykflader på mindst 44 × 44 pt.** Det gælder også bedsteforældrepillerne, »Åbn profil«, pilene,
-  bundlinjens knapper og »[N] børn ›«.
+- **Trykflader på mindst 44 × 44 pt.** Det gælder også bedsteforældrepillerne, »Åbn profil«, pilene og
+  bundlinjens knapper. *(rev. 3)* I Slægtled er »Åbn profil« ca. 29 pt og »⌖ Centrér« ca. 23 pt høje i dag (se
+  Slægtled).
 - **Måling:**
   - På 393 × 852 pt testes standardtekst og største iOS-tekst med VoiceOver.
   - Trykflader er mindst 44 × 44 pt, fri af hinanden og af bundlinjen og fanebjælken.
