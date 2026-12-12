@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
 import type { VejTrin } from '@daa/core';
@@ -43,24 +43,38 @@ export function DitSlaegtsfelt({ navn, onPick, fraNavn, onVaelgFra }: {
   );
 }
 
-export function DitSlaegtsvej({ svar, trin, startEtiket }: {
+export function DitSlaegtsSvar({ svar, trin, liveRegion = true }: {
   svar: string;
   trin: readonly VejTrin[];
-  startEtiket: string;
+  liveRegion?: boolean;
 }) {
-  const router = useRouter();
   const usikre = trin.filter((t) => t.usikkertLed);
   const tvivl = usikre[0]?.usikkertLed;
   const tvivlslinje = usikre.length === 1
     ? `Ét led er ${tvivl === 'sandsynlig' ? 'sandsynligt' : tvivl} i Aarbogen.`
     : usikre.length > 1 ? `${usikre.length} led er usikre i Aarbogen.` : null;
   return (
+    <View accessibilityLiveRegion={liveRegion ? 'polite' : undefined} style={styles.svar}>
+      {trin.length > 1 && <Kicker color={Colors.bordeaux}>JA · {trin.length - 1} LED</Kicker>}
+      <Serif size={Type.title.fontSize}>{svar}</Serif>
+      {tvivlslinje && <Body size={Type.bodySm.fontSize}>{tvivlslinje}</Body>}
+    </View>
+  );
+}
+
+export function DitSlaegtsvej({ svar, trin, startEtiket, onTrin, fokusTrinId, fokusTrinRef, liveRegion = true }: {
+  svar?: string;
+  trin: readonly VejTrin[];
+  startEtiket: string;
+  onTrin?: (id: string) => void;
+  fokusTrinId?: string | null;
+  fokusTrinRef?: Ref<View>;
+  liveRegion?: boolean;
+}) {
+  const router = useRouter();
+  return (
     <View style={styles.indhold}>
-      <View accessibilityLiveRegion="polite" style={styles.svar}>
-        {trin.length > 1 && <Kicker color={Colors.bordeaux}>JA · {trin.length - 1} LED</Kicker>}
-        <Serif size={Type.title.fontSize}>{svar}</Serif>
-        {tvivlslinje && <Body size={Type.bodySm.fontSize}>{tvivlslinje}</Body>}
-      </View>
+      {svar !== undefined && <DitSlaegtsSvar svar={svar} trin={trin} liveRegion={liveRegion} />}
       {trin.map((t, i) => {
         const etiket = [
           t.foerste ? startEtiket : null,
@@ -72,10 +86,14 @@ export function DitSlaegtsvej({ svar, trin, startEtiket }: {
         return (
           <Pressable
             key={t.id}
+            ref={t.id === fokusTrinId ? fokusTrinRef : undefined}
             accessibilityRole="link"
             accessibilityLabel={[etiket, t.name, t.years].filter(Boolean).join(', ')}
             style={styles.trin}
-            onPress={() => router.push(`/person/${t.id}`)}>
+            onPress={() => {
+              if (onTrin) onTrin(t.id);
+              else router.push(`/person/${t.id}`);
+            }}>
             <View style={styles.spor} accessible={false}>
               <View style={[styles.prik, { borderColor: prik, backgroundColor: t.usikkertLed && !t.faellesAne ? Colors.surfaceRaised : prik }]} />
               {naeste && (
