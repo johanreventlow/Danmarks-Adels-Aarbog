@@ -12,8 +12,8 @@ export function FamilieIkon({ color, size }: IkonProps) {
       <Path d="M1.9 18.5V12.84a3.3 2.64 0 0 1 6.6 0V13.4" stroke={color} {...STREG} />
       <Circle cx={18.8} cy={5.6} r={2.3} stroke={color} {...STREG} />
       <Path d="M15.5 13.4V12.84a3.3 2.64 0 0 1 6.6 0V18.5" stroke={color} {...STREG} />
-      <Circle cx={12} cy={13.2} r={1.6} fill={color} />
-      <Path d="M9.9 21.5V18.08a2.1 1.68 0 0 1 4.2 0V21.5z" fill={color} />
+      <Circle cx={12} cy={12.4} r={2} fill={color} />
+      <Path d="M9.4 21.5V17.6a2.6 2.08 0 0 1 5.2 0V21.5z" fill={color} />
     </Svg>
   );
 }
@@ -21,11 +21,13 @@ export function FamilieIkon({ color, size }: IkonProps) {
 export function GenerationerIkon({ color, size }: IkonProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Circle cx={12} cy={4.3} r={2.1} stroke={color} {...STREG} />
-      <Path d="M12 6.4v3.4M4.5 9.8h15M4.5 9.8v4.8M12 9.8v4.5M19.5 9.8v4.8" stroke={color} {...STREG} />
-      <Circle cx={4.5} cy={17.2} r={2.6} stroke={color} {...STREG} />
-      <Circle cx={19.5} cy={17.2} r={2.6} stroke={color} {...STREG} />
-      <Circle cx={12} cy={17.2} r={2.9} fill={color} />
+      <Rect x={9} y={1} width={6} height={3.2} rx={1.2} stroke={color} {...STREG} />
+      <Rect x={9} y={6.4} width={6} height={3.2} rx={1.2} stroke={color} {...STREG} />
+      <Rect x={8.5} y={11.8} width={7} height={4.4} rx={1.2} stroke={color} {...STREG} fill={color} />
+      <Rect x={9} y={18.6} width={6} height={3.2} rx={1.2} stroke={color} {...STREG} />
+      <Rect x={1.5} y={12.4} width={4} height={3.2} rx={1.2} stroke={color} opacity={0.45} {...STREG} />
+      <Rect x={18.5} y={12.4} width={4} height={3.2} rx={1.2} stroke={color} opacity={0.45} {...STREG} />
+      <Path d="M12 4.2v2.2M12 9.6v2.2M12 16.2v2.4" stroke={color} {...STREG} />
     </Svg>
   );
 }

@@ -5,10 +5,11 @@ import { BtnLabel } from '../Typography';
 import { FamilieIkon, GenerationerIkon, SlaegtledIkon, SlaegtskabIkon } from './ikoner';
 
 const VISNINGER = [
-  { id: 'familie', navn: 'Familie', label: 'Familie – familien omkring personen', Ikon: FamilieIkon },
+  { id: 'familie', navn: 'Familier', label: 'Familier – familien omkring personen', Ikon: FamilieIkon },
   { id: 'generationer', navn: 'Generationer', label: 'Generationer – op og ned gennem generationerne', Ikon: GenerationerIkon },
   { id: 'slaegtled', navn: 'Slægtled', label: 'Slægtled – ét slægtled ad gangen', Ikon: SlaegtledIkon },
 ] as const;
+const SLAEGTSKAB_NAVN = 'Beregn slægtskab';
 
 export function Bundlinje({ visning, onVisning, slaegtskab, onLayout }: {
   visning: Visning;
@@ -20,7 +21,7 @@ export function Bundlinje({ visning, onVisning, slaegtskab, onLayout }: {
     <View style={styles.bundlinje} onLayout={onLayout}>
       <View style={styles.visninger}>
         {VISNINGER.map(({ id, navn, label, Ikon }) => {
-          const valgt = id === visning;
+          const valgt = id === visning && !slaegtskab?.aaben;
           return (
             <Pressable key={id} accessibilityRole="button" accessibilityLabel={label}
               accessibilityState={{ selected: valgt }} onPress={() => onVisning(id)}
@@ -34,9 +35,13 @@ export function Bundlinje({ visning, onVisning, slaegtskab, onLayout }: {
         })}
       </View>
       {slaegtskab && (
-        <Pressable style={styles.knap} onPress={slaegtskab.onPress} accessibilityRole="button"
-          accessibilityLabel="Slægtskab – er vi i familie?" accessibilityState={{ expanded: slaegtskab.aaben }}>
-          <SlaegtskabIkon size={NavigationSize.smallCrest} color={Colors.bordeaux} />
+        <Pressable style={[styles.knap, slaegtskab.aaben ? styles.valgt : styles.omrids]}
+          onPress={slaegtskab.onPress} accessibilityRole="button" accessibilityLabel={SLAEGTSKAB_NAVN}
+          accessibilityState={{ expanded: slaegtskab.aaben, selected: slaegtskab.aaben }}>
+          <SlaegtskabIkon size={NavigationSize.smallCrest} color={slaegtskab.aaben ? Colors.onBordeaux : Colors.bordeaux} />
+          {slaegtskab.aaben && (
+            <BtnLabel color={Colors.onBordeaux} numberOfLines={1} style={styles.navn}>{SLAEGTSKAB_NAVN}</BtnLabel>
+          )}
         </Pressable>
       )}
     </View>
@@ -59,4 +64,5 @@ const styles = StyleSheet.create({
     borderRadius: Radius.round, backgroundColor: Colors.bordeaux,
   },
   navn: { flexShrink: 1 },
+  omrids: { borderWidth: 1.5, borderColor: Colors.bordeaux, borderRadius: Radius.round },
 });

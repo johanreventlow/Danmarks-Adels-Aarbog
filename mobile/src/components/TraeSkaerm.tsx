@@ -268,7 +268,7 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
         // Korte træer skal også kunne rulle forbi bedsteforældrene.
         minHeight: Math.ceil(viewportH + (rulY ?? 0)),
       }}>
-      <Visningsoverskrift>Familie</Visningsoverskrift>
+      <Visningsoverskrift>Familier</Visningsoverskrift>
       <CenterKicker text="Aner" style={{ marginTop: 6, marginBottom: 2 }} />
       {/* Bedsteforældre: én pille pr. kendt forælder til hver forælder (farfar/farmor, morfar/mormor). Mødre er oftest
           indgiftede, og deres forældre står sjældent i stamtavlen — så morsiden er i praksis tom. */}

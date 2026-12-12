@@ -472,10 +472,10 @@ const morData: Db = {
 };
 const morTrae = buildModel(morData);
 
-const FAMILIE = 'Familie – familien omkring personen';
+const FAMILIE = 'Familier – familien omkring personen';
 const GENERATIONER = 'Generationer – op og ned gennem generationerne';
 const SLAEGTLED = 'Slægtled – ét slægtled ad gangen';
-const SLAEGTSKAB = 'Slægtskab – er vi i familie?';
+const SLAEGTSKAB = 'Beregn slægtskab';
 const FOER_VALG = 'Vælg Fra og Til for at se slægtskabet.';
 
 function sporLayout(view: Awaited<ReturnType<typeof vis>>) {
@@ -519,7 +519,7 @@ test('slægtens træ har bundlinjen uden Slægtskab', async () => {
   for (const name of [FAMILIE, GENERATIONER, SLAEGTLED]) {
     expect(view.getByRole('button', { name })).toBeOnTheScreen();
   }
-  expect(view.queryByRole('button', { name: 'Slægtskab – er vi i familie?' })).toBeNull();
+  expect(view.queryByRole('button', { name: SLAEGTSKAB })).toBeNull();
   expect(view.queryByText('Skift ▾')).toBeNull();
   fireEvent.press(view.getByRole('button', { name: 'Gå til person. Viser Bertel Eksempelsen' }));
   expect(view.getByText('Gå til person')).toBeOnTheScreen();
@@ -530,7 +530,7 @@ test('slægtens træ har bundlinjen uden Slægtskab', async () => {
 test('alle tre visninger bruger deres nye navn som en overskrift i det rullende indhold', async () => {
   useStore.setState({ model: morTrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
-  for (const [name, overskrift] of [[FAMILIE, 'Familie'], [GENERATIONER, 'Generationer'], [SLAEGTLED, 'Slægtled']]) {
+  for (const [name, overskrift] of [[FAMILIE, 'Familier'], [GENERATIONER, 'Generationer'], [SLAEGTLED, 'Slægtled']]) {
     fireEvent.press(view.getByRole('button', { name }));
     expect(view.getByRole('header', { name: overskrift })).toBeOnTheScreen();
     expect(view.UNSAFE_getAllByType(ScrollView).some((rul) =>
@@ -729,7 +729,7 @@ test('en anden visningsknap lukker sammenligningen og skifter', async () => {
   expect(view.getByRole('button', { name: SLAEGTSKAB, expanded: false })).toBeOnTheScreen();
   expect(useStore.getState()).toMatchObject({ focusId: '101', ditTilId: '202' });
   fireEvent.press(view.getByRole('button', { name: SLAEGTSKAB }));
-  fireEvent.press(view.getByRole('button', { name: GENERATIONER, selected: true }));
+  fireEvent.press(view.getByRole('button', { name: GENERATIONER, selected: false }));
   expect(view.getByRole('header', { name: 'Generationer' })).toBeOnTheScreen();
   expect(view.queryByText('JA · 3 LED')).toBeNull();
 });
@@ -1283,7 +1283,7 @@ test('børnepilen ruller én kortposition og giver det sidste kort VoiceOver-fok
 test('tom tilstand i alle visninger lader læseren søge efter en person', async () => {
   useStore.setState({ model: stitrae, focusId: null, anchorId: '101', meId: '101' });
   const view = await vis('/dit-stamtrae');
-  for (const [knap, overskrift] of [[FAMILIE, 'Familie'], [GENERATIONER, 'Generationer'], [SLAEGTLED, 'Slægtled']]) {
+  for (const [knap, overskrift] of [[FAMILIE, 'Familier'], [GENERATIONER, 'Generationer'], [SLAEGTLED, 'Slægtled']]) {
     fireEvent.press(view.getByRole('button', { name: knap }));
     expect(view.queryByText('Vælg en person med »Gå til person«.')).toBeNull();
     expect(view.queryByRole('header', { name: overskrift })).toBeNull();
