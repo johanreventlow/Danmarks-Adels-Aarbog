@@ -3,17 +3,17 @@
 # koblinger, strukturlås, nye red_*-writere, ændret fortryd og personsletning). Prods deploy-form: blokken alene i ÉN
 # psql-transaktion (-1). Blokken behøver ikke stå sidst: senere blokke (fx 7b's import-rygrad-l1b) kan ligge efter eller før.
 # Brug: test-steder-navneform-upgrade.sh <database-præfiks> <base-commit>   (fx … ci_navneform_upgrade a2ce435c)
-# Base = prods SQL før blokken: a2ce435c (steder-kontekst, prod efter §92). Blokkens leverance er nutidens schema.sql +
-# db-rls.sql + db-verify.sql (ingen DB-fil er ændret i main mellem basen og blokken; tjek igen før push).
+# Base = prods SQL før blokken: a2ce435c (steder-kontekst, prod efter §92). Blokkens egen leverance er SELF=7e712234.
+# Enkeltblok, reference, verify, SQL-test og DDL-fortryd bruger SELF. Trin 3 bruger de nutidige filer.
 # 0) Deploy-området skæres ved markørerne. Sætningsvagten: kun forventede sætningstyper på øverste niveau, ingen
 #    BEGIN/COMMIT/ROLLBACK, ingen psql-metakommandoer, ingen sletning af data, SET LOCAL-timeouts forrest og NOTIFY sidst;
 #    vagten prøves selv med ekstra sætninger.
-# 1) Frisk reference (bootstrap + nutidens schema + rls): hele kataloget; verify-enheden steder-navneform grøn.
+# 1) Frisk fase 3-reference (bootstrap + SELF-schema + SELF-rls): katalog og verify-enhed; nutidig reference til trin 3.
 # 2) Prod-formet base (<base>): enheden RØD (»mangler«) FØR blokken; blokken alene i `psql -1` (med sine egne timeouts):
 #    kataloget = frisk, enheden grøn, blokkens tid måles; blokken igen = uændret katalog; mutationer af enheden (rullet
 #    tilbage) giver præcis VERIFY_FAILED-tekst; SQL-testene (navneform, kontekst, kortredaktør) er grønne på basen.
-# 3) Hele db-migrations.sql to gange + db-rls.sql oven på: kataloget = frisk.
-# 4) Fuld db-verify.sql (CI's runner) på en anden, ens opgraderet base.
+# 3) Hele db-migrations.sql to gange + db-rls.sql oven på: kataloget = nutidig frisk.
+# 4) Fuld db-verify.sql (SELF's runner og verify) på en anden, ens opgraderet base.
 # 5) DDL-fortryd-runbooken docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql på en tredje base: før blokken
 #    afvises den rent og ændrer intet; efter blokken afvises den ved drift (ændret krop, proconfig eller klient-EXECUTE på
 #    en delt funktion, eller en ændret politik:
@@ -24,14 +24,16 @@
 #    en navneform med en detalje uden for ordlyden får blokken til at fejle (PLACE_DETALJE_UDENFOR_ORDLYD) uden ændring.
 # 6) Er 7b's blok import-rygrad-l1b i db-migrations.sql, giver begge rækkefølger (vores blok før/efter deres) samme katalog.
 #    Findes den ikke, skrives SPRINGER OVER med begrundelsen.
-# Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de baser, scriptet selv oprettede (<præfiks>_f, _p, _v, _r
+# Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de baser, scriptet selv oprettede (<præfiks>_f, _n, _p, _v, _r, _s
 # og evt. _x, _y); ved fejl står de tilbage.
 set -euo pipefail
 
 name=${1:?database-praefiks}
 base=${2:?base-commit}
+SELF=7e712234
 fail() { echo "STEDER_NAVNEFORM_UPGRADE_FAIL: $1" >&2; exit 1; }
 [[ "$name" =~ ^[a-z][a-z0-9_]*$ ]] || fail "præfiks='$name' er ikke et rent basenavn (^[a-z][a-z0-9_]*$)"
+[[ ${#name} -le 61 ]] || fail "præfikset må højst have 61 tegn (inkl. suffix højst 63)"
 [[ "$base" =~ ^[0-9a-f]{7,40}$ ]] || fail "base-commit='$base' er ikke en ren git-hash"
 
 D=tests/sql/import-kontrol
@@ -41,11 +43,27 @@ D=tests/sql/import-kontrol
 lokal_miljoe
 lokal_server postgres
 
-dbf="${name}_f"; dbp="${name}_p"; dbv="${name}_v"; dbr="${name}_r"; dbx="${name}_x"; dby="${name}_y"; dbs="${name}_s"
+dbf="${name}_f"; dbn="${name}_n"; dbp="${name}_p"; dbv="${name}_v"; dbr="${name}_r"; dbx="${name}_x"; dby="${name}_y"; dbs="${name}_s"
 FRA='-- BEGIN steder-navneform'; TIL='-- END steder-navneform'
 ENHED=steder-navneform
-FORTRYD=docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+self="$tmp/self"
+FORTRYD="$self/docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql"
+# Bevar stierne, så både de historiske testfixtures og verify-runnerens \ir virker.
+historiske=(
+  schema.sql db-rls.sql db-migrations.sql db-verify.sql
+  docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql
+  tests/sql/evidence-promotion-bootstrap.sql
+  tests/sql/test-steder-navneform.sql tests/sql/test-steder-kontekst.sql tests/sql/test-kortredaktoer.sql
+  tests/sql/run-db-verify-disposable.sql tests/sql/reimport-writer-v2-bootstrap.sql
+)
+fixtures=$(git ls-tree -r --name-only "$SELF" -- tests/sql/fixtures/) || fail "fixtures kunne ikke listes ved $SELF"
+[ -n "$fixtures" ] || fail "tests/sql/fixtures mangler ved $SELF"
+while IFS= read -r f; do historiske+=("$f"); done <<<"$fixtures"
+for f in "${historiske[@]}"; do
+  mkdir -p "$(dirname "$self/$f")"
+  git show "$SELF:$f" > "$self/$f" || fail "$f findes ikke ved $SELF"
+done
 for f in schema.sql db-rls.sql db-migrations.sql; do
   git show "$base:$f" > "$tmp/base-$f" || fail "$f findes ikke ved $base"
 done
@@ -56,10 +74,10 @@ q() { env -u PGOPTIONS psql -X -q -v ON_ERROR_STOP=1 -d "$1" "${@:2}" >/dev/null
 a() { env -u PGOPTIONS psql -X -Atq -v ON_ERROR_STOP=1 -d "$1" -c "$2"; }
 
 # 0) Deploy-området, som prod-runneren skærer det.
-awk -v fra="$FRA" -v til="$TIL" '$0==fra {p=1} p{print} $0==til {p=0}' db-migrations.sql > "$tmp/deploy.sql"
+awk -v fra="$FRA" -v til="$TIL" '$0==fra {p=1} p{print} $0==til {p=0}' "$self/db-migrations.sql" > "$tmp/deploy.sql"
 [ "$(head -1 "$tmp/deploy.sql")" = "$FRA" ] && [ "$(tail -1 "$tmp/deploy.sql")" = "$TIL" ] \
   || fail "deploy-området $FRA … $TIL mangler i db-migrations.sql"
-[ "$(grep -c "^$FRA\$" db-migrations.sql)" = 1 ] && [ "$(grep -c "^$TIL\$" db-migrations.sql)" = 1 ] \
+[ "$(grep -c "^$FRA\$" "$self/db-migrations.sql")" = 1 ] && [ "$(grep -c "^$TIL\$" "$self/db-migrations.sql")" = 1 ] \
   || fail "markørerne $FRA / $TIL skal stå præcis én gang"
 
 # Sætningsvagten: øverste niveau parses (dollar-citater følges), hver sætnings åbning skal være en tilladt type.
@@ -136,12 +154,16 @@ deploy() { env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$1" -f "$tmp/de
 # Skærer en navngiven blok (marker -- BEGIN <navn> … -- END <navn>) ud af db-migrations.sql.
 skaer() { awk -v fra="-- BEGIN $1" -v til="-- END $1" '$0==fra {p=1} p{print} $0==til {p=0}' db-migrations.sql; }
 
-# Verify-enheden (nutidens db-verify.sql).
-awk -v fra="-- BEGIN-VERIFY $ENHED" -v til="-- END-VERIFY $ENHED" '$0==fra {p=1} p{print} $0==til {p=0}' db-verify.sql > "$tmp/v-unit.sql"
-[ "$(head -1 "$tmp/v-unit.sql")" = "-- BEGIN-VERIFY $ENHED" ] && [ "$(tail -1 "$tmp/v-unit.sql")" = "-- END-VERIFY $ENHED" ] \
-  || fail "verify-enheden $ENHED mangler i db-verify.sql"
+# Historisk verify til enkeltbloksporet, nutidig verify til den samlede migrationssti.
+for f in "$self/db-verify.sql" db-verify.sql; do
+  v_unit="$tmp/v-unit.sql"
+  if [ "$f" = db-verify.sql ]; then v_unit="$tmp/v-unit-nu.sql"; fi
+  awk -v fra="-- BEGIN-VERIFY $ENHED" -v til="-- END-VERIFY $ENHED" '$0==fra {p=1} p{print} $0==til {p=0}' "$f" > "$v_unit"
+  [ "$(head -1 "$v_unit")" = "-- BEGIN-VERIFY $ENHED" ] && [ "$(tail -1 "$v_unit")" = "-- END-VERIFY $ENHED" ] \
+    || fail "verify-enheden $ENHED mangler i $f"
+done
 unit() { local out
-  if out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$1" -f "$tmp/v-unit.sql" 2>&1); then
+  if out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$1" -f "${3:-$tmp/v-unit.sql}" 2>&1); then
     [ "$(grep -c "NOTICE:  OK: $ENHED — " <<<"$out")" = 1 ] || { echo "$out" >&2; fail "$ENHED: OK-linjen mangler på $1 ($2)"; }
   else echo "$out" >&2; fail "verify-enheden $ENHED er rød på $1 ($2)"; fi; }
 # Enheden rød med præcis teksten $3 (psql-input $4: SQL før enheden i samme transaktion, rulles tilbage).
@@ -156,7 +178,7 @@ kat() { env -u PGOPTIONS psql -X -Atq -v ON_ERROR_STOP=1 -d "$1" -f tests/sql/in
 paritet() { local ref="${3:-$tmp/kat-fresh.txt}"
   bash tests/sql/check-catalog-parity.sh "$ref" "$1" >/dev/null \
   || { bash tests/sql/check-catalog-parity.sh "$ref" "$1" || true; fail "$2"; }; }
-build_start() { createdb "$1"; q "$1" -f tests/sql/evidence-promotion-bootstrap.sql
+build_start() { createdb "$1"; q "$1" -f "${2:-$self/tests/sql/evidence-promotion-bootstrap.sql}"
   q "$1" -c 'CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions'; }
 build_base() { build_start "$1"
   for f in base-schema.sql base-db-migrations.sql base-db-rls.sql; do q "$1" -f "$tmp/$f"; done; }
@@ -173,11 +195,14 @@ nye() { a "$1" "SELECT (to_regclass('public.place_navneform') IS NOT NULL)::int 
      + (to_regprocedure('public.red_ret_sted(bigint,text,text,bigint)') IS NOT NULL)::int"; }
 sek() { python3 -I -c 'import time; print(time.time())'; }
 
-# 1) Frisk reference: nutidens schema.sql + db-rls.sql.
-build_start "$dbf"; q "$dbf" -f schema.sql; q "$dbf" -f db-rls.sql
+# 1) Fase 3-reference til enkeltbloksporet. Separat nutidig reference til trin 3.
+build_start "$dbf"; q "$dbf" -f "$self/schema.sql"; q "$dbf" -f "$self/db-rls.sql"
 kat "$dbf" "$tmp/kat-fresh.txt"
 [ "$(nye "$dbf")" = '5' ] || fail "frisk schema.sql har overfladen $(nye "$dbf"), forventet 5"
-unit "$dbf" "frisk"
+unit "$dbf" "frisk fase 3"
+build_start "$dbn" tests/sql/evidence-promotion-bootstrap.sql
+q "$dbn" -f schema.sql; q "$dbn" -f db-rls.sql
+kat "$dbn" "$tmp/kat-nu.txt"
 echo "OK 1 frisk reference"
 
 # 2) Prod-formet base: enheden rød, blokken, blok to gange.
@@ -212,7 +237,7 @@ unit "$dbp" "efter mutationerne (rullet tilbage)"
 echo "OK 2d mutationer af enheden giver præcis VERIFY_FAILED"
 # SQL-testene på den opgraderede base (de rulles selv tilbage).
 for t in test-steder-navneform test-steder-kontekst test-kortredaktoer; do
-  out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$dbp" -f "tests/sql/$t.sql" 2>&1) \
+  out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$dbp" -f "$self/tests/sql/$t.sql" 2>&1) \
     || { echo "$out" | tail -20 >&2; fail "$t.sql fejlede på den opgraderede base"; }
   grep -qx "OK $t" <<<"$out" || { echo "$out" >&2; fail "$t.sql nåede ikke sin OK-linje"; }
 done
@@ -223,15 +248,15 @@ for f in db-migrations.sql db-migrations.sql db-rls.sql; do
   out=$(env -u PGOPTIONS psql -X -q -v ON_ERROR_STOP=1 -d "$dbp" -f "$f" 2>&1 >/dev/null) \
     || { echo "$out" | tail -5 >&2; fail "$f fejlede på den opgraderede base"; }
 done
-unit "$dbp" "efter hele migrationen to gange"
+unit "$dbp" "efter hele migrationen to gange" "$tmp/v-unit-nu.sql"
 kat "$dbp" "$tmp/kat-efter3.txt"
-paritet "$tmp/kat-efter3.txt" "kataloget efter hele migrationen to gange ≠ frisk schema.sql"
+paritet "$tmp/kat-efter3.txt" "kataloget efter hele migrationen to gange ≠ nutidens friske schema.sql" "$tmp/kat-nu.txt"
 echo "OK 3 hele migrationen to gange + db-rls: katalog = frisk"
 
-# 4) Fuld db-verify (nutidens, CI's runner) på en ens opgraderet base.
+# 4) Fuld db-verify (SELF's verify og runner) på en ens opgraderet base.
 build_base "$dbv"
 out=$(deploy "$dbv") || { echo "$out" >&2; fail "deploy på verify-basen fejlede"; }
-PGDATABASE="$dbv" env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -f tests/sql/run-db-verify-disposable.sql > "$tmp/verify.log" 2>&1 \
+PGDATABASE="$dbv" env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -f "$self/tests/sql/run-db-verify-disposable.sql" > "$tmp/verify.log" 2>&1 \
   || { tail -30 "$tmp/verify.log" >&2; fail "fuld db-verify fejlede på den opgraderede base"; }
 grep -q 'OK: full db-verify.sql completed' "$tmp/verify.log" || fail "fuld db-verify nåede ikke sin OK-linje"
 grep -q "NOTICE:  OK: $ENHED — " "$tmp/verify.log" || fail "fuld db-verify kørte ikke enheden $ENHED"
@@ -356,7 +381,7 @@ paritet "$tmp/kat-igen2.txt" "kataloget efter blok → fortryd → blok → fort
 echo "OK 5e fortryd uden rækker = basens; blokken igen = frisk"
 # 5f) Kobl et placeret faktum til en ny navneform og fortryd sættet (begge committet): tabellerne er tomme, men
 # historikken står. Uden flag afvist (HISTORIK) uden ændring; med flag slettes historikken, og kataloget = basens.
-q "$dbr" -1 -f tests/sql/fixtures/kalder-matrix.sql -c "SELECT pg_temp.km_kaldere()" \
+q "$dbr" -1 -f "$self/tests/sql/fixtures/kalder-matrix.sql" -c "SELECT pg_temp.km_kaldere()" \
   -c "INSERT INTO public.place(id, navn, type) VALUES (-8401, 'Koblingsby', 'by')" \
   -c "INSERT INTO public.person(id, visning_navn, levende) VALUES (-8401, 'Ole Kobling', false)" \
   -c "INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id) VALUES (-8401, 'person', -8401, 'død', -8401)"
@@ -444,5 +469,5 @@ else
 fi
 
 # shellcheck disable=SC2086
-for d in "$dbf" "$dbp" "$dbv" "$dbr" "$dbs" $drop_ekstra; do dropdb "$d"; done
+for d in "$dbf" "$dbn" "$dbp" "$dbv" "$dbr" "$dbs" $drop_ekstra; do dropdb "$d"; done
 echo "OK test-steder-navneform-upgrade"

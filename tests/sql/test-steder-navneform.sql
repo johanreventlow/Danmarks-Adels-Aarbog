@@ -101,7 +101,7 @@ BEGIN
   END IF;
   IF (SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull, ',' ORDER BY a.attnum)
         FROM pg_attribute a WHERE a.attrelid = 'public.place_navneform'::regclass AND a.attnum > 0 AND NOT a.attisdropped)
-     IS DISTINCT FROM 'id:bigint:true,place_id:bigint:true,navneform:text:true,detalje:text:false,oprindelse:text:true,opslag:boolean:true' THEN
+     IS DISTINCT FROM 'id:bigint:true,place_id:bigint:true,navneform:text:true,detalje:text:false,oprindelse:text:true,opslag:boolean:true,detalje_redaktion:boolean:true' THEN
     RAISE EXCEPTION 'FEJL: place_navneform har forkerte kolonner';
   END IF;
   IF (SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull, ',' ORDER BY a.attnum)
@@ -539,12 +539,12 @@ BEGIN
   RESET ROLE;
   PERFORM set_config('request.jwt.claim.sub', '', true);
   IF v IS DISTINCT FROM jsonb_build_array(
-       jsonb_build_object('id', pg_temp.sn_id('l_b'), 'navneform', 'Læsby Kapel, i kapellet', 'detalje', 'kapellet', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
-       jsonb_build_object('id', pg_temp.sn_id('l_a'), 'navneform', 'Læsby Kirke, i koret', 'detalje', 'koret', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 2),
-       jsonb_build_object('id', pg_temp.sn_id('l_e'), 'navneform', 'Læsby Tom, i tom familie', 'detalje', 'tom familie', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
-       jsonb_build_object('id', pg_temp.sn_id('l_d'), 'navneform', 'Læsby Torn, i tårnet', 'detalje', 'tårnet', 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
-       jsonb_build_object('id', pg_temp.sn_id('l_g'), 'navneform', 'Læsby Uden', 'detalje', NULL, 'oprindelse', 'import', 'opslag', false, 'antal_fakta', 1),
-       jsonb_build_object('id', pg_temp.sn_id('l_c'), 'navneform', 'Læsby Ukoblet', 'detalje', 'ukoblet', 'oprindelse', 'redaktion', 'opslag', true, 'antal_fakta', 0))
+       jsonb_build_object('id', pg_temp.sn_id('l_b'), 'navneform', 'Læsby Kapel, i kapellet', 'detalje', 'kapellet', 'detalje_redaktion', false, 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
+       jsonb_build_object('id', pg_temp.sn_id('l_a'), 'navneform', 'Læsby Kirke, i koret', 'detalje', 'koret', 'detalje_redaktion', false, 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 2),
+       jsonb_build_object('id', pg_temp.sn_id('l_e'), 'navneform', 'Læsby Tom, i tom familie', 'detalje', 'tom familie', 'detalje_redaktion', false, 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
+       jsonb_build_object('id', pg_temp.sn_id('l_d'), 'navneform', 'Læsby Torn, i tårnet', 'detalje', 'tårnet', 'detalje_redaktion', false, 'oprindelse', 'import', 'opslag', true, 'antal_fakta', 1),
+       jsonb_build_object('id', pg_temp.sn_id('l_g'), 'navneform', 'Læsby Uden', 'detalje', NULL, 'detalje_redaktion', false, 'oprindelse', 'import', 'opslag', false, 'antal_fakta', 1),
+       jsonb_build_object('id', pg_temp.sn_id('l_c'), 'navneform', 'Læsby Ukoblet', 'detalje', 'ukoblet', 'detalje_redaktion', false, 'oprindelse', 'redaktion', 'opslag', true, 'antal_fakta', 0))
      THEN
     RAISE EXCEPTION 'FEJL: red_sted_navneformer gav %', v;
   END IF;

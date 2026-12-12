@@ -808,12 +808,15 @@ jobs:
         run: bash tests/sql/test-steder-kontekst-upgrade.sh ci_steder_upgrade 7d7e8519
       - name: Opgradering fra prods skema (steder-navneform · blok, DDL-fortryd og fuld verify)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # a2ce435c = prods SQL efter 10/12 §92 (steder-kontekst); DB-filerne er uændrede i main siden (tjek igen før push).
-        # Blokken alene i psql -1 (enheden rød → grøn, katalog = frisk), to gange, hele migrationen to gange, fuld db-verify,
-        # docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql (blok → fortryd = prods katalog og md5) og SQL-testene.
+        # a2ce435c = prods SQL efter 10/12 §92 (steder-kontekst). Enkeltblok, verify og DDL-fortryd bruger fase 3's 7e712234.
+        # Hel genkørsel to gange sammenlignes med nutidens schema og verify.
         # Personsletningens samtidighed med stedstrukturen dækkes af trinnet »Fuld personsletning · samtidighed« nedenfor.
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
+      - name: Opgradering fra prods skema (steder-navneform-detalje · blok, DDL-fortryd og fuld verify)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # 7e712234 = prods fase 3. Prøver også 7b-nulvagten og fortryd af en fase 3-kvittering.
+        run: bash tests/sql/test-steder-navneform-detalje-upgrade.sh ci_navneform_detalje_upgrade 7e712234
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -1061,6 +1064,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-navneform.sql)
           grep -qx 'OK test-steder-navneform' <<<"$out"
+      - name: Steder · redaktørens detalje (#602)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-navneform-detalje.sql)
+          grep -qx 'OK test-steder-navneform-detalje' <<<"$out"
       - name: Henvisnings- og fejlposter (#541)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-henvisningsposter.sql)

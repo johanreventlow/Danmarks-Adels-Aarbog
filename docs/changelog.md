@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-12 — Redaktøren kan rette og fjerne en navneforms detalje i databasen (#602 opgave 13, PR #708)
+
+Databasen kan nu huske, at en redaktør har rettet eller fjernet en detalje som »Kor« på en navneform, og den rettelse
+holder mod import og sammenlægning. Prod-blok `steder-navneform-detalje` (`docs/database-current-state.md` §95).
+Læserne ser intet nyt, før knapperne »Ret« og »Fjern« kommer i opgave 13's web-PR; første brug er at ensrette
+Slesvig- og Selent-parrene fra fase 4.
+
+- Rettelsen gælder alle begivenheder på navneformen og er offentlig stedtekst, ligesom stednavnet.
+- Fortryd kan ikke fjerne en rettelse, hvis der er en nyere ændring på formen, uden force.
+
 ## 2026-12-12 — Tegn og lag på mobilens kort (#688)
 
 Mobilens kort viste ens prikker og talte som før webbens ændring. Nu følger det webbens tegn og lag (#652, PR #689).
