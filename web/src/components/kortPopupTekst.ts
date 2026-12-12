@@ -7,19 +7,23 @@ import type { GeoPoint } from '../data/types';
 // Gods, kirke, gade o.l. siger navnet selv; land/region giver aldrig et punkt.
 const VIST_TYPE = new Set(['by', 'sogn', 'bydel', 'bygning', 'herred', 'amt']);
 
+// »uden årstal« (alle punkter mangler år) og »periode omtrentlig« (mindst ét punkt er kun i perioden via omtrentlige år).
+function periodeNote(punkter: GeoPoint[], periode?: Periode | null): string {
+  if (!periode) return '';
+  const status = punkter.map((p) => periodeStatus(p, periode));
+  if (status.length > 0 && status.every((s) => s === 'uden-aar')) return ' · uden årstal';
+  const omtrentligt = punkter.some((p, i) => status[i] === 'inde' && periodeStatus({
+    aar: p.aar.filter((s) => !s.omtrentlig), aarUfuldstaendig: false,
+  }, periode) !== 'inde');
+  return omtrentligt ? ' · periode omtrentlig' : '';
+}
+
 export function kortPopupTekst(p: GeoPoint, periode?: Periode | null, navn = p.kind === 'estate' ? p.navn : stedEtiket(p)): string {
   // Et godspunkts navn er godsets, mens stedType er stedet, punktet stammer fra (fx sognet) — ingen parentes dér.
   const type = p.kind !== 'estate' && p.stedType && VIST_TYPE.has(p.stedType) ? ` (${p.stedType})` : '';
   const laantFra = p.laantFra && p.laantFra !== p.navn ? p.laantFra : null;
   const sikkerhed = laantFra ? ` · placeret ved ${laantFra}` : p.laantFra || p.omtrentlig ? ' · omtrentlig placering' : '';
-  let periodeTekst = '';
-  if (periode) {
-    const status = periodeStatus(p, periode);
-    if (status === 'uden-aar') periodeTekst = ' · uden årstal';
-    if (status === 'inde' && periodeStatus({
-      aar: p.aar.filter((s) => !s.omtrentlig), aarUfuldstaendig: false,
-    }, periode) !== 'inde') periodeTekst = ' · periode omtrentlig';
-  }
+  const periodeTekst = periodeNote([p], periode);
   return `${navn}${type}${sikkerhed}${periodeTekst}`;
 }
 
@@ -50,5 +54,5 @@ export function kortStedPopupTekst(sted: KortStedSamlet, periode?: Periode | nul
   const enhed = sted.antal === 1 ? 'person/gods' : 'personer/godser';
   const antal = medAntal ? ` · ${sted.antal} ${enhed}` : '';
   const navn = stednavneMedDetaljer(sted.navn, sted.begivenheder ?? []).join(' · ');
-  return `${navn}${antal}${sted.omtrentlig !== 'ingen' ? ' · omtrentlig placering' : ''}`;
+  return `${navn}${antal}${sted.omtrentlig !== 'ingen' ? ' · omtrentlig placering' : ''}${periodeNote(sted.punkter, periode)}`;
 }
