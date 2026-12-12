@@ -123,10 +123,13 @@ markør, ikke det enkelte faktums kobling: redaktøren må flytte et faktum væk
 | målform G (X, `false`) | (X, `true`), samme X, også `NULL` | sammenlægning, når kildeformen F er (X, `true`) |
 | kildeform F (X, `true`) | slettet | sammenlægning, når G har samme X (markøren overføres til G) |
 | enhver tilstand | snapshottets tilstand, via UPDATE, INSERT eller DELETE | fortryd (inkl. genskabelse af en markeret fjernelse eller rettelse) |
-| (X, `false`) eksisterende | (X, `true`) | **aldrig** af importen (S9/genimport); importen skriver heller aldrig en markeret række |
+| (X, `false`) eksisterende | (Y, `true`), alle Y inkl. X og `NULL` | **aldrig** af importen (S9/genimport); importen skriver heller aldrig en markeret række |
 
-Fortryd, der ville ændre markøren fra `true` til `false`, kræver force, hvis et nyere, ikke-fortrudt ændringssæt har
-en hændelse på samme række (redaktøren har truffet et nyere valg, også hvis det endte med samme tekst). Det generelle
+Fortryd, der ville ændre markøren fra `true` til `false`, kræver force, hvis der findes en `change_event` på samme
+række (`tabel`, `row_pk`) med højere `seq` end sættets egen sidste hændelse på rækken, i et sæt, der hverken er det
+sæt, der fortrydes, eller er fortrudt (redaktøren har truffet et nyere valg, også hvis det endte med samme tekst).
+»Nyere« defineres ved hændelsernes rækkefølge, ikke sættenes id eller oprettelsestid, fordi et sæt kan være åbnet før
+og genbrugt efter (`begin_change_set`). Testes også med et allerede åbent sæt. Det generelle
 mønster »rettet frem og tilbage til samme værdi« passerer ellers divergenstjekket overalt i fortryd; det er en kendt
 rest uden for denne leverance.
 
@@ -142,7 +145,8 @@ Konkret:
   form markeret, må `p_detalje` kun være `NULL` eller lig formens detalje; ellers `PLACE_DETALJE_KONFLIKT`. En markeret
   form udfyldes aldrig.
 - Importen (7b's S9, genimport) må aldrig skrive `detalje` eller `detalje_redaktion` på en markeret række, aldrig
-  indsætte en række med markøren sat og aldrig slette en markeret række. Det er et acceptkrav for S9 og genimporten;
+  indsætte en række med markøren sat, aldrig slette en markeret række og aldrig udføre en `false → true`-overgang
+  (heller ikke samtidig med en rettelse eller fjernelse af detaljen). Det er et acceptkrav for S9 og genimporten;
   besked sendes til 7b-sessionen (S9 er ikke bygget endnu). Triggeren håndhæver ikke, *hvem* der skriver (det ville
   være tilgang C); kontrakten håndhæves af writerne, testene og S9's acceptkrav. `supabase_load.R` er historisk og
   køres aldrig mod prod (CLAUDE.md).
@@ -196,8 +200,10 @@ Konkret:
 
 ### Læk
 
-Se »Tillidsmodel«. Skjulte fakta giver stadig ingen række i `fact_steddetalje`. Garantien »detaljen stammer fra bogens
-tekst for netop formens fakta« gælder nu kun umarkerede rækker; decisions-linjen fra 10/12 får en tilføjelse herom.
+Se »Tillidsmodel«. Skjulte fakta giver stadig ingen række i `fact_steddetalje`. Garantien er det, triggeren
+kontrollerer: en umarkeret detalje står i **formens** ordlyd (ikke nødvendigvis i hvert koblet faktums egen kildetekst;
+flyttewriteren kan med `p_detalje = NULL` koble et faktum til en form med en bogdetalje). En markeret detalje er
+redaktørens stedtekst. Decisions-linjen fra 10/12 får en tilføjelse med netop den formulering.
 
 ## Leverance og prod
 
