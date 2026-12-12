@@ -38,6 +38,12 @@ function tomTekst({ lag, periode, linje }: KortFiltre, tomMedAlleLag: boolean) {
   return `Ingen steder kortlagt${periode ? ' i den valgte periode' : ' endnu'}${linje ? ' for denne linje' : ''}.`;
 }
 
+// Fokuslisten: personen HAR kortlagte steder, filtrene skjuler dem. Derfor aldrig »endnu«-teksten.
+function skjulteStederTekst({ lag }: KortFiltre, tomMedAlleLag: boolean) {
+  if (lag.length < KORT_LAG.length && !tomMedAlleLag) return 'Ingen steder med de valgte lag.';
+  return 'Ingen steder med de valgte filtre';
+}
+
 export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
   const router = useRouter();
   const kort = useRef<DaaKortRef>(null);
@@ -321,8 +327,8 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
             ListHeaderComponent={<Serif accessibilityRole="header">{`${navn} · ${stedtal}`}</Serif>}
             ListEmptyComponent={(
               <>
-                <Body>{skjulteSteder ? tomTekst(filtre, tomMedAlleLag)
-                  : `Aarbogen har ingen kortlagte steder for ${navn}`}</Body>
+                <Body>{skjulteSteder ? skjulteStederTekst(filtre, tomMedAlleLag)
+                  :`Aarbogen har ingen kortlagte steder for ${navn}`}</Body>
                 <ArkKnap tekst="Åbn personen" rolle="link" onTryk={() => router.push(`/person/${personId}`)} />
               </>
             )}

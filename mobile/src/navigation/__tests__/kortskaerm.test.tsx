@@ -686,6 +686,23 @@ test.each([false, true])('lukker arket, når laget for stedets eneste punkt slå
   expect(hoejde()).toBe('lille');
 });
 
+test('fokus på en person, hvis steder et linjefilter skjuler, siger filtre og ikke »endnu«', () => {
+  visSoegning();
+  soegEfter('liv');
+  fireEvent.press(screen.getByRole('button', { name: /Liv Prøvesen/ }));
+  iFiltre({ linje: 'lund' });
+  expect(screen.getByText('Ingen steder med de valgte filtre')).toBeOnTheScreen();
+  expect(screen.queryByText(/kortlagt endnu/)).toBeNull();
+});
+
+test('fokus på en person, hvis steder slukkede lag skjuler, siger lag', () => {
+  visSoegning();
+  soegEfter('liv');
+  fireEvent.press(screen.getByRole('button', { name: /Liv Prøvesen/ }));
+  iFiltre({ lag: ['gods'] });
+  expect(screen.getByText('Ingen steder med de valgte lag.')).toBeOnTheScreen();
+});
+
 test('i fokus-tilstand står listerækken for en vielse som antal personer', () => {
   const vielse: GeoPoint = {
     ...foedsel, placeId: 'kapel', navn: 'Prøvekapel', lat: 55.2, kind: 'vielse', unionId: 'u', partnere: ['1', '2'],
