@@ -320,10 +320,16 @@ Slægtled er de eksisterende kolonner (`VariantB`):
 **Projektejerens valg 12/12** (efter tavlen »Slægtled – kolonnerne beholdes, afskæring rettet«):
 - **B:** Slægtleddet skrives med årbogens tælling, »4. (15.) slægtled«.
 - **Ingen overskrift »Slægtled«** over ankerkolonnen. Bundlinjen siger allerede, hvilken visning man er i.
-- **»V-linjen« udgår.** Hvad der står i stedet, vælges på tavlen »Slægtled – linjens navn, tre forslag«:
-  1. bogens navn (»Den grevelige linje af 1673«) i kursiv i hver kolonne,
-  2. »Linje V«,
-  3. *(Claudes anbefaling)* bogens navn én gang over kolonnerne; kun en kolonne i en anden linje viser sin egen.
+- **»V-linjen« udgår.** I stedet står linjens navn fra bogen (`lineage.navn`, fx »Den grevelige linje af 1673«)
+  **én gang over kolonnerne** (forslag 3 på tavlen »Slægtled – linjens navn, tre forslag«; fravalgt: navnet i hver
+  kolonne og »Linje V«).
+  - Båndet viser ankerpersonens linje. Det står fast over den vandrette rulning og ruller ikke med kolonnerne.
+  - Kolonnerne viser kun slægtskab og slægtled.
+  - En kolonne, hvis slægtled hører til en anden linje end ankerets, viser selv den linjes navn i kursiv under
+    slægtleddet, fx en linjes stamfar, der også står i III.
+  - Har ankeret ingen entydig linje, vises intet bånd, og kolonnerne viser kun slægtskab og slægtled.
+  - Linjens navn findes via kildens trykte kode (`GenCoord.sourceId` + `GenCoord.linje`) → `lineage.navn`. Det
+    testes med rigtige kanoniske linjenøgler, ikke forenklede koder (lærdom fra trin 2).
 - **»Åbn profil« og »⌖ Centrér« får 44 pt høje trykflader** i trin 3.
 - **Sidekolonnerne i kanten bliver**, som de er.
 
@@ -361,7 +367,7 @@ Slægtled er de eksisterende kolonner (`VariantB`):
   - tryk og langt tryk,
   - sidekolonnerne, der stikker ind fra kanten (de viser, at der er mere at rulle til).
 - **Web ændres ikke.** Overskriftsteksten kommer fra `columnLabel` i `@daa/core`, som web også bruger.
-  - Med B (valgt) og et linjenavn fra bogen (forslag 1 og 3) har mobilen brug for mere, end kolonnen bærer i dag
+  - Med B og linjens navn fra bogen (begge valgt) har mobilen brug for mere, end kolonnen bærer i dag
     (`gennem` og linjens navn). Det kommer fra en ny core-funktion, der kun tilføjer, så web er urørt. Det er en
     bevidst undtagelse fra »kun `mobile/`« (projektejerens valg af B 12/12).
   - `columnLabel`'s output ændres ikke. Paritetstesten skal være grøn.

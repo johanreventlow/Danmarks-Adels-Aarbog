@@ -410,8 +410,7 @@ Kolonnerne (`VariantB`) beholdes. Fasen retter kun afskæring (spec rev. 3, »Sl
 `feat/mobil-stamtrae-3-slaegtled` fra `origin/main` efter merge af #705.
 
 **Valgt 12/12:** B (årbogens tælling), ingen overskrift »Slægtled«, 44 pt-knapper (Task 3.3b), sidekolonnerne
-bliver. **Før detaljeplanen:** Projektejeren vælger linjens form på tavlen »Slægtled – linjens navn, tre forslag«
-(1 bogens navn i hver kolonne, 2 »Linje V«, 3 bogens navn én gang øverst). Detaljeplanen skrives ud fra koden
+bliver, linjens navn fra bogen én gang i et bånd over kolonnerne (forslag 3). Detaljeplanen skrives ud fra koden
 efter merge af #705.
 
 - **Task 3.0 (overskrift væk):** `Visningsoverskrift` »Slægtled« over ankerkolonnen fjernes. Test: Ingen
@@ -425,15 +424,18 @@ efter merge af #705.
   Test: Et opdigtet navn på over 60 tegn gengives uden `numberOfLines`.
 - **Task 3.2 (overskrift, form A):**
   - `columnLabel` i `@daa/core` ændres ikke.
-  - Mobilen viser overskriften som separate `Mono`-linjer: slægtskab og slægtled. Linjen vises i den form,
-    projektejeren vælger (»X-linjen« udgår).
+  - Mobilen viser overskriften som separate `Mono`-linjer: slægtskab og slægtled. »X-linjen« udgår.
+  - Et fast bånd over den vandrette rulning viser ankerets linjenavn fra bogen. En kolonne i en anden linje viser
+    selv sit linjenavn i kursiv. Uden entydig linje: intet bånd.
+  - Test: Bånd med ankerets linjenavn; en kolonne i en anden linje viser sit eget navn; intet bånd uden linje;
+    ingen tekst »-linjen« i visningen.
   - Hver del er mindst 11 pt (`MinimumTypeSize`). Ved standardtekst er den længste del (fx »2× Tipoldeforældre«
     eller »14. slægtled«) smal nok til 166 pt.
   - Test: Hver kolonnetype giver de forventede linjer. Typerne er ane, anker, efterkommer, kandidat og uden
     slægtledstal (ankerets »Fokus« vises fortsat ikke).
 - **Task 3.3 (B, valgt):** Årbogens tælling »N. (M.) slægtled« (`GenCoord.gennem`).
-  - Ny core-funktion, der kun tilføjer (projektejeren valgte B 12/12). Den giver mobilen `gennem` og, ved forslag
-    1 eller 3, linjens navn fra bogen pr. kolonne. `TreeColumn` bærer ingen af delene i dag. `columnLabel` og web
+  - Ny core-funktion, der kun tilføjer (projektejeren valgte B 12/12). Den giver mobilen `gennem` og linjens
+    navn fra bogen pr. kolonne. `TreeColumn` bærer ingen af delene i dag. `columnLabel` og web
     ændres ikke, og paritetstesten skal være grøn.
   - Reglerne er:
     - den nyeste udgaves tal, når udgaverne er uenige,
