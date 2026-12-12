@@ -35,8 +35,8 @@ med »Ret detalje«. Målet er, at redaktøren kan gøre alt dette fra Redaktion
   den: detaljen er offentlig stedtekst for alle begivenheder på navneformen. Hvert felt, hvor en detalje eller
   navneform skrives, siger det.
 - En sammenlægning må ikke ske ved et fejlklik eller i den forkerte retning.
-- En flytning må ikke fjerne eller ændre den præcisering, læseren ser (fx »Kor«), uden at redaktøren har set det før
-  skrivning.
+- En flytning eller sammenlægning må ikke ændre den præcisering, læseren ser (fx »Kor«), uden at redaktøren ser det: før
+  skrivning som en mærket forventning, efter skrivning som en verificeret kvittering med direkte Fortryd.
 - »Flyt til samme sted med tom detalje« må ikke tilbydes som en måde at fjerne en detalje på (writeren svarer OK uden at
   ændre noget).
 
@@ -95,7 +95,8 @@ forælder af typen region). `red_ret_sted` overskriver navn, type og forælder p
 tre: uændrede felter sendes med deres nuværende værdi, en ryddet forælder som eksplicit `null`. Typefeltet viser den
 nuværende værdi, også når den ikke er på listen over valgbare typer.
 
-Under navnefeltet: »Stedets navn er offentligt.« Tekst: »Det gamle navn gemmes som navneform, når stedet havde et
+»Ret navn…« er slået fra på et sted af typen `relativ_henvisning` (»Afklares med ›Flyt valgte til…‹«). Under
+navnefeltet: »Stedets navn er offentligt.« Tekst: »Det gamle navn gemmes som navneform, når stedet havde et
 navn, navnet ikke er en relativ henvisning (fx ›s.st.‹), og det ændres mere end i stavemåde.« Typelisten tilbyder
 ikke `land` og `region` (et sted, der blev det, forsvinder fra arbejdslisten og dermed fra sin Historik); er den
 nuværende type en af dem, vises den og bevares. Gem er
@@ -205,9 +206,17 @@ Writerne afgør den endelige detalje efter regler, der afhænger af begge steder
 markeringer. Skærmen genskaber **ikke** de regler i klienten. I stedet:
 - **Før skrivning** er før/efter-linjen og »Målet har allerede navneformen med detaljen ›…‹« et bedste bud ud fra målets
   og kildens navneformer (`red_sted_navneformer` for begge, sammenlignet på normaliseret tekst), mærket »forventet«.
-- **Efter skrivning** læser skærmen de berørte faktas faktiske detalje i `fact_steddetalje` og viser den i
-  kvitteringen: »N begivenheder viser nu ›Kor‹, M viser ingen præcisering«, med en knap **Fortryd** lige der (samme
-  fortrydelse som i målets Historik). Afviger resultatet fra det forventede, siger kvitteringen det.
+- **Efter skrivning** viser kvitteringen det faktiske resultat:
+  - ved **flytning** de valgte faktas detalje, læst i `fact_steddetalje` for netop de faktum-id'er: »N begivenheder har
+    nu præciseringen ›Kor‹, M har ingen« (tallene er registrerede præciseringer og kan omfatte skjulte begivenheder);
+  - ved **sammenlægning** målets navneformer efter skrivningen (`red_sted_navneformer(mål)`: form, detalje, antal
+    begivenheder), som dækker alle flyttede fakta, også dem uden for »Brugt af«.
+  Afviger resultatet fra det forventede, siger kvitteringen det. Kan resultatet ikke læses, siger kvitteringen, at
+  skrivningen er gennemført, men resultatet ikke kunne vises.
+- Kvitteringens knap **Fortryd** binder sig til netop dette ændringssæt: skærmen slår målets Historik op lige efter
+  skrivningen og tager det nyeste sæt med operation `steder`, der er nyere end skrivningens start (writerne returnerer
+  ikke sættets id). Kan sættet ikke findes entydigt, vises i stedet »Fortryd i ›[mål]‹s Historik«. Fortryd går gennem
+  Historiks almindelige vej (først uden force, med dens konfliktbehandling).
 
 Så ser redaktøren altid den reelle læserkonsekvens med det samme og kan fortryde med ét klik, også i de kanttilfælde,
 forhåndsvisningen ikke rammer.
@@ -245,7 +254,8 @@ Hver `PLACE_*`-kode fra writerne får en dansk sætning, der siger, hvad der ske
 koden. Har writeren en HINT (fx ved `PLACE_DETALJE_KONFLIKT`: »Fortryd detaljeændringen på navneform N…« eller »Ret
 detaljen på navneform N…«), vises den under sætningen i stedet for en fast anvisning. Mangler HINT, vises writerens
 egen forklaring (beskeden uden koden) og DETAIL, så den konkrete form og årsag står der. Nævner en fejl et faktum
-(fx `PLACE_7B_LAAST` med `fact_id`), markeres rækken i »Brugt af«, så den kan fravælges. De vigtigste:
+(fx `PLACE_7B_LAAST` på `fact` eller `fact_stedform`; i begge tilfælde er det viste id faktummets id), markeres rækken i
+»Brugt af«, så den kan fravælges. De vigtigste:
 
 | Kode | Tekst (retning) |
 |---|---|
@@ -305,7 +315,7 @@ dækkes allerede af den eksisterende regel.
 - Flytning spærres ved blandede detaljer i udvalget i stedet for at lade redaktøren vælge én fælles præcisering: det
   kan ikke fjerne synlig tekst ved en fejl, og hovedsagen (relative steder) rammes ikke, fordi relative steder ikke har
   navneformer med detalje.
-- Alle typer undtagen `relativ_henvisning` kan vælges.
+- Ved »Nyt sted« kan alle typer undtagen `relativ_henvisning` vælges; ved »Ret navn…« heller ikke `land` og `region`.
 - Efter oprettelse, sammenlægning og flytning nulstilles filtre og søgning, så det valgte sted er synligt.
 
 ## Overladt til den, der bygger
