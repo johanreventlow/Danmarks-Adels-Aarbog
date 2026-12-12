@@ -27,8 +27,23 @@ gravkapel, som er ét fysisk sted).
 1. Redaktøren kan **rette** en eksisterende detalje til fri tekst og **fjerne** den.
 2. Rettelsen og fjernelsen er **bindende**: hverken sammenlægning, flytning af fakta eller en senere import (7b's S9,
    genimport) kan overskrive eller genudfylde den. Kun redaktøren selv (samme writer) og fortryd kan ændre den.
-3. Ét ændringssæt pr. rettelse, kan fortrydes; fortryd af fortrydelsen genskaber rettelsen.
+3. Ét ændringssæt pr. rettelse, kan fortrydes. Fortryd af en fortrydelse findes ikke (`red_fortryd_change_set`
+   afviser sæt med `operation = 'fortryd'`); vil redaktøren have rettelsen igen, skriver hun den igen.
 4. Bogens detaljer er uændret beskyttet af ordlydsreglen.
+
+## Tillidsmodel (hvorfor fri tekst ikke er en ny læk)
+
+Ordlydsreglen fra fase 3 stopper **automatisk** overførsel: en writer eller import må ikke koble et faktum til en form,
+hvis detalje stammer fra et andet faktums bogtekst (fx et skjult faktums tekst vist ved et offentligt). Den stopper
+ikke redaktøren og har aldrig skullet det: redaktøren kan i dag skrive vilkårlig tekst i stedets navn
+(`red_ret_sted`), og `place` er offentlig for anon og authenticated (`db-rls.sql`, referencetabeller med
+`USING true`). En redaktørskrevet detalje er steddata med **samme** tillidsmodel som `place.navn`: den vises ved alle
+synlige fakta, der bruger formen, overlever personsletning som stednavnet gør, og indeholder ikke personoplysninger,
+fordi redaktøren ikke skriver dem dér (skærmen: »Detaljen beskriver stedet, ikke personen«). Derfor:
+- ingen publiceringsgrænse ud over den eksisterende (`fact_steddetalje` under `fact`'s RLS, kolonne-grants uændret);
+- fortryd af en flytning, der genkobler et faktum til en form med en redaktørdetalje, viser formens nuværende detalje
+  (som ved stednavnet) og er ikke en divergens;
+- personsletning rydder ikke formens detalje eller dens historik (som for `place.navn`).
 
 ## Ikke-mål
 
@@ -73,60 +88,100 @@ gravkapel, som er ét fysisk sted).
 
 ### Writer `red_ret_navneform_detalje(p_navneform_id bigint, p_detalje text) RETURNS jsonb`
 
-- Returnerer `{id, place_id, detalje, detalje_redaktion, antal_fakta}`.
-- `p_detalje` normaliseres med `nullif(btrim(p_detalje), '')`; `NULL` = fjern.
-- Låse og vagter i `red_ret_sted`'s rækkefølge: `current_rolle() = 'redaktion'` → `private.steder_isolation_vagt` →
-  `daa-fortryd-slet` delt → `private.steder_struktur_laas()` → formens række `FOR NO KEY UPDATE`.
-- Fejl: `Kun redaktion`; `PLACE_NAVNEFORM_UKENDT` (P0002); `PLACE_DETALJE_INGEN` (22023): formen har ingen detalje
-  (tilføjelse understøttes ikke; gælder også en markeret form uden detalje); `PLACE_DETALJE_FOR_LANG` (22023) over
-  200 tegn; `PLACE_DETALJE_TOM` (fra triggeren, 23514); `PLACE_7B_LAAST` (55000) for formen.
-- Uændret detalje (`IS NOT DISTINCT FROM`, eksakt sammenligning): intet ændringssæt, markøren røres ikke.
-- Ellers: `begin_change_set('steder', <beskrivelse med formens og stedets id>, 'place', place_id)`, så
-  `UPDATE … SET detalje = v_detalje, detalje_redaktion = true`.
+- Returnerer altid samme felter, også ved no-op: `{id, place_id, detalje, detalje_redaktion, antal_fakta}`.
+- `p_detalje` normaliseres med `nullif(btrim(p_detalje), '')`; `NULL` (også kun almindelige mellemrum) = fjern.
+- Rækkefølge (fejlprioritet): `current_rolle() = 'redaktion'` (`Kun redaktion`) → `private.steder_isolation_vagt`
+  (`PLACE_ISOLATION`, 0A000) → `daa-fortryd-slet` delt → `private.steder_struktur_laas()` → formens række
+  `FOR NO KEY UPDATE` (`PLACE_NAVNEFORM_UKENDT`, P0002) → 7b for formen (`PLACE_7B_LAAST`, 55000; også ved et kald,
+  der ville være no-op, som i `red_ret_sted`) → `PLACE_DETALJE_INGEN` (22023), når formens nuværende detalje er `NULL`
+  (tilføjelse udelukket; gælder også gentaget fjernelse og en markeret form uden detalje) → no-op, når
+  `v_detalje IS NOT DISTINCT FROM detalje` (eksakt; intet ændringssæt, markøren røres ikke) →
+  `PLACE_DETALJE_FOR_LANG` (22023), når `char_length(v_detalje) > 200` → ændringssæt → UPDATE. `PLACE_DETALJE_TOM`
+  (23514) kommer fra triggeren (fx kun tabulator eller blød bindestreg).
+- `begin_change_set('steder', <beskrivelse med formens og stedets id>, 'place', place_id)`, så
+  `UPDATE … SET detalje = v_detalje, detalje_redaktion = true`. Klienten kalder writeren som én RPC pr. transaktion;
+  kaldes den inden i et aktivt ændringssæt, indgår den i det som andre writere (`begin_change_set` genbruger sættet).
 - Skærmen viser »gælder N begivenheder« fra `antal_fakta` (tæller også skjulte fakta, som i `red_sted_navneformer`).
 - De tre lister for en ny `red_*`: `db-rls.sql`, `db-verify.sql` (c1/red_*-vagten), `db-migrations.sql`' ACL-blok.
 
 ### Fast regel for de andre writere
 
-**En markeret række ændres kun af `red_ret_navneform_detalje` og af fortryd.** Konkret:
+**En markeret række ændres kun af `red_ret_navneform_detalje` og af fortryd.** Bindingen gælder rækkens tekst og
+markør, ikke det enkelte faktums kobling: redaktøren må flytte et faktum væk fra en markeret form (et eksplicit valg i
+`red_flyt_fakta_sted`), og formen står uændret tilbage. Tilladte overgange:
+
+| Overgang | Hvem |
+|---|---|
+| markør `false` → `true` (med rettet eller fjernet detalje) | kun `red_ret_navneform_detalje` |
+| markeret detalje → anden tekst eller `NULL` | kun `red_ret_navneform_detalje` |
+| markør `true` → `false` | kun fortryd (genskaber bogens tilstand) |
+| markeret række slettes | kun sammenlægning, når markøren og detaljen overføres til en ens form (nedenfor), og fortryd |
+| INSERT med markør `true` | kun fortryd (genskabelse af et snapshot) og sammenlægningens overførsel |
+
+Konkret:
 
 - `red_sammenlaeg_sted`, når kildens form F lægges sammen med målets form G (samme normaliserede tekst): er F eller G
-  markeret, skal `F.detalje IS NOT DISTINCT FROM G.detalje`, ellers `PLACE_DETALJE_KONFLIKT` med en hint om at rette
-  detaljen først. Går det igennem, bliver G markeret, hvis F eller G var. Udfyldningen af G's tomme detalje sker aldrig,
-  når G er markeret.
+  markeret, skal `F.detalje IS NOT DISTINCT FROM G.detalje`, ellers `PLACE_DETALJE_KONFLIKT` med en hint, der siger,
+  hvilken form der skal rettes (er den ene side en umarkeret form uden detalje, kan den ikke rettes med den nye writer;
+  hinten siger da, at den markerede side skal fortrydes eller formerne ikke lægges sammen). Går det igennem, bliver G
+  markeret, hvis F eller G var. Udfyldningen af G's tomme detalje sker aldrig, når G er markeret. Målformens 7b-vagt
+  dækker også en ændring, hvor kun markøren skifter.
 - `red_sammenlaeg_sted` (kildens navn som form på målet) og `red_flyt_fakta_sted` (målformen): er den eksisterende
   form markeret, må `p_detalje` kun være `NULL` eller lig formens detalje; ellers `PLACE_DETALJE_KONFLIKT`. En markeret
   form udfyldes aldrig.
-- Importen (7b's S9, genimport) må aldrig skrive `detalje` eller `detalje_redaktion` på en markeret række. Besked
-  sendes til 7b-sessionen (S9 er ikke bygget endnu).
+- Importen (7b's S9, genimport) må aldrig skrive `detalje` eller `detalje_redaktion` på en markeret række, aldrig
+  indsætte en række med markøren sat og aldrig slette en markeret række. Det er et acceptkrav for S9 og genimporten;
+  besked sendes til 7b-sessionen (S9 er ikke bygget endnu). Triggeren håndhæver ikke, *hvem* der skriver (det ville
+  være tilgang C); kontrakten håndhæves af writerne, testene og S9's acceptkrav. `supabase_load.R` er historisk og
+  køres aldrig mod prod (CLAUDE.md).
 
 ### Fortryd og gamle snapshots
 
 - `detalje_redaktion` står **ikke** i `skip_cols`: nye snapshots har den med, så fortryd af en rettelse genskaber
-  både bogens detalje og `false`, og fortryd af fortrydelsen genskaber rettelsen og `true` i samme UPDATE.
-- Ældre snapshots (fase 3 og 4) mangler nøglen. `_version_upsert_row` skriver kun snapshottets nøgler, så en
-  UPDATE-genskabelse beholder rækkens nuværende markør, og en DELETE-genskabelse giver standardværdien `false`. Alle
-  ældre snapshots har bestået ordlydsreglen, så de genskabes uden fejl. Fortryd af et ældre sæt på en række, redaktøren
-  siden har rettet, afvises af divergenstjekket (detaljen er ændret); kun force genskaber bogens detalje, og så forbliver
-  rækken markeret (harmløst: en markeret bogdetalje).
-- Måles i prod før DDL: antal `change_event`-snapshots for `place_navneform`, og at ingen af dem bryder den nye regel.
+  både bogens detalje og `false` i én UPDATE (triggeren ser hele `NEW`-rækken på én gang).
+- **Ældre snapshots mangler nøglen.** Divergenstjekket (Review 37 D2) sammenligner kun nøgler på begge sider, så et
+  gammelt sæt kunne ellers slette eller overskrive en markeret række, hvis redaktøren har rettet detaljen tilbage til
+  samme tekst. Regel i `red_fortryd_change_set` for `place_navneform`: en manglende `detalje_redaktion` i `foer`/`efter`
+  tælles som `false`, både ved sammenligningen (en nuværende markør `true` mod et snapshot uden nøglen er en divergens)
+  og ved genskabelsen (snapshottet suppleres med `false` før `_version_upsert_row`). Uden force afvises fortryd af et
+  ældre sæt på en markeret række; med force genskabes bogens tilstand helt (detalje og `false`).
+- Force kræver `p_force IS TRUE`; i dag slipper et eksplicit `p_force = NULL` forbi `IF NOT p_force` (rettes her).
+- Måles i prod før DDL: antal `change_event`-snapshots for `place_navneform` (pr. op), og at ingen bryder den nye regel.
+- Tests: gamle INSERT-, UPDATE- og DELETE-snapshots uden nøglen, herunder detalje rettet tilbage til samme tekst og
+  markeret `NULL`; fortryd af rettelsen; `p_force = NULL`.
 
 ### Katalog, GDPR og 7b
 
 - GDPR-kolonneregistret (`schema.sql` ~26082) får `detalje_redaktion` på `place_navneform`-linjen.
 - Kolonne-grants: den nye kolonne gives **ikke** til anon/authenticated (verify-listen ~15558 er uændret).
 - 7b: tabelklassen (`slettes`) er uændret; kolonnen er redaktionel, ikke cache (ingen linje i
-  `creation_import_projektion()`). Implementeringen kontrollerer, at verify-enheden `creation-import-l0` og
-  katalogvagten er grønne med den nye kolonne.
+  `creation_import_projektion()`). 7b hasher hele rækken minus cache, så en ny kolonne ændrer hashen for 7b-registrerede
+  navneformer med et levende efterbillede. **Før-DDL-bevis:** antallet af sådanne efterbilleder er 0 (prod 10/12:
+  `private.creation_import` tom). Er det ikke 0, stoppes DDL'en.
 - `red_sted_navneformer` returnerer også `detalje_redaktion` (skærmen viser »rettet af redaktionen«).
-- `tools/steder-fase4/foer.sql` og `fortryd.py` vælger kolonner eksplicit og påvirkes ikke.
+- **Fase 4-værktøjerne** (`tools/steder-fase4/`: `foer.sql`, simulator, facit) kender ikke markøren og er pensioneret
+  til nye kørsler efter DDL'en (fase 4 er kørt 12/12). Kvitteringen fra 12/12 kan stadig fortrydes via
+  `red_fortryd_change_set`, som med reglen ovenfor afviser at røre en markeret række uden force.
+
+### Migrationer og verify
+
+- Den nye blok `steder-navneform-detalje` står sidst og tilføjer kolonnen, erstatter triggerfunktionen og triggeren,
+  opdaterer `red_sammenlaeg_sted`, `red_flyt_fakta_sted`, `red_sted_navneformer` og `red_fortryd_change_set` og
+  opretter writeren.
+- **Fuld genkørsel** af `db-migrations.sql`: fase 3-blokken geninstallerer den gamle trigger og kører sin dataassert,
+  før den nye blok nås. Fase 3-blokkens dataassert skal derfor undtage markerede rækker, når kolonnen findes
+  (kontrolleret via kataloget, så blokken stadig kører på en base uden kolonnen). Mellem de to blokke skrives intet.
+  Testes med gemt fri tekst og markeret `NULL`.
+- `db-verify.sql`: triggerens kolonneliste bliver `detalje,detalje_redaktion,navneform`; markørens type (`boolean`),
+  default (`false`) og `NOT NULL` kontrolleres; ordlydsassertet undtager markerede rækker; writeren står på
+  c1/red_*-listen.
+- DDL-fortryd-runbook: afviser, hvis en række er markeret, eller et `change_event`-snapshot har nøglen
+  `detalje_redaktion` (ellers kan historikken ikke genskabes under den gamle regel).
 
 ### Læk
 
-Redaktørens tekst er stedets data og vises ved alle synlige fakta på formen, som enhver detalje i dag. Skjulte fakta
-giver stadig ingen række i `fact_steddetalje`. Skærmen siger »Detaljen beskriver stedet, ikke personen«. Garantien
-»detaljen stammer fra bogens tekst for netop formens fakta« gælder nu kun umarkerede rækker; decisions-linjen fra 10/12
-får en tilføjelse herom.
+Se »Tillidsmodel«. Skjulte fakta giver stadig ingen række i `fact_steddetalje`. Garantien »detaljen stammer fra bogens
+tekst for netop formens fakta« gælder nu kun umarkerede rækker; decisions-linjen fra 10/12 får en tilføjelse herom.
 
 ## Leverance og prod
 
@@ -135,8 +190,10 @@ får en tilføjelse herom.
   bagefter.
 - Tests: rettelse, fjernelse, no-op, `PLACE_DETALJE_INGEN`, for lang, tom, 7b-lås, ikke-redaktør; ordlydsreglen stadig
   aktiv for umarkerede rækker; markøren kan ikke slås fra på en fri detalje; sammenlægning og flytning afviser at ændre
-  eller udfylde en markeret række og lader ens detaljer gå igennem (markøren følger); fortryd og fortryd af fortrydelsen;
-  fortryd af et ældre snapshot uden nøglen; anon ser intet nyt.
+  eller udfylde en markeret række og lader ens detaljer gå igennem (markøren følger); flytning væk fra en markeret form
+  efterlader formen uændret; fortryd af rettelsen; fortryd af ældre snapshots uden nøglen (se ovenfor); fuld genkørsel
+  af migrationerne med markerede rækker; anon og et almindeligt medlem ser intet nyt (ingen ny kolonne, skjulte fakta
+  giver ingen række).
 - Første brug efter prod: redaktøren retter de to virkelige par fra fase 4.
 - Web: opgave 13's web-PR får »Ret« og »Fjern« i navneformlisten (efter denne del i prod).
 
