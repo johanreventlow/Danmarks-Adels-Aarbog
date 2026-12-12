@@ -1,7 +1,7 @@
 // ---- Slægtens kort (overbliks-kort) ----
 // Fuldskærms-kort over ALLE geo-punkter (personhændelser + godser), filtrerbart pr. linje.
 // Udtrukket fra Folgesvend.tsx (review 27 W-K1) — samme komponent, blot flyttet fil.
-import { Suspense, useMemo, useState, type CSSProperties } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { T } from '../theme';
 import type { Model } from '../data/types';
 import { kanoniskeLinjerPrPerson, synligeLinjer } from '../data/lineage';
@@ -10,6 +10,7 @@ import { LagVaelger } from './LagVaelger';
 import { ViewHeader } from './primitives';
 import { GeoMap, MapFallback } from './lazyMaps';
 import { PeriodeVaelger } from './PeriodeVaelger';
+import { kortChipStil } from './kortChipStil';
 import type { GeoPoint } from '../data/types';
 
 // Stabil tom liste: et nyt [] pr. gengivelse ville få kortet til at sætte data og zoome ud igen.
@@ -33,34 +34,27 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
     () => linje ? filterByLineage(allPoints, kanoniskeLinjerPrPerson(lineage), linje, { includeNonPerson: true }) : allPoints,
     [allPoints, lineage, linje],
   );
-  // Samme samling som kortet selv bygger (GeoMap kalder samlKortSteder med de samme argumenter); overskriften tæller steder.
+  // Samme samling som kortet selv bygger (GeoMap kalder samlKortSteder med de samme argumenter); overskriften tæller
+  // steder. Chipsenes tal (`lagtal`: gælder alle lag, så et slukket lag stadig viser, hvad det ville give) og tallet
+  // bag »Vis også dem uden årstal« (`udenAar`: personer/godser, uanset om valget er slået til) kommer fra samme kald.
   const samling = useMemo(
     () => samlKortSteder(linjePunkter, { lag, periode, visUdenAar }),
     [linjePunkter, lag, periode, visUdenAar],
   );
-  // Chippenes tal gælder alle lag, så et slukket lag stadig viser, hvad det ville give.
-  const lagtal = useMemo(
-    () => samlKortSteder(linjePunkter, { periode, visUdenAar }).lagtal,
-    [linjePunkter, periode, visUdenAar],
-  );
-  // Tallet bag »Vis også dem uden årstal«: de grå steder, der kommer frem, når valget er slået til (ikke rå punkter).
-  const medUdenAar = useMemo(
-    () => (periode && !visUdenAar ? samlKortSteder(linjePunkter, { lag, periode, visUdenAar: true }) : samling),
-    [linjePunkter, lag, periode, visUdenAar, samling],
-  );
-  const udenAar = periode ? medUdenAar.graa.reduce((sum, s) => sum + s.antal, 0) : 0;
-  const spaend = useMemo(() => allPoints.flatMap((p) => p.aar), [allPoints]);
+  const { lagtal, udenAar } = samling;
   const antal = samling.steder.length + samling.graa.length;
+  // Kun når kortet er tomt med nogle lag slået fra: er det også tomt med alle lag, er det perioden, ikke lagene, der er skyld.
+  const tomMedAlleLag = useMemo(() => {
+    if (antal > 0 || lag.length >= KORT_LAG.length) return false;
+    const alle = samlKortSteder(linjePunkter, { periode, visUdenAar });
+    return alle.steder.length + alle.graa.length === 0;
+  }, [antal, lag, linjePunkter, periode, visUdenAar]);
+  const spaend = useMemo(() => allPoints.flatMap((p) => p.aar), [allPoints]);
   const periodeTekst = periode ? `${periode.fra}–${periode.til} · ` : '';
   const linjenavn = linjeList.find((l) => l.linje === linje)?.navn;
   const kortlaegning = linje
     ? ` for ${linjenavn ?? 'linje ' + linje}`
     : periode ? '' : ' — flere følger efterhånden som slægtens steder kortlægges';
-  const chip = (active: boolean): CSSProperties => ({
-    fontSize: 12.5, fontWeight: 600, minHeight: 44, padding: '6px 12px', borderRadius: 999, cursor: 'pointer',
-    border: '1px solid ' + (active ? T.bordeaux : T.line),
-    background: active ? T.bordeauxTint : T.surfaceSunken, color: active ? T.bordeaux : T.inkMuted,
-  });
   return (
     <div style={{ padding: '30px 40px 0', height: 'calc(100vh - 60px)', display: 'flex', flexDirection: 'column' }}>
       <ViewHeader title="Slægtens kort" />
@@ -70,9 +64,9 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 16, marginBottom: 16 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          <button onClick={() => setLinje(null)} style={chip(linje === null)}>Hele slægten</button>
+          <button onClick={() => setLinje(null)} style={kortChipStil(linje === null)}>Hele slægten</button>
           {linjeList.map((l) => (
-            <button key={l.linje} onClick={() => setLinje(l.linje)} style={chip(linje === l.linje)}>
+            <button key={l.linje} onClick={() => setLinje(l.linje)} style={kortChipStil(linje === l.linje)}>
               {l.navn ?? `Linje ${l.linje}`}
             </button>
           ))}
@@ -101,7 +95,7 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
               onVaelgGods={onPickEstate}
             />
           </Suspense>
-        ) : lag.length < KORT_LAG.length ? (
+        ) : lag.length < KORT_LAG.length && !tomMedAlleLag ? (
           <div style={{ color: T.inkMuted }}>Ingen steder med de valgte lag.</div>
         ) : <div style={{ color: T.inkMuted }}>Ingen steder kortlagt{periode ? ' i den valgte periode' : ' endnu'}{linje ? ' for denne linje' : ''}.</div>}
       </div>
