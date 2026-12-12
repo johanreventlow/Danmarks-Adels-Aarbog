@@ -46,7 +46,11 @@ tælles dobbelt, og »uden årstal« tæller rå punkter. Den viser også runde 
 
 **Projektejerens:**
 - Lagvælger: pillen »Lag« åbner et ark (valg A, 12/12).
-- *(to spørgsmål afventer: minikortet og tal i fokus-tilstand, se nederst)*
+- **Minikortet** (personsidens og godssidens lille kort, `GeoMap.tsx` / `geoMapHtml.ts`) får segl uden tal og uden
+  klynger, som webbens `mode='mini'` (valg A, 12/12). Det bruger `samlKortSteder` og samme segl. Tryk og
+  forklaringsteksten opfører sig som i dag.
+- **Fokus-tilstand** (én person på det store kort) viser ingen tal på segl og klynger, som webbens kort med én
+  persons steder (valg A, 12/12). Lagarkets tal og listernes tal bliver.
 
 **Mine egne, som kan rettes:**
 
@@ -75,8 +79,9 @@ tælles dobbelt, og »uden årstal« tæller rå punkter. Den viser også runde 
   `kortSoeg`, `iNaerheden`, `stederIUdsnit`, `useValgtSted`, fokus-tilstandens `skjulteSteder` og
   `DANMARK_HJOERNER` (`KortSkaerm.tsx`) følger typen. `grupperKortSteder` fjernes, når ingen kalder den.
 - **Listernes tal.** `StedRaekke` (»i nærheden« og »i udsnittet«) viser i dag `antalPersoner` fra arket. Den skal vise
-  `sted.antal`, samme tal som seglet, med webbens ordlyd for antal (se `KortStedBoks`). Ellers kan liste og segl vise
-  forskellige tal for samme sted.
+  samme tal som seglet, delt op i ord: `KortSted` får `personer` og `godser` (talt fra kernens punkter som `antal`;
+  `personer + godser = antal`), og rækken skriver fx »3 personer · 1 gods« og udelader nuller. Ellers kan liste og
+  segl vise forskellige tal for samme sted.
 - **Beskeden til WebView'et.** `steder`-beskeden sender flade felter som webbens `stedFeature`: `noegle, lat, lon,
   navn, antal, art, variant, graa, visTal, l_foedsel … l_gods`. Den sender ikke hele `KortStedSamlet` med `punkter`,
   da broen ellers får store data ved hvert filterskift, og arrays ikke kan bruges i MapLibre-udtryk.
