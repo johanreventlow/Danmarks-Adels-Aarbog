@@ -482,7 +482,8 @@ const morTrae = buildModel(morData);
 const FAMILIE = 'Familier – familien omkring personen';
 const GENERATIONER = 'Generationer – op og ned gennem generationerne';
 const SLAEGTLED = 'Slægtled – slægtleddene side om side';
-const SLAEGTSKAB = 'Beregn slægtskab';
+const SLAEGTSKAB = 'Find familieforbindelse';
+const ARKTITEL = { name: 'Find familieforbindelse' };
 const FOER_VALG = 'Vælg Fra og Til for at se slægtskabet.';
 
 type RuteVisning = Awaited<ReturnType<typeof vis>>;
@@ -975,6 +976,34 @@ test('Slægtskab åbner arket over træet, og Luk viser samme visning og fokus',
   }
 });
 
+test('Slægtskab genåbner arket, når storen allerede står som åben', async () => {
+  jest.useFakeTimers();
+  useStore.setState({ model: stitrae, meId: '101', anchorId: '303', focusId: '303' });
+  const view = await vis('/dit-stamtrae');
+  const knap = view.getByRole('button', { name: SLAEGTSKAB, expanded: false });
+  const tilstande: boolean[] = [];
+  const afmeld = useStore.subscribe((state, forrige) => {
+    if (state.ditSammenlignAaben !== forrige.ditSammenlignAaben) tilstande.push(state.ditSammenlignAaben);
+  });
+  try {
+    // Trykket når træet, før en ændring i storen kan vise arket.
+    await act(async () => {
+      useStore.setState({ ditSammenlignAaben: true });
+      fireEvent.press(knap);
+    });
+    expect(tilstande).toEqual([true, false]);
+    expect(useStore.getState().ditSammenlignAaben).toBe(false);
+    await act(async () => { jest.advanceTimersByTime(40); });
+    expect(tilstande).toEqual([true, false, true]);
+    expect(useStore.getState().ditSammenlignAaben).toBe(true);
+    expect(within(slaegtskabsark(view)).getByText(FOER_VALG)).toBeOnTheScreen();
+  } finally {
+    afmeld();
+    view.unmount();
+    jest.useRealTimers();
+  }
+});
+
 test('efter Luk kan man skifte visning og genåbne med samme Fra og Til', async () => {
   useStore.setState({ model: stitrae, meId: '101' });
   const view = await vis('/dit-stamtrae?til=202');
@@ -1055,7 +1084,7 @@ test('ingen navigation før arket er lukket', async () => {
   const trin = view.getByRole('link', { name: 'FÆLLES ANE, Ditmer Stiborg' });
   fireEvent.press(trin);
   expect(view.getPathname()).toBe('/dit-stamtrae');
-  expect(view.queryByText('Er vi i familie?')).toBeNull();
+  expect(view.queryByRole('header', ARKTITEL)).toBeNull();
   expect(useStore.getState().ditSammenlignPause).toMatchObject({ trinId: '404', fase: 'lukker' });
   await act(async () => fireEvent(slaegtskabsark(view), 'dismiss'));
   expect(view.getPathname()).toBe('/person/404');
@@ -1087,7 +1116,7 @@ test('forladTrae ved faneskift rydder pausen for Dit stamtræ', async () => {
   expect(view.getPathname()).toBe('/soeg');
   expect(useStore.getState()).toMatchObject({ ditSammenlignPause: null, ditStartId: '303', ditTilId: '202' });
   fireEvent.press(view.getByRole('button', { name: /^Dit stamtræ, tab/ }));
-  expect(view.queryByText('Er vi i familie?')).toBeNull();
+  expect(view.queryByRole('header', ARKTITEL)).toBeNull();
 });
 
 test('forladTrae ved faneskift lukker et åbent ark', async () => {
@@ -1105,7 +1134,7 @@ test('Vis Til lukker arket, vælger Familie og fokuserer Til', async () => {
   await act(async () => router.setParams({ til: '202' }));
   const noterSet = overvaagNoterSet();
   fireEvent.press(view.getByRole('button', { name: 'Vis Bertel Eksempelsen i træet' }));
-  expect(view.queryByText('Er vi i familie?')).toBeNull();
+  expect(view.queryByRole('header', ARKTITEL)).toBeNull();
   expect(view.getByRole('button', { name: FAMILIE, selected: true })).toBeOnTheScreen();
   expect(selectDitFokus(useStore.getState())).toBe('202');
   expect(useStore.getState().senestSet.slice(0, 2)).toEqual(['202', '101']);
@@ -1317,14 +1346,14 @@ test('ukendt forbindelse forklares, og Ryd valget bliver i sammenligningen', asy
   expect(view.getByText('Ingen blodsforbindelse i Aarbogen')).toBeOnTheScreen();
   fireEvent.press(view.getByRole('button', { name: 'Ryd valget' }));
   expect(view.getByText(FOER_VALG)).toBeOnTheScreen();
-  expect(view.getByRole('header', { name: 'Slægtskab' })).toBeOnTheScreen();
+  expect(view.getByRole('header', ARKTITEL)).toBeOnTheScreen();
   expect(view.queryByText('Ingen blodsforbindelse i Aarbogen')).toBeNull();
 });
 
 test.each([
-  ['606', 'Din ægtefælle'],
-  ['707', 'Gift med Carl Papirsen, sandsynligvis din far'],
-])('viser ægteskabsforbindelsen til %s uden blodsti', async (til, svar) => {
+  ['606', 'Din ægtefælle', 2, /ÆGTEFÆLLE TIL ALMA PRØVESEN, Fie Fiktivsen/],
+  ['707', 'Gift med Carl Papirsen, sandsynligvis din far', 3, /ÆGTEFÆLLE TIL CARL PAPIRSEN, Grete Prøveborg/],
+] as const)('viser vejen for ægteskabsforbindelsen til %s', async (til, svar, antalTrin, navn) => {
   const modelMedAegteskaber = buildModel({
     persons: [
       ...stitrae.persons,
@@ -1341,9 +1370,11 @@ test.each([
   });
   useStore.setState({ model: modelMedAegteskaber, meId: '101' });
   const view = await vis('/dit-stamtrae?til=' + til);
-  expect(view.getByText(svar)).toBeOnTheScreen();
-  expect(view.queryByText(/^JA ·/)).toBeNull();
-  expect(view.queryByText('DIG')).toBeNull();
+  const ark = within(slaegtskabsark(view));
+  expect(ark.getByText(svar)).toBeOnTheScreen();
+  expect(ark.queryByText(/^JA ·/)).toBeNull();
+  expect(ark.getAllByRole('link')).toHaveLength(antalTrin);
+  expect(within(ark.getByRole('link', { name: navn })).getByTestId('aegteskab-led')).toBeOnTheScreen();
 });
 
 test('et ukendt til åbner før valg', async () => {
@@ -1420,7 +1451,7 @@ test('profilens Vis i stamtræ fra en vejprofil genåbner ikke arket', async () 
   await aabnVejprofil(view, 'FÆLLES ANE, Ditmer Stiborg');
   await act(async () => fireEvent.press(view.getByRole('button', { name: 'Vis i stamtræ' })));
   expect(view.getPathnameWithParams()).toBe('/dit-stamtrae');
-  expect(view.queryByText('Er vi i familie?')).toBeNull();
+  expect(view.queryByRole('header', ARKTITEL)).toBeNull();
   expect(useStore.getState()).toMatchObject({ ditStartId: '303', ditTilId: '202', ditSammenlignPause: null });
   expect(selectDitFokus(useStore.getState())).toBe('404');
   expect(view.getByRole('button', { name: FAMILIE, selected: true })).toBeOnTheScreen();

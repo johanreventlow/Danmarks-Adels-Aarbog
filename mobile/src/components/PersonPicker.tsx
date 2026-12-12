@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import type { GaaTilForslag } from '../data/gaaTilForslag';
 import { usePersonValg } from '../data/personValg';
-import { Border, Colors, Fonts, NavigationSize, Radius, Type } from '../theme/tokens';
+import { Border, Colors, Fonts, NavigationSize, Radius, Space, Type } from '../theme/tokens';
 import { TastaturRamme } from './TastaturRamme';
 import { BtnLabel, Mono, Serif } from './Typography';
 
@@ -138,7 +138,7 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 26,
   },
-  inline: { flex: 1, paddingHorizontal: 18, paddingTop: 16 },
+  inline: { flex: 1, paddingHorizontal: Space[4], paddingTop: Space[4] },
   resultater: { marginTop: 12 },
   forslag: { marginBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint, paddingBottom: 6 },
   forslagDeaktiveret: { opacity: 0.8 },

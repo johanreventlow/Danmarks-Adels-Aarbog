@@ -2,13 +2,14 @@ import { useRouter } from 'expo-router';
 import type { Ref } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
-import type { VejTrin } from '@daa/core';
+import type { SammenlignTrin } from '@/data/ditStamtrae';
 import { Colors, DitTraeSize, NavigationSize, Radius, Space, Type } from '@/theme/tokens';
 import { Body, Kicker, Mono, Serif } from './Typography';
 
-export function DitSlaegtsSvar({ svar, trin, liveRegion = true }: {
+export function DitSlaegtsSvar({ svar, trin, visLed = true, liveRegion = true }: {
   svar: string;
-  trin: readonly VejTrin[];
+  trin: readonly SammenlignTrin[];
+  visLed?: boolean;
   liveRegion?: boolean;
 }) {
   const usikre = trin.filter((t) => t.usikkertLed);
@@ -18,7 +19,7 @@ export function DitSlaegtsSvar({ svar, trin, liveRegion = true }: {
     : usikre.length > 1 ? `${usikre.length} led er usikre i Aarbogen.` : null;
   return (
     <View accessibilityLiveRegion={liveRegion ? 'polite' : undefined} style={styles.svar}>
-      {trin.length > 1 && <Kicker color={Colors.bordeaux}>JA · {trin.length - 1} LED</Kicker>}
+      {visLed && trin.length > 1 && <Kicker color={Colors.bordeaux}>JA · {trin.length - 1} LED</Kicker>}
       <Serif size={Type.title.fontSize}>{svar}</Serif>
       {tvivlslinje && <Body size={Type.bodySm.fontSize}>{tvivlslinje}</Body>}
     </View>
@@ -27,7 +28,7 @@ export function DitSlaegtsSvar({ svar, trin, liveRegion = true }: {
 
 export function DitSlaegtsvej({ svar, trin, startEtiket, onTrin, fokusTrinId, fokusTrinRef, liveRegion = true }: {
   svar?: string;
-  trin: readonly VejTrin[];
+  trin: readonly SammenlignTrin[];
   startEtiket: string;
   onTrin?: (id: string) => void;
   fokusTrinId?: string | null;
@@ -45,7 +46,9 @@ export function DitSlaegtsvej({ svar, trin, startEtiket, onTrin, fokusTrinId, fo
           t.usikkertLed,
         ].filter(Boolean).join(' · ').toLocaleUpperCase('da-DK');
         const prik = t.faellesAne ? Colors.gold : Colors.bordeaux;
+        const hul = t.aegteskab || (t.usikkertLed && !t.faellesAne);
         const naeste = trin[i + 1];
+        const stiplet = naeste?.usikkertLed && !naeste.aegteskab;
         return (
           <Pressable
             key={t.id}
@@ -58,15 +61,19 @@ export function DitSlaegtsvej({ svar, trin, startEtiket, onTrin, fokusTrinId, fo
               else router.push(`/person/${t.id}`);
             }}>
             <View style={styles.spor} accessible={false}>
-              <View style={[styles.prik, { borderColor: prik, backgroundColor: t.usikkertLed && !t.faellesAne ? Colors.surfaceRaised : prik }]} />
+              <View
+                testID={t.aegteskab ? 'aegteskab-led' : undefined}
+                style={[styles.prik, { borderColor: prik, backgroundColor: hul ? Colors.surfaceRaised : prik },
+                  t.aegteskab && styles.rude]}
+              />
               {naeste && (
                 <View style={styles.streg}>
                   <Svg width={DitTraeSize.streg} height="100%">
                     <Line
-                      testID={naeste.usikkertLed ? 'usikkert-led' : undefined}
+                      testID={stiplet ? 'usikkert-led' : undefined}
                       x1={DitTraeSize.streg / 2} x2={DitTraeSize.streg / 2} y1={0} y2="100%"
                       stroke={Colors.bordeaux} strokeWidth={DitTraeSize.streg}
-                      strokeDasharray={naeste.usikkertLed ? [Space[1], Space[1]] : undefined}
+                      strokeDasharray={stiplet ? [Space[1], Space[1]] : undefined}
                     />
                   </Svg>
                 </View>
@@ -85,7 +92,7 @@ export function DitSlaegtsvej({ svar, trin, startEtiket, onTrin, fokusTrinId, fo
 }
 
 const styles = StyleSheet.create({
-  indhold: { paddingHorizontal: Space[4], marginTop: Space[3] },
+  indhold: { marginTop: Space[3] + Space[2] },
   svar: {
     paddingVertical: DitTraeSize.feltInset, paddingHorizontal: Space[4], gap: Space[1],
     backgroundColor: Colors.surfaceSunken, borderWidth: DitTraeSize.kant, borderColor: Colors.bordeaux,
@@ -97,6 +104,7 @@ const styles = StyleSheet.create({
     marginTop: DitTraeSize.feltInset, width: DitTraeSize.prik, height: DitTraeSize.prik,
     borderWidth: DitTraeSize.streg, borderRadius: Radius.round,
   },
+  rude: { borderRadius: 0, borderColor: Colors.bordeaux, transform: [{ rotate: '45deg' }] },
   streg: { flex: 1, width: DitTraeSize.streg, marginBottom: -DitTraeSize.feltInset },
   trinTekst: { flex: 1, paddingVertical: Space[2] },
 });

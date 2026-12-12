@@ -14,8 +14,12 @@ const person = (id: string, name: string, years: string): AppPerson => ({
   id, name, years, koen: 'mand', born: null, died: null, title: '', bio: '', privat: false,
 });
 const mockModel = buildModel({
-  persons: [person('birk', 'Birk Prøvesen', '1830–1890'), person('asger', 'Asger Prøvesen', '1800–1860')],
-  unions: [],
+  persons: [
+    person('birk', 'Birk Prøvesen', '1830–1890'),
+    person('asger', 'Asger Prøvesen', '1800–1860'),
+    person('anna', 'Anna Eksempelsen', '1831–1891'),
+  ],
+  unions: [{ id: 'par', p1: 'birk', p2: 'anna', p2_name: null, year: null }],
   parentChild: [{ child: 'birk', parent: 'asger', union: 'foraeldre', konfidens: 'formodet' }],
 });
 
@@ -39,10 +43,15 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-test('arket viser titel, indledning, Fra og Til med Skift', async () => {
+test('arket viser titel uden indledning, Fra og Til med Skift', async () => {
   await render(<SammenlignArk {...props()} />);
-  expect(screen.getByRole('header', { name: 'Slægtskab' })).toBeOnTheScreen();
-  expect(screen.getByText('Er vi i familie?')).toBeOnTheScreen();
+  expect(screen.getByRole('header', { name: 'Find familieforbindelse' })).toBeOnTheScreen();
+  const indhold = within(screen.UNSAFE_getByType(ScrollView));
+  expect(indhold.queryByRole('header', { name: 'Find familieforbindelse' })).toBeNull();
+  expect(indhold.queryByRole('button', { name: 'Luk' })).toBeNull();
+  expect(indhold.queryByText('Er vi i familie?')).toBeNull();
+  expect(within(screen.getByRole('button', { name: fra })).getByText('FRA')).toBeOnTheScreen();
+  expect(within(screen.getByRole('button', { name: til })).getByText('TIL')).toBeOnTheScreen();
   expect(within(screen.getByRole('button', { name: fra })).getByText('Skift')).toBeOnTheScreen();
   expect(within(screen.getByRole('button', { name: til })).getByText('Skift')).toBeOnTheScreen();
 });
@@ -51,13 +60,27 @@ test('før valg uden Til', async () => {
   await render(<SammenlignArk {...props({ tilId: null })} />);
   expect(screen.getByText('Vælg Fra og Til for at se slægtskabet.')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Til: vælg person' })).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Ryd valget' })).toBeNull();
 });
 
 test('svar og vejtrin ved blodsforbindelse', async () => {
   await render(<SammenlignArk {...props()} />);
   expect(screen.getByText('Far & søn')).toBeOnTheScreen();
+  expect(screen.getByText('JA · 1 LED')).toBeOnTheScreen();
   expect(screen.getAllByRole('link')).toHaveLength(2);
   expect(screen.getByRole('link', { name: /FORMODET, Asger Prøvesen, 1800–1860/ })).toBeOnTheScreen();
+});
+
+test('ægteskab viser et klikbart ægtefælletrin med rude og uden ledtæller', async () => {
+  const p = props({ tilId: 'anna' });
+  await render(<SammenlignArk {...p} />);
+  expect(screen.getByText('Din ægtefælle')).toBeOnTheScreen();
+  expect(screen.queryByText(/^JA ·/)).toBeNull();
+  expect(screen.getAllByRole('link')).toHaveLength(2);
+  const trin = screen.getByRole('link', { name: /ÆGTEFÆLLE TIL BIRK PRØVESEN, Anna Eksempelsen/ });
+  expect(within(trin).getByTestId('aegteskab-led')).toBeOnTheScreen();
+  fireEvent.press(trin);
+  expect(p.onTrin).toHaveBeenCalledWith('anna', 0);
 });
 
 test('Skift viser søgevælgeren inde i arket og Annullér vender tilbage', async () => {
@@ -68,7 +91,7 @@ test('Skift viser søgevælgeren inde i arket og Annullér vender tilbage', asyn
   await render(<SammenlignArk {...props()} />);
   await act(async () => { skift(til); });
   expect(screen.getByPlaceholderText('Søg navn…')).toBeOnTheScreen();
-  expect(screen.queryByText('Er vi i familie?')).toBeNull();
+  expect(screen.queryByText('FRA')).toBeNull();
   expect(screen.UNSAFE_getAllByType(Modal)).toHaveLength(1);
   await act(async () => { skift('Annullér'); });
   expect(screen.queryByPlaceholderText('Søg navn…')).toBeNull();
@@ -101,7 +124,9 @@ test('Vis Til findes kun ved gyldigt Til, også med tomt Fra', async () => {
 test('Ryd valget kalder onVaelgTil(null)', async () => {
   const p = props();
   await render(<SammenlignArk {...p} />);
-  skift('Ryd valget');
+  const ryd = screen.getByRole('button', { name: 'Ryd valget' });
+  expect(within(ryd).getByText('×')).toBeOnTheScreen();
+  fireEvent.press(ryd);
   expect(p.onVaelgTil).toHaveBeenCalledWith(null);
 });
 
@@ -109,7 +134,19 @@ test('Fra-søgningen viser ★ Mig, og Luk er synlig under søgning', async () =
   await render(<SammenlignArk {...props()} />);
   await act(async () => { skift(fra); });
   expect(screen.getByRole('button', { name: '★ Mig' })).toBeOnTheScreen();
+  expect(screen.getByRole('header', { name: 'Find familieforbindelse' })).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Luk' })).toBeOnTheScreen();
+});
+
+test('Til-søgningen viser genveje ved tom søgning og sætter Til ved valg', async () => {
+  const p = props({ tilId: null });
+  await render(<SammenlignArk {...p} />);
+  await act(async () => { skift('Til: vælg person'); });
+  expect(screen.getByPlaceholderText('Søg navn…')).toHaveDisplayValue('');
+  await act(async () => { skift('★ Mig'); });
+  expect(p.onVaelgTil).toHaveBeenCalledWith('birk');
+  expect(p.onVaelgFra).not.toHaveBeenCalled();
+  expect(screen.queryByPlaceholderText('Søg navn…')).toBeNull();
 });
 
 test('Luk og onRequestClose kalder onLuk', async () => {
@@ -122,8 +159,11 @@ test('Luk og onRequestClose kalder onLuk', async () => {
 });
 
 test('offlineforklaring ved manglende Til', async () => {
-  await render(<SammenlignArk {...props({ tilId: null, offlineTilMangler: true })} />);
+  const p = props({ tilId: null, offlineTilMangler: true });
+  await render(<SammenlignArk {...p} />);
   expect(screen.getByText(/eksempeldata/i)).toBeOnTheScreen();
+  skift('Ryd valget');
+  expect(p.onVaelgTil).toHaveBeenCalledWith(null);
 });
 
 test('fokus går til titlen ved visning', async () => {

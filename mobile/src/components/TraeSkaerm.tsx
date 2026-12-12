@@ -107,12 +107,30 @@ export function TraeSkaerm({ trae, fokus }:
   const [bundlinjeH, setBundlinjeH] = useState<number | null>(null);
   const soeskendeSkift = useRef<SoeskendeSkift | null>(null);
   const slaegtskabRef = useRef<View>(null);
+  const genaabningsFrame = useRef<number | null>(null);
   const titelRef = useRef<View>(null);
+  useEffect(() => () => {
+    if (genaabningsFrame.current !== null) cancelAnimationFrame(genaabningsFrame.current);
+  }, []);
   useEffect(() => {
     if (soeskendeSkift.current?.id !== fokusId || !erAktiv || visning !== 'familie') {
       soeskendeSkift.current = null;
     }
   }, [fokusId, erAktiv, visning]);
+
+  function aabnSammenlignArk() {
+    if (genaabningsFrame.current !== null) return;
+    if (!useStore.getState().ditSammenlignAaben) {
+      setDitSammenlignAaben(true);
+      return;
+    }
+
+    setDitSammenlignAaben(false);
+    genaabningsFrame.current = requestAnimationFrame(() => {
+      genaabningsFrame.current = null;
+      setDitSammenlignAaben(true);
+    });
+  }
 
   function lukSammenlignArk() {
     const state = useStore.getState();
@@ -186,7 +204,7 @@ export function TraeSkaerm({ trae, fokus }:
                   <Bundlinje visning={visning} onVisning={(v) => setVisning(v, trae)}
                     slaegtskab={trae === 'dit' ? {
                       aaben: ditSammenlignAaben,
-                      onPress: () => setDitSammenlignAaben(true),
+                      onPress: aabnSammenlignArk,
                     } : undefined}
                     slaegtskabRef={slaegtskabRef}
                     onLayout={(e) => setBundlinjeH(e.nativeEvent.layout.height)} />

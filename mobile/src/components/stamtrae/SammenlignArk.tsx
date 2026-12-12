@@ -7,7 +7,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { DitSlaegtsSvar, DitSlaegtsvej } from '@/components/DitSlaegtsvej';
 import { PersonPicker } from '@/components/PersonPicker';
 import { TastaturRamme } from '@/components/TastaturRamme';
-import { Body, Mono, Serif } from '@/components/Typography';
+import { Body, BtnLabel, Kicker, Serif } from '@/components/Typography';
 import { sammenlignSvar, type StartEtiket } from '@/data/ditStamtrae';
 import { gaaTilForslag, type GaaTilForslag } from '@/data/gaaTilForslag';
 import { traeSlot } from '@/data/hjem';
@@ -98,7 +98,7 @@ function ArkIndhold({
   }, [fraForslag, forslagsgrundlag, model]);
   const resultat = useMemo(() => sammenlignSvar(model, fraId, tilId, startEtiket), [model, fraId, tilId, startEtiket]);
   const svar = resultat.art === 'foer-valg' ? 'Vælg Fra og Til for at se slægtskabet.' : resultat.svar;
-  const trin = resultat.art === 'blod' ? resultat.trin : [];
+  const trin = resultat.art === 'blod' || resultat.art === 'aegteskab' ? resultat.trin : [];
   const fra = fraId ? model?.byId[fraId] : undefined;
   const til = model && tilId ? model.byId[model.canonicalIdById?.[tilId] ?? tilId] : undefined;
   const [soegefelt, setSoegefelt] = useState<Felt | null>(null);
@@ -152,6 +152,15 @@ function ArkIndhold({
   return (
     <TastaturRamme>
       <View style={styles.ark}>
+        <View style={styles.titellinje}>
+          <View ref={genoptagelse ? undefined : titel} accessible accessibilityRole="header" accessibilityLabel="Find familieforbindelse"
+            style={styles.titel}>
+            <Serif size={Type.title.fontSize}>Find familieforbindelse</Serif>
+          </View>
+          <Pressable accessibilityRole="button" onPress={onLuk} style={[styles.knap, styles.centreret]}>
+            <BtnLabel color={Colors.bordeaux}>Luk</BtnLabel>
+          </Pressable>
+        </View>
         <ScrollView
           style={soegefelt ? styles.skjult : styles.fyld}
           contentContainerStyle={styles.indhold}
@@ -161,15 +170,13 @@ function ArkIndhold({
           onScroll={(event) => { scrollY.current = event.nativeEvent.contentOffset.y; }}
           onLayout={genoptagelse ? () => setHarLayout(true) : undefined}
           onContentSizeChange={genoptagelse ? () => setHarIndhold(true) : undefined}>
-          <View ref={genoptagelse ? undefined : titel} accessible accessibilityRole="header" accessibilityLabel="Slægtskab">
-            <Serif size={Type.title.fontSize}>Slægtskab</Serif>
+          <View style={styles.felter}>
+            <Personfelt felt="Fra" navn={fra?.name} knap={fraKnap} onSkift={() => aabnSoegning('Fra')} />
+            <Personfelt felt="Til" navn={til?.name} knap={tilKnap} onSkift={() => aabnSoegning('Til')}
+              onRyd={til || offlineTilMangler ? () => onVaelgTil(null) : undefined} />
+            {offlineTilMangler && !til && <Body>Personen findes ikke i eksempeldata. Målet bruges, når de rigtige data er klar.</Body>}
           </View>
-          <Body>Er vi i familie?</Body>
-          <Personfelt felt="Fra" navn={fra?.name} knap={fraKnap} onSkift={() => aabnSoegning('Fra')} />
-          <Personfelt felt="Til" navn={til?.name} knap={tilKnap} onSkift={() => aabnSoegning('Til')} />
-          {offlineTilMangler && !til && <Body>Personen findes ikke i eksempeldata. Målet bruges, når de rigtige data er klar.</Body>}
-          {(til || offlineTilMangler) && <ArkKnap tekst="Ryd valget" onPress={() => onVaelgTil(null)} />}
-          <DitSlaegtsSvar svar={svar} trin={trin} liveRegion={Platform.OS === 'android'} />
+          <DitSlaegtsSvar svar={svar} trin={trin} visLed={resultat.art === 'blod'} liveRegion={Platform.OS === 'android'} />
           {trin.length > 0 && (
             <DitSlaegtsvej
               trin={trin}
@@ -180,14 +187,18 @@ function ArkIndhold({
               liveRegion={false}
             />
           )}
-          {til && <ArkKnap tekst={`Vis ${til.name} i træet`} onPress={() => onVisTil(til.id)} />}
+          {til && (
+            <Pressable accessibilityRole="button" onPress={() => onVisTil(til.id)} style={[styles.knap, styles.visITrae]}>
+              <Body color={Colors.bordeaux}>{`Vis ${til.name} i træet`}</Body>
+            </Pressable>
+          )}
         </ScrollView>
         {soegefelt && (
           <PersonPicker
             inline
             visible
             title={`Vælg ${soegefelt}`}
-            forslag={soegefelt === 'Fra' ? forslag : undefined}
+            forslag={forslag}
             onClose={() => {
               setFeltTilFokus(soegefelt);
               setSoegefelt(null);
@@ -199,41 +210,39 @@ function ArkIndhold({
             }}
           />
         )}
-        <View style={styles.bund}>
-          <ArkKnap tekst="Luk" onPress={onLuk} />
-        </View>
       </View>
     </TastaturRamme>
   );
 }
 
-function Personfelt({ felt, navn, knap, onSkift }: {
+function Personfelt({ felt, navn, knap, onSkift, onRyd }: {
   felt: Felt;
   navn?: string;
   knap: RefObject<View | null>;
   onSkift: () => void;
+  onRyd?: () => void;
 }) {
   return (
-    <Pressable
-      ref={knap}
-      accessibilityRole="button"
-      accessibilityLabel={navn ? `${felt}: ${navn}. Skift` : `${felt}: vælg person`}
-      style={styles.personfelt}
-      onPress={onSkift}>
-      <View style={styles.person}>
-        <Mono>{felt}</Mono>
-        <Serif size={Type.name.fontSize}>{navn ?? 'Vælg person'}</Serif>
-      </View>
-      <Body color={Colors.bordeaux}>Skift</Body>
-    </Pressable>
-  );
-}
-
-function ArkKnap({ tekst, onPress }: { tekst: string; onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={styles.knap}>
-      <Body color={Colors.bordeaux}>{tekst}</Body>
-    </Pressable>
+    <View style={styles.personfelt}>
+      <Pressable
+        ref={knap}
+        accessibilityRole="button"
+        accessibilityLabel={navn ? `${felt}: ${navn}. Skift` : `${felt}: vælg person`}
+        style={styles.skiftPerson}
+        onPress={onSkift}>
+        <View style={styles.person}>
+          <Kicker color={Colors.goldInk}>{felt.toUpperCase()}</Kicker>
+          <Serif size={Type.name.fontSize}>{navn ?? 'Vælg person'}</Serif>
+        </View>
+        <BtnLabel color={Colors.bordeaux}>Skift</BtnLabel>
+      </Pressable>
+      {onRyd && (
+        <Pressable accessibilityRole="button" accessibilityLabel="Ryd valget" onPress={onRyd}
+          style={[styles.knap, styles.centreret, styles.ryd]}>
+          <BtnLabel size={Type.name.fontSize} color={Colors.inkMuted}>×</BtnLabel>
+        </Pressable>
+      )}
+    </View>
   );
 }
 
@@ -241,15 +250,25 @@ const styles = StyleSheet.create({
   ark: { flex: 1, backgroundColor: Colors.surfaceGround },
   fyld: { flex: 1 },
   skjult: { display: 'none' },
-  indhold: { padding: Space[4], gap: Space[2] },
+  titellinje: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: Space[4], paddingVertical: Space[2],
+    borderBottomWidth: StyleSheet.hairlineWidth, borderColor: Border.medium,
+  },
+  indhold: { paddingHorizontal: Space[4], paddingVertical: Space[4] },
+  titel: { flex: 1, paddingRight: Space[2] },
+  felter: { marginBottom: Space[4] },
   personfelt: {
-    flexDirection: 'row', alignItems: 'center', gap: Space[3], minHeight: NavigationSize.pressTarget,
-    paddingVertical: Space[2], borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.medium,
+    flexDirection: 'row', alignItems: 'center',
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.medium,
+  },
+  skiftPerson: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', gap: Space[3],
+    minHeight: NavigationSize.pressTarget, paddingVertical: Space[2],
   },
   person: { flex: 1 },
-  bund: {
-    paddingHorizontal: Space[4], paddingVertical: Space[2],
-    borderTopWidth: StyleSheet.hairlineWidth, borderColor: Border.medium,
-  },
   knap: { minHeight: NavigationSize.pressTarget, minWidth: NavigationSize.pressTarget, justifyContent: 'center' },
+  centreret: { alignItems: 'center' },
+  ryd: { width: NavigationSize.pressTarget, height: NavigationSize.pressTarget },
+  visITrae: { marginTop: Space[3] },
 });

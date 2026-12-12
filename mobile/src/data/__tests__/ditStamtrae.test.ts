@@ -56,12 +56,51 @@ describe('sammenlignSvar', () => {
   test('ægteskab: egen ægtefælle', () => {
     expect(sammenlignSvar(model, 'soen', 'aegtefaelle', 'Dig')).toEqual({
       art: 'aegteskab', til: model.byId.aegtefaelle, svar: 'Din ægtefælle',
+      trin: [
+        expect.objectContaining({ id: 'soen', foerste: true, anden: false, led: null }),
+        expect.objectContaining({ id: 'aegtefaelle', foerste: false, anden: true, led: 'ægtefælle til Birk Prøvesen', aegteskab: true }),
+      ],
     });
   });
 
   test('ægteskab: Til gift med en blodslægtning', () => {
     expect(sammenlignSvar(model, 'far', 'aegtefaelle', 'Dig')).toEqual({
       art: 'aegteskab', til: model.byId.aegtefaelle, svar: 'Gift med Birk Prøvesen, sandsynligvis din søn',
+      trin: [
+        expect.objectContaining({ id: 'far', foerste: true }),
+        expect.objectContaining({ id: 'soen', anden: false, usikkertLed: 'formodet' }),
+        expect.objectContaining({ id: 'aegtefaelle', anden: true, led: 'ægtefælle til Birk Prøvesen', aegteskab: true }),
+      ],
+    });
+  });
+
+  test('ægteskab: vejen gennem fætteren slutter ved hans ægtefælle', () => {
+    const faettersModel = buildModel({
+      persons: [
+        ...db.persons,
+        person('ane', 'Ebbe Eksempelsen', 'mand'),
+        person('onkel', 'Finn Eksempelsen', 'mand'),
+        person('faetter', 'Carl Eksempelsen', 'mand'),
+      ],
+      unions: [{ id: 'faetterpar', p1: 'faetter', p2: 'aegtefaelle', p2_name: null, year: null }],
+      parentChild: [
+        ...db.parentChild,
+        { child: 'far', parent: 'ane', union: 'anepar' },
+        { child: 'onkel', parent: 'ane', union: 'anepar' },
+        { child: 'faetter', parent: 'onkel', union: 'onkelpar' },
+      ],
+    });
+    expect(sammenlignSvar(faettersModel, 'soen', 'aegtefaelle', 'Dig')).toMatchObject({
+      art: 'aegteskab',
+      trin: [
+        { id: 'soen', foerste: true },
+        { id: 'far' },
+        { id: 'ane', faellesAne: true },
+        { id: 'onkel' },
+        { id: 'faetter', anden: false },
+        { id: 'aegtefaelle', name: 'Alma Testlund', years: '', foerste: false, anden: true,
+          faellesAne: false, usikkertLed: null, led: 'ægtefælle til Carl Eksempelsen', aegteskab: true },
+      ],
     });
   });
 

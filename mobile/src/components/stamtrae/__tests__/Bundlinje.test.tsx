@@ -14,15 +14,15 @@ test('bundlinjen bevarer Familier som valgt, mens Slægtskab er udvidet', () => 
   );
 
   expect(view.getByRole('button', { name: visningsnavne[0], selected: true })).toBeOnTheScreen();
-  expect(view.getByRole('button', { name: 'Beregn slægtskab', expanded: false })).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Find familieforbindelse', expanded: false })).toBeOnTheScreen();
   expect(view.getByText('Familier')).toBeOnTheScreen();
-  expect(view.queryByText('Beregn slægtskab')).toBeNull();
+  expect(view.queryByText('Find familieforbindelse')).toBeNull();
 
   view.rerender(
     <Bundlinje visning="familie" onVisning={onVisning} slaegtskab={{ aaben: true, onPress }} />,
   );
 
-  const slaegtskab = view.getByRole('button', { name: 'Beregn slægtskab', expanded: true });
+  const slaegtskab = view.getByRole('button', { name: 'Find familieforbindelse', expanded: true });
   expect(slaegtskab.props.accessibilityState.selected).toBeUndefined();
   expect(view.getByRole('button', { name: visningsnavne[0], selected: true })).toBeOnTheScreen();
   expect(view.getByText('Familier')).toBeOnTheScreen();

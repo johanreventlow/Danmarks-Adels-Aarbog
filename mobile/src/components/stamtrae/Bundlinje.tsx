@@ -10,7 +10,7 @@ const VISNINGER = [
   { id: 'generationer', navn: 'Generationer', label: 'Generationer – op og ned gennem generationerne', Ikon: GenerationerIkon },
   { id: 'slaegtled', navn: 'Slægtled', label: 'Slægtled – slægtleddene side om side', Ikon: SlaegtledIkon },
 ] as const;
-const SLAEGTSKAB_NAVN = 'Beregn slægtskab';
+const SLAEGTSKAB_NAVN = 'Find familieforbindelse';
 
 export function Bundlinje({ visning, onVisning, slaegtskab, slaegtskabRef, onLayout }: {
   visning: Visning;
