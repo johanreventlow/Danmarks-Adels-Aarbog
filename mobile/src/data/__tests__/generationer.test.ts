@@ -1,6 +1,6 @@
 import { kunAarstal, slaegtledTekst } from '../selectors';
 
-const k = (linje: string, lokal: number | null, gennem: number | null = null) => ({ linje, lokal, gennem });
+const k = (linje: string, lokal: number | null, gennem: number | null = null) => ({ sourceId: '1', linje, lokal, gennem });
 
 test.each([
   { navn: 'ingen koordinater', coords: [], linje: 'V', forventet: null },
@@ -23,4 +23,13 @@ test.each([
   { born: null, died: null, forventet: 'ca. 1830' },
 ])('kunAarstal giver $forventet', ({ born, died, forventet }) => {
   expect(kunAarstal({ born, died, years: 'ca. 1830' })).toBe(forventet);
+});
+
+test('slaegtledTekst kobler kildekoordinaten til den kanoniske linjenøgle', () => {
+  const kildeKode = { '1:III': 'slaegt:9:lineage:3:scheme:canonical', '1:V': 'slaegt:9:lineage:5:scheme:canonical' };
+  const coords = [k('III', 12), k('V', 1, 12), { sourceId: '3', linje: '1939', lokal: null, gennem: null }];
+  expect(slaegtledTekst(coords, 'slaegt:9:lineage:5:scheme:canonical', kildeKode)).toBe('1. (12.) slægtled');
+  expect(slaegtledTekst(coords, 'slaegt:9:lineage:3:scheme:canonical', kildeKode)).toBe('12. slægtled');
+  // Den trykte kode alene matcher ikke en kanonisk nøgle, når afbildningen findes.
+  expect(slaegtledTekst(coords, 'V', kildeKode)).toBeNull();
 });

@@ -512,9 +512,10 @@ test.each([
   { lokale: [7, 8], gennem: null, led: null, navn: undefined },
   { lokale: [], gennem: null, led: null, navn: 'Prøvelinjen' },
 ])('Generationer viser linjenavnet og slægtleddet som årbogen ($lokale/$gennem)', async ({ lokale, gennem, led, navn }) => {
-  const linje = 'I';
+  // Som i appen: topbjælken og linjelisten bruger den kanoniske linjenøgle; koordinaten bærer udgave + trykt kode.
+  const linje = 'slaegt:9:lineage:1:scheme:canonical';
   const years = '* 20. juli 1830 † 26. febr. 1837';
-  const coord = { sourceId: 'prøve', linje, lineageId: null, parentLineageId: null, gennem, kuld: null };
+  const coord = { sourceId: 'prøve', linje: 'I', lineageId: null, parentLineageId: null, gennem, kuld: null };
   useStore.setState({
     meId: '101',
     model: {
@@ -527,6 +528,7 @@ test.each([
         byPerson: { '101': [linje] },
         navn: navn ? { [linje]: navn } : {},
         list: [{ linje, navn: navn ?? null, count: 1, headId: '101' }],
+        kildeKode: { 'prøve:I': linje },
       },
     },
     genCoordsByPerson: {
@@ -539,7 +541,7 @@ test.each([
   sporLayout(view);
 
   // Topbjælken: linjens navn og slægtleddet; fokuspersonens navn gentages ikke (står i søgefeltet og på kortet).
-  expect(view.getByText(`${navn ?? 'Linje I'}${led ? ` · ${led}` : ''}`)).toBeOnTheScreen();
+  expect(view.getByText(`${navn ?? `Linje ${linje}`}${led ? ` · ${led}` : ''}`)).toBeOnTheScreen();
   expect(view.queryByText(/^Gen \d/)).toBeNull();
   expect(view.queryByText(/6\. (sl\u00e6gt)?led/)).toBeNull();
   expect(view.getByText('* 1830 † 1837')).toBeOnTheScreen();

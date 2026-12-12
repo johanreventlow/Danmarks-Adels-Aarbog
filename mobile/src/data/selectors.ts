@@ -55,11 +55,15 @@ export function kunAarstal(p: { born: number | null; died: number | null; years:
 // Fokuspersonens slægtled i den linje, topbjælken viser, skrevet som årbogen: linjens eget tal og — for linjer, der
 // udgår af en anden (fx den grevelige af 1673 af den mecklenburgske) — det gennemgående tal i parentes: »1. (12.)
 // slægtled«. Kun koordinater i den viste linje med tal tæller (DAA 1939 har ingen); uenige tal giver null.
+// `linje` er den kanoniske linjenøgle (som topbjælken og linjechippen bruger); koordinaten bærer udgave + trykt kode og
+// oversættes via `kildeKode` (Lineage.kildeKode). Uden afbildning sammenlignes den trykte kode direkte (ældre data).
 export function slaegtledTekst(
-  coords: readonly Pick<GenCoord, 'linje' | 'lokal' | 'gennem'>[] | undefined,
+  coords: readonly Pick<GenCoord, 'sourceId' | 'linje' | 'lokal' | 'gennem'>[] | undefined,
   linje: string | null,
+  kildeKode?: Record<string, string>,
 ): string | null {
-  const iLinjen = (coords ?? []).filter((c) => c.linje === linje && c.lokal != null);
+  const linjeAf = (c: Pick<GenCoord, 'sourceId' | 'linje'>) => kildeKode?.[`${c.sourceId}:${c.linje}`] ?? c.linje;
+  const iLinjen = (coords ?? []).filter((c) => linje != null && linjeAf(c) === linje && c.lokal != null);
   const forste = iLinjen[0];
   if (!forste || iLinjen.some((c) => c.lokal !== forste.lokal || (c.gennem ?? null) !== (forste.gennem ?? null))) return null;
   return forste.gennem != null && forste.gennem !== forste.lokal
