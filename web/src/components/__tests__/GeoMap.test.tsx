@@ -291,8 +291,22 @@ describe('GeoMap (kort spor 4)', () => {
 
   it('klik på en klynge zoomer i stedet for at åbne boksen', async () => {
     const { udloes, onVaelgPerson } = await monter([SIKKER]);
+    const expansionsZoom = vi.fn(() => Promise.resolve(9));
+    vi.spyOn(mapProto, 'getSource').mockReturnValue({ setData: () => {}, getClusterExpansionZoom: expansionsZoom });
+    const easeTo = vi.spyOn(mapProto, 'easeTo');
     act(() => udloes('click', 'kort-klynger', { features: [{ properties: { cluster_id: 7 }, geometry: { type: 'Point', coordinates: [10.1, 56.1] } }] }));
+    await act(async () => { await Promise.resolve(); });
+    expect(expansionsZoom).toHaveBeenCalledWith(7);
+    expect(easeTo).toHaveBeenCalledWith({ center: [10.1, 56.1], zoom: 9 });
     expect(onVaelgPerson).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('boksen lukker, når kortet begynder at flytte sig (movestart)', async () => {
+    const { udloes, udloesKort } = await monter([SIKKER, SIKKER_DOED]);
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    act(() => udloesKort('movestart'));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
