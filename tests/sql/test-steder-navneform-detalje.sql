@@ -90,6 +90,18 @@ BEGIN
   END IF;
   EXECUTE v_enhed;
 
+  -- Fejlen ruller DROP FUNCTION tilbage, før den samme enhed køres igen.
+  BEGIN
+    DROP FUNCTION public.red_ret_navneform_detalje(bigint,text);
+    EXECUTE v_enhed;
+    RAISE EXCEPTION 'FEJL: steder-navneform godtog en manglende RPC';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM IS DISTINCT FROM 'VERIFY_FAILED: steder-navneform — public.red_ret_navneform_detalje(bigint,text) mangler' THEN
+      RAISE;
+    END IF;
+  END;
+  EXECUTE v_enhed;
+
   -- Sæt triggeren tilbage før verify, så enheden skal opdage datafejlen. Den forventede fejl ruller rækken tilbage.
   BEGIN
     ALTER TABLE public.place_navneform DISABLE TRIGGER trg_place_navneform_detalje;

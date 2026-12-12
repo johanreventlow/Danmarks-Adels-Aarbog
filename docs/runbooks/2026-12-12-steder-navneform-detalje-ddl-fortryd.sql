@@ -8,10 +8,9 @@ SET LOCAL statement_timeout = '30s';
 SET LOCAL search_path TO public;
 
 -- Fortryd/slet og strukturlås i fælles rækkefølge før tabellåsene, som også spærrer direkte skrivninger.
-SELECT pg_advisory_xact_lock(hashtextextended('daa-fortryd-slet',0));
-SELECT pg_advisory_xact_lock(hashtextextended('daa-steder-struktur',0));
-LOCK TABLE public.place_navneform IN ACCESS EXCLUSIVE MODE;
-LOCK TABLE public.change_event IN SHARE ROW EXCLUSIVE MODE;
+SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('daa-fortryd-slet', 0));
+SELECT private.steder_struktur_laas();
+LOCK TABLE public.place_navneform, public.change_event IN SHARE ROW EXCLUSIVE MODE NOWAIT;
 
 DO $fortryd_detalje_vagt$
 BEGIN
@@ -33,6 +32,8 @@ BEGIN
   END IF;
 END
 $fortryd_detalje_vagt$;
+
+LOCK TABLE public.place_navneform IN ACCESS EXCLUSIVE MODE NOWAIT;
 
 CREATE OR REPLACE FUNCTION private.validate_place_navneform_detalje()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $place_navneform_detalje$

@@ -15517,6 +15517,7 @@ DO $verify_steder_navneform$
 DECLARE
   v_rel regclass;
   v_navn text;
+  v_signatur text;
   f regprocedure;
   v_skjulte_fakta bigint[];
   v_skjulte_former bigint[];
@@ -15705,14 +15706,15 @@ BEGIN
     RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — red_sted_navneformer skal kun kunne kaldes af authenticated';
   END IF;
 
-  -- Skrivere (Task 4-6): red_ret_sted, red_opret_sted, red_sammenlaeg_sted og red_flyt_fakta_sted findes som SECURITY DEFINER med
-  -- search_path=public og kan kun kaldes af authenticated (strukturlåsen dækkes af lås-kontrollen nedenfor).
-  FOREACH f IN ARRAY ARRAY[to_regprocedure('public.red_ret_sted(bigint,text,text,bigint)'),
-                           to_regprocedure('public.red_opret_sted(text,text,bigint)'),
-                           to_regprocedure('public.red_sammenlaeg_sted(bigint,bigint,text,boolean)'),
-                           to_regprocedure('public.red_flyt_fakta_sted(bigint[],bigint,text,text)')] LOOP
+  -- Stedwriterne er SECURITY DEFINER med search_path=public og kun authenticated har klient-EXECUTE.
+  FOREACH v_signatur IN ARRAY ARRAY['public.red_ret_sted(bigint,text,text,bigint)',
+                                    'public.red_opret_sted(text,text,bigint)',
+                                    'public.red_sammenlaeg_sted(bigint,bigint,text,boolean)',
+                                    'public.red_flyt_fakta_sted(bigint[],bigint,text,text)',
+                                    'public.red_ret_navneform_detalje(bigint,text)'] LOOP
+    f := to_regprocedure(v_signatur);
     IF f IS NULL THEN
-      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — red_ret_sted(bigint,text,text,bigint), red_opret_sted(text,text,bigint) eller red_sammenlaeg_sted(bigint,bigint,text,boolean) eller red_flyt_fakta_sted(bigint[],bigint,text,text) mangler';
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % mangler', v_signatur;
     END IF;
     IF NOT (SELECT p.prosecdef AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=public'] FROM pg_proc p WHERE p.oid = f) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skal være SECURITY DEFINER og have search_path=public', f;
@@ -15754,7 +15756,7 @@ BEGIN
     END IF;
   END LOOP;
   -- Strukturlåsen (Task 3): de to låsefunktioner findes, er private uden klient-EXECUTE; hver funktion i public/private,
-  -- der skriver place med statisk tekst eller kalder hjælperne saet_stedkoordinat/opret_godssted, tager strukturlåsen
+  -- der skriver place eller place_navneform med statisk tekst eller kalder saet_stedkoordinat/opret_godssted, tager strukturlåsen
   -- (steder_struktur_laas()) eller er en hjælper med assert (assert_steder_struktur()). red_fortryd_change_set skriver
   -- place dynamisk via versionsregisteret (regexen ser det ikke) og er derfor altid kandidat: den skal tage låsen (Task 7).
   FOREACH f IN ARRAY ARRAY[to_regprocedure('private.steder_struktur_laas()'), to_regprocedure('private.assert_steder_struktur()')] LOOP
@@ -15771,12 +15773,12 @@ BEGIN
   SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text) INTO v_navn
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname IN ('public', 'private')
-     AND (p.prosrc ~* '(insert\s+into|update|delete\s+from)\s+(public\.)?place\M'
+     AND (p.prosrc ~* '(insert\s+into|update|delete\s+from)\s+(public\.)?place(_navneform)?\M'
           OR p.prosrc ~* '(saet_stedkoordinat|opret_godssted)\s*\('
           OR (n.nspname = 'public' AND p.proname = 'red_fortryd_change_set'))
      AND p.prosrc !~ '(steder_struktur_laas|assert_steder_struktur)\(\)';
   IF v_navn IS NOT NULL THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skriver place eller kalder hjælperne uden strukturlåsen (steder_struktur_laas() ved indgangen eller assert_steder_struktur() i en hjælper)', v_navn;
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-navneform — % skriver place eller place_navneform eller kalder hjælperne uden strukturlåsen (steder_struktur_laas() ved indgangen eller assert_steder_struktur() i en hjælper)', v_navn;
   END IF;
 
   RAISE NOTICE 'OK: steder-navneform — navneformer og koblinger: nøgler, entydighedsindeks, kolonne-grants og læsepolitikker, view fact_steddetalje, red_sted_navneformer, regel og udskudt invariant, versionering, 7b-klasse og -fangst, private funktioner, strukturlåsen';

@@ -9,6 +9,7 @@ fail() { echo "STEDER_NAVNEFORM_DETALJE_UPGRADE_FAIL: $1" >&2; exit 1; }
 BLOK=steder-navneform-detalje
 ENHED=steder-navneform
 FRA="-- BEGIN $BLOK"; TIL="-- END $BLOK"
+LAASE=docs/runbooks/2026-12-12-steder-navneform-detalje-laase.sql
 FOER=docs/runbooks/2026-12-12-steder-navneform-detalje-foer.sql
 FORTRYD=docs/runbooks/2026-12-12-steder-navneform-detalje-ddl-fortryd.sql
 tmp=$(mktemp -d)
@@ -83,7 +84,7 @@ base=${2:?base-commit}
 [[ "$name" =~ ^[a-z][a-z0-9_]*$ && ${#name} -le 61 ]] || fail "ugyldigt databasepræfiks: $name"
 [ "$base" = 7e712234 ] || fail "fase 3-basen skal være 7e712234"
 dbf="${name}_f"; dbb="${name}_b"; dbp="${name}_p"; dbu="${name}_u"
-dbh="${name}_h"; dbv="${name}_v"; dbr="${name}_r"
+dbh="${name}_h"; dbv="${name}_v"; dbr="${name}_r"; dbs="${name}_s"
 
 . tests/sql/import-kontrol/lokal-forbindelse.sh
 lokal_miljoe
@@ -103,7 +104,7 @@ awk -v fra="$fra" -v til="$til" '$0==fra {p=1} p{print} $0==til {p=0}' db-verify
 p() { psql -X -v ON_ERROR_STOP=1 -d "$1" "${@:2}"; }
 q() { p "$1" -q "${@:2}" >/dev/null; }
 a() { p "$1" -Atq -c "$2"; }
-deploy() { q "$1" -1 -f "$tmp/deploy.sql"; }
+deploy() { psql -X -1 -v ON_ERROR_STOP=1 -d "$1" "${@:2}" -f "$LAASE" -f "$FOER" -f "$tmp/deploy.sql"; }
 kat() { p "$1" -Atq -f tests/sql/inspect-catalog-parity.sql > "$2"; }
 unit() {
   local out
@@ -165,6 +166,7 @@ efterbillede="SELECT e.efter FROM public.change_event e
 
 createdb --template="$dbp" "$dbu"
 createdb --template="$dbp" "$dbh"
+createdb --template="$dbp" "$dbs"
 roed='VERIFY_FAILED: steder-navneform — detalje_redaktion skal være boolean NOT NULL DEFAULT false'
 afvis "$roed" p "$dbp" -f "$tmp/v-unit.sql"
 
@@ -212,12 +214,31 @@ END
 $fixture_7b$;
 SQL
 afvis 'STEDER_NAVNEFORM_DETALJE_7B_HASH: 1 gemte efterhashes for eksisterende navneformer' \
-  p "$dbh" -1 -f "$FOER" -f "$tmp/deploy.sql"
+  deploy "$dbh"
 kat "$dbh" "$tmp/kat-hash-afvist.txt"
 cmp -s "$tmp/kat-base.txt" "$tmp/kat-hash-afvist.txt" || fail "7b-nulvagten standsede ikke før DDL"
 echo "OK 2a–c fase 3-katalog, verify rød og 7b-nulvagt med 0 og 1 efterhash"
 
-# 2d) Nutidens blok alene, dernæst én genkørsel.
+# 2d) Én ugyldig før-side uden markørnøgle. Den nuværende bogdetalje er stadig gyldig.
+q "$dbs" -1 -f - <<'SQL'
+INSERT INTO public.change_set(id, operation, summary) VALUES (-9510, 'steder', 'Syntetisk ugyldigt før-snapshot');
+INSERT INTO public.change_event(id, change_set_id, seq, tabel, row_pk, op, foer, efter)
+SELECT -9510, -9510, 1, 'place_navneform', jsonb_build_object('id', n.id), 'UPDATE',
+       to_jsonb(n) || '{"detalje":"søndre sidegang"}'::jsonb, to_jsonb(n)
+  FROM public.place_navneform n WHERE n.id = -9510;
+SQL
+[ "$(a "$dbs" "SELECT ($efterbillede) = to_jsonb(n) FROM public.place_navneform n WHERE n.id = -9510")" = t ] \
+  || fail "snapshotprøven skal have den gyldige fase 3-række"
+afvis '55000: STEDER_NAVNEFORM_DETALJE_FOER_SNAPSHOT: foer_ugyldige_detaljer=1, efter_ugyldige_detaljer=0' \
+  deploy "$dbs" -v VERBOSITY=verbose
+[ "$(a "$dbs" "SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.place_navneform'::regclass
+                 AND attname = 'detalje_redaktion' AND NOT attisdropped")" = 0 ] \
+  || fail "snapshotvagten standsede ikke før DDL"
+kat "$dbs" "$tmp/kat-snapshot-afvist.txt"
+cmp -s "$tmp/kat-base.txt" "$tmp/kat-snapshot-afvist.txt" || fail "snapshotvagten ændrede fase 3-kataloget"
+echo "OK 2d ugyldigt før-snapshot afviser deploy med 55000 og bevarer fase 3-kataloget"
+
+# 2e) Nutidens blok alene, dernæst én genkørsel.
 deploy "$dbp"
 unit "$dbp"
 kat "$dbp" "$tmp/kat-efter.txt"
@@ -229,7 +250,7 @@ unit "$dbp"
 kat "$dbp" "$tmp/kat-efter2.txt"
 cmp -s "$tmp/kat-efter.txt" "$tmp/kat-efter2.txt" || fail "anden blokinstallation ændrede kataloget"
 
-# 2e) Samme fase 3-kvittering på to baser. Første fortrydelse genskaber den umarkerede form.
+# 2f) Samme fase 3-kvittering på to baser. Første fortrydelse genskaber den umarkerede form.
 fortryd_merge="SELECT public.red_fortryd_change_set($kvittering, false)"
 q "$dbp" -1 -c "$jwt" -c "$rolle" -c "$fortryd_merge"
 [ "$(a "$dbp" "SELECT place_id = -9510 AND detalje = 'Kirke' AND NOT detalje_redaktion
@@ -240,6 +261,7 @@ q "$dbp" -1 -c "$jwt" -c "$rolle" -c "$fortryd_merge"
 deploy "$dbu"
 q "$dbu" -1 -c "$jwt" -c "$rolle" -c "SELECT public.red_ret_navneform_detalje(-9510, 'nordre våbenhus')"
 q "$dbu" -1 -c "$jwt" -c "$rolle" -c "SELECT public.red_ret_navneform_detalje(-9510, 'Kirke')"
+q "$dbu" -f "$FOER" # Begge snapshotsider med markeret fri tekst accepteres.
 [ "$(a "$dbu" "SELECT ($efterbillede) || '{\"detalje_redaktion\":true}'::jsonb = to_jsonb(n)
                   FROM public.place_navneform n WHERE n.id = -9510")" = t ] || fail "rettelserne ændrede andet end markøren"
 afvis 'FEJL: nyere ændring rører place_navneform/{"id": -9510} — afvist (brug force)' \
@@ -248,7 +270,7 @@ afvis 'FEJL: nyere ændring rører place_navneform/{"id": -9510} — afvist (bru
   || fail "den afviste fortrydelse registrerede en kvittering"
 [ "$(a "$dbu" "SELECT ($efterbillede) || '{\"detalje_redaktion\":true}'::jsonb = to_jsonb(n)
                   FROM public.place_navneform n WHERE n.id = -9510")" = t ] || fail "den afviste fortrydelse ændrede formen"
-echo "OK 2d–e enkeltblok to gange og fase 3-kvittering med og uden senere rettelse"
+echo "OK 2e–f enkeltblok to gange og fase 3-kvittering med og uden senere rettelse"
 
 # 3) Hel genkørsel to gange. Efter første kørsel lægges fri tekst og en fjernet detalje ind.
 q "$dbp" -f db-migrations.sql
@@ -352,5 +374,5 @@ kat "$dbr" "$tmp/kat-geninstalleret.txt"
 bash tests/sql/check-catalog-parity.sh "$tmp/kat-fresh.txt" "$tmp/kat-geninstalleret.txt"
 echo "OK 5 afvisninger uden ændringer, DDL-fortryd til fase 3 og geninstallation"
 
-for d in "$dbf" "$dbb" "$dbp" "$dbu" "$dbh" "$dbv" "$dbr"; do dropdb "$d"; done
+for d in "$dbf" "$dbb" "$dbp" "$dbu" "$dbh" "$dbv" "$dbr" "$dbs"; do dropdb "$d"; done
 echo "OK test-steder-navneform-detalje-upgrade"
