@@ -10,28 +10,33 @@ Ingen af dem har i dag en skærm. Grundlag: [fase 3-designet](2026-12-10-steder-
 Stedlisten har stadig dubletter og skæve navne efter importen (fx »koret i Slesvig Domkirke« ved siden af »Slesvig
 Domkirke«). Fase 4 ryddede de 328 afgørelser i én kørsel, men redaktøren kan ikke selv rette det næste fund uden et
 script. To par fra fase 4 står forskelligt i prod (»Kor«/»koret« og »… gravsted«/»Det … gravsted«) og skal ensrettes
-med »Ret detalje«. Målet er, at redaktøren kan gøre alt dette fra Redaktion → Steder, med fortryd i Historik.
+med »Ret detalje«. Målet er, at redaktøren kan gøre alt dette fra Redaktion → Steder.
 
 ## Mål
 
 - Redaktøren kan omdøbe et sted (og ændre type og forælder), oprette et nyt sted, lægge to steder sammen, flytte udvalgte
   fakta til et andet sted og rette eller fjerne en navneforms detalje.
-- Hver handling viser, hvad der sker, før den skrives, og kan fortrydes i stedets Historik (writerne laver ét
-  ændringssæt).
+- Hver handling viser, hvad der sker, før den skrives.
+- Ret navn, sammenlægning, flytning og detalje kan fortrydes i Historik: ret navn og detalje i stedets egen Historik,
+  sammenlægning og flytning i **målets** Historik (writerne skriver ændringssættet på målet). Oprettelse: se Kendte rester.
 - Placeringsskærmen (koordinat, kort, »Brugt af«) virker som i dag.
 
 ## Ikke-mål
 
 - Redigering i mobilappen (#664). Mobilen læser allerede detaljen i Livsrejse og på kortet.
-- At tilføje en detalje til en navneform uden detalje, og en detalje pr. faktum (projektejerens valg 12/12).
-- Ændringer i databasen. Alt sker gennem de eksisterende writere.
+- At tilføje en detalje til en navneform uden detalje på Ret-skærmen, og en detalje pr. faktum (projektejerens valg
+  12/12). Fase 3-writernes egen regel, hvor en sammenlægning eller flytning udfylder en tom, ikke-delt form, er uændret.
+- Ændringer i databasen. Alt sker gennem de eksisterende writere og læsninger.
 - Sted i faktumlinjen på personsiden (#687).
 
 ## Anti-mål
 
 - En detalje skrives aldrig ved en persons faktum, og skærmen må ikke få redaktøren til at skrive noget om en person i
-  den: detaljen er offentlig stedtekst for alle begivenheder på navneformen.
+  den: detaljen er offentlig stedtekst for alle begivenheder på navneformen. Hvert felt, hvor en detalje eller
+  navneform skrives, siger det.
 - En sammenlægning må ikke ske ved et fejlklik eller i den forkerte retning.
+- En flytning må ikke fjerne eller ændre den præcisering, læseren ser (fx »Kor«), uden at redaktøren har set det før
+  skrivning.
 - »Flyt til samme sted med tom detalje« må ikke tilbydes som en måde at fjerne en detalje på (writeren svarer OK uden at
   ændre noget).
 
@@ -47,7 +52,7 @@ Overvejet:
   sammenlægning og flytning får plads til forklaring og en bekræftelse, før noget skrives.
 
 ```
-[+ Nyt sted]                        │ Slesvig Domkirke
+[+ Nyt sted]                        │ Slesvig Domkirke  · #19
 [filtre] [søg]                      │ Kirke · under Slesvig
 liste …                             │ [Ret navn…] [Læg sammen…]
                                     │ [søg på kortet] [koordinat] (præcis/omtrentlig) [Gem]   (som i dag)
@@ -59,44 +64,82 @@ liste …                             │ [Ret navn…] [Læg sammen…]
 
 ## Skærmens dele
 
-### DAA-stedvælger (ny, genbruges af alle dialoger)
+### Stedregister og DAA-stedvælger (ny, genbruges af alle dialoger)
 
-Målvælgeren søger i DAA's egen stedliste (`red_kortredaktoer_liste`, som siden allerede har i hukommelsen), ikke i
-OpenStreetMap: `StedSoeg.tsx` søger i OSM og bruges kun til at finde et punkt på kortet (rettelse af fase 3-designet,
-som pegede på `StedSoeg` som målvælger). Søgning på navn uden hensyn til store/små bogstaver og accenter; hvert hit
-viser »navn · type · forælder«. Vælgeren kan udelukke id'er (det valgte sted selv) og steder af typen
-`relativ_henvisning` (writerne afviser dem som mål: `PLACE_RELATIV`).
+Dialogerne bruger et stedregister fra hele stedtabellen: `supabase.from('place').select('id,navn,type,parent_id,lat,
+wikidata_qid')` (tabellen er allerede på paritetslisten og læses i `model.ts`). Arbejdslisten `red_kortredaktoer_liste`
+bliver ved med at styre listen til venstre og placeringsfiltrene, men den udelader `land` og `region`, så den kan ikke
+være register for forældre og mål.
+
+Målvælgeren søger i registret, ikke i OpenStreetMap: `StedSoeg.tsx` søger i OSM og bruges kun til at finde et punkt på
+kortet (rettelse af fase 3-designet, som pegede på `StedSoeg` som målvælger). Søgning på navn uden hensyn til
+store/små bogstaver og accenter; hvert hit viser »navn · type · forælder · #id« (steder kan have samme navn, fx to
+»Sandby Sogn«). Vælgeren kan udelukke id'er (det valgte sted selv) og steder af typen `relativ_henvisning` (writerne
+afviser dem som mål: `PLACE_RELATIV`). Et sted uden navn vises som »Uden navn · #id«.
 
 ### Nyt sted
 
 Knappen **[+ Nyt sted]** over listen åbner en dialog med Navn, Type (ordlisten `place_type` fra `vocab`, uden
-`relativ_henvisning`) og Forælder (DAA-stedvælger, valgfri). `red_opret_sted` svarer `{id, ny}`: ved `ny: false` fandtes
-stedet allerede, og skærmen siger det og vælger det i listen. Efter oprettelse vælges det nye sted (det mangler et punkt
-og står derfor i filteret »Mangler på kortet«).
+`relativ_henvisning`) og Forælder (stedvælgeren, valgfri). Under navnefeltet: »Stedets navn er offentligt.«
+`red_opret_sted` svarer `{id, ny}`: ved `ny: false` fandtes stedet allerede, og skærmen siger det og vælger det. Efter
+gem nulstilles filtre, søgning og »Kun mistænkelige navne«, og det returnerede id vælges. Er typen `land` eller
+`region`, står det ikke i arbejdslisten; skærmen siger »Gemt (#id). Lande og regioner står ikke i arbejdslisten.«
 
 ### Ret navn…
 
-Dialog med Navn, Type og Forælder, forudfyldt. Tekst: »Det gamle navn gemmes som navneform.« Kalder `red_ret_sted`.
-Ingen ændring giver intet ændringssæt; skærmen siger »Intet at ændre«. `PLACE_DUBLET` (et andet sted har samme navn,
-type og forælder; dets id står i fejlens DETAIL) vises som en sætning med en knap »Læg sammen med det i stedet«, der
-åbner sammenlægningsdialogen med det sted som mål.
+Dialog med Navn, Type og Forælder, forudfyldt fra registret med de **nuværende rå værdier** (også en tom type og en
+forælder af typen region). `red_ret_sted` overskriver navn, type og forælder på én gang, så dialogen sender altid alle
+tre: uændrede felter sendes med deres nuværende værdi, en ryddet forælder som eksplicit `null`. Typefeltet viser den
+nuværende værdi, også når den ikke er på listen over valgbare typer.
+
+Tekst: »Det gamle navn gemmes som navneform, når stedet havde et navn, og navnet ændres mere end i stavemåde.« Gem er
+slået fra, når navn (sammenlignet trimmet), type og forælder er uændrede. Et sted uden navn får et tomt navnefelt.
+
+`PLACE_DUBLET` (et andet sted har samme navn, type og forælder; dets id står i fejlens DETAIL som `place_id=<id>`) vises
+som en sætning med en knap »Læg sammen med det i stedet«, der åbner sammenlægningsdialogen med det sted som mål. Uden
+et id i DETAIL vises kun sætningen.
 
 ### Læg sammen…
 
-Bred dialog. Overskrift: »Læg ›[valgt sted]‹ sammen med …«. Målet vælges med DAA-stedvælgeren. Når målet er valgt:
+Bred dialog. Overskrift: »Læg ›[valgt sted]‹ sammen med …«. Målet vælges med stedvælgeren. Når målet er valgt:
 
-- En linje, der gør retningen tydelig: »›[valgt]‹ forsvinder. Dets fakta, godser, underordnede steder og navneformer
-  flyttes til ›[mål]‹.« og en knap **Byt om**.
+- Begge steder vises som »navn · type · forælder · #id · punkt ja/nej · Wikidata-ID«, og en linje gør retningen
+  tydelig: »›[valgt]‹ (#id) forsvinder. Dets fakta, godser, underordnede steder og navneformer flyttes til ›[mål]‹
+  (#id).« Har begge et punkt, vises afstanden og »Målets punkt beholdes«. Knap **Byt om**.
 - Begge steders »Brugt af« side om side (samme komponent som i ruden, uden afkrydsning).
-- Feltet **»Detalje (vises på personen)«**, forudfyldt med den del af det forsvindende steds navn, der ikke er målets
-  navn: »koret i Slesvig Domkirke« + mål »Slesvig Domkirke« → »koret«. Indeholder navnet ikke målets navn, står feltet
-  tomt. Hjælpetekst: »Detaljen beskriver stedet, ikke personen. Den vises ved alle begivenheder, der flyttes.«
-- Afkrydsning **»Det gamle navn kan søges frem«** (`p_opslag`, standard til).
-- Tekst: »Bogens ordlyd bevares, og sammenlægningen kan fortrydes i Historik.«
-- Knappen **Læg sammen** (bekræftelse sker ved selve knappen i dialogen; ingen ekstra ja/nej-boks).
+- Feltet **»Detalje (vises ved begivenheden i Livsrejse og på kortet)«**, forudfyldt efter reglen nedenfor. Hjælpetekst:
+  »Detaljen beskriver stedet, ikke personen, og er offentlig stedtekst. Den vises ved de flyttede begivenheder, der ikke
+  allerede har deres egen navneform.« Har målet allerede en navneform med samme tekst som det forsvindende steds navn,
+  vises dens detalje: »Målet har allerede navneformen med detaljen ›…‹«.
+- Afkrydsning **»Importen må genkende det gamle navn som dette sted«** (`p_opslag`, standard til). Tekst: »Har
+  redaktionen tidligere slået det fra, slås det ikke til igen her.«
+- Tekst: »Bogens ordlyd bevares, og sammenlægningen kan fortrydes i ›[mål]‹s Historik.«
+- Knappen **Læg sammen**. Den udløses kun ved klik: dialogen er ikke en formular, der sendes med Enter.
 
-Efter sammenlægningen vælges målet i listen, og svaret vises kort: »Flyttet: N fakta, N godser, N underordnede steder«
-og, hvis begge havde et punkt, »Målets punkt er beholdt; afstanden var X km«.
+**Byt om** bytter de to steder, genberegner forslaget til detalje og nulstiller feltet.
+
+**Før skrivning tjekker dialogen punkt og Wikidata-ID** (begge ligger i registret), med hver sin besked i stedet for
+writerens fælles `PLACE_PLACER_MAAL_FOERST`:
+- Det forsvindende sted har et punkt, målet mangler: »Placér ›[mål]‹ først; ellers går punktet tabt.« Knappen er slået
+  fra.
+- Det forsvindende sted har et Wikidata-ID, målet mangler: »›[valgt]‹ har Wikidata-ID X, som ›[mål]‹ mangler. Byt om,
+  hvis ›[valgt]‹ er det rigtige sted, eller fjern dets ID under placering, hvis det er forkert.« Knappen er slået fra.
+- Forskellige Wikidata-ID'er: »De to steder har forskellige Wikidata-ID'er. Afklar, hvilket der er rigtigt.« Knappen er
+  slået fra.
+
+**Slået fra helt:** er et af de to steder låst af en 7b-import (`laast_7b` fra arbejdslisten; også efter Byt om), eller
+er det valgte sted en `relativ_henvisning` (»Afklares med ›Flyt valgte til…‹«). Er det forsvindende sted uden navn, er
+detaljefeltet slået fra (writeren kræver et navn at hænge detaljen på).
+
+Efter sammenlægningen nulstilles filtre og søgning, målet vælges, og svaret vises kort: »Flyttet: N fakta, N godser, N
+underordnede steder«, og »Importgenkendelse slået fra på eksisterende navneform«, når `opslag_aendret` er sand.
+
+**Regel for den forudfyldte detalje.** Forslaget er kun et forslag, som redaktøren altid kan rette. Det skal stå ordret
+i det forsvindende steds navn (writeren kræver det: `PLACE_DETALJE_UDENFOR_ORDLYD`), så det tages som et udsnit af
+navnet med navnets egne store/små bogstaver: målets navn fjernes, og ord som »i«, »på«, »ved« og et komma fjernes fra
+kanten. Kan forslaget ikke laves sikkert (målets navn står ikke i navnet), står feltet tomt. Eksempler: »koret i Slesvig
+Domkirke« + »Slesvig Domkirke« → »koret«; »Det Reventlowske gravsted på Selent Kirkegård« + »Selent Kirkegård« →
+»Det Reventlowske gravsted«.
 
 ### Navneformer (afsnit i ruden)
 
@@ -106,59 +149,89 @@ navneformer, og viser »Ingen navneformer« ellers.
 
 - **[Ret]** kun på en form med detalje: feltet bliver redigerbart med Gem/Annullér. Tekst over feltet: »Gælder alle N
   begivenheder med denne navneform. Detaljen er offentlig stedtekst — skriv aldrig noget om en person her.« Gem er
-  slået fra, når feltet er tomt eller uændret (en tom detalje er »Fjern«). Kalder `red_ret_navneform_detalje(id, tekst)`.
+  slået fra, når feltet er tomt eller uændret (sammenlignet trimmet; en tom detalje er »Fjern«). Kalder
+  `red_ret_navneform_detalje(id, tekst)`.
 - **[Fjern]** kun på en form med detalje: bekræftelse »Detaljen fjernes fra N begivenheder. Den kan ikke tilføjes igen
-  her, men fjernelsen kan fortrydes i Historik.« Kalder `red_ret_navneform_detalje(id, null)`.
+  her, men fjernelsen kan fortrydes i Historik.« Kalder `red_ret_navneform_detalje(id, null)` med eksplicit `null`.
 
 ### Brugt af (afkrydsning og flyt)
 
-»Brugt af« får en afkrydsning pr. faktum (ikke ved godser og børn) og **»Vælg alle viste«**. Når mindst ét er valgt,
-vises **[Flyt valgte til…]**, som åbner en dialog:
+»Brugt af« får en afkrydsning pr. faktum (ikke ved godser og børn) og **»Vælg alle viste (højst 200)«**, der vælger de
+første 200 og siger det (writeren tager højst 200 pr. kald: `PLACE_FOR_MANGE_FAKTA`). Når mindst ét er valgt, vises
+**[Flyt valgte til…]**, som åbner en dialog:
 
-- Mål med DAA-stedvælgeren (det valgte sted udelukket).
-- Feltet **»Navneform (bogens ordlyd)«**, forudfyldt med det nuværende steds navn, undtagen når stedet er en
-  `relativ_henvisning` (så er det tomt; writeren afviser en relativ ordlyd). Tomt felt = faktaene mister deres kobling
-  til en navneform på det gamle sted.
-- Feltet **»Detalje (vises på personen)«**, kun aktivt når navneformen er udfyldt (writeren kræver en form).
-- Tekst: »N begivenheder flyttes. Bogens ordlyd bevares, og flytningen kan fortrydes i Historik.«
+- Mål med stedvælgeren (det valgte sted udelukket).
+- Dialogen slår de valgte faktas nuværende detalje op i `fact_steddetalje` (redaktøren ser alle rækker; tabellen er
+  allerede på paritetslisten). **Har de valgte forskellige nuværende detaljer** (også nogle med og nogle uden), er
+  »Flyt« slået fra med teksten »Flyt begivenheder med forskellig præcisering hver for sig.«
+- Feltet **»Navneform (bogens ordlyd)«**, forudfyldt med det nuværende steds navn, undtagen når navnet er en relativ
+  ordlyd (klienten spejler `er_relativ_ordlyd` fra `schema.sql`; writeren afviser en relativ ordlyd uanset type) eller
+  stedet er uden navn — så står feltet tomt. Tekst: »Navneformen bruges af importen til at genkende stedet; skriv kun
+  bogens egen ordlyd, ikke prosa eller flere steder.«
+- Feltet **»Detalje (vises ved begivenheden i Livsrejse og på kortet)«**, kun aktivt når navneformen er udfyldt
+  (writeren kræver en form). Under feltet: »Detaljen er offentlig stedtekst — skriv aldrig noget om en person her.«
+- **Før/efter-linje** før skrivning: »I dag: ›Kor‹ → efter flytning: ›…‹ / ingen«. »Efter« tages fra målets eksisterende
+  navneform med samme normaliserede tekst (`red_sted_navneformer(mål)`), ellers fra detaljefeltet.
+- Er navneformfeltet tomt, og har de valgte en detalje i dag: advarslen »Præciseringen forsvinder fra N begivenheder.«
+- Tekst: »N begivenheder flyttes. Bogens ordlyd bevares, og flytningen kan fortrydes i ›[mål]‹s Historik.«
 
-Er »Brugt af« afkortet (»Viser de første N af M fakta«), kan kun de viste vælges; teksten siger det.
+Efter flytningen vises kvitteringen med knappen **»Vis ›[mål]‹«**. Er kildestedet slettet (svaret `slettet_relativt` er
+ikke tomt), vælges målet automatisk.
+
+Er »Brugt af« afkortet (»Viser de første 500 af M fakta«), kan kun de viste vælges; teksten siger det.
 
 ### Låste steder
 
 Et sted, som en 7b-import har skrevet med åbent fortrydelsesvindue (`laast_7b`), får knapperne slået fra med den
-eksisterende tekst »Låst: ny import kan stadig fortrydes«. En navneform kan være låst uden at stedet er det; skærmen
-viser så writerens `PLACE_7B_LAAST` som fejltekst.
+eksisterende tekst »Låst: ny import kan stadig fortrydes«. En navneform eller et faktum kan være låst, uden at stedet er
+det (`red_sted_navneformer` og `red_sted_brug` har ikke et låsefelt, og databasen ændres ikke); skærmen viser så
+writerens `PLACE_7B_LAAST` som fejltekst.
 
-## Skrivning og efter-gem
+## Skrivning, svar og genindlæsning
 
 - Nye `Change`-varianter i `web/src/data/redaktionWrite.ts`, efter mønstret for `placerSted`: `opretSted`, `retSted`,
-  `sammenlaegSted`, `flytFaktaSted`, `retNavneformDetalje`. De står i `KRAEVER_GYLDIGT_KALD` og i `IKKE_DEGRADERBAR`
-  (etiket »Stedredigering«): de kan aldrig blive et forslag. Siden kører dem gennem den eksisterende
-  `kor`/`submitChange`, så dry-run (»dette ville blive sendt«) og rolle virker som resten af Redaktion.
-- Efter et vellykket kald genindlæses stedlisten, navneformerne og »Brugt af«, og Historik får et nyt revisionsnummer
-  (som ved placering). Skrivninger sker én ad gangen (den eksisterende spærre).
-- Ny læseadapter `hentNavneformer(placeId)` i `web/src/data/kortredaktoer.ts`. `red_sted_navneformer` registreres i
-  paritetstesten som web-only med henvisning til #664; skrivene går gennem dispatcheren.
+  `sammenlaegSted`, `flytFaktaSted`, `retNavneformDetalje`. De står på alle dispatcherens lister for den slags kald
+  (typen, `KRAEVER_GYLDIGT_KALD`, `IKKE_DEGRADERBAR` med etiketten »Stedredigering«, og hvad planen ellers finder i
+  koden): de kan aldrig blive et forslag. Siden kører dem gennem den eksisterende `kor`/`submitChange`, så dry-run
+  (»dette ville blive sendt«) og rolle virker som resten af Redaktion.
+- **Struktureret fejl og svar til dialogen:** dispatcherens fejl får også `details` og `hint` med (fælles for alle
+  varianter; eksisterende fejlstier uændrede ud over de to ekstra felter). `kor` giver dialogen fejlen **før**
+  oversættelse (koden udledt af beskedens præfiks, fx `PLACE_DUBLET`, da `error.code` er SQLSTATE) og svaret
+  `res.result`.
+- **Svarfelter** (fra `schema.sql`, de samme i prod): `red_opret_sted` → `{id, ny}`; `red_ret_sted` → `{id,
+  gammel_navneform_id}`; `red_sammenlaeg_sted` → `{flyttet_fakta, flyttet_godser, flyttet_boern, …, koordinat:
+  {afstand_km} | null, opslag_aendret}`; `red_flyt_fakta_sted` → `{flyttet, navneform_id, slettet_relativt}`;
+  `red_ret_navneform_detalje` → `{id, place_id, detalje, detalje_redaktion, antal_fakta}`.
+- **Genindlæsning:** efter hver vellykket skrivning **og** hvert vellykket fortryd genindlæses arbejdslisten,
+  stedregistret, »Brugt af« og Navneformer — også når det valgte sted er det samme (i dag henter `StedBrug` kun ved skift
+  af sted-id, og fortryd genindlæser kun listen). Afkrydsningen i »Brugt af« nulstilles ved hver genindlæsning.
+  Skrivninger sker én ad gangen (den eksisterende spærre).
+- Ny læseadapter `hentNavneformer(placeId)` i `web/src/data/kortredaktoer.ts`. Paritetstesten skal kende de nye
+  databasekald: `red_sted_navneformer` og `.from('vocab')` registreres som web-only med henvisning til #664. Skrivene går
+  gennem dispatcherens dynamiske `rpc`, men deres argumentnøgler testes (også eksplicit `null` ved Fjern og ved ryddet
+  forælder).
+- Dialogerne bruger den eksisterende fokushåndtering `useModalFokus` (fokusfælde, Escape lukker) som
+  `OpretPersonDialog`, men uden at Enter sender i sammenlægning og flytning.
 
 ## Fejltekster
 
 Hver `PLACE_*`-kode fra writerne får en dansk sætning, der siger, hvad der skete, og hvad redaktøren kan gøre, uden
-koden. De vigtigste:
+koden. Har writeren en HINT (fx ved `PLACE_DETALJE_KONFLIKT`: »Fortryd detaljeændringen på navneform N…« eller »Ret
+detaljen på navneform N…«), vises den under sætningen i stedet for en fast anvisning. De vigtigste:
 
 | Kode | Tekst (retning) |
 |---|---|
 | `PLACE_DUBLET` | Der findes allerede et sted med samme navn, type og forælder. Læg dem sammen i stedet. |
-| `PLACE_DETALJE_KONFLIKT` | Målet har allerede en anden detalje for samme navneform. Ret den ene detalje først. |
-| `PLACE_PLACER_MAAL_FOERST` | Stedet, der forsvinder, har et punkt eller Wikidata-ID, som målet mangler. Placér målet først. |
-| `PLACE_QID_KONFLIKT` | De to steder har forskellige Wikidata-ID'er. Afklar, hvilket der er rigtigt, før de lægges sammen. |
-| `PLACE_HAR_HENVISNINGER` | Stedet bruges et sted, som sammenlægningen ikke kan flytte (fx et mærke). Listen står i fejlens detaljer. |
+| `PLACE_DETALJE_KONFLIKT` | De to navneformer har forskellige detaljer. (+ writerens HINT) |
+| `PLACE_PLACER_MAAL_FOERST` | Stedet, der forsvinder, har et punkt eller Wikidata-ID, som målet mangler. (Fanges normalt før skrivning.) |
+| `PLACE_QID_KONFLIKT` | De to steder har forskellige Wikidata-ID'er. Afklar, hvilket der er rigtigt. |
+| `PLACE_HAR_HENVISNINGER` | Stedet bruges et sted, som sammenlægningen ikke kan flytte (fx et mærke). (+ listen fra DETAIL) |
 | `PLACE_EFTERKOMMER` | Målet ligger under stedet, der skal forsvinde. Vælg et andet mål. |
 | `PLACE_SAMME` | Vælg et andet sted end det, der lægges sammen. |
 | `PLACE_TYPE_KONFLIKT` | Et sted med samme navn findes med en anden type. Vælg det, eller ret typen. |
 | `PLACE_DETALJE_INGEN` | Navneformen har ingen detalje at rette. |
 | `PLACE_DETALJE_FOR_LANG` | En detalje må højst have 200 tegn. |
-| `PLACE_7B_LAAST` | Stedet eller navneformen er skrevet af en import, der stadig kan fortrydes. Vent, til den er afsluttet. |
+| `PLACE_7B_LAAST` | Stedet, navneformen eller begivenheden er skrevet af en import, der stadig kan fortrydes. Fravælg den og prøv igen, eller vent. |
 
 Resten (`PLACE_NAVN_TOMT`, `PLACE_TYPE_UGYLDIG`, `PLACE_FORAELDER_UKENDT`, `PLACE_RELATIV`, `PLACE_PARENT_CYKEL`,
 `PLACE_FORAELDER_DYB`, `PLACE_FLERE_KANDIDATER`, `PLACE_DETALJE_UDEN_FORM`, `PLACE_UKENDT`, `PLACE_FOR_MANGE_FAKTA`,
@@ -166,49 +239,42 @@ Resten (`PLACE_NAVN_TOMT`, `PLACE_TYPE_UGYLDIG`, `PLACE_FORAELDER_UKENDT`, `PLAC
 `PLACE_DETALJE_TOM`, `PLACE_NAVNEFORM_LAAST`) får tilsvarende sætninger i planen. `ESTATE_*`-koderne fra triggerne
 dækkes allerede af den eksisterende regel.
 
+## Kendte rester (accepteret)
+
+- **Oprettelse kan ikke fortrydes fra Historik.** `red_opret_sted` giver ændringssættet intet subjekt, og databasen
+  ændres ikke. Et fejloprettet sted rettes med »Ret navn…« eller lægges sammen med det rigtige (det har intet punkt og
+  intet Wikidata-ID, så sammenlægningen spærres ikke).
+- **Samtidige sessioner.** Flytningen binder ikke den forventede kilde i databasen; skærmen nulstiller udvalget ved hver
+  genindlæsning, men to samtidige sessioner kan flytte et faktum videre fra et andet sted. Accepteret, så længe der er
+  én redaktør (jf. CLAUDE.md om redaktør nummer to).
+- **7b-lås og afkortning.** Ét 7b-låst faktum afviser hele flytningen (fejlen nævner det; fravælg det og prøv igen), og
+  fakta ud over de første 500 i »Brugt af« kan ikke nås fra skærmen.
+- **Navneform ved flytning bruges altid som opslagsnøgle** (`opslag = true` i writer-kontrakten). Skærmen beder derfor
+  om bogens egen ordlyd.
+
 ## Afgrænsning og levering
 
-- Kun web (`web/src/components/kortredaktoer/`, `web/src/data/`). Ingen DDL, intet prod-trin ud over Vercel (web går i
-  prod ca. 3 min efter merge).
+- Kun web (`web/src/components/kortredaktoer/`, `web/src/data/`, paritetstesten). Ingen DDL, intet prod-trin ud over
+  Vercel (web går i prod ca. 3 min efter merge).
 - PR'en får linjen »mobil: læsning følger med (Livsrejse og kort viser detaljen); redigering i #664«.
-- Tests (vitest) for hver dialog og afsnittet Navneformer: forudfyldt detalje, retning og Byt om, PLACE_DUBLET-knappen,
-  Ret/Fjern med N, tomt felt = Gem slået fra, flyt med og uden navneform, relativt kildested, låst sted, dry-run- og
-  live-sti for hver variant og fejltekster. e2e køres lokalt før merge efter CLAUDE.md, og resultatet skrives i PR'en.
+- Tests (vitest) for hver dialog og afsnittet Navneformer: forudfyldt detalje (begge eksempler og tomt felt), retning og
+  Byt om (genberegnet forslag), ingen Enter-submit, punkt/QID-tjek før skrivning, PLACE_DUBLET-knappen, Ret/Fjern med N,
+  tomt felt = Gem slået fra, Ret navn sender uændrede felter og bevarer rå type (også tom), relativt og navnløst sted,
+  flyt med og uden navneform, spærring ved blandede detaljer, før/efter-linjen, genindlæsning efter fortryd, låst sted,
+  dry-run- og live-sti for hver variant, argumentnøgler (også `null`) og fejltekster med HINT. e2e køres lokalt før
+  merge efter CLAUDE.md, og resultatet skrives i PR'en.
 
-## Afklaringer efter læsercheck (Claudes valg 13/12, ikke projektejerens)
+## Afklaringer (Claudes valg 13/12, ikke projektejerens)
 
-- **Fejlens DETAIL:** dispatcherens fejl får også `details` og `hint` med (fælles for alle varianter; eksisterende
-  fejlstier uændrede ud over de to ekstra felter). Knappen »Læg sammen med det i stedet« findes kun i »Ret navn…«, hvor
-  `PLACE_DUBLET` har `place_id=<id>` i DETAIL; uden et id vises kun sætningen. `PLACE_HAR_HENVISNINGER` viser DETAIL
-  under sætningen.
-- **Svarfelter** (fra `schema.sql`, de samme i prod): `red_opret_sted` → `{id, ny}`; `red_ret_sted` → `{id,
-  gammel_navneform_id}` (»Intet at ændre« afgøres ved, at dialogens værdier er lig de nuværende, så Gem er slået fra);
-  `red_sammenlaeg_sted` → `{flyttet_fakta, flyttet_godser, flyttet_boern, …, koordinat: {afstand_km} | null}`;
-  `red_flyt_fakta_sted` → `{flyttet, navneform_id, slettet_relativt}`; `red_ret_navneform_detalje` → `{id, place_id,
-  detalje, detalje_redaktion, antal_fakta}`.
-- **Forudfyldt detalje er kun et forslag**, som redaktøren altid kan rette. Den skal stå ordret i det forsvindende steds
-  navn (writeren kræver det: `PLACE_DETALJE_UDENFOR_ORDLYD`), så den tages som et udsnit af navnet med navnets egne
-  store/små bogstaver; ord som »i«, »på«, »ved« og et komma fjernes fra kanten mod målets navn. Kan forslaget ikke
-  laves sikkert, står feltet tomt (hellere tomt end forkert). »Det Reventlowske gravsted på Selent Kirkegård« + mål
-  »Selent Kirkegård« → »Det Reventlowske gravsted«.
-- **Låst navneform:** `red_sted_navneformer` har ikke et låsefelt, og databasen ændres ikke; [Ret]/[Fjern] er aktive på
-  ulåste steder, og en låst form giver writerens `PLACE_7B_LAAST` som fejltekst.
-- **Brugt af og flyt:** `red_sted_brug` viser højst 500 fakta, writeren flytter højst 200 pr. kald
-  (`PLACE_FOR_MANGE_FAKTA`). Valget begrænses til 200 med en tekst; efter en flytning genindlæses »Brugt af«, så resten
-  kan flyttes i næste omgang. Tilbagetrukne fakta kan vælges (de står stadig på stedet; flytningen retter kun stedet).
-- **Stedvælger og liste efter skrivning:** vælgeren bruger den liste, siden genindlæser efter hver skrivning. Er et af
-  de to steder i sammenlægningen låst, er »Læg sammen« slået fra (også efter »Byt om«). Når et sted vælges efter
-  oprettelse eller sammenlægning, nulstilles filter og søgning til »Alle«, så det er synligt i listen.
-- **Typer:** ordlisten `place_type` læses fra `vocab` (læsbar for redaktører); alle typer undtagen `relativ_henvisning`
-  kan vælges.
-- **Paritetstesten** gælder databasekald; skrivene går gennem dispatcherens dynamiske `rpc`, så kun læseren
-  `red_sted_navneformer` registreres. De nye varianter skal på de lister, dispatcheren selv har (typen, sættet
-  ~907, `IKKE_DEGRADERBAR` og etiketterne); planen finder dem i koden.
-- **Dialoger** bruger den eksisterende fokushåndtering `useModalFokus` (fokusfælde, Escape lukker) som
-  `OpretPersonDialog`.
+- Forudfyldt detalje er kun et forslag; hellere tomt end forkert.
+- Låste navneformer og fakta opdages først ved skrivning (ingen låsefelt i læserne, og databasen ændres ikke).
+- Flytning spærres ved blandede detaljer i udvalget i stedet for at lade redaktøren vælge én fælles præcisering: det
+  kan ikke fjerne synlig tekst ved en fejl, og hovedsagen (relative steder) rammes ikke, fordi relative steder ikke har
+  navneformer med detalje.
+- Alle typer undtagen `relativ_henvisning` kan vælges.
+- Efter oprettelse, sammenlægning og flytning nulstilles filtre og søgning, så det valgte sted er synligt.
 
 ## Overladt til den, der bygger
 
-Komponentopdeling og styling (følg de eksisterende i `kortredaktoer/`), præcis normalisering i DAA-stedvælgeren og i
-forudfyldningen af detaljen (præpositioner som »i«, »på«, »ved« fjernes fra kanten), og om dialogerne er en fælles
-dialogramme eller flere.
+Komponentopdeling og styling (følg de eksisterende i `kortredaktoer/`), præcis normalisering i stedvælgeren og i
+forslaget til detalje (inden for reglen ovenfor), og om dialogerne er en fælles dialogramme eller flere.
