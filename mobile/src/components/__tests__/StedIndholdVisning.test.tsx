@@ -1,11 +1,11 @@
-import { buildGeo, buildModel, lifeJourney, type AppPerson } from '@daa/core';
+import { buildGeo, buildModel, lifeJourney, samlKortSteder, type AppPerson, type GeoPoint } from '@daa/core';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 import PersonScreen from '../../app/person/[id]';
 import { useStore } from '../../store/useStore';
 import { buildAux } from '../../data/buildAux';
-import { grupperKortSteder, stedetsIndhold } from '../../data/kort';
-import { StedIndholdVisning } from '../kort/StedIndholdVisning';
+import { kortSteder, stedetsIndhold, type KortSted } from '../../data/kort';
+import { StedIndholdVisning, StedRaekke } from '../kort/StedIndholdVisning';
 
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
 jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({ id: '1' }), useRouter: () => ({ push: jest.fn() }) }));
@@ -20,6 +20,8 @@ jest.mock('../GeoMap', () => ({
 }));
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('../kort/KortArk', () => ({ arkKanRulle: () => true }));
+
+const grupperKortSteder = (points: GeoPoint[], _model?: unknown) => kortSteder(samlKortSteder(points), true);
 
 function kirkensData(laant: boolean) {
   const person: AppPerson = {
@@ -49,7 +51,7 @@ test.each([false, true])('viser alle tre begivenheders stednavne ved kirken, lå
   const indhold = stedetsIndhold(sted.noegle, journey, model, aux)!;
   const noop = () => {};
   render(<StedIndholdVisning sted={sted} indhold={indhold} hoejde="halv" andreSteder={[]}
-    laesIndhold={() => null} onPerson={noop} onGods={noop} onSted={noop} />);
+    onPerson={noop} onGods={noop} onSted={noop} />);
   expect(screen.getByText('døbt · Testrup Kirke (koret)')).toBeOnTheScreen();
   expect(screen.getByText('døbt · Testrup Kirke (Gravkapellet)')).toBeOnTheScreen();
   expect(screen.getByText('døbt')).toBeOnTheScreen();
@@ -76,7 +78,7 @@ test.each([false, true])('tryk i livsrejsen viser alle tre begivenheder, lånt k
   }
 });
 
-test.each([false, true])('tryk viser kun eget sted og kræver en detalje dér (%p)', async (kirkeHarDetalje) => {
+test.each([false, true])('tryk viser alle stedets begivenheder, også fra et andet placeId, og åbner når blot ét har detalje (%p)', async (kirkeHarDetalje) => {
   const { model, aux, geo, journey } = kirkensData(true);
   const kirke = { ...journey[0], detalje: kirkeHarDetalje ? 'koret' : ' ' };
   const sogn = {
@@ -89,14 +91,24 @@ test.each([false, true])('tryk viser kun eget sted og kræver en detalje dér (%
     render(<PersonScreen />);
     await act(async () => {});
     fireEvent.press(screen.getByRole('button', { name: 'Testrup Kirke' }));
-    if (kirkeHarDetalje) {
-      expect(alert).toHaveBeenCalledWith('Testrup Kirke', 'døbt · Testrup Kirke (koret)');
-    } else {
-      expect(alert).not.toHaveBeenCalled();
-    }
+    expect(alert).toHaveBeenCalledTimes(1);
+    const tekst = String(alert.mock.calls[0][1]);
+    expect(tekst).toContain('prøvehuset');
+    expect(tekst.includes('(koret)')).toBe(kirkeHarDetalje);
   } finally {
     cleanup();
     alert.mockRestore();
     useStore.setState(useStore.getInitialState(), true);
   }
+});
+
+test.each([
+  [3, 1, 'Sted · 3 personer · 1 gods'],
+  [0, 2, 'Sted · 2 godser'],
+  [1, 0, 'Sted · 1 person'],
+])('rækken viser personer %i og godser %i som %s', (personer, godser, tekst) => {
+  const sted = { noegle: 'k', navn: 'Prøveby', lat: 55, lon: 10, slags: 'sted', personer, godser } as KortSted;
+  render(<StedRaekke sted={sted} onTryk={() => {}} />);
+  expect(screen.getByText(tekst)).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: `Prøveby, ${tekst}` })).toBeOnTheScreen();
 });

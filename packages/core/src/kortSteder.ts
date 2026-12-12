@@ -212,3 +212,28 @@ export function samlKortSteder(
   const udenAar = udenAarIder.size;
   return { steder, graa: graaSteder, lagtal, udenAar };
 }
+
+export type SeglArtNavn = KortLag | 'samlet';
+export type KortStedEgenskaber = {
+  noegle: string; navn: string; antal: number; art: SeglArtNavn;
+  variant: 'fuld' | 'hul' | 'graa' | 'graa-hul'; graa: boolean; visTal: boolean;
+} & Record<`l_${KortLag}`, boolean>;
+
+/** Kortets feature-felter for et sted (seglets art og variant, lagflag, tal) — fælles for web og mobil. */
+export function kortStedEgenskaber(s: KortStedSamlet, graa: boolean, visTal: boolean): KortStedEgenskaber {
+  const hul = s.omtrentlig !== 'ingen';
+  return {
+    noegle: s.noegle,
+    navn: s.navn,
+    antal: s.antal,
+    art: s.lag.length > 1 ? 'samlet' : s.lag[0],
+    variant: graa ? (hul ? 'graa-hul' : 'graa') : hul ? 'hul' : 'fuld',
+    graa,
+    visTal,
+    l_foedsel: s.lag.includes('foedsel'),
+    l_vielse: s.lag.includes('vielse'),
+    l_doed: s.lag.includes('doed'),
+    l_begravelse: s.lag.includes('begravelse'),
+    l_gods: s.lag.includes('gods'),
+  };
+}

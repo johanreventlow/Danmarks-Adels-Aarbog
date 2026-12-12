@@ -1,7 +1,7 @@
-import { buildModel, type AppPerson, type GeoPoint, type Union } from '@daa/core';
+import { buildModel, samlKortSteder, type AppPerson, type GeoPoint, type Union } from '@daa/core';
 import { buildAux } from '../buildAux';
 import {
-  afstandTekst, grupperKortSteder, iNaerheden, kompas, stedetsIndhold, stederIUdsnit, stedsnoegle,
+  afstandTekst, iNaerheden, kompas, kortSteder, stedetsIndhold, stedetsIndholdFraPunkter, livsrejseBegivenheder, stederIUdsnit, stedsnoegle,
   type KortSted, type StedGruppe,
 } from '../kort';
 
@@ -26,7 +26,8 @@ const vielse = punkt({ kind: 'vielse', personId: null, unionId: 'f1', year: null
 const skjultPartner = modelMed([{ id: 'f1', p1: '1', p2: 'skjult', p2_name: 'Skjult Prøvesen', year: null }]);
 const tomAux = buildAux({ sources: [], relations: [], estates: [], orgs: [], media: [] });
 const kortsted = (lat: number, lon: number, antal = 1): KortSted => ({
-  noegle: stedsnoegle({ lat, lon }), lat, lon, navn: 'Prøveby', slags: 'sted', antal, omtrentlig: 'ingen', daempet: false,
+  noegle: stedsnoegle({ lat, lon }), lat, lon, navn: 'Prøveby', slags: 'sted', antal, personer: antal, godser: 0, omtrentlig: 'ingen', daempet: false,
+  egenskaber: {} as KortSted['egenskaber'],
 });
 
 describe('stedsnoegle', () => {
@@ -35,34 +36,61 @@ describe('stedsnoegle', () => {
   });
 });
 
-describe('grupperKortSteder', () => {
-  test('samler gods og fødsel med samme afrundede koordinat og bruger godsets navn', () => {
-    expect(grupperKortSteder([punkt({ lat: 55.000001 }), gods], model)).toEqual([{
-      noegle: '55.00000,10.00000', lat: 55, lon: 10, navn: 'Prøvegård', slags: 'gods', antal: 2, omtrentlig: 'ingen', daempet: false,
-    }]);
+const grupper = (points: GeoPoint[], periode?: { fra: number; til: number }) =>
+  kortSteder(samlKortSteder(points, { periode: periode ?? null }), true);
+
+describe('kortSteder', () => {
+  test('samler gods og fødsel på samme sted, tæller personer og godser og vælger godsets navn', () => {
+    const [sted] = grupper([punkt({ lat: 55.000001 }), gods]);
+    expect(sted).toMatchObject({
+      noegle: '55.00000,10.00000', lon: 10, navn: 'Prøvegård', slags: 'gods', antal: 2,
+      personer: 1, godser: 1, omtrentlig: 'ingen', daempet: false,
+    });
+    expect(sted.egenskaber).toMatchObject({ art: 'samlet', variant: 'fuld', visTal: true });
   });
 
-  test('vælger stedet med flest begivenheder, også når stedtypen er gods', () => {
-    const andet = punkt({ placeId: '11', navn: 'Prøvested', stedType: 'gods' });
-    expect(grupperKortSteder([punkt(), andet, { ...andet, kind: 'død' }], model)).toMatchObject([
-      { navn: 'Prøvested', slags: 'sted', antal: 1 },
-    ]);
+  test('samme person fra to udgaver på samme sted giver antal 1', () => {
+    const [sted] = grupper([punkt({ placeId: '10' }), punkt({ placeId: '11', navn: 'Andetby', year: 1701 })]);
+    expect(sted.antal).toBe(1);
+  });
+
+  test('en vielse giver to personer og ingen godser', () => {
+    const [sted] = grupper([punkt({ kind: 'vielse', personId: null, unionId: 'f1', partnere: ['1', '2'], year: null })]);
+    expect(sted).toMatchObject({ personer: 2, godser: 0, antal: 2 });
+  });
+
+  test('personer + godser er stedets antal', () => {
+    const [sted] = grupper([punkt(), punkt({ personId: '2' }), gods, { ...gods, estateId: '21' }]);
+    expect(sted.personer + sted.godser).toBe(sted.antal);
+    expect(sted).toMatchObject({ personer: 2, godser: 2, antal: 4 });
   });
 
   test('skelner mellem kun omtrentlige punkter og en blanding', () => {
     const kirke = punkt({ placeId: '11', navn: 'Prøvekirke', omtrentlig: true });
-    expect(grupperKortSteder([kirke], model)[0].omtrentlig).toBe('alle');
-    expect(grupperKortSteder([punkt(), kirke], model)[0].omtrentlig).toBe('nogle');
+    expect(grupper([kirke])[0].omtrentlig).toBe('alle');
+    expect(grupper([punkt({ personId: '2' }), kirke])[0].omtrentlig).toBe('nogle');
   });
 
-  test('tæller distinkte synlige personer og godser på tværs af punkter', () => {
-    const toPartnere = modelMed([{ id: 'f1', p1: '1', p2: '2', p2_name: null, year: null }]);
-    expect(grupperKortSteder([
-      punkt(), punkt({ kind: 'død' }), punkt({ personId: 'skjult' }), vielse,
-      gods, gods, { ...gods, estateId: '21' },
-    ], toPartnere)[0].antal).toBe(4);
-    expect(grupperKortSteder([vielse], skjultPartner)[0].antal).toBe(1);
-    expect(grupperKortSteder([vielse, punkt({ personId: 'skjult' })], model)).toEqual([]);
+  test('grå steder (uden for perioden, uden årstal) er dæmpede', () => {
+    const valgt = { fra: 1700, til: 1750 };
+    const udateret = punkt({ year: null });
+    expect(grupper([udateret], valgt)).toMatchObject([{ daempet: true }]);
+    expect(grupper([udateret], valgt)[0].egenskaber).toMatchObject({ graa: true, variant: 'graa' });
+    expect(grupper([punkt({ aar: [{ fra: 1710, til: 1712, omtrentlig: false, relationId: null }] })], valgt)[0].daempet).toBe(false);
+  });
+
+  test('fokus uden tal giver visTal false', () => {
+    expect(kortSteder(samlKortSteder([punkt()]), false)[0].egenskaber.visTal).toBe(false);
+  });
+});
+
+describe('stedetsIndholdFraPunkter med navn', () => {
+  test('navn er overskriften, og det andet navn står i ogsaa uden dublet', () => {
+    const hyppig = punkt({ placeId: '11', navn: 'Hyppigby' });
+    const punkter = [hyppig, { ...hyppig, personId: '2' }, punkt({ navn: 'Sjældenby' })];
+    const indhold = stedetsIndholdFraPunkter(punkter, model, tomAux, null, 'Sjældenby')!;
+    expect(indhold.overskrift).toBe('Sjældenby');
+    expect(indhold.ogsaa).toEqual(['Hyppigby']);
   });
 });
 
@@ -242,12 +270,6 @@ describe('stedetsIndhold', () => {
 const valgtPeriode = { fra: 1700, til: 1750 };
 const omtrentligPeriode = { fra: 1710, til: 1712, omtrentlig: true, relationId: null };
 
-test('et sted dæmpes kun når en periode er valgt og intet synligt punkt er inde', () => {
-  expect(grupperKortSteder([punkt()], model)[0].daempet).toBe(false);
-  expect(grupperKortSteder([punkt()], model, valgtPeriode)[0].daempet).toBe(true);
-  expect(grupperKortSteder([punkt(), punkt({ aar: [omtrentligPeriode] })], model, valgtPeriode)[0].daempet).toBe(false);
-});
-
 test('stedets etiketter følger begivenhedens spænd og ejerens relation', () => {
   const ejer = (relationId: string, periodeRaw: string) => ({ relationId, personId: '1', periodeRaw, period: periodeRaw, _y: 0 });
   const aux = { ...tomAux, ownersByEstate: { '20': [ejer('r1', '1710–1712'), ejer('r2', '†')] } };
@@ -324,4 +346,23 @@ test('samler ens linjer uden detalje fra forskellige steder på samme koordinat'
   const kirke = { ...foedsel, placeId: 'kirke', navn: 'Testrup Kirke', laantFra: foedsel.navn };
   const indhold = stedetsIndhold(stedsnoegle(foedsel), [foedsel, kirke], model, tomAux);
   expect(indhold?.begivenheder[0].begivenheder).toHaveLength(1);
+});
+
+describe('livsrejseBegivenheder (alerten ved tryk på livsrejsens segl)', () => {
+  const foedsel = punkt({ kind: 'fødsel', placeId: '10', navn: 'Testrup Kirke', laantFra: 'Testrup Sogn', omtrentlig: true });
+  const doed = punkt({ kind: 'død', placeId: '20', navn: 'Testrup Sogn', year: 1760, detalje: 'Gravkapellet' });
+
+  test('tryk på ét placeId viser begivenhederne fra alle placeId på samme koordinat', () => {
+    const begivenheder = livsrejseBegivenheder(foedsel, [foedsel, doed], '1', model, tomAux)!;
+    expect(begivenheder).toHaveLength(2);
+    expect(begivenheder.map((b) => b.sted.placeId).sort()).toEqual(['10', '20']);
+  });
+
+  test('alerten åbner, når kun det ikke-trykkede punkt har detalje', () => {
+    expect(livsrejseBegivenheder(foedsel, [foedsel, doed], '1', model, tomAux)).not.toBeNull();
+  });
+
+  test('ingen detalje nogen steder: ingen alert', () => {
+    expect(livsrejseBegivenheder(foedsel, [foedsel, { ...doed, detalje: null }], '1', model, tomAux)).toBeNull();
+  });
 });

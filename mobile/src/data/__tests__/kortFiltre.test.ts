@@ -29,14 +29,14 @@ const gods: GeoPoint = { ...foedselA, kind: 'estate', personId: null, estateId: 
 const vielse: GeoPoint = { ...foedselA, kind: 'vielse', personId: null, unionId: 'f1', year: null };
 const vielseMedSkjult: GeoPoint = { ...vielse, unionId: 'f2' };
 
-test('Besiddelser fra fjerner godser', () => {
-  expect(filtrerKortPunkter([foedselA, gods, vielse], model, { ...STANDARD_KORTFILTRE, besiddelser: false }))
-    .toEqual([foedselA, vielse]);
+test('lag: kun gods beholder kun estate-punkter', () => {
+  expect(filtrerKortPunkter([foedselA, gods, vielse], model, { ...STANDARD_KORTFILTRE, lag: ['gods'] }))
+    .toEqual([gods]);
 });
 
-test('Personer fra fjerner personpunkter og vielser', () => {
-  expect(filtrerKortPunkter([foedselA, gods, vielse], model, { ...STANDARD_KORTFILTRE, personer: false }))
-    .toEqual([gods]);
+test('lag: kun vielse beholder kun vielser', () => {
+  expect(filtrerKortPunkter([foedselA, gods, vielse], model, { ...STANDARD_KORTFILTRE, lag: ['vielse'] }))
+    .toEqual([vielse]);
 });
 
 const ejer = (personId: string) => ({ personId, period: '', periodeRaw: '', _y: 0 });
@@ -89,7 +89,7 @@ test('en vielse følger kun den synlige partners linje, når den anden partner e
 
 test('tæller afvigelser fra standardfiltrene', () => {
   expect(filtreAktive(STANDARD_KORTFILTRE)).toBe(0);
-  expect(filtreAktive({ ...STANDARD_KORTFILTRE, linje: 'A', personer: false })).toBe(2);
+  expect(filtreAktive({ ...STANDARD_KORTFILTRE, linje: 'A', lag: ['gods'] })).toBe(2);
 });
 
 test('periode og linje virker sammen, og udaterede kan skjules', () => {

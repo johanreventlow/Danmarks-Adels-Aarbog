@@ -1,6 +1,6 @@
-import { buildModel, EMPTY_GEO, type AppPerson, type Geo, type GeoPoint, type SoegGods } from '@daa/core';
+import { buildModel, EMPTY_GEO, samlKortSteder, type AppPerson, type Geo, type GeoPoint, type SoegGods } from '@daa/core';
 import { buildAux } from '../buildAux';
-import { grupperKortSteder } from '../kort';
+import { kortSteder } from '../kort';
 import { kortSoeg, personensPunkter } from '../kortSoegning';
 
 const person = (id: string, name: string): AppPerson => ({
@@ -24,6 +24,7 @@ const model = {
   }),
   lineage: { byPerson: { '1': ['A'], '2': ['B'] }, list: [], navn: {} },
 };
+const grupperKortSteder = (points: GeoPoint[], _model?: unknown) => kortSteder(samlKortSteder(points), true);
 const steder = grupperKortSteder(geo.points, model);
 const gods = (id: string, navn: string): SoegGods => ({ id, navn, slags: 'gård', ownerCount: 2 });
 const godser = [gods('20', 'Prøvegård'), gods('21', 'Prøveholm')];
