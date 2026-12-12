@@ -687,7 +687,11 @@ function VariantC({ model, visForfar }: {
   // contentOffset = indeks*pitch lander kortet i midten. onMomentumScrollEnd → opdater store.
   const [size, setSize] = useState({ w: 0, h: 0 });
   const hRefs = useRef<Record<number, ScrollView | null>>({});
+  const vRef = useRef<ScrollView | null>(null);
   const HSTEP = CARD_W + CARD_GAP;
+  // iOS kan anvende contentOffset, før rækkerne er lagt ud, og klemme startpositionen til et for kort indhold
+  // (rammen sad et halvt trin over fokuskortet). Når indholdet har sin endelige højde, rettes positionen.
+  const retLodret = () => vRef.current?.scrollTo({ x: 0, y: snapDepth * STEPY, animated: false });
   const vPad = Math.max(0, size.h / 2 - STEPY / 2);
   const hPad = Math.max(0, size.w / 2 - CARD_W / 2);
   const haptic = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -746,8 +750,10 @@ function VariantC({ model, visForfar }: {
             rækkerne kan tegnes; ellers klemmes startpositionen til toppen (stamfaderen) af et tomt indhold. */}
         {size.h > 0 ? (
         <ScrollView
+          ref={vRef}
           style={{ flex: 1 }}
           showsVerticalScrollIndicator={false}
+          onContentSizeChange={retLodret}
           snapToOffsets={rows.map((_, i) => i * STEPY)}
           decelerationRate="fast"
           contentOffset={{ x: 0, y: snapDepth * STEPY }}

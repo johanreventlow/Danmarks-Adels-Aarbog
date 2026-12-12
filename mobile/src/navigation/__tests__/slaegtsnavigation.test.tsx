@@ -1288,6 +1288,18 @@ test('Generationer starter på den valgte generation, ikke på stamfaderen', asy
   expect(within(lodret()!).getByText('Carl Papirsen')).toBeOnTheScreen();
 });
 
+test('Generationer retter startpositionen, når indholdet har fået sin højde', async () => {
+  useStore.setState({ model: stitrae, meId: '101', focusId: '303' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
+  sporLayout(view);
+  const lodret = view.UNSAFE_queryAllByType(ScrollView).find((rul) => !rul.props.horizontal && rul.props.snapToOffsets)!;
+  const scrollTo = jest.spyOn(lodret.instance, 'scrollTo').mockImplementation(() => {});
+  const { snapDepth } = useStore.getState();
+  fireEvent(lodret, 'contentSizeChange', 390, 2000);
+  expect(scrollTo).toHaveBeenCalledWith({ x: 0, y: snapDepth * 138, animated: false });
+});
+
 test('Vis i stamtræ åbner Familie', async () => {
   useStore.setState({ model: stitrae, meId: '101', focusId: '303' });
   const view = await vis('/dit-stamtrae');
