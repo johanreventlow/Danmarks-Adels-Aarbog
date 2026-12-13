@@ -7,6 +7,7 @@ import { hentKortredaktoerListe, hentStedRegister, hentStedTyper, type KortListe
 import { describeCall, oversaetFejl, strukturFejl, submitChange, type Change, type StrukturFejl } from '../../data/redaktionWrite';
 import { fetchHistorik, type HistPost } from '../../data/historik';
 import { HistorikPanel, type FortrydUdfald } from '../HistorikPanel';
+import { FlytDialog } from './FlytDialog';
 import { Kvittering, type KvitteringData } from './Kvittering';
 import { Navneformer } from './Navneformer';
 import { NytStedDialog } from './NytStedDialog';
@@ -36,7 +37,7 @@ type StedDialog =
   | { art: 'opret' }
   | { art: 'retNavn' }
   | { art: 'sammenlaeg'; maalId: string | null }
-  | { art: 'flyt' };
+  | { art: 'flyt'; fraSted: RegisterSted; factIds: string[] };
 export type StedDialogProps = {
   aabenDialog: StedDialog;
   valgtStedId: string | null;
@@ -78,6 +79,8 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
   const kvitteringsNummer = useRef(0);
   const [dryRunVisning, setDryRunVisning] = useState('');
   const [aabenDialog, setAabenDialog] = useState<StedDialog | null>(null);
+  const [valgteFakta, setValgteFakta] = useState<Set<string>>(() => new Set());
+  const [markeretFaktum, setMarkeretFaktum] = useState<string | null>(null);
   const travlRef = useRef(false);
   const laeseRev = useRef(0);
 
@@ -150,7 +153,9 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
 
   async function genindlaesEfterAendring() {
     await genindlaes();
+    rydFaktavalg();
     setRevision((n) => n + 1);
+    setAabenDialog((dialog) => dialog?.art === 'flyt' ? null : dialog);
   }
 
   async function korSted(change: Change, k?: KvitteringsInput): Promise<StedSkriveUdfald> {
@@ -167,7 +172,7 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
       try {
         res = await submitChange(change, { dryRun, role });
       } catch (e) {
-        if (placering) await genindlaes();
+        if (placering) await genindlaesEfterAendring();
         return { ok: false, fejl: strukturFejl(e) };
       }
 
@@ -180,14 +185,15 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
 
       let nyKvittering: KvitteringData | null = null;
       if (k) {
-        const efter = await laesHistorik(k.maalId);
-        const fortrydPost = foer && efter ? vaelgFortrydPost(foer, efter) : null;
+        const historik = laesHistorik(k.maalId);
         let linjer: string[];
         try {
           linjer = await k.efterLaes(res.result);
         } catch {
           linjer = ['Skrivningen er gennemført, men resultatet kunne ikke vises.'];
         }
+        const efter = await historik;
+        const fortrydPost = foer && efter ? vaelgFortrydPost(foer, efter) : null;
         nyKvittering = { maalId: k.maalId, maalNavn: k.maalNavn, visMaal: k.visMaal, linjer, fortrydPost };
       }
       await genindlaesEfterAendring();
@@ -257,7 +263,23 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
     [liste, valgtRaekke],
   );
 
-  const vaelg = (noegle: string) => { setValgt(noegle); setFejl(''); setBesked(''); setDryRunVisning(''); };
+  function rydFaktavalg() {
+    setValgteFakta(new Set());
+    setMarkeretFaktum(null);
+  }
+
+  function vaelgFakta(ids: Set<string>) {
+    setValgteFakta(ids);
+    setMarkeretFaktum((id) => id !== null && ids.has(id) ? id : null);
+  }
+
+  const vaelg = (noegle: string) => {
+    if (noegle !== valgt) rydFaktavalg();
+    setValgt(noegle);
+    setFejl('');
+    setBesked('');
+    setDryRunVisning('');
+  };
   const vaelgSted = (id: string) => {
     setFilter('alle');
     setSoeg('');
@@ -326,7 +348,17 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
                 brug={sted ? (
                   <>
                     <Navneformer placeId={sted.id} revision={revision} laast={sted.laast} travl={travl} korSted={korSted} />
-                    <StedBrug stedId={sted.id} revision={revision} />
+                    <StedBrug stedId={sted.id} revision={revision} markeret={markeretFaktum} travl={travl}
+                      valgte={valgteFakta} onValgte={vaelgFakta} />
+                    {valgteFakta.size > 0 ? (
+                      <button type="button" style={{ ...chip(false), marginTop: 6 }} disabled={travl || sted.laast || !registerSted}
+                        title={sted.laast ? LAAST : undefined}
+                        onClick={() => {
+                          if (registerSted) aabnDialog({ art: 'flyt', fraSted: registerSted, factIds: [...valgteFakta] });
+                        }}>
+                        Flyt valgte til…
+                      </button>
+                    ) : null}
                   </>
                 ) : null}
                 handlinger={sted ? (
@@ -370,6 +402,11 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
         <SammenlaegDialog key={sted.id} fraId={sted.id} startMaalId={aabenDialog.maalId} register={register}
           laastIds={laastIds} revision={revision} travl={travl} dryRunTekst={dryRunVisning}
           korMedKvittering={korMedKvittering} vaelgSted={vaelgSted} onLuk={lukDialog} />
+      ) : null}
+      {aabenDialog?.art === 'flyt' && !renderDialog ? (
+        <FlytDialog fraSted={aabenDialog.fraSted} factIds={aabenDialog.factIds} register={register}
+          laastIds={laastIds} travl={travl} dryRunTekst={dryRunVisning} korMedKvittering={korMedKvittering}
+          vaelgSted={vaelgSted} onLuk={lukDialog} onMarkeret={setMarkeretFaktum} />
       ) : null}
       {(aabenDialog?.art === 'sammenlaeg' || aabenDialog?.art === 'flyt') && renderDialog?.({
         aabenDialog, valgtStedId: sted?.id ?? null, register, typer, laastIds, revision, travl,

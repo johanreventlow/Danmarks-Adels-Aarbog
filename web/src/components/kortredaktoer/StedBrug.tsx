@@ -1,12 +1,13 @@
 // Steder (redaktion): »Brugt af« — hvilke fakta, godser og børnesteder der bruger det valgte sted, og bogens ordlyd.
-// Kun læsning (red_sted_brug). Indlæses ved skift af sted og efter ændringer.
-import { useEffect, useState } from 'react';
+// Indlæses ved skift af sted og efter ændringer. Valg af fakta styres af den kaldende rude.
+import { useEffect, useRef, useState } from 'react';
 import { T } from '../../theme';
 import { hentStedBrug, type StedBrug as StedBrugData, type StedBrugFaktum } from '../../data/kortredaktoer';
 import { Link } from '../../Link';
 import { kerneord } from './stedNavneTjek';
 
 const MAX_HOEJDE = 240;
+const MAX_VALGTE = 200;
 
 const aarAf = (f: StedBrugFaktum): string | null => f.dato_raw ?? (f.date_min ? f.date_min.slice(0, 4) : null);
 const kildeTekst = (k: { kilde: string | null; side: string | null }): string | null =>
@@ -29,13 +30,24 @@ function PersonLink({ id, navn }: { id: string; navn: string | null }) {
   );
 }
 
-function Faktum({ f, ord, markeret }: { f: StedBrugFaktum; ord: string | null; markeret: boolean }) {
+function Faktum({ f, ord, markeret, valgt, onValg, travl }: {
+  f: StedBrugFaktum;
+  ord: string | null;
+  markeret: boolean;
+  valgt: boolean;
+  onValg?: (valgt: boolean) => void;
+  travl: boolean;
+}) {
   const [aaben, setAaben] = useState(false);
   const aar = aarAf(f);
   const kilde = f.kilder.length > 0 ? kildeTekst(f.kilder[0]) : null;
   return (
     <li style={{ padding: '6px 0', borderTop: `1px solid ${T.line}`, fontSize: 13, color: T.ink }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 8px' }}>
+        {onValg ? (
+          <input type="checkbox" aria-label={`Vælg ${f.faktatype} (#${f.fact_id})`} checked={valgt} disabled={travl}
+            onChange={(e) => onValg(e.target.checked)} />
+        ) : null}
         {f.subjekt_type === 'person'
           ? <PersonLink id={f.subjekt_id} navn={f.navn} />
           : f.partnere && f.partnere.length > 0
@@ -77,9 +89,25 @@ function Faktum({ f, ord, markeret }: { f: StedBrugFaktum; ord: string | null; m
 
 const overskrift: React.CSSProperties = { fontSize: 12, fontWeight: 600, color: T.inkMuted, margin: '10px 0 2px' };
 
-export function StedBrug({ stedId, revision = 0, markeret }: { stedId: string; revision?: number; markeret?: string | null }) {
+export function StedBrug({ stedId, revision = 0, markeret, valgte, onValgte, travl = false }: {
+  stedId: string;
+  revision?: number;
+  markeret?: string | null;
+  valgte?: Set<string>;
+  onValgte?: (s: Set<string>) => void;
+  travl?: boolean;
+}) {
   const [data, setData] = useState<StedBrugData | null>(null);
   const [fejl, setFejl] = useState('');
+  const [visValgloft, setVisValgloft] = useState(false);
+  const valgKontekst = useRef({ stedId, revision });
+
+  useEffect(() => {
+    if (valgKontekst.current.stedId === stedId && valgKontekst.current.revision === revision) return;
+    valgKontekst.current = { stedId, revision };
+    if (valgte?.size) onValgte?.(new Set());
+    setVisValgloft(false);
+  }, [stedId, revision, valgte, onValgte]);
 
   useEffect(() => {
     let aktuel = true;
@@ -95,6 +123,25 @@ export function StedBrug({ stedId, revision = 0, markeret }: { stedId: string; r
   const ord = data ? kerneord(data.sted.navn ?? '') : null;
   const tomt = data != null && data.antal.fakta === 0 && data.antal.godser === 0;
 
+  function vaelgAlleViste() {
+    if (!data || !onValgte || travl) return;
+    onValgte(new Set(data.fakta.slice(0, MAX_VALGTE).map((f) => f.fact_id)));
+    setVisValgloft(data.fakta.length > MAX_VALGTE);
+  }
+
+  function vaelgFaktum(id: string, valgt: boolean) {
+    if (!onValgte || travl) return;
+    const nye = new Set(valgte);
+    if (valgt && !nye.has(id) && nye.size >= MAX_VALGTE) {
+      setVisValgloft(true);
+      return;
+    }
+    if (valgt) nye.add(id);
+    else nye.delete(id);
+    setVisValgloft(false);
+    onValgte(nye);
+  }
+
   return (
     <details open style={{ marginTop: 10 }}>
       <summary style={{ cursor: 'pointer', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk }}>Brugt af</summary>
@@ -107,9 +154,23 @@ export function StedBrug({ stedId, revision = 0, markeret }: { stedId: string; r
             {data.fakta.length > 0 ? (
               <>
                 <div style={{ ...overskrift, marginTop: 0 }}>Fakta ({data.antal.fakta})</div>
-                {data.afkortet ? <div style={{ fontSize: 12.5, color: T.inkMuted }}>Viser de første {data.fakta.length} af {data.antal.fakta} fakta</div> : null}
+                {data.afkortet ? (
+                  <div style={{ fontSize: 12.5, color: T.inkMuted }}>
+                    Viser de første {data.fakta.length} af {data.antal.fakta} fakta{onValgte ? ' — kun de viste kan vælges.' : ''}
+                  </div>
+                ) : null}
+                {onValgte ? (
+                  <>
+                    <button type="button" disabled={travl} onClick={vaelgAlleViste}>Vælg alle viste (højst 200)</button>
+                    {visValgloft ? <div role="status" style={{ fontSize: 12.5, color: T.inkMuted }}>200 begivenheder er valgt. Du kan vælge højst 200 ad gangen.</div> : null}
+                  </>
+                ) : null}
                 <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                  {data.fakta.map((f) => <Faktum key={f.fact_id} f={f} ord={ord} markeret={f.fact_id === markeret} />)}
+                  {data.fakta.map((f) => (
+                    <Faktum key={f.fact_id} f={f} ord={ord} markeret={f.fact_id === markeret}
+                      valgt={valgte?.has(f.fact_id) ?? false} travl={travl}
+                      onValg={onValgte ? (valgt) => vaelgFaktum(f.fact_id, valgt) : undefined} />
+                  ))}
                 </ul>
               </>
             ) : null}
