@@ -8,6 +8,7 @@ import { describeCall, oversaetFejl, strukturFejl, submitChange, type Change, ty
 import { fetchHistorik, type HistPost } from '../../data/historik';
 import { HistorikPanel, type FortrydUdfald } from '../HistorikPanel';
 import { Kvittering, type KvitteringData } from './Kvittering';
+import { Navneformer } from './Navneformer';
 import { StedBrug } from './StedBrug';
 import { StedDetalje, type GemInput } from './StedDetalje';
 import { byggRaekker, filtrerOgSorter, fjernKode, type Filter } from './kortRaekke';
@@ -164,7 +165,7 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
       if (res.dryRun) {
         const tekst = `Dry-run · dette ville blive sendt\n${describeCall(res.call)}`;
         setDryRunVisning(tekst);
-        if (placering) setBesked(tekst);
+        if (placering || change.art === 'retNavneformDetalje') setBesked(tekst);
         return { ok: 'dryRun' };
       }
 
@@ -311,7 +312,12 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
               <StedDetalje key={`${valgtRaekke.noegle}:${valgtRaekke.lat}:${valgtRaekke.lon}:${valgtRaekke.sikkerhed}:${valgtRaekke.qid}`}
                 raekke={valgtRaekke} naboer={naboer} travl={travl} fejl={fejl} besked={besked}
                 onGem={gem} onFjern={fjern} onFjernQid={fjernWikidataId}
-                brug={sted ? <StedBrug stedId={sted.id} revision={revision} /> : null}
+                brug={sted ? (
+                  <>
+                    <Navneformer placeId={sted.id} revision={revision} laast={sted.laast} travl={travl} korSted={korSted} />
+                    <StedBrug stedId={sted.id} revision={revision} />
+                  </>
+                ) : null}
                 handlinger={sted ? (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
                     <button type="button" style={chip(false)} title={retGrund} disabled={travl || !!retGrund} onClick={() => aabnDialog('retNavn')}>Ret navn…</button>
