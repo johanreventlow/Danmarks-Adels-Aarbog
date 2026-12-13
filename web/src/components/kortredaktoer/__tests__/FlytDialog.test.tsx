@@ -61,7 +61,7 @@ const SAMME_DETALJE = new Map([['11', 'kor'], ['12', 'kor']]);
 const dialog = () => within(screen.getByRole('dialog'));
 const navneform = () => dialog().getByLabelText<HTMLInputElement>('Navneform (bogens ordlyd)');
 const detalje = () => dialog().getByLabelText<HTMLInputElement>('Detalje (vises ved begivenheden i Livsrejse og på kortet)');
-const flyt = () => dialog().getByRole<HTMLButtonElement>('button', { name: 'Flyt', exact: true });
+const flyt = () => dialog().getByRole<HTMLButtonElement>('button', { name: 'Flyt' });
 const soegning = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Søg på navn' });
 const brugAf = () => within(screen.getByTestId('sted-brug'));
 const afkrydsninger = () => brugAf().getAllByRole<HTMLInputElement>('checkbox');
@@ -313,7 +313,7 @@ it('rydder en ny afkrydsning ved et vellykket fortryd på samme sted', async () 
   await userEvent.click(flyt());
   await userEvent.click(await brugAf().findByRole('checkbox'));
   expect(afkrydsninger()[0].checked).toBe(true);
-  await userEvent.click(screen.getByRole('button', { name: 'Fortryd', exact: true }));
+  await userEvent.click(screen.getByRole('button', { name: 'Fortryd' }));
   expect(await screen.findByText('Fortrudt.')).toBeTruthy();
   expect(fortryd).toHaveBeenCalledWith(expect.objectContaining({ id: '9' }), false);
   expect((await brugAf().findByRole<HTMLInputElement>('checkbox')).checked).toBe(false);
@@ -347,7 +347,7 @@ it.each([
 it('bevarer dialog og afkrydsning i dry-run uden at genlæse detaljer', async () => {
   monterSide(true);
   await klarMedForventning();
-  vi.mocked(submitChange).mockResolvedValue({ dryRun: true, call: { fn: 'red_flyt_fakta_sted', args: {} } });
+  vi.mocked(submitChange).mockResolvedValue({ direkte: false, dryRun: true, call: SVAR.call });
   await userEvent.click(flyt());
   expect(await dialog().findByText('Dry-run · dette ville blive sendt')).toBeTruthy();
   expect(afkrydsninger().map((række) => række.checked)).toEqual([true, true]);
