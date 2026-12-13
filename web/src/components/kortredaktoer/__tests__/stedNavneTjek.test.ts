@@ -102,6 +102,8 @@ describe('stedformNorm', () => {
     ['Test-\nby  Kirke', 'testby kirke'],
     ['  Kor\u00adet\ti\r\nTestby ', 'koret i testby'],
     ['Test-\r\nby', 'testby'],
+    ['Testby\u00a0Kirke', 'testby\u00a0kirke'],
+    [' \u00a0Testby\u00a0\t', '\u00a0testby\u00a0'],
   ])('normaliserer %s til %s', (tekst, forventet) => {
     expect(stedformNorm(tekst)).toBe(forventet);
   });

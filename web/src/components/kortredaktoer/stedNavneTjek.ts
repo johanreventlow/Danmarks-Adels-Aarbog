@@ -44,5 +44,9 @@ export function erRelativOrdlyd(tekst: string | null): boolean {
 
 // Spejler private.stedform_norm i SQL.
 export function stedformNorm(tekst: string): string {
-  return tekst.toLowerCase().replace(/\u00ad/g, '').replace(/-\r?\n/g, '').replace(/\s+/g, ' ').trim();
+  return tekst.toLowerCase()
+    .replace(/\u00ad/g, '')
+    .replace(/-\r?\n/g, '')
+    .replace(/[ \t\n\r\f\v]+/g, ' ')
+    .replace(/^ | $/g, '');
 }
