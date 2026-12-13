@@ -34,3 +34,19 @@ export function kerneord(navn: string): string | null {
   k = k.replace(/\s+(s\.st\.|smst\.)\s*$/i, '').trim();
   return k.length < 3 ? null : k;
 }
+
+// Spejler private.er_relativ_ordlyd i SQL med samme blanktegn ved markørerne.
+const RELATIV_ORDLYD = /(^|[ \t\n\r\f\v(,])(s\.[ \t\n\r\f\v]?st\.|smst\.|s\.[ \t\n\r\f\v]?m\.|s\.[ \t\n\r\f\v]?[åÅ]\.)($|[ \t\n\r\f\v),;])/i;
+
+export function erRelativOrdlyd(tekst: string | null): boolean {
+  return tekst !== null && RELATIV_ORDLYD.test(tekst);
+}
+
+// Spejler private.stedform_norm i SQL.
+export function stedformNorm(tekst: string): string {
+  return tekst.toLowerCase()
+    .replace(/\u00ad/g, '')
+    .replace(/-\r?\n/g, '')
+    .replace(/[ \t\n\r\f\v]+/g, ' ')
+    .replace(/^ | $/g, '');
+}

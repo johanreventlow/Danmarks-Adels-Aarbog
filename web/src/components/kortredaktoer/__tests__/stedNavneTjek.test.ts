@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { kerneord, mistaenkeligeNavn } from '../stedNavneTjek';
+import { erRelativOrdlyd, kerneord, mistaenkeligeNavn, stedformNorm } from '../stedNavneTjek';
 
 describe('mistaenkeligeNavn', () => {
   it.each([
@@ -82,5 +82,29 @@ describe('kerneord', () => {
     expect(kerneord('i By')).toBeNull();
     expect(kerneord('Ål')).toBeNull();
     expect(kerneord('')).toBeNull();
+  });
+});
+
+describe('erRelativOrdlyd', () => {
+  it.each([
+    ['Testrup Kirke s.st.', true], ['smst.', true], ['(s. m.)', true], ['s.å.', true],
+    ['Sankt Testrup', false], [null, false], ['Testrup Kirke\u00a0s.st.', false],
+    ['Y Kirke s.st.', true], ['Kirke (smst.)', true], ['smst. (Altenhof)', true], ['Y, s. st.', true],
+    ['s.m.', true], ['Kirke s. å.', true], ['KIRKE S.ST.', true], ['Kirke; smst.', true],
+    ['Sankt Stefans Kirke', false], ['Smstrup', false], ['Kirkes.st.ed', false], ['', false],
+  ])('genkender %s som relativ ordlyd: %s', (tekst, forventet) => {
+    expect(erRelativOrdlyd(tekst)).toBe(forventet);
+  });
+});
+
+describe('stedformNorm', () => {
+  it.each([
+    ['Test-\nby  Kirke', 'testby kirke'],
+    ['  Kor\u00adet\ti\r\nTestby ', 'koret i testby'],
+    ['Test-\r\nby', 'testby'],
+    ['Testby\u00a0Kirke', 'testby\u00a0kirke'],
+    [' \u00a0Testby\u00a0\t', '\u00a0testby\u00a0'],
+  ])('normaliserer %s til %s', (tekst, forventet) => {
+    expect(stedformNorm(tekst)).toBe(forventet);
   });
 });

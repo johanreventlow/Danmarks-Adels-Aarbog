@@ -13,10 +13,12 @@ export type FortrydUdfald = 'ok' | 'konflikt' | 'fejl';
 // subjektType (#555): godser har samme generiske ændringshistorik (hist_for_subjekt); kun personer har
 // derudover narrativ-publiceringshistorik. personId er subjektets id, uanset type (navnet er historisk).
 // godsIds (#602): for et sted flettes historikken for de godser, der ligger på stedet.
-export function HistorikPanel({ personId, subjektType = 'person', godsIds, onFortryd }: {
+export function HistorikPanel({ personId, subjektType = 'person', godsIds, dryRun = false, travl = false, onFortryd }: {
   personId: string;
   subjektType?: 'person' | 'estate' | 'place';
   godsIds?: string[];
+  dryRun?: boolean;
+  travl?: boolean;
   onFortryd: (post: HistPost, force: boolean) => Promise<FortrydUdfald>;
 }) {
   const [poster, setPoster] = useState<HistPost[]>([]);
@@ -24,6 +26,7 @@ export function HistorikPanel({ personId, subjektType = 'person', godsIds, onFor
   const [fejl, setFejl] = useState('');
   const [konfliktId, setKonfliktId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const optaget = travl || busyId !== null;
 
   // Review 37 W2: kun det nyeste svar for den NUVÆRENDE person må sætte state. Et sent svar for en
   // tidligere person ville ellers vise dennes historik (og »Fortryd« med dens changeSetId) her.
@@ -45,6 +48,7 @@ export function HistorikPanel({ personId, subjektType = 'person', godsIds, onFor
   useEffect(() => { setPoster([]); setKonfliktId(null); setBusyId(null); indlaes(); }, [indlaes]);
 
   const startFortryd = useCallback(async (post: HistPost, force: boolean) => {
+    if (travl) return;
     setKonfliktId(null);
     setBusyId(post.id);
     try {
@@ -52,11 +56,11 @@ export function HistorikPanel({ personId, subjektType = 'person', godsIds, onFor
       if (personRef.current !== personId) return; // personen er skiftet undervejs
       if (!mountedRef.current) return;
       if (udfald === 'konflikt') setKonfliktId(post.id);
-      if (udfald === 'ok') indlaes();
+      if (udfald === 'ok' && !dryRun) indlaes();
     } finally {
       setBusyId(null);
     }
-  }, [onFortryd, indlaes, personId]);
+  }, [onFortryd, indlaes, personId, dryRun, travl]);
 
   // Fire gensidigt udelukkende handlings-tilstande pr. post — tidlige returns frem for
   // indlejrede ternaries, så hver gren kan læses isoleret (/simplify-fund).
@@ -72,11 +76,11 @@ export function HistorikPanel({ personId, subjektType = 'person', godsIds, onFor
           <div style={{ fontSize: 12.5, color: T.ink, marginBottom: 6 }}>
             Nyere ændring rører samme data — fortrydes der alligevel, overskrives den.
           </div>
-          <button type="button" onClick={() => startFortryd(post, true)}
+          <button type="button" disabled={optaget} onClick={() => startFortryd(post, true)}
             style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', marginRight: 14, border: 0, background: 'transparent', padding: 0 }}>
             Fortryd alligevel
           </button>
-          <button type="button" onClick={() => setKonfliktId(null)}
+          <button type="button" disabled={optaget} onClick={() => setKonfliktId(null)}
             style={{ fontSize: 12, fontWeight: 600, color: T.inkMuted, cursor: 'pointer', border: 0, background: 'transparent', padding: 0 }}>
             Annullér
           </button>
@@ -84,7 +88,7 @@ export function HistorikPanel({ personId, subjektType = 'person', godsIds, onFor
       );
     }
     return (
-      <button type="button" disabled={busyId !== null} onClick={() => startFortryd(post, false)}
+      <button type="button" disabled={optaget} onClick={() => startFortryd(post, false)}
         style={{ display: 'inline-block', marginTop: 5, fontSize: 12, fontWeight: 600,
           color: T.bordeaux, cursor: busyId ? 'wait' : 'pointer', opacity: busyId === post.id ? 0.5 : 1, border: 0, background: 'transparent', padding: 0 }}>
         Fortryd

@@ -1,6 +1,6 @@
 // Kortredaktøren (#602): læse-adapter over red_kortredaktoer_liste + små afledninger.
 // Én jsonb-værdi (ikke underlagt max_rows). Id'er er strenge, som resten af webbens datalag.
-import { effektivKoordinat, type RawPlace } from '@daa/core';
+import { effektivKoordinat, getAll, type RawPlace } from '@daa/core';
 import { supabase } from '../supabase';
 
 export type KortSted = {
@@ -151,4 +151,52 @@ export async function hentStedBrug(placeId: string): Promise<StedBrug> {
     antal: { fakta: Number(d.antal?.fakta ?? 0), godser: Number(d.antal?.godser ?? 0), boern: Number(d.antal?.boern ?? 0) },
     afkortet: d.afkortet === true,
   };
+}
+
+export type RegisterSted = {
+  id: string;
+  navn: string | null;
+  type: string | null;
+  parent_id: string | null;
+  lat: number | null;
+  lon: number | null;
+  wikidata_qid: string | null;
+};
+
+export async function hentStedRegister(): Promise<RegisterSted[]> {
+  const steder = await getAll(() =>
+    supabase.from('place').select('id,navn,type,parent_id,lat,lon,wikidata_qid').order('id'),
+  );
+  return steder.map((sted) => ({ ...sted, id: String(sted.id), parent_id: strengEllerNull(sted.parent_id) }));
+}
+
+export type Navneform = {
+  id: string;
+  navneform: string;
+  detalje: string | null;
+  oprindelse: string;
+  opslag: boolean;
+  antal_fakta: number;
+  detalje_redaktion: boolean;
+};
+
+export async function hentNavneformer(placeId: string): Promise<Navneform[]> {
+  const { data, error } = await supabase.rpc('red_sted_navneformer', { p_place_id: Number(placeId) });
+  if (error) throw new Error(`Kunne ikke hente stedets navneformer: ${error.message}`);
+  return (data ?? []).map((form: Omit<Navneform, 'id'> & { id: number | string }) => ({
+    ...form, id: String(form.id),
+  }));
+}
+
+export async function hentStedTyper(): Promise<{ code: string; label: string }[]> {
+  const { data, error } = await supabase.from('vocab').select('code,label').eq('scheme', 'place_type').order('label');
+  if (error) throw new Error(`Kunne ikke hente stedtyper: ${error.message}`);
+  return data ?? [];
+}
+
+export async function hentFaktaDetaljer(factIds: string[]): Promise<Map<string, string>> {
+  if (factIds.length === 0) return new Map();
+  const { data, error } = await supabase.from('fact_steddetalje').select('fact_id,detalje').in('fact_id', factIds);
+  if (error) throw new Error(`Kunne ikke hente begivenhedernes steddetaljer: ${error.message}`);
+  return new Map((data ?? []).map((faktum) => [String(faktum.fact_id), faktum.detalje]));
 }

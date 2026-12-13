@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Steder: »Brugt af«. hentStedBrug er mocket; ingen netværk.
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StedBrug as StedBrugData, StedBrugFaktum } from '../../../data/kortredaktoer';
@@ -151,4 +152,67 @@ describe('StedBrug', () => {
     expect(screen.queryByRole('link', { name: 'Gammel person' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Ny person' })).toBeTruthy();
   });
+});
+
+it('genindlæser for samme sted, når revisionen stiger', async () => {
+  mocks.hent.mockResolvedValue(brug());
+  const { rerender } = render(<StedBrug stedId="1" />);
+  await screen.findByText(/bruges ikke af nogen/);
+  mocks.hent.mockResolvedValue(brug({ fakta: [fakt('10')], antal: { fakta: 1, godser: 0, boern: 0 } }));
+  rerender(<StedBrug stedId="1" revision={1} />);
+  expect(await screen.findByText('Fakta (1)')).toBeTruthy();
+  expect(mocks.hent.mock.calls).toEqual([['1'], ['1']]);
+});
+
+function StedBrugMedValg({ revision = 0, markeret }: { revision?: number; markeret?: string }) {
+  const [valgte, setValgte] = useState(new Set<string>());
+  return <StedBrug stedId="1" revision={revision} markeret={markeret} valgte={valgte} onValgte={setValgte} />;
+}
+
+it('vælger de første 200 viste fakta og afviser manuel afkrydsning af nr. 201', async () => {
+  mocks.hent.mockResolvedValue(brug({
+    fakta: Array.from({ length: 250 }, (_, i) => fakt(String(i + 1))),
+    antal: { fakta: 250, godser: 0, boern: 0 },
+  }));
+  render(<StedBrugMedValg />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Vælg alle viste (højst 200)' }));
+  const rækker = screen.getAllByRole<HTMLInputElement>('checkbox');
+  expect(rækker.map((r) => r.checked)).toEqual(Array.from({ length: 250 }, (_, i) => i < 200));
+  const loft = screen.getByRole('status').textContent;
+  expect(loft).toMatch(/højst 200/i);
+  fireEvent.click(rækker[200]);
+  expect(rækker[200].checked).toBe(false);
+  expect(screen.getByRole('status').textContent).toBe(loft);
+  fireEvent.click(rækker[0]);
+  fireEvent.click(rækker[200]);
+  expect(rækker[200].checked).toBe(true);
+});
+
+it('forklarer ved afkortning at kun de viste fakta kan vælges og fremhæver faktummet med fejl', async () => {
+  mocks.hent.mockResolvedValue(brug({
+    fakta: [fakt('11'), fakt('12')], godser: [{ id: '7', navn: 'Testgods', som: 'sted', ejere: [] }],
+    boern: [{ id: '2', navn: 'Testbyhavn', type: 'bygning' }],
+    antal: { fakta: 501, godser: 1, boern: 1 }, afkortet: true,
+  }));
+  const { rerender } = render(<StedBrugMedValg markeret="11" />);
+  expect(await screen.findByText(/kun de viste kan vælges/i)).toBeTruthy();
+  expect(screen.getByText('Testgods')).toBeTruthy();
+  expect(screen.getByText(/Testbyhavn/)).toBeTruthy();
+  expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+  const markeretRaekke = screen.getByText('Låst af import').closest('li')!;
+  expect(within(markeretRaekke).getByRole('link', { name: 'Person 11' })).toBeTruthy();
+  expect(within(markeretRaekke).getByRole('checkbox')).toBeTruthy();
+  rerender(<StedBrug stedId="1" />);
+  await screen.findByRole('link', { name: 'Person 11' });
+  expect(screen.queryByRole('checkbox')).toBeNull();
+});
+
+it('nulstiller de styrede afkrydsninger ved ny revision på samme sted', async () => {
+  mocks.hent.mockResolvedValue(brug({ fakta: [fakt('11')], antal: { fakta: 1, godser: 0, boern: 0 } }));
+  const { rerender } = render(<StedBrugMedValg />);
+  await userEvent.click(await screen.findByRole('checkbox'));
+  expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(true);
+  rerender(<StedBrugMedValg revision={1} />);
+  expect((await screen.findByRole<HTMLInputElement>('checkbox')).checked).toBe(false);
+  expect(mocks.hent.mock.calls).toEqual([['1'], ['1']]);
 });

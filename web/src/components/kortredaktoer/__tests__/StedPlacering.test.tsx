@@ -1,12 +1,18 @@
 // @vitest-environment jsdom
 // Redaktion → Steder (#602). Kortet og historikpanelet er stubbet; listen og skrivningen er mocket.
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KortGods, KortListe, KortSted } from '../../../data/kortredaktoer';
+import type { HistPost } from '../../../data/historik';
+import type { FortrydUdfald } from '../../HistorikPanel';
+import { Kvittering } from '../Kvittering';
 import { StedPlacering } from '../StedPlacering';
 
-const mocks = vi.hoisted(() => ({ liste: vi.fn(), submit: vi.fn(), soeg: vi.fn(), brug: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  liste: vi.fn(), submit: vi.fn(), soeg: vi.fn(), brug: vi.fn(), register: vi.fn(), typer: vi.fn(),
+}));
 
 vi.mock('../../../data/stedsoeg', async (orig) => ({
   ...(await orig<typeof import('../../../data/stedsoeg')>()),
@@ -17,14 +23,23 @@ vi.mock('../../../data/kortredaktoer', async (orig) => ({
   ...(await orig<typeof import('../../../data/kortredaktoer')>()),
   hentKortredaktoerListe: mocks.liste,
   hentStedBrug: mocks.brug,
+  hentStedRegister: mocks.register,
+  hentStedTyper: mocks.typer,
 }));
 vi.mock('../../../data/redaktionWrite', async (orig) => ({
   ...(await orig<typeof import('../../../data/redaktionWrite')>()),
   submitChange: mocks.submit,
 }));
 vi.mock('../../HistorikPanel', () => ({
-  HistorikPanel: (p: { personId: string; subjektType: string; godsIds?: string[] }) =>
-    <div data-testid="historik">{`${p.subjektType}:${p.personId}:${(p.godsIds ?? []).join(',')}`}</div>,
+  HistorikPanel: (p: {
+    personId: string; subjektType: string; godsIds?: string[]; dryRun?: boolean;
+    onFortryd?: (post: HistPost, force: boolean) => Promise<FortrydUdfald>;
+  }) => (
+    <>
+      <div data-testid="historik" data-dry-run={p.dryRun}>{`${p.subjektType}:${p.personId}:${(p.godsIds ?? []).join(',')}`}</div>
+      <button type="button" onClick={() => void p.onFortryd?.(POST, false)}>Fortryd fra Historik</button>
+    </>
+  ),
 }));
 vi.mock('../PlaceringsKort', () => ({ PlaceringsKort: ({ fokus }: { fokus?: { lat: number; lon: number } }) => <div data-testid="kort">{fokus ? `${fokus.lat}, ${fokus.lon}` : null}</div> }));
 vi.mock('../../../supabase', () => ({ supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
@@ -48,20 +63,23 @@ const LISTE: KortListe = {
 };
 
 const visFejl = (m: string) => Object.assign(new Error(m), { code: '55000' });
-const monter = (dryRun = false) => {
-  const fortryd = vi.fn(async () => 'ok' as const);
-  render(<StedPlacering role="redaktion" dryRun={dryRun} fortryd={fortryd} />);
-  return { fortryd };
+const POST: HistPost = { id: '42', hvem: 'Testredaktør', hvornaar: '', resume: 'Rettede Testby', reverteret: false, erFortryd: false };
+const GEMT = { dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: null };
+const monter = (dryRun = false, spaerre?: ComponentProps<typeof StedPlacering>['spaerre']) => {
+  const fortryd = vi.fn<() => Promise<FortrydUdfald>>().mockResolvedValue('ok');
+  return { ...render(<StedPlacering role="redaktion" dryRun={dryRun} fortryd={fortryd} spaerre={spaerre} />), fortryd };
 };
 
 beforeEach(() => {
   mocks.soeg.mockReset().mockResolvedValue([{ navn: 'Testfund', type: 'gård', omraade: 'Testsogn', lat: 55.5, lon: 11.25 }]);
   mocks.liste.mockReset().mockResolvedValue(LISTE);
+  mocks.register.mockReset().mockResolvedValue(LISTE.steder);
+  mocks.typer.mockReset().mockResolvedValue([{ code: 'by', label: 'By' }]);
   mocks.brug.mockReset().mockResolvedValue({
     sted: { id: '0', navn: null, type: null, parent_id: null, parent_navn: null },
     fakta: [], godser: [], boern: [], antal: { fakta: 0, godser: 0, boern: 0 }, afkortet: false,
   });
-  mocks.submit.mockReset().mockResolvedValue({ dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: null });
+  mocks.submit.mockReset().mockResolvedValue(GEMT);
 });
 afterEach(() => cleanup());
 
@@ -262,8 +280,8 @@ describe('StedPlacering · mistænkelige navne', () => {
   const MISK: KortListe = {
     steder: [
       sted('1', 'Testby', { fakta: 3 }),
-      sted('2', 'i Kbhvn.', { fakta: 2 }),
-      sted('3', 'Adelgade s.st.', { fakta: 1 }),
+      sted('2', 'i Tstby.', { fakta: 2 }),
+      sted('3', 'Testby s.st.', { fakta: 1 }),
     ],
     godser: [],
   };
@@ -283,8 +301,8 @@ describe('StedPlacering · mistænkelige navne', () => {
     const boks = screen.getByRole('checkbox', { name: 'Kun mistænkelige navne' });
     await userEvent.click(boks);
     expect(screen.queryByText('Testby')).toBeNull();
-    expect(screen.getByText('i Kbhvn.')).toBeTruthy();
-    expect(screen.getByText('Adelgade s.st.')).toBeTruthy();
+    expect(screen.getByText('i Tstby.')).toBeTruthy();
+    expect(screen.getByText('Testby s.st.')).toBeTruthy();
     await userEvent.click(boks);
     expect(screen.getByText('Testby')).toBeTruthy();
   });
@@ -319,4 +337,177 @@ it('skift af række nulstiller fund og fokus og bruger den nye rækkes navn', as
   expect(felt().value).toBe('Testgård');
   expect(screen.getByTestId('kort').textContent).toBe('');
   expect(screen.queryByText(/Testfund/)).toBeNull();
+});
+
+describe('StedPlacering · fælles spærre', () => {
+  async function aabnSted() {
+    await userEvent.click(await screen.findByText('Teststed'));
+    await userEvent.click(screen.getByText('Historik'));
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
+  }
+
+  it('afviser Gem, mens Historik fortryder, og genindlæser samme steds brug, liste og register bagefter', async () => {
+    const { fortryd } = monter();
+    let frigiv!: (udfald: FortrydUdfald) => void;
+    fortryd.mockReturnValue(new Promise((resolve) => { frigiv = resolve; }));
+    await aabnSted();
+    await userEvent.click(screen.getByRole('button', { name: 'Fortryd fra Historik' }));
+    expect(fortryd).toHaveBeenCalledWith(POST, false);
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    expect(mocks.submit).not.toHaveBeenCalled();
+
+    await act(async () => { frigiv('ok'); });
+    expect(mocks.brug.mock.calls).toEqual([['3'], ['3']]);
+    expect(mocks.liste).toHaveBeenCalledTimes(2);
+    expect(mocks.register).toHaveBeenCalledTimes(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    expect(mocks.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('spærrer den nye rude ved faneskift og genindlæser den efter Fortryd', async () => {
+    const spaerre = { current: null as Promise<void> | null };
+    const foerste = monter(false, spaerre);
+    let frigiv!: (udfald: FortrydUdfald) => void;
+    foerste.fortryd.mockReturnValue(new Promise((resolve) => { frigiv = resolve; }));
+    await aabnSted();
+    await userEvent.click(screen.getByRole('button', { name: 'Fortryd fra Historik' }));
+    expect(foerste.fortryd).toHaveBeenCalledWith(POST, false);
+    foerste.unmount();
+
+    monter(false, spaerre);
+    await userEvent.click(await screen.findByText('Teststed'));
+    const handling = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+    expect(handling('+ Nyt sted').disabled).toBe(true);
+    expect(handling('Ret navn…').disabled).toBe(true);
+    let frigivRegister!: (steder: KortSted[]) => void;
+    mocks.liste.mockClear().mockResolvedValue({ ...LISTE, steder: [...LISTE.steder, sted('6', 'Testby Nord')] });
+    mocks.register.mockClear().mockResolvedValueOnce(LISTE.steder)
+      .mockImplementationOnce(() => new Promise((resolve) => { frigivRegister = resolve; }));
+    mocks.brug.mockClear();
+
+    await act(async () => { frigiv('ok'); });
+    expect(await screen.findByText('Testby Nord')).toBeTruthy();
+    expect(handling('Ret navn…').disabled).toBe(true);
+    await act(async () => { frigivRegister(LISTE.steder); });
+    expect(handling('+ Nyt sted').disabled).toBe(false);
+    expect(handling('Ret navn…').disabled).toBe(false);
+    expect(mocks.liste).toHaveBeenCalled();
+    expect(mocks.register).toHaveBeenCalled();
+    expect(mocks.brug).toHaveBeenCalledExactlyOnceWith('3');
+  });
+
+  it('rydder det gamle register efter en læsefejl og henter det igen ved Prøv igen', async () => {
+    monter();
+    await aabnSted();
+    const retNavn = screen.getByRole<HTMLButtonElement>('button', { name: 'Ret navn…' });
+    expect(retNavn.disabled).toBe(false);
+    await userEvent.click(retNavn);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    mocks.register.mockRejectedValueOnce(new Error('Testlæsning fejlede'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Fortryd fra Historik' }));
+    expect(await screen.findByText(/Stedregistret kunne ikke hentes\./)).toBeTruthy();
+    expect(retNavn.disabled).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+    await waitFor(() => expect(retNavn.disabled).toBe(false));
+    expect(screen.queryByText(/Stedregistret kunne ikke hentes\./)).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mocks.register).toHaveBeenCalledTimes(3);
+  });
+
+  it('afviser Fortryd fra Historik, mens Gem venter', async () => {
+    const { fortryd } = monter();
+    let frigiv!: (svar: typeof GEMT) => void;
+    mocks.submit.mockReturnValue(new Promise((resolve) => { frigiv = resolve; }));
+    await aabnSted();
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    expect(mocks.submit).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Fortryd fra Historik' }));
+    expect(fortryd).not.toHaveBeenCalled();
+    await act(async () => { frigiv(GEMT); });
+  });
+
+  it('fortryd i dry-run genindlæser hverken liste, register eller samme steds brug', async () => {
+    const { fortryd } = monter(true);
+    await aabnSted();
+    expect(screen.getByTestId('historik').getAttribute('data-dry-run')).toBe('true');
+    await userEvent.click(screen.getByRole('button', { name: 'Fortryd fra Historik' }));
+    expect(fortryd).toHaveBeenCalledWith(POST, false);
+    expect(mocks.liste).toHaveBeenCalledTimes(1);
+    expect(mocks.register).toHaveBeenCalledTimes(1);
+    expect(mocks.brug.mock.calls).toEqual([['3']]);
+  });
+});
+
+describe('StedPlacering · navnehandlinger', () => {
+  it('viser »+ Nyt sted« før filtrene', async () => {
+    monter();
+    await screen.findByText('Teststed');
+    const ny = screen.getByRole('button', { name: '+ Nyt sted' });
+    const filter = screen.getByRole('button', { name: 'Alle' });
+    expect(ny.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each([
+    ['Testby', {}, null],
+    ['Låst sted', { laast_7b: true }, 'Låst: ny import kan stadig fortrydes'],
+    ['Testhenvisning', { type: 'relativ_henvisning' }, 'Afklares med ›Flyt valgte til…‹'],
+  ] as const)('viser handlinger for %s med stedets spærringer', async (navn, over, grund) => {
+    mocks.liste.mockResolvedValue({ steder: [sted('1', navn, over)], godser: [] });
+    monter();
+    await userEvent.click(await screen.findByText(navn));
+    for (const handling of ['Ret navn…', 'Læg sammen…']) {
+      const knap = screen.getByRole<HTMLButtonElement>('button', { name: handling });
+      expect(knap.disabled).toBe(grund !== null);
+      expect(knap.getAttribute('title')).toBe(grund);
+    }
+  });
+
+  it.each([
+    ['uden punkt', {}, { lat: null, lon: null, sikkerhed: null }],
+    ['med lånt punkt', { parent_id: '1' }, { lat: null, lon: null, sikkerhed: null }],
+    ['med eget punkt', { lat: 55.12345678, lon: 10.87654321, koord_sikkerhed: 'omtrentlig' },
+      { lat: 55.12345678, lon: 10.87654321, sikkerhed: 'omtrentlig' }],
+  ] as const)('fjerner Wikidata-ID %s og sender kun gemte koordinater', async (_navn, over, punkt) => {
+    mocks.liste.mockResolvedValue({ ...LISTE, steder: [...LISTE.steder, sted('6', 'Testrup Kirke', { wikidata_qid: 'Q123', ...over })] });
+    monter();
+    await userEvent.click(screen.getByRole('button', { name: 'Alle' }));
+    await userEvent.click(await screen.findByText('Testrup Kirke'));
+    const felt = screen.getByLabelText(/Koordinat/);
+    await userEvent.clear(felt);
+    await userEvent.type(felt, '56.1, 11.2');
+    await userEvent.click(screen.getByRole('button', { name: 'Fjern Wikidata-ID' }));
+    expect(mocks.submit).toHaveBeenCalledWith({
+      art: 'placerSted', subjektType: 'place', subjektId: '6', placeId: '6', ...punkt, fjernQid: true,
+    }, { dryRun: false, role: 'redaktion' });
+  });
+});
+
+describe('Kvittering', () => {
+  const data = { maalId: '3', maalNavn: 'Testby', visMaal: true, linjer: ['Præciseringen er vist.'] };
+
+  it('tvinger kun fortryd efter et eksplicit klik, og Annullér sender intet', async () => {
+    const onFortryd = vi.fn().mockResolvedValueOnce('konflikt').mockResolvedValueOnce('konflikt').mockResolvedValue('ok');
+    const onVisMaal = vi.fn();
+    render(<Kvittering {...data} fortrydPost={POST} onFortryd={onFortryd} onVisMaal={onVisMaal} />);
+    expect(screen.getByText('Ændring i ›Testby‹')).toBeTruthy();
+    expect(screen.getByText(data.linjer[0])).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Vis ›Testby‹' }));
+    expect(onVisMaal).toHaveBeenCalledWith('3');
+    await userEvent.click(screen.getByRole('button', { name: 'Fortryd' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Annullér' }));
+    expect(onFortryd.mock.calls).toEqual([[POST, false]]);
+    await userEvent.click(screen.getByRole('button', { name: 'Fortryd' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Fortryd alligevel' }));
+    expect(onFortryd.mock.calls).toEqual([[POST, false], [POST, false], [POST, true]]);
+  });
+
+  it('henviser til målets Historik uden en entydig post', () => {
+    render(<Kvittering {...data} visMaal={false} fortrydPost={null} onFortryd={vi.fn()} onVisMaal={vi.fn()} />);
+    expect(screen.getByText('Ændring i ›Testby‹')).toBeTruthy();
+    expect(screen.getByText('Fortryd i ›Testby‹s Historik')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
 });
