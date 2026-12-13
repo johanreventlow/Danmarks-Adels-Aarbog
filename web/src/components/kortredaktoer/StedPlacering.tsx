@@ -11,6 +11,7 @@ import { Kvittering, type KvitteringData } from './Kvittering';
 import { Navneformer } from './Navneformer';
 import { NytStedDialog } from './NytStedDialog';
 import { RetNavnDialog } from './RetNavnDialog';
+import { SammenlaegDialog } from './SammenlaegDialog';
 import { StedBrug } from './StedBrug';
 import { StedDetalje, type GemInput } from './StedDetalje';
 import { byggRaekker, filtrerOgSorter, fjernKode, type Filter } from './kortRaekke';
@@ -73,7 +74,8 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
   const [fejl, setFejl] = useState('');
   const [besked, setBesked] = useState('');
   const [revision, setRevision] = useState(0);
-  const [kvittering, setKvittering] = useState<KvitteringData | null>(null);
+  const [kvittering, setKvittering] = useState<(KvitteringData & { nummer: number }) | null>(null);
+  const kvitteringsNummer = useRef(0);
   const [dryRunVisning, setDryRunVisning] = useState('');
   const [aabenDialog, setAabenDialog] = useState<StedDialog | null>(null);
   const travlRef = useRef(false);
@@ -153,6 +155,7 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
 
   async function korSted(change: Change, k?: KvitteringsInput): Promise<StedSkriveUdfald> {
     if (!tagSpaerren()) return { ok: false, fejl: strukturFejl(new Error('En anden handling er i gang.')) };
+    setKvittering(null);
     setFejl('');
     setBesked('');
     setDryRunVisning('');
@@ -188,7 +191,7 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
         nyKvittering = { maalId: k.maalId, maalNavn: k.maalNavn, visMaal: k.visMaal, linjer, fortrydPost };
       }
       await genindlaesEfterAendring();
-      if (nyKvittering) setKvittering(nyKvittering);
+      if (nyKvittering) setKvittering({ ...nyKvittering, nummer: ++kvitteringsNummer.current });
       return { ok: true, result: res.result };
     } finally {
       frigivSpaerren();
@@ -240,7 +243,7 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
       const udfald = await fortryd(post, force);
       if (udfald === 'ok' && !dryRun) {
         await genindlaesEfterAendring();
-        setKvittering((k) => k?.fortrydPost?.id === post.id ? { ...k, fortrydPost: null } : k);
+        setKvittering((k) => k?.fortrydPost?.id === post.id ? { ...k, fortrydPost: null, fortrudt: true } : k);
       }
       return udfald;
     } finally {
@@ -313,7 +316,7 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
         ))}
       </div>
       <div data-scroll style={{ display: 'flex', flexDirection: 'column', flex: 1, height: '100%', minWidth: 0, overflowY: 'auto' }}>
-        {kvittering ? <Kvittering {...kvittering} travl={travl} onFortryd={fortrydSted} onVisMaal={vaelgSted} /> : null}
+        {kvittering ? <Kvittering key={kvittering.nummer} {...kvittering} travl={travl} onFortryd={fortrydSted} onVisMaal={vaelgSted} /> : null}
         {valgtRaekke ? (
           <>
             <div style={{ display: 'flex', flexDirection: 'column', flex: '1 0 auto', minHeight: 0 }}>
@@ -362,6 +365,11 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
           korSted={korSted} dryRunTekst={dryRunVisning} onLuk={lukDialog}
           onFaerdig={(id) => { vaelgSted(id); setBesked('Gemt.'); lukDialog(); }}
           onSammenlaegMed={(maalId) => aabnDialog({ art: 'sammenlaeg', maalId })} />
+      ) : null}
+      {aabenDialog?.art === 'sammenlaeg' && sted && !renderDialog ? (
+        <SammenlaegDialog key={sted.id} fraId={sted.id} startMaalId={aabenDialog.maalId} register={register}
+          laastIds={laastIds} revision={revision} travl={travl} dryRunTekst={dryRunVisning}
+          korMedKvittering={korMedKvittering} vaelgSted={vaelgSted} onLuk={lukDialog} />
       ) : null}
       {(aabenDialog?.art === 'sammenlaeg' || aabenDialog?.art === 'flyt') && renderDialog?.({
         aabenDialog, valgtStedId: sted?.id ?? null, register, typer, laastIds, revision, travl,

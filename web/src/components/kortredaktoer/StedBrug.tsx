@@ -29,7 +29,7 @@ function PersonLink({ id, navn }: { id: string; navn: string | null }) {
   );
 }
 
-function Faktum({ f, ord }: { f: StedBrugFaktum; ord: string | null }) {
+function Faktum({ f, ord, markeret }: { f: StedBrugFaktum; ord: string | null; markeret: boolean }) {
   const [aaben, setAaben] = useState(false);
   const aar = aarAf(f);
   const kilde = f.kilder.length > 0 ? kildeTekst(f.kilder[0]) : null;
@@ -44,6 +44,7 @@ function Faktum({ f, ord }: { f: StedBrugFaktum; ord: string | null }) {
         {f.levende ? <span title="Levende person" style={{ fontSize: 11, fontWeight: 600, color: T.bordeaux, border: `1px solid ${T.bordeaux}`, borderRadius: 8, padding: '0 6px' }}>levende</span> : null}
         {f.konklusion_status === 'tilbagetrukket' ? <span title="Faktummet er trukket tilbage og vises ikke for læsere" style={{ fontSize: 11, fontWeight: 600, color: T.inkMuted, border: `1px solid ${T.lineStrong}`, borderRadius: 8, padding: '0 6px' }}>tilbagetrukket</span> : null}
         <span style={{ color: T.inkMuted }}>{f.faktatype}</span>
+        {markeret ? <mark>Låst af import</mark> : null}
         {aar ? <span style={{ color: T.inkMuted }}>{aar}</span> : null}
         {kilde ? <span style={{ color: T.inkMuted }}>· {kilde}</span> : null}
         {harTekst(f) ? (
@@ -76,7 +77,7 @@ function Faktum({ f, ord }: { f: StedBrugFaktum; ord: string | null }) {
 
 const overskrift: React.CSSProperties = { fontSize: 12, fontWeight: 600, color: T.inkMuted, margin: '10px 0 2px' };
 
-export function StedBrug({ stedId, revision = 0 }: { stedId: string; revision?: number }) {
+export function StedBrug({ stedId, revision = 0, markeret }: { stedId: string; revision?: number; markeret?: string | null }) {
   const [data, setData] = useState<StedBrugData | null>(null);
   const [fejl, setFejl] = useState('');
 
@@ -108,7 +109,7 @@ export function StedBrug({ stedId, revision = 0 }: { stedId: string; revision?: 
                 <div style={{ ...overskrift, marginTop: 0 }}>Fakta ({data.antal.fakta})</div>
                 {data.afkortet ? <div style={{ fontSize: 12.5, color: T.inkMuted }}>Viser de første {data.fakta.length} af {data.antal.fakta} fakta</div> : null}
                 <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                  {data.fakta.map((f) => <Faktum key={f.fact_id} f={f} ord={ord} />)}
+                  {data.fakta.map((f) => <Faktum key={f.fact_id} f={f} ord={ord} markeret={f.fact_id === markeret} />)}
                 </ul>
               </>
             ) : null}

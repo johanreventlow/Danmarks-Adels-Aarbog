@@ -9,13 +9,14 @@ export type KvitteringData = {
   visMaal: boolean;
   linjer: string[];
   fortrydPost: HistPost | null;
+  fortrudt?: boolean;
 };
 
 const knap: React.CSSProperties = {
   fontSize: 13, fontWeight: 600, color: T.bordeaux, border: 0, background: 'transparent', padding: 0,
 };
 
-export function Kvittering({ maalId, maalNavn, visMaal, linjer, fortrydPost, travl = false, onFortryd, onVisMaal }: KvitteringData & {
+export function Kvittering({ maalId, maalNavn, visMaal, linjer, fortrydPost, fortrudt, travl = false, onFortryd, onVisMaal }: KvitteringData & {
   travl?: boolean;
   onFortryd: (post: HistPost, force: boolean) => Promise<FortrydUdfald>;
   onVisMaal: (id: string) => void;
@@ -41,7 +42,7 @@ export function Kvittering({ maalId, maalNavn, visMaal, linjer, fortrydPost, tra
         <div style={{ marginTop: 6 }}>Nyere ændring rører samme data — fortrydes der alligevel, overskrives den.</div>
       ) : null}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', marginTop: 6 }}>
-        {!fortrydPost ? <span>Fortryd i ›{maalNavn}‹s Historik</span> : konfliktId === fortrydPost.id ? (
+        {!fortrydPost ? <span>{fortrudt ? 'Fortrudt.' : `Fortryd i ›${maalNavn}‹s Historik`}</span> : konfliktId === fortrydPost.id ? (
           <>
             <button type="button" disabled={travl || venter} style={knap} onClick={() => void fortryd(true)}>Fortryd alligevel</button>
             <button type="button" style={knap} onClick={() => setKonfliktId(null)}>Annullér</button>
