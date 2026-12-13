@@ -1,6 +1,6 @@
 # Mobil »Dit stamtræ« og »Slægtens stamtræ«: roligere skærm, samme funktioner
 
-Dato: 2026-12-11 · Revision 3 (12/12, efter telefontest af trin 2 og valget for trin 3) · Status: revision til
+Dato: 2026-12-11 · Revision 4 (12/12: Slægtskab-arket fastlagt til trin 4; revision 3 efter telefontest af trin 2 og valget for trin 3) · Status: revision til
 projektejerens godkendelse · Kun mobil (`mobile/`)
 
 **Revision 2 i korte træk.** Projektejeren prøvede første udgave af trin 1 på telefonen og ændrede konceptet:
@@ -453,44 +453,89 @@ til »Slægtled – slægtleddene side om side«.
 
   For hvert punkt skrives bestået eller afvigelse i PR'en.
 
-### Slægtskab (var »Er vi i familie?«, ark, kun Dit stamtræ)
+### Slægtskab (var »Er vi i familie?«, ark, kun Dit stamtræ) *(rev. 4)*
 
-- **Åbning:** Arket åbnes:
-  - af Slægtskab i bundlinjen,
-  - direkte fra en profil,
-  - fra et link med `?til=`.
-- **Arkets titel** er »Slægtskab«. Spørgsmålet »Er vi i familie?« står som indledning. *Claudes valg.*
+Revision 4 (12/12) fastlægger arket oven på koden fra trin 1-3 efter Codex' spec-review. Logikken findes allerede i
+`mobile/src/data/ditStamtrae.ts` og `TraeSkaerm.tsx`. Arket flytter visningen, ikke beregningen. Der ændres intet i
+`packages/core` eller web.
+
+- **Arket** er en RN `Modal` med `presentationStyle="pageSheet"` over Dit stamtræ (RN 0.85.3: nedstrygning via
+  `allowSwipeDismissal` og `onRequestClose`; Androids tilbageknap bruger samme lukkehandling).
+  - Træet bliver stående under arket med sin visning, sine vandrette og lodrette rullepositioner og bundlinjens valgte
+    visning. Baggrunden kan ikke betjenes, mens arket er åbent.
+  - Søgefeltets »Gå til person« og hjem bruges fra træet efter luk, ikke inde i arket.
+- **Åbning:**
+  - Slægtskab i bundlinjen åbner arket. Knappen kan først bruges, når modellen er klar.
+  - *(rev. 5, projektejeren 13/12)* Tror appen, at arket allerede er åbent, når knappen trykkes (iOS kan i sjældne
+    tilfælde droppe et ark, der vises, mens profilen glider væk), lukker knappen tilstanden og åbner arket igen i
+    næste frame. Knappen kan aldrig blive død.
+  - Profilens »Slægtskab« med registreret identitet lukker profilen (`dismissTo`, som i dag) og åbner arket over Dit
+    stamtræ med profilen som Til. Uden registreret identitet åbner profilknappen fortsat `/slaegtskab?a=<id>`
+    (forskersammenligningen), uændret.
+  - Et link med `?til=` (se nedenfor).
+- **Arkets titel** er »Find familieforbindelse« *(rev. 5, projektejeren 13/12; dækker også ægteskab og passer, når Fra
+  ikke er dig)*. Der er ingen indledning under titlen. Slægtskab-knappen i bundlinjen læses op med samme navn. Ved
+  største tekst må titlen gå over to linjer; »Luk« står fast til højre.
 - **Fra og Til** står øverst, hver med sin »Skift«, som læses op med navn.
-  - Fra er forudfyldt med dig.
-  - *(rev. 2)* Fra vises kun her.
-- **Svaret** står i ord og dækker alle tilstande, koden kender i dag (`data/ditStamtrae.ts`):
-  - før valg,
-  - samme person,
-  - blodsforbindelse med trin,
-  - ægteskab,
-  - »Ingen blodsforbindelse i Aarbogen«.
-- **Vejen:** Trinnene er links til profiler og viser led og årstal. Forbeholdet står på det konkrete led.
-- **Rulning:** Arket kan rulle, så knapperne ikke dækker vejen, også med stor tekst og tastatur.
-- **Åben og lukket** *(rev. 2)*: Beregneren har sin egen tilstand (åben/lukket), adskilt fra Til.
-  - Manuel genåbning beholder Fra og Til.
+  - Fra er forudfyldt med dig. *(rev. 2)* Fra vises kun her.
+  - *(rev. 5)* Fra og Til er felter med etiketten (FRA/TIL) over navnet og »Skift« til højre. Til har desuden »Ryd
+    valget« som et ×-felt yderst til højre (som feltet før trin 4), ikke som egen linje.
+  - »Skift« viser søgevælgeren inde i samme ark. »Annullér« vender tilbage til arket med fokus på det felt, der blev
+    skiftet. Et tryk på et søgeresultat virker, mens tastaturet er oppe.
+  - *(rev. 5)* Både Fra og Til viser samme genveje over søgningen, mens feltet er tomt (★ Mig/Min forfar, stamfaderen,
+    senest set og linjerne).
+- **Svaret** står i ord. Rækkefølgen er den, koden har i dag: før valg → samme person → blodsforbindelse → ægteskab →
+  »Ingen blodsforbindelse i Aarbogen«.
+  - Samme person bruger Fra-etikettens selvtekst, som i dag (»Det er dig selv« / »Det er din forfar« / »Det er startpersonen«), og har ingen trin.
+  - Ægteskab omfatter både egen ægtefælle og Til gift med en blodslægtning.
+  - *(rev. 5, projektejeren 13/12)* Ægteskab viser også vejen: fra Fra ad den første blodsvej til blodslægtningen,
+    derefter Til som sidste trin, mærket »Ægtefælle til <navn>« med en rude i stedet for en prik. Er Til Fras egen
+    ægtefælle, er vejen to trin. Ægteskabssvaret har ingen »JA · N LED«-kicker. Trinene kan trykkes som de andre.
+  - Blodsforbindelse viser den første vej, som i dag, med forbeholdet på det konkrete led.
+  - Et ændret svar læses op én gang.
+- **Vejen:** Trinene viser led og årstal og er links til profiler.
+  - Et tryk på et trin lukker arket midlertidigt. Når arket er lukket helt, åbnes profilen. På iOS er »helt lukket«
+    `onDismiss`. Android har ikke `onDismiss`, så dér åbnes profilen, når modalen er fjernet (`visible` sat til false
+    og næste frame tegnet). Telefontesten sker på iPhone; Android afprøves i emulatoren, ellers står det som kendt
+    rest i PR'en.
+  - »Tilbage« fra profilen genåbner arket med samme Fra, Til og rulleposition, med fokus på det trin, der blev trykket.
+    Kun almindeligt »Tilbage« genoptager det midlertidigt lukkede ark. Trykker man på profilens egen »Slægtskab«, er
+    det en ny indgang, som erstatter det gamle forløb (ny Til, Fra nulstilles som ved et link).
+  - Profilens »Vis i stamtræ« afslutter den midlertidige tilstand: arket genåbnes ikke, Fra og Til bevares til næste
+    gang, og Familie vises ved profilpersonen, også uden identitet.
+- **Rulning:** Arket kan rulle, så knapperne aldrig dækker vejen, også ved største tekst og med tastaturet oppe. »Luk«
+  er altid synlig. *(rev. 5, projektejeren 13/12)* »Luk« står øverst til højre i arkets faste titellinje sammen med
+  titlen, som i appens øvrige ark; den ruller ikke med. Arkets indhold har én venstrekant (16 pt); svarkortet og
+  vejens trin flugter med felterne.
+- **Åben og lukket** *(rev. 2)*: Beregneren har sin egen tilstand (`ditSammenlignAaben`), adskilt fra Til. Manuel
+  genåbning beholder Fra og Til.
 - **Handlinger:**
-  - »Vis [Til] i træet« lukker arket, sætter fokus til Til og skifter til Familie.
-  - Én lukkevej: »Luk« eller stryg ned. Begge gendanner træets præcise placering og visning.
+  - »Vis [Til] i træet« vises kun ved gyldigt Til. Den lukker arket og bruger samme store-handlinger som profilens »Vis
+    i stamtræ«: Til bliver fokus, visningen bliver Familie, og Til centreres, også når personen allerede var fokus
+    (samme id skal også udløse centreringen).
+  - Én lukkevej: »Luk« eller stryg ned. Begge viser træet præcis, som det stod.
+- **Historik (»Senest set«):** Åbning, luk og valg af Fra og Til giver ingen post. En profil åbnet fra vejen noteres som
+  et profilbesøg. »Vis [Til] i træet« noterer det udgående fokus og Til hver højst én gang, med Til øverst. Er de samme
+  person, noteres personen én gang.
+- **VoiceOver:** Fokus går til arkets titel, når arket er vist, og efter luk til den knap, der åbnede det. Kom arket fra
+  en profil eller et link, går fokus til »Slægtskab« i bundlinjen, eller træets overskrift, hvis knappen mangler.
 - **`?til=` er en engangsindgang:**
-  - Parameteren bruges, når data er klar, og ryddes derefter. Det samme link åbner arket igen efter Luk (testen i
+  - Linket venter, til modellen er klar og fokuseret, kanoniseres (samme_som) og bruges én gang. `til` fjernes fra
+    adressen, og andre parametre bevares. Det samme link kan bruges igen og åbner arket igen efter Luk (testen i
     `slaegtsnavigation.test.tsx` bevares).
   - Fra nulstilles til den tilgængelige identitet ved et link, men ikke når man selv genåbner arket.
-  - Findes ingen identitet i den aktuelle model, åbner arket med tomt, valgbart Fra.
-  - Et ukendt Til åbner arket med »før valg«.
-  - VoiceOver får arkets titel som fokus.
+  - Findes ingen identitet i den aktuelle model, åbner arket med tomt, valgbart Fra. Luk viser derefter introduktionen,
+    som enhver almindelig indgang til Dit stamtræ uden identitet.
+  - Et ukendt Til åbner arket med »før valg«. Mangler Til i eksempeldata (offline), står offlineforklaringen ved Til.
+    Linkets mål gemmes særskilt (ikke kun som valgt Til, som bliver `null`), så det kan bruges, når de rigtige data er
+    klar. Det erstattes af et nyt Til eller »Ryd valget«.
+  - Skifter modellen (fx fra eksempeldata til live), valideres både Fra og Til igen, og et gemt linkmål bruges.
 - **Uden identitet:** Profilens forskersammenligning (`/slaegtskab`, når `meId` mangler) bevares uændret.
-- **Indtil arket findes (trin 1-3)** *(rev. 2)*: Slægtskab i bundlinjen åbner og lukker den nuværende
-  sammenligning på samme skærm. Den åbne/lukkede tilstand og `?til=`-reglerne ovenfor gælder allerede her.
-  - Til-feltet og Fra-linjen »fra [navn] ▾« står kun der.
-  - Et tryk på den valgte visningsknap lukker sammenligningen og viser samme visning og fokus. Et tryk på en anden
-    visningsknap lukker og skifter.
-  - Den præcise rulleposition kræves først med arket i trin 4, hvor træet bliver stående under arket. I trin 1-3
-    ruller Familie ind ved fokus som ved start.
+- **Fravalgt i revision 4:** profilen åbnet *over* arket (to view controllers oven på hinanden på iOS) og en separat
+  søgevælger-modal oven på arket.
+- **Trin 1-3** *(historik)*: Indtil arket fandtes, åbnede Slægtskab en sammenligning på samme skærm. Den fjernes i trin
+  4 sammen med dens Til-felt og Fra-linjen »fra [navn] ▾«. Testene for luk via bundlinjen og søgning under
+  sammenligningen erstattes af test for arket.
 
 ## Faneikoner *(rev. 2)*
 
@@ -598,7 +643,7 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
   - Man skal kunne høre fokusperson, relation, usikkerhed og position.
   - Man skal kunne skifte søskende og led med knapper. *(rev. 3)* Generationer mangler det endnu (kendt rest, se
     Generationer).
-  - Arkets svar læses op, og fokus vender tilbage til den knap, der åbnede arket.
+  - Arkets svar læses op, og fokus vender tilbage som beskrevet under Slægtskab (rev. 4).
   - Bundlinjens visninger har valgt tilstand.
 - **Betegnelser** *(rev. 2)*:
   - Visningerne hedder »Familie«, »Generationer« og »Slægtled«. Beregneren hedder »Slægtskab«.

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import type { GaaTilForslag } from '../data/gaaTilForslag';
 import { usePersonValg } from '../data/personValg';
-import { Border, Colors, Fonts, NavigationSize, Radius, Type } from '../theme/tokens';
+import { Border, Colors, Fonts, NavigationSize, Radius, Space, Type } from '../theme/tokens';
 import { TastaturRamme } from './TastaturRamme';
 import { BtnLabel, Mono, Serif } from './Typography';
 
@@ -14,11 +14,13 @@ export function PersonPicker({
   onClose,
   onPick,
   forslag,
+  inline = false,
 }: {
   visible: boolean;
   title: string;
   onClose: () => void;
   onPick: (id: string) => void;
+  inline?: boolean;
   // Genveje over søgningen, mens feltet er tomt (stamtræets »Start fra«). Med forslag åbner tastaturet ikke af sig selv,
   // ellers dækker det genvejene.
   // `gruppe`: forslag i træk med samme gruppe står som én blok med gruppens navn én gang og valgene side om side
@@ -34,77 +36,81 @@ export function PersonPicker({
     if (!visible) setQuery('');
   }, [visible]);
 
+  const indhold = (
+    <View style={inline ? styles.inline : styles.sheet}>
+      <View style={styles.header}>
+        <Serif size={21} style={styles.title}>{title}</Serif>
+        <Pressable onPress={onClose} accessibilityRole="button" style={styles.close}>
+          <BtnLabel size={13} color={Colors.bordeaux}>{inline ? 'Annullér' : 'Luk'}</BtnLabel>
+        </Pressable>
+      </View>
+      <TextInput
+        style={styles.input}
+        placeholder="Søg navn…"
+        placeholderTextColor={Colors.inkMuted}
+        value={query}
+        onChangeText={setQuery}
+        autoCorrect={false}
+        autoFocus={!forslag?.length}
+      />
+      <FlatList
+        style={styles.resultater}
+        data={results}
+        keyExtractor={(p) => p.id}
+        keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={forslag?.length && !query.trim() ? (
+          <View style={styles.forslag}>
+            {grupperForslag(forslag).map((g, gi) => (
+              <View key={`${g.gruppe ?? ''}:${gi}`} style={g.gruppe ? styles.forslagGruppe : undefined}>
+                {g.gruppe ? <Mono size={Type.label.fontSize} color={Colors.goldInk} style={styles.forslagGruppeNavn}>{g.gruppe}</Mono> : null}
+                <View style={g.gruppe ? styles.forslagValg : undefined}>
+                  {g.valg.map((f) => (
+                    <Pressable
+                      key={`${f.etiket}:${f.id}`}
+                      style={[g.gruppe ? styles.forslagKort : styles.forslagRaekke, f.deaktiveret && styles.forslagDeaktiveret]}
+                      disabled={f.deaktiveret}
+                      onPress={f.deaktiveret ? undefined : () => onPick(f.id)}
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: f.deaktiveret === true }}
+                      accessibilityLabel={[g.gruppe, f.etiket, f.undertekst].filter(Boolean).join(', ')}>
+                      <BtnLabel size={13} color={f.deaktiveret ? Colors.inkMuted : Colors.bordeaux}>{f.etiket}</BtnLabel>
+                      {f.undertekst ? <Mono size={Type.label.fontSize} color={Colors.inkMuted} style={{ marginTop: 2 }} numberOfLines={2}>{f.undertekst}</Mono> : null}
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        renderItem={({ item }) => (
+          <Pressable
+            style={styles.row}
+            accessibilityRole="button"
+            accessibilityLabel={item.years ? `${item.name}, ${item.years}` : item.name}
+            onPress={() => {
+              onPick(item.id);
+              setQuery('');
+            }}>
+            <View style={styles.avatar}>
+              <Serif size={15} color={Colors.bordeaux}>{item.name[0]?.toUpperCase() ?? '?'}</Serif>
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Serif size={17} style={{ lineHeight: 18 }}>{item.name}</Serif>
+              {item.years ? <Mono size={Type.label.fontSize} color={Colors.inkMuted} style={{ marginTop: 1 }}>{item.years}</Mono> : null}
+            </View>
+          </Pressable>
+        )}
+      />
+    </View>
+  );
+  if (inline) return visible ? indhold : null;
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <TastaturRamme>
-      <View style={styles.backdrop}>
-        <Pressable style={{ flex: 1 }} onPress={onClose} />
-        <View style={styles.sheet}>
-          <View style={styles.header}>
-            <Serif size={21} style={styles.title}>{title}</Serif>
-            <Pressable onPress={onClose} accessibilityRole="button" style={styles.close}>
-              <BtnLabel size={13} color={Colors.bordeaux}>Luk</BtnLabel>
-            </Pressable>
-          </View>
-          <TextInput
-            style={styles.input}
-            placeholder="Søg navn…"
-            placeholderTextColor={Colors.inkMuted}
-            value={query}
-            onChangeText={setQuery}
-            autoCorrect={false}
-            autoFocus={!forslag?.length}
-          />
-          <FlatList
-            style={{ marginTop: 12 }}
-            data={results}
-            keyExtractor={(p) => p.id}
-            keyboardShouldPersistTaps="handled"
-            ListHeaderComponent={forslag?.length && !query.trim() ? (
-              <View style={styles.forslag}>
-                {grupperForslag(forslag).map((g, gi) => (
-                  <View key={`${g.gruppe ?? ''}:${gi}`} style={g.gruppe ? styles.forslagGruppe : undefined}>
-                    {g.gruppe ? <Mono size={Type.label.fontSize} color={Colors.goldInk} style={styles.forslagGruppeNavn}>{g.gruppe}</Mono> : null}
-                    <View style={g.gruppe ? styles.forslagValg : undefined}>
-                      {g.valg.map((f) => (
-                        <Pressable
-                          key={`${f.etiket}:${f.id}`}
-                          style={[g.gruppe ? styles.forslagKort : styles.forslagRaekke, f.deaktiveret && styles.forslagDeaktiveret]}
-                          disabled={f.deaktiveret}
-                          onPress={f.deaktiveret ? undefined : () => onPick(f.id)}
-                          accessibilityRole="button"
-                          accessibilityState={{ disabled: f.deaktiveret === true }}
-                          accessibilityLabel={[g.gruppe, f.etiket, f.undertekst].filter(Boolean).join(', ')}>
-                          <BtnLabel size={13} color={f.deaktiveret ? Colors.inkMuted : Colors.bordeaux}>{f.etiket}</BtnLabel>
-                          {f.undertekst ? <Mono size={Type.label.fontSize} color={Colors.inkMuted} style={{ marginTop: 2 }} numberOfLines={2}>{f.undertekst}</Mono> : null}
-                        </Pressable>
-                      ))}
-                    </View>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-            renderItem={({ item }) => (
-              <Pressable
-                style={styles.row}
-                accessibilityRole="button"
-                accessibilityLabel={item.years ? `${item.name}, ${item.years}` : item.name}
-                onPress={() => {
-                  onPick(item.id);
-                  setQuery('');
-                }}>
-                <View style={styles.avatar}>
-                  <Serif size={15} color={Colors.bordeaux}>{item.name[0]?.toUpperCase() ?? '?'}</Serif>
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Serif size={17} style={{ lineHeight: 18 }}>{item.name}</Serif>
-                  {item.years ? <Mono size={Type.label.fontSize} color={Colors.inkMuted} style={{ marginTop: 1 }}>{item.years}</Mono> : null}
-                </View>
-              </Pressable>
-            )}
-          />
+        <View style={styles.backdrop}>
+          <Pressable style={{ flex: 1 }} onPress={onClose} />
+          {indhold}
         </View>
-      </View>
       </TastaturRamme>
     </Modal>
   );
@@ -132,6 +138,8 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 26,
   },
+  inline: { flex: 1, paddingHorizontal: Space[4], paddingTop: Space[4] },
+  resultater: { marginTop: 12 },
   forslag: { marginBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint, paddingBottom: 6 },
   forslagDeaktiveret: { opacity: 0.8 },
   forslagRaekke: { minHeight: NavigationSize.pressTarget, paddingVertical: 10 },
@@ -155,6 +163,7 @@ const styles = StyleSheet.create({
     color: Colors.ink,
   },
   row: {
+    minHeight: NavigationSize.pressTarget,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,

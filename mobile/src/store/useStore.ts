@@ -221,7 +221,10 @@ export type State = TraeTilstand & {
   // Start og mål for sammenligningen hører kun til Dit stamtræ og gemmes ikke på enheden.
   ditStartId: string | null; // null følger meId
   ditTilId: string | null;
+  ditTilLink: string | null; // råt linkmål, også når det mangler i modellen
   ditSammenlignAaben: boolean;
+  ditSammenlignPause: { trinId: string; scrollY: number; fase: 'lukker' | 'profil' } | null;
+  ditCentrerTaeller: number;
   ditVistUdefra: boolean;
   relA: string | null;
   relB: string | null;
@@ -260,6 +263,12 @@ export type State = TraeTilstand & {
   setDitStart: (id: string | null) => void;
   setDitTil: (id: string | null) => void;
   setDitSammenlignAaben: (aaben: boolean) => void;
+  aabnDitSammenlignFraLink: (til: string) => void;
+  pauseDitSammenlign: (trinId: string, scrollY: number) => void;
+  markerDitSammenlignProfil: () => void;
+  genoptagDitSammenlign: () => void;
+  rydDitSammenlignPause: () => void;
+  visTilITraeet: (id: string) => void;
   markerDitVistUdefra: () => void;
   aktiverTrae: (noegle: TraeNoegle) => void;
   forladTrae: (trae: TraeNoegle) => void;
@@ -330,7 +339,10 @@ export const useStore = create<State>((set, get) => ({
   harGemtMe: false,
   ditStartId: null,
   ditTilId: null,
+  ditTilLink: null,
   ditSammenlignAaben: false,
+  ditSammenlignPause: null,
+  ditCentrerTaeller: 0,
   ditVistUdefra: false,
   relA: null,
   relB: null,
@@ -415,7 +427,8 @@ export const useStore = create<State>((set, get) => ({
         meId: kanoniskMe,
         meRolle,
         harGemtMe,
-        ditStartId: gyldigtDitStart(foer, model),
+        ditStartId: gyldigtIdIModel(foer.ditStartId, model),
+        ditTilId: gyldigtDitTil(foer, model),
       });
       // Biografierne i baggrunden: appen (træ, søgning, personsider) er brugbar med det samme; feedet venter
       // på biosStatus. Stemples ind i en KOPI af modellen (spejl af web's withFeedBios), bundet til denne
@@ -452,6 +465,7 @@ export const useStore = create<State>((set, get) => ({
       // loadGeo()-actionen til en no-op i offline-tilstand.
       stashedLoadGeo = null;
       geoGeneration++;
+      const foer = get();
       set({
         status: 'ready',
         source: 'seed',
@@ -475,11 +489,12 @@ export const useStore = create<State>((set, get) => ({
         storieBy: {}, // SEED bærer ingen stories — historie-kort udelades
         feedPins: [], // SEED bærer ingen pins — feed'en vises ukurateret
         rootId: SEED.rootId,
-        ...startTraeer(get(), model, SEED.rootId, lager, get().meId ?? gemtMe?.meId ?? null),
+        ...startTraeer(foer, model, SEED.rootId, lager, foer.meId ?? gemtMe?.meId ?? null),
         relA: SEED.relAId,
         relB: SEED.relBId,
         canonicalIdById: {}, // seed har ingen samme_som
-        ditStartId: gyldigtDitStart(get(), model),
+        ditStartId: gyldigtIdIModel(foer.ditStartId, model),
+        ditTilId: gyldigtDitTil(foer, model),
       });
     }
   },
@@ -556,8 +571,8 @@ export const useStore = create<State>((set, get) => ({
     const { source } = get();
     if (id) set({ meId: id, meRolle: rolle, ditStartId: null });
     else set({
-      meId: null, meRolle: 'mig', ditStartId: null, ditTilId: null,
-      ditSammenlignAaben: false, ditVistUdefra: false,
+      meId: null, meRolle: 'mig', ditStartId: null, ditTilId: null, ditTilLink: null,
+      ditSammenlignAaben: false, ditSammenlignPause: null, ditVistUdefra: false,
     });
     if (id) get().setFocus(get().canonicalId(id), 'dit');
     if (source !== 'live') return;
@@ -577,18 +592,66 @@ export const useStore = create<State>((set, get) => ({
   },
 
   setDitTil: (id) => {
-    const til = id ? get().canonicalId(id) : null;
-    set({ ditTilId: til && get().model?.byId[til] ? til : null });
+    const { model, canonicalIdById } = get();
+    set({ ditTilId: gyldigtIdIModel(id, model, canonicalIdById), ditTilLink: null });
   },
 
   setDitSammenlignAaben: (aaben) => set({ ditSammenlignAaben: aaben }),
+
+  aabnDitSammenlignFraLink: (til) => {
+    const { model, canonicalIdById } = get();
+    set({
+      ditTilLink: til,
+      ditTilId: gyldigtIdIModel(til, model, canonicalIdById),
+      ditStartId: null,
+      ditSammenlignPause: null,
+      ditSammenlignAaben: true,
+    });
+  },
+
+  pauseDitSammenlign: (trinId, scrollY) => set({
+    ditSammenlignAaben: false,
+    ditSammenlignPause: { trinId, scrollY, fase: 'lukker' },
+  }),
+
+  markerDitSammenlignProfil: () => {
+    const pause = get().ditSammenlignPause;
+    if (pause?.fase === 'lukker') set({ ditSammenlignPause: { ...pause, fase: 'profil' } });
+  },
+
+  genoptagDitSammenlign: () => {
+    if (get().ditSammenlignPause?.fase === 'profil') set({ ditSammenlignAaben: true });
+  },
+
+  rydDitSammenlignPause: () => set({ ditSammenlignPause: null }),
+
+  visTilITraeet: (id) => {
+    const state = get();
+    const { model, canonicalIdById } = state;
+    const til = gyldigtIdIModel(id, model, canonicalIdById);
+    if (!til) return;
+
+    const { focusId, visning } = traeSlot(state, 'dit');
+    const udgaaende = gyldigtIdIModel(focusId, model, canonicalIdById);
+    set({ ditSammenlignAaben: false, ditSammenlignPause: null });
+    state.markerDitVistUdefra();
+    if (visning === 'familie' && udgaaende && udgaaende !== til) state.noterSet(udgaaende, 'dit');
+    state.setVisning('familie', 'dit');
+    // Fra Generationer og Slægtled har visningsskiftet allerede noteret det udgående fokus.
+    state.setFocus(til, 'dit', { noter: visning === 'familie' || udgaaende !== til });
+    set((s) => ({ ditCentrerTaeller: s.ditCentrerTaeller + 1 }));
+  },
 
   markerDitVistUdefra: () => set({ ditVistUdefra: true }),
 
   forladTrae: (trae) => {
     const state = get();
     noterUdgaaendeFokus(state, trae);
-    if (trae === 'dit' && state.ditVistUdefra) set({ ditVistUdefra: false });
+    if (trae === 'dit') {
+      state.rydDitSammenlignPause();
+      if (state.ditSammenlignAaben) set({ ditSammenlignAaben: false });
+      if (state.ditVistUdefra) set({ ditVistUdefra: false });
+    }
   },
 
   aktiverTrae: (noegle) => {
@@ -870,8 +933,14 @@ useStore.subscribe((st, prev) => {
 export const selectMeId = (s: State): string | null =>
   s.meId ? (s.canonicalIdById[s.meId] ?? s.meId) : null;
 
-function gyldigtDitStart(s: State, model: Model): string | null {
-  const id = s.ditStartId;
-  const start = id ? (model.canonicalIdById?.[id] ?? id) : null;
-  return start && model.byId[start] ? start : null;
+export const selectDitTilManglerOffline = (s: State): boolean =>
+  s.source === 'seed' && s.ditTilLink !== null && s.ditTilId === null;
+
+function gyldigtIdIModel(id: string | null, model: Model | null, canonicalIdById = model?.canonicalIdById): string | null {
+  const kanonisk = id ? canonicalIdById?.[id] ?? id : null;
+  return kanonisk && model?.byId[kanonisk] ? kanonisk : null;
+}
+
+function gyldigtDitTil(s: State, model: Model): string | null {
+  return gyldigtIdIModel(s.ditTilLink, model) ?? gyldigtIdIModel(s.ditTilId, model);
 }

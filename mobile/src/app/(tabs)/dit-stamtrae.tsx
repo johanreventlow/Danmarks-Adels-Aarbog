@@ -1,6 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRoute } from 'expo-router';
 import type { NavigationProp } from 'expo-router/react-navigation';
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { TraeSkaerm } from '@/components/TraeSkaerm';
 import { MinimumTypeSize } from '@/components/Typography';
 import { useStore } from '@/store/useStore';
@@ -11,7 +11,24 @@ export default function DitStamtrae() {
   const { key } = useRoute();
   const navigation = useNavigation<NavigationProp<{ 'dit-stamtrae': Record<string, unknown> }>>();
   const status = useStore((s) => s.status);
-  const setDitTil = useStore((s) => s.setDitTil);
+
+  useEffect(() => {
+    let pauseVedBlur: ReturnType<typeof useStore.getState>['ditSammenlignPause'] = null;
+    const fjernBlur = navigation.addListener('blur', () => {
+      const { ditSammenlignPause } = useStore.getState();
+      pauseVedBlur = ditSammenlignPause?.fase === 'profil' ? ditSammenlignPause : null;
+    });
+    const fjernFokus = navigation.addListener('focus', () => {
+      const state = useStore.getState();
+      const genoptag = pauseVedBlur && pauseVedBlur === state.ditSammenlignPause;
+      pauseVedBlur = null;
+      if (genoptag) state.genoptagDitSammenlign();
+    });
+    return () => {
+      fjernBlur();
+      fjernFokus();
+    };
+  }, [navigation]);
 
   useFocusEffect(useCallback(() => {
     if (typeof til !== 'string' || status !== 'ready') return;
@@ -24,10 +41,7 @@ export default function DitStamtrae() {
       if (!params || !('til' in params)) return;
       const { til: _til, ...resterende } = params;
 
-      state.setDitStart(null);
-      state.setDitTil(til);
-      state.setDitSammenlignAaben(true);
-      state.markerDitVistUdefra();
+      state.aabnDitSammenlignFraLink(til);
 
       // Expo kopierer søgeparametre til den overliggende rute ved navigation gennem rodstakken.
       const tabs = navigation.getParent();
@@ -48,7 +62,7 @@ export default function DitStamtrae() {
 
   return (
     <MinimumTypeSize.Provider value={Type.label.fontSize}>
-      <TraeSkaerm trae="dit" onVaelgTil={setDitTil} />
+      <TraeSkaerm trae="dit" />
     </MinimumTypeSize.Provider>
   );
 }

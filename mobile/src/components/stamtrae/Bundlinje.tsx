@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import type { Visning } from '@/store/useStore';
 import { Border, Colors, NavigationSize, Radius, Space } from '@/theme/tokens';
@@ -9,19 +10,20 @@ const VISNINGER = [
   { id: 'generationer', navn: 'Generationer', label: 'Generationer – op og ned gennem generationerne', Ikon: GenerationerIkon },
   { id: 'slaegtled', navn: 'Slægtled', label: 'Slægtled – slægtleddene side om side', Ikon: SlaegtledIkon },
 ] as const;
-const SLAEGTSKAB_NAVN = 'Beregn slægtskab';
+const SLAEGTSKAB_NAVN = 'Find familieforbindelse';
 
-export function Bundlinje({ visning, onVisning, slaegtskab, onLayout }: {
+export function Bundlinje({ visning, onVisning, slaegtskab, slaegtskabRef, onLayout }: {
   visning: Visning;
   onVisning: (v: Visning) => void;
   slaegtskab?: { aaben: boolean; onPress: () => void };
+  slaegtskabRef?: Ref<View>;
   onLayout?: (e: LayoutChangeEvent) => void;
 }) {
   return (
     <View style={styles.bundlinje} onLayout={onLayout}>
       <View style={styles.visninger}>
         {VISNINGER.map(({ id, navn, label, Ikon }) => {
-          const valgt = id === visning && !slaegtskab?.aaben;
+          const valgt = id === visning;
           return (
             <Pressable key={id} accessibilityRole="button" accessibilityLabel={label}
               accessibilityState={{ selected: valgt }} onPress={() => onVisning(id)}
@@ -35,13 +37,10 @@ export function Bundlinje({ visning, onVisning, slaegtskab, onLayout }: {
         })}
       </View>
       {slaegtskab && (
-        <Pressable style={[styles.knap, slaegtskab.aaben ? styles.valgt : styles.omrids]}
+        <Pressable ref={slaegtskabRef} style={[styles.knap, styles.omrids]}
           onPress={slaegtskab.onPress} accessibilityRole="button" accessibilityLabel={SLAEGTSKAB_NAVN}
-          accessibilityState={{ expanded: slaegtskab.aaben, selected: slaegtskab.aaben }}>
-          <SlaegtskabIkon size={NavigationSize.smallCrest} color={slaegtskab.aaben ? Colors.onBordeaux : Colors.bordeaux} />
-          {slaegtskab.aaben && (
-            <BtnLabel color={Colors.onBordeaux} numberOfLines={1} style={styles.navn}>{SLAEGTSKAB_NAVN}</BtnLabel>
-          )}
+          accessibilityState={{ expanded: slaegtskab.aaben }}>
+          <SlaegtskabIkon size={NavigationSize.smallCrest} color={Colors.bordeaux} />
         </Pressable>
       )}
     </View>

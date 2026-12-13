@@ -11,13 +11,13 @@ import { AccessibilityInfo, findNodeHandle, Platform, Pressable, ScrollView, Sty
 import Svg, { Line } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
-import { DitSlaegtsfelt, DitSlaegtsvej } from '@/components/DitSlaegtsvej';
 import { DitStamtraeStart } from '@/components/DitStamtraeStart';
 import { LoadGate } from '@/components/LoadGate';
 import { TabTopBar } from '@/components/TabTopBar';
 import { TopBar } from '@/components/TopBar';
 import { Bundlinje } from '@/components/stamtrae/Bundlinje';
 import { RaekkePil } from '@/components/stamtrae/RaekkePil';
+import { SammenlignArk } from '@/components/stamtrae/SammenlignArk';
 import { Soegefelt } from '@/components/stamtrae/Soegefelt';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
 import { buildBidirectionalColumns, byggFokusRaekker, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
@@ -25,21 +25,21 @@ import { PersonPicker } from '@/components/PersonPicker';
 import { fokusRulY, naboSoeskende } from '@/data/fokusRul';
 import { hjemForslag, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
-import { useDitSlaegtsvej } from '@/data/ditStamtrae';
 import { boernIBogensOrden, childrenOf, kunAarstal, parentsOf, sporRute, wayToMe, type WayStep } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
-import { selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
+import { selectDitTilManglerOffline, selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space, Type } from '@/theme/tokens';
 
 type SoeskendeSkift = { id: string; flytVoiceOver: boolean };
 
 // Den synlige træskærm aktiverer sin plads i storen. Et fokus fra adressen
 // anvendes igen ved ny model, men ikke når man kommer tilbage fra en personside.
-export function TraeSkaerm({ trae, fokus, onVaelgTil }:
-  | { trae: 'dit'; fokus?: never; onVaelgTil: (id: string | null) => void }
-  | { trae: 'slaegt'; fokus?: string; onVaelgTil?: never }
+export function TraeSkaerm({ trae, fokus }:
+  | { trae: 'dit'; fokus?: never }
+  | { trae: 'slaegt'; fokus?: string }
 ) {
   const navigation = useNavigation();
+  const router = useRouter();
   useEffect(() => {
     if (trae !== 'slaegt') return;
     return navigation.addListener('beforeRemove', () => {
@@ -80,53 +80,89 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
   const offlineMedGemtValg = useStore((s) => s.source !== 'live' && s.harGemtMe);
   const startId = useStore((s) => trae === 'dit' ? s.ditStartId ?? selectMeId(s) : null);
   const setDitStart = useStore((s) => s.setDitStart);
+  const setDitTil = useStore((s) => s.setDitTil);
   const tilId = useStore((s) => trae === 'dit' ? s.ditTilId : null);
+  const offlineTilMangler = useStore((s) => trae === 'dit' && selectDitTilManglerOffline(s));
   const ditVistUdefra = useStore((s) => s.ditVistUdefra);
-  const visSammenligning = useStore((s) => trae === 'dit' && s.ditSammenlignAaben);
+  const ditSammenlignAaben = useStore((s) => trae === 'dit' && s.ditSammenlignAaben);
+  const ditSammenlignPause = useStore((s) => trae === 'dit' ? s.ditSammenlignPause : null);
+  const ditCentrerTaeller = useStore((s) => trae === 'dit' ? s.ditCentrerTaeller : 0);
   const setDitSammenlignAaben = useStore((s) => s.setDitSammenlignAaben);
+  const pauseDitSammenlign = useStore((s) => s.pauseDitSammenlign);
+  const rydDitSammenlignPause = useStore((s) => s.rydDitSammenlignPause);
+  const visTilITraeet = useStore((s) => s.visTilITraeet);
   const senestSet = useStore((s) => traeSlot(s, trae).senestSet);
   const gaaTil = useStore((s) => s.gaaTil);
   const [gaaTilAaben, setGaaTilAaben] = useState(false);
   const fokusId = useStore((s) => traeSlot(s, trae).focusId);
   const fokusperson = fokusId ? model?.byId[fokusId] : undefined;
   const harPersoner = !!model?.persons.length;
-  const fraNavn = startId ? model?.byId[startId]?.name ?? null : null;
-  const tilNavn = tilId ? model?.byId[tilId]?.name : undefined;
+  const fraId = startId && model?.byId[startId] ? startId : null;
   const foersteGang = trae === 'dit' && harPersoner && !ditVistUdefra && !offlineMedGemtValg && !(meId && model?.byId[meId]);
-  const vej = useDitSlaegtsvej(visSammenligning ? startId : null, tilId);
-  const startEtiket = startId === meId ? (meRolle === 'forfar' ? 'Din forfar' : 'Dig') : 'Startperson';
-  const selvSvar = startEtiket === 'Dig' ? 'Det er dig selv'
-    : startEtiket === 'Din forfar' ? 'Det er din forfar' : 'Det er startpersonen';
+  const startEtiket = fraId && fraId === meId ? (meRolle === 'forfar' ? 'Din forfar' : 'Dig') : 'Startperson';
   const hjem = useStore(useShallow((s) => hjemForslag(s, trae, traeSlot(s, trae).focusId)));
   const forslag = useMemo(() => model
     ? gaaTilForslag(model, { hjem, rootId, senestSet })
     : [], [model, hjem, rootId, senestSet]);
-  const fraForslag = useMemo(() => {
-    if (!model || trae !== 'dit') return [];
-    const mig = meId ? model.byId[meId] : undefined;
-    const hjem = mig ? {
-      id: mig.id, etiket: meRolle === 'forfar' ? '★ Min forfar' : '★ Mig', undertekst: mig.name,
-    } : null;
-    return gaaTilForslag(model, { hjem, rootId, senestSet });
-  }, [model, trae, meId, meRolle, rootId, senestSet]);
-  const [fraAaben, setFraAaben] = useState(false);
   const [bundlinjeH, setBundlinjeH] = useState<number | null>(null);
   const soeskendeSkift = useRef<SoeskendeSkift | null>(null);
+  const slaegtskabRef = useRef<View>(null);
+  const genaabningsFrame = useRef<number | null>(null);
+  const titelRef = useRef<View>(null);
+  useEffect(() => () => {
+    if (genaabningsFrame.current !== null) cancelAnimationFrame(genaabningsFrame.current);
+  }, []);
   useEffect(() => {
-    if (soeskendeSkift.current?.id !== fokusId || !erAktiv || visning !== 'familie' || visSammenligning) {
+    if (soeskendeSkift.current?.id !== fokusId || !erAktiv || visning !== 'familie') {
       soeskendeSkift.current = null;
     }
-  }, [fokusId, erAktiv, visning, visSammenligning]);
+  }, [fokusId, erAktiv, visning]);
+
+  function aabnSammenlignArk() {
+    if (genaabningsFrame.current !== null) return;
+    if (!useStore.getState().ditSammenlignAaben) {
+      setDitSammenlignAaben(true);
+      return;
+    }
+
+    setDitSammenlignAaben(false);
+    genaabningsFrame.current = requestAnimationFrame(() => {
+      genaabningsFrame.current = null;
+      setDitSammenlignAaben(true);
+    });
+  }
+
+  function lukSammenlignArk() {
+    const state = useStore.getState();
+    // Et almindeligt luk afslutter enhver pause (også en, der hang fra et luk uden fokus).
+    if (state.ditSammenlignAaben && state.ditSammenlignPause) state.rydDitSammenlignPause();
+    state.setDitSammenlignAaben(false);
+  }
+
+  function sammenlignArkLukket() {
+    const state = useStore.getState();
+    if (state.ditSammenlignAaben) return;
+    const pause = state.ditSammenlignPause;
+    if (pause?.fase === 'lukker' && navigation.isFocused()) {
+      // Markér pausen før navigatøren kan sende blur.
+      state.markerDitSammenlignProfil();
+      router.push(`/person/${pause.trinId}`);
+    } else if (pause?.fase === 'lukker') {
+      // Skærmen mistede fokus under lukningen: profilen åbnes ikke senere.
+      state.rydDitSammenlignPause();
+    } else if (!pause && navigation.isFocused()) {
+      fokuserKort(slaegtskabRef.current ?? titelRef.current);
+    }
+  }
 
   const soegefelt = !foersteGang && harPersoner && (
     <Soegefelt navn={fokusperson?.name ?? null} onPress={() => setGaaTilAaben(true)} />
   );
-  const soegIHeader = fokusperson || visSammenligning;
   const header = trae === 'dit' ? (
-    <TabTopBar title="Dit stamtræ">{soegIHeader ? soegefelt : null}</TabTopBar>
+    <TabTopBar title="Dit stamtræ" titelRef={titelRef}>{fokusperson ? soegefelt : null}</TabTopBar>
   ) : (
     <TopBar title="Slægtens stamtræ">
-      {soegIHeader ? soegefelt : null}
+      {fokusperson ? soegefelt : null}
       {linjeList.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.linjeRow}>
           <LinjeChip label="Hele slægten" active={!activeLinje} onPress={clearLinje} />
@@ -139,61 +175,67 @@ export function TraeSkaerm({ trae, fokus, onVaelgTil }:
   );
 
   return (
-    <LoadGate header={header}>
-      {foersteGang ? <DitStamtraeStart /> : (
-        <View style={{ flex: 1 }}>
-          <PersonPicker visible={gaaTilAaben} title="Gå til person" forslag={forslag}
-            onClose={() => setGaaTilAaben(false)}
-            onPick={(id) => { gaaTil(id, trae); setGaaTilAaben(false); }} />
-          {trae === 'dit' && (
-            <PersonPicker visible={fraAaben} title="Start fra" forslag={fraForslag}
-              onClose={() => setFraAaben(false)}
-              onPick={(id) => { setDitStart(id); setFraAaben(false); }} />
-          )}
-
-          {/* Den skjulte træskærm tegner ikke det andet træs tilstand. */}
-          {model && erAktiv && (
-            <>
-              {trae === 'dit' && visSammenligning ? (
-                <ScrollView contentContainerStyle={{ paddingBottom: Space[5] + (bundlinjeH ?? 0) }}>
-                  <DitSlaegtsfelt navn={tilNavn} onPick={onVaelgTil} fraNavn={fraNavn}
-                    onVaelgFra={() => setFraAaben(true)} />
-                  {vej ? (
-                    <DitSlaegtsvej svar={vej.til.id === startId ? selvSvar : vej.svar} trin={vej.trin} startEtiket={startEtiket} />
-                  ) : (
-                    <Body accessibilityLiveRegion="polite" style={styles.foerValg}>Vælg Fra og Til for at se slægtskabet.</Body>
-                  )}
-                </ScrollView>
-              ) : !harPersoner || !fokusperson ? (
-                <View style={styles.tomTilstand}>
-                  {harPersoner ? soegefelt : <Body style={styles.foerValg}>Ingen personer tilgængelige</Body>}
+    <>
+      <LoadGate header={header}>
+        {foersteGang ? <DitStamtraeStart /> : (
+          <View style={{ flex: 1 }}>
+            <PersonPicker visible={gaaTilAaben} title="Gå til person" forslag={forslag}
+              onClose={() => setGaaTilAaben(false)}
+              onPick={(id) => { gaaTil(id, trae); setGaaTilAaben(false); }} />
+            {/* Den skjulte træskærm tegner ikke det andet træs tilstand. */}
+            {model && erAktiv && (
+              <>
+                {!harPersoner || !fokusperson ? (
+                  <View style={styles.tomTilstand}>
+                    {harPersoner ? soegefelt : <Body style={styles.foerValg}>Ingen personer tilgængelige</Body>}
+                  </View>
+                ) : visning === 'slaegtled' ? (
+                  <VariantB model={model} bundpadding={insets.bottom + 90 + (bundlinjeH ?? 0)} />
+                ) : visning === 'generationer' ? (
+                  <View style={{ flex: 1, paddingBottom: bundlinjeH ?? 0 }}>
+                    <VariantC model={model} visForfar={trae === 'dit' && meRolle === 'forfar'} />
+                  </View>
+                ) : (
+                  <VariantA key={trae === 'dit' ? `${fokusperson.id}:${ditCentrerTaeller}` : fokusperson.id}
+                    model={model} fokusId={fokusperson.id} trae={trae}
+                    insets={insets} bundlinjeH={bundlinjeH} soeskendeSkift={soeskendeSkift} />
+                )}
+                <View style={styles.bundKontroller}>
+                  <Bundlinje visning={visning} onVisning={(v) => setVisning(v, trae)}
+                    slaegtskab={trae === 'dit' ? {
+                      aaben: ditSammenlignAaben,
+                      onPress: aabnSammenlignArk,
+                    } : undefined}
+                    slaegtskabRef={slaegtskabRef}
+                    onLayout={(e) => setBundlinjeH(e.nativeEvent.layout.height)} />
                 </View>
-              ) : visning === 'slaegtled' ? (
-                <VariantB model={model} bundpadding={insets.bottom + 90 + (bundlinjeH ?? 0)} />
-              ) : visning === 'generationer' ? (
-                <View style={{ flex: 1, paddingBottom: bundlinjeH ?? 0 }}>
-                  <VariantC model={model} visForfar={trae === 'dit' && meRolle === 'forfar'} />
-                </View>
-              ) : (
-                <VariantA key={fokusperson.id} model={model} fokusId={fokusperson.id} trae={trae}
-                  insets={insets} bundlinjeH={bundlinjeH} soeskendeSkift={soeskendeSkift} />
-              )}
-              <View style={styles.bundKontroller}>
-                <Bundlinje visning={visning} onVisning={(v) => {
-                    if (trae === 'dit' && visSammenligning) setDitSammenlignAaben(false);
-                    setVisning(v, trae);
-                  }}
-                  slaegtskab={trae === 'dit' ? {
-                    aaben: visSammenligning,
-                    onPress: () => setDitSammenlignAaben(!visSammenligning),
-                  } : undefined}
-                  onLayout={(e) => setBundlinjeH(e.nativeEvent.layout.height)} />
-              </View>
-            </>
-          )}
-        </View>
+              </>
+            )}
+          </View>
+        )}
+      </LoadGate>
+      {trae === 'dit' && (
+        <SammenlignArk
+          visible={ditSammenlignAaben}
+          fraId={fraId}
+          tilId={tilId}
+          startEtiket={startEtiket}
+          offlineTilMangler={offlineTilMangler}
+          fokusTrinId={ditSammenlignPause?.fase === 'profil' ? ditSammenlignPause.trinId : undefined}
+          startScrollY={ditSammenlignPause?.fase === 'profil' ? ditSammenlignPause.scrollY : undefined}
+          onVaelgFra={setDitStart}
+          onVaelgTil={setDitTil}
+          onTrin={pauseDitSammenlign}
+          onVisTil={(id) => {
+            soeskendeSkift.current = null;
+            visTilITraeet(id);
+          }}
+          onLuk={lukSammenlignArk}
+          onLukket={sammenlignArkLukket}
+          onGenoptaget={rydDitSammenlignPause}
+        />
       )}
-    </LoadGate>
+    </>
   );
 }
 
@@ -645,7 +687,11 @@ function VariantC({ model, visForfar }: {
   // contentOffset = indeks*pitch lander kortet i midten. onMomentumScrollEnd → opdater store.
   const [size, setSize] = useState({ w: 0, h: 0 });
   const hRefs = useRef<Record<number, ScrollView | null>>({});
+  const vRef = useRef<ScrollView | null>(null);
   const HSTEP = CARD_W + CARD_GAP;
+  // iOS kan anvende contentOffset, før rækkerne er lagt ud, og klemme startpositionen til et for kort indhold
+  // (rammen sad et halvt trin over fokuskortet). Når indholdet har sin endelige højde, rettes positionen.
+  const retLodret = () => vRef.current?.scrollTo({ x: 0, y: snapDepth * STEPY, animated: false });
   const vPad = Math.max(0, size.h / 2 - STEPY / 2);
   const hPad = Math.max(0, size.w / 2 - CARD_W / 2);
   const haptic = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -704,8 +750,10 @@ function VariantC({ model, visForfar }: {
             rækkerne kan tegnes; ellers klemmes startpositionen til toppen (stamfaderen) af et tomt indhold. */}
         {size.h > 0 ? (
         <ScrollView
+          ref={vRef}
           style={{ flex: 1 }}
           showsVerticalScrollIndicator={false}
+          onContentSizeChange={retLodret}
           snapToOffsets={rows.map((_, i) => i * STEPY)}
           decelerationRate="fast"
           contentOffset={{ x: 0, y: snapDepth * STEPY }}

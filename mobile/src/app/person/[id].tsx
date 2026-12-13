@@ -433,6 +433,7 @@ export default function PersonScreen() {
         <View style={{ marginTop: 24, paddingHorizontal: 22, flexDirection: 'row', gap: 10 }}>
           <Pressable accessibilityRole="button" style={[styles.action, styles.actionSecondary]} onPress={() => {
             const state = useStore.getState();
+            state.rydDitSammenlignPause();
             state.setVisning('familie', 'dit');
             state.setFocus(person.id, 'dit');
             state.setDitSammenlignAaben(false);
@@ -442,6 +443,7 @@ export default function PersonScreen() {
             <BtnLabel size={13} color={Colors.ink}>Vis i stamtræ</BtnLabel>
           </Pressable>
           <Pressable accessibilityRole="button" style={[styles.action, styles.actionPrimary]} onPress={() => {
+            useStore.getState().rydDitSammenlignPause();
             if (meId) {
               router.dismissTo({ pathname: '/dit-stamtrae', params: { til: person.id } });
             } else router.push({ pathname: '/slaegtskab', params: { a: person.id } });
