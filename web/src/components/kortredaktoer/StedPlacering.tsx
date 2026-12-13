@@ -9,6 +9,8 @@ import { fetchHistorik, type HistPost } from '../../data/historik';
 import { HistorikPanel, type FortrydUdfald } from '../HistorikPanel';
 import { Kvittering, type KvitteringData } from './Kvittering';
 import { Navneformer } from './Navneformer';
+import { NytStedDialog } from './NytStedDialog';
+import { RetNavnDialog } from './RetNavnDialog';
 import { StedBrug } from './StedBrug';
 import { StedDetalje, type GemInput } from './StedDetalje';
 import { byggRaekker, filtrerOgSorter, fjernKode, type Filter } from './kortRaekke';
@@ -29,8 +31,12 @@ type StedSkriveUdfald = { ok: true; result: unknown } | { ok: false; fejl: Struk
 type KvitteringsInput = Pick<KvitteringData, 'maalId' | 'maalNavn' | 'visMaal'> & {
   efterLaes: (result: unknown) => Promise<string[]>;
 };
-type StedDialog = 'opret' | 'retNavn' | 'sammenlaeg' | 'flyt';
-type StedDialogProps = {
+type StedDialog =
+  | { art: 'opret' }
+  | { art: 'retNavn' }
+  | { art: 'sammenlaeg'; maalId: string | null }
+  | { art: 'flyt' };
+export type StedDialogProps = {
   aabenDialog: StedDialog;
   valgtStedId: string | null;
   register: Map<string, RegisterSted>;
@@ -163,9 +169,9 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
       }
 
       if (res.dryRun) {
-        const tekst = `Dry-run · dette ville blive sendt\n${describeCall(res.call)}`;
+        const tekst = describeCall(res.call);
         setDryRunVisning(tekst);
-        if (placering || change.art === 'retNavneformDetalje') setBesked(tekst);
+        if (placering || change.art === 'retNavneformDetalje') setBesked(`Dry-run · dette ville blive sendt\n${tekst}`);
         return { ok: 'dryRun' };
       }
 
@@ -260,7 +266,9 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
     setAabenDialog(dialog);
   };
 
+  const lukDialog = () => setAabenDialog(null);
   const sted = valgtRaekke?.kind === 'sted' ? valgtRaekke : null;
+  const registerSted = sted ? register.get(sted.id) : undefined;
   const retGrund = sted?.laast ? LAAST : sted?.sub === 'relativ_henvisning' ? RELATIVT : undefined;
   const sammenlaegGrund = retGrund ?? (sted && erRelativOrdlyd(sted.navn) ? RELATIVT : undefined);
 
@@ -272,7 +280,7 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
   return (
     <div style={{ display: 'flex', height: '100%', minHeight: 0 }}>
       <div data-scroll style={{ flex: 'none', width: 340, borderRight: `1px solid ${T.line}`, overflowY: 'auto', padding: 14, background: T.surfaceGround }}>
-        <button type="button" disabled={travl} style={{ ...chip(false), marginBottom: 8 }} onClick={() => aabnDialog('opret')}>+ Nyt sted</button>
+        <button type="button" disabled={travl} style={{ ...chip(false), marginBottom: 8 }} onClick={() => aabnDialog({ art: 'opret' })}>+ Nyt sted</button>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {FILTRE.map((f) => (
             <button key={f.key} type="button" aria-pressed={filter === f.key} style={chip(filter === f.key)} onClick={() => setFilter(f.key)}>{f.label}</button>
@@ -320,8 +328,8 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
                 ) : null}
                 handlinger={sted ? (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-                    <button type="button" style={chip(false)} title={retGrund} disabled={travl || !!retGrund} onClick={() => aabnDialog('retNavn')}>Ret navn…</button>
-                    <button type="button" style={chip(false)} title={sammenlaegGrund} disabled={travl || !!sammenlaegGrund} onClick={() => aabnDialog('sammenlaeg')}>Læg sammen…</button>
+                    <button type="button" style={chip(false)} title={retGrund} disabled={travl || !!retGrund || !registerSted} onClick={() => aabnDialog({ art: 'retNavn' })}>Ret navn…</button>
+                    <button type="button" style={chip(false)} title={sammenlaegGrund} disabled={travl || !!sammenlaegGrund} onClick={() => aabnDialog({ art: 'sammenlaeg', maalId: null })}>Læg sammen…</button>
                   </div>
                 ) : null}
               />
@@ -341,9 +349,23 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
           </div>
         )}
       </div>
-      {aabenDialog && renderDialog?.({
+      {aabenDialog?.art === 'opret' ? (
+        <NytStedDialog register={register} typer={typer} korSted={korSted} dryRunTekst={dryRunVisning}
+          onLuk={lukDialog} onFaerdig={(id, resultat) => {
+            vaelgSted(id);
+            setBesked(resultat);
+            lukDialog();
+          }} />
+      ) : null}
+      {aabenDialog?.art === 'retNavn' && registerSted ? (
+        <RetNavnDialog key={registerSted.id} sted={registerSted} register={register} typer={typer}
+          korSted={korSted} dryRunTekst={dryRunVisning} onLuk={lukDialog}
+          onFaerdig={(id) => { vaelgSted(id); setBesked('Gemt.'); lukDialog(); }}
+          onSammenlaegMed={(maalId) => aabnDialog({ art: 'sammenlaeg', maalId })} />
+      ) : null}
+      {(aabenDialog?.art === 'sammenlaeg' || aabenDialog?.art === 'flyt') && renderDialog?.({
         aabenDialog, valgtStedId: sted?.id ?? null, register, typer, laastIds, revision, travl,
-        dryRunTekst: dryRunVisning, korSted, korMedKvittering, vaelgSted, luk: () => setAabenDialog(null),
+        dryRunTekst: dryRunVisning, korSted, korMedKvittering, vaelgSted, luk: lukDialog,
       })}
     </div>
   );
