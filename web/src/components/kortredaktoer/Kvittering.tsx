@@ -37,7 +37,13 @@ export function Kvittering({ maalId, maalNavn, visMaal, linjer, fortrydPost, for
 
   return (
     <div style={{ margin: '12px 22px 0', padding: '10px 12px', border: `1px solid ${T.line}`, borderRadius: 8, background: T.surfaceGround, fontSize: 13, color: T.ink }}>
-      <div role="status">{linjer.map((linje, i) => <div key={i}>{linje}</div>)}</div>
+      <div role="status">
+        <div>Ændring i ›{maalNavn}‹</div>
+        <div style={fortrudt ? { color: T.inkMuted } : undefined}>
+          {fortrudt ? <strong>Før fortrydelsen:</strong> : null}
+          {linjer.map((linje, i) => <div key={i}>{linje}</div>)}
+        </div>
+      </div>
       {fortrydPost && konfliktId === fortrydPost.id ? (
         <div style={{ marginTop: 6 }}>Nyere ændring rører samme data — fortrydes der alligevel, overskrives den.</div>
       ) : null}

@@ -19,7 +19,12 @@ const visDetalje = (detalje: string | null) => detalje === null ? 'ingen' : `›
 const tilladtMaal = (sted?: RegisterSted) => !!sted && !UDELAD_TYPER.has(sted.type ?? '');
 
 type StedPar = { fra: string; til: string | null };
-type NavneformLaesning = { par: StedPar; revision: number; former: { fra: Navneform[]; til: Navneform[] } | null };
+type NavneformLaesning = {
+  par: StedPar;
+  revision: number;
+  forsoeg: number;
+  former: { fra: Navneform[]; til: Navneform[] } | null;
+};
 
 function etiketMedPunkt(sted: RegisterSted, register: Map<string, RegisterSted>) {
   const punkt = sted.lat !== null && sted.lon !== null ? 'ja' : 'nej';
@@ -46,6 +51,7 @@ export function SammenlaegDialog({
   const til = par.til !== null ? register.get(par.til) : undefined;
   const [detalje, setDetalje] = useState(() => foreslaaDetalje(fra?.navn ?? null, til?.navn ?? null));
   const [opslag, setOpslag] = useState(true);
+  const [forsoeg, setForsoeg] = useState(0);
   const [laesning, setLaesning] = useState<NavneformLaesning | null>(null);
   const [feedback, setFeedback] = useState<StrukturFejl | 'dryRun' | null>(null);
   const [skriver, setSkriver] = useState(false);
@@ -54,31 +60,34 @@ export function SammenlaegDialog({
     if (par.til === null) return;
     let aktuel = true;
     Promise.all([hentNavneformer(par.fra), hentNavneformer(par.til)]).then(
-      ([fra, til]) => { if (aktuel) setLaesning({ par, revision, former: { fra, til } }); },
-      () => { if (aktuel) setLaesning({ par, revision, former: null }); },
+      ([fra, til]) => { if (aktuel) setLaesning({ par, revision, forsoeg, former: { fra, til } }); },
+      () => { if (aktuel) setLaesning({ par, revision, forsoeg, former: null }); },
     );
     return () => { aktuel = false; };
-  }, [par, revision]);
+  }, [par, revision, forsoeg]);
 
   const fraNavn = stedNavn(fra);
   const tilNavn = stedNavn(til);
   const relativ = fra?.type === 'relativ_henvisning' || erRelativOrdlyd(fra?.navn ?? '');
+  const relativtMaal = til?.type === 'relativ_henvisning' || erRelativOrdlyd(til?.navn ?? '');
   const laast = laastIds.has(par.fra) || (par.til !== null && laastIds.has(par.til));
   const spaerring = fra && til ? sammenlaegSpaerring(fra, til) : null;
   const afstand = fra && til ? afstandKm(fra, til) : null;
   const optaget = travl || skriver;
   const feltDetalje = fra?.navn?.trim() ? detalje.trim() || null : null;
   const norm = fra?.navn ? stedformNorm(fra.navn) : null;
-  const parLaesning = laesning?.par === par && laesning.revision === revision ? laesning : null;
+  const parLaesning = laesning?.par === par && laesning.revision === revision && laesning.forsoeg === forsoeg
+    ? laesning
+    : null;
   const parFormer = parLaesning?.former;
   const maalDetalje = norm && parFormer
-    ? parFormer.til.find((form) => form.detalje !== null && stedformNorm(form.navneform) === norm)?.detalje
+    ? parFormer.til.find((form) => stedformNorm(form.navneform) === norm)?.detalje
     : undefined;
   const forventetDetalje = parFormer
     ? forventetDetaljeVedSammenlaeg(fra?.navn ?? null, feltDetalje, parFormer.fra, parFormer.til)
     : undefined;
   const fejl = feedback === 'dryRun' ? null : feedback;
-  const kanSammenlaegge = !!fra && !!til && tilladtMaal(til) && !relativ && !laast && !spaerring && !optaget;
+  const kanSammenlaegge = !!fra && !!til && tilladtMaal(til) && !!parFormer && !relativ && !laast && !spaerring && !optaget;
   const luk = () => { if (!optaget) onLuk(); };
 
   function skiftPar(nytPar: StedPar) {
@@ -141,7 +150,9 @@ export function SammenlaegDialog({
           <>
             <p>›{fraNavn}‹ (#{fra.id}) forsvinder. Dets fakta, godser, underordnede steder og navneformer flyttes til ›{tilNavn}‹ (#{til.id}).</p>
             {afstand !== null ? <p>{afstandsformat.format(afstand)} km. Målets punkt beholdes</p> : null}
-            <button type="button" disabled={!tilladtMaal(fra)} onClick={() => skiftPar({ fra: til.id, til: fra.id })}>Byt om</button>
+            <button type="button" disabled={!tilladtMaal(fra) || relativtMaal}
+              title={relativtMaal ? 'Afklares med ›Flyt valgte til…‹' : undefined}
+              onClick={() => skiftPar({ fra: til.id, til: fra.id })}>Byt om</button>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12, marginTop: 10, overflowWrap: 'anywhere' }}>
               <div>
                 <strong>{etiketMedPunkt(fra, register)}</strong>
@@ -158,9 +169,15 @@ export function SammenlaegDialog({
             <p id={`${feltId}-hjaelp`} style={{ marginTop: 4 }}>
               Detaljen beskriver stedet, ikke personen, og er offentlig stedtekst. Den vises ved de flyttede begivenheder, der ikke allerede har deres egen navneform.
             </p>
-            {maalDetalje !== undefined ? <p>Målet har allerede navneformen med detaljen {visDetalje(maalDetalje)}</p> : null}
+            {maalDetalje !== undefined ? <p>Målet har allerede navneformen med detaljen {visDetalje(maalDetalje)} (forventet)</p> : null}
             {forventetDetalje !== undefined ? <p>Detalje efter sammenlægning (forventet): {visDetalje(forventetDetalje)}</p> : null}
-            {parLaesning?.former === null ? <p>Navneformerne kunne ikke læses til forhåndsvisningen.</p> : null}
+            {!parLaesning ? <p role="status">Henter navneformer…</p> : null}
+            {parFormer === null ? (
+              <div>
+                <p>Navneformerne kunne ikke læses til forhåndsvisningen.</p>
+                <button type="button" onClick={() => setForsoeg((n) => n + 1)}>Prøv igen</button>
+              </div>
+            ) : null}
             <label>
               <input type="checkbox" checked={opslag} onChange={(e) => { setOpslag(e.target.checked); setFeedback(null); }} /> Importen må genkende det gamle navn som dette sted
             </label>

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Redaktion → Steder (#602). Kortet og historikpanelet er stubbet; listen og skrivningen er mocket.
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KortGods, KortListe, KortSted } from '../../../data/kortredaktoer';
@@ -64,10 +65,9 @@ const LISTE: KortListe = {
 const visFejl = (m: string) => Object.assign(new Error(m), { code: '55000' });
 const POST: HistPost = { id: '42', hvem: 'Testredaktør', hvornaar: '', resume: 'Rettede Testby', reverteret: false, erFortryd: false };
 const GEMT = { dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: null };
-const monter = (dryRun = false) => {
+const monter = (dryRun = false, spaerre?: ComponentProps<typeof StedPlacering>['spaerre']) => {
   const fortryd = vi.fn<() => Promise<FortrydUdfald>>().mockResolvedValue('ok');
-  render(<StedPlacering role="redaktion" dryRun={dryRun} fortryd={fortryd} />);
-  return { fortryd };
+  return { ...render(<StedPlacering role="redaktion" dryRun={dryRun} fortryd={fortryd} spaerre={spaerre} />), fortryd };
 };
 
 beforeEach(() => {
@@ -280,8 +280,8 @@ describe('StedPlacering · mistænkelige navne', () => {
   const MISK: KortListe = {
     steder: [
       sted('1', 'Testby', { fakta: 3 }),
-      sted('2', 'i Kbhvn.', { fakta: 2 }),
-      sted('3', 'Adelgade s.st.', { fakta: 1 }),
+      sted('2', 'i Tstby.', { fakta: 2 }),
+      sted('3', 'Testby s.st.', { fakta: 1 }),
     ],
     godser: [],
   };
@@ -301,8 +301,8 @@ describe('StedPlacering · mistænkelige navne', () => {
     const boks = screen.getByRole('checkbox', { name: 'Kun mistænkelige navne' });
     await userEvent.click(boks);
     expect(screen.queryByText('Testby')).toBeNull();
-    expect(screen.getByText('i Kbhvn.')).toBeTruthy();
-    expect(screen.getByText('Adelgade s.st.')).toBeTruthy();
+    expect(screen.getByText('i Tstby.')).toBeTruthy();
+    expect(screen.getByText('Testby s.st.')).toBeTruthy();
     await userEvent.click(boks);
     expect(screen.getByText('Testby')).toBeTruthy();
   });
@@ -362,6 +362,59 @@ describe('StedPlacering · fælles spærre', () => {
     expect(mocks.register).toHaveBeenCalledTimes(2);
     await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
     expect(mocks.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('spærrer den nye rude ved faneskift og genindlæser den efter Fortryd', async () => {
+    const spaerre = { current: null as Promise<void> | null };
+    const foerste = monter(false, spaerre);
+    let frigiv!: (udfald: FortrydUdfald) => void;
+    foerste.fortryd.mockReturnValue(new Promise((resolve) => { frigiv = resolve; }));
+    await aabnSted();
+    await userEvent.click(screen.getByRole('button', { name: 'Fortryd fra Historik' }));
+    expect(foerste.fortryd).toHaveBeenCalledWith(POST, false);
+    foerste.unmount();
+
+    monter(false, spaerre);
+    await userEvent.click(await screen.findByText('Teststed'));
+    const handling = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+    expect(handling('+ Nyt sted').disabled).toBe(true);
+    expect(handling('Ret navn…').disabled).toBe(true);
+    let frigivRegister!: (steder: KortSted[]) => void;
+    mocks.liste.mockClear().mockResolvedValue({ ...LISTE, steder: [...LISTE.steder, sted('6', 'Testby Nord')] });
+    mocks.register.mockClear().mockResolvedValueOnce(LISTE.steder)
+      .mockImplementationOnce(() => new Promise((resolve) => { frigivRegister = resolve; }));
+    mocks.brug.mockClear();
+
+    await act(async () => { frigiv('ok'); });
+    expect(await screen.findByText('Testby Nord')).toBeTruthy();
+    expect(handling('Ret navn…').disabled).toBe(true);
+    await act(async () => { frigivRegister(LISTE.steder); });
+    expect(handling('+ Nyt sted').disabled).toBe(false);
+    expect(handling('Ret navn…').disabled).toBe(false);
+    expect(mocks.liste).toHaveBeenCalled();
+    expect(mocks.register).toHaveBeenCalled();
+    expect(mocks.brug).toHaveBeenCalledExactlyOnceWith('3');
+  });
+
+  it('rydder det gamle register efter en læsefejl og henter det igen ved Prøv igen', async () => {
+    monter();
+    await aabnSted();
+    const retNavn = screen.getByRole<HTMLButtonElement>('button', { name: 'Ret navn…' });
+    expect(retNavn.disabled).toBe(false);
+    await userEvent.click(retNavn);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    mocks.register.mockRejectedValueOnce(new Error('Testlæsning fejlede'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Fortryd fra Historik' }));
+    expect(await screen.findByText(/Stedregistret kunne ikke hentes\./)).toBeTruthy();
+    expect(retNavn.disabled).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+    await waitFor(() => expect(retNavn.disabled).toBe(false));
+    expect(screen.queryByText(/Stedregistret kunne ikke hentes\./)).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mocks.register).toHaveBeenCalledTimes(3);
   });
 
   it('afviser Fortryd fra Historik, mens Gem venter', async () => {
@@ -439,6 +492,7 @@ describe('Kvittering', () => {
     const onFortryd = vi.fn().mockResolvedValueOnce('konflikt').mockResolvedValueOnce('konflikt').mockResolvedValue('ok');
     const onVisMaal = vi.fn();
     render(<Kvittering {...data} fortrydPost={POST} onFortryd={onFortryd} onVisMaal={onVisMaal} />);
+    expect(screen.getByText('Ændring i ›Testby‹')).toBeTruthy();
     expect(screen.getByText(data.linjer[0])).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Vis ›Testby‹' }));
     expect(onVisMaal).toHaveBeenCalledWith('3');
@@ -452,6 +506,7 @@ describe('Kvittering', () => {
 
   it('henviser til målets Historik uden en entydig post', () => {
     render(<Kvittering {...data} visMaal={false} fortrydPost={null} onFortryd={vi.fn()} onVisMaal={vi.fn()} />);
+    expect(screen.getByText('Ændring i ›Testby‹')).toBeTruthy();
     expect(screen.getByText('Fortryd i ›Testby‹s Historik')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
   });

@@ -14,10 +14,9 @@ export function vaelgFortrydPost(foer: HistPost[], efter: HistPost[]): HistPost 
   const foerIds = new Set(foer.map((post) => post.id));
   const nyesteFoer = Math.max(-Infinity, ...foer.map((post) => tidIMikrosekunder(post.createdAt)));
   const kandidater = efter.filter((post) => (
-    !foerIds.has(post.id) && post.operation === 'steder' && post.canReverse
-    && tidIMikrosekunder(post.createdAt) > nyesteFoer
+    !foerIds.has(post.id) && post.operation === 'steder' && tidIMikrosekunder(post.createdAt) > nyesteFoer
   ));
-  return kandidater.length === 1 ? kandidater[0] : null;
+  return kandidater.length === 1 && kandidater[0].canReverse === true ? kandidater[0] : null;
 }
 
 export function foreslaaDetalje(kildeNavn: string | null, maalNavn: string | null): string {

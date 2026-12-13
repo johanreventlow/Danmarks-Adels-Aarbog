@@ -279,6 +279,7 @@ function RedaktionLogin({ fejl, onLoggedIn }: { fejl: string; onLoggedIn: (s: Re
 
 function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () => void }) {
   const path = usePath();
+  const stedSpaerre = useRef<Promise<void> | null>(null);
   const [dryRun, setDryRun] = useState(true);
   const [showAnno, setShowAnno] = useState(true);
   // Personers OCR-kvalitetsark (Task 9b) — kun for entity==='person' && role==='redaktion'
@@ -1189,7 +1190,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                   return { dryRun: kunDryRun };
                 }} />
               : entity === 'steder'
-              ? <StedPlacering role={role} dryRun={dryRun} fortryd={fortrydChangeSet} />
+              ? <StedPlacering role={role} dryRun={dryRun} fortryd={fortrydChangeSet} spaerre={stedSpaerre} />
               : <KildepersonaKo role={role} />}
           </div>
         ) : visKvalitetsark ? (

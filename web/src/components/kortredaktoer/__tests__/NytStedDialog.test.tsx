@@ -20,15 +20,18 @@ afterEach(cleanup);
 
 const typer = [
   { code: 'by', label: 'By' },
+  { code: 'land', label: 'Land' },
   { code: 'region', label: 'Region' },
   { code: 'relativ_henvisning', label: 'Relativ henvisning' },
 ];
 
 it.each([
-  ['by', false, 'Stedet fandtes allerede.'],
+  ['by', false, 'Stedet fandtes allerede (#42).'],
+  ['by', true, 'Gemt.'],
+  ['land', false, 'Stedet fandtes allerede (#42). Lande og regioner står ikke i arbejdslisten.'],
   ['region', true, 'Gemt (#42). Lande og regioner står ikke i arbejdslisten.'],
 ] as const)('sender Nyt sted med typen %s og viser resultatbeskeden', async (type, ny, besked) => {
-  const korSted = vi.fn().mockResolvedValue({ ok: true, result: { id: 42, ny } });
+  const korSted = vi.fn().mockResolvedValue({ ok: true, result: { id: '42', ny } });
   const onFaerdig = vi.fn();
   render(<NytStedDialog register={new Map()} typer={typer} korSted={korSted} onFaerdig={onFaerdig} onLuk={vi.fn()} />);
   expect(screen.queryByRole('option', { name: 'Relativ henvisning' })).toBeNull();
@@ -51,7 +54,7 @@ it('viser beskeden fra Nyt sted på StedPlacering efter lukning', async () => {
   await userEvent.type(dialog.getByLabelText('Navn'), 'Testby');
   await userEvent.selectOptions(dialog.getByLabelText('Type'), 'by');
   await userEvent.click(dialog.getByRole('button', { name: 'Gem' }));
-  expect(await screen.findByText('Stedet fandtes allerede.')).toBeTruthy();
+  expect(await screen.findByText('Stedet fandtes allerede (#42).')).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.getByRole('button', { name: 'Alle' }).getAttribute('aria-pressed')).toBe('true');
 });

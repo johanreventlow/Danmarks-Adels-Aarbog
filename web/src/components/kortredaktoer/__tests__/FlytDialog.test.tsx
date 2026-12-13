@@ -142,11 +142,30 @@ it('forudfylder bogens ordlyd og viser offentlighedsteksterne ved de to felter',
 it('bruger målets matchende form til den forventede detalje og advarer når formen ryddes', async () => {
   monterSide();
   await klarMedForventning();
-  expect(dialog().getByText(/forventet/)).toBeTruthy();
+  expect(dialog().getByText('Målet har allerede navneformen med detaljen ›kor‹ (forventet)')).toBeTruthy();
   expect(dialog().getByText('2 begivenheder flyttes. Bogens ordlyd bevares, og flytningen kan fortrydes i ›Testrup Kirke‹s Historik.')).toBeTruthy();
   await userEvent.clear(navneform());
   expect(dialog().getByText('I dag: ›kor‹ → efter flytning: ingen')).toBeTruthy();
   expect(dialog().getByText('Præciseringen forsvinder fra 2 begivenheder.')).toBeTruthy();
+});
+
+it('spærrer Flyt for en udfyldt navneform indtil målopslaget lykkes efter Prøv igen', async () => {
+  vi.mocked(hentNavneformer).mockImplementation(async (id) => {
+    if (id === '4') throw new Error('Testlæsning fejlede');
+    return [];
+  });
+  monterSide();
+  await aabnFlyt();
+  await vaelgMaal();
+  expect(navneform().value).not.toBe('');
+  await dialog().findByText('Navneformerne kunne ikke læses til forhåndsvisningen.');
+  expect(flyt().disabled).toBe(true);
+  await userEvent.click(flyt());
+  expect(submitChange).not.toHaveBeenCalled();
+
+  vi.mocked(hentNavneformer).mockResolvedValueOnce([FORM]);
+  await userEvent.click(dialog().getByRole('button', { name: 'Prøv igen' }));
+  await waitFor(() => expect(flyt().disabled).toBe(false));
 });
 
 it('udelukker kilden, lande, regioner og relative henvisninger fra målvælgeren', async () => {

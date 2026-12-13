@@ -48,6 +48,7 @@ export function FlytDialog({
   const [kildeLaesning, setKildeLaesning] = useState<{
     factIds: string[]; svar: ReturnType<typeof faellesDetalje> | StrukturFejl;
   } | null>(null);
+  const [forsoeg, setForsoeg] = useState(0);
   const [maalLaesning, setMaalLaesning] = useState<{ id: string; former: Navneform[] | null } | null>(null);
   const [feedback, setFeedback] = useState<StrukturFejl | 'dryRun' | null>(null);
   const [skriver, setSkriver] = useState(false);
@@ -69,7 +70,7 @@ export function FlytDialog({
       () => { if (aktuel) setMaalLaesning({ id: tilId, former: null }); },
     );
     return () => { aktuel = false; };
-  }, [tilId]);
+  }, [tilId, forsoeg]);
 
   const optaget = travl || skriver;
   const til = tilId === null ? undefined : register.get(tilId);
@@ -84,7 +85,7 @@ export function FlytDialog({
   const maalDetalje = former ? forventetDetaljeVedFlyt(feltNavneform, null, former) : null;
   const forventet = !feltNavneform ? null : former ? forventetDetaljeVedFlyt(feltNavneform, feltDetalje, former) : undefined;
   const kanFlytte = !!til && til.id !== fraSted.id && !UDELAD_TYPER.has(til.type ?? '') &&
-    factIds.length > 0 && nuvaerende?.ens === true && (!feltNavneform || !!aktuelMaalLaesning) && !laast && !optaget;
+    factIds.length > 0 && nuvaerende?.ens === true && (!feltNavneform || former != null) && !laast && !optaget;
   const fejl = feedback === 'dryRun' ? null : feedback;
   const luk = () => { if (!optaget) onLuk(); };
 
@@ -155,11 +156,19 @@ export function FlytDialog({
         {nu && 'besked' in nu ? <FejlVisning fejl={nu} /> : null}
         {nuvaerende?.ens === false ? <p role="alert">Flyt begivenheder med forskellig præcisering hver for sig.</p> : null}
         {til && feltNavneform && !aktuelMaalLaesning ? <p role="status">Henter målets navneformer…</p> : null}
-        {til && feltNavneform && former === null ? <p>Navneformerne kunne ikke læses til forhåndsvisningen.</p> : null}
+        {til && feltNavneform && former === null ? (
+          <div>
+            <p>Navneformerne kunne ikke læses til forhåndsvisningen.</p>
+            <button type="button" onClick={() => {
+              setMaalLaesning(null);
+              setForsoeg((n) => n + 1);
+            }}>Prøv igen</button>
+          </div>
+        ) : null}
         {til && nuvaerende?.ens && forventet !== undefined ? (
           <p>I dag: {visDetalje(nuvaerende.detalje)} → efter flytning: {visDetalje(forventet)} <small>forventet</small></p>
         ) : null}
-        {til && maalDetalje !== null ? <p>Målet har allerede navneformen med detaljen {visDetalje(maalDetalje)}</p> : null}
+        {til && maalDetalje !== null ? <p>Målet har allerede navneformen med detaljen {visDetalje(maalDetalje)} (forventet)</p> : null}
         {!feltNavneform && nuvaerende?.detalje != null ? <p>Præciseringen forsvinder fra {factIds.length} begivenheder.</p> : null}
         {til ? <p>{factIds.length} begivenheder flyttes. Bogens ordlyd bevares, og flytningen kan fortrydes i ›{tilNavn}‹s Historik.</p> : null}
         {laast ? <p style={{ color: T.danger }}>Låst: ny import kan stadig fortrydes</p> : null}

@@ -37,8 +37,9 @@ export function NytStedDialog({ register, typer, korSted, dryRunTekst, onFaerdig
       if (svar.ok === true) {
         const { id, ny } = laesOpretStedSvar(svar.result);
         const udenForListe = type === 'land' || type === 'region';
-        const gemt = udenForListe ? `Gemt (#${id}). Lande og regioner står ikke i arbejdslisten.` : 'Gemt.';
-        onFaerdig(id, ny ? gemt : 'Stedet fandtes allerede.');
+        const gemt = udenForListe ? `Gemt (#${id}).` : 'Gemt.';
+        const besked = ny ? gemt : `Stedet fandtes allerede (#${id}).`;
+        onFaerdig(id, udenForListe ? `${besked} Lande og regioner står ikke i arbejdslisten.` : besked);
       }
     } catch (e) {
       setFejl(strukturFejl(e));

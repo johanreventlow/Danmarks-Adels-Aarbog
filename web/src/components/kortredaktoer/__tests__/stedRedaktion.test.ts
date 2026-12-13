@@ -19,9 +19,9 @@ const til: RegisterSted = { ...fra, id: '2', navn: 'Testrup Kirke', type: 'kirke
 
 describe('foreslaaDetalje', () => {
   it.each([
-    ['koret i Slesvig Domkirke', 'Slesvig Domkirke', 'koret'],
-    ['Det Reventlowske gravsted på Selent Kirkegård', 'Selent Kirkegård', 'Det Reventlowske gravsted'],
-    ['Testrup Kirke', 'Slesvig Domkirke', ''],
+    ['koret i Testby Domkirke', 'Testby Domkirke', 'koret'],
+    ['Testslægtens gravsted på Testrup Kirkegård', 'Testrup Kirkegård', 'Testslægtens gravsted'],
+    ['Testrup Kirke', 'Testby Domkirke', ''],
     [null, 'X', ''],
     ['Kapellet ved Testrup Kirke, Testby', 'Testrup Kirke, Testby', 'Kapellet'],
     ['Krypten i Testrup Kirke under koret', 'Testrup Kirke', ''],
@@ -148,6 +148,7 @@ describe('vaelgFortrydPost', () => {
     ['en post fra før udgangspunktet', [tidlig, gammel], null],
     ['samme tidspunkt som udgangspunktet', [ligetid, gammel], null],
     ['en post der er fortrudt', [fortrudt, gammel], null],
+    ['en fortrudt og en senere aktiv stedpost', [fortrudt, post(17, 'steder', '2026-01-01T10:07:00Z'), gammel], null],
   ] as const)('bruger den krævede binding ved %s', (_navn, efter, forventet) => {
     expect(vaelgFortrydPost([gammel], [...efter])).toBe(forventet);
   });

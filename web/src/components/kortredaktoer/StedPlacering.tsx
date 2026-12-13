@@ -1,7 +1,7 @@
 // Redaktion → Steder (#602): arbejdsliste over steder og godser uden (eller med lånt/omtrentligt) punkt og et kort,
 // hvor redaktøren placerer dem. Siden ejer listen og alle skrivninger (submitChange: dry-run/rolle som resten af
 // Redaktion); den valgte række bliver stående efter gem, og et gods går over i det nye godssted.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { T } from '../../theme';
 import { hentKortredaktoerListe, hentStedRegister, hentStedTyper, type KortListe, type RegisterSted } from '../../data/kortredaktoer';
 import { describeCall, oversaetFejl, strukturFejl, submitChange, type Change, type StrukturFejl } from '../../data/redaktionWrite';
@@ -55,10 +55,11 @@ export type StedDialogProps = {
 
 const fejlTekst = (e: unknown) => fjernKode(String((e as Error)?.message ?? e));
 
-export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
+export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, renderDialog }: {
   role: string;
   dryRun: boolean;
   fortryd: (post: HistPost, force: boolean) => Promise<FortrydUdfald>;
+  spaerre?: MutableRefObject<Promise<void> | null>;
   renderDialog?: (props: StedDialogProps) => React.ReactNode;
 }) {
   const [liste, setListe] = useState<KortListe | null>(null);
@@ -81,7 +82,8 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
   const [aabenDialog, setAabenDialog] = useState<StedDialog | null>(null);
   const [valgteFakta, setValgteFakta] = useState<Set<string>>(() => new Set());
   const [markeretFaktum, setMarkeretFaktum] = useState<string | null>(null);
-  const travlRef = useRef(false);
+  const internSpaerre = useRef<Promise<void> | null>(null);
+  const spaerre = deltSpaerre ?? internSpaerre;
   const laeseRev = useRef(0);
 
   const genindlaes = useCallback(async () => {
@@ -99,14 +101,32 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
         setRegister(new Map(steder.map((sted) => [sted.id, sted])));
         setRegisterFejl('');
       }, (e) => {
-        if (laesning === laeseRev.current) setRegisterFejl(fejlTekst(e));
+        if (laesning !== laeseRev.current) return;
+        setRegister(new Map());
+        setRegisterFejl(fejlTekst(e));
+        setAabenDialog((dialog) => dialog?.art === 'retNavn' ? null : dialog);
       }),
     ]);
   }, []);
   useEffect(() => {
+    let monteret = true;
+    const afventes = spaerre.current;
+    if (afventes) {
+      setTravl(true);
+      void afventes.then(async () => {
+        if (!monteret) return;
+        await genindlaes();
+        if (!monteret) return;
+        setTravl(false);
+        setRevision((n) => n + 1);
+      });
+    }
     void genindlaes();
-    return () => { laeseRev.current++; };
-  }, [genindlaes]);
+    return () => {
+      monteret = false;
+      laeseRev.current++;
+    };
+  }, [genindlaes, spaerre]);
   useEffect(() => {
     let aktuel = true;
     hentStedTyper().then(
@@ -138,16 +158,18 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
       .sort((a, b) => a.d - b.d).slice(0, MAX_NABOER).map(({ lat, lon }) => ({ lat, lon }));
   }, [liste, valgtRaekke]);
 
-  // Ét kald ad gangen: ref'en spærrer også et hurtigt dobbeltklik, før state når at gengive.
-  function tagSpaerren() {
-    if (travlRef.current) return false;
-    travlRef.current = true;
+  // Arbejdsbordet holder spærren ved faneskift. Ref'en spærrer også, før state når at gengive.
+  function tagSpaerren<T>(handling: () => Promise<T>): Promise<T> | null {
+    if (spaerre.current) return null;
+    const operation = Promise.resolve().then(handling).finally(frigivSpaerren);
+    // En ny rude afventer kun afslutningen. Kalderen får stadig handlingens svar eller fejl.
+    spaerre.current = operation.then(() => undefined, () => undefined);
     setTravl(true);
-    return true;
+    return operation;
   }
 
   function frigivSpaerren() {
-    travlRef.current = false;
+    spaerre.current = null;
     setTravl(false);
   }
 
@@ -159,12 +181,11 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
   }
 
   async function korSted(change: Change, k?: KvitteringsInput): Promise<StedSkriveUdfald> {
-    if (!tagSpaerren()) return { ok: false, fejl: strukturFejl(new Error('En anden handling er i gang.')) };
-    setKvittering(null);
-    setFejl('');
-    setBesked('');
-    setDryRunVisning('');
-    try {
+    const operation = tagSpaerren<StedSkriveUdfald>(async () => {
+      setKvittering(null);
+      setFejl('');
+      setBesked('');
+      setDryRunVisning('');
       const placering = change.art === 'placerSted' || change.art === 'placerGods';
       const laesHistorik = (id: string) => fetchHistorik(id, 'place').catch(() => null);
       const foer = k && !dryRun ? await laesHistorik(k.maalId) : null;
@@ -199,9 +220,8 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
       await genindlaesEfterAendring();
       if (nyKvittering) setKvittering({ ...nyKvittering, nummer: ++kvitteringsNummer.current });
       return { ok: true, result: res.result };
-    } finally {
-      frigivSpaerren();
-    }
+    });
+    return operation ?? { ok: false, fejl: strukturFejl(new Error('En anden handling er i gang.')) };
   }
 
   function korMedKvittering(change: Change, k: KvitteringsInput): Promise<StedSkriveUdfald> {
@@ -209,7 +229,7 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
   }
 
   async function kor(change: Change) {
-    if (travlRef.current) return;
+    if (spaerre.current) return;
     const svar = await korSted(change);
     if (svar.ok === false) {
       const { kode, besked } = svar.fejl;
@@ -244,17 +264,15 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
   }
 
   async function fortrydSted(post: HistPost, force: boolean): Promise<FortrydUdfald> {
-    if (!tagSpaerren()) return 'fejl';
-    try {
+    const operation = tagSpaerren(async () => {
       const udfald = await fortryd(post, force);
       if (udfald === 'ok' && !dryRun) {
         await genindlaesEfterAendring();
         setKvittering((k) => k?.fortrydPost?.id === post.id ? { ...k, fortrydPost: null, fortrudt: true } : k);
       }
       return udfald;
-    } finally {
-      frigivSpaerren();
-    }
+    });
+    return operation ?? 'fejl';
   }
 
   const godsIder = useMemo(
@@ -279,6 +297,10 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
     setFejl('');
     setBesked('');
     setDryRunVisning('');
+  };
+  const vaelgRaekke = (noegle: string) => {
+    setKvittering(null);
+    vaelg(noegle);
   };
   const vaelgSted = (id: string) => {
     setFilter('alle');
@@ -317,13 +339,18 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
         <input aria-label="Søg på navn" placeholder="Søg på navn" value={soeg} onChange={(e) => setSoeg(e.target.value)}
           style={{ width: '100%', margin: '10px 0', fontSize: 14, border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '7px 9px', background: '#fff' }} />
         {indlaesFejl ? <div role="alert" style={{ fontSize: 13, color: T.danger }}>{indlaesFejl}</div> : null}
-        {registerFejl ? <div role="alert" style={{ fontSize: 13, color: T.danger }}>Stedregistret kunne ikke hentes. {registerFejl}</div> : null}
+        {registerFejl ? (
+          <div role="alert" style={{ fontSize: 13, color: T.danger }}>
+            Stedregistret kunne ikke hentes. {registerFejl}{' '}
+            <button type="button" onClick={() => void genindlaes()}>Prøv igen</button>
+          </div>
+        ) : null}
         {typeFejl ? <div role="alert" style={{ fontSize: 13, color: T.danger }}>{typeFejl}</div> : null}
         {!liste && !indlaesFejl ? <div style={{ fontSize: 13, color: T.inkMuted }}>Henter listen…</div> : null}
         {liste && synlige.length === 0 ? <div style={{ fontSize: 13, color: T.inkMuted }}>Ingen poster passer.</div> : null}
         {synlige.map((r) => (
-          <div key={r.noegle} role="button" tabIndex={0} onClick={() => vaelg(r.noegle)}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); vaelg(r.noegle); } }}
+          <div key={r.noegle} role="button" tabIndex={0} onClick={() => vaelgRaekke(r.noegle)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); vaelgRaekke(r.noegle); } }}
             style={{ padding: '8px 10px', borderRadius: 8, cursor: 'pointer', marginBottom: 3, background: r.noegle === valgt ? T.surfaceRaised : 'transparent' }}>
             <div style={{ fontSize: 14, fontWeight: 600, color: T.ink }}>{r.navn}</div>
             <div style={{ fontSize: 12, color: T.inkMuted }}>
@@ -373,7 +400,7 @@ export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
               <summary style={{ cursor: 'pointer', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk, margin: '8px 0 10px' }}>Historik</summary>
               <HistorikPanel key={`${valgtRaekke.noegle}:${revision}`} personId={valgtRaekke.id}
                 subjektType={valgtRaekke.kind === 'gods' ? 'estate' : 'place'} godsIds={godsIder.length > 0 ? godsIder : undefined}
-                dryRun={dryRun} onFortryd={fortrydSted} />
+                dryRun={dryRun} travl={travl} onFortryd={fortrydSted} />
             </details>
           </>
         ) : (

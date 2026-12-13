@@ -60,7 +60,8 @@ const DETALJE = 'Detalje (vises ved begivenheden i Livsrejse og på kortet)';
 const dialog = () => within(screen.getByRole('dialog'));
 const detaljeFelt = () => dialog().getByLabelText<HTMLInputElement>(DETALJE);
 const sammenlaeg = () => dialog().getByRole<HTMLButtonElement>('button', { name: 'Læg sammen' });
-const kvittering = () => within(screen.getByText('Flyttet: 3 fakta, 1 godser, 0 underordnede steder').parentElement!.parentElement!);
+const kvittering = () => within(screen.getByText('Flyttet: 3 fakta, 1 godser, 0 underordnede steder')
+  .closest('[role="status"]')!.parentElement!);
 
 function monterDialog(over: Partial<ComponentProps<typeof SammenlaegDialog>> = {}) {
   const korMedKvittering = vi.fn<ComponentProps<typeof SammenlaegDialog>['korMedKvittering']>()
@@ -136,6 +137,34 @@ describe('Læg sammen-dialogen', () => {
       art: 'sammenlaegSted', subjektType: 'place', subjektId: '4',
       payload: { fraId: '4', tilId: '3', detalje: null, opslag: true },
     });
+  });
+
+  it('venter med at sende til navneformerne for det ombyttede par er læst', async () => {
+    const { korMedKvittering } = monterDialog({ startMaalId: null });
+    await vaelgMaal();
+    await dialog().findByText('Detalje efter sammenlægning (forventet): ›koret‹');
+    let frigiv!: (former: Navneform[]) => void;
+    vi.mocked(hentNavneformer).mockImplementationOnce(() => new Promise((resolve) => { frigiv = resolve; }));
+    await userEvent.click(dialog().getByRole('button', { name: 'Byt om' }));
+
+    expect(sammenlaeg().disabled).toBe(true);
+    expect(dialog().getByRole('status').textContent).toBe('Henter navneformer…');
+    await userEvent.click(sammenlaeg());
+    expect(korMedKvittering).not.toHaveBeenCalled();
+
+    await act(async () => { frigiv([]); });
+    expect(sammenlaeg().disabled).toBe(false);
+    expect(dialog().getByText('Detalje efter sammenlægning (forventet): ingen')).toBeTruthy();
+  });
+
+  it('spærrer sammenlægning ved læsefejl og åbner igen efter Prøv igen', async () => {
+    vi.mocked(hentNavneformer).mockRejectedValueOnce(new Error('Testlæsning fejlede'));
+    monterDialog();
+    await dialog().findByText('Navneformerne kunne ikke læses til forhåndsvisningen.');
+    expect(sammenlaeg().disabled).toBe(true);
+    await userEvent.click(dialog().getByRole('button', { name: 'Prøv igen' }));
+    await dialog().findByText('Detalje efter sammenlægning (forventet): ›koret‹');
+    expect(sammenlaeg().disabled).toBe(false);
   });
 
   it('genberegner et tomt forslag til Kapellet efter Byt om', async () => {
@@ -220,6 +249,15 @@ describe('Læg sammen-dialogen', () => {
     expect(dialog().queryByRole('button', { name: 'Læg sammen' })).toBeNull();
   });
 
+  it('spærrer Byt om ved relativ ordlyd på målet, men tillader oprindelig retning', async () => {
+    monterDialog({ register: register({ ...STEDER[2], navn: 'Testby s.st.' }) });
+    await dialog().findByText('Detalje efter sammenlægning (forventet): ingen');
+    const byt = dialog().getByRole<HTMLButtonElement>('button', { name: 'Byt om' });
+    expect(byt.disabled).toBe(true);
+    expect(byt.title).toBe('Afklares med ›Flyt valgte til…‹');
+    expect(sammenlaeg().disabled).toBe(false);
+  });
+
   it('sender null som detalje for en navnløs kilde', async () => {
     const { korMedKvittering } = monterDialog({ register: register({ ...STEDER[1], navn: null }) });
     expect(detaljeFelt().disabled).toBe(true);
@@ -231,7 +269,13 @@ describe('Læg sammen-dialogen', () => {
     vi.mocked(hentNavneformer).mockImplementation(async (stedId) => stedId === id ? [form('kor')] : []);
     monterDialog();
     expect(await dialog().findByText(/\(forventet\): ›kor‹/)).toBeTruthy();
-    expect(dialog().queryByText(/Målet har allerede navneformen med detaljen ›kor‹/) != null).toBe(id === '4');
+    expect(dialog().queryByText('Målet har allerede navneformen med detaljen ›kor‹ (forventet)') != null).toBe(id === '4');
+  });
+
+  it('viser også en matchende målform uden detalje som forventet', async () => {
+    vi.mocked(hentNavneformer).mockImplementation(async (id) => id === '4' ? [form(null)] : []);
+    monterDialog();
+    expect(await dialog().findByText('Målet har allerede navneformen med detaljen ingen (forventet)')).toBeTruthy();
   });
 
   it('sender intet ved Enter i detaljefeltet', async () => {
@@ -293,6 +337,23 @@ describe('Læg sammen gennem StedPlacering', () => {
     expect(await within(historik).findByText(POST.summary)).toBeTruthy();
   });
 
+  it.each(['klik', 'Enter'])('bevarer kvitteringen ved automatisk målskift og rydder den ved %s på en række', async (handling) => {
+    monterSide();
+    await aabnFraListe();
+    await userEvent.click(sammenlaeg());
+    await screen.findByText('Flyttet: 3 fakta, 1 godser, 0 underordnede steder');
+    expect(screen.getByRole('button', { name: 'Alle' }).getAttribute('aria-pressed')).toBe('true');
+    expect(kvittering().getByText('Ændring i ›Testrup Kirke‹')).toBeTruthy();
+    const raekke = screen.getByRole('button', { name: /^Testby sted/ });
+    if (handling === 'klik') await userEvent.click(raekke);
+    else {
+      raekke.focus();
+      await userEvent.keyboard('{Enter}');
+    }
+    expect(screen.queryByText('Ændring i ›Testrup Kirke‹')).toBeNull();
+    expect(screen.queryByText('Flyttet: 3 fakta, 1 godser, 0 underordnede steder')).toBeNull();
+  });
+
   it('oplyser om gennemført skrivning, når resultatlæsningen fejler', async () => {
     monterSide();
     await aabnFraListe();
@@ -332,6 +393,8 @@ describe('Læg sammen gennem StedPlacering', () => {
     await userEvent.click(kvittering().getByRole('button', { name: 'Fortryd alligevel' }));
     expect(fortryd).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: '9' }), true);
     expect(await kvittering().findByText('Fortrudt.')).toBeTruthy();
+    expect(kvittering().getByText('Ændring i ›Testrup Kirke‹')).toBeTruthy();
+    expect(kvittering().getByText('Før fortrydelsen:')).toBeTruthy();
     expect(kvittering().queryByRole('button', { name: /Fortryd/ })).toBeNull();
   });
 
@@ -385,6 +448,7 @@ describe('Læg sammen gennem StedPlacering', () => {
     await userEvent.click(sammenlaeg());
     await waitFor(() => expect(frigiv).toBeTypeOf('function'));
     expect(gammelFortryd.isConnected).toBe(false);
+    expect(historikFortryd.hasAttribute('disabled')).toBe(true);
     fireEvent.click(gammelFortryd);
     fireEvent.click(historikFortryd);
     expect(fortryd).not.toHaveBeenCalled();
