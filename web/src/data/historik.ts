@@ -21,6 +21,8 @@ export type HistPost = {
   changeSetId?: string;
   sourceRecordRef?: string | null;
   legacyPublicationRef?: string | null;
+  operation?: string | null;
+  createdAt?: string;
 };
 
 type RawHist = {
@@ -63,6 +65,8 @@ export function mapHistRow(r: RawHist, revertedIds: ReadonlySet<number> = new Se
     undoKind: 'change_set',
     canReverse: !revertedIds.has(r.id) && r.operation !== 'fortryd',
     blockingReason: null,
+    operation: r.operation,
+    createdAt: r.created_at,
   };
 }
 

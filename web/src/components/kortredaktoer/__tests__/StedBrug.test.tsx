@@ -152,3 +152,13 @@ describe('StedBrug', () => {
     expect(screen.getByRole('link', { name: 'Ny person' })).toBeTruthy();
   });
 });
+
+it('genindlæser for samme sted, når revisionen stiger', async () => {
+  mocks.hent.mockResolvedValue(brug());
+  const { rerender } = render(<StedBrug stedId="1" />);
+  await screen.findByText(/bruges ikke af nogen/);
+  mocks.hent.mockResolvedValue(brug({ fakta: [fakt('10')], antal: { fakta: 1, godser: 0, boern: 0 } }));
+  rerender(<StedBrug stedId="1" revision={1} />);
+  expect(await screen.findByText('Fakta (1)')).toBeTruthy();
+  expect(mocks.hent.mock.calls).toEqual([['1'], ['1']]);
+});

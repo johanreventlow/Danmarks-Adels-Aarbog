@@ -1,5 +1,5 @@
 // Steder (redaktion): »Brugt af« — hvilke fakta, godser og børnesteder der bruger det valgte sted, og bogens ordlyd.
-// Kun læsning (red_sted_brug). Indlæses, når det valgte sted skifter; et svar for et tidligere valgt sted kasseres.
+// Kun læsning (red_sted_brug). Indlæses ved skift af sted og efter ændringer.
 import { useEffect, useState } from 'react';
 import { T } from '../../theme';
 import { hentStedBrug, type StedBrug as StedBrugData, type StedBrugFaktum } from '../../data/kortredaktoer';
@@ -76,7 +76,7 @@ function Faktum({ f, ord }: { f: StedBrugFaktum; ord: string | null }) {
 
 const overskrift: React.CSSProperties = { fontSize: 12, fontWeight: 600, color: T.inkMuted, margin: '10px 0 2px' };
 
-export function StedBrug({ stedId }: { stedId: string }) {
+export function StedBrug({ stedId, revision = 0 }: { stedId: string; revision?: number }) {
   const [data, setData] = useState<StedBrugData | null>(null);
   const [fejl, setFejl] = useState('');
 
@@ -89,7 +89,7 @@ export function StedBrug({ stedId }: { stedId: string }) {
       (e) => { if (aktuel) setFejl(String((e as Error)?.message ?? e)); },
     );
     return () => { aktuel = false; };
-  }, [stedId]);
+  }, [stedId, revision]);
 
   const ord = data ? kerneord(data.sted.navn ?? '') : null;
   const tomt = data != null && data.antal.fakta === 0 && data.antal.godser === 0;

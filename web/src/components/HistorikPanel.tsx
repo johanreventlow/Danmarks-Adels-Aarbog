@@ -13,10 +13,11 @@ export type FortrydUdfald = 'ok' | 'konflikt' | 'fejl';
 // subjektType (#555): godser har samme generiske ændringshistorik (hist_for_subjekt); kun personer har
 // derudover narrativ-publiceringshistorik. personId er subjektets id, uanset type (navnet er historisk).
 // godsIds (#602): for et sted flettes historikken for de godser, der ligger på stedet.
-export function HistorikPanel({ personId, subjektType = 'person', godsIds, onFortryd }: {
+export function HistorikPanel({ personId, subjektType = 'person', godsIds, dryRun = false, onFortryd }: {
   personId: string;
   subjektType?: 'person' | 'estate' | 'place';
   godsIds?: string[];
+  dryRun?: boolean;
   onFortryd: (post: HistPost, force: boolean) => Promise<FortrydUdfald>;
 }) {
   const [poster, setPoster] = useState<HistPost[]>([]);
@@ -52,11 +53,11 @@ export function HistorikPanel({ personId, subjektType = 'person', godsIds, onFor
       if (personRef.current !== personId) return; // personen er skiftet undervejs
       if (!mountedRef.current) return;
       if (udfald === 'konflikt') setKonfliktId(post.id);
-      if (udfald === 'ok') indlaes();
+      if (udfald === 'ok' && !dryRun) indlaes();
     } finally {
       setBusyId(null);
     }
-  }, [onFortryd, indlaes, personId]);
+  }, [onFortryd, indlaes, personId, dryRun]);
 
   // Fire gensidigt udelukkende handlings-tilstande pr. post — tidlige returns frem for
   // indlejrede ternaries, så hver gren kan læses isoleret (/simplify-fund).

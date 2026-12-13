@@ -111,3 +111,13 @@ test('konflikt-valget kan annulleres uden nyt kald', async () => {
   expect(screen.queryByText(/Nyere ændring rører samme data/)).toBeNull();
   expect(onFortryd).toHaveBeenCalledTimes(1);
 });
+
+test('vellykket dry-run bevarer Fortryd uden at genindlæse historikken', async () => {
+  const onFortryd = vi.fn().mockResolvedValue('ok');
+  render(<HistorikPanel personId="7" dryRun onFortryd={onFortryd} />);
+  const knap = await screen.findByRole<HTMLButtonElement>('button', { name: 'Fortryd' });
+  fireEvent.click(knap);
+  await waitFor(() => expect(knap.disabled).toBe(false));
+  expect(onFortryd).toHaveBeenCalledWith(expect.objectContaining({ id: '42' }), false);
+  expect(fetchHistorik).toHaveBeenCalledTimes(1);
+});

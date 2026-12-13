@@ -3,13 +3,16 @@
 // Redaktion); den valgte række bliver stående efter gem, og et gods går over i det nye godssted.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { T } from '../../theme';
-import { hentKortredaktoerListe, type KortListe } from '../../data/kortredaktoer';
-import { describeCall, oversaetFejl, submitChange, type Change } from '../../data/redaktionWrite';
-import type { HistPost } from '../../data/historik';
+import { hentKortredaktoerListe, hentStedRegister, hentStedTyper, type KortListe, type RegisterSted } from '../../data/kortredaktoer';
+import { describeCall, oversaetFejl, strukturFejl, submitChange, type Change, type StrukturFejl } from '../../data/redaktionWrite';
+import { fetchHistorik, type HistPost } from '../../data/historik';
 import { HistorikPanel, type FortrydUdfald } from '../HistorikPanel';
+import { Kvittering, type KvitteringData } from './Kvittering';
+import { StedBrug } from './StedBrug';
 import { StedDetalje, type GemInput } from './StedDetalje';
 import { byggRaekker, filtrerOgSorter, fjernKode, type Filter } from './kortRaekke';
-import { mistaenkeligeNavn } from './stedNavneTjek';
+import { erRelativOrdlyd, mistaenkeligeNavn } from './stedNavneTjek';
+import { vaelgFortrydPost } from './stedRedaktion';
 
 const FILTRE: { key: Filter; label: string }[] = [
   { key: 'mangler', label: 'Mangler på kortet' },
@@ -18,14 +21,43 @@ const FILTRE: { key: Filter; label: string }[] = [
   { key: 'alle', label: 'Alle' },
 ];
 const MAX_NABOER = 300;
+const LAAST = 'Låst: ny import kan stadig fortrydes';
+const RELATIVT = 'Afklares med ›Flyt valgte til…‹';
 
-export function StedPlacering({ role, dryRun, fortryd }: {
+type StedSkriveUdfald = { ok: true; result: unknown } | { ok: false; fejl: StrukturFejl } | { ok: 'dryRun' };
+type KvitteringsInput = Pick<KvitteringData, 'maalId' | 'maalNavn' | 'visMaal'> & {
+  efterLaes: (result: unknown) => Promise<string[]>;
+};
+type StedDialog = 'opret' | 'retNavn' | 'sammenlaeg' | 'flyt';
+type StedDialogProps = {
+  aabenDialog: StedDialog;
+  valgtStedId: string | null;
+  register: Map<string, RegisterSted>;
+  typer: { code: string; label: string }[];
+  laastIds: Set<string>;
+  revision: number;
+  travl: boolean;
+  dryRunTekst: string;
+  korSted: (change: Change) => Promise<StedSkriveUdfald>;
+  korMedKvittering: (change: Change, input: KvitteringsInput) => Promise<StedSkriveUdfald>;
+  vaelgSted: (id: string) => void;
+  luk: () => void;
+};
+
+const fejlTekst = (e: unknown) => fjernKode(String((e as Error)?.message ?? e));
+
+export function StedPlacering({ role, dryRun, fortryd, renderDialog }: {
   role: string;
   dryRun: boolean;
   fortryd: (post: HistPost, force: boolean) => Promise<FortrydUdfald>;
+  renderDialog?: (props: StedDialogProps) => React.ReactNode;
 }) {
   const [liste, setListe] = useState<KortListe | null>(null);
   const [indlaesFejl, setIndlaesFejl] = useState('');
+  const [register, setRegister] = useState<Map<string, RegisterSted>>(() => new Map());
+  const [registerFejl, setRegisterFejl] = useState('');
+  const [typer, setTyper] = useState<StedDialogProps['typer']>([]);
+  const [typeFejl, setTypeFejl] = useState('');
   const [filter, setFilter] = useState<Filter>('mangler');
   const [soeg, setSoeg] = useState('');
   const [kunMistaenkelige, setKunMistaenkelige] = useState(false);
@@ -33,16 +65,47 @@ export function StedPlacering({ role, dryRun, fortryd }: {
   const [travl, setTravl] = useState(false);
   const [fejl, setFejl] = useState('');
   const [besked, setBesked] = useState('');
-  const [historikRev, setHistorikRev] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const [kvittering, setKvittering] = useState<KvitteringData | null>(null);
+  const [dryRunVisning, setDryRunVisning] = useState('');
+  const [aabenDialog, setAabenDialog] = useState<StedDialog | null>(null);
   const travlRef = useRef(false);
+  const laeseRev = useRef(0);
 
   const genindlaes = useCallback(async () => {
-    try { setListe(await hentKortredaktoerListe()); setIndlaesFejl(''); }
-    catch (e) { setIndlaesFejl(fjernKode(String((e as Error)?.message ?? e))); }
+    const laesning = ++laeseRev.current;
+    await Promise.all([
+      hentKortredaktoerListe().then((liste) => {
+        if (laesning !== laeseRev.current) return;
+        setListe(liste);
+        setIndlaesFejl('');
+      }, (e) => {
+        if (laesning === laeseRev.current) setIndlaesFejl(fejlTekst(e));
+      }),
+      hentStedRegister().then((steder) => {
+        if (laesning !== laeseRev.current) return;
+        setRegister(new Map(steder.map((sted) => [sted.id, sted])));
+        setRegisterFejl('');
+      }, (e) => {
+        if (laesning === laeseRev.current) setRegisterFejl(fejlTekst(e));
+      }),
+    ]);
   }, []);
-  useEffect(() => { void genindlaes(); }, [genindlaes]);
+  useEffect(() => {
+    void genindlaes();
+    return () => { laeseRev.current++; };
+  }, [genindlaes]);
+  useEffect(() => {
+    let aktuel = true;
+    hentStedTyper().then(
+      (typer) => { if (aktuel) setTyper(typer); },
+      (e) => { if (aktuel) setTypeFejl(fejlTekst(e)); },
+    );
+    return () => { aktuel = false; };
+  }, []);
 
   const raekker = useMemo(() => (liste ? byggRaekker(liste) : []), [liste]);
+  const laastIds = useMemo(() => new Set(raekker.filter((r) => r.kind === 'sted' && r.laast).map((r) => r.id)), [raekker]);
   // Årsager til at et navn ser snavset ud (importen: »i Kbhvn.«, »Adelgade s.st.« …), pr. række.
   const mistanke = useMemo(
     () => new Map(raekker.map((r) => [r.noegle, r.navn === '(uden navn)' ? [] : mistaenkeligeNavn(r.navn)])),
@@ -64,29 +127,84 @@ export function StedPlacering({ role, dryRun, fortryd }: {
   }, [liste, valgtRaekke]);
 
   // Ét kald ad gangen: ref'en spærrer også et hurtigt dobbeltklik, før state når at gengive.
-  const kor = useCallback(async (change: Change) => {
-    if (travlRef.current) return;
+  function tagSpaerren() {
+    if (travlRef.current) return false;
     travlRef.current = true;
-    setTravl(true); setFejl(''); setBesked('');
+    setTravl(true);
+    return true;
+  }
+
+  function frigivSpaerren() {
+    travlRef.current = false;
+    setTravl(false);
+  }
+
+  async function genindlaesEfterAendring() {
+    await genindlaes();
+    setRevision((n) => n + 1);
+  }
+
+  async function korSted(change: Change, k?: KvitteringsInput): Promise<StedSkriveUdfald> {
+    if (!tagSpaerren()) return { ok: false, fejl: strukturFejl(new Error('En anden handling er i gang.')) };
+    setFejl('');
+    setBesked('');
+    setDryRunVisning('');
     try {
-      const res = await submitChange(change, { dryRun, role });
-      if (res.dryRun) {
-        setBesked(`Dry-run · dette ville blive sendt\n${describeCall(res.call)}`);
-      } else {
-        await genindlaes();
-        // Et gods får sit eget godssted: rækken skifter til det nye sted (id fra red_placer_gods).
-        if (change.art === 'placerGods' && res.result != null) setValgt(`sted:${String(res.result)}`);
-        setHistorikRev((v) => v + 1);
-        setBesked('Gemt.');
+      const placering = change.art === 'placerSted' || change.art === 'placerGods';
+      const laesHistorik = (id: string) => fetchHistorik(id, 'place').catch(() => null);
+      const foer = k && !dryRun ? await laesHistorik(k.maalId) : null;
+      let res: Awaited<ReturnType<typeof submitChange>>;
+      try {
+        res = await submitChange(change, { dryRun, role });
+      } catch (e) {
+        if (placering) await genindlaes();
+        return { ok: false, fejl: strukturFejl(e) };
       }
-    } catch (e) {
-      setFejl(fjernKode(oversaetFejl(String((e as Error)?.message ?? e))));
-      await genindlaes();
+
+      if (res.dryRun) {
+        const tekst = `Dry-run · dette ville blive sendt\n${describeCall(res.call)}`;
+        setDryRunVisning(tekst);
+        if (placering) setBesked(tekst);
+        return { ok: 'dryRun' };
+      }
+
+      let nyKvittering: KvitteringData | null = null;
+      if (k) {
+        const efter = await laesHistorik(k.maalId);
+        const fortrydPost = foer && efter ? vaelgFortrydPost(foer, efter) : null;
+        let linjer: string[];
+        try {
+          linjer = await k.efterLaes(res.result);
+        } catch {
+          linjer = ['Skrivningen er gennemført, men resultatet kunne ikke vises.'];
+        }
+        nyKvittering = { maalId: k.maalId, maalNavn: k.maalNavn, visMaal: k.visMaal, linjer, fortrydPost };
+      }
+      await genindlaesEfterAendring();
+      if (nyKvittering) setKvittering(nyKvittering);
+      return { ok: true, result: res.result };
     } finally {
-      travlRef.current = false;
-      setTravl(false);
+      frigivSpaerren();
     }
-  }, [dryRun, role, genindlaes]);
+  }
+
+  function korMedKvittering(change: Change, k: KvitteringsInput): Promise<StedSkriveUdfald> {
+    return korSted(change, k);
+  }
+
+  async function kor(change: Change) {
+    if (travlRef.current) return;
+    const svar = await korSted(change);
+    if (svar.ok === false) {
+      const { kode, besked } = svar.fejl;
+      setFejl(fjernKode(oversaetFejl(kode ? `${kode}: ${besked}` : besked)));
+    }
+    if (svar.ok === true) {
+      // Et gods får sit eget godssted: id'et kommer fra red_placer_gods.
+      if (change.art === 'placerGods' && svar.result != null) setValgt(`sted:${String(svar.result)}`);
+      setBesked('Gemt.');
+    }
+  }
 
   const gem = (input: GemInput) => {
     if (!valgtRaekke) return;
@@ -99,11 +217,29 @@ export function StedPlacering({ role, dryRun, fortryd }: {
     void kor({ art: 'placerSted', subjektType: 'place', subjektId: valgtRaekke.id, placeId: valgtRaekke.id, lat: null, lon: null, sikkerhed: null, fjernQid });
   };
 
-  const fortrydOgGenindlaes = useCallback(async (post: HistPost, force: boolean) => {
-    const udfald = await fortryd(post, force);
-    if (udfald === 'ok') await genindlaes();
-    return udfald;
-  }, [fortryd, genindlaes]);
+  function fjernWikidataId() {
+    if (valgtRaekke?.kind !== 'sted' || !valgtRaekke.qid) return;
+    const { id, status, lat, lon, sikkerhed } = valgtRaekke;
+    const eget = status === 'eget' && lat !== null && lon !== null;
+    void kor({
+      art: 'placerSted', subjektType: 'place', subjektId: id, placeId: id, fjernQid: true,
+      lat: eget ? lat : null, lon: eget ? lon : null, sikkerhed: eget ? sikkerhed : null,
+    });
+  }
+
+  async function fortrydSted(post: HistPost, force: boolean): Promise<FortrydUdfald> {
+    if (!tagSpaerren()) return 'fejl';
+    try {
+      const udfald = await fortryd(post, force);
+      if (udfald === 'ok' && !dryRun) {
+        await genindlaesEfterAendring();
+        setKvittering((k) => k?.fortrydPost?.id === post.id ? { ...k, fortrydPost: null } : k);
+      }
+      return udfald;
+    } finally {
+      frigivSpaerren();
+    }
+  }
 
   const godsIder = useMemo(
     // Et godssteds historik viser de godser, der har stedet som godssted (godssted_for) — ikke sognets uplacerede godser.
@@ -111,7 +247,21 @@ export function StedPlacering({ role, dryRun, fortryd }: {
     [liste, valgtRaekke],
   );
 
-  const vaelg = (noegle: string) => { setValgt(noegle); setFejl(''); setBesked(''); };
+  const vaelg = (noegle: string) => { setValgt(noegle); setFejl(''); setBesked(''); setDryRunVisning(''); };
+  const vaelgSted = (id: string) => {
+    setFilter('alle');
+    setSoeg('');
+    setKunMistaenkelige(false);
+    vaelg(`sted:${id}`);
+  };
+  const aabnDialog = (dialog: StedDialog) => {
+    setDryRunVisning('');
+    setAabenDialog(dialog);
+  };
+
+  const sted = valgtRaekke?.kind === 'sted' ? valgtRaekke : null;
+  const retGrund = sted?.laast ? LAAST : sted?.sub === 'relativ_henvisning' ? RELATIVT : undefined;
+  const sammenlaegGrund = retGrund ?? (sted && erRelativOrdlyd(sted.navn) ? RELATIVT : undefined);
 
   const chip = (aktiv: boolean): React.CSSProperties => ({
     fontSize: 12.5, fontWeight: 600, borderRadius: 14, padding: '4px 10px', cursor: 'pointer',
@@ -121,6 +271,7 @@ export function StedPlacering({ role, dryRun, fortryd }: {
   return (
     <div style={{ display: 'flex', height: '100%', minHeight: 0 }}>
       <div data-scroll style={{ flex: 'none', width: 340, borderRight: `1px solid ${T.line}`, overflowY: 'auto', padding: 14, background: T.surfaceGround }}>
+        <button type="button" disabled={travl} style={{ ...chip(false), marginBottom: 8 }} onClick={() => aabnDialog('opret')}>+ Nyt sted</button>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {FILTRE.map((f) => (
             <button key={f.key} type="button" aria-pressed={filter === f.key} style={chip(filter === f.key)} onClick={() => setFilter(f.key)}>{f.label}</button>
@@ -132,6 +283,8 @@ export function StedPlacering({ role, dryRun, fortryd }: {
         <input aria-label="Søg på navn" placeholder="Søg på navn" value={soeg} onChange={(e) => setSoeg(e.target.value)}
           style={{ width: '100%', margin: '10px 0', fontSize: 14, border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '7px 9px', background: '#fff' }} />
         {indlaesFejl ? <div role="alert" style={{ fontSize: 13, color: T.danger }}>{indlaesFejl}</div> : null}
+        {registerFejl ? <div role="alert" style={{ fontSize: 13, color: T.danger }}>Stedregistret kunne ikke hentes. {registerFejl}</div> : null}
+        {typeFejl ? <div role="alert" style={{ fontSize: 13, color: T.danger }}>{typeFejl}</div> : null}
         {!liste && !indlaesFejl ? <div style={{ fontSize: 13, color: T.inkMuted }}>Henter listen…</div> : null}
         {liste && synlige.length === 0 ? <div style={{ fontSize: 13, color: T.inkMuted }}>Ingen poster passer.</div> : null}
         {synlige.map((r) => (
@@ -151,16 +304,27 @@ export function StedPlacering({ role, dryRun, fortryd }: {
         ))}
       </div>
       <div data-scroll style={{ display: 'flex', flexDirection: 'column', flex: 1, height: '100%', minWidth: 0, overflowY: 'auto' }}>
+        {kvittering ? <Kvittering {...kvittering} travl={travl} onFortryd={fortrydSted} onVisMaal={vaelgSted} /> : null}
         {valgtRaekke ? (
           <>
             <div style={{ display: 'flex', flexDirection: 'column', flex: '1 0 auto', minHeight: 0 }}>
-              <StedDetalje key={`${valgtRaekke.noegle}:${valgtRaekke.lat}:${valgtRaekke.lon}:${valgtRaekke.sikkerhed}:${valgtRaekke.qid}`} raekke={valgtRaekke} naboer={naboer} travl={travl} fejl={fejl} besked={besked} onGem={gem} onFjern={fjern} />
+              <StedDetalje key={`${valgtRaekke.noegle}:${valgtRaekke.lat}:${valgtRaekke.lon}:${valgtRaekke.sikkerhed}:${valgtRaekke.qid}`}
+                raekke={valgtRaekke} naboer={naboer} travl={travl} fejl={fejl} besked={besked}
+                onGem={gem} onFjern={fjern} onFjernQid={fjernWikidataId}
+                brug={sted ? <StedBrug stedId={sted.id} revision={revision} /> : null}
+                handlinger={sted ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                    <button type="button" style={chip(false)} title={retGrund} disabled={travl || !!retGrund} onClick={() => aabnDialog('retNavn')}>Ret navn…</button>
+                    <button type="button" style={chip(false)} title={sammenlaegGrund} disabled={travl || !!sammenlaegGrund} onClick={() => aabnDialog('sammenlaeg')}>Læg sammen…</button>
+                  </div>
+                ) : null}
+              />
             </div>
             <details style={{ flexShrink: 0, padding: '0 22px 12px' }}>
               <summary style={{ cursor: 'pointer', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk, margin: '8px 0 10px' }}>Historik</summary>
-              <HistorikPanel key={`${valgtRaekke.noegle}:${historikRev}`} personId={valgtRaekke.id}
+              <HistorikPanel key={`${valgtRaekke.noegle}:${revision}`} personId={valgtRaekke.id}
                 subjektType={valgtRaekke.kind === 'gods' ? 'estate' : 'place'} godsIds={godsIder.length > 0 ? godsIder : undefined}
-                onFortryd={fortrydOgGenindlaes} />
+                dryRun={dryRun} onFortryd={fortrydSted} />
             </details>
           </>
         ) : (
@@ -171,6 +335,10 @@ export function StedPlacering({ role, dryRun, fortryd }: {
           </div>
         )}
       </div>
+      {aabenDialog && renderDialog?.({
+        aabenDialog, valgtStedId: sted?.id ?? null, register, typer, laastIds, revision, travl,
+        dryRunTekst: dryRunVisning, korSted, korMedKvittering, vaelgSted, luk: () => setAabenDialog(null),
+      })}
     </div>
   );
 }
