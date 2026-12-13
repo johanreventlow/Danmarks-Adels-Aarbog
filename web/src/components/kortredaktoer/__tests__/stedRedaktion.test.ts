@@ -1,0 +1,129 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Navneform, RegisterSted } from '../../../data/kortredaktoer';
+import { strukturFejl } from '../../../data/redaktionWrite';
+import {
+  afstandKm, faellesDetalje, forventetDetaljeVedFlyt, forventetDetaljeVedSammenlaeg,
+  foreslaaDetalje, laastFaktumId, sammenlaegSpaerring, stedEtiket,
+} from '../stedRedaktion';
+
+vi.mock('../../../supabase', () => ({ supabase: { auth: { onAuthStateChange: vi.fn() } } }));
+vi.mock('../../../data/mediaUpload', () => ({ performUpload: vi.fn() }));
+
+const form = (navneform: string, detalje: string | null): Navneform => ({
+  id: '1', navneform, detalje, oprindelse: 'import', opslag: true, antal_fakta: 0, detalje_redaktion: false,
+});
+
+const fra: RegisterSted = { id: '1', navn: 'Testby', type: 'by', parent_id: null, lat: null, lon: null, wikidata_qid: null };
+const til: RegisterSted = { ...fra, id: '2', navn: 'Testrup Kirke', type: 'kirke', parent_id: '1' };
+
+describe('foreslaaDetalje', () => {
+  it.each([
+    ['koret i Slesvig Domkirke', 'Slesvig Domkirke', 'koret'],
+    ['Det Reventlowske gravsted på Selent Kirkegård', 'Selent Kirkegård', 'Det Reventlowske gravsted'],
+    ['Testrup Kirke', 'Slesvig Domkirke', ''],
+    [null, 'X', ''],
+    ['Kapellet ved Testrup Kirke, Testby', 'Testrup Kirke, Testby', 'Kapellet'],
+    ['Krypten i Testrup Kirke under koret', 'Testrup Kirke', ''],
+    ['Testrup Kirke, Koret', 'Testrup Kirke', 'Koret'],
+    ['Testbygård', 'Testby', ''],
+  ])('giver udsnittet »%s« med mål »%s« detaljen »%s«', (kilde, maal, detalje) => {
+    expect(foreslaaDetalje(kilde, maal)).toBe(detalje);
+  });
+});
+
+describe('forventetDetaljeVedFlyt', () => {
+  it.each([
+    ['Testrup Kirkes kor', null, [form('testrup kirkes kor', 'kor')], 'kor'],
+    ['Testrup Kirkes kor', 'koret', [form('testrup kirkes kor', null)], 'koret'],
+    ['Testrup Kirkes kor', 'koret', [form('Testrup Kirkes krypt', 'krypt')], 'koret'],
+    [null, 'koret', [], null],
+  ] as const)('finder detaljen for navneformen %s og feltet %s', (navneform, felt, former, detalje) => {
+    expect(forventetDetaljeVedFlyt(navneform, felt, [...former])).toBe(detalje);
+  });
+});
+
+describe('forventetDetaljeVedSammenlaeg', () => {
+  const navn = 'Testrup Kirkes kor';
+  it('bruger først målets match med detalje og derefter kildens', () => {
+    const kilde = [form(navn, 'kor')];
+    expect(forventetDetaljeVedSammenlaeg(navn, null, kilde, [])).toBe('kor');
+    expect(forventetDetaljeVedSammenlaeg(navn, 'koret', kilde, [form(navn, null)])).toBe('kor');
+    expect(forventetDetaljeVedSammenlaeg(navn, 'koret', kilde, [form(navn.toLowerCase(), 'Koret')])).toBe('Koret');
+  });
+
+  it('bruger feltet uden et match og giver null for en navnløs kilde', () => {
+    expect(forventetDetaljeVedSammenlaeg(navn, 'koret', [], [])).toBe('koret');
+    expect(forventetDetaljeVedSammenlaeg(null, 'koret', [form(navn, 'kor')], [])).toBeNull();
+  });
+});
+
+describe('laastFaktumId', () => {
+  it.each([
+    ['PLACE_7B_LAAST: fact {"id": 11} er …', '11'],
+    ['PLACE_7B_LAAST: fact_stedform {"fact_id": 11} er …', '11'],
+    ['PLACE_7B_LAAST: fact_stedform 11 er …', '11'],
+    ['PLACE_7B_LAAST: place {"id": 11} er …', null],
+    ['PLACE_7B_LAAST: place_navneform {"id": 11} er …', null],
+    ['PLACE_7B_LAAST: fact 11 er …', null],
+    ['PLACE_7B_LAAST: fact_stedform {"id": 11} er …', null],
+    ['PLACE_DUBLET: fact {"id": 11} er …', null],
+  ])('udleder faktum-id fra %s', (message, id) => {
+    expect(laastFaktumId(strukturFejl({ message, code: 'P0001' }))).toBe(id);
+  });
+});
+
+describe('faellesDetalje', () => {
+  it('skelner mellem blandede detaljer, ens detaljer og manglende detaljer', () => {
+    expect(faellesDetalje(['1', '2'], new Map([['1', 'kor']]))).toEqual({ ens: false, detalje: null });
+    expect(faellesDetalje(['1', '2'], new Map())).toEqual({ ens: true, detalje: null });
+    expect(faellesDetalje(['1', '2'], new Map([['1', 'kor'], ['2', 'kor']]))).toEqual({ ens: true, detalje: 'kor' });
+  });
+
+  it('giver en tom fælles detalje for et tomt udvalg', () => {
+    expect(faellesDetalje([], new Map())).toEqual({ ens: true, detalje: null });
+  });
+});
+
+describe('sammenlaegSpaerring', () => {
+  it('spærrer hvis punktet går tabt, også når koordinaterne er nul', () => {
+    expect(sammenlaegSpaerring({ ...fra, lat: 0, lon: 0 }, til))
+      .toBe('Placér ›Testrup Kirke‹ først; ellers går punktet tabt.');
+  });
+
+  it('spærrer hvis målet mangler Wikidata-ID', () => {
+    expect(sammenlaegSpaerring({ ...fra, wikidata_qid: 'Q1' }, til))
+      .toBe('›Testby‹ har Wikidata-ID Q1, som ›Testrup Kirke‹ mangler. Byt om, hvis ›Testby‹ er det rigtige sted, eller fjern dets ID, hvis det er forkert.');
+  });
+
+  it('spærrer ved forskellige Wikidata-ID’er', () => {
+    expect(sammenlaegSpaerring({ ...fra, wikidata_qid: 'Q1' }, { ...til, wikidata_qid: 'Q2' }))
+      .toBe("De to steder har forskellige Wikidata-ID'er. Afklar, hvilket der er rigtigt.");
+  });
+
+  it('giver null uden tab eller konflikt', () => {
+    expect(sammenlaegSpaerring(fra, til)).toBeNull();
+    expect(sammenlaegSpaerring({ ...fra, wikidata_qid: 'Q1' }, { ...til, wikidata_qid: 'Q1' })).toBeNull();
+  });
+});
+
+describe('afstandKm', () => {
+  it('beregner afstanden mellem to punkter', () => {
+    const a = { ...fra, lat: 0, lon: 0 };
+    expect(afstandKm(a, { ...til, lat: 0, lon: 1 })).toBeCloseTo(111.195, 3);
+    expect(afstandKm(a, a)).toBe(0);
+  });
+
+  it('giver null når et punkt mangler', () => {
+    expect(afstandKm({ ...fra, lat: 0 }, { ...til, lat: 0, lon: 1 })).toBeNull();
+  });
+});
+
+describe('stedEtiket', () => {
+  it('viser navn, type, forælder og id', () => {
+    expect(stedEtiket(til, new Map([[fra.id, fra]]))).toBe('Testrup Kirke · kirke · Testby · #2');
+  });
+
+  it('viser kun Uden navn og id for et navnløst sted', () => {
+    expect(stedEtiket({ ...til, navn: null }, new Map([[fra.id, fra]]))).toBe('Uden navn · #2');
+  });
+});
