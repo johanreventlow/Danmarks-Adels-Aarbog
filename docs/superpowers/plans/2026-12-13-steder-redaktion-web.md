@@ -138,8 +138,9 @@
 
 **Files:**
 - Modify: `web/src/components/kortredaktoer/StedPlacering.tsx`, `web/src/data/historik.ts` (`HistPost` får de valgfrie felter `operation?: string | null` og `createdAt?: string`, sat af `mapHistRow`; eksisterende brug uændret), `web/src/components/kortredaktoer/StedBrug.tsx` (ny **valgfri** prop `revision?: number`, standard 0, i effektens afhængigheder), `web/src/components/kortredaktoer/StedDetalje.tsx` (prop `handlinger?: React.ReactNode` under overskriften; prop `brug?: React.ReactNode` erstatter den interne `<StedBrug>`; knappen »Fjern Wikidata-ID«)
+- Modify også: `web/src/components/HistorikPanel.tsx` (valgfri prop `dryRun?: boolean`), `web/src/components/kortredaktoer/stedRedaktion.ts` (`vaelgFortrydPost`)
 - Create: `web/src/components/kortredaktoer/Kvittering.tsx`
-- Test: `web/src/components/kortredaktoer/__tests__/StedPlacering.test.tsx` (udvid), `__tests__/StedBrug.test.tsx` (udvid)
+- Test: `web/src/components/kortredaktoer/__tests__/StedPlacering.test.tsx` (udvid), `__tests__/StedBrug.test.tsx` (udvid), `__tests__/stedRedaktion.test.ts` (udvid), `web/src/components/__tests__/HistorikPanel.test.tsx` (udvid eller opret)
 
 **Interfaces:**
 - Consumes: Task 1 `strukturFejl`, arterne; Task 2 `hentStedRegister`, `hentNavneformer`.
@@ -156,12 +157,12 @@
 - [ ] **Step 1: Skriv de fejlende tests** (mock data-adaptere og `submitChange` som i den eksisterende `StedPlacering.test.tsx`):
   - Mens et fortryd fra `HistorikPanel` venter (uopfyldt promise), afviser et klik på »Gem« at kalde `submitChange` (fælles spærre).
   - Efter et vellykket fortryd kaldes `hentStedBrug` igen for samme sted-id (revision).
-  - `korMedKvittering` med mocket `supabase.rpc('hist_for_subjekt')` (rå rækker med `created_at` gennem den rigtige `fetchHistorik`): før `[{id:7, operation:'kortredaktoer', created_at:'2026-01-01T10:00:00Z'}]`, efter `[{id:9, operation:'steder', created_at:'2026-01-01T10:05:00Z'}, {id:7…}]` → klik på Kvitteringens Fortryd kalder sidens `fortryd`-prop med en post, hvor `id === '9'`, og `force === false`; efter med et nyt `steder`-sæt og et nyt `kortredaktoer`-sæt → kun `steder`-sættet; to nye `steder`-sæt → ingen knap; et nyt `steder`-sæt med `created_at` før id 7's → ingen knap; fejl i efter-opslaget → ingen knap.
-  - `efterLaes` kører, før spærren slippes: et Historik-Fortryd startet, mens `efterLaes` venter, kalder ikke `fortryd`.
-  - Efter et vellykket live-Fortryd af post 9 fra Historik forsvinder kvitteringens Fortryd-knap.
+  - Udvælgelsesreglen som ren funktion (testes her): `export function vaelgFortrydPost(foer: HistPost[], efter: HistPost[]): HistPost | null` i `stedRedaktion.ts`, med `HistPost`-fixtures bygget af rå rækker gennem den rigtige `mapHistRow`: før `[{id:7, operation:'kortredaktoer', created_at:'2026-01-01T10:00:00Z'}]`, efter `[{id:9, operation:'steder', created_at:'2026-01-01T10:05:00Z'}, {id:7…}]` → post 9; nyt `steder` + nyt `kortredaktoer` → kun `steder`-posten; to nye `steder` → `null`; nyt `steder` med `created_at` før id 7's → `null`; post uden `canReverse` → `null`.
+  - Kvitteringens UI-forløb (Fortryd-klik, spærre under `efterLaes`, knap fjernet efter live-Fortryd fra Historik, konflikt) testes i Task 6, hvor en rigtig dialog opretter kvitteringen; Task 3 eksporterer `korMedKvittering` og `Kvittering` til det.
   - `Kvittering`: svar `'konflikt'` → »Fortryd alligevel« (andet kald med `force:true` på samme post) og »Annullér« (intet kald); `fortrydPost: null` → »Fortryd i ›Testby‹s Historik« og ingen knap.
   - Fælles spærre i begge retninger: mens en skrivning venter, gør et Fortryd (Historik eller Kvittering) intet; mens et fortryd venter, gør en skrivning intet.
-  - Fortryd i dry-run (`'ok'` med `dryRun: true`) genindlæser ikke, tæller ikke `revision` op, og kvitteringens Fortryd-knap står stadig.
+  - Fortryd i dry-run (`'ok'` med `dryRun: true`) genindlæser ikke og tæller ikke `revision` op.
+  - `HistorikPanel` får den valgfrie prop `dryRun?: boolean`; er den sand, genindlæser panelet ikke efter `'ok'` (testes med det rigtige panel i `HistorikPanel.test.tsx`); `StedPlacering` giver sin `dryRun` videre.
   - Knaprækken »Ret navn…« og »Læg sammen…« vises for en stedrække; for en række med `laast` er de slået fra med titlen »Låst: ny import kan stadig fortrydes«; for en række med type `relativ_henvisning` er »Ret navn…« slået fra med »Afklares med ›Flyt valgte til…‹«.
   - »Fjern Wikidata-ID« for et sted med QID og **uden eget punkt** (også et, der låner forælderens punkt) kalder `submitChange` med `{art:'placerSted', lat:null, lon:null, sikkerhed:null, fjernQid:true}`; for et sted **med eget punkt** sendes de gemte `lat`, `lon` og `sikkerhed` uændret med `fjernQid:true` (`null` ville slette punktet).
   - Knappen »+ Nyt sted« står over filtrene.
@@ -206,8 +207,9 @@
 - Produces:
   - `export function Dialog(props: { titel: string; onLuk: () => void; bred?: boolean; dryRunTekst?: string; children: React.ReactNode })` — ikke et `<form>`; Escape lukker; `dryRunTekst` vises i dialogen (»Dry-run · dette ville blive sendt« + teksten).
   - `export function StedVaelger(props: { register: Map<string, RegisterSted>; udelad?: Set<string>; udeladTyper?: Set<string>; valgt: string | null; onVaelg: (id: string | null) => void; label: string })` — søgning uden hensyn til store/små bogstaver og accenter (`normalize('NFD')`), hits som `stedEtiket`, højst 20 hits.
-  - `NytStedDialog(props: { register; typer; korSted; onFaerdig: (id: string, besked: string) => void; onLuk })` — ingen `sted`-prop.
-  - `RetNavnDialog(props: { sted: RegisterSted; register; typer; korSted; onFaerdig: (id: string) => void; onLuk; onSammenlaegMed: (maalId: string) => void })`.
+  - `NytStedDialog(props: { register; typer; korSted; dryRunTekst?: string; onFaerdig: (id: string, besked: string) => void; onLuk })` — ingen `sted`-prop.
+  - `RetNavnDialog(props: { sted: RegisterSted; register; typer; korSted; dryRunTekst?: string; onFaerdig: (id: string) => void; onLuk; onSammenlaegMed: (maalId: string) => void })`.
+  - Alle fire dialoger (også Task 6 og 7) tager `dryRunTekst?: string` og giver den til `Dialog`; `StedPlacering` sender `dryRunVisning` ind.
   - Forældervælgeren i begge udelukker stedet selv (ved Ret navn) og `relativ_henvisning`.
   - `aabenDialog` i `StedPlacering` bliver `{ art: 'opret' } | { art: 'retNavn' } | { art: 'sammenlaeg'; maalId: string | null } | { art: 'flyt' } | null`; `onSammenlaegMed(id)` sætter `{art:'sammenlaeg', maalId:id}` (Task 6 bruger det som forvalgt mål).
   - Beskeden fra `onFaerdig` (»Stedet fandtes allerede«, land/region-teksten) vises i siden efter lukning.
@@ -250,7 +252,8 @@
   - Navnløst valgt sted → detaljefeltet slået fra og `detalje: null`.
   - Målet har en navneform med samme `stedformNorm` som kildens navn og detalje »kor« → teksten »Målet har allerede navneformen med detaljen ›kor‹« (udledes **kun** af et match i målets læste former); kilden har formen med »kor«, målet ingen match → teksten vises ikke, men forventningen (via `forventetDetaljeVedSammenlaeg` med begge steders former) er »kor«, mærket »forventet«.
   - Forventning »kor«, men målets navneformer efter skrivning viser »Kor« → kvitteringen viser det faktiske resultat **og** »Resultatet afviger fra det forventede.«
-  - Enter i detaljefeltet kalder ikke `korSted`.
+  - Enter i detaljefeltet kalder ikke `korMedKvittering`.
+  - Kvitteringens forløb med den rigtige `StedPlacering` og mocket `hist_for_subjekt` (fixtures som i Task 3): efter sammenlægning viser kvitteringen Fortryd; klik kalder `fortryd`-prop med post `id === '9'` og `force === false`; svar `'konflikt'` → »Fortryd alligevel« (andet kald `force:true`) og »Annullér«; et Historik-Fortryd startet, mens `efterLaes` venter, kalder ikke `fortryd`; efter et vellykket live-Fortryd af post 9 fra Historik forsvinder kvitteringens knap; i dry-run står knappen stadig efter Fortryd.
   - Forventning, `fraId` og `tilId` gemmes ved klik; `efterLaes` læser målets navneformer for det **afsendte** `tilId`.
   - Efter succes (skrivning via `korMedKvittering(change, {maalId:'4', maalNavn:'Testrup Kirke', visMaal:false, efterLaes})`): kvitteringen viser linjer fra `efterLaes`, bygget af målets navneformer efter skrivning (`hentNavneformer('4')`), »Flyttet: 3 fakta, 1 godser, 0 underordnede steder«, og ved `opslag_aendret: true` »Importgenkendelse slået fra på eksisterende navneform«; `vaelgSted('4')` kaldes.
   - Læsefejl af navneformer efter skrivning → kvitteringen siger, at skrivningen er gennemført, men resultatet ikke kunne vises.
@@ -279,8 +282,8 @@
   - Ryddes et udfyldt navneformfelt (og dermed detaljefeltet), sendes `navneform:null, detalje:null` eksplicit.
   - Kilde eller mål låst (`laastIds`) → Flyt slået fra med »Låst: ny import kan stadig fortrydes«.
   - Teksterne »Navneformen bruges af importen til at genkende stedet; …« og »2 begivenheder flyttes. Bogens ordlyd bevares, og flytningen kan fortrydes i ›Testrup Kirke‹s Historik.« vises.
-  - Enter i dialogens felter kalder ikke `korSted`.
-  - Forventning »kor«, faktisk efter-opslag `{11:'Kor'}` → kvitteringen viser det faktiske resultat og »Resultatet afviger fra det forventede.«; fejl i efter-opslaget → »Flytningen er gennemført, men resultatet kunne ikke vises.«
+  - Enter i dialogens felter kalder ikke `korMedKvittering`.
+  - Forventning »kor«, faktisk efter-opslag `{11:'Kor'}` → kvitteringen viser det faktiske resultat og »Resultatet afviger fra det forventede.«; fejl i efter-opslaget → »Skrivningen er gennemført, men resultatet kunne ikke vises.«
   - Efter en almindelig flytning (intet slettet) nulstilles filtre og søgning, kildestedet forbliver valgt, og afkrydsningen nulstilles.
   - Efter succes: `hentFaktaDetaljer(['11','12'])` igen; kvitteringen »2 begivenheder har nu præciseringen ›kor‹, 0 har ingen« med knappen »Vis ›Testrup Kirke‹«; svar med `slettet_relativt: [3]` → `vaelgSted('4')` straks.
   - Fejl `PLACE_7B_LAAST: fact {"id": 11} er …` og `PLACE_7B_LAAST: fact_stedform {"fact_id": 11} er …` (begge med `details:null`) → `markeret === '11'`, og udvalget bevares, så rækken kan fravælges; `PLACE_7B_LAAST: place {"id": 11} er …` → ingen markering.
