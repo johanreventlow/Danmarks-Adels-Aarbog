@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel, type AppPerson, type BogNr, type Db } from '../index';
 import type { Model } from '../types';
-import { BOERN_UDEN_AEGTESKAB, byggFokusRaekker } from '../fokusTrae';
+import { BOERN_UDEN_AEGTESKAB, byggFokusRaekker, erHalvSoeskende } from '../fokusTrae';
 import { childrenOf, parentsOf } from '../modelTraversering';
 import { konfTekst } from '../konfTekst';
 import { vielsesDatoerPrFamilie } from '../vielse';
@@ -56,6 +56,23 @@ describe('byggFokusRaekker (core)', () => {
     expect(childrenOf(model, 'F').map((p) => p.id).sort()).toEqual(['A', 'B', 'C', 'D']);
     expect(parentsOf(model, 'D').map((p) => p.id)).toEqual(['F']);
     expect([konfTekst('omstridt'), konfTekst('formodet'), konfTekst('sandsynlig'), konfTekst(undefined)]).toEqual(['omstridt', 'formodet', '', '']);
+  });
+});
+
+describe('erHalvSoeskende og foersteFamilieByChild', () => {
+  it('foersteFamilieByChild: barnets første fødselsfamilie, __none uden familie', () => {
+    const m = buildModel({
+      ...db, persons: [...db.persons, P('E', 'Eva'), P('X', 'Xenia')],
+      parentChild: [...db.parentChild, { child: 'E', parent: 'F', union: 'f1' }, { child: 'E', parent: 'F', union: 'f2' }, { child: 'X', parent: 'F', union: '__none' }],
+    });
+    expect(m.indexes.foersteFamilieByChild?.E).toBe('f1');
+    expect(m.indexes.foersteFamilieByChild?.D).toBe('f2');
+    expect(m.indexes.foersteFamilieByChild?.X).toBe('__none');
+  });
+
+  it('sand for børn af samme far med hver sin mor, falsk for helsøskende', () => {
+    expect(erHalvSoeskende(model, 'B', 'D', 'F')).toBe(true);
+    expect(erHalvSoeskende(model, 'B', 'C', 'F')).toBe(false);
   });
 });
 
