@@ -224,6 +224,19 @@ describe('træk-kontrakten', () => {
     expect(rul).toHaveBeenLastCalledWith({ x: 0, animated: true });
   });
 
+  test('iOS-mål mellem sider ved slip afgør intet; hvilepositionen afgør', async () => {
+    start(byg());
+    await render(<Ramme />);
+    const rul = jest.spyOn(sider().instance as ScrollView, 'scrollTo');
+    rul.mockClear(); // mock-komponentens scrollTo deles af alle instanser
+    begynd();
+    slip(B * 0.4, B * 0.4);
+    expect(rul).not.toHaveBeenCalled();
+    expect(vaelg).not.toHaveBeenCalled();
+    momentum(B);
+    expect(vaelg.mock.calls).toEqual([['else']]);
+  });
+
   test('synken ruller forælderrækken til den nye side uden animation', async () => {
     start(byg());
     await render(<Ramme />);

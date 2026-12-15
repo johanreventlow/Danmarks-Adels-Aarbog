@@ -85,8 +85,10 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
   };
 
   // Træk-kontrakten: et slut-event afgøres kun ud fra sit offset og storens tilstand nu (aldrig eventhistorik).
-  const afgoer = (x: number) => {
+  // kunSkift: iOS' mål ved slip kan kun give et skift; tilbagerul afgøres først af hvilepositionen (momentum-slut).
+  const afgoer = (x: number, kunSkift = false) => {
     if (!traekAabent.current || !bredde) return;
+    if (kunSkift && Math.abs(x - Math.round(x / bredde) * bredde) > PAA_SIDEN) return;
     const s = useStore.getState();
     const nuVist = s.snapPath[s.snapDepth - 1];
     if (!s.model || s.aktivtTrae !== traeNoegle || s.focusId !== barn || s.snapPath[s.snapDepth] !== barn || !nuVist) return;
@@ -120,7 +122,7 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
           onTraekStatus('slip');
           // Kun iOS kender målet ved slip; Android afgøres ved momentum-slut.
           const maal = e.nativeEvent.targetContentOffset;
-          if (maal) afgoer(maal.x);
+          if (maal) afgoer(maal.x, true);
         }}
         onMomentumScrollEnd={(e) => afgoer(e.nativeEvent.contentOffset.x)}
       >

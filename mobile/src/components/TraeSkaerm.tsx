@@ -743,11 +743,15 @@ function VariantC({ model, visForfar }: {
 
   // Synk efter hvert skift og layout, også når rækkernes antal og højde er uændret (intet onContentSizeChange):
   // lodret til dybden og fokusrækken til fokuspersonen. Forælderrækken synker sig selv.
+  // Kun stiversion og layout udløser synken; en ny model med samme sti (fx biografier) gør ikke.
+  const raekkerNu = useRef(rows);
+  raekkerNu.current = rows;
   useEffect(() => {
-    vRef.current?.scrollTo({ x: 0, y: snapDepth * STEPY, animated: false });
-    const r = rows[snapDepth];
-    if (r) hRefs.current[snapDepth]?.scrollTo({ x: r.selIndex * HSTEP, animated: false });
-  }, [stiVersion, size.w, size.h, rows, snapDepth]);
+    const dybde = useStore.getState().snapDepth;
+    vRef.current?.scrollTo({ x: 0, y: dybde * STEPY, animated: false });
+    const r = raekkerNu.current[dybde];
+    if (r) hRefs.current[dybde]?.scrollTo({ x: r.selIndex * HSTEP, animated: false });
+  }, [stiVersion, size.w, size.h]);
 
   // Står stiens øverste person uden forældre og er hun ikke en mand, siges det over rækken (intet snaptrin).
   const oeverst = model.byId[snapPath[0]];

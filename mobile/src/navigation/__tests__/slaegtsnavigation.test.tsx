@@ -999,6 +999,19 @@ test('Far → Mor → Far: samme fokus og navn, forælderrækken består, og all
   }
 });
 
+test('en ny model med samme sti (fx biografier) synker ikke fladerne', async () => {
+  const rul = jest.spyOn(ScrollView.prototype, 'scrollTo');
+  try {
+    await visHolm();
+    rul.mockClear();
+    const m = useStore.getState().model!;
+    act(() => useStore.setState({ model: { ...m, persons: [...m.persons], byId: { ...m.byId } } }));
+    expect(rul).not.toHaveBeenCalled();
+  } finally {
+    rul.mockRestore();
+  }
+});
+
 test('»Vis mor« på forælderkortet skifter som stryget', async () => {
   const view = await visHolm();
   const far = view.getByRole('button', { name: 'Far, Karl Holm, 1 af 2' });
