@@ -3,7 +3,7 @@ jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false 
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 
-import { buildModel, type Db } from '@daa/core';
+import { buildModel, traeTitel, type Db } from '@daa/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { useRef } from 'react';
 import { AccessibilityInfo, Animated, ScrollView, StyleSheet } from 'react-native';
@@ -99,12 +99,19 @@ describe('sider og prikker', () => {
     expect(sider().props).toMatchObject({ pagingEnabled: true, scrollEnabled: true, contentOffset: { x: 0, y: 0 } });
   });
 
-  test('FAR/MOR står i hjørnet, så navnet står samme sted som på søskendekortene', async () => {
-    start(byg());
+  test('FAR/MOR står over kortet, og kortet har titlen som søskendekortene', async () => {
+    const model = byg();
+    model.byId.karl = { ...model.byId.karl, title: 'Greve' };
+    expect(traeTitel(model, 'karl')).toBe('Greve');
+    start(model);
     await render(<Ramme />);
     const kort = screen.getByRole('button', { name: 'Far, Karl Holm, 1 af 2' });
-    expect(StyleSheet.flatten(within(kort).getByText('FAR').props.style)).toMatchObject({ position: 'absolute' });
+    expect(within(kort).queryByText('FAR')).toBeNull();
+    expect(within(kort).getByText('Greve')).toBeOnTheScreen();
     expect(StyleSheet.flatten(kort.props.style).paddingBottom).toBeUndefined();
+    const etiket = screen.getByTestId('foraelder-etiket', { includeHiddenElements: true });
+    expect(StyleSheet.flatten(etiket.props.style)).toMatchObject({ position: 'absolute', top: -14 });
+    expect(within(etiket).getByText('FAR', { includeHiddenElements: true })).toBeTruthy();
   });
 
   test('én forælder → ingen prikker, intet stryg', async () => {

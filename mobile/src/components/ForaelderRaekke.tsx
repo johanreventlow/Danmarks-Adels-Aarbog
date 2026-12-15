@@ -223,12 +223,15 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
                     {kunAarstal(p) ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 2 }}>{kunAarstal(p)}</Mono> : null}
                   </>
                 );
+                const titel = traeTitel(model, id);
+                const titelLinje = titel
+                  ? <BtnLabel size={10.5} color={Colors.bordeaux} numberOfLines={1} style={styles.titel}>{titel}</BtnLabel>
+                  : null;
                 if (i !== side.idx) {
-                  const titel = traeTitel(model, id);
                   return (
                     <View key={id} style={[styles.kort, mig && styles.kortMig, { left: x, opacity: SOESKENDE_OPACITET }]}>
                       {navn}
-                      {titel ? <BtnLabel size={10.5} color={Colors.bordeaux} numberOfLines={1} style={styles.titel}>{titel}</BtnLabel> : null}
+                      {titelLinje}
                     </View>
                   );
                 }
@@ -243,8 +246,10 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
                     onLayout={() => kortLagtUd(id)}
                     onPress={() => router.push(`/person/${id}`)}
                     style={[styles.kort, mig && styles.kortMig, side.uenig && styles.kortMedPrikker, { left: x, opacity: opacitet }]}>
-                    <Mono size={8} color={Colors.goldInk} style={styles.etiket}>{side.rolle.toUpperCase()}</Mono>
                     {navn}
+                    {/* Samme linjer som søskendekortene, så navnet står i samme højde. Ved uenige udgaver
+                        bruges pladsen til forbeholdet i stedet for titlen. */}
+                    {side.uenig ? null : titelLinje}
                     {side.uenig ? <Mono size={8} color={Colors.danger} style={styles.uenig}>{UDGAVERNE_ER_UENIGE}</Mono> : null}
                     {side.uenig && side.udgave ? <Mono size={8} color={Colors.danger}>{side.udgave}</Mono> : null}
                   </AnimeretKort>
@@ -254,6 +259,12 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
           );
         })}
       </ScrollView>
+      {/* FAR/MOR over kortets øverste kant, så kortet har samme linjer som søskendekortene. Falmer med kortet;
+          skærmlæseren hører rollen i kortets egen tekst. */}
+      <Animated.View pointerEvents="none" testID="foraelder-etiket" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+        style={[styles.etiket, { left: bredde / 2 - CARD_W / 2 + 14, opacity: opacitet }]}>
+        <Mono size={8} color={Colors.goldInk} style={{ letterSpacing: 8 * 0.12 }}>{sider[indeks]?.rolle.toUpperCase()}</Mono>
+      </Animated.View>
       {flere ? (
         <View pointerEvents="none" style={styles.prikker}>
           {sider.map((s, i) => {
@@ -309,8 +320,8 @@ const styles = StyleSheet.create({
   // Kun når udgaverne er uenige: de ekstra linjer under navnet må ikke ramme prikkerne.
   kortMedPrikker: { paddingBottom: PRIK + 6 },
   mig: { position: 'absolute', top: 6, right: 9, letterSpacing: 0.8 },
-  // I hjørnet som »★ DIG«, så navnet står samme sted som på søskendekortene.
-  etiket: { position: 'absolute', top: 7, left: 14, letterSpacing: 8 * 0.12 },
+  // Lige over kortets kant, i mellemrummet til rækken ovenover (GAP_V = 34 pt).
+  etiket: { position: 'absolute', top: -14 },
   uenig: { marginTop: 3, letterSpacing: 0.4, textTransform: 'uppercase' },
   titel: { marginTop: 7, fontFamily: Fonts.sansMedium },
   prikker: {
