@@ -43,14 +43,14 @@ export function childrenOf(model: Model, id: string): ModelPerson[] {
 // Børn i Aarbogens rækkefølge (sorterBoernEfterBogen) — Spor-variantens eneste rækkefølge. Rækkerne, førstefødt-halen
 // i buildSnapPath, søskende-indekset i vej-til-mig og storens moveSnapSib SKAL bruge samme rækkefølge, ellers lander et
 // stryg på et andet barn end det, ruten/badgen regnede med. childrenOf selv forbliver usorteret (tællinger, kolonner).
-// Med tæller (vejviseren, #715): debiterer gruppens størrelse, før den sorterer, og gemmer rækkefølgen.
+// Med tæller (vejviseren, #715) gemmes rækkefølgen pr. model.indexes. Den er rutens uafhængige forberedelse og tæller
+// ikke i søgningens budget, så budgetforbruget er det samme med kold og varm cache.
 export function boernIBogensOrden(model: Model, id: string, tael?: Tael): ModelPerson[] {
   if (!tael) return sorterBoernEfterBogen(childrenOf(model, id), id, model.bogNrBy, model.udgaver);
   const cache = soegeCache(model);
   const kendt = cache.boern.get(id);
   if (kendt) return kendt.map((cid) => model.byId[cid]).filter((c): c is ModelPerson => Boolean(c));
   const boern = childrenOf(model, id);
-  debiter(tael, boern.length);
   const sorteret = sorterBoernEfterBogen(boern, id, model.bogNrBy, model.udgaver);
   cache.boern.set(id, sorteret.map((p) => p.id));
   return sorteret;
@@ -124,18 +124,18 @@ export function opstigning(model: Model, fid: string, valg?: ForaeldreValg, tael
 // børn; sønner før døtre; længst efterkommerkæde; lighed → først i bogen. Fører intet barn videre: først i bogen. Intet
 // linjefilter, så sporet fortsætter ind i en ny linje. Én regel for buildSnapPath, storens moveSnapSib og planToMe, så
 // stryg, badge og rød streg ikke divergerer.
-const dybdeMemo = new WeakMap<Model, Map<string, number>>();
+// Nøglen er model.indexes (afhænger kun af childrenByUnion og hvilke id'er der findes), så memoet overlever withBios.
+const dybdeMemo = new WeakMap<object, Map<string, number>>();
 // Længste efterkommerkæde inkl. personen selv (1 = ingen børn). Cyklus-sikker; kun fuldstændige resultater gemmes.
-// Med tæller koster hver besøgt (ikke gemt) person 1.
-function efterkommerDybde(model: Model, id: string, tael?: Tael): number {
-  let memo = dybdeMemo.get(model);
-  if (!memo) { memo = new Map(); dybdeMemo.set(model, memo); }
+// Rutens uafhængige forberedelse (O(N) én gang pr. indeks): tæller ikke i vejviserens budget.
+function efterkommerDybde(model: Model, id: string): number {
+  let memo = dybdeMemo.get(model.indexes);
+  if (!memo) { memo = new Map(); dybdeMemo.set(model.indexes, memo); }
   const paaStien = new Set<string>();
   const visit = (pid: string): { d: number; helt: boolean } => {
     const kendt = memo!.get(pid);
     if (kendt != null) return { d: kendt, helt: true };
     if (paaStien.has(pid) || paaStien.size > 60) return { d: 0, helt: false };
-    debiter(tael);
     paaStien.add(pid);
     let best = 0;
     let helt = true;
@@ -151,10 +151,11 @@ function efterkommerDybde(model: Model, id: string, tael?: Tael): number {
   return visit(id).d;
 }
 
+// tael: kun søgecachen (vejviseren); ned-reglen debiterer intet.
 export function nedBarn(model: Model, parentId: string, tael?: Tael): string | null {
   const kids = boernIBogensOrden(model, parentId, tael);
   if (!kids.length) return null;
-  const fortsaetter = kids.map((k) => ({ k, d: efterkommerDybde(model, k.id, tael) })).filter((x) => x.d >= 2);
+  const fortsaetter = kids.map((k) => ({ k, d: efterkommerDybde(model, k.id) })).filter((x) => x.d >= 2);
   if (!fortsaetter.length) return kids[0].id;
   const soenner = fortsaetter.filter((x) => x.k.koen === 'mand');
   const pulje = soenner.length ? soenner : fortsaetter;
@@ -163,8 +164,8 @@ export function nedBarn(model: Model, parentId: string, tael?: Tael): string | n
   return best.k.id;
 }
 
-// Halen under `fra` (eksklusiv) efter ned-reglen; stopper ved gentagelse eller 40 led. Med tæller koster hvert led 1,
-// og en gemt hale er gratis.
+// Halen under `fra` (eksklusiv) efter ned-reglen; stopper ved gentagelse eller 40 led. Med tæller (vejviseren) gemmes
+// halen pr. model.indexes; den er rutens uafhængige forberedelse og tæller ikke i budgettet (samme forbrug kold og varm).
 export function sporHale(model: Model, fra: string | undefined, tael?: Tael): string[] {
   const ud: string[] = [];
   if (!fra) return ud;
@@ -176,7 +177,6 @@ export function sporHale(model: Model, fra: string | undefined, tael?: Tael): st
   while (cur && ud.length < 40) {
     const n = nedBarn(model, cur, tael);
     if (!n || set.has(n)) break;
-    debiter(tael);
     ud.push(n);
     set.add(n);
     cur = n;

@@ -164,17 +164,20 @@ describe('budget', () => {
     anvendHandling(model, fraIda(), { type: 'up' }, t);
     expect(t.n).toBe(1);
   });
-  test('tælleren føres videre: søskendetrin og skift debiterer hjælperne, resultatet er som uden tæller', () => {
+  test('tælleren føres videre: skift debiterer sider og opstigning; søskendetrinnets bogorden og hale er gratis', () => {
     const m = byg(); // kold cache
     const t = fraIda({ ida: 'karl' });
-    for (const h of [{ type: 'right' } as const, { type: 'skift', barn: 'ida', foraelder: 'else' } as const]) {
-      const tael = { n: 0, max: 1000 };
-      expect(anvendHandling(m, t, h, tael)).toEqual(anvendHandling(m, t, h));
-      expect(tael.n).toBeGreaterThan(1);
-    }
+    const hoejre = { n: 0, max: 1000 };
+    expect(anvendHandling(m, t, { type: 'right' }, hoejre)).toEqual(anvendHandling(m, t, { type: 'right' }));
+    expect(hoejre.n).toBe(1);
+    const s = { type: 'skift', barn: 'ida', foraelder: 'else' } as const;
+    const skiftTael = { n: 0, max: 1000 };
+    expect(anvendHandling(m, t, s, skiftTael)).toEqual(anvendHandling(m, t, s));
+    expect(skiftTael.n).toBeGreaterThan(1);
   });
   test('lavt budget kaster gennem hjælperne', () => {
-    expect(() => anvendHandling(byg(), fraIda(), { type: 'right' }, { n: 0, max: 2 })).toThrow(BudgetUdtoemt);
+    expect(() => anvendHandling(byg(), fraIda({ ida: 'karl' }), { type: 'skift', barn: 'ida', foraelder: 'else' }, { n: 0, max: 2 }))
+      .toThrow(BudgetUdtoemt);
     expect(() => skiftTil(byg(), fraIda({ ida: 'karl' }), 'else', { n: 0, max: 2 })).toThrow(BudgetUdtoemt);
   });
 });

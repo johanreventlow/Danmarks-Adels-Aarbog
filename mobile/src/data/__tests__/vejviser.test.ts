@@ -436,26 +436,97 @@ describe('budget', () => {
       fams.push({ id: `f${id}`, foraeldre: [id], boern });
     }
     fams.push({ id: 'fs', foraeldre: ['s'], boern: soenner });
-    const { model, n } = medOpslagstaeller(byg(ps, fams));
     const t: NavTilstand = { snapPath: ['p', 'f'], snapDepth: 1, foraeldreValg: {} };
+    // Efterkommerdybden er rutens uafhængige forberedelse og tæller ikke: vejen er ét højre, også med lavt budget.
     const tael = { n: 0, max: 300 };
-    expect(findVej(model, t, 's', { tael })).toBeNull();
+    expect(handlinger(findVej(byg(ps, fams), t, 's', { tael }))).toEqual([RIGHT]);
     expect(tael.n).toBeLessThanOrEqual(300);
-    expect(n.v).toBeLessThanOrEqual(3000);
   });
-  test('stor børnegruppe på tværs af udgaver: budgettet tages, før der sorteres', () => {
+  test('stor børnegruppe på tværs af udgaver: bogens orden beregnes én gang; resultatet afhænger ikke af cachen', () => {
     const ps: AppPerson[] = [mk('p', 'Poul Holm', 1600, 'mand')];
     const boern = Array.from({ length: 1000 }, (_x, i) => `c${i}`);
     boern.forEach((b, i) => ps.push(mk(b, `Barn ${i}`, 1630 + (i % 40))));
-    const base = byg(ps, [{ id: 'fp', foraeldre: ['p'], boern }]);
     let opslag = 0;
-    const bogNr = Object.fromEntries(boern.map((b, i) => [b, [{ sourceId: i % 2 ? '1' : '2', linje: 'I', nr: i + 2, nrLabel: null }]]));
-    const bogNrBy = new Proxy(bogNr, { get(mål, k, r) { opslag++; return Reflect.get(mål, k, r); } });
-    const model: Model = { ...base, bogNrBy, udgaver: [{ sourceId: '2', label: 'DAA 2018-20', aar: 2018 }, { sourceId: '1', label: 'DAA 1939', aar: 1939 }] };
+    const bygStor = (): Model => {
+      const base = byg(ps, [{ id: 'fp', foraeldre: ['p'], boern }]);
+      const bogNr = Object.fromEntries(boern.map((b, i) => [b, [{ sourceId: i % 2 ? '1' : '2', linje: 'I', nr: i + 2, nrLabel: null }]]));
+      const bogNrBy = new Proxy(bogNr, { get(mål, k, r) { opslag++; return Reflect.get(mål, k, r); } });
+      return { ...base, bogNrBy, udgaver: [{ sourceId: '2', label: 'DAA 2018-20', aar: 2018 }, { sourceId: '1', label: 'DAA 1939', aar: 1939 }] };
+    };
     const t: NavTilstand = { snapPath: ['p', 'c0'], snapDepth: 1, foraeldreValg: {} };
-    const tael = { n: 0, max: 300 };
-    expect(findVej(model, t, 'c999', { tael })).toBeNull();
-    expect(tael.n).toBeLessThanOrEqual(300);
-    expect(opslag).toBeLessThan(1000);
+    const m = bygStor();
+    const v = findVej(m, t, 'c999')!;
+    expect(v).not.toBeNull();
+    expect(v.trin.every((x) => x.handling.type === 'left' || x.handling.type === 'right')).toBe(true);
+    const slut = v.trin[v.trin.length - 1].efter;
+    expect(slut.snapPath[slut.snapDepth]).toBe('c999');
+    const foer = opslag;
+    expect(findVej(m, t, 'c999')).toEqual(v);
+    expect(opslag).toBe(foer); // varm: rækkefølgen er gemt pr. model.indexes
+    // Lavt budget: samme svar kold og varm.
+    expect(findVej(bygStor(), t, 'c999', { budget: 300 })).toBeNull();
+    expect(findVej(m, t, 'c999', { budget: 300 })).toBeNull();
+  });
+});
+
+// ~6.600 opdigtede personer: Stamfar g0_0; hver mand i led 0-6 har en indgiftet hustru, tre sønner og to døtre
+// (fødselsorden søn 0, datter, søn 1, søn 2, yngste datter). Led 7 er blade.
+const bygStorSlaegt = (): Model => {
+  const ps: AppPerson[] = [];
+  const fams: Fam[] = [];
+  let led = ['g0_0'];
+  ps.push(mk('g0_0', 'Stamfar', 1500, 'mand'));
+  for (let g = 0; g < 7; g++) {
+    const naeste: string[] = [];
+    led.forEach((far, i) => {
+      const hustru = `w_${far}`;
+      const [datter, datter2] = [`d_${far}`, `e_${far}`];
+      const soenner = [0, 1, 2].map((k) => `g${g + 1}_${i * 3 + k}`);
+      ps.push(mk(hustru, `Hustru ${far}`, 1502 + 30 * g, 'kvinde'), mk(datter, `Datter ${far}`, 1531 + 30 * g, 'kvinde'),
+        mk(datter2, `Yngste ${far}`, 1535 + 30 * g, 'kvinde'));
+      soenner.forEach((s, k) => ps.push(mk(s, `Søn ${s}`, 1530 + 30 * g + 2 * k, 'mand')));
+      fams.push({ id: `f_${far}`, foraeldre: [far, hustru], boern: [...soenner, datter, datter2] });
+      naeste.push(...soenner);
+    });
+    led = naeste;
+  }
+  return byg(ps, fams);
+};
+
+describe('budget tæller søgning, ikke forberedelse (fix runde 1)', () => {
+  test('kold cache, stor slægt: blad → blad på tværs af grene giver en vej inden for budgettet', () => {
+    const m = bygStorSlaegt();
+    expect(m.persons.length).toBeGreaterThan(6500);
+    const t = fra(m, 'g7_0');
+    const tael = { n: 0, max: VEJ_BUDGET };
+    const v = findVej(m, t, 'g7_2186', { tael });
+    expect(v).not.toBeNull();
+    const slut = v!.trin[v!.trin.length - 1].efter;
+    expect(slut.snapPath[slut.snapDepth]).toBe('g7_2186');
+    expect(tael.n).toBeLessThanOrEqual(VEJ_BUDGET);
+    // Første og andet kald (kold og varm cache) giver samme vej.
+    expect(findVej(m, t, 'g7_2186')).toEqual(v);
+  });
+  test('samme svar med kold og varm cache for ethvert budget', () => {
+    const t = fra(fam, 'hans');
+    for (const me of ['kirsten', 'gudrun', 'mads']) {
+      const varm = bygFamilie();
+      findVej(varm, t, me); // varmer dine opstigninger, bogens orden og haler
+      for (let b = 0; b <= 80; b++) {
+        expect(findVej(varm, t, me, { budget: b })).toEqual(findVej(bygFamilie(), t, me, { budget: b }));
+      }
+    }
+  });
+  test('samme svar med kold og varm cache i den store slægt omkring grænsen (fuld søgning koster ~135)', () => {
+    const t = fra(bygStorSlaegt(), 'g7_0');
+    const varm = bygStorSlaegt();
+    findVej(varm, t, 'g7_2186');
+    const svar = new Set<string>();
+    for (const b of [20, 60, 100, 120, 130, 140]) {
+      const v = findVej(varm, t, 'g7_2186', { budget: b });
+      expect(v).toEqual(findVej(bygStorSlaegt(), t, 'g7_2186', { budget: b }));
+      svar.add(v ? 'vej' : 'null');
+    }
+    expect(svar).toEqual(new Set(['null', 'vej'])); // sweepet krydser grænsen
   });
 });

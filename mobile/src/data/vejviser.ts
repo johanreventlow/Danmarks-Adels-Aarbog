@@ -55,7 +55,15 @@ function udvid(model: Model, o: Opstigning, tael: Tael): void {
   else o.faerdig = true;
 }
 
+// Et lags pris = antal kanter i det (det, udvid debiterede, da laget blev bygget).
+const lagPris = (lag: Map<string, string[]>): number => {
+  let n = 0;
+  for (const via of lag.values()) n += via.length;
+  return n;
+};
+
 // Dine opstigninger genbruges på tværs af kald: nøglen er kanterne (uændrede, når withBios udskifter model) og dig.
+// Genbrug sparer tid, ikke budget: findVej betaler et gemt lag igen, så resultatet ikke afhænger af cachens tilstand.
 const digCache = new WeakMap<object, Map<string, Opstigning>>();
 function digOpstigning(model: Model, meId: string): Opstigning {
   let pr = digCache.get(model.indexes.parentsByChild);
@@ -211,9 +219,15 @@ export function findVej(
   try {
     const dig = digOpstigning(model, meId);
     const fok = nyOpstigning(model, f);
+    let digBetalt = 1; // lag 0 er gratis
     for (let L = 1; L <= loft(); L++) {
       while (!fok.faerdig && fok.lag.length - 1 < L) udvid(model, fok, tael);
-      while (!dig.faerdig && dig.lag.length - 1 < L) udvid(model, dig, tael);
+      while (digBetalt <= L) {
+        if (digBetalt < dig.lag.length) debiter(tael, lagPris(dig.lag[digBetalt]));
+        else if (!dig.faerdig) udvid(model, dig, tael);
+        if (digBetalt >= dig.lag.length) break;
+        digBetalt++;
+      }
       if (fok.faerdig && dig.faerdig && L > fok.lag.length - 1 + dig.lag.length - 1) break;
       for (const [u, w] of parMedGraense(L)) {
         if (u >= fok.lag.length || w >= dig.lag.length) continue;
