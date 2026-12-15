@@ -27,7 +27,7 @@ import { hjemForslag, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
 import { boernIBogensOrden, childrenOf, kunAarstal, parentsOf } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
-import { CARD_GAP, CARD_H, CARD_W, HSTEP, NOTE_BUND, PILLE_OVER_MIDTE, STEPY, fokusMidte, lodretLuft } from '@/components/generationerGeometri';
+import { CARD_GAP, CARD_H, CARD_W, HSTEP, NOTE_BUND, STEPY, fokusMidte, lodretLuft } from '@/components/generationerGeometri';
 import { ForaelderRaekke } from '@/components/ForaelderRaekke';
 import { restFra, vejRute, vejTilMig, type Restvej, type Vej, type VejRute, type VejVisning } from '@/data/vejviser';
 import { selectDitTilManglerOffline, selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
@@ -918,31 +918,19 @@ function VariantC({ model, visForfar }: {
         ) : null}
         {/* Fokusramme om fokuskortet */}
         <View testID="generationer-ramme" style={[styles.snapFrame, { top: midte - FRAME_H / 2 }]} pointerEvents="none" />
-        {/* Wayfinder-badge på linjen, over fokus-rammen */}
-        {meId == null ? (
-          <View style={[styles.wayBadge, { top: midte - PILLE_OVER_MIDTE }]} pointerEvents="none">
-            <View style={styles.wayPill}>
-              <Mono size={8} color={Colors.bordeaux} style={{ letterSpacing: 8 * 0.08, textTransform: 'uppercase' }}>Vælg dig selv i en profil</Mono>
-            </View>
-          </View>
-        ) : way?.status === 'fremme' ? (
-          <View style={[styles.wayBadge, { top: midte - PILLE_OVER_MIDTE }]} pointerEvents="none">
-            <View style={styles.wayPill}>
-              <Mono size={visForfar ? Type.label.fontSize : 9} color={Colors.bordeaux} style={{ letterSpacing: 9 * 0.08 }}>
-                {visForfar ? '★ Din forfar er her' : '★ Du er her'}
-              </Mono>
-            </View>
-          </View>
-        ) : way?.status === 'vej' ? (
-          <View style={[styles.wayBadge, { top: midte - PILLE_OVER_MIDTE }]} pointerEvents="none">
-            <View style={styles.wayPill}>
-              <Mono size={10} color={Colors.bordeaux}>{`${way.pil} ${way.tekst}`}</Mono>
-            </View>
-          </View>
-        ) : null}
       </View>
-      {/* Hjælpetekst i eget bånd under rullefladen (højde efter teksten, mindst 24 pt) */}
-      <View style={styles.snapHintBand} pointerEvents="none">
+      {/* Bånd under rullefladen (højde efter teksten, mindst 24 pt): vejbeskrivelsen øverst, så hjælpeteksten.
+          Forsøg 15/12 (projektejeren): vejen står her i stedet for som pille mellem forælderrækken og fokus. */}
+      <View testID="generationer-baand" style={styles.snapHintBand} pointerEvents="none">
+        {meId == null ? (
+          <Mono size={8} color={Colors.bordeaux} style={[styles.snapVej, { letterSpacing: 8 * 0.08, textTransform: 'uppercase' }]}>Vælg dig selv i en profil</Mono>
+        ) : way?.status === 'fremme' ? (
+          <Mono size={visForfar ? Type.label.fontSize : 9} color={Colors.bordeaux} style={[styles.snapVej, { letterSpacing: 9 * 0.08 }]}>
+            {visForfar ? '★ Din forfar er her' : '★ Du er her'}
+          </Mono>
+        ) : way?.status === 'vej' ? (
+          <Mono size={10} color={Colors.bordeaux} style={styles.snapVej}>{`${way.pil} ${way.tekst}`}</Mono>
+        ) : null}
         <Mono size={8} color="#bcae93" style={styles.snapHint}>
           ↕ generationer · ↔ søskende · ↔ over dig: far / mor
         </Mono>
@@ -1073,8 +1061,6 @@ const styles = StyleSheet.create({
   spineSeg: { position: 'absolute', left: '50%', marginLeft: -0.75, bottom: 0, width: 1.5, height: GAP_V, backgroundColor: SPINE_COLOR },
   routeSeg: { width: 2, marginLeft: -1, backgroundColor: Colors.bordeaux }, // rød rute-tråd-segment
   stipletSegment: { backgroundColor: 'transparent' },
-  wayBadge: { position: 'absolute', left: 0, right: 0, alignItems: 'center' }, // top sættes fra fokusMidte
-  wayPill: { backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(136,26,51,0.30)', borderRadius: 14, paddingVertical: 5, paddingHorizontal: 12, ...Shadow.card },
   snapSpacer: { width: CARD_W, height: CARD_H },
   snapCard: { width: CARD_W, height: CARD_H, backgroundColor: Colors.surfaceRaised, borderWidth: 1.5, borderColor: Border.medium, borderRadius: 15, paddingHorizontal: 14, justifyContent: 'center', ...Shadow.card },
   snapCardMe: { borderColor: Colors.bordeaux, borderWidth: 2 }, // mig-kortet: rød ring
@@ -1085,4 +1071,5 @@ const styles = StyleSheet.create({
   snapHalv: { marginTop: 3, letterSpacing: 0.8 },
   snapHintBand: { minHeight: 24, justifyContent: 'center', paddingVertical: 4, backgroundColor: Colors.surfaceGround },
   snapHint: { textAlign: 'center', letterSpacing: 8 * 0.08, textTransform: 'uppercase' },
+  snapVej: { textAlign: 'center', marginBottom: 3 },
 });

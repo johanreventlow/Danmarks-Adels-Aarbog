@@ -1097,6 +1097,16 @@ test.each([
   expect(StyleSheet.flatten(view.getByText(note).props.style).marginBottom).toBeGreaterThanOrEqual(PILLE_OVER_MIDTE - CARD_H / 2);
 });
 
+test('vejbeskrivelsen står i båndet under træet, over hjælpeteksten, ikke i gitteret', async () => {
+  const view = await visHolm();
+  const baand = view.getByTestId('generationer-baand');
+  const tekster = within(baand).getAllByText(/./).map((t) => String(t.props.children));
+  expect(tekster).toHaveLength(2);
+  expect(tekster[0]).toMatch(/^[▲▼◂▸]/);
+  expect(tekster[1]).toBe('↕ generationer · ↔ søskende · ↔ over dig: far / mor');
+  expect(within(view.getByTestId('generationer-gitter')).queryByText(/^[▲▼◂▸] /)).toBeNull();
+});
+
 test('bjælken og forklaringen er væk; hjælpeteksten nævner far og mor', async () => {
   const view = await visHolm();
   expect(view.queryByText(/Hendes slægt|Vis slægten|slægt ikke i stamtavlen/)).toBeNull();
