@@ -1011,24 +1011,24 @@ function SiblingCard({ person, childCount, kunI, kunIFejl, titel, halv, konf, se
       {/* Kortet i fokus er selv knappen til profilen, som personkortene på forsiden; »›« viser, at et tryk nu åbner
           profilen i stedet for at skifte fokus (#718). For VoiceOver er det indre View knappen, fordi det også er målet,
           når fokus flyttes ved søskendeskift. */}
-      <View style={selected ? { flexDirection: 'row', alignItems: 'center' } : undefined}>
-        <View ref={fokusMaalRef} accessible={selected} style={selected ? { flex: 1 } : undefined}
-          accessibilityRole={selected ? 'button' : undefined} accessibilityHint={selected ? 'Åbner profilen' : undefined}
-          onAccessibilityTap={selected ? onOpen : undefined}>
-          {selected ? <Mono size={8} color={Colors.bordeaux} style={{ alignSelf: 'flex-end', letterSpacing: 0.8 }}>I FOKUS</Mono> : null}
-          <Serif size={23} style={{ marginTop: selected ? 2 : 14, lineHeight: 24 }}>{person.name}</Serif>
-          {person.years ? <Mono size={10.5} color={Colors.inkMuted} style={{ marginTop: 4 }}>{person.years}</Mono> : null}
-          {titel ? <BtnLabel size={12} color={Colors.bordeaux} style={{ marginTop: 6, fontFamily: Fonts.sansMedium }}>{titel}</BtnLabel> : null}
-          {kunI ? <Mono size={9} color={kunIFejl ? Colors.danger : Colors.goldInk} style={{ marginTop: 6, letterSpacing: 0.6, textTransform: 'uppercase' }}>{kunI}</Mono> : null}
-          {halv ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 6, letterSpacing: 0.6, textTransform: 'uppercase' }}>halvsøskende</Mono> : null}
-          {konf ? <Mono size={9} color={Colors.danger} style={{ marginTop: 6, letterSpacing: 0.6, textTransform: 'uppercase' }}>{konf}</Mono> : null}
-          {childCount ? <Mono size={11} color={Colors.inkMuted} style={{ marginTop: 8 }}>↓ {childCount} {childCount === 1 ? 'barn' : 'børn'}</Mono> : null}
-        </View>
-        {selected ? (
-          <Serif testID="fokus-aabn-profil" size={26} color={Colors.bordeaux} accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants" style={{ marginLeft: 6 }}>›</Serif>
-        ) : null}
+      <View ref={fokusMaalRef} accessible={selected}
+        accessibilityRole={selected ? 'button' : undefined} accessibilityHint={selected ? 'Åbner profilen' : undefined}
+        onAccessibilityTap={selected ? onOpen : undefined}>
+        {selected ? <Mono size={8} color={Colors.bordeaux} style={{ alignSelf: 'flex-end', letterSpacing: 0.8 }}>I FOKUS</Mono> : null}
+        <Serif size={23} style={{ marginTop: selected ? 2 : 14, lineHeight: 24 }}>{person.name}</Serif>
+        {person.years ? <Mono size={10.5} color={Colors.inkMuted} style={{ marginTop: 4 }}>{person.years}</Mono> : null}
+        {titel ? <BtnLabel size={12} color={Colors.bordeaux} style={{ marginTop: 6, fontFamily: Fonts.sansMedium }}>{titel}</BtnLabel> : null}
+        {kunI ? <Mono size={9} color={kunIFejl ? Colors.danger : Colors.goldInk} style={{ marginTop: 6, letterSpacing: 0.6, textTransform: 'uppercase' }}>{kunI}</Mono> : null}
+        {halv ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 6, letterSpacing: 0.6, textTransform: 'uppercase' }}>halvsøskende</Mono> : null}
+        {konf ? <Mono size={9} color={Colors.danger} style={{ marginTop: 6, letterSpacing: 0.6, textTransform: 'uppercase' }}>{konf}</Mono> : null}
+        {childCount ? <Mono size={11} color={Colors.inkMuted} style={{ marginTop: 8 }}>↓ {childCount} {childCount === 1 ? 'barn' : 'børn'}</Mono> : null}
       </View>
+      {/* »›« ligger oven på kortets nederste højre hjørne, så den ikke tager bredde fra navnet; kortets nederste linjer
+          (år, titel, »↓ n børn«) er korte. */}
+      {selected ? (
+        <Serif testID="fokus-aabn-profil" size={26} color={Colors.bordeaux} accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants" style={styles.fokusPil}>›</Serif>
+      ) : null}
     </Pressable>
   );
 }
@@ -1057,6 +1057,7 @@ const styles = StyleSheet.create({
   parentCard: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light, borderRadius: 14, paddingVertical: 11, paddingLeft: 12, paddingRight: 16, ...Shadow.card },
   sibCard: { width: 178, borderRadius: 16, paddingVertical: 16, paddingHorizontal: 15, borderWidth: 1.5 },
   sibCardIdle: { backgroundColor: Colors.surfaceRaised, borderColor: Border.light, ...Shadow.card },
+  fokusPil: { position: 'absolute', right: 14, bottom: 8 },
   sibCardSelected: { backgroundColor: Colors.surfaceRaised, borderColor: Colors.bordeaux, ...Shadow.cardSelected },
   childCard: { width: 138, backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light, borderRadius: 13, padding: 13, ...Shadow.card },
   // Variant B
