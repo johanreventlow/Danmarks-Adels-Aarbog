@@ -59,7 +59,9 @@ export function TraeSkaerm({ trae, fokus }:
     const id = state.canonicalId(fokus);
     if (!state.model?.byId[id] || (anvendt.current?.loadEpoch === loadEpoch && anvendt.current.id === id)) return;
     anvendt.current = { id, loadEpoch };
-    state.setFocus(id);
+    // Kendt rest (#715): vagten anvender samme ?fokus=-id kun én gang pr. loadEpoch, fordi den ikke kan skelne et
+    // nyt link fra profil → tilbage. Et gentaget link til samme person på samme skærm nulstiller derfor ikke valgene.
+    state.setFocus(id, undefined, { nulstilValg: true });
   }, [trae, fokus, loadEpoch]));
   const insets = useSafeAreaInsets();
   const erAktiv = useStore((s) => s.aktivtTrae === trae);

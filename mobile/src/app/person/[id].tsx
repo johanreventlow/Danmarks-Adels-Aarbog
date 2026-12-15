@@ -435,7 +435,7 @@ export default function PersonScreen() {
             const state = useStore.getState();
             state.rydDitSammenlignPause();
             state.setVisning('familie', 'dit');
-            state.setFocus(person.id, 'dit');
+            state.setFocus(person.id, 'dit', { nulstilValg: true });
             state.setDitSammenlignAaben(false);
             state.markerDitVistUdefra();
             router.dismissTo('/dit-stamtrae');

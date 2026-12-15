@@ -45,3 +45,17 @@ export function foraeldreSider(model: Model, barn: string, vistForaelder: string
 export function sideIndeks(sider: ForaelderSide[], foraelder: string): number {
   return sider.findIndex((s) => s.id === foraelder);
 }
+
+// Antal børn med mindst én visningskant: barnet står under en forælder (childrenByUnion) uden at være en gyldig
+// forælder i parentsOf. Bruges til en __DEV__-diagnose ved indlæsning.
+export function taelVisningskanter(model: Model): number {
+  const boern = new Set<string>();
+  for (const [forælder, unioner] of Object.entries(model.indexes.childrenByUnion)) {
+    for (const liste of Object.values(unioner ?? {})) {
+      for (const b of liste) {
+        if (!boern.has(b) && !parentsOf(model, b).some((p) => p.id === forælder)) boern.add(b);
+      }
+    }
+  }
+  return boern.size;
+}

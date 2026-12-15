@@ -1317,6 +1317,23 @@ test('Vis i stamtræ åbner Familie', async () => {
   expect(useStore.getState()).toMatchObject({ focusId: '303', visning: 'familie', ditSammenlignAaben: false });
 });
 
+test('profilens Vis i stamtræ tømmer forældrevalgene; profil og tilbage bevarer dem', async () => {
+  useStore.setState({ model: stitrae, meId: '101', focusId: '303', foraeldreValg: { '303': '202' } });
+  const view = await vis('/dit-stamtrae');
+  await act(async () => router.push('/person/303'));
+  await act(async () => router.back());
+  expect(useStore.getState().foraeldreValg).toEqual({ '303': '202' });
+  await act(async () => router.push('/person/303'));
+  fireEvent.press(view.getByRole('button', { name: 'Vis i stamtræ' }));
+  expect(useStore.getState()).toMatchObject({ focusId: '303', foraeldreValg: {} });
+});
+
+test('et ?fokus=-link tømmer slægtens træs forældrevalg', async () => {
+  useStore.setState({ model: stitrae, meId: '101', aktivtTrae: 'slaegt', foraeldreValg: { '202': '101' } });
+  await vis('/slaegt/reventlow/stamtrae?fokus=202');
+  expect(useStore.getState()).toMatchObject({ aktivtTrae: 'slaegt', focusId: '202', foraeldreValg: {} });
+});
+
 test('Vis i stamtræ uden identitet viser træet, ikke introduktionen', async () => {
   useStore.setState({ model: stitrae, geoLoaded: true });
   const view = await vis('/dit-stamtrae');
