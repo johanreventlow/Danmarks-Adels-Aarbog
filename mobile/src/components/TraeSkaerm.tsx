@@ -686,6 +686,11 @@ function VariantC({ model, visForfar }: {
     }
     return out;
   }, [model, snapPath]);
+  // Forælderrækken har en stabil nøgle pr. træ og barn, så den overlever et forældreskift (offset, træk, fokus);
+  // de øvrige rækker identificeres af den forælder, de viser børn af.
+  const raekkeNoegle = (d: number) => d === snapDepth - 1
+    ? `foraeldre:${aktivtTrae}:${snapPath[snapDepth]}`
+    : `${d}:${snapPath[d - 1] ?? 'rod'}`;
 
   // Rød streg som faldlinje ud fra forælder→barn-kanterne (vejRute), ikke gestusserne. Lodret langs sporet; hvor
   // vejen går til et andet barn end sporets, går stregen fra forælderen over rækken og ned i det barn; kræver den en
@@ -701,7 +706,7 @@ function VariantC({ model, visForfar }: {
   const HSTEP = CARD_W + CARD_GAP;
   // iOS kan anvende contentOffset, før rækkerne er lagt ud, og klemme startpositionen til et for kort indhold
   // (rammen sad et halvt trin over fokuskortet). Når indholdet har sin endelige højde, rettes positionen.
-  const retLodret = () => vRef.current?.scrollTo({ x: 0, y: snapDepth * STEPY, animated: false });
+  const retLodret = () => vRef.current?.scrollTo({ x: 0, y: useStore.getState().snapDepth * STEPY, animated: false });
   // Fokuskortet står lavere end midten (fokusMidte); kortet er topjusteret i sin række.
   const luft = lodretLuft(size.h);
   const vPad = Math.max(0, luft.top);
@@ -710,14 +715,19 @@ function VariantC({ model, visForfar }: {
   const hPad = Math.max(0, size.w / 2 - CARD_W / 2);
   const haptic = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
+  // Slut-events kan komme sent; de afgøres mod storens tilstand nu, ikke mod den render, der lagde dem ind.
   const onVEnd = (y: number) => {
+    const { snapPath: sti, snapDepth: dybde } = useStore.getState();
     const d = Math.round(y / STEPY);
-    if (d !== snapDepth && d >= 0 && d < snapPath.length) { moveSnapGen(d - snapDepth); haptic(); }
+    if (d !== dybde && d >= 0 && d < sti.length) { moveSnapGen(d - dybde); haptic(); }
   };
-  const onHEnd = (d: number, selIndex: number, len: number, x: number) => {
-    if (d !== snapDepth) return; // kun fokus-rækken styrer valget
+  const onHEnd = (d: number, raekkeForaelder: string | undefined, x: number) => {
+    const { snapPath: sti, snapDepth: dybde } = useStore.getState();
+    if (d !== dybde || sti[d - 1] !== raekkeForaelder) return; // kun fokus-rækken styrer valget
+    const sibIds = d === 0 ? [sti[0]] : boernIBogensOrden(model, sti[d - 1]).map((p) => p.id);
+    const selIndex = sibIds.indexOf(sti[d]);
     const idx = Math.round(x / HSTEP);
-    if (idx !== selIndex && idx >= 0 && idx < len) { moveSnapSib(idx - selIndex); haptic(); }
+    if (selIndex >= 0 && idx !== selIndex && idx >= 0 && idx < sibIds.length) { moveSnapSib(idx - selIndex); haptic(); }
   };
   const tapCard = (d: number, i: number, selIndex: number, id: string) => {
     if (d !== snapDepth) return;
@@ -783,7 +793,7 @@ function VariantC({ model, visForfar }: {
             const stiplet = usikkerKant(snapPath[r.d + 1]);
             const roed = redV.has(r.d);
             return (
-              <View key={`${r.d}:${r.sibIds[0]}`} style={{ height: STEPY, justifyContent: 'flex-start' }}>
+              <View key={raekkeNoegle(r.d)} style={{ height: STEPY, justifyContent: 'flex-start' }}>
                 {/* Lodret rygrad-segment i mellemrummet UNDER kortet (kortet er top-justeret),
                     kun mellem kort der har en efterfølger → ingen gennemskin, intet dingl.
                     Rødt når det er på ruten til "mig". */}
@@ -841,7 +851,7 @@ function VariantC({ model, visForfar }: {
                   decelerationRate="fast"
                   scrollEnabled={isFocusRow}
                   contentOffset={{ x: r.selIndex * HSTEP, y: 0 }}
-                  onMomentumScrollEnd={(e) => onHEnd(r.d, r.selIndex, r.sibIds.length, e.nativeEvent.contentOffset.x)}
+                  onMomentumScrollEnd={(e) => onHEnd(r.d, snapPath[r.d - 1], e.nativeEvent.contentOffset.x)}
                   contentContainerStyle={{ paddingHorizontal: hPad, gap: CARD_GAP }}
                 >
                   {/* Søskende-forbindelser: ét kort segment i HVERT mellemrum (kant-til-kant),
