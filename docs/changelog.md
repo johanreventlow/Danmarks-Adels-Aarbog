@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-15 — Far/Mor over fokus i mobilens Generationer (#715, PR #717)
+
+Generationer viste kun fædrelinjen over fokuspersonen. Nu skifter et vandret stryg på rækken lige over fokus mellem
+far og mor, og hele kolonnen over følger den valgte forælder. Kun mobil og et additivt indeks i den delte kerne;
+ingen databaseændring, intet nyt i web. Bygger på PR #716; telefontestet på iPhone 15/12.
+
+- **Forælderrækken** bladrer mellem far, mor og ekstra sider, når udgaverne er uenige, med prikker, position
+  (»Mor, Else Brun, 3 af 3«) og VoiceOver-handlinger. Kortet har samme linjer som søskendekortene, »FAR«/»MOR«
+  står lige over det, og det falmer til 45 % i ro og træder frem under stryget.
+- **Valget huskes** pr. træ ved visningsskift og Familie/Slægtled, og glemmes ved søgning, link, »Vis i stamtræ«
+  og koldstart.
+- **Vejbeskrivelsen og den røde streg** kan gå gennem mor: »▸ Vælg mor · …« peger mod, hvor forælderen står, og
+  stregen stiples over usikre kanter, også ved skiftet. Vejbeskrivelsen står nu i båndet under træet i stedet for
+  som pille mellem rækkerne.
+- **Fokus står lavere** efter en fast regel, så der er plads til forælderrækken.
+
 ## 2026-12-12 — Redaktøren kan rette og fjerne en navneforms detalje i databasen (#602 opgave 13, PR #708)
 
 Databasen kan nu huske, at en redaktør har rettet eller fjernet en detalje som »Kor« på en navneform, og den rettelse

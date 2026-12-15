@@ -137,6 +137,7 @@ export function buildModel(db: Db): Model {
     childrenByUnion,
     unionById,
     konfByEdge,
+    foersteFamilieByChild: firstUnionKey,
     ...(Object.keys(udgaveUenigByEdge).length ? { udgaveUenigByEdge } : {}),
   };
 

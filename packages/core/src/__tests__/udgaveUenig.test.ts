@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { collapseSameAs, validateGroups } from '../collapseSameAs';
 import { buildModel } from '../buildModel';
-import { byggFokusRaekker } from '../fokusTrae';
+import { byggFokusRaekker, erHalvSoeskende } from '../fokusTrae';
 import { kunIAeldreTekst } from '../kunIAeldre';
 import { computeRelationship } from '../relationship';
 import { udgaveUenighed } from '../udgaveUenig';
@@ -130,6 +130,13 @@ describe('sammenfoldning, når udgaverne er uenige om moderen', () => {
     expect(validateGroups(new Map([['b', ['a', 'b']]]), d).accepted.has('b')).toBe(true);
     const adskilt: Db = { ...d, parentChild: d.parentChild.filter((pc) => pc.parent !== 'f') };
     expect(validateGroups(new Map([['b', ['a', 'b']]]), adskilt).quarantined[0].reason).toMatch(/konkurrerende forældre/);
+  });
+});
+
+describe('erHalvSoeskende ved uenighed om moderen', () => {
+  it('flertydig anden forælder (to mulige mødre) → falsk', () => {
+    expect(erHalvSoeskende(model, 'barn18', 'soester18', 'far18')).toBe(false);
+    expect(erHalvSoeskende(model, 'barn18', 'bror39', 'far18')).toBe(false);
   });
 });
 

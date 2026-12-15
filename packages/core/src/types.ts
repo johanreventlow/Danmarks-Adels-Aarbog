@@ -188,6 +188,9 @@ export type ModelIndexes = {
   // Konfidens pr. forælder→barn-kant, nøgle `${child}|${parent}`. Bruges af slægtskabs-
   // finderen til at finde det svageste led på en sti. Mangler kant = uangivet.
   konfByEdge: Record<string, Konfidens>;
+  // Barnets første fødselsfamilies unionsnøgle (`union || '__none'`), som buildModel altid sætter. Valgfri, fordi
+  // håndbyggede modeller kan mangle den.
+  foersteFamilieByChild?: Record<string, string>;
   // Udgave-uenige forælder→barn-kanter (ParentChild.udgaveUenig), nøgle `${child}|${parent}`: familierne (union-id)
   // kanten står i, og udgaverne der hævder den. Valgfri: ældre/håndbyggede modeller mangler den = ingen uenighed.
   udgaveUenigByEdge?: Record<string, { unions: string[]; sourceIds: string[] }>;

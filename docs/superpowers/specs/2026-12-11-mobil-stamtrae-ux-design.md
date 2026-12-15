@@ -1,6 +1,6 @@
 # Mobil »Dit stamtræ« og »Slægtens stamtræ«: roligere skærm, samme funktioner
 
-Dato: 2026-12-11 · Revision 4 (12/12: Slægtskab-arket fastlagt til trin 4; revision 3 efter telefontest af trin 2 og valget for trin 3) · Status: revision til
+Dato: 2026-12-11 · Revision 6 (15/12: Far/Mor over fokus i Generationer, #715; revision 5 13/12: Slægtskab-arket efter telefontest; revision 4 12/12: Slægtskab-arket fastlagt til trin 4; revision 3 efter telefontest af trin 2 og valget for trin 3) · Status: revision til
 projektejerens godkendelse · Kun mobil (`mobile/`)
 
 **Revision 2 i korte træk.** Projektejeren prøvede første udgave af trin 1 på telefonen og ændrede konceptet:
@@ -27,6 +27,13 @@ nu: *byg ikke en visning om, der virker; læg små rettelser oven på den.*
 - **Slægtledstal hører til Slægtled.** De vises ikke i Generationer (projektejeren 12/12).
 - Afsnit, der er ændret i revision 3, er mærket *(rev. 3)*. Det, der er afløst, står i afsnittene som fravalgt, så
   begrundelsen ikke går tabt.
+
+**Revision 6 i korte træk** (15/12, #715, efter skitser og projektejerens valg 14–15/12):
+- I **Generationer** skifter et stryg på rækken over fokus mellem Far og Mor, og hele kolonnen over fokus bliver den
+  valgte forælders aner. Rød streg og vejviser går gennem begge forældre. Bjælken »Hendes slægt ›« forsvinder.
+- Fokus står lidt lavere efter en regel, så forælderrækken er lettere at nå.
+- Gælder begge træer; stoppet ved indgiftede i Slægtens stamtræ kommer stadig med trin 5.
+- Nyt afsnit »Far/Mor over fokus« under Generationer og trin 2b. Afsnit, der er ændret, er mærket *(rev. 6)*.
 
 ## Hvorfor
 
@@ -299,7 +306,7 @@ vejviser. Trin 2 (PR #705) lagde kun dette ovenpå:
 **Bevares fra i dag:**
 - vejviser og rød rute mod dig med ★ DIG-mærket,
 - søskende sidelæns,
-- »Hendes slægt ›«,
+- »Hendes slægt ›« *(afløst i rev. 6: Mor vælges på rækken over fokus, se Far/Mor over fokus)*,
 - tryk på det valgte kort åbner profilen (der er ingen særskilt »Åbn profil«-knap),
 - stryg eller tryk på et søskendekort i fokusrækken skifter søskende.
 
@@ -313,6 +320,194 @@ pilene var unødvendige):
 **Kendt rest (skal efterprøves med VoiceOver):** `VariantC` har ingen `accessibilityActions` til at gå et led op
 eller ned. Søskende nås kun ved at trykke på kortene (se Detaljekrav). Det løses senere som en tilføjelse oven på
 `VariantC`, ikke ved at bygge visningen om.
+
+### Far/Mor over fokus *(rev. 6, #715)*
+
+**Mål.** I Generationer kan man skifte, hvilken forælder der står over fokus, og følge **moderens** slægt opad
+generation for generation, med den røde streg og vejviseren til dig hele vejen. Gitterets hurtige lodrette rulning er
+visningens stærkeste egenskab og må ikke blive ringere. Værdien vokser med hver ny slægt, fordi flere mødre får deres
+egen slægt i data (i dag ca. 5 af 222, prod-måling 8/12). Forudsætter PR #716 (vejviser-pillen som stryg-vej).
+
+Skitser på lærredet »Aarbogen – mobil navigation«, rækken »Far/Mor over fokus«: Mor-1 (bladring), Mor-2 (mor valgt),
+Mor-3 (»Vælg mor«), Mor-5 (fokusplacering) og Mor-6 (forælderen falmer). Mor-1 til Mor-5 viser forælderen fast på
+75 %; hviletilstanden er Mor-6's (45 %). Mor-4 (stop ved indgiftet mor) hører til trin 5. Navne og år er opdigtede.
+
+**Projektejerens valg (14–15/12):**
+- **Betjening:** stryg på rækken over fokus. Stryg mod venstre → Mor, mod højre → Far. Ingen knap.
+- **Begge træer ens** (15/12): Mor kan vælges og følges i Dit stamtræ og i Slægtens stamtræ, når hendes forældre står
+  i data. Stoppet ved indgiftede (se »To udgaver af samme træ«) kommer med trin 5 og lægges oven på.
+- **Mor uden forældre i data:** hun vises alene, og over hende står »Hendes forældre er ikke registreret«.
+- **Fast patri-/matrilineær indstilling:** udskudt til version 2. Faderen er standard, som i dag.
+- **Markering:** to prikker ● ○ nederst *inde i* forælderkortet, i beige: inaktiv `surface-sunken` (#ece4d6) med kant
+  `ink-muted-on-inverse` (#cabfa9), aktiv `ink-muted` (#655d4f). Ikke bordeaux, ikke over kortet (prøvet og fravalgt
+  15/12).
+- **Forælderen falmer** (Mor-6): kortet er dæmpet som familien i ro og træder frem under stryget (tabellen nedenfor).
+- **Fokusplacering efter en regel**, ikke et fast tal (14/12).
+- **Efter telefontest 15/12 (PR #717):**
+  - *Forælderkortet* har samme linjer som søskendekortene (navn, år, titel), så navnet står i samme højde.
+    »FAR«/»MOR« står lige over kortets øverste kant, til venstre, og falmer med kortet. Ved uenige udgaver står
+    forbeholdet i stedet for titlen.
+  - *Vejbeskrivelsen* står ikke længere som pille mellem forælderrækken og fokus, men øverst i båndet under træet, over
+    hjælpeteksten. Mellemrummet over fokus har kun den røde streg, prikkerne og »FAR«/»MOR«. Noten om manglende
+    forældre står lige over »FAR«/»MOR«. Hvor spec'en nedenfor siger »pillen«, menes denne linje.
+
+**Sådan ser det ud**
+1. **Rækken over fokus bladrer som én side.** Forælderen og forælderens søskende udgør én side; stryget skifter hele
+   siden, med en synlig kant mellem siderne (Mor-1). Det må ikke ligne rul mellem søskende. Far står altid til
+   venstre, Mor til højre; ved ukendt køn hedder kortet »FORÆLDER«, og sideordenen står under Regler.
+2. **Hele kolonnen over fokus skifter** til den valgte forælders aner. Fokuspersonen og vejen nedad bevares.
+3. **Fokusrækken følger den viste forælder:** den viser den forælders børn på tværs af ægteskaber, i bogens
+   rækkefølge. Halvsøskende kan derfor skifte, og »halv«-mærket viser det (Mor-2: Niels).
+4. **Forælderkortet** har etiketten FAR, MOR eller FORÆLDER og prikkerne. Én prik pr. mulig forælder; er der kun
+   én, vises ingen prikker og intet stryg. **Tryk på kortet åbner profilen.** Bjælken »Hendes slægt ›« over gitteret
+   (`TraeSkaerm.tsx:719-746`) fjernes i begge træer; dens to veje (moderens slægt og hendes profil) er nu stryget og
+   trykket.
+5. **Forælderen falmer:**
+
+   | Hvornår | Forælderkort | Prikker |
+   |---|---|---|
+   | I ro | 45 %, som familien | fuld styrke, dæmpes aldrig |
+   | Når et *vandret* stryg er genkendt | op på 75 % (ca. 0,15 s) | |
+   | Efter skiftet | bliver på 75 % | den nye side markeres |
+   | Ca. 1 s efter slip | ned på 45 % (ca. 0,3 s) | |
+   | Vejviseren siger »Vælg mor« | bliver på 75 %, til der er valgt | prikken mod Mor får en svag glorie |
+   | Ny berøring inden 1 s | nedtællingen starter forfra, intet blink | |
+   | »Reducer bevægelse« | skifter uden overgang | |
+
+   Et lodret rul, der starter på forælderkortet, må ikke få det til at blinke. Prikkerne tegnes uden for kortets
+   gennemsigtighed. Tiderne er startværdier og afgøres i telefontesten.
+6. **Hjælpeteksten** nederst bliver »↕ generationer · ↔ søskende · ↔ over dig: far / mor«.
+7. **VoiceOver og TalkBack:** forælderkortet har `accessibilityActions` »Vis mor« og »Vis far« (»Vis forælder« ved
+   ukendt køn) og læser rolle, navn og position (»1 af 2«) op. Kendt rest som i dag: gitteret mangler handlinger for et led op
+   eller ned.
+
+**Fokusplacering.** Fokus står så lavt som muligt, men altid med én hel række synlig under, dog højst 60 % nede og
+aldrig højere oppe end i dag (50 %):
+
+```
+fokusmidte = max(0.50 · h, min(0.60 · h, h − 190))
+```
+
+`h` er gitterets målte højde (`size.h` i `VariantC`), og 190 pt er et halvt kort (52) + mellemrum (34) + et helt
+kort (104). Skøn: en 844-pt-iPhone (gitter ca. 492 pt) får 60 %, iPhone SE (ca. 414 pt) 54 %. Luften over og under
+bliver forskellig; fokusramme, pille, snap og rød streg følger samme anker. Gælder Generationer, også uden et
+forældreskift.
+
+**Regler** *(Claudes valg; runde 2 efter Codex' spec-review 15/12)*
+
+*Forældre og sider*
+- **Gyldige forældre** til et barn er `parentsOf` (`parentsByChild`): den første fødselsfamilie og familier, hvor
+  udgaverne er uenige. Adoptiv-, pleje- og stedforældre er kun ude, når rollen er registreret som sådan (loaderen
+  danner kanter af `partner × barn`, `mobile/src/data/load.ts:475-502`). Kun gyldige forældre kan vælges, og kun
+  gyldige kanter kan bære en påvist vej (rød streg, pille).
+- **Visningskant.** Rækkerne og `nedBarn` bygger på alle kanter (`childrenByUnion`), så et barn kan stå under en
+  forælder B, der ikke er gyldig (barnet står som `barn` i to familier uden udgaveuenighed;
+  `packages/core/src/buildModel.ts:84-103`). Den viste række er da B's, som i dag. Forælderkortet viser B som
+  aktuel side med etiket efter køn, og de gyldige forældre som de andre sider. B kan ikke nås igen ved stryg, når
+  man har forladt siden, og B's kant kan ikke bære den røde streg. Planen tæller tilfældene i prod som diagnose;
+  adfærden er defineret uanset tallet.
+- **Sideorden** (total): fædre før mødre før ukendt køn; inden for samme køn den første fødselsfamilies forælder før
+  udgavernes, dernæst kendt udgave i udgavernes rækkefølge, dernæst id. Startvalget er `parentId` (som i dag).
+  `compareParentOrder` bruges ikke, fordi den kun ordner partnere i én familie og kan give lighed.
+- **Etiket og prikker.** Én prik pr. side. Køn bestemmer kun rollebetegnelsen (FAR/MOR/FORÆLDER). Har kanten
+  udgavemærke (`udgaveUenigByEdge`), siger kortet og oplæsningen »Udgaverne er uenige« (`UDGAVERNE_ER_UENIGE`), med
+  udgaven, hvis den kendes, uanset køn. Oplæsning af position efter det faktiske antal sider (»2 af 3«). »Halv« beregnes som i core (`udgaveUenig.test.ts:204`: mulige
+  helsøskende mærkes ikke »halv«), ikke ud fra den viste side alene.
+- **Nul eller én side:** ingen prikker og intet stryg.
+
+*Stien og valget*
+- **Stien bestemmer, hvad der vises.** Det faktiske nabopar i `snapPath` (`snapPath[d-1]` over `snapPath[d]`)
+  er den viste forælder. Lodret rul (`moveSnapGen`) og søskendeskift (`moveSnapSib`) ændrer kun stien som i dag.
+- **Forældreskift** er en ny store-handling `vaelgForaelder(barn, forælder)` (ikke `setFocus`): stien over barnet
+  bygges op ad den valgte forælder og derefter ad gemte valg eller `parentId`; barnet og halen under det bevares, og
+  `snapPath[snapDepth] === focusId`. Fokus, søgefeltet og »Senest set« ændres ikke.
+- **Gemte valg er præferencer** til næste gang, en sti bygges: `foraeldreValg: { [barn]: forælder }` i træets slot
+  (`traeer`, også i `aktiverTrae`'s feltliste, `useStore.ts:657`). Et valg, der ikke længere er gyldigt, ignoreres.
+- **Visningsskift med uændret fokus genoptager stien** (sti og hale) i stedet for at bygge den forfra
+  (`setVisning`, `useStore.ts:694`). Er fokus ændret i en anden visning, bygges stien med de gemte valg. Accepttest:
+  A under mor → søskendeskift til halvsøster B (stadig under mor) → Familie → Generationer viser B under mor.
+- **Levetid.** Valgene lever i træets slot ved profil → tilbage, visningsskift og skift mellem de to træer. Et
+  træs valg nulstilles ved en eksplicit ny indgang til det træ: søgning, link, `gaaHjem`, `gaaTil` og »Vis i
+  stamtræ« fra en profil, også når træet er inaktivt og når det er samme person. En ny graf (genindlæsning,
+  live/offline-skift) og koldstart starter uden valg. *Kendt rest:* et link til samme person, som skærmen allerede har
+  anvendt i samme indlæsning, nulstiller ikke, fordi appen ikke kan skelne det fra profil → tilbage (plan-review 15/12).
+
+*Vejviseren og den røde streg*
+- **Én valgt vej** bærer både pillen og stregen. Slægtsvejen går fra fokus op ad gyldige kanter (`parentsOf`) til én
+  fælles ane og derfra ned ad gyldige kanter til dig; fokus eller dig kan selv være den fælles ane. Ingen vej går
+  ned og op igen (fx via et fælles barn), og hvert trin, også et lodret, følger en gyldig kant. En visningskant kan
+  stadig rulles manuelt, men vejviseren bruger den ikke.
+- **Handlingerne udledes ved at simulere storens egne overgange** (`moveSnapGen`, `moveSnapSib` med `nedBarn`-hale,
+  `vaelgForaelder`), ikke ved at regne på kanterne alene. En vej, der ikke kan udføres, er ingen vej. Fælles aner
+  omfatter fokus og dig selv (dig kan være den skjulte mor; dig kan ligge i den bevarede hale).
+- **Rangering af udførlige veje:** færrest handlinger (snaptrin, søskendetrin og nabosider; en visningsside tæller
+  med, mens den vises); dernæst
+  færrest omstridte kanter; dernæst længst fælles stykke med den viste sti; dernæst en stabil orden på hele
+  id-følgen. Ingen kant via ægteskab: forældre uden fælles ane giver ingen vej.
+- **Første handling er altid den, der kan udføres nu.** Er det et skift, siger pillen »▸ Vælg mor · Ida Lindeborg«
+  (»◂ Vælg far · …«, ved ukendt køn »Vælg forælder«). Pilen peger dertil, hvor forælderen står, som ved søskende
+  (projektejeren 15/12); ligger skiftet højere oppe, går pillen først op:
+  »▲ 2 op · vælg mor · 3 op · 1 ned«. Et skift tæller ikke som »til siden«. Vejviseren skifter aldrig selv gren.
+  Er der flere sider med samme rolle, nævner pillen og skærmlæserhandlingen den **næste** side med navn og position
+  (»▸ Vælg mor · Else Brun, 3 af 3«), og et skift over flere sider er flere handlinger. `WayStep` får en trin-type
+  for ét sideskift med barn, målforælder og retning, og `ruteTekst` (PR #716) skriver den som »vælg
+  mor/far/forælder«.
+- **Pillen genberegnes efter hver handling.** Følges rådet, nås dig uden at gentage en navigationstilstand. En
+  allerede fundet, efterprøvet restvej beholdes, så længe den kan udføres fra den aktuelle tilstand; der skiftes kun
+  til en vej med færre resterende handlinger.
+- **Stregen** tegnes på den synlige del af vejen frem til første kant, der ikke vises. Dér markeres fortsættelsen:
+  kræver vejen et skift ved forælderrækken over fokus, drejer stregen mod den skjulte side med mærket »MOR ›«
+  (Mor-3), og den fravalgte kant får ingen rød streg. Ligger skiftet højere oppe, tegnes de synlige, gyldige kanter
+  frem til skiftet (fx op til den viste far), og fortsættelsen markeres på den række, hvor skiftet sker. Stiplingen for usikre kanter bevares på hele vejen.
+- **Tre tilstande** holdes adskilt: ingen identitet (»Vælg dig selv i en profil«), ingen påvist vej (vejviser skjult)
+  og målet nået (»★ Du er her« / »★ Din forfar er her«).
+- **Ydelse:** én delt ruteberegning for pille og streg; søgningen har en fast grænse for arbejdet (antal besøgte
+  tilstande) og værn mod
+  cyklusser og gentagne personer på vejen; anedata genbruges på tværs af en ren biografiopdatering (`withBios`
+  udskifter `model` uden at ændre kanterne, `useStore.ts:59-65`). Core's søgning (`relationship.ts:31`) gemmer kun
+  én forgænger pr. ane og kan ikke bruges uændret ved anetab. Er grænsen nået uden en efterprøvet vej, skjules
+  pillen og stregen (som »ingen påvist vej«); en efterprøvet restvej beholdes efter reglen ovenfor.
+
+*Gestus og layout*
+- **Teknisk retning:** rækken over fokus er en vandret `ScrollView` med `pagingEnabled` og én side pr. mulig
+  forælder (hver side er hele rækken). Platformen afgør, om et træk er lodret eller vandret.
+- **Siden afgøres én gang** ved afsluttet træk, med eller uden momentum (`onScrollEndDrag` og
+  `onMomentumScrollEnd`). Brugertræk, afbrudt træk og programmatisk rul holdes adskilt, og hvert event valideres mod
+  aktuelt træ, fokus, række og en stiversion, så et sent event fra en gammel sti ikke gør noget. Fremhævningen
+  starter først ved bekræftet vandret bevægelse.
+- **Synkronisering efter skift:** efter layout svarer det lodrette offset til den nye `snapDepth`, forældresiden til
+  det valgte, og søskenderækken til fokuspersonens indeks. Synkronisér eksplicit, også når rækkernes antal og højde
+  er uændret (der kommer intet `onContentSizeChange`), og når rækkenøglen genbruges (`contentOffset` gælder ved
+  oprettelse; iOS Fabric anvender ændrede værdier igen). Det centrerede kort, søgefeltet og det kort, der åbnes ved
+  tryk, er samme person.
+- **Fokusplacering i praksis:** én hel række under fokus kræver mindst 380 pt gitter og at der er en række under;
+  under 380 pt gælder gulvet på 50 %. Top- og bundluft udledes af kortets midte, så første og sidste snap kan nås.
+  Fokusramme og pille forankres til samme kortmidte, stregen til kortkanterne. Bundteksten må ikke ligge oven på
+  nederste række. Noten »Hendes forældre er ikke registreret« har intet snaptrin.
+- **Den separate forklaring** »sporet følger faderens linje · moderen står øverst« (`TraeSkaerm.tsx:887`) fjernes i
+  begge træer sammen med bjælken.
+
+*Tilgængelighed*
+- `accessibilityActions` »Vis mor«/»Vis far«/»Vis forælder« bruger samme handling som stryget. Efter et skift
+  ligger skærmlæserens fokus på det nye forælderkort, der læser navn, position og eventuelt forbehold. Skjulte sider
+  er ikke tilgængelige. Tryk åbner fortsat profilen. Prøves med stor tekst og »Reducer bevægelse«.
+
+- Kun mobil. Ingen databaseændring.
+
+**Ikke med i #715:**
+- fast patri-/matrilineær indstilling (version 2),
+- stoppet ved indgiftede i Slægtens stamtræ (trin 5),
+- valg af forælder højere oppe end rækken over fokus (man går op og vælger dér),
+- etiketter som »mormors far«,
+- en kort introduktion første gang (idé 15/12: kortet glider et stykke mod Mor og tilbage, vises én gang). Senere.
+
+**Fravalgt** (prøvet på lærredet og fravalgt af projektejeren 14–15/12):
+- prikker over kortet og forælderen fuldt dæmpet uden fremhævning: ikke en forbedring;
+- bordeaux prikker: beige passer bedre;
+- en mørk streg i skærmkanten ved forælderrækken: kanterne viser allerede forælderens søskende, og en streg i venstre
+  kant inviterer til iPhonens tilbage-stryg;
+- en knap »Far / Mor« (Codex' forslag): stryget beholdes, og forbeholdene løses med bladring, prikker og
+  `accessibilityActions`.
 
 ### Slægtled (Kolonner beholdes) *(rev. 3)*
 
@@ -563,7 +758,7 @@ Samme komponent (`TraeSkaerm`, `trae: 'dit' | 'slaegt'`) med disse forskelle:
 | Hjem (først i søgefeltet) | »★ Til dig« / »★ Til din forfar« | »Til stamfaderen« |
 | Generationer | Vejviser og rød rute mod dig | Vejviser og rød rute kun, når brugeren har en identitet, og der er en vej i slægten. ★ DIG-mærket bevares |
 | Linjer | Ingen linjeknapper | Linjerne bor på slægtens side. Et tryk åbner Slægtens stamtræ ved linjens stamfader, med Generationer valgt |
-| Indgiftede | Som i dag; moderen kan følges via »Hendes slægt ›« | **Stop** (se nedenfor) |
+| Indgiftede | *(rev. 6)* Mor vælges på rækken over fokus i Generationer (se Far/Mor over fokus) | **Stop** (se nedenfor; trin 5). *(rev. 6)* Indtil da som Dit stamtræ |
 | Topbjælke | Menu, titel, bogmærker + søgefelt | `TopBar` med ‹ tilbage til slægtens side + søgefelt |
 | Tryk på aktiv fane | Skifter til Familie | Slægterne-fanen åbner slægtsarket som i dag |
 | Første gang | »Det er mig / min forfar« (`DitStamtraeStart`) | — |
@@ -678,6 +873,41 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
 2. **Generationer** *(rev. 3)*. Den eksisterende visning med små tilføjelser: ingen overskrift eller bjælke over
    Mor, kun årstal, stiplede usikre kanter og »generationer« i vejviser-pillen (afløst 15/12 af stryg-vejen, se Generationer). Bygget og prøvet på telefonen
    (PR #705).
+
+   **2b. Far/Mor over fokus** *(rev. 6, #715)*. Alt under »Far/Mor over fokus« i afsnittet Generationer, i begge
+   træer. Forudsætter PR #716. Gren `feat/mobil-generationer-mor`. Bygget, PR #717 (15/12); telefontestet på iPhone og godkendt af projektejeren 15/12 (Android ikke rapporteret).
+
+   *Færdig:*
+   - **Jest:** forældreskift bevarer fokus og vejen nedad og udskifter kolonnen over; stier af samme og forskellig
+     længde; Far → Mor → Far giver samme person i ramme, navn og tryk; halvsøskende i fokusrækken; uenige udgaver
+     (tre forældre); kun én kendt forælder (ingen prikker, intet stryg); mor uden forældre (noten); valget huskes ved
+     visningsskift og profil → tilbage og glemmes ved søgning, link og koldstart; skiftet kommer ikke i »Senest set«;
+     fokusplaceringens formel ved 360, 414, 492 og 820 pt; A → søskendeskift til halvsøster under mor → Familie →
+     Generationer viser stadig mor; »Vis i stamtræ« fra en profil nulstiller valgene, også i et inaktivt træ og for
+     samme person; skift mellem de to træer bevarer hvert træs valg; visningskant (barn i to familier) med defineret
+     side, og B → eneste gyldige forælder; to mødre (sideorden, »2 af 3«, ingen falsk »halv«); udgaveuenighed ved
+     blandet eller ukendt køn; et sent scroll-event fra en gammel sti ignoreres. Jest kontrollerer id'er,
+     offsetmål, rutekanter og afvisning af sene events; den faktiske visning prøves på telefonen.
+   - **Jest, vejviser:** følg pillens råd via de samme store-handlinger, som brugergrænsefladen bruger, indtil
+     `meId` nås, med ny beregning efter hver handling og uden at gentage en navigationstilstand. Scenarier: mor →
+     mormor, kusine via mor, skift højere oppe (»▲ 2 op · vælg mor«), to skift på vejen, dig er den skjulte mor, dig
+     ligger i den bevarede hale, halvsøskende, anetab med to lige veje, anetab hvor faderens vej er lang og et skift
+     kort (færrest handlinger vinder), omstridt mor, forældre uden fælles ane og et fælles barn (ingen vej),
+     visningskant til et mål der også nås gyldigt (pillen beder om det gyldige skift), Far → Ida → Else (to
+     sideskift), budget udtømt før og under navigation (pille skjult, henholdsvis restvej beholdt). Hver rød streg
+     svarer til en synlig, gyldig kant; ved et skift lige over fokus får den fravalgte forælder ingen rød streg. Et
+     tæt syntetisk anetab holder sig inden for arbejdsgrænsen.
+   - Eksisterende tests for bogorden, nedstigningsbarn og faldlinje er grønne; `npx tsc --noEmit` og hele
+     mobil-jobbet køres lokalt.
+   - **Telefontest (iOS og Android, Release):** hurtig lodret rulning startet på forælderkortet, diagonalt træk, kort
+     træk uden momentum, langsomt sideskift, afbrudt træk, søskende-stryg lige efter et snap. Forventet: nul
+     sideskift ved lodret, diagonalt-lodret eller afbrudt træk; præcis ét ved et gennemført sideskift; samme
+     slutperson ved gentagelse. Far → Mor → Far: det centrerede kort, søgefeltet og profilen er samme
+     person. Forælderen falmer uden at blinke ved lodret rul. Fokusplaceringen på den mindste understøttede iPhone
+     og en Android, uden overlap med bundteksten. Hurtig rulning gennem mindst 20 generationer på samme telefon som
+     udgaven før: ingen sprunget eller hængende snap og ingen synlig forsinkelse af pillen. VoiceOver og TalkBack
+     med stor tekst og »Reducer bevægelse«: fokus lander på det nye forælderkort, der læser navn, position og
+     eventuelt forbehold, også ved to mødre.
 3. **Slægtled** *(rev. 3)*. Kolonnerne beholdes, og alt under »Projektejerens valg 12/12« i afsnittet Slægtled
    leveres: hele navne, årbogens tælling, linjebåndet, ingen overskrift, 44 pt-knapper og den nye oplæsning i
    bundlinjen.

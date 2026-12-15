@@ -12,7 +12,9 @@ import { medVaabenLag } from '../data/vaabenGenhent';
 // hvilket gjorde logout-/login-forløbene utestbare (C8-generationsværnet).
 import { fetchProfile, signIn, signOut, type Rolle } from '../lib/auth';
 import { supabase } from '../lib/supabase';
-import { boernIBogensOrden, buildSnapPath, sporHale } from '../data/selectors';
+import { buildSnapPath, type ForaeldreValg } from '../data/selectors';
+import { anvendHandling, type Handling, type NavTilstand } from '../data/navigation';
+import { taelVisningskanter } from '../data/foraeldreSider';
 import { SEED } from '../data/seed';
 import { buildModel, EMPTY_GEO, noterSenestSet, parseSenestSet, slaegtensStamfader, vaelgStartFokus, type GenCoord, type ParentsUnknown } from '@daa/core';
 import type { FeedPinInput, HaendelserBy, LivsdatoBy, StorieBy } from '@daa/feed';
@@ -153,16 +155,27 @@ export type TraeTilstand = {
   snapPath: string[];
   snapDepth: number;
   senestSet: string[];
+  // Valgt forælder pr. barn i Generationer (#715); huskes pr. træ.
+  foraeldreValg: ForaeldreValg;
 };
 
 const tomtTrae = (): TraeTilstand => ({
   focusId: null, visning: 'familie', activeLinje: null, anchorId: null,
-  up: [], down: [], snapPath: [], snapDepth: 0, senestSet: [],
+  up: [], down: [], snapPath: [], snapDepth: 0, senestSet: [], foraeldreValg: {},
 });
 
 function traeMedStart(model: Model, focusId: string, rootId: string): TraeTilstand {
   const snap = buildSnapPath(model, focusId, rootId);
   return { ...tomtTrae(), focusId, anchorId: focusId, snapPath: snap.path, snapDepth: snap.depth };
+}
+
+// __DEV__-diagnose (#715): antal børn med visningskant. Kan ikke tælles i databasen (family_member_en_foedselsfamilie
+// tillader én barn-række pr. person); ekstra kanter opstår først i klientens collapseSameAs.
+function logVisningskanter(model: Model) {
+  if (typeof __DEV__ === 'undefined' || !__DEV__ || (process.env.JEST_WORKER_ID !== undefined && !(globalThis as { __LOG_VISNINGSKANTER__?: boolean }).__LOG_VISNINGSKANTER__)) return;
+  try {
+    console.log(`[useStore] ${taelVisningskanter(model)} børn med visningskant i modellen`);
+  } catch { /* kun diagnose: må aldrig vælte indlæsningen */ }
 }
 
 function startTraeer(s: State, model: Model, rootId: string, lager: FokusLager, meId: string | null) {
@@ -274,12 +287,14 @@ export type State = TraeTilstand & {
   forladTrae: (trae: TraeNoegle) => void;
   gaaHjem: (trae: TraeNoegle) => void;
   gaaTil: (id: string, trae?: TraeNoegle) => void;
-  setFocus: (id: string, trae?: TraeNoegle, opts?: { noter?: boolean }) => void;
+  setFocus: (id: string, trae?: TraeNoegle, opts?: { noter?: boolean; nulstilValg?: boolean }) => void;
   setVisning: (v: Visning, trae?: TraeNoegle) => void;
   selectAncestor: (depth: number, id: string) => void;
   selectDescendant: (depth: number, id: string) => void;
   moveSnapGen: (delta: number) => void;
   moveSnapSib: (delta: number, opts?: { aktivt?: boolean }) => void;
+  vaelgForaelder: (barn: string, foraelder: string) => void;
+  udfoerHandling: (h: Handling) => boolean;
   noterSet: (id: string, trae?: TraeNoegle) => void;
   snapOpenId: () => string | null;
   pickLinje: (linje: string, headId: string | null) => void;
@@ -430,6 +445,7 @@ export const useStore = create<State>((set, get) => ({
         ditStartId: gyldigtIdIModel(foer.ditStartId, model),
         ditTilId: gyldigtDitTil(foer, model),
       });
+      logVisningskanter(model);
       // Biografierne i baggrunden: appen (træ, søgning, personsider) er brugbar med det samme; feedet venter
       // på biosStatus. Stemples ind i en KOPI af modellen (spejl af web's withFeedBios), bundet til denne
       // models generation, så en reload imens ikke får gamle biografier.
@@ -496,6 +512,7 @@ export const useStore = create<State>((set, get) => ({
         ditStartId: gyldigtIdIModel(foer.ditStartId, model),
         ditTilId: gyldigtDitTil(foer, model),
       });
+      logVisningskanter(model);
     }
   },
 
@@ -574,7 +591,7 @@ export const useStore = create<State>((set, get) => ({
       meId: null, meRolle: 'mig', ditStartId: null, ditTilId: null, ditTilLink: null,
       ditSammenlignAaben: false, ditSammenlignPause: null, ditVistUdefra: false,
     });
-    if (id) get().setFocus(get().canonicalId(id), 'dit');
+    if (id) get().setFocus(get().canonicalId(id), 'dit', { nulstilValg: true });
     if (source !== 'live') return;
     try {
       if (id) await AsyncStorage.multiSet([[ME_KEY, id], [ME_ROLLE_KEY, rolle]]);
@@ -638,7 +655,7 @@ export const useStore = create<State>((set, get) => ({
     if (visning === 'familie' && udgaaende && udgaaende !== til) state.noterSet(udgaaende, 'dit');
     state.setVisning('familie', 'dit');
     // Fra Generationer og Slægtled har visningsskiftet allerede noteret det udgående fokus.
-    state.setFocus(til, 'dit', { noter: visning === 'familie' || udgaaende !== til });
+    state.setFocus(til, 'dit', { noter: visning === 'familie' || udgaaende !== til, nulstilValg: true });
     set((s) => ({ ditCentrerTaeller: s.ditCentrerTaeller + 1 }));
   },
 
@@ -655,12 +672,12 @@ export const useStore = create<State>((set, get) => ({
   },
 
   aktiverTrae: (noegle) => {
-    const { aktivtTrae, traeer, focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet } = get();
+    const { aktivtTrae, traeer, focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg } = get();
     if (noegle === aktivtTrae) return;
     set({
       ...traeer[noegle],
       aktivtTrae: noegle,
-      traeer: { ...traeer, [aktivtTrae]: { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet } },
+      traeer: { ...traeer, [aktivtTrae]: { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg } },
     });
   },
 
@@ -672,15 +689,17 @@ export const useStore = create<State>((set, get) => ({
   gaaTil: (id, trae = get().aktivtTrae) => {
     const state = get();
     noterUdgaaendeFokus(state, trae);
-    state.setFocus(id, trae, { noter: traeSlot(state, trae).visning === 'familie' });
+    state.setFocus(id, trae, { noter: traeSlot(state, trae).visning === 'familie', nulstilValg: true });
   },
 
   // Ekstern navigation (sidebar/detalje) → ankeret flytter til den nye person + drill nulstilles.
   setFocus: (id, trae = get().aktivtTrae, opts) => {
     const state = get();
     const { model, rootId, aktivtTrae, traeer, source } = state;
-    const snap = model ? buildSnapPath(model, id, rootId) : { path: [id], depth: 0 };
-    const fokus = { focusId: id, anchorId: id, up: [], down: [], snapPath: snap.path, snapDepth: snap.depth };
+    // Eksplicitte indgange tømmer træets valg; stien bygges altid med træets (evt. tømte) valg.
+    const foraeldreValg = opts?.nulstilValg ? {} : traeSlot(state, trae).foraeldreValg;
+    const snap = model ? buildSnapPath(model, id, rootId, foraeldreValg) : { path: [id], depth: 0 };
+    const fokus = { focusId: id, anchorId: id, up: [], down: [], snapPath: snap.path, snapDepth: snap.depth, foraeldreValg };
     if (trae === aktivtTrae) set(fokus);
     else set({ traeer: { ...traeer, [trae]: { ...traeer[trae], ...fokus } } });
     if (opts?.noter !== false) get().noterSet(id, trae);
@@ -700,8 +719,11 @@ export const useStore = create<State>((set, get) => ({
     const { focusId } = slot;
     const skift: Partial<TraeTilstand> = { visning };
     if (visning === 'generationer' && model && focusId) {
-      const snap = buildSnapPath(model, focusId, rootId);
-      Object.assign(skift, { snapPath: snap.path, snapDepth: snap.depth });
+      // En allerede gyldig sti (fx efter søskendeskift) beholdes; ellers bygges den med valgene.
+      if (slot.snapPath[slot.snapDepth] !== focusId) {
+        const snap = buildSnapPath(model, focusId, rootId, slot.foraeldreValg);
+        Object.assign(skift, { snapPath: snap.path, snapDepth: snap.depth });
+      }
     } else if (visning === 'slaegtled') {
       Object.assign(skift, { anchorId: focusId ?? rootId, up: [], down: [] });
     }
@@ -739,18 +761,37 @@ export const useStore = create<State>((set, get) => ({
     if (nd !== snapDepth) set({ snapDepth: nd, focusId: snapPath[nd] });
   },
 
-  // Variant C: skift mellem søskende på nuværende dybde, genopbyg efterkommer-halen.
+  // Variant C: skift mellem søskende på nuværende dybde, genopbyg efterkommer-halen. Atomisk: |delta| overgange
+  // på en lokal kopi, ét set; ud over kanten stopper ved kanten.
   moveSnapSib: (delta) => {
-    const { model, snapPath, snapDepth } = get();
-    if (!model || snapDepth === 0) return;
-    const sibs = boernIBogensOrden(model, snapPath[snapDepth - 1]).map((p) => p.id);
-    if (sibs.length < 2) return;
-    const idx = sibs.indexOf(snapPath[snapDepth]);
-    if (idx === -1) return; // fokus ikke blandt de beregnede søskende → undgå spring til sibs[0]
-    const i = Math.max(0, Math.min(idx + delta, sibs.length - 1));
-    if (sibs[i] === snapPath[snapDepth]) return;
-    const np = snapPath.slice(0, snapDepth).concat(sibs[i], sporHale(model, sibs[i]));
-    set({ snapPath: np, focusId: sibs[i] });
+    const { model, snapPath, snapDepth, foraeldreValg } = get();
+    if (!model || !delta) return;
+    const handling: Handling = { type: delta < 0 ? 'left' : 'right' };
+    let t: NavTilstand = { snapPath, snapDepth, foraeldreValg };
+    for (let k = 0; k < Math.abs(delta); k++) {
+      const ny = anvendHandling(model, t, handling);
+      if (!ny) break;
+      t = ny;
+    }
+    if (t.snapPath === snapPath) return;
+    set({ snapPath: t.snapPath, focusId: t.snapPath[t.snapDepth] });
+  },
+
+  // Forældreskift i Generationer: kun for storens aktuelle fokus og kun til en naboside.
+  vaelgForaelder: (barn, foraelder) => {
+    const { focusId, snapPath, snapDepth } = get();
+    if (barn !== focusId || barn !== snapPath[snapDepth]) return;
+    get().udfoerHandling({ type: 'skift', barn, foraelder });
+  },
+
+  // Samme overgang som UI'et; false hvis den er umulig eller et no-op.
+  udfoerHandling: (h) => {
+    const { model, snapPath, snapDepth, foraeldreValg } = get();
+    if (!model) return false;
+    const ny = anvendHandling(model, { snapPath, snapDepth, foraeldreValg }, h);
+    if (!ny) return false;
+    set({ ...ny, focusId: ny.snapPath[ny.snapDepth] });
+    return true;
   },
 
   snapOpenId: () => {
