@@ -3,6 +3,7 @@ import { buildModel, type Db } from '@daa/core';
 import {
   anvendHandling, BudgetUdtoemt, buildSnapPath, debiter, naboSkift, skiftTil, type NavTilstand,
 } from '../navigation';
+import { foraeldreSider } from '../foraeldreSider';
 import { useStore } from '../../store/useStore';
 import type { AppPerson, Model } from '../types';
 
@@ -83,19 +84,52 @@ describe('skift', () => {
   });
 });
 
-describe('visningskant og flere sider', () => {
-  // Ida har to gyldige forældre; model-udgaven viser en tredje (visningskant) midlertidigt via stien.
-  test('visningskant B: skiftTil(eneste gyldige) er ét skridt, og B er ikke en side bagefter', () => {
-    const m = byg();
-    // B (Olav) vises over Ida uden at være forælder; Karl og Else er gyldige.
-    const t: NavTilstand = { snapPath: ['olav', 'ida', 'per', 'tove'], snapDepth: 1, foraeldreValg: {} };
-    const sider = require('../foraeldreSider').foraeldreSider(m, 'ida', 'olav');
-    expect(sider.map((s: { id: string }) => s.id)).toContain('olav');
-    const skridt = skiftTil(m, t, 'karl')!;
+// Ida med de givne forældre (id, køn) i ét ægteskab; Olav er ikke forælder (bruges som visningskant).
+const bygIda = (foraeldre: Array<[string, 'mand' | 'kvinde']>): Model => {
+  const db: Db = {
+    persons: [mk('olav', 'Olav Holm', 1640, 'mand'), mk('ida', 'Ida Lindeborg', 1700, 'kvinde'), mk('per', 'Per Lindeborg', 1730, 'mand'),
+      ...foraeldre.map(([id, k], i) => mk(id, `Forælder ${id}`, 1670 + i, k))],
+    unions: [{ id: 'u1', p1: foraeldre[0][0], p2: foraeldre[1]?.[0] ?? null, p2_name: null, year: null },
+      { id: 'ui', p1: 'ida', p2: null, p2_name: null, year: null }],
+    parentChild: [...foraeldre.map(([id]) => ({ child: 'ida', parent: id, union: 'u1' })), { child: 'per', parent: 'ida', union: 'ui' }],
+  };
+  return { ...buildModel(db), canonicalIdById: {}, parentsUnknownByPerson: {} } as Model;
+};
+const sideIds = (m: Model, vist: string | null) => foraeldreSider(m, 'ida', vist).map((s) => s.id);
+const udenFor = (vist: string): NavTilstand => ({ snapPath: [vist, 'ida', 'per'], snapDepth: 1, foraeldreValg: {} });
+
+describe('tre sider (far + to mødre)', () => {
+  const m3 = bygIda([['karl', 'mand'], ['gudrun', 'kvinde'], ['sigrid', 'kvinde']]);
+  const t = udenFor('karl');
+  test('siderne står far, mor, mor', () => expect(sideIds(m3, 'karl')).toEqual(['karl', 'gudrun', 'sigrid']));
+  test('skiftTil(sidste mor) fra Far = to skift, ét sideskridt ad gangen', () => {
+    expect(skiftTil(m3, t, 'sigrid')).toEqual([
+      { type: 'skift', barn: 'ida', foraelder: 'gudrun' }, { type: 'skift', barn: 'ida', foraelder: 'sigrid' }]);
+  });
+  test('direkte skift til side på afstand 2 afvises', () => {
+    expect(anvendHandling(m3, t, { type: 'skift', barn: 'ida', foraelder: 'sigrid' })).toBeNull();
+  });
+});
+
+describe('visningskant', () => {
+  test('kanten sorterer før målet: eneste gyldige forælder er moren; ét skridt, og kanten er ikke en side bagefter', () => {
+    const m = bygIda([['else', 'kvinde']]);
+    const t = udenFor('olav');
+    expect(sideIds(m, 'olav')).toEqual(['olav', 'else']);
+    const skridt = skiftTil(m, t, 'else')!;
     expect(skridt).toHaveLength(1);
     const ny = anvendHandling(m, t, skridt[0])!;
-    const efter = require('../foraeldreSider').foraeldreSider(m, 'ida', ny.snapPath[ny.snapDepth - 1]);
-    expect(efter.map((s: { id: string }) => s.id)).not.toContain('olav');
+    expect(sideIds(m, ny.snapPath[ny.snapDepth - 1])).toEqual(['else']);
+  });
+  test('kanten midt i rækken, to gyldige forældre: skiftTil(Else) fra kanten går uden fejl', () => {
+    const m = bygIda([['karl', 'mand'], ['else', 'kvinde']]);
+    expect(sideIds(m, 'olav')).toEqual(['karl', 'olav', 'else']);
+    const skridt = skiftTil(m, udenFor('olav'), 'else')!;
+    expect(skridt).toEqual([{ type: 'skift', barn: 'ida', foraelder: 'else' }]);
+  });
+  test('kanten sorterer efter målet: skiftTil(Karl) fra kanten er ét skridt', () => {
+    const m = bygIda([['karl', 'mand'], ['else', 'kvinde']]);
+    expect(skiftTil(m, udenFor('olav'), 'karl')).toEqual([{ type: 'skift', barn: 'ida', foraelder: 'karl' }]);
   });
 });
 

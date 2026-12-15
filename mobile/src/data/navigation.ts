@@ -70,14 +70,16 @@ export function skiftTil(model: Model, t: NavTilstand, foraelder: string, tael?:
   if (t.snapDepth === 0) return null;
   const barn = t.snapPath[t.snapDepth];
   let sider = foraeldreSider(model, barn, t.snapPath[t.snapDepth - 1]);
-  const maal = sideIndeks(sider, foraelder);
+  let maal = sideIndeks(sider, foraelder);
   if (maal === -1 || !sider[maal].gyldig) return null;
   const ud: Handling[] = [];
   let cur = t;
   for (let g = 0; g < 20; g++) {
+    if (cur.snapPath[cur.snapDepth - 1] === foraelder) return ud;
+    // Sidelisten ændres, når en visningskant forlades; mål og position findes derfor på id i hver runde.
+    maal = sideIndeks(sider, foraelder);
     const nu = sideIndeks(sider, cur.snapPath[cur.snapDepth - 1]);
-    if (nu === -1) return null;
-    if (nu === maal) return ud;
+    if (nu === -1 || maal === -1) return null;
     const h: Handling = { type: 'skift', barn, foraelder: sider[nu + Math.sign(maal - nu)].id };
     const ny = anvendHandling(model, cur, h, tael);
     if (!ny) return null;
