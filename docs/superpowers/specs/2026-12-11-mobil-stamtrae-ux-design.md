@@ -343,6 +343,13 @@ Mor-3 (»Vælg mor«), Mor-5 (fokusplacering) og Mor-6 (forælderen falmer). Mor
   15/12).
 - **Forælderen falmer** (Mor-6): kortet er dæmpet som familien i ro og træder frem under stryget (tabellen nedenfor).
 - **Fokusplacering efter en regel**, ikke et fast tal (14/12).
+- **Efter telefontest 15/12 (PR #717):**
+  - *Forælderkortet* har samme linjer som søskendekortene (navn, år, titel), så navnet står i samme højde.
+    »FAR«/»MOR« står lige over kortets øverste kant, til venstre, og falmer med kortet. Ved uenige udgaver står
+    forbeholdet i stedet for titlen.
+  - *Vejbeskrivelsen* står ikke længere som pille mellem forælderrækken og fokus, men øverst i båndet under træet, over
+    hjælpeteksten. Mellemrummet over fokus har kun den røde streg, prikkerne og »FAR«/»MOR«. Noten om manglende
+    forældre står lige over »FAR«/»MOR«. Hvor spec'en nedenfor siger »pillen«, menes denne linje.
 
 **Sådan ser det ud**
 1. **Rækken over fokus bladrer som én side.** Forælderen og forælderens søskende udgør én side; stryget skifter hele
