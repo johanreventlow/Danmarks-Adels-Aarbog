@@ -27,6 +27,7 @@ import { hjemForslag, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
 import { boernIBogensOrden, childrenOf, kunAarstal, parentsOf } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
+import { CARD_H, STEPY, fokusMidte, lodretLuft } from '@/components/generationerGeometri';
 import { restFra, vejRute, vejTilMig, type Restvej, type Vej, type VejRute, type VejVisning } from '@/data/vejviser';
 import { selectDitTilManglerOffline, selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space, Type } from '@/theme/tokens';
@@ -639,11 +640,9 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
 }
 
 // ── Variant C · Spor (gestus-snap) ───────────────────────────────────────────
-const STEPY = 138; // lodret afstand mellem generationer
 const CARD_W = 150;
-const CARD_H = 104;
 const CARD_GAP = 14; // vandret mellemrum mellem søskende-kort
-const FRAME_NUDGE = 17; // løfter fokus-ramme + badge så det centrerede kort lander i rammen (juster ved skævhed)
+const FRAME_H = 118; // fokusrammens højde; rammen er centreret om fokusMidte
 const FRAME_NUDGE_X = 0.5; // skubber fokus-ramme en anelse mod højre (afbalancerer venstre/højre margin)
 const SPINE_COLOR = 'rgba(34,31,26,0.13)';
 const GAP_V = STEPY - CARD_H; // tomt lodret mellemrum under et (top-justeret) kort = rygrad-segment-højde
@@ -703,7 +702,11 @@ function VariantC({ model, visForfar }: {
   // iOS kan anvende contentOffset, før rækkerne er lagt ud, og klemme startpositionen til et for kort indhold
   // (rammen sad et halvt trin over fokuskortet). Når indholdet har sin endelige højde, rettes positionen.
   const retLodret = () => vRef.current?.scrollTo({ x: 0, y: snapDepth * STEPY, animated: false });
-  const vPad = Math.max(0, size.h / 2 - STEPY / 2);
+  // Fokuskortet står lavere end midten (fokusMidte); kortet er topjusteret i sin række.
+  const luft = lodretLuft(size.h);
+  const vPad = Math.max(0, luft.top);
+  const vBund = Math.max(0, luft.bund);
+  const midte = fokusMidte(size.h);
   const hPad = Math.max(0, size.w / 2 - CARD_W / 2);
   const haptic = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
@@ -756,7 +759,8 @@ function VariantC({ model, visForfar }: {
           </Pressable>
         ) : null}
       </View>
-      <View style={styles.snapContainer} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+      <View style={styles.snapContainer} testID="generationer-gitter"
+        onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
         {/* contentOffset gælder kun, når rullefladen oprettes. Den oprettes derfor først, når højden er målt og
             rækkerne kan tegnes; ellers klemmes startpositionen til toppen (stamfaderen) af et tomt indhold. */}
         {size.h > 0 ? (
@@ -769,9 +773,9 @@ function VariantC({ model, visForfar }: {
           decelerationRate="fast"
           contentOffset={{ x: 0, y: snapDepth * STEPY }}
           onMomentumScrollEnd={(e) => onVEnd(e.nativeEvent.contentOffset.y)}
-          contentContainerStyle={{ paddingBottom: vPad }}
+          contentContainerStyle={{ paddingBottom: vBund }}
         >
-          <View style={{ minHeight: vPad, paddingHorizontal: Space[4] }} />
+          <View style={{ height: vPad, paddingHorizontal: Space[4] }} />
           {rows.map((r) => {
             const isFocusRow = r.d === snapDepth;
             const usikkerKant = (barn: string) =>
@@ -779,7 +783,7 @@ function VariantC({ model, visForfar }: {
             const stiplet = usikkerKant(snapPath[r.d + 1]);
             const roed = redV.has(r.d);
             return (
-              <View key={`${r.d}:${r.sibIds[0]}`} style={{ height: STEPY, justifyContent: 'center' }}>
+              <View key={`${r.d}:${r.sibIds[0]}`} style={{ height: STEPY, justifyContent: 'flex-start' }}>
                 {/* Lodret rygrad-segment i mellemrummet UNDER kortet (kortet er top-justeret),
                     kun mellem kort der har en efterfølger → ingen gennemskin, intet dingl.
                     Rødt når det er på ruten til "mig". */}
@@ -883,16 +887,16 @@ function VariantC({ model, visForfar }: {
         </ScrollView>
         ) : null}
         {/* Center-fokus-ramme */}
-        <View style={styles.snapFrame} pointerEvents="none" />
+        <View testID="generationer-ramme" style={[styles.snapFrame, { top: midte - FRAME_H / 2 }]} pointerEvents="none" />
         {/* Wayfinder-badge på linjen, over fokus-rammen */}
         {meId == null ? (
-          <View style={styles.wayBadge} pointerEvents="none">
+          <View style={[styles.wayBadge, { top: midte - 94 }]} pointerEvents="none">
             <View style={styles.wayPill}>
               <Mono size={8} color={Colors.bordeaux} style={{ letterSpacing: 8 * 0.08, textTransform: 'uppercase' }}>Vælg dig selv i en profil</Mono>
             </View>
           </View>
         ) : way?.status === 'fremme' ? (
-          <View style={styles.wayBadge} pointerEvents="none">
+          <View style={[styles.wayBadge, { top: midte - 94 }]} pointerEvents="none">
             <View style={styles.wayPill}>
               <Mono size={visForfar ? Type.label.fontSize : 9} color={Colors.bordeaux} style={{ letterSpacing: 9 * 0.08 }}>
                 {visForfar ? '★ Din forfar er her' : '★ Du er her'}
@@ -900,19 +904,21 @@ function VariantC({ model, visForfar }: {
             </View>
           </View>
         ) : way?.status === 'vej' ? (
-          <View style={styles.wayBadge} pointerEvents="none">
+          <View style={[styles.wayBadge, { top: midte - 94 }]} pointerEvents="none">
             <View style={styles.wayPill}>
               <Mono size={10} color={Colors.bordeaux}>{`${way.pil} ${way.tekst}`}</Mono>
             </View>
           </View>
         ) : null}
-        {/* Bund-hjælpetekst */}
-        <Mono size={8} color="#bcae93" style={styles.snapHint} pointerEvents="none">
+      </View>
+      {/* Hjælpetekst i eget bånd under rullefladen (højde efter teksten, mindst 24 pt) */}
+      <View style={styles.snapHintBand} pointerEvents="none">
+        <Mono size={8} color="#bcae93" style={styles.snapHint}>
           træk ↕ generationer · ↔ søskende
         </Mono>
         {/* Forklaring på, at Spor er én linje: årbogens stamtavle følger faderens linje, og indgiftede mødres egen slægt
             står kun i data, når de selv er født i slægten (5 af 222 mødre i prod, 8/12). */}
-        <Mono size={8} color="#bcae93" style={[styles.snapHint, { bottom: 26 }]} pointerEvents="none">
+        <Mono size={8} color="#bcae93" style={styles.snapHint}>
           sporet følger faderens linje · moderen står øverst
         </Mono>
       </View>
@@ -1042,15 +1048,16 @@ const styles = StyleSheet.create({
   spineSeg: { position: 'absolute', left: '50%', marginLeft: -0.75, bottom: 0, width: 1.5, height: GAP_V, backgroundColor: SPINE_COLOR },
   routeSeg: { width: 2, marginLeft: -1, backgroundColor: Colors.bordeaux }, // rød rute-tråd-segment
   stipletSegment: { backgroundColor: 'transparent' },
-  wayBadge: { position: 'absolute', left: 0, right: 0, top: '50%', marginTop: -94 - FRAME_NUDGE, alignItems: 'center' },
+  wayBadge: { position: 'absolute', left: 0, right: 0, alignItems: 'center' }, // top sættes fra fokusMidte
   wayPill: { backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(136,26,51,0.30)', borderRadius: 14, paddingVertical: 5, paddingHorizontal: 12, ...Shadow.card },
   snapSpacer: { width: CARD_W, height: CARD_H },
   snapCard: { width: CARD_W, height: CARD_H, backgroundColor: Colors.surfaceRaised, borderWidth: 1.5, borderColor: Border.medium, borderRadius: 15, paddingHorizontal: 14, justifyContent: 'center', ...Shadow.card },
   snapCardMe: { borderColor: Colors.bordeaux, borderWidth: 2 }, // mig-kortet: rød ring
-  // marginTop = -(højde/2) - FRAME_NUDGE; nudge løfter rammen op så det centrerede kort lander inni den.
-  snapFrame: { position: 'absolute', left: '50%', top: '50%', width: 166, height: 118, marginLeft: -83 + FRAME_NUDGE_X, marginTop: -59 - FRAME_NUDGE, borderWidth: 1.5, borderColor: Colors.bordeaux, borderRadius: 18 },
+  // top sættes fra fokusMidte (kortets midte).
+  snapFrame: { position: 'absolute', left: '50%', width: 166, height: FRAME_H, marginLeft: -83 + FRAME_NUDGE_X, borderWidth: 1.5, borderColor: Colors.bordeaux, borderRadius: 18 },
     // Den anden forælder (i praksis moderen) under topbjælken; samme tætte baggrund, så kortene ikke skinner igennem.
   snapAnden: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: NavigationSize.pressTarget, paddingHorizontal: 16,
     backgroundColor: Colors.surfaceGround, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint },
-  snapHint: { position: 'absolute', bottom: 10, left: 0, right: 0, textAlign: 'center', letterSpacing: 8 * 0.08, textTransform: 'uppercase' },
+  snapHintBand: { minHeight: 24, justifyContent: 'center', paddingVertical: 4, backgroundColor: Colors.surfaceGround },
+  snapHint: { textAlign: 'center', letterSpacing: 8 * 0.08, textTransform: 'uppercase' },
 });

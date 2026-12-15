@@ -16,6 +16,7 @@ import type { RawMedia } from '../../data/types';
 import type { PresensGrundlag } from '../../data/presens';
 import { selectDitFokus, useStore } from '../../store/useStore';
 import { vejTilMig } from '../../data/vejviser';
+import { fokusMidte } from '../../components/generationerGeometri';
 
 const mockBogmaerkeliste = jest.fn<Promise<{ data: { person_id: string }[]; error: null }>, []>();
 let mockBrugBogmaerkeliste = false;
@@ -513,7 +514,7 @@ function layout(x: number, y: number, width: number, height: number) {
 }
 
 function sporLayout(view: Awaited<ReturnType<typeof vis>>) {
-  fireEvent(view.getByText('træk ↕ generationer · ↔ søskende'), 'layout', {
+  fireEvent(view.getByTestId('generationer-gitter'), 'layout', {
     nativeEvent: { layout: { x: 0, y: 0, width: 393, height: 480 } },
   });
 }
@@ -546,6 +547,15 @@ test('vejviser-pillen beskriver vejen i stryg, ikke generationer eller slægtled
   sporLayout(view);
   expect(view.getByText('▼ 2 ned til dig')).toBeOnTheScreen();
   expect(view.queryByText(/^[▲▼◂▸] .*(generation|slægtled)/)).toBeNull();
+});
+
+test('fokusrammen står om kortets midte efter reglen, ikke midt i rullefladen', async () => {
+  useStore.setState({ meId: '101', model: stitrae });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
+  sporLayout(view);
+  const ramme = StyleSheet.flatten(view.getByTestId('generationer-ramme').props.style);
+  expect(ramme.top).toBeCloseTo(fokusMidte(480) - (ramme.height as number) / 2);
 });
 
 // Alma har far Carl og mor Frida; Fridas forældre er Gorm og Hanne, og Fridas søster Ida har datteren Kusine.
@@ -1036,7 +1046,7 @@ test('Dit stamtræs små tekster i Spor gengives med mindst 11 px', async () => 
   const view = await vis('/dit-stamtrae');
   fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
   const sporHint = 'træk ↕ generationer · ↔ søskende';
-  fireEvent(view.getByText(sporHint), 'layout', { nativeEvent: { layout: { width: 390, height: 640 } } });
+  fireEvent(view.getByTestId('generationer-gitter'), 'layout', { nativeEvent: { layout: { width: 390, height: 640 } } });
   for (const tekst of ['★ DIG', '★ Du er her', sporHint]) {
     expect(StyleSheet.flatten(view.getByText(tekst).props.style).fontSize).toBeGreaterThanOrEqual(11);
   }
