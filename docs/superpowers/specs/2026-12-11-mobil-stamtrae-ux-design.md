@@ -436,11 +436,12 @@ forældreskift.
   med, mens den vises); dernæst
   færrest omstridte kanter; dernæst længst fælles stykke med den viste sti; dernæst en stabil orden på hele
   id-følgen. Ingen kant via ægteskab: forældre uden fælles ane giver ingen vej.
-- **Første handling er altid den, der kan udføres nu.** Er det et skift, siger pillen »◂ Vælg mor · Ida Lindeborg«
-  (»▸ Vælg far · …«, ved ukendt køn »Vælg forælder«); ligger skiftet højere oppe, går pillen først op:
+- **Første handling er altid den, der kan udføres nu.** Er det et skift, siger pillen »▸ Vælg mor · Ida Lindeborg«
+  (»◂ Vælg far · …«, ved ukendt køn »Vælg forælder«). Pilen peger dertil, hvor forælderen står, som ved søskende
+  (projektejeren 15/12); ligger skiftet højere oppe, går pillen først op:
   »▲ 2 op · vælg mor · 3 op · 1 ned«. Et skift tæller ikke som »til siden«. Vejviseren skifter aldrig selv gren.
   Er der flere sider med samme rolle, nævner pillen og skærmlæserhandlingen den **næste** side med navn og position
-  (»◂ Vælg mor · Else Brun, 3 af 3«), og et skift over flere sider er flere handlinger. `WayStep` får en trin-type
+  (»▸ Vælg mor · Else Brun, 3 af 3«), og et skift over flere sider er flere handlinger. `WayStep` får en trin-type
   for ét sideskift med barn, målforælder og retning, og `ruteTekst` (PR #716) skriver den som »vælg
   mor/far/forælder«.
 - **Pillen genberegnes efter hver handling.** Følges rådet, nås dig uden at gentage en navigationstilstand. En
