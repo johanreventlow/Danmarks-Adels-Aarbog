@@ -16,6 +16,6 @@ export function lodretLuft(h: number): { top: number; bund: number } {
   return { top, bund: h - top - STEPY };
 }
 
-// Vejviserpillens top ligger så højt over fokuskortets midte; noten »forældre ikke registreret« skal slutte over den.
-export const PILLE_OVER_MIDTE = 94;
-export const NOTE_BUND = PILLE_OVER_MIDTE - CARD_H / 2 + 4; // note-bundens afstand til toppen af første række
+// FAR/MOR står så højt over forælderkortets øverste kant; noten »forældre ikke registreret« slutter lige over den.
+export const ETIKET_OVER_KORT = 14;
+export const NOTE_BUND = ETIKET_OVER_KORT + 6; // note-bundens afstand til toppen af første række

@@ -6,7 +6,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef } from 'react';
 import { AccessibilityInfo, Animated, findNodeHandle, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { BtnLabel, Mono, Serif } from '@/components/Typography';
-import { CARD_GAP, CARD_H, CARD_W, HSTEP } from '@/components/generationerGeometri';
+import { CARD_GAP, CARD_H, CARD_W, ETIKET_OVER_KORT, HSTEP } from '@/components/generationerGeometri';
 import { foraeldreSider, sideIndeks, type ForaelderSide } from '@/data/foraeldreSider';
 import { boernIBogensOrden, buildSnapPath, kunAarstal } from '@/data/selectors';
 import type { Model } from '@/data/types';
@@ -321,7 +321,7 @@ const styles = StyleSheet.create({
   kortMedPrikker: { paddingBottom: PRIK + 6 },
   mig: { position: 'absolute', top: 6, right: 9, letterSpacing: 0.8 },
   // Lige over kortets kant, i mellemrummet til rækken ovenover (GAP_V = 34 pt).
-  etiket: { position: 'absolute', top: -14 },
+  etiket: { position: 'absolute', top: -ETIKET_OVER_KORT },
   uenig: { marginTop: 3, letterSpacing: 0.4, textTransform: 'uppercase' },
   titel: { marginTop: 7, fontFamily: Fonts.sansMedium },
   prikker: {

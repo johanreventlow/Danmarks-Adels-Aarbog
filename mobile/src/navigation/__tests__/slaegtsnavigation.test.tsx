@@ -16,7 +16,7 @@ import type { RawMedia } from '../../data/types';
 import type { PresensGrundlag } from '../../data/presens';
 import { selectDitFokus, useStore } from '../../store/useStore';
 import { vejTilMig } from '../../data/vejviser';
-import { CARD_H, PILLE_OVER_MIDTE, fokusMidte } from '../../components/generationerGeometri';
+import { CARD_H, ETIKET_OVER_KORT, fokusMidte } from '../../components/generationerGeometri';
 
 const mockBogmaerkeliste = jest.fn<Promise<{ data: { person_id: string }[]; error: null }>, []>();
 let mockBrugBogmaerkeliste = false;
@@ -1093,8 +1093,10 @@ test.each([
   }
   expect(useStore.getState().snapPath[0]).toBe('else');
   expect(view.getByText(note)).toBeOnTheScreen();
-  // Noten slutter over pillens top (pillen står PILLE_OVER_MIDTE over midten, rækkens top CARD_H/2 over den).
-  expect(StyleSheet.flatten(view.getByText(note).props.style).marginBottom).toBeGreaterThanOrEqual(PILLE_OVER_MIDTE - CARD_H / 2);
+  // Noten står lige over forælderkortets FAR/MOR (ETIKET_OVER_KORT over kortets kant) og ikke højere.
+  const bund = StyleSheet.flatten(view.getByText(note).props.style).marginBottom;
+  expect(bund).toBeGreaterThan(ETIKET_OVER_KORT);
+  expect(bund).toBeLessThanOrEqual(ETIKET_OVER_KORT + 8);
 });
 
 test('vejbeskrivelsen står i båndet under træet, over hjælpeteksten, ikke i gitteret', async () => {
