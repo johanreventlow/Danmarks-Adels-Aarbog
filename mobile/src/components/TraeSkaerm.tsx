@@ -300,6 +300,9 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
 
   if (!fam) return null;
   const { forrige, naeste } = naboSoeskende(soeskendeIds, fokusId);
+  // Far og mor (eller én forælder og bogens »… ikke angivet«) er et par: to lige brede rammer side om side, så et langt
+  // navn deler sig over flere linjer i stedet for at skubbe den anden ramme ned under (#718). Én ramme står centreret.
+  const toRammer = fam.foraeldre.length + (fam.manglendeForaelder ? 1 : 0) >= 2;
   const vaelgSoeskende = (id: string) => {
     const flytVoiceOver = id === soeskendeIds[0] || id === soeskendeIds[soeskendeIds.length - 1];
     soeskendeSkift.current = { id, flytVoiceOver };
@@ -335,10 +338,11 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
           usikkert slægtskab og bogens forbehold, når en forælder ikke er angivet. */}
       {fam && visForaeldre ? (
         <>
-          <View style={styles.foraelderRaekke} onLayout={(e) => setForaeldreY(e.nativeEvent.layout.y)}>
+          <View testID="foraelder-raekke" style={styles.foraelderParRaekke} onLayout={(e) => setForaeldreY(e.nativeEvent.layout.y)}>
             {fam.foraeldre.map((p) => (
-              <Pressable key={p.person.id} style={[styles.parentCard, p.konf ? styles.kortUsikker : null]} onPress={() => setFocus(p.person.id)}>
-                <View>
+              <Pressable key={p.person.id} style={[styles.parentCard, toRammer ? styles.foraelderHalvdel : null, p.konf ? styles.kortUsikker : null]}
+                onPress={() => setFocus(p.person.id)}>
+                <View style={{ flexShrink: 1 }}>
                   <Kicker size={8.5} color={Colors.goldInk} style={{ letterSpacing: 8.5 * 0.12 }}>{p.rolle} ▲</Kicker>
                   <Serif size={19} style={{ marginTop: 1, lineHeight: 20 }}>{p.person.name}</Serif>
                   {p.person.years ? <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 2 }}>{p.person.years}</Mono> : null}
@@ -347,7 +351,7 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
               </Pressable>
             ))}
             {fam.manglendeForaelder ? (
-              <View style={styles.parentMangler}>
+              <View style={[styles.parentMangler, toRammer ? styles.foraelderHalvdel : null]}>
                 <Mono size={10.5} color={Colors.inkMuted}>{fam.manglendeForaelder}</Mono>
               </View>
             ) : null}
@@ -1026,6 +1030,8 @@ const styles = StyleSheet.create({
   connector: { width: 1, backgroundColor: 'rgba(34,31,26,0.22)', alignSelf: 'center', marginVertical: 5 },
   grandPill: { minHeight: NavigationSize.pressTarget, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Colors.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(34,31,26,0.07)', borderRadius: 20, paddingVertical: 7, paddingHorizontal: 14, opacity: 0.78, marginTop: 6 },
   foraelderRaekke: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 },
+  foraelderParRaekke: { flexDirection: 'row', justifyContent: 'center', gap: 10 },
+  foraelderHalvdel: { flex: 1 },
   kortUsikker: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.danger },
   parentMangler: { justifyContent: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: Border.medium, borderRadius: 14, paddingVertical: 11, paddingHorizontal: 14 },
   parentCard: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: Colors.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light, borderRadius: 14, paddingVertical: 11, paddingLeft: 12, paddingRight: 16, ...Shadow.card },

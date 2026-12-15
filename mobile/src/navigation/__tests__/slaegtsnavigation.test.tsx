@@ -7,7 +7,7 @@ import {
 } from '@daa/core';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolve } from 'node:path';
-import { AccessibilityInfo, FlatList, Modal, ScrollView, StyleSheet } from 'react-native';
+import { AccessibilityInfo, FlatList, Modal, ScrollView, StyleSheet, type ViewStyle } from 'react-native';
 import { Line } from 'react-native-svg';
 import { Colors } from '../../theme/tokens';
 import type { Session } from '@supabase/supabase-js';
@@ -765,6 +765,48 @@ test('Familier har en overskrift; Generationer og Slægtled har ingen', async ()
       expect(view.queryByText(tekst)).toBeNull();
     }
   }
+});
+
+// #718: far og mor er et par. Et langt navn må ikke skubbe den anden ramme ned under; begge rammer er lige brede.
+test('Familier: forældrerammerne står side om side og er lige brede, også ved ét langt og ét kort navn', async () => {
+  const langtNavn = 'Carl Christian Ditlev Frederik Papirsen-Eksempelborg til Prøvegaard';
+  const langtTrae = buildModel({
+    ...morData,
+    persons: morData.persons.map((p) => (p.id === '303' ? { ...p, name: langtNavn } : p)),
+  });
+  useStore.setState({ model: langtTrae, focusId: '101', meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: FAMILIE }));
+
+  const raekke = view.getByTestId('foraelder-raekke');
+  const raekkeStil = StyleSheet.flatten(raekke.props.style);
+  expect(raekkeStil.flexDirection).toBe('row');
+  expect(raekkeStil.flexWrap).toBeUndefined();
+  const rammer = raekke.children as unknown as { props: { style: unknown } }[];
+  expect(rammer).toHaveLength(2);
+  expect(within(raekke).getByText(langtNavn)).toBeOnTheScreen();
+  expect(within(raekke).getByText('Frida Moderen')).toBeOnTheScreen();
+  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle).flex).toBe(1);
+});
+
+test('Familier: én forælder og bogens »ikke angivet« er to lige brede rammer; ingen forældre er én centreret ramme', async () => {
+  useStore.setState({ model: stitrae, focusId: '101', meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: FAMILIE }));
+
+  let raekke = view.getByTestId('foraelder-raekke');
+  let rammer = raekke.children as unknown as { props: { style: unknown } }[];
+  expect(rammer).toHaveLength(2);
+  expect(within(raekke).getByText('Mor ikke angivet i bogen')).toBeOnTheScreen();
+  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle).flex).toBe(1);
+
+  act(() => useStore.getState().setFocus('505'));
+  raekke = view.getByTestId('foraelder-raekke');
+  rammer = raekke.children as unknown as { props: { style: unknown } }[];
+  expect(rammer).toHaveLength(1);
+  expect(within(raekke).getByText('Forældre ikke angivet i bogen')).toBeOnTheScreen();
+  expect(StyleSheet.flatten(rammer[0].props.style as ViewStyle).flex).toBeUndefined();
+  expect(StyleSheet.flatten(raekke.props.style).justifyContent).toBe('center');
 });
 
 test('Åbn profil og Centrér er mindst 44 pt', async () => {
