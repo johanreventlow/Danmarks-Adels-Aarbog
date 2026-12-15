@@ -402,9 +402,9 @@ forældreskift.
 - **Sideorden** (total): fædre før mødre før ukendt køn; inden for samme køn den første fødselsfamilies forælder før
   udgavernes, dernæst kendt udgave i udgavernes rækkefølge, dernæst id. Startvalget er `parentId` (som i dag).
   `compareParentOrder` bruges ikke, fordi den kun ordner partnere i én familie og kan give lighed.
-- **Etiket og prikker.** Én prik pr. side. Er der to mulige mødre (eller fædre), står navnet på kortet som altid, og
-  kortet og oplæsningen siger »Udgaverne er uenige« (`UDGAVERNE_ER_UENIGE`) med udgaven, hvis den kendes. Oplæsning
-  af position efter det faktiske antal (»2 af 3«). »Halv« beregnes som i core (`udgaveUenig.test.ts:204`: mulige
+- **Etiket og prikker.** Én prik pr. side. Køn bestemmer kun rollebetegnelsen (FAR/MOR/FORÆLDER). Har kanten
+  udgavemærke (`udgaveUenigByEdge`), siger kortet og oplæsningen »Udgaverne er uenige« (`UDGAVERNE_ER_UENIGE`), med
+  udgaven, hvis den kendes, uanset køn. Oplæsning af position efter det faktiske antal sider (»2 af 3«). »Halv« beregnes som i core (`udgaveUenig.test.ts:204`: mulige
   helsøskende mærkes ikke »halv«), ikke ud fra den viste side alene.
 - **Nul eller én side:** ingen prikker og intet stryg.
 
@@ -425,30 +425,39 @@ forældreskift.
   live/offline-skift) og koldstart starter uden valg.
 
 *Vejviseren og den røde streg*
-- **Én valgt vej** bærer både pillen og stregen: en følge af gyldige forælder-barn-kanter fra fokus til dig, og de
-  handlinger der fører derhen.
+- **Én valgt vej** bærer både pillen og stregen. Slægtsvejen går fra fokus op ad gyldige kanter (`parentsOf`) til én
+  fælles ane og derfra ned ad gyldige kanter til dig; fokus eller dig kan selv være den fælles ane. Ingen vej går
+  ned og op igen (fx via et fælles barn), og hvert trin, også et lodret, følger en gyldig kant. En visningskant kan
+  stadig rulles manuelt, men vejviseren bruger den ikke.
 - **Handlingerne udledes ved at simulere storens egne overgange** (`moveSnapGen`, `moveSnapSib` med `nedBarn`-hale,
   `vaelgForaelder`), ikke ved at regne på kanterne alene. En vej, der ikke kan udføres, er ingen vej. Fælles aner
   omfatter fokus og dig selv (dig kan være den skjulte mor; dig kan ligge i den bevarede hale).
-- **Rangering af udførlige veje:** færrest handlinger (et forældreskift tæller én pr. side, der bladres); dernæst
+- **Rangering af udførlige veje:** færrest handlinger (snaptrin, søskendetrin og nabosider; en visningsside tæller
+  med, mens den vises); dernæst
   færrest omstridte kanter; dernæst længst fælles stykke med den viste sti; dernæst en stabil orden på hele
   id-følgen. Ingen kant via ægteskab: forældre uden fælles ane giver ingen vej.
 - **Første handling er altid den, der kan udføres nu.** Er det et skift, siger pillen »◂ Vælg mor · Ida Lindeborg«
   (»▸ Vælg far · …«, ved ukendt køn »Vælg forælder«); ligger skiftet højere oppe, går pillen først op:
   »▲ 2 op · vælg mor · 3 op · 1 ned«. Et skift tæller ikke som »til siden«. Vejviseren skifter aldrig selv gren.
-  `WayStep` får en trin-type for forældreskift med barn, målforælder og retning (venstre/højre), og `ruteTekst`
-  (PR #716) skriver den som »vælg mor/far/forælder«.
-- **Pillen genberegnes efter hver handling.** Følges rådet, nås dig uden at gentage en navigationstilstand.
+  Er der flere sider med samme rolle, nævner pillen og skærmlæserhandlingen den **næste** side med navn og position
+  (»◂ Vælg mor · Else Brun, 3 af 3«), og et skift over flere sider er flere handlinger. `WayStep` får en trin-type
+  for ét sideskift med barn, målforælder og retning, og `ruteTekst` (PR #716) skriver den som »vælg
+  mor/far/forælder«.
+- **Pillen genberegnes efter hver handling.** Følges rådet, nås dig uden at gentage en navigationstilstand. En
+  allerede fundet, efterprøvet restvej beholdes, så længe den kan udføres fra den aktuelle tilstand; der skiftes kun
+  til en vej med færre resterende handlinger.
 - **Stregen** tegnes på den synlige del af vejen frem til første kant, der ikke vises. Dér markeres fortsættelsen:
   kræver vejen et skift ved forælderrækken over fokus, drejer stregen mod den skjulte side med mærket »MOR ›«
-  (Mor-3), og faderen får ingen rød streg. Ligger skiftet højere oppe eller kræver flere skift, markeres det første
-  sted på den række, hvor det sker. Stiplingen for usikre kanter bevares på hele vejen.
+  (Mor-3), og den fravalgte kant får ingen rød streg. Ligger skiftet højere oppe, tegnes de synlige, gyldige kanter
+  frem til skiftet (fx op til den viste far), og fortsættelsen markeres på den række, hvor skiftet sker. Stiplingen for usikre kanter bevares på hele vejen.
 - **Tre tilstande** holdes adskilt: ingen identitet (»Vælg dig selv i en profil«), ingen påvist vej (vejviser skjult)
   og målet nået (»★ Du er her« / »★ Din forfar er her«).
-- **Ydelse:** én delt ruteberegning for pille og streg; søgningen har en fast grænse for arbejdet og værn mod
+- **Ydelse:** én delt ruteberegning for pille og streg; søgningen har en fast grænse for arbejdet (antal besøgte
+  tilstande) og værn mod
   cyklusser og gentagne personer på vejen; anedata genbruges på tværs af en ren biografiopdatering (`withBios`
   udskifter `model` uden at ændre kanterne, `useStore.ts:59-65`). Core's søgning (`relationship.ts:31`) gemmer kun
-  én forgænger pr. ane og kan ikke bruges uændret ved anetab.
+  én forgænger pr. ane og kan ikke bruges uændret ved anetab. Er grænsen nået uden en efterprøvet vej, skjules
+  pillen og stregen (som »ingen påvist vej«); en efterprøvet restvej beholdes efter reglen ovenfor.
 
 *Gestus og layout*
 - **Teknisk retning:** rækken over fokus er en vandret `ScrollView` med `pagingEnabled` og én side pr. mulig
@@ -867,22 +876,29 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
      fokusplaceringens formel ved 360, 414, 492 og 820 pt; A → søskendeskift til halvsøster under mor → Familie →
      Generationer viser stadig mor; »Vis i stamtræ« fra en profil nulstiller valgene, også i et inaktivt træ og for
      samme person; skift mellem de to træer bevarer hvert træs valg; visningskant (barn i to familier) med defineret
-     side; to mødre (sideorden, »2 af 3«, ingen falsk »halv«); et sent scroll-event fra en gammel sti ignoreres.
+     side, og B → eneste gyldige forælder; to mødre (sideorden, »2 af 3«, ingen falsk »halv«); udgaveuenighed ved
+     blandet eller ukendt køn; et sent scroll-event fra en gammel sti ignoreres. Jest kontrollerer id'er,
+     offsetmål, rutekanter og afvisning af sene events; den faktiske visning prøves på telefonen.
    - **Jest, vejviser:** følg pillens råd via de samme store-handlinger, som brugergrænsefladen bruger, indtil
      `meId` nås, med ny beregning efter hver handling og uden at gentage en navigationstilstand. Scenarier: mor →
      mormor, kusine via mor, skift højere oppe (»▲ 2 op · vælg mor«), to skift på vejen, dig er den skjulte mor, dig
      ligger i den bevarede hale, halvsøskende, anetab med to lige veje, anetab hvor faderens vej er lang og et skift
-     kort (færrest handlinger vinder), omstridt mor, forældre uden fælles ane (ingen vej). Hver rød streg svarer til
-     en synlig, gyldig kant, og faderen får aldrig rød streg, mens pillen beder om Mor. Et tæt syntetisk anetab holder
-     sig inden for arbejdsgrænsen.
+     kort (færrest handlinger vinder), omstridt mor, forældre uden fælles ane og et fælles barn (ingen vej),
+     visningskant til et mål der også nås gyldigt (pillen beder om det gyldige skift), Far → Ida → Else (to
+     sideskift), budget udtømt før og under navigation (pille skjult, henholdsvis restvej beholdt). Hver rød streg
+     svarer til en synlig, gyldig kant; ved et skift lige over fokus får den fravalgte forælder ingen rød streg. Et
+     tæt syntetisk anetab holder sig inden for arbejdsgrænsen.
    - Eksisterende tests for bogorden, nedstigningsbarn og faldlinje er grønne; `npx tsc --noEmit` og hele
      mobil-jobbet køres lokalt.
    - **Telefontest (iOS og Android, Release):** hurtig lodret rulning startet på forælderkortet, diagonalt træk, kort
-     træk uden momentum, langsomt sideskift, afbrudt træk, søskende-stryg lige efter et snap; hver bevægelse har ét
-     udfald og samme slutperson ved gentagelse. Far → Mor → Far: det centrerede kort, søgefeltet og profilen er samme
+     træk uden momentum, langsomt sideskift, afbrudt træk, søskende-stryg lige efter et snap. Forventet: nul
+     sideskift ved lodret, diagonalt-lodret eller afbrudt træk; præcis ét ved et gennemført sideskift; samme
+     slutperson ved gentagelse. Far → Mor → Far: det centrerede kort, søgefeltet og profilen er samme
      person. Forælderen falmer uden at blinke ved lodret rul. Fokusplaceringen på den mindste understøttede iPhone
-     og en Android, uden overlap med bundteksten. Hurtig rulning sammenlignet med udgaven før på samme telefon.
-     VoiceOver og TalkBack med stor tekst og »Reducer bevægelse«: fokus lander på det nye forælderkort.
+     og en Android, uden overlap med bundteksten. Hurtig rulning gennem mindst 20 generationer på samme telefon som
+     udgaven før: ingen sprunget eller hængende snap og ingen synlig forsinkelse af pillen. VoiceOver og TalkBack
+     med stor tekst og »Reducer bevægelse«: fokus lander på det nye forælderkort, der læser navn, position og
+     eventuelt forbehold, også ved to mødre.
 3. **Slægtled** *(rev. 3)*. Kolonnerne beholdes, og alt under »Projektejerens valg 12/12« i afsnittet Slægtled
    leveres: hele navne, årbogens tælling, linjebåndet, ingen overskrift, 44 pt-knapper og den nye oplæsning i
    bundlinjen.
