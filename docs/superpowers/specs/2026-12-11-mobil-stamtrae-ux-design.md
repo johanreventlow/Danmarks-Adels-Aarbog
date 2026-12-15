@@ -868,7 +868,7 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
    (PR #705).
 
    **2b. Far/Mor over fokus** *(rev. 6, #715)*. Alt under »Far/Mor over fokus« i afsnittet Generationer, i begge
-   træer. Forudsætter PR #716. Gren `feat/mobil-generationer-mor`.
+   træer. Forudsætter PR #716. Gren `feat/mobil-generationer-mor`. Bygget, PR #717 (15/12); telefontest afventer.
 
    *Færdig:*
    - **Jest:** forældreskift bevarer fokus og vejen nedad og udskifter kolonnen over; stier af samme og forskellig
