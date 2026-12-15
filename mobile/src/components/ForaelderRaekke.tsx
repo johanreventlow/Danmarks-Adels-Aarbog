@@ -4,7 +4,7 @@
 import { traeTitel, UDGAVERNE_ER_UENIGE } from '@daa/core';
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef } from 'react';
-import { AccessibilityInfo, findNodeHandle, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Animated, findNodeHandle, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { BtnLabel, Mono, Serif } from '@/components/Typography';
 import { CARD_GAP, CARD_H, CARD_W, HSTEP } from '@/components/generationerGeometri';
 import { foraeldreSider, sideIndeks, type ForaelderSide } from '@/data/foraeldreSider';
@@ -15,7 +15,9 @@ import { Border, Colors, Fonts, Shadow, Type } from '@/theme/tokens';
 
 // Forælderkortet i ro (Mor-6). Kortets gennemsigtighed sættes kun herfra, så falmningen har ét sted at styre.
 export const FORAELDER_HVILE = 0.45;
+const FORAELDER_FREM = 0.75; // under et bekræftet vandret træk og mens vejviseren peger på rækken
 const SOESKENDE_OPACITET = 0.45;
+const AnimeretKort = Animated.createAnimatedComponent(Pressable);
 const PAA_SIDEN = 2; // pt: et slut-offset så tæt på en side regnes som landet på den
 const ROLLE: Record<ForaelderSide['rolle'], string> = { far: 'Far', mor: 'Mor', forælder: 'Forælder' };
 
@@ -46,6 +48,61 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
     ventFokus.current = null;
     slipSkift.current = null;
   }
+
+  // Forælderkortets gennemsigtighed: frem under stryget, tilbage 1000 ms efter slip. Reduceret bevægelse: ingen overgang.
+  const opacitet = useRef(new Animated.Value(maalForaelder ? FORAELDER_FREM : FORAELDER_HVILE)).current;
+  const maalNu = useRef(maalForaelder);
+  maalNu.current = maalForaelder;
+  const reduceretBevaegelse = useRef(false);
+  const falmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const traekFrem = useRef(false); // et vandret træk er begyndt og ikke sluppet endnu
+  const slipTaelt = useRef(false);
+  const ryd = () => { if (falmTimer.current) clearTimeout(falmTimer.current); falmTimer.current = null; };
+  const tilOpacitet = (til: number, varighed: number) => {
+    opacitet.stopAnimation();
+    if (reduceretBevaegelse.current) opacitet.setValue(til);
+    else Animated.timing(opacitet, { toValue: til, duration: varighed, useNativeDriver: true }).start();
+  };
+  const planlaegFalm = () => {
+    ryd();
+    falmTimer.current = setTimeout(() => { falmTimer.current = null; tilOpacitet(FORAELDER_HVILE, 300); }, 1000);
+  };
+  const traekBegynd = () => {
+    ryd();
+    traekFrem.current = true;
+    slipTaelt.current = false;
+    tilOpacitet(FORAELDER_FREM, 150);
+  };
+  const traekSlip = () => {
+    if (slipTaelt.current) return;
+    slipTaelt.current = true;
+    traekFrem.current = false;
+    if (!maalNu.current) planlaegFalm();
+  };
+  useEffect(() => {
+    let aktiv = true;
+    AccessibilityInfo.isReduceMotionEnabled?.()?.then((r) => { if (aktiv) reduceretBevaegelse.current = !!r; }).catch(() => {});
+    return () => { aktiv = false; ryd(); opacitet.stopAnimation(); };
+  }, []);
+  // Vejviserens målforælder holder kortet fremme uden timer; slipper den, falmer kortet 1000 ms efter.
+  const harMaal = !!maalForaelder;
+  const sidsteMaal = useRef(harMaal);
+  useEffect(() => {
+    if (harMaal) { ryd(); tilOpacitet(FORAELDER_FREM, 150); }
+    else if (sidsteMaal.current && !traekFrem.current) planlaegFalm();
+    sidsteMaal.current = harMaal;
+  }, [harMaal]);
+  // Et nyt barn stopper en løbende falmning og går tilbage til hvilen (eller holdet fra vejviseren).
+  const falmBarn = useRef(barn);
+  useEffect(() => {
+    if (falmBarn.current === barn) return;
+    falmBarn.current = barn;
+    ryd();
+    traekFrem.current = false;
+    slipTaelt.current = false;
+    opacitet.stopAnimation();
+    opacitet.setValue(maalNu.current ? FORAELDER_FREM : FORAELDER_HVILE);
+  }, [barn]);
 
   const sider = useMemo((): Side[] => {
     const liste = foraeldreSider(model, barn, vist);
@@ -133,8 +190,9 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
         showsHorizontalScrollIndicator={false}
         scrollEnabled={flere}
         contentOffset={startOffset}
-        onScrollBeginDrag={() => { traekAabent.current = true; onTraekStatus('vandret'); }}
+        onScrollBeginDrag={() => { traekAabent.current = true; traekBegynd(); onTraekStatus('vandret'); }}
         onScrollEndDrag={(e) => {
+          traekSlip();
           onTraekStatus('slip');
           // Kun iOS kender målet ved slip; Android afgøres ved momentum-slut.
           const maal = e.nativeEvent.targetContentOffset;
@@ -175,7 +233,7 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
                   );
                 }
                 return (
-                  <Pressable key={id} ref={(el) => { kortRefs.current[id] = el; }}
+                  <AnimeretKort key={id} ref={(el) => { kortRefs.current[id] = el as View | null; }}
                     accessibilityRole="button" accessibilityLabel={kortTekst(model, sider, si)}
                     accessibilityActions={erVist ? handlinger : undefined}
                     onAccessibilityAction={(e) => {
@@ -184,12 +242,12 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
                     }}
                     onLayout={() => kortLagtUd(id)}
                     onPress={() => router.push(`/person/${id}`)}
-                    style={[styles.kort, mig && styles.kortMig, flere && styles.kortMedPrikker, { left: x, opacity: FORAELDER_HVILE }]}>
+                    style={[styles.kort, mig && styles.kortMig, flere && styles.kortMedPrikker, { left: x, opacity: opacitet }]}>
                     <Mono size={8} color={Colors.goldInk} style={styles.etiket}>{side.rolle.toUpperCase()}</Mono>
                     {navn}
                     {side.uenig ? <Mono size={8} color={Colors.danger} style={styles.uenig}>{UDGAVERNE_ER_UENIGE}</Mono> : null}
                     {side.uenig && side.udgave ? <Mono size={8} color={Colors.danger}>{side.udgave}</Mono> : null}
-                  </Pressable>
+                  </AnimeretKort>
                 );
               })}
             </View>

@@ -6,7 +6,7 @@ jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 import { buildModel, type Db } from '@daa/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { useRef } from 'react';
-import { AccessibilityInfo, ScrollView, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Animated, ScrollView, StyleSheet } from 'react-native';
 import { ForaelderRaekke } from '../ForaelderRaekke';
 import { boernIBogensOrden, buildSnapPath } from '../../data/selectors';
 import type { AppPerson, Model } from '../../data/types';
@@ -318,4 +318,130 @@ test('forælderrækken bevarer sin instans over et skift', async () => {
   begynd();
   momentum(B);
   expect(sider().instance).toBe(foer);
+});
+
+describe('forælderen falmer', () => {
+  const kortOpacitet = () => {
+    const kort = screen.getByRole('button', { name: /^Far, Karl Holm/ });
+    return StyleSheet.flatten(kort.props.style).opacity;
+  };
+  const gaa = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
+  const timingKald = (spy: jest.SpyInstance) => spy.mock.calls.map((c) => [c[1].toValue, c[1].duration]);
+  let timing: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    timing = jest.spyOn(Animated, 'timing');
+  });
+  afterEach(() => jest.useRealTimers());
+
+  test('i ro 0.45 og ingen animation', async () => {
+    start(byg());
+    await render(<Ramme />);
+    expect(kortOpacitet()).toBe(0.45);
+    expect(timing).not.toHaveBeenCalled();
+  });
+
+  test('vandret træk → 0.75 over 150 ms', async () => {
+    start(byg());
+    await render(<Ramme />);
+    act(() => begynd());
+    expect(timingKald(timing)).toEqual([[0.75, 150]]);
+  });
+
+  test('slip: ingen ændring før 1000 ms, derefter 0.45 over 300 ms', async () => {
+    start(byg());
+    await render(<Ramme />);
+    act(() => begynd());
+    timing.mockClear();
+    act(() => slip(0));
+    gaa(999);
+    expect(timing).not.toHaveBeenCalled();
+    gaa(1);
+    expect(timingKald(timing)).toEqual([[0.45, 300]]);
+  });
+
+  test('nyt vandret træk ved 500 ms rydder timeren', async () => {
+    start(byg());
+    await render(<Ramme />);
+    act(() => begynd());
+    act(() => slip(0));
+    gaa(500);
+    timing.mockClear();
+    act(() => begynd());
+    expect(timingKald(timing)).toEqual([[0.75, 150]]);
+    timing.mockClear();
+    gaa(2000);
+    expect(timing).not.toHaveBeenCalled();
+  });
+
+  test('dobbelt slip giver én timer', async () => {
+    start(byg());
+    await render(<Ramme />);
+    act(() => begynd());
+    act(() => slip(0));
+    gaa(600);
+    act(() => slip(0));
+    timing.mockClear();
+    gaa(400);
+    expect(timingKald(timing)).toEqual([[0.45, 300]]);
+    gaa(5000);
+    expect(timing).toHaveBeenCalledTimes(1);
+  });
+
+  test('målforælder holder 0.75 uden timer', async () => {
+    start(byg());
+    await render(<Ramme maal="else" />);
+    expect(kortOpacitet()).toBe(0.75);
+    act(() => begynd());
+    act(() => slip(0));
+    timing.mockClear();
+    gaa(3000);
+    expect(timing).not.toHaveBeenCalled();
+    expect(kortOpacitet()).toBe(0.75);
+  });
+
+  test('reduceret bevægelse: værdien sættes uden timing', async () => {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    start(byg());
+    await render(<Ramme />);
+    await act(async () => { await Promise.resolve(); });
+    act(() => begynd());
+    expect(kortOpacitet()).toBe(0.75);
+    act(() => slip(0));
+    gaa(1000);
+    expect(kortOpacitet()).toBe(0.45);
+    expect(timing).not.toHaveBeenCalled();
+  });
+
+  test('lodret træk (intet vandret) animerer ikke', async () => {
+    start(byg());
+    await render(<Ramme />);
+    gaa(3000);
+    expect(timing).not.toHaveBeenCalled();
+    expect(kortOpacitet()).toBe(0.45);
+  });
+
+  test('unmount rydder timeren', async () => {
+    start(byg());
+    const { unmount } = await render(<Ramme />);
+    act(() => begynd());
+    act(() => slip(0));
+    timing.mockClear();
+    unmount();
+    gaa(2000);
+    expect(timing).not.toHaveBeenCalled();
+  });
+
+  test('prikkerne ligger uden for det animerede kort og dæmpes aldrig', async () => {
+    start(byg());
+    await render(<Ramme />);
+    act(() => begynd());
+    let n: { props: { style?: unknown }; parent: unknown } | null = screen.getByTestId('foraelder-prik-aktiv');
+    while (n) {
+      const o = (StyleSheet.flatten(n.props.style as object) as { opacity?: number } | undefined)?.opacity;
+      expect(o === undefined || o === 1).toBe(true);
+      n = n.parent as typeof n;
+    }
+  });
 });
