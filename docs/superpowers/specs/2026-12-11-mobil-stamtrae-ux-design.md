@@ -291,8 +291,10 @@ vejviser. Trin 2 (PR #705) lagde kun dette ovenpå:
   (`kunAarstal`).
 - **Stiplet streg ved usikre forbindelser** (formodet, omstridt), også på den røde rute til dig. Rutens farve
   erstatter aldrig forbeholdet.
-- **Vejviser-pillen siger »generationer«** (»▲ 14 generationer · 3 til siden«), så den ikke forveksles med bogens
-  slægtledstal.
+- **Vejviser-pillen beskriver stryg-vejen** (»▲ 1 op · 1 til siden · 1 ned«; ét lodret løb: »▼ 9 ned til dig«).
+  Hvert tal er antal stryg i rækkefølge, venstre og højre hedder begge »til siden«. Afløser »generationer« (rev. 3),
+  som var forkert, fordi tallet gik både op og ned; »slægtled« forveksles med bogens slægtledstal. Slægtskabet via den
+  fælles ane vises af den røde streg (projektejeren 15/12, #715).
 
 **Bevares fra i dag:**
 - vejviser og rød rute mod dig med ★ DIG-mærket,
@@ -674,7 +676,7 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
    bundlinjen og kommer hjem via søgefeltet. Fra kan kun skiftes i Slægtskab. Tilbage fra en profil lander i samme
    visning.
 2. **Generationer** *(rev. 3)*. Den eksisterende visning med små tilføjelser: ingen overskrift eller bjælke over
-   Mor, kun årstal, stiplede usikre kanter og »generationer« i vejviser-pillen. Bygget og prøvet på telefonen
+   Mor, kun årstal, stiplede usikre kanter og »generationer« i vejviser-pillen (afløst 15/12 af stryg-vejen, se Generationer). Bygget og prøvet på telefonen
    (PR #705).
 3. **Slægtled** *(rev. 3)*. Kolonnerne beholdes, og alt under »Projektejerens valg 12/12« i afsnittet Slægtled
    leveres: hele navne, årbogens tælling, linjebåndet, ingen overskrift, 44 pt-knapper og den nye oplæsning i
