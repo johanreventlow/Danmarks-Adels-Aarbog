@@ -172,8 +172,10 @@ function traeMedStart(model: Model, focusId: string, rootId: string): TraeTilsta
 // __DEV__-diagnose (#715): antal børn med visningskant. Kan ikke tælles i databasen (family_member_en_foedselsfamilie
 // tillader én barn-række pr. person); ekstra kanter opstår først i klientens collapseSameAs.
 function logVisningskanter(model: Model) {
-  if (typeof __DEV__ === 'undefined' || !__DEV__ || process.env.JEST_WORKER_ID !== undefined && !(globalThis as { __LOG_VISNINGSKANTER__?: boolean }).__LOG_VISNINGSKANTER__) return;
-  console.log(`[useStore] ${taelVisningskanter(model)} børn med visningskant i modellen`);
+  if (typeof __DEV__ === 'undefined' || !__DEV__ || (process.env.JEST_WORKER_ID !== undefined && !(globalThis as { __LOG_VISNINGSKANTER__?: boolean }).__LOG_VISNINGSKANTER__)) return;
+  try {
+    console.log(`[useStore] ${taelVisningskanter(model)} børn med visningskant i modellen`);
+  } catch { /* kun diagnose: må aldrig vælte indlæsningen */ }
 }
 
 function startTraeer(s: State, model: Model, rootId: string, lager: FokusLager, meId: string | null) {

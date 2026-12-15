@@ -16,7 +16,7 @@ import type { RawMedia } from '../../data/types';
 import type { PresensGrundlag } from '../../data/presens';
 import { selectDitFokus, useStore } from '../../store/useStore';
 import { vejTilMig } from '../../data/vejviser';
-import { fokusMidte } from '../../components/generationerGeometri';
+import { CARD_H, PILLE_OVER_MIDTE, fokusMidte } from '../../components/generationerGeometri';
 
 const mockBogmaerkeliste = jest.fn<Promise<{ data: { person_id: string }[]; error: null }>, []>();
 let mockBrugBogmaerkeliste = false;
@@ -1093,6 +1093,8 @@ test.each([
   }
   expect(useStore.getState().snapPath[0]).toBe('else');
   expect(view.getByText(note)).toBeOnTheScreen();
+  // Noten slutter over pillens top (pillen står PILLE_OVER_MIDTE over midten, rækkens top CARD_H/2 over den).
+  expect(StyleSheet.flatten(view.getByText(note).props.style).marginBottom).toBeGreaterThanOrEqual(PILLE_OVER_MIDTE - CARD_H / 2);
 });
 
 test('bjælken og forklaringen er væk; hjælpeteksten nævner far og mor', async () => {

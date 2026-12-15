@@ -27,7 +27,7 @@ import { hjemForslag, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
 import { boernIBogensOrden, childrenOf, kunAarstal, parentsOf } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
-import { CARD_GAP, CARD_H, CARD_W, HSTEP, STEPY, fokusMidte, lodretLuft } from '@/components/generationerGeometri';
+import { CARD_GAP, CARD_H, CARD_W, HSTEP, NOTE_BUND, PILLE_OVER_MIDTE, STEPY, fokusMidte, lodretLuft } from '@/components/generationerGeometri';
 import { ForaelderRaekke } from '@/components/ForaelderRaekke';
 import { restFra, vejRute, vejTilMig, type Restvej, type Vej, type VejRute, type VejVisning } from '@/data/vejviser';
 import { selectDitTilManglerOffline, selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
@@ -645,7 +645,7 @@ const FRAME_H = 118; // fokusrammens højde; rammen er centreret om fokusMidte
 const FRAME_NUDGE_X = 0.5; // skubber fokus-ramme en anelse mod højre (afbalancerer venstre/højre margin)
 const SPINE_COLOR = 'rgba(34,31,26,0.13)';
 const GAP_V = STEPY - CARD_H; // tomt lodret mellemrum under et (top-justeret) kort = rygrad-segment-højde
-const ingenTraekStatus = () => {}; // forælderkortets falmning kobles på her
+const ingenTraekStatus = () => {}; // falmningen sker i ForaelderRaekke selv; skærmen lytter ikke på trækstatus (testene gør)
 
 function VariantC({ model, visForfar }: {
   model: Model;
@@ -705,7 +705,7 @@ function VariantC({ model, visForfar }: {
 
   // Native nested snap-scroll: lodret ScrollView = generationer (snap pr. STEPY), hver række =
   // horisontal ScrollView med søskende (snap pr. HSTEP). Centrering bages ind i padding, så
-  // contentOffset = indeks*pitch lander kortet i midten. onMomentumScrollEnd → opdater store.
+  // contentOffset = indeks*pitch lander kortet i fokusMidte. onMomentumScrollEnd → opdater store.
   const [size, setSize] = useState({ w: 0, h: 0 });
   const hRefs = useRef<Record<number, ScrollView | null>>({});
   const vRef = useRef<ScrollView | null>(null);
@@ -916,17 +916,17 @@ function VariantC({ model, visForfar }: {
           })}
         </ScrollView>
         ) : null}
-        {/* Center-fokus-ramme */}
+        {/* Fokusramme om fokuskortet */}
         <View testID="generationer-ramme" style={[styles.snapFrame, { top: midte - FRAME_H / 2 }]} pointerEvents="none" />
         {/* Wayfinder-badge på linjen, over fokus-rammen */}
         {meId == null ? (
-          <View style={[styles.wayBadge, { top: midte - 94 }]} pointerEvents="none">
+          <View style={[styles.wayBadge, { top: midte - PILLE_OVER_MIDTE }]} pointerEvents="none">
             <View style={styles.wayPill}>
               <Mono size={8} color={Colors.bordeaux} style={{ letterSpacing: 8 * 0.08, textTransform: 'uppercase' }}>Vælg dig selv i en profil</Mono>
             </View>
           </View>
         ) : way?.status === 'fremme' ? (
-          <View style={[styles.wayBadge, { top: midte - 94 }]} pointerEvents="none">
+          <View style={[styles.wayBadge, { top: midte - PILLE_OVER_MIDTE }]} pointerEvents="none">
             <View style={styles.wayPill}>
               <Mono size={visForfar ? Type.label.fontSize : 9} color={Colors.bordeaux} style={{ letterSpacing: 9 * 0.08 }}>
                 {visForfar ? '★ Din forfar er her' : '★ Du er her'}
@@ -934,7 +934,7 @@ function VariantC({ model, visForfar }: {
             </View>
           </View>
         ) : way?.status === 'vej' ? (
-          <View style={[styles.wayBadge, { top: midte - 94 }]} pointerEvents="none">
+          <View style={[styles.wayBadge, { top: midte - PILLE_OVER_MIDTE }]} pointerEvents="none">
             <View style={styles.wayPill}>
               <Mono size={10} color={Colors.bordeaux}>{`${way.pil} ${way.tekst}`}</Mono>
             </View>
@@ -1081,7 +1081,7 @@ const styles = StyleSheet.create({
   // top sættes fra fokusMidte (kortets midte).
   snapFrame: { position: 'absolute', left: '50%', width: 166, height: FRAME_H, marginLeft: -83 + FRAME_NUDGE_X, borderWidth: 1.5, borderColor: Colors.bordeaux, borderRadius: 18 },
   snapTopLuft: { paddingHorizontal: Space[4], justifyContent: 'flex-end', alignItems: 'center' },
-  snapNote: { marginBottom: 12, textAlign: 'center', letterSpacing: 9 * 0.04 },
+  snapNote: { marginBottom: NOTE_BUND, textAlign: 'center', letterSpacing: 9 * 0.04 },
   snapHalv: { marginTop: 3, letterSpacing: 0.8 },
   snapHintBand: { minHeight: 24, justifyContent: 'center', paddingVertical: 4, backgroundColor: Colors.surfaceGround },
   snapHint: { textAlign: 'center', letterSpacing: 8 * 0.08, textTransform: 'uppercase' },
