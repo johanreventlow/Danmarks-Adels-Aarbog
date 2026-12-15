@@ -962,10 +962,43 @@ test('Fokus viser begge forældre og bedsteforældre på begge sider', async () 
   expect(view.getByText('Far ▲')).toBeOnTheScreen();
   expect(view.getByText('Mor ▲')).toBeOnTheScreen();
   expect(view.getByText('Frida Moderen')).toBeOnTheScreen();
-  expect(view.getByText('Farfar: Ditmer Stiborg')).toBeOnTheScreen();
-  expect(view.getByText('Morfar: Gorm Morfarsen')).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Farfar: Ditmer Stiborg' })).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Morfar: Gorm Morfarsen' })).toBeOnTheScreen();
   fireEvent.press(view.getByText('Frida Moderen'));
   expect(selectDitFokus(useStore.getState())).toBe('606');
+});
+
+// #718: bedsteforældrene står i en kolonne over den forælder, de hører til; rollen står kun i VoiceOver-etiketten.
+test('Familier: bedsteforældre står over deres egen forælder under overskriften Bedsteforældre', async () => {
+  useStore.setState({ model: morTrae, focusId: '101', meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: FAMILIE }));
+
+  expect(view.getByText('Bedsteforældre')).toBeOnTheScreen();
+  expect(view.queryByText('Aner')).toBeNull();
+  const kolonner = view.getByTestId('bedste-raekke').children as unknown as Parameters<typeof within>[0][];
+  expect(kolonner).toHaveLength(2);
+  expect(within(kolonner[0]).getByRole('button', { name: 'Farfar: Ditmer Stiborg' })).toBeOnTheScreen();
+  expect(within(kolonner[0]).getByText('Ditmer Stiborg')).toBeOnTheScreen();
+  expect(within(kolonner[1]).getByRole('button', { name: 'Morfar: Gorm Morfarsen' })).toBeOnTheScreen();
+  expect(view.queryByText(/^Farfar:|^Morfar:/)).toBeNull();
+  for (const kolonne of kolonner) expect(StyleSheet.flatten((kolonne as unknown as { props: { style: ViewStyle } }).props.style).flex).toBe(1);
+});
+
+test('Familier: morsiden står tom over bogens »ikke angivet«, og uden bedsteforældre hedder overskriften Aner', async () => {
+  useStore.setState({ model: stitrae, focusId: '101', meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: FAMILIE }));
+
+  const kolonner = view.getByTestId('bedste-raekke').children as unknown as Parameters<typeof within>[0][];
+  expect(kolonner).toHaveLength(2);
+  expect(within(kolonner[0]).getByRole('button', { name: 'Farfar: Ditmer Stiborg' })).toBeOnTheScreen();
+  expect(within(kolonner[1]).queryAllByRole('button')).toHaveLength(0);
+
+  act(() => useStore.getState().setFocus('505'));
+  expect(view.getByText('Aner')).toBeOnTheScreen();
+  expect(view.queryByText('Bedsteforældre')).toBeNull();
+  expect(view.queryByTestId('bedste-raekke')).toBeNull();
 });
 
 test('Fokus siger det, når bogen ikke angiver moderen', async () => {

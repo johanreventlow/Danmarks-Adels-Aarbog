@@ -253,6 +253,7 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
   const setFocus = useStore((s) => s.setFocus);
   const fam = useMemo(() => byggFokusRaekker(model, fokusId), [model, fokusId]);
   const bedste = useMemo(() => (fam ? bedsteforaeldre(model, fam.foraeldre) : []), [model, fam]);
+  const harBedste = bedste.some((kolonne) => kolonne.length > 0);
   // VariantA får en ny nøgle ved fokusskift, så målene altid kommer fra den nye persons layout.
   const yderRef = useRef<ScrollView>(null);
   const raekkeRef = useRef<ScrollView>(null);
@@ -318,21 +319,26 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
         minHeight: Math.ceil(viewportH + (rulY ?? 0)),
       }}>
       <Visningsoverskrift>Familier</Visningsoverskrift>
-      <CenterKicker text="Aner" style={{ marginTop: 6, marginBottom: 2 }} />
-      {/* Bedsteforældre: én pille pr. kendt forælder til hver forælder (farfar/farmor, morfar/mormor). Mødre er oftest
-          indgiftede, og deres forældre står sjældent i stamtavlen — så morsiden er i praksis tom. */}
-      {bedste.length ? (
-        <>
-          <View style={styles.foraelderRaekke}>
-            {bedste.map((b) => (
-              <Pressable key={b.person.id} accessibilityRole="button" style={styles.grandPill} onPress={() => setFocus(b.person.id)}>
-                <Mono size={13} color={Colors.inkMuted}>▲</Mono>
-                <Serif size={15} color="#5a5246">{b.rolle}: {b.person.name}</Serif>
-              </Pressable>
-            ))}
-          </View>
-          <Connector height={14} />
-        </>
+      <CenterKicker text={harBedste ? 'Bedsteforældre' : 'Aner'} style={{ marginTop: 6, marginBottom: 2 }} />
+      {/* Bedsteforældre: én kolonne pr. forælder, lige så bred som forælderens ramme nedenunder, så pladsen viser siden
+          (#718). Rollen (farfar/farmor, morfar/mormor) står kun i VoiceOver-etiketten. Mødre er oftest indgiftede, og
+          deres forældre står sjældent i stamtavlen — så morsidens kolonne er i praksis tom. */}
+      {harBedste && fam ? (
+        <View testID="bedste-raekke" style={[styles.foraelderParRaekke, { marginTop: 6 }]}>
+          {[...bedste, ...(fam.manglendeForaelder ? [[]] : [])].map((kolonne, i) => (
+            <View key={fam.foraeldre[i]?.person.id ?? 'mangler'} style={[styles.bedsteKolonne, toRammer ? styles.foraelderHalvdel : null]}>
+              {kolonne.map((b) => (
+                <Pressable key={b.person.id} accessibilityRole="button" accessibilityLabel={`${b.rolle}: ${b.person.name}`}
+                  style={styles.bedsteKort} onPress={() => setFocus(b.person.id)}>
+                  <Mono size={13} color={Colors.inkMuted}>▲</Mono>
+                  <Serif size={15} color="#5a5246" style={{ flexShrink: 1, lineHeight: 18 }}>{b.person.name}</Serif>
+                </Pressable>
+              ))}
+              {/* Stregen vokser, så den også når forælderen, når nabokolonnen er højere. */}
+              {kolonne.length ? <Connector height={14} style={{ flexGrow: 1 }} /> : null}
+            </View>
+          ))}
+        </View>
       ) : null}
       {/* Forældre fra @daa/core's byggFokusRaekker — begge forældre som på web's fokus-stamtræ, med stiplet kant ved
           usikkert slægtskab og bogens forbehold, når en forælder ikke er angivet. */}
@@ -978,17 +984,16 @@ function Connector({ height, style }: { height: number; style?: object }) {
   return <View style={[styles.connector, { height }, style]} />;
 }
 
-// Bedsteforældre som piller over forældrene: hver forælders egne forældre, med rollen set fra barnebarnet.
+// Bedsteforældre over forældrene: én kolonne pr. forælder (samme rækkefølge som forældrene) med forælderens egne
+// forældre og rollen set fra barnebarnet.
 function bedsteforaeldre(model: Model, foraeldre: { person: ModelPerson; rolle: 'Far' | 'Mor' | 'Forælder' }[]) {
-  const ud: { person: ModelPerson; rolle: string }[] = [];
-  for (const f of foraeldre) {
+  return foraeldre.map((f) => {
     const side = f.rolle === 'Far' ? 'Far' : f.rolle === 'Mor' ? 'Mor' : null;
-    for (const b of parentsOf(model, f.person.id)) {
+    return parentsOf(model, f.person.id).map((b) => {
       const led = b.koen === 'mand' ? 'far' : b.koen === 'kvinde' ? 'mor' : 'forælder';
-      ud.push({ person: b, rolle: side ? `${side}${led}` : `Bedste${led}` });
-    }
-  }
-  return ud;
+      return { person: b, rolle: side ? `${side}${led}` : `Bedste${led}` };
+    });
+  });
 }
 
 function SiblingCard({ person, childCount, kunI, kunIFejl, titel, halv, konf, selected, onFocus, onOpen, onLayout, fokusMaalRef }: {
@@ -1028,8 +1033,8 @@ const styles = StyleSheet.create({
   linjeChipActive: { backgroundColor: Colors.bordeaux, borderColor: Colors.bordeaux },
   linjeChipIdle: { backgroundColor: Colors.surfaceSunken, borderColor: Border.light },
   connector: { width: 1, backgroundColor: 'rgba(34,31,26,0.22)', alignSelf: 'center', marginVertical: 5 },
-  grandPill: { minHeight: NavigationSize.pressTarget, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Colors.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(34,31,26,0.07)', borderRadius: 20, paddingVertical: 7, paddingHorizontal: 14, opacity: 0.78, marginTop: 6 },
-  foraelderRaekke: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 },
+  bedsteKolonne: { gap: 6 },
+  bedsteKort: { minHeight: NavigationSize.pressTarget, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Colors.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(34,31,26,0.07)', borderRadius: 14, paddingVertical: 7, paddingHorizontal: 12, opacity: 0.78 },
   foraelderParRaekke: { flexDirection: 'row', justifyContent: 'center', gap: 10 },
   foraelderHalvdel: { flex: 1 },
   kortUsikker: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.danger },
