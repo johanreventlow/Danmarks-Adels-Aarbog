@@ -303,7 +303,10 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
   const { forrige, naeste } = naboSoeskende(soeskendeIds, fokusId);
   // Far og mor (eller én forælder og bogens »… ikke angivet«) er et par: to lige brede rammer side om side, så et langt
   // navn deler sig over flere linjer i stedet for at skubbe den anden ramme ned under (#718). Én ramme står centreret.
-  const toRammer = fam.foraeldre.length + (fam.manglendeForaelder ? 1 : 0) >= 2;
+  // Tre eller flere forældre (udgaverne nævner hver sin anden forælder) ombrydes som før: tredjedele er for smalle.
+  const antalRammer = fam.foraeldre.length + (fam.manglendeForaelder ? 1 : 0);
+  const toRammer = antalRammer === 2;
+  const raekkeStil = antalRammer > 2 ? styles.foraelderRaekkeOmbrudt : styles.foraelderParRaekke;
   const vaelgSoeskende = (id: string) => {
     const flytVoiceOver = id === soeskendeIds[0] || id === soeskendeIds[soeskendeIds.length - 1];
     soeskendeSkift.current = { id, flytVoiceOver };
@@ -324,14 +327,15 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
           (#718). Rollen (farfar/farmor, morfar/mormor) står kun i VoiceOver-etiketten. Mødre er oftest indgiftede, og
           deres forældre står sjældent i stamtavlen — så morsidens kolonne er i praksis tom. */}
       {harBedste && fam ? (
-        <View testID="bedste-raekke" style={[styles.foraelderParRaekke, { marginTop: 6 }]}>
+        <View testID="bedste-raekke" style={[raekkeStil, { marginTop: 6 }]}>
           {[...bedste, ...(fam.manglendeForaelder ? [[]] : [])].map((kolonne, i) => (
             <View key={fam.foraeldre[i]?.person.id ?? 'mangler'} style={[styles.bedsteKolonne, toRammer ? styles.foraelderHalvdel : null]}>
               {kolonne.map((b) => (
                 <Pressable key={b.person.id} accessibilityRole="button" accessibilityLabel={`${b.rolle}: ${b.person.name}`}
                   style={styles.bedsteKort} onPress={() => setFocus(b.person.id)}>
                   <Mono size={13} color={Colors.inkMuted}>▲</Mono>
-                  <Serif size={15} color="#5a5246" style={{ flexShrink: 1, lineHeight: 18 }}>{b.person.name}</Serif>
+                  {/* Kun to kolonner viser siden ved pladsen; ellers står rollen på som før. */}
+                  <Serif size={15} color="#5a5246" style={{ flexShrink: 1, lineHeight: 18 }}>{toRammer ? b.person.name : `${b.rolle}: ${b.person.name}`}</Serif>
                 </Pressable>
               ))}
               {/* Stregen vokser, så den også når forælderen, når nabokolonnen er højere. */}
@@ -344,7 +348,7 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
           usikkert slægtskab og bogens forbehold, når en forælder ikke er angivet. */}
       {fam && visForaeldre ? (
         <>
-          <View testID="foraelder-raekke" style={styles.foraelderParRaekke} onLayout={(e) => setForaeldreY(e.nativeEvent.layout.y)}>
+          <View testID="foraelder-raekke" style={raekkeStil} onLayout={(e) => setForaeldreY(e.nativeEvent.layout.y)}>
             {fam.foraeldre.map((p) => (
               <Pressable key={p.person.id} style={[styles.parentCard, toRammer ? styles.foraelderHalvdel : null, p.konf ? styles.kortUsikker : null]}
                 onPress={() => setFocus(p.person.id)}>
@@ -1046,6 +1050,7 @@ const styles = StyleSheet.create({
   bedsteKolonne: { gap: 6 },
   bedsteKort: { minHeight: NavigationSize.pressTarget, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Colors.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(34,31,26,0.07)', borderRadius: 14, paddingVertical: 7, paddingHorizontal: 12, opacity: 0.78 },
   foraelderParRaekke: { flexDirection: 'row', justifyContent: 'center', gap: 10 },
+  foraelderRaekkeOmbrudt: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 },
   foraelderHalvdel: { flex: 1 },
   kortUsikker: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.danger },
   parentMangler: { justifyContent: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: Border.medium, borderRadius: 14, paddingVertical: 11, paddingHorizontal: 14 },

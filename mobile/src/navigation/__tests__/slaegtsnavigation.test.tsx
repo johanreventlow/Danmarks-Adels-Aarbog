@@ -985,6 +985,30 @@ test('Familier: bedsteforældre står over deres egen forælder under overskrift
   for (const kolonne of kolonner) expect(StyleSheet.flatten((kolonne as unknown as { props: { style: ViewStyle } }).props.style).flex).toBe(1);
 });
 
+// Udgaverne kan nævne hver sin anden forælder; så er der tre rammer, og tredjedele er for smalle til navnene.
+test('Familier: tre forældre ombrydes som før, og bedsteforældrene har rollen på', async () => {
+  const treForaeldre = buildModel({
+    ...morData,
+    parentChild: [
+      ...morData.parentChild.filter((pc) => pc.child !== '101'),
+      { child: '101', parent: '303', union: 'u1', udgaveUenig: { sourceIds: ['1'] } },
+      { child: '101', parent: '606', union: 'u1', udgaveUenig: { sourceIds: ['1'] } },
+      { child: '101', parent: '909', union: 'u4', udgaveUenig: { sourceIds: ['2'] } },
+    ],
+  });
+  useStore.setState({ model: treForaeldre, focusId: '101', meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: FAMILIE }));
+
+  const raekke = view.getByTestId('foraelder-raekke');
+  expect(StyleSheet.flatten(raekke.props.style).flexWrap).toBe('wrap');
+  const rammer = raekke.children as unknown as { props: { style: unknown } }[];
+  expect(rammer).toHaveLength(3);
+  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle).flex).toBeUndefined();
+  expect(StyleSheet.flatten(view.getByTestId('bedste-raekke').props.style).flexWrap).toBe('wrap');
+  expect(view.getByText('Farfar: Ditmer Stiborg')).toBeOnTheScreen();
+});
+
 test('Familier: morsiden står tom over bogens »ikke angivet«, og uden bedsteforældre hedder overskriften Aner', async () => {
   useStore.setState({ model: stitrae, focusId: '101', meId: '101' });
   const view = await vis('/dit-stamtrae');
