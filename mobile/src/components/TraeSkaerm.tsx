@@ -266,7 +266,7 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
   const [fokuskort, setFokuskort] = useState<LayoutRectangle | null>(null);
   const sidsteRulY = useRef<number | null>(null);
   const soeskendeIds = fam?.soeskende.map(({ person }) => person.id) ?? [];
-  const soeskendePosition = `${soeskendeIds.indexOf(fokusId) + 1} af ${soeskendeIds.length} søskende`;
+  const soeskendePosition = `${soeskendeIds.indexOf(fokusId) + 1}. af ${soeskendeIds.length} søskende`; // ordenstal (PE 16/12)
   const visForaeldre = !!(fam?.foraeldre.length || fam?.manglendeForaelder);
   const rulY = viewportH > 0 && bundlinjeH !== null && generationY !== null && fokuskort
     && (!visForaeldre || foraeldreY !== null)

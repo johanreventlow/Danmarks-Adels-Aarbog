@@ -2143,14 +2143,14 @@ test('Næste søskende flytter fokus, og pilen findes ikke ved enden', async () 
   useStore.setState({ model: morTrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
   expect(view.getByText('halvsøskende')).toBeOnTheScreen();
-  expect(view.getByText('1 af 2 søskende').props.accessibilityLiveRegion).toBe('polite');
+  expect(view.getByText('1. af 2 søskende').props.accessibilityLiveRegion).toBe('polite');
   expect(view.queryByRole('button', { name: /^Forrige søskende:/ })).toBeNull();
 
   const naeste = view.getByRole('button', { name: 'Næste søskende: Hilda Søstersen' });
   expect(StyleSheet.flatten(naeste.props.style).position).toBe('absolute');
   fireEvent.press(naeste);
   expect(selectDitFokus(useStore.getState())).toBe('808');
-  expect(view.getByText('2 af 2 søskende').props.accessibilityLiveRegion).toBe('polite');
+  expect(view.getByText('2. af 2 søskende').props.accessibilityLiveRegion).toBe('polite');
   expect(view.getAllByText('formodet')[0]).toBeOnTheScreen();
   expect(view.queryByRole('button', { name: /^Næste søskende:/ })).toBeNull();
   fireEvent.press(view.getByRole('button', { name: 'Forrige søskende: Alma Prøvesen' }));
