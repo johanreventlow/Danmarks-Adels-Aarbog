@@ -99,6 +99,14 @@ describe('sider og prikker', () => {
     expect(sider().props).toMatchObject({ pagingEnabled: true, scrollEnabled: true, contentOffset: { x: 0, y: 0 } });
   });
 
+  test('FAR/MOR står i hjørnet, så navnet står samme sted som på søskendekortene', async () => {
+    start(byg());
+    await render(<Ramme />);
+    const kort = screen.getByRole('button', { name: 'Far, Karl Holm, 1 af 2' });
+    expect(StyleSheet.flatten(within(kort).getByText('FAR').props.style)).toMatchObject({ position: 'absolute' });
+    expect(StyleSheet.flatten(kort.props.style).paddingBottom).toBeUndefined();
+  });
+
   test('én forælder → ingen prikker, intet stryg', async () => {
     start(byg({ udenMor: true }));
     await render(<Ramme />);

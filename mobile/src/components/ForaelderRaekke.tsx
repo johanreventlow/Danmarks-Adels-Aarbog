@@ -242,7 +242,7 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
                     }}
                     onLayout={() => kortLagtUd(id)}
                     onPress={() => router.push(`/person/${id}`)}
-                    style={[styles.kort, mig && styles.kortMig, flere && styles.kortMedPrikker, { left: x, opacity: opacitet }]}>
+                    style={[styles.kort, mig && styles.kortMig, side.uenig && styles.kortMedPrikker, { left: x, opacity: opacitet }]}>
                     <Mono size={8} color={Colors.goldInk} style={styles.etiket}>{side.rolle.toUpperCase()}</Mono>
                     {navn}
                     {side.uenig ? <Mono size={8} color={Colors.danger} style={styles.uenig}>{UDGAVERNE_ER_UENIGE}</Mono> : null}
@@ -306,9 +306,11 @@ const styles = StyleSheet.create({
     borderWidth: 1.5, borderColor: Border.medium, borderRadius: 15, paddingHorizontal: 14, justifyContent: 'center', ...Shadow.card,
   },
   kortMig: { borderColor: Colors.bordeaux, borderWidth: 2 },
+  // Kun når udgaverne er uenige: de ekstra linjer under navnet må ikke ramme prikkerne.
   kortMedPrikker: { paddingBottom: PRIK + 6 },
   mig: { position: 'absolute', top: 6, right: 9, letterSpacing: 0.8 },
-  etiket: { letterSpacing: 8 * 0.12, marginBottom: 2 },
+  // I hjørnet som »★ DIG«, så navnet står samme sted som på søskendekortene.
+  etiket: { position: 'absolute', top: 7, left: 14, letterSpacing: 8 * 0.12 },
   uenig: { marginTop: 3, letterSpacing: 0.4, textTransform: 'uppercase' },
   titel: { marginTop: 7, fontFamily: Fonts.sansMedium },
   prikker: {
