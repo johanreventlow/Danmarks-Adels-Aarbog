@@ -4,6 +4,7 @@
 // ekstraheret til @daa/core/tree — kun de app-specifikke traverseringer (childrenOf/parentsOf,
 // der læser mobilens childrenByUnion/parentsByChild-indekser) og øvrige mobil-selektorer bor her.
 import { compareDanish, initialOf, sorterBoernEfterBogen, synligeLinjer } from '@daa/core';
+import { debiter, type Tael } from './budget';
 import type { Aux, Model, ModelPerson } from './types';
 
 // Forside-tællere: personer / linjer / godser.
@@ -42,8 +43,31 @@ export function childrenOf(model: Model, id: string): ModelPerson[] {
 // Børn i Aarbogens rækkefølge (sorterBoernEfterBogen) — Spor-variantens eneste rækkefølge. Rækkerne, førstefødt-halen
 // i buildSnapPath, søskende-indekset i vej-til-mig og storens moveSnapSib SKAL bruge samme rækkefølge, ellers lander et
 // stryg på et andet barn end det, ruten/badgen regnede med. childrenOf selv forbliver usorteret (tællinger, kolonner).
-export function boernIBogensOrden(model: Model, id: string): ModelPerson[] {
-  return sorterBoernEfterBogen(childrenOf(model, id), id, model.bogNrBy, model.udgaver);
+// Med tæller (vejviseren, #715): debiterer gruppens størrelse, før den sorterer, og gemmer rækkefølgen.
+export function boernIBogensOrden(model: Model, id: string, tael?: Tael): ModelPerson[] {
+  if (!tael) return sorterBoernEfterBogen(childrenOf(model, id), id, model.bogNrBy, model.udgaver);
+  const cache = soegeCache(model);
+  const kendt = cache.boern.get(id);
+  if (kendt) return kendt.map((cid) => model.byId[cid]).filter((c): c is ModelPerson => Boolean(c));
+  const boern = childrenOf(model, id);
+  debiter(tael, boern.length);
+  const sorteret = sorterBoernEfterBogen(boern, id, model.bogNrBy, model.udgaver);
+  cache.boern.set(id, sorteret.map((p) => p.id));
+  return sorteret;
+}
+
+// Vejviserens cache (kun med tæller): børnenes rækkefølge og haler afhænger af kanterne og bogens orden, ikke af
+// biografierne, så den hænger på model.indexes og overlever withBios (useStore.ts), der kun udskifter persons/byId.
+// Kun fuldstændige resultater gemmes; et kast fra tælleren efterlader intet.
+type SoegeCache = { bogNrBy: Model['bogNrBy']; udgaver: Model['udgaver']; boern: Map<string, string[]>; hale: Map<string, string[]> };
+const soegeCaches = new WeakMap<object, SoegeCache>();
+function soegeCache(model: Model): SoegeCache {
+  let c = soegeCaches.get(model.indexes);
+  if (!c || c.bogNrBy !== model.bogNrBy || c.udgaver !== model.udgaver) {
+    c = { bogNrBy: model.bogNrBy, udgaver: model.udgaver, boern: new Map(), hale: new Map() };
+    soegeCaches.set(model.indexes, c);
+  }
+  return c;
 }
 
 // Generationers kort viser kun fødsels- og dødsår (»* 1830 † 1837«), så navnet har plads; de fulde datoer står på
@@ -74,19 +98,26 @@ export function buildSnapPath(
   fallbackRootId: string | null,
   valg?: ForaeldreValg,
 ): { path: string[]; depth: number } {
+  const up = opstigning(model, fid, valg);
+  if (!up.length && fallbackRootId) up.push(fallbackRootId);
+  const path = up.concat(sporHale(model, up[up.length - 1]));
+  return { path, depth: Math.max(0, up.length - 1) };
+}
+
+// Opstigningen alene (rod … fid), som buildSnapPath klatrer den: valget, når det er en gyldig forælder, ellers parentId.
+export function opstigning(model: Model, fid: string, valg?: ForaeldreValg, tael?: Tael): string[] {
   const up: string[] = [];
   let c: ModelPerson | undefined = model.byId[fid];
   let g = 0;
   while (c && g < 40) {
+    debiter(tael);
     up.unshift(c.id);
     const valgt: string | undefined = valg?.[c.id];
     const naeste: string | null | undefined = valgt && parentsOf(model, c.id).some((p) => p.id === valgt) ? valgt : c.parentId;
     c = naeste ? model.byId[naeste] : undefined;
     g++;
   }
-  if (!up.length && fallbackRootId) up.push(fallbackRootId);
-  const path = up.concat(sporHale(model, up[up.length - 1]));
-  return { path, depth: Math.max(0, up.length - 1) };
+  return up;
 }
 
 // Hvilket barn »ned« lander på i Spor: barnet, der fører slægten videre (spec 2026-11-29-spor-linjen). Kun børn med egne
@@ -95,7 +126,8 @@ export function buildSnapPath(
 // stryg, badge og rød streg ikke divergerer.
 const dybdeMemo = new WeakMap<Model, Map<string, number>>();
 // Længste efterkommerkæde inkl. personen selv (1 = ingen børn). Cyklus-sikker; kun fuldstændige resultater gemmes.
-function efterkommerDybde(model: Model, id: string): number {
+// Med tæller koster hver besøgt (ikke gemt) person 1.
+function efterkommerDybde(model: Model, id: string, tael?: Tael): number {
   let memo = dybdeMemo.get(model);
   if (!memo) { memo = new Map(); dybdeMemo.set(model, memo); }
   const paaStien = new Set<string>();
@@ -103,6 +135,7 @@ function efterkommerDybde(model: Model, id: string): number {
     const kendt = memo!.get(pid);
     if (kendt != null) return { d: kendt, helt: true };
     if (paaStien.has(pid) || paaStien.size > 60) return { d: 0, helt: false };
+    debiter(tael);
     paaStien.add(pid);
     let best = 0;
     let helt = true;
@@ -118,10 +151,10 @@ function efterkommerDybde(model: Model, id: string): number {
   return visit(id).d;
 }
 
-export function nedBarn(model: Model, parentId: string): string | null {
-  const kids = boernIBogensOrden(model, parentId);
+export function nedBarn(model: Model, parentId: string, tael?: Tael): string | null {
+  const kids = boernIBogensOrden(model, parentId, tael);
   if (!kids.length) return null;
-  const fortsaetter = kids.map((k) => ({ k, d: efterkommerDybde(model, k.id) })).filter((x) => x.d >= 2);
+  const fortsaetter = kids.map((k) => ({ k, d: efterkommerDybde(model, k.id, tael) })).filter((x) => x.d >= 2);
   if (!fortsaetter.length) return kids[0].id;
   const soenner = fortsaetter.filter((x) => x.k.koen === 'mand');
   const pulje = soenner.length ? soenner : fortsaetter;
@@ -130,19 +163,25 @@ export function nedBarn(model: Model, parentId: string): string | null {
   return best.k.id;
 }
 
-// Halen under `fra` (eksklusiv) efter ned-reglen; stopper ved gentagelse eller 40 led.
-export function sporHale(model: Model, fra: string | undefined): string[] {
+// Halen under `fra` (eksklusiv) efter ned-reglen; stopper ved gentagelse eller 40 led. Med tæller koster hvert led 1,
+// og en gemt hale er gratis.
+export function sporHale(model: Model, fra: string | undefined, tael?: Tael): string[] {
   const ud: string[] = [];
   if (!fra) return ud;
+  const cache = tael ? soegeCache(model) : null;
+  const kendt = cache?.hale.get(fra);
+  if (kendt) return kendt.slice();
   const set = new Set([fra]);
   let cur: string | null = fra;
   while (cur && ud.length < 40) {
-    const n = nedBarn(model, cur);
+    const n = nedBarn(model, cur, tael);
     if (!n || set.has(n)) break;
+    debiter(tael);
     ud.push(n);
     set.add(n);
     cur = n;
   }
+  cache?.hale.set(fra, ud.slice());
   return ud;
 }
 

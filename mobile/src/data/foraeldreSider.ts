@@ -1,5 +1,6 @@
 // Forældresider over et barn (#715): hver side er én mulig forælder, i fast orden uanset indsættelsesorden i
 // parentsByChild (den følger parentChild-rækkefølgen, ikke familien).
+import { debiter, type Tael } from './budget';
 import { parentsOf } from './selectors';
 import type { Model } from './types';
 
@@ -8,11 +9,13 @@ export type ForaelderSide = { id: string; rolle: ForaelderRolle; gyldig: boolean
 
 const ROLLE_ORDEN: Record<ForaelderRolle, number> = { far: 0, mor: 1, forælder: 2 };
 
-export function foraeldreSider(model: Model, barn: string, vistForaelder: string | null): ForaelderSide[] {
+// Med tæller (vejviseren) koster hver side 1.
+export function foraeldreSider(model: Model, barn: string, vistForaelder: string | null, tael?: Tael): ForaelderSide[] {
   const gyldige = parentsOf(model, barn).map((p) => p.id);
   const ids = [...gyldige];
   // En visningskant (vist, men ikke en gyldig forælder) får sin egen side.
   if (vistForaelder && !ids.includes(vistForaelder) && model.byId[vistForaelder]) ids.push(vistForaelder);
+  debiter(tael, ids.length);
 
   const udgaver = model.udgaver ?? [];
   const foersteFamilie = model.indexes.foersteFamilieByChild?.[barn];
