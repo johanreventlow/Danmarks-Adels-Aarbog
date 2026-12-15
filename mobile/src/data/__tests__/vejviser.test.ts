@@ -213,6 +213,20 @@ describe('kun gyldige kanter', () => {
     const m = bygLanding(true);
     expect(handlinger(findVej(m, fra(m, 'a'), 't'))).toEqual([DOWN, RIGHT]);
   });
+  test('søskendetrin forbi en søskende bag en visningskant: ingen vej; med gyldig kant: højre, højre', () => {
+    // Wilma (født før Xenius) er Axels gyldige barn; rækken er Wilma, Xenius, Tea.
+    const medWilma = (xGyldig: boolean): Model => {
+      const m = bygLanding(xGyldig);
+      return byg([...m.persons, mk('w', 'Wilma Holm', 1626, 'kvinde')],
+        [{ id: 'fW', foraeldre: ['a'], boern: ['w'] }, ...(xGyldig
+          ? [{ id: 'fA', foraeldre: ['a'], boern: ['t', 'x'] }, { id: 'fX', foraeldre: ['x'], boern: ['y'] }]
+          : [{ id: 'fB', foraeldre: ['b'], boern: ['x'] }, { id: 'fA', foraeldre: ['a'], boern: ['t'] },
+              { id: 'fA2', foraeldre: ['a'], boern: ['x'] }, { id: 'fX', foraeldre: ['x'], boern: ['y'] }])]);
+    };
+    const t: NavTilstand = { snapPath: ['a', 'w'], snapDepth: 1, foraeldreValg: {} };
+    expect(findVej(medWilma(false), t, 't')).toBeNull();
+    expect(handlinger(findVej(medWilma(true), t, 't'))).toEqual([RIGHT, RIGHT]);
+  });
   test('visningskant til et mål, der også nås gyldigt: første trin er det gyldige skift', () => {
     // Vagn → Birthe → Carl; Carl står også direkte under Vagn i et andet ægteskab (visningskant).
     const m = byg(
