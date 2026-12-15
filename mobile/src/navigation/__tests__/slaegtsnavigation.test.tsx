@@ -999,6 +999,27 @@ test('Far → Mor → Far: samme fokus og navn, forælderrækken består, og all
   }
 });
 
+test('søskendeskift under Mor beholder forælderrækken, dens side og lukker et åbent træk', async () => {
+  const rul = jest.spyOn(ScrollView.prototype, 'scrollTo');
+  try {
+    const view = await visHolm();
+    fireEvent(view.getByRole('button', { name: 'Far, Karl Holm, 1 af 2' }), 'accessibilityAction', { nativeEvent: { actionName: 'vis-else' } });
+    const raekke = pager(view).instance;
+    fireEvent(pager(view), 'scrollBeginDrag', { nativeEvent: { contentOffset: { x: BREDDE, y: 0 } } });
+    rul.mockClear();
+    act(() => useStore.getState().moveSnapSib(1));
+    expect(useStore.getState()).toMatchObject({ focusId: 'agnes', snapPath: ['else', 'agnes'] });
+    expect(pager(view).instance).toBe(raekke);
+    expect(rul.mock.calls.filter((_, i) => rul.mock.contexts[i] === raekke)).toEqual([[{ x: BREDDE, animated: false }]]);
+    expect(view.getByRole('button', { name: 'Mor, Else Brun, 2 af 2' })).toBeOnTheScreen();
+    // Trækket fra før søskendeskiftet er lukket: et sent slut-event på Fars side skifter ikke.
+    fireEvent(pager(view), 'momentumScrollEnd', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+    expect(useStore.getState().snapPath[0]).toBe('else');
+  } finally {
+    rul.mockRestore();
+  }
+});
+
 test('en ny model med samme sti (fx biografier) synker ikke fladerne', async () => {
   const rul = jest.spyOn(ScrollView.prototype, 'scrollTo');
   try {

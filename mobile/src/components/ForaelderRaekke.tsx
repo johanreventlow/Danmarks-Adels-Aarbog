@@ -34,8 +34,18 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
   const kortRefs = useRef<Record<string, View | null>>({});
   const traekAabent = useRef(false);
   const ventFokus = useRef<{ id: string; version: number } | null>(null);
+  // Et skift ved iOS-slip, hvor den native deceleration allerede er på vej til den nye side: synken må ikke afbryde den.
+  const slipSkift = useRef<{ side: number; version: number } | null>(null);
   const stiVersionNu = useRef(stiVersion);
   stiVersionNu.current = stiVersion;
+  // Rækken er én instans pr. træ (nøglen følger ikke barnet); et nyt barn lukker et åbent træk og et ventende fokus.
+  const sidsteBarn = useRef(barn);
+  if (sidsteBarn.current !== barn) {
+    sidsteBarn.current = barn;
+    traekAabent.current = false;
+    ventFokus.current = null;
+    slipSkift.current = null;
+  }
 
   const sider = useMemo((): Side[] => {
     const liste = foraeldreSider(model, barn, vist);
@@ -54,11 +64,16 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
   }, [model, barn, vist, vistRaekke, foraeldreValg]);
   const indeks = Math.max(0, sideIndeks(sider, vist));
   const flere = sider.length > 1;
+  // contentOffset gælder kun ved oprettelsen; ændres værdien bagefter, anvender iOS Fabric den igen midt i et stryg.
+  const startOffset = useRef({ x: indeks * bredde, y: 0 }).current;
 
-  // Synk efter hvert skift og layout: rækken står på den viste side, og et kort, der lige er valgt, får fokus.
+  // Synk efter hvert skift, nyt barn og layout: rækken står på den viste side, og et kort, der lige er valgt, får fokus.
   useEffect(() => {
     if (!bredde) return;
-    rulRef.current?.scrollTo({ x: indeks * bredde, animated: false });
+    const slip = slipSkift.current;
+    slipSkift.current = null;
+    const paaVej = slip?.version === stiVersion && slip.side === indeks;
+    if (!paaVej) rulRef.current?.scrollTo({ x: indeks * bredde, animated: false });
     const v = ventFokus.current;
     if (!v) return;
     if (v.version < stiVersion || v.id !== vist) { ventFokus.current = null; return; }
@@ -66,7 +81,7 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
       ventFokus.current = null;
       fokuserKort(kortRefs.current[v.id]);
     }
-  }, [stiVersion, bredde, indeks, vist]);
+  }, [stiVersion, bredde, indeks, vist, barn]);
 
   const kortLagtUd = (id: string) => {
     const v = ventFokus.current;
@@ -101,7 +116,8 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
     const maal = nuSider[nu + Math.sign(side - nu)]; // et hurtigt træk når højst nabosiden
     if (!maal) { rulRulTil(nu); return; }
     traekAabent.current = false;
-    if (!vaelg(maal.id)) rulRulTil(nu);
+    if (kunSkift) slipSkift.current = { side, version: stiVersionNu.current + 1 };
+    if (!vaelg(maal.id)) { slipSkift.current = null; rulRulTil(nu); }
   };
   const rulRulTil = (side: number) => rulRef.current?.scrollTo({ x: side * bredde, animated: true });
 
@@ -116,7 +132,7 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         scrollEnabled={flere}
-        contentOffset={{ x: indeks * bredde, y: 0 }}
+        contentOffset={startOffset}
         onScrollBeginDrag={() => { traekAabent.current = true; onTraekStatus('vandret'); }}
         onScrollEndDrag={(e) => {
           onTraekStatus('slip');

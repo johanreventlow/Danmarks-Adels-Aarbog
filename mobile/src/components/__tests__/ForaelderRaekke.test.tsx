@@ -237,6 +237,30 @@ describe('træk-kontrakten', () => {
     expect(vaelg.mock.calls).toEqual([['else']]);
   });
 
+  test('skift ved iOS-slip: synken afbryder ikke decelerationen, og contentOffset står fast', async () => {
+    start(byg());
+    await render(<Ramme />);
+    const rul = jest.spyOn(sider().instance as ScrollView, 'scrollTo');
+    rul.mockClear();
+    begynd();
+    slip(B * 0.6, B);
+    expect(vaelg.mock.calls).toEqual([['else']]);
+    expect(rul).not.toHaveBeenCalled();
+    expect(sider().props.contentOffset).toEqual({ x: 0, y: 0 });
+    momentum(B); // decelerationen lander på den viste side: intet
+    expect(vaelg.mock.calls).toEqual([['else']]);
+    expect(rul).not.toHaveBeenCalled();
+  });
+
+  test('skift via skærmlæserhandling ruller stadig rækken', async () => {
+    start(byg());
+    await render(<Ramme />);
+    const rul = jest.spyOn(sider().instance as ScrollView, 'scrollTo');
+    rul.mockClear();
+    fireEvent(screen.getByRole('button', { name: 'Far, Karl Holm, 1 af 2' }), 'accessibilityAction', { nativeEvent: { actionName: 'vis-else' } });
+    expect(rul.mock.calls).toEqual([[{ x: B, animated: false }]]);
+  });
+
   test('synken ruller forælderrækken til den nye side uden animation', async () => {
     start(byg());
     await render(<Ramme />);

@@ -692,10 +692,10 @@ function VariantC({ model, visForfar }: {
     }
     return out;
   }, [model, snapPath]);
-  // Forælderrækken har en stabil nøgle pr. træ og barn, så den overlever et forældreskift (offset, træk, fokus);
-  // de øvrige rækker identificeres af den forælder, de viser børn af.
+  // Forælderrækken er én instans pr. træ, så den overlever forældreskift, søskendeskift og dybdeskift (offset, træk,
+  // fokus; React flytter den nøglede række); de øvrige rækker identificeres af den forælder, de viser børn af.
   const raekkeNoegle = (d: number) => d === snapDepth - 1
-    ? `foraeldre:${aktivtTrae}:${snapPath[snapDepth]}`
+    ? `foraeldre:${aktivtTrae}`
     : `${d}:${snapPath[d - 1] ?? 'rod'}`;
 
   // Rød streg som faldlinje ud fra forælder→barn-kanterne (vejRute), ikke gestusserne. Lodret langs sporet; hvor
