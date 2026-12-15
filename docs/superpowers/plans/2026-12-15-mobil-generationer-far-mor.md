@@ -101,7 +101,8 @@ React Native Testing Library, `@daa/core`.
   `byg`-hjælperen fra `sporNed.test.ts`, der laver én union pr. forælder):
   - far + mor → `[far, mor]`, gyldige, ikke uenige; én forælder → én side; ingen → `[]`;
   - de to uenige mødre fra `udgaveUenig.test.ts:136` (begge `uenig`) → moren fra den første fødselsfamilie først,
-    `udgave` udfyldt; samme fixture med `parentChild` i omvendt rækkefølge → samme sideorden;
+    `udgave` udfyldt; ombyttes rækkerne **efter** den første unions første række, er sideordenen uændret; vendes
+    alle rækker (så den anden union bliver første familie), står den nye første families mor først;
   - to mødre uden for den første familie → ordnet efter `model.udgaver`, ukendt udgave sidst;
   - uenig forælder med ukendt køn → `rolle: 'forælder'`, `uenig: true`;
   - visningskant B → med `gyldig: false` efter de gyldige af samme rolle.
@@ -129,9 +130,10 @@ React Native Testing Library, `@daa/core`.
     | { type: 'up' } | { type: 'down' } | { type: 'left' } | { type: 'right' }
     | { type: 'skift'; barn: string; foraelder: string };
   export function buildSnapPath(model: Model, fid: string, fallbackRootId: string | null, valg?: ForaeldreValg): { path: string[]; depth: number };
-  export function anvendHandling(model: Model, t: NavTilstand, h: Handling): NavTilstand | null;
-  export function naboSkift(model: Model, t: NavTilstand, mod: 'venstre' | 'hoejre'): Handling | null;
-  export function skiftTil(model: Model, t: NavTilstand, foraelder: string): Handling[] | null; // sideskridt i rækkefølge
+  export type Tael = { n: number; max: number }; // arbejdstæller til vejviseren (Task 5); udeladt = ubegrænset
+  export function anvendHandling(model: Model, t: NavTilstand, h: Handling, tael?: Tael): NavTilstand | null;
+  export function naboSkift(model: Model, t: NavTilstand, mod: 'venstre' | 'hoejre', tael?: Tael): Handling | null;
+  export function skiftTil(model: Model, t: NavTilstand, foraelder: string, tael?: Tael): Handling[] | null; // sideskridt i rækkefølge
   ```
 - `buildSnapPath`: opstigning ad `valg[barn]`, når det er en gyldig forælder, ellers `parentId`. Uden `valg` =
   dagens resultat.
@@ -171,7 +173,9 @@ React Native Testing Library, `@daa/core`.
     indlæsningsveje, live `useStore.ts:423` og seed `:492`, som starter tomt).
   - `moveSnapGen(delta)` og `moveSnapSib(delta, opts?)` beholder signatur, clamp og atomisk opdatering; de anvender
     `anvendHandling` |delta| gange på en lokal kopi og sætter resultatet én gang.
-  - `vaelgForaelder(barn: string, foraelder: string): void` — anvender `skiftTil` atomisk; ignorerer ugyldige mål;
+  - `vaelgForaelder(barn: string, foraelder: string): void` — kun når `barn` er storens aktuelle fokus og
+    `foraelder` er en naboside: anvender én `skift`-handling; ellers intet (et sent kald for et andet barn eller et
+    spring over en side gør intet; flersidede veje bruger `skiftTil` i vejviserens simulering);
     ændrer ikke `focusId`, søgefelt eller `senestSet`.
   - `udfoerHandling(h: Handling): boolean` — samme overgang som UI'et (vejvisertestene bruger den).
   - `setFocus(id, trae?, opts?: { noter?: boolean; nulstilValg?: boolean })`: `nulstilValg` tømmer målrætets valg
@@ -191,7 +195,8 @@ React Native Testing Library, `@daa/core`.
   ændret i Familie → stien bygges med valget; `aktiverTrae` frem og tilbage bevarer hvert træs valg; `gaaTil`,
   identitetsvalg og profilens »Vis i stamtræ« (via router og knap, samme person, Dit stamtræ inaktivt) tømmer
   valgene; profil → tilbage bevarer dem; `load()` live og seed starter tomt; diagnoselinjen logges med det rigtige
-  tal for en fixture med én visningskant; `moveSnapGen(2)` og korttryk tre
+  tal for en fixture med én visningskant; `vaelgForaelder` for et andet barn og for en ikke-naboside gør intet; `moveSnapGen` virker også
+  uden model (som i dag, `useStore.ts:277-282`); `moveSnapGen(2)` og korttryk tre
   pladser væk (`moveSnapSib(3, { aktivt: true })`) virker som før.
 - [ ] **Step 2:** `npx jest useStore` → FAIL.
 - [ ] **Step 3:** Implementér.
@@ -212,9 +217,11 @@ React Native Testing Library, `@daa/core`.
   ```ts
   export type VejTrin = { handling: Handling; efter: NavTilstand };   // forventet tilstand efter handlingen
   export type Vej = { personer: string[]; trin: VejTrin[]; omstridte: number };
-  export type Restvej = { trin: VejTrin[] };                           // den del, der endnu ikke er udført
+  export type Restvej = { start: NavTilstand; trin: VejTrin[]; personer: string[] }; // den del, der endnu ikke er udført
   export function findVej(model: Model, t: NavTilstand, meId: string, opts?: { rest?: Restvej; budget?: number }): Vej | null;
-  export function restFra(vej: Vej | Restvej, t: NavTilstand): Restvej | null; // resten efter den trinposition, hvis efter === t, ellers null
+  export function restFra(vej: Vej | Restvej, t: NavTilstand): Restvej | null;
+  // t strukturelt lig vejens start eller et trins `efter` → resten fra dér med `start = t` og de slægtspersoner,
+  // der endnu ikke er passeret (til `vejRute`); ellers null. Idempotent: restFra(restFra(v, t)!, t) giver samme rest.
   export const VEJ_BUDGET = 4000;
   ```
 - **Algoritme:**
@@ -229,13 +236,17 @@ React Native Testing Library, `@daa/core`.
      `efter` skal være gyldigt (`parentsOf`); ellers forkastes kandidaten. Gentaget `NavTilstand` → forkast.
      Sluttilstanden skal have `meId` i fokus.
   3. **Rangering:** færrest trin; dernæst færrest kanter med `konfByEdge[`${barn}|${forælder}`] === 'omstridt'`;
-     dernæst flest af vejens kanter, der allerede er synlige i `t.snapPath` (i rutens retning fra fokus); dernæst
+     dernæst længst **sammenhængende** synligt stykke fra fokus (kanter i rutens retning, der står i `t.snapPath`,
+     talt indtil første kant, der ikke gør); dernæst
      leksikografisk `personer.join('|')`.
   4. **Hysterese:** er `opts.rest` givet, og `restFra(rest, t)` ikke `null`, vælges resten, medmindre en kandidat har
-     strengt færre trin.
-  5. **Budget:** en tæller `{ n }` føres gennem alt arbejde: hver person besøgt i en opstigning, hvert dannet par
-     (også forkastede), hver handling og hver person, som `sporHale`/`nedBarn`/`boernIBogensOrden` besøger (de får en
-     valgfri tæller-parameter; uden den er adfærden uændret). Når `n` når `budget`, stoppes før næste enhed.
+     strengt færre trin. `findVej` returnerer da en `Vej` bygget af resten (`personer` = restens personer).
+  5. **Budget (generel regel):** én tæller `tael: { n: number; max: number }` føres som valgfri sidste parameter
+     gennem **alle** funktioner, søgningen kalder: `anvendHandling`, `naboSkift`, `skiftTil`, `foraeldreSider`,
+     `sporHale`, `nedBarn`, `efterkommerDybde` og `boernIBogensOrden` (core). Hver besøgt person og hvert dannet par
+     koster 1; et koldt `boernIBogensOrden` debiterer gruppens størrelse, **før** det sorterer. En funktion, der
+     ville overskride `max`, kaster en intern `BudgetUdtoemt`, som `findVej` fanger; delresultater gemmes ikke. Uden
+     tæller er adfærden uændret.
      `sporHale`-resultater gemmes pr. `(forælder, barn)` i et `WeakMap` på `model.indexes`, så gentagne haler er
      gratis. Ingen fuldt simuleret
      kandidat → `opts.rest` hvis udførlig, ellers `null`.
@@ -251,11 +262,13 @@ React Native Testing Library, `@daa/core`.
   - anetab: to lige veje → stabil; fars vej 20 trin, mors 3 → mors; omstridt taber ved lige antal;
   - forældre uden fælles ane med et fælles barn → `null`; visningskant til et mål, der også nås gyldigt → første
     trin er det gyldige `skift`;
+  - to lige lange, lige sikre veje, hvor kun den ene følger den viste startkant → den;
   - hysterese: lige lang ny vej → resten beholdes; strengt kortere → skift;
   - budget: lavt budget før navigation → `null`; lavt budget efter en mellemlanding med `rest` → resten; lavt og
     derefter normalt budget med samme cache → normalt resultat; tæt syntetisk anetab (12 generationer) → resultat
-    eller `null`, og tællerens slutværdi ≤ budget (også med en
-    hale-tung fixture, hvor ét søskendetrin udløser en dyb `sporHale`).
+    eller `null`, og tællerens slutværdi ≤ budget med **kold** cache (også med en hale-tung fixture, hvor ét
+    søskendetrin udløser en dyb `sporHale`, og en stor børnegruppe på tværs af udgaver);
+  - kæden `restFra` → `findVej(budget: 0)` → `vejRute` efter en mellemlanding giver samme restvej og en streg;
 - [ ] **Step 2:** `npx jest vejviser` → FAIL.
 - [ ] **Step 3:** Implementér.
 - [ ] **Step 4:** `npx jest` → PASS.
@@ -361,26 +374,37 @@ React Native Testing Library, `@daa/core`.
   - `stiVersion: number` — tæller i `VariantC`, øget ved hver ændring af `snapPath`/`snapDepth`.
   - `onTraekStatus(s: 'vandret' | 'slip')` — til Task 9. **`'vandret'` = pagerens `onScrollBeginDrag`**: i
     indlejrede ScrollViews udløses den kun, når den native gestus har tildelt trækket den vandrette flade; et lodret
-    træk startet på kortet går til den lodrette flade og giver ingen `onScrollBeginDrag` her. `'slip'` = første
-    afslutning af samme træk-id (se træk-kontrakten).
+    træk startet på kortet går til den lodrette flade og giver ingen `onScrollBeginDrag` her. `'slip'` = pagerens
+    `onScrollEndDrag` (fingeren slipper, på begge platforme); nedtællingen starter dér, uanset om der kommer et
+    momentum-event. Et nyt `onScrollBeginDrag` sender `'vandret'` igen og rydder nedtællingen.
   - `onVaelg(foraelder: string)` → `vaelgForaelder(barn, foraelder)`.
 - **Sider:** vandret `ScrollView` med `pagingEnabled`, sidebredde = `bredde`, én side pr. `ForaelderSide`. Den
   viste side viser rækken fra stien (børn af `snapPath[snapDepth-2]`, forælderen centreret); en skjult side viser
-  forælderen centreret og dens søskende = `boernIBogensOrden(model, buildSnapPath(model, foraelder, null,
-  foraeldreValg).path.at(-2))` (tom, hvis forælderen er øverst). Synlig 1 pt kant mellem siderne. Søskende 45 %.
+  forælderen centreret og dens søskende = `boernIBogensOrden(model, s.path[s.depth - 1])` med
+  `s = buildSnapPath(model, foraelder, null, foraeldreValg)` (stien har en efterkommerhale, så `.at(-2)` er forkert;
+  tom, hvis `s.depth === 0`). Synlig 1 pt kant mellem siderne. Søskende 45 %.
   ≤ 1 side: almindelig række, `scrollEnabled={false}`, ingen prikker.
 - **Kort:** etiket FAR/MOR/FORÆLDER, navn, årstal, `UDGAVERNE_ER_UENIGE` (+ udgave) synligt ved `uenig`, prikker
   nederst (én pr. side, aktiv = vist, glorie på `maalForaelder`). Tryk → `/person/<id>`.
 - **Tilgængelighed:** `accessibilityActions` med unikke navne pr. naboside (`vis-<id>`) og label »Vis mor« eller,
   ved flere sider med samme rolle, »Vis mor, Else Brun, 3 af 3«; label på kortet: rolle, navn, »N af M«, forbehold.
-  Efter et skift flyttes skærmlæserens fokus til det nye kort i dettes `onLayout`, efter offsetsynk, og kun hvis
-  `stiVersion` stadig er den, skiftet gav.
-- **Træk-kontrakt:** et træk får et id ved `onScrollBeginDrag` og bindes til `traeNoegle`, `barn` og
-  `stiVersion`. Afslutning: på iOS bruges `onScrollEndDrag`'s `targetContentOffset`, hvis den findes, ellers
-  `onMomentumScrollEnd`; på Android `onMomentumScrollEnd`. Afgjort side = `Math.round(x / bredde)`, klemt til
-  nabosiden (højst ét sideskridt pr. træk). Committes højst én gang pr. træk-id, og kun hvis træet, barnet og
-  `stiVersion` stadig passer; programmatisk `scrollTo` får intet træk-id og committer aldrig. Et træk uden
-  `onScrollBeginDrag` (lodret gestus vundet af den lodrette flade) committer intet.
+  Efter et skift flyttes skærmlæserens fokus via målkortets eksisterende ref (som `fokuserKort`,
+  `TraeSkaerm.tsx:908-910`) lige efter offsetsynken, kun hvis `stiVersion` stadig er den, skiftet gav; mangler
+  ref'en endnu, ventes på kortets `onLayout`. Skjulte sider er skjult for skærmlæseren
+  (`accessibilityElementsHidden`, `importantForAccessibility="no-hide-descendants"`).
+- **Træk-kontrakt (generel regel: tilstand, ikke eventhistorik).** Native slut-events kan ikke knyttes sikkert til
+  et bestemt træk (sene events, iOS' `onMomentumScrollEnd` efter `scrollTo`, Android der annullerer ved ny
+  berøring). Derfor afgøres et sideskift **kun ud fra eventets offset og storens aktuelle tilstand**:
+  1. Et slut-event (`onScrollEndDrag` med iOS' `targetContentOffset`, ellers `onMomentumScrollEnd`) giver
+     `side = Math.round(x / bredde)`.
+  2. Der committes kun, når (a) et brugertræk er åbent (sat ved `onScrollBeginDrag`, lukket ved første commit eller
+     ved næste `onScrollBeginDrag`), (b) storens `aktivtTrae` og fokus stadig er `traeNoegle`/`barn`, og (c) `side`
+     er nabosiden til den side, storen **nu** viser. Commit = `vaelgForaelder(barn, sider[side].id)`.
+  3. Et event, der lander på den viste side, er en no-op; et sent event efter en commit lander på den nu viste side
+     og er derfor også en no-op; et programmatisk `scrollTo` lander altid på den viste side.
+  4. Afbrydelse: ender et træk mellem sider eller på en ikke-naboside, kaldes `scrollTo` til den viste side.
+  5. Samme regel gælder de eksisterende lodrette og vandrette slut-handlere (`TraeSkaerm.tsx:699-712`): de læser
+     `snapPath`/`snapDepth` fra `useStore.getState()` på kaldstidspunktet, ikke fra render-lukningen.
 - **Synk efter skift og layout:** lodret `scrollTo({ y: snapDepth * STEPY })`, forældrerækkens `scrollTo({ x:
   indeks * bredde })` og fokusrækkens `scrollTo({ x: selIndex * HSTEP })`, alle uden animation, ved hver ny
   `stiVersion`, også når antal rækker og højde er uændret.
@@ -394,8 +418,11 @@ React Native Testing Library, `@daa/core`.
   - to sider → to prikker, aktiv = vist; én forælder → ingen prikker, `scrollEnabled` falsk;
   - træk (`scrollBeginDrag` → `momentumScrollEnd` med `x = bredde`) → `onVaelg(mor)` én gang;
   - `momentumScrollEnd` uden forudgående `scrollBeginDrag` → intet; hurtigt træk til `x = 2·bredde` → kun nabosiden;
-  - dobbelt slut-event for samme træk → ét kald; sent slut-event fra forrige træk efter Far → Mor (samme barn) →
-    ignoreres; programmatisk `scrollTo` → intet;
+  - dobbelt slut-event for samme træk → ét kald; sent slut-event fra forrige træk efter Far → Mor (samme barn),
+    også leveret **efter** næste `scrollBeginDrag` → intet; `momentumScrollEnd` fra et programmatisk `scrollTo` →
+    intet; træk, der ender mellem sider → `scrollTo` tilbage til den viste side;
+  - skjult side: en forælder med både søskende og en efterkommerhale viser søskendene, ikke sit eget barn;
+  - skjulte sider er skjult for skærmlæseren; efter skift får det nye kort fokus via sin ref;
   - Far → Mor → Far: samme fokus, søgefeltets navn, rammens kort og profil ved tryk; de tre `scrollTo`-mål
     assertes;
   - `accessibilityActions`: »Vis mor« kalder `vaelgForaelder`; tre sider → »Vis mor, Else Brun, 3 af 3«; kortet
