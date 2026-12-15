@@ -230,23 +230,34 @@ function planToMe(model: Model, snapPath: string[], snapDepth: number, meId: str
   return plan;
 }
 
-// Næste gestus + afstand fra fokus til mig i Spor. `remaining` = antal stryg i alt; `led` = slægtled (forælder→barn-
-// kanter op til nærmeste fælles ane og ned til mig); `side` = stryg til siden undervejs. null = ingen fælles ane.
+// Vejviser-pillens tekst: stryg-planen som løb i rækkefølge, fx »1 op · 1 til siden · 1 ned«. Venstre og højre
+// er begge »til siden« (pilen viser retningen på første stryg). Består vejen af ét lodret løb, slutter teksten
+// »til dig«. Tæller stryg, ikke slægtskab: slægtskabet via den fælles ane vises af den røde streg (#715).
+export function ruteTekst(plan: WayStep[]): string {
+  const loeb: { ord: string; n: number }[] = [];
+  for (const s of plan) {
+    if (s === 'arrived') continue;
+    const ord = s === 'up' ? 'op' : s === 'down' ? 'ned' : 'til siden';
+    const sidste = loeb[loeb.length - 1];
+    if (sidste?.ord === ord) sidste.n++;
+    else loeb.push({ ord, n: 1 });
+  }
+  const tekst = loeb.map((l) => `${l.n} ${l.ord}`).join(' · ');
+  return loeb.length === 1 && loeb[0].ord !== 'til siden' ? `${tekst} til dig` : tekst;
+}
+
+// Næste gestus + vej fra fokus til mig i Spor. `remaining` = antal stryg i alt; `tekst` = pillens rutebeskrivelse
+// (ruteTekst). null = ingen fælles ane.
 export function wayToMe(
   model: Model,
   snapPath: string[],
   snapDepth: number,
   meId: string,
-): { step: WayStep; remaining: number; led: number; side: number } | null {
+): { step: WayStep; remaining: number; tekst: string } | null {
   const plan = planToMe(model, snapPath, snapDepth, meId);
   if (plan === null) return null;
-  if (plan.length === 0) return { step: 'arrived', remaining: 0, led: 0, side: 0 };
-  const M = ancestorsOf(model, meId);
-  const F = snapPath.slice(0, snapDepth + 1);
-  let k = 0;
-  while (k < F.length && k < M.length && F[k] === M[k]) k++;
-  const side = plan.filter((p) => p === 'left' || p === 'right').length;
-  return { step: plan[0], remaining: plan.length, led: F.length - k + (M.length - k), side };
+  if (plan.length === 0) return { step: 'arrived', remaining: 0, tekst: '' };
+  return { step: plan[0], remaining: plan.length, tekst: ruteTekst(plan) };
 }
 
 // Hele gestus-planen fra fokus til mig.

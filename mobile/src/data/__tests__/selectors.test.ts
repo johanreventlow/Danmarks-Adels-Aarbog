@@ -1,5 +1,5 @@
 import { buildBidirectionalColumns, buildModel } from '@daa/core';
-import { buildSearch, buildSnapPath, childrenOf, parentsOf, routeToMe, siblingsOf, searchPool, treeFocusA, wayToMe } from '../selectors';
+import { buildSearch, buildSnapPath, childrenOf, parentsOf, routeToMe, ruteTekst, siblingsOf, searchPool, treeFocusA, wayToMe } from '../selectors';
 import type { AppPerson, Db } from '../types';
 import type { SearchItem } from '../selectors';
 
@@ -220,6 +220,29 @@ describe('wayToMe — vej til mig i Spor', () => {
   test('mig under ikke-førstefødt gren, dybere end synlig hale → down, 3', () => {
     // fokus=1 (depth0, hale [1,2,4]), mig=5 under søskende 3: ned, søskendeskift, ned
     expect(wayToMe(wayModel, path1.path, path1.depth, '5')).toMatchObject({ step: 'down', remaining: 3 });
+  });
+});
+
+describe('ruteTekst — vejviser-pillen beskriver stryg i rækkefølge', () => {
+  test.each([
+    [['down', 'down'], '2 ned til dig'],
+    [['up', 'up'], '2 op til dig'],
+    [['right'], '1 til siden'],
+    [['left', 'left'], '2 til siden'],
+    [['up', 'right', 'down'], '1 op · 1 til siden · 1 ned'],
+    [['up', 'left'], '1 op · 1 til siden'],
+    [['down', 'down', 'right'], '2 ned · 1 til siden'],
+    [['down', 'left', 'right', 'down'], '1 ned · 2 til siden · 1 ned'],
+  ] as const)('%j → %s', (plan, tekst) => {
+    expect(ruteTekst([...plan])).toBe(tekst);
+  });
+
+  test('wayToMe bærer teksten: fætter går op, til siden og ned (ikke gennem den fælles ane)', () => {
+    expect(wayToMe(wayModel, path124.path, path124.depth, '5')).toMatchObject({ tekst: '1 op · 1 til siden · 1 ned' });
+  });
+
+  test('wayToMe: ane til mig → kun ned', () => {
+    expect(wayToMe(wayModel, path1.path, path1.depth, '4')).toMatchObject({ tekst: '2 ned til dig' });
   });
 });
 

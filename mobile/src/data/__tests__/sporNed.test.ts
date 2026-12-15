@@ -1,4 +1,4 @@
-// Spor (spec 2026-11-29-spor-linjen): ned følger barnet, der fører slægten videre; badgen tæller slægtled; den røde
+// Spor (spec 2026-11-29-spor-linjen): ned følger barnet, der fører slægten videre; pillen beskriver stryg-vejen (#715); den røde
 // streg er en faldlinje ud fra forælder→barn-kanterne. Opdigtede personer.
 import { buildModel, type Db } from '@daa/core';
 import { buildSnapPath, nedBarn, routeToMe, sporHale, sporRute, wayToMe } from '../selectors';
@@ -50,23 +50,23 @@ describe('ned følger barnet, der fører slægten videre', () => {
   test('vej til mig regner sidelæns fra landingsbarnet, også mod venstre', () => {
     const p = buildSnapPath(model, '10', '10');
     expect(routeToMe(model, p.path, p.depth, '32')).toEqual(['down', 'left', 'down', 'down']);
-    expect(wayToMe(model, p.path, p.depth, '32')).toMatchObject({ step: 'down', led: 3, side: 1 });
+    expect(wayToMe(model, p.path, p.depth, '32')).toMatchObject({ step: 'down', tekst: '1 ned · 1 til siden · 2 ned' });
   });
 });
 
-describe('slægtled og faldlinje', () => {
+describe('vejviser-tekst og faldlinje', () => {
   const p = buildSnapPath(model, '10', '10'); // ['10','20','31']
-  test('slægtled: søskende 2, fokus er mig 0', () => {
+  test('søskende: kun til siden; fokus er mig: ingen tekst', () => {
     const bo = buildSnapPath(model, '20', '10');
-    expect(wayToMe(model, bo.path, bo.depth, '22')).toMatchObject({ led: 2 });
-    expect(wayToMe(model, bo.path, bo.depth, '20')).toMatchObject({ step: 'arrived', led: 0 });
+    expect(wayToMe(model, bo.path, bo.depth, '22')).toMatchObject({ step: 'left', tekst: '1 til siden' });
+    expect(wayToMe(model, bo.path, bo.depth, '20')).toMatchObject({ step: 'arrived', tekst: '' });
   });
   test('faldlinje fra forælderen til barnet på vejen, ikke gennem søskende', () =>
     expect(sporRute(model, p.path, p.depth, '30')).toEqual({ lodret: [], skraa: { gap: 0, fra: 1, til: 0 }, fortsaetter: { d: 1, idx: 0 } }));
   test('fra en søskendes barn: lodret op, så faldlinje', () => {
     const q = buildSnapPath(model, '30', '10'); // ['10','22','30','32'], dybde 2
     expect(sporRute(model, q.path, q.depth, '31')).toEqual({ lodret: [0, 1], skraa: { gap: 0, fra: 0, til: 1 }, fortsaetter: { d: 1, idx: 1 } });
-    expect(wayToMe(model, q.path, q.depth, '31')).toMatchObject({ step: 'up', led: 4 });
+    expect(wayToMe(model, q.path, q.depth, '31')).toMatchObject({ step: 'up', tekst: '1 op · 1 til siden · 1 ned' });
   });
   test('mig er ane til fokus: kun lodret', () => {
     expect(sporRute(model, p.path, 2, '10')).toEqual({ lodret: [0, 1], skraa: null, fortsaetter: null });
