@@ -2,9 +2,8 @@
 // overgange. Opdigtede personer.
 import { buildModel, type Db, type Konfidens } from '@daa/core';
 import { anvendHandling, buildSnapPath, type Handling, type NavTilstand } from '../navigation';
-import { routeToMe } from '../selectors';
 import type { AppPerson, Model } from '../types';
-import { findVej, restFra, VEJ_BUDGET, type Restvej, type Vej, type VejTrin } from '../vejviser';
+import { findVej, restFra, ruteTekst, VEJ_BUDGET, vejRute, vejTilMig, type Restvej, type Vej, type VejTrin } from '../vejviser';
 
 const mk = (id: string, name: string, born: number, koen: 'mand' | 'kvinde' | null = null): AppPerson =>
   ({ id, name, born, died: null, years: `* ${born}`, title: '', bio: '', privat: false, koen } as AppPerson);
@@ -132,14 +131,13 @@ const bygLang = (): Model => {
   return byg(ps, fams);
 };
 
-describe('dagens scenarier som planToMe', () => {
+describe('dagens scenarier (den gamle planToMe)', () => {
   const m = bygSpor();
-  const gammel = (t: NavTilstand, me: string) => routeToMe(m, t.snapPath, t.snapDepth, me)!.map((s) => ({ type: s }));
-  test.each([
-    ['ane', '32', '10'], ['efterkommer', '10', '31'], ['fætter', '30', '31'], ['halesag', '10', '32'],
-  ])('%s', (_n, fokus, me) => {
-    const t = fra(m, fokus);
-    expect(handlinger(findVej(m, t, me))).toEqual(gammel(t, me));
+  test.each<[string, string, string, Handling[]]>([
+    ['ane', '32', '10', [UP, UP, UP]], ['efterkommer', '10', '31', [DOWN, DOWN]],
+    ['fætter', '30', '31', [UP, RIGHT, DOWN]], ['halesag', '10', '32', [DOWN, LEFT, DOWN, DOWN]],
+  ])('%s', (_n, fokus, me, forventet) => {
+    expect(handlinger(findVej(m, fra(m, fokus), me))).toEqual(forventet);
   });
   test('fætter = op, højre, ned; halesag = ned, venstre, ned, ned', () => {
     expect(handlinger(findVej(m, fra(m, '30'), '31'))).toEqual([UP, RIGHT, DOWN]);
@@ -528,5 +526,155 @@ describe('budget tæller søgning, ikke forberedelse (fix runde 1)', () => {
       svar.add(v ? 'vej' : 'null');
     }
     expect(svar).toEqual(new Set(['null', 'vej'])); // sweepet krydser grænsen
+  });
+});
+
+// Pillen og den røde streg (#715): samme vej bærer begge.
+describe('ruteTekst', () => {
+  const t0 = fra(bygSpor(), '10');
+  const trinAf = (...hs: Handling[]): VejTrin[] => hs.map((handling) => ({ handling, efter: t0 }));
+  test.each<[Handling[], string]>([
+    [[DOWN, DOWN], '2 ned til dig'],
+    [[UP, UP], '2 op til dig'],
+    [[RIGHT], '1 til siden'],
+    [[LEFT, LEFT], '2 til siden'],
+    [[UP, RIGHT, DOWN], '1 op · 1 til siden · 1 ned'],
+    [[UP, LEFT], '1 op · 1 til siden'],
+    [[DOWN, DOWN, RIGHT], '2 ned · 1 til siden'],
+    [[DOWN, LEFT, RIGHT, DOWN], '1 ned · 2 til siden · 1 ned'],
+    [[], ''],
+  ])('%j → %s', (hs, tekst) => {
+    expect(ruteTekst(bygSpor(), t0, trinAf(...hs))).toBe(tekst);
+  });
+
+  // Barn med far, tre mødre og en forælder uden kendt køn.
+  const bygSider = (): Model => byg(
+    [mk('karl', 'Karl Holm', 1600, 'mand'), mk('anna', 'Anna Dal', 1602, 'kvinde'), mk('berit', 'Berit Dal', 1604, 'kvinde'),
+      mk('else', 'Else Brun', 1606, 'kvinde'), mk('xu', 'Xenia Ukendt', 1608), mk('barn', 'Barn Holm', 1630, 'mand')],
+    [{ id: 'f1', foraeldre: ['karl', 'anna', 'berit', 'else', 'xu'], boern: ['barn'] }],
+  );
+  test('skift først: rolle og navn; flere sider med samme rolle får position', () => {
+    const m = bygSider();
+    const t = fra(m, 'barn');
+    expect(t.snapPath).toEqual(['karl', 'barn']);
+    const v = findVej(m, t, 'else')!;
+    expect(ruteTekst(m, t, v.trin)).toBe('Vælg mor · Anna Dal, 1 af 3');
+    const fraBerit = fra(m, 'barn', { barn: 'berit' });
+    expect(ruteTekst(m, fraBerit, findVej(m, fraBerit, 'else')!.trin)).toBe('Vælg mor · Else Brun, 3 af 3');
+  });
+  test('far, og forælder uden kendt køn', () => {
+    const m = bygSider();
+    const fraAnna = fra(m, 'barn', { barn: 'anna' });
+    expect(ruteTekst(m, fraAnna, findVej(m, fraAnna, 'karl')!.trin)).toBe('Vælg far · Karl Holm');
+    const fraElse = fra(m, 'barn', { barn: 'else' });
+    expect(ruteTekst(m, fraElse, findVej(m, fraElse, 'xu')!.trin)).toBe('Vælg forælder · Xenia Ukendt');
+  });
+  test('skift højere oppe er et løb for sig og tæller ikke som »til siden«', () => {
+    const t = fra(fam, 'hans');
+    const v = findVej(fam, t, 'gudrun')!;
+    expect(ruteTekst(fam, t, v.trin)).toBe('2 op · vælg mor · 1 op');
+  });
+});
+
+describe('vejTilMig', () => {
+  test('skift først: pil mod den side, forælderen står på, og målforælderen', () => {
+    const t = fra(fam, 'hans');
+    expect(vejTilMig(fam, t, 'kirsten')).toMatchObject({
+      status: 'vej', pil: '▸', tekst: 'Vælg mor · Ida Vang', maalForaelder: 'ida',
+    });
+    const iMor = anvendHandling(fam, t, skift('hans', 'ida'))!;
+    expect(vejTilMig(fam, iMor, 'jens')).toMatchObject({ status: 'vej', pil: '◂', tekst: 'Vælg far · Jens Holm', maalForaelder: 'jens' });
+  });
+  test('uden skift: pil efter første handling, ingen målforælder', () => {
+    const m = bygSpor();
+    expect(vejTilMig(m, fra(m, '30'), '31')).toMatchObject({ status: 'vej', pil: '▲', tekst: '1 op · 1 til siden · 1 ned', maalForaelder: null });
+    expect(vejTilMig(m, fra(m, '10'), '31')).toMatchObject({ pil: '▼', tekst: '2 ned til dig' });
+    expect(vejTilMig(m, fra(m, '20'), '22')).toMatchObject({ pil: '◂', tekst: '1 til siden' });
+    expect(vejTilMig(m, fra(m, '22'), '20')).toMatchObject({ pil: '▸' });
+  });
+  test('fremme og ingen vej', () => {
+    const m = bygSpor();
+    expect(vejTilMig(m, fra(m, '20'), '20')).toEqual({ status: 'fremme' });
+    const alene = byg([mk('1', 'A', 1700), mk('2', 'B', 1730), mk('9', 'Fremmed', 1720)], [{ id: 'u', foraeldre: ['1'], boern: ['2'] }]);
+    expect(vejTilMig(alene, fra(alene, '1'), '9')).toEqual({ status: 'ingen' });
+    expect(vejTilMig(alene, fra(alene, '1'), 'ukendt')).toEqual({ status: 'ingen' });
+  });
+  test('en gemt rest beholdes (samme vej)', () => {
+    const t = fra(fam, 'hans');
+    const v = findVej(fam, t, 'kirsten')!;
+    const t2 = v.trin[0].efter;
+    const rest = restFra(v, t2)!;
+    expect(vejTilMig(fam, t2, 'kirsten', rest)).toMatchObject({ status: 'vej', tekst: '1 op · 1 til siden · 1 ned' });
+  });
+});
+
+// Wayfinder-fixturen fra de gamle selektortests: 1 ┬ 2 ┬ 4 / │ └ 7 / └ 3 ── 5 (6 = isoleret, egen rod).
+describe('vej til mig i Spor (de gamle wayToMe/routeToMe-scenarier)', () => {
+  const wm = byg(
+    [mk('1', 'Rod Reventlow', 1644), mk('2', 'Andet led A', 1670), mk('3', 'Andet led B', 1672), mk('4', 'Tredje led A', 1700),
+      mk('7', 'Tredje led B', 1702), mk('5', 'Tredje led C', 1704), mk('6', 'Fremmed slægt', 1680)],
+    [{ id: 'u1', foraeldre: ['1'], boern: ['2', '3'] }, { id: 'u2', foraeldre: ['2'], boern: ['4', '7'] },
+      { id: 'u3', foraeldre: ['3'], boern: ['5'] }],
+  );
+  test.each<[string, string, string, Handling[], string]>([
+    ['mig er ane til fokus', '4', '1', [UP, UP], '▲'],
+    ['fætter: op, højre, ned', '4', '5', [UP, RIGHT, DOWN], '▲'],
+    ['førstefødt-efterkommer', '1', '4', [DOWN, DOWN], '▼'],
+    ['efterkommer uden for førstefødt-halen', '1', '7', [DOWN, DOWN, RIGHT], '▼'],
+    ['søskendeskift mod tidligere-født', '3', '2', [LEFT], '◂'],
+    ['under ikke-førstefødt gren, dybere end halen', '1', '5', [DOWN, RIGHT, DOWN], '▼'],
+  ])('%s', (_n, fokus, me, hs, pil) => {
+    const t = fra(wm, fokus);
+    expect(handlinger(findVej(wm, t, me))).toEqual(hs);
+    expect(vejTilMig(wm, t, me)).toMatchObject({ status: 'vej', pil });
+  });
+  test('fokus er dig: fremme; uden fælles ane eller ukendt: ingen vej', () => {
+    expect(vejTilMig(wm, fra(wm, '4'), '4')).toEqual({ status: 'fremme' });
+    expect(vejTilMig(wm, fra(wm, '4'), '6')).toEqual({ status: 'ingen' });
+    expect(vejTilMig(wm, fra(wm, '4'), 'ukendt')).toEqual({ status: 'ingen' });
+  });
+  test('mig ligger på stien under fokus (scrollet op): ren lodret', () => {
+    const t: NavTilstand = { snapPath: ['1', '3', '5'], snapDepth: 0, foraeldreValg: {} };
+    expect(handlinger(findVej(wm, t, '5'))).toEqual([DOWN, DOWN]);
+    expect(vejTilMig(wm, t, '5')).toMatchObject({ tekst: '2 ned til dig' });
+  });
+  test('ane til mig → kun ned; fætter går op, til siden og ned', () => {
+    expect(vejTilMig(wm, fra(wm, '1'), '4')).toMatchObject({ tekst: '2 ned til dig' });
+    expect(vejTilMig(wm, fra(wm, '4'), '5')).toMatchObject({ tekst: '1 op · 1 til siden · 1 ned' });
+  });
+});
+
+describe('vejRute', () => {
+  const rute =(m: Model, t: NavTilstand, me: string) => vejRute(m, t, findVej(m, t, me)!);
+  test('skift lige over fokus: intet lodret over fokus, skiftet markeres i rækken over', () => {
+    const t = fra(fam, 'hans'); // [olav, karl, jens, hans], dybde 3
+    expect(rute(fam, t, 'kirsten')).toEqual({
+      lodret: [], skraa: null, fortsaetter: null,
+      skift: { d: 2, maalForaelder: 'ida', rolle: 'mor', side: 'hoejre' },
+    });
+  });
+  test('skiftet mod far står til venstre', () => {
+    const iMor = anvendHandling(fam, fra(fam, 'hans'), skift('hans', 'ida'))!;
+    expect(rute(fam, iMor, 'jens').skift).toEqual({ d: iMor.snapDepth - 1, maalForaelder: 'jens', rolle: 'far', side: 'venstre' });
+  });
+  test('skift højere oppe: lodret til skiftet, og den fravalgte kant er ikke rød', () => {
+    const t = fra(fam, 'hans');
+    expect(rute(fam, t, 'gudrun')).toEqual({
+      lodret: [1, 2], skraa: null, fortsaetter: null,
+      skift: { d: 0, maalForaelder: 'gudrun', rolle: 'mor', side: 'hoejre' },
+    });
+  });
+  test('uden skift: som den gamle faldlinje', () => {
+    const m = bygSpor();
+    const p = fra(m, '10'); // ['10','20','31']
+    expect(rute(m, p, '30')).toEqual({ lodret: [], skraa: { gap: 0, fra: 1, til: 0 }, fortsaetter: { d: 1, idx: 0 }, skift: null });
+    const q = fra(m, '30'); // ['10','22','30','32'], dybde 2
+    expect(rute(m, q, '31')).toEqual({ lodret: [0, 1], skraa: { gap: 0, fra: 0, til: 1 }, fortsaetter: { d: 1, idx: 1 }, skift: null });
+    expect(rute(m, { ...p, snapDepth: 2 }, '10')).toEqual({ lodret: [0, 1], skraa: null, fortsaetter: null, skift: null });
+    expect(rute(m, p, '31')).toEqual({ lodret: [0, 1], skraa: null, fortsaetter: null, skift: null });
+  });
+  test('fokus er dig: tom rute', () => {
+    const m = bygSpor();
+    expect(rute(m, fra(m, '30'), '30')).toEqual({ lodret: [], skraa: null, fortsaetter: null, skift: null });
   });
 });

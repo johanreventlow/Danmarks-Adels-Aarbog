@@ -15,6 +15,7 @@ import { buildAux } from '../../data/buildAux';
 import type { RawMedia } from '../../data/types';
 import type { PresensGrundlag } from '../../data/presens';
 import { selectDitFokus, useStore } from '../../store/useStore';
+import { vejTilMig } from '../../data/vejviser';
 
 const mockBogmaerkeliste = jest.fn<Promise<{ data: { person_id: string }[]; error: null }>, []>();
 let mockBrugBogmaerkeliste = false;
@@ -545,6 +546,111 @@ test('vejviser-pillen beskriver vejen i stryg, ikke generationer eller slægtled
   sporLayout(view);
   expect(view.getByText('▼ 2 ned til dig')).toBeOnTheScreen();
   expect(view.queryByText(/^[▲▼◂▸] .*(generation|slægtled)/)).toBeNull();
+});
+
+// Alma har far Carl og mor Frida; Fridas forældre er Gorm og Hanne, og Fridas søster Ida har datteren Kusine.
+const kusineTrae = (() => {
+  const p = (id: string, name: string, koen: 'mand' | 'kvinde', born: number) => ({ ...model.byId['101'], id, name, koen, born });
+  return buildModel({
+    persons: [
+      p('101', 'Alma Prøvesen', 'kvinde', 1800), p('303', 'Carl Papirsen', 'mand', 1770), p('606', 'Frida Moderen', 'kvinde', 1772),
+      p('707', 'Gorm Morfarsen', 'mand', 1740), p('808', 'Hanne Mormoder', 'kvinde', 1742),
+      p('909', 'Ida Andenborg', 'kvinde', 1775), p('1010', 'Kusine Andenborg', 'kvinde', 1805),
+    ],
+    unions: [
+      { id: 'u1', p1: '303', p2: '606', p2_name: null, year: null },
+      { id: 'u2', p1: '707', p2: '808', p2_name: null, year: null },
+      { id: 'u3', p1: '909', p2: null, p2_name: null, year: null },
+    ],
+    parentChild: [
+      { child: '101', parent: '303', union: 'u1' }, { child: '101', parent: '606', union: 'u1' },
+      { child: '606', parent: '707', union: 'u2' }, { child: '606', parent: '808', union: 'u2' },
+      { child: '909', parent: '707', union: 'u2' }, { child: '909', parent: '808', union: 'u2' },
+      { child: '1010', parent: '909', union: 'u3' },
+    ],
+  });
+})();
+
+// Følger pillens første handling (via storens udfoerHandling), indtil pillen siger »Du er her«. Fejler ved gentaget
+// tilstand eller flere skridt end den første vej lovede; hvert skridt skal passe til det, pillen viser.
+async function foelgPillen(view: Awaited<ReturnType<typeof vis>>) {
+  const nu = () => {
+    const s = useStore.getState();
+    return { snapPath: s.snapPath, snapDepth: s.snapDepth, foraeldreValg: s.foraeldreValg };
+  };
+  const foerste = vejTilMig(useStore.getState().model!, nu(), useStore.getState().meId!);
+  if (foerste.status !== 'vej') throw new Error('ingen vej fra start');
+  const max = foerste.vej.trin.length;
+  const sete = new Set<string>();
+  const tekster: string[] = [];
+  for (let i = 0; i <= max; i++) {
+    const noegle = JSON.stringify(nu());
+    expect(sete.has(noegle)).toBe(false);
+    sete.add(noegle);
+    if (view.queryByText('★ Du er her')) return tekster;
+    expect(i).toBeLessThan(max);
+    const v = vejTilMig(useStore.getState().model!, nu(), useStore.getState().meId!);
+    if (v.status !== 'vej') throw new Error(`pillen forsvandt efter ${i} skridt`);
+    expect(view.getByText(`${v.pil} ${v.tekst}`)).toBeOnTheScreen();
+    tekster.push(`${v.pil} ${v.tekst}`);
+    let udfoert = false;
+    act(() => { udfoert = useStore.getState().udfoerHandling(v.vej.trin[0].handling); });
+    expect(udfoert).toBe(true);
+  }
+  throw new Error('nåede ikke dig');
+}
+
+test.each([
+  ['mormor (mor → mormor)', '808', ['▸ Vælg mor · Frida Moderen', '▲ 1 op · vælg mor · 1 op', '▸ Vælg mor · Hanne Mormoder', '▲ 1 op til dig']],
+  ['kusine via mor', '1010', ['▸ Vælg mor · Frida Moderen']],
+])('pillens første handling fører til %s uden gentaget tilstand', async (_navn, me, forventet) => {
+  useStore.setState({ model: kusineTrae, meId: me });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
+  act(() => useStore.getState().setFocus('101'));
+  sporLayout(view);
+  const tekster = await foelgPillen(view);
+  expect(tekster[0]).toBe(forventet[0]);
+  if (me === '808') expect(tekster).toEqual(forventet);
+  expect(useStore.getState().focusId).toBe(me);
+  expect(view.getByText('★ Du er her')).toBeOnTheScreen();
+});
+
+describe('de tre tilstande', () => {
+  const medEna = buildModel({
+    persons: [...kusineTrae.persons, { ...model.byId['101'], id: '505', name: 'Ena Udenfor' }],
+    unions: [{ id: 'u1', p1: '303', p2: '606', p2_name: null, year: null }],
+    parentChild: [{ child: '101', parent: '303', union: 'u1' }, { child: '101', parent: '606', union: 'u1' }],
+  });
+  async function visGenerationer(meId: string | null) {
+    useStore.setState({ model: medEna, meId });
+    const view = await vis('/dit-stamtrae');
+    fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
+    act(() => useStore.getState().setFocus('101'));
+    sporLayout(view);
+    return view;
+  }
+  test('ingen identitet', async () => {
+    const view = await vis('/slaegt/reventlow/stamtrae?fokus=202');
+    fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
+    expect(view.getByText('Vælg dig selv i en profil')).toBeOnTheScreen();
+    expect(view.queryByText(/^[▲▼◂▸] /)).toBeNull();
+  });
+  test('ingen påvist vej: hverken pille eller rød streg', async () => {
+    const view = await visGenerationer('505');
+    expect(view.queryByText(/^[▲▼◂▸] /)).toBeNull();
+    expect(view.queryByText(/^★ Du er her|Vælg dig selv/)).toBeNull();
+    expect(view.queryByText(/^(MOR|FAR|FORÆLDER) ›|^‹ (MOR|FAR|FORÆLDER)/)).toBeNull();
+  });
+  test('målet nået', async () => {
+    const view = await visGenerationer('101');
+    expect(view.getByText('★ Du er her')).toBeOnTheScreen();
+  });
+  test('skift lige over fokus: skiftmærket står i rækken over, og stregen drejer mod moren', async () => {
+    const view = await visGenerationer('606');
+    expect(view.getByText('▸ Vælg mor · Frida Moderen')).toBeOnTheScreen();
+    expect(view.getByText('MOR ›')).toBeOnTheScreen();
+  });
 });
 
 test('Generationer har ingen linje-/slægtledsbjælke og viser kun årstal på kortene', async () => {

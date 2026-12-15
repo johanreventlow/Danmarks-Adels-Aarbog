@@ -25,8 +25,9 @@ import { PersonPicker } from '@/components/PersonPicker';
 import { fokusRulY, naboSoeskende } from '@/data/fokusRul';
 import { hjemForslag, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
-import { boernIBogensOrden, childrenOf, kunAarstal, parentsOf, sporRute, wayToMe, type WayStep } from '@/data/selectors';
+import { boernIBogensOrden, childrenOf, kunAarstal, parentsOf } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
+import { restFra, vejRute, vejTilMig, type Restvej, type Vej, type VejRute, type VejVisning } from '@/data/vejviser';
 import { selectDitTilManglerOffline, selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space, Type } from '@/theme/tokens';
 
@@ -638,7 +639,6 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
 }
 
 // ── Variant C · Spor (gestus-snap) ───────────────────────────────────────────
-const ARROW: Record<Exclude<WayStep, 'arrived'>, string> = { up: '▲', down: '▼', left: '◂', right: '▸' };
 const STEPY = 138; // lodret afstand mellem generationer
 const CARD_W = 150;
 const CARD_H = 104;
@@ -656,10 +656,22 @@ function VariantC({ model, visForfar }: {
   const snapPath = useStore((s) => s.snapPath);
   const snapDepth = useStore((s) => s.snapDepth);
   const meId = useStore(selectMeId);
-  const way = useMemo(
-    () => (meId ? wayToMe(model, snapPath, snapDepth, meId) : undefined),
-    [meId, model, snapPath, snapDepth],
-  );
+  const foraeldreValg = useStore((s) => s.foraeldreValg);
+  const aktivtTrae = useStore((s) => s.aktivtTrae);
+  // Pille og rød streg bæres af den samme vej (vejTilMig/vejRute). Den sidste vej huskes, så en efterprøvet restvej
+  // beholdes; en vej fra et andet meId, et andet kantsæt eller et andet træ vises aldrig.
+  const sidsteVej = useRef<{ vej: Vej; meId: string; indexes: Model['indexes']; trae: TraeNoegle } | null>(null);
+  const { way, rute }: { way: VejVisning | null; rute: VejRute | null } = useMemo(() => {
+    if (!meId) return { way: null, rute: null };
+    const t = { snapPath, snapDepth, foraeldreValg };
+    const husk = sidsteVej.current;
+    const gyldigHusk = husk && husk.meId === meId && husk.indexes === model.indexes && husk.trae === aktivtTrae;
+    const rest: Restvej | null = gyldigHusk ? restFra(husk.vej, t) : null;
+    const visning = vejTilMig(model, t, meId, rest ?? undefined);
+    sidsteVej.current = visning.status === 'vej'
+      ? { vej: visning.vej, meId, indexes: model.indexes, trae: aktivtTrae } : null;
+    return { way: visning, rute: visning.status === 'vej' ? vejRute(model, t, visning.vej) : null };
+  }, [meId, model, snapPath, snapDepth, foraeldreValg, aktivtTrae]);
   const moveSnapGen = useStore((s) => s.moveSnapGen);
   const moveSnapSib = useStore((s) => s.moveSnapSib);
   const setFocus = useStore((s) => s.setFocus);
@@ -676,12 +688,9 @@ function VariantC({ model, visForfar }: {
     return out;
   }, [model, snapPath]);
 
-  // Rød streg som faldlinje ud fra forælder→barn-kanterne (sporRute), ikke gestusserne. Lodret langs sporet;
-  // hvor vejen går til et andet barn end sporets, går stregen fra forælderen over rækken og ned i det barn.
-  const rute = useMemo(
-    () => (meId ? sporRute(model, snapPath, snapDepth, meId) : null),
-    [meId, model, snapPath, snapDepth],
-  );
+  // Rød streg som faldlinje ud fra forælder→barn-kanterne (vejRute), ikke gestusserne. Lodret langs sporet; hvor
+  // vejen går til et andet barn end sporets, går stregen fra forælderen over rækken og ned i det barn; kræver den en
+  // anden forælder, drejer den mod hendes side (skift).
   const redV = useMemo(() => new Set(rute?.lodret ?? []), [rute]);
 
   // Native nested snap-scroll: lodret ScrollView = generationer (snap pr. STEPY), hver række =
@@ -802,6 +811,24 @@ function VariantC({ model, visForfar }: {
                     </View>
                   );
                 })()}
+                {rute?.skift && rute.skift.d === r.d && (() => {
+                  // Vejen kræver en anden forælder: stregen går op fra fokuskortet i mellemrummet og drejer mod
+                  // forælderens side, hvor mærket står ved rækkens kant (Mor-3). Den fravalgte kant er ikke rød.
+                  const { side, rolle } = rute.skift;
+                  const midt = size.w / 2;
+                  const kant = side === 'hoejre' ? size.w - 10 : 10;
+                  const mark = rolle.toUpperCase();
+                  return (
+                    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: GAP_V }}>
+                      <View style={{ position: 'absolute', left: midt - 1, top: GAP_V / 2 - 1, width: 2, height: GAP_V / 2 + 1, backgroundColor: Colors.bordeaux }} />
+                      <View style={{ position: 'absolute', left: Math.min(midt, kant), top: GAP_V / 2 - 1, width: Math.abs(kant - midt), height: 2, backgroundColor: Colors.bordeaux }} />
+                      <Mono size={8} color={Colors.bordeaux}
+                        style={{ position: 'absolute', top: GAP_V / 2 - 16, ...(side === 'hoejre' ? { right: 10 } : { left: 10 }), letterSpacing: 8 * 0.08 }}>
+                        {side === 'hoejre' ? `${mark} ›` : `‹ ${mark}`}
+                      </Mono>
+                    </View>
+                  );
+                })()}
                 <ScrollView
                   ref={(el) => { hRefs.current[r.d] = el; }}
                   horizontal
@@ -864,7 +891,7 @@ function VariantC({ model, visForfar }: {
               <Mono size={8} color={Colors.bordeaux} style={{ letterSpacing: 8 * 0.08, textTransform: 'uppercase' }}>Vælg dig selv i en profil</Mono>
             </View>
           </View>
-        ) : way?.step === 'arrived' ? (
+        ) : way?.status === 'fremme' ? (
           <View style={styles.wayBadge} pointerEvents="none">
             <View style={styles.wayPill}>
               <Mono size={visForfar ? Type.label.fontSize : 9} color={Colors.bordeaux} style={{ letterSpacing: 9 * 0.08 }}>
@@ -872,10 +899,10 @@ function VariantC({ model, visForfar }: {
               </Mono>
             </View>
           </View>
-        ) : way ? (
+        ) : way?.status === 'vej' ? (
           <View style={styles.wayBadge} pointerEvents="none">
             <View style={styles.wayPill}>
-              <Mono size={10} color={Colors.bordeaux}>{`${ARROW[way.step]} ${way.tekst}`}</Mono>
+              <Mono size={10} color={Colors.bordeaux}>{`${way.pil} ${way.tekst}`}</Mono>
             </View>
           </View>
         ) : null}

@@ -3,6 +3,7 @@
 // overgange (anvendHandling), og hvert trin efterprøves mod den kant, det faktisk passerer. En vej, der ikke kan
 // udføres, er ingen vej. Spec: 2026-12-11-mobil-stamtrae-ux-design, »Vejviseren og den røde streg«.
 import { BudgetUdtoemt, debiter, type Tael } from './budget';
+import { foraeldreSider, sideIndeks, type ForaelderRolle } from './foraeldreSider';
 import { anvendHandling, skiftTil, type Handling, type NavTilstand } from './navigation';
 import { boernIBogensOrden } from './selectors';
 import type { Model } from './types';
@@ -263,6 +264,114 @@ export function findVej(
   }
   if (rest) return { start: t, personer: rest.personer, trin: rest.trin, omstridte: omstridteAf(model, rest.personer) };
   return null;
+}
+
+// ── Pillen og den røde streg (#715): begge tegnes af den samme vej ───────────────────────────────────────────────
+
+type Pil = '▲' | '▼' | '◂' | '▸';
+export type VejVisning =
+  | { status: 'fremme' } | { status: 'ingen' }
+  | { status: 'vej'; pil: Pil; tekst: string; vej: Vej; maalForaelder: string | null };
+
+const foer = (t: NavTilstand, trin: VejTrin[], i: number): NavTilstand => (i === 0 ? t : trin[i - 1].efter);
+
+// Skiftet til én side: rolle og navn, og position (»3 af 3«), når flere sider har samme rolle.
+function skiftTekst(model: Model, t: NavTilstand, barn: string, foraelder: string): string {
+  const sider = foraeldreSider(model, barn, vistForaelder(t) ?? null);
+  const maal = sider.find((s) => s.id === foraelder);
+  const rolle: ForaelderRolle = maal?.rolle ?? 'forælder';
+  const samme = sider.filter((s) => s.rolle === rolle);
+  const placering = samme.length > 1 && maal ? `, ${samme.indexOf(maal) + 1} af ${samme.length}` : '';
+  return `Vælg ${rolle} · ${model.byId[foraelder]?.name ?? ''}${placering}`;
+}
+
+// Pillens rutebeskrivelse: første handling som den står; ellers løb i rækkefølge (»2 op · vælg mor · 1 ned«). Et skift
+// er et løb for sig og tæller ikke som »til siden«. Består vejen af ét lodret løb, slutter teksten »til dig« (#715).
+export function ruteTekst(model: Model, t: NavTilstand, trin: VejTrin[]): string {
+  if (!trin.length) return '';
+  const foerste = trin[0].handling;
+  if (foerste.type === 'skift') return skiftTekst(model, t, foerste.barn, foerste.foraelder);
+  const loeb: { ord: string; n: number }[] = [];
+  trin.forEach(({ handling: h }, i) => {
+    let ord: string;
+    if (h.type === 'skift') {
+      const rolle = foraeldreSider(model, h.barn, vistForaelder(foer(t, trin, i)) ?? null).find((s) => s.id === h.foraelder)?.rolle ?? 'forælder';
+      ord = `vælg ${rolle}`;
+    } else ord = h.type === 'up' ? 'op' : h.type === 'down' ? 'ned' : 'til siden';
+    const sidste = loeb[loeb.length - 1];
+    if (sidste?.ord === ord) sidste.n++;
+    else loeb.push({ ord, n: 1 });
+  });
+  const tekst = loeb.map((l) => (l.ord.startsWith('vælg') ? l.ord : `${l.n} ${l.ord}`)).join(' · ');
+  return loeb.length === 1 && loeb[0].ord !== 'til siden' ? `${tekst} til dig` : tekst;
+}
+
+// Pil og tekst for den næste handling mod dig. Tre tilstande holdes adskilt: fremme (fokus er dig), ingen påvist vej
+// (inkl. budgettet nået) og en vej. rest: en tidligere vej, restFra har kendt igen (se findVej).
+export function vejTilMig(model: Model, t: NavTilstand, meId: string, rest?: Restvej): VejVisning {
+  const vej = findVej(model, t, meId, rest ? { rest } : {});
+  if (!vej) return { status: 'ingen' };
+  if (!vej.trin.length) return { status: 'fremme' };
+  const h = vej.trin[0].handling;
+  const tekst = ruteTekst(model, t, vej.trin);
+  if (h.type === 'skift') {
+    const sider = foraeldreSider(model, h.barn, vistForaelder(t) ?? null);
+    // Pilen peger dertil, hvor forælderen står, som ved søskende (projektejeren 15/12).
+    const pil: Pil = sideIndeks(sider, h.foraelder) > sideIndeks(sider, vistForaelder(t) ?? '') ? '▸' : '◂';
+    return { status: 'vej', pil, tekst, vej, maalForaelder: h.foraelder };
+  }
+  const pil: Pil = h.type === 'up' ? '▲' : h.type === 'down' ? '▼' : h.type === 'left' ? '◂' : '▸';
+  return { status: 'vej', pil, tekst, vej, maalForaelder: null };
+}
+
+// Den røde streg langs vejen, ud fra de faktiske forælder→barn-kanter (ikke handlingerne). Rækkerne er sporets rækker.
+//  lodret: mellemrum g (række g → g+1), hvor stregen går lige langs sporet (synlige, gyldige kanter frem til første, der
+//          ikke vises);
+//  skraa: mellemrum g, hvor stregen går fra forælderen (midt) over rækken til barnet på indeks `til` (sporets barn står
+//         på `fra`); fortsaetter: barnet, hvorunder vejen fortsætter uden for de viste rækker;
+//  skift: vejen kræver en anden forælder end den viste: forælderrækken d (barnets dybde − 1), målforælderen og den side,
+//         hun står på. Den fravalgte kant får ingen rød streg.
+export type VejRute = {
+  lodret: number[];
+  skraa: { gap: number; fra: number; til: number } | null;
+  fortsaetter: { d: number; idx: number } | null;
+  skift: { d: number; maalForaelder: string; rolle: ForaelderRolle; side: 'venstre' | 'hoejre' } | null;
+};
+
+export function vejRute(model: Model, t: NavTilstand, vej: Vej): VejRute {
+  const ud: VejRute = { lodret: [], skraa: null, fortsaetter: null, skift: null };
+  const pos = new Map<string, number>();
+  t.snapPath.forEach((id, i) => pos.set(id, i));
+  const { personer } = vej;
+  for (let i = 0; i + 1 < personer.length; i++) {
+    const [x, y] = [personer[i], personer[i + 1]];
+    const px = pos.get(x);
+    if (px == null) break;
+    const py = pos.get(y);
+    if (gyldig(model, x, y)) { // op: y er forælder til x
+      if (py === px - 1) { ud.lodret.push(py); continue; }
+      const vist = px >= 1 ? t.snapPath[px - 1] : undefined;
+      if (vist === undefined) break;
+      const sider = foraeldreSider(model, x, vist);
+      const nu = sideIndeks(sider, vist);
+      const maal = sideIndeks(sider, y);
+      if (nu >= 0 && maal >= 0) ud.skift = { d: px - 1, maalForaelder: y, rolle: sider[maal].rolle, side: maal > nu ? 'hoejre' : 'venstre' };
+      break;
+    }
+    // ned: x er forælder til y
+    if (py === px + 1) { ud.lodret.push(px); continue; }
+    const under = t.snapPath[px + 1];
+    if (under == null) break;
+    const sibs = boernIBogensOrden(model, x).map((p) => p.id);
+    const fra = sibs.indexOf(under);
+    const til = sibs.indexOf(y);
+    if (fra < 0 || til < 0) break;
+    ud.skraa = { gap: px, fra, til };
+    if (i + 2 < personer.length) ud.fortsaetter = { d: px + 1, idx: til };
+    break;
+  }
+  ud.lodret.sort((a, b) => a - b);
+  return ud;
 }
 
 // t strukturelt lig vejens start eller et trins `efter` → resten derfra med start = t og de slægtspersoner, der endnu
