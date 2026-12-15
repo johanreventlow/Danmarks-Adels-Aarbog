@@ -1328,6 +1328,19 @@ test('profilens Vis i stamtræ tømmer forældrevalgene; profil og tilbage bevar
   expect(useStore.getState()).toMatchObject({ focusId: '303', foraeldreValg: {} });
 });
 
+test('profilens Vis i stamtræ tømmer valgene i Dit stamtræ, også når slægtens træ er aktivt', async () => {
+  useStore.setState({ model: stitrae, meId: '101', aktivtTrae: 'slaegt' });
+  const traeer = useStore.getState().traeer;
+  useStore.setState({ traeer: { ...traeer, dit: { ...traeer.dit, focusId: '303', foraeldreValg: { '303': '202' } } } });
+  const view = await vis('/slaegt/reventlow/stamtrae');
+  expect(useStore.getState()).toMatchObject({ aktivtTrae: 'slaegt', traeer: { dit: { foraeldreValg: { '303': '202' } } } });
+  await act(async () => router.push('/person/303'));
+  fireEvent.press(view.getByRole('button', { name: 'Vis i stamtræ' }));
+  const s = useStore.getState();
+  expect(s.aktivtTrae === 'dit' ? s.foraeldreValg : s.traeer.dit.foraeldreValg).toEqual({});
+  expect(s.aktivtTrae === 'dit' ? s.focusId : s.traeer.dit.focusId).toBe('303');
+}, 30000);
+
 test('et ?fokus=-link tømmer slægtens træs forældrevalg', async () => {
   useStore.setState({ model: stitrae, meId: '101', aktivtTrae: 'slaegt', foraeldreValg: { '202': '101' } });
   await vis('/slaegt/reventlow/stamtrae?fokus=202');
