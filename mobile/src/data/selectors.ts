@@ -65,17 +65,23 @@ export function siblingsOf(model: Model, id: string): ModelPerson[] {
 
 // Variant C · slægtsspor: byg en lodret linje [rod … fokus … første-barn-efterkommere]; »første« = først i bogen.
 // depth = indeks for fokus-personen i path. Port af buildSnapPath fra v2-designet (linje 997).
+// barn → valgt forælder (#715). Opstigning følger valget, når det er en gyldig forælder, ellers parentId.
+export type ForaeldreValg = Record<string, string>;
+
 export function buildSnapPath(
   model: Model,
   fid: string,
   fallbackRootId: string | null,
+  valg?: ForaeldreValg,
 ): { path: string[]; depth: number } {
   const up: string[] = [];
   let c: ModelPerson | undefined = model.byId[fid];
   let g = 0;
   while (c && g < 40) {
     up.unshift(c.id);
-    c = c.parentId ? model.byId[c.parentId] : undefined;
+    const valgt: string | undefined = valg?.[c.id];
+    const naeste: string | null | undefined = valgt && parentsOf(model, c.id).some((p) => p.id === valgt) ? valgt : c.parentId;
+    c = naeste ? model.byId[naeste] : undefined;
     g++;
   }
   if (!up.length && fallbackRootId) up.push(fallbackRootId);

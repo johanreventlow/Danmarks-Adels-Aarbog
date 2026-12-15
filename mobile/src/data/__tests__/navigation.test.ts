@@ -1,0 +1,133 @@
+// Navigation som rene overgange (#715). Opdigtede personer.
+import { buildModel, type Db } from '@daa/core';
+import {
+  anvendHandling, BudgetUdtoemt, buildSnapPath, debiter, naboSkift, skiftTil, type NavTilstand,
+} from '../navigation';
+import { useStore } from '../../store/useStore';
+import type { AppPerson, Model } from '../types';
+
+const mk = (id: string, name: string, born: number, koen: 'mand' | 'kvinde' | null = null): AppPerson =>
+  ({ id, name, born, died: null, years: `* ${born}`, title: '', bio: '', privat: false, koen } as AppPerson);
+
+// Olav → Karl (far) ; Karl + Else (mor, uden forældre) → Ida (+ Jens) → Per → Tove. Ét ægteskab med to forældre.
+const byg = (): Model => {
+  const db: Db = {
+    persons: [mk('olav', 'Olav Holm', 1640, 'mand'), mk('karl', 'Karl Holm', 1670, 'mand'), mk('else', 'Else Brun', 1672, 'kvinde'),
+      mk('ida', 'Ida Lindeborg', 1700, 'kvinde'), mk('jens', 'Jens Holm', 1702, 'mand'), mk('per', 'Per Lindeborg', 1730, 'mand'),
+      mk('tove', 'Tove Lindeborg', 1760, 'kvinde')],
+    unions: [
+      { id: 'uo', p1: 'olav', p2: null, p2_name: null, year: null },
+      { id: 'uk', p1: 'karl', p2: 'else', p2_name: null, year: null },
+      { id: 'ui', p1: 'ida', p2: null, p2_name: null, year: null },
+      { id: 'up', p1: 'per', p2: null, p2_name: null, year: null },
+    ],
+    parentChild: [
+      { child: 'karl', parent: 'olav', union: 'uo' },
+      { child: 'ida', parent: 'karl', union: 'uk' }, { child: 'ida', parent: 'else', union: 'uk' },
+      { child: 'jens', parent: 'karl', union: 'uk' }, { child: 'jens', parent: 'else', union: 'uk' },
+      { child: 'per', parent: 'ida', union: 'ui' }, { child: 'tove', parent: 'per', union: 'up' },
+    ],
+  };
+  return { ...buildModel(db), canonicalIdById: {}, parentsUnknownByPerson: {} } as Model;
+};
+const model = byg();
+const fraIda = (valg = {}): NavTilstand => {
+  const s = buildSnapPath(model, 'ida', null, valg);
+  return { snapPath: s.path, snapDepth: s.depth, foraeldreValg: valg };
+};
+
+describe('buildSnapPath med forældrevalg', () => {
+  test('uden valg = dagens sti; ægteskabet er ét, så barnets parentId er den første forælder', () => {
+    const p = buildSnapPath(model, 'ida', null);
+    expect(p.path[p.depth]).toBe('ida');
+    expect(p.path.slice(p.depth)).toEqual(['ida', 'per', 'tove']);
+  });
+  test('valg af moren stiger op ad moren', () => {
+    const p = buildSnapPath(model, 'ida', null, { ida: 'else' });
+    expect(p.path).toEqual(['else', 'ida', 'per', 'tove']);
+    expect(p.depth).toBe(1);
+  });
+  test('valg der ikke er en gyldig forælder ignoreres', () => {
+    expect(buildSnapPath(model, 'ida', null, { ida: 'tove' })).toEqual(buildSnapPath(model, 'ida', null));
+  });
+});
+
+describe('skift', () => {
+  const far = fraIda({ ida: 'karl' });
+  test('Far → Mor bevarer barn og hale; stier af forskellig længde', () => {
+    expect(far.snapPath).toEqual(['olav', 'karl', 'ida', 'per', 'tove']);
+    const mor = anvendHandling(model, far, { type: 'skift', barn: 'ida', foraelder: 'else' })!;
+    expect(mor.snapPath).toEqual(['else', 'ida', 'per', 'tove']);
+    expect(mor.snapPath[mor.snapDepth]).toBe('ida');
+    expect(mor.foraeldreValg).toEqual({ ida: 'else' });
+  });
+  test('Far → Mor → Far = oprindelig sti', () => {
+    const mor = anvendHandling(model, far, { type: 'skift', barn: 'ida', foraelder: 'else' })!;
+    const igen = anvendHandling(model, mor, { type: 'skift', barn: 'ida', foraelder: 'karl' })!;
+    expect(igen.snapPath).toEqual(far.snapPath);
+    expect(igen.snapDepth).toBe(far.snapDepth);
+  });
+  test('afvist for et andet barn og for en ikke-naboside', () => {
+    expect(anvendHandling(model, far, { type: 'skift', barn: 'per', foraelder: 'else' })).toBeNull();
+    expect(anvendHandling(model, far, { type: 'skift', barn: 'ida', foraelder: 'karl' })).toBeNull();
+    expect(anvendHandling(model, far, { type: 'skift', barn: 'ida', foraelder: 'tove' })).toBeNull();
+  });
+  test('naboSkift giver nabosiden; ingen side ud over kanten', () => {
+    expect(naboSkift(model, far, 'hoejre')).toEqual({ type: 'skift', barn: 'ida', foraelder: 'else' });
+    expect(naboSkift(model, far, 'venstre')).toBeNull();
+  });
+  test('skiftTil(Else) fra Far = ét skift; fra Mor tilbage til Far = ét skift', () => {
+    expect(skiftTil(model, far, 'else')).toEqual([{ type: 'skift', barn: 'ida', foraelder: 'else' }]);
+    expect(skiftTil(model, far, 'karl')).toEqual([]);
+    expect(skiftTil(model, far, 'tove')).toBeNull();
+  });
+});
+
+describe('visningskant og flere sider', () => {
+  // Ida har to gyldige forældre; model-udgaven viser en tredje (visningskant) midlertidigt via stien.
+  test('visningskant B: skiftTil(eneste gyldige) er ét skridt, og B er ikke en side bagefter', () => {
+    const m = byg();
+    // B (Olav) vises over Ida uden at være forælder; Karl og Else er gyldige.
+    const t: NavTilstand = { snapPath: ['olav', 'ida', 'per', 'tove'], snapDepth: 1, foraeldreValg: {} };
+    const sider = require('../foraeldreSider').foraeldreSider(m, 'ida', 'olav');
+    expect(sider.map((s: { id: string }) => s.id)).toContain('olav');
+    const skridt = skiftTil(m, t, 'karl')!;
+    expect(skridt).toHaveLength(1);
+    const ny = anvendHandling(m, t, skridt[0])!;
+    const efter = require('../foraeldreSider').foraeldreSider(m, 'ida', ny.snapPath[ny.snapDepth - 1]);
+    expect(efter.map((s: { id: string }) => s.id)).not.toContain('olav');
+  });
+});
+
+describe('op/ned/venstre/højre = storens moveSnapGen/moveSnapSib', () => {
+  const store = useStore;
+  const samme = (h: 'up' | 'down' | 'left' | 'right', t: NavTilstand) => {
+    store.setState({ model, snapPath: t.snapPath, snapDepth: t.snapDepth, focusId: t.snapPath[t.snapDepth] });
+    if (h === 'up') store.getState().moveSnapGen(-1);
+    else if (h === 'down') store.getState().moveSnapGen(1);
+    else store.getState().moveSnapSib(h === 'left' ? -1 : 1);
+    const ny = anvendHandling(model, t, { type: h }) ?? t;
+    expect({ p: ny.snapPath, d: ny.snapDepth }).toEqual({ p: store.getState().snapPath, d: store.getState().snapDepth });
+  };
+  test.each(['up', 'down', 'left', 'right'] as const)('%s fra Ida og fra Per', (h) => {
+    samme(h, fraIda({ ida: 'karl' }));
+    const per = buildSnapPath(model, 'per', null);
+    samme(h, { snapPath: per.path, snapDepth: per.depth, foraeldreValg: {} });
+    const jens = buildSnapPath(model, 'jens', null);
+    samme(h, { snapPath: jens.path, snapDepth: jens.depth, foraeldreValg: {} });
+  });
+});
+
+describe('budget', () => {
+  test('debiter er no-op uden tæller og kaster ved overskridelse', () => {
+    expect(() => debiter(undefined)).not.toThrow();
+    const t = { n: 0, max: 2 };
+    debiter(t); debiter(t);
+    expect(() => debiter(t)).toThrow(BudgetUdtoemt);
+  });
+  test('anvendHandling debiterer 1', () => {
+    const t = { n: 0, max: 5 };
+    anvendHandling(model, fraIda(), { type: 'up' }, t);
+    expect(t.n).toBe(1);
+  });
+});
