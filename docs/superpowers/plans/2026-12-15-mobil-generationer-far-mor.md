@@ -56,19 +56,22 @@ React Native Testing Library, `@daa/core`.
 **Files:**
 - Modify: `packages/core/src/fokusTrae.ts:50,67-100` (den indre `andenForaelder` og `halv`-beregningen)
 - Modify: `packages/core/src/index.ts`
+- Modify: `packages/core/src/buildModel.ts:64,84-90,140` og `packages/core/src/types.ts` (`ModelIndexes`)
 - Test: den eksisterende testfil for `byggFokusRaekker` i `packages/core/src/__tests__/`
 
 **Interfaces:**
+- Produces: `ModelIndexes.foersteFamilieByChild: Record<string, string>` — barnets første fødselsfamilies
+  unionsnøgle (`firstUnionKey`, i dag kun lokal i `buildModel`); bruges af Task 2's sideorden.
 - Produces: `erHalvSoeskende(model: Model, a: string, b: string, foraelder: string): boolean` på kanoniske id'er
   (samme `canon` som `fokusTrae.ts:50`): sand, når begge børns anden forælder under `foraelder` er kendt og
   forskellig; flertydig anden forælder → falsk. `byggFokusRaekker` kalder den; adfærden er uændret.
 
-- [ ] **Step 1: Failing test:** sand for to børn af samme far med hver sin mor; falsk for helsøskende; falsk i
+- [ ] **Step 1: Failing test:** `foersteFamilieByChild` = første unions nøgle for et barn med to familier; `erHalvSoeskende` sand for to børn af samme far med hver sin mor; falsk for helsøskende; falsk i
   fixturen fra `udgaveUenig.test.ts:136` (to mulige mødre).
 - [ ] **Step 2:** `npm run test -w @daa/core -- fokusTrae` → FAIL (eksporten findes ikke).
 - [ ] **Step 3:** Løft `andenForaelder` til modulniveau og eksportér `erHalvSoeskende`.
 - [ ] **Step 4:** `npm run test -w @daa/core` → PASS inkl. `paritet.test.ts` og de eksisterende `halv`-tests.
-- [ ] **Step 5: Commit** `refactor(core): halvsøskende-reglen som egen eksport (#715)`
+- [ ] **Step 5: Commit** `refactor(core): halvsøskende-regel og første fødselsfamilie som eksport (#715)`
 
 ### Task 2: Forældresider (`foraeldreSider`)
 
@@ -88,15 +91,18 @@ React Native Testing Library, `@daa/core`.
 - `uenig` = `model.indexes.udgaveUenigByEdge[`${barn}|${forælder}`]` findes. `udgave` = navnet på den første af
   kantens `sourceIds`, der findes i `model.udgaver` (i `model.udgaver`'s rækkefølge), ellers `null`.
 - `rolle` alene ud fra `koen` (`mand` → far, `kvinde` → mor, ellers forælder).
-- **Sideorden (total):** far før mor før forælder; inden for samme rolle: `!uenig` før `uenig`; dernæst indeks i
-  `parentsByChild[barn]` (indsættelsesorden = første fødselsfamilie først, `buildModel.ts:81-91`); visningskanten
-  (ikke i `parentsByChild`) efter de gyldige med samme rolle; dernæst id.
+- **Sideorden (total, som specen l.402-403):** far før mor før forælder; inden for samme rolle: forælderen i barnets
+  første fødselsfamilie (`model.indexes.childrenByUnion[forælder][foersteFamilieByChild[barn]]` indeholder barnet)
+  før de øvrige; dernæst `udgave`s indeks i `model.udgaver` (ukendt udgave sidst); dernæst id. En visningskant
+  sorteres efter samme regel (den har sin egen familie, ikke den første). `parentsByChild`'s indsættelsesorden bruges
+  **ikke**: den følger `parentChild`-rækkefølgen, ikke familien.
 
 - [ ] **Step 1: Failing tests** — fixtures som eksplicitte `Db` (begge forældre i **samme** union; ikke
   `byg`-hjælperen fra `sporNed.test.ts`, der laver én union pr. forælder):
   - far + mor → `[far, mor]`, gyldige, ikke uenige; én forælder → én side; ingen → `[]`;
-  - de to uenige mødre fra `udgaveUenig.test.ts:136` → `[far, mor, mor]` i `parentsByChild`-orden, `uenig: true`,
-    `udgave` udfyldt efter `model.udgaver`;
+  - de to uenige mødre fra `udgaveUenig.test.ts:136` (begge `uenig`) → moren fra den første fødselsfamilie først,
+    `udgave` udfyldt; samme fixture med `parentChild` i omvendt rækkefølge → samme sideorden;
+  - to mødre uden for den første familie → ordnet efter `model.udgaver`, ukendt udgave sidst;
   - uenig forælder med ukendt køn → `rolle: 'forælder'`, `uenig: true`;
   - visningskant B → med `gyldig: false` efter de gyldige af samme rolle.
 - [ ] **Step 2:** `npx jest foraeldreSider` → FAIL.
@@ -172,14 +178,20 @@ React Native Testing Library, `@daa/core`.
     før stien bygges; stien bygges altid med træets valg.
   - `setVisning('generationer')`: er `snapPath[snapDepth] === focusId`, beholdes stien; ellers `buildSnapPath` med
     valgene.
-- **Kendt grænse:** linkvagten (`TraeSkaerm.tsx:50-63`) anvender samme `?fokus=`-id kun én gang pr. `loadEpoch`;
-  en gentaget indgang med samme id på samme skærm nulstiller derfor ikke. Dokumentér det i en kommentar ved vagten.
+- **Kendt rest (skrevet i specen, PE orienteret):** linkvagten (`TraeSkaerm.tsx:50-63`) anvender samme
+  `?fokus=`-id kun én gang pr. `loadEpoch`, fordi den ikke kan skelne et nyt link fra profil → tilbage; et gentaget
+  link til samme person på samme skærm nulstiller derfor ikke valgene. Kommentar ved vagten.
+- **Diagnose:** efter hver `load()` logger storen i `__DEV__` én linje med antallet af børn, der har en
+  visningskant (barn i `childrenByUnion` under en forælder uden for `parentsOf`). Tallet kan ikke tælles i
+  databasen: `family_member_en_foedselsfamilie` tillader én `barn`-række pr. person, så ekstra kanter opstår først i
+  klientens `collapseSameAs`.
 
 - [ ] **Step 1: Failing tests:** `vaelgForaelder` bevarer `focusId`/`senestSet` og skifter kolonnen; A under mor →
   `moveSnapSib` til halvsøster B → `setVisning('familie')` → `setVisning('generationer')` → B under mor; fokus
   ændret i Familie → stien bygges med valget; `aktiverTrae` frem og tilbage bevarer hvert træs valg; `gaaTil`,
   identitetsvalg og profilens »Vis i stamtræ« (via router og knap, samme person, Dit stamtræ inaktivt) tømmer
-  valgene; profil → tilbage bevarer dem; `load()` live og seed starter tomt; `moveSnapGen(2)` og korttryk tre
+  valgene; profil → tilbage bevarer dem; `load()` live og seed starter tomt; diagnoselinjen logges med det rigtige
+  tal for en fixture med én visningskant; `moveSnapGen(2)` og korttryk tre
   pladser væk (`moveSnapSib(3, { aktivt: true })`) virker som før.
 - [ ] **Step 2:** `npx jest useStore` → FAIL.
 - [ ] **Step 3:** Implementér.
@@ -221,8 +233,11 @@ React Native Testing Library, `@daa/core`.
      leksikografisk `personer.join('|')`.
   4. **Hysterese:** er `opts.rest` givet, og `restFra(rest, t)` ikke `null`, vælges resten, medmindre en kandidat har
      strengt færre trin.
-  5. **Budget:** hver udvidet opstigning, hvert dannet par (også forkastede) og hver simuleret handling (inkl. det
-     `sporHale` og bogordensopslag, den udløser) koster 1; ved `budget` stoppes præcist. Ingen fuldt simuleret
+  5. **Budget:** en tæller `{ n }` føres gennem alt arbejde: hver person besøgt i en opstigning, hvert dannet par
+     (også forkastede), hver handling og hver person, som `sporHale`/`nedBarn`/`boernIBogensOrden` besøger (de får en
+     valgfri tæller-parameter; uden den er adfærden uændret). Når `n` når `budget`, stoppes før næste enhed.
+     `sporHale`-resultater gemmes pr. `(forælder, barn)` i et `WeakMap` på `model.indexes`, så gentagne haler er
+     gratis. Ingen fuldt simuleret
      kandidat → `opts.rest` hvis udførlig, ellers `null`.
   6. **Cache:** opstigninger fra dig i et `WeakMap` med nøglen `model.indexes.parentsByChild` (uændret, når
      `withBios` udskifter `model`, `useStore.ts:59-65`) og `meId`; kun fuldstændige opstigninger gemmes.
@@ -239,7 +254,8 @@ React Native Testing Library, `@daa/core`.
   - hysterese: lige lang ny vej → resten beholdes; strengt kortere → skift;
   - budget: lavt budget før navigation → `null`; lavt budget efter en mellemlanding med `rest` → resten; lavt og
     derefter normalt budget med samme cache → normalt resultat; tæt syntetisk anetab (12 generationer) → resultat
-    eller `null`, forbrug ≤ budget.
+    eller `null`, og tællerens slutværdi ≤ budget (også med en
+    hale-tung fixture, hvor ét søskendetrin udløser en dyb `sporHale`).
 - [ ] **Step 2:** `npx jest vejviser` → FAIL.
 - [ ] **Step 3:** Implementér.
 - [ ] **Step 4:** `npx jest` → PASS.
@@ -330,8 +346,9 @@ React Native Testing Library, `@daa/core`.
 
 **Files:**
 - Create: `mobile/src/components/ForaelderRaekke.tsx`
-- Modify: `mobile/src/components/TraeSkaerm.tsx` (rækken `d === snapDepth - 1`; rækkenøgle
-  `${d}:${snapPath[d-1] ?? 'rod'}`; synk af offsets; »HALV« i fokusrækken; note; fjern bjælken l.715-747,
+- Modify: `mobile/src/components/TraeSkaerm.tsx` (rækken `d === snapDepth - 1` med den **stabile** nøgle
+  `foraeldre:${trae}:${barn}`, så komponenten, dens træk-id, offset, falme-timer og a11y-fokus overlever et skift;
+  øvrige rækker `${d}:${snapPath[d-1] ?? 'rod'}`; synk af offsets; »HALV« i fokusrækken; note; fjern bjælken l.715-747,
   `styles.snapAnden` og den anden hint-linje l.884-888; ny hjælpetekst)
 - Modify tests: `slaegtsnavigation.test.tsx:806-829,1193-1197` (bruger bjælken) omskrives til forælderkortets
   tryk (profil → tilbage bevares som test)
@@ -342,7 +359,10 @@ React Native Testing Library, `@daa/core`.
 - Produces: `<ForaelderRaekke model barn vist bredde traeNoegle stiVersion maalForaelder onTraekStatus onVaelg />`
   - `vist` = `snapPath[snapDepth - 1]` (stiens faktiske forælder).
   - `stiVersion: number` — tæller i `VariantC`, øget ved hver ændring af `snapPath`/`snapDepth`.
-  - `onTraekStatus(s: 'vandret' | 'slip')` — til Task 9.
+  - `onTraekStatus(s: 'vandret' | 'slip')` — til Task 9. **`'vandret'` = pagerens `onScrollBeginDrag`**: i
+    indlejrede ScrollViews udløses den kun, når den native gestus har tildelt trækket den vandrette flade; et lodret
+    træk startet på kortet går til den lodrette flade og giver ingen `onScrollBeginDrag` her. `'slip'` = første
+    afslutning af samme træk-id (se træk-kontrakten).
   - `onVaelg(foraelder: string)` → `vaelgForaelder(barn, foraelder)`.
 - **Sider:** vandret `ScrollView` med `pagingEnabled`, sidebredde = `bredde`, én side pr. `ForaelderSide`. Den
   viste side viser rækken fra stien (børn af `snapPath[snapDepth-2]`, forælderen centreret); en skjult side viser
@@ -370,6 +390,7 @@ React Native Testing Library, `@daa/core`.
 - **Hjælpetekst:** den ordrette nye; den anden linje og bjælken slettes.
 
 - [ ] **Step 1: Failing tests:**
+  - forælderrækken bevarer sin instans over Far → Mor (samme `ref`/mount-tæller);
   - to sider → to prikker, aktiv = vist; én forælder → ingen prikker, `scrollEnabled` falsk;
   - træk (`scrollBeginDrag` → `momentumScrollEnd` med `x = bredde`) → `onVaelg(mor)` én gang;
   - `momentumScrollEnd` uden forudgående `scrollBeginDrag` → intet; hurtigt træk til `x = 2·bredde` → kun nabosiden;
@@ -422,7 +443,7 @@ React Native Testing Library, `@daa/core`.
 - [ ] **Step 2:** Push grenen og opret `gh pr create --draft` efter skabelonen; titel `[MERGE IKKE – afventer #716
   og telefontest] feat(mobil): Far/Mor over fokus i Generationer (#715)`; »mobil:« følger med her; web ikke
   relevant (ingen Generationer).
-- [ ] **Step 3:** Dev-build mod live-data: læs dev-loggens antal visningskanter (Task 2) én gang pr. indlæst graf,
+- [ ] **Step 3:** Dev-build mod live-data: læs dev-loggens antal visningskanter (Task 4) én gang pr. indlæst graf,
   på iOS og Android; skriv tallet i PR'en.
 - [ ] **Step 4:** Release-build på iPhone og Android; telefontesten i trin 2b punkt for punkt med resultat i PR'en.
 - [ ] **Step 5:** Ret spec-status og changelog med PR-nummeret; commit `docs: Far/Mor over fokus bygget (#715)`;

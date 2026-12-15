@@ -422,7 +422,8 @@ forældreskift.
 - **Levetid.** Valgene lever i træets slot ved profil → tilbage, visningsskift og skift mellem de to træer. Et
   træs valg nulstilles ved en eksplicit ny indgang til det træ: søgning, link, `gaaHjem`, `gaaTil` og »Vis i
   stamtræ« fra en profil, også når træet er inaktivt og når det er samme person. En ny graf (genindlæsning,
-  live/offline-skift) og koldstart starter uden valg.
+  live/offline-skift) og koldstart starter uden valg. *Kendt rest:* et link til samme person, som skærmen allerede har
+  anvendt i samme indlæsning, nulstiller ikke, fordi appen ikke kan skelne det fra profil → tilbage (plan-review 15/12).
 
 *Vejviseren og den røde streg*
 - **Én valgt vej** bærer både pillen og stregen. Slægtsvejen går fra fokus op ad gyldige kanter (`parentsOf`) til én
