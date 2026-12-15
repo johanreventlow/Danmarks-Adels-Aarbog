@@ -1840,7 +1840,10 @@ test('et korttryk flytter fokus, og Slægtskab fra profilen regnes stadig fra mi
   expect(selectDitFokus(useStore.getState())).toBe('303');
   expect(view.queryByRole('button', { name: 'Fra: Alma Prøvesen. Skift' })).toBeNull();
 
-  fireEvent.press(view.getByText('Åbn profil ›'));
+  // Kortet i fokus er selv knappen til profilen (#718).
+  const kort = view.getByHintText('Åbner profilen');
+  expect(within(kort).getByText('Carl Papirsen')).toBeOnTheScreen();
+  fireEvent.press(kort);
   expect(view.getPathname()).toBe('/person/303');
   await act(async () => fireEvent.press(view.getByText('Slægtskab')));
   expect(view.getByRole('link', { name: 'DIG, Alma Prøvesen' })).toBeOnTheScreen();
@@ -2223,11 +2226,15 @@ test('børnerækken har en overskrift uden pyntepil', async () => {
   expect(view.queryByRole('button', { name: 'Næste barn' })).toBeNull();
 });
 
-test('Slægtens Fokus bruger mindst 11 px og har en tydelig knap til fokuspersonens profil', async () => {
+// #718: ingen særskilt »Åbn profil«-knap i Familier; kortet i fokus er knappen og viser »›«, som på forsiden.
+test('Slægtens Fokus bruger mindst 11 px, og kortet i fokus er selv knappen til profilen', async () => {
   const view = await vis('/slaegt/reventlow/stamtrae?fokus=101');
   expect(StyleSheet.flatten(view.getByText('I FOKUS').props.style).fontSize).toBeGreaterThanOrEqual(11);
-  const aabnProfil = view.getByRole('button', { name: 'Åbn profil' });
-  expect(StyleSheet.flatten(aabnProfil.props.style).minHeight).toBeGreaterThanOrEqual(44);
-  fireEvent.press(aabnProfil);
+  expect(view.queryByText('Åbn profil ›')).toBeNull();
+  expect(view.getByTestId('fokus-aabn-profil', { includeHiddenElements: true })).toHaveTextContent('›');
+  const kort = view.getByHintText('Åbner profilen');
+  expect(kort.props.accessibilityRole).toBe('button');
+  expect(within(kort).getByText('Alma Prøvesen')).toBeOnTheScreen();
+  fireEvent(kort, 'accessibilityTap');
   expect(view.getPathname()).toBe('/person/101');
 });
