@@ -20,14 +20,15 @@ import { RaekkePil } from '@/components/stamtrae/RaekkePil';
 import { SammenlignArk } from '@/components/stamtrae/SammenlignArk';
 import { Soegefelt } from '@/components/stamtrae/Soegefelt';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
-import { buildBidirectionalColumns, byggFokusRaekker, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
+import { buildBidirectionalColumns, byggFokusRaekker, erHalvSoeskende, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
 import { PersonPicker } from '@/components/PersonPicker';
 import { fokusRulY, naboSoeskende } from '@/data/fokusRul';
 import { hjemForslag, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
 import { boernIBogensOrden, childrenOf, kunAarstal, parentsOf } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
-import { CARD_H, STEPY, fokusMidte, lodretLuft } from '@/components/generationerGeometri';
+import { CARD_GAP, CARD_H, CARD_W, HSTEP, STEPY, fokusMidte, lodretLuft } from '@/components/generationerGeometri';
+import { ForaelderRaekke } from '@/components/ForaelderRaekke';
 import { restFra, vejRute, vejTilMig, type Restvej, type Vej, type VejRute, type VejVisning } from '@/data/vejviser';
 import { selectDitTilManglerOffline, selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space, Type } from '@/theme/tokens';
@@ -640,12 +641,11 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
 }
 
 // ── Variant C · Spor (gestus-snap) ───────────────────────────────────────────
-const CARD_W = 150;
-const CARD_GAP = 14; // vandret mellemrum mellem søskende-kort
 const FRAME_H = 118; // fokusrammens højde; rammen er centreret om fokusMidte
 const FRAME_NUDGE_X = 0.5; // skubber fokus-ramme en anelse mod højre (afbalancerer venstre/højre margin)
 const SPINE_COLOR = 'rgba(34,31,26,0.13)';
 const GAP_V = STEPY - CARD_H; // tomt lodret mellemrum under et (top-justeret) kort = rygrad-segment-højde
+const ingenTraekStatus = () => {}; // forælderkortets falmning kobles på her
 
 function VariantC({ model, visForfar }: {
   model: Model;
@@ -673,7 +673,13 @@ function VariantC({ model, visForfar }: {
   }, [meId, model, snapPath, snapDepth, foraeldreValg, aktivtTrae]);
   const moveSnapGen = useStore((s) => s.moveSnapGen);
   const moveSnapSib = useStore((s) => s.moveSnapSib);
-  const setFocus = useStore((s) => s.setFocus);
+  const vaelgForaelder = useStore((s) => s.vaelgForaelder);
+  // Stiversionen tælles op ved hver ny sti eller dybde; synk og fokusflytning efter et skift hænger på den.
+  const stiTaeller = useRef({ snapPath, snapDepth, version: 0 });
+  if (stiTaeller.current.snapPath !== snapPath || stiTaeller.current.snapDepth !== snapDepth) {
+    stiTaeller.current = { snapPath, snapDepth, version: stiTaeller.current.version + 1 };
+  }
+  const stiVersion = stiTaeller.current.version;
 
   // Hver generation (depth d) = en vandret snap-ScrollView med ALLE søskende; den valgte
   // centreres. d=0 er kun roden. Rækkefølgen er bogens (boernIBogensOrden); først i bogen = indeks 0.
@@ -703,7 +709,6 @@ function VariantC({ model, visForfar }: {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const hRefs = useRef<Record<number, ScrollView | null>>({});
   const vRef = useRef<ScrollView | null>(null);
-  const HSTEP = CARD_W + CARD_GAP;
   // iOS kan anvende contentOffset, før rækkerne er lagt ud, og klemme startpositionen til et for kort indhold
   // (rammen sad et halvt trin over fokuskortet). Når indholdet har sin endelige højde, rettes positionen.
   const retLodret = () => vRef.current?.scrollTo({ x: 0, y: useStore.getState().snapDepth * STEPY, animated: false });
@@ -736,39 +741,25 @@ function VariantC({ model, visForfar }: {
     moveSnapSib(i - selIndex, { aktivt: true }); haptic();
   };
 
-  const focusPerson = snapPath[snapDepth] ? model.byId[snapPath[snapDepth]] : null;
-  // Sporet går op gennem den primære forælder (faderen, når han er kendt; loaderens compareParentOrder). Den anden
-  // forælder — i praksis moderen — vises i topbjælken. Står hendes egne forældre i data (sjældent: kun når hun selv
-  // er født i slægten), flytter et tryk sporet over på hendes linje; ellers åbner det hendes personside.
-  const andenForaelder = useMemo(() => {
-    if (!focusPerson) return null;
-    const p = parentsOf(model, focusPerson.id).find((x) => x.id !== focusPerson.parentId);
-    if (!p) return null;
-    const rolle = p.koen === 'mand' ? 'Far' : p.koen === 'kvinde' ? 'Mor' : 'Forælder';
-    return { person: p, rolle, harSlaegt: parentsOf(model, p.id).length > 0 };
-  }, [model, focusPerson]);
+  // Synk efter hvert skift og layout, også når rækkernes antal og højde er uændret (intet onContentSizeChange):
+  // lodret til dybden og fokusrækken til fokuspersonen. Forælderrækken synker sig selv.
+  useEffect(() => {
+    vRef.current?.scrollTo({ x: 0, y: snapDepth * STEPY, animated: false });
+    const r = rows[snapDepth];
+    if (r) hRefs.current[snapDepth]?.scrollTo({ x: r.selIndex * HSTEP, animated: false });
+  }, [stiVersion, size.w, size.h, rows, snapDepth]);
+
+  // Står stiens øverste person uden forældre og er hun ikke en mand, siges det over rækken (intet snaptrin).
+  const oeverst = model.byId[snapPath[0]];
+  const note = oeverst && oeverst.koen !== 'mand' && parentsOf(model, oeverst.id).length === 0
+    ? (oeverst.koen === 'kvinde' ? 'Hendes forældre er ikke registreret' : 'Forældrene er ikke registreret')
+    : null;
+  const fokusId = snapPath[snapDepth];
+  const vistForaelder = snapDepth > 0 ? snapPath[snapDepth - 1] : null;
+  const maalForaelder = way?.status === 'vej' ? way.maalForaelder : null;
 
   return (
     <View style={{ flex: 1 }}>
-      <View>
-        {andenForaelder ? (
-          <Pressable
-            style={styles.snapAnden}
-            accessibilityRole="button"
-            accessibilityHint={andenForaelder.harSlaegt ? 'Viser denne forælders slægt' : 'Åbner personsiden'}
-            onPress={() => {
-              if (andenForaelder.harSlaegt) { setFocus(andenForaelder.person.id, undefined, { noter: false }); haptic(); }
-              else router.push(`/person/${andenForaelder.person.id}`);
-            }}>
-            <Mono size={9} color={Colors.inkMuted} style={{ letterSpacing: 9 * 0.08, textTransform: 'uppercase' }}>{andenForaelder.rolle}</Mono>
-            <Serif size={14} numberOfLines={1} style={{ flexShrink: 1 }}>{andenForaelder.person.name}</Serif>
-            <View style={{ flex: 1 }} />
-            <Mono size={9} color={andenForaelder.harSlaegt ? Colors.bordeaux : Colors.inkMuted} style={{ letterSpacing: 9 * 0.06 }}>
-              {andenForaelder.harSlaegt ? (andenForaelder.rolle === 'Mor' ? 'Hendes slægt ›' : 'Vis slægten ›') : 'slægt ikke i stamtavlen ›'}
-            </Mono>
-          </Pressable>
-        ) : null}
-      </View>
       <View style={styles.snapContainer} testID="generationer-gitter"
         onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
         {/* contentOffset gælder kun, når rullefladen oprettes. Den oprettes derfor først, når højden er målt og
@@ -785,7 +776,9 @@ function VariantC({ model, visForfar }: {
           onMomentumScrollEnd={(e) => onVEnd(e.nativeEvent.contentOffset.y)}
           contentContainerStyle={{ paddingBottom: vBund }}
         >
-          <View style={{ height: vPad, paddingHorizontal: Space[4] }} />
+          <View style={[styles.snapTopLuft, { height: vPad }]}>
+            {note ? <Mono size={9} color={Colors.inkMuted} style={styles.snapNote}>{note}</Mono> : null}
+          </View>
           {rows.map((r) => {
             const isFocusRow = r.d === snapDepth;
             const usikkerKant = (barn: string) =>
@@ -843,6 +836,17 @@ function VariantC({ model, visForfar }: {
                     </View>
                   );
                 })()}
+                {r.d === snapDepth - 1 && vistForaelder ? (
+                  <>
+                    <ForaelderRaekke model={model} barn={fokusId} vist={vistForaelder} vistRaekke={r.sibIds} bredde={size.w}
+                      traeNoegle={aktivtTrae} stiVersion={stiVersion} maalForaelder={maalForaelder}
+                      onTraekStatus={ingenTraekStatus} onVaelg={(f) => vaelgForaelder(fokusId, f)} />
+                    {rute?.fortsaetter && rute.fortsaetter.d === r.d && (
+                      <Mono size={13} color={Colors.bordeaux} pointerEvents="none"
+                        style={{ position: 'absolute', top: CARD_H - 17, left: hPad + (rute.fortsaetter.idx - r.selIndex) * HSTEP, width: CARD_W, textAlign: 'center' }}>▾</Mono>
+                    )}
+                  </>
+                ) : (
                 <ScrollView
                   ref={(el) => { hRefs.current[r.d] = el; }}
                   horizontal
@@ -867,6 +871,8 @@ function VariantC({ model, visForfar }: {
                     const titel = traeTitel(model, id);
                     const years = kunAarstal(p);
                     const digMaerke = visForfar ? '★ DIN FORFAR' : '★ DIG';
+                    // Halvsøskende i forhold til den viste forælder, beregnet som i core (mulige helsøskende mærkes ikke).
+                    const halv = isFocusRow && !isSel && !!vistForaelder && erHalvSoeskende(model, fokusId, id, vistForaelder);
                     return (
                       <Pressable key={id} onPress={() => tapCard(r.d, i, r.selIndex, id)}
                         style={[styles.snapCard, isMe && styles.snapCardMe, { opacity: isFocusRow ? (isSel ? 1 : 0.62) : 0.45 }]}>
@@ -880,6 +886,7 @@ function VariantC({ model, visForfar }: {
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <Serif size={17} style={{ lineHeight: 18 }} numberOfLines={2}>{p.name}</Serif>
                             {years ? <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 2 }}>{years}</Mono> : null}
+                            {halv ? <Mono size={8} color={Colors.inkMuted} style={styles.snapHalv}>HALV</Mono> : null}
                           </View>
                         </View>
                         {titel ? <BtnLabel size={10.5} color={Colors.bordeaux} numberOfLines={1} style={{ marginTop: 7, fontFamily: Fonts.sansMedium }}>{titel}</BtnLabel> : null}
@@ -891,6 +898,7 @@ function VariantC({ model, visForfar }: {
                     <Mono size={13} color={Colors.bordeaux} style={{ position: 'absolute', top: CARD_H - 17, left: hPad + rute.fortsaetter.idx * HSTEP, width: CARD_W, textAlign: 'center' }}>▾</Mono>
                   )}
                 </ScrollView>
+                )}
               </View>
             );
           })}
@@ -924,12 +932,7 @@ function VariantC({ model, visForfar }: {
       {/* Hjælpetekst i eget bånd under rullefladen (højde efter teksten, mindst 24 pt) */}
       <View style={styles.snapHintBand} pointerEvents="none">
         <Mono size={8} color="#bcae93" style={styles.snapHint}>
-          træk ↕ generationer · ↔ søskende
-        </Mono>
-        {/* Forklaring på, at Spor er én linje: årbogens stamtavle følger faderens linje, og indgiftede mødres egen slægt
-            står kun i data, når de selv er født i slægten (5 af 222 mødre i prod, 8/12). */}
-        <Mono size={8} color="#bcae93" style={styles.snapHint}>
-          sporet følger faderens linje · moderen står øverst
+          ↕ generationer · ↔ søskende · ↔ over dig: far / mor
         </Mono>
       </View>
     </View>
@@ -1065,9 +1068,9 @@ const styles = StyleSheet.create({
   snapCardMe: { borderColor: Colors.bordeaux, borderWidth: 2 }, // mig-kortet: rød ring
   // top sættes fra fokusMidte (kortets midte).
   snapFrame: { position: 'absolute', left: '50%', width: 166, height: FRAME_H, marginLeft: -83 + FRAME_NUDGE_X, borderWidth: 1.5, borderColor: Colors.bordeaux, borderRadius: 18 },
-    // Den anden forælder (i praksis moderen) under topbjælken; samme tætte baggrund, så kortene ikke skinner igennem.
-  snapAnden: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: NavigationSize.pressTarget, paddingHorizontal: 16,
-    backgroundColor: Colors.surfaceGround, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint },
+  snapTopLuft: { paddingHorizontal: Space[4], justifyContent: 'flex-end', alignItems: 'center' },
+  snapNote: { marginBottom: 12, textAlign: 'center', letterSpacing: 9 * 0.04 },
+  snapHalv: { marginTop: 3, letterSpacing: 0.8 },
   snapHintBand: { minHeight: 24, justifyContent: 'center', paddingVertical: 4, backgroundColor: Colors.surfaceGround },
   snapHint: { textAlign: 'center', letterSpacing: 8 * 0.08, textTransform: 'uppercase' },
 });

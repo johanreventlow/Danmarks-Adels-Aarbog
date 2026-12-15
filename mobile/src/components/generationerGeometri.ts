@@ -1,6 +1,9 @@
 // Lodret geometri for Generationer: hvor fokuskortets midte står i rullefladen (#715).
 export const STEPY = 138; // lodret afstand mellem generationer
 export const CARD_H = 104;
+export const CARD_W = 150;
+export const CARD_GAP = 14; // vandret mellemrum mellem søskendekort
+export const HSTEP = CARD_W + CARD_GAP;
 
 // Fokus står lavere end midten, så der bliver plads til rækken med far/mor og vejviseren over det.
 export function fokusMidte(h: number): number {
