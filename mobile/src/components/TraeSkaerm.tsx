@@ -709,6 +709,7 @@ function VariantC({ model, visForfar }: {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const hRefs = useRef<Record<number, ScrollView | null>>({});
   const vRef = useRef<ScrollView | null>(null);
+  const glidX = useRef<number | null>(null); // x et søskendetryk lige har sendt fokusrækken til (animeret)
   // iOS kan anvende contentOffset, før rækkerne er lagt ud, og klemme startpositionen til et for kort indhold
   // (rammen sad et halvt trin over fokuskortet). Når indholdet har sin endelige højde, rettes positionen.
   const retLodret = () => vRef.current?.scrollTo({ x: 0, y: useStore.getState().snapDepth * STEPY, animated: false });
@@ -738,6 +739,7 @@ function VariantC({ model, visForfar }: {
     if (d !== snapDepth) return;
     if (i === selIndex) { router.push(`/person/${id}`); return; }
     hRefs.current[d]?.scrollTo({ x: i * HSTEP, animated: true });
+    glidX.current = i * HSTEP;
     moveSnapSib(i - selIndex, { aktivt: true }); haptic();
   };
 
@@ -750,7 +752,10 @@ function VariantC({ model, visForfar }: {
     const dybde = useStore.getState().snapDepth;
     vRef.current?.scrollTo({ x: 0, y: dybde * STEPY, animated: false });
     const r = raekkerNu.current[dybde];
-    if (r) hRefs.current[dybde]?.scrollTo({ x: r.selIndex * HSTEP, animated: false });
+    // Et tryk på et søskendekort glider allerede dertil (animeret); en ikke-animeret synk til samme x ville afbryde det.
+    const glider = glidX.current;
+    glidX.current = null;
+    if (r && !(glider !== null && glider === r.selIndex * HSTEP)) hRefs.current[dybde]?.scrollTo({ x: r.selIndex * HSTEP, animated: false });
   }, [stiVersion, size.w, size.h]);
 
   // Står stiens øverste person uden forældre og er hun ikke en mand, siges det over rækken (intet snaptrin).

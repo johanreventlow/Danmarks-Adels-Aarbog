@@ -1034,6 +1034,20 @@ test('søskendeskift under Mor beholder forælderrækken, dens side og lukker et
   }
 });
 
+test('tryk på et søskendekort glider: fokusrækken får kun det animerede scrollTo (#715)', async () => {
+  const rul = jest.spyOn(ScrollView.prototype, 'scrollTo');
+  try {
+    const view = await visHolm();
+    const raekke = fokusRaekke(view).instance;
+    rul.mockClear();
+    fireEvent.press(within(fokusRaekke(view)).getByText('Agnes Holm'));
+    expect(useStore.getState().focusId).toBe('agnes');
+    expect(rul.mock.calls.filter((_, i) => rul.mock.contexts[i] === raekke).map((a) => a[0])).toEqual([{ x: 164, animated: true }]);
+  } finally {
+    rul.mockRestore();
+  }
+});
+
 test('en ny model med samme sti (fx biografier) synker ikke fladerne', async () => {
   const rul = jest.spyOn(ScrollView.prototype, 'scrollTo');
   try {
