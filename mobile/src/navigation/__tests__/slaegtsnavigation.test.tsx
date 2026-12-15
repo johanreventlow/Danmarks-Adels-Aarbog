@@ -661,6 +661,20 @@ describe('de tre tilstande', () => {
     expect(view.getByText('▸ Vælg mor · Frida Moderen')).toBeOnTheScreen();
     expect(view.getByText('MOR ›')).toBeOnTheScreen();
   });
+  test('skift over en omstridt kant: den røde stub stiples, ellers ikke (#715)', async () => {
+    const stiplede = (view: Awaited<ReturnType<typeof visGenerationer>>) =>
+      view.UNSAFE_queryAllByType(Line).filter((streg) => streg.props.strokeDasharray && streg.props.stroke === Colors.bordeaux).length;
+    const sikker = await visGenerationer('606');
+    const foer = stiplede(sikker);
+    sikker.unmount();
+    useStore.setState({ model: { ...medEna, indexes: { ...medEna.indexes, konfByEdge: { '101|606': 'omstridt' } } }, meId: '606' });
+    const view = await vis('/dit-stamtrae');
+    fireEvent.press(view.getByRole('button', { name: GENERATIONER }));
+    act(() => useStore.getState().setFocus('101'));
+    sporLayout(view);
+    expect(view.getByText('MOR ›')).toBeOnTheScreen();
+    expect(stiplede(view)).toBe(foer + 1);
+  });
 });
 
 test('Generationer har ingen linje-/slægtledsbjælke og viser kun årstal på kortene', async () => {

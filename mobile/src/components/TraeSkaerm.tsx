@@ -785,8 +785,8 @@ function VariantC({ model, visForfar }: {
           </View>
           {rows.map((r) => {
             const isFocusRow = r.d === snapDepth;
-            const usikkerKant = (barn: string) =>
-              !!konfTekst(model.indexes.konfByEdge?.[`${barn}|${snapPath[r.d]}`]);
+            const usikkerKant = (barn: string, foraelder: string = snapPath[r.d]) =>
+              !!konfTekst(model.indexes.konfByEdge?.[`${barn}|${foraelder}`]);
             const stiplet = usikkerKant(snapPath[r.d + 1]);
             const roed = redV.has(r.d);
             return (
@@ -829,9 +829,12 @@ function VariantC({ model, visForfar }: {
                   const midt = size.w / 2;
                   const kant = side === 'hoejre' ? size.w - 10 : 10;
                   const mark = rolle.toUpperCase();
+                  const stipletSkift = usikkerKant(snapPath[r.d + 1], rute.skift.maalForaelder);
                   return (
                     <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: GAP_V }}>
-                      <View style={{ position: 'absolute', left: midt - 1, top: GAP_V / 2 - 1, width: 2, height: GAP_V / 2 + 1, backgroundColor: Colors.bordeaux }} />
+                      <View style={{ position: 'absolute', left: midt - 1, top: GAP_V / 2 - 1, width: 2, height: GAP_V / 2 + 1, backgroundColor: stipletSkift ? 'transparent' : Colors.bordeaux }}>
+                        {stipletSkift && <StipletSporstreg farve={Colors.bordeaux} bredde={2} />}
+                      </View>
                       <View style={{ position: 'absolute', left: Math.min(midt, kant), top: GAP_V / 2 - 1, width: Math.abs(kant - midt), height: 2, backgroundColor: Colors.bordeaux }} />
                       <Mono size={8} color={Colors.bordeaux}
                         style={{ position: 'absolute', top: GAP_V / 2 - 16, ...(side === 'hoejre' ? { right: 10 } : { left: 10 }), letterSpacing: 8 * 0.08 }}>
