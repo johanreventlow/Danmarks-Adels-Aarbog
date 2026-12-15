@@ -558,9 +558,18 @@ describe('ruteTekst', () => {
     const t = fra(m, 'barn');
     expect(t.snapPath).toEqual(['karl', 'barn']);
     const v = findVej(m, t, 'else')!;
-    expect(ruteTekst(m, t, v.trin)).toBe('Vælg mor · Anna Dal, 1 af 3');
+    expect(ruteTekst(m, t, v.trin)).toBe('Vælg mor · Anna Dal, 2 af 5');
     const fraBerit = fra(m, 'barn', { barn: 'berit' });
-    expect(ruteTekst(m, fraBerit, findVej(m, fraBerit, 'else')!.trin)).toBe('Vælg mor · Else Brun, 3 af 3');
+    expect(ruteTekst(m, fraBerit, findVej(m, fraBerit, 'else')!.trin)).toBe('Vælg mor · Else Brun, 4 af 5');
+  });
+  test('far, to mødre: pillen tæller blandt alle sider som forælderkortet (#715)', () => {
+    const m = byg(
+      [mk('far', 'Far Holm', 1600, 'mand'), mk('ida', 'Ida Lindeborg', 1602, 'kvinde'), mk('sofie', 'Else Brun', 1606, 'kvinde'),
+        mk('barn', 'Barn Holm', 1630, 'mand')],
+      [{ id: 'f1', foraeldre: ['far', 'ida', 'sofie'], boern: ['barn'] }],
+    );
+    const t = fra(m, 'barn', { barn: 'ida' });
+    expect(ruteTekst(m, t, findVej(m, t, 'sofie')!.trin)).toBe('Vælg mor · Else Brun, 3 af 3');
   });
   test('far, og forælder uden kendt køn', () => {
     const m = bygSider();

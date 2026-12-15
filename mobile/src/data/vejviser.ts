@@ -281,7 +281,7 @@ function skiftTekst(model: Model, t: NavTilstand, barn: string, foraelder: strin
   const maal = sider.find((s) => s.id === foraelder);
   const rolle: ForaelderRolle = maal?.rolle ?? 'forælder';
   const samme = sider.filter((s) => s.rolle === rolle);
-  const placering = samme.length > 1 && maal ? `, ${samme.indexOf(maal) + 1} af ${samme.length}` : '';
+  const placering = samme.length > 1 && maal ? `, ${sider.indexOf(maal) + 1} af ${sider.length}` : '';
   return `Vælg ${rolle} · ${model.byId[foraelder]?.name ?? ''}${placering}`;
 }
 
