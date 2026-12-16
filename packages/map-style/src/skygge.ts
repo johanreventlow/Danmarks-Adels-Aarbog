@@ -3,8 +3,13 @@ import type { CircleLayerSpecification } from '@maplibre/maplibre-gl-style-spec'
 /** Lag- og kilde-id for den bløde skygge under usikre kortpunkter (#627). */
 export const SKYGGE_ID = 'kort-skygger';
 
+/** Skyggens radius i skærmpixel: et slør lidt over dobbelt så bredt som seglet (26 px). */
+export const SKYGGE_PX = 30;
+
 /**
- * Blød skygge (cirkel i meter via r22 pr. feature) under punkter, hvis placering er usikker.
+ * Blødt slør under punkter, der er usikre eller er et område (#627). Fast størrelse på skærmen ved alle zoomniveauer
+ * (projektejeren 17/12): sløret siger »her er vi usikre«, ikke hvor bredt; en størrelse i meter forsvandt tæt på og
+ * langt ude og lovede en præcision, typegættet ikke har. Fuldt blødt (blur 1), så kanten flyder ud.
  * Ren JSON, så mobilens WebView kan få laget indlejret som tekst.
  */
 export function skyggeLag(farve: string): CircleLayerSpecification {
@@ -12,12 +17,11 @@ export function skyggeLag(farve: string): CircleLayerSpecification {
     id: SKYGGE_ID,
     type: 'circle',
     source: SKYGGE_ID,
-    minzoom: 8,
     paint: {
       'circle-color': farve,
-      'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 0, 0, 22, ['get', 'r22']],
-      'circle-blur': 0.5,
-      'circle-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0.25, 15, 0],
+      'circle-radius': SKYGGE_PX,
+      'circle-blur': 1,
+      'circle-opacity': 0.35,
     },
   };
 }
