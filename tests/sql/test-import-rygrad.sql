@@ -6,8 +6,9 @@
   \echo 'IMPORT_RYGRAD_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('grundlag','udskudt','accept','person') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
-       :'gruppe'='udskudt' AS g_udskudt, :'gruppe'='accept' AS g_accept, :'gruppe'='person' AS g_person \gset
+SELECT :'gruppe' IN ('grundlag','udskudt','accept','person','identitet') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
+       :'gruppe'='udskudt' AS g_udskudt, :'gruppe'='accept' AS g_accept, :'gruppe'='person' AS g_person,
+       :'gruppe'='identitet' AS g_identitet \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_RYGRAD_TEST_FEJL: ukendt gruppe'
@@ -1338,4 +1339,504 @@ BEGIN
 END $test$;
 ROLLBACK;
 \echo OK person
+\endif
+
+-- =====================================================================================================================
+-- Gruppe identitet (Task 8): regelafgørelser for identitet (import_regel i kernen, identity_rule-writeren).
+-- Posterne, personas, godkendelsen og de fremmede rækker står i import-kontrol/identitet-fixture.sql. S5 (person_from_persona)
+-- opretter oprettelsesposternes personer (R8a: ingen ny_person i import_regel); medlemmerne og kort_samme-posterne bindes her.
+-- =====================================================================================================================
+\if :g_identitet
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/identitet-fixture.sql
+
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+CREATE TEMP TABLE idf_ctx(navn text PRIMARY KEY,v jsonb NOT NULL) ON COMMIT DROP;
+
+-- Kataloget: skriveren er en klient-RPC for authenticated; kernens hjælper er lukket; kernen kender oprindelsen.
+DO $test$
+BEGIN
+  PERFORM pg_temp.rygrad_tjek('identitet_writer_acl',
+    has_function_privilege('authenticated','public.red_apply_reimport_identity_rule(uuid,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('anon','public.red_apply_reimport_identity_rule(uuid,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('service_role','public.red_apply_reimport_identity_rule(uuid,text,jsonb)','EXECUTE')
+    AND NOT EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                     WHERE p.oid='public.red_apply_reimport_identity_rule(uuid,text,jsonb)'::regprocedure AND a.grantee=0)
+    AND (SELECT prosecdef FROM pg_proc WHERE oid='public.red_apply_reimport_identity_rule(uuid,text,jsonb)'::regprocedure)
+    AND NOT has_function_privilege('anon','private.check_import_regel(uuid,bigint,integer,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('authenticated','private.check_import_regel(uuid,bigint,integer,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('service_role','private.check_import_regel(uuid,bigint,integer,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('authenticated','private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','EXECUTE'));
+  PERFORM pg_temp.rygrad_tjek('katalog_uaendret_af_identitet',NOT EXISTS (SELECT 1 FROM private.creation_import_katalog_vagt()));
+END $test$;
+
+-- S5 opretter oprettelsesposterne k (klynge 1), k2 (klynge 2) og n (ny person). Disse kvitteringer forbruges: ny_person
+-- går aldrig gennem import_regel (R8a), men S5 efterlader præcis én forbrugt oprettelseskvittering pr. person.
+DO $test$
+DECLARE s jsonb; v_s5 jsonb; v_pk bigint; v_pk2 bigint; v_pn bigint; v_pg bigint;
+BEGIN
+  s:=pg_temp.idf_scenarie(1);
+  v_s5:=pg_temp.pf_koer((s->>'import')::uuid,'ident-s5',jsonb_build_array(
+    pg_temp.pf_payload(s,'k'),pg_temp.pf_payload(s,'k2'),pg_temp.pf_payload(s,'n')));
+  v_pk:=(v_s5#>>'{kvitteringer,0}')::bigint; v_pk2:=(v_s5#>>'{kvitteringer,1}')::bigint; v_pn:=(v_s5#>>'{kvitteringer,2}')::bigint;
+  INSERT INTO idf_ctx VALUES ('s',s),('pk',to_jsonb(v_pk)),('pk2',to_jsonb(v_pk2)),('pn',to_jsonb(v_pn));
+  PERFORM pg_temp.rygrad_tjek('s5_opretter_oprettelsesposter',
+    (SELECT count(*) FROM public.person WHERE id IN (v_pk,v_pk2,v_pn) AND staged)=3
+    AND (SELECT count(*) FROM private.source_persona_identity i WHERE i.canonical_person_id IN (v_pk,v_pk2,v_pn)
+          AND i.decision_status='accepted' AND i.version=1 AND NOT i.evidence ? 'rule' AND NOT i.evidence ? 'basis')=3);
+  -- Præcis én oprettelseskvittering pr. person er udstedt og forbrugt: ingen er tilbage, og hver persona har én identitetshændelse.
+  PERFORM pg_temp.rygrad_tjek('ny_person_forbruger_s5_kvitteringen',
+    NOT EXISTS (SELECT 1 FROM private.person_create_receipt WHERE person_id IN (v_pk,v_pk2,v_pn))
+    AND (SELECT count(*) FROM private.source_persona_identity_event e WHERE e.canonical_person_id=v_pn)=1);
+  -- R8a: ny_person er ikke en import_regel-grundlag. Skriveren og kernen afviser den.
+  PERFORM pg_temp.idf_koer((s->>'import')::uuid,'ny_person_ikke_via_regel_writer',jsonb_build_array(
+    pg_temp.idf_payload(s,'z')||'{"grundlag":"ny_person"}'::jsonb),'IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne((s->>'import')::uuid,'ny_person_ikke_via_regel_kerne',(s#>>'{records,z,persona}')::uuid,v_pk,
+    '{"rule":"import-klynge-v1","rule_version":1,"grundlag":"ny_person"}','IMPORT_REGEL_ORIGIN_INVALID');
+  -- Efter afvisningerne er z stadig uden identitet, og S5's kvittering er ikke genudstedt.
+  PERFORM pg_temp.rygrad_tjek('ny_person_ikke_via_regel',
+    NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,z,persona}')::uuid));
+END $test$;
+
+-- S5 afviser alle personas, hvis afgørelse ikke er oprettelse: kort_samme-posten (hovedpost bundet til prod-personen) og
+-- klyngemedlemmerne får hverken S5, S7a, familier eller medlemskab i L1b (Task 11-13 ejer familiesiden).
+DO $test$
+DECLARE s jsonb; v_imp uuid;
+BEGIN
+  s:=(SELECT v FROM idf_ctx WHERE navn='s'); v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.pf_koer(v_imp,'ident-s5-kort_samme',jsonb_build_array(pg_temp.pf_payload(s,'p')),'PERSON_FROM_PERSONA_OPRETTELSESGATE');
+  PERFORM pg_temp.pf_koer(v_imp,'ident-s5-medlem',jsonb_build_array(pg_temp.pf_payload(s,'m2')),'PERSON_FROM_PERSONA_OPRETTELSESGATE');
+  PERFORM pg_temp.rygrad_tjek('s5_afviser_kort_samme_og_medlem',
+    NOT EXISTS (SELECT 1 FROM public.person_external_id x WHERE x.source_id=-990061
+                  AND x.record_key IN (s#>>'{records,p,key}',s#>>'{records,m2,key}')));
+END $test$;
+
+-- import_regel kræver en åben importbatch, den rigtige evidensform og afgørelsens version 0; basis hører til menneskelige
+-- afgørelser og er forbudt for en maskinoprindelse.
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pk bigint; v_z uuid; v_ev jsonb;
+BEGIN
+  s:=(SELECT v FROM idf_ctx WHERE navn='s'); v_imp:=(s->>'import')::uuid; v_pk:=(SELECT v FROM idf_ctx WHERE navn='pk')::text::bigint;
+  v_z:=(s#>>'{records,m3,persona}')::uuid; v_ev:=pg_temp.idf_evidens(s,'m3');
+  -- Uden import: skriveren afviser, og kernen afviser uden en åben importbatch.
+  PERFORM pg_temp.idf_koer(NULL,'import_regel_kraever_import_writer',jsonb_build_array(pg_temp.idf_payload(s,'m1')),
+    'IDENTITY_RULE_IMPORT_KRAEVET',p_uden_import=>true);
+  PERFORM pg_temp.idf_kerne(v_imp,'import_regel_kraever_import_kerne',v_z,v_pk,v_ev||jsonb_build_object('batch_id',gen_random_uuid()),
+    'IMPORT_REGEL_ORIGIN_INVALID',p_uden_batch=>true);
+  PERFORM pg_temp.rygrad_tjek('import_regel_kraever_import',true);
+  -- Evidensformen er et eksakt nøglesæt (R8d); batch_id er den åbne batch.
+  PERFORM pg_temp.idf_kerne(v_imp,'evidens_forkert_batch',v_z,v_pk,v_ev||jsonb_build_object('batch_id',gen_random_uuid()),'IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'evidens_basis_forbudt',v_z,v_pk,v_ev||'{"basis":"web_detail"}','IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'evidens_ekstra_nøgle',v_z,v_pk,v_ev||'{"ekstra":1}','IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'evidens_mangler_rule_version',v_z,v_pk,v_ev-'rule_version','IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'evidens_forkert_regel',v_z,v_pk,v_ev||'{"rule":"andet-v1"}','IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'evidens_forkert_regelversion',v_z,v_pk,v_ev||'{"rule_version":2}','IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'evidens_klynge_ikke_sha',v_z,v_pk,v_ev||'{"klynge":"abc"}','IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'evidens_klynge_og_noegle',v_z,v_pk,v_ev||'{"noegle":"x"}','IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'afgoerelse_ikke_accepted',v_z,NULL,v_ev,'IMPORT_REGEL_ORIGIN_INVALID',p_status=>'rejected');
+  PERFORM pg_temp.idf_kerne(v_imp,'version_skal_vaere_0',v_z,v_pk,v_ev,'EVIDENCE_IDENTITY_VERSION_CONFLICT: expected 1, current 0',p_version=>1);
+  PERFORM pg_temp.idf_kerne(v_imp,'ukendt_grundlag',v_z,v_pk,v_ev||'{"grundlag":"andet"}','IMPORT_REGEL_ORIGIN_INVALID');
+END $test$;
+
+-- Klyngemedlemmer bindes til personen, S5 oprettede til oprettelsesposten; ingen ny person, ingen ny ekstern id, intet narrativ.
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pk bigint; v_res jsonb; v_n_person bigint; v_n_ext bigint; v_n_narr bigint; v_batch uuid; v_ev jsonb;
+BEGIN
+  s:=(SELECT v FROM idf_ctx WHERE navn='s'); v_imp:=(s->>'import')::uuid; v_pk:=(SELECT v FROM idf_ctx WHERE navn='pk')::text::bigint;
+  SELECT count(*) INTO v_n_person FROM public.person;
+  SELECT count(*) INTO v_n_ext FROM public.person_external_id;
+  SELECT count(*) INTO v_n_narr FROM public.narrative;
+  v_res:=pg_temp.idf_koer(v_imp,'klyngemedlem',jsonb_build_array(pg_temp.idf_payload(s,'m1'),pg_temp.idf_payload(s,'m2')));
+  v_batch:=(v_res->>'batch')::uuid;
+  PERFORM pg_temp.rygrad_tjek('klyngemedlem_bindes',
+    v_res#>>'{finalize,status}'='finalized' AND v_res#>>'{finalize,counts,identity_rule}'='2'
+    AND (SELECT count(*) FROM private.source_persona_identity i WHERE i.canonical_person_id=v_pk AND i.decision_status='accepted')=3
+    AND (SELECT count(*) FROM private.source_persona_identity i WHERE i.source_persona_id IN ((s#>>'{records,m1,persona}')::uuid,(s#>>'{records,m2,persona}')::uuid)
+          AND i.canonical_person_id=v_pk AND i.decision_status='accepted' AND i.version=1
+          AND i.evidence=jsonb_build_object('rule','import-klynge-v1','rule_version',1,'batch_id',v_batch,'grundlag','klynge',
+                                            'klynge',s#>>'{records,k,klynge}'))=2
+    AND (SELECT count(*) FROM private.reimport_event WHERE batch_id=v_batch AND operation='identity_rule')=2
+    AND v_res#>>'{kvitteringer,0,status}'='bundet' AND (v_res#>>'{kvitteringer,0,person_id}')::bigint=v_pk);
+  PERFORM pg_temp.rygrad_tjek('klyngemedlem_skriver_kun_identitet',
+    (SELECT count(*) FROM public.person)=v_n_person AND (SELECT count(*) FROM public.person_external_id)=v_n_ext
+    AND (SELECT count(*) FROM public.narrative)=v_n_narr
+    AND NOT EXISTS (SELECT 1 FROM public.person_external_id x WHERE x.source_id=-990061 AND x.record_key IN (s#>>'{records,m1,key}',s#>>'{records,m2,key}'))
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.batch_id=v_batch
+          AND w.tabel NOT IN ('private.source_persona_identity','private.source_persona_identity_event','private.reimport_event','private.reimport_authorization','private.reimport_batch')));
+  -- Medlemmer og oprettelsespost har hver deres identitetshændelse, og identiteten står på importens skriveliste.
+  PERFORM pg_temp.rygrad_tjek('klyngemedlem_paa_skrivelisten',
+    EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.batch_id=v_batch AND w.tabel='private.source_persona_identity'));
+  INSERT INTO idf_ctx VALUES ('klynge_batch',to_jsonb(v_batch));
+END $test$;
+
+-- Klyngens struktur: den valgte oprettelsespost, klyngens sha og personen efterprøves hos oprettelsesposten (B7/B8/R8b).
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pk bigint; v_pk2 bigint; v_ev jsonb; v_m3 uuid; v_m4 uuid; v_m5 uuid; v_k uuid;
+BEGIN
+  s:=(SELECT v FROM idf_ctx WHERE navn='s'); v_imp:=(s->>'import')::uuid;
+  v_pk:=(SELECT v FROM idf_ctx WHERE navn='pk')::text::bigint; v_pk2:=(SELECT v FROM idf_ctx WHERE navn='pk2')::text::bigint;
+  v_m3:=(s#>>'{records,m3,persona}')::uuid; v_m4:=(s#>>'{records,m4,persona}')::uuid; v_m5:=(s#>>'{records,m5,persona}')::uuid;
+  v_k:=(s#>>'{records,k,persona}')::uuid;
+  -- Skriveren: sha'en skal være oprettelsesposten sha (m3's række bærer en anden), oprettelsesposten skal have en række (m4).
+  PERFORM pg_temp.idf_koer(v_imp,'klynge_sha_skal_matche_oprettelsespost',jsonb_build_array(pg_temp.idf_payload(s,'m3')),
+    'IDENTITY_RULE_OPRETTELSESPOST');
+  PERFORM pg_temp.idf_koer(v_imp,'klynge_oprettelsespost_uden_afgoerelse',jsonb_build_array(pg_temp.idf_payload(s,'m4')),
+    'IDENTITY_RULE_OPRETTELSESPOST');
+  PERFORM pg_temp.idf_koer(v_imp,'klynge_payload_sha_ikke_afgoerelsen',jsonb_build_array(
+    pg_temp.idf_payload(s,'m5')||jsonb_build_object('klynge',pg_temp.rygrad_sha('anden-klynge'))),'IDENTITY_RULE_DISPOSITION');
+  PERFORM pg_temp.idf_koer(v_imp,'klynge_oprettelsesposten_selv',jsonb_build_array(pg_temp.idf_payload(s,'k')),'IDENTITY_RULE_OPRETTELSESPOST');
+  PERFORM pg_temp.idf_koer(v_imp,'klynge_payload_person_id_afvist',jsonb_build_array(
+    pg_temp.idf_payload(s,'m5')||jsonb_build_object('person_id',v_pk2)),'IDENTITY_RULE_PAYLOAD_UGYLDIG');
+  -- Kernen alene (uden skriverens opslag): rigtig sha men forkert person (klyngens oprettelsespost har en anden person).
+  PERFORM pg_temp.idf_kerne(v_imp,'kerne_klynge_forkert_person',v_m5,v_pk,pg_temp.idf_evidens(s,'m5'),'IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'kerne_klynge_sha_matcher_ikke_oprettelsesposten',v_m3,v_pk,pg_temp.idf_evidens(s,'m3'),'IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'kerne_klynge_oprettelsespost_uden_afgoerelse',v_m4,v_pk,pg_temp.idf_evidens(s,'m4'),'IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'kerne_klynge_payload_sha_ikke_afgoerelsen',v_m5,v_pk2,
+    pg_temp.idf_evidens(s,'m5')||jsonb_build_object('klynge',pg_temp.rygrad_sha('anden-klynge')),'IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'kerne_klynge_fremmed_person',v_m5,-990062,pg_temp.idf_evidens(s,'m5'),'IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'kerne_klynge_prod_person',v_m5,-990061,pg_temp.idf_evidens(s,'m5'),'IMPORT_REGEL_ORIGIN_INVALID');
+  -- Oprettelsesposten selv er aldrig sit eget medlem (kernen: version 1 er ikke 0, og rækken peger på sig selv).
+  PERFORM pg_temp.idf_kerne(v_imp,'kerne_klynge_oprettelsesposten_selv',v_k,v_pk,pg_temp.idf_evidens(s,'k'),'IMPORT_REGEL_ORIGIN_INVALID',p_version=>1);
+  PERFORM pg_temp.rygrad_tjek('klynge_struktur_efterproeves',
+    NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id IN (v_m3,v_m4,v_m5)));
+END $test$;
+
+-- Et medlem kan ikke bindes, før oprettelsesposten har fået sin person (S5 har ikke kørt endnu).
+DO $test$
+DECLARE s jsonb; v_imp uuid;
+BEGIN
+  s:=pg_temp.idf_scenarie(2); v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.idf_koer(v_imp,'klynge_oprettelsespost_ikke_oprettet',jsonb_build_array(pg_temp.idf_payload(s,'m1')),
+    'IDENTITY_RULE_OPRETTELSESPOST_IKKE_OPRETTET');
+  PERFORM pg_temp.idf_kerne(v_imp,'kerne_klynge_oprettelsespost_ikke_oprettet',(s#>>'{records,m1,persona}')::uuid,-990062,
+    pg_temp.idf_evidens(s,'m1'),'IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.rygrad_tjek('klynge_oprettelsespost_ikke_oprettet',true);
+END $test$;
+
+-- Fremmede personas: en persona i en anden import, eller med en identitet, der ikke er skrevet under importen, rører vi ikke.
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_x uuid;
+BEGIN
+  s:=(SELECT v FROM idf_ctx WHERE navn='s'); v_imp:=(s->>'import')::uuid; v_x:=(s#>>'{records,x,persona}')::uuid;
+  PERFORM pg_temp.idf_koer(v_imp,'fremmed_persona_writer',jsonb_build_array(pg_temp.idf_payload(s,'x','kort_samme')),'IMPORT_PERSONA_FREMMED');
+  PERFORM pg_temp.idf_kerne(v_imp,'fremmed_persona_kerne',v_x,-990061,pg_temp.idf_evidens(s,'x','kort_samme'),'IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.rygrad_tjek('fremmed_persona_afvist',
+    NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=v_x));
+END $test$;
+
+-- kort_samme: oprettelsesposten er IKKE prod-personens; personen kommer af afgørelsens kolonne person_id, og kun identiteten
+-- skrives. Afvisningerne først (på p2, som forbliver ubundet), så bindingen af p.
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pk bigint; v_p2 uuid; v_ev jsonb; v_res jsonb; v_foer jsonb; v_batch uuid;
+BEGIN
+  s:=(SELECT v FROM idf_ctx WHERE navn='s'); v_imp:=(s->>'import')::uuid; v_pk:=(SELECT v FROM idf_ctx WHERE navn='pk')::text::bigint;
+  v_p2:=(s#>>'{records,p2,persona}')::uuid;
+  PERFORM pg_temp.idf_koer(v_imp,'kort_samme_forkert_person_id',jsonb_build_array(
+    pg_temp.idf_payload(s,'p2','kort_samme')||'{"person_id":-990062}'),'IDENTITY_RULE_DISPOSITION');
+  PERFORM pg_temp.idf_koer(v_imp,'kort_samme_forkert_noegle',jsonb_build_array(
+    pg_temp.idf_payload(s,'p2','kort_samme')||'{"noegle":"andet"}'),'IDENTITY_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.idf_koer(v_imp,'kort_samme_grundlag_er_klynge',jsonb_build_array(pg_temp.idf_payload(s,'p2')||jsonb_build_object('klynge',s#>>'{records,k,klynge}')),'IDENTITY_RULE_DISPOSITION');
+  PERFORM pg_temp.idf_koer(v_imp,'kort_samme_uden_afgoerelse',jsonb_build_array(
+    pg_temp.idf_payload(s,'z','kort_samme')),'IDENTITY_RULE_DISPOSITION');
+  -- Kernen alene: importens egen person, en fremmed staged person og en person uden afgørelse.
+  PERFORM pg_temp.idf_kerne(v_imp,'kerne_kort_samme_importens_egen_person',v_p2,v_pk,pg_temp.idf_evidens(s,'p2','kort_samme'),'IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'kerne_kort_samme_fremmed_staged_person',v_p2,-990062,pg_temp.idf_evidens(s,'p2','kort_samme'),'IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'kerne_kort_samme_uden_afgoerelse',(s#>>'{records,z,persona}')::uuid,-990061,
+    pg_temp.idf_evidens(s,'z','kort_samme'),'IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'kerne_kort_samme_forkert_noegle',v_p2,-990061,
+    pg_temp.idf_evidens(s,'p2','kort_samme')||'{"noegle":"andet"}','IMPORT_REGEL_ORIGIN_INVALID');
+  PERFORM pg_temp.idf_kerne(v_imp,'kerne_kort_samme_klynge_evidens',v_p2,-990061,
+    jsonb_build_object('rule','import-klynge-v1','rule_version',1,'grundlag','klynge','klynge',pg_temp.rygrad_sha('x')),'IMPORT_REGEL_ORIGIN_INVALID');
+  -- Bindingen af p til den offentlige person -990061: kun identiteten skrives.
+  v_foer:=jsonb_build_object('person',(SELECT to_jsonb(p) FROM public.person p WHERE id=-990061),
+    'ext',(SELECT count(*) FROM public.person_external_id WHERE person_id=-990061),
+    'fact',(SELECT count(*) FROM public.fact),'rel',(SELECT count(*) FROM public.relation),
+    'fm',(SELECT count(*) FROM public.family_member),'narr',(SELECT count(*) FROM public.narrative),
+    'persons',(SELECT count(*) FROM public.person));
+  v_res:=pg_temp.idf_koer(v_imp,'kort_samme_binder_prod_person',jsonb_build_array(pg_temp.idf_payload(s,'p','kort_samme')));
+  v_batch:=(v_res->>'batch')::uuid;
+  PERFORM pg_temp.rygrad_tjek('kort_samme_binder_prod_person',
+    v_res#>>'{finalize,status}'='finalized' AND v_res#>>'{finalize,counts,identity_rule}'='1'
+    AND (SELECT count(*) FROM private.source_persona_identity i WHERE i.source_persona_id=(s#>>'{records,p,persona}')::uuid
+          AND i.canonical_person_id=-990061 AND i.decision_status='accepted' AND i.version=1
+          AND i.evidence=jsonb_build_object('rule','import-klynge-v1','rule_version',1,'batch_id',v_batch,'grundlag','kort_samme',
+                                            'noegle',s#>>'{records,p,persona_key}'))=1
+    AND v_res#>>'{kvitteringer,0,status}'='bundet' AND (v_res#>>'{kvitteringer,0,person_id}')::bigint=-990061);
+  PERFORM pg_temp.rygrad_tjek('kort_samme_skriver_kun_identitet',
+    v_foer=jsonb_build_object('person',(SELECT to_jsonb(p) FROM public.person p WHERE id=-990061),
+      'ext',(SELECT count(*) FROM public.person_external_id WHERE person_id=-990061),
+      'fact',(SELECT count(*) FROM public.fact),'rel',(SELECT count(*) FROM public.relation),
+      'fm',(SELECT count(*) FROM public.family_member),'narr',(SELECT count(*) FROM public.narrative),
+      'persons',(SELECT count(*) FROM public.person))
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.batch_id=v_batch
+          AND w.tabel NOT IN ('private.source_persona_identity','private.source_persona_identity_event','private.reimport_event','private.reimport_authorization','private.reimport_batch'))
+    AND NOT EXISTS (SELECT 1 FROM private.narrative_record_publication b JOIN private.source_record r ON r.id=b.source_record_id
+                     WHERE r.record_key=s#>>'{records,p,key}'));
+END $test$;
+
+-- R8e: ingen offentlig læseflade viser bindingen før aktivering. Gæsten ser det samme, før og efter; private tabeller er lukkede.
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_foer jsonb; v_efter jsonb; v_flader text[]; f text; v_n integer; v_rpc text[]; v_rf jsonb; v_re jsonb;
+  v_ids text;
+BEGIN
+  s:=(SELECT v FROM idf_ctx WHERE navn='s'); v_imp:=(s->>'import')::uuid;
+  v_ids:='ARRAY['||(SELECT v FROM idf_ctx WHERE navn='pk')::text||',-990061,'||(SELECT v FROM idf_ctx WHERE navn='pk2')::text||']::bigint[]';
+  v_rpc:=ARRAY['SELECT * FROM public.public_person_bio_source_versions('||v_ids||')',
+               'SELECT * FROM public.public_person_bio_source_versions_v2('||v_ids||')',
+               'SELECT * FROM public.public_person_facts('||v_ids||')',
+               'SELECT * FROM public.public_family_sources(ARRAY(SELECT DISTINCT fm.family_id FROM public.family_member fm WHERE fm.person_id=ANY('||v_ids||'))::bigint[])',
+               'SELECT n.id AS narrative_id,public.person_daa_narrative_publication_allowed(n.id) AS tilladt FROM public.narrative n'];
+  v_flader:=ARRAY['SELECT * FROM public.person','SELECT * FROM public.person_external_id','SELECT * FROM public.narrative',
+    'SELECT * FROM public.fact','SELECT * FROM public.relation','SELECT * FROM public.family_member','SELECT * FROM public.family'];
+  -- p2 er ubundet endnu: binding af p2 sker her, og gæstens fladetællinger sammenlignes før og efter.
+  v_foer:='{}'::jsonb; v_rf:='[]'::jsonb;
+  FOREACH f IN ARRAY v_flader LOOP
+    v_foer:=v_foer||jsonb_build_object(f,jsonb_build_array(pg_temp.km_antal('gaest',f),pg_temp.km_antal('medlem',f),pg_temp.km_antal('uden_profil',f)));
+  END LOOP;
+  FOREACH f IN ARRAY v_rpc LOOP v_rf:=v_rf||jsonb_build_array(pg_temp.idf_anon_jsonb(f)); END LOOP;
+  PERFORM pg_temp.idf_koer(v_imp,'kort_samme_synlighed',jsonb_build_array(pg_temp.idf_payload(s,'p2','kort_samme')));
+  v_efter:='{}'::jsonb; v_re:='[]'::jsonb;
+  FOREACH f IN ARRAY v_flader LOOP
+    v_efter:=v_efter||jsonb_build_object(f,jsonb_build_array(pg_temp.km_antal('gaest',f),pg_temp.km_antal('medlem',f),pg_temp.km_antal('uden_profil',f)));
+  END LOOP;
+  FOREACH f IN ARRAY v_rpc LOOP v_re:=v_re||jsonb_build_array(pg_temp.idf_anon_jsonb(f)); END LOOP;
+  PERFORM pg_temp.rygrad_tjek('kort_samme_intet_synligt_foer_aktivering_rest',v_foer=v_efter);
+  PERFORM pg_temp.rygrad_tjek('kort_samme_intet_synligt_foer_aktivering_rpc',v_rf=v_re AND jsonb_array_length(v_re)=5);
+  -- Private tabeller og skriveren er lukkede for gæsten (REST og RPC): permission denied, ikke en tom liste.
+  BEGIN
+    PERFORM pg_temp.km_antal('gaest','SELECT * FROM private.source_persona_identity');
+    RAISE EXCEPTION 'TEST_FAILED: gaest_laeser_privat_identitet';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM pg_temp.km_antal('gaest','SELECT public.red_apply_reimport_identity_rule(gen_random_uuid(),''x'',''{}''::jsonb)');
+    RAISE EXCEPTION 'TEST_FAILED: gaest_kalder_identity_rule';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  PERFORM pg_temp.rygrad_tjek('kort_samme_intet_synligt_foer_aktivering',true);
+END $test$;
+
+-- En persona med en identitet, der ikke er skrevet under importen (en menneskelig afgørelse før importen), er fremmed.
+-- Posten h er uden afgørelse og bruges til de øvrige oprindelser nedenfor.
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_h uuid; v_z uuid; v_ver integer;
+BEGIN
+  s:=pg_temp.idf_scenarie(3); v_imp:=(s->>'import')::uuid;
+  v_h:=(s#>>'{records,h,persona}')::uuid; v_z:=(s#>>'{records,z,persona}')::uuid;
+  -- Identiteten på p2 skrives af et menneske uden for importen (ingen batch åben).
+  PERFORM set_config('app.creation_import_batch','',true);
+  v_ver:=private.decide_source_persona_identity((s#>>'{records,p2,persona}')::uuid,-990061,0,'accepted',
+    '{"basis":"web_detail","note":"før importen"}','human');
+  PERFORM pg_temp.idf_koer(v_imp,'identitet_fremmed_foer_skrivning',jsonb_build_array(pg_temp.idf_payload(s,'p2','kort_samme')),
+    'IDENTITY_RULE_IDENTITET_FREMMED');
+  PERFORM pg_temp.rygrad_tjek('fremmed_identitet_afvist',
+    (SELECT version FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,p2,persona}')::uuid)=1);
+END $test$;
+
+-- De øvrige oprindelser er uændrede: fejlvejene (human, person_create, legacy_match, reversal, publication_binding,
+-- relation_person_create, family_corroboration og en ukendt oprindelse) giver de samme fejl som før, og human virker. De
+-- fulde succesveje for family_corroboration og person_purge dækkes af test-family-corroboration.sql og test-person-purge.sh
+-- (kørt i Task 8), og kernens krop adskiller sig fra prods kun ved grenen import_regel (3 linjer).
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_h uuid; v_z uuid; v_ver integer;
+BEGIN
+  s:=pg_temp.idf_scenarie(4); v_imp:=(s->>'import')::uuid;
+  v_h:=(s#>>'{records,h,persona}')::uuid; v_z:=(s#>>'{records,z,persona}')::uuid;
+  PERFORM pg_temp.idf_kerne(v_imp,'oprindelse_ukendt',v_z,-990061,'{"basis":"web_detail"}','EVIDENCE_IDENTITY_ORIGIN_INVALID',p_origin=>'xyz',p_uden_batch=>true);
+  PERFORM pg_temp.idf_kerne(v_imp,'oprindelse_human_uden_basis',v_z,-990061,'{"rule":"import-klynge-v1"}','EVIDENCE_IDENTITY_BASIS_REQUIRED',p_origin=>'human',p_uden_batch=>true);
+  PERFORM pg_temp.idf_kerne(v_imp,'oprindelse_person_create_uden_kvittering',v_z,-990061,jsonb_build_object('batch_id',gen_random_uuid()),
+    'EVIDENCE_IDENTITY_CREATE_RECEIPT_MISSING',p_origin=>'person_create',p_uden_batch=>true);
+  PERFORM pg_temp.idf_kerne(v_imp,'oprindelse_legacy_match_uden_kobling',v_z,-990061,'{"x":1}','EVIDENCE_IDENTITY_BASIS_REQUIRED',p_origin=>'legacy_match',p_uden_batch=>true);
+  PERFORM pg_temp.idf_kerne(v_imp,'oprindelse_reversal_uden_batch',v_z,NULL,'{"x":1}','EVIDENCE_IDENTITY_BASIS_REQUIRED',p_origin=>'reversal',p_status=>'superseded',p_uden_batch=>true);
+  PERFORM pg_temp.idf_kerne(v_imp,'oprindelse_family_corroboration',v_z,-990061,'{"x":1}','EVIDENCE_IDENTITY_BASIS_REQUIRED',p_origin=>'family_corroboration',p_uden_batch=>true);
+  PERFORM pg_temp.idf_kerne(v_imp,'oprindelse_publication_binding',v_z,-990061,'{"x":1}','PUBLICATION_BINDING_ORIGIN_INVALID',p_origin=>'publication_binding',p_uden_batch=>true);
+  PERFORM pg_temp.idf_kerne(v_imp,'oprindelse_relation_person_create',v_z,-990061,'{"x":1}','RELATION_PERSON_CREATE_ORIGIN_INVALID',p_origin=>'relation_person_create',p_uden_batch=>true);
+  -- human virker som før; en maskinoprindelses evidens er ikke human-evidens, og import_regel er ikke en menneskelig afgørelse.
+  v_ver:=pg_temp.idf_kerne(v_imp,'oprindelse_human_virker',v_h,-990061,'{"basis":"web_detail","note":"menneske"}',p_origin=>'human',p_uden_batch=>true);
+  PERFORM pg_temp.rygrad_tjek('oevrige_oprindelser_uaendrede',v_ver=1
+    AND (SELECT canonical_person_id FROM private.source_persona_identity WHERE source_persona_id=v_h)=-990061);
+  PERFORM pg_temp.idf_kerne(v_imp,'import_regel_med_basis_uden_import',v_z,-990061,'{"basis":"web_detail","note":"x"}',
+    'IMPORT_REGEL_ORIGIN_INVALID',p_origin=>'import_regel',p_uden_batch=>true);
+END $test$;
+
+-- Ægtefællen med egen hovedpost: relationspersonaen r (mention i m1's tekst) hører til samme person som oprettelsesposten k.
+-- Kernen isoleres med en fixture: ingen skriver, kun kernen, og to personas peger på samme person uden at oprette en ny.
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pk bigint; v_r uuid; v_ver integer; v_n_person bigint;
+BEGIN
+  s:=(SELECT v FROM idf_ctx WHERE navn='s'); v_imp:=(s->>'import')::uuid; v_pk:=(SELECT v FROM idf_ctx WHERE navn='pk')::text::bigint;
+  v_r:=(s#>>'{records,r,persona}')::uuid;
+  SELECT count(*) INTO v_n_person FROM public.person;
+  v_ver:=pg_temp.idf_kerne(v_imp,'aegtefaelle_kerne',v_r,v_pk,pg_temp.idf_evidens(s,'r'));
+  PERFORM pg_temp.rygrad_tjek('aegtefaelle_med_egen_post_samme_person',v_ver=1
+    AND (SELECT count(*) FROM private.source_persona_identity i WHERE i.canonical_person_id=v_pk AND i.decision_status='accepted')=4
+    AND (SELECT canonical_person_id FROM private.source_persona_identity WHERE source_persona_id=v_r)=v_pk
+    AND (SELECT canonical_person_id FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,k,persona}')::uuid)=v_pk
+    AND (SELECT count(*) FROM public.person)=v_n_person
+    AND (SELECT count(*) FROM public.person_external_id WHERE person_id=v_pk)=1);
+END $test$;
+
+-- Skelet-genafspilning (B19): samme payload i samme batch giver samme kvittering; en ny batch under samme import genbruger den
+-- skrevne identitet (status genbrugt) uden en ny version; en ændret afgørelse (anden sha) afvises som drift.
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pk2 bigint; v_res jsonb; v_res2 jsonb;
+BEGIN
+  s:=(SELECT v FROM idf_ctx WHERE navn='s'); v_imp:=(s->>'import')::uuid; v_pk2:=(SELECT v FROM idf_ctx WHERE navn='pk2')::text::bigint;
+  v_res:=pg_temp.idf_koer(v_imp,'genafspil_samme_batch',jsonb_build_array(pg_temp.idf_payload(s,'m5')),NULL,NULL,2);
+  PERFORM pg_temp.rygrad_tjek('genafspilning_i_samme_batch',v_res#>>'{kvitteringer,0,status}'='bundet'
+    AND (SELECT version FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,m5,persona}')::uuid)=1
+    AND (SELECT canonical_person_id FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,m5,persona}')::uuid)=v_pk2);
+  -- m1 blev bundet i en tidligere batch: samme payload i en ny batch genbruger den skrevne identitet.
+  v_res2:=pg_temp.idf_koer(v_imp,'genbrug_ny_batch',jsonb_build_array(pg_temp.idf_payload(s,'m1')));
+  PERFORM pg_temp.rygrad_tjek('genbrug_i_ny_batch',v_res2#>>'{kvitteringer,0,status}'='genbrugt'
+    AND (SELECT version FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,m1,persona}')::uuid)=1
+    AND (SELECT count(*) FROM private.source_persona_identity_event WHERE source_persona_id=(s#>>'{records,m1,persona}')::uuid)=1);
+END $test$;
+
+-- genkoersel_skelet_replay (B19): identiteten og dens hændelse er »slettes«-rækker, godkendelsen og dispositionerne er skelet.
+-- En kørsel rulles tilbage (slettes-rækkerne forsvinder, S5's person og dispositionerne består), et nyt kald binder igen med samme
+-- resultat, og efter en ny kørsel (koersel 2, ny godkendelse) genbruges den skrevne identitet, mens et ubundet medlem kan bindes.
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pk bigint; v_disp bigint; v_res jsonb; v_m1 uuid; v_m2 uuid; v_ev bigint;
+BEGIN
+  s:=pg_temp.idf_scenarie(5); v_imp:=(s->>'import')::uuid; v_m1:=(s#>>'{records,m1,persona}')::uuid; v_m2:=(s#>>'{records,m2,persona}')::uuid;
+  v_res:=pg_temp.pf_koer(v_imp,'ident-rp-s5',jsonb_build_array(pg_temp.pf_payload(s,'k')));
+  v_pk:=(v_res#>>'{kvitteringer,0}')::bigint;
+  SELECT count(*) INTO v_disp FROM private.creation_import_disposition WHERE import_id=v_imp;
+  BEGIN
+    PERFORM pg_temp.idf_koer(v_imp,'rp-1',jsonb_build_array(pg_temp.idf_payload(s,'m1')));
+    IF NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=v_m1 AND canonical_person_id=v_pk) THEN
+      RAISE EXCEPTION 'TEST_FAILED: genkoersel_skelet_replay (første kørsel skrev ikke)';
+    END IF;
+    RAISE EXCEPTION 'IDF_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'IDF_ROLLBACK' THEN RAISE; END IF;
+  END;
+  PERFORM pg_temp.rygrad_tjek('genkoersel_skelet_replay_slettes_vaek',
+    NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=v_m1)
+    AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity_event WHERE source_persona_id=v_m1)
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event e JOIN private.creation_import_batch c ON c.batch_id=e.batch_id
+                     WHERE c.import_id=v_imp AND e.operation='identity_rule')
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp)=v_disp
+    AND EXISTS (SELECT 1 FROM public.person WHERE id=v_pk)
+    AND EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,k,persona}')::uuid));
+  v_res:=pg_temp.idf_koer(v_imp,'rp-2',jsonb_build_array(pg_temp.idf_payload(s,'m1')));
+  PERFORM pg_temp.rygrad_tjek('genkoersel_skelet_replay_binder_igen',v_res#>>'{kvitteringer,0,status}'='bundet'
+    AND (SELECT version FROM private.source_persona_identity WHERE source_persona_id=v_m1)=1
+    AND (SELECT canonical_person_id FROM private.source_persona_identity WHERE source_persona_id=v_m1)=v_pk
+    AND (SELECT count(*) FROM private.source_persona_identity_event WHERE source_persona_id=v_m1)=1
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp)=v_disp);
+  -- Ny kørsel (som godkendelse_ny_koersel): skelettet består, godkendelsen skrives igen, og dispositionerne gælder for kørsel 2.
+  UPDATE private.creation_import SET koersel=2 WHERE id=v_imp;
+  PERFORM pg_temp.rygrad_godkend(v_imp,'ident-godkend-ny-5',s->'godkend_payload');
+  v_res:=pg_temp.idf_koer(v_imp,'rp-3',jsonb_build_array(pg_temp.idf_payload(s,'m1'),pg_temp.idf_payload(s,'m2')));
+  PERFORM pg_temp.rygrad_tjek('genkoersel_skelet_replay',v_res#>>'{kvitteringer,0,status}'='genbrugt'
+    AND v_res#>>'{kvitteringer,1,status}'='bundet'
+    AND (SELECT version FROM private.source_persona_identity WHERE source_persona_id=v_m1)=1
+    AND (SELECT version FROM private.source_persona_identity WHERE source_persona_id=v_m2)=1
+    AND (SELECT count(*) FROM private.source_persona_identity_event WHERE source_persona_id=v_m1)=1
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp AND koersel=2)>0);
+END $test$;
+
+-- En redaktør afgør personaens identitet efter importens binding: en genkørsel af writeren afvises som drift, og den
+-- menneskelige afgørelse består. Et kernekald efter finalize (i samme transaktion) afvises, også med batchen genindstillet.
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pk bigint; v_m1 uuid; v_m2 uuid; v_ver integer; v_auth uuid; v_batch uuid;
+  v_man text:=pg_temp.rygrad_sha('ident-m3-man'); v_pre text:=pg_temp.rygrad_sha('ident-m3-pre');
+BEGIN
+  s:=pg_temp.idf_scenarie(6); v_imp:=(s->>'import')::uuid; v_m1:=(s#>>'{records,m1,persona}')::uuid; v_m2:=(s#>>'{records,m2,persona}')::uuid;
+  v_pk:=(pg_temp.pf_koer(v_imp,'ident-m3-s5',jsonb_build_array(pg_temp.pf_payload(s,'k')))#>>'{kvitteringer,0}')::bigint;
+  PERFORM pg_temp.idf_koer(v_imp,'m3-bind',jsonb_build_array(pg_temp.idf_payload(s,'m1')));
+  PERFORM set_config('app.creation_import_batch','',true);
+  v_ver:=private.decide_source_persona_identity(v_m1,v_pk,1,'accepted','{"basis":"web_detail","note":"redaktør efter importen"}','human');
+  PERFORM pg_temp.idf_koer(v_imp,'m3-genkoer',jsonb_build_array(pg_temp.idf_payload(s,'m1')),'IDENTITY_RULE_IDENTITET_DRIFT');
+  PERFORM pg_temp.rygrad_tjek('menneskelig_afgoerelse_efter_binding_bevares',v_ver=2
+    AND (SELECT version FROM private.source_persona_identity WHERE source_persona_id=v_m1)=2
+    AND (SELECT evidence->>'basis' FROM private.source_persona_identity WHERE source_persona_id=v_m1)='web_detail');
+  -- Kernekald efter finalize: batchen er finaliseret (import_finaliseret), og selv med indstillingen sat igen afvises kaldet.
+  v_auth:=pg_temp.rygrad_autoriser(v_man,v_pre,'{"person_creates":0,"source_evidence":0}','{}');
+  v_batch:=public.red_begin_import_batch(v_imp,v_auth,v_man,v_pre);
+  PERFORM public.red_finalize_import_batch(v_batch);
+  PERFORM set_config('app.creation_import_batch',v_batch::text,true);
+  BEGIN
+    PERFORM private.decide_source_persona_identity(v_m2,v_pk,0,'accepted',pg_temp.idf_evidens(s,'m2')||jsonb_build_object('batch_id',v_batch),'import_regel');
+    RAISE EXCEPTION 'TEST_FAILED: kerne_efter_finalize_blev_accepteret';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'IMPORT_REGEL_ORIGIN_INVALID' THEN RAISE; END IF;
+  END;
+  PERFORM set_config('app.creation_import_batch','',true);
+  -- m2 er ubundet (version 0), så det er finalize-vagten og ikke versionsvagten, der afviser.
+  PERFORM pg_temp.rygrad_tjek('kerne_efter_finalize_afvist',true);
+END $test$;
+
+-- Personsletning (I1): identity_rule-hændelserne bærer personen i kolonnen og står i planen for klyngens S5-person (S41a, slet);
+-- målet for en kort_samme-binding er blokeret af dispositionens person_id (B23).
+DO $test$
+DECLARE s jsonb; v_pk bigint; v_ev bigint[]; v_plan bigint[]; v_blok bigint; v_kev bigint[]; v_kplan bigint[];
+BEGIN
+  s:=(SELECT v FROM idf_ctx WHERE navn='s'); v_pk:=(SELECT v FROM idf_ctx WHERE navn='pk')::text::bigint;
+  SELECT coalesce(array_agg(e.id ORDER BY e.id),'{}') INTO v_ev FROM private.reimport_event e
+   WHERE e.operation='identity_rule' AND e.canonical_person_id=v_pk;
+  SELECT coalesce(array_agg((p.pk->>'id')::bigint ORDER BY (p.pk->>'id')::bigint),'{}') INTO v_plan
+    FROM private.person_purge_plan(v_pk) p WHERE p.sted='S41a' AND p.tabel='private.reimport_event' AND p.handling='slet'
+     AND (p.pk->>'id')::bigint IN (SELECT e.id FROM private.reimport_event e WHERE e.operation='identity_rule');
+  PERFORM pg_temp.rygrad_tjek('purge_dækker_identity_rule_klynge',cardinality(v_ev)>=2 AND v_ev=v_plan);
+  SELECT coalesce(array_agg(e.id ORDER BY e.id),'{}') INTO v_kev FROM private.reimport_event e
+   WHERE e.operation='identity_rule' AND e.canonical_person_id=-990061;
+  SELECT coalesce(array_agg((p.pk->>'id')::bigint ORDER BY (p.pk->>'id')::bigint),'{}') INTO v_kplan
+    FROM private.person_purge_plan(-990061) p WHERE p.sted='S41a' AND p.tabel='private.reimport_event'
+     AND (p.pk->>'id')::bigint IN (SELECT e.id FROM private.reimport_event e WHERE e.operation='identity_rule');
+  SELECT count(*) INTO v_blok FROM private.person_purge_plan(-990061) p
+   WHERE p.sted='L1b-disposition' AND p.handling='blokér';
+  PERFORM pg_temp.rygrad_tjek('purge_kort_samme_maal_blokeret',cardinality(v_kev)>=2 AND v_kev=v_kplan AND v_blok>=1);
+END $test$;
+
+-- Payloadens lukkede form og bindingen til autorisationen.
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pl jsonb;
+BEGIN
+  s:=(SELECT v FROM idf_ctx WHERE navn='s'); v_imp:=(s->>'import')::uuid; v_pl:=pg_temp.idf_payload(s,'m3');
+  PERFORM pg_temp.idf_koer(v_imp,'payload_ekstra_nogle',jsonb_build_array(v_pl||'{"ekstra":1}'),'IDENTITY_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.idf_koer(v_imp,'payload_mangler_klynge',jsonb_build_array(v_pl-'klynge'),'IDENTITY_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.idf_koer(v_imp,'payload_klynge_ikke_sha',jsonb_build_array(v_pl||'{"klynge":"abc"}'),'IDENTITY_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.idf_koer(v_imp,'payload_forkert_regel',jsonb_build_array(v_pl||'{"rule":"andet-v1"}'),'IDENTITY_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.idf_koer(v_imp,'payload_forkert_kilde',jsonb_build_array(v_pl||'{"source_id":-990062}'),'IDENTITY_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.idf_koer(v_imp,'payload_version_ikke_tal',jsonb_build_array(v_pl||'{"identitet_version":"0"}'),'IDENTITY_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.idf_koer(v_imp,'payload_ukendt_persona',jsonb_build_array(
+    v_pl||jsonb_build_object('source_persona_id',gen_random_uuid())),'IDENTITY_RULE_PERSONA_UKENDT',
+    p_autoriseret_element=>pg_temp.idf_element(v_pl));
+  PERFORM pg_temp.idf_koer(v_imp,'element_ikke_autoriseret',jsonb_build_array(v_pl),'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED',
+    p_aendret=>v_pl||'{"identitet_version":5}');
+  PERFORM pg_temp.idf_koer(v_imp,'payload_version_forkert',jsonb_build_array(pg_temp.idf_payload(s,'m1')||'{"identitet_version":3}'),'IDENTITY_RULE_IDENTITET_DRIFT');
+  PERFORM pg_temp.rygrad_tjek('identitet_payload_lukket',true);
+END $test$;
+ROLLBACK;
+
+-- identitet_kraever_read_committed: som de øvrige importwritere.
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/identitet-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+BEGIN
+  PERFORM pg_temp.idf_koer(pg_temp.rygrad_import('ident-rr'),'identitet_kraever_read_committed',jsonb_build_array(
+    jsonb_build_object('source_id',-990061,'source_persona_id',gen_random_uuid(),'identitet_version',0,'grundlag','klynge',
+      'klynge',repeat('a',64),'rule','import-klynge-v1')),'IDENTITY_RULE_ISOLATION',
+    p_autoriseret_element=>'identity-rule:x');
+END $test$;
+ROLLBACK;
+\echo OK identitet
 \endif

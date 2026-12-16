@@ -145,6 +145,8 @@ reimport_element_key_valid <- function(key, klasse = NULL) {
     return(grepl("^interpretation_accept:[0-9a-f]{64}$", key))
   if (identical(klasse, "person_from_persona"))
     return(grepl("^person_from_persona:[0-9a-f]{64}$", key))
+  if (identical(klasse, "identity_rule"))
+    return(grepl("^identity_rule:[0-9a-f]{64}$", key))
   kontrakt <- if (is.character(klasse) && length(klasse) == 1L && !is.na(klasse)) reimport_noegle_kontrakt[[klasse]] else NULL
   if (!is.null(kontrakt) && !isTRUE(kontrakt$kraever_afgoerelse))
     return(grepl(paste0("^", klasse, ":[0-9a-f]{64}$"), key))
@@ -243,7 +245,10 @@ validate_reimport_manifest <- function(manifest) {
         identical(sort(count_names), sort(c(base_counts, "interpretation_accept"))) ||
         identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept"))) ||
         identical(sort(count_names), sort(c(base_counts, "person_from_persona"))) ||
-        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona")))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona"))) ||
+        identical(sort(count_names), sort(c(base_counts, "identity_rule"))) ||
+        identical(sort(count_names), sort(c(base_counts, "person_from_persona", "identity_rule"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule")))) ||
       any(!vapply(manifest$expected_counts, function(value) is.integer(value) && length(value) == 1L &&
         !is.na(value) && value >= 0L, logical(1))) || !is.list(manifest$operations))
     stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
@@ -254,7 +259,7 @@ validate_reimport_manifest <- function(manifest) {
                                         "clause_evidence", "interpretation_proposal", "clause_revision",
                                         "source_text_revision", "structure_create", "record_persona_create",
                                         "header_evidence", "record_placement", "import_godkendelse",
-                                        "interpretation_accept", "person_from_persona"),
+                                        "interpretation_accept", "person_from_persona", "identity_rule"),
     logical(1))) || anyDuplicated(vapply(manifest$operations, `[[`, "", "element_id")))
     stop_reimport("REIMPORT_MANIFEST_OPERATIONS_INVALID")
   counts <- c(
@@ -324,7 +329,7 @@ validate_reimport_manifest <- function(manifest) {
     stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
   }
   # 7b L1a Task 7: header_evidence og record_placement (S4; tællingerne hedder som basens, ental).
-  for (klasse in c("header_evidence", "record_placement", "import_godkendelse", "interpretation_accept", "person_from_persona")) {
+  for (klasse in c("header_evidence", "record_placement", "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule")) {
     antal <- sum(vapply(manifest$operations, function(operation)
       identical(operation$dependency_class, klasse), logical(1)))
     if (klasse %in% count_names) {
@@ -436,7 +441,7 @@ reimport_writer_expected_counts <- function(manifest) {
     c("person_creates", "source_evidence", "legacy_migrations", "clause_evidence",
       "interpretation_proposals", "clause_revisions", "source_text_revision", "structure_create",
       "record_persona_create", "header_evidence", "record_placement", "import_godkendelse",
-      "interpretation_accept", "person_from_persona"),
+      "interpretation_accept", "person_from_persona", "identity_rule"),
     names(manifest$expected_counts))]
 }
 
@@ -604,6 +609,12 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
         if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
             !receipt$status %in% c("accepteret", "genbrugt"))
           stop_reimport("REIMPORT_WRITER_INTERPRETATION_ACCEPT_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "identity_rule")) {
+        # 7b L1b Task 8: regelafgørelse for identitet (import_regel); writeren returnerer en kvittering (bundet/genbrugt).
+        receipt <- call("identity_rule", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+            !receipt$status %in% c("bundet", "genbrugt"))
+          stop_reimport("REIMPORT_WRITER_IDENTITY_RULE_RECEIPT_INVALID")
       } else if (identical(operation$dependency_class, "person_from_persona")) {
         # 7b L1b Task 7: personen fra en eksisterende persona (S5); writeren returnerer personens id.
         person_id_map[[operation$source_record_key]] <- call("person_from_persona", batch_id, operation$element_id, payload)
@@ -720,6 +731,11 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
           args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$id[[1L]]
         query("SELECT set_config('app.change_set_id','',true)")
         id
+      },
+      identity_rule = {
+        result <- query("SELECT public.red_apply_reimport_identity_rule($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
       },
       person_from_persona = {
         id <- query("SELECT public.red_apply_reimport_person_from_persona($1,$2,$3::jsonb) AS id", list(

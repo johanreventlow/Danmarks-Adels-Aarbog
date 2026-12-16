@@ -1338,3 +1338,43 @@ test_that("R1 validerer person_from_persona-operationen og dens tællinger", {
   bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
   expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
 })
+
+test_that("R1 validerer identity_rule-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            identity_rule = 1L)
+  m$operations <- list(list(element_id = "identity-rule:testpost-0001/0",
+    dependency_class = "identity_rule", element_key = paste0("identity_rule:", sha("e")),
+    source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("identity_rule" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "identity_rule:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$identity_rule <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("R1 tillader person_from_persona og identity_rule i samme batch (klyngemedlemmer bindes sammen med oprettelsesposten)", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            person_from_persona = 1L, identity_rule = 2L)
+  m$operations <- list(
+    list(element_id = "person-from-persona:testpost-0001", dependency_class = "person_from_persona",
+         element_key = paste0("person_from_persona:", sha("e")), source_record_key = "testpost-0001"),
+    list(element_id = "identity-rule:testpost-0002/0", dependency_class = "identity_rule",
+         element_key = paste0("identity_rule:", sha("a")), source_record_key = "testpost-0002"),
+    list(element_id = "identity-rule:testpost-0003/0", dependency_class = "identity_rule",
+         element_key = paste0("identity_rule:", sha("b")), source_record_key = "testpost-0003"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  counts <- reimport_writer_expected_counts(m)
+  expect_equal(counts$person_from_persona, 1L)
+  expect_equal(counts$identity_rule, 2L)
+})

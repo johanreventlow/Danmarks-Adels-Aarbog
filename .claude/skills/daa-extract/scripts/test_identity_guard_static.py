@@ -16,7 +16,7 @@ KERNE = "private.decide_source_persona_identity("
 # Trin 6b: publication_binding (spec §4.3.1; decisions 2026-10-31). Kalderne write_publication_identity (Task 6) og
 # red_reverse_reimport_publication (Task 7, reversal) står i ALLOWLIST (ledger-ruling R2).
 OPRINDELSER = ("human", "person_create", "legacy_match", "reversal", "family_corroboration", "relation_person_create",
-               "publication_binding", "person_purge")
+               "publication_binding", "person_purge", "import_regel")
 CUTOVER = re.compile(r"-- BEGIN 5a-cutover.*?-- END 5a-cutover", re.S)
 # Eksakt allowlist (fil, omsluttende funktion, oprindelse) -> antal kald. Målt 2026-09-24.
 # En ny kalder kræver en ændring her OG en beslutning (spec §4.2) — aldrig bare en ny linje.
@@ -36,6 +36,9 @@ ALLOWLIST = {
     # stamtavle (med persona-placering) og uden_koordinat.
     ("schema.sql", "red_apply_reimport_person_from_persona", "person_create"): 2,
     ("db-migrations.sql", "red_apply_reimport_person_from_persona", "person_create"): 2,
+    # Trin 7b L1b Task 8 (pr2-afgoerelser B8, R8a-R8e): regelafgoerelser for identitet; writeren er eneste kalder af import_regel.
+    ("schema.sql", "red_apply_reimport_identity_rule", "import_regel"): 1,
+    ("db-migrations.sql", "red_apply_reimport_identity_rule", "import_regel"): 1,
     ("db-migrations.sql", "migrate_legacy_narrative_record", "legacy_match"): 1,
     ("db-migrations.sql", "red_reverse_1939_v50_reimport", "reversal"): 3,
     ("db-migrations.sql", "red_reverse_reimport", "reversal"): 1,
