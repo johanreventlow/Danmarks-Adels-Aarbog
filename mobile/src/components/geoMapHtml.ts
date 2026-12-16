@@ -23,7 +23,7 @@ export const MINITEGN_OFFSET: Record<(typeof KORT_LAG)[number], [number, number]
 };
 
 export const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
-export const KORT_FORKLARING_SKYGGE = 'Hult punkt = omtrentlig placering · skygge = stedet ligger et sted her omkring';
+export const KORT_FORKLARING_SKYGGE = 'Hult punkt = omtrentlig placering · skygge = et sted i området';
 
 export const KORT_GLYPHS = KORT_ORIGIN + '/kortfiler/glyphs-v1/{fontstack}/{range}.pbf';
 
@@ -95,7 +95,7 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
   // minikortet. Teksten er en konstant (ingen data fra punkterne), så den kan stå som HTML.
   const samling = samlKortSteder(points, {});
   const harSkygge = samling.steder.some((s) => s.skyggeM != null);
-  const forklaring = interactive && points.some((p) => p.omtrentlig === true)
+  const forklaring = interactive && (harSkygge || points.some((p) => p.omtrentlig === true))
     ? `<div id="forklaring">${harSkygge ? KORT_FORKLARING_SKYGGE : KORT_FORKLARING}</div>`
     : '';
   // Bløde skygger under usikre steder (som web/GeoMap.tsx): ét Point pr. skygge, radius i r22 (pixels ved zoom 22).

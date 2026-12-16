@@ -438,7 +438,16 @@ describe('GeoMap (kort spor 4)', () => {
     it('forklaringen nævner skyggen, når et vist sted har skyggeM', async () => {
       await monter([SKYGGE_LAANT]);
       expect(screen.getByTestId('kort-forklaring').textContent)
-        .toBe('Hult punkt = omtrentlig placering · skygge = stedet ligger et sted her omkring');
+        .toBe('Hult punkt = omtrentlig placering · skygge = et sted i området');
+    });
+
+    it('forklaringen vises også, når et sikkert område kun har skygge (intet hult segl)', async () => {
+      await monter([{ ...SIKKER, skyggeM: 2000 }]);
+      expect(screen.getByTestId('kort-forklaring').textContent)
+        .toBe('Hult punkt = omtrentlig placering · skygge = et sted i området');
+      cleanup();
+      await monter([{ ...SIKKER, skyggeM: 2000 }], { mode: 'mini' });
+      expect(screen.queryByTestId('kort-forklaring')).toBeNull();
     });
 
     it('forklaringen er den gamle, når kun grå steder har skyggeM', async () => {

@@ -216,6 +216,12 @@ describe('geoMapHtml', () => {
       expect(geoMapHtml([punkt('A', true, 1000)], 'mini', 'k')).not.toContain('id="forklaring">');
     });
 
+    it('forklaring: også når et sikkert område kun har skygge (intet hult punkt)', () => {
+      expect(geoMapHtml([punkt('A', false, 2000)], 'explorer', 'k'))
+        .toContain(`<div id="forklaring">${KORT_FORKLARING_SKYGGE}</div>`);
+      expect(geoMapHtml([punkt('A', false)], 'explorer', 'k')).not.toContain('id="forklaring">');
+    });
+
     it.each([
       ['mini', undefined],
       ['mini', 'k'],

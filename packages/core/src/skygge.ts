@@ -14,6 +14,13 @@ const STANDARD_RADIUS_M = 2000;
 /** Et omtrentligt punkt, redaktøren selv har sat: stedet er kendt (fx gaden), kun ikke den præcise placering. */
 export const REDAKTOER_RADIUS_M = 300;
 
+// Områder: en begivenhed »i København« eller »i X Sogn« kan være sket hvor som helst i området, så de får altid en
+// skygge efter typen, også med sikkert punkt (PE 16/12). Godser, kirker og bygninger er punkter og får ingen.
+const OMRAADER = new Set(['bydel', 'by', 'sogn', 'herred', 'amt']);
+export function erOmraade(type: string | null | undefined): boolean {
+  return type != null && OMRAADER.has(type);
+}
+
 /** Skyggens radius i meter efter stedets type; ukendt og null giver 2000. */
 export function skyggeRadiusM(type: string | null | undefined): number {
   return (type != null && Object.prototype.hasOwnProperty.call(RADIUS_M, type) ? RADIUS_M[type] : undefined) ?? STANDARD_RADIUS_M;

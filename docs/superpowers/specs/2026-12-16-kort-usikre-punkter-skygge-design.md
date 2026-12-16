@@ -7,7 +7,13 @@ Hører under #652 (kortets spor 4, rest). Ingen databaseændring.
 
 Invariant 7: kortet skal *vise* usikkerhed. I dag viser et hult segl kun, at placeringen er omtrentlig, men ikke
 hvor omtrentlig. Et gods, der står i sognets punkt, ser lige så præcist ud som en kirke, der står i byens punkt.
-Skyggen siger »stedet ligger et sted her omkring«, og dens størrelse siger hvor bredt.
+Skyggen siger »et sted i området«, og dens størrelse siger hvor bredt.
+
+**Ændret 16/12 efter preview (projektejeren):** »født i København« så ud som født på Rådhuspladsen. Den usikkerhed,
+projektejeren især vil vise, er »byen, men vi ved ikke hvor«. Derfor får **områder** (bydel, by, sogn, herred, amt)
+altid en skygge efter typen, også med sikkert punkt og eget Wikidata-ID. Godser findes næsten altid inden for få
+hundrede meter og får ingen skygge med sikkert punkt; sogne er en mellemting. Skyggen betyder dermed to ting: punktet
+er usikkert, eller stedet er et område. Det hule segl er det eneste, der viser, at selve punktet er tvivlsomt.
 
 Projektejeren besluttede 4/12: blød bordeaux skygge, ingen ringe, ingen arealer, ingen animation. Det hule segl
 bliver, så usikkerheden stadig ses langt ude, hvor skyggen er skjult.
@@ -25,14 +31,22 @@ bliver, så usikkerheden stadig ses langt ude, hvor skyggen er skjult.
 
 | Punkt | Skygge | Størrelse efter |
 |---|---|---|
+| Eget punkt på et **område** (type bydel/by/sogn/herred/amt), uanset sikkerhed, QID og kilde (går forud for rækkerne nedenfor) | ja | stedets egen type |
 | Lånt levende fra overordnet sted (`effektivKoordinat`, ét led) | ja | långiverens type |
 | Gods placeret via sognet (`buildGeo`, sted_id) | ja | långiverens type: sognets egen långiver, hvis sognet selv låner, ellers sognets type |
 | Eget punkt, `koord_sikkerhed = 'omtrentlig'`, **uden** `wikidata_qid`, `koord_kilde = 'redaktoer'` | ja | fast 300 m (redaktøren kender stedet, fx gaden; PE 16/12 efter preview) |
 | Eget punkt, `koord_sikkerhed = 'omtrentlig'`, **uden** `wikidata_qid`, anden kilde | ja | stedets egen type (gemt lån fra importen; långiveren er ikke gemt) |
 | Eget punkt, omtrentlig, **med** eget `wikidata_qid` (36 i prod) | nej | — punktet er stedets eget; enten rigtigt eller forkert |
-| Eget sikkert punkt | nej | — |
+| Eget sikkert punkt, ikke område (gods, kirke, bygning, gade, `null`) | nej | — |
 
-Hult segl gælder uændret for alle omtrentlige punkter (også de 36). Skygge ⇒ hult, ikke omvendt.
+Hult segl gælder uændret for alle omtrentlige punkter (også de 36). En sikker by har fuldt segl og skygge.
+
+Kendt og accepteret (16/12):
+- Under zoom 8 er skyggen skjult, og en sikker by har fuldt segl; ved landszoom ses »et sted i byen« derfor ikke.
+- Én radius pr. type: København og en landsby får begge 2 km, Berlin/Hamburg er for små. Radius pr. sted: #723.
+- Sogn (3 km) er større end by (2 km). I prod ligger kun 1 begivenhed direkte på et sogn; sogneskyggen ses næsten
+  kun på godser via sognet (18), hvor 3 km passer.
+- Steder uden type får ingen områdeskygge; de ~5 byer blandt dem rettes i data (type `by`), ikke i koden.
 
 ### Radius (meter)
 
@@ -83,8 +97,8 @@ Prod 2026-12-16: gemte omtrentlige uden ID = gods 40, kirke 25, null 4, bygning 
   re-eksporteret derfra; web og mobil importerer allerede fra den). Ren JSON-værdi, så mobilen kan indlejre den i
   HTML'en. Et MapLibre `circle`-lag med
   - `circle-radius: ['interpolate', ['exponential', 2], ['zoom'], 0, 0, 22, ['get', 'r22']]`
-  - `circle-color`: bordeaux (`T.bordeaux` / `Colors.bordeaux`), `circle-blur` ≈ 0.7, ingen `circle-stroke`
-  - `circle-opacity`: ≈ 0.12 til zoom 12, toner lineært ud til 0 ved zoom 15 (en skygge på 3 km fylder ellers hele
+  - `circle-color`: bordeaux (`T.bordeaux` / `Colors.bordeaux`), `circle-blur` 0.5 (efter preview), ingen `circle-stroke`
+  - `circle-opacity`: 0.25 (efter preview) til zoom 12, toner lineært ud til 0 ved zoom 15 (en skygge på 3 km fylder ellers hele
     skærmen fra zoom ~14)
   - `minzoom: 8`.
 - Laget hedder `kort-skygger` og læser kilden `kort-skygger` (GeoJSON, `cluster: false`).
@@ -108,8 +122,9 @@ Prod 2026-12-16: gemte omtrentlige uden ID = gods 40, kirke 25, null 4, bygning 
 ### Forklaring
 
 Når mindst ét **vist** sted (ikke gråt) har `skyggeM`, bliver teksten under kortet: »Hult punkt = omtrentlig
-placering · skygge = stedet ligger et sted her omkring«; ellers uændret. Uafhængigt af zoom (også under zoom 8,
-hvor skyggen er skjult). Samme regel som i dag for, hvornår forklaringen overhovedet vises (ikke i minikortet).
+placering · skygge = et sted i området«; ellers uændret. Uafhængigt af zoom (også under zoom 8,
+hvor skyggen er skjult). Forklaringen vises, når mindst ét sted er omtrentligt **eller** har skygge (ikke i
+minikortet). Mobilens lagark viser altid skyggeteksten.
 Teksten findes tre steder: web `GeoMap.tsx` (`KORT_FORKLARING`), mobil `geoMapHtml.ts` (`KORT_FORKLARING`) og
 mobilens store kort, hvor den er bagt ind i `daaKortHtml.ts`. Det store kort får et nyt protokolfelt
 `skyggeForklaring: boolean` ved siden af `forklaring`, og WebView'en skifter teksten i DOM'en.

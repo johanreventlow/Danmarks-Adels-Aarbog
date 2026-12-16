@@ -51,7 +51,36 @@ describe('effektivKoordinat skyggeM', () => {
     expect(eget({ type: 'bygning', koord_sikkerhed: 'omtrentlig', koord_kilde: 'redaktoer' }).skyggeM).toBe(300);
     expect(eget({ type: 'gods', koord_sikkerhed: 'omtrentlig', koord_kilde: 'redaktoer' }).skyggeM).toBe(300);
     expect(eget({ type: 'gods', koord_sikkerhed: 'omtrentlig', koord_kilde: 'wikidata' }).skyggeM).toBe(3000);
-    expect(eget({ type: 'by', koord_sikkerhed: 'sikker', koord_kilde: 'redaktoer' }).skyggeM).toBeNull();
+    expect(eget({ type: 'kirke', koord_sikkerhed: 'sikker', koord_kilde: 'redaktoer' }).skyggeM).toBeNull();
+  });
+  it('områder får altid skygge efter typen, også med sikkert punkt og QID', () => {
+    expect(eget({ type: 'by', koord_sikkerhed: 'sikker', wikidata_qid: 'Q1' }).skyggeM).toBe(2000);
+    expect(eget({ type: 'bydel', koord_sikkerhed: 'sikker' }).skyggeM).toBe(1000);
+    expect(eget({ type: 'sogn', koord_sikkerhed: 'sikker' }).skyggeM).toBe(3000);
+    expect(eget({ type: 'herred', koord_sikkerhed: 'sikker' }).skyggeM).toBe(8000);
+    expect(eget({ type: 'amt', koord_sikkerhed: 'sikker' }).skyggeM).toBe(8000);
+    expect(eget({ type: 'by', koord_sikkerhed: 'omtrentlig', koord_kilde: 'redaktoer' }).skyggeM).toBe(2000);
+    const sikkerBy = eget({ type: 'by', koord_sikkerhed: 'sikker' });
+    expect(sikkerBy.omtrentlig).toBe(false); // fuldt segl, men skygge
+  });
+  it('omtrentlig by med QID: områdereglen vinder (2000)', () => {
+    const r = eget({ type: 'by', koord_sikkerhed: 'omtrentlig', wikidata_qid: 'Q1' });
+    expect(r.skyggeM).toBe(2000);
+    expect(r.omtrentlig).toBe(true);
+  });
+  it('kirke uden punkt låner fra sikker by: 2000 og hult', () => {
+    const m = kort(
+      sted(1, { navn: 'Testby', type: 'by', lat: 55, lon: 10, koord_sikkerhed: 'sikker', wikidata_qid: 'Q1' }),
+      sted(2, { navn: 'Prøvekirke', type: 'kirke', parent_id: 1 }),
+    );
+    const r = effektivKoordinat('2', m)!;
+    expect(r.skyggeM).toBe(2000);
+    expect(r.omtrentlig).toBe(true);
+  });
+  it('punkter (gods, kirke, bygning, gade) med sikkert punkt: ingen skygge', () => {
+    for (const type of ['gods', 'kirke', 'bygning', 'gade', null]) {
+      expect(eget({ type, koord_sikkerhed: 'sikker' }).skyggeM).toBeNull();
+    }
   });
   it('lånt fra et redaktørpunkt: långiverens type, ikke 300', () => {
     const m = kort(
@@ -61,12 +90,9 @@ describe('effektivKoordinat skyggeM', () => {
     expect(effektivKoordinat('2', m)!.skyggeM).toBe(2000);
   });
   it('eget omtrentligt med QID: ingen skygge', () => {
-    const r = eget({ type: 'by', koord_sikkerhed: 'omtrentlig', wikidata_qid: 'Q1' });
+    const r = eget({ type: 'gods', koord_sikkerhed: 'omtrentlig', wikidata_qid: 'Q1' });
     expect(r.skyggeM).toBeNull();
     expect(r.omtrentlig).toBe(true);
-  });
-  it('eget sikkert: ingen skygge', () => {
-    expect(eget({ type: 'by', koord_sikkerhed: 'sikker' }).skyggeM).toBeNull();
   });
 });
 
