@@ -16,7 +16,7 @@ import type { RawMedia } from '../../data/types';
 import type { PresensGrundlag } from '../../data/presens';
 import { selectDitFokus, useStore } from '../../store/useStore';
 import { vejTilMig } from '../../data/vejviser';
-import { CARD_H, ETIKET_OVER_KORT, fokusMidte } from '../../components/generationerGeometri';
+import { CARD_H, ETIKET_OVER_KORT, fokusMidte, lodretLuft } from '../../components/generationerGeometri';
 
 const mockBogmaerkeliste = jest.fn<Promise<{ data: { person_id: string }[]; error: null }>, []>();
 let mockBrugBogmaerkeliste = false;
@@ -45,12 +45,25 @@ jest.mock('react-native-reanimated/mock', () => {
       set(next: number) { this.value = next; },
     }).current,
     useAnimatedStyle: (read: () => object) => read(),
-    withTiming: (value: number) => value,
+    // Glidningen er straks færdig (som ved »Reducer bevægelse«), så skifterens slut-callback melder skiftet.
+    withTiming: (value: number, _config?: unknown, slut?: (faerdig: boolean) => void) => { slut?.(true); return value; },
     withSpring: (value: number) => value,
     withDelay: (_delay: number, value: number) => value,
+    // Overgangen Familie ↔ Slægt (#714): keyframes gemmes, så testen kan se, hvilken overgang et lag har.
+    Keyframe: class {
+      frames: unknown;
+      constructor(rammer: unknown) { this.frames = rammer; }
+      duration() { return this; }
+      reduceMotion() { return this; }
+    },
+    LayoutAnimationConfig: ({ children }: { children: React.ReactNode }) => children,
+    ReduceMotion: { System: 'system' },
   };
 });
-jest.mock('react-native-worklets', () => ({ scheduleOnRN: (fn: (arg: unknown) => void, arg: unknown) => fn(arg) }));
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (fn: (arg: unknown) => void, arg: unknown) => fn(arg),
+  runOnUISync: (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn(...args),
+}));
 jest.mock('react-native-gesture-handler', () => ({
   ...jest.requireActual('react-native-gesture-handler'),
   GestureDetector: ({ children }: { children: React.ReactNode }) => children,
@@ -524,6 +537,29 @@ function overvaagNoterSet() {
   return noterSet;
 }
 
+// #714: Familie og Slægt er nær og fjern af samme træ; skiftet fader med en let zoom (Familie-siden 0,96, Slægt-siden 1,04).
+test('skiftet mellem Familie og Slægt fader med en let zoom, og Aarbogen har ingen overgang', async () => {
+  type Lag = { props: { entering?: { frames: Record<number, { opacity: number; transform: { scale: number }[] }> };
+    exiting?: { frames: Record<number, { opacity: number; transform: { scale: number }[] }> } } };
+  const skala = (lag: Lag, slags: 'entering' | 'exiting', trin: 0 | 100) => lag.props[slags]!.frames[trin].transform[0].scale;
+  useStore.setState({ model: morTrae, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  const familie = view.getByTestId('visningslag-familie') as unknown as Lag;
+  // Familie trækker sig væk (skrumper), når man går ud til Slægt, og kommer nærmere fra 0,96, når man går ind.
+  expect([skala(familie, 'exiting', 0), skala(familie, 'exiting', 100)]).toEqual([1, 0.96]);
+  expect([skala(familie, 'entering', 0), skala(familie, 'entering', 100)]).toEqual([0.96, 1]);
+  expect(familie.props.exiting!.frames[100].opacity).toBe(0);
+
+  fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+  const slaegt = view.getByTestId('visningslag-generationer') as unknown as Lag;
+  expect([skala(slaegt, 'entering', 0), skala(slaegt, 'entering', 100)]).toEqual([1.04, 1]);
+  expect([skala(slaegt, 'exiting', 0), skala(slaegt, 'exiting', 100)]).toEqual([1, 1.04]);
+  expect(slaegt.props.entering!.frames[0].opacity).toBe(0);
+
+  await act(async () => router.push('/slaegt/reventlow/stamtrae?fokus=101'));
+  expect(view.queryByTestId('visningslag-slaegtled')).toBeNull();
+});
+
 test('skifteren skifter visning på samme skærm', async () => {
   useStore.setState({ model: morTrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
@@ -555,6 +591,29 @@ test('fokusrammen står om kortets midte efter reglen, ikke midt i rullefladen',
   sporLayout(view);
   const ramme = StyleSheet.flatten(view.getByTestId('generationer-ramme').props.style);
   expect(ramme.top).toBeCloseTo(fokusMidte(480) - (ramme.height as number) / 2);
+});
+
+// Projektejeren 16/12: Slægt-gitteret går ned under den svævende skifter (gennemsigtig bund som i Familie).
+// Midten og luften under sidste række regnes af den synlige del, så fokus står samme sted og sidste række kan
+// rulles fri af skifteren.
+test('Slægt-gitteret går ned under skifteren og centrerer i den synlige del', async () => {
+  useStore.setState({ meId: '101', model: stitrae });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+  fireEvent(view.getByTestId('skifter-raekke'), 'layout', layout(0, 0, 393, 60));
+  sporLayout(view);
+  const gitter = view.getByTestId('generationer-gitter');
+  // Ingen tom stribe under gitteret: laget om Slægt reserverer ikke plads til skifteren.
+  // Ingen tom stribe under gitteret: intet lag mellem gitteret og visningslaget reserverer plads til skifteren.
+  const bundpladser: number[] = [];
+  for (let n = gitter.parent; n && n.props.testID !== 'visningslag-generationer'; n = n.parent) {
+    bundpladser.push(Number(StyleSheet.flatten(n.props.style)?.paddingBottom ?? 0));
+  }
+  expect(bundpladser.filter((b) => b > 0)).toEqual([]);
+  const ramme = StyleSheet.flatten(view.getByTestId('generationer-ramme').props.style);
+  expect(ramme.top).toBeCloseTo(fokusMidte(480 - 60) - (ramme.height as number) / 2);
+  const lodret = within(gitter).UNSAFE_getAllByType(ScrollView).find((rul) => !rul.props.horizontal)!;
+  expect(StyleSheet.flatten(lodret.props.contentContainerStyle).paddingBottom).toBeCloseTo(lodretLuft(480 - 60).bund + 60);
 });
 
 // Alma har far Carl og mor Frida; Fridas forældre er Gorm og Hanne, og Fridas søster Ida har datteren Kusine.
