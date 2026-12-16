@@ -1,4 +1,4 @@
-import { fireEvent, render, within } from '@testing-library/react-native';
+import { act, fireEvent, render, within } from '@testing-library/react-native';
 import { StyleSheet, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Colors } from '@/theme/tokens';
 import { runOnUISync } from 'react-native-worklets';
@@ -194,4 +194,64 @@ test('fanernes farver følger knoppen, ikke visningen', () => {
     expect(farve(within(kopi).getByText(navn, { includeHiddenElements: true }))).toBe(Colors.onBordeaux);
   }
   expect(StyleSheet.flatten(view.getByTestId('skifter-knop').props.style).overflow).toBe('hidden');
+});
+
+// Telefon 16/12: fanernes grå tekst lå oven på knoppen og dækkede dens lyse kopi. Knoppen tegnes øverst.
+test('knoppen ligger oven på fanerne', () => {
+  const { view } = vis();
+  const ramme = (x: number, width: number) => ({ nativeEvent: { layout: { x, y: 0, width, height: 44 } } });
+  fireEvent(view.getByRole('tab', { name: FAMILIE }), 'layout', ramme(3, 100));
+  fireEvent(view.getByRole('tab', { name: SLAEGT }), 'layout', ramme(105, 90));
+  const boern = view.getByTestId('skifter-faner').children as { props: { testID?: string } }[];
+  expect(boern.at(-1)!.props.testID).toBe('skifter-knop');
+});
+
+// Telefon 16/12: knoppen sad fast på Familie. En ny tegning under glidningen (visningen stadig 'familie') trak knoppen
+// tilbage og afbrød glidningen, og det ventende skift blokerede derefter nye tryk.
+test('en ny tegning under glidningen trækker ikke knoppen tilbage', () => {
+  const { view, onVisning, onPress } = vis();
+  const ramme = (x: number, width: number) => ({ nativeEvent: { layout: { x, y: 0, width, height: 44 } } });
+  fireEvent(view.getByRole('tab', { name: FAMILIE }), 'layout', ramme(3, 100));
+  fireEvent(view.getByRole('tab', { name: SLAEGT }), 'layout', ramme(105, 90));
+  const knop = () => StyleSheet.flatten(view.getByTestId('skifter-knop').props.style);
+  mockGlidSlut.length = 0;
+
+  fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+  view.rerender(<Skifter visning="familie" onVisning={onVisning} slaegtskab={{ aaben: true, onPress }} />);
+  expect(knop()).toMatchObject({ left: 105, width: 90 });
+});
+
+test('en afbrudt glidning låser ikke skifteren', () => {
+  const { view, onVisning } = vis();
+  const ramme = (x: number, width: number) => ({ nativeEvent: { layout: { x, y: 0, width, height: 44 } } });
+  fireEvent(view.getByRole('tab', { name: FAMILIE }), 'layout', ramme(3, 100));
+  fireEvent(view.getByRole('tab', { name: SLAEGT }), 'layout', ramme(105, 90));
+  mockGlidSlut.length = 0;
+
+  fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+  mockGlidSlut.splice(0).forEach((slut) => slut(false)); // fx afbrudt af systemet
+  fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+  mockGlidSlut.splice(0).forEach((slut) => slut(true));
+  expect(onVisning).toHaveBeenCalledWith('generationer');
+});
+
+test('udebliver glidningens slut-signal, skifter skærmen alligevel kort efter', () => {
+  jest.useFakeTimers();
+  try {
+    const { view, onVisning } = vis();
+    const ramme = (x: number, width: number) => ({ nativeEvent: { layout: { x, y: 0, width, height: 44 } } });
+    fireEvent(view.getByRole('tab', { name: FAMILIE }), 'layout', ramme(3, 100));
+    fireEvent(view.getByRole('tab', { name: SLAEGT }), 'layout', ramme(105, 90));
+    mockGlidSlut.length = 0;
+
+    fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+    expect(onVisning).not.toHaveBeenCalled();
+    act(() => { jest.advanceTimersByTime(600); });
+    expect(onVisning).toHaveBeenCalledTimes(1);
+    expect(onVisning).toHaveBeenCalledWith('generationer');
+    mockGlidSlut.splice(0).forEach((slut) => slut(true)); // et sent signal melder ikke igen
+    expect(onVisning).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
 });

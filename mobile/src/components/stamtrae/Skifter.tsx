@@ -40,6 +40,17 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
   const onVisningRef = useRef(onVisning);
   onVisningRef.current = onVisning;
   const venter = useRef<SkifterVisning | null>(null);
+  const [afbrudt, setAfbrudt] = useState(0);
+  const nodUr = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (nodUr.current) clearTimeout(nodUr.current); }, []);
+  const slutGlid = (id: SkifterVisning, faerdig: boolean) => {
+    if (faerdig) { meld(id); return; }
+    // Afbrudt af systemet (ikke af et nyt tryk, som selv har overtaget `venter`): lås ikke skifteren.
+    if (venter.current !== id) return;
+    venter.current = null;
+    knopMaal.current = null;
+    setAfbrudt((n) => n + 1);
+  };
   const meld = (id: SkifterVisning) => {
     if (venter.current !== id) return;
     venter.current = null;
@@ -52,7 +63,7 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
     // slut-callbacken straks). En glidning, der afbrydes af et nyt tryk, melder ikke (faerdig = false).
     venstre.value = withTiming(x, { duration: KNOP_VARIGHED });
     bredde.value = withTiming(width, { duration: KNOP_VARIGHED }, (faerdig) => {
-      if (faerdig && efter !== null) scheduleOnRN(meld, efter);
+      if (efter !== null) scheduleOnRN(slutGlid, efter, faerdig === true);
     });
   };
 
@@ -73,9 +84,11 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
   };
 
   // Ydre skift (fx tryk på den aktive fane, »Vis Til«) og første placering.
+  // En ny tegning under glidningen (visningen er stadig den gamle) må ikke trække knoppen tilbage.
   useEffect(() => {
-    if (valgtRamme) flytKnop(valgtRamme);
-  });
+    if (valgtRamme && venter.current === null) flytKnop(valgtRamme);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- kun visning, rammens mål og afbrydelser udløser
+  }, [visning, valgtRamme?.x, valgtRamme?.width, afbrudt]);
 
   // Telefontest 16/12 (videoklip): reanimated (iOS uden IOS_SYNCHRONOUSLY_UPDATE_UI_PROPS) sætter sine
   // opdateringer på pause, mens React lægger en tung visning ind, så knoppen stod stille og sprang. Knoppen
@@ -84,7 +97,13 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
     if (venter.current === id) return; // knoppen er allerede på vej dertil og melder selv
     const ramme = rammer[id];
     venter.current = id;
-    if (ramme && placeret.current && flytKnop(ramme, id)) return;
+    if (ramme && placeret.current && flytKnop(ramme, id)) {
+      // Sikkerhedsnet: udebliver glidningens slut-signal, melder et ur skiftet lidt efter. `meld` melder kun én
+      // gang pr. tryk, så et sent signal efter uret gør intet.
+      if (nodUr.current) clearTimeout(nodUr.current);
+      nodUr.current = setTimeout(() => meld(id), KNOP_VARIGHED + 150);
+      return;
+    }
     meld(id);
   };
   const knopStil = useAnimatedStyle(() => ({ left: venstre.value, width: bredde.value }));
@@ -104,21 +123,6 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
       pointerEvents="box-none" style={styles.raekke}>
       <View accessibilityRole="tablist" testID="skifter-faner" onLayout={maalBredde('faner')}
         style={[styles.pille, styles.faner]}>
-        {knopKlar && (
-          <Animated.View testID="skifter-knop" pointerEvents="none" style={[styles.knop, knopStil]}>
-            {/* Knoppens lyse kopi af fanerne, flyttet modsat knoppen og beskåret af den: farven følger knoppen,
-                ikke visningen, så tekst og ikon ikke springer, når skærmen skifter (videoklip 16/12). */}
-            <Animated.View testID="skifter-knop-kopi" pointerEvents="none" accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants" style={[styles.kopi, { width: faner }, kopiStil]}>
-              {SIDER.map(({ id, navn, Ikon }) => (
-                <View key={id} style={styles.side}>
-                  <Ikon size={NavigationSize.smallCrest} color={Colors.onBordeaux} baggrund={Colors.bordeaux} />
-                  <BtnLabel color={Colors.onBordeaux} numberOfLines={1} style={styles.navn}>{navn}</BtnLabel>
-                </View>
-              ))}
-            </Animated.View>
-          </Animated.View>
-        )}
         {SIDER.map(({ id, navn, label, Ikon }, i) => {
           const valgt = id === visning;
           // Fanerne står gråt på lyst; knoppen maler den valgte. Kun før knoppen er målt, farves den valgte selv.
@@ -139,6 +143,22 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
             </Pressable>
           );
         })}
+        {knopKlar && (
+          <Animated.View testID="skifter-knop" pointerEvents="none" style={[styles.knop, knopStil]}>
+            {/* Knoppen tegnes oven på fanerne (deres grå tekst ville ellers dække kopien).
+                Knoppens lyse kopi af fanerne, flyttet modsat knoppen og beskåret af den: farven følger knoppen,
+                ikke visningen, så tekst og ikon ikke springer, når skærmen skifter (videoklip 16/12). */}
+            <Animated.View testID="skifter-knop-kopi" pointerEvents="none" accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants" style={[styles.kopi, { width: faner }, kopiStil]}>
+              {SIDER.map(({ id, navn, Ikon }) => (
+                <View key={id} style={styles.side}>
+                  <Ikon size={NavigationSize.smallCrest} color={Colors.onBordeaux} baggrund={Colors.bordeaux} />
+                  <BtnLabel color={Colors.onBordeaux} numberOfLines={1} style={styles.navn}>{navn}</BtnLabel>
+                </View>
+              ))}
+            </Animated.View>
+          </Animated.View>
+        )}
       </View>
       <Pressable ref={slaegtskabRef} onPress={slaegtskab.onPress} accessibilityRole="button"
         accessibilityLabel={SLAEGTSKAB_NAVN} accessibilityState={{ expanded: slaegtskab.aaben }}
