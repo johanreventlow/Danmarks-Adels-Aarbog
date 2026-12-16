@@ -239,3 +239,18 @@ bagefter, og ægteskabets læsere (`udskyd_partner`, promotionen, genåbning, re
   sha), ikke klausulen (Task 6-review C1), og `familie-accept-v1` kræver samme pakkebevis som `pakke-accept-v1`.
 - Genbrug ved genkørsel gælder kun en accepteret version, som importen selv har indsat (skrivelisten), med samme regel
   og pakke-sha (Task 6-review I2).
+
+## Postens tekst på en prod-person (Task 4b)
+
+**B33. Task 4b's ramme (udskudt 16/12 af projektejeren; gælder, når 4b tages op ved en senere slægt).**
+- 4b bygger køens `art` (partner-kolonnerne kræves kun for `partner`, status `afvist`, `grund`, `kvittering`), writeren
+  `red_apply_reimport_narrativ_paa_prod_person` (operation `narrativ_prod_person`, element `narrativ-prod-person:<persona_key>`)
+  og narrativ-grenen i `udskudte_skriv`. `udskudte_fjern`s narrativdel og testene `skjul_fjerner_narrativ_og_id` og
+  `fortryd_efter_skjul` hører til Task 16 (som B4: sletteadgangen bygges dér).
+- Testen `narrativ_paa_prod_person_ved_aktivering` hedder `..._ved_skriv` og kører i en åben L0-batch (som B4).
+- Writeren skriver intet på personen. Den kræver en `kort_samme`-afgørelse og Task 8's accepterede `import_regel`-identitet
+  til samme person; den sikrer personaens hovedplacering på recorden som S5 (R7d: ellers er identiteten ingen autoritet).
+- Skriv behandler narrativrækker efter partnerne, hver i sit savepoint. Fejl giver `afvist` + grund og stopper ikke de
+  øvrige; partnerne beholder alt-eller-intet. Teksten afledes fra recorden ved skriv, aldrig gemt i køen. Kvitteringen
+  står i køens `kvittering`; aktiveringen samler sin kvittering og L2-listen derfra. Låseordenen må ikke vende
+  `change_set`-låsen mod personlåsene.

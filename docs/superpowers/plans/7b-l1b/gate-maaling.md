@@ -55,6 +55,11 @@ Projektejeren valgte 10/12 den sidste regel ved 0,5 (afgørelse B31 i
 8 af de 10 kort med prod-kandidat er hovedposter (persona-nøgle med slægtled og nummer). Planens betingelse »mindst én
 hovedpost med prod-kandidat« er opfyldt, så **Task 4b bygges** efter Task 8 (B5).
 
+**Udskudt 16/12 (projektejeren).** Forælder-sammenfaldet nedenfor bekræfter ingen af kandidaterne, så de er sandsynligvis
+navnefæller, og 4b bliver næppe brugt i denne import. En post, hvor kortet alligevel siger »samme person«, står på
+L2-listen (Task 8) og publiceres ikke automatisk. 4b tages op igen ved en senere slægt; rammen er B33 i
+`pr2-afgoerelser.md`.
+
 ## Forælder-sammenfald (målt 11/12, projektejerens spørgsmål)
 
 Kan en persona genkendes på, at dens forælder er en prod-person? Forælder-barn-parrene kommer fra PR 1's krydstjek
