@@ -45,7 +45,8 @@ jest.mock('react-native-reanimated/mock', () => {
       set(next: number) { this.value = next; },
     }).current,
     useAnimatedStyle: (read: () => object) => read(),
-    withTiming: (value: number) => value,
+    // Glidningen er straks færdig (som ved »Reducer bevægelse«), så skifterens slut-callback melder skiftet.
+    withTiming: (value: number, _config?: unknown, slut?: (faerdig: boolean) => void) => { slut?.(true); return value; },
     withSpring: (value: number) => value,
     withDelay: (_delay: number, value: number) => value,
     // Overgangen Familie ↔ Slægt (#714): keyframes gemmes, så testen kan se, hvilken overgang et lag har.

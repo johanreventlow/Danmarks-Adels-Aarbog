@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { runOnUISync } from 'react-native-worklets';
+import { runOnUISync, scheduleOnRN } from 'react-native-worklets';
 import { Border, Colors, NavigationSize, Radius, Shadow, Space } from '@/theme/tokens';
 import { BtnLabel } from '../Typography';
 import { FamilieIkon, IFamilieIkon, SlaegtIkon } from './ikoner';
@@ -36,25 +36,40 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
   const valgtRamme = rammer[visning];
   const knopKlar = valgtRamme !== undefined;
 
-  const startGlid = (x: number, width: number) => {
-    'worklet';
-    // Reanimated 4's standard (ReduceMotion.System) giver et brat skift ved reduceret bevægelse.
-    venstre.value = withTiming(x, { duration: KNOP_VARIGHED });
-    bredde.value = withTiming(width, { duration: KNOP_VARIGHED });
+  // Skærmen får først besked, når knoppen er fremme (se vaelg); kun den seneste glidning melder.
+  const onVisningRef = useRef(onVisning);
+  onVisningRef.current = onVisning;
+  const venter = useRef<SkifterVisning | null>(null);
+  const meld = (id: SkifterVisning) => {
+    if (venter.current !== id) return;
+    venter.current = null;
+    onVisningRef.current(id);
   };
 
-  const flytKnop = (ramme: { x: number; width: number }) => {
-    if (knopMaal.current?.x === ramme.x && knopMaal.current?.width === ramme.width) return;
+  const startGlid = (x: number, width: number, efter: SkifterVisning | null) => {
+    'worklet';
+    // Reanimated 4's standard (ReduceMotion.System) giver et brat skift ved reduceret bevægelse (så kaldes
+    // slut-callbacken straks). En glidning, der afbrydes af et nyt tryk, melder ikke (faerdig = false).
+    venstre.value = withTiming(x, { duration: KNOP_VARIGHED });
+    bredde.value = withTiming(width, { duration: KNOP_VARIGHED }, (faerdig) => {
+      if (faerdig && efter !== null) scheduleOnRN(meld, efter);
+    });
+  };
+
+  /** Sender knoppen mod rammen; sand, hvis en glidning blev sat i gang. */
+  const flytKnop = (ramme: { x: number; width: number }, efter: SkifterVisning | null = null) => {
+    if (knopMaal.current?.x === ramme.x && knopMaal.current?.width === ramme.width) return false;
     knopMaal.current = ramme;
     if (!placeret.current) {
       venstre.value = ramme.x;
       bredde.value = ramme.width;
       placeret.current = true;
-      return;
+      return false;
     }
     // Synkront på UI-tråden: en delt værdi sat fra JS går ellers gennem reanimateds kø (microtask + JS-frame) og
-    // starter først, når JS-tråden er ledig, dvs. efter at den tunge Slægt-visning er tegnet (hak 16/12).
-    runOnUISync(startGlid, ramme.x, ramme.width);
+    // starter først, når JS-tråden er ledig.
+    runOnUISync(startGlid, ramme.x, ramme.width, efter);
+    return true;
   };
 
   // Ydre skift (fx tryk på den aktive fane, »Vis Til«) og første placering.
@@ -62,12 +77,15 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
     if (valgtRamme) flytKnop(valgtRamme);
   });
 
-  // Knoppen sættes i gang ved selve trykket: glidningen kører på UI-tråden, mens den nye visning tegnes,
-  // i stedet for at vente på, at den tunge Slægt-visning er færdig (hak set på telefonen 16/12).
+  // Telefontest 16/12 (videoklip): reanimated (iOS uden IOS_SYNCHRONOUSLY_UPDATE_UI_PROPS) sætter sine
+  // opdateringer på pause, mens React lægger en tung visning ind, så knoppen stod stille og sprang. Knoppen
+  // glider derfor færdig, før skærmen skifter.
   const vaelg = (id: SkifterVisning) => {
+    if (venter.current === id) return; // knoppen er allerede på vej dertil og melder selv
     const ramme = rammer[id];
-    if (ramme && placeret.current) flytKnop(ramme);
-    onVisning(id);
+    venter.current = id;
+    if (ramme && placeret.current && flytKnop(ramme, id)) return;
+    meld(id);
   };
   const knopStil = useAnimatedStyle(() => ({ left: venstre.value, width: bredde.value }));
 
