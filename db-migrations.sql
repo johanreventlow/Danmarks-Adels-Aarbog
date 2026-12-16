@@ -62586,7 +62586,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catal
     AND regexp_replace(p_writer_config->>'citation_label_template','\{page_from\}','', 'g') !~ '\{[^}]*\}'
   END;
 $$;
--- Prøv blokken alene i én transaktion (-1) oven på kortredaktoer-602.
+-- Prøv blokken alene i én transaktion (-1) oven på steder-navneform-detalje (prod efter §95; blokken kræver steder-blokkene).
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
 
