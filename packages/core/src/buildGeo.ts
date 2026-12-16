@@ -14,6 +14,7 @@
 // Årsspænd kommer fra personens livsdatoer, faktaenes valgte påstande og synlige ejeres ejerskaber.
 import { begivenhedsSpaend, ejerskabsSpaend } from './aarSpaend';
 import { effektivKoordinat, type EffektivKoordinat } from './effektivKoordinat';
+import { skyggeRadiusM } from './skygge';
 import type { AppPerson, Geo, GeoDato, GeoEjerskab, GeoKind, GeoPoint, RawEstate, RawFact, RawPlace, Union } from './types';
 
 // Person-faktatype → GeoKind. Nye "location-tags" tilføjes her (og i GeoKind).
@@ -68,7 +69,7 @@ export function buildGeo(
   const mkPoint = (
     placeId: string,
     pl: EffektivKoordinat,
-    over: Partial<Omit<GeoPoint, 'stedType' | 'omtrentlig' | 'laantFra'>> & { kind: GeoKind },
+    over: Partial<Omit<GeoPoint, 'stedType' | 'omtrentlig' | 'laantFra' | 'skyggeM'>> & { kind: GeoKind },
   ): GeoPoint => ({
     placeId,
     navn: pl.navn,
@@ -85,6 +86,7 @@ export function buildGeo(
     stedType: pl.type,
     omtrentlig: pl.omtrentlig,
     laantFra: pl.laantFra,
+    skyggeM: pl.skyggeM,
     ...over,
   });
 
@@ -103,7 +105,7 @@ export function buildGeo(
     if (!pl && e.sted_id != null) {
       const sted = eff(e.sted_id);
       if (sted) {
-        pl = { ...sted, omtrentlig: true, laantFra: sted.laantFra ?? sted.navn };
+        pl = { ...sted, omtrentlig: true, laantFra: sted.laantFra ?? sted.navn, skyggeM: sted.skyggeM ?? skyggeRadiusM(sted.type) };
         placeId = String(e.sted_id);
       }
     }

@@ -131,3 +131,4 @@ export * from './vaabenOversigt';
 // Kortredaktøren (#602): koordinat-tekst og effektivt punkt (eget eller lånt fra forælderen).
 export * from './koordinat';
 export * from './effektivKoordinat';
+export * from './skygge';
