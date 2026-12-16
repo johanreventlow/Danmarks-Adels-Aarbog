@@ -1,6 +1,6 @@
 # Mobil stamtræ: Dit stamtræ med Familie og Slægt, Aarbogen på slægtens side (trin A, #714)
 
-Dato: 2026-12-16 · Status: til projektejerens godkendelse · Kun mobil (`mobile/`) · Opfølger på #714, #715 og #718
+Dato: 2026-12-16 · Status: godkendt af projektejeren 16/12 · Kun mobil (`mobile/`) · Opfølger på #714, #715 og #718
 
 ## Hvorfor
 
@@ -72,6 +72,8 @@ Den faste bundlinje forsvinder i Dit stamtræ. Nederst over træet, over fanebj�
   båndet under træet; den rækkefølge og placering afløses). Gitterets højde er derfor den samme som før, og rulning og
   fokusplacering er uændrede.
 - **Overskriften** øverst i Familie hedder »Familie« (i dag »Familier«).
+- **Børnerækkens overskrift** i Familie hedder »Børn« (i dag »Børn og grene«; projektejeren 16/12). »Gren« er bogens
+  ord for en del af slægten, som Aarbogens linjechips bruger; rækken viser blot børnene, grupperet efter ægteskab.
 - Et tryk på den aktive Dit stamtræ-fane nulstiller som i dag til Familie.
 
 ### Slægtens stamtræ: kun Aarbogen
