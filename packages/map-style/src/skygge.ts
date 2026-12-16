@@ -16,8 +16,8 @@ export function skyggeLag(farve: string): CircleLayerSpecification {
     paint: {
       'circle-color': farve,
       'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 0, 0, 22, ['get', 'r22']],
-      'circle-blur': 0.7,
-      'circle-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0.12, 15, 0],
+      'circle-blur': 0.5,
+      'circle-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0.25, 15, 0],
     },
   };
 }

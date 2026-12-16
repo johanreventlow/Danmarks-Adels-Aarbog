@@ -23,8 +23,8 @@ describe('skyggeLag', () => {
       22,
       ['get', 'r22'],
     ]);
-    expect(lag.paint?.['circle-blur']).toBe(0.7);
-    expect(lag.paint?.['circle-opacity']).toEqual(['interpolate', ['linear'], ['zoom'], 12, 0.12, 15, 0]);
+    expect(lag.paint?.['circle-blur']).toBe(0.5);
+    expect(lag.paint?.['circle-opacity']).toEqual(['interpolate', ['linear'], ['zoom'], 12, 0.25, 15, 0]);
     expect(lag.paint).not.toHaveProperty('circle-stroke-width');
   });
 
