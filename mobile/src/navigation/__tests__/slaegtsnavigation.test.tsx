@@ -48,6 +48,15 @@ jest.mock('react-native-reanimated/mock', () => {
     withTiming: (value: number) => value,
     withSpring: (value: number) => value,
     withDelay: (_delay: number, value: number) => value,
+    // Overgangen Familie ↔ Slægt (#714): keyframes gemmes, så testen kan se, hvilken overgang et lag har.
+    Keyframe: class {
+      frames: unknown;
+      constructor(rammer: unknown) { this.frames = rammer; }
+      duration() { return this; }
+      reduceMotion() { return this; }
+    },
+    LayoutAnimationConfig: ({ children }: { children: React.ReactNode }) => children,
+    ReduceMotion: { System: 'system' },
   };
 });
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (fn: (arg: unknown) => void, arg: unknown) => fn(arg) }));
@@ -523,6 +532,29 @@ function overvaagNoterSet() {
   useStore.setState({ noterSet });
   return noterSet;
 }
+
+// #714: Familie og Slægt er nær og fjern af samme træ; skiftet fader med en let zoom (Familie-siden 0,96, Slægt-siden 1,04).
+test('skiftet mellem Familie og Slægt fader med en let zoom, og Aarbogen har ingen overgang', async () => {
+  type Lag = { props: { entering?: { frames: Record<number, { opacity: number; transform: { scale: number }[] }> };
+    exiting?: { frames: Record<number, { opacity: number; transform: { scale: number }[] }> } } };
+  const skala = (lag: Lag, slags: 'entering' | 'exiting', trin: 0 | 100) => lag.props[slags]!.frames[trin].transform[0].scale;
+  useStore.setState({ model: morTrae, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  const familie = view.getByTestId('visningslag-familie') as unknown as Lag;
+  // Familie trækker sig væk (skrumper), når man går ud til Slægt, og kommer nærmere fra 0,96, når man går ind.
+  expect([skala(familie, 'exiting', 0), skala(familie, 'exiting', 100)]).toEqual([1, 0.96]);
+  expect([skala(familie, 'entering', 0), skala(familie, 'entering', 100)]).toEqual([0.96, 1]);
+  expect(familie.props.exiting!.frames[100].opacity).toBe(0);
+
+  fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+  const slaegt = view.getByTestId('visningslag-generationer') as unknown as Lag;
+  expect([skala(slaegt, 'entering', 0), skala(slaegt, 'entering', 100)]).toEqual([1.04, 1]);
+  expect([skala(slaegt, 'exiting', 0), skala(slaegt, 'exiting', 100)]).toEqual([1, 1.04]);
+  expect(slaegt.props.entering!.frames[0].opacity).toBe(0);
+
+  await act(async () => router.push('/slaegt/reventlow/stamtrae?fokus=101'));
+  expect(view.queryByTestId('visningslag-slaegtled')).toBeNull();
+});
 
 test('skifteren skifter visning på samme skærm', async () => {
   useStore.setState({ model: morTrae, meId: '101' });

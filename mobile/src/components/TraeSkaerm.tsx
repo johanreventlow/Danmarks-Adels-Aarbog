@@ -8,6 +8,7 @@ import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react';
 import { AccessibilityInfo, findNodeHandle, Platform, Pressable, ScrollView, StyleSheet, View, type LayoutRectangle } from 'react-native';
+import Animated, { Keyframe, LayoutAnimationConfig, ReduceMotion } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
@@ -199,15 +200,27 @@ export function TraeSkaerm({ trae, fokus }:
                   </View>
                 ) : vist === 'slaegtled' ? (
                   <VariantB model={model} bundpadding={insets.bottom + 90 + (bundlinjeH ?? 0)} />
-                ) : vist === 'generationer' ? (
-                  // Træets egen farve bag den svævende skifter, så der ikke står en lysere stribe.
-                  <View style={{ flex: 1, paddingBottom: bundlinjeH ?? 0, backgroundColor: Colors.surfaceGround }}>
-                    <VariantC model={model} visForfar={trae === 'dit' && meRolle === 'forfar'} />
-                  </View>
                 ) : (
-                  <VariantA key={trae === 'dit' ? `${fokusperson.id}:${ditCentrerTaeller}` : fokusperson.id}
-                    model={model} fokusId={fokusperson.id} trae={trae}
-                    insets={insets} bundlinjeH={bundlinjeH} soeskendeSkift={soeskendeSkift} />
+                  // Lagene ligger oven på hinanden, så det gamle kan fade ud, mens det nye fader ind. Laget har
+                  // kun visningen som nøgle: Familie, der tegnes forfra ved nyt fokus, udløser ingen overgang.
+                  // Første visning efter åbning glider ikke ind (LayoutAnimationConfig skipEntering).
+                  <LayoutAnimationConfig skipEntering>
+                    <View style={styles.lagFlade}>
+                      <Animated.View key={vist} testID={`visningslag-${vist}`} style={StyleSheet.absoluteFill}
+                        entering={OVERGANG[vist].entering} exiting={OVERGANG[vist].exiting}>
+                        {vist === 'generationer' ? (
+                          // Træets egen farve bag den svævende skifter, så der ikke står en lysere stribe.
+                          <View style={{ flex: 1, paddingBottom: bundlinjeH ?? 0, backgroundColor: Colors.surfaceGround }}>
+                            <VariantC model={model} visForfar={trae === 'dit' && meRolle === 'forfar'} />
+                          </View>
+                        ) : (
+                          <VariantA key={trae === 'dit' ? `${fokusperson.id}:${ditCentrerTaeller}` : fokusperson.id}
+                            model={model} fokusId={fokusperson.id} trae={trae}
+                            insets={insets} bundlinjeH={bundlinjeH} soeskendeSkift={soeskendeSkift} />
+                        )}
+                      </Animated.View>
+                    </View>
+                  </LayoutAnimationConfig>
                 )}
                 {trae === 'dit' && vist !== 'slaegtled' && (
                   <View style={styles.bundKontroller} pointerEvents="box-none">
@@ -493,6 +506,19 @@ function BoerneRaekke({ boern, model, onFocus }: {
 }
 
 // ── Variant B · Kolonner (bidirektionel: aner venstre · fokus · efterkommere højre) ───────────
+// Familie og Slægt er nær og fjern af samme træ (#714): skiftet fader med en let zoom. Familie hører til
+// 0,96-siden (trækker sig væk, når man går ud), Slægt til 1,04-siden (kommer fra lidt for tæt på).
+// »Reducer bevægelse« slår overgangen fra (ReduceMotion.System).
+const SKIFT_VARIGHED = 220;
+const skiftLag = (fraSkala: number, tilSkala: number, fraLys: number, tilLys: number) => new Keyframe({
+  0: { opacity: fraLys, transform: [{ scale: fraSkala }] },
+  100: { opacity: tilLys, transform: [{ scale: tilSkala }] },
+}).duration(SKIFT_VARIGHED).reduceMotion(ReduceMotion.System);
+const OVERGANG = {
+  familie: { entering: skiftLag(0.96, 1, 0, 1), exiting: skiftLag(1, 0.96, 1, 0) },
+  generationer: { entering: skiftLag(1.04, 1, 0, 1), exiting: skiftLag(1, 1.04, 1, 0) },
+};
+
 const B_STRIDE = 176; // kolonnebredde 166 + gap 10
 
 function SlaegtledKolonneoverskrift({ slaegtskab, tal, afvigendeLinjenavn }: KolonneVisning) {
@@ -1034,6 +1060,7 @@ function SiblingCard({ person, childCount, kunI, kunIFejl, titel, halv, konf, se
 const styles = StyleSheet.create({
   // Skifteren svæver over træet med sin egen skygge; beholderen har ingen baggrund.
   bundKontroller: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  lagFlade: { flex: 1 },
   foerValg: { marginHorizontal: Space[4], marginTop: Space[3] },
   tomTilstand: { flex: 1, paddingTop: Space[3] },
   vandretRaekke: { marginHorizontal: -Space[4], minHeight: NavigationSize.pressTarget },
