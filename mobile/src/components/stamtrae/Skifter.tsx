@@ -88,6 +88,7 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
     meld(id);
   };
   const knopStil = useAnimatedStyle(() => ({ left: venstre.value, width: bredde.value }));
+  const kopiStil = useAnimatedStyle(() => ({ transform: [{ translateX: -venstre.value }] }));
 
   // Navnet vises, når der er plads til knappen med navn ved siden af skifteren; indtil alt er målt, vises det.
   const { raekke, faner, maal } = bredder;
@@ -103,11 +104,27 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
       pointerEvents="box-none" style={styles.raekke}>
       <View accessibilityRole="tablist" testID="skifter-faner" onLayout={maalBredde('faner')}
         style={[styles.pille, styles.faner]}>
-        {knopKlar && <Animated.View testID="skifter-knop" pointerEvents="none" style={[styles.knop, knopStil]} />}
+        {knopKlar && (
+          <Animated.View testID="skifter-knop" pointerEvents="none" style={[styles.knop, knopStil]}>
+            {/* Knoppens lyse kopi af fanerne, flyttet modsat knoppen og beskåret af den: farven følger knoppen,
+                ikke visningen, så tekst og ikon ikke springer, når skærmen skifter (videoklip 16/12). */}
+            <Animated.View testID="skifter-knop-kopi" pointerEvents="none" accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants" style={[styles.kopi, { width: faner }, kopiStil]}>
+              {SIDER.map(({ id, navn, Ikon }) => (
+                <View key={id} style={styles.side}>
+                  <Ikon size={NavigationSize.smallCrest} color={Colors.onBordeaux} baggrund={Colors.bordeaux} />
+                  <BtnLabel color={Colors.onBordeaux} numberOfLines={1} style={styles.navn}>{navn}</BtnLabel>
+                </View>
+              ))}
+            </Animated.View>
+          </Animated.View>
+        )}
         {SIDER.map(({ id, navn, label, Ikon }, i) => {
           const valgt = id === visning;
-          const farve = valgt ? Colors.onBordeaux : Colors.inkMuted;
-          const bg = valgt ? Colors.bordeaux : Colors.surfaceRaised;
+          // Fanerne står gråt på lyst; knoppen maler den valgte. Kun før knoppen er målt, farves den valgte selv.
+          const markeret = valgt && !knopKlar;
+          const farve = markeret ? Colors.onBordeaux : Colors.inkMuted;
+          const bg = markeret ? Colors.bordeaux : Colors.surfaceRaised;
           return (
             <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label}
               accessibilityState={{ selected: valgt }} accessibilityHint={`${i + 1} af ${SIDER.length}`}
@@ -149,7 +166,12 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceRaised, borderRadius: Radius.round,
     borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light, ...Shadow.cardSelected,
   },
-  knop: { position: 'absolute', top: 3, bottom: 3, borderRadius: Radius.round, backgroundColor: Colors.bordeaux },
+  knop: {
+    position: 'absolute', top: 3, bottom: 3, borderRadius: Radius.round, backgroundColor: Colors.bordeaux,
+    overflow: 'hidden',
+  },
+  // Kopien ligger som fanerækken (samme polstring og mellemrum) med pillens øverste kant som udgangspunkt.
+  kopi: { position: 'absolute', top: -3, left: 0, flexDirection: 'row', alignItems: 'center', padding: 3, gap: 2 },
   side: {
     flexDirection: 'row', alignItems: 'center', gap: Space[1], minHeight: NavigationSize.pressTarget,
     paddingHorizontal: Space[3], borderRadius: Radius.round, flexShrink: 1,

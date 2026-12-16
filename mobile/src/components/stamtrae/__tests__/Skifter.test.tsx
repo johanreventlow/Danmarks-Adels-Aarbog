@@ -1,5 +1,6 @@
-import { fireEvent, render } from '@testing-library/react-native';
-import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { fireEvent, render, within } from '@testing-library/react-native';
+import { StyleSheet, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Colors } from '@/theme/tokens';
 import { runOnUISync } from 'react-native-worklets';
 import { Skifter } from '../Skifter';
 
@@ -170,4 +171,27 @@ test('en afbrudt glidning skifter ikke skærmen; det næste tryk gør', () => {
   mockGlidSlut.forEach((slut) => slut(true));
   expect(onVisning).toHaveBeenCalledTimes(1);
   expect(onVisning).toHaveBeenCalledWith('familie');
+});
+
+// Telefontest 16/12 (videoklip 2): når knoppen var fremme, stod farverne stadig som før, til skærmen skiftede, og
+// så sprang tekst og ikon. Fanerne står derfor altid gråt på lyst, og knoppen bærer sin egen lyse kopi af fanerne,
+// beskåret til knoppen: farven følger knoppen, ikke visningen.
+test('fanernes farver følger knoppen, ikke visningen', () => {
+  const { view } = vis();
+  const ramme = (x: number, width: number) => ({ nativeEvent: { layout: { x, y: 0, width, height: 44 } } });
+  fireEvent(view.getByRole('tab', { name: FAMILIE }), 'layout', ramme(3, 100));
+  fireEvent(view.getByRole('tab', { name: SLAEGT }), 'layout', ramme(105, 90));
+  fireEvent(view.getByTestId('skifter-faner'), 'layout', layout(198));
+
+  const farve = (el: { props: Record<string, unknown> }) => StyleSheet.flatten(el.props.style as StyleProp<TextStyle>).color;
+  // Fanerne selv: grå, også den valgte.
+  expect(farve(within(view.getByRole('tab', { name: FAMILIE })).getByText('Familie'))).toBe(Colors.inkMuted);
+  expect(farve(within(view.getByRole('tab', { name: SLAEGT })).getByText('Slægt'))).toBe(Colors.inkMuted);
+  // Knoppens kopi: lys på bordeaux, skjult for skærmlæseren og uden tryk.
+  const kopi = view.getByTestId('skifter-knop-kopi', { includeHiddenElements: true });
+  expect(kopi.props.pointerEvents).toBe('none');
+  for (const navn of ['Familie', 'Slægt']) {
+    expect(farve(within(kopi).getByText(navn, { includeHiddenElements: true }))).toBe(Colors.onBordeaux);
+  }
+  expect(StyleSheet.flatten(view.getByTestId('skifter-knop').props.style).overflow).toBe('hidden');
 });
