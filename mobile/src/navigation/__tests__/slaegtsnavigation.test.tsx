@@ -16,7 +16,7 @@ import type { RawMedia } from '../../data/types';
 import type { PresensGrundlag } from '../../data/presens';
 import { selectDitFokus, useStore } from '../../store/useStore';
 import { vejTilMig } from '../../data/vejviser';
-import { CARD_H, ETIKET_OVER_KORT, fokusMidte } from '../../components/generationerGeometri';
+import { CARD_H, ETIKET_OVER_KORT, fokusMidte, lodretLuft } from '../../components/generationerGeometri';
 
 const mockBogmaerkeliste = jest.fn<Promise<{ data: { person_id: string }[]; error: null }>, []>();
 let mockBrugBogmaerkeliste = false;
@@ -590,6 +590,29 @@ test('fokusrammen står om kortets midte efter reglen, ikke midt i rullefladen',
   sporLayout(view);
   const ramme = StyleSheet.flatten(view.getByTestId('generationer-ramme').props.style);
   expect(ramme.top).toBeCloseTo(fokusMidte(480) - (ramme.height as number) / 2);
+});
+
+// Projektejeren 16/12: Slægt-gitteret går ned under den svævende skifter (gennemsigtig bund som i Familie).
+// Midten og luften under sidste række regnes af den synlige del, så fokus står samme sted og sidste række kan
+// rulles fri af skifteren.
+test('Slægt-gitteret går ned under skifteren og centrerer i den synlige del', async () => {
+  useStore.setState({ meId: '101', model: stitrae });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+  fireEvent(view.getByTestId('skifter-raekke'), 'layout', layout(0, 0, 393, 60));
+  sporLayout(view);
+  const gitter = view.getByTestId('generationer-gitter');
+  // Ingen tom stribe under gitteret: laget om Slægt reserverer ikke plads til skifteren.
+  // Ingen tom stribe under gitteret: intet lag mellem gitteret og visningslaget reserverer plads til skifteren.
+  const bundpladser: number[] = [];
+  for (let n = gitter.parent; n && n.props.testID !== 'visningslag-generationer'; n = n.parent) {
+    bundpladser.push(Number(StyleSheet.flatten(n.props.style)?.paddingBottom ?? 0));
+  }
+  expect(bundpladser.filter((b) => b > 0)).toEqual([]);
+  const ramme = StyleSheet.flatten(view.getByTestId('generationer-ramme').props.style);
+  expect(ramme.top).toBeCloseTo(fokusMidte(480 - 60) - (ramme.height as number) / 2);
+  const lodret = within(gitter).UNSAFE_getAllByType(ScrollView).find((rul) => !rul.props.horizontal)!;
+  expect(StyleSheet.flatten(lodret.props.contentContainerStyle).paddingBottom).toBeCloseTo(lodretLuft(480 - 60).bund + 60);
 });
 
 // Alma har far Carl og mor Frida; Fridas forældre er Gorm og Hanne, og Fridas søster Ida har datteren Kusine.

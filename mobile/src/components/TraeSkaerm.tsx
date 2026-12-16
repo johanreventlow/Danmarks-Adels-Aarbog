@@ -209,9 +209,11 @@ export function TraeSkaerm({ trae, fokus }:
                       <Animated.View key={vist} testID={`visningslag-${vist}`} style={StyleSheet.absoluteFill}
                         entering={OVERGANG[vist].entering} exiting={OVERGANG[vist].exiting}>
                         {vist === 'generationer' ? (
-                          // Træets egen farve bag den svævende skifter, så der ikke står en lysere stribe.
-                          <View style={{ flex: 1, paddingBottom: bundlinjeH ?? 0, backgroundColor: Colors.surfaceGround }}>
-                            <VariantC model={model} visForfar={trae === 'dit' && meRolle === 'forfar'} />
+                          // Gitteret går ned under den svævende skifter (gennemsigtig bund, projektejeren 16/12);
+                          // VariantC regner midte og bundluft af den synlige del.
+                          <View style={{ flex: 1, backgroundColor: Colors.surfaceGround }}>
+                            <VariantC model={model} visForfar={trae === 'dit' && meRolle === 'forfar'}
+                              daekket={bundlinjeH ?? 0} />
                           </View>
                         ) : (
                           <VariantA key={trae === 'dit' ? `${fokusperson.id}:${ditCentrerTaeller}` : fokusperson.id}
@@ -689,9 +691,11 @@ const SPINE_COLOR = 'rgba(34,31,26,0.13)';
 const GAP_V = STEPY - CARD_H; // tomt lodret mellemrum under et (top-justeret) kort = rygrad-segment-højde
 const ingenTraekStatus = () => {}; // falmningen sker i ForaelderRaekke selv; skærmen lytter ikke på trækstatus (testene gør)
 
-function VariantC({ model, visForfar }: {
+function VariantC({ model, visForfar, daekket = 0 }: {
   model: Model;
   visForfar: boolean;
+  /** Hvor mange pt i bunden af gitteret den svævende skifter dækker. */
+  daekket?: number;
 }) {
   const router = useRouter();
   const snapPath = useStore((s) => s.snapPath);
@@ -755,11 +759,14 @@ function VariantC({ model, visForfar }: {
   // iOS kan anvende contentOffset, før rækkerne er lagt ud, og klemme startpositionen til et for kort indhold
   // (rammen sad et halvt trin over fokuskortet). Når indholdet har sin endelige højde, rettes positionen.
   const retLodret = () => vRef.current?.scrollTo({ x: 0, y: useStore.getState().snapDepth * STEPY, animated: false });
-  // Fokuskortet står lavere end midten (fokusMidte); kortet er topjusteret i sin række.
-  const luft = lodretLuft(size.h);
+  // Fokuskortet står lavere end midten (fokusMidte); kortet er topjusteret i sin række. Skifteren dækker
+  // gitterets nederste `daekket` pt: midten regnes af den synlige del, og bundluften får det dækkede stykke
+  // oveni, så sidste række kan rulles fri af skifteren.
+  const synligH = Math.max(0, size.h - daekket);
+  const luft = lodretLuft(synligH);
   const vPad = Math.max(0, luft.top);
-  const vBund = Math.max(0, luft.bund);
-  const midte = fokusMidte(size.h);
+  const vBund = Math.max(0, luft.bund) + daekket;
+  const midte = fokusMidte(synligH);
   const hPad = Math.max(0, size.w / 2 - CARD_W / 2);
   const haptic = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
@@ -798,7 +805,7 @@ function VariantC({ model, visForfar }: {
     const glider = glidX.current;
     glidX.current = null;
     if (r && !(glider !== null && glider === r.selIndex * HSTEP)) hRefs.current[dybde]?.scrollTo({ x: r.selIndex * HSTEP, animated: false });
-  }, [stiVersion, size.w, size.h]);
+  }, [stiVersion, size.w, size.h, daekket]);
 
   // Står stiens øverste person uden forældre og er hun ikke en mand, siges det over rækken (intet snaptrin).
   const oeverst = model.byId[snapPath[0]];
