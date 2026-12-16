@@ -63,8 +63,14 @@ Den faste bundlinje forsvinder i Dit stamtræ. Nederst over træet, over fanebj�
   **bordeaux** (en handling, ikke en visning; gråbrun blev prøvet og fravalgt 16/12). Den åbner Slægtskab-arket som i
   dag, og VoiceOver læser »Find familieforbindelse« med `expanded`.
   - Kan navnet ikke være der ved siden af skifteren (stor tekst), vises kun ikonet; etiketten er uændret.
-- **Pladsen under træet:** træets bundmargin følger den svævende rækkes målte højde, som i dag med bundlinjen. Båndet
-  med vejbeskrivelse og hjælpetekst i Slægt står over rækken; i Familie kan det nederste barn rulles fri.
+- **Pladsen under træet:** træets bundmargin følger den svævende rækkes målte højde, som i dag med bundlinjen; i
+  Familie kan det nederste barn rulles fri. Pladsen bag skifteren har træets egen farve (`surfaceGround`), så der ikke
+  står en lysere stribe bag den.
+- **Båndet i Slægt flytter op** (prøvet på telefonen 16/12): hjælpeteksten (»↕ generationer · ↔ søskende · ↔ over dig:
+  far / mor«) og under den vejbeskrivelsen (»▲ 1 op · …«, »★ Du er her«, »Vælg dig selv i en profil«) står lige under
+  søgefeltet, over gitteret, uden egen baggrund. Teksterne og båndets højde er uændrede (#715's rev. 6 lagde vejen i
+  båndet under træet; den rækkefølge og placering afløses). Gitterets højde er derfor den samme som før, og rulning og
+  fokusplacering er uændrede.
 - **Overskriften** øverst i Familie hedder »Familie« (i dag »Familier«).
 - Et tryk på den aktive Dit stamtræ-fane nulstiller som i dag til Familie.
 
