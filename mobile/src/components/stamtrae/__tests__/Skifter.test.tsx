@@ -1,4 +1,5 @@
 import { fireEvent, render } from '@testing-library/react-native';
+import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { Skifter } from '../Skifter';
 
 // Som i KortArk.test.tsx: reanimated uden native worklets.
@@ -71,4 +72,30 @@ test('I familie? viser kun ikonet, når navnet ikke kan være der', () => {
 
   fireEvent(view.getByTestId('skifter-raekke'), 'layout', layout(400));
   expect(view.getByText('I familie?')).toBeOnTheScreen();
+});
+
+// Review F1: rækken spænder hele bredden, så kun pillerne må tage tryk; resten går videre til træet.
+test('rækken bag skifteren lader tryk ved siden af pillerne gå til træet', () => {
+  const { view } = vis();
+  expect(view.getByTestId('skifter-raekke').props.pointerEvents).toBe('box-none');
+});
+
+// Review F2: ved meget stor tekst må fanernes navne afkortes, men knappen med kun ikon må ikke klemmes.
+test('ved meget stor tekst afkortes fanenavnene, og ikonknappen beholder sin trykflade', () => {
+  const { view } = vis();
+  fireEvent(view.getByTestId('skifter-faner'), 'layout', layout(330));
+  fireEvent(view.getByTestId('ifamilie-maal', { includeHiddenElements: true }), 'layout', layout(130));
+  fireEvent(view.getByTestId('skifter-raekke'), 'layout', layout(375));
+  expect(view.queryByText('I familie?')).toBeNull();
+
+  const flad = (s: unknown) => StyleSheet.flatten(s as StyleProp<ViewStyle>);
+  const knap = flad(view.getByRole('button', { name: SLAEGTSKAB }).props.style);
+  expect(knap.flexShrink).toBe(0);
+  expect(knap.minWidth).toBeGreaterThanOrEqual(44);
+  expect(flad(view.getByTestId('skifter-faner').props.style).flexShrink).toBe(1);
+  for (const navn of ['Familie', 'Slægt']) {
+    const tekst = view.getByText(navn);
+    expect(tekst.props.numberOfLines).toBe(1);
+    expect(flad(tekst.props.style).flexShrink).toBe(1);
+  }
 });

@@ -57,8 +57,10 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
   };
 
   return (
-    <View onLayout={(e) => { maalBredde('raekke')(e); onLayout?.(e); }} testID="skifter-raekke" style={styles.raekke}>
-      <View accessibilityRole="tablist" testID="skifter-faner" onLayout={maalBredde('faner')} style={styles.pille}>
+    <View onLayout={(e) => { maalBredde('raekke')(e); onLayout?.(e); }} testID="skifter-raekke"
+      pointerEvents="box-none" style={styles.raekke}>
+      <View accessibilityRole="tablist" testID="skifter-faner" onLayout={maalBredde('faner')}
+        style={[styles.pille, styles.faner]}>
         {knopKlar && <Animated.View pointerEvents="none" style={[styles.knop, knopStil]} />}
         {SIDER.map(({ id, navn, label, Ikon }, i) => {
           const valgt = id === visning;
@@ -74,14 +76,14 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
               }}
               style={[styles.side, valgt && !knopKlar && { backgroundColor: Colors.bordeaux }]}>
               <Ikon size={NavigationSize.smallCrest} color={farve} baggrund={bg} />
-              <BtnLabel color={farve} numberOfLines={1}>{navn}</BtnLabel>
+              <BtnLabel color={farve} numberOfLines={1} style={styles.navn}>{navn}</BtnLabel>
             </Pressable>
           );
         })}
       </View>
       <Pressable ref={slaegtskabRef} onPress={slaegtskab.onPress} accessibilityRole="button"
         accessibilityLabel={SLAEGTSKAB_NAVN} accessibilityState={{ expanded: slaegtskab.aaben }}
-        style={[styles.pille, styles.knap]}>
+        style={[styles.pille, styles.knap, !visNavn && styles.kunIkon]}>
         <IFamilieIkon size={NavigationSize.smallCrest} color={Colors.bordeaux} baggrund={Colors.surfaceRaised} />
         {visNavn && <BtnLabel color={Colors.bordeaux} numberOfLines={1} style={styles.navn}>I familie?</BtnLabel>}
       </Pressable>
@@ -108,9 +110,12 @@ const styles = StyleSheet.create({
   knop: { position: 'absolute', top: 3, bottom: 3, borderRadius: Radius.round, backgroundColor: Colors.bordeaux },
   side: {
     flexDirection: 'row', alignItems: 'center', gap: Space[1], minHeight: NavigationSize.pressTarget,
-    paddingHorizontal: Space[3], borderRadius: Radius.round,
+    paddingHorizontal: Space[3], borderRadius: Radius.round, flexShrink: 1,
   },
+  // Ved meget stor tekst skrumper fanerne (navnene afkortes), mens knappen med kun ikon beholder sin trykflade.
+  faner: { flexShrink: 1 },
   knap: { flexShrink: 1, gap: Space[1], minHeight: NavigationSize.pressTarget + 6, paddingHorizontal: Space[3] },
+  kunIkon: { flexShrink: 0, minWidth: NavigationSize.pressTarget + 6, justifyContent: 'center' },
   navn: { flexShrink: 1 },
   maal: { position: 'absolute', opacity: 0, left: 0, top: 0 },
 });
