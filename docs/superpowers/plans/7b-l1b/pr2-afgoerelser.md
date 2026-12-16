@@ -270,3 +270,38 @@ bagefter, og ægteskabets læsere (`udskyd_partner`, promotionen, genåbning, re
   afvises (`FACT_CREATE_IKKE_OPRETTELSESPERSONA`). Udvælgeren i Task 11/20 skal springe klyngemedlemmer over
   (disposition `klynge` med `oprettelsespost` ≠ egen nøgle) og have en pytest for det. Medlemmernes ekstra påstande på
   samme faktum er en kendt begrænsning.
+
+## Køn (Task 10)
+
+**B35. Task 10's payload og kilder (controller 16/12, samme lærdom som B34).**
+- **B35a — ingen person_id.** Payload `{persona_key, koen, rule:'koen-v1', kilder}`; element `koen-rule:<persona_key>`.
+  `persona_key` er den persona, der oprettede personen (S5-hændelsen `person_from_persona`). Serveren afleder personen
+  derfra og kræver `kraev_egen_person`; et klyngemedlem eller en `kort_samme`-persona afvises.
+- **B35b — kilder er nøgler, ikke tekst (B23).** `kilder[].noegle` er `interpretation_key` for en gældende fortolkning
+  på en persona, hvis accepterede identitet er netop denne person (B12: personens egne). `boerneklausul` må kun bruges,
+  hvis serveren kan efterprøve signalet i PR 2's data; ellers udsender Python den ikke, og serveren afviser den.
+- **B35c — serveren regner selv.** Serveren udleder kønnet af hver kilde (titelordene som delt, lukket JSON-liste
+  for Python og SQL, som Task 9's `har_sted`) og kræver, at alle kilder giver samme køn som payloadens `koen`.
+  `modpart` er rolleordet i personens egen post (fx som hustru i en vielse), aldrig modpartens afledte køn (B12).
+- **B35d — køn sat i forvejen.** `koen IS NOT NULL` vælter ikke batchen: kvittering med status `uaendret` og intet
+  skrives. Samme payload igen → gemt kvittering; anden payload på samme element → driftfejl.
+- **B35e — skrivning.** Via `red_set_koen`'s interne vej (change_event), ikke en parallel UPDATE. Hændelsen bærer
+  `canonical_person_id`, så personsletningen finder den.
+- **B35f — kort.** Python's `{kort: grund}` bliver ikke en payload; ledningen til kortfilen er Task 20.
+- **B35g — kilden bindes på nøglen (controller 16/12, Task 10-review I2).** En kilde er importens egen, når en version af
+  dens `interpretation_key` står som INSERT på importens skriveliste; status og værdi læses af den gældende version.
+  En redaktørs senere accept, rettelse eller normalisering af forslaget (`red_decide_interpretation`,
+  `red_ret_forslag`, `red_normaliser_forslag`) tæller derfor som kilde. Er køn sat i forvejen, svarer serveren
+  `uaendret`, så snart B35a-tjekkene er bestået, før kilderne efterprøves. Bindingen er til importen, ikke til den
+  aktuelle kørsel: `godkendelse.s3_batch_ids` rummer alle importens S3-batches, så en kildeversion fra en fortrudt
+  kørsel tæller med vilje.
+- **B35h — uenighed regnes på alle kilder (Task 10-rereview N1).** Python regner kønnet af alle personens ikke-afviste
+  `person.title`-fortolkninger, også dem, serveren ikke kan efterprøve (ikke skrevet af importen eller i objektform med
+  `raw`). Kun de efterprøvelige sendes. En uenig, ikke-efterprøvelig titel giver derfor `kort: 'uenig'` i stedet for at
+  blive skjult.
+- **B35i — selektorkontrakt til Task 20 (controller 16/12, Task 10-rereview 2).** Udvælgeren leverer alle personens
+  ikke-afviste `person.title`-fortolkninger med flagene `status`, `praedikat`, `vaerdi_form`, `skrevet_af_importen`
+  samt `er_oprettelsespersona` og `kort_samme`; byggeren regner kønnet af dem alle og sender kun de efterprøvelige
+  (højst 8, sorteret på nøgle). Udvælgeren må ikke selv sortere ikke-efterprøvelige kilder fra. Task 20 får en pytest
+  pr. flag og pinner, at `unresolved` og ukendte statusværdier tæller som signal (fail-safe: flere kort), og at en
+  objektform uden `raw`-streng giver `kort` i stedet for at blive sprunget lydløst over.

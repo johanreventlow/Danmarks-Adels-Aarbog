@@ -6,9 +6,9 @@
   \echo 'IMPORT_RYGRAD_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('grundlag','udskudt','accept','person','identitet','fakta') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
+SELECT :'gruppe' IN ('grundlag','udskudt','accept','person','identitet','fakta','koen') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
        :'gruppe'='udskudt' AS g_udskudt, :'gruppe'='accept' AS g_accept, :'gruppe'='person' AS g_person,
-       :'gruppe'='identitet' AS g_identitet, :'gruppe'='fakta' AS g_fakta \gset
+       :'gruppe'='identitet' AS g_identitet, :'gruppe'='fakta' AS g_fakta, :'gruppe'='koen' AS g_koen \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_RYGRAD_TEST_FEJL: ukendt gruppe'
@@ -2247,4 +2247,515 @@ BEGIN
 END $test$;
 ROLLBACK;
 \echo OK fakta
+\endif
+
+-- =====================================================================================================================
+-- Gruppe koen (Task 10, B12, B29, B35): koen_rule — køn for importens personer. Fixture: koen-fixture.sql (over fakta-fixture.sql).
+-- =====================================================================================================================
+\if :g_koen
+\set kn_ord `cat tests/sql/import-kontrol/koen-ord.json`
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/koen-fixture.sql
+
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+CREATE TEMP TABLE kn_ctx(navn text PRIMARY KEY,v jsonb NOT NULL) ON COMMIT DROP;
+CREATE TEMP TABLE kn_ord(j jsonb NOT NULL) ON COMMIT DROP;
+INSERT INTO kn_ord VALUES (:'kn_ord'::jsonb);
+
+-- Kataloget: writeren er en klient-RPC for authenticated (ikke anon/PUBLIC); hjælperen er lukket.
+DO $test$
+BEGIN
+  PERFORM pg_temp.rygrad_tjek('koen_writer_acl',
+    has_function_privilege('authenticated','public.red_apply_reimport_koen_rule(uuid,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('anon','public.red_apply_reimport_koen_rule(uuid,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('authenticated','private.koen_titelord(text)','EXECUTE')
+    AND NOT has_function_privilege('anon','private.koen_titelord(text)','EXECUTE')
+    AND (SELECT prosecdef FROM pg_proc WHERE oid='public.red_apply_reimport_koen_rule(uuid,text,jsonb)'::regprocedure)
+    AND (SELECT proconfig FROM pg_proc WHERE oid='public.red_apply_reimport_koen_rule(uuid,text,jsonb)'::regprocedure)
+        =ARRAY['search_path=pg_catalog, public, private, extensions']);
+END $test$;
+
+-- B35c: den delte, lukkede titelordsliste (koen-ord.json). Samme eksempler som pytest (test_koen_regel.py).
+DO $test$
+DECLARE v_fejl text;
+BEGIN
+  SELECT string_agg(e->>0,' | ') INTO v_fejl FROM kn_ord o,jsonb_array_elements(o.j->'titelord_giver') e
+   WHERE private.koen_titelord(e->>0) IS DISTINCT FROM e->>1;
+  PERFORM pg_temp.rygrad_tjek('titelord_paritet_giver',v_fejl IS NULL
+    AND (SELECT jsonb_array_length(j->'titelord_giver') FROM kn_ord)>=15);
+  SELECT string_agg(t,' | ') INTO v_fejl FROM kn_ord o,jsonb_array_elements_text(o.j->'titelord_giver_ikke') t
+   WHERE private.koen_titelord(t) IS NOT NULL;
+  PERFORM pg_temp.rygrad_tjek('titelord_paritet_giver_ikke',v_fejl IS NULL
+    AND (SELECT jsonb_array_length(j->'titelord_giver_ikke') FROM kn_ord)>=15);
+  -- Hvert ord på de to delte lister giver sin gruppe, og listerne er netop de ni ord (ingen ekstra ord i serveren).
+  SELECT string_agg(w,' | ') INTO v_fejl FROM kn_ord o,jsonb_each(o.j->'titelord') g(grp,ordliste),jsonb_array_elements_text(g.ordliste) w
+   WHERE private.koen_titelord(w) IS DISTINCT FROM g.grp;
+  PERFORM pg_temp.rygrad_tjek('titelord_lister_er_de_delte',v_fejl IS NULL
+    AND (SELECT count(*) FROM kn_ord o,jsonb_each(o.j->'titelord') g(grp,ordliste),jsonb_array_elements_text(g.ordliste))=9);
+  PERFORM pg_temp.rygrad_tjek('titelord_null_er_intet',private.koen_titelord(NULL) IS NULL);
+  PERFORM pg_temp.rygrad_tjek('maks_kilder_pinnet_mod_json',(SELECT (j->>'maks_kilder')::integer FROM kn_ord)=8);
+  -- Børneklausul- og modpart-ord er ikke titelord (de kan ikke bruges som titelord-kilde).
+  SELECT string_agg(w,' | ') INTO v_fejl FROM kn_ord o,jsonb_each(o.j->'boerneklausul') g(grp,ordliste),jsonb_array_elements_text(g.ordliste) w
+   WHERE private.koen_titelord(w) IS NOT NULL AND w<>'enke';
+  PERFORM pg_temp.rygrad_tjek('boerneklausul_ord_er_ikke_titelord',v_fejl IS NULL);
+END $test$;
+
+-- Opsætning: ét scenarie, S5 for de poster, der har en oprettelsesrække; kn-k bindes af et menneske til en offentlig person.
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers jsonb;
+BEGIN
+  s:=pg_temp.pf_scenarie(1,0,true,pg_temp.kn_extra()); v_imp:=(s->>'import')::uuid;
+  v_pers:=pg_temp.fk_personer(s,'kn1-s5',ARRAY['kn-a','kn-b','kn-c','kn-d','kn-e','kn-f','kn-g','kn-h','kn-i','kn-j','kn-m','kn-n','kn-o','kn-p','kn-q','kn-r','kn-s']);
+  PERFORM set_config('app.creation_import_batch','',true);
+  PERFORM private.decide_source_persona_identity((s#>>'{records,kn-k,persona}')::uuid,-990061,0,'accepted',
+    '{"basis":"web_detail","note":"før importen"}','human');
+  INSERT INTO kn_ctx VALUES ('s',s),('pers',v_pers);
+END $test$;
+
+-- Det lukkede nøglesæt (B35a): præcis fire nøgler; person_id findes ikke. Kilderne er et sorteret, dublettfrit array (1-8).
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM kn_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; p jsonb:=pg_temp.kn_payload(s,'kn-c','mand');
+  v_k jsonb:=pg_temp.kn_kilde(s,'kn-m',1); v_k2 jsonb:=pg_temp.kn_kilde(s,'kn-m',2); v_k3 jsonb:=pg_temp.kn_kilde(s,'kn-m',3); v_sorteret jsonb; v_omvendt jsonb;
+BEGIN
+  PERFORM pg_temp.rygrad_tjek('payload_noeglesaet_pinnet',
+    ARRAY(SELECT k FROM jsonb_object_keys(p) k ORDER BY k COLLATE "C")=ARRAY['kilder','koen','persona_key','rule']
+    AND NOT p ? 'person_id' AND p->>'rule'='koen-v1' AND jsonb_array_length(p->'kilder')=1
+    AND ARRAY(SELECT k FROM jsonb_object_keys(p#>'{kilder,0}') k ORDER BY k COLLATE "C")=ARRAY['art','noegle']);
+  PERFORM pg_temp.kn_koer(v_imp,'noegle-ekstra-person_id',jsonb_build_array(p||'{"person_id":1}'),'KOEN_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.kn_koer(v_imp,'noegle-ekstra-source_id',jsonb_build_array(p||'{"source_id":-990061}'),'KOEN_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.kn_koer(v_imp,'noegle-mangler',jsonb_build_array(p-'rule'),'KOEN_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.kn_koer(v_imp,'regel-forkert',jsonb_build_array(p||'{"rule":"koen-v2"}'),'KOEN_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.kn_koer(v_imp,'koen-ukendt',jsonb_build_array(p||'{"koen":"ukendt"}'),'KOEN_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.kn_koer(v_imp,'koen-null',jsonb_build_array(p||'{"koen":null}'),'KOEN_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.kn_koer(v_imp,'persona_key-tom',jsonb_build_array(p||'{"persona_key":" "}'),'KOEN_RULE_PAYLOAD_UGYLDIG',p_element=>'koen-rule: ');
+  PERFORM pg_temp.kn_koer(v_imp,'forkert-element',jsonb_build_array(p),'KOEN_RULE_PAYLOAD_UGYLDIG',p_element=>'koen-rule:'||gen_random_uuid());
+  PERFORM pg_temp.kn_koer(v_imp,'kilder-tom',jsonb_build_array(p||'{"kilder":[]}'),'KOEN_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.kn_koer(v_imp,'kilder-ikke-array',jsonb_build_array(p||'{"kilder":"greve"}'),'KOEN_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.kn_koer(v_imp,'kilder-for-mange',jsonb_build_array(p||jsonb_build_object('kilder',
+    (SELECT jsonb_agg(jsonb_build_object('art','titelord','noegle',gen_random_uuid()::text)) FROM generate_series(1,9)))),'KOEN_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-ekstra-felt',jsonb_build_array(p||jsonb_build_object('kilder',
+    jsonb_build_array((p#>'{kilder,0}')||'{"vaerdi":"greve"}'))),'KOEN_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-noegle-mangler',jsonb_build_array(p||jsonb_build_object('kilder',
+    jsonb_build_array((p#>'{kilder,0}')-'noegle'))),'KOEN_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-art-ukendt',jsonb_build_array(p||jsonb_build_object('kilder',
+    jsonb_build_array((p#>'{kilder,0}')||'{"art":"gaet"}'))),'KOEN_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.kn_koer(v_imp,'titelord-noegle-ikke-uuid',jsonb_build_array(p||jsonb_build_object('kilder',
+    jsonb_build_array((p#>'{kilder,0}')||'{"noegle":"greve"}'))),'KOEN_RULE_PAYLOAD_UGYLDIG');
+  -- Sortering og dubletter (kilderne skal være sorteret bytevis på art og noegle og uden dubletter).
+  v_sorteret:=(SELECT jsonb_agg(k ORDER BY k->>'noegle' COLLATE "C") FROM jsonb_array_elements(jsonb_build_array(v_k,v_k2,v_k3)) k);
+  v_omvendt:=(SELECT jsonb_agg(k ORDER BY k->>'noegle' COLLATE "C" DESC) FROM jsonb_array_elements(jsonb_build_array(v_k,v_k2,v_k3)) k);
+  PERFORM pg_temp.kn_koer(v_imp,'kilder-usorteret',jsonb_build_array(pg_temp.kn_payload(s,'kn-m','mand')||jsonb_build_object('kilder',v_omvendt)),
+    'KOEN_RULE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.kn_koer(v_imp,'kilder-dublet',jsonb_build_array(pg_temp.kn_payload(s,'kn-m','mand')||jsonb_build_object('kilder',
+    jsonb_build_array(v_k,v_k))),'KOEN_RULE_PAYLOAD_UGYLDIG');
+  -- Autorisationen og importkravet.
+  PERFORM pg_temp.kn_koer(v_imp,'ikke-autoriseret',jsonb_build_array(p),'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED',
+    p_aendret=>p||'{"koen":"kvinde"}');
+  PERFORM pg_temp.kn_koer(v_imp,'uden-import',jsonb_build_array(p),'KOEN_RULE_IMPORT_KRAEVET',p_uden_import=>true);
+  PERFORM pg_temp.rygrad_tjek('payload_fejl_skrev_intet',(SELECT count(*) FROM public.person WHERE koen IS NOT NULL
+    AND id IN (SELECT (value)::bigint FROM jsonb_each_text((SELECT v FROM kn_ctx WHERE navn='pers'))))=0
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='koen_rule'));
+END $test$;
+
+-- Kilderne (B12, B35b, B35c): kun titelord kan efterprøves; en kilde skal være personens egen, gældende, på skrivelisten.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM kn_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_f jsonb; v_pk bigint;
+BEGIN
+  -- boerneklausul og modpart kan serveren ikke efterprøve i PR 2: navngiven fejl (B35b), intet skrives.
+  PERFORM pg_temp.kn_koer(v_imp,'art-boerneklausul',jsonb_build_array(pg_temp.kn_payload(s,'kn-c','kvinde',
+    jsonb_build_array('{"art":"boerneklausul","noegle":"b-1"}'::jsonb))),'KOEN_RULE_KILDE_ART_IKKE_VERIFICERBAR',p_detail=>'boerneklausul');
+  PERFORM pg_temp.kn_koer(v_imp,'art-modpart',jsonb_build_array(pg_temp.kn_payload(s,'kn-c','kvinde',
+    jsonb_build_array('{"art":"modpart","noegle":"m-1"}'::jsonb))),'KOEN_RULE_KILDE_ART_IKKE_VERIFICERBAR',p_detail=>'modpart');
+  -- En ægte titelord-kilde ved siden af en uverificerbar redder den ikke: hele payloaden afvises.
+  PERFORM pg_temp.kn_koer(v_imp,'art-blandet',jsonb_build_array(pg_temp.kn_payload(s,'kn-b','mand',
+    jsonb_build_array('{"art":"modpart","noegle":"m-1"}'::jsonb,pg_temp.kn_kilde(s,'kn-b',1)))),'KOEN_RULE_KILDE_ART_IKKE_VERIFICERBAR');
+  -- kilde_fremmed_persona_afvist: en noegle på en anden persons fortolkning (kn-b's væbner brugt for kn-c).
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-fremmed-persona',jsonb_build_array(pg_temp.kn_payload(s,'kn-c','mand',
+    jsonb_build_array(pg_temp.kn_kilde(s,'kn-b',1)))),'KOEN_RULE_KILDE_FREMMED_PERSONA');
+  PERFORM pg_temp.rygrad_tjek('kilde_fremmed_persona_afvist',(SELECT koen FROM public.person
+    WHERE id=((SELECT v FROM kn_ctx WHERE navn='pers')->>'kn-c')::bigint) IS NULL);
+  -- En kilde i en anden kilde (anden source) tæller heller ikke: samme fejl; en fortolkning uden persona ligeså.
+  -- Fortolkning, der ikke står på importens skriveliste (skrevet uden for en importbatch).
+  v_f:=pg_temp.kn_fremmed_titel(s,'kn-q','greve');
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-fortolkning-fremmed',jsonb_build_array(pg_temp.kn_payload(s,'kn-q','mand',
+    jsonb_build_array(jsonb_build_object('art','titelord','noegle',v_f->>'interpretation_key')))),'KOEN_RULE_KILDE_FORTOLKNING_FREMMED');
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-ukendt',jsonb_build_array(pg_temp.kn_payload(s,'kn-c','mand',
+    jsonb_build_array(jsonb_build_object('art','titelord','noegle',gen_random_uuid())))),'KOEN_RULE_KILDE_UKENDT');
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-forkert-praedikat',jsonb_build_array(pg_temp.kn_payload(s,'kn-h','mand',
+    jsonb_build_array(pg_temp.kn_kilde(s,'kn-h',1,'person.name')))),'KOEN_RULE_KILDE_PRAEDIKAT');
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-rejected',jsonb_build_array(pg_temp.kn_payload(s,'kn-f','mand')),'KOEN_RULE_KILDE_STATUS');
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-unresolved',jsonb_build_array(pg_temp.kn_payload(s,'kn-j','mand')),'KOEN_RULE_KILDE_STATUS');
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-objektform',jsonb_build_array(pg_temp.kn_payload(s,'kn-i','mand')),'KOEN_RULE_KILDE_VAERDI_FORM');
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-uden-koen',jsonb_build_array(pg_temp.kn_payload(s,'kn-c','mand')),'KOEN_RULE_KILDE_UDEN_KOEN');
+  -- kilde_uenig_afvist: serveren regner selv, også når payloadens køn afviger fra én kilde eller kilderne er indbyrdes uenige.
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-uenig-payload',jsonb_build_array(pg_temp.kn_payload(s,'kn-b','kvinde')),'KOEN_RULE_KILDE_UENIG');
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-uenig-indbyrdes-mand',jsonb_build_array(pg_temp.kn_payload(s,'kn-d','mand',
+    (SELECT jsonb_agg(k ORDER BY k->>'noegle' COLLATE "C") FROM jsonb_array_elements(jsonb_build_array(
+       pg_temp.kn_kilde(s,'kn-d',1),pg_temp.kn_kilde(s,'kn-d',2))) k))),'KOEN_RULE_KILDE_UENIG');
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-uenig-indbyrdes-kvinde',jsonb_build_array(pg_temp.kn_payload(s,'kn-d','kvinde',
+    (SELECT jsonb_agg(k ORDER BY k->>'noegle' COLLATE "C") FROM jsonb_array_elements(jsonb_build_array(
+       pg_temp.kn_kilde(s,'kn-d',1),pg_temp.kn_kilde(s,'kn-d',2))) k))),'KOEN_RULE_KILDE_UENIG');
+  PERFORM pg_temp.kn_koer(v_imp,'kilde-uenig-tre',jsonb_build_array(pg_temp.kn_payload(s,'kn-m','mand',
+    (SELECT jsonb_agg(k ORDER BY k->>'noegle' COLLATE "C") FROM jsonb_array_elements(jsonb_build_array(
+       pg_temp.kn_kilde(s,'kn-m',1),pg_temp.kn_kilde(s,'kn-m',2),pg_temp.kn_kilde(s,'kn-m',3))) k))),'KOEN_RULE_KILDE_UENIG');
+  PERFORM pg_temp.rygrad_tjek('kilde_afvisninger_skrev_intet',NOT EXISTS (SELECT 1 FROM public.person WHERE koen IS NOT NULL
+    AND id IN (SELECT (value)::bigint FROM jsonb_each_text((SELECT v FROM kn_ctx WHERE navn='pers'))))
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='koen_rule'));
+  -- Persona og person (B35a): ukendt persona, ingen identitet, kort_samme/offentlig person.
+  PERFORM pg_temp.kn_koer(v_imp,'persona-ukendt',jsonb_build_array(pg_temp.kn_payload(s,'kn-c','mand')||'{"persona_key":"findes-ikke"}'),
+    'KOEN_RULE_PERSONA_UKENDT',p_element=>'koen-rule:findes-ikke');
+  PERFORM pg_temp.kn_koer(v_imp,'identitet-mangler',jsonb_build_array(pg_temp.kn_payload(s,'kn-l','mand')),'KOEN_RULE_IDENTITET_MANGLER');
+  PERFORM pg_temp.kn_koer(v_imp,'bundet-til-offentlig-person',jsonb_build_array(pg_temp.kn_payload(s,'kn-k','kvinde')),'IMPORT_PERSON_FREMMED');
+  PERFORM pg_temp.rygrad_tjek('fremmed_person_skrev_intet',(SELECT koen FROM public.person WHERE id=-990061) IS NULL);
+END $test$;
+
+-- Positive veje (B29): en foreslået titel uden accept, en accepteret, to enige kilder af forskellig status. Hver skrivning får sit eget
+-- change_set (red_set_koen's vej), hændelsen bærer personen, og den gamle sæt-id står ikke tilbage i sessionen.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM kn_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_pers jsonb:=(SELECT v FROM kn_ctx WHERE navn='pers');
+  v_res jsonb; v_a bigint:=(v_pers->>'kn-a')::bigint; v_b bigint:=(v_pers->>'kn-b')::bigint; v_g bigint:=(v_pers->>'kn-g')::bigint;
+  v_ev bigint[]; v_plan bigint[]; v_noter jsonb;
+BEGIN
+  PERFORM pg_temp.rygrad_tjek('b29_titel_er_kun_foreslaaet',(SELECT status FROM private.interpretation_current
+    WHERE interpretation_key=(pg_temp.kn_kilde(s,'kn-a')->>'noegle')::uuid)='proposed');
+  v_res:=pg_temp.kn_koer(v_imp,'pos-1',jsonb_build_array(
+    pg_temp.kn_payload(s,'kn-a','kvinde'),
+    pg_temp.kn_payload(s,'kn-b','mand'),
+    pg_temp.kn_payload(s,'kn-g','mand',(SELECT jsonb_agg(k ORDER BY k->>'noegle' COLLATE "C") FROM jsonb_array_elements(jsonb_build_array(
+       pg_temp.kn_kilde(s,'kn-g',1),pg_temp.kn_kilde(s,'kn-g',2))) k))));
+  INSERT INTO kn_ctx VALUES ('res1',v_res);
+  PERFORM pg_temp.rygrad_tjek('koen_sat',v_res#>>'{finalize,status}'='finalized'
+    AND (SELECT count(*) FROM jsonb_array_elements(v_res->'kvitteringer') k WHERE k->>'status'='sat')=3
+    AND (SELECT koen FROM public.person WHERE id=v_a)='kvinde' AND (SELECT koen FROM public.person WHERE id=v_b)='mand'
+    AND (SELECT koen FROM public.person WHERE id=v_g)='mand');
+  PERFORM pg_temp.rygrad_tjek('kvittering_noegler',(SELECT bool_and(ARRAY(SELECT x FROM jsonb_object_keys(k) x ORDER BY x COLLATE "C")
+      =ARRAY['afviger','antal_kilder','foreslaaet_koen','koen','person_id','rule','status']) FROM jsonb_array_elements(v_res->'kvitteringer') k)
+    AND (v_res#>>'{kvitteringer,0,person_id}')::bigint=v_a AND v_res#>>'{kvitteringer,0,koen}'='kvinde'
+    AND (v_res#>>'{kvitteringer,2,antal_kilder}')::integer=2);
+  -- Genbrug af red_set_koen's vej (B35e): ét change_set pr. skrivning (operation red_set_koen, subjektet er personen), og
+  -- change_event viser koen fra NULL til værdien. Ingen parallel UPDATE: alle tre skrivninger står i change_event.
+  PERFORM pg_temp.rygrad_tjek('change_set_pr_skrivning',
+    (SELECT count(*) FROM public.change_set cs WHERE cs.operation='red_set_koen' AND cs.subjekt_type='person'
+        AND cs.subjekt_id IN (v_a,v_b,v_g))=3
+    AND (SELECT count(DISTINCT cs.subjekt_id) FROM public.change_set cs WHERE cs.operation='red_set_koen' AND cs.subjekt_type='person'
+        AND cs.subjekt_id IN (v_a,v_b,v_g))=3);
+  PERFORM pg_temp.rygrad_tjek('change_event_viser_koen',
+    (SELECT count(*) FROM public.change_event ce JOIN public.change_set cs ON cs.id=ce.change_set_id
+      WHERE cs.operation='red_set_koen' AND ce.tabel='person' AND ce.op='UPDATE' AND (ce.row_pk->>'id')::bigint IN (v_a,v_b,v_g)
+        AND ce.foer->>'koen' IS NULL AND ce.efter->>'koen' IN ('kvinde','mand'))=3
+    AND (SELECT ce.efter->>'koen' FROM public.change_event ce JOIN public.change_set cs ON cs.id=ce.change_set_id
+          WHERE cs.operation='red_set_koen' AND ce.tabel='person' AND (ce.row_pk->>'id')::bigint=v_a)='kvinde');
+  PERFORM pg_temp.rygrad_tjek('change_set_id_nulstillet',coalesce(current_setting('app.change_set_id',true),'')='');
+  -- Hændelsen bærer personen (B35e), og personsletningen finder den (S41a).
+  SELECT coalesce(array_agg(e.id ORDER BY e.id),'{}') INTO v_ev FROM private.reimport_event e
+   WHERE e.operation='koen_rule' AND e.canonical_person_id IN (v_a,v_b,v_g);
+  SELECT coalesce(array_agg((p.pk->>'id')::bigint ORDER BY (p.pk->>'id')::bigint),'{}') INTO v_plan
+    FROM private.person_purge_plan(v_a) p WHERE p.sted='S41a' AND p.tabel='private.reimport_event' AND p.handling='slet'
+     AND (p.pk->>'id')::bigint IN (SELECT e.id FROM private.reimport_event e WHERE e.operation='koen_rule');
+  PERFORM pg_temp.rygrad_tjek('event_baerer_person',cardinality(v_ev)=3
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='koen_rule' AND canonical_person_id IS NULL));
+  PERFORM pg_temp.rygrad_tjek('purge_preview_finder_eventet',v_plan=(SELECT array_agg(e.id) FROM private.reimport_event e
+    WHERE e.operation='koen_rule' AND e.canonical_person_id=v_a));
+  PERFORM pg_temp.rygrad_tjek('finalize_taeller_koen_rule',
+    (SELECT observed_counts->>'koen_rule' FROM private.reimport_batch WHERE id=(v_res->>'batch')::uuid)='3');
+  -- Skrivelisten (L0): hvad koen_rule efterlader. person er en projektionskolonne (koen = egen), reimport_event er audit.
+  SELECT coalesce(jsonb_object_agg(x.k,x.n),'{}') INTO v_noter FROM (
+    SELECT w.tabel||'/'||w.op||'/'||w.klasse AS k,count(*) AS n FROM private.creation_import_write w
+     WHERE w.import_id=v_imp AND w.batch_id=(v_res->>'batch')::uuid GROUP BY 1) x;
+  PERFORM pg_temp.rygrad_tjek('koen_skriveliste',v_noter->>'person/UPDATE/projektion'='3' AND v_noter->>'change_set/INSERT/audit'='3'
+    AND v_noter->>'change_event/INSERT/audit'='3' AND v_noter->>'private.reimport_event/INSERT/audit'='3'
+    AND NOT EXISTS (SELECT 1 FROM jsonb_object_keys(v_noter) k WHERE k LIKE '%/slettes' OR k LIKE '%/skelet'));
+  PERFORM pg_temp.rygrad_tjek('ingen_andre_personer_roert',(SELECT count(*) FROM public.person WHERE koen IS NOT NULL
+    AND id IN (SELECT (value)::bigint FROM jsonb_each_text(v_pers)))=3);
+END $test$;
+
+-- I1 (loftet): præcis otte kilder er gyldigt (sat); ni afvises i payload-testen. I2 (B35g): en redaktørs accept uden for importen tæller.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM kn_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_pers jsonb:=(SELECT v FROM kn_ctx WHERE navn='pers');
+  v_res jsonb; v_kilder jsonb; v_ik uuid; v_id uuid;
+BEGIN
+  SELECT jsonb_agg(pg_temp.kn_kilde(s,'kn-r',n) ORDER BY pg_temp.kn_kilde(s,'kn-r',n)->>'noegle' COLLATE "C") INTO v_kilder FROM generate_series(1,8) n;
+  PERFORM pg_temp.rygrad_tjek('otte_kilder_er_loftet',jsonb_array_length(v_kilder)=8);
+  v_res:=pg_temp.kn_koer(v_imp,'otte-kilder',jsonb_build_array(pg_temp.kn_payload(s,'kn-r','mand',v_kilder)));
+  PERFORM pg_temp.rygrad_tjek('otte_kilder_giver_sat',v_res#>>'{kvitteringer,0,status}'='sat' AND (v_res#>>'{kvitteringer,0,antal_kilder}')::integer=8
+    AND (SELECT koen FROM public.person WHERE id=(v_pers->>'kn-r')::bigint)='mand');
+  -- redaktoer_accept_uden_for_import_taeller
+  v_ik:=(pg_temp.kn_kilde(s,'kn-s',1)->>'noegle')::uuid;
+  SELECT id INTO v_id FROM private.interpretation_current WHERE interpretation_key=v_ik;
+  PERFORM pg_temp.kn_redaktoer_accept(v_id);
+  PERFORM pg_temp.rygrad_tjek('redaktoer_accept_er_gaeldende_uden_for_skrivelisten',
+    (SELECT status FROM private.interpretation_current WHERE interpretation_key=v_ik)='accepted'
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w JOIN private.interpretation_current c ON w.pk=jsonb_build_object('id',c.id)
+                     WHERE c.interpretation_key=v_ik AND w.tabel='private.interpretation'));
+  v_res:=pg_temp.kn_koer(v_imp,'redaktoer-accept',jsonb_build_array(pg_temp.kn_payload(s,'kn-s','kvinde')));
+  PERFORM pg_temp.rygrad_tjek('redaktoer_accept_uden_for_import_taeller',v_res#>>'{kvitteringer,0,status}'='sat'
+    AND (SELECT koen FROM public.person WHERE id=(v_pers->>'kn-s')::bigint)='kvinde');
+END $test$;
+
+-- B35g: sat koen giver uaendret FØR kildeverifikationen (en kilde, der siden er afvist eller ukendt, vælter ikke batchen); M2: afviger.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM kn_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_pers jsonb:=(SELECT v FROM kn_ctx WHERE navn='pers');
+  v_res jsonb; v_cs bigint;
+BEGIN
+  PERFORM set_config('app.creation_import_batch','',true);
+  UPDATE public.person SET koen='mand' WHERE id=(v_pers->>'kn-f')::bigint;   -- kn-f's titel er rejected
+  SELECT count(*) INTO v_cs FROM public.change_set;
+  v_res:=pg_temp.kn_koer(v_imp,'sat-koen-afvist-kilde',jsonb_build_array(pg_temp.kn_payload(s,'kn-f','mand')));
+  PERFORM pg_temp.rygrad_tjek('sat_koen_afvist_kilde_uaendret',v_res#>>'{finalize,status}'='finalized'
+    AND v_res#>>'{kvitteringer,0,status}'='uaendret' AND (v_res#>'{kvitteringer,0,afviger}')='false'::jsonb
+    AND (SELECT count(*) FROM public.change_set)=v_cs
+    AND (SELECT koen FROM public.person WHERE id=(v_pers->>'kn-f')::bigint)='mand');
+END $test$;
+
+-- M3: en åben change_set-id ved indgangen afvises (ingen lydløs frakobling).
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM kn_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_res jsonb;
+BEGIN
+  PERFORM pg_temp.kn_koer(v_imp,'fremmed-change-set',jsonb_build_array(pg_temp.kn_payload(s,'kn-c','mand')),'KOEN_RULE_FOREIGN_CHANGE_SET',
+    p_change_set=>'999999');
+  v_res:=pg_temp.kn_koer(v_imp,'efter-fremmed-change-set',jsonb_build_array(pg_temp.kn_payload(s,'kn-n','mand')));
+  PERFORM pg_temp.rygrad_tjek('change_set_id_efter_afvisning',v_res#>>'{kvitteringer,0,status}'='sat'
+    AND coalesce(current_setting('app.change_set_id',true),'')='');
+END $test$;
+
+-- B35d + genbrug: koen sat i forvejen røres ikke, kvittering uaendret, batchen vælter ikke (finalize tæller elementet).
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM kn_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_pers jsonb:=(SELECT v FROM kn_ctx WHERE navn='pers');
+  v_e bigint:=(v_pers->>'kn-e')::bigint; v_o bigint:=(v_pers->>'kn-o')::bigint; v_res jsonb; v_cs bigint; v_res2 jsonb; v_a bigint:=(v_pers->>'kn-a')::bigint;
+BEGIN
+  PERFORM set_config('app.creation_import_batch','',true);
+  UPDATE public.person SET koen='kvinde' WHERE id=v_e;   -- sat før kørslen (fx af en redaktør); payloaden siger mand
+  SELECT count(*) INTO v_cs FROM public.change_set WHERE operation='red_set_koen' AND subjekt_id=v_e;
+  v_res:=pg_temp.kn_koer(v_imp,'allerede-sat',jsonb_build_array(pg_temp.kn_payload(s,'kn-e','mand'),pg_temp.kn_payload(s,'kn-o','kvinde')));
+  PERFORM pg_temp.rygrad_tjek('allerede_sat_roeres_ikke',v_res#>>'{finalize,status}'='finalized'
+    AND v_res#>>'{kvitteringer,0,status}'='uaendret' AND v_res#>>'{kvitteringer,0,koen}'='kvinde'
+    AND v_res#>>'{kvitteringer,0,foreslaaet_koen}'='mand' AND (v_res#>'{kvitteringer,0,afviger}')='true'::jsonb
+    AND (v_res#>'{kvitteringer,1,afviger}')='false'::jsonb AND v_res#>>'{kvitteringer,1,status}'='sat'
+    AND (SELECT koen FROM public.person WHERE id=v_e)='kvinde' AND (SELECT koen FROM public.person WHERE id=v_o)='kvinde'
+    AND (SELECT count(*) FROM public.change_set WHERE operation='red_set_koen' AND subjekt_id=v_e)=v_cs
+    AND (SELECT observed_counts->>'koen_rule' FROM private.reimport_batch WHERE id=(v_res->>'batch')::uuid)='2'
+    AND (SELECT count(*) FROM private.reimport_event WHERE batch_id=(v_res->>'batch')::uuid AND operation='koen_rule' AND canonical_person_id IN (v_e,v_o))=2);
+  -- En genkørsel af en allerede skrevet persona (ny batch, samme import): uændret, intet nyt change_set.
+  SELECT count(*) INTO v_cs FROM public.change_set WHERE operation='red_set_koen' AND subjekt_id=v_a;
+  v_res2:=pg_temp.kn_koer(v_imp,'genkoersel-uaendret',jsonb_build_array(pg_temp.kn_payload(s,'kn-a','kvinde')));
+  PERFORM pg_temp.rygrad_tjek('genkoersel_genbruger_udfaldet',v_res2#>>'{kvitteringer,0,status}'='uaendret'
+    AND (SELECT koen FROM public.person WHERE id=v_a)='kvinde'
+    AND (SELECT count(*) FROM public.change_set WHERE operation='red_set_koen' AND subjekt_id=v_a)=v_cs);
+  -- koen = ukendt er også »sat« (vokabularet): røres ikke.
+  PERFORM set_config('app.creation_import_batch','',true);
+  UPDATE public.person SET koen='ukendt' WHERE id=(v_pers->>'kn-n')::bigint;
+  v_res2:=pg_temp.kn_koer(v_imp,'allerede-ukendt',jsonb_build_array(pg_temp.kn_payload(s,'kn-n','mand')));
+  PERFORM pg_temp.rygrad_tjek('ukendt_roeres_ikke',v_res2#>>'{kvitteringer,0,status}'='uaendret'
+    AND (SELECT koen FROM public.person WHERE id=(v_pers->>'kn-n')::bigint)='ukendt');
+END $test$;
+
+-- replay_samme_kvittering: samme element og payload to gange i samme batch giver den gemte kvittering og ÉN hændelse.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM kn_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_pers jsonb:=(SELECT v FROM kn_ctx WHERE navn='pers');
+  v_p bigint:=(v_pers->>'kn-p')::bigint; v_res jsonb; v_antal bigint;
+BEGIN
+  v_res:=pg_temp.kn_koer(v_imp,'replay',jsonb_build_array(pg_temp.kn_payload(s,'kn-p','mand')),NULL,NULL,2);
+  SELECT count(*) INTO v_antal FROM public.change_set WHERE operation='red_set_koen' AND subjekt_id=v_p;
+  PERFORM pg_temp.rygrad_tjek('replay_samme_kvittering',v_res#>>'{kvitteringer,0,status}'='sat'
+    AND (v_res#>'{kvitteringer,0}')=(SELECT e.payload->'result_receipt' FROM private.reimport_event e
+                                       WHERE e.batch_id=(v_res->>'batch')::uuid AND e.operation='koen_rule')
+    AND (SELECT count(*) FROM private.reimport_event WHERE batch_id=(v_res->>'batch')::uuid AND operation='koen_rule')=1
+    AND v_antal=1 AND (SELECT koen FROM public.person WHERE id=v_p)='mand');
+END $test$;
+ROLLBACK;
+
+-- drift_fejl: en gemt hændelse, der afviger fra payloaden på samme element, er drift (undertransaktionen rulles tilbage).
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/koen-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers jsonb; v_p jsonb; v_el text; v_auth uuid; v_batch uuid; v_m text:=pg_temp.rygrad_sha('koen-drift-m');
+  v_pv text:=pg_temp.rygrad_sha('koen-drift-p'); v_pk bigint;
+BEGIN
+  s:=pg_temp.pf_scenarie(2,0,true,pg_temp.kn_extra()); v_imp:=(s->>'import')::uuid;
+  v_pers:=pg_temp.fk_personer(s,'kn2-s5',ARRAY['kn-p']); v_pk:=(v_pers->>'kn-p')::bigint;
+  v_p:=pg_temp.kn_payload(s,'kn-p','mand'); v_el:=pg_temp.kn_element(v_p);
+  BEGIN
+    v_auth:=pg_temp.rygrad_autoriser(v_m,v_pv,'{"person_creates":0,"source_evidence":0,"koen_rule":1}',jsonb_build_object(v_el,v_p));
+    v_batch:=public.red_begin_import_batch(v_imp,v_auth,v_m,v_pv);
+    PERFORM set_config('app.creation_import_element','koen_rule:'||pg_temp.rygrad_sha('koen-drift'),true);
+    PERFORM public.red_apply_reimport_koen_rule(v_batch,v_el,v_p);
+    SET LOCAL session_replication_role=replica;   -- kun i den tilbagerullede undertransaktion: omgår append-only-vagten
+    UPDATE private.reimport_event SET payload=payload||'{"koen":"kvinde"}' WHERE batch_id=v_batch AND element_id=v_el;
+    SET LOCAL session_replication_role=origin;
+    BEGIN
+      PERFORM public.red_apply_reimport_koen_rule(v_batch,v_el,v_p);
+      RAISE EXCEPTION 'TEST_FAILED: drift_fejl blev ikke afvist';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM<>'KOEN_RULE_DRIFT' THEN RAISE; END IF;
+      RAISE NOTICE 'OK drift_fejl';
+    END;
+    RAISE EXCEPTION 'KN_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'KN_ROLLBACK' THEN RAISE; END IF;
+  END;
+END $test$;
+ROLLBACK;
+
+-- fremmed_person_afvist: en offentlig person, en kort_samme-bundet persona, en fremmed staged person og et klyngemedlem (ikke
+-- oprettelsespersonaen) får ikke koen_rule; oprettelsespostens egen titel og klyngemedlemmets titel tæller for personen (B12).
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/identitet-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/koen-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_s5 jsonb; v_pk bigint; v_res jsonb; v_pz bigint:=-990062900; v_kk uuid; v_km uuid; v_kp uuid; v_kz uuid;
+BEGIN
+  s:=pg_temp.idf_scenarie(7); v_imp:=(s->>'import')::uuid;
+  v_s5:=pg_temp.pf_koer(v_imp,'kn7-s5',jsonb_build_array(pg_temp.pf_payload(s,'k')));
+  v_pk:=(v_s5#>>'{kvitteringer,0}')::bigint;
+  PERFORM pg_temp.idf_koer(v_imp,'kn7-medlem',jsonb_build_array(pg_temp.idf_payload(s,'m1')));
+  PERFORM pg_temp.idf_koer(v_imp,'kn7-kort',jsonb_build_array(pg_temp.idf_payload(s,'p','kort_samme')));
+  PERFORM set_config('app.creation_import_batch','',true);
+  INSERT INTO public.person(id,levende,privat,staged) VALUES (v_pz,false,false,true);
+  PERFORM private.decide_source_persona_identity((s#>>'{records,z,persona}')::uuid,v_pz,0,'accepted',
+    '{"basis":"web_detail","note":"før importen"}','human');
+  -- Titler skrevet i fangede importbatches (på skrivelisten): oprettelsesposten, klyngemedlemmet, kort_samme-posten og den staged.
+  v_kk:=pg_temp.kn_titel_i_batch(v_imp,'k',(s#>>'{records,k,persona}')::uuid,'greve');
+  v_km:=pg_temp.kn_titel_i_batch(v_imp,'m1',(s#>>'{records,m1,persona}')::uuid,'baron');
+  v_kp:=pg_temp.kn_titel_i_batch(v_imp,'p',(s#>>'{records,p,persona}')::uuid,'greve');
+  v_kz:=pg_temp.kn_titel_i_batch(v_imp,'z',(s#>>'{records,z,persona}')::uuid,'greve');
+  PERFORM pg_temp.rygrad_tjek('klynge_medlem_er_bundet_til_samme_person',
+    (SELECT canonical_person_id FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,m1,persona}')::uuid)=v_pk);
+  -- Klyngemedlemmet (ikke oprettelsespersonaen) afvises, selv med sin egen titel.
+  PERFORM pg_temp.kn_koer(v_imp,'medlem-afvist',jsonb_build_array(jsonb_build_object('persona_key',s#>>'{records,m1,persona_key}','koen','mand',
+    'rule','koen-v1','kilder',jsonb_build_array(jsonb_build_object('art','titelord','noegle',v_km)))),'KOEN_RULE_IKKE_OPRETTELSESPERSONA');
+  PERFORM pg_temp.rygrad_tjek('klynge_medlem_skrev_intet',(SELECT koen FROM public.person WHERE id=v_pk) IS NULL);
+  -- Personaen bundet til en offentlig person (kort_samme): afvist, også når personens koen er sat (aldrig uaendret).
+  PERFORM set_config('app.creation_import_batch','',true);
+  UPDATE public.person SET koen='mand' WHERE id=-990061;
+  PERFORM pg_temp.kn_koer(v_imp,'kort-samme-afvist',jsonb_build_array(jsonb_build_object('persona_key',s#>>'{records,p,persona_key}','koen','mand',
+    'rule','koen-v1','kilder',jsonb_build_array(jsonb_build_object('art','titelord','noegle',v_kp)))),'IMPORT_PERSON_FREMMED');
+  PERFORM pg_temp.kn_koer(v_imp,'fremmed-staged-afvist',jsonb_build_array(jsonb_build_object('persona_key',s#>>'{records,z,persona_key}','koen','mand',
+    'rule','koen-v1','kilder',jsonb_build_array(jsonb_build_object('art','titelord','noegle',v_kz)))),'IMPORT_PERSON_FREMMED');
+  PERFORM pg_temp.rygrad_tjek('fremmed_person_afvist',(SELECT koen FROM public.person WHERE id=-990061)='mand'
+    AND (SELECT koen FROM public.person WHERE id=v_pz) IS NULL AND (SELECT koen FROM public.person WHERE id=v_pk) IS NULL
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='koen_rule'));
+  -- Oprettelsespersonaen k må citere klyngemedlemmets titel (en fortolkning på en persona, der er bundet til netop denne person).
+  v_res:=pg_temp.kn_koer(v_imp,'oprettelsespost-med-medlems-titel',jsonb_build_array(jsonb_build_object('persona_key',s#>>'{records,k,persona_key}',
+    'koen','mand','rule','koen-v1','kilder',jsonb_build_array(jsonb_build_object('art','titelord','noegle',v_km)))));
+  PERFORM pg_temp.rygrad_tjek('klyngemedlems_titel_taeller_for_personen',v_res#>>'{kvitteringer,0,status}'='sat'
+    AND (SELECT koen FROM public.person WHERE id=v_pk)='mand'
+    AND (SELECT canonical_person_id FROM private.reimport_event WHERE operation='koen_rule')=v_pk);
+  -- Efter skrivningen er medlemmet stadig afvist (ikke »uaendret«).
+  PERFORM pg_temp.kn_koer(v_imp,'medlem-afvist-efter-koen',jsonb_build_array(jsonb_build_object('persona_key',s#>>'{records,m1,persona_key}','koen','mand',
+    'rule','koen-v1','kilder',jsonb_build_array(jsonb_build_object('art','titelord','noegle',v_km)))),'KOEN_RULE_IKKE_OPRETTELSESPERSONA');
+END $test$;
+ROLLBACK;
+
+-- genkoersel_skelet_replay (B19): en savepoint-rollback (som i de øvrige grupper), ikke en rigtig fortrydelse. person er klasse
+-- `slettes` (en rigtig fortrydelse, Task 16, sletter rækken); change_set/change_event/reimport_event er audit. Rollbacken fjerner koen,
+-- hændelsen og change_set; personen, fortolkningerne og dispositionerne er uændrede, og et nyt kald skriver præcis det samme anew.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/koen-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers jsonb; v_pk bigint; v_res jsonb; v_disp bigint; v_ik uuid; v_cs bigint;
+BEGIN
+  s:=pg_temp.pf_scenarie(3,0,true,pg_temp.kn_extra()); v_imp:=(s->>'import')::uuid;
+  v_pers:=pg_temp.fk_personer(s,'kn3-s5',ARRAY['kn-p']); v_pk:=(v_pers->>'kn-p')::bigint;
+  v_ik:=(pg_temp.fk_interp(s,'kn-p','person.title')).interpretation_key;
+  SELECT count(*) INTO v_disp FROM private.creation_import_disposition WHERE import_id=v_imp;
+  SELECT count(*) INTO v_cs FROM public.change_set;
+  BEGIN
+    PERFORM pg_temp.kn_koer(v_imp,'skelet-1',jsonb_build_array(pg_temp.kn_payload(s,'kn-p','mand')));
+    IF (SELECT koen FROM public.person WHERE id=v_pk) IS DISTINCT FROM 'mand' THEN
+      RAISE EXCEPTION 'TEST_FAILED: genkoersel_skelet_replay (første kørsel skrev ikke)';
+    END IF;
+    RAISE EXCEPTION 'KN_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'KN_ROLLBACK' THEN RAISE; END IF;
+  END;
+  PERFORM pg_temp.rygrad_tjek('genkoersel_skelet_replay_rullet_tilbage',
+    (SELECT koen FROM public.person WHERE id=v_pk) IS NULL
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='koen_rule' AND canonical_person_id=v_pk)
+    AND (SELECT count(*) FROM public.change_set)=v_cs
+    AND EXISTS (SELECT 1 FROM public.person WHERE id=v_pk)
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp)=v_disp
+    AND (SELECT status FROM private.interpretation_current WHERE interpretation_key=v_ik)='proposed');
+  v_res:=pg_temp.kn_koer(v_imp,'skelet-2',jsonb_build_array(pg_temp.kn_payload(s,'kn-p','mand')));
+  PERFORM pg_temp.rygrad_tjek('genkoersel_skelet_replay',v_res#>>'{finalize,status}'='finalized'
+    AND v_res#>>'{kvitteringer,0,status}'='sat' AND (SELECT koen FROM public.person WHERE id=v_pk)='mand'
+    AND (SELECT count(*) FROM private.reimport_event WHERE operation='koen_rule' AND canonical_person_id=v_pk)=1
+    AND (SELECT count(*) FROM public.change_set WHERE operation='red_set_koen' AND subjekt_id=v_pk)=1);
+END $test$;
+ROLLBACK;
+
+-- godkendelse_mangler: uden godkendelse for kørslen kan writeren ikke bruges.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/koen-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb;
+BEGIN
+  s:=pg_temp.pf_scenarie(4,0,false,pg_temp.kn_extra());
+  PERFORM pg_temp.kn_koer((s->>'import')::uuid,'uden-godkendelse',jsonb_build_array(pg_temp.kn_payload(s,'kn-a','kvinde')),'KOEN_RULE_GODKENDELSE_MANGLER');
+END $test$;
+ROLLBACK;
+
+-- koen_kraever_read_committed: som de øvrige importwritere.
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/koen-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+BEGIN
+  PERFORM pg_temp.kn_koer(pg_temp.rygrad_import('koen-rr'),'koen_kraever_read_committed',jsonb_build_array(
+    jsonb_build_object('persona_key','x','koen','mand','rule','koen-v1','kilder',
+      jsonb_build_array(jsonb_build_object('art','titelord','noegle',gen_random_uuid())))),'KOEN_RULE_ISOLATION',p_element=>'koen-rule:x');
+END $test$;
+ROLLBACK;
+\echo OK koen
 \endif

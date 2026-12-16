@@ -656,6 +656,82 @@ def byg_fact_create(element: dict, afgoerelse: dict | None, profil: dict) -> dic
     }
 
 
+#: 7b L1b Task 10 (B35b): de køns-arter, serveren kan efterprøve ud fra data, der findes i PR 2. `boerneklausul` (barnets køn
+#: ligger i FORÆLDRENS relation.child; koblingen er B14-parret, som først Task 12 skriver) og `modpart` (ingen kønsmarkeret
+#: rolleord i vielsesfortolkningerne) udsendes ikke, og serveren afviser dem med KOEN_RULE_KILDE_ART_IKKE_VERIFICERBAR.
+KOEN_RULE_ARTER_UDSENDT = ("titelord",)
+KOEN_RULE_REGEL = "koen-v1"
+
+
+#: Loftet på kilder pr. payload (I1). Delt med serveren via tests/sql/import-kontrol/koen-ord.json ("maks_kilder"); pinnet af tests.
+KOEN_RULE_MAKS_KILDER = 8
+_KOEN_KILDE_FELTER = {"art", "noegle", "vaerdi", "status", "praedikat", "vaerdi_form", "skrevet_af_importen"}
+
+
+def byg_koen_rule(element: dict, afgoerelse: dict | None, profil: dict) -> dict | None:
+    """Payload til public.red_apply_reimport_koen_rule (præcis fire nøgler: persona_key, koen, rule, kilder).
+
+    Grundlaget er `{persona_key, er_oprettelsespersona, kort_samme, kilder: [{art, noegle, vaerdi, status, praedikat, vaerdi_form,
+    skrevet_af_importen}]}`; `vaerdi` er ordet, kønnet udledes af, og forlader aldrig byggeren (ingen bogtekst, B23). Ingen
+    person_id (B35a): serveren afleder personen af personaens accepterede identitet. Byggeren springer over (None) på alt, serveren
+    ville afvise og dermed vælte batchen (I3): personaen er ikke oprettelsespersonaen (klyngemedlem) eller er kort_samme; en
+    titelord-kilde med prædikat != person.title eller status rejected er ikke et signal og udelades. B35h: kønnet regnes af alle
+    øvrige kilder med et læsbart ord (også objektform via `raw`, og kilder importen ikke har skrevet, og status unresolved), så
+    en uenig kilde, serveren ikke kan efterprøve, giver None og ikke skjules; kun de efterprøvelige (proposed/accepted,
+    streng, skrevet af importen) udsendes. Uenighed, intet belæg eller ingen verificerbar kilde
+    giver None (B35f: Pythons `{kort: grund}` bliver ikke en payload; ledningen til kortfilen er Task 20). Højst
+    KOEN_RULE_MAKS_KILDER kilder udsendes, de første efter bytesortering på noegle (alle er enige, så udvalget er sikkert).
+    Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    """
+    import koen_regel  # sen import: modulet er en ren hjælpefunktion
+
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, {"persona_key", "er_oprettelsespersona", "kort_samme", "kilder"}, "grundlaget")
+    _grundlag_krav(_tekst_ren(g["persona_key"]), "persona_key er tom")
+    if "persona_key" in element["noegle"]:
+        _grundlag_krav(g["persona_key"] == element["noegle"]["persona_key"], "persona_key afviger fra nøglen",
+                       kode="MANIFEST_NOEGLE_UGYLDIG")
+    _grundlag_krav(isinstance(g["er_oprettelsespersona"], bool) and isinstance(g["kort_samme"], bool),
+                   "er_oprettelsespersona og kort_samme skal være sandhedsværdier")
+    kilder = g["kilder"]
+    _grundlag_krav(isinstance(kilder, list), "kilder er ikke en liste")
+    signal: list[dict] = []
+    efterproevelige: set[tuple[str, str]] = set()
+    for k in kilder:
+        _noegle_felter_lukket(k, _KOEN_KILDE_FELTER, "en kilde")
+        _grundlag_krav(k["art"] in koen_regel.ARTER, "kildens art er ugyldig")
+        _grundlag_krav(_tekst_ren(k["noegle"]), "kildens noegle er tom")
+        _grundlag_krav(k["vaerdi_form"] in ("streng", "objekt"), "vaerdi_form er ugyldig")
+        _grundlag_krav(isinstance(k["status"], str) and isinstance(k["praedikat"], str)
+                       and isinstance(k["skrevet_af_importen"], bool), "kildens status, praedikat eller skrevet_af_importen er ugyldig")
+        ord_ = k["vaerdi"] if k["vaerdi_form"] == "streng" else (k["vaerdi"].get("raw") if isinstance(k["vaerdi"], dict) else None)
+        _grundlag_krav(k["vaerdi_form"] != "streng" or isinstance(k["vaerdi"], str), "kildens vaerdi er ikke en tekst")
+        if k["art"] == "titelord":
+            _grundlag_krav(_uuid(k["noegle"]), "titelordets noegle er ikke en interpretation_key")
+        # B35h: kønnet regnes af ALLE ikke-afviste kilder med et læsbart ord, også dem serveren ikke kan efterprøve
+        # (ikke skrevet af importen, objektform med raw), så en uenig titel giver kort 'uenig' og ikke skjules. Kun de
+        # efterprøvelige (proposed/accepted, person.title, strengform, skrevet af importen) sendes.
+        if k["status"] == "rejected" or not isinstance(ord_, str):
+            continue
+        if k["art"] == "titelord" and k["praedikat"] != "person.title":
+            continue
+        signal.append({"art": k["art"], "noegle": k["noegle"], "vaerdi": ord_})
+        if k["status"] in ("proposed", "accepted") and (
+                k["art"] != "titelord" or (k["vaerdi_form"] == "streng" and k["skrevet_af_importen"])):
+            efterproevelige.add((k["art"], k["noegle"]))
+    if not g["er_oprettelsespersona"] or g["kort_samme"]:
+        return None
+    r = koen_regel.koen(signal)
+    if "kort" in r:
+        return None
+    udsendt = [k for k in r["kilder"] if k["art"] in KOEN_RULE_ARTER_UDSENDT
+               and (k["art"], k["noegle"]) in efterproevelige][:KOEN_RULE_MAKS_KILDER]
+    if not udsendt:
+        return None
+    return {"persona_key": g["persona_key"], "koen": r["koen"], "rule": KOEN_RULE_REGEL, "kilder": udsendt}
+
+
 PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict]] = {
     "source_evidence": byg_source_evidence,
     "person_create": byg_person_create,

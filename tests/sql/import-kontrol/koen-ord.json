@@ -1,0 +1,58 @@
+{
+  "maks_kilder": 8,
+  "_note": "Delt liste for 7b L1b Task 10 (koen_rule, B35c): læses af pytest (test_koen_regel.py) og af SQL-gruppen koen (tests/sql/test-import-rygrad.sql). Python (koen_regel.py) og serveren (private.koen_titelord) skal give samme svar for hver post. Foldning: kun ASCII A-Z samt Æ/Ø/Å -> små bogstaver, kun mellemrum (U+0020) trimmes; hele værdien skal være ét ord på listen.",
+  "titelord": {
+    "kvinde": ["komtesse", "baronesse", "frøken", "fru", "enke"],
+    "mand": ["greve", "baron", "ridder", "væbner"]
+  },
+  "boerneklausul": {
+    "kvinde": ["datter", "døtre"],
+    "mand": ["søn", "sønner"]
+  },
+  "modpart": {
+    "kvinde": ["hustru", "enke"],
+    "mand": ["ægtemand", "enkemand"]
+  },
+  "titelord_giver": [
+    ["væbner", "mand"],
+    ["Væbner", "mand"],
+    ["VÆBNER", "mand"],
+    ["greve", "mand"],
+    ["Greve", "mand"],
+    ["GREVE", "mand"],
+    [" greve ", "mand"],
+    ["baron", "mand"],
+    ["ridder", "mand"],
+    ["komtesse", "kvinde"],
+    ["Komtesse", "kvinde"],
+    ["baronesse", "kvinde"],
+    ["frøken", "kvinde"],
+    ["Frøken", "kvinde"],
+    ["FRØKEN", "kvinde"],
+    ["fru", "kvinde"],
+    ["Fru", "kvinde"],
+    ["enke", "kvinde"]
+  ],
+  "titelord_giver_ikke": [
+    "",
+    " ",
+    "greven",
+    "baronet",
+    "baroni",
+    "ridderen",
+    "komtessen",
+    "enkegrevinde",
+    "hofjægermester",
+    "kammerherre",
+    "greve af Rosenborg",
+    "baron og baronesse",
+    "fru greve",
+    "greve,",
+    "greve.",
+    "frøkenen",
+    "g r e v e",
+    "greve\tbaron",
+    "\tgreve",
+    "gre ve"
+  ]
+}

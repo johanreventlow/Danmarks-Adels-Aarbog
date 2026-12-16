@@ -3094,6 +3094,7 @@ DECLARE
     'public.red_apply_reimport_person_from_persona(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_identity_rule(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_fact_create(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_koen_rule(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_record_placement(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_publication_identity(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'::regprocedure,
@@ -15051,7 +15052,7 @@ DECLARE
   -- samt L1b's godkendelse, accept af kerneforslag og personer fra persona, sorteret bytevis (COLLATE "C"), som ensure_reimport_operations skriver dem.
   v_ops_forventet text[] := ARRAY[
     'activation','canonical_delta','clause_evidence','clause_revision','fact_create','header_evidence','identity_rule','import_godkendelse','interpretation_accept','interpretation_proposal',
-    'legacy_migration','person_create','person_from_persona','publication_identity','publication_persona','record_persona',
+    'koen_rule','legacy_migration','person_create','person_from_persona','publication_identity','publication_persona','record_persona',
     'record_persona_create','record_placement','relation_disposition','relation_person_create','relation_persona',
     'reversal','source_evidence','source_text_revision','structure_create'];
   v_ops text[];
@@ -15093,9 +15094,9 @@ BEGIN
            coalesce(array_to_string(p.proconfig,','),'') AS config_nu
       FROM (VALUES
         ('private.validate_reimport_writer_config(jsonb)', '3f55d47412a203c076812c7048a5ef9a', true, 'search_path=pg_catalog'),
-        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', '2a4d051c4794d0ed50abfe741f774e18', true, 'search_path=pg_catalog'),
-        ('public.red_finalize_reimport(uuid)', 'cf408f9b34d1d64136b4622d424f1acf', true, 'search_path=pg_catalog, public, private'),
-        ('public.red_reimport_batch_result(uuid,uuid)', 'a782f9cf3e7d8e5555c701c735d5d068', true, 'search_path=pg_catalog, public, private'),
+        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', '617384b4d46a2f1a137728e9b20edafb', true, 'search_path=pg_catalog'),
+        ('public.red_finalize_reimport(uuid)', '6f88aae30e5b592ecf2f4032650f1d44', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_reimport_batch_result(uuid,uuid)', '9796b52045772d1a8e939339f470e57f', true, 'search_path=pg_catalog, public, private'),
         ('private.write_structure_create(uuid,text,jsonb)', '86903fff797f573c51314f6c6dbc14ee', true, 'search_path=pg_catalog, public, private'),
         ('public.red_apply_reimport_structure_create(uuid,text,jsonb)', 'dfe8bf448f49fd4ee1dfd498c92338d7', true, 'search_path=pg_catalog, public, private'),
         ('private.write_record_persona_create(uuid,text,jsonb)', '84d4332ce1cee8abd4c7c9f12fe02773', true, 'search_path=pg_catalog, public, private, extensions'),
@@ -15821,7 +15822,10 @@ BEGIN
     ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','31d01673e2964cb38e58a919f221a888','search_path=pg_catalog, public, private',NULL),
     ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','9ff650fc9d2b31cf6d180996794f34c9','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('private.fact_create_har_sted(text)','53a2dd21c5696d1ce65ade188b342c58','search_path=pg_catalog',NULL),
-    ('public.red_apply_reimport_fact_create(uuid,text,jsonb)','c770a3ccee747a75a7cbaab98f0b3396','search_path=pg_catalog, public, private, extensions','authenticated')
+    ('public.red_apply_reimport_fact_create(uuid,text,jsonb)','c770a3ccee747a75a7cbaab98f0b3396','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('private.koen_titelord(text)','8b9255035b6451b193779649f2ecd339','search_path=pg_catalog',NULL),
+    ('public.red_apply_reimport_koen_rule(uuid,text,jsonb)','6297dc21adb7e456bf8b2c0363108612','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('public.red_set_koen(bigint,text)','580ef2582b4ff78394130236dd20e24d','search_path=public','authenticated')
   ) AS p(sig,body_sha,config,klient)
   LOOP
     v_proc:=to_regprocedure(r.sig);

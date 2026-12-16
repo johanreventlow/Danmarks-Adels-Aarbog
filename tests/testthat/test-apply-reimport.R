@@ -1381,6 +1381,27 @@ test_that("R1 validerer fact_create-operationen og dens tællinger", {
   expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
 })
 
+test_that("R1 validerer koen_rule-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            koen_rule = 1L)
+  m$operations <- list(list(element_id = "koen-rule:testpost-0001",
+    dependency_class = "koen_rule", element_key = paste0("koen_rule:", sha("d")),
+    source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("koen_rule" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "koen_rule:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$koen_rule <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
 test_that("R1 tillader person_from_persona og identity_rule i samme batch (klyngemedlemmer bindes sammen med oprettelsesposten)", {
   m <- import_manifest()
   m$operationsklasse <- "skelet"
