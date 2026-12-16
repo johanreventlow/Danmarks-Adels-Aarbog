@@ -11,6 +11,8 @@ const RADIUS_M: Record<string, number> = {
   amt: 8000,
 };
 const STANDARD_RADIUS_M = 2000;
+/** Et omtrentligt punkt, redaktøren selv har sat: stedet er kendt (fx gaden), kun ikke den præcise placering. */
+export const REDAKTOER_RADIUS_M = 300;
 
 /** Skyggens radius i meter efter stedets type; ukendt og null giver 2000. */
 export function skyggeRadiusM(type: string | null | undefined): number {

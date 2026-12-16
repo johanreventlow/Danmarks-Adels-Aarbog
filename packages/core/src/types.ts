@@ -83,6 +83,7 @@ export type RawPlace = {
   parent_id?: number | string | null; // → place(id); overordnet sted (lån af koordinat, ét led)
   type?: string | null; // vocab: gods, kirke, bygning, gade, bydel, by, sogn, herred, amt, land, region, andet
   koord_sikkerhed?: string | null; // 'sikker' | 'omtrentlig' | null
+  koord_kilde?: string | null; // fx 'wikidata' | 'redaktoer'; et omtrentligt redaktørpunkt får en lille skygge (#627)
   wikidata_qid?: string | null; // et omtrentligt punkt med QID er verificeret og får ingen skygge (#627)
 };
 // Geografisk-bærende fakta (fødsel/dåb/død/begravelse/bisættelse på person; vielse på family).

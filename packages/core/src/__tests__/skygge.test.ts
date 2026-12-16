@@ -47,6 +47,19 @@ describe('effektivKoordinat skyggeM', () => {
     expect(eget({ type: 'gods', koord_sikkerhed: 'omtrentlig' }).skyggeM).toBe(3000);
     expect(eget({ type: null, koord_sikkerhed: 'omtrentlig' }).skyggeM).toBe(2000);
   });
+  it('eget omtrentligt sat af redaktøren: 300 uanset type', () => {
+    expect(eget({ type: 'bygning', koord_sikkerhed: 'omtrentlig', koord_kilde: 'redaktoer' }).skyggeM).toBe(300);
+    expect(eget({ type: 'gods', koord_sikkerhed: 'omtrentlig', koord_kilde: 'redaktoer' }).skyggeM).toBe(300);
+    expect(eget({ type: 'gods', koord_sikkerhed: 'omtrentlig', koord_kilde: 'wikidata' }).skyggeM).toBe(3000);
+    expect(eget({ type: 'by', koord_sikkerhed: 'sikker', koord_kilde: 'redaktoer' }).skyggeM).toBeNull();
+  });
+  it('lånt fra et redaktørpunkt: långiverens type, ikke 300', () => {
+    const m = kort(
+      sted(1, { navn: 'Testby', type: 'by', lat: 55, lon: 10, koord_sikkerhed: 'omtrentlig', koord_kilde: 'redaktoer' }),
+      sted(2, { navn: 'Prøvegård', parent_id: 1 }),
+    );
+    expect(effektivKoordinat('2', m)!.skyggeM).toBe(2000);
+  });
   it('eget omtrentligt med QID: ingen skygge', () => {
     const r = eget({ type: 'by', koord_sikkerhed: 'omtrentlig', wikidata_qid: 'Q1' });
     expect(r.skyggeM).toBeNull();
@@ -63,6 +76,11 @@ describe('buildGeo skyggeM for gods', () => {
       facts: [], persons: [], unions: [], places,
       estates: [{ id: 1, navn: 'Prøvegods', slags: null, ...estate }],
     }).byEstate['1'];
+
+  it('via sogn med et omtrentligt redaktørpunkt: sognets 3000, ikke 300', () => {
+    const p = geo([sted(1, { type: 'sogn', lat: 55, lon: 10, koord_sikkerhed: 'omtrentlig', koord_kilde: 'redaktoer' })], { sted_id: 1 });
+    expect(p.skyggeM).toBe(3000);
+  });
 
   it('via sogn med eget sikkert punkt: 3000', () => {
     const p = geo([sted(1, { type: 'sogn', lat: 55, lon: 10, koord_sikkerhed: 'sikker' })], { sted_id: 1 });

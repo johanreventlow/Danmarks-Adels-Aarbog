@@ -105,7 +105,12 @@ export function buildGeo(
     if (!pl && e.sted_id != null) {
       const sted = eff(e.sted_id);
       if (sted) {
-        pl = { ...sted, omtrentlig: true, laantFra: sted.laantFra ?? sted.navn, skyggeM: sted.skyggeM ?? skyggeRadiusM(sted.type) };
+        // Godset ligger et sted i sognet: sognets egen radius, også når sognets punkt selv er et lille redaktørpunkt;
+        // låner sognet selv sit punkt, følger skyggen långiveren.
+        pl = {
+          ...sted, omtrentlig: true, laantFra: sted.laantFra ?? sted.navn,
+          skyggeM: sted.laantFra ? sted.skyggeM : skyggeRadiusM(sted.type),
+        };
         placeId = String(e.sted_id);
       }
     }

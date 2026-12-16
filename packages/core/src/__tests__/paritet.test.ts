@@ -166,7 +166,7 @@ describe('paritet: databasekald i web og mobil', () => {
 // Kort spor 2 (spec F): begge apps henter ALLE steder (også uden koordinat, så et sted kan låne sit overordnede
 // steds punkt) og godsernes godssted — med samme kolonner, som alle findes i schema.sql.
 describe('paritet: kortets steder og godser hentes ens (kort spor 2)', () => {
-  const STED = "from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed,wikidata_qid')";
+  const STED = "from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed,wikidata_qid,koord_kilde')";
   const GODS = "from('estate').select('id,navn,slags,sted_id,godssted_id')";
   const loadere = { web: 'web/src/data/model.ts', mobil: 'mobile/src/data/load.ts' } as const;
   const schema = readFileSync(path.join(ROD, 'schema.sql'), 'utf-8');

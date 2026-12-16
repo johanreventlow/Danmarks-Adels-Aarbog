@@ -1,7 +1,7 @@
 // Effektiv koordinat for et sted (kort spor 2): stedets eget punkt, ellers forælderens EGET punkt
 // (præcis ét led op, aldrig bedsteforælderen) mærket lånt. Land og region giver aldrig et punkt
 // og låner aldrig — heller ikke hvis de skulle have koordinater.
-import { skyggeRadiusM } from './skygge';
+import { REDAKTOER_RADIUS_M, skyggeRadiusM } from './skygge';
 import type { RawPlace } from './types';
 
 export type EffektivKoordinat = {
@@ -32,7 +32,8 @@ export function effektivKoordinat(placeId: string, steder: Map<string, RawPlace>
       type,
       omtrentlig: sted.koord_sikkerhed === 'omtrentlig',
       laantFra: null,
-      skyggeM: sted.koord_sikkerhed === 'omtrentlig' && !sted.wikidata_qid ? skyggeRadiusM(type) : null,
+      skyggeM: sted.koord_sikkerhed !== 'omtrentlig' || sted.wikidata_qid ? null
+        : sted.koord_kilde === 'redaktoer' ? REDAKTOER_RADIUS_M : skyggeRadiusM(type),
     };
   }
 

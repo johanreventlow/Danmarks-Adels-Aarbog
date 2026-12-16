@@ -27,7 +27,8 @@ bliver, så usikkerheden stadig ses langt ude, hvor skyggen er skjult.
 |---|---|---|
 | Lånt levende fra overordnet sted (`effektivKoordinat`, ét led) | ja | långiverens type |
 | Gods placeret via sognet (`buildGeo`, sted_id) | ja | långiverens type: sognets egen långiver, hvis sognet selv låner, ellers sognets type |
-| Eget punkt, `koord_sikkerhed = 'omtrentlig'`, **uden** `wikidata_qid` | ja | stedets egen type (gemt lån fra importen; långiveren er ikke gemt) |
+| Eget punkt, `koord_sikkerhed = 'omtrentlig'`, **uden** `wikidata_qid`, `koord_kilde = 'redaktoer'` | ja | fast 300 m (redaktøren kender stedet, fx gaden; PE 16/12 efter preview) |
+| Eget punkt, `koord_sikkerhed = 'omtrentlig'`, **uden** `wikidata_qid`, anden kilde | ja | stedets egen type (gemt lån fra importen; långiveren er ikke gemt) |
 | Eget punkt, omtrentlig, **med** eget `wikidata_qid` (36 i prod) | nej | — punktet er stedets eget; enten rigtigt eller forkert |
 | Eget sikkert punkt | nej | — |
 
