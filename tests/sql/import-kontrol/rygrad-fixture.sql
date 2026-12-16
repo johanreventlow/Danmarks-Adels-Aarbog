@@ -12,7 +12,7 @@ FROM (VALUES ('{
   "citation_label_template":"Prøveblad {page_from}","extractor_version":"fixture-v1",
   "observation_extraction_method":"fixture","rendition_key":"rygrad-fixture","rendition_kind":"ocr_text",
   "rendition_metadata":{"tekstaar_regel":{"doedsgraense":1800}},"run_key_prefix":"rygrad-fixture:",
-  "schema_version":"fixture-v1","persona_key_prefix":"rygrad:"
+  "schema_version":"fixture-v1","persona_key_prefix":"rygrad:","doedsgraense":1800
 }'::jsonb)) cfg(c);
 
 INSERT INTO public.person(id,staged,levende,privat) VALUES
