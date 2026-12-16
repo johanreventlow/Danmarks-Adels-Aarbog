@@ -6,10 +6,8 @@ const FARVE = '#123456';
 
 test('ikonerne tegnes med den givne farve', () => {
   const { TraeIcon } = jest.requireActual<typeof import('../../TraeIcon')>('../../TraeIcon');
-  const { GenerationerIkon, SlaegtledIkon, SlaegtskabIkon } =
-    jest.requireActual<typeof import('../ikoner')>('../ikoner');
 
-  for (const Ikon of [TraeIcon, SkjoldIcon, GenerationerIkon, SlaegtledIkon, SlaegtskabIkon]) {
+  for (const Ikon of [TraeIcon, SkjoldIcon]) {
     const ikon = render(<Ikon color={FARVE} size={24} />);
     expect(ikon.UNSAFE_getByType(Svg).props).toMatchObject({ width: 24, height: 24, viewBox: '0 0 24 24' });
 

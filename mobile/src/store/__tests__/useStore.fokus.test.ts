@@ -168,7 +168,8 @@ describe('efter indlæsning', () => {
   test('visning gemmes pr. træ', () => {
     s().setVisning('generationer', 'dit');
     s().aktiverTrae('slaegt');
-    expect(s().visning).toBe('familie');
+    // Slægtens stamtræ viser kun Aarbogen (#714).
+    expect(s().visning).toBe('slaegtled');
     s().aktiverTrae('dit');
     expect(s().visning).toBe('generationer');
   });
@@ -247,7 +248,7 @@ describe('efter indlæsning', () => {
 
     s().aktiverTrae('slaegt');
     expect(s()).toMatchObject({
-      visning: 'familie', activeLinje: null, focusId: '1', anchorId: '1', up: [], down: [],
+      visning: 'slaegtled', activeLinje: null, focusId: '1', anchorId: '1', up: [], down: [],
       snapPath: ['1', '2', '3'], snapDepth: 0, senestSet: [],
     });
     s().pickLinje('Slægtens L', '1');
