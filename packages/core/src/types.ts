@@ -188,6 +188,9 @@ export type ModelIndexes = {
   // Konfidens pr. forælder→barn-kant, nøgle `${child}|${parent}`. Bruges af slægtskabs-
   // finderen til at finde det svageste led på en sti. Mangler kant = uangivet.
   konfByEdge: Record<string, Konfidens>;
+  // Barnets første fødselsfamilies unionsnøgle (`union || '__none'`), som buildModel altid sætter. Valgfri, fordi
+  // håndbyggede modeller kan mangle den.
+  foersteFamilieByChild?: Record<string, string>;
   // Udgave-uenige forælder→barn-kanter (ParentChild.udgaveUenig), nøgle `${child}|${parent}`: familierne (union-id)
   // kanten står i, og udgaverne der hævder den. Valgfri: ældre/håndbyggede modeller mangler den = ingen uenighed.
   udgaveUenigByEdge?: Record<string, { unions: string[]; sourceIds: string[] }>;
@@ -285,6 +288,8 @@ export type GeoEjerskab = {
 export type GeoPoint = {
   placeId: string;
   navn: string; // stednavn (place.navn)
+  factId?: string | null; // begivenhedens faktum-id
+  detalje?: string | null; // bogens præcisering af stedet for begivenheden
   lat: number;
   lon: number;
   kind: GeoKind;
@@ -300,6 +305,9 @@ export type GeoPoint = {
   stedType: string | null;
   omtrentlig: boolean; // koord_sikkerhed 'omtrentlig', lånt punkt, eller gods placeret via sognet
   laantFra: string | null;
+  // Kun på kind === 'vielse': de synlige, kanoniske partner-id'er (sorteret). Sat af buildGeo, så
+  // linjefiltret og tællerne aldrig ser en usynlig partner. Valgfrit, så eksisterende literaler består.
+  partnere?: string[];
 };
 
 export type Geo = {

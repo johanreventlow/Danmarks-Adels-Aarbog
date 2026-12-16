@@ -529,6 +529,113 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 95. Steder: redaktøren retter og fjerner en navneforms detalje — blok `steder-navneform-detalje` — LIVE i prod (2026-12-12)
+
+**Kørt 12/12** efter grøn CI på PR #708 (`a5deb404`), generalprøve på frisk prod-kopi og projektejerens ja til
+`937c119b` (SQL-filer = `a5deb404`), med `~/.private/steder-navneform-detalje/prod.zsh --jeg-mener-det` i
+projektejerens shell. Opgave 13's databasedel (#602); design
+`docs/superpowers/specs/2026-12-12-steder-navneform-detalje-design.md`, runbook
+`docs/runbooks/2026-12-12-steder-navneform-detalje.md`. »Ret« og »Fjern« i web følger i opgave 13's web-PR.
+
+- **Hvad:** kolonnen `place_navneform.detalje_redaktion` (boolean NOT NULL DEFAULT false; ikke læsbar for
+  anon/authenticated), writeren `red_ret_navneform_detalje(bigint,text)` (redaktionsvagt, EXECUTE kun `authenticated`;
+  NULL/tom = fjern), ordlydsreglen gælder kun umarkerede former, `PLACE_DETALJE_KONFLIKT` i sammenlægning og flytning,
+  og fortryd fjerner kun en markering uden force, når ingen nyere, ufortrudt ændring rører formen.
+- **Deploy:** runbookens fire filer i én transaktion (låsefil → før-fil → `ACCESS EXCLUSIVE NOWAIT` → blok).
+  Før-vagterne: 0 ugyldige detaljer i begge snapshotsider, 0 7b-efterhashes, 0 åbne 7b-vinduer.
+- **Katalog:** funktioner 544 → 545, kolonner 1191 → 1192, triggere og politikker uændrede; prods katalog før kørslen
+  var lig generalprøvens grundlag.
+- **Efterkontrol (`VERIFY_OK`):** verify-enheden `steder-navneform` grøn; 32 detaljer med uændret md5 (`9f82234c…`);
+  0 markerede former; anon ser stadig 53 rækker i `fact_steddetalje`; anon og authenticated får `42501` på markøren.
+  Security-advisors: kun det forventede `authenticated_security_definer_function_executable` for
+  `red_ret_navneform_detalje`; ingen nye anon- eller performance-fund.
+- **Backup:** `~/.private/steder-navneform-detalje/daa-prod-20261212T214708Z-foer-navneform-detalje-ddl.dump`
+  (22,0 MB, sha `9e8e9766…`, 0600). DDL-fortryd: `docs/runbooks/2026-12-12-steder-navneform-detalje-ddl-fortryd.sql`
+  — kun brugbar, indtil den første navneform er ændret efter deploy.
+- **Generalprøve (12/12, frisk kopi, 1802 personer/73 levende):** låsetid ~32 ms; data og detaljer uændrede; DDL-fortryd
+  gav fase 3-kataloget og data tilbage; ret, fjern og fortryd på opdigtede rækker; DDL-fortryd afviser bagefter.
+  Samtidighed: med en åben stedwriter opgav deployen efter 2,1 s med `55P03` (ingen `40P01`) og lykkedes efter
+  writerens COMMIT (~22 ms); en anon-læser fik 107 svar uden fejl (max 40 ms).
+- **Fund:** hele `db-verify.sql` kan ikke blive grøn på prod eller en prod-kopi — den stopper på kendte afvigelser, der
+  ikke kommer fra repo'et (`service_role` på `red_ret_ocr_paastand`, prods standardrettigheder for funktioner).
+  Runbooken kører derfor kun verify-enheden; hele verify dækkes af CI.
+
+## 94. Steder fase 4: de 328 godkendte stedafgørelser — data, ingen DDL — LIVE i prod (2026-12-12)
+
+**Kørt 12/12** efter grøn CI på PR #698 (merge `6974a55b`), generalprøve på frisk prod-kopi og projektejerens
+godkendelse (`godkendelse.json`: commit + otte shaer), med `~/.private/steder-fase4/prod.zsh --jeg-mener-det` i
+projektejerens shell. Runbook `docs/runbooks/2026-12-11-steder-fase4.md`; design
+`docs/superpowers/specs/2026-12-11-steder-fase4-koersel-design.md`.
+
+- **Hvad:** fase 2's afgørelser (omdøb, sammenlægning, flytning af fakta, nye steder — bl.a. Surrey, Krain og
+  Møgeltønder — navneformer og bogens detaljer) ført ind gennem de eksisterende writere i ÉN transaktion. Ingen DDL;
+  katalog uændret.
+- **Bevis:** `tilstand=sammenlign kald=405 saet=364 foerste=9348 sidste=9711 detaljer=53 offentlige=53`; plan
+  `52827c3a…`, før-billede `dc0c00aa…` (taget samme morgen; den tørre kørsel i prod gav samme tal).
+- **Efter (MCP, læs):** 364 sæt med `operation='steder'` (id 9348-9711), 53 rækker i `fact_steddetalje`, 53
+  koblinger, 243 navneformer, 1015 steder. Blokken kørte selv GDPR- og anon-kontrollen (53 synlige, 0 ved levende eller
+  private personer).
+- **Backup:** `~/.private/steder-fase4/daa-prod-20261212T071605Z-72291-foer-steder-fase4.dump` (21,9 MB, sha
+  `7d44f542…`, 0600). Fortryd: runbookens »Fortryd efter prod« med `koersel-20261212T071605Z-72291-prod.out`.
+- **Generalprøve (12/12, frisk kopi, 1802 personer/73 levende):** skriv ~2 s; sammenligning med forskudte id'er grøn;
+  fortryd af alle 364 sæt gav stedtabellerne lig prods før-billede; anon-REST (PostgREST 16.6) 53 = 53,
+  `place_navneform` 401; prod-skabelonen øvet med de rigtige filer (tør, `DEPLOY_OK`, gentagelse afvist).
+- **Fund:** prods server har `extra_float_digits = 0` og `TimeZone = UTC` (konfigurationsfil); en lokal kopi har 1 og
+  Europe/Copenhagen. Med 1 stopper sammenligningen (`EFTER: kald 69 facit`), fordi `change_event`-snapshots af
+  koordinater skrives med flere cifre. Generalprøven blev derfor kørt med prods værdier; opfølger: blokken skal selv
+  låse indstillingen (#699).
+
+## 93. Steder: navneformer og detalje pr. faktum — blok `steder-navneform` — LIVE i prod (2026-12-11)
+
+**Kørt 11/12** efter grøn CI på PR #693 (`7dec19d4`), generalprøve og projektejerens ja, med prod-scriptet
+`~/.private/steder-navneform/prod.zsh --jeg-mener-det` i projektejerens shell. Fase 3, PR 1 af stednavne-oprydningen
+(#602; design `docs/superpowers/specs/2026-12-10-steder-navneform-design.md`). Tabellerne er tomme, så læserne ser
+intet nyt, før fase 4 fører de godkendte afgørelser ind.
+
+- **Hvad:** tabellerne `place_navneform` (stedets navneformer, hver med en valgfri detalje som »koret«) og
+  `fact_stedform` (faktum → den navneform, bogen brugte), viewet `fact_steddetalje` (security_invoker; anon/medlem ser
+  kun detaljer ved afdøde, ikke-private personers fakta), writerne `red_flyt_fakta_sted` og `red_sted_navneformer`
+  (redaktionsvagt, EXECUTE kun `authenticated`) samt private hjælpere til omdøb, sammenlægning, fortryd og
+  personsletning. Strukturlåsen `daa-steder-struktur`. Detaljereglen: detaljen skal stå i navneformens ordlyd, og en
+  koblet forms tekst er låst (`PLACE_DETALJE_UDENFOR_ORDLYD`, `PLACE_DETALJE_TOM`, `PLACE_NAVNEFORM_LAAST`); fri
+  redaktørdetalje pr. faktum følger i #695. Begge tabeller er klassificeret til 7b-importens kontrol.
+- **Katalog:** funktioner 530 → 544, kolonner 1181 → 1191, triggere 396 → 407, politikker 87 → 89; prods katalog før
+  kørslen var lig grundlaget bygget fra `a2ce435c` (kendt afvigelse: `narrative.fts`).
+- **Backup:** `daa-prod-20261211164043Z-foer-navneform-ddl.dump` (21,9 MB, sha `3ffac454…`, 0600 uden for Git).
+  Fortrydelse: `docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql` (læs headeren først).
+- **Generalprøve (11/12) på frisk prod-kopi** (1802 personer, 73 levende): blok 0,12 s, verify-enheden rød → grøn,
+  gentagelse uændret katalog, data-md5 uændret, fortryd giver prods katalog tilbage. REST via PostgREST 16.6 på
+  kopien: anon/medlem får detaljer ved 200+196 rækker på 0,02 s; levende, private, tomme og blandede familier skjult;
+  `place_navneform` giver 401/403. `tests/sql/test-steder-navneform-upgrade.sh` fra prods commit.
+- **Kørslen:** prøve i transaktion (`PRØVE_OK`, katalog = generalprøvens), backup, blok i én transaktion (`APPLY_OK`),
+  efterkontrol (`VERIFY_OK`; blokken sendte selv `NOTIFY pgrst`).
+- **Efterkontrol (MCP, læs):** tabeller og view findes, 0 rækker, RLS på begge tabeller; anon kan ikke læse
+  `place_navneform`. Security-advisors: kun de forventede `authenticated_security_definer_function_executable` for
+  `red_flyt_fakta_sted` og `red_sted_navneformer`; ingen nye anon-fund.
+
+## 92. Steder: »Brugt af« med bogens tekst — blok `steder-kontekst` — LIVE i prod (2026-12-09)
+
+**Kørt 9/12** efter projektejerens ja, via MCP-serveren `supabase-write` (ikke et prod-script): først en prøve
+(`BEGIN` + blok + md5-tjek af funktionskroppene + verify-enheden `steder-kontekst` + `ROLLBACK`), derefter det samme med
+`COMMIT` og `NOTIFY pgrst, 'reload schema'`. Gren `feat/steder-kontekst` (PR #683, merget efter prod-kørslen).
+Fase 1 af stednavne-oprydningen; kun læsning.
+
+- **Hvad:** `red_sted_brug(bigint)` (jsonb: stedets fakta med person, faktatype, dato og konklusionsstatus, for vielser
+  parret med navn og levende-flag; kilder med side og citat, ellers et biografiuddrag på ±300 tegn; godser med ejere og
+  underordnede steder). SECURITY DEFINER, redaktionsvagt, EXECUTE kun til `authenticated`. Hjælperen
+  `private.sted_kerneord(text)` (IMMUTABLE, lukket for klientroller). Ingen tabeller, kolonner, data eller anon-grants.
+- **Binding:** md5 af `prosrc` i prod er lig repoet: `red_sted_brug` `8a929382…`, `sted_kerneord` `a7ae6ec8…`.
+- **Backup:** ingen, fordi blokken kun opretter funktioner og ikke ændrer data. Fortrydelse:
+  `docs/runbooks/2026-12-08-steder-kontekst-ddl-fortryd.sql`.
+- **Generalprøve:** `tests/sql/test-steder-kontekst-upgrade.sh` fra prods SQL (`7d7e8519`), inkl.
+  `test-steder-kontekst.sql` og `test-kortredaktoer.sql`; e2e lokalt 9 passed.
+- **Efterkontrol (MCP, læs):** anon kan ikke kalde funktionen; authenticated kan kun kalde `red_sted_brug`.
+  Security-advisors: kun den forventede `authenticated_security_definer_function_executable` for `red_sted_brug`.
+- **Rækkefølgefejl:** blokken blev kørt, før PR'ens CI var færdig. R-suiten fandt bagefter literalen `< 3` i
+  `sted_kerneord` i L1a-literalinventaret; rettelsen (`5ca5b82b`) klassificerede den i testen, så funktionen og prod er
+  uændrede. Fremover kører prod-DDL først efter grøn CI.
+- **Synligt:** Redaktion → Steder: »Brugt af« i stedets detalje og filteret »Kun mistænkelige navne«. Mobil følger i #664.
+
 ## 91. Kortredaktøren, del A — blok `kortredaktoer-602` — LIVE i prod (2026-12-07)
 
 **Kørt 7/12** efter projektejerens ja, fra projektejerens shell med engangsscriptet
@@ -651,6 +758,12 @@ derefter tre manuelt placerede steder gennem `supabase-write`. Ingen DDL. Værkt
   »Husum« hører til »Husum Slot« (redaktionel rettelse); matcherforbedringer (»X Gods«/»Schloss X« som kandidat for
   »X«, Wikidata-klassen Q1494386) efter importen.
 - **Synligt:** først når genlandings-PR'en merges (webben læser kolonnerne).
+- **Pensioneret (steder fase 3, blok `steder-navneform`):** den gemte datablok er kørt og hører til skemaet *før*
+  `steder-navneform`; den må ikke genkøres. Efter blokken asserter hjælperne `saet_stedkoordinat`/`opret_godssted`
+  strukturlåsen, som den gamle fil ikke tager. Allerede anvendte klynger springes over (ingen hjælperkald), så kun en
+  ikke-anvendt klynge fejler med `STEDER_STRUKTUR_MANGLER` — der er ingen garanti for, at en genkørsel fejler.
+  Generatoren (`tools/kort-wikidata/runbook.py`) og fortryd-runbooken tager nu advisory-låsene (fortryd/slet-låsen,
+  så `private.steder_struktur_laas()`) før enhver `LOCK TABLE`.
 
 ## 87. Stedernes koordinat-proveniens og godssted (kortvisning spor 2) — blok `kort-spor2-koordinater` — LIVE i prod (2026-12-04)
 

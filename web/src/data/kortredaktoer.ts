@@ -1,6 +1,6 @@
 // Kortredaktøren (#602): læse-adapter over red_kortredaktoer_liste + små afledninger.
 // Én jsonb-værdi (ikke underlagt max_rows). Id'er er strenge, som resten af webbens datalag.
-import { effektivKoordinat, type RawPlace } from '@daa/core';
+import { effektivKoordinat, getAll, type RawPlace } from '@daa/core';
 import { supabase } from '../supabase';
 
 export type KortSted = {
@@ -78,4 +78,125 @@ export function laanendeBoern(stedId: string, liste: KortListe): number {
   const boern = liste.steder.filter((s) => s.parent_id === stedId && (s.lat == null || s.lon == null)).length;
   const godser = liste.godser.filter((g) => g.sted_id === stedId).length;
   return boern + godser;
+}
+
+// ---------- Hvad bruger stedet? (red_sted_brug, kun læsning) ----------
+export type StedBrugKilde = { assertion_id: string; citation_id: string; valgt: boolean; kilde: string | null; side: string | null; citat: string | null };
+export type StedBrugNarrativ = { kilde: string | null; side: string | null; uddrag: string };
+export type StedBrugFaktum = {
+  fact_id: string;
+  faktatype: string;
+  subjekt_type: string;
+  subjekt_id: string;
+  navn: string | null; // kun for personer
+  levende: boolean | null; // for en familie: om en af partnerne er levende
+  partnere: StedBrugPartner[] | null; // kun for familier (vielser m.m.)
+  konklusion_status: string | null; // fx 'tilbagetrukket'
+  dato_raw: string | null;
+  date_min: string | null;
+  date_max: string | null;
+  kilder: StedBrugKilde[];
+  narrativ: StedBrugNarrativ | null; // kun når ingen kilde har citattekst
+};
+export type StedBrugPartner = { person_id: string; navn: string | null; levende: boolean | null };
+export type StedBrugEjer = { person_id: string; navn: string | null; periode_raw: string | null };
+export type StedBrugGods = { id: string; navn: string | null; som: 'sted' | 'godssted'; ejere: StedBrugEjer[] };
+export type StedBrugBarn = { id: string; navn: string | null; type: string | null };
+export type StedBrug = {
+  sted: { id: string; navn: string | null; type: string | null; parent_id: string | null; parent_navn: string | null };
+  fakta: StedBrugFaktum[];
+  godser: StedBrugGods[];
+  boern: StedBrugBarn[];
+  antal: { fakta: number; godser: number; boern: number };
+  afkortet: boolean;
+};
+
+type Raa = Record<string, any>;
+const raaListe = (v: unknown): Raa[] => (Array.isArray(v) ? (v as Raa[]) : []);
+
+export async function hentStedBrug(placeId: string): Promise<StedBrug> {
+  const { data, error } = await supabase.rpc('red_sted_brug', { p_place_id: Number(placeId) });
+  if (error) throw new Error(`Kunne ikke hente stedets brug: ${error.message}`);
+  const d = (data ?? {}) as Raa;
+  const s = (d.sted ?? {}) as Raa;
+  return {
+    sted: { id: String(s.id ?? placeId), navn: strengEllerNull(s.navn), type: strengEllerNull(s.type), parent_id: strengEllerNull(s.parent_id), parent_navn: strengEllerNull(s.parent_navn) },
+    fakta: raaListe(d.fakta).map((f): StedBrugFaktum => ({
+      fact_id: String(f.fact_id),
+      faktatype: String(f.faktatype ?? ''),
+      subjekt_type: String(f.subjekt_type ?? ''),
+      subjekt_id: String(f.subjekt_id),
+      navn: strengEllerNull(f.navn),
+      levende: typeof f.levende === 'boolean' ? f.levende : null,
+      partnere: Array.isArray(f.partnere)
+        ? raaListe(f.partnere).map((p): StedBrugPartner => ({ person_id: String(p.person_id), navn: strengEllerNull(p.navn), levende: typeof p.levende === 'boolean' ? p.levende : null }))
+        : null,
+      konklusion_status: strengEllerNull(f.konklusion_status),
+      dato_raw: strengEllerNull(f.dato_raw),
+      date_min: strengEllerNull(f.date_min),
+      date_max: strengEllerNull(f.date_max),
+      kilder: raaListe(f.kilder).map((k): StedBrugKilde => ({
+        assertion_id: String(k.assertion_id), citation_id: String(k.citation_id ?? k.assertion_id), valgt: k.valgt === true,
+        kilde: strengEllerNull(k.kilde), side: strengEllerNull(k.side), citat: strengEllerNull(k.citat),
+      })),
+      narrativ: f.narrativ && typeof f.narrativ === 'object'
+        ? { kilde: strengEllerNull(f.narrativ.kilde), side: strengEllerNull(f.narrativ.side), uddrag: String(f.narrativ.uddrag ?? '') }
+        : null,
+    })),
+    godser: raaListe(d.godser).map((g): StedBrugGods => ({
+      id: String(g.id), navn: strengEllerNull(g.navn), som: g.som === 'godssted' ? 'godssted' : 'sted',
+      ejere: raaListe(g.ejere).map((e): StedBrugEjer => ({ person_id: String(e.person_id), navn: strengEllerNull(e.navn), periode_raw: strengEllerNull(e.periode_raw) })),
+    })),
+    boern: raaListe(d.boern).map((b): StedBrugBarn => ({ id: String(b.id), navn: strengEllerNull(b.navn), type: strengEllerNull(b.type) })),
+    antal: { fakta: Number(d.antal?.fakta ?? 0), godser: Number(d.antal?.godser ?? 0), boern: Number(d.antal?.boern ?? 0) },
+    afkortet: d.afkortet === true,
+  };
+}
+
+export type RegisterSted = {
+  id: string;
+  navn: string | null;
+  type: string | null;
+  parent_id: string | null;
+  lat: number | null;
+  lon: number | null;
+  wikidata_qid: string | null;
+};
+
+export async function hentStedRegister(): Promise<RegisterSted[]> {
+  const steder = await getAll(() =>
+    supabase.from('place').select('id,navn,type,parent_id,lat,lon,wikidata_qid').order('id'),
+  );
+  return steder.map((sted) => ({ ...sted, id: String(sted.id), parent_id: strengEllerNull(sted.parent_id) }));
+}
+
+export type Navneform = {
+  id: string;
+  navneform: string;
+  detalje: string | null;
+  oprindelse: string;
+  opslag: boolean;
+  antal_fakta: number;
+  detalje_redaktion: boolean;
+};
+
+export async function hentNavneformer(placeId: string): Promise<Navneform[]> {
+  const { data, error } = await supabase.rpc('red_sted_navneformer', { p_place_id: Number(placeId) });
+  if (error) throw new Error(`Kunne ikke hente stedets navneformer: ${error.message}`);
+  return (data ?? []).map((form: Omit<Navneform, 'id'> & { id: number | string }) => ({
+    ...form, id: String(form.id),
+  }));
+}
+
+export async function hentStedTyper(): Promise<{ code: string; label: string }[]> {
+  const { data, error } = await supabase.from('vocab').select('code,label').eq('scheme', 'place_type').order('label');
+  if (error) throw new Error(`Kunne ikke hente stedtyper: ${error.message}`);
+  return data ?? [];
+}
+
+export async function hentFaktaDetaljer(factIds: string[]): Promise<Map<string, string>> {
+  if (factIds.length === 0) return new Map();
+  const { data, error } = await supabase.from('fact_steddetalje').select('fact_id,detalje').in('fact_id', factIds);
+  if (error) throw new Error(`Kunne ikke hente begivenhedernes steddetaljer: ${error.message}`);
+  return new Map((data ?? []).map((faktum) => [String(faktum.fact_id), faktum.detalje]));
 }

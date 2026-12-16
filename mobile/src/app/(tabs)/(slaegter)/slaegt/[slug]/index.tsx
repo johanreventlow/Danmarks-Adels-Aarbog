@@ -1,5 +1,5 @@
-import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SignedImage } from '@/components/SignedImage';
 import { CrestRing } from '@/components/CrestRing';
@@ -26,6 +26,9 @@ export default function SlaegtensSide() {
   const { data } = usePraesensGrundlag();
   const slaegt = findSlaegt(slug);
   const vaaben = useSlaegtsVaaben(aux, slug);
+  // Våbnet indstilles i redaktionen (også på web): hent det igen, når siden vises, så et nyt våben eller mærke ses
+  // uden genstart. Begrænset i storen til højst ét kald pr. halve minut.
+  useFocusEffect(useCallback(() => { void useStore.getState().genhentVaaben(); }, []));
   if (!slaegt) return null; // ukendte slægter håndteres i layoutet
 
   const { personer, linjer } = counts(model, aux);

@@ -77,6 +77,17 @@ test('filterByLineage: person-punkter filtreres; gods/vielse (personId null) ude
   expect(filterByLineage([a, b, estate], linjeByPerson, 'I', { includeNonPerson: true })).toEqual([a, estate]);
 });
 
+test('linjefiltret beholder en vielse, når én partner har linjen', () => {
+  const v = pt({ kind: 'vielse', lat: 1, lon: 1, partnere: ['a', 'b'] });
+  expect(filterByLineage([v], { a: ['II'] }, 'II')).toEqual([v]);
+});
+
+test('linjefiltret dropper en vielse uden partnere i linjen', () => {
+  const v = pt({ kind: 'vielse', lat: 1, lon: 1, partnere: ['a', 'b'] });
+  const estate = pt({ kind: 'estate', lat: 2, lon: 2 });
+  expect(filterByLineage([v, estate], { a: ['I'] }, 'II', { includeNonPerson: true })).toEqual([estate]);
+});
+
 const periode = { fra: 1700, til: 1750 };
 const spaend = (fra: number | null, til: number | null) => ({ fra, til, omtrentlig: false, relationId: null });
 

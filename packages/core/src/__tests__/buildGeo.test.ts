@@ -113,6 +113,33 @@ test('buildGeo: vielse (family-fakta) indekseres på begge synlige partnere', ()
   expect(geo.byPerson['b'][0].kind).toBe('vielse');
 });
 
+test('vielsespunktet bærer de synlige partnere, sorteret', () => {
+  const geo = buildGeo({
+    ...base,
+    places,
+    persons: [person('p1'), person('p2')],
+    unions: [{ id: 'f7', p1: 'p2', p2: 'p1', p2_name: null, year: 1670 }],
+    facts: [
+      { subjekt_type: 'family', subjekt_id: '7', faktatype: 'vielse', sted_id: 2 },
+      { subjekt_type: 'person', subjekt_id: 'p1', faktatype: 'fødsel', sted_id: 2 },
+    ],
+  });
+  const vielse = geo.points.find((p) => p.kind === 'vielse')!;
+  expect(vielse.partnere).toEqual(['p1', 'p2']);
+  expect(geo.points.find((p) => p.kind === 'fødsel')!.partnere).toBeUndefined();
+});
+
+test('en usynlig partner står ikke på vielsespunktet', () => {
+  const geo = buildGeo({
+    ...base,
+    places,
+    persons: [person('p1')],
+    unions: [{ id: 'f7', p1: 'p1', p2: 'p2', p2_name: null, year: null }],
+    facts: [{ subjekt_type: 'family', subjekt_id: '7', faktatype: 'vielse', sted_id: 2 }],
+  });
+  expect(geo.points[0].partnere).toEqual(['p1']);
+});
+
 test('buildGeo: vielse — begge partnere private → intet punkt (RLS, ingen læk i points)', () => {
   const geo = buildGeo({
     ...base,
@@ -346,4 +373,77 @@ test('gods: godssted af typen region giver intet punkt (intet fald tilbage til s
 test('gods: uden godssted_id (gamle data) via sted_id, altid omtrentlig med laantFra = stedets navn', () => {
   const pt = gods({ sted_id: 106 }).byEstate['50'];
   expect(pt).toMatchObject({ lat: 55.9, navn: 'Gods X', omtrentlig: true, laantFra: 'Godssted' });
+});
+
+const testkirke: RawPlace = { id: 25, navn: 'Testrup Kirke', lat: 55, lon: 12, type: 'bygning' };
+const daab: RawFact = { id: 7, subjekt_type: 'person', subjekt_id: 'p1', faktatype: 'dåb', sted_id: 25 };
+
+test('buildGeo: detaljer følger fakta ved samme sted', () => {
+  const geo = buildGeo({
+    ...base,
+    places: [testkirke],
+    persons: [person('p1')],
+    facts: [daab, { ...daab, id: '8' }, { ...daab, id: 9 }, { ...daab, id: 10 }],
+    detaljer: { '7': 'koret', '8': 'kapellet', '10': '  ' },
+  });
+  expect(geo.byPerson.p1).toMatchObject([
+    { placeId: '25', navn: 'Testrup Kirke', factId: '7', detalje: 'koret' },
+    { placeId: '25', navn: 'Testrup Kirke', factId: '8', detalje: 'kapellet' },
+    { placeId: '25', navn: 'Testrup Kirke', factId: '9', detalje: null },
+    { placeId: '25', navn: 'Testrup Kirke', factId: '10', detalje: null },
+  ]);
+});
+
+test('buildGeo: vielsens faktum-id og detalje er tilgængelige for begge partnere', () => {
+  const geo = buildGeo({
+    ...base,
+    places: [testkirke],
+    persons: [person('a'), person('b')],
+    unions: [{ id: 'f3', p1: 'a', p2: 'b', p2_name: null, year: null }],
+    facts: [{ id: 7, subjekt_type: 'family', subjekt_id: '3', faktatype: 'vielse', sted_id: 25 }],
+    detaljer: { '7': 'koret' },
+  });
+  expect(geo.points).toHaveLength(1);
+  const punkt = { kind: 'vielse', navn: 'Testrup Kirke', factId: '7', detalje: 'koret' };
+  expect(geo.points[0]).toMatchObject(punkt);
+  expect(geo.byPerson.a).toMatchObject([punkt]);
+  expect(geo.byPerson.b).toMatchObject([punkt]);
+});
+
+test('buildGeo: lånte koordinater bevarer begivenhedens detalje', () => {
+  const geo = buildGeo({
+    ...base,
+    places: [{ ...testkirke, lat: null, lon: null, parent_id: 26 },
+      { id: 26, navn: 'Testrup Sogn', lat: 55, lon: 12, type: 'sogn' }],
+    persons: [person('p1')],
+    facts: [daab],
+    detaljer: { '7': 'koret' },
+  });
+  expect(geo.points[0]).toMatchObject({
+    placeId: '25', navn: 'Testrup Kirke', lat: 55, lon: 12, laantFra: 'Testrup Sogn',
+    factId: '7', detalje: 'koret',
+  });
+});
+
+test('buildGeo: manglende detaljeopslag og faktum-id giver null som standard', () => {
+  const geo = buildGeo({
+    ...base,
+    places: [testkirke],
+    persons: [person('p1')],
+    facts: [daab, { ...daab, id: undefined }],
+  });
+  expect(geo.byPerson.p1).toMatchObject([
+    { factId: '7', detalje: null },
+    { factId: null, detalje: null },
+  ]);
+});
+
+test('buildGeo: godspunkter får null som faktum-id og detalje', () => {
+  const geo = buildGeo({
+    ...base,
+    places: [testkirke],
+    estates: [{ id: 7, navn: 'Testrup Gods', slags: 'gods', sted_id: 25 }],
+    detaljer: { '7': 'koret', '25': 'kapellet' },
+  });
+  expect(geo.byEstate['7']).toMatchObject({ factId: null, detalje: null });
 });

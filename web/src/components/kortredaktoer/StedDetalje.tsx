@@ -17,14 +17,17 @@ const knap = (aktiv: boolean, primaer = true): React.CSSProperties => ({
 });
 const advarsel: React.CSSProperties = { fontSize: 13, color: T.ink, background: T.surfaceSunken, border: `1px solid ${T.lineStrong}`, borderRadius: 8, padding: '8px 10px', marginTop: 8 };
 
-export function StedDetalje({ raekke, naboer, travl, fejl, besked, onGem, onFjern }: {
+export function StedDetalje({ raekke, naboer, travl, fejl, besked, handlinger, brug, onGem, onFjern, onFjernQid }: {
   raekke: Raekke;
   naboer: Punkt[];
   travl: boolean;
   fejl: string;
   besked: string;
+  handlinger?: React.ReactNode;
+  brug?: React.ReactNode;
   onGem: (input: GemInput) => void;
   onFjern: (fjernQid: boolean) => void;
+  onFjernQid: () => void;
 }) {
   const eget = raekke.status === 'eget' && raekke.lat != null && raekke.lon != null;
   const [nål, setNål] = useState<Punkt | null>(eget ? { lat: raekke.lat as number, lon: raekke.lon as number } : null);
@@ -46,6 +49,7 @@ export function StedDetalje({ raekke, naboer, travl, fejl, besked, onGem, onFjer
 
   const kanGemme = !raekke.laast && !travl && nål != null && parseFejl === '';
   const kanFjerne = !raekke.laast && !travl && raekke.kind === 'sted' && eget;
+  const kanFjerneQid = !raekke.laast && !travl;
   const delt = raekke.kind === 'sted' && raekke.fakta + raekke.godser > 1;
 
   return (
@@ -57,6 +61,7 @@ export function StedDetalje({ raekke, naboer, travl, fejl, besked, onGem, onFjer
           {raekke.status === 'laant' ? ` · vises ved ${raekke.laantFra}` : ''}
           {raekke.status === 'mangler' ? ' · mangler på kortet' : ''}
         </div>
+        {handlinger}
 
         {raekke.laast ? (
           <div style={advarsel}>Låst: ny import kan stadig fortrydes</div>
@@ -81,6 +86,9 @@ export function StedDetalje({ raekke, naboer, travl, fejl, besked, onGem, onFjer
             <label style={{ display: 'block', marginTop: 6 }}>
               <input type="checkbox" checked={fjernQid} disabled={raekke.laast} onChange={(e) => setFjernQid(e.target.checked)} /> Wikidata-ID'et er forkert — fjern det
             </label>
+            <button type="button" disabled={!kanFjerneQid} style={{ ...knap(kanFjerneQid, false), marginTop: 6 }} onClick={onFjernQid}>
+              Fjern Wikidata-ID
+            </button>
           </div>
         ) : null}
 
@@ -103,6 +111,7 @@ export function StedDetalje({ raekke, naboer, travl, fejl, besked, onGem, onFjer
           )}
           {kanFjerne ? <button type="button" disabled={!kanFjerne} style={knap(kanFjerne, false)} onClick={() => onFjern(fjernQid)}>Fjern punkt</button> : null}
         </div>
+        {brug}
       </div>
       {/* Kortet ligger absolut i en boks, der vokser med ruden: så afhænger dets højde ikke af procenthøjder i flex-kæden. */}
       <div style={{ position: 'relative', flex: 1, minHeight: 400, marginTop: 10 }}>

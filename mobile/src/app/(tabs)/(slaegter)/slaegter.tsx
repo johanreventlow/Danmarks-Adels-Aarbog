@@ -6,7 +6,7 @@ import { Colors, Space } from '@/theme/tokens';
 export default function Slaegter() {
   return (
     <View style={styles.screen}>
-      <TabTopBar title="Slægterne" />
+      <TabTopBar title="Slægter" />
       <View style={styles.list}><SlaegtListe /></View>
     </View>
   );

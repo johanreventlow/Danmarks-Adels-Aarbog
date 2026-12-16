@@ -10,12 +10,12 @@ type EjerskabsRaekke = Omit<GeoEjerskab, 'relationId' | 'personId' | 'estateId'>
 
 // Små id-lister holder hver forespørgsel inden for gæsternes tidsloft.
 const BID = 200;
+const bidder = (liste: string[]) => Array.from({ length: Math.ceil(liste.length / BID) }, (_, i) => liste.slice(i * BID, (i + 1) * BID));
 
 export async function hentGeoDatoer(sb: typeof supabase, factIds: Id[]): Promise<Record<string, GeoDato>> {
   const ids = [...new Set(factIds.map(String))];
   try {
     // Bidderne pr. tabel hentes samtidig: hver forespørgsel er lille, og kortet venter ikke på ti runder i træk.
-    const bidder = (liste: string[]) => Array.from({ length: Math.ceil(liste.length / BID) }, (_, i) => liste.slice(i * BID, (i + 1) * BID));
     const konklusioner = (await Promise.all(bidder(ids).map((bid) => getAll<Konklusion>(() =>
       sb.from('conclusion').select('target_id,valgt_assertion_id,status').eq('target_type', 'fact')
         .in('status', ['afklaret', 'omstridt']).in('target_id', bid).order('id'))))).flat();
@@ -27,6 +27,19 @@ export async function hentGeoDatoer(sb: typeof supabase, factIds: Id[]): Promise
     return datoRaekkerTilGeoDatoer(ids.map((id) => ({ id })), konklusioner, assertions);
   } catch (e) {
     console.warn('[loadGeo] Begivenhedsdatoer kunne ikke hentes:', e);
+    return {};
+  }
+}
+
+export async function hentGeoDetaljer(sb: typeof supabase, factIds: Id[]): Promise<Record<string, string>> {
+  const ids = [...new Set(factIds.map(String))];
+  try {
+    const raekker = (await Promise.all(bidder(ids).map((bid) => getAll<{ fact_id: Id; detalje: string | null }>(() =>
+      sb.from('fact_steddetalje').select('fact_id,detalje').in('fact_id', bid).order('fact_id'))))).flat();
+    return Object.fromEntries(raekker.flatMap(({ fact_id, detalje }) =>
+      detalje?.trim() ? [[String(fact_id), detalje]] : []));
+  } catch (e) {
+    console.warn('[loadGeo] Stedsdetaljer kunne ikke hentes:', e);
     return {};
   }
 }

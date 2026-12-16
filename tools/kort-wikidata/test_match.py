@@ -1199,3 +1199,106 @@ def test_fund_d_etiketter_beregnes_efter_sidste_gennemloeb(tmp_path):
     k_sti.write_text(json.dumps(ind), encoding="utf-8")
     ud = match.koer(tmp_path, BOKS, TRIN)
     assert ud.get("mangler_etiketter") and mangler in json.loads((tmp_path / "mangler-etiketter.json").read_text())
+
+
+# --- #659: rester efter første kørsel (opdigtede navne og QID'er; mønstrene er fra den rigtige kørsel) -------------
+
+def test_garnisonskirke_er_en_kirke():
+    # Wikidata-klassen »garrison church« (rigtig kørsel: Garnisons Kirke kunne ikke vælges i arket).
+    assert typer.label_type("garrison church") == "kirke"
+    ents = [{"qid": "Q100140", "names": ["Garnisons Kirke"], "p31": ["Q9020"], "lat": 55.68, "lon": 12.59}]
+    k = kontekst(ents, typer_={**TYPER, "Q9020": "garrison church"})
+    r = klassificer(sted("Garnisons Kirke"), k)
+    assert (r["niveau"], r["qid"], r["type"]) == (1, "Q100140", "kirke")
+
+
+# Et bart godsnavn, som også er en landsby på samme punkt, en bydel langt væk og tre bakker uden kendt type.
+# Herregårdens QID sorterer som tekst EFTER de andre (»Q100150« > »Q100145«).
+LINDBJERG = [
+    {"qid": "Q100141", "names": ["Lindbjerg"], "p31": ["Q9001"], "lat": 55.0003, "lon": 9.7},   # landsby
+    {"qid": "Q100142", "names": ["Lindbjerg"], "p31": ["Q9012"], "lat": 55.85, "lon": 12.5},    # bydel
+    {"qid": "Q100143", "names": ["Lindbjerg"], "p31": ["Q9017"], "lat": 55.5, "lon": 10.7},     # bakke (ukendt type)
+    {"qid": "Q100144", "names": ["Lindbjerg"], "p31": ["Q9017"], "lat": 55.6, "lon": 11.2},     # bakke (ukendt type)
+    {"qid": "Q100145", "names": ["Lindbjerg"], "p31": ["Q9017"], "lat": 56.1, "lon": 8.4},      # bakke (ukendt type)
+    {"qid": "Q100150", "names": ["Lindbjerg Gods", "Schloss Lindbjerg", "Lindbjerg"], "p31": ["Q9004"],
+     "lat": 55.0, "lon": 9.7},                                                                  # herregården
+]
+
+
+def test_herregaarden_vises_blandt_kandidaterne_for_et_bart_navn():
+    # Rigtig kørsel (sted Sandbjerg): rækken blev niveau 3, og uden referencepunkt sorteredes kandidaterne efter QID
+    # som tekst, så herregården faldt uden for de 5 viste. Kandidater med kendt stedtype vises nu før dem uden.
+    k = kontekst(LINDBJERG)
+    r = klassificer(sted("Lindbjerg"), k)
+    assert r["niveau"] == 3 and r["qid"] is None
+    vist = match.vis_kandidater(sted("Lindbjerg"), match.slaa_op("Lindbjerg", k), k, r)
+    assert len(vist) == 5
+    assert {x["qid"] for x in vist[:3]} == {"Q100141", "Q100142", "Q100150"}
+    assert [x["type"] for x in vist[3:]] == [None, None]
+
+
+def test_med_referencepunkt_afgoer_afstanden_foer_typen():
+    # Typetabellen har huller (garnisonskirken var utypet): en utypet kandidat ved konteksten vises før en typet
+    # 300 km væk. Typen afgør kun, hvor afstanden er lige (intet referencepunkt).
+    k = kontekst(LINDBJERG)
+    raekke = sted("Lindbjerg", punkt={"lat": 55.5, "lon": 10.7})
+    r = klassificer(raekke, k)
+    vist = match.vis_kandidater(raekke, match.slaa_op("Lindbjerg", k), k, r)
+    assert vist[0]["qid"] == "Q100143" and vist[0]["type"] is None
+
+
+def test_kolonnavn_vises_som_kandidat_men_vaelges_aldrig():
+    # Rigtig kørsel (sted Wittenberg): herregården hedder »Gut X: Herrenhaus« i Wikidata; kolon overlever `norm`, så
+    # den var ingen kandidat for det bare »X«. Den vises nu i arket, men matcheren vælger den aldrig selv.
+    ents = [{"qid": "Q100160", "names": ["Gut Ravnhagen: Herrenhaus"], "p31": ["Q9004"], "lat": 54.3, "lon": 10.4}]
+    k = kontekst(ents)
+    for raekke in (sted("Ravnhagen"), gods("Ravnhagen")):
+        r = klassificer(raekke, k)
+        assert (r["niveau"], r["qid"]) == (4, None), raekke["art"]
+        vist = match.vis_kandidater(raekke, match.slaa_op("Ravnhagen", k), k, r)
+        assert [x["qid"] for x in vist] == ["Q100160"], raekke["art"]
+
+
+def test_kolonnavn_vises_ved_siden_af_flere_mulige_steder():
+    ents = [*LINDBJERG[:2], {"qid": "Q100161", "names": ["Gut Lindbjerg: Herrenhaus"], "p31": ["Q9004"],
+                             "lat": 54.3, "lon": 10.4}]
+    k = kontekst(ents)
+    r = klassificer(sted("Lindbjerg"), k)
+    assert r["niveau"] == 3 and r["qid"] is None
+    assert "Q100161" in [x["qid"] for x in match.vis_kandidater(sted("Lindbjerg"), match.slaa_op("Lindbjerg", k), k, r)]
+
+
+@pytest.mark.parametrize("gemt_type", [None, "by"])
+@pytest.mark.parametrize("gods_match", [False, True])
+@pytest.mark.parametrize("gods_navn", ["Nordborg Slot, Herreder og Fogderi", "Nordborg Slot", "Schloss Nordborg",
+                                       "Nordborg, Herreder og Fogderi", "Nordborg Amt"])
+def test_byen_bliver_ikke_godssted_for_slottet_eller_herredet(gemt_type, gods_match, gods_navn):
+    # Rigtig kørsel (Tønder): byen med egne fakta blev godssted for »Tønder Slot, Herreder og Fogderi«.
+    by = pl(70, "Nordborg", type_=gemt_type, m=res("Q100170", type_="by", lat=54.94, lon=8.86))
+    m = res("Q100171", lat=54.94, lon=8.87) if gods_match else INGEN
+    h = match.godshandlinger([est(1, gods_navn, slags=None)], [by], {1: m})
+    assert h[0]["genbrug_place_id"] is None and 70 not in h[0]["omklassificer"]
+
+
+@pytest.mark.parametrize("gods_navn", ["Ravnsholt, Vesterby Herred (1692)", "Ravnsholt (Vesterby Herred)",
+                                       "til Ravnsholt, Nordby Amt (1891)", "Ravnsholt, Vesterby H."])
+def test_stedsangivelse_med_herred_eller_amt_spaerrer_ikke_genbrug(gods_navn):
+    # Målt i prod 10/12: »Kollerup, Galten Herred (1692)«, »Gottesgabe (Kappel Herred)«, »til Rudbjerggaard, Maribo
+    # Amt (1891)« er almindelige godser med stedsangivelse, ikke forvaltningsenheder.
+    assert not match.er_omraadegods(gods_navn)
+    h = match.godshandlinger([est(1, gods_navn)], [pl(61, "Ravnsholt")], {1: res("Q100017")})
+    assert h[0]["genbrug_place_id"] == 61, gods_navn
+
+
+def test_omraadegods_er_hovednavn_eller_ren_omraadedel():
+    for navn in ("Lille Nordborg Len", "Vesterby Sønder Herred (1752)", "Nordborg Slot, Herreder og Fogderi (i Pant)",
+                 "Nordborg, Amt"):
+        assert match.er_omraadegods(navn), navn
+
+
+def test_slottet_genbruger_et_sted_der_selv_er_godset():
+    # Et sted, der selv er godset/bygningen (gemt eller matchet type gods/bygning), må stadig genbruges.
+    for st in (pl(71, "Lindbjerg", type_="gods"), pl(71, "Lindbjerg", m=res("Q100150")),
+               pl(71, "Lindbjerg Slot", m=res("Q100170", type_="by"))):
+        h = match.godshandlinger([est(1, "Lindbjerg Slot")], [st], {1: res("Q100150")})
+        assert h[0]["genbrug_place_id"] == 71, st

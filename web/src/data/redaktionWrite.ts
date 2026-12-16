@@ -102,6 +102,14 @@ type VaabenKald =
   | { art: 'saetVaaben'; ejerType: 'slaegt' | 'lineage'; ejerId: string; vaabenId?: string | null }
   | { art: 'saetVaabenmaerke'; vaabenId: string; mediaId?: string | null };
 
+type StedKald = { subjektType: 'place' } & (
+  | { art: 'opretSted'; payload: { navn: string; type: string | null; parentId: string | null } }
+  | { art: 'retSted'; placeId: string; payload: { navn: string | null; type: string | null; parentId: string | null } }
+  | { art: 'sammenlaegSted'; payload: { fraId: string; tilId: string; detalje: string | null; opslag: boolean } }
+  | { art: 'flytFaktaSted'; payload: { factIds: string[]; tilId: string; navneform: string | null; detalje: string | null } }
+  | { art: 'retNavneformDetalje'; payload: { navneformId: string; detalje: string | null } }
+);
+
 export type Change = ({
   art: 'fakta' | 'narrativ' | 'relation' | 'gods' | 'hverv'
      | 'redigerOplysning' | 'retLaesefejl' | 'sletOplysning' | 'setKonklusion' | 'setPrivat' | 'setLevende' | 'sletPerson' | 'sletPersonHelt' | 'kvitterPersonPurgeFil'
@@ -137,7 +145,7 @@ export type Change = ({
      | 'fortryd' // issue #144: red_fortryd_change_set — historik-panelets fortryd-knap
      | 'narrativRecord' | 'fortrydNarrativPublicering' // #152: record-keyed person/DAA publication contract
      | 'forslag'; // generisk entitets-feltredigering uden direkte RPC → red_suggest
-} | VaabenKald) & {
+} | VaabenKald | StedKald) & {
   subjektType: string;
   subjektId: string;
   assertionId?: string;
@@ -195,6 +203,58 @@ function parsePostgresBigintId(value: unknown): number | string | null {
   if (!/^[1-9][0-9]*$/.test(raw) || raw.length > 19 || (raw.length === 19 && raw > '9223372036854775807')) return null;
   const id = Number(raw);
   return Number.isSafeInteger(id) ? id : raw;
+}
+
+function somObjekt(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
+function laesStedSvarId(value: unknown): string {
+  const id = parsePostgresBigintId(value);
+  if (id == null || (typeof value === 'number' && !Number.isSafeInteger(value))) {
+    throw new Error('Ugyldigt svar fra stedredigering.');
+  }
+  return String(id);
+}
+
+function laesAntal(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error('Ugyldigt svar fra stedredigering.');
+  }
+  return value;
+}
+
+export function laesOpretStedSvar(r: unknown): { id: string; ny: boolean } {
+  const { id, ny } = somObjekt(r);
+  if (typeof ny !== 'boolean') throw new Error('Ugyldigt svar fra stedredigering.');
+  return { id: laesStedSvarId(id), ny };
+}
+
+export function laesSammenlaegSvar(r: unknown): {
+  flyttetFakta: number; flyttetGodser: number; flyttetBoern: number; afstandKm: number | null; opslagAendret: boolean;
+} {
+  const svar = somObjekt(r);
+  const afstandKm = svar.koordinat === null ? null : somObjekt(svar.koordinat).afstand_km;
+  if (afstandKm !== null && (typeof afstandKm !== 'number' || !Number.isFinite(afstandKm))) {
+    throw new Error('Ugyldigt svar fra stedredigering.');
+  }
+  return {
+    flyttetFakta: laesAntal(svar.flyttet_fakta),
+    flyttetGodser: laesAntal(svar.flyttet_godser),
+    flyttetBoern: laesAntal(svar.flyttet_boern),
+    afstandKm,
+    opslagAendret: svar.opslag_aendret === true,
+  };
+}
+
+export function laesFlytSvar(r: unknown): { flyttet: number; navneformId: string | null; slettetRelativt: string[] } {
+  const { flyttet, navneform_id, slettet_relativt } = somObjekt(r);
+  if (!Array.isArray(slettet_relativt)) throw new Error('Ugyldigt svar fra stedredigering.');
+  return {
+    flyttet: laesAntal(flyttet),
+    navneformId: navneform_id === null ? null : laesStedSvarId(navneform_id),
+    slettetRelativt: slettet_relativt.map(laesStedSvarId),
+  };
 }
 
 // Ren genoptagelsesplan: samme write-once Storage-stier kan uploades idempotent, mens alle RPC'er
@@ -551,6 +611,40 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     if (id == null || !navn) return null;
     return { fn: 'red_saet_estate', args: { p_estate_id: id, p_navn: navn, p_slags: (p.slags as string | null | undefined) || null } };
   }
+  if (c.art === 'opretSted' || c.art === 'retSted') {
+    const { navn, type, parentId } = c.payload;
+    const trimmetNavn = navn?.trim() ?? null;
+    const parent = parsePostgresBigintId(parentId);
+    if (parentId !== null && parent == null) return null;
+    if (c.art === 'opretSted') {
+      if (!trimmetNavn) return null;
+      return { fn: 'red_opret_sted', args: { p_navn: trimmetNavn, p_type: type, p_parent_id: parent } };
+    }
+    const id = parsePostgresBigintId(c.placeId);
+    if (id == null) return null;
+    return { fn: 'red_ret_sted', args: { p_id: id, p_navn: trimmetNavn, p_type: type, p_parent_id: parent } };
+  }
+  if (c.art === 'sammenlaegSted') {
+    const { fraId, tilId, detalje, opslag } = c.payload;
+    const fra = parsePostgresBigintId(fraId);
+    const til = parsePostgresBigintId(tilId);
+    if (fra == null || til == null || fra === til) return null;
+    return { fn: 'red_sammenlaeg_sted', args: { p_fra: fra, p_til: til, p_detalje: detalje, p_opslag: opslag } };
+  }
+  if (c.art === 'flytFaktaSted') {
+    const { factIds, tilId, navneform, detalje } = c.payload;
+    const til = parsePostgresBigintId(tilId);
+    if (til == null || factIds.length === 0 || factIds.length > 200) return null;
+    const fakta = factIds.map(parsePostgresBigintId);
+    if (fakta.includes(null)) return null;
+    return { fn: 'red_flyt_fakta_sted', args: { p_fact_ids: fakta, p_til: til, p_navneform: navneform, p_detalje: detalje } };
+  }
+  if (c.art === 'retNavneformDetalje') {
+    const { navneformId, detalje } = c.payload;
+    const id = parsePostgresBigintId(navneformId);
+    if (id == null) return null;
+    return { fn: 'red_ret_navneform_detalje', args: { p_navneform_id: id, p_detalje: detalje } };
+  }
   if (c.art === 'placerSted') {
     // lat/lon begge null = fjern punktet; 0 er en gyldig koordinat (aldrig `|| null`).
     const id = parsePostgresBigintId(c.placeId);
@@ -904,7 +998,8 @@ export function buildSuggestCall(c: Change): RpcCall {
 // struktur-operation på en konkret række, og et forslag uden mål er ikke en svagere udgave af
 // handlingen — det er en tom post der kvitteres som "sendt til staging" (Codex sol, 2026-08-01).
 const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'kvitterPersonPurgeFil', 'setLevende',
-  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods']);
+  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
+  'opretSted', 'retSted', 'sammenlaegSted', 'flytFaktaSted', 'retNavneformDetalje']);
 
 export function planCall(c: Change, role: string | undefined): RpcCall {
   const bygget = buildRpcCall(c);
@@ -947,6 +1042,8 @@ export async function submitChange(c: Change, opts: { dryRun: boolean; role?: st
     // Godsredigering (#555): forslag er uden for POC (#128); en kø-post ville kvittere, mens intet ændres.
     opretEstate: 'Godsredigering', saetEstate: 'Godsredigering', sammenlaegEstate: 'Godsredigering', hoererUnder: 'Godsredigering',
     placerSted: 'Kortplacering', placerGods: 'Kortplacering', // #602: et forslag ville kvittere, mens intet placeres
+    opretSted: 'Stedredigering', retSted: 'Stedredigering', sammenlaegSted: 'Stedredigering',
+    flytFaktaSted: 'Stedredigering', retNavneformDetalje: 'Stedredigering',
     opretPerson: 'Oprettelse af person', // #553: et forslag ville kvittere, mens ingen person oprettes
   };
   const gateNavn = IKKE_DEGRADERBAR[c.art];
@@ -969,7 +1066,7 @@ export async function submitChange(c: Change, opts: { dryRun: boolean; role?: st
     await performUpload(p.file as Blob, String(p.storagePath));
   }
   const { data, error } = await supabase.rpc(call.fn, call.args);
-  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  if (error) throw Object.assign(new Error(error.message), { code: error.code, details: error.details, hint: error.hint });
   if (c.art === 'uploadMedia') {
     // Billedstørrelser Slice B2: thumb+medium er selvstændige størrelsestrin (media_variant),
     // ikke en del af red_upload_media selv. Rækken forbliver 'kladde', indtil ALLE varianter
@@ -1038,8 +1135,58 @@ const PAASTAND_FEJL: [string, string][] = [
   ['PAASTAND_BINDING_BRYDES', 'Rettelsen ville bryde en bekræftet binding til bogen.'],
 ];
 
+export type StrukturFejl = { kode: string | null; besked: string; details: string | null; hint: string | null };
+
+export function strukturFejl(e: unknown): StrukturFejl {
+  const { message, details, hint } = somObjekt(e);
+  const besked = typeof message === 'string' ? message : String(e ?? '');
+  const praefiks = /^([A-Z][A-Z0-9_]+): /.exec(besked);
+  return {
+    kode: praefiks?.[1] ?? null,
+    besked: praefiks ? besked.slice(praefiks[0].length) : besked,
+    details: typeof details === 'string' ? details : null,
+    hint: typeof hint === 'string' ? hint : null,
+  };
+}
+
+const STED_FEJL: Record<string, string> = {
+  PLACE_DUBLET: 'Der findes allerede et sted med samme navn, type og forælder. Læg dem sammen i stedet.',
+  PLACE_DETALJE_KONFLIKT: 'Detaljen kan ikke forenes med en eksisterende navneform.',
+  PLACE_PLACER_MAAL_FOERST: 'Stedet, der forsvinder, har et punkt eller Wikidata-ID, som målet mangler.',
+  PLACE_QID_KONFLIKT: "De to steder har forskellige Wikidata-ID'er. Afklar, hvilket der er rigtigt.",
+  PLACE_HAR_HENVISNINGER: 'Stedet bruges et sted, som sammenlægningen ikke kan flytte (fx et mærke).',
+  PLACE_EFTERKOMMER: 'Målet ligger under stedet, der skal forsvinde. Vælg et andet mål.',
+  PLACE_SAMME: 'Vælg et andet sted end det, der lægges sammen.',
+  PLACE_TYPE_KONFLIKT: 'Et sted med samme navn findes med en anden type. Vælg det, eller ret typen.',
+  PLACE_DETALJE_INGEN: 'Navneformen har ingen detalje at rette.',
+  PLACE_DETALJE_FOR_LANG: 'En detalje må højst have 200 tegn.',
+  PLACE_7B_LAAST: 'Stedet, navneformen eller begivenheden er skrevet af en import, der stadig kan fortrydes. Fravælg den og prøv igen, eller vent.',
+  PLACE_NAVN_TOMT: 'Stedet skal have et navn.',
+  PLACE_TYPE_UGYLDIG: 'Stedtypen er ugyldig. Vælg en type fra listen.',
+  PLACE_FORAELDER_UKENDT: 'Forælderen findes ikke længere. Vælg et andet sted som forælder.',
+  PLACE_RELATIV: 'Stedet er en relativ henvisning. Vælg et konkret sted.',
+  PLACE_PARENT_CYKEL: 'Forælderen ligger under stedet selv. Vælg en anden forælder.',
+  PLACE_FORAELDER_DYB: 'Kæden af forældresteder er for lang. Vælg et sted med færre overordnede steder.',
+  PLACE_FLERE_KANDIDATER: 'Flere steder har samme navn og forælder. Vælg det relevante sted i listen.',
+  PLACE_DETALJE_UDEN_FORM: 'En detalje kræver en navneform.',
+  PLACE_UKENDT: 'Stedet findes ikke længere. Genindlæs listen og vælg igen.',
+  PLACE_FOR_MANGE_FAKTA: 'Højst 200 begivenheder kan flyttes ad gangen.',
+  PLACE_NAVNEFORM_RELATIV: 'Navneformen er en relativ henvisning. Angiv en konkret navneform, eller lad feltet stå tomt.',
+  PLACE_FAKTA_UKENDT: 'En eller flere begivenheder findes ikke længere. Genindlæs listen og vælg igen.',
+  PLACE_NAVNEFORM_UKENDT: 'Navneformen findes ikke længere. Genindlæs stedets navneformer og vælg igen.',
+  PLACE_DETALJE_UDENFOR_ORDLYD: 'Detaljen skal stå i navneformen. Vælg et udsnit af ordlyden.',
+  PLACE_DETALJE_TOM: 'Detaljen er tom. Skriv en detalje, eller fjern den.',
+  PLACE_NAVNEFORM_LAAST: 'Navneformen er koblet til en begivenhed. Flyt begivenheden til en anden navneform, før du ændrer teksten.',
+};
+
 // PostgREST/Postgres-fejl → dansk UI-tekst (spec §9). Fald tilbage til rå besked.
 export function oversaetFejl(message: string): string {
+  const { kode, besked } = strukturFejl(message);
+  if (kode?.startsWith('PLACE_') && kode !== 'PLACE_I_BRUG') {
+    const forklaring = besked.trim();
+    return STED_FEJL[kode] ?? (forklaring.charAt(0).toUpperCase() + forklaring.slice(1)
+      + (forklaring && !/[.!?…)]$/.test(forklaring) ? '.' : ''));
+  }
   switch (narrativeRecordErrorState(message)) {
     case 'stale_state': return 'Narrativet er ændret siden indlæsning. Genindlæs før du fortsætter.';
     case 'identity_required': return 'Kildeposten mangler en accepteret identitetsafgørelse for personen.';

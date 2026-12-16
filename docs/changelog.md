@@ -1,5 +1,103 @@
 # Changelog
 
+## 2026-12-15 — Far/Mor over fokus i mobilens Generationer (#715, PR #717)
+
+Generationer viste kun fædrelinjen over fokuspersonen. Nu skifter et vandret stryg på rækken lige over fokus mellem
+far og mor, og hele kolonnen over følger den valgte forælder. Kun mobil og et additivt indeks i den delte kerne;
+ingen databaseændring, intet nyt i web. Bygger på PR #716; telefontestet på iPhone 15/12.
+
+- **Forælderrækken** bladrer mellem far, mor og ekstra sider, når udgaverne er uenige, med prikker, position
+  (»Mor, Else Brun, 3 af 3«) og VoiceOver-handlinger. Kortet har samme linjer som søskendekortene, »FAR«/»MOR«
+  står lige over det, og det falmer til 45 % i ro og træder frem under stryget.
+- **Valget huskes** pr. træ ved visningsskift og Familie/Slægtled, og glemmes ved søgning, link, »Vis i stamtræ«
+  og koldstart.
+- **Vejbeskrivelsen og den røde streg** kan gå gennem mor: »▸ Vælg mor · …« peger mod, hvor forælderen står, og
+  stregen stiples over usikre kanter, også ved skiftet. Vejbeskrivelsen står nu i båndet under træet i stedet for
+  som pille mellem rækkerne.
+- **Fokus står lavere** efter en fast regel, så der er plads til forælderrækken.
+
+## 2026-12-12 — Redaktøren kan rette og fjerne en navneforms detalje i databasen (#602 opgave 13, PR #708)
+
+Databasen kan nu huske, at en redaktør har rettet eller fjernet en detalje som »Kor« på en navneform, og den rettelse
+holder mod import og sammenlægning. Prod-blok `steder-navneform-detalje` (`docs/database-current-state.md` §95).
+Læserne ser intet nyt, før knapperne »Ret« og »Fjern« kommer i opgave 13's web-PR; første brug er at ensrette
+Slesvig- og Selent-parrene fra fase 4.
+
+- Rettelsen gælder alle begivenheder på navneformen og er offentlig stedtekst, ligesom stednavnet.
+- Fortryd kan ikke fjerne en rettelse, hvis der er en nyere ændring på formen, uden force.
+
+## 2026-12-12 — Tegn og lag på mobilens kort (#688)
+
+Mobilens kort viste ens prikker og talte som før webbens ændring. Nu følger det webbens tegn og lag (#652, PR #689).
+Kun mobil og delt kode; ingen databaseændring. Telefontest afventer.
+
+- **Samme tælling som web:** mobilen tæller fra kernen; samme begivenhed fra to udgaver tælles én gang, og »uden
+  årstal« tælles pr. person.
+- **Det store kort:** segl pr. sted, grå steder, små tegn for steder med flere slags og summer på klyngerne.
+- **»Lag«-pille** med ark, tal og forklaring afløser pillerne Besiddelser/Personer. Forklaringen på kortet følger
+  arkets højde.
+- **Lister:** rækkerne viser personer og godser som seglet; i fokus på en person står der ingen tal, og den tomme tekst
+  skelner mellem skjulte lag og skjulte filtre.
+- **Minikortet** på person- og godssider viser segl uden tal.
+- **Livsrejsen:** trykket på et segl viser alle stedets begivenheder, også dem under en fælles koordinat.
+- **Delt kernefunktion** `kortStedEgenskaber` bruges nu også af web (ingen synlig ændring på web).
+
+## 2026-12-12 — De 328 godkendte stedafgørelser er ført ind i prod (#602 fase 4, PR #698)
+
+Stednavnelisten er ryddet op efter projektejerens afgørelser fra fase 2: dubletter er lagt sammen, navne er rettet,
+nye forældresteder er oprettet, og 53 begivenheder viser nu bogens detalje ved stedet i Livsrejse og på kortet (fx
+»Slesvig Domkirke (Kor)«). Ingen DDL (`docs/database-current-state.md` §94).
+
+- Kørt i én transaktion med før-billede, facit fra generalprøven, efterkontrol og GDPR/anon-kontrol; kan fortrydes helt
+  eller afgørelse for afgørelse fra kørslens kvittering.
+- Generalprøven afslørede, at prod skriver tal med færre cifre end en lokal kopi; blokken skal låse indstillingen selv
+  (#699).
+
+## 2026-12-11 — Steder kan få navneformer og en detalje pr. begivenhed (#602, PR #693)
+
+Fase 3, del 1 af stednavne-oprydningen: databasen kan nu huske, hvilken navneform bogen brugte for et sted, og en
+detalje som »koret« eller »Det Kielmannseckske Gravkapel«, når kapellet lægges sammen med kirken (»kirken er stedet«).
+Prod-blok `steder-navneform` (`docs/database-current-state.md` §93). Tabellerne er tomme; intet ændrer sig for
+læserne, før fase 4 fører de 328 godkendte afgørelser ind, og visningen i Livsrejse og på kortet kommer med PR 2.
+
+- Omdøb, sammenlægning og flytning af fakta mellem steder går gennem én strukturlås og kan fortrydes; en sammenlægning
+  bevarer hver kildes detalje.
+- Personsletning sletter også personens koblinger til navneformer; navneformerne bliver ved stedet.
+- Detaljer ved levende og private personers fakta vises ikke for gæster og medlemmer.
+- Opfølgere: fri redaktørdetalje pr. faktum (#695), langsom fortryd af meget store ændringer (#694), sted i
+  faktumlinjen (#687).
+
+## 2026-12-10 — Tegn og lag på Slægtens kort (#652, PR #689)
+
+Slægtens kort viste ens bordeaux prikker, så man ikke kunne se, hvad der skete hvor, og samme begivenhed fra to udgaver
+blev talt to gange. Kort spor 4, del 1 (design `docs/superpowers/specs/2026-12-10-kort-spor4-tegn-og-lag-design.md`).
+Kun web; mobilen følger i #688. Ingen databaseændring.
+
+- **Segl pr. sted:** ✱ fødsel/dåb, ⚭ vielse, † død, † over gravhøj for begravelse/bisættelse, gods som prik med
+  guldvimpel. Tallet er antal personer + godser; steder med flere slags får et samlet segl med små tegn, og klynger viser
+  summen. Usikre steder er hule, steder uden årstal i den valgte periode grå.
+- **Lagvælger** ved periodevælgeren med begivenhedstal pr. slags; slukkede chips beholder deres tal. Overskriften tæller
+  steder, og »Vis også dem uden årstal« tæller personer + godser på de grå steder.
+- **Boks ved klik** med stedets personer (år og tegn) og godser som links; ét sted med én person eller ét gods åbner
+  direkte. Gælder også godslisten, når flere godser deler sted.
+- **Dubletter:** samme person, slags og sted fra to udgaver tæller én gang (`samlKortSteder` i `@daa/core`).
+- **Linjefiltret** viser nu kun vielser, hvor en af parterne hører til linjen.
+- Minikort og det forstørrede kort viser ingen tal og ingen boks. Seglene ligger i `@daa/map-style/tegn`, som ikke
+  trækker grundkortet ind i startbundtet.
+
+## 2026-12-09 — Steder viser, hvem stedet handler om, og hvad bogen skriver (#602, PR #683)
+
+Første skridt i oprydningen af de snavsede stednavne (»ved Slesvig By«, »Adelgade s.st.«, »Kiel, 86 Aar«). Før kunne
+redaktøren placere et sted på kortet uden at se, hvem det handlede om.
+
+- **»Brugt af«** i Redaktion → Steder viser stedets fakta med person-link, faktatype og dato, mærkerne »levende« og
+  »tilbagetrukket«, og »Vis tekst« med bogens citat eller et biografiuddrag, hvor stednavnet er fremhævet. Vielser viser
+  parret. Godser viser ejere og underordnede steder.
+- **Filteret »Kun mistænkelige navne«** viser steder, hvis navn ligner fejl (præposition forrest, tal, forkortelse, »s.st.« m.fl.), med
+  årsagen pr. række.
+- **Database:** ny læsefunktion `red_sted_brug` kun for redaktionen; ingen data ændret (database-current-state §92).
+- Mobil følger i #664.
+
 ## 2026-12-07 — Mobilfeedets billeder får årbogsfotoets tone (#665, PR #677)
 
 Webfeedets billeder blev vist som trykte årbogsfotos i #666. Nu gør mobilappens feed det samme.

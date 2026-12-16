@@ -1,5 +1,5 @@
 import { buildBidirectionalColumns, buildModel } from '@daa/core';
-import { buildSearch, buildSnapPath, childrenOf, parentsOf, routeToMe, siblingsOf, searchPool, treeFocusA, wayToMe } from '../selectors';
+import { buildSearch, buildSnapPath, childrenOf, parentsOf, siblingsOf, searchPool, treeFocusA } from '../selectors';
 import type { AppPerson, Db } from '../types';
 import type { SearchItem } from '../selectors';
 
@@ -148,115 +148,6 @@ describe('buildBidirectionalColumns — variant B med mobilens childrenOf/parent
     const cols = buildBidirectionalColumns(model, '1', [], ['3'], childrenOf, parentsOf);
     const keys = cols.map((c) => c.key);
     expect(new Set(keys).size).toBe(keys.length);
-  });
-});
-
-// Wayfinder-fixture: 1 ┬ 2 ┬ 4
-//                     │   └ 7
-//                     └ 3 ── 5      (6 = isoleret, egen rod)
-const wayDb: Db = {
-  persons: [
-    mk('1', 'Rod Reventlow', 1644),
-    mk('2', 'Andet led A', 1670),
-    mk('3', 'Andet led B', 1672),
-    mk('4', 'Tredje led A', 1700),
-    mk('7', 'Tredje led B', 1702),
-    mk('5', 'Tredje led C', 1704),
-    mk('6', 'Fremmed slægt', 1680),
-  ],
-  unions: [{ id: 'u1', p1: '1', p2: null, p2_name: null, year: null }],
-  parentChild: [
-    { child: '2', parent: '1', union: 'u1' },
-    { child: '3', parent: '1', union: 'u1' },
-    { child: '4', parent: '2', union: 'u1' },
-    { child: '7', parent: '2', union: 'u1' },
-    { child: '5', parent: '3', union: 'u1' },
-  ],
-};
-const wayModel = buildModel(wayDb);
-// snapPath for fokus=4: anekæde [1,2,4] + tom hale → depth 2
-const path124 = buildSnapPath(wayModel, '4', '1'); // { path:['1','2','4'], depth:2 }
-// snapPath for fokus=1: [1] + førstefødt-hale [2,4] → depth 0
-const path1 = buildSnapPath(wayModel, '1', '1');    // { path:['1','2','4'], depth:0 }
-
-describe('wayToMe — vej til mig i Spor', () => {
-  test('fokus == mig → arrived', () => {
-    expect(wayToMe(wayModel, path124.path, path124.depth, '4')).toMatchObject({ step: 'arrived', remaining: 0 });
-  });
-
-  test('mig er ane til fokus → up, antal generationer', () => {
-    expect(wayToMe(wayModel, path124.path, path124.depth, '1')).toMatchObject({ step: 'up', remaining: 2 });
-  });
-
-  test('mig er fætter (forgrening m. søskendeskift) → up først, 3 spring', () => {
-    // fokus=4 (depth2), mig=5: op til depth1, skift 2→3 (right), ned til 5
-    expect(wayToMe(wayModel, path124.path, path124.depth, '5')).toMatchObject({ step: 'up', remaining: 3 });
-  });
-
-  test('mig er førstefødt-efterkommer på linjen → down', () => {
-    // fokus=1 (depth0), mig=4: ned, ned
-    expect(wayToMe(wayModel, path1.path, path1.depth, '4')).toMatchObject({ step: 'down', remaining: 2 });
-  });
-
-  test('mig er efterkommer men ikke på førstefødt-hale → down først, søskende-trin tælles', () => {
-    // fokus=1 (depth0), mig=7: ned (→2), ned (→førstefødt 4), right (4→7)
-    expect(wayToMe(wayModel, path1.path, path1.depth, '7')).toMatchObject({ step: 'down', remaining: 3 });
-  });
-
-  test('mig uden fælles ane → null', () => {
-    expect(wayToMe(wayModel, path124.path, path124.depth, '6')).toBeNull();
-  });
-
-  test('mig findes ikke i model → null', () => {
-    expect(wayToMe(wayModel, path124.path, path124.depth, 'ukendt')).toBeNull();
-  });
-
-  test('mig kræver søskendeskift mod tidligere-født → left', () => {
-    // fokus=3 (depth1, snapPath [1,3,5]), mig=2: søskendeskift 3→2 (tidligere-født) = left
-    const path3 = buildSnapPath(wayModel, '3', '1');
-    expect(wayToMe(wayModel, path3.path, path3.depth, '2')).toMatchObject({ step: 'left', remaining: 1 });
-  });
-
-  test('mig under ikke-førstefødt gren, dybere end synlig hale → down, 3', () => {
-    // fokus=1 (depth0, hale [1,2,4]), mig=5 under søskende 3: ned, søskendeskift, ned
-    expect(wayToMe(wayModel, path1.path, path1.depth, '5')).toMatchObject({ step: 'down', remaining: 3 });
-  });
-});
-
-describe('routeToMe — hele rute-planen til mig (rute-tegning)', () => {
-  test('fokus == mig → tom plan', () => {
-    expect(routeToMe(wayModel, path124.path, path124.depth, '4')).toEqual([]);
-  });
-
-  test('mig er ane → op, op', () => {
-    expect(routeToMe(wayModel, path124.path, path124.depth, '1')).toEqual(['up', 'up']);
-  });
-
-  test('mig er fætter (forgrening) → op, højre, ned', () => {
-    expect(routeToMe(wayModel, path124.path, path124.depth, '5')).toEqual(['up', 'right', 'down']);
-  });
-
-  test('mig er førstefødt-efterkommer → ned, ned', () => {
-    expect(routeToMe(wayModel, path1.path, path1.depth, '4')).toEqual(['down', 'down']);
-  });
-
-  test('mig under ikke-førstefødt gren → ned, ned, højre', () => {
-    expect(routeToMe(wayModel, path1.path, path1.depth, '7')).toEqual(['down', 'down', 'right']);
-  });
-
-  test('søskendeskift mod tidligere-født → left', () => {
-    const path3 = buildSnapPath(wayModel, '3', '1');
-    expect(routeToMe(wayModel, path3.path, path3.depth, '2')).toEqual(['left']);
-  });
-
-  test('mig uden fælles ane → null', () => {
-    expect(routeToMe(wayModel, path124.path, path124.depth, '6')).toBeNull();
-  });
-
-  test('mig ligger på snapPath under fokus (scrollet op) → ren lodret, ingen falske søskendeskift', () => {
-    // snapPath = mig's egen linje [1,3,5]; fokus=1 (depth0); mig=5 ligger på stien i dybde 2.
-    // (3 er IKKE 1's førstefødte — gammel logik lagde fejlagtigt et søskendeskift ind.)
-    expect(routeToMe(wayModel, ['1', '3', '5'], 0, '5')).toEqual(['down', 'down']);
   });
 });
 

@@ -239,10 +239,18 @@ def byg_kontekst(kerne: list[dict], byer: list[dict], typenavne: dict[str, str],
             for n in {norm(x) for x in e.get("names", [])}:
                 if n:
                     byidx.setdefault(n, []).append(e)
+    # Navne som »Gut X: Herrenhaus« (#659, Wittenberg): kolonet overlever `norm`, så emnet rammer aldrig det bare »X«.
+    # Delen før kolonet indekseres særskilt og bruges KUN til arkets kandidatliste, aldrig af `klassificer`.
+    kolonidx: dict[str, list[dict]] = {}
+    for e in alle:
+        egne = {norm(x) for x in e.get("names", [])}
+        for n in {norm(x.split(":")[0]) for x in e.get("names", []) if ":" in x} - egne:
+            if n:
+                kolonidx.setdefault(n, []).append(e)
     f = {"fliser": [], "lande": [], "typer": []}
     f.update(fejl or {})
-    return {"indeks": indeks, "byer": byidx, "typer": typenavne, "fejl": f, "landenavne": landenavne or {},
-            "etiketter": etiketter, "alle": alle, "_cache": {}}
+    return {"indeks": indeks, "byer": byidx, "kolon": kolonidx, "typer": typenavne, "fejl": f,
+            "landenavne": landenavne or {}, "etiketter": etiketter, "alle": alle, "_cache": {}}
 
 
 def slaa_op(navn: str, kontekst: dict) -> list[dict]:
@@ -657,6 +665,12 @@ def vis_kandidater(raekke: dict, kandidater: list[dict], kontekst: dict, res: di
             if b["qid"] not in set_ and (b.get("befolkning") or 0) >= BEFOLKNING_MIN:
                 set_.add(b["qid"])
                 c.append(_annoter({**b, "variant": v, "art": "fuld"}, kontekst))
+        for e in (kontekst.get("kolon") or {}).get(norm(v), []):  # »Gut X: Herrenhaus« — kun til visning (#659)
+            if e["qid"] not in set_:
+                a = _annoter({**e, "variant": v, "art": "kolon"}, kontekst)
+                if not a["ikke_sted"]:
+                    set_.add(e["qid"])
+                    c.append(a)
     for x in res.get("ekstra_kandidater") or []:  # R4: det nærnavnede gods vises sammen med rækkens egen kandidat
         if x["qid"] not in set_:
             set_.add(x["qid"])
@@ -664,8 +678,11 @@ def vis_kandidater(raekke: dict, kandidater: list[dict], kontekst: dict, res: di
     forst = set(res.get("vis_forst") or [])
     krav = kontekstkrav(raekke, kontekst)[0]
     ref = krav[0][0] if krav else next((k for k in c if k["qid"] == res.get("qid")), None)
+    # Ved lige afstand (altid uden referencepunkt) vises en kandidat uden kendt stedtype (bakke, fortidsminde …) efter
+    # dem med (#659, Sandbjerg: uden referencepunkt sorteredes efter QID som tekst, og herregården faldt uden for de
+    # viste). Med referencepunkt afgør afstanden først: typetabellen har huller.
     c.sort(key=lambda k: (k["qid"] != res.get("qid"), k["qid"] not in forst, not k["kerne"],
-                          km(ref, k) if ref else 0.0, k["qid"]))
+                          km(ref, k) if ref else 0.0, k["type"] is None, k["qid"]))
     et = kontekst.get("etiketter") or {}
 
     def label(k):
@@ -705,6 +722,38 @@ def fuldnoegle(navn: str) -> str:
     """Et steds HELE normaliserede navn (spec B.1 »samme normaliserede navn«): tilføjelser som »ved Kiel« eller
     », Voer Sogn« fjernes ikke, så »Ravnsholt ved Kiel« aldrig er godset Ravnsholt."""
     return norm(foldud(navn))
+
+
+# #659 (Tønder): et gods, hvis navn er en administrativ enhed (»Tønder Slot, Herreder og Fogderi«), får aldrig et
+# eksisterende sted som godssted alene på navnet — navnets første del er byen, ikke godset. En stedsangivelse
+# (»Kollerup, Galten Herred«, »Gottesgabe (Kappel Herred)«, »Rudbjerggaard, Maribo Amt«) gør ikke godset til et område.
+OMRAADEGODS = re.compile(r"\b(herred(er)?|fogderi(er)?|amt(er)?|len)\b", re.I)
+_KUN_OMRAADEORD = re.compile(r"^(?:(?:herred(?:er)?|fogderi(?:er)?|amt(?:er)?|len|og|samt)\s*)+$", re.I)
+
+
+def er_omraadegods(navn: str) -> bool:
+    """Hovednavnet er et område (»Lille Tønder Len«), eller en kommadel består kun af områdeord (», Herreder og
+    Fogderi«). Parenteser og kommadele med et egennavn (»Galten Herred«) er stedsangivelser."""
+    dele = [d.strip() for d in re.sub(r"\([^)]*\)", "", foldud(navn)).split(",")]
+    return bool(OMRAADEGODS.search(dele[0])) or any(d and _KUN_OMRAADEORD.match(d) for d in dele[1:])
+SLOTSAFFIKS = re.compile(r"^(schloss|slottet)\s+|\s+(slot|slott|schloss)$")
+
+
+def _slotsnavn(navn: str) -> bool:
+    """»Tønder Slot« / »Schloss Husum«: navnets første variant bærer et slotsaffiks (som `norm` fjerner)."""
+    v = varianter(foldud(navn))
+    return bool(v) and bool(SLOTSAFFIKS.search(_grundnorm(v[0][0])))
+
+
+def ikke_godssted_for(gods_navn: str, sted: dict) -> bool:
+    """#659: stedet må ikke blive godssted for godset på navnet alene.
+    - Godset er en administrativ enhed (`er_omraadegods`): intet sted genbruges.
+    - Godset er et slot (»X Slot«), stedet hedder bare »X« og er ikke selv et gods/en bygning: stedet er byen ved
+      slottet (Tønder, Husum), ikke slottet."""
+    if er_omraadegods(gods_navn):
+        return True
+    return (_slotsnavn(gods_navn) and not _slotsnavn(sted.get("navn") or "")
+            and stedtype(sted) not in ("gods", "bygning"))
 
 
 def stedtype(sted: dict) -> str | None:
@@ -763,8 +812,8 @@ def godshandlinger(godser: list[dict], steder: list[dict], match: dict[int, dict
         m = match.get(g[0]["id"]) or ingen
         eqid = m.get("qid") if m.get("niveau") in (1, 2) else None  # også når punktet er lånt (niveau 2)
         punkt = {"lat": m["lat"], "lon": m["lon"]} if eqid and m.get("lat") is not None else None
-        noegler = {navnenoegle(e["navn"]) for e in g} - {""}
-        samme = sorted({s["id"] for n in noegler for s in idx.get(n, []) if egnet(s, punkt)})
+        samme = sorted({s["id"] for e in g for s in idx.get(navnenoegle(e["navn"]), [])
+                        if egnet(s, punkt) and not ikke_godssted_for(e["navn"], s)})
         udkast.append((qid if art == "qid" else None, g, samme))
     krav = Counter(pid for _, _, samme in udkast for pid in samme)
 

@@ -1,0 +1,255 @@
+#!/usr/bin/env zsh
+# Steder fase 4 (#602): prod-scriptet. SKABELON: operatøren kopierer filen til ~/.private/steder-fase4/prod.zsh (0700) og
+# kører den i sit eget shell. Runbook: docs/runbooks/2026-12-11-steder-fase4.md.
+#
+#   STEDER_FASE4_REPO=<checkout> zsh prod.zsh --foer                                  (read-only: foer.json fra prod)
+#   STEDER_FASE4_REPO=<checkout> zsh prod.zsh <godkendelse.json> [--jeg-mener-det]
+#   zsh prod.zsh --fortryd <fortryd.sql>          (kræver <fortryd.sql>.sha256; samme forbindelse og projekt-id-kontrol)
+#
+# Uden flaget er det en TØR KØRSEL: facit.sql + datablok.sql køres i én transaktion, der rulles tilbage, og beviset kræves.
+# Med flaget tages først en backup (pg_dump -Fc, 0600), derefter køres facit.sql + datablok.sql i ÉN `psql -1` (commit).
+#
+# godkendelse.json (projektejerens ja til et bestemt sæt filer OG en bestemt kode):
+#   {"commit": "<git rev-parse HEAD i STEDER_FASE4_REPO>",
+#    "filer":  {"afgoerelser": "...", "samlet": "...", "afvigelser": "...", "foer": "...",
+#               "plan": "...", "datablok": "...", "facit": "...", "facit_sql": "..."},
+#    "sha256": {<samme otte nøgler som filer>: "<sha256>"}}
+# De otte shaer (fire input, plan.json, datablok.sql, facit.json, facit.sql) genberegnes og sammenlignes, før der oprettes
+# forbindelse. facit.sql genskabes desuden af den godkendte facit.json og skal være byte-ens (så den er lavet af den).
+# Koden (generer.py m.fl.) er bundet af `commit`: HEAD i STEDER_FASE4_REPO skal være den, og tools/steder-fase4 skal være urørt.
+#
+# Udskrift fra psql (FACIT-/KVITTERING-linjer parrer faktum-id'er med bogens ordlyd) går DIREKTE til en privat fil (0600,
+# ~/.private/steder-fase4/); kun beviset (og ved fejl STEDER_FASE4_-fejllinjer) vises. Filen er fortryd.py's input.
+#
+# Forbindelsen: SUPABASE_HOST/PORT/USER/PASSWORD/DB/SSLMODE i ~/.Renviron (udskrives aldrig); brugeren skal være
+# postgres.<prods projekt-id> (pooler) eller værten db.<id>.supabase.co. Test: STEDER_FASE4_PROD_TEST=1 bruger PG*-miljøet mod
+# en LOKAL socket/loopback i stedet og erstatter pg_dump med en markørfil (kun testscriptet bruger den).
+set -euo pipefail
+setopt NO_XTRACE
+umask 077
+
+PROD_ID=xjnvdhajfyrcytatnzos
+TEST=0; [[ "${STEDER_FASE4_PROD_TEST:-}" == 1 ]] && TEST=1
+COMMITTET=0
+OUT=''
+
+stop() {
+  print -u2 -- "STOP: $1"
+  if (( COMMITTET )); then
+    print -u2 -- "TRANSAKTIONEN ER COMMITTET — kør ikke igen; fortryd med $OUT (runbook »Fortryd efter prod«)"
+  fi
+  exit 1
+}
+
+# --- argumenter ---------------------------------------------------------------------------------------------------------
+FOER=0; FORTRYD=0; SKRIV=0; GODK=''; FFIL=''
+if [[ ${1:-} == --foer && $# -eq 1 ]]; then
+  FOER=1
+elif [[ ${1:-} == --fortryd && $# -eq 2 ]]; then
+  FORTRYD=1; FFIL=$2
+  [[ -f $FFIL && -f $FFIL.sha256 ]] || stop "fortryd-filen og dens .sha256 skal findes"
+  fsha=$(python3 -I -B -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$FFIL")
+  [[ "$(awk '{print $1; exit}' "$FFIL.sha256")" == "$fsha" ]] || stop "fortryd-filens sha256 passer ikke til .sha256-filen"
+else
+  [[ $# -ge 1 && $# -le 2 ]] || { print -u2 "Brug: zsh prod.zsh --foer | --fortryd <fortryd.sql> | <godkendelse.json> [--jeg-mener-det]"; exit 2; }
+  GODK=$1
+  if [[ $# -eq 2 ]]; then
+    [[ $2 == --jeg-mener-det ]] || { print -u2 "Ukendt flag: $2"; exit 2; }
+    SKRIV=1
+  fi
+  [[ -f $GODK ]] || stop "godkendelsesfilen findes ikke"
+fi
+REPO=${STEDER_FASE4_REPO:-}
+if (( ! FORTRYD )); then
+  [[ -n $REPO && -f $REPO/tools/steder-fase4/generer.py ]] || stop "STEDER_FASE4_REPO skal pege på et checkout med tools/steder-fase4/generer.py"
+fi
+GENER=$REPO/tools/steder-fase4/generer.py
+
+# --- privat mappe ---------------------------------------------------------------------------------------------------------
+if (( TEST )); then
+  [[ -n ${STEDER_FASE4_PRIVAT_ROD:-} ]] || stop "testtilstand kræver STEDER_FASE4_PRIVAT_ROD"
+  ROD=$STEDER_FASE4_PRIVAT_ROD
+else
+  unset STEDER_FASE4_PRIVAT_ROD
+  ROD=$HOME/.private
+fi
+UD=$ROD/steder-fase4
+mkdir -p "$UD" && chmod 700 "$UD"
+tmpd=$(mktemp -d "$UD/tmp.XXXXXX")
+trap 'rm -rf "$tmpd"' EXIT
+
+typeset -A F
+if (( ! FOER && ! FORTRYD )); then
+  # --- 1. koden og alle shaer (før forbindelse) ---------------------------------------------------------------------------
+  tilstand=$(python3 -I -B - "$GODK" <<'PY'
+import hashlib, json, os, sys
+FIL = ["afgoerelser", "samlet", "afvigelser", "foer", "plan", "datablok", "facit", "facit_sql"]
+try:
+    g = json.load(open(sys.argv[1], encoding="utf-8"))
+    filer, shaer, commit = g["filer"], g["sha256"], g["commit"]
+except Exception as e:
+    sys.exit("godkendelse.json kan ikke læses som forventet: %s" % type(e).__name__)
+if set(shaer) != set(FIL) or set(filer) != set(FIL) or not isinstance(commit, str) or len(commit) != 40:
+    sys.exit("godkendelse.json skal have et commit og præcis de otte shaer/filer %s" % FIL)
+ud = ["commit\t" + commit]
+for k in FIL:
+    p = os.path.expanduser(filer[k])
+    if not os.path.isfile(p):
+        sys.exit("filen %s findes ikke" % k)
+    h = hashlib.sha256(open(p, "rb").read()).hexdigest()
+    if h != shaer[k]:
+        sys.exit("sha256 for %s er %s, godkendt er %s" % (k, h, shaer[k]))
+    ud.append("%s\t%s\t%s" % (k, p, h))
+try:
+    fplan = json.load(open(os.path.expanduser(filer["facit"]), encoding="utf-8"))["plan"]
+except Exception as e:
+    sys.exit("facit.json kan ikke læses som forventet: %s" % type(e).__name__)
+if fplan != shaer["plan"]:
+    sys.exit("facit.json er ikke fra den godkendte plan (plan=%s, godkendt %s)" % (fplan, shaer["plan"]))
+print("\n".join(ud))
+PY
+  ) || stop "godkendelsen passer ikke til filerne (se linjen ovenfor); intet er kørt"
+  typeset -A H
+  while IFS=$'\t' read -r k p h; do F[$k]=$p; H[$k]=$h; done <<<"$tilstand"
+  INPUTS="${H[afgoerelser]},${H[samlet]},${H[afvigelser]},${H[foer]}"; PLANSHA=${H[plan]}
+
+  # koden: HEAD er det godkendte commit, og tools/steder-fase4 er urørt
+  [[ "$(git -C "$REPO" rev-parse HEAD)" == "${F[commit]}" ]] || stop "HEAD i STEDER_FASE4_REPO er ikke det godkendte commit"
+  [[ -z "$(git -C "$REPO" status --porcelain -- tools/steder-fase4)" ]] || stop "tools/steder-fase4 har ucommittede ændringer"
+
+  # facit.sql er lavet af netop den godkendte facit.json
+  python3 -I -B "$GENER" --facit-sql "${F[facit]}" "$tmpd/facit.sql" >/dev/null || stop "facit.sql kunne ikke genskabes af facit.json"
+  cmp -s "$tmpd/facit.sql" "${F[facit_sql]}" || stop "facit.sql er ikke lavet af den godkendte facit.json"
+  # datablokken er lavet til netop disse input og denne plan
+  grep -qF "input=$INPUTS plan=$PLANSHA kald=" "${F[datablok]}" || stop "datablok.sql bærer ikke de godkendte input-shaer og planens sha"
+  print "Godkendelse OK: commit, otte shaer, facit.sql og datablok passer."
+fi
+
+# --- 2. generalprøve-flaget må ikke være sat ------------------------------------------------------------------------------
+if [[ "${PGOPTIONS:-}" == *steder_fase4_generalproeve* || "$(env)" == *steder_fase4_generalproeve* ]]; then
+  stop "PGOPTIONS/miljøet nævner steder_fase4_generalproeve; generalprøve-flaget må aldrig stå på ved prod"
+fi
+unset PGOPTIONS PGHOSTADDR PGSERVICE PGSERVICEFILE
+
+# --- forbindelsen -----------------------------------------------------------------------------------------------------------
+if (( TEST )); then
+  [[ "${PGHOST:-}${PGUSER:-}" != *$PROD_ID* ]] || stop "testtilstand må aldrig pege på prod (projekt-id i PGHOST/PGUSER)"
+  # Lokal socket (sti) eller loopback (CI's PostgreSQL-tjeneste lytter kun på localhost); aldrig en fjern vært.
+  [[ "${PGHOST:-}" == /* || "${PGHOST:-}" == (localhost|127.0.0.1|::1) ]] \
+    || stop "testtilstand tillader kun en lokal socket eller loopback (PGHOST: ${PGHOST:-tom})"
+else
+  for v in PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE PGSSLMODE PGSSLROOTCERT PGPASSFILE; do unset $v; done
+  while IFS='=' read -r k v; do
+    [[ "$k" == SUPABASE_(HOST|PORT|USER|PASSWORD|DB|SSLMODE) ]] || continue
+    v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}
+    case $k in
+      SUPABASE_HOST) export PGHOST=$v;; SUPABASE_PORT) export PGPORT=$v;; SUPABASE_USER) export PGUSER=$v;;
+      SUPABASE_PASSWORD) export PGPASSWORD=$v;; SUPABASE_DB) export PGDATABASE=$v;; SUPABASE_SSLMODE) export PGSSLMODE=$v;;
+    esac
+  done < <(grep -E '^SUPABASE_(HOST|PORT|USER|PASSWORD|DB|SSLMODE)=' ~/.Renviron)
+  : ${PGDATABASE:=postgres}; : ${PGSSLMODE:=require}; export PGDATABASE PGSSLMODE
+  [[ -n "${PGHOST:-}" && -n "${PGUSER:-}" && -n "${PGPASSWORD:-}" ]] || stop "SUPABASE_HOST/USER/PASSWORD mangler i ~/.Renviron"
+  [[ "$PGUSER" == "postgres.$PROD_ID" || "$PGHOST" == "db.$PROD_ID.supabase.co" ]] \
+    || stop "brugeren er ikke postgres.<prods projekt-id> og værten er ikke db.<id>.supabase.co; det er ikke prod"
+fi
+PSQL=(psql -X -At -v ON_ERROR_STOP=1)
+print "Forbindelse: ${PGUSER:-?} @ ${PGHOST}:${PGPORT:-5432}/${PGDATABASE:-postgres}"
+
+# Forudsætninger i basen: blokken skifter til rollen anon (anon-kontrollen), generalprøve-flaget må ikke stå i basen, og i
+# testtilstand skal serveren faktisk være lokal.
+pre=$("${PSQL[@]}" -c "SELECT pg_has_role(current_user, 'anon', 'MEMBER')::text || ' ' || coalesce(nullif(current_setting('app.steder_fase4_generalproeve', true), ''), '-') || ' ' || coalesce(host(inet_server_addr()), 'socket')") \
+  || stop "forbindelsen fejlede"
+pf=(${=pre})
+if (( TEST )); then
+  # CI's postgres-service nås på localhost, men serverens adresse er docker-nettets (172.x): kun STEDER_FASE4_CI_TCP=1
+  # (sat alene i CI-trinnet) med loopback-vært tillader en vilkårlig serveradresse. Prods projekt-id er afvist ovenfor.
+  if [[ "${STEDER_FASE4_CI_TCP:-}" == 1 && "${PGHOST:-}" == (localhost|127.0.0.1|::1) ]]; then
+    :
+  else
+    [[ "${pf[3]}" == (socket|127.0.0.1|::1) ]] || stop "testtilstand: serveren er ikke lokal (${pf[3]})"
+  fi
+fi
+if (( FOER )); then
+  OUT=$UD/foer-$(date -u +%Y%m%dT%H%M%SZ)-$$.json
+  set -o noclobber
+  "${PSQL[@]}" -q -c "SET default_transaction_read_only = on" -f "$REPO/tools/steder-fase4/foer.sql" > "$OUT" || stop "foer.sql fejlede"
+  chmod 600 "$OUT"
+  print "FOER_OK: $OUT  $(wc -c < "$OUT" | tr -d ' ') B  sha256 $(python3 -I -B -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$OUT")"
+  exit 0
+fi
+if (( FORTRYD )); then
+  OUT=$UD/fortryd-$(date -u +%Y%m%dT%H%M%SZ)-$$.out
+  set -o noclobber
+  rc=0
+  "${PSQL[@]}" -1 -f "$FFIL" > "$OUT" 2>&1 || rc=$?
+  chmod 600 "$OUT"
+  if (( rc != 0 )); then
+    print -u2 "psql fejlede (exit $rc); intet er fortrudt. Fejllinjer:"
+    { grep -E 'STEDER_FASE4_[A-Z_]+' "$OUT" | grep -E 'ERROR|FEJL|STEDER_FASE4_[A-Z_]+:' | head -5 >&2; } || true
+    stop "fortrydelsen fejlede; udskriften står i $OUT"
+  fi
+  sidste=$(tail -1 "$OUT")
+  [[ "$sidste" == "STEDER_FASE4_FORTRYDT saet="<-> ]] || stop "slutlinjen er ikke STEDER_FASE4_FORTRYDT (udskrift: $OUT)"
+  print "$sidste"
+  print "FORTRYD_OK: udskrift (privat): $OUT"
+  exit 0
+fi
+[[ "${pf[1]}" == true || "${pf[1]}" == t ]] || stop "den aktuelle bruger er ikke medlem af rollen anon; blokkens anon-kontrol kan ikke køres (generalprøve-tjek)"
+[[ "${pf[2]}" == - ]] || stop "app.steder_fase4_generalproeve er sat i basen/rollen; fjern det før kørslen"
+
+TS=$(date -u +%Y%m%dT%H%M%SZ)-$$
+set -o noclobber
+
+# --- 3. backup (kun med --jeg-mener-det) ------------------------------------------------------------------------------------
+if (( SKRIV )); then
+  if (( TEST )); then
+    BK=$UD/backup-$TS.markoer
+    print "markør i stedet for pg_dump (testtilstand)" > "$BK"
+  else
+    ver=$(pg_dump --version | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+    (( ver >= 17 )) || stop "pg_dump er version $ver; prod kræver en pg_dump >= 17"
+    BK=$UD/daa-prod-$TS-foer-steder-fase4.dump
+    pg_dump -Fc -f "$BK" || stop "backup fejlede"
+  fi
+  chmod 600 "$BK"
+  print "BACKUP_OK: $BK  $(wc -c < "$BK" | tr -d ' ') B  sha256 $(python3 -I -B -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$BK")"
+fi
+
+# --- 4. kørslen: udskriften direkte til en privat fil ---------------------------------------------------------------------
+rc=0
+if (( SKRIV )); then
+  OUT=$UD/koersel-$TS-prod.out
+  "${PSQL[@]}" -1 -f "${F[facit_sql]}" -f "${F[datablok]}" > "$OUT" 2>&1 || rc=$?
+  (( rc == 0 )) && COMMITTET=1
+else
+  OUT=$UD/koersel-$TS-toer.out
+  "${PSQL[@]}" -c BEGIN -f "${F[facit_sql]}" -f "${F[datablok]}" -c ROLLBACK > "$OUT" 2>&1 || rc=$?
+fi
+chmod 600 "$OUT"
+
+# --- 5. beviset -------------------------------------------------------------------------------------------------------------
+if (( rc != 0 )); then
+  if (( SKRIV && rc == 2 )); then
+    print -u2 "STATUS UKENDT — forbindelsen røg; tjek change_set med operation='steder' før noget andet"
+  else
+    print -u2 "psql fejlede (exit $rc); intet er gemt. Fejllinjer:"
+  fi
+  { grep -E 'STEDER_FASE4_[A-Z_]+' "$OUT" | grep -E 'ERROR|FEJL|STEDER_FASE4_[A-Z_]+:' | head -5 >&2; } || true
+  stop "kørslen fejlede; udskriften står i $OUT"
+fi
+n=$(grep -c '^STEDER_FASE4_BEVIS ' "$OUT" || true)
+[[ "$n" == 1 ]] || stop "ventede præcis én bevislinje, fandt $n (udskrift: $OUT)"
+BEVIS=$(grep '^STEDER_FASE4_BEVIS ' "$OUT")
+[[ "$BEVIS" == "STEDER_FASE4_BEVIS tilstand=sammenlign input=$INPUTS plan=$PLANSHA "* ]] \
+  || stop "beviset har ikke tilstand=sammenlign, de godkendte input-shaer og planens sha (udskrift: $OUT)"
+saet=${${BEVIS##* saet=}%% *}
+nk=$(grep -c '^STEDER_FASE4_KVITTERING ' "$OUT" || true)
+[[ "$nk" == "$saet" ]] || stop "$nk kvitteringslinjer, men beviset siger saet=$saet (udskrift: $OUT)"
+if (( SKRIV )); then
+  [[ "$(tail -1 "$OUT")" == "$BEVIS" ]] || stop "bevislinjen er ikke sidst i udskriften (udskrift: $OUT)"
+  print "$BEVIS"
+  print "DEPLOY_OK: steder fase 4 kørt (commit). Udskrift (privat, fortryd.py's input): $OUT"
+else
+  print "$BEVIS"
+  print "TOER_KOERSEL_OK: beviset passer; alt er rullet tilbage. Udskrift (privat): $OUT"
+fi

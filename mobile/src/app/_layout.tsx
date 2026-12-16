@@ -4,7 +4,7 @@ import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { Pressable, View } from 'react-native';
+import { AppState, Pressable, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { TextureOverlay } from '../components/TextureOverlay';
@@ -52,6 +52,15 @@ export default function RootLayout() {
     hydrateAuth(); // genskab logget-ind session fra storage ved boot/reload (ellers "glemmes" login)
     load();
   }, [hydrateMe, hydrateAuth, load]);
+
+  // Tilbage i forgrunden: hent slægtens og linjernes våben igen, så en ændring i redaktionen (fx på web) ses uden at
+  // lukke appen helt (genhentVaaben springer over, hvis det skete for nylig).
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (tilstand) => {
+      if (tilstand === 'active') void useStore.getState().genhentVaaben();
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     if (fontsLoaded) SplashScreen.hideAsync().catch(() => {});

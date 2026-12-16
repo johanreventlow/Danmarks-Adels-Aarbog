@@ -1,6 +1,6 @@
-import { buildModel, EMPTY_GEO, type AppPerson, type Geo, type GeoPoint, type SoegGods } from '@daa/core';
+import { buildModel, EMPTY_GEO, samlKortSteder, type AppPerson, type Geo, type GeoPoint, type SoegGods } from '@daa/core';
 import { buildAux } from '../buildAux';
-import { grupperKortSteder } from '../kort';
+import { kortSteder } from '../kort';
 import { kortSoeg, personensPunkter } from '../kortSoegning';
 
 const person = (id: string, name: string): AppPerson => ({
@@ -24,6 +24,7 @@ const model = {
   }),
   lineage: { byPerson: { '1': ['A'], '2': ['B'] }, list: [], navn: {} },
 };
+const grupperKortSteder = (points: GeoPoint[], _model?: unknown) => kortSteder(samlKortSteder(points), true);
 const steder = grupperKortSteder(geo.points, model);
 const gods = (id: string, navn: string): SoegGods => ({ id, navn, slags: 'gård', ownerCount: 2 });
 const godser = [gods('20', 'Prøvegård'), gods('21', 'Prøveholm')];
@@ -87,4 +88,19 @@ test('samler fødested og ejet gods uden dubletter', () => {
 
 test('returnerer en tom liste for en person uden punkter og ejede godser', () => {
   expect(personensPunkter('3', EMPTY_GEO, aux)).toEqual([]);
+});
+
+test('personfokus bevarer begge faktum-id’er ved forskellige detaljer og samler tomme detaljer', () => {
+  const kirke = { ...foedsel, navn: 'Testrup Kirke' };
+  const kor = { ...kirke, factId: '41', detalje: 'koret' };
+  const kapel = { ...kirke, factId: '42', detalje: 'Gravkapellet' };
+  const uden = { ...kirke, factId: '43', detalje: null };
+  const punkter = [kor, kapel, uden, { ...uden, factId: '44', detalje: '  ' }];
+  const kirkensGeo = { ...EMPTY_GEO, points: punkter, byPerson: { '1': punkter } };
+  expect(personensPunkter('1', kirkensGeo, aux)).toEqual([kor, kapel, uden]);
+
+  const kirkesteder = grupperKortSteder(punkter, model);
+  expect(kortSoeg('Testrup Kirke', model, kirkensGeo, [], kirkesteder, null).steder)
+    .toMatchObject([{ navn: 'Testrup Kirke' }]);
+  expect(kortSoeg('Gravkapellet', model, kirkensGeo, [], kirkesteder, null).steder).toEqual([]);
 });

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { RawPlace } from '@daa/core';
-import { hentKortredaktoerListe, kortStatus, laanendeBoern, type KortGods, type KortSted } from '../kortredaktoer';
+import { hentFaktaDetaljer, hentKortredaktoerListe, hentNavneformer, hentStedRegister, hentStedTyper, kortStatus, laanendeBoern, type KortGods, type KortSted } from '../kortredaktoer';
 import { buildRpcCall, planCall, submitChange, type Change } from '../redaktionWrite';
 import { supabase } from '../../supabase';
 
 vi.mock('../../supabase', () => ({
-  supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } },
+  supabase: { from: vi.fn(), rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } },
 }));
 vi.mock('../mediaUpload', () => ({ performUpload: vi.fn() }));
 
@@ -85,5 +85,70 @@ describe('kortplacering som Change', () => {
       .rejects.toThrow(/Kortplacering kræver redaktør-rettigheder/);
     await expect(submitChange(ch({ art: 'placerGods', estateId: '4', lat: 1, lon: 1, sikkerhed: 'sikker' }), { dryRun: true }))
       .rejects.toThrow(/Kortplacering kræver redaktør-rettigheder/);
+  });
+});
+
+describe('hentStedRegister', () => {
+  it('henter begge sider i id-rækkefølge og mapper id’er til strenge', async () => {
+    const raekke = { navn: 'Testby', type: 'by', parent_id: null, lat: null, lon: null, wikidata_qid: null };
+    const range = vi.fn()
+      .mockResolvedValueOnce({ data: Array.from({ length: 1000 }, (_, i) => ({ ...raekke, id: i + 1 })), error: null })
+      .mockResolvedValueOnce({ data: [1001, 1002, 1003].map((id) => ({ ...raekke, id, parent_id: 1 })), error: null });
+    const order = vi.fn().mockReturnValue({ range });
+    const select = vi.fn().mockReturnValue({ order });
+    vi.mocked(supabase.from).mockReturnValue({ select } as never);
+
+    const register = await hentStedRegister();
+
+    expect(supabase.from).toHaveBeenCalledWith('place');
+    expect(select).toHaveBeenCalledWith('id,navn,type,parent_id,lat,lon,wikidata_qid');
+    expect(order).toHaveBeenCalledWith('id');
+    expect(range.mock.calls).toEqual([[0, 999], [1000, 1999]]);
+    expect(register).toHaveLength(1003);
+    expect(register[0]).toEqual({ ...raekke, id: '1' });
+    expect(register[1002]).toEqual({ ...raekke, id: '1003', parent_id: '1' });
+  });
+});
+
+describe('hentNavneformer', () => {
+  it('læser navneformer med numerisk sted-id og returnerer streng-id', async () => {
+    const form = { id: 8, navneform: 'Testrup Kirke', detalje: 'kor', oprindelse: 'import', opslag: false, antal_fakta: 2, detalje_redaktion: true };
+    vi.mocked(supabase.rpc).mockResolvedValue({ data: [form], error: null } as never);
+    await expect(hentNavneformer('5')).resolves.toEqual([{ ...form, id: '8' }]);
+    expect(supabase.rpc).toHaveBeenCalledWith('red_sted_navneformer', { p_place_id: 5 });
+  });
+});
+
+describe('hentStedTyper', () => {
+  it('læser stedtyper i etiket-rækkefølge', async () => {
+    const data = [{ code: 'by', label: 'By' }];
+    const order = vi.fn().mockResolvedValue({ data, error: null });
+    const eq = vi.fn().mockReturnValue({ order });
+    const select = vi.fn().mockReturnValue({ eq });
+    vi.mocked(supabase.from).mockReturnValue({ select } as never);
+
+    await expect(hentStedTyper()).resolves.toEqual(data);
+    expect(supabase.from).toHaveBeenCalledWith('vocab');
+    expect(select).toHaveBeenCalledWith('code,label');
+    expect(eq).toHaveBeenCalledWith('scheme', 'place_type');
+    expect(order).toHaveBeenCalledWith('label');
+  });
+});
+
+describe('hentFaktaDetaljer', () => {
+  it('medtager kun de fakta, der har en detalje', async () => {
+    const vaelgId = vi.fn().mockResolvedValue({ data: [{ fact_id: 11, detalje: 'kor' }], error: null });
+    const select = vi.fn().mockReturnValue({ in: vaelgId });
+    vi.mocked(supabase.from).mockReturnValue({ select } as never);
+
+    await expect(hentFaktaDetaljer(['11', '12'])).resolves.toEqual(new Map([['11', 'kor']]));
+    expect(supabase.from).toHaveBeenCalledWith('fact_steddetalje');
+    expect(select).toHaveBeenCalledWith('fact_id,detalje');
+    expect(vaelgId).toHaveBeenCalledWith('fact_id', ['11', '12']);
+  });
+
+  it('returnerer et tomt opslag uden forespørgsel ved tomt udvalg', async () => {
+    await expect(hentFaktaDetaljer([])).resolves.toEqual(new Map());
+    expect(supabase.from).not.toHaveBeenCalled();
   });
 });

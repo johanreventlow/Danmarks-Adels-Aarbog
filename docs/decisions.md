@@ -2,6 +2,75 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: kirken er stedet — navneformer, detalje pr. faktum og serielle stedændringer (#602 steder fase 3, 2026-12-10)
+
+> Projektejeren 10/12 godkendte 328/328 oprydningsforslag (fase 2) og valgte principperne nedenfor. Design:
+> [steder-navneform](superpowers/specs/2026-12-10-steder-navneform-design.md) (tre Codex-runder).
+
+**Kirken er stedet.** Kirkedele (kor, kapel, krypt, gravhvælving) lægges sammen med kirken, slægtsgravsteder med
+kirkegården. Bogens ordlyd bevares i citatet og som *navneform* på stedet; den del, der præciserer stedet (»koret«,
+»Det Kielmannseckske Gravkapel«), er en *detalje* på navneformen. Huse og palæer får ingen adresse i navnet.
+
+**Invariant 1.** At flytte et faktums `sted_id` — ved sammenlægning eller flytning — er identitetsafklaring af en
+opslagspost, ikke en ny påstand: påstanden og citatet er uændrede. Ændringen står i et ændringssæt og kan fortrydes.
+
+**Datamodel.** Ny tabel `place_navneform` (kun *alternative* former; `place.navn` er det aktuelle navn; flag `opslag`
+for om 7b's S9 må binde på formen) og koblingstabel `fact_stedform` (faktum → den navneform, bogen brugte). Ingen
+kolonne på `fact` (dens bevidste regel om ingen ekstra kolonner). `relativ_henvisning` tilføjes til `place_type`;
+relative ordlyde (»s.st.«) bliver aldrig navneformer.
+
+**Visning.** Detaljen vises ved begivenheden i livsrejsen og på kortet (»Slesvig Domkirke (koret)«); kortpunktet
+hedder kirken. Ikke i faktumlinjen (issue #687, efter oprydningen).
+
+**Ny anon-læsning (begrundelse).** View `fact_steddetalje(fact_id, detalje)` med `security_invoker`, så `fact`'s
+egen RLS afgør synligheden; kun detaljen er læsbar (tabel-SELECT tilbagekaldt, kolonne-grants). Kolonne-grants til anon/authenticated:
+`place_navneform(id, detalje)` og `fact_stedform(fact_id, navneform_id)` — ugennemsigtige id'er, og kun rækker
+for fakta, læseren kan se under `fact`'s egen RLS (politikkerne korrelerer mod `fact`); selve navneformen
+(`navneform`), `place_id`, `oprindelse` og `opslag` er ikke udleveret. Detaljen hentes i bidder à 200
+faktum-id'er som `geoDatoer`. Nødvendig, fordi læseren ellers mister bogens præcisering ved sammenlægningen.
+
+**Tilføjelse 12/12 om detaljen (#602).** En umarkeret detalje står i **formens** ordlyd. Den kan vises ved et
+faktum med anden kildetekst, når flyttewriteren kobler faktummet til en form med en bogdetalje via
+`p_detalje = NULL`. En markeret detalje er redaktørens stedtekst. Den er godkendt til visning ved alle nuværende og
+fremtidige synlige koblinger. Skjulte fakta giver stadig ingen række i `fact_steddetalje`. Redaktøren kan rette
+eller fjerne en eksisterende detalje, og fjernelsen er også markeret.
+
+**Kendte rester ved fortryd.** En ændring frem og tilbage til samme værdi (A→B→A) kan generelt passere
+divergenstjekket. Det gælder også, hvis fortryd vil slette en række, der blev indsat som markeret og siden blev
+rettet frem og tilbage (en INSERT-invers). Det er latent, da ingen writer indsætter
+markerede rækker. Opslaget efter en nyere ændring kan tage længere tid uden indeks på `change_event(tabel,row_pk)`.
+Det kører kun i den sjældne gren, hvor fortryd vil fjerne markeringen (`true` → `false`).
+
+**Sammenlægning** omhænger kun versionerede referencer (`fact.sted_id`, `estate.sted_id`/`godssted_id`,
+`place.parent_id`) og afviser steder med polymorfe henvisninger eller stedmærker; writeren overtager aldrig
+koordinat eller QID. Fortryd afviser at genskabe henvisninger til slettede steder.
+
+**Stedstrukturen skrives serielt.** Alle indgange, der opretter, omdøber, flytter, sammenlægger eller sletter steder
+(inkl. kortets writere, fortryd og 7b's S9), tager `daa-fortryd-slet` → `daa-steder-struktur` (eksklusiv) → række-
+låse. Det erstatter lokale låseordner og lukker dubletter fra samtidige oprettelser. Pris: stedændringer venter på
+hinanden; med én redaktør uden betydning. **Kendt rest:** polymorfe henvisninger skrevet af andre writere samtidig
+med en sammenlægning (som for enhver stedsletning i dag; løses med R37B-6).
+
+**Fase 4** (kørsel af de 328 afgørelser) sker gennem en opløst, hash-bundet plan med stabile nøgler for nye steder,
+låst genkontrol pr. klynge og eksakt kontrol af skrivesættet.
+
+## BESLUTTET: tegn og lag på Slægtens kort — segl pr. sted, tallet er personer + godser (#652, 2026-12-10)
+
+> Projektejeren 10/12: segl (udkast B), boks ved klik (valg A), tallet = personer + godser, mobil i eget issue (#688).
+> Design `docs/superpowers/specs/2026-12-10-kort-spor4-tegn-og-lag-design.md`; web i PR #689.
+
+- Al tælling og samling ligger i `samlKortSteder` (`@daa/core`), så web og mobil tæller ens. Samme person, slags og
+  sted fra to udgaver tæller én gang; en vielse genkendes på parret, ikke på familierækken.
+- Et sted er kun fyldt, når alle dets viste punkter er sikre (invariant 7); klynger er altid fyldte, fordi godser ofte
+  låner sognets punkt, og næsten alle klynger ellers ville blive hule.
+- Linjefiltret viser kun vielser, hvor en af parterne hører til linjen (før: alle vielser).
+- Slukkede chips beholder deres tal: chipsene er også signaturforklaring.
+- Godslisten åbner boksen, når flere godser deler sted; ét gods åbner direkte.
+- Minikort og det forstørrede kort viser intet tal og ingen boks (en vielse ville ellers vise »2« på én persons kort).
+- Seglene ligger i `@daa/map-style/tegn` uden grundkortet, fordi chipsene er i startbundtet; SVG'erne er i dobbelt
+  opløsning og registreres med `pixelRatio: 2`.
+- Udskudte småfund fra reviewene står i #691.
+
 ## BESLUTTET: L1b-planens ni punkter (7b, 2026-12-07)
 
 > Projektejeren 7/12 valgte anbefalingen i alle ni punkter i

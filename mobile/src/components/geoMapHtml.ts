@@ -1,8 +1,9 @@
 // HTML til GeoMap's WebView (ren funktion, ingen RN-import — kan testes i node).
 // Klynge-/marker-logikken er BEVIDST duplikeret fra web (vanilla JS i en statisk HTML-streng
 // kan ikke importere web's TS-modul).
-import { boundsOf } from '@daa/core';
+import { boundsOf, kortStedEgenskaber, KORT_LAG, samlKortSteder, stedsnoegle } from '@daa/core';
 import { daaKortStil, protomapsKilde, TRAE_MOENSTRE, KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
+import { minitegnId, minitegnSvg, SEGL_ARTER, SEGL_VARIANTER, seglId, seglSvg } from '@daa/map-style/tegn';
 import { Colors } from '../theme/tokens';
 import type { GeoPoint } from '../data/types';
 
@@ -15,6 +16,11 @@ export function skalAabnesEksternt(url: string): boolean {
   if (url === KORT_ORIGIN || url.startsWith(KORT_ORIGIN + '/')) return false;
   return /^https?:\/\//i.test(url);
 }
+
+// Som web/GeoMap.tsx: de små tegn står i en række over det samlede segl, ét fast felt pr. lag.
+export const MINITEGN_OFFSET: Record<(typeof KORT_LAG)[number], [number, number]> = {
+  foedsel: [-26, -26], vielse: [-13, -26], doed: [0, -26], begravelse: [13, -26], gods: [26, -26],
+};
 
 export const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
 
@@ -54,6 +60,30 @@ export function traeRegistreringJs(): string {
   });`;
 }
 
+/** Kortets segl og minitegn (som web/kortSeglBilleder.ts): hvert billede indlæses første gang stilen beder om det.
+ *  Egne navne (SEGL, seglIndlaeses), så de ikke støder ind i traeRegistreringJs' const'er i samme scope. */
+export function seglRegistreringJs(): string {
+  const billeder: Record<string, string> = {};
+  for (const art of SEGL_ARTER) {
+    for (const variant of SEGL_VARIANTER) billeder[seglId(art, variant)] = seglSvg(art, variant);
+  }
+  for (const lag of KORT_LAG) billeder[minitegnId(lag)] = minitegnSvg(lag);
+  return `const SEGL = ${indlejr(billeder)};
+  const seglIndlaeses = Object.create(null);
+  map.on('styleimagemissing', ({ id }) => {
+    if (!Object.prototype.hasOwnProperty.call(SEGL, id) || seglIndlaeses[id] || map.hasImage(id)) return;
+    const img = new Image();
+    seglIndlaeses[id] = true;
+    img.onload = () => {
+      delete seglIndlaeses[id];
+      // SVG'erne er tegnet i dobbelt opløsning, derfor pixelRatio 2.
+      if (!map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
+    };
+    img.onerror = () => { delete seglIndlaeses[id]; };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(SEGL[id]);
+  });`;
+}
+
 export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle?: string): string {
   const bounds = boundsOf(points);
   const fitBounds = bounds
@@ -65,6 +95,17 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
   const forklaring = interactive && points.some((p) => p.omtrentlig === true)
     ? `<div id="forklaring">${KORT_FORKLARING}</div>`
     : '';
+  // Ét segl pr. sted (som web). pointJson er stedets første ORIGINALE punkt, så et tryk giver det oprindelige GeoPoint.
+  const foerste = new Map<string, GeoPoint>();
+  for (const p of points) {
+    const k = stedsnoegle(p);
+    if (!foerste.has(k)) foerste.set(k, p);
+  }
+  const features = samlKortSteder(points, {}).steder.map((s) => ({
+    type: 'Feature' as const,
+    geometry: { type: 'Point' as const, coordinates: [s.lon, s.lat] },
+    properties: { ...kortStedEgenskaber(s, false, interactive), pointJson: JSON.stringify(foerste.get(s.noegle)) },
+  }));
   const style = daaKortStil({ kilde: protomapsKilde(noegle), glyphs: KORT_GLYPHS });
   const skrift = [...KORT_SKRIFTER.normal];
   // Pinned nøjagtig samme version som web's npm-installerede maplibre-gl (package.json) +
@@ -78,44 +119,59 @@ ${MAPLIBRE_TAGS}
 .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button{background-color:transparent;width:18px;height:18px}
 #forklaring{position:absolute;left:8px;bottom:6px;z-index:3;pointer-events:none;background:rgba(248,243,230,0.82);color:${Colors.inkSecondary};font-family:Georgia,serif;font-size:11px;line-height:1.4;padding:0 6px}</style>
 </head><body><div id="map"></div>${forklaring}<script>
-  const POINTS = ${indlejr(points)};
+  const FEATURES = ${indlejr(features)};
+  const KORT_LAG = ${indlejr(KORT_LAG)};
+  const MINITEGN_OFFSET = ${indlejr(MINITEGN_OFFSET)};
   const STYLE = ${indlejr(style)};
   const map = new maplibregl.Map({
     container: 'map', style: STYLE, center: [10, 55.5], zoom: 5,
     interactive: ${interactive}, attributionControl:{compact:${mode === 'mini'}},
   });
   ${traeRegistreringJs()}
+  ${seglRegistreringJs()}
   ${interactive ? "map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');" : ''}
   // Kort spor 2: usikre punkter (omtrentlig eller lånt fra et overordnet sted) tegnes hule. Ingen kildelinje for
   // koordinaterne (Wikidata er CC0; projektejeren 4/12). Mobilen har ingen hover; det hule punkt bærer usikkerheden.
   map.on('load', () => {
-    map.addSource('geo-points', {
-      type: 'geojson',
-      data: { type: 'FeatureCollection', features: POINTS.map(p => ({
-        type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
-        properties: { pointJson: JSON.stringify(p), omtrentlig: p.omtrentlig === true },
-      })) },
-      cluster: true, clusterRadius: 50, clusterMaxZoom: 14,
+    map.addSource('kort-steder', {
+      type: 'geojson', data: { type: 'FeatureCollection', features: FEATURES },
+      cluster: ${interactive}, clusterRadius: 50, clusterMaxZoom: 14,
+      clusterProperties: { sum: ['+', ['get', 'antal']] },
     });
-    map.addLayer({ id: 'clusters', type: 'circle', source: 'geo-points', filter: ['has','point_count'],
-      paint: { 'circle-color': '${Colors.bordeaux}', 'circle-opacity': 0.85,
-        'circle-radius': ['step', ['get','point_count'], 14, 5, 18, 20, 24] } });
-    map.addLayer({ id: 'cluster-count', type: 'symbol', source: 'geo-points', filter: ['has','point_count'],
-      layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11, 'text-font': ${indlejr(skrift)} },
-      paint: { 'text-color': '#fff' } });
-    map.addLayer({ id: 'unclustered-point', type: 'circle', source: 'geo-points', filter: ['!',['has','point_count']],
-      paint: { 'circle-color': ['case', ['get','omtrentlig'], 'rgba(0,0,0,0)', '${Colors.bordeaux}'], 'circle-radius': 7,
-        'circle-stroke-width': 2, 'circle-stroke-color': ['case', ['get','omtrentlig'], '${Colors.bordeaux}', '${Colors.surfaceGround}'] } });
-    map.on('click', 'clusters', (e) => {
+    const seglBillede = ['concat', 'segl-', ['get', 'art'], '-', ['get', 'variant']];
+    const erSamlet = ['==', ['get', 'art'], 'samlet'];
+    // Tal kun i det store kort (visTal er false i minikortet): midt i det samlede segl, ellers ved siden af.
+    const talTekst = ['case', ['all', ['get', 'visTal'], ['any', erSamlet, ['>', ['get', 'antal'], 1]]], ['to-string', ['get', 'antal']], ''];
+    const talOffset = ['case', erSamlet, ['literal', [0, 0]], ['literal', [1.5, 0]]];
+    const variant = ['get', 'variant'];
+    const fyldtSamlet = ['all', erSamlet, ['any', ['==', variant, 'fuld'], ['==', variant, 'graa']]];
+    const OVERLAP = { 'icon-allow-overlap': true, 'text-allow-overlap': true, 'icon-ignore-placement': true };
+    ${interactive ? `map.addLayer({ id: 'kort-klynger', type: 'symbol', source: 'kort-steder', filter: ['has', 'point_count'],
+      layout: { 'icon-image': 'segl-samlet-fuld', 'text-field': ['to-string', ['get', 'sum']], 'text-size': 12, 'text-font': ${indlejr(skrift)}, ...OVERLAP },
+      paint: { 'text-color': '#fff' } });` : ''}
+    map.addLayer({ id: 'kort-steder', type: 'symbol', source: 'kort-steder', filter: ['!', ['has', 'point_count']],
+      layout: { 'icon-image': seglBillede, 'text-field': talTekst, 'text-offset': talOffset, 'text-size': 12,
+        'text-font': ${indlejr(skrift)}, ...OVERLAP },
+      paint: { 'text-color': ['case', fyldtSamlet, '#fff', '${Colors.bordeaux}'],
+        'text-halo-color': ['case', fyldtSamlet, 'rgba(0,0,0,0)', 'rgba(248,243,230,0.9)'], 'text-halo-width': 1.5 } });
+    for (const lag of KORT_LAG) {
+      map.addLayer({ id: 'kort-minitegn-' + lag, type: 'symbol', source: 'kort-steder',
+        filter: ['all', erSamlet, ['get', 'l_' + lag]],
+        layout: { 'icon-image': 'minitegn-' + lag, 'icon-offset': MINITEGN_OFFSET[lag], ...OVERLAP } });
+    }
+    ${interactive ? `map.on('click', 'kort-klynger', (e) => {
       const f = e.features[0]; const id = f.properties.cluster_id;
-      map.getSource('geo-points').getClusterExpansionZoom(id).then((zoom) => {
+      map.getSource('kort-steder').getClusterExpansionZoom(id).then((zoom) => {
         map.easeTo({ center: f.geometry.coordinates, zoom });
       });
-    });
-    map.on('click', 'unclustered-point', (e) => {
-      const raw = e.features[0]?.properties?.pointJson;
-      if (raw && window.ReactNativeWebView) window.ReactNativeWebView.postMessage(raw);
-    });
+    });` : ''}
+    // Minitegnene bærer samme egenskaber som seglet under dem, så et tryk på dem åbner samme sted.
+    for (const lag of ['kort-steder', ...KORT_LAG.map((l) => 'kort-minitegn-' + l)]) {
+      map.on('click', lag, (e) => {
+        const raw = e.features[0]?.properties?.pointJson;
+        if (raw && window.ReactNativeWebView) window.ReactNativeWebView.postMessage(raw);
+      });
+    }
     ${fitBounds ? `map.fitBounds(${fitBounds}, { padding: ${mode === 'mini' ? 24 : 60}, maxZoom: ${mode === 'mini' ? MINI_MAX_ZOOM : 15}, duration: 0 });` : ''}
   });
   ${mode === 'mini' ? 'map.scrollZoom.disable(); map.dragPan.disable(); map.dragRotate.disable(); map.doubleClickZoom.disable(); map.touchZoomRotate.disable();' : ''}

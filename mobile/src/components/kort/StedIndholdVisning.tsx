@@ -1,4 +1,4 @@
-import { periodeVisning, type GeoKind } from '@daa/core';
+import { periodeVisning, stedEtiket, type GeoKind } from '@daa/core';
 import { Ionicons } from '@expo/vector-icons';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { afstandTekst, type BegivenhedLinje, type KortEjer, type KortSted, type NaerSted, type StedGruppe, type StedIndhold } from '../../data/kort';
@@ -24,13 +24,21 @@ export function afstandOgRetning({ km, retning }: NaerSted, noejagtighedM: numbe
   return [afstandTekst(km, noejagtighedM), retning].filter(Boolean).join(' ');
 }
 
-export function StedRaekke({ sted, antalPersoner, afstand, onTryk }: {
+function godserTekst(antal: number) {
+  return `${antal} ${antal === 1 ? 'gods' : 'godser'}`;
+}
+
+// Tallene som seglet på kortet: personer og godser, nuller udeladt.
+export function stedTal({ personer, godser }: Pick<KortSted, 'personer' | 'godser'>) {
+  return [personer > 0 && personerTekst(personer), godser > 0 && godserTekst(godser)].filter(Boolean).join(' · ');
+}
+
+export function StedRaekke({ sted, afstand, onTryk }: {
   sted: KortSted;
-  antalPersoner: number;
   afstand?: string;
   onTryk(sted: KortSted): void;
 }) {
-  const detaljer = `${slagsTekst(sted.slags)} · ${personerTekst(antalPersoner)}`;
+  const detaljer = [slagsTekst(sted.slags), stedTal(sted)].filter(Boolean).join(' · ');
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={[sted.navn, detaljer, afstand].filter(Boolean).join(', ')}
       onPress={() => onTryk(sted)} style={[styles.trykmaal, styles.sted]}>
@@ -91,10 +99,12 @@ function stedetsRaekker(indhold: StedIndhold, hoejde: ArkHoejde, andreSteder: Na
   return raekker;
 }
 
-function begivenhedsTekst({ kind, aar, partnere, etiket }: BegivenhedLinje['begivenheder'][number]) {
+export function begivenhedsTekst({ kind, aar, partnere, etiket, sted }: BegivenhedLinje['begivenheder'][number]) {
   const med = partnere?.length ? ` med ${partnere.map(({ navn }) => navn).join(' og ')}` : '';
   const aarTekst = (kind === 'fødsel' || kind === 'død') && aar !== null ? ` ${aar}` : '';
-  return `${BEGIVENHED[kind]}${med}${aarTekst}${etiket ? ` · ${etiket}` : ''}`;
+  // Stedet nævnes kun, når bogen præciserer det (»Testrup Kirke (koret)«); ellers står det allerede i overskriften.
+  const stedTekst = sted.detalje?.trim() ? ` · ${stedEtiket(sted)}` : '';
+  return `${BEGIVENHED[kind]}${med}${aarTekst}${stedTekst}${etiket ? ` · ${etiket}` : ''}`;
 }
 
 export function StedIndholdHoved({ overskrift, onLuk }: { overskrift: string; onLuk(): void }) {
@@ -108,13 +118,12 @@ export function StedIndholdHoved({ overskrift, onLuk }: { overskrift: string; on
   );
 }
 
-export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder, laesIndhold, onPerson, onGods, onSted }: {
+export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder, onPerson, onGods, onSted }: {
   sted: KortSted;
   indhold: StedIndhold;
   hoejde: ArkHoejde;
   afstand?: string;
   andreSteder: NaerSted[];
-  laesIndhold(noegle: string): StedIndhold | null;
   onPerson(id: string): void;
   onGods(id: string): void;
   onSted(sted: KortSted): void;
@@ -187,7 +196,7 @@ export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder
           </Pressable>
         );
       case 'andetSted':
-        return <StedRaekke sted={item.naer.sted} antalPersoner={laesIndhold(item.naer.sted.noegle)?.antalPersoner ?? 0}
+        return <StedRaekke sted={item.naer.sted}
           afstand={afstandTekst(item.naer.km, null)} onTryk={onSted} />;
     }
   }

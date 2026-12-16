@@ -1,5 +1,5 @@
 import type { supabase } from '../../lib/supabase';
-import { hentGeoDatoer, hentGeoEjerskaber } from '../geoDatoer';
+import { hentGeoDatoer, hentGeoDetaljer, hentGeoEjerskaber } from '../geoDatoer';
 
 const dato = {
   date_min: '1710-01-01', date_max: '1710-12-31',
@@ -10,7 +10,7 @@ const ejerperiode = {
   ejerperiode_end_min: null, ejerperiode_end_max: null, ejerperiode_type: null,
 };
 
-function klient(fejl?: 'conclusion' | 'assertion' | 'relation') {
+function klient(fejl?: 'conclusion' | 'assertion' | 'relation' | 'fact_steddetalje') {
   const kald: { tabel: string; kolonner: string; filtre: Record<string, unknown> }[] = [];
   const from = (tabel: string) => {
     const kaldet = { tabel, kolonner: '', filtre: {} as Record<string, unknown> };
@@ -26,6 +26,11 @@ function klient(fejl?: 'conclusion' | 'assertion' | 'relation') {
         if (tabel === 'conclusion') return {
           data: (kaldet.filtre.target_id as string[]).map((id) => ({
             target_id: id, valgt_assertion_id: String(Number(id) + 500), status: 'omstridt',
+          })),
+        };
+        if (tabel === 'fact_steddetalje') return {
+          data: (kaldet.filtre.fact_id as string[]).map((id) => ({
+            fact_id: Number(id), detalje: id === '2' ? '  ' : id === '3' ? null : 'koret',
           })),
         };
         if (tabel === 'assertion') return { data: (kaldet.filtre.id as string[]).map((id) => ({ id, ...dato })) };
@@ -81,4 +86,31 @@ it.each(['conclusion', 'assertion'] as const)('tåler fejl i %s og logger en adv
   const { sb } = klient(tabel);
   expect(await hentGeoDatoer(sb, [1])).toEqual({});
   expect(warn).toHaveBeenCalledTimes(1);
+});
+
+it('henter stedsdetaljer samtidig i bidder à 200 og udelader tomme detaljer', async () => {
+  const { sb, kald } = klient();
+  const ids = Array.from({ length: 450 }, (_, i) => i + 1);
+  const resultat = hentGeoDetaljer(sb, [...ids, '1']);
+  const tekstIds = ids.map(String);
+  expect(kald).toEqual([tekstIds.slice(0, 200), tekstIds.slice(200, 400), tekstIds.slice(400)].map((bid) => ({
+    tabel: 'fact_steddetalje', kolonner: 'fact_id,detalje', filtre: { fact_id: bid },
+  })));
+  const detaljer = await resultat;
+  expect(Object.keys(detaljer)).toHaveLength(448);
+  expect(detaljer).toMatchObject({ '1': 'koret', '450': 'koret' });
+  expect(detaljer['2']).toBeUndefined();
+  expect(detaljer['3']).toBeUndefined();
+});
+
+it('springer detaljeopslaget over uden fakta', async () => {
+  const { sb, kald } = klient();
+  expect(await hentGeoDetaljer(sb, [])).toEqual({});
+  expect(kald).toEqual([]);
+});
+
+it('tåler fejl i stedsdetaljerne og logger en advarsel', async () => {
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  expect(await hentGeoDetaljer(klient('fact_steddetalje').sb, [1])).toEqual({});
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('Stedsdetaljer'), expect.anything());
 });

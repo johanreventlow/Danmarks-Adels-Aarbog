@@ -11,6 +11,10 @@ vi.mock('maplibre-gl', () => {
     off() {}
     addSource() {}
     addLayer() {}
+    getLayer() {
+      return undefined;
+    }
+    setLayoutProperty() {}
     addControl() {}
     removeControl() {}
     addImage() {}
@@ -26,8 +30,14 @@ vi.mock('maplibre-gl', () => {
     isStyleLoaded() {
       return false;
     }
+    project() {
+      return { x: 0, y: 0 };
+    }
     easeTo() {}
     fitBounds() {}
+    queryRenderedFeatures() {
+      return [];
+    }
     remove() {}
     scrollZoom = { disable() {} };
     dragPan = { disable() {} };

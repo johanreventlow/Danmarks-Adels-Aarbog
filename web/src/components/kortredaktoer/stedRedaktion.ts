@@ -1,0 +1,97 @@
+import { distanceKm } from '@daa/core';
+import type { HistPost } from '../../data/historik';
+import type { Navneform, RegisterSted } from '../../data/kortredaktoer';
+import type { StrukturFejl } from '../../data/redaktionWrite';
+import { stedformNorm } from './stedNavneTjek';
+
+function tidIMikrosekunder(tidspunkt?: string): number {
+  // Date.parse håndterer tidszonen, men afkorter brøkdelen efter millisekunder.
+  const rest = tidspunkt?.match(/\.\d{3}(\d{1,3})/)?.[1] ?? '';
+  return Date.parse(tidspunkt ?? '') * 1000 + Number(rest.padEnd(3, '0'));
+}
+
+export function vaelgFortrydPost(foer: HistPost[], efter: HistPost[]): HistPost | null {
+  const foerIds = new Set(foer.map((post) => post.id));
+  const nyesteFoer = Math.max(-Infinity, ...foer.map((post) => tidIMikrosekunder(post.createdAt)));
+  const kandidater = efter.filter((post) => (
+    !foerIds.has(post.id) && post.operation === 'steder' && tidIMikrosekunder(post.createdAt) > nyesteFoer
+  ));
+  return kandidater.length === 1 && kandidater[0].canReverse === true ? kandidater[0] : null;
+}
+
+export function foreslaaDetalje(kildeNavn: string | null, maalNavn: string | null): string {
+  const kilde = kildeNavn?.trim();
+  const maal = maalNavn?.trim();
+  if (!kilde || !maal) return '';
+
+  const start = kilde.indexOf(maal);
+  if (start < 0 || start !== kilde.lastIndexOf(maal)) return '';
+
+  const foer = kilde.slice(0, start);
+  const efter = kilde.slice(start + maal.length);
+  if (foer && !efter && /[\s,]$/.test(foer)) {
+    return foer.replace(/[\s,]+$/, '').replace(/(?:^|[\s,])(?:i|på|paa|ved)$/i, '').replace(/[\s,]+$/, '');
+  }
+  if (efter && !foer && /^[\s,]/.test(efter)) {
+    return efter.replace(/^[\s,]+/, '').replace(/^(?:i|på|paa|ved)(?=[\s,]|$)/i, '').replace(/^[\s,]+/, '');
+  }
+  return '';
+}
+
+export function forventetDetaljeVedFlyt(
+  navneform: string | null, feltDetalje: string | null, maalFormer: Navneform[],
+): string | null {
+  if (!navneform) return null;
+  const norm = stedformNorm(navneform);
+  return maalFormer.find((form) => form.detalje !== null && stedformNorm(form.navneform) === norm)?.detalje ?? feltDetalje;
+}
+
+export function forventetDetaljeVedSammenlaeg(
+  kildeNavn: string | null, feltDetalje: string | null, kildeFormer: Navneform[], maalFormer: Navneform[],
+): string | null {
+  return forventetDetaljeVedFlyt(kildeNavn, feltDetalje, [...maalFormer, ...kildeFormer]);
+}
+
+export function laastFaktumId(fejl: StrukturFejl): string | null {
+  if (fejl.kode !== 'PLACE_7B_LAAST') return null;
+  const faktum = /^fact \{\s*"id"\s*:\s*(\d+)\s*\}(?=\s|$)/.exec(fejl.besked);
+  if (faktum) return faktum[1];
+
+  const stedform = /^fact_stedform (?:\{\s*"fact_id"\s*:\s*(\d+)\s*\}|(\d+))(?=\s|$)/.exec(fejl.besked);
+  return stedform?.[1] ?? stedform?.[2] ?? null;
+}
+
+export function faellesDetalje(factIds: string[], detaljer: Map<string, string>): { ens: boolean; detalje: string | null } {
+  const detalje = detaljer.get(factIds[0]) ?? null;
+  const ens = factIds.every((id) => (detaljer.get(id) ?? null) === detalje);
+  return { ens, detalje: ens ? detalje : null };
+}
+
+function harPunkt(sted: RegisterSted): sted is RegisterSted & { lat: number; lon: number } {
+  return sted.lat !== null && sted.lon !== null;
+}
+
+export function sammenlaegSpaerring(fra: RegisterSted, til: RegisterSted): string | null {
+  if (harPunkt(fra) && !harPunkt(til)) {
+    return `Placér ›${til.navn ?? 'Uden navn'}‹ først; ellers går punktet tabt.`;
+  }
+  if (fra.wikidata_qid && !til.wikidata_qid) {
+    const kilde = fra.navn ?? 'Uden navn';
+    const maal = til.navn ?? 'Uden navn';
+    return `›${kilde}‹ har Wikidata-ID ${fra.wikidata_qid}, som ›${maal}‹ mangler. Byt om, hvis ›${kilde}‹ er det rigtige sted, eller fjern dets ID, hvis det er forkert.`;
+  }
+  if (fra.wikidata_qid && til.wikidata_qid && fra.wikidata_qid !== til.wikidata_qid) {
+    return "De to steder har forskellige Wikidata-ID'er. Afklar, hvilket der er rigtigt.";
+  }
+  return null;
+}
+
+export function afstandKm(a: RegisterSted, b: RegisterSted): number | null {
+  return harPunkt(a) && harPunkt(b) ? distanceKm(a, b) : null;
+}
+
+export function stedEtiket(s: RegisterSted, register: Map<string, RegisterSted>): string {
+  if (!s.navn) return `Uden navn · #${s.id}`;
+  const foraelder = s.parent_id === null ? null : register.get(s.parent_id)?.navn;
+  return [s.navn, s.type, foraelder, `#${s.id}`].filter(Boolean).join(' · ');
+}

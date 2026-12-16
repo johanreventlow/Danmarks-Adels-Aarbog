@@ -1,6 +1,7 @@
+import { kortStedEgenskaber, type KortLag } from '@daa/core';
 import { Colors } from '../../theme/tokens';
 import type { KortSted } from '../../data/kort';
-import { geoMapHtml, KORT_ORIGIN, traeRegistreringJs } from '../geoMapHtml';
+import { geoMapHtml, KORT_FORKLARING, KORT_ORIGIN, seglRegistreringJs, traeRegistreringJs } from '../geoMapHtml';
 import { daaKortHtml } from '../kort/daaKortHtml';
 import { DANMARK_BBOX, KLYNGE_LOFT_ZOOM } from '../kort/daaKortProtokol';
 
@@ -8,12 +9,24 @@ type Feature = { geometry: { type: string; coordinates: number[] }; properties: 
 type Lag = { id: string; type: string; layout?: Record<string, unknown>; paint?: Record<string, unknown> };
 type Kald = (...args: never[]) => unknown;
 
-const gods: KortSted = {
-  noegle: 'a', lat: 55.5, lon: 10.5, navn: 'Prøveborg', slags: 'gods', antal: 3, omtrentlig: 'nogle', daempet: false,
-};
-const sted: KortSted = {
-  noegle: 'b', lat: 55.6, lon: 10.6, navn: 'Prøveby', slags: 'sted', antal: 1, omtrentlig: 'alle', daempet: false,
-};
+// Konsistent sted: egenskaberne kommer fra kernen ligesom i appen.
+function lavSted(
+  noegle: string, lat: number, lon: number, navn: string, lag: KortLag[], antal: number,
+  omtrentlig: KortSted['omtrentlig'], daempet = false,
+): KortSted {
+  const samlet = { noegle, lat, lon, navn, ogsaa: [], lag, antal, omtrentlig, punkter: [] };
+  return {
+    noegle, lat, lon, navn, slags: lag.includes('gods') ? 'gods' : 'sted', antal, personer: antal, godser: 0,
+    daempet, omtrentlig, egenskaber: kortStedEgenskaber(samlet, daempet, true),
+  };
+}
+const gods = lavSted('a', 55.5, 10.5, 'Prøveborg', ['gods', 'foedsel'], 3, 'nogle');
+const sted = lavSted('b', 55.6, 10.6, 'Prøveby', ['vielse'], 1, 'alle');
+const tilBesked = (steder: KortSted[], v: number, ekstra: object = {}) => ({
+  t: 'steder', v, visTal: true, forklaring: false,
+  steder: steder.map(({ egenskaber, lat, lon }) => ({ ...egenskaber, lat, lon })), ...ekstra,
+});
+const egenskaberMed = (s: KortSted) => ({ ...s.egenskaber, lat: s.lat, lon: s.lon });
 const punkt = (noegle: string, coordinates: number[]): Feature => ({
   geometry: { type: 'Point', coordinates }, properties: { noegle },
 });
@@ -23,7 +36,8 @@ const klynge: Feature = {
 
 function koerHtml() {
   const script = daaKortHtml('k').match(/<script>([\s\S]*?)<\/script>/)![1];
-  const handlers: Record<string, Kald> = {};
+  const handlers: Record<string, Kald[]> = {};
+  const forklaring = { style: {} as Record<string, string> };
   const vindueslyttere: Record<string, Kald> = {};
   const dokumentlyttere: Record<string, Kald> = {};
   const stederKilde = {
@@ -31,12 +45,17 @@ function koerHtml() {
     getClusterLeaves: jest.fn().mockResolvedValue([punkt('a', [10.5, 55.5]), punkt('b', [10.6, 55.6])]),
   };
   const daempetKilde = { setData: jest.fn() };
+  const billeder = new Set<string>();
   const placeringKilde = { setData: jest.fn() };
   const map = {
-    on: (evt: string, handler: Kald) => { handlers[evt] = handler; },
+    on: (evt: string, handler: Kald) => { (handlers[evt] ??= []).push(handler); },
+    hasImage: jest.fn((id: string) => billeder.has(id)),
+    addImage: jest.fn((id: string) => { billeder.add(id); }),
+    setLayoutProperty: jest.fn(),
+    getLayer: jest.fn().mockReturnValue({}),
     addSource: jest.fn(),
     addLayer: jest.fn<void, [Lag]>(),
-    getSource: (id: string) => id === 'steder' ? stederKilde : id === 'steder-daempede' ? daempetKilde : placeringKilde,
+    getSource: (id: string) => id === 'kort-steder' ? stederKilde : id === 'kort-graa' ? daempetKilde : placeringKilde,
     isSourceLoaded: jest.fn().mockReturnValue(true),
     getBounds: () => ({ toArray: () => [[8, 54], [15, 58]] }),
     getCenter: jest.fn().mockReturnValue({ lng: 11, lat: 56 }),
@@ -60,17 +79,25 @@ function koerHtml() {
     addEventListener: (evt: string, handler: Kald) => { vindueslyttere[evt] = handler; },
   };
   const dokument = {
+    getElementById: (id: string) => id === 'forklaring' ? forklaring : null,
     addEventListener: (evt: string, handler: Kald) => { dokumentlyttere[evt] = handler; },
   };
-  new Function('maplibregl', 'window', 'document', script)({
+  // Image kalder kun onload, når testen beder om det: kortet må ikke vente på billederne for at melde klar.
+  const indlaest: Billede[] = [];
+  class Billede { onload?: () => void; onerror?: () => void; src = ''; constructor() { indlaest.push(this); } }
+  new Function('maplibregl', 'window', 'document', 'Image', script)({
     Map: opret, MercatorCoordinate: { fromLngLat: ([lon, lat]: number[]) => ({ x: lon / 360, y: lat / 360 }) },
-  }, vindue, dokument);
+  }, vindue, dokument, Billede);
+  const kald = (evt: string, ...args: object[]) => {
+    for (const handler of handlers[evt] ?? []) (handler as (...a: object[]) => unknown)(...args);
+  };
   return {
-    map, opret, postMessage, stederKilde, placeringKilde, daempetKilde,
-    load: () => handlers.load(),
-    flyt: (e: object = {}) => (handlers.moveend as (e: object) => unknown)(e),
-    traek: (e: object) => (handlers.move as ((e: object) => unknown) | undefined)?.(e),
-    tryk: () => (handlers.click as (e: object) => unknown)({ point: { x: 50, y: 80 } }),
+    map, opret, postMessage, stederKilde, placeringKilde, daempetKilde, forklaring, indlaest,
+    load: () => kald('load'),
+    manglerBillede: (id: string) => kald('styleimagemissing', { id }),
+    flyt: (e: object = {}) => kald('moveend', e),
+    traek: (e: object) => kald('move', e),
+    tryk: () => (handlers.click[0] as (e: object) => unknown)({ point: { x: 50, y: 80 } }),
     modtag: (besked: object, platform: 'ios' | 'android' = 'ios') => {
       const lyttere = platform === 'ios' ? vindueslyttere : dokumentlyttere;
       return (lyttere.message as (e: object) => unknown)({ data: JSON.stringify(besked) });
@@ -88,6 +115,7 @@ it('deler MapLibre med SRI, glyph-origin og træregistrering med GeoMap', () => 
   expect(sri).toHaveLength(2);
   for (const tag of sri!) expect(html).toContain(tag);
   expect(html).toContain(traeRegistreringJs());
+  expect(html).toContain(seglRegistreringJs());
   expect(html).toContain(KORT_ORIGIN + '/kortfiler/glyphs-v1/{fontstack}/{range}.pbf');
   expect(html).toContain('api.protomaps.com/tiles/v4.json?key=k');
   expect(daaKortHtml('k</script><script>eksempel')).not.toContain('</script><script>eksempel');
@@ -99,8 +127,9 @@ it('starter i Danmark med tomme steder og kvitterer først efter load', () => {
   expect(h.opret).toHaveBeenCalledWith(expect.objectContaining({ bounds: [8, 54.5, 15.2, 57.8] }));
   expect(h.beskeder()).toEqual([]);
   h.load();
-  expect(h.map.addSource).toHaveBeenCalledWith('steder', expect.objectContaining({
+  expect(h.map.addSource).toHaveBeenCalledWith('kort-steder', expect.objectContaining({
     data: { type: 'FeatureCollection', features: [] }, cluster: true, clusterMaxZoom: 14,
+    clusterProperties: { sum: ['+', ['get', 'antal']] },
   }));
   expect(h.beskeder()[0]).toEqual({ t: 'klar' });
   expect(h.map.fitBounds).not.toHaveBeenCalled();
@@ -109,38 +138,100 @@ it('starter i Danmark med tomme steder og kvitterer først efter load', () => {
 it('erstatter GeoJSON på begge platforme og ignorerer lavere versioner', () => {
   const h = koerHtml();
   h.load();
-  h.modtag({ t: 'steder', v: 1, steder: [gods, sted] });
-  h.modtag({ t: 'steder', v: 3, steder: [] }, 'android');
-  h.modtag({ t: 'steder', v: 2, steder: [gods] });
+  h.modtag(tilBesked([gods, sted], 1));
+  h.modtag(tilBesked([], 3), 'android');
+  h.modtag(tilBesked([gods], 2));
 
   expect(h.stederKilde.setData).toHaveBeenCalledTimes(2);
   expect(h.stederKilde.setData).toHaveBeenNthCalledWith(1, {
     type: 'FeatureCollection', features: [
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [10.5, 55.5] }, properties: expect.objectContaining(gods) },
-      { type: 'Feature', geometry: { type: 'Point', coordinates: [10.6, 55.6] }, properties: expect.objectContaining(sted) },
+      { type: 'Feature', geometry: { type: 'Point', coordinates: [10.5, 55.5] }, properties: egenskaberMed(gods) },
+      { type: 'Feature', geometry: { type: 'Point', coordinates: [10.6, 55.6] }, properties: egenskaberMed(sted) },
     ],
   });
   expect(h.stederKilde.setData).toHaveBeenLastCalledWith({ type: 'FeatureCollection', features: [] });
   expect(h.map.fitBounds).not.toHaveBeenCalled();
 });
 
-it('tegner gods og sted i hver sin farve, kun helt omtrentlige som ring og antal og navn særskilt', () => {
+it('tegner segl, klynger, små tegn og navne som lag på web', () => {
   const h = koerHtml();
   h.load();
+  expect(h.map.addSource).toHaveBeenCalledWith('kort-graa', expect.objectContaining({ cluster: false }));
   const lag = Object.fromEntries(h.map.addLayer.mock.calls.map(([l]) => [l.id, l]));
-  const farve = ['case', ['==', ['get', 'slags'], 'gods'], Colors.bordeaux, Colors.ink];
-  expect(lag.sted.paint?.['circle-color']).toEqual(['case', ['==', ['get', 'omtrentlig'], 'alle'], 'transparent', farve]);
-  expect(lag.sted.paint?.['circle-stroke-color']).toEqual(farve);
-  expect(lag.klynge.paint?.['circle-color']).toBe(Colors.bordeaux);
-  expect(lag.klyngetal.layout?.['text-field']).toBe('{point_count_abbreviated}');
-  expect(lag.stedantal.layout).toMatchObject({ 'text-field': '{antal}', 'text-anchor': 'left', 'text-size': 11 });
-  expect(lag.stednavn).toMatchObject({ type: 'symbol', layout: { 'text-field': '{navn}' } });
+  for (const id of ['kort-steder', 'kort-graa', 'kort-klynger', 'kort-minitegn-foedsel', 'kort-minitegn-gods', 'kort-stednavn', 'kort-stednavn-graa']) {
+    expect(lag[id]).toBeDefined();
+  }
+  expect(lag['steder-daempede']).toBeUndefined();
+  expect(lag['kort-steder'].layout?.['icon-image']).toEqual(['concat', 'segl-', ['get', 'art'], '-', ['get', 'variant']]);
+  expect(lag['kort-klynger'].layout?.['icon-image']).toBe('segl-samlet-fuld');
+  expect(lag['kort-klynger'].layout?.['text-field']).toEqual(['to-string', ['get', 'sum']]);
+  expect(lag['kort-minitegn-foedsel'].layout?.['icon-offset']).toEqual([-26, -26]);
+  expect(lag['kort-minitegn-foedsel']).toMatchObject({ source: 'kort-steder' });
+  expect(JSON.stringify(lag['kort-graa'].paint)).toContain(Colors.inkMuted);
+  expect(JSON.stringify(lag['kort-steder'].paint)).toContain(Colors.bordeaux);
+  expect(lag['kort-stednavn'].layout?.['text-offset']).toEqual(
+    ['case', ['==', ['get', 'art'], 'samlet'], ['literal', [0, -2.6]], ['literal', [0, -1.6]]],
+  );
 
   h.modtag({ t: 'valgt', noegle: 'a' });
-  expect(h.map.setPaintProperty).toHaveBeenCalledWith('sted', 'circle-radius', [
-    'case', ['==', ['get', 'noegle'], 'a'], 9.1, 7,
-  ]);
-  expect(h.map.setFilter).toHaveBeenCalledWith('stednavn', ['==', ['get', 'noegle'], 'a']);
+  const valgt = ['case', ['==', ['get', 'noegle'], 'a'], 1.25, 1];
+  expect(h.map.setLayoutProperty).toHaveBeenCalledWith('kort-steder', 'icon-size', valgt);
+  expect(h.map.setLayoutProperty).toHaveBeenCalledWith('kort-graa', 'icon-size', valgt);
+  expect(h.map.setFilter).toHaveBeenCalledWith('kort-stednavn', ['==', ['get', 'noegle'], 'a']);
+  expect(h.map.setFilter).toHaveBeenCalledWith('kort-stednavn-graa', ['==', ['get', 'noegle'], 'a']);
+});
+
+it('indlæser et segl første gang stilen beder om det og ignorerer ukendte id\'er', () => {
+  const h = koerHtml();
+  h.load();
+  h.manglerBillede('ukendt');
+  expect(h.indlaest).toHaveLength(0);
+  h.manglerBillede('segl-samlet-graa-hul');
+  h.manglerBillede('segl-samlet-graa-hul');
+  expect(h.indlaest).toHaveLength(1);
+  expect(h.indlaest[0].src).toContain('data:image/svg+xml');
+  h.indlaest[0].onload?.();
+  expect(h.map.addImage).toHaveBeenCalledWith('segl-samlet-graa-hul', h.indlaest[0], { pixelRatio: 2 });
+  h.manglerBillede('minitegn-doed');
+  expect(h.indlaest).toHaveLength(2);
+});
+
+it('melder klar ved load, også når billederne aldrig bliver indlæst', () => {
+  const h = koerHtml();
+  h.load();
+  h.manglerBillede('segl-gods-fuld');
+  expect(h.beskeder()[0]).toEqual({ t: 'klar' });
+  expect(h.map.addImage).not.toHaveBeenCalled();
+});
+
+it('lader forklaringen følge arkets højde og skjuler den, når arket dækker hele kortet', () => {
+  const h = koerHtml();
+  h.load();
+  h.modtag(tilBesked([gods], 1, { forklaring: true }));
+  h.modtag({ t: 'padding', bund: 200 });
+  expect(h.forklaring.style.bottom).toBe('206px');
+  expect(h.forklaring.style.display).toBe('block');
+
+  h.modtag({ t: 'padding', bund: 700 });
+  expect(h.forklaring.style.display).toBe('none');
+
+  h.modtag({ t: 'padding', bund: 100 });
+  expect(h.forklaring.style.bottom).toBe('106px');
+  expect(h.forklaring.style.display).toBe('block');
+});
+
+it('viser forklaringen kun når beskeden siger det, og følger visTal i klyngernes tekst', () => {
+  const h = koerHtml();
+  expect(daaKortHtml('k')).toContain(`<div id="forklaring">${KORT_FORKLARING}</div>`);
+  h.load();
+  h.modtag(tilBesked([gods], 1, { forklaring: true }));
+  expect(h.forklaring.style.display).toBe('block');
+  h.modtag(tilBesked([gods], 2));
+  expect(h.forklaring.style.display).toBe('none');
+
+  expect(h.map.setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', ['to-string', ['get', 'sum']]);
+  h.modtag(tilBesked([gods], 3, { visTal: false }));
+  expect(h.map.setLayoutProperty).toHaveBeenLastCalledWith('kort-klynger', 'text-field', '');
 });
 
 it('tegner egen placering i guld og blæk øverst, så den ikke ligner et sted', () => {
@@ -165,6 +256,20 @@ it('rammer et sted i 44 px-feltet omkring fingeren', async () => {
   h.map.queryRenderedFeatures.mockReturnValue([punkt('a', [10.5, 55.5])]);
   await h.tryk();
   expect(h.map.queryRenderedFeatures).toHaveBeenCalledWith([[28, 58], [72, 102]], expect.anything());
+  expect(h.beskeder().at(-1)).toEqual({ t: 'stedTryk', noegle: 'a' });
+});
+
+it('rammer også de små tegn og sender stedets nøgle', async () => {
+  const h = koerHtml();
+  h.load();
+  h.map.queryRenderedFeatures.mockReturnValue([
+    { ...punkt('a', [10.5, 55.5]), layer: { id: 'kort-minitegn-foedsel' } },
+  ]);
+  await h.tryk();
+  const { layers } = h.map.queryRenderedFeatures.mock.calls[0][1] as { layers: string[] };
+  expect(layers).toEqual(expect.arrayContaining([
+    'kort-steder', 'kort-klynger', 'kort-graa', 'kort-minitegn-foedsel', 'kort-minitegn-gods',
+  ]));
   expect(h.beskeder().at(-1)).toEqual({ t: 'stedTryk', noegle: 'a' });
 });
 
@@ -204,7 +309,7 @@ it('ignorerer et klyngesvar fra før et nyt sæt steder', async () => {
   h.map.queryRenderedFeatures.mockReturnValue([klynge]);
   h.stederKilde.getClusterExpansionZoom.mockResolvedValue(16);
   const tryk = h.tryk();
-  h.modtag({ t: 'steder', v: 1, steder: [] });
+  h.modtag(tilBesked([], 1));
   await tryk;
   expect(h.beskeder().some((b) => b.t === 'klyngeTryk')).toBe(false);
   expect(h.map.easeTo).not.toHaveBeenCalled();
@@ -289,47 +394,45 @@ it('opdaterer og rydder egen placering med nøjagtighed som et areal', () => {
   expect(h.placeringKilde.setData).toHaveBeenLastCalledWith({ type: 'FeatureCollection', features: [] });
 });
 
-it('tegner dæmpede steder i en uklynget kilde under klynger og steder', () => {
+it('lægger grå steder i den uklyngede kilde under klynger og steder', () => {
   const h = koerHtml();
   h.load();
-  expect(h.map.addSource).toHaveBeenCalledWith('steder-daempede', {
-    type: 'geojson', data: { type: 'FeatureCollection', features: [] }, cluster: false,
-  });
   const lag = h.map.addLayer.mock.calls.map(([l]) => l);
-  const daempet = lag.findIndex(({ id }) => id === 'sted-daempet');
-  expect(daempet).toBeGreaterThanOrEqual(0);
-  expect(daempet).toBeLessThan(lag.findIndex(({ id }) => id === 'klynge'));
-  expect(daempet).toBeLessThan(lag.findIndex(({ id }) => id === 'sted'));
+  const graa = lag.findIndex(({ id }) => id === 'kort-graa');
+  expect(graa).toBeGreaterThanOrEqual(0);
+  expect(graa).toBeLessThan(lag.findIndex(({ id }) => id === 'kort-klynger'));
+  expect(graa).toBeLessThan(lag.findIndex(({ id }) => id === 'kort-steder'));
   expect(lag.at(-1)?.id).toBe('egen-placering');
-  expect(lag[daempet].paint).toMatchObject({ 'circle-opacity': 0.45, 'circle-stroke-color': Colors.inkMuted });
 
-  h.modtag({ t: 'steder', v: 2, steder: [gods, { ...sted, daempet: true }] });
-  h.modtag({ t: 'steder', v: 1, steder: [] });
+  const graaSted = lavSted('b', 55.6, 10.6, 'Prøveby', ['vielse'], 1, 'alle', true);
+  h.modtag(tilBesked([gods, graaSted], 2));
+  h.modtag(tilBesked([], 1));
   expect(h.stederKilde.setData).toHaveBeenCalledTimes(1);
   expect(h.stederKilde.setData.mock.calls[0][0].features.map((f: Feature) => f.properties.noegle)).toEqual(['a']);
   expect(h.daempetKilde.setData).toHaveBeenCalledTimes(1);
-  expect(h.daempetKilde.setData.mock.calls[0][0].features.map((f: Feature) => f.properties.noegle)).toEqual(['b']);
+  const [graaFeature] = h.daempetKilde.setData.mock.calls[0][0].features;
+  expect(graaFeature.properties).toMatchObject({ noegle: 'b', variant: 'graa-hul' });
 
-  h.modtag({ t: 'steder', v: 3, steder: [gods, sted] });
+  h.modtag(tilBesked([gods, sted], 3));
   expect(h.daempetKilde.setData).toHaveBeenLastCalledWith({ type: 'FeatureCollection', features: [] });
 });
 
-it('et synligt sted vinder trykket over et nærmere dæmpet sted under det', async () => {
+it('et synligt sted vinder trykket over et nærmere gråt sted under det', async () => {
   const h = koerHtml();
   h.load();
   h.map.queryRenderedFeatures.mockImplementation(() => [
-    { ...punkt('daempet', [10.5, 55.5]), layer: { id: 'sted-daempet' } },
-    { ...punkt('synligt', [10.6, 55.6]), layer: { id: 'sted' } },
+    { ...punkt('daempet', [10.5, 55.5]), layer: { id: 'kort-graa' } },
+    { ...punkt('synligt', [10.6, 55.6]), layer: { id: 'kort-steder' } },
   ]);
   await h.tryk();
   expect(h.beskeder().at(-1)).toEqual({ t: 'stedTryk', noegle: 'synligt' });
 });
 
-it('sender almindeligt stedTryk fra laget med dæmpede steder', async () => {
+it('sender almindeligt stedTryk fra laget med grå steder', async () => {
   const h = koerHtml();
   h.load();
   h.map.queryRenderedFeatures.mockImplementation((_felt, { layers }) =>
-    layers.includes('sted-daempet') ? [punkt('b', [10.6, 55.6])] : []);
+    layers.includes('kort-graa') ? [punkt('b', [10.6, 55.6])] : []);
   await h.tryk();
   expect(h.beskeder().at(-1)).toEqual({ t: 'stedTryk', noegle: 'b' });
   expect(h.stederKilde.getClusterExpansionZoom).not.toHaveBeenCalled();

@@ -44,6 +44,30 @@ export const BOERN_UDEN_AEGTESKAB = 'Bogen angiver ikke, hvilket ægteskab børn
 
 const INGEN_UNION = '__none';
 
+// Den anden forælder i barnets fødselsfamilie under `foraelder` (kanonisk), eller null hvis ukendt. Står barnet i
+// flere familier med forskellige andre forældre (udgaverne er uenige om moderen), er den ukendt: ellers afgjorde
+// familiernes rækkefølge, hvem der blev kaldt halvsøskende.
+function andenForaelder(model: Model, barn: string, foraelder: string): string | null {
+  const canon = (id: string) => model.canonicalIdById?.[id] ?? id;
+  const andre = new Set<string>();
+  for (const [k, boern] of Object.entries(model.indexes.childrenByUnion[foraelder] ?? {})) {
+    if (k === INGEN_UNION || !boern.some((b) => canon(b) === barn)) continue;
+    const u = model.indexes.unionById?.[k];
+    if (!u) continue;
+    const raa = canon(u.p1) === foraelder ? u.p2 : u.p1;
+    if (raa) andre.add(canon(raa));
+  }
+  return andre.size === 1 ? [...andre][0] : null;
+}
+
+// Halvsøskende under den fælles forælder `foraelder` (kanoniske id'er): begge børns anden forælder er kendt og
+// forskellig. Flertydig eller ukendt anden forælder → falsk.
+export function erHalvSoeskende(model: Model, a: string, b: string, foraelder: string): boolean {
+  const egen = andenForaelder(model, a, foraelder);
+  const deres = andenForaelder(model, b, foraelder);
+  return egen != null && deres != null && egen !== deres;
+}
+
 export function byggFokusRaekker(model: Model, focusId: string): FokusRaekker | null {
   const f = model.byId[focusId];
   if (!f) return null;
@@ -64,21 +88,6 @@ export function byggFokusRaekker(model: Model, focusId: string): FokusRaekker | 
     manglendeForaelder = model.parentsUnknownByPerson?.[focusId] ? 'Forældrene kendes ikke ifølge bogen' : 'Forældre ikke angivet i bogen';
   }
 
-  // Den anden forælder i barnets fødselsfamilie under `foraelder` (kanonisk), eller null hvis ukendt. Står barnet i
-  // flere familier med forskellige andre forældre (udgaverne er uenige om moderen), er den ukendt: ellers afgjorde
-  // familiernes rækkefølge, hvem der blev kaldt halvsøskende.
-  const andenForaelder = (barn: string, foraelder: string): string | null => {
-    const andre = new Set<string>();
-    for (const [k, boern] of Object.entries(model.indexes.childrenByUnion[foraelder] ?? {})) {
-      if (k === INGEN_UNION || !boern.some((b) => canon(b) === barn)) continue;
-      const u = model.indexes.unionById?.[k];
-      if (!u) continue;
-      const raa = canon(u.p1) === foraelder ? u.p2 : u.p1;
-      if (raa) andre.add(canon(raa));
-    }
-    return andre.size === 1 ? [...andre][0] : null;
-  };
-
   // Søskende: hele flokken under alle viste forældre, hver forælders børn i Aarbogens rækkefølge (samme regel som
   // børnelisten og kolonne-stamtræet; før stod de i indlæsningsrækkefølge, prod 392 2026-11-24).
   const set = new Map<string, ModelPerson>();
@@ -92,9 +101,7 @@ export function byggFokusRaekker(model: Model, focusId: string): FokusRaekker | 
     let halv = false;
     if (s.id !== f.id && faelles.length > 0) {
       const p = faelles[0];
-      const egen = andenForaelder(f.id, p.id);
-      const deres = andenForaelder(s.id, p.id);
-      halv = egen != null && deres != null && egen !== deres;
+      halv = erHalvSoeskende(model, f.id, s.id, p.id);
     }
     const usikker = faelles.map((p) => konf(s.id, p.id)).find(Boolean) ?? '';
     return { person: s, konf: usikker, halv, iFokus: s.id === f.id };

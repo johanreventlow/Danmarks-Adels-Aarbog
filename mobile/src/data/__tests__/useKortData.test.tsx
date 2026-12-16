@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react-native';
-import { buildModel, EMPTY_GEO, type GeoPoint } from '@daa/core';
+import { buildModel, EMPTY_GEO, KORT_LAG, type GeoPoint } from '@daa/core';
 import { useStore } from '../../store/useStore';
 import { buildAux } from '../buildAux';
 import { stedsnoegle } from '../kort';
@@ -99,13 +99,13 @@ test('henter når læsermodellen er klar, og en tom succes giver klar', () => {
   expect(result.current.status).toBe('klar');
 });
 
-test('Personer fra viser kun gods og fjerner personbegivenheder fra stedets indhold', () => {
+test('lag: kun gods viser kun gods og fjerner personbegivenheder fra stedets indhold', () => {
   const punktVedGods = { ...punkt, lat: gods.lat };
   useStore.setState({
     source: 'live', geoLoaded: true, model, aux,
     geo: { ...geoMedGods, points: [...geoMedGods.points, punktVedGods] },
   });
-  const { result } = renderHook(() => useKortData({ filtre: { ...STANDARD_KORTFILTRE, personer: false } }));
+  const { result } = renderHook(() => useKortData({ filtre: { ...STANDARD_KORTFILTRE, lag: ['gods'] } }));
   expect(result.current.steder.map(({ navn }) => navn)).toEqual(['Prøvegård']);
   expect(result.current.indhold(stedsnoegle(punkt))).toBeNull();
   expect(result.current.indhold(stedsnoegle(gods))?.begivenheder).toEqual([]);
@@ -119,7 +119,7 @@ test('fokus viser kun personens steder og anvender derefter filtrene', () => {
     geo: { ...geo, points: [punkt, gods, ejetGods], byEstate: { '20': gods, '21': ejetGods } },
   });
   const { result, rerender } = renderHook(({ besiddelser }: { besiddelser: boolean }) =>
-    useKortData({ fokusPerson: '1', filtre: { ...STANDARD_KORTFILTRE, besiddelser } }),
+    useKortData({ fokusPerson: '1', filtre: { ...STANDARD_KORTFILTRE, lag: besiddelser ? [...KORT_LAG] : ['foedsel'] } }),
   { initialProps: { besiddelser: true } });
   expect(result.current.fokus).toEqual({ personId: '1', navn: 'Liv Prøvesen' });
   expect(result.current.steder.map(({ navn }) => navn)).toEqual(['Prøveby', 'Prøveslot']);
@@ -155,7 +155,7 @@ test('fokus og personens steder forsvinder ved logud', async () => {
 test('et valg ryddes når filtret fjerner stedet og vender ikke tilbage med stedet', () => {
   useStore.setState({ source: 'live', geoLoaded: true, model, aux, geo: geoMedGods });
   const { result, rerender } = renderHook(({ filtreret }: { filtreret: boolean }) => {
-    const { steder } = useKortData({ filtre: { ...STANDARD_KORTFILTRE, personer: !filtreret } });
+    const { steder } = useKortData({ filtre: { ...STANDARD_KORTFILTRE, lag: filtreret ? ['gods'] : [...KORT_LAG] } });
     return { steder, valg: useValgtSted(steder) };
   }, { initialProps: { filtreret: false } });
   act(() => result.current.valg[1](result.current.steder[0].noegle));
@@ -190,4 +190,48 @@ test('personfokus bevarer den daterede dåb når en dublet uden år står først
     fokusPerson: '1', filtre: { ...STANDARD_KORTFILTRE, periode: { fra: 1700, til: 1750 }, visUdenAar: false },
   }));
   expect(result.current.steder).toMatchObject([{ daempet: false }]);
+});
+
+test('lagtal er uændret, når lag ændres, og med fokus er tal slået fra', () => {
+  useStore.setState({ source: 'live', geoLoaded: true, model, aux, geo: geoMedGods });
+  const { result, rerender } = renderHook(({ lag }: { lag: typeof KORT_LAG[number][] }) =>
+    useKortData({ filtre: { ...STANDARD_KORTFILTRE, lag } }), { initialProps: { lag: [...KORT_LAG] } });
+  const foer = result.current.lagtal;
+  expect(foer).toMatchObject({ foedsel: 1, gods: 1 });
+  rerender({ lag: ['gods'] });
+  expect(result.current.lagtal).toEqual(foer);
+  expect(result.current.steder.map(({ navn }) => navn)).toEqual(['Prøvegård']);
+});
+
+test('fokus giver steder uden tal', () => {
+  useStore.setState({ source: 'live', geoLoaded: true, model, aux, geo });
+  const { result } = renderHook(() => useKortData({ fokusPerson: '1' }));
+  expect(result.current.steder[0].egenskaber.visTal).toBe(false);
+  const { result: alle } = renderHook(() => useKortData());
+  expect(alle.current.steder[0].egenskaber.visTal).toBe(true);
+});
+
+test('antalUdenAar tæller én udateret person på to grå steder som 1', () => {
+  const udateret = { ...punkt, year: null };
+  const andetSted = { ...udateret, lat: 56 };
+  useStore.setState({
+    source: 'live', geoLoaded: true, model, aux, geo: { ...geo, points: [udateret, andetSted], byPerson: { '1': [udateret, andetSted] } },
+  });
+  const { result } = renderHook(() => useKortData());
+  expect(result.current.antalUdenAar({ fra: 1700, til: 1750 })).toBe(1);
+});
+
+test('tomMedAlleLag er sand, når perioden alene tømmer kortet, og falsk, når lagene gør det', () => {
+  useStore.setState({ source: 'live', geoLoaded: true, model, aux, geo: geoMedGods });
+  const periode = { fra: 1700, til: 1750 };
+  const { result: perioden } = renderHook(() => useKortData({
+    filtre: { ...STANDARD_KORTFILTRE, periode, visUdenAar: false, lag: ['gods'] },
+  }));
+  // Perioden tømmer kortet (punkterne er uden årstal og skjult), også med alle lag.
+  expect(perioden.current.steder).toEqual([]);
+  expect(perioden.current.tomMedAlleLag).toBe(true);
+
+  const { result: lagene } = renderHook(() => useKortData({ filtre: { ...STANDARD_KORTFILTRE, lag: ['vielse'] } }));
+  expect(lagene.current.steder).toEqual([]);
+  expect(lagene.current.tomMedAlleLag).toBe(false);
 });

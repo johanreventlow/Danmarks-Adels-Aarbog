@@ -223,7 +223,7 @@ jobs:
           set -o pipefail
           # tools/godser-471: godsernes regel-, ark- og flettests (#471), kun stdlib + node, ingen database.
           # tools/kort-wikidata: kort spor 2's Wikidata-matcher, kun stdlib, intet netværk (injiceret SPARQL-lag).
-          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 tools/dato-409 tools/afgoerelsespakke tools/kort-wikidata -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
+          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 tools/dato-409 tools/afgoerelsespakke tools/kort-wikidata tools/steder-fase4 -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
           # Skip-loft (review 37 C7): skips er tavse huller. Loftet er det målte antal (CI 45, lokalt 44; de fleste
           # kommer fra de gitignorerede 1939-artefakter, bl.a. hele test_build_name_completion_manifest_1939_v50.py).
           # Stiger tallet, skal den nye skip enten fjernes eller loftet hæves bevidst her (og i test_ci_python_coverage.py).
@@ -564,8 +564,9 @@ jobs:
           # Trin 6a: views med SELECT t.* låser kolonnelisten ved oprettelsen; en ny kolonne skal give samme view i frisk og migreret base.
           psql -h localhost -U postgres -d reimport_schema_only_5ab -Atq -v ON_ERROR_STOP=1 -f tests/sql/inspect-6a-view-parity.sql > parity-6a-view-schema.txt
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -Atq -v ON_ERROR_STOP=1 -f tests/sql/inspect-6a-view-parity.sql > parity-6a-view-upgraded.txt
-          test "$(wc -l < parity-6a-view-schema.txt)" -eq 20 || { echo "6a viewparitet: forventede 20 views" >&2; exit 1; }
-          test "$(wc -l < parity-6a-view-upgraded.txt)" -eq 20 || { echo "6a viewparitet: forventede 20 views (migreret)" >&2; exit 1; }
+          # 21: steder fase 3 (#602) tilføjede public.fact_steddetalje.
+          test "$(wc -l < parity-6a-view-schema.txt)" -eq 21 || { echo "6a viewparitet: forventede 21 views" >&2; exit 1; }
+          test "$(wc -l < parity-6a-view-upgraded.txt)" -eq 21 || { echo "6a viewparitet: forventede 21 views (migreret)" >&2; exit 1; }
           cmp parity-6a-view-schema.txt parity-6a-view-upgraded.txt
           psql -h localhost -U postgres -d reimport_fresh_153 -v ON_ERROR_STOP=1 -c "ALTER TABLE private.reimport_batch ALTER COLUMN expected_counts DROP NOT NULL"
           psql -h localhost -U postgres -d reimport_fresh_153 -At -f tests/sql/inspect-reimport-writer-catalog.sql > reimport-writer-column-drift-catalog.json
@@ -804,15 +805,27 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      - name: Opgradering fra prods skema (kortredaktøren · #602)
+      - name: Opgradering fra prods skema (steder-kontekst)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 22dfc939 = slaegtens-vaaben, prods SQL efter 7/12 §90 (DB-filerne identiske med main 0be60d7c).
-        # Slægtens våbens upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
-        run: bash tests/sql/test-kortredaktoer-upgrade.sh ci_kortred_upgrade 22dfc939
+        # 7d7e8519 = grenen feat/kortredaktoer-602's merge af main (#667); dens DB-filer er prods SQL efter 7/12 §91 (kortredaktoer-602).
+        # Kortredaktørens upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
+        run: bash tests/sql/test-steder-kontekst-upgrade.sh ci_steder_upgrade 7d7e8519
+      - name: Opgradering fra prods skema (steder-navneform · blok, DDL-fortryd og fuld verify)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # a2ce435c = prods SQL efter 10/12 §92 (steder-kontekst). Enkeltblok, verify og DDL-fortryd bruger fase 3's 7e712234.
+        # Hel genkørsel to gange sammenlignes med nutidens schema og verify.
+        # Personsletningens samtidighed med stedstrukturen dækkes af trinnet »Fuld personsletning · samtidighed« nedenfor.
+        # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
+        run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
+      - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
+        # efter A's commit; ingen 40P01. Basen droppes kun i CI og kun efter succes.
+        run: bash tests/sql/test-steder-struktur-samtidig.sh ci_steder_struktur
       - name: Opgradering fra prods skema (7b L1b · rygrad)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # c7b87be0 er main med prods SQL efter §91 (kortredaktoer-602).
-        run: bash tests/sql/test-import-rygrad-upgrade.sh ci_rygrad_upgrade c7b87be0d518a958131b8ad82225e519564ff755
+        # a5deb404 = main med prods SQL efter 12/12 §95 (steder-navneform-detalje).
+        run: bash tests/sql/test-import-rygrad-upgrade.sh ci_rygrad_upgrade a5deb404bc59b3638d2a95357d6e2b09ad96cd82
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
@@ -820,6 +833,15 @@ jobs:
         # sammenlagt_i, genkørsel uden dobbeltskrivning, KORT_SPOR2_ESTATE_SAET_EFTER_DDL og KORT_SPOR2_DDL_MANGLER;
         # docs/runbooks/2026-12-03-kort-spor2-fortryd.sql: fuld, AFVIST ved henvisning, DIVERGENS, AKTIV_REDAKTOER.
         run: bash tests/sql/test-kort-spor2-datablok.sh ci_kortsp2_datablok
+      - name: Steder fase 4 · datablokken, facit og fortryd
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, STEDER_FASE4_CI_TCP: "1"}
+        # Genererer plan.json og datablok.sql med tools/steder-fase4/generer.py (python3 -I, kun stdlib) af en opdigtet
+        # fixtur (tests/sql/fixtures/steder-fase4/) og kører blokken på en frisk base: skrive-tilstand med efterkontrol,
+        # facit uafhængig af sekvenserne, STEDER_FASE4_TILSTAND, _IKKE_EN_TRANSAKTION, _STANDARD_STRINGS og _AKTOER.
+        # Scenarie P kører prod-skabelonen (tools/steder-fase4/prod.zsh.skabelon) og kræver zsh.
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y zsh
+          bash tests/sql/test-steder-fase4.sh ci_steder_fase4
       - name: Fortryd af datogrænserne (#564 · blok → fortryd = prods katalog og md5 før blokken, og blokken igen)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # 65c97c27 = prods SQL før #564; prøver docs/runbooks/2026-12-02-datograenser-564-fortryd.sql.
@@ -1038,6 +1060,18 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kortredaktoer-slettevagt.sql)
           grep -qx 'OK test-kortredaktoer-slettevagt' <<<"$out"
+      - name: Steder · hvad bruger stedet (red_sted_brug)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-kontekst.sql)
+          grep -qx 'OK test-steder-kontekst' <<<"$out"
+      - name: Steder · navneformer, koblinger og vagter (#602 fase 3)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-navneform.sql)
+          grep -qx 'OK test-steder-navneform' <<<"$out"
+      - name: Steder · redaktørens detalje (#602)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-navneform-detalje.sql)
+          grep -qx 'OK test-steder-navneform-detalje' <<<"$out"
       - name: Henvisnings- og fejlposter (#541)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-henvisningsposter.sql)

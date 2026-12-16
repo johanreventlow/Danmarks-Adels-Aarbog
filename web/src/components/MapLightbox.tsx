@@ -2,18 +2,37 @@
 // Spejler Lightbox.tsx's overlay-chrome (mørk backdrop, backdrop-klik, Escape, ×-luk), men
 // Lightbox er bevidst hårdkodet til <img> og mobile-spejlet, så vi genbruger ikke den — vi
 // gengiver mønsteret her og renderer i stedet GeoMap i explorer-mode (zoom/pan).
-// Ren betragter: intet onPointPress (bruger-afklaring 2026-07-05 — punkter navigerer IKKE fra
+// Ren betragter: ingen onVaelgPerson/onVaelgGods, så et klik på et sted gør intet (bruger-afklaring 2026-07-05 — punkter navigerer IKKE fra
 // det forstørrede kort; al navigation sker fra de rigtige explorer-kort andre steder).
 // Portal til document.body: ExpandableMiniMap kaldes DYBT i indholdstræet, så et fixed-overlay
 // ville ellers arve en ancestor-stacking-context (fx TreeViews zIndex:1) og male BAG header/
 // sidebar. Portalen hejser overlayet til body-niveau, så backdrop dækker hele viewporten.
 import { useEffect, useRef, useState } from 'react';
+import { stedEtiket } from '@daa/core';
 import { createPortal } from 'react-dom';
 import { GeoMap } from './GeoMap';
 import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
 import { knapNulstil } from './Lightbox';
 import { useModalFokus } from './useModalFokus';
+
+function livsrejsensBegivenheder(points: GeoPoint[]): Map<string, string> {
+  const linjer = new Map<string, string>();
+  const begivenheder = points.filter((p) => p.kind !== 'estate');
+  if (!begivenheder.some((p) => p.detalje?.trim())) return linjer;
+
+  for (const p of begivenheder) {
+    const deltagere = p.kind === 'vielse'
+      ? (p.partnere?.length === 2 ? [...p.partnere].sort() : p.unionId)
+      : p.personId;
+    const sted = stedEtiket({ navn: p.navn, detalje: p.detalje?.trim() });
+    const noegle = JSON.stringify([p.kind, p.year, deltagere, sted]);
+    const type = p.kind.charAt(0).toUpperCase() + p.kind.slice(1);
+    const aar = p.year == null ? '' : ` ${p.year}`;
+    linjer.set(noegle, `${type}${aar} · ${sted}`);
+  }
+  return linjer;
+}
 
 export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: () => void }) {
   useEffect(() => {
@@ -24,6 +43,9 @@ export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: 
   // Review 37 W8: dialog-semantik og fokus; Esc håndteres af lytteren ovenfor.
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFokus(dialogRef);
+
+  // Listen vises kun, når mindst én begivenhed har bogens detalje (»X Kirke (koret)«), som kortets punkt ikke viser.
+  const begivenheder = livsrejsensBegivenheder(points);
 
   return createPortal(
     <div
@@ -46,10 +68,22 @@ export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: 
       <div
         data-testid="map-lightbox-content"
         onClick={(e) => e.stopPropagation()}
-        style={{ width: 'min(1100px, 92vw)', height: '82vh', borderRadius: 10, overflow: 'hidden', boxShadow: '0 24px 70px rgba(0,0,0,.55)' }}
+        style={{ width: 'min(1100px, 92vw)', flex: '0 1 82vh', minHeight: 0, borderRadius: 10, overflow: 'hidden', boxShadow: '0 24px 70px rgba(0,0,0,.55)' }}
       >
-        <GeoMap points={points} mode="explorer" height="100%" pynt={{}} />
+        <GeoMap points={points} mode="explorer" height="100%" pynt={{}} visTal={false} />
       </div>
+      {begivenheder.size > 0 && (
+        <ul aria-label="Livsrejsens begivenheder" onClick={(e) => e.stopPropagation()}
+          style={{
+            width: 'min(1100px, 92vw)', boxSizing: 'border-box', maxHeight: '25vh', overflowY: 'auto',
+            flexShrink: 0, margin: '10px 0 0', padding: 0, listStyle: 'none', color: T.inkOnInverse,
+            fontFamily: T.sans, fontSize: 14, lineHeight: '22px',
+          }}>
+          {[...begivenheder].map(([noegle, tekst]) => (
+            <li key={noegle}>{tekst}</li>
+          ))}
+        </ul>
+      )}
       <div onClick={(e) => e.stopPropagation()}
         style={{ marginTop: 12, fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', color: T.inkMutedOnInverse }}>
         Zoom og træk for at udforske
