@@ -254,3 +254,19 @@ bagefter, og ægteskabets læsere (`udskyd_partner`, promotionen, genåbning, re
   øvrige; partnerne beholder alt-eller-intet. Teksten afledes fra recorden ved skriv, aldrig gemt i køen. Kvitteringen
   står i køens `kvittering`; aktiveringen samler sin kvittering og L2-listen derfra. Låseordenen må ikke vende
   `change_set`-låsen mod personlåsene.
+
+## Kernefakta (Task 9)
+
+**B34. Task 9's payload og grænser.**
+- Ingen `person_id`: S5 opretter personen i samme kørsel, så serveren afleder den fra personaens accepterede identitet og
+  kræver `kraev_egen_person` (en `kort_samme`-person eller en fremmed person afvises).
+- Fortolkningen angives med `interpretation_key`, ikke id: hver afgørelse giver en ny række, og accepten sker i samme
+  kørsel. Serveren tager den gældende, accepterede version, som importen selv har accepteret.
+- Ingen bogtekst i payloaden: værdien står som `vaerdi_sha256`; side og etiket kommer fra kildens profil (B28).
+- `har_sted` er en fælles, fail-closed »kun dato«-grammatik i Python og SQL med én delt eksempelliste
+  (`tests/sql/import-kontrol/fact-create-har-sted.json`). Alt andet springes over til S7b. Python springer også
+  datoformer over, som serveren ville afvise (ingen grænse, ugyldig dato), så én værdi ikke vælter batchen.
+- **B34i.** Fakta skrives kun fra den persona, der oprettede personen (S5's `person_from_persona`). Et klyngemedlem
+  afvises (`FACT_CREATE_IKKE_OPRETTELSESPERSONA`). Udvælgeren i Task 11/20 skal springe klyngemedlemmer over
+  (disposition `klynge` med `oprettelsespost` ≠ egen nøgle) og have en pytest for det. Medlemmernes ekstra påstande på
+  samme faktum er en kendt begrænsning.

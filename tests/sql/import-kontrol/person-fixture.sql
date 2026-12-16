@@ -81,7 +81,7 @@ END $$;
 --   n  stamtavle uden accepteret record-placering         s  samme som a (genkørsel)
 --   t  uden koordinat, regel opfyldt, eget slægtskort     u  som a, bruges til mention-drift
 --   x  post i en fremmed import (i den importens egen setup-batch)
-CREATE FUNCTION pg_temp.pf_scenarie(p_nr integer,p_bulk integer DEFAULT 0,p_godkend boolean DEFAULT true) RETURNS jsonb LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.pf_scenarie(p_nr integer,p_bulk integer DEFAULT 0,p_godkend boolean DEFAULT true,p_extra jsonb DEFAULT '[]'::jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE v_import uuid:=pg_temp.rygrad_import('person-'||p_nr); v_fremmed uuid:=pg_temp.rygrad_import('person-'||p_nr||'-fremmed');
   v_pakke text:=pg_temp.rygrad_sha('person-pakke-'||p_nr); v_run uuid:=gen_random_uuid(); v_rend uuid:=gen_random_uuid();
   v_src jsonb; v_m text:=pg_temp.rygrad_sha('person-m-'||p_nr); v_p text:=pg_temp.rygrad_sha('person-p-'||p_nr);
@@ -128,6 +128,8 @@ BEGIN
     '{"key":"s","interps":[["person.birth","f. 1700"],["person.death","† 1760"]],"gate":"ny_person"}',
     '{"key":"t","plac":"ingen","interps":[["person.birth","f. 1700"],["person.death","† 1760"]],"gate":"ny_person","card":"eget"}',
     '{"key":"u","interps":[["person.birth","f. 1700"],["person.death","† 1760"]],"gate":"ny_person"}']::jsonb[]);
+  -- Task 9 (gruppen fakta): ekstra poster (p_extra) lægges efter de faste; de bruger samme gates og kort.
+  v_specs:=v_specs||coalesce(p_extra,'[]'::jsonb);
   FOR v_n IN 1..p_bulk LOOP
     v_specs:=v_specs||jsonb_build_array(jsonb_build_object('key','bulk-'||v_n,
       'interps',jsonb_build_array(jsonb_build_array('person.birth','f. 1700'),jsonb_build_array('person.death','† 1760')),

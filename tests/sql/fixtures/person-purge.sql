@@ -945,6 +945,12 @@ BEGIN
             jsonb_build_object('grundlag','klynge','result_receipt',jsonb_build_object('status','bundet','person_id',v_p)),repeat('a4',32))
     RETURNING id INTO v_ev;
   PERFORM purge_test.fs('S41a','private.reimport_event',jsonb_build_object('id',v_ev));
+  -- 7b L1b Task 9 (B34f): et fact_create-event bærer personen i kolonnen og slettes med den (S41a).
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,canonical_person_id,payload,after_sha256)
+    VALUES (v_nc_parent,'fact-create:PURGE-P','fact_create',v_p,
+            jsonb_build_object('faktatype','navn','result_receipt',jsonb_build_object('status','skrevet','person_id',v_p)),repeat('a5',32))
+    RETURNING id INTO v_ev;
+  PERFORM purge_test.fs('S41a','private.reimport_event',jsonb_build_object('id',v_ev));
   INSERT INTO private.reimport_authorization(operation,manifest_sha256,preview_sha256,database_identity,source_id,
     expected_counts,authorized_elements,principal_id,nonce,expires_at,status,consumed_at,profile_id,profile_sha256)
     VALUES ('name_completion',repeat('b1',32),repeat('a1',32),

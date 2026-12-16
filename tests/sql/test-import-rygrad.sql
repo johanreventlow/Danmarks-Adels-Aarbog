@@ -6,9 +6,9 @@
   \echo 'IMPORT_RYGRAD_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('grundlag','udskudt','accept','person','identitet') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
+SELECT :'gruppe' IN ('grundlag','udskudt','accept','person','identitet','fakta') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
        :'gruppe'='udskudt' AS g_udskudt, :'gruppe'='accept' AS g_accept, :'gruppe'='person' AS g_person,
-       :'gruppe'='identitet' AS g_identitet \gset
+       :'gruppe'='identitet' AS g_identitet, :'gruppe'='fakta' AS g_fakta \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_RYGRAD_TEST_FEJL: ukendt gruppe'
@@ -1839,4 +1839,412 @@ BEGIN
 END $test$;
 ROLLBACK;
 \echo OK identitet
+\endif
+
+-- =====================================================================================================================
+-- Gruppe fakta (Task 9, S7a): fact_create for navn, fødsel og død uden sted. Fixture: fakta-fixture.sql (over person-fixture.sql).
+-- =====================================================================================================================
+\if :g_fakta
+\set fk_grammatik `cat tests/sql/import-kontrol/fact-create-har-sted.json`
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+CREATE TEMP TABLE fk_ctx(navn text PRIMARY KEY,v jsonb NOT NULL) ON COMMIT DROP;
+CREATE TEMP TABLE fk_gram(j jsonb NOT NULL) ON COMMIT DROP;
+INSERT INTO fk_gram VALUES (:'fk_grammatik'::jsonb);
+
+-- Kataloget: writeren er en klient-RPC for authenticated (ikke anon/PUBLIC); hjælperen er lukket; elementnøglen er lukket.
+DO $test$
+BEGIN
+  PERFORM pg_temp.rygrad_tjek('fakta_writer_acl',
+    has_function_privilege('authenticated','public.red_apply_reimport_fact_create(uuid,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('anon','public.red_apply_reimport_fact_create(uuid,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('authenticated','private.fact_create_har_sted(text)','EXECUTE')
+    AND NOT has_function_privilege('anon','private.fact_create_har_sted(text)','EXECUTE')
+    AND (SELECT prosecdef FROM pg_proc WHERE oid='public.red_apply_reimport_fact_create(uuid,text,jsonb)'::regprocedure)
+    AND (SELECT proconfig FROM pg_proc WHERE oid='public.red_apply_reimport_fact_create(uuid,text,jsonb)'::regprocedure)
+        =ARRAY['search_path=pg_catalog, public, private, extensions']);
+  -- Hash-vektoren deles med pytest (test_fact_create.py::VAERDI_VEKTOR): sha256 af den kanoniske JSON af »† 1760 Prøve«.
+  PERFORM pg_temp.rygrad_tjek('vaerdi_hash_vektor',
+    private.reimport_canonical_json_sha256(to_jsonb('† 1760 Prøve'::text))
+      ='81a0329c7462e6fb01ac26f6c61893a82f2f389739cf983702aed54c927d91c6');
+END $test$;
+
+-- B34h: den delte »kun dato«-grammatik. Samme eksempler som pytest (tests/sql/import-kontrol/fact-create-har-sted.json).
+DO $test$
+DECLARE v_fejl text;
+BEGIN
+  SELECT string_agg(e.t,' | ') INTO v_fejl FROM fk_gram g,jsonb_array_elements_text(g.j->'dato_alene') e(t)
+   WHERE private.fact_create_har_sted(e.t);
+  PERFORM pg_temp.rygrad_tjek('har_sted_paritet_dato_alene',v_fejl IS NULL AND (SELECT count(*) FROM fk_gram g,jsonb_array_elements_text(g.j->'dato_alene'))>=20);
+  SELECT string_agg(e.t,' | ') INTO v_fejl FROM fk_gram g,jsonb_array_elements_text(g.j->'har_sted') e(t)
+   WHERE NOT private.fact_create_har_sted(e.t);
+  PERFORM pg_temp.rygrad_tjek('har_sted_paritet_har_sted',v_fejl IS NULL AND (SELECT count(*) FROM fk_gram g,jsonb_array_elements_text(g.j->'har_sted'))>=15);
+  PERFORM pg_temp.rygrad_tjek('har_sted_null_er_sted',private.fact_create_har_sted(NULL));
+END $test$;
+
+-- Positive veje: navn, fødsel og død for en importeret person (S5 har oprettet den), og de skrevne rækker.
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers jsonb; v_pk bigint; v_res jsonb; v_n bigint; v_ev bigint[]; v_plan bigint[]; v_a public.assertion%ROWTYPE;
+  v_k text; v_p uuid;
+BEGIN
+  s:=pg_temp.pf_scenarie(1,0,true,pg_temp.fk_extra()||pg_temp.fk_extra_dato((SELECT j FROM fk_gram))); v_imp:=(s->>'import')::uuid;
+  v_pers:=pg_temp.fk_personer(s,'fk1-s5',ARRAY['fk-a','fk-b','fk-c','fk-d','fk-e','fk-f']
+    ||ARRAY(SELECT 'fk-u'||n FROM generate_series(1,jsonb_array_length((SELECT j->'dato_ugyldig' FROM fk_gram))) n ORDER BY n));
+  -- fk-k: personaen bindes af et menneske til en offentlig person (ingen batch åben): ikke importens egen (B34a).
+  PERFORM set_config('app.creation_import_batch','',true);
+  PERFORM private.decide_source_persona_identity((s#>>'{records,fk-k,persona}')::uuid,-990061,0,'accepted',
+    '{"basis":"web_detail","note":"før importen"}','human');
+  INSERT INTO fk_ctx VALUES ('s',s),('pers',v_pers);
+  v_pk:=(v_pers->>'fk-a')::bigint;
+  v_res:=pg_temp.fk_koer(v_imp,'pos-1',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','navn'),
+    pg_temp.fk_payload(s,'fk-a','fødsel'),pg_temp.fk_payload(s,'fk-a','død')));
+  INSERT INTO fk_ctx VALUES ('res1',v_res);
+  PERFORM pg_temp.rygrad_tjek('fakta_skrevet',v_res#>>'{finalize,status}'='finalized'
+    AND (SELECT count(*) FROM jsonb_array_elements(v_res->'kvitteringer') k WHERE k->>'status'='skrevet')=3
+    AND (SELECT count(*) FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_pk AND faktatype IN ('navn','fødsel','død'))=3);
+  -- navn_giver_visning
+  SELECT a.* INTO v_a FROM public.fact f JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=f.id
+    JOIN public.assertion a ON a.id=c.valgt_assertion_id WHERE f.subjekt_type='person' AND f.subjekt_id=v_pk AND f.faktatype='navn';
+  PERFORM pg_temp.rygrad_tjek('navn_giver_visning',
+    (SELECT visning_navn FROM public.person WHERE id=v_pk)='Testa Prøve'
+    AND v_a.vaerdi_tekst='Testa Prøve' AND v_a.uforanderlig AND v_a.date_raw IS NULL AND v_a.date_min IS NULL
+    AND EXISTS (SELECT 1 FROM public.citation c WHERE c.assertion_id=v_a.id AND c.source_id=-990061 AND c.side='10'
+                  AND c.citat_tekst='Prøveblad 10' AND c.kvalitet='primær')
+    AND (SELECT status FROM public.conclusion WHERE target_type='fact' AND valgt_assertion_id=v_a.id)='afklaret');
+  -- foedsel_dato_felter
+  SELECT a.* INTO v_a FROM public.fact f JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=f.id
+    JOIN public.assertion a ON a.id=c.valgt_assertion_id WHERE f.subjekt_type='person' AND f.subjekt_id=v_pk AND f.faktatype='fødsel';
+  PERFORM pg_temp.rygrad_tjek('foedsel_dato_felter',
+    v_a.date_raw='f. 1700' AND v_a.vaerdi_tekst='f. 1700' AND v_a.date_min='1700-01-01' AND v_a.date_max='1700-12-31'
+    AND v_a.date_qualifier IS NULL AND v_a.date_certainty IS NULL AND v_a.calendar='gregoriansk' AND v_a.uforanderlig
+    AND (SELECT visning_foedt FROM public.person WHERE id=v_pk)='f. 1700');
+  SELECT a.* INTO v_a FROM public.fact f JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=f.id
+    JOIN public.assertion a ON a.id=c.valgt_assertion_id WHERE f.subjekt_type='person' AND f.subjekt_id=v_pk AND f.faktatype='død';
+  PERFORM pg_temp.rygrad_tjek('doed_dato_felter',v_a.date_raw='† 1760' AND v_a.date_min='1760-01-01' AND v_a.date_max='1760-12-31'
+    AND (SELECT visning_doed FROM public.person WHERE id=v_pk)='† 1760');
+  -- Promotionen: én række pr. påstand, regel og version fra payloaden, bundet til fortolkningens gældende version.
+  PERFORM pg_temp.rygrad_tjek('promotion_bundet',
+    (SELECT count(*) FROM private.interpretation_promotion p JOIN public.assertion a ON a.id=p.target_id
+       JOIN public.fact f ON f.id=a.target_id WHERE p.target_type='assertion' AND f.subjekt_id=v_pk)=3
+    AND NOT EXISTS (SELECT 1 FROM private.interpretation_promotion p JOIN public.assertion a ON a.id=p.target_id
+       JOIN public.fact f ON f.id=a.target_id WHERE p.target_type='assertion' AND f.subjekt_id=v_pk
+         AND NOT private.assertion_binding_current(p.id))
+    AND (SELECT array_agg(p.rule_key ORDER BY p.rule_key) FROM private.interpretation_promotion p JOIN public.assertion a ON a.id=p.target_id
+       JOIN public.fact f ON f.id=a.target_id WHERE p.target_type='assertion' AND f.subjekt_id=v_pk)
+       =ARRAY['person-birth-v1','person-death-v1','person-name-v1']);
+  -- Kvitteringen bærer det faktisk brugte id og versionen (B34g), og hændelsen bærer personen (B34f).
+  PERFORM pg_temp.rygrad_tjek('kvittering_id_og_version',
+    EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'kvitteringer') k JOIN private.interpretation i ON i.id=(k->>'interpretation_id')::uuid
+             WHERE i.status='accepted' AND i.version=(k->>'interpretation_version')::integer
+               AND k->>'faktatype'='fødsel' AND k->>'rule_key'='person-birth-v1'));
+  SELECT coalesce(array_agg(e.id ORDER BY e.id),'{}') INTO v_ev FROM private.reimport_event e WHERE e.operation='fact_create' AND e.canonical_person_id=v_pk;
+  SELECT coalesce(array_agg((p.pk->>'id')::bigint ORDER BY (p.pk->>'id')::bigint),'{}') INTO v_plan
+    FROM private.person_purge_plan(v_pk) p WHERE p.sted='S41a' AND p.tabel='private.reimport_event' AND p.handling='slet'
+     AND (p.pk->>'id')::bigint IN (SELECT e.id FROM private.reimport_event e WHERE e.operation='fact_create');
+  PERFORM pg_temp.rygrad_tjek('event_baerer_person_og_purge_finder_den',cardinality(v_ev)=3 AND v_ev=v_plan
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='fact_create' AND canonical_person_id IS NULL));
+  -- L0-fangsten: fact, assertion, citation, conclusion og promotion står på importens skriveliste (slettes-klassen).
+  SELECT count(*) INTO v_n FROM private.creation_import_write w WHERE w.import_id=v_imp AND w.klasse='slettes'
+    AND w.tabel IN ('fact','assertion','citation','conclusion','private.interpretation_promotion')
+    AND w.batch_id=(v_res->>'batch')::uuid AND w.op='INSERT';
+  PERFORM pg_temp.rygrad_tjek('fakta_paa_skrivelisten',v_n=15);
+  -- Tællingen i finalize (operationen er kendt af rammen).
+  PERFORM pg_temp.rygrad_tjek('finalize_taeller_fact_create',
+    (SELECT observed_counts->>'fact_create' FROM private.reimport_batch WHERE id=(v_res->>'batch')::uuid)='3');
+END $test$;
+
+-- Det lukkede nøglesæt (B34b): præcis fjorten nøgler; person_id, interpretation_id, vaerdi_tekst, side og citation_label findes ikke.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM fk_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; p jsonb:=pg_temp.fk_payload(s,'fk-a','navn');
+BEGIN
+  PERFORM pg_temp.rygrad_tjek('payload_noeglesaet_pinnet',
+    ARRAY(SELECT k FROM jsonb_object_keys(p) k ORDER BY k COLLATE "C")=ARRAY['calendar','date_certainty','date_max','date_min',
+      'date_qualifier','date_raw','date_regel','faktatype','interpretation_key','record_key','rule_key','rule_version','source_id','vaerdi_sha256']);
+  PERFORM pg_temp.fk_koer(v_imp,'noegle-ekstra-person_id',jsonb_build_array(p||'{"person_id":1}'),'FACT_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.fk_koer(v_imp,'noegle-ekstra-vaerdi_tekst',jsonb_build_array(p||'{"vaerdi_tekst":"x"}'),'FACT_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.fk_koer(v_imp,'noegle-mangler',jsonb_build_array(p-'calendar'),'FACT_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.fk_koer(v_imp,'noegle-interpretation_id',jsonb_build_array((p-'interpretation_key')||jsonb_build_object('interpretation_id',gen_random_uuid())),
+    'FACT_CREATE_PAYLOAD_UGYLDIG',p_element=>'fact-create:'||gen_random_uuid());
+  PERFORM pg_temp.fk_koer(v_imp,'navn-med-datofelt',jsonb_build_array(p||'{"date_raw":"f. 1700"}'),'FACT_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.fk_koer(v_imp,'dato-uden-regel',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,'{"date_regel":"x"}')),'FACT_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.fk_koer(v_imp,'dato-uden-raa',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,'{"date_raw":null}')),'FACT_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.fk_koer(v_imp,'forkert-element',jsonb_build_array(p),'FACT_CREATE_PAYLOAD_UGYLDIG',
+    p_element=>'fact-create:'||gen_random_uuid());
+  PERFORM pg_temp.fk_koer(v_imp,'ikke-autoriseret',jsonb_build_array(p),'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED',
+    p_aendret=>p||'{"record_key":"andet"}');
+  PERFORM pg_temp.fk_koer(v_imp,'uden-import',jsonb_build_array(p),'FACT_CREATE_IMPORT_KRAEVET',p_uden_import=>true);
+END $test$;
+
+-- Fortolkningen: kun accepteret (kun_accepteret_fortolkning), importens egen version, rigtig regel og værdi (B34a, B34c, B34g).
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM fk_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_f jsonb; v_old uuid; v_ny uuid; v_nk uuid; v_res jsonb; i integer;
+  v_pk bigint:=((SELECT v FROM fk_ctx WHERE navn='pers')->>'fk-f')::bigint;
+BEGIN
+  PERFORM pg_temp.fk_koer(v_imp,'kun-foreslaaet',jsonb_build_array(pg_temp.fk_payload(s,'fk-c','fødsel')),'FACT_CREATE_IKKE_ACCEPTERET');
+  PERFORM pg_temp.rygrad_tjek('kun_accepteret_fortolkning',NOT EXISTS (SELECT 1 FROM public.fact f WHERE f.subjekt_id=((SELECT v FROM fk_ctx WHERE navn='pers')->>'fk-c')::bigint
+    AND f.subjekt_type='person' AND f.faktatype='fødsel'));
+  -- Personaen uden identitet.
+  PERFORM pg_temp.fk_koer(v_imp,'ingen-identitet',jsonb_build_array(pg_temp.fk_payload(s,'fk-h','fødsel')),'FACT_CREATE_IDENTITET_MANGLER');
+  -- Fremmed person (B34a): bundet af et menneske til en offentlig person -> afvist af kraev_egen_person.
+  PERFORM pg_temp.fk_koer(v_imp,'fremmed-person',jsonb_build_array(pg_temp.fk_payload(s,'fk-k','fødsel')),'IMPORT_PERSON_FREMMED');
+  PERFORM pg_temp.rygrad_tjek('fremmed_person_afvist',NOT EXISTS (SELECT 1 FROM public.fact WHERE subjekt_type='person' AND subjekt_id=-990061 AND faktatype='fødsel'));
+  -- Accepteret fortolkning, der ikke står på importens skriveliste.
+  v_f:=pg_temp.fk_fremmed_fortolkning(s,'fk-h','person.birth','f. 1704');
+  PERFORM pg_temp.fk_koer(v_imp,'fortolkning-fremmed',jsonb_build_array(pg_temp.fk_payload(s,'fk-h','fødsel',1,
+    jsonb_build_object('interpretation_key',v_f->>'interpretation_key'))),'FACT_CREATE_FORTOLKNING_FREMMED');
+  -- Ukendt nøgle.
+  PERFORM pg_temp.fk_koer(v_imp,'fortolkning-ukendt',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,
+    jsonb_build_object('interpretation_key',gen_random_uuid()))),'FACT_CREATE_FORTOLKNING_UKENDT');
+  -- Objektformen {"raw":…} kan validatoren ikke sammenligne: egen fejlkode (Python springer den over).
+  PERFORM pg_temp.fk_koer(v_imp,'objektform',jsonb_build_array(pg_temp.fk_payload(s,'fk-d','fødsel')),'FACT_CREATE_VAERDI_FORM');
+  -- Regelnøgle, regelversion, faktatype og prædikat hænger 1:1 sammen (B34c).
+  PERFORM pg_temp.fk_koer(v_imp,'regel-forkert-noegle',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,'{"rule_key":"person-death-v1"}')),'FACT_CREATE_REGEL');
+  PERFORM pg_temp.fk_koer(v_imp,'regel-forkert-version',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,'{"rule_version":2}')),'FACT_CREATE_REGEL');
+  PERFORM pg_temp.fk_koer(v_imp,'regel-faktatype-mod-praedikat',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,
+    jsonb_build_object('faktatype','død','rule_key','person-death-v1','interpretation_key',(pg_temp.fk_interp(s,'fk-a','person.birth')).interpretation_key))),'FACT_CREATE_REGEL');
+  -- Værdien: sha og rå dato.
+  PERFORM pg_temp.fk_koer(v_imp,'vaerdi-sha',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,
+    jsonb_build_object('vaerdi_sha256',repeat('0',64)))),'FACT_CREATE_VAERDI');
+  PERFORM pg_temp.fk_koer(v_imp,'date_raw-afviger',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,'{"date_raw":"f. 1701"}')),'FACT_CREATE_DATO_RAW');
+  -- Stedangivelse (B34h): fødsel og død med sted afvises serverside, selv om manifestet sendte den.
+  PERFORM pg_temp.fk_koer(v_imp,'har_sted-foedsel',jsonb_build_array(pg_temp.fk_payload(s,'fk-b','fødsel')),'FACT_CREATE_HAR_STED');
+  PERFORM pg_temp.fk_koer(v_imp,'har_sted-doed',jsonb_build_array(pg_temp.fk_payload(s,'fk-b','død')),'FACT_CREATE_HAR_STED');
+  PERFORM pg_temp.rygrad_tjek('har_sted_skrev_intet',NOT EXISTS (SELECT 1 FROM public.fact WHERE subjekt_type='person'
+    AND subjekt_id=((SELECT v FROM fk_ctx WHERE navn='pers')->>'fk-b')::bigint));
+  -- Datogrænserne (B28): min <= max, mindst én grænse, kendt kvalifikator, sikkerhed og kalender, gyldig dato.
+  PERFORM pg_temp.fk_koer(v_imp,'dato-min-over-max',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,'{"date_min":"1701-01-01"}')),'FACT_CREATE_DATO_UGYLDIG');
+  PERFORM pg_temp.fk_koer(v_imp,'dato-ingen-graenser',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,'{"date_min":null,"date_max":null}')),'FACT_CREATE_DATO_UGYLDIG');
+  PERFORM pg_temp.fk_koer(v_imp,'dato-ugyldig-dag',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,'{"date_max":"1700-02-31"}')),'FACT_CREATE_DATO_UGYLDIG');
+  PERFORM pg_temp.fk_koer(v_imp,'dato-streng-form',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,'{"date_max":"1700-2-3"}')),'FACT_CREATE_DATO_UGYLDIG');
+  PERFORM pg_temp.fk_koer(v_imp,'dato-kvalifikator',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,'{"date_qualifier":"exact"}')),'FACT_CREATE_DATO_UGYLDIG');
+  PERFORM pg_temp.fk_koer(v_imp,'dato-sikkerhed',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,'{"date_certainty":"certain"}')),'FACT_CREATE_DATO_UGYLDIG');
+  PERFORM pg_temp.fk_koer(v_imp,'dato-kalender',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,'{"calendar":"hebraisk"}')),'FACT_CREATE_DATO_UGYLDIG');
+  -- I1: de former, Python springer over (listen dato_ugyldig), er stadig afvist af serveren (strengt).
+  FOR i IN 1..jsonb_array_length((SELECT j->'dato_ugyldig' FROM fk_gram)) LOOP
+    PERFORM pg_temp.fk_koer(v_imp,'dato-form-'||i,jsonb_build_array(pg_temp.fk_payload(s,'fk-u'||i,'fødsel',1,
+      CASE (SELECT j#>>ARRAY['dato_ugyldig',(i-1)::text] FROM fk_gram)
+        WHEN '31. april 1799' THEN '{"date_min":"1799-04-31","date_max":"1799-04-31"}'::jsonb
+        WHEN '30. febr. 1800' THEN '{"date_min":"1800-02-30","date_max":"1800-02-30"}'::jsonb
+        ELSE '{}'::jsonb END)),'FACT_CREATE_DATO_UGYLDIG');
+  END LOOP;
+  -- M-b: en post, der kun nås via en context-observation (ikke støttende), tæller ikke; undertransaktionen rulles tilbage.
+  BEGIN
+    SET LOCAL session_replication_role=replica;  -- kun i den tilbagerullede undertransaktion: omgår append-only-vagten
+    UPDATE private.interpretation_observation SET evidence_role='context'
+     WHERE interpretation_id=(pg_temp.fk_interp(s,'fk-a','person.birth')).id;
+    PERFORM pg_temp.fk_koer(v_imp,'record-kun-context',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel')),'FACT_CREATE_RECORD_FREMMED');
+    RAISE EXCEPTION 'FK_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'FK_ROLLBACK' THEN RAISE; END IF;
+  END;
+  -- M2: record_key er bundet til fortolkningens post; en anden eksisterende post afvises.
+  PERFORM pg_temp.fk_koer(v_imp,'record-fremmed',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','fødsel',1,
+    jsonb_build_object('record_key',s#>>'{records,fk-b,key}'))),'FACT_CREATE_RECORD_FREMMED');
+  -- B34g: nøglen, ikke id'et. fk-f er kun foreslået (v1); accepten er en ny version med ny id og samme nøgle, og writeren
+  -- tager den gældende version; kvitteringen og promotionen bærer det faktisk brugte id og versionen.
+  PERFORM pg_temp.fk_koer(v_imp,'noegle-foer-accept',jsonb_build_array(pg_temp.fk_payload(s,'fk-f','fødsel')),'FACT_CREATE_IKKE_ACCEPTERET');
+  v_old:=(pg_temp.fk_interp(s,'fk-f','person.birth')).id;
+  v_nk:=(pg_temp.fk_interp(s,'fk-f','person.birth')).interpretation_key;
+  v_ny:=pg_temp.fk_accept(v_imp,'fk-f',v_old);
+  PERFORM pg_temp.rygrad_tjek('accept_giver_ny_id_samme_noegle',v_ny<>v_old
+    AND (SELECT interpretation_key FROM private.interpretation WHERE id=v_ny)=v_nk AND (SELECT version FROM private.interpretation WHERE id=v_ny)=2);
+  v_res:=pg_temp.fk_koer(v_imp,'noegle-efter-accept',jsonb_build_array(pg_temp.fk_payload(s,'fk-f','fødsel')));
+  PERFORM pg_temp.rygrad_tjek('fortolkningsnoegle_ikke_id',(v_res#>>'{kvitteringer,0,interpretation_id}')::uuid=v_ny
+    AND (v_res#>>'{kvitteringer,0,interpretation_version}')::integer=2 AND v_res#>>'{kvitteringer,0,status}'='skrevet'
+    AND EXISTS (SELECT 1 FROM private.interpretation_promotion p WHERE p.interpretation_id=v_ny AND p.target_type='assertion'
+                  AND p.target_id=(v_res#>>'{kvitteringer,0,assertion_id}')::bigint AND p.rule_key='person-birth-v1')
+    AND (SELECT visning_foedt FROM public.person WHERE id=v_pk)='f. 1702');
+END $test$;
+
+-- Højst ét faktum af hver type pr. importeret person: en anden accepteret fødselsfortolkning for samme person er en konflikt.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM fk_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_pk bigint:=((SELECT v FROM fk_ctx WHERE navn='pers')->>'fk-e')::bigint;
+  v_res jsonb;
+BEGIN
+  v_res:=pg_temp.fk_koer(v_imp,'foerste-foedsel',jsonb_build_array(pg_temp.fk_payload(s,'fk-e','fødsel',1)),NULL,NULL,2);
+  PERFORM pg_temp.rygrad_tjek('replay_i_batch',(SELECT count(*) FROM private.reimport_event WHERE batch_id=(v_res->>'batch')::uuid AND operation='fact_create')=1
+    AND (SELECT count(*) FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_pk AND faktatype='fødsel')=1);
+  PERFORM pg_temp.fk_koer(v_imp,'anden-foedsel',jsonb_build_array(pg_temp.fk_payload(s,'fk-e','fødsel',2)),'FACT_CREATE_FAKTUM_FINDES');
+  PERFORM pg_temp.rygrad_tjek('faktum_findes_afviser_andet',(SELECT count(*) FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_pk AND faktatype='fødsel')=1
+    AND (SELECT visning_foedt FROM public.person WHERE id=v_pk)='f. 1700');
+END $test$;
+
+-- genkoersel_genbruger: en ny batch med samme payloads (samme import) genbruger de skrevne rækker uden nye promotions.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM fk_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_res1 jsonb:=(SELECT v FROM fk_ctx WHERE navn='res1'); v_res jsonb;
+  v_pk bigint:=((SELECT v FROM fk_ctx WHERE navn='pers')->>'fk-a')::bigint; v_prom bigint; v_fakta bigint;
+BEGIN
+  SELECT count(*) INTO v_prom FROM private.interpretation_promotion WHERE interpretation_id IN
+    (SELECT i.id FROM private.interpretation i WHERE i.source_persona_id=(s#>>'{records,fk-a,persona}')::uuid);
+  SELECT count(*) INTO v_fakta FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_pk;
+  v_res:=pg_temp.fk_koer(v_imp,'genkoersel-genbruger',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','navn'),
+    pg_temp.fk_payload(s,'fk-a','fødsel'),pg_temp.fk_payload(s,'fk-a','død')));
+  PERFORM pg_temp.rygrad_tjek('genkoersel_genbruger',
+    (SELECT count(*) FROM jsonb_array_elements(v_res->'kvitteringer') k WHERE k->>'status'='genbrugt')=3
+    AND (SELECT count(*) FROM private.interpretation_promotion WHERE interpretation_id IN
+          (SELECT i.id FROM private.interpretation i WHERE i.source_persona_id=(s#>>'{records,fk-a,persona}')::uuid))=v_prom
+    AND (SELECT count(*) FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_pk)=v_fakta
+    AND (v_res#>'{kvitteringer,0}')-'status'=(v_res1#>'{kvitteringer,0}')-'status'
+    AND (v_res#>'{kvitteringer,2}')-'status'=(v_res1#>'{kvitteringer,2}')-'status');
+  -- En genbrugt række, der er ændret bagefter, er drift og genbruges ikke.
+  UPDATE public.assertion SET vaerdi_tekst='Rettet Navn' WHERE id=(v_res#>>'{kvitteringer,0,assertion_id}')::bigint;
+  PERFORM pg_temp.fk_koer(v_imp,'genbrug-drift',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','navn')),'FACT_CREATE_GENBRUG_DRIFT');
+END $test$;
+
+ROLLBACK;
+
+-- genkoersel_skelet_replay (B19): fakta, påstande, citationer, konklusioner og promotions er »slettes«-rækker; accepten, personen og
+-- dispositionerne er skelet. En kørsel rulles tilbage (slettes-rækkerne forsvinder), og et nyt kald skriver præcis det samme anew;
+-- promotionrækken er en slettes-række (creation_import_tabelklasse), så der er netop ÉN promotion pr. fortolkning bagefter
+-- (ingen anden række, ingen forældreløs).
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers jsonb; v_pk bigint; v_res jsonb; v_disp bigint; v_ik uuid;
+BEGIN
+  s:=pg_temp.pf_scenarie(3,0,true,pg_temp.fk_extra()); v_imp:=(s->>'import')::uuid;
+  v_pers:=pg_temp.fk_personer(s,'fk3-s5',ARRAY['fk-a']); v_pk:=(v_pers->>'fk-a')::bigint;
+  v_ik:=(pg_temp.fk_interp(s,'fk-a','person.birth')).interpretation_key;
+  SELECT count(*) INTO v_disp FROM private.creation_import_disposition WHERE import_id=v_imp;
+  BEGIN
+    PERFORM pg_temp.fk_koer(v_imp,'skelet-1',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','navn'),pg_temp.fk_payload(s,'fk-a','fødsel')));
+    IF NOT EXISTS (SELECT 1 FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_pk AND faktatype='fødsel') THEN
+      RAISE EXCEPTION 'TEST_FAILED: genkoersel_skelet_replay (første kørsel skrev ikke)';
+    END IF;
+    RAISE EXCEPTION 'FK_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'FK_ROLLBACK' THEN RAISE; END IF;
+  END;
+  PERFORM pg_temp.rygrad_tjek('genkoersel_skelet_replay_slettes_vaek',
+    NOT EXISTS (SELECT 1 FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_pk)
+    AND NOT EXISTS (SELECT 1 FROM private.interpretation_promotion p JOIN private.interpretation i ON i.id=p.interpretation_id
+                     WHERE i.interpretation_key=v_ik)
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='fact_create' AND canonical_person_id=v_pk)
+    AND EXISTS (SELECT 1 FROM public.person WHERE id=v_pk)
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp)=v_disp
+    AND (SELECT status FROM private.interpretation_current WHERE interpretation_key=v_ik)='accepted');
+  v_res:=pg_temp.fk_koer(v_imp,'skelet-2',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','navn'),pg_temp.fk_payload(s,'fk-a','fødsel')));
+  PERFORM pg_temp.rygrad_tjek('genkoersel_skelet_replay',v_res#>>'{finalize,status}'='finalized'
+    AND v_res#>>'{kvitteringer,0,status}'='skrevet' AND v_res#>>'{kvitteringer,1,status}'='skrevet'
+    AND (SELECT count(*) FROM private.interpretation_promotion p JOIN private.interpretation i ON i.id=p.interpretation_id
+          WHERE i.interpretation_key=v_ik)=1
+    AND (SELECT count(*) FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_pk)=2
+    AND (SELECT visning_foedt FROM public.person WHERE id=v_pk)='f. 1700');
+  -- cache_invalid: en trigger, der ødelægger visningen, giver FACT_CREATE_CACHE_INVALID, og alt ruller tilbage.
+  CREATE FUNCTION pg_temp.fk_oedelaeg() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN NEW.visning_doed:='forkert'; RETURN NEW; END $f$;
+  BEGIN
+    CREATE TRIGGER fk_oedelaeg_trg BEFORE UPDATE ON public.person FOR EACH ROW EXECUTE FUNCTION pg_temp.fk_oedelaeg();
+    PERFORM pg_temp.fk_koer(v_imp,'cache-invalid',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','død')),'FACT_CREATE_CACHE_INVALID');
+    RAISE EXCEPTION 'FK_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'FK_ROLLBACK' THEN RAISE; END IF;
+  END;
+  PERFORM pg_temp.rygrad_tjek('cache_invalid_rulles_tilbage',NOT EXISTS (SELECT 1 FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_pk AND faktatype='død')
+    AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='fk_oedelaeg_trg'));
+END $test$;
+ROLLBACK;
+
+-- godkendelse_mangler: uden godkendelse for kørslen kan writeren ikke bruges.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb;
+BEGIN
+  s:=pg_temp.pf_scenarie(4,0,false,pg_temp.fk_extra());
+  PERFORM pg_temp.fk_koer((s->>'import')::uuid,'uden-godkendelse',jsonb_build_array(pg_temp.fk_payload(s,'fk-a','navn')),'FACT_CREATE_GODKENDELSE_MANGLER');
+END $test$;
+ROLLBACK;
+
+-- fakta_kraever_read_committed: som de øvrige importwritere.
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+BEGIN
+  PERFORM pg_temp.fk_koer(pg_temp.rygrad_import('fakta-rr'),'fakta_kraever_read_committed',jsonb_build_array(
+    jsonb_build_object('source_id',-990061,'record_key','x','faktatype','navn','interpretation_key',gen_random_uuid(),'rule_key','person-name-v1',
+      'rule_version',1,'date_raw',null,'date_min',null,'date_max',null,'date_qualifier',null,'date_certainty',null,'calendar',null,
+      'date_regel',null,'vaerdi_sha256',repeat('a',64))),'FACT_CREATE_ISOLATION',p_element=>'fact-create:x');
+END $test$;
+ROLLBACK;
+
+-- B34i + M6: fakta skrives kun fra oprettelsespersonaen. Et klyngemedlem (import_regel), en kort_samme-bundet persona og en
+-- fremmed staged person får ikke fact_create. (To klyngepersonaer: oprettelsesposten k får faktum, medlemmet m1 afvises serverside.)
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/identitet-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_s5 jsonb; v_pk bigint; v_res jsonb; v_pz bigint:=-990062900;
+BEGIN
+  s:=pg_temp.idf_scenarie(5); v_imp:=(s->>'import')::uuid;
+  v_s5:=pg_temp.pf_koer(v_imp,'fk5-s5',jsonb_build_array(pg_temp.pf_payload(s,'k')));
+  v_pk:=(v_s5#>>'{kvitteringer,0}')::bigint;
+  PERFORM pg_temp.idf_koer(v_imp,'fk5-medlem',jsonb_build_array(pg_temp.idf_payload(s,'m1')));
+  PERFORM pg_temp.idf_koer(v_imp,'fk5-kort',jsonb_build_array(pg_temp.idf_payload(s,'p','kort_samme')));
+  -- Fremmed staged person: skabt uden for importen og bundet af et menneske.
+  PERFORM set_config('app.creation_import_batch','',true);
+  INSERT INTO public.person(id,levende,privat,staged) VALUES (v_pz,false,false,true);
+  PERFORM private.decide_source_persona_identity((s#>>'{records,z,persona}')::uuid,v_pz,0,'accepted',
+    '{"basis":"web_detail","note":"før importen"}','human');
+  PERFORM pg_temp.fk_accept(v_imp,'k',(pg_temp.fk_interp(s,'k','person.birth')).id);
+  PERFORM pg_temp.fk_accept(v_imp,'m1',(pg_temp.fk_interp(s,'m1','person.birth')).id);
+  PERFORM pg_temp.fk_accept(v_imp,'p',(pg_temp.fk_interp(s,'p','person.birth')).id);
+  PERFORM pg_temp.fk_accept(v_imp,'z',(pg_temp.fk_interp(s,'z','person.birth')).id);
+  PERFORM pg_temp.rygrad_tjek('klynge_medlem_er_bundet_til_samme_person',
+    (SELECT canonical_person_id FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,m1,persona}')::uuid)=v_pk);
+  PERFORM pg_temp.fk_koer(v_imp,'medlem-afvist',jsonb_build_array(pg_temp.fk_payload(s,'m1','fødsel')),
+    'FACT_CREATE_IKKE_OPRETTELSESPERSONA');
+  PERFORM pg_temp.rygrad_tjek('klynge_medlem_skrev_intet',NOT EXISTS (SELECT 1 FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_pk));
+  v_res:=pg_temp.fk_koer(v_imp,'oprettelsespost-faar-faktum',jsonb_build_array(pg_temp.fk_payload(s,'k','fødsel')));
+  PERFORM pg_temp.rygrad_tjek('oprettelsespost_faar_faktum',v_res#>>'{kvitteringer,0,status}'='skrevet'
+    AND (SELECT count(*) FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_pk AND faktatype='fødsel')=1);
+  PERFORM pg_temp.fk_koer(v_imp,'medlem-afvist-efter-faktum',jsonb_build_array(pg_temp.fk_payload(s,'m1','fødsel')),
+    'FACT_CREATE_IKKE_OPRETTELSESPERSONA');
+  PERFORM pg_temp.fk_koer(v_imp,'kort-samme-afvist',jsonb_build_array(pg_temp.fk_payload(s,'p','fødsel')),'IMPORT_PERSON_FREMMED');
+  PERFORM pg_temp.fk_koer(v_imp,'fremmed-staged-afvist',jsonb_build_array(pg_temp.fk_payload(s,'z','fødsel')),'IMPORT_PERSON_FREMMED');
+  PERFORM pg_temp.rygrad_tjek('kort_samme_og_fremmed_staged_skrev_intet',NOT EXISTS (SELECT 1 FROM public.fact
+    WHERE subjekt_type='person' AND subjekt_id IN (-990061,v_pz)));
+END $test$;
+ROLLBACK;
+\echo OK fakta
 \endif

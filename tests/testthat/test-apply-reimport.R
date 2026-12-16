@@ -1360,6 +1360,27 @@ test_that("R1 validerer identity_rule-operationen og dens tællinger", {
   expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
 })
 
+test_that("R1 validerer fact_create-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            fact_create = 1L)
+  m$operations <- list(list(element_id = "fact-create:testpost-0001/0",
+    dependency_class = "fact_create", element_key = paste0("fact_create:", sha("f")),
+    source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("fact_create" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "fact_create:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$fact_create <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
 test_that("R1 tillader person_from_persona og identity_rule i samme batch (klyngemedlemmer bindes sammen med oprettelsesposten)", {
   m <- import_manifest()
   m$operationsklasse <- "skelet"

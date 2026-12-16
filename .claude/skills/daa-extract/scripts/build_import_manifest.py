@@ -556,6 +556,106 @@ def byg_person_from_persona(element: dict, afgoerelse: dict | None, profil: dict
     }
 
 
+#: 7b L1b Task 9 (S7a, B34c/B28): faktatype -> (promotionsregel, regelversion); regelnøglen er også fortolkningens prædikat
+#: (person.name, person.birth, person.death). Serveren kræver præcis denne afbildning og den gældende regelversion.
+FACT_CREATE_REGLER = {"navn": ("person-name-v1", 1), "fødsel": ("person-birth-v1", 1), "død": ("person-death-v1", 1)}
+FACT_CREATE_DATOREGEL = "datolaesning-v1"
+
+# B34h: den delte, lukkede »kun dato«-grammatik. Samme udtryk, tegn for tegn, som serverens private.fact_create_har_sted
+# (schema.sql, sektionen 7B L1B). Kun enkelte mellemrum (andet blanktegn => har_sted), ingen \b/\w/\s, kun ASCII-casefold.
+_FC_MARK = r"(?:f\.|fød\.|født|\*|†|d\.|død|døde)"
+_FC_NUM = r"[0-9(][0-9/.?()–-]*"
+_FC_MAANED = (r"(?:jan(?:uar)?|feb(?:r(?:uar)?)?|mar(?:ts)?|apr(?:il)?|maj|jun(?:i)?|jul(?:i)?|aug(?:ust)?"
+              r"|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?")
+_FC_KVAL = r"(?:ca\.|omkr\.|før|efter|mellem|og)"
+_FC_TOKEN = rf"(?:{_FC_NUM}|{_FC_MAANED}|{_FC_KVAL})"
+FACT_CREATE_DATO_ALENE = rf"^(?:{_FC_MARK} ?)?{_FC_TOKEN}(?: {_FC_TOKEN})*$"
+_FC_DATO_RE = re.compile(FACT_CREATE_DATO_ALENE, re.IGNORECASE | re.ASCII)
+
+
+def fact_create_har_sted(tekst: str) -> bool:
+    """True, når fødsels-/dødsværdien ikke er en ren datoangivelse (så mulig stedangivelse): fail-closed, springes over."""
+    return _FC_DATO_RE.fullmatch(tekst) is None
+
+
+def fact_create_dato_udsendbar(info: dict) -> bool:
+    """True, når de afledte datofelter er dem serveren accepterer (I1): mindst én grænse, gyldige ISO-datoer, min <= max og
+    kendt kvalifikator, sikkerhed og kalender. Ellers springer manifestet posten over (tælles som rest) i stedet for at
+    udsende en payload, der vælter hele batchen med FACT_CREATE_DATO_UGYLDIG."""
+    import datetime
+    graenser = []
+    for felt in ("date_min", "date_max"):
+        v = info.get(felt)
+        if v is None:
+            graenser.append(None)
+            continue
+        if not isinstance(v, str) or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", v) is None:
+            return False
+        try:
+            graenser.append(datetime.date.fromisoformat(v))
+        except ValueError:
+            return False
+    if graenser[0] is None and graenser[1] is None:
+        return False
+    if graenser[0] is not None and graenser[1] is not None and graenser[0] > graenser[1]:
+        return False
+    return (info.get("qualifier") in (None, "before", "after", "between", "about", "floruit")
+            and info.get("certainty") in (None, "uncertain") and info.get("calendar") in (None, "gregoriansk", "juliansk"))
+
+
+def byg_fact_create(element: dict, afgoerelse: dict | None, profil: dict) -> dict | None:
+    """Payload til public.red_apply_reimport_fact_create (præcis 14 nøgler, ingen bogtekst, ingen lokale id'er).
+
+    Nøglesæt: source_id, record_key, faktatype, interpretation_key, rule_key, rule_version, date_raw, date_min, date_max,
+    date_qualifier, date_certainty, calendar, date_regel, vaerdi_sha256. Datofelterne kommer fra validate.derive_date_info
+    (regel datolaesning-v1, B28). Fødsel/død med stedangivelse (fact_create_har_sted, B34h) giver None: stedet hører til
+    S7b, og serveren afviser den alligevel (FACT_CREATE_HAR_STED). Datoer uden grænse, med ugyldig ISO-dato eller min > max giver også None
+    (I1, fact_create_dato_udsendbar). Klyngemedlemmer (B34i) udelades af opstrøms udvælgelse: kun oprettelsespersonaen får fact_create. vaerdi_sha256 er sha256 af den kanoniske JSON af
+    fortolkningens værdi som gemt (en streng). Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    """
+    import validate  # sen import: validate henter clause_ledger
+
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, {"record_key", "faktatype", "interpretation_key", "vaerdi"}, "grundlaget")
+    _grundlag_krav(_tekst(g["record_key"]), "record_key er tom")
+    if "record_key" in element["noegle"]:
+        _grundlag_krav(g["record_key"] == element["noegle"]["record_key"], "record_key afviger fra nøglen",
+                       kode="MANIFEST_NOEGLE_UGYLDIG")
+    _grundlag_krav(g["faktatype"] in FACT_CREATE_REGLER, "faktatype er ugyldig")
+    _grundlag_krav(_uuid(g["interpretation_key"]), "interpretation_key er ikke et uuid")
+    _grundlag_krav(isinstance(g["vaerdi"], str) and g["vaerdi"].strip() != "", "vaerdi er tom")
+    regel_noegle, regel_version = FACT_CREATE_REGLER[g["faktatype"]]
+    if g["faktatype"] == "navn":
+        info = {"date_min": None, "date_max": None, "qualifier": None, "certainty": None, "calendar": None}
+        date_raw = None
+        date_regel = None
+    else:
+        if fact_create_har_sted(g["vaerdi"]):
+            return None
+        info = validate.derive_date_info(g["vaerdi"])
+        if not fact_create_dato_udsendbar(info):
+            return None
+        date_raw = g["vaerdi"]
+        date_regel = FACT_CREATE_DATOREGEL
+    return {
+        "source_id": profil["source_id"],
+        "record_key": g["record_key"],
+        "faktatype": g["faktatype"],
+        "interpretation_key": g["interpretation_key"],
+        "rule_key": regel_noegle,
+        "rule_version": regel_version,
+        "date_raw": date_raw,
+        "date_min": info["date_min"],
+        "date_max": info["date_max"],
+        "date_qualifier": info["qualifier"],
+        "date_certainty": info["certainty"],
+        "calendar": info["calendar"],
+        "date_regel": date_regel,
+        "vaerdi_sha256": _sha(g["vaerdi"]),
+    }
+
+
 PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict]] = {
     "source_evidence": byg_source_evidence,
     "person_create": byg_person_create,
