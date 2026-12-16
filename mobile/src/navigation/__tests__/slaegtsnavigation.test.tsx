@@ -7,7 +7,7 @@ import {
 } from '@daa/core';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolve } from 'node:path';
-import { AccessibilityInfo, FlatList, Modal, ScrollView, StyleSheet } from 'react-native';
+import { AccessibilityInfo, FlatList, Modal, ScrollView, StyleSheet, type ViewStyle } from 'react-native';
 import { Line } from 'react-native-svg';
 import { Colors } from '../../theme/tokens';
 import type { Session } from '@supabase/supabase-js';
@@ -767,6 +767,48 @@ test('Familier har en overskrift; Generationer og Slægtled har ingen', async ()
   }
 });
 
+// #718: far og mor er et par. Et langt navn må ikke skubbe den anden ramme ned under; begge rammer er lige brede.
+test('Familier: forældrerammerne står side om side og er lige brede, også ved ét langt og ét kort navn', async () => {
+  const langtNavn = 'Carl Christian Ditlev Frederik Papirsen-Eksempelborg til Prøvegaard';
+  const langtTrae = buildModel({
+    ...morData,
+    persons: morData.persons.map((p) => (p.id === '303' ? { ...p, name: langtNavn } : p)),
+  });
+  useStore.setState({ model: langtTrae, focusId: '101', meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: FAMILIE }));
+
+  const raekke = view.getByTestId('foraelder-raekke');
+  const raekkeStil = StyleSheet.flatten(raekke.props.style);
+  expect(raekkeStil.flexDirection).toBe('row');
+  expect(raekkeStil.flexWrap).toBeUndefined();
+  const rammer = raekke.children as unknown as { props: { style: unknown } }[];
+  expect(rammer).toHaveLength(2);
+  expect(within(raekke).getByText(langtNavn)).toBeOnTheScreen();
+  expect(within(raekke).getByText('Frida Moderen')).toBeOnTheScreen();
+  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle).flex).toBe(1);
+});
+
+test('Familier: én forælder og bogens »ikke angivet« er to lige brede rammer; ingen forældre er én centreret ramme', async () => {
+  useStore.setState({ model: stitrae, focusId: '101', meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: FAMILIE }));
+
+  let raekke = view.getByTestId('foraelder-raekke');
+  let rammer = raekke.children as unknown as { props: { style: unknown } }[];
+  expect(rammer).toHaveLength(2);
+  expect(within(raekke).getByText('Mor ikke angivet i bogen')).toBeOnTheScreen();
+  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle).flex).toBe(1);
+
+  act(() => useStore.getState().setFocus('505'));
+  raekke = view.getByTestId('foraelder-raekke');
+  rammer = raekke.children as unknown as { props: { style: unknown } }[];
+  expect(rammer).toHaveLength(1);
+  expect(within(raekke).getByText('Forældre ikke angivet i bogen')).toBeOnTheScreen();
+  expect(StyleSheet.flatten(rammer[0].props.style as ViewStyle).flex).toBeUndefined();
+  expect(StyleSheet.flatten(raekke.props.style).justifyContent).toBe('center');
+});
+
 test('Åbn profil og Centrér er mindst 44 pt', async () => {
   useStore.setState({ model: morTrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
@@ -920,10 +962,67 @@ test('Fokus viser begge forældre og bedsteforældre på begge sider', async () 
   expect(view.getByText('Far ▲')).toBeOnTheScreen();
   expect(view.getByText('Mor ▲')).toBeOnTheScreen();
   expect(view.getByText('Frida Moderen')).toBeOnTheScreen();
-  expect(view.getByText('Farfar: Ditmer Stiborg')).toBeOnTheScreen();
-  expect(view.getByText('Morfar: Gorm Morfarsen')).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Farfar: Ditmer Stiborg' })).toBeOnTheScreen();
+  expect(view.getByRole('button', { name: 'Morfar: Gorm Morfarsen' })).toBeOnTheScreen();
   fireEvent.press(view.getByText('Frida Moderen'));
   expect(selectDitFokus(useStore.getState())).toBe('606');
+});
+
+// #718: bedsteforældrene står i en kolonne over den forælder, de hører til; rollen står kun i VoiceOver-etiketten.
+test('Familier: bedsteforældre står over deres egen forælder under overskriften Bedsteforældre', async () => {
+  useStore.setState({ model: morTrae, focusId: '101', meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: FAMILIE }));
+
+  expect(view.getByText('Bedsteforældre')).toBeOnTheScreen();
+  expect(view.queryByText('Aner')).toBeNull();
+  const kolonner = view.getByTestId('bedste-raekke').children as unknown as Parameters<typeof within>[0][];
+  expect(kolonner).toHaveLength(2);
+  expect(within(kolonner[0]).getByRole('button', { name: 'Farfar: Ditmer Stiborg' })).toBeOnTheScreen();
+  expect(within(kolonner[0]).getByText('Ditmer Stiborg')).toBeOnTheScreen();
+  expect(within(kolonner[1]).getByRole('button', { name: 'Morfar: Gorm Morfarsen' })).toBeOnTheScreen();
+  expect(view.queryByText(/^Farfar:|^Morfar:/)).toBeNull();
+  for (const kolonne of kolonner) expect(StyleSheet.flatten((kolonne as unknown as { props: { style: ViewStyle } }).props.style).flex).toBe(1);
+});
+
+// Udgaverne kan nævne hver sin anden forælder; så er der tre rammer, og tredjedele er for smalle til navnene.
+test('Familier: tre forældre ombrydes som før, og bedsteforældrene har rollen på', async () => {
+  const treForaeldre = buildModel({
+    ...morData,
+    parentChild: [
+      ...morData.parentChild.filter((pc) => pc.child !== '101'),
+      { child: '101', parent: '303', union: 'u1', udgaveUenig: { sourceIds: ['1'] } },
+      { child: '101', parent: '606', union: 'u1', udgaveUenig: { sourceIds: ['1'] } },
+      { child: '101', parent: '909', union: 'u4', udgaveUenig: { sourceIds: ['2'] } },
+    ],
+  });
+  useStore.setState({ model: treForaeldre, focusId: '101', meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: FAMILIE }));
+
+  const raekke = view.getByTestId('foraelder-raekke');
+  expect(StyleSheet.flatten(raekke.props.style).flexWrap).toBe('wrap');
+  const rammer = raekke.children as unknown as { props: { style: unknown } }[];
+  expect(rammer).toHaveLength(3);
+  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle).flex).toBeUndefined();
+  expect(StyleSheet.flatten(view.getByTestId('bedste-raekke').props.style).flexWrap).toBe('wrap');
+  expect(view.getByText('Farfar: Ditmer Stiborg')).toBeOnTheScreen();
+});
+
+test('Familier: morsiden står tom over bogens »ikke angivet«, og uden bedsteforældre hedder overskriften Aner', async () => {
+  useStore.setState({ model: stitrae, focusId: '101', meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: FAMILIE }));
+
+  const kolonner = view.getByTestId('bedste-raekke').children as unknown as Parameters<typeof within>[0][];
+  expect(kolonner).toHaveLength(2);
+  expect(within(kolonner[0]).getByRole('button', { name: 'Farfar: Ditmer Stiborg' })).toBeOnTheScreen();
+  expect(within(kolonner[1]).queryAllByRole('button')).toHaveLength(0);
+
+  act(() => useStore.getState().setFocus('505'));
+  expect(view.getByText('Aner')).toBeOnTheScreen();
+  expect(view.queryByText('Bedsteforældre')).toBeNull();
+  expect(view.queryByTestId('bedste-raekke')).toBeNull();
 });
 
 test('Fokus siger det, når bogen ikke angiver moderen', async () => {
@@ -1765,7 +1864,10 @@ test('et korttryk flytter fokus, og Slægtskab fra profilen regnes stadig fra mi
   expect(selectDitFokus(useStore.getState())).toBe('303');
   expect(view.queryByRole('button', { name: 'Fra: Alma Prøvesen. Skift' })).toBeNull();
 
-  fireEvent.press(view.getByText('Åbn profil ›'));
+  // Kortet i fokus er selv knappen til profilen (#718).
+  const kort = view.getByHintText('Åbner profilen');
+  expect(within(kort).getByText('Carl Papirsen')).toBeOnTheScreen();
+  fireEvent.press(kort);
   expect(view.getPathname()).toBe('/person/303');
   await act(async () => fireEvent.press(view.getByText('Slægtskab')));
   expect(view.getByRole('link', { name: 'DIG, Alma Prøvesen' })).toBeOnTheScreen();
@@ -2041,14 +2143,14 @@ test('Næste søskende flytter fokus, og pilen findes ikke ved enden', async () 
   useStore.setState({ model: morTrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
   expect(view.getByText('halvsøskende')).toBeOnTheScreen();
-  expect(view.getByText('1 af 2 søskende').props.accessibilityLiveRegion).toBe('polite');
+  expect(view.getByText('1. af 2 søskende').props.accessibilityLiveRegion).toBe('polite');
   expect(view.queryByRole('button', { name: /^Forrige søskende:/ })).toBeNull();
 
   const naeste = view.getByRole('button', { name: 'Næste søskende: Hilda Søstersen' });
   expect(StyleSheet.flatten(naeste.props.style).position).toBe('absolute');
   fireEvent.press(naeste);
   expect(selectDitFokus(useStore.getState())).toBe('808');
-  expect(view.getByText('2 af 2 søskende').props.accessibilityLiveRegion).toBe('polite');
+  expect(view.getByText('2. af 2 søskende').props.accessibilityLiveRegion).toBe('polite');
   expect(view.getAllByText('formodet')[0]).toBeOnTheScreen();
   expect(view.queryByRole('button', { name: /^Næste søskende:/ })).toBeNull();
   fireEvent.press(view.getByRole('button', { name: 'Forrige søskende: Alma Prøvesen' }));
@@ -2148,11 +2250,15 @@ test('børnerækken har en overskrift uden pyntepil', async () => {
   expect(view.queryByRole('button', { name: 'Næste barn' })).toBeNull();
 });
 
-test('Slægtens Fokus bruger mindst 11 px og har en tydelig knap til fokuspersonens profil', async () => {
+// #718: ingen særskilt »Åbn profil«-knap i Familier; kortet i fokus er knappen og viser »›«, som på forsiden.
+test('Slægtens Fokus bruger mindst 11 px, og kortet i fokus er selv knappen til profilen', async () => {
   const view = await vis('/slaegt/reventlow/stamtrae?fokus=101');
   expect(StyleSheet.flatten(view.getByText('I FOKUS').props.style).fontSize).toBeGreaterThanOrEqual(11);
-  const aabnProfil = view.getByRole('button', { name: 'Åbn profil' });
-  expect(StyleSheet.flatten(aabnProfil.props.style).minHeight).toBeGreaterThanOrEqual(44);
-  fireEvent.press(aabnProfil);
+  expect(view.queryByText('Åbn profil ›')).toBeNull();
+  expect(view.getByTestId('fokus-aabn-profil', { includeHiddenElements: true })).toHaveTextContent('›');
+  const kort = view.getByHintText('Åbner profilen');
+  expect(kort.props.accessibilityRole).toBe('button');
+  expect(within(kort).getByText('Alma Prøvesen')).toBeOnTheScreen();
+  fireEvent(kort, 'accessibilityTap');
   expect(view.getPathname()).toBe('/person/101');
 });

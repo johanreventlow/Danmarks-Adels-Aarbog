@@ -1,6 +1,6 @@
 # Mobil »Dit stamtræ« og »Slægtens stamtræ«: roligere skærm, samme funktioner
 
-Dato: 2026-12-11 · Revision 6 (15/12: Far/Mor over fokus i Generationer, #715; revision 5 13/12: Slægtskab-arket efter telefontest; revision 4 12/12: Slægtskab-arket fastlagt til trin 4; revision 3 efter telefontest af trin 2 og valget for trin 3) · Status: revision til
+Dato: 2026-12-11 · Revision 7 (16/12: Familie – forældrepar, bedsteforældre og fokuskortet, #718; revision 6 15/12: Far/Mor over fokus i Generationer, #715; revision 5 13/12: Slægtskab-arket efter telefontest; revision 4 12/12: Slægtskab-arket fastlagt til trin 4; revision 3 efter telefontest af trin 2 og valget for trin 3) · Status: revision til
 projektejerens godkendelse · Kun mobil (`mobile/`)
 
 **Revision 2 i korte træk.** Projektejeren prøvede første udgave af trin 1 på telefonen og ændrede konceptet:
@@ -34,6 +34,11 @@ nu: *byg ikke en visning om, der virker; læg små rettelser oven på den.*
 - Fokus står lidt lavere efter en regel, så forælderrækken er lettere at nå.
 - Gælder begge træer; stoppet ved indgiftede i Slægtens stamtræ kommer stadig med trin 5.
 - Nyt afsnit »Far/Mor over fokus« under Generationer og trin 2b. Afsnit, der er ændret, er mærket *(rev. 6)*.
+
+**Revision 7 i korte træk** (15–16/12, #718, telefontestet):
+- I **Familie** står far og mor i to lige brede rammer side om side; bedsteforældrene står over deres egen forælder.
+- Fokuskortet i Familie har ingen »Åbn profil«-knap: kortet er selv knappen og viser »›«. Slægtled beholder knappen.
+- Søskendepositionen skrives med ordenstal: »3. af 7 søskende«. Afsnit, der er ændret, er mærket *(rev. 7)*.
 
 ## Hvorfor
 
@@ -255,7 +260,7 @@ Vandrette rækker ruller i hele skærmens bredde. Det gælder:
 - **VoiceOver:**
   - Pilene læses med deres mål: »Forrige søskende: [navn]« / »Næste søskende: [navn]«, og »Flere børn« i
     børnerækken.
-  - Den nye position læses op (»2 af 4 søskende«).
+  - Den nye position læses op (»2. af 4 søskende«; *(rev. 7)* ordenstal, projektejeren 16/12).
   - Forsvinder en pil efter et tryk, flyttes VoiceOver-fokus til det kort, handlingen landede på.
 - **Væk:** knapperne ‹ › ved siden af rækkerne fra første udgave af trin 1.
 
@@ -275,7 +280,17 @@ Vandrette rækker ruller i hele skærmens bredde. Det gælder:
   - »Kun i …«, konfidens og bogens forbehold ved usikre eller manglende forældreled.
   - *(rev. 2)* »Formodet« og andre konfidensmarkører vises og læses op ved den relevante kant, også for børn i
     »Børn og grene« (modellen har barnets konfidens).
-- **Fokuskortets »Åbn profil«** er mindst 44 pt.
+- *(rev. 7)* **Forældrene** står i to lige brede rammer side om side: far og mor, eller én forælder og bogens
+  »… ikke angivet«. Et langt navn ombrydes inde i sin ramme og skubber aldrig den anden ned under. Én ramme står
+  centreret. Tre eller flere forældre (udgaverne nævner hver sin anden forælder) ombrydes som før, fordi tredjedele er
+  for smalle.
+- *(rev. 7)* **Bedsteforældrene** står i en kolonne over den forælder, de hører til, lige så bred som forælderens
+  ramme, og med en streg ned til forælderen. Overskriften er »Bedsteforældre« (»Aner«, når ingen kendes). Kortene
+  viser kun navnet, fordi pladsen viser siden; rollen (»Farfar: …«) står i VoiceOver-etiketten. Morsidens kolonne
+  står tom, når bogen ikke kender hendes forældre. Ved tre eller flere forældre står rollen synligt på igen.
+- *(rev. 7)* **Fokuskortet er selv knappen til profilen**, som personkortene på forsiden. Den særskilte »Åbn
+  profil«-knap er væk; et lille »›« i kortets nederste højre hjørne viser, at et tryk nu åbner profilen (ved siden af
+  navnet pressede det lange navne sammen). For VoiceOver er kortet en knap med hjælpeteksten »Åbner profilen«.
 - **Start:** Skærmen åbner rullet, så fokuskortet og begge kendte forældre er synlige i første skærmbillede.
   - Det måles på en iPhone på 393 × 852 pt med standardtekststørrelse.
   - Er der ikke plads til alle tre over bundlinjen, vinder fokuskortet, så faderen, så moderen (mindst delvist
@@ -823,13 +838,13 @@ søskende. Det gælder i alle visninger og i »Gå til person«.
 
 ## Detaljekrav
 
-- **Trykflader på mindst 44 × 44 pt.** Det gælder også bedsteforældrepillerne, »Åbn profil«, pilene og
+- **Trykflader på mindst 44 × 44 pt.** Det gælder også bedsteforældrekortene, »Åbn profil« i Slægtled, pilene og
   bundlinjens knapper. *(rev. 3)* I Slægtled er »Åbn profil« ca. 29 pt og »⌖ Centrér« ca. 23 pt høje i dag (se
   Slægtled).
 - **Måling:**
   - På 393 × 852 pt testes standardtekst og største iOS-tekst med VoiceOver.
   - Trykflader er mindst 44 × 44 pt, fri af hinanden og af bundlinjen og fanebjælken.
-  - Fokusnavn, »Åbn profil« og forbehold kan læses.
+  - Fokusnavn, »Åbn profil« (Slægtled) og forbehold kan læses.
 - **Dynamic Type:**
   - Kort og overskrifter kan vokse, og lange navne får flere linjer.
   - Intet mærke er under `MinimumTypeSize`.
