@@ -1,7 +1,7 @@
 import { kortStedEgenskaber, type KortLag } from '@daa/core';
 import { Colors } from '../../theme/tokens';
 import type { KortSted } from '../../data/kort';
-import { geoMapHtml, KORT_FORKLARING, KORT_ORIGIN, seglRegistreringJs, traeRegistreringJs } from '../geoMapHtml';
+import { geoMapHtml, KORT_FORKLARING, KORT_FORKLARING_SKYGGE, KORT_ORIGIN, seglRegistreringJs, traeRegistreringJs } from '../geoMapHtml';
 import { daaKortHtml } from '../kort/daaKortHtml';
 import { DANMARK_BBOX, KLYNGE_LOFT_ZOOM } from '../kort/daaKortProtokol';
 
@@ -47,6 +47,7 @@ function koerHtml() {
   const daempetKilde = { setData: jest.fn() };
   const billeder = new Set<string>();
   const placeringKilde = { setData: jest.fn() };
+  const skyggeKilde = { setData: jest.fn() };
   const map = {
     on: (evt: string, handler: Kald) => { (handlers[evt] ??= []).push(handler); },
     hasImage: jest.fn((id: string) => billeder.has(id)),
@@ -55,7 +56,7 @@ function koerHtml() {
     getLayer: jest.fn().mockReturnValue({}),
     addSource: jest.fn(),
     addLayer: jest.fn<void, [Lag]>(),
-    getSource: (id: string) => id === 'kort-steder' ? stederKilde : id === 'kort-graa' ? daempetKilde : placeringKilde,
+    getSource: (id: string) => id === 'kort-steder' ? stederKilde : id === 'kort-graa' ? daempetKilde : id === 'kort-skygger' ? skyggeKilde : placeringKilde,
     isSourceLoaded: jest.fn().mockReturnValue(true),
     getBounds: () => ({ toArray: () => [[8, 54], [15, 58]] }),
     getCenter: jest.fn().mockReturnValue({ lng: 11, lat: 56 }),
@@ -92,7 +93,7 @@ function koerHtml() {
     for (const handler of handlers[evt] ?? []) (handler as (...a: object[]) => unknown)(...args);
   };
   return {
-    map, opret, postMessage, stederKilde, placeringKilde, daempetKilde, forklaring, indlaest,
+    map, opret, postMessage, stederKilde, placeringKilde, daempetKilde, skyggeKilde, forklaring, indlaest,
     load: () => kald('load'),
     manglerBillede: (id: string) => kald('styleimagemissing', { id }),
     flyt: (e: object = {}) => kald('moveend', e),
@@ -436,4 +437,32 @@ it('sender almindeligt stedTryk fra laget med grå steder', async () => {
   await h.tryk();
   expect(h.beskeder().at(-1)).toEqual({ t: 'stedTryk', noegle: 'b' });
   expect(h.stederKilde.getClusterExpansionZoom).not.toHaveBeenCalled();
+});
+
+it('tilføjer kilden og laget kort-skygger før noejagtighed, uden for trykkets lag', async () => {
+  const h = koerHtml();
+  h.load();
+  expect(h.map.addSource).toHaveBeenCalledWith('kort-skygger', expect.objectContaining({ type: 'geojson', cluster: false }));
+  const ider = h.map.addLayer.mock.calls.map(([l]) => l.id);
+  expect(ider).toContain('kort-skygger');
+  expect(ider.indexOf('kort-skygger')).toBeLessThan(ider.indexOf('noejagtighed'));
+  h.map.queryRenderedFeatures.mockReturnValue([punkt('a', [10.5, 55.5])]);
+  await h.tryk();
+  const { layers } = h.map.queryRenderedFeatures.mock.calls[0][1] as { layers: string[] };
+  expect(layers).not.toContain('kort-skygger');
+});
+
+it('sætter skyggekilden og skifter forklaringsteksten efter skyggeForklaring', () => {
+  const h = koerHtml();
+  h.load();
+  h.modtag(tilBesked([gods], 1, { skygger: [{ lat: 55.5, lon: 10.5, r22: 120 }], skyggeForklaring: true }));
+  expect(h.skyggeKilde.setData).toHaveBeenLastCalledWith({
+    type: 'FeatureCollection', features: [
+      { type: 'Feature', properties: { r22: 120 }, geometry: { type: 'Point', coordinates: [10.5, 55.5] } },
+    ],
+  });
+  expect(h.forklaring).toMatchObject({ textContent: KORT_FORKLARING_SKYGGE });
+  h.modtag(tilBesked([gods], 2, { skyggeForklaring: false }));
+  expect(h.skyggeKilde.setData).toHaveBeenLastCalledWith({ type: 'FeatureCollection', features: [] });
+  expect(h.forklaring).toMatchObject({ textContent: KORT_FORKLARING });
 });

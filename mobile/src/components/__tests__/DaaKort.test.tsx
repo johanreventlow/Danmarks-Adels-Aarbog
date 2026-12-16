@@ -61,7 +61,7 @@ it('sender seneste tilstand og kun sidste ventende kamerakommando efter klar', (
   modtag({ t: 'klar' });
 
   expect(sendt()).toEqual([
-    { t: 'steder', v: 1, visTal: true, forklaring: true, steder: [stedBesked(sted)] },
+    { t: 'steder', v: 1, visTal: true, forklaring: true, skygger: [], skyggeForklaring: false, steder: [stedBesked(sted)] },
     { t: 'valgt', noegle: sted.noegle },
     { t: 'placering', her: placering },
     { t: 'padding', bund: 160 },
@@ -86,8 +86,8 @@ it('erstatter hele listen med en nyere version uden at genindlæse HTML', () => 
   modtag({ t: 'klar' });
 
   expect(sendt().filter((b) => b.t === 'steder')).toEqual([
-    { t: 'steder', v: 1, visTal: true, forklaring: true, steder: [stedBesked(sted)] },
-    { t: 'steder', v: 2, visTal: true, forklaring: false, steder: [] },
+    { t: 'steder', v: 1, visTal: true, forklaring: true, skygger: [], skyggeForklaring: false, steder: [stedBesked(sted)] },
+    { t: 'steder', v: 2, visTal: true, forklaring: false, skygger: [], skyggeForklaring: false, steder: [] },
   ]);
   expect(sendt().at(-1)).toEqual({ t: 'valgt', noegle: null });
   expect(kort().props.source).toBe(kilde);
@@ -128,7 +128,7 @@ it.each(['contentProcessDidTerminate', 'renderProcessGone'])('genmonterer HTML o
 
   modtag({ t: 'klar' });
   expect(sendt()).toEqual([
-    { t: 'steder', v: 2, visTal: true, forklaring: true, steder: [stedBesked(daempet)] },
+    { t: 'steder', v: 2, visTal: true, forklaring: true, skygger: [], skyggeForklaring: false, steder: [stedBesked(daempet)] },
     { t: 'valgt', noegle: sted.noegle },
     { t: 'placering', her: null },
     { t: 'padding', bund: 160 },
@@ -176,4 +176,19 @@ it('viser genforsøg efter 15 sekunder uden klar og rydder kamera fra det udløb
   modtag({ t: 'klar' });
   expect(screen.queryByText(fejl)).toBeNull();
   expect(sendt().filter(({ t }) => t === 'flyvTil')).toEqual([]);
+});
+
+it('sender skygger kun for ikke-dæmpede steder med skygge, og skyggeForklaring følger', () => {
+  const usikker = { ...sted, skyggeM: 2000 };
+  const daempetMedSkygge = { ...lavSted(true), noegle: 'x', skyggeM: 2000 };
+  const { rerender } = render(<DaaKort {...basisProps} steder={[usikker, daempetMedSkygge]} />);
+  modtag({ t: 'klar' });
+  const besked = sendt().find((b) => b.t === 'steder');
+  expect(besked.skygger).toHaveLength(1);
+  expect(besked.skygger[0]).toMatchObject({ lat: 55.5, lon: 10.5 });
+  expect(besked.skygger[0].r22).toBeGreaterThan(0);
+  expect(besked.skyggeForklaring).toBe(true);
+
+  rerender(<DaaKort {...basisProps} steder={[daempetMedSkygge]} />);
+  expect(sendt().filter((b) => b.t === 'steder').at(-1)).toMatchObject({ skygger: [], skyggeForklaring: false });
 });

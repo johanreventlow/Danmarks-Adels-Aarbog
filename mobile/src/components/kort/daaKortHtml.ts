@@ -1,8 +1,8 @@
 import { KORT_LAG } from '@daa/core';
-import { daaKortStil, KORT_SKRIFTER, protomapsKilde } from '@daa/map-style';
+import { daaKortStil, KORT_SKRIFTER, protomapsKilde, SKYGGE_ID, skyggeLag } from '@daa/map-style';
 import { Colors, NavigationSize } from '../../theme/tokens';
 import {
-  indlejr, KORT_FORKLARING, KORT_GLYPHS, MAPLIBRE_TAGS, MINITEGN_OFFSET, seglRegistreringJs, traeRegistreringJs,
+  indlejr, KORT_FORKLARING, KORT_FORKLARING_SKYGGE, KORT_GLYPHS, MAPLIBRE_TAGS, MINITEGN_OFFSET, seglRegistreringJs, traeRegistreringJs,
 } from '../geoMapHtml';
 import { DANMARK_BBOX, KLYNGE_LOFT_ZOOM } from './daaKortProtokol';
 
@@ -26,6 +26,8 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
   const kortskrift = { 'text-font': ${indlejr(KORT_SKRIFTER.normal)}, 'text-size': 11 };
   const MINITEGN_OFFSET = ${indlejr(MINITEGN_OFFSET)};
   const KORT_LAG = ${indlejr(KORT_LAG)};
+  const KORT_FORKLARING = ${indlejr(KORT_FORKLARING)};
+  const KORT_FORKLARING_SKYGGE = ${indlejr(KORT_FORKLARING_SKYGGE)};
   const OVERLAP = { 'icon-allow-overlap': true, 'text-allow-overlap': true, 'icon-ignore-placement': true };
   const klyngeTekst = (visTal) => visTal ? ['to-string', ['get', 'sum']] : '';
   const seglBillede = ['concat', 'segl-', ['get', 'art'], '-', ['get', 'variant']];
@@ -133,7 +135,12 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
         }
         // Klyngetallet er layout, ikke data: følg visTal i hver besked.
         if (map.getLayer('kort-klynger')) map.setLayoutProperty('kort-klynger', 'text-field', klyngeTekst(besked.visTal !== false));
-        forklaringOnsket = !!besked.forklaring;
+        forklaringOnsket = !!besked.forklaring || !!besked.skyggeForklaring;
+        document.getElementById('forklaring').textContent = besked.skyggeForklaring ? KORT_FORKLARING_SKYGGE : KORT_FORKLARING;
+        const skygger = Array.isArray(besked.skygger) ? besked.skygger : [];
+        map.getSource('${SKYGGE_ID}').setData(geojson(skygger.map((s) => ({
+          type: 'Feature', properties: { r22: s.r22 }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+        }))));
         opdaterForklaring();
         map.getSource('kort-steder').setData(geojson(almindelige));
         map.getSource('kort-graa').setData(geojson(graa));
@@ -239,6 +246,9 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
     });
     map.addSource('kort-graa', { type: 'geojson', data: geojson(), cluster: false });
     map.addSource('placering', { type: 'geojson', data: geojson() });
+    map.addSource('${SKYGGE_ID}', { type: 'geojson', data: geojson(), cluster: false });
+    // Bløde skygger under usikre steder, under alle andre lag og ikke i trykkets lagliste.
+    map.addLayer(${indlejr(skyggeLag(Colors.bordeaux))});
     map.addLayer({ id: 'noejagtighed', type: 'fill', source: 'placering',
       filter: ['==', ['geometry-type'], 'Polygon'],
       paint: { 'fill-color': '${Colors.gold}', 'fill-opacity': 0.16 } });
