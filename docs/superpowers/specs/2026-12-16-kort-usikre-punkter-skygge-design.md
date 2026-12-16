@@ -45,7 +45,11 @@ Hult segl gælder uændret for alle omtrentlige punkter (også de 36). Skygge �
 | sogn | 3 000 |
 | gods | 3 000 |
 | herred | 8 000 |
+| amt | 8 000 |
 | alt andet og `null` | 2 000 |
+
+Kendt og accepteret: låner et sted fra en långiver, der selv er groft placeret (fx et gods uden eget ID), lægges
+usikkerhederne ikke sammen; skyggen følger långiverens type alene.
 
 Begrundelse: by/bydel/sogn/herred fra issuet. En kirke uden eget ID står i byens punkt (by-klasse); et gods uden eget
 ID står typisk i sognets punkt (sogn-klasse); et gods som långiver (2 i prod) dækker godsets jorder (sogn-klasse).
@@ -56,39 +60,58 @@ Prod 2026-12-16: gemte omtrentlige uden ID = gods 40, kirke 25, null 4, bygning 
 ### Kerne (`@daa/core`)
 
 - `RawPlace` får `wikidata_qid?: string | null`. Begge apps tilføjer `wikidata_qid` til `place`-selecten
-  (`web/src/data/model.ts`, `mobile/src/data/load.ts`). Anon har allerede SELECT på kolonnen (målt) → ingen grant.
-- `EffektivKoordinat` og `GeoPoint` får `skyggeM: number | null`. `effektivKoordinat` sætter den efter tabellen
-  ovenfor; `buildGeo`'s gods-via-sogn sætter `sted.skyggeM ?? radius(sted.type)`. Gods via godssted arver
-  godsstedets `skyggeM` uændret.
+  (`web/src/data/model.ts`, `mobile/src/data/load.ts`) og opdaterer konstanten `STED` i paritetstesten
+  (`packages/core/src/__tests__/paritet.test.ts`), som har selecten skrevet ind. Anon har allerede SELECT på
+  kolonnen (målt) → ingen grant.
+- `EffektivKoordinat` får `skyggeM: number | null` (påkrævet; bygges kun i `effektivKoordinat` og `buildGeo`).
+  `GeoPoint` får `skyggeM?: number | null` (valgfri, som `partnere`, så de ~20 testfiler med GeoPoint-literaler ikke
+  skal røres; manglende = ingen skygge). `buildGeo`'s `mkPoint` tilføjer `skyggeM` til sin `Omit`-liste og kopierer
+  `pl.skyggeM`. `effektivKoordinat` sætter den efter tabellen ovenfor; gods-via-sogn sætter
+  `sted.skyggeM ?? radius(sted.type)`. Gods via godssted arver godsstedets `skyggeM` uændret.
 - Fletning (`flet` i `kortSteder.ts`): `skyggeM` = største af de flettede. `KortStedSamlet` får `skyggeM` = største
   blandt stedets punkter (`null`, hvis ingen har).
-- Ny ren funktion `kortSkygger(steder: KortStedSamlet[])` → `{ noegle, lat, lon, r22 }[]`, én pr. sted med
-  `skyggeM`, hvor `r22 = skyggeM / (0.018661 · cos(lat))` (meter pr. pixel ved zoom 22 med 512-px-fliser).
-  Kortene kalder den kun med de viste steder (ikke de grå). Ét sted = én koordinat, så én skygge pr. koordinat
+- Ny ren funktion `kortSkygger(steder: { lat: number; lon: number; skyggeM?: number | null }[])` →
+  `{ lat, lon, r22 }[]`, én pr. element med `skyggeM`, hvor `r22 = skyggeM / (0.018661 · cos(lat))` (meter pr.
+  pixel ved zoom 22 med 512-px-fliser). Strukturel type, så både web (`KortStedSamlet`) og mobilens `KortSted` kan
+  bruge den. Kalderen giver kun de viste steder (ikke de grå). Ét sted = én koordinat, så én skygge pr. koordinat
   med største radius følger af `samlKortSteder`'s gruppering.
 
 ### Kortstil (`@daa/map-style`)
 
-- Ny eksport `skyggeLag(farve: string)` i en lille fil uden tung import (skal kunne indlejres i mobilens HTML som
-  JSON): et MapLibre `circle`-lag med
+- Ny eksport `skyggeLag(farve: string)` fra pakkens hovedindgang (`@daa/map-style`, `src/index.ts` eller en ny fil
+  re-eksporteret derfra; web og mobil importerer allerede fra den). Ren JSON-værdi, så mobilen kan indlejre den i
+  HTML'en. Et MapLibre `circle`-lag med
   - `circle-radius: ['interpolate', ['exponential', 2], ['zoom'], 0, 0, 22, ['get', 'r22']]`
-  - `circle-color`: bordeaux (`T.bordeaux` / `Colors.bordeaux`), `circle-opacity` ≈ 0.12, `circle-blur` ≈ 0.7
-  - `minzoom: 8`, ingen `circle-stroke`.
+  - `circle-color`: bordeaux (`T.bordeaux` / `Colors.bordeaux`), `circle-blur` ≈ 0.7, ingen `circle-stroke`
+  - `circle-opacity`: ≈ 0.12 til zoom 12, toner lineært ud til 0 ved zoom 15 (en skygge på 3 km fylder ellers hele
+    skærmen fra zoom ~14)
+  - `minzoom: 8`.
 - Laget hedder `kort-skygger` og læser kilden `kort-skygger` (GeoJSON, `cluster: false`).
 
 ### De tre kort
 
-- Kilden `kort-skygger` tilføjes og laget lægges **under** alle segllag (før `kort-graa`, og over grundkortet), så
-  segl, tal og minitegn ligger ovenpå. Laget er ikke i nogen kliklisten.
+- Kilden `kort-skygger` tilføjes, og laget lægges **under** alle segllag og ikke i nogen kliklisten:
+  - web `GeoMap.tsx`: første lag i `tilfoejLag` (før `kort-graa`);
+  - mobilens lille kort `geoMapHtml.ts`: første lag i `map.on('load')` (før `kort-klynger`/`kort-steder`);
+  - mobilens store kort `daaKortHtml.ts`: før `noejagtighed` (brugerens egen nøjagtighedscirkel ligger ovenpå).
 - Data opdateres hver gang de viste steder ændres (lag, periode, linjefilter) — samme sted som `kort-steder` får data.
-- Mobilens store kort: protokolbeskeden `steder` får et felt `skygger: { lat, lon, r22 }[]`; WebView'en sætter det
-  på kilden. Mobilens lille kort indlejrer skyggerne som konstant ligesom `FEATURES`.
+  Web: `kortSkygger(samling.steder)`. Mobilens lille kort: indlejret konstant ligesom `FEATURES`.
+- Mobilens store kort: `KortSted` (`mobile/src/data/kort.ts`) får `skyggeM: number | null` fra `s.skyggeM`, `null`
+  for grå steder. `DaaKort.tsx` regner `kortSkygger(steder.filter((s) => !s.daempet))` og sender dem i
+  protokolbeskeden `steder` som nyt felt `skygger: { lat, lon, r22 }[]` (`daaKortProtokol.ts`); WebView'en sætter
+  det på kilden.
+- **Klynger (min beslutning):** skyggen tegnes også, når stedets segl er gemt i en klynge (op til zoom 14). Den viser
+  så stadig, at der ligger usikre steder i området. Vurderes ved øjemålet; ser det forvirrende ud, skjules skyggen
+  for klyngede steder i en opfølger.
 
 ### Forklaring
 
-Når mindst én skygge vises, bliver teksten under kortet: »Hult punkt = omtrentlig placering · skygge = stedet ligger
-et sted her omkring«; ellers uændret. Samme regel som i dag for, hvornår forklaringen vises (ikke i minikortet).
-Konstanten findes i to kopier (web `GeoMap.tsx`, mobil `geoMapHtml.ts`); begge opdateres.
+Når mindst ét **vist** sted (ikke gråt) har `skyggeM`, bliver teksten under kortet: »Hult punkt = omtrentlig
+placering · skygge = stedet ligger et sted her omkring«; ellers uændret. Uafhængigt af zoom (også under zoom 8,
+hvor skyggen er skjult). Samme regel som i dag for, hvornår forklaringen overhovedet vises (ikke i minikortet).
+Teksten findes tre steder: web `GeoMap.tsx` (`KORT_FORKLARING`), mobil `geoMapHtml.ts` (`KORT_FORKLARING`) og
+mobilens store kort, hvor den er bagt ind i `daaKortHtml.ts`. Det store kort får et nyt protokolfelt
+`skyggeForklaring: boolean` ved siden af `forklaring`, og WebView'en skifter teksten i DOM'en.
 
 ## Hvad rammer prod
 
@@ -106,6 +129,9 @@ adgang. Mobil er dev-only.
 - Kerne: enhedstest for de fem rækker i »Hvilke punkter«, gods via sogn (sogn låner selv / sogn har eget punkt),
   fletning (største radius), `kortSkygger` (r22-formel, grå steder udeladt, ét sted = én skygge).
 - Web: test at laget og kilden findes under segllagene, og at forklaringsteksten skifter. Mobil: jest på at begge
-  HTML-strenge indeholder laget, og at protokolbeskeden bærer `skygger`.
-- Øjemål: web-preview og telefon ved zoom 7 (ingen skygge), 9 og 12 (skygge vokser med zoom, fylder samme meter).
-- Paritetstesten skal stadig være grøn (samme select i begge apps).
+  HTML-strenge indeholder laget, at protokolbeskeden bærer `skygger` og `skyggeForklaring`, og at `kortSteder`
+  giver grå steder `skyggeM: null`.
+- Øjemål: web-preview og telefon ved zoom 7 (ingen skygge), 9, 12 (skygge vokser med zoom, fylder samme meter) og
+  14-15 (toner ud). Se også web-minikortet (160 px højt, zoom ≤ 10.5), nabosteder med overlappende skygger og
+  skygger under klynger.
+- Paritetstesten grøn efter opdateret `STED`.
