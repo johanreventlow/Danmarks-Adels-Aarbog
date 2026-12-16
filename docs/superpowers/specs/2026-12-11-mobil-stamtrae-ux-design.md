@@ -1,6 +1,6 @@
 # Mobil »Dit stamtræ« og »Slægtens stamtræ«: roligere skærm, samme funktioner
 
-Dato: 2026-12-11 · Revision 7 (16/12: Familie – forældrepar, bedsteforældre og fokuskortet, #718; revision 6 15/12: Far/Mor over fokus i Generationer, #715; revision 5 13/12: Slægtskab-arket efter telefontest; revision 4 12/12: Slægtskab-arket fastlagt til trin 4; revision 3 efter telefontest af trin 2 og valget for trin 3) · Status: revision til
+Dato: 2026-12-11 · Revision 8 (16/12: Dit stamtræ med Familie | Slægt, Slægtens stamtræ som Aarbogen, #714; revision 7 16/12: Familie – forældrepar, bedsteforældre og fokuskortet, #718; revision 6 15/12: Far/Mor over fokus i Generationer, #715; revision 5 13/12: Slægtskab-arket efter telefontest; revision 4 12/12: Slægtskab-arket fastlagt til trin 4; revision 3 efter telefontest af trin 2 og valget for trin 3) · Status: revision til
 projektejerens godkendelse · Kun mobil (`mobile/`)
 
 **Revision 2 i korte træk.** Projektejeren prøvede første udgave af trin 1 på telefonen og ændrede konceptet:
@@ -39,6 +39,18 @@ nu: *byg ikke en visning om, der virker; læg små rettelser oven på den.*
 - I **Familie** står far og mor i to lige brede rammer side om side; bedsteforældrene står over deres egen forælder.
 - Fokuskortet i Familie har ingen »Åbn profil«-knap: kortet er selv knappen og viser »›«. Slægtled beholder knappen.
 - Søskendepositionen skrives med ordenstal: »3. af 7 søskende«. Afsnit, der er ændret, er mærket *(rev. 7)*.
+
+**Revision 8 i korte træk** (16/12, #714, prøvet på telefonen; detaljer i
+`2026-12-16-mobil-slaegt-og-aarbogen-design.md`):
+- **Dit stamtræ** har to visninger af samme træ: **Familie** (nær) og **Slægt** (fjern; var Generationer). Slægtled
+  er væk herfra.
+- **Slægtens stamtræ** viser kun **Aarbogen** (var Slægtled) og hedder »Aarbogen« i topbjælken og på slægtens side.
+- **Bundlinjen er afløst** i Dit stamtræ af en svævende **skifter** Familie | Slægt og knappen **»I familie?«**
+  (Slægtskab-arket). Slægtens stamtræ har ingen af delene.
+- Nye **figurikoner** (Familie, Slægt, I familie?) i én stil uden gennemsigtighed.
+- Familie har **ingen visningsoverskrift**; børnerækken hedder **»Børn«** (var »Børn og grene«).
+- Slægts **bånd** (hjælpetekst, så vejbeskrivelse) står **over** gitteret, under søgefeltet.
+- Afsnit nedenfor om bundlinjen, »Familier«-overskriften og »Børn og grene« er historik; revision 8 gælder.
 
 ## Hvorfor
 
@@ -183,7 +195,10 @@ Reglerne *(rev. 2)*:
    - Et nyt valg af identitet flytter fokus til den nye identitet, som `setMe` gør i dag.
    - Visningen i Slægtens stamtræ hører til træet `slaegt` og blandes ikke med Dit stamtræ (`aktiverTrae`).
 
-## Bundlinjen *(rev. 2)*
+## Bundlinjen *(rev. 2; afløst i rev. 8)*
+
+*(rev. 8)* Bundlinjen findes ikke længere. Dit stamtræ har en svævende skifter Familie | Slægt og knappen
+»I familie?«; Slægtens stamtræ har intet visningsvalg (se revision 8 øverst). Afsnittet står som historik.
 
 Bundlinjen er en fast linje over fanebjælken og står i alle tre visninger. Træet ruller frit under den med en
 blød overgang.
@@ -769,10 +784,10 @@ Samme komponent (`TraeSkaerm`, `trae: 'dit' | 'slaegt'`) med disse forskelle:
 | | Dit stamtræ | Slægtens stamtræ |
 |---|---|---|
 | Starter ved | Dig / din forfar | Slægtens stamfader eller den person, man kom fra (`fokus`) |
-| Bundlinje | Familie · Generationer · Slægtled · Slægtskab | Familie · Generationer · Slægtled |
+| Visningsvalg *(rev. 8)* | Skifter Familie · Slægt + »I familie?« | Intet: kun Aarbogen |
 | Hjem (først i søgefeltet) | »★ Til dig« / »★ Til din forfar« | »Til stamfaderen« |
 | Generationer | Vejviser og rød rute mod dig | Vejviser og rød rute kun, når brugeren har en identitet, og der er en vej i slægten. ★ DIG-mærket bevares |
-| Linjer | Ingen linjeknapper | Linjerne bor på slægtens side. Et tryk åbner Slægtens stamtræ ved linjens stamfader, med Generationer valgt |
+| Linjer | Ingen linjeknapper | Linjechips i topbjælken; et tryk sætter linjens stamfader i midten af Aarbogen *(rev. 8)* |
 | Indgiftede | *(rev. 6)* Mor vælges på rækken over fokus i Generationer (se Far/Mor over fokus) | **Stop** (se nedenfor; trin 5). *(rev. 6)* Indtil da som Dit stamtræ |
 | Topbjælke | Menu, titel, bogmærker + søgefelt | `TopBar` med ‹ tilbage til slægtens side + søgefelt |
 | Tryk på aktiv fane | Skifter til Familie | Slægterne-fanen åbner slægtsarket som i dag |
