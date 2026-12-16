@@ -5,8 +5,13 @@ import { Border, Colors, NavigationSize, Radius, Space } from '@/theme/tokens';
 import { BtnLabel } from '../Typography';
 import { FamilieIkon, GenerationerIkon, SlaegtledIkon, SlaegtskabIkon } from './ikoner';
 
+// Overgang: Familie-ikonet tegnes nu mod en baggrund; bundlinjen afløses af skifteren (#714).
+function FamilieIkonIBundlinje({ color, size }: { color: string; size: number }) {
+  return <FamilieIkon color={color} size={size} baggrund={color === Colors.onBordeaux ? Colors.bordeaux : Colors.surfaceRaised} />;
+}
+
 const VISNINGER = [
-  { id: 'familie', navn: 'Familier', label: 'Familier – familien omkring personen', Ikon: FamilieIkon },
+  { id: 'familie', navn: 'Familier', label: 'Familier – familien omkring personen', Ikon: FamilieIkonIBundlinje },
   { id: 'generationer', navn: 'Generationer', label: 'Generationer – op og ned gennem generationerne', Ikon: GenerationerIkon },
   { id: 'slaegtled', navn: 'Slægtled', label: 'Slægtled – slægtleddene side om side', Ikon: SlaegtledIkon },
 ] as const;
