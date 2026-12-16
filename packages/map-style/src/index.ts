@@ -8,3 +8,4 @@ export { KORT_SKRIFTER, KORT_FARVER, PAPIR } from './farver';
 // frem for gader; det store kort kan zoome videre (PE 2/12 efter preview).
 export const MINI_MAX_ZOOM = 10.5;
 export { kirkerOgHerregaarde } from './navnelag';
+export { skyggeLag, SKYGGE_ID } from './skygge';
