@@ -59,7 +59,10 @@ jest.mock('react-native-reanimated/mock', () => {
     ReduceMotion: { System: 'system' },
   };
 });
-jest.mock('react-native-worklets', () => ({ scheduleOnRN: (fn: (arg: unknown) => void, arg: unknown) => fn(arg) }));
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (fn: (arg: unknown) => void, arg: unknown) => fn(arg),
+  runOnUISync: (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn(...args),
+}));
 jest.mock('react-native-gesture-handler', () => ({
   ...jest.requireActual('react-native-gesture-handler'),
   GestureDetector: ({ children }: { children: React.ReactNode }) => children,

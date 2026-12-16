@@ -1,6 +1,12 @@
 import { fireEvent, render } from '@testing-library/react-native';
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { runOnUISync } from 'react-native-worklets';
 import { Skifter } from '../Skifter';
+
+// runOnUISync kører arbejdet straks (som på UI-tråden); jest.fn, så testen kan se, at glidningen går den vej.
+jest.mock('react-native-worklets', () => ({
+  runOnUISync: jest.fn((fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn(...args)),
+}));
 
 // Som i KortArk.test.tsx: reanimated uden native worklets.
 jest.mock('react-native-reanimated', () => {
@@ -119,4 +125,20 @@ test('knoppen flytter sig ved trykket, før visningen skifter', () => {
   // Forælderen har endnu ikke givet visning="generationer" tilbage (den nye visning tegnes stadig).
   expect(onVisning).toHaveBeenCalledWith('generationer');
   expect(knop()).toMatchObject({ left: 105, width: 90 });
+});
+
+// Telefontest 16/12 (2): hakket var der stadig. En delt værdi sat fra JS går gennem reanimateds kø
+// (microtask + JS-frame) og når først UI-tråden, når den tunge Slægt-visning er tegnet. Glidningen skal
+// derfor startes synkront på UI-tråden, før forælderen får besked om skiftet.
+test('glidningen startes direkte på UI-tråden, før visningen skifter', () => {
+  const { view, onVisning } = vis();
+  const ramme = (x: number, width: number) => ({ nativeEvent: { layout: { x, y: 0, width, height: 44 } } });
+  fireEvent(view.getByRole('tab', { name: FAMILIE }), 'layout', ramme(3, 100));
+  fireEvent(view.getByRole('tab', { name: SLAEGT }), 'layout', ramme(105, 90));
+  const ui = jest.mocked(runOnUISync);
+  ui.mockClear();
+
+  fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+  expect(ui).toHaveBeenCalledTimes(1);
+  expect(ui.mock.invocationCallOrder[0]).toBeLessThan(onVisning.mock.invocationCallOrder[0]);
 });

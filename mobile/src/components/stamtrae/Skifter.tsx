@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { runOnUISync } from 'react-native-worklets';
 import { Border, Colors, NavigationSize, Radius, Shadow, Space } from '@/theme/tokens';
 import { BtnLabel } from '../Typography';
 import { FamilieIkon, IFamilieIkon, SlaegtIkon } from './ikoner';
@@ -35,6 +36,13 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
   const valgtRamme = rammer[visning];
   const knopKlar = valgtRamme !== undefined;
 
+  const startGlid = (x: number, width: number) => {
+    'worklet';
+    // Reanimated 4's standard (ReduceMotion.System) giver et brat skift ved reduceret bevægelse.
+    venstre.value = withTiming(x, { duration: KNOP_VARIGHED });
+    bredde.value = withTiming(width, { duration: KNOP_VARIGHED });
+  };
+
   const flytKnop = (ramme: { x: number; width: number }) => {
     if (knopMaal.current?.x === ramme.x && knopMaal.current?.width === ramme.width) return;
     knopMaal.current = ramme;
@@ -44,9 +52,9 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
       placeret.current = true;
       return;
     }
-    // Reanimated 4's standard (ReduceMotion.System) giver et brat skift ved reduceret bevægelse.
-    venstre.value = withTiming(ramme.x, { duration: KNOP_VARIGHED });
-    bredde.value = withTiming(ramme.width, { duration: KNOP_VARIGHED });
+    // Synkront på UI-tråden: en delt værdi sat fra JS går ellers gennem reanimateds kø (microtask + JS-frame) og
+    // starter først, når JS-tråden er ledig, dvs. efter at den tunge Slægt-visning er tegnet (hak 16/12).
+    runOnUISync(startGlid, ramme.x, ramme.width);
   };
 
   // Ydre skift (fx tryk på den aktive fane, »Vis Til«) og første placering.
