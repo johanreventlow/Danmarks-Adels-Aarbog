@@ -23,7 +23,12 @@ GeoJSON-kilde `kort-skygger` og et `circle`-lag under seglene.
   `circle-opacity: ['interpolate', ['linear'], ['zoom'], 12, 0.12, 15, 0]`, `circle-color` = bordeaux, ingen stroke. Aldrig i klik-/tryklister.
 - Forklaringstekst med skygge, ordret: `Hult punkt = omtrentlig placering · skygge = stedet ligger et sted her omkring`.
   Vises når mindst ét **vist** (ikke gråt) sted har `skyggeM`, uanset zoom; ellers den gamle tekst `Hult punkt = omtrentlig placering`.
-- `GeoPoint.skyggeM` er valgfri (`skyggeM?: number | null`); `EffektivKoordinat.skyggeM` er påkrævet.
+- `GeoPoint.skyggeM`, `KortStedSamlet.skyggeM` og mobilens `KortSted.skyggeM` er valgfri (`skyggeM?: number | null`;
+  manglende = ingen skygge), så eksisterende testliteraler ikke skal røres; `EffektivKoordinat.skyggeM` er påkrævet.
+- Typetjek som i CI (`.github/workflows/ci.yml`) efter hver kodetask: `npm run typecheck -w @daa/core`,
+  `npm run typecheck -w @daa/map-style`, `npm --workspace web exec -- tsc --noEmit -p tsconfig.test.json`,
+  `npm --workspace mobile exec -- tsc --noEmit` og `npm --workspace mobile exec -- tsc --noEmit -p tsconfig.test.json`.
+  Kør dem, der berører taskens pakker og forbrugere (core-ændringer → alle); alle i Task 7.
 - Testdata opdigtede (repoet er offentligt). Ingen databaseændring. Ingen Claude-attribution i commits.
 - Kommandoform: én enkel kommando pr. Bash-kald, `git add` og `git commit` som to kald.
 
@@ -33,7 +38,7 @@ GeoJSON-kilde `kort-skygger` og et `circle`-lag under seglene.
 2. Grå steder (uden for perioden) må aldrig give skygge eller skygge-forklaring, heller ikke på mobilens store kort, hvor grå og viste rejser i samme besked. Test i Task 4 og 6.
 3. Gods hvis godssted selv låner fra sit sogn → arver godsstedets `skyggeM` (sognets radius), ikke `null`. Test i Task 1.
 4. Skift af lag/periode, så ingen viste steder har skygge → kilden tømmes, og forklaringen falder tilbage til den gamle tekst. Test i Task 4 og 6.
-5. Sted på høj bredde (fx lat 70) → `r22` vokser med 1/cos(lat); intet NaN ved lat 0. Test i Task 1.
+5. Sted på høj bredde → `r22` vokser med 1/cos(lat); ved |lat| ≥ 89.9 (cos → 0, r22 → Infinity) udelades skyggen. Test i Task 1.
 
 ---
 
@@ -47,7 +52,7 @@ GeoJSON-kilde `kort-skygger` og et `circle`-lag under seglene.
 
 **Interfaces:**
 - Produces: `RawPlace.wikidata_qid?: string | null`; `EffektivKoordinat.skyggeM: number | null`;
-  `GeoPoint.skyggeM?: number | null`; `KortStedSamlet.skyggeM: number | null`;
+  `GeoPoint.skyggeM?: number | null`; `KortStedSamlet.skyggeM?: number | null` (byggSted sætter altid værdi eller `null`);
   `skyggeRadiusM(type: string | null | undefined): number`;
   `kortSkygger(steder: readonly { lat: number; lon: number; skyggeM?: number | null }[]): { lat: number; lon: number; r22: number }[]`.
 
@@ -60,14 +65,16 @@ GeoJSON-kilde `kort-skygger` og et `circle`-lag under seglene.
   - `samlKortSteder`: sogn-sted med eget sikkert fødselspunkt + gods på samme koordinat via sognet → stedets `skyggeM 3000`;
     to flettede punkter med 2000 og 3000 → 3000; sted uden usikre punkter → `null`.
   - `kortSkygger`: `[{lat:0,lon:0,skyggeM:1000}]` → `r22 ≈ 1000/0.018661` (toBeCloseTo, 2 decimaler);
-    lat 60 → dobbelt så stor `r22` som ved lat 0; elementer med `skyggeM` null/undefined udelades; output bevarer lat/lon.
+    lat 60 → dobbelt så stor `r22` som ved lat 0; elementer med `skyggeM` null/undefined udelades; lat 90 og -89.95 udelades
+    (|lat| ≥ 89.9, ellers Infinity); output bevarer lat/lon.
 - [ ] **Step 2:** `npm run test -w @daa/core -- skygge` → FAIL.
 - [ ] **Step 3: Implementér.** `skyggeRadiusM` slår op i tabellen fra Global Constraints. `effektivKoordinat`: eget punkt →
   `skyggeM = koord_sikkerhed==='omtrentlig' && !wikidata_qid ? skyggeRadiusM(type) : null`; lånt → `skyggeRadiusM(foraelder.type)`.
   `buildGeo`: `mkPoint` tilføjer `'skyggeM'` til `Omit` og kopierer `pl.skyggeM`; gods-via-sogn sætter `skyggeM: sted.skyggeM ?? skyggeRadiusM(sted.type)`.
   `flet`: `første.skyggeM = max(første.skyggeM, p.skyggeM)` (null-sikker). `byggSted`: største `skyggeM` blandt `punkter`, ellers `null`.
-- [ ] **Step 4:** `npm run test -w @daa/core` → alt grønt (også `buildGeo.test.ts`, `kortSteder.test.ts` uændret).
-- [ ] **Step 5:** `npx tsc --noEmit -p packages/core` (eller workspace-script, hvis det findes) → 0 fejl.
+- [ ] **Step 4:** `npm run test -w @daa/core` → alt grønt (`buildGeo.test.ts`, `kortSteder.test.ts` uændret; felterne er valgfri).
+  Ændrer en eksisterende `toEqual` på et helt GeoPoint/EffektivKoordinat sig, opdatér den med `skyggeM` og nævn det i rapporten.
+- [ ] **Step 5:** Alle fire typetjek fra Global Constraints (core rammer alle forbrugere) → 0 fejl.
 - [ ] **Step 6: Commit** `feat(core): skyggeradius for usikre kortpunkter (#627)`.
 
 ### Task 2: Apps henter `wikidata_qid`
@@ -88,15 +95,17 @@ GeoJSON-kilde `kort-skygger` og et `circle`-lag under seglene.
 - Modify: `packages/map-style/src/index.ts` (re-eksport)
 
 **Interfaces:**
-- Produces: `SKYGGE_ID = 'kort-skygger'` (lag- og kilde-id); `skyggeLag(farve: string)` → MapLibre circle-lagobjekt
-  (`id`, `type: 'circle'`, `source: SKYGGE_ID`, `minzoom: 8`, `paint` som Global Constraints). Ren JSON (ingen funktioner).
+- Produces: `SKYGGE_ID = 'kort-skygger'` (lag- og kilde-id); `skyggeLag(farve: string): CircleLayerSpecification`
+  (type fra `@maplibre/maplibre-gl-style-spec`, som `stil.ts` allerede bruger; ellers bliver `type` til `string`, og
+  `map.addLayer` fejler i web-buildet). Felter: `id`, `type: 'circle'`, `source: SKYGGE_ID`, `minzoom: 8`, `paint` som
+  Global Constraints. Ren JSON (ingen funktioner).
 
 - [ ] **Step 1: Test:** `skyggeLag('#7a1f2b')` har `id`/`source` `'kort-skygger'`, `type 'circle'`, `minzoom 8`,
   `paint['circle-color'] === '#7a1f2b'`, `paint['circle-radius']` lig udtrykket fra Global Constraints, opacity-udtrykket ordret,
   ingen `circle-stroke-width`; `JSON.parse(JSON.stringify(lag))` deep-equals `lag`.
 - [ ] **Step 2:** `npm run test -w @daa/map-style -- skygge` → FAIL.
 - [ ] **Step 3:** Implementér; filen importerer intet tungt.
-- [ ] **Step 4:** Test → PASS.
+- [ ] **Step 4:** Test → PASS; `npm run typecheck -w @daa/map-style` → 0 fejl.
 - [ ] **Step 5: Commit** `feat(map-style): skyggelag for usikre punkter (#627)`.
 
 ### Task 4: Webkortet
@@ -108,16 +117,19 @@ GeoJSON-kilde `kort-skygger` og et `circle`-lag under seglene.
 **Interfaces:**
 - Consumes: `kortSkygger`, `KortStedSamlet.skyggeM` (Task 1); `skyggeLag`, `SKYGGE_ID` (Task 3).
 
-- [ ] **Step 1: Tests** (følg filens eksisterende MapLibre-mock):
+- [ ] **Step 1: Tests** (filens mock registrerer `addLayer`-rækkefølge, `addSource`-specs og `setData` pr. kilde;
+  forklaringen har `data-testid="kort-forklaring"`). Fixtures får eksplicit `skyggeM` (fx `skyggeM: 2000` på `LAANT`),
+  fordi GeoMap tager færdige GeoPoints:
   - kilden `kort-skygger` tilføjes med `cluster: false`, og laget `kort-skygger` tilføjes før `kort-graa` (første `addLayer`), i både `explorer` og `mini`.
   - `setData` på `kort-skygger` får én feature pr. vist sted med `skyggeM`, med `properties.r22`; grå steder med `skyggeM` giver ingen feature.
   - forklaringen viser skygge-teksten, når et vist sted har skygge; den gamle tekst, når kun grå steder er usikre med skygge eller ingen har skygge.
 - [ ] **Step 2:** `npm run test -w daa-folgesvend-web -- GeoMap` → FAIL.
 - [ ] **Step 3:** Implementér: `map.addSource(SKYGGE_ID, { type:'geojson', data: TOM, cluster:false })` og `map.addLayer(skyggeLag(T.bordeaux))`
-  øverst i `tilfoejLag`; ved siden af linje 259 `setData` med `kortSkygger(samling.steder)` som Point-features (`properties: { r22 }`).
+  øverst i `tilfoejLag`; i `anvend` (~257) hentes kilden `kort-skygger` inden for den eksisterende vagt (som `sted`/`graa`),
+  og ved siden af linje 259 får den `setData` med `kortSkygger(samling.steder)` som Point-features (`properties: { r22 }`).
   Ny konstant `KORT_FORKLARING_SKYGGE` (ordret tekst); teksten vælges ud fra `samling.steder.some((s) => s.skyggeM != null)`.
   Laget kommer ikke i `KLIKLAG`.
-- [ ] **Step 4:** `npm run test -w daa-folgesvend-web` → grønt.
+- [ ] **Step 4:** `npm run test -w daa-folgesvend-web` → grønt; `npm --workspace web exec -- tsc --noEmit -p tsconfig.test.json` → 0 fejl.
 - [ ] **Step 5: Commit** `feat(web): blød skygge under usikre punkter på kortet (#627)`.
 
 ### Task 5: Mobilens lille kort (`geoMapHtml`)
@@ -132,10 +144,10 @@ GeoJSON-kilde `kort-skygger` og et `circle`-lag under seglene.
 
 - [ ] **Step 1: Tests:** HTML indeholder `kort-skygger` som kilde og lag, og laget tilføjes før `kort-steder` (indeks i strengen);
   en indlejret `SKYGGER`-konstant har én feature for et lånt punkt og ingen for et sikkert; explorer med skygge viser
-  skygge-teksten, uden skygge den gamle; mini viser ingen forklaring.
+  skygge-teksten, uden skygge den gamle; mini viser ingen forklaring. Testens `punkt()`-fixture får eksplicit `skyggeM`, hvor der skal være skygge.
 - [ ] **Step 2:** `npm test -w mobile -- geoMapHtml` → FAIL.
 - [ ] **Step 3:** Implementér: `kortSkygger(samlKortSteder(points, {}).steder)` → indlejret med `indlejr`; kilde + `map.addLayer(<indlejret skyggeLag(Colors.bordeaux)>)` først i `map.on('load')`.
-- [ ] **Step 4:** `npm test -w mobile -- geoMapHtml` → PASS.
+- [ ] **Step 4:** `npm test -w mobile -- geoMapHtml` → PASS; begge mobil-typetjek → 0 fejl.
 - [ ] **Step 5: Commit** `feat(mobil): skygge under usikre punkter i minikortet (#627)`.
 
 ### Task 6: Mobilens store kort
@@ -147,7 +159,7 @@ GeoJSON-kilde `kort-skygger` og et `circle`-lag under seglene.
 
 **Interfaces:**
 - Consumes: Task 1, 3, 5 (`KORT_FORKLARING_SKYGGE`).
-- Produces: `KortSted.skyggeM: number | null`; `TilKort` 'steder' får `skygger: { lat: number; lon: number; r22: number }[]` og `skyggeForklaring: boolean`.
+- Produces: `KortSted.skyggeM?: number | null` (`kortSteder` sætter altid værdi eller `null`); `TilKort` 'steder' får `skygger: { lat: number; lon: number; r22: number }[]` og `skyggeForklaring: boolean`.
 
 - [ ] **Step 1: Tests:**
   - `kortSteder`: vist sted arver `s.skyggeM`; gråt sted får `skyggeM: null`, selv om samlingen har en værdi.
@@ -156,14 +168,19 @@ GeoJSON-kilde `kort-skygger` og et `circle`-lag under seglene.
   - `daaKortHtml`: strengen tilføjer kilde/lag `kort-skygger` før `noejagtighed`; beskedhåndteringen kalder `setData` på `kort-skygger`
     og skifter `#forklaring`-teksten mellem de to konstanter efter `skyggeForklaring`.
   - `daaKortProtokol`: `kodTilKort` med de nye felter er gyldig JSON (roundtrip).
-- [ ] **Step 2:** `npm test -w mobile -- kort DaaKort daaKortHtml daaKortProtokol` → FAIL.
+  - Eksisterende eksakte sammenligninger opdateres med de nye felter: `DaaKort.test.tsx:62-68` og `:88-91` (`toEqual` på hele
+    `steder`-beskeden) og `daaKortProtokol.test.ts:32-33` (eksakt JSON-streng).
+  - `daaKortHtml.test.ts`: mockens `getSource` (~56) sender ukendte id'er til `placeringKilde`; tilføj en
+    `skyggeKilde = { setData: jest.fn() }`-gren for `'kort-skygger'` og returnér den fra `koerHtml`, så placeringstestene
+    ikke forurenes. `forklaring`-mocken er et almindeligt objekt, så `textContent` kan assertes direkte.
+- [ ] **Step 2:** `npm test -w mobile -- kort.test DaaKort daaKortHtml daaKortProtokol` → FAIL.
 - [ ] **Step 3:** Implementér som spec'ens afsnit »De tre kort« og »Forklaring«. Teksten skiftes med `textContent` (ingen HTML fra data).
-- [ ] **Step 4:** `npm test -w mobile` → grønt; `npx tsc --noEmit -p mobile` → 0 fejl.
+- [ ] **Step 4:** `npm test -w mobile` → grønt; begge mobil-typetjek → 0 fejl.
 - [ ] **Step 5: Commit** `feat(mobil): skygge under usikre punkter på det store kort (#627)`.
 
 ### Task 7: Slutkontrol og øjemål
 
-- [ ] **Step 1:** Fulde suiter: `npm run test -w @daa/core`, `npm run test -w @daa/map-style`, `npm run test -w daa-folgesvend-web`, `npm test -w mobile`, `npm run build -w daa-folgesvend-web`.
+- [ ] **Step 1:** Fulde suiter: `npm run test -w @daa/core`, `npm run test -w @daa/map-style`, `npm run test -w daa-folgesvend-web`, `npm test -w mobile`, `npm run build -w daa-folgesvend-web`, plus alle typetjek fra Global Constraints.
 - [ ] **Step 2:** e2e lokalt (CLAUDE.md): `PLAYWRIGHT_PORT=5293 VITE_SUPABASE_URL=https://e2e.invalid VITE_SUPABASE_ANON_KEY=e2e-dummy npx playwright test` i `web/`; resultat i PR'en.
 - [ ] **Step 3:** Øjemål (projektejeren) på web-preview og telefon: zoom 7 (ingen skygge), 9, 12, 14-15 (toner ud); web-minikortet; nabosteder; skygger under klynger.
 - [ ] **Step 4:** Draft-PR med »mobil: følger med her«, `Refs #627` (ikke lukkeord til #652).
