@@ -71,7 +71,9 @@ Den faste bundlinje forsvinder i Dit stamtræ. Nederst over træet, over fanebj�
   søgefeltet, over gitteret, uden egen baggrund. Teksterne og båndets højde er uændrede (#715's rev. 6 lagde vejen i
   båndet under træet; den rækkefølge og placering afløses). Gitterets højde er derfor den samme som før, og rulning og
   fokusplacering er uændrede.
-- **Overskriften** øverst i Familie hedder »Familie« (i dag »Familier«).
+- **Overskriften** »Familier« øverst i Familie fjernes (projektejeren 16/12): skifteren viser allerede, hvilken
+  visning man står i, og Slægt og Aarbogen har heller ingen overskrift. `Visningsoverskrift` fjernes, når intet bruger
+  den.
 - **Børnerækkens overskrift** i Familie hedder »Børn« (i dag »Børn og grene«; projektejeren 16/12). »Gren« er bogens
   ord for en del af slægten, som Aarbogens linjechips bruger; rækken viser blot børnene, grupperet efter ægteskab.
 - Et tryk på den aktive Dit stamtræ-fane nulstiller som i dag til Familie.
@@ -118,6 +120,7 @@ Prøvekoden (ikke committet) i `mobile/src/components/stamtrae/ikoner.tsx` (`Fam
 
 - Jest: Dit stamtræ har skifteren med Familie og Slægt (ingen Slægtled-knap) og »I familie?«; skifteren skifter
   visning og læses som faner; Slægtens stamtræ viser Aarbogen uden skifter og knap, også med `?fokus=`; linjetryk
-  sætter linjens stamfader i midten; overskriften hedder »Familie«; ikonerne tegnes med begge baggrunde.
+  sætter linjens stamfader i midten; Familie har ingen visningsoverskrift, og børnerækken hedder »Børn«;
+  ikonerne tegnes med begge baggrunde.
 - `tsc` for mobil og mobilens tests rene; hele mobil-suiten grøn.
 - Telefontest af begge steder, med standardtekst og største tekst.
