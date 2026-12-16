@@ -10,7 +10,12 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: { View, createAnimatedComponent: (component: unknown) => component },
     useSharedValue: (value: number) => React.useRef({ value }).current,
-    useAnimatedStyle: (read: () => object) => read(),
+    // Doven som på UI-tråden: stilen læser de delte værdier, når den bruges, ikke kun ved rendering.
+    useAnimatedStyle: (read: () => Record<string, unknown>) => new Proxy({}, {
+      get: (_, noegle) => read()[noegle as string],
+      ownKeys: () => Reflect.ownKeys(read()),
+      getOwnPropertyDescriptor: (_, noegle) => ({ enumerable: true, configurable: true, value: read()[noegle as string] }),
+    }),
     withTiming: (value: number) => value,
   };
 });
@@ -98,4 +103,20 @@ test('ved meget stor tekst afkortes fanenavnene, og ikonknappen beholder sin try
     expect(tekst.props.numberOfLines).toBe(1);
     expect(flad(tekst.props.style).flexShrink).toBe(1);
   }
+});
+
+// Telefontest 16/12: hak ved skift Familie → Slægt. Knoppen må ikke vente på, at den nye visning er tegnet:
+// den skal sætte i gang ved selve trykket, før forælderen når at skifte visning.
+test('knoppen flytter sig ved trykket, før visningen skifter', () => {
+  const { view, onVisning } = vis();
+  const ramme = (x: number, width: number) => ({ nativeEvent: { layout: { x, y: 0, width, height: 44 } } });
+  fireEvent(view.getByRole('tab', { name: FAMILIE }), 'layout', ramme(3, 100));
+  fireEvent(view.getByRole('tab', { name: SLAEGT }), 'layout', ramme(105, 90));
+  const knop = () => StyleSheet.flatten(view.getByTestId('skifter-knop').props.style);
+  expect(knop()).toMatchObject({ left: 3, width: 100 });
+
+  fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+  // Forælderen har endnu ikke givet visning="generationer" tilbage (den nye visning tegnes stadig).
+  expect(onVisning).toHaveBeenCalledWith('generationer');
+  expect(knop()).toMatchObject({ left: 105, width: 90 });
 });

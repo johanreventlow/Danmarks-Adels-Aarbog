@@ -30,21 +30,37 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
   const venstre = useSharedValue(0);
   const bredde = useSharedValue(0);
   const placeret = useRef(false);
+  // Den ramme, knoppen sidst blev sendt mod; undgår at genstarte glidningen, når forælderen indhenter trykket.
+  const knopMaal = useRef<{ x: number; width: number } | null>(null);
   const valgtRamme = rammer[visning];
   const knopKlar = valgtRamme !== undefined;
 
-  useEffect(() => {
-    if (!valgtRamme) return;
+  const flytKnop = (ramme: { x: number; width: number }) => {
+    if (knopMaal.current?.x === ramme.x && knopMaal.current?.width === ramme.width) return;
+    knopMaal.current = ramme;
     if (!placeret.current) {
-      venstre.value = valgtRamme.x;
-      bredde.value = valgtRamme.width;
+      venstre.value = ramme.x;
+      bredde.value = ramme.width;
       placeret.current = true;
       return;
     }
     // Reanimated 4's standard (ReduceMotion.System) giver et brat skift ved reduceret bevægelse.
-    venstre.value = withTiming(valgtRamme.x, { duration: KNOP_VARIGHED });
-    bredde.value = withTiming(valgtRamme.width, { duration: KNOP_VARIGHED });
-  }, [valgtRamme, venstre, bredde]);
+    venstre.value = withTiming(ramme.x, { duration: KNOP_VARIGHED });
+    bredde.value = withTiming(ramme.width, { duration: KNOP_VARIGHED });
+  };
+
+  // Ydre skift (fx tryk på den aktive fane, »Vis Til«) og første placering.
+  useEffect(() => {
+    if (valgtRamme) flytKnop(valgtRamme);
+  });
+
+  // Knoppen sættes i gang ved selve trykket: glidningen kører på UI-tråden, mens den nye visning tegnes,
+  // i stedet for at vente på, at den tunge Slægt-visning er færdig (hak set på telefonen 16/12).
+  const vaelg = (id: SkifterVisning) => {
+    const ramme = rammer[id];
+    if (ramme && placeret.current) flytKnop(ramme);
+    onVisning(id);
+  };
   const knopStil = useAnimatedStyle(() => ({ left: venstre.value, width: bredde.value }));
 
   // Navnet vises, når der er plads til knappen med navn ved siden af skifteren; indtil alt er målt, vises det.
@@ -61,7 +77,7 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
       pointerEvents="box-none" style={styles.raekke}>
       <View accessibilityRole="tablist" testID="skifter-faner" onLayout={maalBredde('faner')}
         style={[styles.pille, styles.faner]}>
-        {knopKlar && <Animated.View pointerEvents="none" style={[styles.knop, knopStil]} />}
+        {knopKlar && <Animated.View testID="skifter-knop" pointerEvents="none" style={[styles.knop, knopStil]} />}
         {SIDER.map(({ id, navn, label, Ikon }, i) => {
           const valgt = id === visning;
           const farve = valgt ? Colors.onBordeaux : Colors.inkMuted;
@@ -69,7 +85,7 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
           return (
             <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label}
               accessibilityState={{ selected: valgt }} accessibilityHint={`${i + 1} af ${SIDER.length}`}
-              onPress={() => onVisning(id)}
+              onPress={() => vaelg(id)}
               onLayout={(e) => {
                 const { x, width } = e.nativeEvent.layout;
                 setRammer((r) => (r[id]?.x === x && r[id]?.width === width ? r : { ...r, [id]: { x, width } }));
