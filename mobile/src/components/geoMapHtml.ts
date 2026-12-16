@@ -1,8 +1,8 @@
 // HTML til GeoMap's WebView (ren funktion, ingen RN-import — kan testes i node).
 // Klynge-/marker-logikken er BEVIDST duplikeret fra web (vanilla JS i en statisk HTML-streng
 // kan ikke importere web's TS-modul).
-import { boundsOf, kortStedEgenskaber, KORT_LAG, samlKortSteder, stedsnoegle } from '@daa/core';
-import { daaKortStil, protomapsKilde, TRAE_MOENSTRE, KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
+import { boundsOf, kortSkygger, kortStedEgenskaber, KORT_LAG, samlKortSteder, stedsnoegle } from '@daa/core';
+import { daaKortStil, protomapsKilde, SKYGGE_ID, skyggeLag, TRAE_MOENSTRE, KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
 import { minitegnId, minitegnSvg, SEGL_ARTER, SEGL_VARIANTER, seglId, seglSvg } from '@daa/map-style/tegn';
 import { Colors } from '../theme/tokens';
 import type { GeoPoint } from '../data/types';
@@ -23,6 +23,7 @@ export const MINITEGN_OFFSET: Record<(typeof KORT_LAG)[number], [number, number]
 };
 
 export const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
+export const KORT_FORKLARING_SKYGGE = 'Hult punkt = omtrentlig placering · skygge = stedet ligger et sted her omkring';
 
 export const KORT_GLYPHS = KORT_ORIGIN + '/kortfiler/glyphs-v1/{fontstack}/{range}.pbf';
 
@@ -92,16 +93,24 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
   const interactive = mode === 'explorer';
   // Fast forklaring af de hule punkter (PE 3/12, valg c): kun når mindst ét punkt er omtrentlig/lånt, og ikke i
   // minikortet. Teksten er en konstant (ingen data fra punkterne), så den kan stå som HTML.
+  const samling = samlKortSteder(points, {});
+  const harSkygge = samling.steder.some((s) => s.skyggeM != null);
   const forklaring = interactive && points.some((p) => p.omtrentlig === true)
-    ? `<div id="forklaring">${KORT_FORKLARING}</div>`
+    ? `<div id="forklaring">${harSkygge ? KORT_FORKLARING_SKYGGE : KORT_FORKLARING}</div>`
     : '';
+  // Bløde skygger under usikre steder (som web/GeoMap.tsx): ét Point pr. skygge, radius i r22 (pixels ved zoom 22).
+  const skygger = kortSkygger(samling.steder).map((k) => ({
+    type: 'Feature' as const,
+    geometry: { type: 'Point' as const, coordinates: [k.lon, k.lat] },
+    properties: { r22: k.r22 },
+  }));
   // Ét segl pr. sted (som web). pointJson er stedets første ORIGINALE punkt, så et tryk giver det oprindelige GeoPoint.
   const foerste = new Map<string, GeoPoint>();
   for (const p of points) {
     const k = stedsnoegle(p);
     if (!foerste.has(k)) foerste.set(k, p);
   }
-  const features = samlKortSteder(points, {}).steder.map((s) => ({
+  const features = samling.steder.map((s) => ({
     type: 'Feature' as const,
     geometry: { type: 'Point' as const, coordinates: [s.lon, s.lat] },
     properties: { ...kortStedEgenskaber(s, false, interactive), pointJson: JSON.stringify(foerste.get(s.noegle)) },
@@ -120,6 +129,7 @@ ${MAPLIBRE_TAGS}
 #forklaring{position:absolute;left:8px;bottom:6px;z-index:3;pointer-events:none;background:rgba(248,243,230,0.82);color:${Colors.inkSecondary};font-family:Georgia,serif;font-size:11px;line-height:1.4;padding:0 6px}</style>
 </head><body><div id="map"></div>${forklaring}<script>
   const FEATURES = ${indlejr(features)};
+  const SKYGGER = ${indlejr(skygger)};
   const KORT_LAG = ${indlejr(KORT_LAG)};
   const MINITEGN_OFFSET = ${indlejr(MINITEGN_OFFSET)};
   const STYLE = ${indlejr(style)};
@@ -138,6 +148,9 @@ ${MAPLIBRE_TAGS}
       cluster: ${interactive}, clusterRadius: 50, clusterMaxZoom: 14,
       clusterProperties: { sum: ['+', ['get', 'antal']] },
     });
+    map.addSource('${SKYGGE_ID}', { type: 'geojson', data: { type: 'FeatureCollection', features: SKYGGER }, cluster: false });
+    // Skyggelaget først, så det ligger under seglene.
+    map.addLayer(${indlejr(skyggeLag(Colors.bordeaux))});
     const seglBillede = ['concat', 'segl-', ['get', 'art'], '-', ['get', 'variant']];
     const erSamlet = ['==', ['get', 'art'], 'samlet'];
     // Tal kun i det store kort (visTal er false i minikortet): midt i det samlede segl, ellers ved siden af.
