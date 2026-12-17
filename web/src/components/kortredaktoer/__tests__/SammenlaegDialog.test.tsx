@@ -82,7 +82,7 @@ function monterSide() {
 
 async function vaelgMaal(navn = 'Testrup Kirke', id = '4') {
   await userEvent.type(dialog().getByLabelText('Mål'), navn);
-  await userEvent.click(dialog().getByRole('button', {
+  await userEvent.click(dialog().getByRole('option', {
     name: (etiket) => etiket.startsWith(`${navn} · `) && etiket.endsWith(`#${id}`),
   }));
 }
@@ -330,8 +330,8 @@ describe('Læg sammen-dialogen', () => {
   it('udelukker kilden, land, region og relative typer fra målvalg', async () => {
     monterDialog({ startMaalId: null });
     await userEvent.type(dialog().getByLabelText('Mål'), 'Test');
-    expect(dialog().getByRole('button', { name: /Testrup Kirke · kirke · Testby · #4/ })).toBeTruthy();
-    expect(dialog().queryByRole('button', { name: /#(3|6|7|8)$/ })).toBeNull();
+    expect(dialog().getByRole('option', { name: /Testrup Kirke · kirke · Testby · #4/ })).toBeTruthy();
+    expect(dialog().queryByRole('option', { name: /#(3|6|7|8)$/ })).toBeNull();
   });
 
   it.each(['6', '7', '8', '3'])('afviser det udelukkede forvalgte mål #%s', async (startMaalId) => {

@@ -100,13 +100,13 @@ it('tilbyder »Ikke angivet« kun, når stedets type allerede er tom', () => {
 
 it('udelukker stedet selv og relative henvisninger som forælder', async () => {
   monter({ parent_id: null });
-  await userEvent.type(screen.getByRole('textbox', { name: 'Forælder' }), 'Testrup');
-  expect(screen.queryByRole('button', { name: /Testrup Kirke/ })).toBeNull();
-  expect(screen.queryByRole('button', { name: /Testrup Henvisning/ })).toBeNull();
+  await userEvent.type(screen.getByRole('combobox', { name: 'Forælder' }), 'Testrup');
+  expect(screen.queryByRole('option', { name: /Testrup Kirke/ })).toBeNull();
+  expect(screen.queryByRole('option', { name: /Testrup Henvisning/ })).toBeNull();
   expect(screen.getByText('Ingen steder fundet.')).toBeTruthy();
-  await userEvent.clear(screen.getByRole('textbox', { name: 'Forælder' }));
-  await userEvent.type(screen.getByRole('textbox', { name: 'Forælder' }), 'Testreg');
-  expect(screen.getByRole('button', { name: /Testregion/ })).toBeTruthy();
+  await userEvent.clear(screen.getByRole('combobox', { name: 'Forælder' }));
+  await userEvent.type(screen.getByRole('combobox', { name: 'Forælder' }), 'Testreg');
+  expect(screen.getByRole('option', { name: /Testregion/ })).toBeTruthy();
 });
 
 it.each(['place_id=42', null])('tilbyder kun sammenlægning med et id i dubletfejlen (%s)', async (details) => {

@@ -1,10 +1,12 @@
 import { useId, useRef, useState } from 'react';
 import type { RegisterSted } from '../../data/kortredaktoer';
+import { T } from '../../theme';
 import { dialogFelt, dialogLabel } from './Dialog';
 import { stedEtiket } from './stedRedaktion';
 
 const normaliser = (tekst: string) => tekst.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
+// Søgefelt med listbox (combobox-mønstret): fokus bliver i feltet, piletaster flytter det aktive hit, Enter vælger.
 export function StedVaelger({ register, udelad, udeladTyper, valgt, onVaelg, label }: {
   register: Map<string, RegisterSted>;
   udelad?: Set<string>;
@@ -14,7 +16,9 @@ export function StedVaelger({ register, udelad, udeladTyper, valgt, onVaelg, lab
   label: string;
 }) {
   const [soegning, setSoegning] = useState('');
+  const [aktiv, setAktiv] = useState(-1);
   const inputId = useId();
+  const listeId = `${inputId}-liste`;
   const soegefelt = useRef<HTMLInputElement>(null);
   const soeg = normaliser(soegning.trim());
   const hits: RegisterSted[] = [];
@@ -27,10 +31,27 @@ export function StedVaelger({ register, udelad, udeladTyper, valgt, onVaelg, lab
   }
 
   const valgtSted = valgt === null ? undefined : register.get(valgt);
+  const aktivtHit = aktiv >= 0 && aktiv < hits.length ? hits[aktiv] : undefined;
+  const optionId = (id: string) => `${inputId}-hit-${id}`;
   function vaelg(id: string | null) {
     setSoegning('');
+    setAktiv(-1);
     onVaelg(id);
     soegefelt.current?.focus();
+  }
+
+  function taster(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (hits.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setAktiv((i) => (i + 1) % hits.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setAktiv((i) => (i <= 0 ? hits.length - 1 : i - 1));
+    } else if (e.key === 'Enter' && aktivtHit) {
+      e.preventDefault();
+      vaelg(aktivtHit.id);
+    }
   }
 
   return (
@@ -42,19 +63,25 @@ export function StedVaelger({ register, udelad, udeladTyper, valgt, onVaelg, lab
           <button type="button" onClick={() => vaelg(null)}>Ryd valg</button>
         </div>
       ) : null}
-      <input id={inputId} ref={soegefelt} value={soegning} onChange={(e) => setSoegning(e.target.value)}
-        placeholder="Søg på navn" style={dialogFelt} />
-      {hits.length ? (
-        <ul style={{ listStyle: 'none', margin: '4px 0', padding: 0, maxHeight: 180, overflowY: 'auto' }}>
-          {hits.map((sted) => (
-            <li key={sted.id} style={{ marginBlock: 3 }}>
-              <button type="button" onClick={() => vaelg(sted.id)} style={{ width: '100%', textAlign: 'left' }}>
-                {stedEtiket(sted, register)}
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : soeg ? <div role="status" style={{ fontSize: 13 }}>Ingen steder fundet.</div> : null}
+      <input id={inputId} ref={soegefelt} value={soegning} placeholder="Søg på navn" style={dialogFelt}
+        role="combobox" aria-autocomplete="list" aria-expanded={hits.length > 0} aria-controls={listeId}
+        aria-activedescendant={aktivtHit ? optionId(aktivtHit.id) : undefined}
+        onChange={(e) => { setSoegning(e.target.value); setAktiv(-1); }} onKeyDown={taster} />
+      <ul id={listeId} role="listbox" aria-label={`Forslag til ${label}`} hidden={hits.length === 0}
+        style={{ listStyle: 'none', margin: '4px 0', padding: 0, maxHeight: 180, overflowY: 'auto' }}>
+        {hits.map((sted, i) => (
+          <li key={sted.id} id={optionId(sted.id)} role="option" aria-selected={i === aktiv}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { if (!soegefelt.current?.matches(':disabled')) vaelg(sted.id); }}
+            style={{
+              marginBlock: 3, padding: '3px 6px', cursor: 'pointer', borderRadius: 6, fontSize: 13,
+              border: `1px solid ${T.lineStrong}`, background: i === aktiv ? T.surfaceRaised : '#fff',
+            }}>
+            {stedEtiket(sted, register)}
+          </li>
+        ))}
+      </ul>
+      {hits.length === 0 && soeg ? <div role="status" style={{ fontSize: 13 }}>Ingen steder fundet.</div> : null}
     </div>
   );
 }

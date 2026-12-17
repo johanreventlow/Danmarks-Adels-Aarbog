@@ -86,7 +86,7 @@ async function aabnFlyt(kilde = KILDE) {
 async function vaelgMaal() {
   const felt = dialog().getByLabelText('Mål');
   fireEvent.change(felt, { target: { value: 'Testrup Kirke' } });
-  await userEvent.click(dialog().getByRole('button', { name: /Testrup Kirke .*#4$/ }));
+  await userEvent.click(dialog().getByRole('option', { name: /Testrup Kirke .*#4$/ }));
 }
 
 async function klarMedForventning() {
