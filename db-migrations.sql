@@ -67812,6 +67812,10 @@ SET LOCAL statement_timeout = '30s';
 -- og family_marriage tog før 15a change_set AE (P7) før advisory (P2); de er rettet, og B44a flytter advisory'en til begin_import_kerne,
 -- så ordenen også holder i en transaktion, hvor person_from_persona, koen_rule, spouse_create eller membership_create tager P7 før
 -- family_*.
+-- Undtagelser (kendte): Runneren tager daa-reimport:<kilde>:<profil>, P3 og P4 (preflight) før P1; en direkte SQL-start af samme import
+-- samtidig med runneren kan give 40P01 (kendt rest; importer startes kun gennem runneren). person_from_persona låser sin egen
+-- kildepost (importens INSERT, uden person og binding) efter P7. Undtagelse fra P6<P7: ingen redaktørvej når en sådan post; P2
+-- serialiserer importbatches.
 
 -- K2/B41: kørslen en batch blev begyndt i. Bruges kun af replay-vagten (en batch fra en tidligere kørsel må ikke
 -- genafspilles); aktiverings- og fortrydssættene er kørselsuafhængige. Eksisterende koblinger hører til kørsel 1.
