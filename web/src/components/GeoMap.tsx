@@ -135,6 +135,10 @@ export function GeoMap({
   const callbacksRef = useRef({ onVaelgPerson, onVaelgGods });
   const rammeRef = useRef<HTMLDivElement>(null);
   const [aaben, setAaben] = useState<AabenBoks | null>(null);
+  // MIDLERTIDIGT (#627, PE 17/12): zoomtal i hjørnet på preview, så projektejeren kan vælge klyngegrænsen. Ikke i prod
+  // og ikke i minikortet. Fjernes før merge.
+  const visZoomtal = mode !== 'mini' && location.hostname !== 'danmarks-adels-aarbog.vercel.app';
+  const [zoomtal, setZoomtal] = useState(5);
   const periodeRef = useRef(periode);
   const tallRef = useRef(mode !== 'mini' && visTal);
   const popupRef = useRef<maplibregl.Popup | null>(null);
@@ -162,6 +166,7 @@ export function GeoMap({
       zoom: 5,
     });
     mapRef.current = map;
+    if (visZoomtal) map.on('zoom', () => setZoomtal(map.getZoom()));
     let afmonteret = false;
     const ryddTrae = registrerTraeMoenster(map);
     if (mode === 'explorer') map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
@@ -328,6 +333,18 @@ export function GeoMap({
           }}
         >
           {harSkygge ? KORT_FORKLARING_SKYGGE : KORT_FORKLARING}
+        </div>
+      )}
+      {visZoomtal && (
+        <div
+          data-testid="kort-zoomtal"
+          style={{
+            position: 'absolute', right: 8, top: 8, zIndex: 3, pointerEvents: 'none',
+            background: 'rgba(248, 243, 230, 0.9)', color: T.ink, fontFamily: T.serif,
+            fontSize: 13, padding: '2px 8px', borderRadius: 6,
+          }}
+        >
+          Zoom {zoomtal.toFixed(1)}
         </div>
       )}
     </div>
