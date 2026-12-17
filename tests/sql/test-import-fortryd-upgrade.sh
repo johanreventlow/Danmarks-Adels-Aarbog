@@ -97,6 +97,7 @@ for db in "$dbf" "$dbp"; do
       purge_efter_fortryd_importperson kopi_personbaerende_har_person skelet_boerneklausul_slettet \
       feed_pin_stopper_fortryd laaseorden_fortryd_struktur_og_p8 \
       import_fortryd_personer_fan_out purge_historik_slettet_familie skjul_efter_partner_purge purge_redaktoer_slettet_familie \
+      purge_spoegelsesfamilie_alle_medlemmer purge_barnloes_importaegtefaelle \
       fortryd_change_set_afviser_importens_saet redaktion_kan_ikke_fortryde_fortrydelsen \
       aktivering_ingen_change_set_udskudt; do
     q "$db" -v gruppe="$gruppe" -f tests/sql/test-import-fortryd.sql

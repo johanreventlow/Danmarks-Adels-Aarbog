@@ -26201,6 +26201,11 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('L1b-udskudt', 'private.creation_import_udskudt', ARRAY['person_id'], 'nulstil', '10', 'egen'),
     -- 16b: kopierne af rækker, en importfortrydelse slettede, hører til personen og slettes med den (rækken bevares for andre personer).
     ('L1b-fortrydelse', 'private.creation_import_fortrydelse_raekke', ARRAY['person_ids','raekke'], 'slet', '10', 'egen'),
+    -- 16b (B55a, foreløbig): importens egen promotion (INSERT på en imports skriveliste) på en bevaret familie, hvor P's persona er en gældende
+    -- part, men ikke principal; S39f viger, og promotionen slettes med P.
+    ('L1b-prom-import-naer', 'private.interpretation_promotion', ARRAY['target_type','target_id','interpretation_id'], 'slet', '2c', 'egen'),
+    -- 16b (B55b, foreløbig): importens egen promotion på en familie, der slettes (Fam_del); S39b viger, og promotionen slettes med familien.
+    ('L1b-prom-import-fam', 'private.interpretation_promotion', ARRAY['target_type','target_id','interpretation_id'], 'slet', '2c', 'egen'),
     -- 16a (B48): slettetilladelsens pk er rækkenøglen på en række i en lukket evidensliste (uuid-nøgler, intet person-id); rækken
     -- findes kun inde i den transaktion, der sletter, og slettes igen i den.
     ('L1b-slettetilladelse', 'private.creation_import_slettetilladelse', ARRAY['pk'], 'ingen', NULL, NULL),
@@ -26604,23 +26609,21 @@ END
 $purge_familie_skjult$;
 REVOKE ALL ON FUNCTION private.person_purge_familie_skjult(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
--- S2 (16b fix-runde 2) og B63a (fix-runde 3): familier, en person var medlem af, men som ikke findes mere, fordi en importfortrydelse slettede dem.
--- Kun familier med en fortrydelseskopi (tabel='family') er spøgelsesfamilier; en familie, en redaktør slettede uden for enhver import, er det ikke
--- (dens historik tilhører de andre medlemmer). Live-reglen gælder kopiens medlemmer: højst én anden partner og ingen andre medlemmer, ellers
--- bevares familiens historik (som fam_keep). De tæller som Fam_del, så historikken om deres indhold (en note, et faktum, en narrativ en redaktør
--- tilføjede og fortrød) lukkes med personen. plpgsql (sen binding): kopitabellen oprettes senere.
+-- S2 (16b fix-runde 2), B63a (fix-runde 3) og B63b (fix-runde 4): familier, en person var medlem af, men som ikke findes mere, fordi en
+-- importfortrydelse slettede dem. En spøgelsesfamilie genkendes på personens EGEN medlemskopi (tabel='family_member'); den beviser, at
+-- fortrydelsen slettede familien, og den består, til personen selv slettes (familiekopien har alle medlemmer i person_ids og forsvinder ved
+-- første medlems sletning). En familie, en redaktør slettede uden for enhver import, har ingen medlemskopier og er ingen spøgelsesfamilie (dens
+-- historik tilhører de andre medlemmer). Live-reglen gælder de resterende medlemskopier: højst én anden partner og ingen andre medlemmer, ellers
+-- bevares familiens historik (som fam_keep). Når familiens sidste medlem slettes, er der ingen andre kopier, og historikken lukkes. De tæller
+-- som Fam_del, så historikken om deres indhold (en note, et faktum, en narrativ en redaktør tilføjede og fortrød) lukkes med personen.
+-- plpgsql (sen binding): kopitabellen oprettes senere.
 CREATE OR REPLACE FUNCTION private.person_purge_spoegelsesfamilier(p_person_id bigint)
 RETURNS TABLE(id bigint) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $purge_spoegelse$
 BEGIN
   RETURN QUERY
   SELECT DISTINCT x.fid FROM (
-    SELECT (r.raekke->>'id')::bigint AS fid FROM private.creation_import_fortrydelse_raekke r
-     WHERE r.tabel='family' AND r.person_ids @> ARRAY[p_person_id]
-    UNION
-    SELECT (m.raekke->>'family_id')::bigint FROM private.creation_import_fortrydelse_raekke m
-     WHERE m.tabel='family_member' AND m.raekke->>'person_id'=p_person_id::text
-       AND EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke r
-         WHERE r.tabel='family' AND r.raekke->>'id'=m.raekke->>'family_id')) x
+    SELECT (m.raekke->>'family_id')::bigint AS fid FROM private.creation_import_fortrydelse_raekke m
+     WHERE m.tabel='family_member' AND m.person_ids @> ARRAY[p_person_id] AND m.raekke->>'person_id'=p_person_id::text) x
   WHERE x.fid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.family f WHERE f.id=x.fid)
     AND NOT EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke m
       WHERE m.tabel='family_member' AND m.raekke->>'family_id'=x.fid::text
@@ -26982,8 +26985,10 @@ WITH RECURSIVE
         OR (t.target_type='assertion' AND t.target_id IN (SELECT a.id FROM public.assertion a WHERE
           (a.target_type='fact' AND a.target_id IN (SELECT id FROM ff)) OR (a.target_type='relation' AND a.target_id IN (SELECT id FROM rf_all))))) AS family_target,
       -- B55a (16b fix-runde 3): en promotion, hvis INSERT står på en imports skriveliste, er importens egen; S39f viger for den.
+      -- B55b (fix-runde 4): S39b viger også for den, når målet er en familie, der slettes (Fam_del).
       EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.tabel='private.interpretation_promotion' AND w.op='INSERT'
         AND w.pk=jsonb_build_object('id',t.id)) AS import_egen,
+      t.target_type='family' AND t.target_id IN (SELECT id FROM fam_del) AS fam_del_target,
       -- R39: andres bevarede promotion, hvor P's persona er en gældende part, men ikke principal (S39f's betingelse).
       (t.target_type='family' AND t.target_id IN (SELECT id FROM fam_keep) AND NOT (coalesce(i.source_persona_id IN (SELECT id FROM x),false) OR EXISTS (
         SELECT 1 FROM private.interpretation_party_current principal
@@ -27000,9 +27005,15 @@ WITH RECURSIVE
       OR (t.target_type='relation' AND t.target_id IN (SELECT id FROM rd))
       OR (t.target_type='narrative' AND t.target_id IN (SELECT id FROM n))
       OR (t.target_type='haendelse' AND t.target_id IN (SELECT id FROM h))),
-  prom AS MATERIALIZED (SELECT id,keep_family FROM prom_target WHERE NOT family_target OR own_binding OR (blok_naer AND import_egen)),
+  -- Hver slettet promotion får ét sted: B55a- og B55b-rækkerne har deres egne inventarrækker (fix-runde 4), resten S39a/Prom_egen_fam som før.
+  prom AS MATERIALIZED (SELECT id,
+      CASE WHEN blok_naer AND import_egen THEN 'L1b-prom-import-naer'
+           WHEN family_target AND NOT keep_family AND NOT own_binding AND import_egen AND fam_del_target THEN 'L1b-prom-import-fam'
+           WHEN keep_family THEN 'Prom_egen_fam' ELSE 'S39a' END AS sted
+    FROM prom_target WHERE NOT family_target OR own_binding OR (blok_naer AND import_egen)
+      OR (family_target AND NOT keep_family AND import_egen AND fam_del_target)),
   prom_other AS MATERIALIZED (SELECT id FROM prom_target WHERE family_target AND NOT keep_family
-    AND NOT own_binding),
+    AND NOT own_binding AND NOT (import_egen AND fam_del_target)),
   jrx AS (SELECT '"[a-z_]*person[a-z_]*": "?'||p_person_id::text||'"?[],}]|"[a-z_]*(person|partner)[a-z_]*": \[[^]]*\m'||p_person_id::text||'\M' AS rx),
   token_rx AS (SELECT '\[\[(person:'||p_person_id::text||'|family:('||coalesce((SELECT string_agg(id::text,'|') FROM fam_del),'(?!)')
     ||')|media:('||coalesce((SELECT string_agg(id::text,'|') FROM md),'(?!)')||'))[|\]]' AS rx),
@@ -27155,10 +27166,16 @@ WITH RECURSIVE
     FROM public.family t WHERE t.id IN (SELECT id FROM fam_del)
   UNION ALL
   SELECT 'S39a'::text,'private.interpretation_promotion'::text,jsonb_build_object('id',t.id),'slet'::text,'egen'::text,'{}'::jsonb,0
-    FROM private.interpretation_promotion t WHERE t.id IN (SELECT id FROM prom WHERE NOT keep_family)
+    FROM private.interpretation_promotion t WHERE t.id IN (SELECT id FROM prom WHERE sted='S39a')
   UNION ALL
   SELECT 'Prom_egen_fam'::text,'private.interpretation_promotion'::text,jsonb_build_object('id',t.id),'slet'::text,'egen'::text,'{}'::jsonb,0
-    FROM private.interpretation_promotion t WHERE t.id IN (SELECT id FROM prom WHERE keep_family)
+    FROM private.interpretation_promotion t WHERE t.id IN (SELECT id FROM prom WHERE sted='Prom_egen_fam')
+  UNION ALL
+  SELECT 'L1b-prom-import-naer'::text,'private.interpretation_promotion'::text,jsonb_build_object('id',t.id),'slet'::text,'egen'::text,'{}'::jsonb,0
+    FROM private.interpretation_promotion t WHERE t.id IN (SELECT id FROM prom WHERE sted='L1b-prom-import-naer')
+  UNION ALL
+  SELECT 'L1b-prom-import-fam'::text,'private.interpretation_promotion'::text,jsonb_build_object('id',t.id),'slet'::text,'egen'::text,'{}'::jsonb,0
+    FROM private.interpretation_promotion t WHERE t.id IN (SELECT id FROM prom WHERE sted='L1b-prom-import-fam')
   UNION ALL
   SELECT 'S39b'::text,'private.interpretation_promotion'::text,jsonb_build_object('id',t.id),'blokér'::text,NULL::text,'{}'::jsonb,0
     FROM private.interpretation_promotion t WHERE t.id IN (SELECT id FROM prom_other)
@@ -27571,7 +27588,15 @@ BEGIN
             AND EXISTS (SELECT 1 FROM private.interpretation_party_current pc
               JOIN private.source_persona_identity x ON x.source_persona_id=pc.source_persona_id
               WHERE pc.interpretation_key=i.interpretation_key AND pc.party_role<>'principal'
-                AND x.decision_status='accepted' AND x.canonical_person_id=m.person_id)))) INTO v_ok;
+                AND x.decision_status='accepted' AND x.canonical_person_id=m.person_id))
+          -- B55b (16b fix-runde 4): importens egen promotion på en familie, der slettes: Fam_del fra levende medlemskaber, og familien selv
+          -- står i manifestet som slettet (familie), som for narrativ-publiceringen ovenfor.
+          OR (p_old->>'target_type'='family' AND (p_old->>'target_id')::bigint IN (SELECT id FROM fam_del)
+            AND EXISTS (SELECT 1 FROM private.creation_import_write w
+              WHERE w.tabel='private.interpretation_promotion' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',p_old->'id'))
+            AND EXISTS (SELECT 1 FROM private.person_purge_manifest q WHERE q.xid=m.xid AND q.backend_pid=m.backend_pid
+              AND q.person_id=m.person_id AND q.tabel='family' AND q.grund='familie'
+              AND q.pk=jsonb_build_object('id',(p_old->>'target_id')::bigint))))) INTO v_ok;
       RETURN v_ok;
     ELSE RETURN false;
   END CASE;

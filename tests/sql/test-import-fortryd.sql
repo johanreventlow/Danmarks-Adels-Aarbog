@@ -46,8 +46,10 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
          'purge_efter_fortryd_importperson','kopi_personbaerende_har_person','purge_kopi_bevarer_anden_rigtig',
          'skelet_boerneklausul_slettet','feed_pin_stopper_fortryd','b53_bookmark_suggestion_haendelse_stopper',
          'laaseorden_fortryd_struktur_og_p8','import_fortryd_personer_fan_out','purge_historik_slettet_familie',
-         'skjul_efter_partner_purge','purge_redaktoer_slettet_familie') AS gruppe_kendt,
+         'skjul_efter_partner_purge','purge_redaktoer_slettet_familie',
+         'purge_spoegelsesfamilie_alle_medlemmer','purge_barnloes_importaegtefaelle') AS gruppe_kendt,
        :'gruppe'='purge_redaktoer_slettet_familie' AS g_z_n1,
+       :'gruppe'='purge_spoegelsesfamilie_alle_medlemmer' AS g_z_n2, :'gruppe'='purge_barnloes_importaegtefaelle' AS g_z_b55b,
        :'gruppe'='import_fortryd_personer_fan_out' AS g_y_fan, :'gruppe'='purge_historik_slettet_familie' AS g_y_hist,
        :'gruppe'='skjul_efter_partner_purge' AS g_y_partner,
        :'gruppe'='purge_efter_fortryd_importperson' AS g_x_purge, :'gruppe'='kopi_personbaerende_har_person' AS g_x_kopi,
@@ -2277,6 +2279,7 @@ BEGIN
   -- Fortrydelsen af en import, hvis partner er slettet, stoppes af afvigelsen (køposten er ændret udefra), og redaktøren må rydde den.
   PERFORM pg_temp.ft_tjek('purge_fjernet_import_kan_ikke_fortrydes_automatisk',pg_temp.fo_arter(pg_temp.fo_preview(v_imp)) LIKE '%INDHOLD_AENDRET%');
 END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
 \endif
 
@@ -2319,6 +2322,7 @@ BEGIN
   PERFORM pg_temp.ft_tjek('disp_person_id_nulstillet_raekken_bevaret',NOT EXISTS (SELECT 1 FROM public.person WHERE id=v_prod)
     AND (SELECT person_id IS NULL AND vaerdi='{}'::jsonb AND art='prod_person' FROM private.creation_import_disposition WHERE id=v_d));
 END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
 \endif
 
@@ -2343,6 +2347,7 @@ BEGIN
     PERFORM pg_temp.ft_tjek('barn_purge_blokeret_men_import_i_gang_viser_det',false);
   END IF;
 END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
 \endif
 
@@ -2703,6 +2708,8 @@ BEGIN
     PERFORM pg_temp.ft_tjek('xpt_'||v_t||'_vielsens_promotion_findes_foer',coalesce(cardinality(v_prom),0)>=1);
     v_pv:=public.red_slet_person_helt_preview(v_a);
     PERFORM pg_temp.ft_tjek('xpt_'||v_t||'_ingen_blokering',jsonb_array_length(v_pv->'blokeringer')=0);
+    -- Fix-runde 4: B55a-rækken har sin egen inventarrække og mærkes ikke som Prom_egen_fam (P's egen binding).
+    PERFORM pg_temp.ft_tjek('xpt_'||v_t||'_egen_inventarraekke',v_pv->'steder' ? 'L1b-prom-import-naer' AND NOT v_pv->'steder' ? 'Prom_egen_fam');
     PERFORM public.red_slet_person_helt(v_a,v_pv->>'sha256');
     PERFORM pg_temp.ft_tjek('xpt_'||v_t||'_person_vaek',NOT EXISTS (SELECT 1 FROM public.person WHERE id=v_a));
     PERFORM pg_temp.ft_tjek('xpt_'||v_t||'_vielsens_promotion_slettet',NOT EXISTS (SELECT 1 FROM private.interpretation_promotion p WHERE p.id=ANY(v_prom))
@@ -2719,6 +2726,7 @@ BEGIN
     PERFORM pg_temp.ft_tjek('xpt_'||v_t||'_fortryd_afvist',pg_temp.fo_forsoeg(v_imp,'y-fe'||v_i)<>'OK');
   END LOOP;
 END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
 \endif
 
@@ -2782,6 +2790,93 @@ BEGIN
   PERFORM public.red_slet_person_helt(v_a1,v_pv->>'sha256');
   PERFORM pg_temp.ft_tjek('xn2_noteloggen_bevaret',(SELECT count(*) FROM public.change_event e WHERE e.tabel='note'
     AND (e.foer->>'target_id'=v_fam::text OR e.efter->>'target_id'=v_fam::text))=v_note_foer);
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- purge_spoegelsesfamilie_alle_medlemmer (B63b, N2): en spøgelsesfamilie genkendes på personens egen medlemskopi, ikke på familiekopien (som
+-- forsvinder ved første medlems sletning). Importfamilie med to forældre og to børn; en redaktør tilføjer og fjerner en note på familien;
+-- fortrydelse; alle fire medlemmer personslettes efter hinanden. Live-reglen på de resterende medlemskopier holder noteloggen, mens et barn
+-- er tilbage; efter den sidste sletning er der ingen historik om familiens indhold.
+\if :g_z_n2
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_fam bigint; v_nid bigint; v_note_foer bigint; v_pv jsonb; v_n text; v_p bigint;
+BEGIN
+  s:=pg_temp.ak_alt(106); v_imp:=(s->>'import')::uuid; v_fam:=(s->>'familie')::bigint;
+  PERFORM public.begin_change_set('z2_note','Opdigtet note');
+  INSERT INTO public.note(target_type,target_id,indhold) VALUES ('family',v_fam,'Opdigtet notetekst om en vielse') RETURNING id INTO v_nid;
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM public.begin_change_set('z2_note_fjern','Opdigtet fjernelse');
+  DELETE FROM public.note WHERE id=v_nid;
+  PERFORM set_config('app.change_set_id','',true);
+  SELECT count(*) INTO v_note_foer FROM public.change_event e WHERE e.tabel='note' AND (e.foer->>'target_id'=v_fam::text OR e.efter->>'target_id'=v_fam::text);
+  PERFORM pg_temp.ft_tjek('xn3_noten_har_historik_foer',v_note_foer>=2);
+  PERFORM pg_temp.fo_fortryd(v_imp,'x-n3');
+  PERFORM pg_temp.ft_tjek('xn3_familien_er_vaek',NOT EXISTS (SELECT 1 FROM public.family WHERE id=v_fam));
+  FOREACH v_n IN ARRAY ARRAY['fm-a#1','fm-c1','fm-c2','fm-a'] LOOP
+    v_p:=(s->'personer'->>v_n)::bigint;
+    v_pv:=public.red_slet_person_helt_preview(v_p);
+    PERFORM pg_temp.ft_tjek('xn3_'||v_n||'_preview_uden_blokering',jsonb_array_length(v_pv->'blokeringer')=0);
+    PERFORM public.red_slet_person_helt(v_p,v_pv->>'sha256');
+    PERFORM pg_temp.ft_tjek('xn3_'||v_n||'_slettet',NOT EXISTS (SELECT 1 FROM public.person WHERE id=v_p)
+      AND NOT EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke WHERE person_ids @> ARRAY[v_p]));
+    IF v_n='fm-c1' THEN
+      -- Et barn (fm-c2) og en forælder er tilbage i kopierne: familien er ikke »kun partnere«, og noteloggen består.
+      PERFORM pg_temp.ft_tjek('xn3_noteloggen_bevaret_mens_barn_er_tilbage',(SELECT count(*) FROM public.change_event e WHERE e.tabel='note'
+        AND (e.foer->>'target_id'=v_fam::text OR e.efter->>'target_id'=v_fam::text))=v_note_foer);
+    END IF;
+  END LOOP;
+  PERFORM pg_temp.ft_tjek('xn3_ingen_notehistorik_efter_sidste',NOT EXISTS (SELECT 1 FROM public.change_event e WHERE e.tabel='note'
+    AND (e.foer->>'target_id'=v_fam::text OR e.efter->>'target_id'=v_fam::text)));
+  PERFORM pg_temp.ft_tjek('xn3_ingen_noteteskt_efter_sidste',NOT EXISTS (SELECT 1 FROM public.change_event e
+    WHERE coalesce(e.foer::text,'')||coalesce(e.efter::text,'') LIKE '%Opdigtet notetekst om en vielse%'));
+  PERFORM pg_temp.ft_tjek('xn3_ingen_medlemskopi_tilbage',NOT EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke r
+    WHERE r.tabel IN ('family','family_member') AND coalesce(r.raekke->>'family_id',r.raekke->>'id')=v_fam::text));
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- purge_barnloes_importaegtefaelle (B55b): importens egen ægtefælle (fm-a#1) i et barnløst importægteskab kan slettes, både mens importen er
+-- aktiveret og mens den er skjult. S39b viger for importskrevne promotions på familien, der slettes; de slettes med familien (egen). Intet spor
+-- af ægtefællen er tilbage, partneren fm-a består, og fortrydelsen afvises bagefter (B56).
+\if :g_z_b55b
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_a bigint; v_b bigint; v_fam bigint; v_pv jsonb; v_i integer; v_t text; v_prom uuid[];
+BEGIN
+  FOR v_i IN 0..1 LOOP
+    v_t:=CASE v_i WHEN 0 THEN 'aktiv' ELSE 'skjult' END;
+    s:=pg_temp.ak_alt(107+v_i,ARRAY[]::text[]); v_imp:=(s->>'import')::uuid; v_fam:=(s->>'familie')::bigint;
+    v_a:=(s->'personer'->>'fm-a#1')::bigint; v_b:=(s->'personer'->>'fm-a')::bigint;
+    PERFORM pg_temp.ak_overgang(v_imp,'activate','b5-a'||v_i);
+    IF v_i=1 THEN PERFORM pg_temp.ak_overgang(v_imp,'hide','b5-h'||v_i); END IF;
+    SELECT array_agg(p.id) INTO v_prom FROM private.interpretation_promotion p
+      JOIN private.creation_import_write w ON w.tabel='private.interpretation_promotion' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',p.id)
+     WHERE p.target_type='family' AND p.target_id=v_fam;
+    PERFORM pg_temp.ft_tjek('xb5_'||v_t||'_importens_promotion_paa_familien',coalesce(cardinality(v_prom),0)>=1);
+    PERFORM pg_temp.ft_tjek('xb5_'||v_t||'_barnloes',NOT EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND rolle<>'partner'));
+    v_pv:=public.red_slet_person_helt_preview(v_a);
+    IF jsonb_array_length(v_pv->'blokeringer')>0 THEN RAISE NOTICE 'blokeringer %: %',v_t,v_pv->'blokeringer'; END IF;
+    PERFORM pg_temp.ft_tjek('xb5_'||v_t||'_ingen_blokering',jsonb_array_length(v_pv->'blokeringer')=0);
+    PERFORM pg_temp.ft_tjek('xb5_'||v_t||'_egen_inventarraekke',v_pv->'steder' ? 'L1b-prom-import-fam');
+    PERFORM public.red_slet_person_helt(v_a,v_pv->>'sha256');
+    PERFORM pg_temp.ft_tjek('xb5_'||v_t||'_person_vaek',NOT EXISTS (SELECT 1 FROM public.person WHERE id=v_a));
+    PERFORM pg_temp.ft_tjek('xb5_'||v_t||'_familie_og_promotions_vaek',NOT EXISTS (SELECT 1 FROM public.family WHERE id=v_fam)
+      AND NOT EXISTS (SELECT 1 FROM private.interpretation_promotion p WHERE p.id=ANY(v_prom))
+      AND NOT EXISTS (SELECT 1 FROM private.interpretation_promotion p WHERE (p.target_type='person' AND p.target_id=v_a)
+        OR (p.target_type='family' AND p.target_id=v_fam)));
+    PERFORM pg_temp.ft_tjek('xb5_'||v_t||'_intet_spor',NOT EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke WHERE person_ids @> ARRAY[v_a])
+      AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE canonical_person_id=v_a)
+      AND NOT EXISTS (SELECT 1 FROM public.family_member WHERE person_id=v_a)
+      AND NOT EXISTS (SELECT 1 FROM public.change_event e WHERE e.tabel='person' AND e.row_pk=jsonb_build_object('id',v_a)));
+    PERFORM pg_temp.ft_tjek('xb5_'||v_t||'_partneren_bestaar',EXISTS (SELECT 1 FROM public.person WHERE id=v_b));
+    PERFORM pg_temp.ft_tjek('xb5_'||v_t||'_fortryd_afvist',pg_temp.fo_forsoeg(v_imp,'b5-fe'||v_i)<>'OK');
+  END LOOP;
 END $test$;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;

@@ -13468,7 +13468,8 @@ BEGIN
   -- 7b L1b (rygrad): importens nye rækker (udskudte familieled m.fl.) i inventaret, flettet med steder fase 3.
   -- 7b L1b PR 3 (Task 16a): L1b-slettetilladelse (slettetilladelsens pk, handling ingen).
   -- 7b L1b PR 3 (Task 16b): L1b-disposition/L1b-udskudt nulstil og L1b-fortrydelse slet (B54, B55).
-  IF v_hash IS DISTINCT FROM '83e6fc98c9cfc6d0d1485761a7b0b05f' THEN
+  -- 7b L1b PR 3 (Task 16b fix-runde 4): L1b-prom-import-naer (B55a) og L1b-prom-import-fam (B55b), slet egen i fase 2c.
+  IF v_hash IS DISTINCT FROM 'b1f89646f2e03f4c3e0eb4a117ab58b2' THEN
     RAISE EXCEPTION 'PURGE_INVENTAR_HASH: person_purge_inventar';
   END IF;
 END $purge_verify_inventory_hash$;
@@ -15942,7 +15943,7 @@ BEGIN
     -- Task 16a (B46-B49): slettetilladelsen, de to DELETE-grene (erstatter prodfunktionerne reject_evidence_mutation og
     -- reject_narrative_publication_event_mutation), udskudte_fjern og de to kataloger, der fik slettetilladelsens række.
     ('private.creation_import_tabelklasse()','31500bebd07601f58dd71ef5cb1ef44f','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_inventar()','f51836c8507c98f22c428671c88e6d04','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_inventar()','1012451163fc54d89550794c5f989089','search_path=pg_catalog, public, private',NULL),
     ('private.reject_evidence_mutation()','63000f2070fecc2f5dfa183c75528dba','search_path=pg_catalog, public, private',NULL),
     ('private.reject_narrative_publication_event_mutation()','68ff5e900a5e7be33e0d7865b8a66122','search_path=pg_catalog, public, private',NULL),
     ('private.creation_import_slettetilladte_tabeller()','77e78c992fb35192801e36f2fb227689','search_path=pg_catalog, public, private',NULL),
@@ -15963,11 +15964,13 @@ BEGIN
     ('private.import_fortryd_personer(text,jsonb)','9833e8e220c35725cb8f9fd720a7b0be','search_path=pg_catalog, public, private',NULL),
     ('private.import_fortryd_raekkefoelge()','d831c9895a0a34b1d3f12e40e04a74f8','search_path=pg_catalog',NULL),
     ('private.import_fortryd_slet_tabel(text)','74458b6079fa5be92c4ad74ab6e5f46f','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_plan_fra_historik(bigint,jsonb)','3c233f044297dd00398e4c3c036029f9','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_plan_fra_historik(bigint,jsonb)','0da1de9fb7588ce78fa4ec6ea021787c','search_path=pg_catalog, public, private',NULL),
     -- Fix-runde 1 (B63, B52b, I1): personsletningens gate og preview, personsletningens krop og fortrydelsen af et change_set pinnes (B52 krævede det).
     ('private.person_purge_preview_fra_plan(bigint,jsonb)','05a106617f8f97eff44b2c08f5d8bd00','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_historik(bigint)','e3697e3f09915541a2674c564674047a','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_spoegelsesfamilier(bigint)','984795a17b1c17caad948a6384736471','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_spoegelsesfamilier(bigint)','8b7bec6bd8791e743e059e83ff1829c7','search_path=pg_catalog, public, private',NULL),
+    -- Fix-runde 4 (N3): manifestvagten undtager DELETE på uforanderlige evidenstabeller og ændres i prod (B55a, B55b); pinnes som de øvrige.
+    ('private.person_purge_tilladt(text,jsonb)','d841a95a6117faadad29d571553ad8aa','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_findes(bigint)','6ab751a2c3c42acd6d1664dd033e8133','search_path=pg_catalog, public, private',NULL),
     ('public.red_slet_person_helt_preview(bigint)','04f087c20fe057f9a46f70e581dfd109','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_slet_person_helt(bigint,text)','afc8f7a840138864245ea7c167dffe4f','search_path=pg_catalog, public, private','authenticated'),
