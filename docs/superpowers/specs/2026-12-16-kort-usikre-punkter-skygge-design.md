@@ -108,7 +108,7 @@ Prod 2026-12-16: gemte omtrentlige uden ID = gods 40, kirke 25, null 4, bygning 
 ### Kortstil (`@daa/map-style`)
 
 **Ændret 17/12 (projektejeren): fast slør på skærmen, ikke meter.** Sløret siger kun »her er vi usikre«, ikke hvor
-bredt. Radius 30 px (seglet er 26 px), `circle-blur` 1, `circle-opacity` 0.35, ingen `minzoom` og ingen udtoning:
+bredt. Radius 36 px (seglet er 26 px; 30 før), `circle-blur` 1, `circle-opacity` 0.45 (0.35 før; begge PE 17/12), ingen `minzoom` og ingen udtoning:
 samme slør ved alle zoomniveauer, så byens usikkerhed også ses langt ude og helt inde. Det krymper ikke ved indzoom
 (det ville se mere præcist ud tæt på). Typens radius (tabellen ovenfor) bestemmer nu kun *hvem* der får slør; `r22`
 regnes stadig i kernen og sendes med, men laget bruger den ikke; fjernes i en oprydning, når sløret er godkendt.

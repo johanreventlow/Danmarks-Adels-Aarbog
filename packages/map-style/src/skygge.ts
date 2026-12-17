@@ -3,8 +3,8 @@ import type { CircleLayerSpecification } from '@maplibre/maplibre-gl-style-spec'
 /** Lag- og kilde-id for den bløde skygge under usikre kortpunkter (#627). */
 export const SKYGGE_ID = 'kort-skygger';
 
-/** Skyggens radius i skærmpixel: et slør lidt over dobbelt så bredt som seglet (26 px). */
-export const SKYGGE_PX = 30;
+/** Skyggens radius i skærmpixel: et slør knap tre gange så bredt som seglet (26 px); 30 før PE 17/12. */
+export const SKYGGE_PX = 36;
 
 /** Klynger dannes til og med denne zoom (projektejeren 17/12: før 14, kvartersniveau; 11, 8, 10 og 11 prøvet, nu 12). */
 export const KLYNGE_MAX_ZOOM = 12;
@@ -31,7 +31,7 @@ export function skyggeLag(farve: string): CircleLayerSpecification {
       'circle-color': farve,
       'circle-radius': SKYGGE_PX,
       'circle-blur': 1,
-      'circle-opacity': 0.35,
+      'circle-opacity': 0.45,
     },
   };
 }

@@ -20,11 +20,11 @@ describe('skyggeLag', () => {
   });
 
   it('har fast størrelse og tydelighed på skærmen', () => {
-    expect(SKYGGE_PX).toBe(30);
+    expect(SKYGGE_PX).toBe(36);
     expect(lag.paint?.['circle-color']).toBe('#7a1f2b');
-    expect(lag.paint?.['circle-radius']).toBe(30);
+    expect(lag.paint?.['circle-radius']).toBe(36);
     expect(lag.paint?.['circle-blur']).toBe(1);
-    expect(lag.paint?.['circle-opacity']).toBe(0.35);
+    expect(lag.paint?.['circle-opacity']).toBe(0.45);
     expect(lag.paint).not.toHaveProperty('circle-stroke-width');
   });
 
