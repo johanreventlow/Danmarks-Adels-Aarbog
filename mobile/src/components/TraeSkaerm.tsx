@@ -28,7 +28,7 @@ import { hjemForslag, traeSlot } from '@/data/hjem';
 import { gaaTilForslag } from '@/data/gaaTilForslag';
 import { boernIBogensOrden, childrenOf, kunAarstal, parentsOf } from '@/data/selectors';
 import type { Model, ModelPerson } from '@/data/types';
-import { CARD_GAP, CARD_H, CARD_W, HSTEP, NOTE_BUND, STEPY, fokusMidte, lodretLuft } from '@/components/generationerGeometri';
+import { CARD_GAP, CARD_H, CARD_W, HSTEP, NOTE_BUND, STEPY, fokusMidte, lodretLuft, skraaGeometri, soeskendeMidte } from '@/components/generationerGeometri';
 import { ForaelderRaekke } from '@/components/ForaelderRaekke';
 import { restFra, vejRute, vejTilMig, type Restvej, type Vej, type VejRute, type VejVisning } from '@/data/vejviser';
 import { selectDitTilManglerOffline, selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
@@ -858,7 +858,11 @@ function VariantC({ model, visForfar, daekket = 0 }: {
             const usikkerKant = (barn: string, foraelder: string = snapPath[r.d]) =>
               !!konfTekst(model.indexes.konfByEdge?.[`${barn}|${foraelder}`]);
             const stiplet = usikkerKant(snapPath[r.d + 1]);
-            const roed = redV.has(r.d);
+            // Knækker stregen til en søskende i dette mellemrum, tegner den selv sin halvdel ved midten; rygraden er grå.
+            const skraaHer = rute?.skraa && rute.skraa.gap === r.d ? rute.skraa : null;
+            const roed = redV.has(r.d) && !skraaHer;
+            const fortsaetterX = rute?.fortsaetter && rute.fortsaetter.d === r.d
+              ? soeskendeMidte(size.w, rute.fortsaetter.idx, r.selIndex) : null;
             return (
               <View key={raekkeNoegle(r.d)} style={{ height: STEPY, justifyContent: 'flex-start' }}>
                 {/* Lodret rygrad-segment i mellemrummet UNDER kortet (kortet er top-justeret),
@@ -869,17 +873,17 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                     {stiplet && <StipletSporstreg farve={roed ? Colors.bordeaux : SPINE_COLOR} bredde={roed ? 2 : 1.5} />}
                   </View>
                 )}
-                {rute?.skraa && rute.skraa.gap === r.d && (() => {
-                  const midt = size.w / 2;
-                  const maal = midt + (rute.skraa.til - rute.skraa.fra) * HSTEP;
-                  const synlig = maal >= CARD_W / 4 && maal <= size.w - CARD_W / 4;
-                  const slut = Math.max(10, Math.min(size.w - 10, maal));
+                {skraaHer && (() => {
+                  // Står fokus under forælderen, går vejen op fra sporets barn og knækker midt i mellemrummet (kun den
+                  // nederste halvdel er rød); står fokus på forælderen, går den ned fra hende (øverste halvdel).
+                  const { midt, slut, synlig, halvdel } = skraaGeometri(size.w, skraaHer.fra, skraaHer.til, snapDepth > r.d);
                   const venstre = Math.min(midt, slut);
-                  const stipletRute = usikkerKant(rows[r.d + 1].sibIds[rute.skraa.til]);
+                  const stipletRute = usikkerKant(rows[r.d + 1].sibIds[skraaHer.til]);
+                  const stipletMidt = halvdel === 'nedre' ? stiplet : stipletRute;
                   return (
                     <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: GAP_V }}>
-                      <View style={{ position: 'absolute', left: midt - 1, top: 0, width: 2, height: GAP_V / 2 + 1, backgroundColor: stipletRute ? 'transparent' : Colors.bordeaux }}>
-                        {stipletRute && <StipletSporstreg farve={Colors.bordeaux} bredde={2} />}
+                      <View testID={`rute-skraa-${halvdel}`} style={{ position: 'absolute', left: midt - 1, top: halvdel === 'nedre' ? GAP_V / 2 - 1 : 0, width: 2, height: GAP_V / 2 + 1, backgroundColor: stipletMidt ? 'transparent' : Colors.bordeaux }}>
+                        {stipletMidt && <StipletSporstreg farve={Colors.bordeaux} bredde={2} />}
                       </View>
                       <View style={{ position: 'absolute', left: venstre, top: GAP_V / 2 - 1, width: Math.abs(slut - midt), height: 2, backgroundColor: Colors.bordeaux }} />
                       {synlig ? (
@@ -918,10 +922,6 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                     <ForaelderRaekke model={model} barn={fokusId} vist={vistForaelder} vistRaekke={r.sibIds} bredde={size.w}
                       traeNoegle={aktivtTrae} stiVersion={stiVersion} maalForaelder={maalForaelder}
                       onTraekStatus={ingenTraekStatus} onVaelg={(f) => vaelgForaelder(fokusId, f)} />
-                    {rute?.fortsaetter && rute.fortsaetter.d === r.d && (
-                      <Mono size={13} color={Colors.bordeaux} pointerEvents="none"
-                        style={{ position: 'absolute', top: CARD_H - 17, left: hPad + (rute.fortsaetter.idx - r.selIndex) * HSTEP, width: CARD_W, textAlign: 'center' }}>▾</Mono>
-                    )}
                   </>
                 ) : (
                 <ScrollView
@@ -970,11 +970,15 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                       </Pressable>
                     );
                   })}
-                  {/* A: rute fortsætter off-screen ned fra dette søskende-kort */}
-                  {rute?.fortsaetter && rute.fortsaetter.d === r.d && (
-                    <Mono size={13} color={Colors.bordeaux} style={{ position: 'absolute', top: CARD_H - 17, left: hPad + rute.fortsaetter.idx * HSTEP, width: CARD_W, textAlign: 'center' }}>▾</Mono>
-                  )}
                 </ScrollView>
+                )}
+                {/* Vejen fortsætter ned fra søskendekortet uden for de viste rækker: en rød stump ud af kortets bund og
+                    en pil, så stregen hænger sammen med knækket over kortet. */}
+                {fortsaetterX != null && (
+                  <View testID="rute-fortsaetter" pointerEvents="none" style={{ position: 'absolute', left: fortsaetterX - CARD_W / 2, top: CARD_H, width: CARD_W, alignItems: 'center' }}>
+                    <View style={{ width: 2, height: GAP_V / 2, backgroundColor: Colors.bordeaux }} />
+                    <Mono size={13} color={Colors.bordeaux} style={{ marginTop: -6, lineHeight: 15 }}>▾</Mono>
+                  </View>
                 )}
               </View>
             );
