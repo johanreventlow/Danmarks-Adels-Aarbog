@@ -9,12 +9,20 @@ CREATE FUNCTION pg_temp.ft_m(p_tryk text) RETURNS text LANGUAGE sql IMMUTABLE AS
 CREATE FUNCTION pg_temp.ft_p(p_tryk text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT pg_temp.rygrad_sha('ft-p:'||p_tryk) $$;
 
 -- Autorisation til én overgang (p_op: import_activate, import_hide eller import_reverse) for importen, bundet til den.
-CREATE FUNCTION pg_temp.ft_overgang_auth(p_import uuid,p_op text,p_tryk text) RETURNS uuid LANGUAGE plpgsql AS $$
+-- B41b (Task 15b): elementets værdi er {status_foer, overgang_nr} for importens tilstand LIGE NU (status og antal tidligere
+-- overgangsbatches). Giver værdien; p_status/p_nr kan tvinges for at prøve en forældet eller forkert autorisation.
+CREATE FUNCTION pg_temp.ft_overgang_vaerdi(p_import uuid,p_status text DEFAULT NULL,p_nr integer DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('status_foer',coalesce(p_status,(SELECT status FROM private.creation_import WHERE id=p_import)),
+    'overgang_nr',coalesce(p_nr,(SELECT count(*)::integer FROM private.creation_import_batch c
+       JOIN private.reimport_batch b ON b.id=c.batch_id JOIN private.reimport_authorization a ON a.id=b.authorization_id
+      WHERE c.import_id=p_import AND a.expected_counts ?| ARRAY['import_activate','import_hide','import_reverse'])))
+$$;
+CREATE FUNCTION pg_temp.ft_overgang_auth(p_import uuid,p_op text,p_tryk text,p_status text DEFAULT NULL,p_nr integer DEFAULT NULL) RETURNS uuid LANGUAGE plpgsql AS $$
 DECLARE v_key text:=(SELECT import_key FROM private.creation_import WHERE id=p_import);
 BEGIN
   RETURN pg_temp.rygrad_autoriser(pg_temp.ft_m(p_tryk),pg_temp.ft_p(p_tryk),
     jsonb_build_object('person_creates',0,'source_evidence',0,p_op,1),
-    jsonb_build_object(replace(p_op,'_','-')||':'||v_key,'{}'::jsonb),p_import);
+    jsonb_build_object(replace(p_op,'_','-')||':'||v_key,pg_temp.ft_overgang_vaerdi(p_import,p_status,p_nr)),p_import);
 END $$;
 
 -- Som ft_overgang_auth, men manifest- og previewhash kan vælges hver for sig (en ny autorisation med nyt preview).
@@ -23,7 +31,7 @@ DECLARE v_key text:=(SELECT import_key FROM private.creation_import WHERE id=p_i
 BEGIN
   RETURN pg_temp.rygrad_autoriser(pg_temp.ft_m(p_manifest_tryk),pg_temp.ft_p(p_preview_tryk),
     jsonb_build_object('person_creates',0,'source_evidence',0,p_op,1),
-    jsonb_build_object(replace(p_op,'_','-')||':'||v_key,'{}'::jsonb),p_import);
+    jsonb_build_object(replace(p_op,'_','-')||':'||v_key,pg_temp.ft_overgang_vaerdi(p_import)),p_import);
 END $$;
 
 -- Prøver en start (p_overgang: red_begin_import_overgang, ellers red_begin_import_batch) i en delransaktion, som altid
