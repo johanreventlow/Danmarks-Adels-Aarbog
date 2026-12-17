@@ -68187,6 +68187,7 @@ BEGIN
   PERFORM private.import_narrativer(v_import.id,true);
   PERFORM set_config('app.creation_import_element',p_element_id,true);
   v_personer:=private.import_personer(v_import.id);
+  PERFORM set_config('app.change_set_id','',true);
   UPDATE public.person SET staged=false WHERE id=ANY(v_personer) AND staged IS DISTINCT FROM false;
   GET DIAGNOSTICS v_n_person=ROW_COUNT;
   UPDATE public.slaegt SET status='historical'
@@ -68267,6 +68268,7 @@ BEGIN
   END LOOP;
   v_n_udskudt:=private.udskudte_fjern(v_import.id);
   v_personer:=private.import_personer(v_import.id);
+  PERFORM set_config('app.change_set_id','',true);
   UPDATE public.person SET staged=true WHERE id=ANY(v_personer) AND staged IS DISTINCT FROM true;
   GET DIAGNOSTICS v_n_person=ROW_COUNT;
   UPDATE public.slaegt SET status='inactive'
