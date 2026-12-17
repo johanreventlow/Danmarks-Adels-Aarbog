@@ -93,3 +93,48 @@ BEGIN
   UPDATE private.creation_import SET status='skrevet' WHERE id=(s->>'import')::uuid;
   RETURN s;
 END $$;
+
+-- Task 15b fix 1 (B62): et scenarie med ALT en læser kan se: personer, narrativer, personfakta, en familie med børn, ægtefælle og vielse (family_marriage),
+-- samt en personpost med navn og fødsel (fakta). Kræver fixturerne rygrad, hjaelpere, person, identitet, fakta, aegtefaelle, accept, familie,
+-- fortryd-hjaelpere og denne fil. Importen sættes til »skrevet«, slægten til inaktiv. Giver s || {personer: {nøgle: id}, familie: id}.
+CREATE FUNCTION pg_temp.ak_alt(p_nr integer) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE s jsonb; v_imp uuid; v_pers jsonb; p jsonb; v_fam bigint;
+BEGIN
+  s:=pg_temp.pf_scenarie(p_nr,0,true,pg_temp.fm_extra()||pg_temp.fk_extra()); v_imp:=(s->>'import')::uuid;
+  v_pers:=pg_temp.fk_personer(s,'alt-s5-'||p_nr,ARRAY['fm-c1','fm-c2','fm-a','fk-a']);
+  PERFORM pg_temp.fm_s3_flyt(s);
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','alt-sp-'||p_nr,jsonb_build_array(pg_temp.ag_create(s,'fm-a#1')));
+  p:=pg_temp.fm_payload(s,'fm-a',1,ARRAY['fm-c1','fm-c2'],2,'fm-a#1');
+  PERFORM pg_temp.fm_koer(v_imp,'alt-f-'||p_nr,jsonb_build_array(p));
+  v_fam:=pg_temp.fm_familie(v_imp,pg_temp.fm_element(p));
+  PERFORM pg_temp.fm_accept(s,'alt-acc-'||p_nr,'fm-a#1',p);
+  PERFORM pg_temp.fm_vkoer(v_imp,'alt-v-'||p_nr,jsonb_build_array(pg_temp.fm_vpayload(s,'fm-a',1,'fm-a#1')));
+  PERFORM pg_temp.fk_koer(v_imp,'alt-fk-'||p_nr,jsonb_build_array(pg_temp.fk_payload(s,'fk-a','navn'),pg_temp.fk_payload(s,'fk-a','fødsel')));
+  UPDATE public.slaegt SET status='inactive' WHERE id=(s->>'slaegt')::bigint;
+  UPDATE private.creation_import SET status='skrevet' WHERE id=v_imp;
+  RETURN s||jsonb_build_object('personer',v_pers,'familie',v_fam);
+END $$;
+
+-- Hvad en læser (anon) kan se af ALT importen har skrevet. Giver tællinger; slaegt og family er referencerækker (B62: offentlige efter design).
+CREATE FUNCTION pg_temp.ak_flade(p_slaegt bigint,p_familie bigint,p_personer bigint[],p_anon boolean DEFAULT true) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_for text:=coalesce(current_setting('request.jwt.claim.sub',true),''); v_res jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub','',true);
+  IF p_anon THEN SET LOCAL ROLE anon; END IF;
+  SELECT jsonb_build_object(
+    'slaegt',(SELECT count(*) FROM public.slaegt WHERE id=p_slaegt),
+    'family',(SELECT count(*) FROM public.family WHERE id=p_familie),
+    'person',(SELECT count(*) FROM public.person WHERE id=ANY(p_personer)),
+    'family_member',(SELECT count(*) FROM public.family_member WHERE family_id=p_familie OR person_id=ANY(p_personer)),
+    'fakta_person',(SELECT count(*) FROM public.fact WHERE subjekt_type='person' AND subjekt_id=ANY(p_personer)),
+    'fakta_familie',(SELECT count(*) FROM public.fact WHERE subjekt_type='family' AND subjekt_id=p_familie),
+    'relation',(SELECT count(*) FROM public.relation WHERE (subjekt_type='person' AND subjekt_id=ANY(p_personer))
+                  OR (objekt_type='person' AND objekt_id=ANY(p_personer))
+                  OR (subjekt_type='family' AND subjekt_id=p_familie) OR (objekt_type='family' AND objekt_id=p_familie)),
+    'narrative',(SELECT count(*) FROM public.narrative WHERE subjekt_type='person' AND subjekt_id=ANY(p_personer)),
+    'haendelse',(SELECT count(*) FROM public.haendelse WHERE subjekt_type='person' AND subjekt_id=ANY(p_personer))
+  ) INTO v_res;
+  IF p_anon THEN RESET ROLE; END IF;
+  PERFORM set_config('request.jwt.claim.sub',v_for,true);
+  RETURN v_res;
+END $$;

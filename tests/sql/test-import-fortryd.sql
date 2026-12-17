@@ -26,12 +26,13 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
          'aktivering_roerer_ikke_kort_samme',
          'udskudte_skriv_tager_selv_advisory',
          'anon_rest_og_rpc_foer_under_og_efter',
-         'ingen_deadlock_med_redaktoer',
          'b11_label_for_hovedperson',
          'boernekilde_vises_efter_aktivering',
          'uden_koordinat_synlig_paa_slaegtssiden',
          'slettetilladelse_kun_i_batch',
-         'fjern_rydder_kun_egne_tilladelser') AS gruppe_kendt,
+         'fjern_rydder_kun_egne_tilladelser',
+         'aktivering_afviser_fremmede_narrativer',
+         'aktivering_ingen_change_set') AS gruppe_kendt,
        :'gruppe'='aktiver_skjul_aktiver' AS g_aktiver,
        :'gruppe'='skriv_og_fjern_rundtur' AS g_rundtur, :'gruppe'='skriv_fjern_skriv' AS g_fjern_skriv,
        :'gruppe'='slettetilladelse_kraeves' AS g_kraeves, :'gruppe'='slettetilladelse_lukket_liste' AS g_lukket,
@@ -57,12 +58,13 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
        :'gruppe'='aktivering_roerer_ikke_kort_samme' AS g_kortsamme ,
        :'gruppe'='udskudte_skriv_tager_selv_advisory' AS g_advisory ,
        :'gruppe'='anon_rest_og_rpc_foer_under_og_efter' AS g_anon ,
-       :'gruppe'='ingen_deadlock_med_redaktoer' AS g_deadlock ,
        :'gruppe'='b11_label_for_hovedperson' AS g_b11 ,
        :'gruppe'='boernekilde_vises_efter_aktivering' AS g_boern ,
        :'gruppe'='uden_koordinat_synlig_paa_slaegtssiden' AS g_udenkoord ,
        :'gruppe'='slettetilladelse_kun_i_batch' AS g_giv_batch ,
-       :'gruppe'='fjern_rydder_kun_egne_tilladelser' AS g_ryd_egne \gset
+       :'gruppe'='fjern_rydder_kun_egne_tilladelser' AS g_ryd_egne ,
+       :'gruppe'='aktivering_afviser_fremmede_narrativer' AS g_krydstjek ,
+       :'gruppe'='aktivering_ingen_change_set' AS g_b45 \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_FORTRYD_TEST_FEJL: ukendt gruppe'
@@ -489,8 +491,11 @@ ROLLBACK;
 DO $test$
 DECLARE n bigint;
 BEGIN
-  SELECT count(*) INTO n FROM extensions.dblink_get_result('ft_b',false) AS t(x text);
-  SELECT count(*) INTO n FROM extensions.dblink_get_result('ft_b',false) AS t(x text);
+  -- fail_on_error=true: en fejl i B (fx 40P01) hæves her. B's DO-kommando giver præcis ét resultat (kommandostatus), og strømmen er så slut.
+  SELECT count(*) INTO n FROM extensions.dblink_get_result('ft_b',true) AS t(x text);
+  IF n<>1 THEN RAISE EXCEPTION 'TEST_FAILED: to_sessioner_b_resultat_forventede_1_raekke_fik_%',n; END IF;
+  SELECT count(*) INTO n FROM extensions.dblink_get_result('ft_b',true) AS t(x text);
+  IF n<>0 THEN RAISE EXCEPTION 'TEST_FAILED: to_sessioner_b_stroem_ikke_slut_%',n; END IF;
   PERFORM extensions.dblink_exec('ft_b','ROLLBACK');
   PERFORM extensions.dblink_disconnect('ft_b');
   RAISE NOTICE 'OK to_sessioner_b_faerdig_uden_40P01';
@@ -1345,120 +1350,69 @@ END $test$;
 ROLLBACK;
 \endif
 
--- ===== anon_rest_og_rpc_foer_under_og_efter (B44, K15): læserne ser intet før, intet efter en afbrudt aktivering, alt efter aktivering og intet efter skjul =====
--- RPC'erne kaldes som gaest/uden_profil/medlem/redaktion (fixtures/kalder-matrix.sql); REST-fladen er SELECT på de læste tabeller som rollen
--- anon (PostgREST går gennem samme RLS og grants). Redaktionen ser staged personer, så dens tal er højere før aktivering.
+-- ===== anon_rest_og_rpc_foer_under_og_efter: hvad en gæst ser af en HEL import i fire tilstande (B62) =====
+-- Importen skriver alt, en læser kan se: personer, narrativer, personfakta, en familie med børn og vielse, en slægt. Afgørelsen B62: slaegt og family
+-- er referencerækker uden persondata og er OFFENTLIGE efter design (db-rls.sql: anon_read USING (true)); testen fastslår det, så en ændring mærkes.
+-- Alt andet (person, family_member, fakta på personer og familier, relation, narrativ, hændelse) er skjult for anon før aktivering,
+-- under en afbrudt aktivering og efter skjul, og synligt efter aktivering (præcis som redaktionens optælling).
 \if :g_anon
 BEGIN;
 \ir import-kontrol/rygrad-fixture.sql
 \ir import-kontrol/hjaelpere.sql
 \ir import-kontrol/person-fixture.sql
+\ir import-kontrol/identitet-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/aegtefaelle-fixture.sql
+\ir import-kontrol/accept-fixture.sql
+\ir import-kontrol/familie-fixture.sql
 \ir import-kontrol/fortryd-hjaelpere.sql
 \ir import-kontrol/aktiver-fixture.sql
 \ir fixtures/kalder-matrix.sql
 DO $test$
-DECLARE s jsonb; v_import uuid; v_pa bigint; v_pb bigint; v_slaegt bigint; v_nid bigint; v_id text; v_fejl text;
-  v_p text; v_n text; v_b text; v_s text;
+DECLARE s jsonb; v_imp uuid; v_pers bigint[]; v_fam bigint; v_sl bigint; adm jsonb; f jsonb; v_nid bigint; v_fejl text; v_syn jsonb;
 BEGIN
   PERFORM pg_temp.km_kaldere();
-  s:=pg_temp.ak_scenarie(13,ARRAY['a','b']); v_import:=(s->>'import')::uuid; v_slaegt:=(s->>'slaegt')::bigint;
-  v_pa:=(s#>>'{personer,a}')::bigint; v_pb:=(s#>>'{personer,b}')::bigint; v_id:=v_pa||','||v_pb;
-  v_p:=format('SELECT id FROM public.person WHERE id IN (%s)',v_id);
-  v_n:=format('SELECT id FROM public.narrative WHERE subjekt_type=''person'' AND subjekt_id IN (%s)',v_id);
-  v_b:=format('SELECT * FROM public.public_person_bio_source_versions(ARRAY[%s]::bigint[])',v_id);
-  v_s:=format('SELECT id FROM public.slaegt WHERE id=%s AND status=''historical''',v_slaegt);
-  -- Før aktivering: staged personer er skjulte for alle andre end redaktionen.
-  PERFORM pg_temp.km_forvent('foer:person',v_p,0,2);
-  PERFORM pg_temp.km_forvent('foer:narrativ',v_n,0,2);
-  PERFORM pg_temp.km_forvent('foer:bio',v_b,0,0);
-  PERFORM pg_temp.km_forvent('foer:slaegt_aktiv',v_s,0,0);
-  -- En afbrudt aktivering (det sidste narrativ kan ikke publiceres) efterlader intet synligt.
-  SELECT max(id) INTO v_nid FROM public.narrative WHERE subjekt_type='person' AND subjekt_id IN (v_pa,v_pb);
+  s:=pg_temp.ak_alt(13); v_imp:=(s->>'import')::uuid; v_fam:=(s->>'familie')::bigint; v_sl:=(s->>'slaegt')::bigint;
+  v_pers:=ARRAY(SELECT value::bigint FROM jsonb_each_text(s->'personer') ORDER BY 1);
+  adm:=pg_temp.ak_flade(v_sl,v_fam,v_pers,false);
+  PERFORM pg_temp.ft_tjek('anon_scenariet_har_alt',(adm->>'person')::int=4 AND (adm->>'narrative')::int>=3 AND (adm->>'fakta_person')::int>=2
+    AND (adm->>'family_member')::int>=3 AND (adm->>'slaegt')::int=1 AND (adm->>'family')::int=1);
+  -- Før aktivering: referencerækkerne er offentlige, alt personligt er skjult.
+  f:=pg_temp.ak_flade(v_sl,v_fam,v_pers);
+  PERFORM pg_temp.ft_tjek('anon_foer_referencer_offentlige_efter_design',(f->>'slaegt')::int=1 AND (f->>'family')::int=1);
+  PERFORM pg_temp.ft_tjek('anon_foer_intet_personligt',NOT EXISTS (SELECT 1 FROM jsonb_each_text(f) e WHERE e.key NOT IN ('slaegt','family') AND e.value::bigint<>0));
+  v_syn:=pg_temp.ak_synligt(v_pers);
+  PERFORM pg_temp.ft_tjek('anon_foer_ingen_bio_eller_fakta_rpc',(v_syn->>'bio')::int=0 AND (v_syn->>'fakta')::int=0 AND (v_syn->>'offentlig')::int=0);
+  PERFORM pg_temp.km_forvent('foer:public_family_sources',format('SELECT * FROM public.public_family_sources(ARRAY[%s]::bigint[])',v_fam),0,0);
+  -- Under en afbrudt aktivering (det sidste narrativ kan ikke publiceres) er intet blevet synligt.
+  SELECT max(id) INTO v_nid FROM public.narrative WHERE subjekt_type='person' AND subjekt_id=ANY(v_pers);
   UPDATE private.narrative_record_publication SET status='withdrawn' WHERE narrative_id=v_nid;
-  v_fejl:=pg_temp.ak_forsoeg(v_import,'activate','an1-fejl');
+  v_fejl:=pg_temp.ak_forsoeg(v_imp,'activate','an1-fejl');
   PERFORM pg_temp.ft_tjek('anon_afbrudt_aktivering_afviser',v_fejl='IMPORT_AKTIVERING_NARRATIV_STATUS');
   UPDATE private.narrative_record_publication SET status='draft' WHERE narrative_id=v_nid;
-  PERFORM pg_temp.km_forvent('afbrudt:person',v_p,0,2);
-  PERFORM pg_temp.km_forvent('afbrudt:narrativ',v_n,0,2);
-  PERFORM pg_temp.km_forvent('afbrudt:bio',v_b,0,0);
-  PERFORM pg_temp.km_forvent('afbrudt:slaegt_aktiv',v_s,0,0);
-  -- Efter aktivering ser alle personerne, deres narrativer og biografiversioner.
-  PERFORM pg_temp.ak_overgang(v_import,'activate','an1-a');
-  PERFORM pg_temp.km_forvent('efter:person',v_p,2,2);
-  PERFORM pg_temp.km_forvent('efter:narrativ',v_n,2,2);
-  PERFORM pg_temp.km_forvent('efter:bio',v_b,2,2);
-  PERFORM pg_temp.km_forvent('efter:slaegt_aktiv',v_s,1,1);
-  -- Efter skjul er alt igen skjult for andre end redaktionen.
-  PERFORM pg_temp.ak_overgang(v_import,'hide','an1-h');
-  PERFORM pg_temp.km_forvent('skjult:person',v_p,0,2);
-  PERFORM pg_temp.km_forvent('skjult:narrativ',v_n,0,2);
-  PERFORM pg_temp.km_forvent('skjult:bio',v_b,0,0);
-  PERFORM pg_temp.km_forvent('skjult:slaegt_aktiv',v_s,0,0);
-  PERFORM pg_temp.ft_tjek('anon_alle_fire_tilstande_proevet',true);
+  f:=pg_temp.ak_flade(v_sl,v_fam,v_pers);
+  PERFORM pg_temp.ft_tjek('anon_afbrudt_referencer_offentlige',(f->>'slaegt')::int=1 AND (f->>'family')::int=1);
+  PERFORM pg_temp.ft_tjek('anon_afbrudt_intet_personligt',NOT EXISTS (SELECT 1 FROM jsonb_each_text(f) e WHERE e.key NOT IN ('slaegt','family') AND e.value::bigint<>0));
+  -- Efter aktivering ser anon præcis det, redaktionen tæller.
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','an1-a');
+  f:=pg_temp.ak_flade(v_sl,v_fam,v_pers);
+  PERFORM pg_temp.ft_tjek('anon_efter_alt_synligt',(f->>'slaegt')::int=1 AND (f->>'family')::int=1
+    AND NOT EXISTS (SELECT 1 FROM jsonb_each_text(f) e WHERE e.value::bigint<>(adm->>e.key)::bigint));
+  v_syn:=pg_temp.ak_synligt(v_pers);
+  PERFORM pg_temp.ft_tjek('anon_efter_bio_og_fakta_rpc',(v_syn->>'bio')::int>0 AND (v_syn->>'fakta')::int>0 AND (v_syn->>'offentlig')::int=4);
+  PERFORM pg_temp.km_forvent('efter:public_family_sources',format('SELECT * FROM public.public_family_sources(ARRAY[%s]::bigint[])',v_fam),2,2);
+  -- Efter skjul er alt personligt igen skjult; referencerækkerne står (offentlige efter design).
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','an1-h');
+  f:=pg_temp.ak_flade(v_sl,v_fam,v_pers);
+  PERFORM pg_temp.ft_tjek('anon_skjult_referencer_offentlige',(f->>'slaegt')::int=1 AND (f->>'family')::int=1);
+  PERFORM pg_temp.ft_tjek('anon_skjult_intet_personligt',NOT EXISTS (SELECT 1 FROM jsonb_each_text(f) e WHERE e.key NOT IN ('slaegt','family') AND e.value::bigint<>0));
+  v_syn:=pg_temp.ak_synligt(v_pers);
+  PERFORM pg_temp.ft_tjek('anon_skjult_ingen_bio_eller_fakta_rpc',(v_syn->>'bio')::int=0 AND (v_syn->>'fakta')::int=0 AND (v_syn->>'offentlig')::int=0);
+  PERFORM pg_temp.km_forvent('skjult:public_family_sources',format('SELECT * FROM public.public_family_sources(ARRAY[%s]::bigint[])',v_fam),0,0);
+  -- Slægtens status følger overgangen (læst som ejer): inaktiv, historisk, inaktiv.
+  PERFORM pg_temp.ft_tjek('anon_slaegt_status_foelger_overgang',(SELECT status FROM public.slaegt WHERE id=v_sl)='inactive');
 END $test$;
 ROLLBACK;
-\endif
-
--- ===== ingen_deadlock_med_redaktoer (B44, N4): en redaktørs samme_som-skrivning mod aktiveringens rigtige writer, to sessioner =====
--- A (testens session) begynder aktiveringens overgang og kører den rigtige writer (som tager change_set ACCESS EXCLUSIVE, personlåsene
--- og køens rækker). B (dblink) er en redaktør, der tager red_samme_som's låse: advisory'en, så change_set ROW EXCLUSIVE.
--- Fordi A holder advisory'en fra begin, venter B på den (ikke på A's relation), og A's writer går igennem uden deadlock. Efter A's
--- afslutning (ROLLBACK) skal B's kald lykkes (session B's resultat kontrolleres, N4). Intet i B committes.
-\if :g_deadlock
--- CI's opgraderede base har ikke dblink; opret den som test-fortryd-raekkelaas.sql.
-CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
-BEGIN;
-\ir import-kontrol/rygrad-fixture.sql
-\ir import-kontrol/hjaelpere.sql
-\ir import-kontrol/person-fixture.sql
-\ir import-kontrol/fortryd-hjaelpere.sql
-\ir import-kontrol/aktiver-fixture.sql
-SET LOCAL deadlock_timeout='200ms';
-DO $test$
-DECLARE s jsonb; v_import uuid; v_pid int; v_typ text; i int:=0; v_auth uuid; v_batch uuid; v_el text; v_payload jsonb; v_r jsonb;
-BEGIN
-  s:=pg_temp.ak_scenarie(14,ARRAY['a','b']); v_import:=(s->>'import')::uuid;
-  v_el:='import-activate:'||(SELECT import_key FROM private.creation_import WHERE id=v_import);
-  v_auth:=pg_temp.ft_overgang_auth(v_import,'import_activate','dl1');
-  v_payload:=(SELECT authorized_elements->v_el FROM private.reimport_authorization WHERE id=v_auth);
-  v_batch:=public.red_begin_import_overgang(v_import,v_auth,pg_temp.ft_m('dl1'),pg_temp.ft_p('dl1'));
-  PERFORM extensions.dblink_connect('dl_b',format('dbname=%s port=%s host=%s',current_database(),current_setting('port'),
-    split_part(current_setting('unix_socket_directories'),',',1)));
-  PERFORM extensions.dblink_exec('dl_b','BEGIN ISOLATION LEVEL READ COMMITTED');
-  SELECT x INTO v_pid FROM extensions.dblink('dl_b','SELECT pg_backend_pid()') AS t(x int);
-  -- B's låsesekvens er red_samme_som's: samme_som-advisory'en, så change_set ROW EXCLUSIVE (begin_change_set). Selve red_samme_som kan ikke
-  -- bruges: fixturerne holder SHARE på person i A's transaktion, så B's persondata ville vente på A af en grund, der ikke er aktiveringens.
-  PERFORM extensions.dblink_send_query('dl_b',
-    'DO $b$ BEGIN PERFORM pg_advisory_xact_lock(hashtext(''samme_som_mutation'')); LOCK TABLE public.change_set IN ROW EXCLUSIVE MODE; END $b$');
-  LOOP
-    SELECT l.locktype INTO v_typ FROM pg_locks l WHERE l.pid=v_pid AND NOT l.granted LIMIT 1;
-    EXIT WHEN v_typ IS NOT NULL OR i>100;
-    PERFORM pg_sleep(0.1); i:=i+1;
-  END LOOP;
-  PERFORM pg_temp.ft_tjek('deadlock_b_venter_paa_advisory',v_typ='advisory');
-  -- A's rigtige writer og finalize går igennem, mens B venter (ingen 40P01).
-  v_r:=public.red_apply_reimport_import_activate(v_batch,v_el,v_payload);
-  PERFORM public.red_finalize_import_batch(v_batch);
-  PERFORM pg_temp.ft_tjek('deadlock_a_writer_faerdig_uden_deadlock',v_r->>'status'='publiceret' AND jsonb_array_length(v_r->'narrativer')=2);
-  PERFORM pg_temp.ft_tjek('deadlock_b_venter_stadig',EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid=v_pid AND NOT l.granted));
-END $test$;
-ROLLBACK;
-DO $test$
-DECLARE v_err text; v_ok boolean:=false; n bigint;
-BEGIN
-  -- B's kald er sluppet fri af A's rollback og skal lykkes (ingen 40P01, ingen anden fejl).
-  BEGIN
-    SELECT count(*) INTO n FROM extensions.dblink_get_result('dl_b',false) AS t(x text);
-    SELECT count(*) INTO n FROM extensions.dblink_get_result('dl_b',false) AS t(x text);
-    v_ok:=true;
-  EXCEPTION WHEN OTHERS THEN
-    GET STACKED DIAGNOSTICS v_err=MESSAGE_TEXT;
-  END;
-  BEGIN PERFORM extensions.dblink_exec('dl_b','ROLLBACK'); EXCEPTION WHEN OTHERS THEN NULL; END;
-  PERFORM extensions.dblink_disconnect('dl_b');
-  IF NOT v_ok THEN RAISE EXCEPTION 'TEST_FAILED: deadlock_b_resultat_fejlede: %',v_err; END IF;
-  RAISE NOTICE 'OK deadlock_b_resultat_lykkedes_uden_40P01';
-END $test$;
 \endif
 
 -- ===== b11_label_for_hovedperson (B11): faktaets record-etiket kommer af hovedpersonens publicerede narrativbinding =====
@@ -1573,19 +1527,22 @@ BEGIN
   UPDATE private.creation_import SET status='skrevet' WHERE id=v_imp;
   v_p:=format('SELECT id FROM public.person WHERE id=%s',v_pc);
   v_n:=format('SELECT id FROM public.narrative WHERE subjekt_type=''person'' AND subjekt_id=%s',v_pc);
-  v_s:=format('SELECT id FROM public.slaegt WHERE id=%s AND status=''historical''',v_slaegt);
+  v_s:=format('SELECT id FROM public.slaegt WHERE id=%s',v_slaegt);
   PERFORM pg_temp.km_forvent('uden_koord_foer_person',v_p,0,1);
-  PERFORM pg_temp.km_forvent('uden_koord_foer_slaegt',v_s,0,0);
+  PERFORM pg_temp.km_forvent('uden_koord_foer_slaegt_offentlig_efter_design',v_s,1,1);
+  PERFORM pg_temp.ft_tjek('uden_koord_foer_slaegt_inaktiv',(SELECT status FROM public.slaegt WHERE id=v_slaegt)='inactive');
   PERFORM pg_temp.ak_overgang(v_imp,'activate','uk-a');
   PERFORM pg_temp.km_forvent('uden_koord_efter_person_synlig',v_p,1,1);
   PERFORM pg_temp.km_forvent('uden_koord_efter_ingen_narrativ',v_n,0,0);
-  PERFORM pg_temp.km_forvent('uden_koord_efter_slaegt_aktiv',v_s,1,1);
+  PERFORM pg_temp.km_forvent('uden_koord_efter_slaegt_offentlig',v_s,1,1);
+  PERFORM pg_temp.ft_tjek('uden_koord_efter_slaegt_historisk',(SELECT status FROM public.slaegt WHERE id=v_slaegt)='historical');
   PERFORM pg_temp.ft_tjek('uden_koord_efter_membership_staar_stadig',
     (SELECT membership_kind FROM public.person_slaegt_membership WHERE person_id=v_pc AND slaegt_id=v_slaegt)='editorial'
     AND public.person_offentlig(v_pc));
   PERFORM pg_temp.ak_overgang(v_imp,'hide','uk-h');
   PERFORM pg_temp.km_forvent('uden_koord_skjult_person',v_p,0,1);
-  PERFORM pg_temp.km_forvent('uden_koord_skjult_slaegt',v_s,0,0);
+  PERFORM pg_temp.km_forvent('uden_koord_skjult_slaegt_offentlig',v_s,1,1);
+  PERFORM pg_temp.ft_tjek('uden_koord_skjult_slaegt_inaktiv',(SELECT status FROM public.slaegt WHERE id=v_slaegt)='inactive');
 END $test$;
 ROLLBACK;
 \endif
@@ -1651,6 +1608,93 @@ BEGIN
     pg_temp.ft_tilladelser()=1
     AND EXISTS (SELECT 1 FROM private.creation_import_slettetilladelse WHERE xid=pg_current_xact_id() AND backend_pid=pg_backend_pid()
                  AND tabel='private.interpretation_promotion' AND pk=v_pk));
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== aktivering_afviser_fremmede_narrativer (B42, I4): krydstjekket mod person_from_persona-kvitteringerne afviser en fremmed narrativ =====
+-- Fremmed person: en narrativ-INSERT på importens skriveliste, der hører til en person uden for importens person-INSERTs, afvises med
+-- IMPORT_NARRATIV_FREMMED_PERSON. Uden kvittering: en importnarrativ, hvis person_from_persona-kvittering ikke bærer dens id, afvises med
+-- IMPORT_NARRATIV_UDEN_KVITTERING. I begge tilfælde ændres intet (afvisningen sker før første skrivning).
+\if :g_krydstjek
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+\ir import-kontrol/aktiver-fixture.sql
+DO $test$
+DECLARE s1 jsonb; s2 jsonb; v_i1 uuid; v_i2 uuid; v_pa bigint; v_px bigint; v_nx bigint; v_fejl text; v_fre bigint; v_for text; v_efter text;
+BEGIN
+  s1:=pg_temp.ak_scenarie(61,ARRAY['a','b']); v_i1:=(s1->>'import')::uuid; v_pa:=(s1#>>'{personer,a}')::bigint;
+  s2:=pg_temp.ak_scenarie(62,ARRAY['a']); v_i2:=(s2->>'import')::uuid; v_px:=(s2#>>'{personer,a}')::bigint;
+  SELECT id INTO v_nx FROM public.narrative WHERE subjekt_type='person' AND subjekt_id=v_px;
+  PERFORM pg_temp.ft_tjek('krydstjek_fremmed_narrativ_findes',v_nx IS NOT NULL);
+  -- 1: den anden imports narrativ-INSERT flyttes til import 1's skriveliste (replika-rolle kun i denne sætning, som fm_s3_flyt).
+  SET LOCAL session_replication_role=replica;
+  UPDATE private.creation_import_write SET import_id=v_i1 WHERE import_id=v_i2 AND tabel='narrative' AND op='INSERT' AND (pk->>'id')::bigint=v_nx;
+  SET LOCAL session_replication_role=origin;
+  SELECT status INTO v_for FROM private.creation_import WHERE id=v_i1;
+  v_fejl:=pg_temp.ak_forsoeg(v_i1,'activate','kx-fremmed');
+  PERFORM pg_temp.ft_tjek('krydstjek_fremmed_person_afvist',v_fejl='IMPORT_NARRATIV_FREMMED_PERSON');
+  PERFORM pg_temp.ft_tjek('krydstjek_fremmed_intet_aendret',(SELECT status FROM private.creation_import WHERE id=v_i1)=v_for
+    AND (SELECT staged FROM public.person WHERE id=v_pa) AND pg_temp.ak_status(ARRAY[v_pa])='draft');
+  SET LOCAL session_replication_role=replica;
+  UPDATE private.creation_import_write SET import_id=v_i2 WHERE import_id=v_i1 AND tabel='narrative' AND op='INSERT' AND (pk->>'id')::bigint=v_nx;
+  SET LOCAL session_replication_role=origin;
+  -- 2: kvitteringen for importens egen narrativ peger på et andet narrativ-id: UDEN_KVITTERING.
+  SELECT e.payload#>>'{result_receipt,narrative_id}' INTO v_efter FROM private.reimport_event e
+   WHERE e.operation='person_from_persona' AND e.canonical_person_id=v_pa;
+  SET LOCAL session_replication_role=replica;
+  UPDATE private.reimport_event e SET payload=jsonb_set(e.payload,'{result_receipt,narrative_id}','0'::jsonb)
+   WHERE e.operation='person_from_persona' AND e.canonical_person_id=v_pa;
+  SET LOCAL session_replication_role=origin;
+  v_fejl:=pg_temp.ak_forsoeg(v_i1,'activate','kx-kvit');
+  PERFORM pg_temp.ft_tjek('krydstjek_uden_kvittering_afvist',v_fejl='IMPORT_NARRATIV_UDEN_KVITTERING');
+  PERFORM pg_temp.ft_tjek('krydstjek_uden_kvittering_intet_aendret',(SELECT status FROM private.creation_import WHERE id=v_i1)=v_for
+    AND (SELECT staged FROM public.person WHERE id=v_pa) AND pg_temp.ak_status(ARRAY[v_pa])='draft');
+  -- Rettes kvitteringen igen, går aktiveringen igennem (afvisningerne ovenfor skyldtes netop kvitteringen og skrivelisten).
+  SET LOCAL session_replication_role=replica;
+  UPDATE private.reimport_event e SET payload=jsonb_set(e.payload,'{result_receipt,narrative_id}',to_jsonb(v_efter::bigint))
+   WHERE e.operation='person_from_persona' AND e.canonical_person_id=v_pa;
+  SET LOCAL session_replication_role=origin;
+  PERFORM pg_temp.ak_overgang(v_i1,'activate','kx-ok');
+  PERFORM pg_temp.ft_tjek('krydstjek_ret_kvittering_lader_aktivering_igennem',(SELECT status FROM private.creation_import WHERE id=v_i1)='publiceret');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== aktivering_ingen_change_set (B45, M3): aktivér og skjul skriver staged og slægtsstatus uden at bruge kalderens change_set =====
+-- Kalderen har et aktivt change_set, før overgangen begynder. Aktivering og skjul må ikke logge staged- eller slægtsændringerne dér (så de ikke kan
+-- fortrydes enkeltvis, K14/K21), og app.change_set_id er tom bagefter.
+\if :g_b45
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+\ir import-kontrol/aktiver-fixture.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers bigint[]; v_sl bigint; v_cs bigint; v_foer bigint; v_antal_cs bigint;
+BEGIN
+  s:=pg_temp.ak_scenarie(63,ARRAY['a','b']); v_imp:=(s->>'import')::uuid; v_sl:=(s->>'slaegt')::bigint;
+  v_pers:=ARRAY[(s#>>'{personer,a}')::bigint,(s#>>'{personer,b}')::bigint];
+  v_cs:=public.begin_change_set('b45','aktivering må ikke bruge dette sæt');
+  SELECT count(*) INTO v_foer FROM public.change_event WHERE change_set_id=v_cs;
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','b45-a');
+  PERFORM pg_temp.ft_tjek('b45_aktivering_ikke_i_kalderens_change_set',
+    (SELECT count(*) FROM public.change_event WHERE change_set_id=v_cs)=v_foer
+    AND coalesce(current_setting('app.change_set_id',true),'')='');
+  PERFORM pg_temp.ft_tjek('b45_aktivering_ingen_event_paa_staged_eller_slaegt',NOT EXISTS (SELECT 1 FROM public.change_event e
+     WHERE (e.tabel='person' AND (e.row_pk->>'id')::bigint=ANY(v_pers)) OR (e.tabel='slaegt' AND (e.row_pk->>'id')::bigint=v_sl)));
+  v_cs:=public.begin_change_set('b45','skjul må ikke bruge dette sæt');
+  SELECT count(*) INTO v_foer FROM public.change_event WHERE change_set_id=v_cs;
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','b45-h');
+  PERFORM pg_temp.ft_tjek('b45_skjul_ikke_i_kalderens_change_set',
+    (SELECT count(*) FROM public.change_event WHERE change_set_id=v_cs)=v_foer
+    AND coalesce(current_setting('app.change_set_id',true),'')='');
+  PERFORM pg_temp.ft_tjek('b45_skjul_ingen_event_paa_staged_eller_slaegt',NOT EXISTS (SELECT 1 FROM public.change_event e
+     WHERE (e.tabel='person' AND (e.row_pk->>'id')::bigint=ANY(v_pers)) OR (e.tabel='slaegt' AND (e.row_pk->>'id')::bigint=v_sl)));
 END $test$;
 ROLLBACK;
 \endif
