@@ -93,7 +93,8 @@ for db in "$dbf" "$dbp"; do
       overgang_forældet_autorisation_afvist overgang_forkert_nr_afvist \
       slettetilladelse_kun_i_batch fjern_rydder_kun_egne_tilladelser \
       aktivering_afviser_fremmede_narrativer aktivering_ingen_change_set \
-      start_null_hash_afvist; do
+      start_null_hash_afvist \
+      aktivering_ingen_change_set_udskudt; do
     q "$db" -v gruppe="$gruppe" -f tests/sql/test-import-fortryd.sql
   done
 done

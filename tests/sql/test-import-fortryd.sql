@@ -33,7 +33,8 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
          'fjern_rydder_kun_egne_tilladelser',
          'aktivering_afviser_fremmede_narrativer',
          'aktivering_ingen_change_set',
-         'start_null_hash_afvist') AS gruppe_kendt,
+         'start_null_hash_afvist',
+         'aktivering_ingen_change_set_udskudt') AS gruppe_kendt,
        :'gruppe'='aktiver_skjul_aktiver' AS g_aktiver,
        :'gruppe'='skriv_og_fjern_rundtur' AS g_rundtur, :'gruppe'='skriv_fjern_skriv' AS g_fjern_skriv,
        :'gruppe'='slettetilladelse_kraeves' AS g_kraeves, :'gruppe'='slettetilladelse_lukket_liste' AS g_lukket,
@@ -66,7 +67,8 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
        :'gruppe'='fjern_rydder_kun_egne_tilladelser' AS g_ryd_egne ,
        :'gruppe'='aktivering_afviser_fremmede_narrativer' AS g_krydstjek ,
        :'gruppe'='aktivering_ingen_change_set' AS g_b45 ,
-       :'gruppe'='start_null_hash_afvist' AS g_nullhash \gset
+       :'gruppe'='start_null_hash_afvist' AS g_nullhash ,
+       :'gruppe'='aktivering_ingen_change_set_udskudt' AS g_b45u \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_FORTRYD_TEST_FEJL: ukendt gruppe'
@@ -1739,6 +1741,38 @@ BEGIN
   PERFORM pg_temp.ft_tjek('null_preview_reimport_afvist',v_fejl='REIMPORT_WRITER_AUTHORIZATION_INVALID');
   PERFORM pg_temp.ft_tjek('null_reimport_auth_staar_issued',
     (SELECT status FROM private.reimport_authorization WHERE id=v_u)='issued');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== aktivering_ingen_change_set_udskudt (B45, N1): uden publicerede narrativer og med en udskudt række logges køens skrivninger ikke i kalderens change_set =====
+-- udskudte_skriv (aktivér) og udskudte_fjern (skjul) skriver og sletter family_member-rækker; family_member er versioneret og logges i det aktive
+-- change_set. Importen har her ingen narrativer, så narrativløkkens nulstilling af app.change_set_id aldrig kører: nulstillingen skal ligge før køen.
+\if :g_b45u
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+\ir import-kontrol/aktiver-fixture.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_cs bigint; v_foer bigint; v_fam bigint;
+BEGIN
+  s:=pg_temp.ak_udskudt(64); v_imp:=(s->>'import')::uuid; v_fam:=(s->>'fam')::bigint;
+  PERFORM pg_temp.ft_tjek('b45u_ingen_narrativer',NOT EXISTS (SELECT 1 FROM private.creation_import_write w
+     WHERE w.import_id=v_imp AND w.tabel='narrative' AND w.op='INSERT'));
+  v_cs:=public.begin_change_set('b45','aktivering må ikke bruge dette sæt');
+  SELECT count(*) INTO v_foer FROM public.change_event WHERE change_set_id=v_cs;
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','b45u-a');
+  PERFORM pg_temp.ft_tjek('b45u_koen_skrevet',EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=(s->>'a')::bigint AND rolle='partner'));
+  PERFORM pg_temp.ft_tjek('b45u_aktivering_ikke_i_kalderens_change_set',
+    (SELECT count(*) FROM public.change_event WHERE change_set_id=v_cs)=v_foer AND coalesce(current_setting('app.change_set_id',true),'')='');
+  v_cs:=public.begin_change_set('b45','skjul må ikke bruge dette sæt');
+  SELECT count(*) INTO v_foer FROM public.change_event WHERE change_set_id=v_cs;
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','b45u-h');
+  PERFORM pg_temp.ft_tjek('b45u_koen_fjernet',NOT EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=(s->>'a')::bigint));
+  PERFORM pg_temp.ft_tjek('b45u_skjul_ikke_i_kalderens_change_set',
+    (SELECT count(*) FROM public.change_event WHERE change_set_id=v_cs)=v_foer AND coalesce(current_setting('app.change_set_id',true),'')='');
 END $test$;
 ROLLBACK;
 \endif

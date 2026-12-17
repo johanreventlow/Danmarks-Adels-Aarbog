@@ -15933,7 +15933,7 @@ BEGIN
     ('public.red_begin_import_overgang(uuid,uuid,text,text)','71146b4b2ad1cb05da4286d174ffb3f8','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_import_skrevet(uuid)','5f56ed1b3e3adc1879b9e398f29a8d9a','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_activate(uuid,text,jsonb)','2deba95b8a76124aea30ac3d4b0757f9','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_apply_reimport_import_hide(uuid,text,jsonb)','6665eb4353c54cdfa7247bb657555eb9','search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_apply_reimport_import_hide(uuid,text,jsonb)','9e1d537fd779e1427f67ddc293d121d1','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)','199db25f4e6c16274cfe400c769ce8c8','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_family_create(uuid,text,jsonb)','cf18e9c080f5f693d4f129f2268b75f3','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','1800f86342d04a5961f14fe2e325f09f','search_path=pg_catalog, public, private, extensions','authenticated'),

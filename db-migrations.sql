@@ -68270,9 +68270,9 @@ BEGIN
     v_narr:=v_narr||jsonb_build_array(jsonb_build_object('narrative_id',r.narrative_id,'record_key',r.record_key,
       'event_id',v_res->>'event_id','reversed_event_id',v_res->>'reversed_event_id','state_sha256',v_res->>'state_sha256'));
   END LOOP;
+  PERFORM set_config('app.change_set_id','',true);
   v_n_udskudt:=private.udskudte_fjern(v_import.id);
   v_personer:=private.import_personer(v_import.id);
-  PERFORM set_config('app.change_set_id','',true);
   UPDATE public.person SET staged=true WHERE id=ANY(v_personer) AND staged IS DISTINCT FROM true;
   GET DIAGNOSTICS v_n_person=ROW_COUNT;
   UPDATE public.slaegt SET status='inactive'
