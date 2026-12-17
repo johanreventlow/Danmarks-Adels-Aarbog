@@ -20,6 +20,43 @@ import {
 import { ENKELTVAERDI_TYPER, erTomFaktaVaerdi, faktaVaerdierEns, normaliserFaktaVaerdi } from './factEquality';
 import { erRelativDato, indeholderDato, oploesRelativDato, type OploesValg } from './relativeDates';
 import { postFrase, type Koordinat, type PostMarkering } from './postMarkeringer';
+import { stedEtiket } from './stedEtiket';
+
+// #687: stedet på faktumlinjen (spec 2026-12-17-sted-i-faktumlinjen-design.md). Et faktums sted (fact.sted_id → place) og
+// den valgfrie detalje (fact_steddetalje), pr. fact_id. Klienterne henter dem uden databaseændring (vej C).
+export type StedForFaktum = { stedId: number; navn: string; detalje: string | null };
+export type StedForFakta = Record<string, StedForFaktum>;
+export type StedRaekke = {
+  id: string | number;
+  sted_id?: string | number | null;
+  place?: { navn?: string | null; type?: string | null } | { navn?: string | null; type?: string | null }[] | null;
+};
+
+// Omsætter `fact`-rækker (id, sted_id, place:sted_id(navn,type)) og detaljer (fact_id → detalje) til `StedForFakta`.
+// V1: et sted af typen »relativ_henvisning« eller uden navn giver intet sted; manglende `place`/`sted_id` tåles.
+export function stedForFaktaFraRaekker(raekker: StedRaekke[], detaljer: Record<string, string> = {}): StedForFakta {
+  const ud: StedForFakta = {};
+  for (const r of raekker) {
+    if (r.sted_id == null) continue;
+    const stedId = Number(r.sted_id);
+    const place = Array.isArray(r.place) ? r.place[0] : r.place;
+    const navn = place?.navn?.trim();
+    if (!Number.isFinite(stedId) || !place || !navn || place.type === 'relativ_henvisning') continue;
+    ud[String(r.id)] = { stedId, navn, detalje: detaljer[String(r.id)]?.trim() || null };
+  }
+  return ud;
+}
+
+// Fælles sted for en række fakta: præcis ét `stedId` blandt dem med sted (ellers null). Detaljen bruges kun, når alle
+// fakta med stedet har samme detalje (M1); ellers kun navnet.
+function faellesSted(kort: StedForFakta | undefined, ider: string[]): { navn: string; detalje: string | null } | null {
+  const med = ider.flatMap((id) => (kort?.[id] ? [kort[id]] : []));
+  if (!med.length || new Set(med.map((s) => s.stedId)).size !== 1) return null;
+  return { navn: med[0].navn, detalje: new Set(med.map((s) => s.detalje ?? '')).size === 1 ? med[0].detalje : null };
+}
+
+// Sammenligning uden forskel på store og små bogstaver (selve `staarITeksten` ændres ikke).
+const staarCI = (tekst: string, del: string) => staarITeksten(tekst.toLowerCase(), del.toLowerCase());
 
 export type Udgave = { sourceId: string; label: string; aar: number | null };
 export type UdgaveFaktaInput = {
@@ -37,6 +74,8 @@ export type UdgaveFaktaInput = {
   koen?: string | null; // personens køn — til den dæmpede notes pronomen (`ogsaaSomTekst`)
   // #543: personen er født i slægten (core `foedtISlaegten`) → navnelinjen bærer redaktørens rensede navn (`valgtNavn`)
   foedtISlaegten?: boolean;
+  // #687: faktums sted pr. fact_id; uden den er output uændret
+  stedForFakta?: StedForFakta;
 };
 // #543: redaktørens rensede navn (valgt, uden udgavekilde), når udgavevisningen viser bogens egen, afvigende tekst.
 // `medSlaegtsnavn` (slaegtsnavn.ts `navnRummerSlaegtsnavn`) afgør etiketten »Navn« frem for »Fornavne«.
@@ -73,6 +112,9 @@ export type UdgaveFaktaLinje = {
   ogsaaSom?: OgsaaSom[];
   // #541 rest: hele linjen er en dæmpet note (hovedopslaget mangler typen); `vaerdi` = notens værdi, ingen noter.
   daempet?: OgsaaSom;
+  // #687: hvor begivenheden fandt sted (»Slesvig Domkirke (koret)«), vist efter værdien. Kun når stedet er entydigt og
+  // ikke allerede står i værdien; aldrig på dæmpede linjer, tomme linjer eller linjer, hvor stedet selv er værdien.
+  sted?: string;
 };
 export type KunIUdgave = { udgave: Udgave; faktatype: string; vaerdier: string[] };
 export type UdgaveFaktaVisning = { linjer: UdgaveFaktaLinje[]; kunI: KunIUdgave[] };
@@ -110,6 +152,8 @@ type FaktumVisning = {
   // #541 rest 3/12: en omtales udækkede navn vist som note — tæller dog stadig i den anden udgaves sammenligning
   // (puljer), så dens »skriver«/✓ er uændret (#545's I2: intet falsk ✓)
   iSammenligning?: true;
+  // #687 (V3): faktum uden værdi, men med sted → `vaerdi` er stedets etiket. Aldrig reference, aldrig dæmpet note.
+  stedSomVaerdi?: true;
 };
 
 const unikkeRaekker = (rows: PublicPersonFactRow[]) => {
@@ -354,6 +398,7 @@ function udenDaekkedeOmtaler(fs: FaktumVisning[], input: UdgaveFaktaInput): Fakt
       // markeret post: dækket af hovedopslaget → vises ikke; udækket udgaveeget, entydigt faktum → dæmpet note; alt andet
       // (omstridt, andre udsagn, redaktørfaktum, uden valg) vises som i dag (Review Focus 4)
       const so = slaegtsord(o.udgave!);
+      if (o.stedSomVaerdi) return []; // #687: et sted alene bliver aldrig en ny dæmpet note
       if (fs.some((e) => e.personId === m.til && e.udgave === o.udgave && daekkerMarkeret(e, o, so))) return [];
       return [o.art === 'egen' && !o.omstridt && !o.andre.length ? { ...o, markeret: { ...m.ogsaa, vaerdi: o.vaerdi } } : o];
     }
@@ -431,6 +476,18 @@ function faktaRaa(input: UdgaveFaktaInput, udenUdgaver: boolean, vaerdiFor: Vaer
     else byFact.set(k, [r]);
   }
 
+  // #687 (V3, I1): stedet som værdi kun når INGEN række (alle medlems-id'er og udgaver) har en ikke-tom værdi af typen.
+  const kort = input.stedForFakta;
+  const typerMedVaerdi = kort ? new Set(input.rows.filter((r) => !erTomFaktaVaerdi(vaerdiFor(r))).map((r) => r.faktatype)) : null;
+  const stedSomVaerdi = (faktatype: string, factId: string): string | null => {
+    const eget = kort?.[factId];
+    if (!kort || !eget || typerMedVaerdi!.has(faktatype)) return null;
+    const ider = [...new Set(input.rows.filter((r) => r.faktatype === faktatype).map((r) => String(r.fact_id)))]
+      .filter((id) => kort[id]?.stedId === eget.stedId);
+    const fs = faellesSted(kort, ider);
+    return fs ? stedEtiket(fs) : null;
+  };
+
   const ordnet = [...byFact.values()].sort((ra, rb) => {
     const a = ra[0], b = rb[0];
     return typeRank(a.faktatype) - typeRank(b.faktatype)
@@ -498,6 +555,15 @@ function faktaRaa(input: UdgaveFaktaInput, udenUdgaver: boolean, vaerdiFor: Vaer
     if (erTomFaktaVaerdi(vist.value)) {
       // Tom vist værdi: ingen linje — medmindre faktummet har andre, ikke-tomme udsagn; de må ikke forsvinde.
       // De vises som ved omstridt uden valg (vaerdi '', alt i `andre`) og tæller aldrig som ✓ i andre udgaver.
+      // #687 (V3): har faktummet intet udsagn, men et sted — og ingen anden række af typen har en værdi — er stedet værdien.
+      const sted = andre.length ? null : stedSomVaerdi(first.faktatype, base.factId);
+      if (sted != null) {
+        const vr0 = vist.rows[0];
+        ud.push({ ...base, art, vaerdi: sted, kilder: unikkeEfterLabel(vist.rows.map(factSource)), andre: [], usikre: [],
+          stedSomVaerdi: true,
+          dato: { min: vr0.date_min, max: vr0.date_max, kval: vr0.date_qualifier ?? 'exact', sikkerhed: vr0.date_certainty ?? 'certain' } });
+        continue;
+      }
       udenVaerdi(andre, egneVaerdier(oevrige));
       continue;
     }
@@ -531,6 +597,7 @@ function referencer(fs: FaktumVisning[]): Referencer {
   const ud: Referencer = new Map();
   for (const f of fs) {
     if (!Object.values(RELATIV_REFERENCE).includes(f.faktatype)) continue;
+    if (f.stedSomVaerdi) continue; // #687: et sted alene er hverken reference eller flertydighed
     const k = `${f.personId}\u0000${f.faktatype}`;
     const før = ud.get(k);
     if (før === null) continue;
@@ -575,7 +642,8 @@ function oploser(ref: Referencer, valg: OploesValg, kaedebrud?: Set<string>): Va
   };
 }
 
-type Linje = UdgaveFaktaLinje & { egen: boolean; norm: string | null };
+// #687: `egneIder` = linjens egne (ikke-markerede) fakta, til stedets kandidater; `stedSomVaerdi` = stedet er selve værdien.
+type Linje = UdgaveFaktaLinje & { egen: boolean; norm: string | null; egneIder: string[]; stedSomVaerdi?: true };
 
 function linjerFor(fs: FaktumVisning[]): Linje[] {
   const linjer: Linje[] = [];
@@ -601,11 +669,13 @@ function linjerFor(fs: FaktumVisning[]): Linje[] {
       if (!hit.valgtNavn || !f.valgtNavn || hit.omstridt || hit.andre.length
         || !faktaVaerdierEns('navn', hit.valgtNavn.vaerdi, f.valgtNavn.vaerdi)) delete hit.valgtNavn;
       ids.get(hit)!.push(f.factId);
+      hit.egneIder.push(f.factId);
       continue;
     }
     const l: Linje = {
       noegle: '', faktatype: f.faktatype, vaerdi: f.vaerdi, kilder: f.kilder, omstridt: f.omstridt,
-      andre: unikkeUdsagn(f.andre), noter: [], egen: f.art === 'egen', norm,
+      andre: unikkeUdsagn(f.andre), noter: [], egen: f.art === 'egen', norm, egneIder: [f.factId],
+      ...(f.stedSomVaerdi ? { stedSomVaerdi: true as const } : {}),
       // sammenlagte linjer har ens norm; den første fakta bestemmer fornavnene
       ...(f.fornavne != null ? { fornavne: f.fornavne } : {}),
       ...(f.bogensNavn != null ? { bogensNavn: f.bogensNavn } : {}),
@@ -643,7 +713,7 @@ function linjerFor(fs: FaktumVisning[]): Linje[] {
       continue;
     }
     const l: Linje = { noegle: '', faktatype: f.faktatype, vaerdi: o.vaerdi, kilder: f.kilder, omstridt: false, andre: [],
-      noter: [], egen: false, norm: null, daempet: o };
+      noter: [], egen: false, norm: null, egneIder: [], daempet: o };
     const efter = linjer.findIndex((m) => typeRank(m.faktatype) > typeRank(f.faktatype));
     linjer.splice(efter === -1 ? linjer.length : efter, 0, l);
     ids.set(l, [f.factId]);
@@ -652,11 +722,29 @@ function linjerFor(fs: FaktumVisning[]): Linje[] {
   return linjer;
 }
 
-const offentlig = ({ egen: _e, norm: _n, ...l }: Linje): UdgaveFaktaLinje => l;
+const offentlig = ({ egen: _e, norm: _n, egneIder: _i, stedSomVaerdi: _s, ...l }: Linje): UdgaveFaktaLinje => l;
+
+// #687 (V2): `sted` på en almindelig linje, efter noteløkken. Kandidater = linjens egne fakta plus de fakta, der giver ✓
+// (`enigIder`). Markerede fakta (også fejl) er aldrig kandidat. Kun ét forskelligt stedId blandt kandidaterne med sted.
+function medSted(input: UdgaveFaktaInput, linjer: Linje[], markeretIder: ReadonlySet<string>,
+  enigIder: ReadonlyMap<Linje, string[]> = new Map()): void {
+  const kort = input.stedForFakta;
+  if (!kort) return;
+  for (const l of linjer) {
+    if (l.daempet || l.vaerdi === '' || l.stedSomVaerdi) continue;
+    const ider = [...l.egneIder, ...(enigIder.get(l) ?? [])].filter((id) => !markeretIder.has(id));
+    const fs = faellesSted(kort, ider);
+    if (!fs) continue;
+    // ingen gentagelse: står navnet i værdien, udelades stedet; står kun detaljen, vises kun navnet
+    if (staarCI(l.vaerdi, fs.navn)) continue;
+    const detalje = fs.detalje && staarCI(l.vaerdi, fs.detalje) ? null : fs.detalje;
+    l.sted = stedEtiket({ navn: fs.navn, detalje });
+  }
+}
 
 // En anden udgaves viste værdier af én type. `sikker` = viste værdi af et faktum med udgaveegen påstand;
 // usikker = udsagn fra et omstridt faktum uden valg (tæller som »skriver«, aldrig som ✓).
-type Pulje = { vaerdi: string; sikker: boolean }[];
+type Pulje = { vaerdi: string; sikker: boolean; factId: string }[];
 
 function puljer(fs: FaktumVisning[], udgaveId: string): Map<string, Pulje> {
   const ud = new Map<string, Pulje>();
@@ -665,8 +753,8 @@ function puljer(fs: FaktumVisning[], udgaveId: string): Map<string, Pulje> {
     // #541 rest: en markeret posts dæmpede note giver hverken ✓, »skriver« eller »Kun i …« — undtagen en omtales navnenote
     if (f.markeret && !f.iSammenligning) continue;
     const p = ud.get(f.faktatype) ?? [];
-    if (f.art === 'egen') p.push({ vaerdi: f.vaerdi, sikker: true });
-    else for (const v of f.usikre) p.push({ vaerdi: v, sikker: false });
+    if (f.art === 'egen') p.push({ vaerdi: f.vaerdi, sikker: true, factId: f.factId });
+    else for (const v of f.usikre) p.push({ vaerdi: v, sikker: false, factId: f.factId });
     ud.set(f.faktatype, p);
   }
   return ud;
@@ -679,13 +767,16 @@ export function udgaverMedFakta(input: UdgaveFaktaInput): string[] {
 
 export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): UdgaveFaktaVisning {
   if (valgt == null) {
-    return { linjer: linjerFor(fakta(input, true)).map((l) => offentlig({ ...l, noter: [] })), kunI: [] };
+    const alle = linjerFor(fakta(input, true));
+    medSted(input, alle, new Set());
+    return { linjer: alle.map((l) => offentlig({ ...l, noter: [] })), kunI: [] };
   }
   const fs = fakta(input, false);
   // den valgte udgaves rækker + rækker uden entydig udgave (vises i alle, men sammenlignes aldrig)
   const linjer = linjerFor(fs.filter((f) => f.udgave === valgt || f.udgave == null));
   const slukket = input.slukketEnighed ?? new Set<string>();
   const kunI: KunIUdgave[] = [];
+  const enigIder = new Map<Linje, string[]>(); // #687: fakta i andre udgaver, der giver linjen et ✓
 
   for (const anden of sorterUdgaver(input.udgaver)) {
     if (anden.sourceId === valgt) continue;
@@ -700,11 +791,18 @@ export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): 
       // En uopløst relativ dato giver aldrig ✓ — hverken som linjen eller som den anden udgaves værdi (§5.4a).
       const ens = (l: Linje, x: { vaerdi: string; sikker: boolean }) => x.sikker
         && !uopløstRelativ(t, l.vaerdi) && !uopløstRelativ(t, x.vaerdi) && faktaVaerdierEns(t, l.vaerdi, x.vaerdi);
+      const giverEnig = (l: Linje, ider: string[]) => enigIder.set(l, [...(enigIder.get(l) ?? []), ...ider]);
       for (const l of egne) {
         if (slukket.has(t)) l.noter.push({ art: 'skriver', udgave: anden, vaerdier: alle });
         else if (ENKELTVAERDI_TYPER.has(t)) {
-          l.noter.push(p.every((x) => ens(l, x)) ? { art: 'enig', udgave: anden } : { art: 'skriver', udgave: anden, vaerdier: alle });
-        } else if (p.some((x) => ens(l, x))) l.noter.push({ art: 'enig', udgave: anden });
+          if (p.every((x) => ens(l, x))) {
+            l.noter.push({ art: 'enig', udgave: anden });
+            giverEnig(l, p.map((x) => x.factId));
+          } else l.noter.push({ art: 'skriver', udgave: anden, vaerdier: alle });
+        } else if (p.some((x) => ens(l, x))) {
+          l.noter.push({ art: 'enig', udgave: anden });
+          giverEnig(l, p.filter((x) => ens(l, x)).map((x) => x.factId));
+        }
       }
       // Dækket af noterne: enkeltværdi og slukket dækker alt, når der er en egen linje; flerværdi kun de parrede.
       const udaekket = !egne.length ? alle
@@ -713,6 +811,7 @@ export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): 
       if (udaekket.length) kunI.push({ udgave: anden, faktatype: t, vaerdier: udaekket });
     }
   }
+  medSted(input, linjer, new Set(fs.filter((f) => f.markeret).map((f) => f.factId)), enigIder);
   return { linjer: linjer.map(offentlig), kunI };
 }
 
