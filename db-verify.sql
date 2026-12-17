@@ -15811,6 +15811,7 @@ BEGIN
     ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','b508ed937d5856d388bf395aea253d68','search_path=pg_catalog, private','authenticated'),
     ('public.red_begin_import_batch(uuid,uuid,text,text)','2a66c5c508e1fd2dce42e772c8958e8d','search_path=pg_catalog, public, private','authenticated'),
     ('private.creation_import_tabelklasse()','15c6b8b387413ca23e3aa1cfbf09b3d3','search_path=pg_catalog, public, private',NULL),
+    ('private.creation_import_projektion()','355e9c07faf73674302df70e40e1bb17','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_inventar()','ed1725155c8f660944445583625a31af','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_undtagelser()','626e8dec8759a5f865eb8a6a25fa7a49','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_plan_fra_historik(bigint,jsonb)','b41aed75b8f097016ecc502049355772','search_path=pg_catalog, public, private',NULL),
