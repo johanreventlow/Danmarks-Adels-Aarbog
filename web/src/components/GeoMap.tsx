@@ -112,7 +112,7 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
 
 export function GeoMap({
   points, lag = KORT_LAG, periode, visUdenAar = true, visTal = true, mode = 'explorer', personNavn, onVaelgPerson, onVaelgGods, height, pynt,
-  filtre, filtreAabne = false, onLukFiltre, tomTekst,
+  filtre, filtreAabne = false, onLukFiltre, tomTekst, fuldSkaerm = false,
 }: {
   /** Linjefiltrerede punkter; lag og periode anvendes her via samlKortSteder. */
   points: GeoPoint[];
@@ -137,12 +137,15 @@ export function GeoMap({
   onLukFiltre?: () => void;
   /** Tekst inde på kortet, fx når lagvalget ikke levner nogen steder. */
   tomTekst?: string;
+  /** Knap til fuld skærm for hele rammen (kun i explorer). */
+  fuldSkaerm?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const callbacksRef = useRef({ onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre });
   const rammeRef = useRef<HTMLDivElement>(null);
   const [aaben, setAaben] = useState<AabenBoks | null>(null);
+  const [fuld, setFuld] = useState(false);
   const periodeRef = useRef(periode);
   const tallRef = useRef(mode !== 'mini' && visTal);
   const popupRef = useRef<maplibregl.Popup | null>(null);
@@ -178,6 +181,15 @@ export function GeoMap({
     let afmonteret = false;
     const ryddTrae = registrerTraeMoenster(map);
     if (mode === 'explorer') map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    if (mode === 'explorer' && fuldSkaerm && rammeRef.current) {
+      // Hele rammen (kort + filtre + pynt) går i fuld skærm; på iPhone falder MapLibre selv tilbage til CSS-fuldskærm.
+      const fuldKontrol = new maplibregl.FullscreenControl({ container: rammeRef.current });
+      fuldKontrol.on('fullscreenstart', () => setFuld(true));
+      fuldKontrol.on('fullscreenend', () => setFuld(false));
+      map.addControl(fuldKontrol, 'top-right');
+    }
+    // Fuld skærm og vinduesskift ændrer kortets størrelse: en åben boks står så forkert placeret.
+    map.on('resize', () => setAaben(null));
     if (pynt) map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 
     // Hover-tekst: stedets navn (og antal ved flere). setText (ikke setHTML): navnene kommer fra databasen.
@@ -319,9 +331,9 @@ export function GeoMap({
         position: 'relative',
         height: height ?? (mode === 'mini' ? 160 : '100%'),
         width: '100%',
-        borderRadius: 14,
+        borderRadius: fuld ? 0 : 14,
         overflow: 'hidden',
-        border: `1px solid ${T.line}`,
+        border: fuld ? 'none' : `1px solid ${T.line}`,
       }}
     >
       <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />

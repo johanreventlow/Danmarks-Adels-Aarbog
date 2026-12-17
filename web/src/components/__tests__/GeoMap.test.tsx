@@ -459,6 +459,37 @@ describe('GeoMap (kort spor 4)', () => {
     });
   });
 
+  describe('fuld skærm', () => {
+    type Fake = { sidste: { options?: { container?: HTMLElement } } | null };
+    const fake = () => (maplibregl as unknown as { FullscreenControl: Fake }).FullscreenControl;
+
+    it('fuldSkaerm tilføjer FullscreenControl med rammen som container', async () => {
+      fake().sidste = null;
+      const addControl = vi.spyOn(mapProto, 'addControl');
+      await monter([SIKKER], { ekstra: { fuldSkaerm: true } });
+      const container = fake().sidste?.options?.container;
+      expect(container?.classList.contains('kort-ramme')).toBe(true);
+      expect(addControl).toHaveBeenCalledWith(fake().sidste, 'top-right');
+    });
+
+    it('uden fuldSkaerm og i minikortet ingen FullscreenControl', async () => {
+      fake().sidste = null;
+      await monter([SIKKER]);
+      expect(fake().sidste).toBeNull();
+      cleanup();
+      await monter([SIKKER], { mode: 'mini', ekstra: { fuldSkaerm: true } });
+      expect(fake().sidste).toBeNull();
+    });
+
+    it('boksen lukker, når kortet skifter størrelse', async () => {
+      const { udloes, udloesKort } = await monter([SIKKER, SIKKER_DOED]);
+      act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+      expect(screen.getByRole('dialog')).toBeTruthy();
+      act(() => udloesKort('resize'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
   describe('skygge under usikre punkter (#627)', () => {
     const SKYGGE_LAANT: GeoPoint = { ...LAANT, skyggeM: 2000 };
 
