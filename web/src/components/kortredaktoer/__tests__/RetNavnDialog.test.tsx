@@ -89,6 +89,26 @@ it('viser den nuværende regionstype og sender null, når forælderen ryddes', a
   });
 });
 
+it('tilbyder »Ikke angivet« kun, når stedets type allerede er tom', () => {
+  monter({ type: 'kirke' });
+  expect(screen.queryByRole('option', { name: 'Ikke angivet' })).toBeNull();
+  cleanup();
+  monter({ type: null });
+  expect(screen.getByRole('option', { name: 'Ikke angivet' })).toBeTruthy();
+  expect(type().value).toBe('');
+});
+
+it('udelukker stedet selv og relative henvisninger som forælder', async () => {
+  monter({ parent_id: null });
+  await userEvent.type(screen.getByRole('textbox', { name: 'Forælder' }), 'Testrup');
+  expect(screen.queryByRole('button', { name: /Testrup Kirke/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Testrup Henvisning/ })).toBeNull();
+  expect(screen.getByText('Ingen steder fundet.')).toBeTruthy();
+  await userEvent.clear(screen.getByRole('textbox', { name: 'Forælder' }));
+  await userEvent.type(screen.getByRole('textbox', { name: 'Forælder' }), 'Testreg');
+  expect(screen.getByRole('button', { name: /Testregion/ })).toBeTruthy();
+});
+
 it.each(['place_id=42', null])('tilbyder kun sammenlægning med et id i dubletfejlen (%s)', async (details) => {
   const { onSammenlaegMed } = monter({}, vi.fn().mockResolvedValue({
     ok: false, fejl: { kode: 'PLACE_DUBLET', besked: '', details, hint: null },
