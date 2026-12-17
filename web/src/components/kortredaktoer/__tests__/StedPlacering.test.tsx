@@ -230,6 +230,34 @@ describe('StedPlacering', () => {
     expect(mocks.liste).toHaveBeenCalledTimes(2);
   });
 
+  it('en mislykket kortplacering går gennem den fælles genindlæsning af liste, register, Brugt af og afkrydsninger', async () => {
+    mocks.brug.mockResolvedValue({
+      sted: { id: '3', navn: 'Teststed', type: 'by', parent_id: null, parent_navn: null },
+      fakta: [{
+        fact_id: '11', faktatype: 'Testdåb', subjekt_type: 'person', subjekt_id: '21', navn: 'Anna Testesen', levende: false,
+        partnere: null, konklusion_status: null, dato_raw: null, date_min: null, date_max: null, kilder: [], narrativ: null,
+      }],
+      godser: [], boern: [], antal: { fakta: 1, godser: 0, boern: 0 }, afkortet: false,
+    });
+    mocks.submit.mockRejectedValue(visFejl('KORTRED_STED_UKENDT: sted 3 findes ikke'));
+    monter();
+    await userEvent.click(await screen.findByText('Teststed'));
+    const afkrydsning = await screen.findByRole<HTMLInputElement>('checkbox', { name: /Vælg Testdåb/ });
+    await userEvent.click(afkrydsning);
+    expect(afkrydsning.checked).toBe(true);
+    const listeKald = mocks.liste.mock.calls.length;
+    const registerKald = mocks.register.mock.calls.length;
+    const brugKald = mocks.brug.mock.calls.length;
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    expect(await screen.findByText(/Sted 3 findes ikke/)).toBeTruthy();
+    await waitFor(() => expect(mocks.brug.mock.calls.length).toBeGreaterThan(brugKald));
+    expect(mocks.liste.mock.calls.length).toBe(listeKald + 1);
+    expect(mocks.register.mock.calls.length).toBe(registerKald + 1);
+    expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: /Vælg Testdåb/ })).checked).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Flyt valgte til…' })).toBeNull();
+  });
+
   it('slettes stedet under gem, vises fejlen læsbart selv om rækken forsvinder ved genindlæsning', async () => {
     mocks.submit.mockRejectedValue(visFejl('KORTRED_STED_UKENDT: sted 3 findes ikke'));
     mocks.liste.mockResolvedValueOnce(LISTE).mockResolvedValue({ ...LISTE, steder: LISTE.steder.filter((s) => s.id !== '3') });
