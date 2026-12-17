@@ -194,7 +194,9 @@ BEGIN
                     AND (op<>'INSERT' OR tabel NOT IN ('private.creation_import_godkendelse','private.creation_import_disposition'))));
   PERFORM pg_temp.rygrad_tjek('disposition_id_fri_noegle',
     (SELECT noegle='malurt-a' AND person_id=-990061 AND NOT (vaerdi ? 'person_id')
-            AND private.reimport_canonical_json_sha256(jsonb_build_object('_tabel','private.creation_import_disposition',
+            -- kanonisk_sha (nøgler sorteret COLLATE "C", som stabil_noegle), ikke private.reimport_canonical_json_sha256
+            -- (ORDER BY i databasens kollation: i en glibc-base sorterer »_tabel« efter bogstaverne og hasher anderledes).
+            AND import_kontrol.kanonisk_sha(jsonb_build_object('_tabel','private.creation_import_disposition',
               'import_id',import_kontrol.stabil_noegle('private.creation_import_godkendelse',
                 jsonb_build_object('import_id',v_import,'koersel',1)),
               'art','prod_person','noegle','malurt-a'))=
@@ -313,7 +315,7 @@ BEGIN
   SELECT * INTO v_q FROM private.creation_import_udskudt WHERE import_id=(s->>'import')::uuid;
   PERFORM pg_temp.rygrad_tjek('udskudt_noegle_beregnet',
     import_kontrol.stabil_noegle('private.creation_import_udskudt',jsonb_build_object('id',v_q.id))
-      =private.reimport_canonical_json_sha256(jsonb_build_object('_tabel','private.creation_import_udskudt',
+      =import_kontrol.kanonisk_sha(jsonb_build_object('_tabel','private.creation_import_udskudt',
           'import_id',import_kontrol.stabil_noegle('private.creation_import',jsonb_build_object('id',v_q.import_id)),
           'element_id',v_q.element_id,
           'person_id',import_kontrol.stabil_noegle('person',jsonb_build_object('id',v_q.person_id)))));
