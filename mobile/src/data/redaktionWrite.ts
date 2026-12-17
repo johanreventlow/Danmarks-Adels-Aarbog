@@ -4,7 +4,7 @@
 // device-API'er (billedvælger/filsystem) som ellers ville kræve jest-mocks for HELE denne fil,
 // selv i tests der kun øver buildRpcCall's rene logik.)
 import { supabase } from '../lib/supabase';
-import { sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
+import { datoGraenserFor, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
 
 // felt → fact.faktatype. koen er BEVIDST udeladt: arbejdsværdi på person, ikke et fact.
 // daab/begravelse/floruit/naturalisering er del af rygraden og lå allerede i DB (loaderen
@@ -16,6 +16,25 @@ export const FELT_FAKTATYPE: Record<string, string> = {
   overhoved: 'overhoved', // præsensliste-anker: 'II linje, 1. gren' (spec 2026-07-22 §4)
 };
 const DATE_FELT = new Set(['foedt', 'doed', 'daab', 'begravelse', 'floruit', 'naturalisering']);
+
+// #564: en datotekst sendes med de grænser, core's datoGraenserFor læser (samme læser som web og databasens
+// derive_date_info). Forstår læseren ikke teksten (fx »s.å.«), sendes den uden grænser. Uden grænser falder en
+// redaktørs dato ud af »på denne dag«, og red_edit_oplysning ville gemme NULL-grænser for en ændret dato.
+function datoArgs(felt: string, raw: string): Record<string, unknown> {
+  const g = datoGraenserFor(raw, felt);
+  if (!g) return { p_date_raw: raw };
+  return { p_date_raw: raw, p_date_min: g.min, p_date_max: g.max, p_date_qualifier: g.qualifier };
+}
+
+// »Opret person«: fødslens/dødens tekst (p_foedt_raw/p_doed_raw) og, når læseren forstår den, grænserne.
+function opretPersonDatoArgs(args: Record<string, unknown>, felt: 'foedt' | 'doed', raw: string): void {
+  args[`p_${felt}_raw`] = raw;
+  const g = datoGraenserFor(raw, felt);
+  if (!g) return;
+  args[`p_${felt}_date_min`] = g.min;
+  args[`p_${felt}_date_max`] = g.max;
+  args[`p_${felt}_date_qualifier`] = g.qualifier;
+}
 
 export type Change = {
   art: 'fakta' | 'narrativ' | 'relation' | 'gods' | 'hverv'
@@ -174,7 +193,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
   if (c.art === 'redigerOplysning') {
     if (aid == null) return null;
     const args: Record<string, unknown> = { p_assertion_id: aid, p_vaerdi: c.vaerdi };
-    if (c.felt && DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    if (c.felt && DATE_FELT.has(c.felt) && c.vaerdi != null) Object.assign(args, datoArgs(c.felt, String(c.vaerdi)));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     return { fn: 'red_edit_oplysning', args };
   }
@@ -193,7 +212,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
     const fid = c.factId != null ? Number(c.factId) : null;
     if (fid == null) return null;
     const args: Record<string, unknown> = { p_fact_id: fid, p_vaerdi: c.vaerdi };
-    if (c.felt && DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    if (c.felt && DATE_FELT.has(c.felt) && c.vaerdi != null) Object.assign(args, datoArgs(c.felt, String(c.vaerdi)));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     return { fn: 'red_tilfoej_oplysning', args };
   }
@@ -203,7 +222,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
       p_subjekt_type: c.subjektType, p_subjekt_id: sid,
       p_faktatype: FELT_FAKTATYPE[c.felt], p_vaerdi: c.vaerdi,
     };
-    if (DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    if (DATE_FELT.has(c.felt) && c.vaerdi != null) Object.assign(args, datoArgs(c.felt, String(c.vaerdi)));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     return { fn: 'red_opret_fakta', args };
   }
@@ -215,7 +234,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
       p_subjekt_type: c.subjektType, p_subjekt_id: sid,
       p_faktatype: FELT_FAKTATYPE[c.felt], p_vaerdi: c.vaerdi,
     };
-    if (DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    if (DATE_FELT.has(c.felt) && c.vaerdi != null) Object.assign(args, datoArgs(c.felt, String(c.vaerdi)));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     return { fn: 'red_upsert_fakta', args };
   }
@@ -335,8 +354,8 @@ export function buildRpcCall(c: Change): RpcCall | null {
     const args: Record<string, unknown> = { p_navn: p.navn };
     if (p.koen != null) args.p_koen = p.koen;
     if (p.levende != null) args.p_levende = p.levende;
-    if (p.foedtRaw) args.p_foedt_raw = p.foedtRaw;
-    if (p.doedRaw) args.p_doed_raw = p.doedRaw;
+    if (p.foedtRaw) opretPersonDatoArgs(args, 'foedt', String(p.foedtRaw));
+    if (p.doedRaw) opretPersonDatoArgs(args, 'doed', String(p.doedRaw));
     if (p.titelRaw) args.p_titel_raw = p.titelRaw;
     return { fn: 'red_opret_person', args };
   }
