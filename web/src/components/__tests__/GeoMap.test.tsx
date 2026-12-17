@@ -494,12 +494,14 @@ describe('GeoMap (kort spor 4)', () => {
       expect(screen.getByTestId('kort-tom').textContent).toBe('Ingen steder med de valgte lag.');
     });
 
-    it('kartouchen rykker ned under filtrene', async () => {
+    it('med filtre flytter kartouchen ned til venstre og kompasset op til højre', async () => {
       await monter([SIKKER], { ekstra: { pynt: { kartouche: 'Slægtens Kort' }, filtre: <button>F</button> } });
       expect(document.querySelector('.kartouche')?.classList.contains('kartouche-under-filtre')).toBe(true);
+      expect(screen.getByTestId('kompasrose').classList.contains('kompas-oppe')).toBe(true);
       cleanup();
       await monter([SIKKER], { ekstra: { pynt: { kartouche: 'Slægtens Kort' } } });
       expect(document.querySelector('.kartouche')?.classList.contains('kartouche-under-filtre')).toBe(false);
+      expect(screen.getByTestId('kompasrose').classList.contains('kompas-oppe')).toBe(false);
     });
   });
 

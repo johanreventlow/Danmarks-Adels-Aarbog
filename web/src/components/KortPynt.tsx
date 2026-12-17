@@ -15,7 +15,7 @@ export function KortPynt({ kartouche, underFiltre = false }: { kartouche?: strin
           </div>
         </div>
       )}
-      <div className="kompas" data-testid="kompasrose" aria-hidden="true" dangerouslySetInnerHTML={{ __html: KOMPAS }} />
+      <div className={underFiltre ? 'kompas kompas-oppe' : 'kompas'} data-testid="kompasrose" aria-hidden="true" dangerouslySetInnerHTML={{ __html: KOMPAS }} />
     </>
   );
 }

@@ -40,7 +40,9 @@ filtrene følge med. Det kan de kun, hvis de ligger inde i kortets ramme.
   − 80 px og ruller lodret.
 - **Smal ramme:** knapperne brydes over flere linjer og holder 52 px fri til højre til zoomknapperne.
 - **Kartouchen** (`kortPynt.css`: `left:14px; top:14px`) sidder i dag præcis, hvor knapperne skal stå. Når kortet har
-  filtre, rykker den ned under knaprækken; er rammen smallere end 560 px, skjules den.
+  filtre, står den fast nederst til venstre over forklaringen, og kompasrosen flytter op under zoom- og
+  fuldskærmsknapperne (projektejeren 18/12: skiltet må ikke rykke, når knapperne brydes); er rammen smallere end
+  560 px, skjules kartouchen.
 - **Afvist B** (én samlet »Filtre«-knap): viser kun antallet af aktive filtre, ikke hvilke, og ligner ikke mobilen.
 
 ## Tomt kort
