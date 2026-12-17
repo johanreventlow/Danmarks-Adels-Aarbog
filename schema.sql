@@ -26604,16 +26604,37 @@ END
 $purge_familie_skjult$;
 REVOKE ALL ON FUNCTION private.person_purge_familie_skjult(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
+-- S2 (16b fix-runde 2): familier, en person var medlem af, men som ikke findes mere, fordi en importfortrydelse slettede dem. Findes gennem
+-- fortrydelsens kopier af medlemsrækken og gennem medlemsrækkens historik (row_pk). De tæller som Fam_del, så historikken om deres indhold
+-- (en note, et faktum, en narrativ en redaktør tilføjede og fortrød) lukkes med personen. plpgsql (sen binding): kopitabellen oprettes senere.
+CREATE OR REPLACE FUNCTION private.person_purge_spoegelsesfamilier(p_person_id bigint)
+RETURNS TABLE(id bigint) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $purge_spoegelse$
+BEGIN
+  RETURN QUERY
+  SELECT DISTINCT x.fid FROM (
+    SELECT (r.raekke->>'family_id')::bigint AS fid FROM private.creation_import_fortrydelse_raekke r
+     WHERE r.tabel='family_member' AND r.raekke->>'person_id'=p_person_id::text
+    UNION
+    SELECT (r.raekke->>'id')::bigint FROM private.creation_import_fortrydelse_raekke r
+     WHERE r.tabel='family' AND r.person_ids @> ARRAY[p_person_id]
+    UNION
+    SELECT (e.row_pk->>'family_id')::bigint FROM public.change_event e
+     WHERE e.tabel='family_member' AND e.row_pk->>'person_id'=p_person_id::text) x
+  WHERE x.fid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.family f WHERE f.id=x.fid);
+END
+$purge_spoegelse$;
+REVOKE ALL ON FUNCTION private.person_purge_spoegelsesfamilier(bigint) FROM PUBLIC,anon,authenticated,service_role;
+
 -- Task 4: læsende historiklukning (§2.2-2.4), uden sideeffekter eller dynamisk SQL.
 CREATE OR REPLACE FUNCTION private.person_purge_historik(p_person_id bigint)
 RETURNS TABLE(tabel text, pk jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $purge_history$
 WITH RECURSIVE
-  fam AS MATERIALIZED (SELECT DISTINCT family_id AS id FROM public.family_member WHERE person_id=p_person_id),
+  fam AS MATERIALIZED (SELECT DISTINCT family_id AS id FROM public.family_member WHERE person_id=p_person_id UNION SELECT id FROM private.person_purge_spoegelsesfamilier(p_person_id)),
   fam_del AS MATERIALIZED (
     SELECT id FROM fam f WHERE NOT EXISTS (
       SELECT 1 FROM public.family_member m WHERE m.family_id=f.id AND m.person_id<>p_person_id AND m.rolle<>'partner')
-    AND (SELECT count(*) FROM public.family_member m WHERE m.family_id=f.id AND m.person_id<>p_person_id AND m.rolle='partner')<=1),
+    AND (SELECT count(*) FROM public.family_member m WHERE m.family_id=f.id AND m.person_id<>p_person_id AND m.rolle='partner')<=1 UNION SELECT id FROM fam f WHERE NOT EXISTS (SELECT 1 FROM public.family WHERE id=f.id)),
   fam_keep AS MATERIALIZED (SELECT id FROM fam EXCEPT SELECT id FROM fam_del),
   -- Fam_c: familier, hvis indhold slettes = Fam_del + Fam_ind (review 37 P1+P2, løsning A). Familie- og
   -- medlemsrækker følger stadig kun Fam_del.
@@ -26822,11 +26843,11 @@ CREATE OR REPLACE FUNCTION private.person_purge_plan_fra_historik(p_person_id bi
 RETURNS TABLE(sted text, tabel text, pk jsonb, handling text, grund text, fase text, ekstra jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $purge_plan$
 WITH RECURSIVE
-  fam AS MATERIALIZED (SELECT DISTINCT family_id AS id FROM public.family_member WHERE person_id=p_person_id),
+  fam AS MATERIALIZED (SELECT DISTINCT family_id AS id FROM public.family_member WHERE person_id=p_person_id UNION SELECT id FROM private.person_purge_spoegelsesfamilier(p_person_id)),
   fam_del AS MATERIALIZED (
     SELECT id FROM fam f WHERE NOT EXISTS (
       SELECT 1 FROM public.family_member m WHERE m.family_id=f.id AND m.person_id<>p_person_id AND m.rolle<>'partner')
-    AND (SELECT count(*) FROM public.family_member m WHERE m.family_id=f.id AND m.person_id<>p_person_id AND m.rolle='partner')<=1),
+    AND (SELECT count(*) FROM public.family_member m WHERE m.family_id=f.id AND m.person_id<>p_person_id AND m.rolle='partner')<=1 UNION SELECT id FROM fam f WHERE NOT EXISTS (SELECT 1 FROM public.family WHERE id=f.id)),
   fam_keep AS MATERIALIZED (SELECT id FROM fam EXCEPT SELECT id FROM fam_del),
   -- Fam_c: familier, hvis indhold slettes = Fam_del + Fam_ind (review 37 P1+P2, løsning A). Familie- og
   -- medlemsrækker følger stadig kun Fam_del.
@@ -27328,7 +27349,7 @@ WITH RECURSIVE
   UNION ALL
   SELECT 'L1b-fortrydelse'::text,'private.creation_import_fortrydelse_raekke'::text,
          jsonb_build_object('fortrydelse_id',f.fortrydelse_id,'tabel',f.tabel,'pk',f.pk),'slet'::text,'egen'::text,'{}'::jsonb,0
-    FROM private.creation_import_fortrydelse_raekke f WHERE p_person_id=ANY(f.person_ids)
+    FROM private.creation_import_fortrydelse_raekke f WHERE f.person_ids @> ARRAY[p_person_id]
   ), chosen AS (
     -- Én fysisk række, én handling. Blokér vinder altid (en løsnet/bevaret række med dødt link skal stoppe sletningen);
     -- derefter prioritet: S19/NY-B er delmængder; slet vinder over bevar_andres.
@@ -27900,7 +27921,7 @@ CREATE OR REPLACE FUNCTION private.person_purge_findes(p_person_id bigint)
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 BEGIN
   RETURN EXISTS (SELECT 1 FROM public.person WHERE id=p_person_id)
-      OR EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke f WHERE p_person_id=ANY(f.person_ids))
+      OR EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke f WHERE f.person_ids @> ARRAY[p_person_id])
       OR EXISTS (SELECT 1 FROM private.reimport_event e WHERE e.canonical_person_id=p_person_id)
       OR EXISTS (SELECT 1 FROM public.change_event ce WHERE ce.tabel='person' AND ce.row_pk=jsonb_build_object('id',p_person_id));
 END $$;
@@ -27920,8 +27941,8 @@ BEGIN
   plan AS MATERIALIZED (SELECT * FROM jsonb_to_recordset(v_plan)
     q(sted text,tabel text,pk jsonb,handling text,grund text,fase text,ekstra jsonb)),
   slettes AS MATERIALIZED (SELECT tabel,pk FROM plan WHERE handling='slet'),
-  fam AS MATERIALIZED (SELECT DISTINCT family_id AS id FROM public.family_member WHERE person_id=p_person_id),
-  fam_del AS MATERIALIZED (SELECT (pk->>'id')::bigint AS id FROM slettes WHERE tabel='family'),
+  fam AS MATERIALIZED (SELECT DISTINCT family_id AS id FROM public.family_member WHERE person_id=p_person_id UNION SELECT id FROM private.person_purge_spoegelsesfamilier(p_person_id)),
+  fam_del AS MATERIALIZED (SELECT (pk->>'id')::bigint AS id FROM slettes WHERE tabel='family' UNION SELECT id FROM private.person_purge_spoegelsesfamilier(p_person_id)),
   fam_keep AS MATERIALIZED (SELECT id FROM fam EXCEPT SELECT id FROM fam_del),
   x AS MATERIALIZED (SELECT (pk->>'source_persona_id')::uuid AS id FROM slettes WHERE tabel='private.source_persona_identity'),
   xy AS MATERIALIZED (SELECT id FROM x UNION SELECT source_persona_id FROM private.source_persona_identity_event
@@ -34700,6 +34721,23 @@ BEGIN
         || private.import_fortryd_entitet(v_r.objekt_type,v_r.objekt_id,p_dybde-1)) x),'{}');
     END IF;
   END IF;
+  -- S1: rækker, der peger på en anden entitet (påstand og konklusion på deres mål, narrativ og hændelse på subjektet, note på målet).
+  IF lower(p_type)='assertion' THEN
+    SELECT target_type,target_id INTO f FROM public.assertion WHERE id=p_id;
+    IF FOUND THEN RETURN private.import_fortryd_entitet(f.target_type,f.target_id,p_dybde-1); END IF;
+  ELSIF lower(p_type)='conclusion' THEN
+    SELECT target_type,target_id INTO f FROM public.conclusion WHERE id=p_id;
+    IF FOUND THEN RETURN private.import_fortryd_entitet(f.target_type,f.target_id,p_dybde-1); END IF;
+  ELSIF lower(p_type)='narrative' THEN
+    SELECT subjekt_type,subjekt_id INTO f FROM public.narrative WHERE id=p_id;
+    IF FOUND THEN RETURN private.import_fortryd_entitet(f.subjekt_type,f.subjekt_id,p_dybde-1); END IF;
+  ELSIF lower(p_type)='haendelse' THEN
+    SELECT subjekt_type,subjekt_id INTO f FROM public.haendelse WHERE id=p_id;
+    IF FOUND THEN RETURN private.import_fortryd_entitet(f.subjekt_type,f.subjekt_id,p_dybde-1); END IF;
+  ELSIF lower(p_type)='note' THEN
+    SELECT target_type,target_id INTO f FROM public.note WHERE id=p_id;
+    IF FOUND THEN RETURN private.import_fortryd_entitet(f.target_type,f.target_id,p_dybde-1); END IF;
+  END IF;
   RETURN v_res;
 END $$;
 
@@ -34708,8 +34746,15 @@ END $$;
 -- ender, en familie gennem sine medlemmer. Tom, hvor rækken ikke knytter sig til en person.
 CREATE OR REPLACE FUNCTION private.import_fortryd_personer(p_tabel text, p_row jsonb)
 RETURNS bigint[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
-DECLARE v_a record;
 BEGIN
+  IF p_tabel NOT IN ('person','person_external_id','family_member','person_slaegt_membership','person_lineage_membership',
+      'slaegtsnavn_karantaene','private.creation_import_udskudt','private.source_persona_identity','private.source_persona_identity_event',
+      'family','fact','narrative','text_mention','private.interpretation_promotion','fact_stedform','assertion','conclusion','relation',
+      'citation','private.narrative_record_publication','private.narrative_publication_event',
+      'estate','organisation','place','place_navneform','private.interpretation','private.interpretation_observation',
+      'private.interpretation_party') THEN
+    RAISE EXCEPTION 'IMPORT_FORTRYD_PERSONER_UKENDT_TABEL' USING DETAIL=p_tabel;
+  END IF;
   RETURN coalesce((SELECT array_agg(DISTINCT x ORDER BY x) FROM unnest(CASE p_tabel
     WHEN 'person' THEN ARRAY[(p_row->>'id')::bigint]
     WHEN 'person_external_id' THEN ARRAY[(p_row->>'person_id')::bigint]
@@ -34723,6 +34768,15 @@ BEGIN
     WHEN 'family' THEN private.import_fortryd_entitet('family',(p_row->>'id')::bigint)
     WHEN 'fact' THEN private.import_fortryd_entitet(p_row->>'subjekt_type',(p_row->>'subjekt_id')::bigint)
     WHEN 'narrative' THEN private.import_fortryd_entitet(p_row->>'subjekt_type',(p_row->>'subjekt_id')::bigint)
+      || coalesce((SELECT array_agg(y) FROM (SELECT unnest(private.import_fortryd_entitet(tm.maal_type,tm.maal_id)) y
+                      FROM public.text_mention tm WHERE tm.kilde_type='narrative' AND tm.kilde_id=(p_row->>'id')::bigint) q),'{}')
+    WHEN 'text_mention' THEN private.import_fortryd_entitet(p_row->>'kilde_type',(p_row->>'kilde_id')::bigint)
+      || private.import_fortryd_entitet(p_row->>'maal_type',(p_row->>'maal_id')::bigint)
+    WHEN 'private.interpretation_promotion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
+    WHEN 'fact_stedform' THEN private.import_fortryd_entitet('fact',(p_row->>'fact_id')::bigint)
+    WHEN 'estate' THEN '{}'::bigint[] WHEN 'organisation' THEN '{}'::bigint[] WHEN 'place' THEN '{}'::bigint[]
+    WHEN 'place_navneform' THEN '{}'::bigint[] WHEN 'private.interpretation' THEN '{}'::bigint[]
+    WHEN 'private.interpretation_observation' THEN '{}'::bigint[] WHEN 'private.interpretation_party' THEN '{}'::bigint[]
     WHEN 'assertion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
     WHEN 'conclusion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
     WHEN 'relation' THEN private.import_fortryd_entitet(p_row->>'subjekt_type',(p_row->>'subjekt_id')::bigint)
@@ -34733,7 +34787,9 @@ BEGIN
                                      FROM public.narrative n WHERE n.id=(p_row->>'narrative_id')::bigint),'{}')
     WHEN 'private.narrative_publication_event' THEN coalesce((SELECT private.import_fortryd_entitet(n.subjekt_type,n.subjekt_id)
                                      FROM public.narrative n WHERE n.id=(p_row->>'narrative_id')::bigint),'{}')
-    ELSE '{}'::bigint[] END) x WHERE x IS NOT NULL),'{}');
+    ELSE NULL END) x WHERE x IS NOT NULL),'{}')
+    -- S1: lukket liste (fail closed). En tabel uden for listen over personbærende og personfri tabeller afviser kopieringen.
+    ;
 END $$;
 
 -- Hele beregningen af en fortrydelse: sættet (i den midlertidige tabel pg_temp.ik_saet), afvigelserne og previewets hash. Rører
