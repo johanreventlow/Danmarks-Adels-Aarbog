@@ -518,6 +518,15 @@ BEGIN
           AND w.tabel='private.creation_import_slettetilladelse' AND w.op='INSERT' AND w.klasse='midlertidig')=1
     AND (SELECT count(*) FROM private.creation_import_write w WHERE w.import_id=v_import
           AND w.tabel='private.creation_import_slettetilladelse' AND w.op='DELETE' AND w.klasse='midlertidig' AND w.egen)=1);
+  -- Finalize beregner efterbilledet (creation_import_after_sha) for hver nøgle på batchens liste, også tilladelsens nøgle (xid8 og
+  -- jsonb i primærnøglen); den slettede tilladelse og de slettede rækker har intet efterbillede.
+  PERFORM pg_temp.ft_tjek('fjern_efterbillede_for_alle_noegler',
+    (SELECT count(*) FROM (SELECT DISTINCT w.tabel,w.pk FROM private.creation_import_write w WHERE w.batch_id=v_batch) x
+      WHERE private.creation_import_after_sha(x.tabel,x.pk) IS NULL
+        AND x.tabel IN ('private.creation_import_slettetilladelse','family_member','private.interpretation_promotion'))=3
+    AND NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT w.tabel,w.pk FROM private.creation_import_write w WHERE w.batch_id=v_batch) x
+                     WHERE x.tabel='private.creation_import_udskudt'
+                       AND private.creation_import_after_sha(x.tabel,x.pk) IS NULL));
 END $test$;
 ROLLBACK;
 \endif
