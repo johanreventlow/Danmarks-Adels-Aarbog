@@ -411,6 +411,8 @@ ROLLBACK;
 -- advisory'en i begin: B fik den, ventede på change_set, og A's senere advisory i family_create gav deadlock (40P01). Nu holder A
 -- advisory'en fra begin, så B venter på advisory'en (ikke på relationen), og A's genindtræden går igennem.
 \if :g_to_sessioner
+-- CI's opgraderede base (reimport_legacy_empty_153) har ikke dblink; opret den som test-fortryd-raekkelaas.sql.
+CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
 BEGIN;
 \ir import-kontrol/rygrad-fixture.sql
 \ir import-kontrol/hjaelpere.sql
