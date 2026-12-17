@@ -19,6 +19,11 @@ function valgmuligheder(aar: number[], valgt: number): number[] {
   return aar.includes(valgt) ? aar : [...aar, valgt].sort((a, b) => a - b);
 }
 
+// Mindst én fra/til er sat — ellers er der intet at vælge periode ud fra.
+export function harAarstal(spaend: AarSpaend[]): boolean {
+  return spaend.some(({ fra, til }) => fra != null || til != null);
+}
+
 export function PeriodeVaelger({ spaend, periode, onPeriode, udenAar, visUdenAar, onVisUdenAar }: {
   spaend: AarSpaend[];
   periode: Periode | null;
@@ -27,8 +32,8 @@ export function PeriodeVaelger({ spaend, periode, onPeriode, udenAar, visUdenAar
   visUdenAar: boolean;
   onVisUdenAar: (vis: boolean) => void;
 }) {
+  if (!harAarstal(spaend)) return null;
   const graenser = spaend.flatMap(({ fra, til }) => [fra, til].filter((aar): aar is number => aar != null));
-  if (!graenser.length) return null;
   // Sidste »Til« er dataenes seneste år, så et punkt fra fx 2011-2019 ikke falder ud, når kun »Fra« ændres.
   const senest = Math.max(...graenser);
   const aartier = [...new Set([...aartrin(Math.min(...graenser), senest, 10), senest])];
