@@ -13,12 +13,18 @@ type Props = {
   >;
 };
 
+// Samme forklaring, bortset fra store/små bogstaver og slutpunktum (en ukendt kode oversættes til sin egen besked).
+const samme = (a: string, b: string) => {
+  const norm = (t: string) => t.trim().replace(/[.!?…]+$/, '').toLowerCase();
+  return norm(a) === norm(b);
+};
+
 export function FejlVisning({ fejl }: { fejl: StrukturFejl }) {
   const saetning = oversaetFejl(fejl.kode ? `${fejl.kode}: ${fejl.besked}` : fejl.besked);
   return (
     <div role="alert" style={{ fontSize: 13, color: T.danger, marginTop: 6 }}>
       <div>{saetning}</div>
-      {fejl.hint || (fejl.besked !== saetning && fejl.besked) ? (
+      {fejl.hint || (fejl.besked && !samme(fejl.besked, saetning)) ? (
         <div style={{ whiteSpace: 'pre-wrap' }}>{fejl.hint || fejl.besked}</div>
       ) : null}
       {fejl.details && (!fejl.hint || fejl.kode === 'PLACE_HAR_HENVISNINGER') ? (

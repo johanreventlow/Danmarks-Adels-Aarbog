@@ -95,6 +95,16 @@ it('viser besked og DETAIL ved en fejl uden HINT', () => {
   expect(screen.getByText(konflikt.details)).toBeTruthy();
 });
 
+it('viser en ukendt kode uden forklaring som en læsbar sætning', () => {
+  render(<FejlVisning fejl={{ kode: 'PLACE_NY', besked: '', details: null, hint: null }} />);
+  expect(screen.getByRole('alert').textContent).toBe('Handlingen på stedet kunne ikke gennemføres.');
+});
+
+it('viser forklaringen til en ukendt kode kun én gang', () => {
+  render(<FejlVisning fejl={{ kode: 'PLACE_NY', besked: 'noget gik galt', details: null, hint: null }} />);
+  expect(screen.getAllByText(/noget gik galt/i)).toHaveLength(1);
+});
+
 it('viser både HINT og DETAIL ved henvisninger', () => {
   render(<FejlVisning fejl={{
     kode: 'PLACE_HAR_HENVISNINGER', besked: 'Stedet har henvisninger.',
