@@ -31,6 +31,16 @@ const visning: UdgaveFaktaVisning = {
 const tom: UdgaveFaktaVisning = { linjer: [], kunI: [] };
 
 describe('PersonFakta', () => {
+  // #687: stedet står dæmpet efter værdien; uden sted er linjen som før
+  it('viser stedet efter værdien med » · « som skilletegn', () => {
+    const { container } = render(<PersonFakta error={false} visning={{ linjer: [
+      linje({ noegle: '1', faktatype: 'begravelse', vaerdi: '29. juni 1700', sted: 'Testrup Kirke (koret)' }),
+      linje({ noegle: '2', faktatype: 'fødsel', vaerdi: '1701' }),
+    ], kunI: [] }} />);
+    expect(screen.getByTestId('fakta-sted').textContent).toBe(' · Testrup Kirke (koret)');
+    expect(container.textContent).toContain('29. juni 1700 · Testrup Kirke (koret)');
+    expect(screen.getAllByTestId('fakta-sted')).toHaveLength(1);
+  });
   // Projektejeren 30/11: en ingifts navn rummer også pigenavnet, så rækken hedder kun »Fornavne« for født i slægten.
   it('navne-rækken hedder »Fornavne« for født i slægten, ellers »Navn«', () => {
     const v: UdgaveFaktaVisning = { linjer: [linje({ noegle: '1', faktatype: 'navn', vaerdi: 'Anna Hansen' })], kunI: [] };
