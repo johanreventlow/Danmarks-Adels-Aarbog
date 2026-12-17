@@ -1022,6 +1022,54 @@ def byg_family_marriage(element: dict, afgoerelse: dict | None, profil: dict) ->
     }
 
 
+def membership_create_element_id(persona_key: str) -> str:
+    """B38a: elementet hedder `membership-create:<persona_key>` (som koen-rule); personen afledes af personaens identitet."""
+    return "membership-create:" + persona_key
+
+
+_MEMBERSHIP_CREATE_FELTER = {"record_key", "persona_key", "bundet", "egen", "er_oprettelsespersona", "placering", "har_slaegtskort"}
+
+
+def byg_membership_create(element: dict, afgoerelse: dict | None, profil: dict) -> dict | None:
+    """Payload til public.red_apply_reimport_membership_create (præcis to nøgler: persona_key og grundlag; ingen person-id, slægt eller
+    linje, B38a/B38b). Serveren afleder personen af personaens accepterede identitet og slægt/linje af placeringen (stamtavle) eller af
+    B2-slægtskortet (uden_koordinat); payloaden bærer kun, hvilken af de to veje der gælder: `{"art":"stamtavle",
+    "source_record_placement_id":<uuid>}` eller `{"art":"uden_koordinat","noegle":<record_key>}`.
+    Grundlaget er `{record_key, persona_key, bundet, egen, er_oprettelsespersona, placering, har_slaegtskort}`; flagene er kendsgerninger
+    fra kæden. Placeringens id kommer fra databasen (I1, som byg_person_create): `element["database"]` er præcis
+    `{"source_record_placements": [uuid, ...]}`, de gældende, accepterede placeringer på postens record.
+    Selektorkontrakten (Task 20): listen læses fra `private.source_record_placement_current` (decision_status accepted) før kørslen, og
+    kun for oprettelsespersonaer, hvis persona-placering har rollen `principal_member` (M1; serveren kræver den rolle). Byggeren springer
+    over (None) på alt, serveren ville afvise og dermed vælte batchen (B38a, B37f): personaen er ubundet, bundet til en prod-person
+    (`egen` falsk), eller ikke oprettelsespersonaen (ægtefælle eller klyngemedlem); en stamtavlepost uden præcis én gældende placering;
+    en uden_koordinat-post, hvis record har en placering, eller uden slægtskort. Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    """
+    g = element["grundlag"]
+    _noegle_felter_lukket(g, _MEMBERSHIP_CREATE_FELTER, "grundlaget")
+    db = element.get("database")
+    _grundlag_krav(isinstance(db, dict) and set(db) == {"source_record_placements"} and isinstance(db["source_record_placements"], list)
+                   and all(_uuid(x) for x in db["source_record_placements"]), "database.source_record_placements er ugyldig")
+    _grundlag_krav(_tekst_ren(g["record_key"]) and _tekst_ren(g["persona_key"]), "record_key eller persona_key er tom")
+    _grundlag_krav(len(g["record_key"]) <= 200, "record_key er over 200 tegn (serverens loft på noegle)")
+    for felt in ("bundet", "egen", "er_oprettelsespersona", "har_slaegtskort"):
+        _grundlag_krav(isinstance(g[felt], bool), f"{felt} skal være en sandhedsværdi")
+    _grundlag_krav(g["placering"] in ("stamtavle", "uden_koordinat"), "placering skal være stamtavle eller uden_koordinat")
+    if "persona_key" in element["noegle"]:
+        _grundlag_krav(g["persona_key"] == element["noegle"]["persona_key"], "persona_key afviger fra nøglen",
+                       kode="MANIFEST_NOEGLE_UGYLDIG")
+    if not g["bundet"] or not g["egen"] or not g["er_oprettelsespersona"]:
+        return None
+    placeringer = db["source_record_placements"]
+    if g["placering"] == "stamtavle":
+        if len(placeringer) != 1:
+            return None
+        return {"persona_key": g["persona_key"],
+                "grundlag": {"art": "stamtavle", "source_record_placement_id": placeringer[0]}}
+    if placeringer or not g["har_slaegtskort"]:
+        return None
+    return {"persona_key": g["persona_key"], "grundlag": {"art": "uden_koordinat", "noegle": g["record_key"]}}
+
+
 #: B36a: formerne for dispositionsrækkerne i afgørelsespakken (art hovedpost og aegteskab), som import_godkendelse validerer dem.
 DISPOSITION_HOVEDPOST_GRUNDE = ("ikke_oprettet", "prod_person")
 DISPOSITION_AEGTESKAB_GRUNDE = ("nn", "uden_navn", "ikke_oprettet", "prod_person", "hovedpost_ikke_oprettet")

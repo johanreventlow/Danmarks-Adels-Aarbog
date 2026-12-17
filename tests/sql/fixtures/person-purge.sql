@@ -975,6 +975,12 @@ BEGIN
             jsonb_build_object('result_receipt',jsonb_build_object('status','oprettet','family_id',1,'ordinal',1,'promotion','skrevet')),repeat('a9',32))
     RETURNING id INTO v_ev;
   PERFORM purge_test.fs('S41a','private.reimport_event',jsonb_build_object('id',v_ev));
+  -- 7b L1b Task 13 (B38d): et membership_create-event bærer personen i kolonnen og slettes med den (S41a); kvitteringen har intet person-id.
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,canonical_person_id,payload,after_sha256)
+    VALUES (v_nc_parent,'membership-create:PURGE-P','membership_create',v_p,
+            jsonb_build_object('result_receipt',jsonb_build_object('status','oprettet','placering','stamtavle','slaegt_id',1,'lineage_id',1)),repeat('b1',32))
+    RETURNING id INTO v_ev;
+  PERFORM purge_test.fs('S41a','private.reimport_event',jsonb_build_object('id',v_ev));
   INSERT INTO private.reimport_authorization(operation,manifest_sha256,preview_sha256,database_identity,source_id,
     expected_counts,authorized_elements,principal_id,nonce,expires_at,status,consumed_at,profile_id,profile_sha256)
     VALUES ('name_completion',repeat('b1',32),repeat('a1',32),

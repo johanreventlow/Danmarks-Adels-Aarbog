@@ -1500,6 +1500,39 @@ test_that("R1 tillader S8-sammensætningerne af family_create, interpretation_ac
   }
 })
 
+test_that("R1 validerer membership_create-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            membership_create = 1L)
+  m$operations <- list(list(element_id = "membership-create:testpost-0001",
+    dependency_class = "membership_create", element_key = paste0("membership_create:", sha("e")),
+    source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("membership_create" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "membership_create:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$membership_create <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("R1 tillader person_from_persona og membership_create i samme batch (medlemskab efter personens oprettelse)", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  klasser <- c("person_from_persona", "membership_create")
+  m$expected_counts <- c(list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L),
+                         setNames(as.list(rep(1L, length(klasser))), klasser))
+  m$operations <- lapply(klasser, function(k) list(element_id = paste0(k, ":testpost-0001:1"),
+    dependency_class = k, element_key = paste0(k, ":", sha("e")), source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+})
+
 test_that("R1 tillader person_from_persona og identity_rule i samme batch (klyngemedlemmer bindes sammen med oprettelsesposten)", {
   m <- import_manifest()
   m$operationsklasse <- "skelet"

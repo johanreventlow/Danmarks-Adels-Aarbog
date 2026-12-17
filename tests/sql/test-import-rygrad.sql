@@ -6,9 +6,9 @@
   \echo 'IMPORT_RYGRAD_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('grundlag','udskudt','accept','person','identitet','fakta','koen','aegtefaelle','familie') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
+SELECT :'gruppe' IN ('grundlag','udskudt','accept','person','identitet','fakta','koen','aegtefaelle','familie','medlemskab') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
        :'gruppe'='udskudt' AS g_udskudt, :'gruppe'='accept' AS g_accept, :'gruppe'='person' AS g_person,
-       :'gruppe'='identitet' AS g_identitet, :'gruppe'='fakta' AS g_fakta, :'gruppe'='koen' AS g_koen, :'gruppe'='aegtefaelle' AS g_aegtefaelle, :'gruppe'='familie' AS g_familie \gset
+       :'gruppe'='identitet' AS g_identitet, :'gruppe'='fakta' AS g_fakta, :'gruppe'='koen' AS g_koen, :'gruppe'='aegtefaelle' AS g_aegtefaelle, :'gruppe'='familie' AS g_familie, :'gruppe'='medlemskab' AS g_medlemskab \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_RYGRAD_TEST_FEJL: ukendt gruppe'
@@ -3893,4 +3893,494 @@ BEGIN
 END $test$;
 ROLLBACK;
 \echo OK familie
+\endif
+
+-- ===== Task 13: medlemskab (membership_create, B38a-e) =====
+\if :g_medlemskab
+-- Positive veje: stamtavlepost giver slægtsmedlemskab (agnatic) og linjemedlemskab (member) med placeringens tilstands-sha; en
+-- uden_koordinat-post giver kun editorial slægtsmedlemskab, aldrig en linjerække (B38b). Modtageren afledes af persona_key;
+-- payloaden bærer hverken person-id, slægt eller linje (B38a).
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/medlemskab-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers jsonb; v_pa bigint; v_pb bigint; v_pc bigint; v_res jsonb; v_noter jsonb; v_ev bigint[]; v_plan bigint[];
+  v_sha text;
+BEGIN
+  s:=pg_temp.mk_scenarie(1); v_imp:=(s->>'import')::uuid;
+  v_pers:=pg_temp.fk_personer(s,'mk1-s5',ARRAY['a','b']); v_pa:=(v_pers->>'a')::bigint; v_pb:=(v_pers->>'b')::bigint;
+  v_pc:=pg_temp.mk_uden_koordinat_person(s,'mk1-s5c','c');
+  v_res:=pg_temp.mk_koer(v_imp,'mk-pos',jsonb_build_array(pg_temp.mk_payload(s,'a'),pg_temp.mk_payload(s,'b'),
+    pg_temp.mk_payload(s,'c','uden_koordinat')));
+  PERFORM pg_temp.rygrad_tjek('membership_finalized',v_res#>>'{finalize,status}'='finalized'
+    AND (SELECT count(*) FROM jsonb_array_elements(v_res->'kvitteringer') k WHERE k->>'status'='oprettet')=3);
+  PERFORM pg_temp.rygrad_tjek('slaegt_medlemskab_agnatic_for_stamtavle',
+    (SELECT membership_kind FROM public.person_slaegt_membership WHERE person_id=v_pa AND slaegt_id=(s->>'slaegt')::bigint)='agnatic'
+    AND (SELECT membership_kind FROM public.person_slaegt_membership WHERE person_id=v_pb AND slaegt_id=(s->>'slaegt')::bigint)='agnatic');
+  PERFORM pg_temp.rygrad_tjek('linje_medlemskab_member_med_tilstands_sha',
+    (SELECT role FROM public.person_lineage_membership WHERE person_id=v_pa AND lineage_id=(s->>'lineage')::bigint)='member'
+    AND private.membership_is_current(v_pa,(s->>'lineage')::bigint) AND private.membership_is_current(v_pb,(s->>'lineage')::bigint));
+  SELECT source_basis->>'state_sha256' INTO v_sha FROM public.person_lineage_membership WHERE person_id=v_pa;
+  PERFORM pg_temp.rygrad_tjek('source_basis_som_promotion',v_sha IS NOT NULL
+    AND (SELECT source_basis->>'state_sha256' FROM public.person_slaegt_membership WHERE person_id=v_pa)=v_sha
+    AND (SELECT source_basis->>'source_id' FROM public.person_lineage_membership WHERE person_id=v_pa)='-990061');
+  PERFORM pg_temp.rygrad_tjek('uden_koordinat_kun_editorial_slaegt',
+    (SELECT membership_kind FROM public.person_slaegt_membership WHERE person_id=v_pc AND slaegt_id=(s->>'slaegt')::bigint)='editorial'
+    AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership WHERE person_id=v_pc)
+    AND (SELECT count(*) FROM public.person_slaegt_membership WHERE person_id=v_pc)=1);
+  PERFORM pg_temp.rygrad_tjek('kvittering_noegler_og_ingen_person_id',
+    (SELECT bool_and(ARRAY(SELECT x FROM jsonb_object_keys(k) x ORDER BY x COLLATE "C")
+        =ARRAY['lineage_id','placering','slaegt_id','status']) FROM jsonb_array_elements(v_res->'kvitteringer') k)
+    AND v_res#>>'{kvitteringer,0,placering}'='stamtavle' AND v_res#>>'{kvitteringer,2,placering}'='uden_koordinat'
+    AND (v_res#>'{kvitteringer,2,lineage_id}')='null'::jsonb
+    AND (v_res#>>'{kvitteringer,0,lineage_id}')::bigint=(s->>'lineage')::bigint
+    AND (v_res#>>'{kvitteringer,0,slaegt_id}')::bigint=(s->>'slaegt')::bigint);
+  -- Hændelsen bærer personen (B38d), kvitteringen ingen person-id'er (B37e), og personsletningen finder hændelsen (S41a).
+  SELECT coalesce(array_agg(e.id ORDER BY e.id),'{}') INTO v_ev FROM private.reimport_event e
+   WHERE e.operation='membership_create' AND e.canonical_person_id IN (v_pa,v_pb,v_pc);
+  SELECT coalesce(array_agg((p.pk->>'id')::bigint ORDER BY (p.pk->>'id')::bigint),'{}') INTO v_plan
+    FROM private.person_purge_plan(v_pa) p WHERE p.sted='S41a' AND p.tabel='private.reimport_event' AND p.handling='slet'
+     AND (p.pk->>'id')::bigint IN (SELECT e.id FROM private.reimport_event e WHERE e.operation='membership_create');
+  PERFORM pg_temp.rygrad_tjek('event_baerer_person',cardinality(v_ev)=3
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='membership_create' AND canonical_person_id IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='membership_create' AND payload->'result_receipt' ? 'person_id'));
+  PERFORM pg_temp.rygrad_tjek('purge_preview_finder_eventet',v_plan=(SELECT array_agg(e.id) FROM private.reimport_event e
+    WHERE e.operation='membership_create' AND e.canonical_person_id=v_pa));
+  PERFORM pg_temp.rygrad_tjek('finalize_taeller_membership_create',
+    (SELECT observed_counts->>'membership_create' FROM private.reimport_batch WHERE id=(v_res->>'batch')::uuid)='3');
+  -- Skrivelisten (L0): medlemskaberne er klasse slettes (en fortrydelse sletter dem), hændelsen er audit.
+  SELECT coalesce(jsonb_object_agg(x.k,x.n),'{}') INTO v_noter FROM (
+    SELECT w.tabel||'/'||w.op||'/'||w.klasse AS k,count(*) AS n FROM private.creation_import_write w
+     WHERE w.import_id=v_imp AND w.batch_id=(v_res->>'batch')::uuid GROUP BY 1) x;
+  PERFORM pg_temp.rygrad_tjek('membership_skriveliste',v_noter->>'person_slaegt_membership/INSERT/slettes'='3'
+    AND v_noter->>'person_lineage_membership/INSERT/slettes'='2' AND v_noter->>'private.reimport_event/INSERT/audit'='3'
+    AND NOT EXISTS (SELECT 1 FROM jsonb_object_keys(v_noter) k WHERE k LIKE '%/skelet'));
+  -- Personens visning røres kun gennem medlemskabets egen regen (ingen change_set åbnet af writeren).
+  PERFORM pg_temp.rygrad_tjek('ingen_change_set_aabnet',coalesce(current_setting('app.change_set_id',true),'')='');
+END $test$;
+ROLLBACK;
+
+-- Afvisninger på data: ukendt persona, forkert/ manglende placering, uden_koordinat på en placeret post, manglende eller fremmed
+-- slægtskort, payload-formen (lukket nøglesæt, ingen person-id, nøgle = record_key) og elementbindingen.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/medlemskab-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers jsonb; v_pc bigint; v_p jsonb; v_slug text; v_fslug text;
+BEGIN
+  s:=pg_temp.mk_scenarie(2); v_imp:=(s->>'import')::uuid; v_slug:=s->>'slug'; v_fslug:='pf-fremmed-2';
+  v_pers:=pg_temp.fk_personer(s,'mk2-s5',ARRAY['a']);
+  v_pc:=pg_temp.mk_uden_koordinat_person(s,'mk2-s5c','c');
+  -- Payloadformen (B38a): lukket nøglesæt, ingen person_id, slægt eller linje; hver afvises som ugyldig.
+  v_p:=pg_temp.mk_payload(s,'a');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-person-id-i-payload',jsonb_build_array(v_p||'{"person_id":1}'),'MEMBERSHIP_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-slaegt-i-payload',jsonb_build_array(v_p||'{"slaegt_id":1}'),'MEMBERSHIP_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-mangler-grundlag',jsonb_build_array(v_p-'grundlag'),'MEMBERSHIP_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-tom-persona-key',jsonb_build_array(v_p||'{"persona_key":" "}'),'MEMBERSHIP_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-ukendt-art',jsonb_build_array(v_p||'{"grundlag":{"art":"kort_samme"}}'),'MEMBERSHIP_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-stamtavle-ekstra-noegle',jsonb_build_array(
+    v_p||jsonb_build_object('grundlag',(v_p->'grundlag')||'{"slaegt_id":1}')),'MEMBERSHIP_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-stamtavle-ikke-uuid',jsonb_build_array(
+    v_p||jsonb_build_object('grundlag','{"art":"stamtavle","source_record_placement_id":"x"}'::jsonb)),'MEMBERSHIP_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-uden-koordinat-ekstra-noegle',jsonb_build_array(
+    pg_temp.mk_payload(s,'c','uden_koordinat')||jsonb_build_object('grundlag',
+      (pg_temp.mk_payload(s,'c','uden_koordinat')->'grundlag')||'{"slaegt_id":1}')),'MEMBERSHIP_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-element-matcher-ikke',jsonb_build_array(v_p),'MEMBERSHIP_CREATE_PAYLOAD_UGYLDIG',
+    p_element=>'membership-create:andet');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-element-ikke-autoriseret',jsonb_build_array(v_p),'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED',
+    p_aendret=>v_p||jsonb_build_object('grundlag','{"art":"uden_koordinat","noegle":"x"}'::jsonb));
+  -- Data: ukendt persona, forkert placering, manglende placering, uden_koordinat på en placeret post, nøgle der ikke er record_key.
+  PERFORM pg_temp.mk_koer(v_imp,'mk-persona-ukendt',jsonb_build_array(jsonb_build_object('persona_key','findes-ikke',
+    'grundlag',v_p->'grundlag')),'MEMBERSHIP_CREATE_PERSONA_UKENDT');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-forkert-placering',jsonb_build_array(jsonb_build_object('persona_key',v_p->>'persona_key',
+    'grundlag',jsonb_build_object('art','stamtavle','source_record_placement_id',gen_random_uuid()::text))),'MEMBERSHIP_CREATE_PLACERING');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-stamtavle-uden-record-placering',jsonb_build_array(pg_temp.mk_payload(s,'c','stamtavle')),
+    'MEMBERSHIP_CREATE_PLACERING');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-uden-koordinat-paa-placeret-post',jsonb_build_array(pg_temp.mk_payload(s,'a','uden_koordinat')),
+    'MEMBERSHIP_CREATE_PLACERING');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-noegle-er-ikke-record-key',jsonb_build_array(jsonb_build_object('persona_key',
+    s#>>'{records,c,persona_key}','grundlag',jsonb_build_object('art','uden_koordinat','noegle',s#>>'{records,a,key}'))),
+    'MEMBERSHIP_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.rygrad_tjek('afvisninger_skrev_intet',NOT EXISTS (SELECT 1 FROM public.person_slaegt_membership WHERE person_id IN
+      ((v_pers->>'a')::bigint,v_pc))
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='membership_create'));
+  -- Slægtskortet (B38b): manglende kort og kort med en fremmed slægt afvises. Dispositionen ændres kun i en tilbagerullet undertransaktion.
+  BEGIN
+    SET LOCAL session_replication_role=replica;
+    DELETE FROM private.creation_import_disposition WHERE import_id=v_imp AND art='slaegt' AND noegle=s#>>'{records,c,key}';
+    SET LOCAL session_replication_role=origin;
+    PERFORM pg_temp.mk_koer(v_imp,'mk-slaegtskort-mangler',jsonb_build_array(pg_temp.mk_payload(s,'c','uden_koordinat')),
+      'MEMBERSHIP_CREATE_SLAEGTSKORT_MANGLER');
+    RAISE EXCEPTION 'MK_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'MK_ROLLBACK' THEN RAISE; END IF;
+  END;
+  BEGIN
+    SET LOCAL session_replication_role=replica;
+    UPDATE private.creation_import_disposition SET vaerdi=jsonb_build_object('struktur_noegle',v_fslug)
+     WHERE import_id=v_imp AND art='slaegt' AND noegle=s#>>'{records,c,key}';
+    SET LOCAL session_replication_role=origin;
+    PERFORM pg_temp.mk_koer(v_imp,'mk-slaegtskort-fremmed-slaegt',jsonb_build_array(pg_temp.mk_payload(s,'c','uden_koordinat')),
+      'MEMBERSHIP_CREATE_SLAEGT_FREMMED');
+    RAISE EXCEPTION 'MK_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'MK_ROLLBACK' THEN RAISE; END IF;
+  END;
+END $test$;
+ROLLBACK;
+
+-- Hvem må få medlemskab (B38a): kun importens egen oprettelsespersona. Et klyngemedlem, en kort_samme-bundet persona, en post uden
+-- identitet og en ægtefælle-persona (relationspersona, ingen oprettelse) afvises; ingen af dem får en række.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/identitet-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/medlemskab-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_s5 jsonb; v_pk bigint;
+BEGIN
+  s:=pg_temp.mk_linje(pg_temp.idf_scenarie(7),7); v_imp:=(s->>'import')::uuid;
+  v_s5:=pg_temp.pf_koer(v_imp,'mk7-s5',jsonb_build_array(pg_temp.pf_payload(s,'k')));
+  v_pk:=(v_s5#>>'{kvitteringer,0}')::bigint;
+  PERFORM pg_temp.idf_koer(v_imp,'mk7-medlem',jsonb_build_array(pg_temp.idf_payload(s,'m1')));
+  PERFORM pg_temp.idf_koer(v_imp,'mk7-kort',jsonb_build_array(pg_temp.idf_payload(s,'p','kort_samme')));
+  PERFORM pg_temp.mk_koer(v_imp,'mk-medlem-afvist',jsonb_build_array(pg_temp.mk_payload(s,'m1')),'MEMBERSHIP_CREATE_IKKE_OPRETTELSESPERSONA');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-kort-samme-afvist',jsonb_build_array(pg_temp.mk_payload(s,'p')),'IMPORT_PERSON_FREMMED');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-uden-identitet-afvist',jsonb_build_array(pg_temp.mk_payload(s,'z')),'MEMBERSHIP_CREATE_IDENTITET_MANGLER');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-aegtefaelle-afvist',jsonb_build_array(pg_temp.mk_payload(s,'r')),'MEMBERSHIP_CREATE_IDENTITET_MANGLER');
+  PERFORM pg_temp.rygrad_tjek('ingen_fremmede_medlemskaber',NOT EXISTS (SELECT 1 FROM public.person_slaegt_membership WHERE person_id=-990061)
+    AND NOT EXISTS (SELECT 1 FROM public.person_slaegt_membership WHERE person_id=v_pk)
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='membership_create'));
+  -- Oprettelsesposten selv er gyldig.
+  PERFORM pg_temp.mk_koer(v_imp,'mk-oprettelsespost-ok',jsonb_build_array(pg_temp.mk_payload(s,'k')));
+  PERFORM pg_temp.rygrad_tjek('oprettelsespost_faar_medlemskab',EXISTS (SELECT 1 FROM public.person_slaegt_membership WHERE person_id=v_pk
+    AND slaegt_id=(s->>'slaegt')::bigint AND membership_kind='agnatic'));
+  -- to_poster_samme_person_eet_medlemskab (B16/B38c): et klyngemedlem om samme person afvises, og oprettelsesposten genbruges;
+  -- personen har ét slægts- og ét linjemedlemskab.
+  PERFORM pg_temp.mk_koer(v_imp,'mk-medlem-efter-oprettelsespost',jsonb_build_array(pg_temp.mk_payload(s,'m1')),'MEMBERSHIP_CREATE_IKKE_OPRETTELSESPERSONA');
+  PERFORM pg_temp.rygrad_tjek('to_poster_samme_person_eet_medlemskab',
+    (pg_temp.mk_koer(v_imp,'mk-oprettelsespost-igen',jsonb_build_array(pg_temp.mk_payload(s,'k')))#>>'{kvitteringer,0,status}')='genbrugt'
+    AND (SELECT count(*) FROM public.person_slaegt_membership WHERE person_id=v_pk)=1
+    AND (SELECT count(*) FROM public.person_lineage_membership WHERE person_id=v_pk)=1);
+END $test$;
+ROLLBACK;
+
+-- Genbrug og konflikt (B38c): samme række i en ny batch genbruges (status genbrugt, ingen ny skrivning); en eksisterende række med
+-- anden basis er en konflikt, også for linjerækken.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/medlemskab-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers jsonb; v_pa bigint; v_pb bigint; v_pd bigint; v_res jsonb; v_antal bigint; v_basis jsonb;
+BEGIN
+  s:=pg_temp.mk_scenarie(4); v_imp:=(s->>'import')::uuid;
+  v_pers:=pg_temp.fk_personer(s,'mk4-s5',ARRAY['a','b','u']); v_pa:=(v_pers->>'a')::bigint; v_pb:=(v_pers->>'b')::bigint;
+  v_pd:=(v_pers->>'u')::bigint;
+  PERFORM pg_temp.mk_koer(v_imp,'mk-genbrug-1',jsonb_build_array(pg_temp.mk_payload(s,'a')));
+  SELECT count(*) INTO v_antal FROM private.creation_import_write WHERE import_id=v_imp AND tabel IN ('person_slaegt_membership','person_lineage_membership');
+  v_res:=pg_temp.mk_koer(v_imp,'mk-genbrug-2',jsonb_build_array(pg_temp.mk_payload(s,'a')));
+  PERFORM pg_temp.rygrad_tjek('genkoersel_genbruger_raekken',v_res#>>'{finalize,status}'='finalized'
+    AND v_res#>>'{kvitteringer,0,status}'='genbrugt'
+    AND (SELECT count(*) FROM private.creation_import_write WHERE import_id=v_imp
+          AND tabel IN ('person_slaegt_membership','person_lineage_membership'))=v_antal
+    AND (SELECT count(*) FROM public.person_slaegt_membership WHERE person_id=v_pa)=1
+    AND (SELECT count(*) FROM public.person_lineage_membership WHERE person_id=v_pa)=1
+    AND (SELECT observed_counts->>'membership_create' FROM private.reimport_batch WHERE id=(v_res->>'batch')::uuid)='1');
+  -- Konflikt på slægtsrækken: personen er allerede medlem af slægten på et andet grundlag.
+  PERFORM set_config('app.creation_import_batch','',true);
+  INSERT INTO public.person_slaegt_membership(person_id,slaegt_id,membership_kind,source_basis)
+    VALUES (v_pb,(s->>'slaegt')::bigint,'cognatic','{"fixture":"anden"}');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-konflikt-slaegt',jsonb_build_array(pg_temp.mk_payload(s,'b')),'MEMBERSHIP_CREATE_KONFLIKT');
+  PERFORM pg_temp.rygrad_tjek('konflikt_skrev_intet',(SELECT membership_kind FROM public.person_slaegt_membership WHERE person_id=v_pb)='cognatic'
+    AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership WHERE person_id=v_pb));
+  -- Konflikt på linjerækken alene.
+  INSERT INTO public.person_lineage_membership(person_id,lineage_id,role,source_basis)
+    VALUES (v_pd,(s->>'lineage')::bigint,'founder','{"fixture":"anden"}');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-konflikt-linje',jsonb_build_array(pg_temp.mk_payload(s,'u')),'MEMBERSHIP_CREATE_KONFLIKT');
+  PERFORM pg_temp.rygrad_tjek('konflikt_linje_skrev_ingen_slaegtsraekke',NOT EXISTS (SELECT 1 FROM public.person_slaegt_membership WHERE person_id=v_pd));
+  -- En række, promotionen (red_promote_placement_memberships) selv ville have skrevet, genbruges: samme basis.
+  SELECT source_basis INTO v_basis FROM public.person_lineage_membership WHERE person_id=v_pa;
+  PERFORM pg_temp.rygrad_tjek('basis_er_promotions_form',v_basis ?& ARRAY['person_id','lineage_id','slaegt_id','persona_placement_id',
+    'record_placement_id','identity_version','rule_version','state_sha256','source_id']);
+END $test$;
+ROLLBACK;
+
+-- replay_samme_kvittering og drift_fejl: samme element og payload to gange i samme batch giver den gemte kvittering og ÉN hændelse.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/medlemskab-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers jsonb; v_res jsonb; v_el text; v_p jsonb; v_auth uuid; v_batch uuid; v_m text:=pg_temp.rygrad_sha('mk-drift-m');
+  v_pv text:=pg_temp.rygrad_sha('mk-drift-p');
+BEGIN
+  s:=pg_temp.mk_scenarie(5); v_imp:=(s->>'import')::uuid;
+  v_pers:=pg_temp.fk_personer(s,'mk5-s5',ARRAY['a','b']);
+  v_res:=pg_temp.mk_koer(v_imp,'mk-replay',jsonb_build_array(pg_temp.mk_payload(s,'a')),NULL,NULL,2);
+  PERFORM pg_temp.rygrad_tjek('replay_samme_kvittering',v_res#>>'{kvitteringer,0,status}'='oprettet'
+    AND (v_res#>'{kvitteringer,0}')=(SELECT e.payload->'result_receipt' FROM private.reimport_event e
+                                       WHERE e.batch_id=(v_res->>'batch')::uuid AND e.operation='membership_create')
+    AND (SELECT count(*) FROM private.reimport_event WHERE batch_id=(v_res->>'batch')::uuid AND operation='membership_create')=1
+    AND (SELECT count(*) FROM public.person_slaegt_membership WHERE person_id=(v_pers->>'a')::bigint)=1);
+  v_p:=pg_temp.mk_payload(s,'b'); v_el:=pg_temp.mk_element(v_p);
+  BEGIN
+    v_auth:=pg_temp.rygrad_autoriser(v_m,v_pv,'{"person_creates":0,"source_evidence":0,"membership_create":1}',jsonb_build_object(v_el,v_p));
+    v_batch:=public.red_begin_import_batch(v_imp,v_auth,v_m,v_pv);
+    PERFORM set_config('app.creation_import_element','membership_create:'||pg_temp.rygrad_sha('mk-drift'),true);
+    PERFORM public.red_apply_reimport_membership_create(v_batch,v_el,v_p);
+    SET LOCAL session_replication_role=replica;   -- kun i den tilbagerullede undertransaktion: omgår append-only-vagten
+    UPDATE private.reimport_event SET payload=payload||'{"x":1}' WHERE batch_id=v_batch AND element_id=v_el;
+    SET LOCAL session_replication_role=origin;
+    BEGIN
+      PERFORM public.red_apply_reimport_membership_create(v_batch,v_el,v_p);
+      RAISE EXCEPTION 'TEST_FAILED: drift_fejl blev ikke afvist';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM<>'MEMBERSHIP_CREATE_DRIFT' THEN RAISE; END IF;
+      RAISE NOTICE 'OK drift_fejl';
+    END;
+    RAISE EXCEPTION 'MK_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'MK_ROLLBACK' THEN RAISE; END IF;
+  END;
+END $test$;
+ROLLBACK;
+
+-- genkoersel_skelet_replay (B19): en savepoint-rollback, ikke en rigtig fortrydelse. Medlemskaberne er klasse `slettes`; rollbacken
+-- fjerner rækkerne og hændelsen, personen og dispositionerne er uændrede, og et nyt kald skriver præcis det samme anew.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/medlemskab-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers jsonb; v_pa bigint; v_res jsonb; v_disp bigint;
+BEGIN
+  s:=pg_temp.mk_scenarie(6); v_imp:=(s->>'import')::uuid;
+  v_pers:=pg_temp.fk_personer(s,'mk6-s5',ARRAY['a']); v_pa:=(v_pers->>'a')::bigint;
+  SELECT count(*) INTO v_disp FROM private.creation_import_disposition WHERE import_id=v_imp;
+  BEGIN
+    PERFORM pg_temp.mk_koer(v_imp,'mk-skelet-1',jsonb_build_array(pg_temp.mk_payload(s,'a')));
+    IF NOT EXISTS (SELECT 1 FROM public.person_slaegt_membership WHERE person_id=v_pa) THEN
+      RAISE EXCEPTION 'TEST_FAILED: genkoersel_skelet_replay (første kørsel skrev ikke)';
+    END IF;
+    RAISE EXCEPTION 'MK_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'MK_ROLLBACK' THEN RAISE; END IF;
+  END;
+  PERFORM pg_temp.rygrad_tjek('genkoersel_skelet_replay_rullet_tilbage',
+    NOT EXISTS (SELECT 1 FROM public.person_slaegt_membership WHERE person_id=v_pa)
+    AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership WHERE person_id=v_pa)
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='membership_create' AND canonical_person_id=v_pa)
+    AND EXISTS (SELECT 1 FROM public.person WHERE id=v_pa)
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp)=v_disp);
+  v_res:=pg_temp.mk_koer(v_imp,'mk-skelet-2',jsonb_build_array(pg_temp.mk_payload(s,'a')));
+  PERFORM pg_temp.rygrad_tjek('genkoersel_skelet_replay',v_res#>>'{finalize,status}'='finalized'
+    AND v_res#>>'{kvitteringer,0,status}'='oprettet'
+    AND (SELECT count(*) FROM private.reimport_event WHERE operation='membership_create' AND canonical_person_id=v_pa)=1
+    AND (SELECT count(*) FROM public.person_slaegt_membership WHERE person_id=v_pa)=1
+    AND (SELECT count(*) FROM public.person_lineage_membership WHERE person_id=v_pa)=1);
+END $test$;
+ROLLBACK;
+
+-- godkendelse_mangler: uden godkendelse for kørslen kan writeren ikke bruges.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/medlemskab-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb;
+BEGIN
+  s:=pg_temp.mk_scenarie(7,false);
+  PERFORM pg_temp.mk_koer((s->>'import')::uuid,'mk-uden-godkendelse',jsonb_build_array(pg_temp.mk_payload(s,'a')),
+    'MEMBERSHIP_CREATE_GODKENDELSE_MANGLER');
+END $test$;
+ROLLBACK;
+
+-- membership_kraever_import og read committed: som de øvrige importwritere.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/medlemskab-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE v_p jsonb:=jsonb_build_object('persona_key','x','grundlag','{"art":"uden_koordinat","noegle":"x"}'::jsonb);
+BEGIN
+  PERFORM pg_temp.mk_koer(pg_temp.rygrad_import('mk-uden-import'),'mk-uden-import',jsonb_build_array(v_p),'MEMBERSHIP_CREATE_IMPORT_KRAEVET',
+    p_uden_import=>true);
+END $test$;
+ROLLBACK;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/medlemskab-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+BEGIN
+  PERFORM pg_temp.mk_koer(pg_temp.rygrad_import('mk-rr'),'mk-kraever-read-committed',jsonb_build_array(
+    jsonb_build_object('persona_key','x','grundlag','{"art":"uden_koordinat","noegle":"x"}'::jsonb)),'MEMBERSHIP_CREATE_ISOLATION');
+END $test$;
+ROLLBACK;
+
+-- Fix round 1 (I2): refusal proofs against real, accepted but wrong or no longer current placements, and a real spouse.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/aegtefaelle-fixture.sql
+\ir import-kontrol/medlemskab-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers jsonb; v_pa bigint; v_sp jsonb; v_pp uuid;
+BEGIN
+  s:=pg_temp.mk_linje(pg_temp.pf_scenarie(9,0,true,pg_temp.ag_extra()),9); v_imp:=(s->>'import')::uuid;
+  v_pers:=pg_temp.fk_personer(s,'mk9-s5',ARRAY['a','b','ag-g']); v_pa:=(v_pers->>'a')::bigint;
+  -- fremmed_placering_afvist (B16): a med b's rigtige, accepterede record-placering.
+  PERFORM pg_temp.mk_koer(v_imp,'mk-fremmed-placering',jsonb_build_array(jsonb_build_object('persona_key',s#>>'{records,a,persona_key}',
+    'grundlag',jsonb_build_object('art','stamtavle','source_record_placement_id',s#>>'{records,b,placement}'))),'MEMBERSHIP_CREATE_PLACERING');
+  -- placering_ikke_gaeldende_afvist: en ny afgørelsesversion (superseded; den eneste lovlige overgang fra accepted) for record-placeringen og for persona-placeringen, hver for sig.
+  BEGIN
+    INSERT INTO private.source_record_placement_decision(placement_id,version,decision_status,evidence,decision_origin,decided_by,decided_by_name)
+      SELECT placement_id,max(version)+1,'superseded','{"basis":"fixture"}','redaction','11000000-0000-0000-0000-00000000ca03','fixture'
+        FROM private.source_record_placement_decision WHERE placement_id=(s#>>'{records,a,placement}')::uuid GROUP BY placement_id;
+    PERFORM pg_temp.mk_koer(v_imp,'mk-record-placering-afvist',jsonb_build_array(pg_temp.mk_payload(s,'a')),'MEMBERSHIP_CREATE_PLACERING');
+    RAISE EXCEPTION 'MK_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'MK_ROLLBACK' THEN RAISE; END IF;
+  END;
+  BEGIN
+    SELECT id INTO v_pp FROM private.source_persona_placement WHERE source_persona_id=(s#>>'{records,a,persona}')::uuid;
+    INSERT INTO private.source_persona_placement_decision(placement_id,version,decision_status,evidence,decision_origin,decided_by,decided_by_name)
+      SELECT placement_id,max(version)+1,'superseded','{"basis":"fixture"}','redaction','11000000-0000-0000-0000-00000000ca03','fixture'
+        FROM private.source_persona_placement_decision WHERE placement_id=v_pp GROUP BY placement_id;
+    PERFORM pg_temp.mk_koer(v_imp,'mk-persona-placering-afvist',jsonb_build_array(pg_temp.mk_payload(s,'a')),'MEMBERSHIP_CREATE_PLACERING');
+    RAISE EXCEPTION 'MK_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'MK_ROLLBACK' THEN RAISE; END IF;
+  END;
+  PERFORM pg_temp.rygrad_tjek('placering_ikke_gaeldende_skrev_intet',NOT EXISTS (SELECT 1 FROM public.person_slaegt_membership WHERE person_id=v_pa));
+  -- aegtefaelle_intet_medlemskab: en rigtig ægtefælle fra spouse_create har accepteret identitet og er importens egen person.
+  v_sp:=pg_temp.ag_koer(v_imp,'spouse_create','mk9-spouse',jsonb_build_array(pg_temp.ag_create(s,'ag-g#1')));
+  PERFORM pg_temp.rygrad_tjek('spouse_create_gav_en_egen_person',
+    (SELECT canonical_person_id FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,ag-g#1,persona}')::uuid) IS NOT NULL);
+  PERFORM pg_temp.mk_koer(v_imp,'mk-aegtefaelle-spouse-create',jsonb_build_array(pg_temp.mk_payload(s,'ag-g#1')),
+    'MEMBERSHIP_CREATE_IKKE_OPRETTELSESPERSONA');
+  PERFORM pg_temp.rygrad_tjek('aegtefaelle_intet_medlemskab',NOT EXISTS (SELECT 1 FROM public.person_slaegt_membership WHERE person_id=
+    (SELECT canonical_person_id FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,ag-g#1,persona}')::uuid)));
+END $test$;
+ROLLBACK;
+
+-- Fix round 1 (I3): ét medlemskab pr. person på tværs af slægter og linjer fra samme kilde (B16/B38c). Tilstanden efter en
+-- første kørsel med slægt X og en anden kørsel med slægt Y: en eksisterende række i en anden slægt/linje fra samme kilde er en konflikt;
+-- en række fra en anden kilde er det ikke.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/medlemskab-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers jsonb; v_pa bigint; v_pb bigint; v_pc bigint; v_pd bigint; v_lin bigint; v_res jsonb;
+BEGIN
+  s:=pg_temp.mk_scenarie(10); v_imp:=(s->>'import')::uuid;
+  v_pers:=pg_temp.fk_personer(s,'mk10-s5',ARRAY['a','b','u']); v_pa:=(v_pers->>'a')::bigint; v_pb:=(v_pers->>'b')::bigint;
+  v_pd:=(v_pers->>'u')::bigint;
+  v_pc:=pg_temp.mk_uden_koordinat_person(s,'mk10-s5c','c');
+  PERFORM set_config('app.creation_import_batch','',true);
+  -- Samme kilde, anden slægt: konflikt, og intet skrives.
+  INSERT INTO public.person_slaegt_membership(person_id,slaegt_id,membership_kind,source_basis)
+    VALUES (v_pa,(s->>'fremmed_slaegt')::bigint,'editorial','{"source_id":-990061}');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-anden-slaegt-samme-kilde',jsonb_build_array(pg_temp.mk_payload(s,'a')),'MEMBERSHIP_CREATE_KONFLIKT');
+  PERFORM pg_temp.rygrad_tjek('anden_slaegt_skrev_intet',(SELECT count(*) FROM public.person_slaegt_membership WHERE person_id=v_pa)=1
+    AND NOT EXISTS (SELECT 1 FROM public.person_lineage_membership WHERE person_id=v_pa));
+  -- Samme kilde, anden linje: konflikt.
+  INSERT INTO public.lineage(slaegt_id,canonical_label,navn) VALUES ((s->>'fremmed_slaegt')::bigint,'X. linje','Anden linje')
+    RETURNING id INTO v_lin;
+  INSERT INTO public.person_lineage_membership(person_id,lineage_id,role,source_basis) VALUES (v_pb,v_lin,'member','{"source_id":-990061}');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-anden-linje-samme-kilde',jsonb_build_array(pg_temp.mk_payload(s,'b')),'MEMBERSHIP_CREATE_KONFLIKT');
+  PERFORM pg_temp.rygrad_tjek('anden_linje_skrev_ingen_slaegtsraekke',NOT EXISTS (SELECT 1 FROM public.person_slaegt_membership WHERE person_id=v_pb));
+  -- uden_koordinat (ingen linje): en linjerække fra samme kilde er også en konflikt.
+  INSERT INTO public.person_lineage_membership(person_id,lineage_id,role,source_basis) VALUES (v_pc,v_lin,'member','{"source_id":-990061}');
+  PERFORM pg_temp.mk_koer(v_imp,'mk-uden-koordinat-med-linje',jsonb_build_array(pg_temp.mk_payload(s,'c','uden_koordinat')),'MEMBERSHIP_CREATE_KONFLIKT');
+  -- En anden kilde rammer ikke: rækken i en anden slægt fra en anden kilde er ikke en konflikt.
+  INSERT INTO public.person_slaegt_membership(person_id,slaegt_id,membership_kind,source_basis)
+    VALUES (v_pd,(s->>'fremmed_slaegt')::bigint,'editorial','{"source_id":-990062}');
+  v_res:=pg_temp.mk_koer(v_imp,'mk-anden-kilde-ingen-konflikt',jsonb_build_array(pg_temp.mk_payload(s,'u')));
+  PERFORM pg_temp.rygrad_tjek('anden_kilde_er_ikke_en_konflikt',v_res#>>'{kvitteringer,0,status}'='oprettet'
+    AND (SELECT count(*) FROM public.person_slaegt_membership WHERE person_id=v_pd)=2);
+END $test$;
+ROLLBACK;
+\echo OK medlemskab
 \endif

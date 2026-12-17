@@ -73,7 +73,8 @@ INSERT INTO register VALUES
   ('spouse_name','spouse-name:','spouse_name','red_apply_reimport_spouse_name'),
   ('spouse_create','spouse-create:','spouse_create','red_apply_reimport_spouse_create'),
   ('family_create','family_create:','family_create','red_apply_reimport_family_create'),
-  ('family_marriage','family_marriage:','family_marriage','red_apply_reimport_family_marriage');
+  ('family_marriage','family_marriage:','family_marriage','red_apply_reimport_family_marriage'),
+  ('membership_create','membership-create:','membership_create','red_apply_reimport_membership_create');
 CREATE TEMP TABLE filer(navn text PRIMARY KEY, tekst text NOT NULL) ON COMMIT DROP;
 INSERT INTO filer VALUES ('r',:'r_helpers'),('rls',:'rls_writere'),('verify',:'verify_writere'),('migr',:'migr_writere');
 -- Finalize- og replay-tjekket kræver kontrakt v2 og en redaktør (som de øvrige grupper) og en opdigtet kilde og profil.
@@ -1868,7 +1869,7 @@ BEGIN
   END IF;
   SELECT string_agg(x, ',' ORDER BY x COLLATE "C") INTO v_ops
     FROM unnest(ARRAY['activation','canonical_delta','clause_evidence','clause_revision','fact_create','family_create','family_marriage','header_evidence','identity_rule','import_godkendelse',
-                      'interpretation_accept','interpretation_proposal','koen_rule','legacy_migration','person_create','publication_identity',
+                      'interpretation_accept','interpretation_proposal','koen_rule','legacy_migration','membership_create','person_create','publication_identity',
                       'person_from_persona','publication_persona','record_persona','record_persona_create','record_placement',
                       'relation_disposition','relation_person_create','relation_persona','reversal','source_evidence',
                       'source_text_revision','spouse_create','spouse_name','structure_create']) x
