@@ -229,3 +229,14 @@ Rækkefølge: 15a → 16a → 15b → 16b → 15c → 17 → 18. Stop før Task 
   `udskudte_skriv` selv tager advisory'en, uafhængigt af kernen (N2).
 - **Til Task 19:** runbooken skal sige, at personsletning ikke må køre, mens en importbatch er åben (kendt 40P01 med
   purge, nu mulig hele batchen igennem, N3); drift-vagt for erstattede prod-kroppe før blokken (M8).
+
+## 8. Afgørelser fra review af 16a (17/12)
+
+16a godkendt (0 kritiske, 0 vigtige). Bindende for 15b og 16b:
+- **B48a.** `slettetilladelse_giv` kræver en åben importbatch, der er begyndt i samme transaktion, så enhver tilladt
+  sletning lander på skrivelisten (16a M1).
+- **B48b.** `udskudte_fjern` (og senere 16b's fortryd) rydder kun de tilladelser, den selv har givet, ikke alle
+  kalderens (16a M2).
+- Kan tages med i 15b/16b: egne fejlkoder i stedet for rå 23503 fra `relation_reopen`/`text_revision_reconciliation`
+  (M3); den forældede kommentar uden for `udskudte_skriv`'s krop (M4); testhullerne i M5. M6 (rækken er stadig
+  importens) sikres af vinduet i Task 17.
