@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# 7b L1b PR 3 (Task 15a). Brug fra repo-roden på en lokal, disponibel PostgreSQL-server:
+#   bash tests/sql/test-import-fortryd-upgrade.sh <database-præfiks> <prod-base-commit>
+# Basen er prod efter steder-navneform-detalje. Blokkene import-rygrad-l1b og import-fortryd-l1b lægges oven på i rækkefølge.
+# De to nyoprettede databaser bevares til inspektion.
+set -euo pipefail
+
+name=${1:?database-praefiks}
+base=${2:?base-commit}
+fail() { echo "IMPORT_FORTRYD_UPGRADE_FAIL: $1" >&2; exit 1; }
+[[ "$name" =~ ^[a-z][a-z0-9_]{0,58}$ ]] || fail "ugyldigt databasepræfiks: $name"
+[[ "$base" =~ ^[0-9a-f]{7,40}$ ]] || fail "base-commit skal være en git-hash"
+
+D=tests/sql/import-kontrol
+[ -f "$D/lokal-forbindelse.sh" ] || fail "kør fra repo-roden"
+# shellcheck source=import-kontrol/lokal-forbindelse.sh
+. "$D/lokal-forbindelse.sh"
+lokal_miljoe
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+dbf="${name}_f"; dbp="${name}_p"
+enhed=import-fortryd-l1b
+for fil in schema.sql db-migrations.sql db-rls.sql; do
+  git show "$base:$fil" > "$tmp/base-$fil" || fail "$fil mangler ved $base"
+done
+[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END steder-navneform-detalje' ] ||
+  fail "basens db-migrations.sql slutter ikke med steder-navneform-detalje"
+
+udsnit() {
+  awk -v fra="$2" -v til="$3" '
+    $0==fra { n++; if (n==1) p=1 }
+    p { print }
+    $0==til && p { p=0; m++ }
+    END { if (n!=1 || m!=1) exit 1 }' "$1"
+}
+udsnit db-migrations.sql "-- BEGIN import-rygrad-l1b" "-- END import-rygrad-l1b" > "$tmp/deploy-rygrad.sql" ||
+  fail "rygrad-blokken mangler eller er dubleret"
+udsnit db-migrations.sql "-- BEGIN $enhed" "-- END $enhed" > "$tmp/deploy.sql" ||
+  fail "migrationsblokken mangler eller er dubleret"
+udsnit db-verify.sql "-- BEGIN-VERIFY $enhed" "-- END-VERIFY $enhed" > "$tmp/unit.sql" ||
+  fail "verify-enheden mangler eller er dubleret"
+
+lokal_server postgres
+q() { psql -X -q -v ON_ERROR_STOP=1 -d "$1" "${@:2}"; }
+katalog() { q "$1" -At -f tests/sql/inspect-catalog-parity.sql > "$2"; }
+bootstrap() {
+  createdb "$1"
+  q "$1" -f tests/sql/evidence-promotion-bootstrap.sql
+  q "$1" -c 'CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions'
+}
+groen() {
+  local out
+  out=$(q "$1" -f "$tmp/unit.sql" 2>&1) || { echo "$out" >&2; fail "verify er rød på $1"; }
+  grep -q "OK: $enhed — " <<<"$out" || fail "verify nåede ikke sin OK-linje på $1"
+}
+
+bootstrap "$dbf"
+for fil in schema.sql db-rls.sql; do q "$dbf" -f "$fil" > /dev/null; done
+groen "$dbf"
+katalog "$dbf" "$tmp/frisk"
+
+bootstrap "$dbp"
+for fil in schema.sql db-migrations.sql db-rls.sql; do q "$dbp" -f "$tmp/base-$fil" > /dev/null; done
+q "$dbp" -1 -f "$tmp/deploy-rygrad.sql"
+out=$(q "$dbp" -f "$tmp/unit.sql" 2>&1) && fail "verify er grøn før blokken"
+grep -qF 'VERIFY_FAILED: import-fortryd-l1b — private.import_overgang_startstatus(text) mangler' <<<"$out" ||
+  { echo "$out" >&2; fail "forkert verify-fejl før blokken"; }
+
+q "$dbp" -1 -f "$tmp/deploy.sql"
+groen "$dbp"
+katalog "$dbp" "$tmp/foerste"
+q "$dbp" -1 -f "$tmp/deploy.sql"
+groen "$dbp"
+katalog "$dbp" "$tmp/anden"
+cmp -s "$tmp/foerste" "$tmp/anden" || fail "anden kørsel ændrede kataloget"
+bash tests/sql/check-catalog-parity.sh "$tmp/frisk" "$tmp/anden"
+
+for db in "$dbf" "$dbp"; do
+  for gruppe in begin_uaendret overgang_startstatus overgang_kun_et_element replay_gammel_koersel_afvist \
+      s3_autorisation_uden_for_import_afvist skrevet_kraever_daekning skrevet_kraever_lukkede_batches \
+      skrevet_kraever_godkendelse_nuvaerende_koersel skrevet_kraever_udskudt_forberedt stub_writere_afviser \
+      laaseorden_family_create; do
+    q "$db" -v gruppe="$gruppe" -f tests/sql/test-import-fortryd.sql
+  done
+done
+for gruppe in register acl; do q "$dbp" -v gruppe="$gruppe" -f tests/sql/test-import-evidens.sql; done
+if ! q "$dbp" -f tests/sql/run-db-verify-disposable.sql > "$tmp/verify.log" 2>&1; then
+  tail -35 "$tmp/verify.log" >&2
+  fail "fuld db-verify fejlede"
+fi
+grep -q 'OK: full db-verify.sql completed' "$tmp/verify.log" || fail "fuld db-verify nåede ikke sin OK-linje"
+echo "OK test-import-fortryd-upgrade ($dbf og $dbp)"

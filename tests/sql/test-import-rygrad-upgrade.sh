@@ -70,7 +70,17 @@ q "$dbp" -1 -f "$tmp/deploy.sql"
 groen "$dbp"
 katalog "$dbp" "$tmp/anden"
 cmp -s "$tmp/foerste" "$tmp/anden" || fail "anden kørsel ændrede kataloget"
-bash tests/sql/check-catalog-parity.sh "$tmp/frisk" "$tmp/anden"
+# Kataloglighed med den friske base tjekkes først efter fortryd-blokken nedenfor: schema.sql rummer nu begge blokke
+# (før PR 3 sammenlignedes "anden" direkte med "frisk").
+# 7b L1b PR 3 (Task 15a): schema.sql og den fulde db-verify rummer nu også blokken import-fortryd-l1b; læg den oven på
+# rygrad-basen, før de øvrige tests og den fulde verify (kataloget sammenlignes igen med den friske base).
+udsnit db-migrations.sql "-- BEGIN import-fortryd-l1b" "-- END import-fortryd-l1b" > "$tmp/deploy-fortryd.sql" ||
+  fail "fortryd-blokken mangler eller er dubleret"
+q "$dbp" -1 -f "$tmp/deploy-fortryd.sql"
+q "$dbp" -1 -f "$tmp/deploy-fortryd.sql"
+groen "$dbp"
+katalog "$dbp" "$tmp/tredje"
+bash tests/sql/check-catalog-parity.sh "$tmp/frisk" "$tmp/tredje"
 
 for db in "$dbf" "$dbp"; do
   q "$db" -v gruppe=grundlag -f tests/sql/test-import-rygrad.sql
