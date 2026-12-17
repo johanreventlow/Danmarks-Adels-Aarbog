@@ -381,7 +381,7 @@ export function GeoMap({
         <div
           data-testid="kort-forklaring"
           style={{
-            position: 'absolute', left: 12, bottom: 8, zIndex: 3, pointerEvents: 'none',
+            position: 'absolute', left: 12, bottom: 8, zIndex: 2, pointerEvents: 'none', // under filtrene (3) og stedboksen (4)
             background: 'rgba(248, 243, 230, 0.82)', color: T.inkSecondary, fontFamily: T.serif,
             fontSize: 11.5, lineHeight: 1.4, padding: '0 6px',
           }}

@@ -482,6 +482,13 @@ describe('GeoMap (kort spor 4)', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
+    it('forklaringen ligger under filtrene, og filtrene under stedboksen', async () => {
+      await monter([LAANT], { ekstra: { filtre: <button>F</button> } });
+      const z = (id: string) => Number(screen.getByTestId(id).style.zIndex);
+      expect(z('kort-forklaring')).toBeLessThan(z('kort-filtre'));
+      expect(z('kort-filtre')).toBeLessThan(4); // stedboksens zIndex
+    });
+
     it('tomt kort: ingen fejl og tomTekst vises inde på kortet', async () => {
       await monter([], { ekstra: { tomTekst: 'Ingen steder med de valgte lag.' } });
       expect(screen.getByTestId('kort-tom').textContent).toBe('Ingen steder med de valgte lag.');
