@@ -6,8 +6,8 @@ export const SKYGGE_ID = 'kort-skygger';
 /** Skyggens radius i skærmpixel: et slør lidt over dobbelt så bredt som seglet (26 px). */
 export const SKYGGE_PX = 30;
 
-/** Klynger dannes til og med denne zoom (projektejeren 17/12: før stoppede de først ved 14, kvartersniveau). */
-export const KLYNGE_MAX_ZOOM = 11;
+/** Klynger dannes til og med denne zoom (projektejeren 17/12: før 14, kvartersniveau; prøver 8, landsdel). */
+export const KLYNGE_MAX_ZOOM = 8;
 
 /** Sløret vises først, hvor klyngerne er opløst, så det aldrig står alene tilbage under en klynge. */
 export const SKYGGE_MIN_ZOOM = KLYNGE_MAX_ZOOM + 1;

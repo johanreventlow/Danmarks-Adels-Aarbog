@@ -81,7 +81,7 @@ describe('GeoMap (kort spor 4)', () => {
   it('kilder: kort-steder klynges med sum, kort-graa klynges ikke', async () => {
     const { kilder } = await monter([SIKKER]);
     expect(kilder.find((k) => k.id === 'kort-steder')?.spec).toMatchObject({
-      type: 'geojson', cluster: true, clusterRadius: 50, clusterMaxZoom: 11,
+      type: 'geojson', cluster: true, clusterRadius: 50, clusterMaxZoom: 8,
       clusterProperties: { sum: ['+', ['get', 'antal']] },
     });
     expect(kilder.find((k) => k.id === 'kort-graa')?.spec).toMatchObject({ type: 'geojson', cluster: false });
