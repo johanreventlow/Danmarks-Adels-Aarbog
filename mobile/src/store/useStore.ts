@@ -159,8 +159,9 @@ export type TraeTilstand = {
   foraeldreValg: ForaeldreValg;
 };
 
-const tomtTrae = (): TraeTilstand => ({
-  focusId: null, visning: 'familie', activeLinje: null, anchorId: null,
+// Slægtens stamtræ viser kun Aarbogen (visning 'slaegtled', #714); Dit stamtræ starter i Familie.
+const tomtTrae = (visning: Visning = 'familie'): TraeTilstand => ({
+  focusId: null, visning, activeLinje: null, anchorId: null,
   up: [], down: [], snapPath: [], snapDepth: 0, senestSet: [], foraeldreValg: {},
 });
 
@@ -188,7 +189,8 @@ function startTraeer(s: State, model: Model, rootId: string, lager: FokusLager, 
   ) ?? rootId;
   const { activeLinje } = s.aktivtTrae === 'dit' ? s : s.traeer.dit;
   const dit = { ...traeMedStart(model, start, rootId), activeLinje, senestSet: lager.senest };
-  return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt: traeMedStart(model, stamfader, rootId) } };
+  const slaegt: TraeTilstand = { ...traeMedStart(model, stamfader, rootId), visning: 'slaegtled' };
+  return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt } };
 }
 
 export type State = TraeTilstand & {
@@ -348,7 +350,7 @@ export const useStore = create<State>((set, get) => ({
   rootId: null,
   ...tomtTrae(),
   aktivtTrae: 'dit',
-  traeer: { dit: tomtTrae(), slaegt: tomtTrae() },
+  traeer: { dit: tomtTrae(), slaegt: tomtTrae('slaegtled') },
   meId: null,
   meRolle: 'mig',
   harGemtMe: false,
