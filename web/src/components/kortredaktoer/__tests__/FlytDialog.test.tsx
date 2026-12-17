@@ -306,6 +306,16 @@ it('vælger målet når den relative kilde slettes, mens efteropslaget stadig ve
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
 
+it('vælger målet og bekræfter skrivningen, når flyttesvaret er uden for kontrakten', async () => {
+  monterSide();
+  await klarMedForventning();
+  vi.mocked(submitChange).mockResolvedValue({ ...SVAR, result: { uventet: true } });
+  await userEvent.click(flyt());
+  expect(await screen.findByText(/begivenheder har nu/)).toBeTruthy();
+  await waitFor(() => expect(vi.mocked(hentStedBrug).mock.lastCall).toEqual(['4']));
+  expect(await brugAf().findByText('Testvielse')).toBeTruthy();
+});
+
 it('rydder en ny afkrydsning ved et vellykket fortryd på samme sted', async () => {
   const { fortryd } = monterSide();
   await klarMedForventning();
