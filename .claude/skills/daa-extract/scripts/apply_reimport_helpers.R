@@ -161,6 +161,10 @@ reimport_element_key_valid <- function(key, klasse = NULL) {
     return(grepl("^family_marriage:[0-9a-f]{64}$", key))
   if (identical(klasse, "membership_create"))
     return(grepl("^membership_create:[0-9a-f]{64}$", key))
+  # 7b L1b Task 15a (K1): importens overgange (aktivér, skjul, fortryd).
+  if (is.character(klasse) && length(klasse) == 1L && !is.na(klasse) &&
+      klasse %in% c("import_activate", "import_hide", "import_reverse"))
+    return(grepl(paste0("^", klasse, ":[0-9a-f]{64}$"), key))
   kontrakt <- if (is.character(klasse) && length(klasse) == 1L && !is.na(klasse)) reimport_noegle_kontrakt[[klasse]] else NULL
   if (!is.null(kontrakt) && !isTRUE(kontrakt$kraever_afgoerelse))
     return(grepl(paste0("^", klasse, ":[0-9a-f]{64}$"), key))
@@ -290,6 +294,10 @@ validate_reimport_manifest <- function(manifest) {
         identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create", "family_marriage"))) ||
         # 7b L1b Task 13 (B38): medlemskabselementet alene og sammen med resten af rygraden.
         identical(sort(count_names), sort(c(base_counts, "membership_create"))) ||
+        # 7b L1b Task 15a (K1): en overgang (aktivér, skjul eller fortryd) er præcis ét element og står alene i sit manifest.
+        identical(sort(count_names), sort(c(base_counts, "import_activate"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_hide"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_reverse"))) ||
         identical(sort(count_names), sort(c(base_counts, "person_from_persona", "membership_create"))) ||
         identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "membership_create", "spouse_name", "spouse_create", "family_create", "family_marriage"))) ||
         identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create")))) ||
@@ -304,7 +312,7 @@ validate_reimport_manifest <- function(manifest) {
                                         "source_text_revision", "structure_create", "record_persona_create",
                                         "header_evidence", "record_placement", "import_godkendelse",
                                         "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule",
-                                        "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create"),
+                                        "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create", "import_activate", "import_hide", "import_reverse"),
     logical(1))) || anyDuplicated(vapply(manifest$operations, `[[`, "", "element_id")))
     stop_reimport("REIMPORT_MANIFEST_OPERATIONS_INVALID")
   counts <- c(
@@ -374,7 +382,7 @@ validate_reimport_manifest <- function(manifest) {
     stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
   }
   # 7b L1a Task 7: header_evidence og record_placement (S4; tællingerne hedder som basens, ental).
-  for (klasse in c("header_evidence", "record_placement", "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create")) {
+  for (klasse in c("header_evidence", "record_placement", "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create", "import_activate", "import_hide", "import_reverse")) {
     antal <- sum(vapply(manifest$operations, function(operation)
       identical(operation$dependency_class, klasse), logical(1)))
     if (klasse %in% count_names) {
@@ -487,7 +495,7 @@ reimport_writer_expected_counts <- function(manifest) {
       "interpretation_proposals", "clause_revisions", "source_text_revision", "structure_create",
       "record_persona_create", "header_evidence", "record_placement", "import_godkendelse",
       "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule",
-      "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create"),
+      "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create", "import_activate", "import_hide", "import_reverse"),
     names(manifest$expected_counts))]
 }
 
@@ -583,7 +591,10 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
     # (finaliseret batch) logges der som audit (element_id 'replay'). Uden import: præcis dagens kald.
     import_path <- reimport_has_import(manifest)
     import_result <- function(result) if (import_path) c(result, list(batch_id = batch_id)) else result
-    batch_id <- call(if (import_path) "begin_import_batch" else "begin_batch",
+    # 7b L1b Task 15a (K3): et manifest med en overgang (aktivér, skjul, fortryd) begynder med red_begin_import_overgang.
+    overgang <- any(vapply(manifest$operations, function(operation)
+      operation$dependency_class %in% c("import_activate", "import_hide", "import_reverse"), logical(1)))
+    batch_id <- call(if (overgang) "begin_import_overgang" else if (import_path) "begin_import_batch" else "begin_batch",
       resolved_authorization, manifest, preview_sha256)
     if (!reimport_uuid(batch_id)) stop_reimport("REIMPORT_BATCH_RESULT_INVALID")
     batch_result <- call("batch_result", resolved_authorization, batch_id)
@@ -703,6 +714,21 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
         if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
             !receipt$status %in% c("oprettet", "genbrugt"))
           stop_reimport("REIMPORT_WRITER_MEMBERSHIP_CREATE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "import_activate")) {
+        # 7b L1b Task 15a (K1): aktivér importen; kvitteringen bærer status (writeren er en stub, til 15b udfylder den).
+        receipt <- call("import_activate", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L)
+          stop_reimport("REIMPORT_WRITER_IMPORT_ACTIVATE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "import_hide")) {
+        # 7b L1b Task 15a (K1): skjul importen igen; kvitteringen bærer status.
+        receipt <- call("import_hide", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L)
+          stop_reimport("REIMPORT_WRITER_IMPORT_HIDE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "import_reverse")) {
+        # 7b L1b Task 15a (K1): fortryd hele importen; kvitteringen bærer status.
+        receipt <- call("import_reverse", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L)
+          stop_reimport("REIMPORT_WRITER_IMPORT_REVERSE_RECEIPT_INVALID")
       } else if (identical(operation$dependency_class, "person_from_persona")) {
         # 7b L1b Task 7: personen fra en eksisterende persona (S5); writeren returnerer personens id.
         person_id_map[[operation$source_record_key]] <- call("person_from_persona", batch_id, operation$element_id, payload)
@@ -800,6 +826,10 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
           args[[1L]]$id, args[[2L]]$manifest_content_sha256, args[[3L]]))$id[[1L]]
       },
       # Importstien (7b L0): batch under importen manifest$import$id, elementmærket og finalize med kontrol.
+      begin_import_overgang = {
+        query("SELECT public.red_begin_import_overgang($1,$2,$3,$4) AS id", list(
+          args[[2L]]$import$id, args[[1L]]$id, args[[2L]]$manifest_content_sha256, args[[3L]]))$id[[1L]]
+      },
       begin_import_batch = {
         query("SELECT public.red_begin_import_batch($1,$2,$3,$4) AS id", list(
           args[[2L]]$import$id, args[[1L]]$id, args[[2L]]$manifest_content_sha256, args[[3L]]))$id[[1L]]
@@ -860,6 +890,24 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
       },
       membership_create = {
         result <- query("SELECT public.red_apply_reimport_membership_create($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        query("SELECT set_config('app.change_set_id','',true)")
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      import_activate = {
+        result <- query("SELECT public.red_apply_reimport_import_activate($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        query("SELECT set_config('app.change_set_id','',true)")
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      import_hide = {
+        result <- query("SELECT public.red_apply_reimport_import_hide($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        query("SELECT set_config('app.change_set_id','',true)")
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      import_reverse = {
+        result <- query("SELECT public.red_apply_reimport_import_reverse($1,$2,$3::jsonb)::text AS value", list(
           args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
         query("SELECT set_config('app.change_set_id','',true)")
         jsonlite::fromJSON(result, simplifyVector = FALSE)

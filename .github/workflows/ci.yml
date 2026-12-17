@@ -530,6 +530,18 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aegtefaelle -f tests/sql/test-import-rygrad.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=familie -f tests/sql/test-import-rygrad.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=medlemskab -f tests/sql/test-import-rygrad.sql
+          # 7b L1b PR 3 Task 15a: grundlaget for importens overgange (start, skrevet-port, kørselsvagt, låseorden).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=begin_uaendret -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=overgang_startstatus -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=overgang_kun_et_element -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=replay_gammel_koersel_afvist -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=s3_autorisation_uden_for_import_afvist -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skrevet_kraever_daekning -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skrevet_kraever_lukkede_batches -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skrevet_kraever_godkendelse_nuvaerende_koersel -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skrevet_kraever_udskudt_forberedt -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=stub_writere_afviser -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=laaseorden_family_create -f tests/sql/test-import-fortryd.sql
           # 7b L1a Task 13: planner-statistikken kender det nye snapshotnavn uden autoanalyze.
           PGHOST=localhost PGUSER=postgres bash tests/sql/import-kontrol/test-snapshot-statistik.sh
           # 7b L0 Task 8: tabeldækkende før/efter-sammenligning af en COMMITTET syntetisk import (egne baser importcmp_*).
@@ -832,6 +844,9 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # a5deb404 = main med prods SQL efter 12/12 §95 (steder-navneform-detalje).
         run: bash tests/sql/test-import-rygrad-upgrade.sh ci_rygrad_upgrade a5deb404bc59b3638d2a95357d6e2b09ad96cd82
+      - name: Opgradering fra prods skema (7b L1b · fortryd)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: bash tests/sql/test-import-fortryd-upgrade.sh ci_fortryd_upgrade a5deb404bc59b3638d2a95357d6e2b09ad96cd82
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
