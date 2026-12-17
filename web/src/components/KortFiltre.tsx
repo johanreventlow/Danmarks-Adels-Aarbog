@@ -47,6 +47,10 @@ export function KortFiltre({
   }, [aaben]);
 
   const kanPeriode = harAarstal(spaend);
+  // Periodeknappen forsvinder uden årstal; så må vælgeren ikke blive stående åben uden knap.
+  useEffect(() => {
+    if (aaben === 'periode' && !kanPeriode) onAaben(null);
+  }, [aaben, kanPeriode, onAaben]);
   const linjetekst = linje === null ? 'Hele slægten'
     : (linjer.find((l) => l.linje === linje)?.navn ?? `Linje ${linje}`);
   const lagtekst = lag.length === KORT_LAG.length ? 'Lag' : `Lag · ${lag.length} af ${KORT_LAG.length}`;
@@ -79,8 +83,8 @@ export function KortFiltre({
   };
 
   return (
-    <div ref={rod} style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: '100%', minHeight: 0 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingRight: 52 }}>
+    <div ref={rod} onKeyDown={taster} style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: '100%', minHeight: 0 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         {knap('linje', linje !== null ? { label: 'Fjern linjefilter', naar: () => onLinje(null) } : undefined)}
         {kanPeriode ? knap('periode', periode ? {
           label: 'Fjern periodefilter', naar: () => { onPeriode(null); onVisUdenAar(true); },
@@ -89,7 +93,7 @@ export function KortFiltre({
       </div>
       {aaben && (aaben !== 'periode' || kanPeriode) ? (
         <div
-          id={`${id}-${aaben}`} role="dialog" aria-label={NAVN[aaben]} onKeyDown={taster}
+          id={`${id}-${aaben}`} role="dialog" aria-label={NAVN[aaben]}
           style={{
             maxWidth: 320, minHeight: 0, overflowY: 'auto', padding: 10, borderRadius: 10,
             background: T.surfaceRaised, border: `1px solid ${T.line}`, boxShadow: '0 2px 10px rgba(0,0,0,0.18)',

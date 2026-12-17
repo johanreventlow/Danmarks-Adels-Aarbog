@@ -70,6 +70,22 @@ describe('KortFiltre', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Periode' }));
   });
 
+  it('Escape med fokus på knappen lukker og giver fokus tilbage', () => {
+    const { p, rerender } = opsaet({ aaben: 'periode' });
+    const knap = screen.getByRole('button', { name: 'Periode' });
+    knap.focus();
+    fireEvent.keyDown(knap, { key: 'Escape' });
+    expect(p.onAaben).toHaveBeenCalledWith(null);
+    rerender(<KortFiltre {...p} aaben={null} />);
+    expect(document.activeElement).toBe(knap);
+  });
+
+  it('lukker en åben periodevælger, når årstallene forsvinder', () => {
+    const { p, rerender } = opsaet({ aaben: 'periode' });
+    rerender(<KortFiltre {...p} spaend={[]} />);
+    expect(p.onAaben).toHaveBeenCalledWith(null);
+  });
+
   it('periodeknappen vises ikke uden årstal', () => {
     const { p, rerender } = opsaet({ spaend: [] });
     expect(screen.queryByRole('button', { name: 'Periode' })).toBeNull();
