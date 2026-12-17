@@ -840,6 +840,133 @@ def byg_spouse_name(element: dict, afgoerelse: dict | None, profil: dict) -> dic
     return {"persona_key": g["persona_key"], "observation_id": g["observation_id"], "name_from": g["name_from"], "name_to": g["name_to"]}
 
 
+def family_create_element_id(record_key: str, ordinal: int) -> str:
+    """B37b: elementet er skrivelistens familienøgle, `family_create:<sha256-hex af '<record_key>:<ordinal>'>`. Tasks 6's
+    familie-accept slår familien op med `family_ref ~ '^family_create:[0-9a-f]{64}$'` mod skrivelistens `element_id`; ordinal er 0
+    for en eneforælderfamilie."""
+    return "family_create:" + hashlib.sha256(f"{record_key}:{ordinal}".encode("utf-8")).hexdigest()
+
+
+_FAMILY_CREATE_FELTER = {"record_key", "ordinal", "foraelder_persona_key", "foraelder_bundet", "foraelder_egen", "aegtefaelle_persona_key",
+                         "aegtefaelle_fremmed", "vielse_aegtefaelle", "vielse_noegle", "har_familie_valg", "aegteskaber", "born", "boerneklausul"}
+_FAMILY_BARN_FELTER = {"record_key", "persona_key", "bundet", "egen", "par_godkendt", "kun_navnepar", "par_klausuler"}
+_KLAUSUL_NOEGLER = {"occurrence_key", "char_from", "char_to"}
+
+
+def barn_familie_ordinal(aegteskaber: list[dict]) -> int:
+    """B37l/B37q: børnenes familie, den delte fail-closed regel (SQL: private.family_barn_ordinal; eksempler i
+    tests/sql/import-kontrol/familie-barn-ordinal.json). `aegteskaber` er forælderens ikke-afviste ægteskaber i kørslen som
+    `[{ordinal, valg}]` (`valg` er B2-rækkens valg eller None). Har forælderen præcis ét ægteskab i alt, og har det valget `familie`, giver
+    det dets ordinal; ellers (ingen, flere, eller det ene er disponeret) 0, så børnene står i eneforælderfamilien. Et disponeret ægteskab
+    (nn osv.) er stadig en mulig mor, så det tæller med i antallet. B14-parrets `kuld` bruges ikke (slægtleddets romertalsgruppe)."""
+    if len(aegteskaber) == 1 and aegteskaber[0]["valg"] == "familie":
+        return aegteskaber[0]["ordinal"]
+    return 0
+
+
+def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> dict | None:
+    """Payload til public.red_apply_reimport_family_create (præcis otte nøgler; persona-nøgler, ingen person-id'er og ingen bogtekst,
+    B37a og B37d). Grundlaget er `{record_key, ordinal, foraelder_persona_key, foraelder_bundet, foraelder_egen, aegtefaelle_persona_key,
+    aegtefaelle_fremmed, vielse_aegtefaelle:{persona_key,bundet}|None, vielse_noegle, har_familie_valg, aegteskaber:[{ordinal,valg}],
+    born:[{record_key, persona_key, bundet, egen, par_godkendt, kun_navnepar, par_klausuler:[{occurrence_key,char_from,char_to}]}], boerneklausul}`;
+    flagene er kendsgerninger fra kæden (identitetsbinding, ejerskab, B14-parrets klausuler) og forlader aldrig byggeren. `born` er alle
+    forælderens børn; byggeren vælger de børn, der hører til netop denne familie (B37l).
+    Selektorkontrakten (Task 20, B37r/B37q), som SQL og Python kun er enige om, hvis selektoren holder den:
+      - `kun_navnepar` er sand for et barn, som placeringen sætter under forælderen, og som kun har et navnepar (ingen godkendt
+        klausulpar) og ikke er afgjort `par_forkert`; den afhænger ikke af `par_godkendt`. Et barn afgjort `par_forkert` har
+        `par_godkendt=False` og `kun_navnepar=False` og udelukkes uden at blokere;
+      - `aegteskaber` bygges med serverens kriterier: relation.marriage-fortolkninger med status <> 'rejected' (som `relation_marriage_ordinals`; også `unresolved`), forælderens
+        persona som principal, ordinalen fra `private.relation_marriage_ordinals`, og `valg` fra B2-rækken (art aegteskab) med samme pakke-sha
+        (None uden række). Alle forælderens ægteskaber tæller, også de disponerede.
+      - et barn med `kun_navnepar`, der ikke er identitetsbundet (`bundet=False`), udelades uden kort (som andre ubundne børn); selektoren må
+        ikke regne med et `navnepar`-kort dér (R-m1).
+    Byggeren springer over (None) eller giver et kort `{"kort": grund}` i stedet for at lade serveren afvise og vælte batchen (B37f, B37m, B37o):
+      - hovedpersonen har ingen identitetsbinding (FAMILY_CREATE_PERSONA_UBUNDET): None;
+      - en vielsesfamilie (ordinal>0) uden B2-rækken `{"valg":"familie"}` (FAMILY_CREATE_VIELSE_UDEN_FAMILIE): None;
+      - en eneforælderfamilie (ordinal 0) uden et eneste barn, der kan komme med: None;
+      - hovedpersonen, et barn eller ægtefællen er en prod-person (IMPORT_PERSON_FREMMED): kort `prod_person` (B37m);
+      - et barn med kun et navnepar, eller børn der ikke deler den ene klausul og ref (FAMILY_CREATE_BARN_KLAUSUL): kort `navnepar` /
+        `flere_klausuler` for hele familien, aldrig et delvist familieled (B37o).
+    Børn der ikke hører til denne familie (B37l), uden identitetsbinding eller uden godkendt B14-par udelades. Børnene sorteres efter
+    record_key. Dubletter af barnets nøgle, en ægtefælle der ikke er vielsens og en udeladt bundet ægtefælle er grundlagsfejl (serveren
+    afviser dem). Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    """
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, _FAMILY_CREATE_FELTER, "grundlaget")
+    _grundlag_krav(_tekst_ren(g["record_key"]) and _tekst_ren(g["foraelder_persona_key"]), "record_key eller foraelder_persona_key er tom")
+    _grundlag_krav(_tal(g["ordinal"]), "ordinal skal være et heltal >= 0")
+    for felt in ("foraelder_bundet", "foraelder_egen", "aegtefaelle_fremmed", "har_familie_valg"):
+        _grundlag_krav(isinstance(g[felt], bool), f"{felt} skal være en sandhedsværdi")
+    _grundlag_krav(_tekst_eller_null(g["aegtefaelle_persona_key"]) and _tekst_eller_null(g["vielse_noegle"]),
+                   "aegtefaelle_persona_key og vielse_noegle skal være tekst eller None")
+    _grundlag_krav((g["ordinal"] > 0) == (g["vielse_noegle"] is not None), "vielse_noegle hører til netop en vielsesfamilie (ordinal>0)")
+    va = g["vielse_aegtefaelle"]
+    _grundlag_krav(va is None or (isinstance(va, dict) and set(va) == {"persona_key", "bundet"} and _tekst_ren(va["persona_key"])
+                                  and isinstance(va["bundet"], bool)), "vielse_aegtefaelle er ugyldig")
+    _grundlag_krav(isinstance(g["aegteskaber"], list) and all(
+        isinstance(a, dict) and set(a) == {"ordinal", "valg"} and _tal(a["ordinal"]) and (a["valg"] is None or isinstance(a["valg"], str))
+        for a in g["aegteskaber"]), "aegteskaber er ugyldig")
+    if "record_key" in element["noegle"]:
+        _grundlag_krav(g["record_key"] == element["noegle"]["record_key"] and g["ordinal"] == element["noegle"].get("ordinal"),
+                       "record_key/ordinal afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
+    _grundlag_krav(isinstance(g["born"], list), "born skal være en liste")
+    for b in g["born"]:
+        _noegle_felter_lukket(b, _FAMILY_BARN_FELTER, "barnet")
+        _grundlag_krav(_tekst_ren(b["record_key"]) and _tekst_ren(b["persona_key"]), "barnets nøgler er tomme")
+        _grundlag_krav(all(isinstance(b[f], bool) for f in ("bundet", "egen", "par_godkendt", "kun_navnepar")),
+                       "bundet, egen, par_godkendt og kun_navnepar skal være sandhedsværdier")
+        _grundlag_krav(isinstance(b["par_klausuler"], list), "par_klausuler skal være en liste")
+        for k in b["par_klausuler"]:
+            _noegle_felter_lukket(k, _KLAUSUL_NOEGLER | {"ref"}, "parrets klausul")
+            _grundlag_krav(_tekst_ren(k["occurrence_key"]) and _tal(k["char_from"]) and _tal(k["char_to"]) and k["char_from"] < k["char_to"],
+                           "parrets klausul er ugyldig")
+    _grundlag_krav(len({b["record_key"] for b in g["born"]}) == len(g["born"]), "dublet af barnets record_key")
+    k = g["boerneklausul"]
+    _grundlag_krav(k is None or (isinstance(k, dict) and set(k) == _KLAUSUL_NOEGLER
+                                 and _tekst_ren(k["occurrence_key"]) and _tal(k["char_from"]) and _tal(k["char_to"])
+                                 and k["char_from"] < k["char_to"]), "boerneklausul er ugyldig")
+    if not g["foraelder_bundet"]:
+        return None
+    if g["ordinal"] > 0 and not g["har_familie_valg"]:
+        return None
+    # B37l: børnene hører kun til den familie, den delte regel peger på.
+    hoerer_hertil = barn_familie_ordinal(g["aegteskaber"]) == g["ordinal"]
+    if hoerer_hertil and any(b["kun_navnepar"] and b["bundet"] for b in g["born"]):
+        return {"kort": "navnepar"}                                                                       # B37r: før filteret
+    born = sorted((b for b in g["born"] if hoerer_hertil and b["bundet"] and b["par_godkendt"]), key=lambda b: b["record_key"])
+    if g["ordinal"] == 0 and not born:
+        return None
+    if not g["foraelder_egen"] or any(not b["egen"] for b in born) or (g["ordinal"] > 0 and g["aegtefaelle_fremmed"]):
+        return {"kort": "prod_person"}                                                                      # B37m
+    if born:
+        _grundlag_krav(k is not None, "børn kræver en boerneklausul")
+        if any(not b["par_klausuler"] for b in born):
+            return {"kort": "navnepar"}                                                                       # B37o
+        fundet = [[kl for kl in b["par_klausuler"] if {x: kl[x] for x in _KLAUSUL_NOEGLER} == k] for b in born]
+        if any(not f for f in fundet) or len({json.dumps(f[0]["ref"], sort_keys=True) for f in fundet}) != 1:
+            return {"kort": "flere_klausuler"}                                                                # B37o
+    if g["ordinal"] > 0:
+        # Serverens spejl: ægtefællen er vielsens ægtefælle-part, og en bundet ægtefælle kan ikke udelades (M6).
+        if g["aegtefaelle_persona_key"] is not None:
+            _grundlag_krav(va is not None and va["persona_key"] == g["aegtefaelle_persona_key"],
+                           "aegtefaelle_persona_key er ikke vielsens ægtefælle-part")
+        _grundlag_krav(not (va is not None and va["bundet"] and g["aegtefaelle_persona_key"] is None),
+                       "vielsens bundne ægtefælle skal med (aegtefaelle_persona_key)")
+    else:
+        _grundlag_krav(g["aegtefaelle_persona_key"] is None, "en eneforælderfamilie har ingen ægtefælle")
+    return {
+        "source_id": profil["source_id"],
+        "record_key": g["record_key"],
+        "ordinal": g["ordinal"],
+        "foraelder_persona_key": g["foraelder_persona_key"],
+        "aegtefaelle_persona_key": g["aegtefaelle_persona_key"],
+        "vielse_noegle": g["vielse_noegle"],
+        "born": [{"record_key": b["record_key"], "persona_key": b["persona_key"]} for b in born],
+        "boerneklausul": k if born else None,
+    }
+
+
 #: B36a: formerne for dispositionsrækkerne i afgørelsespakken (art hovedpost og aegteskab), som import_godkendelse validerer dem.
 DISPOSITION_HOVEDPOST_GRUNDE = ("ikke_oprettet", "prod_person")
 DISPOSITION_AEGTESKAB_GRUNDE = ("nn", "uden_navn", "ikke_oprettet", "prod_person", "hovedpost_ikke_oprettet")

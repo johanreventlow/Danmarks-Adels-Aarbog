@@ -528,6 +528,7 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fakta -f tests/sql/test-import-rygrad.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=koen -f tests/sql/test-import-rygrad.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aegtefaelle -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=familie -f tests/sql/test-import-rygrad.sql
           # 7b L1a Task 13: planner-statistikken kender det nye snapshotnavn uden autoanalyze.
           PGHOST=localhost PGUSER=postgres bash tests/sql/import-kontrol/test-snapshot-statistik.sh
           # 7b L0 Task 8: tabeldækkende før/efter-sammenligning af en COMMITTET syntetisk import (egne baser importcmp_*).

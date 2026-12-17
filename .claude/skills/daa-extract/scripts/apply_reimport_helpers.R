@@ -155,6 +155,8 @@ reimport_element_key_valid <- function(key, klasse = NULL) {
     return(grepl("^spouse_name:[0-9a-f]{64}$", key))
   if (identical(klasse, "spouse_create"))
     return(grepl("^spouse_create:[0-9a-f]{64}$", key))
+  if (identical(klasse, "family_create"))
+    return(grepl("^family_create:[0-9a-f]{64}$", key))
   kontrakt <- if (is.character(klasse) && length(klasse) == 1L && !is.na(klasse)) reimport_noegle_kontrakt[[klasse]] else NULL
   if (!is.null(kontrakt) && !isTRUE(kontrakt$kraever_afgoerelse))
     return(grepl(paste0("^", klasse, ":[0-9a-f]{64}$"), key))
@@ -273,7 +275,10 @@ validate_reimport_manifest <- function(manifest) {
         identical(sort(count_names), sort(c(base_counts, "person_from_persona", "spouse_name", "spouse_create"))) ||
         identical(sort(count_names), sort(c(base_counts, "person_from_persona", "fact_create", "spouse_name", "spouse_create"))) ||
         identical(sort(count_names), sort(c(base_counts, "person_from_persona", "fact_create", "koen_rule", "spouse_name", "spouse_create"))) ||
-        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create")))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create"))) ||
+        # 7b L1b Task 12a (B37): familieelementet alene og sammen med resten af rygraden.
+        identical(sort(count_names), sort(c(base_counts, "family_create"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create")))) ||
       any(!vapply(manifest$expected_counts, function(value) is.integer(value) && length(value) == 1L &&
         !is.na(value) && value >= 0L, logical(1))) || !is.list(manifest$operations))
     stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
@@ -285,7 +290,7 @@ validate_reimport_manifest <- function(manifest) {
                                         "source_text_revision", "structure_create", "record_persona_create",
                                         "header_evidence", "record_placement", "import_godkendelse",
                                         "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule",
-                                        "spouse_name", "spouse_create"),
+                                        "spouse_name", "spouse_create", "family_create"),
     logical(1))) || anyDuplicated(vapply(manifest$operations, `[[`, "", "element_id")))
     stop_reimport("REIMPORT_MANIFEST_OPERATIONS_INVALID")
   counts <- c(
@@ -355,7 +360,7 @@ validate_reimport_manifest <- function(manifest) {
     stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
   }
   # 7b L1a Task 7: header_evidence og record_placement (S4; tællingerne hedder som basens, ental).
-  for (klasse in c("header_evidence", "record_placement", "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create")) {
+  for (klasse in c("header_evidence", "record_placement", "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create")) {
     antal <- sum(vapply(manifest$operations, function(operation)
       identical(operation$dependency_class, klasse), logical(1)))
     if (klasse %in% count_names) {
@@ -468,7 +473,7 @@ reimport_writer_expected_counts <- function(manifest) {
       "interpretation_proposals", "clause_revisions", "source_text_revision", "structure_create",
       "record_persona_create", "header_evidence", "record_placement", "import_godkendelse",
       "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule",
-      "spouse_name", "spouse_create"),
+      "spouse_name", "spouse_create", "family_create"),
     names(manifest$expected_counts))]
 }
 
@@ -666,6 +671,12 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
         if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
             !identical(receipt$status, "oprettet"))
           stop_reimport("REIMPORT_WRITER_SPOUSE_CREATE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "family_create")) {
+        # 7b L1b Task 12a (B37): familien med forælder, ægtefælle og børn; kvittering oprettet/genbrugt.
+        receipt <- call("family_create", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+            !receipt$status %in% c("oprettet", "genbrugt"))
+          stop_reimport("REIMPORT_WRITER_FAMILY_CREATE_RECEIPT_INVALID")
       } else if (identical(operation$dependency_class, "person_from_persona")) {
         # 7b L1b Task 7: personen fra en eksisterende persona (S5); writeren returnerer personens id.
         person_id_map[[operation$source_record_key]] <- call("person_from_persona", batch_id, operation$element_id, payload)
@@ -805,6 +816,12 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
       },
       spouse_create = {
         result <- query("SELECT public.red_apply_reimport_spouse_create($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        query("SELECT set_config('app.change_set_id','',true)")
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      family_create = {
+        result <- query("SELECT public.red_apply_reimport_family_create($1,$2,$3::jsonb)::text AS value", list(
           args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
         query("SELECT set_config('app.change_set_id','',true)")
         jsonlite::fromJSON(result, simplifyVector = FALSE)

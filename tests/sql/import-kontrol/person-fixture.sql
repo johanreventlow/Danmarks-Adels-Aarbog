@@ -63,9 +63,11 @@ BEGIN
       FOR v_a IN SELECT value FROM jsonb_array_elements(coalesce(p_spec->'aeg','[]'::jsonb)) LOOP
         v_id:=gen_random_uuid(); v_ik:=gen_random_uuid();
         INSERT INTO private.interpretation(id,interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,
-          value,schema_version,derivation_kind,confidence,status,method,extraction_run_id)
+          value,schema_version,derivation_kind,confidence,status,method,extraction_run_id,decided_by,decided_by_name,decided_at,decision_evidence)
         VALUES (v_id,v_ik,1,-990061,NULL,'relation','relation.marriage',jsonb_build_object('raw',v_a->>'raw','normalized',v_a->>'raw'),
-          'fixture','model_inference',0.9,'proposed','fixture',v_run);
+          'fixture','model_inference',0.9,coalesce(v_a->>'status','proposed'),'fixture',v_run,
+          CASE WHEN v_a ? 'status' THEN '11000000-0000-0000-0000-00000000ca03'::uuid END,CASE WHEN v_a ? 'status' THEN 'fixture' END,
+          CASE WHEN v_a ? 'status' THEN clock_timestamp() END,CASE WHEN v_a ? 'status' THEN '{"fixture":"status"}'::jsonb ELSE '{}'::jsonb END);
         INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
           VALUES (v_id,v_clids[(v_a->>'klausul')::integer+1],'supporting',1);
         INSERT INTO private.interpretation_party(interpretation_key,party_role,version,source_persona_id,post_offset,origin,origin_ref)
@@ -257,6 +259,23 @@ BEGIN
     END IF;
     IF v_spec ? 'hdisp' THEN
       v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','hovedpost','noegle',v_post->>'key','vaerdi',v_spec->'hdisp'));
+    END IF;
+    -- Task 12 (B37j): B14-par. spec par: [{barn: <nøgle på barnets post, oprettet tidligere i listen>, klausul: <nul-baseret klausulindeks>,
+    -- ref, konfidens, kuld}]. Dispositionens nøgle er <barn record_key>:<forælder record_key>; værdien har ingen id-nøgler.
+    IF v_spec ? 'par' THEN
+      FOR v_aeg IN SELECT value FROM jsonb_array_elements(v_spec->'par') LOOP
+        v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','foraeldre_par',
+          'noegle',(v_res->(v_aeg->>'barn')->>'key')||':'||(v_post->>'key'),
+          'vaerdi',jsonb_build_object('klausuler',jsonb_build_array(jsonb_build_object(
+              'occurrence_key',v_post->>'occurrence_key',
+              'char_from',(SELECT o.char_from FROM private.source_observation o WHERE o.id=(v_post->'clauses'->>((v_aeg->>'klausul')::integer))::uuid),
+              'char_to',(SELECT o.char_to FROM private.source_observation o WHERE o.id=(v_post->'clauses'->>((v_aeg->>'klausul')::integer))::uuid),
+              'ref',CASE WHEN jsonb_typeof(v_aeg->'ref')='object' THEN v_aeg->'ref'
+                    ELSE jsonb_build_object('count',2,'gen_local',NULL,'gen_through',NULL,'nr_from',NULL,'nr_to',NULL,'section',NULL,
+                                            'sex','mand','uncertain',false) END)),
+            'input_sha256',pg_temp.rygrad_sha('par-'||(v_aeg->>'barn')||p_nr),'konfidens',coalesce(v_aeg->>'konfidens','sikker'),
+            'kuld',coalesce(v_aeg->'kuld','null'::jsonb))));
+      END LOOP;
     END IF;
     IF v_spec->>'gate'='ny_person' THEN
       v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','identitet','noegle',v_post->>'persona_key',

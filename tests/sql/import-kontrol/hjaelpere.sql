@@ -151,9 +151,15 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     ('private.creation_import_disposition', 'naturlig', ARRAY['import_id','art','noegle'],
      'UNIQUE (import_id, koersel, art, noegle). Importreferencen går via godkendelsens sammensatte FK'),
     ('private.creation_import_udskudt', 'naturlig', ARRAY['import_id','element_id','person_id'],
-     'UNIQUE (import_id, element_id, person_id): en vielse (element) udskyder en partner højst én gang. family_id og '
-     'promotion_id er ikke med (familien har ingen nøgleregel endnu og står i undtagelseslisten i indholdshash.sql; '
-     'promotion_id er en uuid)'),
+     'UNIQUE (import_id, element_id, person_id): en vielse (element) udskyder en partner højst én gang. family_id er en '
+     'reference (familiens nøgleregel nedenfor, Task 12); promotion_id er ikke med (en uuid)'),
+    -- Familier (Task 12a, B37g): en familie har ingen id-frie egne kolonner, der skiller (type er foranderligt indhold); den kendes på sine
+    -- medlemmer (beregnet komponent =familie_medlemmer: personaens nøgle, rolle og ordinal, sorteret), så to familier med samme medlemmer og
+    -- type er tvetydige. Et medlem kendes på sin familie, sin persona (=medlem_persona) og sin rolle.
+    ('family', 'sortering', ARRAY['type','=familie_medlemmer'],
+     'ingen UNIQUE; en familie kendes på type og medlemmer (family_member: persona-nøgle, rolle, ordinal)'),
+    ('family_member', 'naturlig', ARRAY['family_id','=medlem_persona','rolle'],
+     'PK (family_id, person_id, rolle); person_id er id-holdig og er derfor erstattet af personens persona-nøgle (=medlem_persona)'),
     -- Kildeposter og deres evidens.
     ('private.extraction_run', 'sortering',
      ARRAY['source_id','run_key','schema_version','extractor_version','profile_version',
@@ -300,6 +306,11 @@ CREATE OR REPLACE FUNCTION import_kontrol.beregnede_komponenter()
 RETURNS TABLE(tabel text, navn text, begrundelse text)
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT * FROM (VALUES
+    ('family', 'familie_medlemmer',
+     'familiens medlemmer: for hver family_member-række medlemmets persona-nøgle (source_persona_identity, accepteret; ellers personens egen '
+     'stabile nøgle), rolle og ordinal, ordnet efter persona-nøgle og rolle. Personens id står ikke i værdien'),
+    ('family_member', 'medlem_persona',
+     'medlemmets persona-nøgle (source_persona_identity, accepteret, laveste persona_key); ellers personens stabile nøgle'),
     ('private.interpretation', 'fortolkning_citater',
      'de citerede klausuler (interpretation_observation: observationens stabile nøgle, evidence_role, ordinal, ordnet '
      'efter ordinal). Observationens nøgle bærer posten (forekomst, helpost) og klausulen (klausulsæt, ordinal, tekst), '
@@ -316,6 +327,19 @@ CREATE OR REPLACE FUNCTION import_kontrol.beregnet_komponent(p_navn text, p_tabe
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog AS $$
 DECLARE v_ud jsonb;
 BEGIN
+  IF p_navn='familie_medlemmer' AND p_tabel='family' THEN
+    SELECT coalesce(jsonb_agg(jsonb_build_object('medlem',m.noegle,'rolle',m.rolle,'ordinal',m.ordinal) ORDER BY m.noegle COLLATE "C",m.rolle),'[]'::jsonb)
+      INTO v_ud FROM (SELECT import_kontrol.beregnet_komponent('medlem_persona','family_member',to_jsonb(fm))#>>'{}' AS noegle,fm.rolle,fm.ordinal
+                        FROM public.family_member fm WHERE fm.family_id=(p_raekke->>'id')::bigint) m;
+    RETURN v_ud;
+  END IF;
+  IF p_navn='medlem_persona' AND p_tabel='family_member' THEN
+    SELECT to_jsonb(coalesce((SELECT min(sp.persona_key) FROM private.source_persona_identity i JOIN private.source_persona sp ON sp.id=i.source_persona_id
+                               WHERE i.canonical_person_id=(p_raekke->>'person_id')::bigint AND i.decision_status='accepted'),
+                             import_kontrol.stabil_noegle('person',jsonb_build_object('id',(p_raekke->>'person_id')::bigint))))
+      INTO v_ud;
+    RETURN v_ud;
+  END IF;
   IF p_navn='fortolkning_citater' AND p_tabel='private.interpretation' THEN
     SELECT coalesce(jsonb_agg(jsonb_build_object(
              'observation',import_kontrol.stabil_noegle('private.source_observation',jsonb_build_object('id',io.observation_id)),

@@ -3097,6 +3097,7 @@ DECLARE
     'public.red_apply_reimport_koen_rule(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_spouse_name(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_spouse_create(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_family_create(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_record_placement(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_publication_identity(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'::regprocedure,
@@ -15054,7 +15055,7 @@ DECLARE
   -- Operations-CHECK'ens eksakte lukkede mængde efter blokken (Task 8-review I2): de seksten fra før L1a og de fire nye,
   -- samt L1b's godkendelse, accept af kerneforslag og personer fra persona, sorteret bytevis (COLLATE "C"), som ensure_reimport_operations skriver dem.
   v_ops_forventet text[] := ARRAY[
-    'activation','canonical_delta','clause_evidence','clause_revision','fact_create','header_evidence','identity_rule','import_godkendelse','interpretation_accept','interpretation_proposal',
+    'activation','canonical_delta','clause_evidence','clause_revision','fact_create','family_create','header_evidence','identity_rule','import_godkendelse','interpretation_accept','interpretation_proposal',
     'koen_rule','legacy_migration','person_create','person_from_persona','publication_identity','publication_persona','record_persona',
     'record_persona_create','record_placement','relation_disposition','relation_person_create','relation_persona',
     'reversal','source_evidence','source_text_revision','spouse_create','spouse_name','structure_create'];
@@ -15097,9 +15098,9 @@ BEGIN
            coalesce(array_to_string(p.proconfig,','),'') AS config_nu
       FROM (VALUES
         ('private.validate_reimport_writer_config(jsonb)', '3f55d47412a203c076812c7048a5ef9a', true, 'search_path=pg_catalog'),
-        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', '159790d94083ec219acd70e1b5dac365', true, 'search_path=pg_catalog'),
-        ('public.red_finalize_reimport(uuid)', '8ad62cfc69eb0f4105065a975b2f5680', true, 'search_path=pg_catalog, public, private'),
-        ('public.red_reimport_batch_result(uuid,uuid)', '9acc5fa8184b42714c9bf8fb729a601c', true, 'search_path=pg_catalog, public, private'),
+        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', '54388703f434f9203d97a05fe684af98', true, 'search_path=pg_catalog'),
+        ('public.red_finalize_reimport(uuid)', '72277671306e5130a274fcc5a2cc8867', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_reimport_batch_result(uuid,uuid)', 'fe1d2f365e10fc84a890ca2655e6be6b', true, 'search_path=pg_catalog, public, private'),
         ('private.write_structure_create(uuid,text,jsonb)', '86903fff797f573c51314f6c6dbc14ee', true, 'search_path=pg_catalog, public, private'),
         ('public.red_apply_reimport_structure_create(uuid,text,jsonb)', 'dfe8bf448f49fd4ee1dfd498c92338d7', true, 'search_path=pg_catalog, public, private'),
         ('private.write_record_persona_create(uuid,text,jsonb)', '84d4332ce1cee8abd4c7c9f12fe02773', true, 'search_path=pg_catalog, public, private, extensions'),
@@ -15805,7 +15806,7 @@ BEGIN
     ('private.kraev_egen_persona(uuid,uuid)','da1686b1b44e9d32c7367f2941559159','search_path=pg_catalog, private',NULL),
     ('private.validate_import_authorization_metadata(jsonb)','86abab180f1dee365b525c804c2ef9dd','search_path=pg_catalog',NULL),
     ('public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)','2c03076d8acaf75aa258ec8d72696a8f','search_path=pg_catalog, private','service_role'),
-    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','9e0a7e952d7705c9187938c5bf6ec52b','search_path=pg_catalog, private','authenticated'),
+    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','b508ed937d5856d388bf395aea253d68','search_path=pg_catalog, private','authenticated'),
     ('public.red_begin_import_batch(uuid,uuid,text,text)','2a66c5c508e1fd2dce42e772c8958e8d','search_path=pg_catalog, public, private','authenticated'),
     ('private.creation_import_tabelklasse()','15c6b8b387413ca23e3aa1cfbf09b3d3','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_inventar()','ed1725155c8f660944445583625a31af','search_path=pg_catalog, public, private',NULL),
@@ -15834,7 +15835,13 @@ BEGIN
     ('private.import_daekning(uuid)','a3d505563fdf7ab3c38640667f4ce980','search_path=pg_catalog, public, private',NULL),
     ('public.red_import_daekning(uuid)','ca6688ebcee6614e3bbddb9c3b149a14','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_spouse_name(uuid,text,jsonb)','9d3f00a98c7953820bd5d60608a2cf11','search_path=pg_catalog, public, private, extensions','authenticated'),
-    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','f6690f47538cf201d092b351b7c96db9','search_path=pg_catalog, public, private, extensions','authenticated')
+    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','f6690f47538cf201d092b351b7c96db9','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('private.foraeldre_par_vaerdi_ok(jsonb)','da787e01d95bb92451eac72c35e4de96','search_path=pg_catalog',NULL),
+    ('private.boerneklausul_binding_state(uuid)','71b33884187f6b0fd6c7ecea3f91563a','search_path=pg_catalog, public, private',NULL),
+    ('private.relation_binding_state(uuid)','bffdd6ff316da003c99022e03df3e83f','search_path=pg_catalog, public, private',NULL),
+    ('private.family_create_payload_ok(text,jsonb,bigint)','e19816713488ae8e9b5053846b48eb8d','search_path=pg_catalog',NULL),
+    ('private.family_barn_ordinal(jsonb)','bc266a98aa395b5468424f262dbf7b7e','search_path=pg_catalog',NULL),
+    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','23417a02d0f287877b90094c59f1a91a','search_path=pg_catalog, public, private, extensions','authenticated')
   ) AS p(sig,body_sha,config,klient)
   LOOP
     v_proc:=to_regprocedure(r.sig);

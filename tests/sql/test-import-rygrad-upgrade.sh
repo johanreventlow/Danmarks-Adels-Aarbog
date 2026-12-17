@@ -81,6 +81,7 @@ for db in "$dbf" "$dbp"; do
   q "$db" -v gruppe=fakta -f tests/sql/test-import-rygrad.sql
   q "$db" -v gruppe=koen -f tests/sql/test-import-rygrad.sql
   q "$db" -v gruppe=aegtefaelle -f tests/sql/test-import-rygrad.sql
+  q "$db" -v gruppe=familie -f tests/sql/test-import-rygrad.sql
 done
 for gruppe in register acl; do q "$dbp" -v gruppe="$gruppe" -f tests/sql/test-import-evidens.sql; done
 if ! q "$dbp" -f tests/sql/run-db-verify-disposable.sql > "$tmp/verify.log" 2>&1; then

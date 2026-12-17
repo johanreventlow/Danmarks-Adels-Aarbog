@@ -395,3 +395,83 @@ bagefter, og ægteskabets læsere (`udskyd_partner`, promotionen, genåbning, re
   Køn fra »Søn«/»Datter« i barneklausulen bygges ikke i PR 2 (følger ægtefællernes køn til Task 20/PR 4); kendt
   begrænsning. Task 4's parkerede punkt løses her: familie-nøgleregel i indholdshashen, og `family_id`-undtagelsen
   fjernes.
+- **B37h — tre elementer i S8, ikke én writer (controller 17/12, Task 12-implementerens stop; præciserer B32).**
+  `udskyd_partner` og ægteskabets promotion kræver en accepteret vielse med `family_id`, og `familie-accept-v1`
+  kræver familien først. S8-rækkefølgen pr. vielse er derfor:
+  1. `family_create` (element `family_create:<hex>`, B37b): familien, hovedpersonens række, ikke-offentlig
+     ægtefælles række og barnerækkerne; barneklausulens regelfortolkning (`boerneklausul-v1`) med accept og
+     promotion (`state_sha256` fra `relation_binding_state`).
+  2. Vielsens accept (`familie-accept-v1`, Task 6) med `family_ref` = elementet fra 1.
+  3. **Ny operation** `family_marriage`, `public.red_apply_reimport_family_marriage(p_batch_id, p_element_id, p_payload)`,
+     element `family_marriage:<samme hex>`: kræver familien fra 1 i skrivelisten og den accepterede vielse fra 2 med
+     samme `family_id`; promoverer ægteskabet (target `family`, `state_sha256`) og sender en offentlig ægtefælle
+     gennem `udskyd_partner`. Eneforælderfamilier har intet element 2 og 3.
+  Ingen konvergerende to-kalds-writer: hvert element har én betydning, og genkørsel giver samme kvittering.
+- **B37i — barneklausulens værdi.** `value={ref, boern:[{record_key, persona_key}]}` sorteret efter `record_key`
+  (afviger fra planens `[record_key]`; personaen er nødvendig for bindingens state). Bindingens state = hovedpersonens
+  identitet + børnenes identiteter + netop denne klausuls barnerækker; NULL hvis et barn er ubundet, mangler
+  `barn`-række, eller mængderne afviger.
+- **B37j — B14-parrets disposition.** `art='foraeldre_par'`, `noegle='<barn record_key>:<forælder record_key>'`,
+  `vaerdi={"klausuler":[{"occurrence_key","char_from","char_to","ref"}], "input_sha256", "konfidens", "kuld"|null}`
+  (ingen id-nøgler). `import_godkendelse` får formvalidering for den (som B36a). Eksporten fra `krydstjek_port`
+  mapper `occurrence_id` til `occurrence_key`.
+- **B37k — opdeling.** Task 12 laves i to commits med hver sit review: **12a** = B37a-g + B37i-j for element 1
+  (`family_create`, barneklausul, `relation_binding_state`-grenen, B14-dispositionens form, B14-eksporten);
+  **12b** = element 3 (`family_marriage`, ægteskabets promotion, `udskyd_partner`) og testene, der kræver hele kæden
+  (`vielse_med_ordinal_og_state_sha`, `offentlig_partner_udskydes`, `familie_accept_finder_familien`).
+- **B37l — `kuld` er ikke ægteskabet (controller 17/12, Task 12a-review C1 og I2; erstatter planens »kuld angiver
+  ægteskabet« og B37c's ordinaltjek for børn).** B14-parrets `kuld` er slægtleddets romertalsgruppe, ikke
+  ægteskabsnummeret, og bruges ikke til at vælge familie. Børnenes familie vælges af én fælles, fail-closed regel
+  (SQL og Python, delt eksempelliste i `tests/sql/import-kontrol/`): har forælderen i denne kørsel præcis ét ægteskab
+  med `{"valg":"familie"}`, kommer børnene i den familie; ellers (0 eller flere) i eneforælderfamilien. Der gættes
+  ikke på en mor. Ægteskaber med en anden disposition tæller ikke. Koster: børn af en forælder med flere ægteskaber får
+  ingen mor i PR 2 (kendt begrænsning; et ægteskabssignal fra overskriftsniveauet `aegteskab` måles før PR 4).
+- **B37m — prod-personer i familien (Task 12a-review I1; præciserer B37a).** En hovedperson, et barn eller en
+  ikke-offentlig ægtefælle, der er en prod-person (`kort_samme`, Task 8), afvises af writeren
+  (`IMPORT_PERSON_FREMMED`, fail-closed), fordi en direkte `family_member`-række ville ændre en offentlig persons
+  familie før aktivering. Python får flaget og giver et kort i stedet for payloaden. Kendt begrænsning: et nyt barn
+  under en prod-forælder skrives ikke i PR 2 (7b's forældremåling fandt ingen bekræftede prod-forældre); køudvidelse
+  til hovedperson/barn er en senere opgave.
+- **B37n — genbrug efter fuld kontrol (Task 12a-review I3).** Writerens genbrugsgren kører først efter alle
+  autorisations-, par-, ordinal- og klausulkontroller og kræver præcis samme børnemængde, samme ægtefællerække og samme
+  pakke-sha (som `fact_create`). Ellers `FAMILY_CREATE_AFVIGER`. At genbrugsgrenen efter et rigtigt fortryd peger på en
+  slettet familie, hører til Task 16.
+- **B37o — én klausul pr. familie-element (Task 12a-review I4, M8).** Spænder en families børn over flere klausuler,
+  eller hører et barn kun til via et navnepar, giver Python et kort for hele familien i stedet for payloaden (aldrig et
+  delvist familieled). Python spejler desuden serverens kontroller for klausul/`ref`, dubletter og ægtefællens part.
+  Kendt begrænsning; antallet måles på 7b før PR 4.
+- **B37p — rettelse af B37e.** Hændelsen bærer forælderens `canonical_person_id` (`UNIQUE(batch_id, element_id)`
+  tillader én). Personsletningen mister intet: barnets og ægtefællens rækker findes via `family_member.person_id`.
+- **B37q — rettelse af B37l (Task 12a-rereview N1).** Bortfald af disponerede ægteskaber gættede en mor
+  (»g. 1° m. N.N.; g. 2° m. Anna« gav alle børn til Anna). Reglen er nu: har forælderen præcis ét ikke-afvist ægteskab
+  i alt, og har det `{"valg":"familie"}`, kommer børnene i den familie; ellers (0, flere, eller det ene er disponeret
+  uden familie) i eneforælderfamilien. Den delte eksempelliste får formen ovenfor.
+- **B37r — navneparbørn uden for filteret (Task 12a-rereview N2; præciserer B37o).** Grundlaget får pr. barn et
+  eksplicit signal, der ikke afhænger af `par_godkendt`: et barn, som placeringen sætter under forælderen, men som kun
+  har et navnepar (ingen godkendt klausulpar og ikke afgjort `par_forkert`), giver kortet `navnepar` for hele familien.
+  Kontrollen ligger før filteret. Et barn afgjort `par_forkert` udelukkes som før og blokerer ikke. Selektorkontrakten
+  for Task 20 (som B35i) fastlægger, hvordan signalet og byggerens `aegteskaber` dannes (serverens kriterier: status
+  `<> 'rejected'` (som `relation_marriage_ordinals`; rettet 17/12, rereview 2 R1), forælderens persona som principal, ordinal fra `relation_marriage_ordinals`, B2-rækken med
+  samme pakke-sha).
+
+## Medlemskaber og blokken (Task 13, 14)
+
+**B38. Task 13's ramme (controller 17/12; samme lærdomme som B34-B37, supplerer B16).**
+- **B38a — ingen lokal person-id.** Planens `person_id` erstattes af `persona_key`; serveren afleder personen af den
+  persona, der oprettede den (`kraev_egen_person`, som i Task 9-10). Prod-personer (`kort_samme`, Task 8) og
+  ægtefæller får intet medlemskab og afvises (`MEMBERSHIP_PERSON_FREMMED`); Python sender dem ikke.
+- **B38b — grundlagets nøgler.** `stamtavle` peger på placeringen med dens stabile nøgle, hvis placeringen har en
+  (ellers med det id, manifestet læser af databasen før kørslen; implementeren dokumenterer valget med file:line).
+  Serveren kontrollerer, at placeringen er gældende og hører til samme persona. `uden_koordinat.noegle` er nøglen på
+  B2-rækken med kortvalget (Task 7, R3); serveren læser slægt og evt. linje derfra, aldrig fra payloaden.
+- **B38c — genbrug og konflikt (B16).** Flere poster om samme person giver ét medlemskab: samme række genbruges, en
+  konflikt giver en fejl. `editorial` uden koordinat, `agnatic` kun med gældende placering.
+- **B38d — hændelser og kvittering** følger B37e (`canonical_person_id`; ingen person-id uden for inventaret).
+- **B38e — afgrænsning.** `uden_koordinat_synlig_paa_slaegtssiden` skrives i Task 15 (kræver aktivering).
+  `red_promote_placement_memberships` røres ikke. Byggeren registreres ikke i `PAYLOAD_BYGGERE` (Task 20).
+
+**B39. Task 14 (controller 17/12).** Blokken `import-rygrad-l1b` er bygget løbende siden Task 4a. Task 14 er derfor
+en fuldstændighedskontrol, ikke en ny samling: hver funktion, tabel og kolonne fra Task 4-13 står i blokken
+byte-ens med `schema.sql`, har ACL på de tre lister og md5-pin i verify-enheden (også `decide_source_persona_identity`
+og `relation_binding_state`); katalogvagten er tom; B17 (#602's opgraderingsscript rækkefølge-robust) laves her; alle
+fire lokale PG-jobs fra `ci.yml` køres og er grønne.
