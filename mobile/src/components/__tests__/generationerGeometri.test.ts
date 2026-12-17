@@ -1,4 +1,35 @@
-import { CARD_H, STEPY, fokusMidte, lodretLuft } from '../generationerGeometri';
+import { CARD_H, HSTEP, KANT, STEPY, fokusMidte, lodretLuft, skraaGeometri, soeskendeMidte } from '../generationerGeometri';
+
+describe('skraaGeometri (rød streg til en søskende)', () => {
+  // iPhone 17 Pro er 402 pt bred: nabokortets midte (w/2 + HSTEP = 365) lå før et halvt punkt over grænsen, så
+  // stumpen ned i kortet aldrig blev tegnet.
+  it.each([375, 402, 430])('nabokortet får sin stump ned (w=%i)', (w) => {
+    for (const til of [0, 2]) {
+      const g = skraaGeometri(w, 1, til, true);
+      expect(g.synlig).toBe(true);
+      expect(g.slut).toBeCloseTo(w / 2 + (til - 1) * HSTEP);
+    }
+  });
+
+  it('kort uden for skærmen ender i en pil ved kanten', () => {
+    const hoejre = skraaGeometri(402, 0, 2, true);
+    expect(hoejre.synlig).toBe(false);
+    expect(hoejre.slut).toBe(402 - KANT);
+    const venstre = skraaGeometri(402, 3, 0, true);
+    expect(venstre.synlig).toBe(false);
+    expect(venstre.slut).toBe(KANT);
+  });
+
+  it('fokus under forælderen: nederste halvdel er rød; fokus på forælderen: øverste', () => {
+    expect(skraaGeometri(402, 0, 1, true).halvdel).toBe('nedre');
+    expect(skraaGeometri(402, 0, 1, false).halvdel).toBe('oevre');
+  });
+
+  it('soeskendeMidte følger rækkens valgte kort og er null uden for skærmen', () => {
+    expect(soeskendeMidte(402, 2, 1)).toBeCloseTo(201 + HSTEP);
+    expect(soeskendeMidte(402, 0, 2)).toBeNull();
+  });
+});
 
 describe('generationerGeometri', () => {
   it('fokusMidte følger reglen max(0,5h, min(0,6h, h-190))', () => {
