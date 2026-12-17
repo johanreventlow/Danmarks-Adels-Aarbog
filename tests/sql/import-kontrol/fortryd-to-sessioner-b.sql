@@ -16,7 +16,23 @@ BEGIN
   END;
   RAISE NOTICE 'B_RESULT % % %',p_navn,st,round(extract(epoch from clock_timestamp()-t0)*1000);
 END $$;
-SELECT (:'kald'='samme_som') AS k_samme, (:'kald'='kaploeb') AS k_kap, (:'kald'='slet') AS k_slet, (:runde=1) AS r1 \gset
+SELECT (:'kald'='samme_som') AS k_samme, (:'kald'='kaploeb') AS k_kap, (:'kald'='slet') AS k_slet, (:'kald'='pre') AS k_pre,
+       (:'runde'='1') AS r1 \gset
+\if :k_pre
+  -- pre (runde p): personsletning af en FREMMED person (uden for importen) og red_decide_relation_interpretations på importens kilde,
+  -- begge FØR A's fortrydelse tager sine låse; låsene holdes i to sekunder (flagfilen pre3 siger til A, at de er taget).
+  SELECT (SELECT ci.source_id FROM private.creation_import ci WHERE ci.id=(v->>'import')::uuid) AS src FROM public.t2f_ctx WHERE navn='s' \gset
+  BEGIN;
+  SELECT set_config('request.jwt.claim.sub',(SELECT id::text FROM public.profiles WHERE rolle='redaktion' ORDER BY id LIMIT 1),true);
+  SELECT private.relation_decision_set(:src)->>'set_sha256' AS h \gset
+  SET LOCAL ROLE authenticated;
+  SELECT public.red_decide_relation_interpretations(:src,:'h') AS decide_n;
+  SELECT public.red_slet_person_helt(-990955,(public.red_slet_person_helt_preview(-990955))->>'sha256') IS NOT NULL AS slettet_fremmed;
+  \set sig `touch "$T2S_F.pre3"`
+  SELECT pg_sleep(2);
+  COMMIT;
+  SELECT 'B_RESULT pre ok 2000' AS res;
+\endif
 \if :k_samme
   \if :r1
     SELECT (SELECT v::text FROM public.t2f_ctx WHERE navn='cs1') AS cs \gset

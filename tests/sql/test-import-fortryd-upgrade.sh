@@ -94,6 +94,8 @@ for db in "$dbf" "$dbp"; do
       slettetilladelse_kun_i_batch fjern_rydder_kun_egne_tilladelser \
       aktivering_afviser_fremmede_narrativer aktivering_ingen_change_set \
       start_null_hash_afvist \
+      purge_efter_fortryd_importperson kopi_personbaerende_har_person skelet_boerneklausul_slettet \
+      feed_pin_stopper_fortryd laaseorden_fortryd_struktur_og_p8 \
       aktivering_ingen_change_set_udskudt; do
     q "$db" -v gruppe="$gruppe" -f tests/sql/test-import-fortryd.sql
   done

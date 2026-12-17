@@ -44,11 +44,11 @@ brunde() {
   wait "${pids[@]}"
   touch "$T2S_F.b$n"
 }
-( brunde 1 samme_som; touch "$T2S_F.klar2" "$T2S_F.b2"; brunde 3 samme_som kaploeb slet ) &
+( brunde 1 samme_som; touch "$T2S_F.klar2" "$T2S_F.b2"; brunde p pre; brunde 3 samme_som kaploeb slet ) &
 bpid=$!
 ( cd "$D" && psql -X -v ON_ERROR_STOP=1 -d "$db" -f fortryd-to-sessioner-a.sql ) > "$tmp/a.log" 2>&1
 arc=$?
-touch "$T2S_F.klar1" "$T2S_F.klar3" "$T2S_F.b1" "$T2S_F.b3"
+touch "$T2S_F.klar1" "$T2S_F.klar3" "$T2S_F.klarp" "$T2S_F.b1" "$T2S_F.b3" "$T2S_F.bp"
 wait $bpid
 cat "$tmp"/a.log "$tmp"/b*.log | grep -E "A_OK|A_WRITER|B_RESULT|B_EXIT|ERROR|deadlock" || true
 [ $arc -eq 0 ] || fail "session A fejlede (exit $arc)"
@@ -72,5 +72,10 @@ for f in b1-samme_som b3-samme_som b3-kaploeb b3-slet; do
   ms=$(grep -E "B_RESULT $k " "$tmp/$f.log" | tail -1 | awk '{print $NF}')
   [ "${ms:-0}" -ge 1000 ] || fail "B's $k ($f) var ikke blokeret af A (${ms:-0} ms)"
 done
+# B52b, B44b: personsletningen af en fremmed person og red_decide_relation_interpretations startede FØR A's fortrydelse og holdt låsene.
+[ -f "$tmp/bp-pre.log" ] || fail "pre-sessionen kørte ikke"
+grep -qE "B_EXIT pre runde p: 0" "$tmp/bp-pre.log" || fail "pre-sessionen fejlede"
+grep -q "B_RESULT pre ok" "$tmp/bp-pre.log" || fail "pre-sessionens personsletning og beslutning lykkedes ikke"
+grep -q "A_OK runde 3a" "$tmp/a.log" || fail "A ventede ikke på pre-sessionen"
 grep -q "A_OK runde 3 effekt: status=fortrudt personer_vaek=true" "$tmp/a.log" || fail "effekten efter fortrydelsen afviger"
 echo "OK test-import-fortryd-to-sessioner-fortryd ($db)"

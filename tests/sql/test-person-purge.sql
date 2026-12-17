@@ -3089,7 +3089,7 @@ INSERT INTO vagt_beskyttelse VALUES
  ('S52','change_set','accepteret:L8 plus eksistensvagterne; generisk fortryd serialiseres via K5 og L6b'),
  ('S53','change_set','accepteret:L8 plus eksistensvagterne; summary hører til samme skriveoperation'),
  ('S55','change_set','accepteret:reverterer_id har FK; sættene låses af K5 og L6b'),
- ('L1b-fortrydelse','private.creation_import_fortrydelse_raekke','accepteret:person_id er bevidst uden FK (en kopi skal kunne stå, mens andre personer slettes); kopien oprettes kun under fortryd/slet-låsen og slettes af personsletningen i samme transaktion');
+ ('L1b-fortrydelse','private.creation_import_fortrydelse_raekke','accepteret:person_ids er bevidst uden FK (en kopi skal kunne stå, mens andre personer slettes); kopien oprettes kun under fortryd/slet-låsen og slettes af personsletningen i samme transaktion');
 DO $t$
 DECLARE v_bad text;
 BEGIN

@@ -67910,7 +67910,12 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG'; END IF;
   -- B52a (P5): enhver overgang tager fortryd/slet-låsen delt lige efter creation_import-rækken og før samme_som-advisory'en, så
   -- red_fortryd_change_set (som tager den eksklusivt først) og en overgang serialiseres i stedet for at låse hinanden fast.
-  IF p_overgang THEN PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0)); END IF;
+  IF p_overgang THEN
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+    -- B44b (16b-review I5): stedstrukturens lås lige efter fortryd/slet-låsen og før samme_som-advisory'en for alle overgange (personsletning og
+    -- stedredigering tager den før samme_som); kernen kender ikke operationen før senere, så aktivér og skjul serialiseres også mod stedredigering.
+    PERFORM private.steder_struktur_laas();
+  END IF;
   -- B44a (P2, låseordenen i import-fortryd-l1b): samme_som-advisory'en tages her, én gang for enhver importbatch og overgang, efter
   -- creation_import-rækken og før kontrakten, så ingen writer kan tage change_set AE før advisory'en (ellers 40P01 mod red_samme_som).
   PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
@@ -68154,6 +68159,15 @@ BEGIN
   PERFORM 1 FROM private.source_record sr WHERE sr.id IN (SELECT b.record_id FROM private.import_narrativer(p_import_id,false) b)
    ORDER BY sr.id FOR UPDATE;
   LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE;
+  -- B44b: fortrydelsen (NULL-status) tager P8 og P9 efter P7 og før personerne (P11), som red_decide_relation_interpretations (kildelås, så
+  -- source_persona-rækkerne) kræver; aktivér og skjul rører dem ikke.
+  IF p_udskudt_status IS NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('daa-identity-candidates:'||(SELECT ci.source_id FROM private.creation_import ci WHERE ci.id=p_import_id)::text,0));
+    PERFORM 1 FROM private.source_persona sp
+     WHERE sp.id IN (SELECT i.source_persona_id FROM private.source_persona_identity i
+                      WHERE i.canonical_person_id=ANY(private.import_personer(p_import_id)))
+     ORDER BY sp.id FOR UPDATE;
+  END IF;
   SELECT array_agg(DISTINCT x ORDER BY x) INTO v_alle FROM (
     SELECT unnest(private.import_personer(p_import_id)) AS x
     UNION
@@ -68310,14 +68324,10 @@ BEGIN
     END IF;
     RETURN v_event.payload->'result_receipt';
   END IF;
-  -- Låsene i låseordenen (efter begins P1-P5): stedstrukturen, P2/P6/P7/P11-P13 (alle køens statusser), P8, P9.
-  PERFORM private.steder_struktur_laas();
+  -- Låsene i låseordenen: begin har taget P1, P1a, P1b og P2 (B44b); overgangslåsen tager P6, P7, P8 og P9 (kun fortryd, NULL-status) og
+  -- derefter P11-P13 (alle køens statusser).
   PERFORM private.import_overgang_laas(v_import.id,NULL);
-  PERFORM pg_advisory_xact_lock(hashtextextended('daa-identity-candidates:'||v_import.source_id::text,0));
   v_pers:=private.import_personer(v_import.id);
-  PERFORM 1 FROM private.source_persona sp
-   WHERE sp.id IN (SELECT i.source_persona_id FROM private.source_persona_identity i WHERE i.canonical_person_id=ANY(v_pers))
-   ORDER BY sp.id FOR UPDATE;
   PERFORM 1 FROM private.source_persona_identity i WHERE i.canonical_person_id=ANY(v_pers) ORDER BY i.source_persona_id FOR UPDATE;
   v_beregn:=private.import_fortryd_beregn(v_import.id);
   SELECT b.preview_sha256 INTO v_preview FROM private.reimport_batch b WHERE b.id=p_batch_id;
@@ -68337,8 +68347,8 @@ BEGIN
   PERFORM set_config('app.change_set_id','',true);
   -- Fuld kopi af hver række, før første DELETE (spec §6.2 pkt. 5); kopierne hører til fortrydelsesrækken, der indsættes sidst
   -- (fremmednøglen er udskudt).
-  INSERT INTO private.creation_import_fortrydelse_raekke(fortrydelse_id,tabel,pk,person_id,raekke)
-  SELECT v_fid,s.tabel,s.pk,private.import_fortryd_person_id(s.tabel,s.raekke),s.raekke FROM pg_temp.ik_saet s WHERE s.raekke IS NOT NULL;
+  INSERT INTO private.creation_import_fortrydelse_raekke(fortrydelse_id,tabel,pk,person_ids,raekke)
+  SELECT v_fid,s.tabel,s.pk,private.import_fortryd_personer(s.tabel,s.raekke),s.raekke FROM pg_temp.ik_saet s WHERE s.raekke IS NOT NULL;
   -- Sletningen i børn-før-forældre-rækkefølge.
   FOR r IN SELECT f.tabel FROM private.import_fortryd_raekkefoelge() f ORDER BY f.nr LOOP
     CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_temp.ik_saet s WHERE s.tabel=r.tabel AND s.raekke IS NOT NULL);
@@ -69289,7 +69299,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.creation_import_fortrydelse', ARRAY['id','import_id','batch_id','change_set_id','preview_sha256','foer_sha256','efter_sha256','antal'],
       'importfortrydelsens revisionsrække (B50-B53): ingen personreference; kopierne af de slettede rækker står i _raekke, ingen klientadgang (Task 16b)'),
     ('private.creation_import_fortrydelse_raekke', ARRAY['fortrydelse_id','tabel','pk'],
-      'nøgle til kopien af en slettet række; personreferencen (person_id) og kopien (raekke) står i inventaret (L1b-fortrydelse), ingen klientadgang (Task 16b)'),
+      'nøgle til kopien af en slettet række; personreferencerne (person_ids) og kopien (raekke) står i inventaret (L1b-fortrydelse), ingen klientadgang (Task 16b)'),
     ('private.entity_description_source', ARRAY['source_record_id'], 'reference til bogens lag'),
     ('private.feed_cursor_noegle', ARRAY['noegle'], 'teknik: feedets krypteringsnøgle til bladremærker (review 37 Y3); ingen P-sti'),
     ('private.identity_control_parent_card', ARRAY['id','interpretation_key','interpretation_version'], 'egen nøgle/fortolkningsnøgle'),
@@ -69781,7 +69791,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('L1b-udskudt', 'private.creation_import_udskudt', ARRAY['person_id','family_id'], 'blokér', '0', NULL),
     ('L1b-udskudt', 'private.creation_import_udskudt', ARRAY['person_id'], 'nulstil', '10', 'egen'),
     -- 16b: kopierne af rækker, en importfortrydelse slettede, hører til personen og slettes med den (rækken bevares for andre personer).
-    ('L1b-fortrydelse', 'private.creation_import_fortrydelse_raekke', ARRAY['person_id','raekke'], 'slet', '10', 'egen'),
+    ('L1b-fortrydelse', 'private.creation_import_fortrydelse_raekke', ARRAY['person_ids','raekke'], 'slet', '10', 'egen'),
     -- 16a (B48): slettetilladelsens pk er rækkenøglen på en række i en lukket evidensliste (uuid-nøgler, intet person-id); rækken
     -- findes kun inde i den transaktion, der sletter, og slettes igen i den.
     ('L1b-slettetilladelse', 'private.creation_import_slettetilladelse', ARRAY['pk'], 'ingen', NULL, NULL),
@@ -70041,12 +70051,14 @@ CREATE TABLE IF NOT EXISTS private.creation_import_fortrydelse_raekke (
   fortrydelse_id uuid NOT NULL REFERENCES private.creation_import_fortrydelse(id) DEFERRABLE INITIALLY DEFERRED,
   tabel text NOT NULL CHECK (btrim(tabel)<>''),
   pk jsonb NOT NULL CHECK (jsonb_typeof(pk)='object'),
-  person_id bigint,
+  person_ids bigint[] NOT NULL DEFAULT '{}'::bigint[],
   raekke jsonb NOT NULL CHECK (jsonb_typeof(raekke)='object'),
   PRIMARY KEY (fortrydelse_id,tabel,pk)
 );
+-- B63: alle personer, en kopi hører til (en familie til alle sine medlemmer, et faktum eller en relation gennem hele kæden); GIN gør
+-- personsletningens opslag (p = ANY(person_ids)) indekseret.
 CREATE INDEX IF NOT EXISTS creation_import_fortrydelse_raekke_person_idx
-  ON private.creation_import_fortrydelse_raekke(person_id) WHERE person_id IS NOT NULL;
+  ON private.creation_import_fortrydelse_raekke USING gin (person_ids);
 ALTER TABLE private.creation_import_fortrydelse ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.creation_import_fortrydelse_raekke ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.creation_import_fortrydelse, private.creation_import_fortrydelse_raekke
@@ -70106,7 +70118,7 @@ BEGIN
     SELECT (l.k->>'id')::bigint AS id FROM levende l WHERE l.t='family'
   ), acc AS (
     SELECT i.id, i.interpretation_key, i.version FROM private.interpretation i
-     WHERE i.decision_evidence->>'rule'='familie-accept-v1' AND i.decision_evidence->>'family_id' ~ '^[0-9]+$'
+     WHERE i.decision_evidence->>'rule' IN ('familie-accept-v1','boerneklausul-v1') AND i.decision_evidence->>'family_id' ~ '^[0-9]+$'
        AND (i.decision_evidence->>'family_id')::bigint IN (SELECT f.id FROM fam f)
        AND EXISTS (SELECT 1 FROM levende l WHERE l.t='private.interpretation' AND l.k=jsonb_build_object('id',i.id))
   ), kandidat AS (
@@ -70126,32 +70138,6 @@ END $$;
 
 -- Personen en slettet række hører til (kopiens person_id; B54-B56 og personsletningens inventar). Én person pr. række: en relation mellem
 -- to personer hører til subjektet. NULL, hvor rækken ikke knytter sig til en person.
-CREATE OR REPLACE FUNCTION private.import_fortryd_person_id(p_tabel text, p_row jsonb)
-RETURNS bigint LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
-BEGIN
-  RETURN CASE p_tabel
-    WHEN 'person' THEN (p_row->>'id')::bigint
-    WHEN 'person_external_id' THEN (p_row->>'person_id')::bigint
-    WHEN 'family_member' THEN (p_row->>'person_id')::bigint
-    WHEN 'person_slaegt_membership' THEN (p_row->>'person_id')::bigint
-    WHEN 'person_lineage_membership' THEN (p_row->>'person_id')::bigint
-    WHEN 'slaegtsnavn_karantaene' THEN (p_row->>'person_id')::bigint
-    WHEN 'private.creation_import_udskudt' THEN (p_row->>'person_id')::bigint
-    WHEN 'private.source_persona_identity' THEN (p_row->>'canonical_person_id')::bigint
-    WHEN 'private.source_persona_identity_event' THEN (p_row->>'canonical_person_id')::bigint
-    WHEN 'fact' THEN CASE WHEN p_row->>'subjekt_type'='person' THEN (p_row->>'subjekt_id')::bigint END
-    WHEN 'narrative' THEN CASE WHEN p_row->>'subjekt_type'='person' THEN (p_row->>'subjekt_id')::bigint END
-    WHEN 'assertion' THEN CASE WHEN p_row->>'target_type'='person' THEN (p_row->>'target_id')::bigint END
-    WHEN 'conclusion' THEN CASE WHEN p_row->>'target_type'='person' THEN (p_row->>'target_id')::bigint END
-    WHEN 'relation' THEN CASE WHEN p_row->>'subjekt_type'='person' THEN (p_row->>'subjekt_id')::bigint
-                              WHEN p_row->>'objekt_type'='person' THEN (p_row->>'objekt_id')::bigint END
-    WHEN 'citation' THEN (SELECT a.target_id FROM public.assertion a WHERE a.id=(p_row->>'assertion_id')::bigint AND a.target_type='person')
-    WHEN 'private.narrative_record_publication' THEN
-      (SELECT n.subjekt_id FROM public.narrative n WHERE n.id=(p_row->>'narrative_id')::bigint AND n.subjekt_type='person')
-    WHEN 'private.narrative_publication_event' THEN
-      (SELECT n.subjekt_id FROM public.narrative n WHERE n.id=(p_row->>'narrative_id')::bigint AND n.subjekt_type='person')
-    ELSE NULL END;
-END $$;
 
 -- Hele beregningen af en fortrydelse: sættet (i den midlertidige tabel pg_temp.ik_saet), afvigelserne og previewets hash. Rører
 -- ingen data uden for den midlertidige tabel. Afvigelsernes arter: STATUS (importen kan ikke fortrydes fra sin status), RAEKKE_VAEK
@@ -70239,6 +70225,14 @@ BEGIN
       v_afv:=v_afv||v_hits;
     END LOOP;
   END LOOP;
+  -- B53a: et fastgjort eller skjult feedkort (feed_pin) på en person eller familie i sættet; kortnøglen afkodes af feed_pin_maal.
+  SELECT coalesce(jsonb_agg(q.h),'[]'::jsonb) INTO v_hits FROM (
+    SELECT jsonb_build_object('art','INDGAAENDE_PIN','fra_tabel','feed_pin','fra_pk',jsonb_build_object('id',fp.id),
+             'til_tabel',m.typ,'kortnoegle',fp.kort_noegle) AS h
+      FROM public.feed_pin fp CROSS JOIN LATERAL private.feed_pin_maal(fp.kort_noegle) m
+     WHERE EXISTS (SELECT 1 FROM pg_temp.ik_saet s WHERE s.raekke IS NOT NULL AND s.tabel=m.typ AND s.raekke->>'id'=m.id::text)
+     ORDER BY fp.id LIMIT 20) q;
+  v_afv:=v_afv||v_hits;
   SELECT coalesce(jsonb_agg(a ORDER BY a::text COLLATE "C"),'[]'::jsonb) INTO v_afv FROM jsonb_array_elements(v_afv) a;
   SELECT coalesce(jsonb_agg(jsonb_build_array(s.tabel,s.pk,private.creation_import_after_sha(s.tabel,s.pk))
                             ORDER BY s.tabel COLLATE "C",s.pk::text COLLATE "C"),'[]'::jsonb) INTO v_rows FROM pg_temp.ik_saet s;
@@ -70306,7 +70300,7 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION private.creation_import_raekke(text,jsonb),private.import_fortryd_saet(uuid),
-  private.import_fortryd_person_id(text,jsonb),private.import_fortryd_beregn(uuid),private.import_fortryd_raekkefoelge(),
+  private.import_fortryd_beregn(uuid),private.import_fortryd_raekkefoelge(),
   private.import_fortryd_slet_tabel(text) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.red_fortryd_import_preview(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_fortryd_import_preview(uuid) TO authenticated;
@@ -71220,7 +71214,7 @@ WITH RECURSIVE
   UNION ALL
   SELECT 'L1b-fortrydelse'::text,'private.creation_import_fortrydelse_raekke'::text,
          jsonb_build_object('fortrydelse_id',f.fortrydelse_id,'tabel',f.tabel,'pk',f.pk),'slet'::text,'egen'::text,'{}'::jsonb,0
-    FROM private.creation_import_fortrydelse_raekke f WHERE f.person_id=p_person_id
+    FROM private.creation_import_fortrydelse_raekke f WHERE p_person_id=ANY(f.person_ids)
   ), chosen AS (
     -- Én fysisk række, én handling. Blokér vinder altid (en løsnet/bevaret række med dødt link skal stoppe sletningen);
     -- derefter prioritet: S19/NY-B er delmængder; slet vinder over bevar_andres.
@@ -71248,13 +71242,16 @@ BEGIN
   -- Rollegate FØRST, også før kontraktlåsen og alle eksistens-/fremmed-sæt-læsninger.
   IF public.current_rolle() IS DISTINCT FROM 'redaktion' OR auth.uid() IS NULL THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   IF btrim(coalesce(current_setting('app.change_set_id',true),''))<>'' THEN RAISE EXCEPTION 'PURGE_FREMMED_CHANGE_SET'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.person WHERE id=p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
   -- L1: delt kontraktlås. Gaten ovenfor læser ingen slette-/identitetstilstand.
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
-  -- L1b (steder fase 3): stedstrukturens lås lige efter kontraktlåsen og før planen beregnes, så ingen flytning,
-  -- sammenlægning eller fortrydelse ændrer P's koblinger (fact_stedform) mellem preview-hash og sletning. Sletningen tager
-  -- ikke daa-fortryd-slet; låsen kræver blot, at kontraktlåsen holdes (L1).
+  -- L1a (B52b): fortryd/slet-låsen delt lige efter kontraktlåsen og før stedstrukturen, som begin_import_kerne tager dem (P1a, P1b), så
+  -- sletningen serialiseres mod red_fortryd_change_set (eksklusiv) og importens overgange i samme orden.
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  -- L1b (steder fase 3): stedstrukturens lås efter fortryd/slet-låsen og før planen beregnes, så ingen flytning,
+  -- sammenlægning eller fortrydelse ændrer P's koblinger (fact_stedform) mellem preview-hash og sletning.
   PERFORM private.steder_struktur_laas();
+  -- B63: gaten efter låsene; en person, en fortrydelse har slettet, findes stadig gennem kopierne af sine rækker.
+  IF NOT private.person_purge_findes(p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
   -- L2: rolle og fremmed sæt er allerede kontrolleret uden person-opslag før gaten.
   -- L3
   v_laas:=private.person_purge_laasemaengder(p_person_id);
@@ -71289,12 +71286,13 @@ BEGIN
     WHERE pei.person_id=p_person_id ORDER BY s.id,pei.source_id FOR UPDATE OF s,pei;
   -- L10
   SELECT array_agg(DISTINCT id ORDER BY id) INTO v_people FROM (
-    SELECT p_person_id id UNION SELECT CASE WHEN subjekt_id=p_person_id THEN objekt_id ELSE subjekt_id END
+    SELECT p_person_id id WHERE EXISTS (SELECT 1 FROM public.person WHERE id=p_person_id)
+    UNION SELECT CASE WHEN subjekt_id=p_person_id THEN objekt_id ELSE subjekt_id END
     FROM public.relation WHERE rolle='samme_som' AND subjekt_type='person' AND objekt_type='person'
       AND (subjekt_id=p_person_id OR objekt_id=p_person_id)) q;
   -- En anden sletning kan være committet mens vi ventede.
-  IF NOT EXISTS (SELECT 1 FROM public.person WHERE id=p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
-  PERFORM private.lock_identity_people(v_people);
+  IF NOT private.person_purge_findes(p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
+  IF v_people IS NOT NULL THEN PERFORM private.lock_identity_people(v_people); END IF;
   -- L11
   PERFORM private.lock_family_rows(ARRAY[p_person_id]);
   -- L11b: planens md-mængde + de medier, der låses (NY-E); media FOR UPDATE i id-orden efter personer og familier.
@@ -71492,4 +71490,319 @@ GRANT EXECUTE ON FUNCTION public.red_fortryd_change_set(bigint,boolean),public.r
 
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
+
+
+CREATE OR REPLACE FUNCTION private.person_purge_preview_fra_plan(p_person_id bigint,p_plan jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public, private AS $purge_preview$
+DECLARE v_navn text; v_plan jsonb := p_plan; v_result jsonb;
+BEGIN
+  SELECT visning_navn INTO v_navn FROM public.person WHERE id=p_person_id;
+  IF NOT FOUND AND NOT private.person_purge_findes(p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
+  WITH
+  plan AS MATERIALIZED (SELECT * FROM jsonb_to_recordset(v_plan)
+    q(sted text,tabel text,pk jsonb,handling text,grund text,fase text,ekstra jsonb)),
+  slettes AS MATERIALIZED (SELECT tabel,pk FROM plan WHERE handling='slet'),
+  fam AS MATERIALIZED (SELECT DISTINCT family_id AS id FROM public.family_member WHERE person_id=p_person_id),
+  fam_del AS MATERIALIZED (SELECT (pk->>'id')::bigint AS id FROM slettes WHERE tabel='family'),
+  fam_keep AS MATERIALIZED (SELECT id FROM fam EXCEPT SELECT id FROM fam_del),
+  x AS MATERIALIZED (SELECT (pk->>'source_persona_id')::uuid AS id FROM slettes WHERE tabel='private.source_persona_identity'),
+  xy AS MATERIALIZED (SELECT id FROM x UNION SELECT source_persona_id FROM private.source_persona_identity_event
+    WHERE canonical_person_id=p_person_id),
+  candidates AS MATERIALIZED (SELECT id,run_id FROM private.source_persona_identity_candidate WHERE candidate_person_id=p_person_id),
+  -- §4.3: population, mapping, expected, exclusions og forældrekort er selvstændige indgange.
+  affected_control AS MATERIALIZED (
+    SELECT s.control_run_id AS id FROM private.identity_control_sample s WHERE s.source_persona_id IN (SELECT id FROM xy)
+      OR s.expected IN (SELECT id::text FROM candidates)
+      OR EXISTS (SELECT 1 FROM jsonb_each_text(s.mapping) m WHERE m.value IN (SELECT id::text FROM candidates))
+    UNION SELECT control_run_id FROM private.identity_control_exclusion WHERE source_persona_id IN (SELECT id FROM x)
+    UNION SELECT control_run_id FROM private.identity_control_parent_card
+      WHERE counterpart_person_id=p_person_id OR p_person_id=ANY(partner_ids) OR family_id IN (SELECT id FROM fam)
+    UNION SELECT r.id FROM private.identity_control_run r WHERE r.candidate_run_id IN (SELECT run_id FROM candidates)),
+  control AS MATERIALIZED (
+    SELECT r.id,r.source_id,r.candidate_run_id,
+      (SELECT e.status FROM private.identity_control_event e WHERE e.control_run_id=r.id ORDER BY e.seq DESC LIMIT 1) AS status,
+      r.candidate_run_id=(SELECT cr.id FROM private.source_persona_identity_candidate_run cr
+        WHERE cr.source_id=r.source_id ORDER BY cr.run_seq DESC LIMIT 1) AS gaeldende
+    FROM private.identity_control_run r WHERE r.id IN (SELECT id FROM affected_control)),
+  sources AS MATERIALIZED (
+    SELECT source_id AS id FROM public.person_external_id WHERE person_id=p_person_id
+    UNION SELECT source_id FROM private.source_persona WHERE id IN (SELECT id FROM xy)
+    UNION SELECT r.source_id FROM private.source_persona_identity_candidate_run r WHERE r.id IN (SELECT run_id FROM candidates)
+    UNION SELECT source_id FROM control),
+  c_removed AS MATERIALIZED (
+    SELECT e.id,e.batch_id,e.payload->>'persona_batch_id' AS persona_batch_id
+    FROM private.reimport_event e JOIN slettes d ON d.tabel='private.reimport_event' AND d.pk=jsonb_build_object('id',e.id)
+    JOIN private.reimport_batch b ON b.id=e.batch_id AND b.status IN ('finalized','activated')
+    WHERE e.operation='publication_identity'),
+  blockers AS (
+    SELECT jsonb_build_object('art',CASE WHEN sted IN ('S20','NY-A') THEN 'anden_paastand'
+      WHEN sted IN ('S39b','S39f','S49d') THEN 'anden_promotion'
+      WHEN sted='L1b-disposition' THEN 'import_disposition'
+      WHEN sted='L1b-udskudt' THEN 'import_udskudt' ELSE 'link_i_tekst' END,
+      'sted',sted,'tabel',tabel,'pk',pk) AS j FROM plan WHERE handling='blokér'
+    UNION ALL SELECT jsonb_build_object('art','aaben_koersel','pk',jsonb_build_object('id',id),
+      'tabel','private.identity_control_run') FROM control WHERE status IS NULL OR status='sealed'
+    UNION ALL SELECT jsonb_build_object('art','aaben_batch','tabel','private.reimport_batch','pk',jsonb_build_object('id',b.id))
+      FROM private.reimport_batch b WHERE b.source_id IN (SELECT id FROM sources) AND
+        (b.status='open' OR (b.status='finalized' AND EXISTS (SELECT 1 FROM private.reimport_event e
+          WHERE e.batch_id=b.id AND e.operation='person_create' AND e.canonical_person_id=p_person_id)))
+    UNION ALL SELECT jsonb_build_object('art','aaben_batch','tabel','private.reimport_batch','pk',jsonb_build_object('id',c.id))
+      FROM private.reimport_batch c JOIN private.reimport_authorization a ON a.id=c.authorization_id AND a.operation='name_completion'
+      JOIN private.reimport_batch b ON to_jsonb(b.id)=a.authorized_elements->'source_batch_id'
+      WHERE c.source_id IN (SELECT id FROM sources) AND c.status='finalized' AND b.status='finalized'
+        AND EXISTS (SELECT 1 FROM private.reimport_event e WHERE e.batch_id=b.id AND e.operation='person_create'
+          AND e.canonical_person_id=p_person_id)
+    UNION ALL SELECT jsonb_build_object('art','aaben_batch','tabel','private.reimport_authorization','pk',jsonb_build_object('id',id))
+      FROM private.reimport_authorization WHERE source_id IN (SELECT id FROM sources) AND status='issued' AND expires_at>now()
+    UNION ALL SELECT jsonb_build_object('art','aaben_batch','tabel','private.reimport_case_batch','pk',jsonb_build_object('id',id))
+      FROM private.reimport_case_batch WHERE source_id IN (SELECT id FROM sources) AND status='open'
+    UNION ALL SELECT jsonb_build_object('art','aaben_batch','tabel','private.reimport_case_authorization','pk',jsonb_build_object('id',id))
+      FROM private.reimport_case_authorization WHERE source_id IN (SELECT id FROM sources) AND status='issued'
+    -- Kun tab af den SIDSTE gyldige C-hændelse for B genlukker køen; en C i en anden batch tæller også.
+    UNION ALL SELECT DISTINCT jsonb_build_object('art','aaben_batch','tabel','private.reimport_batch',
+        'pk',jsonb_build_object('id',r.persona_batch_id)) FROM c_removed r
+      WHERE r.persona_batch_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM private.reimport_event e JOIN private.reimport_batch b ON b.id=e.batch_id
+        WHERE e.operation='publication_identity' AND e.payload->>'persona_batch_id'=r.persona_batch_id
+          AND b.status IN ('finalized','activated') AND b.source_id IN (SELECT id FROM sources)
+          AND e.id NOT IN (SELECT id FROM c_removed))
+    UNION ALL SELECT jsonb_build_object('art','afventer_kontrol','tabel','private.source_persona','pk',jsonb_build_object('id',id))
+      FROM xy WHERE private.persona_awaiting_control(id)
+    UNION ALL SELECT jsonb_build_object('art','samme_som_knudepunkt','antal',count(DISTINCT
+      CASE WHEN r.subjekt_id=p_person_id THEN r.objekt_id ELSE r.subjekt_id END))
+      FROM public.relation r WHERE r.rolle='samme_som' AND r.subjekt_type='person' AND r.objekt_type='person'
+        AND (r.subjekt_id=p_person_id OR r.objekt_id=p_person_id)
+      HAVING count(DISTINCT CASE WHEN r.subjekt_id=p_person_id THEN r.objekt_id ELSE r.subjekt_id END)>=2),
+  affected_records AS MATERIALIZED (
+    SELECT DISTINCT rp.source_record_id AS id FROM private.source_persona_placement_current pp
+      JOIN private.source_record_placement_current rp ON rp.id=pp.record_placement_id
+      WHERE pp.source_persona_id IN (SELECT id FROM x) AND pp.decision_status='accepted'
+        AND pp.placement_role IN ('principal_member','co_principal') AND rp.decision_status='accepted'),
+  stale_narratives AS MATERIALIZED (
+    SELECT DISTINCT np.narrative_id AS id FROM private.narrative_record_publication np
+      WHERE np.source_record_id IN (SELECT id FROM affected_records) AND np.status IN ('draft','published')
+        AND np.narrative_id NOT IN (SELECT (pk->>'id')::bigint FROM slettes WHERE tabel='narrative')
+    UNION SELECT h.narrative_id FROM public.haendelse h JOIN slettes d ON d.tabel='haendelse' AND d.pk=jsonb_build_object('id',h.id)
+      WHERE h.narrative_id NOT IN (SELECT (pk->>'id')::bigint FROM slettes WHERE tabel='narrative')
+        AND NOT EXISTS (SELECT 1 FROM public.haendelse kept WHERE kept.narrative_id=h.narrative_id AND kept.id NOT IN
+          (SELECT (pk->>'id')::bigint FROM slettes WHERE tabel='haendelse'))),
+  stale_bindings AS MATERIALIZED (
+    SELECT p.id FROM private.interpretation_promotion p WHERE p.target_type='family' AND p.target_id IN (SELECT id FROM fam)
+      AND p.id NOT IN (SELECT (pk->>'id')::uuid FROM slettes WHERE tabel='private.interpretation_promotion')),
+  warnings AS (
+    SELECT jsonb_build_object('art','fortrydelse_mistes','batch_id',batch_id,'vej',vej,'niveau',niveau) AS j
+      FROM private.person_purge_fortrydelse(p_person_id,v_plan) WHERE niveau IS NOT NULL
+    UNION ALL SELECT jsonb_build_object('art','kontrolkoersel_failer','control_run_id',id,'niveau','advarsel')
+      FROM control WHERE status='passed' AND gaeldende
+    UNION ALL SELECT jsonb_build_object('art','forældede_bindinger','niveau','advarsel',
+      'narrativer',(SELECT count(*) FROM stale_narratives),'bindinger',(SELECT count(*) FROM stale_bindings))
+      WHERE EXISTS (SELECT 1 FROM stale_narratives) OR EXISTS (SELECT 1 FROM stale_bindings)),
+  -- Codex-fund B (runde 4): familieejerskab for de bevarede Fam_ind-familier (fi), afledt TRANSITIVT: familie → fakta
+  -- → relationer (familie- eller fakta-ende) → noter, forslag og evidens; narrativ → hændelser; story → kilder. Kilderne
+  -- er de levende rækker og de historik-events, der SLETTES (slettes-id'erne): alt familieindhold i historikken, der
+  -- fjernes, ligger dér, så ingen fuld scanning af change_event (preview-loftet er 8 s). Samme mapping giver
+  -- kategorierne og historiktællingen. Bruges kun til visning; sletningen afgøres af planen.
+  fi AS MATERIALIZED (SELECT id FROM private.person_purge_familieindhold(p_person_id) EXCEPT SELECT id FROM fam_del),
+  -- Koblinger (fact_stedform) er nøglet på {fact_id}; rid er da faktummets id, så de tælles under faktummets familie.
+  ev AS MATERIALIZED (SELECT e.id,e.change_set_id,e.tabel,e.op,
+      CASE e.tabel WHEN 'fact_stedform' THEN e.row_pk->>'fact_id' ELSE e.row_pk->>'id' END AS rid,v.j FROM public.change_event e
+    CROSS JOIN LATERAL (VALUES(e.foer),(e.efter)) v(j)
+    WHERE EXISTS (SELECT 1 FROM fi) AND v.j IS NOT NULL
+      AND e.id IN (SELECT (pk->>'id')::bigint FROM slettes WHERE tabel='change_event')),
+  ofa AS MATERIALIZED (
+    SELECT f.subjekt_id AS k,f.id::text AS id FROM public.fact f WHERE f.subjekt_type='family' AND f.subjekt_id IN (SELECT id FROM fi)
+    UNION SELECT (j->>'subjekt_id')::bigint,rid FROM ev
+      WHERE tabel='fact' AND j->>'subjekt_type'='family' AND j->>'subjekt_id' IN (SELECT id::text FROM fi)),
+  orl AS MATERIALIZED (
+    SELECT r.subjekt_id AS k,r.id::text AS id FROM public.relation r WHERE r.subjekt_type='family' AND r.subjekt_id IN (SELECT id FROM fi)
+    UNION SELECT r.objekt_id,r.id::text FROM public.relation r WHERE r.objekt_type='family' AND r.objekt_id IN (SELECT id FROM fi)
+    UNION SELECT o.k,r.id::text FROM public.relation r JOIN ofa o ON r.subjekt_type='fact' AND r.subjekt_id::text=o.id
+    UNION SELECT o.k,r.id::text FROM public.relation r JOIN ofa o ON r.objekt_type='fact' AND r.objekt_id::text=o.id
+    UNION SELECT (j->>'subjekt_id')::bigint,rid FROM ev
+      WHERE tabel='relation' AND j->>'subjekt_type'='family' AND j->>'subjekt_id' IN (SELECT id::text FROM fi)
+    UNION SELECT (j->>'objekt_id')::bigint,rid FROM ev
+      WHERE tabel='relation' AND j->>'objekt_type'='family' AND j->>'objekt_id' IN (SELECT id::text FROM fi)
+    UNION SELECT o.k,ev.rid FROM ev JOIN ofa o ON ev.tabel='relation'
+      AND ((ev.j->>'subjekt_type'='fact' AND ev.j->>'subjekt_id'=o.id) OR (ev.j->>'objekt_type'='fact' AND ev.j->>'objekt_id'=o.id))),
+  onr AS MATERIALIZED (
+    SELECT n.subjekt_id AS k,n.id::text AS id FROM public.narrative n WHERE n.subjekt_type='family' AND n.subjekt_id IN (SELECT id FROM fi)
+    UNION SELECT (j->>'subjekt_id')::bigint,rid FROM ev
+      WHERE tabel='narrative' AND j->>'subjekt_type'='family' AND j->>'subjekt_id' IN (SELECT id::text FROM fi)),
+  ost AS MATERIALIZED (
+    SELECT t.subjekt_id AS k,t.id::text AS id FROM public.story t WHERE t.subjekt_type='family' AND t.subjekt_id IN (SELECT id FROM fi)
+    UNION SELECT (j->>'subjekt_id')::bigint,rid FROM ev
+      WHERE tabel='story' AND j->>'subjekt_type'='family' AND j->>'subjekt_id' IN (SELECT id::text FROM fi)),
+  -- Mål (fakta/relationer) for evidens og noter: (k, 'fact'|'relation', id).
+  omaal AS MATERIALIZED (SELECT k,'fact'::text AS typ,id FROM ofa UNION ALL SELECT k,'relation',id FROM orl),
+  oas AS MATERIALIZED (
+    SELECT o.k,a.id::text AS id FROM public.assertion a JOIN omaal o ON a.target_type=o.typ AND a.target_id::text=o.id
+    UNION SELECT o.k,ev.rid FROM ev JOIN omaal o ON ev.tabel='assertion' AND ev.j->>'target_type'=o.typ AND ev.j->>'target_id'=o.id),
+  ocn AS MATERIALIZED (
+    SELECT o.k,c.id::text AS id FROM public.conclusion c JOIN omaal o ON c.target_type=o.typ AND c.target_id::text=o.id
+    UNION SELECT o.k,ev.rid FROM ev JOIN omaal o ON ev.tabel='conclusion' AND ev.j->>'target_type'=o.typ AND ev.j->>'target_id'=o.id),
+  oci AS MATERIALIZED (
+    SELECT o.k,c.id::text AS id FROM public.citation c JOIN oas o ON c.assertion_id::text=o.id
+    UNION SELECT o.k,ev.rid FROM ev JOIN oas o ON ev.tabel='citation' AND ev.j->>'assertion_id'=o.id),
+  ono AS MATERIALIZED (
+    SELECT o.target_id AS k,o.id::text AS id FROM public.note o WHERE o.target_type='family' AND o.target_id IN (SELECT id FROM fi)
+    UNION SELECT m.k,o.id::text FROM public.note o JOIN omaal m ON o.target_type=m.typ AND o.target_id::text=m.id
+    UNION SELECT (j->>'target_id')::bigint,rid FROM ev
+      WHERE tabel='note' AND j->>'target_type'='family' AND j->>'target_id' IN (SELECT id::text FROM fi)
+    UNION SELECT m.k,ev.rid FROM ev JOIN omaal m ON ev.tabel='note' AND ev.j->>'target_type'=m.typ AND ev.j->>'target_id'=m.id),
+  -- Hændelser: levende under familien eller dens narrativ; historiske med samme beviser som historiklukningen (feed-dom
+  -- åbnet for netop hændelsen med familien som subjekt, eller kaskadesletning af familiens narrativ).
+  oha AS MATERIALIZED (
+    SELECT h.subjekt_id AS k,h.id::text AS id FROM public.haendelse h WHERE h.subjekt_type='family' AND h.subjekt_id IN (SELECT id FROM fi)
+    UNION SELECT o.k,h.id::text FROM public.haendelse h JOIN onr o ON h.narrative_id::text=o.id
+    UNION SELECT cs.subjekt_id,ev.rid FROM ev JOIN public.change_set cs ON cs.id=ev.change_set_id
+      WHERE ev.tabel='haendelse' AND cs.operation='red_set_haendelse_status' AND cs.subjekt_type='family'
+        AND cs.subjekt_id IN (SELECT id FROM fi) AND cs.summary LIKE '% på hændelse '||ev.rid
+    UNION SELECT o.k,ev.rid FROM ev JOIN ev x ON x.change_set_id=ev.change_set_id AND x.tabel='narrative' AND x.op='DELETE'
+      JOIN onr o ON o.id=x.rid WHERE ev.tabel='haendelse' AND ev.op='DELETE'),
+  osk AS MATERIALIZED (
+    SELECT o.k,t.id::text AS id FROM public.story_kilde t JOIN ost o ON t.story_id::text=o.id
+    UNION SELECT o.k,ev.rid FROM ev JOIN ost o ON ev.tabel='story_kilde' AND ev.j->>'story_id'=o.id),
+  osg AS MATERIALIZED (
+    SELECT g.subjekt_id AS k,g.id::text AS id FROM public.suggestion g WHERE g.subjekt_type='family' AND g.subjekt_id IN (SELECT id FROM fi)
+    UNION SELECT m.k,g.id::text FROM public.suggestion g JOIN omaal m ON g.subjekt_type=m.typ AND g.subjekt_id::text=m.id),
+  ofp AS MATERIALIZED (
+    SELECT o.k,ev.rid AS id FROM ev JOIN ost o ON ev.tabel='feed_pin' AND ev.j->>'kort_noegle'='story:'||o.id
+    UNION SELECT o.k,ev.rid FROM ev JOIN oha o ON ev.tabel='feed_pin'
+      AND ev.j->>'kort_noegle' IN ('arkiv:'||o.id,'paadennedag:h:'||o.id)),
+  own AS MATERIALIZED (
+    SELECT k,'fact'::text AS tabel,id FROM ofa UNION SELECT k,'fact_stedform',id FROM ofa
+    UNION SELECT k,'relation',id FROM orl UNION SELECT k,'narrative',id FROM onr
+    UNION SELECT k,'story',id FROM ost UNION SELECT k,'assertion',id FROM oas UNION SELECT k,'conclusion',id FROM ocn
+    UNION SELECT k,'citation',id FROM oci UNION SELECT k,'note',id FROM ono UNION SELECT k,'haendelse',id FROM oha
+    UNION SELECT k,'story_kilde',id FROM osk UNION SELECT k,'suggestion',id FROM osg UNION SELECT k,'feed_pin',id FROM ofp),
+  fi_slettes AS MATERIALIZED (SELECT o.k,d.tabel,(d.pk->>'id')::bigint AS id FROM slettes d JOIN own o
+    ON o.tabel=d.tabel AND o.id=d.pk->>'id' WHERE d.tabel IN ('fact','note','narrative','haendelse','story','relation','suggestion')),
+  fi_historik AS MATERIALIZED (SELECT o.k,count(DISTINCT ev.id) AS n FROM ev JOIN own o ON o.tabel=ev.tabel AND o.id=ev.rid GROUP BY o.k),
+  steder AS (SELECT sted,jsonb_agg(jsonb_build_object('tabel',tabel,'pk',pk,'handling',handling,'grund',grund,'fase',fase,'ekstra',ekstra)
+      ORDER BY tabel COLLATE "C",pk::text COLLATE "C") AS j FROM plan GROUP BY sted),
+  storage AS (SELECT DISTINCT ekstra->>'bucket' AS bucket,ekstra->>'storage_path' AS sti
+    FROM plan WHERE handling='slet' AND tabel IN ('media','media_variant') AND ekstra->>'storage_path' IS NOT NULL)
+  SELECT jsonb_build_object(
+    'person_id',p_person_id,'navn',v_navn,
+    'steder',coalesce((SELECT jsonb_object_agg(sted,j) FROM steder),'{}'::jsonb),
+    'historik',jsonb_build_object('events',(SELECT count(*) FROM slettes WHERE tabel='change_event'),
+      'saet',(SELECT count(*) FROM slettes WHERE tabel='change_set')),
+    'familier_slettes',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fam_del),'[]'::jsonb),
+    'familier_bevares',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fam_keep),'[]'::jsonb),
+    -- Review 37 P1+P2: kun vielser, der faktisk bliver stående. Bevarede familiers indhold, der slettes (Fam_ind),
+    -- pr. familie; de låste medier står for sig.
+    'vielser_staar',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM public.fact
+      WHERE subjekt_type='family' AND subjekt_id IN (SELECT id FROM fam_keep) AND faktatype='vielse'
+        AND jsonb_build_object('id',id) NOT IN (SELECT pk FROM slettes WHERE tabel='fact')),'[]'::jsonb),
+    -- Codex-fund B: berørte familier udledes af hele Fam_ind-sletteplanen, alle kategorier inkl. historik, via den
+    -- transitive ejerskabsmapping ovenfor (own), så en familie med fx kun en story, en relation eller kun historik vises.
+    'familieindhold_slettes',coalesce((SELECT jsonb_agg(x.j ORDER BY x.k) FROM (
+      SELECT k.id AS k,jsonb_build_object('family_id',k.id,
+        'fakta',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fi_slettes WHERE k=k.id AND tabel='fact'),'[]'::jsonb),
+        'noter',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fi_slettes WHERE k=k.id AND tabel='note'),'[]'::jsonb),
+        'narrativer',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fi_slettes WHERE k=k.id AND tabel='narrative'),'[]'::jsonb),
+        'haendelser',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fi_slettes WHERE k=k.id AND tabel='haendelse'),'[]'::jsonb),
+        'stories',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fi_slettes WHERE k=k.id AND tabel='story'),'[]'::jsonb),
+        'relationer',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fi_slettes WHERE k=k.id AND tabel='relation'),'[]'::jsonb),
+        'forslag',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM fi_slettes WHERE k=k.id AND tabel='suggestion'),'[]'::jsonb),
+        -- Antal slettede historik-events om familiens indhold (medlemskaber er ikke indhold og tælles ikke).
+        'historik',coalesce((SELECT n FROM fi_historik WHERE k=k.id),0)) AS j
+      FROM fi k WHERE EXISTS (SELECT 1 FROM fi_slettes WHERE k=k.id) OR EXISTS (SELECT 1 FROM fi_historik WHERE k=k.id)) x),
+      '[]'::jsonb),
+    'medier_skjules',coalesce((SELECT jsonb_agg((pk->>'id')::bigint ORDER BY (pk->>'id')::bigint) FROM plan
+      WHERE tabel='media' AND handling='skjul'),'[]'::jsonb),
+    'samme_som_komponent',coalesce((SELECT jsonb_agg(pid ORDER BY pid) FROM public._samme_som_gruppe(p_person_id)),'[]'::jsonb),
+    'forældes',jsonb_build_object('narrativer',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM stale_narratives),'[]'::jsonb),
+      'bindinger',coalesce((SELECT jsonb_agg(id ORDER BY id) FROM stale_bindings),'[]'::jsonb)),
+    'storage',coalesce((SELECT jsonb_agg(jsonb_build_object('bucket',bucket,'sti',sti)
+      ORDER BY bucket COLLATE "C",sti COLLATE "C") FROM storage),'[]'::jsonb),
+    'blokeringer',coalesce((SELECT jsonb_agg(j ORDER BY j::text COLLATE "C") FROM (SELECT DISTINCT j FROM blockers) b),'[]'::jsonb),
+    'advarsler',coalesce((SELECT jsonb_agg(j ORDER BY j::text COLLATE "C") FROM warnings),'[]'::jsonb),
+    'til_kontrol',coalesce((SELECT jsonb_agg(to_jsonb(k) ORDER BY k.sted COLLATE "C",k.tabel COLLATE "C",k.pk::text COLLATE "C")
+      FROM private.person_purge_kontrol(p_person_id,v_plan) k),'[]'::jsonb),
+    'levende_bruger',EXISTS(SELECT 1 FROM public.profiles WHERE reventlow_person_id=p_person_id)) INTO v_result;
+  RETURN v_result||jsonb_build_object('sha256',encode(extensions.digest(convert_to(v_result::text,'UTF8'),'sha256'),'hex'));
+END
+$purge_preview$;
+
+CREATE OR REPLACE FUNCTION public.red_slet_person_helt_preview(p_person_id bigint)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public, private AS $purge_preview$
+DECLARE v_plan jsonb;
+BEGIN
+  IF public.current_rolle() IS DISTINCT FROM 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF NOT private.person_purge_findes(p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
+  SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.tabel COLLATE "C",p.pk::text COLLATE "C"),'[]'::jsonb)
+    INTO v_plan FROM private.person_purge_plan(p_person_id) p;
+  RETURN private.person_purge_preview_fra_plan(p_person_id,v_plan);
+END
+$purge_preview$;
+
+CREATE OR REPLACE FUNCTION private.import_fortryd_entitet(p_type text, p_id bigint, p_dybde integer DEFAULT 4)
+RETURNS bigint[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_res bigint[]:='{}'; f record; v_r record;
+BEGIN
+  IF p_dybde<=0 OR p_id IS NULL THEN RETURN '{}'; END IF;
+  IF lower(p_type)='person' THEN RETURN ARRAY[p_id]; END IF;
+  IF lower(p_type)='family' THEN
+    RETURN coalesce((SELECT array_agg(DISTINCT m.person_id ORDER BY m.person_id) FROM public.family_member m WHERE m.family_id=p_id),'{}');
+  END IF;
+  IF lower(p_type)='fact' THEN
+    SELECT subjekt_type,subjekt_id INTO f FROM public.fact WHERE id=p_id;
+    IF FOUND THEN RETURN private.import_fortryd_entitet(f.subjekt_type,f.subjekt_id,p_dybde-1); END IF;
+    RETURN '{}';
+  END IF;
+  IF lower(p_type)='relation' THEN
+    SELECT subjekt_type,subjekt_id,objekt_type,objekt_id INTO v_r FROM public.relation WHERE id=p_id;
+    IF FOUND THEN
+      RETURN coalesce((SELECT array_agg(DISTINCT x ORDER BY x) FROM unnest(
+        private.import_fortryd_entitet(v_r.subjekt_type,v_r.subjekt_id,p_dybde-1)
+        || private.import_fortryd_entitet(v_r.objekt_type,v_r.objekt_id,p_dybde-1)) x),'{}');
+    END IF;
+  END IF;
+  RETURN v_res;
+END $$;
+
+CREATE OR REPLACE FUNCTION private.import_fortryd_personer(p_tabel text, p_row jsonb)
+RETURNS bigint[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_a record;
+BEGIN
+  RETURN coalesce((SELECT array_agg(DISTINCT x ORDER BY x) FROM unnest(CASE p_tabel
+    WHEN 'person' THEN ARRAY[(p_row->>'id')::bigint]
+    WHEN 'person_external_id' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'family_member' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'person_slaegt_membership' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'person_lineage_membership' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'slaegtsnavn_karantaene' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'private.creation_import_udskudt' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'private.source_persona_identity' THEN ARRAY[(p_row->>'canonical_person_id')::bigint]
+    WHEN 'private.source_persona_identity_event' THEN ARRAY[(p_row->>'canonical_person_id')::bigint]
+    WHEN 'family' THEN private.import_fortryd_entitet('family',(p_row->>'id')::bigint)
+    WHEN 'fact' THEN private.import_fortryd_entitet(p_row->>'subjekt_type',(p_row->>'subjekt_id')::bigint)
+    WHEN 'narrative' THEN private.import_fortryd_entitet(p_row->>'subjekt_type',(p_row->>'subjekt_id')::bigint)
+    WHEN 'assertion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
+    WHEN 'conclusion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
+    WHEN 'relation' THEN private.import_fortryd_entitet(p_row->>'subjekt_type',(p_row->>'subjekt_id')::bigint)
+                         || private.import_fortryd_entitet(p_row->>'objekt_type',(p_row->>'objekt_id')::bigint)
+    WHEN 'citation' THEN coalesce((SELECT private.import_fortryd_entitet(a.target_type,a.target_id)
+                                     FROM public.assertion a WHERE a.id=(p_row->>'assertion_id')::bigint),'{}')
+    WHEN 'private.narrative_record_publication' THEN coalesce((SELECT private.import_fortryd_entitet(n.subjekt_type,n.subjekt_id)
+                                     FROM public.narrative n WHERE n.id=(p_row->>'narrative_id')::bigint),'{}')
+    WHEN 'private.narrative_publication_event' THEN coalesce((SELECT private.import_fortryd_entitet(n.subjekt_type,n.subjekt_id)
+                                     FROM public.narrative n WHERE n.id=(p_row->>'narrative_id')::bigint),'{}')
+    ELSE '{}'::bigint[] END) x WHERE x IS NOT NULL),'{}');
+END $$;
+
+CREATE OR REPLACE FUNCTION private.person_purge_findes(p_person_id bigint)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+BEGIN
+  RETURN EXISTS (SELECT 1 FROM public.person WHERE id=p_person_id)
+      OR EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke f WHERE p_person_id=ANY(f.person_ids))
+      OR EXISTS (SELECT 1 FROM private.reimport_event e WHERE e.canonical_person_id=p_person_id)
+      OR EXISTS (SELECT 1 FROM public.change_event ce WHERE ce.tabel='person' AND ce.row_pk=jsonb_build_object('id',p_person_id));
+END $$;
+
+DROP FUNCTION IF EXISTS private.import_fortryd_person_id(text,jsonb);
+REVOKE ALL ON FUNCTION private.person_purge_findes(bigint),private.import_fortryd_entitet(text,bigint,integer),private.import_fortryd_personer(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 -- END import-fortryd-l1b

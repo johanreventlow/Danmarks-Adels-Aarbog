@@ -17,7 +17,7 @@ CREATE TABLE public.t2f_ctx(navn text PRIMARY KEY,v jsonb NOT NULL);
 INSERT INTO public.t2f_ctx VALUES ('s',:'s'::jsonb);
 -- Fire committede personer uden for importen: to samme_som-par, hvis change_sets redaktøren fortryder under A's overgange.
 INSERT INTO public.person(id,levende,privat,staged) VALUES (-990951,false,false,false),(-990952,false,false,false),
-  (-990953,false,false,false),(-990954,false,false,false);
+  (-990953,false,false,false),(-990954,false,false,false),(-990955,false,false,false);
 SELECT set_config('request.jwt.claim.sub',(SELECT id::text FROM public.profiles WHERE rolle='redaktion' ORDER BY id LIMIT 1),true);
 SELECT public.red_samme_som(-990951,-990952) IS NOT NULL;
 SELECT set_config('app.change_set_id','',true);
@@ -60,6 +60,12 @@ BEGIN
   PERFORM pg_temp.ak_overgang((s->>'import')::uuid,'hide','t2f-h');
 END $a$;
 COMMIT;
+
+-- ===== Runde 3a (B52b, B44b): en redaktør starter FØR A's writer en personsletning af en FREMMED person og en red_decide_relation_interpretations på
+-- importens kilde (kildelåsen, derefter personerne) og holder låsene i to sekunder. A starter først sin fortrydelse, når B holder dem. =====
+\set sig `touch "$T2S_F.klarp"`
+\set vent `i=0; while [ ! -f "$T2S_F.pre3" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; if [ -f "$T2S_F.pre3" ]; then echo ok; else echo timeout; fi`
+SELECT CASE WHEN :'vent'='ok' THEN 'A_OK runde 3a: B holder personsletningens og fortolkningsbeslutningens laase' ELSE (1/0)::text END AS pre3;
 
 -- ===== Runde 3: fortrydelse af hele importen. B's autorisation og preview (to rigtige redaktører samtidig) oprettes først og committes =====
 BEGIN;

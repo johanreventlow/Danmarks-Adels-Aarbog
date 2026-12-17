@@ -42,7 +42,14 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
          'genkoersel_efter_fortryd','fortryd_efter_afbrudt_import','slettetilladelse_efter_finalize_afvist',
          'slettetilladelse_anden_batch_afvist','purge_fjernet_udskudt_blokerer_ikke','purge_forberedt_udskudt_blokerer',
          'purge_disposition_nulstilles','purge_barn_udefra_lukker_vindue','purge_sletter_kopi_bevarer_anden',
-         'place_i_brug_stopper','fact_stedform_cascade_stopper','family_marriage_afviger_efter_aktivering') AS gruppe_kendt,
+         'place_i_brug_stopper','fact_stedform_cascade_stopper','family_marriage_afviger_efter_aktivering',
+         'purge_efter_fortryd_importperson','kopi_personbaerende_har_person','purge_kopi_bevarer_anden_rigtig',
+         'skelet_boerneklausul_slettet','feed_pin_stopper_fortryd','b53_bookmark_suggestion_haendelse_stopper',
+         'laaseorden_fortryd_struktur_og_p8') AS gruppe_kendt,
+       :'gruppe'='purge_efter_fortryd_importperson' AS g_x_purge, :'gruppe'='kopi_personbaerende_har_person' AS g_x_kopi,
+       :'gruppe'='purge_kopi_bevarer_anden_rigtig' AS g_x_anden, :'gruppe'='skelet_boerneklausul_slettet' AS g_x_boerne,
+       :'gruppe'='feed_pin_stopper_fortryd' AS g_x_pin, :'gruppe'='b53_bookmark_suggestion_haendelse_stopper' AS g_x_b53,
+       :'gruppe'='laaseorden_fortryd_struktur_og_p8' AS g_x_laas,
        :'gruppe'='fortryd_sletter_nettosaettet' AS g_f_net, :'gruppe'='skelet_bliver' AS g_f_skelet,
        :'gruppe'='fuld_kopi_foer_sletning' AS g_f_kopi, :'gruppe'='ingen_tombstone' AS g_f_tomb,
        :'gruppe'='fremmed_rettelse_stopper_fortryd' AS g_f_rettelse, :'gruppe'='fremmed_note_polymorf_stopper' AS g_f_note,
@@ -1846,13 +1853,13 @@ BEGIN
   SELECT count(*) INTO v_acc FROM private.interpretation WHERE decision_evidence->>'rule'='familie-accept-v1';
   PERFORM pg_temp.ft_tjek('skelet_scenariet_har_familie_accept',v_acc>=1);
   v_foer:=jsonb_build_object('source_record',(SELECT count(*) FROM private.source_record),'persona',(SELECT count(*) FROM private.source_persona),
-    'interp_andre',(SELECT count(*) FROM private.interpretation WHERE decision_evidence->>'rule' IS DISTINCT FROM 'familie-accept-v1'),
+    'interp_andre',(SELECT count(*) FROM private.interpretation WHERE coalesce(decision_evidence->>'rule','') NOT IN ('familie-accept-v1','boerneklausul-v1')),
     'godkendelse',(SELECT count(*) FROM private.creation_import_godkendelse),'disposition',(SELECT count(*) FROM private.creation_import_disposition),
     'slaegt',(SELECT count(*) FROM public.slaegt),'lineage',(SELECT count(*) FROM public.lineage),'event',(SELECT count(*) FROM private.reimport_event),
     'change_set',(SELECT count(*) FROM public.change_set),'change_event',(SELECT count(*) FROM public.change_event));
   PERFORM pg_temp.fo_fortryd(v_imp,'fo-skelet');
   v_efter:=jsonb_build_object('source_record',(SELECT count(*) FROM private.source_record),'persona',(SELECT count(*) FROM private.source_persona),
-    'interp_andre',(SELECT count(*) FROM private.interpretation WHERE decision_evidence->>'rule' IS DISTINCT FROM 'familie-accept-v1'),
+    'interp_andre',(SELECT count(*) FROM private.interpretation WHERE coalesce(decision_evidence->>'rule','') NOT IN ('familie-accept-v1','boerneklausul-v1')),
     'godkendelse',(SELECT count(*) FROM private.creation_import_godkendelse),'disposition',(SELECT count(*) FROM private.creation_import_disposition),
     'slaegt',(SELECT count(*) FROM public.slaegt),'lineage',(SELECT count(*) FROM public.lineage),'event',(SELECT count(*) FROM private.reimport_event)-1,
     'change_set',(SELECT count(*) FROM public.change_set)-1,'change_event',(SELECT count(*) FROM public.change_event));
@@ -1886,7 +1893,7 @@ BEGIN
   SELECT sum(value::int) INTO v_antal FROM jsonb_each_text(v_pv->'saet');
   PERFORM pg_temp.ft_tjek('kopi_en_kopi_pr_raekke_i_saettet',(SELECT count(*) FROM private.creation_import_fortrydelse_raekke WHERE fortrydelse_id=v_f.id)=v_antal);
   PERFORM pg_temp.ft_tjek('kopi_person_id_afledt',(SELECT count(*) FROM private.creation_import_fortrydelse_raekke WHERE fortrydelse_id=v_f.id AND tabel='person'
-    AND person_id=(pk->>'id')::bigint)=5);
+    AND person_ids=ARRAY[(pk->>'id')::bigint])=5);
   PERFORM pg_temp.ft_tjek('kopi_tabeller_er_audit_uden_klientadgang',
     (SELECT count(*) FROM private.creation_import_tabelklasse() WHERE tabel IN ('private.creation_import_fortrydelse','private.creation_import_fortrydelse_raekke') AND klasse='audit')=2
     AND NOT has_table_privilege('authenticated','private.creation_import_fortrydelse','SELECT')
@@ -2343,14 +2350,14 @@ BEGIN
   PERFORM pg_temp.fo_fortryd(v_imp,'fo-pk');
   SELECT id INTO v_f FROM private.creation_import_fortrydelse WHERE import_id=v_imp;
   INSERT INTO public.person(staged,levende,privat) VALUES (false,false,false) RETURNING id INTO v_anden;
-  INSERT INTO private.creation_import_fortrydelse_raekke(fortrydelse_id,tabel,pk,person_id,raekke)
-  VALUES (v_f,'person',jsonb_build_object('id',v_anden),v_anden,jsonb_build_object('id',v_anden));
-  PERFORM pg_temp.ft_tjek('purge_kopi_foer',(SELECT count(*) FROM private.creation_import_fortrydelse_raekke WHERE person_id=v_a)>=1);
+  INSERT INTO private.creation_import_fortrydelse_raekke(fortrydelse_id,tabel,pk,person_ids,raekke)
+  VALUES (v_f,'person',jsonb_build_object('id',v_anden),ARRAY[v_anden],jsonb_build_object('id',v_anden));
+  PERFORM pg_temp.ft_tjek('purge_kopi_foer',(SELECT count(*) FROM private.creation_import_fortrydelse_raekke WHERE v_a=ANY(person_ids))>=1);
   v_pv:=public.red_slet_person_helt_preview(v_a);
   PERFORM pg_temp.ft_tjek('purge_kopi_ikke_blokeret',jsonb_array_length(v_pv->'blokeringer')=0);
   PERFORM public.red_slet_person_helt(v_a,v_pv->>'sha256');
-  PERFORM pg_temp.ft_tjek('purge_sletter_kopi_bevarer_anden',(SELECT count(*) FROM private.creation_import_fortrydelse_raekke WHERE person_id=v_a)=0
-    AND (SELECT count(*) FROM private.creation_import_fortrydelse_raekke WHERE person_id=v_anden)=1);
+  PERFORM pg_temp.ft_tjek('purge_sletter_kopi_bevarer_anden',(SELECT count(*) FROM private.creation_import_fortrydelse_raekke WHERE v_a=ANY(person_ids))=0
+    AND (SELECT count(*) FROM private.creation_import_fortrydelse_raekke WHERE v_anden=ANY(person_ids))=1);
 END $test$;
 ROLLBACK;
 \endif
@@ -2414,6 +2421,166 @@ BEGIN
   PERFORM pg_temp.ft_tjek('marriage_writer_kraever_forberedt',
     position('FAMILY_MARRIAGE_AFVIGER' in pg_get_functiondef('public.red_apply_reimport_family_marriage(uuid,text,jsonb)'::regprocedure))>0
     AND position($q$status='forberedt'$q$ in pg_get_functiondef('public.red_apply_reimport_family_marriage(uuid,text,jsonb)'::regprocedure))>0);
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== Fix round 1 (16b-review): C1 B63 purge efter fortryd, I2 B50a, I3 B53a, I4 B52b, I5 B44b, minors =====
+
+-- purge_efter_fortryd_importperson (C1a, B63): en person, fortrydelsen slettede, kan slettes helt (kopier og historik).
+\if :g_x_purge
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_p bigint; v_pv jsonb;
+BEGIN
+  s:=pg_temp.ak_alt(90); v_imp:=(s->>'import')::uuid; v_p:=(s->'personer'->>'fk-a')::bigint;
+  PERFORM pg_temp.fo_fortryd(v_imp,'x-p');
+  PERFORM pg_temp.ft_tjek('xp_personen_er_vaek',NOT EXISTS (SELECT 1 FROM public.person WHERE id=v_p));
+  PERFORM pg_temp.ft_tjek('xp_spor_findes_foer',EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke WHERE v_p=ANY(person_ids)));
+  v_pv:=public.red_slet_person_helt_preview(v_p);
+  PERFORM pg_temp.ft_tjek('xp_preview_uden_blokering',jsonb_array_length(v_pv->'blokeringer')=0);
+  PERFORM public.red_slet_person_helt(v_p,v_pv->>'sha256');
+  PERFORM pg_temp.ft_tjek('xp_ingen_kopi_efter',NOT EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke WHERE v_p=ANY(person_ids)));
+  PERFORM pg_temp.ft_tjek('xp_ingen_persontilstand_i_historikken_efter',NOT EXISTS (SELECT 1 FROM public.change_event ce
+    WHERE ce.tabel='person' AND ce.row_pk=jsonb_build_object('id',v_p)));
+  -- Et id uden person og uden spor afvises stadig.
+  PERFORM pg_temp.ft_tjek('xp_ukendt_id_afvist',pg_temp.ft_slet(format('SELECT public.red_slet_person_helt_preview(%s)',-777000001)) LIKE '%PURGE_FINDES_IKKE%');
+END $test$;
+ROLLBACK;
+\endif
+
+-- kopi_personbaerende_har_person (C1b): hver kopi af en personbærende række har mindst ét person-id.
+\if :g_x_kopi
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_t text; v_n bigint;
+BEGIN
+  s:=pg_temp.ak_alt(91); v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.fo_fortryd(v_imp,'x-k');
+  FOREACH v_t IN ARRAY ARRAY['person','fact','assertion','conclusion','citation','relation','narrative','family_member','family'] LOOP
+    SELECT count(*) INTO v_n FROM private.creation_import_fortrydelse_raekke r WHERE r.tabel=v_t AND cardinality(r.person_ids)=0;
+    PERFORM pg_temp.ft_tjek('xk_alle_'||v_t||'_har_person',v_n=0);
+  END LOOP;
+  PERFORM pg_temp.ft_tjek('xk_assertion_og_conclusion_kopieret',
+    EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke WHERE tabel='assertion')
+    AND EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke WHERE tabel='conclusion'));
+  PERFORM pg_temp.ft_tjek('xk_familie_har_alle_medlemmer',EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke r
+    WHERE r.tabel='family' AND cardinality(r.person_ids)>=2));
+END $test$;
+ROLLBACK;
+\endif
+
+-- purge_kopi_bevarer_anden_rigtig: to rigtige fortrydelser; sletning af en person fra den ene rører ikke den andens kopier.
+\if :g_x_anden
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s1 jsonb; s2 jsonb; v_p1 bigint; v_p2 bigint; v_pv jsonb; v_foer bigint;
+BEGIN
+  s1:=pg_temp.ak_alt(92); v_p1:=(s1->'personer'->>'fk-a')::bigint;
+  PERFORM pg_temp.fo_fortryd((s1->>'import')::uuid,'x-a1');
+  s2:=pg_temp.ak_alt(93); v_p2:=(s2->'personer'->>'fk-a')::bigint;
+  PERFORM pg_temp.fo_fortryd((s2->>'import')::uuid,'x-a2');
+  SELECT count(*) INTO v_foer FROM private.creation_import_fortrydelse_raekke WHERE v_p2=ANY(person_ids);
+  PERFORM pg_temp.ft_tjek('xa_begge_fortrydelser_har_kopier',v_foer>0 AND EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke WHERE v_p1=ANY(person_ids)));
+  v_pv:=public.red_slet_person_helt_preview(v_p1);
+  PERFORM public.red_slet_person_helt(v_p1,v_pv->>'sha256');
+  PERFORM pg_temp.ft_tjek('xa_den_ene_er_slettet',NOT EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke WHERE v_p1=ANY(person_ids)));
+  PERFORM pg_temp.ft_tjek('xa_den_anden_bevaret',(SELECT count(*) FROM private.creation_import_fortrydelse_raekke WHERE v_p2=ANY(person_ids))=v_foer);
+END $test$;
+ROLLBACK;
+\endif
+
+-- skelet_boerneklausul_slettet (I2, B50a): ingen accepteret fortolkning med en slettet familie bliver stående.
+\if :g_x_boerne
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_fam bigint;
+BEGIN
+  s:=pg_temp.ak_alt(94); v_imp:=(s->>'import')::uuid; v_fam:=(s->>'familie')::bigint;
+  PERFORM pg_temp.ft_tjek('xb_boerneklausul_findes_foer',EXISTS (SELECT 1 FROM private.interpretation i
+    WHERE i.decision_evidence->>'rule'='boerneklausul-v1' AND i.decision_evidence->>'family_id'=v_fam::text));
+  PERFORM pg_temp.fo_fortryd(v_imp,'x-b');
+  PERFORM pg_temp.ft_tjek('xb_ingen_fortolkning_peger_paa_slettet_familie',NOT EXISTS (SELECT 1 FROM private.interpretation i
+    WHERE i.decision_evidence->>'family_id'=v_fam::text AND i.decision_evidence->>'rule' IN ('familie-accept-v1','boerneklausul-v1')));
+END $test$;
+ROLLBACK;
+\endif
+
+-- feed_pin_stopper_fortryd (I3, B53a): et fastgjort kort på en importfamilie stopper fortrydelsen.
+\if :g_x_pin
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_fam bigint; v_pv jsonb;
+BEGIN
+  s:=pg_temp.ak_alt(95); v_imp:=(s->>'import')::uuid; v_fam:=(s->>'familie')::bigint;
+  INSERT INTO public.feed_pin(kort_noegle,handling) VALUES ('forbundet:'||v_fam,'pin');
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('xpin_afvigelsen_vises',pg_temp.fo_arter(v_pv) LIKE '%INDGAAENDE_PIN%');
+  PERFORM pg_temp.ft_tjek('xpin_fortryd_afvist',pg_temp.fo_forsoeg(v_imp,'x-pf',v_pv->>'preview_sha256')='IMPORT_FORTRYD_AFVIGELSE');
+END $test$;
+ROLLBACK;
+\endif
+
+-- b53_bookmark_suggestion_haendelse_stopper (m7): K16/K26's egentlige scenarier.
+\if :g_x_b53
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_p bigint; v_pv jsonb; v_narr bigint;
+BEGIN
+  s:=pg_temp.ak_alt(96); v_imp:=(s->>'import')::uuid; v_p:=(s->'personer'->>'fk-a')::bigint;
+  INSERT INTO auth.users(id,email) VALUES (auth.uid(),'b53@x.invalid') ON CONFLICT DO NOTHING;
+  INSERT INTO public.bookmark(person_id) VALUES (v_p);
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('xb53_bookmark_viser_afvigelse',EXISTS (SELECT 1 FROM jsonb_array_elements(v_pv->'afvigelser') a
+    WHERE a->>'art'='INDGAAENDE_FK' AND a->>'fra_tabel'='bookmark'));
+  DELETE FROM public.bookmark WHERE person_id=v_p;
+  INSERT INTO public.suggestion(subjekt_type,subjekt_id,art,felt,vaerdi) VALUES ('person',v_p,'rettelse','navn','Opdigtet');
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('xb53_suggestion_viser_afvigelse',EXISTS (SELECT 1 FROM jsonb_array_elements(v_pv->'afvigelser') a
+    WHERE a->>'art'='INDGAAENDE_POLYMORF' AND a->>'fra_tabel'='suggestion'));
+  DELETE FROM public.suggestion WHERE subjekt_id=v_p;
+  SELECT n.id INTO v_narr FROM public.narrative n WHERE n.subjekt_type='person' AND n.subjekt_id=v_p LIMIT 1;
+  INSERT INTO public.haendelse(subjekt_type,subjekt_id,narrative_id,noegle,klausul) VALUES ('person',v_p,v_narr,'x-h','Opdigtet klausul');
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('xb53_haendelse_viser_afvigelse',EXISTS (SELECT 1 FROM jsonb_array_elements(v_pv->'afvigelser') a
+    WHERE a->>'fra_tabel'='haendelse'));
+  PERFORM pg_temp.ft_tjek('xb53_fortryd_afvist',pg_temp.fo_forsoeg(v_imp,'x-b53',v_pv->>'preview_sha256')='IMPORT_FORTRYD_AFVIGELSE');
+END $test$;
+ROLLBACK;
+\endif
+
+-- laaseorden_fortryd_struktur_og_p8 (I5, B44b, B52b): statisk ordenstjek af låsene.
+\if :g_x_laas
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE v_beg text:=pg_get_functiondef('private.begin_import_kerne(uuid,uuid,text,text,boolean)'::regprocedure);
+  v_laas text:=pg_get_functiondef('private.import_overgang_laas(uuid,text)'::regprocedure);
+  v_rev text:=pg_get_functiondef('public.red_apply_reimport_import_reverse(uuid,text,jsonb)'::regprocedure);
+  v_slet text:=pg_get_functiondef('public.red_slet_person_helt(bigint,text)'::regprocedure);
+  v_cs text:=pg_get_functiondef('public.red_fortryd_change_set(bigint,boolean)'::regprocedure);
+BEGIN
+  PERFORM pg_temp.ft_tjek('xl_struktur_efter_fortryd_slet_foer_samme_som_i_begin',
+    strpos(v_beg,'daa-fortryd-slet')>0 AND strpos(v_beg,'steder_struktur_laas')>strpos(v_beg,'daa-fortryd-slet')
+    AND strpos(v_beg,'samme_som_mutation')>strpos(v_beg,'steder_struktur_laas'));
+  PERFORM pg_temp.ft_tjek('xl_p8_p9_efter_p7_foer_p11_i_overgang_laas',
+    strpos(v_laas,'daa-identity-candidates')>strpos(v_laas,'LOCK TABLE public.change_set')
+    AND strpos(v_laas,'lock_identity_people')>strpos(v_laas,'daa-identity-candidates'));
+  PERFORM pg_temp.ft_tjek('xl_writeren_tager_ikke_selv_struktur_eller_p8',
+    strpos(v_rev,'steder_struktur_laas')=0 AND strpos(v_rev,'daa-identity-candidates')=0);
+  PERFORM pg_temp.ft_tjek('xl_purge_tager_fortryd_slet_efter_kontrakten_foer_struktur',
+    strpos(v_slet,'daa-fortryd-slet')>strpos(v_slet,'daa-narrative-record-contract')
+    AND strpos(v_slet,'steder_struktur_laas')>strpos(v_slet,'daa-fortryd-slet'));
+  PERFORM pg_temp.ft_tjek('xl_fortryd_change_set_samme_som_foer_change_set_laas',
+    strpos(v_cs,'samme_som_mutation')>0 AND strpos(v_cs,'LOCK TABLE public.change_set')>strpos(v_cs,'samme_som_mutation'));
 END $test$;
 ROLLBACK;
 \endif
