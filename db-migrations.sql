@@ -67890,12 +67890,14 @@ $$;
 --     afvises før autorisationen forbruges (IMPORT_OVERGANG_KRAEVER_NY_AUTORISATION, B41a): en overgang er tilstandsdrevet,
 --     ikke idempotent.
 --   * B44a: samme_som-advisory'en (P2) tages her for enhver importbatch og overgang (se låseordenen).
+ALTER TABLE private.creation_import ADD COLUMN IF NOT EXISTS publiceret_at timestamptz;
+
 CREATE OR REPLACE FUNCTION private.begin_import_kerne(p_import_id uuid, p_authorization_id uuid,
   p_manifest_sha256 text, p_preview_sha256 text, p_overgang boolean)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 DECLARE v_import private.creation_import%ROWTYPE; v_foer jsonb; v_efter jsonb; v_auth_source bigint;
   v_auth_profil text; v_auth_sha text; v_batch uuid; v_status text; v_pk jsonb; v_kolonner text[];
-  v_elements jsonb; v_noegle text; v_operation text; v_actor uuid;
+  v_elements jsonb; v_noegle text; v_operation text; v_actor uuid; v_val jsonb;
 BEGIN
   v_actor:=private.require_reimport_writer_editor();
   IF coalesce(current_setting('app.creation_import_batch',true),'')<>'' THEN RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG'; END IF;
@@ -67926,6 +67928,22 @@ BEGIN
     END IF;
     IF NOT coalesce(v_import.status=ANY(private.import_overgang_startstatus(v_operation)),false) THEN
       RAISE EXCEPTION 'IMPORT_STATUS_UGYLDIG';
+    END IF;
+    -- B41b: elementets værdi er præcis {status_foer, overgang_nr}, og den passer til importens tilstand lige nu (status og antal tidligere
+    -- overgangsbatches), før autorisationen forbruges; en autorisation udstedt i en tidligere tilstand kan ikke bruges efter en overgang.
+    v_val:=v_elements->v_noegle;
+    IF jsonb_typeof(v_val) IS DISTINCT FROM 'object'
+       OR ARRAY(SELECT k FROM jsonb_object_keys(v_val) k ORDER BY k) IS DISTINCT FROM ARRAY['overgang_nr','status_foer']
+       OR jsonb_typeof(v_val->'status_foer') IS DISTINCT FROM 'string' OR jsonb_typeof(v_val->'overgang_nr') IS DISTINCT FROM 'number'
+       OR v_val->>'status_foer' IS DISTINCT FROM v_import.status
+       OR (v_val->>'overgang_nr') !~ '^[0-9]+$'
+       OR (v_val->>'overgang_nr')::integer IS DISTINCT FROM (
+            SELECT count(*) FROM private.creation_import_batch c
+              JOIN private.reimport_batch b ON b.id=c.batch_id
+              JOIN private.reimport_authorization a ON a.id=b.authorization_id
+             WHERE c.import_id=p_import_id AND a.expected_counts ?| ARRAY['import_activate','import_hide','import_reverse'])
+    THEN
+      RAISE EXCEPTION 'IMPORT_OVERGANG_TILSTAND_AFVIGER';
     END IF;
   ELSIF (v_foer->'expected_counts') ?| ARRAY['import_activate','import_hide','import_reverse'] THEN
     RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG';
@@ -68044,19 +68062,228 @@ END $$;
 -- Writerne for de tre overgange er stubs i 15a (K1): operationerne er registreret alle steder, men writerne rejser
 -- IMPORT_OPERATION_IKKE_BYGGET, indtil 15b (aktivér, skjul) og 16b (fortryd) udfylder dem. Blokken når først prod efter
 -- Task 19, så stubbene når aldrig en redaktør.
-CREATE OR REPLACE FUNCTION public.red_apply_reimport_import_activate(p_batch_id uuid,p_element_id text,p_payload jsonb)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+
+-- Importens personer: INSERT på person i skrivelisten (alle batches og kørsler), som stadig findes. Stigende id.
+CREATE OR REPLACE FUNCTION private.import_personer(p_import_id uuid)
+RETURNS bigint[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+  SELECT coalesce(array_agg(DISTINCT p.id ORDER BY p.id),'{}'::bigint[])
+    FROM private.creation_import_write w JOIN public.person p ON p.id=(w.pk->>'id')::bigint
+   WHERE w.import_id=p_import_id AND w.tabel='person' AND w.op='INSERT'
+$$;
+
+-- Importens narrativer (B42): INSERT på narrative i skrivelisten, som stadig findes og hører til en person med en record-binding. Med
+-- p_kryds krydstjekkes hver mod importens egne personer og person_from_persona-kvitteringerne (person, record og narrativ-id); en
+-- narrativ uden kvittering eller på en person uden for importen afvises (IMPORT_NARRATIV_UDEN_KVITTERING, IMPORT_NARRATIV_FREMMED_PERSON).
+CREATE OR REPLACE FUNCTION private.import_narrativer(p_import_id uuid, p_kryds boolean)
+RETURNS TABLE(narrative_id bigint, person_id bigint, source_id bigint, record_id uuid, record_key text, binding_id uuid, binding_status text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE r record; v_personer bigint[];
 BEGIN
-  PERFORM private.require_reimport_writer_editor();
-  RAISE EXCEPTION 'IMPORT_OPERATION_IKKE_BYGGET' USING DETAIL='import_activate';
+  IF p_kryds THEN
+    v_personer:=private.import_personer(p_import_id);
+    FOR r IN SELECT n.id AS nid,n.subjekt_id AS pid,sr.record_key AS rk
+               FROM private.creation_import_write w JOIN public.narrative n ON n.id=(w.pk->>'id')::bigint
+               JOIN private.narrative_record_publication b ON b.narrative_id=n.id
+               JOIN private.source_record sr ON sr.id=b.source_record_id
+              WHERE w.import_id=p_import_id AND w.tabel='narrative' AND w.op='INSERT' AND n.subjekt_type='person' LOOP
+      IF NOT (r.pid=ANY(v_personer)) THEN
+        RAISE EXCEPTION 'IMPORT_NARRATIV_FREMMED_PERSON' USING DETAIL=format('narrativ %s',r.nid);
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM private.reimport_event e JOIN private.creation_import_batch cb ON cb.batch_id=e.batch_id AND cb.import_id=p_import_id
+                      WHERE e.operation='person_from_persona' AND e.canonical_person_id=r.pid AND e.payload->>'record_key'=r.rk
+                        AND e.payload#>>'{result_receipt,narrative_id}'=r.nid::text) THEN
+        RAISE EXCEPTION 'IMPORT_NARRATIV_UDEN_KVITTERING' USING DETAIL=format('narrativ %s',r.nid);
+      END IF;
+    END LOOP;
+  END IF;
+  RETURN QUERY
+    SELECT n.id,n.subjekt_id,n.source_id,sr.id,sr.record_key,b.id,b.status
+      FROM private.creation_import_write w JOIN public.narrative n ON n.id=(w.pk->>'id')::bigint
+      JOIN private.narrative_record_publication b ON b.narrative_id=n.id
+      JOIN private.source_record sr ON sr.id=b.source_record_id
+     WHERE w.import_id=p_import_id AND w.tabel='narrative' AND w.op='INSERT' AND n.subjekt_type='person'
+     GROUP BY n.id,n.subjekt_id,n.source_id,sr.id,sr.record_key,b.id,b.status
+     ORDER BY n.id;
 END $$;
 
-CREATE OR REPLACE FUNCTION public.red_apply_reimport_import_hide(p_batch_id uuid,p_element_id text,p_payload jsonb)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+-- Fælles forudsætning for en overgangswriter: åben overgangsbatch for netop en import i denne transaktion, READ COMMITTED, redaktør, elementet
+-- er import-<overgang>:<import_key> og præcis det, autorisationen bærer, og importens status er stadig den, autorisationen blev udstedt til.
+-- Giver importrækken. Låser intet ud over det, begin allerede har (P1-P4).
+CREATE OR REPLACE FUNCTION private.import_overgang_guard(p_batch_id uuid,p_element_id text,p_payload jsonb,p_operation text)
+RETURNS private.creation_import LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_import private.creation_import%ROWTYPE; v_batch private.reimport_batch%ROWTYPE; v_auth private.reimport_authorization%ROWTYPE;
 BEGIN
   PERFORM private.require_reimport_writer_editor();
-  RAISE EXCEPTION 'IMPORT_OPERATION_IKKE_BYGGET' USING DETAIL='import_hide';
+  SELECT i.* INTO v_import FROM private.creation_import_batch c JOIN private.creation_import i ON i.id=c.import_id
+   WHERE c.batch_id=p_batch_id AND c.begin_xid=pg_current_xact_id_if_assigned() AND NOT c.import_finaliseret
+     AND current_setting('app.creation_import_batch',true)=p_batch_id::text;
+  IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_OVERGANG_IMPORT_KRAEVET'; END IF;
+  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'IMPORT_OVERGANG_ISOLATION'; END IF;
+  v_batch:=private.require_reimport_open_batch(p_batch_id);
+  SELECT * INTO v_auth FROM private.reimport_authorization WHERE id=v_batch.authorization_id;
+  IF p_element_id IS DISTINCT FROM replace(p_operation,'_','-')||':'||v_import.import_key OR p_payload IS NULL
+     OR v_auth.authorized_elements->p_element_id IS DISTINCT FROM p_payload
+     OR NOT (v_auth.expected_counts ? p_operation) THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED';
+  END IF;
+  -- Statuskravet gælder ikke en genafspilning i samme batch (importen har da allerede skiftet status): den giver den lagrede kvittering.
+  IF NOT EXISTS (SELECT 1 FROM private.reimport_event e WHERE e.batch_id=p_batch_id AND e.element_id=p_element_id)
+     AND (NOT coalesce(v_import.status=ANY(private.import_overgang_startstatus(p_operation)),false)
+          OR v_import.status IS DISTINCT FROM p_payload->>'status_foer') THEN
+    RAISE EXCEPTION 'IMPORT_STATUS_UGYLDIG';
+  END IF;
+  RETURN v_import;
 END $$;
+
+-- Låsene for aktivér og skjul (B44), i låseordenens rækkefølge efter begins P1-P4: P2 igen (genindtrædende), P6 narrativernes records, P7
+-- change_set, P11 personerne (importens og de udskudte rækkers: samme_som-grupper og familiernes medlemmer) i stigende id, P12 familierne og
+-- deres medlemmer, P13 køens rækker i den givne status. Hele sættet tages ét sted, så udskudte_skriv og udskudte_fjern senere kun genindtræder.
+CREATE OR REPLACE FUNCTION private.import_overgang_laas(p_import_id uuid, p_udskudt_status text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_alle bigint[];
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
+  PERFORM 1 FROM private.source_record sr WHERE sr.id IN (SELECT b.record_id FROM private.import_narrativer(p_import_id,false) b)
+   ORDER BY sr.id FOR UPDATE;
+  LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE;
+  SELECT array_agg(DISTINCT x ORDER BY x) INTO v_alle FROM (
+    SELECT unnest(private.import_personer(p_import_id)) AS x
+    UNION
+    SELECT gr.pid FROM (SELECT DISTINCT u.person_id FROM private.creation_import_udskudt u
+                         WHERE u.import_id=p_import_id AND u.status=p_udskudt_status) p
+      CROSS JOIN LATERAL public._samme_som_gruppe(p.person_id) gr
+    UNION
+    SELECT m.person_id FROM public.family_member m
+     WHERE m.family_id IN (SELECT u.family_id FROM private.creation_import_udskudt u
+                            WHERE u.import_id=p_import_id AND u.status=p_udskudt_status)) q;
+  IF v_alle IS NOT NULL THEN
+    PERFORM private.lock_identity_people(v_alle);
+    PERFORM private.lock_family_rows(v_alle);
+  END IF;
+  PERFORM 1 FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND u.status=p_udskudt_status
+   ORDER BY u.family_id,u.person_id,u.id FOR UPDATE;
+END $$;
+
+-- Aktivér (B42, B45, K8). Rækkefølgen: lås (P6, P7, P11-P13), staged=false for importens personer, slaegt.status='historical' for importens
+-- slægter, udskudte_skriv, så pr. narrativ i kladde red_publicer_person_narrative_record med frisk state-sha (app.change_set_id
+-- nulstillet før og efter); kvitteringer (event, state-sha, change_set) i reimport_event, importens status publiceret og publiceret_at.
+-- En narrativ, der allerede er publiceret, springes over; en i anden status afvises (IMPORT_AKTIVERING_NARRATIV_STATUS). Fejler et
+-- kald, ruller hele transaktionen tilbage, og intet er synligt (aktivering_atomisk).
+CREATE OR REPLACE FUNCTION public.red_apply_reimport_import_activate(p_batch_id uuid,p_element_id text,p_payload jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_import private.creation_import%ROWTYPE; v_event record; v_personer bigint[]; v_n_person integer; v_n_slaegt integer; v_n_udskudt integer;
+  r record; v_state jsonb; v_res jsonb; v_narr jsonb:='[]'::jsonb; v_cs bigint; v_receipt jsonb;
+BEGIN
+  v_import:=private.import_overgang_guard(p_batch_id,p_element_id,p_payload,'import_activate');
+  -- Genafspilning i samme batch: samme element og samme payload giver den lagrede kvittering.
+  SELECT operation,payload INTO v_event FROM private.reimport_event WHERE batch_id=p_batch_id AND element_id=p_element_id;
+  IF FOUND THEN
+    IF v_event.operation IS DISTINCT FROM 'import_activate' OR (v_event.payload-'result_receipt') IS DISTINCT FROM p_payload THEN
+      RAISE EXCEPTION 'IMPORT_AKTIVERING_DRIFT';
+    END IF;
+    RETURN v_event.payload->'result_receipt';
+  END IF;
+  PERFORM private.import_overgang_laas(v_import.id,'forberedt');
+  PERFORM private.import_narrativer(v_import.id,true);
+  PERFORM set_config('app.creation_import_element',p_element_id,true);
+  v_personer:=private.import_personer(v_import.id);
+  UPDATE public.person SET staged=false WHERE id=ANY(v_personer) AND staged IS DISTINCT FROM false;
+  GET DIAGNOSTICS v_n_person=ROW_COUNT;
+  UPDATE public.slaegt SET status='historical'
+   WHERE id IN (SELECT (w.pk->>'id')::bigint FROM private.creation_import_write w
+                 WHERE w.import_id=v_import.id AND w.tabel='slaegt' AND w.op='INSERT') AND status IS DISTINCT FROM 'historical';
+  GET DIAGNOSTICS v_n_slaegt=ROW_COUNT;
+  v_n_udskudt:=private.udskudte_skriv(v_import.id);
+  FOR r IN SELECT * FROM private.import_narrativer(v_import.id,false) LOOP
+    IF r.binding_status='published' THEN CONTINUE; END IF;
+    IF r.binding_status<>'draft' THEN
+      RAISE EXCEPTION 'IMPORT_AKTIVERING_NARRATIV_STATUS' USING DETAIL=format('narrativ %s: %s',r.narrative_id,r.binding_status);
+    END IF;
+    PERFORM set_config('app.change_set_id','',true);
+    v_state:=private.narrative_record_state(r.person_id,r.source_id,r.record_key,false);
+    v_res:=public.red_publicer_person_narrative_record(r.person_id,r.source_id,r.record_key,v_state->>'state_sha256');
+    PERFORM set_config('app.change_set_id','',true);
+    SELECT e.change_set_id INTO v_cs FROM private.narrative_publication_event e WHERE e.id=(v_res->>'event_id')::uuid;
+    v_narr:=v_narr||jsonb_build_array(jsonb_build_object('narrative_id',r.narrative_id,'record_key',r.record_key,
+      'event_id',v_res->>'event_id','state_sha256',v_res->>'state_sha256','change_set_id',v_cs));
+  END LOOP;
+  UPDATE private.creation_import SET status='publiceret',publiceret_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=v_import.id;
+  v_receipt:=jsonb_build_object('status','publiceret','personer',v_n_person,'slaegter',v_n_slaegt,'udskudte',v_n_udskudt,'narrativer',v_narr);
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256)
+  VALUES (p_batch_id,p_element_id,'import_activate',p_payload||jsonb_build_object('result_receipt',v_receipt),
+          private.reimport_canonical_json_sha256(v_receipt));
+  RETURN v_receipt;
+END $$;
+
+-- Skjul igen (B61, B45, B46). Rækkefølgen: lås som aktivér (køposter i status skrevet), så vendes importens publicerede narrativer FØR
+-- staged=true: for hver publiceret binding skal den seneste event i strømmen være den publicering, den seneste aktivering kvitterede
+-- (ellers har en redaktør rørt den, og skjul stopper med listen, IMPORT_SKJUL_NARRATIV_AENDRET); den vendes med
+-- red_fortryd_person_narrative_publication_event og frisk state-sha (app.change_set_id nulstillet før og efter). Derefter udskudte_fjern
+-- (køposterne tilbage til forberedt), staged=true, slaegt.status='inactive', status skjult igen (publiceret_at nulstilles). Fra skjult igen
+-- kan importen aktiveres igen.
+CREATE OR REPLACE FUNCTION public.red_apply_reimport_import_hide(p_batch_id uuid,p_element_id text,p_payload jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_import private.creation_import%ROWTYPE; v_event record; v_personer bigint[]; v_n_person integer; v_n_slaegt integer; v_n_udskudt integer;
+  r record; v_ev private.narrative_publication_event%ROWTYPE; v_sidste text[]; v_state jsonb; v_res jsonb; v_liste text[]:='{}';
+  v_narr jsonb:='[]'::jsonb; v_receipt jsonb;
+BEGIN
+  v_import:=private.import_overgang_guard(p_batch_id,p_element_id,p_payload,'import_hide');
+  SELECT operation,payload INTO v_event FROM private.reimport_event WHERE batch_id=p_batch_id AND element_id=p_element_id;
+  IF FOUND THEN
+    IF v_event.operation IS DISTINCT FROM 'import_hide' OR (v_event.payload-'result_receipt') IS DISTINCT FROM p_payload THEN
+      RAISE EXCEPTION 'IMPORT_SKJUL_DRIFT';
+    END IF;
+    RETURN v_event.payload->'result_receipt';
+  END IF;
+  PERFORM private.import_overgang_laas(v_import.id,'skrevet');
+  PERFORM private.import_narrativer(v_import.id,true);
+  PERFORM set_config('app.creation_import_element',p_element_id,true);
+  -- Den seneste aktiverings kvitterede publiceringer.
+  SELECT coalesce(array_agg(x->>'event_id'),'{}') INTO v_sidste
+    FROM (SELECT e.payload#>'{result_receipt,narrativer}' AS n FROM private.reimport_event e
+            JOIN private.creation_import_batch cb ON cb.batch_id=e.batch_id AND cb.import_id=v_import.id
+           WHERE e.operation='import_activate' ORDER BY e.created_at DESC,e.id DESC LIMIT 1) l
+    CROSS JOIN LATERAL jsonb_array_elements(coalesce(l.n,'[]'::jsonb)) x;
+  -- Alt valideres før den første skrivning: hver publiceret binding skal have netop aktiveringens publicering som seneste event.
+  FOR r IN SELECT * FROM private.import_narrativer(v_import.id,false) WHERE binding_status='published' LOOP
+    SELECT e.* INTO v_ev FROM private.narrative_publication_event e WHERE e.narrative_id=r.narrative_id
+     ORDER BY e.stream_version DESC,e.id DESC LIMIT 1;
+    IF NOT FOUND OR v_ev.event_type<>'published' OR NOT (v_ev.id::text=ANY(v_sidste)) THEN
+      v_liste:=v_liste||r.narrative_id::text;
+    END IF;
+  END LOOP;
+  IF cardinality(v_liste)>0 THEN
+    RAISE EXCEPTION 'IMPORT_SKJUL_NARRATIV_AENDRET' USING DETAIL=array_to_string(v_liste,',');
+  END IF;
+  FOR r IN SELECT * FROM private.import_narrativer(v_import.id,false) WHERE binding_status='published' LOOP
+    SELECT e.* INTO v_ev FROM private.narrative_publication_event e WHERE e.narrative_id=r.narrative_id
+     ORDER BY e.stream_version DESC,e.id DESC LIMIT 1;
+    PERFORM set_config('app.change_set_id','',true);
+    v_state:=private.narrative_record_state(r.person_id,r.source_id,r.record_key,false);
+    v_res:=public.red_fortryd_person_narrative_publication_event(v_ev.id,v_state->>'state_sha256');
+    PERFORM set_config('app.change_set_id','',true);
+    v_narr:=v_narr||jsonb_build_array(jsonb_build_object('narrative_id',r.narrative_id,'record_key',r.record_key,
+      'event_id',v_res->>'event_id','reversed_event_id',v_res->>'reversed_event_id','state_sha256',v_res->>'state_sha256'));
+  END LOOP;
+  v_n_udskudt:=private.udskudte_fjern(v_import.id);
+  v_personer:=private.import_personer(v_import.id);
+  UPDATE public.person SET staged=true WHERE id=ANY(v_personer) AND staged IS DISTINCT FROM true;
+  GET DIAGNOSTICS v_n_person=ROW_COUNT;
+  UPDATE public.slaegt SET status='inactive'
+   WHERE id IN (SELECT (w.pk->>'id')::bigint FROM private.creation_import_write w
+                 WHERE w.import_id=v_import.id AND w.tabel='slaegt' AND w.op='INSERT') AND status IS DISTINCT FROM 'inactive';
+  GET DIAGNOSTICS v_n_slaegt=ROW_COUNT;
+  UPDATE private.creation_import SET status='skjult igen',publiceret_at=NULL,updated_at=clock_timestamp() WHERE id=v_import.id;
+  v_receipt:=jsonb_build_object('status','skjult igen','personer',v_n_person,'slaegter',v_n_slaegt,'udskudte',v_n_udskudt,'narrativer',v_narr);
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256)
+  VALUES (p_batch_id,p_element_id,'import_hide',p_payload||jsonb_build_object('result_receipt',v_receipt),
+          private.reimport_canonical_json_sha256(v_receipt));
+  RETURN v_receipt;
+END $$;
+
+REVOKE ALL ON FUNCTION private.import_personer(uuid),private.import_narrativer(uuid,boolean),
+  private.import_overgang_guard(uuid,text,jsonb,text),private.import_overgang_laas(uuid,text)
+  FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION public.red_apply_reimport_import_reverse(p_batch_id uuid,p_element_id text,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
@@ -69542,8 +69769,15 @@ END $$;
 -- listen (IMPORT_SLETTETILLADELSE_TABEL_FORBUDT). Giver tilladelsens pk. Kaldes af skjul og fortryd lige før DELETE.
 CREATE OR REPLACE FUNCTION private.slettetilladelse_giv(p_tabel text, p_row jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
-DECLARE v_pk jsonb;
+DECLARE v_pk jsonb; v_guc text:=coalesce(current_setting('app.creation_import_batch',true),'');
 BEGIN
+  -- B48a: en tilladelse gives kun under en åben importbatch, som er begyndt i denne transaktion, så enhver tilladt sletning
+  -- lander på importens skriveliste.
+  IF v_guc !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     OR NOT EXISTS (SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id
+                     WHERE c.batch_id=v_guc::uuid AND b.status='open' AND c.begin_xid=pg_current_xact_id()) THEN
+    RAISE EXCEPTION 'IMPORT_SLETTETILLADELSE_BATCH_KRAEVET';
+  END IF;
   IF p_tabel IS NULL OR p_row IS NULL
      OR NOT EXISTS (SELECT 1 FROM private.creation_import_slettetilladte_tabeller() t WHERE t.tabel=p_tabel) THEN
     RAISE EXCEPTION 'IMPORT_SLETTETILLADELSE_TABEL_FORBUDT' USING DETAIL=coalesce(p_tabel,'');
@@ -69579,7 +69813,7 @@ CREATE OR REPLACE FUNCTION private.udskudte_fjern(p_import_id uuid)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 DECLARE v_guc text:=coalesce(current_setting('app.creation_import_batch',true),'');
   v_import uuid; v_persons bigint[]; v_alle bigint[]; r record; v_pr uuid; v_m public.family_member%ROWTYPE;
-  v_p private.interpretation_promotion%ROWTYPE; v_n integer:=0;
+  v_p private.interpretation_promotion%ROWTYPE; v_n integer:=0; v_givet jsonb[]:='{}';
 BEGIN
   IF v_guc !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
     RAISE EXCEPTION 'IMPORT_UDSKUDT_IMPORT_KRAEVET';
@@ -69639,11 +69873,14 @@ BEGIN
   END LOOP;
   FOR v_pr IN SELECT DISTINCT u.promotion_id FROM private.creation_import_udskudt u
                WHERE u.import_id=p_import_id AND u.status='skrevet' ORDER BY u.promotion_id LOOP
-    PERFORM private.slettetilladelse_giv('private.interpretation_promotion',
+    v_givet:=v_givet||private.slettetilladelse_giv('private.interpretation_promotion',
       (SELECT to_jsonb(p) FROM private.interpretation_promotion p WHERE p.id=v_pr));
     DELETE FROM private.interpretation_promotion WHERE id=v_pr;
   END LOOP;
-  PERFORM private.slettetilladelse_ryd();
+  -- B48b: kun de tilladelser, denne funktion selv gav, fjernes (ikke alle kalderens).
+  DELETE FROM private.creation_import_slettetilladelse s
+   WHERE s.xid=pg_current_xact_id() AND s.backend_pid=pg_backend_pid()
+     AND s.tabel='private.interpretation_promotion' AND s.pk=ANY(v_givet);
   UPDATE private.creation_import_udskudt u SET status='forberedt',promotion_id=NULL,skrevet_at=NULL
    WHERE u.import_id=p_import_id AND u.status='skrevet';
   GET DIAGNOSTICS v_n=ROW_COUNT;
