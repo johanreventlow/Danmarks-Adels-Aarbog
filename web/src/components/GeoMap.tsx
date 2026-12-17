@@ -11,7 +11,7 @@ import {
   KORT_LAG, boundsOf, kortSkygger, kortStedEgenskaber, samlKortSteder,
   type KortLag, type KortSamling, type KortStedSamlet, type Periode,
 } from '@daa/core';
-import { KORT_SKRIFTER, MINI_MAX_ZOOM, SKYGGE_ID, skyggeLag } from '@daa/map-style';
+import { KLYNGE_MAX_ZOOM, KORT_SKRIFTER, MINI_MAX_ZOOM, SKYGGE_ID, skyggeLag } from '@daa/map-style';
 import { minitegnId, seglId } from '@daa/map-style/tegn';
 import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
@@ -59,7 +59,7 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
   map.addSource('kort-steder', {
     type: 'geojson', data: TOM,
     // Ingen kildelinje for koordinaterne: Wikidata er CC0, og projektejeren vil ikke nævne den (4/12).
-    cluster: klynger, clusterRadius: 50, clusterMaxZoom: 14,
+    cluster: klynger, clusterRadius: 50, clusterMaxZoom: KLYNGE_MAX_ZOOM,
     clusterProperties: { sum: ['+', ['get', 'antal']] },
   });
   map.addSource('kort-graa', { type: 'geojson', data: TOM, cluster: false });

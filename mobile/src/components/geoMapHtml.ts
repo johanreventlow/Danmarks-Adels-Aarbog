@@ -2,7 +2,7 @@
 // Klynge-/marker-logikken er BEVIDST duplikeret fra web (vanilla JS i en statisk HTML-streng
 // kan ikke importere web's TS-modul).
 import { boundsOf, kortSkygger, kortStedEgenskaber, KORT_LAG, samlKortSteder, stedsnoegle } from '@daa/core';
-import { daaKortStil, protomapsKilde, SKYGGE_ID, skyggeLag, TRAE_MOENSTRE, KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
+import { daaKortStil, KLYNGE_MAX_ZOOM, protomapsKilde, SKYGGE_ID, skyggeLag, TRAE_MOENSTRE, KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
 import { minitegnId, minitegnSvg, SEGL_ARTER, SEGL_VARIANTER, seglId, seglSvg } from '@daa/map-style/tegn';
 import { Colors } from '../theme/tokens';
 import type { GeoPoint } from '../data/types';
@@ -145,7 +145,7 @@ ${MAPLIBRE_TAGS}
   map.on('load', () => {
     map.addSource('kort-steder', {
       type: 'geojson', data: { type: 'FeatureCollection', features: FEATURES },
-      cluster: ${interactive}, clusterRadius: 50, clusterMaxZoom: 14,
+      cluster: ${interactive}, clusterRadius: 50, clusterMaxZoom: ${KLYNGE_MAX_ZOOM},
       clusterProperties: { sum: ['+', ['get', 'antal']] },
     });
     map.addSource('${SKYGGE_ID}', { type: 'geojson', data: { type: 'FeatureCollection', features: SKYGGER }, cluster: false });

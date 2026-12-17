@@ -47,9 +47,13 @@ punkt, så seglet alene viser, at det præcise sted er ukendt (`EffektivKoordina
 »Vis vej« spørger »Placeringen er omtrentlig. Vis vej alligevel?«. Begge accepteret som sande for »et sted i byen«.
 Gods, kirke, bygning og steder uden type med sikkert punkt forbliver fulde.
 
-**Slør langt ude (17/12, ikke bygget):** at skjule sløret, hvor punkterne er klynget, med `minzoom` =
-`clusterMaxZoom + 1` ville give `minzoom` 15 (klyngerne slutter ved zoom 14 på alle tre kort), dvs. slør kun på
-gadeniveau. Det er for sent; afventer projektejerens valg.
+**Klynger og slør (projektejeren 17/12):** klyngerne kom for tæt på (de sluttede ved zoom 14, kvartersniveau). Nu
+slutter de ved `KLYNGE_MAX_ZOOM` = 11 på alle tre kort, og sløret vises fra `SKYGGE_MIN_ZOOM` = 12 (begge i
+`@daa/map-style`), så sløret aldrig står alene tilbage, når seglet er rykket ind i en klynge. Langt ude bærer det
+hule segl usikkerheden alene. Web-minikortet (højst zoom 10.5) viser derfor ingen slør. Mobilens store kort bruger
+`KLYNGE_MAX_ZOOM + 1` som klyngernes sidste udfoldning; `KLYNGE_LOFT_ZOOM` (15) er kun indflyvningen til et valgt
+sted og er uændret. Værdierne kan justeres efter øjemål; et midlertidigt zoomtal på web-preview hjælper, og det
+fjernes før merge.
 
 Kendt og accepteret (16/12):
 - Under zoom 8 er skyggen skjult, og en sikker by har fuldt segl; ved landszoom ses »et sted i byen« derfor ikke.

@@ -1,4 +1,5 @@
 import { kortStedEgenskaber, type KortLag } from '@daa/core';
+import { KLYNGE_MAX_ZOOM } from '@daa/map-style';
 import { Colors } from '../../theme/tokens';
 import type { KortSted } from '../../data/kort';
 import { geoMapHtml, KORT_FORKLARING, KORT_FORKLARING_SKYGGE, KORT_ORIGIN, seglRegistreringJs, traeRegistreringJs } from '../geoMapHtml';
@@ -129,7 +130,7 @@ it('starter i Danmark med tomme steder og kvitterer først efter load', () => {
   expect(h.beskeder()).toEqual([]);
   h.load();
   expect(h.map.addSource).toHaveBeenCalledWith('kort-steder', expect.objectContaining({
-    data: { type: 'FeatureCollection', features: [] }, cluster: true, clusterMaxZoom: 14,
+    data: { type: 'FeatureCollection', features: [] }, cluster: true, clusterMaxZoom: KLYNGE_MAX_ZOOM,
     clusterProperties: { sum: ['+', ['get', 'antal']] },
   }));
   expect(h.beskeder()[0]).toEqual({ t: 'klar' });
@@ -274,15 +275,16 @@ it('rammer også de små tegn og sender stedets nøgle', async () => {
   expect(h.beskeder().at(-1)).toEqual({ t: 'stedTryk', noegle: 'a' });
 });
 
-it.each([14, 15, 16])('behandler klyngens udfoldning ved zoom %s', async (zoom) => {
+it.each([KLYNGE_MAX_ZOOM, KLYNGE_MAX_ZOOM + 1, KLYNGE_MAX_ZOOM + 2])('behandler klyngens udfoldning ved zoom %s', async (zoom) => {
   const h = koerHtml();
   h.load();
   h.map.queryRenderedFeatures.mockReturnValue([klynge]);
   h.stederKilde.getClusterExpansionZoom.mockResolvedValue(zoom);
   await h.tryk();
 
+  // Klyngernes sidste udfoldning følger klyngeindekset, ikke indflyvningens loft (15).
   expect(KLYNGE_LOFT_ZOOM).toBe(15);
-  if (zoom <= 15) {
+  if (zoom <= KLYNGE_MAX_ZOOM + 1) {
     expect(h.map.easeTo).toHaveBeenCalledWith({ center: [10.5, 55.5], zoom, duration: expect.any(Number) });
     expect(h.map.easeTo.mock.calls[0][0].duration).toBeLessThanOrEqual(800);
     expect(h.beskeder().some((b) => b.t === 'klyngeTryk')).toBe(false);
@@ -297,7 +299,7 @@ it('sender klyngens nøgler hvis bladene stadig overlapper ved det sidste klynge
   const h = koerHtml();
   h.load();
   h.map.queryRenderedFeatures.mockReturnValue([klynge]);
-  h.stederKilde.getClusterExpansionZoom.mockResolvedValue(15);
+  h.stederKilde.getClusterExpansionZoom.mockResolvedValue(KLYNGE_MAX_ZOOM + 1);
   h.stederKilde.getClusterLeaves.mockResolvedValue([punkt('a', [10.5, 55.5]), punkt('b', [10.5001, 55.5])]);
   await h.tryk();
   expect(h.beskeder().at(-1)).toEqual({ t: 'klyngeTryk', noegler: ['a', 'b'] });

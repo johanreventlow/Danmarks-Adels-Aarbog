@@ -6,6 +6,12 @@ export const SKYGGE_ID = 'kort-skygger';
 /** Skyggens radius i skærmpixel: et slør lidt over dobbelt så bredt som seglet (26 px). */
 export const SKYGGE_PX = 30;
 
+/** Klynger dannes til og med denne zoom (projektejeren 17/12: før stoppede de først ved 14, kvartersniveau). */
+export const KLYNGE_MAX_ZOOM = 11;
+
+/** Sløret vises først, hvor klyngerne er opløst, så det aldrig står alene tilbage under en klynge. */
+export const SKYGGE_MIN_ZOOM = KLYNGE_MAX_ZOOM + 1;
+
 /**
  * Blødt slør under punkter, der er usikre eller er et område (#627). Fast størrelse på skærmen ved alle zoomniveauer
  * (projektejeren 17/12): sløret siger »her er vi usikre«, ikke hvor bredt; en størrelse i meter forsvandt tæt på og
@@ -17,6 +23,7 @@ export function skyggeLag(farve: string): CircleLayerSpecification {
     id: SKYGGE_ID,
     type: 'circle',
     source: SKYGGE_ID,
+    minzoom: SKYGGE_MIN_ZOOM,
     paint: {
       'circle-color': farve,
       'circle-radius': SKYGGE_PX,

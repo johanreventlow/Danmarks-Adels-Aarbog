@@ -1,5 +1,5 @@
 import { KORT_LAG } from '@daa/core';
-import { daaKortStil, KORT_SKRIFTER, protomapsKilde, SKYGGE_ID, skyggeLag } from '@daa/map-style';
+import { daaKortStil, KLYNGE_MAX_ZOOM, KORT_SKRIFTER, protomapsKilde, SKYGGE_ID, skyggeLag } from '@daa/map-style';
 import { Colors, NavigationSize } from '../../theme/tokens';
 import {
   indlejr, KORT_FORKLARING, KORT_FORKLARING_SKYGGE, KORT_GLYPHS, MAPLIBRE_TAGS, MINITEGN_OFFSET, seglRegistreringJs, traeRegistreringJs,
@@ -23,6 +23,9 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
   const UDSNIT_INTERVAL = 250;
   const TRYKMAAL = ${NavigationSize.pressTarget};
   const KLYNGE_LOFT_ZOOM = ${KLYNGE_LOFT_ZOOM};
+  // Klyngernes sidste udfoldning: zoom lige over klyngeindekset (KLYNGE_MAX_ZOOM). KLYNGE_LOFT_ZOOM er kortets
+  // indflyvning til et valgt sted og er ikke bundet til klyngerne.
+  const KLYNGE_SIDSTE_ZOOM = ${KLYNGE_MAX_ZOOM + 1};
   const kortskrift = { 'text-font': ${indlejr(KORT_SKRIFTER.normal)}, 'text-size': 11 };
   const MINITEGN_OFFSET = ${indlejr(MINITEGN_OFFSET)};
   const KORT_LAG = ${indlejr(KORT_LAG)};
@@ -184,8 +187,8 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
   }
 
   function overlapperVedLoftet(blade) {
-    // Klyngeindekset stopper ved zoom 14. Ved sidste udfoldning kan punkterne stadig være for tætte at trykke på.
-    const verdenPx = 512 * 2 ** KLYNGE_LOFT_ZOOM;
+    // Klyngeindekset stopper ved KLYNGE_MAX_ZOOM. Ved sidste udfoldning kan punkterne stadig være for tætte at trykke på.
+    const verdenPx = 512 * 2 ** KLYNGE_SIDSTE_ZOOM;
     const punkter = blade.map(blad => maplibregl.MercatorCoordinate.fromLngLat(blad.geometry.coordinates));
     return punkter.some((a, i) => punkter.slice(0, i).some(b => {
       const dx = Math.abs(a.x - b.x) % 1;
@@ -227,12 +230,12 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
     try {
       zoom = await kilde.getClusterExpansionZoom(cluster_id);
       if (!erAktuelt()) return;
-      if (zoom >= KLYNGE_LOFT_ZOOM) blade = await kilde.getClusterLeaves(cluster_id, point_count, 0);
+      if (zoom >= KLYNGE_SIDSTE_ZOOM) blade = await kilde.getClusterLeaves(cluster_id, point_count, 0);
     } catch {
       return; // Klynge-id'et kan være udløbet under et filterskift.
     }
     if (!erAktuelt()) return;
-    if (blade && (zoom > KLYNGE_LOFT_ZOOM || overlapperVedLoftet(blade))) {
+    if (blade && (zoom > KLYNGE_SIDSTE_ZOOM || overlapperVedLoftet(blade))) {
       send({ t: 'klyngeTryk', noegler: blade.map(blad => blad.properties.noegle) });
     } else {
       map.easeTo({ center: f.geometry.coordinates, zoom, duration: VARIGHED });
@@ -241,7 +244,7 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
 
   map.on('load', () => {
     map.addSource('kort-steder', {
-      type: 'geojson', data: geojson(), cluster: true, clusterRadius: 50, clusterMaxZoom: 14,
+      type: 'geojson', data: geojson(), cluster: true, clusterRadius: 50, clusterMaxZoom: ${KLYNGE_MAX_ZOOM},
       clusterProperties: { sum: ['+', ['get', 'antal']] },
     });
     map.addSource('kort-graa', { type: 'geojson', data: geojson(), cluster: false });
