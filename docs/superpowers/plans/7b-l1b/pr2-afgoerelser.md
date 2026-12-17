@@ -459,13 +459,13 @@ bagefter, og ægteskabets læsere (`udskyd_partner`, promotionen, genåbning, re
 **B38. Task 13's ramme (controller 17/12; samme lærdomme som B34-B37, supplerer B16).**
 - **B38a — ingen lokal person-id.** Planens `person_id` erstattes af `persona_key`; serveren afleder personen af den
   persona, der oprettede den (`kraev_egen_person`, som i Task 9-10). Prod-personer (`kort_samme`, Task 8) og
-  ægtefæller får intet medlemskab og afvises (`MEMBERSHIP_PERSON_FREMMED`); Python sender dem ikke.
+  ægtefæller får intet medlemskab og afvises (prod-person: den fælles kode `IMPORT_PERSON_FREMMED` fra `kraev_egen_person`; ægtefælle: `MEMBERSHIP_CREATE_IKKE_OPRETTELSESPERSONA`); Python sender dem ikke.
 - **B38b — grundlagets nøgler.** `stamtavle` peger på placeringen med dens stabile nøgle, hvis placeringen har en
   (ellers med det id, manifestet læser af databasen før kørslen; implementeren dokumenterer valget med file:line).
   Serveren kontrollerer, at placeringen er gældende og hører til samme persona. `uden_koordinat.noegle` er nøglen på
   B2-rækken med kortvalget (Task 7, R3); serveren læser slægt og evt. linje derfra, aldrig fra payloaden.
 - **B38c — genbrug og konflikt (B16).** Flere poster om samme person giver ét medlemskab: samme række genbruges, en
-  konflikt giver en fejl. `editorial` uden koordinat, `agnatic` kun med gældende placering.
+  konflikt giver en fejl. `editorial` uden koordinat, `agnatic` kun med gældende placering. »Ét medlemskab« gælder pr. kilde (samme grænse som promotionens FOREIGN_SOURCE): et medlemskab fra en anden kilde ved siden af er ikke en konflikt (Task 13-rereview N2).
 - **B38d — hændelser og kvittering** følger B37e (`canonical_person_id`; ingen person-id uden for inventaret).
 - **B38e — afgrænsning.** `uden_koordinat_synlig_paa_slaegtssiden` skrives i Task 15 (kræver aktivering).
   `red_promote_placement_memberships` røres ikke. Byggeren registreres ikke i `PAYLOAD_BYGGERE` (Task 20).
@@ -473,5 +473,5 @@ bagefter, og ægteskabets læsere (`udskyd_partner`, promotionen, genåbning, re
 **B39. Task 14 (controller 17/12).** Blokken `import-rygrad-l1b` er bygget løbende siden Task 4a. Task 14 er derfor
 en fuldstændighedskontrol, ikke en ny samling: hver funktion, tabel og kolonne fra Task 4-13 står i blokken
 byte-ens med `schema.sql`, har ACL på de tre lister og md5-pin i verify-enheden (også `decide_source_persona_identity`
-og `relation_binding_state`); katalogvagten er tom; B17 (#602's opgraderingsscript rækkefølge-robust) laves her; alle
+og `relation_binding_state`); katalogvagten er tom; B17 er allerede lavet i Task 4a (B24) og kontrolleres kun; alle
 fire lokale PG-jobs fra `ci.yml` køres og er grønne.
