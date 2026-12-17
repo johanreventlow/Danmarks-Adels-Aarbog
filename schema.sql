@@ -26604,23 +26604,30 @@ END
 $purge_familie_skjult$;
 REVOKE ALL ON FUNCTION private.person_purge_familie_skjult(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
--- S2 (16b fix-runde 2): familier, en person var medlem af, men som ikke findes mere, fordi en importfortrydelse slettede dem. Findes gennem
--- fortrydelsens kopier af medlemsrækken og gennem medlemsrækkens historik (row_pk). De tæller som Fam_del, så historikken om deres indhold
--- (en note, et faktum, en narrativ en redaktør tilføjede og fortrød) lukkes med personen. plpgsql (sen binding): kopitabellen oprettes senere.
+-- S2 (16b fix-runde 2) og B63a (fix-runde 3): familier, en person var medlem af, men som ikke findes mere, fordi en importfortrydelse slettede dem.
+-- Kun familier med en fortrydelseskopi (tabel='family') er spøgelsesfamilier; en familie, en redaktør slettede uden for enhver import, er det ikke
+-- (dens historik tilhører de andre medlemmer). Live-reglen gælder kopiens medlemmer: højst én anden partner og ingen andre medlemmer, ellers
+-- bevares familiens historik (som fam_keep). De tæller som Fam_del, så historikken om deres indhold (en note, et faktum, en narrativ en redaktør
+-- tilføjede og fortrød) lukkes med personen. plpgsql (sen binding): kopitabellen oprettes senere.
 CREATE OR REPLACE FUNCTION private.person_purge_spoegelsesfamilier(p_person_id bigint)
 RETURNS TABLE(id bigint) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $purge_spoegelse$
 BEGIN
   RETURN QUERY
   SELECT DISTINCT x.fid FROM (
-    SELECT (r.raekke->>'family_id')::bigint AS fid FROM private.creation_import_fortrydelse_raekke r
-     WHERE r.tabel='family_member' AND r.raekke->>'person_id'=p_person_id::text
-    UNION
-    SELECT (r.raekke->>'id')::bigint FROM private.creation_import_fortrydelse_raekke r
+    SELECT (r.raekke->>'id')::bigint AS fid FROM private.creation_import_fortrydelse_raekke r
      WHERE r.tabel='family' AND r.person_ids @> ARRAY[p_person_id]
     UNION
-    SELECT (e.row_pk->>'family_id')::bigint FROM public.change_event e
-     WHERE e.tabel='family_member' AND e.row_pk->>'person_id'=p_person_id::text) x
-  WHERE x.fid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.family f WHERE f.id=x.fid);
+    SELECT (m.raekke->>'family_id')::bigint FROM private.creation_import_fortrydelse_raekke m
+     WHERE m.tabel='family_member' AND m.raekke->>'person_id'=p_person_id::text
+       AND EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke r
+         WHERE r.tabel='family' AND r.raekke->>'id'=m.raekke->>'family_id')) x
+  WHERE x.fid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.family f WHERE f.id=x.fid)
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke m
+      WHERE m.tabel='family_member' AND m.raekke->>'family_id'=x.fid::text
+        AND m.raekke->>'person_id'<>p_person_id::text AND m.raekke->>'rolle'<>'partner')
+    AND (SELECT count(DISTINCT m.raekke->>'person_id') FROM private.creation_import_fortrydelse_raekke m
+      WHERE m.tabel='family_member' AND m.raekke->>'family_id'=x.fid::text
+        AND m.raekke->>'person_id'<>p_person_id::text AND m.raekke->>'rolle'='partner')<=1;
 END
 $purge_spoegelse$;
 REVOKE ALL ON FUNCTION private.person_purge_spoegelsesfamilier(bigint) FROM PUBLIC,anon,authenticated,service_role;
@@ -26973,7 +26980,18 @@ WITH RECURSIVE
       (t.target_type='family' OR (t.target_type='fact' AND t.target_id IN (SELECT id FROM ff))
         OR (t.target_type='relation' AND t.target_id IN (SELECT id FROM rf_all))
         OR (t.target_type='assertion' AND t.target_id IN (SELECT a.id FROM public.assertion a WHERE
-          (a.target_type='fact' AND a.target_id IN (SELECT id FROM ff)) OR (a.target_type='relation' AND a.target_id IN (SELECT id FROM rf_all))))) AS family_target
+          (a.target_type='fact' AND a.target_id IN (SELECT id FROM ff)) OR (a.target_type='relation' AND a.target_id IN (SELECT id FROM rf_all))))) AS family_target,
+      -- B55a (16b fix-runde 3): en promotion, hvis INSERT står på en imports skriveliste, er importens egen; S39f viger for den.
+      EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.tabel='private.interpretation_promotion' AND w.op='INSERT'
+        AND w.pk=jsonb_build_object('id',t.id)) AS import_egen,
+      -- R39: andres bevarede promotion, hvor P's persona er en gældende part, men ikke principal (S39f's betingelse).
+      (t.target_type='family' AND t.target_id IN (SELECT id FROM fam_keep) AND NOT (coalesce(i.source_persona_id IN (SELECT id FROM x),false) OR EXISTS (
+        SELECT 1 FROM private.interpretation_party_current principal
+        WHERE principal.interpretation_key=i.interpretation_key AND principal.party_role='principal'
+          AND principal.source_persona_id IN (SELECT id FROM x)))
+        AND EXISTS (SELECT 1 FROM private.interpretation_party_current party
+          WHERE party.interpretation_key=i.interpretation_key AND party.party_role<>'principal'
+            AND party.source_persona_id IN (SELECT id FROM x))) AS blok_naer
     FROM private.interpretation_promotion t JOIN private.interpretation i ON i.id=t.interpretation_id
     WHERE (t.target_type='person' AND t.target_id=p_person_id)
       OR (t.target_type='family' AND t.target_id IN (SELECT id FROM fam))
@@ -26982,7 +27000,7 @@ WITH RECURSIVE
       OR (t.target_type='relation' AND t.target_id IN (SELECT id FROM rd))
       OR (t.target_type='narrative' AND t.target_id IN (SELECT id FROM n))
       OR (t.target_type='haendelse' AND t.target_id IN (SELECT id FROM h))),
-  prom AS MATERIALIZED (SELECT id,keep_family FROM prom_target WHERE NOT family_target OR own_binding),
+  prom AS MATERIALIZED (SELECT id,keep_family FROM prom_target WHERE NOT family_target OR own_binding OR (blok_naer AND import_egen)),
   prom_other AS MATERIALIZED (SELECT id FROM prom_target WHERE family_target AND NOT keep_family
     AND NOT own_binding),
   jrx AS (SELECT '"[a-z_]*person[a-z_]*": "?'||p_person_id::text||'"?[],}]|"[a-z_]*(person|partner)[a-z_]*": \[[^]]*\m'||p_person_id::text||'\M' AS rx),
@@ -27148,10 +27166,7 @@ WITH RECURSIVE
   -- R39: behold andres promotion intakt; P må først slettes efter redaktionel rettelse.
   -- interpretation_party_current afgrænser til den gældende part, aldrig historiske partsrækker.
   SELECT 'S39f'::text,'private.interpretation_promotion'::text,jsonb_build_object('id',t.id),'blokér'::text,NULL::text,'{}'::jsonb,0
-    FROM prom_target t WHERE t.keep_family AND NOT t.own_binding AND EXISTS (
-      SELECT 1 FROM private.interpretation_party_current party
-      WHERE party.interpretation_key=t.interpretation_key AND party.party_role<>'principal'
-        AND party.source_persona_id IN (SELECT id FROM x))
+    FROM prom_target t WHERE t.blok_naer AND NOT t.import_egen
   UNION ALL
   SELECT 'S40'::text,'private.legacy_placement_disposition'::text,jsonb_build_object('person_id',t.person_id,'source_id',t.source_id,'version',t.version),'slet'::text,'egen'::text,'{}'::jsonb,0
     FROM private.legacy_placement_disposition t WHERE t.person_id=p_person_id
@@ -27549,7 +27564,14 @@ BEGIN
           OR EXISTS (SELECT 1 FROM private.interpretation_party_current pc
             JOIN private.source_persona_identity x ON x.source_persona_id=pc.source_persona_id
             WHERE pc.interpretation_key=i.interpretation_key AND pc.party_role='principal'
-              AND x.decision_status='accepted' AND x.canonical_person_id=m.person_id))) INTO v_ok;
+              AND x.decision_status='accepted' AND x.canonical_person_id=m.person_id)
+          -- B55a (16b fix-runde 3): importens egen promotion (INSERT på en imports skriveliste), hvor P's persona er en gældende part.
+          OR (p_old->>'target_type'='family' AND EXISTS (SELECT 1 FROM private.creation_import_write w
+              WHERE w.tabel='private.interpretation_promotion' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',p_old->'id'))
+            AND EXISTS (SELECT 1 FROM private.interpretation_party_current pc
+              JOIN private.source_persona_identity x ON x.source_persona_id=pc.source_persona_id
+              WHERE pc.interpretation_key=i.interpretation_key AND pc.party_role<>'principal'
+                AND x.decision_status='accepted' AND x.canonical_person_id=m.person_id)))) INTO v_ok;
       RETURN v_ok;
     ELSE RETURN false;
   END CASE;

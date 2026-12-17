@@ -15963,11 +15963,11 @@ BEGIN
     ('private.import_fortryd_personer(text,jsonb)','9833e8e220c35725cb8f9fd720a7b0be','search_path=pg_catalog, public, private',NULL),
     ('private.import_fortryd_raekkefoelge()','d831c9895a0a34b1d3f12e40e04a74f8','search_path=pg_catalog',NULL),
     ('private.import_fortryd_slet_tabel(text)','74458b6079fa5be92c4ad74ab6e5f46f','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_plan_fra_historik(bigint,jsonb)','7bee1bc8fcccbf1c9e1fef17ade014e6','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_plan_fra_historik(bigint,jsonb)','3c233f044297dd00398e4c3c036029f9','search_path=pg_catalog, public, private',NULL),
     -- Fix-runde 1 (B63, B52b, I1): personsletningens gate og preview, personsletningens krop og fortrydelsen af et change_set pinnes (B52 krævede det).
     ('private.person_purge_preview_fra_plan(bigint,jsonb)','05a106617f8f97eff44b2c08f5d8bd00','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_historik(bigint)','e3697e3f09915541a2674c564674047a','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_spoegelsesfamilier(bigint)','1b969e4d5b1f46997a52ed1fec11dfc6','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_spoegelsesfamilier(bigint)','984795a17b1c17caad948a6384736471','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_findes(bigint)','6ab751a2c3c42acd6d1664dd033e8133','search_path=pg_catalog, public, private',NULL),
     ('public.red_slet_person_helt_preview(bigint)','04f087c20fe057f9a46f70e581dfd109','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_slet_person_helt(bigint,text)','afc8f7a840138864245ea7c167dffe4f','search_path=pg_catalog, public, private','authenticated'),

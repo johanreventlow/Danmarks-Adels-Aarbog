@@ -19,6 +19,9 @@ CREATE FUNCTION pg_temp.fo_fortryd(p_import uuid,p_tryk text,p_preview text DEFA
 DECLARE v_key text:=(SELECT import_key FROM private.creation_import WHERE id=p_import); v_p text;
   v_auth uuid; v_batch uuid; v_el text; v_payload jsonb; v_res jsonb;
 BEGIN
+  -- m11 (16b fix-runde 3): fixturens ventende udskudte kontroller køres nu, så kun fortrydelsens egne står tilbage til »IMMEDIATE« før ROLLBACK.
+  SET CONSTRAINTS ALL IMMEDIATE;
+  SET CONSTRAINTS ALL DEFERRED;
   v_p:=coalesce(p_preview,public.red_fortryd_import_preview(p_import)->>'preview_sha256');
   v_el:='import-reverse:'||v_key;
   v_auth:=pg_temp.fo_auth(p_import,p_tryk,v_p);

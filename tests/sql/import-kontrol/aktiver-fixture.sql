@@ -97,14 +97,15 @@ END $$;
 -- Task 15b fix 1 (B62): et scenarie med ALT en læser kan se: personer, narrativer, personfakta, en familie med børn, ægtefælle og vielse (family_marriage),
 -- samt en personpost med navn og fødsel (fakta). Kræver fixturerne rygrad, hjaelpere, person, identitet, fakta, aegtefaelle, accept, familie,
 -- fortryd-hjaelpere og denne fil. Importen sættes til »skrevet«, slægten til inaktiv. Giver s || {personer: {nøgle: id}, familie: id}.
-CREATE FUNCTION pg_temp.ak_alt(p_nr integer) RETURNS jsonb LANGUAGE plpgsql AS $$
+-- p_boern: familiens børn (som standard to); et tomt array giver en familie med kun de to ægtefæller (16b fix 3, B63a).
+CREATE FUNCTION pg_temp.ak_alt(p_nr integer,p_boern text[] DEFAULT ARRAY['fm-c1','fm-c2']) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE s jsonb; v_imp uuid; v_pers jsonb; p jsonb; v_fam bigint;
 BEGIN
   s:=pg_temp.pf_scenarie(p_nr,0,true,pg_temp.fm_extra()||pg_temp.fk_extra()); v_imp:=(s->>'import')::uuid;
   v_pers:=pg_temp.fk_personer(s,'alt-s5-'||p_nr,ARRAY['fm-c1','fm-c2','fm-a','fk-a']);
   PERFORM pg_temp.fm_s3_flyt(s);
   PERFORM pg_temp.ag_koer(v_imp,'spouse_create','alt-sp-'||p_nr,jsonb_build_array(pg_temp.ag_create(s,'fm-a#1')));
-  p:=pg_temp.fm_payload(s,'fm-a',1,ARRAY['fm-c1','fm-c2'],2,'fm-a#1');
+  p:=pg_temp.fm_payload(s,'fm-a',1,p_boern,2,'fm-a#1');
   PERFORM pg_temp.fm_koer(v_imp,'alt-f-'||p_nr,jsonb_build_array(p));
   v_fam:=pg_temp.fm_familie(v_imp,pg_temp.fm_element(p));
   PERFORM pg_temp.fm_accept(s,'alt-acc-'||p_nr,'fm-a#1',p);
