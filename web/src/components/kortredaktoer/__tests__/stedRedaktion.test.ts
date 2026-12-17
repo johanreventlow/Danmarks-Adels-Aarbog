@@ -44,10 +44,28 @@ describe('foreslaaRetning', () => {
     expect(foreslaaRetning(punkt, forelaeder).linje).toBe('#2 er valgt som mål: har punkt');
   });
 
-  it('bruger forælder, når punkt og Wikidata-ID ikke adskiller', () => {
+  it('bruger forælder, når spærringen ikke afgør retningen', () => {
+    // Ingen af stederne har punkt/ID: begge retninger passerer.
     expect(foreslaaRetning(sted('1', { parent_id: '9' }), sted('2')).linje).toBe('#1 er valgt som mål: har forælder');
+    // Punkt mod Wikidata-ID: begge retninger spærres, så forælderen afgør.
     expect(foreslaaRetning(sted('1', { lat: 1, lon: 1, parent_id: '9' }), sted('2', { wikidata_qid: 'Q2' })).linje)
       .toBe('#1 er valgt som mål: har forælder');
+  });
+
+  it('lader spærringen afgøre mellem punkt+ID og kun punkt, i begge retninger', () => {
+    const begge = sted('1', { lat: 1, lon: 1, wikidata_qid: 'Q1' });
+    const kunPunkt = sted('2', { lat: 2, lon: 2 });
+    expect(foreslaaRetning(begge, kunPunkt)).toEqual({
+      vend: true, uafgjort: false, linje: '#1 er valgt som mål: har Wikidata-ID',
+    });
+    expect(foreslaaRetning(kunPunkt, begge)).toEqual({ vend: false, uafgjort: false, linje: null });
+  });
+
+  it('vender ikke ind i en spærret retning, selv om forælderen peger dén vej', () => {
+    // fra har forælder, men et vendt par (til → fra) ville miste til's Wikidata-ID.
+    const fraSted = sted('1', { lat: 1, lon: 1, parent_id: '9' });
+    const tilSted = sted('2', { lat: 2, lon: 2, wikidata_qid: 'Q2' });
+    expect(foreslaaRetning(fraSted, tilSted)).toEqual({ vend: false, uafgjort: false, linje: null });
   });
 
   it('bruger flest henvisninger til sidst, og et uafgjort tal beholder redaktørens valg', () => {
