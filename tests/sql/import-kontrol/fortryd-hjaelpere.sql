@@ -126,3 +126,51 @@ BEGIN
   SELECT count(*) INTO n FROM private.creation_import_slettetilladelse WHERE xid=pg_current_xact_id() AND backend_pid=pg_backend_pid();
   RETURN n;
 END $$;
+
+-- Task 15c (B57): fire staged personer i fixturens kilde (-990061). ord og imp har eget external_id; ord_ptn og ptn er partner-stubs
+-- (ingen external_id) i hver sin familie med ord. Med p_import står imp og ptn på skrivelisten for en ny import (person, INSERT).
+-- Giver {import, ord, imp, ord_ptn, ptn}.
+CREATE FUNCTION pg_temp.ft_pub_fixtur(p_navn text,p_import boolean) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_import uuid; v_batch uuid; v_ord bigint; v_imp bigint; v_op bigint; v_ptn bigint; v_f1 bigint; v_f2 bigint;
+BEGIN
+  INSERT INTO public.person(staged,levende,privat) VALUES (true,false,false) RETURNING id INTO v_ord;
+  INSERT INTO public.person(staged,levende,privat) VALUES (true,false,false) RETURNING id INTO v_imp;
+  INSERT INTO public.person(staged,levende,privat) VALUES (true,false,false) RETURNING id INTO v_op;
+  INSERT INTO public.person(staged,levende,privat) VALUES (true,false,false) RETURNING id INTO v_ptn;
+  INSERT INTO public.person_external_id(person_id,source_id,record_key) VALUES (v_ord,-990061,'ft-pub-ord-'||p_navn),(v_imp,-990061,'ft-pub-imp-'||p_navn);
+  INSERT INTO public.family(type) VALUES ('vielse') RETURNING id INTO v_f1;
+  INSERT INTO public.family(type) VALUES ('vielse') RETURNING id INTO v_f2;
+  INSERT INTO public.family_member(family_id,person_id,rolle,ordinal) VALUES
+    (v_f1,v_ord,'partner',1),(v_f1,v_op,'partner',2),(v_f2,v_ord,'partner',1),(v_f2,v_ptn,'partner',2);
+  IF p_import THEN
+    v_import:=pg_temp.ft_skrevet_import('pub-'||p_navn);
+    v_batch:=current_setting('ft.s3a')::uuid;
+    INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
+    SELECT v_import,v_batch,coalesce((SELECT max(seq) FROM private.creation_import_write WHERE batch_id=v_batch),0)+r.n,
+           'person',jsonb_build_object('id',r.pid),'INSERT','slettes',true
+      FROM (VALUES (1,v_imp),(2,v_ptn)) r(n,pid);
+  END IF;
+  RETURN jsonb_build_object('import',v_import,'ord',v_ord,'imp',v_imp,'ord_ptn',v_op,'ptn',v_ptn);
+END $$;
+
+-- Task 15c: kører et publiceringskald i en delransaktion, der altid rulles tilbage. Giver {res, afstaget} (afstaget = de staged
+-- personer, der er ryddet af kaldet, sorteret) eller {fejl}.
+CREATE FUNCTION pg_temp.ft_pub_probe(p_sql text) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_res jsonb; v_ids bigint[]; v_foer bigint[];
+BEGIN
+  SELECT coalesce(array_agg(id ORDER BY id),'{}') INTO v_foer FROM public.person WHERE staged;
+  BEGIN
+    EXECUTE p_sql INTO v_res;
+    SELECT coalesce(array_agg(x ORDER BY x),'{}') INTO v_ids FROM unnest(v_foer) x
+     WHERE NOT EXISTS (SELECT 1 FROM public.person WHERE id=x AND staged);
+    RAISE EXCEPTION 'FT_RULLET_TILBAGE';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM<>'FT_RULLET_TILBAGE' THEN RETURN jsonb_build_object('fejl',SQLERRM); END IF;
+  END;
+  RETURN jsonb_build_object('res',v_res,'afstaget',to_jsonb(v_ids));
+END $$;
+
+-- Task 15c: sorteret id-liste som jsonb.
+CREATE FUNCTION pg_temp.ft_ids(VARIADIC p_ids bigint[]) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+  SELECT to_jsonb(coalesce(array_agg(x ORDER BY x),'{}'::bigint[])) FROM unnest(p_ids) x
+$$;

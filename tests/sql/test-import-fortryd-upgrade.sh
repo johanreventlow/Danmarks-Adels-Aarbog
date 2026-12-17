@@ -82,7 +82,9 @@ for db in "$dbf" "$dbp"; do
       skrevet_kraever_godkendelse_nuvaerende_koersel skrevet_kraever_udskudt_forberedt stub_writere_afviser \
       laaseorden_family_create overgang_replay_afvist_foer_forbrug anden_aktivering_ny_autorisation \
       laase_samme_som_to_sessioner skriv_og_fjern_rundtur skriv_fjern_skriv slettetilladelse_kraeves \
-      slettetilladelse_lukket_liste slettetilladelse_lever_kun_i_transaktion fjern_bevarer_fremmede; do
+      slettetilladelse_lukket_liste slettetilladelse_lever_kun_i_transaktion fjern_bevarer_fremmede \
+      publicer_udgave_springer_import_over publicer_personer_springer_import_over publicer_efter_aktivering_uaendret \
+      publicer_uden_import_bitidentisk; do
     q "$db" -v gruppe="$gruppe" -f tests/sql/test-import-fortryd.sql
   done
 done

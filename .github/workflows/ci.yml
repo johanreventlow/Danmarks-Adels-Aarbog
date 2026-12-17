@@ -552,6 +552,11 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slettetilladelse_lukket_liste -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slettetilladelse_lever_kun_i_transaktion -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fjern_bevarer_fremmede -f tests/sql/test-import-fortryd.sql
+          # 7b L1b PR 3 Task 15c (B57): publicering af udgave og personer springer importens uaktiverede personer over.
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=publicer_udgave_springer_import_over -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=publicer_personer_springer_import_over -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=publicer_efter_aktivering_uaendret -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=publicer_uden_import_bitidentisk -f tests/sql/test-import-fortryd.sql
           # 7b L1a Task 13: planner-statistikken kender det nye snapshotnavn uden autoanalyze.
           PGHOST=localhost PGUSER=postgres bash tests/sql/import-kontrol/test-snapshot-statistik.sh
           # 7b L0 Task 8: tabeldækkende før/efter-sammenligning af en COMMITTET syntetisk import (egne baser importcmp_*).

@@ -13,7 +13,11 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
          'skrevet_kraever_godkendelse_nuvaerende_koersel','skrevet_kraever_udskudt_forberedt','stub_writere_afviser',
          'laaseorden_family_create','overgang_replay_afvist_foer_forbrug','anden_aktivering_ny_autorisation',
          'laase_samme_som_to_sessioner','skriv_og_fjern_rundtur','skriv_fjern_skriv','slettetilladelse_kraeves',
-         'slettetilladelse_lukket_liste','slettetilladelse_lever_kun_i_transaktion','fjern_bevarer_fremmede') AS gruppe_kendt,
+         'slettetilladelse_lukket_liste','slettetilladelse_lever_kun_i_transaktion','fjern_bevarer_fremmede',
+         'publicer_udgave_springer_import_over','publicer_personer_springer_import_over','publicer_efter_aktivering_uaendret',
+         'publicer_uden_import_bitidentisk') AS gruppe_kendt,
+       :'gruppe'='publicer_udgave_springer_import_over' AS g_pu, :'gruppe'='publicer_personer_springer_import_over' AS g_pp,
+       :'gruppe'='publicer_efter_aktivering_uaendret' AS g_pa, :'gruppe'='publicer_uden_import_bitidentisk' AS g_pb,
        :'gruppe'='skriv_og_fjern_rundtur' AS g_rundtur, :'gruppe'='skriv_fjern_skriv' AS g_fjern_skriv,
        :'gruppe'='slettetilladelse_kraeves' AS g_kraeves, :'gruppe'='slettetilladelse_lukket_liste' AS g_lukket,
        :'gruppe'='slettetilladelse_lever_kun_i_transaktion' AS g_levetid, :'gruppe'='fjern_bevarer_fremmede' AS g_fremmede,
@@ -799,6 +803,119 @@ BEGIN
   PERFORM set_config('app.creation_import_batch','',true);
   PERFORM pg_temp.ft_tjek('fremmede_uden_batch_afvist',
     pg_temp.udskudt_fejl(format('SELECT private.udskudte_fjern(%L)',(s1->>'import')))='IMPORT_UDSKUDT_IMPORT_KRAEVET');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== publicer_udgave_springer_import_over (Task 15c, B57): importens uaktiverede personer springes over =====
+\if :g_pu
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE f jsonb:=pg_temp.ft_pub_fixtur('pu',true); v_status text; r jsonb;
+BEGIN
+  FOREACH v_status IN ARRAY ARRAY['forberedt','delvist skrevet','skrevet','skjult igen','fortrudt'] LOOP
+    UPDATE private.creation_import SET status=v_status WHERE id=(f->>'import')::uuid;
+    r:=pg_temp.ft_pub_probe('SELECT public.red_publicer_udgave(-990061)');
+    PERFORM pg_temp.ft_tjek('udgave_'||v_status||'_kun_almindelige_afstaget',
+      r->'afstaget'=pg_temp.ft_ids((f->>'ord')::bigint,(f->>'ord_ptn')::bigint));
+    PERFORM pg_temp.ft_tjek('udgave_'||v_status||'_antal_springet_over',
+      (r->'res'->>'springes_over_import')::int=2 AND (r->'res'->>'personer_afstaget')::int=2
+      AND (r->'res'->>'publiceret_source')::bigint=-990061);
+  END LOOP;
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== publicer_personer_springer_import_over (Task 15c, B57): samme for udvalgte personer, inkl. familiegrenen =====
+\if :g_pp
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE f jsonb:=pg_temp.ft_pub_fixtur('pp',true); v_status text; r jsonb;
+BEGIN
+  FOREACH v_status IN ARRAY ARRAY['forberedt','delvist skrevet','skrevet'] LOOP
+    UPDATE private.creation_import SET status=v_status WHERE id=(f->>'import')::uuid;
+    -- ord (almindelig) + imp (importens): ord, ord_ptn afstaget; ptn (importens partner via familien) og imp springes over.
+    r:=pg_temp.ft_pub_probe(format('SELECT public.red_publicer_personer(ARRAY[%s,%s]::bigint[])',f->>'ord',f->>'imp'));
+    PERFORM pg_temp.ft_tjek('personer_'||v_status||'_kun_almindelige_afstaget',
+      r->'afstaget'=pg_temp.ft_ids((f->>'ord')::bigint,(f->>'ord_ptn')::bigint));
+    PERFORM pg_temp.ft_tjek('personer_'||v_status||'_antal_springet_over',
+      (r->'res'->>'springes_over_import')::int=2 AND (r->'res'->>'personer_afstaget')::int=2);
+    -- Kun importens person: ingen afvisning, intet afstaget, ét sprunget over.
+    r:=pg_temp.ft_pub_probe(format('SELECT public.red_publicer_personer(ARRAY[%s]::bigint[])',f->>'imp'));
+    PERFORM pg_temp.ft_tjek('personer_'||v_status||'_kun_import_er_filter_ikke_afvisning',
+      r?'res' AND NOT r?'fejl' AND r->'afstaget'='[]'::jsonb
+      AND (r->'res'->>'springes_over_import')::int=1 AND (r->'res'->>'personer_afstaget')::int=0);
+  END LOOP;
+  -- Familiegrenen alene: ord vælges; den staged partner ptn står på importens skriveliste og springes over.
+  UPDATE private.creation_import SET status='skrevet' WHERE id=(f->>'import')::uuid;
+  r:=pg_temp.ft_pub_probe(format('SELECT public.red_publicer_personer(ARRAY[%s]::bigint[])',f->>'ord'));
+  PERFORM pg_temp.ft_tjek('personer_familiegren_partner_springes_over',
+    NOT (r->'afstaget' @> to_jsonb((f->>'ptn')::bigint)) AND (r->'afstaget' @> to_jsonb((f->>'ord_ptn')::bigint))
+    AND (r->'res'->>'springes_over_import')::int=1);
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== publicer_efter_aktivering_uaendret (Task 15c): en import i status publiceret filtreres ikke =====
+\if :g_pa
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE f jsonb:=pg_temp.ft_pub_fixtur('pa',true); r jsonb;
+  v_alle jsonb;
+BEGIN
+  UPDATE private.creation_import SET status='publiceret' WHERE id=(f->>'import')::uuid;
+  v_alle:=pg_temp.ft_ids((f->>'ord')::bigint,(f->>'imp')::bigint,(f->>'ord_ptn')::bigint,(f->>'ptn')::bigint);
+  r:=pg_temp.ft_pub_probe('SELECT public.red_publicer_udgave(-990061)');
+  PERFORM pg_temp.ft_tjek('udgave_publiceret_import_ikke_filtreret',
+    r->'afstaget'=v_alle AND (r->'res'->>'springes_over_import')::int=0 AND (r->'res'->>'personer_afstaget')::int=4);
+  r:=pg_temp.ft_pub_probe(format('SELECT public.red_publicer_personer(ARRAY[%s,%s]::bigint[])',f->>'ord',f->>'imp'));
+  PERFORM pg_temp.ft_tjek('personer_publiceret_import_ikke_filtreret',
+    r->'afstaget'=v_alle AND (r->'res'->>'springes_over_import')::int=0 AND (r->'res'->>'personer_afstaget')::int=4);
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== publicer_uden_import_bitidentisk (Task 15c): uden importskriveliste er adfærden som før, nøglen står på 0 =====
+\if :g_pb
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE f jsonb:=pg_temp.ft_pub_fixtur('pb',false); r jsonb; v_gammel jsonb; v_ids bigint[];
+BEGIN
+  -- Udgave: den gamle udvælgelse (uændret SQL fra før 15c) mod kaldets faktiske resultat.
+  SELECT pg_temp.ft_ids(VARIADIC coalesce(array_agg(p.id),'{}'::bigint[])) INTO v_gammel FROM public.person p
+   WHERE p.staged=true
+     AND (EXISTS (SELECT 1 FROM public.person_external_id pei WHERE pei.person_id=p.id AND pei.source_id=-990061)
+       OR EXISTS (SELECT 1 FROM public.family_member fm1
+                  JOIN public.family_member fm2 ON fm2.family_id=fm1.family_id
+                  JOIN public.person_external_id pei ON pei.person_id=fm2.person_id AND pei.source_id=-990061
+                  WHERE fm1.person_id=p.id));
+  r:=pg_temp.ft_pub_probe('SELECT public.red_publicer_udgave(-990061)');
+  PERFORM pg_temp.ft_tjek('udgave_uden_import_samme_personer',r->'afstaget'=v_gammel AND jsonb_array_length(v_gammel)=4);
+  PERFORM pg_temp.ft_tjek('udgave_uden_import_samme_json',
+    r->'res'=jsonb_build_object('publiceret_source',-990061,'personer_afstaget',4,'springes_over_import',0));
+  -- Personer.
+  SELECT pg_temp.ft_ids(VARIADIC coalesce(array_agg(p.id),'{}'::bigint[])) INTO v_gammel FROM public.person p
+   WHERE p.staged=true
+     AND (p.id=ANY(ARRAY[(f->>'ord')::bigint])
+       OR EXISTS (SELECT 1 FROM public.family_member fm1
+                  JOIN public.family_member fm2 ON fm2.family_id=fm1.family_id
+                  WHERE fm1.person_id=p.id AND fm2.person_id=ANY(ARRAY[(f->>'ord')::bigint])));
+  r:=pg_temp.ft_pub_probe(format('SELECT public.red_publicer_personer(ARRAY[%s]::bigint[])',f->>'ord'));
+  PERFORM pg_temp.ft_tjek('personer_uden_import_samme_personer',r->'afstaget'=v_gammel AND jsonb_array_length(v_gammel)=3);
+  PERFORM pg_temp.ft_tjek('personer_uden_import_samme_json',
+    r->'res'=jsonb_build_object('valgte_person_ids',jsonb_build_array((f->>'ord')::bigint),'personer_afstaget',3,'springes_over_import',0));
 END $test$;
 ROLLBACK;
 \endif

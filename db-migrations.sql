@@ -69650,6 +69650,84 @@ BEGIN
   RETURN v_n;
 END $$;
 
+-- Task 15c (B57): importvagten i de to prodfunktioner, web bruger til at publicere (filter, ikke afvisning). Signaturer, returtype,
+-- redaktionsgate og eksisterende nøgler er uændrede; CREATE OR REPLACE bevarer ACL (kun authenticated). Kroppene er byte-ens med schema.sql.
+CREATE OR REPLACE FUNCTION public.red_publicer_udgave(p_source_id bigint)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE v_n integer; v_skip integer;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN
+    RAISE EXCEPTION 'Kun redaktion må publicere en udgave (din rolle: %)', current_rolle();
+  END IF;
+  -- Review 37 D7: publiceringen er ét ændringssæt (som red_publicer_personer), så den står i historikken og kan
+  -- fortrydes med ét klik (personerne skjules igen), hvis intet er redigeret siden (projektejeren 2026-11-22).
+  PERFORM begin_change_set('red_publicer_udgave', format('Publicerede udgave %s', p_source_id), NULL, NULL);
+  UPDATE person p SET staged = false
+  WHERE p.staged = true
+    AND (EXISTS (SELECT 1 FROM person_external_id pei
+                 WHERE pei.person_id = p.id AND pei.source_id = p_source_id)
+      OR EXISTS (SELECT 1 FROM family_member fm1
+                 JOIN family_member fm2 ON fm2.family_id = fm1.family_id
+                 JOIN person_external_id pei ON pei.person_id = fm2.person_id
+                   AND pei.source_id = p_source_id
+                 WHERE fm1.person_id = p.id))
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import i
+                    JOIN private.creation_import_write w ON w.import_id = i.id AND w.tabel = 'person' AND w.op = 'INSERT'
+                    WHERE i.status <> 'publiceret' AND w.pk = jsonb_build_object('id', p.id));
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  -- 7b L1b PR3 (Task 15c, B57): personer på skrivelisten for en import, der endnu ikke er aktiveret (status <> 'publiceret'), springes over;
+  -- antallet returneres. Det er et filter, ikke en afvisning: resten af udgaven/udvalget publiceres som før.
+  SELECT count(*) INTO v_skip FROM person p
+  WHERE p.staged = true
+    AND (EXISTS (SELECT 1 FROM person_external_id pei
+                 WHERE pei.person_id = p.id AND pei.source_id = p_source_id)
+      OR EXISTS (SELECT 1 FROM family_member fm1
+                 JOIN family_member fm2 ON fm2.family_id = fm1.family_id
+                 JOIN person_external_id pei ON pei.person_id = fm2.person_id
+                   AND pei.source_id = p_source_id
+                 WHERE fm1.person_id = p.id))
+    AND EXISTS (SELECT 1 FROM private.creation_import i
+                    JOIN private.creation_import_write w ON w.import_id = i.id AND w.tabel = 'person' AND w.op = 'INSERT'
+                    WHERE i.status <> 'publiceret' AND w.pk = jsonb_build_object('id', p.id));
+  RETURN jsonb_build_object('publiceret_source', p_source_id, 'personer_afstaget', v_n, 'springes_over_import', v_skip);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.red_publicer_personer(p_person_ids bigint[])
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE v_n integer; v_skip integer;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN
+    RAISE EXCEPTION 'Kun redaktion må publicere personer (din rolle: %)', current_rolle();
+  END IF;
+  IF p_person_ids IS NULL OR array_length(p_person_ids, 1) IS NULL THEN
+    RAISE EXCEPTION 'p_person_ids må ikke være tom';
+  END IF;
+  PERFORM begin_change_set('red_publicer_personer',
+    format('Publicerede %s valgt(e) person(er)', array_length(p_person_ids, 1)), NULL, NULL);
+  UPDATE person p SET staged = false
+  WHERE p.staged = true
+    AND (p.id = ANY(p_person_ids)
+      OR EXISTS (SELECT 1 FROM family_member fm1
+                 JOIN family_member fm2 ON fm2.family_id = fm1.family_id
+                 WHERE fm1.person_id = p.id AND fm2.person_id = ANY(p_person_ids)))
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import i
+                    JOIN private.creation_import_write w ON w.import_id = i.id AND w.tabel = 'person' AND w.op = 'INSERT'
+                    WHERE i.status <> 'publiceret' AND w.pk = jsonb_build_object('id', p.id));
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  -- 7b L1b PR3 (Task 15c, B57): personer på skrivelisten for en import, der endnu ikke er aktiveret (status <> 'publiceret'), springes over;
+  -- antallet returneres. Det er et filter, ikke en afvisning: resten af udgaven/udvalget publiceres som før.
+  SELECT count(*) INTO v_skip FROM person p
+  WHERE p.staged = true
+    AND (p.id = ANY(p_person_ids)
+      OR EXISTS (SELECT 1 FROM family_member fm1
+                 JOIN family_member fm2 ON fm2.family_id = fm1.family_id
+                 WHERE fm1.person_id = p.id AND fm2.person_id = ANY(p_person_ids)))
+    AND EXISTS (SELECT 1 FROM private.creation_import i
+                    JOIN private.creation_import_write w ON w.import_id = i.id AND w.tabel = 'person' AND w.op = 'INSERT'
+                    WHERE i.status <> 'publiceret' AND w.pk = jsonb_build_object('id', p.id));
+  RETURN jsonb_build_object('valgte_person_ids', p_person_ids, 'personer_afstaget', v_n, 'springes_over_import', v_skip);
+END $$;
+
 REVOKE ALL ON FUNCTION private.creation_import_slettetilladte_tabeller(),private.slettetilladelse_tilladt(text,jsonb),
   private.slettetilladelse_giv(text,jsonb),private.slettetilladelse_ryd(),private.udskudte_fjern(uuid)
   FROM PUBLIC,anon,authenticated,service_role;

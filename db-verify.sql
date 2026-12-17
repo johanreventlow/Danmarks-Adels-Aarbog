@@ -15947,7 +15947,10 @@ BEGIN
     ('private.slettetilladelse_tilladt(text,jsonb)','653ecdbd1c0a8f732e6bcf660932a5f2','search_path=pg_catalog, private',NULL),
     ('private.slettetilladelse_giv(text,jsonb)','a11319d08a694214aa5efa07939908a7','search_path=pg_catalog, private',NULL),
     ('private.slettetilladelse_ryd()','1ab650cabe5079ead518d01db1b10d1e','search_path=pg_catalog, private',NULL),
-    ('private.udskudte_fjern(uuid)','fbe28cf0e9c4d22a185ac81c12efbf33','search_path=pg_catalog, public, private',NULL)
+    ('private.udskudte_fjern(uuid)','fbe28cf0e9c4d22a185ac81c12efbf33','search_path=pg_catalog, public, private',NULL),
+    -- Task 15c (B57): importvagten (filter) i de to publiceringsfunktioner, web kalder (prodfunktioner, ACL uændret: kun authenticated).
+    ('public.red_publicer_udgave(bigint)','2de336f90be9467dbc4eb4189afa389d','search_path=public','authenticated'),
+    ('public.red_publicer_personer(bigint[])','7157447061779f1f3990a181f5db4e71','search_path=public','authenticated')
   ) AS p(sig,body_sha,config,klient)
   LOOP
     v_proc:=to_regprocedure(r.sig);
