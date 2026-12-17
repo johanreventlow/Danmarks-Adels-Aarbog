@@ -32,7 +32,8 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
          'slettetilladelse_kun_i_batch',
          'fjern_rydder_kun_egne_tilladelser',
          'aktivering_afviser_fremmede_narrativer',
-         'aktivering_ingen_change_set') AS gruppe_kendt,
+         'aktivering_ingen_change_set',
+         'start_null_hash_afvist') AS gruppe_kendt,
        :'gruppe'='aktiver_skjul_aktiver' AS g_aktiver,
        :'gruppe'='skriv_og_fjern_rundtur' AS g_rundtur, :'gruppe'='skriv_fjern_skriv' AS g_fjern_skriv,
        :'gruppe'='slettetilladelse_kraeves' AS g_kraeves, :'gruppe'='slettetilladelse_lukket_liste' AS g_lukket,
@@ -64,7 +65,8 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
        :'gruppe'='slettetilladelse_kun_i_batch' AS g_giv_batch ,
        :'gruppe'='fjern_rydder_kun_egne_tilladelser' AS g_ryd_egne ,
        :'gruppe'='aktivering_afviser_fremmede_narrativer' AS g_krydstjek ,
-       :'gruppe'='aktivering_ingen_change_set' AS g_b45 \gset
+       :'gruppe'='aktivering_ingen_change_set' AS g_b45 ,
+       :'gruppe'='start_null_hash_afvist' AS g_nullhash \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_FORTRYD_TEST_FEJL: ukendt gruppe'
@@ -1695,6 +1697,48 @@ BEGIN
     AND coalesce(current_setting('app.change_set_id',true),'')='');
   PERFORM pg_temp.ft_tjek('b45_skjul_ingen_event_paa_staged_eller_slaegt',NOT EXISTS (SELECT 1 FROM public.change_event e
      WHERE (e.tabel='person' AND (e.row_pk->>'id')::bigint=ANY(v_pers)) OR (e.tabel='slaegt' AND (e.row_pk->>'id')::bigint=v_sl)));
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== start_null_hash_afvist (I6): en start med NULL-manifest eller NULL-preview afvises, og autorisationen forbruges ikke =====
+-- begin_reimport_kerne sammenlignede hashene med <>, som giver NULL (og dermed ingen afvisning) ved et NULL-argument. Nu IS DISTINCT FROM.
+\if :g_nullhash
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE v_import uuid:=pg_temp.rygrad_import('ft-nullhash'); v_s jsonb; v_a uuid; v_u uuid; v_fejl text;
+BEGIN
+  -- (c) almindelig importbatch med NULL-manifest.
+  v_s:=pg_temp.ft_s3_auth(v_import,'nh-s3',pg_temp.rygrad_sha('nh-pakke'));
+  BEGIN PERFORM public.red_begin_import_batch(v_import,(v_s->>'auth')::uuid,NULL,v_s->>'preview'); v_fejl:='INGEN';
+  EXCEPTION WHEN OTHERS THEN v_fejl:=SQLERRM; END;
+  PERFORM pg_temp.ft_tjek('null_manifest_import_batch_afvist',v_fejl='REIMPORT_WRITER_AUTHORIZATION_INVALID');
+  PERFORM pg_temp.ft_tjek('null_manifest_import_batch_auth_staar_issued',
+    (SELECT status FROM private.reimport_authorization WHERE id=(v_s->>'auth')::uuid)='issued');
+  -- (a), (b) overgangsstart med NULL-manifest og NULL-preview.
+  UPDATE private.creation_import SET status='skrevet' WHERE id=v_import;
+  v_a:=pg_temp.ft_overgang_auth(v_import,'import_activate','nh-a');
+  BEGIN PERFORM public.red_begin_import_overgang(v_import,v_a,NULL,pg_temp.ft_p('nh-a')); v_fejl:='INGEN';
+  EXCEPTION WHEN OTHERS THEN v_fejl:=SQLERRM; END;
+  PERFORM pg_temp.ft_tjek('null_manifest_overgang_afvist',v_fejl='REIMPORT_WRITER_AUTHORIZATION_INVALID');
+  BEGIN PERFORM public.red_begin_import_overgang(v_import,v_a,pg_temp.ft_m('nh-a'),NULL); v_fejl:='INGEN';
+  EXCEPTION WHEN OTHERS THEN v_fejl:=SQLERRM; END;
+  PERFORM pg_temp.ft_tjek('null_preview_overgang_afvist',v_fejl='REIMPORT_WRITER_AUTHORIZATION_INVALID');
+  PERFORM pg_temp.ft_tjek('null_overgang_auth_staar_issued',
+    (SELECT status FROM private.reimport_authorization WHERE id=v_a)='issued');
+  -- (d) en ubundet reimport-autorisation med NULL-manifest.
+  v_u:=pg_temp.rygrad_autoriser(pg_temp.rygrad_sha('nh-um'),pg_temp.rygrad_sha('nh-up'),'{"person_creates":0,"source_evidence":0}','{}');
+  BEGIN PERFORM public.red_begin_reimport(v_u,NULL,pg_temp.rygrad_sha('nh-up')); v_fejl:='INGEN';
+  EXCEPTION WHEN OTHERS THEN v_fejl:=SQLERRM; END;
+  PERFORM pg_temp.ft_tjek('null_manifest_reimport_afvist',v_fejl='REIMPORT_WRITER_AUTHORIZATION_INVALID');
+  BEGIN PERFORM public.red_begin_reimport(v_u,pg_temp.rygrad_sha('nh-um'),NULL); v_fejl:='INGEN';
+  EXCEPTION WHEN OTHERS THEN v_fejl:=SQLERRM; END;
+  PERFORM pg_temp.ft_tjek('null_preview_reimport_afvist',v_fejl='REIMPORT_WRITER_AUTHORIZATION_INVALID');
+  PERFORM pg_temp.ft_tjek('null_reimport_auth_staar_issued',
+    (SELECT status FROM private.reimport_authorization WHERE id=v_u)='issued');
 END $test$;
 ROLLBACK;
 \endif

@@ -15925,7 +15925,7 @@ DECLARE r record; v_proc oid; v_acl text[]; v_stub text; v_rel regclass;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('private.import_overgang_startstatus(text)','5abb47a586e5b588cf38d8f9d5c48e07','search_path=pg_catalog',NULL),
-    ('private.begin_reimport_kerne(uuid,text,text)','fd17e35e92ae560a7440009a4eba21db','search_path=pg_catalog, public, private',NULL),
+    ('private.begin_reimport_kerne(uuid,text,text)','e279ace80215ef1d06ae3668707e04a9','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_undtagelser()','823dcd1c5416c6c7e898c59b5891a335','search_path=pg_catalog, public, private',NULL),
     ('public.red_begin_reimport(uuid,text,text)','88283b36392bb5000bb22a599bb5db05','search_path=pg_catalog, public, private','authenticated'),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','e8660a825abbad5d3c2c609cc64319d2','search_path=pg_catalog, public, private',NULL),
