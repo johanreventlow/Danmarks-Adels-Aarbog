@@ -3,8 +3,9 @@
 // maplibre-gl er mocket globalt (src/test/setup.ts); her lyttes der på mock-klassernes prototyper.
 // Seglbillederne indlæses asynkront via Image; i denne test mockes registrerSeglBilleder, så den
 // resolver straks (selve registreringen testes i kortSeglBilleder.test.ts).
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import maplibregl from 'maplibre-gl';
+import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stedsnoegle, type KortLag, type Periode } from '@daa/core';
 import type { GeoPoint } from '../../data/types';
@@ -32,7 +33,8 @@ type Fc = { features: { properties: Egenskaber }[] };
 
 async function monter(
   points: GeoPoint[],
-  opts: { mode?: 'mini' | 'explorer'; lag?: KortLag[]; periode?: Periode | null; visUdenAar?: boolean; visTal?: boolean; udenCallbacks?: boolean } = {},
+  opts: { mode?: 'mini' | 'explorer'; lag?: KortLag[]; periode?: Periode | null; visUdenAar?: boolean; visTal?: boolean; udenCallbacks?: boolean;
+    ekstra?: Partial<ComponentProps<typeof GeoMap>> } = {},
 ) {
   const handlers: { ev: string; lag: string | string[] | null; fn: Handler }[] = [];
   const lag: LagSpec[] = [];
@@ -63,7 +65,7 @@ async function monter(
   const fitBounds = vi.spyOn(mapProto, 'fitBounds');
   const traek = (p: GeoPoint[], o: typeof opts) => (
     <GeoMap points={p} mode={o.mode ?? 'explorer'} lag={o.lag} periode={o.periode}
-      visUdenAar={o.visUdenAar} visTal={o.visTal} {...metoder} />
+      visUdenAar={o.visUdenAar} visTal={o.visTal} {...metoder} {...o.ekstra} />
   );
   const { rerender } = render(traek(points, opts));
   handlers.filter((h) => h.ev === 'load' && h.lag === null).forEach((h) => h.fn());
@@ -408,6 +410,53 @@ describe('GeoMap (kort spor 4)', () => {
     cleanup();
     await monter([LAANT], { mode: 'mini' });
     expect(screen.queryByTestId('kort-forklaring')).toBeNull();
+  });
+
+  describe('plads til filtre på kortet', () => {
+    it('filtre tegnes inde i rammen', async () => {
+      await monter([SIKKER], { ekstra: { filtre: <button>Hele slægten</button> } });
+      expect(within(screen.getByTestId('kort-filtre')).getByRole('button', { name: 'Hele slægten' })).toBeTruthy();
+    });
+
+    it('klik på et segl med åbne filtre lukker kun filtrene', async () => {
+      const onLukFiltre = vi.fn();
+      const { udloes, onVaelgPerson } = await monter([SIKKER], { ekstra: { filtreAabne: true, onLukFiltre } });
+      act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+      expect(onLukFiltre).toHaveBeenCalled();
+      expect(onVaelgPerson).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('klik på tomt kort med åbne filtre lukker filtrene', async () => {
+      const onLukFiltre = vi.fn();
+      const { udloesKort } = await monter([SIKKER], { ekstra: { filtreAabne: true, onLukFiltre } });
+      vi.spyOn(mapProto, 'queryRenderedFeatures').mockReturnValue([]);
+      act(() => udloesKort('click', { point: { x: 1, y: 1 } }));
+      expect(onLukFiltre).toHaveBeenCalledTimes(1);
+    });
+
+    it('boksen lukker, når filtrene åbner', async () => {
+      // Samme points-reference: ellers lukker dataeffekten boksen, og testen beviser intet.
+      const punkter = [SIKKER, SIKKER_DOED];
+      const { udloes, gengiv } = await monter(punkter);
+      act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+      expect(screen.getByRole('dialog')).toBeTruthy();
+      gengiv(punkter, { ekstra: { filtreAabne: true } });
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('tomt kort: ingen fejl og tomTekst vises inde på kortet', async () => {
+      await monter([], { ekstra: { tomTekst: 'Ingen steder med de valgte lag.' } });
+      expect(screen.getByTestId('kort-tom').textContent).toBe('Ingen steder med de valgte lag.');
+    });
+
+    it('kartouchen rykker ned under filtrene', async () => {
+      await monter([SIKKER], { ekstra: { pynt: { kartouche: 'Slægtens Kort' }, filtre: <button>F</button> } });
+      expect(document.querySelector('.kartouche')?.classList.contains('kartouche-under-filtre')).toBe(true);
+      cleanup();
+      await monter([SIKKER], { ekstra: { pynt: { kartouche: 'Slægtens Kort' } } });
+      expect(document.querySelector('.kartouche')?.classList.contains('kartouche-under-filtre')).toBe(false);
+    });
   });
 
   describe('skygge under usikre punkter (#627)', () => {

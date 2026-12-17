@@ -1,5 +1,9 @@
 /* Kortpynt (kartouche, kompasrose, målestok) i 1700-tals-stil. Importeres af GeoMap, så filen ligger i lazy-chunken. */
 .kartouche { position: absolute; left: 14px; top: 14px; z-index: 3; background: #f8f3e6; border: 1.5px solid #221f1a; padding: 3px; pointer-events: none; }
+/* Filtrene står øverst til venstre; kartouchen rykker under dem og viger helt på smalle kort. */
+.kort-ramme { container-type: inline-size; }
+.kartouche.kartouche-under-filtre { top: 64px; }
+@container (max-width: 559px) { .kartouche.kartouche-under-filtre { display: none; } }
 .k-indre { border: 0.6px solid #3d382f; padding: 7px 18px 8px; text-align: center; font-family: 'Cormorant Garamond', serif; }
 .k-titel { font-size: 23px; font-weight: 600; font-style: italic; line-height: 1.1; margin: 2px 0; }
 .k-lille { font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #3d382f; }
