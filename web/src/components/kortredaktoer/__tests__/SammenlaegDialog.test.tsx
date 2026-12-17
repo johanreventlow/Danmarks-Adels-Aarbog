@@ -312,6 +312,50 @@ describe('Læg sammen-dialogen', () => {
       expect(dialog().getByText(/›koret i Testrup Kirke‹ \(#3\) forsvinder/)).toBeTruthy();
     });
 
+    function gaatAntal() {
+      let frigiv!: () => void;
+      const port = new Promise<void>((resolve) => { frigiv = resolve; });
+      vi.mocked(hentStedBrug).mockImplementation(async (id: string) => {
+        await port;
+        return {
+          sted: { id, navn: null, type: null, parent_id: null, parent_navn: null },
+          fakta: [], godser: [], boern: [],
+          antal: { fakta: id === '3' ? 9 : 1, godser: 0, boern: 0 }, afkortet: false,
+        };
+      });
+      return frigiv;
+    }
+
+    it('spærrer Læg sammen, mens antallene til retningsforslaget læses, og vender bagefter', async () => {
+      const frigiv = gaatAntal();
+      const { korMedKvittering } = monterDialog();
+      expect(sammenlaeg().disabled).toBe(true);
+      await userEvent.click(sammenlaeg());
+      expect(korMedKvittering).not.toHaveBeenCalled();
+      await act(async () => { frigiv(); });
+      expect(await dialog().findByText('#3 er valgt som mål: har flest henvisninger i ›Brugt af‹')).toBeTruthy();
+      await waitFor(() => expect(sammenlaeg().disabled).toBe(false));
+    });
+
+    it('vender ikke efter henvisninger, når redaktøren har rørt importgenkendelsen', async () => {
+      const frigiv = gaatAntal();
+      monterDialog();
+      await userEvent.click(dialog().getByRole('checkbox', { name: /Importen må genkende/ }));
+      await act(async () => { frigiv(); });
+      expect(dialog().queryByText(/er valgt som mål/)).toBeNull();
+      expect(dialog().getByText(/›koret i Testrup Kirke‹ \(#3\) forsvinder/)).toBeTruthy();
+      await waitFor(() => expect(sammenlaeg().disabled).toBe(false));
+    });
+
+    it('ignorerer et sent antal, når målet er ryddet i mellemtiden', async () => {
+      const frigiv = gaatAntal();
+      monterDialog();
+      await userEvent.click(dialog().getByRole('button', { name: 'Ryd valg' }));
+      await act(async () => { frigiv(); });
+      expect(dialog().queryByText(/forsvinder/)).toBeNull();
+      expect(dialog().queryByText(/er valgt som mål/)).toBeNull();
+    });
+
     it('foreslår også ved valg af mål i dialogen, og kilden bliver det åbnede sted ved nyt valg', async () => {
       monterDialog({
         startMaalId: null, register: register({ ...STEDER[1], lat: 55, lon: 10 }),
