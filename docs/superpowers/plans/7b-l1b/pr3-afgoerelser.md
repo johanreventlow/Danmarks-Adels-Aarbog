@@ -240,3 +240,17 @@ Rækkefølge: 15a → 16a → 15b → 16b → 15c → 17 → 18. Stop før Task 
 - Kan tages med i 15b/16b: egne fejlkoder i stedet for rå 23503 fra `relation_reopen`/`text_revision_reconciliation`
   (M3); den forældede kommentar uden for `udskudte_skriv`'s krop (M4); testhullerne i M5. M6 (rækken er stadig
   importens) sikres af vinduet i Task 17.
+
+## 9. Afgørelser fra Codex' review af 15a og 16a (17/12)
+
+Codex (gpt-6.2-sol, high) fandt 0 kritiske, 7 vigtige og 1 mindre fund. Opus har afvejet dem (`opus-afvej-codex-15a16a.md` i SDD-mappen). Alle er ægte, men ingen kan udløses af dagens kaldere.
+- **Rettes før 16b i en egen rettelse:** I6 (`IS DISTINCT FROM` for manifest- og preview-hash i `begin_reimport_kerne`, test `start_null_hash_afvist`) og I7 (R autoriserer altid overgange importbundet).
+- **B48c (til 16b).** Slettetilladelsen bindes til batch-id (`batch_id` i nøglen). `slettetilladelse_tilladt` kræver, at GUC-batchen er åben, er begyndt i samme xid og er tilladelsens batch. Tests `slettetilladelse_efter_finalize_afvist` og `slettetilladelse_anden_batch_afvist`. *Pris:* en glemt tilladelse kan bruges efter finalize eller i en anden batch i samme transaktion.
+- **B52a (til 16b).** `red_fortryd_change_set` tager samme_som-advisory'en (betinget, som i dag) før `LOCK TABLE change_set IN ACCESS SHARE`. `begin_import_kerne` tager `daa-fortryd-slet` delt lige efter P1 for alle overgange, før P2. P-listen rettes. Test `fortryd_samme_som_under_import` (to sessioner, rigtige writere). *Hvorfor:* B44a indførte en cyklus mellem redaktørens fortryd af et samme_som-sæt og en åben import, og den kan ramme med én redaktør. *Pris:* 40P01 under import.
+- **M1 (til 16b).** Blokkens verify-enhed kontrollerer `tgenabled`, funktion, type og WHEN for `trg_creation_import` og TRUNCATE-vagten for blokkens tabeller, som L0-vagten gør.
+- **Kendte rester (kommentarblok, PR-beskrivelse og Task 19-runbook):** I3 (runnerens preflight tager P4 før P1, så importer startes kun gennem runneren) og I4 (`person_from_persona` tager P7 før sin egen post P6; ingen redaktørvej når posten; rettes i PR 3, hvis en sådan vej opstår). I2 er dækket af B48b.
+- **Task 19-runbook:** Mens en importbatch er åben, må der ikke køres personsletning og ikke fortrydes samme_som-sæt i redaktionen, før B52a er i prod.
+
+## 10. Afgørelser fra review af 15b (17/12)
+
+- **B62 (foreløbig, projektejeren ser den igennem).** Referencetabellerne `slaegt`, `lineage` og `family` er offentlige efter et bevidst design (db-rls.sql §1: »ikke personfølsomme«), også for en import før aktivering. Anon kan derfor se den nye slægts navn og familierækker (kun id'er) før aktiveringen. Personer, `family_member`, fakta, relationer og narrativer er stadig skjult. PR 3 ændrer ikke RLS på de tre tabeller. Testen må ikke skjule det bag et filter på `slaegt.status`. Den skal vise eksplicit, hvad anon ser i de fire tilstande (før, under, efter aktivering og efter skjul), og fixturen skal have fakta, familier og familiefakta. *Hvorfor:* en RLS-ændring på tre prod-referencetabeller, som web læser overalt, ligger uden for PR 3 og ville kræve en egen beslutning. *Pris:* i importvinduet kan en tom slægt og tomme familier ses gennem REST, og web kan vise slægtens navn uden personer. Kendt begrænsning i PR-beskrivelsen.
