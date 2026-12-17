@@ -88,3 +88,41 @@ BEGIN
     RETURN SQLERRM;
   END;
 END $$;
+
+-- Task 16a: prøver en sletning i en delransaktion, som altid rulles tilbage. Giver OK (præcis én række slettet), RAEKKER:<n> eller
+-- fejlteksten.
+CREATE FUNCTION pg_temp.ft_slet(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE n bigint;
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+    GET DIAGNOSTICS n=ROW_COUNT;
+    IF n<>1 THEN RAISE EXCEPTION 'FT_RAEKKER:%',n; END IF;
+    RAISE EXCEPTION 'FT_RULLET_TILBAGE';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM='FT_RULLET_TILBAGE' THEN RETURN 'OK'; END IF;
+    IF SQLERRM LIKE 'FT_RAEKKER:%' THEN RETURN 'RAEKKER:'||split_part(SQLERRM,':',2); END IF;
+    RETURN SQLERRM;
+  END;
+END $$;
+
+-- Task 16a: en slettetilladelse for den række, der er valgt ved tabel og where-betingelse (kun én række), skrevet som den kaldende
+-- transaktion. Giver tilladelsens pk.
+CREATE FUNCTION pg_temp.ft_giv(p_tabel text,p_where text) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_row jsonb; v_pk jsonb;
+BEGIN
+  EXECUTE format('SELECT to_jsonb(t) FROM %s t WHERE %s',p_tabel,p_where) INTO v_row;
+  IF v_row IS NULL THEN RAISE EXCEPTION 'FT_INGEN_RAEKKE: %',p_tabel; END IF;
+  v_pk:=private.creation_import_pk(p_tabel,v_row);
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
+  VALUES (pg_current_xact_id(),pg_backend_pid(),p_tabel,v_pk);
+  RETURN v_pk;
+END $$;
+
+-- Task 16a: antallet af slettetilladelser, den kaldende transaktion har liggende.
+CREATE FUNCTION pg_temp.ft_tilladelser() RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE n bigint;
+BEGIN
+  SELECT count(*) INTO n FROM private.creation_import_slettetilladelse WHERE xid=pg_current_xact_id() AND backend_pid=pg_backend_pid();
+  RETURN n;
+END $$;

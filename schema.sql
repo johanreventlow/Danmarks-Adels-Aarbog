@@ -978,6 +978,11 @@ BEGIN
       to_jsonb(OLD)) THEN
       RETURN OLD;
     END IF;
+    -- 7b L1b PR3 (Task 16a, B48/B49): importens fortryd/skjul sletter egne rækker i en lukket tabelliste med en
+    -- slettetilladelse (xid, backend, tabel, pk) skrevet i samme transaktion.
+    IF private.slettetilladelse_tilladt(TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,to_jsonb(OLD)) THEN
+      RETURN OLD;
+    END IF;
   END IF;
   RAISE EXCEPTION 'EVIDENCE_APPEND_ONLY: %.% kan ikke %',TG_TABLE_SCHEMA,TG_TABLE_NAME,TG_OP;
 END $$;
@@ -18031,6 +18036,10 @@ BEGIN
       to_jsonb(OLD)) THEN
       RETURN OLD;
     END IF;
+    -- 7b L1b PR3 (Task 16a, B48/B49): se private.reject_evidence_mutation.
+    IF private.slettetilladelse_tilladt(TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,to_jsonb(OLD)) THEN
+      RETURN OLD;
+    END IF;
   END IF;
   RAISE EXCEPTION 'NARRATIVE_PUBLICATION_EVENT_APPEND_ONLY';
 END
@@ -26171,6 +26180,9 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('S58', 'private.entity_description_source', ARRAY['citation_note'], 'bevar_andres', NULL, NULL),
     ('L1b-disposition', 'private.creation_import_disposition', ARRAY['person_id'], 'blokér', '0', NULL),
     ('L1b-udskudt', 'private.creation_import_udskudt', ARRAY['person_id','family_id'], 'blokér', '0', NULL),
+    -- 16a (B48): slettetilladelsens pk er rækkenøglen på en række i en lukket evidensliste (uuid-nøgler, intet person-id); rækken
+    -- findes kun inde i den transaktion, der sletter, og slettes igen i den.
+    ('L1b-slettetilladelse', 'private.creation_import_slettetilladelse', ARRAY['pk'], 'ingen', NULL, NULL),
     -- §1f Historik (ingen append-only-trigger, derfor ingen grund; M2-4)
     ('S54',  'change_event', ARRAY['tabel','row_pk','foer','efter'], 'slet', '12', NULL),
     ('S57',  'change_event', ARRAY['row_pk','foer','efter'], 'bevar_andres', NULL, NULL),
@@ -26332,6 +26344,8 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
       'indholdsadresseret Storage-udbakke; ingen personreference eller klientadgang (Task 8a)'),
     ('private.person_purge_manifest', ARRAY['xid','backend_pid','person_id','tabel','pk','grund','forrige_version'],
       'internt transaktionsmanifest; tømmes af sletningen, ingen klientadgang (Task 5)'),
+    ('private.creation_import_slettetilladelse', ARRAY['xid','backend_pid','tabel'],
+      'transaktionsbevis for importens sletning (B48): xid, backend og tabelnavn; slettes i samme transaktion, ingen klientadgang'),
     ('private.entity_description_source', ARRAY['source_record_id'], 'reference til bogens lag'),
     ('private.feed_cursor_noegle', ARRAY['noegle'], 'teknik: feedets krypteringsnøgle til bladremærker (review 37 Y3); ingen P-sti'),
     ('private.identity_control_parent_card', ARRAY['id','interpretation_key','interpretation_version'], 'egen nøgle/fortolkningsnøgle'),
@@ -29007,6 +29021,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('private.interpretation_promotion_batch', 'audit', 'promotionsbatchens livscyklus; bevares'),
     -- midlertidig: indsat og slettet i samme transaktion.
     ('private.person_create_receipt', 'midlertidig', 'personoprettelseskvitteringen slettes igen i samme transaktion'),
+    ('private.creation_import_slettetilladelse', 'midlertidig', 'slettetilladelse til en DELETE på append-only-evidens (B48); skrives og slettes i samme transaktion'),
     -- aldrig: en importwriter må ikke røre tabellen (redaktionelt indhold, formidling, konfiguration, andre writeres spor).
     ('profiles', 'aldrig', 'brugerprofiler'),
     ('bookmark', 'aldrig', 'brugernes bogmærker'),
@@ -33933,3 +33948,188 @@ REVOKE ALL ON FUNCTION public.red_begin_import_overgang(uuid,uuid,text,text),pub
 GRANT EXECUTE ON FUNCTION public.red_begin_import_overgang(uuid,uuid,text,text),public.red_import_skrevet(uuid),
   public.red_apply_reimport_import_activate(uuid,text,jsonb),public.red_apply_reimport_import_hide(uuid,text,jsonb),
   public.red_apply_reimport_import_reverse(uuid,text,jsonb) TO authenticated;
+
+-- 7B L1B: FORTRYD, SLETTETILLADELSE OG UDSKUDTE_FJERN (PR3, Task 16a)
+-- Den fælles sletteinfrastruktur for importens skjul (Task 15b) og fortryd (Task 16b): en slettetilladelse, to DELETE-grene i
+-- evidensvagterne (B48, B49) og udskudte_fjern, som tager køens skrivninger tilbage (B46, B47). Låseordenen er den i sektionen
+-- ovenfor: udskudte_fjern tager samme_som-advisory'en (P2), personrækkerne (P11), familierne (P12) og køens rækker (P13) som
+-- udskudte_skriv, og tager ingen change_set-lås.
+--
+-- Slettetilladelsen er en række (xid, backend_pid, tabel, pk), som kun den transaktion, der skrev den, kan bruge. Den er
+-- midlertidig (indsat og slettet i samme transaktion, spec §6.2) og har klasse midlertidig i private.creation_import_tabelklasse.
+-- Tilladelsen er keyed på tabelnavn (skema.tabel) og rækkens primærnøgle i creation_import_pk's form (så også de sammensatte
+-- nøgler på interpretation_observation og interpretation_party). Den lukkede tabelliste (B49) står i
+-- private.creation_import_slettetilladte_tabeller(); en tilladelsesrække for en anden tabel er virkningsløs.
+CREATE TABLE IF NOT EXISTS private.creation_import_slettetilladelse (
+  xid xid8 NOT NULL,
+  backend_pid int NOT NULL,
+  tabel text NOT NULL CHECK (btrim(tabel)<>''),
+  pk jsonb NOT NULL CHECK (jsonb_typeof(pk)='object'),
+  PRIMARY KEY (xid,backend_pid,tabel,pk)
+);
+ALTER TABLE private.creation_import_slettetilladelse ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.creation_import_slettetilladelse FROM PUBLIC,anon,authenticated,service_role;
+
+-- Samme fangst som L0 (rækken er en midlertidig række, og TRUNCATE afvises under en batch). Tabellen er oprettet efter L0's
+-- triggerløkke, så triggerne sættes her.
+DO $import_slettetilladelse_trigger$
+DECLARE r regclass:='private.creation_import_slettetilladelse'::regclass;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=r AND tgname='trg_creation_import') THEN
+    EXECUTE format('CREATE TRIGGER trg_creation_import AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW '
+                   'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
+                   'EXECUTE FUNCTION private.creation_import_capture()',r);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=r AND tgname='trg_creation_import_truncate') THEN
+    EXECUTE format('CREATE TRIGGER trg_creation_import_truncate BEFORE TRUNCATE ON %s FOR EACH STATEMENT '
+                   'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
+                   'EXECUTE FUNCTION private.creation_import_truncate_afvis()',r);
+  END IF;
+END $import_slettetilladelse_trigger$;
+
+-- B49: den lukkede liste over de append-only-tabeller, en slettetilladelse kan åbne. interpretation_promotion, importens
+-- identitetsstrøm (source_persona_identity_event), importens publiceringsstrømme (narrative_publication_event) og
+-- familie-accept-v1's interpretation, interpretation_observation og interpretation_party. Resten af bogens lag og alle øvrige
+-- append-only-tabeller (også reimport_event, som reject_reimport_writer_mutation vogter) forbliver lukkede.
+CREATE OR REPLACE FUNCTION private.creation_import_slettetilladte_tabeller()
+RETURNS TABLE(tabel text)
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+  SELECT * FROM (VALUES
+    ('private.interpretation_promotion'),
+    ('private.source_persona_identity_event'),
+    ('private.narrative_publication_event'),
+    ('private.interpretation'),
+    ('private.interpretation_observation'),
+    ('private.interpretation_party')
+  ) v(tabel)
+$$;
+
+-- Vagtens spørgsmål: har denne transaktion en slettetilladelse til netop denne række i en listet tabel? p_tabel er skema.tabel,
+-- p_old er rækken (to_jsonb(OLD)). Rækkens nøgle beregnes af creation_import_pk, som fangsten bruger.
+CREATE OR REPLACE FUNCTION private.slettetilladelse_tilladt(p_tabel text, p_old jsonb)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+BEGIN
+  IF p_tabel IS NULL OR p_old IS NULL
+     OR NOT EXISTS (SELECT 1 FROM private.creation_import_slettetilladte_tabeller() t WHERE t.tabel=p_tabel) THEN
+    RETURN false;
+  END IF;
+  RETURN EXISTS (SELECT 1 FROM private.creation_import_slettetilladelse s
+                  WHERE s.xid=pg_current_xact_id() AND s.backend_pid=pg_backend_pid() AND s.tabel=p_tabel
+                    AND s.pk=private.creation_import_pk(p_tabel,p_old));
+END $$;
+
+-- Skriver en slettetilladelse for rækken p_row (to_jsonb af rækken) i p_tabel, som kalderens transaktion. Tabellen skal stå på
+-- listen (IMPORT_SLETTETILLADELSE_TABEL_FORBUDT). Giver tilladelsens pk. Kaldes af skjul og fortryd lige før DELETE.
+CREATE OR REPLACE FUNCTION private.slettetilladelse_giv(p_tabel text, p_row jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+DECLARE v_pk jsonb;
+BEGIN
+  IF p_tabel IS NULL OR p_row IS NULL
+     OR NOT EXISTS (SELECT 1 FROM private.creation_import_slettetilladte_tabeller() t WHERE t.tabel=p_tabel) THEN
+    RAISE EXCEPTION 'IMPORT_SLETTETILLADELSE_TABEL_FORBUDT' USING DETAIL=coalesce(p_tabel,'');
+  END IF;
+  v_pk:=private.creation_import_pk(p_tabel,p_row);
+  IF v_pk IS NULL THEN RAISE EXCEPTION 'IMPORT_TABEL_PK_MANGLER' USING DETAIL=p_tabel; END IF;
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
+  VALUES (pg_current_xact_id(),pg_backend_pid(),p_tabel,v_pk) ON CONFLICT DO NOTHING;
+  RETURN v_pk;
+END $$;
+
+-- Fjerner kalderens egne slettetilladelser (midlertidig klasse: ingen tilladelse overlever sin transaktion). Giver antallet.
+CREATE OR REPLACE FUNCTION private.slettetilladelse_ryd()
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+DECLARE v_n integer;
+BEGIN
+  DELETE FROM private.creation_import_slettetilladelse WHERE xid=pg_current_xact_id() AND backend_pid=pg_backend_pid();
+  GET DIAGNOSTICS v_n=ROW_COUNT;
+  RETURN v_n;
+END $$;
+
+-- B46/B47: tager det tilbage, udskudte_skriv skrev. For hver af importens køposter i status skrevet slettes partnerrækken
+-- (family_member) og den promotion, køen skrev (interpretation_promotion, via en slettetilladelse); køposten sættes tilbage til
+-- forberedt med promotion_id og skrevet_at = NULL (CHECK'en på tabellen), så udskudte_skriv kan skrive den igen. Status fjernet
+-- bruges ikke her (kun fortryd og purge, Task 16b). Giver antal køposter, der er sat tilbage; nul er ingen skrevne poster.
+-- Guarden er udskudte_skriv's (åben importbatch for netop denne import, READ COMMITTED, redaktør), og låsene er dens (advisory →
+-- personer og deres samme_som-grupper → familier og medlemmer → køens rækker), så et skjul og et skriv ikke kan låse hinanden.
+-- Kun det, køen selv skrev, fjernes (positivt ejerskab): partnerrækken og promotionen skal stå som INSERT på importens
+-- skriveliste (UDSKUDT_FJERN_FREMMED), og de skal stadig være, som køen skrev dem (UDSKUDT_FJERN_AENDRET: partnerrækken med
+-- køens ordinal og konfidens, promotionen med køens mål og ikke afløst af en senere promotion). Alt valideres før den første
+-- skrivning; fejler en DELETE (en fremmednøgle, fx fra en genåbning), ruller kaldets transaktion tilbage.
+CREATE OR REPLACE FUNCTION private.udskudte_fjern(p_import_id uuid)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_guc text:=coalesce(current_setting('app.creation_import_batch',true),'');
+  v_import uuid; v_persons bigint[]; v_alle bigint[]; r record; v_pr uuid; v_m public.family_member%ROWTYPE;
+  v_p private.interpretation_promotion%ROWTYPE; v_n integer:=0;
+BEGIN
+  IF v_guc !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    RAISE EXCEPTION 'IMPORT_UDSKUDT_IMPORT_KRAEVET';
+  END IF;
+  SELECT c.import_id INTO v_import FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id
+   WHERE c.batch_id=v_guc::uuid AND b.status='open' AND c.begin_xid=pg_current_xact_id();
+  IF v_import IS NULL OR v_import IS DISTINCT FROM p_import_id THEN RAISE EXCEPTION 'IMPORT_UDSKUDT_IMPORT_KRAEVET'; END IF;
+  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'UDSKUDT_ISOLATION'; END IF;
+  PERFORM private.require_reimport_writer_editor();
+
+  PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
+  SELECT array_agg(DISTINCT u.person_id ORDER BY u.person_id) INTO v_persons
+    FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND u.status='skrevet';
+  IF v_persons IS NULL THEN RETURN 0; END IF;
+  SELECT array_agg(DISTINCT x ORDER BY x) INTO v_alle FROM (
+    SELECT gr.pid AS x FROM unnest(v_persons) p(id) CROSS JOIN LATERAL public._samme_som_gruppe(p.id) gr
+    UNION
+    SELECT m.person_id FROM public.family_member m
+     WHERE m.family_id IN (SELECT u.family_id FROM private.creation_import_udskudt u
+                            WHERE u.import_id=p_import_id AND u.status='skrevet')) q;
+  PERFORM private.lock_identity_people(v_alle);
+  PERFORM private.lock_family_rows(v_alle);
+  PERFORM 1 FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND u.status='skrevet'
+   ORDER BY u.family_id,u.person_id,u.id FOR UPDATE;
+
+  -- Validering før alle skrivninger.
+  FOR r IN SELECT u.* FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND u.status='skrevet'
+            ORDER BY u.family_id,u.person_id,u.id LOOP
+    SELECT * INTO v_m FROM public.family_member m WHERE m.family_id=r.family_id AND m.person_id=r.person_id AND m.rolle='partner';
+    IF NOT FOUND THEN RAISE EXCEPTION 'UDSKUDT_FJERN_AENDRET' USING DETAIL='partnerrækken er væk'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM private.creation_import_write w
+                    WHERE w.import_id=p_import_id AND w.tabel='family_member' AND w.op='INSERT'
+                      AND w.pk=jsonb_build_object('family_id',r.family_id,'person_id',r.person_id,'rolle','partner')) THEN
+      RAISE EXCEPTION 'UDSKUDT_FJERN_FREMMED' USING DETAIL='partnerrækken står ikke på importens skriveliste';
+    END IF;
+    IF v_m.ordinal IS DISTINCT FROM r.ordinal OR v_m.konfidens IS DISTINCT FROM r.konfidens THEN
+      RAISE EXCEPTION 'UDSKUDT_FJERN_AENDRET' USING DETAIL='partnerrækken er ændret efter skrivningen';
+    END IF;
+    SELECT * INTO v_p FROM private.interpretation_promotion p WHERE p.id=r.promotion_id;
+    IF NOT FOUND THEN RAISE EXCEPTION 'UDSKUDT_FJERN_AENDRET' USING DETAIL='promotionen er væk'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM private.creation_import_write w
+                    WHERE w.import_id=p_import_id AND w.tabel='private.interpretation_promotion' AND w.op='INSERT'
+                      AND w.pk=jsonb_build_object('id',r.promotion_id)) THEN
+      RAISE EXCEPTION 'UDSKUDT_FJERN_FREMMED' USING DETAIL='promotionen står ikke på importens skriveliste';
+    END IF;
+    IF v_p.interpretation_id IS DISTINCT FROM r.interpretation_id OR v_p.target_type<>'family' OR v_p.target_id<>r.family_id
+       OR EXISTS (SELECT 1 FROM private.interpretation_promotion q
+                   WHERE q.id<>v_p.id AND q.evidence->>'supersedes_promotion_id'=v_p.id::text) THEN
+      RAISE EXCEPTION 'UDSKUDT_FJERN_AENDRET' USING DETAIL='promotionen er ændret eller afløst efter skrivningen';
+    END IF;
+  END LOOP;
+
+  -- Skrivefasen: partnerrækkerne, så promotionerne (hver delt promotion én gang), og til sidst køen.
+  FOR r IN SELECT u.* FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND u.status='skrevet'
+            ORDER BY u.family_id,u.person_id,u.id LOOP
+    DELETE FROM public.family_member WHERE family_id=r.family_id AND person_id=r.person_id AND rolle='partner';
+  END LOOP;
+  FOR v_pr IN SELECT DISTINCT u.promotion_id FROM private.creation_import_udskudt u
+               WHERE u.import_id=p_import_id AND u.status='skrevet' ORDER BY u.promotion_id LOOP
+    PERFORM private.slettetilladelse_giv('private.interpretation_promotion',
+      (SELECT to_jsonb(p) FROM private.interpretation_promotion p WHERE p.id=v_pr));
+    DELETE FROM private.interpretation_promotion WHERE id=v_pr;
+  END LOOP;
+  PERFORM private.slettetilladelse_ryd();
+  UPDATE private.creation_import_udskudt u SET status='forberedt',promotion_id=NULL,skrevet_at=NULL
+   WHERE u.import_id=p_import_id AND u.status='skrevet';
+  GET DIAGNOSTICS v_n=ROW_COUNT;
+  RETURN v_n;
+END $$;
+
+REVOKE ALL ON FUNCTION private.creation_import_slettetilladte_tabeller(),private.slettetilladelse_tilladt(text,jsonb),
+  private.slettetilladelse_giv(text,jsonb),private.slettetilladelse_ryd(),private.udskudte_fjern(uuid)
+  FROM PUBLIC,anon,authenticated,service_role;

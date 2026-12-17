@@ -13465,7 +13465,8 @@ BEGIN
   -- Review 37 P1+P2 (2026-11-20): NY-E (media, skjul) — bevaret medie med ikke-offentlig P afbildet låses.
   -- Steder fase 3 (2026-12-10): NY-F (fact_stedform, slet) — koblingen fra F/F_fam til en navneform.
   -- 7b L1b (rygrad): importens nye rækker (udskudte familieled m.fl.) i inventaret, flettet med steder fase 3.
-  IF v_hash IS DISTINCT FROM '7b7a4fa439b84389550fe9f11b1f0691' THEN
+  -- 7b L1b PR 3 (Task 16a): L1b-slettetilladelse (slettetilladelsens pk, handling ingen).
+  IF v_hash IS DISTINCT FROM '3e19234d1881e285905b861a1c1be5a5' THEN
     RAISE EXCEPTION 'PURGE_INVENTAR_HASH: person_purge_inventar';
   END IF;
 END $purge_verify_inventory_hash$;
@@ -15815,9 +15816,8 @@ BEGIN
     ('public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)','2c03076d8acaf75aa258ec8d72696a8f','search_path=pg_catalog, private','service_role'),
     ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','fd22d042f0f36024fda1ed997eb9e263','search_path=pg_catalog, private','authenticated'),
     -- red_begin_import_batch er flyttet til enheden import-fortryd-l1b (Task 15a), som erstatter dens krop.
-    ('private.creation_import_tabelklasse()','15c6b8b387413ca23e3aa1cfbf09b3d3','search_path=pg_catalog, public, private',NULL),
+    -- creation_import_tabelklasse og person_purge_inventar pinnes i enheden import-fortryd-l1b (Task 16a føjede slettetilladelsen).
     ('private.creation_import_projektion()','355e9c07faf73674302df70e40e1bb17','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_inventar()','ed1725155c8f660944445583625a31af','search_path=pg_catalog, public, private',NULL),
     -- person_purge_undtagelser pinnes i enheden import-fortryd-l1b (Task 15a føjede creation_import_batch.koersel).
     ('private.person_purge_plan_fra_historik(bigint,jsonb)','b41aed75b8f097016ecc502049355772','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_preview_fra_plan(bigint,jsonb)','a63f8345e49815f2aaae53262547d933','search_path=pg_catalog, public, private',NULL),
@@ -15921,12 +15921,12 @@ END $verify_import_rygrad_l1b$;
 -- også ændrer (validate_reimport_authorization_payload, red_finalize_reimport, red_reimport_batch_result) pinnes i enheden
 -- import-evidens-l1a, som pinner deres endelige krop.
 DO $verify_import_fortryd_l1b$
-DECLARE r record; v_proc oid; v_acl text[]; v_stub text;
+DECLARE r record; v_proc oid; v_acl text[]; v_stub text; v_rel regclass;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('private.import_overgang_startstatus(text)','5abb47a586e5b588cf38d8f9d5c48e07','search_path=pg_catalog',NULL),
     ('private.begin_reimport_kerne(uuid,text,text)','fd17e35e92ae560a7440009a4eba21db','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_undtagelser()','a8372806ab6d8515e887141418fc0287','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_undtagelser()','823dcd1c5416c6c7e898c59b5891a335','search_path=pg_catalog, public, private',NULL),
     ('public.red_begin_reimport(uuid,text,text)','88283b36392bb5000bb22a599bb5db05','search_path=pg_catalog, public, private','authenticated'),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','6214ff88efcd0c20668f6cf617afb060','search_path=pg_catalog, public, private',NULL),
     ('public.red_begin_import_batch(uuid,uuid,text,text)','1fbc68450bf523ba329f98899e365faa','search_path=pg_catalog, public, private','authenticated'),
@@ -15936,7 +15936,18 @@ BEGIN
     ('public.red_apply_reimport_import_hide(uuid,text,jsonb)','7ee89f22603ab6305761422331023613','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)','199db25f4e6c16274cfe400c769ce8c8','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_family_create(uuid,text,jsonb)','cf18e9c080f5f693d4f129f2268b75f3','search_path=pg_catalog, public, private, extensions','authenticated'),
-    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','1800f86342d04a5961f14fe2e325f09f','search_path=pg_catalog, public, private, extensions','authenticated')
+    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','1800f86342d04a5961f14fe2e325f09f','search_path=pg_catalog, public, private, extensions','authenticated'),
+    -- Task 16a (B46-B49): slettetilladelsen, de to DELETE-grene (erstatter prodfunktionerne reject_evidence_mutation og
+    -- reject_narrative_publication_event_mutation), udskudte_fjern og de to kataloger, der fik slettetilladelsens række.
+    ('private.creation_import_tabelklasse()','3aed5e039a018870587721ba11bedff9','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_inventar()','bf38898c22d0ff01b5667f9db0e46d20','search_path=pg_catalog, public, private',NULL),
+    ('private.reject_evidence_mutation()','63000f2070fecc2f5dfa183c75528dba','search_path=pg_catalog, public, private',NULL),
+    ('private.reject_narrative_publication_event_mutation()','68ff5e900a5e7be33e0d7865b8a66122','search_path=pg_catalog, public, private',NULL),
+    ('private.creation_import_slettetilladte_tabeller()','77e78c992fb35192801e36f2fb227689','search_path=pg_catalog, public, private',NULL),
+    ('private.slettetilladelse_tilladt(text,jsonb)','653ecdbd1c0a8f732e6bcf660932a5f2','search_path=pg_catalog, private',NULL),
+    ('private.slettetilladelse_giv(text,jsonb)','a11319d08a694214aa5efa07939908a7','search_path=pg_catalog, private',NULL),
+    ('private.slettetilladelse_ryd()','1ab650cabe5079ead518d01db1b10d1e','search_path=pg_catalog, private',NULL),
+    ('private.udskudte_fjern(uuid)','fbe28cf0e9c4d22a185ac81c12efbf33','search_path=pg_catalog, public, private',NULL)
   ) AS p(sig,body_sha,config,klient)
   LOOP
     v_proc:=to_regprocedure(r.sig);
@@ -15970,6 +15981,34 @@ BEGIN
      OR private.import_overgang_startstatus('import_andet') IS NOT NULL THEN
     RAISE EXCEPTION 'VERIFY_FAILED: import-fortryd-l1b — startstatustabellen afviger';
   END IF;
-  RAISE NOTICE 'OK: import-fortryd-l1b — startkerne, overgangsstart, skrevet-port, kørselsvagt, importbundet start og låseorden (samme_som-advisory i begin_import_kerne og i family_create og family_marriage)';
+  -- Task 16a (B48): slettetilladelsen er en midlertidig tabel med RLS, ingen klientadgang, nøglen (xid, backend, tabel, pk), L0-fangst og
+  -- TRUNCATE-afvisning, og den lukkede tabelliste er præcis B49's seks. Purge-inventaret har rækken L1b-slettetilladelse.
+  v_rel:=to_regclass('private.creation_import_slettetilladelse');
+  IF v_rel IS NULL
+     OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid=v_rel)
+     OR EXISTS (SELECT 1 FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+                 WHERE c.oid=v_rel AND a.grantee<>c.relowner)
+     OR (SELECT string_agg(a.attname,',' ORDER BY k.ord) FROM pg_constraint c
+           CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY k(attnum,ord)
+           JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=k.attnum
+          WHERE c.conrelid=v_rel AND c.contype='p') IS DISTINCT FROM 'xid,backend_pid,tabel,pk'
+     OR (SELECT count(*) FROM pg_trigger WHERE tgrelid=v_rel AND NOT tgisinternal
+          AND tgname IN ('trg_creation_import','trg_creation_import_truncate'))<>2
+     OR NOT EXISTS (SELECT 1 FROM private.creation_import_tabelklasse() WHERE tabel='private.creation_import_slettetilladelse' AND klasse='midlertidig')
+     OR (SELECT array_agg(tabel ORDER BY tabel) FROM private.creation_import_slettetilladte_tabeller())
+        IS DISTINCT FROM ARRAY['private.interpretation','private.interpretation_observation','private.interpretation_party',
+          'private.interpretation_promotion','private.narrative_publication_event','private.source_persona_identity_event']
+     OR NOT EXISTS (SELECT 1 FROM private.person_purge_inventar()
+                     WHERE sted='L1b-slettetilladelse' AND tabel='private.creation_import_slettetilladelse'
+                       AND kolonner=ARRAY['pk'] AND handling='ingen') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-fortryd-l1b — private.creation_import_slettetilladelse mangler eller har forkert RLS, ACL, nøgle, trigger, klasse, tabelliste eller inventar';
+  END IF;
+  -- De to DELETE-grene er til stede (og kun i de to evidensvagter), og reject_reimport_writer_mutation kender ingen tilladelse.
+  IF strpos(pg_get_functiondef('private.reject_evidence_mutation()'::regprocedure),'slettetilladelse_tilladt')=0
+     OR strpos(pg_get_functiondef('private.reject_narrative_publication_event_mutation()'::regprocedure),'slettetilladelse_tilladt')=0
+     OR strpos(pg_get_functiondef('private.reject_reimport_writer_mutation()'::regprocedure),'slettetilladelse')>0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-fortryd-l1b — DELETE-grenene på slettetilladelsen står ikke i præcis de to evidensvagter';
+  END IF;
+  RAISE NOTICE 'OK: import-fortryd-l1b — startkerne, overgangsstart, skrevet-port, kørselsvagt, importbundet start, låseorden (samme_som-advisory i begin_import_kerne og i family_create og family_marriage), slettetilladelse, DELETE-grene og udskudte_fjern';
 END $verify_import_fortryd_l1b$;
 -- END-VERIFY import-fortryd-l1b

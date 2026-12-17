@@ -2141,6 +2141,11 @@ $review37_r37s8_2_skriveret$;
 -- 7b L1b: godkendelser og dispositioner skrives under den autoriserede importbatch.
 REVOKE ALL ON private.creation_import_godkendelse,private.creation_import_disposition,private.creation_import_udskudt
   FROM PUBLIC,anon,authenticated,service_role;
+-- 7b L1b PR 3 (Task 16a, B48): slettetilladelsen og dens funktioner er lukket for klienterne.
+REVOKE ALL ON private.creation_import_slettetilladelse FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.creation_import_slettetilladte_tabeller(),private.slettetilladelse_tilladt(text,jsonb),
+  private.slettetilladelse_giv(text,jsonb),private.slettetilladelse_ryd(),private.udskudte_fjern(uuid)
+  FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.kraev_egen_person(uuid,bigint),private.kraev_egen_persona(uuid,uuid),
   private.validate_import_authorization_metadata(jsonb),private.udskyd_partner(bigint,bigint,integer,text,uuid),private.udskudte_skriv(uuid),
   private.import_vielse_noegle(uuid),private.decide_interpretation_core(uuid,integer,text,jsonb,uuid,text),

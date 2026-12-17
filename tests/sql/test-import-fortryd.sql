@@ -12,7 +12,11 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
          's3_autorisation_uden_for_import_afvist','skrevet_kraever_daekning','skrevet_kraever_lukkede_batches',
          'skrevet_kraever_godkendelse_nuvaerende_koersel','skrevet_kraever_udskudt_forberedt','stub_writere_afviser',
          'laaseorden_family_create','overgang_replay_afvist_foer_forbrug','anden_aktivering_ny_autorisation',
-         'laase_samme_som_to_sessioner') AS gruppe_kendt,
+         'laase_samme_som_to_sessioner','skriv_og_fjern_rundtur','skriv_fjern_skriv','slettetilladelse_kraeves',
+         'slettetilladelse_lukket_liste','slettetilladelse_lever_kun_i_transaktion','fjern_bevarer_fremmede') AS gruppe_kendt,
+       :'gruppe'='skriv_og_fjern_rundtur' AS g_rundtur, :'gruppe'='skriv_fjern_skriv' AS g_fjern_skriv,
+       :'gruppe'='slettetilladelse_kraeves' AS g_kraeves, :'gruppe'='slettetilladelse_lukket_liste' AS g_lukket,
+       :'gruppe'='slettetilladelse_lever_kun_i_transaktion' AS g_levetid, :'gruppe'='fjern_bevarer_fremmede' AS g_fremmede,
        :'gruppe'='overgang_replay_afvist_foer_forbrug' AS g_replay_overgang,
        :'gruppe'='anden_aktivering_ny_autorisation' AS g_anden,
        :'gruppe'='laase_samme_som_to_sessioner' AS g_to_sessioner,
@@ -450,4 +454,342 @@ BEGIN
   PERFORM extensions.dblink_disconnect('ft_b');
   RAISE NOTICE 'OK to_sessioner_b_faerdig_uden_40P01';
 END $test$;
+\endif
+
+-- =====================================================================================================================
+-- Task 16a (B46-B49): slettetilladelse, DELETE-grene og udskudte_fjern. Scenarierne er rygradens udskudt-fixture: en ny
+-- (staged) importperson P, en offentlig prodperson A, en vielsesfamilie, og en åben importbatch, hvis element er sat.
+-- =====================================================================================================================
+
+-- ===== skriv_og_fjern_rundtur (B4/B46/B47): skriv → fjern bringer køen tilbage til forberedt =====
+\if :g_rundtur
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE s jsonb; v_a bigint; v_fam bigint; v_int uuid; v_import uuid; v_batch uuid; v_pr uuid; v_n integer; v_q private.creation_import_udskudt;
+  v_sha text;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(21);
+  v_a:=(s->>'a')::bigint; v_fam:=(s->>'fam')::bigint; v_int:=(s->>'int')::uuid; v_import:=(s->>'import')::uuid;
+  v_batch:=(s->>'batch')::uuid;
+  PERFORM private.udskyd_partner(v_fam,v_a,1,'sikker',v_int);
+  v_sha:=(SELECT person_sha256 FROM private.creation_import_udskudt WHERE import_id=v_import);
+  PERFORM pg_temp.ft_tjek('fjern_foer_skriv_er_nul',private.udskudte_fjern(v_import)=0
+    AND (SELECT status FROM private.creation_import_udskudt WHERE import_id=v_import)='forberedt');
+  PERFORM pg_temp.ft_tjek('skriv_giver_en',private.udskudte_skriv(v_import)=1);
+  SELECT promotion_id INTO v_pr FROM private.creation_import_udskudt WHERE import_id=v_import;
+  PERFORM pg_temp.ft_tjek('skrevet_foer_fjern',
+    v_pr IS NOT NULL AND EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=v_a AND rolle='partner')
+    AND EXISTS (SELECT 1 FROM private.interpretation_promotion WHERE id=v_pr));
+  v_n:=private.udskudte_fjern(v_import);
+  SELECT * INTO v_q FROM private.creation_import_udskudt WHERE import_id=v_import;
+  PERFORM pg_temp.ft_tjek('fjern_giver_en',v_n=1);
+  PERFORM pg_temp.ft_tjek('fjern_sletter_partner_og_promotion',
+    NOT EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=v_a)
+    AND NOT EXISTS (SELECT 1 FROM private.interpretation_promotion WHERE id=v_pr)
+    AND NOT EXISTS (SELECT 1 FROM private.interpretation_promotion WHERE interpretation_id=v_int)
+    AND private.relation_binding_state(v_int) IS NULL);
+  PERFORM pg_temp.ft_tjek('fjern_saetter_koeen_tilbage_til_forberedt',
+    v_q.status='forberedt' AND v_q.promotion_id IS NULL AND v_q.skrevet_at IS NULL AND v_q.person_sha256=v_sha
+    AND v_q.person_id=v_a AND v_q.family_id=v_fam AND v_q.interpretation_id=v_int);
+  PERFORM pg_temp.ft_tjek('fjern_er_idempotent',private.udskudte_fjern(v_import)=0
+    AND (SELECT count(*) FROM private.creation_import_udskudt WHERE import_id=v_import)=1);
+  -- Importens egen partnerrække (P) og vielsesfamilien røres ikke.
+  PERFORM pg_temp.ft_tjek('fjern_roerer_ikke_familien_og_p',
+    EXISTS (SELECT 1 FROM public.family WHERE id=v_fam)
+    AND EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=(s->>'p')::bigint));
+  -- Skrivelisten: DELETE af partnerrækken og promotionen er importens egne (egen, klasse slettes), og kontrollen består.
+  PERFORM pg_temp.ft_tjek('fjern_skriveliste',
+    EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_import AND w.tabel='family_member' AND w.op='DELETE'
+             AND w.egen AND w.klasse='slettes' AND w.pk=jsonb_build_object('family_id',v_fam,'person_id',v_a,'rolle','partner'))
+    AND EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_import AND w.tabel='private.interpretation_promotion'
+                 AND w.op='DELETE' AND w.egen AND w.klasse='slettes' AND w.pk=jsonb_build_object('id',v_pr))
+    AND EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_import
+                 AND w.tabel='private.creation_import_udskudt' AND w.op='UPDATE' AND w.klasse='projektion'
+                 AND w.kolonner @> ARRAY['status','promotion_id','skrevet_at'])
+    AND pg_temp.udskudt_fejl(format('SELECT private.creation_import_kontroller(%L)',v_batch))='INGEN_FEJL');
+  -- Tilladelsen er midlertidig: skrevet og slettet i samme transaktion, og ingen ligger tilbage.
+  PERFORM pg_temp.ft_tjek('fjern_rydder_slettetilladelser',
+    pg_temp.ft_tilladelser()=0
+    AND (SELECT count(*) FROM private.creation_import_write w WHERE w.import_id=v_import
+          AND w.tabel='private.creation_import_slettetilladelse' AND w.op='INSERT' AND w.klasse='midlertidig')=1
+    AND (SELECT count(*) FROM private.creation_import_write w WHERE w.import_id=v_import
+          AND w.tabel='private.creation_import_slettetilladelse' AND w.op='DELETE' AND w.klasse='midlertidig' AND w.egen)=1);
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== skriv_fjern_skriv (B46): udskudte_skriv kan skrive igen efter fjern =====
+\if :g_fjern_skriv
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE s jsonb; v_a bigint; v_fam bigint; v_int uuid; v_import uuid; v_pr1 uuid; v_pr2 uuid; v_pr3 uuid; v_q private.creation_import_udskudt;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(22);
+  v_a:=(s->>'a')::bigint; v_fam:=(s->>'fam')::bigint; v_int:=(s->>'int')::uuid; v_import:=(s->>'import')::uuid;
+  PERFORM private.udskyd_partner(v_fam,v_a,1,'sikker',v_int);
+  PERFORM pg_temp.ft_tjek('skriv_1',private.udskudte_skriv(v_import)=1);
+  SELECT promotion_id INTO v_pr1 FROM private.creation_import_udskudt WHERE import_id=v_import;
+  PERFORM pg_temp.ft_tjek('fjern_1',private.udskudte_fjern(v_import)=1);
+  PERFORM pg_temp.ft_tjek('skriv_2_efter_fjern',private.udskudte_skriv(v_import)=1);
+  SELECT * INTO v_q FROM private.creation_import_udskudt WHERE import_id=v_import;
+  v_pr2:=v_q.promotion_id;
+  PERFORM pg_temp.ft_tjek('skriv_2_giver_ny_promotion_og_medlem',
+    v_q.status='skrevet' AND v_pr2 IS NOT NULL AND v_pr2<>v_pr1 AND v_q.skrevet_at IS NOT NULL
+    AND (SELECT count(*) FROM private.interpretation_promotion WHERE interpretation_id=v_int AND target_type='family')=1
+    AND EXISTS (SELECT 1 FROM private.interpretation_promotion WHERE id=v_pr2 AND target_id=v_fam)
+    AND EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=v_a AND rolle='partner'
+                 AND ordinal=1 AND konfidens='sikker')
+    AND NOT EXISTS (SELECT 1 FROM private.interpretation_promotion WHERE id=v_pr1));
+  PERFORM pg_temp.ft_tjek('skriv_2_promotion_binder_tilstanden',
+    (SELECT evidence->>'state_sha256' FROM private.interpretation_promotion WHERE id=v_pr2)=private.relation_binding_state_sha256(v_int));
+  PERFORM pg_temp.ft_tjek('skriv_er_idempotent_efter_genskrivning',private.udskudte_skriv(v_import)=0);
+  -- En tredje omgang: aktivér → skjul → aktivér kan gentages.
+  PERFORM pg_temp.ft_tjek('fjern_2',private.udskudte_fjern(v_import)=1);
+  PERFORM pg_temp.ft_tjek('skriv_3',private.udskudte_skriv(v_import)=1);
+  SELECT promotion_id INTO v_pr3 FROM private.creation_import_udskudt WHERE import_id=v_import;
+  PERFORM pg_temp.ft_tjek('skriv_3_ny_promotion',
+    v_pr3 IS NOT NULL AND v_pr3<>v_pr2 AND (SELECT count(*) FROM private.interpretation_promotion WHERE interpretation_id=v_int)=1
+    AND pg_temp.udskudt_fejl(format('SELECT private.creation_import_kontroller(%L)',(s->>'batch')))='INGEN_FEJL');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== slettetilladelse_kraeves (B49): DELETE på hver listet tabel afvises uden tilladelse og går igennem med =====
+-- Hver tabel prøves med en række, som scenariet har skrevet (eller, for narrativpubliceringen, en opdigtet række uden
+-- fremmednøgler). Med en tilladelse må vagten ikke længere afvise; en rækkes egne fremmednøgler kan stadig afvise (23503).
+\if :g_kraeves
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE s jsonb; v_import uuid; v_tabel text; v_where text; v_foer text; v_efter text; v_fk text; v_ev uuid:=gen_random_uuid();
+  v_sted text; v_antal integer:=0; v_pk jsonb;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(23);
+  v_import:=(s->>'import')::uuid;
+  PERFORM private.udskyd_partner((s->>'fam')::bigint,(s->>'a')::bigint,1,'sikker',(s->>'int')::uuid);
+  PERFORM private.udskudte_skriv(v_import);
+  -- En opdigtet publiceringsevent (triggere og fremmednøgler er slået fra, mens rækken indsættes).
+  SET LOCAL session_replication_role=replica;
+  INSERT INTO private.narrative_publication_event(id,change_set_id,stream_ref,stream_version,event_type,narrative_id,source_id,
+    legacy_publication_ref,decision_basis,before_state,after_state,before_state_sha256,after_state_sha256,decided_by_name)
+  VALUES (v_ev,-1,v_ev,1,'baseline',-1,-1,v_ev,'ft16a','{}','{}',repeat('a',64),repeat('b',64),'ft16a');
+  SET LOCAL session_replication_role=origin;
+  FOR v_tabel,v_where,v_fk IN SELECT * FROM (VALUES
+      ('private.interpretation_promotion',format('id=%L',(SELECT promotion_id FROM private.creation_import_udskudt WHERE import_id=v_import)),'ja'),
+      ('private.narrative_publication_event',format('id=%L',v_ev),'nej'),
+      ('private.source_persona_identity_event','true','ja'),
+      ('private.interpretation','id=(SELECT interpretation_id FROM private.creation_import_udskudt LIMIT 1)','ja'),
+      ('private.interpretation_observation','ctid=(SELECT o.ctid FROM private.interpretation_observation o WHERE o.interpretation_id=(SELECT interpretation_id FROM private.creation_import_udskudt LIMIT 1) LIMIT 1)','ja'),
+      ('private.interpretation_party','ctid=(SELECT p.ctid FROM private.interpretation_party p WHERE p.interpretation_key=(SELECT interpretation_key FROM private.interpretation WHERE id=(SELECT interpretation_id FROM private.creation_import_udskudt LIMIT 1)) LIMIT 1)','ja')
+    ) t(a,b,c) LOOP
+    -- Én række pr. tabel (source_persona_identity_event: den med laveste id).
+    v_where:=CASE v_tabel WHEN 'private.source_persona_identity_event'
+      THEN 'id=(SELECT min(id::text)::uuid FROM private.source_persona_identity_event)' ELSE v_where END;
+    v_foer:=pg_temp.ft_slet(format('DELETE FROM %s WHERE %s',v_tabel,v_where));
+    PERFORM pg_temp.ft_tjek('kraeves_afvist_uden_tilladelse_'||v_tabel,
+      v_foer LIKE 'EVIDENCE_APPEND_ONLY:%' OR v_foer='NARRATIVE_PUBLICATION_EVENT_APPEND_ONLY');
+    v_pk:=pg_temp.ft_giv(v_tabel,v_where);
+    v_efter:=pg_temp.ft_slet(format('DELETE FROM %s WHERE %s',v_tabel,v_where));
+    IF v_fk='ja' THEN
+      PERFORM pg_temp.ft_tjek('kraeves_gaar_forbi_vagten_med_tilladelse_'||v_tabel,
+        v_efter='OK' OR v_efter LIKE '%foreign key constraint%' OR v_efter LIKE '%violates%');
+    ELSE
+      PERFORM pg_temp.ft_tjek('kraeves_slettet_med_tilladelse_'||v_tabel,v_efter='OK');
+    END IF;
+    DELETE FROM private.creation_import_slettetilladelse WHERE xid=pg_current_xact_id() AND tabel=v_tabel;
+    v_antal:=v_antal+1;
+  END LOOP;
+  PERFORM pg_temp.ft_tjek('kraeves_alle_seks_tabeller',v_antal=6);
+  -- Promotionen går rent igennem (ingen fremmednøgle peger på den), og UPDATE afvises stadig, også med en tilladelse.
+  PERFORM pg_temp.ft_giv('private.interpretation_promotion',
+    format('id=%L',(SELECT promotion_id FROM private.creation_import_udskudt WHERE import_id=v_import)));
+  PERFORM pg_temp.ft_tjek('kraeves_promotion_rent_slet_ok',
+    pg_temp.ft_slet(format('DELETE FROM private.interpretation_promotion WHERE id=%L',
+      (SELECT promotion_id FROM private.creation_import_udskudt WHERE import_id=v_import)))='OK');
+  PERFORM pg_temp.ft_tjek('kraeves_update_afvist_trods_tilladelse',
+    pg_temp.ft_slet(format('UPDATE private.interpretation_promotion SET promoted_by_name=%L WHERE id=%L','x',
+      (SELECT promotion_id FROM private.creation_import_udskudt WHERE import_id=v_import))) LIKE 'EVIDENCE_APPEND_ONLY:%');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== slettetilladelse_lukket_liste (B49): en tabel uden for listen afvises, selv med en tilladelsesrække =====
+\if :g_lukket
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE s jsonb; v_tabel text; v_pk jsonb; v_svar text; v_liste text[]; v_n integer:=0;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(24);
+  PERFORM pg_temp.ft_tjek('lukket_liste_er_de_seks',
+    (SELECT array_agg(tabel ORDER BY tabel) FROM private.creation_import_slettetilladte_tabeller())
+    =ARRAY['private.interpretation','private.interpretation_observation','private.interpretation_party',
+           'private.interpretation_promotion','private.narrative_publication_event','private.source_persona_identity_event']);
+  -- Tabeller med en append-only-trigger, som ikke står på listen (bogens lag, klassifikation, regler, kontrolstrømme).
+  FOR v_tabel IN SELECT * FROM unnest(ARRAY['private.source_record','private.source_observation','private.source_persona',
+      'private.interpretation_promotion_rule','private.clause_disposition','private.source_mention']) LOOP
+    CONTINUE WHEN pg_temp.ft_slet(format('DELETE FROM %s WHERE ctid=(SELECT ctid FROM %s LIMIT 1)',v_tabel,v_tabel))='RAEKKER:0';
+    v_pk:=pg_temp.ft_giv(v_tabel,format('ctid=(SELECT ctid FROM %s LIMIT 1)',v_tabel));
+    v_svar:=pg_temp.ft_slet(format('DELETE FROM %s WHERE ctid=(SELECT ctid FROM %s LIMIT 1)',v_tabel,v_tabel));
+    PERFORM pg_temp.ft_tjek('lukket_liste_afvist_trods_tilladelse_'||v_tabel,v_svar LIKE 'EVIDENCE_APPEND_ONLY:%');
+    DELETE FROM private.creation_import_slettetilladelse WHERE xid=pg_current_xact_id() AND tabel=v_tabel;
+    v_n:=v_n+1;
+  END LOOP;
+  PERFORM pg_temp.ft_tjek('lukket_liste_mindst_tre_tabeller_prøvet',v_n>=3);
+  -- reimport_event (audit) er uændret: reject_reimport_writer_mutation kender ingen tilladelse.
+  IF EXISTS (SELECT 1 FROM private.reimport_event) THEN
+    PERFORM pg_temp.ft_giv('private.reimport_event','ctid=(SELECT ctid FROM private.reimport_event LIMIT 1)');
+    PERFORM pg_temp.ft_tjek('lukket_liste_reimport_event_uaendret',
+      pg_temp.ft_slet('DELETE FROM private.reimport_event WHERE ctid=(SELECT ctid FROM private.reimport_event LIMIT 1)')<>'OK');
+  END IF;
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== slettetilladelse_lever_kun_i_transaktion (B48): en tilladelse for en anden transaktion eller backend virker ikke =====
+\if :g_levetid
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE s jsonb; v_import uuid; v_pr uuid; v_pk jsonb; v_sql text; v_andet_xid xid8;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(25);
+  v_import:=(s->>'import')::uuid;
+  PERFORM private.udskyd_partner((s->>'fam')::bigint,(s->>'a')::bigint,1,'sikker',(s->>'int')::uuid);
+  PERFORM private.udskudte_skriv(v_import);
+  SELECT promotion_id INTO v_pr FROM private.creation_import_udskudt WHERE import_id=v_import;
+  v_sql:=format('DELETE FROM private.interpretation_promotion WHERE id=%L',v_pr);
+  v_pk:=jsonb_build_object('id',v_pr);
+  v_andet_xid:=((pg_current_xact_id()::text::numeric)+1000)::text::xid8;
+  -- Andet xid, samme backend.
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
+  VALUES (v_andet_xid,pg_backend_pid(),'private.interpretation_promotion',v_pk);
+  PERFORM pg_temp.ft_tjek('levetid_andet_xid_afvist',pg_temp.ft_slet(v_sql) LIKE 'EVIDENCE_APPEND_ONLY:%');
+  DELETE FROM private.creation_import_slettetilladelse;
+  -- Samme xid, anden backend.
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
+  VALUES (pg_current_xact_id(),pg_backend_pid()+1,'private.interpretation_promotion',v_pk);
+  PERFORM pg_temp.ft_tjek('levetid_anden_backend_afvist',pg_temp.ft_slet(v_sql) LIKE 'EVIDENCE_APPEND_ONLY:%');
+  DELETE FROM private.creation_import_slettetilladelse;
+  -- Rigtig tabel og backend, men en anden rækkes pk.
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
+  VALUES (pg_current_xact_id(),pg_backend_pid(),'private.interpretation_promotion',jsonb_build_object('id',gen_random_uuid()));
+  PERFORM pg_temp.ft_tjek('levetid_anden_raekke_afvist',pg_temp.ft_slet(v_sql) LIKE 'EVIDENCE_APPEND_ONLY:%');
+  DELETE FROM private.creation_import_slettetilladelse;
+  -- Rigtig række, men en anden tabels navn i tilladelsen.
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
+  VALUES (pg_current_xact_id(),pg_backend_pid(),'private.interpretation',v_pk);
+  PERFORM pg_temp.ft_tjek('levetid_anden_tabel_afvist',pg_temp.ft_slet(v_sql) LIKE 'EVIDENCE_APPEND_ONLY:%');
+  DELETE FROM private.creation_import_slettetilladelse;
+  -- Den rigtige tilladelse virker i denne transaktion.
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
+  VALUES (pg_current_xact_id(),pg_backend_pid(),'private.interpretation_promotion',v_pk);
+  PERFORM pg_temp.ft_tjek('levetid_egen_transaktion_ok',pg_temp.ft_slet(v_sql)='OK');
+  -- Tilladelsen er en midlertidig række i en tabel uden klientadgang og med RLS.
+  PERFORM pg_temp.ft_tjek('levetid_tabel_er_lukket',
+    NOT has_table_privilege('anon','private.creation_import_slettetilladelse','SELECT,INSERT,DELETE')
+    AND NOT has_table_privilege('authenticated','private.creation_import_slettetilladelse','SELECT,INSERT,DELETE')
+    AND (SELECT relrowsecurity FROM pg_class WHERE oid='private.creation_import_slettetilladelse'::regclass)
+    AND (SELECT klasse FROM private.creation_import_tabelklasse() WHERE tabel='private.creation_import_slettetilladelse')='midlertidig');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== fjern_bevarer_fremmede (B46): kun det, køen selv skrev, fjernes =====
+\if :g_fremmede
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE s1 jsonb; s2 jsonb; v_pr1 uuid; v_pr2 uuid; v_r record; v_fam1 bigint; v_fam2 bigint; v_a2 bigint; v_fm integer; v_pm integer;
+  v_pk jsonb; v_fremmed uuid:=gen_random_uuid();
+BEGIN
+  s1:=pg_temp.udskudt_scenarie(26);
+  PERFORM private.udskyd_partner((s1->>'fam')::bigint,(s1->>'a')::bigint,1,'sikker',(s1->>'int')::uuid);
+  PERFORM private.udskudte_skriv((s1->>'import')::uuid);
+  -- En anden import (egen familie, egen promotion og eget medlem) skrives, og den første importbatch gøres aktiv igen.
+  s2:=pg_temp.udskudt_scenarie(27);
+  PERFORM private.udskyd_partner((s2->>'fam')::bigint,(s2->>'a')::bigint,1,'sikker',(s2->>'int')::uuid);
+  PERFORM private.udskudte_skriv((s2->>'import')::uuid);
+  v_fam1:=(s1->>'fam')::bigint; v_fam2:=(s2->>'fam')::bigint; v_a2:=(s2->>'a')::bigint;
+  SELECT promotion_id INTO v_pr1 FROM private.creation_import_udskudt WHERE import_id=(s1->>'import')::uuid;
+  SELECT promotion_id INTO v_pr2 FROM private.creation_import_udskudt WHERE import_id=(s2->>'import')::uuid;
+  PERFORM set_config('app.creation_import_batch',s1->>'batch',true);
+  PERFORM set_config('app.creation_import_element','udskudt:fixture-26',true);
+  PERFORM pg_temp.ft_tjek('fremmede_fjern_import_1',private.udskudte_fjern((s1->>'import')::uuid)=1);
+  PERFORM pg_temp.ft_tjek('fremmede_anden_importer_bevares',
+    EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam2 AND person_id=v_a2 AND rolle='partner')
+    AND EXISTS (SELECT 1 FROM private.interpretation_promotion WHERE id=v_pr2)
+    AND (SELECT status FROM private.creation_import_udskudt WHERE import_id=(s2->>'import')::uuid)='skrevet'
+    AND (SELECT promotion_id FROM private.creation_import_udskudt WHERE import_id=(s2->>'import')::uuid)=v_pr2);
+  PERFORM pg_temp.ft_tjek('fremmede_importens_egen_p_og_familie_bevares',
+    EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam1 AND person_id=(s1->>'p')::bigint)
+    AND EXISTS (SELECT 1 FROM public.family WHERE id=v_fam1)
+    AND (SELECT count(*) FROM private.interpretation_promotion)=(SELECT count(*) FROM private.interpretation_promotion WHERE id<>v_pr1));
+  -- Skriv igen; derefter simuleres, at partnerrækken ikke står på importens skriveliste (en fremmed række): intet slettes.
+  PERFORM pg_temp.ft_tjek('fremmede_skriv_igen',private.udskudte_skriv((s1->>'import')::uuid)=1);
+  SELECT count(*) INTO v_fm FROM public.family_member; SELECT count(*) INTO v_pm FROM private.interpretation_promotion;
+  v_pk:=jsonb_build_object('family_id',v_fam1,'person_id',(s1->>'a')::bigint,'rolle','partner');
+  DELETE FROM private.creation_import_write w WHERE w.import_id=(s1->>'import')::uuid AND w.tabel='family_member'
+    AND w.op='INSERT' AND w.pk=v_pk;
+  SELECT * INTO v_r FROM pg_temp.udskudt_fejl_probe(format('SELECT private.udskudte_fjern(%L)',(s1->>'import')));
+  PERFORM pg_temp.ft_tjek('fremmede_medlem_uden_skriveliste_afvist',
+    v_r.fejl='UDSKUDT_FJERN_FREMMED' AND (SELECT count(*) FROM public.family_member)=v_fm
+    AND (SELECT count(*) FROM private.interpretation_promotion)=v_pm
+    AND (SELECT status FROM private.creation_import_udskudt WHERE import_id=(s1->>'import')::uuid)='skrevet');
+  -- Samme for promotionen: partnerrækken er igen på listen, men promotionen er det ikke.
+  INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen)
+  SELECT (s1->>'import')::uuid,(s1->>'batch')::uuid,'udskudt:fixture-26',coalesce(max(seq),0)+1,'family_member',v_pk,'INSERT','slettes',true
+    FROM private.creation_import_write WHERE batch_id=(s1->>'batch')::uuid;
+  DELETE FROM private.creation_import_write w WHERE w.import_id=(s1->>'import')::uuid
+    AND w.tabel='private.interpretation_promotion' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',(SELECT promotion_id
+      FROM private.creation_import_udskudt WHERE import_id=(s1->>'import')::uuid));
+  SELECT * INTO v_r FROM pg_temp.udskudt_fejl_probe(format('SELECT private.udskudte_fjern(%L)',(s1->>'import')));
+  PERFORM pg_temp.ft_tjek('fremmede_promotion_uden_skriveliste_afvist',
+    v_r.fejl='UDSKUDT_FJERN_FREMMED' AND (SELECT count(*) FROM public.family_member)=v_fm
+    AND (SELECT count(*) FROM private.interpretation_promotion)=v_pm);
+  -- En promotion, som en senere promotion har afløst (supersedes_promotion_id), er ændret efter importen og fjernes ikke.
+  INSERT INTO private.creation_import_write(import_id,batch_id,element_id,seq,tabel,pk,op,klasse,egen)
+  SELECT (s1->>'import')::uuid,(s1->>'batch')::uuid,'udskudt:fixture-26',coalesce(max(seq),0)+1,'private.interpretation_promotion',
+         jsonb_build_object('id',(SELECT promotion_id FROM private.creation_import_udskudt WHERE import_id=(s1->>'import')::uuid)),
+         'INSERT','slettes',true
+    FROM private.creation_import_write WHERE batch_id=(s1->>'batch')::uuid;
+  SET LOCAL session_replication_role=replica;
+  INSERT INTO private.interpretation_promotion(id,interpretation_id,rule_key,rule_version,target_type,target_id,evidence,promoted_by,promoted_by_name)
+  SELECT v_fremmed,p.interpretation_id,p.rule_key,p.rule_version,'family',p.target_id,
+         jsonb_build_object('supersedes_promotion_id',p.id::text,'state_sha256',repeat('c',64)),p.promoted_by,p.promoted_by_name
+    FROM private.interpretation_promotion p
+   WHERE p.id=(SELECT promotion_id FROM private.creation_import_udskudt WHERE import_id=(s1->>'import')::uuid);
+  SET LOCAL session_replication_role=origin;
+  SELECT * INTO v_r FROM pg_temp.udskudt_fejl_probe(format('SELECT private.udskudte_fjern(%L)',(s1->>'import')));
+  PERFORM pg_temp.ft_tjek('fremmede_afloest_promotion_afvist',
+    v_r.fejl='UDSKUDT_FJERN_AENDRET' AND (SELECT count(*) FROM public.family_member)=v_fm
+    AND (SELECT status FROM private.creation_import_udskudt WHERE import_id=(s1->>'import')::uuid)='skrevet');
+  -- En kø uden for en åben importbatch for netop denne import kan ikke fjernes.
+  PERFORM pg_temp.ft_tjek('fremmede_forkert_import_afvist',
+    pg_temp.udskudt_fejl(format('SELECT private.udskudte_fjern(%L)',(s2->>'import')))='IMPORT_UDSKUDT_IMPORT_KRAEVET');
+  PERFORM set_config('app.creation_import_batch','',true);
+  PERFORM pg_temp.ft_tjek('fremmede_uden_batch_afvist',
+    pg_temp.udskudt_fejl(format('SELECT private.udskudte_fjern(%L)',(s1->>'import')))='IMPORT_UDSKUDT_IMPORT_KRAEVET');
+END $test$;
+ROLLBACK;
 \endif
