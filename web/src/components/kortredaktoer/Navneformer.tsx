@@ -34,7 +34,8 @@ export function FejlVisning({ fejl }: { fejl: StrukturFejl }) {
   );
 }
 
-type Handling = { id: string; art: 'ret'; tekst: string } | { id: string; art: 'fjern' };
+// »foer« er navneformens detalje, da handlingen blev åbnet: en kladde overlever kun en genlæsning, hvis den er uændret.
+type Handling = { id: string; foer: string | null; art: 'ret'; tekst: string } | { id: string; foer: string | null; art: 'fjern' };
 
 export function Navneformer(props: Props) {
   // Kun et skift af sted nulstiller afsnittet. En ny revision genlæser stille og bevarer listen og en åben kladde,
@@ -56,7 +57,7 @@ function NavneformListe({ placeId, revision, laast, travl, korSted }: Props) {
         setFormer(data);
         setLaesefejl(null);
         // Kladden hører til en bestemt navneform: forsvinder den, mister kladden sit formål.
-        setHandling((h) => h && data.some((form) => form.id === h.id) ? h : null);
+        setHandling((h) => h && data.some((form) => form.id === h.id && form.detalje === h.foer) ? h : null);
       },
       (e) => { if (aktuel) setLaesefejl(strukturFejl(e)); },
     );
@@ -109,9 +110,9 @@ function NavneformListe({ placeId, revision, laast, travl, korSted }: Props) {
                     {form.detalje !== null && !aktiv ? (
                       <>
                         <button type="button" disabled={spaerret || !!handling}
-                          onClick={() => vaelgHandling({ id: form.id, art: 'ret', tekst: form.detalje ?? '' })}>Ret</button>
+                          onClick={() => vaelgHandling({ id: form.id, foer: form.detalje, art: 'ret', tekst: form.detalje ?? '' })}>Ret</button>
                         <button type="button" disabled={spaerret || !!handling}
-                          onClick={() => vaelgHandling({ id: form.id, art: 'fjern' })}>Fjern</button>
+                          onClick={() => vaelgHandling({ id: form.id, foer: form.detalje, art: 'fjern' })}>Fjern</button>
                       </>
                     ) : null}
                   </div>

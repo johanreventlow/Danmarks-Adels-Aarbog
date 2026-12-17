@@ -190,6 +190,17 @@ it('bevarer listen og en åben kladde ved genindlæsning af en uvedkommende ænd
   expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('Koret');
 });
 
+it.each(['Ret', 'Fjern'])('opgiver kladden i %s, når navneformens detalje er ændret ved genindlæsningen', async (start) => {
+  const bruger = userEvent.setup();
+  const { rerender } = render(<Navneformer {...props} korSted={vi.fn()} />);
+  await bruger.click(await screen.findByRole('button', { name: start }));
+  hent.mockResolvedValueOnce([{ ...form, detalje: 'sidekor' }]);
+  rerender(<Navneformer {...props} revision={1} korSted={vi.fn()} />);
+  expect(await screen.findByText('sidekor')).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Bekræft fjernelse' })).toBeNull();
+});
+
 it('opgiver kladden, når dens navneform er væk efter genindlæsning', async () => {
   const bruger = userEvent.setup();
   const { rerender } = render(<Navneformer {...props} korSted={vi.fn()} />);
