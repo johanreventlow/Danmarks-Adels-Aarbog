@@ -48,7 +48,7 @@ punkt, så seglet alene viser, at det præcise sted er ukendt (`EffektivKoordina
 Gods, kirke, bygning og steder uden type med sikkert punkt forbliver fulde.
 
 **Klynger og slør (projektejeren 17/12):** klyngerne kom for tæt på (de sluttede ved zoom 14, kvartersniveau). Nu
-slutter de ved `KLYNGE_MAX_ZOOM` = 10 (11 og 8 prøvet; ved 8 lå København oven i hinanden) med `KLYNGE_RADIUS_PX` = 35 (før 50) på alle tre kort, og sløret vises fra `SKYGGE_MIN_ZOOM` = 11 (alle i
+slutter de ved `KLYNGE_MAX_ZOOM` = 11 (11, 8 og 10 prøvet; ved 8 lå København oven i hinanden) med `KLYNGE_RADIUS_PX` = 30 (før 50, så 35) på alle tre kort, og sløret vises fra `SKYGGE_MIN_ZOOM` = 12 (alle i
 `@daa/map-style`), så sløret aldrig står alene tilbage, når seglet er rykket ind i en klynge. Langt ude bærer det
 hule segl usikkerheden alene. Web-minikortet (højst zoom 10.5) viser ingen slør. Mobilens store kort bruger
 `KLYNGE_MAX_ZOOM + 1` som klyngernes sidste udfoldning; `KLYNGE_LOFT_ZOOM` (15) er kun indflyvningen til et valgt
