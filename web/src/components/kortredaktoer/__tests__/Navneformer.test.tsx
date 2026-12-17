@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { hentNavneformer, type Navneform } from '../../../data/kortredaktoer';
@@ -123,6 +123,90 @@ it('viser et lukket tomt afsnit og henter igen ved ny revision', async () => {
   rerender(<Navneformer {...props} revision={1} korSted={korSted} />);
   await waitFor(() => expect(hent.mock.calls).toEqual([['4'], ['4']]));
   expect((await screen.findByText(form.navneform)).closest('details')?.open).toBe(true);
+});
+
+it('Annullér lukker Ret og Fjern uden at skrive', async () => {
+  const bruger = userEvent.setup();
+  const korSted = vi.fn();
+  render(<Navneformer {...props} korSted={korSted} />);
+  await bruger.click(await screen.findByRole('button', { name: 'Ret' }));
+  await bruger.click(screen.getByRole('button', { name: 'Annullér' }));
+  expect(screen.queryByRole('textbox')).toBeNull();
+  await bruger.click(screen.getByRole('button', { name: 'Fjern' }));
+  await bruger.click(screen.getByRole('button', { name: 'Annullér' }));
+  expect(screen.queryByRole('button', { name: 'Bekræft fjernelse' })).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Ret' }).disabled).toBe(false);
+  expect(korSted).not.toHaveBeenCalled();
+});
+
+it('viser en læsefejl og ingen liste', async () => {
+  hent.mockReset().mockRejectedValue(Object.assign(new Error('PLACE_UKENDT: stedet findes ikke'), { details: null }));
+  render(<Navneformer {...props} korSted={vi.fn()} />);
+  const fejl = await screen.findByRole('alert');
+  expect(fejl.textContent).toContain('Stedet findes ikke længere.');
+  expect(screen.queryByRole('button', { name: 'Ret' })).toBeNull();
+});
+
+it('beholder kladden i dry-run og viser ingen fejl', async () => {
+  const bruger = userEvent.setup();
+  const korSted = vi.fn().mockResolvedValue({ ok: 'dryRun' });
+  render(<Navneformer {...props} korSted={korSted} />);
+  await bruger.click(await screen.findByRole('button', { name: 'Ret' }));
+  const felt = screen.getByRole<HTMLInputElement>('textbox');
+  fireEvent.change(felt, { target: { value: 'Koret' } });
+  await bruger.click(screen.getByRole('button', { name: 'Gem' }));
+  expect(korSted).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('Koret');
+});
+
+it.each(['Ret', 'Fjern'])('spærrer handlingen midt i %s, når en anden skrivning bliver travl', async (start) => {
+  const bruger = userEvent.setup();
+  const korSted = vi.fn();
+  const { rerender } = render(<Navneformer {...props} korSted={korSted} />);
+  await bruger.click(await screen.findByRole('button', { name: start }));
+  rerender(<Navneformer {...props} travl korSted={korSted} />);
+  const bekraeft = start === 'Ret' ? 'Gem' : 'Bekræft fjernelse';
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: bekraeft }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Annullér' }).disabled).toBe(true);
+  if (start === 'Ret') expect(screen.getByRole<HTMLInputElement>('textbox').disabled).toBe(true);
+  await bruger.click(screen.getByRole('button', { name: bekraeft }));
+  expect(korSted).not.toHaveBeenCalled();
+});
+
+it('bevarer listen og en åben kladde ved genindlæsning af en uvedkommende ændring', async () => {
+  const bruger = userEvent.setup();
+  const { rerender } = render(<Navneformer {...props} korSted={vi.fn()} />);
+  await bruger.click(await screen.findByRole('button', { name: 'Ret' }));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Koret' } });
+  let frigiv!: (former: Navneform[]) => void;
+  hent.mockImplementationOnce(() => new Promise((resolve) => { frigiv = resolve; }));
+  rerender(<Navneformer {...props} revision={1} korSted={vi.fn()} />);
+  // Mens genlæsningen venter, står listen og kladden stadig der (ingen blink).
+  expect(screen.getByText(form.navneform).closest('details')?.open).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('Koret');
+  await act(async () => { frigiv([{ ...form, antal_fakta: 5 }]); });
+  expect(screen.getByText('gælder 5 begivenheder')).toBeTruthy();
+  expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('Koret');
+});
+
+it('opgiver kladden, når dens navneform er væk efter genindlæsning', async () => {
+  const bruger = userEvent.setup();
+  const { rerender } = render(<Navneformer {...props} korSted={vi.fn()} />);
+  await bruger.click(await screen.findByRole('button', { name: 'Ret' }));
+  hent.mockResolvedValueOnce([{ ...form, id: '10', navneform: 'Testrup Kirkes sidekapel' }]);
+  rerender(<Navneformer {...props} revision={1} korSted={vi.fn()} />);
+  expect(await screen.findByText('Testrup Kirkes sidekapel')).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+it('nulstiller afsnittet, når stedet skifter', async () => {
+  const bruger = userEvent.setup();
+  const { rerender } = render(<Navneformer {...props} korSted={vi.fn()} />);
+  await bruger.click(await screen.findByRole('button', { name: 'Ret' }));
+  rerender(<Navneformer {...props} placeId="5" korSted={vi.fn()} />);
+  expect(await screen.findByRole('button', { name: 'Ret' })).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
 });
 
 it.each([{ laast: true }, { travl: true }])('spærrer handlingerne ved %o', async (tilstand) => {

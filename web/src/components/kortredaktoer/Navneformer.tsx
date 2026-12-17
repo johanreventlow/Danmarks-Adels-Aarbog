@@ -37,10 +37,12 @@ export function FejlVisning({ fejl }: { fejl: StrukturFejl }) {
 type Handling = { id: string; art: 'ret'; tekst: string } | { id: string; art: 'fjern' };
 
 export function Navneformer(props: Props) {
-  return <NavneformListe key={`${props.placeId}:${props.revision}`} {...props} />;
+  // Kun et skift af sted nulstiller afsnittet. En ny revision genlæser stille og bevarer listen og en åben kladde,
+  // så en uvedkommende ændring hverken blinker eller æder det, redaktøren er i gang med at skrive.
+  return <NavneformListe key={props.placeId} {...props} />;
 }
 
-function NavneformListe({ placeId, laast, travl, korSted }: Props) {
+function NavneformListe({ placeId, revision, laast, travl, korSted }: Props) {
   const [former, setFormer] = useState<Navneform[] | null>(null);
   const [laesefejl, setLaesefejl] = useState<StrukturFejl | null>(null);
   const [handling, setHandling] = useState<Handling | null>(null);
@@ -49,11 +51,17 @@ function NavneformListe({ placeId, laast, travl, korSted }: Props) {
   useEffect(() => {
     let aktuel = true;
     hentNavneformer(placeId).then(
-      (data) => { if (aktuel) setFormer(data); },
+      (data) => {
+        if (!aktuel) return;
+        setFormer(data);
+        setLaesefejl(null);
+        // Kladden hører til en bestemt navneform: forsvinder den, mister kladden sit formål.
+        setHandling((h) => h && data.some((form) => form.id === h.id) ? h : null);
+      },
       (e) => { if (aktuel) setLaesefejl(strukturFejl(e)); },
     );
     return () => { aktuel = false; };
-  }, [placeId]);
+  }, [placeId, revision]);
 
   function vaelgHandling(naeste: Handling | null) {
     setSkrivefejl(null);
