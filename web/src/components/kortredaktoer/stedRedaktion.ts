@@ -86,6 +86,36 @@ export function sammenlaegSpaerring(fra: RegisterSted, til: RegisterSted): strin
   return null;
 }
 
+export type RetningsForslag = { vend: boolean; uafgjort: boolean; linje: string | null };
+
+// Foreslår retningen i Læg sammen: det bedst udfyldte sted bliver mål. Rækkefølge: (1) punkt eller Wikidata-ID
+// (omvendt retning afvises alligevel af serveren), (2) forælder, (3) flest henvisninger i »Brugt af« (antal er
+// først kendt efter en læsning). Navnet afgør aldrig; uafgjort beholder redaktørens valg. »uafgjort« betyder, at
+// punkt/forælder ikke adskilte, og at antallene endnu ikke er givet.
+export function foreslaaRetning(
+  fra: RegisterSted,
+  til: RegisterSted,
+  antal: { fra: number; til: number } | null = null,
+): RetningsForslag {
+  const trin: { navn: string; fra: number; til: number }[] = [
+    {
+      navn: '',
+      fra: harPunkt(fra) || fra.wikidata_qid ? 1 : 0,
+      til: harPunkt(til) || til.wikidata_qid ? 1 : 0,
+    },
+    { navn: 'forælder', fra: fra.parent_id !== null ? 1 : 0, til: til.parent_id !== null ? 1 : 0 },
+    { navn: 'flest henvisninger i ›Brugt af‹', fra: antal?.fra ?? 0, til: antal?.til ?? 0 },
+  ];
+  const afgoerende = trin.find((t) => t.fra !== t.til);
+  if (!afgoerende) return { vend: false, uafgjort: antal === null, linje: null };
+  if (afgoerende.til > afgoerende.fra) return { vend: false, uafgjort: false, linje: null };
+
+  const punktOrd = harPunkt(fra) ? 'punkt' : 'Wikidata-ID';
+  const grunde = trin.filter((t) => t.fra > t.til).map((t) => t.navn || punktOrd);
+  const opremsning = grunde.length > 1 ? `${grunde.slice(0, -1).join(', ')} og ${grunde[grunde.length - 1]}` : grunde[0];
+  return { vend: true, uafgjort: false, linje: `#${fra.id} er valgt som mål: har ${opremsning}` };
+}
+
 export function afstandKm(a: RegisterSted, b: RegisterSted): number | null {
   return harPunkt(a) && harPunkt(b) ? distanceKm(a, b) : null;
 }

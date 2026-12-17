@@ -4,7 +4,7 @@ import { mapHistRow } from '../../../data/historik';
 import { strukturFejl } from '../../../data/redaktionWrite';
 import {
   afstandKm, faellesDetalje, forventetDetaljeVedFlyt, forventetDetaljeVedSammenlaeg,
-  foreslaaDetalje, laastFaktumId, sammenlaegSpaerring, stedEtiket, vaelgFortrydPost,
+  foreslaaDetalje, foreslaaRetning, laastFaktumId, sammenlaegSpaerring, stedEtiket, vaelgFortrydPost,
 } from '../stedRedaktion';
 
 vi.mock('../../../supabase', () => ({ supabase: { auth: { onAuthStateChange: vi.fn() } } }));
@@ -16,6 +16,54 @@ const form = (navneform: string, detalje: string | null): Navneform => ({
 
 const fra: RegisterSted = { id: '1', navn: 'Testby', type: 'by', parent_id: null, lat: null, lon: null, wikidata_qid: null };
 const til: RegisterSted = { ...fra, id: '2', navn: 'Testrup Kirke', type: 'kirke', parent_id: '1' };
+
+describe('foreslaaRetning', () => {
+  const sted = (id: string, over: Partial<RegisterSted> = {}): RegisterSted => ({
+    id, navn: `Sted ${id}`, type: 'kirke', parent_id: null, lat: null, lon: null, wikidata_qid: null, ...over,
+  });
+
+  it('vender, så stedet med punkt eller Wikidata-ID bliver mål, og nævner grunden', () => {
+    expect(foreslaaRetning(sted('1', { lat: 55, lon: 10 }), sted('2'))).toEqual({
+      vend: true, uafgjort: false, linje: '#1 er valgt som mål: har punkt',
+    });
+    expect(foreslaaRetning(sted('1', { wikidata_qid: 'Q1' }), sted('2')).linje).toBe('#1 er valgt som mål: har Wikidata-ID');
+    expect(foreslaaRetning(sted('1'), sted('2', { lat: 55, lon: 10 }))).toEqual({ vend: false, uafgjort: false, linje: null });
+  });
+
+  it('nævner alle de grunde, hvor vinderen er foran, i rækkefølgen punkt, forælder, henvisninger', () => {
+    const vinder = sted('1', { lat: 55, lon: 10, parent_id: '9' });
+    expect(foreslaaRetning(vinder, sted('2')).linje).toBe('#1 er valgt som mål: har punkt og forælder');
+    expect(foreslaaRetning(vinder, sted('2'), { fra: 5, til: 1 }).linje)
+      .toBe('#1 er valgt som mål: har punkt, forælder og flest henvisninger i ›Brugt af‹');
+  });
+
+  it('lader den første forskel afgøre og nævner ikke en grund, hvor vinderen er bagud', () => {
+    const forelaeder = sted('1', { parent_id: '9' });
+    const punkt = sted('2', { lat: 55, lon: 10 });
+    expect(foreslaaRetning(forelaeder, punkt)).toEqual({ vend: false, uafgjort: false, linje: null });
+    expect(foreslaaRetning(punkt, forelaeder).linje).toBe('#2 er valgt som mål: har punkt');
+  });
+
+  it('bruger forælder, når punkt og Wikidata-ID ikke adskiller', () => {
+    expect(foreslaaRetning(sted('1', { parent_id: '9' }), sted('2')).linje).toBe('#1 er valgt som mål: har forælder');
+    expect(foreslaaRetning(sted('1', { lat: 1, lon: 1, parent_id: '9' }), sted('2', { wikidata_qid: 'Q2' })).linje)
+      .toBe('#1 er valgt som mål: har forælder');
+  });
+
+  it('bruger flest henvisninger til sidst, og et uafgjort tal beholder redaktørens valg', () => {
+    expect(foreslaaRetning(sted('1'), sted('2'))).toEqual({ vend: false, uafgjort: true, linje: null });
+    expect(foreslaaRetning(sted('1'), sted('2'), { fra: 4, til: 4 })).toEqual({ vend: false, uafgjort: false, linje: null });
+    expect(foreslaaRetning(sted('1'), sted('2'), { fra: 7, til: 4 })).toEqual({
+      vend: true, uafgjort: false, linje: '#1 er valgt som mål: har flest henvisninger i ›Brugt af‹',
+    });
+    expect(foreslaaRetning(sted('1'), sted('2'), { fra: 3, til: 4 }).vend).toBe(false);
+  });
+
+  it('lader aldrig navnet afgøre retningen', () => {
+    expect(foreslaaRetning(sted('1', { navn: 'Testrup Kirke' }), sted('2', { navn: null })).vend).toBe(false);
+    expect(foreslaaRetning(sted('1', { navn: null }), sted('2', { navn: 'Testrup Kirke' })).vend).toBe(false);
+  });
+});
 
 describe('foreslaaDetalje', () => {
   it.each([
