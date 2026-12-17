@@ -212,10 +212,11 @@ describe('StedPlacering', () => {
     expect(link.getAttribute('href')).toBe('https://www.wikidata.org/wiki/Q123');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(screen.getByText(/ID'et bevares/)).toBeTruthy();
-    await userEvent.click(screen.getByLabelText("Wikidata-ID'et er forkert — fjern det"));
+    expect(screen.queryByLabelText("Wikidata-ID'et er forkert — fjern det")).toBeNull();
+    expect(screen.getByRole('button', { name: 'Fjern Wikidata-ID' })).toBeTruthy();
     await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
     await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
-    await waitFor(() => expect(mocks.submit.mock.calls[0][0]).toMatchObject({ fjernQid: true }));
+    await waitFor(() => expect(mocks.submit.mock.calls[0][0]).not.toMatchObject({ fjernQid: true }));
   });
 
   it('en serverfejl vises uden kode, og listen hentes igen', async () => {
