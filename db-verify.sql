@@ -15927,16 +15927,16 @@ BEGIN
     ('private.import_overgang_startstatus(text)','5abb47a586e5b588cf38d8f9d5c48e07','search_path=pg_catalog',NULL),
     ('private.begin_reimport_kerne(uuid,text,text)','fd17e35e92ae560a7440009a4eba21db','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_undtagelser()','a8372806ab6d8515e887141418fc0287','search_path=pg_catalog, public, private',NULL),
-    ('public.red_begin_reimport(uuid,text,text)','5ddf22d0e4c0af955a9355b47d0d14c8','search_path=pg_catalog, public, private','authenticated'),
-    ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','21a252835294af4769c5d0988d72dd02','search_path=pg_catalog, public, private',NULL),
+    ('public.red_begin_reimport(uuid,text,text)','88283b36392bb5000bb22a599bb5db05','search_path=pg_catalog, public, private','authenticated'),
+    ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','6214ff88efcd0c20668f6cf617afb060','search_path=pg_catalog, public, private',NULL),
     ('public.red_begin_import_batch(uuid,uuid,text,text)','1fbc68450bf523ba329f98899e365faa','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_begin_import_overgang(uuid,uuid,text,text)','71146b4b2ad1cb05da4286d174ffb3f8','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_import_skrevet(uuid)','5f56ed1b3e3adc1879b9e398f29a8d9a','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_activate(uuid,text,jsonb)','dddeeb0fd5485ae19e2869adef146e98','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_hide(uuid,text,jsonb)','7ee89f22603ab6305761422331023613','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)','199db25f4e6c16274cfe400c769ce8c8','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','f6ba51e166ceb3541db345cbeadfd8c9','search_path=pg_catalog, public, private, extensions','authenticated'),
-    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','e28cec2e33789b4b8211785ef1560bb0','search_path=pg_catalog, public, private, extensions','authenticated')
+    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','cf18e9c080f5f693d4f129f2268b75f3','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','1800f86342d04a5961f14fe2e325f09f','search_path=pg_catalog, public, private, extensions','authenticated')
   ) AS p(sig,body_sha,config,klient)
   LOOP
     v_proc:=to_regprocedure(r.sig);
@@ -15959,6 +15959,10 @@ BEGIN
         AND pg_get_expr(d.adbin,d.adrelid)='1') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: import-fortryd-l1b — private.creation_import_batch.koersel mangler eller afviger';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid='private.creation_import_batch'::regclass AND c.contype='c'
+                    AND pg_get_constraintdef(c.oid) LIKE '%koersel > 0%') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-fortryd-l1b — CHECK (koersel>0) mangler på private.creation_import_batch';
+  END IF;
   -- Startstatustabellen (K3): præcis de tre overgange og deres tilladte startstatusser.
   IF private.import_overgang_startstatus('import_activate') IS DISTINCT FROM ARRAY['skrevet','skjult igen']
      OR private.import_overgang_startstatus('import_hide') IS DISTINCT FROM ARRAY['publiceret']
@@ -15966,6 +15970,6 @@ BEGIN
      OR private.import_overgang_startstatus('import_andet') IS NOT NULL THEN
     RAISE EXCEPTION 'VERIFY_FAILED: import-fortryd-l1b — startstatustabellen afviger';
   END IF;
-  RAISE NOTICE 'OK: import-fortryd-l1b — startkerne, overgangsstart, skrevet-port, kørselsvagt, importbundet start og låseorden i family_create og family_marriage';
+  RAISE NOTICE 'OK: import-fortryd-l1b — startkerne, overgangsstart, skrevet-port, kørselsvagt, importbundet start og låseorden (samme_som-advisory i begin_import_kerne og i family_create og family_marriage)';
 END $verify_import_fortryd_l1b$;
 -- END-VERIFY import-fortryd-l1b

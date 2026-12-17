@@ -5278,7 +5278,7 @@ BEGIN
   -- K2 (Codex 4a F1): en autorisation udstedt til en import (import_metadata.import_id) kan kun forbruges af importens egen
   -- startvej (red_begin_import_batch eller red_begin_import_overgang), ellers kunne dens batch skrives uden importkobling,
   -- skriveliste og finalize. Gamle autorisationer uden importbinding går den almindelige vej som hidtil.
-  IF EXISTS (SELECT 1 FROM private.reimport_authorization a WHERE a.id=p_authorization_id AND a.import_metadata ? 'import_id') THEN
+  IF EXISTS (SELECT 1 FROM private.reimport_authorization a WHERE a.id=p_authorization_id AND coalesce(a.import_metadata ? 'import_id',false)) THEN
     RAISE EXCEPTION 'IMPORT_AUTORISATION_IMPORTBUNDET';
   END IF;
   RETURN private.begin_reimport_kerne(p_authorization_id,p_manifest_sha256,p_preview_sha256);
@@ -33063,7 +33063,7 @@ DECLARE v_actor uuid; v_actor_name text; v_batch private.reimport_batch%ROWTYPE;
   v_pakke text; v_gaeldende private.interpretation%ROWTYPE; v_aegtl jsonb; v_reuse bigint; v_barn_ids bigint[]:='{}';
 BEGIN
   v_actor:=private.require_reimport_writer_editor();
-  -- Låseorden (B44, »låseordenen i import-fortryd-l1b«): samme_som-advisory (L4) før change_set AE (L5), før al anden DML.
+  -- Låseorden (B44, »låseordenen i import-fortryd-l1b«): samme_som-advisory (P2) før change_set AE (P7), før al anden DML.
   PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
   LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE;
   SELECT i.* INTO v_import FROM private.creation_import_batch c JOIN private.creation_import i ON i.id=c.import_id
@@ -33333,7 +33333,7 @@ DECLARE v_actor uuid; v_actor_name text; v_batch private.reimport_batch%ROWTYPE;
   v_n_pr integer; v_n_pr_ok integer; v_q integer; v_q_alle integer;
 BEGIN
   v_actor:=private.require_reimport_writer_editor();
-  -- Låseorden (B44, »låseordenen i import-fortryd-l1b«): samme_som-advisory (L4) før change_set AE (L5), før al anden DML.
+  -- Låseorden (B44, »låseordenen i import-fortryd-l1b«): samme_som-advisory (P2) før change_set AE (P7), før al anden DML.
   PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
   LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE;
   SELECT i.* INTO v_import FROM private.creation_import_batch c JOIN private.creation_import i ON i.id=c.import_id
@@ -33671,23 +33671,34 @@ GRANT EXECUTE ON FUNCTION public.red_apply_reimport_membership_create(uuid,text,
 -- operationer er stubs, der rejser IMPORT_OPERATION_IKKE_BYGGET, indtil 15b og 16b udfylder dem (blokken når først prod
 -- efter Task 19).
 --
--- GLOBAL LÅSEORDEN FOR IMPORTENS WRITERE OG OVERGANGE (B44). Senere opgaver citerer den som »låseordenen i
--- import-fortryd-l1b« og tager låsene i denne rækkefølge (en lås, der ikke bruges, springes over):
---   L1. kontrakten delt:                      pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0))
---   L2. fortryd/slet delt (kun fortryd):      pg_advisory_xact_lock_shared('daa-fortryd-slet')
---   L3. importens source_record-rækker        FOR UPDATE i stigende id (narrativvejen: narrative_record_state)
---   L4. samme_som-advisory:                   pg_advisory_xact_lock(hashtext('samme_som_mutation'))
---   L5. change_set:                           LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE
---   L6. creation_import-rækken                FOR UPDATE
---   L7. personrækkerne                        FOR UPDATE i stigende id (lock_identity_people)
---   L8. familierne og deres medlemmer         (lock_family_rows)
---   L9. creation_import_udskudt-rækkerne
--- Narrativkald (red_publicer_person_narrative_record m.fl.) genindtræder i allerede holdte låse. Begin, finalize og
--- red_import_skrevet tager creation_import-rækken (L6) først i transaktionen, før en writer og før L3-L5; kun
--- importfunktioner låser rækken, så den bryder ikke ordenen. Purge (red_slet_person_helt: change_set-rækker RowShare
--- før advisory) følger ikke ordenen og er en kendt rest-40P01 (rollback, gentag; én redaktør, R37B-6).
--- Redaktørens samme_som-writere tager advisory (L4) før begin_change_set (ROW EXCLUSIVE). PR 2's family_create og
--- family_marriage tog før 15a change_set AE (L5) før advisory (L4); de er rettet til denne orden.
+-- GLOBAL LÅSEORDEN FOR IMPORTENS WRITERE OG OVERGANGE (B44, B44a). Senere opgaver citerer den som »låseordenen i
+-- import-fortryd-l1b« og tager låsene i denne rækkefølge (en lås, der ikke bruges, springes over). Positionerne er den faktiske
+-- rækkefølge i en importtransaktion (begin, writere, finalize):
+--   P1.  creation_import-rækken                FOR UPDATE (begin_import_kerne, red_finalize_import_batch, red_import_skrevet); importfunktionerne
+--                                              begynder her, før kontrakten, og kun de låser rækken
+--   P2.  samme_som-advisory:                   pg_advisory_xact_lock(hashtext('samme_som_mutation')); tages ÉN gang i begin_import_kerne for
+--                                              enhver importbatch og overgang (B44a), før en writer kan tage change_set AE; family_create og
+--                                              family_marriage tager den igen (genindtrædende, harmløst)
+--   P3.  kontrakten delt:                      pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0))
+--   P4.  writerlåsen:                          pg_advisory_xact_lock(hashtextextended('daa-reimport-writer:<kilde>:<profil>',0)), lock_reimport_writer
+--   P5.  fortryd/slet delt (kun fortryd):      pg_advisory_xact_lock_shared('daa-fortryd-slet')
+--   P6.  importens source_record-rækker        FOR UPDATE i stigende id (narrativvejen: narrative_record_state)
+--   P7.  change_set:                           LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE (person_from_persona, koen_rule,
+--                                              spouse_create, family_create, family_marriage, membership_create)
+--   P8.  identitetskandidater:                 pg_advisory_xact_lock_shared(hashtextextended('daa-identity-candidates:<kilde>',0)) (family_*)
+--   P9.  source_persona-rækker                 FOR UPDATE (hver writer i sin egen rækkefølge)
+--   P10. medlemskab:                           pg_advisory_xact_lock(hashtextextended('daa-membership-create:<person>',0)) (membership_create)
+--   P11. personrækkerne                        FOR UPDATE i stigende id (lock_identity_people)
+--   P12. familierne og deres medlemmer         (lock_family_rows)
+--   P13. creation_import_udskudt-rækkerne
+-- Kun P1-P7 er bindende på tværs af writere; P8-P13 følger hver writers egen rækkefølge. Narrativkald
+-- (red_publicer_person_narrative_record m.fl.) genindtræder i allerede holdte låse. Begin, finalize og red_import_skrevet tager
+-- creation_import-rækken (P1) først i transaktionen; kun importfunktioner låser rækken, så den bryder ikke ordenen. Purge
+-- (red_slet_person_helt: change_set-rækker RowShare før advisory) følger ikke ordenen og er en kendt rest-40P01 (rollback, gentag;
+-- én redaktør, R37B-6). Redaktørens samme_som-writere tager advisory (P2) før begin_change_set (ROW EXCLUSIVE). PR 2's family_create
+-- og family_marriage tog før 15a change_set AE (P7) før advisory (P2); de er rettet, og B44a flytter advisory'en til begin_import_kerne,
+-- så ordenen også holder i en transaktion, hvor person_from_persona, koen_rule, spouse_create eller membership_create tager P7 før
+-- family_*.
 
 -- K2/B41: kørslen en batch blev begyndt i. Bruges kun af replay-vagten (en batch fra en tidligere kørsel må ikke
 -- genafspilles); aktiverings- og fortrydssættene er kørselsuafhængige. Eksisterende koblinger hører til kørsel 1.
@@ -33735,7 +33746,7 @@ RETURNS text[] LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalo
 $$;
 
 -- Den fælles startkerne for importbatches (red_begin_import_batch) og importens overgange (red_begin_import_overgang).
--- Kroppen er L0's begin uændret for p_overgang=false (L0-testene viser det) med tre tilføjelser:
+-- Kroppen er L0's begin uændret for p_overgang=false (L0-testene viser det) med fire tilføjelser:
 --   * K2 (Codex 4a F1): batchrækken gemmer kørslen (koersel), og et replay af en finaliseret batch fra en tidligere kørsel
 --     afvises med IMPORT_REPLAY_GAMMEL_KOERSEL. Almindelig start (red_begin_reimport) afviser selv en importbundet
 --     autorisation; kun kernen kalder private.begin_reimport_kerne.
@@ -33743,28 +33754,33 @@ $$;
 --     almindelig importbatch (IMPORT_BATCH_GRUNDLAG_UGYLDIG).
 --   * p_overgang=true: manifestet skal bestå af præcis ét element, import-activate:<import_key>, import-hide:<import_key>
 --     eller import-reverse:<import_key> (IMPORT_OVERGANG_MANIFEST_UGYLDIG), autorisationen skal være bundet til importen,
---     importens status skal være en af operationens startstatusser (IMPORT_STATUS_UGYLDIG), og en finaliseret batch
---     genafspilles aldrig (IMPORT_OVERGANG_REPLAY_AFVIST): en overgang er tilstandsdrevet, ikke idempotent.
+--     importens status skal være en af operationens startstatusser (IMPORT_STATUS_UGYLDIG), og et replay-match
+--     afvises før autorisationen forbruges (IMPORT_OVERGANG_KRAEVER_NY_AUTORISATION, B41a): en overgang er tilstandsdrevet,
+--     ikke idempotent.
+--   * B44a: samme_som-advisory'en (P2) tages her for enhver importbatch og overgang (se låseordenen).
 CREATE OR REPLACE FUNCTION private.begin_import_kerne(p_import_id uuid, p_authorization_id uuid,
   p_manifest_sha256 text, p_preview_sha256 text, p_overgang boolean)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 DECLARE v_import private.creation_import%ROWTYPE; v_foer jsonb; v_efter jsonb; v_auth_source bigint;
   v_auth_profil text; v_auth_sha text; v_batch uuid; v_status text; v_pk jsonb; v_kolonner text[];
-  v_elements jsonb; v_noegle text; v_operation text;
+  v_elements jsonb; v_noegle text; v_operation text; v_actor uuid;
 BEGIN
-  PERFORM private.require_reimport_writer_editor();
+  v_actor:=private.require_reimport_writer_editor();
   IF coalesce(current_setting('app.creation_import_batch',true),'')<>'' THEN RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG'; END IF;
   SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG'; END IF;
+  -- B44a (P2, låseordenen i import-fortryd-l1b): samme_som-advisory'en tages her, én gang for enhver importbatch og overgang, efter
+  -- creation_import-rækken og før kontrakten, så ingen writer kan tage change_set AE før advisory'en (ellers 40P01 mod red_samme_som).
+  PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
   IF NOT p_overgang AND v_import.status NOT IN ('forberedt','delvist skrevet') THEN RAISE EXCEPTION 'IMPORT_STATUS_UGYLDIG'; END IF;
   SELECT to_jsonb(a), a.source_id, a.profile_id, a.profile_sha256 INTO v_foer, v_auth_source, v_auth_profil, v_auth_sha
     FROM private.reimport_authorization a WHERE a.id=p_authorization_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'REIMPORT_WRITER_AUTHORIZATION_INVALID'; END IF;
-  IF v_foer->>'import_metadata' IS NOT NULL AND v_foer#>>'{import_metadata,import_id}' IS DISTINCT FROM p_import_id::text THEN
+  IF coalesce((v_foer->'import_metadata') ? 'import_id',false) AND v_foer#>>'{import_metadata,import_id}' IS DISTINCT FROM p_import_id::text THEN
     RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG';
   END IF;
   IF p_overgang THEN
-    IF v_foer->>'import_metadata' IS NULL THEN RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG'; END IF;
+    IF NOT coalesce((v_foer->'import_metadata') ? 'import_id',false) THEN RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG'; END IF;
     v_elements:=v_foer->'authorized_elements';
     IF jsonb_typeof(v_elements) IS DISTINCT FROM 'object' OR (SELECT count(*) FROM jsonb_object_keys(v_elements))<>1 THEN
       RAISE EXCEPTION 'IMPORT_OVERGANG_MANIFEST_UGYLDIG';
@@ -33785,6 +33801,13 @@ BEGIN
   IF v_auth_source IS DISTINCT FROM v_import.source_id
      OR NOT v_import.profiles @> jsonb_build_array(jsonb_build_object('profile_id',v_auth_profil,'profile_sha256',v_auth_sha)) THEN
     RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG';
+  END IF;
+  -- B41a: en overgang genafspilles aldrig. Et match på kilde, profil, manifest- og preview-hash (reimport_batch har et unikt
+  -- replay-indeks) afvises FØR autorisationen forbruges; kalderen udsteder en ny autorisation med et nyt preview-hash.
+  IF p_overgang AND EXISTS (SELECT 1 FROM private.reimport_batch b JOIN private.reimport_authorization a ON a.id=p_authorization_id
+       WHERE b.source_id=a.source_id AND b.profile_id=a.profile_id AND b.profile_sha256=a.profile_sha256
+         AND b.manifest_sha256=a.manifest_sha256 AND b.preview_sha256=a.preview_sha256 AND b.principal_id=v_actor) THEN
+    RAISE EXCEPTION 'IMPORT_OVERGANG_KRAEVER_NY_AUTORISATION';
   END IF;
   v_batch:=private.begin_reimport_kerne(p_authorization_id,p_manifest_sha256,p_preview_sha256);
   SELECT to_jsonb(a) INTO v_efter FROM private.reimport_authorization a WHERE a.id=p_authorization_id;
@@ -33814,7 +33837,6 @@ BEGIN
       'INSERT','audit',NULL,NULL,NULL);
     PERFORM set_config('app.creation_import_batch',v_batch::text,true);
   ELSIF v_status='finalized' THEN
-    IF p_overgang THEN RAISE EXCEPTION 'IMPORT_OVERGANG_REPLAY_AFVIST'; END IF;
     IF NOT EXISTS (SELECT 1 FROM private.creation_import_batch WHERE batch_id=v_batch AND import_id=p_import_id) THEN
       RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG';
     END IF;
@@ -33847,7 +33869,9 @@ END $$;
 -- B58: porten til aktivering. delvist skrevet → skrevet, når (a) ingen batch er åben eller ufinaliseret, (b) importen
 -- har en godkendelse for den nuværende kørsel, (c) import_daekning ikke har noget hul (uafklarede kort for hovedposter og
 -- ægteskaber), og (d) alle importens udskudte familieled stadig er forberedt. Der findes ingen server-side korttabel; kort
--- ud over dækningen er kædens ansvar (Task 20). Tager kun creation_import-rækken (lås L6 i låseordenen).
+-- ud over dækningen er kædens ansvar (Task 20). Tager kun creation_import-rækken (P1 i låseordenen).
+-- En reimport-batch under importen med status reversed blokerer også (IMPORT_SKREVET_BATCH_AABEN): en reverseret batch skal
+-- fortrydes via importens fortryd, ikke skrives.
 CREATE OR REPLACE FUNCTION public.red_import_skrevet(p_import_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 DECLARE v_import private.creation_import%ROWTYPE; v_batches integer; v_udskudte integer;

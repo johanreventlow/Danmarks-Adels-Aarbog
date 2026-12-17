@@ -342,7 +342,9 @@ BEGIN
      AND objid::bigint=v_noegle;
   SELECT coalesce(string_agg(m,','),'') INTO v_efter_modes FROM extensions.pgrowlocks('public.person') l JOIN public.person p ON p.ctid=l.locked_row CROSS JOIN LATERAL unnest(l.modes) m WHERE p.id=v_b;
   PERFORM pg_temp.rygrad_tjek('samme_som_laaseorden',
-    v_foer_laas=0 AND v_foer_modes NOT LIKE '%For Update%' AND v_efter_laas=1 AND v_efter_modes LIKE '%For Update%'
+    -- B44a (Task 15a): begin_import_kerne holder samme_som-advisory'en fra begin (genindtrædende i skriv), så den er allerede holdt
+    -- før udskudte_skriv; rækkelåsen på det nye medlem er stadig skrivets egen.
+    v_foer_laas=1 AND v_foer_modes NOT LIKE '%For Update%' AND v_efter_laas=1 AND v_efter_modes LIKE '%For Update%'
     AND EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=v_a)
     AND EXISTS (SELECT 1 FROM private.interpretation_promotion WHERE interpretation_id=v_int AND target_type='family'));
 END $test$;

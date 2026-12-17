@@ -11,7 +11,11 @@
 SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_element','replay_gammel_koersel_afvist',
          's3_autorisation_uden_for_import_afvist','skrevet_kraever_daekning','skrevet_kraever_lukkede_batches',
          'skrevet_kraever_godkendelse_nuvaerende_koersel','skrevet_kraever_udskudt_forberedt','stub_writere_afviser',
-         'laaseorden_family_create') AS gruppe_kendt,
+         'laaseorden_family_create','overgang_replay_afvist_foer_forbrug','anden_aktivering_ny_autorisation',
+         'laase_samme_som_to_sessioner') AS gruppe_kendt,
+       :'gruppe'='overgang_replay_afvist_foer_forbrug' AS g_replay_overgang,
+       :'gruppe'='anden_aktivering_ny_autorisation' AS g_anden,
+       :'gruppe'='laase_samme_som_to_sessioner' AS g_to_sessioner,
        :'gruppe'='begin_uaendret' AS g_begin, :'gruppe'='overgang_startstatus' AS g_start,
        :'gruppe'='overgang_kun_et_element' AS g_element, :'gruppe'='replay_gammel_koersel_afvist' AS g_replay,
        :'gruppe'='s3_autorisation_uden_for_import_afvist' AS g_s3, :'gruppe'='skrevet_kraever_daekning' AS g_daekning,
@@ -77,6 +81,18 @@ BEGIN
     END LOOP;
   END LOOP;
   PERFORM pg_temp.ft_tjek('start_alle_18_kombinationer',v_n=18);
+  -- M6: en lykket overgangsstart kobler batchen til importen med importens kørsel.
+  v_import:=pg_temp.rygrad_import('ft-start-koersel');
+  UPDATE private.creation_import SET status='skrevet',koersel=3 WHERE id=v_import;
+  v_auth:=pg_temp.ft_overgang_auth(v_import,'import_activate','start-koersel');
+  BEGIN
+    PERFORM public.red_begin_import_overgang(v_import,v_auth,pg_temp.ft_m('start-koersel'),pg_temp.ft_p('start-koersel'));
+    PERFORM pg_temp.ft_tjek('start_overgang_batch_koblet_med_koersel',
+      (SELECT count(*)=1 AND min(koersel)=3 AND NOT bool_or(import_finaliseret) FROM private.creation_import_batch WHERE import_id=v_import));
+    RAISE EXCEPTION 'FT_RULLET_TILBAGE';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM<>'FT_RULLET_TILBAGE' THEN RAISE; END IF;
+  END;
 END $test$;
 ROLLBACK;
 \endif
@@ -214,6 +230,11 @@ BEGIN
   PERFORM pg_temp.ft_tjek('batches_ufinaliseret_afvist',pg_temp.ft_skrevet_forsoeg(v_import)='IMPORT_SKREVET_BATCH_AABEN');
   UPDATE private.creation_import_batch SET import_finaliseret=true WHERE batch_id=v_batch;
   PERFORM pg_temp.ft_tjek('batches_igen_ok',pg_temp.ft_skrevet_forsoeg(v_import)='OK');
+  -- M5: en reversed reimport-batch under importen blokerer også (b.status<>'finalized'); importen skal fortrydes, ikke skrives.
+  UPDATE private.reimport_batch SET status='reversed' WHERE id=v_batch;
+  PERFORM pg_temp.ft_tjek('batches_reversed_afvist',pg_temp.ft_skrevet_forsoeg(v_import)='IMPORT_SKREVET_BATCH_AABEN');
+  UPDATE private.reimport_batch SET status='finalized' WHERE id=v_batch;
+  PERFORM pg_temp.ft_tjek('batches_finalized_igen_ok',pg_temp.ft_skrevet_forsoeg(v_import)='OK');
   -- Fra en anden status end »delvist skrevet« afvises.
   UPDATE private.creation_import SET status='forberedt' WHERE id=v_import;
   PERFORM pg_temp.ft_tjek('batches_forkert_status_afvist',pg_temp.ft_skrevet_forsoeg(v_import)='IMPORT_STATUS_UGYLDIG');
@@ -320,6 +341,111 @@ BEGIN
     PERFORM pg_temp.ft_tjek(v_navn||'_advisory_foer_change_set_laas',v_lock>0 AND v_adv<v_lock);
     PERFORM pg_temp.ft_tjek(v_navn||'_change_set_laas_foer_al_dml',v_dml IS NULL OR v_lock<v_dml);
   END LOOP;
+  -- B44a: importens startkerne tager samme_som-advisory'en én gang for enhver importbatch og overgang, efter creation_import-rækken
+  -- (P1), før kontrakten og før enhver writer kan tage change_set AE; kernen tager ikke selv AE.
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid=to_regprocedure('private.begin_import_kerne(uuid,uuid,text,text,boolean)');
+  v_adv:=strpos(v_src,v_a);
+  v_n:=(length(v_src)-length(replace(v_src,v_a,'')))/length(v_a);
+  PERFORM pg_temp.ft_tjek('kerne_advisory_findes_og_er_enlig',v_adv>0 AND v_n=1);
+  PERFORM pg_temp.ft_tjek('kerne_advisory_efter_import_raekken',
+    v_adv>strpos(v_src,'FROM private.creation_import WHERE id=p_import_id FOR UPDATE'));
+  PERFORM pg_temp.ft_tjek('kerne_advisory_foer_begin_reimport_kerne',v_adv<strpos(v_src,'private.begin_reimport_kerne('));
+  PERFORM pg_temp.ft_tjek('kerne_tager_ikke_selv_change_set_laas',strpos(v_src,'LOCK TABLE')=0);
 END $test$;
 ROLLBACK;
+\endif
+
+-- ===== overgang_replay_afvist_foer_forbrug: B41a, en overgang genafspilles aldrig =====
+-- reimport_batch har et unikt replay-indeks på (kilde, profil, manifest-hash, preview-hash, principal); en ny autorisation med samme
+-- hashes ville derfor kollidere. Kernen afviser et replay-match FØR autorisationen forbruges, så kalderen må udstede en ny.
+\if :g_replay_overgang
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE v_import uuid:=pg_temp.rygrad_import('ft-rp'); v_a uuid; v_b uuid;
+BEGIN
+  UPDATE private.creation_import SET status='skrevet' WHERE id=v_import;
+  v_a:=pg_temp.ft_overgang_auth(v_import,'import_activate','rp');
+  v_b:=pg_temp.ft_overgang_auth(v_import,'import_activate','rp');
+  -- En tidligere finaliseret batch med samme hashes og principal (simuleret; writerne er stubs i 15a).
+  INSERT INTO private.reimport_batch(authorization_id,manifest_sha256,preview_sha256,principal_id,status,expected_counts,finalized_at,
+                                     source_id,profile_id,profile_sha256)
+  SELECT id,manifest_sha256,preview_sha256,principal_id,'finalized',expected_counts,clock_timestamp(),source_id,profile_id,profile_sha256
+    FROM private.reimport_authorization WHERE id=v_a;
+  PERFORM pg_temp.ft_tjek('replay_overgang_afvist_foer_forbrug',
+    pg_temp.ft_forsoeg(v_import,v_b,'rp',true)='IMPORT_OVERGANG_KRAEVER_NY_AUTORISATION');
+  PERFORM pg_temp.ft_tjek('replay_overgang_autorisationen_ikke_forbrugt',
+    (SELECT status FROM private.reimport_authorization WHERE id=v_b)='issued');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== anden_aktivering_ny_autorisation: B41a/B46, genaktivering med en ny autorisation lykkes =====
+\if :g_anden
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE v_import uuid:=pg_temp.rygrad_import('ft-anden'); v_a uuid; v_c uuid;
+BEGIN
+  UPDATE private.creation_import SET status='skrevet' WHERE id=v_import;
+  v_a:=pg_temp.ft_overgang_auth2(v_import,'import_activate','anden','anden-1');
+  INSERT INTO private.reimport_batch(authorization_id,manifest_sha256,preview_sha256,principal_id,status,expected_counts,finalized_at,
+                                     source_id,profile_id,profile_sha256)
+  SELECT id,manifest_sha256,preview_sha256,principal_id,'finalized',expected_counts,clock_timestamp(),source_id,profile_id,profile_sha256
+    FROM private.reimport_authorization WHERE id=v_a;
+  -- Samme manifest, nyt preview (importens tilstand har ændret sig): en ny batch begynder, og den kobles til importen.
+  v_c:=pg_temp.ft_overgang_auth2(v_import,'import_activate','anden','anden-2');
+  PERFORM pg_temp.ft_tjek('anden_aktivering_ny_autorisation_ok',
+    pg_temp.ft_forsoeg_h(v_import,v_c,pg_temp.ft_m('anden'),pg_temp.ft_p('anden-2'),true)='OK');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== laase_samme_som_to_sessioner: B44a, ingen 40P01 mod samme_som-writerne =====
+-- Session A begynder en importbatch og tager derefter change_set AE (som person_from_persona før family_create). Session B
+-- tager samme_som-advisory'en og derefter change_set ROW EXCLUSIVE (som red_samme_som/red_set_privat). Før B44a tog A ikke
+-- advisory'en i begin: B fik den, ventede på change_set, og A's senere advisory i family_create gav deadlock (40P01). Nu holder A
+-- advisory'en fra begin, så B venter på advisory'en (ikke på relationen), og A's genindtræden går igennem.
+\if :g_to_sessioner
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+SET LOCAL deadlock_timeout='200ms';
+DO $test$
+DECLARE v_import uuid:=pg_temp.rygrad_import('ft-to'); v_s jsonb; v_pid int; v_typ text; i int:=0; v_b uuid;
+BEGIN
+  v_s:=pg_temp.ft_s3_auth(v_import,'ft-to-s3',pg_temp.rygrad_sha('ft-to-pakke'));
+  v_b:=public.red_begin_import_batch(v_import,(v_s->>'auth')::uuid,v_s->>'hash',v_s->>'preview');
+  LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE;
+  PERFORM extensions.dblink_connect('ft_b',format('dbname=%s port=%s host=%s',current_database(),current_setting('port'),
+    split_part(current_setting('unix_socket_directories'),',',1)));
+  PERFORM extensions.dblink_exec('ft_b','BEGIN');
+  SELECT x INTO v_pid FROM extensions.dblink('ft_b','SELECT pg_backend_pid()') AS t(x int);
+  PERFORM extensions.dblink_send_query('ft_b',
+    'DO $b$ BEGIN PERFORM pg_advisory_xact_lock(hashtext(''samme_som_mutation'')); LOCK TABLE public.change_set IN ROW EXCLUSIVE MODE; END $b$');
+  LOOP
+    SELECT l.locktype INTO v_typ FROM pg_locks l WHERE l.pid=v_pid AND NOT l.granted LIMIT 1;
+    EXIT WHEN v_typ IS NOT NULL OR i>100;
+    PERFORM pg_sleep(0.1); i:=i+1;
+  END LOOP;
+  PERFORM pg_temp.ft_tjek('to_sessioner_b_venter_paa_advisory',v_typ='advisory');
+  -- family_create's genindtræden i advisory'en må ikke give deadlock.
+  PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
+  PERFORM pg_temp.ft_tjek('to_sessioner_a_genindtraeder_uden_deadlock',true);
+END $test$;
+ROLLBACK;
+DO $test$
+DECLARE n bigint;
+BEGIN
+  SELECT count(*) INTO n FROM extensions.dblink_get_result('ft_b',false) AS t(x text);
+  SELECT count(*) INTO n FROM extensions.dblink_get_result('ft_b',false) AS t(x text);
+  PERFORM extensions.dblink_exec('ft_b','ROLLBACK');
+  PERFORM extensions.dblink_disconnect('ft_b');
+  RAISE NOTICE 'OK to_sessioner_b_faerdig_uden_40P01';
+END $test$;
 \endif

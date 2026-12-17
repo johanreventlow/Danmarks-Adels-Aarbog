@@ -80,7 +80,8 @@ for db in "$dbf" "$dbp"; do
   for gruppe in begin_uaendret overgang_startstatus overgang_kun_et_element replay_gammel_koersel_afvist \
       s3_autorisation_uden_for_import_afvist skrevet_kraever_daekning skrevet_kraever_lukkede_batches \
       skrevet_kraever_godkendelse_nuvaerende_koersel skrevet_kraever_udskudt_forberedt stub_writere_afviser \
-      laaseorden_family_create; do
+      laaseorden_family_create overgang_replay_afvist_foer_forbrug anden_aktivering_ny_autorisation \
+      laase_samme_som_to_sessioner; do
     q "$db" -v gruppe="$gruppe" -f tests/sql/test-import-fortryd.sql
   done
 done

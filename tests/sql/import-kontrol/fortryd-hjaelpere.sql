@@ -17,6 +17,15 @@ BEGIN
     jsonb_build_object(replace(p_op,'_','-')||':'||v_key,'{}'::jsonb),p_import);
 END $$;
 
+-- Som ft_overgang_auth, men manifest- og previewhash kan vælges hver for sig (en ny autorisation med nyt preview).
+CREATE FUNCTION pg_temp.ft_overgang_auth2(p_import uuid,p_op text,p_manifest_tryk text,p_preview_tryk text) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v_key text:=(SELECT import_key FROM private.creation_import WHERE id=p_import);
+BEGIN
+  RETURN pg_temp.rygrad_autoriser(pg_temp.ft_m(p_manifest_tryk),pg_temp.ft_p(p_preview_tryk),
+    jsonb_build_object('person_creates',0,'source_evidence',0,p_op,1),
+    jsonb_build_object(replace(p_op,'_','-')||':'||v_key,'{}'::jsonb),p_import);
+END $$;
+
 -- Prøver en start (p_overgang: red_begin_import_overgang, ellers red_begin_import_batch) i en delransaktion, som altid
 -- rulles tilbage. Giver OK eller fejlkoden.
 CREATE FUNCTION pg_temp.ft_forsoeg_h(p_import uuid,p_auth uuid,p_manifest text,p_preview text,p_overgang boolean) RETURNS text LANGUAGE plpgsql AS $$
