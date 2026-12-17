@@ -1357,6 +1357,7 @@ ROLLBACK;
 -- ===== anon_rest_og_rpc_foer_under_og_efter: hvad en gæst ser af en HEL import i fire tilstande (B62) =====
 -- Importen skriver alt, en læser kan se: personer, narrativer, personfakta, en familie med børn og vielse, en slægt. Afgørelsen B62: slaegt og family
 -- er referencerækker uden persondata og er OFFENTLIGE efter design (db-rls.sql: anon_read USING (true)); testen fastslår det, så en ændring mærkes.
+-- Familiefakta: L1b's writere skriver ingen, så fakta_familie er 0 i alle fire tilstande (0=0). Ægtefællen fra spouse_create indgår i personsættet. Lineage-rækkerne tælles som referencer.
 -- Alt andet (person, family_member, fakta på personer og familier, relation, narrativ, hændelse) er skjult for anon før aktivering,
 -- under en afbrudt aktivering og efter skjul, og synligt efter aktivering (præcis som redaktionens optælling).
 \if :g_anon
@@ -1379,12 +1380,13 @@ BEGIN
   s:=pg_temp.ak_alt(13); v_imp:=(s->>'import')::uuid; v_fam:=(s->>'familie')::bigint; v_sl:=(s->>'slaegt')::bigint;
   v_pers:=ARRAY(SELECT value::bigint FROM jsonb_each_text(s->'personer') ORDER BY 1);
   adm:=pg_temp.ak_flade(v_sl,v_fam,v_pers,false);
-  PERFORM pg_temp.ft_tjek('anon_scenariet_har_alt',(adm->>'person')::int=4 AND (adm->>'narrative')::int>=3 AND (adm->>'fakta_person')::int>=2
-    AND (adm->>'family_member')::int>=3 AND (adm->>'slaegt')::int=1 AND (adm->>'family')::int=1);
+  PERFORM pg_temp.ft_tjek('anon_scenariet_har_alt',(adm->>'person')::int=5 AND (adm->>'narrative')::int>=3 AND (adm->>'fakta_person')::int>=2
+    AND (adm->>'family_member')::int>=3 AND (adm->>'slaegt')::int=1 AND (adm->>'family')::int=1
+    AND (adm->>'lineage_scheme')::int>=1 AND (adm->>'lineage_scheme_entry')::int>=1);
   -- Før aktivering: referencerækkerne er offentlige, alt personligt er skjult.
   f:=pg_temp.ak_flade(v_sl,v_fam,v_pers);
-  PERFORM pg_temp.ft_tjek('anon_foer_referencer_offentlige_efter_design',(f->>'slaegt')::int=1 AND (f->>'family')::int=1);
-  PERFORM pg_temp.ft_tjek('anon_foer_intet_personligt',NOT EXISTS (SELECT 1 FROM jsonb_each_text(f) e WHERE e.key NOT IN ('slaegt','family') AND e.value::bigint<>0));
+  PERFORM pg_temp.ft_tjek('anon_foer_referencer_offentlige_efter_design',(f->>'slaegt')::int=1 AND (f->>'family')::int=1 AND (f->>'lineage')::int=(adm->>'lineage')::int AND (f->>'lineage_scheme')::int=(adm->>'lineage_scheme')::int AND (f->>'lineage_scheme_entry')::int=(adm->>'lineage_scheme_entry')::int);
+  PERFORM pg_temp.ft_tjek('anon_foer_intet_personligt',NOT EXISTS (SELECT 1 FROM jsonb_each_text(f) e WHERE e.key NOT IN ('slaegt','family','lineage','lineage_scheme','lineage_scheme_entry') AND e.value::bigint<>0));
   v_syn:=pg_temp.ak_synligt(v_pers);
   PERFORM pg_temp.ft_tjek('anon_foer_ingen_bio_eller_fakta_rpc',(v_syn->>'bio')::int=0 AND (v_syn->>'fakta')::int=0 AND (v_syn->>'offentlig')::int=0);
   PERFORM pg_temp.km_forvent('foer:public_family_sources',format('SELECT * FROM public.public_family_sources(ARRAY[%s]::bigint[])',v_fam),0,0);
@@ -1395,21 +1397,21 @@ BEGIN
   PERFORM pg_temp.ft_tjek('anon_afbrudt_aktivering_afviser',v_fejl='IMPORT_AKTIVERING_NARRATIV_STATUS');
   UPDATE private.narrative_record_publication SET status='draft' WHERE narrative_id=v_nid;
   f:=pg_temp.ak_flade(v_sl,v_fam,v_pers);
-  PERFORM pg_temp.ft_tjek('anon_afbrudt_referencer_offentlige',(f->>'slaegt')::int=1 AND (f->>'family')::int=1);
-  PERFORM pg_temp.ft_tjek('anon_afbrudt_intet_personligt',NOT EXISTS (SELECT 1 FROM jsonb_each_text(f) e WHERE e.key NOT IN ('slaegt','family') AND e.value::bigint<>0));
+  PERFORM pg_temp.ft_tjek('anon_afbrudt_referencer_offentlige',(f->>'slaegt')::int=1 AND (f->>'family')::int=1 AND (f->>'lineage')::int=(adm->>'lineage')::int AND (f->>'lineage_scheme')::int=(adm->>'lineage_scheme')::int AND (f->>'lineage_scheme_entry')::int=(adm->>'lineage_scheme_entry')::int);
+  PERFORM pg_temp.ft_tjek('anon_afbrudt_intet_personligt',NOT EXISTS (SELECT 1 FROM jsonb_each_text(f) e WHERE e.key NOT IN ('slaegt','family','lineage','lineage_scheme','lineage_scheme_entry') AND e.value::bigint<>0));
   -- Efter aktivering ser anon præcis det, redaktionen tæller.
   PERFORM pg_temp.ak_overgang(v_imp,'activate','an1-a');
   f:=pg_temp.ak_flade(v_sl,v_fam,v_pers);
-  PERFORM pg_temp.ft_tjek('anon_efter_alt_synligt',(f->>'slaegt')::int=1 AND (f->>'family')::int=1
+  PERFORM pg_temp.ft_tjek('anon_efter_alt_synligt',(f->>'slaegt')::int=1 AND (f->>'family')::int=1 AND (f->>'lineage')::int=(adm->>'lineage')::int AND (f->>'lineage_scheme')::int=(adm->>'lineage_scheme')::int AND (f->>'lineage_scheme_entry')::int=(adm->>'lineage_scheme_entry')::int
     AND NOT EXISTS (SELECT 1 FROM jsonb_each_text(f) e WHERE e.value::bigint<>(adm->>e.key)::bigint));
   v_syn:=pg_temp.ak_synligt(v_pers);
-  PERFORM pg_temp.ft_tjek('anon_efter_bio_og_fakta_rpc',(v_syn->>'bio')::int>0 AND (v_syn->>'fakta')::int>0 AND (v_syn->>'offentlig')::int=4);
+  PERFORM pg_temp.ft_tjek('anon_efter_bio_og_fakta_rpc',(v_syn->>'bio')::int>0 AND (v_syn->>'fakta')::int>0 AND (v_syn->>'offentlig')::int=5);
   PERFORM pg_temp.km_forvent('efter:public_family_sources',format('SELECT * FROM public.public_family_sources(ARRAY[%s]::bigint[])',v_fam),2,2);
   -- Efter skjul er alt personligt igen skjult; referencerækkerne står (offentlige efter design).
   PERFORM pg_temp.ak_overgang(v_imp,'hide','an1-h');
   f:=pg_temp.ak_flade(v_sl,v_fam,v_pers);
-  PERFORM pg_temp.ft_tjek('anon_skjult_referencer_offentlige',(f->>'slaegt')::int=1 AND (f->>'family')::int=1);
-  PERFORM pg_temp.ft_tjek('anon_skjult_intet_personligt',NOT EXISTS (SELECT 1 FROM jsonb_each_text(f) e WHERE e.key NOT IN ('slaegt','family') AND e.value::bigint<>0));
+  PERFORM pg_temp.ft_tjek('anon_skjult_referencer_offentlige',(f->>'slaegt')::int=1 AND (f->>'family')::int=1 AND (f->>'lineage')::int=(adm->>'lineage')::int AND (f->>'lineage_scheme')::int=(adm->>'lineage_scheme')::int AND (f->>'lineage_scheme_entry')::int=(adm->>'lineage_scheme_entry')::int);
+  PERFORM pg_temp.ft_tjek('anon_skjult_intet_personligt',NOT EXISTS (SELECT 1 FROM jsonb_each_text(f) e WHERE e.key NOT IN ('slaegt','family','lineage','lineage_scheme','lineage_scheme_entry') AND e.value::bigint<>0));
   v_syn:=pg_temp.ak_synligt(v_pers);
   PERFORM pg_temp.ft_tjek('anon_skjult_ingen_bio_eller_fakta_rpc',(v_syn->>'bio')::int=0 AND (v_syn->>'fakta')::int=0 AND (v_syn->>'offentlig')::int=0);
   PERFORM pg_temp.km_forvent('skjult:public_family_sources',format('SELECT * FROM public.public_family_sources(ARRAY[%s]::bigint[])',v_fam),0,0);

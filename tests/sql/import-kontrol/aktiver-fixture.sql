@@ -112,10 +112,15 @@ BEGIN
   PERFORM pg_temp.fk_koer(v_imp,'alt-fk-'||p_nr,jsonb_build_array(pg_temp.fk_payload(s,'fk-a','navn'),pg_temp.fk_payload(s,'fk-a','fødsel')));
   UPDATE public.slaegt SET status='inactive' WHERE id=(s->>'slaegt')::bigint;
   UPDATE private.creation_import SET status='skrevet' WHERE id=v_imp;
+  -- Ægtefællen fra spouse_create er importens eneste person, som S5 ikke har oprettet: tages med i personsættet (B62).
+  v_pers:=v_pers||jsonb_build_object('fm-a#1',(SELECT (w.pk->>'id')::bigint FROM private.creation_import_write w
+     WHERE w.import_id=v_imp AND w.tabel='person' AND w.op='INSERT'
+       AND (w.pk->>'id')::bigint NOT IN (SELECT value::bigint FROM jsonb_each_text(v_pers)) LIMIT 1));
   RETURN s||jsonb_build_object('personer',v_pers,'familie',v_fam);
 END $$;
 
--- Hvad en læser (anon) kan se af ALT importen har skrevet. Giver tællinger; slaegt og family er referencerækker (B62: offentlige efter design).
+-- Hvad en læser (anon) kan se af ALT importen har skrevet. Giver tællinger; slaegt og family er referencerækker (B62: offentlige efter design); det er også lineage, lineage_scheme og lineage_scheme_entry for slægten.
+-- Familiefakta (fakta_familie) skriver L1b's writere ikke: tælleren er 0 i alle tilstande.
 CREATE FUNCTION pg_temp.ak_flade(p_slaegt bigint,p_familie bigint,p_personer bigint[],p_anon boolean DEFAULT true) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE v_for text:=coalesce(current_setting('request.jwt.claim.sub',true),''); v_res jsonb;
 BEGIN
@@ -124,6 +129,9 @@ BEGIN
   SELECT jsonb_build_object(
     'slaegt',(SELECT count(*) FROM public.slaegt WHERE id=p_slaegt),
     'family',(SELECT count(*) FROM public.family WHERE id=p_familie),
+    'lineage',(SELECT count(*) FROM public.lineage WHERE slaegt_id=p_slaegt),
+    'lineage_scheme',(SELECT count(*) FROM public.lineage_scheme WHERE slaegt_id=p_slaegt),
+    'lineage_scheme_entry',(SELECT count(*) FROM public.lineage_scheme_entry WHERE slaegt_id=p_slaegt),
     'person',(SELECT count(*) FROM public.person WHERE id=ANY(p_personer)),
     'family_member',(SELECT count(*) FROM public.family_member WHERE family_id=p_familie OR person_id=ANY(p_personer)),
     'fakta_person',(SELECT count(*) FROM public.fact WHERE subjekt_type='person' AND subjekt_id=ANY(p_personer)),
