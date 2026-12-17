@@ -1,10 +1,12 @@
 // #687: stedet på faktumlinjen (spec 2026-12-17-sted-i-faktumlinjen-design.md). Alle navne, steder og datoer er opdigtede.
 import { describe, it, expect } from 'vitest';
 import type { PublicPersonFactRow } from '../personFacts';
+import { byggUdgaveVaelger } from '../editionSelector';
 import type { Koordinat, PostMarkering } from '../postMarkeringer';
 import {
   byggUdgaveFakta,
   stedForFaktaFraRaekker,
+  udgaverKunMedStedfakta,
   udgaverMedFakta,
   type StedForFakta,
   type Udgave,
@@ -168,6 +170,31 @@ describe('byggUdgaveFakta: stedet på linjen (#687, V2)', () => {
     expect('sted' in l[0]).toBe(false);
   });
 
+  it('M2: et faktum med tomt valgt udsagn, et andet udsagn og et sted: linjen med vaerdi === \'\' har ikke sted', () => {
+    const id = 95000;
+    const valgt = r18({ fact_id: id, assertion_id: id, chosen: true, date_raw: null });
+    const andet = r18({ fact_id: id, assertion_id: id + 1, chosen: false, date_raw: '1700' });
+    const v = byggUdgaveFakta(input([valgt, andet], [[valgt, KIRKE]]), '1');
+    const l = linje(v, 'begravelse');
+    expect(l.length).toBeGreaterThan(0);
+    for (const x of l) {
+      expect(x.vaerdi).toBe('');
+      expect('sted' in x).toBe(false);
+    }
+    expect(JSON.stringify(v.linjer)).not.toContain('Testrup Kirke');
+  });
+
+  it('V2 flerværdi: den parrede værdi viser stedet, selv om en uparret værdi i den anden udgave har et andet sted', () => {
+    const a = r18({ faktatype: 'titel', vaerdi_tekst: 'greve' });
+    const b = r39({ faktatype: 'titel', vaerdi_tekst: 'greve' });
+    const c = r39({ faktatype: 'titel', vaerdi_tekst: 'baron' });
+    const v = byggUdgaveFakta(input([a, b, c], [[a, KIRKE], [b, KIRKE], [c, SLOT]]), '1');
+    expect(linje(v, 'titel')[0]).toMatchObject({ vaerdi: 'greve', sted: 'Testrup Kirke', noter: [{ art: 'enig', udgave: D39 }] });
+    // en parret værdi med ANDET sted blokerer derimod
+    const w = byggUdgaveFakta(input([a, b, c], [[a, KIRKE], [b, SLOT]]), '1');
+    expect(linje(w, 'titel')[0].sted).toBeUndefined();
+  });
+
   it('aldrig sted på »Kun i …« eller »skriver«-påskrifter', () => {
     const a = r18({ date_raw: '29. juni 1700' }), b = r39({ date_raw: '30 Juni 1700' });
     const v = byggUdgaveFakta(input([a, b], [[a, KIRKE], [b, SLOT]]), '1');
@@ -231,9 +258,12 @@ describe('byggUdgaveFakta: stedet som værdi (#687, V3)', () => {
   });
 
   it('en død med kun sted bliver aldrig reference for relative datoer', () => {
-    const doed = r18({ faktatype: 'død' }), bisat = r18({ faktatype: 'begravelse', date_raw: 's.d.' });
-    const v = byggUdgaveFakta(input([doed, bisat], [[doed, KIRKE]]), '1');
-    expect(linje(v, 'begravelse')[0].vaerdi).toBe('s.d.');
+    // et opdigtet stednavn med årstal: uden vagten i `referencer` ville »s.å.« opløses til 1864
+    const aar = { stedId: 9, navn: 'Mindelund 1864', detalje: null };
+    const doed = r18({ faktatype: 'død' }), bisat = r18({ faktatype: 'begravelse', date_raw: 's.å.' });
+    const v = byggUdgaveFakta(input([doed, bisat], [[doed, aar]]), '1');
+    expect(linje(v, 'død')[0].vaerdi).toBe('Mindelund 1864');
+    expect(linje(v, 'begravelse')[0].vaerdi).toBe('s.å.');
   });
 
   it('markeret post: et sted alene giver ingen ny dæmpet note', () => {
@@ -253,5 +283,27 @@ describe('byggUdgaveFakta: stedet som værdi (#687, V3)', () => {
     const f = r39({});
     expect(udgaverMedFakta(input([f], []))).toEqual([]);
     expect(udgaverMedFakta(input([f], [[f, KIRKE]]))).toEqual(['3']);
+    expect(udgaverKunMedStedfakta(input([f], [[f, KIRKE]]))).toEqual(['3']);
+  });
+
+  describe('standardudgaven ændres ikke af stedfakta (#687, fix runde 2)', () => {
+    const vaelger = (inp: UdgaveFaktaInput) =>
+      byggUdgaveVaelger([], [D39, D18], udgaverMedFakta(inp), udgaverKunMedStedfakta(inp));
+    it('(a) daterede fakta i 1939 og kun et sted i 2018-20: begge chips, standard er 1939', () => {
+      const f39 = r39({ faktatype: 'fødsel', date_raw: '1 Maj 1700' }), sted18 = r18({ faktatype: 'begravelse' });
+      const v = vaelger(input([f39, sted18], [[sted18, KIRKE]]));
+      expect(v.chips.map((c) => c.sourceId)).toEqual(['1', '3']);
+      expect(v.chips[v.standard].sourceId).toBe('3');
+      expect(udgaverKunMedStedfakta(input([f39, sted18], [[sted18, KIRKE]]))).toEqual(['1']);
+    });
+    it('(b) uden stedfakta er standarden som før (nyeste udgave med fakta)', () => {
+      const f39 = r39({ faktatype: 'fødsel', date_raw: '1 Maj 1700' }), f18 = r18({ faktatype: 'død', date_raw: '1790' });
+      const v = vaelger(input([f39, f18], []));
+      expect(v.chips.map((c) => c.sourceId)).toEqual(['1', '3']);
+      expect(v.chips[v.standard].sourceId).toBe('1');
+      // også med stedfakta på de udgaver, der har almindelige fakta
+      const g = r39({ faktatype: 'begravelse' });
+      expect(vaelger(input([f39, f18, g], [[g, KIRKE]])).chips[0].sourceId).toBe('1');
+    });
   });
 });
