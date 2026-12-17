@@ -186,7 +186,7 @@ it('sender skygger kun for ikke-dæmpede steder med skygge, og skyggeForklaring 
   const besked = sendt().find((b) => b.t === 'steder');
   expect(besked.skygger).toHaveLength(1);
   expect(besked.skygger[0]).toMatchObject({ lat: 55.5, lon: 10.5 });
-  expect(besked.skygger[0].r22).toBeGreaterThan(0);
+  expect(besked.skygger[0]).toEqual({ lat: expect.any(Number), lon: expect.any(Number) });
   expect(besked.skyggeForklaring).toBe(true);
 
   rerender(<DaaKort {...basisProps} steder={[daempetMedSkygge]} />);

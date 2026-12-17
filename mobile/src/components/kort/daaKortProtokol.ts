@@ -5,7 +5,7 @@ type Placering = { lat: number; lon: number; noejagtighedM: number | null };
 
 export type TilKort =
   | { t: 'steder'; v: number; visTal: boolean; forklaring: boolean;
-    skygger: { lat: number; lon: number; r22: number }[]; skyggeForklaring: boolean; steder: (KortStedEgenskaber & { lat: number; lon: number })[] }
+    skygger: { lat: number; lon: number }[]; skyggeForklaring: boolean; steder: (KortStedEgenskaber & { lat: number; lon: number })[] }
   | { t: 'valgt'; noegle: string | null }
   | { t: 'placering'; her: Placering | null }
   | { t: 'padding'; bund: number }

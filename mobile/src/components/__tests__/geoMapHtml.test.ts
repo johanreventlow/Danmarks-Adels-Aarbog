@@ -197,10 +197,10 @@ describe('geoMapHtml', () => {
       expect(skyggeLagPos).toBeLessThan(html.indexOf("id: 'kort-steder', type: 'symbol'"));
       const { kildeSpecs, lag } = koer('mini', undefined, [{ ...punkt('A', true, 1000) }, { ...punkt('B'), lat: 56 }]);
       expect(lag[0].id).toBe('kort-skygger');
-      const skygger = kildeSpecs[1].data!.features as unknown as { geometry: { coordinates: number[] }; properties: { r22: number } }[];
+      const skygger = kildeSpecs[1].data!.features as unknown as { geometry: { coordinates: number[] }; properties: Record<string, never> }[];
       expect(skygger).toHaveLength(1);
       expect(skygger[0].geometry.coordinates).toEqual([10.5, 55.5]);
-      expect(typeof skygger[0].properties.r22).toBe('number');
+      expect(skygger[0].properties).toEqual({});
     });
 
     it('kort-skygger: sikkert punkt giver ingen skygge-features', () => {

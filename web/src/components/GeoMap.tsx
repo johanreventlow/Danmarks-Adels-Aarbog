@@ -266,7 +266,7 @@ export function GeoMap({
       skygger.setData({
         type: 'FeatureCollection',
         features: kortSkygger(samling.steder).map((k): Feature => ({
-          type: 'Feature', geometry: { type: 'Point', coordinates: [k.lon, k.lat] }, properties: { r22: k.r22 },
+          type: 'Feature', geometry: { type: 'Point', coordinates: [k.lon, k.lat] }, properties: {},
         })),
       });
       const vist = samling.steder.length ? samling.steder : samling.graa;

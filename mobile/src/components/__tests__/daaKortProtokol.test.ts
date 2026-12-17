@@ -36,7 +36,7 @@ it('sender en komplet steder-besked som JSON', () => {
 it('roundtripper skygger og skyggeForklaring som gyldig JSON', () => {
   const besked = {
     t: 'steder' as const, v: 5, visTal: true, forklaring: true,
-    skygger: [{ lat: 55.5, lon: 10.5, r22: 120 }], skyggeForklaring: true, steder: [],
+    skygger: [{ lat: 55.5, lon: 10.5 }], skyggeForklaring: true, steder: [],
   };
   expect(JSON.parse(kodTilKort(besked))).toEqual(besked);
 });

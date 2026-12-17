@@ -26,18 +26,12 @@ export function skyggeRadiusM(type: string | null | undefined): number {
   return (type != null && Object.prototype.hasOwnProperty.call(RADIUS_M, type) ? RADIUS_M[type] : undefined) ?? STANDARD_RADIUS_M;
 }
 
-// Meter pr. pixel ved zoom 22 på ækvator (Web Mercator), ganget med cos(bredde) for den aktuelle bredde.
-const M_PR_PX_Z22 = 0.018661;
-const MAKS_BREDDE = 89.9;
-
-/** Kortets skygge-radius ved zoom 22 i pixel (maplibre skalerer den med zoom). Elementer uden skyggeM og ved polerne udelades. */
+/**
+ * Én skygge pr. sted med skyggeM. Sløret har fast størrelse på skærmen (projektejeren 17/12), så kun positionen
+ * sendes; skyggeM afgør her kun, *om* stedet får slør.
+ */
 export function kortSkygger(
   steder: readonly { lat: number; lon: number; skyggeM?: number | null }[],
-): { lat: number; lon: number; r22: number }[] {
-  const ud: { lat: number; lon: number; r22: number }[] = [];
-  for (const s of steder) {
-    if (s.skyggeM == null || Math.abs(s.lat) >= MAKS_BREDDE) continue;
-    ud.push({ lat: s.lat, lon: s.lon, r22: s.skyggeM / (M_PR_PX_Z22 * Math.cos((s.lat * Math.PI) / 180)) });
-  }
-  return ud;
+): { lat: number; lon: number }[] {
+  return steder.filter((s) => s.skyggeM != null).map(({ lat, lon }) => ({ lat, lon }));
 }

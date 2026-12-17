@@ -172,25 +172,12 @@ describe('samlKortSteder skyggeM', () => {
 });
 
 describe('kortSkygger', () => {
-  it('r22 ved ækvator', () => {
-    const [r] = kortSkygger([{ lat: 0, lon: 0, skyggeM: 1000 }]);
-    expect(r.r22).toBeCloseTo(1000 / 0.018661, 2);
-  });
-  it('lat 60 giver dobbelt r22', () => {
-    const a = kortSkygger([{ lat: 0, lon: 5, skyggeM: 1000 }])[0].r22;
-    const b = kortSkygger([{ lat: 60, lon: 5, skyggeM: 1000 }])[0].r22;
-    expect(b / a).toBeCloseTo(2, 5);
-  });
-  it('udelader null/undefined skyggeM og polare lat; bevarer lat/lon', () => {
+  it('kun steder med skyggeM; kun position', () => {
     const ud = kortSkygger([
       { lat: 1, lon: 2, skyggeM: null },
       { lat: 1, lon: 2 },
-      { lat: 90, lon: 2, skyggeM: 1000 },
-      { lat: -89.95, lon: 2, skyggeM: 1000 },
       { lat: 55.5, lon: 10.25, skyggeM: 2000 },
     ]);
-    expect(ud).toHaveLength(1);
-    expect(ud[0].lat).toBe(55.5);
-    expect(ud[0].lon).toBe(10.25);
+    expect(ud).toEqual([{ lat: 55.5, lon: 10.25 }]);
   });
 });

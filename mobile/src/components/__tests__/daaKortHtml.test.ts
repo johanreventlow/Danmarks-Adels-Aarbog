@@ -457,10 +457,10 @@ it('tilføjer kilden og laget kort-skygger før noejagtighed, uden for trykkets 
 it('sætter skyggekilden og skifter forklaringsteksten efter skyggeForklaring', () => {
   const h = koerHtml();
   h.load();
-  h.modtag(tilBesked([gods], 1, { skygger: [{ lat: 55.5, lon: 10.5, r22: 120 }], skyggeForklaring: true }));
+  h.modtag(tilBesked([gods], 1, { skygger: [{ lat: 55.5, lon: 10.5 }], skyggeForklaring: true }));
   expect(h.skyggeKilde.setData).toHaveBeenLastCalledWith({
     type: 'FeatureCollection', features: [
-      { type: 'Feature', properties: { r22: 120 }, geometry: { type: 'Point', coordinates: [10.5, 55.5] } },
+      { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [10.5, 55.5] } },
     ],
   });
   expect(h.forklaring).toMatchObject({ textContent: KORT_FORKLARING_SKYGGE });

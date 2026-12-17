@@ -98,11 +98,11 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
   const forklaring = interactive && (harSkygge || points.some((p) => p.omtrentlig === true))
     ? `<div id="forklaring">${harSkygge ? KORT_FORKLARING_SKYGGE : KORT_FORKLARING}</div>`
     : '';
-  // Bløde skygger under usikre steder (som web/GeoMap.tsx): ét Point pr. skygge, radius i r22 (pixels ved zoom 22).
+  // Bløde skygger under usikre steder (som web/GeoMap.tsx): ét Point pr. skygge; størrelsen er fast i laget.
   const skygger = kortSkygger(samling.steder).map((k) => ({
     type: 'Feature' as const,
     geometry: { type: 'Point' as const, coordinates: [k.lon, k.lat] },
-    properties: { r22: k.r22 },
+    properties: {},
   }));
   // Ét segl pr. sted (som web). pointJson er stedets første ORIGINALE punkt, så et tryk giver det oprindelige GeoPoint.
   const foerste = new Map<string, GeoPoint>();

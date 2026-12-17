@@ -422,11 +422,11 @@ describe('GeoMap (kort spor 4)', () => {
       });
     }
 
-    it('setData på kort-skygger får én feature pr. vist sted med skyggeM, med r22', async () => {
+    it('setData på kort-skygger får én feature pr. vist sted med skyggeM', async () => {
       const { data } = await monter([SKYGGE_LAANT, SIKKER]);
       const fc = data['kort-skygger'];
       expect(fc.features).toHaveLength(1);
-      expect(fc.features[0].properties.r22).toBeGreaterThan(0);
+      expect(fc.features[0].properties).toEqual({});
     });
 
     it('grå steder med skyggeM giver ingen skygge-feature', async () => {

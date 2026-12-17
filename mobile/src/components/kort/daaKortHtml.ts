@@ -142,7 +142,7 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
         document.getElementById('forklaring').textContent = besked.skyggeForklaring ? KORT_FORKLARING_SKYGGE : KORT_FORKLARING;
         const skygger = Array.isArray(besked.skygger) ? besked.skygger : [];
         map.getSource('${SKYGGE_ID}').setData(geojson(skygger.map((s) => ({
-          type: 'Feature', properties: { r22: s.r22 }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+          type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
         }))));
         opdaterForklaring();
         map.getSource('kort-steder').setData(geojson(almindelige));
