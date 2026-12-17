@@ -559,7 +559,6 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=udskudte_skrives_ved_aktivering -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skjul_fjerner_udskudte -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=to_narrativer_skjules -f tests/sql/test-import-fortryd.sql
-          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=ingen_deadlock_med_redaktoer -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=udskudte_skriv_tager_selv_advisory -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=status_overgange -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=anon_rest_og_rpc_foer_under_og_efter -f tests/sql/test-import-fortryd.sql
@@ -571,6 +570,10 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=overgang_forkert_nr_afvist -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slettetilladelse_kun_i_batch -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fjern_rydder_kun_egne_tilladelser -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aktivering_afviser_fremmede_narrativer -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aktivering_ingen_change_set -f tests/sql/test-import-fortryd.sql
+          # 7b L1b PR 3 Task 15b fix 1 (N4): to-sessionstest med rigtige redaktørwritere mod en committet aktivering og skjul (egne baser ci_to_sessioner_*).
+          PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner.sh ci_to_sessioner
           # 7b L1a Task 13: planner-statistikken kender det nye snapshotnavn uden autoanalyze.
           PGHOST=localhost PGUSER=postgres bash tests/sql/import-kontrol/test-snapshot-statistik.sh
           # 7b L0 Task 8: tabeldækkende før/efter-sammenligning af en COMMITTET syntetisk import (egne baser importcmp_*).

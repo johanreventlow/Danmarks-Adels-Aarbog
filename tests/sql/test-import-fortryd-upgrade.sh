@@ -86,12 +86,13 @@ for db in "$dbf" "$dbp"; do
       aktiver_skjul_aktiver aktivering_kun_importens_personer \
       aktivering_atomisk udskudte_skrives_ved_aktivering \
       skjul_fjerner_udskudte to_narrativer_skjules \
-      ingen_deadlock_med_redaktoer udskudte_skriv_tager_selv_advisory \
+      udskudte_skriv_tager_selv_advisory \
       status_overgange anon_rest_og_rpc_foer_under_og_efter \
       b11_label_for_hovedperson boernekilde_vises_efter_aktivering \
       uden_koordinat_synlig_paa_slaegtssiden aktivering_roerer_ikke_kort_samme \
       overgang_forældet_autorisation_afvist overgang_forkert_nr_afvist \
-      slettetilladelse_kun_i_batch fjern_rydder_kun_egne_tilladelser; do
+      slettetilladelse_kun_i_batch fjern_rydder_kun_egne_tilladelser \
+      aktivering_afviser_fremmede_narrativer aktivering_ingen_change_set; do
     q "$db" -v gruppe="$gruppe" -f tests/sql/test-import-fortryd.sql
   done
 done
