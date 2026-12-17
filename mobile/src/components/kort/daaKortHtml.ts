@@ -1,5 +1,5 @@
 import { KORT_LAG } from '@daa/core';
-import { daaKortStil, KLYNGE_MAX_ZOOM, KORT_SKRIFTER, protomapsKilde, SKYGGE_ID, skyggeLag } from '@daa/map-style';
+import { daaKortStil, KLYNGE_MAX_ZOOM, KLYNGE_RADIUS_PX, KORT_SKRIFTER, protomapsKilde, SKYGGE_ID, skyggeLag } from '@daa/map-style';
 import { Colors, NavigationSize } from '../../theme/tokens';
 import {
   indlejr, KORT_FORKLARING, KORT_FORKLARING_SKYGGE, KORT_GLYPHS, MAPLIBRE_TAGS, MINITEGN_OFFSET, seglRegistreringJs, traeRegistreringJs,
@@ -244,7 +244,7 @@ html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${Colors.sur
 
   map.on('load', () => {
     map.addSource('kort-steder', {
-      type: 'geojson', data: geojson(), cluster: true, clusterRadius: 50, clusterMaxZoom: ${KLYNGE_MAX_ZOOM},
+      type: 'geojson', data: geojson(), cluster: true, clusterRadius: ${KLYNGE_RADIUS_PX}, clusterMaxZoom: ${KLYNGE_MAX_ZOOM},
       clusterProperties: { sum: ['+', ['get', 'antal']] },
     });
     map.addSource('kort-graa', { type: 'geojson', data: geojson(), cluster: false });

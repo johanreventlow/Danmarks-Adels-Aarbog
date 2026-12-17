@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KLYNGE_MAX_ZOOM, SKYGGE_ID, SKYGGE_MIN_ZOOM, SKYGGE_PX, skyggeLag } from '../skygge';
+import { KLYNGE_MAX_ZOOM, KLYNGE_RADIUS_PX, SKYGGE_ID, SKYGGE_MIN_ZOOM, SKYGGE_PX, skyggeLag } from '../skygge';
 
 describe('skyggeLag', () => {
   const lag = skyggeLag('#7a1f2b');
@@ -12,8 +12,9 @@ describe('skyggeLag', () => {
   });
 
   it('vises først, hvor klyngerne er opløst (PE 17/12)', () => {
-    expect(KLYNGE_MAX_ZOOM).toBe(8);
-    expect(SKYGGE_MIN_ZOOM).toBe(9);
+    expect(KLYNGE_MAX_ZOOM).toBe(10);
+    expect(KLYNGE_RADIUS_PX).toBe(35);
+    expect(SKYGGE_MIN_ZOOM).toBe(11);
     expect(lag.minzoom).toBe(KLYNGE_MAX_ZOOM + 1);
     expect(lag).not.toHaveProperty('maxzoom');
   });
