@@ -144,6 +144,9 @@ export function GeoMap({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const callbacksRef = useRef({ onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre });
   const rammeRef = useRef<HTMLDivElement>(null);
+  // Var et filter åbent, da trykket begyndte? KortFiltre lukker sig selv på pointerdown, så MapLibres click (efter
+  // pointerup) ville ellers se et allerede lukket filter og åbne sted/person.
+  const aabneVedTryk = useRef(false);
   const [aaben, setAaben] = useState<AabenBoks | null>(null);
   const [fuld, setFuld] = useState(false);
   const periodeRef = useRef(periode);
@@ -199,7 +202,7 @@ export function GeoMap({
     const tilfoejInteraktion = () => {
       // MapLibre giver det øverste hit først, så overlappende segl kun udløser ét klik.
       map.on('click', KLIKLAG, (e) => {
-        if (callbacksRef.current.filtreAabne) { callbacksRef.current.onLukFiltre?.(); return; }
+        if (aabneVedTryk.current || callbacksRef.current.filtreAabne) { callbacksRef.current.onLukFiltre?.(); return; }
         const feature = e.features?.[0];
         if (!feature) return;
         const clusterId = feature.properties?.cluster_id;
@@ -229,7 +232,10 @@ export function GeoMap({
       // Klik på tomt kort lukker boksen (klik på et segl rammer sted-/klyngelaget og lader boksen være).
       const klikbare = mode === 'explorer' ? KLIKLAG : KLIKLAG.filter((l) => l !== 'kort-klynger');
       map.on('click', (e) => {
-        if (callbacksRef.current.filtreAabne) { callbacksRef.current.onLukFiltre?.(); return; }
+        // Dette er den sidste click-lytter: her nulstilles trykket (laglytteren har allerede set det).
+        const varAabent = aabneVedTryk.current || callbacksRef.current.filtreAabne;
+        aabneVedTryk.current = false;
+        if (varAabent) { callbacksRef.current.onLukFiltre?.(); return; }
         if (map.queryRenderedFeatures(e.point, { layers: klikbare }).length === 0) setAaben(null);
       });
       map.on('movestart', () => setAaben(null));
@@ -325,6 +331,8 @@ export function GeoMap({
     <div
       ref={rammeRef}
       className="kort-ramme"
+      // Capture på rammen kører før KortFiltres dokument-lytter og fanger altså filterets tilstand ved trykket.
+      onPointerDownCapture={() => { aabneVedTryk.current = filtreAabne; }}
       // Escape med fokus på kortet lukker boksen (med fokus i boksen klarer den det selv); ikke et dokument-lyt.
       onKeyDown={(e) => { if (e.key === 'Escape' && aaben) lukBoks(); }}
       style={{

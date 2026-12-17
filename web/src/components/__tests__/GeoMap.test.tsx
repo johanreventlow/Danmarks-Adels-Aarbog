@@ -5,11 +5,30 @@
 // resolver straks (selve registreringen testes i kortSeglBilleder.test.ts).
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import maplibregl from 'maplibre-gl';
-import type { ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { stedsnoegle, type KortLag, type Periode } from '@daa/core';
+import { KORT_LAG, stedsnoegle, type KortLag, type Periode } from '@daa/core';
 import type { GeoPoint } from '../../data/types';
 import { GeoMap } from '../GeoMap';
+import { KortFiltre, type FilterNavn } from '../KortFiltre';
+
+// Forælder som i produktion: ejer, hvad der er åbent, og giver GeoMap det rigtige KortFiltre.
+function StyretKort({ points, ...rest }: ComponentProps<typeof GeoMap>) {
+  const [aaben, setAaben] = useState<FilterNavn | null>(null);
+  const lagtal = { foedsel: 1, vielse: 0, doed: 1, begravelse: 0, gods: 0 } as Record<KortLag, number>;
+  return (
+    <GeoMap
+      points={points} {...rest} filtreAabne={aaben !== null} onLukFiltre={() => setAaben(null)}
+      filtre={(
+        <KortFiltre
+          aaben={aaben} onAaben={setAaben} linjer={[]} linje={null} onLinje={() => {}}
+          spaend={[]} periode={null} onPeriode={() => {}} udenAar={0} visUdenAar={false} onVisUdenAar={() => {}}
+          lag={KORT_LAG} lagtal={lagtal} onLag={() => {}}
+        />
+      )}
+    />
+  );
+}
 
 vi.mock('../kortSeglBilleder', () => ({ registrerSeglBilleder: vi.fn(() => Promise.resolve()) }));
 
@@ -33,7 +52,7 @@ type Fc = { features: { properties: Egenskaber }[] };
 
 async function monter(
   points: GeoPoint[],
-  opts: { mode?: 'mini' | 'explorer'; lag?: KortLag[]; periode?: Periode | null; visUdenAar?: boolean; visTal?: boolean; udenCallbacks?: boolean;
+  opts: { mode?: 'mini' | 'explorer'; lag?: KortLag[]; periode?: Periode | null; visUdenAar?: boolean; visTal?: boolean; udenCallbacks?: boolean; styret?: boolean;
     ekstra?: Partial<ComponentProps<typeof GeoMap>> } = {},
 ) {
   const handlers: { ev: string; lag: string | string[] | null; fn: Handler }[] = [];
@@ -63,8 +82,9 @@ async function monter(
   const onVaelgGods = vi.fn();
   const metoder = opts.udenCallbacks ? {} : { onVaelgPerson, onVaelgGods, personNavn: (id: string) => `Navn ${id}` };
   const fitBounds = vi.spyOn(mapProto, 'fitBounds');
+  const Kort = opts.styret ? StyretKort : GeoMap;
   const traek = (p: GeoPoint[], o: typeof opts) => (
-    <GeoMap points={p} mode={o.mode ?? 'explorer'} lag={o.lag} periode={o.periode}
+    <Kort points={p} mode={o.mode ?? 'explorer'} lag={o.lag} periode={o.periode}
       visUdenAar={o.visUdenAar} visTal={o.visTal} {...metoder} {...o.ekstra} />
   );
   const { rerender } = render(traek(points, opts));
@@ -433,6 +453,23 @@ describe('GeoMap (kort spor 4)', () => {
       vi.spyOn(mapProto, 'queryRenderedFeatures').mockReturnValue([]);
       act(() => udloesKort('click', { point: { x: 1, y: 1 } }));
       expect(onLukFiltre).toHaveBeenCalledTimes(1);
+    });
+
+    it('tryk på kortet med åbent filter lukker kun filteret (rigtigt KortFiltre, forælderens tilstand)', async () => {
+      const { udloes, udloesKort, onVaelgPerson } = await monter([SIKKER], { styret: true });
+      fireEvent.click(screen.getByRole('button', { name: 'Lag' }));
+      expect(screen.getByRole('dialog', { name: 'Lag' })).toBeTruthy();
+      const kortflade = screen.getByTestId('kort-filtre').parentElement!.firstElementChild as HTMLElement;
+      // Tryk (pointerdown) lukker filteret via dokument-lytteren; først derefter kommer MapLibres click.
+      fireEvent.pointerDown(kortflade);
+      vi.spyOn(mapProto, 'queryRenderedFeatures').mockReturnValue([]);
+      act(() => { udloes('click', 'kort-steder', klik(SIKKER)); udloesKort('click', { point: { x: 1, y: 1 } }); });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(onVaelgPerson).not.toHaveBeenCalled();
+      // Næste klik uden åbent filter virker igen.
+      fireEvent.pointerDown(kortflade);
+      act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+      expect(onVaelgPerson).toHaveBeenCalledWith('per1');
     });
 
     it('boksen lukker, når filtrene åbner', async () => {
