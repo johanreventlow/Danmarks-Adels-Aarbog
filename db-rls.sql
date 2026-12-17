@@ -733,6 +733,7 @@ BEGIN
     'public.red_import_daekning(uuid)',
     'public.red_begin_import_overgang(uuid,uuid,text,text)',
     'public.red_import_skrevet(uuid)',
+    'public.red_fortryd_import_preview(uuid)',
     'public.red_decide_interpretation(uuid,integer,text,jsonb)',
     'public.red_decide_relation_interpretations(bigint,text)',
     'public.red_decide_source_persona_placement(uuid,integer,text,jsonb)',

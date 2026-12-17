@@ -145,7 +145,7 @@ DECLARE
     'S35','S36','S37','S37b','NY-E','S38','S38b',
     -- §1e (+ Q6)
     'S39a','S39b','S39c','S39f','Prom_egen_fam','S40','S41a','S41b','S42','S43a','S43b','S44a','S44b','S45a','M5','S45b',
-    'S46','S47','S48','S49a','S49b','S49c','S49d','S50','S51','S58','NY-C','NY-D','L1b-disposition','L1b-udskudt','L1b-slettetilladelse',
+    'S46','S47','S48','S49a','S49b','S49c','S49d','S50','S51','S58','NY-C','NY-D','L1b-disposition','L1b-udskudt','L1b-slettetilladelse','L1b-fortrydelse',
     -- §1f
     'S54','S57','S52','S53','S55','S52b','S56'];
   v_mangler text; v_ekstra text;
@@ -3088,7 +3088,8 @@ INSERT INTO vagt_beskyttelse VALUES
  ('S54','change_event','accepteret:log_change i samme transaktion som den beskyttede dataskrivning'),
  ('S52','change_set','accepteret:L8 plus eksistensvagterne; generisk fortryd serialiseres via K5 og L6b'),
  ('S53','change_set','accepteret:L8 plus eksistensvagterne; summary hører til samme skriveoperation'),
- ('S55','change_set','accepteret:reverterer_id har FK; sættene låses af K5 og L6b');
+ ('S55','change_set','accepteret:reverterer_id har FK; sættene låses af K5 og L6b'),
+ ('L1b-fortrydelse','private.creation_import_fortrydelse_raekke','accepteret:person_id er bevidst uden FK (en kopi skal kunne stå, mens andre personer slettes); kopien oprettes kun under fortryd/slet-låsen og slettes af personsletningen i samme transaktion');
 DO $t$
 DECLARE v_bad text;
 BEGIN

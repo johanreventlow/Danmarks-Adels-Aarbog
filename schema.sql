@@ -12761,6 +12761,25 @@ BEGIN
               AND ce.tabel IN ('place','place_navneform','fact_stedform')) THEN
     PERFORM private.steder_struktur_laas();
   END IF;
+  -- B52a (7b L1b, Task 16b): forudscan HELE sættet før reversal-audit eller inverse DML. Hvis nogen inverse operation kan
+  -- indsætte, opdatere eller slette en identitetsrelation, tages den fælles advisory+generation-protokol én gang i den globale
+  -- rækkefølge. Scanningen og samme_som-advisory'en står FØR change_set-låsen nedenfor (importens overgange tager samme_som-advisory'en
+  -- (P2) før change_set AE (P7); en fortrydelse, der først tog ACCESS SHARE på change_set og derefter advisory'en, kunne låse fast
+  -- mod en overgang) og efter fortryd/slet-låsen, som serialiserer den mod importens overgange (som tager den delt).
+  IF EXISTS (
+    SELECT 1 FROM change_event ce
+    WHERE ce.change_set_id=p_change_set_id AND ce.tabel='relation' AND (
+      (p_force IS TRUE) OR CASE ce.op
+        WHEN 'INSERT' THEN ce.efter->>'rolle' IN ('samme_som','ikke_samme_som')
+        WHEN 'DELETE' THEN ce.foer->>'rolle' IN ('samme_som','ikke_samme_som')
+        WHEN 'UPDATE' THEN ce.foer->>'rolle' IN ('samme_som','ikke_samme_som')
+                            OR ce.efter->>'rolle' IN ('samme_som','ikke_samme_som')
+        ELSE false
+      END)
+  ) THEN
+    PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
+    PERFORM private.guard_identity_mutation_snapshot();
+  END IF;
   -- Publication writers hold ACCESS EXCLUSIVE while allocating their audit
   -- set and appending its event. Take the weakest conflicting table lock before
   -- the dedicated-routing predicate so the predicate cannot race an uncommitted
@@ -12808,28 +12827,24 @@ BEGIN
       USING DETAIL = format('change_set %s er selv en fortrydelse og kan ikke fortrydes.', p_change_set_id),
             HINT = 'Gentag i stedet den oprindelige ændring.';
   END IF;
+  -- B52 (7b L1b, Task 16b): en importfortrydelses eget sæt kan ikke fortrydes, og et sæt, som en import har skrevet (change_set på
+  -- importens skriveliste), kan kun fortrydes ved importens fortrydelse. Begge afvises også med p_force.
+  IF v_orig.operation = 'creation_import_fortryd' THEN
+    RAISE EXCEPTION 'IMPORT_FORTRYD_AF_FORTRYDELSE'
+      USING DETAIL = format('change_set %s er en importfortrydelse og kan ikke fortrydes.', p_change_set_id);
+  END IF;
+  IF EXISTS (SELECT 1 FROM private.creation_import_write w
+              WHERE w.tabel='change_set' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',p_change_set_id)) THEN
+    RAISE EXCEPTION 'IMPORT_FORTRYD_KRAEVET'
+      USING DETAIL = format('change_set %s er skrevet af en import.', p_change_set_id),
+            HINT = 'Fortryd hele importen i stedet (import_reverse).';
+  END IF;
   -- allerede reverteret? (reversal-kæde; M3)
   IF EXISTS (SELECT 1 FROM change_set WHERE reverterer_id=p_change_set_id) THEN
     RAISE EXCEPTION 'FEJL: change_set % er allerede fortrudt', p_change_set_id;
   END IF;
 
-  -- Forudscan HELE sættet før reversal-audit eller inverse DML. Hvis nogen inverse
-  -- operation kan indsætte, opdatere eller slette en identitetsrelation, tages den
-  -- fælles advisory+generation-protokol én gang i den globale rækkefølge.
-  IF EXISTS (
-    SELECT 1 FROM change_event ce
-    WHERE ce.change_set_id=p_change_set_id AND ce.tabel='relation' AND (
-      (p_force IS TRUE) OR CASE ce.op
-        WHEN 'INSERT' THEN ce.efter->>'rolle' IN ('samme_som','ikke_samme_som')
-        WHEN 'DELETE' THEN ce.foer->>'rolle' IN ('samme_som','ikke_samme_som')
-        WHEN 'UPDATE' THEN ce.foer->>'rolle' IN ('samme_som','ikke_samme_som')
-                            OR ce.efter->>'rolle' IN ('samme_som','ikke_samme_som')
-        ELSE false
-      END)
-  ) THEN
-    PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
-    PERFORM private.guard_identity_mutation_snapshot();
-  END IF;
+  -- (Forudscanningen og samme_som-protokollen er flyttet op før change_set-låsen, B52a.)
 
   -- åbn reversal-sæt (re-entrant: triggere fanger ikke restore-DML ind under DET, da vi
   -- bevidst NULLER app.change_set_id under selve inverse — se nedenfor). Vi logger restore
@@ -26178,8 +26193,14 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('S58', 'private.source_record_revision_event', ARRAY['evidence'], 'bevar_andres', NULL, NULL),
     ('S58', 'private.source_observation_text', ARRAY['evidence'], 'bevar_andres', NULL, NULL),
     ('S58', 'private.entity_description_source', ARRAY['citation_note'], 'bevar_andres', NULL, NULL),
-    ('L1b-disposition', 'private.creation_import_disposition', ARRAY['person_id'], 'blokér', '0', NULL),
+    -- 16b (B54): en disposition er en afgørelse, ikke persondata; sletningen nulstiller dens person_id og bevarer rækken som audit.
+    ('L1b-disposition', 'private.creation_import_disposition', ARRAY['person_id'], 'nulstil', '10', 'egen'),
+    -- 16b (B55): en forberedt køpost (en ventende skrivning) og importens egne familier blokerer stadig; en skrevet eller fjernet række er
+    -- historik, og sletningen nulstiller dens person_id.
     ('L1b-udskudt', 'private.creation_import_udskudt', ARRAY['person_id','family_id'], 'blokér', '0', NULL),
+    ('L1b-udskudt', 'private.creation_import_udskudt', ARRAY['person_id'], 'nulstil', '10', 'egen'),
+    -- 16b: kopierne af rækker, en importfortrydelse slettede, hører til personen og slettes med den (rækken bevares for andre personer).
+    ('L1b-fortrydelse', 'private.creation_import_fortrydelse_raekke', ARRAY['person_id','raekke'], 'slet', '10', 'egen'),
     -- 16a (B48): slettetilladelsens pk er rækkenøglen på en række i en lukket evidensliste (uuid-nøgler, intet person-id); rækken
     -- findes kun inde i den transaktion, der sletter, og slettes igen i den.
     ('L1b-slettetilladelse', 'private.creation_import_slettetilladelse', ARRAY['pk'], 'ingen', NULL, NULL),
@@ -26344,8 +26365,12 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
       'indholdsadresseret Storage-udbakke; ingen personreference eller klientadgang (Task 8a)'),
     ('private.person_purge_manifest', ARRAY['xid','backend_pid','person_id','tabel','pk','grund','forrige_version'],
       'internt transaktionsmanifest; tømmes af sletningen, ingen klientadgang (Task 5)'),
-    ('private.creation_import_slettetilladelse', ARRAY['xid','backend_pid','tabel'],
-      'transaktionsbevis for importens sletning (B48): xid, backend og tabelnavn; slettes i samme transaktion, ingen klientadgang'),
+    ('private.creation_import_slettetilladelse', ARRAY['xid','backend_pid','batch_id','tabel'],
+      'transaktionsbevis for importens sletning (B48, B48c): xid, backend, batch og tabelnavn; slettes i samme transaktion, ingen klientadgang'),
+    ('private.creation_import_fortrydelse', ARRAY['id','import_id','batch_id','change_set_id','preview_sha256','foer_sha256','efter_sha256','antal'],
+      'importfortrydelsens revisionsrække (B50-B53): ingen personreference; kopierne af de slettede rækker står i _raekke, ingen klientadgang (Task 16b)'),
+    ('private.creation_import_fortrydelse_raekke', ARRAY['fortrydelse_id','tabel','pk'],
+      'nøgle til kopien af en slettet række; personreferencen (person_id) og kopien (raekke) står i inventaret (L1b-fortrydelse), ingen klientadgang (Task 16b)'),
     ('private.entity_description_source', ARRAY['source_record_id'], 'reference til bogens lag'),
     ('private.feed_cursor_noegle', ARRAY['noegle'], 'teknik: feedets krypteringsnøgle til bladremærker (review 37 Y3); ingen P-sti'),
     ('private.identity_control_parent_card', ARRAY['id','interpretation_key','interpretation_version'], 'egen nøgle/fortolkningsnøgle'),
@@ -27287,13 +27312,23 @@ WITH RECURSIVE
     FROM public.text_mention t WHERE ((t.maal_type='person' AND t.maal_id=p_person_id) OR (t.maal_type='family' AND t.maal_id IN (SELECT id FROM fam_del)) OR (t.maal_type='media' AND t.maal_id IN (SELECT id FROM md))) AND ((t.kilde_type='narrative' AND t.kilde_id IN (SELECT id FROM n)) OR (t.kilde_type='note' AND t.kilde_id IN (SELECT id FROM nt))) IS NOT TRUE
   UNION ALL
   SELECT 'L1b-disposition'::text,'private.creation_import_disposition'::text,jsonb_build_object('id',d.id),
-         'blokér'::text,NULL::text,'{}'::jsonb,0
+         'nulstil'::text,'egen'::text,'{}'::jsonb,0
     FROM private.creation_import_disposition d WHERE d.person_id=p_person_id
   UNION ALL
-  -- Task 4: den udskudte partner (person_id) og den staged partners familie, der ville blive slettet (family_id-FK).
+  -- Task 4 / 16b (B55): en forberedt køpost for den udskudte partner og importens egne familier, der ville blive slettet (family_id-FK),
+  -- blokerer; en skrevet eller fjernet række for partneren får sin person_id nulstillet.
   SELECT 'L1b-udskudt'::text,'private.creation_import_udskudt'::text,jsonb_build_object('id',u.id),
          'blokér'::text,NULL::text,'{}'::jsonb,0
-    FROM private.creation_import_udskudt u WHERE u.person_id=p_person_id OR u.family_id IN (SELECT id FROM fam_del)
+    FROM private.creation_import_udskudt u
+   WHERE (u.person_id=p_person_id AND u.status='forberedt') OR u.family_id IN (SELECT id FROM fam_del)
+  UNION ALL
+  SELECT 'L1b-udskudt'::text,'private.creation_import_udskudt'::text,jsonb_build_object('id',u.id),
+         'nulstil'::text,'egen'::text,'{}'::jsonb,0
+    FROM private.creation_import_udskudt u WHERE u.person_id=p_person_id AND u.status<>'forberedt'
+  UNION ALL
+  SELECT 'L1b-fortrydelse'::text,'private.creation_import_fortrydelse_raekke'::text,
+         jsonb_build_object('fortrydelse_id',f.fortrydelse_id,'tabel',f.tabel,'pk',f.pk),'slet'::text,'egen'::text,'{}'::jsonb,0
+    FROM private.creation_import_fortrydelse_raekke f WHERE f.person_id=p_person_id
   ), chosen AS (
     -- Én fysisk række, én handling. Blokér vinder altid (en løsnet/bevaret række med dødt link skal stoppe sletningen);
     -- derefter prioritet: S19/NY-B er delmængder; slet vinder over bevar_andres.
@@ -28482,6 +28517,15 @@ BEGIN
   UPDATE public.profiles t SET reventlow_person_id=NULL
     WHERE t.id IN (SELECT (p.pk->>'id')::uuid FROM jsonb_to_recordset(v_plan) p(tabel text,pk jsonb,handling text)
       WHERE p.tabel='profiles' AND p.handling='nulstil');
+  -- 16b (B54, B55): dispositionens og køpostens person_id nulstilles (rækkerne bevares som audit); kopierne af importfortrydelsens
+  -- slettede rækker for personen slettes.
+  UPDATE private.creation_import_disposition t SET person_id=NULL
+    WHERE t.id IN (SELECT (p.pk->>'id')::uuid FROM jsonb_to_recordset(v_plan) p(tabel text,pk jsonb,handling text)
+      WHERE p.tabel='private.creation_import_disposition' AND p.handling='nulstil');
+  UPDATE private.creation_import_udskudt t SET person_id=NULL
+    WHERE t.id IN (SELECT (p.pk->>'id')::uuid FROM jsonb_to_recordset(v_plan) p(tabel text,pk jsonb,handling text)
+      WHERE p.tabel='private.creation_import_udskudt' AND p.handling='nulstil');
+  DELETE FROM private.creation_import_fortrydelse_raekke t WHERE (t.fortrydelse_id,t.tabel,t.pk) IN (SELECT (p->>'fortrydelse_id')::uuid,(p->>'tabel')::text,(p->'pk') FROM jsonb_array_elements(v_delete->'private.creation_import_fortrydelse_raekke') p);
   DELETE FROM public.person_external_id t WHERE (t.person_id,t.source_id) IN (SELECT (p->>'person_id')::bigint,(p->>'source_id')::bigint FROM jsonb_array_elements(v_delete->'person_external_id') p);
   DELETE FROM public.family_member t WHERE (t.family_id,t.person_id,t.rolle) IN (SELECT (p->>'family_id')::bigint,(p->>'person_id')::bigint,(p->>'rolle')::text FROM jsonb_array_elements(v_delete->'family_member') p);
   DELETE FROM public.family t WHERE t.id IN (SELECT (p->>'id')::bigint FROM jsonb_array_elements(v_delete->'family') p);
@@ -29020,6 +29064,8 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('change_set', 'audit', 'Redaktionens historik; bevares'),
     ('change_event', 'audit', 'Redaktionens historik; bevares'),
     ('private.interpretation_promotion_batch', 'audit', 'promotionsbatchens livscyklus; bevares'),
+    ('private.creation_import_fortrydelse', 'audit', 'fortrydelsens kvittering (hash før og efter, antal); bevares (Task 16b)'),
+    ('private.creation_import_fortrydelse_raekke', 'audit', 'fuld kopi af hver række, fortrydelsen slettede; slettes af personsletningen (Task 16b)'),
     -- midlertidig: indsat og slettet i samme transaktion.
     ('private.person_create_receipt', 'midlertidig', 'personoprettelseskvitteringen slettes igen i samme transaktion'),
     ('private.creation_import_slettetilladelse', 'midlertidig', 'slettetilladelse til en DELETE på append-only-evidens (B48); skrives og slettes i samme transaktion'),
@@ -33789,6 +33835,9 @@ BEGIN
   IF coalesce(current_setting('app.creation_import_batch',true),'')<>'' THEN RAISE EXCEPTION 'IMPORT_BATCH_UGYLDIG'; END IF;
   SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_BATCH_GRUNDLAG_UGYLDIG'; END IF;
+  -- B52a (P5): enhver overgang tager fortryd/slet-låsen delt lige efter creation_import-rækken og før samme_som-advisory'en, så
+  -- red_fortryd_change_set (som tager den eksklusivt først) og en overgang serialiseres i stedet for at låse hinanden fast.
+  IF p_overgang THEN PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0)); END IF;
   -- B44a (P2, låseordenen i import-fortryd-l1b): samme_som-advisory'en tages her, én gang for enhver importbatch og overgang, efter
   -- creation_import-rækken og før kontrakten, så ingen writer kan tage change_set AE før advisory'en (ellers 40P01 mod red_samme_som).
   PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
@@ -34028,17 +34077,18 @@ BEGIN
     SELECT unnest(private.import_personer(p_import_id)) AS x
     UNION
     SELECT gr.pid FROM (SELECT DISTINCT u.person_id FROM private.creation_import_udskudt u
-                         WHERE u.import_id=p_import_id AND u.status=p_udskudt_status) p
+                         WHERE u.import_id=p_import_id AND u.person_id IS NOT NULL
+                           AND (p_udskudt_status IS NULL OR u.status=p_udskudt_status)) p
       CROSS JOIN LATERAL public._samme_som_gruppe(p.person_id) gr
     UNION
     SELECT m.person_id FROM public.family_member m
      WHERE m.family_id IN (SELECT u.family_id FROM private.creation_import_udskudt u
-                            WHERE u.import_id=p_import_id AND u.status=p_udskudt_status)) q;
+                            WHERE u.import_id=p_import_id AND (p_udskudt_status IS NULL OR u.status=p_udskudt_status))) q;
   IF v_alle IS NOT NULL THEN
     PERFORM private.lock_identity_people(v_alle);
     PERFORM private.lock_family_rows(v_alle);
   END IF;
-  PERFORM 1 FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND u.status=p_udskudt_status
+  PERFORM 1 FROM private.creation_import_udskudt u WHERE u.import_id=p_import_id AND (p_udskudt_status IS NULL OR u.status=p_udskudt_status)
    ORDER BY u.family_id,u.person_id,u.id FOR UPDATE;
 END $$;
 
@@ -34165,11 +34215,98 @@ REVOKE ALL ON FUNCTION private.import_personer(uuid),private.import_narrativer(u
   private.import_overgang_guard(uuid,text,jsonb,text),private.import_overgang_laas(uuid,text)
   FROM PUBLIC,anon,authenticated,service_role;
 
+-- Fortryd (spec §6.2, B50-B53, Task 16b). Rækkefølgen: guard og replay, så låsene (strukturlåsen, P6-P7, P8, P9, P11-P13), så sættet og
+-- afvigelserne genberegnes under låsene (previewets hash skal passe: IMPORT_FORTRYD_PREVIEW_AENDRET; ingen afvigelser:
+-- IMPORT_FORTRYD_AFVIGELSE med listen i DETAIL), så fortrydelsens change_set (kun overskriften: sættet logger ingen events), kopierne af
+-- alle rækker, sletningen i private.import_fortryd_raekkefoelge() med en slettetilladelse pr. række i de lukkede tabeller, afstemningen
+-- (hver DELETE på batchens skriveliste, direkte eller fra en trigger, er i sættet, og ingen række i sættet er tilbage), slægternes status
+-- tilbage til skrivelistens før-værdi, kvitteringen og importens status fortrudt. Fejler et trin, ruller hele transaktionen tilbage.
+-- Identitetsstrømmen slettes som helhed uden afvist version (B51); skelettet (bogens lag, slægt, godkendelse, dispositioner) står.
 CREATE OR REPLACE FUNCTION public.red_apply_reimport_import_reverse(p_batch_id uuid,p_element_id text,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_import private.creation_import%ROWTYPE; v_event record; v_beregn jsonb; v_cs bigint; v_fid uuid:=gen_random_uuid(); r record;
+  v_antal jsonb; v_klasser jsonb; v_pers bigint[]; v_n integer; v_ialt integer:=0; v_receipt jsonb; v_status text; v_preview text;
+  v_efter text; v_slaegt jsonb:='[]'::jsonb;
 BEGIN
-  PERFORM private.require_reimport_writer_editor();
-  RAISE EXCEPTION 'IMPORT_OPERATION_IKKE_BYGGET' USING DETAIL='import_reverse';
+  v_import:=private.import_overgang_guard(p_batch_id,p_element_id,p_payload,'import_reverse');
+  SELECT operation,payload INTO v_event FROM private.reimport_event WHERE batch_id=p_batch_id AND element_id=p_element_id;
+  IF FOUND THEN
+    IF v_event.operation IS DISTINCT FROM 'import_reverse' OR (v_event.payload-'result_receipt') IS DISTINCT FROM p_payload THEN
+      RAISE EXCEPTION 'IMPORT_FORTRYD_DRIFT';
+    END IF;
+    RETURN v_event.payload->'result_receipt';
+  END IF;
+  -- Låsene i låseordenen (efter begins P1-P5): stedstrukturen, P2/P6/P7/P11-P13 (alle køens statusser), P8, P9.
+  PERFORM private.steder_struktur_laas();
+  PERFORM private.import_overgang_laas(v_import.id,NULL);
+  PERFORM pg_advisory_xact_lock(hashtextextended('daa-identity-candidates:'||v_import.source_id::text,0));
+  v_pers:=private.import_personer(v_import.id);
+  PERFORM 1 FROM private.source_persona sp
+   WHERE sp.id IN (SELECT i.source_persona_id FROM private.source_persona_identity i WHERE i.canonical_person_id=ANY(v_pers))
+   ORDER BY sp.id FOR UPDATE;
+  PERFORM 1 FROM private.source_persona_identity i WHERE i.canonical_person_id=ANY(v_pers) ORDER BY i.source_persona_id FOR UPDATE;
+  v_beregn:=private.import_fortryd_beregn(v_import.id);
+  SELECT b.preview_sha256 INTO v_preview FROM private.reimport_batch b WHERE b.id=p_batch_id;
+  IF v_beregn->>'preview_sha256' IS DISTINCT FROM v_preview THEN RAISE EXCEPTION 'IMPORT_FORTRYD_PREVIEW_AENDRET'; END IF;
+  IF jsonb_array_length(v_beregn->'afvigelser')>0 THEN
+    RAISE EXCEPTION 'IMPORT_FORTRYD_AFVIGELSE' USING DETAIL=(v_beregn->'afvigelser')::text;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_temp.ik_saet s WHERE s.tabel NOT IN (SELECT f.tabel FROM private.import_fortryd_raekkefoelge() f)) THEN
+    RAISE EXCEPTION 'IMPORT_FORTRYD_TABEL_UKENDT' USING DETAIL=(SELECT string_agg(DISTINCT s.tabel,',') FROM pg_temp.ik_saet s
+      WHERE s.tabel NOT IN (SELECT f.tabel FROM private.import_fortryd_raekkefoelge() f));
+  END IF;
+  PERFORM set_config('app.creation_import_element',p_element_id,true);
+  -- Fortrydelsens eget change_set (historikken viser den som ét sæt med overskrift); sættet logger ingen events (B45), så
+  -- change_set-indstillingen nulstilles før den første DELETE.
+  PERFORM set_config('app.change_set_id','',true);
+  v_cs:=public.begin_change_set('creation_import_fortryd',format('Fortrydelse af import %s',v_import.import_key));
+  PERFORM set_config('app.change_set_id','',true);
+  -- Fuld kopi af hver række, før første DELETE (spec §6.2 pkt. 5); kopierne hører til fortrydelsesrækken, der indsættes sidst
+  -- (fremmednøglen er udskudt).
+  INSERT INTO private.creation_import_fortrydelse_raekke(fortrydelse_id,tabel,pk,person_id,raekke)
+  SELECT v_fid,s.tabel,s.pk,private.import_fortryd_person_id(s.tabel,s.raekke),s.raekke FROM pg_temp.ik_saet s WHERE s.raekke IS NOT NULL;
+  -- Sletningen i børn-før-forældre-rækkefølge.
+  FOR r IN SELECT f.tabel FROM private.import_fortryd_raekkefoelge() f ORDER BY f.nr LOOP
+    CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_temp.ik_saet s WHERE s.tabel=r.tabel AND s.raekke IS NOT NULL);
+    v_n:=private.import_fortryd_slet_tabel(r.tabel);
+    v_ialt:=v_ialt+v_n;
+  END LOOP;
+  -- Afstemning: ingen række i sættet er tilbage, og hver DELETE på batchens liste (også de triggerafledte) er i sættet.
+  IF EXISTS (SELECT 1 FROM pg_temp.ik_saet s WHERE s.raekke IS NOT NULL AND private.creation_import_raekke(s.tabel,s.pk) IS NOT NULL) THEN
+    RAISE EXCEPTION 'IMPORT_FORTRYD_AFSTEMNING' USING DETAIL='en række i sættet er ikke slettet';
+  END IF;
+  IF EXISTS (SELECT 1 FROM private.creation_import_write w
+              WHERE w.batch_id=p_batch_id AND w.op='DELETE' AND w.klasse IN ('slettes','skelet')
+                AND NOT private.creation_import_afledt_tabel(w.tabel)
+                AND NOT EXISTS (SELECT 1 FROM pg_temp.ik_saet s WHERE s.tabel=w.tabel AND s.pk=w.pk)) THEN
+    RAISE EXCEPTION 'IMPORT_FORTRYD_AFSTEMNING' USING DETAIL='en sletning uden for sættet står på skrivelisten';
+  END IF;
+  -- Slægternes status tilbage til skrivelistens før-værdi (kun slægter, importen selv oprettede).
+  FOR r IN SELECT DISTINCT (w.pk->>'id')::bigint AS id FROM private.creation_import_write w
+            WHERE w.import_id=v_import.id AND w.tabel='slaegt' AND w.op='INSERT' ORDER BY 1 LOOP
+    SELECT w.foer->>'status' INTO v_status FROM private.creation_import_write w
+     WHERE w.import_id=v_import.id AND w.tabel='slaegt' AND w.pk=jsonb_build_object('id',r.id) AND w.op='UPDATE'
+       AND 'status'=ANY(w.kolonner) AND w.foer ? 'status' ORDER BY w.id LIMIT 1;
+    IF v_status IS NOT NULL THEN UPDATE public.slaegt SET status=v_status WHERE id=r.id AND status IS DISTINCT FROM v_status; END IF;
+  END LOOP;
+  SELECT coalesce(jsonb_agg(jsonb_build_object('id',s.id,'status',s.status) ORDER BY s.id),'[]'::jsonb) INTO v_slaegt
+    FROM public.slaegt s WHERE s.id IN (SELECT (w.pk->>'id')::bigint FROM private.creation_import_write w
+                                         WHERE w.import_id=v_import.id AND w.tabel='slaegt' AND w.op='INSERT');
+  SELECT coalesce(jsonb_object_agg(q.tabel,q.n),'{}'::jsonb) INTO v_antal
+    FROM (SELECT s.tabel,count(*) AS n FROM pg_temp.ik_saet s WHERE s.raekke IS NOT NULL GROUP BY s.tabel) q;
+  SELECT coalesce(jsonb_object_agg(q.klasse,q.n),'{}'::jsonb) INTO v_klasser
+    FROM (SELECT coalesce(k.klasse,'ukendt') AS klasse,count(*) AS n FROM pg_temp.ik_saet s
+            LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=s.tabel WHERE s.raekke IS NOT NULL GROUP BY 1) q;
+  v_efter:=private.reimport_canonical_json_sha256(jsonb_build_object('foer',v_beregn->>'saet_sha256','slettet',v_ialt,'slaegt',v_slaegt));
+  INSERT INTO private.creation_import_fortrydelse(id,import_id,batch_id,change_set_id,preview_sha256,foer_sha256,efter_sha256,antal)
+  VALUES (v_fid,v_import.id,p_batch_id,v_cs,v_preview,v_beregn->>'saet_sha256',v_efter,
+          jsonb_build_object('tabel',v_antal,'klasse',v_klasser,'ialt',v_ialt));
+  UPDATE private.creation_import SET status='fortrudt',publiceret_at=NULL,updated_at=clock_timestamp() WHERE id=v_import.id;
+  v_receipt:=jsonb_build_object('status','fortrudt','change_set_id',v_cs,'fortrydelse_id',v_fid,'antal',v_antal,'slettet',v_ialt);
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256)
+  VALUES (p_batch_id,p_element_id,'import_reverse',p_payload||jsonb_build_object('result_receipt',v_receipt),
+          private.reimport_canonical_json_sha256(v_receipt));
+  RETURN v_receipt;
 END $$;
 
 REVOKE ALL ON FUNCTION private.begin_reimport_kerne(uuid,text,text),private.begin_import_kerne(uuid,uuid,text,text,boolean),
@@ -34195,9 +34332,10 @@ GRANT EXECUTE ON FUNCTION public.red_begin_import_overgang(uuid,uuid,text,text),
 CREATE TABLE IF NOT EXISTS private.creation_import_slettetilladelse (
   xid xid8 NOT NULL,
   backend_pid int NOT NULL,
+  batch_id uuid NOT NULL,
   tabel text NOT NULL CHECK (btrim(tabel)<>''),
   pk jsonb NOT NULL CHECK (jsonb_typeof(pk)='object'),
-  PRIMARY KEY (xid,backend_pid,tabel,pk)
+  PRIMARY KEY (xid,backend_pid,batch_id,tabel,pk)
 );
 ALTER TABLE private.creation_import_slettetilladelse ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.creation_import_slettetilladelse FROM PUBLIC,anon,authenticated,service_role;
@@ -34240,14 +34378,22 @@ $$;
 -- p_old er rækken (to_jsonb(OLD)). Rækkens nøgle beregnes af creation_import_pk, som fangsten bruger.
 CREATE OR REPLACE FUNCTION private.slettetilladelse_tilladt(p_tabel text, p_old jsonb)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+DECLARE v_guc text:=coalesce(current_setting('app.creation_import_batch',true),'');
 BEGIN
   IF p_tabel IS NULL OR p_old IS NULL
      OR NOT EXISTS (SELECT 1 FROM private.creation_import_slettetilladte_tabeller() t WHERE t.tabel=p_tabel) THEN
     RETURN false;
   END IF;
+  -- B48c: tilladelsen virker kun, mens batchen den blev givet under stadig er åben og begyndt i denne transaktion (og dermed
+  -- fanger skrivelisten sletningen). En tilladelse, der er glemt efter finalize, eller en for en anden batch, er virkningsløs.
+  IF v_guc !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     OR NOT EXISTS (SELECT 1 FROM private.creation_import_batch c JOIN private.reimport_batch b ON b.id=c.batch_id
+                     WHERE c.batch_id=v_guc::uuid AND b.status='open' AND c.begin_xid=pg_current_xact_id()) THEN
+    RETURN false;
+  END IF;
   RETURN EXISTS (SELECT 1 FROM private.creation_import_slettetilladelse s
-                  WHERE s.xid=pg_current_xact_id() AND s.backend_pid=pg_backend_pid() AND s.tabel=p_tabel
-                    AND s.pk=private.creation_import_pk(p_tabel,p_old));
+                  WHERE s.xid=pg_current_xact_id() AND s.backend_pid=pg_backend_pid() AND s.batch_id=v_guc::uuid
+                    AND s.tabel=p_tabel AND s.pk=private.creation_import_pk(p_tabel,p_old));
 END $$;
 
 -- Skriver en slettetilladelse for rækken p_row (to_jsonb af rækken) i p_tabel, som kalderens transaktion. Tabellen skal stå på
@@ -34269,8 +34415,8 @@ BEGIN
   END IF;
   v_pk:=private.creation_import_pk(p_tabel,p_row);
   IF v_pk IS NULL THEN RAISE EXCEPTION 'IMPORT_TABEL_PK_MANGLER' USING DETAIL=p_tabel; END IF;
-  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
-  VALUES (pg_current_xact_id(),pg_backend_pid(),p_tabel,v_pk) ON CONFLICT DO NOTHING;
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,batch_id,tabel,pk)
+  VALUES (pg_current_xact_id(),pg_backend_pid(),v_guc::uuid,p_tabel,v_pk) ON CONFLICT DO NOTHING;
   RETURN v_pk;
 END $$;
 
@@ -34375,3 +34521,310 @@ END $$;
 REVOKE ALL ON FUNCTION private.creation_import_slettetilladte_tabeller(),private.slettetilladelse_tilladt(text,jsonb),
   private.slettetilladelse_giv(text,jsonb),private.slettetilladelse_ryd(),private.udskudte_fjern(uuid)
   FROM PUBLIC,anon,authenticated,service_role;
+
+-- 7B L1B: FORTRYD AF EN HEL IMPORT (PR3, Task 16b)
+-- import_reverse: sletter importens nettosæt (spec §6.2) og lader skelettet stå. Sættet er de rækker, hvis nettoeffekt over hele
+-- importen (alle batches og kørsler) er importens INSERT i klassen slettes og som stadig findes, plus familie-accept-v1's
+-- interpretation-, observation- og partsrækker for importens familier (B50). Skrivelisten og efterbilledet (after_sha256) er
+-- vinduet: en række, en redaktør har rettet eller slettet, eller en række uden for sættet, der peger ind i det (B53), er en
+-- afvigelse, og fortrydelsen afvises, før første DELETE. Hver slettet række kopieres først til private.creation_import_fortrydelse_raekke.
+-- Låseordenen er den i import-fortryd-l1b: begin (P1, fortryd/slet delt, P2-P4), strukturlåsen, P6-P7, P8 (identitetskandidater), P9,
+-- P11-P13 (B52a, K10: ingen guard_identity_mutation_snapshot).
+
+-- B55: køens person_id kan nulstilles af personsletningen (rækker i status skrevet eller fjernet er historik, ikke en ventende
+-- skrivning); en forberedt række skal stadig have en partner.
+ALTER TABLE private.creation_import_udskudt ALTER COLUMN person_id DROP NOT NULL;
+DO $udskudt_person_check$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='private.creation_import_udskudt'::regclass
+                  AND conname='creation_import_udskudt_forberedt_person_check') THEN
+    ALTER TABLE private.creation_import_udskudt ADD CONSTRAINT creation_import_udskudt_forberedt_person_check
+      CHECK (status<>'forberedt' OR person_id IS NOT NULL);
+  END IF;
+END $udskudt_person_check$;
+
+CREATE TABLE IF NOT EXISTS private.creation_import_fortrydelse (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  import_id uuid NOT NULL REFERENCES private.creation_import(id),
+  batch_id uuid NOT NULL REFERENCES private.reimport_batch(id),
+  change_set_id bigint NOT NULL,
+  preview_sha256 text NOT NULL CHECK (preview_sha256 ~ '^[0-9a-f]{64}$'),
+  foer_sha256 text NOT NULL CHECK (foer_sha256 ~ '^[0-9a-f]{64}$'),
+  efter_sha256 text NOT NULL CHECK (efter_sha256 ~ '^[0-9a-f]{64}$'),
+  antal jsonb NOT NULL CHECK (jsonb_typeof(antal)='object'),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS creation_import_fortrydelse_import_idx ON private.creation_import_fortrydelse(import_id);
+CREATE TABLE IF NOT EXISTS private.creation_import_fortrydelse_raekke (
+  fortrydelse_id uuid NOT NULL REFERENCES private.creation_import_fortrydelse(id) DEFERRABLE INITIALLY DEFERRED,
+  tabel text NOT NULL CHECK (btrim(tabel)<>''),
+  pk jsonb NOT NULL CHECK (jsonb_typeof(pk)='object'),
+  person_id bigint,
+  raekke jsonb NOT NULL CHECK (jsonb_typeof(raekke)='object'),
+  PRIMARY KEY (fortrydelse_id,tabel,pk)
+);
+CREATE INDEX IF NOT EXISTS creation_import_fortrydelse_raekke_person_idx
+  ON private.creation_import_fortrydelse_raekke(person_id) WHERE person_id IS NOT NULL;
+ALTER TABLE private.creation_import_fortrydelse ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.creation_import_fortrydelse_raekke ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.creation_import_fortrydelse, private.creation_import_fortrydelse_raekke
+  FROM PUBLIC,anon,authenticated,service_role;
+
+-- Samme fangst som L0: begge tabeller er audit, og TRUNCATE afvises under en batch.
+DO $import_fortrydelse_trigger$
+DECLARE r regclass;
+BEGIN
+  FOREACH r IN ARRAY ARRAY['private.creation_import_fortrydelse'::regclass,'private.creation_import_fortrydelse_raekke'::regclass] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=r AND tgname='trg_creation_import') THEN
+      EXECUTE format('CREATE TRIGGER trg_creation_import AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW '
+                     'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
+                     'EXECUTE FUNCTION private.creation_import_capture()',r);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=r AND tgname='trg_creation_import_truncate') THEN
+      EXECUTE format('CREATE TRIGGER trg_creation_import_truncate BEFORE TRUNCATE ON %s FOR EACH STATEMENT '
+                     'WHEN (coalesce(current_setting(''app.creation_import_batch'', true), '''') <> '''') '
+                     'EXECUTE FUNCTION private.creation_import_truncate_afvis()',r);
+    END IF;
+  END LOOP;
+END $import_fortrydelse_trigger$;
+
+-- Den aktuelle række i en tabel som jsonb (alle kolonner), fundet på primærnøglen i creation_import_pk's form. NULL, hvis den ikke findes.
+CREATE OR REPLACE FUNCTION private.creation_import_raekke(p_tabel text, p_pk jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,private SET timezone='UTC'
+  SET extra_float_digits=1 SET IntervalStyle='postgres' SET bytea_output='hex' AS $$
+DECLARE v_rel regclass:=to_regclass(CASE WHEN p_tabel LIKE 'private.%' THEN p_tabel ELSE 'public.'||p_tabel END);
+  v_where text; v_row jsonb;
+BEGIN
+  IF v_rel IS NULL THEN RAISE EXCEPTION 'IMPORT_TABEL_UKLASSIFICERET' USING DETAIL=p_tabel; END IF;
+  SELECT string_agg(format('t.%I=($1->>%L)::%s',a.attname,a.attname,format_type(a.atttypid,a.atttypmod)),' AND ')
+    INTO v_where
+    FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
+   WHERE i.indrelid=v_rel AND i.indisprimary;
+  IF v_where IS NULL THEN RAISE EXCEPTION 'IMPORT_TABEL_PK_MANGLER' USING DETAIL=p_tabel; END IF;
+  EXECUTE format('SELECT to_jsonb(t) FROM %s t WHERE %s',v_rel,v_where) INTO v_row USING p_pk;
+  RETURN v_row;
+END $$;
+
+-- Importens fortrydelsessæt: nettoeffekten pr. (tabel, pk) over hele skrivelisten (første op INSERT, sidste op ikke DELETE, klassen
+-- slettes) og familie-accept-v1's rækker for importens familier (B50; kilde accept). raekke er den aktuelle række (NULL: væk).
+CREATE OR REPLACE FUNCTION private.import_fortryd_saet(p_import_id uuid)
+RETURNS TABLE(tabel text, pk jsonb, raekke jsonb, kilde text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private SET timezone='UTC'
+  SET extra_float_digits=1 SET IntervalStyle='postgres' SET bytea_output='hex' AS $$
+BEGIN
+  RETURN QUERY
+  WITH net AS (
+    SELECT w.tabel AS t, w.pk AS k,
+           (array_agg(w.op ORDER BY w.id))[1] AS foerste, (array_agg(w.op ORDER BY w.id DESC))[1] AS sidste,
+           (array_agg(w.klasse ORDER BY w.id))[1] AS klasse
+      FROM private.creation_import_write w WHERE w.import_id=p_import_id GROUP BY w.tabel, w.pk
+  ), levende AS (
+    SELECT n.t, n.k, n.klasse FROM net n WHERE n.foerste='INSERT' AND n.sidste<>'DELETE'
+  ), fam AS (
+    SELECT (l.k->>'id')::bigint AS id FROM levende l WHERE l.t='family'
+  ), acc AS (
+    SELECT i.id, i.interpretation_key, i.version FROM private.interpretation i
+     WHERE i.decision_evidence->>'rule'='familie-accept-v1' AND i.decision_evidence->>'family_id' ~ '^[0-9]+$'
+       AND (i.decision_evidence->>'family_id')::bigint IN (SELECT f.id FROM fam f)
+       AND EXISTS (SELECT 1 FROM levende l WHERE l.t='private.interpretation' AND l.k=jsonb_build_object('id',i.id))
+  ), kandidat AS (
+    SELECT l.t, l.k, 'netto'::text AS kilde FROM levende l WHERE l.klasse='slettes'
+    UNION
+    SELECT 'private.interpretation', jsonb_build_object('id',a.id), 'accept' FROM acc a
+    UNION
+    SELECT 'private.interpretation_observation', l.k, 'accept' FROM levende l
+     WHERE l.t='private.interpretation_observation' AND (l.k->>'interpretation_id')::uuid IN (SELECT a.id FROM acc a)
+    UNION
+    SELECT 'private.interpretation_party', l.k, 'accept' FROM levende l
+     WHERE l.t='private.interpretation_party'
+       AND EXISTS (SELECT 1 FROM acc a WHERE a.interpretation_key=(l.k->>'interpretation_key')::uuid AND a.version=(l.k->>'version')::integer)
+  )
+  SELECT k.t, k.k, private.creation_import_raekke(k.t,k.k), k.kilde FROM kandidat k ORDER BY k.t COLLATE "C", k.k::text COLLATE "C";
+END $$;
+
+-- Personen en slettet række hører til (kopiens person_id; B54-B56 og personsletningens inventar). Én person pr. række: en relation mellem
+-- to personer hører til subjektet. NULL, hvor rækken ikke knytter sig til en person.
+CREATE OR REPLACE FUNCTION private.import_fortryd_person_id(p_tabel text, p_row jsonb)
+RETURNS bigint LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+BEGIN
+  RETURN CASE p_tabel
+    WHEN 'person' THEN (p_row->>'id')::bigint
+    WHEN 'person_external_id' THEN (p_row->>'person_id')::bigint
+    WHEN 'family_member' THEN (p_row->>'person_id')::bigint
+    WHEN 'person_slaegt_membership' THEN (p_row->>'person_id')::bigint
+    WHEN 'person_lineage_membership' THEN (p_row->>'person_id')::bigint
+    WHEN 'slaegtsnavn_karantaene' THEN (p_row->>'person_id')::bigint
+    WHEN 'private.creation_import_udskudt' THEN (p_row->>'person_id')::bigint
+    WHEN 'private.source_persona_identity' THEN (p_row->>'canonical_person_id')::bigint
+    WHEN 'private.source_persona_identity_event' THEN (p_row->>'canonical_person_id')::bigint
+    WHEN 'fact' THEN CASE WHEN p_row->>'subjekt_type'='person' THEN (p_row->>'subjekt_id')::bigint END
+    WHEN 'narrative' THEN CASE WHEN p_row->>'subjekt_type'='person' THEN (p_row->>'subjekt_id')::bigint END
+    WHEN 'assertion' THEN CASE WHEN p_row->>'target_type'='person' THEN (p_row->>'target_id')::bigint END
+    WHEN 'conclusion' THEN CASE WHEN p_row->>'target_type'='person' THEN (p_row->>'target_id')::bigint END
+    WHEN 'relation' THEN CASE WHEN p_row->>'subjekt_type'='person' THEN (p_row->>'subjekt_id')::bigint
+                              WHEN p_row->>'objekt_type'='person' THEN (p_row->>'objekt_id')::bigint END
+    WHEN 'citation' THEN (SELECT a.target_id FROM public.assertion a WHERE a.id=(p_row->>'assertion_id')::bigint AND a.target_type='person')
+    WHEN 'private.narrative_record_publication' THEN
+      (SELECT n.subjekt_id FROM public.narrative n WHERE n.id=(p_row->>'narrative_id')::bigint AND n.subjekt_type='person')
+    WHEN 'private.narrative_publication_event' THEN
+      (SELECT n.subjekt_id FROM public.narrative n WHERE n.id=(p_row->>'narrative_id')::bigint AND n.subjekt_type='person')
+    ELSE NULL END;
+END $$;
+
+-- Hele beregningen af en fortrydelse: sættet (i den midlertidige tabel pg_temp.ik_saet), afvigelserne og previewets hash. Rører
+-- ingen data uden for den midlertidige tabel. Afvigelsernes arter: STATUS (importen kan ikke fortrydes fra sin status), RAEKKE_VAEK
+-- (en række, importen skrev, findes ikke længere), INDHOLD_AENDRET (rækken er ændret efter importens sidste efterbillede),
+-- INDGAAENDE_FK og INDGAAENDE_POLYMORF (en række uden for sættet peger på en række i sættet, B53).
+CREATE OR REPLACE FUNCTION private.import_fortryd_beregn(p_import_id uuid)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,private SET timezone='UTC'
+  SET extra_float_digits=1 SET IntervalStyle='postgres' SET bytea_output='hex' AS $$
+DECLARE v_import private.creation_import%ROWTYPE; v_afv jsonb:='[]'::jsonb; v_rows jsonb; v_saet jsonb; v_sha text; v_hits jsonb;
+  r record; c record; v_kol text[]; v_typ text[]; v_ref text[]; v_vaerdier jsonb; v_sql text; v_i integer; v_rel text; v_sel text; v_ids jsonb;
+BEGIN
+  SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_FORTRYD_IMPORT_UKENDT'; END IF;
+  DROP TABLE IF EXISTS pg_temp.ik_saet;
+  CREATE TEMP TABLE ik_saet(tabel text NOT NULL, pk jsonb NOT NULL, raekke jsonb, kilde text NOT NULL, PRIMARY KEY (tabel,pk));
+  INSERT INTO pg_temp.ik_saet SELECT s.tabel,s.pk,s.raekke,s.kilde FROM private.import_fortryd_saet(p_import_id) s;
+  IF NOT coalesce(v_import.status=ANY(private.import_overgang_startstatus('import_reverse')),false) THEN
+    v_afv:=v_afv||jsonb_build_array(jsonb_build_object('art','STATUS','status',v_import.status));
+  END IF;
+  -- Rækker, importen skrev: væk eller ændret efter det seneste efterbillede.
+  FOR r IN
+    SELECT s.tabel,s.pk,s.raekke,
+           (SELECT (array_agg(w.after_sha256 ORDER BY w.id DESC))[1] FROM private.creation_import_write w
+             WHERE w.import_id=p_import_id AND w.tabel=s.tabel AND w.pk=s.pk) AS sha
+      FROM pg_temp.ik_saet s ORDER BY s.tabel COLLATE "C",s.pk::text COLLATE "C" LOOP
+    IF r.raekke IS NULL THEN
+      IF r.tabel NOT IN ('text_mention','slaegtsnavn_karantaene') THEN
+        v_afv:=v_afv||jsonb_build_array(jsonb_build_object('art','RAEKKE_VAEK','tabel',r.tabel,'pk',r.pk));
+      END IF;
+    ELSIF r.sha IS NOT NULL AND private.creation_import_after_sha(r.tabel,r.pk) IS DISTINCT FROM r.sha THEN
+      v_afv:=v_afv||jsonb_build_array(jsonb_build_object('art','INDHOLD_AENDRET','tabel',r.tabel,'pk',r.pk));
+    END IF;
+  END LOOP;
+  -- B53: indgående fremmednøgler fra rækker uden for sættet.
+  FOR c IN
+    SELECT con.conname,con.conrelid,con.confrelid,con.conkey,con.confkey,nr.nspname AS fra_skema,cr.relname AS fra_rel,
+           CASE WHEN nr.nspname='public' THEN cr.relname::text ELSE nr.nspname||'.'||cr.relname END AS fra,
+           CASE WHEN nt.nspname='public' THEN ct.relname::text ELSE nt.nspname||'.'||ct.relname END AS til
+      FROM pg_catalog.pg_constraint con
+      JOIN pg_catalog.pg_class cr ON cr.oid=con.conrelid JOIN pg_catalog.pg_namespace nr ON nr.oid=cr.relnamespace
+      JOIN pg_catalog.pg_class ct ON ct.oid=con.confrelid JOIN pg_catalog.pg_namespace nt ON nt.oid=ct.relnamespace
+     WHERE con.contype='f' AND nt.nspname IN ('public','private') AND nr.nspname IN ('public','private')
+       AND (CASE WHEN nt.nspname='public' THEN ct.relname::text ELSE nt.nspname||'.'||ct.relname END)
+           IN (SELECT DISTINCT s.tabel FROM pg_temp.ik_saet s WHERE s.raekke IS NOT NULL)
+     ORDER BY con.conname COLLATE "C" LOOP
+    CONTINUE WHEN EXISTS (SELECT 1 FROM private.creation_import_tabelklasse() k WHERE k.tabel=c.fra AND k.klasse='midlertidig');
+    SELECT array_agg(a.attname::text ORDER BY u.ord), array_agg(format_type(a.atttypid,a.atttypmod) ORDER BY u.ord)
+      INTO v_kol,v_typ FROM unnest(c.conkey) WITH ORDINALITY u(attnum,ord)
+      JOIN pg_catalog.pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=u.attnum;
+    SELECT array_agg(a.attname::text ORDER BY u.ord) INTO v_ref FROM unnest(c.confkey) WITH ORDINALITY u(attnum,ord)
+      JOIN pg_catalog.pg_attribute a ON a.attrelid=c.confrelid AND a.attnum=u.attnum;
+    v_sel:=(SELECT string_agg(format('s.raekke->>%L',x),',' ORDER BY ord) FROM unnest(v_ref) WITH ORDINALITY u(x,ord));
+    EXECUTE format('SELECT coalesce(jsonb_agg(jsonb_build_array(%s)),''[]''::jsonb) FROM pg_temp.ik_saet s WHERE s.tabel=$1 AND s.raekke IS NOT NULL',v_sel)
+      INTO v_vaerdier USING c.til;
+    v_rel:=format('%I.%I',c.fra_skema,c.fra_rel);
+    v_sql:=format($q$SELECT coalesce(jsonb_agg(h),'[]'::jsonb) FROM (
+        SELECT jsonb_build_object('art','INDGAAENDE_FK','fra_tabel',$2,'fra_pk',private.creation_import_pk($2,to_jsonb(r)),
+                 'til_tabel',$3,'fremmednoegle',$4) AS h
+          FROM %s r
+         WHERE (%s) IN (SELECT %s FROM jsonb_array_elements($1) j(v))
+           AND NOT EXISTS (SELECT 1 FROM pg_temp.ik_saet x WHERE x.tabel=$2 AND x.pk=private.creation_import_pk($2,to_jsonb(r)))
+         LIMIT 20) q$q$,
+      v_rel,
+      (SELECT string_agg(format('r.%I',x),',' ORDER BY ord) FROM unnest(v_kol) WITH ORDINALITY u(x,ord)),
+      (SELECT string_agg(format('(j.v->>%s)::%s',ord-1,t),',' ORDER BY ord) FROM unnest(v_typ) WITH ORDINALITY u(t,ord)));
+    EXECUTE v_sql INTO v_hits USING v_vaerdier,c.fra,c.til,c.conname;
+    v_afv:=v_afv||v_hits;
+  END LOOP;
+  -- B53: indgående polymorfe referencer (type + id) fra rækker uden for sættet. Revisionsklassen (change_set) afviser ikke.
+  FOR c IN SELECT p.tabel,p.type_kolonne,p.id_kolonne FROM private.creation_import_polymorf() p
+            WHERE NOT EXISTS (SELECT 1 FROM private.creation_import_tabelklasse() k WHERE k.tabel=p.tabel AND k.klasse IN ('audit','midlertidig'))
+            ORDER BY p.tabel,p.type_kolonne LOOP
+    v_rel:=CASE WHEN c.tabel LIKE 'private.%' THEN format('private.%I',substring(c.tabel FROM 9)) ELSE format('public.%I',c.tabel) END;
+    FOR r IN SELECT DISTINCT s.tabel FROM pg_temp.ik_saet s WHERE s.raekke IS NOT NULL AND s.tabel NOT LIKE 'private.%'
+               AND s.raekke ? 'id' ORDER BY 1 LOOP
+      SELECT coalesce(jsonb_agg(s.raekke->>'id'),'[]'::jsonb) INTO v_ids FROM pg_temp.ik_saet s WHERE s.tabel=r.tabel AND s.raekke IS NOT NULL;
+      v_sql:=format($q$SELECT coalesce(jsonb_agg(h),'[]'::jsonb) FROM (
+          SELECT jsonb_build_object('art','INDGAAENDE_POLYMORF','fra_tabel',$2,'fra_pk',private.creation_import_pk($2,to_jsonb(t)),
+                   'til_tabel',$3,'kolonne',$4) AS h
+            FROM %s t
+           WHERE lower(t.%I::text)=$3 AND t.%I IN (SELECT x::bigint FROM jsonb_array_elements_text($1) x)
+             AND NOT EXISTS (SELECT 1 FROM pg_temp.ik_saet y WHERE y.tabel=$2 AND y.pk=private.creation_import_pk($2,to_jsonb(t)))
+           LIMIT 20) q$q$,v_rel,c.type_kolonne,c.id_kolonne);
+      EXECUTE v_sql INTO v_hits USING v_ids,c.tabel,r.tabel,c.type_kolonne||'/'||c.id_kolonne;
+      v_afv:=v_afv||v_hits;
+    END LOOP;
+  END LOOP;
+  SELECT coalesce(jsonb_agg(a ORDER BY a::text COLLATE "C"),'[]'::jsonb) INTO v_afv FROM jsonb_array_elements(v_afv) a;
+  SELECT coalesce(jsonb_agg(jsonb_build_array(s.tabel,s.pk,private.creation_import_after_sha(s.tabel,s.pk))
+                            ORDER BY s.tabel COLLATE "C",s.pk::text COLLATE "C"),'[]'::jsonb) INTO v_rows FROM pg_temp.ik_saet s;
+  SELECT coalesce(jsonb_object_agg(q.tabel,q.n),'{}'::jsonb) INTO v_saet
+    FROM (SELECT s.tabel,count(*) AS n FROM pg_temp.ik_saet s WHERE s.raekke IS NOT NULL GROUP BY s.tabel) q;
+  v_sha:=private.reimport_canonical_json_sha256(jsonb_build_object('import',p_import_id,'rows',v_rows,'afvigelser',v_afv));
+  RETURN jsonb_build_object('preview_sha256',v_sha,'saet_sha256',private.reimport_canonical_json_sha256(v_rows),
+    'saet',v_saet,'afvigelser',v_afv);
+END $$;
+
+-- Previewet for en fortrydelse (kun redaktør): sættets antal pr. tabel, afvigelserne og et hash, som autorisationen binder. Skriver intet.
+CREATE OR REPLACE FUNCTION public.red_fortryd_import_preview(p_import_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v jsonb;
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  v:=private.import_fortryd_beregn(p_import_id);
+  RETURN v-'saet_sha256';
+END $$;
+
+-- Den lukkede rækkefølge, fortrydelsen sletter i (børn før forældre). En tabel i sættet uden for listen afviser fortrydelsen
+-- (IMPORT_FORTRYD_TABEL_UKENDT) før første DELETE.
+CREATE OR REPLACE FUNCTION private.import_fortryd_raekkefoelge()
+RETURNS TABLE(nr integer, tabel text) LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT row_number() OVER ()::integer, t FROM unnest(ARRAY[
+    'private.creation_import_udskudt',
+    'private.interpretation_promotion',
+    'private.source_persona_identity_event',
+    'private.source_persona_identity',
+    'private.narrative_publication_event',
+    'private.narrative_record_publication',
+    'citation','conclusion','assertion',
+    'text_mention','narrative','relation',
+    'fact_stedform','fact','estate','organisation','place_navneform','place',
+    'person_external_id','family_member','family','person_slaegt_membership','person_lineage_membership',
+    'slaegtsnavn_karantaene','person',
+    'private.interpretation_observation','private.interpretation_party','private.interpretation'
+  ]) t
+$$;
+
+-- Sletter sættets rækker i én tabel (efter primærnøgle). For en tabel på den lukkede tilladelsesliste gives først en slettetilladelse pr.
+-- række (B48a), og efter sletningen fjernes kun de tilladelser, funktionen selv gav (B48b). Giver antal slettede rækker.
+CREATE OR REPLACE FUNCTION private.import_fortryd_slet_tabel(p_tabel text)
+RETURNS integer LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_rel text; v_pred text; v_n integer; r record; v_givet jsonb[]:='{}'; v_guc text:=coalesce(current_setting('app.creation_import_batch',true),'');
+BEGIN
+  v_rel:=CASE WHEN p_tabel LIKE 'private.%' THEN format('private.%I',substring(p_tabel FROM 9)) ELSE format('public.%I',p_tabel) END;
+  SELECT string_agg(format('t.%I=(s.pk->>%L)::%s',a.attname,a.attname,format_type(a.atttypid,a.atttypmod)),' AND ')
+    INTO v_pred FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
+   WHERE i.indrelid=to_regclass(v_rel) AND i.indisprimary;
+  IF v_pred IS NULL THEN RAISE EXCEPTION 'IMPORT_TABEL_PK_MANGLER' USING DETAIL=p_tabel; END IF;
+  IF EXISTS (SELECT 1 FROM private.creation_import_slettetilladte_tabeller() t WHERE t.tabel=p_tabel) THEN
+    FOR r IN SELECT s.raekke FROM pg_temp.ik_saet s WHERE s.tabel=p_tabel AND s.raekke IS NOT NULL ORDER BY s.pk::text COLLATE "C" LOOP
+      v_givet:=v_givet||private.slettetilladelse_giv(p_tabel,r.raekke);
+    END LOOP;
+  END IF;
+  EXECUTE format('DELETE FROM %s t USING pg_temp.ik_saet s WHERE s.tabel=%L AND s.raekke IS NOT NULL AND %s',v_rel,p_tabel,v_pred);
+  GET DIAGNOSTICS v_n=ROW_COUNT;
+  IF cardinality(v_givet)>0 THEN
+    DELETE FROM private.creation_import_slettetilladelse s
+     WHERE s.xid=pg_current_xact_id() AND s.backend_pid=pg_backend_pid() AND s.batch_id=v_guc::uuid
+       AND s.tabel=p_tabel AND s.pk=ANY(v_givet);
+  END IF;
+  RETURN v_n;
+END $$;
+
+REVOKE ALL ON FUNCTION private.creation_import_raekke(text,jsonb),private.import_fortryd_saet(uuid),
+  private.import_fortryd_person_id(text,jsonb),private.import_fortryd_beregn(uuid),private.import_fortryd_raekkefoelge(),
+  private.import_fortryd_slet_tabel(text) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.red_fortryd_import_preview(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_fortryd_import_preview(uuid) TO authenticated;

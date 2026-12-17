@@ -574,6 +574,33 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aktivering_ingen_change_set -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=start_null_hash_afvist -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aktivering_ingen_change_set_udskudt -f tests/sql/test-import-fortryd.sql
+          # 7b L1b PR 3 Task 16b: fortrydelse af en hel import + purge-inventar.
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fortryd_sletter_nettosaettet -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skelet_bliver -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fuld_kopi_foer_sletning -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=ingen_tombstone -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fremmed_rettelse_stopper_fortryd -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fremmed_note_polymorf_stopper -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=efter_skjul_fortryd -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=publiceret_kraever_skjul_foerst -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=antal_afvigelse_ruller_tilbage -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slettetilladelse_kun_egen_transaktion -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=historik_viser_fortrydelsen -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=redaktion_kan_ikke_fortryde_fortrydelsen -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fortryd_change_set_afviser_importens_saet -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=genkoersel_efter_fortryd -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fortryd_efter_afbrudt_import -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slettetilladelse_efter_finalize_afvist -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slettetilladelse_anden_batch_afvist -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_fjernet_udskudt_blokerer_ikke -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_forberedt_udskudt_blokerer -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_disposition_nulstilles -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_barn_udefra_lukker_vindue -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_sletter_kopi_bevarer_anden -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=place_i_brug_stopper -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fact_stedform_cascade_stopper -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=family_marriage_afviger_efter_aktivering -f tests/sql/test-import-fortryd.sql
+          PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner-fortryd.sh ci_fortryd_sessioner
           # 7b L1b PR 3 Task 15b fix 1 (N4): to-sessionstest med rigtige redaktørwritere mod en committet aktivering og skjul (egne baser ci_to_sessioner_*).
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner.sh ci_to_sessioner
           # 7b L1a Task 13: planner-statistikken kender det nye snapshotnavn uden autoanalyze.

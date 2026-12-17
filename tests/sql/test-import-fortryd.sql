@@ -34,7 +34,28 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
          'aktivering_afviser_fremmede_narrativer',
          'aktivering_ingen_change_set',
          'start_null_hash_afvist',
-         'aktivering_ingen_change_set_udskudt') AS gruppe_kendt,
+         'aktivering_ingen_change_set_udskudt',
+         'fortryd_sletter_nettosaettet','skelet_bliver','fuld_kopi_foer_sletning','ingen_tombstone',
+         'fremmed_rettelse_stopper_fortryd','fremmed_note_polymorf_stopper','efter_skjul_fortryd',
+         'publiceret_kraever_skjul_foerst','antal_afvigelse_ruller_tilbage','slettetilladelse_kun_egen_transaktion',
+         'historik_viser_fortrydelsen','redaktion_kan_ikke_fortryde_fortrydelsen','fortryd_change_set_afviser_importens_saet',
+         'genkoersel_efter_fortryd','fortryd_efter_afbrudt_import','slettetilladelse_efter_finalize_afvist',
+         'slettetilladelse_anden_batch_afvist','purge_fjernet_udskudt_blokerer_ikke','purge_forberedt_udskudt_blokerer',
+         'purge_disposition_nulstilles','purge_barn_udefra_lukker_vindue','purge_sletter_kopi_bevarer_anden',
+         'place_i_brug_stopper','fact_stedform_cascade_stopper','family_marriage_afviger_efter_aktivering') AS gruppe_kendt,
+       :'gruppe'='fortryd_sletter_nettosaettet' AS g_f_net, :'gruppe'='skelet_bliver' AS g_f_skelet,
+       :'gruppe'='fuld_kopi_foer_sletning' AS g_f_kopi, :'gruppe'='ingen_tombstone' AS g_f_tomb,
+       :'gruppe'='fremmed_rettelse_stopper_fortryd' AS g_f_rettelse, :'gruppe'='fremmed_note_polymorf_stopper' AS g_f_note,
+       :'gruppe'='efter_skjul_fortryd' AS g_f_skjul, :'gruppe'='publiceret_kraever_skjul_foerst' AS g_f_publiceret,
+       :'gruppe'='antal_afvigelse_ruller_tilbage' AS g_f_antal, :'gruppe'='slettetilladelse_kun_egen_transaktion' AS g_f_egen,
+       :'gruppe'='historik_viser_fortrydelsen' AS g_f_historik, :'gruppe'='redaktion_kan_ikke_fortryde_fortrydelsen' AS g_f_ikke_fortryd,
+       :'gruppe'='fortryd_change_set_afviser_importens_saet' AS g_f_cs, :'gruppe'='genkoersel_efter_fortryd' AS g_f_genkoer,
+       :'gruppe'='fortryd_efter_afbrudt_import' AS g_f_afbrudt, :'gruppe'='slettetilladelse_efter_finalize_afvist' AS g_f_efter_fin,
+       :'gruppe'='slettetilladelse_anden_batch_afvist' AS g_f_anden_batch, :'gruppe'='purge_fjernet_udskudt_blokerer_ikke' AS g_f_p_fjernet,
+       :'gruppe'='purge_forberedt_udskudt_blokerer' AS g_f_p_forberedt, :'gruppe'='purge_disposition_nulstilles' AS g_f_p_disp,
+       :'gruppe'='purge_barn_udefra_lukker_vindue' AS g_f_p_barn, :'gruppe'='purge_sletter_kopi_bevarer_anden' AS g_f_p_kopi,
+       :'gruppe'='place_i_brug_stopper' AS g_f_place, :'gruppe'='fact_stedform_cascade_stopper' AS g_f_stedform,
+       :'gruppe'='family_marriage_afviger_efter_aktivering' AS g_f_marriage,
        :'gruppe'='aktiver_skjul_aktiver' AS g_aktiver,
        :'gruppe'='skriv_og_fjern_rundtur' AS g_rundtur, :'gruppe'='skriv_fjern_skriv' AS g_fjern_skriv,
        :'gruppe'='slettetilladelse_kraeves' AS g_kraeves, :'gruppe'='slettetilladelse_lukket_liste' AS g_lukket,
@@ -345,7 +366,7 @@ BEGIN;
 DO $test$
 DECLARE v_op text; v_fejl text; v_detail text;
 BEGIN
-  -- Task 15b: aktivér og skjul er rigtige writere (uden en overgangsbatch afviser deres guard); fortryd er stadig en stub (16b).
+  -- Task 15b: aktivér, skjul og (16b) fortryd er rigtige writere (uden en overgangsbatch afviser deres guard).
   FOREACH v_op IN ARRAY ARRAY['import_activate','import_hide','import_reverse'] LOOP
     BEGIN
       EXECUTE format('SELECT public.red_apply_reimport_%s(gen_random_uuid(),%L,%L::jsonb)',v_op,v_op||':x','{}');
@@ -353,11 +374,7 @@ BEGIN
     EXCEPTION WHEN OTHERS THEN
       GET STACKED DIAGNOSTICS v_detail=PG_EXCEPTION_DETAIL; v_fejl:=SQLERRM;
     END;
-    IF v_op='import_reverse' THEN
-      PERFORM pg_temp.ft_tjek('stub_'||v_op,v_fejl='IMPORT_OPERATION_IKKE_BYGGET' AND v_detail=v_op);
-    ELSE
-      PERFORM pg_temp.ft_tjek('ikke_stub_'||v_op,v_fejl='IMPORT_OVERGANG_IMPORT_KRAEVET');
-    END IF;
+    PERFORM pg_temp.ft_tjek('ikke_stub_'||v_op,v_fejl='IMPORT_OVERGANG_IMPORT_KRAEVET');
   END LOOP;
   PERFORM pg_temp.ft_tjek('stub_operationer_registreret',
     (SELECT count(*)=3 FROM (SELECT unnest(ARRAY['import_activate','import_hide','import_reverse']) o) x
@@ -738,28 +755,28 @@ BEGIN
   v_pk:=jsonb_build_object('id',v_pr);
   v_andet_xid:=((pg_current_xact_id()::text::numeric)+1000)::text::xid8;
   -- Andet xid, samme backend.
-  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
-  VALUES (v_andet_xid,pg_backend_pid(),'private.interpretation_promotion',v_pk);
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,batch_id,tabel,pk)
+  VALUES (v_andet_xid,pg_backend_pid(), current_setting('app.creation_import_batch')::uuid,'private.interpretation_promotion',v_pk);
   PERFORM pg_temp.ft_tjek('levetid_andet_xid_afvist',pg_temp.ft_slet(v_sql) LIKE 'EVIDENCE_APPEND_ONLY:%');
   DELETE FROM private.creation_import_slettetilladelse;
   -- Samme xid, anden backend.
-  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
-  VALUES (pg_current_xact_id(),pg_backend_pid()+1,'private.interpretation_promotion',v_pk);
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,batch_id,tabel,pk)
+  VALUES (pg_current_xact_id(),pg_backend_pid()+1, current_setting('app.creation_import_batch')::uuid,'private.interpretation_promotion',v_pk);
   PERFORM pg_temp.ft_tjek('levetid_anden_backend_afvist',pg_temp.ft_slet(v_sql) LIKE 'EVIDENCE_APPEND_ONLY:%');
   DELETE FROM private.creation_import_slettetilladelse;
   -- Rigtig tabel og backend, men en anden rækkes pk.
-  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
-  VALUES (pg_current_xact_id(),pg_backend_pid(),'private.interpretation_promotion',jsonb_build_object('id',gen_random_uuid()));
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,batch_id,tabel,pk)
+  VALUES (pg_current_xact_id(),pg_backend_pid(), current_setting('app.creation_import_batch')::uuid,'private.interpretation_promotion',jsonb_build_object('id',gen_random_uuid()));
   PERFORM pg_temp.ft_tjek('levetid_anden_raekke_afvist',pg_temp.ft_slet(v_sql) LIKE 'EVIDENCE_APPEND_ONLY:%');
   DELETE FROM private.creation_import_slettetilladelse;
   -- Rigtig række, men en anden tabels navn i tilladelsen.
-  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
-  VALUES (pg_current_xact_id(),pg_backend_pid(),'private.interpretation',v_pk);
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,batch_id,tabel,pk)
+  VALUES (pg_current_xact_id(),pg_backend_pid(), current_setting('app.creation_import_batch')::uuid,'private.interpretation',v_pk);
   PERFORM pg_temp.ft_tjek('levetid_anden_tabel_afvist',pg_temp.ft_slet(v_sql) LIKE 'EVIDENCE_APPEND_ONLY:%');
   DELETE FROM private.creation_import_slettetilladelse;
   -- Den rigtige tilladelse virker i denne transaktion.
-  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
-  VALUES (pg_current_xact_id(),pg_backend_pid(),'private.interpretation_promotion',v_pk);
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,batch_id,tabel,pk)
+  VALUES (pg_current_xact_id(),pg_backend_pid(), current_setting('app.creation_import_batch')::uuid,'private.interpretation_promotion',v_pk);
   PERFORM pg_temp.ft_tjek('levetid_egen_transaktion_ok',pg_temp.ft_slet(v_sql)='OK');
   -- Tilladelsen er en midlertidig række i en tabel uden klientadgang og med RLS.
   PERFORM pg_temp.ft_tjek('levetid_tabel_er_lukket',
@@ -1190,10 +1207,10 @@ BEGIN
   PERFORM pg_temp.ft_tjek('status_batch_finaliseret_og_import_publiceret',
     (SELECT status FROM private.reimport_batch WHERE id=v_batch)='finalized'
     AND (SELECT status FROM private.creation_import WHERE id=v_import)='publiceret');
-  -- import_reverse er stadig en stub (16b).
+  -- import_reverse er en rigtig writer (16b): uden en overgangsbatch afviser dens guard.
   BEGIN PERFORM public.red_apply_reimport_import_reverse(gen_random_uuid(),'import-reverse:x','{}'::jsonb); v_fejl:='INGEN';
   EXCEPTION WHEN OTHERS THEN v_fejl:=SQLERRM; END;
-  PERFORM pg_temp.ft_tjek('status_reverse_er_stadig_stub',v_fejl='IMPORT_OPERATION_IKKE_BYGGET');
+  PERFORM pg_temp.ft_tjek('status_reverse_er_ikke_stub',v_fejl='IMPORT_OVERGANG_IMPORT_KRAEVET');
 END $test$;
 ROLLBACK;
 \endif
@@ -1606,8 +1623,8 @@ BEGIN
   PERFORM private.udskudte_skriv(v_import);
   -- Kalderen har en tilladelse til en anden række (en fremmed promotion-id), som udskudte_fjern ikke har givet.
   v_pr:=gen_random_uuid();
-  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
-  VALUES (pg_current_xact_id(),pg_backend_pid(),'private.interpretation_promotion',jsonb_build_object('id',v_pr));
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,batch_id,tabel,pk)
+  VALUES (pg_current_xact_id(),pg_backend_pid(), current_setting('app.creation_import_batch')::uuid,'private.interpretation_promotion',jsonb_build_object('id',v_pr));
   v_pk:=jsonb_build_object('id',v_pr);
   PERFORM pg_temp.ft_tjek('ryd_egne_fjern_giver_en',private.udskudte_fjern(v_import)=1);
   PERFORM pg_temp.ft_tjek('ryd_egne_kalderens_egen_tilladelse_bevaret',
@@ -1775,6 +1792,628 @@ BEGIN
   PERFORM pg_temp.ft_tjek('b45u_koen_fjernet',NOT EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=(s->>'a')::bigint));
   PERFORM pg_temp.ft_tjek('b45u_skjul_ikke_i_kalderens_change_set',
     (SELECT count(*) FROM public.change_event WHERE change_set_id=v_cs)=v_foer AND coalesce(current_setting('app.change_set_id',true),'')='');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===================== Task 16b: fortrydelse af en hel import (§6.2), B50-B56 og §9 =====================
+-- Hver gruppe bygger sin tilstand gennem de rigtige writere (ak_alt: personer, ægtefælle, familie, vielse, fakta; ak_udskudt: en
+-- udskudt offentlig partner) og fortryder gennem red_begin_import_overgang → red_apply_reimport_import_reverse → finalize.
+
+-- ===== fortryd_sletter_nettosaettet: hele importens nettosæt slettes, og previewets antal passer =====
+\if :g_f_net
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers bigint[]; v_fam bigint; v_pv jsonb; v_res jsonb; v_t text; v_n integer;
+BEGIN
+  s:=pg_temp.ak_alt(61); v_imp:=(s->>'import')::uuid; v_fam:=(s->>'familie')::bigint;
+  v_pers:=ARRAY(SELECT value::bigint FROM jsonb_each_text(s->'personer') ORDER BY 1);
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('net_preview_taeller',(v_pv->'saet'->>'person')::int=5 AND (v_pv->'saet'->>'family')::int=1
+    AND jsonb_array_length(v_pv->'afvigelser')=0 AND v_pv->>'preview_sha256' ~ '^[0-9a-f]{64}$');
+  PERFORM pg_temp.ft_tjek('net_preview_deterministisk',pg_temp.fo_preview(v_imp)->>'preview_sha256'=v_pv->>'preview_sha256');
+  v_res:=pg_temp.fo_fortryd(v_imp,'fo-net');
+  PERFORM pg_temp.ft_tjek('net_status_fortrudt',(SELECT status FROM private.creation_import WHERE id=v_imp)='fortrudt' AND v_res->>'status'='fortrudt');
+  PERFORM pg_temp.ft_tjek('net_personer_og_familie_vaek',
+    NOT EXISTS (SELECT 1 FROM public.person WHERE id=ANY(v_pers)) AND NOT EXISTS (SELECT 1 FROM public.family WHERE id=v_fam)
+    AND NOT EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam OR person_id=ANY(v_pers)));
+  PERFORM pg_temp.ft_tjek('net_fakta_narrativer_vaek',
+    NOT EXISTS (SELECT 1 FROM public.fact WHERE subjekt_type='person' AND subjekt_id=ANY(v_pers))
+    AND NOT EXISTS (SELECT 1 FROM public.narrative WHERE subjekt_type='person' AND subjekt_id=ANY(v_pers))
+    AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE canonical_person_id=ANY(v_pers))
+    AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity_event WHERE canonical_person_id=ANY(v_pers)));
+  -- Hver tabel i previewet: lige så mange DELETE på skrivelisten, og ingen række tilbage i sættet.
+  FOR v_t,v_n IN SELECT key,value::int FROM jsonb_each_text(v_pv->'saet') LOOP
+    PERFORM pg_temp.ft_tjek('net_skriveliste_'||v_t,pg_temp.fo_skriv(v_imp,v_t,'DELETE')>=v_n);
+  END LOOP;
+  PERFORM pg_temp.ft_tjek('net_ingen_raekke_tilbage',NOT EXISTS (SELECT 1 FROM private.import_fortryd_saet(v_imp) WHERE raekke IS NOT NULL));
+  -- Finalize (fo_fortryd) kørte regel 1 (kontrollen af fremmede rækker og sletninger) uden fejl, og batchen er afsluttet.
+  PERFORM pg_temp.ft_tjek('net_finaliseret_efter_kontrol',
+    (SELECT bool_and(import_finaliseret) FROM private.creation_import_batch WHERE import_id=v_imp));
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== skelet_bliver: skelettet (bogens lag, slægt, godkendelse, dispositioner, audit) står, undtagen familie-accept-v1 (B50) =====
+\if :g_f_skelet
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_sl bigint; v_foer jsonb; v_efter jsonb; v_acc integer;
+BEGIN
+  s:=pg_temp.ak_alt(62); v_imp:=(s->>'import')::uuid; v_sl:=(s->>'slaegt')::bigint;
+  SELECT count(*) INTO v_acc FROM private.interpretation WHERE decision_evidence->>'rule'='familie-accept-v1';
+  PERFORM pg_temp.ft_tjek('skelet_scenariet_har_familie_accept',v_acc>=1);
+  v_foer:=jsonb_build_object('source_record',(SELECT count(*) FROM private.source_record),'persona',(SELECT count(*) FROM private.source_persona),
+    'interp_andre',(SELECT count(*) FROM private.interpretation WHERE decision_evidence->>'rule' IS DISTINCT FROM 'familie-accept-v1'),
+    'godkendelse',(SELECT count(*) FROM private.creation_import_godkendelse),'disposition',(SELECT count(*) FROM private.creation_import_disposition),
+    'slaegt',(SELECT count(*) FROM public.slaegt),'lineage',(SELECT count(*) FROM public.lineage),'event',(SELECT count(*) FROM private.reimport_event),
+    'change_set',(SELECT count(*) FROM public.change_set),'change_event',(SELECT count(*) FROM public.change_event));
+  PERFORM pg_temp.fo_fortryd(v_imp,'fo-skelet');
+  v_efter:=jsonb_build_object('source_record',(SELECT count(*) FROM private.source_record),'persona',(SELECT count(*) FROM private.source_persona),
+    'interp_andre',(SELECT count(*) FROM private.interpretation WHERE decision_evidence->>'rule' IS DISTINCT FROM 'familie-accept-v1'),
+    'godkendelse',(SELECT count(*) FROM private.creation_import_godkendelse),'disposition',(SELECT count(*) FROM private.creation_import_disposition),
+    'slaegt',(SELECT count(*) FROM public.slaegt),'lineage',(SELECT count(*) FROM public.lineage),'event',(SELECT count(*) FROM private.reimport_event)-1,
+    'change_set',(SELECT count(*) FROM public.change_set)-1,'change_event',(SELECT count(*) FROM public.change_event));
+  PERFORM pg_temp.ft_tjek('skelet_uaendret',v_foer=v_efter);
+  PERFORM pg_temp.ft_tjek('skelet_familie_accept_slettet_b50',NOT EXISTS (SELECT 1 FROM private.interpretation WHERE decision_evidence->>'rule'='familie-accept-v1'
+    AND (decision_evidence->>'family_id')::bigint=(s->>'familie')::bigint));
+  PERFORM pg_temp.ft_tjek('skelet_slaegt_inactive',(SELECT status FROM public.slaegt WHERE id=v_sl)='inactive');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== fuld_kopi_foer_sletning: hver slettet række står som kopi i auditten, og kopien er rækken, som den var =====
+\if :g_f_kopi
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers bigint[]; v_snap jsonb; v_pv jsonb; v_f record; v_antal integer;
+BEGIN
+  s:=pg_temp.ak_alt(63); v_imp:=(s->>'import')::uuid;
+  v_pers:=ARRAY(SELECT value::bigint FROM jsonb_each_text(s->'personer') ORDER BY 1);
+  SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) INTO v_snap FROM public.person p WHERE p.id=ANY(v_pers);
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.fo_fortryd(v_imp,'fo-kopi',v_pv->>'preview_sha256');
+  SELECT * INTO v_f FROM private.creation_import_fortrydelse WHERE import_id=v_imp;
+  PERFORM pg_temp.ft_tjek('kopi_en_fortrydelsesraekke',FOUND AND v_f.preview_sha256=v_pv->>'preview_sha256'
+    AND v_f.antal->'tabel'=v_pv->'saet' AND v_f.foer_sha256 ~ '^[0-9a-f]{64}$' AND v_f.efter_sha256 ~ '^[0-9a-f]{64}$'
+    AND v_f.change_set_id IS NOT NULL AND v_f.batch_id IS NOT NULL);
+  PERFORM pg_temp.ft_tjek('kopi_personernes_raekker_er_originalerne',
+    (SELECT jsonb_agg(r.raekke ORDER BY (r.pk->>'id')::bigint) FROM private.creation_import_fortrydelse_raekke r
+      WHERE r.fortrydelse_id=v_f.id AND r.tabel='person')=v_snap);
+  SELECT sum(value::int) INTO v_antal FROM jsonb_each_text(v_pv->'saet');
+  PERFORM pg_temp.ft_tjek('kopi_en_kopi_pr_raekke_i_saettet',(SELECT count(*) FROM private.creation_import_fortrydelse_raekke WHERE fortrydelse_id=v_f.id)=v_antal);
+  PERFORM pg_temp.ft_tjek('kopi_person_id_afledt',(SELECT count(*) FROM private.creation_import_fortrydelse_raekke WHERE fortrydelse_id=v_f.id AND tabel='person'
+    AND person_id=(pk->>'id')::bigint)=5);
+  PERFORM pg_temp.ft_tjek('kopi_tabeller_er_audit_uden_klientadgang',
+    (SELECT count(*) FROM private.creation_import_tabelklasse() WHERE tabel IN ('private.creation_import_fortrydelse','private.creation_import_fortrydelse_raekke') AND klasse='audit')=2
+    AND NOT has_table_privilege('authenticated','private.creation_import_fortrydelse','SELECT')
+    AND NOT has_table_privilege('anon','private.creation_import_fortrydelse_raekke','SELECT')
+    AND (SELECT relrowsecurity FROM pg_class WHERE oid='private.creation_import_fortrydelse'::regclass)
+    AND (SELECT relrowsecurity FROM pg_class WHERE oid='private.creation_import_fortrydelse_raekke'::regclass));
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== ingen_tombstone (B51): identitetsstrømmen slettes som helhed; fortrydelsen skriver ingen afvist version =====
+\if :g_f_tomb
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers bigint[]; v_ev bigint; v_personas uuid[];
+BEGIN
+  s:=pg_temp.ak_alt(64); v_imp:=(s->>'import')::uuid;
+  v_pers:=ARRAY(SELECT value::bigint FROM jsonb_each_text(s->'personer') ORDER BY 1);
+  SELECT array_agg(source_persona_id) INTO v_personas FROM private.source_persona_identity WHERE canonical_person_id=ANY(v_pers);
+  SELECT count(*) INTO v_ev FROM private.source_persona_identity_event;
+  PERFORM pg_temp.ft_tjek('tomb_scenariet_har_identiteter',cardinality(v_personas)>=4);
+  PERFORM pg_temp.fo_fortryd(v_imp,'fo-tomb');
+  PERFORM pg_temp.ft_tjek('tomb_ingen_identitet_tilbage',NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=ANY(v_personas))
+    AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity_event WHERE source_persona_id=ANY(v_personas)));
+  PERFORM pg_temp.ft_tjek('tomb_ingen_ny_event_og_ingen_afvist',(SELECT count(*) FROM private.source_persona_identity_event)<v_ev
+    AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity_event WHERE decision_status='rejected' AND source_persona_id=ANY(v_personas)));
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== fremmed_rettelse_stopper_fortryd (Review Focus 5): en redaktørs rettelse på en importrække stopper fortrydelsen =====
+\if :g_f_rettelse
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_p bigint; v_pv jsonb; v_pv2 jsonb;
+BEGIN
+  s:=pg_temp.ak_alt(65); v_imp:=(s->>'import')::uuid; v_p:=(s->'personer'->>'fk-a')::bigint;
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('rettelse_foer_ingen_afvigelse',jsonb_array_length(v_pv->'afvigelser')=0);
+  UPDATE public.person SET privat=NOT privat WHERE id=v_p;
+  v_pv2:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('rettelse_preview_viser_indhold_aendret',pg_temp.fo_arter(v_pv2)='INDHOLD_AENDRET'
+    AND v_pv2->>'preview_sha256'<>v_pv->>'preview_sha256');
+  PERFORM pg_temp.ft_tjek('rettelse_fortryd_afvist_med_nyt_preview',pg_temp.fo_forsoeg(v_imp,'fo-ret1',v_pv2->>'preview_sha256')='IMPORT_FORTRYD_AFVIGELSE');
+  PERFORM pg_temp.ft_tjek('rettelse_fortryd_afvist_med_gammelt_preview',pg_temp.fo_forsoeg(v_imp,'fo-ret2',v_pv->>'preview_sha256')='IMPORT_FORTRYD_PREVIEW_AENDRET');
+  PERFORM pg_temp.ft_tjek('rettelse_intet_slettet',EXISTS (SELECT 1 FROM public.person WHERE id=v_p)
+    AND (SELECT status FROM private.creation_import WHERE id=v_imp)='skrevet');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== fremmed_note_polymorf_stopper (B53): en redaktørs note på en importperson (polymorf reference) stopper fortrydelsen =====
+\if :g_f_note
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_p bigint; v_pv jsonb;
+BEGIN
+  s:=pg_temp.ak_alt(66); v_imp:=(s->>'import')::uuid; v_p:=(s->'personer'->>'fk-a')::bigint;
+  INSERT INTO public.note(target_type,target_id,indhold,privat) VALUES ('person',v_p,'opdigtet note',true);
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('note_preview_viser_polymorf',pg_temp.fo_arter(v_pv) LIKE '%INDGAAENDE_POLYMORF%'
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(v_pv->'afvigelser') a WHERE a->>'fra_tabel'='note'));
+  PERFORM pg_temp.ft_tjek('note_fortryd_afvist',pg_temp.fo_forsoeg(v_imp,'fo-note',v_pv->>'preview_sha256')='IMPORT_FORTRYD_AFVIGELSE');
+  PERFORM pg_temp.ft_tjek('note_intet_slettet',EXISTS (SELECT 1 FROM public.person WHERE id=v_p) AND EXISTS (SELECT 1 FROM public.note WHERE target_id=v_p));
+  -- Et bogmærke (FK med CASCADE til en aldrig-tabel) stopper ligeså, og importens audit-change_sets (K15) stopper ikke.
+  DELETE FROM public.note WHERE target_id=v_p;
+  PERFORM pg_temp.ft_tjek('note_uden_note_ingen_afvigelse',jsonb_array_length(pg_temp.fo_preview(v_imp)->'afvigelser')=0);
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== efter_skjul_fortryd: en skjult import med udskudt partner kan fortrydes; køposterne hører til sættet, den offentlige partner røres ikke =====
+\if :g_f_skjul
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+\ir import-kontrol/aktiver-fixture.sql
+\ir import-kontrol/fortryd-import-fixture.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_a bigint; v_fam bigint; v_pv jsonb;
+BEGIN
+  s:=pg_temp.ak_udskudt(67); v_imp:=(s->>'import')::uuid; v_a:=(s->>'a')::bigint; v_fam:=(s->>'fam')::bigint;
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','fs-a');
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','fs-h');
+  -- Fixturen skriver identitetsrækkerne for importens personer uden fangst; de føres på listen, som person_from_persona ville have gjort.
+  PERFORM pg_temp.fo_identitet_paa_liste(s);
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('skjul_koeposten_er_i_saettet',(v_pv->'saet'->>'private.creation_import_udskudt')::int=1 AND jsonb_array_length(v_pv->'afvigelser')=0);
+  -- En køpost i status fjernet (partnerleddet og promotionen er væk) hører stadig til sættet.
+  UPDATE private.creation_import_udskudt SET status='fjernet',skrevet_at=now() WHERE import_id=v_imp;
+  PERFORM pg_temp.ft_tjek('skjul_fjernet_koepost_i_saettet',EXISTS (SELECT 1 FROM private.import_fortryd_saet(v_imp) WHERE tabel='private.creation_import_udskudt' AND raekke IS NOT NULL));
+  UPDATE private.creation_import_udskudt SET status='forberedt',skrevet_at=NULL WHERE import_id=v_imp;
+  PERFORM pg_temp.fo_fortryd(v_imp,'fo-skjul');
+  PERFORM pg_temp.ft_tjek('skjul_fortrudt',(SELECT status FROM private.creation_import WHERE id=v_imp)='fortrudt'
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import_udskudt WHERE import_id=v_imp)
+    AND EXISTS (SELECT 1 FROM public.person WHERE id=v_a) AND NOT EXISTS (SELECT 1 FROM public.family WHERE id=v_fam)
+    AND NOT EXISTS (SELECT 1 FROM public.person WHERE id=(s->>'p')::bigint));
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== publiceret_kraever_skjul_foerst: en publiceret import kan ikke fortrydes; efter skjul kan den =====
+\if :g_f_publiceret
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pv jsonb;
+BEGIN
+  s:=pg_temp.ak_scenarie(68); v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','fp-a');
+  PERFORM pg_temp.ft_tjek('publiceret_begin_afvist',
+    pg_temp.ft_forsoeg(v_imp,pg_temp.ft_overgang_auth(v_imp,'import_reverse','fp-r'),'fp-r',true)='IMPORT_STATUS_UGYLDIG');
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('publiceret_preview_viser_status',pg_temp.fo_arter(v_pv)='STATUS');
+  PERFORM pg_temp.ft_tjek('publiceret_fortryd_afvist',pg_temp.fo_forsoeg(v_imp,'fp-r2')<>'OK'
+    AND (SELECT status FROM private.creation_import WHERE id=v_imp)='publiceret');
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','fp-h');
+  PERFORM pg_temp.ft_tjek('publiceret_efter_skjul_ok',pg_temp.fo_forsoeg(v_imp,'fp-r3')='OK');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== antal_afvigelse_ruller_tilbage: en afledt sletning uden for sættet rejser afstemningsfejl, og intet er slettet =====
+\if :g_f_antal
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+CREATE FUNCTION public.fo_afstem_trg() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN DELETE FROM public.family WHERE id=current_setting('fo.fremmed')::bigint; RETURN OLD; END $f$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers bigint[]; v_ft bigint;
+BEGIN
+  s:=pg_temp.ak_alt(69); v_imp:=(s->>'import')::uuid; v_pers:=ARRAY(SELECT value::bigint FROM jsonb_each_text(s->'personer') ORDER BY 1);
+  INSERT INTO public.family(type) VALUES (NULL) RETURNING id INTO v_ft;
+  PERFORM set_config('fo.fremmed',v_ft::text,true);
+  CREATE TRIGGER fo_afstem AFTER DELETE ON public.person FOR EACH ROW EXECUTE FUNCTION public.fo_afstem_trg();
+  PERFORM pg_temp.ft_tjek('antal_afstemningsfejl',pg_temp.fo_forsoeg(v_imp,'fo-antal')='IMPORT_FORTRYD_AFSTEMNING');
+  PERFORM pg_temp.ft_tjek('antal_intet_slettet',(SELECT count(*) FROM public.person WHERE id=ANY(v_pers))=5 AND EXISTS (SELECT 1 FROM public.family WHERE id=v_ft)
+    AND (SELECT status FROM private.creation_import WHERE id=v_imp)='skrevet');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== slettetilladelse_kun_egen_transaktion: tilladelserne findes kun i fortrydelsens egen transaktion og ligger ikke tilbage =====
+\if :g_f_egen
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_b uuid;
+BEGIN
+  s:=pg_temp.ak_alt(70); v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.fo_fortryd(v_imp,'fo-egen');
+  v_b:=(SELECT batch_id FROM private.creation_import_batch WHERE import_id=v_imp ORDER BY created_at DESC LIMIT 1);
+  PERFORM pg_temp.ft_tjek('egen_ingen_tilladelser_tilbage',(SELECT count(*) FROM private.creation_import_slettetilladelse)=0);
+  PERFORM pg_temp.ft_tjek('egen_tilladelser_paa_skrivelisten',
+    (SELECT count(*) FROM private.creation_import_write w WHERE w.batch_id=v_b AND w.tabel='private.creation_import_slettetilladelse' AND w.op='INSERT' AND w.klasse='midlertidig')>=1
+    AND (SELECT count(*) FROM private.creation_import_write w WHERE w.batch_id=v_b AND w.tabel='private.creation_import_slettetilladelse' AND w.op='INSERT')
+      =(SELECT count(*) FROM private.creation_import_write w WHERE w.batch_id=v_b AND w.tabel='private.creation_import_slettetilladelse' AND w.op='DELETE'));
+  PERFORM pg_temp.ft_tjek('egen_giv_uden_batch_afvist',
+    pg_temp.ft_slet('SELECT private.slettetilladelse_giv(''private.interpretation_promotion'',''{}''::jsonb)')='IMPORT_SLETTETILLADELSE_BATCH_KRAEVET');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== historik_viser_fortrydelsen (spec §6.2 pkt. 5): Redaktionens historik har fortrydelsen som et sæt med overskrift, uden egne hændelser =====
+\if :g_f_historik
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_cs bigint; v_res jsonb;
+BEGIN
+  s:=pg_temp.ak_alt(71); v_imp:=(s->>'import')::uuid;
+  v_res:=pg_temp.fo_fortryd(v_imp,'fo-hist');
+  SELECT id INTO v_cs FROM public.change_set WHERE operation='creation_import_fortryd';
+  PERFORM pg_temp.ft_tjek('historik_et_saet',FOUND AND (SELECT count(*) FROM public.change_set WHERE operation='creation_import_fortryd')=1
+    AND (SELECT summary FROM public.change_set WHERE id=v_cs) LIKE '%'||(SELECT import_key FROM private.creation_import WHERE id=v_imp)||'%'
+    AND (SELECT actor_id FROM public.change_set WHERE id=v_cs) IS NOT NULL);
+  PERFORM pg_temp.ft_tjek('historik_header_alene',NOT EXISTS (SELECT 1 FROM public.change_event WHERE change_set_id=v_cs));
+  PERFORM pg_temp.ft_tjek('historik_paa_skrivelisten_og_i_kvitteringen',
+    EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_imp AND w.tabel='change_set' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',v_cs))
+    AND (v_res->>'change_set_id')::bigint=v_cs
+    AND (SELECT change_set_id FROM private.creation_import_fortrydelse WHERE import_id=v_imp)=v_cs);
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== redaktion_kan_ikke_fortryde_fortrydelsen (B52): fortrydelsens eget sæt kan ikke fortrydes =====
+\if :g_f_ikke_fortryd
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_cs bigint; v_svar text;
+BEGIN
+  s:=pg_temp.ak_alt(72); v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.fo_fortryd(v_imp,'fo-ikf');
+  SELECT id INTO v_cs FROM public.change_set WHERE operation='creation_import_fortryd';
+  BEGIN
+    PERFORM public.red_fortryd_change_set(v_cs,false); v_svar:='OK';
+  EXCEPTION WHEN OTHERS THEN v_svar:=SQLERRM;
+  END;
+  PERFORM pg_temp.ft_tjek('ikke_fortryd_afvist',v_svar='IMPORT_FORTRYD_AF_FORTRYDELSE');
+  BEGIN
+    PERFORM public.red_fortryd_change_set(v_cs,true); v_svar:='OK';
+  EXCEPTION WHEN OTHERS THEN v_svar:=SQLERRM;
+  END;
+  PERFORM pg_temp.ft_tjek('ikke_fortryd_afvist_ogsaa_med_force',v_svar='IMPORT_FORTRYD_AF_FORTRYDELSE');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== fortryd_change_set_afviser_importens_saet (B52): et sæt på importens skriveliste kan kun fortrydes ved importens fortryd =====
+\if :g_f_cs
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_cs bigint; v_svar text; v_n integer:=0;
+BEGIN
+  s:=pg_temp.ak_alt(73); v_imp:=(s->>'import')::uuid;
+  -- Importens egne change_sets er i dag narrativsæt (de afvises af den dedikerede vej først). Et sæt uden narrativhændelse på
+  -- skrivelisten (som en senere writer kunne skrive) afvises af B52: det føres på listen som en importwriter ville have gjort.
+  SELECT id INTO v_cs FROM public.change_set ORDER BY id LIMIT 1;
+  INSERT INTO public.change_set(actor_id,actor_navn,actor_rolle,operation,summary)
+  VALUES (NULL,'ukendt','redaktion','test_importsaet','opdigtet importsæt') RETURNING id INTO v_cs;
+  INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen,after_sha256)
+  SELECT v_imp,w.batch_id,(SELECT max(seq) FROM private.creation_import_write WHERE batch_id=w.batch_id)+1,'change_set',
+         jsonb_build_object('id',v_cs),'INSERT','audit',true,NULL
+    FROM private.creation_import_write w WHERE w.import_id=v_imp ORDER BY w.id LIMIT 1;
+  FOR v_cs IN SELECT DISTINCT (w.pk->>'id')::bigint FROM private.creation_import_write w
+               WHERE w.import_id=v_imp AND w.tabel='change_set' AND w.op='INSERT'
+                 AND NOT EXISTS (SELECT 1 FROM private.narrative_publication_event e WHERE e.change_set_id=(w.pk->>'id')::bigint) LOOP
+    BEGIN
+      PERFORM public.red_fortryd_change_set(v_cs,false); v_svar:='OK';
+    EXCEPTION WHEN OTHERS THEN v_svar:=SQLERRM;
+    END;
+    PERFORM pg_temp.ft_tjek('cs_importens_saet_'||v_cs||'_afvist',v_svar='IMPORT_FORTRYD_KRAEVET');
+    v_n:=v_n+1;
+  END LOOP;
+  PERFORM pg_temp.ft_tjek('cs_mindst_et_saet_prøvet',v_n>=1);
+  -- Et almindeligt redaktørsæt fortrydes stadig.
+  PERFORM public.begin_change_set('test','fo almindeligt saet');
+  UPDATE public.person SET privat=NOT privat WHERE id=(s->'personer'->>'fk-a')::bigint;
+  v_cs:=current_setting('app.change_set_id')::bigint;
+  PERFORM set_config('app.change_set_id','',true);
+  BEGIN
+    PERFORM public.red_fortryd_change_set(v_cs,true); v_svar:='OK';
+  EXCEPTION WHEN OTHERS THEN v_svar:=SQLERRM;
+  END;
+  PERFORM pg_temp.ft_tjek('cs_fremmed_saet_ikke_afvist_af_importvagten',v_svar NOT LIKE 'IMPORT_FORTRYD%');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== genkoersel_efter_fortryd (B51): efter en fortrydelse kan de samme personaer skrives igen gennem de rigtige writere =====
+\if :g_f_genkoer
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_gamle bigint[]; v_nye jsonb; v_n integer;
+BEGIN
+  s:=pg_temp.ak_scenarie(74); v_imp:=(s->>'import')::uuid;
+  v_gamle:=ARRAY(SELECT value::bigint FROM jsonb_each_text(s->'personer') ORDER BY 1);
+  PERFORM pg_temp.fo_fortryd(v_imp,'fo-gk');
+  PERFORM pg_temp.ft_tjek('genkoer_personerne_er_vaek',NOT EXISTS (SELECT 1 FROM public.person WHERE id=ANY(v_gamle))
+    AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE canonical_person_id=ANY(v_gamle)));
+  -- Genåbning (Task 17) er ikke bygget: samme genvej som ak_scenarie til »delvist skrevet«.
+  UPDATE private.creation_import SET status='delvist skrevet' WHERE id=v_imp;
+  v_nye:=pg_temp.pf_koer(v_imp,'fo-gk-igen',jsonb_build_array(pg_temp.pf_payload(s,'a'),pg_temp.pf_payload(s,'b')));
+  SELECT count(*) INTO v_n FROM private.source_persona_identity WHERE canonical_person_id IS NOT NULL
+     AND canonical_person_id>ALL(v_gamle) AND decision_status='accepted';
+  PERFORM pg_temp.ft_tjek('genkoer_samme_personaer_skrives_igen',v_n>=2 AND (v_nye->'kvitteringer') IS NOT NULL
+    AND (SELECT count(*) FROM public.person WHERE id>ALL(v_gamle) AND staged)>=2);
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== fortryd_efter_afbrudt_import: en import, der aldrig nåede »skrevet«, kan fortrydes (15b overlod den til 16b) =====
+\if :g_f_afbrudt
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers bigint[];
+BEGIN
+  s:=pg_temp.ak_scenarie(75); v_imp:=(s->>'import')::uuid; v_pers:=ARRAY(SELECT value::bigint FROM jsonb_each_text(s->'personer') ORDER BY 1);
+  UPDATE private.creation_import SET status='delvist skrevet' WHERE id=v_imp;
+  PERFORM pg_temp.ft_tjek('afbrudt_fortrydes',pg_temp.fo_forsoeg(v_imp,'fo-afb')='OK');
+  PERFORM pg_temp.fo_fortryd(v_imp,'fo-afb2');
+  PERFORM pg_temp.ft_tjek('afbrudt_slettet',NOT EXISTS (SELECT 1 FROM public.person WHERE id=ANY(v_pers))
+    AND (SELECT status FROM private.creation_import WHERE id=v_imp)='fortrudt');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== slettetilladelse_efter_finalize_afvist (B48c): en glemt tilladelse virker ikke, når batchen er finaliseret =====
+\if :g_f_efter_fin
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE s jsonb; v_import uuid; v_pr uuid; v_sql text; v_b uuid;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(76); v_import:=(s->>'import')::uuid; v_b:=(s->>'batch')::uuid;
+  PERFORM private.udskyd_partner((s->>'fam')::bigint,(s->>'a')::bigint,1,'sikker',(s->>'int')::uuid);
+  PERFORM private.udskudte_skriv(v_import);
+  SELECT promotion_id INTO v_pr FROM private.creation_import_udskudt WHERE import_id=v_import;
+  v_sql:=format('DELETE FROM private.interpretation_promotion WHERE id=%L',v_pr);
+  PERFORM pg_temp.ft_giv('private.interpretation_promotion',format('id=%L',v_pr));
+  PERFORM pg_temp.ft_tjek('efter_fin_virker_i_aaben_batch',pg_temp.ft_slet(v_sql)='OK');
+  PERFORM public.red_finalize_import_batch(v_b);
+  PERFORM pg_temp.ft_tjek('efter_fin_afvist_efter_finalize',pg_temp.ft_slet(v_sql) LIKE 'EVIDENCE_APPEND_ONLY:%');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== slettetilladelse_anden_batch_afvist (B48c): en tilladelse for en anden batch virker ikke =====
+\if :g_f_anden_batch
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE s jsonb; v_import uuid; v_pr uuid; v_sql text;
+BEGIN
+  s:=pg_temp.udskudt_scenarie(77); v_import:=(s->>'import')::uuid;
+  PERFORM private.udskyd_partner((s->>'fam')::bigint,(s->>'a')::bigint,1,'sikker',(s->>'int')::uuid);
+  PERFORM private.udskudte_skriv(v_import);
+  SELECT promotion_id INTO v_pr FROM private.creation_import_udskudt WHERE import_id=v_import;
+  v_sql:=format('DELETE FROM private.interpretation_promotion WHERE id=%L',v_pr);
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,batch_id,tabel,pk)
+  VALUES (pg_current_xact_id(),pg_backend_pid(),gen_random_uuid(),'private.interpretation_promotion',jsonb_build_object('id',v_pr));
+  PERFORM pg_temp.ft_tjek('anden_batch_afvist',pg_temp.ft_slet(v_sql) LIKE 'EVIDENCE_APPEND_ONLY:%');
+  DELETE FROM private.creation_import_slettetilladelse;
+  PERFORM pg_temp.ft_giv('private.interpretation_promotion',format('id=%L',v_pr));
+  PERFORM pg_temp.ft_tjek('egen_batch_ok',pg_temp.ft_slet(v_sql)='OK');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== B55/B56: personsletningens inventar =====
+-- purge_fjernet_udskudt_blokerer_ikke: en køpost i status fjernet (eller skrevet) blokerer ikke sletning af den offentlige partner; person_id nulstilles.
+\if :g_f_p_fjernet
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+\ir import-kontrol/aktiver-fixture.sql
+\ir import-kontrol/fortryd-import-fixture.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_a bigint; v_pv jsonb; v_svar text;
+BEGIN
+  s:=pg_temp.ak_udskudt(78); v_imp:=(s->>'import')::uuid; v_a:=(s->>'a')::bigint;
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','pf-a');
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','pf-h');
+  UPDATE private.creation_import_udskudt SET status='fjernet',skrevet_at=now() WHERE import_id=v_imp;
+  v_pv:=public.red_slet_person_helt_preview(v_a);
+  PERFORM pg_temp.ft_tjek('purge_fjernet_blokerer_ikke',jsonb_array_length(v_pv->'blokeringer')=0);
+  PERFORM public.red_slet_person_helt(v_a,v_pv->>'sha256');
+  PERFORM pg_temp.ft_tjek('purge_fjernet_person_id_nulstillet',NOT EXISTS (SELECT 1 FROM public.person WHERE id=v_a)
+    AND (SELECT person_id IS NULL FROM private.creation_import_udskudt WHERE import_id=v_imp));
+  -- Fortrydelsen af en import, hvis partner er slettet, stoppes af afvigelsen (køposten er ændret udefra), og redaktøren må rydde den.
+  PERFORM pg_temp.ft_tjek('purge_fjernet_import_kan_ikke_fortrydes_automatisk',pg_temp.fo_arter(pg_temp.fo_preview(v_imp)) LIKE '%INDHOLD_AENDRET%');
+END $test$;
+ROLLBACK;
+\endif
+
+\if :g_f_p_forberedt
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+\ir import-kontrol/aktiver-fixture.sql
+DO $test$
+DECLARE s jsonb; v_a bigint; v_pv jsonb;
+BEGIN
+  s:=pg_temp.ak_udskudt(79); v_a:=(s->>'a')::bigint;
+  v_pv:=public.red_slet_person_helt_preview(v_a);
+  PERFORM pg_temp.ft_tjek('purge_forberedt_blokerer',jsonb_array_length(v_pv->'blokeringer')>=1
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(v_pv->'blokeringer') b WHERE b->>'sted'='L1b-udskudt'));
+  PERFORM pg_temp.ft_tjek('purge_forberedt_afvises',pg_temp.ft_slet(format('SELECT public.red_slet_person_helt(%s,%L)',v_a,v_pv->>'sha256')) LIKE 'PURGE_BLOKERET%');
+END $test$;
+ROLLBACK;
+\endif
+
+\if :g_f_p_disp
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+DO $test$
+DECLARE v_imp uuid; v_prod bigint; v_pv jsonb; v_d uuid; v_p private.reimport_writer_profile:=pg_temp.rygrad_profil();
+BEGIN
+  v_imp:=pg_temp.rygrad_import('fo-disp');
+  INSERT INTO public.person(staged,levende,privat) VALUES (false,false,false) RETURNING id INTO v_prod;
+  INSERT INTO private.creation_import_godkendelse(import_id,koersel,s3_pakke_sha256,afgoerelse_sha256,s3_batch_ids,payload_sha256)
+  VALUES (v_imp,1,repeat('a',64),repeat('b',64),ARRAY[gen_random_uuid()],repeat('c',64));
+  INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,person_id,pakke_sha256,afgjort_af)
+  VALUES (v_imp,1,'prod_person','fo-disp-nøgle','{}'::jsonb,v_prod,repeat('a',64),gen_random_uuid()) RETURNING id INTO v_d;
+  v_pv:=public.red_slet_person_helt_preview(v_prod);
+  PERFORM pg_temp.ft_tjek('disp_blokerer_ikke',jsonb_array_length(v_pv->'blokeringer')=0);
+  PERFORM public.red_slet_person_helt(v_prod,v_pv->>'sha256');
+  PERFORM pg_temp.ft_tjek('disp_person_id_nulstillet_raekken_bevaret',NOT EXISTS (SELECT 1 FROM public.person WHERE id=v_prod)
+    AND (SELECT person_id IS NULL AND vaerdi='{}'::jsonb AND art='prod_person' FROM private.creation_import_disposition WHERE id=v_d));
+END $test$;
+ROLLBACK;
+\endif
+
+\if :g_f_p_barn
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_barn bigint; v_pv jsonb; v_pr jsonb;
+BEGIN
+  s:=pg_temp.ak_alt(80); v_imp:=(s->>'import')::uuid; v_barn:=(s->'personer'->>'fm-c1')::bigint;
+  v_pr:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('barn_foer_ingen_afvigelse',jsonb_array_length(v_pr->'afvigelser')=0);
+  -- En purge udefra af et barn (en redaktør sletter en importperson) lukker vinduet: rækkerne er væk, og fortrydelsen stopper.
+  UPDATE public.person SET staged=false WHERE id=v_barn;
+  v_pv:=public.red_slet_person_helt_preview(v_barn);
+  IF jsonb_array_length(v_pv->'blokeringer')=0 THEN
+    PERFORM public.red_slet_person_helt(v_barn,v_pv->>'sha256');
+    PERFORM pg_temp.ft_tjek('barn_slettet',NOT EXISTS (SELECT 1 FROM public.person WHERE id=v_barn));
+    PERFORM pg_temp.ft_tjek('barn_fortryd_stoppes',pg_temp.fo_arter(pg_temp.fo_preview(v_imp)) LIKE '%RAEKKE_VAEK%'
+      AND pg_temp.fo_forsoeg(v_imp,'fo-barn',pg_temp.fo_preview(v_imp)->>'preview_sha256')='IMPORT_FORTRYD_AFVIGELSE');
+  ELSE
+    PERFORM pg_temp.ft_tjek('barn_purge_blokeret_men_import_i_gang_viser_det',false);
+  END IF;
+END $test$;
+ROLLBACK;
+\endif
+
+\if :g_f_p_kopi
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+\ir import-kontrol/aktiver-fixture.sql
+\ir import-kontrol/fortryd-import-fixture.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_a bigint; v_anden bigint; v_f uuid; v_pv jsonb;
+BEGIN
+  s:=pg_temp.ak_udskudt(81); v_imp:=(s->>'import')::uuid; v_a:=(s->>'a')::bigint;
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','pk-a');
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','pk-h');
+  PERFORM pg_temp.fo_identitet_paa_liste(s);
+  PERFORM pg_temp.fo_fortryd(v_imp,'fo-pk');
+  SELECT id INTO v_f FROM private.creation_import_fortrydelse WHERE import_id=v_imp;
+  INSERT INTO public.person(staged,levende,privat) VALUES (false,false,false) RETURNING id INTO v_anden;
+  INSERT INTO private.creation_import_fortrydelse_raekke(fortrydelse_id,tabel,pk,person_id,raekke)
+  VALUES (v_f,'person',jsonb_build_object('id',v_anden),v_anden,jsonb_build_object('id',v_anden));
+  PERFORM pg_temp.ft_tjek('purge_kopi_foer',(SELECT count(*) FROM private.creation_import_fortrydelse_raekke WHERE person_id=v_a)>=1);
+  v_pv:=public.red_slet_person_helt_preview(v_a);
+  PERFORM pg_temp.ft_tjek('purge_kopi_ikke_blokeret',jsonb_array_length(v_pv->'blokeringer')=0);
+  PERFORM public.red_slet_person_helt(v_a,v_pv->>'sha256');
+  PERFORM pg_temp.ft_tjek('purge_sletter_kopi_bevarer_anden',(SELECT count(*) FROM private.creation_import_fortrydelse_raekke WHERE person_id=v_a)=0
+    AND (SELECT count(*) FROM private.creation_import_fortrydelse_raekke WHERE person_id=v_anden)=1);
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== place_i_brug_stopper: et sted, importen skrev, som en redaktørs fakta henviser til, stopper fortrydelsen =====
+\if :g_f_place
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_st jsonb; v_pv jsonb;
+BEGIN
+  s:=pg_temp.ak_alt(86); v_imp:=(s->>'import')::uuid;
+  v_st:=pg_temp.fo_ejet_sted(v_imp);
+  PERFORM pg_temp.ft_tjek('place_foer_ingen_afvigelse',jsonb_array_length(public.red_fortryd_import_preview(v_imp)->'afvigelser')=0);
+  INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype,sted_id) VALUES ('person',(s->'personer'->>'fk-a')::bigint,'fødsel',(v_st->>'place')::bigint);
+  v_pv:=public.red_fortryd_import_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('place_i_brug_viser_afvigelse',pg_temp.fo_arter(v_pv) LIKE '%INDGAAENDE_FK%');
+  PERFORM pg_temp.ft_tjek('place_i_brug_fortryd_afvist',pg_temp.fo_forsoeg(v_imp,'fo-pl',v_pv->>'preview_sha256')='IMPORT_FORTRYD_AFVIGELSE');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== fact_stedform_cascade_stopper: en redaktørs navneformbinding på importens form stopper fortrydelsen =====
+\if :g_f_stedform
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_st jsonb; v_pv jsonb; v_f bigint;
+BEGIN
+  s:=pg_temp.ak_alt(87); v_imp:=(s->>'import')::uuid;
+  v_st:=pg_temp.fo_ejet_sted(v_imp);
+  INSERT INTO public.fact(subjekt_type,subjekt_id,faktatype,sted_id) VALUES ('person',(s->'personer'->>'fk-a')::bigint,'fødsel',(v_st->>'place')::bigint)
+    RETURNING id INTO v_f;
+  INSERT INTO public.fact_stedform(fact_id,navneform_id) VALUES (v_f,(v_st->>'navneform')::bigint);
+  v_pv:=public.red_fortryd_import_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('stedform_viser_afvigelse',pg_temp.fo_arter(v_pv) LIKE '%INDGAAENDE_FK%'
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(v_pv->'afvigelser') a WHERE a->>'fra_tabel'='public.fact_stedform' OR a->>'fra_tabel'='fact_stedform'));
+  PERFORM pg_temp.ft_tjek('stedform_fortryd_afvist',pg_temp.fo_forsoeg(v_imp,'fo-sf',v_pv->>'preview_sha256')='IMPORT_FORTRYD_AFVIGELSE');
+END $test$;
+ROLLBACK;
+\endif
+
+-- ===== family_marriage_afviger_efter_aktivering (B37n): en aktiveret køpost (skrevet) afviser genkørsel af ægteskabsleddet =====
+-- Writerens genbrugsgren kræver en forberedt køpost; den fulde writerprøve står i test-import-rygrad.sql (v-p-koepost-skrevet).
+-- Her bevises forudsætningen gennem de rigtige overgange: aktiveringen gør køposten skrevet, og skjul igen fjerner den.
+\if :g_f_marriage
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+\ir import-kontrol/aktiver-fixture.sql
+\ir import-kontrol/fortryd-import-fixture.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid;
+BEGIN
+  s:=pg_temp.ak_udskudt(88); v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.ft_tjek('marriage_koepost_forberedt_foer',(SELECT status FROM private.creation_import_udskudt WHERE import_id=v_imp)='forberedt');
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','mg-a');
+  PERFORM pg_temp.ft_tjek('marriage_koepost_skrevet_efter_aktivering',(SELECT status FROM private.creation_import_udskudt WHERE import_id=v_imp)='skrevet');
+  PERFORM pg_temp.ft_tjek('marriage_writer_kraever_forberedt',
+    position('FAMILY_MARRIAGE_AFVIGER' in pg_get_functiondef('public.red_apply_reimport_family_marriage(uuid,text,jsonb)'::regprocedure))>0
+    AND position($q$status='forberedt'$q$ in pg_get_functiondef('public.red_apply_reimport_family_marriage(uuid,text,jsonb)'::regprocedure))>0);
 END $test$;
 ROLLBACK;
 \endif

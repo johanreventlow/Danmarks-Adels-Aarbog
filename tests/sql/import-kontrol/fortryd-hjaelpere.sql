@@ -122,8 +122,8 @@ BEGIN
   EXECUTE format('SELECT to_jsonb(t) FROM %s t WHERE %s',p_tabel,p_where) INTO v_row;
   IF v_row IS NULL THEN RAISE EXCEPTION 'FT_INGEN_RAEKKE: %',p_tabel; END IF;
   v_pk:=private.creation_import_pk(p_tabel,v_row);
-  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,tabel,pk)
-  VALUES (pg_current_xact_id(),pg_backend_pid(),p_tabel,v_pk);
+  INSERT INTO private.creation_import_slettetilladelse(xid,backend_pid,batch_id,tabel,pk)
+  VALUES (pg_current_xact_id(),pg_backend_pid(), current_setting('app.creation_import_batch')::uuid,p_tabel,v_pk);
   RETURN v_pk;
 END $$;
 
