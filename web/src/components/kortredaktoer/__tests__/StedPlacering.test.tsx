@@ -505,6 +505,17 @@ describe('Kvittering', () => {
     expect(onFortryd.mock.calls).toEqual([[POST, false], [POST, false], [POST, true]]);
   });
 
+  it('slår Annullér fra under fælles travlhed', async () => {
+    const onFortryd = vi.fn().mockResolvedValue('konflikt');
+    const { rerender } = render(<Kvittering {...data} fortrydPost={POST} onFortryd={onFortryd} onVisMaal={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Fortryd' }));
+    const annullér = await screen.findByRole<HTMLButtonElement>('button', { name: 'Annullér' });
+    expect(annullér.disabled).toBe(false);
+    rerender(<Kvittering {...data} fortrydPost={POST} travl onFortryd={onFortryd} onVisMaal={vi.fn()} />);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Annullér' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Fortryd alligevel' }).disabled).toBe(true);
+  });
+
   it('henviser til målets Historik uden en entydig post', () => {
     render(<Kvittering {...data} visMaal={false} fortrydPost={null} onFortryd={vi.fn()} onVisMaal={vi.fn()} />);
     expect(screen.getByText('Ændring i ›Testby‹')).toBeTruthy();
