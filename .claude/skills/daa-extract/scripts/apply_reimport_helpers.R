@@ -239,6 +239,13 @@ validate_reimport_manifest <- function(manifest) {
       is.na(manifest$source$profile_id) || !nzchar(manifest$source$profile_id) ||
       !reimport_hash(manifest$source$profile_sha256))
     stop_reimport("REIMPORT_MANIFEST_PROFILE_INVALID")
+  # 7b L1b Task 15a (M9): en overgang hører til en import; et manifest uden import afvises med en tydelig kode før SQL.
+  if (!reimport_has_import(manifest) && is.list(manifest$operations) &&
+      any(vapply(manifest$operations, function(operation)
+        is.list(operation) && any(identical(operation$dependency_class, "import_activate"),
+          identical(operation$dependency_class, "import_hide"), identical(operation$dependency_class, "import_reverse")),
+        logical(1))))
+    stop_reimport("REIMPORT_OVERGANG_IMPORT_KRAEVET")
   r1_fields <- intersect(c("operationsklasse", "koersel"), names(manifest))
   if (length(r1_fields) &&
       (!reimport_has_import(manifest) ||
