@@ -60,8 +60,14 @@ describe('effektivKoordinat skyggeM', () => {
     expect(eget({ type: 'herred', koord_sikkerhed: 'sikker' }).skyggeM).toBe(8000);
     expect(eget({ type: 'amt', koord_sikkerhed: 'sikker' }).skyggeM).toBe(8000);
     expect(eget({ type: 'by', koord_sikkerhed: 'omtrentlig', koord_kilde: 'redaktoer' }).skyggeM).toBe(2000);
-    const sikkerBy = eget({ type: 'by', koord_sikkerhed: 'sikker' });
-    expect(sikkerBy.omtrentlig).toBe(false); // fuldt segl, men skygge
+  });
+  it('områder får hult segl, også med sikkert punkt; gods og kirke med sikkert punkt får fuldt (PE 17/12)', () => {
+    for (const type of ['bydel', 'by', 'sogn', 'herred', 'amt']) {
+      expect(eget({ type, koord_sikkerhed: 'sikker', wikidata_qid: 'Q1' }).omtrentlig).toBe(true);
+    }
+    expect(eget({ type: 'gods', koord_sikkerhed: 'sikker' }).omtrentlig).toBe(false);
+    expect(eget({ type: 'kirke', koord_sikkerhed: 'sikker' }).omtrentlig).toBe(false);
+    expect(eget({ type: null, koord_sikkerhed: 'sikker' }).omtrentlig).toBe(false);
   });
   it('omtrentlig by med QID: områdereglen vinder (2000)', () => {
     const r = eget({ type: 'by', koord_sikkerhed: 'omtrentlig', wikidata_qid: 'Q1' });

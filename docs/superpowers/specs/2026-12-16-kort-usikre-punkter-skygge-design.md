@@ -39,7 +39,17 @@ bliver, så usikkerheden stadig ses langt ude, hvor skyggen er skjult.
 | Eget punkt, omtrentlig, **med** eget `wikidata_qid` (36 i prod) | nej | — punktet er stedets eget; enten rigtigt eller forkert |
 | Eget sikkert punkt, ikke område (gods, kirke, bygning, gade, `null`) | nej | — |
 
-Hult segl gælder uændret for alle omtrentlige punkter (også de 36). En sikker by har fuldt segl og skygge.
+Hult segl gælder uændret for alle omtrentlige punkter (også de 36).
+
+**Ændret 17/12 (projektejeren): områder får hult segl.** Bydel, by, sogn, herred og amt tegnes hule, også med sikkert
+punkt, så seglet alene viser, at det præcise sted er ukendt (`EffektivKoordinat.omtrentlig` = `koord_sikkerhed =
+'omtrentlig'` eller `erOmraade(type)`). Følger: popup/boks siger »omtrentlig placering« ved fx København; mobilens
+»Vis vej« spørger »Placeringen er omtrentlig. Vis vej alligevel?«. Begge accepteret som sande for »et sted i byen«.
+Gods, kirke, bygning og steder uden type med sikkert punkt forbliver fulde.
+
+**Slør langt ude (17/12, ikke bygget):** at skjule sløret, hvor punkterne er klynget, med `minzoom` =
+`clusterMaxZoom + 1` ville give `minzoom` 15 (klyngerne slutter ved zoom 14 på alle tre kort), dvs. slør kun på
+gadeniveau. Det er for sent; afventer projektejerens valg.
 
 Kendt og accepteret (16/12):
 - Under zoom 8 er skyggen skjult, og en sikker by har fuldt segl; ved landszoom ses »et sted i byen« derfor ikke.

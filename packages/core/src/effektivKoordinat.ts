@@ -9,7 +9,7 @@ export type EffektivKoordinat = {
   lon: number;
   navn: string; // det oprindelige steds navn (ikke långiverens)
   type: string | null; // det oprindelige steds type
-  omtrentlig: boolean; // koord_sikkerhed = 'omtrentlig' eller lånt
+  omtrentlig: boolean; // hult segl: koord_sikkerhed = 'omtrentlig', lånt, eller et område (bydel/by/sogn/herred/amt), hvor det præcise sted er ukendt (PE 17/12)
   laantFra: string | null; // långiverens navn; null når punktet er stedets eget
   skyggeM: number | null; // skyggeradius i meter (#627): områder altid; ellers kun lånte og omtrentlige uden QID
 };
@@ -30,7 +30,7 @@ export function effektivKoordinat(placeId: string, steder: Map<string, RawPlace>
       lon: sted.lon,
       navn: sted.navn ?? '',
       type,
-      omtrentlig: sted.koord_sikkerhed === 'omtrentlig',
+      omtrentlig: sted.koord_sikkerhed === 'omtrentlig' || erOmraade(type),
       laantFra: null,
       skyggeM: erOmraade(type) ? skyggeRadiusM(type)
         : sted.koord_sikkerhed !== 'omtrentlig' || sted.wikidata_qid ? null
