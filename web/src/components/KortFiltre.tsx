@@ -83,7 +83,14 @@ export function KortFiltre({
   };
 
   return (
-    <div ref={rod} onKeyDown={taster} style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: '100%', minHeight: 0 }}>
+    // Kun så bred som indholdet (alignSelf/alignItems), ellers æder rækken kortets træk og klik ved siden af knapperne.
+    <div
+      ref={rod} onKeyDown={taster} data-testid="kort-filtre-rod"
+      style={{
+        display: 'flex', flexDirection: 'column', alignItems: 'flex-start', alignSelf: 'flex-start', gap: 6,
+        maxWidth: '100%', maxHeight: '100%', minHeight: 0, pointerEvents: 'auto',
+      }}
+    >
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         {knap('linje', linje !== null ? { label: 'Fjern linjefilter', naar: () => onLinje(null) } : undefined)}
         {kanPeriode ? knap('periode', periode ? {

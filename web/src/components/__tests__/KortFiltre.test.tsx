@@ -36,6 +36,14 @@ describe('KortFiltre', () => {
     expect(screen.getByRole('button', { name: 'Lag · 4 af 5' })).toBeTruthy();
   });
 
+  it('roden er kun så bred som indholdet, så kortet ved siden af kan trækkes', () => {
+    opsaet({ aaben: 'lag' });
+    const rod = screen.getByTestId('kort-filtre-rod');
+    expect(rod.style.alignSelf).toBe('flex-start');
+    expect(rod.style.alignItems).toBe('flex-start');
+    expect(rod.style.maxWidth).toBe('100%');
+  });
+
   it('et tryk åbner kun den ene vælger', () => {
     const { p, rerender } = opsaet();
     fireEvent.click(screen.getByRole('button', { name: 'Lag' }));
