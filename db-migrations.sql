@@ -62568,6 +62568,10 @@ NOTIFY pgrst, 'reload schema';
 -- END steder-navneform-detalje
 
 -- BEGIN import-rygrad-l1b
+-- Prøv blokken alene i én transaktion (-1) oven på steder-navneform-detalje (prod efter §95; blokken kræver steder-blokkene).
+-- Timeouts før blokkens første statement (M3), så også den første CREATE OR REPLACE FUNCTION er dækket.
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
 
 -- 7b L1b Task 7 (I1): profilens egen nøgle doedsgraense (valgfri generelt, påkrævet af person_from_persona).
 CREATE OR REPLACE FUNCTION private.validate_reimport_writer_config(p_writer_config jsonb)
@@ -62608,9 +62612,6 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catal
     AND regexp_replace(p_writer_config->>'citation_label_template','\{page_from\}','', 'g') !~ '\{[^}]*\}'
   END;
 $$;
--- Prøv blokken alene i én transaktion (-1) oven på steder-navneform-detalje (prod efter §95; blokken kræver steder-blokkene).
-SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '30s';
 
 -- 7B L1B: FÆLLES GRUNDLAG
 ALTER TABLE private.creation_import
@@ -62876,7 +62877,14 @@ BEGIN
          OR (v_disposition ? 'person_id' AND (v_disposition->>'art' NOT IN ('identitet','prod_person')
               OR jsonb_typeof(v_disposition->'person_id') IS DISTINCT FROM 'number'
               OR coalesce(v_disposition->>'person_id','') !~ '^-?[0-9]{1,19}$'
-              OR (v_disposition->>'person_id')::numeric NOT BETWEEN -9223372036854775808 AND 9223372036854775807)) THEN
+              OR (v_disposition->>'person_id')::numeric NOT BETWEEN -9223372036854775808 AND 9223372036854775807))
+         -- C-I2: formen for art identitet er lukket; S5's oprettelsesgate læser grundlag/klynge/oprettelsespost herfra.
+         OR (v_disposition->>'art'='identitet'
+          AND (coalesce(v_disposition->'vaerdi'->>'grundlag','') NOT IN ('ny_person','klynge','kort_samme')
+            OR (v_disposition->'vaerdi'->>'grundlag'='klynge'
+              AND (jsonb_typeof(v_disposition->'vaerdi'->'klynge') IS DISTINCT FROM 'string'
+                OR jsonb_typeof(v_disposition->'vaerdi'->'oprettelsespost') IS DISTINCT FROM 'string'
+                OR btrim(v_disposition->'vaerdi'->>'klynge')='' OR btrim(v_disposition->'vaerdi'->>'oprettelsespost')='')))) THEN
         RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
       END IF;
       -- B36a: formerne for hovedpost og aegteskab er lukkede (grunden står i vaerdi; ingen dispositionswriter).
@@ -63632,8 +63640,8 @@ BEGIN
   SELECT d.vaerdi INTO v_gate FROM private.creation_import_disposition d
    WHERE d.import_id=v_import.id AND d.koersel=v_import.koersel AND d.art='identitet' AND d.noegle=v_persona_key
      AND d.pakke_sha256=v_godkendelse.s3_pakke_sha256 AND d.person_id IS NULL;
-  IF NOT FOUND OR NOT (v_gate->>'grundlag'='ny_person'
-       OR (v_gate->>'grundlag'='klynge' AND v_gate->>'oprettelsespost'=v_persona_key AND v_art='stamtavle')) THEN
+  IF NOT FOUND OR NOT coalesce(v_gate->>'grundlag'='ny_person'
+       OR (v_gate->>'grundlag'='klynge' AND v_gate->>'oprettelsespost'=v_persona_key AND v_art='stamtavle'),false) THEN
     RAISE EXCEPTION 'PERSON_FROM_PERSONA_OPRETTELSESGATE';
   END IF;
 
@@ -64707,7 +64715,8 @@ REVOKE ALL ON FUNCTION private.persona_aar_og_faktum(uuid) FROM PUBLIC,anon,auth
 -- forslag på klausulen), summeret over klausulerne under den forekomst, nøglen navngiver; effektiv dækning = least(daekker, loft), og
 -- flere dispositioner på samme record tælles pr. forekomst. En hovedpostdisposition med grund ikke_oprettet dækker alle recordens
 -- ægteskaber; prod_person gør ikke (en prod-hovedpersons ægteskaber hører til køen, B29, eller en klausul-/vielsesdisposition).
--- Fail-closed: kun fuld dækning tæller.
+-- Fail-closed: kun fuld dækning tæller. En ankret record uden nogen gældende record_text-klausul giver rækken art='klausuler'
+-- (antal 1, dækket 0, hul 1): uden klausuler er der ingen ægteskabsrække at tælle (C-I6).
 CREATE OR REPLACE FUNCTION private.import_daekning(p_import_id uuid)
 RETURNS TABLE(record_key text, art text, antal integer, daekket integer, hul integer)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
@@ -64780,6 +64789,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private A
          CASE WHEN h.disp_oprettet THEN p.antal ELSE least(p.antal,p.base+coalesce(kd.daekker,0)) END,
          p.antal-CASE WHEN h.disp_oprettet THEN p.antal ELSE least(p.antal,p.base+coalesce(kd.daekker,0)) END
     FROM post p JOIN hoved h ON h.record_id=p.record_id LEFT JOIN kdisp kd ON kd.record_id=p.record_id
+  UNION ALL
+  -- C-I6: en ankret post uden nogen gældende record_text-klausul (S1 sprunget eller tom) har ingen ægteskabsrække at tælle; helpostens
+  -- ægteskaber kan derfor ikke dækkes. Fail-closed: ét hul, indtil klausulerne findes. (En post uden ankring står kun som hul på hovedposten.)
+  -- En hovedpostdisposition ikke_oprettet lukker hullet (som ægteskabsrækken): redaktøren har bevidst valgt ikke at oprette posten (N2).
+  SELECT r.record_key,'klausuler'::text,1,h.disp_oprettet::integer,1-h.disp_oprettet::integer FROM recs r JOIN hoved h ON h.record_id=r.record_id
+   WHERE EXISTS (SELECT 1 FROM anker ak WHERE ak.record_id=r.record_id)
+     AND NOT EXISTS (SELECT 1 FROM klausul k WHERE k.record_id=r.record_id)
   ORDER BY 1,2
 $$;
 REVOKE ALL ON FUNCTION private.import_daekning(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -65466,6 +65482,13 @@ BEGIN
       SELECT canonical_person_id INTO v_barn_person FROM private.source_persona_identity WHERE source_persona_id=v_barn.id AND decision_status='accepted';
       IF v_barn_person IS NULL THEN RAISE EXCEPTION 'FAMILY_CREATE_PERSONA_UBUNDET'; END IF;
       PERFORM private.kraev_egen_person(v_import.id,v_barn_person);
+      -- C-I3: personaen er bundet til netop dette barns record_key (som membership_create): importens egen S5-hændelse om denne persona
+      -- og denne person bærer barnets record_key. Payloaden er ikke bevis; et forkert persona_key/record_key-par afvises.
+      IF NOT EXISTS (SELECT 1 FROM private.reimport_event e JOIN private.creation_import_batch cb ON cb.batch_id=e.batch_id AND cb.import_id=v_import.id
+                      WHERE e.operation='person_from_persona' AND e.canonical_person_id=v_barn_person
+                        AND e.payload->>'source_persona_id'=v_barn.id::text AND e.payload->>'record_key'=v_b->>'record_key') THEN
+        RAISE EXCEPTION 'FAMILY_CREATE_BARN_PERSONA';
+      END IF;
       IF v_barn_person=v_forelder_person OR v_barn_person=ANY(v_alle) THEN RAISE EXCEPTION 'FAMILY_CREATE_BARN_KONFLIKT'; END IF;
       SELECT d.vaerdi INTO v_par FROM private.creation_import_disposition d
        WHERE d.import_id=v_import.id AND d.koersel=v_import.koersel AND d.art='foraeldre_par'

@@ -279,3 +279,10 @@ def test_dublet_barn_og_forkert_aegtefaelle_er_grundlagsfejl():
     ok = bim.byg_family_create(_element(aegtefaelle_persona_key=None, vielse_aegtefaelle={"persona_key": "rygrad:p-1#sp1", "bundet": False}),
                                None, PROFIL)
     assert ok["aegtefaelle_persona_key"] is None
+
+
+def test_navngivet_ubunden_aegtefaelle_giver_ingen_payload():
+    # C-I8 (B36e): serveren afviser en navngiven, ubunden ægtefælle med FAMILY_CREATE_PERSONA_UBUNDET og vælter batchen; Python sender derfor intet.
+    e = _element(vielse_aegtefaelle={"persona_key": "rygrad:p-1#sp1", "bundet": False})
+    assert e["grundlag"]["aegtefaelle_persona_key"] == "rygrad:p-1#sp1"
+    assert bim.byg_family_create(e, None, PROFIL) is None

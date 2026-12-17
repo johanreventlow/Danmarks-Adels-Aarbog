@@ -84,6 +84,10 @@ BEGIN
       "aeg":[{"klausul":0,"raw":"Gift 1° 1721 med Anna Alfa.","navn":"Anna Alfa","aar":"f. 1701","gate":"ny_person"}]}',
     -- Minor 8: en post uden accepteret ankring (og uden placering) skal stå som hul på hovedposten i gaten.
     '{"key":"ag-ua","ankring":"ingen","plac":"ingen","text":"Uro Timmerdug, f. 1700."}',
+    -- N2: som ag-ua, men redaktøren har bevidst valgt ikke at oprette hovedposten (disposition ikke_oprettet): klausuler-hullet er lukket.
+    '{"key":"ag-uo","ankring":"ingen","plac":"ingen","text":"Ulf Timmerdug, f. 1700.","hdisp":{"grund":"ikke_oprettet"}}',
+    -- C-I6: en ankret post helt uden S1-klausuler (clause_evidence sprunget), men med et ægteskab i helposten: fail-closed hul (art klausuler).
+    '{"key":"ag-nk","text":"Nok Timmerdug, f. 1700. g. m. Eva El, f. 1701."}',
     -- B36h: familievalget for en vielse, men ægtefællen oprettes aldrig (ingen identitetsrække): hul.
     '{"key":"ag-h","text":"Ibe Timmerdug, f. 1700. g. m. Lis Lu, f. 1701.",
       "klausuler":["Ibe Timmerdug, f. 1700.","g. m. Lis Lu, f. 1701."],

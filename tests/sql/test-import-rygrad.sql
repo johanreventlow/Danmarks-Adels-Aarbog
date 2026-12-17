@@ -110,6 +110,21 @@ BEGIN
   PERFORM pg_temp.rygrad_godkend(NULL,'kun_under_import',v_payload,'IMPORT_GODKENDELSE_IMPORT_KRAEVET');
   PERFORM pg_temp.rygrad_godkend(v_import,'disposition_id_i_json_afvist',
     jsonb_set(v_payload,'{dispositioner,0,vaerdi}','{"valg":{"slaegt_id":123}}'),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
+  -- C-I2: formen for art identitet er lukket (grundlag i {ny_person,klynge,kort_samme}; klynge kraever klynge + oprettelsespost).
+  PERFORM pg_temp.rygrad_godkend(v_import,'identitet_tom_vaerdi_afvist',
+    jsonb_set(v_payload,'{dispositioner}',jsonb_build_array(
+      jsonb_build_object('art','identitet','noegle','malurt-a','vaerdi','{}'::jsonb))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
+  PERFORM pg_temp.rygrad_godkend(v_import,'identitet_ukendt_grundlag_afvist',
+    jsonb_set(v_payload,'{dispositioner}',jsonb_build_array(
+      jsonb_build_object('art','identitet','noegle','malurt-a','vaerdi','{"grundlag":"andet"}'::jsonb))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
+  PERFORM pg_temp.rygrad_godkend(v_import,'identitet_klynge_uden_oprettelsespost_afvist',
+    jsonb_set(v_payload,'{dispositioner}',jsonb_build_array(
+      jsonb_build_object('art','identitet','noegle','malurt-a','vaerdi',
+        jsonb_build_object('grundlag','klynge','klynge',pg_temp.rygrad_sha('k'))))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
+  PERFORM pg_temp.rygrad_godkend(v_import,'identitet_klynge_uden_klynge_afvist',
+    jsonb_set(v_payload,'{dispositioner}',jsonb_build_array(
+      jsonb_build_object('art','identitet','noegle','malurt-a','vaerdi',
+        jsonb_build_object('grundlag','klynge','oprettelsespost','malurt-a')))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
   v_foer:=(SELECT to_jsonb(p) FROM public.person p WHERE id=-990061);
   v_result:=pg_temp.rygrad_godkend(v_import,'opret',v_payload);
   PERFORM pg_temp.rygrad_tjek('godkendelse_opretter',v_result->>'status'='oprettet'
@@ -3079,6 +3094,19 @@ BEGIN
   v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-ua,key}','hovedpost');
   PERFORM pg_temp.rygrad_tjek('post_uden_ankring_er_hul_paa_hovedposten',v_d IS NOT NULL AND (v_d->>'antal')::integer=1
     AND (v_d->>'daekket')::integer=0 AND (v_d->>'hul')::integer=1);
+  -- C-I6: en ankret post uden gældende record_text-klausul (S1 sprunget) giver et hul, selv om ægteskabet står i helposten; en post
+  -- med klausuler får ingen klausuler-række.
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-nk,key}','klausuler');
+  PERFORM pg_temp.rygrad_tjek('post_uden_klausuler_er_hul',v_d IS NOT NULL AND (v_d->>'antal')::integer=1
+    AND (v_d->>'daekket')::integer=0 AND (v_d->>'hul')::integer=1);
+  -- N2: hovedpostdispositionen ikke_oprettet lukker klausuler-hullet (som ægteskabsrækken); uden den er hullet der stadig (ag-ua).
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-uo,key}','klausuler');
+  PERFORM pg_temp.rygrad_tjek('klausuler_hul_lukkes_af_ikke_oprettet',v_d IS NOT NULL AND (v_d->>'antal')::integer=1
+    AND (v_d->>'daekket')::integer=1 AND (v_d->>'hul')::integer=0
+    AND (pg_temp.ag_daekning(v_imp,s#>>'{records,ag-ua,key}','klausuler')->>'hul')::integer=1);
+  PERFORM pg_temp.rygrad_tjek('klausuler_hul_kun_for_post_uden_klausuler',
+    pg_temp.ag_daekning(v_imp,s#>>'{records,ag-a,key}','klausuler') IS NULL
+    AND pg_temp.ag_daekning(v_imp,s#>>'{records,ag-m,key}','klausuler') IS NULL);
   -- led_b_finder_hovedpost: ag-l's ægtefælle bindes til en anden posts person (egen hovedpost) -> dækket uden spouse_create;
   -- en senere spouse_create afvises (identiteten står).
   -- Minor 5: bindingen sker med Task 8's identity_rule (klynge: ægtefællen er medlem af ag-lk's klynge), ikke med et menneskeark.
@@ -3186,7 +3214,7 @@ BEGIN
   PERFORM pg_temp.rygrad_tjek('disposition_form_afvist',v_res->>'status'='oprettet'
     AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp AND art='aegteskab' AND noegle='klausul:occ-gyldig'
            AND vaerdi->>'valg'='klausul')=1
-    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp AND art='hovedpost')=4
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp AND art='hovedpost')=5   -- ag-d, ag-u, ag-uo (N2) + de to nye
     AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp AND art='aegteskab' AND noegle=s#>>'{records,ag-a#2,noegle}'
            AND vaerdi->>'grund'='uden_navn')=1);
 END $test$;
@@ -3467,6 +3495,13 @@ BEGIN
   PERFORM pg_temp.fm_koer(v_imp,'f-prod-hovedperson',jsonb_build_array(pg_temp.fm_payload(s,'fm-pp',0,ARRAY['fm-c7'],1)),'IMPORT_PERSON_FREMMED');
   PERFORM pg_temp.fm_koer(v_imp,'f-prod-barn',jsonb_build_array(pg_temp.fm_payload(s,'fm-qq',0,ARRAY['fm-c8'],1)),'IMPORT_PERSON_FREMMED');
   PERFORM pg_temp.fm_koer(v_imp,'f-prod-aegtefaelle',jsonb_build_array(pg_temp.fm_payload(s,'fm-rr',1,'{}',NULL,'fm-rr#1')),'IMPORT_PERSON_FREMMED');
+  -- C-I3: barnets persona er bundet til dets record_key (som membership_create); et par godkendt for fm-c1 med fm-c3's persona afvises.
+  PERFORM pg_temp.fm_koer(v_imp,'f-barn-forkert-persona',jsonb_build_array(
+    jsonb_set(pg_temp.fm_payload(s,'fm-a',1,ARRAY['fm-c1','fm-c2'],2,'fm-a#1'),'{born}',
+      (SELECT jsonb_agg(CASE WHEN b->>'record_key'=s#>>'{records,fm-c1,key}'
+                             THEN jsonb_set(b,'{persona_key}',to_jsonb(s#>>'{records,fm-c3,persona_key}')) ELSE b END ORDER BY b->>'record_key')
+         FROM jsonb_array_elements(pg_temp.fm_payload(s,'fm-a',1,ARRAY['fm-c1','fm-c2'],2,'fm-a#1')->'born') b))),
+    'FAMILY_CREATE_BARN_PERSONA',p_element=>pg_temp.fm_element(pg_temp.fm_payload(s,'fm-a',1,ARRAY['fm-c1','fm-c2'],2,'fm-a#1')));
   PERFORM pg_temp.rygrad_tjek('afvisninger_skrev_intet',
     NOT EXISTS (SELECT 1 FROM public.family) AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='family_create'));
 END $test$;

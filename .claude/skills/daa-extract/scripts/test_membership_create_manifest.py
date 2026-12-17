@@ -18,7 +18,7 @@ PLACERING = "22222222-2222-4222-8222-222222222222"
 
 def _grundlag(**g):
     grundlag = {"record_key": "p-1", "persona_key": "rygrad:p-1", "bundet": True, "egen": True, "er_oprettelsespersona": True,
-                "placering": "stamtavle", "har_slaegtskort": False}
+                "placering": "stamtavle", "har_slaegtskort": False, "placering_rolle": "principal_member"}
     grundlag.update(g)
     return grundlag
 
@@ -118,6 +118,21 @@ def test_noegle_afviger_fra_grundlag():
     with pytest.raises(bim.ManifestFejl) as f:
         bim.byg_membership_create(e, None, PROFIL)
     assert f.value.kode == "MANIFEST_NOEGLE_UGYLDIG"
+
+
+def test_co_principal_oprettelsespersona_giver_kort_og_ingen_payload():
+    # I3: S5 genbruger en co_principal-placering, men membership_create kræver principal_member og ville afvise med MEMBERSHIP_CREATE_PLACERING
+    # og vælte batchen; Python sender intet og giver kortet co_principal.
+    assert bim.byg_membership_create(_element(placering_rolle="co_principal"), None, PROFIL) == {"kort": "co_principal"}
+    assert bim.byg_membership_create(_element(placering_rolle="principal_member"), None, PROFIL)["persona_key"] == "rygrad:p-1"
+    # uden_koordinat har ingen persona-placering (rollen er None), og rollen skal være en kendt værdi.
+    assert bim.byg_membership_create(_element(database={"source_record_placements": []}, placering="uden_koordinat", har_slaegtskort=True,
+                                              placering_rolle=None), None, PROFIL)["grundlag"]["art"] == "uden_koordinat"
+    with pytest.raises(bim.ManifestFejl):
+        bim.byg_membership_create(_element(placering_rolle="andet"), None, PROFIL)
+    # Kortet kommer først efter de andre afvisninger: en ubunden eller ikke-oprettende persona giver stadig None.
+    assert bim.byg_membership_create(_element(placering_rolle="co_principal", bundet=False), None, PROFIL) is None
+    assert bim.byg_membership_create(_element(placering_rolle="co_principal", er_oprettelsespersona=False), None, PROFIL) is None
 
 
 def test_ikke_registreret_i_payload_byggere():

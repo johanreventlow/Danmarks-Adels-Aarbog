@@ -882,6 +882,8 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
         ikke regne med et `navnepar`-kort dér (R-m1).
     Byggeren springer over (None) eller giver et kort `{"kort": grund}` i stedet for at lade serveren afvise og vælte batchen (B37f, B37m, B37o):
       - hovedpersonen har ingen identitetsbinding (FAMILY_CREATE_PERSONA_UBUNDET): None;
+      - en navngiven ægtefælle (`aegtefaelle_persona_key` sat), som ikke er identitetsbundet (`vielse_aegtefaelle.bundet` falsk;
+        FAMILY_CREATE_PERSONA_UBUNDET): None (C-I8; aldrig en payload, som vælter batchen);
       - en vielsesfamilie (ordinal>0) uden B2-rækken `{"valg":"familie"}` (FAMILY_CREATE_VIELSE_UDEN_FAMILIE): None;
       - en eneforælderfamilie (ordinal 0) uden et eneste barn, der kan komme med: None;
       - hovedpersonen, et barn eller ægtefællen er en prod-person (IMPORT_PERSON_FREMMED): kort `prod_person` (B37m);
@@ -951,6 +953,8 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
         if g["aegtefaelle_persona_key"] is not None:
             _grundlag_krav(va is not None and va["persona_key"] == g["aegtefaelle_persona_key"],
                            "aegtefaelle_persona_key er ikke vielsens ægtefælle-part")
+            if not va["bundet"]:
+                return None   # C-I8 (B36e): en navngiven, ubunden ægtefælle afvises af serveren (FAMILY_CREATE_PERSONA_UBUNDET); intet sendes
         _grundlag_krav(not (va is not None and va["bundet"] and g["aegtefaelle_persona_key"] is None),
                        "vielsens bundne ægtefælle skal med (aegtefaelle_persona_key)")
     else:
@@ -1027,7 +1031,8 @@ def membership_create_element_id(persona_key: str) -> str:
     return "membership-create:" + persona_key
 
 
-_MEMBERSHIP_CREATE_FELTER = {"record_key", "persona_key", "bundet", "egen", "er_oprettelsespersona", "placering", "har_slaegtskort"}
+_MEMBERSHIP_CREATE_FELTER = {"record_key", "persona_key", "bundet", "egen", "er_oprettelsespersona", "placering", "har_slaegtskort",
+                             "placering_rolle"}
 
 
 def byg_membership_create(element: dict, afgoerelse: dict | None, profil: dict) -> dict | None:
@@ -1035,17 +1040,21 @@ def byg_membership_create(element: dict, afgoerelse: dict | None, profil: dict) 
     linje, B38a/B38b). Serveren afleder personen af personaens accepterede identitet og slægt/linje af placeringen (stamtavle) eller af
     B2-slægtskortet (uden_koordinat); payloaden bærer kun, hvilken af de to veje der gælder: `{"art":"stamtavle",
     "source_record_placement_id":<uuid>}` eller `{"art":"uden_koordinat","noegle":<record_key>}`.
-    Grundlaget er `{record_key, persona_key, bundet, egen, er_oprettelsespersona, placering, har_slaegtskort}`; flagene er kendsgerninger
-    fra kæden. Placeringens id kommer fra databasen (I1, som byg_person_create): `element["database"]` er præcis
+    Grundlaget er `{record_key, persona_key, bundet, egen, er_oprettelsespersona, placering, placering_rolle, har_slaegtskort}`; flagene er
+    kendsgerninger fra kæden. `placering_rolle` er rollen på personaens gældende, accepterede persona-placering på postens record
+    (`principal_member` eller `co_principal`), eller None uden en sådan (uden_koordinat). Placeringens id kommer fra databasen (I1, som byg_person_create): `element["database"]` er præcis
     `{"source_record_placements": [uuid, ...]}`, de gældende, accepterede placeringer på postens record.
     Selektorkontrakten (Task 20): listen læses fra `private.source_record_placement_current` (decision_status accepted) før kørslen, og
     kun for oprettelsespersonaer, hvis persona-placering har rollen `principal_member` (M1; serveren kræver den rolle). Byggeren springer
     over (None) på alt, serveren ville afvise og dermed vælte batchen (B38a, B37f): personaen er ubundet, bundet til en prod-person
     (`egen` falsk), eller ikke oprettelsespersonaen (ægtefælle eller klyngemedlem); en stamtavlepost uden præcis én gældende placering;
-    en uden_koordinat-post, hvis record har en placering, eller uden slægtskort. Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    en uden_koordinat-post, hvis record har en placering, eller uden slægtskort. En oprettelsespersona, hvis placering har rollen
+    `co_principal` (S5 genbruger den, men membership_create kræver `principal_member`; I3), giver kortet `{"kort": "co_principal"}`,
+    aldrig en payload (MEMBERSHIP_CREATE_PLACERING ville vælte batchen). Ikke registreret i PAYLOAD_BYGGERE (Task 20).
     """
     g = element["grundlag"]
     _noegle_felter_lukket(g, _MEMBERSHIP_CREATE_FELTER, "grundlaget")
+    _grundlag_krav(g["placering_rolle"] in PLACEMENT_ROLLER + (None,), "placering_rolle skal være principal_member, co_principal eller None")
     db = element.get("database")
     _grundlag_krav(isinstance(db, dict) and set(db) == {"source_record_placements"} and isinstance(db["source_record_placements"], list)
                    and all(_uuid(x) for x in db["source_record_placements"]), "database.source_record_placements er ugyldig")
@@ -1059,6 +1068,8 @@ def byg_membership_create(element: dict, afgoerelse: dict | None, profil: dict) 
                        kode="MANIFEST_NOEGLE_UGYLDIG")
     if not g["bundet"] or not g["egen"] or not g["er_oprettelsespersona"]:
         return None
+    if g["placering_rolle"] == "co_principal":
+        return {"kort": "co_principal"}                                                                    # I3
     placeringer = db["source_record_placements"]
     if g["placering"] == "stamtavle":
         if len(placeringer) != 1:
