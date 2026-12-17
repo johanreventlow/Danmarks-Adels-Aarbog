@@ -305,3 +305,93 @@ bagefter, og ægteskabets læsere (`udskyd_partner`, promotionen, genåbning, re
   (højst 8, sorteret på nøgle). Udvælgeren må ikke selv sortere ikke-efterprøvelige kilder fra. Task 20 får en pytest
   pr. flag og pinner, at `unresolved` og ukendte statusværdier tæller som signal (fail-safe: flere kort), og at en
   objektform uden `raw`-streng giver `kort` i stedet for at blive sprunget lydløst over.
+
+## Ægtefæller, dispositioner og dækning (Task 11)
+
+**B36. Task 11 (controller 16/12; samme lærdom som B34/B35; går forud for planens Task 11, hvor de afviger).**
+- **B36a — ingen dispositionswriter.** Dispositionerne er rækker i B2-tabellen og skrives kun af `import_godkendelse`
+  fra afgørelsespakken (B2, B22); planens `red_apply_reimport_disposition` og kolonnen `grund` bygges ikke. Grunden
+  står i `vaerdi`:
+  - `art='hovedpost'`, `noegle=<record_key>`, `vaerdi={"grund":"ikke_oprettet"|"prod_person"}`;
+  - `art='aegteskab'`, `noegle=<vielsens nøgle efter B32>`, `vaerdi={"valg":"disposition","grund":<nn|uden_navn|
+    ikke_oprettet|prod_person|hovedpost_ikke_oprettet>}`; det udelukker `{"valg":"familie"}` for samme vielse (én række
+    pr. nøgle).
+  Godkendelsen validerer formerne pr. art og afviser andre. Python's `byg_disposition` bygger pakkens rækker
+  (registreres i kæden i Task 20). Et ægteskabsforslag med disposition forbliver `proposed`.
+- **B36b — `spouse_create` uden lokale id'er.** Payload bærer `source_persona_id` (S3-id'er findes før kørslen, som i
+  S5) og hovedpersonens `persona_key` i stedet for `principal_person_id`; serveren afleder hovedpersonen af den
+  accepterede identitet og kræver `kraev_egen_person`. `grundlag` og `identitet_version` udgår af payloaden:
+  oprettelsen kræver B25's dispositionsrække `art='identitet'`, `grundlag='ny_person'` for ægtefællens `persona_key`
+  (writeren bruger aldrig payloaden som bevis). Dødsgrundlaget genberegnes med `private.person_from_persona_grundlag`
+  som i Task 7. Titelforbuddet giver `SPOUSE_CREATE_NAME_TITLE`. Hændelsen bærer `canonical_person_id`.
+- **B36c — `spouse_name` uden bogtekst.** Payload bærer kun nøgler (mentionens observation og span); serveren læser det
+  ordrette navn af observationen efter `name_from`/`name_to` og accepterer via acceptkernen (B27) med
+  `method='relationspersona-navn-v1'`, `derivation_kind='deterministic'`.
+- **B36d — dækningsgaten** følger planen og B13: én pr. gældende ægteskabsklausul talt af S1 (ikke S3); dækket af en
+  relationspersona med person eller identitet, en køpost (Task 4, `art='partner'`) eller en disposition — køpost og
+  disposition er særskilte gyldige udfald. `private.aegteskab_klausul` er den ene fælles parser for ægteskabspræfikset
+  og genbruger `relation_book_ordinal`'s former; testes mod hele `tests/fixtures/relation-book-ordinal.json`.
+- **B36e — Python sender intet, serveren afviser.** Byggerne springer over det, serveren ville afvise (titel i navn,
+  manglende identitetsrække, ukendt hovedperson), og giver i stedet en disposition eller et kort.
+- **B36f — gaten tæller markører inde i klausulen (controller 17/12, Task 11-review C1; erstatter B36d's antagelse om,
+  at markøren står forrest).** S1 splitter ikke ved `». – Gift …«` eller `»; gift …«`, så et ægteskab står ofte midt i en
+  klausul, og en klausul kan rumme flere. Den ene fælles parser tæller ægteskabsmarkører ved sætningsgrænser i klausulen:
+  klausulens start og efter `– `, `; ` og `. `. Forekomster inde i en parentes tæller ikke (ægtefællens tidligere
+  ægteskab). En markør er `gift` (alle kasus) eller `g.` efterfulgt af ciffer, `°`/`º`, `m.` eller `med` (strammet mod
+  OCR-fejl som et barnenummer læst som »G.«). Klausulens antal = antal markører; den er dækket, når mindst så mange
+  ikke-afviste forslag med klausulen som støtte hver er dækket (eller klausulen har en klausuldisposition, B36g). Den
+  delte fixture udvides med formerne `"X. – Gift med Y"`, `"…; gift 2. gang …"` og `"X (gift 1° med Y)"` (0), og en
+  SQL-test bruger klausulgrænser, som segmenteren faktisk giver.
+- **B36g — klausuldisposition og hovedpostens rækkevidde (Task 11-review I2).** Ny lukket form:
+  `art='aegteskab'`, `noegle='klausul:<occurrence_key>'`, `vaerdi={"valg":"klausul","grund":"ikke_aegteskab"|
+  "overset_godkendt","daekker":<1..antal>}`. Den lukker markører uden brugbart forslag (S3 overså, eneste forslag
+  afvist, falsk markør). En hovedpostdisposition dækker kun postens ægteskaber med `grund='ikke_oprettet'`; en
+  prod-hovedpersons ægteskaber dækkes af køen (B29) eller en klausul-/vielsesdisposition.
+- **B36h — kun dispositionen dækker (Task 11-review I1).** En `art='aegteskab'`-række dækker en vielse kun med
+  `valg='disposition'`; `{"valg":"familie"}` dækker kun via ægtefællens person/identitet eller en køpost.
+- **B36i — fact_create's oprettelseshændelse (tillæg til B34i).** En `spouse_create`-hændelse i importen for samme
+  person og persona tæller som oprettelseshændelse på linje med `person_from_persona`. `koen_rule` (B35a) udvides ikke:
+  ægtefæller får `koen IS NULL` i PR 2 (afgøres i Task 20/PR 4).
+- **B36j — klausuldispositionen lukker kun frie markører (controller 17/12, Task 11-rereview N1; B36g's læsning
+  stadfæstes, B36f's parentes præciseres).** Et ikke-afvist forslag er brugbart og skal dækkes af ægtefællens
+  person/identitet, en køpost eller en vielsesdisposition — eller afvises. Frie markører pr. klausul =
+  `greatest(0, markører − ikke-afviste forslag på klausulen)`; loftet for en klausuldisposition er summen af frie
+  markører i klausulerne under den forekomst, nøglen navngiver (ikke recordens antal), og flere dispositioner på
+  samme record tælles pr. forekomst. Effektiv dækning = `least(daekker, loft)`.
+- **B36k — bredere markørgrænser (controller 17/12, Task 11-rereview N2; tillæg til B36f, fail-closed).** `gift`
+  tæller ved enhver ordgrænse uden for parentes (ordgrænse + lookahead udelukker `ugift`, `medgift`, `giftermål` o.l.).
+  `g.` beholder det strammede efterled (ciffer, `°`/`º`, `m.`, `med`), men tæller også efter `,`, `:`, ` - ` og `—`
+  ud over B36f's grænser. Fixtureformen `"Søn: g. 1° m. Hans"` tæller nu 1 (samme form som 1939's `†: g.`).
+  NBSP normaliseres til mellemrum før optællingen i begge tvillinger. Falske markører (fortællende `gift`, `s.å.`)
+  lukkes med klausuldispositionen `ikke_aegteskab`; mængden måles på 7b-kilden før PR 4 (kendt begrænsning).
+
+## Familier (Task 12)
+
+**B37. Task 12's ramme (controller 17/12; samme lærdomme som B34-B36).**
+- **B37a — ingen lokale person-id'er i payloaden.** Planens `foraelder_person_id`, `aegtefaelle_person_id` og
+  `born[].person_id` kendes ikke, når manifestet bygges (personerne oprettes i samme kørsel). Payloaden bærer i stedet
+  persona-nøgler: `foraelder_persona_key`, `aegtefaelle_persona_key|null` og `born[].persona_key` (plus `record_key`).
+  Serveren slår personen op via personaens gældende identitetsbinding — både personer, importen selv har oprettet
+  (Task 7/11), og prod-personer bundet af Task 8 (`kort_samme`). En persona uden binding afvises
+  (`FAMILY_CREATE_PERSONA_UBUNDET`). Den offentlige partners række går gennem `udskyd_partner` (Task 4).
+- **B37b — elementet er skrivelistens familienøgle.** Task 6's `familie-accept-v1` slår familien op med
+  `family_ref ~ '^family_create:[0-9a-f]{64}$'` mod skrivelistens `element_id`. Elementet er derfor
+  `family_create:<sha256-hex af '<record_key>:<ordinal|0>'>` (ikke planens `family-create:<record_key>:<ordinal>`), og
+  writeren kontrollerer, at element-id'et svarer til payloadens `record_key` og `ordinal`, og sætter
+  `app.creation_import_element` til netop den nøgle. Familie-elementet står før vielsens accept-element (B32).
+- **B37c — autorisation fra afgørelsespakken, ikke fra payloaden.** En vielsesfamilie kræver B2-rækken
+  `art='aegteskab'` med `{"valg":"familie"}` for præcis den vielse (B32's nøgle). Hvert barneled kræver et godkendt
+  B14-par (`art='foraeldre_par'`); par afgjort `par_forkert` og tilbageholdte records giver 0 familieled. Ordinal
+  beregnes af serveren med `relation_marriage_ordinals` i samme batch (parkeret fra Task 6); payloadens `ordinal` skal
+  stemme, ellers `FAMILY_CREATE_ORDINAL`.
+- **B37d — ingen bogtekst i payloaden.** `boerneklausul` bærer kun klausulens kildeidentitet fra B14-parret
+  (`occurrence_key`/observation og span); serveren læser `ref` og børnelisten af observationen og regelfortolkningen.
+- **B37e — kvittering og hændelser.** Hændelsen bærer `canonical_person_id` for hver berørt person (personsletningen);
+  kvitteringen bærer ingen person-id uden for personsletningens inventar (Task 11-review I4).
+- **B37f — Python sender intet, serveren afviser.** `byg_family_create` springer over (og giver kort/disposition):
+  persona uden binding, par uden B14-godkendelse, vielse uden `familie`-række. Python-eksporten af B14-parrene fra
+  `krydstjek_port` laves her som funktion med pytests; koblingen ind i kæden sker i Task 20.
+- **B37g — afgrænsning.** Testen `boernekilde_vises_efter_aktivering` skrives i Task 15 (kræver aktivering).
+  Køn fra »Søn«/»Datter« i barneklausulen bygges ikke i PR 2 (følger ægtefællernes køn til Task 20/PR 4); kendt
+  begrænsning. Task 4's parkerede punkt løses her: familie-nøgleregel i indholdshashen, og `family_id`-undtagelsen
+  fjernes.

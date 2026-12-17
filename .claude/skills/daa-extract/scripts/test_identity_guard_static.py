@@ -36,6 +36,9 @@ ALLOWLIST = {
     # stamtavle (med persona-placering) og uden_koordinat.
     ("schema.sql", "red_apply_reimport_person_from_persona", "person_create"): 2,
     ("db-migrations.sql", "red_apply_reimport_person_from_persona", "person_create"): 2,
+    # Trin 7b L1b Task 11 (pr2-afgoerelser B36b, B25): S6's spouse_create binder ægtefællens persona til den nye person (person_create).
+    ("schema.sql", "red_apply_reimport_spouse_create", "person_create"): 1,
+    ("db-migrations.sql", "red_apply_reimport_spouse_create", "person_create"): 1,
     # Trin 7b L1b Task 8 (pr2-afgoerelser B8, R8a-R8e): regelafgoerelser for identitet; writeren er eneste kalder af import_regel.
     ("schema.sql", "red_apply_reimport_identity_rule", "import_regel"): 1,
     ("db-migrations.sql", "red_apply_reimport_identity_rule", "import_regel"): 1,

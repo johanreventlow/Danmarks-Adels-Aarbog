@@ -69,7 +69,9 @@ INSERT INTO register VALUES
   ('person_from_persona','person-from-persona:','person_from_persona','red_apply_reimport_person_from_persona'),
   ('identity_rule','identity-rule:','identity_rule','red_apply_reimport_identity_rule'),
   ('fact_create','fact-create:','fact_create','red_apply_reimport_fact_create'),
-  ('koen_rule','koen-rule:','koen_rule','red_apply_reimport_koen_rule');
+  ('koen_rule','koen-rule:','koen_rule','red_apply_reimport_koen_rule'),
+  ('spouse_name','spouse-name:','spouse_name','red_apply_reimport_spouse_name'),
+  ('spouse_create','spouse-create:','spouse_create','red_apply_reimport_spouse_create');
 CREATE TEMP TABLE filer(navn text PRIMARY KEY, tekst text NOT NULL) ON COMMIT DROP;
 INSERT INTO filer VALUES ('r',:'r_helpers'),('rls',:'rls_writere'),('verify',:'verify_writere'),('migr',:'migr_writere');
 -- Finalize- og replay-tjekket kræver kontrakt v2 og en redaktør (som de øvrige grupper) og en opdigtet kilde og profil.
@@ -1867,7 +1869,7 @@ BEGIN
                       'interpretation_accept','interpretation_proposal','koen_rule','legacy_migration','person_create','publication_identity',
                       'person_from_persona','publication_persona','record_persona','record_persona_create','record_placement',
                       'relation_disposition','relation_person_create','relation_persona','reversal','source_evidence',
-                      'source_text_revision','structure_create']) x
+                      'source_text_revision','spouse_create','spouse_name','structure_create']) x
    WHERE x <> v_drop;
   FOR r IN SELECT * FROM (VALUES
       ('finalize_anon', 'GRANT EXECUTE ON FUNCTION public.red_finalize_reimport(uuid) TO anon',

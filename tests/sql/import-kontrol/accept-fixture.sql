@@ -44,7 +44,7 @@ BEGIN
 END $$;
 
 -- Scenariet. Forslagene: navn, fødsel, død og tre vielser i S3-batchen (vielse 1 med dispositionen familie, vielse 2 med
--- dispositionen uden_familie, vielse 3 uden disposition); et navneforslag og to årsforslag (spousens fødsel) i en
+-- dispositionen nn, vielse 3 uden disposition); et navneforslag og to årsforslag (spousens fødsel) i en
 -- almindelig batch af samme import (anden pakke); et navneforslag i en fremmed import. Fødselsforslaget i den almindelige
 -- batch er det, en relation_persona-kvittering oplyser som årsfortolkning (fixturerække i en finaliseret batch).
 -- Med p_godkend=false oprettes godkendelsen ikke.
@@ -135,7 +135,7 @@ BEGIN
     's3_manifester',jsonb_build_array(jsonb_build_object('batch_id',v_s3,'manifest_text',v_text)),
     'dispositioner',jsonb_build_array(
       jsonb_build_object('art','aegteskab','noegle',v_noegle1,'vaerdi',jsonb_build_object('valg','familie')),
-      jsonb_build_object('art','aegteskab','noegle',v_noegle2,'vaerdi',jsonb_build_object('valg','uden_familie')),
+      jsonb_build_object('art','aegteskab','noegle',v_noegle2,'vaerdi',jsonb_build_object('valg','disposition','grund','nn')),
       jsonb_build_object('art','aegteskab','noegle',private.import_vielse_noegle((v_m4->>'id')::uuid),
         'vaerdi',jsonb_build_object('valg','familie')),
       jsonb_build_object('art','aegteskab','noegle',private.import_vielse_noegle((v_m5->>'id')::uuid),

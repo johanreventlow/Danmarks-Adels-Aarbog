@@ -9,8 +9,9 @@
 -- interps: [[prædikat, tekst(, status)], ...], form: 'objekt' (ellers S3's JSON-streng)}. Kaldes, mens setup-batchen er åben (skrivelisten).
 CREATE FUNCTION pg_temp.pf_post(p_src jsonb,p_scheme_entry bigint,p_spec jsonb,p_nr integer) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE v_run uuid:=(p_src->>'run')::uuid; v_key text:=(p_spec->>'key')||'/'||p_nr; v_actor uuid:='11000000-0000-0000-0000-00000000ca03';
-  v_text text:='Postens tekst '||v_key||', opdigtet.'; v_rec uuid; v_occ uuid; v_help uuid; v_header uuid; v_mention uuid;
+  v_text text:=coalesce(p_spec->>'text','Postens tekst '||v_key||', opdigtet.'); v_rec uuid; v_occ uuid; v_help uuid; v_header uuid; v_mention uuid;
   v_persona uuid; v_rp uuid:=gen_random_uuid(); v_pp uuid:=gen_random_uuid(); v_i jsonb; v_id uuid; v_hocc uuid;
+  v_clids uuid[]:='{}'; v_aeg jsonb:='[]'::jsonb;
 BEGIN
   INSERT INTO private.source_record(source_id,record_key,record_kind,created_run_id)
     VALUES (-990061,v_key,'person_post',v_run) RETURNING id INTO v_rec;
@@ -18,8 +19,10 @@ BEGIN
     verbatim_text,physical_fingerprint,structural_fingerprint,extraction_run_id)
     VALUES ((p_src->>'rend')::uuid,'occ-'||v_key||'-'||v_run::text,10,10,1000,1000+char_length(v_text),v_text,repeat('3',64),repeat('4',64),v_run)
     RETURNING id INTO v_occ;
-  INSERT INTO private.source_record_anchor_event(occurrence_id,source_record_id,decision_status,evidence,version,decided_by,decided_by_name)
-    VALUES (v_occ,v_rec,'accepted',jsonb_build_object('fixture','person'),1,v_actor,'fixture');
+  IF coalesce(p_spec->>'ankring','accepteret')='accepteret' THEN   -- 'ingen': en post uden accepteret ankring (Task 11, Minor 8)
+    INSERT INTO private.source_record_anchor_event(occurrence_id,source_record_id,decision_status,evidence,version,decided_by,decided_by_name)
+      VALUES (v_occ,v_rec,'accepted',jsonb_build_object('fixture','person'),1,v_actor,'fixture');
+  END IF;
   INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,
     verbatim_text,quality_status,extraction_method,extraction_run_id)
     VALUES (v_occ,'person_post',10,10,1000,1000+char_length(v_text),v_text,'clear','fixture',v_run) RETURNING id INTO v_help;
@@ -38,6 +41,67 @@ BEGIN
   v_persona:=private.content_uuid('source-persona',jsonb_build_object('source_id',-990061,'persona_key','rygrad:'||v_key));
   INSERT INTO private.source_persona(id,source_id,persona_key,created_run_id) VALUES (v_persona,-990061,'rygrad:'||v_key,v_run);
   INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal) VALUES (v_persona,v_mention,'primary',1);
+  -- Task 11 (gruppen aegtefaelle): klausuler af postens tekst, og ægteskaber med ægtefælle-persona (S3's relation.marriage,
+  -- hovedperson-part, ægtefælle-persona med mention og part, evt. fødselsår). spec: klausuler [tekst,...]; aeg [{klausul,raw,navn,
+  -- aar,gate,disp,nospouse}]. gate/disp bruges af pf_scenarie til dispositionerne.
+  IF p_spec ? 'klausuler' THEN
+    DECLARE v_pos integer:=0; v_from integer; v_c text; v_ci integer:=0; v_cl uuid; v_a jsonb; v_ai integer:=0; v_ik uuid; v_sp uuid;
+      v_sm uuid; v_ctext text; v_nf integer; v_ord integer; v_ids uuid[]:='{}'; v_iks uuid[]:='{}';
+    BEGIN
+      FOR v_c IN SELECT value FROM jsonb_array_elements_text(p_spec->'klausuler') LOOP
+        v_ci:=v_ci+1;
+        v_from:=strpos(substr(v_text,v_pos+1),v_c)+v_pos-1;
+        IF v_from<v_pos THEN RAISE EXCEPTION 'PF_KLAUSUL_IKKE_I_TEKST %',v_ci; END IF;
+        INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,
+          verbatim_text,quality_status,extraction_method,extraction_run_id,parent_observation_id,post_char_from,
+          post_char_to,clause_ordinal,clause_classification,clause_flags,clause_set_seq)
+          VALUES (v_occ,'clause',10,10,1000+v_from,1000+v_from+char_length(v_c),v_c,'clear','clause_segment_v1',v_run,v_help,
+            v_from,v_from+char_length(v_c),v_ci,'record_text','[]'::jsonb,1) RETURNING id INTO v_cl;
+        v_clids:=v_clids||v_cl; v_pos:=v_from+char_length(v_c);
+      END LOOP;
+      -- Første gang: ægteskabsfortolkningerne og hovedpersonens part (nummereringen kræver alle fortolkninger).
+      FOR v_a IN SELECT value FROM jsonb_array_elements(coalesce(p_spec->'aeg','[]'::jsonb)) LOOP
+        v_id:=gen_random_uuid(); v_ik:=gen_random_uuid();
+        INSERT INTO private.interpretation(id,interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,
+          value,schema_version,derivation_kind,confidence,status,method,extraction_run_id)
+        VALUES (v_id,v_ik,1,-990061,NULL,'relation','relation.marriage',jsonb_build_object('raw',v_a->>'raw','normalized',v_a->>'raw'),
+          'fixture','model_inference',0.9,'proposed','fixture',v_run);
+        INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
+          VALUES (v_id,v_clids[(v_a->>'klausul')::integer+1],'supporting',1);
+        INSERT INTO private.interpretation_party(interpretation_key,party_role,version,source_persona_id,post_offset,origin,origin_ref)
+          VALUES (v_ik,'principal',1,v_persona,0,'relation_persona',gen_random_uuid());
+        v_ids:=v_ids||v_id; v_iks:=v_iks||v_ik;
+      END LOOP;
+      FOR v_a IN SELECT value FROM jsonb_array_elements(coalesce(p_spec->'aeg','[]'::jsonb)) LOOP
+        v_ai:=v_ai+1; v_sp:=NULL;
+        IF NOT coalesce((v_a->>'nospouse')::boolean,false) THEN
+          SELECT o.verbatim_text INTO v_ctext FROM private.source_observation o WHERE o.id=v_clids[(v_a->>'klausul')::integer+1];
+          v_nf:=strpos(v_ctext,v_a->>'navn')-1;
+          v_sp:=private.content_uuid('source-persona',jsonb_build_object('source_id',-990061,'persona_key','rygrad:'||v_key||'#sp'||v_ai));
+          INSERT INTO private.source_persona(id,source_id,persona_key,created_run_id) VALUES (v_sp,-990061,'rygrad:'||v_key||'#sp'||v_ai,v_run);
+          INSERT INTO private.source_mention(observation_id,mention_kind,char_from,char_to,verbatim_text,created_run_id)
+            VALUES (v_clids[(v_a->>'klausul')::integer+1],'person',v_nf,v_nf+char_length(v_a->>'navn'),v_a->>'navn',v_run)
+            RETURNING id INTO v_sm;
+          INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal) VALUES (v_sp,v_sm,'spouse',1);
+          SELECT mo.marriage_ordinal INTO v_ord FROM private.relation_marriage_ordinals(v_occ) mo WHERE mo.interpretation_key=v_iks[v_ai];
+          INSERT INTO private.interpretation_party(interpretation_key,party_role,version,source_persona_id,marriage_ordinal,post_offset,origin,origin_ref)
+            VALUES (v_iks[v_ai],'spouse',1,v_sp,v_ord,0,'relation_persona',gen_random_uuid());
+          IF v_a ? 'aar' THEN
+            v_id:=gen_random_uuid();
+            INSERT INTO private.interpretation(id,interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,
+              value,schema_version,derivation_kind,confidence,status,method,extraction_run_id)
+            VALUES (v_id,gen_random_uuid(),1,-990061,v_sp,'property','person.birth',to_jsonb(v_a->>'aar'),'fixture','model_inference',
+              0.9,'proposed','fixture',v_run);
+            INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
+              VALUES (v_id,v_clids[(v_a->>'klausul')::integer+1],'supporting',1);
+          END IF;
+        END IF;
+        v_aeg:=v_aeg||jsonb_build_array(jsonb_build_object('id',v_ids[v_ai],'key',v_iks[v_ai],'noegle',private.import_vielse_noegle(v_ids[v_ai]),
+          'persona',v_sp,'persona_key',CASE WHEN v_sp IS NULL THEN NULL ELSE 'rygrad:'||v_key||'#sp'||v_ai END,
+          'klausul',v_clids[(v_a->>'klausul')::integer+1],'spec',v_a));
+      END LOOP;
+    END;
+  END IF;
   FOR v_i IN SELECT value FROM jsonb_array_elements(coalesce(p_spec->'interps','[]'::jsonb)) LOOP
     v_id:=gen_random_uuid();
     INSERT INTO private.interpretation(id,interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,
@@ -64,8 +128,28 @@ BEGIN
         VALUES (v_pp,1,'accepted','{"basis":"person fixture"}','migration','fixture');
     END IF;
   END IF;
-  RETURN jsonb_build_object('record',v_rec,'persona',v_persona,'persona_key','rygrad:'||v_key,'key',v_key,
-    'helpost',v_help,'mention',v_mention,'placement',CASE WHEN coalesce(p_spec->>'plac','stamtavle')='stamtavle' THEN to_jsonb(v_rp) ELSE 'null'::jsonb END,
+  -- B36j: en anden forekomst af samme record (accepteret ankring) med en egen klausul; spec occ2 = klausulens tekst.
+  IF p_spec ? 'occ2' THEN
+    DECLARE v_t2 text:=p_spec->>'occ2'; v_o2 uuid; v_h2 uuid;
+    BEGIN
+      INSERT INTO private.source_record_occurrence(rendition_id,occurrence_key,page_from,page_to,char_from,char_to,
+        verbatim_text,physical_fingerprint,structural_fingerprint,extraction_run_id)
+        VALUES ((p_src->>'rend')::uuid,'occb-'||v_key||'-'||v_run::text,11,11,5000,5000+char_length(v_t2),v_t2,repeat('7',64),repeat('8',64),v_run)
+        RETURNING id INTO v_o2;
+      INSERT INTO private.source_record_anchor_event(occurrence_id,source_record_id,decision_status,evidence,version,decided_by,decided_by_name)
+        VALUES (v_o2,v_rec,'accepted',jsonb_build_object('fixture','person-occ2'),1,v_actor,'fixture');
+      INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,
+        verbatim_text,quality_status,extraction_method,extraction_run_id)
+        VALUES (v_o2,'person_post',11,11,5000,5000+char_length(v_t2),v_t2,'clear','fixture',v_run) RETURNING id INTO v_h2;
+      INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,
+        verbatim_text,quality_status,extraction_method,extraction_run_id,parent_observation_id,post_char_from,
+        post_char_to,clause_ordinal,clause_classification,clause_flags,clause_set_seq)
+        VALUES (v_o2,'clause',11,11,5000,5000+char_length(v_t2),v_t2,'clear','clause_segment_v1',v_run,v_h2,
+          0,char_length(v_t2),1,'record_text','[]'::jsonb,1);
+    END;
+  END IF;
+  RETURN jsonb_build_object('record',v_rec,'occurrence_key','occ-'||v_key||'-'||v_run::text,'persona',v_persona,'persona_key','rygrad:'||v_key,'key',v_key,
+    'helpost',v_help,'mention',v_mention,'clauses',to_jsonb(v_clids),'aeg',v_aeg,'placement',CASE WHEN coalesce(p_spec->>'plac','stamtavle')='stamtavle' THEN to_jsonb(v_rp) ELSE 'null'::jsonb END,
     'persona_placement',CASE WHEN coalesce((p_spec->>'pp')::boolean,false) THEN to_jsonb(v_pp) ELSE 'null'::jsonb END);
 END $$;
 
@@ -88,7 +172,7 @@ DECLARE v_import uuid:=pg_temp.rygrad_import('person-'||p_nr); v_fremmed uuid:=p
   v_auth uuid; v_setup uuid; v_slaegt bigint; v_scheme bigint; v_entry bigint; v_fslaegt bigint;
   v_specs jsonb; v_spec jsonb; v_res jsonb:='{}'::jsonb; v_post jsonb; v_disp jsonb:='[]'::jsonb; v_s3 jsonb; v_payload jsonb;
   v_godkend jsonb; v_slug text:='pf-'||p_nr; v_fslug text:='pf-fremmed-'||p_nr; v_sha text; v_n integer;
-  v_fb uuid; v_fauth uuid; v_xpost jsonb;
+  v_fb uuid; v_fauth uuid; v_xpost jsonb; v_aeg jsonb;
 BEGIN
   -- En fremmed slægt, som ingen import har skrevet (uden fangst).
   INSERT INTO public.slaegt(navn,sorteringsnavn,slug) VALUES ('Fremmed '||p_nr,'Fremmed '||p_nr,v_fslug) RETURNING id INTO v_fslaegt;
@@ -138,6 +222,42 @@ BEGIN
   FOR v_spec IN SELECT value FROM jsonb_array_elements(v_specs) LOOP
     v_post:=pg_temp.pf_post(v_src,v_entry,v_spec,p_nr);
     v_res:=v_res||jsonb_build_object(v_spec->>'key',v_post);
+    -- Task 11: ægteskaberne. Ægtefællens persona står som pseudo-post '<key>#<i>' (record_key = hovedpostens), så fk_payload m.fl.
+    -- kan bruges; gate ny_person giver identitetsrækken, disp aegteskabsrækken, hdisp en hovedpostrække.
+    v_n:=0;
+    FOR v_aeg IN SELECT value FROM jsonb_array_elements(v_post->'aeg') LOOP
+      v_n:=v_n+1;
+      IF v_aeg->>'persona' IS NOT NULL THEN
+        v_res:=v_res||jsonb_build_object((v_spec->>'key')||'#'||v_n,jsonb_build_object('persona',v_aeg->>'persona','persona_key',v_aeg->>'persona_key',
+          'key',v_post->>'key','klausul',v_aeg->>'klausul','interpretation_id',v_aeg->>'id','interpretation_key',v_aeg->>'key','noegle',v_aeg->>'noegle'));
+        IF v_aeg#>>'{spec,gate}'='ny_person' THEN
+          v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','identitet','noegle',v_aeg->>'persona_key',
+            'vaerdi',jsonb_build_object('grundlag','ny_person')));
+        END IF;
+        -- gate klynge: ægtefællen er medlem af en klynge, hvis oprettelsespost er posten klynge_post (led B; Task 8's identity_rule binder).
+        IF v_aeg#>>'{spec,gate}'='klynge' THEN
+          v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','identitet','noegle',v_aeg->>'persona_key',
+            'vaerdi',jsonb_build_object('grundlag','klynge','klynge',pg_temp.rygrad_sha('klynge-'||p_nr),
+                                        'oprettelsespost',v_res->(v_aeg#>>'{spec,klynge_post}')->>'persona_key')));
+        END IF;
+        -- kort: dødskort for ægtefællen (nøgle = persona_key, B36b); ok = rigtigt grundlag (år 1850, grænse 1800), forkert = forældet.
+        IF v_aeg#>>'{spec,kort}' IN ('ok','forkert') THEN
+          v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','doedsgrundlag','noegle',v_aeg->>'persona_key',
+            'vaerdi',jsonb_build_object('valg','afdoed','grundlag_sha256',
+              CASE WHEN v_aeg#>>'{spec,kort}'='ok' THEN private.person_from_persona_grundlag(v_aeg->>'persona_key',ARRAY[1850],false,1800)->>'sha256'
+                   ELSE pg_temp.rygrad_sha('forkert-grundlag') END)));
+        END IF;
+      END IF;
+      IF v_aeg#>'{spec,disp}' IS NOT NULL THEN
+        v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','aegteskab','noegle',v_aeg->>'noegle','vaerdi',v_aeg#>'{spec,disp}'));
+      END IF;
+    END LOOP;
+    IF v_spec ? 'kdisp' THEN   -- B36g: klausuldisposition, nøgle klausul:<occurrence_key>
+      v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','aegteskab','noegle','klausul:'||(v_post->>'occurrence_key'),'vaerdi',v_spec->'kdisp'));
+    END IF;
+    IF v_spec ? 'hdisp' THEN
+      v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','hovedpost','noegle',v_post->>'key','vaerdi',v_spec->'hdisp'));
+    END IF;
     IF v_spec->>'gate'='ny_person' THEN
       v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','identitet','noegle',v_post->>'persona_key',
         'vaerdi',jsonb_build_object('grundlag','ny_person')));
@@ -182,7 +302,7 @@ BEGIN
   v_payload:=jsonb_build_object('s3_pakke_sha256',v_pakke,'afgoerelse_sha256',pg_temp.rygrad_sha('person-afg-'||p_nr),
     's3_manifester',jsonb_build_array(v_s3),'dispositioner',v_disp);
   IF p_godkend THEN v_godkend:=pg_temp.rygrad_godkend(v_import,'person-godkend-'||p_nr,v_payload); END IF;
-  RETURN jsonb_build_object('import',v_import,'fremmed_import',v_fremmed,'pakke',v_pakke,'records',v_res,
+  RETURN jsonb_build_object('import',v_import,'fremmed_import',v_fremmed,'pakke',v_pakke,'s3',v_s3,'payload',v_payload,'records',v_res,
     'slaegt',v_slaegt,'fremmed_slaegt',v_fslaegt,'slug',v_slug,'setup_batch',v_setup);
 END $$;
 

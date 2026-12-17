@@ -6,9 +6,9 @@
   \echo 'IMPORT_RYGRAD_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('grundlag','udskudt','accept','person','identitet','fakta','koen') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
+SELECT :'gruppe' IN ('grundlag','udskudt','accept','person','identitet','fakta','koen','aegtefaelle') AS gruppe_kendt, :'gruppe'='grundlag' AS g_grundlag,
        :'gruppe'='udskudt' AS g_udskudt, :'gruppe'='accept' AS g_accept, :'gruppe'='person' AS g_person,
-       :'gruppe'='identitet' AS g_identitet, :'gruppe'='fakta' AS g_fakta, :'gruppe'='koen' AS g_koen \gset
+       :'gruppe'='identitet' AS g_identitet, :'gruppe'='fakta' AS g_fakta, :'gruppe'='koen' AS g_koen, :'gruppe'='aegtefaelle' AS g_aegtefaelle \gset
 \if :gruppe_kendt
 \else
   \echo 'IMPORT_RYGRAD_TEST_FEJL: ukendt gruppe'
@@ -2758,4 +2758,579 @@ BEGIN
 END $test$;
 ROLLBACK;
 \echo OK koen
+\endif
+
+-- =====================================================================================================================
+-- Gruppe aegtefaelle (Task 11, B36): spouse_name, spouse_create, dispositionsformerne og dækningsgaten (private.import_daekning).
+-- Fixture: aegtefaelle-fixture.sql (over person-fixture.sql og fakta-fixture.sql).
+-- =====================================================================================================================
+\if :g_aegtefaelle
+\set ag_former `cat tests/fixtures/relation-book-ordinal.json`
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/identitet-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/aegtefaelle-fixture.sql
+
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+CREATE TEMP TABLE ag_ctx(navn text PRIMARY KEY,v jsonb NOT NULL) ON COMMIT DROP;
+CREATE TEMP TABLE ag_former(j jsonb NOT NULL) ON COMMIT DROP;
+INSERT INTO ag_former VALUES (:'ag_former'::jsonb);
+
+-- Kataloget: begge writere og gate-wrapperen er klient-RPC'er for authenticated (ikke anon/PUBLIC); hjælperne er lukkede.
+DO $test$
+BEGIN
+  PERFORM pg_temp.rygrad_tjek('aegtefaelle_writere_acl',
+    has_function_privilege('authenticated','public.red_apply_reimport_spouse_create(uuid,text,jsonb)','EXECUTE')
+    AND has_function_privilege('authenticated','public.red_apply_reimport_spouse_name(uuid,text,jsonb)','EXECUTE')
+    AND has_function_privilege('authenticated','public.red_import_daekning(uuid)','EXECUTE')
+    AND NOT has_function_privilege('anon','public.red_apply_reimport_spouse_create(uuid,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('anon','public.red_apply_reimport_spouse_name(uuid,text,jsonb)','EXECUTE')
+    AND NOT has_function_privilege('anon','public.red_import_daekning(uuid)','EXECUTE')
+    AND NOT has_function_privilege('authenticated','private.import_daekning(uuid)','EXECUTE')
+    AND NOT has_function_privilege('authenticated','private.aegteskab_markoerer(text)','EXECUTE')
+    AND (SELECT bool_and(prosecdef) FROM pg_proc WHERE oid IN ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)'::regprocedure,
+         'public.red_apply_reimport_spouse_name(uuid,text,jsonb)'::regprocedure,'public.red_import_daekning(uuid)'::regprocedure))
+    AND (SELECT proconfig FROM pg_proc WHERE oid='public.red_apply_reimport_spouse_create(uuid,text,jsonb)'::regprocedure)
+        =ARRAY['search_path=pg_catalog, public, private, extensions']
+    AND (SELECT proconfig FROM pg_proc WHERE oid='public.red_apply_reimport_spouse_name(uuid,text,jsonb)'::regprocedure)
+        =ARRAY['search_path=pg_catalog, public, private, extensions']);
+END $test$;
+
+-- B36f: den ene fælles markørparser (antal ægteskabsmarkører ved sætningsgrænser i en klausul, uden parenteser) mod den delte fixture
+-- (antal pr. form), og bogens ordinalformer (relation_book_ordinal) er en delmængde.
+DO $test$
+DECLARE v_fejl text;
+BEGIN
+  SELECT string_agg(f->>'raw',' | ') INTO v_fejl FROM ag_former a,jsonb_array_elements(a.j) f
+   WHERE private.aegteskab_markoerer(f->>'raw') IS DISTINCT FROM (f->>'antal')::integer;
+  PERFORM pg_temp.rygrad_tjek('aegteskab_markoerer_paritet_mod_fixture',v_fejl IS NULL AND (SELECT jsonb_array_length(j) FROM ag_former)>=20);
+  PERFORM pg_temp.rygrad_tjek('aegteskab_markoerer_daekker_alle_bogens_ordinalformer',NOT EXISTS (
+    SELECT 1 FROM ag_former a,jsonb_array_elements(a.j) f
+     WHERE private.relation_book_ordinal(f->>'raw') IS NOT NULL AND private.aegteskab_markoerer(f->>'raw')<1)
+    AND private.aegteskab_markoerer('g.1°m. Eva Epsilon')=1 AND private.aegteskab_markoerer(NULL)=0
+    AND private.aegteskab_markoerer('Gift med Bo Beta.')=1 AND private.aegteskab_markoerer('Giftermål er omtalt.')=0
+    AND private.aegteskab_markoerer('Gave fra Bo.')=0
+    AND private.aegteskab_markoerer('Orm, f. 1700. – Gift 1° m. A. – Gift 2° m. B.')=2
+    AND private.aegteskab_markoerer('Orm (gift 1° m. A)')=0 AND private.aegteskab_markoerer('G. Hr. Orm, f. 1700')=0);
+END $test$;
+
+-- Opsætning: ét scenarie; S5 opretter hovedpersonerne; ag-p bindes af et menneske til en offentlig person (ikke importens egen).
+DO $test$
+DECLARE s jsonb; v_pers jsonb;
+BEGIN
+  s:=pg_temp.pf_scenarie(1,0,true,pg_temp.ag_extra((SELECT j FROM ag_former)));
+  v_pers:=pg_temp.fk_personer(s,'ag1-s5',ARRAY['ag-a','ag-b','ag-c','ag-g','ag-m','ag-mk','ag-k','ag-lk','ag-l','ag-s','ag-o','ag-n','ag-r','ag-v','ag-w']);
+  PERFORM set_config('app.creation_import_batch','',true);
+  PERFORM private.decide_source_persona_identity((s#>>'{records,ag-p,persona}')::uuid,-990061,0,'accepted',
+    '{"basis":"web_detail","note":"før importen"}','human');
+  INSERT INTO ag_ctx VALUES ('s',s),('pers',v_pers);
+END $test$;
+
+-- Det lukkede nøglesæt (B36b/B36c): ingen lokale id'er for personen, ingen bogtekst; ekstra og manglende nøgler afvises.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM ag_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid;
+  c jsonb:=pg_temp.ag_create(s,'ag-a#1'); n jsonb:=pg_temp.ag_name(s,'ag-a#1');
+BEGIN
+  PERFORM pg_temp.rygrad_tjek('payload_noeglesaet_pinnet',
+    ARRAY(SELECT k FROM jsonb_object_keys(c) k ORDER BY k COLLATE "C")=ARRAY['doedsgrundlag','principal_persona_key','source_id','source_persona_id']
+    AND ARRAY(SELECT k FROM jsonb_object_keys(n) k ORDER BY k COLLATE "C")=ARRAY['name_from','name_to','observation_id','persona_key']
+    AND NOT c ? 'principal_person_id' AND NOT c ? 'grundlag' AND NOT c ? 'identitet_version' AND NOT n ? 'name_text');
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','c-ekstra',jsonb_build_array(c||'{"principal_person_id":1}'),'SPOUSE_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','c-mangler',jsonb_build_array(c-'doedsgrundlag'),'SPOUSE_CREATE_PAYLOAD_UGYLDIG',
+    p_element=>pg_temp.ag_element('spouse_create',c));
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','c-forkert-element',jsonb_build_array(c),'SPOUSE_CREATE_PAYLOAD_UGYLDIG',
+    p_element=>'spouse-create:'||gen_random_uuid());
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','c-doeds-ukendt',jsonb_build_array(c||'{"doedsgrundlag":{"basis":"gaet"}}'),'SPOUSE_CREATE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_name','n-ekstra',jsonb_build_array(n||'{"name_text":"Anna Alfa"}'),'SPOUSE_NAME_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_name','n-mangler',jsonb_build_array(n-'name_to'),'SPOUSE_NAME_PAYLOAD_UGYLDIG',
+    p_element=>pg_temp.ag_element('spouse_name',n));
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_name','n-span-negativt',jsonb_build_array(n||'{"name_from":-1}'),'SPOUSE_NAME_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_name','n-forkert-element',jsonb_build_array(n),'SPOUSE_NAME_PAYLOAD_UGYLDIG',
+    p_element=>'spouse-name:'||gen_random_uuid());
+END $test$;
+
+-- Afvisninger før noget skrives. titel_i_navn_afvist (B36b): titlen er ikke et navn; spouse_name og spouse_create afviser begge.
+-- spouse_create_uden_identitetsraekke_afvist: ag-c-ægtefællen har kun en aegteskabsdisposition, ingen identitetsrække (B25).
+-- hovedperson_fremmed_afvist: en offentlig hovedperson (ag-p), en hovedperson uden identitet (ag-q), en forkert hovedperson-nøgle.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM ag_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_res jsonb;
+BEGIN
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_name','titel-navn',jsonb_build_array(pg_temp.ag_name(s,'ag-b#1')),'SPOUSE_NAME_TITLE');
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','titel-create',jsonb_build_array(pg_temp.ag_create(s,'ag-b#1')),'SPOUSE_CREATE_NAME_TITLE');
+  PERFORM pg_temp.rygrad_tjek('titel_i_navn_afvist',NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation IN ('spouse_name','spouse_create'))
+    AND NOT EXISTS (SELECT 1 FROM private.interpretation_current WHERE source_persona_id=(s#>>'{records,ag-b#1,persona}')::uuid
+                     AND predicate='person.name'));
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','uden-identitetsraekke',jsonb_build_array(pg_temp.ag_create(s,'ag-c#1')),
+    'SPOUSE_CREATE_OPRETTELSESGATE');
+  PERFORM pg_temp.rygrad_tjek('spouse_create_uden_identitetsraekke_afvist',NOT EXISTS (
+    SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,ag-c#1,persona}')::uuid));
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','hovedperson-offentlig',jsonb_build_array(pg_temp.ag_create(s,'ag-p#1')),'IMPORT_PERSON_FREMMED');
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','hovedperson-uden-identitet',jsonb_build_array(pg_temp.ag_create(s,'ag-q#1')),
+    'SPOUSE_CREATE_HOVEDPERSON_MANGLER');
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','hovedperson-forkert-noegle',jsonb_build_array(
+    pg_temp.ag_create(s,'ag-g#1')||jsonb_build_object('principal_persona_key',s#>>'{records,ag-a,persona_key}')),'SPOUSE_CREATE_HOVEDPERSON_AFVIGER');
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','ikke-aegtefaelle',jsonb_build_array(jsonb_build_object('source_id',-990061,
+    'source_persona_id',s#>>'{records,ag-a,persona}','principal_persona_key',s#>>'{records,ag-a,persona_key}','doedsgrundlag','{"basis":"regel"}'::jsonb)),
+    'SPOUSE_CREATE_IKKE_AEGTEFAELLE',p_element=>'spouse-create:'||(s#>>'{records,ag-a,persona_key}'));
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','doedsgrundlag-afvist',jsonb_build_array(pg_temp.ag_create(s,'ag-s#1')),'SPOUSE_CREATE_DOEDSGRUNDLAG');
+  -- Minor 5: kort som dødsgrundlag (ægtefælle født 1850, over grænsen 1800); nøglen er ægtefællens persona_key (ikke record_key som i S5).
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','kort-mangler',jsonb_build_array(pg_temp.ag_create(s,'ag-s#1',
+    jsonb_build_object('basis','kort','noegle',s#>>'{records,ag-s#1,persona_key}','valg','afdoed'))),'SPOUSE_CREATE_KORT_MANGLER');
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','kort-foraeldet',jsonb_build_array(pg_temp.ag_create(s,'ag-w#1',
+    jsonb_build_object('basis','kort','noegle',s#>>'{records,ag-w#1,persona_key}','valg','afdoed'))),'SPOUSE_CREATE_KORT_FORAELDET');
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','kort-forkert-noegle',jsonb_build_array(pg_temp.ag_create(s,'ag-v#1',
+    jsonb_build_object('basis','kort','noegle',s#>>'{records,ag-v,key}','valg','afdoed'))),'SPOUSE_CREATE_PAYLOAD_UGYLDIG');
+  v_res:=pg_temp.ag_koer(v_imp,'spouse_create','kort-ok',jsonb_build_array(pg_temp.ag_create(s,'ag-v#1',
+    jsonb_build_object('basis','kort','noegle',s#>>'{records,ag-v#1,persona_key}','valg','afdoed'))));
+  PERFORM pg_temp.rygrad_tjek('spouse_create_kort_doedsgrundlag',v_res#>>'{kvitteringer,0,status}'='oprettet'
+    AND v_res#>>'{kvitteringer,0,doedsgrundlag,basis}'='kort'
+    AND EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,ag-v#1,persona}')::uuid
+                 AND decision_status='accepted'));
+  PERFORM pg_temp.rygrad_tjek('hovedperson_fremmed_afvist',NOT EXISTS (
+    SELECT 1 FROM private.source_persona_identity WHERE source_persona_id IN
+      ((s#>>'{records,ag-p#1,persona}')::uuid,(s#>>'{records,ag-q#1,persona}')::uuid,(s#>>'{records,ag-s#1,persona}')::uuid)));
+END $test$;
+
+-- aegtefaelle_oprettes_uden_ark (B36b): spouse_create opretter en staged, afdød, ikke privat person og binder ægtefællens persona;
+-- uden menneskeark (kun importens egne dispositioner), uden familie og uden fakta (S7a/S8 er separate).
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM ag_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_res jsonb; v_pk bigint;
+  v_pa bigint:=((SELECT v FROM ag_ctx WHERE navn='pers')->>'ag-a')::bigint;
+BEGIN
+  v_res:=pg_temp.ag_koer(v_imp,'spouse_create','a1-opret',jsonb_build_array(pg_temp.ag_create(s,'ag-a#1')));
+  v_pk:=(v_res#>>'{kvitteringer,0,person_id}')::bigint;
+  PERFORM pg_temp.rygrad_tjek('aegtefaelle_oprettes_uden_ark',v_res#>>'{kvitteringer,0,status}'='oprettet' AND v_pk IS NOT NULL
+    AND (SELECT staged AND NOT levende AND NOT privat FROM public.person WHERE id=v_pk)
+    AND (SELECT canonical_person_id FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,ag-a#1,persona}')::uuid
+          AND decision_status='accepted')=v_pk
+    AND NOT (v_res#>'{kvitteringer,0}') ? 'principal_person_id'   -- I4: en anden persons id står ikke i ægtefællens hændelse
+    AND v_pa IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM public.family_member WHERE person_id=v_pk)
+    AND NOT EXISTS (SELECT 1 FROM public.fact WHERE subjekt_type='person' AND subjekt_id=v_pk)
+    AND (SELECT count(*) FROM private.reimport_event WHERE operation='spouse_create' AND canonical_person_id=v_pk)=1
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import_disposition WHERE import_id=v_imp AND art='aegteskab'
+                     AND noegle IN (s#>>'{records,ag-a#1,noegle}',s#>>'{records,ag-a#2,noegle}')));
+  -- Samme batch, samme payload to gange: den lagrede kvittering (B36b replay).
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','a2-oprettet-igen',jsonb_build_array(pg_temp.ag_create(s,'ag-a#2')),p_gange=>2);
+  PERFORM pg_temp.rygrad_tjek('spouse_create_replay_samme_kvittering',
+    (SELECT count(*) FROM private.reimport_event WHERE operation='spouse_create' AND element_id LIKE 'spouse-create:rygrad:ag-a/%')=2
+    AND (SELECT count(DISTINCT canonical_person_id) FROM private.reimport_event WHERE operation='spouse_create'
+          AND element_id LIKE 'spouse-create:rygrad:ag-a/%')=2);
+  -- Ny batch, samme persona: identiteten står allerede (B36b); intet nyt skrives.
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','a1-igen-ny-batch',jsonb_build_array(pg_temp.ag_create(s,'ag-a#1')),
+    'SPOUSE_CREATE_IDENTITET_DRIFT');
+  -- Hændelsen er knyttet til personen (B36b), så personsletningen finder den (S41a).
+  PERFORM pg_temp.rygrad_tjek('purge_preview_finder_spouse_create',
+    EXISTS (SELECT 1 FROM private.person_purge_plan(v_pk) p WHERE p.sted='S41a' AND p.tabel='private.reimport_event' AND p.handling='slet'
+              AND (p.pk->>'id')::bigint IN (SELECT e.id FROM private.reimport_event e WHERE e.operation='spouse_create' AND e.canonical_person_id=v_pk)));
+END $test$;
+
+-- aegtefaelle_faar_navn_og_aar_til_s7a: spouse_name -> accepteret navneforslag; Task 6 accepterer årstallet; S7a (fact_create, nu også
+-- for ægtefælle-oprettelsespersonaer) skriver navn og fødsel helt til visning_navn og visning_foedt.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM ag_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_res jsonb; v_pk bigint; v_i private.interpretation_current;
+  v_birth private.interpretation_current; v_n bigint;
+BEGIN
+  v_pk:=(SELECT canonical_person_id FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,ag-a#1,persona}')::uuid);
+  v_res:=pg_temp.ag_koer(v_imp,'spouse_name','a1-navn',jsonb_build_array(pg_temp.ag_name(s,'ag-a#1')));
+  v_i:=pg_temp.ag_navn(s,'ag-a#1');
+  PERFORM pg_temp.rygrad_tjek('spouse_name_accepterer_navneforslag',v_res#>>'{kvitteringer,0,status}'='accepteret'
+    AND v_i.status='accepted' AND v_i.value=to_jsonb('Anna Alfa'::text) AND v_i.method='relationspersona-navn-v1'
+    AND v_i.derivation_kind='deterministic' AND v_i.version=2
+    AND (SELECT count(*) FROM private.interpretation_observation WHERE interpretation_id=v_i.id AND evidence_role='supporting')=1
+    AND (SELECT observation_id FROM private.interpretation_observation WHERE interpretation_id=v_i.id)=(pg_temp.ag_name(s,'ag-a#1')->>'observation_id')::uuid
+    AND (SELECT canonical_person_id FROM private.reimport_event WHERE operation='spouse_name' AND batch_id=(v_res->>'batch')::uuid)=v_pk);
+  -- Årstallet (relation_persona-oprindelse, Task 6) accepteres som en fortolkning, importen selv har skrevet.
+  v_birth:=pg_temp.fk_interp(s,'ag-a#1','person.birth');
+  PERFORM pg_temp.rygrad_tjek('foedselsforslag_er_importens_og_foreslaaet',v_birth.status='proposed' AND v_birth.value=to_jsonb('f. 1702'::text));
+  PERFORM pg_temp.fk_accept(v_imp,'ag-a1-aar',v_birth.id);
+  v_res:=pg_temp.fk_koer(v_imp,'ag-a1-s7a',jsonb_build_array(pg_temp.fk_payload(s,'ag-a#1','navn'),pg_temp.fk_payload(s,'ag-a#1','fødsel')));
+  PERFORM pg_temp.rygrad_tjek('aegtefaelle_faar_navn_og_aar_til_s7a',v_res#>>'{kvitteringer,0,status}'='skrevet'
+    AND v_res#>>'{kvitteringer,1,status}'='skrevet'
+    AND (SELECT visning_navn FROM public.person WHERE id=v_pk)='Anna Alfa'
+    AND (SELECT visning_foedt FROM public.person WHERE id=v_pk)='f. 1702');
+  -- Genkørsel (ny batch, samme import): navneforslaget genbruges, intet nyt skrives (B36c).
+  v_n:=(SELECT count(*) FROM private.interpretation WHERE source_persona_id=(s#>>'{records,ag-a#1,persona}')::uuid AND predicate='person.name');
+  v_res:=pg_temp.ag_koer(v_imp,'spouse_name','a1-navn-igen',jsonb_build_array(pg_temp.ag_name(s,'ag-a#1')));
+  PERFORM pg_temp.rygrad_tjek('spouse_name_genkoersel_genbruger',v_res#>>'{kvitteringer,0,status}'='genbrugt'
+    AND (SELECT count(*) FROM private.interpretation WHERE source_persona_id=(s#>>'{records,ag-a#1,persona}')::uuid AND predicate='person.name')=v_n);
+  -- Navnet tæller ikke som fakta for en ikke-oprettet ægtefælle: ag-a#2 har endnu intet accepteret navn og ingen person i fakta.
+  -- Minor 4: ægtefællen ag-m#2 har ingen person endnu; navnet kan skrives alligevel, og hændelsens canonical_person_id er NULL
+  -- (bevidst: rækkefølgen er spouse_create før spouse_name, men navn uden person er lovligt). Replay i samme batch: samme kvittering.
+  v_res:=pg_temp.ag_koer(v_imp,'spouse_name','m2-navn',jsonb_build_array(pg_temp.ag_name(s,'ag-m#2')),p_gange=>2);
+  PERFORM pg_temp.rygrad_tjek('spouse_name_kraever_ikke_person',v_res#>>'{kvitteringer,0,status}'='accepteret'
+    AND (SELECT count(*) FROM private.reimport_event WHERE batch_id=(v_res->>'batch')::uuid AND operation='spouse_name')=1
+    AND (SELECT canonical_person_id FROM private.reimport_event WHERE batch_id=(v_res->>'batch')::uuid AND operation='spouse_name') IS NULL);
+  -- spouse_name_replay_samme_batch + purge-preview: hændelsen for ag-a#1 (med person) findes af personsletningen (S41a).
+  PERFORM pg_temp.rygrad_tjek('purge_preview_finder_spouse_name',
+    EXISTS (SELECT 1 FROM private.person_purge_plan(v_pk) p WHERE p.sted='S41a' AND p.tabel='private.reimport_event' AND p.handling='slet'
+              AND (p.pk->>'id')::bigint IN (SELECT e.id FROM private.reimport_event e WHERE e.operation='spouse_name' AND e.canonical_person_id=v_pk)));
+  -- Minor 2: et NN-ægteskab (disposition nn) har ikke noget navn at acceptere; serveren afviser et pladsholdernavn.
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_name','nn-navn',jsonb_build_array(pg_temp.ag_name(s,'ag-c#1')),'SPOUSE_NAME_DISPOSITION');
+  -- Minor 3: en genkørsel genbruger kun et navn, der er accepteret under samme regel OG samme pakke; en anden pakke afvises.
+  UPDATE private.creation_import_godkendelse SET s3_pakke_sha256=repeat('9',64) WHERE import_id=v_imp;
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_name','a1-navn-anden-pakke',jsonb_build_array(pg_temp.ag_name(s,'ag-a#1')),'SPOUSE_NAME_ANDEN_AFGOERELSE');
+  UPDATE private.creation_import_godkendelse SET s3_pakke_sha256=s->>'pakke' WHERE import_id=v_imp;
+END $test$;
+
+-- Dækningsgaten (B13, B36d): én række pr. hovedpost og pr. record med ægteskabsklausuler; hul = antal - dækket.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM ag_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_d jsonb; v_i integer:=0; v_f jsonb; v_fejl text:='';
+  v_pers jsonb:=(SELECT v FROM ag_ctx WHERE navn='pers'); v_fam bigint; v_pk bigint; v_res jsonb;
+BEGIN
+  -- ag-a: begge ægtefæller har persona + identitet (a#1 oprettet, a#2 oprettet) -> grøn for ægteskaberne.
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','dk-a2',jsonb_build_array(pg_temp.ag_create(s,'ag-a#2')),'SPOUSE_CREATE_IDENTITET_DRIFT');
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-a,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('daekning_to_aegteskaber_begge_oprettet',(v_d->>'antal')::integer=2 AND (v_d->>'daekket')::integer=2 AND (v_d->>'hul')::integer=0);
+  -- nn_faar_disposition: ag-c's klausul dækkes af aegteskabsdispositionen nn; forslaget forbliver proposed.
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-c,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('nn_faar_disposition',(v_d->>'antal')::integer=1 AND (v_d->>'daekket')::integer=1 AND (v_d->>'hul')::integer=0
+    AND (SELECT status FROM private.interpretation_current WHERE interpretation_key=(s#>>'{records,ag-c#1,interpretation_key}')::uuid)='proposed'
+    AND (SELECT vaerdi->>'grund' FROM private.creation_import_disposition WHERE import_id=v_imp AND art='aegteskab'
+          AND noegle=s#>>'{records,ag-c#1,noegle}')='nn');
+  -- hovedpost_ikke_oprettet_daekker_aegteskaber: ag-d har ingen person; hovedpostdispositionen dækker hovedposten og ægteskabet.
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-d,key}','hovedpost');
+  PERFORM pg_temp.rygrad_tjek('hovedpost_ikke_oprettet_daekker_hovedposten',(v_d->>'antal')::integer=1 AND (v_d->>'daekket')::integer=1 AND (v_d->>'hul')::integer=0);
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-d,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('hovedpost_ikke_oprettet_daekker_aegteskaber',(v_d->>'antal')::integer=1 AND (v_d->>'daekket')::integer=1 AND (v_d->>'hul')::integer=0);
+  -- En hovedpost uden person og uden disposition er et hul (ag-q's hovedperson har aldrig fået en person).
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-q,key}','hovedpost');
+  PERFORM pg_temp.rygrad_tjek('hovedpost_uden_person_er_hul',(v_d->>'antal')::integer=1 AND (v_d->>'daekket')::integer=0 AND (v_d->>'hul')::integer=1);
+  -- daekning_fanger_aegteskab_s3_overså: hver form i den delte fixture som klausul uden S3-forslag er et hul (også g.1°m.);
+  -- former, der ikke er en ægteskabsklausul (m. …, Søn: …), giver ingen ægteskabsrække.
+  FOR v_f IN SELECT value FROM ag_former,jsonb_array_elements(j) LOOP
+    v_i:=v_i+1;
+    CONTINUE WHEN btrim(v_f->>'raw')='';
+    v_d:=pg_temp.ag_daekning(v_imp,(SELECT key FROM (SELECT s#>>ARRAY['records','ag-f'||v_i,'key'] AS key) q),'aegteskab');
+    IF (v_f->>'antal')::integer>0 THEN
+      IF v_d IS NULL OR (v_d->>'antal')::integer<>(v_f->>'antal')::integer OR (v_d->>'daekket')::integer<>0
+         OR (v_d->>'hul')::integer<>(v_f->>'antal')::integer THEN
+        v_fejl:=v_fejl||' | '||(v_f->>'raw');
+      END IF;
+    ELSIF v_d IS NOT NULL THEN
+      v_fejl:=v_fejl||' | (ikke ægteskab) '||(v_f->>'raw');
+    END IF;
+  END LOOP;
+  PERFORM pg_temp.rygrad_tjek('daekning_fanger_aegteskab_s3_oversaa',v_fejl='');
+  -- B13, positiv kontrol: to ægteskaber på én post, kun det første dækket (ægtefællen oprettet) -> 2/1/1.
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','dk-m1',jsonb_build_array(pg_temp.ag_create(s,'ag-m#1')));
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-m,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('daekning_to_aegteskaber_et_dækket',(v_d->>'antal')::integer=2 AND (v_d->>'daekket')::integer=1 AND (v_d->>'hul')::integer=1);
+  -- B36f: ét ægteskab midt i klausulen efter »– « (ag-o): klausulen starter ikke med markøren, men tælles alligevel.
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-o,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('daekning_markoer_midt_i_klausulen_er_hul',(v_d->>'antal')::integer=1 AND (v_d->>'daekket')::integer=0
+    AND (v_d->>'hul')::integer=1);
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','dk-o1',jsonb_build_array(pg_temp.ag_create(s,'ag-o#1')));
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-o,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('daekning_markoer_midt_i_klausulen_daekkes',(v_d->>'antal')::integer=1 AND (v_d->>'daekket')::integer=1
+    AND (v_d->>'hul')::integer=0);
+  -- B36f: én klausul med to ægteskaber (ag-n) og kun ét forslag, der er dækket: antal 2, dækket 1, hul 1.
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','dk-n1',jsonb_build_array(pg_temp.ag_create(s,'ag-n#1')));
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-n,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('daekning_en_klausul_to_aegteskaber_et_forslag',(v_d->>'antal')::integer=2
+    AND (v_d->>'daekket')::integer=1 AND (v_d->>'hul')::integer=1);
+  -- B36f: klausulgrænserne er segmenterens (profilen daa-2018-20-r2-v1 giver ÉN klausul for ag-r): to markører, ét dækket forslag.
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','dk-r1',jsonb_build_array(pg_temp.ag_create(s,'ag-r#1')));
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-r,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('daekning_segmenterens_klausul_med_to_aegteskaber',(v_d->>'antal')::integer=2
+    AND (v_d->>'daekket')::integer=1 AND (v_d->>'hul')::integer=1);
+  -- B36h: et familievalg dækker kun, når ægtefællen findes; ag-h's ægtefælle er aldrig oprettet -> hul.
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-h,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('familievalg_uden_oprettet_aegtefaelle_er_hul',(v_d->>'antal')::integer=1 AND (v_d->>'daekket')::integer=0
+    AND (v_d->>'hul')::integer=1
+    AND EXISTS (SELECT 1 FROM private.creation_import_disposition WHERE import_id=v_imp AND art='aegteskab'
+                 AND noegle=s#>>'{records,ag-h#1,noegle}' AND vaerdi->>'valg'='familie'));
+  -- B36g: klausuldisposition lukker en markør uden forslag (ag-i); daekker over antallet tæller ikke (ag-j).
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-i,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('klausuldisposition_lukker_overset_aegteskab',(v_d->>'antal')::integer=1 AND (v_d->>'daekket')::integer=1
+    AND (v_d->>'hul')::integer=0);
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-j,key}','aegteskab');
+  -- B36j: daekker 3 over antallet afkortes til loftet (frie markører = 1) i stedet for at tælle fuldt.
+  PERFORM pg_temp.rygrad_tjek('klausuldisposition_daekker_over_loftet_afkortes',(v_d->>'antal')::integer=1 AND (v_d->>'daekket')::integer=1
+    AND (v_d->>'hul')::integer=0);
+  -- B36j: ag-mk (to markører, to ikke-afviste forslag, det første dækket) + klausuldisposition daekker 1: loftet er 0 -> hul 1.
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','dk-mk1',jsonb_build_array(pg_temp.ag_create(s,'ag-mk#1')));
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-mk,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('klausuldisposition_lukker_ikke_brugbart_forslag',(v_d->>'antal')::integer=2
+    AND (v_d->>'daekket')::integer=1 AND (v_d->>'hul')::integer=1);
+  -- B36j: afvises det andet forslag, er markøren fri, og samme disposition lukker den: hul 0.
+  PERFORM public.red_decide_interpretation((s#>>'{records,ag-mk#2,interpretation_id}')::uuid,1,'rejected','{"basis":"afvist i test"}');
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-mk,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('klausuldisposition_lukker_efter_afvist_forslag',(v_d->>'antal')::integer=2
+    AND (v_d->>'daekket')::integer=2 AND (v_d->>'hul')::integer=0);
+  -- B36j: dispositionen på forekomst A lukker ikke markøren i forekomst B (ag-oc: daekker 5, ét frit ægteskab pr. forekomst).
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-oc,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('klausuldisposition_lukker_kun_egen_forekomst',(v_d->>'antal')::integer=2
+    AND (v_d->>'daekket')::integer=1 AND (v_d->>'hul')::integer=1);
+  -- B36g: en prod-hovedpost (hovedpostdisposition prod_person) dækker sin hovedpost, men IKKE sine ægteskaber.
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-u,key}','hovedpost');
+  PERFORM pg_temp.rygrad_tjek('prod_person_daekker_hovedposten',(v_d->>'daekket')::integer=1);
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-u,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('prod_person_daekker_ikke_aegteskaberne',(v_d->>'antal')::integer=1 AND (v_d->>'daekket')::integer=0
+    AND (v_d->>'hul')::integer=1);
+  -- Minor 8: en post uden accepteret ankring forsvinder ikke fra gaten, men står som hul på hovedposten.
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-ua,key}','hovedpost');
+  PERFORM pg_temp.rygrad_tjek('post_uden_ankring_er_hul_paa_hovedposten',v_d IS NOT NULL AND (v_d->>'antal')::integer=1
+    AND (v_d->>'daekket')::integer=0 AND (v_d->>'hul')::integer=1);
+  -- led_b_finder_hovedpost: ag-l's ægtefælle bindes til en anden posts person (egen hovedpost) -> dækket uden spouse_create;
+  -- en senere spouse_create afvises (identiteten står).
+  -- Minor 5: bindingen sker med Task 8's identity_rule (klynge: ægtefællen er medlem af ag-lk's klynge), ikke med et menneskeark.
+  v_pk:=(v_pers->>'ag-lk')::bigint;
+  v_res:=pg_temp.idf_koer(v_imp,'led-b-regel',jsonb_build_array(jsonb_build_object('source_id',-990061,
+    'source_persona_id',s#>>'{records,ag-l#1,persona}','identitet_version',0,'grundlag','klynge','klynge',pg_temp.rygrad_sha('klynge-1'),
+    'rule','import-klynge-v1')));
+  PERFORM pg_temp.rygrad_tjek('led_b_bundet_af_identity_rule',v_res#>>'{kvitteringer,0,status}'='bundet'
+    AND (SELECT canonical_person_id FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,ag-l#1,persona}')::uuid)=v_pk);
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-l,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('led_b_finder_hovedpost',(v_d->>'antal')::integer=1 AND (v_d->>'daekket')::integer=1 AND (v_d->>'hul')::integer=0);
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','led-b-opret',jsonb_build_array(pg_temp.ag_create(s,'ag-l#1')),'SPOUSE_CREATE_IDENTITET_DRIFT');
+  -- koepost_daekker (Task 4): en udskudt partner (art partner) for vielsen er et gyldigt, særskilt udfald.
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-k,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('koepost_foer_er_hul',(v_d->>'daekket')::integer=0 AND (v_d->>'hul')::integer=1);
+  INSERT INTO public.family(type) VALUES ('vielse') RETURNING id INTO v_fam;
+  INSERT INTO private.creation_import_udskudt(import_id,batch_id,element_id,family_id,person_id,ordinal,person_sha256,interpretation_id,interpretation_version)
+    VALUES (v_imp,gen_random_uuid(),'ag-koe',v_fam,-990062,1,repeat('a',64),(s#>>'{records,ag-k#1,interpretation_id}')::uuid,1);
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-k,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('koepost_daekker',(v_d->>'antal')::integer=1 AND (v_d->>'daekket')::integer=1 AND (v_d->>'hul')::integer=0);
+  -- daekning_groen: ag-g er grøn, når ægtefællen er oprettet (hovedpost og ægteskab begge 1/1/0).
+  v_d:=pg_temp.ag_daekning(v_imp,s#>>'{records,ag-g,key}','aegteskab');
+  PERFORM pg_temp.rygrad_tjek('daekning_groen_foer',(v_d->>'hul')::integer=1);
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','dk-g1',jsonb_build_array(pg_temp.ag_create(s,'ag-g#1')));
+  PERFORM pg_temp.rygrad_tjek('daekning_groen',
+    (SELECT count(*) FROM private.import_daekning(v_imp) d WHERE d.record_key=s#>>'{records,ag-g,key}')=2
+    AND NOT EXISTS (SELECT 1 FROM private.import_daekning(v_imp) d WHERE d.record_key=s#>>'{records,ag-g,key}' AND (d.hul<>0 OR d.daekket<>d.antal)));
+  -- Wrapperen: kun redaktøren (authenticated) og kun for importens egen import; rækkerne er de samme.
+  PERFORM pg_temp.rygrad_tjek('red_import_daekning_samme_raekker',
+    (SELECT count(*) FROM public.red_import_daekning(v_imp))=(SELECT count(*) FROM private.import_daekning(v_imp)));
+  -- Minor 5: en bruger uden redaktørrolle afvises; en ukendt import afvises.
+  PERFORM set_config('request.jwt.claim.sub',gen_random_uuid()::text,true);
+  BEGIN
+    PERFORM public.red_import_daekning(v_imp);
+    RAISE EXCEPTION 'TEST_FAILED: red_import_daekning_afviser_ikke_redaktoer';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE 'TEST_FAILED%' THEN RAISE; END IF;
+    PERFORM pg_temp.rygrad_tjek('red_import_daekning_afviser_ikke_redaktoer',SQLERRM='REIMPORT_WRITER_ROLE_FORBIDDEN');
+  END;
+  PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca03',true);
+  BEGIN
+    PERFORM public.red_import_daekning(gen_random_uuid());
+    RAISE EXCEPTION 'TEST_FAILED: red_import_daekning_ukendt_import';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE 'TEST_FAILED%' THEN RAISE; END IF;
+    PERFORM pg_temp.rygrad_tjek('red_import_daekning_ukendt_import',SQLERRM='IMPORT_DAEKNING_IMPORT_UKENDT');
+  END;
+END $test$;
+ROLLBACK;
+
+-- disposition_form_afvist (B36a): godkendelsen validerer formerne pr. art; hovedpost og aegteskab har lukkede former; én række pr. vielse
+-- (disposition_udelukker_familie): familie og disposition for samme vielse samtidig afvises.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/aegtefaelle-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pl jsonb; v_a text; v_n integer:=0; v_v jsonb; v_res jsonb;
+BEGIN
+  s:=pg_temp.pf_scenarie(2,0,false,pg_temp.ag_extra('[]')); v_imp:=(s->>'import')::uuid;
+  v_pl:=s->'payload'; v_a:=s#>>'{records,ag-a#1,noegle}';
+  FOREACH v_res IN ARRAY ARRAY['{"grund":"andet"}'::jsonb,'{}','{"grund":"ikke_oprettet","ekstra":1}','{"valg":"disposition","grund":"nn"}',
+                               '{"grund":"nn"}','{"grund":["ikke_oprettet"]}'] LOOP
+    PERFORM pg_temp.rygrad_godkend(v_imp,'form-hovedpost-'||v_n,jsonb_set(v_pl,'{dispositioner}',(v_pl->'dispositioner')||
+      jsonb_build_array(jsonb_build_object('art','hovedpost','noegle',s#>>'{records,ag-a,key}','vaerdi',v_res))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
+    v_n:=v_n+1;
+  END LOOP;
+  FOREACH v_res IN ARRAY ARRAY['{"valg":"disposition"}'::jsonb,'{"valg":"disposition","grund":"andet"}','{"valg":"disposition","grund":"nn","x":1}',
+                               '{"valg":"familie","grund":"nn"}','{"grund":"nn"}','{"valg":"gaet"}','{"valg":"uden_familie"}','{}'] LOOP
+    PERFORM pg_temp.rygrad_godkend(v_imp,'form-aegteskab-'||v_n,jsonb_set(v_pl,'{dispositioner}',(v_pl->'dispositioner')||
+      jsonb_build_array(jsonb_build_object('art','aegteskab','noegle',v_a,'vaerdi',v_res))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
+    v_n:=v_n+1;
+  END LOOP;
+  -- B36g: den lukkede klausulform; nøglen klausul:<occurrence_key> hører præcis til valg klausul.
+  FOREACH v_res IN ARRAY ARRAY['{"valg":"klausul","grund":"andet","daekker":1}'::jsonb,'{"valg":"klausul","grund":"ikke_aegteskab"}',
+                               '{"valg":"klausul","grund":"ikke_aegteskab","daekker":0}','{"valg":"klausul","grund":"ikke_aegteskab","daekker":"1"}',
+                               '{"valg":"klausul","grund":"ikke_aegteskab","daekker":1,"x":1}','{"valg":"disposition","grund":"nn"}',
+                               '{"valg":"familie"}'] LOOP
+    PERFORM pg_temp.rygrad_godkend(v_imp,'form-klausul-'||v_n,jsonb_set(v_pl,'{dispositioner}',(v_pl->'dispositioner')||
+      jsonb_build_array(jsonb_build_object('art','aegteskab','noegle','klausul:occ-x','vaerdi',v_res))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
+    v_n:=v_n+1;
+  END LOOP;
+  PERFORM pg_temp.rygrad_godkend(v_imp,'form-klausul-paa-vielsesnoegle',jsonb_set(v_pl,'{dispositioner}',(v_pl->'dispositioner')||
+    jsonb_build_array(jsonb_build_object('art','aegteskab','noegle',v_a,'vaerdi','{"valg":"klausul","grund":"ikke_aegteskab","daekker":1}'::jsonb))),
+    'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
+  -- disposition_udelukker_familie: samme vielsesnøgle to gange (familie + disposition) er to rækker for én nøgle.
+  PERFORM pg_temp.rygrad_godkend(v_imp,'udelukker-familie',jsonb_set(v_pl,'{dispositioner}',(v_pl->'dispositioner')||jsonb_build_array(
+    jsonb_build_object('art','aegteskab','noegle',v_a,'vaerdi','{"valg":"familie"}'::jsonb),
+    jsonb_build_object('art','aegteskab','noegle',v_a,'vaerdi','{"valg":"disposition","grund":"nn"}'::jsonb))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
+  -- De gyldige former tages imod: hovedpost ikke_oprettet/prod_person; aegteskab familie og disposition med hver grund.
+  v_res:=pg_temp.rygrad_godkend(v_imp,'gyldige-former',jsonb_set(v_pl,'{dispositioner}',(v_pl->'dispositioner')||jsonb_build_array(
+    jsonb_build_object('art','hovedpost','noegle',s#>>'{records,ag-a,key}','vaerdi','{"grund":"ikke_oprettet"}'::jsonb),
+    jsonb_build_object('art','hovedpost','noegle',s#>>'{records,ag-b,key}','vaerdi','{"grund":"prod_person"}'::jsonb),
+    jsonb_build_object('art','aegteskab','noegle',s#>>'{records,ag-a#1,noegle}','vaerdi','{"valg":"familie"}'::jsonb),
+    jsonb_build_object('art','aegteskab','noegle',s#>>'{records,ag-a#2,noegle}','vaerdi','{"valg":"disposition","grund":"uden_navn"}'::jsonb),
+    jsonb_build_object('art','aegteskab','noegle',s#>>'{records,ag-b#1,noegle}','vaerdi','{"valg":"disposition","grund":"hovedpost_ikke_oprettet"}'::jsonb),
+    jsonb_build_object('art','aegteskab','noegle','klausul:occ-gyldig','vaerdi','{"valg":"klausul","grund":"ikke_aegteskab","daekker":2}'::jsonb))));
+  PERFORM pg_temp.rygrad_tjek('disposition_form_afvist',v_res->>'status'='oprettet'
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp AND art='aegteskab' AND noegle='klausul:occ-gyldig'
+           AND vaerdi->>'valg'='klausul')=1
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp AND art='hovedpost')=4
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp AND art='aegteskab' AND noegle=s#>>'{records,ag-a#2,noegle}'
+           AND vaerdi->>'grund'='uden_navn')=1);
+END $test$;
+ROLLBACK;
+
+-- genkoersel_skelet_replay (B19): en savepoint-rollback. Personen er klasse slettes, identiteten og hændelsen likeså; navneforslaget er
+-- skelet (blive ved); dispositionerne og godkendelsen er skelet. Rollbacken fjerner spouse_create og spouse_name; en ny kørsel skriver det samme.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/aegtefaelle-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_res jsonb; v_disp bigint; v_sp uuid; v_pk bigint;
+BEGIN
+  s:=pg_temp.pf_scenarie(3,0,true,pg_temp.ag_extra('[]')); v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.fk_personer(s,'ag3-s5',ARRAY['ag-a']);
+  v_sp:=(s#>>'{records,ag-a#1,persona}')::uuid;
+  SELECT count(*) INTO v_disp FROM private.creation_import_disposition WHERE import_id=v_imp;
+  -- Minor 5 (B19): kun »slettes«-rækkerne (personen, identiteten og hændelsen) forsvinder ved en genkørsel; navneforslaget og
+  -- dispositionerne er skelet og består. Navnet skrives først (det er lovligt uden person), derefter spouse_create i en savepoint,
+  -- der rulles tilbage (som de øvrige gruppers B19-test); herefter genbruges navnet og spouse_create køres igen.
+  v_res:=pg_temp.ag_koer(v_imp,'spouse_name','skelet-n1',jsonb_build_array(pg_temp.ag_name(s,'ag-a#1')));
+  BEGIN
+    PERFORM pg_temp.ag_koer(v_imp,'spouse_create','skelet-c1',jsonb_build_array(pg_temp.ag_create(s,'ag-a#1')));
+    IF NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=v_sp AND decision_status='accepted') THEN
+      RAISE EXCEPTION 'TEST_FAILED: genkoersel_skelet_replay (første kørsel skrev ikke)';
+    END IF;
+    RAISE EXCEPTION 'AG_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'AG_ROLLBACK' THEN RAISE; END IF;
+  END;
+  PERFORM pg_temp.rygrad_tjek('genkoersel_skelet_replay_slettes_vaek',
+    NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=v_sp)
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='spouse_create')
+    AND (pg_temp.ag_navn(s,'ag-a#1')).status='accepted'
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp)=v_disp);
+  v_res:=pg_temp.ag_koer(v_imp,'spouse_create','skelet-c2',jsonb_build_array(pg_temp.ag_create(s,'ag-a#1')));
+  v_pk:=(v_res#>>'{kvitteringer,0,person_id}')::bigint;
+  v_res:=pg_temp.ag_koer(v_imp,'spouse_name','skelet-n2',jsonb_build_array(pg_temp.ag_name(s,'ag-a#1')));
+  PERFORM pg_temp.rygrad_tjek('genkoersel_skelet_replay',v_res#>>'{finalize,status}'='finalized'
+    AND v_res#>>'{kvitteringer,0,status}'='genbrugt' AND (pg_temp.ag_navn(s,'ag-a#1')).status='accepted'
+    AND (SELECT count(*) FROM private.reimport_event WHERE operation='spouse_create' AND canonical_person_id=v_pk)=1);
+END $test$;
+ROLLBACK;
+
+-- Drift (B36b/B36c): en hændelse, hvis payload er ændret efter skrivningen, giver DRIFT ved gentagelse i samme batch.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/aegtefaelle-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_c jsonb; v_n jsonb; v_el text; v_auth uuid; v_batch uuid; v_m text:=pg_temp.rygrad_sha('ag-drift-m');
+  v_pv text:=pg_temp.rygrad_sha('ag-drift-p'); v_klasse text; v_p jsonb;
+BEGIN
+  s:=pg_temp.pf_scenarie(4,0,true,pg_temp.ag_extra('[]')); v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.fk_personer(s,'ag4-s5',ARRAY['ag-a']);
+  FOREACH v_klasse IN ARRAY ARRAY['spouse_create','spouse_name'] LOOP
+    v_p:=CASE v_klasse WHEN 'spouse_create' THEN pg_temp.ag_create(s,'ag-a#1') ELSE pg_temp.ag_name(s,'ag-a#1') END;
+    v_el:=pg_temp.ag_element(v_klasse,v_p);
+    BEGIN
+      v_auth:=pg_temp.rygrad_autoriser(pg_temp.rygrad_sha('m'||v_klasse),pg_temp.rygrad_sha('p'||v_klasse),jsonb_build_object('person_creates',0,'source_evidence',0,v_klasse,1),
+        jsonb_build_object(v_el,v_p));
+      v_batch:=public.red_begin_import_batch(v_imp,v_auth,pg_temp.rygrad_sha('m'||v_klasse),pg_temp.rygrad_sha('p'||v_klasse));
+      PERFORM set_config('app.creation_import_element',v_klasse||':'||pg_temp.rygrad_sha('ag-drift'||v_klasse),true);
+      IF v_klasse='spouse_create' THEN PERFORM public.red_apply_reimport_spouse_create(v_batch,v_el,v_p);
+      ELSE PERFORM public.red_apply_reimport_spouse_name(v_batch,v_el,v_p); END IF;
+      SET LOCAL session_replication_role=replica;   -- kun i den tilbagerullede undertransaktion: omgår append-only-vagten
+      UPDATE private.reimport_event SET payload=payload||'{"drift":true}' WHERE batch_id=v_batch AND element_id=v_el;
+      SET LOCAL session_replication_role=origin;
+      BEGIN
+        IF v_klasse='spouse_create' THEN PERFORM public.red_apply_reimport_spouse_create(v_batch,v_el,v_p);
+        ELSE PERFORM public.red_apply_reimport_spouse_name(v_batch,v_el,v_p); END IF;
+        RAISE EXCEPTION 'TEST_FAILED: drift_fejl blev ikke afvist';
+      EXCEPTION WHEN raise_exception THEN
+        IF SQLERRM<>upper(v_klasse)||'_DRIFT' THEN RAISE; END IF;
+        RAISE NOTICE 'OK drift_fejl_%',v_klasse;
+      END;
+      RAISE EXCEPTION 'AG_ROLLBACK';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM<>'AG_ROLLBACK' THEN RAISE; END IF;
+    END;
+  END LOOP;
+  -- godkendelse_mangler / uden for en importbatch afvises (ingen fangst, ingen skrivning).
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','uden-import',jsonb_build_array(pg_temp.ag_create(s,'ag-a#1')),'SPOUSE_CREATE_IMPORT_KRAEVET',p_uden_import=>true);
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_name','uden-import-n',jsonb_build_array(pg_temp.ag_name(s,'ag-a#1')),'SPOUSE_NAME_IMPORT_KRAEVET',p_uden_import=>true);
+  PERFORM pg_temp.rygrad_tjek('aegtefaelle_uden_import_afvist',NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation IN ('spouse_create','spouse_name')));
+END $test$;
+ROLLBACK;
+
+-- godkendelse_mangler: uden godkendelse for kørslen kan writerne ikke bruges.
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/aegtefaelle-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE s jsonb;
+BEGIN
+  s:=pg_temp.pf_scenarie(5,0,false,pg_temp.ag_extra('[]'));
+  PERFORM pg_temp.ag_koer((s->>'import')::uuid,'spouse_create','uden-godkendelse-c',jsonb_build_array(pg_temp.ag_create(s,'ag-a#1')),'SPOUSE_CREATE_GODKENDELSE_MANGLER');
+  PERFORM pg_temp.ag_koer((s->>'import')::uuid,'spouse_name','uden-godkendelse-n',jsonb_build_array(pg_temp.ag_name(s,'ag-a#1')),'SPOUSE_NAME_GODKENDELSE_MANGLER');
+END $test$;
+ROLLBACK;
+
+-- aegtefaelle_kraever_read_committed: som de øvrige importwritere.
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/person-fixture.sql
+\ir import-kontrol/fakta-fixture.sql
+\ir import-kontrol/aegtefaelle-fixture.sql
+CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED: %',p_navn; END IF;
+  RAISE NOTICE 'OK %',p_navn;
+END $$;
+DO $test$
+DECLARE v_imp uuid:=pg_temp.rygrad_import('aeg-rr'); v_u uuid:=gen_random_uuid();
+BEGIN
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','rr-c',jsonb_build_array(jsonb_build_object('source_id',-990061,'source_persona_id',v_u,
+    'principal_persona_key','x','doedsgrundlag','{"basis":"regel"}'::jsonb)),'SPOUSE_CREATE_ISOLATION',p_element=>'spouse-create:x');
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_name','rr-n',jsonb_build_array(jsonb_build_object('persona_key','x','observation_id',v_u,'name_from',0,'name_to',1)),
+    'SPOUSE_NAME_ISOLATION',p_element=>'spouse-name:x');
+END $test$;
+ROLLBACK;
+\echo OK aegtefaelle
 \endif
