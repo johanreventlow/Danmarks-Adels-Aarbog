@@ -12,9 +12,9 @@ describe('skyggeLag', () => {
   });
 
   it('vises først, hvor klyngerne er opløst (PE 17/12)', () => {
-    expect(KLYNGE_MAX_ZOOM).toBe(11);
+    expect(KLYNGE_MAX_ZOOM).toBe(12);
     expect(KLYNGE_RADIUS_PX).toBe(30);
-    expect(SKYGGE_MIN_ZOOM).toBe(12);
+    expect(SKYGGE_MIN_ZOOM).toBe(13);
     expect(lag.minzoom).toBe(KLYNGE_MAX_ZOOM + 1);
     expect(lag).not.toHaveProperty('maxzoom');
   });
