@@ -109,8 +109,12 @@ export function FlytDialog({
       }, {
         maalId: til.id, maalNavn: tilNavn, visMaal: true,
         efterLaes: async (resultat) => {
-          const { slettetRelativt } = laesFlytSvar(resultat);
-          vaelgSted(slettetRelativt.length > 0 ? til.id : fraSted.id);
+          // Et svar uden for kontrakten må ikke springe målvalget over: målet findes altid, kilden kan være slettet.
+          let slettetRelativt: string[] | null = null;
+          try {
+            slettetRelativt = laesFlytSvar(resultat).slettetRelativt;
+          } catch { /* ukendt svar */ }
+          vaelgSted(slettetRelativt !== null && slettetRelativt.length === 0 ? fraSted.id : til.id);
           const detaljer = await hentFaktaDetaljer(afsendteIds);
           return kvitteringslinjer(afsendteIds, detaljer, afsendtForventning);
         },

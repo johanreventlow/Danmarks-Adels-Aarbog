@@ -67,7 +67,7 @@ export function RetNavnDialog({ sted, register, typer, korSted, dryRunTekst, onF
       <div id={`${feltId}-offentlig`} style={{ fontSize: 13, marginTop: 4 }}>Stedets navn er offentligt.</div>
       <label htmlFor={`${feltId}-type`} style={dialogLabel}>Type</label>
       <select id={`${feltId}-type`} value={type ?? ''} onChange={(e) => rediger(() => setType(e.target.value || null))} style={dialogFelt}>
-        <option value="">Ikke angivet</option>
+        {nuvaerendeType === null ? <option value="">Ikke angivet</option> : null}
         {visNuvaerendeType ? (
           <option value={nuvaerendeType}>{typer.find(({ code }) => code === nuvaerendeType)?.label ?? nuvaerendeType}</option>
         ) : null}

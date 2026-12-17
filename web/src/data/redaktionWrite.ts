@@ -1180,8 +1180,10 @@ export function oversaetFejl(message: string): string {
   const { kode, besked } = strukturFejl(message);
   if (kode?.startsWith('PLACE_') && kode !== 'PLACE_I_BRUG') {
     const forklaring = besked.trim();
-    return STED_FEJL[kode] ?? (forklaring.charAt(0).toUpperCase() + forklaring.slice(1)
-      + (forklaring && !/[.!?…)]$/.test(forklaring) ? '.' : ''));
+    if (STED_FEJL[kode]) return STED_FEJL[kode];
+    // En ukendt kode uden forklaring må aldrig give tom tekst.
+    if (!forklaring) return 'Handlingen på stedet kunne ikke gennemføres.';
+    return forklaring.charAt(0).toUpperCase() + forklaring.slice(1) + (/[.!?…)]$/.test(forklaring) ? '' : '.');
   }
   switch (narrativeRecordErrorState(message)) {
     case 'stale_state': return 'Narrativet er ændret siden indlæsning. Genindlæs før du fortsætter.';

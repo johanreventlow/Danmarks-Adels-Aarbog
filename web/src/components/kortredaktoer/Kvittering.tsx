@@ -51,7 +51,7 @@ export function Kvittering({ maalId, maalNavn, visMaal, linjer, fortrydPost, for
         {!fortrydPost ? <span>{fortrudt ? 'Fortrudt.' : `Fortryd i ›${maalNavn}‹s Historik`}</span> : konfliktId === fortrydPost.id ? (
           <>
             <button type="button" disabled={travl || venter} style={knap} onClick={() => void fortryd(true)}>Fortryd alligevel</button>
-            <button type="button" style={knap} onClick={() => setKonfliktId(null)}>Annullér</button>
+            <button type="button" disabled={travl || venter} style={knap} onClick={() => setKonfliktId(null)}>Annullér</button>
           </>
         ) : (
           <button type="button" disabled={travl || venter} style={knap} onClick={() => void fortryd(false)}>Fortryd</button>
