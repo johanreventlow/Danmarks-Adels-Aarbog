@@ -75,7 +75,7 @@ SELECT 'A_OK runde 2 effekt: status=' || (SELECT status FROM private.creation_im
   || ' staged_alle=' || (SELECT bool_and(staged) FROM public.person WHERE id IN (SELECT (value)::bigint FROM t2s_ctx, jsonb_each_text(s->'personer'))) AS effekt2;
 
 -- ===== Runde 3: aktivering igen (B46), mens en narrativ-writer på importens record kører alene mod den =====
--- (Redaktør-mod-redaktør på samme person deadlocker i dag uafhængigt af importen, jf. CLAUDE.md R37B-6; derfor kører narrativ-writeren i sin egen runde.)
+-- (En narrativ-writer og red_samme_som/red_set_privat på SAMME person deadlocker i dag uafhængigt af importen: red_samme_som låser personen (lock_identity_people, schema.sql ca. 10895) før change_set (begin_change_set, ca. 10917), mens narrativ-writeren tager change_set ACCESS EXCLUSIVE (ca. 19281) før personen (ca. 19284). Det er en eksisterende redaktør-mod-redaktør-cyklus, ikke R37B-6; derfor kører narrativ-writeren i sin egen runde.)
 BEGIN;
 SELECT set_config('request.jwt.claim.sub',(SELECT id::text FROM public.profiles WHERE rolle='redaktion' ORDER BY id LIMIT 1),true);
 DROP TABLE t2s_run;
