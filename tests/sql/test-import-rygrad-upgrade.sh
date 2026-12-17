@@ -72,7 +72,10 @@ katalog "$dbp" "$tmp/anden"
 cmp -s "$tmp/foerste" "$tmp/anden" || fail "anden kørsel ændrede kataloget"
 bash tests/sql/check-catalog-parity.sh "$tmp/frisk" "$tmp/anden"
 
-for db in "$dbf" "$dbp"; do
+# Kun den opgraderede base: katalogparitet mellem frisk og opgraderet base er bevist ovenfor (samme kroppe, ACL og
+# kolonner), og CI-trinnet »Reimport writer migration from pre-153 ledger« kører de samme grupper på en tredje vej.
+# At køre dem to gange her kostede ~7 min af jobbets tid.
+for db in "$dbp"; do
   q "$db" -v gruppe=grundlag -f tests/sql/test-import-rygrad.sql
   q "$db" -v gruppe=udskudt -f tests/sql/test-import-rygrad.sql
   q "$db" -v gruppe=accept -f tests/sql/test-import-rygrad.sql

@@ -423,7 +423,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.db == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 45 (fra 30): 7b L1b's opgraderingstest alene tager ~7-14 min, og PR 3 lægger flere trin i jobbet.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17
