@@ -207,7 +207,10 @@ reimport_has_import <- function(manifest) "import" %in% names(manifest)
 reimport_import_authorization_args <- function(manifest) {
   metadata <- manifest[intersect(c("operationsklasse", "koersel"), names(manifest))]
   manifest_text <- attr(manifest, "reimport_manifest_text", exact = TRUE)
-  if (!length(metadata) && is.null(manifest_text)) return(list())
+  # En overgang (aktivér, skjul, fortryd) hører altid til en import og autoriseres importbundet, også uden R1-metadata og tekst (I7).
+  overgang <- is.list(manifest$operations) && any(vapply(manifest$operations, function(operation)
+    is.list(operation) && isTRUE(operation$dependency_class %in% c("import_activate", "import_hide", "import_reverse")), logical(1)))
+  if (!overgang && !length(metadata) && is.null(manifest_text)) return(list())
   list(manifest$import$id,
        if (length(metadata)) jsonlite::toJSON(metadata, auto_unbox = TRUE) else NA_character_,
        if (!is.null(manifest_text)) manifest_text else NA_character_)

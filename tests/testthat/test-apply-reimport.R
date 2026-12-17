@@ -1617,3 +1617,40 @@ test_that("overgange kræver manifest$import og gatewayet bruger importens id (M
   execute_reimport(m, sha("e"), "dry-run", g$gateway)
   expect_identical(seen_args[[2L]]$import$id, import_id)
 })
+
+# --- 7b L1b PR 3, fix I7: overgange autoriseres altid importbundet ----------------------------------------------------
+autoriser_med_dbi <- function(m) {
+  log <- new.env(); log$sql <- character()
+  withr::local_envvar(DAA_REIMPORT_ACTOR_ID = "11111111-1111-4111-8111-111111111111", .local_envir = parent.frame())
+  gw <- import_dbi_gateway(m, log)
+  gw$call("connect"); gw$call("begin"); gw$call("preflight", m)
+  gw$call("authorize", m, sha("e"), "dry-run", NULL)
+  log
+}
+
+test_that("en overgang uden R1-metadata autoriseres stadig med red_authorize_import_reimport og importens id (I7)", {
+  for (klasse in c("import_activate", "import_hide", "import_reverse")) {
+    m <- overgang_manifest(klasse)
+    m$operationsklasse <- NULL
+    m$koersel <- NULL
+    m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+    expect_no_error(validate_reimport_manifest(m))
+    args <- reimport_import_authorization_args(m)
+    expect_length(args, 3L)
+    expect_identical(args[[1L]], m$import$id)
+    expect_identical(args[[2L]], NA_character_)
+    expect_identical(args[[3L]], NA_character_)
+    log <- autoriser_med_dbi(m)
+    expect_identical(log$import_args[[1L]], m$import$id, info = klasse)
+    expect_true(is.na(log$import_args[[2L]]), info = klasse)
+    expect_true(is.na(log$import_args[[3L]]), info = klasse)
+  }
+})
+
+test_that("et ikke-overgangsmanifest uden metadata bruger stadig red_authorize_reimport (I7)", {
+  m <- import_manifest()
+  expect_length(reimport_import_authorization_args(m), 0L)
+  log <- autoriser_med_dbi(m)
+  expect_null(log$import_args)
+  expect_false(is.null(log$authorized))
+})
