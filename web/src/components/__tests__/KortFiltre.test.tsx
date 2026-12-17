@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KORT_LAG, type KortLag } from '@daa/core';
 import { KortFiltre } from '../KortFiltre';
@@ -61,6 +61,13 @@ describe('KortFiltre', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sydlinjen' }));
     expect(p.onLinje).toHaveBeenCalledWith('II');
     expect(p.onAaben).toHaveBeenCalledWith(null);
+  });
+
+  it.each(['Hele slægten', 'Sydlinjen'])('linjevalg »%s« giver fokus tilbage til linjeknappen', (valg) => {
+    const { p, rerender } = opsaet({ aaben: 'linje', linje: 'I' });
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Linje' })).getByRole('button', { name: valg }));
+    rerender(<KortFiltre {...p} aaben={null} />);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Nordlinjen' }));
   });
 
   it('periode-✕ fjerner perioden og slår uden årstal til', () => {

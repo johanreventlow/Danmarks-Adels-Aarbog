@@ -108,13 +108,13 @@ export function KortFiltre({
         >
           {aaben === 'linje' ? (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              <button type="button" style={kortChipStil(linje === null)} onClick={() => { onLinje(null); onAaben(null); }}>
+              <button type="button" style={kortChipStil(linje === null)} onClick={() => { onLinje(null); fokusTilbage.current = 'linje'; onAaben(null); }}>
                 Hele slægten
               </button>
               {linjer.map((l) => (
                 <button
                   key={l.linje} type="button" style={kortChipStil(linje === l.linje)}
-                  onClick={() => { onLinje(l.linje); onAaben(null); }}
+                  onClick={() => { onLinje(l.linje); fokusTilbage.current = 'linje'; onAaben(null); }}
                 >
                   {l.navn ?? `Linje ${l.linje}`}
                 </button>
