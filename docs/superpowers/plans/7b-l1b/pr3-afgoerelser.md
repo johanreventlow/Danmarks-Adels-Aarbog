@@ -210,3 +210,22 @@ B40-B61 ovenfor går forud for planteksten til Task 15-18, ligesom B1-B39 for PR
 - **§5.4 (B61):** fejler 15b's første test `aktiver_skjul_aktiver`, stopper controlleren og spørger projektejeren.
 
 Rækkefølge: 15a → 16a → 15b → 16b → 15c → 17 → 18. Stop før Task 19.
+
+## 7. Afgørelser fra review af 15a (17/12)
+
+- **B44a.** samme_som-advisory'en tages én gang i `private.begin_import_kerne` for hver importbatch og overgang (efter
+  `creation_import`-rækken), før nogen writer kan tage `change_set` AE. Writernes egne kald er genindtrædende.
+  *Hvorfor:* writerne kører i samme transaktion i manifestets rækkefølge, så en pr.-funktion-rettelse holdt ikke.
+  *Pris:* importbatches serialiseres mod samme_som-writerne hele batchen igennem.
+- **B41a.** Overgange bruger aldrig replay. Et replay-match afvises før autorisationen forbruges
+  (`IMPORT_OVERGANG_KRAEVER_NY_AUTORISATION`).
+- **B41b (bindes i 15b).** Overgangselementets værdi er præcis `{"status_foer", "overgang_nr"}`. `begin_import_kerne`
+  kontrollerer den mod importens nuværende status og antallet af tidligere overgangsbatches, før autorisationen
+  forbruges (`IMPORT_OVERGANG_TILSTAND_AFVIGER`). Tests: forældet autorisation afvist; forkert `overgang_nr` afvist.
+  *Hvorfor:* en autorisation udstedt i status `skrevet` kan ellers bruges efter aktivér → skjul. *Pris:* kæden (Task 20)
+  skal kende overgangsnummeret.
+- **15b skal også:** bevise `aktiver_skjul_aktiver` gennem de rigtige writere (ikke indsatte batches); en
+  to-sessionstest med de rigtige writere, der også kontrollerer session B's resultat (N4); og en test af, at
+  `udskudte_skriv` selv tager advisory'en, uafhængigt af kernen (N2).
+- **Til Task 19:** runbooken skal sige, at personsletning ikke må køre, mens en importbatch er åben (kendt 40P01 med
+  purge, nu mulig hele batchen igennem, N3); drift-vagt for erstattede prod-kroppe før blokken (M8).
