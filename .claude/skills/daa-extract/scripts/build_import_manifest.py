@@ -967,6 +967,61 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
     }
 
 
+def family_marriage_element_id(record_key: str, ordinal: int) -> str:
+    """B37h: element 3 hedder `family_marriage:<samme hex som family_create-elementet>`."""
+    return "family_marriage:" + family_create_element_id(record_key, ordinal).split(":", 1)[1]
+
+
+_FAMILY_MARRIAGE_FELTER = {"record_key", "ordinal", "foraelder_persona_key", "foraelder_bundet", "foraelder_egen", "aegtefaelle_persona_key",
+                           "aegtefaelle_bundet", "aegtefaelle_fremmed", "har_familie_valg", "vielse_noegle", "familie_element"}
+
+
+def byg_family_marriage(element: dict, afgoerelse: dict | None, profil: dict) -> dict | None:
+    """Payload til public.red_apply_reimport_family_marriage (S8 element 3, B37h; præcis seks nøgler: source_id, record_key, ordinal,
+    foraelder_persona_key, aegtefaelle_persona_key, vielse_noegle; ingen person-id'er og ingen bogtekst). Serveren afleder familien (element 1),
+    den accepterede vielse (element 2), ordinalen og personerne. Grundlaget er `{record_key, ordinal (>0), foraelder_persona_key,
+    foraelder_bundet, foraelder_egen, aegtefaelle_persona_key|None, aegtefaelle_bundet, aegtefaelle_fremmed, har_familie_valg, vielse_noegle,
+    familie_element}`; `familie_element` er sand, når element 1 (byg_family_create) gav en payload (ikke et kort og ikke None);
+    flagene er kendsgerninger fra kæden (identitetsbinding, ejerskab) og forlader aldrig byggeren. En eneforælderfamilie (ordinal 0) har intet
+    element 3 (grundlagsfejl). Byggeren springer over (None) eller giver et kort i stedet for at lade serveren afvise (B37f, B37m):
+      - element 1 gav ingen payload (navnepar, flere_klausuler, prod_person eller intet): None (ingen familie i skrivelisten; I-1);
+      - hovedpersonen har ingen identitetsbinding, eller vielsen mangler B2-rækken `{"valg":"familie"}`: None;
+      - ægtefællen er ubundet eller findes ikke (der er intet at promovere; serveren kræver begge partnere): None;
+      - hovedpersonen er en prod-person, eller ægtefællen en skjult prod-person (`aegtefaelle_fremmed`): kort `prod_person`.
+    En offentlig ægtefælle er ikke fremmed: serveren sender den gennem `udskyd_partner` (promotionen skrives ved aktiveringen).
+    Selektorkontrakten (Task 20): elementet står efter familie-elementet og vielsens accept (`familie-accept-v1`) i S8-rækkefølgen, og
+    `vielse_noegle` er B32's nøgle for netop denne vielse. Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    """
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, _FAMILY_MARRIAGE_FELTER, "grundlaget")
+    _grundlag_krav(_tekst_ren(g["record_key"]) and _tekst_ren(g["foraelder_persona_key"]), "record_key eller foraelder_persona_key er tom")
+    _grundlag_krav(_tal(g["ordinal"], 1) and g["ordinal"] <= 99, "ordinal skal være et heltal 1-99 (en eneforælderfamilie har intet element 3)")
+    for felt in ("foraelder_bundet", "foraelder_egen", "aegtefaelle_bundet", "aegtefaelle_fremmed", "har_familie_valg", "familie_element"):
+        _grundlag_krav(isinstance(g[felt], bool), f"{felt} skal være en sandhedsværdi")
+    _grundlag_krav(_tekst_ren(g["vielse_noegle"]) and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#[0-9a-f]{64}",
+                                                                   g["vielse_noegle"]) is not None, "vielse_noegle skal være uuid#sha256-hex")
+    _grundlag_krav(_tekst_eller_null(g["aegtefaelle_persona_key"]), "aegtefaelle_persona_key skal være tekst eller None")
+    _grundlag_krav((g["aegtefaelle_persona_key"] is not None) or not g["aegtefaelle_bundet"], "en bundet ægtefælle skal have en persona-nøgle")
+    if "record_key" in element["noegle"]:
+        _grundlag_krav(g["record_key"] == element["noegle"]["record_key"] and g["ordinal"] == element["noegle"].get("ordinal"),
+                       "record_key/ordinal afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
+    if not g["familie_element"] or not g["foraelder_bundet"] or not g["har_familie_valg"]:
+        return None
+    if g["aegtefaelle_persona_key"] is None or not g["aegtefaelle_bundet"]:
+        return None
+    if not g["foraelder_egen"] or g["aegtefaelle_fremmed"]:
+        return {"kort": "prod_person"}                                                                      # B37m
+    return {
+        "source_id": profil["source_id"],
+        "record_key": g["record_key"],
+        "ordinal": g["ordinal"],
+        "foraelder_persona_key": g["foraelder_persona_key"],
+        "aegtefaelle_persona_key": g["aegtefaelle_persona_key"],
+        "vielse_noegle": g["vielse_noegle"],
+    }
+
+
 #: B36a: formerne for dispositionsrækkerne i afgørelsespakken (art hovedpost og aegteskab), som import_godkendelse validerer dem.
 DISPOSITION_HOVEDPOST_GRUNDE = ("ikke_oprettet", "prod_person")
 DISPOSITION_AEGTESKAB_GRUNDE = ("nn", "uden_navn", "ikke_oprettet", "prod_person", "hovedpost_ikke_oprettet")

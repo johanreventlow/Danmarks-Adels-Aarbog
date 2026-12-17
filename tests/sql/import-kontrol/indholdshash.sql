@@ -183,7 +183,7 @@ INSERT INTO ih_undtagelse(tabel, kolonne, begrundelse) VALUES
    'genkørselskontrol i samme base; payloaden indeholder lokale batch-uuid''er, manifesttekst og prod-person-id''er'),
   ('family_member', 'person_id',
    'lokalt person-id; medlemmet står i nøglen som sin persona-nøgle (import_kontrol.beregnet_komponent =medlem_persona i hjaelpere.sql), '
-   'skrevet af private.red_apply_reimport_family_create (og private.udskudte_skriv)'),
+   'skrevet af private.red_apply_reimport_family_create, private.red_apply_reimport_family_marriage (fallback-rækken for en egen ægtefælle uden række) og private.udskudte_skriv'),
   ('private.extraction_run', 'manifest',
    'jsonb med batchens uuid: jsonb_build_object(''batch_id'',p_batch_id,''profile_sha256'',…) i '
    'schema.sql:private.ensure_reimport_source_evidence'),

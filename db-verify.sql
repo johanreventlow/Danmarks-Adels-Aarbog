@@ -3098,6 +3098,7 @@ DECLARE
     'public.red_apply_reimport_spouse_name(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_spouse_create(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_family_create(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_family_marriage(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_record_placement(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_publication_identity(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'::regprocedure,
@@ -15055,7 +15056,7 @@ DECLARE
   -- Operations-CHECK'ens eksakte lukkede mængde efter blokken (Task 8-review I2): de seksten fra før L1a og de fire nye,
   -- samt L1b's godkendelse, accept af kerneforslag og personer fra persona, sorteret bytevis (COLLATE "C"), som ensure_reimport_operations skriver dem.
   v_ops_forventet text[] := ARRAY[
-    'activation','canonical_delta','clause_evidence','clause_revision','fact_create','family_create','header_evidence','identity_rule','import_godkendelse','interpretation_accept','interpretation_proposal',
+    'activation','canonical_delta','clause_evidence','clause_revision','fact_create','family_create','family_marriage','header_evidence','identity_rule','import_godkendelse','interpretation_accept','interpretation_proposal',
     'koen_rule','legacy_migration','person_create','person_from_persona','publication_identity','publication_persona','record_persona',
     'record_persona_create','record_placement','relation_disposition','relation_person_create','relation_persona',
     'reversal','source_evidence','source_text_revision','spouse_create','spouse_name','structure_create'];
@@ -15098,9 +15099,9 @@ BEGIN
            coalesce(array_to_string(p.proconfig,','),'') AS config_nu
       FROM (VALUES
         ('private.validate_reimport_writer_config(jsonb)', '3f55d47412a203c076812c7048a5ef9a', true, 'search_path=pg_catalog'),
-        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', '54388703f434f9203d97a05fe684af98', true, 'search_path=pg_catalog'),
-        ('public.red_finalize_reimport(uuid)', '72277671306e5130a274fcc5a2cc8867', true, 'search_path=pg_catalog, public, private'),
-        ('public.red_reimport_batch_result(uuid,uuid)', 'fe1d2f365e10fc84a890ca2655e6be6b', true, 'search_path=pg_catalog, public, private'),
+        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', 'b914a30bf9b3969d4347b8abe966f3c6', true, 'search_path=pg_catalog'),
+        ('public.red_finalize_reimport(uuid)', '988c6bc8d26ea538c207bcd6d94ce0df', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_reimport_batch_result(uuid,uuid)', '6205d597feb671e2a586693eedb44a78', true, 'search_path=pg_catalog, public, private'),
         ('private.write_structure_create(uuid,text,jsonb)', '86903fff797f573c51314f6c6dbc14ee', true, 'search_path=pg_catalog, public, private'),
         ('public.red_apply_reimport_structure_create(uuid,text,jsonb)', 'dfe8bf448f49fd4ee1dfd498c92338d7', true, 'search_path=pg_catalog, public, private'),
         ('private.write_record_persona_create(uuid,text,jsonb)', '84d4332ce1cee8abd4c7c9f12fe02773', true, 'search_path=pg_catalog, public, private, extensions'),
@@ -15841,7 +15842,9 @@ BEGIN
     ('private.relation_binding_state(uuid)','bffdd6ff316da003c99022e03df3e83f','search_path=pg_catalog, public, private',NULL),
     ('private.family_create_payload_ok(text,jsonb,bigint)','e19816713488ae8e9b5053846b48eb8d','search_path=pg_catalog',NULL),
     ('private.family_barn_ordinal(jsonb)','bc266a98aa395b5468424f262dbf7b7e','search_path=pg_catalog',NULL),
-    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','23417a02d0f287877b90094c59f1a91a','search_path=pg_catalog, public, private, extensions','authenticated')
+    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','23417a02d0f287877b90094c59f1a91a','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('private.family_marriage_payload_ok(text,jsonb,bigint)','4fc82d8725af4d27408fd7cc439d8e80','search_path=pg_catalog',NULL),
+    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','fe6abe84cec3c620db1ada459eca0c1d','search_path=pg_catalog, public, private, extensions','authenticated')
   ) AS p(sig,body_sha,config,klient)
   LOOP
     v_proc:=to_regprocedure(r.sig);

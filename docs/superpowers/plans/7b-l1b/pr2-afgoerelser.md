@@ -435,7 +435,7 @@ bagefter, og ægteskabets læsere (`udskyd_partner`, promotionen, genåbning, re
 - **B37n — genbrug efter fuld kontrol (Task 12a-review I3).** Writerens genbrugsgren kører først efter alle
   autorisations-, par-, ordinal- og klausulkontroller og kræver præcis samme børnemængde, samme ægtefællerække og samme
   pakke-sha (som `fact_create`). Ellers `FAMILY_CREATE_AFVIGER`. At genbrugsgrenen efter et rigtigt fortryd peger på en
-  slettet familie, hører til Task 16.
+  slettet familie, hører til Task 16. Det samme gælder `family_marriage`: genkøres element 3 i en ny kørsel, efter at en offentlig ægtefælle er aktiveret (kø-rækken ikke længere `forberedt`), afvises det med `FAMILY_MARRIAGE_AFVIGER` (fail-closed; Task 15/16 skal tage højde for det).
 - **B37o — én klausul pr. familie-element (Task 12a-review I4, M8).** Spænder en families børn over flere klausuler,
   eller hører et barn kun til via et navnepar, giver Python et kort for hele familien i stedet for payloaden (aldrig et
   delvist familieled). Python spejler desuden serverens kontroller for klausul/`ref`, dubletter og ægtefællens part.

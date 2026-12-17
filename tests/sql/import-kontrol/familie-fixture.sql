@@ -15,6 +15,7 @@
 --   fm-pp  hovedpersonen er en prod-person (bindes i testen); fm-qq barnet c8 er en prod-person; fm-rr ægtefællen er en prod-person (B37m)
 --   fm-m   g. 1° m. N.N. (disposition nn), g. 2° m. Anna (familie); barnet c16: eneforælderfamilien, ikke Annas (B37q)
 --   fm-w   g. 1° m. Una (status unresolved, ingen disposition), g. 2° m. Vera (familie); barnet c17: eneforælderfamilien (ikke-afvist tæller, B37r)
+--   fm-p   ét ægteskab (familie-valg); ægtefællen bindes i testen til en offentlig prod-person (12b: udskyd_partner)
 --   fm-g   eneforælder med to børn c14, c15 (genkørsel med anden børnemængde, B37n)
 --   fm-b har desuden barnet c9 med kuld II; fm-a's c2 har kuld III (B37l: kuld bruges ikke til at vælge familie)
 CREATE FUNCTION pg_temp.fm_extra() RETURNS jsonb LANGUAGE sql AS $$
@@ -82,6 +83,9 @@ CREATE FUNCTION pg_temp.fm_extra() RETURNS jsonb LANGUAGE sql AS $$
       "aeg":[{"klausul":1,"raw":"g. 1° m. Una Uvis.","navn":"Una Uvis","gate":"ny_person","status":"unresolved"},
              {"klausul":2,"raw":"g. 2° m. Vera Vik, f. 1702.","navn":"Vera Vik","aar":"f. 1702","gate":"ny_person","disp":{"valg":"familie"}}],
       "par":[{"barn":"fm-c17","klausul":3,"ref":"Søn"}]}',
+    '{"key":"fm-p","text":"Pol Timmerdug, f. 1700. g. m. Pia Pil, f. 1701.","klausuler":["Pol Timmerdug, f. 1700.","g. m. Pia Pil, f. 1701."],
+      "interps":[["person.birth","f. 1700"]],"gate":"ny_person",
+      "aeg":[{"klausul":1,"raw":"g. m. Pia Pil, f. 1701.","navn":"Pia Pil","aar":"f. 1701","gate":"ny_person","disp":{"valg":"familie"}}]}',
     '{"key":"fm-u","text":"Uri Timmerdug, f. 1700.","klausuler":["Uri Timmerdug, f. 1700."],"interps":[["person.birth","f. 1700"]]}',
     '{"key":"fm-v","text":"Vis Timmerdug, f. 1700. g. m. Eva Epsilon, f. 1701.","klausuler":["Vis Timmerdug, f. 1700.","g. m. Eva Epsilon, f. 1701."],
       "interps":[["person.birth","f. 1700"]],"gate":"ny_person",
@@ -154,3 +158,73 @@ CREATE FUNCTION pg_temp.fm_familie(p_import uuid,p_element text) RETURNS bigint 
   SELECT (w.pk->>'id')::bigint FROM private.creation_import_write w
    WHERE w.import_id=p_import AND w.tabel='family' AND w.op='INSERT' AND w.element_id=p_element ORDER BY w.seq LIMIT 1
 $$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Task 12b: element 2 (familie-accept) og element 3 (family_marriage).
+
+-- Marriage-forslagene er skrevet i person-fixturens setup-batch; familie-accept kræver, at de står i en S3-batch fra godkendelsen
+-- (B32). Testen flytter forslagenes skriveliste-rækker til godkendelsens S3-batch (replika-rolle kun i denne sætning), som S3 ville have skrevet dem.
+CREATE FUNCTION pg_temp.fm_s3_flyt(p_s jsonb) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  SET LOCAL session_replication_role=replica;
+  UPDATE private.creation_import_write w SET batch_id=(p_s#>>'{s3,batch_id}')::uuid
+   WHERE w.import_id=(p_s->>'import')::uuid AND w.tabel='private.interpretation' AND w.op='INSERT'
+     AND (w.pk->>'id')::uuid IN (SELECT id FROM private.interpretation WHERE predicate='relation.marriage');
+  SET LOCAL session_replication_role=origin;
+END $$;
+
+-- Familie-accept (element 2) for pseudoposten p_vielse ('fm-a#1') med familien fra element 1 (p_family_payload).
+CREATE FUNCTION pg_temp.fm_accept(p_s jsonb,p_tryk text,p_vielse text,p_family_payload jsonb,p_forventet_fejl text DEFAULT NULL,
+  p_gange integer DEFAULT 1) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT pg_temp.accept_koer((p_s->>'import')::uuid,p_tryk,jsonb_build_array(
+    pg_temp.accept_payload(jsonb_build_object('id',p_s->'records'->p_vielse->>'interpretation_id'),'familie-accept-v1',p_s->>'pakke',pg_temp.fm_element(p_family_payload))),
+    p_forventet_fejl,p_gange=>p_gange)
+$$;
+
+-- Elementnøglen for family_marriage (B37h): samme hex som family_create-elementet.
+CREATE FUNCTION pg_temp.fm_velement(p_payload jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT 'family_marriage:'||substr(pg_temp.fm_element(p_payload),length('family_create:')+1)
+$$;
+
+-- Payloaden til family_marriage (seks nøgler, ingen person-id'er og ingen bogtekst).
+CREATE FUNCTION pg_temp.fm_vpayload(p_s jsonb,p_forelder text,p_ordinal integer,p_spouse text) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('source_id',-990061,'record_key',p_s#>>ARRAY['records',p_forelder,'key'],'ordinal',p_ordinal,
+    'foraelder_persona_key',p_s#>>ARRAY['records',p_forelder,'persona_key'],
+    'aegtefaelle_persona_key',p_s#>>ARRAY['records',p_spouse,'persona_key'],
+    'vielse_noegle',p_s#>>ARRAY['records',p_spouse,'noegle'])
+$$;
+
+-- Én batch med ét family_marriage-element pr. payload (som fm_koer). Returnerer {kvitteringer, finalize, batch}.
+CREATE FUNCTION pg_temp.fm_vkoer(p_import uuid,p_tryk text,p_payloads jsonb,p_forventet_fejl text DEFAULT NULL,
+  p_aendret jsonb DEFAULT NULL,p_gange integer DEFAULT 1,p_element text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_antal integer:=jsonb_array_length(p_payloads); v_elements jsonb:='{}'; v_manifest text:=pg_temp.rygrad_sha('fm-vkoer:'||p_tryk);
+  v_preview text:=pg_temp.rygrad_sha('fm-vpreview:'||p_tryk); v_batch uuid; v_auth uuid; v_res jsonb:='[]'; v_fejl text;
+  v_payload jsonb; v_kvit jsonb; v_g integer; v_fin jsonb; v_el text;
+BEGIN
+  FOR v_payload IN SELECT value FROM jsonb_array_elements(p_payloads) LOOP
+    v_elements:=v_elements||jsonb_build_object(coalesce(p_element,pg_temp.fm_velement(v_payload)),v_payload);
+  END LOOP;
+  BEGIN
+    v_auth:=pg_temp.rygrad_autoriser(v_manifest,v_preview,
+      jsonb_build_object('person_creates',0,'source_evidence',0,'family_marriage',v_antal),v_elements);
+    v_batch:=public.red_begin_import_batch(p_import,v_auth,v_manifest,v_preview);
+    FOR v_payload IN SELECT value FROM jsonb_array_elements(p_payloads) LOOP
+      v_el:=coalesce(p_element,pg_temp.fm_velement(v_payload));
+      FOR v_g IN 1..p_gange LOOP
+        v_kvit:=public.red_apply_reimport_family_marriage(v_batch,v_el,coalesce(p_aendret,v_payload));
+      END LOOP;
+      v_res:=v_res||jsonb_build_array(v_kvit);
+    END LOOP;
+    v_fin:=public.red_finalize_import_batch(v_batch);
+    v_res:=jsonb_build_object('kvitteringer',v_res,'finalize',v_fin,'batch',v_batch);
+  EXCEPTION WHEN OTHERS THEN
+    IF p_forventet_fejl IS NULL THEN RAISE; END IF;
+    v_fejl:=SQLERRM;
+  END;
+  IF v_fejl IS DISTINCT FROM p_forventet_fejl THEN
+    RAISE EXCEPTION 'TEST_FAILED: % fik %, forventede %',p_tryk,v_fejl,p_forventet_fejl;
+  END IF;
+  IF p_forventet_fejl IS NOT NULL THEN RAISE NOTICE 'OK %',p_tryk; END IF;
+  RETURN v_res;
+END $$;

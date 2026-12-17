@@ -72,7 +72,8 @@ INSERT INTO register VALUES
   ('koen_rule','koen-rule:','koen_rule','red_apply_reimport_koen_rule'),
   ('spouse_name','spouse-name:','spouse_name','red_apply_reimport_spouse_name'),
   ('spouse_create','spouse-create:','spouse_create','red_apply_reimport_spouse_create'),
-  ('family_create','family_create:','family_create','red_apply_reimport_family_create');
+  ('family_create','family_create:','family_create','red_apply_reimport_family_create'),
+  ('family_marriage','family_marriage:','family_marriage','red_apply_reimport_family_marriage');
 CREATE TEMP TABLE filer(navn text PRIMARY KEY, tekst text NOT NULL) ON COMMIT DROP;
 INSERT INTO filer VALUES ('r',:'r_helpers'),('rls',:'rls_writere'),('verify',:'verify_writere'),('migr',:'migr_writere');
 -- Finalize- og replay-tjekket kræver kontrakt v2 og en redaktør (som de øvrige grupper) og en opdigtet kilde og profil.
@@ -1866,7 +1867,7 @@ BEGIN
     RAISE EXCEPTION 'TEST_FAILED: acl — ingen gammel operation er ubrugt i basen; mutationen check_mangler kan ikke bygges';
   END IF;
   SELECT string_agg(x, ',' ORDER BY x COLLATE "C") INTO v_ops
-    FROM unnest(ARRAY['activation','canonical_delta','clause_evidence','clause_revision','fact_create','family_create','header_evidence','identity_rule','import_godkendelse',
+    FROM unnest(ARRAY['activation','canonical_delta','clause_evidence','clause_revision','fact_create','family_create','family_marriage','header_evidence','identity_rule','import_godkendelse',
                       'interpretation_accept','interpretation_proposal','koen_rule','legacy_migration','person_create','publication_identity',
                       'person_from_persona','publication_persona','record_persona','record_persona_create','record_placement',
                       'relation_disposition','relation_person_create','relation_persona','reversal','source_evidence',

@@ -3348,6 +3348,7 @@ BEGIN;
 \ir import-kontrol/identitet-fixture.sql
 \ir import-kontrol/fakta-fixture.sql
 \ir import-kontrol/aegtefaelle-fixture.sql
+\ir import-kontrol/accept-fixture.sql
 \ir import-kontrol/familie-fixture.sql
 
 CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
@@ -3376,12 +3377,16 @@ DO $test$
 DECLARE s jsonb; v_pers jsonb;
 BEGIN
   s:=pg_temp.pf_scenarie(1,0,true,pg_temp.fm_extra());
-  v_pers:=pg_temp.fk_personer(s,'fm1-s5',ARRAY['fm-c1','fm-c2','fm-c3','fm-c4','fm-c5','fm-c6','fm-c7','fm-c9','fm-c12','fm-c16','fm-c17','fm-a','fm-b','fm-c','fm-d','fm-f','fm-v','fm-n','fm-m','fm-w','fm-qq','fm-rr']);
+  v_pers:=pg_temp.fk_personer(s,'fm1-s5',ARRAY['fm-c1','fm-c2','fm-c3','fm-c4','fm-c5','fm-c6','fm-c7','fm-c9','fm-c12','fm-c16','fm-c17','fm-a','fm-b','fm-c','fm-d','fm-f','fm-v','fm-n','fm-m','fm-w','fm-p','fm-qq','fm-rr']);
   -- B37m: tre personaer bindes direkte til prod-personer uden for importens skriveliste (hovedperson, barn, ægtefælle).
   INSERT INTO private.source_persona_identity(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
   VALUES ((s#>>'{records,fm-pp,persona}')::uuid,-990061,'accepted',1,'{"fixture":"prod"}',gen_random_uuid(),'Test',now()),
          ((s#>>'{records,fm-c8,persona}')::uuid,-990062,'accepted',1,'{"fixture":"prod"}',gen_random_uuid(),'Test',now()),
          ((s#>>'{records,fm-rr#1,persona}')::uuid,-990062,'accepted',1,'{"fixture":"prod"}',gen_random_uuid(),'Test',now());
+  -- 12b: fm-p's ægtefælle er en offentlig prod-person (udskyd_partner).
+  INSERT INTO private.source_persona_identity(source_persona_id,canonical_person_id,decision_status,version,evidence,decided_by,decided_by_name,decided_at)
+  VALUES ((s#>>'{records,fm-p#1,persona}')::uuid,-990061,'accepted',1,'{"fixture":"prod"}',gen_random_uuid(),'Test',now());
+  PERFORM pg_temp.fm_s3_flyt(s);
   PERFORM pg_temp.ag_koer((s->>'import')::uuid,'spouse_create','fm1-sp',jsonb_build_array(
     pg_temp.ag_create(s,'fm-a#1'),pg_temp.ag_create(s,'fm-b#1'),pg_temp.ag_create(s,'fm-b#2'),pg_temp.ag_create(s,'fm-d#1'),
     pg_temp.ag_create(s,'fm-v#1'),pg_temp.ag_create(s,'fm-m#2'),pg_temp.ag_create(s,'fm-w#2')));
@@ -3611,6 +3616,145 @@ BEGIN
   PERFORM pg_temp.rygrad_tjek('barn_konflikt_afvist_i_writer',(SELECT count(*) FROM public.family)=v_n);
 END $test$;
 
+-- Task 12b: element 2 (familie-accept) og element 3 (family_marriage).
+-- familie_accept_finder_familien: vielsens accept med den id-frie familiereference finder familien fra element 1 og skriver family_id.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM fm_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid;
+  p jsonb:=pg_temp.fm_payload(s,'fm-a',1,ARRAY['fm-c1','fm-c2'],2,'fm-a#1'); v_fam bigint:=pg_temp.fm_familie(v_imp,pg_temp.fm_element(p)); v_res jsonb;
+BEGIN
+  v_res:=pg_temp.fm_accept(s,'v-a-accept','fm-a#1',p);
+  PERFORM pg_temp.rygrad_tjek('familie_accept_finder_familien',v_res#>>'{kvitteringer,0,status}'='accepteret'
+    AND (SELECT i.decision_evidence->>'family_id' FROM private.interpretation_current i WHERE i.interpretation_key=(s#>>'{records,fm-a#1,interpretation_key}')::uuid)=v_fam::text
+    AND (SELECT i.decision_evidence->>'rule' FROM private.interpretation_current i WHERE i.interpretation_key=(s#>>'{records,fm-a#1,interpretation_key}')::uuid)='familie-accept-v1');
+END $test$;
+
+-- marriage_uden_familie_afvist: element 3 kræver familien fra element 1 i skrivelisten.
+-- marriage_uden_accept_afvist: og vielsens accept (familie-accept-v1) med samme family_id.
+-- marriage_anden_familie_afvist: en accept, der peger på en anden familie, afvises.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM fm_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid;
+  pm jsonb:=pg_temp.fm_payload(s,'fm-m',2,'{}',NULL,'fm-m#2'); vm jsonb:=pg_temp.fm_vpayload(s,'fm-m',2,'fm-m#2');
+  pa jsonb:=pg_temp.fm_payload(s,'fm-a',1,ARRAY['fm-c1','fm-c2'],2,'fm-a#1'); v_fam_m bigint; v_fam_a bigint:=pg_temp.fm_familie(v_imp,pg_temp.fm_element(pa));
+BEGIN
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-m-uden-familie',jsonb_build_array(vm),'FAMILY_MARRIAGE_FAMILIE_MANGLER');
+  PERFORM pg_temp.fm_koer(v_imp,'v-m-familie',jsonb_build_array(pm));
+  v_fam_m:=pg_temp.fm_familie(v_imp,pg_temp.fm_element(pm));
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-m-uden-accept',jsonb_build_array(vm),'FAMILY_MARRIAGE_IKKE_ACCEPTERET');
+  PERFORM pg_temp.fm_accept(s,'v-m-accept','fm-m#2',pm);
+  SET LOCAL session_replication_role=replica;
+  UPDATE private.interpretation SET decision_evidence=jsonb_set(decision_evidence,'{family_id}',to_jsonb(v_fam_a))
+   WHERE interpretation_key=(s#>>'{records,fm-m#2,interpretation_key}')::uuid AND status='accepted';
+  SET LOCAL session_replication_role=origin;
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-m-anden-familie',jsonb_build_array(vm),'FAMILY_MARRIAGE_ANDEN_FAMILIE');
+  SET LOCAL session_replication_role=replica;
+  UPDATE private.interpretation SET decision_evidence=jsonb_set(decision_evidence,'{family_id}',to_jsonb(v_fam_m))
+   WHERE interpretation_key=(s#>>'{records,fm-m#2,interpretation_key}')::uuid AND status='accepted';
+  SET LOCAL session_replication_role=origin;
+  PERFORM pg_temp.rygrad_tjek('marriage_afvisninger_skrev_intet',NOT EXISTS (SELECT 1 FROM private.interpretation_promotion pr
+      WHERE pr.rule_key='relation-marriage-v1')
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='family_marriage'));
+END $test$;
+
+-- Lukket nøglesæt og autorisation (som family_create): ekstra, manglende og forkert element afvises.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM fm_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; vp jsonb:=pg_temp.fm_vpayload(s,'fm-a',1,'fm-a#1');
+BEGIN
+  PERFORM pg_temp.rygrad_tjek('marriage_payload_noeglesaet_pinnet',
+    ARRAY(SELECT k FROM jsonb_object_keys(vp) k ORDER BY k COLLATE "C")
+      =ARRAY['aegtefaelle_persona_key','foraelder_persona_key','ordinal','record_key','source_id','vielse_noegle']
+    AND NOT vp::text ~* '"[a-z_]*(person_id|family_id|persona_id)"');
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-ekstra',jsonb_build_array(vp||'{"foraelder_person_id":1}'),'FAMILY_MARRIAGE_PAYLOAD_UGYLDIG');
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-mangler',jsonb_build_array(vp-'vielse_noegle'),'FAMILY_MARRIAGE_PAYLOAD_UGYLDIG',p_element=>pg_temp.fm_velement(vp));
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-ingen-aegtefaelle',jsonb_build_array(vp||jsonb_build_object('aegtefaelle_persona_key',NULL)),
+    'FAMILY_MARRIAGE_PAYLOAD_UGYLDIG',p_element=>pg_temp.fm_velement(vp));
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-element-forkert',jsonb_build_array(vp),'FAMILY_MARRIAGE_PAYLOAD_UGYLDIG',p_element=>'family_marriage:'||repeat('a',64));
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-ordinal-0',jsonb_build_array(vp||'{"ordinal":0}'),'FAMILY_MARRIAGE_PAYLOAD_UGYLDIG',p_element=>pg_temp.fm_velement(vp));
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-ikke-autoriseret',jsonb_build_array(vp),'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED',
+    p_aendret=>vp||'{"ordinal":2}');
+END $test$;
+
+-- vielse_med_ordinal_og_state_sha: ægteskabets promotion (target family) med serverens ordinal og tilstands-sha; replay giver samme kvittering.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM fm_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid; v_pers jsonb:=(SELECT v FROM fm_ctx WHERE navn='pers');
+  pa jsonb:=pg_temp.fm_payload(s,'fm-a',1,ARRAY['fm-c1','fm-c2'],2,'fm-a#1'); vp jsonb:=pg_temp.fm_vpayload(s,'fm-a',1,'fm-a#1');
+  v_fam bigint:=pg_temp.fm_familie(v_imp,pg_temp.fm_element(pa)); v_res jsonb; v_i uuid; v_pr private.interpretation_promotion;
+BEGIN
+  v_res:=pg_temp.fm_vkoer(v_imp,'v-a',jsonb_build_array(vp),p_gange=>2);
+  SELECT i.id INTO v_i FROM private.interpretation_current i WHERE i.interpretation_key=(s#>>'{records,fm-a#1,interpretation_key}')::uuid;
+  SELECT * INTO v_pr FROM private.interpretation_promotion WHERE interpretation_id=v_i;
+  PERFORM pg_temp.rygrad_tjek('vielse_med_ordinal_og_state_sha',v_res#>>'{kvitteringer,0,status}'='oprettet'
+    AND v_res#>>'{kvitteringer,0,promotion}'='skrevet' AND v_pr.target_type='family' AND v_pr.target_id=v_fam AND v_pr.rule_key='relation-marriage-v1'
+    AND v_pr.evidence->>'state_sha256'=private.relation_binding_state_sha256(v_i) AND v_pr.evidence->>'state_sha256' IS NOT NULL
+    AND (v_pr.evidence->>'family_id')::bigint=v_fam
+    AND (SELECT count(*) FROM public.family_member WHERE family_id=v_fam AND rolle='partner' AND ordinal=1)=2
+    AND (SELECT count(*) FROM private.interpretation_promotion WHERE interpretation_id=v_i)=1);
+  PERFORM pg_temp.rygrad_tjek('marriage_kvittering_uden_person_id',NOT (v_res#>'{kvitteringer,0}')::text ~* 'person_id'
+    AND EXISTS (SELECT 1 FROM private.reimport_event e WHERE e.operation='family_marriage' AND e.element_id=pg_temp.fm_velement(vp)
+                  AND e.canonical_person_id=((v_pers->>'fm-a')::bigint)));
+  PERFORM pg_temp.rygrad_tjek('marriage_purge_preview_finder_haendelsen',
+    EXISTS (SELECT 1 FROM private.person_purge_plan(((v_pers->>'fm-a')::bigint)) pp WHERE pp.sted='S41a' AND pp.tabel='private.reimport_event'));
+END $test$;
+
+-- offentlig_partner_udskydes (12b): en offentlig ægtefælle går gennem udskyd_partner; ingen række og ingen promotion før aktiveringen.
+DO $test$
+DECLARE s jsonb:=(SELECT v FROM fm_ctx WHERE navn='s'); v_imp uuid:=(s->>'import')::uuid;
+  pp jsonb:=pg_temp.fm_payload(s,'fm-p',1,'{}',NULL,'fm-p#1'); vp jsonb:=pg_temp.fm_vpayload(s,'fm-p',1,'fm-p#1'); v_fam bigint; v_res jsonb; v_i uuid;
+BEGIN
+  PERFORM pg_temp.fm_koer(v_imp,'v-p-familie',jsonb_build_array(pp));
+  v_fam:=pg_temp.fm_familie(v_imp,pg_temp.fm_element(pp));
+  PERFORM pg_temp.fm_accept(s,'v-p-accept','fm-p#1',pp);
+  -- M-3: afvisninger, der vogter identitet og GDPR. Hver afvisning skal lade tilstanden urørt (rollback); bindingen genoprettes efter hver.
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-p-vielse-ukendt',jsonb_build_array(vp||jsonb_build_object('vielse_noegle',
+    '00000000-0000-4000-8000-000000000000#'||repeat('0',64))),'FAMILY_MARRIAGE_VIELSE_UKENDT',p_element=>pg_temp.fm_velement(vp));
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-p-ikke-aegtefaelle',jsonb_build_array(vp||jsonb_build_object('aegtefaelle_persona_key',
+    s#>>'{records,fm-a#1,persona_key}')),'FAMILY_MARRIAGE_IKKE_AEGTEFAELLE',p_element=>pg_temp.fm_velement(vp));
+  SET LOCAL session_replication_role=replica;
+  UPDATE private.source_persona_identity SET decision_status='unresolved',canonical_person_id=NULL
+   WHERE source_persona_id=(s#>>'{records,fm-p#1,persona}')::uuid;
+  SET LOCAL session_replication_role=origin;
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-p-ubundet',jsonb_build_array(vp),'FAMILY_MARRIAGE_PERSONA_UBUNDET');
+  INSERT INTO public.person(id,staged) VALUES (-990069,true);
+  SET LOCAL session_replication_role=replica;
+  UPDATE private.source_persona_identity SET decision_status='accepted',canonical_person_id=-990069
+   WHERE source_persona_id=(s#>>'{records,fm-p#1,persona}')::uuid;
+  SET LOCAL session_replication_role=origin;
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-p-skjult-fremmed',jsonb_build_array(vp),'IMPORT_PERSON_FREMMED');
+  SET LOCAL session_replication_role=replica;
+  UPDATE private.source_persona_identity SET decision_status='accepted',canonical_person_id=-990061
+   WHERE source_persona_id=(s#>>'{records,fm-p#1,persona}')::uuid;
+  DELETE FROM public.person WHERE id=-990069;
+  INSERT INTO public.family_member(family_id,person_id,rolle,ordinal) VALUES (v_fam,-990061,'partner',2);
+  SET LOCAL session_replication_role=origin;
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-p-anden-ordinal',jsonb_build_array(vp),'FAMILY_MARRIAGE_AFVIGER');
+  SET LOCAL session_replication_role=replica;
+  DELETE FROM public.family_member WHERE family_id=v_fam AND person_id=-990061;
+  SET LOCAL session_replication_role=origin;
+  PERFORM pg_temp.rygrad_tjek('marriage_afvisninger_aegtefaelle_intet_skrevet',
+    NOT EXISTS (SELECT 1 FROM private.creation_import_udskudt WHERE import_id=v_imp AND family_id=v_fam)
+    AND NOT EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=-990061)
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='family_marriage' AND element_id=pg_temp.fm_velement(vp)));
+  v_res:=pg_temp.fm_vkoer(v_imp,'v-p',jsonb_build_array(vp));
+  SELECT i.id INTO v_i FROM private.interpretation_current i WHERE i.interpretation_key=(s#>>'{records,fm-p#1,interpretation_key}')::uuid;
+  PERFORM pg_temp.rygrad_tjek('offentlig_partner_udskydes_marriage',v_res#>>'{kvitteringer,0,promotion}'='udskudt'
+    AND EXISTS (SELECT 1 FROM private.creation_import_udskudt u WHERE u.import_id=v_imp AND u.family_id=v_fam AND u.person_id=-990061
+                   AND u.ordinal=1 AND u.status='forberedt' AND u.interpretation_id=v_i AND u.element_id=pg_temp.fm_velement(vp))
+    AND NOT EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=-990061)
+    AND NOT EXISTS (SELECT 1 FROM private.interpretation_promotion WHERE interpretation_id=v_i));
+  v_res:=pg_temp.fm_vkoer(v_imp,'v-p-igen',jsonb_build_array(vp));
+  PERFORM pg_temp.rygrad_tjek('marriage_udskudt_genbruges',v_res#>>'{kvitteringer,0,status}'='genbrugt'
+    AND (SELECT count(*) FROM private.creation_import_udskudt WHERE import_id=v_imp AND family_id=v_fam)=1);
+  -- M-2: genbrug kræver en forberedt køpost; en køpost i anden tilstand (her skrevet) er en afvigelse, ikke »samme resultat«.
+  SET LOCAL session_replication_role=replica;
+  UPDATE private.creation_import_udskudt SET status='skrevet',skrevet_at=now(),promotion_id=gen_random_uuid() WHERE import_id=v_imp AND family_id=v_fam;
+  SET LOCAL session_replication_role=origin;
+  PERFORM pg_temp.fm_vkoer(v_imp,'v-p-koepost-skrevet',jsonb_build_array(vp),'FAMILY_MARRIAGE_AFVIGER');
+  SET LOCAL session_replication_role=replica;
+  UPDATE private.creation_import_udskudt SET status='forberedt',skrevet_at=NULL,promotion_id=NULL WHERE import_id=v_imp AND family_id=v_fam;
+  SET LOCAL session_replication_role=origin;
+  PERFORM pg_temp.rygrad_tjek('marriage_udskudt_genbrug_kraever_forberedt',
+    (SELECT count(*) FROM private.creation_import_udskudt WHERE import_id=v_imp AND family_id=v_fam AND status='forberedt')=1);
+END $test$;
+
 -- boernekilde_bortfalder_ved_aendret_barn (B15): bindingen er gyldig, indtil barnets række ændres; derefter er tilstanden en anden
 -- (public_family_sources ville ikke længere vise kilden, da den kræver tilstands-sha = den bundne).
 DO $test$
@@ -3639,6 +3783,7 @@ BEGIN;
 \ir import-kontrol/identitet-fixture.sql
 \ir import-kontrol/fakta-fixture.sql
 \ir import-kontrol/aegtefaelle-fixture.sql
+\ir import-kontrol/accept-fixture.sql
 \ir import-kontrol/familie-fixture.sql
 CREATE FUNCTION pg_temp.rygrad_tjek(p_navn text,p_ok boolean) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
@@ -3649,8 +3794,9 @@ DO $test$
 DECLARE s jsonb; v_imp uuid; p jsonb; v_el text; v_res jsonb; v_pers jsonb; v_disp bigint; v_n bigint; v_fam bigint;
 BEGIN
   s:=pg_temp.pf_scenarie(2,0,true,pg_temp.fm_extra()); v_imp:=(s->>'import')::uuid;
-  v_pers:=pg_temp.fk_personer(s,'fm2-s5',ARRAY['fm-c4','fm-c','fm-g','fm-c14','fm-c15','fm-a','fm-c1','fm-c2']);
-  PERFORM pg_temp.ag_koer((s->>'import')::uuid,'spouse_create','fm2-sp',jsonb_build_array(pg_temp.ag_create(s,'fm-a#1')));
+  v_pers:=pg_temp.fk_personer(s,'fm2-s5',ARRAY['fm-c4','fm-c','fm-g','fm-c14','fm-c15','fm-a','fm-c1','fm-c2','fm-d']);
+  PERFORM pg_temp.fm_s3_flyt(s);
+  PERFORM pg_temp.ag_koer((s->>'import')::uuid,'spouse_create','fm2-sp',jsonb_build_array(pg_temp.ag_create(s,'fm-a#1'),pg_temp.ag_create(s,'fm-d#1')));
   p:=pg_temp.fm_payload(s,'fm-c',0,ARRAY['fm-c4'],1); v_el:=pg_temp.fm_element(p);
   SELECT count(*) INTO v_disp FROM private.creation_import_disposition WHERE import_id=v_imp;
   BEGIN
@@ -3708,6 +3854,42 @@ BEGIN
   DELETE FROM public.family_member WHERE family_id=v_fam AND rolle='partner' AND person_id<>((v_pers->>'fm-a')::bigint);
   PERFORM pg_temp.fm_koer(v_imp,'gk-a5',jsonb_build_array(p),'FAMILY_CREATE_AFVIGER');
   PERFORM pg_temp.rygrad_tjek('genbrug_afviser_manglende_aegtefaellerække',true);
+  -- 12b genkoersel_efter_fortryd: hele kæden (familie, accept, ægteskab) på fm-d. Første kørsel rulles tilbage (skelettet slettes), en ny kørsel skriver
+  -- igen med samme resultat, og en ny kørsel (koersel 4) genbruger alt uden nye rækker (promotionen står kun én gang).
+  p:=pg_temp.fm_payload(s,'fm-d',1,'{}',NULL,'fm-d#1'); v_el:=pg_temp.fm_element(p);
+  SELECT count(*) INTO v_disp FROM private.interpretation_promotion;
+  BEGIN
+    PERFORM pg_temp.fm_koer(v_imp,'gd-1',jsonb_build_array(p));
+    PERFORM pg_temp.fm_accept(s,'gd-a1','fm-d#1',p);
+    v_res:=pg_temp.fm_vkoer(v_imp,'gd-v1',jsonb_build_array(pg_temp.fm_vpayload(s,'fm-d',1,'fm-d#1')));
+    IF v_res#>>'{kvitteringer,0,promotion}' IS DISTINCT FROM 'skrevet' THEN RAISE EXCEPTION 'TEST_FAILED: genkoersel_efter_fortryd (første kørsel)'; END IF;
+    RAISE EXCEPTION 'FM_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'FM_ROLLBACK' THEN RAISE; END IF;
+  END;
+  PERFORM pg_temp.rygrad_tjek('marriage_fortryd_skelet_slettes',(SELECT count(*) FROM private.interpretation_promotion)=v_disp
+    AND NOT EXISTS (SELECT 1 FROM private.reimport_event WHERE operation='family_marriage')
+    AND pg_temp.fm_familie(v_imp,v_el) IS NULL);
+  PERFORM pg_temp.fm_koer(v_imp,'gd-2',jsonb_build_array(p));
+  PERFORM pg_temp.fm_accept(s,'gd-a2','fm-d#1',p);
+  v_res:=pg_temp.fm_vkoer(v_imp,'gd-v2',jsonb_build_array(pg_temp.fm_vpayload(s,'fm-d',1,'fm-d#1')));
+  PERFORM pg_temp.rygrad_tjek('marriage_skriver_igen_efter_fortryd',v_res#>>'{kvitteringer,0,status}'='oprettet'
+    AND (SELECT count(*) FROM private.interpretation_promotion)=v_disp+1);
+  UPDATE private.creation_import SET koersel=4 WHERE id=v_imp;
+  PERFORM pg_temp.rygrad_godkend(v_imp,'fm-godkend-ny-4',s->'payload');
+  v_n:=(SELECT count(*) FROM public.family_member);
+  v_res:=pg_temp.fm_koer(v_imp,'gd-3',jsonb_build_array(p));
+  PERFORM pg_temp.rygrad_tjek('marriage_kaede_familie_genbrugt',v_res#>>'{kvitteringer,0,status}'='genbrugt');
+  v_res:=pg_temp.fm_accept(s,'gd-a3','fm-d#1',p);
+  PERFORM pg_temp.rygrad_tjek('marriage_kaede_accept_genbrugt',v_res#>>'{kvitteringer,0,status}'='genbrugt');
+  v_res:=pg_temp.fm_vkoer(v_imp,'gd-v3',jsonb_build_array(pg_temp.fm_vpayload(s,'fm-d',1,'fm-d#1')));
+  PERFORM pg_temp.rygrad_tjek('genkoersel_efter_fortryd',v_res#>>'{kvitteringer,0,status}'='genbrugt'
+    AND (SELECT count(*) FROM private.interpretation_promotion)=v_disp+1 AND (SELECT count(*) FROM public.family_member)=v_n);
+  -- B37n: genbrug kræver samme resultat; mangler ægtefællens række, mens promotionen står, er det en afvigelse, og intet skrives.
+  DELETE FROM public.family_member WHERE family_id=pg_temp.fm_familie(v_imp,v_el) AND rolle='partner'
+     AND person_id<>(SELECT canonical_person_id FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,fm-d,persona}')::uuid);
+  PERFORM pg_temp.fm_vkoer(v_imp,'gd-v4',jsonb_build_array(pg_temp.fm_vpayload(s,'fm-d',1,'fm-d#1')),'FAMILY_MARRIAGE_AFVIGER');
+  PERFORM pg_temp.rygrad_tjek('marriage_genbrug_afviser_aendret_tilstand',(SELECT count(*) FROM private.interpretation_promotion)=v_disp+1);
 END $test$;
 ROLLBACK;
 \echo OK familie
