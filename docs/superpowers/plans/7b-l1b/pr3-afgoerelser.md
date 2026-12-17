@@ -266,3 +266,9 @@ Opus' review (`task-16b-review.md`) har vurderet Codex' adversariale review (`co
 - **I1:** pins og opgraderingstest for `red_fortryd_change_set` og `red_slet_person_helt` (B52 krævede det allerede).
 - **Til Task 17:** vinduet håndhæves i fortrydelsens beregning, og fristen gælder også efter skjul (Codex I5). Genbrug af familietrinnet (S8) går på nettoeffekt (Codex I7, del 2). Genåbning og `fjernet`. Redaktionens narrativ-undo på importens narrativer lukker vinduet (Codex I8).
 - **Codex I2** (person-id i godkendelsens autorisation efter personsletning): det er kun et id uden personoplysninger, ligesom S44a-resten. Kendt rest i PR-beskrivelsen.
+
+## 12. Afgørelser fra review af 16b, runde 2 (17/12)
+
+- **B55a (foreløbig, projektejeren ser den igennem; invariant 8).** Personsletningens S39f-blokering (`anden_promotion`) viger for importens egne promotions, dvs. promotions hvis INSERT står på en imports skriveliste. Personsletningen sletter dem som en del af personens spor. Purgens change_set lukker importens vindue (B56), så fortryd stoppes bagefter. *Hvorfor:* en ægtefælle, som importen selv har oprettet, kunne ellers kun slettes efter en fortrydelse, og fortrydelse er ikke altid mulig (vinduet kan være lukket, og B53-afvigelser kan spærre). *Pris:* en slettet persons importvielse fjernes midt i en aktiveret import, og redaktøren må rydde resten af importen.
+- **B63a (N1).** Spøgelsesfamilier begrænses til familier, der har en kopi i fortrydelsens revisionsspor (`tabel='family'`). `change_event`-grenen udgår. Live-reglen (højst én anden partner, ingen andre medlemmer) gælder også for kopiens medlemmer. *Pris:* personsletning af én person sletter andre medlemmers historik om en familie, som en redaktør har slettet.
+- **B63's udvidelse af gaten** (et id uden `person`-række med spor i kopier, `canonical_person_id` eller historik) ændrer adfærd i prod. Den skal stå i PR-beskrivelsen og i `docs/decisions.md`, når PR 3 merges.
