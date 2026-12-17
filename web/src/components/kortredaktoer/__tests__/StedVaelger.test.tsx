@@ -76,6 +76,41 @@ it('vælger med piletaster og Enter, og pilene løber rundt', async () => {
   expect(screen.queryByRole('option')).toBeNull();
 });
 
+it('ruller det aktive hit ind i synsfeltet', async () => {
+  const rul = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: rul, configurable: true });
+  try {
+    render(<StedVaelger register={register} valgt={null} onVaelg={vi.fn()} label="Mål" />);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Mål' }), 'testrup');
+    await userEvent.keyboard('{ArrowDown}');
+    expect(rul).toHaveBeenLastCalledWith({ block: 'nearest' });
+    expect(rul.mock.contexts.at(-1)).toBe(screen.getAllByRole('option')[0]);
+  } finally {
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  }
+});
+
+it('Esc rydder søgning og aktivt hit uden at lukke omgivelserne; Esc uden søgning går videre', async () => {
+  const luk = vi.fn();
+  document.addEventListener('keydown', luk);
+  try {
+    render(<StedVaelger register={register} valgt={null} onVaelg={vi.fn()} label="Mål" />);
+    const felt = screen.getByRole<HTMLInputElement>('combobox', { name: 'Mål' });
+    await userEvent.type(felt, 'testrup');
+    await userEvent.keyboard('{ArrowDown}');
+    luk.mockClear();
+    await userEvent.keyboard('{Escape}');
+    expect(felt.value).toBe('');
+    expect(felt.getAttribute('aria-activedescendant')).toBeNull();
+    expect(screen.queryByRole('option')).toBeNull();
+    expect(luk).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}');
+    expect(luk).toHaveBeenCalledOnce();
+  } finally {
+    document.removeEventListener('keydown', luk);
+  }
+});
+
 it('siger det, når intet sted passer', async () => {
   render(<StedVaelger register={register} valgt={null} onVaelg={vi.fn()} label="Mål" />);
   await userEvent.type(screen.getByRole('combobox', { name: 'Mål' }), 'zzz');

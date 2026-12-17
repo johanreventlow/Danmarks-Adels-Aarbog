@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { RegisterSted } from '../../data/kortredaktoer';
 import { T } from '../../theme';
 import { dialogFelt, dialogLabel } from './Dialog';
@@ -40,7 +40,21 @@ export function StedVaelger({ register, udelad, udeladTyper, valgt, onVaelg, lab
     soegefelt.current?.focus();
   }
 
+  // Det aktive hit skal være synligt i den rullende liste.
+  const aktivtId = aktivtHit ? optionId(aktivtHit.id) : null;
+  useEffect(() => {
+    if (aktivtId) document.getElementById(aktivtId)?.scrollIntoView?.({ block: 'nearest' });
+  }, [aktivtId]);
+
   function taster(e: React.KeyboardEvent<HTMLInputElement>) {
+    // Esc rydder først søgningen og det aktive hit; først et Esc uden søgning lukker dialogen.
+    if (e.key === 'Escape' && (soegning || aktiv >= 0)) {
+      e.preventDefault();
+      e.stopPropagation();
+      setSoegning('');
+      setAktiv(-1);
+      return;
+    }
     if (hits.length === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
