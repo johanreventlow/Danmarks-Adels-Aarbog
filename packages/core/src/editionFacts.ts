@@ -765,6 +765,13 @@ export function udgaverMedFakta(input: UdgaveFaktaInput): string[] {
   return sorterUdgaver(input.udgaver).map((u) => u.sourceId).filter((id) => fs.some((f) => f.udgave === id));
 }
 
+// #687: udgaver, hvis eneste fakta er stedet som værdi (V3). De har en chip, men må ikke ændre standardudgaven
+// (`byggUdgaveVaelger`'s fjerde parameter), som før V3.
+export function udgaverKunMedStedfakta(input: UdgaveFaktaInput): string[] {
+  const fs = fakta(input, false);
+  return udgaverMedFakta(input).filter((id) => fs.filter((f) => f.udgave === id).every((f) => f.stedSomVaerdi));
+}
+
 export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): UdgaveFaktaVisning {
   if (valgt == null) {
     const alle = linjerFor(fakta(input, true));
