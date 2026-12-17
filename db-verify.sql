@@ -15928,12 +15928,12 @@ BEGIN
     ('private.begin_reimport_kerne(uuid,text,text)','fd17e35e92ae560a7440009a4eba21db','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_undtagelser()','823dcd1c5416c6c7e898c59b5891a335','search_path=pg_catalog, public, private',NULL),
     ('public.red_begin_reimport(uuid,text,text)','88283b36392bb5000bb22a599bb5db05','search_path=pg_catalog, public, private','authenticated'),
-    ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','6214ff88efcd0c20668f6cf617afb060','search_path=pg_catalog, public, private',NULL),
+    ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','e8660a825abbad5d3c2c609cc64319d2','search_path=pg_catalog, public, private',NULL),
     ('public.red_begin_import_batch(uuid,uuid,text,text)','1fbc68450bf523ba329f98899e365faa','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_begin_import_overgang(uuid,uuid,text,text)','71146b4b2ad1cb05da4286d174ffb3f8','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_import_skrevet(uuid)','5f56ed1b3e3adc1879b9e398f29a8d9a','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_apply_reimport_import_activate(uuid,text,jsonb)','dddeeb0fd5485ae19e2869adef146e98','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_apply_reimport_import_hide(uuid,text,jsonb)','7ee89f22603ab6305761422331023613','search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_apply_reimport_import_activate(uuid,text,jsonb)','4c0095027edd3fbf371c1fb6d0c5b09d','search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_apply_reimport_import_hide(uuid,text,jsonb)','2cbe54d1fc44cc5d229692a41f0dc978','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)','199db25f4e6c16274cfe400c769ce8c8','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_family_create(uuid,text,jsonb)','cf18e9c080f5f693d4f129f2268b75f3','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','1800f86342d04a5961f14fe2e325f09f','search_path=pg_catalog, public, private, extensions','authenticated'),
@@ -15945,9 +15945,13 @@ BEGIN
     ('private.reject_narrative_publication_event_mutation()','68ff5e900a5e7be33e0d7865b8a66122','search_path=pg_catalog, public, private',NULL),
     ('private.creation_import_slettetilladte_tabeller()','77e78c992fb35192801e36f2fb227689','search_path=pg_catalog, public, private',NULL),
     ('private.slettetilladelse_tilladt(text,jsonb)','653ecdbd1c0a8f732e6bcf660932a5f2','search_path=pg_catalog, private',NULL),
-    ('private.slettetilladelse_giv(text,jsonb)','a11319d08a694214aa5efa07939908a7','search_path=pg_catalog, private',NULL),
+    ('private.slettetilladelse_giv(text,jsonb)','8a204e3ab1e4f839138a4f0250ec9d59','search_path=pg_catalog, private',NULL),
     ('private.slettetilladelse_ryd()','1ab650cabe5079ead518d01db1b10d1e','search_path=pg_catalog, private',NULL),
-    ('private.udskudte_fjern(uuid)','fbe28cf0e9c4d22a185ac81c12efbf33','search_path=pg_catalog, public, private',NULL)
+    ('private.udskudte_fjern(uuid)','5d2a29dfe74f0dda3ef79d307eaa5273','search_path=pg_catalog, public, private',NULL),
+    ('private.import_personer(uuid)','f9afa22c851dedb770119301ff8e4d45','search_path=pg_catalog, public, private',NULL),
+    ('private.import_narrativer(uuid,boolean)','a083dbc9fd8b972b0a1a85b44ad7151b','search_path=pg_catalog, public, private',NULL),
+    ('private.import_overgang_guard(uuid,text,jsonb,text)','943ea63220a4364f9bc1aed47dc06df6','search_path=pg_catalog, public, private',NULL),
+    ('private.import_overgang_laas(uuid,text)','3a2bfceab9df21f61718b0c88a8dd114','search_path=pg_catalog, public, private',NULL)
   ) AS p(sig,body_sha,config,klient)
   LOOP
     v_proc:=to_regprocedure(r.sig);
@@ -15969,6 +15973,12 @@ BEGIN
         AND format_type(a.atttypid,a.atttypmod)='integer' AND a.attnotnull
         AND pg_get_expr(d.adbin,d.adrelid)='1') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: import-fortryd-l1b — private.creation_import_batch.koersel mangler eller afviger';
+  END IF;
+  -- Task 15b (B44): aktiveringstidspunktet; NULL udenfor status publiceret.
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute a
+      WHERE a.attrelid=to_regclass('private.creation_import') AND a.attname='publiceret_at' AND a.attnum>0 AND NOT a.attisdropped
+        AND format_type(a.atttypid,a.atttypmod)='timestamp with time zone' AND NOT a.attnotnull) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-fortryd-l1b — private.creation_import.publiceret_at mangler eller afviger';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid='private.creation_import_batch'::regclass AND c.contype='c'
                     AND pg_get_constraintdef(c.oid) LIKE '%koersel > 0%') THEN
