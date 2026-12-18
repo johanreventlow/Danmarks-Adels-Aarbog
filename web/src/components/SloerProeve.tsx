@@ -7,12 +7,12 @@ export const VIS_SLOER_PROEVE = typeof window !== 'undefined'
   && window.location.hostname === 'daa-kort-preview.vercel.app';
 
 export function SloerProeve({ mapRef }: { mapRef: RefObject<maplibregl.Map | null> }) {
-  const [r13, setR13] = useState(36);
-  const [r17, setR17] = useState(36);
-  const [opacity, setOpacity] = useState(0.45);
-  const [fraZoom, setFraZoom] = useState(13);
-  const [bloed, setBloed] = useState(1);
-  const [klyngeTil, setKlyngeTil] = useState(12);
+  const [r13, setR13] = useState(80);
+  const [r17, setR17] = useState(120);
+  const [opacity, setOpacity] = useState(0.55);
+  const [fraZoom, setFraZoom] = useState(11);
+  const [bloed, setBloed] = useState(0.8);
+  const [klyngeTil, setKlyngeTil] = useState(11);
   const [klyngeRadius, setKlyngeRadius] = useState(30);
   const [zoom, setZoom] = useState<number | null>(null);
   const [map, setMap] = useState<maplibregl.Map | null>(null);
@@ -72,8 +72,8 @@ export function SloerProeve({ mapRef }: { mapRef: RefObject<maplibregl.Map | nul
       {raekke('klynger til zoom', klyngeTil, 4, 16, 1, setKlyngeTil)}
       {raekke('klyngeradius', klyngeRadius, 10, 80, 1, setKlyngeRadius)}
       {raekke('slør fra zoom', fraZoom, 6, 16, 1, setFraZoom)}
-      {raekke('radius z13', r13, 10, 80, 1, setR13)}
-      {raekke('radius z17', r17, 10, 120, 1, setR17)}
+      {raekke('radius z13', r13, 10, 200, 1, setR13)}
+      {raekke('radius z17', r17, 10, 300, 1, setR17)}
       {raekke('tydelighed', opacity, 0.1, 0.9, 0.05, setOpacity)}
       {raekke('blødhed', bloed, 0, 1, 0.05, setBloed)}
     </div>
