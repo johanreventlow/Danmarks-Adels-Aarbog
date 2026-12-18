@@ -67773,7 +67773,13 @@ BEGIN
   RETURN QUERY
   SELECT DISTINCT x.fid FROM (
     SELECT (m.raekke->>'family_id')::bigint AS fid FROM private.creation_import_fortrydelse_raekke m
-     WHERE m.tabel='family_member' AND m.person_ids @> ARRAY[p_person_id] AND m.raekke->>'person_id'=p_person_id::text) x
+     WHERE m.tabel='family_member' AND m.person_ids @> ARRAY[p_person_id] AND m.raekke->>'person_id'=p_person_id::text
+       -- B63c (fix-runde 5): fortrydelsens import oprettede selv familien (INSERT på family på skrivelisten, samme pk-form som
+       -- writerne bruger); skrivelisten slettes hverken af personsletning eller fortrydelse.
+       AND EXISTS (SELECT 1 FROM private.creation_import_fortrydelse fd
+         JOIN private.creation_import_write w ON w.import_id=fd.import_id
+         WHERE fd.id=m.fortrydelse_id AND w.tabel='family' AND w.op='INSERT'
+           AND w.pk=jsonb_build_object('id',(m.raekke->>'family_id')::bigint))) x
   WHERE x.fid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.family f WHERE f.id=x.fid)
     AND NOT EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke m
       WHERE m.tabel='family_member' AND m.raekke->>'family_id'=x.fid::text
