@@ -766,18 +766,20 @@ test('Generationer har ingen linje-/slægtledsbjælke og viser kun årstal på k
   expect(view.queryByText(years)).toBeNull();
 });
 
+// På vejen ligger den røde stiplede streg oven på den grå, så den grå står tilbage, når vejen toner ud under et træk.
 test.each([
-  { meId: '101', farve: Colors.bordeaux },
-  { meId: '404', farve: 'rgba(34,31,26,0.13)' },
-])('Generationer stipler den formodede kant på sporet med $farve', async ({ meId, farve }) => {
+  { meId: '101', farve: Colors.bordeaux, antal: 2 },
+  { meId: '404', farve: 'rgba(34,31,26,0.13)', antal: 1 },
+])('Generationer stipler den formodede kant på sporet med $farve', async ({ meId, farve, antal }) => {
   useStore.setState({ model: stitrae, focusId: '303', meId });
   const view = await vis('/dit-stamtrae');
   fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
   sporLayout(view);
 
   const stiplet = view.UNSAFE_getAllByType(Line).filter((streg) => streg.props.strokeDasharray);
-  expect(stiplet).toHaveLength(1);
-  expect(stiplet[0].props.stroke).toBe(farve);
+  expect(stiplet).toHaveLength(antal);
+  expect(stiplet[0].props.stroke).toBe('rgba(34,31,26,0.13)');
+  expect(stiplet[antal - 1].props.stroke).toBe(farve);
 });
 
 test('hjem står øverst i Gå til person og bevarer visningen', async () => {
@@ -1308,6 +1310,41 @@ test('vejbeskrivelsen står i båndet over træet, under hjælpeteksten, ikke i 
   expect(tekster[0]).toBe('↕ generationer · ↔ søskende · ↔ over dig: far / mor');
   expect(tekster[1]).toMatch(/^[▲▼◂▸]/);
   expect(within(view.getByTestId('generationer-gitter')).queryByText(/^[▲▼◂▸] /)).toBeNull();
+});
+
+// 17/12: fokus skifter først, når rækken falder til ro; indtil da toner vejen ud, så den ikke peger fra det forrige kort.
+test('vejen toner ud under et træk i søskende- og forælderrækken og kommer igen, når rækken står stille', async () => {
+  jest.useFakeTimers();
+  const view = await visHolm();
+  const synlighed = () => StyleSheet.flatten(view.getByTestId('generationer-vejtekst').props.style).opacity ?? 1;
+  const vent = async (ms: number) => { await act(async () => { jest.advanceTimersByTime(ms); }); };
+  expect(synlighed()).toBe(1);
+
+  fireEvent(fokusRaekke(view), 'scrollBeginDrag', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  await vent(300);
+  expect(synlighed()).toBe(0);
+  // Momentum efter slip: vejen bliver væk, til rækken står stille.
+  fireEvent(fokusRaekke(view), 'scrollEndDrag', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  fireEvent(fokusRaekke(view), 'momentumScrollBegin', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  await vent(1000);
+  expect(synlighed()).toBe(0);
+  fireEvent(fokusRaekke(view), 'momentumScrollEnd', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  await vent(300);
+  expect(synlighed()).toBe(1);
+
+  // Slip uden fart giver intet momentum-slut: vejen kommer alligevel igen.
+  fireEvent(fokusRaekke(view), 'scrollBeginDrag', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  fireEvent(fokusRaekke(view), 'scrollEndDrag', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  await vent(1000);
+  expect(synlighed()).toBe(1);
+
+  // Forælderrækken (far/mor) gør det samme.
+  fireEvent(pager(view), 'scrollBeginDrag', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  await vent(300);
+  expect(synlighed()).toBe(0);
+  fireEvent(pager(view), 'scrollEndDrag', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  await vent(1000);
+  expect(synlighed()).toBe(1);
 });
 
 test('bjælken og forklaringen er væk; hjælpeteksten nævner far og mor', async () => {
