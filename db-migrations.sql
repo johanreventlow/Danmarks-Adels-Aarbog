@@ -67886,6 +67886,12 @@ BEGIN
   SELECT source_id,profile_id INTO v_source_id,v_profile_id FROM private.reimport_authorization WHERE id=p_authorization_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'REIMPORT_WRITER_AUTHORIZATION_INVALID'; END IF;
   PERFORM private.lock_reimport_writer(v_source_id,v_profile_id);
+  -- Genlæs efter låsen (discovery-to-lock drift): kernen nedenfor opdager tuplen igen, men først efter denne lås, så dens
+  -- egen sammenligning ser aldrig en ændring sket, mens vi ventede. Vagten skal derfor stå her, før noget forbruges.
+  IF NOT EXISTS (SELECT 1 FROM private.reimport_authorization a WHERE a.id=p_authorization_id
+                   AND a.source_id IS NOT DISTINCT FROM v_source_id AND a.profile_id IS NOT DISTINCT FROM v_profile_id FOR UPDATE) THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_AUTHORIZATION_INVALID';
+  END IF;
   -- K2 (Codex 4a F1): en autorisation udstedt til en import (import_metadata.import_id) kan kun forbruges af importens egen
   -- startvej (red_begin_import_batch eller red_begin_import_overgang), ellers kunne dens batch skrives uden importkobling,
   -- skriveliste og finalize. Gamle autorisationer uden importbinding går den almindelige vej som hidtil.

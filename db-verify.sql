@@ -15930,7 +15930,7 @@ BEGIN
     ('private.import_overgang_startstatus(text)','5abb47a586e5b588cf38d8f9d5c48e07','search_path=pg_catalog',NULL),
     ('private.begin_reimport_kerne(uuid,text,text)','e279ace80215ef1d06ae3668707e04a9','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_undtagelser()','6af894f57100e5bb098025bbc4d7154c','search_path=pg_catalog, public, private',NULL),
-    ('public.red_begin_reimport(uuid,text,text)','88283b36392bb5000bb22a599bb5db05','search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_begin_reimport(uuid,text,text)','c12d08e0001606ce74d5cb763b937d4c','search_path=pg_catalog, public, private','authenticated'),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','88d5f5d958d73e7f55be593841df1a52','search_path=pg_catalog, public, private',NULL),
     ('public.red_begin_import_batch(uuid,uuid,text,text)','1fbc68450bf523ba329f98899e365faa','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_begin_import_overgang(uuid,uuid,text,text)','71146b4b2ad1cb05da4286d174ffb3f8','search_path=pg_catalog, public, private','authenticated'),
