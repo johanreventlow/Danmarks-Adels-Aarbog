@@ -5,10 +5,11 @@
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, embedeAarTaeller, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, embedeAarTaeller, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, type StedForFakta, type StedRaekke } from '@daa/core';
 import type { VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
+import { hentGeoDetaljer } from './geoDatoer';
 import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
 
 // Rå narrativ-række med source-join (PostgREST embedded resource).
@@ -261,6 +262,21 @@ type RawPersonRel = {
   period_type?: string | null; // #530: 'floruit' = embedet er kun belagt på datoen (»nævnt som …«)
 };
 
+// #687: personens faktums steder (fact.sted_id → place) og detaljer (fact_steddetalje) til faktumlinjen. Tolerant: enhver
+// fejl — også en synkron — giver {}, så linjerne står uden sted og aldrig med en fejlbesked (ingen orThrow). Samme
+// select-streng som mobilens personFakta.ts (paritetstesten).
+async function fetchStedForFakta(numIds: number[]): Promise<StedForFakta> {
+  try {
+    const res = await supabase.from('fact').select('id,sted_id,place:sted_id(navn,type)')
+      .eq('subjekt_type', 'person').in('subjekt_id', numIds).not('sted_id', 'is', null);
+    if (!res || res.error || !Array.isArray(res.data)) return {};
+    const raekker = res.data as unknown as StedRaekke[];
+    return stedForFaktaFraRaekker(raekker, await hentGeoDetaljer(supabase, raekker.map((r) => r.id)));
+  } catch {
+    return {};
+  }
+}
+
 // Proveniens for personer UDEN bog-nummer (de 627 ægtefæller): fact → assertion → citation →
 // source. Tre flade opslag, fordi assertion.target_id er polymorf og derfor uden FK at neste på.
 async function fetchProveniens(numIds: number[]): Promise<SourceRef[]> {
@@ -414,7 +430,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
     }
     const contractVersion = await hentKontraktVersion(rpcClient.rpc!.bind(rpcClient));
     const usesV2 = contractVersion >= 2;
-    const [narr, rels, media, rpcVersions, factRows, kladder] = await Promise.all([
+    const [narr, rels, media, rpcVersions, factRows, kladder, stedForFakta] = await Promise.all([
       // V1 keeps its existing fallback query.  At contract v2 this query is
       // never issued: event text is available only through the v2 RPC.
       usesV2
@@ -454,6 +470,8 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
         // .catch, ikke then(_, fejl): også et kast i selve svarbehandlingen må kun ramme fakta-sektionen.
         .catch(() => null),
       usesV2 && redaktoer ? fetchRedaktionKladder(numIds) : Promise.resolve([] as BioSourceVersionV2[]),
+      // #687: stedet på faktumlinjen, parallelt med fakta-RPC'en (tolerant, giver {} ved fejl).
+      fetchStedForFakta(numIds),
     ]);
     // Udgave-versioner (§7.18): ÉN version pr. DAA-udgave, nyeste først. Kandidater ordnet
     // kanonisk (id) FØRST, så en samme_som-foldet person med narrativ i samme udgave fra
@@ -527,6 +545,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
         udgaveForPersonRaekke: udgaveKontekst?.udgaveForPersonRaekke ?? {},
         fritekstKilde,
         slukketEnighed: SLUKKET_ENIGHED,
+        stedForFakta,
       }
       : null;
     return { bio, bioVersions, offices, estates, media, sources, facts, factsError: factRows === null, faktaInput };
