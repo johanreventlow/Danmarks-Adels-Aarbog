@@ -12,6 +12,8 @@ export function SloerProeve({ mapRef }: { mapRef: RefObject<maplibregl.Map | nul
   const [opacity, setOpacity] = useState(0.45);
   const [fraZoom, setFraZoom] = useState(13);
   const [bloed, setBloed] = useState(1);
+  const [klyngeTil, setKlyngeTil] = useState(12);
+  const [klyngeRadius, setKlyngeRadius] = useState(30);
   const [zoom, setZoom] = useState<number | null>(null);
   const [map, setMap] = useState<maplibregl.Map | null>(null);
 
@@ -39,6 +41,18 @@ export function SloerProeve({ mapRef }: { mapRef: RefObject<maplibregl.Map | nul
     return () => { map.off('styledata', anvend); map.off('zoom', zoomet); };
   }, [map, r13, r17, opacity, bloed, fraZoom]);
 
+  // Klyngerne ligger på kildens indstillinger; kilden findes først efter kortets 'load'.
+  useEffect(() => {
+    if (!map) return;
+    const klyng = () => {
+      const kilde = map.getSource('kort-steder') as maplibregl.GeoJSONSource | undefined;
+      kilde?.setClusterOptions({ cluster: true, clusterMaxZoom: klyngeTil, clusterRadius: klyngeRadius });
+    };
+    if (map.getSource('kort-steder')) klyng();
+    else map.once('load', klyng);
+    return () => { map.off('load', klyng); };
+  }, [map, klyngeTil, klyngeRadius]);
+
   const raekke = (navn: string, v: number, min: number, max: number, trin: number, saet: (n: number) => void) => (
     <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
       <span style={{ width: 92 }}>{navn}</span>
@@ -54,7 +68,9 @@ export function SloerProeve({ mapRef }: { mapRef: RefObject<maplibregl.Map | nul
         border: '1px solid rgba(34,31,26,0.2)', borderRadius: 8, padding: '6px 10px', fontSize: 12, fontFamily: 'monospace',
       }}
     >
-      <div style={{ marginBottom: 4 }}>Slør-prøve · zoom {zoom == null ? '–' : zoom.toFixed(1)} (klynger til 12)</div>
+      <div style={{ marginBottom: 4 }}>Slør-prøve · zoom {zoom == null ? '–' : zoom.toFixed(1)}</div>
+      {raekke('klynger til zoom', klyngeTil, 4, 16, 1, setKlyngeTil)}
+      {raekke('klyngeradius', klyngeRadius, 10, 80, 1, setKlyngeRadius)}
       {raekke('slør fra zoom', fraZoom, 6, 16, 1, setFraZoom)}
       {raekke('radius z13', r13, 10, 80, 1, setR13)}
       {raekke('radius z17', r17, 10, 120, 1, setR17)}
