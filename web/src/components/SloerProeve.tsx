@@ -10,6 +10,8 @@ export function SloerProeve({ mapRef }: { mapRef: RefObject<maplibregl.Map | nul
   const [r13, setR13] = useState(36);
   const [r17, setR17] = useState(36);
   const [opacity, setOpacity] = useState(0.45);
+  const [fraZoom, setFraZoom] = useState(13);
+  const [bloed, setBloed] = useState(1);
   const [zoom, setZoom] = useState<number | null>(null);
   const [map, setMap] = useState<maplibregl.Map | null>(null);
 
@@ -26,6 +28,8 @@ export function SloerProeve({ mapRef }: { mapRef: RefObject<maplibregl.Map | nul
       if (!map.getLayer(SKYGGE_ID)) return;
       map.setPaintProperty(SKYGGE_ID, 'circle-radius', ['interpolate', ['linear'], ['zoom'], 13, r13, 17, r17]);
       map.setPaintProperty(SKYGGE_ID, 'circle-opacity', opacity);
+      map.setPaintProperty(SKYGGE_ID, 'circle-blur', bloed);
+      map.setLayerZoomRange(SKYGGE_ID, fraZoom, 24);
     };
     const zoomet = () => setZoom(map.getZoom());
     anvend();
@@ -33,7 +37,7 @@ export function SloerProeve({ mapRef }: { mapRef: RefObject<maplibregl.Map | nul
     map.on('styledata', anvend);
     map.on('zoom', zoomet);
     return () => { map.off('styledata', anvend); map.off('zoom', zoomet); };
-  }, [map, r13, r17, opacity]);
+  }, [map, r13, r17, opacity, bloed, fraZoom]);
 
   const raekke = (navn: string, v: number, min: number, max: number, trin: number, saet: (n: number) => void) => (
     <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -50,10 +54,12 @@ export function SloerProeve({ mapRef }: { mapRef: RefObject<maplibregl.Map | nul
         border: '1px solid rgba(34,31,26,0.2)', borderRadius: 8, padding: '6px 10px', fontSize: 12, fontFamily: 'monospace',
       }}
     >
-      <div style={{ marginBottom: 4 }}>Slør-prøve · zoom {zoom == null ? '–' : zoom.toFixed(1)} (slør fra 13)</div>
+      <div style={{ marginBottom: 4 }}>Slør-prøve · zoom {zoom == null ? '–' : zoom.toFixed(1)} (klynger til 12)</div>
+      {raekke('slør fra zoom', fraZoom, 6, 16, 1, setFraZoom)}
       {raekke('radius z13', r13, 10, 80, 1, setR13)}
       {raekke('radius z17', r17, 10, 120, 1, setR17)}
       {raekke('tydelighed', opacity, 0.1, 0.9, 0.05, setOpacity)}
+      {raekke('blødhed', bloed, 0, 1, 0.05, setBloed)}
     </div>
   );
 }
