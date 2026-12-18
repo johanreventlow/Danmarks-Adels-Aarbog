@@ -99,7 +99,9 @@ for db in "$dbf" "$dbp"; do
       import_fortryd_personer_fan_out purge_historik_slettet_familie skjul_efter_partner_purge purge_redaktoer_slettet_familie \
       purge_spoegelsesfamilie_alle_medlemmer purge_barnloes_importaegtefaelle purge_fremmed_familie_ikke_spoegelse \
       fortryd_change_set_afviser_importens_saet redaktion_kan_ikke_fortryde_fortrydelsen \
-      aktivering_ingen_change_set_udskudt; do
+      aktivering_ingen_change_set_udskudt \
+      publicer_udgave_springer_import_over publicer_personer_springer_import_over publicer_efter_aktivering_uaendret \
+      publicer_uden_import_bitidentisk; do
     q "$db" -v gruppe="$gruppe" -f tests/sql/test-import-fortryd.sql
   done
 done

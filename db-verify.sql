@@ -15974,7 +15974,10 @@ BEGIN
     ('private.person_purge_findes(bigint)','6ab751a2c3c42acd6d1664dd033e8133','search_path=pg_catalog, public, private',NULL),
     ('public.red_slet_person_helt_preview(bigint)','04f087c20fe057f9a46f70e581dfd109','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_slet_person_helt(bigint,text)','afc8f7a840138864245ea7c167dffe4f','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_fortryd_change_set(bigint,boolean)','a0f403813c2c8899e98440b8f346e624','search_path=public','authenticated')
+    ('public.red_fortryd_change_set(bigint,boolean)','a0f403813c2c8899e98440b8f346e624','search_path=public','authenticated'),
+    -- Task 15c (B57): importvagten (filter) i de to publiceringsfunktioner, web kalder (prodfunktioner, ACL uændret: kun authenticated).
+    ('public.red_publicer_udgave(bigint)','2de336f90be9467dbc4eb4189afa389d','search_path=public','authenticated'),
+    ('public.red_publicer_personer(bigint[])','7157447061779f1f3990a181f5db4e71','search_path=public','authenticated')
   ) AS p(sig,body_sha,config,klient)
   LOOP
     v_proc:=to_regprocedure(r.sig);

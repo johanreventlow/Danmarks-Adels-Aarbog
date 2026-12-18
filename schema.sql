@@ -11016,7 +11016,7 @@ END $$;
 -- stubs har ingen external_id). Redaktion-gated, revisions-tal returneres.
 CREATE OR REPLACE FUNCTION red_publicer_udgave(p_source_id bigint)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
-DECLARE v_n integer;
+DECLARE v_n integer; v_skip integer;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN
     RAISE EXCEPTION 'Kun redaktion må publicere en udgave (din rolle: %)', current_rolle();
@@ -11032,9 +11032,26 @@ BEGIN
                  JOIN family_member fm2 ON fm2.family_id = fm1.family_id
                  JOIN person_external_id pei ON pei.person_id = fm2.person_id
                    AND pei.source_id = p_source_id
-                 WHERE fm1.person_id = p.id));
+                 WHERE fm1.person_id = p.id))
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import i
+                    JOIN private.creation_import_write w ON w.import_id = i.id AND w.tabel = 'person' AND w.op = 'INSERT'
+                    WHERE i.status <> 'publiceret' AND w.pk = jsonb_build_object('id', p.id));
   GET DIAGNOSTICS v_n = ROW_COUNT;
-  RETURN jsonb_build_object('publiceret_source', p_source_id, 'personer_afstaget', v_n);
+  -- 7b L1b PR3 (Task 15c, B57): personer på skrivelisten for en import, der endnu ikke er aktiveret (status <> 'publiceret'), springes over;
+  -- antallet returneres. Det er et filter, ikke en afvisning: resten af udgaven/udvalget publiceres som før.
+  SELECT count(*) INTO v_skip FROM person p
+  WHERE p.staged = true
+    AND (EXISTS (SELECT 1 FROM person_external_id pei
+                 WHERE pei.person_id = p.id AND pei.source_id = p_source_id)
+      OR EXISTS (SELECT 1 FROM family_member fm1
+                 JOIN family_member fm2 ON fm2.family_id = fm1.family_id
+                 JOIN person_external_id pei ON pei.person_id = fm2.person_id
+                   AND pei.source_id = p_source_id
+                 WHERE fm1.person_id = p.id))
+    AND EXISTS (SELECT 1 FROM private.creation_import i
+                    JOIN private.creation_import_write w ON w.import_id = i.id AND w.tabel = 'person' AND w.op = 'INSERT'
+                    WHERE i.status <> 'publiceret' AND w.pk = jsonb_build_object('id', p.id));
+  RETURN jsonb_build_object('publiceret_source', p_source_id, 'personer_afstaget', v_n, 'springes_over_import', v_skip);
 END $$;
 REVOKE ALL ON FUNCTION red_publicer_udgave(bigint) FROM PUBLIC, anon, authenticated;
 -- 2026-07-24: funktionen har sin egen interne redaktion-gate (som øvrige red_*-RPC'er) —
@@ -11045,7 +11062,7 @@ GRANT EXECUTE ON FUNCTION red_publicer_udgave(bigint) TO authenticated;
 -- partnere (samme partner-stub-inklusion som red_publicer_udgave, blot scopet til udvalget).
 CREATE OR REPLACE FUNCTION red_publicer_personer(p_person_ids bigint[])
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
-DECLARE v_n integer;
+DECLARE v_n integer; v_skip integer;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN
     RAISE EXCEPTION 'Kun redaktion må publicere personer (din rolle: %)', current_rolle();
@@ -11060,9 +11077,23 @@ BEGIN
     AND (p.id = ANY(p_person_ids)
       OR EXISTS (SELECT 1 FROM family_member fm1
                  JOIN family_member fm2 ON fm2.family_id = fm1.family_id
-                 WHERE fm1.person_id = p.id AND fm2.person_id = ANY(p_person_ids)));
+                 WHERE fm1.person_id = p.id AND fm2.person_id = ANY(p_person_ids)))
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import i
+                    JOIN private.creation_import_write w ON w.import_id = i.id AND w.tabel = 'person' AND w.op = 'INSERT'
+                    WHERE i.status <> 'publiceret' AND w.pk = jsonb_build_object('id', p.id));
   GET DIAGNOSTICS v_n = ROW_COUNT;
-  RETURN jsonb_build_object('valgte_person_ids', p_person_ids, 'personer_afstaget', v_n);
+  -- 7b L1b PR3 (Task 15c, B57): personer på skrivelisten for en import, der endnu ikke er aktiveret (status <> 'publiceret'), springes over;
+  -- antallet returneres. Det er et filter, ikke en afvisning: resten af udgaven/udvalget publiceres som før.
+  SELECT count(*) INTO v_skip FROM person p
+  WHERE p.staged = true
+    AND (p.id = ANY(p_person_ids)
+      OR EXISTS (SELECT 1 FROM family_member fm1
+                 JOIN family_member fm2 ON fm2.family_id = fm1.family_id
+                 WHERE fm1.person_id = p.id AND fm2.person_id = ANY(p_person_ids)))
+    AND EXISTS (SELECT 1 FROM private.creation_import i
+                    JOIN private.creation_import_write w ON w.import_id = i.id AND w.tabel = 'person' AND w.op = 'INSERT'
+                    WHERE i.status <> 'publiceret' AND w.pk = jsonb_build_object('id', p.id));
+  RETURN jsonb_build_object('valgte_person_ids', p_person_ids, 'personer_afstaget', v_n, 'springes_over_import', v_skip);
 END $$;
 
 -- Valideret + idempotent tilføj af person↔org/estate-relation (erstatter rå red_relation for UI).
