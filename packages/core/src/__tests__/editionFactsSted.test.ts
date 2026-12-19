@@ -836,3 +836,69 @@ describe('byggUdgaveFakta: kun-sted-fakta tilskrives rette udgave og dato (#731,
     expect(linje(w, 'begravelse')).toHaveLength(1);
   });
 });
+
+// #731 (Task 4, runde 2; spec Design 2 pkt. 9): den valgte udgaves eget sted og fælles steder bevares.
+describe('byggUdgaveFakta: eget sted og fælles steder bevares (#731, Task 4 runde 2)', () => {
+  const MOELLE = { stedId: 3, navn: 'Vestby Mølle', detalje: null };
+  const D = '3. maj 1700';
+  const redaktoer = (o: Partial<PublicPersonFactRow>) => row({ person_id: 30, source_id: null, source_label: null, ...o });
+  const ukendt = (stedId: number, navn: string) => ({ stedId, navn, detalje: null, kaedeUkendt: true as const });
+  const stedNoter = (l: { noter: { art: string }[] }) => l.noter.filter((n) => n.art === 'sted');
+  const begrav = (v: ReturnType<typeof byggUdgaveFakta>) => linje(v, 'begravelse')[0];
+
+  it('N1: den valgtes egne kun-sted-fakta sætter stedet på en linje, hvis dato kommer fra redaktøren eller en række uden udgave', () => {
+    const red = redaktoer({ date_raw: D }), aSted = r18({}), bSted = r39({});
+    expect(begrav(byggUdgaveFakta(input([red, aSted], [[aSted, KIRKE]]), '1')).sted).toBe('Testrup Kirke');
+    const v = byggUdgaveFakta(input([red, aSted, bSted], [[aSted, KIRKE], [bSted, SLOT]]), '1');
+    expect(begrav(v).sted).toBe('Testrup Kirke');
+    expect(stedNoter(begrav(v))).toEqual([]);
+    // redaktørens dato i den valgtes egen post (udgavens_ord falsk)
+    const a = r18({ date_raw: D, udgavens_ord: false });
+    expect(begrav(byggUdgaveFakta(input([a, aSted], [[aSted, KIRKE]]), '1')).sted).toBe('Testrup Kirke');
+  });
+
+  it.each(['begravelse', 'bisættelse'])('N2 (%s): ukendt kæde, A{K,S} mod B{K,S} og A{K,S} mod B{S} giver ingen kunI; K mod S er uændret', (t) => {
+    const k = ukendt(1, 'Testrup Kirke'), sl = ukendt(2, 'Prøveholm Slot');
+    const a1 = r18({ faktatype: t }), a2 = r18({ faktatype: t }), b1 = r39({ faktatype: t }), b2 = r39({ faktatype: t });
+    expect(byggUdgaveFakta(input([a1, a2, b1, b2], [[a1, k], [a2, sl], [b1, k], [b2, sl]]), '1').kunI).toEqual([]);
+    expect(byggUdgaveFakta(input([a1, a2, b2], [[a1, k], [a2, sl], [b2, sl]]), '1').kunI).toEqual([]);
+    expect(byggUdgaveFakta(input([a1, b2], [[a1, ukendt(1, 'Husum')], [b2, ukendt(2, 'Lundby')]]), '1').kunI)
+      .toEqual([{ udgave: D39, faktatype: t, vaerdier: ['Lundby'] }]);
+  });
+
+  it('spec: den valgtes egne kun-sted-fakta undertrykker ikke noter fra den andens daterede fakta', () => {
+    const a = r18({ date_raw: D }), aSted = r18({}), b = r39({ date_raw: D });
+    const v = byggUdgaveFakta(input([a, aSted, b], [[a, KIRKE], [aSted, SLOT], [b, SLOT]]), '1');
+    expect(begrav(v).noter).toEqual([{ art: 'sted', udgave: D39, steder: ['Prøveholm Slot'], sammeDato: true }]);
+    const bSted = r39({});
+    const w = byggUdgaveFakta(input([a, aSted, bSted], [[a, KIRKE], [aSted, SLOT], [bSted, SLOT]]), '1');
+    expect(stedNoter(begrav(w))).toEqual([]);
+  });
+
+  it('N3: ingen stednote for et sted, hvis navn står i værdien på samme udgaves »skriver«-note', () => {
+    const a = r18({ date_raw: D }), b = r39({ vaerdi_tekst: 'begravet i Prøveholm Slot' }), bSted = r39({});
+    const v = byggUdgaveFakta(input([a, b, bSted], [[a, KIRKE], [bSted, SLOT]]), '1');
+    expect(begrav(v).noter).toEqual([{ art: 'skriver', udgave: D39, vaerdier: ['begravet i Prøveholm Slot'] }]);
+  });
+
+  it('N4: den andens kun-sted udfylder, selv om dens eneste værdier er redaktørens (som-i-dag) eller en markeret posts', () => {
+    const a = r18({ date_raw: D }), bVaerdi = r39({ date_raw: '4. juni 1701', udgavens_ord: false }), bSted = r39({});
+    expect(begrav(byggUdgaveFakta(input([a, bVaerdi, bSted], [[bSted, SLOT]]), '1')).sted).toBe('Prøveholm Slot');
+    const kd = (sourceId: string, o: Partial<Koordinat> = {}): Koordinat => ({ sourceId, nr: null, side: null, provenance: 'placement', ...o });
+    const hoved = r39({ person_id: 600 }), markeret = r39({ person_id: 601, date_raw: '4. juni 1701' });
+    const v = byggUdgaveFakta(input([a, hoved, markeret], [[hoved, SLOT]], {
+      udgaveForPersonRaekke: { '10': '1', '600': '3', '601': '3' },
+      koordinatForPersonRaekke: { '600': kd('3', { side: '11' }), '601': kd('3', { side: '12' }) },
+      postMarkeringer: [{ fra: '601', til: '600', rolle: 'henviser_til' }] as PostMarkering[],
+    }), '1');
+    expect(begrav(v).sted).toBe('Prøveholm Slot');
+  });
+
+  it('N5: højst én »Kun i …«-post pr. udgave og faktatype, også ved blandet kendt og ukendt kæde', () => {
+    const a = r18({ faktatype: 'bisættelse' }), bY = r39({ faktatype: 'bisættelse' }), bX = r39({ faktatype: 'bisættelse' });
+    const v = byggUdgaveFakta(input([a, bY, bX], [[a, KIRKE], [bY, ukendt(9, 'Ukendtby')], [bX, { stedId: 10, navn: 'Andetsted', detalje: null }]]), '1');
+    const poster = v.kunI.filter((k) => k.udgave.sourceId === '3' && k.faktatype === 'bisættelse');
+    expect(poster).toHaveLength(1);
+    expect([...poster[0].vaerdier].sort()).toEqual(['Andetsted', 'Ukendtby']);
+  });
+});
