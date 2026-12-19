@@ -3,12 +3,32 @@
 // maplibre-gl er mocket globalt (src/test/setup.ts); her lyttes der på mock-klassernes prototyper.
 // Seglbillederne indlæses asynkront via Image; i denne test mockes registrerSeglBilleder, så den
 // resolver straks (selve registreringen testes i kortSeglBilleder.test.ts).
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import maplibregl from 'maplibre-gl';
+import { useState, type ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { stedsnoegle, type KortLag, type Periode } from '@daa/core';
+import { KORT_LAG, stedsnoegle, type KortLag, type Periode } from '@daa/core';
 import type { GeoPoint } from '../../data/types';
 import { GeoMap } from '../GeoMap';
+import { KortFiltre, type FilterNavn } from '../KortFiltre';
+
+// Forælder som i produktion: ejer, hvad der er åbent, og giver GeoMap det rigtige KortFiltre.
+function StyretKort({ points, ...rest }: ComponentProps<typeof GeoMap>) {
+  const [aaben, setAaben] = useState<FilterNavn | null>(null);
+  const lagtal = { foedsel: 1, vielse: 0, doed: 1, begravelse: 0, gods: 0 } as Record<KortLag, number>;
+  return (
+    <GeoMap
+      points={points} {...rest} filtreAabne={aaben !== null} onLukFiltre={() => setAaben(null)}
+      filtre={(
+        <KortFiltre
+          aaben={aaben} onAaben={setAaben} linjer={[]} linje={null} onLinje={() => {}}
+          spaend={[]} periode={null} onPeriode={() => {}} udenAar={0} visUdenAar={false} onVisUdenAar={() => {}}
+          lag={KORT_LAG} lagtal={lagtal} onLag={() => {}}
+        />
+      )}
+    />
+  );
+}
 
 vi.mock('../kortSeglBilleder', () => ({ registrerSeglBilleder: vi.fn(() => Promise.resolve()) }));
 
@@ -32,7 +52,8 @@ type Fc = { features: { properties: Egenskaber }[] };
 
 async function monter(
   points: GeoPoint[],
-  opts: { mode?: 'mini' | 'explorer'; lag?: KortLag[]; periode?: Periode | null; visUdenAar?: boolean; visTal?: boolean; udenCallbacks?: boolean } = {},
+  opts: { mode?: 'mini' | 'explorer'; lag?: KortLag[]; periode?: Periode | null; visUdenAar?: boolean; visTal?: boolean; udenCallbacks?: boolean; styret?: boolean;
+    ekstra?: Partial<ComponentProps<typeof GeoMap>> } = {},
 ) {
   const handlers: { ev: string; lag: string | string[] | null; fn: Handler }[] = [];
   const lag: LagSpec[] = [];
@@ -61,9 +82,10 @@ async function monter(
   const onVaelgGods = vi.fn();
   const metoder = opts.udenCallbacks ? {} : { onVaelgPerson, onVaelgGods, personNavn: (id: string) => `Navn ${id}` };
   const fitBounds = vi.spyOn(mapProto, 'fitBounds');
+  const Kort = opts.styret ? StyretKort : GeoMap;
   const traek = (p: GeoPoint[], o: typeof opts) => (
-    <GeoMap points={p} mode={o.mode ?? 'explorer'} lag={o.lag} periode={o.periode}
-      visUdenAar={o.visUdenAar} visTal={o.visTal} {...metoder} />
+    <Kort points={p} mode={o.mode ?? 'explorer'} lag={o.lag} periode={o.periode}
+      visUdenAar={o.visUdenAar} visTal={o.visTal} {...metoder} {...o.ekstra} />
   );
   const { rerender } = render(traek(points, opts));
   handlers.filter((h) => h.ev === 'load' && h.lag === null).forEach((h) => h.fn());
@@ -408,6 +430,110 @@ describe('GeoMap (kort spor 4)', () => {
     cleanup();
     await monter([LAANT], { mode: 'mini' });
     expect(screen.queryByTestId('kort-forklaring')).toBeNull();
+  });
+
+  describe('plads til filtre på kortet', () => {
+    it('filtre tegnes inde i rammen', async () => {
+      await monter([SIKKER], { ekstra: { filtre: <button>Hele slægten</button> } });
+      expect(within(screen.getByTestId('kort-filtre')).getByRole('button', { name: 'Hele slægten' })).toBeTruthy();
+    });
+
+    it('klik på et segl med åbne filtre lukker kun filtrene', async () => {
+      const onLukFiltre = vi.fn();
+      const { udloes, onVaelgPerson } = await monter([SIKKER], { ekstra: { filtreAabne: true, onLukFiltre } });
+      act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+      expect(onLukFiltre).toHaveBeenCalled();
+      expect(onVaelgPerson).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('klik på tomt kort med åbne filtre lukker filtrene', async () => {
+      const onLukFiltre = vi.fn();
+      const { udloesKort } = await monter([SIKKER], { ekstra: { filtreAabne: true, onLukFiltre } });
+      vi.spyOn(mapProto, 'queryRenderedFeatures').mockReturnValue([]);
+      act(() => udloesKort('click', { point: { x: 1, y: 1 } }));
+      expect(onLukFiltre).toHaveBeenCalledTimes(1);
+    });
+
+    it('tryk på kortet med åbent filter lukker kun filteret (rigtigt KortFiltre, forælderens tilstand)', async () => {
+      const { udloes, udloesKort, onVaelgPerson } = await monter([SIKKER], { styret: true });
+      fireEvent.click(screen.getByRole('button', { name: 'Lag' }));
+      expect(screen.getByRole('dialog', { name: 'Lag' })).toBeTruthy();
+      const kortflade = screen.getByTestId('kort-filtre').parentElement!.firstElementChild as HTMLElement;
+      // Tryk (pointerdown) lukker filteret via dokument-lytteren; først derefter kommer MapLibres click.
+      fireEvent.pointerDown(kortflade);
+      vi.spyOn(mapProto, 'queryRenderedFeatures').mockReturnValue([]);
+      act(() => { udloes('click', 'kort-steder', klik(SIKKER)); udloesKort('click', { point: { x: 1, y: 1 } }); });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(onVaelgPerson).not.toHaveBeenCalled();
+      // Næste klik uden åbent filter virker igen.
+      fireEvent.pointerDown(kortflade);
+      act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+      expect(onVaelgPerson).toHaveBeenCalledWith('per1');
+    });
+
+    it('boksen lukker, når filtrene åbner', async () => {
+      // Samme points-reference: ellers lukker dataeffekten boksen, og testen beviser intet.
+      const punkter = [SIKKER, SIKKER_DOED];
+      const { udloes, gengiv } = await monter(punkter);
+      act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+      expect(screen.getByRole('dialog')).toBeTruthy();
+      gengiv(punkter, { ekstra: { filtreAabne: true } });
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('forklaringen ligger under filtrene, og filtrene under stedboksen', async () => {
+      await monter([LAANT], { ekstra: { filtre: <button>F</button> } });
+      const z = (id: string) => Number(screen.getByTestId(id).style.zIndex);
+      expect(z('kort-forklaring')).toBeLessThan(z('kort-filtre'));
+      expect(z('kort-filtre')).toBeLessThan(4); // stedboksens zIndex
+    });
+
+    it('tomt kort: ingen fejl og tomTekst vises inde på kortet', async () => {
+      await monter([], { ekstra: { tomTekst: 'Ingen steder med de valgte lag.' } });
+      expect(screen.getByTestId('kort-tom').textContent).toBe('Ingen steder med de valgte lag.');
+    });
+
+    it('med filtre flytter kartouchen ned til venstre og kompasset op til højre', async () => {
+      await monter([SIKKER], { ekstra: { pynt: { kartouche: 'Slægtens Kort' }, filtre: <button>F</button> } });
+      expect(document.querySelector('.kartouche')?.classList.contains('kartouche-under-filtre')).toBe(true);
+      expect(screen.getByTestId('kompasrose').classList.contains('kompas-oppe')).toBe(true);
+      cleanup();
+      await monter([SIKKER], { ekstra: { pynt: { kartouche: 'Slægtens Kort' } } });
+      expect(document.querySelector('.kartouche')?.classList.contains('kartouche-under-filtre')).toBe(false);
+      expect(screen.getByTestId('kompasrose').classList.contains('kompas-oppe')).toBe(false);
+    });
+  });
+
+  describe('fuld skærm', () => {
+    type Fake = { sidste: { options?: { container?: HTMLElement } } | null };
+    const fake = () => (maplibregl as unknown as { FullscreenControl: Fake }).FullscreenControl;
+
+    it('fuldSkaerm tilføjer FullscreenControl med rammen som container', async () => {
+      fake().sidste = null;
+      const addControl = vi.spyOn(mapProto, 'addControl');
+      await monter([SIKKER], { ekstra: { fuldSkaerm: true } });
+      const container = fake().sidste?.options?.container;
+      expect(container?.classList.contains('kort-ramme')).toBe(true);
+      expect(addControl).toHaveBeenCalledWith(fake().sidste, 'top-right');
+    });
+
+    it('uden fuldSkaerm og i minikortet ingen FullscreenControl', async () => {
+      fake().sidste = null;
+      await monter([SIKKER]);
+      expect(fake().sidste).toBeNull();
+      cleanup();
+      await monter([SIKKER], { mode: 'mini', ekstra: { fuldSkaerm: true } });
+      expect(fake().sidste).toBeNull();
+    });
+
+    it('boksen lukker, når kortet skifter størrelse', async () => {
+      const { udloes, udloesKort } = await monter([SIKKER, SIKKER_DOED]);
+      act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+      expect(screen.getByRole('dialog')).toBeTruthy();
+      act(() => udloesKort('resize'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 
   describe('skygge under usikre punkter (#627)', () => {

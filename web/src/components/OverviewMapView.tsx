@@ -6,11 +6,9 @@ import { T } from '../theme';
 import type { Model } from '../data/types';
 import { kanoniskeLinjerPrPerson, synligeLinjer } from '../data/lineage';
 import { filterByLineage, samlKortSteder, KORT_LAG, type KortLag, type Periode } from '@daa/core';
-import { LagVaelger } from './LagVaelger';
 import { ViewHeader } from './primitives';
 import { GeoMap, MapFallback } from './lazyMaps';
-import { PeriodeVaelger } from './PeriodeVaelger';
-import { kortChipStil } from './kortChipStil';
+import { KortFiltre, type FilterNavn } from './KortFiltre';
 import type { GeoPoint } from '../data/types';
 
 // Stabil tom liste: et nyt [] pr. gengivelse ville få kortet til at sætte data og zoome ud igen.
@@ -20,6 +18,7 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
   model: Model | null; geoLoading: boolean; onPickPerson: (id: string) => void; onPickEstate: (id: string) => void;
 }) {
   const [linje, setLinje] = useState<string | null>(null);
+  const [aaben, setAaben] = useState<FilterNavn | null>(null);
   const [periode, setPeriode] = useState<Periode | null>(null);
   const [visUdenAar, setVisUdenAar] = useState(true);
   // Stabil tilstandsværdi: GeoMap tilpasser udsnittet, når samlingen skifter, så lag må ikke være et nyt array pr. gengivelse.
@@ -49,6 +48,9 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
     const alle = samlKortSteder(linjePunkter, { periode, visUdenAar });
     return alle.steder.length + alle.graa.length === 0;
   }, [antal, lag, linjePunkter, periode, visUdenAar]);
+  const tomTekst = antal > 0 ? undefined
+    : lag.length < KORT_LAG.length && !tomMedAlleLag ? 'Ingen steder med de valgte lag.'
+      : `Ingen steder kortlagt${periode ? ' i den valgte periode' : ' endnu'}${linje ? ' for denne linje' : ''}.`;
   const spaend = useMemo(() => allPoints.flatMap((p) => p.aar), [allPoints]);
   const periodeTekst = periode ? `${periode.fra}–${periode.til} · ` : '';
   const linjenavn = linjeList.find((l) => l.linje === linje)?.navn;
@@ -62,26 +64,10 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
         {geoLoading ? 'Indlæser kortlagte steder…'
           : `${periodeTekst}${antal} ${antal === 1 ? 'sted' : 'steder'} kortlagt${kortlaegning}.`}
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 16, marginBottom: 16 }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          <button onClick={() => setLinje(null)} style={kortChipStil(linje === null)}>Hele slægten</button>
-          {linjeList.map((l) => (
-            <button key={l.linje} onClick={() => setLinje(l.linje)} style={kortChipStil(linje === l.linje)}>
-              {l.navn ?? `Linje ${l.linje}`}
-            </button>
-          ))}
-        </div>
-        <LagVaelger valgte={lag} lagtal={lagtal} onValgte={setLag} />
-        <PeriodeVaelger
-          spaend={spaend}
-          periode={periode} onPeriode={setPeriode}
-          udenAar={udenAar} visUdenAar={visUdenAar} onVisUdenAar={setVisUdenAar}
-        />
-      </div>
       <div style={{ flex: 1, minHeight: 0, paddingBottom: 24 }}>
         {geoLoading ? (
           <MapFallback height="100%" />
-        ) : antal ? (
+        ) : (
           <Suspense fallback={<MapFallback height="100%" />}>
             <GeoMap
               points={linjePunkter}
@@ -89,15 +75,26 @@ export function OverviewMapView({ model, geoLoading, onPickPerson, onPickEstate 
               periode={periode}
               visUdenAar={visUdenAar}
               mode="explorer"
+              fuldSkaerm
               pynt={{ kartouche: 'Slægtens Kort' }}
               personNavn={(id) => model?.byId[id]?.name ?? null}
               onVaelgPerson={onPickPerson}
               onVaelgGods={onPickEstate}
+              filtre={
+                <KortFiltre
+                  aaben={aaben} onAaben={setAaben}
+                  linjer={linjeList} linje={linje} onLinje={setLinje}
+                  spaend={spaend} periode={periode} onPeriode={setPeriode}
+                  udenAar={udenAar} visUdenAar={visUdenAar} onVisUdenAar={setVisUdenAar}
+                  lag={lag} lagtal={lagtal} onLag={setLag}
+                />
+              }
+              filtreAabne={aaben !== null}
+              onLukFiltre={() => setAaben(null)}
+              tomTekst={tomTekst}
             />
           </Suspense>
-        ) : lag.length < KORT_LAG.length && !tomMedAlleLag ? (
-          <div style={{ color: T.inkMuted }}>Ingen steder med de valgte lag.</div>
-        ) : <div style={{ color: T.inkMuted }}>Ingen steder kortlagt{periode ? ' i den valgte periode' : ' endnu'}{linje ? ' for denne linje' : ''}.</div>}
+        )}
       </div>
     </div>
   );

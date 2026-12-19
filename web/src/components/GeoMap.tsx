@@ -6,7 +6,7 @@
 import type { Feature, FeatureCollection, Point } from 'geojson';
 import maplibregl, { type ExpressionSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   KORT_LAG, boundsOf, kortSkygger, kortStedEgenskaber, samlKortSteder,
   type KortLag, type KortSamling, type KortStedSamlet, type Periode,
@@ -112,6 +112,7 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
 
 export function GeoMap({
   points, lag = KORT_LAG, periode, visUdenAar = true, visTal = true, mode = 'explorer', personNavn, onVaelgPerson, onVaelgGods, height, pynt,
+  filtre, filtreAabne = false, onLukFiltre, tomTekst, fuldSkaerm = false,
 }: {
   /** Linjefiltrerede punkter; lag og periode anvendes her via samlKortSteder. */
   points: GeoPoint[];
@@ -129,12 +130,25 @@ export function GeoMap({
   height?: number | string;
   /** Kortpynt (målestok, kompasrose, evt. kartouche). Ingen pynt uden prop. */
   pynt?: { kartouche?: string };
+  /** Filterknapper i rammen (øverst til venstre); tegnes under stedboksen. */
+  filtre?: ReactNode;
+  /** Mens et filter er åbent, lukker ethvert kortklik kun filtrene (én ting åben ad gangen). */
+  filtreAabne?: boolean;
+  onLukFiltre?: () => void;
+  /** Tekst inde på kortet, fx når lagvalget ikke levner nogen steder. */
+  tomTekst?: string;
+  /** Knap til fuld skærm for hele rammen (kun i explorer). */
+  fuldSkaerm?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const callbacksRef = useRef({ onVaelgPerson, onVaelgGods });
+  const callbacksRef = useRef({ onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre });
   const rammeRef = useRef<HTMLDivElement>(null);
+  // Var et filter åbent, da trykket begyndte? KortFiltre lukker sig selv på pointerdown, så MapLibres click (efter
+  // pointerup) ville ellers se et allerede lukket filter og åbne sted/person.
+  const aabneVedTryk = useRef(false);
   const [aaben, setAaben] = useState<AabenBoks | null>(null);
+  const [fuld, setFuld] = useState(false);
   const periodeRef = useRef(periode);
   const tallRef = useRef(mode !== 'mini' && visTal);
   const popupRef = useRef<maplibregl.Popup | null>(null);
@@ -148,8 +162,13 @@ export function GeoMap({
     [points, lag, periode, visUdenAar],
   );
   // Ref-opdatering SKAL ske i en effect, ikke under render (react-hooks/refs).
-  useEffect(() => { callbacksRef.current = { onVaelgPerson, onVaelgGods }; periodeRef.current = periode; tallRef.current = tallene; });
+  useEffect(() => {
+    callbacksRef.current = { onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre };
+    periodeRef.current = periode; tallRef.current = tallene;
+  });
   const lukBoks = useCallback(() => setAaben(null), []);
+  // Én ting åben ad gangen: åbner et filter, lukker stedboksen.
+  useEffect(() => { if (filtreAabne) setAaben(null); }, [filtreAabne]);
 
   // Kort oprettes ÉN gang pr. mount — data-opdateringer sker via separat effect.
   useEffect(() => {
@@ -165,6 +184,15 @@ export function GeoMap({
     let afmonteret = false;
     const ryddTrae = registrerTraeMoenster(map);
     if (mode === 'explorer') map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    if (mode === 'explorer' && fuldSkaerm && rammeRef.current) {
+      // Hele rammen (kort + filtre + pynt) går i fuld skærm; på iPhone falder MapLibre selv tilbage til CSS-fuldskærm.
+      const fuldKontrol = new maplibregl.FullscreenControl({ container: rammeRef.current });
+      fuldKontrol.on('fullscreenstart', () => setFuld(true));
+      fuldKontrol.on('fullscreenend', () => setFuld(false));
+      map.addControl(fuldKontrol, 'top-right');
+    }
+    // Fuld skærm og vinduesskift ændrer kortets størrelse: en åben boks står så forkert placeret.
+    map.on('resize', () => setAaben(null));
     if (pynt) map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 
     // Hover-tekst: stedets navn (og antal ved flere). setText (ikke setHTML): navnene kommer fra databasen.
@@ -174,6 +202,7 @@ export function GeoMap({
     const tilfoejInteraktion = () => {
       // MapLibre giver det øverste hit først, så overlappende segl kun udløser ét klik.
       map.on('click', KLIKLAG, (e) => {
+        if (aabneVedTryk.current || callbacksRef.current.filtreAabne) { callbacksRef.current.onLukFiltre?.(); return; }
         const feature = e.features?.[0];
         if (!feature) return;
         const clusterId = feature.properties?.cluster_id;
@@ -203,6 +232,10 @@ export function GeoMap({
       // Klik på tomt kort lukker boksen (klik på et segl rammer sted-/klyngelaget og lader boksen være).
       const klikbare = mode === 'explorer' ? KLIKLAG : KLIKLAG.filter((l) => l !== 'kort-klynger');
       map.on('click', (e) => {
+        // Dette er den sidste click-lytter: her nulstilles trykket (laglytteren har allerede set det).
+        const varAabent = aabneVedTryk.current || callbacksRef.current.filtreAabne;
+        aabneVedTryk.current = false;
+        if (varAabent) { callbacksRef.current.onLukFiltre?.(); return; }
         if (map.queryRenderedFeatures(e.point, { layers: klikbare }).length === 0) setAaben(null);
       });
       map.on('movestart', () => setAaben(null));
@@ -297,19 +330,45 @@ export function GeoMap({
   return (
     <div
       ref={rammeRef}
+      className="kort-ramme"
+      // Capture på rammen kører før KortFiltres dokument-lytter og fanger altså filterets tilstand ved trykket.
+      onPointerDownCapture={() => { aabneVedTryk.current = filtreAabne; }}
       // Escape med fokus på kortet lukker boksen (med fokus i boksen klarer den det selv); ikke et dokument-lyt.
       onKeyDown={(e) => { if (e.key === 'Escape' && aaben) lukBoks(); }}
       style={{
         position: 'relative',
         height: height ?? (mode === 'mini' ? 160 : '100%'),
         width: '100%',
-        borderRadius: 14,
+        borderRadius: fuld ? 0 : 14,
         overflow: 'hidden',
-        border: `1px solid ${T.line}`,
+        border: fuld ? 'none' : `1px solid ${T.line}`,
       }}
     >
       <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
-      {pynt && <KortPynt kartouche={pynt.kartouche} />}
+      {pynt && <KortPynt kartouche={pynt.kartouche} underFiltre={filtre != null} />}
+      {tomTekst && (
+        <div
+          data-testid="kort-tom"
+          style={{
+            position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: 2,
+            pointerEvents: 'none', background: '#f8f3e6', color: T.inkSecondary, fontFamily: T.serif,
+            fontSize: 15, padding: '8px 14px', border: `1px solid ${T.line}`, borderRadius: 6, textAlign: 'center',
+          }}
+        >
+          {tomTekst}
+        </div>
+      )}
+      {filtre != null && (
+        <div
+          data-testid="kort-filtre"
+          style={{
+            position: 'absolute', left: 12, top: 12, bottom: 12, right: 0, zIndex: 3, paddingRight: 52,
+            display: 'flex', flexDirection: 'column', pointerEvents: 'none',
+          }}
+        >
+          <div style={{ pointerEvents: 'auto', display: 'contents' }}>{filtre}</div>
+        </div>
+      )}
       {aaben && (
         <div style={{ position: 'absolute', left: aaben.venstre, top: aaben.top, bottom: aaben.bund, zIndex: 4 }}>
           <KortStedBoks
@@ -322,7 +381,7 @@ export function GeoMap({
         <div
           data-testid="kort-forklaring"
           style={{
-            position: 'absolute', left: 12, bottom: 8, zIndex: 3, pointerEvents: 'none',
+            position: 'absolute', left: 12, bottom: 8, zIndex: 2, pointerEvents: 'none', // under filtrene (3) og stedboksen (4)
             background: 'rgba(248, 243, 230, 0.82)', color: T.inkSecondary, fontFamily: T.serif,
             fontSize: 11.5, lineHeight: 1.4, padding: '0 6px',
           }}
