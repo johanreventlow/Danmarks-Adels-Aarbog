@@ -98,6 +98,14 @@ describe('beholdGyldige ved skift til friske data', () => {
     expect(beholdGyldige([citat], grundlag, grundlag.bioTom)).toEqual([citat]);
   });
 
+  it('R3c: beholder et citat, når den friske hændelse indeholder en blød orddeling', () => {
+    const grundlag = frisktKortgrundlag({
+      ...friskeData,
+      haendelserBy: { 1: [{ ...haendelse, klausul: 'Prøvepersonen byggede en model af et luft\u00ad\nskib.' }] },
+    });
+    expect(beholdGyldige([citat], grundlag, grundlag.bioTom)).toEqual([citat]);
+  });
+
   it('R3c: beholder et citat fra personens friske bio efter samme rensning som kortbyggeren', () => {
     const model = buildModel({
       persons: [person('1', 'Ny indledning. Prøvepersonen byggede en model af et luft\u00ad\nskib.')],

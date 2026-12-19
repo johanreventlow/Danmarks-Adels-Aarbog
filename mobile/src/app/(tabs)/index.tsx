@@ -37,7 +37,7 @@ const SEEN_EXCLUDED_KINDS = new Set<FeedCard['kind']>(['slaegt', 'samle']);
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { harModel, feedBiosStatus, loadEpoch, fornyetEpoch, bygFeed, personTilKort } = useAarbogFeedgrundlag();
+  const { harModel, biosStatus, loadEpoch, fornyetEpoch, bygFeed, personTilKort } = useAarbogFeedgrundlag();
   const meId = useStore(selectMeId);
   // Forsiden følger kun Dit stamtræ, aldrig slægtens stamtræ.
   const focusId = useStore(selectDitFokus);
@@ -103,16 +103,16 @@ export default function HomeScreen() {
   // ~10 s i prod efter modellen, og læseren må ikke stirre på en tom forside så længe. Fristen regnes fra, at
   // bio-hentningen starter (biosStatus 'loading'), ikke fra modellen — dens identitet skifter, når biografierne
   // stemples ind. Den nulstilles ikke: efter første uddeling genoptages strømmen alligevel (se nedenfor).
-  const alleAfgjort = feedBiosStatus === 'komplet' || feedBiosStatus === 'fejl';
+  const alleAfgjort = biosStatus === 'komplet' || biosStatus === 'delvis' || biosStatus === 'fejl';
   // Fristen hører til én indlæsning: efter »Prøv igen« (ny loadEpoch) gælder en ny frist.
   const [fristUdloebetEpoch, setFristUdloebetEpoch] = useState<number | null>(null);
   const fristUdloebet = fristUdloebetEpoch === loadEpoch;
   useEffect(() => {
-    if (feedBiosStatus !== 'loading') return;
+    if (biosStatus !== 'loading') return;
     const epoch = loadEpoch;
     const t = setTimeout(() => setFristUdloebetEpoch(epoch), FEED_FOERSTE_UDDELING_FRIST_MS);
     return () => clearTimeout(t);
-  }, [feedBiosStatus, loadEpoch]);
+  }, [biosStatus, loadEpoch]);
 
   // streamRef holder DEN strøm, der doseres fra. FeedStream.next() MUTERER cursoren, så strømmen er en ref, ikke en
   // afledt værdi. Nyt seed (pull-to-refresh) eller ny bogmærke-ejer = ny strøm fra toppen; enhver anden ændring i
@@ -187,7 +187,7 @@ export default function HomeScreen() {
     // Slutmarkeringen vises først, når biografierne er afgjort.
     setDone(alleAfgjort && streamRef.current.done());
     setRefreshing(false);
-  }, [harModel, bygFeed, seed, today, meId, focusId, bookmarkSnapshotReady, bookmarkedSnapshot, seenWeights, alleAfgjort, fristUdloebet, feedBiosStatus, loadEpoch, fornyetEpoch]);
+  }, [harModel, bygFeed, seed, today, meId, focusId, bookmarkSnapshotReady, bookmarkedSnapshot, seenWeights, alleAfgjort, fristUdloebet, biosStatus, loadEpoch, fornyetEpoch]);
 
   const handleEndReached = useCallback(() => {
     if (!streamRef.current || appendingRef.current || streamRef.current.done()) return;

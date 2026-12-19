@@ -29,3 +29,11 @@ test('kopien får et dateret banner ved frisk fejl og kan prøve den friske hent
   act(() => useStore.setState({ source: 'live' }));
   expect(screen.queryByText(besked)).toBeNull();
 });
+
+test('kopien får et banner uden dato, når tidsstemplet mangler', () => {
+  useStore.setState({ status: 'ready', source: 'cache', friskFejl: true, kopiSkrevet: null });
+
+  render(<LoadGate><Text>Prøveindhold</Text></LoadGate>);
+
+  expect(screen.getByText('Viser gemte data · kunne ikke hente nyt')).toBeOnTheScreen();
+});

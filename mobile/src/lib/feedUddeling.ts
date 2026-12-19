@@ -45,7 +45,7 @@ export function frisktKortgrundlag({ model, aux, canonicalIdById, haendelserBy, 
       const p = person(id);
       return !!p && tekst.trim() !== '' && (
         rensOrddeling(p.bio).includes(tekst) ||
-        (haendelserBy[p.id] ?? []).some((h) => h.klausul.includes(tekst))
+        (haendelserBy[p.id] ?? []).some((h) => rensOrddeling(h.klausul).includes(tekst))
       );
     },
   };
