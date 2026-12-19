@@ -17,13 +17,14 @@ når den friske hentning er færdig.
 bagefter fail-closed: et rå `levende`, der ikke er præcis `false`, et `privat = true` eller en person uden rå flag
 betyder, at der ikke skrives, og en eksisterende kopi slettes. Kopien er derfor den samme for gæst og redaktør.
 
-**Oprydning.** Efter hver frisk hentning slettes hele kopien, hvis noget i den ikke længere er offentligt eller er
-forsvundet (struktur straks, biografier når de er hentet komplet). Et ældre svar må slette, aldrig skrive.
-Sletning koster kun én langsom start.
+**Oprydning.** Efter hver frisk hentning — gæstens og redaktørens — slettes hele kopien, hvis noget i den ikke
+længere er offentligt eller er forsvundet: personer, familier, hændelser, historier og medier straks; en biografi,
+når personen (med alle sine alias-id'er) er hentet uden bio, også når biografierne kun kom delvist. Skærmen rydder
+den samme biografi. Et ældre svar må slette, aldrig skrive. Sletning koster kun én langsom start.
 
 **Frister.** Kopien udløber efter 30 dage. En kopi med huller (biografierne kom kun delvist inden gæstens 3 s-loft)
 gemmes, når der ingen bedre findes, og erstattes af den første komplette. Redaktører laver højst ét ekstra
-gæsteforsøg i døgnet, noteret før hentningen.
+gæsteforsøg i døgnet, noteret før hentningen og startet, når redaktørens egne biografier er landet.
 
 **Persondata på enheden.** Telefonen rummer nu persondata om afdøde (offentlige) personer, ikke om nulevende.
 Ingen sletning ved log-ud, fordi kopien er gæstedata.
