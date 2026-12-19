@@ -33,6 +33,12 @@ describe('stederForenelige', () => {
     expect(stederForenelige(sted(2, 'Husum Slot'), sted(1, 'Husum'))).toBe(true);
   });
   it('ellers falsk', () => expect(stederForenelige(sted(1, 'Lund'), sted(2, 'Lundø'))).toBe(false));
+  it('direkte forælder er forenelig begge veje', () => {
+    const barn = sted(1, 'Alfa', { forfaedre: [2] });
+    const foraeldre = sted(2, 'Beta');
+    expect(stederForenelige(barn, foraeldre)).toBe(true);
+    expect(stederForenelige(foraeldre, barn)).toBe(true);
+  });
   it('kaedeUkendt på en af dem er forenelig', () => {
     expect(stederForenelige(sted(1, 'A', { kaedeUkendt: true }), sted(2, 'B'))).toBe(true);
     expect(stederForenelige(sted(1, 'A'), sted(2, 'B', { kaedeUkendt: true }))).toBe(true);
@@ -85,6 +91,30 @@ describe('medForfaedre', () => {
     expect(hent).toHaveBeenCalledTimes(5);
     expect(ud['1'].forfaedre).toEqual([101, 102, 103, 104, 105, 106]);
     expect(ud['1'].kaedeUkendt).toBeUndefined();
+  });
+  it('manglende led: kaedeUkendt kun på det berørte sted, kendte led bevares', async () => {
+    // 20 mangler i svaret; 21 har forælder 30 (toppen)
+    const k = kort(['1', sted(10, 'A', { faktatype: 'død', parentId: 20 })], ['2', sted(11, 'B', { faktatype: 'død', parentId: 21 })]);
+    const ud = await medForfaedre(k, raekker({ 21: 30, 30: null }));
+    expect(ud['1']).toEqual({ ...k['1'], forfaedre: [20], kaedeUkendt: true });
+    expect(ud['2']).toEqual({ ...k['2'], forfaedre: [21, 30] });
+  });
+  it('parent_id = null er en normal top, ikke et manglende led', async () => {
+    const k = kort(['1', sted(10, 'A', { faktatype: 'død', parentId: 20 })], ['2', sted(11, 'B', { faktatype: 'død', parentId: 21 })]);
+    const ud = await medForfaedre(k, raekker({ 20: null, 21: null }));
+    expect(ud['1'].kaedeUkendt).toBeUndefined();
+    expect(ud['1'].forfaedre).toEqual([20]);
+  });
+  it('første kald lykkes, andet giver null: alle får kaedeUkendt og intet andet ændres', async () => {
+    const k = kort(['1', sted(10, 'A', { faktatype: 'død', parentId: 20 })], ['2', sted(11, 'B', { faktatype: 'død', parentId: 21 })]);
+    let n = 0;
+    const ud = await medForfaedre(k, async (ids) => (++n === 1 ? ids.map((i) => ({ id: i, parent_id: i + 10 })) : null));
+    expect(ud).toEqual({ '1': { ...k['1'], kaedeUkendt: true }, '2': { ...k['2'], kaedeUkendt: true } });
+  });
+  it('detaljen overlever', async () => {
+    const k = kort(['1', sted(10, 'A', { faktatype: 'død', parentId: 20, detalje: 'koret' })], ['2', sted(11, 'B', { faktatype: 'død', parentId: 21 })]);
+    const ud = await medForfaedre(k, raekker({ 20: null, 21: null }));
+    expect(ud['1'].detalje).toBe('koret');
   });
   it.each([
     ['null', async () => null],

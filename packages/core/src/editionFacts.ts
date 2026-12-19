@@ -38,7 +38,7 @@ export type StedRaekke = {
 };
 type StedPlace = { navn?: string | null; type?: string | null; parent_id?: string | number | null };
 
-// Omsætter `fact`-rækker (id, sted_id, place:sted_id(navn,type)) og detaljer (fact_id → detalje) til `StedForFakta`.
+// Omsætter `fact`-rækker (id, sted_id, faktatype, place:sted_id(navn,type,parent_id)) og detaljer (fact_id → detalje) til `StedForFakta`.
 // V1: et sted af typen »relativ_henvisning« eller uden navn giver intet sted; manglende `place`/`sted_id` tåles.
 export function stedForFaktaFraRaekker(raekker: StedRaekke[], detaljer: Record<string, string> = {}): StedForFakta {
   const ud: StedForFakta = {};

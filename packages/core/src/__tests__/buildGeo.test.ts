@@ -1,6 +1,6 @@
-import { test, expect } from 'vitest';
+import { describe, test, expect } from 'vitest';
 import { buildGeo, EMPTY_GEO } from '../buildGeo';
-import type { AppPerson, GeoDato, GeoEjerskab, RawEstate, RawFact, RawPlace, Union } from '../types';
+import type { AppPerson, Geo, GeoDato, GeoEjerskab, RawEstate, RawFact, RawPlace, Union } from '../types';
 
 // Hjælpere ---------------------------------------------------------------
 const person = (id: string, born: number | null = null, died: number | null = null): AppPerson => ({
@@ -449,8 +449,7 @@ test('buildGeo: godspunkter får null som faktum-id og detalje', () => {
 });
 
 // #731: kortet viser kun den kanoniske posts sted (nyeste udgave), ikke også ældre udgavers.
-import type { Geo } from '../types';
-{
+describe('#731: kortet viser kun nyeste udgaves sted', () => {
   const doed = (id: number, pid: number, sted: number): RawFact => ({ id, subjekt_type: 'person', subjekt_id: pid, faktatype: 'død', sted_id: sted });
   const fakt = (id: number, pid: number, type: string, sted: number): RawFact => ({ id, subjekt_type: 'person', subjekt_id: pid, faktatype: type, sted_id: sted });
   const steder = (g: Geo) => (g.byPerson['10'] ?? []).map((p) => p.placeId);
@@ -466,6 +465,10 @@ import type { Geo } from '../types';
     const pl = [...places, { id: 4, navn: 'ovenfor', lat: null, lon: null, type: 'relativ_henvisning' }];
     const g = buildGeo({ ...base, places: pl, persons: [person('10')], facts: [doed(1, 20, 2), doed(2, 10, 4)] }, { '20': '10' });
     expect(steder(g)).toEqual(['2']);
+  });
+  test('#731: stednavn med kun mellemrum tæller ikke som sted', () => {
+    const pl = [...places, { id: 4, navn: '  ', lat: 56, lon: 10 }];
+    expect(steder(buildGeo({ ...base, places: pl, persons: [person('10')], facts: [doed(1, 20, 2), doed(2, 10, 4)] }, { '20': '10' }))).toContain('2');
   });
   test('#731: anden begivenhedstype hos aliaset røres ikke', () =>
     expect(steder(byg([fakt(1, 10, 'død', 1), fakt(2, 20, 'fødsel', 2)])).sort()).toEqual(['1', '2']));
@@ -488,6 +491,15 @@ import type { Geo } from '../types';
     test('to aliaser med forskellig dato: aar er []', () => {
       const g = byg([beg(1, 10, 1), beg(2, 20, 1), beg(3, 30, 1)], { datoer: { '2': dato(1700), '3': dato(1701) } });
       expect(punkt(g).aar).toEqual([]);
+    });
+    test('to beholdte fakta samme sted, ét udateret: det udaterede arver ikke', () => {
+      const g = byg([beg(1, 10, 1), beg(2, 10, 1), beg(3, 20, 1)], { datoer: { '3': dato(1700) }, detaljer: { '3': 'i kirken' } });
+      expect(g.byPerson['10']).toHaveLength(2);
+      for (const p of g.byPerson['10']!) { expect(p.aar).toEqual([]); expect(p.detalje).toBeNull(); }
+    });
+    test('uenige detaljer fra to aliaser: null', () => {
+      const g = byg([beg(1, 10, 1), beg(2, 20, 1), beg(3, 30, 1)], { detaljer: { '2': 'a', '3': 'b' } });
+      expect(punkt(g).detalje).toBeNull();
     });
     test('egen dato bevares', () => {
       const g = byg([beg(1, 10, 1), beg(2, 20, 1)], { datoer: { '1': dato(1699), '2': dato(1700) } });
@@ -530,9 +542,18 @@ import type { Geo } from '../types';
       expect(andet.points[0].detalje).toBeNull();
       expect(andet.points[0].aar).toEqual([]);
     });
+    test('kun den ene partner synlig og p1/p2 byttet mellem familierne: stadig ét punkt', () => {
+      const g = g2([vielse(1, 1, 2), vielse(2, 2, 1)], ['f1'], { persons: [person('10')] }, [U('f1', '10', '11'), U('f2', '11', '10')]);
+      expect(g.points.map((p) => p.placeId)).toEqual(['1']);
+      expect(g.byPerson['10']).toHaveLength(1);
+    });
+    test('en ældre familie plus to rene kanoniske vielser: begge kanoniske bevares', () => {
+      const g = g2([vielse(1, 1, 2), vielse(2, 2, 1), vielse(3, 3, 2)], ['f1'], {}, [U('f1', '10', '11'), U('f2', '10', '11'), U('f3', '10', '11')]);
+      expect(g.points.map((p) => p.placeId).sort()).toEqual(['1', '2']);
+    });
     test('privat par giver stadig intet punkt', () => {
       const g = buildGeo({ ...base, places, persons: [], unions: [U('f1', '10', '11'), U('f2', '10', '11')], facts: [vielse(1, 1, 2), vielse(2, 2, 1)], aeldreFamilier: new Set(['f1']) });
       expect(g.points).toEqual([]);
     });
   });
-}
+});

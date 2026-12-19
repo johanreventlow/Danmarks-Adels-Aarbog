@@ -210,7 +210,7 @@ describe('paritet: faktums sted hentes ens (#687)', () => {
   const hentere = { web: 'web/src/data/public.ts', mobil: 'mobile/src/data/personFakta.ts' } as const;
   const schema = readFileSync(path.join(ROD, 'schema.sql'), 'utf-8');
   for (const [app, fil] of Object.entries(hentere)) {
-    it(`${app}: fact med sted_id og place:sted_id(navn,type)`, () => {
+    it(`${app}: fact med sted_id, faktatype og place:sted_id(navn,type,parent_id)`, () => {
       const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '').replace(/sb\.|supabase\./g, '');
       expect(t.includes(STED_PA_FAKTA.replace(/\s+/g, '')), `${fil} skal hente ${STED_PA_FAKTA}`).toBe(true);
       expect(t.includes(".not('sted_id','is',null)"), `${fil} skal kun hente fakta med sted`).toBe(true);

@@ -5,7 +5,7 @@ export type ForaeldreRaekke = { id: string | number; parent_id: string | number 
 
 const BOGSTAV_ELLER_TAL = /[\p{L}\p{N}]/u;
 const MAKS_KALD = 5; // højst 6 led: parentId + 5 opslag
-const MAKS_LED = 6;
+const MAKS_LED = MAKS_KALD + 1;
 
 // `del` står i `helhed` som sammenhængende hele ord (Unicode-ordgrænser, uden forskel på store/små). Alle forekomster prøves.
 export function navnIndeholder(helhed: string, del: string): boolean {
@@ -13,8 +13,8 @@ export function navnIndeholder(helhed: string, del: string): boolean {
   if (!d) return false;
   const h = helhed.toLowerCase();
   for (let i = h.indexOf(d); i !== -1; i = h.indexOf(d, i + 1)) {
-    const foer = h.slice(0, i), efter = h.slice(i + d.length);
-    if (!/[\p{L}\p{N}]$/u.test(foer) && !BOGSTAV_ELLER_TAL.test(efter.slice(0, 1) || ' ')) return true;
+    const foerTegn = [...h.slice(0, i)], foer = foerTegn[foerTegn.length - 1], efter = [...h.slice(i + d.length)][0];
+    if (!(foer && BOGSTAV_ELLER_TAL.test(foer)) && !(efter && BOGSTAV_ELLER_TAL.test(efter))) return true;
   }
   return false;
 }
@@ -52,6 +52,8 @@ export async function medForfaedre(
   for (const [, s] of poster) if (s.parentId !== undefined) foraelder.set(s.stedId, s.parentId);
   const kaeder = new Map<string, number[]>(aktive.map(([id]) => [id, []]));
   const faerdige = new Set<string>();
+  const manglende = new Set<number>(); // slået op, men ikke i svaret
+  const ukendteKaeder = new Set<string>();
   let kald = 0;
 
   const fejlet = (): StedForFakta => Object.fromEntries(poster.map(([id, s]) => [id, { ...s, kaedeUkendt: true as const }]));
@@ -72,13 +74,14 @@ export async function medForfaedre(
       try { svar = await hent([...mangler]); } catch { return fejlet(); }
       if (!svar) return fejlet();
       for (const r of svar) { const i = tal(r.id); if (i != null) foraelder.set(i, tal(r.parent_id)); }
-      for (const i of mangler) if (!foraelder.has(i)) foraelder.set(i, null);
+      for (const i of mangler) if (!foraelder.has(i)) { foraelder.set(i, null); manglende.add(i); }
     }
     let fremskridt = false;
     for (const [id, s] of aktive) {
       if (faerdige.has(id)) continue;
       const kaede = kaeder.get(id)!;
       const sidste = kaede.length ? kaede[kaede.length - 1] : s.stedId;
+      if (manglende.has(sidste)) { ukendteKaeder.add(id); faerdige.add(id); continue; }
       const naeste = foraelder.get(sidste);
       if (naeste == null || naeste === s.stedId || kaede.includes(naeste) || kaede.length >= MAKS_LED) { faerdige.add(id); continue; }
       kaede.push(naeste);
@@ -91,7 +94,7 @@ export async function medForfaedre(
   const ud: StedForFakta = {};
   for (const [id, s] of poster) {
     const kaede = kaeder.get(id);
-    ud[id] = kaede?.length ? { ...s, forfaedre: kaede } : { ...s };
+    ud[id] = { ...s, ...(kaede?.length ? { forfaedre: kaede } : {}), ...(ukendteKaeder.has(id) ? { kaedeUkendt: true as const } : {}) };
   }
   return ud;
 }

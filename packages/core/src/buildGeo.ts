@@ -135,7 +135,7 @@ export function buildGeo(
   const gyldigtSted = (sid: number | string | null) => {
     if (sid == null) return false;
     const pl = stedMap.get(String(sid));
-    return !!pl?.navn && pl.type !== 'relativ_henvisning';
+    return !!pl?.navn?.trim() && pl.type !== 'relativ_henvisning';
   };
   // Gruppe = (kanonisk person, begivenhedstype) eller (kanonisk par uden rækkefølge, vielse).
   // kanonisk = faktum i den kanoniske post/familie; ellers kan det udelades. null = røres ikke.
@@ -166,17 +166,21 @@ export function buildGeo(
   };
 
   // Arv (D1.4): det beholdte punkt arver år og detalje (vielse også året) fra udeladte fakta med SAMME sted,
-  // når de er enige; aldrig fra et andet sted.
-  type Arv = { aar: Set<string>; detalje: Set<string>; year: Set<number> };
+  // når de er enige, og kun når gruppen har præcis ét beholdt faktum på stedet; aldrig fra et andet sted.
+  type Aar = ReturnType<typeof begivenhedsAar>;
+  type Arv = { aar: Map<string, Aar>; detalje: Set<string>; year: Set<number> };
   const arvPr = new Map<string, Arv>();
+  const beholdtPr = new Map<string, number>();
   for (const f of facts || []) {
-    const g = udeladt(f);
+    const g = gruppeFor(f);
     if (!g || f.sted_id == null) continue;
-    const a = arvPr.get(`${g.gruppe}|${f.sted_id}`) ?? { aar: new Set<string>(), detalje: new Set<string>(), year: new Set<number>() };
-    arvPr.set(`${g.gruppe}|${f.sted_id}`, a);
+    const noegle = `${g.gruppe}|${f.sted_id}`;
+    if (!udeladt(f)) { beholdtPr.set(noegle, (beholdtPr.get(noegle) ?? 0) + 1); continue; }
+    const a = arvPr.get(noegle) ?? { aar: new Map<string, Aar>(), detalje: new Set<string>(), year: new Set<number>() };
+    arvPr.set(noegle, a);
     const person = g.kind === 'vielse' ? undefined : personById.get(cid(String(f.subjekt_id)));
     const aar = begivenhedsAar(f, g.kind, person);
-    if (aar.length) a.aar.add(JSON.stringify(aar));
+    if (aar.length) a.aar.set(JSON.stringify(aar), aar);
     const d = f.id == null ? undefined : detaljer?.[String(f.id)];
     if (d?.trim()) a.detalje.add(d);
     if (g.kind === 'vielse') {
@@ -185,13 +189,23 @@ export function buildGeo(
     }
   }
   const enigVaerdi = <T,>(v: Set<T>): T | undefined => (v.size === 1 ? [...v][0] : undefined);
+  // Det arvede år, den arvede detalje og (vielse) året for et beholdt faktum; tomt uden arv.
+  const arvFor = (f: RawFact): { aar: Aar; detalje: string | null; year: number | null } => {
+    const g = gruppeFor(f);
+    const noegle = g ? `${g.gruppe}|${f.sted_id}` : '';
+    const a = beholdtPr.get(noegle) === 1 ? arvPr.get(noegle) : undefined;
+    return {
+      aar: a && a.aar.size === 1 ? [...a.aar.values()][0] : [],
+      detalje: (a && enigVaerdi(a.detalje)) ?? null,
+      year: (a && enigVaerdi(a.year)) ?? null,
+    };
+  };
 
   // Person- og familie-fakta-punkter.
   (facts || []).forEach((f) => {
     if (f.sted_id == null) return;
     if (udeladt(f)) return;
-    const g = gruppeFor(f);
-    const arvet = g ? arvPr.get(`${g.gruppe}|${f.sted_id}`) : undefined;
+    const arv = arvFor(f);
     const pl = eff(f.sted_id);
     if (!pl) return;
     const ft = (f.faktatype || '').toLowerCase();
@@ -207,9 +221,9 @@ export function buildGeo(
       if (!person) return; // RLS: privat/foldet-væk person → intet punkt
       const year = kind === 'fødsel' ? person.born : kind === 'død' ? person.died : null;
       let aar = begivenhedsAar(f, kind, person);
-      if (!aar.length && arvet) aar = JSON.parse(enigVaerdi(arvet.aar) ?? '[]');
+      if (!aar.length) aar = arv.aar;
       const pt = mkPoint(String(f.sted_id), pl, {
-        kind, personId: pid, year, aar, factId, detalje: detalje ?? enigVaerdi(arvet?.detalje ?? new Set<string>()) ?? null,
+        kind, personId: pid, year, aar, factId, detalje: detalje ?? arv.detalje,
       });
       points.push(pt);
       (byPerson[pid] = byPerson[pid] || []).push(pt);
@@ -224,13 +238,13 @@ export function buildGeo(
       const visible = [...new Set([u.p1, u.p2].filter((pp): pp is string => !!pp && personById.has(pp)))];
       if (!visible.length) return;
       let aarVielse = begivenhedsAar(f, 'vielse');
-      if (!aarVielse.length && arvet) aarVielse = JSON.parse(enigVaerdi(arvet.aar) ?? '[]');
+      if (!aarVielse.length) aarVielse = arv.aar;
       const pt = mkPoint(String(f.sted_id), pl, {
         kind: 'vielse',
         factId,
-        detalje: detalje ?? enigVaerdi(arvet?.detalje ?? new Set<string>()) ?? null,
+        detalje: detalje ?? arv.detalje,
         unionId: u.id, // app-konvention: 'f' + family_id (→ buildModel.unionById)
-        year: u.year ?? enigVaerdi(arvet?.year ?? new Set<number>()) ?? null,
+        year: u.year ?? arv.year,
         aar: aarVielse,
         partnere: [...visible].sort(), // kun de synlige (invariant 8)
       });
