@@ -9,8 +9,8 @@ export const VIS_SLOER_PROEVE = typeof window !== 'undefined'
 export function SloerProeve({ mapRef }: { mapRef: RefObject<maplibregl.Map | null> }) {
   const [r13, setR13] = useState(80);
   const [r17, setR17] = useState(120);
-  const [opacity, setOpacity] = useState(0.55);
-  const [fraZoom, setFraZoom] = useState(11);
+  const [opacity, setOpacity] = useState(0.25);
+  const [fraZoom, setFraZoom] = useState(10);
   const [bloed, setBloed] = useState(0.8);
   const [klyngeTil, setKlyngeTil] = useState(11);
   const [klyngeRadius, setKlyngeRadius] = useState(30);
