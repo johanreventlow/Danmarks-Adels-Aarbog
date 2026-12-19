@@ -192,6 +192,17 @@ describe('paritet: kortets steder og godser hentes ens (kort spor 2)', () => {
   });
 });
 
+// #731: kortet viser kun nyeste udgaves vielsessted; en glemt valgfri parameter ville fejle tavst.
+describe('paritet: buildGeo får aeldreFamilier i begge apps (#731)', () => {
+  const loadere = { web: 'web/src/data/model.ts', mobil: 'mobile/src/data/load.ts' } as const;
+  for (const [app, fil] of Object.entries(loadere)) {
+    it(`${app}: aeldreFamilier: collapsed.aeldreFamilier`, () => {
+      const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '');
+      expect(t.includes('aeldreFamilier:collapsed.aeldreFamilier'), `${fil} skal give aeldreFamilier til buildGeo`).toBe(true);
+    });
+  }
+});
+
 // #687: personsidens faktumlinje får stedet fra samme select-streng i begge apps (fact.sted_id → place).
 describe('paritet: faktums sted hentes ens (#687)', () => {
   const STED_PA_FAKTA = "from('fact').select('id,sted_id,place:sted_id(navn,type)')";

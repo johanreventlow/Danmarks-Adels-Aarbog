@@ -602,6 +602,7 @@ export async function loadFromSupabase(opts?: {
       {
         facts, estates: godserPaaKortet(estates, godsRelationer), places, persons, unions,
         datoer, detaljer, ejerskaber, estateIdKanonisk: (id) => estateKanonisk(id, sammenlagt),
+        aeldreFamilier: collapsed.aeldreFamilier, // kortet viser kun nyeste udgaves vielsessted (#731)
       },
       collapsed.canonicalIdById,
     );

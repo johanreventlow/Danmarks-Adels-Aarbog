@@ -168,6 +168,8 @@ export type CollapseResult = {
   canonicalIdById: Record<string, string>; // ETHVERT medlems-id → kanonisk id
   mergedFrom: Record<string, Provenance[]>; // kanonisk id → alle kilde-poster
   quarantined: QuarantineNote[];
+  // Union-id'er (»f«+family_id) for ældre udgavers familier, når samme kanoniske par også har en ren kanonisk familie (#731).
+  aeldreFamilier: Set<string>;
 };
 
 // Person beriget af buildModel (parentId + spouse afledt).
