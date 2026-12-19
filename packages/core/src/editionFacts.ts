@@ -24,13 +24,19 @@ import { stedEtiket } from './stedEtiket';
 
 // #687: stedet på faktumlinjen (spec 2026-12-17-sted-i-faktumlinjen-design.md). Et faktums sted (fact.sted_id → place) og
 // den valgfrie detalje (fact_steddetalje), pr. fact_id. Klienterne henter dem uden databaseændring (vej C).
-export type StedForFaktum = { stedId: number; navn: string; detalje: string | null };
+// #731: faktatype, parentId (første led i forælderkæden), forfaedre (hele kæden) og kaedeUkendt (opslaget fejlede) er valgfri.
+export type StedForFaktum = {
+  stedId: number; navn: string; detalje: string | null;
+  faktatype?: string; parentId?: number | null; forfaedre?: number[]; kaedeUkendt?: true;
+};
 export type StedForFakta = Record<string, StedForFaktum>;
 export type StedRaekke = {
   id: string | number;
   sted_id?: string | number | null;
-  place?: { navn?: string | null; type?: string | null } | { navn?: string | null; type?: string | null }[] | null;
+  faktatype?: string | null;
+  place?: StedPlace | StedPlace[] | null;
 };
+type StedPlace = { navn?: string | null; type?: string | null; parent_id?: string | number | null };
 
 // Omsætter `fact`-rækker (id, sted_id, place:sted_id(navn,type)) og detaljer (fact_id → detalje) til `StedForFakta`.
 // V1: et sted af typen »relativ_henvisning« eller uden navn giver intet sted; manglende `place`/`sted_id` tåles.
@@ -42,7 +48,11 @@ export function stedForFaktaFraRaekker(raekker: StedRaekke[], detaljer: Record<s
     const place = Array.isArray(r.place) ? r.place[0] : r.place;
     const navn = place?.navn?.trim();
     if (!Number.isFinite(stedId) || !place || !navn || place.type === 'relativ_henvisning') continue;
-    ud[String(r.id)] = { stedId, navn, detalje: detaljer[String(r.id)]?.trim() || null };
+    const parent = place.parent_id === undefined ? undefined : place.parent_id === null || !Number.isFinite(Number(place.parent_id)) ? null : Number(place.parent_id);
+    ud[String(r.id)] = {
+      stedId, navn, detalje: detaljer[String(r.id)]?.trim() || null,
+      ...(r.faktatype ? { faktatype: r.faktatype } : {}), ...(parent !== undefined ? { parentId: parent } : {}),
+    };
   }
   return ud;
 }

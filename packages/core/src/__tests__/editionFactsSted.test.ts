@@ -52,6 +52,17 @@ describe('stedForFaktaFraRaekker', () => {
       '2': { stedId: 5, navn: 'Testrup Kirke', detalje: null },
     });
   });
+
+  it('#731: faktatype og parentId sættes, når rækken har dem (også null og streng)', () => {
+    const k = stedForFaktaFraRaekker([
+      { id: 1, sted_id: 5, faktatype: 'død', place: { navn: 'Testrup', type: 'by', parent_id: '9' } },
+      { id: 2, sted_id: 6, faktatype: 'død', place: { navn: 'Overby', type: 'by', parent_id: null } },
+      { id: 3, sted_id: 7, place: { navn: 'Nedby', type: 'by' } },
+    ]);
+    expect(k['1']).toEqual({ stedId: 5, navn: 'Testrup', detalje: null, faktatype: 'død', parentId: 9 });
+    expect(k['2']).toEqual({ stedId: 6, navn: 'Overby', detalje: null, faktatype: 'død', parentId: null });
+    expect(k['3']).toEqual({ stedId: 7, navn: 'Nedby', detalje: null });
+  });
 });
 
 describe('byggUdgaveFakta: stedet på linjen (#687, V2)', () => {

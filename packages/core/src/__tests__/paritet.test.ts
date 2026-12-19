@@ -205,7 +205,8 @@ describe('paritet: buildGeo får aeldreFamilier i begge apps (#731)', () => {
 
 // #687: personsidens faktumlinje får stedet fra samme select-streng i begge apps (fact.sted_id → place).
 describe('paritet: faktums sted hentes ens (#687)', () => {
-  const STED_PA_FAKTA = "from('fact').select('id,sted_id,place:sted_id(navn,type)')";
+  const STED_PA_FAKTA = "from('fact').select('id,sted_id,faktatype,place:sted_id(navn,type,parent_id)')";
+  const KAEDE_OPSLAG = "from('place').select('id,parent_id').in('id',ids)";
   const hentere = { web: 'web/src/data/public.ts', mobil: 'mobile/src/data/personFakta.ts' } as const;
   const schema = readFileSync(path.join(ROD, 'schema.sql'), 'utf-8');
   for (const [app, fil] of Object.entries(hentere)) {
@@ -213,6 +214,8 @@ describe('paritet: faktums sted hentes ens (#687)', () => {
       const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '').replace(/sb\.|supabase\./g, '');
       expect(t.includes(STED_PA_FAKTA.replace(/\s+/g, '')), `${fil} skal hente ${STED_PA_FAKTA}`).toBe(true);
       expect(t.includes(".not('sted_id','is',null)"), `${fil} skal kun hente fakta med sted`).toBe(true);
+      expect(t.includes(KAEDE_OPSLAG), `${fil} skal hente forælderkæden med ${KAEDE_OPSLAG}`).toBe(true);
+      expect(t.includes('medForfaedre('), `${fil} skal bruge medForfaedre`).toBe(true);
     });
   }
   it('kolonnerne findes i schema.sql', () => {
@@ -220,8 +223,8 @@ describe('paritet: faktums sted hentes ens (#687)', () => {
       const m = new RegExp(`CREATE TABLE ${tabel} \\(([\\s\\S]*?)\\n\\);`).exec(schema);
       return new Set((m?.[1] ?? '').split('\n').flatMap((l) => l.trim().replace(/--.*$/, '').split(',')).map((d) => d.trim().split(/\s+/)[0]).filter(Boolean));
     };
-    expect(kolonner('fact').has('sted_id')).toBe(true);
-    for (const k of ['navn', 'type']) expect(kolonner('place').has(k), `place.${k}`).toBe(true);
+    for (const k of ['sted_id', 'faktatype']) expect(kolonner('fact').has(k), `fact.${k}`).toBe(true);
+    for (const k of ['navn', 'type', 'parent_id']) expect(kolonner('place').has(k), `place.${k}`).toBe(true);
   });
 });
 

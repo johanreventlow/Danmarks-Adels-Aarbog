@@ -5,7 +5,7 @@
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, embedeAarTaeller, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, type StedForFakta, type StedRaekke } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, embedeAarTaeller, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, medForfaedre, type ForaeldreRaekke, type StedForFakta, type StedRaekke } from '@daa/core';
 import type { VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
@@ -267,11 +267,16 @@ type RawPersonRel = {
 // select-streng som mobilens personFakta.ts (paritetstesten).
 async function fetchStedForFakta(numIds: number[]): Promise<StedForFakta> {
   try {
-    const res = await supabase.from('fact').select('id,sted_id,place:sted_id(navn,type)')
+    const res = await supabase.from('fact').select('id,sted_id,faktatype,place:sted_id(navn,type,parent_id)')
       .eq('subjekt_type', 'person').in('subjekt_id', numIds).not('sted_id', 'is', null);
     if (!res || res.error || !Array.isArray(res.data)) return {};
     const raekker = res.data as unknown as StedRaekke[];
-    return stedForFaktaFraRaekker(raekker, await hentGeoDetaljer(supabase, raekker.map((r) => r.id)));
+    const kort = stedForFaktaFraRaekker(raekker, await hentGeoDetaljer(supabase, raekker.map((r) => r.id)));
+    // #731: forælderkæden til uenighedsnoterne; fejl giver kaedeUkendt, aldrig {}
+    return await medForfaedre(kort, async (ids) => {
+      const r = await supabase.from('place').select('id,parent_id').in('id', ids);
+      return !r || r.error || !Array.isArray(r.data) ? null : (r.data as ForaeldreRaekke[]);
+    });
   } catch {
     return {};
   }
