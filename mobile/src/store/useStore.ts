@@ -33,6 +33,8 @@ let migValgIKopi: { id: string | null; rolle: 'mig' | 'forfar' } | null = null;
 // En geo-flade har bedt om geo i kopifasen (loadGeo() med source 'cache'): først da hentes det friske geo straks
 // ved overgangen — ellers forbliver geo lazy (review 27 P3).
 let geoOenskeIKopi = false;
+// Måling (lokal kopi, Task 12): appprocessens nulpunkt, sat da butikken indlæses ved start.
+export const appStartMs = Date.now();
 // En geo-bestilling gælder den indlæsningsgeneration, hvor loadGeo blev kaldt.
 const geoBestilteGen = new Set<number>();
 const intetGemtMe = { meId: null, meRolle: 'mig' as const, harGemtMe: false };

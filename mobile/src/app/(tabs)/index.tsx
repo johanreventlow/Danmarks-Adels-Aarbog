@@ -24,7 +24,7 @@ import { epochDay, newSeed, todayISO } from '../../lib/feedSession';
 import { beholdGyldige, FEED_FOERSTE_UDDELING_FRIST_MS, foersteUddeling, frisktKortgrundlag, genoptag, naesteSide } from '../../lib/feedUddeling';
 import { createSeenStore, toSeenWeights } from '../../lib/seenCards';
 import { useFaellesBogmaerker } from '../../navigation/BogmaerkerProvider';
-import { selectDitFokus, selectMeId, useStore } from '../../store/useStore';
+import { appStartMs, selectDitFokus, selectMeId, useStore } from '../../store/useStore';
 import { Border, Colors, Fonts, HomeSize, NavigationSize, Radius, Space, Type } from '../../theme/tokens';
 
 const AARBOGEN = 'Danmarks Adels Aarbog';
@@ -187,7 +187,7 @@ export default function HomeScreen() {
     // Måling (lokal kopi, Task 12): tid fra appstart til første forsidekort og datakilden. Kun i dev, kun tal.
     if (typeof __DEV__ !== 'undefined' && __DEV__ && !foersteKortLogget && shownRef.current.length > 0) {
       foersteKortLogget = true;
-      console.log(`forside: første kort efter ${Math.round(performance.now())} ms (kilde ${useStore.getState().source})`);
+      console.log(`forside: første kort efter ${Date.now() - appStartMs} ms (kilde ${useStore.getState().source})`);
     }
     // Ægte synkronisering med en ekstern, tilstandsfuld cursor — en effekt er det rigtige værktøj her.
     setShown(shownRef.current);

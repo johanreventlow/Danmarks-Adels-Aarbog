@@ -47,18 +47,21 @@ async function haandter(res: LoadResult, nu: () => number, opts: SkriverValg): P
   try {
     // Usikre råflag i gæstens udsnit ugyldiggør hele kopien, uanset biografierne.
     if (res.sessionsloes === true && harUsikreRaaflag(res)) {
+      logMaaling('slettet: usikre råflag');
       await sletKopi();
       return;
     }
     let eksisterende = await laesKopi(nu());
     // 1) Forældet struktur slettes straks, uden at vente på biografierne.
     if (eksisterende && kopiStrukturForaeldet(eksisterende, friskUdsnit(res))) {
+      logMaaling(`slettet: struktur forældet (${res.sessionsloes === true ? 'gæst' : 'redaktør'})`);
       await sletKopi();
       eksisterende = null;
     }
     // 2) Biografierne (samme memoiserede løfte som butikken).
     const bios = await medFrist(res.loadBios(), SKRIVER_BIO_FRIST_MS);
     if (eksisterende && kopiBiosForaeldet(eksisterende, bios, res.canonicalIdById)) {
+      logMaaling(`slettet: biografier forældet (${res.sessionsloes === true ? 'gæst' : 'redaktør'})`);
       await sletKopi();
       eksisterende = null;
     }
@@ -76,6 +79,7 @@ async function haandter(res: LoadResult, nu: () => number, opts: SkriverValg): P
     }
     const ny = byggKopi(res, bios, geo, nu());
     if (ny == null) {
+      logMaaling('slettet: kopien kunne ikke bygges');
       await sletKopi();
       return;
     }
