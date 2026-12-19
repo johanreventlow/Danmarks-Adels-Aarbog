@@ -23,7 +23,6 @@ import { talStil } from './kortTalStil';
 import { kortValg } from './kortValg';
 import { registrerSeglBilleder } from './kortSeglBilleder';
 import { registrerTraeMoenster } from './traeMoenster';
-import { SloerProeve, VIS_SLOER_PROEVE } from './SloerProeve';
 
 const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
 const KORT_FORKLARING_SKYGGE = 'Hult punkt = omtrentlig placering · skygge = et sted i området';
@@ -390,7 +389,6 @@ export function GeoMap({
           {harSkygge ? KORT_FORKLARING_SKYGGE : KORT_FORKLARING}
         </div>
       )}
-      {VIS_SLOER_PROEVE && mode !== 'mini' && <SloerProeve mapRef={mapRef} />}
     </div>
   );
 }
