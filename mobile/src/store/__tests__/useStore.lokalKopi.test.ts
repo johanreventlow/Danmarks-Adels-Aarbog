@@ -12,7 +12,11 @@ function deferred<T>(): Deferred<T> {
 const mockLoad = jest.fn();
 jest.mock('../../data/load', () => ({ loadFromSupabase: (...a: unknown[]) => mockLoad(...a) }));
 const mockLaesKopi = jest.fn();
-jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: (...a: unknown[]) => mockLaesKopi(...a) }));
+const mockSletKopi = jest.fn();
+jest.mock('../../data/lokalKopi/lager', () => ({
+  laesKopi: (...a: unknown[]) => mockLaesKopi(...a),
+  sletKopi: (...a: unknown[]) => mockSletKopi(...a),
+}));
 const mockFetchProfile = jest.fn();
 jest.mock('../../lib/auth', () => ({
   signOut: jest.fn(),
@@ -30,7 +34,7 @@ jest.mock('../../lib/supabase', () => ({
   sessionsloesKlient: () => mockGaest,
 }));
 
-import { harRigtigeData, useStore } from '../useStore';
+import { harRigtigeData, loadTiming, useStore } from '../useStore';
 
 const svar = () => ({
   db: { persons: [{ id: '1', name: 'Test', born: null, died: null, years: '', title: '', bio: '', privat: false }],
@@ -61,6 +65,8 @@ const st = () => useStore.getState();
 beforeEach(async () => {
   mockLoad.mockReset(); mockLaesKopi.mockReset(); mockGetSession.mockReset(); mockFetchProfile.mockReset();
   mockLaesKopi.mockResolvedValue(null);
+  mockSletKopi.mockReset(); mockSletKopi.mockResolvedValue(undefined);
+  loadTiming.retryMs = 0; loadTiming.kopiVentMs = 2000;
   mockGetSession.mockReturnValue(new Promise(() => undefined)); // hænger: load må aldrig vente på den
   await AsyncStorage.clear();
   useStore.setState({
@@ -233,7 +239,7 @@ describe('kopien vises (Task 6b)', () => {
     mockLoad.mockRejectedValue(new Error('net'));
     useStore.setState({ modelIdentitet: null });
     const p = st().load();
-    await new Promise((r) => setTimeout(r, 1700)); // forbi genforsøget
+    await flush(); await flush(); await flush(); // frisk er fejlet (efter genforsøget); kopien er endnu ikke læst
     expect(st().source).not.toBe('seed');
     kopiD.resolve(kopi());
     await p;
@@ -298,11 +304,15 @@ describe('kopien vises (Task 6b)', () => {
     useStore.setState({ modelIdentitet: null });
     await st().load();
     expect(st().friskFejl).toBe(true);
+    const epoch = st().loadEpoch;
     mockLoad.mockReset();
     mockLoad.mockReturnValue(deferred<unknown>().promise);
     void st().load();
+    await flush(); await flush();
     expect(st().status).toBe('ready');
     expect(st().source).toBe('cache');
+    expect(st().loadEpoch).toBe(epoch);
+    expect(st().kopiSkrevet).toBe(1_000);
     expect(mockLoad).toHaveBeenCalledTimes(1);
   });
 });
@@ -318,6 +328,22 @@ describe('sessionsløs model og identitet (M1/M3)', () => {
     await flush(); await flush();
     expect(st().modelIdentitet).toBe('u1:redaktion');
     expect(st().model).toBeNull();
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+    expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockDelt });
+  });
+
+  test('rigtig identitet landet imens, mens en kopi vises → kopien bliver stående', async () => {
+    const gammel = deferred<unknown>();
+    mockLoad.mockReturnValueOnce(gammel.promise).mockReturnValue(deferred<unknown>().promise);
+    mockLaesKopi.mockResolvedValue(kopi());
+    void st().load();
+    await flush(); await flush();
+    expect(st().source).toBe('cache');
+    useStore.setState({ modelIdentitet: 'u1:redaktion' });
+    gammel.resolve({ ...svar(), sessionsloes: true });
+    await flush(); await flush();
+    expect(st().source).toBe('cache');
+    expect(st().model?.byId['1'].name).toBe('Kopi Et');
     expect(mockLoad).toHaveBeenCalledTimes(2);
     expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockDelt });
   });
@@ -344,6 +370,60 @@ describe('sessionsløs model og identitet (M1/M3)', () => {
     mockLoad.mockResolvedValueOnce(svar());
     await st().load();
     expect(mockLoad).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('defekt kopi og kopilæsning (I1, M2, M3)', () => {
+  const defekt = () => {
+    const k = kopi() as unknown as { data: Record<string, unknown> };
+    delete k.data.mergedFrom;
+    return k as never;
+  };
+
+  test('defekt kopi + frisk fejler → seed, load() afsluttes, kopien slettes', async () => {
+    mockLaesKopi.mockResolvedValue(defekt());
+    mockLoad.mockRejectedValue(new Error('net'));
+    useStore.setState({ modelIdentitet: null });
+    await st().load();
+    expect(st().source).toBe('seed');
+    expect(st().status).toBe('ready');
+    expect(mockSletKopi).toHaveBeenCalled();
+  });
+
+  test('defekt kopi + frisk lander → live som normalt, kopien slettes', async () => {
+    const frisk = deferred<unknown>();
+    mockLaesKopi.mockResolvedValue(defekt());
+    mockLoad.mockReturnValue(frisk.promise);
+    useStore.setState({ modelIdentitet: null });
+    const p = st().load();
+    await flush(); await flush();
+    expect(st().source).toBeNull(); // kopien kunne ikke vises
+    frisk.resolve(svar());
+    await p;
+    expect(st().source).toBe('live');
+    expect(mockSletKopi).toHaveBeenCalled();
+  });
+
+  test('kopilæsning færdig efter identitetsskift → kopien anvendes ikke', async () => {
+    const kopiD = deferred<unknown>();
+    mockLaesKopi.mockReturnValueOnce(kopiD.promise).mockResolvedValue(null);
+    mockLoad.mockReturnValue(deferred<unknown>().promise);
+    useStore.setState({ session: sess('u1'), rolle: 'redaktion', modelIdentitet: 'u1:redaktion' });
+    void st().load();
+    st().haandterAuthEvent('SIGNED_OUT', null); // identitetsskift → ny generation
+    kopiD.resolve(kopi());
+    await flush(); await flush();
+    expect(st().source).toBeNull();
+    expect(st().model).toBeNull();
+  });
+
+  test('kopilæsning der hænger → fejlvejen venter højst kopiVentMs, så seed', async () => {
+    loadTiming.kopiVentMs = 20;
+    mockLaesKopi.mockReturnValue(new Promise(() => undefined));
+    mockLoad.mockRejectedValue(new Error('net'));
+    useStore.setState({ modelIdentitet: null });
+    await st().load();
+    expect(st().source).toBe('seed');
   });
 });
 

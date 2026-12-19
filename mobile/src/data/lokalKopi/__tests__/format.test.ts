@@ -244,7 +244,14 @@ describe('gyldigKopi', () => {
     ['data.db.parentChild ikke liste', { data: { ...ok().data, db: { ...ok().data.db, parentChild: null } } }],
     ['data.feedPins ikke liste', { data: { ...ok().data, feedPins: {} } }],
     ['data.aux ikke objekt', { data: { ...ok().data, aux: 'x' } }],
-  ])('null ved %s', (_n, over) => {
+    ...['canonicalIdById', 'mergedFrom', 'parentsUnknownByPerson', 'haendelserBy', 'storieBy', 'livsdatoBy', 'bioBy', 'genCoordsByPerson', 'udgaveLag']
+      .flatMap((f) => [
+        [`data.${f} mangler`, { data: { ...ok().data, [f]: undefined } }],
+        [`data.${f} ikke objekt`, { data: { ...ok().data, [f]: [] } }],
+      ] as [string, object][]),
+    ['data.geo mangler', { data: { ...ok().data, geo: undefined } }],
+    ['data.geo ikke objekt', { data: { ...ok().data, geo: 'x' } }],
+  ] as [string, object][])('null ved %s', (_n, over) => {
     expect(gyldigKopi({ ...ok(), ...over }, NU)).toBeNull();
   });
   it.each([[null], ['x'], [42], [undefined]])('null ved ikke-objekt %p', (v) => {

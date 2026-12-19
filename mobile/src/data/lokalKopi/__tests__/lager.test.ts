@@ -30,6 +30,8 @@ function kopi(skrevet: number, antalPersoner = 1): LokalKopi {
       db: { persons: [], unions: [], parentChild: [] },
       aux: {},
       feedPins: [],
+      canonicalIdById: {}, mergedFrom: {}, parentsUnknownByPerson: {}, haendelserBy: {}, storieBy: {},
+      livsdatoBy: {}, bioBy: {}, genCoordsByPerson: {}, udgaveLag: {}, geo: null,
     },
   } as unknown as LokalKopi;
 }

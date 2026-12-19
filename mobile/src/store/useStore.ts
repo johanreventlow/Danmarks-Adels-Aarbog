@@ -12,7 +12,7 @@ import { medVaabenLag } from '../data/vaabenGenhent';
 // hvilket gjorde logout-/login-forløbene utestbare (C8-generationsværnet).
 import { fetchProfile, signIn, signOut, type Rolle } from '../lib/auth';
 import { supabase, sessionsloesKlient } from '../lib/supabase';
-import { laesKopi } from '../data/lokalKopi/lager';
+import { laesKopi, sletKopi } from '../data/lokalKopi/lager';
 import type { LokalKopi } from '../data/lokalKopi/format';
 import { buildSnapPath, type ForaeldreValg } from '../data/selectors';
 import { anvendHandling, type Handling, type NavTilstand } from '../data/navigation';
@@ -55,6 +55,8 @@ async function laesFokusLager(): Promise<FokusLager> {
 // fuldt bygget, ingen closure at kalde).
 // Pause før load() prøver igen (testene sætter den ikke; se useStore.load).
 export const LOAD_RETRY_MS = 1500;
+// Tidsindstillinger, som tests kan sætte ned: pause før genforsøg, og hvor længe fejlvejen højst venter på kopilæsningen.
+export const loadTiming = { retryMs: LOAD_RETRY_MS, kopiVentMs: 2000 };
 // Øvre grænse for bio-hentningen i baggrunden (prod 25/11: ~10 s over hotspot).
 export const BIOS_FRIST_MS = 45_000;
 
@@ -505,10 +507,17 @@ export const useStore = create<State>((set, get) => ({
         if (friskStatusNu() === 'fejlet' && !foer.friskFejl) set({ friskFejl: true });
         return;
       }
-      stashedLoadGeo = null;
-      geoGeneration++;
-      set(kopiPatch(foer, kopi, lager, gemtMe ?? intetGemtMe, friskStatusNu() === 'fejlet'));
-      logVisningskanter(get().model as Model);
+      try {
+        const patch = kopiPatch(foer, kopi, lager, gemtMe ?? intetGemtMe, friskStatusNu() === 'fejlet');
+        stashedLoadGeo = null;
+        geoGeneration++;
+        set(patch);
+        logVisningskanter(get().model as Model);
+      } catch (e) {
+        // En kopi, der ikke kan bygges til en model, er defekt: slet den, og lad fejlvejen falde til eksemplet.
+        if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('lokal kopi: visning fejlede', e instanceof Error ? e.name : 'UkendtFejl');
+        void sletKopi().catch(() => undefined);
+      }
     };
     void kopiP.then(visKopi).catch((e) => {
       if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[useStore] kopien kunne ikke vises:', e instanceof Error ? e.message : 'ukendt fejl');
@@ -527,7 +536,7 @@ export const useStore = create<State>((set, get) => ({
       const res = await loadFromSupabase({ klient }).catch(async (e) => {
         if (gen !== loadGeneration) throw e; // forældet — intet genforsøg
         console.warn('[useStore] indlæsning fejlede — prøver igen:', e);
-        await new Promise((r) => setTimeout(r, LOAD_RETRY_MS));
+        await new Promise((r) => setTimeout(r, loadTiming.retryMs));
         if (gen !== loadGeneration) throw e;
         return loadFromSupabase({ klient });
       });
@@ -544,7 +553,8 @@ export const useStore = create<State>((set, get) => ({
         geoGeneration++;
         stashedLoadGeo = null;
         friskGen = null;
-        set(tomLaesermodel());
+        // Kopien er gæstedata og kan blive stående, mens den nye indlæsning (på den delte klient) henter.
+        if (get().source !== 'cache') set(tomLaesermodel());
         void get().load();
         return;
       }
@@ -631,7 +641,12 @@ export const useStore = create<State>((set, get) => ({
       if (gen !== loadGeneration) return; // en forældet fejl må ikke lægge seed oven på en nyere indlæsning
       friskStatus = 'fejlet';
       // Frisk → kopi → eksempeldata: vent på kopilæsningen, så en hurtig offline-fejl ikke vinder over en langsom kopi.
-      const kopi = await kopiP;
+      let ventTimer: ReturnType<typeof setTimeout> | undefined;
+      const kopi = await Promise.race([
+        kopiP,
+        new Promise<null>((r) => { ventTimer = setTimeout(() => r(null), loadTiming.kopiVentMs); }),
+      ]);
+      clearTimeout(ventTimer);
       if (gen !== loadGeneration) return;
       if (kopi || get().source === 'cache') {
         await visKopi(kopi);

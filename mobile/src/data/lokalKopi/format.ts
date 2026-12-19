@@ -212,6 +212,11 @@ export function gyldigKopi(raa: unknown, nu: number): LokalKopi | null {
   const db = data.db;
   if (!erObj(db) || !Array.isArray(db.persons) || !Array.isArray(db.unions) || !Array.isArray(db.parentChild)) return null;
   if (!Array.isArray(data.feedPins) || !erObj(data.aux)) return null;
+  // Felter, som modellen bygges af ved start: en kopi uden dem kan ikke vises (og må ikke blive liggende).
+  for (const felt of ['canonicalIdById', 'mergedFrom', 'parentsUnknownByPerson', 'haendelserBy', 'storieBy', 'livsdatoBy', 'bioBy', 'genCoordsByPerson', 'udgaveLag']) {
+    if (!erObj(data[felt])) return null;
+  }
+  if (data.geo !== null && !erObj(data.geo)) return null;
   return raa as unknown as LokalKopi;
 }
 
