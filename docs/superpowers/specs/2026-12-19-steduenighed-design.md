@@ -3,7 +3,7 @@
 Dato 2026-12-19 · issue #731 (udvidet) · bygger på #687 (PR #730). Web og mobil samtidig. Ingen databaseændring.
 
 Status: B1, B2, kortreglerne og noten godkendt af projektejeren 19/12. Revideret efter Opus-review 19/12 (B-1, B-2, V-1–V-9, M-1–M-5);
-afventer re-review.
+re-review samme dag: GO med N-1–N-4, som er skrevet ind.
 
 ## Hvorfor
 
@@ -43,7 +43,7 @@ Sophie Pauline Schjær (819 = 1668) døde 12. juli 1924 ifølge begge udgaver. D
    ved at placere stedet i kortredaktøren.
 3. Flere fakta af samme type i den kanoniske post bevares alle (bisat ét sted, senere flyttet).
 4. **År og detalje arves ved samme sted.** Udelades et alias' faktum med samme `sted_id` som det beholdte, arver det
-   beholdte punkt år og detalje, hvis det selv mangler dem. Aldrig fra et andet sted. (Målt: 1 begravelse ville ellers
+   beholdte punkt år og detalje, hvis det selv mangler dem, og aliaserne er enige. Aldrig fra et andet sted. (Målt: 1 begravelse ville ellers
    miste sit årstal og falde ud af periodefilteret.)
 5. **Vielser.** `collapseSameAs` giver `aeldreFamilier` videre, beregnet af de rå `unions`, før id'erne omskrives:
    familier med mindst ét alias som part, når samme kanoniske par (uden hensyn til rækkefølge) også har en familie med
@@ -63,13 +63,17 @@ Gælder, når en udgave er valgt. Uden valgt udgave er alt som i dag (V2 og V3 u
 
 1. **Linjens eget sted** = stedet på den valgte udgaves egne fakta i linjen (`art = 'egen'`), ikke redaktørens fakta
    eller rækker uden udgave. Er der flere forskellige egne steder, vises intet sted og ingen stednote.
-   Har linjen intet udgaveeget sted, gælder V2 for visningen, og der gives ingen stednote.
+   Har linjens fakta intet sted, er den valgte udgaves egne kun-sted-fakta af typen linjens eget sted, når de er enige om
+   ét sted. Er de uenige, udfyldes stedet ikke.
+   Har linjen stadig intet udgaveeget sted, gælder V2 for visningen, og der gives ingen stednote.
 2. **Tomt sted** må kun udfyldes af en udgave, hvis værdi giver ✓ (som V2), eller af dens kun-sted-fakta (pkt. 5), og
-   kun når de er enige om ét sted. »1700« må aldrig få stedet fra en udgave, der skriver »1701«.
+   kun når de er enige om ét sted. Kun-sted-fakta udfylder kun, når typen har én linje. »1700« må aldrig få stedet fra en udgave, der skriver »1701«.
 3. **Forenelige steder** = samme `stedId`, eller det ene ligger under det andet (forælderkæden, alle led), eller det ene
    navn står i det andet som sammenhængende hele ord, uden forskel på store og små bogstaver og med Unicode-ordgrænser
    (»Lund« står ikke i »Lundø«; `\b` må ikke bruges). Alt andet er en **modsigelse**.
-   Har den anden udgave flere steder for typen, og er mindst ét foreneligt med linjens, gives ingen note.
+   **Hvad sammenlignes:** ved ens værdi kun de fakta, der giver linjen ✓; er mindst ét af deres steder foreneligt med
+   linjens, gives ingen note. Et kun-sted-faktum sammenlignes med alle den valgte udgaves linjer af typen: er det
+   foreneligt med mindst én, gives ingen note; ellers står noten kun på den første.
    Accepteret rest: »Lund« mod en »Lund Kirke« i et andet sogn skjules, og stavevarianter vises som uenighed, til
    stederne er lagt sammen.
 4. **Ens værdi, modsigende sted:** ny noteart `sted` i stedet for `enig` (`giverEnig` kaldes ikke).
@@ -77,7 +81,8 @@ Gælder, når en udgave er valgt. Uden valgt udgave er alt som i dag (V2 og V3 u
    - Ellers: »DAA 1939 angiver stedet: Etelsen«. Flere modsigende steder adskilles med »; «.
    - Står et af stednavnene i selve den ens værdi, gives ingen note: teksterne er enige, kun registret er forskelligt.
    - »Angiver« og ikke »skriver«, fordi navnet er stedregistrets og ikke bogens ordlyd.
-5. **Kun-sted-fakta** (sted, men ingen dato eller tekst), når en anden række har en værdi af typen:
+5. **Kun-sted-fakta** (sted, men ingen dato eller tekst), når en anden række (også en vist række uden udgave) har
+   en værdi af typen:
    - De kommer aldrig i den almindelige pulje og sammenlignes aldrig som tekst. De ødelægger derfor aldrig et ✓ og giver
      aldrig en ekstra linje ved siden af en dateret linje i samme udgave.
    - Har den valgte udgave en værdi: foreneligt sted giver ingen note, modsigende sted giver »angiver stedet: …«.
@@ -85,17 +90,17 @@ Gælder, når en udgave er valgt. Uden valgt udgave er alt som i dag (V2 og V3 u
      når stederne er forenelige eller den anden intet sted har. Modsiger de hinanden, står den som »skriver« med sted.
    - De springes fortsat over som reference for relative datoer og ændrer ikke standardudgaven.
    - Har begge udgaver kun et sted (V3), bruges pkt. 3 i stedet for tekstsammenligning: Husum mod Husum Slot er ikke en
-     uenighed.
+     uenighed. Modsiger de hinanden, er noten fortsat »skriver«, for stedet er selve værdien.
 6. **Forskellig værdi:** »DAA 1939 skriver: 1700 · Tønningen«. Stedet ligger i et særskilt felt pr. værdi, aldrig limet
    på teksten (som sammenlignes igen i `faktaVisning.ts`). Det sættes kun, når værdien er sikker, har ét entydigt sted,
    og stedet ikke allerede står i værdien. Det vises kun, når det modsiger linjens sted, eller linjen intet sted har.
-   Samme felt bruges i »Kun i …«, så bisættelse og andre flerværdityper ikke mister stedet.
+   Samme felt bruges i »Kun i …«, hvor det altid vises, så bisættelse og andre flerværdityper ikke mister stedet.
 7. Markerede og dæmpede poster giver aldrig en stednote (som #687).
-8. **Forælderkæden.** Den fælles select-streng får `place.parent_id`. Databasen har ingen fremmednøgle på `parent_id`,
+8. **Forælderkæden.** Den fælles select-streng får `faktatype` og `place.parent_id`. Databasen har ingen fremmednøgle på `parent_id`,
    så resten hentes med `place.select('id,parent_id').in('id', …)`, led for led, højst 6 led og med værn mod cyklus.
    Opslaget sker kun, når samme type har to forskellige `stedId`, så de fleste sider får intet ekstra kald.
-   `StedForFaktum` får `forfaedre`. **Fejler opslaget, vises linjens eget sted, men ingen stednoter**, så et
-   netværksudfald ikke ligner uenighed.
+   `StedForFaktum` får `forfaedre`. **Fejler opslaget, regnes alle forskellige steder som forenelige** (gælder
+   noterne og pkt. 5 og 6), så et netværksudfald ikke ligner uenighed. Linjens eget sted vises stadig.
 
 ## Data ved siden af koden
 
@@ -120,6 +125,9 @@ og kortpunktet er tjekket. Kandidater: 804→252 Ørum Kirkegård, 771→333 Hor
   valgt udgave uændret; over/under i to led; fejlet kædeopslag giver ingen note; teksten nævner selv stedet; flere egne
   steder; flere steder i den anden udgave; tomt sted udfyldes ikke ved anden dato; redaktørens sted giver ingen note;
   bisættelse med anden dato og andet sted; »Lund« mod »Lundø«.
+- Kernetests fra re-review: dateret række uden sted plus egen kun-sted-række mod et andet sted (N-1); to linjer mod ét
+  kun-sted-faktum, og to bisættelser, hvor kun den ene har samme dato (N-2); fejlet kædeopslag, når den valgte udgave
+  kun har et sted (N-4).
 - Tests i `editionFactsSted.test.ts`, der låser den gamle adfærd (✓-udgave med andet sted, »aldrig sted på skriver«,
   »har en anden medlemsrække en værdi«, flerværdi »ANDET sted blokerer«), ændres med vilje og nævnes i PR'en.
 - Paritetsblok for select-strengen, kædeopslaget og `aeldreFamilier`. Core, web, mobil, `tsc --noEmit`, web build og e2e grønne.
