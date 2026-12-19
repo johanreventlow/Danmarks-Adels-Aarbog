@@ -7,7 +7,7 @@ import {
 } from '@daa/core';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolve } from 'node:path';
-import { AccessibilityInfo, FlatList, Modal, ScrollView, StyleSheet, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, FlatList, Modal, ScrollView, StyleSheet, type ViewStyle } from 'react-native';
 import { Line } from 'react-native-svg';
 import { Colors } from '../../theme/tokens';
 import type { Session } from '@supabase/supabase-js';
@@ -766,18 +766,20 @@ test('Generationer har ingen linje-/slægtledsbjælke og viser kun årstal på k
   expect(view.queryByText(years)).toBeNull();
 });
 
+// På vejen ligger den røde stiplede streg oven på den grå, så den grå står tilbage, når vejen toner ud under et træk.
 test.each([
-  { meId: '101', farve: Colors.bordeaux },
-  { meId: '404', farve: 'rgba(34,31,26,0.13)' },
-])('Generationer stipler den formodede kant på sporet med $farve', async ({ meId, farve }) => {
+  { meId: '101', farve: Colors.bordeaux, antal: 2 },
+  { meId: '404', farve: 'rgba(34,31,26,0.13)', antal: 1 },
+])('Generationer stipler den formodede kant på sporet med $farve', async ({ meId, farve, antal }) => {
   useStore.setState({ model: stitrae, focusId: '303', meId });
   const view = await vis('/dit-stamtrae');
   fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
   sporLayout(view);
 
   const stiplet = view.UNSAFE_getAllByType(Line).filter((streg) => streg.props.strokeDasharray);
-  expect(stiplet).toHaveLength(1);
-  expect(stiplet[0].props.stroke).toBe(farve);
+  expect(stiplet).toHaveLength(antal);
+  expect(stiplet[0].props.stroke).toBe('rgba(34,31,26,0.13)');
+  expect(stiplet[antal - 1].props.stroke).toBe(farve);
 });
 
 test('hjem står øverst i Gå til person og bevarer visningen', async () => {
@@ -1308,6 +1310,41 @@ test('vejbeskrivelsen står i båndet over træet, under hjælpeteksten, ikke i 
   expect(tekster[0]).toBe('↕ generationer · ↔ søskende · ↔ over dig: far / mor');
   expect(tekster[1]).toMatch(/^[▲▼◂▸]/);
   expect(within(view.getByTestId('generationer-gitter')).queryByText(/^[▲▼◂▸] /)).toBeNull();
+});
+
+// 17/12: fokus skifter først, når rækken falder til ro; indtil da toner vejen ud, så den ikke peger fra det forrige kort.
+test('vejen toner ud under et træk i søskende- og forælderrækken og kommer igen, når rækken står stille', async () => {
+  jest.useFakeTimers();
+  const view = await visHolm();
+  const synlighed = () => StyleSheet.flatten(view.getByTestId('generationer-vejtekst').props.style).opacity ?? 1;
+  const vent = async (ms: number) => { await act(async () => { jest.advanceTimersByTime(ms); }); };
+  expect(synlighed()).toBe(1);
+
+  fireEvent(fokusRaekke(view), 'scrollBeginDrag', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  await vent(300);
+  expect(synlighed()).toBe(0);
+  // Momentum efter slip: vejen bliver væk, til rækken står stille.
+  fireEvent(fokusRaekke(view), 'scrollEndDrag', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  fireEvent(fokusRaekke(view), 'momentumScrollBegin', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  await vent(1000);
+  expect(synlighed()).toBe(0);
+  fireEvent(fokusRaekke(view), 'momentumScrollEnd', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  await vent(300);
+  expect(synlighed()).toBe(1);
+
+  // Slip uden fart giver intet momentum-slut: vejen kommer alligevel igen.
+  fireEvent(fokusRaekke(view), 'scrollBeginDrag', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  fireEvent(fokusRaekke(view), 'scrollEndDrag', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  await vent(1000);
+  expect(synlighed()).toBe(1);
+
+  // Forælderrækken (far/mor) gør det samme.
+  fireEvent(pager(view), 'scrollBeginDrag', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  await vent(300);
+  expect(synlighed()).toBe(0);
+  fireEvent(pager(view), 'scrollEndDrag', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  await vent(1000);
+  expect(synlighed()).toBe(1);
 });
 
 test('bjælken og forklaringen er væk; hjælpeteksten nævner far og mor', async () => {
@@ -2332,6 +2369,37 @@ test('tom tilstand i alle visninger lader læseren søge efter en person', async
     expect(view.getByText('Gå til person')).toBeOnTheScreen();
     fireEvent.press(view.getByRole('button', { name: 'Luk' }));
   }
+});
+
+test('Task 9: Dit stamtræ i kopi-venteposition viser ventetekst og prøv igen ved fejl', async () => {
+  const genhentFrisk = jest.fn().mockResolvedValue(undefined);
+  useStore.setState({
+    source: 'cache', ditVenter: true, friskFejl: false, kopiSkrevet: new Date(2091, 2, 3, 10).getTime(),
+    meId: '101', harGemtMe: true, genhentFrisk,
+  });
+  const view = await vis('/dit-stamtrae');
+  expect(view.getByText('Henter dit træ …')).toBeTruthy();
+  expect(within(view.getByTestId('dit-venter')).UNSAFE_getByType(ActivityIndicator)).toBeTruthy();
+  expect(view.queryByTestId('visningslag-familie')).toBeNull();
+
+  act(() => useStore.setState({ friskFejl: true }));
+  expect(view.queryByText('Henter dit træ …')).toBeNull();
+  const venteomraade = within(view.getByTestId('dit-venter'));
+  expect(venteomraade.getByText('Dit træ kan ikke vises uden forbindelse')).toBeTruthy();
+  expect(venteomraade.UNSAFE_queryByType(ActivityIndicator)).toBeNull();
+  fireEvent.press(venteomraade.getByRole('button', { name: 'Prøv igen' }));
+  expect(genhentFrisk).toHaveBeenCalledTimes(1);
+
+  act(() => useStore.setState({ source: 'live', ditVenter: false, friskFejl: false, fornyetEpoch: 1 }));
+  expect(view.queryByTestId('dit-venter')).toBeNull();
+  expect(view.getByTestId('visningslag-familie')).toBeTruthy();
+});
+
+test('Task 9: Slægtens stamtræ vises, selv når Dit stamtræ er i kopi-venteposition', async () => {
+  useStore.setState({ source: 'cache', ditVenter: true });
+  const view = await vis('/slaegt/reventlow/stamtrae');
+  expect(view.queryByText('Henter dit træ …')).toBeNull();
+  expect(view.getByText('Aarbogen')).toBeTruthy();
 });
 
 test('Dit stamtræ uden personer viser det i begge visninger', async () => {

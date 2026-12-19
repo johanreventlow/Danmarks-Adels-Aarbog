@@ -7,8 +7,8 @@
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react';
-import { AccessibilityInfo, findNodeHandle, Platform, Pressable, ScrollView, StyleSheet, View, type LayoutRectangle } from 'react-native';
-import Animated, { Keyframe, LayoutAnimationConfig, ReduceMotion } from 'react-native-reanimated';
+import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Platform, Pressable, ScrollView, StyleSheet, View, type LayoutRectangle } from 'react-native';
+import Animated, { Keyframe, LayoutAnimationConfig, ReduceMotion, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
@@ -31,7 +31,7 @@ import type { Model, ModelPerson } from '@/data/types';
 import { CARD_GAP, CARD_H, CARD_W, HSTEP, NOTE_BUND, STEPY, fokusMidte, lodretLuft, skraaGeometri, soeskendeMidte } from '@/components/generationerGeometri';
 import { ForaelderRaekke } from '@/components/ForaelderRaekke';
 import { restFra, vejRute, vejTilMig, type Restvej, type Vej, type VejRute, type VejVisning } from '@/data/vejviser';
-import { selectDitTilManglerOffline, selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
+import { harRigtigeData, selectDitTilManglerOffline, selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space, Type } from '@/theme/tokens';
 
 type SoeskendeSkift = { id: string; flytVoiceOver: boolean };
@@ -83,7 +83,10 @@ export function TraeSkaerm({ trae, fokus }:
   const rootId = useStore((s) => s.rootId);
   const meId = useStore(selectMeId);
   const meRolle = useStore((s) => s.meRolle);
-  const offlineMedGemtValg = useStore((s) => s.source !== 'live' && s.harGemtMe);
+  const offlineMedGemtValg = useStore((s) => !harRigtigeData(s) && s.harGemtMe);
+  const ditVenter = useStore((s) => trae === 'dit' && s.ditVenter);
+  const friskFejl = useStore((s) => trae === 'dit' && s.friskFejl);
+  const genhentFrisk = useStore((s) => s.genhentFrisk);
   const startId = useStore((s) => trae === 'dit' ? s.ditStartId ?? selectMeId(s) : null);
   const setDitStart = useStore((s) => s.setDitStart);
   const setDitTil = useStore((s) => s.setDitTil);
@@ -164,7 +167,7 @@ export function TraeSkaerm({ trae, fokus }:
     }
   }
 
-  const soegefelt = !foersteGang && harPersoner && (
+  const soegefelt = !ditVenter && !foersteGang && harPersoner && (
     <Soegefelt navn={fokusperson?.name ?? null} onPress={() => setGaaTilAaben(true)} />
   );
   const header = trae === 'dit' ? (
@@ -186,7 +189,23 @@ export function TraeSkaerm({ trae, fokus }:
   return (
     <>
       <LoadGate header={header}>
-        {foersteGang ? <DitStamtraeStart /> : (
+        {ditVenter ? (
+          <View testID="dit-venter" style={styles.ditVenter}>
+            {friskFejl ? (
+              <>
+                <Body>Dit træ kan ikke vises uden forbindelse</Body>
+                <Pressable onPress={() => { void genhentFrisk(); }} accessibilityRole="button" hitSlop={8}>
+                  <BtnLabel color={Colors.bordeaux} style={{ textDecorationLine: 'underline' }}>Prøv igen</BtnLabel>
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <ActivityIndicator color={Colors.bordeaux} accessibilityRole="progressbar" />
+                <Body>Henter dit træ …</Body>
+              </>
+            )}
+          </View>
+        ) : foersteGang ? <DitStamtraeStart /> : (
           <View style={{ flex: 1 }}>
             <PersonPicker visible={gaaTilAaben} title="Gå til person" forslag={forslag}
               onClose={() => setGaaTilAaben(false)}
@@ -237,7 +256,7 @@ export function TraeSkaerm({ trae, fokus }:
           </View>
         )}
       </LoadGate>
-      {trae === 'dit' && (
+      {trae === 'dit' && !ditVenter && (
         <SammenlignArk
           visible={ditSammenlignAaben}
           fraId={fraId}
@@ -689,7 +708,12 @@ const FRAME_H = 118; // fokusrammens højde; rammen er centreret om fokusMidte
 const FRAME_NUDGE_X = 0.5; // skubber fokus-ramme en anelse mod højre (afbalancerer venstre/højre margin)
 const SPINE_COLOR = 'rgba(34,31,26,0.13)';
 const GAP_V = STEPY - CARD_H; // tomt lodret mellemrum under et (top-justeret) kort = rygrad-segment-højde
-const ingenTraekStatus = () => {}; // falmningen sker i ForaelderRaekke selv; skærmen lytter ikke på trækstatus (testene gør)
+// Den røde vej og vejteksten toner ud, mens en række trækkes vandret: fokus skifter først, når rækken falder til ro,
+// og indtil da ville stregen pege ud fra det forrige kort (projektejeren 17/12).
+const VEJ_UD_MS = 120;
+const VEJ_IND_MS = 200;
+const VEJ_EFTER_SLIP_MS = 350; // forælderrækken: siden glider på plads efter slip
+const VEJ_UDEN_MOMENTUM_MS = 400; // slip uden fart giver intet momentum-slut
 
 function VariantC({ model, visForfar, daekket = 0 }: {
   model: Model;
@@ -703,6 +727,21 @@ function VariantC({ model, visForfar, daekket = 0 }: {
   const meId = useStore(selectMeId);
   const foraeldreValg = useStore((s) => s.foraeldreValg);
   const aktivtTrae = useStore((s) => s.aktivtTrae);
+
+  const [vejSkjult, setVejSkjult] = useState(false);
+  const vejStil = useAnimatedStyle(
+    () => ({ opacity: withTiming(vejSkjult ? 0 : 1, { duration: vejSkjult ? VEJ_UD_MS : VEJ_IND_MS }) }),
+    [vejSkjult],
+  );
+  const visTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopVisTimer = () => { if (visTimer.current) { clearTimeout(visTimer.current); visTimer.current = null; } };
+  const skjulVej = () => { stopVisTimer(); setVejSkjult(true); };
+  const visVej = (efter: number) => {
+    stopVisTimer();
+    visTimer.current = setTimeout(() => { visTimer.current = null; setVejSkjult(false); }, efter);
+  };
+  useEffect(() => stopVisTimer, []);
+  const foraelderTraek = (s: 'vandret' | 'slip') => (s === 'vandret' ? skjulVej() : visVej(VEJ_EFTER_SLIP_MS));
   // Pille og rød streg bæres af den samme vej (vejTilMig/vejRute). Den sidste vej huskes, så en efterprøvet restvej
   // beholdes; en vej fra et andet meId, et andet kantsæt eller et andet træ vises aldrig.
   const sidsteVej = useRef<{ vej: Vej; meId: string; indexes: Model['indexes']; trae: TraeNoegle } | null>(null);
@@ -831,7 +870,9 @@ function VariantC({ model, visForfar, daekket = 0 }: {
             {visForfar ? '★ Din forfar er her' : '★ Du er her'}
           </Mono>
         ) : way?.status === 'vej' ? (
-          <Mono size={10} color={Colors.bordeaux} style={styles.snapVej}>{`${way.pil} ${way.tekst}`}</Mono>
+          <Animated.View testID="generationer-vejtekst" style={vejStil}>
+            <Mono size={10} color={Colors.bordeaux} style={styles.snapVej}>{`${way.pil} ${way.tekst}`}</Mono>
+          </Animated.View>
         ) : null}
       </View>
       <View style={styles.snapContainer} testID="generationer-gitter"
@@ -869,9 +910,16 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                     kun mellem kort der har en efterfølger → ingen gennemskin, intet dingl.
                     Rødt når det er på ruten til "mig". */}
                 {r.d < rows.length - 1 && (
-                  <View pointerEvents="none" style={[styles.spineSeg, roed && styles.routeSeg, stiplet && styles.stipletSegment]}>
-                    {stiplet && <StipletSporstreg farve={roed ? Colors.bordeaux : SPINE_COLOR} bredde={roed ? 2 : 1.5} />}
+                  <View pointerEvents="none" style={[styles.spineSeg, stiplet && styles.stipletSegment]}>
+                    {stiplet && <StipletSporstreg farve={SPINE_COLOR} bredde={1.5} />}
                   </View>
+                )}
+                {/* Rødt rutesegment oven på den grå rygrad, så det kan tones ud under et træk. */}
+                {r.d < rows.length - 1 && roed && (
+                  <Animated.View testID={`rute-lodret-${r.d}`} pointerEvents="none"
+                    style={[styles.spineSeg, styles.routeSeg, stiplet && styles.stipletSegment, vejStil]}>
+                    {stiplet && <StipletSporstreg farve={Colors.bordeaux} bredde={2} />}
+                  </Animated.View>
                 )}
                 {skraaHer && (() => {
                   // Står fokus under forælderen, går vejen op fra sporets barn og knækker midt i mellemrummet (kun den
@@ -881,7 +929,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                   const stipletRute = usikkerKant(rows[r.d + 1].sibIds[skraaHer.til]);
                   const stipletMidt = halvdel === 'nedre' ? stiplet : stipletRute;
                   return (
-                    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: GAP_V }}>
+                    <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, right: 0, bottom: 0, height: GAP_V }, vejStil]}>
                       <View testID={`rute-skraa-${halvdel}`} style={{ position: 'absolute', left: midt - 1, top: halvdel === 'nedre' ? GAP_V / 2 - 1 : 0, width: 2, height: GAP_V / 2 + 1, backgroundColor: stipletMidt ? 'transparent' : Colors.bordeaux }}>
                         {stipletMidt && <StipletSporstreg farve={Colors.bordeaux} bredde={2} />}
                       </View>
@@ -893,7 +941,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                       ) : (
                         <Mono size={13} color={Colors.bordeaux} style={{ position: 'absolute', top: GAP_V / 2 - 9, left: slut < midt ? slut - 2 : slut - 10 }}>{slut < midt ? '◂' : '▸'}</Mono>
                       )}
-                    </View>
+                    </Animated.View>
                   );
                 })()}
                 {rute?.skift && rute.skift.d === r.d && (() => {
@@ -905,7 +953,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                   const mark = rolle.toUpperCase();
                   const stipletSkift = usikkerKant(snapPath[r.d + 1], rute.skift.maalForaelder);
                   return (
-                    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: GAP_V }}>
+                    <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, right: 0, bottom: 0, height: GAP_V }, vejStil]}>
                       <View style={{ position: 'absolute', left: midt - 1, top: GAP_V / 2 - 1, width: 2, height: GAP_V / 2 + 1, backgroundColor: stipletSkift ? 'transparent' : Colors.bordeaux }}>
                         {stipletSkift && <StipletSporstreg farve={Colors.bordeaux} bredde={2} />}
                       </View>
@@ -914,14 +962,14 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                         style={{ position: 'absolute', top: GAP_V / 2 - 16, ...(side === 'hoejre' ? { right: 10 } : { left: 10 }), letterSpacing: 8 * 0.08 }}>
                         {side === 'hoejre' ? `${mark} ›` : `‹ ${mark}`}
                       </Mono>
-                    </View>
+                    </Animated.View>
                   );
                 })()}
                 {r.d === snapDepth - 1 && vistForaelder ? (
                   <>
                     <ForaelderRaekke model={model} barn={fokusId} vist={vistForaelder} vistRaekke={r.sibIds} bredde={size.w}
                       traeNoegle={aktivtTrae} stiVersion={stiVersion} maalForaelder={maalForaelder}
-                      onTraekStatus={ingenTraekStatus} onVaelg={(f) => vaelgForaelder(fokusId, f)} />
+                      onTraekStatus={foraelderTraek} onVaelg={(f) => vaelgForaelder(fokusId, f)} />
                   </>
                 ) : (
                 <ScrollView
@@ -932,7 +980,10 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                   decelerationRate="fast"
                   scrollEnabled={isFocusRow}
                   contentOffset={{ x: r.selIndex * HSTEP, y: 0 }}
-                  onMomentumScrollEnd={(e) => onHEnd(r.d, snapPath[r.d - 1], e.nativeEvent.contentOffset.x)}
+                  onScrollBeginDrag={isFocusRow ? skjulVej : undefined}
+                  onScrollEndDrag={isFocusRow ? () => visVej(VEJ_UDEN_MOMENTUM_MS) : undefined}
+                  onMomentumScrollBegin={isFocusRow ? stopVisTimer : undefined}
+                  onMomentumScrollEnd={(e) => { onHEnd(r.d, snapPath[r.d - 1], e.nativeEvent.contentOffset.x); if (isFocusRow) visVej(0); }}
                   contentContainerStyle={{ paddingHorizontal: hPad, gap: CARD_GAP }}
                 >
                   {/* Søskende-forbindelser: ét kort segment i HVERT mellemrum (kant-til-kant),
@@ -975,10 +1026,10 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                 {/* Vejen fortsætter ned fra søskendekortet uden for de viste rækker: en rød stump ud af kortets bund og
                     en pil, så stregen hænger sammen med knækket over kortet. */}
                 {fortsaetterX != null && (
-                  <View testID="rute-fortsaetter" pointerEvents="none" style={{ position: 'absolute', left: fortsaetterX - CARD_W / 2, top: CARD_H, width: CARD_W, alignItems: 'center' }}>
+                  <Animated.View testID="rute-fortsaetter" pointerEvents="none" style={[{ position: 'absolute', left: fortsaetterX - CARD_W / 2, top: CARD_H, width: CARD_W, alignItems: 'center' }, vejStil]}>
                     <View style={{ width: 2, height: GAP_V / 2, backgroundColor: Colors.bordeaux }} />
                     <Mono size={13} color={Colors.bordeaux} style={{ marginTop: -6, lineHeight: 15 }}>▾</Mono>
-                  </View>
+                  </Animated.View>
                 )}
               </View>
             );
@@ -1074,6 +1125,7 @@ const styles = StyleSheet.create({
   lagFlade: { flex: 1 },
   foerValg: { marginHorizontal: Space[4], marginTop: Space[3] },
   tomTilstand: { flex: 1, paddingTop: Space[3] },
+  ditVenter: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Space[4], gap: Space[2] },
   vandretRaekke: { marginHorizontal: -Space[4], minHeight: NavigationSize.pressTarget },
   soeskendePosition: { textAlign: 'center', marginBottom: Space[2] },
   linjeRow: { gap: Space[2], paddingHorizontal: Space[4], paddingBottom: Space[2] },

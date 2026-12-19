@@ -67,9 +67,11 @@ export default function PersonScreen() {
   // genforsøges når data ankommer (dual-review-fund, se kort.tsx). Ingen loading-placeholder
   // her (bevidst, spejler web): de FLESTE personer ender uden geo-punkter, så en midlertidig
   // boks ville flimre op og forsvinde for langt de fleste besøg.
+  // fornyetEpoch: den stille overgang fra lokal kopi nulstiller geo; en åben profil henter minikortet igen.
+  const fornyetEpoch = useStore((s) => s.fornyetEpoch);
   useEffect(() => {
     if (status === 'ready') useStore.getState().loadGeo();
-  }, [status]);
+  }, [status, fornyetEpoch]);
 
   // Resolv rute-id til kanonisk: et link til enten et alias (fx III-58) eller den kanoniske (V-1)
   // lander på den samme, samlede person (samme_som-collapse).

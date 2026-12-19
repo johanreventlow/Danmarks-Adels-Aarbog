@@ -34,6 +34,7 @@ export type StoryRowsResult = {
 
 export async function fetchStoryRows(
   sb: NonNullable<typeof supabase>,
+  onDegraderet?: () => void,
 ): Promise<StoryRowsResult> {
   const empty: StoryRowsResult = { rows: [], kilder: [], sources: [] };
   try {
@@ -60,6 +61,7 @@ export async function fetchStoryRows(
     return { rows, kilder, sources };
   } catch (error) {
     console.warn('[story] utilgængelig — historie-kort udelades:', error);
+    onDegraderet?.();
     return empty;
   }
 }

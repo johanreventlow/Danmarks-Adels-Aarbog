@@ -15,6 +15,18 @@ igen, og kortet kan vises i fuld skærm. Kun web; ingen databaseændring. Mobile
   ved skift af slægt.
 - **Kendte rester:** skærmlæser-mønster på udfoldningerne; stedboksen lukker ved iPad-rotation; kortindstillinger: #733.
 
+## 2026-12-19 — Mobilappen starter fra en lokal kopi af gæstedata
+
+Mobilappen gemmer nu en kopi af det, en gæst kan se (kun afdøde), og viser den straks ved næste start. Friske data
+hentes i baggrunden og lægges stille ind; levende personer kommer, når hentningen er færdig. Kun mobil; ingen
+databaseændring, intet nyt i web. Beslutning: `docs/decisions.md` 2026-12-19.
+
+- **Forsiden** blandes på ny fra kopien og beholder de kort, læseren ser, når de friske data kommer, så længe de
+  stadig gælder.
+- **Banner** »Viser data fra 3. marts · kunne ikke hente nyt« med »Prøv igen«, når nettet svigter.
+- **Dit stamtræ** viser »Henter dit træ …«, når »Dig« er en levende person, der ikke står i kopien.
+- **Oprydning:** kopien slettes, så snart noget i den ikke længere er offentligt, og udløber efter 30 dage.
+
 ## 2026-12-19 — Uenighed om sted mellem udgaver (#731)
 
 Skrev to udgaver samme dato, men hver sit sted, udelod personsiden stedet, og kortet viste begge. Nu står den valgte
