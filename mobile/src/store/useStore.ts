@@ -70,6 +70,13 @@ export function withBios(model: Model, bioBy: Record<string, string>): Model {
   for (const p of persons) byId[p.id] = p;
   return { ...model, persons, byId };
 }
+// Som withBios, men personer uden post i bioBy får bio '' (komplet hentning: en trukket bio må ikke blive stående).
+export function withAlleBios(model: Model, bioBy: Record<string, string>): Model {
+  const persons = model.persons.map((p) => ({ ...p, bio: bioBy[p.id] ?? '' }));
+  const byId: Model['byId'] = {};
+  for (const p of persons) byId[p.id] = p;
+  return { ...model, persons, byId };
+}
 // Generations-tæller (dual-review-fund, Codex 2026-07-14): hver load() bumper den. loadGeo()
 // fanger sin generation og dropper sit resultat hvis en reload har skiftet den imens — ellers
 // kan en gammel (stadig-pending) geo-hentning lande sidst og overskrive den NYE models geo.
@@ -351,6 +358,9 @@ export type State = TraeTilstand & {
 
   // actions
   load: () => Promise<void>;
+  // »Prøv igen«, mens den lokale kopi vises: starter kun en ny frisk hentning (kopien, træerne og loadEpoch røres ikke).
+  // No-op, når en frisk hentning for den aktuelle generation allerede kører, eller kopien ikke vises.
+  genhentFrisk: () => Promise<void>;
   loadGeo: () => Promise<void>;
   genhentGeo: () => Promise<void>;
   // Henter kun slægtens og linjernes våben igen (data/vaabenGenhent.ts), så ændringer i redaktionen ses uden genstart.
@@ -579,7 +589,37 @@ export const useStore = create<State>((set, get) => ({
       stashedLoadGeo = res.loadGeo;
       geoGeneration++;
       vaabenHentetVed = Date.now(); // våbenlaget er netop hentet med modellen
-      set({
+      // Stille overgang (Task 7a): vises den lokale kopi, erstattes modellen uden loadEpoch-skift (forside og træer ville
+      // nulstilles); fornyetEpoch tæller i stedet. Kopiens biografier stemples på de personer, der findes i den friske model.
+      // Fokus, »mig« og geo hører til Task 7b og røres ikke her.
+      const fraKopi = foer.source === 'cache';
+      if (fraKopi) {
+        const kopiBios: Record<string, string> = {};
+        for (const p of foer.model?.persons ?? []) if (p.bio) kopiBios[p.id] = p.bio;
+        set({
+          status: 'ready',
+          source: 'live',
+          ...(res.sessionsloes && identitetNu === undefined ? { modelIdentitet: null } : {}),
+          error: null,
+          friskFejl: false,
+          kopiSkrevet: null,
+          ditVenter: false,
+          model: withBios(model, kopiBios),
+          aux: res.aux,
+          biosStatus: 'komplet',
+          fornyetEpoch: foer.fornyetEpoch + 1,
+          genCoordsByPerson: res.genCoordsByPerson ?? {},
+          parentsUnknownByPerson: res.parentsUnknownByPerson ?? {},
+          livsdatoBy: res.livsdatoBy ?? {},
+          haendelserBy: res.haendelserBy ?? {},
+          storieBy: res.storieBy ?? {},
+          feedPins: res.feedPins ?? [],
+          rootId: res.rootId,
+          relA: res.relAId,
+          relB: res.relBId,
+          canonicalIdById: res.canonicalIdById,
+        });
+      } else set({
         status: 'ready',
         source: 'live',
         ...(res.sessionsloes && identitetNu === undefined ? { modelIdentitet: null } : {}),
@@ -618,6 +658,7 @@ export const useStore = create<State>((set, get) => ({
       const bioGen = geoGeneration;
       // Tidsgrænse: supabase-js har ingen timeout, og et hængende kald ville holde biosStatus på 'loading' for
       // evigt (forsiden venter på den). Efter fristen markeres fejl; lander biografierne senere, stemples de alligevel.
+      // Efter en overgang fra kopien står kopiens biografier allerede stemplet ('komplet'): fristen og fejlvejen sætter ikke 'fejl'.
       setTimeout(() => {
         if (bioGen === geoGeneration && get().biosStatus === 'loading') {
           console.warn('[useStore] bio-hentningen overskred fristen — feedet vises uden biografier');
@@ -629,12 +670,17 @@ export const useStore = create<State>((set, get) => ({
           if (bioGen !== geoGeneration) return;
           const cur = get().model;
           if (!cur) return;
-          set({ model: withBios(cur, bioBy), biosStatus: komplet ? 'komplet' : 'delvis' });
+          if (fraKopi && komplet) {
+            // Komplet: alle uden frisk bio ryddes (en bio trukket tilbage siden kopien forsvinder).
+            set({ model: withAlleBios(cur, bioBy), biosStatus: 'komplet', fornyetEpoch: get().fornyetEpoch + 1 });
+          } else {
+            set({ model: withBios(cur, bioBy), biosStatus: komplet ? 'komplet' : 'delvis' });
+          }
         },
         (e) => {
           if (bioGen !== geoGeneration) return;
           console.warn('[useStore] bio-hentning fejlede — feedet vises uden biografier:', e);
-          set({ biosStatus: 'fejl' });
+          if (!fraKopi) set({ biosStatus: 'fejl' });
         },
       );
     } catch (e) {
@@ -699,6 +745,14 @@ export const useStore = create<State>((set, get) => ({
     } finally {
       if (friskGen === gen) friskGen = null;
     }
+  },
+
+  genhentFrisk: async () => {
+    if (friskGen !== null && friskGen === loadGeneration) return;
+    const s = get();
+    if (s.source !== 'cache' || s.status !== 'ready') return;
+    // load() lader en vist kopi stå (status forbliver ready, visKopi nøjes med friskFejl) og bumper ikke loadEpoch.
+    await get().load();
   },
 
   genhentVaaben: async (opt) => {

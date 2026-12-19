@@ -34,7 +34,7 @@ jest.mock('../../lib/supabase', () => ({
   sessionsloesKlient: () => mockGaest,
 }));
 
-import { harRigtigeData, loadTiming, useStore } from '../useStore';
+import { BIOS_FRIST_MS, harRigtigeData, loadTiming, useStore } from '../useStore';
 
 const svar = () => ({
   db: { persons: [{ id: '1', name: 'Test', born: null, died: null, years: '', title: '', bio: '', privat: false }],
@@ -424,6 +424,158 @@ describe('defekt kopi og kopilæsning (I1, M2, M3)', () => {
     useStore.setState({ modelIdentitet: null });
     await st().load();
     expect(st().source).toBe('seed');
+  });
+});
+
+describe('stille overgang fra kopi til frisk (Task 7a)', () => {
+  const person = (id: string, name: string) => ({ id, name, born: null, died: null, years: '', title: '', bio: '', privat: false });
+  const friskSvar = (over: Record<string, unknown> = {}) => ({
+    ...svar(),
+    db: { persons: [person('1', 'Frisk Et'), person('2', 'Frisk To')], unions: [], parentChild: [] },
+    ...over,
+  });
+  type BioSvar = { bioBy: Record<string, string>; komplet: boolean };
+  const vis = async (frisk: Deferred<unknown>, bioBy?: Record<string, string>) => {
+    mockLoad.mockReturnValue(frisk.promise);
+    mockLaesKopi.mockResolvedValue(kopi({ bioBy: bioBy ?? { '1': 'K1', '2': 'K2' } }));
+    useStore.setState({ modelIdentitet: null });
+    void st().load();
+    await flush(); await flush();
+    expect(st().source).toBe('cache');
+  };
+
+  test('overgang: loadEpoch uændret, fornyetEpoch +1, ét set', async () => {
+    const frisk = deferred<unknown>();
+    const bios = deferred<BioSvar>();
+    await vis(frisk);
+    const epoch = st().loadEpoch;
+    const fornyet = st().fornyetEpoch;
+    const fokus = st().focusId;
+    let antal = 0;
+    const unsub = useStore.subscribe(() => { antal++; });
+    frisk.resolve(friskSvar({ loadBios: () => bios.promise }));
+    await flush(); await flush();
+    unsub();
+    expect(antal).toBe(1);
+    expect(st().source).toBe('live');
+    expect(st().friskFejl).toBe(false);
+    expect(st().ditVenter).toBe(false);
+    expect(st().loadEpoch).toBe(epoch);
+    expect(st().fornyetEpoch).toBe(fornyet + 1);
+    expect(st().focusId).toBe(fokus);
+    expect(st().model?.byId['1'].name).toBe('Frisk Et');
+    expect(st().model?.byId['1'].bio).toBe('K1');
+    expect(st().biosStatus).toBe('komplet');
+  });
+
+  test('kopiens bios består til friske; komplet erstatter alle (tom for manglende)', async () => {
+    const frisk = deferred<unknown>();
+    const bios = deferred<BioSvar>();
+    await vis(frisk);
+    frisk.resolve(friskSvar({ loadBios: () => bios.promise }));
+    await flush(); await flush();
+    expect(st().model?.byId['2'].bio).toBe('K2');
+    const fornyet = st().fornyetEpoch;
+    bios.resolve({ bioBy: { '1': 'Ny' }, komplet: true });
+    await flush(); await flush();
+    expect(st().model?.byId['1'].bio).toBe('Ny');
+    expect(st().model?.byId['2'].bio).toBe('');
+    expect(st().biosStatus).toBe('komplet');
+    expect(st().fornyetEpoch).toBe(fornyet + 1);
+  });
+
+  test('delvis rører kun de hentede', async () => {
+    const frisk = deferred<unknown>();
+    const bios = deferred<BioSvar>();
+    await vis(frisk);
+    frisk.resolve(friskSvar({ loadBios: () => bios.promise }));
+    await flush(); await flush();
+    bios.resolve({ bioBy: { '1': 'Ny' }, komplet: false });
+    await flush(); await flush();
+    expect(st().model?.byId['1'].bio).toBe('Ny');
+    expect(st().model?.byId['2'].bio).toBe('K2');
+    expect(st().biosStatus).toBe('delvis');
+  });
+
+  test('kopiens bios stemples kun på personer, der findes i den friske model', async () => {
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    frisk.resolve(friskSvar({
+      db: { persons: [person('1', 'Frisk Et')], unions: [], parentChild: [] },
+      loadBios: () => new Promise(() => undefined),
+    }));
+    await flush(); await flush();
+    expect(st().model?.persons.map((p) => p.id)).toEqual(['1']);
+    expect(st().model?.byId['2']).toBeUndefined();
+  });
+
+  test('fristen sætter ikke fejl oven på kopiens bios', async () => {
+    jest.useFakeTimers();
+    try {
+      const frisk = deferred<unknown>();
+      mockLoad.mockReturnValue(frisk.promise);
+      mockLaesKopi.mockResolvedValue(kopi());
+      useStore.setState({ modelIdentitet: null });
+      void st().load();
+      await jest.advanceTimersByTimeAsync(10);
+      expect(st().source).toBe('cache');
+      frisk.resolve(friskSvar({ loadBios: () => new Promise(() => undefined) }));
+      await jest.advanceTimersByTimeAsync(10);
+      expect(st().source).toBe('live');
+      await jest.advanceTimersByTimeAsync(BIOS_FRIST_MS + 1000);
+      expect(st().biosStatus).toBe('komplet');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('bio-fejl sætter ikke fejl oven på kopiens bios', async () => {
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    frisk.resolve(friskSvar({ loadBios: () => Promise.reject(new Error('bio')) }));
+    await flush(); await flush();
+    expect(st().biosStatus).toBe('komplet');
+    expect(st().model?.byId['1'].bio).toBe('K1');
+  });
+
+  test('uden kopi: live-grenen bumper loadEpoch som før', async () => {
+    const epoch = st().loadEpoch;
+    const fornyet = st().fornyetEpoch;
+    mockLoad.mockResolvedValueOnce(svar());
+    useStore.setState({ modelIdentitet: null });
+    await st().load();
+    expect(st().loadEpoch).toBe(epoch + 1);
+    expect(st().fornyetEpoch).toBe(fornyet);
+  });
+
+  test('genhentFrisk nulstiller ikke træer og er no-op under en kørende hentning', async () => {
+    mockLaesKopi.mockResolvedValue(kopi());
+    mockLoad.mockRejectedValue(new Error('net'));
+    useStore.setState({ modelIdentitet: null });
+    await st().load();
+    expect(st().friskFejl).toBe(true);
+    const epoch = st().loadEpoch;
+    const fokus = st().focusId;
+    mockLoad.mockReset();
+    const frisk = deferred<unknown>();
+    mockLoad.mockReturnValue(frisk.promise);
+    void st().genhentFrisk();
+    void st().genhentFrisk();
+    await flush(); await flush();
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+    expect(st().source).toBe('cache');
+    expect(st().status).toBe('ready');
+    expect(st().loadEpoch).toBe(epoch);
+    expect(st().focusId).toBe(fokus);
+    expect(st().model?.byId['1'].name).toBe('Kopi Et');
+  });
+
+  test('load() under kopifasen starter ikke en ny frisk hentning', async () => {
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    void st().load();
+    await flush();
+    expect(mockLoad).toHaveBeenCalledTimes(1);
   });
 });
 
