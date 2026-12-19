@@ -38,7 +38,7 @@ test('viser billeder, subjektet ikke har, og sender tilknytMedia for det valgte'
     art: 'tilknytMedia', subjektType: 'media', subjektId: '12', mediaId: '12',
     payload: { maalType: 'coat_of_arms', maalId: '3' },
   });
-});
+}, 20000); // første test i en kold jest-kørsel transformerer hele modultræet
 
 test('siger til, når billederne ikke kan hentes', async () => {
   mockFetchMediaBibliotek.mockRejectedValue(new Error('net'));
