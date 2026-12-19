@@ -8,10 +8,10 @@ import maplibregl, { type ExpressionSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  KORT_LAG, boundsOf, kortStedEgenskaber, samlKortSteder,
+  KORT_LAG, boundsOf, kortSkygger, kortStedEgenskaber, samlKortSteder,
   type KortLag, type KortSamling, type KortStedSamlet, type Periode,
 } from '@daa/core';
-import { KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
+import { KLYNGE_MAX_ZOOM, KLYNGE_RADIUS_PX, KORT_SKRIFTER, MINI_MAX_ZOOM, SKYGGE_ID, skyggeLag } from '@daa/map-style';
 import { minitegnId, seglId } from '@daa/map-style/tegn';
 import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
@@ -25,6 +25,7 @@ import { registrerSeglBilleder } from './kortSeglBilleder';
 import { registrerTraeMoenster } from './traeMoenster';
 
 const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
+const KORT_FORKLARING_SKYGGE = 'Hult punkt = omtrentlig placering · skygge = et sted i området';
 const OVERLAP = { 'icon-allow-overlap': true, 'text-allow-overlap': true, 'icon-ignore-placement': true } as const;
 // Minitegnene står over det samlede segl og bærer samme stedsnøgle som seglet under dem, så et klik/hover på dem
 // åbner samme sted.
@@ -58,10 +59,13 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
   map.addSource('kort-steder', {
     type: 'geojson', data: TOM,
     // Ingen kildelinje for koordinaterne: Wikidata er CC0, og projektejeren vil ikke nævne den (4/12).
-    cluster: klynger, clusterRadius: 50, clusterMaxZoom: 14,
+    cluster: klynger, clusterRadius: KLYNGE_RADIUS_PX, clusterMaxZoom: KLYNGE_MAX_ZOOM,
     clusterProperties: { sum: ['+', ['get', 'antal']] },
   });
   map.addSource('kort-graa', { type: 'geojson', data: TOM, cluster: false });
+  // Skyggen ligger under alle segllag (først tilføjet) og er ikke klikbar.
+  map.addSource(SKYGGE_ID, { type: 'geojson', data: TOM, cluster: false });
+  map.addLayer(skyggeLag(T.bordeaux));
   const billede: ExpressionSpecification = ['concat', 'segl-', ['get', 'art'], '-', ['get', 'variant']];
   const erSamlet: ExpressionSpecification = ['==', ['get', 'art'], 'samlet'];
   const talTekst: ExpressionSpecification = [
@@ -253,11 +257,18 @@ export function GeoMap({
       stedMapRef.current = new Map([...samling.steder, ...samling.graa].map((s) => [s.noegle, s]));
       const sted = map.getSource('kort-steder') as maplibregl.GeoJSONSource | undefined;
       const graa = map.getSource('kort-graa') as maplibregl.GeoJSONSource | undefined;
-      if (!sted || !graa) return; // lagene er ikke tilføjet endnu; tilfoejLag-sporet kalder anvend bagefter
+      const skygger = map.getSource(SKYGGE_ID) as maplibregl.GeoJSONSource | undefined;
+      if (!sted || !graa || !skygger) return; // lagene er ikke tilføjet endnu; tilfoejLag-sporet kalder anvend bagefter
       // Klyngetallet er layout, ikke data: følg visTal også efter, at laget er oprettet.
       if (map.getLayer('kort-klynger')) map.setLayoutProperty('kort-klynger', 'text-field', klyngeTekst(tallene));
       sted.setData({ type: 'FeatureCollection', features: samling.steder.map((s) => stedFeature(s, false, tallene)) });
       graa.setData({ type: 'FeatureCollection', features: samling.graa.map((s) => stedFeature(s, true, tallene)) });
+      skygger.setData({
+        type: 'FeatureCollection',
+        features: kortSkygger(samling.steder).map((k): Feature => ({
+          type: 'Feature', geometry: { type: 'Point', coordinates: [k.lon, k.lat] }, properties: {},
+        })),
+      });
       const vist = samling.steder.length ? samling.steder : samling.graa;
       const bounds = boundsOf(vist.flatMap((s) => s.punkter));
       const periodeNoegle = periode ? `${periode.fra}-${periode.til}` : '';
@@ -277,8 +288,11 @@ export function GeoMap({
   }, [samling, tallene, mode, points, periode, visUdenAar]);
 
   // Fast forklaring af de hule segl (PE 3/12, valg c): vises kun, når mindst ét vist sted er omtrentligt, og ikke i
-  // minikortet (160 px, statisk), hvor teksten ville fylde mere end kortet kan bære.
-  const visForklaring = mode !== 'mini' && [...samling.steder, ...samling.graa].some((s) => s.omtrentlig !== 'ingen');
+  // minikortet (160 px, statisk), hvor teksten ville fylde mere end kortet kan bære. Også når et vist sted kun har en
+  // skygge (en by eller et sogn med sikkert punkt, #627).
+  const harSkygge = samling.steder.some((s) => s.skyggeM != null);
+  const visForklaring = mode !== 'mini'
+    && (harSkygge || [...samling.steder, ...samling.graa].some((s) => s.omtrentlig !== 'ingen'));
 
   return (
     <div
@@ -313,7 +327,7 @@ export function GeoMap({
             fontSize: 11.5, lineHeight: 1.4, padding: '0 6px',
           }}
         >
-          {KORT_FORKLARING}
+          {harSkygge ? KORT_FORKLARING_SKYGGE : KORT_FORKLARING}
         </div>
       )}
     </div>

@@ -7,7 +7,7 @@ type Omtrentlig = 'alle' | 'nogle' | 'ingen';
 
 export type KortSted = { noegle: string; lat: number; lon: number; navn: string; slags: 'gods' | 'sted';
   antal: number; personer: number; godser: number; daempet: boolean; omtrentlig: Omtrentlig;
-  egenskaber: KortStedEgenskaber };
+  egenskaber: KortStedEgenskaber; skyggeM?: number | null };
 export type Kompas = 'N' | 'NØ' | 'Ø' | 'SØ' | 'S' | 'SV' | 'V' | 'NV';
 export type NaerSted = { sted: KortSted; km: number; retning: Kompas | null };
 type PeriodeEtiket = 'uden årstal' | 'periode omtrentlig' | null;
@@ -71,7 +71,7 @@ export function kortSteder(samling: KortSamling, visTal: boolean): KortSted[] {
     return {
       noegle: s.noegle, lat: s.lat, lon: s.lon, navn: s.navn, slags: s.lag.includes('gods') ? 'gods' : 'sted',
       antal: s.antal, personer: personer.size, godser: godser.size, daempet: graa, omtrentlig: s.omtrentlig,
-      egenskaber: kortStedEgenskaber(s, graa, visTal),
+      egenskaber: kortStedEgenskaber(s, graa, visTal), skyggeM: graa ? null : s.skyggeM ?? null,
     };
   };
   return [...samling.steder.map((s) => bygSted(s, false)), ...samling.graa.map((s) => bygSted(s, true))];

@@ -81,7 +81,7 @@ describe('GeoMap (kort spor 4)', () => {
   it('kilder: kort-steder klynges med sum, kort-graa klynges ikke', async () => {
     const { kilder } = await monter([SIKKER]);
     expect(kilder.find((k) => k.id === 'kort-steder')?.spec).toMatchObject({
-      type: 'geojson', cluster: true, clusterRadius: 50, clusterMaxZoom: 14,
+      type: 'geojson', cluster: true, clusterRadius: 30, clusterMaxZoom: 11,
       clusterProperties: { sum: ['+', ['get', 'antal']] },
     });
     expect(kilder.find((k) => k.id === 'kort-graa')?.spec).toMatchObject({ type: 'geojson', cluster: false });
@@ -408,5 +408,51 @@ describe('GeoMap (kort spor 4)', () => {
     cleanup();
     await monter([LAANT], { mode: 'mini' });
     expect(screen.queryByTestId('kort-forklaring')).toBeNull();
+  });
+
+  describe('skygge under usikre punkter (#627)', () => {
+    const SKYGGE_LAANT: GeoPoint = { ...LAANT, skyggeM: 2000 };
+
+    for (const mode of ['explorer', 'mini'] as const) {
+      it(`kilden kort-skygger er uklynget og laget kommer først (${mode})`, async () => {
+        const { kilder, lag } = await monter([SKYGGE_LAANT], { mode });
+        expect(kilder.find((k) => k.id === 'kort-skygger')?.spec).toMatchObject({ type: 'geojson', cluster: false });
+        expect(lag[0].id).toBe('kort-skygger');
+        expect(lag.findIndex((l) => l.id === 'kort-skygger')).toBeLessThan(lag.findIndex((l) => l.id === 'kort-graa'));
+      });
+    }
+
+    it('setData på kort-skygger får én feature pr. vist sted med skyggeM', async () => {
+      const { data } = await monter([SKYGGE_LAANT, SIKKER]);
+      const fc = data['kort-skygger'];
+      expect(fc.features).toHaveLength(1);
+      expect(fc.features[0].properties).toEqual({});
+    });
+
+    it('grå steder med skyggeM giver ingen skygge-feature', async () => {
+      const { data } = await monter([SKYGGE_LAANT], { periode: { fra: 1700, til: 1750 } });
+      expect(data['kort-graa'].features).toHaveLength(1);
+      expect(data['kort-skygger'].features).toHaveLength(0);
+    });
+
+    it('forklaringen nævner skyggen, når et vist sted har skyggeM', async () => {
+      await monter([SKYGGE_LAANT]);
+      expect(screen.getByTestId('kort-forklaring').textContent)
+        .toBe('Hult punkt = omtrentlig placering · skygge = et sted i området');
+    });
+
+    it('forklaringen vises også, når et sikkert område kun har skygge (intet hult segl)', async () => {
+      await monter([{ ...SIKKER, skyggeM: 2000 }]);
+      expect(screen.getByTestId('kort-forklaring').textContent)
+        .toBe('Hult punkt = omtrentlig placering · skygge = et sted i området');
+      cleanup();
+      await monter([{ ...SIKKER, skyggeM: 2000 }], { mode: 'mini' });
+      expect(screen.queryByTestId('kort-forklaring')).toBeNull();
+    });
+
+    it('forklaringen er den gamle, når kun grå steder har skyggeM', async () => {
+      await monter([SKYGGE_LAANT], { periode: { fra: 1700, til: 1750 } });
+      expect(screen.getByTestId('kort-forklaring').textContent).toBe('Hult punkt = omtrentlig placering');
+    });
   });
 });

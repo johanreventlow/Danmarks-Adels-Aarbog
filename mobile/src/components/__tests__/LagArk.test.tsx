@@ -1,7 +1,7 @@
 import type { KortLag } from '@daa/core';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { LagArk } from '../kort/LagArk';
-import { KORT_FORKLARING } from '../geoMapHtml';
+import { KORT_FORKLARING_SKYGGE } from '../geoMapHtml';
 
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 
@@ -44,5 +44,5 @@ it('det sidste lag kan slukkes', () => {
 
 it('viser forklaringen', () => {
   visArk();
-  expect(screen.getByText(KORT_FORKLARING)).toBeTruthy();
+  expect(screen.getByText(KORT_FORKLARING_SKYGGE)).toBeTruthy();
 });
