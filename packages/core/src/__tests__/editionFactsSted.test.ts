@@ -501,3 +501,56 @@ describe('byggUdgaveFakta: stednoter (#731, Task 3)', () => {
     expect(JSON.stringify(byggUdgaveFakta({ ...input([c, d], []), stedForFakta: undefined }, '1'))).not.toContain('steder');
   });
 });
+
+// #731 (Task 4, forarbejde): kanttilfælde ved stednoterne, som allerede virker efter Task 3. Opdigtede data.
+describe('byggUdgaveFakta: stednoternes kanttilfælde (#731)', () => {
+  const D00: Udgave = { sourceId: '4', label: 'DAA 1900', aar: 1900 };
+  const r00 = (o: Partial<PublicPersonFactRow>) => row({ person_id: 40, source_id: 4, source_label: 'DAA 1900', ...o });
+  const tre = (rows: PublicPersonFactRow[], steder: [PublicPersonFactRow, StedForFakta[string]][], o: Partial<UdgaveFaktaInput> = {}) =>
+    input(rows, steder, { udgaver: [D39, D18, D00], udgaveForPersonRaekke: { '10': '1', '20': '3', '40': '4' }, ...o });
+  const MOELLE = { stedId: 3, navn: 'Vestby Mølle', detalje: null };
+  const begrav = (v: ReturnType<typeof byggUdgaveFakta>) => linje(v, 'begravelse')[0];
+
+  it('(a) tre udgaver: en tredje med ✓ og andet sted giver intet sted og ingen stednote', () => {
+    const a = r18({ date_raw: '29. juni 1700' }), b = r39({ date_raw: '29 Juni 1700' }), c = r00({ date_raw: '29 juni 1700' });
+    const l = begrav(byggUdgaveFakta(tre([a, b, c], [[b, SLOT], [c, KIRKE]]), '1'));
+    expect(l.sted).toBeUndefined();
+    expect(l.noter.some((n) => n.art === 'sted')).toBe(false);
+  });
+
+  it('(a) tre udgaver: en tredje med anden dato og samme sted giver »skriver« uden steder', () => {
+    const a = r18({ date_raw: '29. juni 1700' }), b = r39({ date_raw: '29 Juni 1700' }), c = r00({ date_raw: '30 juni 1700' });
+    const l = begrav(byggUdgaveFakta(tre([a, b, c], [[b, SLOT], [c, SLOT]]), '1'));
+    expect(l.sted).toBe('Prøveholm Slot');
+    const n = l.noter.find((x) => x.udgave.sourceId === '4')!;
+    expect(n).toEqual({ art: 'skriver', udgave: D00, vaerdier: ['30 juni 1700'] });
+    expect('steder' in n).toBe(false);
+  });
+
+  it('(b) redaktørens faktum med andet sted sammen med et udgaveeget: det egne vinder', () => {
+    const redaktoer = row({ person_id: 30, source_id: null, source_label: null, date_raw: '29. juni 1700' });
+    const a = r18({ date_raw: '29. juni 1700' }), b = r39({ date_raw: '29 Juni 1700' });
+    const l = begrav(byggUdgaveFakta(input([redaktoer, a, b], [[redaktoer, SLOT], [a, KIRKE], [b, KIRKE]]), '1'));
+    expect(l.sted).toBe('Testrup Kirke');
+    expect(l.noter).toEqual([{ art: 'enig', udgave: D39 }]);
+  });
+
+  it('(c) slukketEnighed med modsigende sted giver »skriver« med steder, aldrig en stednote', () => {
+    const a = r18({ date_raw: '29. juni 1700' }), b = r39({ date_raw: '29 Juni 1700' });
+    const l = begrav(byggUdgaveFakta(input([a, b], [[a, KIRKE], [b, SLOT]], { slukketEnighed: new Set(['begravelse']) }), '1'));
+    expect(l.noter).toEqual([{ art: 'skriver', udgave: D39, vaerdier: ['29 Juni 1700'], steder: ['Prøveholm Slot'] }]);
+  });
+
+  it('(d) to modsigende steder fra samme udgave står i én note', () => {
+    const a = r18({ date_raw: '29. juni 1700' }), b1 = r39({ date_raw: '29 Juni 1700' }), b2 = r39({ date_raw: '29 Juni 1700' });
+    const l = begrav(byggUdgaveFakta(input([a, b1, b2], [[a, KIRKE], [b1, SLOT], [b2, MOELLE]]), '1'));
+    expect(l.noter).toEqual([{ art: 'sted', udgave: D39, steder: ['Prøveholm Slot', 'Vestby Mølle'], sammeDato: true }]);
+  });
+
+  it('(e) enkeltværdi med én ens og én forskellig værdi: »skriver« med begge værdier og sted pr. værdi', () => {
+    const a = r18({ date_raw: '29. juni 1700' });
+    const b1 = r39({ date_raw: '29 Juni 1700' }), b2 = r39({ date_raw: '30 Juni 1700' });
+    const l = begrav(byggUdgaveFakta(input([a, b1, b2], [[a, KIRKE], [b1, SLOT], [b2, MOELLE]]), '1'));
+    expect(l.noter).toEqual([{ art: 'skriver', udgave: D39, vaerdier: ['29 Juni 1700', '30 Juni 1700'], steder: ['Prøveholm Slot', 'Vestby Mølle'] }]);
+  });
+});
