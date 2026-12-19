@@ -112,7 +112,10 @@ export const hentKopiLaesning = () => kopiLaesning;
 async function harGemtSession(): Promise<boolean> {
   try {
     const key = (supabase?.auth as unknown as { storageKey?: string } | undefined)?.storageKey;
-    if (!key) return false;
+    if (!key) {
+      if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[useStore] den delte klient har ingen storageKey — antager ingen gemt session');
+      return false;
+    }
     const v = await AsyncStorage.getItem(key);
     return typeof v === 'string' && v.length > 0;
   } catch {
@@ -131,6 +134,7 @@ const tomLaesermodel = () => ({
   status: 'idle' as const, source: null, error: null, model: null, aux: null, geo: EMPTY_GEO,
   geoLoading: false, geoLoaded: false, geoFejl: false, biosStatus: 'idle' as const, genCoordsByPerson: {}, parentsUnknownByPerson: {},
   livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [], canonicalIdById: {},
+  friskFejl: false, kopiSkrevet: null, ditVenter: false,
 });
 
 // Fælles skrivevej for auth-tilstanden (spejl af web's brugerId-effekt i Folgesvend.tsx). Skifter den effektive
@@ -215,6 +219,56 @@ function startTraeer(s: State, model: Model, rootId: string, lager: FokusLager, 
   return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt } };
 }
 
+// Tilstanden for en model bygget af den lokale kopi (Task 6b): som live-grenen i load(), men source 'cache'. Skriver aldrig
+// kopien tilbage. ditVenter: første startkandidat (gemt fokus, ellers »mig«) findes ikke i kopien → Dit stamtræ venter på frisk.
+function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick<State, 'meId' | 'meRolle' | 'harGemtMe'>, friskFejl: boolean): Partial<State> {
+  const d = kopi.data;
+  const model: Model = {
+    ...buildModel(d.db), ...d.udgaveLag,
+    canonicalIdById: d.canonicalIdById, parentsUnknownByPerson: d.parentsUnknownByPerson ?? {},
+  };
+  for (const [canon, prov] of Object.entries(d.mergedFrom)) {
+    if (model.byId[canon]) model.byId[canon].mergedFrom = prov;
+  }
+  const medBio = withBios(model, d.bioBy ?? {});
+  const { meId, meRolle, harGemtMe } = gemtMe;
+  const kanon = (id: string | null) => (id ? d.canonicalIdById[id] ?? id : null);
+  const kanoniskMe = kanon(meId);
+  const foerste = kanon(lager.fokus) ?? kanoniskMe;
+  return {
+    status: 'ready',
+    source: 'cache',
+    error: null,
+    friskFejl,
+    kopiSkrevet: kopi.skrevet,
+    ditVenter: foerste !== null && !medBio.byId[foerste],
+    model: medBio,
+    aux: d.aux,
+    geo: d.geo ?? EMPTY_GEO,
+    geoLoading: false,
+    geoLoaded: d.geo !== null,
+    geoFejl: false,
+    biosStatus: 'komplet',
+    loadEpoch: foer.loadEpoch + 1,
+    genCoordsByPerson: d.genCoordsByPerson ?? {},
+    parentsUnknownByPerson: d.parentsUnknownByPerson ?? {},
+    livsdatoBy: d.livsdatoBy ?? {},
+    haendelserBy: d.haendelserBy ?? {},
+    storieBy: d.storieBy ?? {},
+    feedPins: d.feedPins ?? [],
+    rootId: d.rootId,
+    ...startTraeer(foer, medBio, d.rootId, lager, kanoniskMe),
+    relA: d.relAId,
+    relB: d.relBId,
+    canonicalIdById: d.canonicalIdById,
+    meId: kanoniskMe,
+    meRolle,
+    harGemtMe,
+    ditStartId: gyldigtIdIModel(foer.ditStartId, medBio),
+    ditTilId: gyldigtDitTil(foer, medBio),
+  };
+}
+
 export type State = TraeTilstand & {
   status: LoadStatus;
   source: DataSource;
@@ -230,6 +284,12 @@ export type State = TraeTilstand & {
   geoLoaded: boolean;
   geoFejl: boolean;
   biosStatus: BiosStatus;
+  // Lokal kopi (Task 6b): den friske hentning fejlede, mens kopien vises; kopiens skrivetidspunkt; Dit stamtræ venter på
+  // frisk hentning, fordi gemt fokus/»mig« ikke findes i kopien; fornyetEpoch tælles op af den stille overgang (Task 7a).
+  friskFejl: boolean;
+  kopiSkrevet: number | null;
+  ditVenter: boolean;
+  fornyetEpoch: number;
   // Tælles op ved HVER load() (live og seed), men ikke når biografierne stemples ind: forsiden starter sin strøm
   // forfra på en ny indlæsning (fx »Prøv igen« efter offline-seed), og genoptager blot, når biografierne kommer.
   loadEpoch: number;
@@ -351,6 +411,14 @@ function noterUdgaaendeFokus(state: State, trae: TraeNoegle) {
   }
 }
 
+// PostgREST-fejl er rene objekter ({code, message}); String(e) ville give »[object Object]«.
+function fejlTekst(e: unknown): string {
+  return e instanceof Error ? e.message
+    : typeof e === 'object' && e !== null && typeof (e as { message?: unknown }).message === 'string'
+      ? `${(e as { code?: string }).code ?? ''} ${(e as { message: string }).message}`.trim()
+      : JSON.stringify(e) ?? String(e);
+}
+
 export const useStore = create<State>((set, get) => ({
   status: 'idle',
   source: null,
@@ -362,6 +430,10 @@ export const useStore = create<State>((set, get) => ({
   geoLoaded: false,
   geoFejl: false,
   biosStatus: 'idle',
+  friskFejl: false,
+  kopiSkrevet: null,
+  ditVenter: false,
+  fornyetEpoch: 0,
   loadEpoch: 0,
   genCoordsByPerson: {},
   parentsUnknownByPerson: {},
@@ -406,18 +478,48 @@ export const useStore = create<State>((set, get) => ({
     if (friskGen !== null && friskGen === loadGeneration && get().status !== 'idle') return;
     const gen = ++loadGeneration; // bind svaret til DENNE indlæsning (se loadGeneration)
     friskGen = gen;
-    kopiLaesning = Promise.resolve(laesKopi(Date.now())).catch(() => null);
+    let kopiP: Promise<LokalKopi | null>;
+    try {
+      kopiP = Promise.resolve(laesKopi(Date.now())).catch(() => null);
+    } catch {
+      kopiP = Promise.resolve(null); // en synkron fejl må aldrig springe friskGen-oprydningen over
+    }
+    kopiLaesning = kopiP;
     const identitet = get().modelIdentitet;
-    set({ status: 'loading', error: null, geoFejl: false });
+    // Vises kopien allerede (»Prøv igen« efter en fejl), bliver den stående; kun en frisk hentning startes.
+    if (get().source === 'cache' && get().status === 'ready') set({ error: null, geoFejl: false });
+    else set({ status: 'loading', error: null, geoFejl: false });
     const lagerP = laesFokusLager(); // læses parallelt med hentningen; generationen tjekkes igen efter await
+    // Frisk hentning: afventer → landet (kopien ignoreres) | fejlet (kopien vises med friskFejl).
+    let friskStatus = 'afventer' as 'afventer' | 'landet' | 'fejlet';
+    const friskStatusNu = () => friskStatus; // opslag via funktion: TS indsnævrer ellers friskStatus hen over awaits
+    // Viser kopien, hvis den hører til denne generation og intet bedre allerede vises. Delt af »kopien er klar først«
+    // og fejlvejen; den, der når sidst, ser source === 'cache' og nøjes med at sætte friskFejl.
+    const visKopi = async (kopi: LokalKopi | null) => {
+      if (!kopi || friskStatus === 'landet') return;
+      const [lager, gemtMe] = await Promise.all([lagerP, laesGemtMe()]);
+      if (gen !== loadGeneration || friskStatusNu() === 'landet') return;
+      const foer = get();
+      if (foer.source === 'live') return;
+      if (foer.source === 'cache') {
+        if (friskStatusNu() === 'fejlet' && !foer.friskFejl) set({ friskFejl: true });
+        return;
+      }
+      stashedLoadGeo = null;
+      geoGeneration++;
+      set(kopiPatch(foer, kopi, lager, gemtMe ?? intetGemtMe, friskStatusNu() === 'fejlet'));
+      logVisningskanter(get().model as Model);
+    };
+    void kopiP.then(visKopi).catch((e) => {
+      if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[useStore] kopien kunne ikke vises:', e instanceof Error ? e.message : 'ukendt fejl');
+    });
     try {
       // Klientvalg uden at vente på nettet: kendt identitet → delt klient; null → sessionsløs; ukendt (app-start) →
       // delt klient kun hvis der ligger en gemt session.
       let klient: Klient | undefined;
-      let sessionsloes = false;
       if (supabase) {
         const delt = identitet === undefined ? await harGemtSession() : identitet !== null;
-        if (!delt) { klient = sessionsloesKlient() ?? undefined; sessionsloes = klient !== undefined; } else klient = supabase;
+        if (!delt) { klient = sessionsloesKlient() ?? undefined; } else klient = supabase;
       }
       if (gen !== loadGeneration) return;
       // Ét genforsøg efter en kort pause, før appen falder tilbage til offline-seed: en kold free-tier-base eller et
@@ -430,9 +532,22 @@ export const useStore = create<State>((set, get) => ({
         return loadFromSupabase({ klient });
       });
       if (gen !== loadGeneration) return; // logout/brugerskift imens: svaret tilhører den gamle identitet → kassér
+      friskStatus = 'landet'; // fra nu ignoreres kopien
       const meLaesning = meGeneration;
       const [lager, gemtMe] = await Promise.all([lagerP, laesGemtMe()]);
       if (gen !== loadGeneration) return;
+      // En sessionsløs model må ikke lande, hvis en rigtig identitet (hydrateAuths genvej) kom imens: redaktøren skal
+      // have sin egen model. Kassér og start forfra (load() læser den nu kendte identitet).
+      const identitetNu = get().modelIdentitet; // aflæst synkront med set() nedenfor
+      if (res.sessionsloes && typeof identitetNu === 'string') {
+        loadGeneration++;
+        geoGeneration++;
+        stashedLoadGeo = null;
+        friskGen = null;
+        set(tomLaesermodel());
+        void get().load();
+        return;
+      }
       // 6e-lagene (linjer pr. kanonisk linje, bogens kilder, udgaver) stemples på modellen som i web's loadModel —
       // og (batch 6) samme_som-afbildningen og bogens »forældre ukendt«, som familieblokkens rækker (byggFokusRaekker)
       // læser fra modellen ligesom på web.
@@ -446,7 +561,7 @@ export const useStore = create<State>((set, get) => ({
       }
       const foer = get();
       // Et live-valg under læsningen gælder med det samme. Eksempeltræets valg gælder kun i seed-modellen.
-      const { meId, meRolle, harGemtMe } = foer.source === 'live' && (meLaesning !== meGeneration || !gemtMe)
+      const { meId, meRolle, harGemtMe } = harRigtigeData(foer) && (meLaesning !== meGeneration || !gemtMe)
         ? foer : gemtMe ?? intetGemtMe;
       const kanoniskMe = meId ? (res.canonicalIdById[meId] ?? meId) : null;
       // Lazy geo-kæde: res.geo er EMPTY_GEO her (loadFromSupabase henter ikke place+fact ved
@@ -457,7 +572,10 @@ export const useStore = create<State>((set, get) => ({
       set({
         status: 'ready',
         source: 'live',
-        ...(sessionsloes ? { modelIdentitet: null } : {}),
+        ...(res.sessionsloes && identitetNu === undefined ? { modelIdentitet: null } : {}),
+        friskFejl: false,
+        kopiSkrevet: null,
+        ditVenter: false,
         model,
         aux: res.aux,
         geo: res.geo,
@@ -511,6 +629,19 @@ export const useStore = create<State>((set, get) => ({
       );
     } catch (e) {
       if (gen !== loadGeneration) return; // en forældet fejl må ikke lægge seed oven på en nyere indlæsning
+      friskStatus = 'fejlet';
+      // Frisk → kopi → eksempeldata: vent på kopilæsningen, så en hurtig offline-fejl ikke vinder over en langsom kopi.
+      const kopi = await kopiP;
+      if (gen !== loadGeneration) return;
+      if (kopi || get().source === 'cache') {
+        await visKopi(kopi);
+        if (gen !== loadGeneration) return;
+        if (get().source === 'cache') {
+          if (!get().friskFejl) set({ friskFejl: true });
+          set({ error: fejlTekst(e) });
+          return;
+        }
+      }
       // Offline-fallback: indlejret Reventlow-seed, så appen ikke står blank.
       const [lager, gemtMe] = await Promise.all([lagerP, laesGemtMe()]);
       if (gen !== loadGeneration) return;
@@ -523,11 +654,10 @@ export const useStore = create<State>((set, get) => ({
       set({
         status: 'ready',
         source: 'seed',
-        // PostgREST-fejl er rene objekter ({code, message}); String(e) ville give »[object Object]«.
-        error: e instanceof Error ? e.message
-          : typeof e === 'object' && e !== null && typeof (e as { message?: unknown }).message === 'string'
-            ? `${(e as { code?: string }).code ?? ''} ${(e as { message: string }).message}`.trim()
-            : JSON.stringify(e) ?? String(e),
+        error: fejlTekst(e),
+        friskFejl: false,
+        kopiSkrevet: null,
+        ditVenter: false,
         model,
         aux: SEED.aux,
         geo: SEED.geo,
