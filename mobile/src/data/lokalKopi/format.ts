@@ -34,20 +34,22 @@ function pick<V>(rec: Record<string, V> | undefined | null, behold: (id: string)
   return ud;
 }
 
+export function harUsikreRaaflag(res: LoadResult): boolean {
+  if (!Array.isArray(res.raaPersonFlag)) return true;
+  // Fail-closed: levende skal være præcis false (null afvises); privat afvises kun ved true
+  // (som RLS' person_offentlig, der behandler NULL privat som ikke-privat — ruling R4).
+  if (res.raaPersonFlag.some((p) => p?.levende !== false || p.privat === true)) return true;
+  const flagIder = new Set(res.raaPersonFlag.map((p) => p.id));
+  return res.db.persons.some((p) => !flagIder.has(p.id));
+}
+
 export function byggKopi(
   res: LoadResult,
   bios: { bioBy: Record<string, string>; komplet: boolean },
   geo: Geo | null,
   nu: number,
 ): LokalKopi | null {
-  if (!res.sessionsloes) return null;
-  // Fail-closed på de rå flag: levende skal være præcis false (null afvises); privat afvises kun ved true
-  // (som RLS' person_offentlig, der behandler NULL privat som ikke-privat).
-  if (!Array.isArray(res.raaPersonFlag)) return null;
-  if (res.raaPersonFlag.some((p) => p.levende !== false || p.privat === true)) return null;
-  // Hver person i kopien skal have et rå flag (ellers kan vi ikke vide, at den er afdød).
-  const flagIder = new Set(res.raaPersonFlag.map((p) => p.id));
-  if (res.db.persons.some((p) => !flagIder.has(p.id))) return null;
+  if (res.sessionsloes !== true || harUsikreRaaflag(res)) return null;
 
   const persons = res.db.persons;
   const ider = new Set(persons.map((p) => p.id));

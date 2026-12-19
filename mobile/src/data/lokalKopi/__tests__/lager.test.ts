@@ -146,8 +146,18 @@ describe('lager', () => {
 describe('redaktør-forsøg', () => {
   test('null når intet er noteret, ellers tidsstemplet', async () => {
     expect(await laesRedaktoerForsoeg()).toBeNull();
-    await noterRedaktoerForsoeg(NU);
+    await expect(noterRedaktoerForsoeg(NU)).resolves.toBe(true);
     expect(await laesRedaktoerForsoeg()).toBe(NU);
+  });
+
+  test('fejlende notering returnerer false', async () => {
+    const setItem = jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('lager'));
+    try {
+      await expect(noterRedaktoerForsoeg(NU)).resolves.toBe(false);
+      expect(await laesRedaktoerForsoeg()).toBeNull();
+    } finally {
+      setItem.mockRestore();
+    }
   });
 
   test('ugyldig værdi læses som null', async () => {

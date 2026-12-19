@@ -5,15 +5,30 @@
 import { loadFromSupabase, type LoadResult } from '../load';
 import { sessionsloesKlient } from '../../lib/supabase';
 import type { Geo } from '../types';
-import { byggKopi, maaErstatte, REDAKTOER_FORSOEG_INTERVAL_MS } from './format';
+import { byggKopi, harUsikreRaaflag, maaErstatte, REDAKTOER_FORSOEG_INTERVAL_MS } from './format';
 import { friskUdsnit, kopiBiosForaeldet, kopiStrukturForaeldet } from './foraeldet';
 import { laesKopi, laesRedaktoerForsoeg, noterRedaktoerForsoeg, skrivKopi, sletKopi } from './lager';
+
+const SKRIVER_BIO_FRIST_MS = 30_000;
+const SKRIVER_GEO_FRIST_MS = 20_000;
+
+async function medFrist<T>(loefte: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const frist = new Promise<never>((_, afvis) => {
+    timer = setTimeout(() => afvis(new Error('Tidsfrist overskredet')), ms);
+  });
+  try {
+    return await Promise.race([loefte, frist]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function logFejl(operation: string, fejl: unknown): void {
   if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn(`lokal kopi: ${operation} fejlede`, fejl instanceof Error ? fejl.name : 'UkendtFejl');
 }
 
-// Løbenummer taget ved indlæsningens START; en ældre indlæsning må ikke skrive eller slette efter en nyere.
+// Løbenummer taget ved indlæsningens START. Ældre resultater kan stadig kassere kopien.
 let taeller = 0;
 export const nySeq = (): number => ++taeller;
 
@@ -23,9 +38,14 @@ let kaede: Promise<unknown> = Promise.resolve();
 export type SkriverValg = { seq: number; medGeo: () => boolean };
 
 async function haandter(res: LoadResult, nu: () => number, opts: SkriverValg): Promise<void> {
-  if (opts.seq < senesteHaandteret) return; // en nyere indlæsnings resultat er allerede håndteret
-  senesteHaandteret = opts.seq;
+  const foraeldet = opts.seq < senesteHaandteret;
+  senesteHaandteret = Math.max(senesteHaandteret, opts.seq);
   try {
+    // Usikre råflag i gæstens udsnit ugyldiggør hele kopien, uanset biografierne.
+    if (res.sessionsloes === true && harUsikreRaaflag(res)) {
+      await sletKopi();
+      return;
+    }
     let eksisterende = await laesKopi(nu());
     // 1) Forældet struktur slettes straks, uden at vente på biografierne.
     if (eksisterende && kopiStrukturForaeldet(eksisterende, friskUdsnit(res))) {
@@ -33,18 +53,18 @@ async function haandter(res: LoadResult, nu: () => number, opts: SkriverValg): P
       eksisterende = null;
     }
     // 2) Biografierne (samme memoiserede løfte som butikken).
-    const bios = await res.loadBios();
+    const bios = await medFrist(res.loadBios(), SKRIVER_BIO_FRIST_MS);
     if (eksisterende && kopiBiosForaeldet(eksisterende, bios, res.canonicalIdById)) {
       await sletKopi();
       eksisterende = null;
     }
-    // Et ikke-sessionsløst resultat kan kun slette.
-    if (res.sessionsloes !== true) return;
+    // Ældre og ikke-sessionsløse resultater kan kun slette.
+    if (foraeldet || res.sessionsloes !== true) return;
     // 3) Geo kun hvis en kortflade har bedt om det i denne session.
     let geo: Geo | null = null;
     if (opts.medGeo()) {
       try {
-        geo = await res.loadGeo();
+        geo = await medFrist(res.loadGeo(), SKRIVER_GEO_FRIST_MS);
       } catch (e) {
         logFejl('geo-hentning', e);
         geo = null;
@@ -68,17 +88,23 @@ export function haandterFriskResultat(res: LoadResult, nu: () => number, opts: S
 }
 
 // Redaktører (delt klient) fodrer også kopien, højst én gang i døgnet: en sessionsløs hentning efter log-ind.
-export async function lavRedaktoerKopi(nu: () => number): Promise<void> {
-  try {
-    const sidste = await laesRedaktoerForsoeg();
-    if (sidste != null && nu() - sidste < REDAKTOER_FORSOEG_INTERVAL_MS) return;
-    await noterRedaktoerForsoeg(nu()); // noteres FØR hentningen, så et nedbrud ikke giver en hentning ved hver start
-    const klient = sessionsloesKlient();
-    if (!klient) return;
-    const seq = nySeq();
-    const res = await loadFromSupabase({ klient });
-    await haandterFriskResultat(res, nu, { seq, medGeo: () => false });
-  } catch (e) {
-    logFejl('redaktørkopi', e);
-  }
+let redaktoerKaede = Promise.resolve();
+
+export function lavRedaktoerKopi(nu: () => number): Promise<void> {
+  redaktoerKaede = redaktoerKaede.then(async () => {
+    try {
+      const sidste = await laesRedaktoerForsoeg();
+      if (sidste != null && nu() - sidste < REDAKTOER_FORSOEG_INTERVAL_MS) return;
+      // Notér før hentning, så et nedbrud ikke giver en hentning ved hver start.
+      if (!await noterRedaktoerForsoeg(nu())) return;
+      const klient = sessionsloesKlient();
+      if (!klient) return;
+      const seq = nySeq();
+      const res = await loadFromSupabase({ klient });
+      await haandterFriskResultat(res, nu, { seq, medGeo: () => false });
+    } catch (e) {
+      logFejl('redaktørkopi', e);
+    }
+  });
+  return redaktoerKaede;
 }

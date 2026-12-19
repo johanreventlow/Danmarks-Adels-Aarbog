@@ -96,10 +96,12 @@ export async function laesRedaktoerForsoeg(): Promise<number | null> {
   }
 }
 
-export async function noterRedaktoerForsoeg(nu: number): Promise<void> {
+export async function noterRedaktoerForsoeg(nu: number): Promise<boolean> {
   try {
     await AsyncStorage.setItem(REDAKTOER_FORSOEG_NOEGLE, String(nu));
+    return true;
   } catch (e) {
     logFejl('notering af redaktørforsøg', e);
+    return false;
   }
 }

@@ -17,7 +17,7 @@ export type FriskUdsnit = {
 
 export function friskUdsnit(res: LoadResult): FriskUdsnit {
   const kanon = (id: string) => res.canonicalIdById[id] ?? id;
-  // Samme regel som byggKopi: levende skal være præcis false; privat tæller kun ved true.
+  // Strukturkassation gælder også sessionsbærende udsnit. Her tæller privat kun ved true.
   const ikkeOffentlige = new Set(
     res.raaPersonFlag.filter((p) => p.levende !== false || p.privat === true).map((p) => kanon(p.id)),
   );

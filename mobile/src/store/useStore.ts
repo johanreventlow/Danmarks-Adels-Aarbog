@@ -32,8 +32,8 @@ let migValgIKopi: { id: string | null; rolle: 'mig' | 'forfar' } | null = null;
 // En geo-flade har bedt om geo i kopifasen (loadGeo() med source 'cache'): først da hentes det friske geo straks
 // ved overgangen — ellers forbliver geo lazy (review 27 P3).
 let geoOenskeIKopi = false;
-// Generationen, hvis session har bedt om geo (loadGeo): først da tager skriveren geo med i kopien.
-let geoBestiltGen = -1;
+// En geo-bestilling gælder den indlæsningsgeneration, hvor loadGeo blev kaldt.
+const geoBestilteGen = new Set<number>();
 const intetGemtMe = { meId: null, meRolle: 'mig' as const, harGemtMe: false };
 
 async function laesGemtMe(): Promise<Pick<State, 'meId' | 'meRolle' | 'harGemtMe'> | null> {
@@ -173,6 +173,7 @@ function saetAuth(patch: Partial<State>, opt: { grundlag?: boolean; identitet?: 
   stashedLoadGeo = null; // den gamle closure rummer den gamle models personer
   migValgIKopi = null; // et valg i kopifasen tilhører den gamle identitet
   geoOenskeIKopi = false;
+  geoBestilteGen.clear();
   useStore.setState({ ...patch, ...tomLaesermodel(), modelIdentitet: ny });
   void useStore.getState().load();
 }
@@ -532,9 +533,13 @@ export const useStore = create<State>((set, get) => ({
     // så den gamle friske hentnings vagt ikke blokerer den nye. Status 'idle' (tom læsermodel) åbner altid for ny load.
     if (friskGen !== null && friskGen === loadGeneration && get().status !== 'idle') return;
     const gen = ++loadGeneration; // bind svaret til DENNE indlæsning (se loadGeneration)
+    // Skriveren kan stadig vente på bios fra en nylig indlæsning.
+    for (const bestiltGen of geoBestilteGen) {
+      if (bestiltGen < gen - 2) geoBestilteGen.delete(bestiltGen);
+    }
     const meLaesning = meGeneration; // et »mig«-valg efter dette punkt (også i kopifasen) vinder over det gemte
     friskGen = gen;
-    const skriverSeq = nySeq(); // løbenummer ved indlæsningens start (skriveren dropper ældre resultater)
+    const skriverSeq = nySeq(); // løbenummer ved indlæsningens start (ældre resultater kan kun kassere)
     let kopiP: Promise<LokalKopi | null>;
     try {
       kopiP = Promise.resolve(laesKopi(Date.now())).catch(() => null);
@@ -597,7 +602,7 @@ export const useStore = create<State>((set, get) => ({
       });
       // Resultatet er data fra databasen, også når generationen er forældet: skriveren afgør kopiens skæbne
       // (kun sessionsløse resultater kan skrive; skriveren læser aldrig butikkens tilstand). Fejl sluges dér.
-      void haandterFriskResultat(res, Date.now, { seq: skriverSeq, medGeo: () => geoBestiltGen === gen }).catch(() => undefined);
+      void haandterFriskResultat(res, Date.now, { seq: skriverSeq, medGeo: () => geoBestilteGen.has(gen) }).catch(() => undefined);
       if (!res.sessionsloes) void lavRedaktoerKopi(Date.now).catch(() => undefined);
       if (gen !== loadGeneration) return; // logout/brugerskift imens: svaret tilhører den gamle identitet → kassér
       friskStatus = 'landet'; // fra nu ignoreres kopien
@@ -768,6 +773,7 @@ export const useStore = create<State>((set, get) => ({
       stashedLoadGeo = null;
       migValgIKopi = null; // seed-tilstanden gemmer ikke; et kopi-valg hører ikke til en senere kopi
       geoOenskeIKopi = false;
+      geoBestilteGen.clear();
       geoGeneration++;
       const foer = get();
       set({
@@ -836,7 +842,7 @@ export const useStore = create<State>((set, get) => ({
   // En fejl afslutter forsøget; genhentGeo åbner guarden for et nyt forsøg.
   loadGeo: async () => {
     if (get().source === 'cache') geoOenskeIKopi = true;
-    geoBestiltGen = loadGeneration;
+    geoBestilteGen.add(loadGeneration);
     if (get().geoLoaded || get().geoLoading) return;
     const fn = stashedLoadGeo;
     const gen = geoGeneration; // bind til DENNE models generation (se geoGeneration-kommentar)

@@ -20,7 +20,7 @@ jest.mock('../../data/lokalKopi/lager', () => ({
   sletKopi: (...a: unknown[]) => mockSletKopi(...a),
   skrivKopi: (...a: unknown[]) => mockSkrivKopi(...a),
   laesRedaktoerForsoeg: (...a: unknown[]) => mockLaesForsoeg(...a),
-  noterRedaktoerForsoeg: jest.fn().mockResolvedValue(undefined),
+  noterRedaktoerForsoeg: jest.fn().mockResolvedValue(true),
 }));
 const mockFetchProfile = jest.fn();
 jest.mock('../../lib/auth', () => ({
@@ -872,6 +872,32 @@ describe('skriv og kassér kopien (Task 8)', () => {
     expect(mockSkrivKopi).toHaveBeenCalledTimes(1);
     expect(loadGeo).not.toHaveBeenCalled();
     expect(mockSkrivKopi.mock.calls[0][0].data.geo).toBeNull();
+  });
+
+  test('geo-bestillingen overlever at næste indlæsning også bestiller geo', async () => {
+    jest.useFakeTimers();
+    try {
+      const biosA = deferred<{ bioBy: Record<string, string>; komplet: boolean }>();
+      const geoA = { points: [], byPerson: {}, byEstate: {} };
+      mockLoad
+        .mockResolvedValueOnce(gaest({ loadBios: () => biosA.promise, loadGeo: async () => geoA }))
+        .mockResolvedValueOnce(gaest());
+      useStore.setState({ modelIdentitet: null });
+
+      await st().load();
+      await st().loadGeo();
+      await st().load();
+      await st().loadGeo();
+      expect(mockLoad).toHaveBeenCalledTimes(2);
+      expect(mockSkrivKopi).not.toHaveBeenCalled();
+
+      biosA.resolve({ bioBy: {}, komplet: true });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockSkrivKopi).toHaveBeenCalledTimes(2);
+      expect(mockSkrivKopi.mock.calls[0][0].data.geo).toEqual(geoA);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('logget ind (ikke sessionsløs): redaktørkopi forsøges via den sessionsløse klient', async () => {

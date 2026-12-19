@@ -58,8 +58,10 @@ beforeEach(() => {
   mockLaes.mockResolvedValue(null);
   mockSkriv.mockResolvedValue(undefined);
   mockSlet.mockResolvedValue(undefined);
-  mockNoterForsoeg.mockResolvedValue(undefined);
+  mockNoterForsoeg.mockResolvedValue(true);
+  jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
+afterEach(() => jest.restoreAllMocks());
 
 describe('haandterFriskResultat', () => {
   it('sessionsløs + komplet → skrives fuldstændig', async () => {
@@ -91,16 +93,18 @@ describe('haandterFriskResultat', () => {
     const ventende = new Promise((r) => { slip = r; });
     // p2 er nu levende i friske data
     const r = res({
+      sessionsloes: false,
       raaPersonFlag: [{ id: 'p1', levende: false, privat: false }, { id: 'p2', levende: true, privat: false }],
       loadBios: jest.fn(() => ventende) as never,
     });
     const p = haandterFriskResultat(r, nu, opts(nySekv()));
     await flush();
     expect(mockSlet).toHaveBeenCalledTimes(1);
+    expect(r.loadBios).toHaveBeenCalledTimes(1);
     expect(mockSkriv).not.toHaveBeenCalled();
     slip({ bioBy: {}, komplet: true });
     await p;
-    expect(mockSkriv).not.toHaveBeenCalled(); // byggKopi nægter levende
+    expect(mockSkriv).not.toHaveBeenCalled();
   });
 
   it('forældede bios sletter kopien, og en ny skrives bagefter', async () => {
@@ -111,11 +115,24 @@ describe('haandterFriskResultat', () => {
     expect(mockSkriv).toHaveBeenCalledTimes(1);
   });
 
-  it('byggKopi null → slet', async () => {
+  it('en person uden råflag → slet', async () => {
     const r = res({ raaPersonFlag: [{ id: 'p1', levende: false, privat: false }] }); // p2 mangler rå flag
     await haandterFriskResultat(r, nu, opts(nySekv()));
     expect(mockSkriv).not.toHaveBeenCalled();
     expect(mockSlet).toHaveBeenCalledTimes(1);
+  });
+
+  it('usikre råflag på en ekstra person kasserer kopien før en afvist bio-hentning', async () => {
+    const fuld = byggKopi(res(), { bioBy: { p1: 'bio' }, komplet: true }, null, NU - 1000)!;
+    mockLaes.mockResolvedValue(fuld);
+    const r = res();
+    r.raaPersonFlag.push({ id: 'p3', levende: null, privat: false });
+    r.loadBios = jest.fn().mockRejectedValue(new Error('bio'));
+
+    await haandterFriskResultat(r, nu, opts(nySekv()));
+    expect(mockSlet).toHaveBeenCalledTimes(1);
+    expect(r.loadBios).not.toHaveBeenCalled();
+    expect(mockSkriv).not.toHaveBeenCalled();
   });
 
   it('ikke-sessionsløs resultat skriver aldrig, men må slette en forældet kopi', async () => {
@@ -150,6 +167,44 @@ describe('haandterFriskResultat', () => {
     expect(mockSkriv.mock.calls[0][0].data.geo).toBeNull();
   });
 
+  it('geo-fristen giver en kopi uden geo', async () => {
+    jest.useFakeTimers();
+    try {
+      const r = res({ loadGeo: jest.fn(() => new Promise<never>(() => {})) });
+      const resultat = haandterFriskResultat(r, nu, opts(nySekv(), true));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(r.loadGeo).toHaveBeenCalledTimes(1);
+      expect(mockSkriv).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(20_000);
+      expect(mockSkriv).toHaveBeenCalledTimes(1);
+      expect(mockSkriv.mock.calls[0][0].data.geo).toBeNull();
+      await resultat;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('bio-fristen frigør kæden til næste strukturkassation', async () => {
+    jest.useFakeTimers();
+    try {
+      const fuld = byggKopi(res(), { bioBy: { p1: 'bio' }, komplet: true }, null, NU - 1000)!;
+      mockLaes.mockResolvedValue(fuld);
+      const a = res({ loadBios: jest.fn(() => new Promise<never>(() => {})) });
+      const b = res({ sessionsloes: false, raaPersonFlag: a.raaPersonFlag.slice(0, 1) });
+      const foerste = haandterFriskResultat(a, nu, opts(nySekv()));
+      const andet = haandterFriskResultat(b, nu, opts(nySekv()));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(a.loadBios).toHaveBeenCalledTimes(1);
+      expect(mockSlet).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(mockSlet).toHaveBeenCalledTimes(1);
+      expect(mockSkriv).not.toHaveBeenCalled();
+      await Promise.all([foerste, andet]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('fejl sluges (bios afvises) og intet skrives', async () => {
     const r = res({ loadBios: jest.fn(async () => { throw new Error('bio'); }) } as never);
     await expect(haandterFriskResultat(r, nu, opts(nySekv()))).resolves.toBeUndefined();
@@ -164,6 +219,20 @@ describe('haandterFriskResultat', () => {
     await haandterFriskResultat(res(), nu, opts(aeldre));
     expect(mockSkriv).toHaveBeenCalledTimes(1);
     expect(mockSlet).not.toHaveBeenCalled();
+  });
+
+  it('ældre komplette bios kan kassere en kopi, selv efter nyere delvise bios', async () => {
+    const fuld = byggKopi(res(), { bioBy: { p2: 'Gammel bio' }, komplet: true }, null, NU - 1000)!;
+    mockLaes.mockResolvedValue(fuld);
+    const aeldre = nySekv();
+    const nyere = nySekv();
+    await haandterFriskResultat(res({ sessionsloes: false }, false), nu, opts(nyere));
+    expect(mockSlet).not.toHaveBeenCalled();
+    expect(mockSkriv).not.toHaveBeenCalled();
+
+    await haandterFriskResultat(res(), nu, opts(aeldre));
+    expect(mockSlet).toHaveBeenCalledTimes(1);
+    expect(mockSkriv).not.toHaveBeenCalled();
   });
 
   it('kald serialiseres: næste kalds læsning venter på forrige', async () => {
@@ -191,7 +260,7 @@ describe('lavRedaktoerKopi', () => {
   it('over 24 t → én sessionsløs hentning, forsøget noteret før', async () => {
     mockLaesForsoeg.mockResolvedValue(NU - REDAKTOER_FORSOEG_INTERVAL_MS - 1);
     const orden: string[] = [];
-    mockNoterForsoeg.mockImplementation(async () => { orden.push('noter'); });
+    mockNoterForsoeg.mockImplementation(async () => { orden.push('noter'); return true; });
     mockLoadFromSupabase.mockImplementation(async () => { orden.push('hent'); return res(); });
     await lavRedaktoerKopi(nu);
     expect(orden).toEqual(['noter', 'hent']);
@@ -202,7 +271,7 @@ describe('lavRedaktoerKopi', () => {
   it('redaktør uden kopi: anden start samme døgn → ingen ny hentning', async () => {
     let gemt: number | null = null;
     mockLaesForsoeg.mockImplementation(async () => gemt);
-    mockNoterForsoeg.mockImplementation(async (t: number) => { gemt = t; });
+    mockNoterForsoeg.mockImplementation(async (t: number) => { gemt = t; return true; });
     mockLoadFromSupabase.mockImplementation(async () => res());
     await lavRedaktoerKopi(nu);
     await lavRedaktoerKopi(() => NU + 3600_000);
@@ -214,6 +283,25 @@ describe('lavRedaktoerKopi', () => {
     mockLoadFromSupabase.mockRejectedValue(new Error('net'));
     await expect(lavRedaktoerKopi(nu)).resolves.toBeUndefined();
     expect(mockSkriv).not.toHaveBeenCalled();
+  });
+
+  it('samtidige redaktørforsøg giver kun én hentning', async () => {
+    let gemt: number | null = null;
+    mockLaesForsoeg.mockImplementation(async () => gemt);
+    mockNoterForsoeg.mockImplementation(async (t: number) => { gemt = t; return true; });
+    mockLoadFromSupabase.mockResolvedValue(res());
+
+    await Promise.all([lavRedaktoerKopi(nu), lavRedaktoerKopi(nu)]);
+    expect(mockLoadFromSupabase).toHaveBeenCalledTimes(1);
+  });
+
+  it('fejlende notering af redaktørforsøg afbryder før hentning', async () => {
+    mockLaesForsoeg.mockResolvedValue(null);
+    mockNoterForsoeg.mockResolvedValue(false);
+    mockLoadFromSupabase.mockResolvedValue(res());
+
+    await lavRedaktoerKopi(nu);
+    expect(mockLoadFromSupabase).not.toHaveBeenCalled();
   });
 });
 
