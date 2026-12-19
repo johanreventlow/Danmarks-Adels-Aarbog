@@ -17,24 +17,29 @@ export function useAarbogFeedgrundlag() {
   const haendelserBy = useStore((s) => s.haendelserBy);
   const storieBy = useStore((s) => s.storieBy);
   const feedPins = useStore((s) => s.feedPins);
-  const biosStatus = useStore((s) => s.biosStatus);
+  // Efter en stille overgang kan en delvis bio-hentning ændre modellen fra komplet til delvis.
+  // Begge er afgjorte for feedet. Komplet udskiftning efter kopien får sin egen fornyetEpoch.
+  const feedBiosStatus = useStore((s) => s.biosStatus === 'delvis' ? 'komplet' : s.biosStatus);
   const loadEpoch = useStore((s) => s.loadEpoch);
+  const fornyetEpoch = useStore((s) => s.fornyetEpoch);
   const billedPersoner = useMemo(() => (aux ? personerMedBillede(aux) : undefined), [aux]);
 
   const bygFeed = useCallback((inputs: FeedInputs) => {
+    // Læs de nyeste bios, når der bestilles et feed. Bio-modellens identitet udløser ikke selv en uddeling.
+    const { model } = useStore.getState();
     if (!model || !aux) return null;
     return bygAarbogFeed(model, aux, {
       ...inputs, livsdatoBy, haendelserBy, storieBy, pins: feedPins,
       forsideKrav: true, personerMedBillede: billedPersoner,
     });
-  }, [model, aux, livsdatoBy, haendelserBy, storieBy, feedPins, billedPersoner]);
+  }, [aux, livsdatoBy, haendelserBy, storieBy, feedPins, billedPersoner]);
 
   const personTilKort = useCallback((id: string | null) => ({
     person: id ? model?.byId[id] : undefined,
     rawMedia: (id ? aux?.mediaBy[id] : undefined) ?? INGEN_MEDIER,
   }), [model, aux]);
 
-  return { harModel: model !== null, biosStatus, loadEpoch, bygFeed, personTilKort };
+  return { harModel: model !== null, feedBiosStatus, loadEpoch, fornyetEpoch, bygFeed, personTilKort };
 }
 
 // Projektejeren 6/12: forsiden har ikke længere Dagens blad. Mobilen bruger derfor samme drosling som web,

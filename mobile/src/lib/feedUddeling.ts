@@ -3,9 +3,70 @@
 // FEED_FOERSTE_UDDELING_FRIST_MS på dem og bygger så strømmen af det, der er. Når biografierne kommer, bygges
 // strømmen om med SAMME seed og genoptages efter de viste kort — de kort, læseren allerede ser, nulstilles aldrig.
 // Rene funktioner, så forløbet kan testes uden komponenten.
-import { bookmarkPersonId, resumeStream, type FeedCard, type FeedStream } from '@daa/feed';
+import { rensOrddeling } from '@daa/core';
+import { bookmarkPersonId, resumeStream, type FeedCard, type FeedStream, type HaendelserBy, type Model, type StorieBy } from '@daa/feed';
+import { kortReferencer, type Grundlag } from '../data/lokalKopi/kortReferencer';
+import type { Aux } from '../data/types';
 
 export const FEED_FOERSTE_UDDELING_FRIST_MS = 2500;
+
+type Kortgrundlag = Grundlag & {
+  harCitat?: (personId: string, tekst: string) => boolean;
+};
+
+// Grundlaget bruger de friske samlinger og den bio, der er stemplet på modellen ved denne epoke.
+export function frisktKortgrundlag({ model, aux, canonicalIdById, haendelserBy, storieBy }: {
+  model: Model | null;
+  aux: Pick<Aux, 'estateById' | 'vaabenListe'> | null;
+  canonicalIdById: Readonly<Record<string, string>>;
+  haendelserBy: HaendelserBy;
+  storieBy: StorieBy;
+}): Kortgrundlag & { bioTom: (personId: string) => boolean } {
+  const person = (id: string) => model?.byId[canonicalIdById[id] ?? id];
+  const haendelser = new Set(Object.values(haendelserBy).flatMap((liste) => liste.map((h) => h.id)));
+  const historier = new Set(Object.values(storieBy).flatMap((liste) => liste.map((s) => s.id)));
+  const vaaben = new Set(aux?.vaabenListe.map((v) => v.id));
+  return {
+    har({ slags, id }) {
+      switch (slags) {
+        case 'person': return !!person(id);
+        case 'union': {
+          const u = model?.indexes.unionById[id];
+          return !!u && !!person(u.p1) && (u.p2 === null || !!person(u.p2));
+        }
+        case 'gods': return aux !== null && Object.prototype.hasOwnProperty.call(aux.estateById, id);
+        case 'vaaben': return vaaben.has(id);
+        case 'haendelse': return haendelser.has(id);
+        case 'historie': return historier.has(id);
+      }
+    },
+    bioTom: (id) => !person(id)?.bio.trim(),
+    harCitat(id, tekst) {
+      const p = person(id);
+      return !!p && tekst.trim() !== '' && (
+        rensOrddeling(p.bio).includes(tekst) ||
+        (haendelserBy[p.id] ?? []).some((h) => h.klausul.includes(tekst))
+      );
+    },
+  };
+}
+
+export function beholdGyldige(
+  shown: readonly FeedCard[], grundlag: Kortgrundlag, bioTom?: (personId: string) => boolean,
+): readonly FeedCard[] {
+  const beholdt = shown.filter((card) => {
+    const referencer = kortReferencer(card);
+    if (referencer === null || !referencer.every(grundlag.har)) return false;
+    switch (card.kind) {
+      case 'naevnt': return card.relation === null;
+      case 'citat': return !bioTom?.(card.personId) && grundlag.harCitat?.(card.personId, card.quote) === true;
+      case 'portrait':
+      case 'dagensperson': return !bioTom?.(card.personId);
+      default: return true;
+    }
+  });
+  return beholdt.length === shown.length ? shown : beholdt;
+}
 
 // Positionslåste kort, der kun må stå én gang i en visning. Deres id følger personen (dagens person vælges blandt
 // forsidens værdige personer, som biografierne ændrer), så en genopbygget ordning kan vælge et andet kort af samme slags.

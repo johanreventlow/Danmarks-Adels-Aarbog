@@ -1,6 +1,6 @@
 import { buildModel } from '@daa/core';
-import { createFeedStream, type FeedAux, type FeedCard, type FeedStream, type Model } from '@daa/feed';
-import { foersteUddeling, genoptag, naesteSide } from '../feedUddeling';
+import { createFeedStream, type FeedAux, type FeedCard, type FeedStream, type HaendelseItem, type Model } from '@daa/feed';
+import { beholdGyldige, foersteUddeling, frisktKortgrundlag, genoptag, naesteSide } from '../feedUddeling';
 
 // Kunstig strøm over en fast kortliste (samme kontrakt som createFeedStream).
 function fake(cards: FeedCard[]): FeedStream {
@@ -15,6 +15,123 @@ const portrait = (pid: string): FeedCard => ({ kind: 'portrait', id: 'portrait:'
 const dagens = (pid: string): FeedCard => ({ kind: 'dagensperson', id: 'dagensperson:' + pid, personId: pid, name: 'P ' + pid } as FeedCard);
 const samle: FeedCard = { kind: 'samle', id: 'samle:personer', count: 3, tail: '', kicker: '' };
 const ids = (cards: readonly FeedCard[]) => cards.map((c) => c.id);
+
+describe('beholdGyldige ved skift til friske data', () => {
+  const citattekst = 'Prøvepersonen byggede en model af et luftskib.';
+  const person = (id: string, bio = '') => ({
+    id, name: 'Prøveperson ' + id, born: null, died: null, years: '', title: '', bio, privat: false,
+  });
+  const union = (id: string, p1: string, p2: string | null) => ({
+    id, p1, p2, p2_name: null, year: null,
+  });
+  const forbundet = (id: string): FeedCard => ({
+    kind: 'forbundet', id: 'forbundet:' + id, aName: '', bName: '', aInit: '', bInit: '', marBottom: '', kicker: '',
+  });
+  const naevnt = (relation: string | null): Extract<FeedCard, { kind: 'naevnt' }> => ({
+    kind: 'naevnt', id: 'naevnt:1', personId: '1', name: 'Prøveperson 1', years: '', relation, kilde: '', kicker: '',
+  });
+  const citat: FeedCard = {
+    kind: 'citat', id: 'citat:1', personId: '1', quote: citattekst, source: '', kicker: '',
+  };
+  const slaegt: FeedCard = {
+    kind: 'slaegt', id: 'slaegt:1:2', aId: '1', bId: '2', aName: '', bName: '', rel: '', foot: '', kicker: '',
+  };
+  const haendelse: HaendelseItem = {
+    id: 'h1', klausul: citattekst, kategori: null, dato: { min: null, max: null, qualifier: null },
+    dateRaw: null, interessant: false, rygrad: false, kilde: null,
+  };
+  const friskeData = {
+    model: buildModel({ persons: [person('1', 'Ny biografi.'), person('2')], unions: [], parentChild: [] }),
+    canonicalIdById: {},
+    aux: { estateById: {}, vaabenListe: [] },
+    haendelserBy: {},
+    storieBy: {},
+  };
+
+  it('fjerner ukendt kind og kort med forsvundet person, union, historie eller hændelse', () => {
+    const historie: FeedCard = {
+      kind: 'historie', id: 'story:s1', personId: '1', titel: null, tekst: '', aarLabel: null,
+      kategori: null, kilde: null, kicker: '',
+    };
+    const arkiv: FeedCard = {
+      kind: 'arkiv', id: 'arkiv:h1', personId: '1', name: '', klausul: '', aarLabel: null,
+      kategori: null, kilde: null, kicker: '',
+    };
+    const ukendt = { kind: 'ukendt', id: 'ukendt:1' } as unknown as FeedCard;
+    const grundlag = frisktKortgrundlag(friskeData);
+    expect(beholdGyldige([portrait('forsvundet'), forbundet('u1'), historie, arkiv, ukendt], grundlag, grundlag.bioTom))
+      .toEqual([]);
+  });
+
+  it('beholder samme array, også for et slægtskort uden for det nye fokus og en nævnt person med alias', () => {
+    const grundlag = frisktKortgrundlag({ ...friskeData, canonicalIdById: { gammel: '1' } });
+    const vist = [slaegt, { ...naevnt(null), id: 'naevnt:gammel', personId: 'gammel' }];
+    expect(beholdGyldige(vist, grundlag, grundlag.bioTom)).toBe(vist);
+  });
+
+  it('R3a: kræver unionens p1 og dens eventuelle p2 i den friske model', () => {
+    const grundlag = frisktKortgrundlag({
+      ...friskeData,
+      model: buildModel({
+        persons: friskeData.model.persons,
+        unions: [union('u1', '1', '2'), union('u2', '1', '3'), union('u3', '3', '2'), union('u4', '1', null)],
+        parentChild: [],
+      }),
+    });
+    const vist = ['u1', 'u2', 'u3', 'u4'].map(forbundet);
+    expect(ids(beholdGyldige(vist, grundlag))).toEqual(['forbundet:u1', 'forbundet:u4']);
+  });
+
+  it('R3b: fjerner nævnt med relation og beholder nævnt uden', () => {
+    const udenRelation = naevnt(null);
+    expect(beholdGyldige([naevnt('Søster til Prøveperson 2'), udenRelation], frisktKortgrundlag(friskeData)))
+      .toEqual([udenRelation]);
+  });
+
+  it('R3c: fjerner et forældet citat, selv om personen stadig har en bio', () => {
+    const grundlag = frisktKortgrundlag({ ...friskeData, haendelserBy: { 2: [haendelse] } });
+    expect(beholdGyldige([citat], grundlag, grundlag.bioTom)).toEqual([]);
+  });
+
+  it('R3c: beholder et citat, som stadig står i personens friske hændelse', () => {
+    const grundlag = frisktKortgrundlag({ ...friskeData, haendelserBy: { 1: [haendelse] } });
+    expect(beholdGyldige([citat], grundlag, grundlag.bioTom)).toEqual([citat]);
+  });
+
+  it('R3c: beholder et citat fra personens friske bio efter samme rensning som kortbyggeren', () => {
+    const model = buildModel({
+      persons: [person('1', 'Ny indledning. Prøvepersonen byggede en model af et luft\u00ad\nskib.')],
+      unions: [], parentChild: [],
+    });
+    const grundlag = frisktKortgrundlag({ ...friskeData, model });
+    expect(beholdGyldige([citat], grundlag, grundlag.bioTom)).toEqual([citat]);
+  });
+
+  it('fjerner portræt, dagens person og citat, når den friske bio er tom', () => {
+    const model = buildModel({ persons: [person('1', '  ')], unions: [], parentChild: [] });
+    const grundlag = frisktKortgrundlag({ ...friskeData, model, haendelserBy: { 1: [haendelse] } });
+    expect(beholdGyldige([portrait('1'), dagens('1'), citat], grundlag, grundlag.bioTom)).toEqual([]);
+  });
+
+  it('genoptager efter bevarede kort, selv om deres kort-id ikke bygges til det nye fokus', () => {
+    const fraKopi = [slaegt, naevnt(null), forbundet('forsvundet'), samle];
+    const gammelStroem = fake(fraKopi);
+    gammelStroem.next(fraKopi.length);
+    expect(gammelStroem.done()).toBe(true);
+
+    const grundlag = frisktKortgrundlag(friskeData);
+    const nytSlaegtskort = { ...slaegt, id: 'slaegt:1:3', bId: '3' };
+    const frisk = fake([nytSlaegtskort, portrait('3'), portrait('4'), portrait('5'), samle]);
+    const { shown, stream } = genoptag(
+      frisk, beholdGyldige(fraKopi, grundlag, grundlag.bioTom), 2, true, gammelStroem.done(),
+    );
+    expect(shown[0]).toBe(fraKopi[0]);
+    expect(shown[1]).toBe(fraKopi[1]);
+    expect(ids(shown)).toEqual(['slaegt:1:2', 'naevnt:1', 'portrait:3', 'portrait:4']);
+    expect(stream.done()).toBe(false);
+    expect(ids(naesteSide(stream, 2, true))).toEqual(['portrait:5', 'samle:personer']);
+  });
+});
 
 describe('naesteSide', () => {
   it('holder samlekortet tilbage, før kilderne er afgjort', () => {

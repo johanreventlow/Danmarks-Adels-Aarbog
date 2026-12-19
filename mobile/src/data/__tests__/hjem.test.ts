@@ -1,6 +1,8 @@
 import { buildModel } from '@daa/core';
-import { hjemEtiket, hjemMaal } from '../hjem';
+import { hjemEtiket, hjemForslag, hjemMaal } from '../hjem';
 import { useStore } from '@/store/useStore';
+
+jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
 
 test('hjemknappens tekst følger træet og den valgte rolle', () => {
   expect(hjemEtiket('dit', 'mig')).toBe('★ Til dig');
@@ -10,6 +12,14 @@ test('hjemknappens tekst følger træet og den valgte rolle', () => {
 
 test('Dit stamtræ har intet hjem uden en identitet', () => {
   expect(hjemMaal({ ...useStore.getInitialState(), meId: null }, 'dit')).toBeNull();
+});
+
+test('et gemt mig uden for den lokale kopi giver ingen eksempeltekst', () => {
+  const grundlag = { ...useStore.getInitialState(), meId: 'udenfor', harGemtMe: true };
+  expect(hjemForslag({ ...grundlag, source: 'seed' }, 'dit', null)).toEqual({
+    etiket: '★ Til dig – du findes ikke i eksemplet', deaktiveret: true,
+  });
+  expect(hjemForslag({ ...grundlag, source: 'cache' }, 'dit', null)).toBeNull();
 });
 
 test('Slægtens stamtræ går til stamfaderen', () => {

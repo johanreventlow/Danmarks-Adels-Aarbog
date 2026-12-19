@@ -59,6 +59,14 @@ test('eksempeldata giver offline', () => {
   expect(result.current.status).toBe('offline');
 });
 
+test('lokal kopi kan vise steder og deres indhold', () => {
+  useStore.setState({ source: 'cache', status: 'ready', geoLoaded: true, model, aux, geo });
+  const { result } = renderHook(useKortData);
+  expect(result.current.status).toBe('klar');
+  expect(result.current.steder).toHaveLength(1);
+  expect(result.current.indhold(result.current.steder[0].noegle)?.overskrift).toBe('Prøveby');
+});
+
 test('geo-fejl giver fejl selv om hentningen er afsluttet', () => {
   useStore.setState({ source: 'live', geoFejl: true, geoLoaded: true });
   const { result } = renderHook(useKortData);

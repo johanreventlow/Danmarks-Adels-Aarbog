@@ -1,7 +1,7 @@
 // Hjem — årbogens hoved, Dine slægter og den doserede strøm fra @daa/feed.
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList, type ListRenderItem, Pressable, RefreshControl, ScrollView, StyleSheet, View,
   type ViewToken,
@@ -21,7 +21,7 @@ import { useAarbogFeedgrundlag } from '../../data/aarbog';
 import { useSlaegtsVaaben } from '../../data/vaaben';
 import { SLAEGTER, type Slaegt } from '../../data/slaegter';
 import { epochDay, newSeed, todayISO } from '../../lib/feedSession';
-import { FEED_FOERSTE_UDDELING_FRIST_MS, foersteUddeling, genoptag, naesteSide } from '../../lib/feedUddeling';
+import { beholdGyldige, FEED_FOERSTE_UDDELING_FRIST_MS, foersteUddeling, frisktKortgrundlag, genoptag, naesteSide } from '../../lib/feedUddeling';
 import { createSeenStore, toSeenWeights } from '../../lib/seenCards';
 import { useFaellesBogmaerker } from '../../navigation/BogmaerkerProvider';
 import { selectDitFokus, selectMeId, useStore } from '../../store/useStore';
@@ -37,7 +37,7 @@ const SEEN_EXCLUDED_KINDS = new Set<FeedCard['kind']>(['slaegt', 'samle']);
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { harModel, biosStatus, loadEpoch, bygFeed, personTilKort } = useAarbogFeedgrundlag();
+  const { harModel, feedBiosStatus, loadEpoch, fornyetEpoch, bygFeed, personTilKort } = useAarbogFeedgrundlag();
   const meId = useStore(selectMeId);
   // Forsiden følger kun Dit stamtræ, aldrig slægtens stamtræ.
   const focusId = useStore(selectDitFokus);
@@ -103,16 +103,16 @@ export default function HomeScreen() {
   // ~10 s i prod efter modellen, og læseren må ikke stirre på en tom forside så længe. Fristen regnes fra, at
   // bio-hentningen starter (biosStatus 'loading'), ikke fra modellen — dens identitet skifter, når biografierne
   // stemples ind. Den nulstilles ikke: efter første uddeling genoptages strømmen alligevel (se nedenfor).
-  const alleAfgjort = biosStatus === 'komplet' || biosStatus === 'delvis' || biosStatus === 'fejl';
+  const alleAfgjort = feedBiosStatus === 'komplet' || feedBiosStatus === 'fejl';
   // Fristen hører til én indlæsning: efter »Prøv igen« (ny loadEpoch) gælder en ny frist.
   const [fristUdloebetEpoch, setFristUdloebetEpoch] = useState<number | null>(null);
   const fristUdloebet = fristUdloebetEpoch === loadEpoch;
   useEffect(() => {
-    if (biosStatus !== 'loading') return;
+    if (feedBiosStatus !== 'loading') return;
     const epoch = loadEpoch;
     const t = setTimeout(() => setFristUdloebetEpoch(epoch), FEED_FOERSTE_UDDELING_FRIST_MS);
     return () => clearTimeout(t);
-  }, [biosStatus, loadEpoch]);
+  }, [feedBiosStatus, loadEpoch]);
 
   // streamRef holder DEN strøm, der doseres fra. FeedStream.next() MUTERER cursoren, så strømmen er en ref, ikke en
   // afledt værdi. Nyt seed (pull-to-refresh) eller ny bogmærke-ejer = ny strøm fra toppen; enhver anden ændring i
@@ -120,6 +120,7 @@ export default function HomeScreen() {
   // viste kort — kortene under læserens finger nulstilles aldrig midt i scroll.
   const streamRef = useRef<FeedStream | null>(null);
   const streamNoegleRef = useRef<string | null>(null);
+  const streamFornyetEpochRef = useRef(fornyetEpoch);
   const shownRef = useRef<readonly FeedCard[]>([]);
   const [shown, setShown] = useState<readonly FeedCard[]>([]);
   const [done, setDone] = useState(false);
@@ -137,6 +138,20 @@ export default function HomeScreen() {
     setShown([]);
     setDone(false);
   }, [harModel]);
+
+  // Fjern tilbagekaldte kort ved epokeskiftet, også hvis bogmærkesnapshottet endnu ikke er klar til genoptagelse.
+  useLayoutEffect(() => {
+    if (streamRef.current === null || streamFornyetEpochRef.current === fornyetEpoch) return;
+    if (shownRef.current.length > 0) {
+      const grundlag = frisktKortgrundlag(useStore.getState());
+      const beholdt = beholdGyldige(shownRef.current, grundlag, grundlag.bioTom);
+      if (beholdt !== shownRef.current) {
+        shownRef.current = beholdt;
+        setShown(beholdt);
+      }
+    }
+    setDone(false);
+  }, [fornyetEpoch]);
 
   useEffect(() => {
     if (!harModel || seenWeights === null || !bookmarkSnapshotReady || !bookmarkedSnapshot) return;
@@ -166,15 +181,17 @@ export default function HomeScreen() {
       streamRef.current = r.stream;
       shownRef.current = r.shown;
     }
+    streamFornyetEpochRef.current = fornyetEpoch;
     // Ægte synkronisering med en ekstern, tilstandsfuld cursor — en effekt er det rigtige værktøj her.
     setShown(shownRef.current);
     // Slutmarkeringen vises først, når biografierne er afgjort.
     setDone(alleAfgjort && streamRef.current.done());
     setRefreshing(false);
-  }, [harModel, bygFeed, seed, today, meId, focusId, bookmarkSnapshotReady, bookmarkedSnapshot, seenWeights, alleAfgjort, fristUdloebet, loadEpoch]);
+  }, [harModel, bygFeed, seed, today, meId, focusId, bookmarkSnapshotReady, bookmarkedSnapshot, seenWeights, alleAfgjort, fristUdloebet, feedBiosStatus, loadEpoch, fornyetEpoch]);
 
   const handleEndReached = useCallback(() => {
     if (!streamRef.current || appendingRef.current || streamRef.current.done()) return;
+    if (streamFornyetEpochRef.current !== useStore.getState().fornyetEpoch) return;
     appendingRef.current = true;
     setAppending(true);
     // stream.next() er synkron (ordningen er allerede beregnet, spec §3.5) — rAF giver blot
@@ -182,7 +199,7 @@ export default function HomeScreen() {
     // genopbygning imellem har måske skiftet den.
     requestAnimationFrame(() => {
       const stream = streamRef.current;
-      if (stream) {
+      if (stream && streamFornyetEpochRef.current === useStore.getState().fornyetEpoch) {
         shownRef.current = [...shownRef.current, ...naesteSide(stream, PAGE_SIZE, alleAfgjort)];
         setShown(shownRef.current);
         setDone(alleAfgjort && stream.done());
