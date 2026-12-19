@@ -101,6 +101,18 @@ Gælder, når en udgave er valgt. Uden valgt udgave er alt som i dag (V2 og V3 u
    Opslaget sker kun, når samme type har to forskellige `stedId`, så de fleste sider får intet ekstra kald.
    `StedForFaktum` får `forfaedre`. **Fejler opslaget, regnes alle forskellige steder som forenelige** (gælder
    noterne og pkt. 5 og 6), så et netværksudfald ikke ligner uenighed. Linjens eget sted vises stadig.
+   Har begge udgaver kun et sted, og er stederne og navnene forskellige, gives hverken ✓ eller »skriver«: den andens sted
+   står under »Kun i …«, så det ikke forsvinder (✓ vises ikke for læseren).
+9. **Præciseringer fra kodereviewet 19/12.**
+   - Kun-sted-fakta bruges kun til at sætte et sted på linjen, når ingen af linjens umarkerede fakta har et sted. En
+     anden udgaves kun-sted-faktum udfylder kun, når den udgave ingen værdi har af typen, eller dens værdi giver ✓.
+   - Kun en udgaves egne fakta (`art = 'egen'`) kan give en stednote eller udfylde et sted, og kun linjer, der er den
+     valgte udgaves egne, kan få en.
+   - Nævner den valgte udgave selv stedet i et kun-sted-faktum, giver det samme sted hos den anden ingen note.
+   - Viser udgavens »skriver« på linjen allerede stedet, gentages det ikke i en stednote.
+   - En udgave, der har både et foreneligt dateret faktum og et modsigende kun-sted-faktum, får en stednote for det sidste.
+   - Kendte rester: en hovedposts kun-sted vises ikke, når kun en markeret post har en værdi; en tekst uden registreret
+     sted (»begravet i X«) kan få et udfyldt sted ved siden af.
 
 ## Data ved siden af koden
 
