@@ -12,6 +12,7 @@ import { EntitetPicker } from '../../../components/redaktion/EntitetPicker';
 import { PersonPicker } from '../../../components/redaktion/PersonPicker';
 import { NarrativEditor } from '../../../components/redaktion/NarrativEditor';
 import { MediaUploadSheet } from '../../../components/redaktion/MediaUploadSheet';
+import { VaelgEksisterendeMedieSheet } from '../../../components/redaktion/VaelgEksisterendeMedieSheet';
 import { MediaGallery } from '../../../components/redaktion/MediaGallery';
 import { MediaDetaljeSheet } from '../../../components/redaktion/MediaDetaljeSheet';
 import { KonfidensVaelger } from '../../../components/redaktion/KonfidensVaelger';
@@ -187,6 +188,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const udrensH = useHentning<UdrensPreview>(udrensId, useCallback(() => fetchUdrensPreview(udrensId!), [udrensId]));
   const udrensPreview = udrensH.data ?? undefined;
   const [uploadSheetOpen, setUploadSheetOpen] = useState(false);
+  const [vaelgEksisterendeOpen, setVaelgEksisterendeOpen] = useState(false);
   const refreshMedia = mediaH.genhent;
   const { uris: mediaUris, thumbUris: mediaThumbUris } = useMediaAndThumbUris(
     media.map((m) => ({ id: m.id, storage_path: m.storagePath, thumb_storage_path: m.thumbStoragePath })),
@@ -531,9 +533,14 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
             onFjern={(m) => setPending({ art: 'sletRelation', subjektType: 'person', subjektId: id!, relationId: m.relationId })}
             onGenopret={(m) => setPending({ art: 'genopretMedia', subjektType: 'person', subjektId: id!, mediaId: m.id })}
           />
-          <Pressable style={{ paddingVertical: 6 }} onPress={() => setUploadSheetOpen(true)}>
-            <Mono size={9} color={Colors.bordeaux}>+ Tilføj billede</Mono>
-          </Pressable>
+          <View style={{ flexDirection: 'row', gap: 16 }}>
+            <Pressable style={{ paddingVertical: 6 }} onPress={() => setUploadSheetOpen(true)}>
+              <Mono size={9} color={Colors.bordeaux}>+ Tilføj billede</Mono>
+            </Pressable>
+            <Pressable style={{ paddingVertical: 6 }} onPress={() => setVaelgEksisterendeOpen(true)}>
+              <Mono size={9} color={Colors.bordeaux}>Vælg eksisterende billede</Mono>
+            </Pressable>
+          </View>
         </View>
 
         {/* Familie & relationer */}
@@ -762,6 +769,11 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
             setUploadSheetOpen(false);
           }}
         />
+      ) : null}
+      {vaelgEksisterendeOpen ? (
+        <VaelgEksisterendeMedieSheet maalType="person" maalId={id!} harAllerede={media.map((m) => m.id)}
+          onClose={() => setVaelgEksisterendeOpen(false)}
+          onVaelg={(c) => { setVaelgEksisterendeOpen(false); setPending(c); }} />
       ) : null}
       {storyEditor ? (
         <StoryEditorSheet

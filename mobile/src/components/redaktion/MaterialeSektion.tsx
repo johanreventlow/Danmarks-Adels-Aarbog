@@ -1,15 +1,20 @@
 import { useEffect, useState } from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MediaGallery } from './MediaGallery';
 import { MediaDetaljeSheet } from './MediaDetaljeSheet';
 import { MediaUploadSheet } from './MediaUploadSheet';
 import { SkrivePreviewSheet } from './SkrivePreviewSheet';
+import { VaelgEksisterendeMedieSheet } from './VaelgEksisterendeMedieSheet';
 import { Mono } from '../Typography';
 import { useMediaAndThumbUris } from '../../lib/media';
 import { fetchMediaAnvendelse, fetchObjectMediaRed, type MediaAnvendelse, type PersonMedia } from '../../data/redaktionRead';
 import { type Change } from '../../data/redaktionWrite';
 import { Colors } from '../../theme/tokens';
+
+// Mål, som tilknytMedia kan knytte et eksisterende billede til (objekt_type i basen).
+const erMaalType = (t: string): t is 'estate' | 'coat_of_arms' | 'lineage' =>
+  t === 'estate' || t === 'coat_of_arms' || t === 'lineage';
 
 export function MaterialeSektion({ objektType, objektId, onMediaChange }: {
   objektType: string; objektId: string;
@@ -20,6 +25,7 @@ export function MaterialeSektion({ objektType, objektId, onMediaChange }: {
   const [anvendelse, setAnvendelse] = useState<MediaAnvendelse | undefined>();
   const [anvendelseFejl, setAnvendelseFejl] = useState('');
   const [uploadSheetOpen, setUploadSheetOpen] = useState(false);
+  const [vaelgOpen, setVaelgOpen] = useState(false);
   const [pending, setPending] = useState<Change | null>(null);
   const router = useRouter();
   const refreshMedia = async () => {
@@ -54,9 +60,17 @@ export function MaterialeSektion({ objektType, objektId, onMediaChange }: {
       onVaelg={setValgt}
       onFjern={(m) => change({ art: 'sletRelation', subjektType: objektType, subjektId: objektId, relationId: m.relationId })}
       onGenopret={(m) => change({ art: 'genopretMedia', subjektType: objektType, subjektId: objektId, mediaId: m.id })} />
-    <Pressable style={{ paddingVertical: 6 }} onPress={() => setUploadSheetOpen(true)}>
-      <Mono size={9} color={Colors.bordeaux}>+ Tilføj billede</Mono>
-    </Pressable>
+    <View style={{ flexDirection: 'row', gap: 16 }}>
+      <Pressable style={{ paddingVertical: 6 }} onPress={() => setUploadSheetOpen(true)}>
+        <Mono size={9} color={Colors.bordeaux}>+ Tilføj billede</Mono>
+      </Pressable>
+      {erMaalType(objektType) ? <Pressable style={{ paddingVertical: 6 }} onPress={() => setVaelgOpen(true)}>
+        <Mono size={9} color={Colors.bordeaux}>Vælg eksisterende billede</Mono>
+      </Pressable> : null}
+    </View>
+    {vaelgOpen && erMaalType(objektType) ? <VaelgEksisterendeMedieSheet maalType={objektType} maalId={objektId}
+      harAllerede={media.map((m) => m.id)} onClose={() => setVaelgOpen(false)}
+      onVaelg={(c) => { setVaelgOpen(false); setPending(c); }} /> : null}
     {valgt ? <MediaDetaljeSheet media={valgt} uri={mediaUris[valgt.id]} thumbUri={mediaThumbUris[valgt.id]}
       anvendelse={anvendelse} anvendelseFejl={anvendelseFejl} onClose={() => setValgt(null)}
       onGemMetadata={(payload) => change({ art: 'opdaterMedia', subjektType: objektType, subjektId: objektId, mediaId: valgt.id, payload })}
