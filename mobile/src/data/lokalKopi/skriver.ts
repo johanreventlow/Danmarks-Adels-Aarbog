@@ -28,6 +28,10 @@ function logFejl(operation: string, fejl: unknown): void {
   if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn(`lokal kopi: ${operation} fejlede`, fejl instanceof Error ? fejl.name : 'UkendtFejl');
 }
 
+function logMaaling(tekst: string): void {
+  if (typeof __DEV__ !== 'undefined' && __DEV__) console.log(`lokal kopi: ${tekst}`);
+}
+
 // Løbenummer taget ved indlæsningens START. Ældre resultater kan stadig kassere kopien.
 let taeller = 0;
 export const nySeq = (): number => ++taeller;
@@ -75,7 +79,10 @@ async function haandter(res: LoadResult, nu: () => number, opts: SkriverValg): P
       await sletKopi();
       return;
     }
-    if (maaErstatte(eksisterende, ny)) await skrivKopi(ny);
+    const erstat = maaErstatte(eksisterende, ny);
+    if (erstat) await skrivKopi(ny);
+    // Måling (Task 12): kun tal og udfald, aldrig indhold.
+    logMaaling(`bios ${bios.komplet ? 'komplette' : 'delvise'}; kopi ${erstat ? `skrevet ${ny.fuldstaendig ? 'fuldstændig' : 'ufuldstændig'} (${ny.antalPersoner} personer)` : 'beholdt (fuldstændig findes)'}`);
   } catch (e) {
     logFejl('håndtering af frisk indlæsning', e);
   }

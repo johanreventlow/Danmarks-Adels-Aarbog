@@ -583,7 +583,7 @@ export const useStore = create<State>((set, get) => ({
       }
     };
     void kopiP.then(visKopi).catch((e) => {
-      if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[useStore] kopien kunne ikke vises:', e instanceof Error ? e.message : 'ukendt fejl');
+      if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[useStore] kopien kunne ikke vises:', e instanceof Error ? e.name : 'UkendtFejl');
     });
     try {
       // Klientvalg uden at vente på nettet: kendt identitet → delt klient; null → sessionsløs; ukendt (app-start) →

@@ -35,6 +35,8 @@ const PAGE_SIZE = 12;
 // egen identitet (samle) — registreres ikke i set-hukommelsen (spec §5.3).
 const SEEN_EXCLUDED_KINDS = new Set<FeedCard['kind']>(['slaegt', 'samle']);
 
+let foersteKortLogget = false; // én målelinje pr. appproces
+
 export default function HomeScreen() {
   const router = useRouter();
   const { harModel, biosStatus, loadEpoch, fornyetEpoch, bygFeed, personTilKort } = useAarbogFeedgrundlag();
@@ -182,6 +184,11 @@ export default function HomeScreen() {
       shownRef.current = r.shown;
     }
     streamFornyetEpochRef.current = fornyetEpoch;
+    // Måling (lokal kopi, Task 12): tid fra appstart til første forsidekort og datakilden. Kun i dev, kun tal.
+    if (typeof __DEV__ !== 'undefined' && __DEV__ && !foersteKortLogget && shownRef.current.length > 0) {
+      foersteKortLogget = true;
+      console.log(`forside: første kort efter ${Math.round(performance.now())} ms (kilde ${useStore.getState().source})`);
+    }
     // Ægte synkronisering med en ekstern, tilstandsfuld cursor — en effekt er det rigtige værktøj her.
     setShown(shownRef.current);
     // Slutmarkeringen vises først, når biografierne er afgjort.
