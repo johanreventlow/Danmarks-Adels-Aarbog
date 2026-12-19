@@ -1,6 +1,7 @@
 // Lager for den lokale kopi: én fil i cache-mappen, skrevet atomisk (tmp-fil + move over målet).
 // Kopien er en ren accelerator: ingen fejl herfra må vælte appen, så alt sluges. Fejl logges kun i
-// udvikling og kun som fejlbesked; kopiens indhold (JSON, personer) logges aldrig.
+// udvikling og kun som fast tekst + fejlens navn (aldrig e.message: parserfejl kan citere JSON-tekst);
+// kopiens indhold (JSON, personer) logges aldrig.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File, Paths } from 'expo-file-system';
 import { gyldigKopi, type LokalKopi } from './format';
@@ -10,7 +11,7 @@ const TMP_FILNAVN = `${KOPI_FILNAVN}.tmp`;
 const REDAKTOER_FORSOEG_NOEGLE = 'daa_kopi_redaktoer_forsoeg';
 
 function logFejl(operation: string, fejl: unknown): void {
-  if (__DEV__) console.warn(`lokal kopi: ${operation} fejlede`, fejl instanceof Error ? fejl.message : String(fejl));
+  if (__DEV__) console.warn(`lokal kopi: ${operation} fejlede`, fejl instanceof Error ? fejl.name : 'UkendtFejl');
 }
 
 // Læs, skriv og slet serialiseres her; et fejlet trin må ikke bryde kæden for senere kald.

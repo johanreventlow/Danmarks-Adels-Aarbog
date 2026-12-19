@@ -101,8 +101,17 @@ describe('lager', () => {
   test('fejl logges kun som fejlbesked, aldrig kopiens indhold', async () => {
     mock.__failNextMove();
     await skrivKopi(kopi(NU - 1000, 424242));
-    expect(warn).toHaveBeenCalledWith('lokal kopi: skrivning fejlede', 'move afbrudt');
+    expect(warn).toHaveBeenCalledWith('lokal kopi: skrivning fejlede', 'Error');
     expect(JSON.stringify(warn.mock.calls)).not.toContain('424242');
+  });
+
+  test('parserfejl logges uden fejltekst, så JSON-fragmenter ikke lækker', async () => {
+    mock.__filer.set(STI, '{"navn": Ærtebjerg-markør}');
+    expect(await laesKopi(NU)).toBeNull();
+    expect(warn).toHaveBeenCalled();
+    const alt = JSON.stringify([...warn.mock.calls, ...log.mock.calls]);
+    expect(alt).not.toContain('Ærtebjerg');
+    expect(warn).toHaveBeenCalledWith('lokal kopi: læsning fejlede', 'SyntaxError');
   });
 
   test('læsning logger bytes og millisekunder i udvikling (kun tal)', async () => {
