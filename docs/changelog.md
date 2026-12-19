@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-19 — Uenighed om sted mellem udgaver (#731)
+
+Skrev to udgaver samme dato, men hver sit sted, udelod personsiden stedet, og kortet viste begge. Nu står den valgte
+udgaves sted på linjen med en note under: »DAA 1939 har samme dato, men angiver stedet: …«. Kortet og livsrejsen viser kun
+nyeste udgaves sted. Web og mobil; ingen databaseændring.
+
+- **Også udgaver, der kun nævner et sted,** uden dato, sammenlignes nu. Før var de usynlige, når en anden udgave havde en dato.
+- **Målt på gæsternes data 19/12:** 1.410 personpunkter bliver til 1.133. De 277, der udgår, er præcis dem, en uafhængig
+  optælling forventede; de fleste lå oven i nyeste udgaves punkt. Ingen begivenhed har mistet sit årstal.
+- **Kendte rester:** seks begivenheder er ude af kortet, fordi nyeste udgaves sted intet punkt har. Steder med to
+  stavemåder giver en note, indtil de lægges sammen; listen er i `docs/reviews/2026-12-19-dobbelte-steder.md`.
+
 ## 2026-12-19 — Kortet viser usikre steder med hult segl og blødt slør (#627, PR #720)
 
 Før så »født i København« ud som en fødsel på Rådhuspladsen, og et gods i sognets punkt så lige så præcist ud som en
