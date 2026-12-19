@@ -7,7 +7,7 @@
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react';
-import { AccessibilityInfo, findNodeHandle, Platform, Pressable, ScrollView, StyleSheet, View, type LayoutRectangle } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Platform, Pressable, ScrollView, StyleSheet, View, type LayoutRectangle } from 'react-native';
 import Animated, { Keyframe, LayoutAnimationConfig, ReduceMotion } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -31,7 +31,7 @@ import type { Model, ModelPerson } from '@/data/types';
 import { CARD_GAP, CARD_H, CARD_W, HSTEP, NOTE_BUND, STEPY, fokusMidte, lodretLuft, skraaGeometri, soeskendeMidte } from '@/components/generationerGeometri';
 import { ForaelderRaekke } from '@/components/ForaelderRaekke';
 import { restFra, vejRute, vejTilMig, type Restvej, type Vej, type VejRute, type VejVisning } from '@/data/vejviser';
-import { selectDitTilManglerOffline, selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
+import { harRigtigeData, selectDitTilManglerOffline, selectMeId, useStore, type TraeNoegle } from '@/store/useStore';
 import { Border, Colors, Fonts, NavigationSize, Radius, Shadow, Space, Type } from '@/theme/tokens';
 
 type SoeskendeSkift = { id: string; flytVoiceOver: boolean };
@@ -83,7 +83,10 @@ export function TraeSkaerm({ trae, fokus }:
   const rootId = useStore((s) => s.rootId);
   const meId = useStore(selectMeId);
   const meRolle = useStore((s) => s.meRolle);
-  const offlineMedGemtValg = useStore((s) => s.source !== 'live' && s.harGemtMe);
+  const offlineMedGemtValg = useStore((s) => !harRigtigeData(s) && s.harGemtMe);
+  const ditVenter = useStore((s) => trae === 'dit' && s.ditVenter);
+  const friskFejl = useStore((s) => trae === 'dit' && s.friskFejl);
+  const genhentFrisk = useStore((s) => s.genhentFrisk);
   const startId = useStore((s) => trae === 'dit' ? s.ditStartId ?? selectMeId(s) : null);
   const setDitStart = useStore((s) => s.setDitStart);
   const setDitTil = useStore((s) => s.setDitTil);
@@ -164,7 +167,7 @@ export function TraeSkaerm({ trae, fokus }:
     }
   }
 
-  const soegefelt = !foersteGang && harPersoner && (
+  const soegefelt = !ditVenter && !foersteGang && harPersoner && (
     <Soegefelt navn={fokusperson?.name ?? null} onPress={() => setGaaTilAaben(true)} />
   );
   const header = trae === 'dit' ? (
@@ -186,7 +189,23 @@ export function TraeSkaerm({ trae, fokus }:
   return (
     <>
       <LoadGate header={header}>
-        {foersteGang ? <DitStamtraeStart /> : (
+        {ditVenter ? (
+          <View testID="dit-venter" style={styles.ditVenter}>
+            {friskFejl ? (
+              <>
+                <Body>Dit træ kan ikke vises uden forbindelse</Body>
+                <Pressable onPress={() => { void genhentFrisk(); }} accessibilityRole="button" hitSlop={8}>
+                  <BtnLabel color={Colors.bordeaux} style={{ textDecorationLine: 'underline' }}>Prøv igen</BtnLabel>
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <ActivityIndicator color={Colors.bordeaux} accessibilityRole="progressbar" />
+                <Body>Henter dit træ …</Body>
+              </>
+            )}
+          </View>
+        ) : foersteGang ? <DitStamtraeStart /> : (
           <View style={{ flex: 1 }}>
             <PersonPicker visible={gaaTilAaben} title="Gå til person" forslag={forslag}
               onClose={() => setGaaTilAaben(false)}
@@ -237,7 +256,7 @@ export function TraeSkaerm({ trae, fokus }:
           </View>
         )}
       </LoadGate>
-      {trae === 'dit' && (
+      {trae === 'dit' && !ditVenter && (
         <SammenlignArk
           visible={ditSammenlignAaben}
           fraId={fraId}
@@ -1074,6 +1093,7 @@ const styles = StyleSheet.create({
   lagFlade: { flex: 1 },
   foerValg: { marginHorizontal: Space[4], marginTop: Space[3] },
   tomTilstand: { flex: 1, paddingTop: Space[3] },
+  ditVenter: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Space[4], gap: Space[2] },
   vandretRaekke: { marginHorizontal: -Space[4], minHeight: NavigationSize.pressTarget },
   soeskendePosition: { textAlign: 'center', marginBottom: Space[2] },
   linjeRow: { gap: Space[2], paddingHorizontal: Space[4], paddingBottom: Space[2] },

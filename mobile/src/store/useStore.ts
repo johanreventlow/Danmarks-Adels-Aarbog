@@ -5,13 +5,17 @@ import { hjemMaal, traeSlot } from '@/data/hjem';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { create } from 'zustand';
-import { hentVaabenLag, loadFromSupabase } from '../data/load';
+import { hentVaabenLag, loadFromSupabase, type Klient } from '../data/load';
 import { medVaabenLag } from '../data/vaabenGenhent';
 // Statisk (tidl. dynamisk `await import`): supabase-klienten indlæses alligevel allerede statisk via
 // data/load, så den dynamiske import sparede intet — og jest (uden vm-modules) kan ikke køre den,
 // hvilket gjorde logout-/login-forløbene utestbare (C8-generationsværnet).
 import { fetchProfile, signIn, signOut, type Rolle } from '../lib/auth';
-import { supabase } from '../lib/supabase';
+import { supabase, sessionsloesKlient } from '../lib/supabase';
+import { laesKopi, sletKopi } from '../data/lokalKopi/lager';
+import type { LokalKopi } from '../data/lokalKopi/format';
+import { hentetUdenBio } from '../data/lokalKopi/foraeldet';
+import { haandterFriskResultat, lavRedaktoerKopi, nySeq } from '../data/lokalKopi/skriver';
 import { buildSnapPath, type ForaeldreValg } from '../data/selectors';
 import { anvendHandling, type Handling, type NavTilstand } from '../data/navigation';
 import { taelVisningskanter } from '../data/foraeldreSider';
@@ -23,6 +27,16 @@ import type { Aux, Geo, Model } from '../data/types';
 const ME_KEY = 'daa_me_id';
 const ME_ROLLE_KEY = 'daa_me_rolle';
 let meGeneration = 0;
+// Valg truffet, mens den lokale kopi vises (setMe gemmer ikke i kopifasen). Uafhængig af load(), så det overlever
+// »Prøv igen«/genhentFrisk; ryddes ved overgangen og ved identitetsskift (saetAuth).
+let migValgIKopi: { id: string | null; rolle: 'mig' | 'forfar' } | null = null;
+// En geo-flade har bedt om geo i kopifasen (loadGeo() med source 'cache'): først da hentes det friske geo straks
+// ved overgangen — ellers forbliver geo lazy (review 27 P3).
+let geoOenskeIKopi = false;
+// Måling (lokal kopi, Task 12): appprocessens nulpunkt, sat da butikken indlæses ved start.
+export const appStartMs = Date.now();
+// En geo-bestilling gælder den indlæsningsgeneration, hvor loadGeo blev kaldt.
+const geoBestilteGen = new Set<number>();
 const intetGemtMe = { meId: null, meRolle: 'mig' as const, harGemtMe: false };
 
 async function laesGemtMe(): Promise<Pick<State, 'meId' | 'meRolle' | 'harGemtMe'> | null> {
@@ -53,15 +67,27 @@ async function laesFokusLager(): Promise<FokusLager> {
 // fuldt bygget, ingen closure at kalde).
 // Pause før load() prøver igen (testene sætter den ikke; se useStore.load).
 export const LOAD_RETRY_MS = 1500;
+// Tidsindstillinger, som tests kan sætte ned: pause før genforsøg, og hvor længe fejlvejen højst venter på kopilæsningen.
+export const loadTiming = { retryMs: LOAD_RETRY_MS, kopiVentMs: 2000 };
 // Øvre grænse for bio-hentningen i baggrunden (prod 25/11: ~10 s over hotspot).
 export const BIOS_FRIST_MS = 45_000;
 
 let stashedLoadGeo: (() => Promise<Geo>) | null = null;
 
 // Ren kopi: stempler biografier ind i en NY persons-liste/byId; resten af modellen (indexes osv.) røres ikke.
-// Personer uden en post i bioBy beholder deres eksisterende (tomme) bio. Spejl af web's withFeedBios.
-export function withBios(model: Model, bioBy: Record<string, string>): Model {
-  const persons = model.persons.map((p) => (bioBy[p.id] ? { ...p, bio: bioBy[p.id] } : p));
+// Personer uden en frisk bio beholder deres bio, medmindre det er bekræftet, at den er fjernet.
+export function withBios(model: Model, bioBy: Record<string, string>, ryddes?: ReadonlySet<string>): Model {
+  const persons = model.persons.map((p) => {
+    const bio = ryddes?.has(p.id) ? '' : bioBy[p.id] || p.bio;
+    return bio === p.bio ? p : { ...p, bio };
+  });
+  const byId: Model['byId'] = {};
+  for (const p of persons) byId[p.id] = p;
+  return { ...model, persons, byId };
+}
+// Som withBios, men personer uden post i bioBy får bio '' (komplet hentning: en trukket bio må ikke blive stående).
+export function withAlleBios(model: Model, bioBy: Record<string, string>): Model {
+  const persons = model.persons.map((p) => ({ ...p, bio: bioBy[p.id] ?? '' }));
   const byId: Model['byId'] = {};
   for (const p of persons) byId[p.id] = p;
   return { ...model, persons, byId };
@@ -99,6 +125,27 @@ const udlogget = () => ({
 // identitetsskift tæller op, og et svar (live, genforsøg eller seed) lander kun, hvis tælleren er uændret. Ellers kan
 // en indlæsning startet under redaktørens session lande efter logout og lægge levende personer tilbage.
 let loadGeneration = 0;
+// Generationen for den igangværende friske hentning (null = ingen). Vagten mod dobbeltkald er
+// `friskGen === loadGeneration`: et identitetsskift tæller loadGeneration op, så den gamle vagt ikke blokerer.
+let friskGen: number | null = null;
+// Læsningen af den lokale kopi, startet synkront i load(); Task 6b anvender resultatet.
+let kopiLaesning: Promise<LokalKopi | null> | null = null;
+export const hentKopiLaesning = () => kopiLaesning;
+// Gemt login-session? Læser supabase-js' egen lagernøgle direkte (ingen netværk, ingen tokenfornyelse — getSession()
+// kan vente op til ~30 s på fornyelse). Enhver fejl eller tom værdi = ingen session.
+async function harGemtSession(): Promise<boolean> {
+  try {
+    const key = (supabase?.auth as unknown as { storageKey?: string } | undefined)?.storageKey;
+    if (!key) {
+      if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[useStore] den delte klient har ingen storageKey — antager ingen gemt session');
+      return false;
+    }
+    const v = await AsyncStorage.getItem(key);
+    return typeof v === 'string' && v.length > 0;
+  } catch {
+    return false;
+  }
+}
 // Våbenlagets genhentning (genhentVaaben): tidspunkt for seneste forsøg og om et kald er undervejs.
 const VAABEN_GENHENT_MS = 30_000;
 let vaabenHentetVed = 0;
@@ -111,6 +158,7 @@ const tomLaesermodel = () => ({
   status: 'idle' as const, source: null, error: null, model: null, aux: null, geo: EMPTY_GEO,
   geoLoading: false, geoLoaded: false, geoFejl: false, biosStatus: 'idle' as const, genCoordsByPerson: {}, parentsUnknownByPerson: {},
   livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [], canonicalIdById: {},
+  friskFejl: false, kopiSkrevet: null, ditVenter: false,
 });
 
 // Fælles skrivevej for auth-tilstanden (spejl af web's brugerId-effekt i Folgesvend.tsx). Skifter den effektive
@@ -129,6 +177,8 @@ function saetAuth(patch: Partial<State>, opt: { grundlag?: boolean; identitet?: 
   loadGeneration++; // en igangværende indlæsning under den gamle identitet kasseres
   geoGeneration++; // ditto for igangværende geo- og bio-hentninger
   stashedLoadGeo = null; // den gamle closure rummer den gamle models personer
+  migValgIKopi = null; // et valg i kopifasen tilhører den gamle identitet
+  geoOenskeIKopi = false;
   useStore.setState({ ...patch, ...tomLaesermodel(), modelIdentitet: ny });
   void useStore.getState().load();
 }
@@ -137,7 +187,9 @@ export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 // Biografierne hentes i baggrunden efter load() (data/load.ts's loadBios). 'fejl' = ingen bidder lykkedes;
 // 'delvis' = nogle bidder ramte gæsteloftet, resten er stemplet ind.
 export type BiosStatus = 'idle' | 'loading' | 'komplet' | 'delvis' | 'fejl';
-export type DataSource = 'live' | 'seed' | null;
+export type DataSource = 'live' | 'cache' | 'seed' | null;
+// Ægte data (frisk eller lokal kopi) — modsat offline-eksempeltræet.
+export const harRigtigeData = (s: Pick<State, 'source'>) => s.source === 'live' || s.source === 'cache';
 export type Visning = 'familie' | 'generationer' | 'slaegtled';
 export type BrowseSort = 'alpha' | 'born';
 export type TraeNoegle = 'dit' | 'slaegt';
@@ -193,6 +245,88 @@ function startTraeer(s: State, model: Model, rootId: string, lager: FokusLager, 
   return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt } };
 }
 
+// Overgangen kopi → frisk (Task 7b): hvert træ beholdes, hvis dets fokus, anker og spor (efter kanonisering gennem den friske
+// model) findes i den; ellers falder det tilbage til startTraeer. ditVenter gør kun Dit stamtræ ugyldigt (gemt fokus/»mig«
+// findes nu), så en læser på Slægtens stamtræ bliver, hvor hun er (aktivtTrae uændret). Rører aldrig loadEpoch.
+function overgangsTraeer(foer: State, model: Model, rootId: string, lager: FokusLager, meId: string | null, canon: Record<string, string>): Partial<State> {
+  const kan = (id: string) => canon[id] ?? id;
+  const gyldig = (t: TraeTilstand) =>
+    [t.focusId, t.anchorId, ...t.snapPath, ...t.up, ...t.down].every((id) => !id || !!model.byId[kan(id)]);
+  // traeSlot giver hele staten for det aktive træ: udtræk kun træfelterne.
+  const slot = (t: TraeNoegle): TraeTilstand => {
+    const { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg } = traeSlot(foer, t);
+    return { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg };
+  };
+  // Et fokus, der er slået sammen i den friske model, følges til den kanoniske person (stien genopbygges).
+  const kanoniser = (t: TraeTilstand): TraeTilstand => {
+    const andet = [t.focusId, t.anchorId, ...t.snapPath, ...t.up, ...t.down].some((id) => !!id && kan(id) !== id);
+    if (!andet || !t.focusId) return t;
+    // Kun fokus, anker og spor erstattes; visning, »senest set«, linje og forældrevalg er læserens egne.
+    const { focusId, anchorId, up, down, snapPath, snapDepth } = traeMedStart(model, kan(t.focusId), rootId);
+    return { ...t, focusId, anchorId, up, down, snapPath, snapDepth };
+  };
+  const dit = slot('dit');
+  const slaegt = slot('slaegt');
+  const ditOk = !foer.ditVenter && gyldig(dit);
+  const slaegtOk = gyldig(slaegt);
+  if (ditOk && slaegtOk && ![dit, slaegt].some((t) => kanoniser(t) !== t)) return {};
+  const ny = ditOk && slaegtOk ? null : startTraeer(foer, model, rootId, lager, meId);
+  const nyDit = ditOk ? kanoniser(dit) : (ny as NonNullable<typeof ny>).traeer.dit;
+  const nySlaegt = slaegtOk ? kanoniser(slaegt) : (ny as NonNullable<typeof ny>).traeer.slaegt;
+  const aktivt = foer.aktivtTrae === 'dit' ? nyDit : nySlaegt;
+  return { ...aktivt, traeer: { dit: nyDit, slaegt: nySlaegt } };
+}
+
+// Tilstanden for en model bygget af den lokale kopi (Task 6b): som live-grenen i load(), men source 'cache'. Skriver aldrig
+// kopien tilbage. ditVenter: første startkandidat (gemt fokus, ellers »mig«) findes ikke i kopien → Dit stamtræ venter på frisk.
+function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick<State, 'meId' | 'meRolle' | 'harGemtMe'>, friskFejl: boolean): Partial<State> {
+  const d = kopi.data;
+  const model: Model = {
+    ...buildModel(d.db), ...d.udgaveLag,
+    canonicalIdById: d.canonicalIdById, parentsUnknownByPerson: d.parentsUnknownByPerson ?? {},
+  };
+  for (const [canon, prov] of Object.entries(d.mergedFrom)) {
+    if (model.byId[canon]) model.byId[canon].mergedFrom = prov;
+  }
+  const medBio = withBios(model, d.bioBy ?? {});
+  const { meId, meRolle, harGemtMe } = gemtMe;
+  const kanon = (id: string | null) => (id ? d.canonicalIdById[id] ?? id : null);
+  const kanoniskMe = kanon(meId);
+  const foerste = kanon(lager.fokus) ?? kanoniskMe;
+  return {
+    status: 'ready',
+    source: 'cache',
+    error: null,
+    friskFejl,
+    kopiSkrevet: kopi.skrevet,
+    ditVenter: foerste !== null && !medBio.byId[foerste],
+    model: medBio,
+    aux: d.aux,
+    geo: d.geo ?? EMPTY_GEO,
+    geoLoading: false,
+    geoLoaded: d.geo !== null,
+    geoFejl: false,
+    biosStatus: 'komplet',
+    loadEpoch: foer.loadEpoch + 1,
+    genCoordsByPerson: d.genCoordsByPerson ?? {},
+    parentsUnknownByPerson: d.parentsUnknownByPerson ?? {},
+    livsdatoBy: d.livsdatoBy ?? {},
+    haendelserBy: d.haendelserBy ?? {},
+    storieBy: d.storieBy ?? {},
+    feedPins: d.feedPins ?? [],
+    rootId: d.rootId,
+    ...startTraeer(foer, medBio, d.rootId, lager, kanoniskMe),
+    relA: d.relAId,
+    relB: d.relBId,
+    canonicalIdById: d.canonicalIdById,
+    meId: kanoniskMe,
+    meRolle,
+    harGemtMe,
+    ditStartId: gyldigtIdIModel(foer.ditStartId, medBio),
+    ditTilId: gyldigtDitTil(foer, medBio),
+  };
+}
+
 export type State = TraeTilstand & {
   status: LoadStatus;
   source: DataSource;
@@ -208,6 +342,12 @@ export type State = TraeTilstand & {
   geoLoaded: boolean;
   geoFejl: boolean;
   biosStatus: BiosStatus;
+  // Lokal kopi (Task 6b): den friske hentning fejlede, mens kopien vises; kopiens skrivetidspunkt; Dit stamtræ venter på
+  // frisk hentning, fordi gemt fokus/»mig« ikke findes i kopien; fornyetEpoch tælles op af den stille overgang (Task 7a).
+  friskFejl: boolean;
+  kopiSkrevet: number | null;
+  ditVenter: boolean;
+  fornyetEpoch: number;
   // Tælles op ved HVER load() (live og seed), men ikke når biografierne stemples ind: forsiden starter sin strøm
   // forfra på en ny indlæsning (fx »Prøv igen« efter offline-seed), og genoptager blot, når biografierne kommer.
   loadEpoch: number;
@@ -267,6 +407,9 @@ export type State = TraeTilstand & {
 
   // actions
   load: () => Promise<void>;
+  // »Prøv igen«, mens den lokale kopi vises: starter kun en ny frisk hentning (kopien, træerne og loadEpoch røres ikke).
+  // No-op, når en frisk hentning for den aktuelle generation allerede kører, eller kopien ikke vises.
+  genhentFrisk: () => Promise<void>;
   loadGeo: () => Promise<void>;
   genhentGeo: () => Promise<void>;
   // Henter kun slægtens og linjernes våben igen (data/vaabenGenhent.ts), så ændringer i redaktionen ses uden genstart.
@@ -329,6 +472,14 @@ function noterUdgaaendeFokus(state: State, trae: TraeNoegle) {
   }
 }
 
+// PostgREST-fejl er rene objekter ({code, message}); String(e) ville give »[object Object]«.
+function fejlTekst(e: unknown): string {
+  return e instanceof Error ? e.message
+    : typeof e === 'object' && e !== null && typeof (e as { message?: unknown }).message === 'string'
+      ? `${(e as { code?: string }).code ?? ''} ${(e as { message: string }).message}`.trim()
+      : JSON.stringify(e) ?? String(e);
+}
+
 export const useStore = create<State>((set, get) => ({
   status: 'idle',
   source: null,
@@ -340,6 +491,10 @@ export const useStore = create<State>((set, get) => ({
   geoLoaded: false,
   geoFejl: false,
   biosStatus: 'idle',
+  friskFejl: false,
+  kopiSkrevet: null,
+  ditVenter: false,
+  fornyetEpoch: 0,
   loadEpoch: 0,
   genCoordsByPerson: {},
   parentsUnknownByPerson: {},
@@ -379,25 +534,105 @@ export const useStore = create<State>((set, get) => ({
   redaktionStatus: 'idle',
 
   load: async () => {
-    // Dobbeltkald under samme identitet (»Prøv igen«, opstart) deles; et identitetsskift sætter status 'idle' først.
-    if (get().status === 'loading') return;
+    // Dobbeltkald under samme identitet (»Prøv igen«, opstart) deles; et identitetsskift tæller loadGeneration op,
+    // så den gamle friske hentnings vagt ikke blokerer den nye. Status 'idle' (tom læsermodel) åbner altid for ny load.
+    if (friskGen !== null && friskGen === loadGeneration && get().status !== 'idle') return;
     const gen = ++loadGeneration; // bind svaret til DENNE indlæsning (se loadGeneration)
-    set({ status: 'loading', error: null, geoFejl: false });
-    const lagerP = laesFokusLager(); // læses parallelt med hentningen; generationen tjekkes igen efter await
+    // Skriveren kan stadig vente på bios fra en nylig indlæsning.
+    for (const bestiltGen of geoBestilteGen) {
+      if (bestiltGen < gen - 2) geoBestilteGen.delete(bestiltGen);
+    }
+    const meLaesning = meGeneration; // et »mig«-valg efter dette punkt (også i kopifasen) vinder over det gemte
+    friskGen = gen;
+    const skriverSeq = nySeq(); // løbenummer ved indlæsningens start (ældre resultater kan kun kassere)
+    let kopiP: Promise<LokalKopi | null>;
     try {
+      kopiP = Promise.resolve(laesKopi(Date.now())).catch(() => null);
+    } catch {
+      kopiP = Promise.resolve(null); // en synkron fejl må aldrig springe friskGen-oprydningen over
+    }
+    kopiLaesning = kopiP;
+    const identitet = get().modelIdentitet;
+    // Vises kopien allerede (»Prøv igen« efter en fejl), bliver den stående; kun en frisk hentning startes.
+    if (get().source === 'cache' && get().status === 'ready') set({ error: null, geoFejl: false });
+    else set({ status: 'loading', error: null, geoFejl: false });
+    const lagerP = laesFokusLager(); // læses parallelt med hentningen; generationen tjekkes igen efter await
+    // Frisk hentning: afventer → landet (kopien ignoreres) | fejlet (kopien vises med friskFejl).
+    let friskStatus = 'afventer' as 'afventer' | 'landet' | 'fejlet';
+    const friskStatusNu = () => friskStatus; // opslag via funktion: TS indsnævrer ellers friskStatus hen over awaits
+    // Viser kopien, hvis den hører til denne generation og intet bedre allerede vises. Delt af »kopien er klar først«
+    // og fejlvejen; den, der når sidst, ser source === 'cache' og nøjes med at sætte friskFejl.
+    const visKopi = async (kopi: LokalKopi | null) => {
+      if (!kopi || friskStatus === 'landet') return;
+      const [lager, gemtMe] = await Promise.all([lagerP, laesGemtMe()]);
+      if (gen !== loadGeneration || friskStatusNu() === 'landet') return;
+      const foer = get();
+      if (foer.source === 'live') return;
+      if (foer.source === 'cache') {
+        if (friskStatusNu() === 'fejlet' && !foer.friskFejl) set({ friskFejl: true });
+        return;
+      }
+      try {
+        const patch = kopiPatch(foer, kopi, lager, gemtMe ?? intetGemtMe, friskStatusNu() === 'fejlet');
+        stashedLoadGeo = null;
+        geoGeneration++;
+        set(patch);
+        logVisningskanter(get().model as Model);
+      } catch (e) {
+        // En kopi, der ikke kan bygges til en model, er defekt: slet den, og lad fejlvejen falde til eksemplet.
+        if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('lokal kopi: visning fejlede', e instanceof Error ? e.name : 'UkendtFejl');
+        void sletKopi().catch(() => undefined);
+      }
+    };
+    void kopiP.then(visKopi).catch((e) => {
+      if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[useStore] kopien kunne ikke vises:', e instanceof Error ? e.name : 'UkendtFejl');
+    });
+    try {
+      // Klientvalg uden at vente på nettet: kendt identitet → delt klient; null → sessionsløs; ukendt (app-start) →
+      // delt klient kun hvis der ligger en gemt session.
+      let klient: Klient | undefined;
+      if (supabase) {
+        const delt = identitet === undefined ? await harGemtSession() : identitet !== null;
+        if (!delt) { klient = sessionsloesKlient() ?? undefined; } else klient = supabase;
+      }
+      if (gen !== loadGeneration) return;
       // Ét genforsøg efter en kort pause, før appen falder tilbage til offline-seed: en kold free-tier-base eller et
       // enkelt 57014 skal ikke efterlade læseren på 5 eksempelpersoner, til appen genstartes.
-      const res = await loadFromSupabase().catch(async (e) => {
+      const res = await loadFromSupabase({ klient }).catch(async (e) => {
         if (gen !== loadGeneration) throw e; // forældet — intet genforsøg
         console.warn('[useStore] indlæsning fejlede — prøver igen:', e);
-        await new Promise((r) => setTimeout(r, LOAD_RETRY_MS));
+        await new Promise((r) => setTimeout(r, loadTiming.retryMs));
         if (gen !== loadGeneration) throw e;
-        return loadFromSupabase();
+        return loadFromSupabase({ klient });
       });
+      // Resultatet er data fra databasen, også når generationen er forældet: skriveren afgør kopiens skæbne
+      // (kun sessionsløse resultater kan skrive; skriveren læser aldrig butikkens tilstand). Fejl sluges dér.
+      const redaktoerBios = res.sessionsloes ? null : res.loadBios();
+      // Del det afgjorte svar med skriveren, også ved afvisning: loaderens memo nulstilles ved fejl.
+      // En ny bio-hentning her ville kunne overlappe det sessionsløse forsøg.
+      const skriverSvar = redaktoerBios ? { ...res, loadBios: () => redaktoerBios } : res;
+      void haandterFriskResultat(skriverSvar, Date.now, { seq: skriverSeq, medGeo: () => geoBestilteGen.has(gen) }).catch(() => undefined);
+      if (redaktoerBios) {
+        const startKopi = () => lavRedaktoerKopi(Date.now);
+        void redaktoerBios.then(startKopi, startKopi).catch(() => undefined);
+      }
       if (gen !== loadGeneration) return; // logout/brugerskift imens: svaret tilhører den gamle identitet → kassér
-      const meLaesning = meGeneration;
+      friskStatus = 'landet'; // fra nu ignoreres kopien
       const [lager, gemtMe] = await Promise.all([lagerP, laesGemtMe()]);
       if (gen !== loadGeneration) return;
+      // En sessionsløs model må ikke lande, hvis en rigtig identitet (hydrateAuths genvej) kom imens: redaktøren skal
+      // have sin egen model. Kassér og start forfra (load() læser den nu kendte identitet).
+      const identitetNu = get().modelIdentitet; // aflæst synkront med set() nedenfor
+      if (res.sessionsloes && typeof identitetNu === 'string') {
+        loadGeneration++;
+        geoGeneration++;
+        stashedLoadGeo = null;
+        friskGen = null;
+        // Kopien er gæstedata og kan blive stående, mens den nye indlæsning (på den delte klient) henter.
+        if (get().source !== 'cache') set(tomLaesermodel());
+        void get().load();
+        return;
+      }
       // 6e-lagene (linjer pr. kanonisk linje, bogens kilder, udgaver) stemples på modellen som i web's loadModel —
       // og (batch 6) samme_som-afbildningen og bogens »forældre ukendt«, som familieblokkens rækker (byggFokusRaekker)
       // læser fra modellen ligesom på web.
@@ -410,26 +645,40 @@ export const useStore = create<State>((set, get) => ({
         if (model.byId[canon]) model.byId[canon].mergedFrom = prov;
       }
       const foer = get();
+      const fraKopi = foer.source === 'cache';
       // Et live-valg under læsningen gælder med det samme. Eksempeltræets valg gælder kun i seed-modellen.
-      const { meId, meRolle, harGemtMe } = foer.source === 'live' && (meLaesning !== meGeneration || !gemtMe)
-        ? foer : gemtMe ?? intetGemtMe;
+      const migValgtUnderLaesning = meLaesning !== meGeneration;
+      // Et »mig« valgt i kopifasen er ikke gemt (setMe gater på 'live'): valget (sporet uafhængigt af load(), så det
+      // overlever »Prøv igen«) vinder og gemmes ved overgangen.
+      const kopiValg = fraKopi ? migValgIKopi : null;
+      const { meId, meRolle, harGemtMe } = kopiValg
+        ? { meId: kopiValg.id, meRolle: kopiValg.rolle, harGemtMe: !!kopiValg.id }
+        : harRigtigeData(foer) && (migValgtUnderLaesning || !gemtMe) ? foer : gemtMe ?? intetGemtMe;
+      const geoBestilt = fraKopi && geoOenskeIKopi;
+      migValgIKopi = null;
+      geoOenskeIKopi = false;
       const kanoniskMe = meId ? (res.canonicalIdById[meId] ?? meId) : null;
       // Lazy geo-kæde: res.geo er EMPTY_GEO her (loadFromSupabase henter ikke place+fact ved
       // cold-start) — closuren stashes til et senere loadGeo()-kald ved første kort-brug.
       stashedLoadGeo = res.loadGeo;
+      // Kopiens geo hører til kopien: bump'es HER (før bioGen fanges nedenfor), så de friske biografier ikke tabes.
       geoGeneration++;
       vaabenHentetVed = Date.now(); // våbenlaget er netop hentet med modellen
-      set({
-        status: 'ready',
-        source: 'live',
-        model,
+      // Felter, der altid kommer fra det friske svar. Delt af overgangen og den almindelige live-gren, så et nyt
+      // res.*-felt ikke kan glemmes ved overgangen (og efterlade kopiens data hængende).
+      const friskeFelter = {
+        status: 'ready' as const,
+        source: 'live' as const,
+        ...(res.sessionsloes && identitetNu === undefined ? { modelIdentitet: null } : {}),
+        error: null,
+        friskFejl: false,
+        kopiSkrevet: null,
+        ditVenter: false,
         aux: res.aux,
         geo: res.geo,
         geoLoading: false,
         geoLoaded: false,
         geoFejl: false,
-        biosStatus: 'loading',
-        loadEpoch: get().loadEpoch + 1,
         genCoordsByPerson: res.genCoordsByPerson ?? {},
         parentsUnknownByPerson: res.parentsUnknownByPerson ?? {},
         livsdatoBy: res.livsdatoBy ?? {},
@@ -437,7 +686,6 @@ export const useStore = create<State>((set, get) => ({
         storieBy: res.storieBy ?? {},
         feedPins: res.feedPins ?? [],
         rootId: res.rootId,
-        ...startTraeer(foer, model, res.rootId, lager, kanoniskMe),
         relA: res.relAId,
         relB: res.relBId,
         canonicalIdById: res.canonicalIdById,
@@ -446,6 +694,35 @@ export const useStore = create<State>((set, get) => ({
         harGemtMe,
         ditStartId: gyldigtIdIModel(foer.ditStartId, model),
         ditTilId: gyldigtDitTil(foer, model),
+      };
+      // Stille overgang (Task 7a/7b): vises den lokale kopi, erstattes modellen uden loadEpoch-skift (forside og træer ville
+      // nulstilles); fornyetEpoch tæller i stedet. Kopiens biografier stemples på de personer, der findes i den friske model.
+      const kopiBios: Record<string, string> = {};
+      if (fraKopi) for (const p of foer.model?.persons ?? []) if (p.bio) kopiBios[p.id] = p.bio;
+      if (fraKopi) {
+        set({
+          ...friskeFelter,
+          model: withBios(model, kopiBios),
+          biosStatus: 'komplet',
+          fornyetEpoch: foer.fornyetEpoch + 1,
+          // »Mig« valgt i kopifasen går forud for gemt fokus som Dits start.
+          ...overgangsTraeer(foer, model, res.rootId, kopiValg ? { ...lager, fokus: null } : lager, kanoniskMe, res.canonicalIdById),
+        });
+        if (kopiValg) {
+          const gem = meId
+            ? AsyncStorage.multiSet([[ME_KEY, meId], [ME_ROLLE_KEY, meRolle]])
+            : AsyncStorage.multiRemove([ME_KEY, ME_ROLLE_KEY]);
+          Promise.resolve(gem).catch(() => undefined);
+        }
+        // Har en geo-flade bedt om geo i kopifasen, hentes det friske nu (closuren er memoiseret). Ellers forbliver geo
+        // lazy; åbne flader genudløser via fornyetEpoch.
+        if (geoBestilt) void get().loadGeo();
+      } else set({
+        ...friskeFelter,
+        model,
+        biosStatus: 'loading',
+        loadEpoch: get().loadEpoch + 1,
+        ...startTraeer(foer, model, res.rootId, lager, kanoniskMe),
       });
       logVisningskanter(model);
       // Biografierne i baggrunden: appen (træ, søgning, personsider) er brugbar med det samme; feedet venter
@@ -454,27 +731,60 @@ export const useStore = create<State>((set, get) => ({
       const bioGen = geoGeneration;
       // Tidsgrænse: supabase-js har ingen timeout, og et hængende kald ville holde biosStatus på 'loading' for
       // evigt (forsiden venter på den). Efter fristen markeres fejl; lander biografierne senere, stemples de alligevel.
+      // Efter en overgang fra kopien står kopiens biografier allerede stemplet ('komplet'): fristen og fejlvejen sætter ikke 'fejl'.
       setTimeout(() => {
         if (bioGen === geoGeneration && get().biosStatus === 'loading') {
           console.warn('[useStore] bio-hentningen overskred fristen — feedet vises uden biografier');
           set({ biosStatus: 'fejl' });
         }
       }, BIOS_FRIST_MS);
-      void res.loadBios().then(
-        ({ bioBy, komplet }) => {
+      void (redaktoerBios ?? res.loadBios()).then(
+        (bios) => {
           if (bioGen !== geoGeneration) return;
           const cur = get().model;
           if (!cur) return;
-          set({ model: withBios(cur, bioBy), biosStatus: komplet ? 'komplet' : 'delvis' });
+          const { bioBy, komplet } = bios;
+          if (fraKopi && komplet) {
+            // Komplet: alle uden frisk bio ryddes (en bio trukket tilbage siden kopien forsvinder).
+            set({ model: withAlleBios(cur, bioBy), biosStatus: 'komplet', fornyetEpoch: get().fornyetEpoch + 1 });
+          } else if (fraKopi) {
+            const ryddes = hentetUdenBio(bios, res.canonicalIdById);
+            const ryddet = cur.persons.some((p) => p.bio && ryddes.has(p.id));
+            set({
+              model: withBios(cur, bioBy, ryddes),
+              biosStatus: 'delvis',
+              ...(ryddet ? { fornyetEpoch: get().fornyetEpoch + 1 } : {}),
+            });
+          } else {
+            set({ model: withBios(cur, bioBy), biosStatus: komplet ? 'komplet' : 'delvis' });
+          }
         },
         (e) => {
           if (bioGen !== geoGeneration) return;
           console.warn('[useStore] bio-hentning fejlede — feedet vises uden biografier:', e);
-          set({ biosStatus: 'fejl' });
+          if (!fraKopi) set({ biosStatus: 'fejl' });
         },
       );
     } catch (e) {
       if (gen !== loadGeneration) return; // en forældet fejl må ikke lægge seed oven på en nyere indlæsning
+      friskStatus = 'fejlet';
+      // Frisk → kopi → eksempeldata: vent på kopilæsningen, så en hurtig offline-fejl ikke vinder over en langsom kopi.
+      let ventTimer: ReturnType<typeof setTimeout> | undefined;
+      const kopi = await Promise.race([
+        kopiP,
+        new Promise<null>((r) => { ventTimer = setTimeout(() => r(null), loadTiming.kopiVentMs); }),
+      ]);
+      clearTimeout(ventTimer);
+      if (gen !== loadGeneration) return;
+      if (kopi || get().source === 'cache') {
+        await visKopi(kopi);
+        if (gen !== loadGeneration) return;
+        if (get().source === 'cache') {
+          if (!get().friskFejl) set({ friskFejl: true });
+          set({ error: fejlTekst(e) });
+          return;
+        }
+      }
       // Offline-fallback: indlejret Reventlow-seed, så appen ikke står blank.
       const [lager, gemtMe] = await Promise.all([lagerP, laesGemtMe()]);
       if (gen !== loadGeneration) return;
@@ -482,16 +792,17 @@ export const useStore = create<State>((set, get) => ({
       // SEED.geo er allerede fuldt bygget (intet loadGeo() at kalde) — geoLoaded:true gør
       // loadGeo()-actionen til en no-op i offline-tilstand.
       stashedLoadGeo = null;
+      migValgIKopi = null; // seed-tilstanden gemmer ikke; et kopi-valg hører ikke til en senere kopi
+      geoOenskeIKopi = false;
       geoGeneration++;
       const foer = get();
       set({
         status: 'ready',
         source: 'seed',
-        // PostgREST-fejl er rene objekter ({code, message}); String(e) ville give »[object Object]«.
-        error: e instanceof Error ? e.message
-          : typeof e === 'object' && e !== null && typeof (e as { message?: unknown }).message === 'string'
-            ? `${(e as { code?: string }).code ?? ''} ${(e as { message: string }).message}`.trim()
-            : JSON.stringify(e) ?? String(e),
+        error: fejlTekst(e),
+        friskFejl: false,
+        kopiSkrevet: null,
+        ditVenter: false,
         model,
         aux: SEED.aux,
         geo: SEED.geo,
@@ -515,7 +826,17 @@ export const useStore = create<State>((set, get) => ({
         ditTilId: gyldigtDitTil(foer, model),
       });
       logVisningskanter(model);
+    } finally {
+      if (friskGen === gen) friskGen = null;
     }
+  },
+
+  genhentFrisk: async () => {
+    if (friskGen !== null && friskGen === loadGeneration) return;
+    const s = get();
+    if (s.source !== 'cache' || s.status !== 'ready') return;
+    // load() lader en vist kopi stå (status forbliver ready, visKopi nøjes med friskFejl) og bumper ikke loadEpoch.
+    await get().load();
   },
 
   genhentVaaben: async (opt) => {
@@ -540,6 +861,8 @@ export const useStore = create<State>((set, get) => ({
   // geoLoaded (ikke på geo.points.length — et reelt tomt resultat må ikke udløse genforsøg).
   // En fejl afslutter forsøget; genhentGeo åbner guarden for et nyt forsøg.
   loadGeo: async () => {
+    if (get().source === 'cache') geoOenskeIKopi = true;
+    geoBestilteGen.add(loadGeneration);
     if (get().geoLoaded || get().geoLoading) return;
     const fn = stashedLoadGeo;
     const gen = geoGeneration; // bind til DENNE models generation (se geoGeneration-kommentar)
@@ -594,6 +917,7 @@ export const useStore = create<State>((set, get) => ({
       ditSammenlignAaben: false, ditSammenlignPause: null, ditVistUdefra: false,
     });
     if (id) get().setFocus(get().canonicalId(id), 'dit', { nulstilValg: true });
+    if (source === 'cache') migValgIKopi = { id: id ?? null, rolle }; // gemmes ved overgangen
     if (source !== 'live') return;
     try {
       if (id) await AsyncStorage.multiSet([[ME_KEY, id], [ME_ROLLE_KEY, rolle]]);
@@ -961,7 +1285,8 @@ export const selectDitFokus = (s: State): string | null =>
 // Gem valg i Dit stamtræ, også fra Min side mens slægtens træ er aktivt.
 // Et pladsskift ændrer ikke det valgte fokus, og en ny indlæsning gemmes ikke (#532).
 useStore.subscribe((st, prev) => {
-  if (st.loadEpoch !== prev.loadEpoch || st.source !== 'live') return;
+  // Aldrig under kopifasen eller ved overgangen fra den: et fallbackfokus (stamfader, fordi det gemte forsvandt) gemmes ikke.
+  if (st.loadEpoch !== prev.loadEpoch || st.source !== 'live' || prev.source === 'cache') return;
   const fokus = selectDitFokus(st);
   if (fokus && fokus !== selectDitFokus(prev)) {
     AsyncStorage.setItem(FOKUS_KEY, fokus).catch(() => undefined);

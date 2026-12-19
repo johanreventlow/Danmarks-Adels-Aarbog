@@ -14,7 +14,8 @@ const mock: {
   fejlGeoDato: boolean;
   fejlEjerskab: boolean;
   inKald: { tabel: string; kol: string; antal: number }[];
-} = { rows: {}, fejlRelationPerson: false, fejlSkema: false, fejlGodsRel: false, koord: [], fejlPostMark: false, postKald: [], laesninger: [], fejlGeoDato: false, fejlEjerskab: false, inKald: [] };
+  fejlTabeller: Set<string>;
+} = { fejlTabeller: new Set<string>(), rows: {}, fejlRelationPerson: false, fejlSkema: false, fejlGodsRel: false, koord: [], fejlPostMark: false, postKald: [], laesninger: [], fejlGeoDato: false, fejlEjerskab: false, inKald: [] };
 
 jest.mock('../../lib/supabase', () => {
   const lav = (tabel: string) => {
@@ -27,6 +28,7 @@ jest.mock('../../lib/supabase', () => {
     q.in = (k: string, v: unknown[]) => { if (tabel === 'relation' && k === 'rolle' && v.includes('fejlpost_af')) ark.filtre.__roller = v; ark.ids = v; mock.inKald.push({ tabel, kol: k, antal: v.length }); return q; };
     q.range = async (from: number) => {
       mock.laesninger.push(ark);
+      if (mock.fejlTabeller.has(tabel)) return { data: null, error: { code: '57014' } };
       if (tabel === 'conclusion' && ark.filtre.__sel === 'target_id,valgt_assertion_id,status') {
         if (mock.fejlGeoDato) return { data: null, error: { code: '57014' } };
         return { data: [{ target_id: 14, valgt_assertion_id: 114, status: 'afklaret' }], error: null };
@@ -58,18 +60,23 @@ jest.mock('../../lib/supabase', () => {
     q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(res);
     return q;
   };
+  const delt = { from: lav, rpc: async (fn: string) => ({ data: fn === 'public_person_source_coordinates_samlet' ? mock.koord : [], error: null }), auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } };
+  // Den sessionsløse klient er et andet objekt end den delte, men svarer på samme måde.
+  const gaest = { ...delt };
   return {
     supabaseEnabled: true,
-    supabase: { from: lav, rpc: async (fn: string) => ({ data: fn === 'public_person_source_coordinates_samlet' ? mock.koord : [], error: null }), auth: { getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } },
+    supabase: delt,
+    sessionsloesKlient: () => gaest,
   };
 });
 
 import { fetchNavnProveniens, loadFromSupabase, PROVENIENS_IN_CHUNK } from '../load';
-import { supabase } from '../../lib/supabase';
+import { supabase, sessionsloesKlient } from '../../lib/supabase';
 
 beforeEach(() => {
   mock.inKald = [];
   mock.laesninger = [];
+  mock.fejlTabeller = new Set();
   mock.fejlGeoDato = false;
   mock.fejlEjerskab = false;
   mock.fejlRelationPerson = false;
@@ -210,7 +217,8 @@ test('loadGeo læser datoer for synlige personer og familier og henter ejerperio
   expect(geo.byPerson['2']).toBeUndefined();
 
   mock.fejlGeoDato = true;
-  const fallback = await loadGeo();
+  // loadGeo er memoiseret pr. indlæsning, så hvert forsøg her bruger en frisk indlæsning.
+  const fallback = await (await loadFromSupabase()).loadGeo();
   expect(fallback.points.find((p) => p.kind === 'vielse')?.aar).toEqual([]);
   expect(fallback.points.find((p) => p.kind === 'fødsel')?.aar[0]?.fra).toBe(1700);
   expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('Begivenhedsdatoer'), expect.anything());
@@ -218,7 +226,130 @@ test('loadGeo læser datoer for synlige personer og familier og henter ejerperio
   // Fejler ejerperioderne, mister godset kun sine årstal; kortet bygges stadig.
   mock.fejlGeoDato = false;
   mock.fejlEjerskab = true;
-  const udenEjerskaber = await loadGeo();
+  const udenEjerskaber = await (await loadFromSupabase()).loadGeo();
   expect(udenEjerskaber.byEstate['31']).toMatchObject({ aar: [] });
   expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('Ejerskaber'), expect.anything());
+});
+
+// ---------- lokal kopi, opgave 1: klientvalg, mærker, degradering, delte løfter ----------
+
+type DeltKlient = { from: (t: string) => unknown; rpc: (fn: string, a?: unknown) => Promise<unknown> };
+const delt = () => supabase as unknown as DeltKlient;
+const enPerson = () => [{ id: 1, visning_navn: 'Rod', visning_foedt: '1600', visning_doed: null, privat: false }];
+
+test('klient-parameteren bruges til alle kald; den delte klient kaldes ikke', async () => {
+  mock.rows.person = enPerson();
+  const { from, rpc } = delt();
+  const eget = { ...delt(), from: jest.fn(from), rpc: jest.fn(rpc) };
+  const deltFrom = jest.spyOn(delt(), 'from');
+  const deltRpc = jest.spyOn(delt(), 'rpc');
+  const r = await loadFromSupabase({ klient: eget as never });
+  expect(r.db.persons.length).toBe(1);
+  expect(eget.from).toHaveBeenCalled();
+  expect(eget.rpc).toHaveBeenCalled();
+  expect(deltFrom).not.toHaveBeenCalled();
+  expect(deltRpc).not.toHaveBeenCalled();
+});
+
+test('sessionsloes er sand kun med den sessionsløse klient', async () => {
+  mock.rows.person = enPerson();
+  expect((await loadFromSupabase()).sessionsloes).toBe(false);
+  expect((await loadFromSupabase({ klient: sessionsloesKlient() as never })).sessionsloes).toBe(true);
+  expect((await loadFromSupabase({ klient: { ...delt() } as never })).sessionsloes).toBe(false);
+});
+
+test('raaPersonFlag bevarer null', async () => {
+  mock.rows.person = [
+    { id: 1, visning_navn: 'A', visning_foedt: '1600', privat: null, levende: null },
+    { id: 2, visning_navn: 'B', visning_foedt: '1601', privat: false, levende: true },
+    { id: 3, visning_navn: 'C', visning_foedt: '1602', privat: true, levende: false },
+  ];
+  const r = await loadFromSupabase({ includePrivat: true });
+  expect(r.raaPersonFlag).toEqual([
+    { id: '1', levende: null, privat: null },
+    { id: '2', levende: true, privat: false },
+    { id: '3', levende: false, privat: true },
+  ]);
+});
+
+const medHaendelserOk = () => ({
+  ...delt(),
+  rpc: async (fn: string, a?: unknown) => (fn === 'public_haendelse_feed'
+    ? { data: { rows: [], narrativer: [], sources: [], naeste: null }, error: null } : delt().rpc(fn, a)),
+});
+
+test('en fejlet hændelseshentning giver degraderet.haendelser true og tom samling', async () => {
+  mock.rows.person = enPerson();
+  const eget = { ...delt(), rpc: async (fn: string, a?: unknown) => (fn === 'public_haendelse_feed'
+    ? { data: null, error: { code: '57014' } } : delt().rpc(fn, a)) };
+  const r = await loadFromSupabase({ klient: eget as never });
+  expect(r.degraderet).toEqual({ haendelser: true, historier: false, livsdatoer: false, pins: false });
+  expect(r.haendelserBy).toEqual({});
+});
+
+test('uden fejl er alle degraderet-flag falske', async () => {
+  mock.rows.person = enPerson();
+  const r = await loadFromSupabase({ klient: medHaendelserOk() as never });
+  expect(r.degraderet).toEqual({ haendelser: false, historier: false, livsdatoer: false, pins: false });
+});
+
+test.each([
+  ['story', 'historier'],
+  ['feed_pin', 'pins'],
+  ['fact', 'livsdatoer'],
+] as const)('en fejlet %s-hentning sætter degraderet.%s og kun det flag', async (tabel, flag) => {
+  mock.rows.person = enPerson();
+  mock.fejlTabeller.add(tabel);
+  const r = await loadFromSupabase({ klient: medHaendelserOk() as never });
+  expect(r.degraderet).toEqual({ haendelser: false, historier: false, livsdatoer: false, pins: false, [flag]: true });
+});
+
+const bioKlient = (kald: string[], opts: { fejl: () => boolean }) => ({
+  ...delt(),
+  rpc: async (fn: string, a?: unknown) => {
+    kald.push(fn);
+    if (fn === 'narrative_record_contract_version') return opts.fejl() ? { data: null, error: { code: '57014' } } : { data: 2, error: null };
+    if (fn === 'public_person_bio_source_versions_v2') return { data: [], error: null };
+    return delt().rpc(fn, a);
+  },
+});
+
+test('loadBios kaldt to gange → ét RPC-forløb', async () => {
+  mock.rows.person = enPerson();
+  const kald: string[] = [];
+  const r = await loadFromSupabase({ klient: bioKlient(kald, { fejl: () => false }) as never });
+  const a = r.loadBios();
+  expect(r.loadBios()).toBe(a);
+  await a;
+  expect(r.loadBios()).toBe(a);
+  expect(kald.filter((f) => f === 'narrative_record_contract_version')).toHaveLength(1);
+  expect(kald.filter((f) => f === 'public_person_bio_source_versions_v2')).toHaveLength(1);
+});
+
+test('loadBios nulstiller memoiseringen ved afvisning, så et nyt forsøg kan lykkes', async () => {
+  mock.rows.person = enPerson();
+  let fejl = true;
+  const r = await loadFromSupabase({ klient: bioKlient([], { fejl: () => fejl }) as never });
+  const foerste = r.loadBios();
+  await expect(foerste).rejects.toBeTruthy();
+  fejl = false;
+  const andet = r.loadBios();
+  expect(andet).not.toBe(foerste);
+  await expect(andet).resolves.toEqual({ bioBy: {}, komplet: true, hentede: ['1'] });
+  expect(r.loadBios()).toBe(andet);
+});
+
+test('loadGeo deler ét løfte og nulstilles ved afvisning', async () => {
+  mock.rows.person = enPerson();
+  mock.rows.place = [{ id: 100, navn: 'Testrup', lat: 55, lon: 10, type: 'bygning' }];
+  const r = await loadFromSupabase();
+  mock.fejlTabeller.add('place');
+  const foerste = r.loadGeo();
+  expect(r.loadGeo()).toBe(foerste);
+  await expect(foerste).rejects.toBeTruthy();
+  mock.fejlTabeller.delete('place');
+  const andet = r.loadGeo();
+  expect(andet).not.toBe(foerste);
+  await expect(andet).resolves.toBeTruthy();
+  expect(r.loadGeo()).toBe(andet);
 });
