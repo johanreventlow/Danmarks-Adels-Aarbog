@@ -13,9 +13,14 @@ const mockLoad = jest.fn();
 jest.mock('../../data/load', () => ({ loadFromSupabase: (...a: unknown[]) => mockLoad(...a) }));
 const mockLaesKopi = jest.fn();
 const mockSletKopi = jest.fn();
+const mockSkrivKopi = jest.fn();
+const mockLaesForsoeg = jest.fn();
 jest.mock('../../data/lokalKopi/lager', () => ({
   laesKopi: (...a: unknown[]) => mockLaesKopi(...a),
   sletKopi: (...a: unknown[]) => mockSletKopi(...a),
+  skrivKopi: (...a: unknown[]) => mockSkrivKopi(...a),
+  laesRedaktoerForsoeg: (...a: unknown[]) => mockLaesForsoeg(...a),
+  noterRedaktoerForsoeg: jest.fn().mockResolvedValue(undefined),
 }));
 const mockFetchProfile = jest.fn();
 jest.mock('../../lib/auth', () => ({
@@ -66,6 +71,8 @@ beforeEach(async () => {
   mockLoad.mockReset(); mockLaesKopi.mockReset(); mockGetSession.mockReset(); mockFetchProfile.mockReset();
   mockLaesKopi.mockResolvedValue(null);
   mockSletKopi.mockReset(); mockSletKopi.mockResolvedValue(undefined);
+  mockSkrivKopi.mockReset(); mockSkrivKopi.mockResolvedValue(undefined);
+  mockLaesForsoeg.mockReset(); mockLaesForsoeg.mockResolvedValue(Date.now()); // redaktørforsøg: nylig → ingen ekstra hentning
   loadTiming.retryMs = 0; loadTiming.kopiVentMs = 2000;
   mockGetSession.mockReturnValue(new Promise(() => undefined)); // hænger: load må aldrig vente på den
   await AsyncStorage.clear();
@@ -815,6 +822,90 @@ describe('fokus, »mig« og kort ved overgangen (Task 7b)', () => {
     expect(st().feedPins).toEqual([{ f: 1 }, { f: 2 }]);
     expect(st().genCoordsByPerson).toEqual({ '2': { f: 1 } });
     expect(st().livsdatoBy).toEqual({ '2': { f: 1 } });
+  });
+});
+
+describe('skriv og kassér kopien (Task 8)', () => {
+  const flag = (id: string) => ({ id, levende: false, privat: false });
+  const gaest = (over: Record<string, unknown> = {}) => ({
+    ...svar(), sessionsloes: true, raaPersonFlag: [flag('1')],
+    degraderet: { haendelser: false, historier: false, livsdatoer: false, pins: false },
+    udgaveLag: { lineage: { byPerson: {}, list: [], navn: {} }, sourcesBy: {}, linjeRaekkerBy: {}, udgaver: [], udgaveForPersonRaekke: {}, bogNrBy: {} },
+    aux: { sourcesBy: {}, estatesBy: {}, officesBy: {}, mediaBy: {}, mediaById: {}, mediaByObjekt: {}, ownersByEstate: {}, estateList: [], estateById: {}, godsListe: [] },
+    ...over,
+  });
+
+  test('delt klient kan aldrig skrive', async () => {
+    mockLoad.mockResolvedValueOnce({ ...gaest(), sessionsloes: false });
+    await st().load();
+    await flush(); await flush();
+    expect(mockSkrivKopi).not.toHaveBeenCalled();
+  });
+
+  test('sessionsløs indlæsning skrives', async () => {
+    mockLoad.mockResolvedValueOnce(gaest());
+    useStore.setState({ modelIdentitet: null });
+    await st().load();
+    await flush(); await flush();
+    expect(mockSkrivKopi).toHaveBeenCalledTimes(1);
+  });
+
+  test('skriveren kaldes, selv om generationen er skiftet', async () => {
+    const gammel = deferred<unknown>();
+    mockLoad.mockReturnValueOnce(gammel.promise).mockReturnValue(deferred<unknown>().promise);
+    useStore.setState({ modelIdentitet: null });
+    void st().load();
+    st().haandterAuthEvent('SIGNED_OUT', null); // identitetsskift → ny generation
+    useStore.setState({ modelIdentitet: 'u1:redaktion' });
+    gammel.resolve(gaest());
+    await flush(); await flush();
+    expect(st().model).toBeNull(); // resultatet blev kasseret i butikken ...
+    expect(mockSkrivKopi).toHaveBeenCalledTimes(1); // ... men skriveren fik det alligevel
+  });
+
+  test('geo i kopien kun hvis en kortflade har bedt om det', async () => {
+    const loadGeo = jest.fn().mockResolvedValue({ points: [], byPerson: {}, byEstate: {} });
+    mockLoad.mockResolvedValueOnce(gaest({ loadGeo }));
+    useStore.setState({ modelIdentitet: null });
+    await st().load();
+    await flush(); await flush();
+    expect(mockSkrivKopi).toHaveBeenCalledTimes(1);
+    expect(loadGeo).not.toHaveBeenCalled();
+    expect(mockSkrivKopi.mock.calls[0][0].data.geo).toBeNull();
+  });
+
+  test('logget ind (ikke sessionsløs): redaktørkopi forsøges via den sessionsløse klient', async () => {
+    mockLaesForsoeg.mockResolvedValue(null);
+    mockLoad.mockResolvedValueOnce({ ...gaest(), sessionsloes: false }).mockResolvedValueOnce(gaest());
+    useStore.setState({ modelIdentitet: 'u1:redaktion' });
+    await st().load();
+    await flush(); await flush(); await flush();
+    expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockGaest });
+    expect(mockSkrivKopi).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('overgangen bevarer læserens historik (R12)', () => {
+  test('senestSet og visning overlever et kanoniseret træ', async () => {
+    const person = (id: string) => ({ id, name: 'P' + id, born: null, died: null, years: '', title: '', bio: '', privat: false });
+    const frisk = deferred<unknown>();
+    mockLoad.mockReturnValue(frisk.promise);
+    mockLaesKopi.mockResolvedValue(kopi());
+    useStore.setState({ modelIdentitet: null });
+    void st().load();
+    await flush(); await flush();
+    expect(st().source).toBe('cache');
+    st().setFocus('2');
+    useStore.setState({ senestSet: ['2', '1'], visning: 'slaegtled' } as never);
+    frisk.resolve({
+      ...svar(),
+      db: { persons: [person('1'), person('3')], unions: [], parentChild: [] },
+      canonicalIdById: { '2': '3' },
+    });
+    await flush(); await flush();
+    expect(st().focusId).toBe('3');
+    expect(st().traeer.dit.senestSet).toEqual(['2', '1']);
+    expect(st().traeer.dit.visning).toBe('slaegtled');
   });
 });
 

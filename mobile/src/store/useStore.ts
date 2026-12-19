@@ -14,6 +14,7 @@ import { fetchProfile, signIn, signOut, type Rolle } from '../lib/auth';
 import { supabase, sessionsloesKlient } from '../lib/supabase';
 import { laesKopi, sletKopi } from '../data/lokalKopi/lager';
 import type { LokalKopi } from '../data/lokalKopi/format';
+import { haandterFriskResultat, lavRedaktoerKopi, nySeq } from '../data/lokalKopi/skriver';
 import { buildSnapPath, type ForaeldreValg } from '../data/selectors';
 import { anvendHandling, type Handling, type NavTilstand } from '../data/navigation';
 import { taelVisningskanter } from '../data/foraeldreSider';
@@ -31,6 +32,8 @@ let migValgIKopi: { id: string | null; rolle: 'mig' | 'forfar' } | null = null;
 // En geo-flade har bedt om geo i kopifasen (loadGeo() med source 'cache'): først da hentes det friske geo straks
 // ved overgangen — ellers forbliver geo lazy (review 27 P3).
 let geoOenskeIKopi = false;
+// Generationen, hvis session har bedt om geo (loadGeo): først da tager skriveren geo med i kopien.
+let geoBestiltGen = -1;
 const intetGemtMe = { meId: null, meRolle: 'mig' as const, harGemtMe: false };
 
 async function laesGemtMe(): Promise<Pick<State, 'meId' | 'meRolle' | 'harGemtMe'> | null> {
@@ -251,7 +254,10 @@ function overgangsTraeer(foer: State, model: Model, rootId: string, lager: Fokus
   // Et fokus, der er slået sammen i den friske model, følges til den kanoniske person (stien genopbygges).
   const kanoniser = (t: TraeTilstand): TraeTilstand => {
     const andet = [t.focusId, t.anchorId, ...t.snapPath, ...t.up, ...t.down].some((id) => !!id && kan(id) !== id);
-    return andet && t.focusId ? { ...t, ...traeMedStart(model, kan(t.focusId), rootId) } : t;
+    if (!andet || !t.focusId) return t;
+    // Kun fokus, anker og spor erstattes; visning, »senest set«, linje og forældrevalg er læserens egne.
+    const { focusId, anchorId, up, down, snapPath, snapDepth } = traeMedStart(model, kan(t.focusId), rootId);
+    return { ...t, focusId, anchorId, up, down, snapPath, snapDepth };
   };
   const dit = slot('dit');
   const slaegt = slot('slaegt');
@@ -528,6 +534,7 @@ export const useStore = create<State>((set, get) => ({
     const gen = ++loadGeneration; // bind svaret til DENNE indlæsning (se loadGeneration)
     const meLaesning = meGeneration; // et »mig«-valg efter dette punkt (også i kopifasen) vinder over det gemte
     friskGen = gen;
+    const skriverSeq = nySeq(); // løbenummer ved indlæsningens start (skriveren dropper ældre resultater)
     let kopiP: Promise<LokalKopi | null>;
     try {
       kopiP = Promise.resolve(laesKopi(Date.now())).catch(() => null);
@@ -588,6 +595,10 @@ export const useStore = create<State>((set, get) => ({
         if (gen !== loadGeneration) throw e;
         return loadFromSupabase({ klient });
       });
+      // Resultatet er data fra databasen, også når generationen er forældet: skriveren afgør kopiens skæbne
+      // (kun sessionsløse resultater kan skrive; skriveren læser aldrig butikkens tilstand). Fejl sluges dér.
+      void haandterFriskResultat(res, Date.now, { seq: skriverSeq, medGeo: () => geoBestiltGen === gen }).catch(() => undefined);
+      if (!res.sessionsloes) void lavRedaktoerKopi(Date.now).catch(() => undefined);
       if (gen !== loadGeneration) return; // logout/brugerskift imens: svaret tilhører den gamle identitet → kassér
       friskStatus = 'landet'; // fra nu ignoreres kopien
       const [lager, gemtMe] = await Promise.all([lagerP, laesGemtMe()]);
@@ -825,6 +836,7 @@ export const useStore = create<State>((set, get) => ({
   // En fejl afslutter forsøget; genhentGeo åbner guarden for et nyt forsøg.
   loadGeo: async () => {
     if (get().source === 'cache') geoOenskeIKopi = true;
+    geoBestiltGen = loadGeneration;
     if (get().geoLoaded || get().geoLoading) return;
     const fn = stashedLoadGeo;
     const gen = geoGeneration; // bind til DENNE models generation (se geoGeneration-kommentar)
