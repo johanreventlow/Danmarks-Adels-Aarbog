@@ -295,6 +295,19 @@ describe('lavRedaktoerKopi', () => {
     expect(mockLoadFromSupabase).toHaveBeenCalledTimes(1);
   });
 
+  it('en hængende redaktørhentning blokerer ikke et senere forsøg efter døgnfristen', async () => {
+    let gemt: number | null = null;
+    mockLaesForsoeg.mockImplementation(async () => gemt);
+    mockNoterForsoeg.mockImplementation(async (t: number) => { gemt = t; return true; });
+    mockLoadFromSupabase.mockImplementationOnce(() => new Promise<never>(() => {}));
+    mockLoadFromSupabase.mockResolvedValue(res());
+
+    void lavRedaktoerKopi(nu); // hænger for evigt
+    await flush();
+    await lavRedaktoerKopi(() => NU + REDAKTOER_FORSOEG_INTERVAL_MS + 1);
+    expect(mockLoadFromSupabase).toHaveBeenCalledTimes(2);
+  });
+
   it('fejlende notering af redaktørforsøg afbryder før hentning', async () => {
     mockLaesForsoeg.mockResolvedValue(null);
     mockNoterForsoeg.mockResolvedValue(false);

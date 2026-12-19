@@ -88,23 +88,30 @@ export function haandterFriskResultat(res: LoadResult, nu: () => number, opts: S
 }
 
 // Redaktører (delt klient) fodrer også kopien, højst én gang i døgnet: en sessionsløs hentning efter log-ind.
-let redaktoerKaede = Promise.resolve();
+// Kun reservationen (læs + notér forsøget) serialiseres; selve hentningen kører uden for kæden, så en hængende
+// hentning ikke blokerer senere forsøg (efter døgnfristen) i samme appproces.
+let reservationKaede: Promise<unknown> = Promise.resolve();
 
-export function lavRedaktoerKopi(nu: () => number): Promise<void> {
-  redaktoerKaede = redaktoerKaede.then(async () => {
-    try {
-      const sidste = await laesRedaktoerForsoeg();
-      if (sidste != null && nu() - sidste < REDAKTOER_FORSOEG_INTERVAL_MS) return;
-      // Notér før hentning, så et nedbrud ikke giver en hentning ved hver start.
-      if (!await noterRedaktoerForsoeg(nu())) return;
-      const klient = sessionsloesKlient();
-      if (!klient) return;
-      const seq = nySeq();
-      const res = await loadFromSupabase({ klient });
-      await haandterFriskResultat(res, nu, { seq, medGeo: () => false });
-    } catch (e) {
-      logFejl('redaktørkopi', e);
-    }
+function reserverRedaktoerForsoeg(nu: () => number): Promise<boolean> {
+  const r = reservationKaede.then(async () => {
+    const sidste = await laesRedaktoerForsoeg();
+    if (sidste != null && nu() - sidste < REDAKTOER_FORSOEG_INTERVAL_MS) return false;
+    // Notér før hentning, så et nedbrud ikke giver en hentning ved hver start.
+    return noterRedaktoerForsoeg(nu());
   });
-  return redaktoerKaede;
+  reservationKaede = r.catch(() => undefined);
+  return r;
+}
+
+export async function lavRedaktoerKopi(nu: () => number): Promise<void> {
+  try {
+    if (!await reserverRedaktoerForsoeg(nu)) return;
+    const klient = sessionsloesKlient();
+    if (!klient) return;
+    const seq = nySeq();
+    const res = await loadFromSupabase({ klient });
+    await haandterFriskResultat(res, nu, { seq, medGeo: () => false });
+  } catch (e) {
+    logFejl('redaktørkopi', e);
+  }
 }

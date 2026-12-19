@@ -173,7 +173,6 @@ function saetAuth(patch: Partial<State>, opt: { grundlag?: boolean; identitet?: 
   stashedLoadGeo = null; // den gamle closure rummer den gamle models personer
   migValgIKopi = null; // et valg i kopifasen tilhører den gamle identitet
   geoOenskeIKopi = false;
-  geoBestilteGen.clear();
   useStore.setState({ ...patch, ...tomLaesermodel(), modelIdentitet: ny });
   void useStore.getState().load();
 }
@@ -773,7 +772,6 @@ export const useStore = create<State>((set, get) => ({
       stashedLoadGeo = null;
       migValgIKopi = null; // seed-tilstanden gemmer ikke; et kopi-valg hører ikke til en senere kopi
       geoOenskeIKopi = false;
-      geoBestilteGen.clear();
       geoGeneration++;
       const foer = get();
       set({
