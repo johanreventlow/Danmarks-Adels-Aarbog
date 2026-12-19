@@ -11,8 +11,12 @@ rettet den. Nævner nyeste udgave intet sted, bruges den ældres. Har nyeste udg
 ikke på kortet; den ældres punkt træder ikke i stedet, for så stod den et sted, nyeste udgave ikke nævner.
 
 **B2: den ældre udgaves sted slettes eller underkendes ikke.** Påstanden er uændret (invariant 1), og personsiden viser
-begge: linjen har den valgte udgaves sted, og en note siger, hvad den anden bog skriver. Vi ved ikke i det enkelte
+begge for personens egne begivenheder: linjen har den valgte udgaves sted, og en note siger, hvad den anden bog skriver. Vi ved ikke i det enkelte
 tilfælde, om ændringen er en rettelse eller en fejl, så noten dømmer ikke.
+
+**Undtagelse: vielser.** Personsidens familieblok viser kun vielsens dato, ikke stedet. Hvor udgaverne er uenige om
+vielsesstedet (40 par af vielser målt 19/12), ses den ældre udgaves sted derfor ikke længere nogen steder for læseren; før
+stod det på kortet, når det havde et punkt. Det er bevaret i databasen.
 
 **Tavshed ved tvivl.** Ligger det ene sted under det andet, står det ene navn i det andet, eller kan kæden af overordnede
 steder ikke hentes, meldes ingen uenighed. Prisen er, at enkelte ægte uenigheder kan mangle.

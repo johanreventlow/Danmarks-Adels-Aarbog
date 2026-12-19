@@ -7,7 +7,7 @@ re-review samme dag: GO med N-1–N-4, som er skrevet ind.
 
 ## Hvorfor
 
-Sophie Pauline Schjær (819 = 1668) døde 12. juli 1924 ifølge begge udgaver. DAA 1939 skriver »paa Etelsen«, DAA 2018-20
+Person 819 (= 1668) har samme dødsdato i begge udgaver. DAA 1939 skriver »paa Etelsen«, DAA 2018-20
 »på Frederiksberg«. Begge er læst rigtigt ind. I dag:
 
 - **Personsiden** sammenligner kun dato og tekst. Datoen er ens, så der vises ingen uenighed, og stedet udelades, fordi
@@ -115,20 +115,20 @@ Gælder, når en udgave er valgt. Uden valgt udgave er alt som i dag (V2 og V3 u
    - En udgave, der har både et foreneligt dateret faktum og et modsigende kun-sted-faktum, får en stednote for det sidste.
    - Ved ukendt kæde flyttes et sted kun til »Kun i …«, når ingen af den valgte udgaves linjer har samme sted eller et navn,
      der rummer det andet.
-   - Kendte rester: en anden udgaves kun-sted vises ikke, når dens egen dato er en anden end linjens (det ses, når læseren
+   - Kendte rester: har den valgte udgave intet af typen, eller flere linjer uden sted, kan en anden udgaves kun-sted ved
+     siden af dens egen dato mangle (ingen tilfælde i prod 19/12); en anden udgaves kun-sted vises ikke, når dens egen dato er en anden end linjens (det ses, når læseren
      vælger den udgave); er to andre udgaver uenige om stedet på en linje uden sted, vises ingen af dem; en hovedposts kun-sted vises ikke, når kun en markeret post har en værdi; en tekst uden registreret
      sted (»begravet i X«) kan få et udfyldt sted ved siden af.
 
 ## Data ved siden af koden
 
 Dobbelte steder vises ellers som uenighed. De lægges sammen i Redaktion → Steder af projektejeren, efter at bogens tekst
-og kortpunktet er tjekket. Kandidater: 804→252 Ørum Kirkegård, 771→333 Horslunde Kirkegård, 868/38 Egernførde,
-729/47 Egernførde Kirke, 747/87 Satjewitz, 884/701 Saxtorf, 744/79 Drakenburg, 755/107 Schmoeler Hof,
-756/108 Preetz Bykirke. En fuld liste laves sammen med koden.
+og kortpunktet er tjekket. Den målte liste er i `docs/reviews/2026-12-19-dobbelte-steder.md`.
 
 ## Ikke med
 
-- Vielsens sted i personsidens familieblok.
+- Vielsens sted i personsidens familieblok. Følge: for de 40 par af vielser med forskelligt sted ses den ældre udgaves
+  vielsessted ikke længere nogen steder for læseren (før på kortet, når stedet havde punkt). Det bevares i databasen.
 - Automatisk afgørelse af, hvilken udgave der har ret.
 - Sammenligning af begravelse mod bisættelse på tværs af udgaver.
 
@@ -148,7 +148,7 @@ og kortpunktet er tjekket. Kandidater: 804→252 Ørum Kirkegård, 771→333 Hor
 - Tests i `editionFactsSted.test.ts`, der låser den gamle adfærd (✓-udgave med andet sted, »aldrig sted på skriver«,
   »har en anden medlemsrække en værdi«, flerværdi »ANDET sted blokerer«), ændres med vilje og nævnes i PR'en.
 - Paritetsblok for select-strengen, kædeopslaget og `aeldreFamilier`. Core, web, mobil, `tsc --noEmit`, web build og e2e grønne.
-- Preview: 819 viser »12. juli 1924 · Frederiksberg« med noten om Etelsen og ét dødssted i Livsrejse. Desuden 320, 414,
+- Preview: 819 viser dødsdatoen med »· Frederiksberg« og noten om Etelsen og ét dødssted i Livsrejse. Desuden 320, 414,
   237 og 287.
 - Antal kortpunkter før og efter: faldet skal svare til de udeladte fakta, talt på forhånd. Intet andet må forsvinde.
 - B1 skrives i `docs/decisions.md` i samme PR.

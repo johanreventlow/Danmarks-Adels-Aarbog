@@ -9,6 +9,8 @@ nyeste udgaves sted. Web og mobil; ingen databaseændring.
 - **Også udgaver, der kun nævner et sted,** uden dato, sammenlignes nu. Før var de usynlige, når en anden udgave havde en dato.
 - **Målt på gæsternes data 19/12:** 1.410 personpunkter bliver til 1.133. De 277, der udgår, er præcis dem, en uafhængig
   optælling forventede; de fleste lå oven i nyeste udgaves punkt. Ingen begivenhed har mistet sit årstal.
+- **Vielser:** er udgaverne uenige om vielsesstedet (40 par), ses den ældre udgaves sted ikke længere nogen steder, for
+  personsiden viser kun vielsens dato.
 - **Kendte rester:** seks begivenheder er ude af kortet, fordi nyeste udgaves sted intet punkt har. Steder med to
   stavemåder giver en note, indtil de lægges sammen; listen er i `docs/reviews/2026-12-19-dobbelte-steder.md`.
 
