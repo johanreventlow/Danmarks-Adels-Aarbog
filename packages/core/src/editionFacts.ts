@@ -810,10 +810,10 @@ function stedVedVaerdi(vaerdi: string, sted: StedForFaktum | null): string | nul
 // #731 (D2.3-4, 7): en `enig`-note bliver en `sted`-note, når den valgte udgaves eget sted modsiger stedet på de fakta i den
 // anden udgave, der giver ✓ (kun dem; den anden udgaves øvrige fakta er ikke med). Er mindst ét af stederne foreneligt med
 // linjens, eller står et af stednavnene i den ens værdi, forbliver den `enig`. Markerede fakta giver aldrig en stednote.
-// Selvstændigt trin efter noteløkken, så Task 4 kan udvide det med kun-sted-fakta.
+// Selvstændigt trin efter noteløkken; kun-sted-fakta behandles til sidst i `kunStedNoter`.
 function stednoter(input: UdgaveFaktaInput, linjer: Linje[], linjeSted: ReadonlyMap<Linje, LinjeSted>,
   enigPrUdgave: ReadonlyMap<Linje, ReadonlyMap<string, string[]>>, markeretIder: ReadonlySet<string>,
-  ksEgne: FaktumVisning[] = [], ksAndre: FaktumVisning[] = []): void {
+  ksEgne: FaktumVisning[], ksAndre: FaktumVisning[]): void {
   const kort = input.stedForFakta;
   if (!kort) return;
   for (const l of linjer) {
@@ -833,13 +833,13 @@ function stednoter(input: UdgaveFaktaInput, linjer: Linje[], linjeSted: Readonly
   kunStedNoter(input, linjer, linjeSted, markeretIder, ksEgne, ksAndre);
 }
 
-// #731 (D2.5): en anden udgaves kun-sted-faktum sammenlignes med alle den valgte udgaves linjer af typen med et eget sted
-// (eller, for en linje der selv er et sted alene, dets sted). Er det foreneligt med mindst én, eller nævnes det i en linjes
-// værdi, gives ingen note; ellers står noten (med `sammeDato: false`) kun på den første, sammen med en eksisterende stednote fra samme udgave.
 // Den valgte udgaves egne kun-sted-fakta af en type (steder), som tæller som forenelige i stednoterne (pkt. 9).
 const egneKunSted = (kort: StedForFakta, ksEgne: FaktumVisning[], t: string, markeretIder: ReadonlySet<string>): StedForFaktum[] =>
   ksEgne.filter((f) => f.faktatype === t && kort[f.factId] && !markeretIder.has(f.factId)).map((f) => kort[f.factId]);
 
+// #731 (D2.5): en anden udgaves kun-sted-faktum sammenlignes med alle den valgte udgaves linjer af typen med et eget sted
+// (eller, for en linje der selv er et sted alene, dets sted). Er det foreneligt med mindst én, eller nævnes det i en linjes
+// værdi, gives ingen note; ellers står noten (med `sammeDato: false`) kun på den første, sammen med en eksisterende stednote fra samme udgave.
 function kunStedNoter(input: UdgaveFaktaInput, linjer: Linje[], linjeSted: ReadonlyMap<Linje, LinjeSted>,
   markeretIder: ReadonlySet<string>, ksEgne: FaktumVisning[], ksAndre: FaktumVisning[]): void {
   const kort = input.stedForFakta;
@@ -971,9 +971,9 @@ export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): 
       if (!p.length) continue;
       const alle = distinkte(t, p.map((x) => x.vaerdi));
       // En uopløst relativ dato giver aldrig ✓ — hverken som linjen eller som den anden udgaves værdi (§5.4a).
-      // #731 (D2.5): begge udgaver har kun et sted → forenelige steder er ikke en uenighed (Husum mod Husum Slot)
+      // #731 (D2.5): begge udgaver har kun et sted → forenelige steder er ikke en uenighed (Nordby mod Nordby Slot)
       const stedLigner = (l: Linje, x: { factId: string }): boolean | null => {
-        const a = kort && l.stedSomVaerdi && !l.kunSted ? entydigtSted(kort, l.egneIder) ?? l.egneIder.map((id) => kort[id]).find(Boolean) : null;
+        const a = linjeSted2(l);
         const b = kort?.[x.factId];
         return a && b ? stederForenelige(a, b) : null;
       };
@@ -1041,15 +1041,16 @@ export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): 
   }
   // etiketten »navn (detalje)« → stedets rigtige navn fra stedkortet (længste match; et navn kan selv have en parentes)
   const stedNavn = (etiket: string): string => Object.values(kort ?? {}).map((s) => s.navn)
-    .filter((n) => etiket === n || etiket.startsWith(`${n} (`)).sort((a, b) => b.length - a.length)[0] ?? etiket.split(' (')[0];
+    .filter((n) => etiket === n || etiket.startsWith(`${n} (`)).sort((a, b) => b.length - a.length)[0];
   // pkt. 9: viser udgavens »skriver« på linjen allerede et sted, gentages det ikke i en stednote
   for (const l of linjer) {
     l.noter = l.noter.flatMap((n): UdgaveNote[] => {
       if (n.art !== 'sted') return [n];
       const skriverne = l.noter.flatMap((m) => (m.art === 'skriver' && m.udgave.sourceId === n.udgave.sourceId ? [m] : []));
-      const vist = new Set(skriverne.flatMap((m) => m.steder ?? []));
+      // samme sted = samme navn, uanset detalje (kun den ene række kan have en)
+      const vist = new Set(skriverne.flatMap((m) => (m.steder ?? []).flatMap((x) => (x ? [stedNavn(x)] : []))));
       // N3: står stedets navn i en værdi på samme udgaves »skriver«-note, gentages det heller ikke
-      const steder = n.steder.filter((x) => !vist.has(x) && !skriverne.some((m) => m.vaerdier.some((v) => navnIndeholder(v, stedNavn(x)))));
+      const steder = n.steder.filter((x) => !vist.has(stedNavn(x)) && !skriverne.some((m) => m.vaerdier.some((v) => navnIndeholder(v, stedNavn(x)))));
       return steder.length ? [{ ...n, steder }] : [];
     });
   }

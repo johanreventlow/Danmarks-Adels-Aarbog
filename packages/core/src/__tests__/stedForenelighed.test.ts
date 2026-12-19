@@ -29,8 +29,8 @@ describe('stederForenelige', () => {
     expect(stederForenelige(foraeldre, barn)).toBe(true);
   });
   it('navn i navn, begge veje', () => {
-    expect(stederForenelige(sted(1, 'Husum'), sted(2, 'Husum Slot'))).toBe(true);
-    expect(stederForenelige(sted(2, 'Husum Slot'), sted(1, 'Husum'))).toBe(true);
+    expect(stederForenelige(sted(1, 'Nordby'), sted(2, 'Nordby Slot'))).toBe(true);
+    expect(stederForenelige(sted(2, 'Nordby Slot'), sted(1, 'Nordby'))).toBe(true);
   });
   it('ellers falsk', () => expect(stederForenelige(sted(1, 'Lund'), sted(2, 'Lundø'))).toBe(false));
   it('direkte forælder er forenelig begge veje', () => {
