@@ -579,6 +579,150 @@ describe('stille overgang fra kopi til frisk (Task 7a)', () => {
   });
 });
 
+describe('fokus, »mig« og kort ved overgangen (Task 7b)', () => {
+  const person = (id: string, name: string) => ({ id, name, born: null, died: null, years: '', title: '', bio: '', privat: false });
+  const friskMed = (ids: string[], over: Record<string, unknown> = {}) => ({
+    ...svar(),
+    db: { persons: ids.map((i) => person(i, 'Frisk ' + i)), unions: [], parentChild: [] },
+    ...over,
+  });
+  const kopiMed = (dataOver: Record<string, unknown>) => {
+    const k = kopi() as unknown as { data: Record<string, unknown> };
+    return { ...k, data: { ...k.data, ...dataOver } } as never;
+  };
+  const vis = async (frisk: Deferred<unknown>, k: unknown = kopi()) => {
+    mockLoad.mockReturnValue(frisk.promise);
+    mockLaesKopi.mockResolvedValue(k);
+    useStore.setState({ modelIdentitet: null });
+    void st().load();
+    await flush(); await flush();
+    expect(st().source).toBe('cache');
+  };
+
+  test('fokus på forsvundet person → stamfader, FOKUS_KEY ikke skrevet', async () => {
+    await AsyncStorage.setItem('daa_trae_fokus', '2');
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    expect(st().focusId).toBe('2');
+    frisk.resolve(friskMed(['1']));
+    await flush(); await flush();
+    expect(st().source).toBe('live');
+    expect(st().focusId).toBe('1');
+    expect(st().traeer.dit.focusId).toBe('1');
+    expect(await AsyncStorage.getItem('daa_trae_fokus')).toBe('2');
+  });
+
+  test('gyldigt fokus bevares uændret ved overgangen', async () => {
+    await AsyncStorage.setItem('daa_trae_fokus', '2');
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    const sporFoer = st().snapPath;
+    frisk.resolve(friskMed(['1', '2']));
+    await flush(); await flush();
+    expect(st().focusId).toBe('2');
+    expect(st().snapPath).toEqual(sporFoer);
+  });
+
+  test('ditVenter → fokus ved gemt »mig« efter overgang', async () => {
+    await AsyncStorage.multiSet([['daa_me_id', '3'], ['daa_me_rolle', 'mig']]);
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    expect(st().ditVenter).toBe(true);
+    const epoch = st().loadEpoch;
+    frisk.resolve(friskMed(['1', '2', '3']));
+    await flush(); await flush();
+    expect(st().ditVenter).toBe(false);
+    expect(st().focusId).toBe('3');
+    expect(st().traeer.dit.focusId).toBe('3');
+    expect(st().meId).toBe('3');
+    expect(st().loadEpoch).toBe(epoch);
+  });
+
+  test('ditVenter, og gemt fokus findes heller ikke i frisk → fallback, intet gemt', async () => {
+    await AsyncStorage.setItem('daa_trae_fokus', '999');
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    expect(st().ditVenter).toBe(true);
+    frisk.resolve(friskMed(['1', '2']));
+    await flush(); await flush();
+    expect(st().ditVenter).toBe(false);
+    expect(st().focusId).toBe('1');
+    expect(await AsyncStorage.getItem('daa_trae_fokus')).toBe('999');
+  });
+
+  test('»mig« valgt i kopifasen overlever og gemmes', async () => {
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    await st().setMe('2');
+    expect(await AsyncStorage.getItem('daa_me_id')).toBeNull();
+    frisk.resolve(friskMed(['1', '2']));
+    await flush(); await flush();
+    expect(st().source).toBe('live');
+    expect(st().meId).toBe('2');
+    expect(st().harGemtMe).toBe(true);
+    expect(await AsyncStorage.getItem('daa_me_id')).toBe('2');
+    expect(await AsyncStorage.getItem('daa_me_rolle')).toBe('mig');
+  });
+
+  test('uden »mig«-valg i kopifasen skrives intet', async () => {
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    frisk.resolve(friskMed(['1', '2']));
+    await flush(); await flush();
+    expect(await AsyncStorage.getItem('daa_me_id')).toBeNull();
+    expect(await AsyncStorage.getItem('daa_trae_fokus')).toBeNull();
+  });
+
+  test('kopi-geo nulstilles ved overgang; vist geo hentes frisk, og friske bios lander stadig', async () => {
+    const frisk = deferred<unknown>();
+    const bios = deferred<{ bioBy: Record<string, string>; komplet: boolean }>();
+    await vis(frisk, kopiMed({ geo: { points: [], marker: 'kopi' } }));
+    expect(st().geoLoaded).toBe(true);
+    const loadGeo = jest.fn().mockResolvedValue({ points: [], marker: 'frisk' });
+    frisk.resolve(friskMed(['1', '2'], { loadGeo, loadBios: () => bios.promise }));
+    await flush(); await flush();
+    expect(loadGeo).toHaveBeenCalledTimes(1);
+    expect((st().geo as unknown as { marker: string }).marker).toBe('frisk');
+    expect(st().geoLoaded).toBe(true);
+    bios.resolve({ bioBy: { '1': 'Frisk bio' }, komplet: true });
+    await flush(); await flush();
+    expect(st().model?.byId['1'].bio).toBe('Frisk bio');
+  });
+
+  test('uden vist geo nulstilles geo og hentes ikke af sig selv', async () => {
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    const loadGeo = jest.fn().mockResolvedValue({ points: [] });
+    frisk.resolve(friskMed(['1', '2'], { loadGeo }));
+    await flush(); await flush();
+    expect(st().geoLoaded).toBe(false);
+    expect(loadGeo).not.toHaveBeenCalled();
+    await st().loadGeo(); // useGeoOnMount ved fornyetEpoch
+    expect(loadGeo).toHaveBeenCalledTimes(1);
+    expect(st().geoLoaded).toBe(true);
+  });
+
+  test('overgangen erstatter aux, hændelser, stories, pins og generationskoordinater', async () => {
+    const frisk = deferred<unknown>();
+    await vis(frisk, kopiMed({
+      aux: { k: 1 }, haendelserBy: { '1': ['kopi'] }, storieBy: { '1': ['kopi'] },
+      feedPins: [{ k: 1 }], genCoordsByPerson: { '1': { k: 1 } }, livsdatoBy: { '1': { k: 1 } },
+    }));
+    expect(st().feedPins).toHaveLength(1);
+    frisk.resolve(friskMed(['1', '2'], {
+      aux: { f: 1 }, haendelserBy: { '2': ['frisk'] }, storieBy: { '2': ['frisk'] },
+      feedPins: [{ f: 1 }, { f: 2 }], genCoordsByPerson: { '2': { f: 1 } }, livsdatoBy: { '2': { f: 1 } },
+    }));
+    await flush(); await flush();
+    expect(st().aux).toEqual({ f: 1 });
+    expect(st().haendelserBy).toEqual({ '2': ['frisk'] });
+    expect(st().storieBy).toEqual({ '2': ['frisk'] });
+    expect(st().feedPins).toEqual([{ f: 1 }, { f: 2 }]);
+    expect(st().genCoordsByPerson).toEqual({ '2': { f: 1 } });
+    expect(st().livsdatoBy).toEqual({ '2': { f: 1 } });
+  });
+});
+
 describe('harRigtigeData', () => {
   test('live og cache er rigtige data; seed og null er det ikke', () => {
     expect(harRigtigeData({ source: 'live' })).toBe(true);
