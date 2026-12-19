@@ -41,6 +41,16 @@ describe('PersonFakta', () => {
     expect(container.textContent).toContain('29. juni 1700 · Testrup Kirke (koret)');
     expect(screen.getAllByTestId('fakta-sted')).toHaveLength(1);
   });
+  // #731: uenighed om stedet vises som note under linjen; »✓ også« vises ikke
+  it('viser stednoten under linjen og »Kun i …« med sted', () => {
+    const { container } = render(<PersonFakta error={false} visning={{ linjer: [
+      linje({ noegle: '1', faktatype: 'begravelse', vaerdi: '29. juni 1700', sted: 'Testrup Kirke',
+        noter: [{ art: 'sted', udgave: D39, steder: ['Prøveholm Slot'], sammeDato: true }, { art: 'enig', udgave: { sourceId: '4', label: 'DAA 2012', aar: 2012 } }] }),
+    ], kunI: [{ udgave: D39, faktatype: 'død', vaerdier: ['12. juli 1700', '1701'], steder: ['Prøveholm Slot', null] }] }} />);
+    expect(container.textContent).toContain('DAA 1939 har samme dato, men angiver stedet: Prøveholm Slot');
+    expect(container.textContent).not.toContain('✓ også');
+    expect(container.textContent).toContain('Død: 12. juli 1700 · Prøveholm Slot; 1701');
+  });
   // Projektejeren 30/11: en ingifts navn rummer også pigenavnet, så rækken hedder kun »Fornavne« for født i slægten.
   it('navne-rækken hedder »Fornavne« for født i slægten, ellers »Navn«', () => {
     const v: UdgaveFaktaVisning = { linjer: [linje({ noegle: '1', faktatype: 'navn', vaerdi: 'Anna Hansen' })], kunI: [] };

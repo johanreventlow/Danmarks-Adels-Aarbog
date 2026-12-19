@@ -70,7 +70,7 @@ export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: 
         onClick={(e) => e.stopPropagation()}
         style={{ width: 'min(1100px, 92vw)', flex: '0 1 82vh', minHeight: 0, borderRadius: 10, overflow: 'hidden', boxShadow: '0 24px 70px rgba(0,0,0,.55)' }}
       >
-        <GeoMap points={points} mode="explorer" height="100%" pynt={{}} visTal={false} />
+        <GeoMap points={points} mode="explorer" height="100%" pynt={{}} visTal={false} fuldSkaerm />
       </div>
       {begivenheder.size > 0 && (
         <ul aria-label="Livsrejsens begivenheder" onClick={(e) => e.stopPropagation()}

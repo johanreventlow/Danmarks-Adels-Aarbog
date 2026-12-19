@@ -38,6 +38,25 @@ vises kun for den; slettes ved log-ud og brugerskift; ryddes op efter hver frisk
 samtykke forsvinder); kortere frist end 30 dage; en egen skrivevej ved siden af gæstekopien; og en beslutning om
 persondata om nulevende på medlemmers telefoner. Bliver aktuelt, når medlemsadgangen med samtykke er bygget.
 
+## BESLUTTET: kortet viser kun nyeste udgaves sted; uenigheden står på personsiden (#731, 2026-12-19)
+
+> Design: [steduenighed](superpowers/specs/2026-12-19-steduenighed-design.md). Projektejeren 19/12.
+
+**B1: kortet og livsrejsen viser kun den nyeste udgaves sted.** Den nyere udgaves forfatter har kendt den ældre og
+rettet den. Nævner nyeste udgave intet sted, bruges den ældres. Har nyeste udgaves sted intet punkt, vises begivenheden
+ikke på kortet; den ældres punkt træder ikke i stedet, for så stod den et sted, nyeste udgave ikke nævner.
+
+**B2: den ældre udgaves sted slettes eller underkendes ikke.** Påstanden er uændret (invariant 1), og personsiden viser
+begge for personens egne begivenheder: linjen har den valgte udgaves sted, og en note siger, hvad den anden bog skriver. Vi ved ikke i det enkelte
+tilfælde, om ændringen er en rettelse eller en fejl, så noten dømmer ikke.
+
+**Undtagelse: vielser.** Personsidens familieblok viser kun vielsens dato, ikke stedet. Hvor udgaverne er uenige om
+vielsesstedet (40 par af vielser målt 19/12), ses den ældre udgaves sted derfor ikke længere nogen steder for læseren; før
+stod det på kortet, når det havde et punkt. Det er bevaret i databasen.
+
+**Tavshed ved tvivl.** Ligger det ene sted under det andet, står det ene navn i det andet, eller kan kæden af overordnede
+steder ikke hentes, meldes ingen uenighed. Prisen er, at enkelte ægte uenigheder kan mangle.
+
 ## BESLUTTET: kirken er stedet — navneformer, detalje pr. faktum og serielle stedændringer (#602 steder fase 3, 2026-12-10)
 
 > Projektejeren 10/12 godkendte 328/328 oprydningsforslag (fase 2) og valgte principperne nedenfor. Design:

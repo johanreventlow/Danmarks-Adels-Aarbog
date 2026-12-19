@@ -194,7 +194,7 @@ for (const k of komps) {
     for (const l of vis.linjer) {
       const x = tael(vl, l.faktatype);
       x.linjer++;
-      for (const n of l.noter) n.art === 'enig' ? x.enig++ : x.skriver++;
+      for (const n of l.noter) { if (n.art === 'sted') continue; /* #731: værdien er ens, kun stedet afviger */ n.art === 'enig' ? x.enig++ : x.skriver++; }
       for (const kk of l.kilder) skan(k.id, kk.label);
       for (const a of l.andre) skan(k.id, a.source.label);
     }
@@ -270,7 +270,11 @@ for (const k of komps) {
         if (faktaIds.some((f) => egneFakta.has(f))) continue; // række uden entydig udgave: vises i begge
         const t = m.faktatype;
         const daekket = vis.linjer.some((l) => l.faktatype === t && l.noter.some((n) => n.udgave.sourceId === andenId
-          && (n.art === 'enig' ? faktaVaerdierEns(t, l.vaerdi, m.vaerdi) : n.vaerdier.some((v) => v === m.vaerdi || faktaVaerdierEns(t, v, m.vaerdi)))))
+          && (n.art === 'sted'
+            // #731: samme dato = værdien er ens, som ✓; uden samme dato siger noten intet om linjens værdi, men dækker
+            // den anden udgaves linje, der kun er et sted (værdien er stedets navn)
+            ? (n.sammeDato ? faktaVaerdierEns(t, l.vaerdi, m.vaerdi) : n.steder.some((x) => x === m.vaerdi || faktaVaerdierEns(t, x, m.vaerdi)))
+            : n.art === 'enig' ? faktaVaerdierEns(t, l.vaerdi, m.vaerdi) : n.vaerdier.some((v) => v === m.vaerdi || faktaVaerdierEns(t, v, m.vaerdi)))))
           || vis.kunI.some((ki) => ki.udgave.sourceId === andenId && ki.faktatype === t
             && ki.vaerdier.some((v) => v === m.vaerdi || faktaVaerdierEns(t, v, m.vaerdi)));
         if (!daekket) {

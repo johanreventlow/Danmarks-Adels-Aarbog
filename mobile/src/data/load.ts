@@ -589,7 +589,7 @@ export async function loadFromSupabase(opts?: {
     // .order('id') giver stabil paginering, når place har over 1000 rækker. Samme kald som web.
     const [places, facts, ejerskaber] = await Promise.all([
       getAll<RawPlace>(() =>
-        sb.from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed').order('id'),
+        sb.from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed,wikidata_qid,koord_kilde').order('id'),
       ),
       getAll<RawFact>(() =>
         sb.from('fact').select('id,subjekt_type,subjekt_id,faktatype,sted_id').not('sted_id', 'is', null).order('id'),
@@ -630,6 +630,7 @@ export async function loadFromSupabase(opts?: {
       {
         facts, estates: godserPaaKortet(estates, godsRelationer), places, persons, unions,
         datoer, detaljer, ejerskaber, estateIdKanonisk: (id) => estateKanonisk(id, sammenlagt),
+        aeldreFamilier: collapsed.aeldreFamilier, // kortet viser kun nyeste udgaves vielsessted (#731)
       },
       collapsed.canonicalIdById,
     );

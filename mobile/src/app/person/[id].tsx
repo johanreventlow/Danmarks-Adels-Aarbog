@@ -21,7 +21,7 @@ import { StripedPlaceholder } from '../../components/StripedPlaceholder';
 import { TopBar } from '../../components/TopBar';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
-  bogensNavnTekst, byggFokusRaekker, byggStatuslinje, faktaLinjeVaerdi, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, grupperKunI, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, ogsaaSomTekst, slaegtskabsKontekst, udgaveNoteTekst, visningForFoedtISlaegten,
+  bogensNavnTekst, byggFokusRaekker, byggStatuslinje, faktaLinjeVaerdi, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, grupperKunI, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, ogsaaSomTekst, slaegtskabsKontekst, udgaveNoteTekst, vaerdierMedSted, visningForFoedtISlaegten,
 } from '@daa/core';
 import type { BioSourceVersion, UdgaveFaktaVisning } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
@@ -523,7 +523,7 @@ function FaktaListe({ visning: raa, foedt = false, koen = null }: { visning: Udg
         <View key={g.udgave.sourceId} style={{ paddingTop: 10, gap: 3 }}>
           <Mono size={9.5} color={Colors.inkMuted} style={{ textTransform: 'uppercase', letterSpacing: 0.6 }}>{`Kun i ${g.udgave.label}`}</Mono>
           {g.raekker.map((k) => (
-            <Body key={k.faktatype} size={13} color={Colors.inkSecondary}>{`${faktaTypeNavn(k.faktatype, { foedtISlaegten: foedt })}: ${k.vaerdier.join('; ')}`}</Body>
+            <Body key={k.faktatype} size={13} color={Colors.inkSecondary}>{`${faktaTypeNavn(k.faktatype, { foedtISlaegten: foedt })}: ${vaerdierMedSted(k.vaerdier, k.steder).join('; ')}`}</Body>
           ))}
         </View>
       ))}

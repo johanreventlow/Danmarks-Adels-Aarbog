@@ -12,6 +12,36 @@ databaseændring, intet nyt i web. Beslutning: `docs/decisions.md` 2026-12-19.
 - **Dit stamtræ** viser »Henter dit træ …«, når »Dig« er en levende person, der ikke står i kopien.
 - **Oprydning:** kopien slettes, så snart noget i den ikke længere er offentligt, og udløber efter 30 dage.
 
+## 2026-12-19 — Uenighed om sted mellem udgaver (#731)
+
+Skrev to udgaver samme dato, men hver sit sted, udelod personsiden stedet, og kortet viste begge. Nu står den valgte
+udgaves sted på linjen med en note under: »DAA 1939 har samme dato, men angiver stedet: …«. Kortet og livsrejsen viser kun
+nyeste udgaves sted. Web og mobil; ingen databaseændring.
+
+- **Også udgaver, der kun nævner et sted,** uden dato, sammenlignes nu. Før var de usynlige, når en anden udgave havde en dato.
+- **Målt på gæsternes data 19/12:** 1.410 personpunkter bliver til 1.133. De 277, der udgår, er præcis dem, en uafhængig
+  optælling forventede; de fleste lå oven i nyeste udgaves punkt. Ingen begivenhed har mistet sit årstal.
+- **Vielser:** er udgaverne uenige om vielsesstedet (40 par), ses den ældre udgaves sted ikke længere nogen steder, for
+  personsiden viser kun vielsens dato.
+- **Kendte rester:** seks begivenheder er ude af kortet, fordi nyeste udgaves sted intet punkt har. Steder med to
+  stavemåder giver en note, indtil de lægges sammen; listen er i `docs/reviews/2026-12-19-dobbelte-steder.md`.
+
+## 2026-12-19 — Kortet viser usikre steder med hult segl og blødt slør (#627, PR #720)
+
+Før så »født i København« ud som en fødsel på Rådhuspladsen, og et gods i sognets punkt så lige så præcist ud som en
+kirke. Nu viser web-kortene og begge mobilkort usikkerheden. Ingen databaseændring; i prod kun web.
+
+- **Hvem er usikre:** områder (bydel, by, sogn, herred, amt) får altid hult segl og slør, også med sikkert punkt
+  (»et sted i byen«). Lånte punkter og egne omtrentlige punkter uden Wikidata-ID får slør. Sikre godser, kirker og
+  steder uden type står skarpt.
+- **Sløret** er bordeaux og blødt under seglet og følger skærmen, ikke landskabet: 80 px ved zoom 13, voksende til
+  120 px ved zoom 17, tydelighed 0,25, fra zoom 10. Klyngerne opløses efter zoom 11 med 30 px radius (før 14/50).
+  Værdierne valgte projektejeren med midlertidige skydere på preview 18.–19/12; skyderne er fjernet, men ligger i
+  git-historikken.
+- **Forklaringen** hedder »Hult punkt = omtrentlig placering · skygge = et sted i området«.
+- **Kendte rester:** værdierne er ikke prøvet på telefon (mobil er dev-only); fem byer uden type får ikke
+  områdereglen (rettes i Steder-redaktionen); brugerindstillinger for klynger og usikkerhed: #733.
+
 ## 2026-12-15 — Far/Mor over fokus i mobilens Generationer (#715, PR #717)
 
 Generationer viste kun fædrelinjen over fokuspersonen. Nu skifter et vandret stryg på rækken lige over fokus mellem

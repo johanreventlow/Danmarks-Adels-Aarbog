@@ -20,7 +20,7 @@ import {
   fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
-import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, foldePrognose, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
+import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
 import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, type Change } from './data/redaktionWrite';
@@ -355,6 +355,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const mediaDetaljeRef = useRef(mediaDetalje);
   const [mediaTilknytPicker, setMediaTilknytPicker] = useState<{ mediaId: string; maalType: 'person' | 'estate' | 'coat_of_arms' | 'lineage' } | null>(null);
   const [mediaTilknytQuery, setMediaTilknytQuery] = useState('');
+  // Materialets »Vælg eksisterende«: målet, som et allerede uploadet billede knyttes til (tilknytMedia).
+  const [vaelgEksisterende, setVaelgEksisterende] = useState<MediaDedupTarget | null>(null);
+  const [vaelgEksisterendeQuery, setVaelgEksisterendeQuery] = useState('');
   const [mediaPick, setMediaPick] = useState<{ file: File; previewUrl: string } | null>(null);
   const [mediaDedup, setMediaDedup] = useState<MediaDedupState | null>(null);
   const [mediaForm, setMediaForm] = useState<{ slags: string; titel: string; kunstner: string; datering: string; rettighederStatus: string; maaPubliceres: boolean }>(
@@ -1230,6 +1233,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       {renderBekraeft()}
       {renderMediaPicker()}
       {renderMediaTilknytPicker()}
+      {renderVaelgEksisterendeMedie()}
       {renderMediaDetalje()}
       {renderMediaDedupDialog()}
     </div>
@@ -1943,8 +1947,19 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 }} />
 
               {!mediaPick ? (
-                <div onClick={() => mediaInputRef.current?.click()} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, border: '1px solid rgba(136,26,51,.3)', borderRadius: 7, padding: '8px 13px', display: 'inline-block', cursor: 'pointer' }}>
-                  + Vælg billede
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <div onClick={() => mediaInputRef.current?.click()} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, border: '1px solid rgba(136,26,51,.3)', borderRadius: 7, padding: '8px 13px', display: 'inline-block', cursor: 'pointer' }}>
+                    + Vælg billede
+                  </div>
+                  {deriveMediaDedupTarget(uploadTarget) ? (
+                    <div onClick={() => {
+                      setVaelgEksisterende(deriveMediaDedupTarget(uploadTarget));
+                      setVaelgEksisterendeQuery('');
+                      refreshMediaBibliotek();
+                    }} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, border: '1px solid rgba(136,26,51,.3)', borderRadius: 7, padding: '8px 13px', display: 'inline-block', cursor: 'pointer' }}>
+                      Vælg eksisterende billede
+                    </div>
+                  ) : null}
                 </div>
               ) : (
                 <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
@@ -2717,6 +2732,39 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted }}>{it.sub}</div>
             </div>)}
             {!synlige.length && <div style={{ padding: '18px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted }}>Ingen træffere.</div>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // »Vælg eksisterende billede« i materialet: knyt et allerede uploadet billede til subjektet i
+  // stedet for at uploade det igen. Samme skrivning (tilknytMedia) som »Tilknyt« fra billedets side.
+  function renderVaelgEksisterendeMedie() {
+    if (!vaelgEksisterende) return null;
+    const maal = vaelgEksisterende;
+    const harAllerede = new Set(media.map((m) => m.id));
+    const synlige = eksisterendeMedierTilValg(mediaBibliotek, harAllerede, vaelgEksisterendeQuery, foretrukketMedieSlags(maal.maalType));
+    const luk = () => { setVaelgEksisterende(null); setVaelgEksisterendeQuery(''); };
+    return (
+      <div onClick={luk} style={overlay(130)}>
+        <div role="dialog" aria-label="Vælg eksisterende billede" onClick={(e) => e.stopPropagation()} style={{ width: 560, maxWidth: '100%', maxHeight: '80vh', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          <div style={{ padding: '16px 18px 12px' }}>
+            <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, marginBottom: 9 }}>Vælg eksisterende billede</div>
+            <input autoFocus value={vaelgEksisterendeQuery} onChange={(e) => setVaelgEksisterendeQuery(e.target.value)} placeholder="Søg i titel, kunstner eller motiv…" style={{ ...inp, background: '#fff' }} />
+          </div>
+          <div data-scroll style={{ flex: 1, overflowY: 'auto', padding: '0 14px 14px', display: 'flex', flexWrap: 'wrap', gap: 10, alignContent: 'flex-start' }}>
+            {synlige.map((m) => <div key={m.id} data-testid={`vaelg-eksisterende-${m.id}`} onClick={() => {
+              run({ art: 'tilknytMedia', subjektType: 'media', subjektId: m.id, mediaId: m.id, payload: { maalType: maal.maalType, maalId: maal.maalId } }, 'Tilknyt eksisterende billede');
+              luk();
+            }} style={{ width: 120, cursor: 'pointer' }}>
+              {m.thumbUrl
+                ? <SignedImg src={m.thumbUrl} alt={m.titel ?? m.slags} style={{ width: 120, height: 120, objectFit: 'cover', borderRadius: 10, background: T.surfaceSunken }} />
+                : <div style={{ width: 120, height: 120, borderRadius: 10, background: T.surfaceSunken }} />}
+              <div style={{ fontSize: 12, marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.titel || '(uden titel)'}</div>
+              <div style={{ fontFamily: T.mono, fontSize: 9, color: T.inkMuted }}>{mediaSlagsLabel(m.slags)}{m.maaPubliceres ? '' : ' · ej publiceret'}</div>
+            </div>)}
+            {!synlige.length && <div style={{ width: '100%', padding: '18px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted }}>{mediaBibliotek.length ? 'Ingen træffere.' : 'Henter billeder…'}</div>}
           </div>
         </div>
       </div>
