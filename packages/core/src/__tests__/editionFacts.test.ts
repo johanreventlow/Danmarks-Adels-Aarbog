@@ -950,7 +950,7 @@ describe('byggUdgaveFakta', () => {
                 if (fx.undtaget?.includes(v) || fx.undtaget?.includes(`${v}@${anden.sourceId}`)) continue;
                 const ens = (x: string) => faktaVaerdierEns(l.faktatype, x, v);
                 const iNote = vis.linjer.some((m) => m.faktatype === l.faktatype && m.noter.some((n) =>
-                  n.udgave.sourceId === anden.sourceId && (n.art === 'enig' ? ens(m.vaerdi) : n.vaerdier.some(ens))));
+                  n.udgave.sourceId === anden.sourceId && (n.art !== 'skriver' ? ens(m.vaerdi) : n.vaerdier.some(ens))));
                 const iKunI = vis.kunI.some((k) => k.udgave.sourceId === anden.sourceId && k.faktatype === l.faktatype && k.vaerdier.some(ens));
                 expect(iNote || iKunI, `${fx.navn}: ${anden.label} ${l.faktatype} »${v}« set fra ${valgt.label}`).toBe(true);
                 tjekket++;

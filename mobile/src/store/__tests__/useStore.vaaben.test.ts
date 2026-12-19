@@ -1,6 +1,7 @@
 const mockHent = jest.fn();
 jest.mock('../../data/load', () => ({ loadFromSupabase: jest.fn(), hentVaabenLag: (...a: unknown[]) => mockHent(...a) }));
-jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
+jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
+jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false, sessionsloesKlient: () => null }));
 
 import type { Aux } from '../../data/types';
 import { useStore } from '../useStore';

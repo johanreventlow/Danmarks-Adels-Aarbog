@@ -7,7 +7,7 @@ import {
 } from '@daa/core';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resolve } from 'node:path';
-import { AccessibilityInfo, FlatList, Modal, ScrollView, StyleSheet, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, FlatList, Modal, ScrollView, StyleSheet, type ViewStyle } from 'react-native';
 import { Line } from 'react-native-svg';
 import { Colors } from '../../theme/tokens';
 import type { Session } from '@supabase/supabase-js';
@@ -2369,6 +2369,37 @@ test('tom tilstand i alle visninger lader læseren søge efter en person', async
     expect(view.getByText('Gå til person')).toBeOnTheScreen();
     fireEvent.press(view.getByRole('button', { name: 'Luk' }));
   }
+});
+
+test('Task 9: Dit stamtræ i kopi-venteposition viser ventetekst og prøv igen ved fejl', async () => {
+  const genhentFrisk = jest.fn().mockResolvedValue(undefined);
+  useStore.setState({
+    source: 'cache', ditVenter: true, friskFejl: false, kopiSkrevet: new Date(2091, 2, 3, 10).getTime(),
+    meId: '101', harGemtMe: true, genhentFrisk,
+  });
+  const view = await vis('/dit-stamtrae');
+  expect(view.getByText('Henter dit træ …')).toBeTruthy();
+  expect(within(view.getByTestId('dit-venter')).UNSAFE_getByType(ActivityIndicator)).toBeTruthy();
+  expect(view.queryByTestId('visningslag-familie')).toBeNull();
+
+  act(() => useStore.setState({ friskFejl: true }));
+  expect(view.queryByText('Henter dit træ …')).toBeNull();
+  const venteomraade = within(view.getByTestId('dit-venter'));
+  expect(venteomraade.getByText('Dit træ kan ikke vises uden forbindelse')).toBeTruthy();
+  expect(venteomraade.UNSAFE_queryByType(ActivityIndicator)).toBeNull();
+  fireEvent.press(venteomraade.getByRole('button', { name: 'Prøv igen' }));
+  expect(genhentFrisk).toHaveBeenCalledTimes(1);
+
+  act(() => useStore.setState({ source: 'live', ditVenter: false, friskFejl: false, fornyetEpoch: 1 }));
+  expect(view.queryByTestId('dit-venter')).toBeNull();
+  expect(view.getByTestId('visningslag-familie')).toBeTruthy();
+});
+
+test('Task 9: Slægtens stamtræ vises, selv når Dit stamtræ er i kopi-venteposition', async () => {
+  useStore.setState({ source: 'cache', ditVenter: true });
+  const view = await vis('/slaegt/reventlow/stamtrae');
+  expect(view.queryByText('Henter dit træ …')).toBeNull();
+  expect(view.getByText('Aarbogen')).toBeTruthy();
 });
 
 test('Dit stamtræ uden personer viser det i begge visninger', async () => {

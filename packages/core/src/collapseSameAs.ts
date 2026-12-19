@@ -13,6 +13,7 @@ import type {
   Provenance,
   ParentChild,
   Konfidens,
+  Union,
 } from './types';
 
 // Tilføj til et Set under nøglen `k` (opret sættet ved første brug).
@@ -377,6 +378,20 @@ export function collapseSameAs(
     .filter((p) => !accepted.has(p.id) && !droppedAlias.has(p.id))
     .concat(mergedPersons);
 
+  // Ældre familier (#731): beregnes af de RÅ unions, før id'erne omskrives. En familie er »ældre«, når mindst én
+  // part er et alias, og samme kanoniske par (uden rækkefølge) også har en familie med kun kanoniske parter.
+  // p2 = null er aldrig et par (to ukendte hustruer kan være to personer).
+  const parNoegle = (u: Union) => [canon(u.p1), canon(u.p2!)].sort().join('|');
+  const renKanoniskePar = new Set<string>();
+  for (const u of rawDb.unions) {
+    if (u.p2 != null && canon(u.p1) === u.p1 && canon(u.p2) === u.p2) renKanoniskePar.add(parNoegle(u));
+  }
+  const aeldreFamilier = new Set<string>();
+  for (const u of rawDb.unions) {
+    if (u.p2 == null || (canon(u.p1) === u.p1 && canon(u.p2) === u.p2)) continue;
+    if (renKanoniskePar.has(parNoegle(u))) aeldreFamilier.add(u.id);
+  }
+
   // Omskriv unions til kanoniske id'er (dedup familie-bevidst: unik på familie-id).
   const unions = dedupeByKey(
     rawDb.unions.map((u) => ({ ...u, p1: u.p1 == null ? u.p1 : canon(u.p1), p2: u.p2 == null ? u.p2 : canon(u.p2) })),
@@ -424,5 +439,5 @@ export function collapseSameAs(
   }
   const parentChild = [...pcByKey.values()];
 
-  return { db: { persons, unions, parentChild }, canonicalIdById, mergedFrom, quarantined };
+  return { db: { persons, unions, parentChild }, canonicalIdById, mergedFrom, quarantined, aeldreFamilier };
 }

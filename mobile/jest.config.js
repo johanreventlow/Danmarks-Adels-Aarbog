@@ -14,6 +14,7 @@ module.exports = {
     '^@react-native-async-storage/async-storage$': require.resolve(
       '@react-native-async-storage/async-storage/jest/async-storage-mock.js',
     ),
+    '^expo-file-system$': '<rootDir>/__mocks__/expo-file-system.js',
     '^react-native-url-polyfill/auto$': '<rootDir>/__mocks__/react-native-url-polyfill-auto.js',
   },
   transformIgnorePatterns: [

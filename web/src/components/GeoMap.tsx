@@ -6,12 +6,12 @@
 import type { Feature, FeatureCollection, Point } from 'geojson';
 import maplibregl, { type ExpressionSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  KORT_LAG, boundsOf, kortStedEgenskaber, samlKortSteder,
+  KORT_LAG, boundsOf, kortSkygger, kortStedEgenskaber, samlKortSteder,
   type KortLag, type KortSamling, type KortStedSamlet, type Periode,
 } from '@daa/core';
-import { KORT_SKRIFTER, MINI_MAX_ZOOM } from '@daa/map-style';
+import { KLYNGE_MAX_ZOOM, KLYNGE_RADIUS_PX, KORT_SKRIFTER, MINI_MAX_ZOOM, SKYGGE_ID, skyggeLag } from '@daa/map-style';
 import { minitegnId, seglId } from '@daa/map-style/tegn';
 import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
@@ -25,6 +25,7 @@ import { registrerSeglBilleder } from './kortSeglBilleder';
 import { registrerTraeMoenster } from './traeMoenster';
 
 const KORT_FORKLARING = 'Hult punkt = omtrentlig placering';
+const KORT_FORKLARING_SKYGGE = 'Hult punkt = omtrentlig placering · skygge = et sted i området';
 const OVERLAP = { 'icon-allow-overlap': true, 'text-allow-overlap': true, 'icon-ignore-placement': true } as const;
 // Minitegnene står over det samlede segl og bærer samme stedsnøgle som seglet under dem, så et klik/hover på dem
 // åbner samme sted.
@@ -58,10 +59,13 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
   map.addSource('kort-steder', {
     type: 'geojson', data: TOM,
     // Ingen kildelinje for koordinaterne: Wikidata er CC0, og projektejeren vil ikke nævne den (4/12).
-    cluster: klynger, clusterRadius: 50, clusterMaxZoom: 14,
+    cluster: klynger, clusterRadius: KLYNGE_RADIUS_PX, clusterMaxZoom: KLYNGE_MAX_ZOOM,
     clusterProperties: { sum: ['+', ['get', 'antal']] },
   });
   map.addSource('kort-graa', { type: 'geojson', data: TOM, cluster: false });
+  // Skyggen ligger under alle segllag (først tilføjet) og er ikke klikbar.
+  map.addSource(SKYGGE_ID, { type: 'geojson', data: TOM, cluster: false });
+  map.addLayer(skyggeLag(T.bordeaux));
   const billede: ExpressionSpecification = ['concat', 'segl-', ['get', 'art'], '-', ['get', 'variant']];
   const erSamlet: ExpressionSpecification = ['==', ['get', 'art'], 'samlet'];
   const talTekst: ExpressionSpecification = [
@@ -108,6 +112,7 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
 
 export function GeoMap({
   points, lag = KORT_LAG, periode, visUdenAar = true, visTal = true, mode = 'explorer', personNavn, onVaelgPerson, onVaelgGods, height, pynt,
+  filtre, filtreAabne = false, onLukFiltre, tomTekst, fuldSkaerm = false,
 }: {
   /** Linjefiltrerede punkter; lag og periode anvendes her via samlKortSteder. */
   points: GeoPoint[];
@@ -125,12 +130,25 @@ export function GeoMap({
   height?: number | string;
   /** Kortpynt (målestok, kompasrose, evt. kartouche). Ingen pynt uden prop. */
   pynt?: { kartouche?: string };
+  /** Filterknapper i rammen (øverst til venstre); tegnes under stedboksen. */
+  filtre?: ReactNode;
+  /** Mens et filter er åbent, lukker ethvert kortklik kun filtrene (én ting åben ad gangen). */
+  filtreAabne?: boolean;
+  onLukFiltre?: () => void;
+  /** Tekst inde på kortet, fx når lagvalget ikke levner nogen steder. */
+  tomTekst?: string;
+  /** Knap til fuld skærm for hele rammen (kun i explorer). */
+  fuldSkaerm?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const callbacksRef = useRef({ onVaelgPerson, onVaelgGods });
+  const callbacksRef = useRef({ onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre });
   const rammeRef = useRef<HTMLDivElement>(null);
+  // Var et filter åbent, da trykket begyndte? KortFiltre lukker sig selv på pointerdown, så MapLibres click (efter
+  // pointerup) ville ellers se et allerede lukket filter og åbne sted/person.
+  const aabneVedTryk = useRef(false);
   const [aaben, setAaben] = useState<AabenBoks | null>(null);
+  const [fuld, setFuld] = useState(false);
   const periodeRef = useRef(periode);
   const tallRef = useRef(mode !== 'mini' && visTal);
   const popupRef = useRef<maplibregl.Popup | null>(null);
@@ -144,8 +162,13 @@ export function GeoMap({
     [points, lag, periode, visUdenAar],
   );
   // Ref-opdatering SKAL ske i en effect, ikke under render (react-hooks/refs).
-  useEffect(() => { callbacksRef.current = { onVaelgPerson, onVaelgGods }; periodeRef.current = periode; tallRef.current = tallene; });
+  useEffect(() => {
+    callbacksRef.current = { onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre };
+    periodeRef.current = periode; tallRef.current = tallene;
+  });
   const lukBoks = useCallback(() => setAaben(null), []);
+  // Én ting åben ad gangen: åbner et filter, lukker stedboksen.
+  useEffect(() => { if (filtreAabne) setAaben(null); }, [filtreAabne]);
 
   // Kort oprettes ÉN gang pr. mount — data-opdateringer sker via separat effect.
   useEffect(() => {
@@ -161,6 +184,15 @@ export function GeoMap({
     let afmonteret = false;
     const ryddTrae = registrerTraeMoenster(map);
     if (mode === 'explorer') map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    if (mode === 'explorer' && fuldSkaerm && rammeRef.current) {
+      // Hele rammen (kort + filtre + pynt) går i fuld skærm; på iPhone falder MapLibre selv tilbage til CSS-fuldskærm.
+      const fuldKontrol = new maplibregl.FullscreenControl({ container: rammeRef.current });
+      fuldKontrol.on('fullscreenstart', () => setFuld(true));
+      fuldKontrol.on('fullscreenend', () => setFuld(false));
+      map.addControl(fuldKontrol, 'top-right');
+    }
+    // Fuld skærm og vinduesskift ændrer kortets størrelse: en åben boks står så forkert placeret.
+    map.on('resize', () => setAaben(null));
     if (pynt) map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 
     // Hover-tekst: stedets navn (og antal ved flere). setText (ikke setHTML): navnene kommer fra databasen.
@@ -170,6 +202,7 @@ export function GeoMap({
     const tilfoejInteraktion = () => {
       // MapLibre giver det øverste hit først, så overlappende segl kun udløser ét klik.
       map.on('click', KLIKLAG, (e) => {
+        if (aabneVedTryk.current || callbacksRef.current.filtreAabne) { callbacksRef.current.onLukFiltre?.(); return; }
         const feature = e.features?.[0];
         if (!feature) return;
         const clusterId = feature.properties?.cluster_id;
@@ -199,6 +232,10 @@ export function GeoMap({
       // Klik på tomt kort lukker boksen (klik på et segl rammer sted-/klyngelaget og lader boksen være).
       const klikbare = mode === 'explorer' ? KLIKLAG : KLIKLAG.filter((l) => l !== 'kort-klynger');
       map.on('click', (e) => {
+        // Dette er den sidste click-lytter: her nulstilles trykket (laglytteren har allerede set det).
+        const varAabent = aabneVedTryk.current || callbacksRef.current.filtreAabne;
+        aabneVedTryk.current = false;
+        if (varAabent) { callbacksRef.current.onLukFiltre?.(); return; }
         if (map.queryRenderedFeatures(e.point, { layers: klikbare }).length === 0) setAaben(null);
       });
       map.on('movestart', () => setAaben(null));
@@ -253,11 +290,18 @@ export function GeoMap({
       stedMapRef.current = new Map([...samling.steder, ...samling.graa].map((s) => [s.noegle, s]));
       const sted = map.getSource('kort-steder') as maplibregl.GeoJSONSource | undefined;
       const graa = map.getSource('kort-graa') as maplibregl.GeoJSONSource | undefined;
-      if (!sted || !graa) return; // lagene er ikke tilføjet endnu; tilfoejLag-sporet kalder anvend bagefter
+      const skygger = map.getSource(SKYGGE_ID) as maplibregl.GeoJSONSource | undefined;
+      if (!sted || !graa || !skygger) return; // lagene er ikke tilføjet endnu; tilfoejLag-sporet kalder anvend bagefter
       // Klyngetallet er layout, ikke data: følg visTal også efter, at laget er oprettet.
       if (map.getLayer('kort-klynger')) map.setLayoutProperty('kort-klynger', 'text-field', klyngeTekst(tallene));
       sted.setData({ type: 'FeatureCollection', features: samling.steder.map((s) => stedFeature(s, false, tallene)) });
       graa.setData({ type: 'FeatureCollection', features: samling.graa.map((s) => stedFeature(s, true, tallene)) });
+      skygger.setData({
+        type: 'FeatureCollection',
+        features: kortSkygger(samling.steder).map((k): Feature => ({
+          type: 'Feature', geometry: { type: 'Point', coordinates: [k.lon, k.lat] }, properties: {},
+        })),
+      });
       const vist = samling.steder.length ? samling.steder : samling.graa;
       const bounds = boundsOf(vist.flatMap((s) => s.punkter));
       const periodeNoegle = periode ? `${periode.fra}-${periode.til}` : '';
@@ -277,25 +321,54 @@ export function GeoMap({
   }, [samling, tallene, mode, points, periode, visUdenAar]);
 
   // Fast forklaring af de hule segl (PE 3/12, valg c): vises kun, når mindst ét vist sted er omtrentligt, og ikke i
-  // minikortet (160 px, statisk), hvor teksten ville fylde mere end kortet kan bære.
-  const visForklaring = mode !== 'mini' && [...samling.steder, ...samling.graa].some((s) => s.omtrentlig !== 'ingen');
+  // minikortet (160 px, statisk), hvor teksten ville fylde mere end kortet kan bære. Også når et vist sted kun har en
+  // skygge (en by eller et sogn med sikkert punkt, #627).
+  const harSkygge = samling.steder.some((s) => s.skyggeM != null);
+  const visForklaring = mode !== 'mini'
+    && (harSkygge || [...samling.steder, ...samling.graa].some((s) => s.omtrentlig !== 'ingen'));
 
   return (
     <div
       ref={rammeRef}
+      className="kort-ramme"
+      // Capture på rammen kører før KortFiltres dokument-lytter og fanger altså filterets tilstand ved trykket.
+      onPointerDownCapture={() => { aabneVedTryk.current = filtreAabne; }}
       // Escape med fokus på kortet lukker boksen (med fokus i boksen klarer den det selv); ikke et dokument-lyt.
       onKeyDown={(e) => { if (e.key === 'Escape' && aaben) lukBoks(); }}
       style={{
         position: 'relative',
         height: height ?? (mode === 'mini' ? 160 : '100%'),
         width: '100%',
-        borderRadius: 14,
+        borderRadius: fuld ? 0 : 14,
         overflow: 'hidden',
-        border: `1px solid ${T.line}`,
+        border: fuld ? 'none' : `1px solid ${T.line}`,
       }}
     >
       <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
-      {pynt && <KortPynt kartouche={pynt.kartouche} />}
+      {pynt && <KortPynt kartouche={pynt.kartouche} underFiltre={filtre != null} />}
+      {tomTekst && (
+        <div
+          data-testid="kort-tom"
+          style={{
+            position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: 2,
+            pointerEvents: 'none', background: '#f8f3e6', color: T.inkSecondary, fontFamily: T.serif,
+            fontSize: 15, padding: '8px 14px', border: `1px solid ${T.line}`, borderRadius: 6, textAlign: 'center',
+          }}
+        >
+          {tomTekst}
+        </div>
+      )}
+      {filtre != null && (
+        <div
+          data-testid="kort-filtre"
+          style={{
+            position: 'absolute', left: 12, top: 12, bottom: 12, right: 0, zIndex: 3, paddingRight: 52,
+            display: 'flex', flexDirection: 'column', pointerEvents: 'none',
+          }}
+        >
+          <div style={{ pointerEvents: 'auto', display: 'contents' }}>{filtre}</div>
+        </div>
+      )}
       {aaben && (
         <div style={{ position: 'absolute', left: aaben.venstre, top: aaben.top, bottom: aaben.bund, zIndex: 4 }}>
           <KortStedBoks
@@ -308,12 +381,12 @@ export function GeoMap({
         <div
           data-testid="kort-forklaring"
           style={{
-            position: 'absolute', left: 12, bottom: 8, zIndex: 3, pointerEvents: 'none',
+            position: 'absolute', left: 12, bottom: 8, zIndex: 2, pointerEvents: 'none', // under filtrene (3) og stedboksen (4)
             background: 'rgba(248, 243, 230, 0.82)', color: T.inkSecondary, fontFamily: T.serif,
             fontSize: 11.5, lineHeight: 1.4, padding: '0 6px',
           }}
         >
-          {KORT_FORKLARING}
+          {harSkygge ? KORT_FORKLARING_SKYGGE : KORT_FORKLARING}
         </div>
       )}
     </div>

@@ -19,7 +19,8 @@ jest.mock('../../lib/auth', () => ({
 const mockGetSession = jest.fn();
 const mockUnsubscribe = jest.fn();
 const mockOnAuth = jest.fn();
-jest.mock('../../lib/supabase', () => ({ supabase: {
+jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
+jest.mock('../../lib/supabase', () => ({ sessionsloesKlient: () => null, supabase: {
   auth: {
     getSession: () => mockGetSession(),
     onAuthStateChange: (cb: unknown) => { mockOnAuth(cb); return { data: { subscription: { unsubscribe: mockUnsubscribe } } }; },

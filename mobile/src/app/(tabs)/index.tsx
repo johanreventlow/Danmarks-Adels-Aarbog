@@ -1,7 +1,7 @@
 // Hjem — årbogens hoved, Dine slægter og den doserede strøm fra @daa/feed.
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList, type ListRenderItem, Pressable, RefreshControl, ScrollView, StyleSheet, View,
   type ViewToken,
@@ -21,10 +21,10 @@ import { useAarbogFeedgrundlag } from '../../data/aarbog';
 import { useSlaegtsVaaben } from '../../data/vaaben';
 import { SLAEGTER, type Slaegt } from '../../data/slaegter';
 import { epochDay, newSeed, todayISO } from '../../lib/feedSession';
-import { FEED_FOERSTE_UDDELING_FRIST_MS, foersteUddeling, genoptag, naesteSide } from '../../lib/feedUddeling';
+import { beholdGyldige, FEED_FOERSTE_UDDELING_FRIST_MS, foersteUddeling, frisktKortgrundlag, genoptag, naesteSide } from '../../lib/feedUddeling';
 import { createSeenStore, toSeenWeights } from '../../lib/seenCards';
 import { useFaellesBogmaerker } from '../../navigation/BogmaerkerProvider';
-import { selectDitFokus, selectMeId, useStore } from '../../store/useStore';
+import { appStartMs, selectDitFokus, selectMeId, useStore } from '../../store/useStore';
 import { Border, Colors, Fonts, HomeSize, NavigationSize, Radius, Space, Type } from '../../theme/tokens';
 
 const AARBOGEN = 'Danmarks Adels Aarbog';
@@ -35,9 +35,11 @@ const PAGE_SIZE = 12;
 // egen identitet (samle) — registreres ikke i set-hukommelsen (spec §5.3).
 const SEEN_EXCLUDED_KINDS = new Set<FeedCard['kind']>(['slaegt', 'samle']);
 
+let foersteKortLogget = false; // én målelinje pr. appproces
+
 export default function HomeScreen() {
   const router = useRouter();
-  const { harModel, biosStatus, loadEpoch, bygFeed, personTilKort } = useAarbogFeedgrundlag();
+  const { harModel, biosStatus, loadEpoch, fornyetEpoch, bygFeed, personTilKort } = useAarbogFeedgrundlag();
   const meId = useStore(selectMeId);
   // Forsiden følger kun Dit stamtræ, aldrig slægtens stamtræ.
   const focusId = useStore(selectDitFokus);
@@ -120,6 +122,7 @@ export default function HomeScreen() {
   // viste kort — kortene under læserens finger nulstilles aldrig midt i scroll.
   const streamRef = useRef<FeedStream | null>(null);
   const streamNoegleRef = useRef<string | null>(null);
+  const streamFornyetEpochRef = useRef(fornyetEpoch);
   const shownRef = useRef<readonly FeedCard[]>([]);
   const [shown, setShown] = useState<readonly FeedCard[]>([]);
   const [done, setDone] = useState(false);
@@ -137,6 +140,20 @@ export default function HomeScreen() {
     setShown([]);
     setDone(false);
   }, [harModel]);
+
+  // Fjern tilbagekaldte kort ved epokeskiftet, også hvis bogmærkesnapshottet endnu ikke er klar til genoptagelse.
+  useLayoutEffect(() => {
+    if (streamRef.current === null || streamFornyetEpochRef.current === fornyetEpoch) return;
+    if (shownRef.current.length > 0) {
+      const grundlag = frisktKortgrundlag(useStore.getState());
+      const beholdt = beholdGyldige(shownRef.current, grundlag, grundlag.bioTom);
+      if (beholdt !== shownRef.current) {
+        shownRef.current = beholdt;
+        setShown(beholdt);
+      }
+    }
+    setDone(false);
+  }, [fornyetEpoch]);
 
   useEffect(() => {
     if (!harModel || seenWeights === null || !bookmarkSnapshotReady || !bookmarkedSnapshot) return;
@@ -166,15 +183,22 @@ export default function HomeScreen() {
       streamRef.current = r.stream;
       shownRef.current = r.shown;
     }
+    streamFornyetEpochRef.current = fornyetEpoch;
+    // Måling (lokal kopi, Task 12): tid fra appstart til første forsidekort og datakilden. Kun i dev, kun tal.
+    if (typeof __DEV__ !== 'undefined' && __DEV__ && !foersteKortLogget && shownRef.current.length > 0) {
+      foersteKortLogget = true;
+      console.log(`forside: første kort efter ${Date.now() - appStartMs} ms (kilde ${useStore.getState().source})`);
+    }
     // Ægte synkronisering med en ekstern, tilstandsfuld cursor — en effekt er det rigtige værktøj her.
     setShown(shownRef.current);
     // Slutmarkeringen vises først, når biografierne er afgjort.
     setDone(alleAfgjort && streamRef.current.done());
     setRefreshing(false);
-  }, [harModel, bygFeed, seed, today, meId, focusId, bookmarkSnapshotReady, bookmarkedSnapshot, seenWeights, alleAfgjort, fristUdloebet, loadEpoch]);
+  }, [harModel, bygFeed, seed, today, meId, focusId, bookmarkSnapshotReady, bookmarkedSnapshot, seenWeights, alleAfgjort, fristUdloebet, biosStatus, loadEpoch, fornyetEpoch]);
 
   const handleEndReached = useCallback(() => {
     if (!streamRef.current || appendingRef.current || streamRef.current.done()) return;
+    if (streamFornyetEpochRef.current !== useStore.getState().fornyetEpoch) return;
     appendingRef.current = true;
     setAppending(true);
     // stream.next() er synkron (ordningen er allerede beregnet, spec §3.5) — rAF giver blot
@@ -182,7 +206,7 @@ export default function HomeScreen() {
     // genopbygning imellem har måske skiftet den.
     requestAnimationFrame(() => {
       const stream = streamRef.current;
-      if (stream) {
+      if (stream && streamFornyetEpochRef.current === useStore.getState().fornyetEpoch) {
         shownRef.current = [...shownRef.current, ...naesteSide(stream, PAGE_SIZE, alleAfgjort)];
         setShown(shownRef.current);
         setDone(alleAfgjort && stream.done());

@@ -34,7 +34,7 @@ const naesten = (a: string, b: string) => { const x = norm(a), y = norm(b); retu
 const aktive = (v: UdgaveFaktaVisning) => v.linjer.filter((l) => !l.daempet && !l.omstridt);
 const hash = (v: UdgaveFaktaVisning) => createHash('sha256').update(JSON.stringify([v.linjer, v.kunI])).digest('hex').slice(0, 16);
 const linjeUd = (l: UdgaveFaktaLinje) => ({
-  type: l.faktatype, vaerdi: l.vaerdi, fornavne: l.fornavne ?? null, noter: l.noter.map((n) => (n.art === 'enig' ? `✓ ${n.udgave.label}` : `${n.udgave.label} skriver: ${n.vaerdier.join('; ')}`)),
+  type: l.faktatype, vaerdi: l.vaerdi, fornavne: l.fornavne ?? null, noter: l.noter.filter((n) => n.art !== 'sted' /* #731: værdien er ens */).map((n) => (n.art === 'enig' ? `✓ ${n.udgave.label}` : `${n.udgave.label} skriver: ${n.vaerdier.join('; ')}`)),
   ogsaaSom: (l.ogsaaSom ?? []).map((o) => `${o.frase}: ${o.vaerdi}`), kilder: l.kilder.map((k) => k.label),
 });
 

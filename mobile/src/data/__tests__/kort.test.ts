@@ -366,3 +366,20 @@ describe('livsrejseBegivenheder (alerten ved tryk på livsrejsens segl)', () => 
     expect(livsrejseBegivenheder(foedsel, [foedsel, { ...doed, detalje: null }], '1', model, tomAux)).toBeNull();
   });
 });
+
+describe('kortSteder skyggeM', () => {
+  const samling = (): ReturnType<typeof samlKortSteder> => {
+    const s = samlKortSteder([punkt()]);
+    return { ...s, steder: s.steder.map((x) => ({ ...x, skyggeM: 2000 })),
+      graa: [{ ...s.steder[0], skyggeM: 3000 }] };
+  };
+  test('vist sted arver skyggeM, gråt sted får null', () => {
+    const [vist, graa] = kortSteder(samling(), true);
+    expect(vist.skyggeM).toBe(2000);
+    expect(graa.daempet).toBe(true);
+    expect(graa.skyggeM).toBeNull();
+  });
+  test('sted uden skyggeM får null', () => {
+    expect(kortSteder(samlKortSteder([punkt()]), true)[0].skyggeM).toBeNull();
+  });
+});

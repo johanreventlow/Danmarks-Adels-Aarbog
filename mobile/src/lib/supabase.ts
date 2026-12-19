@@ -29,3 +29,22 @@ export const supabase = supabaseEnabled
       },
     })
   : null;
+
+// Gæsteklient uden session (ingen persistering, ingen token-fornyelse): data hentet med den er det, en anon-bruger
+// ser, uanset om telefonen har en gemt login-session. Egen storageKey, så den aldrig rører den delte klients
+// session. Memoiseret, så `sb === sessionsloesKlient()` er et strukturelt mærke i indlæsningen.
+let sessionsloes: NonNullable<typeof supabase> | null | undefined;
+export function sessionsloesKlient(): NonNullable<typeof supabase> | null {
+  if (sessionsloes !== undefined) return sessionsloes;
+  sessionsloes = supabaseEnabled
+    ? createClient(url as string, anonKey as string, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+          storageKey: 'daa-gaest',
+        },
+      })
+    : null;
+  return sessionsloes;
+}

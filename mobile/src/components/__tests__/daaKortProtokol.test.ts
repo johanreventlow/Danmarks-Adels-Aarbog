@@ -29,6 +29,14 @@ describe('laesFraKort', () => {
 });
 
 it('sender en komplet steder-besked som JSON', () => {
-  expect(kodTilKort({ t: 'steder', v: 4, visTal: true, forklaring: false, steder: [] }))
-    .toBe('{"t":"steder","v":4,"visTal":true,"forklaring":false,"steder":[]}');
+  expect(kodTilKort({ t: 'steder', v: 4, visTal: true, forklaring: false, skygger: [], skyggeForklaring: false, steder: [] }))
+    .toBe('{"t":"steder","v":4,"visTal":true,"forklaring":false,"skygger":[],"skyggeForklaring":false,"steder":[]}');
+});
+
+it('roundtripper skygger og skyggeForklaring som gyldig JSON', () => {
+  const besked = {
+    t: 'steder' as const, v: 5, visTal: true, forklaring: true,
+    skygger: [{ lat: 55.5, lon: 10.5 }], skyggeForklaring: true, steder: [],
+  };
+  expect(JSON.parse(kodTilKort(besked))).toEqual(besked);
 });

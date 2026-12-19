@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { kortSkygger } from '@daa/core';
 import type { KortSted } from '../../data/kort';
 import { Colors, NavigationSize, Radius, Space } from '../../theme/tokens';
 import { Body, BtnLabel } from '../Typography';
@@ -50,11 +51,13 @@ export const DaaKort = forwardRef<DaaKortRef, DaaKortProps>(function DaaKort({
 
   const sendSteder = useCallback((nyeSteder: KortSted[]) => {
     if (!klar.current) return;
+    const skygger = kortSkygger(nyeSteder.filter((s) => !s.daempet));
     send({
       t: 'steder', v: ++version.current,
       visTal: nyeSteder[0]?.egenskaber.visTal ?? true,
       // Forklaringen vises, når et sted er tegnet hult (omtrentlig placering).
       forklaring: nyeSteder.some(({ egenskaber: { variant } }) => variant === 'hul' || variant === 'graa-hul'),
+      skygger, skyggeForklaring: skygger.length > 0,
       steder: nyeSteder.map(({ egenskaber, lat, lon }) => ({ ...egenskaber, lat, lon })),
     });
   }, [send]);

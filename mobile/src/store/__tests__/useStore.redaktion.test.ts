@@ -17,7 +17,8 @@ jest.mock('../../lib/auth', () => ({
   signIn: (...a: unknown[]) => mockSignIn(...a),
   fetchProfile: (...a: unknown[]) => mockFetchProfile(...a),
 }));
-jest.mock('../../lib/supabase', () => ({ supabase: {
+jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
+jest.mock('../../lib/supabase', () => ({ sessionsloesKlient: () => null, supabase: {
   auth: { getSession: async () => ({ data: { session: { user: { id: 'u2' } } } }) },
 } }));
 
