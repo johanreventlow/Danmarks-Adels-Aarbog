@@ -1,7 +1,7 @@
 // Port af loadFromSupabase() fra design-HTML (linje 881-960), via supabase-js.
 // Producerer mellem-formen db = {persons, unions, parentChild} + aux. buildModel kaldes
 // SEPARAT bagefter (i storen) for at udlede parentId/spouse + indekser.
-import { supabase, supabaseEnabled } from '../lib/supabase';
+import { supabase, supabaseEnabled, sessionsloesKlient } from '../lib/supabase';
 import { hentGeoDatoer, hentGeoDetaljer, hentGeoEjerskaber } from './geoDatoer';
 import { buildAux } from './buildAux';
 import type { VaabenLag } from './vaabenGenhent';
@@ -97,6 +97,12 @@ export type LoadResult = {
   storieBy: StorieBy;
   // Redaktionel pin/skjul-kurering; [] betyder almindeligt, ukurateret fase 2-feed.
   feedPins: FeedPinInput[];
+  // Lokal kopi: var indlæsningen på den sessionsløse gæsteklient (sb === sessionsloesKlient())?
+  sessionsloes: boolean;
+  // Rå levende-/privat-flag pr. hentet personrække (rå id), uden Boolean-tvang — null bevares.
+  raaPersonFlag: { id: string; levende: boolean | null; privat: boolean | null }[];
+  // Sand, når den tolerante hentning faldt tilbage til tomt pga. fejl (ikke blot var tom).
+  degraderet: { haendelser: boolean; historier: boolean; livsdatoer: boolean; pins: boolean };
 };
 
 export function mapAppPersons(
@@ -262,7 +268,21 @@ export function compareParentOrder(
 // Henter alt fra Supabase og bygger mellem-formen. Kaster ved fejl — kalderen falder tilbage
 // til offline-seed.
 // Let genhentning af våbenlaget (data/vaabenGenhent.ts): samme tabeller og samme opbygning som opstarten nedenfor.
-type Klient = NonNullable<typeof supabase>;
+export type Klient = NonNullable<typeof supabase>;
+
+// Deler ét løfte mellem alle kaldere (igangværende og lykkede). Afvises løftet, glemmes det, så et nyt kald
+// (fx genhentGeo efter geoFejl) kan prøve forfra.
+function delLoeftet<T>(hent: () => Promise<T>): () => Promise<T> {
+  let loefte: Promise<T> | null = null;
+  return () => {
+    if (!loefte) {
+      const p = hent();
+      loefte = p;
+      p.catch(() => { if (loefte === p) loefte = null; });
+    }
+    return loefte;
+  };
+}
 const VAABEN_PREFIX = 'coat_of_arms:';
 
 // null = kunne ikke hentes; kalderen beholder så det hidtidige våbenlag (ingen tom forside efter et netværksudfald).
@@ -315,21 +335,24 @@ export async function hentVaabenLag(klient: Klient | null = supabase): Promise<V
 export async function loadFromSupabase(opts?: {
   includePrivat?: boolean;
   collapse?: boolean; // default true; redaktion slår FRA for at se de separate DB-poster (spec §8)
+  klient?: Klient; // default den delte klient; den sessionsløse gæsteklient giver gæstevisningen
 }): Promise<LoadResult> {
-  if (!supabaseEnabled || !supabase) throw new Error('Supabase ikke konfigureret');
-  const sb = supabase;
+  const sb = opts?.klient ?? supabase;
+  if (!supabaseEnabled || !sb) throw new Error('Supabase ikke konfigureret');
 
   // Start "forældre ukendt"-markerings-hentningen NU, så den overlapper hoved-batchen (ingen
   // data-afhængighed af canonicalIdById — buildParentsUnknown kanoniserer bagefter). Spejler web.
   const puRowsP = fetchParentsUnknownRows(sb);
+  // Hvilke tolerante hentninger der faldt tilbage til tomt pga. fejl (en tom samling alene er ikke bevis for fejl).
+  const degraderet = { haendelser: false, historier: false, livsdatoer: false, pins: false };
   // Samme mønster for livsdato (fase1-design.md §6.1): starter parallelt med hoved-batchen,
   // kanoniseres først når collapsed.canonicalIdById findes.
-  const livsdatoRowsP = fetchLivsdatoRows(sb);
+  const livsdatoRowsP = fetchLivsdatoRows(sb, () => { degraderet.livsdatoer = true; });
   // Hændelsesprojektionen følger samme tolerante parallel-load og kanoniseres efter collapse.
-  const haendelseRowsP = fetchHaendelseRows(sb);
+  const haendelseRowsP = fetchHaendelseRows(sb, () => { degraderet.haendelser = true; });
   // Stories og pins starter parallelt; story-person-id'er kanoniseres først efter collapse.
-  const storyRowsP = fetchStoryRows(sb);
-  const feedPinsP = fetchFeedPins(sb);
+  const storyRowsP = fetchStoryRows(sb, () => { degraderet.historier = true; });
+  const feedPinsP = fetchFeedPins(sb, () => { degraderet.pins = true; });
   // Gods→gods-relationer (sammenlagt_i, hører_under) i ÉT filtreret opslag. En fejl fælder indlæsningen (som selve
   // godsopslaget; LoadGate viser fejlen med »Prøv igen«): uden relationerne stod de sammenlagte dublet-skaller som
   // ekstra godser uden ejere (#471, projektejerens afgørelse 29/11). Den tomme .catch forhindrer kun en advarsel om
@@ -455,6 +478,10 @@ export async function loadFromSupabase(opts?: {
   // Biografierne hentes ikke her, men af loadBios() nedenfor (se LoadResult.loadBios). Personerne bygges med
   // bio:''; storen stempler biografierne ind efter identitets-collapse, så v2-tekst ikke klistres sammen på tværs
   // af aliaser.
+  // Rå levende-/privat-flag uden Boolean-tvang (null bevares), før mapAppPersons og privat-filteret.
+  const raaPersonFlag = (persons || []).map((p) => ({
+    id: String(p.id), levende: p.levende ?? null, privat: p.privat ?? null,
+  }));
   const appPersons = mapAppPersons(persons || [], {}, opts?.includePrivat ?? false, boernIder(members || []));
 
   // koen pr. person — bruges KUN til at afgøre forælder-rækkefølge nedenfor (ordinal er
@@ -518,7 +545,7 @@ export async function loadFromSupabase(opts?: {
   const db = collapsed.db;
   // Alle rå person-id'er (også aliaser), som før; rækkerne nøgles på kanonisk id ved mapningen.
   const bioPersonIds = (persons || []).map((person) => Number(person.id)).filter(Number.isFinite);
-  const loadBios = () => hentBios(sb, bioPersonIds, collapsed.canonicalIdById);
+  const loadBios = delLoeftet(() => hentBios(sb, bioPersonIds, collapsed.canonicalIdById));
 
   // Billedstørrelser (Slice B3 'thumb' + Slice C 'medium'): berig hver media-række med sine
   // variant-stier (hvis nogen) — downstream (buildAux/lib/media.ts) forbruger dermed bare to
@@ -553,7 +580,7 @@ export async function loadFromSupabase(opts?: {
   // Geo-lag: starter TOMT (review 27 P3, "lazy geo-kæde") — place+fact hentes ikke ved cold-start.
   // loadGeo() nedenfor henter dem + bygger den rigtige Geo, kaldt af storen ved første kort-brug.
   const geo = EMPTY_GEO;
-  const loadGeo = async (): Promise<Geo> => {
+  const loadGeo = delLoeftet(async (): Promise<Geo> => {
     // Geo-lag: godser m. sted (allerede hentet ovenfor), ALLE steder, geo-bærende fakta. En fejl i place/fact
     // kastes videre: storen sætter geoFejl, og kortet viser »Kunne ikke hente steder« + »Prøv igen«
     // (mobilkortets design 5/12) i stedet for et tavst tomt kort. Kort spor 2: også steder uden koordinat hentes (med parent_id, type og
@@ -605,7 +632,7 @@ export async function loadFromSupabase(opts?: {
       },
       collapsed.canonicalIdById,
     );
-  };
+  });
 
   const genCoordsByPerson = buildGenCoords(extIds, lineage, collapsed.canonicalIdById);
   const puRows = await puRowsP;
@@ -661,6 +688,9 @@ export async function loadFromSupabase(opts?: {
     haendelserBy,
     storieBy,
     feedPins,
+    sessionsloes: sb === sessionsloesKlient(),
+    raaPersonFlag,
+    degraderet,
   };
 }
 

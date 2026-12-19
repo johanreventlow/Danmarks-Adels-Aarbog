@@ -67,11 +67,13 @@ async function bladrFeed(sb: NonNullable<typeof supabase>): Promise<HaendelseRow
 
 export async function fetchHaendelseRows(
   sb: NonNullable<typeof supabase>,
+  onDegraderet?: () => void,
 ): Promise<HaendelseRowsResult> {
   try {
     return await bladrFeed(sb);
   } catch (e) {
     console.warn('[haendelser] utilgængelig — arkiv-/hændelseskort udelades:', e);
+    onDegraderet?.();
     return { rows: [], narrativer: [], sources: [] };
   }
 }
