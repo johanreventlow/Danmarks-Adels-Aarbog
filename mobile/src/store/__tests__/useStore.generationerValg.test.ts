@@ -41,7 +41,9 @@ const svar = (udgaveLag: Record<string, unknown> = {}) => ({
   db: db(), udgaveLag, aux: {}, rootId: 'olav', focusId: 'ida', relAId: 'olav', relBId: 'ida',
   canonicalIdById: {}, mergedFrom: {},
   geo: { points: [] }, loadGeo: async () => ({ points: [] }),
-  loadBios: () => Promise.resolve({ bioBy: {}, komplet: true }),
+  loadBios: () => Promise.resolve({
+    bioBy: {}, komplet: true, hentede: ['olav', 'karl', 'else', 'ida', 'jens', 'per', 'tove', 'tina', 'tor', 'tage'],
+  }),
   genCoordsByPerson: {}, parentsUnknownByPerson: {}, livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [],
 });
 const mockSeed = () => ({

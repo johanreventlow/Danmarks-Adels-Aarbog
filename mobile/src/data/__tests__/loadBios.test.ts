@@ -11,8 +11,8 @@ const raekke = (personId: number, tekst: string, order = 1) => ({
 
 type Kald = { fn: string; ids: number[] };
 
-// Falsk klient: kontrakt v2; bio-RPC'en svarer med én række pr. id, undtagen når `fejler(ids)` siger nej.
-function falskKlient(fejler: (ids: number[]) => boolean = () => false) {
+// Falsk klient: kontrakt v2, én række pr. id med bio, medmindre hele bidden fejler.
+function falskKlient(fejler: (ids: number[]) => boolean = () => false, udenBio: number[] = []) {
   const kald: Kald[] = [];
   let samtidige = 0;
   let maksSamtidige = 0;
@@ -25,7 +25,7 @@ function falskKlient(fejler: (ids: number[]) => boolean = () => false) {
     await new Promise((r) => setTimeout(r, 1));
     samtidige--;
     if (fejler(ids)) return { data: null, error: { code: '57014' } };
-    return { data: ids.map((id) => raekke(id, `Bio ${id}`)), error: null };
+    return { data: ids.filter((id) => !udenBio.includes(id)).map((id) => raekke(id, `Bio ${id}`)), error: null };
   });
   return { sb: { rpc } as never, kald, maks: () => maksSamtidige };
 }
@@ -61,6 +61,14 @@ test('hentBios: en halvdel der bliver ved med at fejle koster kun sine egne id\'
   expect(Object.keys(res.bioBy)).toHaveLength(35);
 });
 
+test('hentBios: hentede er rå id\'er fra lykkede bidder, også når RPC\'en ikke returnerer en bio', async () => {
+  const { sb } = falskKlient((del) => del.includes(1), [26, 51]);
+  const res = await hentBios(sb, ids(51), { '51': '26' });
+  expect(res.komplet).toBe(false);
+  expect(res.bioBy['26']).toBeUndefined();
+  expect(res.hentede).toEqual(ids(51).slice(25).map(String));
+});
+
 test('hentBios: kaster når alle bidder fejler', async () => {
   const { sb } = falskKlient(() => true);
   await expect(hentBios(sb, ids(10), {})).rejects.toThrow('PUBLIC_BIO_SOURCE_VERSIONS_UNAVAILABLE');
@@ -82,7 +90,7 @@ test('hentBios: alias i en anden bid end den kanoniske nøgles på kanonisk id',
 
 test('hentBios: ingen id\'er = intet kald, komplet', async () => {
   const rpc = jest.fn();
-  await expect(hentBios({ rpc } as never, [], {})).resolves.toEqual({ bioBy: {}, komplet: true });
+  await expect(hentBios({ rpc } as never, [], {})).resolves.toEqual({ bioBy: {}, komplet: true, hentede: [] });
   expect(rpc).not.toHaveBeenCalled();
 });
 

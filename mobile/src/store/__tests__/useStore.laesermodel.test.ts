@@ -27,11 +27,11 @@ jest.mock('../../lib/supabase', () => ({ sessionsloesKlient: () => null, supabas
   },
 } }));
 
+import type { LoadedBios } from '../../data/load';
 import { useStore } from '../useStore';
 
-type Bios = { bioBy: Record<string, string>; komplet: boolean };
 // Et svar fra loadFromSupabase med én person ved navn `navn` (»Levende« = redaktørens model, »Gæst« = den offentlige).
-const svar = (navn: string, bios: Promise<Bios> = Promise.resolve({ bioBy: {}, komplet: true })) => ({
+const svar = (navn: string, bios: Promise<LoadedBios> = Promise.resolve({ bioBy: {}, komplet: true, hentede: ['1'] })) => ({
   db: { persons: [{ id: '1', name: navn, born: null, died: null, years: '', title: '', bio: '', privat: false }],
         unions: [], parentChild: [] },
   aux: {},
@@ -110,14 +110,14 @@ describe('logout og SIGNED_OUT rydder læsermodellen og henter igen', () => {
 
   test('bio-svar fra den gamle model lander ikke efter logout', async () => {
     useStore.setState({ session: sess('u1'), rolle: 'redaktion', modelIdentitet: 'u1:redaktion' });
-    const bios = deferred<Bios>();
+    const bios = deferred<LoadedBios>();
     mockLoad.mockResolvedValueOnce(svar('Levende', bios.promise));
     await st().load();
     mockLoad.mockResolvedValueOnce(svar('Gæst'));
     await st().doSignOut();
     await flush();
     expect(navn()).toBe('Gæst');
-    bios.resolve({ bioBy: { '1': 'Redaktørens tekst' }, komplet: true });
+    bios.resolve({ bioBy: { '1': 'Redaktørens tekst' }, komplet: true, hentede: ['1'] });
     await flush();
     expect(st().model?.byId['1'].bio).toBe('');
   });

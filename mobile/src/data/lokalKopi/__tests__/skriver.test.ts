@@ -1,4 +1,4 @@
-import type { LoadResult } from '../../load';
+import type { LoadedBios, LoadResult } from '../../load';
 
 const mockLaes = jest.fn();
 const mockSkriv = jest.fn();
@@ -40,7 +40,7 @@ function res(over: Partial<LoadResult> = {}, komplet = true): LoadResult {
     udgaveLag: { lineage: { byPerson: {}, list: [], navn: {} }, sourcesBy: {}, linjeRaekkerBy: {}, udgaver: [], udgaveForPersonRaekke: {}, bogNrBy: {} },
     geo: { points: [], byPerson: {}, byEstate: {} },
     loadGeo: jest.fn(async () => ({ points: [], byPerson: {}, byEstate: {} })),
-    loadBios: jest.fn(async () => ({ bioBy: { p1: 'bio' }, komplet })),
+    loadBios: jest.fn(async () => ({ bioBy: { p1: 'bio' }, komplet, hentede: komplet ? ['p1', 'p2'] : ['p1'] })),
     genCoordsByPerson: {}, parentsUnknownByPerson: {}, livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [],
     sessionsloes: true,
     raaPersonFlag: [{ id: 'p1', levende: false, privat: false }, { id: 'p2', levende: false, privat: false }],
@@ -89,20 +89,20 @@ describe('haandterFriskResultat', () => {
   it('forældet struktur slettes uden at vente på bios', async () => {
     const fuld = byggKopi(res(), { bioBy: {}, komplet: true }, null, NU - 1000)!;
     mockLaes.mockResolvedValue(fuld);
-    let slip!: (v: unknown) => void;
-    const ventende = new Promise((r) => { slip = r; });
+    let slip!: (v: LoadedBios) => void;
+    const ventende = new Promise<LoadedBios>((r) => { slip = r; });
     // p2 er nu levende i friske data
     const r = res({
       sessionsloes: false,
       raaPersonFlag: [{ id: 'p1', levende: false, privat: false }, { id: 'p2', levende: true, privat: false }],
-      loadBios: jest.fn(() => ventende) as never,
+      loadBios: jest.fn(() => ventende),
     });
     const p = haandterFriskResultat(r, nu, opts(nySekv()));
     await flush();
     expect(mockSlet).toHaveBeenCalledTimes(1);
     expect(r.loadBios).toHaveBeenCalledTimes(1);
     expect(mockSkriv).not.toHaveBeenCalled();
-    slip({ bioBy: {}, komplet: true });
+    slip({ bioBy: {}, komplet: true, hentede: ['p1', 'p2'] });
     await p;
     expect(mockSkriv).not.toHaveBeenCalled();
   });
@@ -110,9 +110,24 @@ describe('haandterFriskResultat', () => {
   it('forældede bios sletter kopien, og en ny skrives bagefter', async () => {
     const fuld = byggKopi(res(), { bioBy: { p1: 'gammel' }, komplet: true }, null, NU - 1000)!;
     mockLaes.mockResolvedValue(fuld);
-    await haandterFriskResultat(res({ loadBios: async () => ({ bioBy: {}, komplet: true }) } as never), nu, opts(nySekv()));
+    await haandterFriskResultat(res({
+      loadBios: async () => ({ bioBy: {}, komplet: true, hentede: ['p1', 'p2'] }),
+    }), nu, opts(nySekv()));
     expect(mockSlet).toHaveBeenCalledTimes(1);
     expect(mockSkriv).toHaveBeenCalledTimes(1);
+  });
+
+  it('delvis gæstehentning sletter en fuldstændig kopi med en tilbagetrukket bio', async () => {
+    const fuld = byggKopi(res(), { bioBy: { p1: 'gammel' }, komplet: true }, null, NU - 1000)!;
+    mockLaes.mockResolvedValue(fuld);
+    await haandterFriskResultat(res({
+      loadBios: async () => ({ bioBy: {}, komplet: false, hentede: ['p1'] }),
+    }), nu, opts(nySekv()));
+    expect(mockSlet).toHaveBeenCalledTimes(1);
+    expect(mockSkriv).toHaveBeenCalledWith(expect.objectContaining({
+      fuldstaendig: false, data: expect.objectContaining({ bioBy: {} }),
+    }));
+    expect(mockSlet.mock.invocationCallOrder[0]).toBeLessThan(mockSkriv.mock.invocationCallOrder[0]);
   });
 
   it('en person uden råflag → slet', async () => {
@@ -236,13 +251,13 @@ describe('haandterFriskResultat', () => {
   });
 
   it('kald serialiseres: næste kalds læsning venter på forrige', async () => {
-    let slip!: (v: unknown) => void;
-    const ventende = new Promise((r) => { slip = r; });
-    const a = haandterFriskResultat(res({ loadBios: jest.fn(() => ventende) } as never), nu, opts(nySekv()));
+    let slip!: (v: LoadedBios) => void;
+    const ventende = new Promise<LoadedBios>((r) => { slip = r; });
+    const a = haandterFriskResultat(res({ loadBios: jest.fn(() => ventende) }), nu, opts(nySekv()));
     const b = haandterFriskResultat(res(), nu, opts(nySekv()));
     await flush();
     expect(mockLaes).toHaveBeenCalledTimes(1);
-    slip({ bioBy: {}, komplet: true });
+    slip({ bioBy: {}, komplet: true, hentede: ['p1', 'p2'] });
     await Promise.all([a, b]);
     expect(mockLaes).toHaveBeenCalledTimes(2);
     expect(mockSkriv).toHaveBeenCalledTimes(2);

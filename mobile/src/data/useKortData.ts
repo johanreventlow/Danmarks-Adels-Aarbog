@@ -31,6 +31,8 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
   const geoLoaded = useStore((s) => s.geoLoaded);
   const geoFejl = useStore((s) => s.geoFejl);
   const genhentGeo = useStore((s) => s.genhentGeo);
+  const friskFejl = useStore((s) => s.friskFejl);
+  const genhentFrisk = useStore((s) => s.genhentFrisk);
   useGeoOnMount();
 
   const person = fokusPerson === null ? null : model?.byId[fokusPerson];
@@ -91,12 +93,15 @@ export function useKortData(opts?: { filtre?: KortFiltre; fokusPerson?: string |
       return resultat;
     };
   }, [rigtigeData, punkterVedNoegle, model, aux, periode, stedNavne]);
-  const genhent = useCallback(() => { void genhentGeo(); }, [genhentGeo]);
+  const manglerFriskGeo = source === 'cache' && friskFejl && !geoLoaded;
+  const genhent = useCallback(() => {
+    void (manglerFriskGeo ? genhentFrisk() : genhentGeo());
+  }, [manglerFriskGeo, genhentFrisk, genhentGeo]);
 
   let status: KortStatus;
   if (source === null && (modelStatus === 'idle' || modelStatus === 'loading')) status = 'henter';
   else if (!rigtigeData) status = 'offline';
-  else if (geoFejl) status = 'fejl';
+  else if (geoFejl || manglerFriskGeo) status = 'fejl';
   else status = geoLoading || !geoLoaded ? 'henter' : 'klar';
   return { status, steder, lagtal: samling.lagtal, tomMedAlleLag, indhold, genhent, fokus, spaend, antalUdenAar };
 }

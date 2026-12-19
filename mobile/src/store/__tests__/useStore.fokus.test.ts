@@ -16,7 +16,7 @@ const svar = (canon: Record<string, string> = {}) => ({
   aux: {}, rootId: '1', focusId: '4', relAId: '1', relBId: '1',
   canonicalIdById: canon, mergedFrom: {},
   geo: { points: [] }, loadGeo: async () => ({ points: [] }),
-  loadBios: () => Promise.resolve({ bioBy: {}, komplet: true }),
+  loadBios: () => Promise.resolve({ bioBy: {}, komplet: true, hentede: ['1', '2', '3', '4'] }),
   genCoordsByPerson: {}, parentsUnknownByPerson: {}, livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [],
 });
 const linjeLag = (headId: string) => ({ lineage: { byPerson: {}, navn: {}, list: [

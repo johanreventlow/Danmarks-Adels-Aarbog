@@ -60,17 +60,33 @@ test('eksempeldata giver offline', () => {
 });
 
 test('lokal kopi kan vise steder og deres indhold', () => {
-  useStore.setState({ source: 'cache', status: 'ready', geoLoaded: true, model, aux, geo });
+  useStore.setState({ source: 'cache', status: 'ready', friskFejl: true, geoLoaded: true, model, aux, geo });
   const { result } = renderHook(useKortData);
   expect(result.current.status).toBe('klar');
   expect(result.current.steder).toHaveLength(1);
   expect(result.current.indhold(result.current.steder[0].noegle)?.overskrift).toBe('Prøveby');
 });
 
+test('kopi uden geo giver fejl efter en fejlet frisk hentning og kan prøve den friske hentning igen', () => {
+  const genhentFrisk = jest.fn().mockResolvedValue(undefined);
+  const genhentGeo = jest.fn().mockResolvedValue(undefined);
+  useStore.setState({ source: 'cache', status: 'ready', model, aux, genhentFrisk, genhentGeo });
+  const { result } = renderHook(useKortData);
+  expect(result.current.status).toBe('henter');
+  act(() => useStore.setState({ friskFejl: true }));
+  expect(result.current.status).toBe('fejl');
+  act(() => result.current.genhent());
+  expect(genhentFrisk).toHaveBeenCalledTimes(1);
+  expect(genhentGeo).not.toHaveBeenCalled();
+});
+
 test('geo-fejl giver fejl selv om hentningen er afsluttet', () => {
-  useStore.setState({ source: 'live', geoFejl: true, geoLoaded: true });
+  const genhentGeo = jest.fn().mockResolvedValue(undefined);
+  useStore.setState({ source: 'live', geoFejl: true, geoLoaded: true, genhentGeo });
   const { result } = renderHook(useKortData);
   expect(result.current.status).toBe('fejl');
+  act(() => result.current.genhent());
+  expect(genhentGeo).toHaveBeenCalledTimes(1);
 });
 
 test('genbruger stedets indhold uden at beregne koordinatnøgler igen og nulstiller ved nye punkter', () => {

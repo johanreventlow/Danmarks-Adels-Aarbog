@@ -14,6 +14,7 @@ import { fetchProfile, signIn, signOut, type Rolle } from '../lib/auth';
 import { supabase, sessionsloesKlient } from '../lib/supabase';
 import { laesKopi, sletKopi } from '../data/lokalKopi/lager';
 import type { LokalKopi } from '../data/lokalKopi/format';
+import { hentetUdenBio } from '../data/lokalKopi/foraeldet';
 import { haandterFriskResultat, lavRedaktoerKopi, nySeq } from '../data/lokalKopi/skriver';
 import { buildSnapPath, type ForaeldreValg } from '../data/selectors';
 import { anvendHandling, type Handling, type NavTilstand } from '../data/navigation';
@@ -72,9 +73,12 @@ export const BIOS_FRIST_MS = 45_000;
 let stashedLoadGeo: (() => Promise<Geo>) | null = null;
 
 // Ren kopi: stempler biografier ind i en NY persons-liste/byId; resten af modellen (indexes osv.) røres ikke.
-// Personer uden en post i bioBy beholder deres eksisterende (tomme) bio. Spejl af web's withFeedBios.
-export function withBios(model: Model, bioBy: Record<string, string>): Model {
-  const persons = model.persons.map((p) => (bioBy[p.id] ? { ...p, bio: bioBy[p.id] } : p));
+// Personer uden en frisk bio beholder deres bio, medmindre det er bekræftet, at den er fjernet.
+export function withBios(model: Model, bioBy: Record<string, string>, ryddes?: ReadonlySet<string>): Model {
+  const persons = model.persons.map((p) => {
+    const bio = ryddes?.has(p.id) ? '' : bioBy[p.id] || p.bio;
+    return bio === p.bio ? p : { ...p, bio };
+  });
   const byId: Model['byId'] = {};
   for (const p of persons) byId[p.id] = p;
   return { ...model, persons, byId };
@@ -601,8 +605,15 @@ export const useStore = create<State>((set, get) => ({
       });
       // Resultatet er data fra databasen, også når generationen er forældet: skriveren afgør kopiens skæbne
       // (kun sessionsløse resultater kan skrive; skriveren læser aldrig butikkens tilstand). Fejl sluges dér.
-      void haandterFriskResultat(res, Date.now, { seq: skriverSeq, medGeo: () => geoBestilteGen.has(gen) }).catch(() => undefined);
-      if (!res.sessionsloes) void lavRedaktoerKopi(Date.now).catch(() => undefined);
+      const redaktoerBios = res.sessionsloes ? null : res.loadBios();
+      // Del det afgjorte svar med skriveren, også ved afvisning: loaderens memo nulstilles ved fejl.
+      // En ny bio-hentning her ville kunne overlappe det sessionsløse forsøg.
+      const skriverSvar = redaktoerBios ? { ...res, loadBios: () => redaktoerBios } : res;
+      void haandterFriskResultat(skriverSvar, Date.now, { seq: skriverSeq, medGeo: () => geoBestilteGen.has(gen) }).catch(() => undefined);
+      if (redaktoerBios) {
+        const startKopi = () => lavRedaktoerKopi(Date.now);
+        void redaktoerBios.then(startKopi, startKopi).catch(() => undefined);
+      }
       if (gen !== loadGeneration) return; // logout/brugerskift imens: svaret tilhører den gamle identitet → kassér
       friskStatus = 'landet'; // fra nu ignoreres kopien
       const [lager, gemtMe] = await Promise.all([lagerP, laesGemtMe()]);
@@ -725,14 +736,23 @@ export const useStore = create<State>((set, get) => ({
           set({ biosStatus: 'fejl' });
         }
       }, BIOS_FRIST_MS);
-      void res.loadBios().then(
-        ({ bioBy, komplet }) => {
+      void (redaktoerBios ?? res.loadBios()).then(
+        (bios) => {
           if (bioGen !== geoGeneration) return;
           const cur = get().model;
           if (!cur) return;
+          const { bioBy, komplet } = bios;
           if (fraKopi && komplet) {
             // Komplet: alle uden frisk bio ryddes (en bio trukket tilbage siden kopien forsvinder).
             set({ model: withAlleBios(cur, bioBy), biosStatus: 'komplet', fornyetEpoch: get().fornyetEpoch + 1 });
+          } else if (fraKopi) {
+            const ryddes = hentetUdenBio(bios, res.canonicalIdById);
+            const ryddet = cur.persons.some((p) => p.bio && ryddes.has(p.id));
+            set({
+              model: withBios(cur, bioBy, ryddes),
+              biosStatus: 'delvis',
+              ...(ryddet ? { fornyetEpoch: get().fornyetEpoch + 1 } : {}),
+            });
           } else {
             set({ model: withBios(cur, bioBy), biosStatus: komplet ? 'komplet' : 'delvis' });
           }

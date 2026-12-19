@@ -6,9 +6,10 @@ jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false, sessionsloesKlient: () => null }));
 
 import { EMPTY_GEO, type Geo, type GeoPoint } from '@daa/core';
+import type { LoadedBios } from '../../data/load';
 import { useStore } from '../useStore';
 
-const svar = (bios: Promise<{ bioBy: Record<string, string>; komplet: boolean }> = Promise.resolve({ bioBy: {}, komplet: true })) => ({
+const svar = (bios: Promise<LoadedBios> = Promise.resolve({ bioBy: {}, komplet: true, hentede: ['1'] })) => ({
   db: { persons: [{ id: '1', name: 'Live', born: null, died: null, years: '', title: '', bio: '', privat: false }],
         unions: [], parentChild: [] },
   aux: {},
@@ -51,13 +52,13 @@ test('to fejl → offline-seed med læsbar fejltekst (ikke [object Object])', as
 });
 
 test('biografierne stemples ind bagefter; biosStatus følger komplet', async () => {
-  let loes!: (v: { bioBy: Record<string, string>; komplet: boolean }) => void;
-  const bios = new Promise<{ bioBy: Record<string, string>; komplet: boolean }>((r) => { loes = r; });
+  let loes!: (v: LoadedBios) => void;
+  const bios = new Promise<LoadedBios>((r) => { loes = r; });
   mockLoad.mockResolvedValueOnce(svar(bios));
   await useStore.getState().load();
   expect(useStore.getState().biosStatus).toBe('loading');
   expect(useStore.getState().model?.byId['1'].bio).toBe('');
-  loes({ bioBy: { '1': 'En tekst' }, komplet: false });
+  loes({ bioBy: { '1': 'En tekst' }, komplet: false, hentede: ['1'] });
   await flush();
   expect(useStore.getState().biosStatus).toBe('delvis');
   expect(useStore.getState().model?.byId['1'].bio).toBe('En tekst');
@@ -78,11 +79,11 @@ test('loadEpoch tælles op ved hver indlæsning (live og seed), men ikke når bi
   expect(useStore.getState().source).toBe('seed');
   expect(useStore.getState().loadEpoch).toBe(start + 1);
   mockLoad.mockReset();
-  let loes!: (v: { bioBy: Record<string, string>; komplet: boolean }) => void;
+  let loes!: (v: LoadedBios) => void;
   mockLoad.mockResolvedValueOnce(svar(new Promise((r) => { loes = r; })));
   await useStore.getState().load();
   expect(useStore.getState().loadEpoch).toBe(start + 2);
-  loes({ bioBy: { '1': 'Tekst' }, komplet: true });
+  loes({ bioBy: { '1': 'Tekst' }, komplet: true, hentede: ['1'] });
   await flush();
   expect(useStore.getState().biosStatus).toBe('komplet');
   expect(useStore.getState().loadEpoch).toBe(start + 2);
@@ -91,13 +92,13 @@ test('loadEpoch tælles op ved hver indlæsning (live og seed), men ikke når bi
 test('en hængende bio-hentning slipper forsiden efter fristen; lander den senere, stemples den alligevel', async () => {
   jest.useFakeTimers();
   try {
-    let loes!: (v: { bioBy: Record<string, string>; komplet: boolean }) => void;
+    let loes!: (v: LoadedBios) => void;
     mockLoad.mockResolvedValueOnce(svar(new Promise((r) => { loes = r; })));
     await useStore.getState().load();
     expect(useStore.getState().biosStatus).toBe('loading');
     jest.advanceTimersByTime(45_000);
     expect(useStore.getState().biosStatus).toBe('fejl');
-    loes({ bioBy: { '1': 'Sen tekst' }, komplet: true });
+    loes({ bioBy: { '1': 'Sen tekst' }, komplet: true, hentede: ['1'] });
     await Promise.resolve(); await Promise.resolve();
     expect(useStore.getState().model?.byId['1'].bio).toBe('Sen tekst');
     expect(useStore.getState().biosStatus).toBe('komplet');

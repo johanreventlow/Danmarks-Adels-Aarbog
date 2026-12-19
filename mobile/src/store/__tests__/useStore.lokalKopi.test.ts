@@ -1,6 +1,7 @@
 // Start (Task 6a): load() vælger klient uden at vente på nettet, og den friske hentnings vagt er bundet til
 // indlæsningsgenerationen, så et identitetsskift ikke blokeres af en igangværende hentning under den gamle identitet.
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { LoadedBios } from '../../data/load';
 
 type Deferred<T> = { promise: Promise<T>; resolve: (v: T) => void };
 function deferred<T>(): Deferred<T> {
@@ -48,7 +49,7 @@ const svar = () => ({
   rootId: '1', focusId: '1', relAId: '1', relBId: '1',
   canonicalIdById: {}, mergedFrom: {},
   geo: { points: [] }, loadGeo: async () => ({ points: [] }),
-  loadBios: () => Promise.resolve({ bioBy: {}, komplet: true }),
+  loadBios: () => Promise.resolve({ bioBy: {}, komplet: true, hentede: ['1'] }),
   genCoordsByPerson: {}, parentsUnknownByPerson: {}, livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [],
 });
 const kopi = (over: { bioBy?: Record<string, string>; skrevet?: number } = {}) => ({
@@ -441,7 +442,7 @@ describe('stille overgang fra kopi til frisk (Task 7a)', () => {
     db: { persons: [person('1', 'Frisk Et'), person('2', 'Frisk To')], unions: [], parentChild: [] },
     ...over,
   });
-  type BioSvar = { bioBy: Record<string, string>; komplet: boolean };
+  type BioSvar = LoadedBios;
   const vis = async (frisk: Deferred<unknown>, bioBy?: Record<string, string>) => {
     mockLoad.mockReturnValue(frisk.promise);
     mockLaesKopi.mockResolvedValue(kopi({ bioBy: bioBy ?? { '1': 'K1', '2': 'K2' } }));
@@ -483,7 +484,7 @@ describe('stille overgang fra kopi til frisk (Task 7a)', () => {
     await flush(); await flush();
     expect(st().model?.byId['2'].bio).toBe('K2');
     const fornyet = st().fornyetEpoch;
-    bios.resolve({ bioBy: { '1': 'Ny' }, komplet: true });
+    bios.resolve({ bioBy: { '1': 'Ny' }, komplet: true, hentede: ['1', '2'] });
     await flush(); await flush();
     expect(st().model?.byId['1'].bio).toBe('Ny');
     expect(st().model?.byId['2'].bio).toBe('');
@@ -497,11 +498,31 @@ describe('stille overgang fra kopi til frisk (Task 7a)', () => {
     await vis(frisk);
     frisk.resolve(friskSvar({ loadBios: () => bios.promise }));
     await flush(); await flush();
-    bios.resolve({ bioBy: { '1': 'Ny' }, komplet: false });
+    const fornyet = st().fornyetEpoch;
+    bios.resolve({ bioBy: { '1': 'Ny' }, komplet: false, hentede: ['1'] });
     await flush(); await flush();
     expect(st().model?.byId['1'].bio).toBe('Ny');
     expect(st().model?.byId['2'].bio).toBe('K2');
     expect(st().biosStatus).toBe('delvis');
+    expect(st().fornyetEpoch).toBe(fornyet);
+  });
+
+  test('delvis rydder en bekræftet tom bio og tæller fornyetEpoch op', async () => {
+    const frisk = deferred<unknown>();
+    const bios = deferred<BioSvar>();
+    await vis(frisk);
+    frisk.resolve(friskSvar({
+      canonicalIdById: { '1': '1', '11': '1', '2': '2', '22': '2' },
+      loadBios: () => bios.promise,
+    }));
+    await flush(); await flush();
+    const fornyet = st().fornyetEpoch;
+    bios.resolve({ bioBy: {}, komplet: false, hentede: ['1', '11', '2'] });
+    await flush(); await flush();
+    expect(st().model?.byId['1'].bio).toBe('');
+    expect(st().model?.byId['2'].bio).toBe('K2'); // alias 22 blev ikke hentet
+    expect(st().biosStatus).toBe('delvis');
+    expect(st().fornyetEpoch).toBe(fornyet + 1);
   });
 
   test('kopiens bios stemples kun på personer, der findes i den friske model', async () => {
@@ -776,7 +797,7 @@ describe('fokus, »mig« og kort ved overgangen (Task 7b)', () => {
 
   test('kopi-geo nulstilles ved overgang; bestilt geo hentes frisk, og friske bios lander stadig', async () => {
     const frisk = deferred<unknown>();
-    const bios = deferred<{ bioBy: Record<string, string>; komplet: boolean }>();
+    const bios = deferred<LoadedBios>();
     await vis(frisk, kopiMed({ geo: { points: [], marker: 'kopi' } }));
     expect(st().geoLoaded).toBe(true);
     await st().loadGeo(); // flade spørger i kopifasen
@@ -786,7 +807,7 @@ describe('fokus, »mig« og kort ved overgangen (Task 7b)', () => {
     expect(loadGeo).toHaveBeenCalledTimes(1);
     expect((st().geo as unknown as { marker: string }).marker).toBe('frisk');
     expect(st().geoLoaded).toBe(true);
-    bios.resolve({ bioBy: { '1': 'Frisk bio' }, komplet: true });
+    bios.resolve({ bioBy: { '1': 'Frisk bio' }, komplet: true, hentede: ['1', '2'] });
     await flush(); await flush();
     expect(st().model?.byId['1'].bio).toBe('Frisk bio');
   });
@@ -877,7 +898,7 @@ describe('skriv og kassér kopien (Task 8)', () => {
   test('geo-bestillingen overlever at næste indlæsning også bestiller geo', async () => {
     jest.useFakeTimers();
     try {
-      const biosA = deferred<{ bioBy: Record<string, string>; komplet: boolean }>();
+      const biosA = deferred<LoadedBios>();
       const geoA = { points: [], byPerson: {}, byEstate: {} };
       mockLoad
         .mockResolvedValueOnce(gaest({ loadBios: () => biosA.promise, loadGeo: async () => geoA }))
@@ -891,7 +912,7 @@ describe('skriv og kassér kopien (Task 8)', () => {
       expect(mockLoad).toHaveBeenCalledTimes(2);
       expect(mockSkrivKopi).not.toHaveBeenCalled();
 
-      biosA.resolve({ bioBy: {}, komplet: true });
+      biosA.resolve({ bioBy: {}, komplet: true, hentede: ['1'] });
       await jest.advanceTimersByTimeAsync(0);
       expect(mockSkrivKopi).toHaveBeenCalledTimes(2);
       expect(mockSkrivKopi.mock.calls[0][0].data.geo).toEqual(geoA);
@@ -900,12 +921,21 @@ describe('skriv og kassér kopien (Task 8)', () => {
     }
   });
 
-  test('logget ind (ikke sessionsløs): redaktørkopi forsøges via den sessionsløse klient', async () => {
+  test.each(['lykkes', 'fejler'])('redaktørkopien starter først når redaktørens bio-hentning %s', async (udfald) => {
+    const afgjort = deferred<void>();
+    const bios = afgjort.promise.then(() => {
+      if (udfald === 'fejler') throw new Error('bio');
+      return { bioBy: {}, komplet: true, hentede: ['1'] };
+    });
     mockLaesForsoeg.mockResolvedValue(null);
-    mockLoad.mockResolvedValueOnce({ ...gaest(), sessionsloes: false }).mockResolvedValueOnce(gaest());
+    mockLoad.mockResolvedValueOnce(gaest({ sessionsloes: false, loadBios: () => bios })).mockResolvedValueOnce(gaest());
     useStore.setState({ modelIdentitet: 'u1:redaktion' });
     await st().load();
+    await flush();
+    const kaldFoerBios = mockLoad.mock.calls.slice();
+    afgjort.resolve();
     await flush(); await flush(); await flush();
+    expect(kaldFoerBios).toEqual([[{ klient: mockDelt }]]);
     expect(mockLoad).toHaveBeenLastCalledWith({ klient: mockGaest });
     expect(mockSkrivKopi).toHaveBeenCalledTimes(1);
   });

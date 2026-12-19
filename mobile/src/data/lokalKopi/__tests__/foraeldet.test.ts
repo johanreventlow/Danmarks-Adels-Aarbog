@@ -15,6 +15,7 @@ const kopi = (): LokalKopi =>
         parentChild: [],
       },
       canonicalIdById: { p1: 'p1', p2: 'p2' },
+      aux: { mediaById: { m1: { id: 'm1' } } },
       haendelserBy: { p1: [{ id: 'h1' }] },
       storieBy: { p2: [{ id: 's1' }] },
       bioBy: { p1: 'Tekst', p2: '' },
@@ -30,6 +31,7 @@ const frisk = (over: Partial<FriskUdsnit> = {}): FriskUdsnit => ({
   unionIds: new Set(['f1']),
   haendelseIds: new Set(['h1']),
   storyIds: new Set(['s1']),
+  mediaIds: new Set(['m1']),
   ...over,
 });
 
@@ -79,6 +81,9 @@ describe('kopiStrukturForaeldet', () => {
   it('historie mangler → forældet', () => {
     expect(kopiStrukturForaeldet(kopi(), frisk({ storyIds: new Set() }))).toBe(true);
   });
+  it('medie-id mangler i den friske mediesamling → forældet', () => {
+    expect(kopiStrukturForaeldet(kopi(), frisk({ mediaIds: new Set(['m2']) }))).toBe(true);
+  });
   it('degraderede hændelser springes over uafhængigt af historier', () => {
     expect(kopiStrukturForaeldet(kopi(), frisk({ haendelseIds: null, storyIds: new Set() }))).toBe(true);
     expect(kopiStrukturForaeldet(kopi(), frisk({ haendelseIds: null }))).toBe(false);
@@ -93,21 +98,36 @@ describe('kopiStrukturForaeldet', () => {
 });
 
 describe('kopiBiosForaeldet', () => {
-  it('delvise bios → kopiBiosForaeldet false', () => {
-    expect(kopiBiosForaeldet(kopi(), { bioBy: {}, komplet: false }, {})).toBe(false);
+  const delvis = (hentede: string[], bioBy: Record<string, string> = {}) => ({ bioBy, komplet: false, hentede });
+  const komplet = (bioBy: Record<string, string>) => ({ bioBy, komplet: true, hentede: ['p1', 'p2'] });
+
+  it('delvis: kun en person med tom kopi-bio blev hentet → ikke forældet', () => {
+    expect(kopiBiosForaeldet(kopi(), delvis(['p2']), {})).toBe(false);
+  });
+  it('delvis: ikke-sammenlagt person hentet uden bio → forældet', () => {
+    expect(kopiBiosForaeldet(kopi(), delvis(['p1']), {})).toBe(true);
+  });
+  it('delvis: personens rå id og alle aliaser skal være hentet uden bio', () => {
+    const k = kopi();
+    k.data.bioBy = { a7: 'Kopitekst' };
+    const kanon = { p1: 'p1', a7: 'p1', a8: 'p1' };
+    expect(kopiBiosForaeldet(k, delvis(['p1', 'a7']), kanon)).toBe(false);
+    expect(kopiBiosForaeldet(k, delvis(['a7', 'a8']), kanon)).toBe(false);
+    expect(kopiBiosForaeldet(k, delvis(['p1', 'a7', 'a8'], { p1: 'Frisk' }), kanon)).toBe(false);
+    expect(kopiBiosForaeldet(k, delvis(['p1', 'a7', 'a8'], { p1: '  ' }), kanon)).toBe(true);
   });
   it('bio forsvundet → forældet', () => {
-    expect(kopiBiosForaeldet(kopi(), { bioBy: { p1: '  ' }, komplet: true }, {})).toBe(true);
-    expect(kopiBiosForaeldet(kopi(), { bioBy: {}, komplet: true }, {})).toBe(true);
+    expect(kopiBiosForaeldet(kopi(), komplet({ p1: '  ' }), {})).toBe(true);
+    expect(kopiBiosForaeldet(kopi(), komplet({}), {})).toBe(true);
   });
   it('sammenlagt person: frisk bio under kanonisk id → ikke forældet', () => {
     const k = kopi();
     k.data.bioBy = { a7: 'Tekst' };
-    expect(kopiBiosForaeldet(k, { bioBy: { p1: 'Ny' }, komplet: true }, { a7: 'p1' })).toBe(false);
-    expect(kopiBiosForaeldet(k, { bioBy: {}, komplet: true }, { a7: 'p1' })).toBe(true);
+    expect(kopiBiosForaeldet(k, komplet({ p1: 'Ny' }), { a7: 'p1' })).toBe(false);
+    expect(kopiBiosForaeldet(k, komplet({}), { a7: 'p1' })).toBe(true);
   });
   it('bio med anden tekst → ikke forældet; tom kopi-bio ignoreres', () => {
-    expect(kopiBiosForaeldet(kopi(), { bioBy: { p1: 'Kladde' }, komplet: true }, {})).toBe(false);
+    expect(kopiBiosForaeldet(kopi(), komplet({ p1: 'Kladde' }), {})).toBe(false);
   });
 });
 
@@ -126,6 +146,7 @@ describe('friskUdsnit', () => {
       degraderet: { haendelser: true, historier: false, livsdatoer: false, pins: false },
       haendelserBy: {},
       storieBy: { p1: [{ id: 's1' }] },
+      aux: { mediaById: { m2: { id: 'm2' } } },
     } as unknown as LoadResult;
     const u = friskUdsnit(res);
     expect([...u.ikkeOffentlige].sort()).toEqual(['p1', 'r3', 'r4']);
@@ -136,5 +157,6 @@ describe('friskUdsnit', () => {
     expect(u.unionIds.has('f1')).toBe(true);
     expect(u.haendelseIds).toBeNull();
     expect([...(u.storyIds ?? [])]).toEqual(['s1']);
+    expect(u.mediaIds).toEqual(new Set(['m2']));
   });
 });

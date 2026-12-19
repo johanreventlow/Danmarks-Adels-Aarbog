@@ -1,7 +1,7 @@
 // Er den lagrede lokale kopi forældet? Kaldes efter hver vellykket frisk indlæsning (gæst som redaktør).
 // Svaret fører kun til sletning, så tvivl giver »forældet« — undtagen hvor en regel springes over
-// (degraderede samlinger → null-mængder; ufuldstændige bios → bio-reglen er falsk).
-import type { LoadResult } from '../load';
+// (degraderede samlinger → null-mængder; delvise bios → kun personer med fuld dækning).
+import type { LoadedBios, LoadResult } from '../load';
 import type { LokalKopi } from './format';
 
 export type FriskUdsnit = {
@@ -13,6 +13,7 @@ export type FriskUdsnit = {
   unionIds: ReadonlySet<string>;
   haendelseIds: ReadonlySet<string> | null; // null = degraderet → reglen springes over
   storyIds: ReadonlySet<string> | null;
+  mediaIds: ReadonlySet<string>;
 };
 
 export function friskUdsnit(res: LoadResult): FriskUdsnit {
@@ -39,6 +40,8 @@ export function friskUdsnit(res: LoadResult): FriskUdsnit {
     unionIds: new Set(res.db.unions.map((u) => u.id)),
     haendelseIds,
     storyIds,
+    // Media-opslaget er obligatorisk. Fejl i det tolerante variantopslag ændrer kun stier.
+    mediaIds: new Set(Object.keys(res.aux.mediaById ?? {})),
   };
 }
 
@@ -59,17 +62,35 @@ export function kopiStrukturForaeldet(kopi: LokalKopi, frisk: FriskUdsnit): bool
   if (frisk.storyIds != null) {
     for (const l of Object.values(d.storieBy ?? {})) if (l.some((s) => !frisk.storyIds!.has(s.id))) return true;
   }
-  return false;
+  return Object.keys(d.aux.mediaById ?? {}).some((id) => !frisk.mediaIds.has(id));
+}
+
+// Ved en delvis bio-hentning kan fravær kun afgøres, når det kanoniske rå id og alle dets
+// aliaser er hentet. Personer uden sammenlægninger står ikke i canonicalIdById.
+export function hentetUdenBio(
+  { bioBy, hentede }: LoadedBios,
+  canonicalIdById: Record<string, string>,
+): ReadonlySet<string> {
+  const hentedeIds = new Set(hentede);
+  const tomme = new Set(hentede.filter((id) =>
+    (canonicalIdById[id] ?? id) === id && (bioBy[id] ?? '').trim() === '',
+  ));
+  for (const [id, kanon] of Object.entries(canonicalIdById)) {
+    if (!hentedeIds.has(id)) tomme.delete(kanon);
+  }
+  return tomme;
 }
 
 // Teksten sammenlignes aldrig (redaktørens kan være kladde); kun om en bio er forsvundet.
 export function kopiBiosForaeldet(
   kopi: LokalKopi,
-  friskeBios: { bioBy: Record<string, string>; komplet: boolean },
+  friskeBios: LoadedBios,
   friskCanonicalIdById: Record<string, string>,
 ): boolean {
-  if (!friskeBios.komplet) return false;
-  return Object.entries(kopi.data.bioBy ?? {}).some(
-    ([id, tekst]) => tekst.trim() !== '' && (friskeBios.bioBy[friskCanonicalIdById[id] ?? id] ?? '').trim() === '',
-  );
+  const delvistTomme = friskeBios.komplet ? null : hentetUdenBio(friskeBios, friskCanonicalIdById);
+  return Object.entries(kopi.data.bioBy ?? {}).some(([id, tekst]) => {
+    if (tekst.trim() === '') return false;
+    const kanon = friskCanonicalIdById[id] ?? id;
+    return delvistTomme ? delvistTomme.has(kanon) : (friskeBios.bioBy[kanon] ?? '').trim() === '';
+  });
 }

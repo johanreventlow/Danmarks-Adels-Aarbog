@@ -335,7 +335,7 @@ test('loadBios nulstiller memoiseringen ved afvisning, så et nyt forsøg kan ly
   fejl = false;
   const andet = r.loadBios();
   expect(andet).not.toBe(foerste);
-  await expect(andet).resolves.toEqual({ bioBy: {}, komplet: true });
+  await expect(andet).resolves.toEqual({ bioBy: {}, komplet: true, hentede: ['1'] });
   expect(r.loadBios()).toBe(andet);
 });
 

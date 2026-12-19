@@ -193,8 +193,8 @@ function mapPublicBioVersionsByPersonV1(
 // ---------- biografier i bidder (spejl af web/src/data/feedAux.ts) ----------
 
 // `komplet: false` = mindst én bid blev ved med at ramme gæsternes 3 s-loft; de andre bidders biografier er med.
-// En tom bio i et ufuldstændigt resultat er derfor ikke bevis for, at personen ingen tekst har.
-export type LoadedBios = { bioBy: Record<string, string>; komplet: boolean };
+// `hentede` er de rå person-id'er i de lykkede bidder, også når RPC'en ikke gav en række for id'et.
+export type LoadedBios = { bioBy: Record<string, string>; komplet: boolean; hentede: string[] };
 
 type Sb = NonNullable<typeof supabase>;
 type BioSvar = { data: unknown; error: unknown };
@@ -231,7 +231,7 @@ export async function hentBios(
   personIds: number[],
   canonicalIdById: Record<string, string>,
 ): Promise<LoadedBios> {
-  if (!personIds.length) return { bioBy: {}, komplet: true };
+  if (!personIds.length) return { bioBy: {}, komplet: true, hentede: [] };
   const contract = await sb.rpc('narrative_record_contract_version', {});
   if (contract.error || typeof contract.data !== 'number' || !Number.isInteger(contract.data)) {
     throw new Error('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
@@ -239,14 +239,15 @@ export async function hentBios(
   const v2 = contract.data >= 2;
   const rpcName = v2 ? 'public_person_bio_source_versions_v2' : 'public_person_bio_source_versions';
   const svar = await mapLimited(chunks(personIds, BIO_IN_CHUNK), BIO_PARALLEL, (ids) => hentBioBid(sb, rpcName, ids));
-  const fejlede = svar.flatMap((r) => r.fejlede);
-  if (fejlede.length === personIds.length) throw new Error('PUBLIC_BIO_SOURCE_VERSIONS_UNAVAILABLE');
-  if (fejlede.length) console.warn(`[loadBios] ${fejlede.length} bio-id'er kunne ikke hentes — resten vises`);
+  const fejlede = new Set(svar.flatMap((r) => r.fejlede));
+  const hentede = personIds.filter((id) => !fejlede.has(id)).map(String);
+  if (!hentede.length) throw new Error('PUBLIC_BIO_SOURCE_VERSIONS_UNAVAILABLE');
+  if (fejlede.size) console.warn(`[loadBios] ${fejlede.size} bio-id'er kunne ikke hentes — resten vises`);
   const rows = svar.flatMap((r) => r.rows);
   const bioBy = v2
     ? mapPublicBioVersionsByPersonV2(rows, canonicalIdById)
     : mapPublicBioVersionsByPersonV1(rows, canonicalIdById);
-  return { bioBy, komplet: fejlede.length === 0 };
+  return { bioBy, komplet: fejlede.size === 0, hentede };
 }
 
 // Sorterer forældre (partner-rolle-medlemmer af en familie) så far kommer før mor —

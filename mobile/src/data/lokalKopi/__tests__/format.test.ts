@@ -34,7 +34,7 @@ function res(over: Partial<LoadResult> = {}): LoadResult {
     },
     geo: { shouldNotBeCopied: true },
     loadGeo: async () => ({}),
-    loadBios: async () => ({ bioBy: {}, komplet: true }),
+    loadBios: async () => ({ bioBy: {}, komplet: true, hentede: ['p1', 'p2'] }),
     genCoordsByPerson: {},
     parentsUnknownByPerson: {},
     livsdatoBy: {},
@@ -54,6 +54,23 @@ function res(over: Partial<LoadResult> = {}): LoadResult {
 const bios = { bioBy: { p1: 'bio' }, komplet: true };
 
 describe('byggKopi', () => {
+  it('fastholder data- og aux-nøglerne i kopiformat version 1', () => {
+    const k = byggKopi(res(), bios, null, NU)!;
+    // Ændringer i nøglerne kræver en ny KOPI_FORMAT_VERSION.
+    expect(KOPI_FORMAT_VERSION).toBe(1);
+    expect(k.version).toBe(KOPI_FORMAT_VERSION);
+    expect(Object.keys(k.data).sort()).toEqual([
+      'aux', 'bioBy', 'canonicalIdById', 'db', 'feedPins', 'focusId', 'genCoordsByPerson', 'geo',
+      'haendelserBy', 'livsdatoBy', 'mergedFrom', 'parentsUnknownByPerson', 'relAId', 'relBId',
+      'rootId', 'storieBy', 'udgaveLag',
+    ]);
+    expect(Object.keys(k.data.aux).sort()).toEqual([
+      'estateById', 'estateList', 'estatesBy', 'godsListe', 'kildeListe', 'mediaBy', 'mediaById',
+      'mediaByObjekt', 'medieKoeTaellere', 'medieListe', 'officesBy', 'orgListe', 'ownersByEstate',
+      'slaegtIdBySlug', 'sourcesBy', 'vaaben', 'vaabenKoblinger', 'vaabenLinjer', 'vaabenListe',
+    ]);
+  });
+
   it('bygger en gyldig kopi uden closures og fail-closed-felter', () => {
     const k = byggKopi(res(), bios, null, NU)!;
     expect(k).not.toBeNull();
