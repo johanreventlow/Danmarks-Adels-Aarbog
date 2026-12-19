@@ -766,7 +766,7 @@ type LinjeSted = { sted: StedForFaktum; eget: boolean };
 // en anden udgaves udfylder kun, når den ingen værdi har af typen, eller dens værdi giver linjen ✓ (`andre(l)` afgør det).
 type KunStedFakta = { egne: FaktumVisning[]; andre: (l: Linje) => FaktumVisning[] };
 function medSted(input: UdgaveFaktaInput, linjer: Linje[], markeretIder: ReadonlySet<string>,
-  enigIder: ReadonlyMap<Linje, string[]> = new Map(), ks: KunStedFakta = { egne: [], andre: () => [] }): Map<Linje, LinjeSted> {
+  enigIder: (l: Linje) => string[] = () => [], ks: KunStedFakta = { egne: [], andre: () => [] }): Map<Linje, LinjeSted> {
   const ud = new Map<Linje, LinjeSted>();
   const kort = input.stedForFakta;
   if (!kort) return ud;
@@ -786,7 +786,7 @@ function medSted(input: UdgaveFaktaInput, linjer: Linje[], markeretIder: Readonl
     }
     if (egneSteder.size > 1) continue;
     const eget = egneSteder.size === 1;
-    const enige = ikkeMarkeret(enigIder.get(l) ?? []);
+    const enige = ikkeMarkeret(enigIder(l));
     const ider = eget
       ? [...egne, ...enige.filter((id) => kort[id]?.stedId === [...egneSteder][0])]
       : [...ikkeMarkeret(l.egneIder), ...enige, ...ksIder(ks.andre(l))];
@@ -915,8 +915,8 @@ export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): 
   const linjer = linjerFor(iVisning.filter((f) => !(f.udenforSammenligning && medVaerdi.has(f.faktatype))));
   const slukket = input.slukketEnighed ?? new Set<string>();
   const kunI: KunIUdgave[] = [];
-  const enigIder = new Map<Linje, string[]>(); // #687: fakta i andre udgaver, der giver linjen et ✓
-  const enigPrUdgave = new Map<Linje, Map<string, string[]>>(); // #731: det samme pr. udgave (til stednoterne)
+  const enigPrUdgave = new Map<Linje, Map<string, string[]>>(); // #687/#731: fakta i andre udgaver, der giver linjen et ✓, pr. udgave
+  const enigIder = (l: Linje): string[] => [...(enigPrUdgave.get(l)?.values() ?? [])].flat(); // samme, samlet over udgaver
   const markeretIder = new Set(fs.filter((f) => f.markeret).map((f) => f.factId));
   const kort = input.stedForFakta;
   // #731 (D2.6): den anden udgaves sted ved en værdi — kun for sikre værdier med ét entydigt sted, uden markerede fakta
@@ -980,7 +980,6 @@ export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): 
       const ens = (l: Linje, x: { vaerdi: string; sikker: boolean; factId: string }) => x.sikker
         && !uopløstRelativ(t, l.vaerdi) && !uopløstRelativ(t, x.vaerdi) && (stedLigner(l, x) ?? faktaVaerdierEns(t, l.vaerdi, x.vaerdi));
       const giverEnig = (l: Linje, ider: string[]) => {
-        enigIder.set(l, [...(enigIder.get(l) ?? []), ...ider]);
         const pr = enigPrUdgave.get(l) ?? enigPrUdgave.set(l, new Map()).get(l)!;
         pr.set(anden.sourceId, [...(pr.get(anden.sourceId) ?? []), ...ider]);
       };
@@ -1040,6 +1039,9 @@ export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): 
     });
     if (steder.some((x) => x != null)) note.steder = steder;
   }
+  // etiketten »navn (detalje)« → stedets rigtige navn fra stedkortet (længste match; et navn kan selv have en parentes)
+  const stedNavn = (etiket: string): string => Object.values(kort ?? {}).map((s) => s.navn)
+    .filter((n) => etiket === n || etiket.startsWith(`${n} (`)).sort((a, b) => b.length - a.length)[0] ?? etiket.split(' (')[0];
   // pkt. 9: viser udgavens »skriver« på linjen allerede et sted, gentages det ikke i en stednote
   for (const l of linjer) {
     l.noter = l.noter.flatMap((n): UdgaveNote[] => {
@@ -1047,7 +1049,7 @@ export function byggUdgaveFakta(input: UdgaveFaktaInput, valgt: string | null): 
       const skriverne = l.noter.flatMap((m) => (m.art === 'skriver' && m.udgave.sourceId === n.udgave.sourceId ? [m] : []));
       const vist = new Set(skriverne.flatMap((m) => m.steder ?? []));
       // N3: står stedets navn i en værdi på samme udgaves »skriver«-note, gentages det heller ikke
-      const steder = n.steder.filter((x) => !vist.has(x) && !skriverne.some((m) => m.vaerdier.some((v) => navnIndeholder(v, x.split(' (')[0]))));
+      const steder = n.steder.filter((x) => !vist.has(x) && !skriverne.some((m) => m.vaerdier.some((v) => navnIndeholder(v, stedNavn(x)))));
       return steder.length ? [{ ...n, steder }] : [];
     });
   }

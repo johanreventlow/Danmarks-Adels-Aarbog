@@ -881,6 +881,13 @@ describe('byggUdgaveFakta: eget sted og fælles steder bevares (#731, Task 4 run
     expect(begrav(v).noter).toEqual([{ art: 'skriver', udgave: D39, vaerdier: ['begravet i Prøveholm Slot'] }]);
   });
 
+  it('N3: et stednavn med parentes forkortes ikke, når noten sammenlignes med »skriver«-værdien (#731)', () => {
+    const a = r18({ date_raw: D }), b = r39({ vaerdi_tekst: 'begravet i Testrup' }), bSted = r39({});
+    const NOERRE = { stedId: 7, navn: 'Testrup (Nørre)', detalje: null };
+    const v = byggUdgaveFakta(input([a, b, bSted], [[a, KIRKE], [bSted, NOERRE]]), '1');
+    expect(stedNoter(begrav(v))).toEqual([{ art: 'sted', udgave: D39, steder: ['Testrup (Nørre)'], sammeDato: false }]);
+  });
+
   it('N4: den andens kun-sted udfylder, selv om dens eneste værdier er redaktørens (som-i-dag) eller en markeret posts', () => {
     const a = r18({ date_raw: D }), bVaerdi = r39({ date_raw: '4. juni 1701', udgavens_ord: false }), bSted = r39({});
     expect(begrav(byggUdgaveFakta(input([a, bVaerdi, bSted], [[bSted, SLOT]]), '1')).sted).toBe('Prøveholm Slot');

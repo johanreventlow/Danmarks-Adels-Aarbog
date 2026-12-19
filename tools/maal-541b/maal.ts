@@ -55,7 +55,7 @@ const celle = (s: string) => s.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 const linjeTekst = (l: UdgaveFaktaLinje) => {
   if (l.daempet) return `(dæmpet linje) ${l.vaerdi}`;
   const v = l.vaerdi === '' ? `— [${l.andre.map((a) => a.value).join(' / ')}]` : l.vaerdi;
-  const noter = l.noter.map((n) => (n.art === 'enig' ? `✓ ${n.udgave.label}` : `${n.udgave.label} skriver: ${n.vaerdier.join('; ')}`));
+  const noter = l.noter.filter((n) => n.art !== 'sted' /* #731: værdien er ens */).map((n) => (n.art === 'enig' ? `✓ ${n.udgave.label}` : `${n.udgave.label} skriver: ${n.vaerdier.join('; ')}`));
   return [v, ...(l.omstridt ? ['omstridt'] : []), ...noter].join(' · ');
 };
 const typer = (a: UdgaveFaktaVisning, b: UdgaveFaktaVisning) => {
