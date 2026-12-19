@@ -64,6 +64,16 @@ Vielser står med, fordi de påvirker kortet; personsidens note gælder kun pers
 
 ## Seks begivenheder uden punkt på kortet
 
-Kortet følger kun nyeste udgaves sted. Seks steder i nyeste udgave har intet punkt, så begivenheden er ikke længere på
-kortet, selv om den ældre udgaves sted havde et: to i Berlin (vielse, død) og én hver i København (vielse), Haderslev
-(begravelse), Uetersen (død) og Schmoelerhof (død). De kommer igen, når det nyeste sted får et punkt i kortredaktøren.
+Kortet følger kun nyeste udgaves sted. Her har nyeste udgaves sted intet punkt, så begivenheden er ikke længere på kortet,
+selv om den ældre udgaves sted havde et.
+
+| Nyeste udgaves sted (intet punkt) | Ældre udgaves sted | Begivenhed | Hurtig rettelse |
+|---|---|---|---|
+| 20 Uetersen Adelige Kloster | Uetersen | død | punkt, eller overordnet sted Uetersen |
+| 107 Schmoeler Hof i Kiel | Schmoelerhof | død | overordnet sted Kiel |
+| 138 Sankt Jürgens Kirkegård, Kiel | Haderslev | begravelse | overordnet sted Kiel |
+| 702 Hasenheide ved Berlin | Berlin | død | punkt, eller overordnet sted Berlin |
+| 487 Trefoldighedskirke, Berlin | Berlin | vielse | overordnet sted Berlin |
+| 1219 Det Reventlowske hus | København | vielse | punkt på huset eller på dets overordnede sted (1327) |
+
+Et sted uden eget punkt låner det overordnede steds punkt og vises som omtrentligt.
