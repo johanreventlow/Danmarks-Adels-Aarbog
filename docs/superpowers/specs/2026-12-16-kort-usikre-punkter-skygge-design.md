@@ -52,8 +52,13 @@ slutter de ved `KLYNGE_MAX_ZOOM` = 12 (11, 8, 10 og 11/30 px prøvet; ved 8 lå 
 `@daa/map-style`), så sløret aldrig står alene tilbage, når seglet er rykket ind i en klynge. Langt ude bærer det
 hule segl usikkerheden alene. Web-minikortet (højst zoom 10.5) viser ingen slør. Mobilens store kort bruger
 `KLYNGE_MAX_ZOOM + 1` som klyngernes sidste udfoldning; `KLYNGE_LOFT_ZOOM` (15) er kun indflyvningen til et valgt
-sted og er uændret. Værdierne kan justeres efter øjemål; et midlertidigt zoomtal på web-preview hjælper, og det
-fjernes før merge.
+sted og er uændret.
+
+**Endelige værdier (projektejeren 18.–19/12, afprøvet med midlertidige skydere på preview):** `KLYNGE_MAX_ZOOM` = 11,
+`KLYNGE_RADIUS_PX` = 30, `SKYGGE_MIN_ZOOM` = 10 (ét trin *før* klyngerne opløses: ved zoom 10–11 kan et svagt slør
+stå under en klynge, valgt efter øjemål). Sløret vokser jævnt fra 80 px ved zoom 13 til 120 px ved zoom 17
+(`SKYGGE_PX_Z13`/`SKYGGE_PX_Z17`), `circle-blur` 0.8, `circle-opacity` 0.25. Skyderne (`web/src/components/SloerProeve.tsx`)
+er fjernet, men ligger i git-historikken og kan hentes frem med en revert. Brugerindstillinger: #733.
 
 Kendt og accepteret (16/12):
 - Under zoom 8 er skyggen skjult, og en sikker by har fuldt segl; ved landszoom ses »et sted i byen« derfor ikke.
@@ -111,7 +116,7 @@ Prod 2026-12-16: gemte omtrentlige uden ID = gods 40, kirke 25, null 4, bygning 
 bredt. Radius 36 px (seglet er 26 px; 30 før), `circle-blur` 1, `circle-opacity` 0.45 (0.35 før; begge PE 17/12), ingen `minzoom` og ingen udtoning:
 samme slør ved alle zoomniveauer, så byens usikkerhed også ses langt ude og helt inde. Det krymper ikke ved indzoom
 (det ville se mere præcist ud tæt på). Typens radius (tabellen ovenfor) bestemmer nu kun *hvem* der får slør; `r22`
-regnes stadig i kernen og sendes med, men laget bruger den ikke; fjernes i en oprydning, når sløret er godkendt.
+er fjernet (8af72127). Størrelse, tydelighed og blødhed er siden justeret (se »Endelige værdier« ovenfor).
 Afløser punkterne herunder om radius, opacity og minzoom.
 
 - Ny eksport `skyggeLag(farve: string)` fra pakkens hovedindgang (`@daa/map-style`, `src/index.ts` eller en ny fil
