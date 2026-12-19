@@ -90,7 +90,9 @@ Web og mobil taler **direkte** med Supabase med den offentlige anon-nøgle, så 
 
 ---
 
-use fable subagents when you need more intelligence
+## Subagent-modeller (projektundtagelse for Fable)
+
+Stående ja fra projektejeren (2026-10-20): `fable` som subagentmodel uden at spørge først — en undtagelse fra den globale spørg-først-regel. Gælder spec-, plan- og slutreview af en hel gren samt vigtige opgaver, hvor en fejl er dyr (fx risikokortlægning, der bestemmer et design). Review af enkelte opgaver undervejs tager `opus` (effort high). Stadig aldrig `fable` inde i en Workflow. Almindelig kodning `sonnet`, mekanisk arbejde `haiku`.
 
 ## Codex til udvikling og review
 
