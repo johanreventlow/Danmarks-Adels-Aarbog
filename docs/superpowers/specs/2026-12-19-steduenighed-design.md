@@ -116,7 +116,8 @@ Gælder, når en udgave er valgt. Uden valgt udgave er alt som i dag (V2 og V3 u
    - Ved ukendt kæde flyttes et sted kun til »Kun i …«, når ingen af den valgte udgaves linjer har samme sted eller et navn,
      der rummer det andet.
    - Kendte rester: har den valgte udgave intet af typen, eller flere linjer uden sted, kan en anden udgaves kun-sted ved
-     siden af dens egen dato mangle (ingen tilfælde i prod 19/12); en anden udgaves kun-sted vises ikke, når dens egen dato er en anden end linjens (det ses, når læseren
+     siden af dens egen dato mangle (kun-sted ved siden af egen dato i samme
+     post: ingen tilfælde i prod 19/12; kun-sted alene mod flere linjer eller en tredje udgaves dato: ikke målt); en anden udgaves kun-sted vises ikke, når dens egen dato er en anden end linjens (det ses, når læseren
      vælger den udgave); er to andre udgaver uenige om stedet på en linje uden sted, vises ingen af dem; en hovedposts kun-sted vises ikke, når kun en markeret post har en værdi; en tekst uden registreret
      sted (»begravet i X«) kan få et udfyldt sted ved siden af.
 
