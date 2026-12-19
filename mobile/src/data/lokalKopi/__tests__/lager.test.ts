@@ -34,9 +34,19 @@ function kopi(skrevet: number, antalPersoner = 1): LokalKopi {
   } as unknown as LokalKopi;
 }
 
+let warn: jest.SpyInstance;
+let log: jest.SpyInstance;
+
 beforeEach(async () => {
+  warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
   mock.__reset();
   await AsyncStorage.clear();
+});
+
+afterEach(() => {
+  warn.mockRestore();
+  log.mockRestore();
 });
 
 describe('lager', () => {
@@ -76,6 +86,30 @@ describe('lager', () => {
     mock.__failNextMove();
     await expect(skrivKopi(kopi(NU - 1000, 2))).resolves.toBeUndefined();
     expect(await laesKopi(NU)).toEqual(gammel);
+    // den halvt skrevne tmp-fil er ryddet væk
+    expect([...mock.__filer.keys()]).toEqual([STI]);
+  });
+
+  test('læsning under en ventende skrivning returnerer den nyskrevne kopi', async () => {
+    await skrivKopi(kopi(NU - 2000, 1));
+    const skriv = skrivKopi(kopi(NU - 1000, 5));
+    const laes = laesKopi(NU);
+    await skriv;
+    expect((await laes)?.antalPersoner).toBe(5);
+  });
+
+  test('fejl logges kun som fejlbesked, aldrig kopiens indhold', async () => {
+    mock.__failNextMove();
+    await skrivKopi(kopi(NU - 1000, 424242));
+    expect(warn).toHaveBeenCalledWith('lokal kopi: skrivning fejlede', 'move afbrudt');
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('424242');
+  });
+
+  test('læsning logger bytes og millisekunder i udvikling (kun tal)', async () => {
+    await skrivKopi(kopi(NU - 1000, 424242));
+    await laesKopi(NU);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0][0]).toMatch(/^lokal kopi: læst \d+ tegn, læsning\+parse \d+ ms$/);
   });
 
   test('skriv og slet kaldt samtidig: slet sidst giver ingen fil', async () => {
@@ -107,6 +141,13 @@ describe('redaktør-forsøg', () => {
 
   test('ugyldig værdi læses som null', async () => {
     await AsyncStorage.setItem('daa_kopi_redaktoer_forsoeg', 'abc');
+    expect(await laesRedaktoerForsoeg()).toBeNull();
+  });
+
+  test('tom eller blank værdi læses som null', async () => {
+    await AsyncStorage.setItem('daa_kopi_redaktoer_forsoeg', '');
+    expect(await laesRedaktoerForsoeg()).toBeNull();
+    await AsyncStorage.setItem('daa_kopi_redaktoer_forsoeg', '   ');
     expect(await laesRedaktoerForsoeg()).toBeNull();
   });
 });
