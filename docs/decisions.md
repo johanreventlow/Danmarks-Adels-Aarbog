@@ -2,6 +2,41 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: mobilappen gemmer en lokal kopi af gæstedata (2026-12-19)
+
+> Projektejeren 19/12 valgte vej A (hele læsermodellen fra sidst, kun afdøde), »Henter dit træ …« og 30 dage.
+> Design: [mobil-lokal-kopi](superpowers/specs/2026-12-19-mobil-lokal-kopi-design.md); plan samme dato.
+
+**Hvad gemmes.** Efter en vellykket frisk hentning gemmer mobilappen en kopi af læsermodellen (personer, familier,
+biografier, hændelser, historier, godser, våben og kortdata, hvis kortet har været åbnet) i appens cache-mappe.
+Næste start viser kopien med det samme og skifter stille til friske data. Levende personer og kladder vises først,
+når den friske hentning er færdig.
+
+**Kun gæstens udsnit.** Kun en hentning, der kørte på en klient *uden session*, kan blive til en kopi (mærket
+`sessionsloes` på resultatet). Det er databasens RLS (`person_offentlig`), der sorterer, ikke appen. Appen tjekker
+bagefter fail-closed: et rå `levende`, der ikke er præcis `false`, et `privat = true` eller en person uden rå flag
+betyder, at der ikke skrives, og en eksisterende kopi slettes. Kopien er derfor den samme for gæst og redaktør.
+
+**Oprydning.** Efter hver frisk hentning slettes hele kopien, hvis noget i den ikke længere er offentligt eller er
+forsvundet (struktur straks, biografier når de er hentet komplet). Et ældre svar må slette, aldrig skrive.
+Sletning koster kun én langsom start.
+
+**Frister.** Kopien udløber efter 30 dage. En kopi med huller (biografierne kom kun delvist inden gæstens 3 s-loft)
+gemmes, når der ingen bedre findes, og erstattes af den første komplette. Redaktører laver højst ét ekstra
+gæsteforsøg i døgnet, noteret før hentningen.
+
+**Persondata på enheden.** Telefonen rummer nu persondata om afdøde (offentlige) personer, ikke om nulevende.
+Ingen sletning ved log-ud, fordi kopien er gæstedata.
+
+**#622.** Kopien gør hver start efter den første hurtig, men løser ikke, at første hentning vokser med flere
+slægter. #622 punkt 1 (hver side henter kun sine egne data) er stadig skaleringsløsningen.
+
+**Senere: kopi pr. indlogget identitet.** Projektejeren 19/12: en kopi med levende personer for indloggede —
+redaktører *og* medlemmer med samtykke — bygges ikke nu, men skal kunne komme. Krav: kopien mærkes med brugeren og
+vises kun for den; slettes ved log-ud og brugerskift; ryddes op efter hver frisk hentning (et tilbagetrukket
+samtykke forsvinder); kortere frist end 30 dage; en egen skrivevej ved siden af gæstekopien; og en beslutning om
+persondata om nulevende på medlemmers telefoner. Bliver aktuelt, når medlemsadgangen med samtykke er bygget.
+
 ## BESLUTTET: kirken er stedet — navneformer, detalje pr. faktum og serielle stedændringer (#602 steder fase 3, 2026-12-10)
 
 > Projektejeren 10/12 godkendte 328/328 oprydningsforslag (fase 2) og valgte principperne nedenfor. Design:
