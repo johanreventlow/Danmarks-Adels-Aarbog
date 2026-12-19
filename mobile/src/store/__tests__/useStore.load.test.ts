@@ -2,7 +2,8 @@
 // 5 eksempelpersoner, til appen blev genstartet). Biografierne stemples ind bagefter (loadBios).
 const mockLoad = jest.fn();
 jest.mock('../../data/load', () => ({ loadFromSupabase: (...a: unknown[]) => mockLoad(...a) }));
-jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
+jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
+jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false, sessionsloesKlient: () => null }));
 
 import { EMPTY_GEO, type Geo, type GeoPoint } from '@daa/core';
 import { useStore } from '../useStore';

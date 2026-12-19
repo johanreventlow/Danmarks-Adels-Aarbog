@@ -2,7 +2,8 @@
 const mockLoad = jest.fn();
 jest.mock('../../data/load', () => ({ loadFromSupabase: (...a: unknown[]) => mockLoad(...a) }));
 jest.mock('../../data/seed', () => ({ get SEED() { return mockSeed(); } }));
-jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
+jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
+jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false, sessionsloesKlient: () => null }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { buildModel, type Db } from '@daa/core';

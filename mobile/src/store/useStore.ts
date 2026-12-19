@@ -5,13 +5,15 @@ import { hjemMaal, traeSlot } from '@/data/hjem';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { create } from 'zustand';
-import { hentVaabenLag, loadFromSupabase } from '../data/load';
+import { hentVaabenLag, loadFromSupabase, type Klient } from '../data/load';
 import { medVaabenLag } from '../data/vaabenGenhent';
 // Statisk (tidl. dynamisk `await import`): supabase-klienten indlæses alligevel allerede statisk via
 // data/load, så den dynamiske import sparede intet — og jest (uden vm-modules) kan ikke køre den,
 // hvilket gjorde logout-/login-forløbene utestbare (C8-generationsværnet).
 import { fetchProfile, signIn, signOut, type Rolle } from '../lib/auth';
-import { supabase } from '../lib/supabase';
+import { supabase, sessionsloesKlient } from '../lib/supabase';
+import { laesKopi } from '../data/lokalKopi/lager';
+import type { LokalKopi } from '../data/lokalKopi/format';
 import { buildSnapPath, type ForaeldreValg } from '../data/selectors';
 import { anvendHandling, type Handling, type NavTilstand } from '../data/navigation';
 import { taelVisningskanter } from '../data/foraeldreSider';
@@ -99,6 +101,24 @@ const udlogget = () => ({
 // identitetsskift tæller op, og et svar (live, genforsøg eller seed) lander kun, hvis tælleren er uændret. Ellers kan
 // en indlæsning startet under redaktørens session lande efter logout og lægge levende personer tilbage.
 let loadGeneration = 0;
+// Generationen for den igangværende friske hentning (null = ingen). Vagten mod dobbeltkald er
+// `friskGen === loadGeneration`: et identitetsskift tæller loadGeneration op, så den gamle vagt ikke blokerer.
+let friskGen: number | null = null;
+// Læsningen af den lokale kopi, startet synkront i load(); Task 6b anvender resultatet.
+let kopiLaesning: Promise<LokalKopi | null> | null = null;
+export const hentKopiLaesning = () => kopiLaesning;
+// Gemt login-session? Læser supabase-js' egen lagernøgle direkte (ingen netværk, ingen tokenfornyelse — getSession()
+// kan vente op til ~30 s på fornyelse). Enhver fejl eller tom værdi = ingen session.
+async function harGemtSession(): Promise<boolean> {
+  try {
+    const key = (supabase?.auth as unknown as { storageKey?: string } | undefined)?.storageKey;
+    if (!key) return false;
+    const v = await AsyncStorage.getItem(key);
+    return typeof v === 'string' && v.length > 0;
+  } catch {
+    return false;
+  }
+}
 // Våbenlagets genhentning (genhentVaaben): tidspunkt for seneste forsøg og om et kald er undervejs.
 const VAABEN_GENHENT_MS = 30_000;
 let vaabenHentetVed = 0;
@@ -137,7 +157,9 @@ export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 // Biografierne hentes i baggrunden efter load() (data/load.ts's loadBios). 'fejl' = ingen bidder lykkedes;
 // 'delvis' = nogle bidder ramte gæsteloftet, resten er stemplet ind.
 export type BiosStatus = 'idle' | 'loading' | 'komplet' | 'delvis' | 'fejl';
-export type DataSource = 'live' | 'seed' | null;
+export type DataSource = 'live' | 'cache' | 'seed' | null;
+// Ægte data (frisk eller lokal kopi) — modsat offline-eksempeltræet.
+export const harRigtigeData = (s: Pick<State, 'source'>) => s.source === 'live' || s.source === 'cache';
 export type Visning = 'familie' | 'generationer' | 'slaegtled';
 export type BrowseSort = 'alpha' | 'born';
 export type TraeNoegle = 'dit' | 'slaegt';
@@ -379,20 +401,33 @@ export const useStore = create<State>((set, get) => ({
   redaktionStatus: 'idle',
 
   load: async () => {
-    // Dobbeltkald under samme identitet (»Prøv igen«, opstart) deles; et identitetsskift sætter status 'idle' først.
-    if (get().status === 'loading') return;
+    // Dobbeltkald under samme identitet (»Prøv igen«, opstart) deles; et identitetsskift tæller loadGeneration op,
+    // så den gamle friske hentnings vagt ikke blokerer den nye. Status 'idle' (tom læsermodel) åbner altid for ny load.
+    if (friskGen !== null && friskGen === loadGeneration && get().status !== 'idle') return;
     const gen = ++loadGeneration; // bind svaret til DENNE indlæsning (se loadGeneration)
+    friskGen = gen;
+    kopiLaesning = Promise.resolve(laesKopi(Date.now())).catch(() => null);
+    const identitet = get().modelIdentitet;
     set({ status: 'loading', error: null, geoFejl: false });
     const lagerP = laesFokusLager(); // læses parallelt med hentningen; generationen tjekkes igen efter await
     try {
+      // Klientvalg uden at vente på nettet: kendt identitet → delt klient; null → sessionsløs; ukendt (app-start) →
+      // delt klient kun hvis der ligger en gemt session.
+      let klient: Klient | undefined;
+      let sessionsloes = false;
+      if (supabase) {
+        const delt = identitet === undefined ? await harGemtSession() : identitet !== null;
+        if (!delt) { klient = sessionsloesKlient() ?? undefined; sessionsloes = klient !== undefined; } else klient = supabase;
+      }
+      if (gen !== loadGeneration) return;
       // Ét genforsøg efter en kort pause, før appen falder tilbage til offline-seed: en kold free-tier-base eller et
       // enkelt 57014 skal ikke efterlade læseren på 5 eksempelpersoner, til appen genstartes.
-      const res = await loadFromSupabase().catch(async (e) => {
+      const res = await loadFromSupabase({ klient }).catch(async (e) => {
         if (gen !== loadGeneration) throw e; // forældet — intet genforsøg
         console.warn('[useStore] indlæsning fejlede — prøver igen:', e);
         await new Promise((r) => setTimeout(r, LOAD_RETRY_MS));
         if (gen !== loadGeneration) throw e;
-        return loadFromSupabase();
+        return loadFromSupabase({ klient });
       });
       if (gen !== loadGeneration) return; // logout/brugerskift imens: svaret tilhører den gamle identitet → kassér
       const meLaesning = meGeneration;
@@ -422,6 +457,7 @@ export const useStore = create<State>((set, get) => ({
       set({
         status: 'ready',
         source: 'live',
+        ...(sessionsloes ? { modelIdentitet: null } : {}),
         model,
         aux: res.aux,
         geo: res.geo,
@@ -515,6 +551,8 @@ export const useStore = create<State>((set, get) => ({
         ditTilId: gyldigtDitTil(foer, model),
       });
       logVisningskanter(model);
+    } finally {
+      if (friskGen === gen) friskGen = null;
     }
   },
 
