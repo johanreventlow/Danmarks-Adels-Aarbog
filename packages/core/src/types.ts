@@ -83,6 +83,8 @@ export type RawPlace = {
   parent_id?: number | string | null; // → place(id); overordnet sted (lån af koordinat, ét led)
   type?: string | null; // vocab: gods, kirke, bygning, gade, bydel, by, sogn, herred, amt, land, region, andet
   koord_sikkerhed?: string | null; // 'sikker' | 'omtrentlig' | null
+  koord_kilde?: string | null; // fx 'wikidata' | 'redaktoer'; et omtrentligt redaktørpunkt får en lille skygge (#627)
+  wikidata_qid?: string | null; // et omtrentligt punkt med QID er verificeret og får ingen skygge (#627)
 };
 // Geografisk-bærende fakta (fødsel/dåb/død/begravelse/bisættelse på person; vielse på family).
 // Id bruges til at slå den valgte påstands dato op i evidenslaget.
@@ -307,6 +309,7 @@ export type GeoPoint = {
   stedType: string | null;
   omtrentlig: boolean; // koord_sikkerhed 'omtrentlig', lånt punkt, eller gods placeret via sognet
   laantFra: string | null;
+  skyggeM?: number | null; // radius i meter for skyggen under et usikkert punkt; null/udeladt = ingen skygge (#627)
   // Kun på kind === 'vielse': de synlige, kanoniske partner-id'er (sorteret). Sat af buildGeo, så
   // linjefiltret og tællerne aldrig ser en usynlig partner. Valgfrit, så eksisterende literaler består.
   partnere?: string[];

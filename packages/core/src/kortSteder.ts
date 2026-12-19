@@ -42,6 +42,7 @@ export type KortStedSamlet = {
   lag: KortLag[];
   antal: number;
   omtrentlig: 'alle' | 'nogle' | 'ingen';
+  skyggeM?: number | null; // største skyggeradius (meter) blandt stedets punkter; null = ingen skygge (#627)
   punkter: GeoPoint[];
   begivenheder?: GeoPoint[]; // Synlige originaler til begivenhedstekst før kortets dubletfletning.
 };
@@ -85,6 +86,7 @@ function flet(points: GeoPoint[]): {
     første.aar = første.aar.concat(p.aar);
     første.aarUfuldstaendig = første.aarUfuldstaendig || p.aarUfuldstaendig;
     første.omtrentlig = første.omtrentlig || p.omtrentlig;
+    if (p.skyggeM != null) første.skyggeM = Math.max(første.skyggeM ?? 0, p.skyggeM);
     første.year = første.year ?? p.year;
     kilder.get(første)!.push(p);
   }
@@ -148,6 +150,7 @@ function byggSted(
     lag: KORT_LAG.filter((l) => lag.has(l)),
     antal: personer.size + godser.size,
     omtrentlig: usikre === 0 ? 'ingen' : usikre === punkter.length ? 'alle' : 'nogle',
+    skyggeM: punkter.reduce<number | null>((m, p) => (p.skyggeM != null ? Math.max(m ?? 0, p.skyggeM) : m), null),
     punkter,
     ...(begivenheder ? { begivenheder } : {}),
   };

@@ -338,8 +338,8 @@ test('effektiv: sted uden koordinat under et land giver intet punkt', () => {
   expect(efterFakta(104).points).toHaveLength(0);
 });
 
-test('effektiv: eget punkt er ikke lånt; omtrentlig følger koord_sikkerhed', () => {
-  expect(efterFakta(102).points[0]).toMatchObject({ omtrentlig: false, laantFra: null, stedType: 'bydel' });
+test('effektiv: eget punkt er ikke lånt; omtrentlig følger koord_sikkerhed, og et område er altid hult (PE 17/12)', () => {
+  expect(efterFakta(102).points[0]).toMatchObject({ omtrentlig: true, laantFra: null, stedType: 'bydel' });
   expect(efterFakta(105).points[0]).toMatchObject({ omtrentlig: true, laantFra: null });
 });
 

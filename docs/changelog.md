@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-19 — Kortet viser usikre steder med hult segl og blødt slør (#627, PR #720)
+
+Før så »født i København« ud som en fødsel på Rådhuspladsen, og et gods i sognets punkt så lige så præcist ud som en
+kirke. Nu viser web-kortene og begge mobilkort usikkerheden. Ingen databaseændring; i prod kun web.
+
+- **Hvem er usikre:** områder (bydel, by, sogn, herred, amt) får altid hult segl og slør, også med sikkert punkt
+  (»et sted i byen«). Lånte punkter og egne omtrentlige punkter uden Wikidata-ID får slør. Sikre godser, kirker og
+  steder uden type står skarpt.
+- **Sløret** er bordeaux og blødt under seglet og følger skærmen, ikke landskabet: 80 px ved zoom 13, voksende til
+  120 px ved zoom 17, tydelighed 0,25, fra zoom 10. Klyngerne opløses efter zoom 11 med 30 px radius (før 14/50).
+  Værdierne valgte projektejeren med midlertidige skydere på preview 18.–19/12; skyderne er fjernet, men ligger i
+  git-historikken.
+- **Forklaringen** hedder »Hult punkt = omtrentlig placering · skygge = et sted i området«.
+- **Kendte rester:** værdierne er ikke prøvet på telefon (mobil er dev-only); fem byer uden type får ikke
+  områdereglen (rettes i Steder-redaktionen); brugerindstillinger for klynger og usikkerhed: #733.
+
 ## 2026-12-15 — Far/Mor over fokus i mobilens Generationer (#715, PR #717)
 
 Generationer viste kun fædrelinjen over fokuspersonen. Nu skifter et vandret stryg på rækken lige over fokus mellem

@@ -1,9 +1,9 @@
-import { geoMapHtml, KORT_ORIGIN, skalAabnesEksternt } from '../geoMapHtml';
+import { geoMapHtml, KORT_FORKLARING_SKYGGE, KORT_ORIGIN, skalAabnesEksternt } from '../geoMapHtml';
 import { Colors } from '../../theme/tokens';
 import type { GeoPoint } from '../../data/types';
 
-const punkt = (navn: string, omtrentlig?: boolean): GeoPoint =>
-  ({ id: 'p1', kind: 'fødsel', personId: 'p1', navn, lat: 55.5, lon: 10.5, aar: [], aarUfuldstaendig: false, ...(omtrentlig === undefined ? {} : { omtrentlig }) }) as unknown as GeoPoint;
+const punkt = (navn: string, omtrentlig?: boolean, skyggeM: number | null = null): GeoPoint =>
+  ({ id: 'p1', kind: 'fødsel', personId: 'p1', navn, lat: 55.5, lon: 10.5, aar: [], aarUfuldstaendig: false, skyggeM, ...(omtrentlig === undefined ? {} : { omtrentlig }) }) as unknown as GeoPoint;
 
 describe('skalAabnesEksternt', () => {
   it('lader den første indlæsning være (about:blank, data:, kortets egen origin)', () => {
@@ -189,6 +189,39 @@ describe('geoMapHtml', () => {
       expect(kildeSpecs[0].attribution).toBeUndefined();
     });
 
+    it('kort-skygger: kilde og lag står før kort-steder, og SKYGGER har én feature for et lånt punkt', () => {
+      const html = geoMapHtml([punkt('A', true, 1000), punkt('B')], 'mini', 'k');
+      expect(html).toContain('kort-skygger');
+      const skyggeLagPos = html.indexOf('map.addLayer({"id":"kort-skygger"');
+      expect(skyggeLagPos).toBeGreaterThan(-1);
+      expect(skyggeLagPos).toBeLessThan(html.indexOf("id: 'kort-steder', type: 'symbol'"));
+      const { kildeSpecs, lag } = koer('mini', undefined, [{ ...punkt('A', true, 1000) }, { ...punkt('B'), lat: 56 }]);
+      expect(lag[0].id).toBe('kort-skygger');
+      const skygger = kildeSpecs[1].data!.features as unknown as { geometry: { coordinates: number[] }; properties: Record<string, never> }[];
+      expect(skygger).toHaveLength(1);
+      expect(skygger[0].geometry.coordinates).toEqual([10.5, 55.5]);
+      expect(skygger[0].properties).toEqual({});
+    });
+
+    it('kort-skygger: sikkert punkt giver ingen skygge-features', () => {
+      expect(koer('explorer', 'k', [punkt('A')]).kildeSpecs[1].data?.features).toEqual([]);
+    });
+
+    it('forklaring: skygge-tekst kun når et vist sted har skygge (explorer), ellers den gamle, mini ingen', () => {
+      const med = geoMapHtml([punkt('A', true, 1000)], 'explorer', 'k');
+      expect(med).toContain(`<div id="forklaring">${KORT_FORKLARING_SKYGGE}</div>`);
+      const uden = geoMapHtml([punkt('A', true)], 'explorer', 'k');
+      expect(uden).toContain('<div id="forklaring">Hult punkt = omtrentlig placering</div>');
+      expect(uden).not.toContain('skygge =');
+      expect(geoMapHtml([punkt('A', true, 1000)], 'mini', 'k')).not.toContain('id="forklaring">');
+    });
+
+    it('forklaring: også når et sikkert område kun har skygge (intet hult punkt)', () => {
+      expect(geoMapHtml([punkt('A', false, 2000)], 'explorer', 'k'))
+        .toContain(`<div id="forklaring">${KORT_FORKLARING_SKYGGE}</div>`);
+      expect(geoMapHtml([punkt('A', false)], 'explorer', 'k')).not.toContain('id="forklaring">');
+    });
+
     it.each([
       ['mini', undefined],
       ['mini', 'k'],
@@ -197,9 +230,9 @@ describe('geoMapHtml', () => {
     ] as const)('%s, nøgle=%s: kører uden fejl og tilføjer segllagene', (mode, noegle) => {
       const { lag, kilder, kontroller, fitBoundsKald, fitBoundsMaxZoom } = koer(mode, noegle);
       expect(fitBoundsMaxZoom).toBe(mode === 'mini' ? 10.5 : 15);
-      expect(kilder).toEqual(['kort-steder']);
+      expect(kilder).toEqual(['kort-steder', 'kort-skygger']);
       const minitegn = ['foedsel', 'vielse', 'doed', 'begravelse', 'gods'].map((l) => 'kort-minitegn-' + l);
-      expect(lag.map((l) => l.id)).toEqual([...(mode === 'explorer' ? ['kort-klynger'] : []), 'kort-steder', ...minitegn]);
+      expect(lag.map((l) => l.id)).toEqual(['kort-skygger', ...(mode === 'explorer' ? ['kort-klynger'] : []), 'kort-steder', ...minitegn]);
       expect(lag.find((l) => l.id === 'kort-steder')?.layout?.['text-font']).toEqual(['eb_garamond_regular']);
       expect(kontroller).toHaveLength(mode === 'explorer' ? 1 : 0);
       expect(fitBoundsKald).toBe(1);
