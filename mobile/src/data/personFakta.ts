@@ -7,8 +7,8 @@
 // id'er pr. kald (FAKTA_BID), så et kald aldrig nærmer sig gæsternes 3 s-loft. En person har typisk 1-3 medlemmer.
 // En fejl i RPC'en giver fejl = true (skærmen siger »Fakta kunne ikke hentes«); fritekstkilderne er tolerante.
 import {
-  FAKTA_UDELADT, physicalPersonIds, SLUKKET_ENIGHED, stedForFaktaFraRaekker,
-  type Model, type Provenance, type PublicPersonFactRow, type StedForFakta, type StedRaekke, type UdgaveFaktaInput,
+  FAKTA_UDELADT, physicalPersonIds, SLUKKET_ENIGHED, stedForFaktaFraRaekker, medForfaedre,
+  type ForaeldreRaekke, type Model, type Provenance, type PublicPersonFactRow, type StedForFakta, type StedRaekke, type UdgaveFaktaInput,
 } from '@daa/core';
 import type { supabase } from '../lib/supabase';
 import { chunks } from './bidder';
@@ -64,11 +64,16 @@ export async function hentFritekstKilde(sb: Sb, rows: readonly PublicPersonFactR
 export async function hentStedForFakta(sb: Sb, personIds: readonly string[]): Promise<StedForFakta> {
   try {
     const numIds = [...new Set(personIds)].map(Number).filter((n) => !Number.isNaN(n));
-    const res = await sb.from('fact').select('id,sted_id,place:sted_id(navn,type)')
+    const res = await sb.from('fact').select('id,sted_id,faktatype,place:sted_id(navn,type,parent_id)')
       .eq('subjekt_type', 'person').in('subjekt_id', numIds).not('sted_id', 'is', null);
     if (!res || res.error || !Array.isArray(res.data)) return {};
     const raekker = res.data as unknown as StedRaekke[];
-    return stedForFaktaFraRaekker(raekker, await hentGeoDetaljer(sb, raekker.map((r) => r.id)));
+    const kort = stedForFaktaFraRaekker(raekker, await hentGeoDetaljer(sb, raekker.map((r) => r.id)));
+    // #731: forælderkæden til uenighedsnoterne; fejl giver kaedeUkendt, aldrig {}
+    return await medForfaedre(kort, async (ids) => {
+      const r = await sb.from('place').select('id,parent_id').in('id', ids);
+      return !r || r.error || !Array.isArray(r.data) ? null : (r.data as ForaeldreRaekke[]);
+    });
   } catch {
     return {};
   }

@@ -1,6 +1,6 @@
-import { test, expect } from 'vitest';
+import { describe, test, expect } from 'vitest';
 import { buildGeo, EMPTY_GEO } from '../buildGeo';
-import type { AppPerson, GeoDato, GeoEjerskab, RawEstate, RawFact, RawPlace, Union } from '../types';
+import type { AppPerson, Geo, GeoDato, GeoEjerskab, RawEstate, RawFact, RawPlace, Union } from '../types';
 
 // Hjælpere ---------------------------------------------------------------
 const person = (id: string, born: number | null = null, died: number | null = null): AppPerson => ({
@@ -446,4 +446,114 @@ test('buildGeo: godspunkter får null som faktum-id og detalje', () => {
     detaljer: { '7': 'koret', '25': 'kapellet' },
   });
   expect(geo.byEstate['7']).toMatchObject({ factId: null, detalje: null });
+});
+
+// #731: kortet viser kun den kanoniske posts sted (nyeste udgave), ikke også ældre udgavers.
+describe('#731: kortet viser kun nyeste udgaves sted', () => {
+  const doed = (id: number, pid: number, sted: number): RawFact => ({ id, subjekt_type: 'person', subjekt_id: pid, faktatype: 'død', sted_id: sted });
+  const fakt = (id: number, pid: number, type: string, sted: number): RawFact => ({ id, subjekt_type: 'person', subjekt_id: pid, faktatype: type, sted_id: sted });
+  const steder = (g: Geo) => (g.byPerson['10'] ?? []).map((p) => p.placeId);
+  const byg = (facts: RawFact[], o = {}) => buildGeo({ ...base, places, persons: [person('10')], facts, ...o }, { '20': '10', '30': '10' });
+
+  test('#731: kun den kanoniske posts sted', () => expect(steder(byg([doed(1, 20, 2), doed(2, 10, 1)]))).toEqual(['1']));
+  test('#731: tre poster, kun den kanoniske', () => expect(steder(byg([doed(1, 20, 2), doed(2, 30, 2), doed(3, 10, 1)]))).toEqual(['1']));
+  test('#731: kanonisk uden sted falder tilbage', () => expect(steder(byg([doed(1, 20, 2)]))).toEqual(['2']));
+  test('#731: kanonisk sted uden punkt giver intet punkt', () => expect(steder(byg([doed(1, 20, 2), doed(2, 10, 3)]))).toEqual([]));
+  test('#731: flere fakta i den kanoniske post bevares', () => expect(steder(byg([doed(1, 10, 1), doed(2, 10, 2)]))).toEqual(['1', '2']));
+
+  test('#731: kanonisk relativ_henvisning tæller ikke som sted', () => {
+    const pl = [...places, { id: 4, navn: 'ovenfor', lat: null, lon: null, type: 'relativ_henvisning' }];
+    const g = buildGeo({ ...base, places: pl, persons: [person('10')], facts: [doed(1, 20, 2), doed(2, 10, 4)] }, { '20': '10' });
+    expect(steder(g)).toEqual(['2']);
+  });
+  test('#731: stednavn med kun mellemrum tæller ikke som sted', () => {
+    const pl = [...places, { id: 4, navn: '  ', lat: 56, lon: 10 }];
+    expect(steder(buildGeo({ ...base, places: pl, persons: [person('10')], facts: [doed(1, 20, 2), doed(2, 10, 4)] }, { '20': '10' }))).toContain('2');
+  });
+  test('#731: anden begivenhedstype hos aliaset røres ikke', () =>
+    expect(steder(byg([fakt(1, 10, 'død', 1), fakt(2, 20, 'fødsel', 2)])).sort()).toEqual(['1', '2']));
+
+  describe('arv af år og detalje (D1.4)', () => {
+    const dato = (aar: number): GeoDato => ({ date_min: `${aar}-01-01`, date_max: `${aar}-12-31` } as GeoDato);
+    const beg = (id: number, pid: number, sted: number) => fakt(id, pid, 'begravelse', sted);
+    const punkt = (g: Geo) => g.byPerson['10']![0];
+    test('samme sted: alias-dato og -detalje arves', () => {
+      const g = byg([beg(1, 10, 1), beg(2, 20, 1)], { datoer: { '2': dato(1700) }, detaljer: { '2': 'i kirken' } });
+      expect(g.byPerson['10']).toHaveLength(1);
+      expect(punkt(g).aar).toHaveLength(1);
+      expect(punkt(g).detalje).toBe('i kirken');
+    });
+    test('andet sted: intet arves', () => {
+      const g = byg([beg(1, 10, 1), beg(2, 20, 2)], { datoer: { '2': dato(1700) }, detaljer: { '2': 'i kirken' } });
+      expect(punkt(g).aar).toEqual([]);
+      expect(punkt(g).detalje).toBeNull();
+    });
+    test('to aliaser med forskellig dato: aar er []', () => {
+      const g = byg([beg(1, 10, 1), beg(2, 20, 1), beg(3, 30, 1)], { datoer: { '2': dato(1700), '3': dato(1701) } });
+      expect(punkt(g).aar).toEqual([]);
+    });
+    test('to beholdte fakta samme sted, ét udateret: det udaterede arver ikke', () => {
+      const g = byg([beg(1, 10, 1), beg(2, 10, 1), beg(3, 20, 1)], { datoer: { '3': dato(1700) }, detaljer: { '3': 'i kirken' } });
+      expect(g.byPerson['10']).toHaveLength(2);
+      for (const p of g.byPerson['10']!) { expect(p.aar).toEqual([]); expect(p.detalje).toBeNull(); }
+    });
+    test('uenige detaljer fra to aliaser: null', () => {
+      const g = byg([beg(1, 10, 1), beg(2, 20, 1), beg(3, 30, 1)], { detaljer: { '2': 'a', '3': 'b' } });
+      expect(punkt(g).detalje).toBeNull();
+    });
+    test('egen dato bevares', () => {
+      const g = byg([beg(1, 10, 1), beg(2, 20, 1)], { datoer: { '1': dato(1699), '2': dato(1700) } });
+      expect(punkt(g).aar).toHaveLength(1);
+      expect(punkt(g).aar[0].fra).toBe(1699);
+    });
+  });
+
+  describe('vielse (D1.5)', () => {
+    const vielse = (id: number, fam: number, sted: number | null): RawFact => ({ id, subjekt_type: 'family', subjekt_id: fam, faktatype: 'vielse', sted_id: sted });
+    const U = (id: string, p1: string, p2: string | null, year: number | null = null): Union => ({ id, p1, p2, p2_name: null, year });
+    const g2 = (facts: RawFact[], aeldre?: string[], o = {}, unions = [U('f1', '10', '11'), U('f2', '10', '11')]) =>
+      buildGeo({ ...base, places, persons: [person('10'), person('11')], unions, facts, aeldreFamilier: aeldre ? new Set(aeldre) : undefined, ...o });
+    test('to familier, samme par: ét punkt hos begge og i points', () => {
+      const g = g2([vielse(1, 1, 2), vielse(2, 2, 1)], ['f1']);
+      expect(g.points.map((p) => p.placeId)).toEqual(['1']);
+      expect(g.byPerson['10']).toHaveLength(1);
+      expect(g.byPerson['11']).toHaveLength(1);
+    });
+    test('kanonisk vielse uden sted: den ældres vises', () => {
+      const g = g2([vielse(1, 1, 2), vielse(2, 2, null)], ['f1']);
+      expect(g.points.map((p) => p.placeId)).toEqual(['2']);
+    });
+    test('uden aeldreFamilier: begge som i dag', () => {
+      expect(g2([vielse(1, 1, 2), vielse(2, 2, 1)]).points).toHaveLength(2);
+    });
+    test('kanonisk vielse på sted uden punkt: intet punkt', () => {
+      expect(g2([vielse(1, 1, 2), vielse(2, 2, 3)], ['f1']).points).toEqual([]);
+    });
+    test('år og detalje arves kun ved samme sted', () => {
+      const same = g2([vielse(1, 1, 1), vielse(2, 2, 1)], ['f1'], { detaljer: { '1': 'slottet' }, datoer: { '1': { date_min: '1700-01-01', date_max: '1700-12-31' } } },
+        [U('f1', '10', '11', 1700), U('f2', '10', '11')]);
+      expect(same.points).toHaveLength(1);
+      expect(same.points[0].year).toBe(1700);
+      expect(same.points[0].detalje).toBe('slottet');
+      expect(same.points[0].aar).toHaveLength(1);
+      const andet = g2([vielse(1, 1, 2), vielse(2, 2, 1)], ['f1'], { detaljer: { '1': 'slottet' }, datoer: { '1': { date_min: '1700-01-01', date_max: '1700-12-31' } } },
+        [U('f1', '10', '11', 1700), U('f2', '10', '11')]);
+      expect(andet.points[0].year).toBeNull();
+      expect(andet.points[0].detalje).toBeNull();
+      expect(andet.points[0].aar).toEqual([]);
+    });
+    test('kun den ene partner synlig og p1/p2 byttet mellem familierne: stadig ét punkt', () => {
+      const g = g2([vielse(1, 1, 2), vielse(2, 2, 1)], ['f1'], { persons: [person('10')] }, [U('f1', '10', '11'), U('f2', '11', '10')]);
+      expect(g.points.map((p) => p.placeId)).toEqual(['1']);
+      expect(g.byPerson['10']).toHaveLength(1);
+    });
+    test('en ældre familie plus to rene kanoniske vielser: begge kanoniske bevares', () => {
+      const g = g2([vielse(1, 1, 2), vielse(2, 2, 1), vielse(3, 3, 2)], ['f1'], {}, [U('f1', '10', '11'), U('f2', '10', '11'), U('f3', '10', '11')]);
+      expect(g.points.map((p) => p.placeId).sort()).toEqual(['1', '2']);
+    });
+    test('privat par giver stadig intet punkt', () => {
+      const g = buildGeo({ ...base, places, persons: [], unions: [U('f1', '10', '11'), U('f2', '10', '11')], facts: [vielse(1, 1, 2), vielse(2, 2, 1)], aeldreFamilier: new Set(['f1']) });
+      expect(g.points).toEqual([]);
+    });
+  });
 });

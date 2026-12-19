@@ -36,10 +36,11 @@ type BuildGeoInput = {
   detaljer?: Record<string, string>; // Stedsdetaljer med faktum-id som nøgle.
   ejerskaber?: GeoEjerskab[];
   estateIdKanonisk?: (id: string) => string;
+  aeldreFamilier?: ReadonlySet<string>; // ældre udgavers vielser med en ren kanonisk familie for samme par (#731)
 };
 
 export function buildGeo(
-  { facts, estates, places, persons, unions, datoer, detaljer, ejerskaber = [], estateIdKanonisk = (id) => id }: BuildGeoInput,
+  { facts, estates, places, persons, unions, datoer, detaljer, ejerskaber = [], estateIdKanonisk = (id) => id, aeldreFamilier }: BuildGeoInput,
   // samme_som-collapse: fakta-subjekter kanoniseres, så et punkt for et foldet alias
   // havner på den kanoniske person. Default {} for bagudkompat i tests.
   canonicalIdById: Record<string, string> = {},
@@ -136,9 +137,82 @@ export function buildGeo(
     return spaend ? [spaend] : [];
   };
 
+  // #731: samme menneske i flere udgaver giver flere poster; kortet følger den kanoniske (nyeste) post.
+  // Gyldigt sted = navn og ikke relativ_henvisning (uanset om stedet har et punkt).
+  const gyldigtSted = (sid: number | string | null) => {
+    if (sid == null) return false;
+    const pl = stedMap.get(String(sid));
+    return !!pl?.navn?.trim() && pl.type !== 'relativ_henvisning';
+  };
+  // Gruppe = (kanonisk person, begivenhedstype) eller (kanonisk par uden rækkefølge, vielse).
+  // kanonisk = faktum i den kanoniske post/familie; ellers kan det udelades. null = røres ikke.
+  const gruppeFor = (f: RawFact): { gruppe: string; kanonisk: boolean; kind: GeoKind } | null => {
+    const ft = (f.faktatype || '').toLowerCase();
+    if (f.subjekt_type === 'person') {
+      const kind = PERSON_FAKTA[ft];
+      if (!kind) return null;
+      const sid = String(f.subjekt_id);
+      return { gruppe: `p|${cid(sid)}|${kind}`, kanonisk: cid(sid) === sid, kind };
+    }
+    if (f.subjekt_type === 'family' && ft === 'vielse') {
+      const u = unionByFamilyId[String(f.subjekt_id)];
+      if (!u || u.p2 == null) return null; // p2 = null er aldrig et par
+      return { gruppe: `v|${[u.p1, u.p2].sort().join('|')}`, kanonisk: !aeldreFamilier?.has(u.id), kind: 'vielse' };
+    }
+    return null;
+  };
+  const harKanoniskSted = new Set<string>();
+  for (const f of facts || []) {
+    const g = gruppeFor(f);
+    if (g?.kanonisk && gyldigtSted(f.sted_id)) harKanoniskSted.add(g.gruppe);
+  }
+  // Udeladt = ikke-kanonisk faktum, hvis gruppe har et gyldigt kanonisk sted.
+  const udeladt = (f: RawFact) => {
+    const g = gruppeFor(f);
+    return g && !g.kanonisk && harKanoniskSted.has(g.gruppe) ? g : null;
+  };
+
+  // Arv (D1.4): det beholdte punkt arver år og detalje (vielse også året) fra udeladte fakta med SAMME sted,
+  // når de er enige, og kun når gruppen har præcis ét beholdt faktum på stedet; aldrig fra et andet sted.
+  type Aar = ReturnType<typeof begivenhedsAar>;
+  type Arv = { aar: Map<string, Aar>; detalje: Set<string>; year: Set<number> };
+  const arvPr = new Map<string, Arv>();
+  const beholdtPr = new Map<string, number>();
+  for (const f of facts || []) {
+    const g = gruppeFor(f);
+    if (!g || f.sted_id == null) continue;
+    const noegle = `${g.gruppe}|${f.sted_id}`;
+    if (!udeladt(f)) { beholdtPr.set(noegle, (beholdtPr.get(noegle) ?? 0) + 1); continue; }
+    const a = arvPr.get(noegle) ?? { aar: new Map<string, Aar>(), detalje: new Set<string>(), year: new Set<number>() };
+    arvPr.set(noegle, a);
+    const person = g.kind === 'vielse' ? undefined : personById.get(cid(String(f.subjekt_id)));
+    const aar = begivenhedsAar(f, g.kind, person);
+    if (aar.length) a.aar.set(JSON.stringify(aar), aar);
+    const d = f.id == null ? undefined : detaljer?.[String(f.id)];
+    if (d?.trim()) a.detalje.add(d);
+    if (g.kind === 'vielse') {
+      const y = unionByFamilyId[String(f.subjekt_id)]?.year;
+      if (y != null) a.year.add(y);
+    }
+  }
+  const enigVaerdi = <T,>(v: Set<T>): T | undefined => (v.size === 1 ? [...v][0] : undefined);
+  // Det arvede år, den arvede detalje og (vielse) året for et beholdt faktum; tomt uden arv.
+  const arvFor = (f: RawFact): { aar: Aar; detalje: string | null; year: number | null } => {
+    const g = gruppeFor(f);
+    const noegle = g ? `${g.gruppe}|${f.sted_id}` : '';
+    const a = beholdtPr.get(noegle) === 1 ? arvPr.get(noegle) : undefined;
+    return {
+      aar: a && a.aar.size === 1 ? [...a.aar.values()][0] : [],
+      detalje: (a && enigVaerdi(a.detalje)) ?? null,
+      year: (a && enigVaerdi(a.year)) ?? null,
+    };
+  };
+
   // Person- og familie-fakta-punkter.
   (facts || []).forEach((f) => {
     if (f.sted_id == null) return;
+    if (udeladt(f)) return;
+    const arv = arvFor(f);
     const pl = eff(f.sted_id);
     if (!pl) return;
     const ft = (f.faktatype || '').toLowerCase();
@@ -153,8 +227,10 @@ export function buildGeo(
       const person = personById.get(pid);
       if (!person) return; // RLS: privat/foldet-væk person → intet punkt
       const year = kind === 'fødsel' ? person.born : kind === 'død' ? person.died : null;
+      let aar = begivenhedsAar(f, kind, person);
+      if (!aar.length) aar = arv.aar;
       const pt = mkPoint(String(f.sted_id), pl, {
-        kind, personId: pid, year, aar: begivenhedsAar(f, kind, person), factId, detalje,
+        kind, personId: pid, year, aar, factId, detalje: detalje ?? arv.detalje,
       });
       points.push(pt);
       (byPerson[pid] = byPerson[pid] || []).push(pt);
@@ -168,13 +244,15 @@ export function buildGeo(
       // Set() afduplikerer p1===p2, som kan opstå hvis samme_som-collapse folder begge til én.
       const visible = [...new Set([u.p1, u.p2].filter((pp): pp is string => !!pp && personById.has(pp)))];
       if (!visible.length) return;
+      let aarVielse = begivenhedsAar(f, 'vielse');
+      if (!aarVielse.length) aarVielse = arv.aar;
       const pt = mkPoint(String(f.sted_id), pl, {
         kind: 'vielse',
         factId,
-        detalje,
+        detalje: detalje ?? arv.detalje,
         unionId: u.id, // app-konvention: 'f' + family_id (→ buildModel.unionById)
-        year: u.year ?? null,
-        aar: begivenhedsAar(f, 'vielse'),
+        year: u.year ?? arv.year,
+        aar: aarVielse,
         partnere: [...visible].sort(), // kun de synlige (invariant 8)
       });
       points.push(pt);
