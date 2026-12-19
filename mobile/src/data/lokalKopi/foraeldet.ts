@@ -8,6 +8,8 @@ export type FriskUdsnit = {
   canonicalIdById: Record<string, string>;
   personIds: ReadonlySet<string>;
   ikkeOffentlige: ReadonlySet<string>;
+  raaIds: ReadonlySet<string>; // alle rå person-id'er (før sammenlægning)
+  raaIkkeOffentlige: ReadonlySet<string>; // rå id'er med levende !== false eller privat === true (ikke kanoniseret)
   unionIds: ReadonlySet<string>;
   haendelseIds: ReadonlySet<string> | null; // null = degraderet → reglen springes over
   storyIds: ReadonlySet<string> | null;
@@ -19,6 +21,9 @@ export function friskUdsnit(res: LoadResult): FriskUdsnit {
   const ikkeOffentlige = new Set(
     res.raaPersonFlag.filter((p) => p.levende !== false || p.privat === true).map((p) => kanon(p.id)),
   );
+  const raaIkkeOffentlige = new Set(
+    res.raaPersonFlag.filter((p) => p.levende !== false || p.privat === true).map((p) => p.id),
+  );
   const haendelseIds = res.degraderet.haendelser
     ? null
     : new Set(Object.values(res.haendelserBy).flatMap((l) => l.map((h) => h.id)));
@@ -29,6 +34,8 @@ export function friskUdsnit(res: LoadResult): FriskUdsnit {
     canonicalIdById: res.canonicalIdById,
     personIds: new Set(res.db.persons.map((p) => p.id)),
     ikkeOffentlige,
+    raaIds: new Set(res.raaPersonFlag.map((p) => p.id)),
+    raaIkkeOffentlige,
     unionIds: new Set(res.db.unions.map((u) => u.id)),
     haendelseIds,
     storyIds,
@@ -41,6 +48,10 @@ export function kopiStrukturForaeldet(kopi: LokalKopi, frisk: FriskUdsnit): bool
     const id = frisk.canonicalIdById[p.id] ?? p.id;
     if (!frisk.personIds.has(id) || frisk.ikkeOffentlige.has(id)) return true;
   }
+  // Rå id'er i kopien (alias-nøgler, person-id'er, proveniens): skal stadig findes og være offentlige.
+  const raa = new Set<string>([...Object.keys(d.canonicalIdById ?? {}), ...d.db.persons.map((p) => p.id)]);
+  for (const l of Object.values(d.mergedFrom ?? {})) for (const pr of l) raa.add(pr.personId);
+  for (const id of raa) if (!frisk.raaIds.has(id) || frisk.raaIkkeOffentlige.has(id)) return true;
   if (d.db.unions.some((u) => !frisk.unionIds.has(u.id))) return true;
   if (frisk.haendelseIds != null) {
     for (const l of Object.values(d.haendelserBy ?? {})) if (l.some((h) => !frisk.haendelseIds!.has(h.id))) return true;
@@ -55,9 +66,10 @@ export function kopiStrukturForaeldet(kopi: LokalKopi, frisk: FriskUdsnit): bool
 export function kopiBiosForaeldet(
   kopi: LokalKopi,
   friskeBios: { bioBy: Record<string, string>; komplet: boolean },
+  friskCanonicalIdById: Record<string, string>,
 ): boolean {
   if (!friskeBios.komplet) return false;
   return Object.entries(kopi.data.bioBy ?? {}).some(
-    ([id, tekst]) => tekst.trim() !== '' && (friskeBios.bioBy[id] ?? '').trim() === '',
+    ([id, tekst]) => tekst.trim() !== '' && (friskeBios.bioBy[friskCanonicalIdById[id] ?? id] ?? '').trim() === '',
   );
 }
