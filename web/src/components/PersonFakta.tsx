@@ -5,7 +5,7 @@
 // 2026-11-19 (projektejeren): kilden står ikke længere under hvert faktum; personsidens »Kilde i Aarbogen« nederst er
 // nok. Kun »Andre udsagn« (omstridte fakta) beholder kilden, fordi den dér skelner udsagnene (invariant 7).
 import { useId, useState } from 'react';
-import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, ogsaaSomTekst, udgaveNoteTekst, visningForFoedtISlaegten, VURDERING_FORKLARING } from '@daa/core';
+import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn as typeNavn, grupperKunI, ogsaaSomTekst, udgaveNoteTekst, vaerdierMedSted, visningForFoedtISlaegten, VURDERING_FORKLARING } from '@daa/core';
 import type { PersonFactSource, PersonFactStatement, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from '@daa/core';
 import { T } from '../theme';
 import { Label } from './primitives';
@@ -159,7 +159,7 @@ export function PersonFakta({ visning, error, foedtISlaegten = false, koen = nul
           <div key={g.udgave.sourceId} style={{ padding: '10px 0 2px', display: 'flex', flexDirection: 'column', gap: 3 }}>
             <span style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.06em', textTransform: 'uppercase', color: T.inkMuted }}>{`Kun i ${g.udgave.label}`}</span>
             {g.raekker.map((k) => (
-              <div key={k.faktatype} style={{ fontSize: 13, color: T.inkSecondary, lineHeight: 1.35 }}>{`${typeNavn(k.faktatype, { foedtISlaegten })}: ${k.vaerdier.join('; ')}`}</div>
+              <div key={k.faktatype} style={{ fontSize: 13, color: T.inkSecondary, lineHeight: 1.35 }}>{`${typeNavn(k.faktatype, { foedtISlaegten })}: ${vaerdierMedSted(k.vaerdier, k.steder).join('; ')}`}</div>
             ))}
           </div>
         ))}

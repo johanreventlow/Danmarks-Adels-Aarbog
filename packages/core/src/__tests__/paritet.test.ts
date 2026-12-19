@@ -203,6 +203,17 @@ describe('paritet: buildGeo får aeldreFamilier i begge apps (#731)', () => {
   }
 });
 
+// #731: »Kun i …« viser stedet ved hver værdi i begge apps (en glemt visning ville tabe det tavst).
+describe('paritet: »Kun i …« viser steder i begge apps (#731)', () => {
+  const visninger = { web: 'web/src/components/PersonFakta.tsx', mobil: 'mobile/src/app/person/[id].tsx' } as const;
+  for (const [app, fil] of Object.entries(visninger)) {
+    it(`${app}: vaerdierMedSted(k.vaerdier, k.steder)`, () => {
+      const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '');
+      expect(t.includes('vaerdierMedSted(k.vaerdier,k.steder)'), `${fil} skal vise stedet i »Kun i …«`).toBe(true);
+    });
+  }
+});
+
 // #687: personsidens faktumlinje får stedet fra samme select-streng i begge apps (fact.sted_id → place).
 describe('paritet: faktums sted hentes ens (#687)', () => {
   const STED_PA_FAKTA = "from('fact').select('id,sted_id,faktatype,place:sted_id(navn,type,parent_id)')";
