@@ -673,11 +673,106 @@ describe('fokus, »mig« og kort ved overgangen (Task 7b)', () => {
     expect(await AsyncStorage.getItem('daa_trae_fokus')).toBeNull();
   });
 
-  test('kopi-geo nulstilles ved overgang; vist geo hentes frisk, og friske bios lander stadig', async () => {
+  test('ditVenter med slægtens træ aktivt → aktivtTrae og slægtens træ bevares; Dit starter ved »mig«', async () => {
+    await AsyncStorage.multiSet([['daa_me_id', '3'], ['daa_me_rolle', 'mig']]);
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    expect(st().ditVenter).toBe(true);
+    st().aktiverTrae('slaegt');
+    st().setFocus('2', 'slaegt');
+    const fokus = st().focusId;
+    expect(fokus).toBe('2');
+    frisk.resolve(friskMed(['1', '2', '3']));
+    await flush(); await flush();
+    expect(st().ditVenter).toBe(false);
+    expect(st().aktivtTrae).toBe('slaegt');
+    expect(st().focusId).toBe(fokus);
+    expect(st().traeer.slaegt.focusId).toBe('2');
+    expect(st().traeer.dit.focusId).toBe('3');
+  });
+
+  test('»mig« valgt i kopifasen overlever genhentFrisk', async () => {
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    await st().setMe('2');
+    mockLoad.mockReset();
+    mockLoad.mockRejectedValueOnce(new Error('net'));
+    // frisk (deferred) afvises ikke: start en ny runde ved at lade den første fejle
+    frisk.resolve(Promise.reject(new Error('net')));
+    await flush(); await flush();
+    expect(st().source).toBe('cache');
+    expect(st().friskFejl).toBe(true);
+    mockLoad.mockResolvedValue(friskMed(['1', '2']));
+    await st().genhentFrisk();
+    await flush(); await flush();
+    expect(st().source).toBe('live');
+    expect(st().meId).toBe('2');
+    expect(await AsyncStorage.getItem('daa_me_id')).toBe('2');
+  });
+
+  test('»mig« valgt i kopifasen kasseres ved identitetsskift', async () => {
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    await st().setMe('2');
+    mockLoad.mockReset();
+    mockLoad.mockResolvedValue(friskMed(['1', '2']));
+    mockFetchProfile.mockResolvedValue({ rolle: 'redaktion', reventlowPersonId: null });
+    mockGetSession.mockResolvedValue({ data: { session: sess('u2') } });
+    st().haandterAuthEvent('SIGNED_IN', sess('u2'));
+    for (let i = 0; i < 6; i++) await flush();
+    expect(st().source).toBe('live');
+    expect(st().meId).toBeNull();
+    expect(await AsyncStorage.getItem('daa_me_id')).toBeNull();
+  });
+
+  test('ditVenter: »mig« valgt i kopifasen går forud for gemt fokus', async () => {
+    await AsyncStorage.setItem('daa_trae_fokus', '999');
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    expect(st().ditVenter).toBe(true);
+    await st().setMe('2');
+    frisk.resolve(friskMed(['1', '2', '999']));
+    await flush(); await flush();
+    expect(st().traeer.dit.focusId).toBe('2');
+  });
+
+  test('fokus på en person, der er slået sammen i frisk, bevares på den kanoniske', async () => {
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    st().setFocus('2');
+    expect(st().focusId).toBe('2');
+    frisk.resolve(friskMed(['1', '3'], { canonicalIdById: { '2': '3' } }));
+    await flush(); await flush();
+    expect(st().focusId).toBe('3');
+  });
+
+  test('geo bestilt i kopifasen uden kopi-geo → frisk geo hentes ved overgangen', async () => {
+    const frisk = deferred<unknown>();
+    await vis(frisk);
+    await st().loadGeo(); // kort-flade spørger, mens kopien vises
+    const loadGeo = jest.fn().mockResolvedValue({ points: [], marker: 'frisk' });
+    frisk.resolve(friskMed(['1', '2'], { loadGeo }));
+    await flush(); await flush();
+    expect(loadGeo).toHaveBeenCalledTimes(1);
+    expect(st().geoLoaded).toBe(true);
+  });
+
+  test('kopi med geo, men ingen flade har bedt om det → ingen ivrig hentning', async () => {
+    const frisk = deferred<unknown>();
+    await vis(frisk, kopiMed({ geo: { points: [], marker: 'kopi' } }));
+    const loadGeo = jest.fn().mockResolvedValue({ points: [] });
+    frisk.resolve(friskMed(['1', '2'], { loadGeo }));
+    await flush(); await flush();
+    expect(loadGeo).not.toHaveBeenCalled();
+    expect(st().geoLoaded).toBe(false);
+  });
+
+  test('kopi-geo nulstilles ved overgang; bestilt geo hentes frisk, og friske bios lander stadig', async () => {
     const frisk = deferred<unknown>();
     const bios = deferred<{ bioBy: Record<string, string>; komplet: boolean }>();
     await vis(frisk, kopiMed({ geo: { points: [], marker: 'kopi' } }));
     expect(st().geoLoaded).toBe(true);
+    await st().loadGeo(); // flade spørger i kopifasen
     const loadGeo = jest.fn().mockResolvedValue({ points: [], marker: 'frisk' });
     frisk.resolve(friskMed(['1', '2'], { loadGeo, loadBios: () => bios.promise }));
     await flush(); await flush();

@@ -25,6 +25,12 @@ import type { Aux, Geo, Model } from '../data/types';
 const ME_KEY = 'daa_me_id';
 const ME_ROLLE_KEY = 'daa_me_rolle';
 let meGeneration = 0;
+// Valg truffet, mens den lokale kopi vises (setMe gemmer ikke i kopifasen). Uafhængig af load(), så det overlever
+// »Prøv igen«/genhentFrisk; ryddes ved overgangen og ved identitetsskift (saetAuth).
+let migValgIKopi: { id: string | null; rolle: 'mig' | 'forfar' } | null = null;
+// En geo-flade har bedt om geo i kopifasen (loadGeo() med source 'cache'): først da hentes det friske geo straks
+// ved overgangen — ellers forbliver geo lazy (review 27 P3).
+let geoOenskeIKopi = false;
 const intetGemtMe = { meId: null, meRolle: 'mig' as const, harGemtMe: false };
 
 async function laesGemtMe(): Promise<Pick<State, 'meId' | 'meRolle' | 'harGemtMe'> | null> {
@@ -162,6 +168,8 @@ function saetAuth(patch: Partial<State>, opt: { grundlag?: boolean; identitet?: 
   loadGeneration++; // en igangværende indlæsning under den gamle identitet kasseres
   geoGeneration++; // ditto for igangværende geo- og bio-hentninger
   stashedLoadGeo = null; // den gamle closure rummer den gamle models personer
+  migValgIKopi = null; // et valg i kopifasen tilhører den gamle identitet
+  geoOenskeIKopi = false;
   useStore.setState({ ...patch, ...tomLaesermodel(), modelIdentitet: ny });
   void useStore.getState().load();
 }
@@ -228,23 +236,31 @@ function startTraeer(s: State, model: Model, rootId: string, lager: FokusLager, 
   return { ...dit, aktivtTrae: 'dit' as const, traeer: { dit, slaegt } };
 }
 
-// Overgangen kopi → frisk (Task 7b): ditVenter → start træerne ved gemt fokus/»mig«; ellers beholdes hvert træ, hvis dets
-// fokus, anker og spor findes i den friske model, og ellers falder det tilbage til startTraeer. Rører aldrig loadEpoch.
-function overgangsTraeer(foer: State, model: Model, rootId: string, lager: FokusLager, meId: string | null): Partial<State> {
-  if (foer.ditVenter) return startTraeer(foer, model, rootId, lager, meId);
+// Overgangen kopi → frisk (Task 7b): hvert træ beholdes, hvis dets fokus, anker og spor (efter kanonisering gennem den friske
+// model) findes i den; ellers falder det tilbage til startTraeer. ditVenter gør kun Dit stamtræ ugyldigt (gemt fokus/»mig«
+// findes nu), så en læser på Slægtens stamtræ bliver, hvor hun er (aktivtTrae uændret). Rører aldrig loadEpoch.
+function overgangsTraeer(foer: State, model: Model, rootId: string, lager: FokusLager, meId: string | null, canon: Record<string, string>): Partial<State> {
+  const kan = (id: string) => canon[id] ?? id;
   const gyldig = (t: TraeTilstand) =>
-    [t.focusId, t.anchorId, ...t.snapPath, ...t.up, ...t.down].every((id) => !id || !!model.byId[id]);
+    [t.focusId, t.anchorId, ...t.snapPath, ...t.up, ...t.down].every((id) => !id || !!model.byId[kan(id)]);
   // traeSlot giver hele staten for det aktive træ: udtræk kun træfelterne.
   const slot = (t: TraeNoegle): TraeTilstand => {
     const { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg } = traeSlot(foer, t);
     return { focusId, visning, activeLinje, anchorId, up, down, snapPath, snapDepth, senestSet, foraeldreValg };
   };
+  // Et fokus, der er slået sammen i den friske model, følges til den kanoniske person (stien genopbygges).
+  const kanoniser = (t: TraeTilstand): TraeTilstand => {
+    const andet = [t.focusId, t.anchorId, ...t.snapPath, ...t.up, ...t.down].some((id) => !!id && kan(id) !== id);
+    return andet && t.focusId ? { ...t, ...traeMedStart(model, kan(t.focusId), rootId) } : t;
+  };
   const dit = slot('dit');
   const slaegt = slot('slaegt');
-  if (gyldig(dit) && gyldig(slaegt)) return {};
-  const ny = startTraeer(foer, model, rootId, lager, meId);
-  const nyDit = gyldig(dit) ? dit : ny.traeer.dit;
-  const nySlaegt = gyldig(slaegt) ? slaegt : ny.traeer.slaegt;
+  const ditOk = !foer.ditVenter && gyldig(dit);
+  const slaegtOk = gyldig(slaegt);
+  if (ditOk && slaegtOk && ![dit, slaegt].some((t) => kanoniser(t) !== t)) return {};
+  const ny = ditOk && slaegtOk ? null : startTraeer(foer, model, rootId, lager, meId);
+  const nyDit = ditOk ? kanoniser(dit) : (ny as NonNullable<typeof ny>).traeer.dit;
+  const nySlaegt = slaegtOk ? kanoniser(slaegt) : (ny as NonNullable<typeof ny>).traeer.slaegt;
   const aktivt = foer.aktivtTrae === 'dit' ? nyDit : nySlaegt;
   return { ...aktivt, traeer: { dit: nyDit, slaegt: nySlaegt } };
 }
@@ -604,11 +620,15 @@ export const useStore = create<State>((set, get) => ({
       const fraKopi = foer.source === 'cache';
       // Et live-valg under læsningen gælder med det samme. Eksempeltræets valg gælder kun i seed-modellen.
       const migValgtUnderLaesning = meLaesning !== meGeneration;
-      const { meId, meRolle, harGemtMe: gemtHarMe } = harRigtigeData(foer) && (migValgtUnderLaesning || !gemtMe)
-        ? foer : gemtMe ?? intetGemtMe;
-      // Et »mig« valgt i kopifasen er ikke gemt (setMe gater på 'live'): det gemmes ved overgangen.
-      const migFraKopi = fraKopi && migValgtUnderLaesning;
-      const harGemtMe = migFraKopi ? !!meId : gemtHarMe;
+      // Et »mig« valgt i kopifasen er ikke gemt (setMe gater på 'live'): valget (sporet uafhængigt af load(), så det
+      // overlever »Prøv igen«) vinder og gemmes ved overgangen.
+      const kopiValg = fraKopi ? migValgIKopi : null;
+      const { meId, meRolle, harGemtMe } = kopiValg
+        ? { meId: kopiValg.id, meRolle: kopiValg.rolle, harGemtMe: !!kopiValg.id }
+        : harRigtigeData(foer) && (migValgtUnderLaesning || !gemtMe) ? foer : gemtMe ?? intetGemtMe;
+      const geoBestilt = fraKopi && geoOenskeIKopi;
+      migValgIKopi = null;
+      geoOenskeIKopi = false;
       const kanoniskMe = meId ? (res.canonicalIdById[meId] ?? meId) : null;
       // Lazy geo-kæde: res.geo er EMPTY_GEO her (loadFromSupabase henter ikke place+fact ved
       // cold-start) — closuren stashes til et senere loadGeo()-kald ved første kort-brug.
@@ -651,24 +671,24 @@ export const useStore = create<State>((set, get) => ({
       // nulstilles); fornyetEpoch tæller i stedet. Kopiens biografier stemples på de personer, der findes i den friske model.
       const kopiBios: Record<string, string> = {};
       if (fraKopi) for (const p of foer.model?.persons ?? []) if (p.bio) kopiBios[p.id] = p.bio;
-      const geoVistEllerBestilt = fraKopi && (foer.geoLoaded || foer.geoLoading);
       if (fraKopi) {
         set({
           ...friskeFelter,
           model: withBios(model, kopiBios),
           biosStatus: 'komplet',
           fornyetEpoch: foer.fornyetEpoch + 1,
-          ...overgangsTraeer(foer, model, res.rootId, lager, kanoniskMe),
+          // »Mig« valgt i kopifasen går forud for gemt fokus som Dits start.
+          ...overgangsTraeer(foer, model, res.rootId, kopiValg ? { ...lager, fokus: null } : lager, kanoniskMe, res.canonicalIdById),
         });
-        if (migFraKopi) {
+        if (kopiValg) {
           const gem = meId
             ? AsyncStorage.multiSet([[ME_KEY, meId], [ME_ROLLE_KEY, meRolle]])
             : AsyncStorage.multiRemove([ME_KEY, ME_ROLLE_KEY]);
           Promise.resolve(gem).catch(() => undefined);
         }
-        // Var kortet vist eller bestilt i kopifasen, hentes det friske nu (closuren er memoiseret). Ellers genudløser
-        // useGeoOnMount på fornyetEpoch.
-        if (geoVistEllerBestilt) void get().loadGeo();
+        // Har en geo-flade bedt om geo i kopifasen, hentes det friske nu (closuren er memoiseret). Ellers forbliver geo
+        // lazy; åbne flader genudløser via fornyetEpoch.
+        if (geoBestilt) void get().loadGeo();
       } else set({
         ...friskeFelter,
         model,
@@ -735,6 +755,8 @@ export const useStore = create<State>((set, get) => ({
       // SEED.geo er allerede fuldt bygget (intet loadGeo() at kalde) — geoLoaded:true gør
       // loadGeo()-actionen til en no-op i offline-tilstand.
       stashedLoadGeo = null;
+      migValgIKopi = null; // seed-tilstanden gemmer ikke; et kopi-valg hører ikke til en senere kopi
+      geoOenskeIKopi = false;
       geoGeneration++;
       const foer = get();
       set({
@@ -802,6 +824,7 @@ export const useStore = create<State>((set, get) => ({
   // geoLoaded (ikke på geo.points.length — et reelt tomt resultat må ikke udløse genforsøg).
   // En fejl afslutter forsøget; genhentGeo åbner guarden for et nyt forsøg.
   loadGeo: async () => {
+    if (get().source === 'cache') geoOenskeIKopi = true;
     if (get().geoLoaded || get().geoLoading) return;
     const fn = stashedLoadGeo;
     const gen = geoGeneration; // bind til DENNE models generation (se geoGeneration-kommentar)
@@ -856,6 +879,7 @@ export const useStore = create<State>((set, get) => ({
       ditSammenlignAaben: false, ditSammenlignPause: null, ditVistUdefra: false,
     });
     if (id) get().setFocus(get().canonicalId(id), 'dit', { nulstilValg: true });
+    if (source === 'cache') migValgIKopi = { id: id ?? null, rolle }; // gemmes ved overgangen
     if (source !== 'live') return;
     try {
       if (id) await AsyncStorage.multiSet([[ME_KEY, id], [ME_ROLLE_KEY, rolle]]);
