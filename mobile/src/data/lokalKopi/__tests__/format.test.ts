@@ -28,7 +28,10 @@ function res(over: Partial<LoadResult> = {}): LoadResult {
     rootId: 'p1', focusId: 'p1', relAId: 'p1', relBId: 'p2',
     canonicalIdById: { p1: 'p1', p2: 'p2' },
     mergedFrom: {},
-    udgaveLag: {},
+    udgaveLag: {
+      lineage: { byPerson: {}, list: [], navn: {} },
+      sourcesBy: {}, linjeRaekkerBy: {}, udgaver: [], udgaveForPersonRaekke: {}, bogNrBy: {},
+    },
     geo: { shouldNotBeCopied: true },
     loadGeo: async () => ({}),
     loadBios: async () => ({ bioBy: {}, komplet: true }),
@@ -73,10 +76,35 @@ describe('byggKopi', () => {
     ['levende', { id: 'p2', levende: true, privat: false }],
     ['null-levende', { id: 'p2', levende: null, privat: false }],
     ['privat', { id: 'p2', levende: false, privat: true }],
-    ['null-privat', { id: 'p2', levende: false, privat: null }],
   ])('nægter ved %s', (_n, flag) => {
     const r = res({ raaPersonFlag: [{ id: 'p1', levende: false, privat: false }, flag] });
     expect(byggKopi(r, bios, null, NU)).toBeNull();
+  });
+
+  it('null privat er ikke privat (som RLS person_offentlig)', () => {
+    const r = res({ raaPersonFlag: [{ id: 'p1', levende: false, privat: false }, { id: 'p2', levende: false, privat: null }] });
+    expect(byggKopi(r, bios, null, NU)).not.toBeNull();
+  });
+
+  it('nægter når en kopi-person mangler rå flag', () => {
+    const r = res({ raaPersonFlag: [{ id: 'p1', levende: false, privat: false }] });
+    expect(byggKopi(r, bios, null, NU)).toBeNull();
+  });
+
+  it('nægter når raaPersonFlag ikke er en liste', () => {
+    expect(byggKopi(res({ raaPersonFlag: undefined as never }), bios, null, NU)).toBeNull();
+  });
+
+  it('en ikke-null geo havner filtreret i data.geo', () => {
+    const pt = (personId: string | null, unionId: string | null) => ({ placeId: 'pl', navn: 'Sted', lat: 1, lon: 2, kind: 'fødsel', personId, estateId: null, unionId });
+    const geo = {
+      points: [pt('p1', null), pt('x9', null), pt(null, 'f1'), pt(null, 'f9')],
+      byPerson: { p1: [pt('p1', null)], x9: [pt('x9', null)] },
+      byEstate: {},
+    } as never;
+    const k = byggKopi(res(), bios, geo, NU)!;
+    expect(k.data.geo!.points.map((p) => p.personId ?? p.unionId)).toEqual(['p1', 'f1']);
+    expect(Object.keys(k.data.geo!.byPerson)).toEqual(['p1']);
   });
 
   it('pins til ukendte præfikser eller personer uden for kopien udelades', () => {
@@ -107,27 +135,65 @@ describe('byggKopi', () => {
   });
 
   it('serialiseret kopi rummer hverken id eller navn (også p2_name) på en udelukket person', () => {
+    const X = 'x9';
+    const N = 'Xenia Udeladt';
+    const pt = (personId: string | null, unionId: string | null) => ({ placeId: 'pl', navn: 'Sted', lat: 1, lon: 2, kind: 'fødsel', personId, estateId: null, unionId });
     const r = res({
       db: {
         persons: [person('p1', 'Alfa Testsen')],
         unions: [
-          { id: 'f1', p1: 'p1', p2: 'x9', p2_name: 'Xenia Udeladt', year: 1720 },
-          { id: 'f2', p1: 'x9', p2: null, p2_name: 'Xenia Udeladt', year: 1721 },
+          { id: 'f1', p1: 'p1', p2: X, p2_name: N, year: 1720 },
+          { id: 'f2', p1: X, p2: null, p2_name: N, year: 1721 },
+          { id: 'f3', p1: X, p2: 'p1', p2_name: 'Ypsilon Udeladt', year: 1722 },
         ],
-        parentChild: [{ child: 'x9', parent: 'p1', union: 'f1' }],
+        parentChild: [{ child: X, parent: 'p1', union: 'f1' }],
       },
-      canonicalIdById: { p1: 'p1', x9: 'x9' },
-      haendelserBy: { p1: [{ id: 'h1' }], x9: [{ id: 'h2' }] },
-      storieBy: { x9: [{ id: 's2' }] },
-      livsdatoBy: { x9: {} },
-      feedPins: [{ kortNoegle: 'portrait:x9', handling: 'pin' }],
+      canonicalIdById: { p1: 'p1', [X]: X },
+      mergedFrom: { [X]: [{ personId: X, linje: null, nr: null, nr_label: null }] },
+      genCoordsByPerson: { [X]: [] },
+      parentsUnknownByPerson: { [X]: { grad: 'g' } },
+      haendelserBy: { p1: [{ id: 'h1' }], [X]: [{ id: 'h2' }] },
+      storieBy: { [X]: [{ id: 's2' }] },
+      livsdatoBy: { [X]: {} },
+      feedPins: [{ kortNoegle: `portrait:${X}`, handling: 'pin' }],
       raaPersonFlag: [{ id: 'p1', levende: false, privat: false }],
+      aux: {
+        ...res().aux,
+        sourcesBy: { [X]: [{ ref: 'r', work: 'w', personId: X }] },
+        estatesBy: { [X]: [] },
+        officesBy: { [X]: [] },
+        mediaBy: { [X]: [] },
+        ownersByEstate: { g1: [{ personId: X, period: '', periodeRaw: '', _y: 0 }, { personId: 'p1', period: '', periodeRaw: '', _y: 0 }] },
+        estateList: [{ id: 'g1', navn: 'G', slags: 's', ownerCount: 2, ejerIds: [X, 'p1'] }],
+        godsListe: [{ id: 'g1', navn: 'G', slags: 's', ownerCount: 2 }],
+      },
+      udgaveLag: {
+        lineage: {
+          byPerson: { [X]: ['L'] },
+          list: [{ linje: 'L', count: 1, headId: X, navn: N }],
+          navn: { L: N },
+        },
+        sourcesBy: { [X]: [{ ref: 'r', work: 'w' }] },
+        linjeRaekkerBy: { [X]: [] },
+        udgaver: [],
+        udgaveForPersonRaekke: { [X]: 's1' },
+        bogNrBy: { [X]: [] },
+        foedenavne: { [X]: N },
+        postMarkeringer: [{ fra: X, til: 'p1', rolle: 'henviser_til' }],
+        koordinatForPersonRaekke: { [X]: { sourceId: 's1', nr: null, side: null, provenance: null } },
+      },
     } as unknown as Partial<LoadResult>);
-    const k = byggKopi(r, { bioBy: { p1: 'b', x9: 'Xenia Udeladt bio' }, komplet: true }, null, NU)!;
+    const geo = { points: [pt(X, null), pt(null, 'f2')], byPerson: { [X]: [pt(X, null)] }, byEstate: {} } as never;
+    const k = byggKopi(r, { bioBy: { p1: 'b', [X]: `${N} bio` }, komplet: true }, geo, NU)!;
     expect(k).not.toBeNull();
     const s = JSON.stringify(k);
-    expect(s).not.toContain('x9');
+    expect(s).not.toContain(X);
     expect(s).not.toContain('Xenia');
+    expect(s).not.toContain('Ypsilon');
+    // Swap-grenen: f3 beholdes med den bevarede person som p1.
+    expect(k.data.db.unions.find((u) => u.id === 'f3')).toMatchObject({ p1: 'p1', p2: null, p2_name: null });
+    expect(k.data.aux.estateList[0]).toMatchObject({ ejerIds: ['p1'], ownerCount: 1 });
+    expect(k.data.aux.godsListe[0].ownerCount).toBe(1);
   });
 
   it('delvise bios → fuldstaendig false', () => {
@@ -167,6 +233,19 @@ describe('gyldigKopi', () => {
     const kk = ok() as unknown as { data: { db: object } };
     kk.data.db = {};
     expect(gyldigKopi(kk, NU)).toBeNull();
+  });
+  it.each([
+    ['skrevet ikke endeligt', { skrevet: Number.NaN }],
+    ['skrevet i fremtiden', { skrevet: NU + 1 }],
+    ['skrevet ikke tal', { skrevet: '1' }],
+    ['fuldstaendig ikke boolean', { fuldstaendig: 'ja' }],
+    ['antalPersoner ikke tal', { antalPersoner: '2' }],
+    ['data.db.unions ikke liste', { data: { ...ok().data, db: { ...ok().data.db, unions: {} } } }],
+    ['data.db.parentChild ikke liste', { data: { ...ok().data, db: { ...ok().data.db, parentChild: null } } }],
+    ['data.feedPins ikke liste', { data: { ...ok().data, feedPins: {} } }],
+    ['data.aux ikke objekt', { data: { ...ok().data, aux: 'x' } }],
+  ])('null ved %s', (_n, over) => {
+    expect(gyldigKopi({ ...ok(), ...over }, NU)).toBeNull();
   });
   it.each([[null], ['x'], [42], [undefined]])('null ved ikke-objekt %p', (v) => {
     expect(gyldigKopi(v, NU)).toBeNull();
