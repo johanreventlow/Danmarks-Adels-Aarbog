@@ -107,11 +107,16 @@ Gælder, når en udgave er valgt. Uden valgt udgave er alt som i dag (V2 og V3 u
    - Kun-sted-fakta bruges kun til at sætte et sted på linjen, når ingen af linjens umarkerede fakta har et sted. En
      anden udgaves kun-sted-faktum udfylder kun, når den udgave ingen værdi har af typen, eller dens værdi giver ✓.
    - Kun en udgaves egne fakta (`art = 'egen'`) kan give en stednote eller udfylde et sted, og kun linjer, der er den
-     valgte udgaves egne, kan få en.
-   - Nævner den valgte udgave selv stedet i et kun-sted-faktum, giver det samme sted hos den anden ingen note.
+     valgte udgaves egne, kan få en stednote. Den valgte udgaves egne kun-sted-fakta må derimod sætte stedet på enhver af
+     dens viste linjer uden sted, også når datoen kommer fra redaktøren eller en række uden udgave.
+   - Nævner den valgte udgave selv stedet i et kun-sted-faktum, giver et kun-sted-faktum med samme
+     sted hos den anden ingen note. Det gælder ikke den andens daterede fakta: samme dato med hver sit sted vises altid.
    - Viser udgavens »skriver« på linjen allerede stedet, gentages det ikke i en stednote.
    - En udgave, der har både et foreneligt dateret faktum og et modsigende kun-sted-faktum, får en stednote for det sidste.
-   - Kendte rester: en hovedposts kun-sted vises ikke, når kun en markeret post har en værdi; en tekst uden registreret
+   - Ved ukendt kæde flyttes et sted kun til »Kun i …«, når ingen af den valgte udgaves linjer har samme sted eller et navn,
+     der rummer det andet.
+   - Kendte rester: en anden udgaves kun-sted vises ikke, når dens egen dato er en anden end linjens (det ses, når læseren
+     vælger den udgave); er to andre udgaver uenige om stedet på en linje uden sted, vises ingen af dem; en hovedposts kun-sted vises ikke, når kun en markeret post har en værdi; en tekst uden registreret
      sted (»begravet i X«) kan få et udfyldt sted ved siden af.
 
 ## Data ved siden af koden
