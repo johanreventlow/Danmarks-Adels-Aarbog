@@ -192,6 +192,28 @@ describe('paritet: kortets steder og godser hentes ens (kort spor 2)', () => {
   });
 });
 
+// #687: personsidens faktumlinje får stedet fra samme select-streng i begge apps (fact.sted_id → place).
+describe('paritet: faktums sted hentes ens (#687)', () => {
+  const STED_PA_FAKTA = "from('fact').select('id,sted_id,place:sted_id(navn,type)')";
+  const hentere = { web: 'web/src/data/public.ts', mobil: 'mobile/src/data/personFakta.ts' } as const;
+  const schema = readFileSync(path.join(ROD, 'schema.sql'), 'utf-8');
+  for (const [app, fil] of Object.entries(hentere)) {
+    it(`${app}: fact med sted_id og place:sted_id(navn,type)`, () => {
+      const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '').replace(/sb\.|supabase\./g, '');
+      expect(t.includes(STED_PA_FAKTA.replace(/\s+/g, '')), `${fil} skal hente ${STED_PA_FAKTA}`).toBe(true);
+      expect(t.includes(".not('sted_id','is',null)"), `${fil} skal kun hente fakta med sted`).toBe(true);
+    });
+  }
+  it('kolonnerne findes i schema.sql', () => {
+    const kolonner = (tabel: string) => {
+      const m = new RegExp(`CREATE TABLE ${tabel} \\(([\\s\\S]*?)\\n\\);`).exec(schema);
+      return new Set((m?.[1] ?? '').split('\n').flatMap((l) => l.trim().replace(/--.*$/, '').split(',')).map((d) => d.trim().split(/\s+/)[0]).filter(Boolean));
+    };
+    expect(kolonner('fact').has('sted_id')).toBe(true);
+    for (const k of ['navn', 'type']) expect(kolonner('place').has(k), `place.${k}`).toBe(true);
+  });
+});
+
 // ---------- (b) redaktionWrite: argumentnøgler mod schema.sql ----------
 
 /** Fjerner kommentarer, men bevarer strenge (og længden af resten), så positioner forbliver gyldige. */

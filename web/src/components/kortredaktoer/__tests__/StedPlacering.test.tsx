@@ -212,10 +212,11 @@ describe('StedPlacering', () => {
     expect(link.getAttribute('href')).toBe('https://www.wikidata.org/wiki/Q123');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(screen.getByText(/ID'et bevares/)).toBeTruthy();
-    await userEvent.click(screen.getByLabelText("Wikidata-ID'et er forkert — fjern det"));
+    expect(screen.queryByLabelText("Wikidata-ID'et er forkert — fjern det")).toBeNull();
+    expect(screen.getByRole('button', { name: 'Fjern Wikidata-ID' })).toBeTruthy();
     await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
     await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
-    await waitFor(() => expect(mocks.submit.mock.calls[0][0]).toMatchObject({ fjernQid: true }));
+    await waitFor(() => expect(mocks.submit.mock.calls[0][0]).not.toMatchObject({ fjernQid: true }));
   });
 
   it('en serverfejl vises uden kode, og listen hentes igen', async () => {
@@ -227,6 +228,34 @@ describe('StedPlacering', () => {
     expect(await screen.findByText(/Sted 3 findes ikke/)).toBeTruthy();
     expect(screen.queryByText(/KORTRED_STED_UKENDT/)).toBeNull();
     expect(mocks.liste).toHaveBeenCalledTimes(2);
+  });
+
+  it('en mislykket kortplacering går gennem den fælles genindlæsning af liste, register, Brugt af og afkrydsninger', async () => {
+    mocks.brug.mockResolvedValue({
+      sted: { id: '3', navn: 'Teststed', type: 'by', parent_id: null, parent_navn: null },
+      fakta: [{
+        fact_id: '11', faktatype: 'Testdåb', subjekt_type: 'person', subjekt_id: '21', navn: 'Anna Testesen', levende: false,
+        partnere: null, konklusion_status: null, dato_raw: null, date_min: null, date_max: null, kilder: [], narrativ: null,
+      }],
+      godser: [], boern: [], antal: { fakta: 1, godser: 0, boern: 0 }, afkortet: false,
+    });
+    mocks.submit.mockRejectedValue(visFejl('KORTRED_STED_UKENDT: sted 3 findes ikke'));
+    monter();
+    await userEvent.click(await screen.findByText('Teststed'));
+    const afkrydsning = await screen.findByRole<HTMLInputElement>('checkbox', { name: /Vælg Testdåb/ });
+    await userEvent.click(afkrydsning);
+    expect(afkrydsning.checked).toBe(true);
+    const listeKald = mocks.liste.mock.calls.length;
+    const registerKald = mocks.register.mock.calls.length;
+    const brugKald = mocks.brug.mock.calls.length;
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    expect(await screen.findByText(/Sted 3 findes ikke/)).toBeTruthy();
+    await waitFor(() => expect(mocks.brug.mock.calls.length).toBeGreaterThan(brugKald));
+    expect(mocks.liste.mock.calls.length).toBe(listeKald + 1);
+    expect(mocks.register.mock.calls.length).toBe(registerKald + 1);
+    expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: /Vælg Testdåb/ })).checked).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Flyt valgte til…' })).toBeNull();
   });
 
   it('slettes stedet under gem, vises fejlen læsbart selv om rækken forsvinder ved genindlæsning', async () => {
@@ -502,6 +531,17 @@ describe('Kvittering', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Fortryd' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Fortryd alligevel' }));
     expect(onFortryd.mock.calls).toEqual([[POST, false], [POST, false], [POST, true]]);
+  });
+
+  it('slår Annullér fra under fælles travlhed', async () => {
+    const onFortryd = vi.fn().mockResolvedValue('konflikt');
+    const { rerender } = render(<Kvittering {...data} fortrydPost={POST} onFortryd={onFortryd} onVisMaal={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Fortryd' }));
+    const annullér = await screen.findByRole<HTMLButtonElement>('button', { name: 'Annullér' });
+    expect(annullér.disabled).toBe(false);
+    rerender(<Kvittering {...data} fortrydPost={POST} travl onFortryd={onFortryd} onVisMaal={vi.fn()} />);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Annullér' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Fortryd alligevel' }).disabled).toBe(true);
   });
 
   it('henviser til målets Historik uden en entydig post', () => {

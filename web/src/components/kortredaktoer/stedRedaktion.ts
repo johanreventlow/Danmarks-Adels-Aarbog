@@ -86,6 +86,44 @@ export function sammenlaegSpaerring(fra: RegisterSted, til: RegisterSted): strin
   return null;
 }
 
+export type RetningsForslag = { vend: boolean; uafgjort: boolean; linje: string | null };
+
+// Foreslår retningen i Læg sammen: det bedst udfyldte sted bliver mål. Rækkefølge: (1) den retning, der passerer
+// sammenlaegSpaerring (punkt/Wikidata-ID; afgør kun, når netop én retning er tilladt), (2) forælder, (3) flest henvisninger i »Brugt af« (antal er
+// først kendt efter en læsning). Navnet afgør aldrig; uafgjort beholder redaktørens valg. »uafgjort« betyder, at
+// punkt/forælder ikke adskilte, og at antallene endnu ikke er givet.
+export function foreslaaRetning(
+  fra: RegisterSted,
+  til: RegisterSted,
+  antal: { fra: number; til: number } | null = null,
+): RetningsForslag {
+  // Trin 1 er retningen, som serverens spærring (sammenlaegSpaerring) lader passere: kun den ene retning må gælde.
+  const spaerretVidere = sammenlaegSpaerring(fra, til) !== null;
+  const spaerretVendt = sammenlaegSpaerring(til, fra) !== null;
+  const trin1 = spaerretVidere === spaerretVendt ? 0 : spaerretVidere ? 1 : -1; // 1: kun vendt retning passerer
+  const trin: { navn: string; fra: number; til: number }[] = [
+    { navn: 'forælder', fra: fra.parent_id !== null ? 1 : 0, til: til.parent_id !== null ? 1 : 0 },
+    { navn: 'flest henvisninger i ›Brugt af‹', fra: antal?.fra ?? 0, til: antal?.til ?? 0 },
+  ];
+  const grunde: string[] = [];
+  let vend: boolean;
+  if (trin1 !== 0) {
+    vend = trin1 === 1;
+    if (vend) {
+      if (harPunkt(fra) && !harPunkt(til)) grunde.push('punkt');
+      if (fra.wikidata_qid && !til.wikidata_qid) grunde.push('Wikidata-ID');
+    }
+  } else {
+    const afgoerende = trin.find((t) => t.fra !== t.til);
+    if (!afgoerende) return { vend: false, uafgjort: antal === null, linje: null };
+    vend = afgoerende.fra > afgoerende.til;
+  }
+  if (!vend) return { vend: false, uafgjort: false, linje: null };
+  for (const t of trin) if (t.fra > t.til) grunde.push(t.navn);
+  const opremsning = grunde.length > 1 ? `${grunde.slice(0, -1).join(', ')} og ${grunde[grunde.length - 1]}` : grunde[0];
+  return { vend: true, uafgjort: false, linje: `#${fra.id} er valgt som mål: har ${opremsning}` };
+}
+
 export function afstandKm(a: RegisterSted, b: RegisterSted): number | null {
   return harPunkt(a) && harPunkt(b) ? distanceKm(a, b) : null;
 }

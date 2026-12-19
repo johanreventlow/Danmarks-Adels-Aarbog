@@ -35,7 +35,7 @@ export default function SlaegtensSide() {
   const params = { slug };
   const raekker: [Felt, Felt | null][] = [
     [
-      { etiket: 'Stamtavle', titel: 'Stamtræ', tekst: 'Følg slægtens linjer', href: { pathname: '/slaegt/[slug]/stamtrae', params } },
+      { etiket: 'Stamtavle', titel: 'Aarbogen', tekst: 'Slægten som i bogen', href: { pathname: '/slaegt/[slug]/stamtrae', params } },
       { etiket: 'Kort', titel: 'Slægtens kort', tekst: 'Find steder på kortet', href: { pathname: '/slaegt/[slug]/besiddelser', params: { ...params, visning: 'kort' } } },
     ],
     [

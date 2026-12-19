@@ -8,7 +8,7 @@ import { StedSoeg } from './StedSoeg';
 import type { Raekke } from './kortRaekke';
 
 type Punkt = { lat: number; lon: number };
-export type GemInput = { lat: number; lon: number; sikkerhed: 'sikker' | 'omtrentlig'; fjernQid: boolean };
+export type GemInput = { lat: number; lon: number; sikkerhed: 'sikker' | 'omtrentlig' };
 
 const felt: React.CSSProperties = { width: '100%', boxSizing: 'border-box', fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '7px 9px' };
 const knap = (aktiv: boolean, primaer = true): React.CSSProperties => ({
@@ -26,14 +26,13 @@ export function StedDetalje({ raekke, naboer, travl, fejl, besked, handlinger, b
   handlinger?: React.ReactNode;
   brug?: React.ReactNode;
   onGem: (input: GemInput) => void;
-  onFjern: (fjernQid: boolean) => void;
+  onFjern: () => void;
   onFjernQid: () => void;
 }) {
   const eget = raekke.status === 'eget' && raekke.lat != null && raekke.lon != null;
   const [nål, setNål] = useState<Punkt | null>(eget ? { lat: raekke.lat as number, lon: raekke.lon as number } : null);
   const [tekst, setTekst] = useState(eget ? formatKoordinat(raekke.lat as number, raekke.lon as number) : '');
   const [sikkerhed, setSikkerhed] = useState<'sikker' | 'omtrentlig'>(raekke.sikkerhed === 'omtrentlig' ? 'omtrentlig' : 'sikker');
-  const [fjernQid, setFjernQid] = useState(false);
   const [fokus, setFokus] = useState<Punkt | null>(null);
   const [parseFejl, setParseFejl] = useState('');
 
@@ -83,9 +82,6 @@ export function StedDetalje({ raekke, naboer, travl, fejl, besked, handlinger, b
             Wikidata:{' '}
             <a href={`https://www.wikidata.org/wiki/${raekke.qid}`} target="_blank" rel="noopener noreferrer" style={{ color: T.bordeaux, fontWeight: 600 }}>{raekke.qid}</a>
             {' '}— ID'et bevares
-            <label style={{ display: 'block', marginTop: 6 }}>
-              <input type="checkbox" checked={fjernQid} disabled={raekke.laast} onChange={(e) => setFjernQid(e.target.checked)} /> Wikidata-ID'et er forkert — fjern det
-            </label>
             <button type="button" disabled={!kanFjerneQid} style={{ ...knap(kanFjerneQid, false), marginTop: 6 }} onClick={onFjernQid}>
               Fjern Wikidata-ID
             </button>
@@ -107,9 +103,9 @@ export function StedDetalje({ raekke, naboer, travl, fejl, besked, handlinger, b
           </div>
           {raekke.laast ? null : (
             <button type="button" disabled={!kanGemme} style={knap(kanGemme)}
-              onClick={() => { if (nål) onGem({ lat: nål.lat, lon: nål.lon, sikkerhed, fjernQid }); }}>Gem</button>
+              onClick={() => { if (nål) onGem({ lat: nål.lat, lon: nål.lon, sikkerhed }); }}>Gem</button>
           )}
-          {kanFjerne ? <button type="button" disabled={!kanFjerne} style={knap(kanFjerne, false)} onClick={() => onFjern(fjernQid)}>Fjern punkt</button> : null}
+          {kanFjerne ? <button type="button" disabled={!kanFjerne} style={knap(kanFjerne, false)} onClick={onFjern}>Fjern punkt</button> : null}
         </div>
         {brug}
       </div>

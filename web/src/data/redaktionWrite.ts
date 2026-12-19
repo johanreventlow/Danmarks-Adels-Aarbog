@@ -3,7 +3,7 @@
 // Oversætter en UI-redigering ("change") til ét RPC-kald mod skrive-laget (Task 3–6).
 // Ren build-funktion (buildRpcCall) er netværksfri og unit-testes; submitChange udfører.
 import { supabase } from '../supabase';
-import { normaliserOcrDato, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
+import { datoGraenserFor, normaliserOcrDato, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
 import { performUpload } from './mediaUpload';
 import type { ResizedVariant } from './mediaUpload';
 import { MEDIA_FAKTATYPER } from './media';
@@ -70,13 +70,9 @@ function datoGraenseArgs(raw: string, felt: string, medGraenser: boolean): Recor
   return { p_date_raw: raw, p_date_min: g.min, p_date_max: g.max, p_date_qualifier: g.qualifier };
 }
 
-// De grænser, en datotekst sendes med (null = læseren forstår den ikke, så den gemmes uden grænser). Delt med
-// redaktionens »Forstået som …«, så det, redaktøren ser, er præcis det, der sendes.
-export function datoGraenserFor(raw: string, felt: string): { min: string | null; max: string | null; qualifier: string | null } | null {
-  const d = normaliserOcrDato(raw.trim());
-  if (!d.understood) return null;
-  return { min: d.min, max: d.max, qualifier: felt === 'floruit' ? 'floruit' : d.qualifier };
-}
+// De grænser, en datotekst sendes med: core's datoGraenserFor (delt med mobilen). Gen-eksporteres her, fordi
+// redaktionens »Forstået som …« henter den fra skrivelaget, så det, redaktøren ser, er præcis det, der sendes.
+export { datoGraenserFor };
 
 // »Opret person« (#564): fødslens/dødens datotekst (p_foedt_raw/p_doed_raw) og, når læseren forstår den, grænserne
 // (p_foedt_date_min/_max/_qualifier hhv. p_doed_…) — samme læser som datoGraenseArgs. En tom tekst sender intet.
@@ -1184,8 +1180,10 @@ export function oversaetFejl(message: string): string {
   const { kode, besked } = strukturFejl(message);
   if (kode?.startsWith('PLACE_') && kode !== 'PLACE_I_BRUG') {
     const forklaring = besked.trim();
-    return STED_FEJL[kode] ?? (forklaring.charAt(0).toUpperCase() + forklaring.slice(1)
-      + (forklaring && !/[.!?…)]$/.test(forklaring) ? '.' : ''));
+    if (STED_FEJL[kode]) return STED_FEJL[kode];
+    // En ukendt kode uden forklaring må aldrig give tom tekst.
+    if (!forklaring) return 'Handlingen på stedet kunne ikke gennemføres.';
+    return forklaring.charAt(0).toUpperCase() + forklaring.slice(1) + (/[.!?…)]$/.test(forklaring) ? '' : '.');
   }
   switch (narrativeRecordErrorState(message)) {
     case 'stale_state': return 'Narrativet er ændret siden indlæsning. Genindlæs før du fortsætter.';

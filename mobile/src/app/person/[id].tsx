@@ -496,7 +496,7 @@ function FaktaListe({ visning: raa, foedt = false, koen = null }: { visning: Udg
             {l.omstridt ? <Mono size={9.5} color={Colors.bordeaux} style={styles.omstridt}>omstridt</Mono> : null}
             {/* #541: hele linjen er en dæmpet note (hovedopslaget mangler typen) */}
             {l.daempet ? <Body size={12} color={Colors.inkMuted}>{ogsaaSomTekst(l.daempet, koen)}</Body> : null}
-            {!l.daempet && l.vaerdi !== '' ? <Body size={13.5} color={Colors.inkSecondary} style={{ lineHeight: 13.5 * 1.3 }}>{faktaLinjeVaerdi(l)}</Body> : null}
+            {!l.daempet && l.vaerdi !== '' ? <Body size={13.5} color={Colors.inkSecondary} style={{ lineHeight: 13.5 * 1.3 }}>{faktaLinjeVaerdi(l)}{l.sted ? <Body size={12} color={Colors.inkMuted} style={{ lineHeight: 13.5 * 1.3 }}>{` · ${l.sted}`}</Body> : null}</Body> : null}
             {/* #537/#521/#543: navnet er taget fra det rensede navn — bogens egen tekst står under (som web) */}
             {!l.daempet && l.vaerdi !== '' && bogensNavnTekst(l) ? <Body size={12} color={Colors.inkMuted}>{bogensNavnTekst(l)}</Body> : null}
             {l.ogsaaSom?.map((o) => <Body key={`${o.udgave.sourceId}:${o.frase}:${o.vaerdi}`} size={12} color={Colors.inkMuted}>{ogsaaSomTekst(o, koen)}</Body>)}

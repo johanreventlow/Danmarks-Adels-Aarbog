@@ -132,7 +132,11 @@ export function PersonFakta({ visning, error, foedtISlaegten = false, koen = nul
               {l.daempet && <div style={DAEMPET}>{ogsaaSomTekst(l.daempet, koen)}</div>}
               {!l.daempet && l.vaerdi !== '' && (
                 <div>
-                  <div style={{ fontSize: 14, color: T.inkSecondary, lineHeight: 1.3 }}>{faktaLinjeVaerdi(l)}</div>
+                  <div style={{ fontSize: 14, color: T.inkSecondary, lineHeight: 1.3 }}>
+                    {faktaLinjeVaerdi(l)}
+                    {/* #687: hvor det skete, dæmpet efter værdien */}
+                    {l.sted && <span data-testid="fakta-sted" style={DAEMPET}>{` · ${l.sted}`}</span>}
+                  </div>
                   {/* #537/#521/#543: navnet er taget fra det rensede navn — bogens egen tekst står under */}
                   {bogensNavnTekst(l) && (
                     <div style={{ fontFamily: T.sans, fontSize: 12, color: T.inkMuted, lineHeight: 1.35 }}>{bogensNavnTekst(l)}</div>

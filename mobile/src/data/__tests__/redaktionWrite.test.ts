@@ -95,7 +95,8 @@ describe('buildRpcCall', () => {
     expect(buildRpcCall(c)).toEqual({
       fn: 'red_upsert_fakta',
       args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: 'fødsel',
-              p_vaerdi: '1671', p_date_raw: '1671', p_kilde_fritekst: 'DAA' },
+              p_vaerdi: '1671', p_date_raw: '1671', p_date_min: '1671-01-01', p_date_max: '1671-12-31',
+              p_date_qualifier: null, p_kilde_fritekst: 'DAA' },
     });
   });
   it('koen → red_set_koen (ikke et fact)', () => {
@@ -116,7 +117,9 @@ describe('buildRpcCall', () => {
     const c = { art: 'fakta', subjektType: 'person', subjektId: '7', felt, vaerdi: '1680' } as const;
     expect(buildRpcCall(c)).toEqual({
       fn: 'red_upsert_fakta',
-      args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: faktatype, p_vaerdi: '1680', p_date_raw: '1680' },
+      // #564: grænser fra core's datoGraenserFor; floruit får kvalifikatoren 'floruit' (invariant 5).
+      args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: faktatype, p_vaerdi: '1680', p_date_raw: '1680',
+              p_date_min: '1680-01-01', p_date_max: '1680-12-31', p_date_qualifier: felt === 'floruit' ? 'floruit' : null },
     });
   });
 });
@@ -181,7 +184,8 @@ test('sletOplysning → red_slet_oplysning', () => {
 test('redigerOplysning med dato-felt → inkluderer p_date_raw', () => {
   expect(buildRpcCall({ art: 'redigerOplysning', subjektType: 'person', subjektId: '1',
     assertionId: '100', felt: 'foedt', vaerdi: 'ca. 1644' }))
-    .toEqual({ fn: 'red_edit_oplysning', args: { p_assertion_id: 100, p_vaerdi: 'ca. 1644', p_date_raw: 'ca. 1644' } });
+    .toEqual({ fn: 'red_edit_oplysning', args: { p_assertion_id: 100, p_vaerdi: 'ca. 1644', p_date_raw: 'ca. 1644',
+      p_date_min: '1644-01-01', p_date_max: '1644-12-31', p_date_qualifier: 'about' } });
 });
 
 test('sletOplysning uden assertionId → null', () => {
@@ -222,7 +226,14 @@ test('tilfoejOplysning uden factId → null', () => {
 test('tilfoejOplysning dato-felt → inkluderer p_date_raw', () => {
   expect(buildRpcCall({ art: 'tilfoejOplysning', subjektType: 'person', subjektId: '1',
     factId: '11', felt: 'foedt', vaerdi: 'ca. 1644' }))
-    .toEqual({ fn: 'red_tilfoej_oplysning', args: { p_fact_id: 11, p_vaerdi: 'ca. 1644', p_date_raw: 'ca. 1644' } });
+    .toEqual({ fn: 'red_tilfoej_oplysning', args: { p_fact_id: 11, p_vaerdi: 'ca. 1644', p_date_raw: 'ca. 1644',
+      p_date_min: '1644-01-01', p_date_max: '1644-12-31', p_date_qualifier: 'about' } });
+});
+
+test('dato læseren ikke forstår (»s.å.«) → kun p_date_raw, ingen grænser (#564)', () => {
+  expect(buildRpcCall({ art: 'redigerOplysning', subjektType: 'person', subjektId: '1',
+    assertionId: '100', felt: 'daab', vaerdi: 's.å.' }))
+    .toEqual({ fn: 'red_edit_oplysning', args: { p_assertion_id: 100, p_vaerdi: 's.å.', p_date_raw: 's.å.' } });
 });
 
 // Operation B: opret nyt distinkt fact (fx ny titel).
@@ -309,7 +320,8 @@ describe('buildRpcCall opret-arter', () => {
                  foedtRaw: '1700', doedRaw: '', titelRaw: 'greve' } } as const;
     expect(buildRpcCall(c)).toEqual({ fn: 'red_opret_person', args: {
       p_navn: 'Conrad', p_koen: 'mand', p_levende: false,
-      p_foedt_raw: '1700', p_titel_raw: 'greve' } });   // doedRaw='' udeladt; p_privat fjernet
+      p_foedt_raw: '1700', p_foedt_date_min: '1700-01-01', p_foedt_date_max: '1700-12-31',
+      p_foedt_date_qualifier: null, p_titel_raw: 'greve' } });   // doedRaw='' udeladt; p_privat fjernet
   });
   it('opretPerson uden navn → null', () => {
     expect(buildRpcCall({ art: 'opretPerson', subjektType: 'person', subjektId: '',

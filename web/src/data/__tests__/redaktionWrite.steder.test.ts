@@ -111,7 +111,7 @@ it.each([
   ['PLACE_DETALJE_UDEN_FORM: …', 'En detalje kræver en navneform.'],
   ['PLACE_FOO: forklaring her', 'Forklaring her.'],
   ['PLACE_FOO: prøv igen.', 'Prøv igen.'],
-])('viser læsbar fejltekst for %s', (besked, forventet) => {
+  ['PLACE_FOO: ', 'Handlingen på stedet kunne ikke gennemføres.'],])('viser læsbar fejltekst for %s', (besked, forventet) => {
   expect(oversaetFejl(besked)).toBe(forventet);
 });
 
