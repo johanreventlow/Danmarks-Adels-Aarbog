@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-19 — Slægtens kort: filtrene på kortet og fuld skærm (#652, PR #728)
+
+Vælgerne over slægtens kort (linje, periode, lag) ligger nu inde på kortet som tre knapper, der folder ud og lukker
+igen, og kortet kan vises i fuld skærm. Kun web; ingen databaseændring. Mobilen havde allerede filtrene som knapper.
+
+- **Knapperne** viser det valgte: »Hele slægten«/linjenavn, »Periode«/»1700–1750«, »Lag«/»Lag · 4 af 5«; ✕ fjerner
+  linje- eller periodefilter (periode-✕ slår også »uden årstal« til igen). Én vælger åben ad gangen; Escape eller et
+  tryk udenfor lukker, og fokus vender tilbage til knappen. Et tryk på kortet med åben vælger lukker kun vælgeren.
+- **Tomt filterresultat** beholder kortet og knapperne; teksten står inde på kortet.
+- **Fuld skærm** på slægtens kort og i kortets lysboks; filtre, stedboks og forklaring følger med. iPhone bruger
+  kortbibliotekets CSS-fuldskærm.
+- **Titelskiltet** står nederst til venstre, og kompasset under zoomknapperne, når kortet har filtre. Filtrene nulstilles
+  ved skift af slægt.
+- **Kendte rester:** skærmlæser-mønster på udfoldningerne; stedboksen lukker ved iPad-rotation; kortindstillinger: #733.
+
 ## 2026-12-19 — Uenighed om sted mellem udgaver (#731)
 
 Skrev to udgaver samme dato, men hver sit sted, udelod personsiden stedet, og kortet viste begge. Nu står den valgte
