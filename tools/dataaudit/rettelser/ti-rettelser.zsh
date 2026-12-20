@@ -12,7 +12,7 @@ umask 077
 HER=${0:A:h}; REPO=${HER:h:h:h}
 typeset -A PIN
 PIN=(
-  $REPO/docs/runbooks/2026-12-20-dataaudit-ti-rettelser.sql 6ff3872f1c82c87cfd75ea5ffd94e36ea58e474db7af50873a832c52eab32f3f
+  $REPO/docs/runbooks/2026-12-20-dataaudit-ti-rettelser.sql ec06d2d2d2088b1e84b3ac7d2516057a34129747df84cb72aac1e86d31f3fcfe
   $REPO/docs/runbooks/2026-12-20-dataaudit-ti-rettelser-fortryd-test.sql 5323dca6ffddb88812879abdfa087e39b676522e8108d1f867801c6271655ee3
   $HER/fortryd.sql 74fe8907ddc19950ce93b42ff8f3427c37e61063606d539495decaab539a69d6
 )

@@ -19,12 +19,12 @@ q -f schema.sql; q -f db-rls.sql
 { echo "BEGIN;"; sed -n '/^-- PLAN-START/,/^-- PLAN-SLUT/p' $K; cat <<'SQL'
 INSERT INTO source(id, slags, titel, udgave, sidekort) VALUES (1, 'DAA-udgave', 'Ny', 'Ny', NULL),
   (3, 'DAA-udgave', 'Gammel', 'Gammel', '[{"pdf_fra": 490, "pdf_til": 545, "trykt_fra": 1}]') ON CONFLICT (id) DO NOTHING;
-INSERT INTO person(id, levende) SELECT x, false FROM unnest(ARRAY[321,302,762,763,679,731,753,1577,1599,1132,1045,108,116,1035,1514,955]) x;
+INSERT INTO person(id, levende) SELECT x, false FROM unnest(ARRAY[321,302,762,763,679,731,753,1577,1599,1132,1045,108,116,1035,1514,955,318,319]) x;
 INSERT INTO place(id, navn, type) VALUES (5,'Kiel','by'), (38,'Prøveby','by'), (44,'Prøvekirke',NULL), (421,'Prøvestad','by'),
   (871,'Bedstemoderen i Kiel',NULL), (1237,'Quais','gods');
 INSERT INTO family(id) VALUES (211), (212), (437);
 INSERT INTO family_member(family_id, person_id, rolle, ordinal) VALUES (211,302,'partner',1), (211,762,'partner',1), (212,302,'partner',2),
-  (212,763,'partner',2), (211,321,'barn',NULL), (437,1035,'partner',1), (437,1514,'partner',1);
+  (212,763,'partner',2), (211,321,'barn',NULL), (211,318,'barn',NULL), (211,319,'barn',NULL), (437,1035,'partner',1), (437,1514,'partner',1);
 INSERT INTO fact(id, subjekt_type, subjekt_id, faktatype, sted_id) SELECT fact_id, subjekt_type, subjekt_id, faktatype, sted FROM da10_fakta ON CONFLICT DO NOTHING;
 INSERT INTO assertion(id, target_type, target_id, date_raw, date_min, date_max, objekt_type, objekt_id, vaerdi_tekst)
   SELECT aid, 'fact', fact_id, raa, dmin, dmax, CASE WHEN nr = 1 THEN 'family' END, CASE WHEN nr = 1 THEN 211 END, CASE WHEN nr = 1 THEN 'barn' END FROM da10_fakta;

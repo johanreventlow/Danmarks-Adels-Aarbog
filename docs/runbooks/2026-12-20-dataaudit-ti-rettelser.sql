@@ -10,7 +10,7 @@
 --   8  116   Cai: bisættelse i Neustadt Kirke trækkes tilbage (ægtefællens)
 --   9  1035  Joachim, familie 437: »vielse 1511« trækkes tilbage (året for livgedinget)
 --  10  955   godset »Quais« hedder »Quals« (estate 256 og dets sted 1237)
--- Kun red_*-skriverne; importerede påstande ændres ikke. Ét ændringssæt pr. rettelse, summary »dataaudit-20261220: …«.
+-- Kun red_*-skriverne; importerede faktapåstande ændres ikke. Rettelse 3 sletter kobling 2702 med dens påstand 14800 og opretter den igen mod 731. Ét ændringssæt pr. rettelse, summary »dataaudit-20261220: …«.
 -- Filen åbner transaktionen, men afslutter den ikke: wrapperen tilføjer ROLLBACK (prøve) eller COMMIT.
 SET lock_timeout = '10s';
 SET statement_timeout = '110s';
@@ -142,7 +142,7 @@ DECLARE v_res jsonb; v_rel bigint;
 BEGIN
   PERFORM pg_temp.da10_start(1, 'person', 321, 'person 321 flyttet fra familie 211 til 212 efter DAA 2018-20 nr. 30');
   v_res := public.red_tilfoej_foraeldre_paastand(321, 212, 1, NULL,
-             'af andet ægteskab med Asta Georgine friherreinde von dem Bussche-Ippenburg genannt von Kessel: 30. Datter', NULL);
+             'af andet ægteskab med Asta Georgine friherreinde von dem Bussche‑Ippenburg genannt von Kessel: 30. Datter – * 2. okt. 1859 på Jersbek, † lille.', NULL);
   IF (v_res->>'fact_id')::bigint IS DISTINCT FROM 4019 OR v_res ? 'idempotent' THEN RAISE EXCEPTION 'DA10_1: %', v_res; END IF;
   PERFORM public.red_vaelg_foraeldre((v_res->>'assertion_id')::bigint, NULL);
   PERFORM public.red_set_familie_konfidens(212, 321, 'barn', NULL);

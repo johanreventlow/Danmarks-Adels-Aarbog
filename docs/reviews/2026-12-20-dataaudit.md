@@ -2,7 +2,7 @@
 
 **Status:** udkast til projektejerens godkendelse. Intet er skrevet til prod. Alle forespørgsler mod prod var SELECT med en skrivebeskyttet rolle.
 
-**Kort sagt:** Auditten fandt 14 fejl med høj sikkerhed (15 fund, fordi den afkortede biografi blev fundet i to områder; række 15 dækker to titler). Ti af dem kan rettes med de eksisterende redaktørfunktioner og ligger klar i en runbook. Læserne får i dag seks datouenigheder mellem udgaverne uden nogen note.
+**Kort sagt:** Auditten fandt 15 fejl med høj sikkerhed (16 fund, fordi den afkortede biografi blev fundet i to områder). Ti af dem kan rettes med de eksisterende redaktørfunktioner og ligger klar i en runbook. Læserne får i dag seks datouenigheder mellem udgaverne uden nogen note.
 
 ## Antal pr. kategori
 
@@ -71,7 +71,7 @@ Forslag: vis 1939-datoen som note ved ægteskabet. Det er en ændring i web og m
 3. `--jeg-mener-det`: kørslen. Kræver en backup fra det seneste døgn.
 4. `--fortryd`: fortryder de ti ændringssæt baglæns. Backuppen er nødudgangen.
 
-Kørslen stopper, før noget skrives, hvis en række ikke står som målt, og ruller tilbage, hvis antallet af rækkeændringer afviger:
+Kørslen stopper, før noget skrives, hvis en række ikke står som målt. Antallene herunder er målt i den lokale øvelse; afviger prod, stopper kørslen med `DA10_ANTAL`, og intet gemmes:
 
 | Rettelse | Ventede rækkeændringer |
 |---|---|
@@ -88,7 +88,8 @@ Kørslen stopper, før noget skrives, hvis en række ikke står som målt, og ru
 - Rettelse 2 er et redaktionelt valg mellem to trykte datoer, ikke en afskriftsfejl.
 - Rettelse 7 (108, »levede 1564«) er den svageste af de ti: den hviler på ordstillingen i bogen.
 - Rettelserne fjerner data fra den forkerte person, men lægger dem ikke på ægtefællen. Det kan gøres bagefter.
-- Rettelse 10: `red_saet_estate` gemmer automatisk det gamle navn »Quais« som kildecitat på ejerforholdet, selv om trykket har »Quals«.
+- Rettelse 10: `red_saet_estate` gemmer automatisk det gamle navn »Quais« som kildecitat på ejerforholdet, selv om trykket har »Quals«, og »Quais« bliver stående som navneform på stedet.
+- Rettelse 3 sletter kobling 2702 og dens påstand 14800 og opretter koblingen igen med nye id'er.
 - Rettelse 1 rører kun 2018-20-rækken. 1939-rækken 1796 mangler stadig forældrelink (familie 630).
 
 ## Gentagelse efter hver import
@@ -99,15 +100,16 @@ Kørslen stopper, før noget skrives, hvis en række ikke står som målt, og ru
 
 **Kørslen**
 
-- Runbooken er kun øvet på en lokal, syntetisk base. Prøven i prod er ikke kørt; den er dit trin. Prods rækker er læst og svarer til planen.
+- Runbooken er kun øvet på en lokal, syntetisk base. Prøven i prod er ikke kørt; den er dit trin. Runbookens forudsætninger er kørt som SELECT mod prod, og alle er opfyldt.
 - Kontrollerne er kørt mod prod én for én af agenterne. Den samlede `audit.zsh` er ikke kørt mod prod; K4-04, K4-05 og K4-12 mangler en kørsel i deres endelige form.
 - 35 kandidatlister er kun prøvet for, om de kan køre, og om de skjuler levende. K4-10 er aldrig prøvet på en kendt fejl.
 
 **Data uden for rækkevidde**
 
 - 86 personer er lukket af GDPR-porten (levende, mulige levende eller staged) og er ikke kontrolleret. 42 vielser/skilsmisser med en lukket part er kun talt.
-- 719 af 1.731 forælder/barn-par, 1.318 datofakta og 814 af 1.272 embeder og ejerforhold mangler datogrænser og kan ikke kontrolleres for kronologi.
+- 705 personer mangler grænser for fødsel og 661 for død. 719 af 1.731 forælder/barn-par, 1.318 datofakta og 814 af 1.272 embeder og ejerforhold mangler datogrænser og kan ikke kontrolleres for kronologi.
 - 1.915 af 5.490 personpåstande har intet citat, og 366 har et for kort. Forældrepåstande har næsten aldrig et rigtigt citat, så forkerte forældre fanges kun via datoer og numre.
+- For 279 af 1.018 daterede fakta med sted blev stedet ikke fundet ordret i bogens tekst.
 - Mindst 48 datopar mellem udgaverne kunne ikke sammenlignes.
 - 3.207 ord, der kun forekommer én gang i 2018-20-teksterne, er ikke slået op. Dubletter med forskellig stavemåde eller uden datoer fanges ikke.
 
@@ -116,11 +118,14 @@ Kørslen stopper, før noget skrives, hvis en række ikke står som målt, og ru
 - Selve trykket er kun set for 679, 108, 955 og 929 (og 1802 af OCR-agenten). Resten bygger på tekstlæsninger af bøgerne.
 - Siderne for 300 og 580 er ikke åbnet, selv om de to OCR-læsninger er uenige.
 - Fem datouenigheder i relationsområdet (K2-13) blev ikke slået op dér.
+- At læserne ikke får teksterne 643 og 1176, er sluttet af beslutninger og kode, ikke målt som gæst.
 - Mobilappen og den tegnede side er ikke set; visningen er målt gennem den delte kode og webbens regler.
 
 **Afvigelser fra GDPR-reglen undervejs**
 
-Flere agentforespørgsler kørte uden den fælles port, herunder biografiopslag i områderne tilskrivning og udgaver. Efterkontrol af 54 navngivne personer: ingen er i en gruppe med en levende eller privat person. De to brede stikprøver (citater og familienoter) kunne heller ikke ramme en gruppe med en levende eller privat person. Enkelte opslag uden personliste, fx på samme_som-aliasser, er dækket via gruppen, men ikke talt række for række.
+Flere agentforespørgsler kørte uden den fælles port, herunder biografiopslag i områderne tilskrivning og udgaver og tre opslag i `private`-tabeller under modbeviset. Efterkontrol af 54 navngivne personer: ingen er i en gruppe med en levende eller privat person. De to brede stikprøver (citater og familienoter) kunne heller ikke ramme en gruppe med en levende eller privat person. Enkelte opslag uden personliste, fx på samme_som-aliasser, er dækket via gruppen, men ikke talt række for række.
+
+Kontrollerne filtrerede først ikke private narrativer på åbne personer. Det er rettet i porten. Prod har ingen private narrativer eller noter, så intet er vist.
 
 ## Øvrige fund (middel og lav)
 
