@@ -22,6 +22,7 @@
 --   L1B_FOER_AABEN_BATCH     en reimport_batch står 'open' (en import kører)
 --   L1B_FOER_IMPORT_FINDES   private.creation_import har rækker før PR 3's blok (prod havde 0 den 20/12; fund 5 kræver en afgørelse)
 --   L1B_FOER_AKTIV_SESSION   en anden session kører en import-, fortryd- eller sletteskrivning
+--   L1B_FOER_ANON_LAEKAGE    anon kan se en levende eller privat person
 \set ON_ERROR_STOP on
 
 \if :{?forvent}
@@ -251,3 +252,21 @@ BEGIN
   RAISE NOTICE 'L1B_FOER_OK: tilstand %', v_tilstand;
 END
 $l1b_foer$;
+
+-- 4. Gæsteprøven (invariant 8, måleliste 10): som anon er 0 levende eller private personer synlige. Antallet af synlige
+-- personer skal være det samme før og efter DDL (blokkene ændrer ingen læsepolitik).
+SET LOCAL ROLE anon;
+SELECT count(*) AS anon_synlige_personer,
+       set_config('l1b.anon_laek', count(*) FILTER (WHERE levende IS NOT FALSE OR privat IS NOT FALSE)::text, false)::bigint
+         AS anon_levende_eller_private
+  FROM public.person;
+RESET ROLE;
+DO $l1b_anon$
+BEGIN
+  IF current_setting('l1b.anon_laek')::bigint <> 0 THEN
+    RAISE EXCEPTION 'L1B_FOER_ANON_LAEKAGE: anon ser % levende eller private personer — stop; intet ændret',
+      current_setting('l1b.anon_laek') USING ERRCODE = '55000';
+  END IF;
+  RAISE NOTICE 'L1B_ANON_OK: 0 levende eller private personer synlige for anon';
+END
+$l1b_anon$;
