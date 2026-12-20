@@ -339,3 +339,13 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   færdigt i en tidligere kørsel) og Å7 (køn-kortet har ét valg: `lad_staa_tom`). Å9 afgøres i Task 21's runbook.
 - **Opgave 2 (c):** fortrydelsen fjerner også børneklausulens v1 (med observation og part), når importen selv har
   indsat den, og dens accept-version står i sættet.
+
+## 8. Controllerens afgørelser under de stående tilladelser (20/12)
+
+- **`kort_samme` med flere prod-kandidater:** valget bærer kandidatens rang i gatens sorterede liste
+  (`kort_samme:<rang>`). Listen indgår i kortets `input_sha256`, så en ændret kandidatliste gør valget forældet. Bygges
+  i 20e/20f; indtil da stopper 20c med `MANIFEST_KORT_PERSON_UENTYDIG`.
+- **Slægtskortets værdi er `struktur_noegle` (slug)**, ikke `slaegt_id`: serveren afviser `*_id`-nøgler i `vaerdi`
+  (`schema.sql`, `import_godkendelse`). Delplanens R3-ordlyd er forældet.
+- **Accept, identitetsregel og godkendelse er manifestklasser** (`slettes`), fordi R kører dem som operationer, og S8
+  samler `family_create + interpretation_accept + family_marriage` i ét manifest.

@@ -140,6 +140,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools" / "afgoerel
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build_source_evidence_manifest as sem  # noqa: E402
+import kandidatgate as kg  # noqa: E402
 import reimport_profile as rp  # noqa: E402
 
 from afgoerelsespakke import (  # noqa: E402
@@ -1128,6 +1129,280 @@ def byg_klausul_disposition(element: dict, afgoerelse: dict | None, profil: dict
             "vaerdi": {"valg": "klausul", "grund": g["grund"], "daekker": g["daekker"]}}
 
 
+# --- 7b L1b Task 20c: godkendelse, accept og identitetsregel fra pakken -------------------------------------------------
+# Rene funktioner (ingen database). Payloadformerne er writernes (schema.sql: red_apply_reimport_import_godkendelse,
+# _interpretation_accept og _identity_rule); serveren er autoriteten og genkontrollerer alt mod databasen.
+
+ACCEPT_REGLER = {"pakke-accept-v1": ("person.name", "person.birth", "person.death"),
+                 "relationspersona-accept-v1": ("person.birth", "person.death"),
+                 "familie-accept-v1": ("relation.marriage",)}
+FAMILY_REF_RE = re.compile(r"^family_create:[0-9a-f]{64}$")
+IDENTITET_REGEL = "import-klynge-v1"
+IDENTITET_GRUNDLAG = ("ny_person", "klynge", "kort_samme")
+DISPOSITION_ARTER = ("slaegt", "identitet", "hovedpost", "aegteskab", "prod_person", "uden_familie", "foraeldre_par",
+                     "doedsgrundlag")
+_TAL_ELLER_UUID = re.compile(r"[+-]?[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+_INT64 = 9_223_372_036_854_775_807
+
+
+def _id_nogle_i(v: Any) -> bool:
+    """Serverens id-fri-regel for en dispositions `vaerdi`: ingen nøgle `id`/`ids`/`*_id(s)` (uanset versaler) og ingen
+    uuid-streng, uanset dybde."""
+    if isinstance(v, dict):
+        return any(re.search(r"(^|_)ids?$", k, re.IGNORECASE) or _id_nogle_i(x) for k, x in v.items())
+    if isinstance(v, list):
+        return any(_id_nogle_i(x) for x in v)
+    return isinstance(v, str) and UUID_RE.fullmatch(v.lower()) is not None
+
+
+def _disposition_ren(d: Any) -> dict:
+    """En dispositionsrække som import_godkendelse validerer den (lukkede former, id-fri, B36a/C-I2/B37j). Strengere end serveren
+    på identitet (lukket for alle tre grundlag), så en payload, der bygges her, aldrig afvises af formen."""
+    def krav(ok: bool, hvad: str) -> None:
+        _grundlag_krav(bool(ok), f"disposition: {hvad}", kode="MANIFEST_DISPOSITION_UGYLDIG")
+    krav(isinstance(d, dict) and {"art", "noegle", "vaerdi"} <= set(d) <= {"art", "noegle", "vaerdi", "person_id"}, "forkert form")
+    art, noegle, v = d["art"], d["noegle"], d["vaerdi"]
+    krav(art in DISPOSITION_ARTER, f"ukendt art {art!r}")
+    krav(isinstance(noegle, str) and noegle.strip() != "" and _TAL_ELLER_UUID.fullmatch(noegle.strip()) is None,
+         "noegle skal være en tekst, hverken tal eller uuid")
+    krav(isinstance(v, dict) and not _id_nogle_i(v), "vaerdi skal være et id-frit objekt")
+    if "person_id" in d:
+        pid = d["person_id"]
+        krav(art in ("identitet", "prod_person") and _heltal(pid) and abs(pid) <= _INT64, "person_id er ugyldigt eller på forkert art")
+    if art == "identitet":
+        g = v.get("grundlag")
+        krav(g in IDENTITET_GRUNDLAG, "identitetens grundlag er ugyldigt")
+        krav(set(v) == {"grundlag", "klynge", "oprettelsespost"} if g == "klynge" else set(v) == {"grundlag"}, "identitetens form er ugyldig")
+        krav((g == "kort_samme") == ("person_id" in d), "person_id hører til kort_samme og kun til den")
+        if g == "klynge":
+            krav(_hex(v["klynge"]) and _tekst(v["oprettelsespost"]), "klyngens sha eller oprettelsespost er ugyldig")
+    elif art == "hovedpost":
+        krav(v in ({"grund": "ikke_oprettet"}, {"grund": "prod_person"}), "hovedpostens form er ugyldig")
+    elif art == "aegteskab":
+        if noegle.startswith("klausul:"):
+            krav(set(v) == {"valg", "grund", "daekker"} and v["valg"] == "klausul" and v["grund"] in DISPOSITION_KLAUSUL_GRUNDE
+                 and _tal(v["daekker"], 1) and v["daekker"] <= 999_999, "klausuldispositionens form er ugyldig")
+        else:
+            krav(v == {"valg": "familie"} or (set(v) == {"valg", "grund"} and v["valg"] == "disposition"
+                                              and v["grund"] in DISPOSITION_AEGTESKAB_GRUNDE), "ægteskabsdispositionens form er ugyldig")
+    elif art == "foraeldre_par":
+        k = v.get("klausuler")
+        krav(set(v) == {"input_sha256", "klausuler", "konfidens", "kuld"} and _hex(v["input_sha256"])
+             and v["konfidens"] in ("sikker", "sandsynlig", "formodet") and (v["kuld"] is None or isinstance(v["kuld"], str))
+             and isinstance(k, list) and 1 <= len(k) <= 20, "forældreparrets form er ugyldig")
+    elif art == "doedsgrundlag":
+        krav(set(v) == {"valg", "grundlag_sha256"} and v["valg"] == "afdoed" and _hex(v["grundlag_sha256"]), "dødskortets form er ugyldig")
+    elif art == "slaegt":
+        krav(set(v) == {"struktur_noegle"} and isinstance(v["struktur_noegle"], str) and SLUG_RE.fullmatch(v["struktur_noegle"]),
+             "slægtskortets form er ugyldig")
+    return d
+
+
+def _disposition_noegle(d: dict) -> tuple[str, str]:
+    return d["art"], d["noegle"]
+
+
+def byg_import_godkendelse(s3_pakke_sha256: str, afgoerelse_sha256: str, s3_manifester: list[dict], dispositioner: list[dict]) -> dict:
+    """Payloaden til public.red_apply_reimport_import_godkendelse: {s3_pakke_sha256, afgoerelse_sha256, s3_manifester:
+    [{batch_id, manifest_text}], dispositioner}. `s3_manifester` sorteres på batch_id og `dispositioner` på (art, noegle), så
+    inputrækkefølgen aldrig når payloaden; en dublet (art, noegle) er MANIFEST_DISPOSITION_DUBLET (serveren: DISPOSITION_UGYLDIG).
+
+    Byte-stabilitet (serveren hasher `p_payload::text` og afviser en anden payload i samme kørsel som IMPORT_GODKENDELSE_DRIFT):
+    runneren sender JSON-teksten som `$3::jsonb`, og `jsonb::text` er en funktion af værdien alene (nøgler sorteret efter
+    længde og bytes, faste mellemrum); kun array-rækkefølgen bevares, og den fastlægger vi her. Tallene er heltal."""
+    _grundlag_krav(_hex(s3_pakke_sha256) and _hex(afgoerelse_sha256), "pakke- eller afgørelsessha er ikke hex64")
+    _grundlag_krav(isinstance(s3_manifester, list), "s3_manifester er ikke en liste")
+    for m in s3_manifester:
+        _noegle_felter_lukket(m, {"batch_id", "manifest_text"}, "s3_manifester")
+        _grundlag_krav(_uuid(m["batch_id"]) and isinstance(m["manifest_text"], str), "batch_id eller manifest_text er ugyldig")
+    _grundlag_krav(len({m["batch_id"] for m in s3_manifester}) == len(s3_manifester), "batch_id står to gange")
+    _grundlag_krav(isinstance(dispositioner, list), "dispositioner er ikke en liste")
+    rene = [_disposition_ren(copy.deepcopy(d)) for d in dispositioner]
+    if len({_disposition_noegle(d) for d in rene}) != len(rene):
+        raise ManifestFejl("MANIFEST_DISPOSITION_DUBLET", "to dispositioner har samme (art, noegle)")
+    return {"s3_pakke_sha256": s3_pakke_sha256, "afgoerelse_sha256": afgoerelse_sha256,
+            "s3_manifester": sorted((dict(m) for m in s3_manifester), key=lambda m: m["batch_id"]),
+            "dispositioner": sorted(rene, key=_disposition_noegle)}
+
+
+def _byg_import_godkendelse_element(element: dict, afgoerelse: Any, profil: dict) -> dict:
+    """Godkendelsen som manifestelement: grundlaget er de fire argumenter; nøglen er `afgoerelse_sha256` (id'et `import-godkendelse:<sha>`)."""
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, {"s3_pakke_sha256", "afgoerelse_sha256", "s3_manifester", "dispositioner"}, "grundlaget")
+    _grundlag_krav(g["afgoerelse_sha256"] == element["noegle"]["afgoerelse_sha256"], "afgoerelse_sha256 afviger fra nøglen",
+                   kode="MANIFEST_NOEGLE_UGYLDIG")
+    return byg_import_godkendelse(g["s3_pakke_sha256"], g["afgoerelse_sha256"], g["s3_manifester"], g["dispositioner"])
+
+
+def byg_interpretation_accept(element: dict, afgoerelse: Any, profil: dict) -> dict:
+    """Payload til public.red_apply_reimport_interpretation_accept: {interpretation_key, version, predicate, value_sha256, regel,
+    package_sha256, family_ref?} (family_ref netop for familie-accept-v1). Grundlaget er payloaden; `package_sha256` er S3-pakkens sha
+    (godkendelsens `s3_pakke_sha256`, ikke nødvendigvis manifestets egen pakke-sha, som ændres, når gatens poster kommer i pakken).
+    Prædikatet skal passe til reglen (serveren: INTERPRETATION_ACCEPT_PRAEDIKAT). Elementet nøgles på interpretation_key (id'et
+    `interpretation-accept:<interpretation_key>`); en fortolkning accepteres højst én gang pr. kørsel."""
+    g = element["grundlag"]
+    _ingen_database(element)
+    familie = g.get("regel") == "familie-accept-v1"
+    _noegle_felter_lukket(g, {"interpretation_key", "version", "predicate", "value_sha256", "regel", "package_sha256"}
+                          | ({"family_ref"} if familie else set()), "grundlaget")
+    _grundlag_krav(_uuid(g["interpretation_key"]), "interpretation_key er ikke et uuid")
+    _grundlag_krav(g["interpretation_key"] == element["noegle"]["interpretation_key"], "interpretation_key afviger fra nøglen",
+                   kode="MANIFEST_NOEGLE_UGYLDIG")
+    _grundlag_krav(_tal(g["version"], 1) and g["version"] <= 999_999_999, "version er ugyldig")
+    _grundlag_krav(g["regel"] in ACCEPT_REGLER and g["predicate"] in ACCEPT_REGLER[g["regel"]], "regel eller prædikat er ugyldigt")
+    _grundlag_krav(_hex(g["value_sha256"]) and _hex(g["package_sha256"]), "value_sha256 eller package_sha256 er ikke hex64")
+    if familie:
+        _grundlag_krav(isinstance(g["family_ref"], str) and FAMILY_REF_RE.fullmatch(g["family_ref"]) is not None, "family_ref er ugyldig")
+    return dict(g)
+
+
+def byg_identity_rule(element: dict, afgoerelse: Any, profil: dict) -> dict | None:
+    """Payload til public.red_apply_reimport_identity_rule. Grundlaget er `{persona_key, grundlag, identitet_version, klynge?,
+    person_id?}`: `klynge` (sha256 af klyngen) giver {grundlag, identitet_version, klynge, rule, source_id, source_persona_id},
+    `kort_samme` (prod-personen, `person_id`) giver {grundlag, identitet_version, noegle=persona_key, person_id, rule, source_id,
+    source_persona_id}; `ny_person` er ikke en regel (R8a) og giver None, så elementet springes over. Afgørelsen står i
+    godkendelsens identitetsrække (dispositioner_fra_pakke), aldrig i payloaden. Nøgle: persona_key (id'et `identity-rule:<persona_key>`)."""
+    g = element["grundlag"]
+    _ingen_database(element)
+    art = g.get("grundlag")
+    _grundlag_krav(art in IDENTITET_GRUNDLAG, "identitetens grundlag er ugyldigt")
+    ekstra = {"klynge": {"klynge"}, "kort_samme": {"person_id"}, "ny_person": set()}[art]
+    _noegle_felter_lukket(g, {"persona_key", "grundlag", "identitet_version"} | ekstra, "grundlaget")
+    _grundlag_krav(_tekst_ren(g["persona_key"]) and g["persona_key"] == element["noegle"]["persona_key"],
+                   "persona_key er tom eller afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
+    _grundlag_krav(_tal(g["identitet_version"]), "identitet_version er ugyldig")
+    if art == "ny_person":
+        return None
+    payload = {"grundlag": art, "identitet_version": g["identitet_version"], "rule": IDENTITET_REGEL,
+               "source_id": profil["source_id"], "source_persona_id": source_persona_id(profil["source_id"], g["persona_key"])}
+    if art == "klynge":
+        _grundlag_krav(_hex(g["klynge"]), "klynge er ikke hex64")
+        payload["klynge"] = g["klynge"]
+    else:
+        _grundlag_krav(_heltal(g["person_id"]) and abs(g["person_id"]) < 10**18, "person_id er ugyldigt")
+        payload.update(noegle=g["persona_key"], person_id=g["person_id"])
+    return payload
+
+
+def _kortafgoerelse(pakke: dict, noegle: dict, grundlag_sha: str) -> dict | None:
+    """Pakkens gyldige afgørelse for et kort: art kort, samme nøgle og samme input_sha256 (en forældet lukker aldrig)."""
+    for a in pakke["afgoerelser"]:
+        if a["art"] == kg.KORT_ART and a["noegle"] == noegle and a["input_sha256"] == grundlag_sha:
+            return a
+    return None
+
+
+def _identitetsraekker(gate: dict, pakke: dict, oprettelsesposter: dict) -> list[dict]:
+    """Identitetsrækkerne (art identitet, nøgle persona_key) for en gate-fil og de valg, pakken har truffet.
+
+    ny_person-udfald: en singleton er `ny_person`, en sikker klynge med flere medlemmer er `klynge` med den oprettelsespost,
+    udvælgeren har valgt (medlemmet med stamtavleplacering, B7; gaten kender ikke placeringer). kort: pakkens valg pr. persona
+    (kandidatgate.VALG). `kort_samme` binder til prod-kandidaten og kræver, at der er præcis én (valget bærer intet person-id;
+    flere kandidater er uentydige). samme_klynge (led B) hører til tillægsgodkendelsen og afvises her."""
+    aabne = kg.aabne_kort(gate, pakke)  # tjekker også, at pakken bærer gatens poster uændret (GateFejl GATE_PAKKE_AFVIGER)
+    if aabne:
+        raise ManifestFejl("MANIFEST_KORT_AABENT", f"identitet: {len(aabne)} åbne kort, første {aabne[0]['persona_key']}", )
+    valg: dict[str, tuple[str, dict]] = {}
+    for m, k in kg._personer(gate):
+        if k["udfald"] == "samme_klynge":
+            raise ManifestFejl("MANIFEST_IDENTITET_SAMME_KLYNGE", f"{m}: samme_klynge (led B) bygges af tillægsgodkendelsen")
+        if k["udfald"] == "ny_person":
+            valg[m] = ("klynge" if len(k["medlemmer"]) > 1 else "ny_person", k)
+        else:
+            a = _kortafgoerelse(pakke, kg.persona_noegle(m), kg.persona_input_sha256(gate, k))
+            valg[m] = (a["valg"], k)   # aabne_kort har sikret en gyldig afgørelse med et valg i kg.VALG
+    raekker = []
+    for m, (v, k) in sorted(valg.items()):
+        if v == "ny_person":
+            raekker.append({"art": "identitet", "noegle": m, "vaerdi": {"grundlag": "ny_person"}})
+        elif v == "klynge":
+            op = oprettelsesposter.get(k["klynge_id"])
+            if op not in k["medlemmer"] or len(k["medlemmer"]) < 2:
+                raise ManifestFejl("MANIFEST_OPRETTELSESPOST_MANGLER", f"klynge {k['klynge_id'][:12]}: ingen gyldig oprettelsespost")
+            raekker.append({"art": "identitet", "noegle": m,
+                            "vaerdi": {"grundlag": "klynge", "klynge": k["klynge_id"], "oprettelsespost": op}})
+        else:
+            if len(k["prod_kandidater"]) != 1:
+                raise ManifestFejl("MANIFEST_KORT_PERSON_UENTYDIG", f"{m}: kort_samme kræver præcis én prod-kandidat")
+            raekker.append({"art": "identitet", "noegle": m, "vaerdi": {"grundlag": "kort_samme"},
+                            "person_id": k["prod_kandidater"][0]["person_id"]})
+    # Et klyngemedlem og dets oprettelsespost skal begge være klynge med samme klynge og oprettelsespost (serveren: IDENTITY_RULE_OPRETTELSESPOST).
+    ved_nogle = {r["noegle"]: r for r in raekker}
+    for r in raekker:
+        if r["vaerdi"]["grundlag"] == "klynge":
+            o = ved_nogle.get(r["vaerdi"]["oprettelsespost"])
+            if o is None or o["vaerdi"] != {**r["vaerdi"]}:
+                raise ManifestFejl("MANIFEST_OPRETTELSESPOST_MANGLER", f"{r['noegle']}: oprettelsesposten er ikke selv klynge med samme sha")
+    return raekker
+
+
+def _doedsgrundlag_ens(g: Any) -> bool:
+    """Grundlaget er resultatet af `doedsgrundlag(...)` (sha'en passer til de fire grundfelter)."""
+    try:
+        return isinstance(g, dict) and g == doedsgrundlag(g["persona_key"], g["aarstal"], g["doedsfaktum"], g["graense"])
+    except (KeyError, ManifestFejl):
+        return False
+
+
+def _afgjort_kort(pakke: dict, noegle: dict, grundlag: dict) -> dict | None:
+    return _kortafgoerelse(pakke, noegle, input_sha256(kg.KORT_ART, grundlag))
+
+
+def dispositioner_fra_pakke(pakke: dict, *, gate: dict, oprettelsesposter: dict | None = None, doedsgrundlag: list[dict] = (),
+                            slaegt: list[dict] = (), elementer: list[dict] = (), par: list[dict] = ()) -> list[dict]:
+    """Én liste dispositionsrækker (art, noegle, vaerdi[, person_id]), sorteret på (art, noegle), til import_godkendelse.
+
+    Input (alt kommer fra udvælgerne og er allerede id-frit; pakken er afgørelsespakken med gatens poster):
+      - `gate`: en gate-fil (led A; led B bygges af tillægsgodkendelsen) → `identitet`, med pakkens kortvalg og `oprettelsesposter`
+        ({klynge_id: persona_key}, udvælgerens valg for klynger med flere medlemmer);
+      - `doedsgrundlag`: [{noegle: {record_key|persona_key, klasse: person_from_persona}, grundlag: doedsgrundlag(...)}]. En regel
+        opfyldt giver ingen række; ellers kræves en afgørelse (valg `afdoed` → række, `nej` → ingen række);
+      - `slaegt`: [{record_key, struktur_noegler: [slug]}] (R3, poster uden koordinat); afgørelsens valg er slug'en;
+      - `elementer`: previewelementer af klassen `disposition` (hovedpost, ægteskab, klausul) med deres grundlag (byg_disposition og
+        byg_klausul_disposition; de er afgjort af udvælgeren);
+      - `par`: rækkerne fra krydstjek_placering.foraeldre_par_dispositioner.
+    Et kort uden afgørelse i pakken (identitet, doedsgrundlag, slaegt) er MANIFEST_KORT_AABENT med arten; dublet (art, noegle)
+    er MANIFEST_DISPOSITION_DUBLET. Ingen række bygges af et åbent kort."""
+    validate_package(pakke)
+    rk = list(_identitetsraekker(gate, pakke, oprettelsesposter or {}))
+    for d in doedsgrundlag:
+        felt = "record_key" if "record_key" in d["noegle"] else "persona_key"
+        _grundlag_krav(set(d) == {"noegle", "grundlag"} and set(d["noegle"]) == {felt, "klasse"} and d["noegle"]["klasse"] == "person_from_persona"
+                       and _doedsgrundlag_ens(d["grundlag"]), "doedsgrundlag-input er ugyldigt")
+        if d["grundlag"]["regel_opfyldt"]:
+            continue
+        a = _afgjort_kort(pakke, d["noegle"], d["grundlag"])
+        if a is None:
+            raise ManifestFejl("MANIFEST_KORT_AABENT", f"doedsgrundlag: {d['noegle'][felt]}")
+        if a["valg"] in spring_valg("person_from_persona"):
+            continue
+        _grundlag_krav(a["valg"] == "afdoed", f"dødskortets valg {a['valg']!r}", kode="MANIFEST_VALG_UKENDT")
+        rk.append({"art": "doedsgrundlag", "noegle": d["noegle"][felt],
+                   "vaerdi": {"valg": "afdoed", "grundlag_sha256": d["grundlag"]["sha256"]}})
+    for s in slaegt:
+        _noegle_felter_lukket(s, {"record_key", "struktur_noegler"}, "slaegt-input")
+        _grundlag_krav(isinstance(s["struktur_noegler"], list) and s["struktur_noegler"]
+                       and all(isinstance(x, str) and SLUG_RE.fullmatch(x) for x in s["struktur_noegler"]), "struktur_noegler er ugyldig")
+        grundlag = {"art": "slaegt", "record_key": s["record_key"], "struktur_noegler": sorted(set(s["struktur_noegler"]))}
+        a = _afgjort_kort(pakke, {"record_key": s["record_key"], "klasse": "disposition"}, grundlag)
+        if a is None:
+            raise ManifestFejl("MANIFEST_KORT_AABENT", f"disposition: slaegt {s['record_key']}")
+        _grundlag_krav(a["valg"] in grundlag["struktur_noegler"], f"slægtskortets valg {a['valg']!r}", kode="MANIFEST_VALG_UKENDT")
+        rk.append({"art": "slaegt", "noegle": s["record_key"], "vaerdi": {"struktur_noegle": a["valg"]}})
+    for e in elementer:
+        _grundlag_krav(isinstance(e, dict) and e.get("dependency_class") == "disposition" and isinstance(e.get("grundlag"), dict),
+                       "disposition-element er ugyldigt")
+        rk.append((byg_klausul_disposition if "occurrence_key" in e["grundlag"] else byg_disposition)(e, None, {}))
+    rk.extend(copy.deepcopy(list(par)))
+    for r in rk:
+        _disposition_ren(r)
+    if len({_disposition_noegle(r) for r in rk}) != len(rk):
+        raise ManifestFejl("MANIFEST_DISPOSITION_DUBLET", "to dispositioner har samme (art, noegle)")
+    return sorted(rk, key=_disposition_noegle)
+
+
+
 PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict | None]] = {
     "source_evidence": byg_source_evidence,
     "person_create": byg_person_create,
@@ -1145,27 +1420,35 @@ PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict | None]] = {
     "family_create": byg_family_create,
     "family_marriage": byg_family_marriage,
     "membership_create": byg_membership_create,
+    # Task 20c: godkendelsen, accepten og identitetsreglen (writer-operationer; R's tilladte tællinger kender dem).
+    "import_godkendelse": _byg_import_godkendelse_element,
+    "interpretation_accept": byg_interpretation_accept,
+    "identity_rule": byg_identity_rule,
 }
 #: Klassernes plads i kæden S0, S1, S2, S2b, S4-header, S4-placement; person_create hører til efter S4. L1b følger kædens
 #: rækkefølge (S5, S7a, køn, S6 med personen før navnet (S6_RAEKKEFOELGE), S8). `import_godkendelse`, `interpretation_accept` og
 #: `identity_rule` kommer med deres byggere (Task 20c); accepten står mellem family_create og family_marriage (B32, B37h).
 KLASSE_RAEKKEFOELGE = ("structure_create", "source_evidence", "clause_evidence", "record_persona_create",
                        "header_evidence", "record_placement", "person_create",
+                       "import_godkendelse", "identity_rule",
                        "person_from_persona", "fact_create", "koen_rule", "spouse_create", "spouse_name",
-                       "family_create", "family_marriage", "membership_create")
+                       "family_create", "interpretation_accept", "family_marriage", "membership_create")
 #: L1a's nye klasser: en L1a-profil ejer højst én af dem (R's validate_reimport_manifest: basens tællinger plus én ny).
 NYE_KLASSER = ("structure_create", "clause_evidence", "record_persona_create", "header_evidence", "record_placement")
 #: L1b's klasser med byggere (Task 20b). Deres elementer har ingen JSON-nøgle i pakken: nøglen er den deterministiske
 #: ``<klasse>:<sha256>`` (som R's reimport_element_key_valid kræver), og kortene lukkes af pakkens kortklasser.
 L1B_KLASSER = ("person_from_persona", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create",
                "family_marriage", "membership_create")
+#: Godkendelsens klasser (Task 20c): writer-operationer med deterministisk nøgle, som L1b-klasserne. Kun deres plads i rækkefølgen
+#: er et valg: godkendelsen og identitetsreglen kommer før S5, og accepten står mellem family_create og family_marriage (B32, B37h);
+#: de tidligere accepter (pakke-accept-v1, relationspersona-accept-v1) står i egne manifester og er ikke bundet af pladsen.
+L1B_GODKENDELSE = ("import_godkendelse", "interpretation_accept", "identity_rule")
 #: R1 (B22, Å4): `skelet` skrives igen uændret i en senere kørsel (L1a, S3 og relationspersonaer; et L1a-manifest bærer
 #: ingen R1-nøgler), `slettes` slettes af fortrydelsen og bærer kørselsnummeret `koersel` i sin sha. Alt i L1b er `slettes`,
 #: også de tre klasser, der først får byggere i Task 20c; `relation_persona` er skelet og bygges ikke her.
 OPERATIONSKLASSE = {
     "relation_persona": "skelet",
-    **{k: "slettes" for k in L1B_KLASSER},
-    **{k: "slettes" for k in ("import_godkendelse", "interpretation_accept", "identity_rule")},
+    **{k: "slettes" for k in L1B_KLASSER + L1B_GODKENDELSE},
 }
 SKELET, SLETTES = "skelet", "slettes"
 KOERSEL_MAKS = 2_147_483_647  # R kræver et R-integer
@@ -1208,6 +1491,9 @@ NOEGLEKONTRAKT = {
     "family_create": {"kraever_afgoerelse": False, "noegle_felter": ("ordinal", "record_key")},
     "family_marriage": {"kraever_afgoerelse": False, "noegle_felter": ("ordinal", "record_key")},
     "membership_create": {"kraever_afgoerelse": False, "noegle_felter": ("persona_key",)},
+    "import_godkendelse": {"kraever_afgoerelse": False, "noegle_felter": ("afgoerelse_sha256",)},
+    "interpretation_accept": {"kraever_afgoerelse": False, "noegle_felter": ("interpretation_key",)},
+    "identity_rule": {"kraever_afgoerelse": False, "noegle_felter": ("persona_key",)},
 }
 #: Præfikserne kræves af validate_reimport_authorization_payload i schema.sql: klassenavnet med bindestreger; kun
 #: family_create og family_marriage har understreg (``^family_create:.+$``).
@@ -1221,7 +1507,7 @@ def element_praefiks(klasse: str) -> str:
 
 #: Tællingsnavnene i validate_reimport_manifest's expected_counts. L0's to har deres gamle navne; de nye bruger klassens.
 TAELLING = {"source_evidence": "source_evidence", "person_create": "person_creates",
-            **{k: k for k in NYE_KLASSER + L1B_KLASSER}}
+            **{k: k for k in NYE_KLASSER + L1B_KLASSER + L1B_GODKENDELSE}}
 RESERVEREDE = {"element_id", "dependency_class", "element_key"}
 
 
@@ -1241,8 +1527,12 @@ def _element_id(e: dict) -> str:
         return family_marriage_element_id(n["record_key"], n["ordinal"])
     if klasse == "fact_create":
         return element_praefiks(klasse) + n["interpretation_key"]
-    if klasse in ("koen_rule", "spouse_name", "spouse_create", "membership_create"):
+    if klasse in ("koen_rule", "spouse_name", "spouse_create", "membership_create", "identity_rule"):
         return element_praefiks(klasse) + n["persona_key"]
+    if klasse == "interpretation_accept":
+        return element_praefiks(klasse) + n["interpretation_key"]
+    if klasse == "import_godkendelse":
+        return element_praefiks(klasse) + n["afgoerelse_sha256"]
     if klasse == "structure_create":
         return element_praefiks(klasse) + n["slug_sha256"]
     if klasse == "header_evidence":
@@ -1253,7 +1543,8 @@ def _element_id(e: dict) -> str:
 #: Klasser, hvis writer kræver element-id = præfiks + et felt i payloaden (schema.sql: `p_element_id<>'…:'||(p_payload->>'…')`).
 #: Byggeren ser kun nøglen; derfor kontrolleres id'et mod payloaden, så serveren aldrig afviser det, der blev bygget.
 PAYLOAD_ID_FELT = {"person_from_persona": "record_key", "fact_create": "interpretation_key", "koen_rule": "persona_key",
-                   "spouse_name": "persona_key", "membership_create": "persona_key"}
+                   "spouse_name": "persona_key", "membership_create": "persona_key",
+                   "interpretation_accept": "interpretation_key", "import_godkendelse": "afgoerelse_sha256"}
 
 
 def _id_stemmer_med_payload(klasse: str, element_id: str, payload: dict) -> bool:
@@ -1263,7 +1554,7 @@ def _id_stemmer_med_payload(klasse: str, element_id: str, payload: dict) -> bool
         return element_id == family_create_element_id(payload["record_key"], payload["ordinal"])
     if klasse == "family_marriage":
         return element_id == family_marriage_element_id(payload["record_key"], payload["ordinal"])
-    return True  # spouse_create: serveren afleder id'et af source_persona_id, som byggeren selv har afledt af nøglens persona_key
+    return True  # spouse_create og identity_rule (ingen persona_key i payloaden): serveren afleder id'et af source_persona_id, som byggeren selv har afledt af nøglens persona_key
 
 
 # --- validering af input ------------------------------------------------------------------------------------------
@@ -1327,7 +1618,7 @@ def _valider_deterministisk_noegle(klasse: str, noegle: Any, hvor: str) -> None:
         ok = _heltal(noegle["source_id"]) and noegle["source_id"] > 0 and _hex(noegle["slug_sha256"])
     if ok and klasse == "header_evidence":
         ok = _tekst(noegle["rule_version"]) and _tal(noegle["char_from"])
-    if ok and klasse in L1B_KLASSER:
+    if ok and klasse in L1B_KLASSER + L1B_GODKENDELSE:
         ok = all(_tal(v) if f == "ordinal" else _tekst(v) for f, v in noegle.items())
     if not ok:
         raise ManifestFejl("MANIFEST_NOEGLE_UGYLDIG", f"{hvor}: {klasse} har en ugyldig deterministisk nøgle")
@@ -1391,6 +1682,15 @@ def _delmaengde_af_pakken(pkg: dict, profil: dict, elementer: list[dict]) -> dic
             "profiles": [p for p in pkg["profiles"] if p["profile_id"] in egne]}
 
 
+#: Kortklasserne er pakkeklasser uden elementer med afgørelse: deres afgørelser bindes af dispositionerne i godkendelsen
+#: (dispositioner_fra_pakke), ikke af manifestets afspilning. Andre klassers forældede afgørelser stopper stadig bygningen.
+KORTKLASSER = ("identity_rule", "person_from_persona", "koen_rule", "disposition")
+
+
+def _uden_kortafgoerelser(pkg: dict) -> dict:
+    return {**pkg, "afgoerelser": [a for a in pkg["afgoerelser"] if a["noegle"].get("klasse") not in KORTKLASSER]}
+
+
 def _operationsmetadata(klasser: set, koersel: Any) -> dict:
     """R1 (B22): `operationsklasse` og `koersel` for manifestets klasser; {} for L1a, som intet har (hashene står).
 
@@ -1435,7 +1735,7 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
         pkg = _delmaengde_af_pakken(pkg, profil, elementer)
         validate_package(pkg)
     metadata = _operationsmetadata({e["dependency_class"] for e in elementer} | set(profil.get("klasser", ())), koersel)
-    afspilning = replay(pkg, aktuelle_input, aktuelle_profiler)
+    afspilning = replay(_uden_kortafgoerelser(pkg), aktuelle_input, aktuelle_profiler)
     pakke_profiler = {p["profile_id"]: p["profile_sha256"] for p in pkg["profiles"]}
     afvigende = {pid for pid, sha in pakke_profiler.items() if aktuelle_profiler.get(pid) != sha}
     # Skriverprofilen bliver manifestets source; pakken skal være truffet under præcis den (review Important 1).
@@ -1492,6 +1792,10 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
         raise ManifestFejl("MANIFEST_ELEMENT_DUBLET", "to operationer har samme element_id")
 
     taelling = {"source_evidence": 0, "person_creates": 0, "canonical_delta": 0}
+    # R accepterer tællinger på 0; en L1b-profils klasser står i tællingen, også når byggeren springer alle elementer over.
+    for k in profil.get("klasser", ()):
+        if k in L1B_KLASSER + L1B_GODKENDELSE:
+            taelling[TAELLING[k]] = 0
     for o in operationer:
         navn = TAELLING[o["dependency_class"]]
         taelling[navn] = taelling.get(navn, 0) + 1
@@ -1644,7 +1948,7 @@ def build_manifests(pkg: dict, profiler: list, database_preview: dict, *, import
             raise ManifestFejl("MANIFEST_KLASSE_UDEN_PROFIL", f"{e['dependency_class']} har ingen profil")
     aktuelt_input = {_element_key(e): input_sha256(e["art"], e["grundlag"])
                      for e in elementer if NOEGLEKONTRAKT[e["dependency_class"]]["kraever_afgoerelse"]}
-    afspilning = replay(pkg, aktuelt_input, aktuelle)
+    afspilning = replay(_uden_kortafgoerelser(pkg), aktuelt_input, aktuelle)
     pakke_profiler = {p["profile_id"]: p["profile_sha256"] for p in pkg["profiles"]}
     afvigende = sorted(pid for pid, sha in pakke_profiler.items() if aktuelle.get(pid) != sha)
     afvigende += sorted(pid for pid in aktuelle if pid not in pakke_profiler)
@@ -1678,8 +1982,9 @@ def build_manifests(pkg: dict, profiler: list, database_preview: dict, *, import
     resultat = []
     for p in sorted(valgte, key=lambda x: (min(KLASSE_RAEKKEFOELGE.index(k) for k in x["klasser"]), x["profile_id"])):
         preview = {"schema_version": database_preview["schema_version"], "elementer": fordelt[p["profile_id"]]}
+        slettes = any(OPERATIONSKLASSE.get(k) == SLETTES for k in p["klasser"])
         resultat.append((p, build_manifest(pkg, p, preview, import_id=import_id, kun_elementer=True,
-                                                   koersel=koersel)))
+                                           koersel=koersel if slettes else None)))
     return resultat
 
 

@@ -919,13 +919,13 @@ def test_payload_kontrakt_record_placement_detaljer():
 
 def test_noeglekontrakt_pr_klasse():
     k = bim.NOEGLEKONTRAKT
-    assert set(k) == set(NYE_KLASSER) | {"source_evidence", "person_create"} | set(bim.L1B_KLASSER)
+    assert set(k) == set(NYE_KLASSER) | {"source_evidence", "person_create"} | set(bim.L1B_KLASSER) | set(bim.L1B_GODKENDELSE)
     for klasse, c in k.items():
         assert set(c) == {"kraever_afgoerelse", "noegle_felter"}, klasse
         assert isinstance(c["kraever_afgoerelse"], bool) and c["noegle_felter"], klasse
         assert set(bim.PAYLOAD_BYGGERE) >= {klasse}
     assert {klasse for klasse, c in k.items() if not c["kraever_afgoerelse"]} == (
-        {"structure_create", "header_evidence"} | set(bim.L1B_KLASSER))
+        {"structure_create", "header_evidence"} | set(bim.L1B_KLASSER) | set(bim.L1B_GODKENDELSE))
     # Afgørelsesklasser nøgles på pakkens felter; deterministiske klasser på navnefri nøglefelter.
     # L0's to klasser beholder nøglen uden klassefelt (golden); de nye afgørelsesklasser bærer `klasse`, så to klasser
     # på samme post ikke får samme pakkenøgle.
@@ -1531,11 +1531,11 @@ def test_noeglekontrakten_og_pakkens_klasser_er_ens():
     # L1b (Task 20b): de fire kortklasser er pakkeklasser (de bærer kortets afgørelse: identitet, dødsgrundlag, køn og
     # disposition), men har ingen egen JSON-nøgle i manifestet: deres elementer er L1b-klasser med deterministisk
     # nøgle (`kraever_afgoerelse` falsk) eller, for `disposition`, slet ikke en manifestklasse (rækken står i godkendelsen).
-    # identity_rule hører først til manifestet med sin bygger i Task 20c.
+    # identity_rule er også en manifestklasse (Task 20c): godkendelsens tre klasser har deterministisk nøgle.
     kortklasser = {"identity_rule", "person_from_persona", "koen_rule", "disposition"}
     assert set(ap.KLASSER_MED_AFGOERELSE) == med_klasse | kortklasser
-    assert set(ap.KLASSER_UDEN_AFGOERELSE) == uden - set(bim.L1B_KLASSER)
-    assert kortklasser - {"identity_rule", "disposition"} <= set(bim.L1B_KLASSER)
+    assert set(ap.KLASSER_UDEN_AFGOERELSE) == uden - set(bim.L1B_KLASSER) - set(bim.L1B_GODKENDELSE)
+    assert kortklasser - {"disposition"} <= set(bim.L1B_KLASSER) | set(bim.L1B_GODKENDELSE)
 
 
 # --- tværsprogsfixturer for de nye klasser (R genberegner sha og kontrollerer begge nøgleformer) ---------------------
@@ -1590,7 +1590,9 @@ def _l1b_elementer(klasse):
     import test_membership_create_manifest as t_m
     import test_person_from_persona as t_p
     import test_spouse_manifest as t_s
-    e = {"person_from_persona": t_p._element, "fact_create": t_f._element, "koen_rule": t_k._element,
+    import test_godkendelse_manifest as t_g
+    e = {"import_godkendelse": t_g._godkendelse_element, "interpretation_accept": t_g._accept,
+         "identity_rule": t_g._regel, "person_from_persona": t_p._element, "fact_create": t_f._element, "koen_rule": t_k._element,
          "spouse_name": t_s._name, "spouse_create": t_s._create, "family_create": t_fc._element,
          "family_marriage": t_fm._element, "membership_create": t_m._element}[klasse]()
     if klasse == "fact_create":  # id'et afledes af interpretation_key; én post kan have flere fakta
@@ -1600,7 +1602,7 @@ def _l1b_elementer(klasse):
 
 def _alle_klasser_byg(klasse, **kw):
     """(manifest) for en registreret klasse, uanset om den hører til L0, L1a eller L1b."""
-    if klasse in bim.L1B_KLASSER:
+    if klasse in bim.L1B_KLASSER + bim.L1B_GODKENDELSE:
         elementer = _l1b_elementer(klasse)
     elif klasse in bim.NYE_KLASSER:
         elementer = _l1a_elementer(klasse)
@@ -1681,8 +1683,8 @@ def test_ukendt_klasse_afvist():
         with pytest.raises(ap.PakkeFejl) as e:
             ap.validate_package(_pakke_med_klasse(klasse))
         assert e.value.kode == "PAKKE_KLASSE_UKENDT", klasse
-    # (2) Previewet: en klasse uden bygger (også en, der først får den i Task 20c) er ukendt, selv om valget er »nej«.
-    for klasse in ("ukendt_klasse", "import_godkendelse", "interpretation_accept", "identity_rule"):
+    # (2) Previewet: en klasse uden bygger er ukendt, selv om valget er »nej«.
+    for klasse in ("ukendt_klasse", "disposition", "relation_persona"):
         preview = _preview()
         pkg = _pakke(preview)
         preview["elementer"][0]["dependency_class"] = klasse
@@ -1729,7 +1731,7 @@ def test_bygger_der_springer_over_taelles_og_kort_er_ikke_en_payload():
     e["grundlag"]["kort_samme"] = True            # byg_koen_rule giver None
     m = _alle_klasser_byg_med("koen_rule", [e])
     assert m["operations"] == [] and m["provenance"]["afgoerelser"] == {"skrevet": 0, "sprunget_over": 1}
-    assert m["expected_counts"] == {"source_evidence": 0, "person_creates": 0, "canonical_delta": 0}
+    assert m["expected_counts"] == {"source_evidence": 0, "person_creates": 0, "canonical_delta": 0, "koen_rule": 0}   # review 20b: 0-tælling for profilens L1b-klasse
     (e,) = _l1b_elementer("membership_create")
     e["grundlag"]["placering_rolle"] = "co_principal"   # byg_membership_create giver kortet co_principal
     assert _kode(lambda: _alle_klasser_byg_med("membership_create", [e])).kode == "MANIFEST_ELEMENT_KORT"
