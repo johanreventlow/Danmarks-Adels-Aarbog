@@ -2,6 +2,16 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: fortrydelsen fjerner børneklausulens foreslåede version 1 (7b L1b-rester, 2026-12-20)
+
+> Projektejerens valg »fjern v1« (20/12) på rest (a) i [PR 3's afgørelser](superpowers/plans/7b-l1b/pr3-afgoerelser.md) §15.
+
+Familiewriteren opretter børneklausulens v1 (`proposed`, method `boerneklausul-v1`) og accepterer den straks som v2; fortrydelsen slettede kun v2 og
+efterlod én forældreløs v1 pr. fortrudt kørsel. `private.import_fortryd_saet` tager nu også v1 af samme `interpretation_key` med (og dens
+observation og part), når importen selv har indsat den, og v2 er i sættet. `familie-accept-v1`'s v1 er et S3-forslag og overlever. Samme
+blok `import-l1b-rester` (kun DDL) lægger indeks på de tre fremmednøgler `creation_import(source_id)`, `creation_import_fortrydelse(batch_id)` og
+`creation_import_udskudt(interpretation_id)`. Skeletinvarianten (`skelet.sql`) kræver nu, at v1 er væk efter en fortrydelse.
+
 ## BESLUTTET: fortryd af en hel import — vindue, personsletning og kortredaktøren (7b L1b PR 3, 2026-12-20)
 
 > Projektejeren godkendte 20/12 de foreløbige afgørelser fra PR 3 (#732). Detaljer og begrundelser:

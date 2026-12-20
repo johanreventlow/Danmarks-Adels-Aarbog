@@ -2537,7 +2537,7 @@ SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
 \endif
 
--- skelet_boerneklausul_slettet (I2, B50a): ingen accepteret fortolkning med en slettet familie bliver stående.
+-- skelet_boerneklausul_slettet (I2, B50a; import-l1b-rester c): ingen accepteret fortolkning med en slettet familie og ingen børneklausul-v1 bliver stående.
 \if :g_x_boerne
 BEGIN;
 \ir import-kontrol/fortryd-alt.sql
@@ -2550,6 +2550,14 @@ BEGIN
   PERFORM pg_temp.fo_fortryd(v_imp,'x-b');
   PERFORM pg_temp.ft_tjek('xb_ingen_fortolkning_peger_paa_slettet_familie',NOT EXISTS (SELECT 1 FROM private.interpretation i
     WHERE i.decision_evidence->>'family_id'=v_fam::text AND i.decision_evidence->>'rule' IN ('familie-accept-v1','boerneklausul-v1')));
+  -- import-l1b-rester (c): børneklausulens foreslåede v1 (med observation og part) er også væk; ingen forældreløs v1 (proposed) tilbage.
+  PERFORM pg_temp.ft_tjek('xb_boerneklausul_v1_vaek',NOT EXISTS (SELECT 1 FROM private.interpretation i WHERE i.method='boerneklausul-v1')
+    AND NOT EXISTS (SELECT 1 FROM private.interpretation_observation o WHERE NOT EXISTS (SELECT 1 FROM private.interpretation i WHERE i.id=o.interpretation_id))
+    AND NOT EXISTS (SELECT 1 FROM private.interpretation_party p WHERE NOT EXISTS (SELECT 1 FROM private.interpretation i
+                      WHERE i.interpretation_key=p.interpretation_key AND i.version=p.version)));
+  -- familie-accept-v1's v1 er et S3-forslag og overlever.
+  PERFORM pg_temp.ft_tjek('xb_s3_forslag_overlever',EXISTS (SELECT 1 FROM private.interpretation i WHERE i.version=1 AND i.status='proposed'
+    AND i.method IS DISTINCT FROM 'boerneklausul-v1' AND i.predicate IS NOT NULL));
 END $test$;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;

@@ -16053,7 +16053,7 @@ BEGIN
     ('private.import_overgang_laas(uuid,text)','abd36926173077d19eb9831d7e711a5b','search_path=pg_catalog, public, private',NULL),
     -- Task 16b (B50-B53): fortrydelsen af en hel import. Kernen, preview-RPC'en og hjælperne (indgående referencer, sæt, rækkefølge).
     ('public.red_fortryd_import_preview(uuid)','c28ec817b895b23fb4b6a781b480420d','search_path=pg_catalog, public, private','authenticated'),
-    ('private.import_fortryd_saet(uuid)','4e30a201709dad162a007fb873b7cf84','search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
+    -- import_fortryd_saet erstattes i blokken import-l1b-rester (v1 af børneklausulen) og pinnes i den enhed.
     ('private.import_fortryd_beregn(uuid)','2b8c5a3392ef383bf4fe6b93d4afe855','search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
     -- Task 17 (B60, B41): fortrydelsesvinduet og genåbning af en fortrudt import.
     ('private.import_vindue_vurder(uuid,boolean)','13fe4e1d598e592dca449d5984b803b2','search_path=pg_catalog, public, private, TimeZone=UTC',NULL),
@@ -16201,3 +16201,36 @@ BEGIN
   RAISE NOTICE 'OK: import-fortryd-l1b — startkerne, overgangsstart, skrevet-port, kørselsvagt, importbundet start, låseorden (samme_som-advisory i begin_import_kerne og i family_create og family_marriage), slettetilladelse, DELETE-grene og udskudte_fjern';
 END $verify_import_fortryd_l1b$;
 -- END-VERIFY import-fortryd-l1b
+
+-- BEGIN-VERIFY import-l1b-rester
+-- 7b L1b-rester: (a) de tre fremmednøgleindeks og (c) fortrydelsessættet, der også tager børneklausulens foreslåede v1 med.
+DO $verify_import_l1b_rester$
+DECLARE r record; v_proc oid; v_acl text[];
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('private.creation_import_source_id_idx','private.creation_import','source_id'),
+    ('private.creation_import_fortrydelse_batch_idx','private.creation_import_fortrydelse','batch_id'),
+    ('private.creation_import_udskudt_interpretation_id_idx','private.creation_import_udskudt','interpretation_id')
+  ) AS x(idx,tabel,kol) LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=i.indkey[0]
+                    WHERE i.indexrelid=to_regclass(r.idx) AND i.indrelid=to_regclass(r.tabel) AND i.indnatts=1
+                      AND NOT i.indisunique AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NULL AND a.attname=r.kol) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — indekset % på %(%) mangler eller afviger',r.idx,r.tabel,r.kol;
+    END IF;
+  END LOOP;
+  v_proc:=to_regprocedure('private.import_fortryd_saet(uuid)');
+  IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — private.import_fortryd_saet(uuid) mangler'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)='d3997b291117550b44d1aeb9a6eaa4c4'
+                 AND array_to_string(proconfig,', ')='search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — private.import_fortryd_saet(uuid) har afvigende krop, SECURITY eller search_path';
+  END IF;
+  SELECT ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol
+                WHERE has_function_privilege(rol,v_proc,'EXECUTE')) INTO v_acl;
+  IF cardinality(v_acl)>0
+     OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                 WHERE p.oid=v_proc AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — private.import_fortryd_saet(uuid) har afvigende EXECUTE';
+  END IF;
+  RAISE NOTICE 'OK: import-l1b-rester — tre fremmednøgleindeks og fortrydelsessættet med børneklausulens v1';
+END $verify_import_l1b_rester$;
+-- END-VERIFY import-l1b-rester

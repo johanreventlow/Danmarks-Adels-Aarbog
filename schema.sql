@@ -29167,6 +29167,8 @@ CREATE TABLE IF NOT EXISTS private.creation_import (
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT creation_import_vindue_check CHECK ((vindue_lukket_at IS NULL)=(vindue_lukket_grund IS NULL))
 );
+-- import-l1b-rester (a): indeks på fremmednøglen (source.id's sletning og opslag pr. kilde).
+CREATE INDEX IF NOT EXISTS creation_import_source_id_idx ON private.creation_import(source_id);
 
 CREATE TABLE IF NOT EXISTS private.creation_import_batch (
   batch_id uuid NOT NULL CONSTRAINT creation_import_batch_pkey PRIMARY KEY
@@ -31399,6 +31401,8 @@ CREATE TABLE IF NOT EXISTS private.creation_import_udskudt (
 );
 CREATE INDEX IF NOT EXISTS creation_import_udskudt_person_id_idx ON private.creation_import_udskudt(person_id);
 CREATE INDEX IF NOT EXISTS creation_import_udskudt_family_id_idx ON private.creation_import_udskudt(family_id);
+-- import-l1b-rester (a): indeks på fremmednøglen til interpretation.
+CREATE INDEX IF NOT EXISTS creation_import_udskudt_interpretation_id_idx ON private.creation_import_udskudt(interpretation_id);
 ALTER TABLE private.creation_import_udskudt ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON private.creation_import_udskudt FROM PUBLIC,anon,authenticated,service_role;
 
@@ -34825,6 +34829,8 @@ CREATE TABLE IF NOT EXISTS private.creation_import_fortrydelse (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX IF NOT EXISTS creation_import_fortrydelse_import_idx ON private.creation_import_fortrydelse(import_id);
+-- import-l1b-rester (a): indeks på fremmednøglen til reimport_batch.
+CREATE INDEX IF NOT EXISTS creation_import_fortrydelse_batch_idx ON private.creation_import_fortrydelse(batch_id);
 CREATE TABLE IF NOT EXISTS private.creation_import_fortrydelse_raekke (
   fortrydelse_id uuid NOT NULL REFERENCES private.creation_import_fortrydelse(id) DEFERRABLE INITIALLY DEFERRED,
   tabel text NOT NULL CHECK (btrim(tabel)<>''),
@@ -34899,17 +34905,28 @@ BEGIN
      WHERE i.decision_evidence->>'rule' IN ('familie-accept-v1','boerneklausul-v1') AND i.decision_evidence->>'family_id' ~ '^[0-9]+$'
        AND (i.decision_evidence->>'family_id')::bigint IN (SELECT f.id FROM fam f)
        AND EXISTS (SELECT 1 FROM levende l WHERE l.t='private.interpretation' AND l.k=jsonb_build_object('id',i.id))
+  ), v1 AS (
+    -- import-l1b-rester (c): børneklausulens foreslåede version 1, som familiewriteren selv indsatte, før den accepterede den som v2. Kun
+    -- boerneklausul-v1 (familie-accept-v1's v1 er et S3-forslag og overlever); kun når importen selv indsatte den, og v2 af samme nøgle er i acc.
+    SELECT i.id, i.interpretation_key, i.version FROM private.interpretation i
+     WHERE i.version=1 AND i.method='boerneklausul-v1'
+       AND EXISTS (SELECT 1 FROM acc a WHERE a.interpretation_key=i.interpretation_key AND a.version>1)
+       AND EXISTS (SELECT 1 FROM levende l WHERE l.t='private.interpretation' AND l.k=jsonb_build_object('id',i.id))
+  ), slet_i AS (
+    SELECT a.id, a.interpretation_key, a.version FROM acc a
+    UNION ALL
+    SELECT v.id, v.interpretation_key, v.version FROM v1 v
   ), kandidat AS (
     SELECT l.t, l.k, 'netto'::text AS kilde FROM levende l WHERE l.klasse='slettes'
     UNION
-    SELECT 'private.interpretation', jsonb_build_object('id',a.id), 'accept' FROM acc a
+    SELECT 'private.interpretation', jsonb_build_object('id',a.id), 'accept' FROM slet_i a
     UNION
     SELECT 'private.interpretation_observation', l.k, 'accept' FROM levende l
-     WHERE l.t='private.interpretation_observation' AND (l.k->>'interpretation_id')::uuid IN (SELECT a.id FROM acc a)
+     WHERE l.t='private.interpretation_observation' AND (l.k->>'interpretation_id')::uuid IN (SELECT a.id FROM slet_i a)
     UNION
     SELECT 'private.interpretation_party', l.k, 'accept' FROM levende l
      WHERE l.t='private.interpretation_party'
-       AND EXISTS (SELECT 1 FROM acc a WHERE a.interpretation_key=(l.k->>'interpretation_key')::uuid AND a.version=(l.k->>'version')::integer)
+       AND EXISTS (SELECT 1 FROM slet_i a WHERE a.interpretation_key=(l.k->>'interpretation_key')::uuid AND a.version=(l.k->>'version')::integer)
   )
   SELECT k.t, k.k, private.creation_import_raekke(k.t,k.k), k.kilde FROM kandidat k ORDER BY k.t COLLATE "C", k.k::text COLLATE "C";
 END $$;

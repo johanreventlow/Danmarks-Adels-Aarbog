@@ -73627,3 +73627,67 @@ REVOKE ALL ON FUNCTION private.kortred_7b_aaben(text,jsonb) FROM PUBLIC,anon,aut
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END import-fortryd-l1b
+
+-- BEGIN import-l1b-rester
+-- 7b L1b-rester (efter PR 3, i prod efter blokken import-fortryd-l1b): (a) indeks på tre fremmednøgler og (c) fortrydelsen fjerner
+-- børneklausulens foreslåede version 1 (projektejerens valg 2026-12-20). Blokken kan udvides med flere rester.
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+
+-- (a) Tabellerne er tomme i prod, så almindelig CREATE INDEX (ikke CONCURRENTLY).
+CREATE INDEX IF NOT EXISTS creation_import_source_id_idx ON private.creation_import(source_id);
+CREATE INDEX IF NOT EXISTS creation_import_fortrydelse_batch_idx ON private.creation_import_fortrydelse(batch_id);
+CREATE INDEX IF NOT EXISTS creation_import_udskudt_interpretation_id_idx ON private.creation_import_udskudt(interpretation_id);
+
+-- (c) Samme signatur og ACL som før (CREATE OR REPLACE bevarer dem); kroppen tager også v1 af en børneklausul med.
+-- Importens fortrydelsessæt: nettoeffekten pr. (tabel, pk) over hele skrivelisten (første op INSERT, sidste op ikke DELETE, klassen
+-- slettes) og familie-accept-v1's rækker for importens familier (B50; kilde accept). raekke er den aktuelle række (NULL: væk).
+CREATE OR REPLACE FUNCTION private.import_fortryd_saet(p_import_id uuid)
+RETURNS TABLE(tabel text, pk jsonb, raekke jsonb, kilde text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private SET timezone='UTC'
+  SET extra_float_digits=1 SET IntervalStyle='postgres' SET bytea_output='hex' AS $$
+BEGIN
+  RETURN QUERY
+  WITH net AS (
+    SELECT w.tabel AS t, w.pk AS k,
+           (array_agg(w.op ORDER BY w.id))[1] AS foerste, (array_agg(w.op ORDER BY w.id DESC))[1] AS sidste,
+           (array_agg(w.klasse ORDER BY w.id))[1] AS klasse
+      FROM private.creation_import_write w WHERE w.import_id=p_import_id GROUP BY w.tabel, w.pk
+  ), levende AS (
+    SELECT n.t, n.k, n.klasse FROM net n WHERE n.foerste='INSERT' AND n.sidste<>'DELETE'
+  ), fam AS (
+    SELECT (l.k->>'id')::bigint AS id FROM levende l WHERE l.t='family'
+  ), acc AS (
+    SELECT i.id, i.interpretation_key, i.version FROM private.interpretation i
+     WHERE i.decision_evidence->>'rule' IN ('familie-accept-v1','boerneklausul-v1') AND i.decision_evidence->>'family_id' ~ '^[0-9]+$'
+       AND (i.decision_evidence->>'family_id')::bigint IN (SELECT f.id FROM fam f)
+       AND EXISTS (SELECT 1 FROM levende l WHERE l.t='private.interpretation' AND l.k=jsonb_build_object('id',i.id))
+  ), v1 AS (
+    -- import-l1b-rester (c): børneklausulens foreslåede version 1, som familiewriteren selv indsatte, før den accepterede den som v2. Kun
+    -- boerneklausul-v1 (familie-accept-v1's v1 er et S3-forslag og overlever); kun når importen selv indsatte den, og v2 af samme nøgle er i acc.
+    SELECT i.id, i.interpretation_key, i.version FROM private.interpretation i
+     WHERE i.version=1 AND i.method='boerneklausul-v1'
+       AND EXISTS (SELECT 1 FROM acc a WHERE a.interpretation_key=i.interpretation_key AND a.version>1)
+       AND EXISTS (SELECT 1 FROM levende l WHERE l.t='private.interpretation' AND l.k=jsonb_build_object('id',i.id))
+  ), slet_i AS (
+    SELECT a.id, a.interpretation_key, a.version FROM acc a
+    UNION ALL
+    SELECT v.id, v.interpretation_key, v.version FROM v1 v
+  ), kandidat AS (
+    SELECT l.t, l.k, 'netto'::text AS kilde FROM levende l WHERE l.klasse='slettes'
+    UNION
+    SELECT 'private.interpretation', jsonb_build_object('id',a.id), 'accept' FROM slet_i a
+    UNION
+    SELECT 'private.interpretation_observation', l.k, 'accept' FROM levende l
+     WHERE l.t='private.interpretation_observation' AND (l.k->>'interpretation_id')::uuid IN (SELECT a.id FROM slet_i a)
+    UNION
+    SELECT 'private.interpretation_party', l.k, 'accept' FROM levende l
+     WHERE l.t='private.interpretation_party'
+       AND EXISTS (SELECT 1 FROM slet_i a WHERE a.interpretation_key=(l.k->>'interpretation_key')::uuid AND a.version=(l.k->>'version')::integer)
+  )
+  SELECT k.t, k.k, private.creation_import_raekke(k.t,k.k), k.kilde FROM kandidat k ORDER BY k.t COLLATE "C", k.k::text COLLATE "C";
+END $$;
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+-- END import-l1b-rester

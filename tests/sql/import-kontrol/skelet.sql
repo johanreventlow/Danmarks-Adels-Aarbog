@@ -12,7 +12,8 @@
 --      decision_evidence peger på en af importens familier (family_id), med deres observation og part. Fortrydelsen sletter
 --      dem sammen med familien (en accept må ikke pege på en slettet familie); kun rækker i fortrydelsens egen rækkeliste
 --      (private.creation_import_fortrydelse_raekke) og kun i de tre fortolkningstabeller er tilladt slettet. Enhver anden
---      slettet skeletrække er et fund.
+--      slettet skeletrække er et fund. Det gælder også børneklausulens foreslåede v1 (method boerneklausul-v1, import-l1b-rester c):
+--      den fjernes sammen med sin accept-version, observation og part; står den tilbage, er det et fund (punkt 3).
 --   3. Med -v nyt=1 (en genkørsel mellem snapshottene, S4 mod S6): nye skeletrækker, som importens skriveliste har som INSERT i
 --      vinduet (id > grænse(foer) og ≤ grænse(efter)) for samme tabel og pk: godkendelsen og dispositionerne for den nye
 --      kørsel, og de fortolkninger genkørslen selv opretter (regelfortolkninger og deres observation og part). Uden nyt=1
@@ -109,22 +110,31 @@ SELECT f.tabel, f.pk,
  WHERE e.tabel IS NULL;
 -- En accept-version: kun en accepteret fortolkning (version over 1) med family_id i decision_evidence, eller den observation eller
 -- part, der hører til en sådan fortolkning (deres række bærer interpretation_id; fortolkningen er slettet i samme sæt).
+-- import-l1b-rester (c): også børneklausulens foreslåede v1 (version 1, method boerneklausul-v1, proposed), når den accepterede version af
+-- samme interpretation_key er slettet i samme sæt, med v1's observation og part. Fortrydelsen skal fjerne den; en v1, der står tilbage
+-- efter en fortrydelse, er et fund (se punkt 3). familie-accept-v1's v1 er et S3-forslag og er ikke på listen.
+CREATE TEMP TABLE sk_slet_i ON COMMIT DROP AS
+SELECT s.pk, s.raekke
+  FROM sk_slettet s
+ WHERE s.tabel='private.interpretation' AND s.paa_fortrydelsens_liste
+   AND ((s.raekke->>'status'='accepted' AND (s.raekke->>'version')::int>1 AND s.raekke->'decision_evidence' ? 'family_id')
+     OR (s.raekke->>'status'='proposed' AND (s.raekke->>'version')::int=1 AND s.raekke->>'method'='boerneklausul-v1'
+         AND EXISTS (SELECT 1 FROM sk_slettet a WHERE a.tabel='private.interpretation' AND a.paa_fortrydelsens_liste
+                      AND a.raekke->>'interpretation_key'=s.raekke->>'interpretation_key'
+                      AND a.raekke->>'status'='accepted' AND (a.raekke->>'version')::int>1 AND a.raekke->'decision_evidence' ? 'family_id')));
 INSERT INTO sk_fund
 SELECT 'IMPORT_SKELET_SLETTET', s.tabel||' '||s.pk::text,
        CASE WHEN NOT s.paa_fortrydelsens_liste THEN 'rækken står ikke på importens fortrydelsesliste'
-            ELSE 'rækken er ikke en accept-version af importens familie (B50a)' END
+            ELSE 'rækken er ikke en accept-version af importens familie eller børneklausulens v1 (B50a)' END
   FROM sk_slettet s
  WHERE NOT (s.paa_fortrydelsens_liste
-            AND ((s.tabel='private.interpretation' AND s.raekke->>'status'='accepted' AND (s.raekke->>'version')::int>1
-                  AND s.raekke->'decision_evidence' ? 'family_id')
+            AND ((s.tabel='private.interpretation' AND EXISTS (SELECT 1 FROM sk_slet_i i WHERE i.pk=s.pk))
               OR (s.tabel IN ('private.interpretation_observation','private.interpretation_party')
-                  AND EXISTS (SELECT 1 FROM sk_slettet f2 WHERE f2.tabel='private.interpretation'
-                               AND f2.raekke->>'status'='accepted' AND (f2.raekke->>'version')::int>1
-                               AND f2.raekke->'decision_evidence' ? 'family_id'
-                               AND CASE WHEN s.tabel='private.interpretation_observation'
-                                        THEN f2.pk->>'id'=s.pk->>'interpretation_id'
-                                        ELSE f2.raekke->>'interpretation_key'=s.pk->>'interpretation_key'
-                                         AND f2.raekke->>'version'=s.pk->>'version' END))));
+                  AND EXISTS (SELECT 1 FROM sk_slet_i f2
+                               WHERE CASE WHEN s.tabel='private.interpretation_observation'
+                                          THEN f2.pk->>'id'=s.pk->>'interpretation_id'
+                                          ELSE f2.raekke->>'interpretation_key'=s.pk->>'interpretation_key'
+                                           AND f2.raekke->>'version'=s.pk->>'version' END))));
 
 -- 3. Nye rækker: kun med nyt=1 og kun, når skrivelisten har en INSERT i vinduet for samme tabel og pk.
 -- Task 18 fix-runde 1 (F1): en ny række, der er en accept-version af importens familie (læst fra den levende tabel: en accepteret
@@ -137,7 +147,8 @@ SELECT e.tabel, e.pk,
                 WHERE w.import_id=:'import_id'::uuid AND w.tabel=e.tabel AND w.pk=e.pk AND w.op='INSERT'
                   AND w.id>:g_foer AND w.id<=:g_efter) AS paa_listen,
        EXISTS (SELECT 1 FROM private.interpretation i
-                WHERE i.status='accepted' AND i.version>1 AND i.decision_evidence ? 'family_id'
+                WHERE ((i.status='accepted' AND i.version>1 AND i.decision_evidence ? 'family_id')
+                       OR (i.version=1 AND i.method='boerneklausul-v1'))
                   AND CASE e.tabel
                         WHEN 'private.interpretation' THEN i.id::text=e.pk->>'id'
                         WHEN 'private.interpretation_observation' THEN i.id::text=e.pk->>'interpretation_id'
@@ -149,7 +160,7 @@ INSERT INTO sk_fund
 SELECT 'IMPORT_SKELET_NY', n.tabel||' '||n.pk::text,
        CASE WHEN :nyt<>1 THEN 'en ny skeletrække, hvor ingen er tilladt (nyt=0)'
             WHEN NOT n.paa_listen THEN 'rækken har ingen INSERT på skrivelisten i vinduet'
-            ELSE 'rækken er en accept-version af importens familie (B50a), som en fortrydelse skulle have fjernet' END
+            ELSE 'rækken er en accept-version af importens familie eller børneklausulens v1 (B50a), som en fortrydelse skulle have fjernet' END
   FROM sk_ny n WHERE :nyt<>1 OR NOT n.paa_listen OR n.er_accept;
 
 \pset tuples_only on
