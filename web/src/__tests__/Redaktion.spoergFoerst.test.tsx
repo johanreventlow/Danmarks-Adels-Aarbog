@@ -114,7 +114,7 @@ beforeEach(() => {
   mocks.fetchHistorik.mockResolvedValue([]);
   mocks.fetchMediaAnvendelse.mockResolvedValue(anvendelse);
   mocks.fetchMediaFakta.mockResolvedValue(new Map([
-    ['42', { fotograf: { factId: '77', vaerdi: 'Eksisterende Fotograf', dateMin: null, dateMax: null, dateQualifier: null, dateRaw: null } }]]));
+    ['-42', { fotograf: { factId: '-77', vaerdi: 'Eksisterende Fotograf', dateMin: null, dateMax: null, dateQualifier: null, dateRaw: null } }]]));
   mocks.loadModel.mockResolvedValue(null);
   mocks.submitChange.mockResolvedValue(svar());
 });
@@ -183,25 +183,25 @@ const RAEKKER: Raekke[] = [
     titel: 'Er det ikke samme person?', viser: ['Anna Eksempel (id -1)', 'Bent Eksempel (id -2)'], fortrydelse: 'Kan endnu ikke fortrydes herfra.',
     knap: 'Fjern linket', kald: { art: 'fjernSammeSom', subjektType: 'person', subjektId: '-1', relationId: '-20' } },
   { navn: 'fjern billede fra galleriet (sletRelation)',
-    opsaet: () => mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto')]),
+    opsaet: () => mocks.fetchRedPersonMedia.mockResolvedValue([medie('-42', 'r1', 'Testfoto')]),
     aabn: async () => klik(await screen.findByRole('button', { name: 'Fjern billedet Testfoto' })),
     titel: 'Fjern billedet herfra?', viser: ['Testfoto', 'Andre anvendelser er ikke kontrolleret.'], fortrydelse: 'Kan endnu ikke fortrydes herfra.',
     knap: 'Fjern billedet', kald: { art: 'sletRelation', subjektType: 'person', subjektId: '-1', relationId: 'r1' } },
   { navn: 'fjern billedoplysning (tilbagetraekFakta, billedvinduet)',
-    opsaet: () => mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto')]),
+    opsaet: () => mocks.fetchRedPersonMedia.mockResolvedValue([medie('-42', 'r1', 'Testfoto')]),
     aabn: async () => { await aabnBilledvindue(); klik(await screen.findByRole('button', { name: 'Fjern Fotograf' })); },
     titel: 'Fjern oplysningen fra siden?', viser: ['Fotograf', 'Eksisterende Fotograf'], fortrydelse: 'Kan endnu ikke fortrydes herfra.',
-    knap: 'Fjern oplysningen', kald: { art: 'tilbagetraekFakta', subjektType: 'person', subjektId: '-1', mediaId: '42', factId: '77' } },
+    knap: 'Fjern oplysningen', kald: { art: 'tilbagetraekFakta', subjektType: 'person', subjektId: '-1', mediaId: '-42', factId: '-77' } },
   { navn: 'fjern billedets tilknytning (sletRelation, billedvinduet)',
-    opsaet: () => mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto')]),
+    opsaet: () => mocks.fetchRedPersonMedia.mockResolvedValue([medie('-42', 'r1', 'Testfoto')]),
     aabn: async () => { await aabnBilledvindue(); klik(await screen.findByRole('button', { name: 'Fjern tilknytning' })); },
     titel: 'Fjern billedet herfra?', viser: ['Testfoto', 'Billedet har også 1 anden tilknytning og 1 omtale.', 'Omtaler fjernes ikke.'], fortrydelse: 'Kan endnu ikke fortrydes herfra.',
     knap: 'Fjern billedet', kald: { art: 'sletRelation', subjektType: 'person', subjektId: '-1', relationId: 'r1' } },
   { navn: 'fjern forældre-ukendt (tilbagetraekFakta)',
-    opsaet: () => mocks.fetchForaeldreUkendtMarkering.mockResolvedValue({ factId: 9001, assertionId: 9002, grade: 'forælder ukendt', kilde: null }),
+    opsaet: () => mocks.fetchForaeldreUkendtMarkering.mockResolvedValue({ factId: -9001, assertionId: -9002, grade: 'forælder ukendt', kilde: null }),
     aabn: async () => klik(await screen.findByRole('button', { name: 'Fjern markeringen af forældre ukendt' })),
     titel: 'Fjern oplysningen fra siden?', viser: ['Forælder findes, men er ukendt for os'], fortrydelse: 'Kan endnu ikke fortrydes herfra.',
-    knap: 'Fjern oplysningen', kald: { art: 'tilbagetraekFakta', subjektType: 'person', subjektId: '-1', factId: '9001' } },
+    knap: 'Fjern oplysningen', kald: { art: 'tilbagetraekFakta', subjektType: 'person', subjektId: '-1', factId: '-9001' } },
   { navn: 'privat til (setPrivat)',
     opsaet: () => {},
     aabn: async () => klik(await screen.findByRole('button', { name: 'Privat' })),
@@ -333,7 +333,7 @@ describe('spørg først — øvrige krav', () => {
 
 describe('spørg først — billedets anvendelser', () => {
   test('antallet kommer kun fra det billede, der er åbent, og tæller ikke den relation, der fjernes', async () => {
-    mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto')]);
+    mocks.fetchRedPersonMedia.mockResolvedValue([medie('-42', 'r1', 'Testfoto')]);
     render(<Redaktion />);
     fireEvent.click(await screen.findByText('▤'));
     await screen.findByText('Eksempelgård'); // anvendelserne er hentet
@@ -343,7 +343,7 @@ describe('spørg først — billedets anvendelser', () => {
   });
 
   test('et andet billede end det åbne får ikke det åbne billedes antal', async () => {
-    mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto'), medie('43', 'r2', 'Andet foto')]);
+    mocks.fetchRedPersonMedia.mockResolvedValue([medie('-42', 'r1', 'Testfoto'), medie('-43', 'r2', 'Andet foto')]);
     render(<Redaktion />);
     fireEvent.click((await screen.findAllByText('▤'))[0]);
     await screen.findByText('Eksempelgård');
@@ -356,7 +356,7 @@ describe('spørg først — billedets anvendelser', () => {
 
   test('forældet eller manglende kontrol: »ikke kontrolleret«', async () => {
     mocks.fetchMediaAnvendelse.mockRejectedValue(new Error('timeout'));
-    mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto')]);
+    mocks.fetchRedPersonMedia.mockResolvedValue([medie('-42', 'r1', 'Testfoto')]);
     render(<Redaktion />);
     fireEvent.click(await screen.findByText('▤'));
     await screen.findByText(/Kunne ikke kontrollere anvendelser/);
@@ -366,7 +366,7 @@ describe('spørg først — billedets anvendelser', () => {
 
   test('ingen andre anvendelser siges ligeud', async () => {
     mocks.fetchMediaAnvendelse.mockResolvedValue({ afbildet: [anvendelse.afbildet[0]], mentions: [] });
-    mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto')]);
+    mocks.fetchRedPersonMedia.mockResolvedValue([medie('-42', 'r1', 'Testfoto')]);
     render(<Redaktion />);
     fireEvent.click(await screen.findByText('▤'));
     await screen.findByRole('button', { name: 'Fjern' }); // anvendelserne er hentet
@@ -441,7 +441,7 @@ describe('spørg først — Vis historien siger forbeholdet (R2)', () => {
 describe('spørg først — antal tilknytninger og omtaler skelnes (R3)', () => {
   test('kun tilknytninger: ingen omtale-sætning', async () => {
     mocks.fetchMediaAnvendelse.mockResolvedValue({ afbildet: anvendelse.afbildet, mentions: [] });
-    mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto')]);
+    mocks.fetchRedPersonMedia.mockResolvedValue([medie('-42', 'r1', 'Testfoto')]);
     render(<Redaktion />);
     await aabnBilledvindue();
     await screen.findByText('Eksempelgård');
@@ -456,7 +456,7 @@ describe('spørg først — antal tilknytninger og omtaler skelnes (R3)', () => 
       afbildet: [...anvendelse.afbildet, { ...anvendelse.afbildet[1], id: '-6', navn: 'Prøvegård', relationId: 'r10' }],
       mentions: [anvendelse.mentions[0], { ...anvendelse.mentions[0], kildeId: '-61' }],
     });
-    mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto')]);
+    mocks.fetchRedPersonMedia.mockResolvedValue([medie('-42', 'r1', 'Testfoto')]);
     render(<Redaktion />);
     await aabnBilledvindue();
     await screen.findByText('Prøvegård');
@@ -531,7 +531,7 @@ describe('spørg først — et medlems handling kan ikke give en uhåndteret fej
 
 describe('spørg først — billedvinduet (opgave 5)', () => {
   test('»Slet billede« spørger i Arbejdsbords dialog, og Escape lukker kun dialogen', async () => {
-    mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto')]);
+    mocks.fetchRedPersonMedia.mockResolvedValue([medie('-42', 'r1', 'Testfoto')]);
     render(<Redaktion />);
     await aabnBilledvindue();
     await screen.findByText('Eksempelgård'); // anvendelserne er hentet, så knappen er aktiv
@@ -548,7 +548,7 @@ describe('spørg først — billedvinduet (opgave 5)', () => {
     klik('Slet billede');
     fireEvent.click(within(await dialog()).getByRole('button', { name: 'Slet billedet' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
-    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'fjernMedia', subjektType: 'person', subjektId: '-1', mediaId: '42' });
+    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'fjernMedia', subjektType: 'person', subjektId: '-1', mediaId: '-42' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(mocks.submitChange).toHaveBeenCalledTimes(1);
   });
@@ -601,6 +601,26 @@ describe('spørg først — historiens »Privat« ved gem (S2)', () => {
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'redigerStory', storyId: -50, payload: { privat: true, tekst: 'Ny opdigtet tekst.' } });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  // Historien er gemt, men kilderne fejler: næste gem skal sammenligne med det, der faktisk står i basen.
+  test('fejler kilderne, huskes den gemte synlighed, så næste gem spørger igen', async () => {
+    mocks.submitChange.mockImplementation((c: { art: string }) => (c.art === 'setStoryKilder'
+      ? Promise.reject(new Error('opdigtet kildefejl')) : Promise.resolve(svar())));
+    const privatBoks = await aabnRedigering('publiceret', true);
+    fireEvent.click(privatBoks); // privat slås fra
+    gem();
+    fireEvent.click(within(await dialog()).getByRole('button', { name: 'Vis historien' }));
+    await waitFor(() => expect(mocks.submitChange.mock.calls.map(([c]) => c.art)).toEqual(['redigerStory', 'setStoryKilder']));
+    const fejl = await screen.findByRole('dialog', { name: /Gem historiekilder fejlede/ });
+    fireEvent.click(within(fejl).getByRole('button', { name: 'Luk' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gem historie' })).toHaveProperty('disabled', false));
+    const boks = screen.getByRole('checkbox', { name: /Privat/ }) as HTMLInputElement;
+    expect(boks.checked).toBe(false); // formularen er stadig åben
+    fireEvent.click(boks); // privat slås til igen
+    gem();
+    expect(within(await dialog()).getByRole('heading', { name: 'Skjul historien for læserne?' })).toBeTruthy();
+    expect(mocks.submitChange).toHaveBeenCalledTimes(2);
   });
 
   test('dobbeltklik på »Gem historie« giver ét gem', async () => {

@@ -438,9 +438,14 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
     // Stopper ved første fejl: ellers rydder næste afvisning fejlen, og kvitteringen lover mere, end der er sket. I øvetilstand
     // gemmes intet (run melder false), så der fortsættes og hver kandidat får sin øvelseskvittering.
     const afvisAlle = async () => {
+      let antal = 0;
       for (const k of targets) {
         const lykkedes = await afvis(String(k.aId), String(k.bId));
-        if (!lykkedes && !dryRun) return;
+        if (lykkedes) antal += 1;
+        else if (!dryRun) {
+          if (targets.length > 1) setFejl((f) => `${antal} af ${targets.length} kandidater blev afvist. ${f ?? ''}`.trim());
+          return;
+        }
       }
     };
     if (targets.length === 1) { void afvisAlle(); return; }

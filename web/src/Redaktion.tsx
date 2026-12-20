@@ -1284,6 +1284,11 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       if (!storySaveGuardRef.current.isCurrent(saveToken)) return;
       if (outcome.status === 'sources-failed') {
         setStoryEditor((draft) => draft ? { ...draft, storyId: outcome.storyId } : draft);
+        // Selve historien er gemt: listen får de gemte felter, så næste gem sammenligner synligheden med det, der står i basen.
+        setStories((alle) => alle.map((x) => x.id !== outcome.storyId ? x : {
+          ...x, titel: payload.titel, tekst: payload.tekst, privat: payload.privat, haendelseId: payload.haendelseId,
+          dato: { min: payload.dateMin, max: payload.dateMax, qualifier: payload.dateQualifier, raw: payload.dateRaw },
+        }));
         return;
       }
       if (outcome.status === 'invalid-story-id') {

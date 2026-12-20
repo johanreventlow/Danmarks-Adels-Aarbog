@@ -106,7 +106,7 @@ describe('Publicér valgte', () => {
 
   test('kvitteringen bruger personer_afstaget, ikke antal valgte', async () => {
     bekraeftedePar();
-    mocks.submitChange.mockResolvedValue(livesvar({ valgte_person_ids: [2, 4], personer_afstaget: 3 }));
+    mocks.submitChange.mockResolvedValue(livesvar({ valgte_person_ids: [-2, -4], personer_afstaget: 3 }));
     await vaelgBegge();
     klik('Publicér valgte (2)');
     fireEvent.click(within(await dialog()).getByRole('button', { name: 'Publicér 2 personer' }));
@@ -205,11 +205,12 @@ describe('Publicér hele udgaven', () => {
 
 describe('Afvis alle kandidater', () => {
   // Alfa (1939) har to kandidater i 2018-20.
-  const kandidater = (antal: 1 | 2) => {
+  const kandidater = (antal: 1 | 2 | 3) => {
     mocks.fetchMatchPersoner.mockResolvedValue([
       person('-1', 3, 'Alfa', false),
       person('-2', 7, 'Alfa', true),
-      ...(antal === 2 ? [person('-3', 7, 'Alfa', true)] : []),
+      ...(antal >= 2 ? [person('-3', 7, 'Alfa', true)] : []),
+      ...(antal === 3 ? [person('-4', 7, 'Alfa', true)] : []),
     ]);
   };
 
@@ -243,6 +244,18 @@ describe('Afvis alle kandidater', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('LEVENDE_UAENDRET'));
     expect(mocks.submitChange).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-kvittering]')?.textContent).toBe('');
+  });
+
+  test('fejler kandidat 2 af 3, siger beskeden, hvor mange der nåede at blive afvist', async () => {
+    kandidater(3);
+    mocks.submitChange.mockResolvedValueOnce(livesvar()).mockRejectedValueOnce(new Error('LEVENDE_UAENDRET'));
+    render(<SammenlignUdgaver role="redaktion" dryRun={false} />);
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Markér som ny person' }));
+    fireEvent.click(within(await dialog()).getByRole('button', { name: 'Afvis kandidaterne' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('1 af 3 kandidater blev afvist'));
+    expect(screen.getByRole('alert').textContent).toContain('LEVENDE_UAENDRET');
+    expect(mocks.submitChange).toHaveBeenCalledTimes(2);
   });
 
   test('i øvetilstand afprøves alle kandidater (intet gemmes, så intet er en fejl)', async () => {
