@@ -232,7 +232,7 @@ export default function Redaktion() {
   const generationRef = useRef(0);
   // Har der stået et arbejdsbord, siden login-skærmen sidst blev vist? Så skal et logout udefra forklares.
   const varAabenRef = useRef(false);
-  // Den, der selv trykkede »Log ud«, til Supabase melder SIGNED_OUT eller der logges ind igen.
+  // Den, der selv trykkede »Log ud«, til Supabase melder SIGNED_OUT, eller et nyt login lykkes.
   const egetLogoutRef = useRef<string | null>(null);
   const loginIgangRef = useRef(false);
   // Bruger-id fra det seneste auth-event under eget login (undefined = ingen).
@@ -285,17 +285,17 @@ export default function Redaktion() {
   const logInd = async (email: string, pw: string) => {
     generationRef.current++;
     loginIgangRef.current = true;
-    egetLogoutRef.current = null;
     loginEventRef.current = undefined;
     let taget = false;
     try {
       const s = await signIn(email, pw);
       // Loggede en anden ind, eller blev der logget ud, i en anden fane undervejs, er svaret forældet.
       taget = loginEventRef.current === undefined || loginEventRef.current === s.userId;
-      if (taget) vis(s);
+      if (taget) { egetLogoutRef.current = null; vis(s); }
     } finally {
       loginIgangRef.current = false;
-      if (!taget && loginEventRef.current) { vis('tjekker'); hentSession(); }
+      // Et afvist login ophæver ikke eget logout: den gamle session må stadig ikke åbne skærmen.
+      if (!taget && loginEventRef.current && loginEventRef.current !== egetLogoutRef.current) { vis('tjekker'); hentSession(); }
     }
   };
   if (session === 'tjekker') return <div aria-busy="true" style={{ minHeight: '100vh', background: T.surfaceGround }} />;

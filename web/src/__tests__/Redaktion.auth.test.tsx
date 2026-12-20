@@ -152,6 +152,22 @@ describe('Redaktion — sessionsskift udefra', () => {
     expect((await screen.findAllByText(/Skjulte Anna/)).length).toBeGreaterThan(0);
   });
 
+  test.each(['under', 'efter'])('et afvist login ophæver ikke eget logout (hændelsen kommer %s forsøget)', async (hvornaar) => {
+    mocks.signOut.mockReturnValue(new Promise(() => undefined));
+    await aabn();
+    fireEvent.click(screen.getByText('Log ud'));
+    mocks.signIn.mockImplementation(async () => {
+      if (hvornaar === 'under') mocks.authCb!('TOKEN_REFRESHED', 'u1');
+      throw new Error('Invalid login credentials');
+    });
+    logInd();
+    expect((await screen.findByRole('alert')).textContent).toBe('Login lykkedes ikke.');
+    if (hvornaar === 'efter') await send('SIGNED_IN', 'u1');
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(loginSkaerm()).toBeTruthy();
+    expect(mocks.currentSession).toHaveBeenCalledTimes(1);
+  });
+
   test('logout midt i et brugerskift forklares også, for det åbne arbejdsbord er lukket', async () => {
     await aabn();
     const ny = udsat<RedSession>();
