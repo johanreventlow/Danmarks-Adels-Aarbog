@@ -23,9 +23,21 @@ function lilleStart(s: string): string {
 }
 
 type Art = Change['art'];
-type Lav = (c: Change) => AendringTekst;
+// `result` er RPC'ens svar (kun efter en gemt skrivning); de fleste arter bruger det ikke.
+type Lav = (c: Change, result?: unknown) => AendringTekst;
 
 const fast = (udfoert: string, villeGoere: string): Lav => () => ({ udfoert, villeGoere });
+
+// Publicering: RPC'en melder, hvor mange personer der faktisk blev gjort synlige (inkl. familiemedlemmer, der følger med),
+// og det er det tal, kvitteringen skal bruge, ikke antallet af valgte. Mangler tallet, står en neutral tekst uden tal.
+function personerAfstaaet(result: unknown): number | null {
+  const n = (result as { personer_afstaget?: unknown } | null | undefined)?.personer_afstaget;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null;
+}
+const publicering = (neutral: string, villeGoere: string): Lav => (_c, result) => {
+  const n = personerAfstaaet(result);
+  return { udfoert: n == null ? neutral : `${n} ${n === 1 ? 'person' : 'personer'} publiceret`, villeGoere };
+};
 
 // Oplysningsfelterne: feltets etiket, og værdien når den er kort nok til at stå i en sætning.
 function feltEtiketLille(c: Change): string {
@@ -130,8 +142,8 @@ const TEKSTER: Record<Art, Lav> = {
   fjernIkkeSammeSom: fast('Markeringen som forskellige personer fjernet', 'fjerne markeringen som forskellige personer'),
   // Udgaver og publicering
   opretKilde: fast('Ny udgave oprettet', 'oprette en ny udgave'),
-  publicerPersoner: fast('Personer publiceret', 'publicere de valgte personer'),
-  publicerUdgave: fast('Udgaven publiceret', 'publicere hele udgaven'),
+  publicerPersoner: publicering('Personer publiceret', 'publicere de valgte personer'),
+  publicerUdgave: publicering('Udgaven publiceret', 'publicere hele udgaven'),
   // Godser, hverv og steder
   gods: fast('Godsoplysning rettet', 'rette en godsoplysning'),
   hverv: fast('Hverv rettet', 'rette et hverv'),
@@ -177,6 +189,6 @@ const TEKSTER: Record<Art, Lav> = {
 /** Alle ændringsarter med tekst (til tests og til at vise, at ingen mangler). */
 export const ALLE_ARTER = Object.keys(TEKSTER) as Art[];
 
-export function aendringTekst(c: Change): AendringTekst {
-  return TEKSTER[c.art](c);
+export function aendringTekst(c: Change, result?: unknown): AendringTekst {
+  return TEKSTER[c.art](c, result);
 }

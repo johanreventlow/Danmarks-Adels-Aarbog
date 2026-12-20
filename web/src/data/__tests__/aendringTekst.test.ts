@@ -98,3 +98,28 @@ describe('aendringTekst', () => {
     }
   });
 });
+
+// Opgave 5 (#552): kvitteringen for en publicering bruger RPC'ens personer_afstaget, aldrig antallet af valgte.
+describe('aendringTekst — publicering bruger RPC-svarets antal', () => {
+  const personer: Change = { art: 'publicerPersoner', subjektType: 'person', subjektId: '-1', payload: { personIds: ['-1', '-2'] } };
+  const udgave: Change = { art: 'publicerUdgave', subjektType: 'source', subjektId: '-7' };
+
+  test.each([
+    [personer, { personer_afstaget: 5 }, '5 personer publiceret'],
+    [personer, { personer_afstaget: 1 }, '1 person publiceret'],
+    [personer, { personer_afstaget: 0 }, '0 personer publiceret'],
+    [udgave, { publiceret_source: -7, personer_afstaget: 12 }, '12 personer publiceret'],
+  ])('%#: viser antallet fra svaret', (change, result, forventet) => {
+    expect(aendringTekst(change, result).udfoert).toBe(forventet);
+  });
+
+  test.each([[undefined], [null], [{}], [{ personer_afstaget: 'mange' }], [{ personer_afstaget: -1 }], [{ personer_afstaget: 1.5 }]])(
+    'mangler eller ugyldigt tal (%j): neutral tekst uden tal', (result) => {
+      expect(aendringTekst(personer, result).udfoert).toBe('Personer publiceret');
+      expect(aendringTekst(udgave, result).udfoert).toBe('Udgaven publiceret');
+    });
+
+  test('det, der ville ske, nævner aldrig et tal', () => {
+    expect(aendringTekst(personer, { personer_afstaget: 5 }).villeGoere).toBe('publicere de valgte personer');
+  });
+});

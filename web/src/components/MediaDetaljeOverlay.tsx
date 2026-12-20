@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { bekraeftLinje, type BekraeftValg } from './BekraeftDialog';
 import type { MediaAnvendelse, PersonMedia, UdrensPreview } from '../data/redaktionRead';
 import { MEDIA_FAKTATYPER, type MediaFakta, type MediaFaktatype } from '../data/media';
 import { MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, mediaSlagsLabel } from '@daa/core';
@@ -63,7 +64,7 @@ export type MediaFletResultat =
   | { kind: 'dry-run' | 'completed'; lines: string[]; teknisk?: string[] }
   | { kind: 'mentions-changed'; mentions: MediaAnvendelse['mentions'] };
 
-export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKandidater = [], fakta, onClose, onPreview, onGemMetadata, onGemRettigheder, onGemFakta, onFjernFakta, onFjern, onFjernTilknytning, onTilknyt, onFlet, onSlet, onGenopret, onErstatFil, onUdrens, udrensPreview, onSaetPortraet, onSaetVaabenmaerke }: {
+export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKandidater = [], fakta, onClose, onPreview, onGemMetadata, onGemRettigheder, onGemFakta, onFjernFakta, onFjern, onFjernTilknytning, onTilknyt, onFlet, onSlet, onGenopret, onErstatFil, onUdrens, udrensPreview, onSaetPortraet, onSaetVaabenmaerke, spoerg }: {
   media: DetaljeMedia;
   anvendelse?: MediaAnvendelse;
   anvendelseFejl?: string;
@@ -81,20 +82,22 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
   onFjernTilknytning?: (relationId: string) => void;
   onTilknyt?: () => void;
   onFlet?: (originalId: string, confirmedMentions: MediaAnvendelse['mentions']) => Promise<MediaFletResultat>;
-  onSlet: () => void;
+  onSlet: () => void | Promise<unknown>;
   onGenopret: () => void;
   onErstatFil?: (file: File) => void | Promise<unknown>;
   onUdrens?: () => void | Promise<unknown>;
   udrensPreview?: UdrensPreview;
   onSaetPortraet?: (personId: string, mediaId: string | null) => void | Promise<unknown>;
   onSaetVaabenmaerke?: (vaabenId: string, mediaId: string | null) => Promise<void>;
+  // Required (#552): sletning og filskift spørger først. Ejeren (Arbejdsbord) viser dialogen over vinduet; for medlemmer
+  // udfører den straks. En glemt wiring bliver en kompileringsfejl i stedet for en tavs sletning uden spørgsmål.
+  spoerg: (valg: BekraeftValg) => void;
 }) {
   const [meta, setMeta] = useState({ titel: '', slags: MEDIA_SLAGS_STANDARD, kunstner: '', datering: '' });
   const [ret, setRet] = useState({ status: 'ukendt', maaPubliceres: false, licens: '', kildehenvisning: '', gengivelsestilladelse: '', kildeFritekst: '' });
   const [faktaForm, setFaktaForm] = useState<Record<TekstFaktatype, string>>(tomFaktaForm);
   const [vaerkDatering, setVaerkDatering] = useState({ vaerdi: '', dateMin: '', dateMax: '', dateQualifier: '' });
   const [faktaKildeNote, setFaktaKildeNote] = useState('');
-  const [bekraeftSlet, setBekraeftSlet] = useState(false);
   const [bekraeftUdrens, setBekraeftUdrens] = useState(false);
   // Delt busy-lås for de tre nye skrivehandlinger (erstat fil/slet permanent/portræt), så et
   // hurtigt dobbeltklik ikke starter operationen to gange samtidig (Codex-fund, review af Task 9).
@@ -110,7 +113,6 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
     // De tre rettigheds-fritekstfelter nulstilles IKKE her — de præudfyldes fra fakta-prop'en i
     // effekten nedenfor (MM-12), og et media.titel-refresh må ikke blanke dem undervejs.
     setRet((r) => ({ ...r, status: media.rettighederStatus || 'ukendt', maaPubliceres: media.maaPubliceres, kildeFritekst: '' }));
-    setBekraeftSlet(false);
     setBekraeftUdrens(false);
     setMedieAktionBusy(false);
     setFletOpen(false); setFletOriginalId(''); setFletBusy(false); setFletFejl(''); setFletResultat(null); setFletReviewMentions(null);
@@ -463,22 +465,36 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
               <label style={{ border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 13px', cursor: medieAktionBusy ? 'default' : 'pointer', background: C.beige, color: C.muted, fontSize: 14, opacity: medieAktionBusy ? .5 : 1 }}>
                 {medieAktionBusy ? 'Erstatter…' : 'Erstat fil…'}
                 <input type="file" accept="image/*" disabled={medieAktionBusy} style={{ display: 'none' }}
-                  onChange={async (e) => {
+                  onChange={(e) => {
+                    // Filfeltet ryddes straks, så den samme fil kan vælges igen, også efter »Annullér«; filen holdes i dialogen.
                     const f = e.target.files?.[0]; e.target.value = '';
                     if (!f || medieAktionBusy) return;
-                    setMedieAktionBusy(true);
-                    try { await onErstatFil(f); }
-                    finally { setMedieAktionBusy(false); }
+                    spoerg({
+                      titel: 'Erstat billedet alle steder?',
+                      tekst: <>{bekraeftLinje('Ny fil', f.name)}</>,
+                      knap: 'Erstat billedet', fortrydelse: 'Kan ikke fortrydes med en knap. Det gamle billede kan lægges ind igen som ny fil.', farlig: true,
+                      udfoer: async () => {
+                        setMedieAktionBusy(true);
+                        try { await onErstatFil(f); }
+                        finally { setMedieAktionBusy(false); }
+                      },
+                    });
                   }} />
               </label>
             ) : null}
             <button type="button" disabled={fletBusy || !media.relationId} onClick={() => { if (!fletBusy) onFjern(); }} style={{ border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 13px', cursor: media.relationId && !fletBusy ? 'pointer' : 'default', background: C.beige, color: C.muted }}>Fjern tilknytning</button>
-            <button type="button" disabled={fletBusy || !anvendelse} title={bekraeftSlet ? sletAdvarsel : undefined} onClick={() => {
+            <button type="button" disabled={fletBusy || !anvendelse} onClick={() => {
               if (fletBusy || !anvendelse) return;
-              if (erIBrug && !bekraeftSlet) { setBekraeftSlet(true); return; }
-              onSlet();
+              // Ét spørgsmål (ikke et dobbeltklik): advarslen om brug er brødteksten, og værdierne er dem, der er vist nu.
+              spoerg({
+                titel: 'Slet billedet?',
+                tekst: <>{bekraeftLinje('Billede', media.titel || 'Billede uden titel')}
+                  <div style={{ marginTop: 6 }}>{erIBrug ? sletAdvarsel : 'Billedet bruges hverken på en tilknytning eller i et narrativ.'}</div></>,
+                knap: 'Slet billedet', fortrydelse: 'Kan genoprettes med »Genopret«.', farlig: true,
+                udfoer: async () => { await onSlet(); },
+              });
             }} style={{ border: 0, borderRadius: 7, padding: '8px 13px', cursor: anvendelse ? 'pointer' : 'default', background: C.red, color: '#fff', opacity: anvendelse ? 1 : .45 }}>
-              {bekraeftSlet ? sletAdvarsel : anvendelse ? 'Slet billede' : 'Kontrollerer anvendelser…'}
+              {anvendelse ? 'Slet billede' : 'Kontrollerer anvendelser…'}
             </button>
           </>}
         </section>

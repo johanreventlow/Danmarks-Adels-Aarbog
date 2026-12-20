@@ -33,6 +33,10 @@ vi.mock('../../data/redaktionWrite', () => ({
 
 import { SammenlignUdgaver } from '../SammenlignUdgaver';
 
+// »✓ Bekræft« uden sammenligning og »Publicér« spørger i den fælles dialog (#552), kun for redaktionen.
+const bekraeftUdenSammenligning = async () =>
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Bekræft som samme person' }));
+
 const person = (id: string, sourceId: number, navn = 'detlev', foedt = '1660', doed = '1730') => ({
   id, navn, fuldtNavn: `${navn[0].toUpperCase()}${navn.slice(1)} Reventlow`, koen: 'mand',
   foedsel: { date_min: `${foedt}-01-01`, date_max: `${foedt}-12-31` },
@@ -151,8 +155,7 @@ describe('SammenlignUdgaver: Find modpart (A1)', () => {
   });
 
   test('finder en person matcheren ikke foreslog og kan bekræfte den', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    render(<SammenlignUdgaver role="redaktor" />);
+    render(<SammenlignUdgaver role="redaktion" />);
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
     await screen.findByText(/uden kandidat over tærsklen/);
 
@@ -166,6 +169,7 @@ describe('SammenlignUdgaver: Find modpart (A1)', () => {
     expect(screen.queryByText(/Conrad Reventlow/)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '✓ Bekræft' }));
+    await bekraeftUdenSammenligning();
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({
       art: 'sammeSom', payload: { aliasId: '1', objektId: '2' },
@@ -176,7 +180,6 @@ describe('SammenlignUdgaver: Find modpart (A1)', () => {
     const teknisk = within(kvittering).getByText('Teknisk').closest('details') as HTMLDetailsElement;
     expect(teknisk.open).toBe(false);
     expect(teknisk.textContent).toContain('red_samme_som');
-    confirm.mockRestore();
   });
 
   test('viser besked når intet matcher', async () => {
@@ -207,19 +210,18 @@ describe('SammenlignUdgaver: bekræftelse uden for matcherens forslag (LIVE)', (
   });
 
   test('et søgeresultat bekræftet LIVE afklarer personen og står under Bekræftede', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    render(<SammenlignUdgaver role="redaktor" dryRun={false} />);
+    render(<SammenlignUdgaver role="redaktion" dryRun={false} />);
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
     await screen.findByText(/1 uden kandidat over tærsklen/);
 
     fireEvent.click(screen.getByRole('button', { name: 'Find modpart' }));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Søg modpart' }), { target: { value: 'christian' } });
     fireEvent.click(screen.getByRole('button', { name: '✓ Bekræft' }));
+    await bekraeftUdenSammenligning();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Bekræftede (1)' }));
     expect(screen.getByText(/Ditlev Reventlow .* = Christian Reventlow/)).toBeTruthy();
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Personerne er koblet som samme person'));
-    confirm.mockRestore();
   });
 
   // #552 I7 + I4: en gammel kvittering ryddes, før skrivningen sendes, og svaret gives videre som kvittering.
@@ -228,17 +230,16 @@ describe('SammenlignUdgaver: bekræftelse uden for matcherens forslag (LIVE)', (
     const onBegynd = vi.fn(() => { orden.push('begynd'); });
     const onSvar = vi.fn(() => { orden.push('svar'); });
     mocks.submitChange.mockImplementation(async () => { orden.push('submit'); return { dryRun: false, call: { fn: 'red_samme_som', args: {} }, direkte: true, result: 5 }; });
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    render(<SammenlignUdgaver role="redaktor" dryRun={false} onBegynd={onBegynd} onSvar={onSvar} />);
+    render(<SammenlignUdgaver role="redaktion" dryRun={false} onBegynd={onBegynd} onSvar={onSvar} />);
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
     await screen.findByText(/1 uden kandidat over tærsklen/);
     fireEvent.click(screen.getByRole('button', { name: 'Find modpart' }));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Søg modpart' }), { target: { value: 'christian' } });
     fireEvent.click(screen.getByRole('button', { name: '✓ Bekræft' }));
+    await bekraeftUdenSammenligning();
     await waitFor(() => expect(onSvar).toHaveBeenCalledTimes(1));
     expect(orden.slice(0, 3)).toEqual(['begynd', 'submit', 'svar']);
     expect(onSvar.mock.calls[0]).toMatchObject([{ art: 'sammeSom' }, { dryRun: false, direkte: true }]);
-    confirm.mockRestore();
   });
 
   // #552 I1: valget af personer til publicering ryddes kun, når publiceringen er lykkedes.
@@ -248,13 +249,14 @@ describe('SammenlignUdgaver: bekræftelse uden for matcherens forslag (LIVE)', (
     ['LIVE, fejler', { dryRun: false }, true, 'Publicér valgte (1)'],
   ] as const)('publicér valgte — %s', (_navn, svar, fejler, forventet) => {
     test(`knappen viser bagefter »${forventet}«`, async () => {
-      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-      render(<SammenlignUdgaver role="redaktor" dryRun={false} />);
+        render(<SammenlignUdgaver role="redaktion" dryRun={false} />);
       fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
       await screen.findByText(/1 uden kandidat over tærsklen/);
       fireEvent.click(screen.getByRole('button', { name: 'Find modpart' }));
       fireEvent.change(screen.getByRole('searchbox', { name: 'Søg modpart' }), { target: { value: 'christian' } });
       fireEvent.click(screen.getByRole('button', { name: '✓ Bekræft' }));
+      await bekraeftUdenSammenligning();
+    await bekraeftUdenSammenligning();
       fireEvent.click(await screen.findByRole('button', { name: 'Bekræftede (1)' }));
       fireEvent.click(screen.getByRole('checkbox'));
       expect(screen.getByRole('button', { name: 'Publicér valgte (1)' })).toBeTruthy();
@@ -264,12 +266,12 @@ describe('SammenlignUdgaver: bekræftelse uden for matcherens forslag (LIVE)', (
       if (fejler) mocks.submitChange.mockRejectedValueOnce(new Error('LEVENDE_UAENDRET'));
       else mocks.submitChange.mockResolvedValueOnce({ ...svar, call: { fn: 'red_publicer', args: {} }, direkte: true, result: null });
       fireEvent.click(screen.getByRole('button', { name: 'Publicér valgte (1)' }));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Publicér 1 person' }));
       await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
       expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'publicerPersoner' });
       await waitFor(() => expect(screen.queryByText('Gemmer…')).toBeNull());
       expect(await screen.findByRole('button', { name: forventet })).toBeTruthy();
-      confirm.mockRestore();
-    });
+      });
   });
 });
 

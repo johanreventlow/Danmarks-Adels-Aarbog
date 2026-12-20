@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { PersonNarrativeRecordEditor } from '../PersonNarrativeRecordEditor';
+import { PersonNarrativeRecordEditor as PersonNarrativeRecordEditorRaa } from '../PersonNarrativeRecordEditor';
 import { fetchOverviewMarks, fetchPersonNarrativeRecords } from '../../data/redaktionRead';
+import { medBekraeft } from './spoergHarness';
+
+// Editoren spørger gennem `spoerg`; i appen ejes dialogen af Arbejdsbord, her af en lille ramme med samme dialog.
+const PersonNarrativeRecordEditor = medBekraeft(PersonNarrativeRecordEditorRaa);
+// Kassér kladde spørger først (#552): bekræft i dialogen.
+const bekraeftKassering = async () => fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kassér kladden' }));
 
 vi.mock('../../data/redaktionRead', () => ({ fetchPersonNarrativeRecords: vi.fn(), fetchOverviewMarks: vi.fn() }));
 
@@ -125,6 +131,7 @@ test('en vellykket kassering fjerner lokal tekst før den friske servertilstand 
   const text = await screen.findByLabelText('Tekst for Kildepost 20');
   fireEvent.change(text, { target: { value: 'Lokal kladde der skal væk' } });
   fireEvent.click(screen.getByRole('button', { name: 'Kassér kladde' }));
+  await bekraeftKassering();
 
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
   expect((screen.getByLabelText('Tekst for Kildepost 20') as HTMLTextAreaElement).value).toBe('');
@@ -319,6 +326,7 @@ test.each([
   const onChange = vi.fn().mockResolvedValue(true);
   render(<PersonNarrativeRecordEditor personId={5} onChange={onChange} />);
   fireEvent.click(await screen.findByRole('button', { name: knap }));
+  if (action === 'discard_draft') await bekraeftKassering();
   await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
   expect(onChange.mock.calls[0][0].payload.action).toBe(action);
   const besked = await screen.findByText(/Gemt, men kunne ikke genindlæses/);
@@ -512,6 +520,7 @@ test('efter kassér vises hverken den lokale eller den kasserede tekst, mens der
   await screen.findByLabelText('Tekst for Post A');
   skriv('A', 'Kasseret lokal tekst');
   fireEvent.click(knap('A', 'Kassér kladde'));
+  await bekraeftKassering();
   await screen.findByText('Gemt. Henter igen …');
   expect(felt('A').value).toBe('');
   expect(felt('A').readOnly).toBe(true);
@@ -598,4 +607,45 @@ test('kan en post ikke længere redigeres efter hentningen, vises serverens teks
   expect(screen.queryByLabelText('Tekst for Post B')).toBeNull();
   expect(screen.getByText('B offentlig')).toBeTruthy();
   expect(screen.queryByText('B ugemt')).toBeNull();
+});
+
+// Opgave 5 (#552): Kassér kladde spørger først, fordi teksten går tabt og ikke kan fortrydes.
+test('Kassér kladde spørger først: Annullér sender intet og bevarer teksten, bekræft sender ét kald', async () => {
+  (fetchPersonNarrativeRecords as ReturnType<typeof vi.fn>).mockResolvedValue({
+    records: [record({ status: 'draft', text: 'Serverkladde', allowedActions: ['save_draft', 'discard_draft'] })], legacyPublications: [],
+  });
+  const onChange = vi.fn().mockResolvedValue(false);
+  render(<PersonNarrativeRecordEditor personId={5} onChange={onChange} />);
+  const tekst = await screen.findByLabelText('Tekst for Kildepost 20');
+  fireEvent.change(tekst, { target: { value: 'Min ugemte tekst' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Kassér kladde' }));
+  const d = await screen.findByRole('dialog');
+  expect(within(d).getByRole('heading', { name: 'Kassér kladden?' })).toBeTruthy();
+  expect(d.textContent).toContain('Teksten går tabt.');
+  expect(d.textContent).toContain('Kan ikke fortrydes.');
+  expect(document.activeElement).toBe(within(d).getByRole('button', { name: 'Annullér' }));
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(onChange).not.toHaveBeenCalled();
+  expect((screen.getByLabelText('Tekst for Kildepost 20') as HTMLTextAreaElement).value).toBe('Min ugemte tekst');
+  fireEvent.click(screen.getByRole('button', { name: 'Kassér kladde' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kassér kladden' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+  expect(onChange.mock.calls[0][0].payload.action).toBe('discard_draft');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(onChange).toHaveBeenCalledTimes(1);
+});
+
+test('Gem kladde og Publicér spørger ikke (kun kassering)', async () => {
+  (fetchPersonNarrativeRecords as ReturnType<typeof vi.fn>).mockResolvedValue({
+    records: [record({ status: 'draft', text: 'Serverkladde', allowedActions: ['save_draft', 'publish'] })], legacyPublications: [],
+  });
+  const onChange = vi.fn().mockResolvedValue(false);
+  render(<PersonNarrativeRecordEditor personId={5} onChange={onChange} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Gem kladde' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Publicér' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

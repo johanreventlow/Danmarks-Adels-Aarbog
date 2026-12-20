@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Change } from '../data/redaktionWrite';
+import type { BekraeftValg } from './BekraeftDialog';
 import {
   fetchOverviewMarks,
   fetchPersonNarrativeRecords,
@@ -17,6 +18,8 @@ type Props = {
   onChange: (change: Change, title: string) => Promise<boolean>;
   fokus?: NarrativFokus | null;
   onFokus?: (fundet: boolean) => void;
+  // Required (#552): Kassér kladde spørger først. Ejeren (Arbejdsbord) viser dialogen; for medlemmer udfører den straks.
+  spoerg: (valg: BekraeftValg) => void;
 };
 
 // Én post (kildepost eller overgangsbiografi) er altid i præcis ét trin (#552):
@@ -87,7 +90,7 @@ function changeForRecord(
   };
 }
 
-export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus }: Props) {
+export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus, spoerg }: Props) {
   const [read, setRead] = useState<PersonNarrativeRecordRead | null>(null);
   const [readPersonId, setReadPersonId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -223,6 +226,14 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
     await hentEfterGem(id);
   };
 
+  // Kassering sletter kladdens tekst for altid, så der spørges først. Posten er den, der blev vist; udfoer rammer præcis den.
+  const spoergKassering = (record: PersonNarrativeRecord) => spoerg({
+    titel: 'Kassér kladden?',
+    tekst: <><div>Kladden til »{record.recordLabel || record.citationLabel}« ({record.sourceLabel}) kasseres. Teksten går tabt.</div></>,
+    knap: 'Kassér kladden', fortrydelse: 'Kan ikke fortrydes.', farlig: true,
+    udfoer: () => submitRecord(record, 'discard_draft', 'Kassér kladde'),
+  });
+
   // »Genindlæs« ved en konflikt: den lokale tekst og konflikten forsvinder først, når serverens udgave er hentet.
   const genindlaesKonflikt = async (id: string) => {
     saet(id, { trin: 'genindlaeser' });
@@ -324,7 +335,7 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
             <div>
               {record.allowedActions.includes('create_draft') ? <button type="button" disabled={optaget} onClick={() => submitRecord(record, 'create_draft', 'Opret kladde', text)}>Opret kladde</button> : null}
               {record.allowedActions.includes('save_draft') ? <button type="button" disabled={optaget} onClick={() => submitRecord(record, 'save_draft', 'Gem kladde', text)}>Gem kladde</button> : null}
-              {record.allowedActions.includes('discard_draft') ? <button type="button" disabled={optaget} onClick={() => submitRecord(record, 'discard_draft', 'Kassér kladde')}>Kassér kladde</button> : null}
+              {record.allowedActions.includes('discard_draft') ? <button type="button" disabled={optaget} onClick={() => spoergKassering(record)}>Kassér kladde</button> : null}
               {record.allowedActions.includes('publish') ? <button type="button" disabled={optaget} onClick={() => submitRecord(record, 'publish', 'Publicér')}>Publicér</button> : null}
               {record.allowedActions.includes('publish_revision') ? <button type="button" disabled={optaget} onClick={() => submitRecord(record, 'publish_revision', 'Publicér ændring', text)}>Publicér ændring</button> : null}
               {record.allowedActions.includes('revalidate') ? <button type="button" disabled={optaget} onClick={() => submitRecord(record, 'revalidate', 'Genvalidér publicering')}>Genvalidér publicering</button> : null}

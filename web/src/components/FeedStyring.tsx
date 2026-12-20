@@ -5,6 +5,7 @@ import { fetchPubliceredeStories, type StoryPost } from '../data/redaktionRead';
 import type { Model } from '../data/types';
 import type { Change } from '../data/redaktionWrite';
 import { T } from '../theme';
+import { bekraeftLinje, type BekraeftValg } from './BekraeftDialog';
 
 export function bygKortNoegle(slags: 'portrait' | 'story' | 'arkiv', id: string | number): string {
   return `${slags}:${id}`;
@@ -27,10 +28,12 @@ export function kortEtiket(noegle: string, personNavn: (id: string) => string | 
 
 type PublicStory = StoryPost & { subjektId: number };
 
-export function FeedStyring({ role, model, run }: {
+export function FeedStyring({ role, model, run, spoerg }: {
   role?: string;
   model: Model | null;
   run: (change: Change, titel: string) => Promise<unknown>;
+  // Required (#552): »Afpublicér« spørger først. Ejeren (Arbejdsbord) viser dialogen; for medlemmer udfører den straks.
+  spoerg: (valg: BekraeftValg) => void;
 }) {
   const [pins, setPins] = useState<FeedPinRow[]>([]);
   const [stories, setStories] = useState<PublicStory[]>([]);
@@ -57,6 +60,18 @@ export function FeedStyring({ role, model, run }: {
     return Object.values(model?.byId ?? {}).filter((p) => !q || p.name.toLocaleLowerCase('da').includes(q)).slice(0, 25);
   }, [model, query]);
   const act = async (change: Change, title: string) => { await run(change, title); setRefresh((x) => x + 1); };
+  // Historien forsvinder for læserne, så der spørges først. Historien og personen er dem, der står på skærmen nu; udfoer rammer præcis den.
+  const spoergAfpublicer = (story: PublicStory) => {
+    const change: Change = { art: 'setStoryStatus', subjektType: 'person', subjektId: String(story.subjektId), storyId: story.id, storyStatus: 'klar' };
+    spoerg({
+      titel: 'Skjul historien for læserne?',
+      tekst: <>{bekraeftLinje('Historie', story.titel || 'Historie uden titel')}
+        {bekraeftLinje('Person', model?.byId[String(story.subjektId)]?.name ?? `Person #${story.subjektId}`)}
+        <div style={{ marginTop: 6 }}>Historien er publiceret og skjules for læserne.</div></>,
+      knap: 'Skjul historien', fortrydelse: 'Kan fortrydes i personens historik.', farlig: true,
+      udfoer: () => act(change, 'Afpublicér historie'),
+    });
+  };
   const box = { background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 11, padding: 14 } as const;
   const pill = (active: boolean) => ({ border: 0, borderRadius: 6, padding: '5px 8px', cursor: 'pointer',
     background: active ? T.bordeaux : T.surfaceSunken, color: active ? T.onBordeaux : T.inkMuted, fontFamily: T.mono, fontSize: 10 } as const);
@@ -94,7 +109,7 @@ export function FeedStyring({ role, model, run }: {
           <strong style={{ fontFamily: T.serif, fontSize: 17 }}>{story.titel || 'Historie uden titel'}</strong>
           <span style={{ color: T.inkMuted, fontSize: 12 }}>{model?.byId[String(story.subjektId)]?.name ?? `Person #${story.subjektId}`}</span>
           <span style={{ flex: 1 }} />
-          <button style={pill(false)} onClick={() => act({ art: 'setStoryStatus', subjektType: 'person', subjektId: String(story.subjektId), storyId: story.id, storyStatus: 'klar' }, 'Afpublicér historie')}>Afpublicér</button>
+          <button style={pill(false)} onClick={() => spoergAfpublicer(story)}>Afpublicér</button>
         </div>
         <div style={{ color: T.inkMuted, fontSize: 13.5, marginTop: 4 }}>{story.tekst.slice(0, 180)}{story.tekst.length > 180 ? '…' : ''}</div>
         <div style={{ fontFamily: T.mono, color: T.inkMuted, fontSize: 9.5, marginTop: 5 }}>{story.publiceretDato ?? 'publiceringsdato ukendt'}</div>

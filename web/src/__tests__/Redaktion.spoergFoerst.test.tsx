@@ -528,3 +528,28 @@ describe('spørg først — et medlems handling kan ikke give en uhåndteret fej
     harTekst(d, 'ulæselig fejl');
   });
 });
+
+describe('spørg først — billedvinduet (opgave 5)', () => {
+  test('»Slet billede« spørger i Arbejdsbords dialog, og Escape lukker kun dialogen', async () => {
+    mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto')]);
+    render(<Redaktion />);
+    await aabnBilledvindue();
+    await screen.findByText('Eksempelgård'); // anvendelserne er hentet, så knappen er aktiv
+    klik('Slet billede');
+    const d = await dialog();
+    expect(within(d).getByRole('heading', { name: 'Slet billedet?' })).toBeTruthy();
+    harTekst(d, 'Bruges på 2 tilknytninger og i 1 narrativ — slet alligevel?');
+    harTekst(d, 'Kan genoprettes med »Genopret«.');
+    intetSendt();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('Kilde og beskrivelse')).toBeTruthy(); // billedvinduet er stadig åbent
+    intetSendt();
+    klik('Slet billede');
+    fireEvent.click(within(await dialog()).getByRole('button', { name: 'Slet billedet' }));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'fjernMedia', subjektType: 'person', subjektId: '-1', mediaId: '42' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mocks.submitChange).toHaveBeenCalledTimes(1);
+  });
+});

@@ -12,6 +12,7 @@ import { T } from '../theme';
 import { datoGraenserFor, type Change } from '../data/redaktionWrite';
 import { nudgeOrdinal, type SourceRow } from '../data/redaktionRead';
 import type { FamilieArk, FamiliePaastand } from '../data/familieArk';
+import { bekraeftLinje, type BekraeftValg } from './BekraeftDialog';
 import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, type KildeValg } from './KildeFelt';
 
 type Run = (c: Change, titel: string, options?: { kastKildeFejl?: boolean }) => Promise<{ dryRun: boolean } | undefined>;
@@ -32,7 +33,7 @@ export function familieTitel(ark: FamilieArk, navn: (id: string) => string): str
   return ark.partnere.map((p) => navn(p.personId)).join(' ⚭ ');
 }
 
-export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link, kanRedigere, run, onTilfoejBarn, onAendret,
+export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link, kanRedigere, run, spoerg, onTilfoejBarn, onAendret,
   sources = [], kildelisteFejl = false, dryRun = false }: {
   ark: FamilieArk;
   tvillinger: FamilieArk[];
@@ -41,6 +42,8 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
   link: (entity: 'person' | 'family', id: string, tekst: string) => ReactNode;
   kanRedigere: boolean;
   run: Run;
+  // Sletning af en påstand og fjernelse af et barn spørger først (#552). Ejeren (Arbejdsbord) viser dialogen.
+  spoerg: (valg: BekraeftValg) => void;
   onTilfoejBarn: (familyId: string) => void;
   onAendret: () => void;
   sources?: SourceRow[]; kildelisteFejl?: boolean; dryRun?: boolean;
@@ -53,6 +56,30 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
     <DatoForm key={formularNoegle(f)} formular={f} familyId={ark.familyId} run={run} sources={sources} kildelisteFejl={kildelisteFejl}
       dryRun={dryRun} onFaerdig={(gemt) => { setFormular(null); if (gemt) onAendret(); }} />
   );
+  // Samme ordlyd som personens side (sletOplysning og sletFamilieLink). Værdierne er dem, der står på skærmen nu; udfoer rammer
+  // præcis denne påstand og dette barn i denne familie.
+  const spoergSletPaastand = (b: FamilieArk['begivenheder'][number], p: FamiliePaastand) => {
+    const assertionId = p.assertionId;
+    const familyId = ark.familyId;
+    spoerg({
+      titel: 'Slet oplysningen?',
+      tekst: <>{bekraeftLinje('Felt', BEGIVENHED_TEKST[b.faktatype])}{bekraeftLinje('Værdi', p.dateRaw || 'uden dato')}
+        {bekraeftLinje('Kilde', p.sourceIds.length ? p.sourceIds.map(kildeNavn).join(' · ') : 'Kilde ikke registreret')}</>,
+      knap: 'Slet oplysning', fortrydelse: 'Kan endnu ikke fortrydes herfra.', farlig: true,
+      udfoer: () => skriv({ art: 'sletOplysning', subjektType: 'family', subjektId: familyId, assertionId }, 'Slet påstand'),
+    });
+  };
+  const spoergFjernBarn = (b: FamilieArk['boern'][number]) => {
+    const change: Change = { art: 'sletFamilieLink', subjektType: 'person', subjektId: b.personId, familyId: ark.familyId, personId: b.personId, rolle: b.rolle };
+    spoerg({
+      titel: 'Fjern barnet fra familien?',
+      tekst: <>{bekraeftLinje('Barn', navn(b.personId))}
+        {bekraeftLinje('Forældre', ark.partnere.map((x) => navn(x.personId)).join(' og ') || '(ukendte forældre)')}
+        <div style={{ marginTop: 6 }}>Personen slettes ikke. Kun tilknytningen til familien fjernes.</div></>,
+      knap: 'Fjern barnet', fortrydelse: 'Kan fortrydes i historikken på barnets side.', farlig: true,
+      udfoer: () => skriv(change, 'Fjern barn'),
+    });
+  };
   const sektion = (titel: string, mt = 24) => (
     <div style={{ marginTop: mt, fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk, marginBottom: 10 }}>{titel}</div>
   );
@@ -107,7 +134,7 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
                     {kanRedigere && !p.uforanderlig && b.paastande.length > 1 && (
                       <button type="button" aria-label={`Slet ${b.faktatype} ${p.dateRaw ?? ''}`.trim()} title="Slet din egen påstand"
                         style={{ ...lilleKnap(), color: T.danger }}
-                        onClick={() => void skriv({ art: 'sletOplysning', subjektType: 'family', subjektId: ark.familyId, assertionId: p.assertionId }, 'Slet påstand')}>Slet</button>
+                        onClick={() => spoergSletPaastand(b, p)}>Slet</button>
                     )}
                   </div>
                   {aaben(ret) && datoForm(ret)}
@@ -159,7 +186,7 @@ export function FamilieArkVisning({ ark, tvillinger, personInfo, kildeNavn, link
                     {KONFIDENSER.map((k) => <option key={k} value={k}>{k}</option>)}
                   </select>
                   <button type="button" aria-label={`Fjern ${navn(b.personId)} fra familien`} style={lilleKnap()}
-                    onClick={() => void skriv({ art: 'sletFamilieLink', ...base }, 'Fjern barn')}>✕</button>
+                    onClick={() => spoergFjernBarn(b)}>✕</button>
                 </span>
               ) : (b.konfidens ? <span style={{ fontSize: 12, color: T.inkMuted }}>{b.konfidens}</span> : null)}
             </div>

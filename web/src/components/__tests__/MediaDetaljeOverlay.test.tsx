@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MediaDetaljeOverlay, type MediaFletResultat } from '../MediaDetaljeOverlay';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MediaDetaljeOverlay as MediaDetaljeOverlayRaa, type MediaFletResultat } from '../MediaDetaljeOverlay';
 import type { MediaFakta } from '../../data/media';
+import { medBekraeft } from './spoergHarness';
+
+// Overlayet spørger gennem `spoerg`; i appen ejes dialogen af Arbejdsbord, her af en lille ramme med samme dialog.
+const MediaDetaljeOverlay = medBekraeft(MediaDetaljeOverlayRaa);
 
 const baseMedia = {
   id: '9223372036854775807', slags: 'foto', titel: 'Kopi', storagePath: 'large.jpg',
@@ -250,5 +255,112 @@ describe('MediaDetaljeOverlay — våbenmærke', () => {
       anvendelse: { afbildet: [{ ...afbildet, type, maerke: false }], mentions: [] },
     })} onSaetVaabenmaerke={vi.fn()} />);
     expect(screen.queryByRole('button', { name: 'Sæt som mærke' })).toBeNull();
+  });
+});
+
+// Opgave 5 (#552): billedvinduet spørger én gang ved sletning, og når en fil er valgt til erstatning.
+describe('MediaDetaljeOverlay — spørg først', () => {
+  const klarMedia = { ...baseMedia, uploadStatus: 'klar', titel: 'Testfoto' };
+  const aaben = () => screen.findByRole('dialog');
+
+  it('slet billede (ikke i brug): dialogen spørger, Annullér sender intet, bekræft sender ét kald', async () => {
+    const onSlet = vi.fn().mockResolvedValue(undefined);
+    render(<MediaDetaljeOverlay {...props({ media: klarMedia, onSlet })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Slet billede' }));
+    let d = await aaben();
+    expect(within(d).getByRole('heading', { name: 'Slet billedet?' })).toBeTruthy();
+    expect(d.textContent).toContain('Testfoto');
+    expect(d.textContent).toContain('Kan genoprettes med »Genopret«.');
+    expect(onSlet).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(within(d).getByRole('button', { name: 'Annullér' }));
+    fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onSlet).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Slet billede' }));
+    d = await aaben();
+    fireEvent.click(within(d).getByRole('button', { name: 'Slet billedet' }));
+    await waitFor(() => expect(onSlet).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('slet billede (i brug): ét klik åbner dialogen med advarslen; det gamle dobbeltklik-mønster er væk', async () => {
+    const onSlet = vi.fn().mockResolvedValue(undefined);
+    render(<MediaDetaljeOverlay {...props({
+      media: klarMedia, onSlet,
+      anvendelse: { afbildet: [{ type: 'person', id: '9', navn: 'Anna Eksempel', relationId: '4', primaer: false }],
+        mentions: [{ kildeType: 'narrative', kildeId: '-60', subjektNavn: 'Bent Eksempel' }] },
+    })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Slet billede' }));
+    const d = await aaben();
+    expect(d.textContent).toContain('Bruges på 1 tilknytning og i 1 narrativ — slet alligevel? Mentions bliver stående som inaktive tokens.');
+    expect(onSlet).not.toHaveBeenCalled();
+    // Knappen i vinduet skifter ikke længere tekst til advarslen, og et andet klik på den sletter ikke.
+    const knap = screen.getByRole('button', { name: 'Slet billede' });
+    expect(knap.textContent).toBe('Slet billede');
+    expect(knap.getAttribute('title')).toBeNull();
+    fireEvent.click(knap);
+    expect(onSlet).not.toHaveBeenCalled();
+  });
+
+  it('Escape i dialogen lukker kun dialogen, ikke billedvinduet', async () => {
+    const onClose = vi.fn(); const onSlet = vi.fn();
+    render(<MediaDetaljeOverlay {...props({ media: klarMedia, onClose, onSlet })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Slet billede' }));
+    await aaben();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onSlet).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Slet billede' })).toBeTruthy();
+  });
+
+  it('et klik i dialogen lukker ikke billedvinduet', async () => {
+    const onClose = vi.fn();
+    render(<MediaDetaljeOverlay {...props({ media: klarMedia, onClose })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Slet billede' }));
+    const d = await aaben();
+    fireEvent.click(d); // klik inde i dialogen
+    fireEvent.click(d.parentElement!); // klik på dialogens baggrund = Annullér
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  describe('erstat fil', () => {
+    const fil = () => new File(['x'], 'nyt-billede.jpg', { type: 'image/jpeg' });
+    const filfelt = () => document.querySelector('input[type="file"]') as HTMLInputElement;
+
+    it('spørger, når filen er valgt, og sender først ved bekræftelse', async () => {
+      const onErstatFil = vi.fn().mockResolvedValue(undefined);
+      render(<MediaDetaljeOverlay {...props({ media: klarMedia, onErstatFil })} />);
+      const f = fil();
+      await userEvent.upload(filfelt(), f);
+      const d = await aaben();
+      expect(within(d).getByRole('heading', { name: 'Erstat billedet alle steder?' })).toBeTruthy();
+      expect(d.textContent).toContain('nyt-billede.jpg');
+      expect(d.textContent).toContain('Kan ikke fortrydes med en knap. Det gamle billede kan lægges ind igen som ny fil.');
+      expect(onErstatFil).not.toHaveBeenCalled();
+      fireEvent.click(within(d).getByRole('button', { name: 'Erstat billedet' }));
+      await waitFor(() => expect(onErstatFil).toHaveBeenCalledTimes(1));
+      expect(onErstatFil.mock.calls[0][0]).toBe(f);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    it('annulleret filvalg rydder filfeltet, så samme fil kan vælges igen', async () => {
+      const onErstatFil = vi.fn().mockResolvedValue(undefined);
+      render(<MediaDetaljeOverlay {...props({ media: klarMedia, onErstatFil })} />);
+      const f = fil();
+      await userEvent.upload(filfelt(), f);
+      fireEvent.click(within(await aaben()).getByRole('button', { name: 'Annullér' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(onErstatFil).not.toHaveBeenCalled();
+      expect(filfelt().files).toHaveLength(0);
+      expect(filfelt().value).toBe('');
+      // Samme fil igen: browseren melder en ændring, og dialogen spørger påny.
+      await userEvent.upload(filfelt(), f);
+      const d = await aaben();
+      fireEvent.click(within(d).getByRole('button', { name: 'Erstat billedet' }));
+      await waitFor(() => expect(onErstatFil).toHaveBeenCalledTimes(1));
+      expect(onErstatFil.mock.calls[0][0]).toBe(f);
+    });
   });
 });

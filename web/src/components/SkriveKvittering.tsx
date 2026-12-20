@@ -22,9 +22,10 @@ export function byggKvittering(slags: Kvittering['slags'], t: AendringTekst, tek
 }
 
 /** Kvittering for et svar fra submitChange: dansk tekst ud fra ændringen, RPC-navn og JSON kun under »Teknisk«. */
-export function kvitteringFraSvar(change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall }): Kvittering {
+export function kvitteringFraSvar(change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown }): Kvittering {
   const slags: Kvittering['slags'] = res.dryRun ? 'oevelse' : res.direkte ? 'gemt' : 'forslag';
-  return byggKvittering(slags, aendringTekst(change), tekniskKald(res.call), res.dryRun && !res.direkte);
+  // RPC'ens svar bruges kun til en gemt skrivning (publicering melder det faktiske antal); et forslag og en øvelse har intet.
+  return byggKvittering(slags, aendringTekst(change, slags === 'gemt' ? res.result : undefined), tekniskKald(res.call), res.dryRun && !res.direkte);
 }
 
 const PRIKKER: Record<Kvittering['slags'], string> = { gemt: '#1f8a5b', oevelse: '#e7c98f', forslag: '#c28a2c' };

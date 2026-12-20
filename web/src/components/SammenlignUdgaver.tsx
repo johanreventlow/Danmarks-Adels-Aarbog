@@ -2,7 +2,7 @@
 // Kildevalg → matcher-kørsel (memoiseret, @daa/core) → arbejdsliste → Bekræft/Afvis via
 // submitChange (samme dry-run/LIVE-flow som resten af redaktionen). Retning (§5.4):
 // eksisterende base = kanonisk (objekt/sink), ny udgaves person = alias (subjekt).
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode } from 'react';
 import {
   buildMatchFrame, collapseSameAs, previewSammeSom, parseYear, defaultCfg,
   udledKilderForAegtefaeller, markerFoedtEfterAndreUdgaver,
@@ -15,6 +15,7 @@ import {
 } from '../data/redaktionRead';
 import { oversaetFejl, submitChange, type Change, type RpcCall } from '../data/redaktionWrite';
 import { SkriveKvittering, kvitteringFraSvar, type Kvittering } from './SkriveKvittering';
+import { bekraeftLinje, useBekraeft, type BekraeftValg } from './BekraeftDialog';
 import {
   beregnKandidatPar, buildArbejdsliste, byggLinketTil, byggMatchetMed, matcherSoegning, pairKey, sammeSomRetning, scorePersonPar,
   type ArbejdslistePerson, type Kandidat,
@@ -68,12 +69,17 @@ function foldAdvice(grund: string): string | null {
   return null;
 }
 
+const KAN_IKKE_FORTRYDES = 'Kan endnu ikke fortrydes herfra.';
+const antalPersoner = (n: number) => `${n} ${n === 1 ? 'person' : 'personer'}`;
+// Det, redaktøren skal vide, før noget publiceres (samme ordlyd ved »valgte« og »hele udgaven«).
+const PUBLICERING_FORBEHOLD: ReactNode = 'Familiemedlemmer, der ikke er publiceret, følger med. Personer, der er skjult af privatlivsregler, forbliver skjult.';
+
 export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
   role?: string; dryRun?: boolean;
   /** En ny skrivning begynder (rydder en gammel kvittering). */
   onBegynd?: () => void;
   /** Svaret på en skrivning (øvelse eller LIVE) vises som kvittering af ejeren; uden den viser komponenten selv én. */
-  onSvar?: (change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall }) => void;
+  onSvar?: (change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown }) => void;
 }) {
   const [sources, setSources] = useState<SourceRow[]>(() => senesteDatasaet?.sources ?? []);
   const [personer, setPersoner] = useState<RedMatchPerson[]>(() => senesteDatasaet?.personer ?? []);
@@ -105,6 +111,15 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
   // K2 selektiv publicering (§7.20): aId'er markeret til "Publicér valgte" — kun bekræftede
   // matches, kun staged personer (allerede publicerede har ingen afkrydsning at sætte).
   const [valgteTilPublicering, setValgteTilPublicering] = useState<Set<string>>(new Set());
+  // Bekræftelser før publicering, bulk-afvisning og fortrydelse (#552). Nøglen følger den valgte udgave: et skift af udgave
+  // lukker en åben bekræftelse, så den aldrig kan udføres mod en anden udgave end den, der blev spurgt om.
+  const { spoerg: spoergRedaktion, dialog: bekraeftDialog } = useBekraeft(`udgave:${nyKildeId}`);
+  // Kun redaktionen publicerer og fortryder direkte, så kun dens handlinger lover noget om det. Et medlem sender forslag:
+  // hos dem udføres handlingen straks som før, uden dialog.
+  const spoerg = (valg: BekraeftValg) => {
+    if (role !== 'redaktion') { void valg.udfoer(); return; }
+    spoergRedaktion(valg);
+  };
 
   useEffect(() => {
     let alive = true;
@@ -396,6 +411,19 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
     },
   );
 
+  // Fjern et bekræftet link: begge navne er dem, der står på skærmen nu; udfoer rammer præcis dette link.
+  const spoergFortrydSammeSom = (relationId: string, aId: string) => {
+    const par = linkede.find((l) => l.relationId === relationId) ?? matchAudit.find((p) => p.relationId === relationId);
+    spoerg({
+      titel: 'Er det ikke samme person?',
+      tekst: <>{bekraeftLinje('Person', visning(byId.get(aId)))}
+        {par ? bekraeftLinje('Markeret som samme som', visning(byId.get(par.aId === aId ? par.bId : par.aId))) : null}
+        <div style={{ marginTop: 6 }}>Linket fjernes. De to personer slettes ikke.</div></>,
+      knap: 'Fjern linket', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+      udfoer: () => fortrydSammeSom(relationId, aId),
+    });
+  };
+
   const fortrydIkkeSammeSom = (relationId: string, aId: string) => run(
     { art: 'fjernIkkeSammeSom', subjektType: 'person', subjektId: aId, relationId },
     `fi:${relationId}`,
@@ -405,11 +433,19 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
     },
   );
 
-  const markerNy = async (kand: Kandidat[]) => {
+  // Afvis alle kandidater til en person. Én kandidat afvises straks som før; flere spørger først (antal og person er dem,
+  // der står på skærmen nu).
+  const markerNy = (kand: Kandidat[], personNavn: string) => {
     const targets = kand.filter((k) => !k.afvist && !k.linket);
     if (!targets.length) return;
-    if (targets.length > 1 && !window.confirm(`Afvis alle ${targets.length} kandidater?`)) return;
-    for (const k of targets) await afvis(String(k.aId), String(k.bId));
+    const afvisAlle = async () => { for (const k of targets) await afvis(String(k.aId), String(k.bId)); };
+    if (targets.length === 1) { void afvisAlle(); return; }
+    spoerg({
+      titel: `Afvis alle ${targets.length} kandidater?`,
+      tekst: <>{bekraeftLinje('Person', personNavn)}<div style={{ marginTop: 6 }}>Ingen af de {targets.length} kandidater er samme person, så personen markeres som ny.</div></>,
+      knap: 'Afvis kandidaterne', fortrydelse: 'Kan fortrydes under Historik.', farlig: true,
+      udfoer: afvisAlle,
+    });
   };
 
   const toggleValgtTilPublicering = (aId: string) => setValgteTilPublicering((prev) => {
@@ -417,32 +453,43 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
     if (next.has(aId)) next.delete(aId); else next.add(aId);
     return next;
   });
-  // Publicér KUN de valgte person-id'er (§7.20) — ikke hele kilden. Valget ryddes kun, når publiceringen er lykkedes
-  // (LIVE); i øvetilstand og ved en fejl bliver det stående (#552).
-  const publicerValgte = async () => {
+  // Publicér KUN de valgte person-id'er (§7.20) — ikke hele kilden. Antallet og id'erne fastlåses, når der spørges; udfoer sender
+  // præcis dem. Valget ryddes kun for de sendte id'er og kun, når publiceringen er lykkedes (LIVE); i øvetilstand og ved en
+  // fejl bliver det stående (#552).
+  const publicerValgte = () => {
     const ids = [...valgteTilPublicering];
     if (!ids.length) return;
-    const lykkedes = await run({ art: 'publicerPersoner', subjektType: 'person', subjektId: ids[0],
-      payload: { personIds: ids } }, 'publicer', () => setRefresh((r) => r + 1));
-    if (lykkedes) setValgteTilPublicering(new Set());
+    spoerg({
+      titel: `Publicér ${antalPersoner(ids.length)}?`,
+      tekst: <div>{PUBLICERING_FORBEHOLD}</div>,
+      knap: `Publicér ${antalPersoner(ids.length)}`, fortrydelse: KAN_IKKE_FORTRYDES,
+      udfoer: async () => {
+        const lykkedes = await run({ art: 'publicerPersoner', subjektType: 'person', subjektId: ids[0],
+          payload: { personIds: ids } }, 'publicer', () => setRefresh((r) => r + 1));
+        if (lykkedes) setValgteTilPublicering((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+      },
+    });
   };
 
   const publicerHeleUdgaven = () => {
-    if (nyKildeId == null) return;
-    const antalStaged = personer.filter((p) => p.sourceIds.includes(nyKildeId) && p.staged).length;
+    const kildeId = nyKildeId;
+    if (kildeId == null) return;
+    const antalStaged = personer.filter((p) => p.sourceIds.includes(kildeId) && p.staged).length;
     if (!antalStaged) return;
-    const kilde = sources.find((s) => s.id === nyKildeId);
-    const kildeNavn = kilde?.udgave ?? kilde?.titel ?? `Kilde ${nyKildeId}`;
-    if (!window.confirm(
-      `Publicér HELE udgaven "${kildeNavn}" (${antalStaged} skjulte personer bliver offentlige)?\n\n`
-      + 'Dette gør ALLE endnu skjulte personer fra denne udgave synlige på én gang — også dem der ikke er '
-      + 'individuelt bekræftet eller afvist endnu. Brug kun når match-gennemgangen for hele udgaven er afsluttet.',
-    )) return;
-    run(
-      { art: 'publicerUdgave', subjektType: 'source', subjektId: String(nyKildeId) },
-      'publicer-udgave',
-      () => setRefresh((r) => r + 1),
-    );
+    const kilde = sources.find((s) => s.id === kildeId);
+    const kildeNavn = kilde?.udgave ?? kilde?.titel ?? `Kilde ${kildeId}`;
+    spoerg({
+      titel: `Publicér ${antalPersoner(antalStaged)}?`,
+      tekst: <>{bekraeftLinje('Udgave', kildeNavn)}
+        <div style={{ marginTop: 6 }}>{PUBLICERING_FORBEHOLD}</div>
+        <div style={{ marginTop: 6 }}>Alle endnu skjulte personer fra udgaven publiceres på én gang, også dem der ikke er bekræftet eller afvist endnu. Brug kun, når gennemgangen af hele udgaven er færdig.</div></>,
+      knap: `Publicér ${antalPersoner(antalStaged)}`, fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+      udfoer: () => run(
+        { art: 'publicerUdgave', subjektType: 'source', subjektId: String(kildeId) },
+        'publicer-udgave',
+        () => setRefresh((r) => r + 1),
+      ),
+    });
   };
 
   // Fold-hint pr. par: for et allerede bekræftet link, slå op om DET par er en af de karantænerede
@@ -518,11 +565,13 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
         </button>
         <button type="button" style={{ marginTop: '.35rem', marginLeft: '.35rem', fontSize: '.85em' }}
           disabled={linket || busy === `s:${aId}:${bId}`}
-          onClick={() => {
-            if (window.confirm('Bekræft ' + visning(a) + ' = ' + visning(b) + ' som samme person uden at se sammenligningen?')) {
-              bekraeft(aId, bId);
-            }
-          }}>
+          onClick={() => spoerg({
+            titel: 'Bekræft uden at se sammenligningen?',
+            tekst: <>{bekraeftLinje('Person', visning(a))}{bekraeftLinje('Samme person som', visning(b))}
+              <div style={{ marginTop: 6 }}>De to personer bekræftes som samme person, uden at du har set sammenligningen.</div></>,
+            knap: 'Bekræft som samme person', fortrydelse: 'Kan fortrydes under Historik.',
+            udfoer: () => bekraeft(aId, bId),
+          })}>
           {busy === `s:${aId}:${bId}` ? 'Gemmer…' : '✓ Bekræft'}
         </button>
         {erAabent && hint && (
@@ -652,6 +701,7 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
       )}
 
       {!onSvar && <SkriveKvittering kvittering={egenKvittering} onLuk={() => setEgenKvittering(null)} />}
+      {bekraeftDialog}
 
       {f && (
         <p style={{ fontSize: '.9em', color: T.inkMuted }}>
@@ -710,7 +760,7 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
           <div key={person.aId} style={{ border: `1px solid ${T.line}`, borderRadius: 6, padding: '.6rem .8rem', margin: '.5rem 0' }}>
             <strong>{visning(a)}</strong>
             <button style={{ marginLeft: '.8rem', fontSize: '.85em' }} disabled={!!busy}
-              onClick={() => markerNy(person.kandidater)}>Markér som ny person</button>
+              onClick={() => markerNy(person.kandidater, visning(a))}>Markér som ny person</button>
             {aDetaljer.length > 0 && (
               <div style={{ fontSize: '.82em', color: T.inkMuted, marginTop: '.15rem' }}>
                 {aDetaljer.join(' · ')}
@@ -871,7 +921,7 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
           detaljeCache={detaljeCache}
           busy={!!busy}
           hentKandidatDetalje={hentKandidatDetalje}
-          onFortryd={fortrydSammeSom}
+          onFortryd={spoergFortrydSammeSom}
           onFortrydAfvisning={fortrydIkkeSammeSom}
         />
       )}

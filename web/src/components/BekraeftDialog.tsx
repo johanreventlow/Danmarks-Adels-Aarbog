@@ -18,6 +18,9 @@ export type BekraeftValg = {
   udfoer: () => Promise<unknown>;
 };
 
+// En linje i en bekræftelse: »Etiket: værdi«. Værdien er den, der blev vist, da der blev spurgt.
+export const bekraeftLinje = (etiket: string, vaerdi: ReactNode) => <div style={{ marginTop: 3 }}>{etiket}: <b>{vaerdi}</b></div>;
+
 // Fejl fra Supabase er ofte almindelige objekter ({ message, code }), ikke Error-instanser.
 function fejltekst(e: unknown): string {
   let raa = '';

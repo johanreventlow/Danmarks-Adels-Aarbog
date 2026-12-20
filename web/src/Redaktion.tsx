@@ -63,7 +63,7 @@ import { initials } from './data/format';
 import { NarrativRenderer } from './components/NarrativRenderer';
 import { Lightbox } from './components/Lightbox';
 import { MediaDetaljeOverlay, MEDIA_FAKTA_ETIKET } from './components/MediaDetaljeOverlay';
-import { useBekraeft, type BekraeftValg } from './components/BekraeftDialog';
+import { bekraeftLinje, useBekraeft, type BekraeftValg } from './components/BekraeftDialog';
 import { KildepersonaKo } from './components/KildepersonaKo';
 import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, type KildeValg } from './components/KildeFelt';
 import { FELT_DEFS, EKSTRA_FELT_DEFS } from './data/redaktionFelter';
@@ -87,8 +87,6 @@ const BOGENS_UDSAGN = { chip: 'Fra bogen', tekst: 'Bogens udsagn slettes ikke. E
 const KILDE_UKENDT = { chip: 'Kilden kunne ikke kontrolleres', tekst: 'Rækken kan ikke fjernes, før kilden er kontrolleret.' };
 // Fortrydelsesløfter i bekræftelserne (#552): kun det, der faktisk kan fortrydes, må siges at kunne det.
 const KAN_IKKE_FORTRYDES = 'Kan endnu ikke fortrydes herfra.';
-// En linje i en bekræftelse: »Etiket: værdi«. Værdien er den, der blev vist, da der blev spurgt.
-const bekraeftLinje = (etiket: string, vaerdi: ReactNode) => <div style={{ marginTop: 3 }}>{etiket}: <b>{vaerdi}</b></div>;
 const beskyttelse = (r: PersonRelation) => (r.fraBogen ? (r.kildeUkendt ? KILDE_UKENDT : BOGENS_UDSAGN) : undefined);
 // Change-arter der kan ændre et materiale-galleri (Slice 0h) — bruges til at afgøre om
 // person-editorens/objekt-editorens medieliste skal genhentes efter et gemt kald.
@@ -446,7 +444,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     setKvittering(byggKvittering(slags, { udfoert, villeGoere }, teknisk));
   }, []);
   // Svar fra submitChange: dansk tekst ud fra ændringen; RPC-navn og JSON ligger under »Teknisk«.
-  const visSvar = useCallback((change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall }) => {
+  const visSvar = useCallback((change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown }) => {
     setFejlVindue(null);
     setKvittering(kvitteringFraSvar(change, res));
   }, []);
@@ -1323,7 +1321,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         {entity === 'feed' || entity === 'sammenlign' || entity === 'foraeldre-konflikter' || entity === 'kildepersonaer' || entity === 'slettede-personer' || entity === 'steder' ? (
           <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
             {entity === 'feed'
-              ? <FeedStyring role={role} model={model} run={run} />
+              ? <FeedStyring role={role} model={model} run={run} spoerg={spoerg} />
               : entity === 'sammenlign'
               ? <SammenlignUdgaver role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onSvar={visSvar} />
               : entity === 'foraeldre-konflikter'
@@ -1900,7 +1898,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         {renderFamilieRelationer(p.id)}
 
         <PersonNarrativeRecordEditor key={`${p.id}:${personNarrativeRefresh}`} personId={Number(p.id)} onChange={submitNarrativeRecordChange}
-          fokus={narrativFokus} onFokus={vedNarrativFokus} />
+          fokus={narrativFokus} onFokus={vedNarrativFokus} spoerg={spoerg} />
 
         {renderMateriale({ subjektType: 'person', subjektId: p.id, uploadTarget: { afbildetPersonId: p.id } })}
 
@@ -2308,6 +2306,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     };
     return <>
       <MediaDetaljeOverlay
+        spoerg={spoerg}
         media={m}
         anvendelse={mediaAnvendelse}
         anvendelseFejl={mediaAnvendelseFejl}
@@ -3264,6 +3263,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           link={(ent, id, tekst) => <Link href={redaktionPath(ent, id)} onNavigate={() => openRecord(ent, id)} style={{ color: T.bordeaux }}>{tekst}</Link>}
           kanRedigere
           run={run}
+          spoerg={spoerg}
           onTilfoejBarn={(familyId) => setPicker({ kind: 'barn', familyId })}
           onAendret={() => setFamilieRevision((v) => v + 1)}
           sources={sources}
