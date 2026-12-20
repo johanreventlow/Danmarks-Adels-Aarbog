@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-20 — Redaktionen på web: kvittering, spørgsmål før sletning og advarsel før ugemt tekst går tabt (#552)
+
+Redaktøren på web kan nu se, hvad »Gem« gjorde, bliver spurgt, før noget slettes, og mister ikke skrevet tekst ved et
+uheld. Første del af etape 1 (`docs/superpowers/specs/2026-12-20-redaktion-etape1-tillid-design.md`); kun web, ingen
+databaseændring. Mobil: følger i issue, spærringen kommer til mobilen med databasen i PR 2.
+
+- **Kvittering i almindeligt dansk** efter hver skrivning (»Død rettet«). I øvetilstand står der, hvad der ville ske, og
+  at intet er gemt, og formularen med det skrevne bliver stående. RPC-navn og JSON ligger kun foldet sammen under
+  »Teknisk«. Båndet øverst hedder »Øvetilstand: intet bliver gemt« med knappen »Slå fra«.
+- **Spørgsmål før sletning:** slet oplysning, fjern embede, gods, billede, barn eller part, permanent sletning, filskift,
+  kassering og publicering og skift af synlighed viser først, hvad det rammer. Fokus står på »Annullér«, og Escape
+  annullerer. Hvor handlingen ikke kan gøres om (slet oplysning, slet relation, fjern samme person), står der »Kan endnu
+  ikke fortrydes herfra«, ikke et løfte om historikken. »Fjern punkt« på kortet spørger også og tager forbehold for et
+  godssted: godset kan stadig blive vist ved sognets eller herredets punkt.
+- **Bogens embeder og ejerforhold** har ingen fjern-knap i redaktionen. Rækken siger »Fra bogen« og »Bogens udsagn
+  slettes ikke. Er det læst forkert, rettes det.« Kan kilden ikke kontrolleres, står det.
+- **Advarsel før ugemt tekst går tabt:** et klik på en anden person, tilbage- eller frem-knappen og lukning af fanen
+  spørger, om redaktøren vil blive eller forlade. »Bliv« lader adresse, person og tekst stå. Det gælder personsidens
+  formularer, biografier, historier, billedfelter, familie, gods, våbenejere, kortredaktøren (punkt, navn, flytning),
+  OCR-panelet og begrundelser i feed-styringen.
+- **Browserprøver (17, tre kørsler i træk):** `web/e2e/redaktion-tillid.spec.ts` og `web/e2e/router-historik.spec.ts`
+  trykker rigtigt på tilbage og frem, også hurtigt to gange og efter genindlæsning. De kører mod en mock, der registrerer
+  og afviser enhver skrivning, så »intet skrevet« er et bevis. Alle data er opdigtede.
+- **Kendte rester:** spærringerne er kun håndhævet i webappen, ikke i databasen (PR 2); mobil og scripts kan stadig
+  slette bogens udsagn. To redaktører, der retter samme sted eller gods samtidig, kan stadig overskrive hinanden;
+  det kræver en versionsvagt i databasen. Browserprøverne kører ikke mod en rigtig base, og ændringerne er endnu ikke
+  prøvet i preview sammen med projektejeren.
+
 ## 2026-12-20 — Vielsessted på personsiden, flere oplysninger i mobilredaktionen og »Ret læsefejl«
 
 Tre mindre opgaver og et værktøj. Ingen databaseændring.
