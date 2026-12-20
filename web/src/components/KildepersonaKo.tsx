@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchRedaktionPersoner, type RedPerson } from '../data/redaktionRead';
+import { describeCall } from '../data/redaktionWrite';
 import {
-  decideSourcePersona, fetchSourcePersonaDetail, fetchSourcePersonaHistory, fetchSourcePersonaQueue,
+  buildSourcePersonaDecisionCall, decideSourcePersona, fetchSourcePersonaDetail, fetchSourcePersonaHistory, fetchSourcePersonaQueue,
   type SourcePersonaAction, type SourcePersonaDetail, type SourcePersonaHistoryRow, type SourcePersonaQueueRow,
 } from '../data/sourcePersona';
 import { T } from '../theme';
@@ -15,10 +16,25 @@ function sourceIdFromInput(value: string): number | null {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
+// Dansk tekst for en afgørelse: (udført, hvad der ville ske).
+const AFGOERELSE_TEKST: Record<SourcePersonaAction, [string, string]> = {
+  same: ['Kildepersonen er koblet til en person', 'koble kildepersonen til en person'],
+  different: ['Kildepersonen er markeret som en anden person', 'markere kildepersonen som en anden person'],
+  unresolved: ['Kildepersonen er markeret som uafklaret', 'markere kildepersonen som uafklaret'],
+  new_person_needed: ['Kildepersonen er markeret som »ny person nødvendig«', 'markere, at kildepersonen kræver en ny person'],
+};
+
 // Denne flade behandler kildepersoner; den viser eller muterer aldrig den
 // offentlige personprojektion. Et menneske vælger kun "samme" efter at have
 // åbnet og set mindst én ordret kildemention.
-export function KildepersonaKo({ role }: { role?: string }) {
+// dryRun (øvetilstand, #552): en afgørelse sendes aldrig; kvitteringen siger, hvad der ville ske, og begrundelse og valg
+// bliver stående. onKvittering viser kvitteringen (slags, udført tekst, »ville«-tekst, teknisk).
+export function KildepersonaKo({ role, dryRun, onKvittering, onBegynd }: {
+  role?: string;
+  dryRun: boolean;
+  onBegynd?: () => void; // en ny skrivning rydder den forrige kvittering
+  onKvittering?: (slags: 'gemt' | 'oevelse', udfoert: string, villeGoere: string, teknisk: string) => void;
+}) {
   const [rows, setRows] = useState<SourcePersonaQueueRow[]>([]);
   const [status, setStatus] = useState('proposed');
   const [mentionRole, setMentionRole] = useState('');
@@ -98,10 +114,19 @@ export function KildepersonaKo({ role }: { role?: string }) {
       setError('Skriv en begrundelse med det synlige kildegrundlag.');
       return;
     }
+    const tekst = `${note.trim()}${noteSuffix}`;
+    onBegynd?.();
+    const [udfoert, villeGoere] = AFGOERELSE_TEKST[action];
+    if (dryRun) {
+      const call = buildSourcePersonaDecisionCall(row.sourcePersonaId, row.version, action, target, tekst, candidate);
+      onKvittering?.('oevelse', udfoert, villeGoere, call ? describeCall(call) : '');
+      return;
+    }
     setBusy(row.sourcePersonaId);
     setError('');
     try {
-      await decideSourcePersona(row.sourcePersonaId, row.version, action, target, `${note.trim()}${noteSuffix}`, candidate);
+      await decideSourcePersona(row.sourcePersonaId, row.version, action, target, tekst, candidate);
+      onKvittering?.('gemt', udfoert, villeGoere, '');
       await load();
       setDetail(null);
       setCandidates([]);

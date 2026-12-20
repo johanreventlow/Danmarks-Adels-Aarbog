@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { within, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -147,7 +147,7 @@ describe('SammenlignUdgaver: Find modpart (A1)', () => {
     mocks.fetchSammeSomPar.mockResolvedValue([]);
     mocks.fetchMatchAudit.mockResolvedValue([]);
     mocks.fetchFamilyGraph.mockResolvedValue({ unions: [], parentChild: [] });
-    mocks.submitChange.mockResolvedValue({ dryRun: true, call: { fn: 'red_samme_som', args: {} } });
+    mocks.submitChange.mockResolvedValue({ dryRun: true, call: { fn: 'red_samme_som', args: {} }, direkte: true });
   });
 
   test('finder en person matcheren ikke foreslog og kan bekræfte den', async () => {
@@ -170,7 +170,12 @@ describe('SammenlignUdgaver: Find modpart (A1)', () => {
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({
       art: 'sammeSom', payload: { aliasId: '1', objektId: '2' },
     });
-    expect(await screen.findByText('Øvetilstand — intet er gemt.')).toBeTruthy();
+    // Kvittering på almindeligt dansk; RPC-navn og JSON ligger foldet sammen under »Teknisk« (#552).
+    const kvittering = await screen.findByRole('status');
+    expect(within(kvittering).getByText('Øvetilstand: ville koble to personer som samme person. Intet er gemt.')).toBeTruthy();
+    const teknisk = within(kvittering).getByText('Teknisk').closest('details') as HTMLDetailsElement;
+    expect(teknisk.open).toBe(false);
+    expect(teknisk.textContent).toContain('red_samme_som');
     confirm.mockRestore();
   });
 
@@ -213,7 +218,39 @@ describe('SammenlignUdgaver: bekræftelse uden for matcherens forslag (LIVE)', (
 
     fireEvent.click(await screen.findByRole('button', { name: 'Bekræftede (1)' }));
     expect(screen.getByText(/Ditlev Reventlow .* = Christian Reventlow/)).toBeTruthy();
+    expect((await screen.findByRole('status')).textContent).toContain('Personerne er koblet som samme person');
     confirm.mockRestore();
+  });
+
+  // #552 I1: valget af personer til publicering ryddes kun, når publiceringen er lykkedes.
+  describe.each([
+    ['LIVE, lykkes', { dryRun: false }, false, 'Publicér valgte (0)'],
+    ['øvetilstand', { dryRun: true }, false, 'Publicér valgte (1)'],
+    ['LIVE, fejler', { dryRun: false }, true, 'Publicér valgte (1)'],
+  ] as const)('publicér valgte — %s', (_navn, svar, fejler, forventet) => {
+    test(`knappen viser bagefter »${forventet}«`, async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      render(<SammenlignUdgaver role="redaktor" dryRun={false} />);
+      fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
+      await screen.findByText(/1 uden kandidat over tærsklen/);
+      fireEvent.click(screen.getByRole('button', { name: 'Find modpart' }));
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Søg modpart' }), { target: { value: 'christian' } });
+      fireEvent.click(screen.getByRole('button', { name: '✓ Bekræft' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Bekræftede (1)' }));
+      fireEvent.click(screen.getByRole('checkbox'));
+      expect(screen.getByRole('button', { name: 'Publicér valgte (1)' })).toBeTruthy();
+      mocks.submitChange.mockClear();
+      // Efter en genindlæsning findes bekræftelsen i basen.
+      mocks.fetchSammeSomPar.mockResolvedValue([{ relationId: '123', aId: '1', bId: '2' }]);
+      if (fejler) mocks.submitChange.mockRejectedValueOnce(new Error('LEVENDE_UAENDRET'));
+      else mocks.submitChange.mockResolvedValueOnce({ ...svar, call: { fn: 'red_publicer', args: {} }, direkte: true, result: null });
+      fireEvent.click(screen.getByRole('button', { name: 'Publicér valgte (1)' }));
+      await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+      expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'publicerPersoner' });
+      await waitFor(() => expect(screen.queryByText('Gemmer…')).toBeNull());
+      expect(await screen.findByRole('button', { name: forventet })).toBeTruthy();
+      confirm.mockRestore();
+    });
   });
 });
 

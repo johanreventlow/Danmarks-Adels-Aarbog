@@ -240,7 +240,7 @@ export function OcrKildepanel({
 
       {proevekoersel && (
         <p role="note" style={{ margin: 0, fontSize: 13, color: T.danger, background: T.surfaceSunken, borderRadius: 6, padding: '8px 10px' }}>
-          Prøvekørsel er slået til. OCR-rettelser kan ikke prøvekøres — slå prøvekørsel fra for at rette dette felt.
+          Øvetilstand er slået til. OCR-rettelser kan ikke prøvekøres — slå øvetilstand fra for at rette dette felt.
         </p>
       )}
 

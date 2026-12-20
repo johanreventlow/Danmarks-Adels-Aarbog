@@ -4,7 +4,12 @@
 // - Id'er, RPC-navne og JSON står aldrig i teksten; de hører til under »Teknisk« i kvitteringen.
 // - Værdien tages kun med for oplysningsfelter på højst 80 tegn. Biografi- og historietekst gengives aldrig.
 import { feltEtiket } from './redaktionFelter';
-import type { Change } from './redaktionWrite';
+import type { Change, RpcCall } from './redaktionWrite';
+
+/** RPC-navn og argumenter som læsbar tekst; vises kun foldet sammen under »Teknisk«. */
+export function tekniskKald(call: RpcCall | undefined): string {
+  return call ? `rpc ${call.fn}\n${JSON.stringify(call.args, null, 2)}` : '';
+}
 
 export type AendringTekst = { udfoert: string; villeGoere: string };
 

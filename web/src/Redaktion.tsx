@@ -24,8 +24,7 @@ import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLA
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
 import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, type Change, type RpcCall } from './data/redaktionWrite';
-import { aendringTekst } from './data/aendringTekst';
-import { SkriveKvittering, byggKvittering, type Kvittering } from './components/SkriveKvittering';
+import { SkriveKvittering, byggKvittering, kvitteringFraSvar, type Kvittering } from './components/SkriveKvittering';
 import { Dialog } from './components/kortredaktoer/Dialog';
 import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data/ocrPaastand';
 import { HistorikPanel, type FortrydUdfald } from './components/HistorikPanel';
@@ -429,9 +428,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   }, []);
   // Svar fra submitChange: dansk tekst ud fra ændringen; RPC-navn og JSON ligger under »Teknisk«.
   const visSvar = useCallback((change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall }) => {
-    const slags: Kvittering['slags'] = res.dryRun ? 'oevelse' : res.direkte ? 'gemt' : 'forslag';
     setFejlVindue(null);
-    setKvittering(byggKvittering(slags, aendringTekst(change), describeCall(res.call)));
+    setKvittering(kvitteringFraSvar(change, res));
   }, []);
 
   const role = session?.role;
@@ -1022,6 +1020,20 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     }
   }, [run]);
 
+  // #552: vælgere og dialoger, der lukkes eller nulstilles, når en skrivning er lykkedes. I øvetilstand og ved en fejl
+  // bliver de åbne (intet er gemt, og valget går ikke tabt); en ny skrivning kan ikke startes, mens én kører.
+  const lukkerRef = useRef(false);
+  const runOgLuk = useCallback(async (change: Change, titel: string, naarGemt: () => void) => {
+    if (lukkerRef.current) return;
+    lukkerRef.current = true;
+    try {
+      const res = await run(change, titel);
+      if (res && !res.dryRun) naarGemt();
+    } finally {
+      lukkerRef.current = false;
+    }
+  }, [run]);
+
   // #555: godsredigering. Efter en LIVE-ændring genindlæses gods- og majoratlisterne (et nyt navn, en ny art eller en
   // sammenlægning flytter poster mellem dem) og koblingerne (godsRevision).
   const refreshGodser = useCallback(() => {
@@ -1192,7 +1204,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             {entity === 'feed'
               ? <FeedStyring role={role} model={model} run={run} />
               : entity === 'sammenlign'
-              ? <SammenlignUdgaver role={role} dryRun={dryRun} />
+              ? <SammenlignUdgaver role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onSvar={(change, res) => { setFejlVindue(null); setKvittering(kvitteringFraSvar(change, res)); }} />
               : entity === 'foraeldre-konflikter'
               ? <ForaeldreKonflikterListe onOpen={(id) => openRecord('person', id)} />
               : entity === 'slettede-personer'
@@ -1209,7 +1221,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 }} />
               : entity === 'steder'
               ? <StedPlacering role={role} dryRun={dryRun} fortryd={fortrydChangeSet} spaerre={stedSpaerre} />
-              : <KildepersonaKo role={role} />}
+              : <KildepersonaKo role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onKvittering={(slags, udfoert, villeGoere, teknisk) => visKvittering(slags, udfoert, villeGoere, teknisk)} />}
           </div>
         ) : visKvalitetsark ? (
           renderKvalitetsark()
@@ -1226,11 +1238,12 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       {sletPerson && <SletPersonDialog key={sletPerson.id}
         personId={sletPerson.id} navn={sletPerson.navn} dryRun={dryRun} role={role}
         sletFortrydeligt={async () => {
-          await run({ art: 'sletPerson', subjektType: 'person', subjektId: sletPerson.id }, 'Sletning', { kastFejl: true });
-          setHistorikRevision((n) => n + 1);
+          const res = await run({ art: 'sletPerson', subjektType: 'person', subjektId: sletPerson.id }, 'Sletning', { kastFejl: true });
+          if (res && !res.dryRun) setHistorikRevision((n) => n + 1);
+          return res;
         }}
-        executeHelt={(opts) => executeSletHelt({ ...opts, role }, { ...purgeStorage, submit: submitChange })}
-        oprydningHelt={() => executePurgeOprydning({ dryRun, role }, { ...purgeStorage, submit: submitChange })}
+        executeHelt={(opts) => { begyndSkrivning(); return executeSletHelt({ ...opts, role }, { ...purgeStorage, submit: submitChange }); }}
+        oprydningHelt={() => { begyndSkrivning(); return executePurgeOprydning({ dryRun, role }, { ...purgeStorage, submit: submitChange }); }}
         onClose={() => setSletPerson(null)} onHeltSlettet={() => {
           setPersons((ps) => ps.filter((p) => p.id !== sletPerson.id));
           setKvRows((rs) => rs.filter((r) => r.personId !== sletPerson.id));
@@ -2022,7 +2035,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                             setMediaDedup({ existing, built, target, alreadyLinked });
                             return;
                           }
-                          await run({ art: 'uploadMedia', subjektType, subjektId, payload: {
+                          const res = await run({ art: 'uploadMedia', subjektType, subjektId, payload: {
                             ...uploadTarget, slags: mediaForm.slags, titel: mediaForm.titel.trim(),
                             kunstner: mediaForm.kunstner.trim() || null, datering: mediaForm.datering.trim() || null,
                             rettighederStatus: mediaForm.rettighederStatus, maaPubliceres: mediaForm.maaPubliceres,
@@ -2031,7 +2044,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                             originalFilnavn: mediaPick.file.name, storagePath: large.storagePath, sha256,
                             varianter: [thumb, medium],
                           } }, 'Materiale');
-                          setMediaPick(null);
+                          // Den valgte fil og indtastningen bliver stående i øvetilstand og ved en fejl.
+                          if (res && !res.dryRun) setMediaPick(null);
                         } catch (e) {
                           visFejl('Materiale fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
                         } finally {
@@ -2096,20 +2110,22 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       }
     };
     const udrens = async () => {
+      begyndSkrivning();
       try {
         const res = await executeUdrens({ mediaId: m.id, dryRun, role }, {
           submit: (change, options) => submitChange(change, options),
           removeObjects: async (bucket, stier) => supabase.storage.from(bucket).remove(stier),
         });
-        begyndSkrivning();
-        visKvittering(res.kind === 'dry-run' ? 'oevelse' : 'gemt', 'Billedet er slettet permanent', 'slette billedet permanent',
-          res.storageAdvarsel ?? '');
+        // I6: en advarsel om filer, der ikke kunne ryddes op, står i selve kvitteringen, ikke under »Teknisk«.
+        visKvittering(res.kind === 'dry-run' ? 'oevelse' : 'gemt',
+          `Billedet er slettet permanent${res.storageAdvarsel ? `. ${res.storageAdvarsel}` : ''}`, 'slette billedet permanent', '');
         if (res.kind === 'completed') { setMediaDetalje(null); refreshMediaBibliotek(); }
       } catch (e) {
         visFejl('Udrensning fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
       }
     };
     const fletMedia = async (originalId: string, confirmedMentions: MediaAnvendelse['mentions']) => {
+      begyndSkrivning();
       const result = await executeMediaMerge({
         copyId: m.id, originalId, dryRun,
         confirmedMentionFingerprint: mediaMentionFingerprint(confirmedMentions),
@@ -2152,7 +2168,6 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         return { kind: 'mentions-changed' as const, mentions: result.state.copyAnvendelse.mentions };
       }
       const preview = result.plan.steps.map((step) => `${step.description}: ${describeCall(planCall(step.change, role)).split('\n')[0]}`);
-      begyndSkrivning();
       visKvittering(result.kind === 'dry-run' ? 'oevelse' : 'gemt', 'Kopien er lagt sammen med originalen. Den ligger i papirkurven.',
         'lægge kopien sammen med originalen',
         result.plan.steps.map((step) => `${step.description}\n${describeCall(planCall(step.change, role))}`).join('\n\n'));
@@ -2663,10 +2678,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         setPicker(null); setPickQuery('');
         return;
       }
-      void run(koblingsAendring(picker.kind, sid, picker.familyId, id), 'Tilføj').then((r) => {
-        if (r && !r.dryRun && entity === 'family') setFamilieRevision((v) => v + 1); // #556: familiearket genhentes
+      void runOgLuk(koblingsAendring(picker.kind, sid, picker.familyId, id), 'Tilføj', () => {
+        if (entity === 'family') setFamilieRevision((v) => v + 1); // #556: familiearket genhentes
+        setPicker(null); setPickQuery('');
       });
-      setPicker(null); setPickQuery('');
     };
     // #553: findes personen ikke, kan den oprettes herfra og kobles straks (barn, partner, part i forholdet).
     const kanOpretteHer = role === 'redaktion' && (picker.kind === 'barn' || picker.kind === 'partner' || picker.kind === 'unionPartner');
@@ -2742,8 +2757,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           </div>
           <div data-scroll style={{ flex: 1, overflowY: 'auto', padding: '0 10px 12px' }}>
             {synlige.map((it) => <div key={it.id} onClick={() => {
-              run({ art: 'tilknytMedia', subjektType: 'media', subjektId: mediaTilknytPicker.mediaId, mediaId: mediaTilknytPicker.mediaId, payload: { maalType, maalId: it.id } }, 'Tilknyt medie');
-              luk();
+              void runOgLuk({ art: 'tilknytMedia', subjektType: 'media', subjektId: mediaTilknytPicker.mediaId, mediaId: mediaTilknytPicker.mediaId, payload: { maalType, maalId: it.id } }, 'Tilknyt medie', luk);
             }} style={{ padding: '9px 10px', borderRadius: 8, cursor: 'pointer' }}>
               <div style={{ fontFamily: T.serif, fontSize: 16, fontWeight: 600 }}>{it.label}</div>
               <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted }}>{it.sub}</div>
@@ -2772,8 +2786,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           </div>
           <div data-scroll style={{ flex: 1, overflowY: 'auto', padding: '0 14px 14px', display: 'flex', flexWrap: 'wrap', gap: 10, alignContent: 'flex-start' }}>
             {synlige.map((m) => <div key={m.id} data-testid={`vaelg-eksisterende-${m.id}`} onClick={() => {
-              run({ art: 'tilknytMedia', subjektType: 'media', subjektId: m.id, mediaId: m.id, payload: { maalType: maal.maalType, maalId: maal.maalId } }, 'Tilknyt eksisterende billede');
-              luk();
+              void runOgLuk({ art: 'tilknytMedia', subjektType: 'media', subjektId: m.id, mediaId: m.id, payload: { maalType: maal.maalType, maalId: maal.maalId } }, 'Tilknyt eksisterende billede', luk);
             }} style={{ width: 120, cursor: 'pointer' }}>
               {m.thumbUrl
                 ? <SignedImg src={m.thumbUrl} alt={m.titel ?? m.slags} style={{ width: 120, height: 120, objectFit: 'cover', borderRadius: 10, background: T.surfaceSunken }} />
@@ -2812,10 +2825,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const afslut = () => { setMediaDedup(null); setMediaPick(null); };
 
     const tilknyt = async () => {
+      begyndSkrivning();
       if (dryRun) {
         visKvittering('oevelse', 'Det eksisterende billede er tilknyttet', 'tilknytte det eksisterende billede', `Medie ${existing.id} → ${target.maalType} ${target.maalId}`);
-        setMediaDedup(null);
-        return;
+        return; // dialogen bliver åben: intet er gemt
       }
       setMediaBusy(true);
       try {
@@ -2826,10 +2839,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         afslut();
       } catch (e) {
         visFejl('Tilknytning fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
-        setMediaDedup(null);
       } finally { setMediaBusy(false); }
     };
     const genoptag = async () => {
+      begyndSkrivning();
       setMediaBusy(true);
       try {
         const result = await executeMediaDedupResume({
@@ -2841,15 +2854,13 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         if (result.kind === 'dry-run') {
           visKvittering('oevelse', 'Den afbrudte upload er gjort færdig', 'gøre den afbrudte upload færdig',
             `Eksisterende medie ${existing.id}: upload large + 2 varianter, bekræft og tilknyt om nødvendigt.`);
-          setMediaDedup(null);
-          return;
+          return; // dialogen bliver åben: intet er gemt
         }
         visKvittering('gemt', 'Den afbrudte upload er gjort færdig', 'gøre den afbrudte upload færdig',
           `Eksisterende medie ${existing.id} er bekræftet, varianterne registreret og tilknytningen kontrolleret.`);
         afslut();
       } catch (e) {
         visFejl('Færdiggørelse fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
-        setMediaDedup(null);
       } finally { setMediaBusy(false); }
     };
 
@@ -2959,7 +2970,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           ) : null}
           <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
             <div onClick={() => setSsConfirm(null)} style={{ padding: '9px 16px', borderRadius: 9, background: T.surfaceSunken, cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>Annullér</div>
-            <div onClick={() => { run({ art: 'sammeSom', subjektType: 'person', subjektId: sid, payload: { aliasId: alias.id, objektId: kanonisk.id } }, 'Marker som samme person'); setSsConfirm(null); }}
+            <div onClick={() => { void runOgLuk({ art: 'sammeSom', subjektType: 'person', subjektId: sid, payload: { aliasId: alias.id, objektId: kanonisk.id } }, 'Marker som samme person', () => setSsConfirm(null)); }}
               style={{ padding: '9px 16px', borderRadius: 9, background: T.bordeaux, color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>Gem</div>
           </div>
         </div>
@@ -2976,9 +2987,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const u = (familie?.somPartner ?? []).find((x) => x.familyId === bekraeft.familyId);
     if (!u) return null; // forholdet forsvandt under dialogen — ryddes af effekten nedenfor
     const udfoer = () => {
-      run({ art: 'sletFamilieLink', subjektType: 'person', subjektId: pid,
-        familyId: bekraeft.familyId, personId: bekraeft.personId, rolle: 'partner' }, 'Fjern part');
-      setBekraeft(null);
+      void runOgLuk({ art: 'sletFamilieLink', subjektType: 'person', subjektId: pid,
+        familyId: bekraeft.familyId, personId: bekraeft.personId, rolle: 'partner' }, 'Fjern part', () => setBekraeft(null));
     };
     return (
       <div onClick={() => setBekraeft(null)} style={overlay(96)}>
@@ -3003,9 +3013,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const pid = recordId!;
     const andre = (familie?.somPartner ?? []).filter((u) => u.familyId !== flytBarn.fraFamilyId);
     const onVael = (tilFamilyId: string) => {
-      run({ art: 'flytBarn', subjektType: 'person', subjektId: pid,
-        familyId: flytBarn.fraFamilyId, tilFamilyId, personId: flytBarn.personId, rolle: flytBarn.rolle }, 'Flyt barn');
-      setFlytBarn(null);
+      void runOgLuk({ art: 'flytBarn', subjektType: 'person', subjektId: pid,
+        familyId: flytBarn.fraFamilyId, tilFamilyId, personId: flytBarn.personId, rolle: flytBarn.rolle }, 'Flyt barn', () => setFlytBarn(null));
     };
     return (
       <div onClick={() => setFlytBarn(null)} style={overlay(96)}>
@@ -3264,8 +3273,8 @@ function ForaeldreUkendtControl({ personId, run, sources, kildelisteFejl, dryRun
     : mk?.kilde ?? null;
   const fjern = async () => {
     if (!mk) return;
-    await run({ art: 'tilbagetraekFakta', subjektType: 'person', subjektId: personId, factId: String(mk.factId) }, 'Fjern forældre-ukendt');
-    genindlaes();
+    const res = await run({ art: 'tilbagetraekFakta', subjektType: 'person', subjektId: personId, factId: String(mk.factId) }, 'Fjern forældre-ukendt');
+    if (res && !res.dryRun) genindlaes();
   };
   const gradeLabel = (g: string) => g === GRADE_FORAELDER_UKENDT ? 'Forælder findes, men er ukendt for os' : 'Bogen forbinder ikke personen opad';
   return (
@@ -3306,7 +3315,7 @@ function ForaeldreUkendtControl({ personId, run, sources, kildelisteFejl, dryRun
 // Forældrefamilie-slot (Problem 2): konkurrerende forældre-påstande for DENNE person. Renderes kun
 // når der findes påstande (typisk efter en tværudgave-konflikt); mirrorer fact-card-oplysnings-listen
 // (kilde-badge + valgt-markering + "vælg denne"). Adjudikation = red_vaelg_foraeldre via run().
-function ForaeldrePaastandeControl({ personId, run, sammeSom }: { personId: string; run: (c: Change, label: string) => Promise<unknown>; sammeSom: SammeSomLink[] }) {
+function ForaeldrePaastandeControl({ personId, run, sammeSom }: { personId: string; run: (c: Change, label: string) => Promise<{ dryRun: boolean } | undefined>; sammeSom: SammeSomLink[] }) {
   const [slot, setSlot] = useState<ForaeldreSlot | null | undefined>(undefined);
   const [egen, setEgen] = useState<BarnFamilie | null>(null); // personens EGEN fødselsfamilie + udgave
   const [rivaler, setRivaler] = useState<{ fraId: string; fam: BarnFamilie }[]>([]);
@@ -3325,13 +3334,13 @@ function ForaeldrePaastandeControl({ personId, run, sammeSom }: { personId: stri
   // Genindlæs først når skrivningen er afsluttet (run afventes) — ingen gæt-timer på skrive-latens.
   const genindlaes = () => setReloadKey((k) => k + 1);
   const vaelg = async (assertionId: number) => {
-    await run({ art: 'vaelgForaeldre', subjektType: 'person', subjektId: personId, payload: { assertionId, konfidens } }, 'Vælg forældrefamilie');
-    genindlaes();
+    const res = await run({ art: 'vaelgForaeldre', subjektType: 'person', subjektId: personId, payload: { assertionId, konfidens } }, 'Vælg forældrefamilie');
+    if (res && !res.dryRun) genindlaes();
   };
   const importer = async (fam: BarnFamilie) => {
-    await run({ art: 'foraeldrePaastand', subjektType: 'person', subjektId: personId,
+    const res = await run({ art: 'foraeldrePaastand', subjektType: 'person', subjektId: personId,
       payload: { barnId: personId, familyId: fam.familyId, sourceId: fam.sourceId ?? undefined, citat: fam.udgave ? `Importeret fra ${fam.udgave} (samme_som)` : undefined } }, 'Importér forældre-påstand');
-    genindlaes();
+    if (res && !res.dryRun) genindlaes();
   };
   const kendteFams = new Set((slot?.paastande ?? []).map((p) => p.familyId));
   // Kun ægte tværudgave-rivaler: anden familie end personens egen, ikke allerede på slottet, OG en

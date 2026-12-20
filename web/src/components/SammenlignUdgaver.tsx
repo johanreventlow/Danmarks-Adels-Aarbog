@@ -13,7 +13,8 @@ import {
   fetchKandidatDetalje, fetchMatchAudit,
   type KandidatDetalje, type MatchAuditPost, type MatchRelationPar, type SourceRow,
 } from '../data/redaktionRead';
-import { describeCall, oversaetFejl, submitChange, type Change } from '../data/redaktionWrite';
+import { oversaetFejl, submitChange, type Change, type RpcCall } from '../data/redaktionWrite';
+import { SkriveKvittering, kvitteringFraSvar, type Kvittering } from './SkriveKvittering';
 import {
   beregnKandidatPar, buildArbejdsliste, byggLinketTil, byggMatchetMed, matcherSoegning, pairKey, sammeSomRetning, scorePersonPar,
   type ArbejdslistePerson, type Kandidat,
@@ -67,7 +68,13 @@ function foldAdvice(grund: string): string | null {
   return null;
 }
 
-export function SammenlignUdgaver({ role, dryRun = true }: { role?: string; dryRun?: boolean }) {
+export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
+  role?: string; dryRun?: boolean;
+  /** En ny skrivning begynder (rydder en gammel kvittering). */
+  onBegynd?: () => void;
+  /** Svaret på en skrivning (øvelse eller LIVE) vises som kvittering af ejeren; uden den viser komponenten selv én. */
+  onSvar?: (change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall }) => void;
+}) {
   const [sources, setSources] = useState<SourceRow[]>(() => senesteDatasaet?.sources ?? []);
   const [personer, setPersoner] = useState<RedMatchPerson[]>(() => senesteDatasaet?.personer ?? []);
   const [afviste, setAfviste] = useState<MatchRelationPar[]>(() => senesteDatasaet?.afviste ?? []);
@@ -79,7 +86,7 @@ export function SammenlignUdgaver({ role, dryRun = true }: { role?: string; dryR
   const [nyKildeId, setNyKildeId] = useState<number | null>(() => senesteKildeId(senesteDatasaet?.sources ?? []));
   const [loading, setLoading] = useState(true);
   const [fejl, setFejl] = useState<string | null>(null);
-  const [dryRunPreview, setDryRunPreview] = useState<{ key: string; text: string } | null>(null);
+  const [egenKvittering, setEgenKvittering] = useState<Kvittering | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [aabentPar, setAabentPar] = useState<string | null>(null);
@@ -328,20 +335,22 @@ export function SammenlignUdgaver({ role, dryRun = true }: { role?: string; dryR
     change: Change,
     key: string,
     onSuccess?: (result: Awaited<ReturnType<typeof submitChange>>) => void | Promise<void>,
-  ) => {
-    setBusy(key); setFejl(null);
+  ): Promise<boolean> => {
+    setBusy(key); setFejl(null); setEgenKvittering(null);
+    onBegynd?.();
     try {
       const result = await submitChange(change, { dryRun, role });
-      if ('dryRun' in result && result.dryRun) {
-        setDryRunPreview({ key, text: describeCall(result.call) });
-      } else {
-        setDryRunPreview((prev) => (prev?.key === key ? null : prev));
-        await onSuccess?.(result);
-      }
+      if (onSvar) onSvar(change, result);
+      else setEgenKvittering(kvitteringFraSvar(change, result));
+      if ('dryRun' in result && result.dryRun) return false; // øvetilstand: intet er gemt, så intet nulstilles
+      await onSuccess?.(result);
+      return true;
     } catch (e) {
+      setEgenKvittering(null);
       setFejl(oversaetFejl(String((e as { message?: string })?.message ?? e)));
+      return false;
     } finally { setBusy(null); }
-  }, [role, dryRun]);
+  }, [role, dryRun, onBegynd, onSvar]);
 
   const bekraeft = (aId: string, bId: string) => {
     const { aliasId, objektId } = sammeSomRetning(aId, bId, udgaveAar);
@@ -408,14 +417,14 @@ export function SammenlignUdgaver({ role, dryRun = true }: { role?: string; dryR
     if (next.has(aId)) next.delete(aId); else next.add(aId);
     return next;
   });
-  // Publicér KUN de valgte person-id'er (§7.20) — ikke hele kilden. Rydder valget efter
-  // forsøget, uanset udfald; en fejl vises stadig via `fejl` (sat af run()).
+  // Publicér KUN de valgte person-id'er (§7.20) — ikke hele kilden. Valget ryddes kun, når publiceringen er lykkedes
+  // (LIVE); i øvetilstand og ved en fejl bliver det stående (#552).
   const publicerValgte = async () => {
     const ids = [...valgteTilPublicering];
     if (!ids.length) return;
-    await run({ art: 'publicerPersoner', subjektType: 'person', subjektId: ids[0],
+    const lykkedes = await run({ art: 'publicerPersoner', subjektType: 'person', subjektId: ids[0],
       payload: { personIds: ids } }, 'publicer', () => setRefresh((r) => r + 1));
-    setValgteTilPublicering(new Set());
+    if (lykkedes) setValgteTilPublicering(new Set());
   };
 
   const publicerHeleUdgaven = () => {
@@ -642,14 +651,7 @@ export function SammenlignUdgaver({ role, dryRun = true }: { role?: string; dryR
         </p>
       )}
 
-      {dryRunPreview && (
-        <div role="status" style={{ padding: '.55rem .7rem', margin: '.5rem 0', borderRadius: 4,
-          background: '#eef3f8', border: '1px solid rgba(47,99,140,.3)', color: '#2f4f6c' }}>
-          <strong>Øvetilstand — intet er gemt.</strong> Dette ville blive sendt:
-          <pre style={{ whiteSpace: 'pre-wrap', margin: '.3rem 0 0', fontSize: '.85em' }}>{dryRunPreview.text}</pre>
-          <button type="button" onClick={() => setDryRunPreview(null)}>Luk</button>
-        </div>
-      )}
+      {!onSvar && <SkriveKvittering kvittering={egenKvittering} onLuk={() => setEgenKvittering(null)} />}
 
       {f && (
         <p style={{ fontSize: '.9em', color: T.inkMuted }}>
