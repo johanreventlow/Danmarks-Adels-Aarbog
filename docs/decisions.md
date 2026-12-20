@@ -2,6 +2,20 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: personsiden viser vielsesstedet efter samme regel som kortet (#737, 2026-12-20)
+
+> Lukker undtagelsen for vielser i beslutningen om #731 (2026-12-19).
+
+**Stedet** er den nyeste udgaves; nævner den intet sted, bruges den næste udgaves. Er en anden udgave uenig, står det i
+en note med samme ordlyd som ved personens egne begivenheder. Ligger det ene sted under det andet, kommer der ingen note.
+
+**Datoen** vælges som før: den mest præcise vinder. Dato og sted kan derfor komme fra hver sin udgave.
+
+**Udgaven** udledes af kilderne på vielsens påstande. Kan den ikke afgøres entydigt, og er stederne uenige, vises
+hverken sted eller note frem for et gæt. Målt i prod 20/12: alle 292 vielser med sted har præcis én kilde.
+
+Reglen ligger i `packages/core/src/vielse.ts` og deles af web og mobil.
+
 ## BESLUTTET: byejendom som sjette godsart, og ejerforhold med kilde (2026-12-20)
 
 > Ændrer »godserne ryddes op i to niveauer — majorat og gård« (#471, 2026-11-26/28) på ét punkt: hvad der må høre
@@ -88,7 +102,8 @@ tilfælde, om ændringen er en rettelse eller en fejl, så noten dømmer ikke.
 
 **Undtagelse: vielser.** Personsidens familieblok viser kun vielsens dato, ikke stedet. Hvor udgaverne er uenige om
 vielsesstedet (40 par af vielser målt 19/12), ses den ældre udgaves sted derfor ikke længere nogen steder for læseren; før
-stod det på kortet, når det havde et punkt. Det er bevaret i databasen.
+stod det på kortet, når det havde et punkt. Det er bevaret i databasen. **Ophævet 20/12 med #737:** personsiden
+viser nu også vielsesstedet og noten.
 
 **Tavshed ved tvivl.** Ligger det ene sted under det andet, står det ene navn i det andet, eller kan kæden af overordnede
 steder ikke hentes, meldes ingen uenighed. Prisen er, at enkelte ægte uenigheder kan mangle.
