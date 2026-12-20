@@ -1,0 +1,28 @@
+# #537: ingiftes fødenavne udskilt af bogens navn
+
+Værktøjet til projektejerens valg 2/12 (issue #537): reglen skriver fødenavne for to entydige grupper, resten afgøres i
+et klik-ark. Værktøjet skriver intet i databasen.
+
+Gruppe- og regelbeskrivelsen står i `regel.py`. Fornavne i basen = ordene i født i slægtens navne + første ord i hver
+kandidats navn; antallene kan derfor afvige lidt fra målingen 2/12.
+
+## Kørsel (projektejerens Mac, prod-kopi)
+
+```bash
+PGOPTIONS='-c default_transaction_read_only=on' psql "$DSN" -At -f tools/foedenavn-537/eksport.sql > ~/.private/537-kandidater.json
+```
+
+```bash
+python3 -I tools/foedenavn-537/klikark.py --input ~/.private/537-kandidater.json --ud ~/.private/537
+```
+
+1. Åbn `~/.private/537/537-klikark.html`. Stikprøven (40 af reglens resultater, forvalgt) står først; ret en forkert
+   ved at klikke på det rigtige ord. Derefter tvivlstilfældene. »Gem svar« henter `537-svar.json`.
+2. Er stikprøven godkendt, skrives `537-regel.json` + `537-svar.json` med et runbook-script (mønster
+   `docs/runbooks/2026-11-28-titel-ud-af-navn.sql`: `red_upsert_fakta`, kilde »udskilt af bogens navn«, ét
+   ændringssæt). Scriptet er ikke skrevet endnu.
+
+**Persondata:** eksporten, arket og svarene rummer navne på levende personer (invariant 8). De ligger kun uden for
+repo'et (`--ud` i repo'et afvises) og sendes aldrig til en model.
+
+Tests (opdigtede navne): `python3 -m pytest tools/foedenavn-537 -q`.
