@@ -30,6 +30,8 @@ teknisk-maalarkitektur, status). `status.md` er fra 7/12 og siger »næste L1b«
 
 - Plan-udførelse med subagenter: Sonnet koder, Opus (effort high) reviewer hver opgave, Fable til slutreview af hele
   grenen (stående ja, se CLAUDE.md). Codex `gpt-6.2-sol` til ekstra review; aldrig `gpt-6.2-astra`.
+- **I skyen er Codex ikke til rådighed** (pluginet kører projektejerens lokale Codex-CLI og login). Brug Opus som
+  ekstra reviewer dér, og notér i PR'en, at Codex-reviewet mangler; det tages på projektejerens Mac før merge.
 - Projektejerens »stående tilladelser« fra 17/12 (ingen pause mellem opgaver, egne afgørelser) gjaldt PR 3. **Spørg,
   om de også gælder PR 4**, før du kører flere opgaver i træk.
 - Commit atomisk pr. opgave; push af feature-gren er stående ja; merge, prod og tags kræver ja. Draft-PR. Ingen
