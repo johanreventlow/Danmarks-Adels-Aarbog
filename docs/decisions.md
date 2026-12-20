@@ -2,6 +2,16 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: minikort starter på zoom 7; Livsrejse-kortet åbner i fuld skærm som lag over siden (2026-12-20)
+
+Ét sted alene gav et udsnit på byniveau (zoom 10,5), hvor man ikke kunne se, hvor i landet stedet lå. Projektejeren
+valgte landsdelsniveau for alle minikort og deres fuldskærm, på web og mobil (fælles `MINI_MAX_ZOOM` i
+`packages/map-style`); først zoom 8, efter telefontest 7. Mobilens minikort forbliver låst, så siden ruller; et tryk
+åbner kortet i fuld skærm som et `Modal`-lag over personsiden (som billedvisningen), ikke som egen side, og et tryk på
+et sted virker som før. Fravalgt: zoom direkte i minikortet (rulning flytter kortet) og en selvstændig kortside
+(ny rute, punkterne hentes igen). Skyggerne under usikre steder vises først fra zoom 10 og ses derfor kun ved indzoom.
+Spec: `docs/superpowers/specs/2026-12-20-livsrejse-fuldskaerm-og-startzoom-design.md`.
+
 ## BESLUTTET: mobilappen gemmer en lokal kopi af gæstedata (2026-12-19)
 
 > Projektejeren 19/12 valgte vej A (hele læsermodellen fra sidst, kun afdøde), »Henter dit træ …« og 30 dage.
