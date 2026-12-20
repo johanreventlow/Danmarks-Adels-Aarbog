@@ -1,4 +1,5 @@
-import { useId, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useId, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { T } from '../../theme';
 import { useModalFokus } from '../useModalFokus';
 
@@ -11,20 +12,28 @@ export const dialogLabel: CSSProperties = {
   display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, margin: '10px 0 4px',
 };
 
-export function Dialog({ titel, onLuk, bred, dryRunTekst, children }: {
+export function Dialog({ titel, onLuk, bred, dryRunTekst, startFokus, oeverst, children }: {
   titel: string;
   onLuk: () => void;
   bred?: boolean;
   dryRunTekst?: string;
+  /** Element, der får fokus ved åbning (ellers første fokuserbare). */
+  startFokus?: RefObject<HTMLElement | null>;
+  /** Vises i en portal over alle andre overlays (bekræftelse, ugemt-dialog, fejldialog). */
+  oeverst?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const titelId = useId();
-  useModalFokus(ref, { onEscape: onLuk });
-  return (
-    <div onClick={(e) => { if (e.target === e.currentTarget) onLuk(); }}
+  useModalFokus(ref, { onEscape: onLuk, startFokus });
+  const indhold = (
+    <div onClick={(e) => {
+        // React-hændelser bobler gennem portalen til overlayet under, hvis onClose.
+        if (oeverst) e.stopPropagation();
+        if (e.target === e.currentTarget) onLuk();
+      }}
       style={{ position: 'fixed', inset: 0, background: 'rgba(34,27,22,.55)', display: 'flex',
-        alignItems: 'center', justifyContent: 'center', zIndex: 97, padding: 24 }}>
+        alignItems: 'center', justifyContent: 'center', zIndex: oeverst ? 200 : 97, padding: 24 }}>
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titelId}
         style={{ width: bred ? 720 : 440, maxWidth: '100%', maxHeight: '86vh', overflowY: 'auto',
           background: T.surfaceRaised, borderRadius: 16, border: `1px solid ${T.line}`,
@@ -40,4 +49,5 @@ export function Dialog({ titel, onLuk, bred, dryRunTekst, children }: {
       </div>
     </div>
   );
+  return oeverst ? createPortal(indhold, document.body) : indhold;
 }
