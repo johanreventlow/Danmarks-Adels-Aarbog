@@ -73,10 +73,10 @@ Projektejeren vil have et kort, der føles interaktivt, og som aldrig starter s�
 - Komponentnavn og placering (`mobile/src/components/`), mærkets og topbjælkens udseende inden for appens tokens.
 - Testform for Modal-adfærden (jest + RN Testing Library, som de øvrige komponenttests).
 
-## Åbent spørgsmål til projektejeren
+## Afklaret med projektejeren
 
-- Skyggerne (værdier valgt efter øjemål 19/12) forsvinder fra minikortet ved zoom 8. Accepteres det (det hule segl
-  bærer stadig usikkerheden), eller skal skyggerne vises allerede fra zoom 8?
+- 20/12: skyggerne må forsvinde fra minikortet ved zoom 8 og først komme frem ved indzoom i fuldskærm;
+  `SKYGGE_MIN_ZOOM` forbliver 10 (det hule segl bærer usikkerheden). Designet godkendt samme dag.
 
 ## Færdig når
 
