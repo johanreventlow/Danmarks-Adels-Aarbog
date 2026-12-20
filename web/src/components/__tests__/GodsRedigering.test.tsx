@@ -5,9 +5,14 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GodsRedigering } from '../GodsRedigering';
-import type { EntityRecord, SourceRow } from '../../data/redaktionRead';
+import type { EntityRecord, GodsEjerforhold, SourceRow } from '../../data/redaktionRead';
 
 vi.mock('../../supabase', () => ({ supabase: { rpc: vi.fn(), from: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
+const hentEjere = vi.hoisted(() => vi.fn());
+vi.mock('../../data/redaktionRead', async (io) => ({
+  ...(await io<typeof import('../../data/redaktionRead')>()),
+  fetchGodsEjerforhold: hentEjere,
+}));
 
 const godser: EntityRecord[] = [
   { id: '1', label: 'Prøvegård', sub: 'gård', badge: '⌂', slags: 'gård' },
@@ -31,7 +36,60 @@ const personer = [
 const setup = (gods = { id: '1', navn: 'Prøvegård', slags: 'gård' as string | null }, side: 'estate' | 'majorat' = 'estate') =>
   render(<GodsRedigering gods={gods} side={side} godser={godser} sources={sources} personer={personer} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />);
 
-beforeEach(() => { vi.clearAllMocks(); run.mockResolvedValue({ dryRun: false }); });
+beforeEach(() => { vi.clearAllMocks(); run.mockResolvedValue({ dryRun: false }); hentEjere.mockResolvedValue([]); });
+
+describe('Ejerliste og forvalg (#749)', () => {
+  const ejer = (o: Partial<GodsEjerforhold>): GodsEjerforhold =>
+    ({ relationId: '1', personId: '70', rolle: 'forpagter', periode: '1780-1800', udgave: 'Prøveudgave 1900', ...o });
+
+  it('forvalgtPersonId giver valgt person ved mount', () => {
+    render(<GodsRedigering gods={{ id: '1', navn: 'Prøvegård', slags: 'gård' }} side="estate" godser={godser} sources={sources}
+      personer={personer} forvalgtPersonId="72" run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />);
+    expect(screen.getByText(/Valgt:/).textContent).toMatch(/Bo Eksempel.*#72/);
+  });
+
+  it('ejerlisten viser #id, navn, år, rolle, periode og udgave, og »—« uden udgave', async () => {
+    hentEjere.mockResolvedValue([ejer({}), ejer({ relationId: '2', personId: '72', rolle: 'ejer', periode: null, udgave: null })]);
+    setup();
+    const links = await screen.findAllByRole('link');
+    expect(hentEjere).toHaveBeenCalledWith('1');
+    expect(links[0].getAttribute('href')).toBe('/redaktion/person/70');
+    const liste = links[0].closest('[data-ejerliste]') as HTMLElement;
+    expect(liste.textContent).toMatch(/#70/);
+    expect(liste.textContent).toMatch(/Anna Prøvesen/);
+    expect(liste.textContent).toMatch(/1750-1810/);
+    expect(liste.textContent).toMatch(/Forpagter/);
+    expect(liste.textContent).toMatch(/1780-1800/);
+    expect(liste.textContent).toMatch(/Prøveudgave 1900/);
+    expect(liste.textContent).toMatch(/Udgave: —/);
+  });
+
+  it('en fejlet hentning viser en fejl, ikke en tom liste', async () => {
+    hentEjere.mockRejectedValue(new Error('nede'));
+    setup();
+    expect(await screen.findByText('Kunne ikke hente ejerne')).toBeTruthy();
+    expect(screen.queryByText('Ingen ejere registreret.')).toBeNull();
+  });
+
+  it('ny revision genhenter listen', async () => {
+    const { rerender } = render(<GodsRedigering gods={{ id: '1', navn: 'Prøvegård', slags: 'gård' }} side="estate" godser={godser}
+      sources={sources} personer={personer} revision={0} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />);
+    await vi.waitFor(() => expect(hentEjere).toHaveBeenCalledTimes(1));
+    rerender(<GodsRedigering gods={{ id: '1', navn: 'Prøvegård', slags: 'gård' }} side="estate" godser={godser}
+      sources={sources} personer={personer} revision={1} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />);
+    await vi.waitFor(() => expect(hentEjere).toHaveBeenCalledTimes(2));
+  });
+
+  it('felterne har entydige tilgængelige navne', () => {
+    setup();
+    expect(screen.getByRole('textbox', { name: 'Bogens ordlyd for ejerforholdet' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Bogens ordlyd for hører under' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Kilde for ejerforholdet' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Kilde for hører under' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Periode for ejerforholdet' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Periode for hører under' })).toBeTruthy();
+  });
+});
 
 describe('Navn og art', () => {
   it('art-vælgeren har »Byejendom«', () => {

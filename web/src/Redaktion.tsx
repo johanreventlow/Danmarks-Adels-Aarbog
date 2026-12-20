@@ -437,6 +437,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // undefined = henter, 'fejl' = kunne ikke hentes (vises som fejl, ikke som »ingen«).
   const [hoererUnder, setHoererUnder] = useState<HoererUnder[] | 'fejl' | undefined>(undefined);
   const [godsRevision, setGodsRevision] = useState(0);
+  // #749: personsidens »Tilføj gods« skriver intet; den husker, hvilken person der skal stå valgt i godsets »Tilføj ejer«.
+  const [forvalg, setForvalg] = useState<{ estateId: string; personId: string } | null>(null);
   // #556: familiearket. Alle familier hentes samlet, første gang »Familier« åbnes (kun for redaktører), og
   // genhentes efter en LIVE-ændring (familieRevision). 'fejl' vises som fejl, aldrig som »ingen familier«.
   const [familieArk, setFamilieArk] = useState<FamilieArk[] | 'fejl' | undefined>(undefined);
@@ -593,7 +595,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     navigate(redaktionPath(e, null));
   };
   // Åbn en bestemt record (record-liste-klik + "Åbn person"-links i familie/relations-visningen).
-  const openRecord = (e: string, id: string) => {
+  // behold: godsvælgeren på personsiden åbner godset med personen forvalgt (#749); alle andre åbninger rydder forvalget.
+  const openRecord = (e: string, id: string, behold = false) => {
+    if (!behold) setForvalg(null);
     setEntity(e); setRecordId(id);
     navigate(redaktionPath(e, id));
   };
@@ -2487,10 +2491,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const KONF = ['sikker', 'sandsynlig', 'formodet', 'omstridt'] as const;
     const hverv = (relationer ?? []).filter((r) => r.art === 'hverv');
     const godser = (relationer ?? []).filter((r) => r.art === 'gods');
-    const subHeader = (label: string, onAdd: () => void, addLabel: string, mt = 0) => (
+    const subHeader = (label: string, onAdd: () => void, addLabel: string, mt = 0, titel?: string, visTilfoej = true) => (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7, marginTop: mt }}>
         <span style={{ fontSize: 13, fontWeight: 600, color: T.inkMuted }}>{label}</span>
-        <span onClick={onAdd} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>{addLabel}</span>
+        {visTilfoej && <span onClick={onAdd} title={titel} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>{addLabel}</span>}
       </div>
     );
     const konfidensChips = (current: string | null, onChange: (k: string) => void) => (
@@ -2599,7 +2603,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <>
               {subHeader('Embeder, rang & hverv', () => setPicker({ kind: 'hverv' }), '+ Tilføj hverv')}
               {hverv.length ? hverv.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => run({ art: 'sletRelation', subjektType: 'person', subjektId: pid, relationId: String(r.relationId) }, 'Fjern hverv'))) : <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 8 }}>Ingen hverv.</div>}
-              {subHeader('Godser & besiddelser', () => setPicker({ kind: 'gods' }), '+ Tilføj gods', 10)}
+              {subHeader('Godser & besiddelser', () => setPicker({ kind: 'gods' }), '+ Tilføj gods (med kilde)', 10,
+                'Vælg gods — kilden udfyldes på godsets side', role === 'redaktion')}
               {godser.length ? godser.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => run({ art: 'sletRelation', subjektType: 'person', subjektId: pid, relationId: String(r.relationId) }, 'Fjern gods'))) : <div style={{ fontSize: 12.5, color: T.inkMuted }}>Ingen godser.</div>}
               {subHeader('Samme person', () => setPicker({ kind: 'sammeSom' }), '+ Marker som samme person', 10)}
               {sammeSom.length ? sammeSom.map((l) => {
@@ -2624,13 +2629,13 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 
   // Ændringen, der kobler en valgt (eller netop oprettet, #553) person/organisation/gods til den åbne person.
   // type 'vielse' matcher mobilens UNION_TYPER (ikke 'ægteskab'); roller medlem/ejer er DB-fritekst.
-  function koblingsAendring(kind: 'barn' | 'partner' | 'unionPartner' | 'hverv' | 'gods', sid: string, familyId: string | undefined, id: string): Change {
+  // Godser er ikke med her: et ejerforhold kræver kilde og skrives kun fra godsets side (#749).
+  function koblingsAendring(kind: 'barn' | 'partner' | 'unionPartner' | 'hverv', sid: string, familyId: string | undefined, id: string): Change {
     const changes: Record<typeof kind, Change> = {
       barn: { art: 'tilfoejBarn', subjektType: 'person', subjektId: sid, payload: { familyId, barnId: id, rolle: 'barn', konfidens: null } },
       partner: { art: 'opretUnion', subjektType: 'person', subjektId: sid, payload: { partnerA: sid, partnerB: id, type: 'vielse', ordinal: null } },
       unionPartner: { art: 'tilfoejPartner', subjektType: 'person', subjektId: sid, payload: { familyId, personId: id, ordinal: null } },
       hverv: { art: 'tilfoejRelation', subjektType: 'person', subjektId: sid, payload: { objektType: 'organisation', objektId: id, rolle: 'medlem', periodeRaw: null } },
-      gods: { art: 'tilfoejRelation', subjektType: 'person', subjektId: sid, payload: { objektType: 'estate', objektId: id, rolle: 'ejer', periodeRaw: null } },
     };
     return changes[kind];
   }
@@ -2641,13 +2646,20 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const q = pickQuery.trim().toLowerCase();
     const items: { id: string; label: string; sub: string }[] = isPerson
       ? persons.filter((p) => (entity !== 'person' || p.id !== recordId) && p.navn.toLowerCase().includes(q)).slice(0, 40).map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—' }))
-      : (recCache[picker.kind === 'hverv' ? 'org' : 'estate'] ?? []).filter((r) => (r.label + ' ' + r.sub).toLowerCase().includes(q)).slice(0, 40).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
+      : (recCache[picker.kind === 'hverv' ? 'org' : 'estate'] ?? []).filter((r) => r.slags !== 'ikke_gods' && (r.label + ' ' + r.sub).toLowerCase().includes(q)).slice(0, 40).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
     const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Vælg partner' : picker.kind === 'unionPartner' ? 'Tilføj part til dette forhold' : picker.kind === 'sammeSom' ? 'Vælg samme person' : picker.kind === 'hverv' ? 'Vælg organisation' : 'Vælg gods';
     const onPick = (id: string) => {
       const sid = recordId!;
       if (picker.kind === 'sammeSom') {
         setSsConfirm({ personId: id, navn: persons.find((p) => p.id === id)?.navn ?? id, kanoniskId: sid });
         setPicker(null); setPickQuery('');
+        return;
+      }
+      if (picker.kind === 'gods') {
+        // #749: intet skrives (hverken LIVE eller dry-run); kilden udfyldes i godsets »Tilføj ejer«.
+        setForvalg({ estateId: id, personId: sid });
+        setPicker(null); setPickQuery('');
+        openRecord('estate', id, true);
         return;
       }
       void run(koblingsAendring(picker.kind, sid, picker.familyId, id), 'Tilføj').then((r) => {
@@ -3122,8 +3134,11 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             godser={recCache.estate}
             sources={sources}
             personer={persons}
+            forvalgtPersonId={forvalg && forvalg.estateId === curRecord.id ? forvalg.personId : undefined}
+            revision={godsRevision}
             run={run}
-            onAendret={refreshGodser}
+            onAendret={() => { setForvalg(null); refreshGodser(); }}
+            onOpenPerson={(id) => openRecord('person', id)}
             onSammenlagt={(tilId) => { refreshGodser(); openRecord('estate', tilId); }}
           />
         )}

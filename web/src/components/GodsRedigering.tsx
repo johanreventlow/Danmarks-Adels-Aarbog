@@ -2,11 +2,12 @@
 // (red_saet_estate), læg et gods sammen i et andet (red_sammenlaeg_estate) og sæt en gård under et majorat med
 // periode og kilde (red_hoerer_under). Komponenten skriver aldrig selv: alle kald går gennem `run` (Redaktion's
 // submitChange-flow med dry-run/LIVE, skrivedialog og fejloversættelse).
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { EJERFORHOLD_ROLLER, ejerforholdKanGemmes } from '@daa/core';
 import { T } from '../theme';
+import { Link } from '../Link';
 import type { Change } from '../data/redaktionWrite';
-import { MAJORAT_SLAGS, type EntityRecord, type SourceRow } from '../data/redaktionRead';
+import { MAJORAT_SLAGS, fetchGodsEjerforhold, type EntityRecord, type GodsEjerforhold, type SourceRow } from '../data/redaktionRead';
 
 // vocab 'estate_slags' (schema.sql). Tom = art ukendt.
 export const GODS_ARTER: { kode: string; label: string }[] = [
@@ -27,21 +28,25 @@ export type GodsPerson = { id: string; navn: string; aar: string; levende?: bool
 // Skelnen mellem navnlige personer: id og et mærke for nulevende/private, så redaktøren ikke vælger forkert.
 const personMaerke = (p: GodsPerson): string => [p.levende ? 'nulevende' : '', p.privat ? 'privat' : ''].filter(Boolean).join(', ');
 
-export function GodsRedigering({ gods, side, godser, sources, personer, run, onAendret, onSammenlagt }: {
+export function GodsRedigering({ gods, side, godser, sources, personer, forvalgtPersonId, revision = 0, run, onAendret, onSammenlagt, onOpenPerson }: {
   gods: { id: string; navn: string; slags: string | null };
   side: 'estate' | 'majorat';
   godser: EntityRecord[] | undefined;      // alle ikke-sammenlagte godser (inkl. majorater); undefined = henter
   sources: SourceRow[];
   personer: GodsPerson[];                   // til personsøgningen i »Tilføj ejer«
+  forvalgtPersonId?: string;                // personen, redaktøren kom fra (personsidens »Tilføj gods«)
+  revision?: number;                        // skifter efter en ændring: ejerlisten genhentes
   run: (change: Change, titel: string) => Promise<RunResultat>;
   onAendret: () => void;                    // efter en LIVE-ændring: genindlæs lister og koblinger
   onSammenlagt: (tilId: string) => void;    // efter en LIVE-sammenlægning: gå til det beholdte gods
+  onOpenPerson?: (personId: string) => void; // klik på en ejer i listen
 }) {
   return (
     <>
       <NavnOgArt key={`na:${gods.id}`} gods={gods} run={run} onAendret={onAendret} />
       <HoererUnderForm key={`hu:${gods.id}`} gods={gods} side={side} godser={godser} sources={sources} run={run} onAendret={onAendret} />
-      <TilfoejEjerForm key={`te:${gods.id}`} gods={gods} sources={sources} personer={personer} run={run} onAendret={onAendret} />
+      <EjerListe key={`el:${gods.id}`} gods={gods} personer={personer} revision={revision} onOpenPerson={onOpenPerson} />
+      <TilfoejEjerForm key={`te:${gods.id}`} gods={gods} sources={sources} personer={personer} forvalgtPersonId={forvalgtPersonId} run={run} onAendret={onAendret} />
       <Sammenlaeg key={`sl:${gods.id}`} gods={gods} godser={godser} run={run} onSammenlagt={onSammenlagt} />
     </>
   );
@@ -126,14 +131,14 @@ function HoererUnderForm({ gods, side, godser, sources, run, onAendret }: {
               {valg.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
             </select>
             <label htmlFor={id('periode')} style={{ ...lbl, marginTop: 10 }}>Periode (som bogen skriver den)</label>
-            <input id={id('periode')} value={periode} onChange={(e) => setPeriode(e.target.value)} placeholder="fx 1729-1924" style={felt} />
+            <input id={id('periode')} aria-label="Periode for hører under" value={periode} onChange={(e) => setPeriode(e.target.value)} placeholder="fx 1729-1924" style={felt} />
             <label htmlFor={id('kilde')} style={{ ...lbl, marginTop: 10 }}>Kilde</label>
-            <select id={id('kilde')} value={sourceId} onChange={(e) => setSourceId(e.target.value)} style={felt}>
+            <select id={id('kilde')} aria-label="Kilde for hører under" value={sourceId} onChange={(e) => setSourceId(e.target.value)} style={felt}>
               <option value="">Vælg kilde …</option>
               {sources.map((s) => <option key={s.id} value={String(s.id)}>{s.udgave || s.titel || `Kilde ${s.id}`}</option>)}
             </select>
             <label htmlFor={id('citat')} style={{ ...lbl, marginTop: 10 }}>Bogens ordlyd</label>
-            <input id={id('citat')} value={citat} onChange={(e) => setCitat(e.target.value)} placeholder="det bogen skriver om tilhøret" style={felt} />
+            <input id={id('citat')} aria-label="Bogens ordlyd for hører under" value={citat} onChange={(e) => setCitat(e.target.value)} placeholder="det bogen skriver om tilhøret" style={felt} />
             <div style={hjaelp}>Kilde og bogens ordlyd er påkrævet, så koblingen kan efterprøves.</div>
             <div style={{ marginTop: 10 }}>
               <button type="button" disabled={!kanGemme} onClick={gem} style={knap(kanGemme)}>{side === 'majorat' ? 'Tilføj gård eller byejendom' : 'Sæt under majorat'}</button>
@@ -145,13 +150,58 @@ function HoererUnderForm({ gods, side, godser, sources, run, onAendret }: {
   );
 }
 
+// Ejerne af godset i dag (kun redaktionen): person, rolle, periode og den udgave, påstanden er hentet fra (#749).
+// En fejlet hentning vises som fejl, aldrig som en tom liste.
+function EjerListe({ gods, personer, revision, onOpenPerson }: {
+  gods: { id: string; slags: string | null }; personer: GodsPerson[]; revision: number; onOpenPerson?: (personId: string) => void;
+}) {
+  const [rows, setRows] = useState<GodsEjerforhold[] | null>(null);
+  const [fejl, setFejl] = useState(false);
+  useEffect(() => {
+    let aktuel = true;
+    setFejl(false);
+    fetchGodsEjerforhold(gods.id).then((r) => { if (aktuel) setRows(r); }).catch(() => { if (aktuel) { setRows(null); setFejl(true); } });
+    return () => { aktuel = false; };
+  }, [gods.id, revision]);
+  if (gods.slags === 'ikke_gods') return null;
+  const rolleLabel = (kode: string) => EJERFORHOLD_ROLLER.find((r) => r.kode === kode)?.label ?? kode;
+  return (
+    <>
+      {sektion('Ejere')}
+      <div style={boks} data-ejerliste>
+        {fejl ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Kunne ikke hente ejerne</div>
+          : rows === null ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter ejere…</div>
+          : rows.length === 0 ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen ejere registreret.</div>
+          : rows.map((r) => {
+            const p = personer.find((x) => x.id === r.personId);
+            return (
+              <div key={r.relationId} style={{ marginBottom: 8 }}>
+                <Link href={`/redaktion/person/${r.personId}`} onNavigate={() => onOpenPerson?.(r.personId)} title="Åbn person"
+                  style={{ fontFamily: T.serif, fontSize: 16, fontWeight: 600, color: T.bordeaux }}>
+                  {p ? `${p.navn}${p.aar ? ` (${p.aar})` : ''} #${r.personId}` : `#${r.personId}`}
+                </Link>
+                <div style={{ fontSize: 12.5, color: T.inkMuted }}>
+                  {rolleLabel(r.rolle)}{r.periode ? ` · ${r.periode}` : ''} · Udgave: {r.udgave ?? '—'}
+                </div>
+              </div>
+            );
+          })}
+      </div>
+    </>
+  );
+}
+
 // Tilføj et ejerforhold (person → gods) med rolle, periode, kilde og bogens ordlyd (red_tilfoej_ejerforhold).
-function TilfoejEjerForm({ gods, sources, personer, run, onAendret }: {
-  gods: { id: string; navn: string; slags: string | null }; sources: SourceRow[]; personer: GodsPerson[];
+function TilfoejEjerForm({ gods, sources, personer, forvalgtPersonId, run, onAendret }: {
+  gods: { id: string; navn: string; slags: string | null }; sources: SourceRow[]; personer: GodsPerson[]; forvalgtPersonId?: string;
   run: (c: Change, t: string) => Promise<RunResultat>; onAendret: () => void;
 }) {
-  const [soeg, setSoeg] = useState('');
-  const [personId, setPersonId] = useState<string | null>(null);
+  const forvalgt = forvalgtPersonId ? personer.find((p) => p.id === forvalgtPersonId) : undefined;
+  const [soeg, setSoeg] = useState(forvalgt?.navn ?? '');
+  const [personId, setPersonId] = useState<string | null>(forvalgtPersonId ?? null);
+  const ref = useRef<HTMLDivElement>(null);
+  // Kom redaktøren fra en persons side, rulles formularen i syne (jsdom har ingen scrollIntoView).
+  useEffect(() => { if (forvalgtPersonId) ref.current?.scrollIntoView?.({ block: 'center' }); }, [forvalgtPersonId]);
   const [rolle, setRolle] = useState('ejer');
   const [periode, setPeriode] = useState('');
   const [sourceId, setSourceId] = useState('');
@@ -172,9 +222,9 @@ function TilfoejEjerForm({ gods, sources, personer, run, onAendret }: {
   return (
     <>
       {sektion('Tilføj ejer')}
-      <div style={boks}>
+      <div ref={ref} style={boks}>
         <label htmlFor={id('person')} style={lbl}>Find person</label>
-        <input id={id('person')} value={soeg} onChange={(e) => { setSoeg(e.target.value); setPersonId(null); }} placeholder="Skriv mindst to bogstaver" style={felt} />
+        <input id={id('person')} value={soeg || valgt?.navn || ''} onChange={(e) => { setSoeg(e.target.value); setPersonId(null); }} placeholder="Skriv mindst to bogstaver" style={felt} />
         {!valgt && kandidater.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
             {kandidater.map((p) => (
@@ -191,16 +241,16 @@ function TilfoejEjerForm({ gods, sources, personer, run, onAendret }: {
           {EJERFORHOLD_ROLLER.map((r) => <option key={r.kode} value={r.kode}>{r.label}</option>)}
         </select>
         <label htmlFor={id('periode')} style={{ ...lbl, marginTop: 10 }}>Periode (som bogen skriver den)</label>
-        <input id={id('periode')} value={periode} onChange={(e) => setPeriode(e.target.value)} placeholder="fx 1729-1924" style={felt} />
+        <input id={id('periode')} aria-label="Periode for ejerforholdet" value={periode} onChange={(e) => setPeriode(e.target.value)} placeholder="fx 1729-1924" style={felt} />
         <label htmlFor={id('kilde')} style={{ ...lbl, marginTop: 10 }}>Kilde</label>
-        <select id={id('kilde')} value={sourceId} onChange={(e) => setSourceId(e.target.value)} style={felt}>
+        <select id={id('kilde')} aria-label="Kilde for ejerforholdet" value={sourceId} onChange={(e) => setSourceId(e.target.value)} style={felt}>
           <option value="">Vælg kilde …</option>
           {sources.map((s) => <option key={s.id} value={String(s.id)}>{s.udgave || s.titel || `Kilde ${s.id}`}</option>)}
         </select>
         <label htmlFor={id('side')} style={{ ...lbl, marginTop: 10 }}>Trykt side</label>
         <input id={id('side')} value={side} onChange={(e) => setSide(e.target.value)} placeholder="fx 55 eller 55-56 (valgfri)" style={felt} />
         <label htmlFor={id('citat')} style={{ ...lbl, marginTop: 10 }}>Bogens ordlyd</label>
-        <input id={id('citat')} value={citat} onChange={(e) => setCitat(e.target.value)} placeholder="det bogen skriver om ejerforholdet" style={felt} />
+        <input id={id('citat')} aria-label="Bogens ordlyd for ejerforholdet" value={citat} onChange={(e) => setCitat(e.target.value)} placeholder="det bogen skriver om ejerforholdet" style={felt} />
         <div style={hjaelp}>Person, kilde og bogens ordlyd er påkrævet, så ejerforholdet kan efterprøves.</div>
         <div style={{ marginTop: 10 }}>
           <button type="button" disabled={!kanGemme} onClick={gem} style={knap(kanGemme)}>Tilføj ejer</button>
