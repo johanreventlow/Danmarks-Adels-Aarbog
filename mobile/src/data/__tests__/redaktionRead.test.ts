@@ -745,3 +745,55 @@ test('joinEvidence: dekoration, dødsårsag, klosterindgang, tilnavn og adling k
   expect(ev.felter.dekoration[0].oplysninger[0]).toMatchObject({ vaerdi: 'Opdigtet 0', erKonklusion: true, dato: { raw: '1801' } });
   expect(ev.felter.doedsaarsag[0].faktatype).toBe('dødsårsag');
 });
+
+import { mapGodsEjerforhold } from '../redaktionRead';
+
+describe('mapGodsEjerforhold (#749)', () => {
+  const rel = (id: number, person: number, rolle: string, periode: string | null, extra: Record<string, unknown> = {}) =>
+    ({ id, subjekt_type: 'person', subjekt_id: person, objekt_type: 'estate', objekt_id: 9, rolle, periode_raw: periode, ...extra });
+
+  it('tager kun person→estate med ejerrolle; forpagter og lejer med', () => {
+    const rels = [
+      rel(1, 10, 'ejer', '1800-1810'),
+      rel(2, 11, 'forpagter', '1811-1820'),
+      rel(3, 12, 'lejer', '1821-'),
+      rel(4, 13, 'hører_under', '1800'),
+      rel(5, 14, 'medlem', '1800'),
+      rel(6, 15, 'ejer', '1800', { subjekt_type: 'organisation' }),
+      rel(7, 16, 'ejer', '1800', { objekt_type: 'place' }),
+    ];
+    const out = mapGodsEjerforhold(rels, [], [], []);
+    expect(out.map((o) => o.relationId)).toEqual(['1', '2', '3']);
+    expect(out[1]).toEqual({ relationId: '2', personId: '11', rolle: 'forpagter', periode: '1811-1820', udgave: null });
+  });
+
+  it('udgave via assertion → citation → source, distinkte, sorteret efter aar', () => {
+    const rels = [rel(1, 10, 'ejer', '1800')];
+    const asserts = [{ id: 100, target_type: 'relation', target_id: 1 }];
+    const cits = [
+      { assertion_id: 100, source_id: 3 }, { assertion_id: 100, source_id: 1 },
+      { assertion_id: 100, source_id: 2 }, { assertion_id: 100, source_id: 4 },
+    ];
+    const sources = [
+      { id: 1, titel: 'Opdigtet A', udgave: 'Udg. 1939', aar: 1939 },
+      { id: 2, titel: 'Opdigtet B', udgave: null, aar: 1900 },
+      { id: 3, titel: 'Opdigtet C', udgave: 'Udg. 1939', aar: 1939 },
+      { id: 4, titel: 'Opdigtet D', udgave: 'Udg. 2020', aar: 2020 },
+    ];
+    expect(mapGodsEjerforhold(rels, asserts, cits, sources)[0].udgave).toBe('Opdigtet B, Udg. 1939, Udg. 2020');
+  });
+
+  it('uden assertion/citation → udgave null', () => {
+    expect(mapGodsEjerforhold([rel(1, 10, 'ejer', '1800')], [], [], [])[0].udgave).toBeNull();
+    expect(mapGodsEjerforhold([rel(1, 10, 'ejer', '1800')],
+      [{ id: 100, target_type: 'relation', target_id: 1 }], [], [])[0].udgave).toBeNull();
+  });
+
+  it('sorterer på første årstal; uden årstal sidst; tie-break relationId', () => {
+    const rels = [
+      rel(5, 1, 'ejer', null), rel(4, 1, 'ejer', 'ukendt'), rel(3, 1, 'ejer', '1850-1860'),
+      rel(2, 1, 'ejer', 'fra 1700'), rel(1, 1, 'ejer', '1850'),
+    ];
+    expect(mapGodsEjerforhold(rels, [], [], []).map((o) => o.relationId)).toEqual(['2', '1', '3', '4', '5']);
+  });
+});
