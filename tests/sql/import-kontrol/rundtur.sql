@@ -16,6 +16,7 @@
 -- pg_temp.rt_resultat; til sidst fejler sessionen, hvis en kontrol er rød. Snapshots, tilstande og TOTAL står bagefter i basen
 -- (import_kontrol.snapshot/tilstand), så skelet.sql, audit.sql og uberoert.sql kan køres på dem, og modbeviserne (en bevidst
 -- ændring, der skal vende sammenligningen) kan køres af shell-scriptet. Hashene udskrives som »RUNDTUR_HASH <navn> <sha>«.
+-- Kontrolnavnene står i listen i test-import-rundtur.sh, som kræver, at præcis de kører (RUNDTUR_SLUT kontroller=<antal>).
 \set ON_ERROR_STOP on
 \set QUIET on
 \if :{?ir}
@@ -162,6 +163,90 @@ COMMIT;
 \set klasse ''
 SELECT pg_temp.rt_tjek('indholdsnoegle_aendring_aendrer_total',:'tot_vaerdi'<>:'tot_s5' AND :'tot_evid'<>:'tot_s5'
   AND :'tot_vaerdi_tilbage'=:'tot_s5','påstandsværdi: '||:'tot_vaerdi'||', tilbage: '||:'tot_vaerdi_tilbage'||', S5: '||:'tot_s5');
+
+-- Fix-runde 1 (F4): mutationer af nøglerne selv. (a) referencenøglen family_id i promotionens evidens peges på en anden familie
+-- (referencen oversættes til familiens stabile nøgle, så TOTAL skal vende); (b) en evidensnøgle uden regel er et fund
+-- (INDHOLDSHASH_JSON_NOEGLE_UKENDT: fail-closed, kontrolleret på selve nøgleregelfunktionen, fordi et fund ellers standser
+-- indholdshash.sql uden TOTAL); (c) en persona-nøgle ændres for en importeret ægtefælle uden eksterne id'er: ændringen ses kun
+-- gennem den beregnede komponent =person_persona (ægtefællens nøgle), hvorfra de rækker, der refererer ægtefællen, får en anden
+-- linje. Alle tilbageføres, og TOTAL skal stå som S5.
+-- Fixturen har kun én familie, så family_id peges på en tom kopi af den (id -990001, kun i den levende tabel, ikke på listen).
+SELECT p.id AS mf_id, p.evidence AS mf_evidence, (p.evidence->>'family_id')::bigint AS mf_familie
+  FROM private.interpretation_promotion p WHERE p.evidence ? 'family_id' ORDER BY p.id::text LIMIT 1 \gset
+BEGIN;
+SET LOCAL session_replication_role = replica;
+INSERT INTO public.family SELECT (jsonb_populate_record(NULL::public.family, to_jsonb(f)||jsonb_build_object('id',-990001))).*
+  FROM public.family f WHERE f.id=:mf_familie;
+UPDATE private.interpretation_promotion SET evidence=jsonb_set(evidence,'{family_id}',to_jsonb(-990001::bigint)) WHERE id=:'mf_id'::uuid;
+COMMIT;
+\set klasse slettes
+\ir :ir/indholdshash.sql
+\set tot_fam :total
+\set klasse ''
+BEGIN;
+SET LOCAL session_replication_role = replica;
+UPDATE private.interpretation_promotion SET evidence=:'mf_evidence'::jsonb WHERE id=:'mf_id'::uuid;
+DELETE FROM public.family WHERE id=-990001;
+COMMIT;
+-- supersedes_promotion_id (reference → promotion): den anden strukturelle promotion afløser den første.
+SELECT p.id AS ms_id, p.evidence AS ms_evidence FROM private.interpretation_promotion p
+ WHERE p.evidence ? 'family_id' AND p.id<>:'mf_id'::uuid ORDER BY p.id::text LIMIT 1 \gset
+BEGIN;
+SET LOCAL session_replication_role = replica;
+UPDATE private.interpretation_promotion SET evidence=jsonb_set(evidence,'{supersedes_promotion_id}',to_jsonb(:'mf_id'::text))
+ WHERE id=:'ms_id'::uuid;
+COMMIT;
+\set klasse slettes
+\ir :ir/indholdshash.sql
+\set tot_supersedes :total
+\set klasse ''
+BEGIN;
+SET LOCAL session_replication_role = replica;
+UPDATE private.interpretation_promotion SET evidence=:'ms_evidence'::jsonb WHERE id=:'ms_id'::uuid;
+COMMIT;
+SELECT i.source_persona_id AS mp_id, sp.persona_key AS mp_key
+  FROM private.source_persona_identity i JOIN private.source_persona sp ON sp.id=i.source_persona_id
+ WHERE i.decision_status='accepted'
+   AND NOT EXISTS (SELECT 1 FROM public.person_external_id e WHERE e.person_id=i.canonical_person_id)
+   AND i.canonical_person_id IN (SELECT (w.pk->>'id')::bigint FROM private.creation_import_write w
+                                  WHERE w.import_id=:'imp'::uuid AND w.tabel='person' AND w.op='INSERT')
+ ORDER BY sp.persona_key COLLATE "C" LIMIT 1 \gset
+BEGIN;
+SET LOCAL session_replication_role = replica;
+UPDATE private.source_persona SET persona_key=persona_key||'-sabotage' WHERE id=:'mp_id'::uuid;
+COMMIT;
+\set klasse slettes
+\ir :ir/indholdshash.sql
+\set tot_persona :total
+\set klasse ''
+BEGIN;
+SET LOCAL session_replication_role = replica;
+UPDATE private.source_persona SET persona_key=:'mp_key' WHERE id=:'mp_id'::uuid;
+COMMIT;
+\set klasse slettes
+\ir :ir/indholdshash.sql
+\set tot_noegle_tilbage :total
+\set klasse ''
+BEGIN;
+\ir :ir/hjaelpere.sql
+CREATE FUNCTION pg_temp.rt_ukendt_probe(p_ev jsonb) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE v_ren text:='ingen fejl'; v_uk text:='ingen fejl';
+BEGIN
+  BEGIN PERFORM import_kontrol.json_kolonne_idfri('private.interpretation_promotion','evidence',p_ev);
+  EXCEPTION WHEN OTHERS THEN v_ren:=SQLERRM; END;
+  BEGIN PERFORM import_kontrol.json_kolonne_idfri('private.interpretation_promotion','evidence',p_ev||jsonb_build_object('ukendt_noegle_x',1));
+  EXCEPTION WHEN OTHERS THEN v_uk:=SQLERRM; END;
+  RETURN v_ren||' / '||v_uk;
+END $$;
+SELECT pg_temp.rt_ukendt_probe('{"promotion_kind":"validated_rule"}'::jsonb) AS rt_ukendt \gset
+ROLLBACK;
+SELECT pg_temp.rt_tjek('promotionsevidens_familiereference_aendrer_total',:'tot_fam'<>:'tot_s5','family_id flyttet men TOTAL uændret '||:'tot_fam');
+SELECT pg_temp.rt_tjek('promotionsevidens_promotionsreference_aendrer_total',:'tot_supersedes'<>:'tot_s5' AND :'tot_supersedes'<>:'tot_fam',
+  'supersedes_promotion_id sat men TOTAL uændret '||:'tot_supersedes');
+SELECT pg_temp.rt_tjek('promotionsevidens_ukendt_noegle_er_fund',:'rt_ukendt'='ingen fejl / INDHOLDSHASH_JSON_NOEGLE_UKENDT',:'rt_ukendt');
+SELECT pg_temp.rt_tjek('persona_noegle_aendring_aendrer_total',:'tot_persona'<>:'tot_s5','persona_key ændret men TOTAL uændret '||:'tot_persona');
+SELECT pg_temp.rt_tjek('noegle_mutationer_tilbagefoert_stiller_total_tilbage',:'tot_noegle_tilbage'=:'tot_s5',
+  'efter tilbageføring '||:'tot_noegle_tilbage'||' mod S5 '||:'tot_s5');
 
 -- ===== S6: fortrudt igen (den anden fortrydelse) =====
 BEGIN;

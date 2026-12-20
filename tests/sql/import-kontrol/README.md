@@ -846,18 +846,29 @@ slutter med exit 1.
   nøgle; `batch_id` er undtaget, evidensen indgår via en lukket jsonb-regel), personens persona-anker (en importeret
   ægtefælle uden eksterne id'er) og `=fortolkning_afloest` på fortolkninger (en genåbnet kørsels version 1 har samme
   indhold som den forrige kørsels, der overlever fortrydelsen). En samlet TOTAL uden `klasse` dækker stadig ikke skelet- og
-  auditrækker med jsonb-nøgler uden regel (`basis`, fixturens `fixture`, payload-sha'er).
+  auditrækker med jsonb-nøgler uden regel (`basis`, fixturens `fixture`, payload-sha'er). Rækker i en uklassificeret tabel
+  (klasse `ukendt`) filtreres aldrig væk af `klasse`: deres fund (`INDHOLDSHASH_TABEL_UKENDT`) står altid.
+  **Kendt blind plet (`=fortolkning_afloest`):** komponenten er én bit (findes en afløsende version?). Er der tre eller flere
+  kørsler, er kørsel 1's og kørsel 2's version-1-forslag ombyttelige i nøglen (begge `false`). En accept i kørsel 2, der
+  fejlagtigt afløste kørsel 1's overlevende forslag i stedet for sit eget, giver derfor samme TOTAL og samme skelettal.
+  Tvillingerne giver kun `INDHOLDSHASH_NOEGLE_TVETYDIG` (fail-closed), hvis en række i klassen slettes refererer dem. En
+  robust nøgle ville bruge kørslen (`interpretation_key`-materialet med koersel), hvis den kan gøres id-fri.
 - **`skelet.sql`** (`-v foer -v efter -v import_id [-v nyt=1]`): skeletrækker er kun ændret i `slaegt.status`; slettede
   skeletrækker er kun importens accept-versioner (accepteret, version over 1, `decision_evidence.family_id`, med observation og
   part) på fortrydelsens egen liste (`creation_import_fortrydelse_raekke`); nye skeletrækker kun med `nyt=1` og kun med en
-  INSERT på skrivelisten i vinduet (genkørslens godkendelse, dispositioner og regelfortolkninger).
+  INSERT på skrivelisten i vinduet (genkørslens godkendelse, dispositioner og regelfortolkninger). Er en ny række en
+  accept-version (læst fra den levende tabel), er den et fund, også med `nyt=1`: en genkørsels accept-versioner skal være
+  fjernet igen af den anden fortrydelse (`skelet_s5_lig_s6_minus_accept`, `skelet_glemt_accept_version_opdages`).
 - **`audit.sql`** (`-v foer -v efter`): ingen auditrække forsvinder; en eksisterende ændres kun i `reimport_authorization`
   (`status`, `consumed_at`) og `reimport_batch` (`status`, `finalized_at`, `observed_counts`); nye rækker tælles pr. tabel.
 - **`uberoert.sql`**: en slettet fremmed række i en afledt tabel (`slaegtsnavn_karantaene`) er tilladt (se »Reventlow uberørt«).
 
 Modbeviserne (en kontrol, der aldrig kan blive rød, er ingen test): `tilstand_aendring_aendrer_tilstand`,
 `promotionsevidens_aendring_aendrer_total` og `indholdsnoegle_aendring_aendrer_total` ændrer én række i basen og viser, at
-sammenligningen vender (og at en tilbageføring stiller den tilbage); for `skelet.sql`, `audit.sql` og `uberoert.sql`
+sammenligningen vender (og at en tilbageføring stiller den tilbage); `promotionsevidens_familiereference_aendrer_total`
+(referencenøglen `family_id`), `persona_noegle_aendring_aendrer_total` (kun synlig gennem `=person_persona`) og
+`promotionsevidens_ukendt_noegle_er_fund` (en evidensnøgle uden regel) dækker nøglereglerne; `klasse_filter_skjuler_ikke_ukendt_tabel`
+viser, at `-v klasse` ikke kan skjule en uklassificeret tabel; for `skelet.sql`, `audit.sql` og `uberoert.sql`
 ændres, slettes eller indsættes én række i en kopi af et snapshot (`skelet_aendring_opdages`,
 `skelet_slettet_raekke_opdages`, `skelet_ny_raekke_opdages`, `audit_slettet_opdages`, `audit_aendring_opdages`,
 `uberoert_ikke_afledt_slettet_afvist`).

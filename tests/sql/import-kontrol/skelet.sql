@@ -16,7 +16,8 @@
 --   3. Med -v nyt=1 (en genkørsel mellem snapshottene, S4 mod S6): nye skeletrækker, som importens skriveliste har som INSERT i
 --      vinduet (id > grænse(foer) og ≤ grænse(efter)) for samme tabel og pk: godkendelsen og dispositionerne for den nye
 --      kørsel, og de fortolkninger genkørslen selv opretter (regelfortolkninger og deres observation og part). Uden nyt=1
---      (S1 mod S4) er enhver ny skeletrække et fund. En ny række uden en INSERT på listen er altid et fund.
+--      (S1 mod S4) er enhver ny skeletrække et fund. En ny række uden en INSERT på listen er altid et fund, og det er en ny række,
+--      der er en accept-version (se punkt 2, læst fra den levende tabel), også med nyt=1: den skulle være fjernet igen.
 -- Fejlkoder (én linje pr. fund: »<KODE>: <nøgle> (<detalje>)«; alle fund skrives, så SELECT 1/0 → exit ≠ 0):
 --   IMPORT_SKELET_AENDRET       en række i skeletklassen er ændret i en anden kolonne end slaegt.status (nøgle: <tabel> <pk>);
 --   IMPORT_SKELET_SLETTET       en skeletrække er slettet uden at være en af importens accept-versioner på fortrydelsens liste;
@@ -126,17 +127,30 @@ SELECT 'IMPORT_SKELET_SLETTET', s.tabel||' '||s.pk::text,
                                          AND f2.raekke->>'version'=s.pk->>'version' END))));
 
 -- 3. Nye rækker: kun med nyt=1 og kun, når skrivelisten har en INSERT i vinduet for samme tabel og pk.
+-- Task 18 fix-runde 1 (F1): en ny række, der er en accept-version af importens familie (læst fra den levende tabel: en accepteret
+-- fortolkning med version over 1 og family_id i decision_evidence, eller dens observation eller part), er et fund, selv med nyt=1
+-- og en INSERT på listen. En genkørsels accept-versioner opstår og forsvinder igen inden for vinduet; står de tilbage i snapshot
+-- efter, har den anden fortrydelse glemt dem, og de må ikke dækkes af genkørslens egne INSERT'er.
 CREATE TEMP TABLE sk_ny ON COMMIT DROP AS
 SELECT e.tabel, e.pk,
        EXISTS (SELECT 1 FROM private.creation_import_write w
                 WHERE w.import_id=:'import_id'::uuid AND w.tabel=e.tabel AND w.pk=e.pk AND w.op='INSERT'
-                  AND w.id>:g_foer AND w.id<=:g_efter) AS paa_listen
+                  AND w.id>:g_foer AND w.id<=:g_efter) AS paa_listen,
+       EXISTS (SELECT 1 FROM private.interpretation i
+                WHERE i.status='accepted' AND i.version>1 AND i.decision_evidence ? 'family_id'
+                  AND CASE e.tabel
+                        WHEN 'private.interpretation' THEN i.id::text=e.pk->>'id'
+                        WHEN 'private.interpretation_observation' THEN i.id::text=e.pk->>'interpretation_id'
+                        WHEN 'private.interpretation_party' THEN i.interpretation_key::text=e.pk->>'interpretation_key'
+                                                                AND i.version::text=e.pk->>'version'
+                        ELSE false END) AS er_accept
   FROM sk_efter e LEFT JOIN sk_foer f ON f.tabel=e.tabel AND f.pk=e.pk WHERE f.tabel IS NULL;
 INSERT INTO sk_fund
 SELECT 'IMPORT_SKELET_NY', n.tabel||' '||n.pk::text,
        CASE WHEN :nyt<>1 THEN 'en ny skeletrække, hvor ingen er tilladt (nyt=0)'
-            ELSE 'rækken har ingen INSERT på skrivelisten i vinduet' END
-  FROM sk_ny n WHERE :nyt<>1 OR NOT n.paa_listen;
+            WHEN NOT n.paa_listen THEN 'rækken har ingen INSERT på skrivelisten i vinduet'
+            ELSE 'rækken er en accept-version af importens familie (B50a), som en fortrydelse skulle have fjernet' END
+  FROM sk_ny n WHERE :nyt<>1 OR NOT n.paa_listen OR n.er_accept;
 
 \pset tuples_only on
 \pset format unaligned

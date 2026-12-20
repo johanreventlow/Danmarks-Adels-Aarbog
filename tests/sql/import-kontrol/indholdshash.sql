@@ -146,6 +146,7 @@
 -- 7b L1b Task 18: -v klasse=<slettes|skelet|audit|…> begrænser linjerne (og alle fund) til rækker i den klasse. Mellem to kørsler
 -- af samme import (S1 mod S5) er TOTAL over klassen slettes: det er de rækker, en kørsel skaber. Skeletklassen afspilles og
 -- sammenlignes i skelet.sql, og audit (reimport_event m.fl.) i audit.sql. Uden variablen (eller tom) uændret: alle klasser.
+-- Rækker i en uklassificeret tabel (klasse 'ukendt') filtreres aldrig væk: de giver deres fund også med -v klasse=….
 \if :{?klasse}
 \else
   \set klasse ''
@@ -394,7 +395,9 @@ SELECT x.*,
           LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=l.tabel
           LEFT JOIN ih_rel r ON r.tabel=l.tabel
          WHERE l.netto<>'ingen'
-           AND (:'klasse'='' OR (CASE WHEN l.audit THEN 'audit' ELSE coalesce(k.klasse,'ukendt') END)=:'klasse')) x) y;
+           -- Fix-runde 1 (F2): en uklassificeret tabel (klasse 'ukendt') slipper ALTID gennem klasse-filteret, så dens fund
+           -- (INDHOLDSHASH_TABEL_UKENDT, INDHOLDSHASH_RAEKKE_MANGLER) ikke kan filtreres væk af -v klasse=…
+           AND (:'klasse'='' OR (CASE WHEN l.audit THEN 'audit' ELSE coalesce(k.klasse,'ukendt') END) IN (:'klasse','ukendt'))) x) y;
 
 -- Audit-payload-projektionen (L1a Task 3, Ruling 2): for hver NY/ÆNDRET private.reimport_event-række på listen (klasse
 -- audit; rækken selv tælles stadig kun) en linje »AUDITPAYLOAD|private.reimport_event|<operation>|<element_id>|<sha>«,
