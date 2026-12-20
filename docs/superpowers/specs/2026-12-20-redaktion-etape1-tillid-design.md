@@ -300,7 +300,7 @@ PR 1 fjerner risikoen for at miste arbejde eller slette bogens ord på web strak
 
 **Tilbagerulning:** PR 1 og 3 rulles tilbage ved at gendanne forrige webudgave. PR 2 tilføjer tre læsefunktioner, én
 privat hjælper, én kolonne, der kan stå tom, og én afvisning; de gamle kroppe af `red_slet_relation`,
-`red_publicer_udgave`, `begin_change_set`, `red_placer_sted` og `red_saet_estate` (med gamle signaturer og grants)
+`red_publicer_udgave`, `begin_change_set`, `red_placer_sted`, `red_saet_estate` og `red_sammenlaeg_estate` (med gamle signaturer og grants)
 gemmes i tilbagerulningsfilen.
 
 **Mobil:** følger i issue. Mobilen får spærringen via databasen og skal oversætte fejlkoden i PR 2. Nyt historikpanel
@@ -323,7 +323,7 @@ og øvetilstand som på web følger senere; mobilens kontakt er uændret i etape
 - **Database:** ét sæt fra hver af de 25 kaldesteder uden subjekt eller id findes på den rette post; et ejerforhold findes på både person og
   gods; slettede fakta og relationer findes; fortrydelser følger med; et samlet sæt giver korrekt `antal_poster`;
   grænser og roller afvises; spærringen afviser bogens udsagn og tillader billeder, samme-person og rækker uden påstand;
-  oprettelse af et ejerforhold kan fortrydes trods spærringen.
+  oprettelse af et ejerforhold (tilføjet eller kopieret) kan fortrydes trods spærringen, så længe bogen ikke siden har fået en påstand på samme relation; har den det, afvises fortrydelsen, og bogens udsagn består.
   `test-kort-perioder.sql` (7c) og `test-godser-fase1.sql` (f) sletter i dag et sådant ejerforhold med
   `red_slet_relation` og får en anden vej til samme kontrol. To samtidige forløb (sletning mod ny påstand) prøves i begge rækkefølger.
   To faner, der gemmer samtidig, hvor den ene intet ændrer, giver aldrig »Fortryd« på den andens sæt. En gammel
