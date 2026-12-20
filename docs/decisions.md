@@ -2,6 +2,42 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: byejendom som sjette godsart, og ejerforhold med kilde (2026-12-20)
+
+> Ændrer »godserne ryddes op i to niveauer — majorat og gård« (#471, 2026-11-26/28) på ét punkt: hvad der må høre
+> under et majorat. Design: [byejendom og ejerforhold med kilde](superpowers/specs/2026-12-20-byejendom-og-ejerforhold-med-kilde-design.md).
+
+**Ny art `byejendom` (»Byejendom«).** Palæer, byhuse og frihuse (fx Det Reventlowske Palæ) er ikke gårde og ikke
+majorater. De får deres egen art som en ny række i `vocab` (invariant 2 og 9: ny adfærd er data, ikke en ny tabel).
+For læsere opfører en byejendom sig som en gård: den er synlig, og den tæller ikke som majorat.
+
+**`hører_under` tager gård eller byejendom.** Triggerne `private.validate_estate_slags` og
+`private.validate_estate_relation` accepterer nu begge arter som den underordnede. Fejlteksten er »skal forblive en
+gård eller byejendom«. Det afløser »to niveauer — majorat og gård«: niveauerne er stadig to, men det nederste niveau
+kan nu være en gård eller en byejendom.
+
+**Ejerforhold får en kildebundet vej: `red_tilfoej_ejerforhold`.** Den opretter relationen, en uforanderlig påstand
+(`uforanderlig = true`), en kildehenvisning via `private.red_kildecitation` (trykt side omregnes til PDF-side) og en
+konklusion `afklaret` — i ét ændringssæt, så det kan fortrydes. Den deler låsenøglen `daa-gods-kopi:<person>:<gods>`
+med `red_kopier_ejerforhold`, så de to ikke kan oprette det samme ejerforhold samtidig. Den er den kildebundne vej; den
+kildeløse vej via `red_tilfoej_relation` på personredigeringen findes stadig og er en opfølgning (issue oprettes).
+Webformularen »Tilføj ejer« står i godsredaktionen; mobilens redaktørformular
+følger i et eget issue.
+
+**Åbent punkt: 7b-vinduet.** Den nye writer har ingen 7b-vagt, i lighed med de øvrige godsrelations-writere. Det
+genbesøges mod 7b L1b (#732), så vinduets regler dækker den, når L1b lander.
+
+**Datalæsning, der indlæses efter deploy: Det Reventlowske Palæ.** Palæet var en del af Grevskabet Reventlow
+1685-1776. Begge kilder er DAA 2018-20. Conrad (1644–1708): »til grevskabet Reventlow (3. okt. 1685‑†, oprettet af
+Sandbjerg (købt 1673) med Sottrup (købt 1674) og Snogbæk (købt 1674) (alle i Sottrup S., Nybøl H.)) og det
+Reventlowske palæ (1682-†)«. Bogen nævner grevskab og palæ i samme »til«-klausul, og »oprettet af« dækker også
+palæet (projektejerens læsning 20/12). Conrad Georg (1749–1815): »fik 1776 tilladelse til at sælge palæet mod at købe
+jordegods tæt ved grevskabet Reventlow«, hvilket afslutter palæets tid under grevskabet i 1776. Ejerforholdene
+lægges ind med `red_tilfoej_ejerforhold` og `hører_under` med `red_hoerer_under` som data efter deploy, med projektejerens ja pr. trin.
+
+**Beslægtet datarettelse i prod samme dag (20/12).** »Grevskabet Sandberg« blev slået sammen med »Grevskabet
+Reventlow« (ændringssæt 9765), og grevskabets kortnål flyttet til Sandbjerg (9767).
+
 ## BESLUTTET: mobilappen gemmer en lokal kopi af gæstedata (2026-12-19)
 
 > Projektejeren 19/12 valgte vej A (hele læsermodellen fra sidst, kun afdøde), »Henter dit træ …« og 30 dage.

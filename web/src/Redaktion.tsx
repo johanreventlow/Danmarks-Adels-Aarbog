@@ -3033,11 +3033,11 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     }).filter(Boolean).join(' · ');
     return (
       <>
-        <div style={sectionHeader(24)}>{side === 'majorat' ? 'Gårde under majoratet' : 'Hører under majorat'}</div>
+        <div style={sectionHeader(24)}>{side === 'majorat' ? 'Gårde og byejendomme under majoratet' : 'Hører under majorat'}</div>
         <div style={{ background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, padding: '10px 15px' }}>
           {rows === undefined ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter…</div>
             : rows === 'fejl' ? <div style={{ fontSize: 13.5, color: T.danger }}>Kunne ikke hente koblingerne. (Det betyder ikke, at der ingen er.)</div>
-            : rows.length === 0 ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen gårde er registreret under dette majorat.</div>
+            : rows.length === 0 ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen gårde eller byejendomme er registreret under dette majorat.</div>
             : sorterHoererUnder(rows, (r) => modpart(r).navn).map((r) => {
               const m = modpart(r);
               const kilde = kildeTekst(r);
@@ -3121,6 +3121,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             side={entity === 'majorat' ? 'majorat' : 'estate'}
             godser={recCache.estate}
             sources={sources}
+            personer={persons}
             run={run}
             onAendret={refreshGodser}
             onSammenlagt={(tilId) => { refreshGodser(); openRecord('estate', tilId); }}

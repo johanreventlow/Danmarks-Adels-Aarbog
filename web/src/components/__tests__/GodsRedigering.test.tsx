@@ -15,18 +15,32 @@ const godser: EntityRecord[] = [
   { id: '3', label: 'Andengård', sub: 'gård', badge: '⌂', slags: 'gård' },
   { id: '9', label: 'Grevskabet Prøvested', sub: 'grevskab', badge: '⚜', slags: 'grevskab' },
   { id: '10', label: 'Ikke-et-gods', sub: 'ikke_gods', badge: '⌂', slags: 'ikke_gods' },
+  { id: '4', label: 'Prøvepalæ', sub: 'byejendom', badge: '⌂', slags: 'byejendom' },
+  { id: '5', label: 'Ukendt art', sub: '', badge: '⌂', slags: null },
 ];
 const sources: SourceRow[] = [{ id: 3, titel: 'Prøveårbogen', udgave: 'Prøveudgave 1900', slags: 'DAA-udgave', aar: 1900 }];
 
 const run = vi.fn();
 const onAendret = vi.fn();
 const onSammenlagt = vi.fn();
+const personer = [
+  { id: '70', navn: 'Anna Prøvesen', aar: '1750-1810' },
+  { id: '71', navn: 'Annelise Testesen', aar: '' },
+  { id: '72', navn: 'Bo Eksempel', aar: '1760-1820' },
+];
 const setup = (gods = { id: '1', navn: 'Prøvegård', slags: 'gård' as string | null }, side: 'estate' | 'majorat' = 'estate') =>
-  render(<GodsRedigering gods={gods} side={side} godser={godser} sources={sources} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />);
+  render(<GodsRedigering gods={gods} side={side} godser={godser} sources={sources} personer={personer} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />);
 
 beforeEach(() => { vi.clearAllMocks(); run.mockResolvedValue({ dryRun: false }); });
 
 describe('Navn og art', () => {
+  it('art-vælgeren har »Byejendom«', () => {
+    setup();
+    const art = screen.getByLabelText('Art') as HTMLSelectElement;
+    expect([...art.options].map((o) => o.value)).toEqual(['', 'gård', 'byejendom', 'grevskab', 'baroni', 'stamhus', 'ikke_gods']);
+    expect([...art.options].find((o) => o.value === 'byejendom')?.textContent).toBe('Byejendom');
+  });
+
   it('gem er slået fra, indtil noget er ændret, og sender saetEstate', async () => {
     setup();
     const gem = screen.getByRole('button', { name: 'Gem navn og art' }) as HTMLButtonElement;
@@ -55,26 +69,130 @@ describe('Hører under', () => {
     expect([...valg.options].map((o) => o.textContent)).toEqual(['Vælg …', 'Grevskabet Prøvested']);
     const knap = screen.getByRole('button', { name: 'Sæt under majorat' }) as HTMLButtonElement;
     fireEvent.change(valg, { target: { value: '9' } });
-    fireEvent.change(screen.getByLabelText('Periode (som bogen skriver den)'), { target: { value: '1700-1800' } });
+    fireEvent.change(screen.getByLabelText('Periode (som bogen skriver den)', { selector: '#hu-periode-1' }), { target: { value: '1700-1800' } });
     expect(knap.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Kilde'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Kilde', { selector: '#hu-kilde-1' }), { target: { value: '3' } });
     expect(knap.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Bogens ordlyd'), { target: { value: 'under grevskabet' } });
+    fireEvent.change(screen.getByLabelText('Bogens ordlyd', { selector: '#hu-citat-1' }), { target: { value: 'under grevskabet' } });
     fireEvent.click(knap);
     await vi.waitFor(() => expect(onAendret).toHaveBeenCalled());
     expect(run.mock.calls[0][0]).toMatchObject({ art: 'hoererUnder', subjektId: '1',
       payload: { gaardId: '1', majoratId: '9', periodeRaw: '1700-1800', sourceId: 3, citat: 'under grevskabet' } });
   });
 
-  it('på et majorat vælges kun gårde (ikke majorater og ikke »ikke et gods«)', () => {
+  it('på et majorat vælges kun gårde og byejendomme (ikke majorater, »ikke et gods« eller ukendt art)', () => {
     setup({ id: '9', navn: 'Grevskabet Prøvested', slags: 'grevskab' }, 'majorat');
-    const valg = screen.getByLabelText('Gård') as HTMLSelectElement;
-    expect([...valg.options].map((o) => o.textContent)).toEqual(['Vælg …', 'Prøvegård', 'Prøvegaard', 'Andengård']);
+    const valg = screen.getByLabelText('Gård eller byejendom') as HTMLSelectElement;
+    expect([...valg.options].map((o) => o.textContent)).toEqual(['Vælg …', 'Prøvegård', 'Prøvegaard', 'Andengård', 'Prøvepalæ']);
+    expect(screen.getByRole('button', { name: 'Tilføj gård eller byejendom' })).toBeTruthy();
+  });
+
+  it('en byejendoms side kan sættes under et majorat', () => {
+    setup({ id: '4', navn: 'Prøvepalæ', slags: 'byejendom' }, 'estate');
+    expect(screen.getByText('Sæt under et majorat')).toBeTruthy();
+    const valg = screen.getByLabelText('Majorat') as HTMLSelectElement;
+    expect([...valg.options].map((o) => o.textContent)).toEqual(['Vælg …', 'Grevskabet Prøvested']);
+  });
+
+  it('vises ikke for et gods med ukendt art (databasen afviser det)', () => {
+    setup({ id: '5', navn: 'Ukendt art', slags: null }, 'estate');
+    expect(screen.queryByText('Sæt under et majorat')).toBeNull();
   });
 
   it('vises ikke for et majorat set som gods', () => {
     setup({ id: '9', navn: 'Grevskabet Prøvested', slags: 'grevskab' }, 'estate');
     expect(screen.queryByText('Sæt under et majorat')).toBeNull();
+  });
+});
+
+describe('Tilføj ejer', () => {
+  const knapNavn = 'Tilføj ejer';
+  const find = (soeg: string) => fireEvent.change(screen.getByLabelText('Find person'), { target: { value: soeg } });
+
+  it('kræver person, rolle, kilde og bogens ordlyd, og sender tilfoejEjerforhold', async () => {
+    setup();
+    const knap = screen.getByRole('button', { name: knapNavn }) as HTMLButtonElement;
+    expect((screen.getByLabelText('Rolle') as HTMLSelectElement).value).toBe('ejer');
+    expect([...(screen.getByLabelText('Rolle') as HTMLSelectElement).options].map((o) => o.value))
+      .toEqual(['ejer', 'medejer', 'panthaver', 'forpagter', 'lejer']);
+    expect(knap.disabled).toBe(true);
+    find('anna');
+    fireEvent.click(screen.getByRole('button', { name: /^Anna Prøvesen/ }));
+    expect(knap.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Rolle'), { target: { value: 'medejer' } });
+    fireEvent.change(screen.getByLabelText('Periode (som bogen skriver den)', { selector: '#te-periode-1' }), { target: { value: '1780-1800' } });
+    fireEvent.change(screen.getByLabelText('Kilde', { selector: '#te-kilde-1' }), { target: { value: '3' } });
+    expect(knap.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Trykt side'), { target: { value: '55' } });
+    fireEvent.change(screen.getByLabelText('Bogens ordlyd', { selector: '#te-citat-1' }), { target: { value: 'medejer af gården' } });
+    expect(knap.disabled).toBe(false);
+    fireEvent.click(knap);
+    await vi.waitFor(() => expect(onAendret).toHaveBeenCalled());
+    expect(run.mock.calls[0][0]).toMatchObject({ art: 'tilfoejEjerforhold', subjektType: 'estate', subjektId: '1',
+      payload: { personId: '70', rolle: 'medejer', periodeRaw: '1780-1800', sourceId: 3, sideTrykt: '55', citat: 'medejer af gården' } });
+    // Formularen ryddes efter en LIVE-ændring.
+    expect((screen.getByLabelText('Find person') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Bogens ordlyd', { selector: '#te-citat-1' }) as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Rolle') as HTMLSelectElement).value).toBe('ejer');
+  });
+
+  it('personsøgningen kræver to bogstaver, viser navn og år og højst 12 forslag', () => {
+    setup();
+    find('a');
+    expect(screen.queryByRole('button', { name: /^Anna/ })).toBeNull();
+    find('an');
+    expect(screen.getByRole('button', { name: /^Anna Prøvesen.*1750-1810/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Annelise Testesen/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Bo Eksempel/ })).toBeNull();
+  });
+
+  it('viser #id og mærke for nulevende og private personer i forslag og i »Valgt«', () => {
+    const med = [
+      { id: '201', navn: 'Dorte Eksempelsen', aar: '1980-', levende: true, privat: false },
+      { id: '202', navn: 'Dorte Eksempelsen', aar: '1900-1960', levende: false, privat: true },
+      { id: '203', navn: 'Dorte Eksempelsen', aar: '1850-1910', levende: false, privat: false },
+    ];
+    render(<GodsRedigering gods={{ id: '1', navn: 'Prøvegård', slags: 'gård' }} side="estate" godser={godser} sources={sources}
+      personer={med} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />);
+    fireEvent.change(screen.getByLabelText('Find person'), { target: { value: 'dorte' } });
+    expect(screen.getByRole('button', { name: /#201.*nulevende/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /#202.*privat/ })).toBeTruthy();
+    const ren = screen.getByRole('button', { name: /#203/ });
+    expect(ren.textContent).not.toMatch(/nulevende|privat/);
+    fireEvent.click(screen.getByRole('button', { name: /#201/ }));
+    expect(screen.getByText(/Valgt:/).textContent).toMatch(/#201.*nulevende/);
+  });
+
+  it('begrænser forslagene til 12', () => {
+    const mange = Array.from({ length: 20 }, (_, i) => ({ id: String(100 + i), navn: `Zacharias Nr${i}`, aar: '' }));
+    render(<GodsRedigering gods={{ id: '1', navn: 'Prøvegård', slags: 'gård' }} side="estate" godser={godser} sources={sources}
+      personer={mange} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />);
+    fireEvent.change(screen.getByLabelText('Find person'), { target: { value: 'zach' } });
+    expect(screen.getAllByRole('button', { name: /^Zacharias/ })).toHaveLength(12);
+  });
+
+  it('vises også på majoratsiden og for en byejendom, men ikke for ikke_gods', () => {
+    const { unmount } = setup({ id: '9', navn: 'Grevskabet Prøvested', slags: 'grevskab' }, 'majorat');
+    expect(screen.getByRole('button', { name: knapNavn })).toBeTruthy();
+    unmount();
+    const b = setup({ id: '4', navn: 'Prøvepalæ', slags: 'byejendom' }, 'estate');
+    expect(screen.getByRole('button', { name: knapNavn })).toBeTruthy();
+    b.unmount();
+    setup({ id: '10', navn: 'Ikke-et-gods', slags: 'ikke_gods' }, 'estate');
+    expect(screen.queryByRole('button', { name: knapNavn })).toBeNull();
+  });
+
+  it('rydder ikke formularen efter en dry-run', async () => {
+    run.mockResolvedValue({ dryRun: true });
+    setup();
+    find('anna');
+    fireEvent.click(screen.getByRole('button', { name: /^Anna Prøvesen/ }));
+    fireEvent.change(screen.getByLabelText('Kilde', { selector: '#te-kilde-1' }), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Bogens ordlyd', { selector: '#te-citat-1' }), { target: { value: 'ejer' } });
+    fireEvent.click(screen.getByRole('button', { name: knapNavn }));
+    await vi.waitFor(() => expect(run).toHaveBeenCalled());
+    expect(onAendret).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('Bogens ordlyd', { selector: '#te-citat-1' }) as HTMLInputElement).value).toBe('ejer');
   });
 });
 

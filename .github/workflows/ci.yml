@@ -815,10 +815,11 @@ jobs:
         # Personsletningens samtidighed med stedstrukturen dækkes af trinnet »Fuld personsletning · samtidighed« nedenfor.
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
-      - name: Opgradering fra prods skema (steder-navneform-detalje · blok, DDL-fortryd og fuld verify)
+      # Upgrade-testen for steder-navneform-detalje er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
+      - name: Opgradering fra prods skema (byejendom-ejerforhold · blok og fuld verify)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 7e712234 = prods fase 3. Prøver også 7b-nulvagten og fortryd af en fase 3-kvittering.
-        run: bash tests/sql/test-steder-navneform-detalje-upgrade.sh ci_navneform_detalje_upgrade 7e712234
+        # a5deb404 = prods SQL efter 12/12 §95 (steder-navneform-detalje)
+        run: bash tests/sql/test-byejendom-ejerforhold-upgrade.sh ci_byejendom_upgrade a5deb404
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -1026,6 +1027,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-fase2.sql)
           grep -qx 'OK test-godser-fase2' <<<"$out"
+      - name: Byejendom og ejerforhold med kilde
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-byejendom-ejerforhold.sql)
+          grep -qx 'OK test-byejendom-ejerforhold' <<<"$out"
       - name: Datolæsning af 1939 (#409)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-dato-409.sql)

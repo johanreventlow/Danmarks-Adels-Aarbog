@@ -767,7 +767,7 @@ export type EntityRecord = { id: string; label: string; sub: string; badge: stri
 // Trivielt læsbare entiteter (én tabel). Family/majorat/hverv/medie har ikke en simpel
 // liste-kilde og returnerer tom (UI viser "kommer"-tilstand) — dedikerede reads er follow-up.
 // --- Majorater (#554 trin 1): gårde under et majorat over tid ---
-// Majorat-arterne i vocab 'estate_slags' (schema.sql). »gård« og »ikke_gods« er ikke majorater.
+// Majorat-arterne i vocab 'estate_slags' (schema.sql). »gård«, »byejendom« og »ikke_gods« er ikke majorater.
 export const MAJORAT_SLAGS = ['grevskab', 'baroni', 'stamhus'] as const;
 
 export type HoererUnder = {
