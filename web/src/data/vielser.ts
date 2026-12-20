@@ -2,7 +2,7 @@
 // (date_min/date_max). Gæster må læse de tre tabeller (RLS), så der kræves ingen ny RPC. Nøglen er family-id'et
 // fra familieIderForPerson; værdien er færdig tekst fra fmtVielse. Familier uden brugbar dato udelades.
 // Enhver fejl giver {}: siden viser så bare ingen ⚭, og familien er stadig korrekt.
-import { getAll, medForfaedre, stedForFaktaFraRaekker, vielsesDatoerPrFamilie, vielsesStederPrFamilie, type ForaeldreRaekke, type StedRaekke, type VielsesSted } from '@daa/core';
+import { getAll, medForfaedre, parKilderPrFamilie, stedForFaktaFraRaekker, vielsesDatoerPrFamilie, vielsesStederPrFamilie, type ForaeldreRaekke, type ParKilder, type StedRaekke, type VielsesSted } from '@daa/core';
 import { supabase } from '../supabase';
 
 type Id = number | string;
@@ -59,6 +59,29 @@ export async function hentVielsesSteder(familyIds: string[]): Promise<Record<str
       // udgaven forbliver ukendt
     }
     return vielsesStederPrFamilie(facts.map((f) => ({ id: f.id, subjekt_id: f.subjekt_id })), kort, kilder);
+  } catch {
+    return {};
+  }
+}
+
+// De kilder, parrets vielse og skilsmisse er citeret fra (fact → conclusion og assertion → citation), så en uenig
+// dato kan tilskrives sin udgave. Tolerant: fejl giver {}, og så står datoen uden note.
+export async function hentParKilder(familyIds: string[]): Promise<Record<string, ParKilder>> {
+  if (!familyIds.length) return {};
+  try {
+    const facts = await getAll<{ id: Id; subjekt_id: Id; faktatype: string }>(() =>
+      supabase.from('fact').select('id,subjekt_id,faktatype').eq('subjekt_type', 'family').in('faktatype', ['vielse', 'skilsmisse'])
+        .in('subjekt_id', familyIds).order('id'));
+    if (!facts.length) return {};
+    const konkl = await getAll<{ target_id: Id; valgt_assertion_id: Id | null }>(() =>
+      supabase.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact')
+        .in('status', ['afklaret', 'omstridt']).in('target_id', facts.map((f) => f.id)).order('id'));
+    const assertions = await getAll<{ id: Id; target_id: Id }>(() =>
+      supabase.from('assertion').select('id,target_id').eq('target_type', 'fact').in('target_id', facts.map((f) => f.id)).order('id'));
+    if (!assertions.length) return {};
+    const citationer = await getAll<{ assertion_id: Id; source_id: Id | null }>(() =>
+      supabase.from('citation').select('assertion_id,source_id').in('assertion_id', assertions.map((a) => a.id)).order('id'));
+    return parKilderPrFamilie(facts, konkl, assertions, citationer);
   } catch {
     return {};
   }

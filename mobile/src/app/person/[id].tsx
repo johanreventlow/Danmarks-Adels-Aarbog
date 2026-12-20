@@ -21,9 +21,9 @@ import { StripedPlaceholder } from '../../components/StripedPlaceholder';
 import { TopBar } from '../../components/TopBar';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
-  bogensNavnTekst, byggFokusRaekker, byggStatuslinje, familieIderForPerson, faktaLinjeVaerdi, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, grupperKunI, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, ogsaaSomTekst, slaegtskabsKontekst, udgaveNoteTekst, vaerdierMedSted, vielseVisningPrAegtefaelle, visningForFoedtISlaegten,
+  bogensNavnTekst, byggFokusRaekker, byggStatuslinje, familieIderForPerson, faktaLinjeVaerdi, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, skilsmisseNoterPrAegtefaelle, grupperKunI, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, ogsaaSomTekst, slaegtskabsKontekst, udgaveNoteTekst, vaerdierMedSted, vielseVisningPrAegtefaelle, visningForFoedtISlaegten,
 } from '@daa/core';
-import type { BioSourceVersion, UdgaveFaktaVisning, VielsesSted } from '@daa/core';
+import type { BioSourceVersion, ParKilder, UdgaveFaktaVisning, VielsesSted } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
 import { livsrejseBegivenheder } from '../../data/kort';
 import { godserTilVisning } from '../../data/personGodser';
@@ -32,7 +32,7 @@ import { byggPersonUdgave } from '../../data/personUdgave';
 import { linjeTekst, slaegtskabsLinje } from '../../data/slaegtskabsLinje';
 import { fetchPublicBioVersionsForPerson } from '../../data/publicBioVersions';
 import { parentsOf, spousesOf } from '../../data/selectors';
-import { hentVielsesDatoer, hentVielsesSteder, vielsesFamilier } from '../../data/vielser';
+import { hentParKilder, hentVielsesDatoer, hentVielsesSteder, vielsesFamilier } from '../../data/vielser';
 import { erPortraetSlags, usePersonMedia } from '../../lib/media';
 import { supabase } from '../../lib/supabase';
 import { selectMeId, useStore } from '../../store/useStore';
@@ -112,6 +112,8 @@ export default function PersonScreen() {
   const [vielser, setVielser] = useState<{ personId: string; byFam: Record<string, string> } | null>(null);
   // #737: vielsesstedet hentes for sig (tolerant: fejl giver ingen sted, datoen står alene), bundet til personen.
   const [vielseSteder, setVielseSteder] = useState<{ personId: string; steder: Record<string, VielsesSted> } | null>(null);
+  // Datoernes udgaver (tolerant: fejl giver ingen noter), så en anden udgaves uenige dato nævnes.
+  const [parKilder, setParKilder] = useState<{ personId: string; kilder: Record<string, ParKilder> } | null>(null);
   useEffect(() => {
     let current = true;
     if (!personId || !familieNoegle) return () => { current = false; };
@@ -121,6 +123,9 @@ export default function PersonScreen() {
     });
     void hentVielsesSteder(supabase, ider).then((steder) => {
       if (current) setVielseSteder({ personId, steder });
+    });
+    void hentParKilder(supabase, ider).then((kilder) => {
+      if (current) setParKilder({ personId, kilder });
     });
     return () => { current = false; };
   }, [personId, familieNoegle]);
@@ -152,12 +157,16 @@ export default function PersonScreen() {
   const erValgtPerson = meId === person.id;
   const parents = parentsOf(model, person.id);
   const spouses = spousesOf(model, person.id);
-  // Dato og sted pr. ægtefælle; core vælger nyeste udgaves sted og skriver noter om andre udgavers uenige sted (#737).
+  // Dato og sted pr. ægtefælle; core vælger nyeste udgaves sted og skriver noter om andre udgavers uenige sted (#737) og dato.
+  const aegteskaber = familieIderForPerson(model.indexes, person.id).aegteskaber;
+  const kilderNu = parKilder?.personId === person.id ? parKilder.kilder : {};
   const vielseVisning = vielseVisningPrAegtefaelle(
-    familieIderForPerson(model.indexes, person.id).aegteskaber,
+    aegteskaber,
     vielser?.personId === person.id ? vielser.byFam : {},
     vielseSteder?.personId === person.id ? vielseSteder.steder : {},
-    model.udgaver ?? []);
+    model.udgaver ?? [],
+    kilderNu);
+  const skiltNoter = skilsmisseNoterPrAegtefaelle(model, person.id, aegteskaber, model.udgaver ?? [], kilderNu);
   const kunI = kunIAeldreTekst(model, person.id);
   // Statuslinjen under årene (spec 2026-11-27): ét sted for titel, adelsnavn og ægteskabstitel. Hof-/rangtitler kommer
   // fra afklarede titel-fakta og embedsroller, så de er først med, når personens fakta er hentet (null før).
@@ -345,7 +354,7 @@ export default function PersonScreen() {
           <Section title="Gift med">
             {spouses.map((sp, i) => (
               <PersonRaekke key={(sp.id ?? sp.name) + i} navn={sp.name}
-                aar={sp.id ? model.byId[sp.id]?.years : undefined} vielse={sp.id ? vielseVisning[sp.id]?.tekst : undefined} noter={sp.id ? vielseVisning[sp.id]?.noter : undefined} skilt={sp.id ? skiltTekst(sp.id) : undefined}
+                aar={sp.id ? model.byId[sp.id]?.years : undefined} vielse={sp.id ? vielseVisning[sp.id]?.tekst : undefined} noter={sp.id ? [...(vielseVisning[sp.id]?.noter ?? []), ...(skiltNoter[sp.id] ?? [])] : undefined} skilt={sp.id ? skiltTekst(sp.id) : undefined}
                 onPress={sp.id ? () => router.push(`/person/${sp.id}`) : undefined} />
             ))}
           </Section>

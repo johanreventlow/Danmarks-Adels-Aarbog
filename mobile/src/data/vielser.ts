@@ -4,8 +4,8 @@
 // @daa/core); hentningen er mobilens egen og deler hver id-liste i bidder à højst 200 (gæsteloftet 3 s pr. kald).
 // Tolerant: enhver fejl, eller ingen klient, giver {} — så står der bare ingen ⚭, og familien er stadig korrekt.
 import {
-  familieIderForPerson, getAll, medForfaedre, stedForFaktaFraRaekker, vielsesDatoerPrFamilie, vielsesStederPrFamilie,
-  type ForaeldreRaekke, type ModelIndexes, type StedRaekke, type VielsesSted,
+  familieIderForPerson, getAll, medForfaedre, parKilderPrFamilie, stedForFaktaFraRaekker, vielsesDatoerPrFamilie, vielsesStederPrFamilie,
+  type ForaeldreRaekke, type ModelIndexes, type ParKilder, type StedRaekke, type VielsesSted,
 } from '@daa/core';
 import type { supabase } from '../lib/supabase';
 import { chunks } from './bidder';
@@ -93,6 +93,40 @@ export async function hentVielsesSteder(sb: NonNullable<typeof supabase> | null,
       // udgaven forbliver ukendt
     }
     return vielsesStederPrFamilie(facts.map((f) => ({ id: f.id, subjekt_id: f.subjekt_id })), kort, kilder);
+  } catch {
+    return {};
+  }
+}
+
+// De kilder, parrets vielse og skilsmisse er citeret fra (fact → conclusion og assertion → citation), så en uenig
+// dato kan tilskrives sin udgave. Tolerant: fejl giver {}, og så står datoen uden note.
+export async function hentParKilder(sb: NonNullable<typeof supabase> | null, familyIds: string[]): Promise<Record<string, ParKilder>> {
+  if (!sb || !familyIds.length) return {};
+  try {
+    const facts: (FactRow & { faktatype: string })[] = [];
+    for (const bid of chunks([...new Set(familyIds)], VIELSE_BID)) {
+      facts.push(...await getAll<FactRow & { faktatype: string }>(() =>
+        sb.from('fact').select('id,subjekt_id,faktatype').eq('subjekt_type', 'family').in('faktatype', ['vielse', 'skilsmisse'])
+          .in('subjekt_id', bid).order('id')));
+    }
+    if (!facts.length) return {};
+    const konkl: KonklRow[] = [];
+    for (const bid of chunks(facts.map((f) => f.id), VIELSE_BID)) {
+      konkl.push(...await getAll<KonklRow>(() =>
+        sb.from('conclusion').select('target_id,valgt_assertion_id').eq('target_type', 'fact')
+          .in('status', ['afklaret', 'omstridt']).in('target_id', bid).order('id')));
+    }
+    const assertions: { id: Id; target_id: Id }[] = [];
+    for (const bid of chunks(facts.map((f) => f.id), VIELSE_BID)) {
+      assertions.push(...await getAll<{ id: Id; target_id: Id }>(() =>
+        sb.from('assertion').select('id,target_id').eq('target_type', 'fact').in('target_id', bid).order('id')));
+    }
+    const citationer: { assertion_id: Id; source_id: Id | null }[] = [];
+    for (const bid of chunks(assertions.map((a) => a.id), VIELSE_BID)) {
+      citationer.push(...await getAll<{ assertion_id: Id; source_id: Id | null }>(() =>
+        sb.from('citation').select('assertion_id,source_id').in('assertion_id', bid).order('id')));
+    }
+    return parKilderPrFamilie(facts, konkl, assertions, citationer);
   } catch {
     return {};
   }
