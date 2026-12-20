@@ -1,0 +1,107 @@
+#!/bin/bash
+# Fjerner en arbejdsmappe og dens lokale gren, men kun når intet går tabt, og kun efter en bekræftelse.
+#
+#   tools/worktree/worktree-down <mappe> <forventet gren>
+#
+# Sletning kræver, at projektejeren selv taster grenens navn i en terminal. Uden terminal (fx kørt af en agent)
+# vises kun listen, og intet slettes; der er med vilje intet flag eller nogen kode, som kan erstatte svaret.
+#
+# Grenen på GitHub røres aldrig. Filindhold vises aldrig (env-filer kan rumme nøgler), kun navn og størrelse.
+#
+# Exit: 0 fjernet · 1 afvist eller fejl (intet slettet, medmindre teksten siger andet) · 2 forkert kald · 4 kun liste (ingen terminal)
+set -euo pipefail
+
+brug() { echo "Brug: worktree-down <mappe> <forventet gren>" >&2; exit 2; }
+fejl() { echo "FEJL: $*" >&2; exit 1; }
+
+[ $# -eq 2 ] || brug
+[ -d "$1" ] || fejl "mappen findes ikke: $1"
+sti=$(cd "$1" && pwd -P); gren="$2"
+
+faelles=$(git -C "$sti" rev-parse --path-format=absolute --git-common-dir) || fejl "ikke en git-mappe: $sti"
+hoved=$(cd "$(dirname "$faelles")" && pwd -P)
+[ "$(git -C "$sti" rev-parse --show-toplevel)" = "$sti" ] || fejl "$sti er ikke roden af en arbejdsmappe"
+[ "$sti" != "$hoved" ] || fejl "hovedmappen kan ikke fjernes"
+case "$gren" in main|master) fejl "$gren slettes aldrig" ;; esac
+
+echo "→ Henter origin"
+git -C "$hoved" fetch --quiet origin
+
+# Alle kontroller køres, før der afvises, så hele billedet ses på én gang.
+afvist=0
+ok() { echo "   ok     $*"; }
+nej() { echo "   NEJ    $*"; afvist=1; }
+echo "→ Kontrol"
+
+paa=$(git -C "$sti" branch --show-current)
+if [ "$paa" = "$gren" ]; then ok "mappen står på $gren"
+else nej "mappen står på »${paa:-løsrevet HEAD}«, ikke på $gren"; fi
+
+laas=$(git -C "$hoved" worktree list --porcelain | awk -v s="worktree $sti" '
+  /^worktree /{her=($0==s)} her && /^locked/{print}')
+if [ -z "$laas" ]; then ok "mappen er ikke låst"
+else nej "mappen er låst: ${laas#locked }"; fi
+
+# En proces med arbejdsmappe herinde er typisk en anden Claude-session, en dev-server eller en testkørsel.
+brugere=$(lsof -a -d cwd -u "$(id -u)" -Fpcn 2>/dev/null | awk -v s="$sti" '
+  /^p/{p=substr($0,2)} /^c/{c=substr($0,2)}
+  /^n/{n=substr($0,2); if (n==s || index(n, s "/")==1) printf "%s (pid %s) ", c, p}' || true)
+if [ -z "$brugere" ]; then ok "ingen proces arbejder i mappen"
+else nej "i brug af: $brugere"; fi
+
+ucommittet=$(git -C "$sti" status --porcelain --untracked-files=all)
+if [ -z "$ucommittet" ]; then ok "intet ucommittet"
+else nej "ucommittet:"; printf '%s\n' "$ucommittet" | head -20 | sed 's/^/            /'; fi
+
+if oid=$(git -C "$hoved" rev-parse --verify --quiet "refs/heads/$gren"); then
+  antal=$(git -C "$hoved" rev-list --count "$oid" --not --remotes=origin)
+  if [ "$antal" = 0 ]; then ok "intet upushet"; else nej "$antal commit(s) findes ikke på GitHub"; fi
+  if git -C "$hoved" merge-base --is-ancestor "$oid" origin/main; then ok "grenen er merget i origin/main"
+  else nej "grenen er ikke merget i origin/main"; fi
+else
+  nej "den lokale gren $gren findes ikke"
+fi
+
+if [ "$afvist" = 1 ]; then echo; echo "Afvist. Intet er slettet."; exit 1; fi
+
+# git worktree remove sletter ignorerede filer uden varsel. Alt, der ikke kan gendannes med npm ci eller et byg,
+# vises derfor for sig, med besked om en identisk kopi ligger i hovedmappen.
+egne=""; genskabes=""
+while IFS= read -r -d '' post; do
+  f="${post:3}"; f="${f%/}"
+  kb=$(du -sk "$sti/$f" | cut -f1)
+  case "/$f/" in
+    */node_modules/*|*/dist/*|*/.expo/*|*/.vite/*|*/__pycache__/*|*/.pytest_cache/*|*/.DS_Store/*|*.tsbuildinfo/)
+      genskabes+="   $f (${kb} KB)"$'\n' ;;
+    *)
+      if [ -f "$sti/$f" ] && [ ! -L "$sti/$f" ]; then
+        if cmp -s "$sti/$f" "$hoved/$f"; then note="identisk med hovedmappens"; else note="FINDES KUN HER i denne udgave"; fi
+      elif [ -L "$sti/$f" ]; then note="symlink; kun linket slettes"
+      else note="mappe med $(find "$sti/$f" -type f | wc -l | tr -d ' ') filer, IKKE sammenlignet"; fi
+      egne+="   $f (${kb} KB) – $note"$'\n' ;;
+  esac
+done < <(git -C "$sti" status --porcelain -z --ignored | grep -z '^!! ' || true)
+
+liste="Slettes:
+   mappen        $sti ($(du -sh "$sti" | cut -f1 | tr -d ' '))
+   lokal gren    $gren ($(git -C "$hoved" log -1 --format='%h %s' "$oid"))
+Ignorerede filer, der ikke kan genskabes automatisk:
+${egne:-   ingen
+}Genskabes med npm ci/byg:
+${genskabes:-   ingen
+}Røres ikke:
+   origin/$gren på GitHub"
+echo; printf '%s\n\n' "$liste"
+if [ ! -t 0 ]; then
+  echo "Intet er slettet. Projektejeren sletter selv i en terminal med: $0 $sti $gren"
+  exit 4
+fi
+read -r -p "Skriv grenens navn for at slette, alt andet afbryder: " svar
+[ "$svar" = "$gren" ] || fejl "afbrudt. Intet er slettet."
+
+# Aldrig --force eller -D. Upstream sættes til origin/main, fordi »branch -d« ellers sammenligner med hovedmappens
+# HEAD, som kan være en gammel gren.
+git -C "$hoved" worktree remove "$sti"
+echo "Mappen er fjernet."
+git -C "$hoved" branch --quiet --set-upstream-to=origin/main "$gren"
+git -C "$hoved" branch -d "$gren" 2>/dev/null || fejl "mappen er fjernet, men grenen $gren står tilbage"
