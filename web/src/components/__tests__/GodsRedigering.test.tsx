@@ -32,7 +32,7 @@ describe('Navn og art', () => {
   it('art-vælgeren har »Byejendom«', () => {
     setup();
     const art = screen.getByLabelText('Art') as HTMLSelectElement;
-    expect([...art.options].map((o) => o.value)).toContain('byejendom');
+    expect([...art.options].map((o) => o.value)).toEqual(['', 'gård', 'byejendom', 'grevskab', 'baroni', 'stamhus', 'ikke_gods']);
     expect([...art.options].find((o) => o.value === 'byejendom')?.textContent).toBe('Byejendom');
   });
 
@@ -87,6 +87,11 @@ describe('Hører under', () => {
     expect(screen.getByText('Sæt under et majorat')).toBeTruthy();
     const valg = screen.getByLabelText('Majorat') as HTMLSelectElement;
     expect([...valg.options].map((o) => o.textContent)).toEqual(['Vælg …', 'Grevskabet Prøvested']);
+  });
+
+  it('vises ikke for et gods med ukendt art (databasen afviser det)', () => {
+    setup({ id: '5', navn: 'Ukendt art', slags: null }, 'estate');
+    expect(screen.queryByText('Sæt under et majorat')).toBeNull();
   });
 
   it('vises ikke for et majorat set som gods', () => {

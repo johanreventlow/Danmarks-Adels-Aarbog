@@ -22,7 +22,7 @@ describe('estates', () => {
   });
   it('erIkkeGods er kun sand for ikke_gods', () => {
     expect(erIkkeGods('ikke_gods')).toBe(true);
-    for (const s of ['gård', 'grevskab', 'baroni', 'stamhus', '', null, undefined]) expect(erIkkeGods(s)).toBe(false);
+    for (const s of ['gård', 'byejendom', 'grevskab', 'baroni', 'stamhus', '', null, undefined]) expect(erIkkeGods(s)).toBe(false);
   });
   it('estateKanonisk følger sammenlagt_i og lader andre id uberørte', () => {
     const m = new Map([['405', '5']]);

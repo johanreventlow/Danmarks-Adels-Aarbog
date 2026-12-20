@@ -106,7 +106,7 @@ function HoererUnderForm({ gods, side, godser, sources, run, onAendret }: {
     if (res && !res.dryRun) { setModpart(''); setPeriode(''); setCitat(''); onAendret(); }
   };
   // Et gods, der hverken er gård eller byejendom, kan ikke sættes under et majorat herfra (majorater og »ikke et gods«).
-  if (side === 'estate' && (erMajorat(gods.slags) || gods.slags === 'ikke_gods')) return null;
+  if (side === 'estate' && !erGaardEllerByejendom(gods.slags)) return null;
   const id = (s: string) => `hu-${s}-${gods.id}`;
   return (
     <>
