@@ -453,7 +453,7 @@ echo "OK 5h en navneform med en detalje uden for ordlyden får blokken til at fe
 
 # 6) 7b's import-rygrad-l1b efter vores blok (kun hvis blokken findes i db-migrations.sql). Steder-navneform er i prod
 #    (§93), og L1b's flettede kopier af creation_import_tabelklasse/person_purge_* kender fact_stedform, så rækkefølgen
-#    »l1b før steder-navneform« findes ikke længere. Den fulde prod-kæde (a5deb404 → l1b) prøves i test-import-rygrad-upgrade.sh.
+#    »l1b før steder-navneform« findes ikke længere. Den fulde prod-kæde (65725957 → l1b) prøves i test-import-rygrad-upgrade.sh.
 if grep -q '^-- BEGIN import-rygrad-l1b$' db-migrations.sql; then
   skaer import-rygrad-l1b > "$tmp/l1b.sql"
   [ -s "$tmp/l1b.sql" ] && [ "$(tail -1 "$tmp/l1b.sql")" = '-- END import-rygrad-l1b' ] || fail "kunne ikke skære import-rygrad-l1b ud"
