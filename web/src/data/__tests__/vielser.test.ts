@@ -15,6 +15,9 @@ vi.mock('../../supabase', () => ({
         select: () => b,
         eq: (k: string, v: unknown) => (post.filtre.push(['eq', k, v]), b),
         in: (k: string, v: unknown) => (post.filtre.push(['in', k, v]), b),
+        not: () => b,
+        // direkte await af kæden (fx place-opslaget uden getAll)
+        then: (res: (v: Svar) => unknown) => res(svar[table] ?? { data: [], error: null }),
         order: () => b,
         range: async () => svar[table] ?? { data: [], error: null },
       };
@@ -23,7 +26,7 @@ vi.mock('../../supabase', () => ({
   },
 }));
 
-const { hentVielsesDatoer } = await import('../vielser');
+const { hentVielsesDatoer, hentVielsesSteder } = await import('../vielser');
 
 beforeEach(() => {
   kald = [];
@@ -74,5 +77,47 @@ describe('hentVielsesDatoer', () => {
   it('fejl giver tomt resultat', async () => {
     svar.conclusion = { data: null, error: { message: 'nede' } };
     expect(await hentVielsesDatoer(['265'])).toEqual({});
+  });
+});
+
+// #737: vielsesstedet (fact.sted_id → place) og udgaven via kilderne på faktummets påstande (assertion → citation).
+describe('hentVielsesSteder', () => {
+  const stedFact = (id: number, fam: number, stedId: number, navn: string, parent: number | null = null) =>
+    ({ id, subjekt_id: fam, sted_id: stedId, faktatype: 'vielse', place: { navn, type: 'by', parent_id: parent } });
+  beforeEach(() => {
+    svar = {
+      fact: { data: [stedFact(1, 265, 10, 'Gammelby'), stedFact(2, 266, 11, 'Nyby')], error: null },
+      assertion: { data: [{ id: 21, target_id: 1 }, { id: 22, target_id: 2 }], error: null },
+      citation: { data: [{ assertion_id: 21, source_id: 7 }, { assertion_id: 22, source_id: 8 }], error: null },
+      place: { data: [{ id: 10, parent_id: null }, { id: 11, parent_id: null }], error: null },
+    };
+  });
+
+  it('sted og kilder pr. familie; opslagene samles (ingen N+1)', async () => {
+    const ud = await hentVielsesSteder(['265', '266']);
+    expect(ud['265'].sted).toMatchObject({ stedId: 10, navn: 'Gammelby' });
+    expect(ud['265'].kilder).toEqual(['7']);
+    expect(ud['265'].sted.kaedeUkendt).toBeUndefined();
+    expect(ud['266'].kilder).toEqual(['8']);
+    expect(kald.filter((k) => k.table === 'fact')).toHaveLength(1);
+    expect(kald.filter((k) => k.table === 'citation')).toHaveLength(1);
+    expect(kald.find((k) => k.table === 'fact')!.filtre).toContainEqual(['eq', 'faktatype', 'vielse']);
+  });
+
+  it('fejl i kilderne: stedet står uden kilder; fejl i forælderopslaget giver ukendt kæde', async () => {
+    svar.citation = { data: null, error: { message: 'nede' } };
+    svar.place = { data: null, error: { message: 'nede' } };
+    svar.fact = { data: [stedFact(1, 265, 10, 'Gammelby', 99), stedFact(2, 266, 11, 'Nyby', 98)], error: null }; // forælder skal slås op
+    const ud = await hentVielsesSteder(['265', '266']);
+    expect(ud['265'].kilder).toEqual([]);
+    expect(ud['265'].sted.kaedeUkendt).toBe(true);
+  });
+
+  it('fejl i stedopslaget giver {}; tom liste kalder ikke databasen', async () => {
+    svar.fact = { data: null, error: { message: 'nede' } };
+    expect(await hentVielsesSteder(['265'])).toEqual({});
+    kald = [];
+    expect(await hentVielsesSteder([])).toEqual({});
+    expect(kald).toEqual([]);
   });
 });
