@@ -2,6 +2,32 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: fortryd af en hel import — vindue, personsletning og kortredaktøren (7b L1b PR 3, 2026-12-20)
+
+> Projektejeren godkendte 20/12 de foreløbige afgørelser fra PR 3 (#732). Detaljer og begrundelser:
+> [PR 3's afgørelser](superpowers/plans/7b-l1b/pr3-afgoerelser.md) (B55, B55a, B55b, B62, B63 og §15).
+
+**Kortredaktøren efter 14 dage.** `private.kortred_7b_aaben` svarer ikke længere »åben« 14 dage efter importens
+`publiceret_at`. Steder, som en import har skrevet, låses derfor ikke for kortredaktøren for altid, selv om ingen kalder
+`red_luk_import_vindue`. En fremmed ændring inden 14 dage låser stadig, hvilket er den sikre retning. Funktionen stammer fra
+blokken `steder-navneform`; den bloks DDL-fortryd kan ikke bruges efter L1b og er markeret forældet.
+
+**Personsletning går forud for en åben import (B55, B55a, B55b).** Personsletning (GDPR) af en offentlig partner eller en
+ægtefælle, som importen har oprettet, må ændre en aktiveret eller skjult import: importens vielse og dens egne promotions
+slettes med personen. Purgens change_set lukker importens fortrydelsesvindue, så importen derefter ikke kan fortrydes
+automatisk. Importens egne familier blokerer stadig; brug fortryd.
+
+**Slægtens skelet kan ses før aktivering (B62).** `slaegt`, `lineage` og `family` er offentlige opslagstabeller uden
+personoplysninger (db-rls.sql §1), også for en import, der endnu ikke er aktiveret. Personer, medlemskaber, fakta,
+relationer og narrativer er skjult, indtil importen aktiveres.
+
+**Personsletning når personer, som en fortrydelse har slettet (B63).** `red_slet_person_helt` og dens preview accepterer et
+id uden `person`-række, når id'et har spor i fortrydelsens kopier, i `reimport_event.canonical_person_id` eller i
+historikken. Kun disse spor tages, under samme lås-, preview- og manifestkontrakt. Det udvider gaten i prod.
+
+**Fortrydelse spærres af læserspor (B53, bevidst).** Et bogmærke, en note eller et forslag på en importperson spærrer
+fortrydelsen, til rækken er fjernet i hånden: fortryd må aldrig fjerne noget, importen ikke selv har skabt.
+
 ## BESLUTTET: personsiden viser vielsesstedet efter samme regel som kortet (#737, 2026-12-20)
 
 > Lukker undtagelsen for vielser i beslutningen om #731 (2026-12-19).
