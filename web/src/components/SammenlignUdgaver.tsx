@@ -68,15 +68,17 @@ function foldAdvice(grund: string): string | null {
 }
 
 export function SammenlignUdgaver({ role, dryRun = true }: { role?: string; dryRun?: boolean }) {
-  const [sources, setSources] = useState<SourceRow[]>(() => senesteDatasaet?.sources ?? []);
-  const [personer, setPersoner] = useState<RedMatchPerson[]>(() => senesteDatasaet?.personer ?? []);
-  const [afviste, setAfviste] = useState<MatchRelationPar[]>(() => senesteDatasaet?.afviste ?? []);
-  const [linkede, setLinkede] = useState<MatchRelationPar[]>(() => senesteDatasaet?.linkede ?? []);
-  const [matchAudit, setMatchAudit] = useState<MatchAuditPost[]>(() => senesteDatasaet?.matchAudit ?? []);
+  // Cachen rummer levende og skjulte personer og overlever et brugerskift i samme fane: kun redaktøren må se den.
+  const cache = role === 'redaktion' ? senesteDatasaet : null;
+  const [sources, setSources] = useState<SourceRow[]>(() => cache?.sources ?? []);
+  const [personer, setPersoner] = useState<RedMatchPerson[]>(() => cache?.personer ?? []);
+  const [afviste, setAfviste] = useState<MatchRelationPar[]>(() => cache?.afviste ?? []);
+  const [linkede, setLinkede] = useState<MatchRelationPar[]>(() => cache?.linkede ?? []);
+  const [matchAudit, setMatchAudit] = useState<MatchAuditPost[]>(() => cache?.matchAudit ?? []);
   const [familieGraf, setFamilieGraf] = useState<{ unions: Union[]; parentChild: ParentChild[] }>(
-    () => senesteDatasaet?.familieGraf ?? { unions: [], parentChild: [] },
+    () => cache?.familieGraf ?? { unions: [], parentChild: [] },
   );
-  const [nyKildeId, setNyKildeId] = useState<number | null>(() => senesteKildeId(senesteDatasaet?.sources ?? []));
+  const [nyKildeId, setNyKildeId] = useState<number | null>(() => senesteKildeId(cache?.sources ?? []));
   const [loading, setLoading] = useState(true);
   const [fejl, setFejl] = useState<string | null>(null);
   const [dryRunPreview, setDryRunPreview] = useState<{ key: string; text: string } | null>(null);
