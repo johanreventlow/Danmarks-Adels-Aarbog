@@ -32,6 +32,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchHoererUnder: mocks.fetchHoererUnder,
   fetchForaeldreKonfliktAntal: mocks.fetchForaeldreKonfliktAntal,
   fetchRedObjectMedia: mocks.fetchRedObjectMedia,
+  fetchGodsEjerforhold: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/historik', async (importOriginal) => ({

@@ -120,6 +120,10 @@ export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
 export function personPath(id: string): string {
   return `/person/${encodeURIComponent(id)}`;
 }
+// Redaktionens personside (delt mellem Redaktion og GodsRedigering).
+export function redaktionPersonPath(id: string): string {
+  return `/redaktion/person/${encodeURIComponent(id)}`;
+}
 export function estatePath(id: string): string {
   return `/besiddelse/${encodeURIComponent(id)}`;
 }
