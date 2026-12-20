@@ -13,8 +13,10 @@ databaseændring. Mobil: følger i issue, spærringen kommer til mobilen med dat
   person eller et billede, erstat billede, kassér kladde og skift af synlighed (person og historie) viser først, hvad det
   rammer. Fokus står på »Annullér«, og Escape annullerer. Hvor handlingen ikke kan gøres om (slet oplysning, slet
   relation, fjern samme person), står der »Kan endnu ikke fortrydes herfra«, ikke et løfte om historikken. Biografiers
-  »Publicér« spørger kun, hvis der er ugemt tekst i posten. »Fjern punkt« på kortet spørger også; er stedet et godssted,
-  og er stedets sogn ukendt, siger dialogen, at godser på stedet stadig kan blive vist ved sognets eller herredets punkt.
+  »Publicér« spørger kun, hvis der er ugemt tekst i posten. »Publicér valgte« og »Publicér hele udgaven« i Sammenlign
+  udgaver spørger altid og siger, hvor mange det gælder. »Fjern punkt« på kortet spørger også; er stedet et godssted, og
+  har stedet intet overordnet sted med punkt, siger dialogen, at godser på stedet stadig kan blive vist ved sognets eller
+  herredets punkt.
 - **Bogens embeder og ejerforhold** har ingen fjern-knap i redaktionen. Rækken siger »Fra bogen« og »Bogens udsagn
   slettes ikke. Er det læst forkert, rettes det.« Kan kilden ikke kontrolleres, står det. Et forkert embede fra bogen
   kan derfor hverken slettes eller rettes på skærmen, før senere etaper. En ejer, der er tilføjet i redaktionen på godset,
@@ -23,6 +25,9 @@ databaseændring. Mobil: følger i issue, spærringen kommer til mobilen med dat
   spørger, om redaktøren vil blive eller forlade. »Bliv« lader adresse, person og tekst stå. Det gælder personsidens
   formularer, biografier, historier, billedfelter, familie, gods (også »Tilføj ejer« med en forvalgt person),
   våbenejere, kortredaktøren (punkt, navn, flytning), OCR-panelet og begrundelser i feed-styringen.
+- **Logout lukker altid:** bliver redaktøren logget ud, eller skifter brugeren, i en anden fane, lukkes arbejdsbordet
+  straks, også med ugemt tekst og åbne dialoger, for siden viser oplysninger om nulevende. Et svar, der kommer bagefter,
+  åbner intet og skriver ikke videre i den næste brugers navn. Kun redaktørens eget »Log ud« spørger først.
 - **Browserprøver (19, tre kørsler i træk):** `web/e2e/redaktion-tillid.spec.ts` og `web/e2e/router-historik.spec.ts`
   trykker rigtigt på tilbage og frem, også hurtigt to gange og efter genindlæsning. »Annullér« og Escape er prøvet med
   øvetilstand slået fra, så et udført kald ville kunne ses. De kører mod en mock, der registrerer og afviser enhver
