@@ -82,6 +82,25 @@ describe('tilfoejEjerforhold (byejendom-ejerforhold)', () => {
   });
 });
 
+describe('kildeløse godsrelationer afvises (#749)', () => {
+  const estate = { objektType: 'estate', objektId: '3', rolle: 'ejer', periodeRaw: null };
+  const org = { objektType: 'organisation', objektId: '3', rolle: 'medlem', periodeRaw: null };
+  it.each(['tilfoejRelation', 'gods', 'relation'] as const)('%s med objektType estate giver intet kald', (art) => {
+    expect(buildRpcCall(ch({ art, subjektType: 'person', subjektId: '7', payload: estate }))).toBeNull();
+  });
+  it('hverv/tilfoejRelation med organisation er uændret', () => {
+    expect(buildRpcCall(ch({ art: 'tilfoejRelation', subjektType: 'person', subjektId: '7', payload: org })))
+      .toMatchObject({ fn: 'red_tilfoej_relation' });
+    expect(buildRpcCall(ch({ art: 'hverv', subjektType: 'person', subjektId: '7', payload: org })))
+      .toMatchObject({ fn: 'red_relation' });
+  });
+  it('planCall kaster for estate og giver forslag for organisation', () => {
+    expect(() => planCall(ch({ art: 'tilfoejRelation', subjektType: 'person', subjektId: '7', payload: estate }), 'redaktion')).toThrow();
+    expect(() => planCall(ch({ art: 'gods', subjektType: 'person', subjektId: '7', payload: estate }), 'redaktion')).toThrow();
+    expect(planCall(ch({ art: 'tilfoejRelation', subjektType: 'person', subjektId: '7', payload: org }), 'medlem').fn).toBe('red_suggest');
+  });
+});
+
 describe('godsredigering bliver aldrig et forslag', () => {
   it('et ufuldstændigt kald afvises i stedet for at falde igennem til red_suggest', () => {
     expect(() => planCall(ch({ art: 'saetEstate', subjektId: '12', payload: { navn: '' } }), 'redaktion')).toThrow();

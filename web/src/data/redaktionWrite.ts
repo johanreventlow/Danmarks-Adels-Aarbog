@@ -700,6 +700,8 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
   }
   if (c.art === 'relation' || c.art === 'gods' || c.art === 'hverv') {
     const p = c.payload || {};
+    // #749: et gods får kun ejere via red_tilfoej_ejerforhold (kilde + citat).
+    if (p.objektType === 'estate') return null;
     return { fn: 'red_relation', args: {
       p_subjekt_type: c.subjektType, p_subjekt_id: sid,
       p_objekt_type: p.objektType, p_objekt_id: p.objektId,
@@ -717,6 +719,7 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
   }
   if (c.art === 'tilfoejRelation') {
     const p = c.payload || {};
+    if (p.objektType === 'estate') return null; // #749: kun via tilfoejEjerforhold
     return { fn: 'red_tilfoej_relation', args: {
       p_subjekt_id: sid, p_objekt_type: p.objektType, p_objekt_id: Number(p.objektId),
       p_rolle: p.rolle, p_periode_raw: p.periodeRaw ?? null } };
@@ -1008,7 +1011,7 @@ export function buildSuggestCall(c: Change): RpcCall {
 // struktur-operation på en konkret række, og et forslag uden mål er ikke en svagere udgave af
 // handlingen — det er en tom post der kvitteres som "sendt til staging" (Codex sol, 2026-08-01).
 const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'kvitterPersonPurgeFil', 'setLevende',
-  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
+  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'tilfoejRelation', 'relation', 'gods', 'hverv', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
   'opretSted', 'retSted', 'sammenlaegSted', 'flytFaktaSted', 'retNavneformDetalje']);
 
 export function planCall(c: Change, role: string | undefined): RpcCall {

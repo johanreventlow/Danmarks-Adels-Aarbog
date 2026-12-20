@@ -257,11 +257,47 @@ test('sletRelation → red_slet_relation', () => {
     .toEqual({ fn: 'red_slet_relation', args: { p_relation_id: 100 } });
 });
 
-test('tilfoejRelation → red_tilfoej_relation fra payload', () => {
+test('tilfoejRelation → red_tilfoej_relation fra payload (organisation)', () => {
   expect(buildRpcCall({ art: 'tilfoejRelation', subjektType: 'person', subjektId: '7',
-    payload: { objektType: 'estate', objektId: '5', rolle: 'ejer', periodeRaw: '1700' } }))
+    payload: { objektType: 'organisation', objektId: '5', rolle: 'medlem', periodeRaw: '1700' } }))
     .toEqual({ fn: 'red_tilfoej_relation',
-      args: { p_subjekt_id: 7, p_objekt_type: 'estate', p_objekt_id: 5, p_rolle: 'ejer', p_periode_raw: '1700' } });
+      args: { p_subjekt_id: 7, p_objekt_type: 'organisation', p_objekt_id: 5, p_rolle: 'medlem', p_periode_raw: '1700' } });
+});
+
+test.each(['tilfoejRelation', 'gods', 'relation'] as const)('%s med objektType estate afvises (#749)', (art) => {
+  expect(buildRpcCall({ art, subjektType: 'person', subjektId: '7',
+    payload: { objektType: 'estate', objektId: '3', rolle: 'ejer', periodeRaw: null } })).toBeNull();
+});
+
+test('hverv med organisation er uændret (#749)', () => {
+  expect(buildRpcCall({ art: 'hverv', subjektType: 'person', subjektId: '7',
+    payload: { objektType: 'organisation', objektId: '3', rolle: 'medlem', periodeRaw: null } }))
+    .toMatchObject({ fn: 'red_relation' });
+});
+
+describe('tilfoejEjerforhold (#749)', () => {
+  const payload = { personId: '7', rolle: 'medejer', periodeRaw: ' 1750-1790 ', sourceId: 3, sideTrykt: ' 55 ', citat: ' ejer af gården ' };
+  const ch = (subjektId: string, p: Record<string, unknown>) =>
+    ({ art: 'tilfoejEjerforhold', subjektType: 'estate', subjektId, payload: p }) as never;
+  test('bygger red_tilfoej_ejerforhold med trimmede felter', () => {
+    expect(buildRpcCall(ch('12', payload))).toEqual({ fn: 'red_tilfoej_ejerforhold', args: {
+      p_person_id: 7, p_estate_id: 12, p_rolle: 'medejer', p_periode_raw: '1750-1790', p_source_id: 3,
+      p_side_trykt: '55', p_citat: 'ejer af gården' } });
+  });
+  test('tom periode og side → null', () => {
+    expect(buildRpcCall(ch('12', { ...payload, periodeRaw: ' ', sideTrykt: '' }))?.args)
+      .toMatchObject({ p_periode_raw: null, p_side_trykt: null });
+  });
+  test('tomt citat, id, kilde eller rolle → null', () => {
+    expect(buildRpcCall(ch('12', { ...payload, citat: '  ' }))).toBeNull();
+    expect(buildRpcCall(ch('12', { ...payload, personId: '' }))).toBeNull();
+    expect(buildRpcCall(ch('', payload))).toBeNull();
+    expect(buildRpcCall(ch('12', { ...payload, sourceId: null }))).toBeNull();
+    expect(buildRpcCall(ch('12', { ...payload, rolle: '' }))).toBeNull();
+  });
+  test('oversaetFejl bruger godsFejlTekst', () => {
+    expect(oversaetFejl('EJERFORHOLD_CITAT_TOMT: bogens ordlyd mangler')).toBe('Bogens ordlyd mangler.');
+  });
 });
 
 test('sletRelation uden relationId → null', () => {
