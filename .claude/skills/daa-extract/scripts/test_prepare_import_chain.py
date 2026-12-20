@@ -1076,6 +1076,34 @@ def test_hold_tilbage_paa_frisk_kaede_virker(inputs, tmp_path):
     assert res["krydstjek"]["hold_tilbage"] == [b_key] and res["krydstjek"]["uafklaret"] == [b_key]
 
 
+def test_krydstjek_eksport_koeres_efter_s3_og_foer_s4(inputs, tmp_path):
+    """Task 20a (review): eksporten er kun frisk, hvis porten kører den efter S3-replayet og før første S4-runnerkald."""
+    kopi, f_key, b_key, options = _gate(inputs, tmp_path)
+    options.update(_eksport(tmp_path, kopi, f_key))
+    stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
+    _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "par_forkert"})
+    forloeb = []
+    db, psql = S3Runner(options["s3_manifester"]), options["psql"]
+
+    def runner(argv):
+        forloeb.append(("runner", argv[argv.index("--manifest") + 1]))
+        return db(argv)
+
+    def psql_kald(fil, variabler):
+        forloeb.append(("psql", fil.name))
+        return psql(fil, variabler)
+
+    res = _koer(kopi, runner, **{**options, "psql": psql_kald}, **afg)
+    assert res["status"] == "faerdig", res.get("fejl")
+    s3 = {str(p) for p in options["s3_manifester"]}
+    s4 = {str(kopi / s["manifest"]) for s in read(kopi / ric.ORIGINAL)["steps"]
+          if s["klasse"] in ("header_evidence", "record_placement")}
+    i_psql = forloeb.index(("psql", "foraeldre_par_eksport.sql"))
+    assert [k for k, _ in forloeb].count("psql") == 1
+    assert max(i for i, (k, sti) in enumerate(forloeb) if k == "runner" and sti in s3) < i_psql
+    assert i_psql < min(i for i, (k, sti) in enumerate(forloeb) if k == "runner" and sti in s4)
+
+
 def test_krydstjek_eksport_frisk_ved_porten(inputs, tmp_path):
     """Task 20: porten kører selv eksporten mod databasen. Kørsel 1 anvender S4 (D1 placerer forælderen F); kørsel 2 uden
     noget lokalt spor og med en ældre, ugyldig eksportfil i mappen får databasens aktuelle tilstand (F placeret), og en
@@ -1146,7 +1174,18 @@ def test_standard_psql_argv(monkeypatch, tmp_path):
     assert ric.standard_psql(fil, {"b": "2", "a": "1"}) == (3, "ud", "fejl")
     assert set_["argv"] == ["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "a=1", "-v", "b=2",
                             "-f", str(fil)]
-    assert set_["kw"] == {"capture_output": True, "text": True}
+    assert set_["kw"] == {"capture_output": True, "text": True, "encoding": "utf-8"}
+
+
+@pytest.mark.parametrize("fejl", [FileNotFoundError("psql"), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "x")])
+def test_krydstjek_eksport_psql_kan_ikke_koere_er_kaedefejl(fejl):
+    """psql mangler, eller uddata er ikke UTF-8: KAEDE_KRYDSTJEK_EKSPORT_FEJL, ikke en traceback (review af 20a)."""
+    def psql(fil, variabler):
+        raise fejl
+
+    with pytest.raises(ric.KaedeFejl) as e:
+        ric._frisk_eksport(psql, {"import_id": IMPORT_ID})
+    assert e.value.kode == "KAEDE_KRYDSTJEK_EKSPORT_FEJL"
 
 
 def test_hold_tilbage_kun_eget_trin():

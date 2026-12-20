@@ -149,7 +149,7 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
     argv = ["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1"]
     for navn, vaerdi in sorted(variabler.items()):
         argv += ["-v", f"{navn}={vaerdi}"]
-    r = subprocess.run([*argv, "-f", str(fil)], capture_output=True, text=True)
+    r = subprocess.run([*argv, "-f", str(fil)], capture_output=True, text=True, encoding="utf-8")
     return r.returncode, r.stdout, r.stderr
 
 
@@ -637,10 +637,14 @@ def _placeringer_i_s4(placeringstrin: dict, elementer: list) -> tuple[list[dict]
 
 def _frisk_eksport(psql: PsqlKalder, kaede: dict) -> "tuple[dict, str]":
     """Kør foraeldre_par_eksport.sql mod databasen for kædens import. Kun første stderr-linje bringes videre (højst 200
-    tegn); stdout rummer fornavne og kommer aldrig i en fejl. Returnerer eksporten og sha256 af stdout-bytes."""
+    tegn); stdout rummer fornavne og kommer aldrig i en fejl. Returnerer eksporten og sha256 af stdout (UTF-8)."""
     import_id = kaede["import_id"]
     _krav(isinstance(import_id, str) and UUID_RE.fullmatch(import_id) is not None, EKSPORT_FEJL, "import_id er ikke et uuid")
-    kode, stdout, stderr = psql(HER / "foraeldre_par_eksport.sql", {"import_id": import_id})
+    try:
+        kode, stdout, stderr = psql(HER / "foraeldre_par_eksport.sql", {"import_id": import_id})
+    except (OSError, UnicodeError) as fejl:
+        # psql mangler, eller uddata er ikke UTF-8: et kædestop, ikke en traceback.
+        raise KaedeFejl(EKSPORT_FEJL, type(fejl).__name__) from None
     if kode != 0:
         linje = next((l for l in stderr.splitlines() if l.strip()), "")
         raise KaedeFejl(EKSPORT_FEJL, f"psql exit {kode}" + (f", {linje[:200]}" if linje else ""))

@@ -9,8 +9,8 @@ Hver fase bruger en ny --ud-mappe.
 Skriv autorisationer i en kørselskopi af kaede.json i samme mappe.
 Krydstjekket mellem S3 og S4 (7b L1b) læser fase 2's preview.json og pakke.json uændret og desuden de verificerede
 S4-placeringsmanifester (kun de placeringer, S4 skriver, testes; previewets øvrige indgår i udledningen af parrene);
-dens eksport køres af
-run_import_chain selv mod databasen lige før porten (psql; libpq-miljøet), og afgørelsesfilen
+dets eksport køres af
+run_import_chain selv mod databasen ved porten (psql; libpq-miljøet), og afgørelsesfilen
 (--krydstjek-afgoerelser[-sha256]) er et flag til run_import_chain; ingen af dem hører til fasernes hash-bundne grundlag.
 """
 from __future__ import annotations
