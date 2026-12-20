@@ -170,9 +170,9 @@ Resuméet (`<udmappe>/00-resume.txt`) har kun tider, tilstande, tællinger og OK
 | Verify-enhederne | 7 af 7 OK | — |
 | Aktivér / skjul / fortryd (change_set ACCESS EXCLUSIVE) | 52 / 39 / 353 ms (5 personer, 1.238 skrivelisterækker, 60 rækkekopier) | — |
 | Preview | 117 ms | — |
-| `import_vindue_vurder`, 1,2 mio. hændelser efter importen (værste tilfælde) | 92,7 s (lineært, ca. 77 µs pr. hændelse); 469 s i genkørslen 20/12 på en maskine under tung last (load ca. 35), samme plan og 20 % flere buffer-opslag | 2 min |
+| `import_vindue_vurder`, 1,2 mio. hændelser efter importen (værste tilfælde) | 92,7 s (lineært, ca. 77 µs pr. hændelse); i genkørslerne 20/12 107 s, 161 s (load ca. 14) og 469 s (load ca. 35), samme plan: tiden følger maskinens last og ligger tæt på eller over grænsen | 2 min |
 | Samme, 100 sæt efter importen | 131 ms | — |
-| DDL-fortryd på en ny kopi (trin 7b) | 166 ms i alt, sætningerne 51 ms, største 9 ms; ACCESS EXCLUSIVE også på **`public.person`/`public.family`** (spærrer læsere i den tid); katalog identisk med før blokkene (3.724 objekter); anden kørsel afvist | — |
+| DDL-fortryd på en ny kopi (trin 7b) | 109 ms i alt med før-målingen, sætningerne 30 ms, største 4 ms; ACCESS EXCLUSIVE på 16 tabeller fra én `LOCK TABLE`, også **`public.person`/`public.family`**: læsere i kø 58 ms fra LOCK til slutkontrollen (+ låserapport og COMMIT); katalog identisk med før blokkene (3.724 objekter); anden kørsel afvist | — |
 
 **På prod-kopien:** skriv tallene ind i prodloggen og sammenhold dem med grænserne:
 - Blokkenes ACCESS EXCLUSIVE ligger kun på private tabeller, som læserne ikke rører. Gæsternes kald står derfor ikke i kø
