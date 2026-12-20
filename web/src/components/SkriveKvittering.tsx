@@ -1,0 +1,38 @@
+// Kvittering nederst efter en skrivning (#552, etape 1). Almindeligt dansk; RPC-navn og JSON ligger foldet sammen under
+// »Teknisk«. Læses op af skærmlæsere (role="status"), kan lukkes og bliver stående, til den lukkes eller næste skrivning.
+// Ligger i en portal med zIndex 190, så den ses over billedvinduet, men under dialoger (200).
+import { createPortal } from 'react-dom';
+import { T } from '../theme';
+import type { AendringTekst } from '../data/aendringTekst';
+
+export type Kvittering = { slags: 'gemt' | 'oevelse' | 'forslag'; tekst: string; teknisk: string };
+
+/** Sætter kvitteringens tekst efter slags. Et forslag kaldes aldrig »gemt«; i øvetilstand er intet gemt. */
+export function byggKvittering(slags: Kvittering['slags'], t: AendringTekst, teknisk: string): Kvittering {
+  const tekst = slags === 'gemt' ? t.udfoert
+    : slags === 'oevelse' ? `Øvetilstand: ville ${t.villeGoere}. Intet er gemt.`
+    : `Forslag sendt om at ${t.villeGoere}. Det behandles endnu ikke, så ændringen er ikke slået igennem.`;
+  return { slags, tekst, teknisk };
+}
+
+const PRIKKER: Record<Kvittering['slags'], string> = { gemt: '#1f8a5b', oevelse: '#e7c98f', forslag: '#c28a2c' };
+
+export function SkriveKvittering({ kvittering, onLuk }: { kvittering: Kvittering | null; onLuk: () => void }) {
+  if (!kvittering) return null;
+  return createPortal(
+    <div data-kvittering style={{ position: 'fixed', left: 0, right: 0, bottom: 18, zIndex: 190, display: 'flex', justifyContent: 'center', pointerEvents: 'none', padding: '0 16px' }}>
+      <div role="status" style={{ pointerEvents: 'auto', maxWidth: 640, width: '100%', background: T.surfaceRaised, border: `1px solid ${T.lineStrong}`, borderRadius: 12, boxShadow: '0 12px 34px rgba(0,0,0,.25)', padding: '11px 14px' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+          <span aria-hidden style={{ width: 9, height: 9, borderRadius: '50%', background: PRIKKER[kvittering.slags], marginTop: 6, flex: 'none' }} />
+          <div style={{ flex: 1, fontSize: 14, color: T.ink, lineHeight: 1.45 }}>{kvittering.tekst}</div>
+          <button type="button" onClick={onLuk} style={{ border: 0, background: 'transparent', fontSize: 13, fontWeight: 600, color: T.inkMuted, cursor: 'pointer', padding: '2px 6px' }}>Luk</button>
+        </div>
+        {kvittering.teknisk.trim() !== '' && <details style={{ marginTop: 6, marginLeft: 19 }}>
+          <summary style={{ fontSize: 12, color: T.inkMuted, cursor: 'pointer' }}>Teknisk</summary>
+          <pre style={{ margin: '6px 0 0', fontFamily: T.mono, fontSize: 11.5, lineHeight: 1.45, color: T.inkSecondary, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 220, overflowY: 'auto' }}>{kvittering.teknisk}</pre>
+        </details>}
+      </div>
+    </div>,
+    document.body,
+  );
+}

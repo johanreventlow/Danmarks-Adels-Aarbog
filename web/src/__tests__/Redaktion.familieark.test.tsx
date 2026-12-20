@@ -102,7 +102,7 @@ test('en tilbagetrukket vielse er markeret, har ingen valgt påstand og intet vi
 test('flyt barn ned og sæt tillid sender de samme kald som person-editoren og genhenter arket efter LIVE', async () => {
   render(<Redaktion />);
   await screen.findByRole('heading', { name: 'Test Testesen ⚭ Prøve Prøvesen' });
-  fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+  fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
   expect((screen.getByRole('button', { name: 'Flyt Barn Et op' }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Flyt Barn Et ned' }));
   await waitFor(() => expect(mocks.fetchFamilieArk).toHaveBeenCalledTimes(2));
@@ -115,7 +115,7 @@ test('flyt barn ned og sæt tillid sender de samme kald som person-editoren og g
 test('+ Tilføj barn åbner vælgeren og kobler barnet til familien', async () => {
   render(<Redaktion />);
   await screen.findByRole('heading', { name: 'Test Testesen ⚭ Prøve Prøvesen' });
-  fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+  fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
   fireEvent.click(screen.getByRole('button', { name: '+ Tilføj barn' }));
   fireEvent.change(screen.getAllByPlaceholderText('Søg…').at(-1)!, { target: { value: 'Nyt' } });
   fireEvent.click(await screen.findByText('Nyt Barn'));
@@ -156,6 +156,20 @@ test('ret vielse: datoen forudfyldes med de gemte grænser; gem sender en famili
   expect(c).toMatchObject({ art: 'redigerOplysning', subjektType: 'family', subjektId: '5', felt: 'vielse', vaerdi: '1803', assertionId: '91',
     kildeSourceId: 3, kildeSideTrykt: '55' });
   expect(buildRpcCall(c)?.args).toMatchObject({ p_assertion_id: 91, p_vaerdi: null, p_date_raw: '1803', p_date_min: '1803-01-01', p_date_max: '1803-12-31' });
+});
+
+test('ret vielse i øvetilstand: formularen og det indtastede bliver stående, og arket genhentes ikke', async () => {
+  render(<Redaktion />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Ret vielse 3.5.1801' }, { timeout: 5000 }));
+  const g = screen.getByRole('group', { name: 'Ret vielse' });
+  fireEvent.change(within(g).getByLabelText('Dato'), { target: { value: '1803' } });
+  fireEvent.click(within(g).getByLabelText('Bogen siger dette (rettet læsning)'));
+  fireEvent.click(within(g).getByRole('button', { name: 'Gem ændring' }));
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  expect((await screen.findByRole('status')).textContent).toMatch(/^Øvetilstand: ville rette vielse til »1803«\. Intet er gemt\./);
+  expect(screen.getByRole('group', { name: 'Ret vielse' })).toBe(g);
+  expect((within(g).getByLabelText('Dato') as HTMLInputElement).value).toBe('1803');
+  expect(mocks.fetchFamilieArk).toHaveBeenCalledTimes(1);
 });
 
 test('kun redaktørens egen påstand kan slettes; slet sender en familie-sletning af den påstand', async () => {
@@ -204,7 +218,7 @@ test('en familie uden vielse kan få en oprettet; skilsmisse tilbydes også', as
 test('LIVE: en gemt vielse lukker formularen og genhenter arket', async () => {
   render(<Redaktion />);
   await screen.findByRole('heading', { name: 'Test Testesen ⚭ Prøve Prøvesen' });
-  fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+  fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
   fireEvent.click(screen.getByRole('button', { name: 'Ret vielse 1802' }));
   const g = screen.getByRole('group', { name: 'Ret vielse' });
   fireEvent.change(within(g).getByLabelText('Dato'), { target: { value: '1804' } });

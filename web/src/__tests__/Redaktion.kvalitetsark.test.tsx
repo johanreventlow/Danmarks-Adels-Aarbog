@@ -305,7 +305,7 @@ describe('Redaktion — gemning erstatter kun den returnerede række', () => {
 
     // dryRun default = true → slå fra, så Gem reelt er aktiv (se separat prøvekørsels-test for
     // selve trådningen).
-    fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
     const nyVaerdi = await screen.findByLabelText('Ny værdi');
@@ -324,7 +324,7 @@ describe('Redaktion — gemning erstatter kun den returnerede række', () => {
   test('en afvist gemning lader lokale data stå uændret', async () => {
     mocks.retOcrFelt.mockRejectedValue(new Error('OCR_VALUE_INVALID'));
     await aabnKvalitetsark();
-    fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
     const nyVaerdi = await screen.findByLabelText('Ny værdi');
@@ -345,7 +345,7 @@ describe('Redaktion — gemning erstatter kun den returnerede række', () => {
     mocks.fetchPersonKvalitetsarkRaekke.mockResolvedValue(
       kvRow({ personId: '1', navn: 'Christian Ditlev Reventlow (frisk)' }));
     await aabnKvalitetsark();
-    fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
     const nyVaerdi = await screen.findByLabelText('Ny værdi');
@@ -397,13 +397,13 @@ describe('Redaktion — prøvekørsel er den globale dryRun-værdi (regression, 
 
     // Flip 1: slå prøvekørsel fra via den EKSISTERENDE topbjælke-kontrol (ikke en ny, testkun
     // kontrol) — panelet skal nu tillade gemning (navn-feltet er allerede udfyldt fra row.navn).
-    fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
     expect(screen.queryByRole('note')).toBeNull();
     expect((screen.getByRole('button', { name: 'Gem OCR-rettelse' }) as HTMLButtonElement).disabled).toBe(false);
 
     // Flip 2: slå den til igen — banneret og blokeringen skal komme tilbage. En hardkodet
     // proevekoersel={true} eller ={false} kan ikke overleve begge flips i samme test.
-    fireEvent.click(screen.getByText('LIVE · skriver til basen'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand fra' }));
     expect(await screen.findByRole('note')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Gem OCR-rettelse' }) as HTMLButtonElement).disabled).toBe(true);
   });

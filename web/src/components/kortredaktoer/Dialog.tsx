@@ -44,7 +44,7 @@ export function Dialog({ titel, onLuk, bred, dryRunTekst, startFokus, oeverst, b
         {children}
         {dryRunTekst ? (
           <div role="status" style={{ fontSize: 13, marginTop: 12 }}>
-            <strong>Dry-run · dette ville blive sendt</strong>
+            <strong>Øvetilstand · dette ville blive sendt</strong>
             <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{dryRunTekst}</pre>
           </div>
         ) : null}

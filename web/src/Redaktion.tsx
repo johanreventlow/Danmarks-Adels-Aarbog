@@ -1,9 +1,9 @@
 // Redaktør-arbejdsbord (web) — port af design/project/Reventlow-redaktion.dc.html.
 // Tre paneler: entitets-nav · record-liste · editor. Person-editoren redigerer evidens-laget
 // (konklusion ← oplysninger) via de rigtige red_*-RPC'er; generiske entiteter foreslås til
-// staging (red_suggest). Dry-run viser hvad der sendes; live skriver. Pixel-tro mod designet,
+// staging (red_suggest). Øvetilstand viser, hvad der ville ske; ellers skriver den. Pixel-tro mod designet,
 // men struktur er ren React (ikke prototypens DCLogic).
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { navigate, usePath } from './router';
 import { Link } from './Link';
 import { personPath } from './data/nav';
@@ -23,7 +23,10 @@ import {
 import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
-import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, type Change } from './data/redaktionWrite';
+import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, type Change, type RpcCall } from './data/redaktionWrite';
+import { aendringTekst } from './data/aendringTekst';
+import { SkriveKvittering, byggKvittering, type Kvittering } from './components/SkriveKvittering';
+import { Dialog } from './components/kortredaktoer/Dialog';
 import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data/ocrPaastand';
 import { HistorikPanel, type FortrydUdfald } from './components/HistorikPanel';
 import { GodsRedigering } from './components/GodsRedigering';
@@ -63,6 +66,7 @@ import { Lightbox } from './components/Lightbox';
 import { MediaDetaljeOverlay } from './components/MediaDetaljeOverlay';
 import { KildepersonaKo } from './components/KildepersonaKo';
 import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, type KildeValg } from './components/KildeFelt';
+import { FELT_DEFS, EKSTRA_FELT_DEFS } from './data/redaktionFelter';
 import { T } from './theme';
 import { SignedImg } from './components/SignedImg';
 import { STORY_DATO_KVALIFIKATORER } from './data/datoKvalifikatorer';
@@ -109,17 +113,6 @@ const ENTITIES: { key: string; label: string; icon: string; gruppe: MenuGruppe; 
   { key: 'feed', label: 'Feed-styring', icon: '⚑', gruppe: 'Styring' },
   // Review 37 P11: fortrydelige sletninger, også efter genindlæsning.
   { key: 'slettede-personer', label: 'Slettede personer', icon: '↺', gruppe: 'Styring' },
-];
-const FELT_DEFS: [string, string][] = [
-  ['navn', 'Navn'], ['foedenavn', 'Fødenavn'], ['foedt', 'Født'], ['doed', 'Død'], ['titel', 'Titel/rang'],
-  ['daab', 'Dåb'], ['begravelse', 'Begravelse'], ['floruit', 'Floruit'], ['naturalisering', 'Naturalisation'],
-  ['overhoved', 'Overhoved (linje/gren)'],
-];
-// #558: sjældnere oplysninger, som kun vises, når personen har dem (ingen tomme kort for alle), og som kan tilføjes
-// via »+ Tilføj anden oplysning«. Dekoration kan forekomme flere gange (én orden pr. faktum) → MANGE_FELT.
-const EKSTRA_FELT_DEFS: [string, string][] = [
-  ['dekoration', 'Orden/dekoration'], ['tilnavn', 'Tilnavn'], ['adling', 'Adling'],
-  ['klosterindgang', 'Klosterindgang'], ['doedsaarsag', 'Dødsårsag'],
 ];
 const MANGE_FELT = new Set(['dekoration']);
 // UI-entitetsnøgle → DB subjekt_type + primær-felt (til forslag via red_suggest). Eksplicit
@@ -421,7 +414,25 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // Efter en fortrydelig sletning hentes ændringshistorikken igen, så »Slettede person …« straks kan fortrydes.
   const [historikRevision, setHistorikRevision] = useState(0);
   const [purgeRevision, setPurgeRevision] = useState(0);
-  const [writeView, setWriteView] = useState<{ title: string; lines: string[]; error: string; done: boolean; dryRun: boolean; direkte: boolean } | null>(null);
+  // Kvittering nederst efter en skrivning (#552). Kun fejl bruger et vindue (fejlVindue); den afløser det gamle RPC-panel.
+  const [kvittering, setKvittering] = useState<Kvittering | null>(null);
+  const [fejlVindue, setFejlVindue] = useState<{ titel: string; tekst: string; linjer: string[] } | null>(null);
+  // En ny skrivning fjerner den forrige kvittering og fejl; en fejl fjerner kvitteringen (den hørte til en tidligere skrivning).
+  const begyndSkrivning = useCallback(() => { setKvittering(null); setFejlVindue(null); }, []);
+  const visFejl = useCallback((titel: string, tekst: string, linjer: string[] = []) => {
+    setKvittering(null);
+    setFejlVindue({ titel, tekst, linjer });
+  }, []);
+  const visKvittering = useCallback((slags: Kvittering['slags'], udfoert: string, villeGoere: string, teknisk: string) => {
+    setFejlVindue(null);
+    setKvittering(byggKvittering(slags, { udfoert, villeGoere }, teknisk));
+  }, []);
+  // Svar fra submitChange: dansk tekst ud fra ændringen; RPC-navn og JSON ligger under »Teknisk«.
+  const visSvar = useCallback((change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall }) => {
+    const slags: Kvittering['slags'] = res.dryRun ? 'oevelse' : res.direkte ? 'gemt' : 'forslag';
+    setFejlVindue(null);
+    setKvittering(byggKvittering(slags, aendringTekst(change), describeCall(res.call)));
+  }, []);
 
   const role = session?.role;
   // Arbejdskø-tal i menuen (#552). Genhentes ved hvert faneskift, så tallet falder, når redaktøren
@@ -804,9 +815,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     // svaret ikke sætte fane og udkast i den nu viste editor (review 37).
     const gen = narrativGenRef.current;
     try {
+      begyndSkrivning();
       const res = await submitChange(change, { dryRun, role });
-      setWriteView({ title: dryRun ? 'Dry-run · dette ville blive sendt' : (res.direkte ? 'Sendt til basen' : 'Forslag sendt til staging'),
-        lines: [describeCall(res.call)], error: '', done: !dryRun, dryRun, direkte: res.direkte });
+      visSvar(change, res);
       if (!res.dryRun && res.direkte && res.result != null) {
         const nyeSources = await fetchSources();
         setSources(nyeSources); // udgave-listen er global
@@ -815,8 +826,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         setNyUdgave(null); setAktivSourceId(Number(res.result));
         setNarrativUdkast({ tekst: '', privat: false, side: '' });
       }
-    } catch (e) { setWriteView({ title: 'Ny udgave fejlede', lines: [], error: oversaetFejl(String((e as Error)?.message ?? e)), done: false, dryRun, direkte: false }); }
-  }, [nyUdgave, dryRun, role]);
+    } catch (e) { visFejl('Ny udgave fejlede', oversaetFejl(String((e as Error)?.message ?? e))); }
+  }, [nyUdgave, dryRun, role, begyndSkrivning, visSvar, visFejl]);
   // Et valg-skift (også person → linje/objekt) gør alle igangværende person- og narrativsvar forældede.
   // Deklareret FØR indlæsnings-effekten, så loadPerson's egen generation efterfølgende er den nyeste.
   useEffect(() => {
@@ -943,12 +954,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 
   // --- Skrivning ---
   const run = useCallback(async (change: Change, titel: string, options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean }) => {
+    begyndSkrivning();
     try {
       const res = await submitChange(change, { dryRun, role });
-      setWriteView({
-        title: dryRun ? 'Dry-run · dette ville blive sendt' : (res.direkte ? 'Sendt til basen' : 'Forslag sendt til staging'),
-        lines: [describeCall(res.call)], error: '', done: !dryRun, dryRun, direkte: res.direkte,
-      });
+      visSvar(change, res);
       // Review 37 R37P11-2 (review-fund): personlisten hentes kun én gang, så privat/levende opdateres her efter en
       // direkte ændring. Ellers viser knapperne den gamle tilstand og tilbyder samme retning igen.
       if (!dryRun && res.direkte && (change.art === 'setPrivat' || change.art === 'setLevende')) {
@@ -988,12 +997,12 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       if (options?.kastFejl) throw e;
       // #389: en kildefejl vises ved kildefeltet af formularen selv; alle andre fejl går til panelet som før.
       if (options?.kastKildeFejl && kildeFejlTekst(String((e as Error)?.message ?? e)) != null) throw e;
-      setWriteView({ title: titel + ' fejlede', lines: [], error: oversaetFejl(String((e as Error)?.message ?? e)), done: false, dryRun, direkte: false });
+      visFejl(titel + ' fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
       return undefined;
     }
-  }, [dryRun, role, entity, recordId, loadPerson, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt]);
+  }, [dryRun, role, entity, recordId, loadPerson, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, begyndSkrivning, visSvar, visFejl]);
 
-  // #389: de tre oplysningsformularer venter på run(). Lykkes skrivningen, lukkes formularen (luk); afviser databasen
+  // #389: de tre oplysningsformularer venter på run(). Lykkes en LIVE-skrivning, lukkes formularen (luk); afviser databasen
   // kilden (KILDE_…), står fejlen ved kildefeltet, og formularen og indtastningen bliver stående. Andre fejl viser run()
   // i panelet som før, og formularen bliver også stående. Et klik under en igangværende skrivning sender ikke igen.
   const gemOplysning = useCallback(async (noegle: string, change: Change, titel: string, luk: () => void) => {
@@ -1003,7 +1012,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     setKildeFejl((s) => ({ ...s, [noegle]: '' }));
     try {
       const res = await run(change, titel, { kastKildeFejl: true });
-      if (res !== undefined) luk();
+      // I øvetilstand (og ved en fejlet skrivning) bliver formularen åben med det indtastede.
+      if (res !== undefined && !res.dryRun) luk();
     } catch (e) {
       setKildeFejl((s) => ({ ...s, [noegle]: kildeFejlTekst(String((e as Error)?.message ?? e)) ?? '' }));
     } finally {
@@ -1036,7 +1046,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const res = await run({ art: 'opretPerson', subjektType: 'person', subjektId: '', payload: {
       navn: input.navn, koen: input.koen, levende: input.levende, foedtRaw: input.foedtRaw,
       doedRaw: input.levende ? '' : input.doedRaw, titelRaw: input.titelRaw } }, 'Opret person');
-    if (!res) return; // fejlen står i skrivedialogen; oprettelsesdialogen bliver stående
+    if (!res || res.dryRun) return; // fejlen står i fejlvinduet, og øvetilstand intet oprettes; dialogen bliver stående
     setOpretPerson(null);
     const nyId = !res.dryRun && 'result' in res && res.result != null ? String(res.result) : null;
     if (!nyId) return;
@@ -1048,9 +1058,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 
   // Fortryd fra historik-panelet (issue #144): samme submitChange-flow som run(), men med
   // rå-fejl-klassifikation FØR oversaetFejl — B9-konflikten ("nyere ændring rører samme data")
-  // skal tilbage til panelet som et eksplicit force-valg, ikke ende som død fejltekst i writeView.
+  // skal tilbage til panelet som et eksplicit force-valg, ikke ende som død fejltekst i fejlvinduet.
   const fortrydChangeSet = useCallback(async (post: HistPost, force: boolean): Promise<FortrydUdfald> => {
     let change: Change;
+    begyndSkrivning();
     try {
       if (post.undoKind === 'publication_event') {
         const current = await fetchPersonNarrativeRecords(Number(recordId));
@@ -1066,8 +1077,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           payload: { changeSetId: post.id, force } };
       }
       const res = await submitChange(change, { dryRun, role });
-      setWriteView({ title: dryRun ? 'Dry-run · dette ville blive sendt' : 'Ændring fortrudt',
-        lines: [describeCall(res.call)], error: '', done: !dryRun, dryRun, direkte: res.direkte });
+      visSvar(change, res);
       if (!dryRun && recordId && erValgt('person', recordId)) {
         loadPerson(recordId, { skipMedia: true });
         if (post.undoKind === 'publication_event') setPersonNarrativeRefresh((version) => version + 1);
@@ -1078,23 +1088,23 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     } catch (e) {
       const raw = String((e as Error)?.message ?? e);
       if (!force && erFortrydKonflikt(raw)) return 'konflikt';
-      setWriteView({ title: 'Fortryd fejlede', lines: [], error: oversaetFejl(raw), done: false, dryRun, direkte: false });
+      visFejl('Fortryd fejlede', oversaetFejl(raw));
       return 'fejl';
     }
-  }, [dryRun, role, recordId, loadPerson, erValgt, entity, refreshGodser]);
+  }, [dryRun, role, recordId, loadPerson, erValgt, entity, refreshGodser, begyndSkrivning, visSvar, visFejl]);
 
   const submitNarrativeRecordChange = useCallback(async (change: Change, title: string): Promise<boolean> => {
+    begyndSkrivning();
     try {
       const res = await submitChange(change, { dryRun, role });
-      setWriteView({ title: dryRun ? 'Dry-run · dette ville blive sendt' : title,
-        lines: [describeCall(res.call)], error: '', done: !dryRun, dryRun, direkte: res.direkte });
+      visSvar(change, res);
       return !res.dryRun;
     } catch (e) {
       const raw = String((e as Error)?.message ?? e);
-      setWriteView({ title: `${title} fejlede`, lines: [], error: oversaetFejl(raw), done: false, dryRun, direkte: false });
+      visFejl(`${title} fejlede`, oversaetFejl(raw));
       throw e;
     }
-  }, [dryRun, role]);
+  }, [dryRun, role, begyndSkrivning, visSvar, visFejl]);
 
   const nyStoryFraPost = useCallback((post: TidslinjePost) => {
     if (storySaveGuardRef.current.busy) return;
@@ -1145,8 +1155,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         return;
       }
       if (outcome.status === 'invalid-story-id') {
-        setWriteView({ title: 'Opret historie fejlede', lines: [],
-          error: 'Basen returnerede ikke et gyldigt historie-id.', done: false, dryRun, direkte: false });
+        visFejl('Opret historie fejlede', 'Basen returnerede ikke et gyldigt historie-id.');
         return;
       }
       if (storySaveClosesEditor(outcome)) {
@@ -1157,7 +1166,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       storySaveGuardRef.current.finish(saveToken);
       setStorySaving(false);
     }
-  }, [storyEditor, run, dryRun, loadPerson]);
+  }, [storyEditor, run, loadPerson, visFejl]);
 
   const doLogout = () => { signOut().catch(() => {}); onLogout(); };
 
@@ -1170,6 +1179,12 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: T.surfaceGround, fontFamily: T.sans, color: T.ink, overflow: 'hidden' }}>
       {renderTopBar()}
+      {dryRun && (
+        <div role="region" aria-label="Øvetilstand" style={{ flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, padding: '7px 26px', background: '#f6e6bd', borderBottom: '1px solid #e0c98a', fontSize: 13.5, color: T.ink }}>
+          <span>Øvetilstand: intet bliver gemt</span>
+          <button type="button" onClick={() => setDryRun(false)} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, background: 'transparent', border: `1px solid ${T.bordeaux}`, borderRadius: 7, padding: '3px 10px', cursor: 'pointer' }}>Slå fra</button>
+        </div>
+      )}
       <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
         {renderSidebar()}
         {entity === 'feed' || entity === 'sammenlign' || entity === 'foraeldre-konflikter' || entity === 'kildepersonaer' || entity === 'slettede-personer' || entity === 'steder' ? (
@@ -1224,7 +1239,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           setRecCache({}); fetchedRef.current.clear(); setPurgeRevision((n) => n + 1);
           loadModel({ collapse: false }).then(setModel).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
         }} />}
-      {renderWriteModal()}
+      {renderFejlVindue()}
+      <SkriveKvittering kvittering={kvittering} onLuk={() => setKvittering(null)} />
       {renderPicker()}
       {opretPerson && <OpretPersonDialog startNavn={opretPerson.navn} kobling={opretPerson.kobling}
         onOpret={opretPersonFlow} onLuk={() => setOpretPerson(null)} />}
@@ -1260,10 +1276,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           <span style={{ width: 9, height: 9, borderRadius: '50%', background: showAnno ? '#1f8a5b' : T.inkMuted }} />
           <span style={{ fontSize: 12.5, color: T.inkMuted }}>Forklaringer</span>
         </div>
-        <div onClick={() => setDryRun((v) => !v)} style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', background: dryRun ? T.surfaceSunken : '#7a2230', border: `1px solid ${dryRun ? 'rgba(34,31,26,.2)' : '#a83246'}`, borderRadius: 8, padding: '6px 11px' }}>
-          <span style={{ width: 9, height: 9, borderRadius: '50%', background: dryRun ? '#e7c98f' : '#ff6b6b' }} />
-          <span style={{ fontSize: 12.5, fontWeight: 600, color: dryRun ? T.ink : '#fff' }}>{dryRun ? 'Dry-run · skriver ikke' : 'LIVE · skriver til basen'}</span>
-        </div>
+        <button type="button" aria-pressed={dryRun} onClick={() => setDryRun((v) => !v)} style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', font: 'inherit', background: dryRun ? T.surfaceSunken : '#7a2230', border: `1px solid ${dryRun ? 'rgba(34,31,26,.2)' : '#a83246'}`, borderRadius: 8, padding: '6px 11px' }}>
+          <span aria-hidden style={{ width: 9, height: 9, borderRadius: '50%', background: dryRun ? '#e7c98f' : '#ff6b6b' }} />
+          <span style={{ fontSize: 12.5, fontWeight: 600, color: dryRun ? T.ink : '#fff' }}>{dryRun ? 'Øvetilstand til' : 'Øvetilstand fra'}</span>
+        </button>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: T.bordeauxTint, border: `1px solid ${T.bordeaux}`, borderRadius: 9, padding: '5px 10px' }}>
           <span style={{ width: 26, height: 26, borderRadius: '50%', background: T.bordeaux, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 12, fontWeight: 600, color: T.onBordeaux }}>{(session.email || '?').slice(0, 2).toUpperCase()}</span>
           <div>
@@ -2017,7 +2033,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                           } }, 'Materiale');
                           setMediaPick(null);
                         } catch (e) {
-                          setWriteView({ title: 'Materiale fejlede', lines: [], error: oversaetFejl(String((e as Error)?.message ?? e)), done: false, dryRun, direkte: false });
+                          visFejl('Materiale fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
                         } finally {
                           setMediaBusy(false);
                         }
@@ -2058,12 +2074,12 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       try {
         const built = await buildVariants(file);
         if (m.sha256 != null && built.sha256 === m.sha256) {
-          setWriteView({ title: 'Erstat stoppet', lines: [], error: 'Filen er identisk med den nuværende — ingen ændring.', done: false, dryRun, direkte: true });
+          visFejl('Erstat stoppet', 'Filen er identisk med den nuværende — ingen ændring.');
           return;
         }
         const existing = await fetchExistingMediaBySha(built.sha256);
         if (existing && existing.id !== m.id) {
-          setWriteView({ title: 'Erstat stoppet', lines: [`Billedet findes allerede som medie ${existing.id}.`], error: "Brug 'Tilknyt eksisterende' i stedet for at erstatte.", done: false, dryRun, direkte: true });
+          visFejl('Erstat stoppet', "Brug 'Tilknyt eksisterende' i stedet for at erstatte.", [`Billedet findes allerede som medie ${existing.id}.`]);
           return;
         }
         await run({
@@ -2076,7 +2092,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           },
         }, 'Erstat fil');
       } catch (e) {
-        setWriteView({ title: 'Erstat fil fejlede', lines: [], error: oversaetFejl(String((e as Error)?.message ?? e)), done: false, dryRun, direkte: false });
+        visFejl('Erstat fil fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
       }
     };
     const udrens = async () => {
@@ -2085,14 +2101,12 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           submit: (change, options) => submitChange(change, options),
           removeObjects: async (bucket, stier) => supabase.storage.from(bucket).remove(stier),
         });
-        setWriteView({
-          title: res.kind === 'dry-run' ? 'Dry-run · udrensning' : 'Mediet er udrenset permanent',
-          lines: res.storageAdvarsel ? [res.storageAdvarsel] : [],
-          error: '', done: res.kind === 'completed', dryRun: res.kind === 'dry-run', direkte: true,
-        });
+        begyndSkrivning();
+        visKvittering(res.kind === 'dry-run' ? 'oevelse' : 'gemt', 'Billedet er slettet permanent', 'slette billedet permanent',
+          res.storageAdvarsel ?? '');
         if (res.kind === 'completed') { setMediaDetalje(null); refreshMediaBibliotek(); }
       } catch (e) {
-        setWriteView({ title: 'Udrensning fejlede', lines: [], error: oversaetFejl(String((e as Error)?.message ?? e)), done: false, dryRun, direkte: false });
+        visFejl('Udrensning fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
       }
     };
     const fletMedia = async (originalId: string, confirmedMentions: MediaAnvendelse['mentions']) => {
@@ -2138,11 +2152,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         return { kind: 'mentions-changed' as const, mentions: result.state.copyAnvendelse.mentions };
       }
       const preview = result.plan.steps.map((step) => `${step.description}: ${describeCall(planCall(step.change, role)).split('\n')[0]}`);
-      setWriteView({
-        title: result.kind === 'dry-run' ? 'Dry-run · blød medieflet' : 'Blød medieflet gennemført',
-        lines: result.plan.steps.map((step) => `${step.description}\n${describeCall(planCall(step.change, role))}`),
-        error: '', done: result.kind === 'completed', dryRun: result.kind === 'dry-run', direkte: true,
-      });
+      begyndSkrivning();
+      visKvittering(result.kind === 'dry-run' ? 'oevelse' : 'gemt', 'Kopien er lagt sammen med originalen. Den ligger i papirkurven.',
+        'lægge kopien sammen med originalen',
+        result.plan.steps.map((step) => `${step.description}\n${describeCall(planCall(step.change, role))}`).join('\n\n'));
       if (result.kind === 'completed') {
         // En refresh-fejl må ikke omskrive en allerede fuldført fletning til en falsk skrivefejl.
         try {
@@ -2177,8 +2190,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           subjektId: mediaDetalje.subjektId, mediaId: m.id, payload }, 'Gem rettigheder')}
         onGemFakta={async (changes, kildeFritekst) => {
           // Sekventielt awaited (MM-08): parallelle run()-kald ville give delvise opdateringer +
-          // race om det fælles resultatpanel (writeView). Ét gemt fakta ad gangen, i rækkefølge.
-          // run() sluger fejl internt og returnerer undefined (viser den i writeView) — uden break
+          // race om den fælles kvittering. Ét gemt fakta ad gangen, i rækkefølge.
+          // run() sluger fejl internt og returnerer undefined (viser den i fejlvinduet) — uden break
           // her ville et fejlet felt midt i loopet blive tavst overskrevet af et SENERE felts
           // succes-visning, og brugeren ville tro alle felter blev gemt.
           for (const ch of changes) {
@@ -2430,7 +2443,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 if (!lfKald || lfGemmer) return;
                 // Formen lukkes først, når kaldet er lykkedes — og kun hvis samme form på samme person stadig er åben.
                 const gen = personGenRef.current;
-                void gemOplysning(lfKey, { art: 'retLaesefejl', subjektType: 'person', subjektId: pid, assertionId: String(lfKald.p_assertion_id),
+                void gemOplysning(lfKey, { art: 'retLaesefejl', subjektType: 'person', subjektId: pid, felt: f.felt, assertionId: String(lfKald.p_assertion_id),
                   payload: { forventet: lfKald.p_forventet, ny: lfKald.p_ny } }, 'Ret læsefejl',
                   () => { if (personGenRef.current === gen) setLaesefejlAssert((cur) => (cur === o.assertionId ? null : cur)); });
               }} aria-disabled={!lfKald || lfGemmer} style={{ ...btnGreen, opacity: lfKald && !lfGemmer ? 1 : 0.45, cursor: lfKald && !lfGemmer ? 'pointer' : 'not-allowed' }}>Gem rettelse</div>
@@ -2800,7 +2813,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 
     const tilknyt = async () => {
       if (dryRun) {
-        setWriteView({ title: 'Dry-run · eksisterende medie ville blive tilknyttet', lines: [`Medie ${existing.id} → ${target.maalType} ${target.maalId}`], error: '', done: false, dryRun: true, direkte: true });
+        visKvittering('oevelse', 'Det eksisterende billede er tilknyttet', 'tilknytte det eksisterende billede', `Medie ${existing.id} → ${target.maalType} ${target.maalId}`);
         setMediaDedup(null);
         return;
       }
@@ -2809,10 +2822,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         await ensureExistingMediaLinked({ mediaId: existing.id, target, alreadyLinked }, {
           link: tilknytEksisterende, refresh: refreshAktueltMateriale,
         });
-        setWriteView({ title: 'Eksisterende medie tilknyttet', lines: [`Medie ${existing.id} er tilknyttet det aktuelle subjekt.`], error: '', done: true, dryRun: false, direkte: true });
+        visKvittering('gemt', 'Det eksisterende billede er tilknyttet', 'tilknytte det eksisterende billede', `Medie ${existing.id} er tilknyttet det aktuelle subjekt.`);
         afslut();
       } catch (e) {
-        setWriteView({ title: 'Tilknytning fejlede', lines: [], error: oversaetFejl(String((e as Error)?.message ?? e)), done: false, dryRun, direkte: false });
+        visFejl('Tilknytning fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
         setMediaDedup(null);
       } finally { setMediaBusy(false); }
     };
@@ -2826,18 +2839,16 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           resume: resumeMediaUpload, link: tilknytEksisterende, refresh: refreshAktueltMateriale,
         });
         if (result.kind === 'dry-run') {
-          setWriteView({
-            title: 'Dry-run · afbrudt upload ville blive færdiggjort',
-            lines: [`Eksisterende medie ${existing.id}: upload large + 2 varianter, bekræft og tilknyt om nødvendigt.`],
-            error: '', done: false, dryRun: true, direkte: true,
-          });
+          visKvittering('oevelse', 'Den afbrudte upload er gjort færdig', 'gøre den afbrudte upload færdig',
+            `Eksisterende medie ${existing.id}: upload large + 2 varianter, bekræft og tilknyt om nødvendigt.`);
           setMediaDedup(null);
           return;
         }
-        setWriteView({ title: 'Afbrudt upload færdiggjort', lines: [`Eksisterende medie ${existing.id} er bekræftet, varianterne registreret og tilknytningen kontrolleret.`], error: '', done: true, dryRun: false, direkte: true });
+        visKvittering('gemt', 'Den afbrudte upload er gjort færdig', 'gøre den afbrudte upload færdig',
+          `Eksisterende medie ${existing.id} er bekræftet, varianterne registreret og tilknytningen kontrolleret.`);
         afslut();
       } catch (e) {
-        setWriteView({ title: 'Færdiggørelse fejlede', lines: [], error: oversaetFejl(String((e as Error)?.message ?? e)), done: false, dryRun: false, direkte: false });
+        visFejl('Færdiggørelse fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
         setMediaDedup(null);
       } finally { setMediaBusy(false); }
     };
@@ -3156,35 +3167,28 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   }
 
   // ---- Modaler ----
-  function renderWriteModal() {
-    if (!writeView) return null;
-    const w = writeView;
-    return (
-      <div onClick={() => setWriteView(null)} style={overlay(92)}>
-        <div onClick={(e) => e.stopPropagation()} style={{ width: 600, maxWidth: '100%', maxHeight: '80vh', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <div style={{ padding: '18px 22px 14px', borderBottom: `1px solid ${T.line}` }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-              <span style={{ width: 9, height: 9, borderRadius: '50%', background: w.error ? '#ff6b6b' : (w.dryRun ? '#e7c98f' : '#1f8a5b') }} />
-              <span style={{ fontFamily: T.serif, fontSize: 21, fontWeight: 600 }}>{w.title}</span>
-            </div>
-            <div style={{ fontSize: 13, color: T.inkMuted, marginTop: 5 }}>{w.direkte ? 'Direkte til evidens-/data-tabellerne (red_*-RPC).' : 'Gemt som forslag (red_suggest). Forslag behandles endnu ikke, så ændringen er ikke slået igennem.'}</div>
-          </div>
-          <div data-scroll style={{ flex: 1, overflowY: 'auto', padding: '14px 22px' }}>
-            {w.error && <div style={{ fontFamily: T.mono, fontSize: 13, lineHeight: 1.5, color: T.danger, whiteSpace: 'pre-wrap' }}>{w.error}</div>}
-            {w.lines.map((ln, i) => (
-              <div key={i} style={{ background: '#2a211c', borderRadius: 9, padding: '11px 13px', marginBottom: 9 }}>
-                <pre style={{ margin: 0, fontFamily: T.mono, fontSize: 12, lineHeight: 1.5, color: '#e7e0d2', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{ln}</pre>
-              </div>
-            ))}
-            {w.done && <div style={{ fontSize: 13.5, color: T.success, fontWeight: 600 }}>✓ Udført.</div>}
-          </div>
-          <div style={{ padding: '14px 22px', borderTop: `1px solid ${T.line}`, display: 'flex', justifyContent: 'flex-end' }}>
-            <div onClick={() => setWriteView(null)} style={{ ...btnGreen, background: T.bordeaux }}>Luk</div>
-          </div>
-        </div>
-      </div>
-    );
+  function renderFejlVindue() {
+    if (!fejlVindue) return null;
+    const w = fejlVindue;
+    return <FejlVindue titel={w.titel} tekst={w.tekst} linjer={w.linjer} onLuk={() => setFejlVindue(null)} />;
   }
+}
+
+// Fejlvindue (#552): over alle andre overlays (også billedvinduet). Fokus starter på »Luk«; formularen under bliver stående.
+function FejlVindue({ titel, tekst, linjer, onLuk }: { titel: string; tekst: string; linjer: string[]; onLuk: () => void }) {
+  const lukRef = useRef<HTMLButtonElement>(null);
+  const tekstId = useId();
+  return (
+    <Dialog titel={titel} onLuk={onLuk} startFokus={lukRef} oeverst beskrevetAf={tekstId}>
+      <div id={tekstId}>
+        <p style={{ fontSize: 14, margin: '10px 0 0', color: T.danger, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{tekst}</p>
+        {linjer.map((ln, i) => <p key={i} style={{ fontSize: 13, margin: '8px 0 0', color: T.inkMuted }}>{ln}</p>)}
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
+        <button ref={lukRef} type="button" onClick={onLuk}>Luk</button>
+      </div>
+    </Dialog>
+  );
 }
 
 // --- delte små stilarter ---
@@ -3204,7 +3208,7 @@ const annoBox: React.CSSProperties = { border: '1px dashed rgba(136,26,51,.4)', 
 // LIVE respekteres). Selvstændig fetch af nuværende markering (undgår at tråde state gennem editoren).
 function ForaeldreUkendtControl({ personId, run, sources, kildelisteFejl, dryRun, binder }: {
   personId: string;
-  run: (c: Change, label: string, options?: { kastKildeFejl?: boolean }) => Promise<unknown>;
+  run: (c: Change, label: string, options?: { kastKildeFejl?: boolean }) => Promise<{ dryRun: boolean } | undefined>;
   sources: SourceRow[]; kildelisteFejl: boolean; dryRun: boolean;
   binder: boolean; // redaktionen binder kilden (KildeFelt); medlemmer sender fritekst-forslag som før #389
 }) {
@@ -3244,8 +3248,8 @@ function ForaeldreUkendtControl({ personId, run, sources, kildelisteFejl, dryRun
     try {
       const res = await run({ art: 'markerForaeldreUkendt', subjektType: 'person', subjektId: personId, vaerdi: grade, ...kildeTilAendring(kilde) },
         'Forældre ukendt', { kastKildeFejl: true });
-      // En fejlet skrivning genindlæser ikke: genindlæsningen ville overskrive det, redaktøren har skrevet.
-      if (res !== undefined) genindlaes();
+      // En fejlet skrivning og øvetilstand genindlæser ikke: genindlæsningen ville overskrive det, redaktøren har valgt.
+      if (res !== undefined && !res.dryRun) genindlaes();
     } catch (e) {
       setKildeFejl(kildeFejlTekst(String((e as Error)?.message ?? e)) ?? '');
     } finally {

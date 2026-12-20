@@ -24,7 +24,7 @@ export function PersonPurgeUdbakke({ dryRun, role, revision }: { dryRun: boolean
     running.current = true; setBusy(true); setNotice('');
     try {
       const res = await executePurgeOprydning({ dryRun, role }, { ...purgeStorage, submit: submitChange });
-      setNotice(res.kind === 'dry-run' ? 'Dry-run: ingen filer er slettet eller kvitteret.' : res.storageAdvarsel ?? 'Oprydningen er gennemført.');
+      setNotice(res.kind === 'dry-run' ? 'Øvetilstand: ingen filer er slettet eller kvitteret.' : res.storageAdvarsel ?? 'Oprydningen er gennemført.');
       setRefresh((n) => n + 1);
     } catch (e) { setError(purgeFejl(e).tekst); }
     finally { running.current = false; setBusy(false); }

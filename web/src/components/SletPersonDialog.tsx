@@ -128,7 +128,7 @@ export function SletPersonDialog({ personId, navn, dryRun, role, loadPreview = f
         <button type="button" onClick={() => setHelt({ grund: 'valgt' })} disabled={busy}
           style={{ ...knap, background: 'transparent', border: `1px solid ${T.danger}`, color: T.danger }}>Slet helt i stedet (GDPR, kan ikke fortrydes)…</button>
       </div>}
-      {dryRun && <p style={{ fontSize: 12.5 }}>Dry-run er slået til.</p>}
+      {dryRun && <p style={{ fontSize: 12.5 }}>Øvetilstand er slået til.</p>}
     </section>
   </div>;
 }

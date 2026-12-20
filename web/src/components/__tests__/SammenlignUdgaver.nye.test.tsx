@@ -170,7 +170,7 @@ describe('SammenlignUdgaver: Find modpart (A1)', () => {
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({
       art: 'sammeSom', payload: { aliasId: '1', objektId: '2' },
     });
-    expect(await screen.findByText('Dry-run — intet er gemt.')).toBeTruthy();
+    expect(await screen.findByText('Øvetilstand — intet er gemt.')).toBeTruthy();
     confirm.mockRestore();
   });
 

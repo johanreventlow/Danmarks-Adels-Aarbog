@@ -645,7 +645,7 @@ export function SammenlignUdgaver({ role, dryRun = true }: { role?: string; dryR
       {dryRunPreview && (
         <div role="status" style={{ padding: '.55rem .7rem', margin: '.5rem 0', borderRadius: 4,
           background: '#eef3f8', border: '1px solid rgba(47,99,140,.3)', color: '#2f4f6c' }}>
-          <strong>Dry-run — intet er gemt.</strong> Dette ville blive sendt:
+          <strong>Øvetilstand — intet er gemt.</strong> Dette ville blive sendt:
           <pre style={{ whiteSpace: 'pre-wrap', margin: '.3rem 0 0', fontSize: '.85em' }}>{dryRunPreview.text}</pre>
           <button type="button" onClick={() => setDryRunPreview(null)}>Luk</button>
         </div>

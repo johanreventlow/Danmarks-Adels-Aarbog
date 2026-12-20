@@ -59,7 +59,7 @@ export function SlettedePersoner({ role, dryRun, load = fetchSlettedePersoner, f
     try {
       const res = force ? await fortryd(r, { force: true }) : await fortryd(r);
       if (res.dryRun) {
-        setStatus('Dry-run: intet er fortrudt.');
+        setStatus('Øvetilstand: intet er fortrudt.');
       } else {
         genskabt.current.add(r.changeSetId);
         setRows((rs) => (rs ?? []).filter((x) => x.changeSetId !== r.changeSetId));
@@ -114,6 +114,6 @@ export function SlettedePersoner({ role, dryRun, load = fetchSlettedePersoner, f
     {rows && hentet >= limit && limit < LOFT && <button type="button" onClick={() => setLimit((n) => Math.min(n + SIDE, LOFT))}
       style={{ marginTop: 12, fontSize: 13, borderRadius: 8, padding: '6px 12px', border: `1px solid ${T.line}`, background: T.surfaceRaised }}>Vis flere</button>}
     {rows && hentet >= LOFT && <p style={{ fontSize: 12.5, color: T.inkMuted }}>Viser de 500 nyeste sletninger.</p>}
-    {dryRun && <p style={{ fontSize: 12.5 }}>Dry-run er slået til.</p>}
+    {dryRun && <p style={{ fontSize: 12.5 }}>Øvetilstand er slået til.</p>}
   </section>;
 }

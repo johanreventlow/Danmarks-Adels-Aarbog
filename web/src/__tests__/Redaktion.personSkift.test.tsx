@@ -135,7 +135,7 @@ describe('Redaktion — forældre-ukendt genindlæses efter skrivningen', () => 
     mocks.submitChange.mockReturnValue(skriv.promise);
     render(<Redaktion />);
     // Prøvekørsel er default; slå den fra så run() reelt venter på skrivningen.
-    fireEvent.click(await screen.findByText('Dry-run · skriver ikke'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Øvetilstand til' }));
     const knap = await screen.findByText('Markér');
     const foer = mocks.fetchForaeldreUkendtMarkering.mock.calls.length;
     fireEvent.click(knap);

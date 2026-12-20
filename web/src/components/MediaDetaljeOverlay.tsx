@@ -413,7 +413,7 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
                   </div>
                 ) : fletResultat ? (
                   <div style={{ marginTop: 9, color: fletResultat.kind === 'dry-run' ? C.bordeaux : C.green, fontSize: 12.5 }}>
-                    {fletResultat.kind === 'dry-run' ? 'Dry-run — ingen ændringer udført:' : 'Fletning gennemført. Kopien ligger i papirkurven.'}
+                    {fletResultat.kind === 'dry-run' ? 'Øvetilstand — ingen ændringer udført:' : 'Fletning gennemført. Kopien ligger i papirkurven.'}
                     {fletResultat.lines.length ? <ol style={{ margin: '6px 0 0', paddingLeft: 19 }}>{fletResultat.lines.map((line, index) => <li key={`${index}:${line}`}>{line}</li>)}</ol> : null}
                   </div>
                 ) : null}

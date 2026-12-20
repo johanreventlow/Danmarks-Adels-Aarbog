@@ -226,8 +226,8 @@ function DatoForm({ formular, familyId, run, sources, kildelisteFejl, dryRun, on
       : { art: 'opretFakta', ...faelles };
     try {
       const r = await run(c, titel, { kastKildeFejl: true });
-      // En fejlet skrivning (undefined) lukker ikke formularen: det, redaktøren har skrevet, bevares.
-      if (r !== undefined) onFaerdig(!r.dryRun);
+      // En fejlet skrivning (undefined) og øvetilstand lukker ikke formularen: det, redaktøren har skrevet, bevares.
+      if (r !== undefined && !r.dryRun) onFaerdig(true);
     } catch (e) {
       setFejl(kildeFejlTekst(String((e as Error)?.message ?? e)) ?? '');
     } finally {

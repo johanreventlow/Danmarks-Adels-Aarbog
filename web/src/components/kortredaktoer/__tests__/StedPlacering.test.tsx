@@ -300,7 +300,7 @@ describe('StedPlacering', () => {
     await userEvent.click(await screen.findByText('Teststed'));
     await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
     await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
-    expect(await screen.findByText(/Dry-run/)).toBeTruthy();
+    expect(await screen.findByText(/Øvetilstand/)).toBeTruthy();
     expect(mocks.liste).toHaveBeenCalledTimes(1);
   });
 });

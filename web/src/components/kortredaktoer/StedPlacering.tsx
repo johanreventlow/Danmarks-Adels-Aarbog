@@ -200,7 +200,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
       if (res.dryRun) {
         const tekst = describeCall(res.call);
         setDryRunVisning(tekst);
-        if (placering || change.art === 'retNavneformDetalje') setBesked(`Dry-run · dette ville blive sendt\n${tekst}`);
+        if (placering || change.art === 'retNavneformDetalje') setBesked(`Øvetilstand · dette ville blive sendt\n${tekst}`);
         return { ok: 'dryRun' };
       }
 
