@@ -1,6 +1,6 @@
 import { distanceKm } from '@daa/core';
 import type { HistPost } from '../../data/historik';
-import type { Navneform, RegisterSted } from '../../data/kortredaktoer';
+import type { KortListe, Navneform, RegisterSted } from '../../data/kortredaktoer';
 import type { StrukturFejl } from '../../data/redaktionWrite';
 import { stedformNorm } from './stedNavneTjek';
 
@@ -132,4 +132,36 @@ export function stedEtiket(s: RegisterSted, register: Map<string, RegisterSted>)
   if (!s.navn) return `Uden navn · #${s.id}`;
   const foraelder = s.parent_id === null ? null : register.get(s.parent_id)?.navn;
   return [s.navn, s.type, foraelder, `#${s.id}`].filter(Boolean).join(' · ');
+}
+
+// »Slet sted« vises kun for et sted, som kortlisten ikke kender brug af: ingen fakta, godser, godssted-brug eller
+// understeder. Andre henvisninger (noter, mærker …) kender kun serveren; den afviser med PLACE_HAR_HENVISNINGER.
+export function stedErUbrugt(id: string, liste: KortListe): boolean {
+  const sted = liste.steder.find((s) => s.id === id);
+  return sted !== undefined && sted.fakta === 0 && sted.godser === 0 && sted.godssted_for.length === 0
+    && !liste.steder.some((s) => s.parent_id === id);
+}
+
+// Serverens kilder (private.place_henvisninger) i læsbar form; en ukendt kilde vises rå.
+const HENVISNING: Record<string, [string, string]> = {
+  'fact.sted_id': ['begivenhed', 'begivenheder'],
+  'fact_stedform.navneform_id': ['begivenhed koblet til en navneform', 'begivenheder koblet til en navneform'],
+  'estate.sted_id': ['gods', 'godser'],
+  'estate.godssted_id': ['gods med stedet som godssted', 'godser med stedet som godssted'],
+  'place.parent_id': ['understed', 'understeder'],
+  'note.target': ['note', 'noter'],
+  'story.tekst-maerke': ['mærke i en fortælling', 'mærker i fortællinger'],
+  'story.titel-maerke': ['mærke i en fortællings titel', 'mærker i fortællingers titler'],
+  'entity_description.tekst-maerke': ['mærke i en beskrivelse', 'mærker i beskrivelser'],
+};
+
+export function sletHenvisningerTekst(fejl: StrukturFejl): string | null {
+  if (fejl.kode !== 'PLACE_HAR_HENVISNINGER') return null;
+  const dele = (fejl.details ?? '').split(', ').filter(Boolean).map((del) => {
+    const [kilde, antal] = del.split('=');
+    const navn = HENVISNING[kilde];
+    return navn && /^\d+$/.test(antal ?? '') ? `${antal} ${navn[antal === '1' ? 0 : 1]}` : del;
+  });
+  return `Stedet bruges stadig og kan ikke slettes${dele.length ? `: ${dele.join(', ')}` : ''}. `
+    + 'Flyt det, der bruger stedet, eller læg stedet sammen med et andet.';
 }

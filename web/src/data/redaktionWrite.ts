@@ -104,6 +104,7 @@ type StedKald = { subjektType: 'place' } & (
   | { art: 'sammenlaegSted'; payload: { fraId: string; tilId: string; detalje: string | null; opslag: boolean } }
   | { art: 'flytFaktaSted'; payload: { factIds: string[]; tilId: string; navneform: string | null; detalje: string | null } }
   | { art: 'retNavneformDetalje'; payload: { navneformId: string; detalje: string | null } }
+  | { art: 'sletSted'; placeId: string }
 );
 
 export type Change = ({
@@ -641,6 +642,11 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     if (id == null) return null;
     return { fn: 'red_ret_navneform_detalje', args: { p_navneform_id: id, p_detalje: detalje } };
   }
+  if (c.art === 'sletSted') {
+    const id = parsePostgresBigintId(c.placeId);
+    if (id == null) return null;
+    return { fn: 'red_slet_sted', args: { p_id: id } };
+  }
   if (c.art === 'placerSted') {
     // lat/lon begge null = fjern punktet; 0 er en gyldig koordinat (aldrig `|| null`).
     const id = parsePostgresBigintId(c.placeId);
@@ -1012,7 +1018,7 @@ export function buildSuggestCall(c: Change): RpcCall {
 // handlingen — det er en tom post der kvitteres som "sendt til staging" (Codex sol, 2026-08-01).
 const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'kvitterPersonPurgeFil', 'setLevende',
   'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'tilfoejRelation', 'relation', 'gods', 'hverv', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
-  'opretSted', 'retSted', 'sammenlaegSted', 'flytFaktaSted', 'retNavneformDetalje']);
+  'opretSted', 'retSted', 'sammenlaegSted', 'flytFaktaSted', 'retNavneformDetalje', 'sletSted']);
 
 export function planCall(c: Change, role: string | undefined): RpcCall {
   const bygget = buildRpcCall(c);
@@ -1056,7 +1062,7 @@ export async function submitChange(c: Change, opts: { dryRun: boolean; role?: st
     opretEstate: 'Godsredigering', saetEstate: 'Godsredigering', sammenlaegEstate: 'Godsredigering', hoererUnder: 'Godsredigering', tilfoejEjerforhold: 'Godsredigering',
     placerSted: 'Kortplacering', placerGods: 'Kortplacering', // #602: et forslag ville kvittere, mens intet placeres
     opretSted: 'Stedredigering', retSted: 'Stedredigering', sammenlaegSted: 'Stedredigering',
-    flytFaktaSted: 'Stedredigering', retNavneformDetalje: 'Stedredigering',
+    flytFaktaSted: 'Stedredigering', retNavneformDetalje: 'Stedredigering', sletSted: 'Stedredigering',
     opretPerson: 'Oprettelse af person', // #553: et forslag ville kvittere, mens ingen person oprettes
   };
   const gateNavn = IKKE_DEGRADERBAR[c.art];

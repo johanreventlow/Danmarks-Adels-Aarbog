@@ -4,8 +4,10 @@ import { mapHistRow } from '../../../data/historik';
 import { strukturFejl } from '../../../data/redaktionWrite';
 import {
   afstandKm, faellesDetalje, forventetDetaljeVedFlyt, forventetDetaljeVedSammenlaeg,
-  foreslaaDetalje, foreslaaRetning, laastFaktumId, sammenlaegSpaerring, stedEtiket, vaelgFortrydPost,
+  foreslaaDetalje, foreslaaRetning, laastFaktumId, sammenlaegSpaerring, sletHenvisningerTekst, stedEtiket, stedErUbrugt,
+  vaelgFortrydPost,
 } from '../stedRedaktion';
+import type { KortListe, KortSted } from '../../../data/kortredaktoer';
 
 vi.mock('../../../supabase', () => ({ supabase: { auth: { onAuthStateChange: vi.fn() } } }));
 vi.mock('../../../data/mediaUpload', () => ({ performUpload: vi.fn() }));
@@ -223,5 +225,38 @@ describe('vaelgFortrydPost', () => {
     const nyesteFoer = post(15, 'kortredaktoer', '2026-01-01T10:05:00.000001Z');
     const nyere = post(16, 'steder', '2026-01-01T10:05:00.000002Z');
     expect(vaelgFortrydPost([gammel, nyesteFoer], [ny, nyere, nyesteFoer, gammel])).toBe(nyere);
+  });
+});
+
+describe('stedErUbrugt', () => {
+  const kortSted = (id: string, over: Partial<KortSted> = {}): KortSted => ({
+    id, navn: `Sted ${id}`, type: 'by', parent_id: null, lat: null, lon: null, koord_kilde: null, koord_sikkerhed: null,
+    wikidata_qid: null, fakta: 0, godser: 0, godssted_for: [], laast_7b: false, ...over,
+  });
+  const liste = (...steder: KortSted[]): KortListe => ({ steder, godser: [] });
+
+  it('er sand kun uden fakta, godser, godssted-brug og understeder', () => {
+    expect(stedErUbrugt('1', liste(kortSted('1')))).toBe(true);
+    expect(stedErUbrugt('1', liste(kortSted('1', { fakta: 1 })))).toBe(false);
+    expect(stedErUbrugt('1', liste(kortSted('1', { godser: 1 })))).toBe(false);
+    expect(stedErUbrugt('1', liste(kortSted('1', { godssted_for: ['7'] })))).toBe(false);
+    expect(stedErUbrugt('1', liste(kortSted('1'), kortSted('2', { parent_id: '1' })))).toBe(false);
+    expect(stedErUbrugt('1', liste(kortSted('2')))).toBe(false);
+  });
+});
+
+describe('sletHenvisningerTekst', () => {
+  it('oversætter serverens liste og bevarer ukendte kilder', () => {
+    expect(sletHenvisningerTekst(strukturFejl({
+      message: 'PLACE_HAR_HENVISNINGER: sted 3 bruges stadig (note.target=2, story.tekst-maerke=1)',
+      details: 'note.target=2, story.tekst-maerke=1',
+    }))).toBe('Stedet bruges stadig og kan ikke slettes: 2 noter, 1 mærke i en fortælling. '
+      + 'Flyt det, der bruger stedet, eller læg stedet sammen med et andet.');
+    expect(sletHenvisningerTekst(strukturFejl({ message: 'PLACE_HAR_HENVISNINGER: x', details: 'ny.kilde=1' })))
+      .toBe('Stedet bruges stadig og kan ikke slettes: ny.kilde=1. Flyt det, der bruger stedet, eller læg stedet sammen med et andet.');
+  });
+
+  it('giver null for andre fejl', () => {
+    expect(sletHenvisningerTekst(strukturFejl({ message: 'PLACE_7B_LAAST: place {"id": 3}' }))).toBeNull();
   });
 });
