@@ -55,7 +55,7 @@ Projektejeren vil have et kort, der føles interaktivt, og som aldrig starter s�
    WebView-tryk videre til en omsluttende `Pressable`); laget lukkes kun med ✕ og Androids tilbage-knap
    (`onRequestClose`). En topbjælke over kortet med »Livsrejse« og ✕, lagt under den sikre zone
    (`useSafeAreaInsets`, som `TopBar`); kortet fylder resten, og bunden holder fri af home-indikatoren, så
-   forklaringen og kildeangivelsen ikke dækkes. Ingen personnavn i bjælken (*min beslutning*: undgår 87-tegns-navnet;
+   forklaringen og kildeangivelsen ikke dækkes. Ingen personnavn i bjælken (*min beslutning*: undgår meget lange navne;
    navnet står på siden under). Explorer-tilstanden giver klynger og +/−; **ingen tal på seglene** (`visTal` false som
    web's fuldskærm — *min beslutning*: på én persons kort er tallet næsten altid 1).
 5. **Punkt-tryk i fuldskærm**: samme handler som i dag. Livsrejsens punkter har i praksis altid personens eget id
