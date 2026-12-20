@@ -3123,6 +3123,8 @@ DECLARE
     'public.red_begin_import_overgang(uuid,uuid,text,text)'::regprocedure,
     'public.red_import_skrevet(uuid)'::regprocedure,
     'public.red_fortryd_import_preview(uuid)'::regprocedure,
+    'public.red_luk_import_vindue(uuid)'::regprocedure,
+    'public.red_genaabn_import(uuid)'::regprocedure,
     'public.red_decide_interpretation(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_decide_relation_interpretations(bigint,text)'::regprocedure,
     'public.red_decide_source_persona_placement(uuid,integer,text,jsonb)'::regprocedure,
@@ -15935,10 +15937,10 @@ BEGIN
     ('public.red_begin_import_batch(uuid,uuid,text,text)','1fbc68450bf523ba329f98899e365faa','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_begin_import_overgang(uuid,uuid,text,text)','71146b4b2ad1cb05da4286d174ffb3f8','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_import_skrevet(uuid)','5f56ed1b3e3adc1879b9e398f29a8d9a','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_apply_reimport_import_activate(uuid,text,jsonb)','2deba95b8a76124aea30ac3d4b0757f9','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_apply_reimport_import_hide(uuid,text,jsonb)','9e1d537fd779e1427f67ddc293d121d1','search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_apply_reimport_import_activate(uuid,text,jsonb)','68cbe5549b42517b61b0e7582a76a5fe','search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_apply_reimport_import_hide(uuid,text,jsonb)','9e9acab6df41c7cb6b0cc2539c29a5bd','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)','7f17b9c97732164c1a82e59ea7fcea8b','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','cf18e9c080f5f693d4f129f2268b75f3','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','c583cb7c93f7fd3633562b8ed9c9f3e3','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','1800f86342d04a5961f14fe2e325f09f','search_path=pg_catalog, public, private, extensions','authenticated'),
     -- Task 16a (B46-B49): slettetilladelsen, de to DELETE-grene (erstatter prodfunktionerne reject_evidence_mutation og
     -- reject_narrative_publication_event_mutation), udskudte_fjern og de to kataloger, der fik slettetilladelsens række.
@@ -15958,7 +15960,12 @@ BEGIN
     -- Task 16b (B50-B53): fortrydelsen af en hel import. Kernen, preview-RPC'en og hjælperne (indgående referencer, sæt, rækkefølge).
     ('public.red_fortryd_import_preview(uuid)','c28ec817b895b23fb4b6a781b480420d','search_path=pg_catalog, public, private','authenticated'),
     ('private.import_fortryd_saet(uuid)','4e30a201709dad162a007fb873b7cf84','search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
-    ('private.import_fortryd_beregn(uuid)','5c58f7bd0312d551dc14f651d865b2bd','search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
+    ('private.import_fortryd_beregn(uuid)','03625ecc6a967829236bf9d662f67b52','search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
+    -- Task 17 (B60, B41): fortrydelsesvinduet og genåbning af en fortrudt import.
+    ('private.import_vindue_vurder(uuid,boolean)','9ac33678cb7143186429142e6b5a98e2','search_path=pg_catalog, public, private, TimeZone=UTC',NULL),
+    ('private.import_vindue_persontabeller()','b8a1c453b5aeea9ef0a85230cad25194','search_path=pg_catalog',NULL),
+    ('public.red_luk_import_vindue(uuid)','9b2d0d3f97d13d47345276f8207d227c','search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_genaabn_import(uuid)','d1adf875a0013e129e11e8522ff8e0e1','search_path=pg_catalog, public, private','authenticated'),
     ('private.creation_import_raekke(text,jsonb)','3ee5f4f925d554b62cac9b520ed591e3','search_path=pg_catalog, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
     ('private.import_fortryd_entitet(text,bigint,integer)','f540ca03590a0c2072a0fb9c4ed0cf15','search_path=pg_catalog, public, private',NULL),
     ('private.import_fortryd_personer(text,jsonb)','9833e8e220c35725cb8f9fd720a7b0be','search_path=pg_catalog, public, private',NULL),
@@ -16087,8 +16094,13 @@ BEGIN
                        AND kolonner=ARRAY['person_id'] AND handling='nulstil')
      OR NOT EXISTS (SELECT 1 FROM private.person_purge_inventar() WHERE tabel='private.creation_import_udskudt'
                        AND kolonner=ARRAY['person_id'] AND handling='nulstil')
-     OR has_function_privilege('anon','public.red_fortryd_import_preview(uuid)','EXECUTE') THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: import-fortryd-l1b — fortrydelsens fremmednøgle, purge-rækker eller preview-ACL afviger';
+     OR has_function_privilege('anon','public.red_fortryd_import_preview(uuid)','EXECUTE')
+     OR has_function_privilege('anon','public.red_luk_import_vindue(uuid)','EXECUTE')
+     OR has_function_privilege('anon','public.red_genaabn_import(uuid)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.red_luk_import_vindue(uuid)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.red_genaabn_import(uuid)','EXECUTE')
+     OR has_function_privilege('authenticated','private.import_vindue_vurder(uuid,boolean)','EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-fortryd-l1b — fortrydelsens fremmednøgle, purge-rækker, preview-ACL eller vindue-/genåbnings-ACL afviger';
   END IF;
   RAISE NOTICE 'OK: import-fortryd-l1b — startkerne, overgangsstart, skrevet-port, kørselsvagt, importbundet start, låseorden (samme_som-advisory i begin_import_kerne og i family_create og family_marriage), slettetilladelse, DELETE-grene og udskudte_fjern';
 END $verify_import_fortryd_l1b$;

@@ -33399,8 +33399,13 @@ BEGIN
 
   -- Genkørsel i en ny kørsel (B37n): samme element står på skrivelisten. Først nu, efter alle kontroller; intet skrives, men tilstanden skal være
   -- intakt og stemme præcis med payloaden (børnemængde, ægtefællerække, pakke-sha); ellers FAMILY_CREATE_AFVIGER.
+  -- Task 17: kun en familie, importen stadig ejer (nettoeffekt): en INSERT, hvis række en senere DELETE på skrivelisten har fjernet (fortrydelsen
+  -- slettede den, før importen blev genåbnet), er ikke »samme resultat«, og elementet opretter familien på ny.
   SELECT (w.pk->>'id')::bigint INTO v_reuse FROM private.creation_import_write w
-   WHERE w.import_id=v_import.id AND w.tabel='family' AND w.op='INSERT' AND w.element_id=p_element_id ORDER BY w.seq LIMIT 1;
+   WHERE w.import_id=v_import.id AND w.tabel='family' AND w.op='INSERT' AND w.element_id=p_element_id
+     AND NOT EXISTS (SELECT 1 FROM private.creation_import_write d WHERE d.import_id=w.import_id AND d.tabel='family' AND d.pk=w.pk
+                       AND d.op='DELETE' AND d.id>w.id)
+   ORDER BY w.seq LIMIT 1;
   IF v_reuse IS NOT NULL THEN
     IF NOT EXISTS (SELECT 1 FROM public.family WHERE id=v_reuse)
        OR NOT EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_reuse AND person_id=v_forelder_person AND rolle='partner')
@@ -33448,7 +33453,10 @@ BEGIN
   END;
 
   IF jsonb_array_length(p_payload->'born')>0 THEN
-    v_key:=private.deterministic_uuid(jsonb_build_object('kind','boerneklausul','import_id',v_import.id,'element',p_element_id)::text);
+    -- Task 17: den foreslåede version 1 af en tidligere kørsel overlever fortrydelsen (kun den accepterede version slettes), så en genåbnet
+    -- kørsel må have sin egen nøgle; kørsel 1 beholder nøglen uændret.
+    v_key:=private.deterministic_uuid((jsonb_build_object('kind','boerneklausul','import_id',v_import.id,'element',p_element_id)
+      ||CASE WHEN v_import.koersel>1 THEN jsonb_build_object('koersel',v_import.koersel) ELSE '{}'::jsonb END)::text);
     v_id:=gen_random_uuid();
     INSERT INTO private.interpretation(id,interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,
       schema_version,derivation_kind,confidence,status,method,extraction_run_id)
@@ -34282,7 +34290,8 @@ BEGIN
     v_narr:=v_narr||jsonb_build_array(jsonb_build_object('narrative_id',r.narrative_id,'record_key',r.record_key,
       'event_id',v_res->>'event_id','state_sha256',v_res->>'state_sha256','change_set_id',v_cs));
   END LOOP;
-  UPDATE private.creation_import SET status='publiceret',publiceret_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=v_import.id;
+  -- Task 17: fristens grundlag er den FØRSTE publicering (da linkene blev offentlige); en genaktivering efter skjul flytter den ikke.
+  UPDATE private.creation_import SET status='publiceret',publiceret_at=coalesce(publiceret_at,clock_timestamp()),updated_at=clock_timestamp() WHERE id=v_import.id;
   v_receipt:=jsonb_build_object('status','publiceret','personer',v_n_person,'slaegter',v_n_slaegt,'udskudte',v_n_udskudt,'narrativer',v_narr);
   INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256)
   VALUES (p_batch_id,p_element_id,'import_activate',p_payload||jsonb_build_object('result_receipt',v_receipt),
@@ -34294,7 +34303,7 @@ END $$;
 -- staged=true: for hver publiceret binding skal den seneste event i strømmen være den publicering, den seneste aktivering kvitterede
 -- (ellers har en redaktør rørt den, og skjul stopper med listen, IMPORT_SKJUL_NARRATIV_AENDRET); den vendes med
 -- red_fortryd_person_narrative_publication_event og frisk state-sha (app.change_set_id nulstillet før og efter). Derefter udskudte_fjern
--- (køposterne tilbage til forberedt), staged=true, slaegt.status='inactive', status skjult igen (publiceret_at nulstilles). Fra skjult igen
+-- (køposterne tilbage til forberedt), staged=true, slaegt.status='inactive', status skjult igen (publiceret_at bevares, Task 17). Fra skjult igen
 -- kan importen aktiveres igen.
 CREATE OR REPLACE FUNCTION public.red_apply_reimport_import_hide(p_batch_id uuid,p_element_id text,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
@@ -34349,7 +34358,9 @@ BEGIN
    WHERE id IN (SELECT (w.pk->>'id')::bigint FROM private.creation_import_write w
                  WHERE w.import_id=v_import.id AND w.tabel='slaegt' AND w.op='INSERT') AND status IS DISTINCT FROM 'inactive';
   GET DIAGNOSTICS v_n_slaegt=ROW_COUNT;
-  UPDATE private.creation_import SET status='skjult igen',publiceret_at=NULL,updated_at=clock_timestamp() WHERE id=v_import.id;
+  -- Task 17: publiceret_at er grundlaget for fortrydelsesvinduets frist på 14 dage (§5.6) og bevares ved skjul; fristen kører videre, mens
+  -- importen er skjult (Codex I5). Først fortrydelsen (og genåbningen) nulstiller den.
+  UPDATE private.creation_import SET status='skjult igen',updated_at=clock_timestamp() WHERE id=v_import.id;
   v_receipt:=jsonb_build_object('status','skjult igen','personer',v_n_person,'slaegter',v_n_slaegt,'udskudte',v_n_udskudt,'narrativer',v_narr);
   INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256)
   VALUES (p_batch_id,p_element_id,'import_hide',p_payload||jsonb_build_object('result_receipt',v_receipt),
@@ -34885,12 +34896,14 @@ END $$;
 -- Hele beregningen af en fortrydelse: sættet (i den midlertidige tabel pg_temp.ik_saet), afvigelserne og previewets hash. Rører
 -- ingen data uden for den midlertidige tabel. Afvigelsernes arter: STATUS (importen kan ikke fortrydes fra sin status), RAEKKE_VAEK
 -- (en række, importen skrev, findes ikke længere), INDHOLD_AENDRET (rækken er ændret efter importens sidste efterbillede),
--- INDGAAENDE_FK og INDGAAENDE_POLYMORF (en række uden for sættet peger på en række i sættet, B53).
+-- INDGAAENDE_FK og INDGAAENDE_POLYMORF (en række uden for sættet peger på en række i sættet, B53), VINDUE_LUKKET (Task 17: fortrydelsesvinduet er
+-- lukket, grund fremmed_aendring eller 14_dage; private.import_vindue_vurder).
 CREATE OR REPLACE FUNCTION private.import_fortryd_beregn(p_import_id uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,private SET timezone='UTC'
   SET extra_float_digits=1 SET IntervalStyle='postgres' SET bytea_output='hex' AS $$
 DECLARE v_import private.creation_import%ROWTYPE; v_afv jsonb:='[]'::jsonb; v_rows jsonb; v_saet jsonb; v_sha text; v_hits jsonb;
   r record; c record; v_kol text[]; v_typ text[]; v_ref text[]; v_vaerdier jsonb; v_sql text; v_i integer; v_rel text; v_sel text; v_ids jsonb;
+  v_vindue jsonb;
 BEGIN
   SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_FORTRYD_IMPORT_UKENDT'; END IF;
@@ -34976,6 +34989,15 @@ BEGIN
      WHERE EXISTS (SELECT 1 FROM pg_temp.ik_saet s WHERE s.raekke IS NOT NULL AND s.tabel=m.typ AND s.raekke->>'id'=m.id::text)
      ORDER BY fp.id LIMIT 20) q;
   v_afv:=v_afv||v_hits;
+  -- §5.6/B60 (Task 17): fortrydelsesvinduet håndhæves her, under de samme låse som writeren, og det er den samme beregning, som previewet og
+  -- import_reverse bruger. Vinduet er lukket, når en redaktør har rørt importens rækker (et fremmed change_set, eller en række væk), eller
+  -- fristen på 14 dage efter første publicering er gået, eller lukningen allerede er registreret på importen. En fortrudt import har intet vindue.
+  IF v_import.status IS DISTINCT FROM 'fortrudt' THEN
+    v_vindue:=private.import_vindue_vurder(p_import_id,true);
+    IF (v_vindue->>'lukket')::boolean THEN
+      v_afv:=v_afv||jsonb_build_array(jsonb_build_object('art','VINDUE_LUKKET','grund',v_vindue->>'grund'));
+    END IF;
+  END IF;
   SELECT coalesce(jsonb_agg(a ORDER BY a::text COLLATE "C"),'[]'::jsonb) INTO v_afv FROM jsonb_array_elements(v_afv) a;
   SELECT coalesce(jsonb_agg(jsonb_build_array(s.tabel,s.pk,private.creation_import_after_sha(s.tabel,s.pk))
                             ORDER BY s.tabel COLLATE "C",s.pk::text COLLATE "C"),'[]'::jsonb) INTO v_rows FROM pg_temp.ik_saet s;
@@ -35047,3 +35069,151 @@ REVOKE ALL ON FUNCTION private.creation_import_raekke(text,jsonb),private.import
   private.import_fortryd_slet_tabel(text) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.red_fortryd_import_preview(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_fortryd_import_preview(uuid) TO authenticated;
+
+-- 7B L1B: FORTRYDELSESVINDUE OG GENÅBNING (PR3, Task 17)
+-- §5.6: en imports fortrydelsesvindue lukker ved den første redaktionelle ændring af en række, importen skrev (et fremmed change_set), eller
+-- 14 dage efter den første publicering, hvad der kommer først, og lukningen står på importen (vindue_lukket_at og vindue_lukket_grund).
+-- Vinduet håndhæves i selve fortrydelsens beregning (private.import_fortryd_beregn kalder private.import_vindue_vurder under de samme låse som
+-- writeren), så previewet og import_reverse ser det samme; red_luk_import_vindue registrerer lukningen på importen (det er den kolonne, #602's
+-- prædikat private.kortred_7b_aaben læser). Regnskabet er historikken (change_event og narrative_publication_event er append-only): en ændring
+-- og dens tilbageføring lukker vinduet, og lukningen kan ikke fortrydes. red_genaabn_import åbner en fortrudt import for en ny kørsel.
+--
+-- LÅSEORDEN. red_luk_import_vindue tager P1 (importrækken), P1a (fortryd/slet delt), P1b (strukturlåsen), P2 (samme_som) og P7 (change_set
+-- ACCESS EXCLUSIVE), i den rækkefølge og ingen andre; P7 gør, at ingen fremmed change_set kan være under oprettelse, mens vinduet vurderes.
+-- red_genaabn_import tager kun P1. Der er ingen ny lås og ingen ny orden.
+--
+-- B60 (afvigelse fra planens ordlyd, se rapporten): opslaget afgrænses af change_set.id >= det laveste id på et sæt, der er oprettet
+-- inden for en time før importens første skrivning (change_set har ikke et indeks på created_at, men tabellen er lille; change_event gennemsøges
+-- kun fra den grænse via det eksisterende indeks (change_set_id, seq)). Planens grænse (importens første egne change_set) kan overse en
+-- fremmed rettelse, hvis importens første batches ikke skriver et change_set (poster uden narrativ).
+
+-- De tabeller, hvis rækker hører til en importperson gennem fremmednøgle eller polymorf reference (private.import_fortryd_personer).
+CREATE OR REPLACE FUNCTION private.import_vindue_persontabeller()
+RETURNS text[] LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT ARRAY['person','person_external_id','family_member','person_slaegt_membership','person_lineage_membership','family','fact',
+               'narrative','text_mention','fact_stedform','assertion','conclusion','relation','citation']
+$$;
+
+-- Vurderer, om importens fortrydelsesvindue er lukket lige nu. Skriver intet. Giver {lukket, grund, tidspunkt, registreret, detalje}. Kaldt under
+-- importens låse (P1..P7) af fortrydelsens beregning (p_fra_temp: sættet står i pg_temp.ik_saet) og af red_luk_import_vindue.
+CREATE OR REPLACE FUNCTION private.import_vindue_vurder(p_import_id uuid, p_fra_temp boolean DEFAULT false)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,private SET timezone='UTC' AS $$
+DECLARE v_import private.creation_import%ROWTYPE; v_t0 timestamptz; v_lav bigint; v_noegler text[]; v_tabeller text[]; v_personer bigint[];
+  v_vaek boolean; v_hit record; v_hit2 record; v_frem_t timestamptz; v_frist timestamptz; v_detalje jsonb:='{}'::jsonb;
+BEGIN
+  SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_FORTRYD_IMPORT_UKENDT'; END IF;
+  IF v_import.vindue_lukket_at IS NOT NULL THEN
+    RETURN jsonb_build_object('lukket',true,'grund',v_import.vindue_lukket_grund,'tidspunkt',v_import.vindue_lukket_at,'registreret',true);
+  END IF;
+  SELECT NULL::timestamptz AS t,NULL::bigint AS cs_id,NULL::text AS tabel INTO v_hit;
+  SELECT NULL::timestamptz AS t,NULL::bigint AS cs_id INTO v_hit2;
+  -- Sættets nøgler (offentlige tabeller, hvor change_event findes) og om en række i sættet er væk (en purge udefra: den skriver intet change_set).
+  EXECUTE format('SELECT coalesce(array_agg(s.tabel||%L||s.pk::text) FILTER (WHERE s.tabel NOT LIKE %L),%L::text[]),
+                         coalesce(array_agg(DISTINCT s.tabel) FILTER (WHERE s.tabel NOT LIKE %L),%L::text[]),
+                         coalesce(bool_or(s.raekke IS NULL AND s.tabel NOT IN (%L,%L)),false)
+                    FROM %s s','|','private.%','{}','private.%','{}','text_mention','slaegtsnavn_karantaene',
+                 CASE WHEN p_fra_temp THEN 'pg_temp.ik_saet' ELSE 'private.import_fortryd_saet($1)' END)
+    INTO v_noegler,v_tabeller,v_vaek USING p_import_id;
+  v_personer:=private.import_personer(p_import_id);
+  -- Nedre grænse for opslaget i change_set-id.
+  SELECT min(w.created_at) INTO v_t0 FROM private.creation_import_write w WHERE w.import_id=p_import_id;
+  IF v_t0 IS NOT NULL THEN
+    SELECT min(cs.id) INTO v_lav FROM public.change_set cs WHERE cs.created_at>=v_t0-interval '1 hour';
+  END IF;
+  IF v_lav IS NOT NULL THEN
+    -- En fremmed change_event på en række i sættet, eller på en række, der hører til en af importens personer (et faktum, en relation, et
+    -- medlemskab ...). Importens egne sæt (INSERT på change_set på skrivelisten, også skjulets reversaler) tæller ikke.
+    SELECT cs.created_at AS t,ce.change_set_id AS cs_id,ce.tabel AS tabel INTO v_hit
+      FROM public.change_event ce JOIN public.change_set cs ON cs.id=ce.change_set_id
+     WHERE ce.change_set_id>=v_lav
+       AND ce.tabel=ANY(v_tabeller||private.import_vindue_persontabeller())
+       AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=p_import_id AND w.tabel='change_set' AND w.op='INSERT'
+                          AND w.pk=jsonb_build_object('id',ce.change_set_id))
+       AND ((ce.tabel||'|'||coalesce(private.creation_import_pk(ce.tabel,coalesce(ce.efter,ce.foer))::text,'')) = ANY(v_noegler)
+            OR (ce.tabel=ANY(private.import_vindue_persontabeller())
+                AND v_personer && private.import_fortryd_personer(ce.tabel,coalesce(ce.efter,ce.foer))))
+     ORDER BY cs.created_at,ce.change_set_id LIMIT 1;
+    -- En redaktørs narrativfortrydelse (eller anden publiceringshændelse) på en af importens narrativer under et sæt, importen ikke ejer.
+    SELECT cs.created_at AS t,e.change_set_id AS cs_id INTO v_hit2
+      FROM private.narrative_publication_event e JOIN public.change_set cs ON cs.id=e.change_set_id
+     WHERE e.change_set_id>=v_lav
+       AND e.narrative_id IN (SELECT (w.pk->>'id')::bigint FROM private.creation_import_write w
+                               WHERE w.import_id=p_import_id AND w.tabel='narrative' AND w.op='INSERT')
+       AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=p_import_id AND w.tabel='change_set' AND w.op='INSERT'
+                          AND w.pk=jsonb_build_object('id',e.change_set_id))
+     ORDER BY cs.created_at,e.change_set_id LIMIT 1;
+  END IF;
+  v_frem_t:=least(v_hit.t,v_hit2.t,CASE WHEN v_vaek THEN clock_timestamp() END);
+  IF v_hit.cs_id IS NOT NULL THEN v_detalje:=jsonb_build_object('change_set_id',v_hit.cs_id,'tabel',v_hit.tabel);
+  ELSIF v_hit2.cs_id IS NOT NULL THEN v_detalje:=jsonb_build_object('change_set_id',v_hit2.cs_id,'tabel','private.narrative_publication_event');
+  ELSIF v_vaek THEN v_detalje:=jsonb_build_object('raekke_vaek',true);
+  END IF;
+  -- Fristen: 14 dage efter første publicering, også mens importen er skjult.
+  IF v_import.publiceret_at IS NOT NULL AND v_import.publiceret_at+interval '14 days'<=clock_timestamp() THEN
+    v_frist:=v_import.publiceret_at+interval '14 days';
+  END IF;
+  IF v_frem_t IS NULL AND v_frist IS NULL THEN
+    RETURN jsonb_build_object('lukket',false,'registreret',false);
+  END IF;
+  IF v_frist IS NOT NULL AND (v_frem_t IS NULL OR v_frist<v_frem_t) THEN
+    RETURN jsonb_build_object('lukket',true,'grund','14_dage','tidspunkt',v_frist,'registreret',false,'detalje',jsonb_build_object('publiceret_at',v_import.publiceret_at));
+  END IF;
+  RETURN jsonb_build_object('lukket',true,'grund','fremmed_aendring','tidspunkt',v_frem_t,'registreret',false,'detalje',v_detalje);
+END $$;
+
+-- Registrerer, at importens fortrydelsesvindue er lukket (vindue_lukket_at og vindue_lukket_grund), hvis det er det. Idempotent: en
+-- allerede registreret lukning gives uændret tilbage; er vinduet åbent, skrives intet. En fortrudt import har intet vindue.
+CREATE OR REPLACE FUNCTION public.red_luk_import_vindue(p_import_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_import private.creation_import%ROWTYPE; v_v jsonb; v_tid timestamptz;
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'IMPORT_VINDUE_ISOLATION'; END IF;
+  SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_VINDUE_IMPORT_UKENDT'; END IF;
+  -- Låseordenen i import-fortryd-l1b: P1 (ovenfor), P1a, P1b, P2, P7.
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM private.steder_struktur_laas();
+  PERFORM pg_advisory_xact_lock(hashtext('samme_som_mutation'));
+  LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE;
+  IF v_import.vindue_lukket_at IS NOT NULL THEN
+    RETURN jsonb_build_object('import_id',p_import_id,'lukket',true,'grund',v_import.vindue_lukket_grund,'tidspunkt',v_import.vindue_lukket_at,'registreret',true);
+  END IF;
+  IF v_import.status='fortrudt' THEN
+    RETURN jsonb_build_object('import_id',p_import_id,'lukket',false,'registreret',false,'status',v_import.status);
+  END IF;
+  v_v:=private.import_vindue_vurder(p_import_id,false);
+  IF NOT (v_v->>'lukket')::boolean THEN
+    RETURN jsonb_build_object('import_id',p_import_id,'lukket',false,'registreret',false,'status',v_import.status);
+  END IF;
+  v_tid:=least((v_v->>'tidspunkt')::timestamptz,clock_timestamp());
+  UPDATE private.creation_import SET vindue_lukket_at=v_tid,vindue_lukket_grund=v_v->>'grund',updated_at=clock_timestamp() WHERE id=p_import_id;
+  RETURN jsonb_build_object('import_id',p_import_id,'lukket',true,'grund',v_v->>'grund','tidspunkt',v_tid,'registreret',true,'detalje',v_v->'detalje');
+END $$;
+
+-- Genåbner en fortrudt import for en ny kørsel (B41): status forberedt, kørslen hæves med 1 (en batch fra en tidligere kørsel kan ikke
+-- genafspilles, og godkendelsen er pr. kørsel), og vinduet og fristen nulstilles (en ny kørsel har sit eget vindue). Skelettet, godkendelserne og
+-- fortrydelsen for de tidligere kørsler står. Kun fra status fortrudt, uden åben batch. Tager kun importrækken (P1).
+CREATE OR REPLACE FUNCTION public.red_genaabn_import(p_import_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+DECLARE v_import private.creation_import%ROWTYPE;
+BEGIN
+  PERFORM private.require_reimport_writer_editor();
+  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'IMPORT_GENAABN_ISOLATION'; END IF;
+  SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_GENAABN_IMPORT_UKENDT'; END IF;
+  IF v_import.status IS DISTINCT FROM 'fortrudt' THEN RAISE EXCEPTION 'IMPORT_GENAABN_STATUS' USING DETAIL=v_import.status; END IF;
+  IF EXISTS (SELECT 1 FROM private.creation_import_batch c WHERE c.import_id=p_import_id AND NOT c.import_finaliseret) THEN
+    RAISE EXCEPTION 'IMPORT_GENAABN_BATCH_AABEN';
+  END IF;
+  UPDATE private.creation_import
+     SET status='forberedt',koersel=koersel+1,vindue_lukket_at=NULL,vindue_lukket_grund=NULL,publiceret_at=NULL,updated_at=clock_timestamp()
+   WHERE id=p_import_id;
+  RETURN jsonb_build_object('import_id',p_import_id,'status','forberedt','koersel',v_import.koersel+1);
+END $$;
+
+REVOKE ALL ON FUNCTION private.import_vindue_persontabeller(),private.import_vindue_vurder(uuid,boolean)
+  FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.red_luk_import_vindue(uuid),public.red_genaabn_import(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_luk_import_vindue(uuid),public.red_genaabn_import(uuid) TO authenticated;
