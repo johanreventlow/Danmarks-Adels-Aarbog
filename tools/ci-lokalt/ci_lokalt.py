@@ -30,6 +30,8 @@ Sådan svarer en lokal kørsel til CI:
   /dev/null, og R-bibliotekerne gives via R_LIBS.
 - Trin køres med `bash --noprofile --norc -e`, GitHubs standard for `run:` uden `shell:`. `if:` på trin og job
   fortolkes for de udtryk, ci.yml bruger. Et ukendt udtryk stopper scriptet i stedet for at gætte.
+- Én fuld kørsel ad gangen pr. bruger (lås i /tmp/claude-<uid>/ci-lokalt.lock); en kørsel mere venter. Load måles
+  undervejs, og et rødt job under load over antallet af kerner mærkes OVERBELASTET.
 - Scriptet sletter ingen databaser i andre klynger end sine egne og rører aldrig port 5432. Klyngerne stoppes
   altid, også ved Ctrl-C, SIGTERM og SIGHUP (men ikke ved SIGKILL). Ved et grønt job fjernes jobbets kopi, venv og klynge, men kun når kørselsmappen ligger under
   /tmp/claude-<uid>/ eller $CLAUDE_JOB_DIR/tmp (egne midlertidige mapper). Logfilerne bliver. Røde jobs beholdes
@@ -38,6 +40,7 @@ Sådan svarer en lokal kørsel til CI:
 import argparse
 import concurrent.futures as cf
 import datetime as dt
+import fcntl
 import json
 import os
 import re
@@ -603,6 +606,23 @@ def opsummer(resultater, koersel, maaler):
 # ---------------------------------------------------------------- main
 
 
+def tag_maskinlaas(mappe):
+    """Én fuld kørsel ad gangen på maskinen: flere sessioner, der kører hele CI samtidig, overbelaster den og giver
+    falske røde timeouts. Låsen slippes af kernen, når processen slutter, også ved SIGKILL."""
+    mappe.mkdir(parents=True, exist_ok=True)
+    fd = os.open(mappe / "ci-lokalt.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        hvem = os.pread(fd, 300, 0).decode(errors="replace").strip() or "ukendt"
+        sig(f"Venter på en anden ci_lokalt-kørsel ({hvem}). Én ad gangen, så testenes tidsfrister holder …")
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        sig("Låsen er fri — starter.")
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, f"pid {os.getpid()} i {Path.cwd()}".encode(), 0)
+    return fd
+
+
 def koerselsrod():
     if os.environ.get("CI_LOKALT_DIR"):
         return Path(os.environ["CI_LOKALT_DIR"]), False
@@ -733,6 +753,11 @@ def main():
         print(f"Kørselsmappe: {koersel}")
         for adv in advarsler(wf, valgte):
             print(f"ADVARSEL: lokal afvigelse fra CI: {adv}")
+        try:
+            laas = tag_maskinlaas(sokkelrod)  # noqa: F841 — holdes åben, til processen slutter
+        except KeyboardInterrupt:
+            print(f"AFBRUDT mens der blev ventet på låsen. Kørselsmappe: {koersel}")
+            return 130
         maaler = Belastningsmaaler()
         if maaler.maalinger[0][1] > maaler.kerner:
             print(f"ADVARSEL: maskinen er allerede belastet (load {maaler.maalinger[0][1]:.0f} på {maaler.kerner} "
