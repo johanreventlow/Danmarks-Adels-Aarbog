@@ -17,7 +17,8 @@
 --
 -- Stopkoder (SQLSTATE 55000, intet ændret):
 --   L1B_FOER_TILSTAND        blandet tilstand, eller tilstanden er ikke den, -v forvent kræver
---   L1B_FOER_MD5             en erstattet prodfunktion har en anden krop eller search_path end forventet i tilstanden
+--   L1B_FOER_MD5             en erstattet prodfunktion har en anden krop, search_path, rettighedssæt (uden ejeren) eller
+--                            SECURITY DEFINER end forventet i tilstanden (rettigheder og SECURITY DEFINER er ens i alle tre)
 --   L1B_FOER_OPERATIONER     reimport_event's operations-CHECK har ikke 20 (foer), 31 (mellem) eller 34 (efter) operationer
 --   L1B_FOER_AABEN_BATCH     en reimport_batch står 'open' (en import kører)
 --   L1B_FOER_IMPORT_FINDES   private.creation_import har rækker før PR 3's blok (prod havde 0 den 20/12; fund 5 kræver en afgørelse)
@@ -161,50 +162,66 @@ BEGIN
   END IF;
 
   -- md5(prosrc) og search_path for de erstattede prodfunktioner (og PR 2's to, som PR 3 erstatter) i tilstanden.
-  SELECT string_agg(format('%s: md5 %s, forventet %s (search_path «%s», forventet «%s»)', x.sig,
-                           coalesce(x.nu_md5, 'mangler'), coalesce(x.forventet, 'mangler'), coalesce(x.nu_cfg, ''), x.cfg),
+  SELECT string_agg(format('%s: md5 %s, forventet %s (search_path «%s», forventet «%s»; rettigheder «%s», forventet «%s»; security definer %s, forventet %s)', x.sig,
+                           coalesce(x.nu_md5, 'mangler'), coalesce(x.forventet, 'mangler'), coalesce(x.nu_cfg, ''), x.cfg,
+                           coalesce(x.nu_acl, ''), x.acl, x.nu_secdef, x.secdef),
                     '; ' ORDER BY x.sig)
     INTO v_afvig
-    FROM (SELECT v.sig, v.cfg,
+    FROM (SELECT v.sig, v.cfg, v.acl, v.secdef,
                  CASE v_tilstand WHEN 'foer' THEN v.foer WHEN 'mellem' THEN v.mellem ELSE v.efter END AS forventet,
                  (SELECT md5(p.prosrc) FROM pg_catalog.pg_proc p WHERE p.oid = to_regprocedure(v.sig)) AS nu_md5,
                  (SELECT coalesce(array_to_string(p.proconfig, ', '), '') FROM pg_catalog.pg_proc p
-                   WHERE p.oid = to_regprocedure(v.sig)) AS nu_cfg
+                   WHERE p.oid = to_regprocedure(v.sig)) AS nu_cfg,
+                 -- Rettighedssættet uden ejeren (ejeren hedder postgres i prod, en anden lokalt) og SECURITY DEFINER.
+                 (SELECT coalesce(string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END || ':' || a.privilege_type
+                                             || CASE WHEN a.is_grantable THEN '*' ELSE '' END, ',' ORDER BY 1), '')
+                    FROM pg_catalog.pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                   WHERE p.oid = to_regprocedure(v.sig) AND a.grantee <> p.proowner) AS nu_acl,
+                 (SELECT p.prosecdef FROM pg_catalog.pg_proc p WHERE p.oid = to_regprocedure(v.sig)) AS nu_secdef
             FROM (VALUES
-    ('private.creation_import_projektion()','ee151c3922bd4b786f806a1983678853','355e9c07faf73674302df70e40e1bb17','355e9c07faf73674302df70e40e1bb17','search_path=pg_catalog, public, private'),
-    ('private.creation_import_tabelklasse()','c7f3ce4aa7d51d239fc65bc0ac9f7364','15c6b8b387413ca23e3aa1cfbf09b3d3','31500bebd07601f58dd71ef5cb1ef44f','search_path=pg_catalog, public, private'),
-    ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','f5d6f60beb8d03f92a1cecf874e88bff','a89fec956ab3b5435245bfcbfdf6d4f0','a89fec956ab3b5435245bfcbfdf6d4f0','search_path=pg_catalog, public, private'),
-    ('private.kortred_7b_aaben(text,jsonb)','e4e986977290a4e1032ad73d50e791f7','e4e986977290a4e1032ad73d50e791f7','e385147e98a82a45ce09e0aed5490797','search_path=pg_catalog, public, private'),
-    ('private.person_purge_historik(bigint)','a308e1960dfbc0c47082d39ef61eb9f7','a308e1960dfbc0c47082d39ef61eb9f7','e3697e3f09915541a2674c564674047a','search_path=pg_catalog, public, private'),
-    ('private.person_purge_inventar()','ba250e5d1fdb988412163f8cad00014c','ed1725155c8f660944445583625a31af','1012451163fc54d89550794c5f989089','search_path=pg_catalog, public, private'),
-    ('private.person_purge_plan_fra_historik(bigint,jsonb)','89241a6ac819c898c96a93918b13945b','b41aed75b8f097016ecc502049355772','0da1de9fb7588ce78fa4ec6ea021787c','search_path=pg_catalog, public, private'),
-    ('private.person_purge_preview_fra_plan(bigint,jsonb)','b7f49b5c4d4bf1449ec25a0fa82e5515','a63f8345e49815f2aaae53262547d933','05a106617f8f97eff44b2c08f5d8bd00','search_path=pg_catalog, public, private'),
-    ('private.person_purge_tilladt(text,jsonb)','bc7bfeb491a444fb1fb5d26ec7c477fc','bc7bfeb491a444fb1fb5d26ec7c477fc','d841a95a6117faadad29d571553ad8aa','search_path=pg_catalog, public, private'),
-    ('private.person_purge_undtagelser()','6eb1b358000d7e1217e7e7f707541b4a','626e8dec8759a5f865eb8a6a25fa7a49','6af894f57100e5bb098025bbc4d7154c','search_path=pg_catalog, public, private'),
-    ('private.reject_evidence_mutation()','77b4976586a9766e4cf76bdcfdedaf6b','77b4976586a9766e4cf76bdcfdedaf6b','63000f2070fecc2f5dfa183c75528dba','search_path=pg_catalog, public, private'),
-    ('private.reject_narrative_publication_event_mutation()','e4525e87966eb69c2176515ff1dde411','e4525e87966eb69c2176515ff1dde411','68ff5e900a5e7be33e0d7865b8a66122','search_path=pg_catalog, public, private'),
-    ('private.relation_binding_state(uuid)','4d20097fbc8988e166a4253ad8d43b25','bffdd6ff316da003c99022e03df3e83f','bffdd6ff316da003c99022e03df3e83f','search_path=pg_catalog, public, private'),
-    ('private.validate_reimport_authorization_payload(jsonb,jsonb)','e44d78414f39ecf4db00557a8a5bde03','1c32c313e4b10b75a696ff8548b999ca','3bcffd7e69bc2510c8d6e361f4e88911','search_path=pg_catalog'),
-    ('private.validate_reimport_writer_config(jsonb)','6932b297f0e0113be5047b75be254c67','3f55d47412a203c076812c7048a5ef9a','3f55d47412a203c076812c7048a5ef9a','search_path=pg_catalog'),
-    ('public.red_begin_import_batch(uuid,uuid,text,text)','c661cb8aeb5bb12e10ec202ec784779d','2a66c5c508e1fd2dce42e772c8958e8d','1fbc68450bf523ba329f98899e365faa','search_path=pg_catalog, public, private'),
-    ('public.red_begin_reimport(uuid,text,text)','6cd182522164151870627f8e219d3684','6cd182522164151870627f8e219d3684','c12d08e0001606ce74d5cb763b937d4c','search_path=pg_catalog, public, private'),
-    ('public.red_decide_interpretation(uuid,integer,text,jsonb)','7036a467ed02c33209909cf7407b9e15','a2f3b5ad9fa647b5d0c320a6f83955c8','a2f3b5ad9fa647b5d0c320a6f83955c8','search_path=pg_catalog, public, private'),
-    ('public.red_finalize_reimport(uuid)','1d73bc72dd370aa7305e03d469e78aad','06653931b702b5ea65346d785606d63d','4a677d8797f8a6a9bdabd3eb3508bcd5','search_path=pg_catalog, public, private'),
-    ('public.red_fortryd_change_set(bigint,boolean)','6395ab6ab3da56d5fb55f2d830f85e07','6395ab6ab3da56d5fb55f2d830f85e07','a0f403813c2c8899e98440b8f346e624','search_path=public'),
-    ('public.red_publicer_personer(bigint[])','dba0281fe1bb517aefafa189af736c25','dba0281fe1bb517aefafa189af736c25','7157447061779f1f3990a181f5db4e71','search_path=public'),
-    ('public.red_publicer_udgave(bigint)','e592bc2eb71210c6b0efa6954bc957a8','e592bc2eb71210c6b0efa6954bc957a8','2de336f90be9467dbc4eb4189afa389d','search_path=public'),
-    ('public.red_reimport_batch_result(uuid,uuid)','478305e4a7244fad6b9bc801c8974e2c','141d1d9298323c9f05af12da7cfb2639','91151b17c2ea2f4678c231af7ddeec13','search_path=pg_catalog, public, private'),
-    ('public.red_slet_person_helt(bigint,text)','96755e876e0223e12d1f0230ff94742a','96755e876e0223e12d1f0230ff94742a','afc8f7a840138864245ea7c167dffe4f','search_path=pg_catalog, public, private'),
-    ('public.red_slet_person_helt_preview(bigint)','c8bcdd73bff6a35861a44d41f942b26c','c8bcdd73bff6a35861a44d41f942b26c','04f087c20fe057f9a46f70e581dfd109','search_path=pg_catalog, public, private'),
-    ('public.red_apply_reimport_family_create(uuid,text,jsonb)',NULL,'bd01808db61600428143732304aff3a6','c583cb7c93f7fd3633562b8ed9c9f3e3','search_path=pg_catalog, public, private, extensions'),
-    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)',NULL,'fe6abe84cec3c620db1ada459eca0c1d','1800f86342d04a5961f14fe2e325f09f','search_path=pg_catalog, public, private, extensions')
-                 ) v(sig, foer, mellem, efter, cfg)) x
+    ('private.creation_import_projektion()','ee151c3922bd4b786f806a1983678853','355e9c07faf73674302df70e40e1bb17','355e9c07faf73674302df70e40e1bb17','search_path=pg_catalog, public, private','',true),
+    ('private.creation_import_tabelklasse()','c7f3ce4aa7d51d239fc65bc0ac9f7364','15c6b8b387413ca23e3aa1cfbf09b3d3','31500bebd07601f58dd71ef5cb1ef44f','search_path=pg_catalog, public, private','',true),
+    ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','f5d6f60beb8d03f92a1cecf874e88bff','a89fec956ab3b5435245bfcbfdf6d4f0','a89fec956ab3b5435245bfcbfdf6d4f0','search_path=pg_catalog, public, private','',true),
+    ('private.kortred_7b_aaben(text,jsonb)','e4e986977290a4e1032ad73d50e791f7','e4e986977290a4e1032ad73d50e791f7','e385147e98a82a45ce09e0aed5490797','search_path=pg_catalog, public, private','',true),
+    ('private.person_purge_historik(bigint)','a308e1960dfbc0c47082d39ef61eb9f7','a308e1960dfbc0c47082d39ef61eb9f7','e3697e3f09915541a2674c564674047a','search_path=pg_catalog, public, private','',true),
+    ('private.person_purge_inventar()','ba250e5d1fdb988412163f8cad00014c','ed1725155c8f660944445583625a31af','1012451163fc54d89550794c5f989089','search_path=pg_catalog, public, private','',true),
+    ('private.person_purge_plan_fra_historik(bigint,jsonb)','89241a6ac819c898c96a93918b13945b','b41aed75b8f097016ecc502049355772','0da1de9fb7588ce78fa4ec6ea021787c','search_path=pg_catalog, public, private','',true),
+    ('private.person_purge_preview_fra_plan(bigint,jsonb)','b7f49b5c4d4bf1449ec25a0fa82e5515','a63f8345e49815f2aaae53262547d933','05a106617f8f97eff44b2c08f5d8bd00','search_path=pg_catalog, public, private','',true),
+    ('private.person_purge_tilladt(text,jsonb)','bc7bfeb491a444fb1fb5d26ec7c477fc','bc7bfeb491a444fb1fb5d26ec7c477fc','d841a95a6117faadad29d571553ad8aa','search_path=pg_catalog, public, private','',true),
+    ('private.person_purge_undtagelser()','6eb1b358000d7e1217e7e7f707541b4a','626e8dec8759a5f865eb8a6a25fa7a49','6af894f57100e5bb098025bbc4d7154c','search_path=pg_catalog, public, private','',true),
+    ('private.reject_evidence_mutation()','77b4976586a9766e4cf76bdcfdedaf6b','77b4976586a9766e4cf76bdcfdedaf6b','63000f2070fecc2f5dfa183c75528dba','search_path=pg_catalog, public, private','',true),
+    ('private.reject_narrative_publication_event_mutation()','e4525e87966eb69c2176515ff1dde411','e4525e87966eb69c2176515ff1dde411','68ff5e900a5e7be33e0d7865b8a66122','search_path=pg_catalog, public, private','',true),
+    ('private.relation_binding_state(uuid)','4d20097fbc8988e166a4253ad8d43b25','bffdd6ff316da003c99022e03df3e83f','bffdd6ff316da003c99022e03df3e83f','search_path=pg_catalog, public, private','',true),
+    ('private.validate_reimport_authorization_payload(jsonb,jsonb)','e44d78414f39ecf4db00557a8a5bde03','1c32c313e4b10b75a696ff8548b999ca','3bcffd7e69bc2510c8d6e361f4e88911','search_path=pg_catalog','',true),
+    ('private.validate_reimport_writer_config(jsonb)','6932b297f0e0113be5047b75be254c67','3f55d47412a203c076812c7048a5ef9a','3f55d47412a203c076812c7048a5ef9a','search_path=pg_catalog','',true),
+    ('public.red_begin_import_batch(uuid,uuid,text,text)','c661cb8aeb5bb12e10ec202ec784779d','2a66c5c508e1fd2dce42e772c8958e8d','1fbc68450bf523ba329f98899e365faa','search_path=pg_catalog, public, private','authenticated:EXECUTE',true),
+    ('public.red_begin_reimport(uuid,text,text)','6cd182522164151870627f8e219d3684','6cd182522164151870627f8e219d3684','c12d08e0001606ce74d5cb763b937d4c','search_path=pg_catalog, public, private','authenticated:EXECUTE',true),
+    ('public.red_decide_interpretation(uuid,integer,text,jsonb)','7036a467ed02c33209909cf7407b9e15','a2f3b5ad9fa647b5d0c320a6f83955c8','a2f3b5ad9fa647b5d0c320a6f83955c8','search_path=pg_catalog, public, private','authenticated:EXECUTE',true),
+    ('public.red_finalize_reimport(uuid)','1d73bc72dd370aa7305e03d469e78aad','06653931b702b5ea65346d785606d63d','4a677d8797f8a6a9bdabd3eb3508bcd5','search_path=pg_catalog, public, private','authenticated:EXECUTE',true),
+    ('public.red_fortryd_change_set(bigint,boolean)','6395ab6ab3da56d5fb55f2d830f85e07','6395ab6ab3da56d5fb55f2d830f85e07','a0f403813c2c8899e98440b8f346e624','search_path=public','authenticated:EXECUTE',true),
+    ('public.red_publicer_personer(bigint[])','dba0281fe1bb517aefafa189af736c25','dba0281fe1bb517aefafa189af736c25','7157447061779f1f3990a181f5db4e71','search_path=public','authenticated:EXECUTE',true),
+    ('public.red_publicer_udgave(bigint)','e592bc2eb71210c6b0efa6954bc957a8','e592bc2eb71210c6b0efa6954bc957a8','2de336f90be9467dbc4eb4189afa389d','search_path=public','authenticated:EXECUTE',true),
+    ('public.red_reimport_batch_result(uuid,uuid)','478305e4a7244fad6b9bc801c8974e2c','141d1d9298323c9f05af12da7cfb2639','91151b17c2ea2f4678c231af7ddeec13','search_path=pg_catalog, public, private','authenticated:EXECUTE',true),
+    ('public.red_slet_person_helt(bigint,text)','96755e876e0223e12d1f0230ff94742a','96755e876e0223e12d1f0230ff94742a','afc8f7a840138864245ea7c167dffe4f','search_path=pg_catalog, public, private','authenticated:EXECUTE',true),
+    ('public.red_slet_person_helt_preview(bigint)','c8bcdd73bff6a35861a44d41f942b26c','c8bcdd73bff6a35861a44d41f942b26c','04f087c20fe057f9a46f70e581dfd109','search_path=pg_catalog, public, private','authenticated:EXECUTE',true),
+    ('public.red_apply_reimport_family_create(uuid,text,jsonb)',NULL,'bd01808db61600428143732304aff3a6','c583cb7c93f7fd3633562b8ed9c9f3e3','search_path=pg_catalog, public, private, extensions','authenticated:EXECUTE',true),
+    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)',NULL,'fe6abe84cec3c620db1ada459eca0c1d','1800f86342d04a5961f14fe2e325f09f','search_path=pg_catalog, public, private, extensions','authenticated:EXECUTE',true)
+                 ) v(sig, foer, mellem, efter, cfg, acl, secdef)) x
    WHERE x.nu_md5 IS DISTINCT FROM x.forventet
-      OR (x.forventet IS NOT NULL AND x.nu_cfg IS DISTINCT FROM x.cfg);
+      OR (x.forventet IS NOT NULL AND (x.nu_cfg IS DISTINCT FROM x.cfg OR x.nu_acl IS DISTINCT FROM x.acl
+                                       OR x.nu_secdef IS DISTINCT FROM x.secdef));
   IF v_afvig IS NOT NULL THEN
     RAISE EXCEPTION 'L1B_FOER_MD5: i tilstand % afviger: % — intet ændret', v_tilstand, v_afvig USING ERRCODE = '55000';
   END IF;
-  RAISE NOTICE 'L1B_MD5_OK: 25 erstattede prodfunktioner (+ PR 2''s family_create/family_marriage) har de forventede kroppe for tilstand %', v_tilstand;
+  RAISE NOTICE 'L1B_MD5_OK: 25 erstattede prodfunktioner (+ PR 2''s family_create/family_marriage) har de forventede kroppe, rettigheder og SECURITY DEFINER for tilstand %', v_tilstand;
+
+  -- Viewets ejer (DDL-fortrydelsen kræver, at forbindelsens rolle ejer det; måles her, så det ikke opdages først ved brug).
+  SELECT format('%s (forbindelsens rolle: %s)', c.relowner::regrole, CASE WHEN c.relowner = ro.oid THEN 'ja' ELSE 'NEJ' END)
+    INTO v_status
+    FROM pg_catalog.pg_class c, pg_catalog.pg_roles ro
+   WHERE c.oid = 'private.reimport_1939_authorization'::regclass AND ro.rolname = current_user;
+  RAISE NOTICE 'L1B_VIEW_EJER: private.reimport_1939_authorization ejes af %', v_status;
+  v_status := NULL;
 
   -- Operations-CHECK'en på reimport_event (fund 5 i måleliste: 20 i prod efter L1a, 31 efter PR 2, 34 efter PR 3).
   SELECT count(*), max(pg_get_constraintdef(c.oid)) INTO v_n, v_def

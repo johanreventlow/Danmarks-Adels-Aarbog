@@ -26,10 +26,10 @@ zmodload zsh/datetime
 PROD_ID=xjnvdhajfyrcytatnzos
 SHA_RYGRAD=7cec394a3ec238fb0e5990472b6564113cae8330671595bbba32228d0100e1f3
 SHA_FORTRYD=569834e81ce6d7c8a63fee70c0998318f97417ac768af79da0d0aaa8a15ef5bd
-SHA_FOER=1ae8a7a8ad21a943c67388fbd868c894442a4cf73a8ad76e5c7417cf2785b42f
+SHA_FOER=afca48660726db4bd1e3221a28aa65534a5774d627a753fc9dd783ee75204f35
 SHA_LAASE=6090a21789bf2769fc7c7f1b25e52f03449456d48a32dbcddafd75bfdf5cf467
 SHA_MAAL=13386cc61aedf578e03d48715475882ff237099c33b6a470495781cdd61640f9
-SHA_DDLF=fe52536144cb8cb9f8a5c8c878b8a1b6fca6a162d69c28197c9d6a39c5acac5a
+SHA_DDLF=1bc6625937a3e9827d47a4ae296521f1e13ff6342d8c453debf4e8a0bae1bd9d
 SHA_KAT=6df0f8bf7075ec73fe11ddb0d0f477912b69198f50961abfb406931e4895c689
 
 stop() { print -u2 -- "STOP: $1"; exit 1; }
@@ -148,6 +148,7 @@ t=$EPOCHREALTIME
 if "${P2[@]}" -1 -v forvent=efter -f $F_FOER -c '\timing on' -f $F_DDLF -f $F_LAASE > $UD/07b-ddl-fortryd.txt 2>&1 \
    && grep -q L1B_DDL_FORTRYD_OK $UD/07b-ddl-fortryd.txt; then
   res "DDL-fortryd på $KOPI: $(ms_siden $t) ms i alt; sætninger: $(timing $UD/07b-ddl-fortryd.txt)"
+  res "DDL-fortryd: person/family m.fl. låst (læsere i kø) fra LOCK til slutkontrollen: $(grep -oE 'låst [0-9]+ ms' $UD/07b-ddl-fortryd.txt | grep -oE '[0-9]+') ms (+ låserapport og COMMIT)"
   awk -F'|' '$1 ~ /Lock *$/ && $1 !~ /AccessShareLock/{gsub(/^ +| +$/,"",$1); gsub(/^ +| +$/,"",$3); print $1 " på: " $3}' $UD/07b-ddl-fortryd.txt \
     | while read -r l; do res "DDL-fortryd $l"; done
   if "${P2[@]}" -1 -c 'SET TRANSACTION READ ONLY' -f $F_FOER > $UD/07b-foer.txt 2>&1 && grep -q 'L1B_FOER_OK: tilstand foer' $UD/07b-foer.txt \

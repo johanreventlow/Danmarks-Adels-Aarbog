@@ -1,26 +1,57 @@
+\set ON_ERROR_STOP on
 -- 7b L1b: forberedt DDL-fortryd for blokkene import-fortryd-l1b (PR 3) og import-rygrad-l1b (PR 2), i den rækkefølge.
--- Projektejerens valg (b), review-fund 6, 20/12. Bringer kataloget tilbage til 65725957 (prods stand efter §97) for alt, de to
--- blokke rører: de 25 erstattede funktioners kroppe, 64 nye funktioner, seks nye tabeller, fem nye kolonner, viewet
--- private.reimport_1939_authorization og reimport_event's operations-CHECK.
+-- Projektejerens valg (b), review-fund 6, 20/12; rettet efter Opus-review af fortrydelsen (fund 1-10). Bringer kataloget
+-- tilbage til 65725957 (prods stand efter §97) for alt, de to blokke rører: de 25 erstattede funktioners kroppe, rettigheder,
+-- SECURITY DEFINER og kommentarer, 64 nye funktioner, seks nye tabeller, fem nye kolonner, viewet
+-- private.reimport_1939_authorization og reimport_event's operations-CHECK. Gælder KUN fra tilstand efter (begge blokke);
+-- fra mellemtilstanden (kun PR 2) stopper den (L1B_DDL_FORTRYD_TILSTAND).
 --
 -- GENERERET af tools/7b-l1b-ddl/gen-ddl-fortryd.py fra en lokal base bygget fra 65725957 og samme base med begge blokke
 -- (python3 -I gen-ddl-fortryd.py <foer-base> <efter-base> <udfil>); redigér ikke i hånden.
 -- Køres KUN via tools/7b-l1b-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det (hash-bundet, psql -X -1 -v ON_ERROR_STOP=1),
 -- efter før-filen med -v forvent=efter i samme transaktion. Én transaktion: enhver fejl ruller alt tilbage.
 --
+-- Rækkefølge: transaktionskontrol → fortryd/slet-låsen (daa-fortryd-slet, eksklusiv, som deploy og B52b) → ÉN LOCK TABLE af
+-- alle berørte tabeller i ACCESS EXCLUSIVE → vagterne (under låsene, så en samtidig skrivning ikke kan smutte forbi) →
+-- ændringerne → slutkontrol. Gæsternes læsninger af public.person og public.family står i kø fra LOCK til COMMIT.
+--
 -- Fail-closed (ERRCODE 55000, intet ændret):
+--   L1B_DDL_FORTRYD_TRANSAKTION  filen køres ikke i én transaktion (psql -1)
 --   L1B_DDL_FORTRYD_TILSTAND  ikke alle 64 nye funktioner findes (blokkene er ikke begge i basen, eller fortryd er kørt)
---   L1B_DDL_FORTRYD_DRIFT     en af de 89 berørte funktioner, viewet eller operations-CHECK'en afviger fra blokkenes
+--   L1B_DDL_FORTRYD_DRIFT     en af de 89 berørte funktioner (krop, search_path, rettigheder, SECURITY DEFINER, kommentar,
+--                             ejer), viewet, operations-CHECK'en eller afhængighederne af det, der droppes, afviger fra blokkenes
 --   L1B_DDL_FORTRYD_DATA      blokkenes tabeller/kolonner eller creation_import* rummer data, som ville gå tabt
 --   L1B_DDL_FORTRYD_ACL       viewets ejer eller rettigheder kunne ikke genskabes præcist
 --   L1B_DDL_FORTRYD_SLUT      slutkontrollen finder ikke 65725957's katalog for de berørte objekter
-\set ON_ERROR_STOP on
+SET LOCAL l1b.ddl_fortryd = 'i_transaktion';
+DO $l1b_ddl_fortryd_transaktion$
+BEGIN
+  IF current_setting('l1b.ddl_fortryd', true) IS DISTINCT FROM 'i_transaktion' THEN
+    RAISE EXCEPTION 'L1B_DDL_FORTRYD_TRANSAKTION: filen skal køres i én transaktion (psql -1, via koer-blok.zsh) — intet ændret'
+      USING ERRCODE = '55000';
+  END IF;
+END
+$l1b_ddl_fortryd_transaktion$;
+SET LOCAL search_path = pg_catalog, public;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '60s';
 
+-- Låse før vagterne: fortryd/slet-låsen eksklusivt (fortrydelser, sletninger og importer tager den delt først), derefter
+-- alle berørte tabeller i én sætning. Findes en tabel ikke (fx anden kørsel), springes den over; tilstandsvagten stopper.
+DO $l1b_ddl_fortryd_laas$
+DECLARE v_rel text;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('daa-fortryd-slet', 0));
+  SELECT string_agg(t, ', ' ORDER BY nr) INTO v_rel
+    FROM unnest(ARRAY['public.family', 'public.person', 'private.creation_import', 'private.creation_import_batch', 'private.creation_import_disposition', 'private.creation_import_fortrydelse', 'private.creation_import_fortrydelse_raekke', 'private.creation_import_godkendelse', 'private.creation_import_slettetilladelse', 'private.creation_import_udskudt', 'private.creation_import_write', 'private.interpretation', 'private.reimport_1939_authorization', 'private.reimport_authorization', 'private.reimport_batch', 'private.reimport_event']) WITH ORDINALITY u(t, nr) WHERE to_regclass(t) IS NOT NULL;
+  EXECUTE 'LOCK TABLE ' || v_rel || ' IN ACCESS EXCLUSIVE MODE';
+  PERFORM set_config('l1b.ddl_fortryd_laast', clock_timestamp()::text, true);
+END
+$l1b_ddl_fortryd_laas$;
+
 DO $l1b_ddl_fortryd_vagt$
 DECLARE
-  v_afvig text; v_n bigint; v_tabel text; v_ops text;
+  v_afvig text; v_n bigint; v_tabel text; v_ops text; v_afh text[];
 BEGIN
   -- Tilstand: alle 64 nye funktioner skal findes.
   SELECT string_agg(f, ', ') INTO v_afvig FROM unnest(ARRAY[
@@ -67,135 +98,138 @@ BEGIN
     'private.udskudte_skriv(uuid)',
     'private.udskyd_partner(bigint,bigint,integer,text,uuid)',
     'private.validate_import_authorization_metadata(jsonb)',
-    'red_apply_reimport_fact_create(uuid,text,jsonb)',
-    'red_apply_reimport_family_create(uuid,text,jsonb)',
-    'red_apply_reimport_family_marriage(uuid,text,jsonb)',
-    'red_apply_reimport_identity_rule(uuid,text,jsonb)',
-    'red_apply_reimport_import_activate(uuid,text,jsonb)',
-    'red_apply_reimport_import_godkendelse(uuid,text,jsonb)',
-    'red_apply_reimport_import_hide(uuid,text,jsonb)',
-    'red_apply_reimport_import_reverse(uuid,text,jsonb)',
-    'red_apply_reimport_interpretation_accept(uuid,text,jsonb)',
-    'red_apply_reimport_koen_rule(uuid,text,jsonb)',
-    'red_apply_reimport_membership_create(uuid,text,jsonb)',
-    'red_apply_reimport_person_from_persona(uuid,text,jsonb)',
-    'red_apply_reimport_spouse_create(uuid,text,jsonb)',
-    'red_apply_reimport_spouse_name(uuid,text,jsonb)',
-    'red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamp with time zone,uuid,jsonb,text)',
-    'red_begin_import_overgang(uuid,uuid,text,text)',
-    'red_fortryd_import_preview(uuid)',
-    'red_genaabn_import(uuid)',
-    'red_import_daekning(uuid)',
-    'red_import_skrevet(uuid)',
-    'red_luk_import_vindue(uuid)'
+    'public.red_apply_reimport_fact_create(uuid,text,jsonb)',
+    'public.red_apply_reimport_family_create(uuid,text,jsonb)',
+    'public.red_apply_reimport_family_marriage(uuid,text,jsonb)',
+    'public.red_apply_reimport_identity_rule(uuid,text,jsonb)',
+    'public.red_apply_reimport_import_activate(uuid,text,jsonb)',
+    'public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)',
+    'public.red_apply_reimport_import_hide(uuid,text,jsonb)',
+    'public.red_apply_reimport_import_reverse(uuid,text,jsonb)',
+    'public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)',
+    'public.red_apply_reimport_koen_rule(uuid,text,jsonb)',
+    'public.red_apply_reimport_membership_create(uuid,text,jsonb)',
+    'public.red_apply_reimport_person_from_persona(uuid,text,jsonb)',
+    'public.red_apply_reimport_spouse_create(uuid,text,jsonb)',
+    'public.red_apply_reimport_spouse_name(uuid,text,jsonb)',
+    'public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamp with time zone,uuid,jsonb,text)',
+    'public.red_begin_import_overgang(uuid,uuid,text,text)',
+    'public.red_fortryd_import_preview(uuid)',
+    'public.red_genaabn_import(uuid)',
+    'public.red_import_daekning(uuid)',
+    'public.red_import_skrevet(uuid)',
+    'public.red_luk_import_vindue(uuid)'
   ]) f WHERE to_regprocedure(f) IS NULL;
   IF v_afvig IS NOT NULL THEN
-    RAISE EXCEPTION 'L1B_DDL_FORTRYD_TILSTAND: blokkenes funktioner mangler (%) — er fortryd allerede kørt? intet ændret', left(v_afvig, 400)
+    RAISE EXCEPTION 'L1B_DDL_FORTRYD_TILSTAND: blokkenes funktioner mangler (%) — er fortryd allerede kørt, eller er kun PR 2 lagt på? intet ændret', left(v_afvig, 400)
       USING ERRCODE = '55000';
   END IF;
 
-  -- Drift: hver berørt funktion skal have præcis blokkenes krop og search_path.
-  SELECT string_agg(format('%s: md5 %s, forventet %s', e.sig, md5(p.prosrc), e.md5), '; ') INTO v_afvig
+  -- Drift: hver berørt funktion skal være præcis blokkenes (krop, search_path, rettighedssæt uden ejeren, SECURITY DEFINER,
+  -- kommentar) og ejes af forbindelsens rolle.
+  SELECT string_agg(format('%s: md5 %s/%s, search_path «%s»/«%s», rettigheder «%s»/«%s», security definer %s/%s, kommentar %s/%s, ejer %s',
+                           e.sig, coalesce(n.md5, 'mangler'), e.md5, n.cfg, e.cfg, n.acl, e.acl, n.secdef, e.secdef, n.kom, e.kom, n.ejer), '; ')
+    INTO v_afvig
     FROM (VALUES
-    ('private.creation_import_projektion()', '355e9c07faf73674302df70e40e1bb17', 'search_path=pg_catalog, public, private', 'ee151c3922bd4b786f806a1983678853', 'search_path=pg_catalog, public, private'),
-    ('private.creation_import_tabelklasse()', '31500bebd07601f58dd71ef5cb1ef44f', 'search_path=pg_catalog, public, private', 'c7f3ce4aa7d51d239fc65bc0ac9f7364', 'search_path=pg_catalog, public, private'),
-    ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)', 'a89fec956ab3b5435245bfcbfdf6d4f0', 'search_path=pg_catalog, public, private', 'f5d6f60beb8d03f92a1cecf874e88bff', 'search_path=pg_catalog, public, private'),
-    ('private.kortred_7b_aaben(text,jsonb)', 'e385147e98a82a45ce09e0aed5490797', 'search_path=pg_catalog, public, private', 'e4e986977290a4e1032ad73d50e791f7', 'search_path=pg_catalog, public, private'),
-    ('private.person_purge_historik(bigint)', 'e3697e3f09915541a2674c564674047a', 'search_path=pg_catalog, public, private', 'a308e1960dfbc0c47082d39ef61eb9f7', 'search_path=pg_catalog, public, private'),
-    ('private.person_purge_inventar()', '1012451163fc54d89550794c5f989089', 'search_path=pg_catalog, public, private', 'ba250e5d1fdb988412163f8cad00014c', 'search_path=pg_catalog, public, private'),
-    ('private.person_purge_plan_fra_historik(bigint,jsonb)', '0da1de9fb7588ce78fa4ec6ea021787c', 'search_path=pg_catalog, public, private', '89241a6ac819c898c96a93918b13945b', 'search_path=pg_catalog, public, private'),
-    ('private.person_purge_preview_fra_plan(bigint,jsonb)', '05a106617f8f97eff44b2c08f5d8bd00', 'search_path=pg_catalog, public, private', 'b7f49b5c4d4bf1449ec25a0fa82e5515', 'search_path=pg_catalog, public, private'),
-    ('private.person_purge_tilladt(text,jsonb)', 'd841a95a6117faadad29d571553ad8aa', 'search_path=pg_catalog, public, private', 'bc7bfeb491a444fb1fb5d26ec7c477fc', 'search_path=pg_catalog, public, private'),
-    ('private.person_purge_undtagelser()', '6af894f57100e5bb098025bbc4d7154c', 'search_path=pg_catalog, public, private', '6eb1b358000d7e1217e7e7f707541b4a', 'search_path=pg_catalog, public, private'),
-    ('private.reject_evidence_mutation()', '63000f2070fecc2f5dfa183c75528dba', 'search_path=pg_catalog, public, private', '77b4976586a9766e4cf76bdcfdedaf6b', 'search_path=pg_catalog, public, private'),
-    ('private.reject_narrative_publication_event_mutation()', '68ff5e900a5e7be33e0d7865b8a66122', 'search_path=pg_catalog, public, private', 'e4525e87966eb69c2176515ff1dde411', 'search_path=pg_catalog, public, private'),
-    ('private.relation_binding_state(uuid)', 'bffdd6ff316da003c99022e03df3e83f', 'search_path=pg_catalog, public, private', '4d20097fbc8988e166a4253ad8d43b25', 'search_path=pg_catalog, public, private'),
-    ('private.validate_reimport_authorization_payload(jsonb,jsonb)', '3bcffd7e69bc2510c8d6e361f4e88911', 'search_path=pg_catalog', 'e44d78414f39ecf4db00557a8a5bde03', 'search_path=pg_catalog'),
-    ('private.validate_reimport_writer_config(jsonb)', '3f55d47412a203c076812c7048a5ef9a', 'search_path=pg_catalog', '6932b297f0e0113be5047b75be254c67', 'search_path=pg_catalog'),
-    ('red_begin_import_batch(uuid,uuid,text,text)', '1fbc68450bf523ba329f98899e365faa', 'search_path=pg_catalog, public, private', 'c661cb8aeb5bb12e10ec202ec784779d', 'search_path=pg_catalog, public, private'),
-    ('red_begin_reimport(uuid,text,text)', 'c12d08e0001606ce74d5cb763b937d4c', 'search_path=pg_catalog, public, private', '6cd182522164151870627f8e219d3684', 'search_path=pg_catalog, public, private'),
-    ('red_decide_interpretation(uuid,integer,text,jsonb)', 'a2f3b5ad9fa647b5d0c320a6f83955c8', 'search_path=pg_catalog, public, private', '7036a467ed02c33209909cf7407b9e15', 'search_path=pg_catalog, public, private'),
-    ('red_finalize_reimport(uuid)', '4a677d8797f8a6a9bdabd3eb3508bcd5', 'search_path=pg_catalog, public, private', '1d73bc72dd370aa7305e03d469e78aad', 'search_path=pg_catalog, public, private'),
-    ('red_fortryd_change_set(bigint,boolean)', 'a0f403813c2c8899e98440b8f346e624', 'search_path=public', '6395ab6ab3da56d5fb55f2d830f85e07', 'search_path=public'),
-    ('red_publicer_personer(bigint[])', '7157447061779f1f3990a181f5db4e71', 'search_path=public', 'dba0281fe1bb517aefafa189af736c25', 'search_path=public'),
-    ('red_publicer_udgave(bigint)', '2de336f90be9467dbc4eb4189afa389d', 'search_path=public', 'e592bc2eb71210c6b0efa6954bc957a8', 'search_path=public'),
-    ('red_reimport_batch_result(uuid,uuid)', '91151b17c2ea2f4678c231af7ddeec13', 'search_path=pg_catalog, public, private', '478305e4a7244fad6b9bc801c8974e2c', 'search_path=pg_catalog, public, private'),
-    ('red_slet_person_helt(bigint,text)', 'afc8f7a840138864245ea7c167dffe4f', 'search_path=pg_catalog, public, private', '96755e876e0223e12d1f0230ff94742a', 'search_path=pg_catalog, public, private'),
-    ('red_slet_person_helt_preview(bigint)', '04f087c20fe057f9a46f70e581dfd109', 'search_path=pg_catalog, public, private', 'c8bcdd73bff6a35861a44d41f942b26c', 'search_path=pg_catalog, public, private')
-    ) AS e(sig, md5, cfg, foer_md5, foer_cfg)
-    LEFT JOIN pg_catalog.pg_proc p ON p.oid = to_regprocedure(e.sig)
-   WHERE p.oid IS NULL OR md5(p.prosrc) <> e.md5 OR coalesce(array_to_string(p.proconfig, ', '), '') <> e.cfg;
-  IF v_afvig IS NULL THEN
-    SELECT string_agg(format('%s: md5 %s, forventet %s', e.sig, md5(p.prosrc), e.md5), '; ') INTO v_afvig
-      FROM (VALUES
-    ('private.aegteskab_markoerer(text)', '6b500b650a8d0692fcf5735efce6e20f', 'search_path=pg_catalog'),
-    ('private.begin_import_kerne(uuid,uuid,text,text,boolean)', '88d5f5d958d73e7f55be593841df1a52', 'search_path=pg_catalog, public, private'),
-    ('private.begin_reimport_kerne(uuid,text,text)', 'e279ace80215ef1d06ae3668707e04a9', 'search_path=pg_catalog, public, private'),
-    ('private.boerneklausul_binding_state(uuid)', '71b33884187f6b0fd6c7ecea3f91563a', 'search_path=pg_catalog, public, private'),
-    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)', '31d01673e2964cb38e58a919f221a888', 'search_path=pg_catalog, public, private'),
-    ('private.creation_import_raekke(text,jsonb)', '3ee5f4f925d554b62cac9b520ed591e3', 'search_path=pg_catalog, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex'),
-    ('private.creation_import_slettetilladte_tabeller()', '77e78c992fb35192801e36f2fb227689', 'search_path=pg_catalog, public, private'),
-    ('private.decide_interpretation_core(uuid,integer,text,jsonb,uuid,text)', '1d3b26c1ca702a5d8d2ef9888613f65b', 'search_path=pg_catalog, public, private'),
-    ('private.fact_create_har_sted(text)', '53a2dd21c5696d1ce65ade188b342c58', 'search_path=pg_catalog'),
-    ('private.family_barn_ordinal(jsonb)', 'bc266a98aa395b5468424f262dbf7b7e', 'search_path=pg_catalog'),
-    ('private.family_create_payload_ok(text,jsonb,bigint)', 'e19816713488ae8e9b5053846b48eb8d', 'search_path=pg_catalog'),
-    ('private.family_marriage_payload_ok(text,jsonb,bigint)', '4fc82d8725af4d27408fd7cc439d8e80', 'search_path=pg_catalog'),
-    ('private.foraeldre_par_vaerdi_ok(jsonb)', 'da787e01d95bb92451eac72c35e4de96', 'search_path=pg_catalog'),
-    ('private.import_daekning(uuid)', '7514b82217c79678dad288b9d39697d9', 'search_path=pg_catalog, public, private'),
-    ('private.import_fortryd_beregn(uuid)', '2b8c5a3392ef383bf4fe6b93d4afe855', 'search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex'),
-    ('private.import_fortryd_entitet(text,bigint,integer)', 'f540ca03590a0c2072a0fb9c4ed0cf15', 'search_path=pg_catalog, public, private'),
-    ('private.import_fortryd_personer(text,jsonb)', '9833e8e220c35725cb8f9fd720a7b0be', 'search_path=pg_catalog, public, private'),
-    ('private.import_fortryd_raekkefoelge()', 'd831c9895a0a34b1d3f12e40e04a74f8', 'search_path=pg_catalog'),
-    ('private.import_fortryd_saet(uuid)', '4e30a201709dad162a007fb873b7cf84', 'search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex'),
-    ('private.import_fortryd_slet_tabel(text)', '74458b6079fa5be92c4ad74ab6e5f46f', 'search_path=pg_catalog, public, private'),
-    ('private.import_narrativer(uuid,boolean)', 'a083dbc9fd8b972b0a1a85b44ad7151b', 'search_path=pg_catalog, public, private'),
-    ('private.import_overgang_guard(uuid,text,jsonb,text)', '943ea63220a4364f9bc1aed47dc06df6', 'search_path=pg_catalog, public, private'),
-    ('private.import_overgang_laas(uuid,text)', 'abd36926173077d19eb9831d7e711a5b', 'search_path=pg_catalog, public, private'),
-    ('private.import_overgang_startstatus(text)', '5abb47a586e5b588cf38d8f9d5c48e07', 'search_path=pg_catalog'),
-    ('private.import_personer(uuid)', 'f9afa22c851dedb770119301ff8e4d45', 'search_path=pg_catalog, public, private'),
-    ('private.import_vielse_noegle(uuid)', '36d37045b898101b016aa6bea6dd5a83', 'search_path=pg_catalog, private'),
-    ('private.import_vindue_persontabeller()', 'b8a1c453b5aeea9ef0a85230cad25194', 'search_path=pg_catalog'),
-    ('private.import_vindue_vurder(uuid,boolean)', '13fe4e1d598e592dca449d5984b803b2', 'search_path=pg_catalog, public, private, TimeZone=UTC'),
-    ('private.koen_titelord(text)', '8b9255035b6451b193779649f2ecd339', 'search_path=pg_catalog'),
-    ('private.kraev_egen_person(uuid,bigint)', '271ff9e3319480f636322f59f27f335e', 'search_path=pg_catalog, private'),
-    ('private.kraev_egen_persona(uuid,uuid)', 'da1686b1b44e9d32c7367f2941559159', 'search_path=pg_catalog, private'),
-    ('private.person_from_persona_graense(jsonb)', '19c829db05a7fdedace2b39f933b2263', 'search_path=pg_catalog'),
-    ('private.person_from_persona_grundlag(text,integer[],boolean,integer)', '77a50df63336cd3682d0b6635513d814', 'search_path=pg_catalog, private'),
-    ('private.person_purge_findes(bigint)', '6ab751a2c3c42acd6d1664dd033e8133', 'search_path=pg_catalog, public, private'),
-    ('private.person_purge_spoegelsesfamilier(bigint)', '302ecee8caf6aca2eef621cd6f46ceed', 'search_path=pg_catalog, public, private'),
-    ('private.persona_aar_og_faktum(uuid)', '714c6ba5dfb82bf62689aefc96163130', 'search_path=pg_catalog, public, private'),
-    ('private.slettetilladelse_giv(text,jsonb)', '688d331d58c7107247e3c1344b8bf40f', 'search_path=pg_catalog, private'),
-    ('private.slettetilladelse_ryd()', '1ab650cabe5079ead518d01db1b10d1e', 'search_path=pg_catalog, private'),
-    ('private.slettetilladelse_tilladt(text,jsonb)', '96c99f813e5236f1e1c02a8f800beba4', 'search_path=pg_catalog, private'),
-    ('private.udskudte_fjern(uuid)', '5d2a29dfe74f0dda3ef79d307eaa5273', 'search_path=pg_catalog, public, private'),
-    ('private.udskudte_skriv(uuid)', '83adfd9b1d9b07e8f301c647659df1c6', 'search_path=pg_catalog, public, private'),
-    ('private.udskyd_partner(bigint,bigint,integer,text,uuid)', '01c3e872b7157faaa4956a8c5328cf6b', 'search_path=pg_catalog, public, private'),
-    ('private.validate_import_authorization_metadata(jsonb)', '86abab180f1dee365b525c804c2ef9dd', 'search_path=pg_catalog'),
-    ('red_apply_reimport_fact_create(uuid,text,jsonb)', '50a2d2cf4371f70efa5a1ed843b33b4e', 'search_path=pg_catalog, public, private, extensions'),
-    ('red_apply_reimport_family_create(uuid,text,jsonb)', 'c583cb7c93f7fd3633562b8ed9c9f3e3', 'search_path=pg_catalog, public, private, extensions'),
-    ('red_apply_reimport_family_marriage(uuid,text,jsonb)', '1800f86342d04a5961f14fe2e325f09f', 'search_path=pg_catalog, public, private, extensions'),
-    ('red_apply_reimport_identity_rule(uuid,text,jsonb)', '9ff650fc9d2b31cf6d180996794f34c9', 'search_path=pg_catalog, public, private, extensions'),
-    ('red_apply_reimport_import_activate(uuid,text,jsonb)', '68cbe5549b42517b61b0e7582a76a5fe', 'search_path=pg_catalog, public, private'),
-    ('red_apply_reimport_import_godkendelse(uuid,text,jsonb)', 'fd22d042f0f36024fda1ed997eb9e263', 'search_path=pg_catalog, private'),
-    ('red_apply_reimport_import_hide(uuid,text,jsonb)', '9e9acab6df41c7cb6b0cc2539c29a5bd', 'search_path=pg_catalog, public, private'),
-    ('red_apply_reimport_import_reverse(uuid,text,jsonb)', '7f17b9c97732164c1a82e59ea7fcea8b', 'search_path=pg_catalog, public, private'),
-    ('red_apply_reimport_interpretation_accept(uuid,text,jsonb)', '6b05deeba0252945f950a9503c638d3b', 'search_path=pg_catalog, private'),
-    ('red_apply_reimport_koen_rule(uuid,text,jsonb)', '6297dc21adb7e456bf8b2c0363108612', 'search_path=pg_catalog, public, private, extensions'),
-    ('red_apply_reimport_membership_create(uuid,text,jsonb)', 'c3656d4a00519a7b8668fb5d257d7639', 'search_path=pg_catalog, public, private, extensions'),
-    ('red_apply_reimport_person_from_persona(uuid,text,jsonb)', 'e4e405b0deb57a8f21a3e8ff03ae1e22', 'search_path=pg_catalog, public, private, extensions'),
-    ('red_apply_reimport_spouse_create(uuid,text,jsonb)', 'f6690f47538cf201d092b351b7c96db9', 'search_path=pg_catalog, public, private, extensions'),
-    ('red_apply_reimport_spouse_name(uuid,text,jsonb)', '9d3f00a98c7953820bd5d60608a2cf11', 'search_path=pg_catalog, public, private, extensions'),
-    ('red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamp with time zone,uuid,jsonb,text)', '2c03076d8acaf75aa258ec8d72696a8f', 'search_path=pg_catalog, private'),
-    ('red_begin_import_overgang(uuid,uuid,text,text)', '71146b4b2ad1cb05da4286d174ffb3f8', 'search_path=pg_catalog, public, private'),
-    ('red_fortryd_import_preview(uuid)', 'c28ec817b895b23fb4b6a781b480420d', 'search_path=pg_catalog, public, private'),
-    ('red_genaabn_import(uuid)', 'd1adf875a0013e129e11e8522ff8e0e1', 'search_path=pg_catalog, public, private'),
-    ('red_import_daekning(uuid)', 'ca6688ebcee6614e3bbddb9c3b149a14', 'search_path=pg_catalog, public, private'),
-    ('red_import_skrevet(uuid)', '5f56ed1b3e3adc1879b9e398f29a8d9a', 'search_path=pg_catalog, public, private'),
-    ('red_luk_import_vindue(uuid)', '9b2d0d3f97d13d47345276f8207d227c', 'search_path=pg_catalog, public, private')
-      ) AS e(sig, md5, cfg)
-      LEFT JOIN pg_catalog.pg_proc p ON p.oid = to_regprocedure(e.sig)
-     WHERE p.oid IS NULL OR md5(p.prosrc) <> e.md5 OR coalesce(array_to_string(p.proconfig, ', '), '') <> e.cfg;
-  END IF;
+    ('private.creation_import_projektion()', '355e9c07faf73674302df70e40e1bb17', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.creation_import_tabelklasse()', '31500bebd07601f58dd71ef5cb1ef44f', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)', 'a89fec956ab3b5435245bfcbfdf6d4f0', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.kortred_7b_aaben(text,jsonb)', 'e385147e98a82a45ce09e0aed5490797', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_purge_historik(bigint)', 'e3697e3f09915541a2674c564674047a', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_purge_inventar()', '1012451163fc54d89550794c5f989089', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_purge_plan_fra_historik(bigint,jsonb)', '0da1de9fb7588ce78fa4ec6ea021787c', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_purge_preview_fra_plan(bigint,jsonb)', '05a106617f8f97eff44b2c08f5d8bd00', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_purge_tilladt(text,jsonb)', 'd841a95a6117faadad29d571553ad8aa', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_purge_undtagelser()', '6af894f57100e5bb098025bbc4d7154c', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.reject_evidence_mutation()', '63000f2070fecc2f5dfa183c75528dba', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.reject_narrative_publication_event_mutation()', '68ff5e900a5e7be33e0d7865b8a66122', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.relation_binding_state(uuid)', 'bffdd6ff316da003c99022e03df3e83f', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.validate_reimport_authorization_payload(jsonb,jsonb)', '3bcffd7e69bc2510c8d6e361f4e88911', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.validate_reimport_writer_config(jsonb)', '3f55d47412a203c076812c7048a5ef9a', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_begin_import_batch(uuid,uuid,text,text)', '1fbc68450bf523ba329f98899e365faa', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_begin_reimport(uuid,text,text)', 'c12d08e0001606ce74d5cb763b937d4c', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_decide_interpretation(uuid,integer,text,jsonb)', 'a2f3b5ad9fa647b5d0c320a6f83955c8', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_finalize_reimport(uuid)', '4a677d8797f8a6a9bdabd3eb3508bcd5', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_fortryd_change_set(bigint,boolean)', 'a0f403813c2c8899e98440b8f346e624', 'search_path=public', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_publicer_personer(bigint[])', '7157447061779f1f3990a181f5db4e71', 'search_path=public', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_publicer_udgave(bigint)', '2de336f90be9467dbc4eb4189afa389d', 'search_path=public', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_reimport_batch_result(uuid,uuid)', '91151b17c2ea2f4678c231af7ddeec13', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_slet_person_helt(bigint,text)', 'afc8f7a840138864245ea7c167dffe4f', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_slet_person_helt_preview(bigint)', '04f087c20fe057f9a46f70e581dfd109', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.aegteskab_markoerer(text)', '6b500b650a8d0692fcf5735efce6e20f', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.begin_import_kerne(uuid,uuid,text,text,boolean)', '88d5f5d958d73e7f55be593841df1a52', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.begin_reimport_kerne(uuid,text,text)', 'e279ace80215ef1d06ae3668707e04a9', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.boerneklausul_binding_state(uuid)', '71b33884187f6b0fd6c7ecea3f91563a', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)', '31d01673e2964cb38e58a919f221a888', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.creation_import_raekke(text,jsonb)', '3ee5f4f925d554b62cac9b520ed591e3', 'search_path=pg_catalog, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.creation_import_slettetilladte_tabeller()', '77e78c992fb35192801e36f2fb227689', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.decide_interpretation_core(uuid,integer,text,jsonb,uuid,text)', '1d3b26c1ca702a5d8d2ef9888613f65b', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.fact_create_har_sted(text)', '53a2dd21c5696d1ce65ade188b342c58', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.family_barn_ordinal(jsonb)', 'bc266a98aa395b5468424f262dbf7b7e', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.family_create_payload_ok(text,jsonb,bigint)', 'e19816713488ae8e9b5053846b48eb8d', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.family_marriage_payload_ok(text,jsonb,bigint)', '4fc82d8725af4d27408fd7cc439d8e80', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.foraeldre_par_vaerdi_ok(jsonb)', 'da787e01d95bb92451eac72c35e4de96', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_daekning(uuid)', '7514b82217c79678dad288b9d39697d9', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_fortryd_beregn(uuid)', '2b8c5a3392ef383bf4fe6b93d4afe855', 'search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_fortryd_entitet(text,bigint,integer)', 'f540ca03590a0c2072a0fb9c4ed0cf15', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_fortryd_personer(text,jsonb)', '9833e8e220c35725cb8f9fd720a7b0be', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_fortryd_raekkefoelge()', 'd831c9895a0a34b1d3f12e40e04a74f8', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_fortryd_saet(uuid)', '4e30a201709dad162a007fb873b7cf84', 'search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_fortryd_slet_tabel(text)', '74458b6079fa5be92c4ad74ab6e5f46f', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_narrativer(uuid,boolean)', 'a083dbc9fd8b972b0a1a85b44ad7151b', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_overgang_guard(uuid,text,jsonb,text)', '943ea63220a4364f9bc1aed47dc06df6', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_overgang_laas(uuid,text)', 'abd36926173077d19eb9831d7e711a5b', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_overgang_startstatus(text)', '5abb47a586e5b588cf38d8f9d5c48e07', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_personer(uuid)', 'f9afa22c851dedb770119301ff8e4d45', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_vielse_noegle(uuid)', '36d37045b898101b016aa6bea6dd5a83', 'search_path=pg_catalog, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_vindue_persontabeller()', 'b8a1c453b5aeea9ef0a85230cad25194', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.import_vindue_vurder(uuid,boolean)', '13fe4e1d598e592dca449d5984b803b2', 'search_path=pg_catalog, public, private, TimeZone=UTC', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.koen_titelord(text)', '8b9255035b6451b193779649f2ecd339', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.kraev_egen_person(uuid,bigint)', '271ff9e3319480f636322f59f27f335e', 'search_path=pg_catalog, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.kraev_egen_persona(uuid,uuid)', 'da1686b1b44e9d32c7367f2941559159', 'search_path=pg_catalog, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_from_persona_graense(jsonb)', '19c829db05a7fdedace2b39f933b2263', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_from_persona_grundlag(text,integer[],boolean,integer)', '77a50df63336cd3682d0b6635513d814', 'search_path=pg_catalog, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_purge_findes(bigint)', '6ab751a2c3c42acd6d1664dd033e8133', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_purge_spoegelsesfamilier(bigint)', '302ecee8caf6aca2eef621cd6f46ceed', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.persona_aar_og_faktum(uuid)', '714c6ba5dfb82bf62689aefc96163130', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.slettetilladelse_giv(text,jsonb)', '688d331d58c7107247e3c1344b8bf40f', 'search_path=pg_catalog, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.slettetilladelse_ryd()', '1ab650cabe5079ead518d01db1b10d1e', 'search_path=pg_catalog, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.slettetilladelse_tilladt(text,jsonb)', '96c99f813e5236f1e1c02a8f800beba4', 'search_path=pg_catalog, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.udskudte_fjern(uuid)', '5d2a29dfe74f0dda3ef79d307eaa5273', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.udskudte_skriv(uuid)', '83adfd9b1d9b07e8f301c647659df1c6', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.udskyd_partner(bigint,bigint,integer,text,uuid)', '01c3e872b7157faaa4956a8c5328cf6b', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.validate_import_authorization_metadata(jsonb)', '86abab180f1dee365b525c804c2ef9dd', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_apply_reimport_fact_create(uuid,text,jsonb)', '50a2d2cf4371f70efa5a1ed843b33b4e', 'search_path=pg_catalog, public, private, extensions', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_apply_reimport_family_create(uuid,text,jsonb)', 'c583cb7c93f7fd3633562b8ed9c9f3e3', 'search_path=pg_catalog, public, private, extensions', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)', '1800f86342d04a5961f14fe2e325f09f', 'search_path=pg_catalog, public, private, extensions', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)', '9ff650fc9d2b31cf6d180996794f34c9', 'search_path=pg_catalog, public, private, extensions', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_apply_reimport_import_activate(uuid,text,jsonb)', '68cbe5549b42517b61b0e7582a76a5fe', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)', 'fd22d042f0f36024fda1ed997eb9e263', 'search_path=pg_catalog, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_apply_reimport_import_hide(uuid,text,jsonb)', '9e9acab6df41c7cb6b0cc2539c29a5bd', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)', '7f17b9c97732164c1a82e59ea7fcea8b', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)', '6b05deeba0252945f950a9503c638d3b', 'search_path=pg_catalog, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_apply_reimport_koen_rule(uuid,text,jsonb)', '6297dc21adb7e456bf8b2c0363108612', 'search_path=pg_catalog, public, private, extensions', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_apply_reimport_membership_create(uuid,text,jsonb)', 'c3656d4a00519a7b8668fb5d257d7639', 'search_path=pg_catalog, public, private, extensions', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)', 'e4e405b0deb57a8f21a3e8ff03ae1e22', 'search_path=pg_catalog, public, private, extensions', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)', 'f6690f47538cf201d092b351b7c96db9', 'search_path=pg_catalog, public, private, extensions', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_apply_reimport_spouse_name(uuid,text,jsonb)', '9d3f00a98c7953820bd5d60608a2cf11', 'search_path=pg_catalog, public, private, extensions', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamp with time zone,uuid,jsonb,text)', '2c03076d8acaf75aa258ec8d72696a8f', 'search_path=pg_catalog, private', 'service_role:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_begin_import_overgang(uuid,uuid,text,text)', '71146b4b2ad1cb05da4286d174ffb3f8', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_fortryd_import_preview(uuid)', 'c28ec817b895b23fb4b6a781b480420d', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_genaabn_import(uuid)', 'd1adf875a0013e129e11e8522ff8e0e1', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_import_daekning(uuid)', 'ca6688ebcee6614e3bbddb9c3b149a14', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_import_skrevet(uuid)', '5f56ed1b3e3adc1879b9e398f29a8d9a', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_luk_import_vindue(uuid)', '9b2d0d3f97d13d47345276f8207d227c', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e')
+    ) AS e(sig, md5, cfg, acl, secdef, kom)
+    LEFT JOIN LATERAL (
+      SELECT md5(p.prosrc) AS md5, coalesce(array_to_string(p.proconfig, ', '), '') AS cfg, (SELECT coalesce(string_agg(CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' ||
+                   x.privilege_type || CASE WHEN x.is_grantable THEN '*' ELSE '' END, ',' ORDER BY 1), '')
+              FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x WHERE x.grantee <> p.proowner) AS acl, p.prosecdef AS secdef,
+             md5(coalesce(obj_description(p.oid, 'pg_proc'), '')) AS kom, p.proowner::regrole::text AS ejer,
+             p.proowner = (SELECT oid FROM pg_roles WHERE rolname = current_user) AS egen
+        FROM pg_proc p WHERE p.oid = to_regprocedure(e.sig)) n ON true
+   WHERE n.md5 IS NULL OR n.md5 <> e.md5 OR n.cfg <> e.cfg OR n.acl <> e.acl OR n.secdef <> e.secdef OR n.kom <> e.kom
+      OR NOT n.egen;
   IF v_afvig IS NULL AND md5(pg_get_viewdef('private.reimport_1939_authorization'::regclass)) <> 'c50cdf643770e9586f09639a241edc4b' THEN
     v_afvig := 'viewet private.reimport_1939_authorization';
   END IF;
@@ -204,12 +238,317 @@ BEGIN
   IF v_afvig IS NULL AND v_ops IS DISTINCT FROM 'CHECK ((operation = ANY (''{activation,canonical_delta,clause_evidence,clause_revision,fact_create,family_create,family_marriage,header_evidence,identity_rule,import_activate,import_godkendelse,import_hide,import_reverse,interpretation_accept,interpretation_proposal,koen_rule,legacy_migration,membership_create,person_create,person_from_persona,publication_identity,publication_persona,record_persona,record_persona_create,record_placement,relation_disposition,relation_person_create,relation_persona,reversal,source_evidence,source_text_revision,spouse_create,spouse_name,structure_create}''::text[])))' THEN
     v_afvig := 'reimport_event_operation_check';
   END IF;
+  -- Afhængigheder af de tabeller og kolonner, der droppes: præcis blokkenes (et indeks, en constraint, et view eller en
+  -- trigger, der er kommet til siden, ville ellers forsvinde lydløst eller stoppe midtvejs).
+  IF v_afvig IS NULL THEN
+    SELECT coalesce(array_agg(DISTINCT regexp_replace(o.type || ' ' || o.identity, '_[0-9]{5,}', '_N', 'g') || ' -> ' ||
+                     regexp_replace(r.type || ' ' || r.identity, '_[0-9]{5,}', '_N', 'g') || ' ' || d.deptype::text
+                     ORDER BY regexp_replace(o.type || ' ' || o.identity, '_[0-9]{5,}', '_N', 'g') || ' -> ' ||
+                     regexp_replace(r.type || ' ' || r.identity, '_[0-9]{5,}', '_N', 'g') || ' ' || d.deptype::text), '{}')
+  FROM pg_depend d
+  JOIN (SELECT to_regclass(t) AS rel, NULL::name AS att FROM unnest(ARRAY['private.creation_import_disposition','private.creation_import_fortrydelse_raekke','private.creation_import_fortrydelse','private.creation_import_godkendelse','private.creation_import_slettetilladelse','private.creation_import_udskudt']::text[]) t
+        UNION ALL SELECT to_regclass(k[1]), k[2]::name FROM (SELECT string_to_array(x, '|') k FROM unnest(ARRAY['private.creation_import|publiceret_at','private.creation_import|koersel','private.creation_import_batch|koersel','private.reimport_authorization|manifest_text_sha256','private.reimport_authorization|import_metadata']::text[]) x) y) m
+    ON d.refclassid = 'pg_class'::regclass AND d.refobjid = m.rel
+   AND (m.att IS NULL OR d.refobjsubid = (SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = m.rel AND a.attname = m.att))
+  CROSS JOIN LATERAL pg_identify_object(d.classid, d.objid, d.objsubid) o
+  CROSS JOIN LATERAL pg_identify_object(d.refclassid, d.refobjid, d.refobjsubid) r INTO v_afh;
+    SELECT string_agg(x, '; ') INTO v_afvig FROM (
+      (SELECT unnest(v_afh) EXCEPT SELECT unnest(ARRAY[
+      'default value for private.creation_import_batch.koersel -> table column private.creation_import_batch.koersel a',
+      'default value for private.creation_import_disposition.afgjort_at -> table column private.creation_import_disposition.afgjort_at a',
+      'default value for private.creation_import_disposition.id -> table column private.creation_import_disposition.id a',
+      'default value for private.creation_import_fortrydelse_raekke.person_ids -> table column private.creation_import_fortrydelse_raekke.person_ids a',
+      'default value for private.creation_import_fortrydelse.created_at -> table column private.creation_import_fortrydelse.created_at a',
+      'default value for private.creation_import_fortrydelse.id -> table column private.creation_import_fortrydelse.id a',
+      'default value for private.creation_import_godkendelse.godkendt_at -> table column private.creation_import_godkendelse.godkendt_at a',
+      'default value for private.creation_import_udskudt.id -> table column private.creation_import_udskudt.id a',
+      'default value for private.creation_import_udskudt.oprettet_at -> table column private.creation_import_udskudt.oprettet_at a',
+      'default value for private.creation_import_udskudt.rolle -> table column private.creation_import_udskudt.rolle a',
+      'default value for private.creation_import_udskudt.status -> table column private.creation_import_udskudt.status a',
+      'default value for private.creation_import.koersel -> table column private.creation_import.koersel a',
+      'index private.creation_import_disposition_person_id_idx -> table column private.creation_import_disposition.person_id a',
+      'index private.creation_import_fortrydelse_import_idx -> table column private.creation_import_fortrydelse.import_id a',
+      'index private.creation_import_fortrydelse_raekke_person_idx -> table column private.creation_import_fortrydelse_raekke.person_ids a',
+      'index private.creation_import_udskudt_family_id_idx -> table column private.creation_import_udskudt.family_id a',
+      'index private.creation_import_udskudt_person_id_idx -> table column private.creation_import_udskudt.person_id a',
+      'rule "_RETURN" on private.reimport_1939_authorization -> table column private.reimport_authorization.import_metadata n',
+      'rule "_RETURN" on private.reimport_1939_authorization -> table column private.reimport_authorization.manifest_text_sha256 n',
+      'table constraint creation_import_batch_koersel_check on private.creation_import_batch -> table column private.creation_import_batch.koersel a',
+      'table constraint creation_import_batch_koersel_check on private.creation_import_batch -> table column private.creation_import_batch.koersel n',
+      'table constraint creation_import_disposition_art_check on private.creation_import_disposition -> table column private.creation_import_disposition.art a',
+      'table constraint creation_import_disposition_art_check on private.creation_import_disposition -> table column private.creation_import_disposition.art n',
+      'table constraint creation_import_disposition_check on private.creation_import_disposition -> table column private.creation_import_disposition.art a',
+      'table constraint creation_import_disposition_check on private.creation_import_disposition -> table column private.creation_import_disposition.art n',
+      'table constraint creation_import_disposition_check on private.creation_import_disposition -> table column private.creation_import_disposition.person_id a',
+      'table constraint creation_import_disposition_check on private.creation_import_disposition -> table column private.creation_import_disposition.person_id n',
+      'table constraint creation_import_disposition_import_id_koersel_art_noegle_key on private.creation_import_disposition -> table column private.creation_import_disposition.art a',
+      'table constraint creation_import_disposition_import_id_koersel_art_noegle_key on private.creation_import_disposition -> table column private.creation_import_disposition.import_id a',
+      'table constraint creation_import_disposition_import_id_koersel_art_noegle_key on private.creation_import_disposition -> table column private.creation_import_disposition.koersel a',
+      'table constraint creation_import_disposition_import_id_koersel_art_noegle_key on private.creation_import_disposition -> table column private.creation_import_disposition.noegle a',
+      'table constraint creation_import_disposition_import_id_koersel_fkey on private.creation_import_disposition -> table column private.creation_import_disposition.import_id a',
+      'table constraint creation_import_disposition_import_id_koersel_fkey on private.creation_import_disposition -> table column private.creation_import_disposition.koersel a',
+      'table constraint creation_import_disposition_import_id_koersel_fkey on private.creation_import_disposition -> table column private.creation_import_godkendelse.import_id n',
+      'table constraint creation_import_disposition_import_id_koersel_fkey on private.creation_import_disposition -> table column private.creation_import_godkendelse.koersel n',
+      'table constraint creation_import_disposition_noegle_check on private.creation_import_disposition -> table column private.creation_import_disposition.noegle a',
+      'table constraint creation_import_disposition_noegle_check on private.creation_import_disposition -> table column private.creation_import_disposition.noegle n',
+      'table constraint creation_import_disposition_pakke_sha256_check on private.creation_import_disposition -> table column private.creation_import_disposition.pakke_sha256 a',
+      'table constraint creation_import_disposition_pakke_sha256_check on private.creation_import_disposition -> table column private.creation_import_disposition.pakke_sha256 n',
+      'table constraint creation_import_disposition_person_id_fkey on private.creation_import_disposition -> table column private.creation_import_disposition.person_id a',
+      'table constraint creation_import_disposition_pkey on private.creation_import_disposition -> table column private.creation_import_disposition.id a',
+      'table constraint creation_import_fortrydelse_antal_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.antal a',
+      'table constraint creation_import_fortrydelse_antal_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.antal n',
+      'table constraint creation_import_fortrydelse_batch_id_fkey on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.batch_id a',
+      'table constraint creation_import_fortrydelse_efter_sha256_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.efter_sha256 a',
+      'table constraint creation_import_fortrydelse_efter_sha256_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.efter_sha256 n',
+      'table constraint creation_import_fortrydelse_foer_sha256_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.foer_sha256 a',
+      'table constraint creation_import_fortrydelse_foer_sha256_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.foer_sha256 n',
+      'table constraint creation_import_fortrydelse_import_id_fkey on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.import_id a',
+      'table constraint creation_import_fortrydelse_pkey on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.id a',
+      'table constraint creation_import_fortrydelse_preview_sha256_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.preview_sha256 a',
+      'table constraint creation_import_fortrydelse_preview_sha256_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.preview_sha256 n',
+      'table constraint creation_import_fortrydelse_raekke_fortrydelse_id_fkey on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.fortrydelse_id a',
+      'table constraint creation_import_fortrydelse_raekke_fortrydelse_id_fkey on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse.id n',
+      'table constraint creation_import_fortrydelse_raekke_pk_check on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.pk a',
+      'table constraint creation_import_fortrydelse_raekke_pk_check on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.pk n',
+      'table constraint creation_import_fortrydelse_raekke_pkey on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.fortrydelse_id a',
+      'table constraint creation_import_fortrydelse_raekke_pkey on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.pk a',
+      'table constraint creation_import_fortrydelse_raekke_pkey on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.tabel a',
+      'table constraint creation_import_fortrydelse_raekke_raekke_check on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.raekke a',
+      'table constraint creation_import_fortrydelse_raekke_raekke_check on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.raekke n',
+      'table constraint creation_import_fortrydelse_raekke_tabel_check on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.tabel a',
+      'table constraint creation_import_fortrydelse_raekke_tabel_check on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.tabel n',
+      'table constraint creation_import_godkendelse_afgoerelse_sha256_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.afgoerelse_sha256 a',
+      'table constraint creation_import_godkendelse_afgoerelse_sha256_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.afgoerelse_sha256 n',
+      'table constraint creation_import_godkendelse_import_id_fkey on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.import_id a',
+      'table constraint creation_import_godkendelse_koersel_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.koersel a',
+      'table constraint creation_import_godkendelse_koersel_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.koersel n',
+      'table constraint creation_import_godkendelse_payload_sha256_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.payload_sha256 a',
+      'table constraint creation_import_godkendelse_payload_sha256_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.payload_sha256 n',
+      'table constraint creation_import_godkendelse_pkey on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.import_id a',
+      'table constraint creation_import_godkendelse_pkey on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.koersel a',
+      'table constraint creation_import_godkendelse_s3_batch_ids_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.s3_batch_ids a',
+      'table constraint creation_import_godkendelse_s3_batch_ids_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.s3_batch_ids n',
+      'table constraint creation_import_godkendelse_s3_pakke_sha256_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.s3_pakke_sha256 a',
+      'table constraint creation_import_godkendelse_s3_pakke_sha256_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.s3_pakke_sha256 n',
+      'table constraint creation_import_koersel_check on private.creation_import -> table column private.creation_import.koersel a',
+      'table constraint creation_import_koersel_check on private.creation_import -> table column private.creation_import.koersel n',
+      'table constraint creation_import_slettetilladelse_pk_check on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.pk a',
+      'table constraint creation_import_slettetilladelse_pk_check on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.pk n',
+      'table constraint creation_import_slettetilladelse_pkey on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.backend_pid a',
+      'table constraint creation_import_slettetilladelse_pkey on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.batch_id a',
+      'table constraint creation_import_slettetilladelse_pkey on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.pk a',
+      'table constraint creation_import_slettetilladelse_pkey on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.tabel a',
+      'table constraint creation_import_slettetilladelse_pkey on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.xid a',
+      'table constraint creation_import_slettetilladelse_tabel_check on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.tabel a',
+      'table constraint creation_import_slettetilladelse_tabel_check on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.tabel n',
+      'table constraint creation_import_udskudt_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.promotion_id a',
+      'table constraint creation_import_udskudt_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.promotion_id n',
+      'table constraint creation_import_udskudt_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.skrevet_at a',
+      'table constraint creation_import_udskudt_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.skrevet_at n',
+      'table constraint creation_import_udskudt_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.status a',
+      'table constraint creation_import_udskudt_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.status n',
+      'table constraint creation_import_udskudt_element_id_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.element_id a',
+      'table constraint creation_import_udskudt_element_id_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.element_id n',
+      'table constraint creation_import_udskudt_family_id_fkey on private.creation_import_udskudt -> table column private.creation_import_udskudt.family_id a',
+      'table constraint creation_import_udskudt_forberedt_person_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.person_id a',
+      'table constraint creation_import_udskudt_forberedt_person_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.person_id n',
+      'table constraint creation_import_udskudt_forberedt_person_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.status a',
+      'table constraint creation_import_udskudt_forberedt_person_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.status n',
+      'table constraint creation_import_udskudt_import_id_element_id_person_id_key on private.creation_import_udskudt -> table column private.creation_import_udskudt.element_id a',
+      'table constraint creation_import_udskudt_import_id_element_id_person_id_key on private.creation_import_udskudt -> table column private.creation_import_udskudt.import_id a',
+      'table constraint creation_import_udskudt_import_id_element_id_person_id_key on private.creation_import_udskudt -> table column private.creation_import_udskudt.person_id a',
+      'table constraint creation_import_udskudt_import_id_fkey on private.creation_import_udskudt -> table column private.creation_import_udskudt.import_id a',
+      'table constraint creation_import_udskudt_interpretation_id_fkey on private.creation_import_udskudt -> table column private.creation_import_udskudt.interpretation_id a',
+      'table constraint creation_import_udskudt_interpretation_version_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.interpretation_version a',
+      'table constraint creation_import_udskudt_interpretation_version_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.interpretation_version n',
+      'table constraint creation_import_udskudt_konfidens_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.konfidens a',
+      'table constraint creation_import_udskudt_konfidens_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.konfidens n',
+      'table constraint creation_import_udskudt_person_id_fkey on private.creation_import_udskudt -> table column private.creation_import_udskudt.person_id a',
+      'table constraint creation_import_udskudt_person_sha256_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.person_sha256 a',
+      'table constraint creation_import_udskudt_person_sha256_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.person_sha256 n',
+      'table constraint creation_import_udskudt_pkey on private.creation_import_udskudt -> table column private.creation_import_udskudt.id a',
+      'table constraint creation_import_udskudt_rolle_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.rolle a',
+      'table constraint creation_import_udskudt_rolle_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.rolle n',
+      'table constraint creation_import_udskudt_status_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.status a',
+      'table constraint creation_import_udskudt_status_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.status n',
+      'table constraint reimport_authorization_manifest_text_sha256_check on private.reimport_authorization -> table column private.reimport_authorization.manifest_text_sha256 a',
+      'table constraint reimport_authorization_manifest_text_sha256_check on private.reimport_authorization -> table column private.reimport_authorization.manifest_text_sha256 n',
+      'toast table pg_toast.pg_toast_N -> table private.creation_import_disposition i',
+      'toast table pg_toast.pg_toast_N -> table private.creation_import_fortrydelse i',
+      'toast table pg_toast.pg_toast_N -> table private.creation_import_fortrydelse_raekke i',
+      'toast table pg_toast.pg_toast_N -> table private.creation_import_godkendelse i',
+      'toast table pg_toast.pg_toast_N -> table private.creation_import_slettetilladelse i',
+      'toast table pg_toast.pg_toast_N -> table private.creation_import_udskudt i',
+      'trigger trg_creation_import on private.creation_import_disposition -> table private.creation_import_disposition a',
+      'trigger trg_creation_import on private.creation_import_fortrydelse -> table private.creation_import_fortrydelse a',
+      'trigger trg_creation_import on private.creation_import_fortrydelse_raekke -> table private.creation_import_fortrydelse_raekke a',
+      'trigger trg_creation_import on private.creation_import_godkendelse -> table private.creation_import_godkendelse a',
+      'trigger trg_creation_import on private.creation_import_slettetilladelse -> table private.creation_import_slettetilladelse a',
+      'trigger trg_creation_import on private.creation_import_udskudt -> table private.creation_import_udskudt a',
+      'trigger trg_creation_import_truncate on private.creation_import_disposition -> table private.creation_import_disposition a',
+      'trigger trg_creation_import_truncate on private.creation_import_fortrydelse -> table private.creation_import_fortrydelse a',
+      'trigger trg_creation_import_truncate on private.creation_import_fortrydelse_raekke -> table private.creation_import_fortrydelse_raekke a',
+      'trigger trg_creation_import_truncate on private.creation_import_godkendelse -> table private.creation_import_godkendelse a',
+      'trigger trg_creation_import_truncate on private.creation_import_slettetilladelse -> table private.creation_import_slettetilladelse a',
+      'trigger trg_creation_import_truncate on private.creation_import_udskudt -> table private.creation_import_udskudt a',
+      'type private.creation_import_disposition -> table private.creation_import_disposition i',
+      'type private.creation_import_fortrydelse -> table private.creation_import_fortrydelse i',
+      'type private.creation_import_fortrydelse_raekke -> table private.creation_import_fortrydelse_raekke i',
+      'type private.creation_import_godkendelse -> table private.creation_import_godkendelse i',
+      'type private.creation_import_slettetilladelse -> table private.creation_import_slettetilladelse i',
+      'type private.creation_import_udskudt -> table private.creation_import_udskudt i']::text[])) UNION ALL
+      (SELECT '(mangler) ' || x FROM (SELECT unnest(ARRAY[
+      'default value for private.creation_import_batch.koersel -> table column private.creation_import_batch.koersel a',
+      'default value for private.creation_import_disposition.afgjort_at -> table column private.creation_import_disposition.afgjort_at a',
+      'default value for private.creation_import_disposition.id -> table column private.creation_import_disposition.id a',
+      'default value for private.creation_import_fortrydelse_raekke.person_ids -> table column private.creation_import_fortrydelse_raekke.person_ids a',
+      'default value for private.creation_import_fortrydelse.created_at -> table column private.creation_import_fortrydelse.created_at a',
+      'default value for private.creation_import_fortrydelse.id -> table column private.creation_import_fortrydelse.id a',
+      'default value for private.creation_import_godkendelse.godkendt_at -> table column private.creation_import_godkendelse.godkendt_at a',
+      'default value for private.creation_import_udskudt.id -> table column private.creation_import_udskudt.id a',
+      'default value for private.creation_import_udskudt.oprettet_at -> table column private.creation_import_udskudt.oprettet_at a',
+      'default value for private.creation_import_udskudt.rolle -> table column private.creation_import_udskudt.rolle a',
+      'default value for private.creation_import_udskudt.status -> table column private.creation_import_udskudt.status a',
+      'default value for private.creation_import.koersel -> table column private.creation_import.koersel a',
+      'index private.creation_import_disposition_person_id_idx -> table column private.creation_import_disposition.person_id a',
+      'index private.creation_import_fortrydelse_import_idx -> table column private.creation_import_fortrydelse.import_id a',
+      'index private.creation_import_fortrydelse_raekke_person_idx -> table column private.creation_import_fortrydelse_raekke.person_ids a',
+      'index private.creation_import_udskudt_family_id_idx -> table column private.creation_import_udskudt.family_id a',
+      'index private.creation_import_udskudt_person_id_idx -> table column private.creation_import_udskudt.person_id a',
+      'rule "_RETURN" on private.reimport_1939_authorization -> table column private.reimport_authorization.import_metadata n',
+      'rule "_RETURN" on private.reimport_1939_authorization -> table column private.reimport_authorization.manifest_text_sha256 n',
+      'table constraint creation_import_batch_koersel_check on private.creation_import_batch -> table column private.creation_import_batch.koersel a',
+      'table constraint creation_import_batch_koersel_check on private.creation_import_batch -> table column private.creation_import_batch.koersel n',
+      'table constraint creation_import_disposition_art_check on private.creation_import_disposition -> table column private.creation_import_disposition.art a',
+      'table constraint creation_import_disposition_art_check on private.creation_import_disposition -> table column private.creation_import_disposition.art n',
+      'table constraint creation_import_disposition_check on private.creation_import_disposition -> table column private.creation_import_disposition.art a',
+      'table constraint creation_import_disposition_check on private.creation_import_disposition -> table column private.creation_import_disposition.art n',
+      'table constraint creation_import_disposition_check on private.creation_import_disposition -> table column private.creation_import_disposition.person_id a',
+      'table constraint creation_import_disposition_check on private.creation_import_disposition -> table column private.creation_import_disposition.person_id n',
+      'table constraint creation_import_disposition_import_id_koersel_art_noegle_key on private.creation_import_disposition -> table column private.creation_import_disposition.art a',
+      'table constraint creation_import_disposition_import_id_koersel_art_noegle_key on private.creation_import_disposition -> table column private.creation_import_disposition.import_id a',
+      'table constraint creation_import_disposition_import_id_koersel_art_noegle_key on private.creation_import_disposition -> table column private.creation_import_disposition.koersel a',
+      'table constraint creation_import_disposition_import_id_koersel_art_noegle_key on private.creation_import_disposition -> table column private.creation_import_disposition.noegle a',
+      'table constraint creation_import_disposition_import_id_koersel_fkey on private.creation_import_disposition -> table column private.creation_import_disposition.import_id a',
+      'table constraint creation_import_disposition_import_id_koersel_fkey on private.creation_import_disposition -> table column private.creation_import_disposition.koersel a',
+      'table constraint creation_import_disposition_import_id_koersel_fkey on private.creation_import_disposition -> table column private.creation_import_godkendelse.import_id n',
+      'table constraint creation_import_disposition_import_id_koersel_fkey on private.creation_import_disposition -> table column private.creation_import_godkendelse.koersel n',
+      'table constraint creation_import_disposition_noegle_check on private.creation_import_disposition -> table column private.creation_import_disposition.noegle a',
+      'table constraint creation_import_disposition_noegle_check on private.creation_import_disposition -> table column private.creation_import_disposition.noegle n',
+      'table constraint creation_import_disposition_pakke_sha256_check on private.creation_import_disposition -> table column private.creation_import_disposition.pakke_sha256 a',
+      'table constraint creation_import_disposition_pakke_sha256_check on private.creation_import_disposition -> table column private.creation_import_disposition.pakke_sha256 n',
+      'table constraint creation_import_disposition_person_id_fkey on private.creation_import_disposition -> table column private.creation_import_disposition.person_id a',
+      'table constraint creation_import_disposition_pkey on private.creation_import_disposition -> table column private.creation_import_disposition.id a',
+      'table constraint creation_import_fortrydelse_antal_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.antal a',
+      'table constraint creation_import_fortrydelse_antal_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.antal n',
+      'table constraint creation_import_fortrydelse_batch_id_fkey on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.batch_id a',
+      'table constraint creation_import_fortrydelse_efter_sha256_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.efter_sha256 a',
+      'table constraint creation_import_fortrydelse_efter_sha256_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.efter_sha256 n',
+      'table constraint creation_import_fortrydelse_foer_sha256_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.foer_sha256 a',
+      'table constraint creation_import_fortrydelse_foer_sha256_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.foer_sha256 n',
+      'table constraint creation_import_fortrydelse_import_id_fkey on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.import_id a',
+      'table constraint creation_import_fortrydelse_pkey on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.id a',
+      'table constraint creation_import_fortrydelse_preview_sha256_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.preview_sha256 a',
+      'table constraint creation_import_fortrydelse_preview_sha256_check on private.creation_import_fortrydelse -> table column private.creation_import_fortrydelse.preview_sha256 n',
+      'table constraint creation_import_fortrydelse_raekke_fortrydelse_id_fkey on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.fortrydelse_id a',
+      'table constraint creation_import_fortrydelse_raekke_fortrydelse_id_fkey on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse.id n',
+      'table constraint creation_import_fortrydelse_raekke_pk_check on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.pk a',
+      'table constraint creation_import_fortrydelse_raekke_pk_check on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.pk n',
+      'table constraint creation_import_fortrydelse_raekke_pkey on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.fortrydelse_id a',
+      'table constraint creation_import_fortrydelse_raekke_pkey on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.pk a',
+      'table constraint creation_import_fortrydelse_raekke_pkey on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.tabel a',
+      'table constraint creation_import_fortrydelse_raekke_raekke_check on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.raekke a',
+      'table constraint creation_import_fortrydelse_raekke_raekke_check on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.raekke n',
+      'table constraint creation_import_fortrydelse_raekke_tabel_check on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.tabel a',
+      'table constraint creation_import_fortrydelse_raekke_tabel_check on private.creation_import_fortrydelse_raekke -> table column private.creation_import_fortrydelse_raekke.tabel n',
+      'table constraint creation_import_godkendelse_afgoerelse_sha256_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.afgoerelse_sha256 a',
+      'table constraint creation_import_godkendelse_afgoerelse_sha256_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.afgoerelse_sha256 n',
+      'table constraint creation_import_godkendelse_import_id_fkey on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.import_id a',
+      'table constraint creation_import_godkendelse_koersel_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.koersel a',
+      'table constraint creation_import_godkendelse_koersel_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.koersel n',
+      'table constraint creation_import_godkendelse_payload_sha256_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.payload_sha256 a',
+      'table constraint creation_import_godkendelse_payload_sha256_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.payload_sha256 n',
+      'table constraint creation_import_godkendelse_pkey on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.import_id a',
+      'table constraint creation_import_godkendelse_pkey on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.koersel a',
+      'table constraint creation_import_godkendelse_s3_batch_ids_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.s3_batch_ids a',
+      'table constraint creation_import_godkendelse_s3_batch_ids_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.s3_batch_ids n',
+      'table constraint creation_import_godkendelse_s3_pakke_sha256_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.s3_pakke_sha256 a',
+      'table constraint creation_import_godkendelse_s3_pakke_sha256_check on private.creation_import_godkendelse -> table column private.creation_import_godkendelse.s3_pakke_sha256 n',
+      'table constraint creation_import_koersel_check on private.creation_import -> table column private.creation_import.koersel a',
+      'table constraint creation_import_koersel_check on private.creation_import -> table column private.creation_import.koersel n',
+      'table constraint creation_import_slettetilladelse_pk_check on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.pk a',
+      'table constraint creation_import_slettetilladelse_pk_check on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.pk n',
+      'table constraint creation_import_slettetilladelse_pkey on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.backend_pid a',
+      'table constraint creation_import_slettetilladelse_pkey on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.batch_id a',
+      'table constraint creation_import_slettetilladelse_pkey on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.pk a',
+      'table constraint creation_import_slettetilladelse_pkey on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.tabel a',
+      'table constraint creation_import_slettetilladelse_pkey on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.xid a',
+      'table constraint creation_import_slettetilladelse_tabel_check on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.tabel a',
+      'table constraint creation_import_slettetilladelse_tabel_check on private.creation_import_slettetilladelse -> table column private.creation_import_slettetilladelse.tabel n',
+      'table constraint creation_import_udskudt_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.promotion_id a',
+      'table constraint creation_import_udskudt_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.promotion_id n',
+      'table constraint creation_import_udskudt_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.skrevet_at a',
+      'table constraint creation_import_udskudt_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.skrevet_at n',
+      'table constraint creation_import_udskudt_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.status a',
+      'table constraint creation_import_udskudt_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.status n',
+      'table constraint creation_import_udskudt_element_id_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.element_id a',
+      'table constraint creation_import_udskudt_element_id_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.element_id n',
+      'table constraint creation_import_udskudt_family_id_fkey on private.creation_import_udskudt -> table column private.creation_import_udskudt.family_id a',
+      'table constraint creation_import_udskudt_forberedt_person_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.person_id a',
+      'table constraint creation_import_udskudt_forberedt_person_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.person_id n',
+      'table constraint creation_import_udskudt_forberedt_person_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.status a',
+      'table constraint creation_import_udskudt_forberedt_person_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.status n',
+      'table constraint creation_import_udskudt_import_id_element_id_person_id_key on private.creation_import_udskudt -> table column private.creation_import_udskudt.element_id a',
+      'table constraint creation_import_udskudt_import_id_element_id_person_id_key on private.creation_import_udskudt -> table column private.creation_import_udskudt.import_id a',
+      'table constraint creation_import_udskudt_import_id_element_id_person_id_key on private.creation_import_udskudt -> table column private.creation_import_udskudt.person_id a',
+      'table constraint creation_import_udskudt_import_id_fkey on private.creation_import_udskudt -> table column private.creation_import_udskudt.import_id a',
+      'table constraint creation_import_udskudt_interpretation_id_fkey on private.creation_import_udskudt -> table column private.creation_import_udskudt.interpretation_id a',
+      'table constraint creation_import_udskudt_interpretation_version_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.interpretation_version a',
+      'table constraint creation_import_udskudt_interpretation_version_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.interpretation_version n',
+      'table constraint creation_import_udskudt_konfidens_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.konfidens a',
+      'table constraint creation_import_udskudt_konfidens_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.konfidens n',
+      'table constraint creation_import_udskudt_person_id_fkey on private.creation_import_udskudt -> table column private.creation_import_udskudt.person_id a',
+      'table constraint creation_import_udskudt_person_sha256_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.person_sha256 a',
+      'table constraint creation_import_udskudt_person_sha256_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.person_sha256 n',
+      'table constraint creation_import_udskudt_pkey on private.creation_import_udskudt -> table column private.creation_import_udskudt.id a',
+      'table constraint creation_import_udskudt_rolle_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.rolle a',
+      'table constraint creation_import_udskudt_rolle_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.rolle n',
+      'table constraint creation_import_udskudt_status_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.status a',
+      'table constraint creation_import_udskudt_status_check on private.creation_import_udskudt -> table column private.creation_import_udskudt.status n',
+      'table constraint reimport_authorization_manifest_text_sha256_check on private.reimport_authorization -> table column private.reimport_authorization.manifest_text_sha256 a',
+      'table constraint reimport_authorization_manifest_text_sha256_check on private.reimport_authorization -> table column private.reimport_authorization.manifest_text_sha256 n',
+      'toast table pg_toast.pg_toast_N -> table private.creation_import_disposition i',
+      'toast table pg_toast.pg_toast_N -> table private.creation_import_fortrydelse i',
+      'toast table pg_toast.pg_toast_N -> table private.creation_import_fortrydelse_raekke i',
+      'toast table pg_toast.pg_toast_N -> table private.creation_import_godkendelse i',
+      'toast table pg_toast.pg_toast_N -> table private.creation_import_slettetilladelse i',
+      'toast table pg_toast.pg_toast_N -> table private.creation_import_udskudt i',
+      'trigger trg_creation_import on private.creation_import_disposition -> table private.creation_import_disposition a',
+      'trigger trg_creation_import on private.creation_import_fortrydelse -> table private.creation_import_fortrydelse a',
+      'trigger trg_creation_import on private.creation_import_fortrydelse_raekke -> table private.creation_import_fortrydelse_raekke a',
+      'trigger trg_creation_import on private.creation_import_godkendelse -> table private.creation_import_godkendelse a',
+      'trigger trg_creation_import on private.creation_import_slettetilladelse -> table private.creation_import_slettetilladelse a',
+      'trigger trg_creation_import on private.creation_import_udskudt -> table private.creation_import_udskudt a',
+      'trigger trg_creation_import_truncate on private.creation_import_disposition -> table private.creation_import_disposition a',
+      'trigger trg_creation_import_truncate on private.creation_import_fortrydelse -> table private.creation_import_fortrydelse a',
+      'trigger trg_creation_import_truncate on private.creation_import_fortrydelse_raekke -> table private.creation_import_fortrydelse_raekke a',
+      'trigger trg_creation_import_truncate on private.creation_import_godkendelse -> table private.creation_import_godkendelse a',
+      'trigger trg_creation_import_truncate on private.creation_import_slettetilladelse -> table private.creation_import_slettetilladelse a',
+      'trigger trg_creation_import_truncate on private.creation_import_udskudt -> table private.creation_import_udskudt a',
+      'type private.creation_import_disposition -> table private.creation_import_disposition i',
+      'type private.creation_import_fortrydelse -> table private.creation_import_fortrydelse i',
+      'type private.creation_import_fortrydelse_raekke -> table private.creation_import_fortrydelse_raekke i',
+      'type private.creation_import_godkendelse -> table private.creation_import_godkendelse i',
+      'type private.creation_import_slettetilladelse -> table private.creation_import_slettetilladelse i',
+      'type private.creation_import_udskudt -> table private.creation_import_udskudt i']::text[]) EXCEPT SELECT unnest(v_afh)) m(x))) d(x);
+    IF v_afvig IS NOT NULL THEN v_afvig := 'afhængigheder: ' || v_afvig; END IF;
+  END IF;
   IF v_afvig IS NOT NULL THEN
-    RAISE EXCEPTION 'L1B_DDL_FORTRYD_DRIFT: afviger fra blokkene: %; stop og afklar — intet ændret', left(v_afvig, 1500)
+    RAISE EXCEPTION 'L1B_DDL_FORTRYD_DRIFT: afviger fra blokkene (nu/blokkene): %; stop og afklar — intet ændret', left(v_afvig, 1500)
       USING ERRCODE = '55000';
   END IF;
 
-  -- Data: intet må gå tabt.
+  -- Data: intet må gå tabt (tabellerne er låst, så tallet holder til COMMIT).
   FOREACH v_tabel IN ARRAY ARRAY['creation_import', 'creation_import_batch', 'creation_import_write', 'creation_import_disposition', 'creation_import_fortrydelse_raekke', 'creation_import_fortrydelse', 'creation_import_godkendelse', 'creation_import_slettetilladelse', 'creation_import_udskudt'] LOOP
     EXECUTE format('SELECT count(*) FROM private.%I', v_tabel) INTO v_n;
     IF v_n <> 0 THEN
@@ -227,11 +566,12 @@ BEGIN
     RAISE EXCEPTION 'L1B_DDL_FORTRYD_DATA: % reimport_event har en af L1b''s nye operationer — intet ændret', v_n
       USING ERRCODE = '55000';
   END IF;
-  RAISE NOTICE 'L1B_DDL_FORTRYD_VAGT_OK: 89 funktioner, viewet og CHECK''en er blokkenes; ingen importdata';
+  RAISE NOTICE 'L1B_DDL_FORTRYD_VAGT_OK: 89 funktioner, viewet, CHECK''en og % afhængigheder er blokkenes; ingen importdata', cardinality(v_afh);
 END
 $l1b_ddl_fortryd_vagt$;
 
--- 1. De 25 erstattede funktioners kroppe fra 65725957 (CREATE OR REPLACE bevarer ejer, rettigheder og kommentarer).
+-- 1. De 25 erstattede funktioners kroppe fra 65725957 (CREATE OR REPLACE sætter SECURITY DEFINER og search_path fra
+--    definitionen og bevarer ejer, rettigheder og kommentar; rettighederne lægges tilbage i trin 1b).
 -- private.creation_import_projektion()
 CREATE OR REPLACE FUNCTION private.creation_import_projektion()
  RETURNS TABLE(tabel text, kolonne text, art text)
@@ -2442,7 +2782,7 @@ AS $function$
   END;
 $function$;
 
--- red_begin_import_batch(uuid,uuid,text,text)
+-- public.red_begin_import_batch(uuid,uuid,text,text)
 CREATE OR REPLACE FUNCTION public.red_begin_import_batch(p_import_id uuid, p_authorization_id uuid, p_manifest_sha256 text, p_preview_sha256 text)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -2497,7 +2837,7 @@ BEGIN
   RETURN v_batch;
 END $function$;
 
--- red_begin_reimport(uuid,text,text)
+-- public.red_begin_reimport(uuid,text,text)
 CREATE OR REPLACE FUNCTION public.red_begin_reimport(p_authorization_id uuid, p_manifest_sha256 text, p_preview_sha256 text)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -2528,7 +2868,7 @@ BEGIN
   RETURN v_id;
 END $function$;
 
--- red_decide_interpretation(uuid,integer,text,jsonb)
+-- public.red_decide_interpretation(uuid,integer,text,jsonb)
 CREATE OR REPLACE FUNCTION public.red_decide_interpretation(p_interpretation_id uuid, p_expected_version integer, p_decision_status text, p_evidence jsonb)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -2601,7 +2941,7 @@ BEGIN
   RETURN v_new_id;
 END $function$;
 
--- red_finalize_reimport(uuid)
+-- public.red_finalize_reimport(uuid)
 CREATE OR REPLACE FUNCTION public.red_finalize_reimport(p_batch_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -2656,7 +2996,7 @@ BEGIN
   RETURN jsonb_build_object('batch_id',p_batch_id,'status','finalized','counts',v_counts);
 END $function$;
 
--- red_fortryd_change_set(bigint,boolean)
+-- public.red_fortryd_change_set(bigint,boolean)
 CREATE OR REPLACE FUNCTION public.red_fortryd_change_set(p_change_set_id bigint, p_force boolean DEFAULT false)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -3043,7 +3383,7 @@ BEGIN
   RETURN jsonb_build_object('reversal_change_set', v_new_cs, 'divergenser', v_div);
 END $function$;
 
--- red_publicer_personer(bigint[])
+-- public.red_publicer_personer(bigint[])
 CREATE OR REPLACE FUNCTION public.red_publicer_personer(p_person_ids bigint[])
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -3073,7 +3413,7 @@ BEGIN
   RETURN jsonb_build_object('valgte_person_ids', p_person_ids, 'personer_afstaget', v_n);
 END $function$;
 
--- red_publicer_udgave(bigint)
+-- public.red_publicer_udgave(bigint)
 CREATE OR REPLACE FUNCTION public.red_publicer_udgave(p_source_id bigint)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -3101,7 +3441,7 @@ BEGIN
   RETURN jsonb_build_object('publiceret_source', p_source_id, 'personer_afstaget', v_n);
 END $function$;
 
--- red_reimport_batch_result(uuid,uuid)
+-- public.red_reimport_batch_result(uuid,uuid)
 CREATE OR REPLACE FUNCTION public.red_reimport_batch_result(p_authorization_id uuid, p_batch_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -3239,7 +3579,7 @@ BEGIN
   RETURN jsonb_build_object('batch_id',v_batch.id,'status','finalized','replayed',true,'person_id_map',v_person_id_map) || private.relation_batch_results(v_batch.id);
 END $function$;
 
--- red_slet_person_helt(bigint,text)
+-- public.red_slet_person_helt(bigint,text)
 CREATE OR REPLACE FUNCTION public.red_slet_person_helt(p_person_id bigint, p_preview_sha256 text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -3488,7 +3828,7 @@ BEGIN
 END
 $function$;
 
--- red_slet_person_helt_preview(bigint)
+-- public.red_slet_person_helt_preview(bigint)
 CREATE OR REPLACE FUNCTION public.red_slet_person_helt_preview(p_person_id bigint)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -3504,6 +3844,55 @@ BEGIN
   RETURN private.person_purge_preview_fra_plan(p_person_id,v_plan);
 END
 $function$;
+
+-- 1b. 65725957's rettighedssæt på de 25 (kun hvor det afviger: alle andre bevares uændret, også rækkefølgen i ACL'en).
+DO $l1b_ddl_fortryd_rettigheder$
+DECLARE r record; g record; v_nu text; v_del text[];
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('private.creation_import_projektion()', ''),
+    ('private.creation_import_tabelklasse()', ''),
+    ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)', ''),
+    ('private.kortred_7b_aaben(text,jsonb)', ''),
+    ('private.person_purge_historik(bigint)', ''),
+    ('private.person_purge_inventar()', ''),
+    ('private.person_purge_plan_fra_historik(bigint,jsonb)', ''),
+    ('private.person_purge_preview_fra_plan(bigint,jsonb)', ''),
+    ('private.person_purge_tilladt(text,jsonb)', ''),
+    ('private.person_purge_undtagelser()', ''),
+    ('private.reject_evidence_mutation()', ''),
+    ('private.reject_narrative_publication_event_mutation()', ''),
+    ('private.relation_binding_state(uuid)', ''),
+    ('private.validate_reimport_authorization_payload(jsonb,jsonb)', ''),
+    ('private.validate_reimport_writer_config(jsonb)', ''),
+    ('public.red_begin_import_batch(uuid,uuid,text,text)', 'authenticated:EXECUTE'),
+    ('public.red_begin_reimport(uuid,text,text)', 'authenticated:EXECUTE'),
+    ('public.red_decide_interpretation(uuid,integer,text,jsonb)', 'authenticated:EXECUTE'),
+    ('public.red_finalize_reimport(uuid)', 'authenticated:EXECUTE'),
+    ('public.red_fortryd_change_set(bigint,boolean)', 'authenticated:EXECUTE'),
+    ('public.red_publicer_personer(bigint[])', 'authenticated:EXECUTE'),
+    ('public.red_publicer_udgave(bigint)', 'authenticated:EXECUTE'),
+    ('public.red_reimport_batch_result(uuid,uuid)', 'authenticated:EXECUTE'),
+    ('public.red_slet_person_helt(bigint,text)', 'authenticated:EXECUTE'),
+    ('public.red_slet_person_helt_preview(bigint)', 'authenticated:EXECUTE')
+  ) AS v(sig, acl) LOOP
+    SELECT (SELECT coalesce(string_agg(CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' ||
+                   x.privilege_type || CASE WHEN x.is_grantable THEN '*' ELSE '' END, ',' ORDER BY 1), '')
+              FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x WHERE x.grantee <> p.proowner) INTO v_nu FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig);
+    CONTINUE WHEN v_nu = r.acl;
+    FOR g IN SELECT DISTINCT x.grantee FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+              WHERE p.oid = to_regprocedure(r.sig) AND x.grantee <> p.proowner LOOP
+      EXECUTE format('REVOKE ALL ON FUNCTION %s FROM %s', r.sig,
+                     CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(g.grantee::regrole::text) END);
+    END LOOP;
+    FOR g IN SELECT t FROM unnest(string_to_array(nullif(r.acl, ''), ',')) t LOOP
+      v_del := string_to_array(rtrim(g.t, '*'), ':');
+      EXECUTE format('GRANT %s ON FUNCTION %s TO %s%s', v_del[2], r.sig, v_del[1],
+                     CASE WHEN right(g.t, 1) = '*' THEN ' WITH GRANT OPTION' ELSE '' END);
+    END LOOP;
+  END LOOP;
+END
+$l1b_ddl_fortryd_rettigheder$;
 
 -- 2. reimport_event's operations-CHECK tilbage til 65725957's 20 operationer (validerer rækkerne; datavagten har sikret dem).
 ALTER TABLE private.reimport_event DROP CONSTRAINT reimport_event_operation_check;
@@ -3576,7 +3965,7 @@ ALTER TABLE private.reimport_authorization DROP CONSTRAINT reimport_authorizatio
 ALTER TABLE private.reimport_authorization DROP COLUMN manifest_text_sha256;
 ALTER TABLE private.reimport_authorization DROP COLUMN import_metadata;
 
--- 4. Blokkenes seks tabeller (tomme ifølge datavagten). Uden CASCADE: en uventet afhængighed stopper fortrydelsen.
+-- 4. Blokkenes seks tabeller (tomme ifølge datavagten, afhængighederne kontrolleret). Uden CASCADE.
 DROP TABLE private.creation_import_disposition;
 DROP TABLE private.creation_import_fortrydelse_raekke;
 DROP TABLE private.creation_import_fortrydelse;
@@ -3584,7 +3973,7 @@ DROP TABLE private.creation_import_godkendelse;
 DROP TABLE private.creation_import_slettetilladelse;
 DROP TABLE private.creation_import_udskudt;
 
--- 5. Kolonnerne på L0's tabeller (deres CHECK'e følger med).
+-- 5. Kolonnerne på L0's tabeller (deres CHECK'e følger med; afhængighederne er kontrolleret i vagten).
 ALTER TABLE private.creation_import DROP COLUMN publiceret_at;
 ALTER TABLE private.creation_import DROP COLUMN koersel;
 ALTER TABLE private.creation_import_batch DROP COLUMN koersel;
@@ -3633,78 +4022,160 @@ DROP FUNCTION private.udskudte_fjern(uuid);
 DROP FUNCTION private.udskudte_skriv(uuid);
 DROP FUNCTION private.udskyd_partner(bigint,bigint,integer,text,uuid);
 DROP FUNCTION private.validate_import_authorization_metadata(jsonb);
-DROP FUNCTION red_apply_reimport_fact_create(uuid,text,jsonb);
-DROP FUNCTION red_apply_reimport_family_create(uuid,text,jsonb);
-DROP FUNCTION red_apply_reimport_family_marriage(uuid,text,jsonb);
-DROP FUNCTION red_apply_reimport_identity_rule(uuid,text,jsonb);
-DROP FUNCTION red_apply_reimport_import_activate(uuid,text,jsonb);
-DROP FUNCTION red_apply_reimport_import_godkendelse(uuid,text,jsonb);
-DROP FUNCTION red_apply_reimport_import_hide(uuid,text,jsonb);
-DROP FUNCTION red_apply_reimport_import_reverse(uuid,text,jsonb);
-DROP FUNCTION red_apply_reimport_interpretation_accept(uuid,text,jsonb);
-DROP FUNCTION red_apply_reimport_koen_rule(uuid,text,jsonb);
-DROP FUNCTION red_apply_reimport_membership_create(uuid,text,jsonb);
-DROP FUNCTION red_apply_reimport_person_from_persona(uuid,text,jsonb);
-DROP FUNCTION red_apply_reimport_spouse_create(uuid,text,jsonb);
-DROP FUNCTION red_apply_reimport_spouse_name(uuid,text,jsonb);
-DROP FUNCTION red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamp with time zone,uuid,jsonb,text);
-DROP FUNCTION red_begin_import_overgang(uuid,uuid,text,text);
-DROP FUNCTION red_fortryd_import_preview(uuid);
-DROP FUNCTION red_genaabn_import(uuid);
-DROP FUNCTION red_import_daekning(uuid);
-DROP FUNCTION red_import_skrevet(uuid);
-DROP FUNCTION red_luk_import_vindue(uuid);
+DROP FUNCTION public.red_apply_reimport_fact_create(uuid,text,jsonb);
+DROP FUNCTION public.red_apply_reimport_family_create(uuid,text,jsonb);
+DROP FUNCTION public.red_apply_reimport_family_marriage(uuid,text,jsonb);
+DROP FUNCTION public.red_apply_reimport_identity_rule(uuid,text,jsonb);
+DROP FUNCTION public.red_apply_reimport_import_activate(uuid,text,jsonb);
+DROP FUNCTION public.red_apply_reimport_import_godkendelse(uuid,text,jsonb);
+DROP FUNCTION public.red_apply_reimport_import_hide(uuid,text,jsonb);
+DROP FUNCTION public.red_apply_reimport_import_reverse(uuid,text,jsonb);
+DROP FUNCTION public.red_apply_reimport_interpretation_accept(uuid,text,jsonb);
+DROP FUNCTION public.red_apply_reimport_koen_rule(uuid,text,jsonb);
+DROP FUNCTION public.red_apply_reimport_membership_create(uuid,text,jsonb);
+DROP FUNCTION public.red_apply_reimport_person_from_persona(uuid,text,jsonb);
+DROP FUNCTION public.red_apply_reimport_spouse_create(uuid,text,jsonb);
+DROP FUNCTION public.red_apply_reimport_spouse_name(uuid,text,jsonb);
+DROP FUNCTION public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamp with time zone,uuid,jsonb,text);
+DROP FUNCTION public.red_begin_import_overgang(uuid,uuid,text,text);
+DROP FUNCTION public.red_fortryd_import_preview(uuid);
+DROP FUNCTION public.red_genaabn_import(uuid);
+DROP FUNCTION public.red_import_daekning(uuid);
+DROP FUNCTION public.red_import_skrevet(uuid);
+DROP FUNCTION public.red_luk_import_vindue(uuid);
 
--- 7. Slutkontrol: 65725957's kroppe, view og CHECK; ingen af blokkenes objekter tilbage.
+-- 7. Slutkontrol: 65725957's kroppe, rettigheder, SECURITY DEFINER, kommentarer, view og CHECK; ingen af blokkenes
+--    objekter tilbage.
 DO $l1b_ddl_fortryd_slut$
 DECLARE v_afvig text;
 BEGIN
-  SELECT string_agg(e.sig, ', ') INTO v_afvig
+  SELECT string_agg(format('%s: md5 %s/%s, search_path «%s»/«%s», rettigheder «%s»/«%s», security definer %s/%s, kommentar %s/%s, ejer %s',
+                           e.sig, coalesce(n.md5, 'mangler'), e.md5, n.cfg, e.cfg, n.acl, e.acl, n.secdef, e.secdef, n.kom, e.kom, n.ejer), '; ')
+    INTO v_afvig
     FROM (VALUES
-    ('private.creation_import_projektion()', '355e9c07faf73674302df70e40e1bb17', 'search_path=pg_catalog, public, private', 'ee151c3922bd4b786f806a1983678853', 'search_path=pg_catalog, public, private'),
-    ('private.creation_import_tabelklasse()', '31500bebd07601f58dd71ef5cb1ef44f', 'search_path=pg_catalog, public, private', 'c7f3ce4aa7d51d239fc65bc0ac9f7364', 'search_path=pg_catalog, public, private'),
-    ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)', 'a89fec956ab3b5435245bfcbfdf6d4f0', 'search_path=pg_catalog, public, private', 'f5d6f60beb8d03f92a1cecf874e88bff', 'search_path=pg_catalog, public, private'),
-    ('private.kortred_7b_aaben(text,jsonb)', 'e385147e98a82a45ce09e0aed5490797', 'search_path=pg_catalog, public, private', 'e4e986977290a4e1032ad73d50e791f7', 'search_path=pg_catalog, public, private'),
-    ('private.person_purge_historik(bigint)', 'e3697e3f09915541a2674c564674047a', 'search_path=pg_catalog, public, private', 'a308e1960dfbc0c47082d39ef61eb9f7', 'search_path=pg_catalog, public, private'),
-    ('private.person_purge_inventar()', '1012451163fc54d89550794c5f989089', 'search_path=pg_catalog, public, private', 'ba250e5d1fdb988412163f8cad00014c', 'search_path=pg_catalog, public, private'),
-    ('private.person_purge_plan_fra_historik(bigint,jsonb)', '0da1de9fb7588ce78fa4ec6ea021787c', 'search_path=pg_catalog, public, private', '89241a6ac819c898c96a93918b13945b', 'search_path=pg_catalog, public, private'),
-    ('private.person_purge_preview_fra_plan(bigint,jsonb)', '05a106617f8f97eff44b2c08f5d8bd00', 'search_path=pg_catalog, public, private', 'b7f49b5c4d4bf1449ec25a0fa82e5515', 'search_path=pg_catalog, public, private'),
-    ('private.person_purge_tilladt(text,jsonb)', 'd841a95a6117faadad29d571553ad8aa', 'search_path=pg_catalog, public, private', 'bc7bfeb491a444fb1fb5d26ec7c477fc', 'search_path=pg_catalog, public, private'),
-    ('private.person_purge_undtagelser()', '6af894f57100e5bb098025bbc4d7154c', 'search_path=pg_catalog, public, private', '6eb1b358000d7e1217e7e7f707541b4a', 'search_path=pg_catalog, public, private'),
-    ('private.reject_evidence_mutation()', '63000f2070fecc2f5dfa183c75528dba', 'search_path=pg_catalog, public, private', '77b4976586a9766e4cf76bdcfdedaf6b', 'search_path=pg_catalog, public, private'),
-    ('private.reject_narrative_publication_event_mutation()', '68ff5e900a5e7be33e0d7865b8a66122', 'search_path=pg_catalog, public, private', 'e4525e87966eb69c2176515ff1dde411', 'search_path=pg_catalog, public, private'),
-    ('private.relation_binding_state(uuid)', 'bffdd6ff316da003c99022e03df3e83f', 'search_path=pg_catalog, public, private', '4d20097fbc8988e166a4253ad8d43b25', 'search_path=pg_catalog, public, private'),
-    ('private.validate_reimport_authorization_payload(jsonb,jsonb)', '3bcffd7e69bc2510c8d6e361f4e88911', 'search_path=pg_catalog', 'e44d78414f39ecf4db00557a8a5bde03', 'search_path=pg_catalog'),
-    ('private.validate_reimport_writer_config(jsonb)', '3f55d47412a203c076812c7048a5ef9a', 'search_path=pg_catalog', '6932b297f0e0113be5047b75be254c67', 'search_path=pg_catalog'),
-    ('red_begin_import_batch(uuid,uuid,text,text)', '1fbc68450bf523ba329f98899e365faa', 'search_path=pg_catalog, public, private', 'c661cb8aeb5bb12e10ec202ec784779d', 'search_path=pg_catalog, public, private'),
-    ('red_begin_reimport(uuid,text,text)', 'c12d08e0001606ce74d5cb763b937d4c', 'search_path=pg_catalog, public, private', '6cd182522164151870627f8e219d3684', 'search_path=pg_catalog, public, private'),
-    ('red_decide_interpretation(uuid,integer,text,jsonb)', 'a2f3b5ad9fa647b5d0c320a6f83955c8', 'search_path=pg_catalog, public, private', '7036a467ed02c33209909cf7407b9e15', 'search_path=pg_catalog, public, private'),
-    ('red_finalize_reimport(uuid)', '4a677d8797f8a6a9bdabd3eb3508bcd5', 'search_path=pg_catalog, public, private', '1d73bc72dd370aa7305e03d469e78aad', 'search_path=pg_catalog, public, private'),
-    ('red_fortryd_change_set(bigint,boolean)', 'a0f403813c2c8899e98440b8f346e624', 'search_path=public', '6395ab6ab3da56d5fb55f2d830f85e07', 'search_path=public'),
-    ('red_publicer_personer(bigint[])', '7157447061779f1f3990a181f5db4e71', 'search_path=public', 'dba0281fe1bb517aefafa189af736c25', 'search_path=public'),
-    ('red_publicer_udgave(bigint)', '2de336f90be9467dbc4eb4189afa389d', 'search_path=public', 'e592bc2eb71210c6b0efa6954bc957a8', 'search_path=public'),
-    ('red_reimport_batch_result(uuid,uuid)', '91151b17c2ea2f4678c231af7ddeec13', 'search_path=pg_catalog, public, private', '478305e4a7244fad6b9bc801c8974e2c', 'search_path=pg_catalog, public, private'),
-    ('red_slet_person_helt(bigint,text)', 'afc8f7a840138864245ea7c167dffe4f', 'search_path=pg_catalog, public, private', '96755e876e0223e12d1f0230ff94742a', 'search_path=pg_catalog, public, private'),
-    ('red_slet_person_helt_preview(bigint)', '04f087c20fe057f9a46f70e581dfd109', 'search_path=pg_catalog, public, private', 'c8bcdd73bff6a35861a44d41f942b26c', 'search_path=pg_catalog, public, private')
-    ) AS e(sig, md5, cfg, foer_md5, foer_cfg)
-    LEFT JOIN pg_catalog.pg_proc p ON p.oid = to_regprocedure(e.sig)
-   WHERE p.oid IS NULL OR md5(p.prosrc) <> e.foer_md5 OR coalesce(array_to_string(p.proconfig, ', '), '') <> e.foer_cfg;
+    ('private.creation_import_projektion()', 'ee151c3922bd4b786f806a1983678853', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.creation_import_tabelklasse()', 'c7f3ce4aa7d51d239fc65bc0ac9f7364', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)', 'f5d6f60beb8d03f92a1cecf874e88bff', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.kortred_7b_aaben(text,jsonb)', 'e4e986977290a4e1032ad73d50e791f7', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_purge_historik(bigint)', 'a308e1960dfbc0c47082d39ef61eb9f7', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_purge_inventar()', 'ba250e5d1fdb988412163f8cad00014c', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_purge_plan_fra_historik(bigint,jsonb)', '89241a6ac819c898c96a93918b13945b', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_purge_preview_fra_plan(bigint,jsonb)', 'b7f49b5c4d4bf1449ec25a0fa82e5515', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_purge_tilladt(text,jsonb)', 'bc7bfeb491a444fb1fb5d26ec7c477fc', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.person_purge_undtagelser()', '6eb1b358000d7e1217e7e7f707541b4a', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.reject_evidence_mutation()', '77b4976586a9766e4cf76bdcfdedaf6b', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.reject_narrative_publication_event_mutation()', 'e4525e87966eb69c2176515ff1dde411', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.relation_binding_state(uuid)', '4d20097fbc8988e166a4253ad8d43b25', 'search_path=pg_catalog, public, private', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.validate_reimport_authorization_payload(jsonb,jsonb)', 'e44d78414f39ecf4db00557a8a5bde03', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('private.validate_reimport_writer_config(jsonb)', '6932b297f0e0113be5047b75be254c67', 'search_path=pg_catalog', '', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_begin_import_batch(uuid,uuid,text,text)', 'c661cb8aeb5bb12e10ec202ec784779d', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_begin_reimport(uuid,text,text)', '6cd182522164151870627f8e219d3684', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_decide_interpretation(uuid,integer,text,jsonb)', '7036a467ed02c33209909cf7407b9e15', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_finalize_reimport(uuid)', '1d73bc72dd370aa7305e03d469e78aad', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_fortryd_change_set(bigint,boolean)', '6395ab6ab3da56d5fb55f2d830f85e07', 'search_path=public', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_publicer_personer(bigint[])', 'dba0281fe1bb517aefafa189af736c25', 'search_path=public', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_publicer_udgave(bigint)', 'e592bc2eb71210c6b0efa6954bc957a8', 'search_path=public', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_reimport_batch_result(uuid,uuid)', '478305e4a7244fad6b9bc801c8974e2c', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_slet_person_helt(bigint,text)', '96755e876e0223e12d1f0230ff94742a', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e'),
+    ('public.red_slet_person_helt_preview(bigint)', 'c8bcdd73bff6a35861a44d41f942b26c', 'search_path=pg_catalog, public, private', 'authenticated:EXECUTE', true, 'd41d8cd98f00b204e9800998ecf8427e')
+    ) AS e(sig, md5, cfg, acl, secdef, kom)
+    LEFT JOIN LATERAL (
+      SELECT md5(p.prosrc) AS md5, coalesce(array_to_string(p.proconfig, ', '), '') AS cfg, (SELECT coalesce(string_agg(CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' ||
+                   x.privilege_type || CASE WHEN x.is_grantable THEN '*' ELSE '' END, ',' ORDER BY 1), '')
+              FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x WHERE x.grantee <> p.proowner) AS acl, p.prosecdef AS secdef,
+             md5(coalesce(obj_description(p.oid, 'pg_proc'), '')) AS kom, p.proowner::regrole::text AS ejer,
+             p.proowner = (SELECT oid FROM pg_roles WHERE rolname = current_user) AS egen
+        FROM pg_proc p WHERE p.oid = to_regprocedure(e.sig)) n ON true
+   WHERE n.md5 IS NULL OR n.md5 <> e.md5 OR n.cfg <> e.cfg OR n.acl <> e.acl OR n.secdef <> e.secdef OR n.kom <> e.kom
+      OR NOT n.egen;
   IF v_afvig IS NULL AND md5(pg_get_viewdef('private.reimport_1939_authorization'::regclass)) <> 'c7fae2f967198ea0e3fc13d78fee709c' THEN v_afvig := 'viewet'; END IF;
   IF v_afvig IS NULL AND (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'reimport_event_operation_check'
                            AND conrelid = 'private.reimport_event'::regclass) IS DISTINCT FROM 'CHECK ((operation = ANY (''{activation,canonical_delta,clause_evidence,clause_revision,header_evidence,interpretation_proposal,legacy_migration,person_create,publication_identity,publication_persona,record_persona,record_persona_create,record_placement,relation_disposition,relation_person_create,relation_persona,reversal,source_evidence,source_text_revision,structure_create}''::text[])))' THEN v_afvig := 'operations-CHECK'; END IF;
   IF v_afvig IS NULL AND EXISTS (SELECT 1 FROM pg_attribute WHERE NOT attisdropped AND (attrelid, attname) IN (
-       ('private.creation_import'::regclass, 'koersel'), ('private.creation_import'::regclass, 'publiceret_at'),
-       ('private.creation_import_batch'::regclass, 'koersel'), ('private.reimport_authorization'::regclass, 'import_metadata'),
-       ('private.reimport_authorization'::regclass, 'manifest_text_sha256'))) THEN v_afvig := 'kolonner'; END IF;
+       ('private.creation_import'::regclass, 'publiceret_at'),
+       ('private.creation_import'::regclass, 'koersel'),
+       ('private.creation_import_batch'::regclass, 'koersel'),
+       ('private.reimport_authorization'::regclass, 'manifest_text_sha256'),
+       ('private.reimport_authorization'::regclass, 'import_metadata'))) THEN v_afvig := 'kolonner'; END IF;
   IF v_afvig IS NULL AND EXISTS (SELECT 1 FROM unnest(ARRAY['creation_import_disposition', 'creation_import_fortrydelse_raekke', 'creation_import_fortrydelse', 'creation_import_godkendelse', 'creation_import_slettetilladelse', 'creation_import_udskudt']) t WHERE to_regclass('private.' || t) IS NOT NULL) THEN
     v_afvig := 'tabeller';
+  END IF;
+  IF v_afvig IS NULL AND EXISTS (SELECT 1 FROM unnest(ARRAY[
+       'private.aegteskab_markoerer(text)',
+       'private.begin_import_kerne(uuid,uuid,text,text,boolean)',
+       'private.begin_reimport_kerne(uuid,text,text)',
+       'private.boerneklausul_binding_state(uuid)',
+       'private.check_import_regel(uuid,bigint,integer,text,jsonb)',
+       'private.creation_import_raekke(text,jsonb)',
+       'private.creation_import_slettetilladte_tabeller()',
+       'private.decide_interpretation_core(uuid,integer,text,jsonb,uuid,text)',
+       'private.fact_create_har_sted(text)',
+       'private.family_barn_ordinal(jsonb)',
+       'private.family_create_payload_ok(text,jsonb,bigint)',
+       'private.family_marriage_payload_ok(text,jsonb,bigint)',
+       'private.foraeldre_par_vaerdi_ok(jsonb)',
+       'private.import_daekning(uuid)',
+       'private.import_fortryd_beregn(uuid)',
+       'private.import_fortryd_entitet(text,bigint,integer)',
+       'private.import_fortryd_personer(text,jsonb)',
+       'private.import_fortryd_raekkefoelge()',
+       'private.import_fortryd_saet(uuid)',
+       'private.import_fortryd_slet_tabel(text)',
+       'private.import_narrativer(uuid,boolean)',
+       'private.import_overgang_guard(uuid,text,jsonb,text)',
+       'private.import_overgang_laas(uuid,text)',
+       'private.import_overgang_startstatus(text)',
+       'private.import_personer(uuid)',
+       'private.import_vielse_noegle(uuid)',
+       'private.import_vindue_persontabeller()',
+       'private.import_vindue_vurder(uuid,boolean)',
+       'private.koen_titelord(text)',
+       'private.kraev_egen_person(uuid,bigint)',
+       'private.kraev_egen_persona(uuid,uuid)',
+       'private.person_from_persona_graense(jsonb)',
+       'private.person_from_persona_grundlag(text,integer[],boolean,integer)',
+       'private.person_purge_findes(bigint)',
+       'private.person_purge_spoegelsesfamilier(bigint)',
+       'private.persona_aar_og_faktum(uuid)',
+       'private.slettetilladelse_giv(text,jsonb)',
+       'private.slettetilladelse_ryd()',
+       'private.slettetilladelse_tilladt(text,jsonb)',
+       'private.udskudte_fjern(uuid)',
+       'private.udskudte_skriv(uuid)',
+       'private.udskyd_partner(bigint,bigint,integer,text,uuid)',
+       'private.validate_import_authorization_metadata(jsonb)',
+       'public.red_apply_reimport_fact_create(uuid,text,jsonb)',
+       'public.red_apply_reimport_family_create(uuid,text,jsonb)',
+       'public.red_apply_reimport_family_marriage(uuid,text,jsonb)',
+       'public.red_apply_reimport_identity_rule(uuid,text,jsonb)',
+       'public.red_apply_reimport_import_activate(uuid,text,jsonb)',
+       'public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)',
+       'public.red_apply_reimport_import_hide(uuid,text,jsonb)',
+       'public.red_apply_reimport_import_reverse(uuid,text,jsonb)',
+       'public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)',
+       'public.red_apply_reimport_koen_rule(uuid,text,jsonb)',
+       'public.red_apply_reimport_membership_create(uuid,text,jsonb)',
+       'public.red_apply_reimport_person_from_persona(uuid,text,jsonb)',
+       'public.red_apply_reimport_spouse_create(uuid,text,jsonb)',
+       'public.red_apply_reimport_spouse_name(uuid,text,jsonb)',
+       'public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamp with time zone,uuid,jsonb,text)',
+       'public.red_begin_import_overgang(uuid,uuid,text,text)',
+       'public.red_fortryd_import_preview(uuid)',
+       'public.red_genaabn_import(uuid)',
+       'public.red_import_daekning(uuid)',
+       'public.red_import_skrevet(uuid)',
+       'public.red_luk_import_vindue(uuid)'
+     ]) f WHERE to_regprocedure(f) IS NOT NULL) THEN
+    v_afvig := 'nye funktioner';
   END IF;
   IF v_afvig IS NOT NULL THEN
     RAISE EXCEPTION 'L1B_DDL_FORTRYD_SLUT: kataloget er ikke 65725957''s: %', left(v_afvig, 1500) USING ERRCODE = '55000';
   END IF;
-  RAISE NOTICE 'L1B_DDL_FORTRYD_OK: 25 kroppe, view, CHECK og kolonner som 65725957; 64 funktioner og 6 tabeller fjernet';
+  RAISE NOTICE 'L1B_DDL_FORTRYD_OK: 25 funktioner (krop, rettigheder, SECURITY DEFINER, kommentar), view, CHECK og kolonner som 65725957; 64 funktioner og 6 tabeller fjernet; tabellerne låst % ms indtil nu',
+    round(extract(epoch FROM clock_timestamp() - current_setting('l1b.ddl_fortryd_laast')::timestamptz) * 1000);
 END
 $l1b_ddl_fortryd_slut$;
 
 SET LOCAL lock_timeout = DEFAULT;
 SET LOCAL statement_timeout = DEFAULT;
+SET LOCAL search_path = DEFAULT;
