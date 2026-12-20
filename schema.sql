@@ -18887,13 +18887,15 @@ REVOKE ALL ON FUNCTION private.narrative_har_haendelse(bigint) FROM PUBLIC,anon,
 -- Undtagelsen fra hændelseslåsen (decisions 2026-12-20): en biografi med hændelser må forlænges, men aldrig ændres. Sand,
 -- når p_lang er p_kort med mere tekst bagefter, og alle hændelser peger ind i p_kort; så flytter ingen hændelse sig,
 -- hverken når teksten forlænges, eller når forlængelsen fortrydes. En hændelse uden placering låser fortsat.
+-- Den nye tekst må ikke vokse sammen med det sidste ord eller årstal (»1673« → »16739«).
 CREATE OR REPLACE FUNCTION private.narrative_kun_forlaenget(p_narrative_id bigint, p_kort text, p_lang text)
 RETURNS boolean
 LANGUAGE sql
 STABLE
 SET search_path=pg_catalog
 AS $$
-  SELECT coalesce(length(p_kort)>0 AND length(p_lang)>length(p_kort) AND starts_with(p_lang,p_kort),false)
+  SELECT coalesce(length(p_kort)>0 AND length(p_lang)>length(p_kort) AND starts_with(p_lang,p_kort)
+                  AND NOT (right(p_kort,1) ~ '[[:alnum:]]' AND substr(p_lang,length(p_kort)+1,1) ~ '[[:alnum:]]'),false)
      AND NOT EXISTS(
        SELECT 1 FROM public.haendelse event
         WHERE event.narrative_id=p_narrative_id

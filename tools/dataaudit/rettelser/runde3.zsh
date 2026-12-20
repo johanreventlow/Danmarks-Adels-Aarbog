@@ -14,7 +14,7 @@ typeset -A PIN
 PIN=(
   $REPO/docs/runbooks/2026-12-20-dataaudit-runde3.sql e5f1e0cddca6a421018db8b32eac556d89d0c98c06adc2fe19bb413acd30e7dc
   $REPO/docs/runbooks/2026-12-20-dataaudit-runde3-fortryd-test.sql 3ab4c55780adc76588debd13f7572093e1fbe656200d31830946bbf16511200c
-  $HER/runde3-fortryd.sql e2cc1c253b8b66df35d6dd3369e071707bbb4155d349a8f276dec05ab4efc273
+  $HER/runde3-fortryd.sql 13c0024ecdf79e2277788e144a41d117870f399bcbd5ad3b3f1b04c5758e4f41
 )
 SQL=$REPO/docs/runbooks/2026-12-20-dataaudit-runde3.sql
 TEST=$REPO/docs/runbooks/2026-12-20-dataaudit-runde3-fortryd-test.sql
@@ -39,7 +39,7 @@ UD=~/.private/dataaudit-runde3
 mkdir -p $UD && chmod 700 $UD
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 # Databasedelen hentes ordret fra db-migrations.sql og sættes ind i runbooken.
-BLOK_PIN=064094df01bf184b219490093b5e6f54dd49c3428e7add34325c8cb820a40304
+BLOK_PIN=06bdce5d61d3b7ca7afd02f57206a697608d8e6bc30022d1fb76fdd9b8f9b484
 awk '$0=="-- BEGIN biografi-forlaengelse"{p=1} p{print} $0=="-- END biografi-forlaengelse"{p=0}' "$REPO/db-migrations.sql" > "$tmp/blok.sql"
 [[ "$(shasum -a 256 "$tmp/blok.sql" | cut -d' ' -f1)" == "$BLOK_PIN" ]] || { echo "STOP: blokken biografi-forlaengelse er ændret siden godkendelsen" >&2; exit 1; }
 awk -v b="$tmp/blok.sql" '$0=="-- @@BLOK@@"{while((getline l < b)>0) print l; n++; next} {print} END{exit n!=1}' "$SQL" > "$tmp/koersel.sql" || { echo "STOP: blokkens plads mangler" >&2; exit 1; }

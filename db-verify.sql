@@ -15862,6 +15862,7 @@ BEGIN
      OR private.narrative_kun_forlaenget(0, 'Gift 1700', 'Gift 1700')
      OR private.narrative_kun_forlaenget(0, 'Gift 1700', 'Gift 1701 med N.N.')
      OR private.narrative_kun_forlaenget(0, 'Gift 1700', 'Gift')
+     OR private.narrative_kun_forlaenget(0, 'Gift 1700', 'Gift 17009') OR NOT private.narrative_kun_forlaenget(0, 'Gift 1700', 'Gift 1700.')
      OR private.narrative_kun_forlaenget(0, '', 'Gift 1700')
      OR private.narrative_kun_forlaenget(0, NULL, 'Gift 1700') OR private.narrative_kun_forlaenget(0, 'Gift 1700', NULL) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: biografi-forlaengelse — tekstreglen tillader andet end en ren forlængelse';
