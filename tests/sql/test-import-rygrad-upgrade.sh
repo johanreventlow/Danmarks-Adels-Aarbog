@@ -79,6 +79,11 @@ udsnit db-migrations.sql "-- BEGIN import-fortryd-l1b" "-- END import-fortryd-l1
 q "$dbp" -1 -f "$tmp/deploy-fortryd.sql"
 q "$dbp" -1 -f "$tmp/deploy-fortryd.sql"
 groen "$dbp"
+# #694: schema.sql rummer nu også blokken fortryd-d9-694 (ny krop i red_fortryd_change_set); læg den oven på før
+# katalogsammenligningen med den friske base.
+udsnit db-migrations.sql "-- BEGIN fortryd-d9-694" "-- END fortryd-d9-694" > "$tmp/deploy-d9.sql" ||
+  fail "fortryd-d9-blokken mangler eller er dubleret"
+q "$dbp" -1 -f "$tmp/deploy-d9.sql"
 katalog "$dbp" "$tmp/tredje"
 bash tests/sql/check-catalog-parity.sh "$tmp/frisk" "$tmp/tredje"
 

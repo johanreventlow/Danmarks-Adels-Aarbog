@@ -949,6 +949,11 @@ jobs:
       - name: Opgradering fra prods skema (7b L1b · fortryd)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-import-fortryd-upgrade.sh ci_fortryd_upgrade 11aa55f3960b45be96a221e69bd21fabd50ab966
+      - name: Opgradering fra prods skema (fortryd D-9 · #694)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # a76db943 = main efter PR #732 med prods SQL efter 20/12 §100 (import-fortryd-l1b). Verify og målingen røde før blokken,
+        # blokken to gange, katalogparitet, D-9-adfærden uændret, målingen lineær og fuld nutidig verify.
+        run: bash tests/sql/test-fortryd-d9-upgrade.sh ci_d9_upgrade a76db94358ca2ac310eeb0bb61deb54a422d4395
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt

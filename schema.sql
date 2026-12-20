@@ -12857,7 +12857,7 @@ CREATE OR REPLACE FUNCTION red_fortryd_change_set(p_change_set_id bigint, p_forc
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE
   ev change_event; v_new_cs bigint; v_orig change_set;
-  v_link_rows jsonb := '{}'; v_link_row record; v_link record; v_link_cols text[];
+  v_link_rows jsonb[] := '{}'; v_link_row record; v_link record; v_link_cols text[];
   v_cur jsonb; v_pids bigint[] := '{}'; v_narr bigint[] := '{}'; v_notes bigint[] := '{}';
   v_div int := 0; pid bigint; v_forventet jsonb; v_contract_version integer; v_lock record; v_pin_maal record;
   v_cur_cmp jsonb; v_forv_cmp jsonb;
@@ -13141,10 +13141,10 @@ BEGIN
     -- D-9: fasthold v_cur før rækkens FØRSTE inverse. Et sæt kan røre samme
     -- række flere gange; kun sluttilstandens indførte links skal kontrolleres.
     -- Ingen mållåse her eller i slutkontrollen: K5/R33's prelock er uændret.
-    IF ev.tabel IN ('narrative','note','story','entity_description')
-       AND NOT (v_link_rows ? (ev.tabel||':'||(ev.row_pk->>'id'))) THEN
-      v_link_rows := v_link_rows || jsonb_build_object(ev.tabel||':'||(ev.row_pk->>'id'),
-        jsonb_build_object('tabel',ev.tabel,'pk',ev.row_pk,'foer',v_cur));
+    -- #694: hver hændelse føjes til et array (array_append er amortiseret O(1)); slutkontrollen tager rækkens første.
+    -- En jsonb, der blev kopieret for hver række, gjorde fortrydelsen kvadratisk.
+    IF ev.tabel IN ('narrative','note','story','entity_description') THEN
+      v_link_rows := array_append(v_link_rows, jsonb_build_object('tabel',ev.tabel,'pk',ev.row_pk,'foer',v_cur));
     END IF;
     -- Steder fase 3, stedvagten (FK-del): fact.sted_id, estate.sted_id/godssted_id (hårde FK'er) og place.parent_id
     -- (trg_place_domaene) afviser et dødt sted, idet inversen skrives — før slutkontrollen. Tjek derfor her, med samme
@@ -13185,7 +13185,14 @@ BEGIN
   -- D-9: EFTER alle inverser, så et mål genskabt i samme sæt nu findes.
   -- Sammenlign (type,id) pr. tekstkolonne, ikke visningstekst eller hele strengen.
   -- Eksisterende døde links må blive stående; p_force omgår aldrig denne kontrol.
-  FOR v_link_row IN SELECT value AS r FROM jsonb_each(v_link_rows) LOOP
+  -- Første hændelse pr. række (rækkefølgen i arrayet), i samme orden som den tidligere jsonb's nøgler (længde, så bytes).
+  FOR v_link_row IN
+    SELECT y.r FROM (SELECT DISTINCT ON (x.k) x.k, x.r
+                       FROM (SELECT u.r->>'tabel'||':'||(u.r->'pk'->>'id') AS k, u.r, u.n
+                               FROM unnest(v_link_rows) WITH ORDINALITY u(r,n)) x
+                      ORDER BY x.k, x.n) y
+     ORDER BY octet_length(y.k), y.k COLLATE "C"
+  LOOP
     v_cur := _version_current_row(v_link_row.r->>'tabel',v_link_row.r->'pk');
     v_link_cols := CASE v_link_row.r->>'tabel'
       WHEN 'narrative' THEN ARRAY['tekst'] WHEN 'note' THEN ARRAY['indhold']
