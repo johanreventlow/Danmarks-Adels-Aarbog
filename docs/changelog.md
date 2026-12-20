@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-20 — Ejerforhold kun med kilde; personsiden henviser til godset (PR #758, #749)
+
+En ejer kan nu kun tilføjes med kilde og bogens ord, på godsets side. Web og mobil; ingen databaseændring.
+
+- **Personsiden** (kun redaktion): »+ Tilføj gods (med kilde)« gemmer intet selv, men åbner godsets side med personen
+  valgt i »Tilføj ejer«. Godser markeret »Ikke et gods« vises ikke i vælgeren.
+- **Godssiden** viser ejerne (navn, år, #id, rolle, periode, udgave) i begge apps. Mobilen får »Tilføj ejer« og, når
+  man kommer fra en person, knappen »+ Tilføj <navn> som ejer« (ingen automatisk åbning). Web får feltnavne, som
+  skærmlæsere kan skelne.
+- **Skrivelaget** i begge apps afviser godsrelationer uden kilde; hverv er uændret.
+- **Kendte rester:** databasen tager stadig imod en kildeløs ejer ved direkte kald uden om appen; sletning af et
+  ejerforhold efterlader intet spor i godsets historik (#756); mobilflowet er ikke prøvet på en iPhone.
+
 ## 2026-12-20 — Byejendom og ejerforhold med kilde (PR #750)
 
 Palæer og byhuse får deres egen art, »Byejendom«, i stedet for at blive skjult som »Ikke et gods«, og redaktionen kan
