@@ -16025,7 +16025,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('private.import_overgang_startstatus(text)','5abb47a586e5b588cf38d8f9d5c48e07','search_path=pg_catalog',NULL),
     ('private.begin_reimport_kerne(uuid,text,text)','e279ace80215ef1d06ae3668707e04a9','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_undtagelser()','6af894f57100e5bb098025bbc4d7154c','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_undtagelser()','a7373f543fb6ec53d40b3d14e24ee1cb','search_path=pg_catalog, public, private',NULL),  -- redaktion-etape1: handling_noegle
     ('public.red_begin_reimport(uuid,text,text)','c12d08e0001606ce74d5cb763b937d4c','search_path=pg_catalog, public, private','authenticated'),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','88d5f5d958d73e7f55be593841df1a52','search_path=pg_catalog, public, private',NULL),
     ('public.red_begin_import_batch(uuid,uuid,text,text)','1fbc68450bf523ba329f98899e365faa','search_path=pg_catalog, public, private','authenticated'),
@@ -16201,3 +16201,39 @@ BEGIN
   RAISE NOTICE 'OK: import-fortryd-l1b — startkerne, overgangsstart, skrevet-port, kørselsvagt, importbundet start, låseorden (samme_som-advisory i begin_import_kerne og i family_create og family_marriage), slettetilladelse, DELETE-grene og udskudte_fjern';
 END $verify_import_fortryd_l1b$;
 -- END-VERIFY import-fortryd-l1b
+
+-- BEGIN-VERIFY redaktion-etape1
+-- Redaktion etape 1, PR 2 (#552, spec 2026-12-20). Task 1: ændringssættets handlingsnøgle. Kolonnen er en nullable uuid
+-- med et delvist indeks, begin_change_set læser headeren x-daa-handling og forbliver lukket for klienterne, og nøglen står
+-- i personsletningens undtagelser, men ikke som afledt kolonne i 7b-projektionen.
+DO $verify_redaktion_etape1$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute a
+      WHERE a.attrelid=to_regclass('public.change_set') AND a.attname='handling_noegle' AND a.attnum>0 AND NOT a.attisdropped
+        AND format_type(a.atttypid,a.atttypmod)='uuid' AND NOT a.attnotnull AND NOT a.atthasdef) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — change_set.handling_noegle mangler eller er ikke en uuid uden NOT NULL og default';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_am am ON am.oid=c.relam
+      WHERE i.indrelid='public.change_set'::regclass AND c.relname='ix_change_set_handling_noegle' AND am.amname='btree'
+        AND NOT i.indisunique AND i.indnatts=1
+        AND i.indkey[0]=(SELECT attnum FROM pg_attribute WHERE attrelid='public.change_set'::regclass AND attname='handling_noegle')
+        AND pg_get_expr(i.indpred,i.indrelid)='(handling_noegle IS NOT NULL)') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — indekset ix_change_set_handling_noegle mangler eller afviger';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.begin_change_set(text,text,text,bigint)')
+        AND strpos(p.prosrc,'x-daa-handling')>0 AND strpos(p.prosrc,'handling_noegle')>0) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — begin_change_set læser ikke headeren x-daa-handling';
+  END IF;
+  IF has_function_privilege('anon','public.begin_change_set(text,text,text,bigint)','EXECUTE')
+     OR has_function_privilege('authenticated','public.begin_change_set(text,text,text,bigint)','EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — begin_change_set kan kaldes af klienterne';
+  END IF;
+  IF EXISTS (SELECT 1 FROM private.creation_import_projektion() WHERE tabel='change_set' AND kolonne='handling_noegle') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — handling_noegle står i creation_import_projektion() (den er ikke afledt)';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM private.person_purge_undtagelser() WHERE tabel='change_set' AND kolonne='handling_noegle') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — handling_noegle mangler i person_purge_undtagelser()';
+  END IF;
+  RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse)';
+END $verify_redaktion_etape1$;
+-- END-VERIFY redaktion-etape1

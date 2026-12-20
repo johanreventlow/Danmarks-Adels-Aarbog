@@ -12553,7 +12553,8 @@ CREATE TABLE IF NOT EXISTS change_set (
   subjekt_type      TEXT,
   subjekt_id        BIGINT,
   subjekt_synlighed TEXT,                       -- frosset: 'offentlig'|'levende'|'privat' (C1-sti)
-  reverterer_id     BIGINT REFERENCES change_set(id)  -- dette saet fortroed hvilket (reversal-kaede; M3)
+  reverterer_id     BIGINT REFERENCES change_set(id),  -- dette saet fortroed hvilket (reversal-kaede; M3)
+  handling_noegle   UUID                        -- klientens nøgle pr. handling (header x-daa-handling); NULL uden header (#552)
 );
 
 -- ---------- DAA 1939 v50 C3: generic reimport case ledger ----------
@@ -12682,6 +12683,8 @@ CREATE TABLE IF NOT EXISTS change_event (
 CREATE INDEX IF NOT EXISTS ix_change_event_set  ON change_event(change_set_id, seq);
 CREATE INDEX IF NOT EXISTS ix_change_set_subjekt ON change_set(subjekt_type, subjekt_id);
 CREATE INDEX IF NOT EXISTS ix_change_set_revert  ON change_set(reverterer_id);
+-- Redaktion etape 1 (#552): red_min_handling slår klientens handlingsnøgle op; de fleste sæt har ingen.
+CREATE INDEX IF NOT EXISTS ix_change_set_handling_noegle ON change_set(handling_noegle) WHERE handling_noegle IS NOT NULL;
 -- ---------- VERSIONERING: begin_change_set ----------
 -- Synligheds-klasse på subjektet, frosset på commit-tid (C1-sti for fremtidig
 -- medlems-historik). Kun person har levende/privat; øvrige = 'offentlig'.
@@ -12697,10 +12700,15 @@ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$
 $$;
 
 -- Re-entrant: yderste kald ejer change_set'et; indre kald genbruger det aktive (B7).
+-- Redaktion etape 1 (#552, spec afsnit 4): klientens handlingsnøgle (headeren x-daa-handling, en uuid) gemmes, når sættet
+-- oprettes; et genbrugt sæt beholder sin nøgle. En tom, ugyldig eller manglende værdi bliver NULL og stopper aldrig en
+-- skrivning: pg_input_is_valid i stedet for en undtagelsesblok (ingen subtransaktion pr. skrivning), og jsonb begge steder
+-- (jsonb afviser \u0000 ved indlæsningen, json gør ikke og ville kaste ved ->>). Castet køres først, når prøven er bestået.
 CREATE OR REPLACE FUNCTION begin_change_set(
   p_operation text, p_summary text, p_subjekt_type text DEFAULT NULL, p_subjekt_id bigint DEFAULT NULL)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE v_existing text; v_id bigint; v_uid uuid; v_navn text; v_rolle text;
+        v_headers text; v_noegle_tekst text; v_noegle uuid;
 BEGIN
   v_existing := current_setting('app.change_set_id', true);
   IF v_existing IS NOT NULL AND v_existing <> '' THEN
@@ -12711,10 +12719,17 @@ BEGIN
     FROM profiles p WHERE p.id = v_uid;
   v_navn  := coalesce(v_navn, 'ukendt');
   v_rolle := coalesce(v_rolle, 'medlem');
+  v_headers := current_setting('request.headers', true);
+  IF v_headers IS NOT NULL AND pg_input_is_valid(v_headers, 'jsonb') THEN
+    v_noegle_tekst := v_headers::jsonb->>'x-daa-handling';
+    IF v_noegle_tekst IS NOT NULL AND pg_input_is_valid(v_noegle_tekst, 'uuid') THEN
+      v_noegle := v_noegle_tekst::uuid;
+    END IF;
+  END IF;
     INSERT INTO change_set(actor_id, actor_navn, actor_rolle, operation, summary,
-                         subjekt_type, subjekt_id, subjekt_synlighed)
+                         subjekt_type, subjekt_id, subjekt_synlighed, handling_noegle)
     VALUES (v_uid, v_navn, v_rolle, p_operation, p_summary,
-            p_subjekt_type, p_subjekt_id, _subjekt_synlighed(p_subjekt_type, p_subjekt_id)) RETURNING id INTO v_id;
+            p_subjekt_type, p_subjekt_id, _subjekt_synlighed(p_subjekt_type, p_subjekt_id), v_noegle) RETURNING id INTO v_id;
   PERFORM set_config('app.change_set_id', v_id::text, true);
   PERFORM set_config('app.change_seq', '0', true);
   RETURN v_id;
@@ -26429,6 +26444,7 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, pr
     ('change_set', ARRAY['id'], 'egen nøgle'),
     ('change_set', ARRAY['actor_id','actor_navn','actor_rolle'], 'aktør: redaktør, uden for scope (R15)'),
     ('change_set', ARRAY['operation','subjekt_synlighed'], 'kontrolleret værdi'),
+    ('change_set', ARRAY['handling_noegle'], 'tilfældig klientnøgle pr. handling; intet person-id'),
     ('citation', ARRAY['id'], 'egen nøgle'),
     ('citation', ARRAY['source_id'], 'reference til opslag (source)'),
     ('citation', ARRAY['side','citat_dato'], 'kildens side/rå dato; beskriver kun citatet, intet person-id'),
