@@ -103,7 +103,7 @@ for db in "$dbf" "$dbp"; do
       publicer_udgave_springer_import_over publicer_personer_springer_import_over publicer_efter_aktivering_uaendret \
       publicer_uden_import_bitidentisk \
       fremmed_change_set_lukker aendring_og_tilbagefoering_lukker vindue_foer_foerste_egne_change_set egne_change_sets_lukker_ikke \
-      fjorten_dage_lukker frist_efter_skjul_lukker frist_afgraenser_opslaget kortred_praedikat_foelger_kolonnen genaabn_kun_fra_fortrudt \
+      fjorten_dage_lukker frist_efter_skjul_lukker frist_afgraenser_opslaget kortred_praedikat_foelger_kolonnen kortred_aaben_lukker_efter_14_dage genaabn_kun_fra_fortrudt \
       ny_koersel_afspiller_ikke_gammel_batch purge_change_set_lukker_vindue narrativ_fortryd_lukker_vindue \
       s8_genkoersel_efter_genaabn fjernet_koepost_og_genaabn; do
     q "$db" -v gruppe="$gruppe" -f tests/sql/test-import-fortryd.sql

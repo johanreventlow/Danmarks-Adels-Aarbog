@@ -52,13 +52,14 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
          'purge_spoegelsesfamilie_alle_medlemmer','purge_barnloes_importaegtefaelle',
          'purge_fremmed_familie_ikke_spoegelse',
          'fremmed_change_set_lukker','aendring_og_tilbagefoering_lukker','vindue_foer_foerste_egne_change_set',
-         'egne_change_sets_lukker_ikke','fjorten_dage_lukker','frist_efter_skjul_lukker','frist_afgraenser_opslaget','kortred_praedikat_foelger_kolonnen',
+         'egne_change_sets_lukker_ikke','fjorten_dage_lukker','frist_efter_skjul_lukker','frist_afgraenser_opslaget','kortred_praedikat_foelger_kolonnen','kortred_aaben_lukker_efter_14_dage',
          'genaabn_kun_fra_fortrudt','ny_koersel_afspiller_ikke_gammel_batch','purge_change_set_lukker_vindue',
          'narrativ_fortryd_lukker_vindue','s8_genkoersel_efter_genaabn','fjernet_koepost_og_genaabn') AS gruppe_kendt,
        :'gruppe'='fremmed_change_set_lukker' AS g_v_fremmed, :'gruppe'='aendring_og_tilbagefoering_lukker' AS g_v_tilbage,
        :'gruppe'='vindue_foer_foerste_egne_change_set' AS g_v_foer, :'gruppe'='egne_change_sets_lukker_ikke' AS g_v_egne,
        :'gruppe'='fjorten_dage_lukker' AS g_v_frist, :'gruppe'='frist_efter_skjul_lukker' AS g_v_frist_skjul,
        :'gruppe'='frist_afgraenser_opslaget' AS g_v_frist_graense,
+       :'gruppe'='kortred_aaben_lukker_efter_14_dage' AS g_v_kortred14,
        :'gruppe'='kortred_praedikat_foelger_kolonnen' AS g_v_kortred, :'gruppe'='genaabn_kun_fra_fortrudt' AS g_v_genaabn,
        :'gruppe'='ny_koersel_afspiller_ikke_gammel_batch' AS g_v_replay, :'gruppe'='purge_change_set_lukker_vindue' AS g_v_purge,
        :'gruppe'='narrativ_fortryd_lukker_vindue' AS g_v_narrativ, :'gruppe'='s8_genkoersel_efter_genaabn' AS g_v_s8,
@@ -3282,6 +3283,37 @@ BEGIN
   v_pv:=pg_temp.fo_preview(v_imp);
   PERFORM pg_temp.ft_tjek('graense_foer_frist_er_fremmed',pg_temp.vi_grund(v_pv)='fremmed_aendring');
   PERFORM pg_temp.ft_tjek('graense_registreres',public.red_luk_import_vindue(v_imp)->>'grund'='fremmed_aendring');
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== kortred_aaben_lukker_efter_14_dage (#602, spec §5.6): kortredaktørens prædikat holder ikke en import åben efter fristen, selv om ingen har registreret lukningen =====
+\if :g_v_kortred14
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_p bigint; v_sted bigint; v_batch uuid; v_fejl text;
+BEGIN
+  s:=pg_temp.ak_alt(98); v_imp:=(s->>'import')::uuid; v_p:=(s->'personer'->>'fk-a')::bigint;
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','vi-k14-a');
+  -- Et sted, som importen har skrevet (en skriveliste-række, som en stedwriter ville efterlade).
+  INSERT INTO public.place(navn,type) VALUES ('Opdigtet Teststed (frist)','by') RETURNING id INTO v_sted;
+  SELECT batch_id INTO v_batch FROM private.creation_import_batch WHERE import_id=v_imp LIMIT 1;
+  INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen)
+    VALUES (v_imp,v_batch,(SELECT max(seq)+1000 FROM private.creation_import_write WHERE batch_id=v_batch),'place',jsonb_build_object('id',v_sted),'INSERT','slettes',true);
+  PERFORM pg_temp.ft_tjek('k14_aaben_foer_fristen',private.kortred_7b_aaben('place',v_sted) AND private.kortred_7b_aaben('person',v_p));
+  v_fejl:=pg_temp.ft_slet(format('SELECT public.red_placer_sted(%s,55.5,10.5,''sikker'')',v_sted));
+  PERFORM pg_temp.ft_tjek('k14_writer_afviser_foer_fristen',v_fejl LIKE '%KORTRED_7B_AABEN%');
+  -- 13 dage efter publiceringen: stadig åben.
+  UPDATE private.creation_import SET publiceret_at=clock_timestamp()-interval '13 days 23 hours' WHERE id=v_imp;
+  PERFORM pg_temp.ft_tjek('k14_aaben_13_dage',private.kortred_7b_aaben('place',v_sted));
+  -- 15 dage efter: ikke åben, uden at nogen har registreret lukningen (vindue_lukket_at er stadig NULL), og stedwriteren tillader redigeringen.
+  UPDATE private.creation_import SET publiceret_at=clock_timestamp()-interval '15 days' WHERE id=v_imp;
+  PERFORM pg_temp.ft_tjek('k14_lukket_efter_fristen',NOT private.kortred_7b_aaben('place',v_sted) AND NOT private.kortred_7b_aaben('person',v_p)
+    AND (SELECT vindue_lukket_at IS NULL FROM private.creation_import WHERE id=v_imp));
+  PERFORM public.red_placer_sted(v_sted,55.5,10.5,'sikker');
+  PERFORM pg_temp.ft_tjek('k14_stedet_placeret',(SELECT lat IS NOT NULL FROM public.place WHERE id=v_sted));
 END $test$;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
