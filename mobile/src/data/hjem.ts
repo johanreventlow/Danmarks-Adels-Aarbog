@@ -1,5 +1,5 @@
 import { slaegtensStamfader } from '@daa/core';
-import type { MeRolle, State, TraeNoegle, TraeTilstand } from '@/store/useStore';
+import { harRigtigeData, type MeRolle, type State, type TraeNoegle, type TraeTilstand } from '@/store/useStore';
 import type { GaaTilForslag } from './gaaTilForslag';
 
 type HjemMaalGrundlag = Pick<State, 'meId' | 'canonicalIdById' | 'model' | 'rootId'>;
@@ -23,7 +23,7 @@ export function hjemForslag(s: HjemForslagsgrundlag, trae: TraeNoegle, fokus: st
   const id = hjemMaal(s, trae);
   const person = id ? s.model?.byId[id] : undefined;
   if (!person) {
-    return trae === 'dit' && s.source !== 'live' && s.harGemtMe
+    return trae === 'dit' && !harRigtigeData(s) && s.harGemtMe
       ? { etiket: '★ Til dig – du findes ikke i eksemplet', deaktiveret: true }
       : null;
   }

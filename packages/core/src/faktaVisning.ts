@@ -30,11 +30,19 @@ export const faktaLinjeVaerdi = (l: Pick<UdgaveFaktaLinje, 'vaerdi' | 'fornavne'
  */
 export function udgaveNoteTekst(note: UdgaveNote, linje?: Pick<UdgaveFaktaLinje, 'faktatype' | 'fornavne'>): string {
   if (note.art === 'enig') return `✓ også i ${note.udgave.label}`;
+  // #731: stedregistrets navn, ikke bogens ordlyd — derfor »angiver«
+  if (note.art === 'sted') {
+    return `${note.udgave.label} ${note.sammeDato ? 'har samme dato, men angiver stedet' : 'angiver stedet'}: ${note.steder.join('; ')}`;
+  }
   const fornavne = linje?.fornavne;
   const vaerdier = fornavne == null ? note.vaerdier
     : note.vaerdier.map((v) => (faktaVaerdierEns(linje!.faktatype, v, fornavne) ? `${v} (uden fødenavn)` : v));
-  return `${note.udgave.label} skriver: ${vaerdier.join('; ')}`;
+  return `${note.udgave.label} skriver: ${vaerdierMedSted(vaerdier, note.steder).join('; ')}`;
 }
+
+/** #731: »V · X« pr. værdi; steder[i] hører til vaerdier[i], null/udeladt = uden sted. Stedet limes først på ved visningen. */
+export const vaerdierMedSted = (vaerdier: string[], steder?: (string | null)[]): string[] =>
+  vaerdier.map((v, i) => (steder?.[i] ? `${v} · ${steder[i]}` : v));
 
 /**
  * Bogens egen tekst ved siden af fornavne, der er taget fra redaktørens rensede navn (#537/#521: »Fornavne: Anna« +

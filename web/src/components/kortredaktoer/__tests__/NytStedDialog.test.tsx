@@ -46,6 +46,26 @@ it.each([
   expect(onFaerdig).toHaveBeenCalledWith('42', besked);
 });
 
+it('sender en valgt forælder og typen null, når typen ikke er angivet', async () => {
+  const korSted = vi.fn().mockResolvedValue({ ok: true, result: { id: '42', ny: true } });
+  const onFaerdig = vi.fn();
+  const foraelder = { id: '7', navn: 'Testby', type: 'by', parent_id: null, lat: null, lon: null, wikidata_qid: null };
+  const henvisning = { ...foraelder, id: '8', navn: 'Testby s.st.', type: 'relativ_henvisning' };
+  const register = new Map([foraelder, henvisning].map((sted) => [sted.id, sted]));
+  render(<NytStedDialog register={register} typer={typer} korSted={korSted} onFaerdig={onFaerdig} onLuk={vi.fn()} />);
+  await userEvent.type(screen.getByLabelText('Navn'), 'Testrup');
+  expect((screen.getByLabelText('Type') as HTMLSelectElement).value).toBe('');
+  await userEvent.type(screen.getByRole('combobox', { name: 'Forælder' }), 'testby');
+  const forslag = within(screen.getByRole('listbox', { name: 'Forslag til Forælder' }));
+  expect(forslag.getAllByRole('option').map((o) => o.textContent)).toEqual(['Testby · by · #7']);
+  await userEvent.click(forslag.getByRole('option', { name: /#7$/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+  expect(korSted).toHaveBeenCalledExactlyOnceWith({
+    art: 'opretSted', subjektType: 'place', subjektId: '', payload: { navn: 'Testrup', type: null, parentId: '7' },
+  });
+  expect(onFaerdig).toHaveBeenCalledWith('42', 'Gemt.');
+});
+
 it('viser beskeden fra Nyt sted på StedPlacering efter lukning', async () => {
   render(<StedPlacering dryRun={false} role="redaktion" fortryd={vi.fn()} />);
   await screen.findByText('Ingen poster passer.');

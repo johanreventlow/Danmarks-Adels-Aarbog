@@ -64,6 +64,19 @@ describe('StedBrug', () => {
     expect(screen.queryByText(/family 7/)).toBeNull();
   });
 
+  it('har mellemrum mellem parrets sidste navn og faktatypen i den tekst, der kan kopieres', async () => {
+    mocks.hent.mockResolvedValue(brug({
+      fakta: [fakt('21', {
+        subjekt_type: 'family', subjekt_id: '8', navn: null, faktatype: 'vielse', dato_raw: '22. maj 1761',
+        partnere: [{ person_id: '3', navn: 'Carl Testesen', levende: false }, { person_id: '4', navn: 'Dora Testesen', levende: false }],
+      })],
+      antal: { fakta: 1, godser: 0, boern: 0 },
+    }));
+    render(<StedBrug stedId="1" />);
+    const li = (await screen.findByRole('link', { name: 'Dora Testesen' })).closest('li');
+    expect(li?.textContent).toContain('Carl Testesen og Dora Testesen vielse');
+  });
+
   it('»Vis tekst« viser citatet med kerneordet fremhævet og biografiuddraget under »Fra biografien«', async () => {
     mocks.hent.mockResolvedValue(brug({
       fakta: [

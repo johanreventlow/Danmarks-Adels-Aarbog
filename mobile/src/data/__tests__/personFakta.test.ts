@@ -41,8 +41,12 @@ const ROWS: PublicPersonFactRow[] = [
   row({ faktatype: 'titel', vaerdi_tekst: 'Kammerherre', date_raw: null, source_id: null, source_label: null }),
 ];
 
-type Kald = { rpc: number[][]; citation: number[][] };
-function fakeSb(o: { rpc?: 'fejl' | 'kast' | PublicPersonFactRow[]; citation?: 'fejl' | unknown[] } = {}) {
+type Kald = { rpc: number[][]; citation: number[][]; factSelect?: string };
+type FakeOpts = {
+  rpc?: 'fejl' | 'kast' | PublicPersonFactRow[]; citation?: 'fejl' | unknown[];
+  fact?: 'fejl' | 'kast' | 'udenNot' | unknown[]; detalje?: 'fejl' | unknown[]; place?: 'fejl' | 'kast' | unknown[];
+};
+function fakeSb(o: FakeOpts = {}) {
   const kald: Kald = { rpc: [], citation: [] };
   const sb = {
     rpc: async (navn: string, args: { p_person_ids: number[] }) => {
@@ -54,6 +58,39 @@ function fakeSb(o: { rpc?: 'fejl' | 'kast' | PublicPersonFactRow[]; citation?: '
       return { data: (o.rpc ?? ROWS).filter((r) => ids.has(String(r.person_id))), error: null };
     },
     from: (tabel: string) => {
+      if (tabel === 'fact') {
+        // #687: stederne — samme kæde som web (select/eq/in/not)
+        const f: Record<string, unknown> = {
+          select: (s: string) => { kald.factSelect = s; return f; },
+          eq: () => f,
+          in: () => f,
+          not: async () => {
+            if (o.fact === 'kast') throw new Error('netfejl');
+            if (o.fact === 'fejl') return { data: null, error: { code: '57014', message: 'statement timeout' } };
+            return { data: o.fact ?? [], error: null };
+          },
+        };
+        if (o.fact === 'udenNot') delete f.not;
+        return f;
+      }
+      if (tabel === 'fact_steddetalje') {
+        const d: Record<string, unknown> = {
+          select: () => d, in: () => d, order: () => d,
+          range: async () => (o.detalje === 'fejl' ? { data: null, error: { message: 'nej' } } : { data: o.detalje ?? [], error: null }),
+        };
+        return d;
+      }
+      if (tabel === 'place') {
+        const p: Record<string, unknown> = {
+          select: () => p,
+          in: async () => {
+            if (o.place === 'kast') throw new Error('netfejl');
+            if (o.place === 'fejl') return { data: null, error: { message: 'nej' } };
+            return { data: o.place ?? [], error: null };
+          },
+        };
+        return p;
+      }
       expect(tabel).toBe('citation');
       const b: Record<string, unknown> = {
         select: () => b,
@@ -119,6 +156,56 @@ describe('hentPersonFakta', () => {
     const r = await hentPersonFakta(sb, '446', mergedFrom, model);
     expect(r.fejl).toBe(false);
     expect(r.input!.fritekstKilde).toEqual({});
+  });
+
+  describe('stedForFakta (#687)', () => {
+    const FACT = [{ id: ROWS[1].fact_id, sted_id: 3, place: { navn: 'Testrup Kirke', type: 'bygning' } }, { id: 99, sted_id: 4, place: null }];
+    const DETALJE = [{ fact_id: ROWS[1].fact_id, detalje: 'koret' }];
+    const forventet = { [String(ROWS[1].fact_id)]: { stedId: 3, navn: 'Testrup Kirke', detalje: 'koret' } };
+
+    test('henter steder og detaljer med samme select-streng som web, og linjen får stedet', async () => {
+      const { sb, kald } = fakeSb({ fact: FACT, detalje: DETALJE });
+      const r = await hentPersonFakta(sb, '446', mergedFrom, model);
+      expect(kald.factSelect).toBe('id,sted_id,faktatype,place:sted_id(navn,type,parent_id)');
+      expect(r.fejl).toBe(false);
+      expect(r.input!.stedForFakta).toEqual(forventet);
+      const v = byggUdgaveFakta(r.input!, '2');
+      expect(v.linjer.find((l) => l.faktatype === 'død')?.sted).toBe('Testrup Kirke (koret)');
+    });
+
+    test.each(['fejl', 'kast', 'udenNot'] as const)('fact-opslaget fejler (%s) → {}, og fakta står stadig', async (art) => {
+      const { sb } = fakeSb({ fact: art });
+      const r = await hentPersonFakta(sb, '446', mergedFrom, model);
+      expect(r.fejl).toBe(false);
+      expect(r.input!.stedForFakta).toEqual({});
+    });
+
+    const TO = [
+      { id: 1, sted_id: 3, faktatype: 'død', place: { navn: 'Testrup', type: 'by', parent_id: 20 } },
+      { id: 2, sted_id: 4, faktatype: 'død', place: { navn: 'Nedby', type: 'by', parent_id: 21 } },
+    ];
+    test('#731: to steder af samme type giver forfaedre fra place-opslaget', async () => {
+      const { sb } = fakeSb({ fact: TO, place: [{ id: 20, parent_id: 30 }, { id: 21, parent_id: 30 }, { id: 30, parent_id: null }] });
+      const r = await hentPersonFakta(sb, '446', mergedFrom, model);
+      expect(r.input!.stedForFakta?.['1'].forfaedre).toEqual([20, 30]);
+      expect(r.input!.stedForFakta?.['2'].forfaedre).toEqual([21, 30]);
+    });
+
+    test.each(['fejl', 'kast'] as const)('#731: place-opslaget fejler (%s) → stederne med kaedeUkendt, ikke {}', async (art) => {
+      const { sb } = fakeSb({ fact: TO, place: art });
+      const r = await hentPersonFakta(sb, '446', mergedFrom, model);
+      expect(r.fejl).toBe(false);
+      expect(r.input!.stedForFakta).toEqual({
+        '1': { stedId: 3, navn: 'Testrup', detalje: null, faktatype: 'død', parentId: 20, kaedeUkendt: true },
+        '2': { stedId: 4, navn: 'Nedby', detalje: null, faktatype: 'død', parentId: 21, kaedeUkendt: true },
+      });
+    });
+
+    test('fejl i detaljeopslaget giver steder uden detalje', async () => {
+      const { sb } = fakeSb({ fact: FACT, detalje: 'fejl' });
+      const r = await hentPersonFakta(sb, '446', mergedFrom, model);
+      expect(r.input!.stedForFakta).toEqual({ [String(ROWS[1].fact_id)]: { stedId: 3, navn: 'Testrup Kirke', detalje: null } });
+    });
   });
 
   test('byggFaktaInput har samme felter som på web', () => {

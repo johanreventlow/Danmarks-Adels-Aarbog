@@ -4,7 +4,7 @@
 // device-API'er (billedvælger/filsystem) som ellers ville kræve jest-mocks for HELE denne fil,
 // selv i tests der kun øver buildRpcCall's rene logik.)
 import { supabase } from '../lib/supabase';
-import { sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
+import { datoGraenserFor, godsFejlTekst, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
 
 // felt → fact.faktatype. koen er BEVIDST udeladt: arbejdsværdi på person, ikke et fact.
 // daab/begravelse/floruit/naturalisering er del af rygraden og lå allerede i DB (loaderen
@@ -14,13 +14,54 @@ export const FELT_FAKTATYPE: Record<string, string> = {
   navn: 'navn', foedenavn: 'fødenavn', foedt: 'fødsel', doed: 'død', titel: 'titel', // fødenavn: #401
   daab: 'dåb', begravelse: 'begravelse', floruit: 'floruit', naturalisering: 'naturalisering',
   overhoved: 'overhoved', // præsensliste-anker: 'II linje, 1. gren' (spec 2026-07-22 §4)
+  // #558 (spejl af web): lå i prod fra importen, men blev kasseret af evidens-læsningen, fordi de manglede her.
+  dekoration: 'dekoration', doedsaarsag: 'dødsårsag', klosterindgang: 'klosterindgang', tilnavn: 'tilnavn', adling: 'adling',
 };
 const DATE_FELT = new Set(['foedt', 'doed', 'daab', 'begravelse', 'floruit', 'naturalisering']);
+
+// #558: felter, hvis værdi er en tekst (fx ordenens navn), og som KAN have en valgfri dato ved siden af. Teksten går i
+// p_vaerdi, datoen i p_date_raw — modsat DATE_FELT, hvor værdien selv er datoen. Tilnavn har ingen dato.
+export const TEKST_DATO_FELT = new Set(['dekoration', 'doedsaarsag', 'klosterindgang', 'adling']);
+// Flere ordener er separate fakta: en ny dekoration oprettes altid med red_opret_fakta (red_upsert_fakta ville
+// overskrive den viste orden). De øvrige fire har højst ét fakta; skærmen tilbyder dem kun, når personen mangler dem.
+export const MANGE_FELT = new Set(['dekoration']);
+// Rækkefølge og etiketter som web's EKSTRA_FELT_DEFS.
+export const EKSTRA_FELT_DEFS: [string, string][] = [
+  ['dekoration', 'Orden/dekoration'], ['tilnavn', 'Tilnavn'], ['adling', 'Adling'],
+  ['klosterindgang', 'Klosterindgang'], ['doedsaarsag', 'Dødsårsag'],
+];
+
+// Datoen ved et tekst-dato-felt (payload.dateRaw). Tom dato sender intet: ved redigering beholder databasen så den
+// gamle dato og dens grænser; en uændret dato sendes igen og taber derfor aldrig noget. Teksten bliver aldrig p_date_raw.
+function tekstDatoArgs(c: Change): Record<string, unknown> {
+  if (!c.felt || !TEKST_DATO_FELT.has(c.felt)) return {};
+  const raw = typeof c.payload?.dateRaw === 'string' ? c.payload.dateRaw.trim() : '';
+  return raw ? datoArgs(c.felt, raw) : {};
+}
+
+// #564: en datotekst sendes med de grænser, core's datoGraenserFor læser (samme læser som web og databasens
+// derive_date_info). Forstår læseren ikke teksten (fx »s.å.«), sendes den uden grænser. Uden grænser falder en
+// redaktørs dato ud af »på denne dag«, og red_edit_oplysning ville gemme NULL-grænser for en ændret dato.
+function datoArgs(felt: string, raw: string): Record<string, unknown> {
+  const g = datoGraenserFor(raw, felt);
+  if (!g) return { p_date_raw: raw };
+  return { p_date_raw: raw, p_date_min: g.min, p_date_max: g.max, p_date_qualifier: g.qualifier };
+}
+
+// »Opret person«: fødslens/dødens tekst (p_foedt_raw/p_doed_raw) og, når læseren forstår den, grænserne.
+function opretPersonDatoArgs(args: Record<string, unknown>, felt: 'foedt' | 'doed', raw: string): void {
+  args[`p_${felt}_raw`] = raw;
+  const g = datoGraenserFor(raw, felt);
+  if (!g) return;
+  args[`p_${felt}_date_min`] = g.min;
+  args[`p_${felt}_date_max`] = g.max;
+  args[`p_${felt}_date_qualifier`] = g.qualifier;
+}
 
 export type Change = {
   art: 'fakta' | 'narrativ' | 'relation' | 'gods' | 'hverv'
      | 'redigerOplysning' | 'sletOplysning' | 'setKonklusion' | 'setPrivat' | 'sletPerson'
-     | 'tilfoejOplysning' | 'opretFakta' | 'sletRelation' | 'tilfoejRelation'
+     | 'tilfoejOplysning' | 'opretFakta' | 'sletRelation' | 'tilfoejRelation' | 'tilfoejEjerforhold'
      | 'opretUnion' | 'tilfoejBarn' | 'setFamilieKonfidens' | 'sletFamilieLink'
      | 'setFamilieOrdinal' | 'flytBarn'
      | 'sammeSom' | 'fjernSammeSom' // redaktionel identitets-sammenkædning (samme_som)
@@ -174,7 +215,8 @@ export function buildRpcCall(c: Change): RpcCall | null {
   if (c.art === 'redigerOplysning') {
     if (aid == null) return null;
     const args: Record<string, unknown> = { p_assertion_id: aid, p_vaerdi: c.vaerdi };
-    if (c.felt && DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    if (c.felt && DATE_FELT.has(c.felt) && c.vaerdi != null) Object.assign(args, datoArgs(c.felt, String(c.vaerdi)));
+    Object.assign(args, tekstDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     return { fn: 'red_edit_oplysning', args };
   }
@@ -193,7 +235,8 @@ export function buildRpcCall(c: Change): RpcCall | null {
     const fid = c.factId != null ? Number(c.factId) : null;
     if (fid == null) return null;
     const args: Record<string, unknown> = { p_fact_id: fid, p_vaerdi: c.vaerdi };
-    if (c.felt && DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    if (c.felt && DATE_FELT.has(c.felt) && c.vaerdi != null) Object.assign(args, datoArgs(c.felt, String(c.vaerdi)));
+    Object.assign(args, tekstDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     return { fn: 'red_tilfoej_oplysning', args };
   }
@@ -203,7 +246,8 @@ export function buildRpcCall(c: Change): RpcCall | null {
       p_subjekt_type: c.subjektType, p_subjekt_id: sid,
       p_faktatype: FELT_FAKTATYPE[c.felt], p_vaerdi: c.vaerdi,
     };
-    if (DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    if (DATE_FELT.has(c.felt) && c.vaerdi != null) Object.assign(args, datoArgs(c.felt, String(c.vaerdi)));
+    Object.assign(args, tekstDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     return { fn: 'red_opret_fakta', args };
   }
@@ -215,7 +259,8 @@ export function buildRpcCall(c: Change): RpcCall | null {
       p_subjekt_type: c.subjektType, p_subjekt_id: sid,
       p_faktatype: FELT_FAKTATYPE[c.felt], p_vaerdi: c.vaerdi,
     };
-    if (DATE_FELT.has(c.felt)) args.p_date_raw = c.vaerdi;
+    if (DATE_FELT.has(c.felt) && c.vaerdi != null) Object.assign(args, datoArgs(c.felt, String(c.vaerdi)));
+    Object.assign(args, tekstDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     return { fn: 'red_upsert_fakta', args };
   }
@@ -252,10 +297,26 @@ export function buildRpcCall(c: Change): RpcCall | null {
   }
   if (c.art === 'relation' || c.art === 'gods' || c.art === 'hverv') {
     const p = c.payload || {};
+    // #749: et gods får kun ejere via red_tilfoej_ejerforhold (kilde + citat).
+    if (p.objektType === 'estate') return null;
     return { fn: 'red_relation', args: {
       p_subjekt_type: c.subjektType, p_subjekt_id: sid,
       p_objekt_type: p.objektType, p_objekt_id: p.objektId,
       p_rolle: p.rolle, p_periode_raw: p.periodeRaw ?? null } };
+  }
+  if (c.art === 'tilfoejEjerforhold') {
+    // Person → gods med rolle, periode, kilde og bogens ord (red_tilfoej_ejerforhold). subjektId = godset.
+    const p = c.payload || {};
+    const person = parsePostgresBigintId(p.personId);
+    const gods = parsePostgresBigintId(c.subjektId);
+    const kilde = parsePostgresBigintId(p.sourceId);
+    const rolle = typeof p.rolle === 'string' ? p.rolle.trim() : '';
+    const citat = typeof p.citat === 'string' ? p.citat.trim() : '';
+    if (person == null || gods == null || kilde == null || !rolle || !citat) return null;
+    const periode = typeof p.periodeRaw === 'string' ? p.periodeRaw.trim() : '';
+    const side = typeof p.sideTrykt === 'string' ? p.sideTrykt.trim() : '';
+    return { fn: 'red_tilfoej_ejerforhold', args: { p_person_id: person, p_estate_id: gods, p_rolle: rolle,
+      p_periode_raw: periode || null, p_source_id: kilde, p_side_trykt: side || null, p_citat: citat } };
   }
   if (c.art === 'sletRelation') {
     const rid = parsePostgresBigintId(c.relationId);
@@ -264,6 +325,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
   }
   if (c.art === 'tilfoejRelation') {
     const p = c.payload || {};
+    if (p.objektType === 'estate') return null; // #749: kun via tilfoejEjerforhold
     return { fn: 'red_tilfoej_relation', args: {
       p_subjekt_id: sid, p_objekt_type: p.objektType, p_objekt_id: Number(p.objektId),
       p_rolle: p.rolle, p_periode_raw: p.periodeRaw ?? null } };
@@ -335,8 +397,8 @@ export function buildRpcCall(c: Change): RpcCall | null {
     const args: Record<string, unknown> = { p_navn: p.navn };
     if (p.koen != null) args.p_koen = p.koen;
     if (p.levende != null) args.p_levende = p.levende;
-    if (p.foedtRaw) args.p_foedt_raw = p.foedtRaw;
-    if (p.doedRaw) args.p_doed_raw = p.doedRaw;
+    if (p.foedtRaw) opretPersonDatoArgs(args, 'foedt', String(p.foedtRaw));
+    if (p.doedRaw) opretPersonDatoArgs(args, 'doed', String(p.doedRaw));
     if (p.titelRaw) args.p_titel_raw = p.titelRaw;
     return { fn: 'red_opret_person', args };
   }
@@ -569,6 +631,9 @@ export function oversaetFejl(message: string): string {
   if (message.includes('AFBILDET_RETNING_UGYLDIG')) return 'Et billede kan kun afbilde en person, et gods, et våben, en linje, en familie eller et sted.';
   // Billedtypen er en kontrolleret ordliste (vocab 'media_slags', spec 2026-11-25-media-slags-ordliste).
   if (message.includes('MEDIA_SLAGS_UKENDT')) return 'Ukendt billedtype — vælg portræt, våben, segl, medalje, gods eller dokument.';
+  // #749: gods-/ejerforholdsfejl (delt med web via @daa/core).
+  const godsTekst = godsFejlTekst(message);
+  if (godsTekst) return godsTekst;
   if (/kun redaktion/i.test(message)) return 'Kræver redaktør-rettigheder.';
   if (/medie med samme indhold findes allerede/i.test(message)) return "Billedet findes allerede i biblioteket — brug 'Tilknyt eksisterende' i stedet.";
   if (/allerede tilknyttet dette subjekt/i.test(message)) return 'Mediet er allerede tilknyttet dette subjekt.';

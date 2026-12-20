@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn, grupperKunI, udgaveNoteTekst, visningForFoedtISlaegten } from '../faktaVisning';
+import { bogensNavnTekst, faktaLinjeVaerdi, faktaTypeNavn, grupperKunI, udgaveNoteTekst, vaerdierMedSted, visningForFoedtISlaegten } from '../faktaVisning';
 import type { UdgaveFaktaLinje } from '../editionFacts';
 
 const U20 = { sourceId: '20', label: 'DAA 2018-20', aar: 2018 };
@@ -94,5 +94,31 @@ describe('faktaVisning (flyttet fra web PersonFakta, batch 7)', () => {
       { udgave: U20, faktatype: 'død', vaerdier: ['c'] },
     ]);
     expect(g.map((x) => [x.udgave.sourceId, x.raekker.map((r) => r.faktatype)])).toEqual([['20', ['dåb', 'død']], ['10', ['titel']]]);
+  });
+  // #731: stednoter og »V · X« (ordlyden er bindende)
+  it('notetekst for stednote: med og uden samme dato, og flere steder', () => {
+    expect(udgaveNoteTekst({ art: 'sted', udgave: U10, steder: ['Testrup'], sammeDato: true }))
+      .toBe('DAA 1939 har samme dato, men angiver stedet: Testrup');
+    expect(udgaveNoteTekst({ art: 'sted', udgave: U10, steder: ['Testrup'], sammeDato: false }))
+      .toBe('DAA 1939 angiver stedet: Testrup');
+    expect(udgaveNoteTekst({ art: 'sted', udgave: U10, steder: ['A', 'B'], sammeDato: true }))
+      .toBe('DAA 1939 har samme dato, men angiver stedet: A; B');
+  });
+  it('»skriver« med steder: »V · X«, værdier uden sted står uændret', () => {
+    expect(udgaveNoteTekst({ art: 'skriver', udgave: U10, vaerdier: ['1700', '1701'], steder: ['Prøveholm', null] }))
+      .toBe('DAA 1939 skriver: 1700 · Prøveholm; 1701');
+    expect(udgaveNoteTekst({ art: 'skriver', udgave: U10, vaerdier: ['1701', 'ca. 1700'] })).toBe('DAA 1939 skriver: 1701; ca. 1700');
+  });
+  it('»(uden fødenavn)« er uændret, og stedet limes på efter det', () => {
+    const delt = { faktatype: 'navn', fornavne: 'Anna' };
+    expect(udgaveNoteTekst({ art: 'skriver', udgave: U10, vaerdier: ['anna', 'Anna Sophie'] }, delt))
+      .toBe('DAA 1939 skriver: anna (uden fødenavn); Anna Sophie');
+    expect(udgaveNoteTekst({ art: 'skriver', udgave: U10, vaerdier: ['anna'], steder: ['Testrup'] }, delt))
+      .toBe('DAA 1939 skriver: anna (uden fødenavn) · Testrup');
+  });
+  it('vaerdierMedSted', () => {
+    expect(vaerdierMedSted(['1700', '1701'], ['X', null])).toEqual(['1700 · X', '1701']);
+    expect(vaerdierMedSted(['1700', '1701'])).toEqual(['1700', '1701']);
+    expect(vaerdierMedSted(['1700'], [null])).toEqual(['1700']);
   });
 });

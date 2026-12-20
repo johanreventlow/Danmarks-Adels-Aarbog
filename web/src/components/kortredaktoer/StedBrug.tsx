@@ -51,13 +51,13 @@ function Faktum({ f, ord, markeret, valgt, onValg, travl }: {
         {f.subjekt_type === 'person'
           ? <PersonLink id={f.subjekt_id} navn={f.navn} />
           : f.partnere && f.partnere.length > 0
-            ? <span>{f.partnere.map((p, i) => <span key={p.person_id}>{i > 0 ? ' og ' : ''}<PersonLink id={p.person_id} navn={p.navn} /></span>)}</span>
+            ? <span>{f.partnere.map((p, i) => <span key={p.person_id}>{i > 0 ? ' og ' : ''}<PersonLink id={p.person_id} navn={p.navn} /></span>)}{' '}</span>
             : <span style={{ fontWeight: 600 }}>{f.subjekt_type === 'family' ? `Familie ${f.subjekt_id}` : `${f.subjekt_type} ${f.subjekt_id}`}</span>}
         {f.levende ? <span title="Levende person" style={{ fontSize: 11, fontWeight: 600, color: T.bordeaux, border: `1px solid ${T.bordeaux}`, borderRadius: 8, padding: '0 6px' }}>levende</span> : null}
         {f.konklusion_status === 'tilbagetrukket' ? <span title="Faktummet er trukket tilbage og vises ikke for læsere" style={{ fontSize: 11, fontWeight: 600, color: T.inkMuted, border: `1px solid ${T.lineStrong}`, borderRadius: 8, padding: '0 6px' }}>tilbagetrukket</span> : null}
-        <span style={{ color: T.inkMuted }}>{f.faktatype}</span>
+        <span style={{ color: T.inkMuted }}>{f.faktatype}{' '}</span>
         {markeret ? <mark>Låst af import</mark> : null}
-        {aar ? <span style={{ color: T.inkMuted }}>{aar}</span> : null}
+        {aar ? <span style={{ color: T.inkMuted }}>{aar}{' '}</span> : null}
         {kilde ? <span style={{ color: T.inkMuted }}>· {kilde}</span> : null}
         {harTekst(f) ? (
           <button type="button" aria-expanded={aaben} onClick={() => setAaben((v) => !v)}

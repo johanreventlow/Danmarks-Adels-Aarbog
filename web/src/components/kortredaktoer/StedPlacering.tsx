@@ -246,11 +246,11 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
     if (!valgtRaekke) return;
     void kor(valgtRaekke.kind === 'gods'
       ? { art: 'placerGods', subjektType: 'estate', subjektId: valgtRaekke.id, estateId: valgtRaekke.id, lat: input.lat, lon: input.lon, sikkerhed: input.sikkerhed }
-      : { art: 'placerSted', subjektType: 'place', subjektId: valgtRaekke.id, placeId: valgtRaekke.id, lat: input.lat, lon: input.lon, sikkerhed: input.sikkerhed, fjernQid: input.fjernQid });
+      : { art: 'placerSted', subjektType: 'place', subjektId: valgtRaekke.id, placeId: valgtRaekke.id, lat: input.lat, lon: input.lon, sikkerhed: input.sikkerhed });
   };
-  const fjern = (fjernQid: boolean) => {
+  const fjern = () => {
     if (!valgtRaekke || valgtRaekke.kind !== 'sted') return;
-    void kor({ art: 'placerSted', subjektType: 'place', subjektId: valgtRaekke.id, placeId: valgtRaekke.id, lat: null, lon: null, sikkerhed: null, fjernQid });
+    void kor({ art: 'placerSted', subjektType: 'place', subjektId: valgtRaekke.id, placeId: valgtRaekke.id, lat: null, lon: null, sikkerhed: null, fjernQid: false });
   };
 
   function fjernWikidataId() {

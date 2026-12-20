@@ -2,7 +2,8 @@
 const mockLoad = jest.fn();
 jest.mock('../../data/load', () => ({ loadFromSupabase: (...a: unknown[]) => mockLoad(...a) }));
 jest.mock('../../data/seed', () => ({ get SEED() { return mockSeed(); } }));
-jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
+jest.mock('../../data/lokalKopi/lager', () => ({ laesKopi: () => Promise.resolve(null) }));
+jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false, sessionsloesKlient: () => null }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { selectDitFokus, selectDitTilManglerOffline, useStore } from '../useStore';
@@ -15,7 +16,7 @@ const svar = (canon: Record<string, string> = {}) => ({
   aux: {}, rootId: '1', focusId: '4', relAId: '1', relBId: '1',
   canonicalIdById: canon, mergedFrom: {},
   geo: { points: [] }, loadGeo: async () => ({ points: [] }),
-  loadBios: () => Promise.resolve({ bioBy: {}, komplet: true }),
+  loadBios: () => Promise.resolve({ bioBy: {}, komplet: true, hentede: ['1', '2', '3', '4'] }),
   genCoordsByPerson: {}, parentsUnknownByPerson: {}, livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [],
 });
 const linjeLag = (headId: string) => ({ lineage: { byPerson: {}, navn: {}, list: [

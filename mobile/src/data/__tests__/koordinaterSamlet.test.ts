@@ -21,6 +21,7 @@ function mockKaede(rows: unknown[]) {
 
 jest.mock('../../lib/supabase', () => ({
   supabaseEnabled: true,
+  sessionsloesKlient: () => null,
   supabase: {
     from: (t: string) => mockKaede(mockTabeller[t] ?? []),
     rpc: (fn: string) => {

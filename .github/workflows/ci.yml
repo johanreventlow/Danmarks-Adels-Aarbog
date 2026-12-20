@@ -206,6 +206,8 @@ jobs:
           python-version: '3.11'
       - id: install
         run: python3 -m pip install --disable-pip-version-check -r .claude/skills/daa-extract/requirements-test.txt
+      - name: dataaudit · plantede fejl på syntetisk base
+        run: bash tests/sql/test-dataaudit.sh
       # Review 36, D3: hele mapperne, ikke en håndskrevet liste (den udelod 69 af 134 filer).
       # pytest kører også daa-haendelser's unittest-tests, så det tidligere unittest-trin og
       # det separate kontrakt-trin er foldet ind her. Udelukkelser står i `udeluk` med årsag;
@@ -824,6 +826,8 @@ jobs:
         # Personsletningens samtidighed med stedstrukturen dækkes af trinnet »Fuld personsletning · samtidighed« nedenfor.
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
+      # Upgrade-testene for steder-navneform-detalje og byejendom-ejerforhold er pensioneret (tests/ikke-i-ci.txt):
+      # deres blokke står ikke længere sidst. 7b L1b's rygrad-test nedenfor bygger på prods SQL efter §97.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -831,8 +835,8 @@ jobs:
         run: bash tests/sql/test-steder-struktur-samtidig.sh ci_steder_struktur
       - name: Opgradering fra prods skema (7b L1b · rygrad)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # a5deb404 = main med prods SQL efter 12/12 §95 (steder-navneform-detalje).
-        run: bash tests/sql/test-import-rygrad-upgrade.sh ci_rygrad_upgrade a5deb404bc59b3638d2a95357d6e2b09ad96cd82
+        # 65725957 = main efter PR #750 med prods SQL efter 20/12 §97 (byejendom-ejerforhold).
+        run: bash tests/sql/test-import-rygrad-upgrade.sh ci_rygrad_upgrade 65725957eb25298f3137b8af50da2771ca8e899b
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
@@ -1035,6 +1039,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-fase2.sql)
           grep -qx 'OK test-godser-fase2' <<<"$out"
+      - name: Byejendom og ejerforhold med kilde
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-byejendom-ejerforhold.sql)
+          grep -qx 'OK test-byejendom-ejerforhold' <<<"$out"
       - name: Datolæsning af 1939 (#409)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-dato-409.sql)

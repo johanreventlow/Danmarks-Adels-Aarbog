@@ -480,3 +480,28 @@ describe('collapseSameAs — levende', () => {
     expect(r2.db.persons.find((p) => p.id === 'K')!.levende).toBe(true);
   });
 });
+
+// #731: ældre udgavers vielser, der har en ren kanonisk familie for samme par, udelades på kortet.
+describe('aeldreFamilier (#731)', () => {
+  const U = (id: string, p1: string, p2: string | null) => ({ id, p1, p2, p2_name: null, year: null });
+  const kald = (unions: Db['unions'], edges = [{ alias: 'A', canonical: 'A18' }]) =>
+    collapseSameAs({ persons: [P('A'), P('A18'), P('B'), P('B18')], unions, parentChild: [] }, edges, new Map()).aeldreFamilier;
+
+  it('alias-familie med samme kanoniske par → kun den ældre families id', () => {
+    expect([...kald([U('f1', 'A', 'B'), U('f2', 'A18', 'B')])]).toEqual(['f1']);
+  });
+  it('også når p1/p2 er byttet om', () => {
+    expect([...kald([U('f1', 'B', 'A'), U('f2', 'A18', 'B')])]).toEqual(['f1']);
+  });
+  it('kun den ene part har et alias', () => {
+    const r = kald([U('f1', 'A', 'B18'), U('f2', 'A18', 'B18')], [{ alias: 'A', canonical: 'A18' }]);
+    expect([...r]).toEqual(['f1']);
+  });
+  it('p2 = null er aldrig et par', () => {
+    expect(kald([U('f1', 'A', null), U('f2', 'A18', null)]).size).toBe(0);
+  });
+  it('ingen ren kanonisk familie → tom mængde', () => {
+    const r = kald([U('f1', 'A18', 'B'), U('f2', 'A', 'B18')], [{ alias: 'A', canonical: 'A18' }, { alias: 'B', canonical: 'B18' }]);
+    expect(r.size).toBe(0);
+  });
+});

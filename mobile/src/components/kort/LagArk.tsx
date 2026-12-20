@@ -5,7 +5,7 @@ import { SvgXml } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Border, Colors, NavigationSize, Radius, Space } from '../../theme/tokens';
 import { Body, BtnLabel, Serif } from '../Typography';
-import { KORT_FORKLARING } from '../geoMapHtml';
+import { KORT_FORKLARING_SKYGGE } from '../geoMapHtml';
 
 // Som webbens LagVaelger.
 export const LAG_NAVN: Record<KortLag, string> = {
@@ -51,7 +51,7 @@ export function LagArk({ synlig, valgte, lagtal, onValgte, onLuk }: Props) {
             })}
             <View style={styles.forklaring}>
               <SvgXml xml={seglSvg('foedsel', 'hul')} width={SEGL_PX} height={SEGL_PX} />
-              <Body size={13} color={Colors.inkMuted}>{KORT_FORKLARING}</Body>
+              <Body size={13} color={Colors.inkMuted}>{KORT_FORKLARING_SKYGGE}</Body>
             </View>
           </ScrollView>
         </View>

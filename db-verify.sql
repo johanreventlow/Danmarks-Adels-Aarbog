@@ -3149,6 +3149,7 @@ DECLARE
     'public.red_marriage_ordinal_correction_input(bigint)'::regprocedure,
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
+    'public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)'::regprocedure,
     'public.red_nulstil_erhvervelsesmaade(bigint[])'::regprocedure,
     'public.red_marker_post(bigint,bigint,text,bigint,text)'::regprocedure,
     'public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)'::regprocedure,
@@ -13847,9 +13848,9 @@ DO $verify_godser_fase1$
 DECLARE v_fejl text; v_antal bigint; v_state text; v_msg text;
   f regprocedure := to_regprocedure('private.validate_estate_slags()');
 BEGIN
-  -- (1) Præcis de fem koder med deres labels.
+  -- (1) Præcis de seks koder med deres labels.
   WITH forventet(code, label) AS (VALUES
-    ('gård','Gård'), ('grevskab','Grevskab'), ('baroni','Baroni'), ('stamhus','Stamhus'),
+    ('gård','Gård'), ('byejendom','Byejendom'), ('grevskab','Grevskab'), ('baroni','Baroni'), ('stamhus','Stamhus'),
     ('ikke_gods','Ikke et gods')),
   faktisk AS (SELECT v.code, v.label FROM public.vocab v WHERE v.scheme = 'estate_slags')
   SELECT coalesce(string_agg(CASE WHEN f2.code IS NULL THEN ' mangler:'||e.code||'='||e.label
@@ -13898,7 +13899,7 @@ BEGIN
   RAISE EXCEPTION 'ROLLBACK_TEST_OK';
 EXCEPTION WHEN OTHERS THEN
   IF SQLERRM = 'ROLLBACK_TEST_OK' THEN
-    RAISE NOTICE 'OK: godser-fase1 — estate_slags er de fem koder; trg_estate_slags afviser alt andet end NULL og ordlisten';
+    RAISE NOTICE 'OK: godser-fase1 — estate_slags er de seks koder; trg_estate_slags afviser alt andet end NULL og ordlisten';
   ELSE RAISE; END IF;
 END $verify_godser_fase1$;
 
@@ -13949,8 +13950,8 @@ BEGIN
     JOIN public.estate s ON r.subjekt_type = 'estate' AND s.id = r.subjekt_id
     JOIN public.estate o ON r.objekt_type = 'estate' AND o.id = r.objekt_id
    WHERE r.rolle = 'hører_under'
-     AND (s.slags IS DISTINCT FROM 'gård' OR o.slags IS NULL OR o.slags NOT IN ('grevskab','baroni','stamhus'));
-  IF v_antal <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — % hører_under-relationer er ikke gård → grevskab/baroni/stamhus', v_antal; END IF;
+     AND (s.slags IS NULL OR s.slags NOT IN ('gård','byejendom') OR o.slags IS NULL OR o.slags NOT IN ('grevskab','baroni','stamhus'));
+  IF v_antal <> 0 THEN RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — % hører_under-relationer er ikke gård/byejendom → grevskab/baroni/stamhus', v_antal; END IF;
   SELECT count(*) INTO v_antal FROM (
     SELECT r.subjekt_id FROM public.relation r WHERE r.rolle = 'sammenlagt_i' AND r.subjekt_type = 'estate'
      GROUP BY r.subjekt_id HAVING count(*) > 1) x;
@@ -14002,7 +14003,7 @@ BEGIN
   RAISE EXCEPTION 'ROLLBACK_TEST_OK';
 EXCEPTION WHEN OTHERS THEN
   IF SQLERRM = 'ROLLBACK_TEST_OK' THEN
-    RAISE NOTICE 'OK: godser-fase1 — trg_estate_relation_vagt håndhæver hører_under (gård → majorat) og sammenlagt_i (ingen kæde, ingen kobling til en sammenlagt række); 0 relationer bryder reglerne';
+    RAISE NOTICE 'OK: godser-fase1 — trg_estate_relation_vagt håndhæver hører_under (gård eller byejendom → majorat) og sammenlagt_i (ingen kæde, ingen kobling til en sammenlagt række); 0 relationer bryder reglerne';
   ELSE RAISE; END IF;
 END $verify_godser_fase1_relation$;
 
@@ -15798,6 +15799,59 @@ BEGIN
   RAISE NOTICE 'OK: steder-navneform — navneformer og koblinger: nøgler, entydighedsindeks, kolonne-grants og læsepolitikker, view fact_steddetalje, red_sted_navneformer, regel og udskudt invariant, versionering, 7b-klasse og -fangst, private funktioner, strukturlåsen';
 END $verify_steder_navneform$;
 -- END-VERIFY steder-navneform
+
+-- BEGIN-VERIFY byejendom-ejerforhold
+-- ===== Byejendom og ejerforhold med kilde (spec 2026-12-20): arten byejendom og »hører under« =====
+-- Dækker hele prod-blokken byejendom-ejerforhold i db-migrations.sql. Skriver kun i en transaktion, der rulles tilbage.
+DO $verify_byejendom_ejerforhold$
+DECLARE v_label text; v_b bigint; v_m bigint; v_state text; v_msg text; v_f regprocedure; v_def text;
+BEGIN
+  SELECT v.label INTO v_label FROM public.vocab v WHERE v.scheme = 'estate_slags' AND v.code = 'byejendom';
+  IF v_label IS DISTINCT FROM 'Byejendom' THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: byejendom-ejerforhold — vocab estate_slags/byejendom mangler eller har en anden label (fik %)', coalesce(v_label,'ingen');
+  END IF;
+
+  INSERT INTO public.estate(navn, slags) VALUES ('__verify_byejendom_b__','byejendom') RETURNING id INTO v_b;
+  INSERT INTO public.estate(navn, slags) VALUES ('__verify_byejendom_m__','stamhus') RETURNING id INTO v_m;
+  BEGIN
+    INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('estate',v_b,'estate',v_m,'hører_under');
+  EXCEPTION WHEN check_violation THEN GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+    RAISE EXCEPTION 'VERIFY_FAILED: byejendom-ejerforhold — en byejendom kan ikke høre under et stamhus (%)', v_msg;
+  END;
+  BEGIN
+    UPDATE public.estate SET slags = NULL WHERE id = v_b;
+  EXCEPTION WHEN check_violation THEN GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+  END;
+  IF v_state IS NULL OR strpos(v_msg, 'ESTATE_HOERER_UNDER_ART') <> 1 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: byejendom-ejerforhold — en byejendom under et majorat kunne miste sin art (ESTATE_HOERER_UNDER_ART)';
+  END IF;
+
+  -- red_tilfoej_ejerforhold: signatur, DEFINER, search_path, grants og kombinationslåsen (delt med red_kopier_ejerforhold).
+  v_f := to_regprocedure('public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)');
+  IF v_f IS NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: byejendom-ejerforhold — red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text) mangler';
+  END IF;
+  IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = v_f)
+     OR NOT coalesce((SELECT 'search_path=public' = ANY (p.proconfig) FROM pg_proc p WHERE p.oid = v_f), false) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: byejendom-ejerforhold — red_tilfoej_ejerforhold er ikke SECURITY DEFINER med search_path=public';
+  END IF;
+  IF has_function_privilege('anon', v_f, 'EXECUTE') OR has_function_privilege('public', v_f, 'EXECUTE')
+     OR has_function_privilege('service_role', v_f, 'EXECUTE') OR NOT has_function_privilege('authenticated', v_f, 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: byejendom-ejerforhold — red_tilfoej_ejerforhold skal kun kunne kaldes af authenticated';
+  END IF;
+  v_def := (SELECT p.prosrc FROM pg_proc p WHERE p.oid = v_f);
+  IF strpos(v_def, 'pg_advisory_xact_lock(hashtextextended(format(''daa-gods-kopi:%s:%s''') = 0
+     OR strpos(v_def, 'e.id = p_estate_id FOR SHARE') = 0
+     OR strpos(v_def, 'private.red_kildecitation(') = 0 OR strpos(v_def, 'VALUES (''relation'', v_id, p_rolle, v_per, true)') = 0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: byejendom-ejerforhold — red_tilfoej_ejerforhold mangler kombinationslåsen, godslåsen, kildehjælperen eller de uforanderlige påstande';
+  END IF;
+  RAISE EXCEPTION 'ROLLBACK_TEST_OK';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM = 'ROLLBACK_TEST_OK' THEN
+    RAISE NOTICE 'OK: byejendom-ejerforhold — arten byejendom i vocab; byejendom → stamhus via hører_under accepteres og bevares; red_tilfoej_ejerforhold har signatur, DEFINER/search_path, grants (kun authenticated) og kombinationslåsen';
+  ELSE RAISE; END IF;
+END $verify_byejendom_ejerforhold$;
+-- END-VERIFY byejendom-ejerforhold
 
 -- BEGIN-VERIFY import-rygrad-l1b
 DO $verify_import_rygrad_l1b$

@@ -10,7 +10,7 @@ import type { Model } from '../data/types';
 import { erTekniskLinje } from '../data/lineage';
 import {
   byggUdgaveFakta, byggUdgaveVaelger, foedtISlaegten, godserTilVisning,
-  udgaverMedFakta, type BioSourceVersionV2, type UdgaveChip,
+  udgaverKunMedStedfakta, udgaverMedFakta, type BioSourceVersionV2, type UdgaveChip,
   sorterKilder, unikkeKildelinjer, linjerForUdgave, b6Noter,
 } from '@daa/core';
 
@@ -28,7 +28,7 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
   }
   const faktaInput = detail?.faktaInput ?? null;
   const udgaver = model.udgaver ?? [];
-  const vaelger = byggUdgaveVaelger(detail?.bioVersions ?? [], udgaver, faktaInput ? udgaverMedFakta(faktaInput) : []);
+  const vaelger = byggUdgaveVaelger(detail?.bioVersions ?? [], udgaver, faktaInput ? udgaverMedFakta(faktaInput) : [], faktaInput ? udgaverKunMedStedfakta(faktaInput) : []);
   const valgtFundet = valg && valg.focusId === focusId ? vaelger.chips.findIndex((c) => chipNoegle(c) === valg.noegle) : -1;
   const valgtIdx = valgtFundet >= 0 ? valgtFundet : vaelger.standard;
   const vaelgChip = (idx: number) => {

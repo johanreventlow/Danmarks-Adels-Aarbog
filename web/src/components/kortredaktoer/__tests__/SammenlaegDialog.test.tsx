@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
-import { hentKortredaktoerListe, hentNavneformer, hentStedRegister, type KortSted, type Navneform } from '../../../data/kortredaktoer';
+import { hentKortredaktoerListe, hentNavneformer, hentStedBrug, hentStedRegister, type KortSted, type Navneform } from '../../../data/kortredaktoer';
 import { mapHistRow } from '../../../data/historik';
 import { strukturFejl, submitChange } from '../../../data/redaktionWrite';
 import type { FortrydUdfald } from '../../HistorikPanel';
@@ -82,7 +82,7 @@ function monterSide() {
 
 async function vaelgMaal(navn = 'Testrup Kirke', id = '4') {
   await userEvent.type(dialog().getByLabelText('Mål'), navn);
-  await userEvent.click(dialog().getByRole('button', {
+  await userEvent.click(dialog().getByRole('option', {
     name: (etiket) => etiket.startsWith(`${navn} · `) && etiket.endsWith(`#${id}`),
   }));
 }
@@ -93,7 +93,10 @@ async function aabnFraListe() {
   await vaelgMaal();
 }
 
+const standardBrug = vi.mocked(hentStedBrug).getMockImplementation()!;
+
 beforeEach(() => {
+  vi.mocked(hentStedBrug).mockReset().mockImplementation(standardBrug);
   vi.mocked(hentNavneformer).mockReset().mockResolvedValue([]);
   vi.mocked(hentKortredaktoerListe).mockReset().mockResolvedValue({ steder: STEDER, godser: [] });
   vi.mocked(hentStedRegister).mockReset().mockResolvedValue(STEDER);
@@ -167,12 +170,14 @@ describe('Læg sammen-dialogen', () => {
     expect(sammenlaeg().disabled).toBe(false);
   });
 
-  it('genberegner et tomt forslag til Kapellet efter Byt om', async () => {
+  it('genberegner forslaget til Kapellet efter Byt om', async () => {
     monterDialog({ fraId: '4', startMaalId: '5' });
-    expect(detaljeFelt().value).toBe('');
-    await userEvent.click(dialog().getByRole('button', { name: 'Byt om' }));
+    // #4 har en forælder og #5 har ingen: dialogen vender selv, så #4 bliver mål.
     expect(dialog().getByText(/›Kapellet ved Testrup Kirke‹ \(#5\) forsvinder/)).toBeTruthy();
     expect(detaljeFelt().value).toBe('Kapellet');
+    await userEvent.click(dialog().getByRole('button', { name: 'Byt om' }));
+    expect(dialog().getByText(/›Testrup Kirke‹ \(#4\) forsvinder/)).toBeTruthy();
+    expect(detaljeFelt().value).toBe('');
   });
 
   it.each([
@@ -181,6 +186,8 @@ describe('Læg sammen-dialogen', () => {
     [{ wikidata_qid: 'Q123' }, { wikidata_qid: 'Q456' }, "De to steder har forskellige Wikidata-ID'er. Afklar, hvilket der er rigtigt."],
   ] satisfies [Partial<KortSted>, Partial<KortSted>, string][])('spærrer ved beskyttet punkt eller Wikidata-ID (%#)', async (fra, til, tekst) => {
     const { korMedKvittering } = monterDialog({ register: register({ ...STEDER[1], ...fra }, { ...STEDER[2], ...til }) });
+    // Dialogen vender selv det bedst udfyldte sted til mål; Byt om giver den afviste retning tilbage.
+    await userEvent.click(dialog().getByRole('button', { name: 'Byt om' }));
     expect(dialog().getByText(tekst)).toBeTruthy();
     expect(sammenlaeg().disabled).toBe(true);
     await userEvent.click(sammenlaeg());
@@ -209,7 +216,8 @@ describe('Læg sammen-dialogen', () => {
   });
 
   it.each([
-    ['fact {"id": 11}', true], ['fact_stedform 11', true], ['place {"id": 11}', false],
+    ['fact {"id": 11}', true], ['fact_stedform 11', true], ['fact_stedform {"fact_id": 11}', true],
+    ['place {"id": 11}', false],
   ] as const)('markerer kun kildens låste faktum ved %s', async (noegle, markeret) => {
     monterDialog({
       korMedKvittering: vi.fn().mockResolvedValue({
@@ -222,11 +230,152 @@ describe('Læg sammen-dialogen', () => {
     expect(dialog().getByText('Testvielse').closest('li')?.querySelector('mark')).toBeNull();
   });
 
+  it('bevarer markeringen af det låste faktum, når detaljefeltet ændres', async () => {
+    monterDialog({
+      korMedKvittering: vi.fn().mockResolvedValue({
+        ok: false, fejl: strukturFejl({ message: 'PLACE_7B_LAAST: fact {"id": 11} er skrevet af en import' }),
+      }),
+    });
+    await userEvent.click(sammenlaeg());
+    await dialog().findByRole('alert');
+    await userEvent.type(detaljeFelt(), 'x');
+    expect(dialog().queryByRole('alert')).toBeNull();
+    expect(dialog().getByText('Testdåb').closest('li')?.querySelector('mark')).not.toBeNull();
+  });
+
+  it('viser en neutral titel i stedet for »Uden navn«, når registret mangler', () => {
+    monterDialog({ register: new Map() });
+    expect(screen.getByRole('dialog', { name: 'Læg sammen' })).toBeTruthy();
+  });
+
+  describe('foreslået retning', () => {
+    it('vender selv parret, så stedet med punkt bliver mål, og forklarer det med én linje', async () => {
+      const { korMedKvittering } = monterDialog({
+        register: register({ ...STEDER[1], lat: 55, lon: 10 }), // #3 har punkt, #4 har ikke
+      });
+      expect(dialog().getByText('#3 er valgt som mål: har punkt')).toBeTruthy();
+      expect(dialog().getByText(/›Testrup Kirke‹ \(#4\) forsvinder.*›koret i Testrup Kirke‹ \(#3\)/)).toBeTruthy();
+      await dialog().findByText(/Detalje efter sammenlægning/);
+      await userEvent.click(sammenlaeg());
+      expect(korMedKvittering.mock.lastCall?.[0]).toMatchObject({ subjektId: '4', payload: { fraId: '4', tilId: '3' } });
+    });
+
+    it('lader Byt om vende tilbage uden at foreslå igen', async () => {
+      monterDialog({ register: register({ ...STEDER[1], lat: 55, lon: 10 }) });
+      await userEvent.click(dialog().getByRole('button', { name: 'Byt om' }));
+      expect(dialog().queryByText(/er valgt som mål/)).toBeNull();
+      expect(dialog().getByText(/›koret i Testrup Kirke‹ \(#3\) forsvinder/)).toBeTruthy();
+    });
+
+    it('vender efter forælder, når punkt og Wikidata-ID ikke adskiller, og navnet afgør aldrig', async () => {
+      monterDialog({
+        register: register({ ...STEDER[2], parent_id: null }), // #4 har ingen forælder, #3 har
+      });
+      expect(dialog().getByText('#3 er valgt som mål: har forælder')).toBeTruthy();
+      expect(dialog().getByText(/›Testrup Kirke‹ \(#4\) forsvinder/)).toBeTruthy();
+    });
+
+    it('beholder redaktørens valg ved uafgjort, også når antallene er ens', async () => {
+      monterDialog();
+      await dialog().findByText(/Detalje efter sammenlægning/);
+      expect(dialog().queryByText(/er valgt som mål/)).toBeNull();
+      expect(dialog().getByText(/›koret i Testrup Kirke‹ \(#3\) forsvinder/)).toBeTruthy();
+    });
+
+    it('vender efter flest henvisninger i »Brugt af«, når resten er uafgjort', async () => {
+      vi.mocked(hentStedBrug).mockImplementation(async (id: string) => ({
+        sted: { id, navn: null, type: null, parent_id: null, parent_navn: null },
+        fakta: [], godser: [], boern: [],
+        antal: { fakta: id === '3' ? 5 : 1, godser: 0, boern: 0 }, afkortet: false,
+      }));
+      monterDialog();
+      expect(await dialog().findByText('#3 er valgt som mål: har flest henvisninger i ›Brugt af‹')).toBeTruthy();
+      expect(dialog().getByText(/›Testrup Kirke‹ \(#4\) forsvinder/)).toBeTruthy();
+    });
+
+    it('vender ikke efter henvisninger, når redaktøren er begyndt at skrive i detaljefeltet', async () => {
+      let frigiv!: () => void;
+      const port = new Promise<void>((resolve) => { frigiv = resolve; });
+      vi.mocked(hentStedBrug).mockImplementation(async (id: string) => {
+        await port;
+        return {
+          sted: { id, navn: null, type: null, parent_id: null, parent_navn: null },
+          fakta: [], godser: [], boern: [],
+          antal: { fakta: id === '3' ? 9 : 1, godser: 0, boern: 0 }, afkortet: false,
+        };
+      });
+      monterDialog();
+      await userEvent.type(detaljeFelt(), 'x');
+      await act(async () => { frigiv(); });
+      expect(dialog().queryByText(/er valgt som mål/)).toBeNull();
+      expect(detaljeFelt().value).toBe('koretx');
+      expect(dialog().getByText(/›koret i Testrup Kirke‹ \(#3\) forsvinder/)).toBeTruthy();
+    });
+
+    function gaatAntal() {
+      let frigiv!: () => void;
+      const port = new Promise<void>((resolve) => { frigiv = resolve; });
+      vi.mocked(hentStedBrug).mockImplementation(async (id: string) => {
+        await port;
+        return {
+          sted: { id, navn: null, type: null, parent_id: null, parent_navn: null },
+          fakta: [], godser: [], boern: [],
+          antal: { fakta: id === '3' ? 9 : 1, godser: 0, boern: 0 }, afkortet: false,
+        };
+      });
+      return frigiv;
+    }
+
+    it('spærrer Læg sammen, mens antallene til retningsforslaget læses, og vender bagefter', async () => {
+      const frigiv = gaatAntal();
+      const { korMedKvittering } = monterDialog();
+      expect(sammenlaeg().disabled).toBe(true);
+      await userEvent.click(sammenlaeg());
+      expect(korMedKvittering).not.toHaveBeenCalled();
+      await act(async () => { frigiv(); });
+      expect(await dialog().findByText('#3 er valgt som mål: har flest henvisninger i ›Brugt af‹')).toBeTruthy();
+      await waitFor(() => expect(sammenlaeg().disabled).toBe(false));
+    });
+
+    it('vender ikke efter henvisninger, når redaktøren har rørt importgenkendelsen', async () => {
+      const frigiv = gaatAntal();
+      monterDialog();
+      await userEvent.click(dialog().getByRole('checkbox', { name: /Importen må genkende/ }));
+      await act(async () => { frigiv(); });
+      expect(dialog().queryByText(/er valgt som mål/)).toBeNull();
+      expect(dialog().getByText(/›koret i Testrup Kirke‹ \(#3\) forsvinder/)).toBeTruthy();
+      await waitFor(() => expect(sammenlaeg().disabled).toBe(false));
+    });
+
+    it('ignorerer et sent antal, når målet er ryddet i mellemtiden', async () => {
+      const frigiv = gaatAntal();
+      monterDialog();
+      await userEvent.click(dialog().getByRole('button', { name: 'Ryd valg' }));
+      await act(async () => { frigiv(); });
+      expect(dialog().queryByText(/forsvinder/)).toBeNull();
+      expect(dialog().queryByText(/er valgt som mål/)).toBeNull();
+    });
+
+    it('foreslår også ved valg af mål i dialogen, og kilden bliver det åbnede sted ved nyt valg', async () => {
+      monterDialog({
+        startMaalId: null, register: register({ ...STEDER[1], lat: 55, lon: 10 }),
+      });
+      await vaelgMaal('Testrup Kirke', '4');
+      expect(dialog().getByText('#3 er valgt som mål: har punkt')).toBeTruthy();
+      // Kilden er stadig det sted, dialogen blev åbnet fra (#3), også efter den automatiske vending.
+      await vaelgMaal('Kapellet ved Testrup Kirke', '5');
+      expect(dialog().getByText(/›Kapellet ved Testrup Kirke‹ \(#5\) forsvinder.*›koret i Testrup Kirke‹ \(#3\)/)).toBeTruthy();
+      expect(dialog().queryByText(/#4/)).toBeNull();
+      await userEvent.click(dialog().getByRole('button', { name: 'Ryd valg' }));
+      expect(dialog().queryByText(/er valgt som mål/)).toBeNull();
+    });
+  });
+
   it('udelukker kilden, land, region og relative typer fra målvalg', async () => {
     monterDialog({ startMaalId: null });
     await userEvent.type(dialog().getByLabelText('Mål'), 'Test');
-    expect(dialog().getByRole('button', { name: /Testrup Kirke · kirke · Testby · #4/ })).toBeTruthy();
-    expect(dialog().queryByRole('button', { name: /#(3|6|7|8)$/ })).toBeNull();
+    expect(dialog().getByRole('option', { name: /Testrup Kirke · kirke · Testby · #4/ })).toBeTruthy();
+    expect(dialog().queryByRole('option', { name: /#(3|6|7|8)$/ })).toBeNull();
   });
 
   it.each(['6', '7', '8', '3'])('afviser det udelukkede forvalgte mål #%s', async (startMaalId) => {

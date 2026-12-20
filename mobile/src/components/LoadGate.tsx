@@ -1,6 +1,6 @@
-// Indlæsnings-gate: viser spinner mens data hentes, og en diskret banner hvis appen kører
-// på offline-seed (live-hentning fejlede). Wrapper skærm-indhold.
+// Indlæsnings-gate med spinner og banner, når appen viser eksempeldata eller en lokal kopi efter fejl.
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { formaterKopiDato } from '../lib/kopiDato';
 import { useStore } from '../store/useStore';
 import { Colors } from '../theme/tokens';
 import { Kicker } from './Typography';
@@ -10,6 +10,10 @@ export function LoadGate({ children, header }: { children: React.ReactNode; head
   const source = useStore((s) => s.source);
   const error = useStore((s) => s.error);
   const load = useStore((s) => s.load);
+  const friskFejl = useStore((s) => s.friskFejl);
+  const kopiSkrevet = useStore((s) => s.kopiSkrevet);
+  const genhentFrisk = useStore((s) => s.genhentFrisk);
+  const kopiDato = formaterKopiDato(kopiSkrevet);
 
   return (
     <>
@@ -33,6 +37,15 @@ export function LoadGate({ children, header }: { children: React.ReactNode; head
                 </Kicker>
               ) : null}
               <Pressable onPress={() => { void load(); }} accessibilityRole="button" hitSlop={8} style={{ marginTop: 4 }}>
+                <Kicker color={Colors.bordeaux} size={9} style={{ textDecorationLine: 'underline' }}>Prøv igen</Kicker>
+              </Pressable>
+            </View>
+          ) : source === 'cache' && friskFejl ? (
+            <View style={styles.banner}>
+              <Kicker color={Colors.bordeaux} size={9} style={{ textTransform: 'none' }}>
+                {kopiDato ? `Viser data fra ${kopiDato}` : 'Viser gemte data'} · kunne ikke hente nyt
+              </Kicker>
+              <Pressable onPress={() => { void genhentFrisk(); }} accessibilityRole="button" hitSlop={8} style={{ marginTop: 4 }}>
                 <Kicker color={Colors.bordeaux} size={9} style={{ textDecorationLine: 'underline' }}>Prøv igen</Kicker>
               </Pressable>
             </View>

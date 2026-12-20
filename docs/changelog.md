@@ -1,5 +1,109 @@
 # Changelog
 
+## 2026-12-20 — Byejendom og ejerforhold med kilde (PR #750)
+
+Palæer og byhuse får deres egen art, »Byejendom«, i stedet for at blive skjult som »Ikke et gods«, og redaktionen kan
+tilføje en ejer med kilde og bogens ord. Databasedelen kom i prod før merge (`docs/database-current-state.md` §97);
+beslutning: `docs/decisions.md` 2026-12-20.
+
+- **Byejendom** er synlig for læserne som en gård og kan høre under et grevskab, baroni eller stamhus.
+- **»Tilføj ejer«** på godsets side i web-redaktionen: person (med #id og markering af nulevende/private), rolle,
+  periode, kilde, trykt side og bogens ordlyd. Ét ændringssæt pr. ejer, som kan fortrydes. Mobilen følger i #749.
+- **Data i prod (20/12):** huset i Amaliegade, Det Reventlowske Palæ og det Blomeske Frihus er byejendomme; palæet
+  hører under Grevskabet Reventlow 1685–1776; palæet har fået fire ejere efter 2018-20-udgaven (1708, 1738, 1759 og
+  1775–1776). Samme dag blev »Grevskabet Sandberg« lagt sammen med Grevskabet Reventlow, og grevskabets kortnål står
+  nu på Sandbjerg.
+
+## 2026-12-20 — Uenige vielses- og skilsmissedatoer får en note
+
+Er de to udgaver uenige om, hvornår et par blev gift eller skilt, står den anden udgaves dato nu under ægteskabet:
+»DAA 1939 skriver: ⚭ 24. okt. 1708«. Før vandt én dato uden besked. Web og mobil; ingen databaseændring. Fundet af
+dataauditten (seks par: 237, 282, 294, 306, 407 og 526).
+
+- Den mest præcise dato vises stadig; er to lige præcise, vinder nyeste udgave.
+- Et år og en dag i samme år er ikke uenige, og »ca.« tillader to års afstand.
+- Kan datoens udgave ikke afgøres, skrives ingen note. Er stedet også uenigt, står begge dele i samme note.
+
+## 2026-12-20 — Vielsessted på personsiden, flere oplysninger i mobilredaktionen og »Ret læsefejl«
+
+Tre mindre opgaver og et værktøj. Ingen databaseændring.
+
+- **Vielsessted (#737, PR #745), web og mobil:** under »Gift med« står stedet ved vielsens dato. Er to udgaver uenige,
+  vises den nyestes sted og en note om den andens. Beslutning: `docs/decisions.md` 2026-12-20.
+- **Mobilredaktionen (#558, PR #743)** viser, tilføjer og retter nu ordener, dødsårsag, klosterindgang, tilnavn og
+  adling, som web har gjort siden #565. En ny orden lægges ved siden af de andre. Et tømt datofelt beholder den gamle
+  dato, og det står under feltet.
+- **»Ret læsefejl« (#397, PR #744), kun web:** formularen lukker først, når rettelsen er gemt, så teksten ikke går tabt
+  ved en afvisning. Den lukker ved personskift, og en ændret tekst kræver en ny bekræftelse af en ulæselig dato.
+- **`tools/worktree/` (PR #742):** `worktree-up` opretter en arbejdsmappe fra `origin/main` og melder manglende
+  env-filer. `worktree-down` viser, hvad der slettes, og sletter kun, når grenens navn tastes i en terminal.
+- **Kendte rester:** mobildelene er ikke meldt afprøvet på telefon. En dato på en oplysning kan rettes, men ikke fjernes, hverken på web
+  eller mobil.
+
+## 2026-12-20 — Dataaudit og ti rettelser
+
+Ny skrivebeskyttet kvalitetskontrol af hele basen, som køres efter hver import (`tools/dataaudit/README.md`): 59
+kontroller, heraf 24 pålidelige med en plantet fejl i testen. Første kørsel gav 82 fund. Ti klare fejl er rettet i prod
+(`docs/database-current-state.md` §96), bl.a. et barn i forkert ægteskab, en person, der stod to gange, og fire
+oplysninger, som tilhørte ægtefællen. Rapport: `docs/reviews/2026-12-20-dataaudit.md`.
+
+## 2026-12-19 — Slægtens kort: filtrene på kortet og fuld skærm (#652, PR #728)
+
+Vælgerne over slægtens kort (linje, periode, lag) ligger nu inde på kortet som tre knapper, der folder ud og lukker
+igen, og kortet kan vises i fuld skærm. Kun web; ingen databaseændring. Mobilen havde allerede filtrene som knapper.
+
+- **Knapperne** viser det valgte: »Hele slægten«/linjenavn, »Periode«/»1700–1750«, »Lag«/»Lag · 4 af 5«; ✕ fjerner
+  linje- eller periodefilter (periode-✕ slår også »uden årstal« til igen). Én vælger åben ad gangen; Escape eller et
+  tryk udenfor lukker, og fokus vender tilbage til knappen. Et tryk på kortet med åben vælger lukker kun vælgeren.
+- **Tomt filterresultat** beholder kortet og knapperne; teksten står inde på kortet.
+- **Fuld skærm** på slægtens kort og i kortets lysboks; filtre, stedboks og forklaring følger med. iPhone bruger
+  kortbibliotekets CSS-fuldskærm.
+- **Titelskiltet** står nederst til venstre, og kompasset under zoomknapperne, når kortet har filtre. Filtrene nulstilles
+  ved skift af slægt.
+- **Kendte rester:** skærmlæser-mønster på udfoldningerne; stedboksen lukker ved iPad-rotation; kortindstillinger: #733.
+
+## 2026-12-19 — Mobilappen starter fra en lokal kopi af gæstedata
+
+Mobilappen gemmer nu en kopi af det, en gæst kan se (kun afdøde), og viser den straks ved næste start. Friske data
+hentes i baggrunden og lægges stille ind; levende personer kommer, når hentningen er færdig. Kun mobil; ingen
+databaseændring, intet nyt i web. Beslutning: `docs/decisions.md` 2026-12-19.
+
+- **Forsiden** blandes på ny fra kopien og beholder de kort, læseren ser, når de friske data kommer, så længe de
+  stadig gælder.
+- **Banner** »Viser data fra 3. marts · kunne ikke hente nyt« med »Prøv igen«, når nettet svigter.
+- **Dit stamtræ** viser »Henter dit træ …«, når »Dig« er en levende person, der ikke står i kopien.
+- **Oprydning:** kopien slettes, så snart noget i den ikke længere er offentligt, og udløber efter 30 dage.
+
+## 2026-12-19 — Uenighed om sted mellem udgaver (#731)
+
+Skrev to udgaver samme dato, men hver sit sted, udelod personsiden stedet, og kortet viste begge. Nu står den valgte
+udgaves sted på linjen med en note under: »DAA 1939 har samme dato, men angiver stedet: …«. Kortet og livsrejsen viser kun
+nyeste udgaves sted. Web og mobil; ingen databaseændring.
+
+- **Også udgaver, der kun nævner et sted,** uden dato, sammenlignes nu. Før var de usynlige, når en anden udgave havde en dato.
+- **Målt på gæsternes data 19/12:** 1.410 personpunkter bliver til 1.133. De 277, der udgår, er præcis dem, en uafhængig
+  optælling forventede; de fleste lå oven i nyeste udgaves punkt. Ingen begivenhed har mistet sit årstal.
+- **Vielser:** er udgaverne uenige om vielsesstedet (40 par), ses den ældre udgaves sted ikke længere nogen steder, for
+  personsiden viser kun vielsens dato. (Ændret 20/12 med #737: personsiden viser nu begge.)
+- **Kendte rester:** seks begivenheder er ude af kortet, fordi nyeste udgaves sted intet punkt har. Steder med to
+  stavemåder giver en note, indtil de lægges sammen; listen er i `docs/reviews/2026-12-19-dobbelte-steder.md`.
+
+## 2026-12-19 — Kortet viser usikre steder med hult segl og blødt slør (#627, PR #720)
+
+Før så »født i København« ud som en fødsel på Rådhuspladsen, og et gods i sognets punkt så lige så præcist ud som en
+kirke. Nu viser web-kortene og begge mobilkort usikkerheden. Ingen databaseændring; i prod kun web.
+
+- **Hvem er usikre:** områder (bydel, by, sogn, herred, amt) får altid hult segl og slør, også med sikkert punkt
+  (»et sted i byen«). Lånte punkter og egne omtrentlige punkter uden Wikidata-ID får slør. Sikre godser, kirker og
+  steder uden type står skarpt.
+- **Sløret** er bordeaux og blødt under seglet og følger skærmen, ikke landskabet: 80 px ved zoom 13, voksende til
+  120 px ved zoom 17, tydelighed 0,25, fra zoom 10. Klyngerne opløses efter zoom 11 med 30 px radius (før 14/50).
+  Værdierne valgte projektejeren med midlertidige skydere på preview 18.–19/12; skyderne er fjernet, men ligger i
+  git-historikken.
+- **Forklaringen** hedder »Hult punkt = omtrentlig placering · skygge = et sted i området«.
+- **Kendte rester:** værdierne er ikke prøvet på telefon (mobil er dev-only); fem byer uden type får ikke
+  områdereglen (rettes i Steder-redaktionen); brugerindstillinger for klynger og usikkerhed: #733.
+
 ## 2026-12-15 — Far/Mor over fokus i mobilens Generationer (#715, PR #717)
 
 Generationer viste kun fædrelinjen over fokuspersonen. Nu skifter et vandret stryg på rækken lige over fokus mellem
