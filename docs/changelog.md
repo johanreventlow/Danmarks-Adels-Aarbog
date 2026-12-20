@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-20 — Livsrejse-kortet i fuld skærm på mobil; minikort starter på landsdelsniveau
+
+Kortene på person- og godssiderne starter nu højst på landsdelsniveau (zoom 7 frem for 10,5), så man kan se, hvor i
+landet et sted ligger, også når der kun er ét punkt. Web og mobil; ingen databaseændring. Spec:
+`docs/superpowers/specs/2026-12-20-livsrejse-fuldskaerm-og-startzoom-design.md`.
+
+- **Mobil, personsiden:** et tryk på »Livsrejse«-kortet (mærket »⤢ Forstør«) åbner kortet i fuld skærm med knib-zoom,
+  træk, +/− og grupper af nære steder. Tryk på et sted viser stedets begivenheder som før; laget lukkes med ✕ eller
+  Androids tilbage. Minikortet selv er stadig låst, så siden ruller som før.
+- **Web:** det forstørrede kort (person- og godsside) åbner også på landsdelsniveau; man kan zoome ind derfra.
+- **Skygger** under usikre steder vises først fra zoom 10, så minikortet viser dem ikke længere; i fuld skærm kommer de
+  frem ved indzoom (projektejeren 20/12).
+- **Kendte rester:** Android ikke telefontestet.
+
 ## 2026-12-20 — Hele CI lokalt, `/ship-issue` og `/phone-build` (PR #751)
 
 Ingen ændring for læserne. Udviklingsværktøj.

@@ -11,6 +11,7 @@ jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false 
 jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({ id: '1' }), useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('../TopBar', () => ({ TopBar: () => null }));
 jest.mock('../Lightbox', () => ({ Lightbox: () => null }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('../GeoMap', () => ({
   GeoMap: ({ points, onPointPress }: React.ComponentProps<typeof import('../GeoMap').GeoMap>) => {
     const { Pressable } = jest.requireActual('react-native');
@@ -57,6 +58,14 @@ test.each([false, true])('viser alle tre begivenheders stednavne ved kirken, lå
   expect(screen.getByText('døbt')).toBeOnTheScreen();
 });
 
+// Livsrejsens punkt-tryk sker i fuldskærmskortet (spec 2026-12-20): minikortet åbner laget, og det sidste
+// GeoMap-mock (explorer) bærer punkt-trykket.
+function trykILivsrejsen(navn: string) {
+  fireEvent.press(screen.getByRole('button', { name: 'Forstør kortet' }));
+  const knapper = screen.getAllByRole('button', { name: navn });
+  fireEvent.press(knapper[knapper.length - 1]);
+}
+
 test.each([false, true])('tryk i livsrejsen viser alle tre begivenheder, lånt koordinat=%p', async (laant) => {
   const { model, aux, geo } = kirkensData(laant);
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -65,7 +74,7 @@ test.each([false, true])('tryk i livsrejsen viser alle tre begivenheder, lånt k
   try {
     render(<PersonScreen />);
     await act(async () => {});
-    fireEvent.press(screen.getByRole('button', { name: 'Testrup Kirke' }));
+    trykILivsrejsen('Testrup Kirke');
     expect(alert).toHaveBeenCalledWith('Testrup Kirke', [
       'døbt · Testrup Kirke (koret)',
       'døbt · Testrup Kirke (Gravkapellet)',
@@ -90,7 +99,7 @@ test.each([false, true])('tryk viser alle stedets begivenheder, også fra et and
   try {
     render(<PersonScreen />);
     await act(async () => {});
-    fireEvent.press(screen.getByRole('button', { name: 'Testrup Kirke' }));
+    trykILivsrejsen('Testrup Kirke');
     expect(alert).toHaveBeenCalledTimes(1);
     const tekst = String(alert.mock.calls[0][1]);
     expect(tekst).toContain('prøvehuset');
