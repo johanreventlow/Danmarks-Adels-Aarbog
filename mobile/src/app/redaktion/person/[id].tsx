@@ -24,6 +24,7 @@ import { BarnSheet } from '../../../components/redaktion/BarnSheet';
 import { SammeSomSheet } from '../../../components/redaktion/SammeSomSheet';
 import { godsRuteMedForvalg } from '../../../components/redaktion/godsRute';
 import { RelTilfoejSheet } from '../../../components/redaktion/RelTilfoejSheet';
+import { SkiftStedSheet } from '../../../components/redaktion/SkiftStedSheet';
 import { personEditorSheetStyles } from '../../../components/redaktion/personEditorSheetStyles';
 import { Body, BtnLabel, Mono, Serif } from '../../../components/Typography';
 import { useHentning } from '../../../hooks/useHentning';
@@ -157,6 +158,8 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   // Samme person (identitets-links, samme_som).
   const sammeSomH = useHentning<SammeSomLink[]>(noegle, useCallback(() => fetchSammeSomLinks(id!), [id]));
   const sammeSom = sammeSomH.data ?? INGEN_SAMME_SOM;
+  // #775: »Skift sted« på et faktakort — arket åbnes for ét faktum og afløses af forhåndsvisningen.
+  const [skiftSted, setSkiftSted] = useState<{ factId: number; stedId: number | null; stedNavn: string | null; label: string } | null>(null);
   const [ssPicker, setSsPicker] = useState(false);
   // scratch: den valgte person + retning (kanoniskId = den der beholdes/foldes ind i).
   const [ssScratch, setSsScratch] = useState<{ personId: string; navn: string; kanoniskId: string } | null>(null);
@@ -232,7 +235,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   }
 
   function onAction(a: FaktaAction) {
-    if (a.type === 'gørKonklusion') {
+    if (a.type === 'skiftSted') {
+      setSkiftSted({ factId: a.factId, stedId: a.stedId, stedNavn: a.stedNavn, label: a.label });
+    } else if (a.type === 'gørKonklusion') {
       setPending({
         art: 'setKonklusion',
         subjektType: 'person',
@@ -424,7 +429,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                 <Mono size={9} color={Colors.inkMuted} style={{ marginBottom: 8 }}>— ingen oplysninger</Mono>
               ) : (
                 facts.map((fe) => (
-                  <FaktaKort key={fe.factId} felt={felt} evidens={fe} hideFeltLabel onAction={onAction} />
+                  <FaktaKort key={fe.factId} felt={felt} evidens={fe} hideFeltLabel label={FELT_LABEL[felt] ?? felt} onAction={onAction} />
                 ))
               )}
               {/* Operation B: opret nyt distinkt fact under feltet (fx ny titel). */}
@@ -714,6 +719,15 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
             if (!v) return;
             if (v.objektType === 'estate') router.push(godsRuteMedForvalg(id!, v) as never);
             else setRelScratch({ ...v, rolle: '', periode: '' });
+          }} />
+      ) : null}
+      {skiftSted ? (
+        <SkiftStedSheet stedId={skiftSted.stedId} stedNavn={skiftSted.stedNavn} label={skiftSted.label}
+          onClose={() => setSkiftSted(null)}
+          onGem={(tilId, navneform) => {
+            setPending({ art: 'flytFaktaSted', subjektType: 'place', subjektId: tilId,
+              payload: { factIds: [String(skiftSted.factId)], tilId, navneform, detalje: null } });
+            setSkiftSted(null);
           }} />
       ) : null}
       {relScratch ? (
