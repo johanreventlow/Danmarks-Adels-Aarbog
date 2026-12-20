@@ -243,6 +243,7 @@ export default function Redaktion() {
     if (bruger !== brugerRef.current) rydSammenlignCache();
     brugerRef.current = bruger;
     if (s !== 'tjekker') varAabenRef.current = s !== null;
+    if (bruger) egetLogoutRef.current = null; // en session vises igen: det gamle logout er overstået
     setSessionFejl(fejl);
     setSession(s);
   };
@@ -261,10 +262,10 @@ export default function Redaktion() {
     hentSession();
     const afmeld = onAuthChange((event, userId) => {
       if (event === 'INITIAL_SESSION') return; // hentSession tager opstarten
+      if (event === 'SIGNED_OUT') egetLogoutRef.current = null;
       if (loginIgangRef.current) { loginEventRef.current = userId; return; } // logInd afgør selv sit svar
       if (event === 'SIGNED_OUT' || userId === null) {
         generationRef.current++;
-        egetLogoutRef.current = null;
         // Efter eget »Log ud« står login-skærmen allerede; så er der intet at forklare.
         if (brugerRef.current !== null) {
           vis(null, varAabenRef.current ? 'Du er blevet logget ud, fx i en anden fane eller fordi dit login er udløbet. Ugemte rettelser er ikke gemt.' : '');
@@ -292,7 +293,7 @@ export default function Redaktion() {
       const s = await signIn(email, pw);
       // Loggede en anden ind, eller blev der logget ud, i en anden fane undervejs, er svaret forældet.
       taget = loginEventRef.current === undefined || loginEventRef.current === s.userId;
-      if (taget) { egetLogoutRef.current = null; vis(s); }
+      if (taget) vis(s);
     } finally {
       loginIgangRef.current = false;
       // Et afvist login ophæver ikke eget logout: den gamle session må stadig ikke åbne skærmen.

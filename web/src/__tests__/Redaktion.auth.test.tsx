@@ -181,6 +181,31 @@ describe('Redaktion — sessionsskift udefra', () => {
     await waitFor(() => expect(mocks.currentSession).toHaveBeenCalledTimes(3));
   });
 
+  test('SIGNED_OUT under et afvist login afslutter eget logout: et senere login i en anden fane slår igennem', async () => {
+    mocks.signOut.mockReturnValue(new Promise(() => undefined));
+    await aabn();
+    fireEvent.click(screen.getByText('Log ud'));
+    mocks.signIn.mockImplementation(async () => { mocks.authCb!('SIGNED_OUT', null); throw new Error('Invalid login credentials'); });
+    logInd();
+    await screen.findByRole('alert');
+    await send('SIGNED_IN', 'u1');
+    expect((await screen.findAllByText(/Skjulte Anna/)).length).toBeGreaterThan(0);
+  });
+
+  test('anden bruger åbnet under et afvist login: skift tilbage til den første slår igennem', async () => {
+    mocks.signOut.mockReturnValue(new Promise(() => undefined));
+    await aabn();
+    fireEvent.click(screen.getByText('Log ud'));
+    mocks.currentSession.mockResolvedValue(session('u2', 'medlem'));
+    mocks.signIn.mockImplementation(async () => { mocks.authCb!('SIGNED_IN', 'u2'); throw new Error('Invalid login credentials'); });
+    logInd();
+    expect(await screen.findByText(/medlem · forslag/)).toBeTruthy();
+    mocks.currentSession.mockResolvedValue(session('u1'));
+    await send('SIGNED_IN', 'u1');
+    expect(screen.queryByText(/medlem · forslag/)).toBeNull();
+    expect((await screen.findAllByText(/Skjulte Anna/)).length).toBeGreaterThan(0);
+  });
+
   test('et planlagt opslag, der overhales af et logout, fjerner ikke forklaringen', async () => {
     await aabn();
     mocks.currentSession.mockResolvedValue(null);
