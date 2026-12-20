@@ -36,6 +36,8 @@ const legacy = (overrides: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // clearAllMocks beholder ubrugte »once«-svar, så en fejlet test ellers får de næste til at fejle.
+  (fetchPersonNarrativeRecords as ReturnType<typeof vi.fn>).mockReset();
   (fetchOverviewMarks as ReturnType<typeof vi.fn>).mockResolvedValue({ bySource: new Map(), byNarrative: new Map() });
 });
 
@@ -394,4 +396,206 @@ test('A genindlæses ikke, B gemmes med succes: A vises igen', async () => {
   await waitFor(() => expect(screen.queryByText(/Gemt, men kunne ikke genindlæses/)).toBeNull());
   const felter = screen.getAllByRole('textbox') as HTMLTextAreaElement[];
   expect(felter.map((f) => f.value)).toEqual(['A fra serveren', 'B fra serveren']);
+});
+
+// #552 Q1: efter et gem viser feltet den gemte tekst, låst, til serverens er hentet; ellers kan der skrives videre på gammel
+// tekst, som ved næste gem sendes med frisk stateSha256 og lydløst overskriver det netop gemte.
+type Laesning = { records: ReturnType<typeof record>[]; legacyPublications: ReturnType<typeof legacy>[] };
+const laesning = (...records: ReturnType<typeof record>[]): Laesning => ({ records, legacyPublications: [] });
+const kladdepost = (key: string, text: string, over: Record<string, unknown> = {}) => record({
+  recordKey: key, recordLabel: `Post ${key}`, status: 'draft', text, allowedActions: ['save_draft', 'discard_draft', 'publish'], ...over,
+});
+const udskudt = <T,>() => {
+  let loes!: (v: T) => void;
+  let afvis!: (e: Error) => void;
+  const loefte = new Promise<T>((a, b) => { loes = a; afvis = b; });
+  return { loefte, loes, afvis };
+};
+const laesMock = () => fetchPersonNarrativeRecords as ReturnType<typeof vi.fn>;
+const felt = (key: string) => screen.getByLabelText(`Tekst for Post ${key}`) as HTMLTextAreaElement;
+const skriv = (key: string, value: string) => fireEvent.change(felt(key), { target: { value } });
+const knap = (key: string, navn: string) =>
+  within(screen.getByRole('article', { name: new RegExp(`Post ${key}$`) })).getByRole('button', { name: navn }) as HTMLButtonElement;
+
+test('ændret tekst gemmes: feltet viser den gemte tekst, låst og med fokus, til serverens tekst er hentet', async () => {
+  const skrivning = udskudt<boolean>();
+  const hentning = udskudt<Laesning>();
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'Gammel'))).mockReturnValueOnce(hentning.loefte);
+  const onChange = vi.fn().mockReturnValueOnce(skrivning.loefte).mockResolvedValue(false);
+  render(<PersonNarrativeRecordEditor personId={5} onChange={onChange} />);
+  await screen.findByLabelText('Tekst for Post A');
+  const foer = felt('A');
+  foer.focus();
+  skriv('A', 'Min nye tekst');
+  fireEvent.click(knap('A', 'Gem kladde'));
+
+  // Skriver: låst, teksten står.
+  expect(felt('A').readOnly).toBe(true);
+  skriv('A', 'Skrevet under skrivning');
+  expect(felt('A').value).toBe('Min nye tekst');
+  skrivning.loes(true);
+
+  // Gemt og henter: den gemte tekst, ikke serverens gamle; stadig låst; status er ukendt og vises ikke.
+  await screen.findByText('Gemt. Henter igen …');
+  expect(felt('A').value).toBe('Min nye tekst');
+  expect(felt('A').readOnly).toBe(true);
+  skriv('A', 'Skrevet under hentning');
+  expect(felt('A').value).toBe('Min nye tekst');
+  expect(knap('A', 'Gem kladde').disabled).toBe(true);
+  expect(screen.queryByText('Kladde')).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+
+  hentning.loes(laesning(kladdepost('A', 'Serverens udgave', { stateSha256: 'c'.repeat(64) })));
+  await waitFor(() => expect(felt('A').value).toBe('Serverens udgave'));
+  expect(felt('A')).toBe(foer);
+  expect(document.activeElement).toBe(foer);
+  expect(felt('A').readOnly).toBe(false);
+  skriv('A', 'Næste rettelse');
+  fireEvent.click(knap('A', 'Gem kladde'));
+  await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+  expect(onChange.mock.calls[1][0].payload).toMatchObject({ tekst: 'Næste rettelse', expectedStateSha256: 'c'.repeat(64) });
+});
+
+test('»Hent igen« viser den gemte tekst låst, og den ryddes først, når hentningen lykkes', async () => {
+  const anden = udskudt<Laesning>();
+  const tredje = udskudt<Laesning>();
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'Gammel'))).mockRejectedValueOnce(new Error('permission denied'))
+    .mockReturnValueOnce(anden.loefte).mockReturnValueOnce(tredje.loefte);
+  render(<PersonNarrativeRecordEditor personId={5} onChange={vi.fn().mockResolvedValue(true)} />);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('A', 'Min nye tekst');
+  fireEvent.click(knap('A', 'Gem kladde'));
+  await screen.findByText(/Gemt, men kunne ikke genindlæses/);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hent igen' }));
+  expect(screen.getByText('Gemt. Henter igen …')).toBeTruthy();
+  expect(felt('A').value).toBe('Min nye tekst');
+  expect(felt('A').readOnly).toBe(true);
+  anden.afvis(new Error('permission denied'));
+  await screen.findByText(/Gemt, men kunne ikke genindlæses/);
+  expect(screen.queryByRole('textbox')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hent igen' }));
+  expect(felt('A').value).toBe('Min nye tekst');
+  tredje.loes(laesning(kladdepost('A', 'Serverens udgave')));
+  await waitFor(() => expect(felt('A').value).toBe('Serverens udgave'));
+  expect(felt('A').readOnly).toBe(false);
+});
+
+test('en ugemt kladde i en anden post røres ikke, og dens knapper venter, mens der gemmes og hentes', async () => {
+  const hentning = udskudt<Laesning>();
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel'), kladdepost('B', 'B gammel')))
+    .mockRejectedValueOnce(new Error('permission denied')).mockReturnValueOnce(hentning.loefte);
+  render(<PersonNarrativeRecordEditor personId={5} onChange={vi.fn().mockResolvedValue(true)} />);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('B', 'B ugemt');
+  skriv('A', 'A ny');
+  fireEvent.click(knap('A', 'Gem kladde'));
+  await screen.findByText(/Gemt, men kunne ikke genindlæses/);
+  expect(felt('B').value).toBe('B ugemt');
+  expect(knap('B', 'Gem kladde').disabled).toBe(false);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hent igen' }));
+  expect(knap('B', 'Gem kladde').disabled).toBe(true);
+  expect(felt('B').readOnly).toBe(false);
+  skriv('B', 'B ugemt, skrevet videre');
+  hentning.loes(laesning(kladdepost('A', 'A fra serveren'), kladdepost('B', 'B gammel')));
+  await waitFor(() => expect(felt('A').value).toBe('A fra serveren'));
+  expect(felt('B').value).toBe('B ugemt, skrevet videre');
+  expect(knap('B', 'Gem kladde').disabled).toBe(false);
+});
+
+test('efter kassér vises hverken den lokale eller den kasserede tekst, mens der hentes', async () => {
+  const hentning = udskudt<Laesning>();
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'Kasseret serverkladde'))).mockReturnValueOnce(hentning.loefte);
+  render(<PersonNarrativeRecordEditor personId={5} onChange={vi.fn().mockResolvedValue(true)} />);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('A', 'Kasseret lokal tekst');
+  fireEvent.click(knap('A', 'Kassér kladde'));
+  await screen.findByText('Gemt. Henter igen …');
+  expect(felt('A').value).toBe('');
+  expect(felt('A').readOnly).toBe(true);
+  hentning.loes(laesning(kladdepost('A', 'Tekst efter kassering', { status: 'none', allowedActions: ['create_draft'] })));
+  await waitFor(() => expect(felt('A').value).toBe('Tekst efter kassering'));
+});
+
+test('publicér ændring: før/efter-visningen står ikke som ventende, når ændringen er gemt', async () => {
+  const hentning = udskudt<Laesning>();
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'Offentlig', { status: 'published', allowedActions: ['publish_revision', 'withdraw'] })))
+    .mockReturnValueOnce(hentning.loefte);
+  render(<PersonNarrativeRecordEditor personId={5} onChange={vi.fn().mockResolvedValue(true)} />);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('A', 'Ny offentlig');
+  expect(screen.getByLabelText('Publiceringskonsekvens')).toBeTruthy();
+  fireEvent.click(knap('A', 'Publicér ændring'));
+  await screen.findByText('Gemt. Henter igen …');
+  expect(felt('A').value).toBe('Ny offentlig');
+  expect(screen.queryByLabelText('Publiceringskonsekvens')).toBeNull();
+});
+
+// #552 Q2: konfliktens hentning henter også alle poster og rydder derfor andre posters fejlmarkering.
+test('forældet konflikt i B henter også A igen; B\'s lokale tekst bevares, til »Genindlæs« er lykkedes', async () => {
+  const genindlaes = udskudt<Laesning>();
+  const frisk = laesning(kladdepost('A', 'A fra serveren'), kladdepost('B', 'B fra en anden'));
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel'), kladdepost('B', 'B gammel')))
+    .mockRejectedValueOnce(new Error('permission denied'))
+    .mockResolvedValueOnce(frisk)
+    .mockReturnValueOnce(genindlaes.loefte)
+    .mockResolvedValueOnce(frisk);
+  const onChange = vi.fn().mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('NARRATIVE_RECORD_STATE_STALE'));
+  render(<PersonNarrativeRecordEditor personId={5} onChange={onChange} />);
+  await screen.findByLabelText('Tekst for Post A');
+  fireEvent.click(knap('A', 'Gem kladde'));
+  await screen.findByText(/Gemt, men kunne ikke genindlæses/);
+  skriv('B', 'B lokal');
+  fireEvent.click(knap('B', 'Gem kladde'));
+
+  const konflikt = await screen.findByRole('alert', { name: 'Stale konflikt' });
+  expect(konflikt.textContent).toContain('Post B');
+  expect(konflikt.textContent).toContain('B lokal');
+  expect(konflikt.textContent).toContain('B fra en anden');
+  expect(screen.queryByText(/Gemt, men kunne ikke genindlæses/)).toBeNull();
+  expect(felt('A').value).toBe('A fra serveren');
+  expect(felt('B').value).toBe('B lokal');
+
+  // »Genindlæs« fejler: hverken teksten eller konflikten forsvinder, og intet påstår, at noget er gemt.
+  fireEvent.click(screen.getByRole('button', { name: 'Genindlæs' }));
+  expect(felt('B').readOnly).toBe(true);
+  expect(screen.queryByText('Gemt. Henter igen …')).toBeNull();
+  genindlaes.afvis(new Error('permission denied'));
+  await screen.findByText('permission denied');
+  expect(felt('B').value).toBe('B lokal');
+  expect(felt('B').readOnly).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Genindlæs' }));
+  await waitFor(() => expect(felt('B').value).toBe('B fra en anden'));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('overgangsbiografi: den gamle status vises ikke som aktuel, mens der hentes efter nedtagning', async () => {
+  const hentning = udskudt<Laesning>();
+  laesMock().mockResolvedValueOnce({ records: [], legacyPublications: [legacy()] }).mockReturnValueOnce(hentning.loefte);
+  render(<PersonNarrativeRecordEditor personId={5} onChange={vi.fn().mockResolvedValue(true)} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Tag biografi ned' }));
+  fireEvent.change(screen.getByLabelText('Begrundelse for nedtagning'), { target: { value: 'Opdigtet grund' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Bekræft nedtagning' }));
+  await screen.findByText('Gemt. Henter igen …');
+  expect(screen.queryByText('Aktiv overgangsbiografi')).toBeNull();
+  expect((screen.getByRole('button', { name: 'Tag biografi ned' }) as HTMLButtonElement).disabled).toBe(true);
+  hentning.loes({ records: [], legacyPublications: [legacy({ status: 'legacy_withdrawn', allowedActions: [] })] });
+  expect(await screen.findByText('Tilbagetrukket overgangsbiografi')).toBeTruthy();
+});
+
+test('kan en post ikke længere redigeres efter hentningen, vises serverens tekst, ikke den ugemte rettelse', async () => {
+  const publiceret = (handlinger: string[]) => kladdepost('B', 'B offentlig', { status: 'published', allowedActions: handlinger });
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel'), publiceret(['publish_revision', 'withdraw'])))
+    .mockResolvedValueOnce(laesning(kladdepost('A', 'A fra serveren'), publiceret(['withdraw'])));
+  render(<PersonNarrativeRecordEditor personId={5} onChange={vi.fn().mockResolvedValue(true)} />);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('B', 'B ugemt');
+  fireEvent.click(knap('A', 'Gem kladde'));
+  await waitFor(() => expect(felt('A').value).toBe('A fra serveren'));
+  expect(screen.queryByLabelText('Tekst for Post B')).toBeNull();
+  expect(screen.getByText('B offentlig')).toBeTruthy();
+  expect(screen.queryByText('B ugemt')).toBeNull();
 });
