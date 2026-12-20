@@ -117,7 +117,7 @@ it('dialogens dry-run sendes til sletningen og markerer ikke profilen slettet', 
   const execute = vi.fn().mockResolvedValue({ kind: 'dry-run' }); const onDeleted = vi.fn();
   render(<SletHeltDialog personId="1791" navn="Profil" dryRun loadPreview={vi.fn().mockResolvedValue(preview())}
     execute={execute} onDeleted={onDeleted} onClose={vi.fn()} />);
-  await typeId(); fireEvent.click(button()); await screen.findByText('Dry-run: ingen data eller filer er slettet.');
+  await typeId(); fireEvent.click(button()); await screen.findByText('Øvetilstand: ingen data eller filer er slettet.');
   expect(execute).toHaveBeenCalledWith(expect.objectContaining({ dryRun: true })); expect(onDeleted).not.toHaveBeenCalled();
 });
 const AENDRET = 'Noget ændrede sig undervejs — intet er slettet. Prøv igen.';

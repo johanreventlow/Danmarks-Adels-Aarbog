@@ -6,7 +6,7 @@
 //     false (PR #72-fælden, MM-10, brief-step 3), i begge polariteter.
 //  2. 'onFjernFakta' sender 'tilbagetraekFakta' og — fordi den art IKKE er i MEDIA_ARTER — genhenter
 //     medie-fakta eksplicit efter en LIVE fjernelse, men aldrig ved dry-run (MM-08).
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import type { MediaBibliotekPost } from '../data/redaktionRead';
@@ -58,6 +58,11 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
 
 import Redaktion from '../Redaktion';
 
+// Fjern en billedoplysning spørger først (#552 opgave 4): bekræftelsen er det, der sender kaldet.
+const bekraeftFjernOplysning = async () => {
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Fjern oplysningen' }));
+};
+
 function session(role: string): RedSession {
   return { email: 'red@example.dk', role, userId: 'u1' };
 }
@@ -85,7 +90,9 @@ beforeEach(() => {
   mocks.fetchMediaBibliotek.mockResolvedValue([mediaRow()]);
   mocks.fetchMediaAnvendelse.mockResolvedValue({ afbildet: [], mentions: [] });
   mocks.fetchUdrensPreview.mockResolvedValue(undefined);
-  mocks.submitChange.mockResolvedValue({ dryRun: false, call: { fn: 'red_upsert_fakta', args: {} }, direkte: true });
+  // Realistisk svar: dryRun følger det, kalderen bad om (submitChange gør det samme).
+  mocks.submitChange.mockImplementation(async (_c: unknown, o: { dryRun: boolean }) =>
+    ({ dryRun: o.dryRun, call: { fn: 'red_upsert_fakta', args: {} }, direkte: true }));
 });
 
 // Åbner filsiden for det ene testmedie og venter på at "Kilde og beskrivelse"-sektionen er
@@ -121,7 +128,7 @@ describe('Redaktion — medie-fakta wiring: dryRun følger den globale state (MM
     expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(1);
 
     // Flip 1: slå prøvekørsel fra via den EKSISTERENDE topbjælke-kontrol.
-    fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
     fireEvent.click(screen.getByRole('button', { name: 'Gem kilde & beskrivelse' }));
 
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
@@ -136,7 +143,7 @@ describe('Redaktion — medie-fakta wiring: dryRun følger den globale state (MM
     // overleve begge flips i samme test). En ny ændring, da feltet efter refetch'et matcher den
     // gemte værdi og "Gem"-knappen ellers er disabled uden en reel diff.
     fireEvent.change(screen.getByLabelText('Fotograf'), { target: { value: 'Ny fotograf' } });
-    fireEvent.click(screen.getByText('LIVE · skriver til basen'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand fra' }));
     fireEvent.click(screen.getByRole('button', { name: 'Gem kilde & beskrivelse' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(3));
     expect(mocks.submitChange.mock.calls[2][1]).toEqual({ dryRun: true, role: 'redaktion' });
@@ -187,6 +194,7 @@ describe('Redaktion — medie-fakta wiring: Fjern → tilbagetraekFakta + refetc
     // uden for MEDIA_ARTER — run()'s automatiske medie-refetch fyrer derfor ikke; wiring'en i
     // Redaktion.tsx skal selv styre refetch, og skal respektere dryRun ligesom Gem-knappen).
     fireEvent.click(screen.getByRole('button', { name: 'Fjern Fotograf' }));
+    await bekraeftFjernOplysning();
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     const [change1, opts1] = mocks.submitChange.mock.calls[0];
     expect(change1.art).toBe('tilbagetraekFakta');
@@ -195,10 +203,93 @@ describe('Redaktion — medie-fakta wiring: Fjern → tilbagetraekFakta + refetc
     expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(1); // kun det indledende hent-kald
 
     // LIVE: samme knap, nu skal en refetch følge.
-    fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
     fireEvent.click(screen.getByRole('button', { name: 'Fjern Fotograf' }));
+    await bekraeftFjernOplysning();
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
     expect(mocks.submitChange.mock.calls[1][1]).toEqual({ dryRun: false, role: 'redaktion' });
     await waitFor(() => expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('Redaktion — medie-fakta: en fejlet LIVE-skrivning bevarer det indtastede (#552 I2)', () => {
+  test('ingen genhentning efter fejl i Gem; feltet beholder sin tekst', async () => {
+    mocks.fetchMediaFakta.mockResolvedValue(new Map<string, MediaFakta>());
+    await aabnMediaDetalje();
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' })); // LIVE
+    mocks.submitChange.mockRejectedValueOnce(new Error('LEVENDE_UAENDRET'));
+    fireEvent.change(screen.getByLabelText('Fotograf'), { target: { value: 'Min fotograf' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gem kilde & beskrivelse' }));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    await screen.findAllByRole('dialog'); // fejlvinduet
+    expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(1); // kun det indledende hent
+    expect((screen.getByLabelText('Fotograf') as HTMLInputElement).value).toBe('Min fotograf');
+  });
+
+  test('ingen genhentning efter fejl i Fjern', async () => {
+    mocks.fetchMediaFakta.mockResolvedValue(new Map<string, MediaFakta>([
+      ['42', { fotograf: { factId: '77', vaerdi: 'Eksisterende', dateMin: null, dateMax: null, dateQualifier: null, dateRaw: null } }],
+    ]));
+    await aabnMediaDetalje();
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' })); // LIVE
+    mocks.submitChange.mockRejectedValueOnce(new Error('LEVENDE_UAENDRET'));
+    fireEvent.click(screen.getByRole('button', { name: 'Fjern Fotograf' }));
+    await bekraeftFjernOplysning();
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    await screen.findAllByRole('dialog');
+    expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Redaktion — permanent sletning af billede: Storage-advarslen står i selve kvitteringen (#552 I6)', () => {
+  test('advarslen vises i teksten, ikke kun under »Teknisk«', async () => {
+    mocks.fetchMediaBibliotek.mockResolvedValue([mediaRow({ uploadStatus: 'fjernet' })]);
+    mocks.fetchMediaFakta.mockResolvedValue(new Map<string, MediaFakta>());
+    mocks.fetchUdrensPreview.mockResolvedValue({
+      uploadStatus: 'fjernet', kanUdrenses: true, blokeringer: [], antalTilknytninger: 0, antalMentions: 0,
+      antalFakta: 0, antalStories: 0, antalNarrativer: 0, stier: [{ bucket: 'media', sti: 'x.jpg' }],
+    });
+    // Et LIVE-svar med en sti, som Storage (uden netværk i testen) ikke kan fjerne → advarsel.
+    mocks.submitChange.mockResolvedValue({ dryRun: false, call: { fn: 'red_udrens_media', args: {} }, direkte: true,
+      result: { stier: [{ bucket: 'media', sti: 'x.jpg' }] } });
+    await aabnMediaDetalje();
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' })); // LIVE
+    const knap = await screen.findByRole('button', { name: 'Slet permanent…' });
+    await waitFor(() => expect((knap as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(knap);
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Slet permanent' })); // spørger først (#552)
+    const status = screen.getByRole('status');
+    await waitFor(() => expect(status.textContent).toMatch(/Billedet er slettet permanent\. Rækken er slettet, men 1 Storage-kald fejlede/));
+    // Advarslen står i sætningen, ikke inde i »Teknisk«.
+    const saetning = Array.from(status.querySelectorAll('div')).find((d) => d.textContent?.startsWith('Billedet er slettet permanent'));
+    expect(saetning?.closest('details')).toBeNull();
+  });
+});
+
+// #552 N5: »Tilknyt til…« fra billedvinduet lukker kun vælgeren, når tilknytningen er gemt.
+describe.each([
+  ['øvetilstand', () => mocks.submitChange.mockResolvedValue({ dryRun: true, call: { fn: 'red_relation', args: {} }, direkte: true }), true],
+  ['fejl', () => mocks.submitChange.mockRejectedValue(new Error('LEVENDE_UAENDRET')), true],
+  ['LIVE', () => mocks.submitChange.mockResolvedValue({ dryRun: false, call: { fn: 'red_relation', args: {} }, direkte: true }), false],
+] as const)('Redaktion — »Tilknyt til…«: %s', (_navn, saet, staarAaben) => {
+  test(staarAaben ? 'vælgeren bliver åben' : 'vælgeren lukker', async () => {
+    mocks.fetchRedaktionPersoner.mockResolvedValue([
+      { id: '-7', navn: 'Opdigtet Person', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false }]);
+    mocks.fetchMediaFakta.mockResolvedValue(new Map<string, MediaFakta>());
+    saet();
+    await aabnMediaDetalje();
+    const knap = await screen.findByRole('button', { name: 'Tilknyt til…' });
+    await waitFor(() => expect((knap as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(knap);
+    await screen.findByText('Tilknyt medie');
+    fireEvent.click(await screen.findByText('Opdigtet Person'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'tilknytMedia', payload: { maalType: 'person', maalId: '-7' } });
+    if (staarAaben) {
+      await waitFor(() => expect(screen.getByRole('status').textContent || screen.queryAllByRole('dialog').length).toBeTruthy());
+      expect(screen.getByText('Tilknyt medie')).toBeTruthy();
+    } else {
+      await waitFor(() => expect(screen.queryByText('Tilknyt medie')).toBeNull());
+    }
   });
 });

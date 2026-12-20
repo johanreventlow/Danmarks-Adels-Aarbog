@@ -194,7 +194,7 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
       </>}
       {error && <div role="alert"><p>{error.tekst}</p></div>}
       {error && !done && <button type="button" disabled={busy || loading} onClick={() => setRevision((n) => n + 1)}>Hent ny forhåndsvisning</button>}
-      {result?.kind === 'dry-run' && <p role="status">Dry-run: ingen data eller filer er slettet.</p>}
+      {result?.kind === 'dry-run' && <p role="status">Øvetilstand: ingen data eller filer er slettet.</p>}
       {done && <p role="status">{alleredeSlettet
         ? 'Profilen var allerede slettet (svaret på sletningen nåede ikke frem). Filerne i udbakken er ryddet op.'
         : 'Profilen er slettet.'}</p>}
@@ -203,7 +203,7 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
         <button type="button" disabled={busy} onClick={onClose}>Luk</button>
         <button type="button" disabled={!canDelete} onClick={perform}>Slet helt (kan ikke fortrydes)</button>
       </div>
-      {dryRun && <p>Dry-run er slået til.</p>}
+      {dryRun && <p>Øvetilstand er slået til.</p>}
     </section>
   </div>;
 }

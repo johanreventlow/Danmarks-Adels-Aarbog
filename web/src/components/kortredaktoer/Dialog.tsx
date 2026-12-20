@@ -1,4 +1,5 @@
-import { useId, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useId, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { T } from '../../theme';
 import { useModalFokus } from '../useModalFokus';
 
@@ -11,21 +12,49 @@ export const dialogLabel: CSSProperties = {
   display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, margin: '10px 0 4px',
 };
 
-export function Dialog({ titel, onLuk, bred, dryRunTekst, children }: {
+/** Feltgruppe uden egen ramme: låser dialogens felter, mens den gemmer. */
+export const dialogFeltgruppe: CSSProperties = { border: 0, padding: 0, margin: 0, minWidth: 0 };
+
+/** Øvetilstandens svar: sætningen på dansk og det tekniske kald (RPC-navn, JSON) hver for sig. */
+export type DryRunTekst = { saetning: string; teknisk: string };
+
+/** RPC-navn og argumenter står aldrig i selve teksten, kun foldet sammen under »Teknisk«. */
+export function TekniskFold({ tekst }: { tekst: string }) {
+  if (!tekst.trim()) return null;
+  return (
+    <details style={{ marginTop: 6 }}>
+      <summary style={{ fontSize: 12, color: T.inkMuted, cursor: 'pointer' }}>Teknisk</summary>
+      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: T.mono, fontSize: 11.5 }}>{tekst}</pre>
+    </details>
+  );
+}
+
+export function Dialog({ titel, onLuk, bred, dryRunTekst, startFokus, oeverst, beskrevetAf, children }: {
   titel: string;
   onLuk: () => void;
   bred?: boolean;
-  dryRunTekst?: string;
+  /** Øvetilstand: et almindeligt dansk udsagn om, hvad der ville ske, og det tekniske kald foldet sammen (#552). */
+  dryRunTekst?: DryRunTekst | null;
+  /** Element, der får fokus ved åbning (ellers første fokuserbare). */
+  startFokus?: RefObject<HTMLElement | null>;
+  /** Vises i en portal over alle andre overlays (bekræftelse, ugemt-dialog, fejldialog). */
+  oeverst?: boolean;
+  /** id'er (mellemrumsadskilt) på de elementer, der beskriver dialogen (aria-describedby). */
+  beskrevetAf?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const titelId = useId();
-  useModalFokus(ref, { onEscape: onLuk });
-  return (
-    <div onClick={(e) => { if (e.target === e.currentTarget) onLuk(); }}
+  useModalFokus(ref, { onEscape: onLuk, startFokus });
+  const indhold = (
+    <div onClick={(e) => {
+        // React-hændelser bobler gennem portalen til overlayet under, hvis onClose.
+        if (oeverst) e.stopPropagation();
+        if (e.target === e.currentTarget) onLuk();
+      }}
       style={{ position: 'fixed', inset: 0, background: 'rgba(34,27,22,.55)', display: 'flex',
-        alignItems: 'center', justifyContent: 'center', zIndex: 97, padding: 24 }}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titelId}
+        alignItems: 'center', justifyContent: 'center', zIndex: oeverst ? 200 : 97, padding: 24 }}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titelId} aria-describedby={beskrevetAf}
         style={{ width: bred ? 720 : 440, maxWidth: '100%', maxHeight: '86vh', overflowY: 'auto',
           background: T.surfaceRaised, borderRadius: 16, border: `1px solid ${T.line}`,
           boxShadow: '0 24px 60px rgba(0,0,0,.3)', padding: '18px 22px' }}>
@@ -33,11 +62,13 @@ export function Dialog({ titel, onLuk, bred, dryRunTekst, children }: {
         {children}
         {dryRunTekst ? (
           <div role="status" style={{ fontSize: 13, marginTop: 12 }}>
-            <strong>Dry-run · dette ville blive sendt</strong>
-            <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{dryRunTekst}</pre>
+            <strong>Øvetilstand · dette ville blive sendt</strong>
+            <p style={{ margin: '6px 0 0' }}>{dryRunTekst.saetning}</p>
+            <TekniskFold tekst={dryRunTekst.teknisk} />
           </div>
         ) : null}
       </div>
     </div>
   );
+  return oeverst ? createPortal(indhold, document.body) : indhold;
 }

@@ -102,7 +102,7 @@ test('en tilbagetrukket vielse er markeret, har ingen valgt påstand og intet vi
 test('flyt barn ned og sæt tillid sender de samme kald som person-editoren og genhenter arket efter LIVE', async () => {
   render(<Redaktion />);
   await screen.findByRole('heading', { name: 'Test Testesen ⚭ Prøve Prøvesen' });
-  fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+  fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
   expect((screen.getByRole('button', { name: 'Flyt Barn Et op' }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Flyt Barn Et ned' }));
   await waitFor(() => expect(mocks.fetchFamilieArk).toHaveBeenCalledTimes(2));
@@ -115,7 +115,7 @@ test('flyt barn ned og sæt tillid sender de samme kald som person-editoren og g
 test('+ Tilføj barn åbner vælgeren og kobler barnet til familien', async () => {
   render(<Redaktion />);
   await screen.findByRole('heading', { name: 'Test Testesen ⚭ Prøve Prøvesen' });
-  fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+  fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
   fireEvent.click(screen.getByRole('button', { name: '+ Tilføj barn' }));
   fireEvent.change(screen.getAllByPlaceholderText('Søg…').at(-1)!, { target: { value: 'Nyt' } });
   fireEvent.click(await screen.findByText('Nyt Barn'));
@@ -135,6 +135,7 @@ test('dry-run ændrer intet og genhenter ikke', async () => {
   await screen.findByRole('heading', { name: 'Test Testesen ⚭ Prøve Prøvesen' });
   const raekke = screen.getByRole('button', { name: 'Fjern Barn To fra familien' });
   fireEvent.click(raekke);
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Fjern barnet' })); // spørger først (#552)
   await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
   expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
   expect(mocks.fetchFamilieArk).toHaveBeenCalledTimes(1);
@@ -158,10 +159,25 @@ test('ret vielse: datoen forudfyldes med de gemte grænser; gem sender en famili
   expect(buildRpcCall(c)?.args).toMatchObject({ p_assertion_id: 91, p_vaerdi: null, p_date_raw: '1803', p_date_min: '1803-01-01', p_date_max: '1803-12-31' });
 });
 
+test('ret vielse i øvetilstand: formularen og det indtastede bliver stående, og arket genhentes ikke', async () => {
+  render(<Redaktion />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Ret vielse 3.5.1801' }, { timeout: 5000 }));
+  const g = screen.getByRole('group', { name: 'Ret vielse' });
+  fireEvent.change(within(g).getByLabelText('Dato'), { target: { value: '1803' } });
+  fireEvent.click(within(g).getByLabelText('Bogen siger dette (rettet læsning)'));
+  fireEvent.click(within(g).getByRole('button', { name: 'Gem ændring' }));
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  expect((await screen.findByRole('status')).textContent).toMatch(/^Øvetilstand: ville rette vielse til »1803«\. Intet er gemt\./);
+  expect(screen.getByRole('group', { name: 'Ret vielse' })).toBe(g);
+  expect((within(g).getByLabelText('Dato') as HTMLInputElement).value).toBe('1803');
+  expect(mocks.fetchFamilieArk).toHaveBeenCalledTimes(1);
+});
+
 test('kun redaktørens egen påstand kan slettes; slet sender en familie-sletning af den påstand', async () => {
   render(<Redaktion />);
   fireEvent.click(await screen.findByRole('button', { name: 'Slet vielse 1802' }, { timeout: 5000 }));
   expect(screen.queryByRole('button', { name: 'Slet vielse 3.5.1801' })).toBeNull();
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Slet oplysning' })); // spørger først (#552)
   await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
   const c = mocks.submitChange.mock.calls[0][0] as Change;
   expect(c).toMatchObject({ art: 'sletOplysning', subjektType: 'family', subjektId: '5', assertionId: '92' });
@@ -204,7 +220,7 @@ test('en familie uden vielse kan få en oprettet; skilsmisse tilbydes også', as
 test('LIVE: en gemt vielse lukker formularen og genhenter arket', async () => {
   render(<Redaktion />);
   await screen.findByRole('heading', { name: 'Test Testesen ⚭ Prøve Prøvesen' });
-  fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+  fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
   fireEvent.click(screen.getByRole('button', { name: 'Ret vielse 1802' }));
   const g = screen.getByRole('group', { name: 'Ret vielse' });
   fireEvent.change(within(g).getByLabelText('Dato'), { target: { value: '1804' } });
@@ -213,4 +229,43 @@ test('LIVE: en gemt vielse lukker formularen og genhenter arket', async () => {
   await waitFor(() => expect(mocks.fetchFamilieArk).toHaveBeenCalledTimes(2));
   expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: false });
   expect(screen.queryByRole('group', { name: 'Ret vielse' })).toBeNull();
+});
+
+// Opgave 5 (#552): sletning af en påstand og fjernelse af et barn spørger først, med samme ordlyd som personens side.
+test('slet påstand spørger først: felt, værdi og kilde vises, Annullér sender intet, bekræft sender ét kald', async () => {
+  render(<Redaktion />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Slet vielse 1802' }, { timeout: 5000 }));
+  const d = await screen.findByRole('dialog');
+  expect(within(d).getByRole('heading', { name: 'Slet oplysningen?' })).toBeTruthy();
+  for (const t of ['Vielse', '1802', 'Udgave B']) expect(d.textContent).toContain(t);
+  expect(d.textContent).toContain('Kan endnu ikke fortrydes herfra.');
+  expect(mocks.submitChange).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(within(d).getByRole('button', { name: 'Annullér' }));
+  fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(mocks.submitChange).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Slet vielse 1802' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Slet oplysning' }));
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'sletOplysning', subjektType: 'family', subjektId: '5', assertionId: '92' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(mocks.submitChange).toHaveBeenCalledTimes(1);
+});
+
+test('fjern barn spørger først: barnets og forældrenes navne vises, og fortrydelsen står på barnets side', async () => {
+  render(<Redaktion />);
+  await screen.findByRole('heading', { name: 'Test Testesen ⚭ Prøve Prøvesen' });
+  fireEvent.click(screen.getByRole('button', { name: 'Fjern Barn To fra familien' }));
+  const d = await screen.findByRole('dialog');
+  expect(within(d).getByRole('heading', { name: 'Fjern barnet fra familien?' })).toBeTruthy();
+  for (const t of ['Barn To', 'Test Testesen', 'Prøve Prøvesen', 'Personen slettes ikke.']) expect(d.textContent).toContain(t);
+  expect(d.textContent).toContain('Kan fortrydes i historikken på barnets side.');
+  expect(mocks.submitChange).not.toHaveBeenCalled();
+  fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(mocks.submitChange).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Fjern Barn To fra familien' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Fjern barnet' }));
+  await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'sletFamilieLink', subjektType: 'person', subjektId: '4', familyId: '5', personId: '4', rolle: 'barn' });
 });

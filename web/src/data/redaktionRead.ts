@@ -9,6 +9,7 @@ import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchA
 import { FELT_FAKTATYPE } from './redaktionWrite';
 import { resolveOrgEstateNames } from './public';
 import { orThrow } from './orThrow';
+import { fetchInChunks } from './forside/kilder';
 import { signPaths, fetchThumbPathByMediaId } from './media';
 import { MEDIA_AFBILDET_OBJEKT_TYPER, MEDIA_INTERNE_FELTER_BID } from './mediaKontrakt';
 import type { Model } from './types';
@@ -1069,8 +1070,27 @@ export async function fetchPersonFamilie(id: string, model: Model | null): Promi
 
 // --- Relationer pr. person (hverv/godser) — navne slås op direkte (ingen Aux i web) ---
 
-export type PersonRelation = { relationId: number; art: 'hverv' | 'gods' | 'event'; objektType: string; objektId: string; navn: string; rolle: string; periode: string };
+// fraBogen: relationen har mindst én påstand, der ikke er redaktørens egen (uforanderlig er ikke false) — den er læst
+// ud af bogen og må ikke slettes med ét klik. Kan det ikke afgøres (opslaget fejler helt eller delvist, eller en bid
+// mangler), er svaret true: hellere et skjult kryds end en slettet kildepåstand. kildeUkendt er da også true, så rækken
+// kan sige det ærligt (»Kilden kunne ikke kontrolleres«) frem for at påstå, at den er fra bogen. fraBogen er stadig den
+// værdi, der spærrer fjernelsen.
+export type PersonRelation = { relationId: number; art: 'hverv' | 'gods' | 'event'; objektType: string; objektId: string; navn: string; rolle: string; periode: string; fraBogen: boolean; kildeUkendt?: boolean };
 type RawRelRow = { id: number; objekt_type: string; objekt_id: number; rolle: string | null; periode_raw: string | null };
+
+// Mængden af relationer, der har en påstand fra bogen. Kaster ved enhver fejl; kalderen vælger den sikre standard.
+async function fetchBogRelationer(relationIds: number[]): Promise<Set<number>> {
+  const rows = await fetchInChunks(relationIds, async (idsChunk) => {
+    const svar = await supabase.from('assertion').select('target_id,uforanderlig')
+      .eq('target_type', 'relation').in('target_id', idsChunk);
+    // Et svar uden rækkeliste og uden fejl kan ikke afgøres: det må ikke ligne »ingen påstande«.
+    if (!svar.error && svar.data == null) return { data: null, error: new Error('assertion-opslaget gav intet svar') };
+    // PostgREST afkorter lydløst ved 1000 rækker (getAll.PAGE); en fuld side kan have mistet påstande.
+    if (!svar.error && svar.data && svar.data.length >= 1000) return { data: null, error: new Error('assertion-opslaget kan være afkortet') };
+    return svar as { data: { target_id: number; uforanderlig: boolean | null }[] | null; error: unknown };
+  });
+  return new Set(rows.filter((a) => a.uforanderlig !== false).map((a) => Number(a.target_id)));
+}
 
 export async function fetchPersonRelationer(id: string): Promise<PersonRelation[]> {
   const rows = await getAll<RawRelRow>(() =>
@@ -1079,14 +1099,21 @@ export async function fetchPersonRelationer(id: string): Promise<PersonRelation[
       .in('objekt_type', ['organisation', 'estate', 'historical_event']).order('id'));
   const orgIds = rows.filter((r) => r.objekt_type === 'organisation').map((r) => r.objekt_id);
   const estIds = rows.filter((r) => r.objekt_type === 'estate').map((r) => r.objekt_id);
-  const { org: orgNavn, estate: estNavn } = await resolveOrgEstateNames(orgIds, estIds);
+  const [{ org: orgNavn, estate: estNavn }, bogRelationer] = await Promise.all([
+    resolveOrgEstateNames(orgIds, estIds),
+    fetchBogRelationer(rows.map((r) => r.id)).catch((e) => {
+      console.warn('[fetchPersonRelationer] opslag af bogens påstande fejlede — alle relationer behandles som fra bogen:',
+        e instanceof Error ? e.message : (e as { message?: string } | null)?.message ?? e);
+      return null; // null = kan ikke afgøres → fraBogen true for alle
+    }),
+  ]);
   return rows.map((r) => {
     const objektId = String(r.objekt_id);
     let art: PersonRelation['art'] = 'event';
     let navn = `Begivenhed #${objektId}`;
     if (r.objekt_type === 'organisation') { art = 'hverv'; navn = orgNavn.get(objektId) || `#${objektId}`; }
     else if (r.objekt_type === 'estate') { art = 'gods'; navn = estNavn.get(objektId) || `#${objektId}`; }
-    return { relationId: r.id, art, objektType: r.objekt_type, objektId, navn, rolle: r.rolle ?? '', periode: r.periode_raw ?? '' };
+    return { relationId: r.id, art, objektType: r.objekt_type, objektId, navn, rolle: r.rolle ?? '', periode: r.periode_raw ?? '', fraBogen: bogRelationer === null || bogRelationer.has(r.id), kildeUkendt: bogRelationer === null };
   });
 }
 

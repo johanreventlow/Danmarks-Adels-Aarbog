@@ -72,6 +72,12 @@ export function kortStatus(stedId: string, steder: Map<string, RawPlace>): { sta
   return { status: 'eget', laantFra: null };
 }
 
+// Navnet på det overordnede sted, stedet vises ved på kortet, hvis dets eget punkt fjernes; null: så vises stedet ikke.
+export function vistVedUdenPunkt(stedId: string, liste: KortListe): string | null {
+  const steder = new Map<string, RawPlace>(liste.steder.map((s) => [s.id, s.id === stedId ? { ...s, lat: null, lon: null } : s]));
+  return kortStatus(stedId, steder).laantFra;
+}
+
 // Hvor mange poster der låner stedets punkt: steder uden eget punkt under det + godser på stedet.
 // Vises før et punkt flyttes eller fjernes.
 export function laanendeBoern(stedId: string, liste: KortListe): number {

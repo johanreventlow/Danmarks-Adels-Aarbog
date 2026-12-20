@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   fetchBarnFamilie: vi.fn(),
   loadModel: vi.fn(),
   submitChange: vi.fn(),
+  fetchHistorik: vi.fn(),
 }));
 
 vi.mock('../data/personPurge', async (importOriginal) => ({
@@ -52,6 +53,10 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchBarnFamilie: mocks.fetchBarnFamilie,
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
+vi.mock('../data/historik', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data/historik')>()),
+  fetchHistorik: mocks.fetchHistorik,
+}));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionWrite')>()),
   submitChange: mocks.submitChange,
@@ -83,6 +88,8 @@ const foedt = (o: Oplysning): FeltEvidens => ({
 const medFoedt = (o: Oplysning) => mocks.fetchPersonEvidence.mockResolvedValue({ felter: { foedt: [foedt(o)] }, koen: null });
 
 const ok = (fn = 'red_x') => ({ dryRun: true, call: { fn, args: {} }, direkte: true });
+// Et vellykket svar fra en LIVE-skrivning (dryRun: false). Formularer lukker kun på dette; i øvetilstand bliver de åbne.
+const okLive = (fn = 'red_x') => ({ dryRun: false, call: { fn, args: {} }, direkte: true, result: null });
 function udskudt() {
   let resolve!: (v: unknown) => void;
   let reject!: (e: unknown) => void;
@@ -143,6 +150,7 @@ beforeEach(() => {
   mocks.fetchForaeldreSlot.mockResolvedValue(null);
   mocks.fetchBarnFamilie.mockResolvedValue(null);
   mocks.loadModel.mockResolvedValue(null);
+  mocks.fetchHistorik.mockResolvedValue([]);
   mocks.submitChange.mockResolvedValue(ok());
 });
 
@@ -173,7 +181,7 @@ describe.each(FORMULARER)('Redaktion — kildefelt i $art', (form) => {
     fireEvent.click(within(g).getByText(form.gem));
     expect(mocks.submitChange).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('group', { name: form.navn })).toBeTruthy();
-    d.resolve(ok());
+    d.resolve(okLive());
     await waitFor(() => expect(screen.queryByRole('group', { name: form.navn })).toBeNull());
   });
 
@@ -193,7 +201,8 @@ describe.each(FORMULARER)('Redaktion — kildefelt i $art', (form) => {
     expect(side(g).value).toBe('999');
     expect(note(g).value).toBe('nr. 5');
     expect((within(g).getByPlaceholderText('Værdi') as HTMLInputElement).value).toBe('4 Maj 1801');
-    // Næste forsøg lykkes og lukker formularen.
+    // Næste forsøg lykkes (LIVE) og lukker formularen.
+    mocks.submitChange.mockResolvedValueOnce(okLive());
     fireEvent.change(side(g), { target: { value: '56' } });
     fireEvent.click(within(g).getByText(form.gem));
     await waitFor(() => expect(screen.queryByRole('group', { name: form.navn })).toBeNull());
@@ -214,10 +223,69 @@ describe.each(FORMULARER)('Redaktion — kildefelt i $art', (form) => {
     expect(c.kildeBogensOrd).toBeUndefined();
   });
 
+  test('i øvetilstand bliver formularen og det indtastede stående efter Gem, og kvitteringen siger, at intet er gemt', async () => {
+    const g = await aabn(form);
+    vaelgBog(g); bogensOrd(g);
+    fireEvent.change(side(g), { target: { value: '56' } });
+    fireEvent.change(note(g), { target: { value: 'nr. 5' } });
+    fireEvent.change(within(g).getByPlaceholderText('Værdi'), { target: { value: '4 Maj 1801' } });
+    fireEvent.click(within(g).getByText(form.gem));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    const kvittering = await screen.findByRole('status');
+    expect(kvittering.textContent).toMatch(/^Øvetilstand: ville .*Intet er gemt\./);
+    // Den synlige sætning er almindeligt dansk; RPC-navn og JSON står kun under »Teknisk«.
+    const saetning = within(kvittering).getByText(/^Øvetilstand: ville /);
+    expect(saetning.textContent).not.toMatch(/red_|\{/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('group', { name: form.navn })).toBe(g);
+    expect(bog(g).value).toBe(String(BOG));
+    expect(side(g).value).toBe('56');
+    expect(note(g).value).toBe('nr. 5');
+    expect((within(g).getByPlaceholderText('Værdi') as HTMLInputElement).value).toBe('4 Maj 1801');
+    // Det tekniske kald er stadig til at finde, foldet sammen under »Teknisk«.
+    expect(sendt()).toMatchObject({ art: form.art });
+    expect(within(kvittering).getByText('Teknisk').closest('details')!.open).toBe(false);
+    expect(kvittering.textContent).toContain('rpc red_x');
+  });
+
+  test('gemt lukker formularen og viser en dansk kvittering uden dialog', async () => {
+    mocks.submitChange.mockResolvedValue(okLive());
+    const g = await aabn(form);
+    vaelgBog(g); bogensOrd(g);
+    fireEvent.click(within(g).getByText(form.gem));
+    await waitFor(() => expect(screen.queryByRole('group', { name: form.navn })).toBeNull());
+    const kvittering = screen.getByRole('status');
+    expect(kvittering.textContent).toMatch(/rettet|tilføjet|registreret/);
+    expect(kvittering.textContent).not.toMatch(/Øvetilstand/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('en fejl viser en dialog med den oversatte fejl, formularen bliver, og en tidligere kvittering forsvinder', async () => {
+    const g = await aabn(form);
+    vaelgBog(g); bogensOrd(g);
+    fireEvent.change(within(g).getByPlaceholderText('Værdi'), { target: { value: '4 Maj 1801' } });
+    // Første skrivning (øvetilstand) giver en kvittering og lader formularen stå.
+    fireEvent.click(within(g).getByText(form.gem));
+    await screen.findByRole('status');
+    // Anden skrivning fejler: kvitteringen for den første må ikke blive stående.
+    fireEvent.change(within(g).getByPlaceholderText('Værdi'), { target: { value: '5 Maj 1801' } });
+    mocks.submitChange.mockRejectedValueOnce({ message: 'LEVENDE_UAENDRET', code: 'P0001' });
+    fireEvent.click(within(g).getByText(form.gem));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('Personen har allerede den markering');
+    expect(dialog.textContent).not.toContain('LEVENDE_UAENDRET');
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(gruppe(form.navn)).toBe(g);
+    expect((within(g).getByPlaceholderText('Værdi') as HTMLInputElement).value).toBe('5 Maj 1801');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Luk' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(gruppe(form.navn)).toBe(g);
+  });
+
   test('prøvetilstand vises og forsvinder i LIVE (dryRun trådes igennem)', async () => {
     const g = await aabn(form);
     expect(within(g).getByText(PROEVE)).toBeTruthy();
-    fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
     await waitFor(() => expect(within(gruppe(form.navn)).queryByText(PROEVE)).toBeNull());
   });
 
@@ -237,6 +305,59 @@ describe.each(FORMULARER)('Redaktion — kildefelt i $art', (form) => {
     expect(within(g).queryByRole('alert')).toBeNull();
     expect(side(g).value).toBe('56');
     expect((within(g).getByPlaceholderText('Værdi') as HTMLInputElement).value).toBe('4 Maj 1801');
+  });
+});
+
+describe('Redaktion — øvetilstand: bånd og kontakt', () => {
+  test('båndet vises i øvetilstand, og »Slå fra« fjerner det; kontakten følger samme tilstand', async () => {
+    render(<Redaktion />);
+    const kontakt = await screen.findByRole('button', { name: 'Øvetilstand til' });
+    expect(kontakt.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('Øvetilstand: intet bliver gemt')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Slå fra' }));
+    expect(screen.queryByText('Øvetilstand: intet bliver gemt')).toBeNull();
+    const fra = screen.getByRole('button', { name: 'Øvetilstand fra' });
+    expect(fra.getAttribute('aria-pressed')).toBe('false');
+    // Kontakten i topbaren slår den til igen, og båndet kommer tilbage.
+    fireEvent.click(fra);
+    expect(screen.getByText('Øvetilstand: intet bliver gemt')).toBeTruthy();
+    expect(screen.queryByText(/Dry-run/)).toBeNull();
+  });
+});
+
+describe('Redaktion — fortryd fra historikken giver kvittering', () => {
+  const post = { id: '-100', hvem: 'Opdigtet Redaktør', hvornaar: 'i går', resume: 'Opdigtet ændring', reverteret: false, erFortryd: false, undoKind: 'change_set' as const };
+  const fortryd = async () => {
+    mocks.fetchHistorik.mockResolvedValue([post]);
+    render(<Redaktion />);
+    return screen.findByRole('button', { name: 'Fortryd' });
+  };
+
+  test('i øvetilstand: kvittering uden dialog, og intet er fortrudt', async () => {
+    fireEvent.click(await fortryd());
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(sendt()).toMatchObject({ art: 'fortryd', payload: { changeSetId: '-100', force: false } });
+    expect((await screen.findByRole('status')).textContent).toContain('Øvetilstand: ville fortryde en ændring. Intet er gemt.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('LIVE: »Ændring fortrudt«', async () => {
+    mocks.submitChange.mockResolvedValue(okLive());
+    const knap = await fortryd();
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
+    fireEvent.click(knap);
+    expect((await screen.findByRole('status')).textContent).toContain('Ændring fortrudt');
+  });
+
+  test('en fejl sluges ikke: dialog med den oversatte fejl, og ingen gammel kvittering bliver stående', async () => {
+    const knap = await fortryd();
+    fireEvent.click(knap);
+    await screen.findByRole('status');
+    mocks.submitChange.mockRejectedValueOnce({ message: 'FORTRYD_AF_FORTRYDELSE' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Fortryd' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('En fortrydelse kan ikke selv fortrydes');
+    expect(screen.getByRole('status').textContent).toBe('');
   });
 });
 
@@ -266,6 +387,18 @@ describe('Redaktion — medlemmer (forslag til staging) beholder fritekst-kilden
     fireEvent.click(within(g).getByText('Registrér oplysning'));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     expect(sendt()).toMatchObject({ art: 'tilfoejOplysning', kildeFritekst: 'Opdigtet kirkebog' });
+  });
+
+  test('et forslag kaldes ikke gemt i kvitteringen', async () => {
+    mocks.submitChange.mockResolvedValue({ dryRun: false, call: { fn: 'red_suggest', args: {} }, direkte: false });
+    const g = await aabn(FORMULARER[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
+    fireEvent.change(within(g).getByPlaceholderText('Kildeangivelse — kilde, side/linje/nr'), { target: { value: 'Opdigtet kirkebog' } });
+    fireEvent.change(within(g).getByPlaceholderText('Værdi'), { target: { value: '4 Maj 1801' } });
+    fireEvent.click(within(g).getByText('Registrér oplysning'));
+    const kvittering = await screen.findByRole('status');
+    expect(within(kvittering).getByText(/^Forslag sendt om at tilføje en oplysning om født/)).toBeTruthy();
+    expect(kvittering.textContent).not.toMatch(/gemt|Øvetilstand/);
   });
 
   test('»forældre ukendt« viser fritekstfeltet forudfyldt med markeringens tekst', async () => {
@@ -423,6 +556,18 @@ describe('Redaktion — »forældre ukendt« med kildefelt', () => {
     expect(mocks.fetchForaeldreUkendtMarkering).toHaveBeenCalledTimes(1);
   });
 
+  test('i øvetilstand genindlæses markeringen ikke, så valgene bliver stående; kvitteringen siger, at intet er gemt', async () => {
+    mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(markering());
+    const g = await fu();
+    bogensOrd(g);
+    fireEvent.change(side(g), { target: { value: '98' } });
+    fireEvent.click(within(g).getByText('Opdatér'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect((await screen.findByRole('status')).textContent).toMatch(/^Øvetilstand: ville markere forældrene som ukendte\. Intet er gemt\./);
+    expect(mocks.fetchForaeldreUkendtMarkering).toHaveBeenCalledTimes(1);
+    expect(side(g).value).toBe('98');
+  });
+
   test('et personskift tager ikke bog og bogens ord med til en umarkeret person', async () => {
     mocks.fetchRedaktionPersoner.mockResolvedValue([
       { id: '-1559', navn: 'Opdigtet Person', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false },
@@ -434,6 +579,8 @@ describe('Redaktion — »forældre ukendt« med kildefelt', () => {
     vaelgBog(g); bogensOrd(g);
     fireEvent.change(side(g), { target: { value: '97' } });
     act(() => navigate('/redaktion/person/-1560'));
+    // Valget er ikke gemt, så der spørges først (#552, opgave 7A).
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Du har ugemte ændringer' })).getByRole('button', { name: 'Forlad uden at gemme' }));
     await waitFor(() => expect(mocks.fetchForaeldreUkendtMarkering).toHaveBeenCalledWith('-1560'));
     await screen.findByText('Markér');
     const h = gruppe('Forældre ukendt');
@@ -446,7 +593,7 @@ describe('Redaktion — »forældre ukendt« med kildefelt', () => {
     mocks.fetchForaeldreUkendtMarkering.mockResolvedValue(markering());
     const g = await fu();
     expect(within(g).getByText(PROEVE)).toBeTruthy();
-    fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
     await waitFor(() => expect(within(gruppe('Forældre ukendt')).queryByText(PROEVE)).toBeNull());
   });
 });

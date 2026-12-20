@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { executePurgeOprydning, fetchPurgeUdbakke, purgeFejl, purgeStorage, type PurgeFil } from '../data/personPurge';
 import { submitChange } from '../data/redaktionWrite';
 
-export function PersonPurgeUdbakke({ dryRun, role, revision }: { dryRun: boolean; role?: string; revision: number }) {
+export function PersonPurgeUdbakke({ dryRun, role, revision, onBegynd }: { dryRun: boolean; role?: string; revision: number; onBegynd?: () => void }) {
   const [rows, setRows] = useState<PurgeFil[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -22,9 +22,10 @@ export function PersonPurgeUdbakke({ dryRun, role, revision }: { dryRun: boolean
   const clean = async () => {
     if (running.current || role !== 'redaktion') return;
     running.current = true; setBusy(true); setNotice('');
+    onBegynd?.(); // en gammel kvittering må ikke stå, mens oprydningen kører (#552)
     try {
       const res = await executePurgeOprydning({ dryRun, role }, { ...purgeStorage, submit: submitChange });
-      setNotice(res.kind === 'dry-run' ? 'Dry-run: ingen filer er slettet eller kvitteret.' : res.storageAdvarsel ?? 'Oprydningen er gennemført.');
+      setNotice(res.kind === 'dry-run' ? 'Øvetilstand: ingen filer er slettet eller kvitteret.' : res.storageAdvarsel ?? 'Oprydningen er gennemført.');
       setRefresh((n) => n + 1);
     } catch (e) { setError(purgeFejl(e).tekst); }
     finally { running.current = false; setBusy(false); }
