@@ -563,7 +563,7 @@ describe('StedPlacering · slet ubrugt sted (#746)', () => {
 
   it('spørger, siger at navnet ikke gemmes, sender sletSted og viser kvitteringen', async () => {
     mocks.submit.mockResolvedValue({ ...GEMT, result: { id: 6, navneformer: 2 } });
-    await visUbrugt();
+    await visUbrugt({}, [sted('8', 'Andet sted')]);
     await userEvent.click(screen.getByRole('button', { name: 'Slet sted…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Slet Ubrugt sted?' });
     expect(dialog.textContent).toContain('Navnet gemmes ikke som skrivemåde');
@@ -574,6 +574,29 @@ describe('StedPlacering · slet ubrugt sted (#746)', () => {
     expect(mocks.submit).toHaveBeenCalledWith(
       { art: 'sletSted', subjektType: 'place', subjektId: '6', placeId: '6' }, { dryRun: false, role: 'redaktion' });
     expect(await screen.findByText('Stedet er slettet med 2 navneformer.')).toBeTruthy();
+    // Kvitteringen er sletningens eneste fortrydvej, så den står, når et andet sted vælges.
+    await userEvent.click(screen.getByText('Andet sted'));
+    expect(screen.getByText('Stedet er slettet med 2 navneformer.')).toBeTruthy();
+  });
+
+  it('henviser ikke til ›Læg sammen…‹ for et relativt sted', async () => {
+    await visUbrugt({ type: 'relativ_henvisning' });
+    await userEvent.click(screen.getByRole('button', { name: 'Slet sted…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Slet Ubrugt sted?' });
+    expect(dialog.textContent).toContain('Navnet gemmes ikke som skrivemåde');
+    expect(dialog.textContent).not.toContain('›Læg sammen…‹');
+  });
+
+  it('melder i øvetilstand, at intet er slettet', async () => {
+    mocks.submit.mockResolvedValue({ dryRun: true, call: { fn: 'red_slet_sted', args: { p_id: 6 } }, direkte: true, result: null });
+    mocks.liste.mockResolvedValue({ steder: [UBRUGT], godser: [] });
+    monter(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Alle' }));
+    await userEvent.click(await screen.findByText('Ubrugt sted'));
+    await userEvent.click(screen.getByRole('button', { name: 'Slet sted…' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Slet sted' }));
+    expect(await screen.findByText('Øvetilstand: ville slette et ubrugt sted. Intet er gemt.')).toBeTruthy();
+    expect(screen.queryByText('Stedet er slettet.')).toBeNull();
   });
 
   it('viser, hvad der stadig bruger stedet, når serveren afviser', async () => {
@@ -583,7 +606,7 @@ describe('StedPlacering · slet ubrugt sted (#746)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Slet sted…' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Slet sted' }));
     expect(await screen.findByText('Stedet bruges stadig og kan ikke slettes: 1 note. '
-      + 'Flyt det, der bruger stedet, eller læg stedet sammen med et andet.')).toBeTruthy();
+      + 'Flyt eller fjern det, der bruger stedet, først.')).toBeTruthy();
   });
 });
 

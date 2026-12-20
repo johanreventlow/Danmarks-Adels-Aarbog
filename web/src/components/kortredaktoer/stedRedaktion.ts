@@ -150,10 +150,23 @@ const HENVISNING: Record<string, [string, string]> = {
   'estate.godssted_id': ['gods med stedet som godssted', 'godser med stedet som godssted'],
   'place.parent_id': ['understed', 'understeder'],
   'note.target': ['note', 'noter'],
+  'fact.subjekt': ['faktum om stedet', 'fakta om stedet'],
+  'relation.subjekt': ['relation', 'relationer'],
+  'relation.objekt': ['relation', 'relationer'],
+  'assertion.objekt': ['påstand', 'påstande'],
+  'assertion.target': ['påstand', 'påstande'],
+  'conclusion.target': ['konklusion', 'konklusioner'],
+  'narrative.subjekt': ['narrativ', 'narrativer'],
+  'story.subjekt': ['fortælling', 'fortællinger'],
+  'haendelse.subjekt': ['hændelse', 'hændelser'],
+  'suggestion.subjekt': ['forslag', 'forslag'],
+  'text_mention.maal': ['omtale i en tekst', 'omtaler i tekster'],
   'story.tekst-maerke': ['mærke i en fortælling', 'mærker i fortællinger'],
   'story.titel-maerke': ['mærke i en fortællings titel', 'mærker i fortællingers titler'],
   'entity_description.tekst-maerke': ['mærke i en beskrivelse', 'mærker i beskrivelser'],
 };
+
+const FLYTTES_VED_SAMMENLAEGNING = new Set(['fact.sted_id', 'fact_stedform.navneform_id', 'estate.sted_id', 'estate.godssted_id', 'place.parent_id']);
 
 export function sletHenvisningerTekst(fejl: StrukturFejl): string | null {
   if (fejl.kode !== 'PLACE_HAR_HENVISNINGER') return null;
@@ -162,6 +175,8 @@ export function sletHenvisningerTekst(fejl: StrukturFejl): string | null {
     const navn = HENVISNING[kilde];
     return navn && /^\d+$/.test(antal ?? '') ? `${antal} ${navn[antal === '1' ? 0 : 1]}` : del;
   });
+  // Sammenlægning flytter kun disse henvisninger med; andre afviser den også (red_sammenlaeg_sted).
+  const kanLaeggesSammen = dele.length > 0 && (fejl.details ?? '').split(', ').every((del) => FLYTTES_VED_SAMMENLAEGNING.has(del.split('=')[0]));
   return `Stedet bruges stadig og kan ikke slettes${dele.length ? `: ${dele.join(', ')}` : ''}. `
-    + 'Flyt det, der bruger stedet, eller læg stedet sammen med et andet.';
+    + (kanLaeggesSammen ? 'Flyt det, der bruger stedet, eller læg stedet sammen med et andet.' : 'Flyt eller fjern det, der bruger stedet, først.');
 }

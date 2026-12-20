@@ -239,5 +239,54 @@ BEGIN
 END
 $t6$;
 
+-- 7. Den udskudte trg_place_slet_i_brug er sidste værn: en henvisning, der opstår efter kaldets tjek i samme transaktion
+-- (her indsat uden om notens egen målvagt), afvises ved commit med PLACE_I_BRUG.
+DO $t7$
+DECLARE v_x bigint; v_state text; v_msg text;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Vaernby', 'by') RETURNING id INTO v_x;
+  PERFORM pg_temp.ss_kald(format('SELECT public.red_slet_sted(%s)', v_x));
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO public.note(target_type, target_id, indhold) VALUES ('place', v_x, 'Opdigtet note');
+  SET LOCAL session_replication_role = origin;
+  BEGIN
+    SET CONSTRAINTS ALL IMMEDIATE;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+  END;
+  SET CONSTRAINTS ALL DEFERRED;
+  IF v_state IS DISTINCT FROM '23503' OR strpos(v_msg, 'PLACE_I_BRUG') <> 1 THEN
+    RAISE EXCEPTION 'FEJL: sidste værn gav % / %, ventede 23503 PLACE_I_BRUG', v_state, v_msg;
+  END IF;
+END
+$t7$;
+
+ROLLBACK;
+
+-- 8. Isolationsvagten: under REPEATABLE READ afvises kaldet med PLACE_ISOLATION (0A000), før noget slettes. Egen
+-- transaktion (isolationen sættes ved BEGIN).
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+\ir fixtures/kalder-matrix.sql
+SELECT pg_temp.km_kaldere();
+DO $t8$
+DECLARE v_x bigint; v_state text; v_msg text;
+BEGIN
+  INSERT INTO public.place(navn, type) VALUES ('Isolationsby', 'by') RETURNING id INTO v_x;
+  BEGIN
+    PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
+    SET LOCAL ROLE authenticated;
+    PERFORM public.red_slet_sted(v_x);
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+  END;
+  RESET ROLE;
+  IF v_state IS DISTINCT FROM '0A000' OR strpos(v_msg, 'PLACE_ISOLATION') <> 1 THEN
+    RAISE EXCEPTION 'FEJL: red_slet_sted under REPEATABLE READ gav % / %, ventede 0A000 PLACE_ISOLATION', v_state, v_msg;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_x) THEN
+    RAISE EXCEPTION 'FEJL: red_slet_sted slettede under REPEATABLE READ';
+  END IF;
+END
+$t8$;
 ROLLBACK;
 \echo 'OK test-steder-slet'

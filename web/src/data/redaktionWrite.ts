@@ -1221,6 +1221,8 @@ export function oversaetFejl(message: string): string {
   }
   // Review 37 R37C2-1: red_fortryd_change_set afviser et sæt, der selv er en fortrydelse (HistorikPanel skjuler knappen).
   if (message.includes('FORTRYD_AF_FORTRYDELSE')) return 'En fortrydelse kan ikke selv fortrydes. Gentag i stedet den oprindelige ændring.';
+  // #746: fortryd af fx en flytning til et sted, der siden er slettet; sletningen skal fortrydes først.
+  if (message.includes('FORTRYD_DOED_LINK')) return 'Ændringen kan ikke fortrydes, fordi noget, den peger på, er slettet siden. Fortryd først sletningen.';
   if (message.includes('LEVENDE_UGYLDIG')) return 'Vælg om personen er levende eller afdød.';
   if (message.includes('LEVENDE_UAENDRET')) return 'Personen har allerede den markering. Genindlæs siden for at se den aktuelle tilstand.';
   // Review 37 P11: den simple sletning afviser en person, der (nu) ikke er offentlig.

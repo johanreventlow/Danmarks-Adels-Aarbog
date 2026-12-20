@@ -36,6 +36,8 @@ const RELATIVT = 'Afklares med ›Flyt valgte til…‹';
 type StedSkriveUdfald = { ok: true; result: unknown } | { ok: false; fejl: StrukturFejl } | { ok: 'dryRun' };
 type KvitteringsInput = Pick<KvitteringData, 'maalId' | 'maalNavn' | 'visMaal'> & {
   efterLaes: (result: unknown) => Promise<string[]>;
+  /** Kvitteringen står, til næste skrivning, også når et andet sted vælges (et slettet sted har ingen anden fortrydvej). */
+  bevar?: boolean;
 };
 type StedDialog =
   | { art: 'opret' }
@@ -111,7 +113,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
   const [fejl, setFejl] = useState('');
   const [besked, setBesked] = useState('');
   const [revision, setRevision] = useState(0);
-  const [kvittering, setKvittering] = useState<(KvitteringData & { nummer: number }) | null>(null);
+  const [kvittering, setKvittering] = useState<(KvitteringData & { nummer: number; bevar?: boolean }) | null>(null);
   const kvitteringsNummer = useRef(0);
   const [dryRunVisning, setDryRunVisning] = useState<DryRunTekst | null>(null);
   const [aabenDialog, setAabenDialog] = useState<StedDialog | null>(null);
@@ -273,7 +275,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
         nyKvittering = { maalId: k.maalId, maalNavn: k.maalNavn, visMaal: k.visMaal, linjer, fortrydPost };
       }
       await genindlaesEfterAendring();
-      if (nyKvittering) setKvittering({ ...nyKvittering, nummer: ++kvitteringsNummer.current });
+      if (nyKvittering) setKvittering({ ...nyKvittering, nummer: ++kvitteringsNummer.current, bevar: k?.bevar });
       return { ok: true, result: res.result };
     });
     return operation ?? { ok: false, fejl: strukturFejl(new Error('En anden handling er i gang.')) };
@@ -363,7 +365,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
     if (noegle === valgtNu.current) skift(); else forladSikkert(skift, 'kort');
   };
   const vaelgRaekke = (noegle: string) => skiftTil(noegle, () => {
-    setKvittering(null);
+    setKvittering((k) => k?.bevar ? k : null);
     vaelg(noegle);
   });
   const vaelgSted = (id: string, saa?: () => void) => skiftTil(`sted:${id}`, () => {
@@ -387,11 +389,15 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
     if (!sted) return;
     const { id, navn } = sted;
     const ugemt = ugemtPaaStedet(id);
+    // Et relativt sted kan ikke lægges sammen (RELATIVT), så dialogen henviser kun dertil for andre steder.
+    const relativ = sted.sub === 'relativ_henvisning' || erRelativOrdlyd(navn);
     spoergKunForRedaktionen(role, spoerg, (_titel, tekst) => setFejl(tekst))({
       titel: `Slet ${navn}?`,
       tekst: (
         <>
-          Stedet og dets navneformer slettes. Navnet gemmes ikke som skrivemåde; skal det bevares, så brug ›Læg sammen…‹ i stedet.
+          {relativ
+            ? 'Stedet slettes. Navnet gemmes ikke som skrivemåde.'
+            : 'Stedet og dets navneformer slettes. Navnet gemmes ikke som skrivemåde; skal det bevares, så brug ›Læg sammen…‹ i stedet.'}
           {bekraeftUgemt(ugemt.linjer)}
         </>
       ),
@@ -400,7 +406,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
       fortrydelse: 'Kan fortrydes fra kvitteringen bagefter.',
       udfoer: async () => {
         const svar = await skrivSted({ art: 'sletSted', subjektType: 'place', subjektId: id, placeId: id }, {
-          maalId: id, maalNavn: navn, visMaal: false,
+          maalId: id, maalNavn: navn, visMaal: false, bevar: true,
           efterLaes: async (r) => {
             const n = Number((r as { navneformer?: unknown } | null)?.navneformer ?? 0);
             return [n > 0 ? `Stedet er slettet med ${n} navneform${n === 1 ? '' : 'er'}.` : 'Stedet er slettet.'];

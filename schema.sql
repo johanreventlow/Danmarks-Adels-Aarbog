@@ -4593,8 +4593,8 @@ GRANT EXECUTE ON FUNCTION public.red_flyt_fakta_sted(bigint[],bigint,text,text) 
 -- formerne er koblet til et faktum. Ellers PLACE_HAR_HENVISNINGER med listen (kilde=antal) i DETAIL; redaktøren flytter
 -- det, der bruger stedet, eller lægger stedet sammen med et andet (red_sammenlaeg_sted gemmer navnet som navneform; en
 -- sletning gemmer intet). Stedets egne navneformer slettes med. Alle steder kan slettes, også relative henvisninger.
--- Den udskudte trg_place_slet_i_brug bevidner ved commit, at intet peger på stedet (sidste værn mod en samtidig
--- polymorf henvisning). Ét ændringssæt (operation steder, subjekt det slettede sted), som red_fortryd_change_set kan
+-- Den udskudte trg_place_slet_i_brug bevidner ved commit, at intet committet peger på stedet; en henvisning, som en
+-- samtidig transaktion endnu ikke har committet, ser den ikke (samme hul som ved red_sammenlaeg_sted). Ét ændringssæt (operation steder, subjekt det slettede sted), som red_fortryd_change_set kan
 -- fortryde: stedet og navneformerne genskabes.
 -- Svar: {id, navneformer (antal slettede former)}.
 -- Låse: fortryd/slet-låsen delt → strukturlåsen (private.steder_struktur_laas) → stedet FOR UPDATE → formerne FOR UPDATE i
@@ -4622,7 +4622,7 @@ BEGIN
            WHERE n.place_id = p_id HAVING count(*) > 0) x;
   IF v_henv IS NOT NULL THEN
     RAISE EXCEPTION 'PLACE_HAR_HENVISNINGER: sted % bruges stadig (%)', p_id, v_henv
-      USING ERRCODE = '55000', DETAIL = v_henv, HINT = 'Flyt det, der bruger stedet, eller læg stedet sammen med et andet.';
+      USING ERRCODE = '55000', DETAIL = v_henv, HINT = 'Flyt eller fjern det, der bruger stedet, først.';
   END IF;
   SELECT x.tabel, x.pk INTO v_tabel, v_pk
     FROM (SELECT 'place'::text AS tabel, jsonb_build_object('id', p_id) AS pk, p_id AS ord

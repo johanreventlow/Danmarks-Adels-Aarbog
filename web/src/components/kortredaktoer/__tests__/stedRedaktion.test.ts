@@ -251,9 +251,25 @@ describe('sletHenvisningerTekst', () => {
       message: 'PLACE_HAR_HENVISNINGER: sted 3 bruges stadig (note.target=2, story.tekst-maerke=1)',
       details: 'note.target=2, story.tekst-maerke=1',
     }))).toBe('Stedet bruges stadig og kan ikke slettes: 2 noter, 1 mærke i en fortælling. '
-      + 'Flyt det, der bruger stedet, eller læg stedet sammen med et andet.');
+      + 'Flyt eller fjern det, der bruger stedet, først.');
     expect(sletHenvisningerTekst(strukturFejl({ message: 'PLACE_HAR_HENVISNINGER: x', details: 'ny.kilde=1' })))
-      .toBe('Stedet bruges stadig og kan ikke slettes: ny.kilde=1. Flyt det, der bruger stedet, eller læg stedet sammen med et andet.');
+      .toBe('Stedet bruges stadig og kan ikke slettes: ny.kilde=1. Flyt eller fjern det, der bruger stedet, først.');
+    // Kun henvisninger, som en sammenlægning flytter med, giver råd om at lægge sammen.
+    expect(sletHenvisningerTekst(strukturFejl({ message: 'PLACE_HAR_HENVISNINGER: x', details: 'fact.sted_id=1, place.parent_id=2' })))
+      .toBe('Stedet bruges stadig og kan ikke slettes: 1 begivenhed, 2 understeder. '
+        + 'Flyt det, der bruger stedet, eller læg stedet sammen med et andet.');
+  });
+
+  it('har en læsbar tekst for hver kilde, private.place_henvisninger kan melde', () => {
+    // Kilderne fra schema.sql (place_henvisninger og place_henvisning_par) undtagen stedets egne navneformer.
+    const kilder = ['fact.sted_id', 'fact_stedform.navneform_id', 'estate.sted_id', 'estate.godssted_id', 'place.parent_id',
+      'fact.subjekt', 'relation.subjekt', 'relation.objekt', 'assertion.objekt', 'assertion.target', 'conclusion.target',
+      'note.target', 'narrative.subjekt', 'story.subjekt', 'haendelse.subjekt', 'suggestion.subjekt', 'text_mention.maal',
+      'story.tekst-maerke', 'story.titel-maerke', 'entity_description.tekst-maerke'];
+    for (const kilde of kilder) {
+      const tekst = sletHenvisningerTekst(strukturFejl({ message: 'PLACE_HAR_HENVISNINGER: x', details: `${kilde}=2` }));
+      expect(tekst, kilde).not.toContain(`${kilde}=`);
+    }
   });
 
   it('giver null for andre fejl', () => {
