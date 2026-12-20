@@ -17,6 +17,7 @@ SET search_path = public, extensions;
 --   S4b et link (tekstomtale) til dubletten under en igangværende sammenlægning venter og ender på den overlevende.
 --   S5 en sammenlægning under en igangværende kobling venter og afvises (ESTATE_HAR_ANDRE_KOBLINGER).
 --   S6 A → B og B → C samtidigt kan ikke begge lykkes, i begge rækkefølger (kommentaren i blokken godser-fase1).
+--   S8 to identiske red_tilfoej_ejerforhold: ét ejerforhold, samme id, ét ændringssæt (kombinationslåsen).
 --   S7 (#471 fase 2) en nulstilling af erhvervelsesmåden på et ejerforhold på dubletten under en igangværende
 --       sammenlægning venter på godset og afvises rent (ESTATE_FLYT_SAMTIDIG, 40001); et nyt forsøg lykkes. Rød (baglås,
 --       40P01) på kroppen fra før task 10c, der låste relationen før godset.
@@ -48,7 +49,7 @@ $f$;
 CREATE FUNCTION pg_temp.g529_ryd_sql() RETURNS text LANGUAGE sql AS $f$ SELECT $r$
 DO $ryd$
 DECLARE e bigint[] := ARRAY[-952931,-952932,-952941,-952942,-952951,-952952,-952961,-952962,-952963,-952964,-952971,-952972,
-                            -952981,-952982,-952983,-952984,-952985,-952986,-952991,-952992,-952993,-952994,-952995,-952996];
+                            -952981,-952982,-952983,-952984,-952985,-952986,-952991,-952992,-952993,-952994,-952995,-952996,-952997];
 BEGIN
   PERFORM set_config('session_replication_role', 'replica', true);
   CREATE TEMP TABLE g529_rel ON COMMIT DROP AS SELECT r.id FROM public.relation r
@@ -177,7 +178,8 @@ BEGIN
         (-952984, '__g529_s6r_a__', 'gård', NULL), (-952985, '__g529_s6r_b__', 'gård', NULL), (-952986, '__g529_s6r_c__', 'gård', NULL),
         (-952991, '__g529_s1b_gaard__', 'gård', NULL), (-952992, '__g529_s1b_fra__', 'grevskab', NULL),
         (-952993, '__g529_s1b_til__', 'grevskab', NULL), (-952994, '__g529_s1b_andet__', 'baroni', NULL),
-        (-952995, '__g529_s7_fra__', 'gård', NULL), (-952996, '__g529_s7_til__', 'gård', NULL);
+        (-952995, '__g529_s7_fra__', 'gård', NULL), (-952996, '__g529_s7_til__', 'gård', NULL),
+        (-952997, '__g529_s8_byejendom__', 'byejendom', NULL);
       INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle, periode_raw, erhvervelsesmaade)
         VALUES (-952941, 'person', -952911, 'estate', -952941, 'ejer', '1700-1720', NULL),
                (-952991, 'estate', -952991, 'estate', -952992, 'hører_under', '1700-1750', NULL),
@@ -333,6 +335,22 @@ BEGIN
       RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: S7 — nyt forsøg efter afvisningen gav %', rb;
     END IF;
 
+    -- S8 (byejendom-ejerforhold): to identiske red_tilfoej_ejerforhold → ét ejerforhold, samme id, ét ændringssæt;
+    -- B ventede bag A (kombinationslåsen daa-gods-kopi, som red_kopier_ejerforhold).
+    SELECT * INTO ra, rb FROM pg_temp.g529_par('S8',
+      'SELECT public.red_tilfoej_ejerforhold(-952911, -952997, ''ejer'', ''1708-1720'', -952901, NULL, ''Palæet, købt 1708'')::text',
+      'SELECT public.red_tilfoej_ejerforhold(-952911, -952997, ''ejer'', ''1708-1720'', -952901, NULL, ''Palæet, købt 1708'')::text', pa, pb);
+    SELECT count(*) INTO v_n FROM public.relation r
+     WHERE r.subjekt_type = 'person' AND r.subjekt_id = -952911 AND r.objekt_type = 'estate' AND r.objekt_id = -952997 AND r.rolle = 'ejer';
+    IF rb IS DISTINCT FROM ra OR v_n <> 1 THEN
+      RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: S8 — to samtidige red_tilfoej_ejerforhold gav % ejerforhold (A: %, B: %)', v_n, ra, rb;
+    END IF;
+    SELECT count(*) INTO v_n FROM public.change_set cs
+     WHERE cs.operation = 'red_tilfoej_ejerforhold' AND cs.subjekt_type = 'estate' AND cs.subjekt_id = -952997;
+    IF v_n <> 1 THEN
+      RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: S8 — forventede ét ændringssæt, fandt %', v_n;
+    END IF;
+
     PERFORM dblink_disconnect('g529_a');
     PERFORM dblink_disconnect('g529_b');
     PERFORM dblink_exec('g529_setup', pg_temp.g529_ryd_sql());
@@ -366,11 +384,11 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name LIKE 'g529\_%') THEN
     RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: en dblink-session stod tilbage efter 5 s';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.estate WHERE id BETWEEN -952996 AND -952931)
+  IF EXISTS (SELECT 1 FROM public.estate WHERE id BETWEEN -952997 AND -952931)
      OR EXISTS (SELECT 1 FROM public.person WHERE id = -952911)
      OR EXISTS (SELECT 1 FROM public.narrative WHERE id = -952911)
      OR EXISTS (SELECT 1 FROM public.source WHERE id = -952901)
-     OR EXISTS (SELECT 1 FROM public.change_set WHERE subjekt_type = 'estate' AND subjekt_id BETWEEN -952996 AND -952931)
+     OR EXISTS (SELECT 1 FROM public.change_set WHERE subjekt_type = 'estate' AND subjekt_id BETWEEN -952997 AND -952931)
      OR EXISTS (SELECT 1 FROM public.relation WHERE id = -952995) THEN
     RAISE EXCEPTION 'GODSER_SAMTIDIG_FAIL: fixturer stod tilbage efter oprydningen';
   END IF;

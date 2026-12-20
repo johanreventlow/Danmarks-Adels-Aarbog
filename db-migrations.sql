@@ -18884,6 +18884,7 @@ DECLARE
     to_regprocedure('public.red_marriage_ordinal_correction_input(bigint)'),
     to_regprocedure('public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'),
     to_regprocedure('public.red_ret_ejerforhold(bigint,text,text)'),  -- #471 godser-fase2, defineres sidst
+    to_regprocedure('public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)'),  -- byejendom-ejerforhold, defineres sidst
     to_regprocedure('public.red_nulstil_erhvervelsesmaade(bigint[])'),  -- #471 godser-fase2, defineres sidst
     to_regprocedure('public.red_marker_post(bigint,bigint,text,bigint,text)'),  -- #541 henvisningsposter, defineres sidst
     to_regprocedure('public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)'),
@@ -50920,7 +50921,7 @@ CREATE OR REPLACE TRIGGER trg_estate_slags BEFORE INSERT OR UPDATE OF slags ON p
   FOR EACH ROW EXECUTE FUNCTION private.validate_estate_slags();
 
 -- Relationerne mellem godser (#471, decisions 2026-11-26; invariant 2: nye roller, ingen nye tabeller):
---   hører_under   gård → majorat (grevskab, baroni, stamhus), fx en gård under et grevskab i en periode;
+--   hører_under   gård eller byejendom → majorat (grevskab, baroni, stamhus), fx en gård under et grevskab i en periode;
 --   sammenlagt_i  dublet → overlevende række. Den sammenlagte række bliver liggende (gamle adresser kan sendes videre),
 --                 men har ingen andre koblinger: ejerforhold, billeder og hører_under er flyttet til den overlevende.
 -- Vagten fyrer på enhver INSERT/UPDATE med en estate-ende eller en af de to roller, så også generisk fortryd
@@ -51355,7 +51356,7 @@ GRANT EXECUTE ON FUNCTION public.red_kopier_ejerforhold(bigint,bigint,text) TO a
 -- påstand ('hører_under', perioden som date_raw), én afklaret konklusion med den valgt og én primær citation med
 -- p_source_id og p_citat. Registreres kun, hvor bogen selv siger det, så kilde og citat er påkrævet. Perioden
 -- trimmes, og tom tekst er NULL. Idempotent på (gård, majorat, periode_raw; NULL = NULL) og kilden: findes relationen
--- med en citation fra p_source_id, returneres dens id uden ændringssæt; en anden kildes udsagn bliver en ny relation. Arten (gård → grevskab/baroni/stamhus), en relation til sig selv og en sammenlagt række afvises af
+-- med en citation fra p_source_id, returneres dens id uden ændringssæt; en anden kildes udsagn bliver en ny relation. Arten (gård eller byejendom → grevskab/baroni/stamhus), en relation til sig selv og en sammenlagt række afvises af
 -- trg_estate_relation_vagt (ESTATE_HOERER_UNDER_ART, ESTATE_RELATION_SELV, ESTATE_ER_SAMMENLAGT).
 -- Låse: fortryd/slet-låsen (delt), så begge godser i id-orden (FOR SHARE). Fejl: ESTATE_FINDES_IKKE og
 -- KILDE_FINDES_IKKE (P0002), ESTATE_CITAT_TOMT (22023).
@@ -62670,6 +62671,86 @@ BEGIN
 END
 $estate_relation$;
 REVOKE ALL ON FUNCTION private.validate_estate_relation() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Ejerforhold med kilde og bogens ord (spec 2026-12-20): relationen person → gods (rolle ejer, medejer, panthaver,
+-- forpagter eller lejer, periode_raw) med én uforanderlig påstand (rollen som vaerdi_tekst, perioden som date_raw), én
+-- afklaret konklusion med den valgt og én citation bygget af private.red_kildecitation(p_source_id, p_side_trykt, true,
+-- p_citat): trykt side omregnes til PDF-side efter kildens sidekort, kvaliteten er »primær« for en DAA-udgave, og
+-- p_citat (bogens formulering) er påkrævet. Normalisering: btrim, tom tekst er NULL (periode, side, citat). Perioden
+-- valideres som i red_ret_ejerforhold (private.laes_periode): omvendt og tekst uden årstal afvises, NULL er tilladt.
+-- Idempotent på (person, gods, rolle, periode_raw; NULL = NULL) og kilden: findes forholdet med en citation fra
+-- p_source_id, returneres dets id uden ændringssæt; en anden kildes udsagn bliver et nyt forhold. Låse: fortryd/slet-låsen
+-- (delt), så en transaktionslås pr. (person, gods) som red_kopier_ejerforhold (så de to RPC'er udelukker hinanden), så
+-- godsets række FOR SHARE. Ændringssættets tekst rummer kun id'er. Fejl: EJERFORHOLD_CITAT_TOMT, EJERFORHOLD_PERIODE
+-- (22023), EJERFORHOLD_ROLLE, ESTATE_IKKE_GODS (23514), PERSON_FINDES_IKKE og ESTATE_FINDES_IKKE (P0002), kildefejl fra
+-- hjælperen (KILDE_UKENDT, KILDE_SIDE_*); en sammenlagt række afvises af trg_estate_relation_vagt (ESTATE_ER_SAMMENLAGT).
+CREATE OR REPLACE FUNCTION red_tilfoej_ejerforhold(p_person_id bigint, p_estate_id bigint, p_rolle text,
+  p_periode_raw text, p_source_id bigint, p_side_trykt text, p_citat text)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $tilfoej_ejerforhold$
+DECLARE v_per text := nullif(btrim(p_periode_raw), ''); v_side text := nullif(btrim(p_side_trykt), '');
+        v_citat text := nullif(btrim(p_citat), ''); v_status text; v_cit record; v_id bigint; v_ass bigint;
+        v_roller constant text[] := ARRAY['ejer','medejer','panthaver','forpagter','lejer'];
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  IF v_citat IS NULL THEN
+    RAISE EXCEPTION 'EJERFORHOLD_CITAT_TOMT: et ejerforhold skal have bogens formulering som citat' USING ERRCODE = '22023';
+  END IF;
+  IF p_rolle IS NULL OR NOT (p_rolle = ANY (v_roller)) THEN
+    RAISE EXCEPTION 'EJERFORHOLD_ROLLE: rollen »%« er ikke ejer, medejer, panthaver, forpagter eller lejer', coalesce(p_rolle, 'ingen')
+      USING ERRCODE = '23514';
+  END IF;
+  IF v_per IS NOT NULL THEN
+    SELECT l.status INTO v_status FROM private.laes_periode(v_per) l;
+    IF v_status = 'omvendt' THEN
+      RAISE EXCEPTION 'EJERFORHOLD_PERIODE: perioden »%« slutter før den starter', v_per USING ERRCODE = '22023';
+    END IF;
+    IF v_status IS DISTINCT FROM 'laest' AND v_per !~ '\d{3,4}' THEN
+      RAISE EXCEPTION 'EJERFORHOLD_PERIODE: perioden »%« indeholder intet årstal', v_per USING ERRCODE = '22023';
+    END IF;
+  END IF;
+  IF p_source_id IS NULL THEN
+    RAISE EXCEPTION 'KILDE_UKENDT: et ejerforhold skal have en kilde' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_cit FROM private.red_kildecitation(p_source_id, v_side, true, v_citat);
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM pg_advisory_xact_lock(hashtextextended(format('daa-gods-kopi:%s:%s', p_person_id, p_estate_id), 0));
+  PERFORM 1 FROM estate e WHERE e.id = p_estate_id FOR SHARE;
+  IF p_estate_id IS NULL OR NOT FOUND THEN
+    RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % findes ikke', p_estate_id USING ERRCODE = 'P0002';
+  END IF;
+  IF p_person_id IS NULL OR NOT EXISTS (SELECT 1 FROM person p WHERE p.id = p_person_id) THEN
+    RAISE EXCEPTION 'PERSON_FINDES_IKKE: person % findes ikke', p_person_id USING ERRCODE = 'P0002';
+  END IF;
+  IF EXISTS (SELECT 1 FROM estate e WHERE e.id = p_estate_id AND e.slags = 'ikke_gods') THEN
+    RAISE EXCEPTION 'ESTATE_IKKE_GODS: gods % er markeret »ikke et gods« og kan ikke få ejerforhold', p_estate_id
+      USING ERRCODE = '23514';
+  END IF;
+  -- Idempotens: samme person, gods, rolle og periode OG samme kilde (to udgavers udsagn bliver to forhold).
+  SELECT r.id INTO v_id FROM relation r
+   WHERE r.subjekt_type = 'person' AND r.subjekt_id = p_person_id AND r.objekt_type = 'estate' AND r.objekt_id = p_estate_id
+     AND r.rolle = p_rolle AND r.periode_raw IS NOT DISTINCT FROM v_per
+     AND EXISTS (SELECT 1 FROM assertion a JOIN citation c ON c.assertion_id = a.id
+                  WHERE a.target_type = 'relation' AND a.target_id = r.id AND c.source_id = p_source_id)
+   ORDER BY r.id LIMIT 1;
+  IF v_id IS NOT NULL THEN RETURN v_id; END IF;  -- findes allerede: intet ændringssæt
+
+  PERFORM begin_change_set('red_tilfoej_ejerforhold',
+    format('Tilføjede ejerforhold %s: person %s → gods %s', p_rolle, p_person_id, p_estate_id), 'estate', p_estate_id);
+  INSERT INTO relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle, periode_raw)
+    VALUES ('person', p_person_id, 'estate', p_estate_id, p_rolle, v_per)
+    RETURNING id INTO v_id;
+  INSERT INTO assertion(target_type, target_id, vaerdi_tekst, date_raw, uforanderlig)
+    VALUES ('relation', v_id, p_rolle, v_per, true)
+    RETURNING id INTO v_ass;
+  INSERT INTO conclusion(target_type, target_id, valgt_assertion_id, status, blaastemplet_af, blaastemplet_naar)
+    VALUES ('relation', v_id, v_ass, 'afklaret', 'Redaktør (ejerforhold)', current_date);
+  INSERT INTO citation(assertion_id, source_id, side, citat_tekst, kvalitet)
+    VALUES (v_ass, v_cit.source_id, v_cit.side, v_cit.citat_tekst, v_cit.kvalitet);
+  RETURN v_id;
+END
+$tilfoej_ejerforhold$;
+REVOKE ALL ON FUNCTION public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text) TO authenticated;
 
 SET LOCAL search_path TO DEFAULT;
 SET LOCAL lock_timeout TO DEFAULT;

@@ -3137,6 +3137,7 @@ DECLARE
     'public.red_marriage_ordinal_correction_input(bigint)'::regprocedure,
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
+    'public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)'::regprocedure,
     'public.red_nulstil_erhvervelsesmaade(bigint[])'::regprocedure,
     'public.red_marker_post(bigint,bigint,text,bigint,text)'::regprocedure,
     'public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)'::regprocedure,
@@ -15789,7 +15790,7 @@ END $verify_steder_navneform$;
 -- ===== Byejendom og ejerforhold med kilde (spec 2026-12-20): arten byejendom og »hører under« =====
 -- Dækker hele prod-blokken byejendom-ejerforhold i db-migrations.sql. Skriver kun i en transaktion, der rulles tilbage.
 DO $verify_byejendom_ejerforhold$
-DECLARE v_label text; v_b bigint; v_m bigint; v_state text; v_msg text;
+DECLARE v_label text; v_b bigint; v_m bigint; v_state text; v_msg text; v_f regprocedure; v_def text;
 BEGIN
   SELECT v.label INTO v_label FROM public.vocab v WHERE v.scheme = 'estate_slags' AND v.code = 'byejendom';
   IF v_label IS DISTINCT FROM 'Byejendom' THEN
@@ -15809,6 +15810,26 @@ BEGIN
   END;
   IF v_state IS NULL OR strpos(v_msg, 'ESTATE_HOERER_UNDER_ART') <> 1 THEN
     RAISE EXCEPTION 'VERIFY_FAILED: byejendom-ejerforhold — en byejendom under et majorat kunne miste sin art (ESTATE_HOERER_UNDER_ART)';
+  END IF;
+
+  -- red_tilfoej_ejerforhold: signatur, DEFINER, search_path, grants og kombinationslåsen (delt med red_kopier_ejerforhold).
+  v_f := to_regprocedure('public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)');
+  IF v_f IS NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: byejendom-ejerforhold — red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text) mangler';
+  END IF;
+  IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = v_f)
+     OR NOT coalesce((SELECT 'search_path=public' = ANY (p.proconfig) FROM pg_proc p WHERE p.oid = v_f), false) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: byejendom-ejerforhold — red_tilfoej_ejerforhold er ikke SECURITY DEFINER med search_path=public';
+  END IF;
+  IF has_function_privilege('anon', v_f, 'EXECUTE') OR has_function_privilege('public', v_f, 'EXECUTE')
+     OR has_function_privilege('service_role', v_f, 'EXECUTE') OR NOT has_function_privilege('authenticated', v_f, 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: byejendom-ejerforhold — red_tilfoej_ejerforhold skal kun kunne kaldes af authenticated';
+  END IF;
+  v_def := (SELECT p.prosrc FROM pg_proc p WHERE p.oid = v_f);
+  IF strpos(v_def, 'pg_advisory_xact_lock(hashtextextended(format(''daa-gods-kopi:%s:%s''') = 0
+     OR strpos(v_def, 'e.id = p_estate_id FOR SHARE') = 0
+     OR strpos(v_def, 'private.red_kildecitation(') = 0 OR strpos(v_def, 'uforanderlig') = 0 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: byejendom-ejerforhold — red_tilfoej_ejerforhold mangler kombinationslåsen, godslåsen, kildehjælperen eller de uforanderlige påstande';
   END IF;
   RAISE EXCEPTION 'ROLLBACK_TEST_OK';
 EXCEPTION WHEN OTHERS THEN

@@ -398,7 +398,7 @@ BEGIN
   PERFORM pg_temp.g471_afvist(format('UPDATE public.estate SET slags = %L WHERE id = %s', 'grevskab', eg),
     'ESTATE_HOERER_UNDER_ART', 'byejendom med hører_under bliver et grevskab');
   UPDATE public.estate SET slags = 'gård' WHERE id = eg;
-  -- En byejendom, der har gårde under sig, kan ikke selv blive byejendom (kun majoratsformer).
+  -- Et majorat, der har gårde under sig, kan ikke blive en byejendom (kun grevskab, baroni og stamhus).
   PERFORM pg_temp.g471_afvist(format('UPDATE public.estate SET slags = %L WHERE id = %s', 'byejendom', em),
     'ESTATE_HOERER_UNDER_ART', 'majorat med gårde under sig bliver en byejendom');
   -- hører_under: byejendom → stamhus accepteres; NULL-art og ikke_gods som underliggende afvises.
