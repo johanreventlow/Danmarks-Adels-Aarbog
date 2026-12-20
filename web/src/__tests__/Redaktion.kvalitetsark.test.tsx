@@ -42,7 +42,7 @@ vi.mock('../data/personPurge', async (importOriginal) => ({
   fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../data/auth', () => ({
-  currentSession: mocks.currentSession,
+  currentSession: mocks.currentSession, onAuthChange: () => () => undefined,
   signIn: mocks.signIn,
   signOut: mocks.signOut,
 }));

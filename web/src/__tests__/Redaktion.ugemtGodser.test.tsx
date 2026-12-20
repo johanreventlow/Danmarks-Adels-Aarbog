@@ -13,7 +13,7 @@ vi.mock('../data/personPurge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/personPurge')>()), fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../data/auth', () => ({
-  currentSession: vi.fn(async () => ({ email: 'red@example.dk', role: 'redaktion', userId: 'u1' })), signIn: vi.fn(), signOut: vi.fn(),
+  currentSession: vi.fn(async () => ({ email: 'red@example.dk', role: 'redaktion', userId: 'u1' })), onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn(),
 }));
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),

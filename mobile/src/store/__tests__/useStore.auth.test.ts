@@ -27,6 +27,7 @@ jest.mock('../../lib/supabase', () => ({ sessionsloesKlient: () => null, supabas
   },
 } }));
 
+import { previewSammeSom } from '@daa/core';
 import { lytPaaAuth, useStore } from '../useStore';
 
 const sess = (id: string) => ({ user: { id, email: id + '@x.dk' } }) as never;
@@ -186,4 +187,18 @@ describe('doSignIn — generationsværn', () => {
     mockSignIn.mockRejectedValueOnce(new Error('Invalid login credentials'));
     await expect(st().doSignIn('a@b', 'x')).rejects.toThrow('Invalid login credentials');
   });
+});
+
+test.each(['logout', 'genskabt session for en anden bruger'])('%s slipper også fold-prognosens rå personsæt (#763)', async (vej) => {
+  let laest = 0;
+  const db = { get persons() { laest++; return []; }, unions: [], parentChild: [] };
+  const kald = () => { const foer = laest; previewSammeSom(db, [], { alias: '1', canonical: '1' }); return laest - foer; };
+  kald();
+  expect(kald()).toBe(0);
+  if (vej === 'logout') st().haandterAuthEvent('SIGNED_OUT', null);
+  else {
+    mockGetSession.mockResolvedValue({ data: { session: sess('u2') } });
+    await st().hydrateAuth();
+  }
+  expect(kald()).toBeGreaterThan(0);
 });

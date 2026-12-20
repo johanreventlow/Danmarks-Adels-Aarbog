@@ -9,9 +9,9 @@ import { forladSikkert, meldGemt, ugemteLinjer, ugemtVagt, useMeldGemt, useUgemt
 import { Link } from './Link';
 import { personPath, redaktionPersonPath } from './data/nav';
 import { sammeSomEtiket } from './data/sammeSom';
-import { SammenlignUdgaver } from './components/SammenlignUdgaver';
+import { SammenlignUdgaver, rydSammenlignCache } from './components/SammenlignUdgaver';
 import { FeedStyring } from './components/FeedStyring';
-import { signIn, signOut, currentSession, loginFejlTekst, type RedSession } from './data/auth';
+import { signIn, signOut, currentSession, onAuthChange, loginFejlTekst, type RedSession } from './data/auth';
 import {
   buildTidslinje, fetchHaendelserForPerson, fetchStoriesForPerson, storyPrefillFraPost, fetchRedaktionPersoner, fetchPersonEvidence, fetchNarrativer, fetchSources, fetchLineages,
   fetchEntityRecords, fetchPersonFamilie, fetchPersonRelationer, fetchSammeSomLinks, fetchSammeSomPar, fetchRedPersonMedia, fetchRedObjectMedia, nudgeOrdinal, fetchForaeldreUkendtMarkering, type RedPerson, type PersonEvidence,
@@ -258,27 +258,93 @@ function laesGemtPersonVisning(): PersonVisning {
 export default function Redaktion() {
   const [session, setSession] = useState<RedSession | null | 'tjekker'>('tjekker');
   const [sessionFejl, setSessionFejl] = useState('');
-  useEffect(() => {
-    currentSession().then(setSession).catch((e) => {
+  // Den viste brugers id: null på login-skærmen, undefined mens sessionen tjekkes.
+  const brugerRef = useRef<string | null | undefined>(undefined);
+  // Kun det nyeste opslag må sætte sessionen; et sessionsskift gør tidligere opslag forældede.
+  const generationRef = useRef(0);
+  // Har der stået et arbejdsbord, siden login-skærmen sidst blev vist? Så skal et logout udefra forklares.
+  const varAabenRef = useRef(false);
+  // Den, der selv trykkede »Log ud«, til Supabase melder SIGNED_OUT, eller et nyt login lykkes.
+  const egetLogoutRef = useRef<string | null>(null);
+  const loginIgangRef = useRef(false);
+  // Bruger-id fra det seneste auth-event under eget login (undefined = ingen).
+  const loginEventRef = useRef<string | null | undefined>(undefined);
+
+  const vis = (s: RedSession | null | 'tjekker', fejl = '') => {
+    const bruger = s === 'tjekker' ? undefined : s?.userId ?? null;
+    if (bruger !== brugerRef.current) rydSammenlignCache();
+    brugerRef.current = bruger;
+    if (s !== 'tjekker') varAabenRef.current = s !== null;
+    if (s !== null) egetLogoutRef.current = null; // login-skærmen forlades: det gamle logout må ikke skjule senere skift
+    setSessionFejl(fejl);
+    setSession(s);
+  };
+  const hentSession = () => {
+    const gen = ++generationRef.current;
+    currentSession().then((s) => { if (gen === generationRef.current) vis(s); }).catch((e) => {
+      if (gen !== generationRef.current) return;
       console.warn('[redaktion] session-load fejlede:', e);
-      setSessionFejl(oversaetFejl(String(e?.message ?? e)));
-      setSession(null);
+      vis(null, oversaetFejl(String(e?.message ?? e)));
     });
+  };
+  // Sessionsskift uden for redaktionens eget login/logout: logout i en anden fane, udløb og brugerskift (#763).
+  // Arbejdsbordet lukkes straks, også med ugemt tekst (projektejeren 20/12). Supabase sender også SIGNED_IN og
+  // TOKEN_REFRESHED for SAMME bruger, bl.a. når fanen får fokus; de må intet ændre.
+  useEffect(() => {
+    hentSession();
+    const afmeld = onAuthChange((event, userId) => {
+      if (event === 'INITIAL_SESSION') return; // hentSession tager opstarten
+      if (event === 'SIGNED_OUT') egetLogoutRef.current = null;
+      if (loginIgangRef.current) { loginEventRef.current = userId; return; } // logInd afgør selv sit svar
+      if (event === 'SIGNED_OUT' || userId === null) {
+        generationRef.current++;
+        // Efter eget »Log ud« står login-skærmen allerede; så er der intet at forklare.
+        if (brugerRef.current !== null) {
+          vis(null, varAabenRef.current ? 'Du er blevet logget ud, fx i en anden fane eller fordi dit login er udløbet. Ugemte rettelser er ikke gemt.' : '');
+        }
+      } else if (userId === egetLogoutRef.current) {
+        // Logout er undervejs eller mislykkedes (fx offline med udløbet login): Supabase kan stadig melde den gamle
+        // session. Skærmen må ikke åbne sig selv igen; det kræver SIGNED_OUT eller et nyt login.
+      } else if (userId !== brugerRef.current) {
+        const gen = ++generationRef.current;
+        vis('tjekker');
+        setTimeout(() => { if (gen === generationRef.current) hentSession(); }, 0); // intet Supabase-kald inde i auth-callbacken (deadlock)
+      }
+    });
+    // Uden for redaktionen lytter ingen, der kan rydde cachen ved logout; den må derfor ikke overleve /redaktion.
+    return () => { afmeld(); rydSammenlignCache(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const logInd = async (email: string, pw: string) => {
+    generationRef.current++;
+    loginIgangRef.current = true;
+    loginEventRef.current = undefined;
+    let taget = false;
+    try {
+      const s = await signIn(email, pw);
+      // Loggede en anden ind, eller blev der logget ud, i en anden fane undervejs, er svaret forældet.
+      taget = loginEventRef.current === undefined || loginEventRef.current === s.userId;
+      if (taget) vis(s);
+    } finally {
+      loginIgangRef.current = false;
+      // Et afvist login ophæver ikke eget logout: den gamle session må stadig ikke åbne skærmen.
+      if (!taget && loginEventRef.current && loginEventRef.current !== egetLogoutRef.current) { vis('tjekker'); hentSession(); }
+    }
+  };
   if (session === 'tjekker') return <div aria-busy="true" style={{ minHeight: '100vh', background: T.surfaceGround }} />;
-  if (!session) return <RedaktionLogin fejl={sessionFejl} onLoggedIn={setSession} />;
+  if (!session) return <RedaktionLogin key={sessionFejl} fejl={sessionFejl} logInd={logInd} />;
   // key: et skift af bruger giver et frisk arbejdsbord uden den forrige brugers data.
-  return <Arbejdsbord key={session.userId} session={session} onLogout={() => setSession(null)} />;
+  return <Arbejdsbord key={session.userId} session={session} onLogout={() => { egetLogoutRef.current = session.userId; vis(null); }} />;
 }
 
 // Login-skærmen for /redaktion: samme formular som før lå i en modal over arbejdsbordet.
-function RedaktionLogin({ fejl, onLoggedIn }: { fejl: string; onLoggedIn: (s: RedSession) => void }) {
+function RedaktionLogin({ fejl, logInd }: { fejl: string; logInd: (email: string, pw: string) => Promise<void> }) {
   const [login, setLogin] = useState({ email: '', pw: '', err: fejl, busy: false });
   const doLogin = async () => {
     if (login.busy) return;
     if (!login.email.trim() || !login.pw) { setLogin((l) => ({ ...l, err: 'Udfyld e-mail og adgangskode' })); return; }
     setLogin((l) => ({ ...l, busy: true, err: '' }));
-    try { onLoggedIn(await signIn(login.email, login.pw)); }
+    try { await logInd(login.email, login.pw); setLogin((l) => ({ ...l, busy: false })); }
     catch (e) { setLogin((l) => ({ ...l, busy: false, err: loginFejlTekst(e) })); }
   };
   return (
@@ -1768,7 +1834,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           if (res && !res.dryRun) setHistorikRevision((n) => n + 1);
           return res;
         }}
-        executeHelt={(opts) => { begyndSkrivning(); return executeSletHelt({ ...opts, role }, { ...purgeStorage, submit: submitChange }); }}
+        // Også ved fejl: går svaret tabt, kan personen være slettet i basen.
+        executeHelt={(opts) => { begyndSkrivning(); return executeSletHelt({ ...opts, role }, { ...purgeStorage, submit: submitChange }).finally(rydSammenlignCache); }}
         oprydningHelt={() => { begyndSkrivning(); return executePurgeOprydning({ dryRun, role }, { ...purgeStorage, submit: submitChange }); }}
         onClose={() => setSletPerson(null)} onHeltSlettet={() => {
           setPersons((ps) => ps.filter((p) => p.id !== sletPerson.id));
@@ -1776,6 +1843,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           setRecordId((id) => id === sletPerson.id ? null : id);
           // Tøm også »hentet«-markeringen, ellers genhentes tidligere besøgte entitetslister aldrig (Codex-review P2).
           setRecCache({}); fetchedRef.current.clear(); setPurgeRevision((n) => n + 1);
+          rydSammenlignCache();
           loadModel({ collapse: false }).then(setModel).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
         }} />}
       {renderFejlVindue()}
