@@ -196,24 +196,84 @@ describe('punktet på kortet', () => {
       expect(noegler()).toEqual([]);
     });
 
-    test('kun sikkerheden ændret: en ny koordinat følger med, og Gem sender den', async () => {
+    test('kun sikkerheden ændret og ny koordinat fra databasen: begge beholdes, og Gem er spærret til valget', async () => {
       await aabn();
       fireEvent.click(omtrentlig());
       await fortryd({ lat: 54.5, lon: 9.5 });
+      expect(koord().value).toBe('55.123457, 10.876543');
+      expect(omtrentlig().checked).toBe(true);
+      expect(screen.getByText(/Ændret imens/).textContent).toContain('54.500000, 9.500000 (præcis)');
+      expect(gemKnap().disabled).toBe(true);
+      klik('Brug den nye');
       expect(koord().value).toBe('54.500000, 9.500000');
-      expect(screen.queryByText(/Ændret imens/)).toBeNull();
+      expect(omtrentlig().checked).toBe(false);
+      expect(noegler()).toEqual([]);
+      fireEvent.click(omtrentlig());
+      await fortryd({});
+      klik('Behold min');
       klik('Gem');
       await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
       expect(mocks.submit.mock.calls[0][0]).toMatchObject({ lat: 54.5, lon: 9.5, sikkerhed: 'omtrentlig' });
       await iRo();
     });
 
-    test('et gemt punkt, der fortrydes i Historik, genskabes ikke af en ugemt sikkerhed', async () => {
+    test('et nyt punkt bliver ikke tavst præcist, når det gemte omtrentlige punkt fortrydes', async () => {
+      await aabn();
+      await fortryd({ koord_sikkerhed: 'omtrentlig' });
+      skriv(koord(), '55.1, 10.2');
+      await fortryd({ lat: null, lon: null, koord_sikkerhed: null });
+      expect(omtrentlig().checked).toBe(true);
+      expect(screen.getByText(/Ændret imens/).textContent).toContain('intet punkt');
+      expect(gemKnap().disabled).toBe(true);
+      klik('Behold min');
+      klik('Gem');
+      await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
+      expect(mocks.submit.mock.calls[0][0]).toMatchObject({ lat: 55.1, lon: 10.2, sikkerhed: 'omtrentlig' });
+      await iRo();
+    });
+
+    test('»omtrentlig« valgt før punktet overlever en hentning uden ændring af stedet', async () => {
+      saetSteder([A, B, { ...P, lat: null, lon: null, koord_sikkerhed: null }]);
+      vis();
+      await raekke('Eksempelrup');
+      fireEvent.click(omtrentlig());
+      await fortryd({ lat: null, lon: null, koord_sikkerhed: null });
+      expect(omtrentlig().checked).toBe(true);
+      expect(screen.queryByText(/Ændret imens/)).toBeNull();
+    });
+
+    test('kun sikkerheden ændret, og punktet fortrudt: det gamle punkt genskabes ikke uden et valg', async () => {
       await aabn();
       fireEvent.click(omtrentlig());
       await fortryd({ lat: null, lon: null, koord_sikkerhed: null });
+      expect(gemKnap().disabled).toBe(true);
+      klik('Brug den nye');
       expect(koord().value).toBe('');
       expect(gemKnap().disabled).toBe(true);
+      expect(noegler()).toEqual([]);
+    });
+
+    test('et gemt punkt, der fortrydes andetsteds, før listen er hentet igen, bliver ikke stående (M1)', async () => {
+      await aabn();
+      skriv(koord(), '55.1, 10.2');
+      mocks.liste.mockRejectedValueOnce(new Error('opdigtet hentefejl'));
+      klik('Gem');
+      await screen.findByText(/Listen kunne ikke hentes igen/);
+      expect(koord().value).toBe('55.1, 10.2');
+      saetSteder([A, B, P]); // databasen har igen det gamle punkt
+      klik('Hent igen');
+      await waitFor(() => expect(screen.queryByText(/Listen kunne ikke hentes igen/)).toBeNull());
+      expect(koord().value).toBe('55.123457, 10.876543');
+      expect(noegler()).toEqual([]);
+    });
+
+    test('samme koordinat skrevet anderledes er ikke en ændring og ikke en konflikt (M2)', async () => {
+      await aabn();
+      skriv(koord(), '55.1, 10.2');
+      await fortryd({ lat: 55.1, lon: 10.2 });
+      expect(screen.queryByText(/Ændret imens/)).toBeNull();
+      expect(koord().value).toBe('55.100000, 10.200000');
+      skriv(koord(), '55,1; 10,2');
       expect(noegler()).toEqual([]);
     });
 

@@ -75,7 +75,8 @@ const ensTekst = (a: string, b: string) => a.trim() === b.trim();
 function NavnOgArt({ gods, foraeldet, run, onAendret }: { gods: { id: string; navn: string; slags: string | null }; foraeldet: boolean;
   run: (c: Change, t: string) => Promise<RunResultat>; onAendret: (rettet?: Rettet) => void }) {
   const [gemmer, setGemmer] = useState(false);
-  const fletning = useFletning<Rettet>({ navn: gods.navn, slags: gods.slags ?? '' }, ensTekst, gemmer);
+  const data = useMemo<Rettet>(() => ({ navn: gods.navn, slags: gods.slags ?? '' }), [gods.navn, gods.slags]);
+  const fletning = useFletning(data, ensTekst, gemmer);
   const { v: { navn, slags }, start } = fletning;
   const aendret = fletning.aendret('navn') || fletning.aendret('slags');
   const noegle = `gods:${gods.id}:navn`;

@@ -139,7 +139,7 @@ describe('Feed-styring', () => {
   const el = (role = 'redaktion') => <><FeedStyring role={role} model={model} run={run} spoerg={vi.fn()} /><UgemtDialog /></>;
   beforeEach(() => { run.mockReset(); });
 
-  test('vælg → ugemt; tilbage → ingen; øvelse og fejl → stadig; låst under gem; gemt → ingen og valget er ryddet', async () => {
+  test('kun »skjul« → ingen; vælg kort → ugemt; øvelse og fejl → stadig; låst under gem; gemt → ingen og valget er ryddet', async () => {
     render(el());
     await screen.findAllByText('Eksempelhistorie');
     expect(noegler()).toEqual([]);
