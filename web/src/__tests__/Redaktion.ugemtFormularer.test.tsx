@@ -408,6 +408,149 @@ describe('et sent svar for A rører ikke B', () => {
   });
 });
 
+describe('historielisten er aldrig ældre end det sidst gemte (I2)', () => {
+  const privat = () => screen.getByRole('checkbox', { name: /Privat/ }) as HTMLInputElement;
+  const historier = (over: Record<string, unknown> = {}) => [{ ...historie(-81, 'Opdigtet historie', 'Gammel historietekst'), ...over }, historie(-82, 'Anden historie', 'Anden tekst')];
+  const ventSendt = (antal: number) => waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(antal));
+  const FORAELDET = /Ændringen er gemt, men .* kan være forældet/;
+
+  test('»Redigér« før hentningen svarer åbner den gemte tekst', async () => {
+    render(<App />);
+    skriv(await aabnHistorie(), 'Ny historietekst');
+    live();
+    mocks.fetchStoriesForPerson.mockReturnValue(new Promise(() => {}));
+    klik('Gem historie');
+    await waitFor(() => expect(screen.queryByPlaceholderText(/Omskriv til en minihistorie/)).toBeNull());
+    expect(screen.getByText('Ny historietekst')).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Redigér' })[0]);
+    expect(val(historieFelt())).toBe('Ny historietekst');
+  });
+
+  test('privat gemt og hentningen fejler: det siges, »Privat« er slået til, og at slå det fra spørger', async () => {
+    mocks.fetchStoriesForPerson.mockResolvedValueOnce(historier({ status: 'publiceret' })).mockRejectedValue(new Error('opdigtet hentefejl'));
+    render(<App />);
+    await aabnHistorie();
+    fireEvent.click(privat());
+    live();
+    klik('Gem historie');
+    klik('Skjul historien');
+    expect((await screen.findByText(FORAELDET)).textContent).toContain('opdigtet hentefejl');
+    await waitFor(() => expect(screen.queryByPlaceholderText(/Omskriv til en minihistorie/)).toBeNull());
+    fireEvent.click(screen.getAllByRole('button', { name: 'Redigér' })[0]);
+    expect(privat().checked).toBe(true);
+    fireEvent.click(privat());
+    const foer = mocks.submitChange.mock.calls.length;
+    klik('Gem historie');
+    expect(await screen.findByRole('dialog', { name: 'Vis historien for læserne?' })).toBeTruthy();
+    expect(mocks.submitChange).toHaveBeenCalledTimes(foer);
+  });
+
+  test('publicér med åben editor og fejlet hentning: skift af »Privat« spørger', async () => {
+    mocks.fetchStoriesForPerson.mockResolvedValueOnce(historier()).mockRejectedValue(new Error('opdigtet hentefejl'));
+    render(<App />);
+    await aabnHistorie();
+    live();
+    fireEvent.click(screen.getAllByRole('button', { name: 'publiceret' })[0]);
+    klik('Vis historien');
+    await ventSendt(1);
+    await screen.findByText(FORAELDET);
+    fireEvent.click(privat());
+    klik('Gem historie');
+    expect(await screen.findByRole('dialog', { name: 'Skjul historien for læserne?' })).toBeTruthy();
+    expect(mocks.submitChange).toHaveBeenCalledTimes(1);
+  });
+
+  test('statusskift i øvetilstand ændrer ikke listen', async () => {
+    render(<App />);
+    await aabnHistorie();
+    fireEvent.click(screen.getAllByRole('button', { name: 'publiceret' })[0]);
+    klik('Vis historien');
+    await ventSendt(1);
+    await iRo();
+    fireEvent.click(privat());
+    klik('Gem historie');
+    await ventSendt(2); // stadig en kladde: intet spørgsmål
+  });
+
+  const fortryd = async () => {
+    live();
+    fireEvent.click(await screen.findByRole('button', { name: 'Fortryd' }));
+    await ventSendt(1);
+    await iRo();
+  };
+  const HISTORIK = [{ id: 'opdigtet-1', hvem: 'Redaktør', hvornaar: 'i dag', resume: 'Redigerede historie', reverteret: false, erFortryd: false,
+    undoKind: 'change_set', canReverse: true, createdAt: '2026-01-01T00:00:00Z' }];
+  test('»Fortryd« med en urørt, åben historie viser den genskabte tekst, og den er ikke ugemt', async () => {
+    mocks.fetchHistorik.mockResolvedValue(HISTORIK);
+    render(<App />);
+    await aabnHistorie();
+    mocks.fetchStoriesForPerson.mockResolvedValue(historier({ tekst: 'Genskabt tekst' }));
+    await fortryd();
+    expect(val(historieFelt())).toBe('Genskabt tekst');
+    expect(noegler()).toEqual([]);
+  });
+  test('»Fortryd« med en ændret historie: teksten står, og de urørte felter følger serveren', async () => {
+    mocks.fetchHistorik.mockResolvedValue(HISTORIK);
+    render(<App />);
+    skriv(await aabnHistorie(), 'Påbegyndt');
+    mocks.fetchStoriesForPerson.mockResolvedValue(historier({ tekst: 'Genskabt tekst', privat: true }));
+    await fortryd();
+    expect(val(historieFelt())).toBe('Påbegyndt');
+    expect(privat().checked).toBe(true);
+    expect(noegler()).toEqual(['historie:-81']);
+  });
+
+  test('Kvalitetsark med »Forlad« under et gem: tilbage på listen står den gemte tekst', async () => {
+    render(<App />);
+    skriv(await aabnHistorie(), 'Ny historietekst');
+    live();
+    const svaret = udsat<unknown>();
+    mocks.submitChange.mockReturnValueOnce(svaret.loefte);
+    const hentet = mocks.fetchStoriesForPerson.mock.calls.length;
+    klik('Gem historie');
+    klik('Kvalitetsark');
+    await findUgemtDialog();
+    klik('Forlad uden at gemme');
+    await screen.findByText('Personers OCR-kvalitetsark');
+    mocks.fetchStoriesForPerson.mockReturnValue(new Promise(() => {}));
+    await act(async () => { svaret.loes(svar(false)); });
+    await waitFor(() => expect(mocks.fetchStoriesForPerson.mock.calls.length).toBe(hentet + 1));
+    klik('Liste');
+    expect(await screen.findByText('Ny historietekst')).toBeTruthy();
+    expect(screen.queryByText('Gammel historietekst')).toBeNull();
+  });
+
+  test('et sent gem for A rører ikke B\'s liste', async () => {
+    render(<App />);
+    skriv(await aabnHistorie(), 'Ny historietekst');
+    live();
+    const svaret = udsat<unknown>();
+    mocks.submitChange.mockReturnValueOnce(svaret.loefte);
+    klik('Gem historie');
+    fireEvent.click(screen.getByRole('link', { name: /Bent Eksempel/ }));
+    await findUgemtDialog();
+    klik('Forlad uden at gemme');
+    await screen.findByText('id -2');
+    const hentet = mocks.fetchStoriesForPerson.mock.calls.length;
+    await act(async () => { svaret.loes(svar(false)); });
+    await iRo();
+    expect(mocks.fetchStoriesForPerson.mock.calls.length).toBe(hentet);
+    expect(screen.queryByText('Ny historietekst')).toBeNull();
+  });
+
+  test('en oplysning er gemt, men hentningen fejler: det siges, og »Hent igen« fjerner beskeden', async () => {
+    render(<App />);
+    skriv(await aabnRet(), '1703');
+    live();
+    mocks.fetchPersonEvidence.mockRejectedValueOnce(new Error('opdigtet hentefejl')).mockResolvedValue(evidens(oplysning(-31, '1703')));
+    fireEvent.click(screen.getByText('Gem ændring'));
+    await screen.findByText(FORAELDET);
+    klik('Hent igen');
+    await screen.findByText('1 oplysning');
+    expect(screen.queryByText(FORAELDET)).toBeNull();
+  });
+});
+
 describe('skift uden navigation spørger', () => {
   const VEJE: Record<string, { forbered: () => Promise<unknown>; gaa: () => void; tekst: () => string; ny: string; efter: () => Promise<unknown> | unknown }> = {
     'Liste/Kvalitetsark': { forbered: async () => skriv(await aabnHistorie(), 'Ugemt'), gaa: () => klik('Kvalitetsark'), tekst: () => val(historieFelt()), ny: 'Ugemt',

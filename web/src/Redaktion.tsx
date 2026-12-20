@@ -80,6 +80,15 @@ type StoryDraft = {
   dateQualifier: string; dateRaw: string;
   kilder: { sourceId: number; side: string }[];
 };
+const storyUdkastFra = (story: StoryPost): StoryDraft => ({
+  storyId: story.id, titel: story.titel ?? '', tekst: story.tekst, privat: story.privat,
+  haendelseId: story.haendelseId, dateMin: story.dato.min ?? '', dateMax: story.dato.max ?? '',
+  dateQualifier: story.dato.qualifier ?? '', dateRaw: story.dato.raw ?? '',
+  kilder: story.kilder.map((k) => ({ sourceId: k.sourceId, side: k.side ?? '' })),
+});
+// Nye data til en åben historie: de felter, redaktøren har ændret siden start, bliver stående; resten følger serveren.
+const medNyeStoryData = (udkast: StoryDraft, start: StoryDraft, ny: StoryDraft): StoryDraft => Object.fromEntries(
+  (Object.keys(ny) as (keyof StoryDraft)[]).map((k) => [k, JSON.stringify(udkast[k]) === JSON.stringify(start[k]) ? ny[k] : udkast[k]])) as StoryDraft;
 type NarrativUdkast = { tekst: string; privat: boolean; side: string };
 const TOMT_NARRATIV: NarrativUdkast = { tekst: '', privat: false, side: '' };
 const narrativUdkastFra = (n: PersonNarrativ | null | undefined): NarrativUdkast =>
@@ -423,6 +432,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // der allerede vises på denne side, så et barn ikke kan flyttes til en urelateret persons familie.
   const [flytBarn, setFlytBarn] = useState<{ fraFamilyId: string; personId: string; rolle: string; navn: string } | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
+  // En skrivning er gemt, men personen kunne ikke hentes igen: det viste kan være ældre end databasen (#552).
+  const [foraeldet, setForaeldet] = useState<string | null>(null);
   // Slægts/linje-narrativ kunne ikke hentes (review 37 W3): vises som fejl, ikke som »ingen tekst endnu«.
   const [narrativFejl, setNarrativFejl] = useState<string | null>(null);
   // Review 37 W1: hvad redaktøren har valgt LIGE NU (det faktiske valg i state, også når /redaktion
@@ -901,16 +912,24 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const mediaGenRef = useRef(0);
   const visMedia = useCallback((v: PersonMedia[]) => { lukBilledeHvisVaek(v, false); setMedia(v); }, [lukBilledeHvisVaek]);
 
+  // Historielisten rettes på stedet efter et bekræftet gem, så »Redigér« og spørgsmålet om synlighed aldrig bygger på den gamle
+  // udgave, mens der hentes, eller hvis hentningen fejler (#552). En hentning, der er begyndt før, må ikke sætte den gamle tilbage.
+  const historieHentningRef = useRef(0);
+  const retHistorier = useCallback((ret: (alle: StoryPost[]) => StoryPost[]) => { historieHentningRef.current++; setStories(ret); }, []);
+
   // Henter personens data og lader både visning og formularer stå, til svarene kommer. Bruges efter en skrivning på samme
   // person: kun den formular, der blev gemt, lukker (det gør kalderen selv), og fejler hentningen, bliver det viste stående.
-  const hentPerson = useCallback((id: string, opts?: { skipMedia?: boolean }) => {
+  const hentPerson = useCallback((id: string, opts?: { skipMedia?: boolean; nyPerson?: boolean }) => {
     const gen = ++personGenRef.current;
     const aktuel = () => gen === personGenRef.current;
-    const meld = (e: unknown) => { if (aktuel()) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); };
+    const meldFejl = opts?.nyPerson ? setLoadErr : setForaeldet;
+    const meld = (e: unknown) => { if (aktuel()) meldFejl(oversaetFejl(String((e as Error)?.message ?? e))); };
+    setForaeldet(null);
     setHaendelseNotice('');
     fetchPersonEvidence(id).then((v) => { if (aktuel()) setEvidence(v); }).catch(meld);
     fetchHaendelserForPerson(id).then((v) => { if (aktuel()) setHaendelser(v); }).catch(meld);
-    fetchStoriesForPerson(id).then((v) => { if (aktuel()) setStories(v); }).catch(meld);
+    const historieNr = ++historieHentningRef.current;
+    fetchStoriesForPerson(id).then((v) => { if (aktuel() && historieNr === historieHentningRef.current) setStories(v); }).catch(meld);
     // Fejl meldes via loadErr (tidligere blev de til tom state og lignede "ingen data"); tom state sættes kun, når intet er hentet.
     familieModelRef.current = modelRef.current;
     fetchPersonFamilie(id, modelRef.current).then((v) => { if (aktuel()) setFamilie(v); })
@@ -921,7 +940,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     if (!opts?.skipMedia) {
       const mediaGen = ++mediaGenRef.current;
       fetchRedPersonMedia(id).then((v) => { if (mediaGen === mediaGenRef.current) visMedia(v); })
-        .catch((e) => { if (mediaGen === mediaGenRef.current) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); });
+        .catch((e) => { if (mediaGen === mediaGenRef.current) meldFejl(oversaetFejl(String((e as Error)?.message ?? e))); });
     }
   }, [visMedia]);
   // En ny person: den forriges data væk først, så de aldrig står under det nye navn. Formularerne nulstiller postskiftet.
@@ -930,7 +949,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     // Person/DAA-narrativer læses kun af den record-bundne editor. Den generiske
     // source-nøglede læser er fortsat kun til slægt/linje-editoren nedenfor.
     setNarrativer([]); setAktivSourceId(null); visNarrativ(TOMT_NARRATIV);
-    hentPerson(id);
+    hentPerson(id, { nyPerson: true });
   }, [hentPerson, visNarrativ]);
 
   // En åben formular må ikke pege på noget, der er væk efter en genindlæsning: den lukkes, og var den ændret, vises teksten. En
@@ -977,8 +996,14 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const foer = visteFoer.current.stories;
     visteFoer.current.stories = stories;
     const id = storyEditor?.storyId;
+    const nu = stories.find((x) => x.id === id);
+    if (nu && storyEditor && storyStart) {
+      const ny = storyUdkastFra(nu);
+      setStoryEditor(medNyeStoryData(storyEditor, storyStart, ny)); setStoryStart(ny);
+      return;
+    }
     // Kun en historie, der var på listen og nu er væk: en nyoprettet kan mangle på den, til listen er hentet.
-    if (id == null || !foer.some((x) => x.id === id) || stories.some((x) => x.id === id)) return;
+    if (id == null || !foer.some((x) => x.id === id)) return;
     storySaveGuardRef.current.invalidate();
     if (storyAendret) visFejl('Historien er lukket', 'Historien findes ikke længere. Det, du havde skrevet, er ikke gemt:', [storyEditor!.titel, storyEditor!.tekst].filter(Boolean));
     setStoryEditor(null);
@@ -1388,7 +1413,12 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // Historiens status: kun skift til eller fra »publiceret« ændrer, hvad læserne ser, og kun dem spørges der om.
   const skiftStoryStatus = (personId: string, story: StoryPost, status: StoryPost['status']) => {
     const change: Change = { art: 'setStoryStatus', subjektType: 'person', subjektId: personId, storyId: story.id, storyStatus: status };
-    const udfoer = () => run(change, 'Story-status');
+    const udfoer = async () => {
+      const res = await run(change, 'Story-status', { refresh: false });
+      if (!res || res.dryRun || !erValgt('person', personId)) return;
+      if (res.direkte) retHistorier((alle) => alle.map((x) => (x.id === story.id ? { ...x, status } : x)));
+      hentPerson(personId, { skipMedia: true });
+    };
     if (status === story.status || (status !== 'publiceret' && story.status !== 'publiceret')) { void udfoer(); return; }
     spoergHistorieSynlighed(personId, story.titel || 'Historie uden titel', status === 'publiceret',
       { etiket: 'Ny status', vaerdi: status }, story.privat, udfoer);
@@ -1513,12 +1543,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   }, [aabnStory]);
 
   const redigerStory = useCallback((story: StoryPost) => {
-    aabnStory({
-      storyId: story.id, titel: story.titel ?? '', tekst: story.tekst, privat: story.privat,
-      haendelseId: story.haendelseId, dateMin: story.dato.min ?? '', dateMax: story.dato.max ?? '',
-      dateQualifier: story.dato.qualifier ?? '', dateRaw: story.dato.raw ?? '',
-      kilder: story.kilder.map((k) => ({ sourceId: k.sourceId, side: k.side ?? '' })),
-    });
+    aabnStory(storyUdkastFra(story));
   }, [aabnStory]);
 
   const gemStoryNu = useCallback(async (personId: string) => {
@@ -1541,14 +1566,25 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           storyId: storyEditor.storyId, payload, kilder };
     try {
       const outcome = await saveStoryWithSources(change, kilder, run);
+      // Historien er gemt, også når redaktøren har forladt editoren imens (fx til kvalitetsarket): personens data skal følge med,
+      // så længe det er den samme person. Er kun kilderne fejlet, beholder listen historiens gamle kilder.
+      if ((outcome.status === 'saved' || outcome.status === 'sources-failed') && erValgt('person', personId)) {
+        const { storyId } = outcome;
+        const felter = {
+          titel: payload.titel, tekst: payload.tekst, privat: payload.privat, haendelseId: payload.haendelseId,
+          dato: { min: payload.dateMin, max: payload.dateMax, qualifier: payload.dateQualifier, raw: payload.dateRaw },
+          ...(outcome.status === 'saved' ? { kilder: kilder.map((k) => {
+            const kilde = sources.find((x) => x.id === k.sourceId);
+            return { sourceId: k.sourceId, side: k.side ?? null, sourceTitel: kilde?.titel ?? kilde?.udgave ?? undefined };
+          }) } : {}),
+        };
+        retHistorier((alle) => (alle.some((x) => x.id === storyId) ? alle.map((x) => (x.id === storyId ? { ...x, ...felter } : x))
+          : [...alle, { id: storyId, status: 'kladde', publiceretDato: null, factId: null, relationId: null, historicalEventId: null, kilder: [], ...felter }]));
+        if (outcome.status === 'saved') hentPerson(personId, { skipMedia: true });
+      }
       if (!storySaveGuardRef.current.isCurrent(saveToken)) return;
       if (outcome.status === 'sources-failed') {
         setStoryEditor((draft) => draft ? { ...draft, storyId: outcome.storyId } : draft);
-        // Selve historien er gemt: listen får de gemte felter, så næste gem sammenligner synligheden med det, der står i basen.
-        setStories((alle) => alle.map((x) => x.id !== outcome.storyId ? x : {
-          ...x, titel: payload.titel, tekst: payload.tekst, privat: payload.privat, haendelseId: payload.haendelseId,
-          dato: { min: payload.dateMin, max: payload.dateMax, qualifier: payload.dateQualifier, raw: payload.dateRaw },
-        }));
         return;
       }
       if (outcome.status === 'invalid-story-id') {
@@ -1556,7 +1592,6 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         return;
       }
       if (storySaveClosesEditor(outcome)) {
-        if (outcome.status === 'saved') hentPerson(personId, { skipMedia: true });
         setStoryEditor(null);
         if (outcome.status === 'saved') meldGemt(historieNoegle(storyEditor.storyId));
       }
@@ -1564,7 +1599,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       storySaveGuardRef.current.finish(saveToken);
       setStorySaving(false);
     }
-  }, [storyEditor, run, hentPerson, visFejl]);
+  }, [storyEditor, sources, run, hentPerson, retHistorier, erValgt, visFejl]);
 
   // »Privat« på en publiceret historie ændrer, hvad læserne ser, i det øjeblik der gemmes — så spørges der.
   // Ændres kun tekst eller kilder, gemmes der uden spørgsmål. Annullér lader formularen stå.
@@ -1628,6 +1663,12 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           <>
             {renderList()}
             <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
+              {entity === 'person' && recordId && foraeldet && (
+                <div role="alert" style={{ position: 'sticky', top: 0, zIndex: 5, display: 'flex', alignItems: 'center', gap: 12, padding: '9px 18px', background: T.surfaceGround, borderBottom: `1px solid ${T.danger}`, color: T.danger, fontSize: 13 }}>
+                  <span style={{ flex: 1 }}>Ændringen er gemt, men siden kunne ikke hentes igen. Det, du ser, kan være forældet: {foraeldet}</span>
+                  <button type="button" onClick={() => hentPerson(recordId)}>Hent igen</button>
+                </div>
+              )}
               {loadErr && <pre style={{ margin: 18, color: T.danger, fontSize: 13, whiteSpace: 'pre-wrap' }}>{loadErr}</pre>}
               {entity === 'person' ? renderPersonEditor() : entity === 'slaegt' ? renderSlaegtEditor() : entity === 'media' ? renderMediaBibliotekEditor() : renderGenericEditor()}
             </div>
