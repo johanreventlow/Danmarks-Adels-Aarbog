@@ -13,6 +13,15 @@ En ejer kan nu kun tilføjes med kilde og bogens ord, på godsets side. Web og m
 - **Kendte rester:** databasen tager stadig imod en kildeløs ejer ved direkte kald uden om appen; sletning af et
   ejerforhold efterlader intet spor i godsets historik (#756); mobilflowet er ikke prøvet på en iPhone.
 
+## 2026-12-20 — Dataaudit runde 2: ægtefællerne har fået deres oplysninger
+
+Kørt i prod (`docs/database-current-state.md` §98).
+
+- Joachim von Brockdorff, Anna von Rantzau og Henning Pogwisch har nu selv de døds- og begravelsesoplysninger, som
+  første runde fjernede fra deres ægtefæller. Udgavernes uenighed om Joachims dødsår (ca. 1620 mod o. 1625) er med.
+- 948 vises ikke længere som død 1746: det år forlod hun et embede som hofdame.
+- To titler er uden linjeskift, et forkert vielsessted er fjernet, og et forkert kildecitat er rettet.
+
 ## 2026-12-20 — Byejendom og ejerforhold med kilde (PR #750)
 
 Palæer og byhuse får deres egen art, »Byejendom«, i stedet for at blive skjult som »Ikke et gods«, og redaktionen kan

@@ -1,6 +1,6 @@
 # Dataaudit 2026-12-20
 
-**Status:** godkendt af projektejeren, og de ti rettelser er kørt i prod 2026-12-20 (ændringssæt 9789-9798, `docs/database-current-state.md` §96). Selve auditten brugte kun SELECT. Fundene herunder viser tilstanden før rettelserne.
+**Status:** godkendt af projektejeren, og de ti rettelser er kørt i prod 2026-12-20 (ændringssæt 9789-9798, `docs/database-current-state.md` §96). Selve auditten brugte kun SELECT. Runde 2 er kørt samme dag (ændringssæt 9834-9844, §98): 948, 1116, 1129, familie 659's vielsessted, 1047's citat og ægtefællernes oplysninger. Fundene herunder viser tilstanden før rettelserne.
 
 **Kort sagt:** Auditten fandt 15 fejl med høj sikkerhed (16 fund, fordi den afkortede biografi blev fundet i to områder). Ti af dem kan rettes med de eksisterende redaktørfunktioner og ligger klar i en runbook. Læserne får i dag seks datouenigheder mellem udgaverne uden nogen note.
 
