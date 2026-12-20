@@ -278,7 +278,7 @@ uden logget oprettelse er bogens; en 7b-påstand er bogens; anon og medlemmer af
   ceremonier virker som i dag; web sender dem i PR 3. `red_placer_sted` får desuden `p_forventet_tom boolean DEFAULT false`:
   `true` betyder, at stedet forventes uden punkt, sikkerhed og QID, ellers afvises med `STED_AENDRET_IMENS`, så også
   placeringen af et uplaceret sted kan vogtes (projektejeren kan fravælge den). Den gamle signatur DROP'es i samme blok (ellers ser PostgREST to
-  kandidater), og alle pins opdateres (`db-rls.sql`, `db-verify.sql`, `test-godser-fase2-upgrade.sh`); mobilen kalder
+  kandidater), og alle pins i `db-rls.sql` og `db-verify.sql` opdateres (de pensionerede opgraderingstests røres ikke); mobilen kalder
   ingen af dem.
 - **Fortrydelse af et fjernet kortpunkt** får en databasetest (i dag prøves kun flytning).
 - `handling_noegle` er ikke afledt og hører ikke til 7b's projektion (intet sammenligner `change_set`'s efterbillede);
@@ -300,7 +300,7 @@ PR 1 fjerner risikoen for at miste arbejde eller slette bogens ord på web strak
 
 **Tilbagerulning:** PR 1 og 3 rulles tilbage ved at gendanne forrige webudgave. PR 2 tilføjer tre læsefunktioner, én
 privat hjælper, én kolonne, der kan stå tom, og én afvisning; de gamle kroppe af `red_slet_relation`,
-`red_publicer_udgave`, `begin_change_set`, `red_placer_sted`, `red_saet_estate` og `red_sammenlaeg_estate` (med gamle signaturer og grants)
+`red_publicer_udgave`, `begin_change_set`, `red_placer_sted`, `red_saet_estate`, `red_sammenlaeg_estate` og `private.person_purge_undtagelser` (med gamle signaturer og grants)
 gemmes i tilbagerulningsfilen.
 
 **Mobil:** følger i issue. Mobilen får spærringen via databasen og skal oversætte fejlkoden i PR 2. Nyt historikpanel
