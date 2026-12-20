@@ -14,7 +14,7 @@ databaseændring. Mobil: følger i issue, spærringen kommer til mobilen med dat
   rammer. Fokus står på »Annullér«, og Escape annullerer. Hvor handlingen ikke kan gøres om (slet oplysning, slet
   relation, fjern samme person), står der »Kan endnu ikke fortrydes herfra«, ikke et løfte om historikken. Biografiers
   »Publicér« spørger kun, hvis der er ugemt tekst i posten. »Publicér valgte« og »Publicér hele udgaven« i Sammenlign
-  udgaver spørger altid og siger, hvor mange det gælder. »Fjern punkt« på kortet spørger også; er stedet et godssted, og
+  udgaver spørger redaktøren og siger, hvor mange det gælder. »Fjern punkt« på kortet spørger også; er stedet et godssted, og
   har stedet intet overordnet sted med punkt, siger dialogen, at godser på stedet stadig kan blive vist ved sognets eller
   herredets punkt.
 - **Bogens embeder og ejerforhold** har ingen fjern-knap i redaktionen. Rækken siger »Fra bogen« og »Bogens udsagn
@@ -27,7 +27,8 @@ databaseændring. Mobil: følger i issue, spærringen kommer til mobilen med dat
   våbenejere, kortredaktøren (punkt, navn, flytning), OCR-panelet og begrundelser i feed-styringen.
 - **Logout lukker altid:** bliver redaktøren logget ud, eller skifter brugeren, i en anden fane, lukkes arbejdsbordet
   straks, også med ugemt tekst og åbne dialoger, for siden viser oplysninger om nulevende. Et svar, der kommer bagefter,
-  åbner intet og skriver ikke videre i den næste brugers navn. Kun redaktørens eget »Log ud« spørger først.
+  åbner intet, og en række af ændringer fortsætter ikke i den næste brugers navn (undtaget en billedfil, der allerede er
+  ved at blive sendt). Kun redaktørens eget »Log ud« spørger først.
 - **Browserprøver (19, tre kørsler i træk):** `web/e2e/redaktion-tillid.spec.ts` og `web/e2e/router-historik.spec.ts`
   trykker rigtigt på tilbage og frem, også hurtigt to gange og efter genindlæsning. »Annullér« og Escape er prøvet med
   øvetilstand slået fra, så et udført kald ville kunne ses. De kører mod en mock, der registrerer og afviser enhver
