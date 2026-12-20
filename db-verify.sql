@@ -15962,7 +15962,7 @@ BEGIN
     ('private.import_fortryd_saet(uuid)','4e30a201709dad162a007fb873b7cf84','search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
     ('private.import_fortryd_beregn(uuid)','03625ecc6a967829236bf9d662f67b52','search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
     -- Task 17 (B60, B41): fortrydelsesvinduet og genåbning af en fortrudt import.
-    ('private.import_vindue_vurder(uuid,boolean)','9ac33678cb7143186429142e6b5a98e2','search_path=pg_catalog, public, private, TimeZone=UTC',NULL),
+    ('private.import_vindue_vurder(uuid,boolean)','13fe4e1d598e592dca449d5984b803b2','search_path=pg_catalog, public, private, TimeZone=UTC',NULL),
     ('private.import_vindue_persontabeller()','b8a1c453b5aeea9ef0a85230cad25194','search_path=pg_catalog',NULL),
     ('public.red_luk_import_vindue(uuid)','9b2d0d3f97d13d47345276f8207d227c','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_genaabn_import(uuid)','d1adf875a0013e129e11e8522ff8e0e1','search_path=pg_catalog, public, private','authenticated'),

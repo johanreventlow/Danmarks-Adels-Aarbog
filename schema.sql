@@ -35098,7 +35098,7 @@ $$;
 -- importens låse (P1..P7) af fortrydelsens beregning (p_fra_temp: sættet står i pg_temp.ik_saet) og af red_luk_import_vindue.
 CREATE OR REPLACE FUNCTION private.import_vindue_vurder(p_import_id uuid, p_fra_temp boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,public,private SET timezone='UTC' AS $$
-DECLARE v_import private.creation_import%ROWTYPE; v_t0 timestamptz; v_lav bigint; v_noegler text[]; v_tabeller text[]; v_personer bigint[];
+DECLARE v_import private.creation_import%ROWTYPE; v_t0 timestamptz; v_lav bigint; v_hoej bigint; v_noegler text[]; v_tabeller text[]; v_personer bigint[];
   v_vaek boolean; v_hit record; v_hit2 record; v_frem_t timestamptz; v_frist timestamptz; v_detalje jsonb:='{}'::jsonb;
 BEGIN
   SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id;
@@ -35116,17 +35116,31 @@ BEGIN
                  CASE WHEN p_fra_temp THEN 'pg_temp.ik_saet' ELSE 'private.import_fortryd_saet($1)' END)
     INTO v_noegler,v_tabeller,v_vaek USING p_import_id;
   v_personer:=private.import_personer(p_import_id);
-  -- Nedre grænse for opslaget i change_set-id.
-  SELECT min(w.created_at) INTO v_t0 FROM private.creation_import_write w WHERE w.import_id=p_import_id;
+  -- Fristen: 14 dage efter første publicering, også mens importen er skjult. Den beregnes FØR opslagene, fordi den begrænser dem opad: en
+  -- fremmed ændring efter fristen kan ikke ændre udfaldet (grunden er 14_dage, hvad den end finder), så change_event læses kun frem til fristen.
+  IF v_import.publiceret_at IS NOT NULL AND v_import.publiceret_at+interval '14 days'<=clock_timestamp() THEN
+    v_frist:=v_import.publiceret_at+interval '14 days';
+    SELECT max(cs.id) INTO v_hoej FROM public.change_set cs WHERE cs.created_at<v_frist;
+  END IF;
+  -- Nedre grænse for opslaget i change_set-id (B60). Ankeret er det LAVESTE change_set.id, hvis created_at ligger højst en time før importens
+  -- første skrivning i den NUVÆRENDE kørsel (en genåbnet import har sine egne skrivninger fra den nye kørsel; kørsel 1's rækker er slettet af
+  -- fortrydelsen). Planens »importens første egne change_set« er ikke et brugbart anker: begynder importen med batches, der ikke skriver
+  -- et change_set (poster uden narrativ), ligger en redaktørs rettelse før det første egne sæt og ville blive overset. change_set.created_at er
+  -- now() ved transaktionens begyndelse, skrivelistens created_at er clock_timestamp() på skrivetidspunktet, så sættet kan være ældre end
+  -- skrivningen med hele transaktionens levetid; en time dækker det rigeligt (PostgREST's statement_timeout på 2 minutter gør en åben
+  -- transaktion over en time umulig via API'et). change_set har ikke indeks på created_at, men tabellen er lille; change_event gennemsøges
+  -- kun fra grænsen via indekset (change_set_id, seq).
+  SELECT min(w.created_at) INTO v_t0 FROM private.creation_import_write w JOIN private.creation_import_batch b ON b.batch_id=w.batch_id
+   WHERE w.import_id=p_import_id AND b.koersel=v_import.koersel;
   IF v_t0 IS NOT NULL THEN
     SELECT min(cs.id) INTO v_lav FROM public.change_set cs WHERE cs.created_at>=v_t0-interval '1 hour';
   END IF;
-  IF v_lav IS NOT NULL THEN
+  IF v_lav IS NOT NULL AND (v_frist IS NULL OR v_hoej IS NOT NULL) THEN
     -- En fremmed change_event på en række i sættet, eller på en række, der hører til en af importens personer (et faktum, en relation, et
     -- medlemskab ...). Importens egne sæt (INSERT på change_set på skrivelisten, også skjulets reversaler) tæller ikke.
     SELECT cs.created_at AS t,ce.change_set_id AS cs_id,ce.tabel AS tabel INTO v_hit
       FROM public.change_event ce JOIN public.change_set cs ON cs.id=ce.change_set_id
-     WHERE ce.change_set_id>=v_lav
+     WHERE ce.change_set_id>=v_lav AND (v_hoej IS NULL OR ce.change_set_id<=v_hoej) AND (v_frist IS NULL OR cs.created_at<v_frist)
        AND ce.tabel=ANY(v_tabeller||private.import_vindue_persontabeller())
        AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=p_import_id AND w.tabel='change_set' AND w.op='INSERT'
                           AND w.pk=jsonb_build_object('id',ce.change_set_id))
@@ -35137,7 +35151,7 @@ BEGIN
     -- En redaktørs narrativfortrydelse (eller anden publiceringshændelse) på en af importens narrativer under et sæt, importen ikke ejer.
     SELECT cs.created_at AS t,e.change_set_id AS cs_id INTO v_hit2
       FROM private.narrative_publication_event e JOIN public.change_set cs ON cs.id=e.change_set_id
-     WHERE e.change_set_id>=v_lav
+     WHERE e.change_set_id>=v_lav AND (v_hoej IS NULL OR e.change_set_id<=v_hoej) AND (v_frist IS NULL OR cs.created_at<v_frist)
        AND e.narrative_id IN (SELECT (w.pk->>'id')::bigint FROM private.creation_import_write w
                                WHERE w.import_id=p_import_id AND w.tabel='narrative' AND w.op='INSERT')
        AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=p_import_id AND w.tabel='change_set' AND w.op='INSERT'
@@ -35148,10 +35162,6 @@ BEGIN
   IF v_hit.cs_id IS NOT NULL THEN v_detalje:=jsonb_build_object('change_set_id',v_hit.cs_id,'tabel',v_hit.tabel);
   ELSIF v_hit2.cs_id IS NOT NULL THEN v_detalje:=jsonb_build_object('change_set_id',v_hit2.cs_id,'tabel','private.narrative_publication_event');
   ELSIF v_vaek THEN v_detalje:=jsonb_build_object('raekke_vaek',true);
-  END IF;
-  -- Fristen: 14 dage efter første publicering, også mens importen er skjult.
-  IF v_import.publiceret_at IS NOT NULL AND v_import.publiceret_at+interval '14 days'<=clock_timestamp() THEN
-    v_frist:=v_import.publiceret_at+interval '14 days';
   END IF;
   IF v_frem_t IS NULL AND v_frist IS NULL THEN
     RETURN jsonb_build_object('lukket',false,'registreret',false);
