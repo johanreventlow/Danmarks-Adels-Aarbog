@@ -529,6 +529,21 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 98. Dataaudit runde 2: fem rettelser og seks nye oplysninger — LIVE i prod (2026-12-20)
+
+Kun data, ingen DDL. Projektejeren kørte `tools/dataaudit/rettelser/runde2.zsh` efter grøn CI på PR #757: backup, prøve
+(`PROEVE_OK` med fortryd-test) og kørsel (`KOERSEL_OK`). Ændringssæt **9834-9844**. Runbook:
+`docs/runbooks/2026-12-20-dataaudit-runde2.sql`; beslutning: `docs/decisions.md` 2026-12-20.
+
+- 948: dødsfaktum 9327 (»afgik 1746«) er trukket tilbage; biografien og hændelse 2541 er uændrede.
+- 1116 og 1129: linjeskiftet i titlen er et mellemrum. 1047: citation 11104 citerer hendes egen post.
+- Familie 659's vielse (faktum 11985) har intet sted.
+- Nye oplysninger: 637 † ca. 1620 og »levede 1564«, 1492 † o. 1625, 645 bisat i Neustadt Kirke, 1518 begravet i
+  Neustadt, 1526 begravet 11. april 1661 i Egernførde. De stod før §96 på 108, 116 og 1045.
+- Kendt rest: 1939's eget »† 1660« mangler på 1526.
+
+Efterkontrolleret med læsninger 20/12. Fortryd: wrapperens `--fortryd`. Backup: `~/.private/dataaudit-runde2/`.
+
 ## 97. Byejendom og ejerforhold med kilde — blok `byejendom-ejerforhold` — LIVE i prod (2026-12-20)
 
 **Kørt 20/12** efter grøn CI på PR #750 og projektejerens ja, via `supabase-write` (MCP) med blokkens tekst fra
