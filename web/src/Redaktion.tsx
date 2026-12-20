@@ -114,6 +114,7 @@ const nyOplysningNoegle = (pid: string, felt: string) => `oplysning:ny:${pid}:${
 const laesefejlNoegle = (assertionId: number) => `oplysning:laesefejl:${assertionId}`;
 const historieNoegle = (storyId: number | null) => `historie:${storyId ?? 'ny'}`;
 const uploadNoegle = (nr: number) => `upload:${nr}`;
+const GODS_FORAELDET = 'Godslisten kunne ikke hentes igen. Det, du ser, kan være forældet.';
 const NY_UDGAVE_NOEGLE = 'narrativ:ny-udgave';
 // Et fieldset uden eget udseende: låser alle felter i én formular, mens den gemmes.
 const FELTGRUPPE = { border: 0, padding: 0, margin: 0, minWidth: 0 } as const;
@@ -828,6 +829,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 
   // Lazy entitets-liste pr. type, kun ÉN gang (ref-dedup → effekten genkører ikke når cachen fyldes).
   const fetchedRef = useRef<Set<string>>(new Set());
+  const godsGenRef = useRef(0); // et ældre svar må ikke vise godslisten fra før den seneste ændring
   const mediaInputRef = useRef<HTMLInputElement>(null);
   // Ryd den midlertidige preview-blob-URL når valget skiftes/annulleres/gemmes (undgår at ophobe
   // objectURL'er en session igennem).
@@ -839,13 +841,16 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     if (entity === 'media') { refreshMediaBibliotek(); return; }
     if (entity === 'person' || fetchedRef.current.has(entity)) return;
     fetchedRef.current.add(entity);
-    fetchEntityRecords(entity).then((rs) => setRecCache((c) => ({ ...c, [entity]: rs }))).catch(() => fetchedRef.current.delete(entity));
+    const gen = godsGenRef.current;
+    const gods = entity === 'estate' || entity === 'majorat';
+    fetchEntityRecords(entity).then((rs) => { if (!gods || gen === godsGenRef.current) setRecCache((c) => ({ ...c, [entity]: rs })); }).catch(() => fetchedRef.current.delete(entity));
   }, [entity, refreshMediaBibliotek]);
   // #555: godsredigeringens vælgere (gård, majorat, sammenlægning) bruger hele godslisten — også på en majoratside.
   useEffect(() => {
     if ((entity !== 'majorat' && entity !== 'estate') || role !== 'redaktion' || fetchedRef.current.has('estate')) return;
     fetchedRef.current.add('estate');
-    fetchEntityRecords('estate').then((rs) => setRecCache((c) => ({ ...c, estate: rs }))).catch(() => fetchedRef.current.delete('estate'));
+    const gen = godsGenRef.current;
+    fetchEntityRecords('estate').then((rs) => { if (gen === godsGenRef.current) setRecCache((c) => ({ ...c, estate: rs })); }).catch(() => fetchedRef.current.delete('estate'));
   }, [entity, role]);
 
   useEffect(() => {
@@ -1116,7 +1121,14 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   }, [mediaTilknytPicker, recCache, lineages.length]);
 
   const curPerson = persons.find((p) => p.id === recordId) ?? null;
-  const curRecord = records.find((r) => r.id === recordId) ?? null;
+  // Skifter det viste majorat art, forsvinder det af majoratlisten. Siden bliver stående til næste valg: de andre formularer på den
+  // kan have ugemt tekst (#552).
+  const vistMajoratRef = useRef<string | null>(null);
+  const iListen = records.find((r) => r.id === recordId) ?? null;
+  if (entity !== 'majorat') vistMajoratRef.current = null;
+  else if (iListen) vistMajoratRef.current = recordId;
+  const curRecord = iListen
+    ?? (entity === 'majorat' && recordId && vistMajoratRef.current === recordId ? (recCache.estate ?? []).find((r) => r.id === recordId) : null) ?? null;
 
   const vaabenId = entity === 'arms' && role === 'redaktion' ? curRecord?.id : undefined;
   const [vaabenRevision, setVaabenRevision] = useState(0);
@@ -1453,12 +1465,36 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // #555: godsredigering. Efter en LIVE-ændring genindlæses gods- og majoratlisterne (et nyt navn, en ny art eller en
   // sammenlægning flytter poster mellem dem) og koblingerne (godsRevision).
   const refreshGodser = useCallback(() => {
+    const gen = ++godsGenRef.current;
     for (const e of ['estate', 'majorat']) {
       fetchedRef.current.add(e);
-      fetchEntityRecords(e).then((rs) => setRecCache((c) => ({ ...c, [e]: rs }))).catch(() => fetchedRef.current.delete(e));
+      fetchEntityRecords(e).then((rs) => {
+        if (gen !== godsGenRef.current) return;
+        if (e === 'estate') {
+          // Er det viste gods væk, forsvinder dets formularer; ugemt tekst i dem nævnes.
+          const { entity: ent, recordId: id } = valgtRef.current;
+          const tabt = (ent === 'estate' || ent === 'majorat') && !rs.some((r) => r.id === id) ? ugemteLinjer(`gods:${id}`) : [];
+          if (tabt.length) visFejl('En formular er lukket', 'Godset findes ikke længere i listen. Det, du havde skrevet, er ikke gemt:', tabt);
+        }
+        setRecCache((c) => ({ ...c, [e]: rs }));
+        setLoadErr((fejl) => (fejl === GODS_FORAELDET ? null : fejl));
+      }).catch(() => {
+        if (gen !== godsGenRef.current) return;
+        fetchedRef.current.delete(e);
+        setLoadErr(GODS_FORAELDET);
+      });
     }
     setGodsRevision((v) => v + 1);
-  }, []);
+  }, [visFejl]);
+  // Et gemt navn og en gemt art står i listerne med det samme, så de gamle værdier ikke vises igen ved en langsom eller fejlet hentning.
+  const godsAendret = (id: string, rettet?: { navn: string; slags: string }) => {
+    if (rettet) {
+      const ret = (rs: EntityRecord[] | undefined, uden: string) => rs?.map((r) => (r.id !== id ? r
+        : { ...r, label: rettet.navn, slags: rettet.slags || null, sub: rettet.slags || uden }));
+      setRecCache((c) => ({ ...c, ...(c.estate && { estate: ret(c.estate, 'gods')! }), ...(c.majorat && { majorat: ret(c.majorat, 'majorat')! }) }));
+    }
+    refreshGodser();
+  };
   const opretGods = async (navn: string) => {
     const res = await run({ art: 'opretEstate', subjektType: 'estate', subjektId: '', payload: { navn: navn.trim() } }, 'Opret gods');
     if (!res || res.dryRun) return;
@@ -3703,8 +3739,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             sources={sources}
             personer={persons}
             run={run}
-            onAendret={refreshGodser}
-            onSammenlagt={(tilId) => { refreshGodser(); openRecord('estate', tilId); }}
+            onAendret={(rettet) => godsAendret(curRecord.id, rettet)}
+            onSammenlagt={(tilId) => openRecord('estate', tilId)}
           />
         )}
         {erGodsSide && role === 'redaktion' && (
@@ -3719,7 +3755,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 onSaet={async (ejerType, ejerId, valgtVaabenId) => {
                   const res = await run({ art: 'saetVaaben', subjektType: ejerType, subjektId: ejerId,
                     ejerType, ejerId, vaabenId: valgtVaabenId }, valgtVaabenId ? 'Sæt våben' : 'Fjern våben');
-                  if (res?.direkte && !res.dryRun) setVaabenRevision((v) => v + 1);
+                  const gemt = !!res?.direkte && !res.dryRun;
+                  if (gemt) setVaabenRevision((v) => v + 1);
+                  return gemt;
                 }} />
             : <p style={{ fontSize: 13, color: T.inkMuted }}>
                 {vaabenEjere?.noegle === vaabenNoegle && vaabenEjere?.fejl
