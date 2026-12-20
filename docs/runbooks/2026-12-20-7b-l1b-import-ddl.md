@@ -22,8 +22,8 @@ stopper **før enhver forbindelse**, hvis en SHA-256 afviger.
 |---|---|---|
 | blok `import-rygrad-l1b` (udtræk af `db-migrations.sql`, 5.190 linjer) | PR 2's DDL | `7cec394a3ec238fb0e5990472b6564113cae8330671595bbba32228d0100e1f3` |
 | blok `import-fortryd-l1b` (udtræk, 4.769 linjer) | PR 3's DDL | `569834e81ce6d7c8a63fee70c0998318f97417ac768af79da0d0aaa8a15ef5bd` |
-| [`2026-12-20-7b-l1b-import-foer.sql`](2026-12-20-7b-l1b-import-foer.sql) | før-måling og stopvagter (læsende) | `68eb8c80f62ca6220f393d6076237f1ed97121033b247bd731211bc0ead891c8` |
-| [`2026-12-20-7b-l1b-laase-rapport.sql`](2026-12-20-7b-l1b-laase-rapport.sql) | låse holdt til COMMIT (læsende) | `07f4bfb2f18d39983fba30d946c2fda614f51263f841e34fbd85113571f55e66` |
+| [`2026-12-20-7b-l1b-import-foer.sql`](2026-12-20-7b-l1b-import-foer.sql) | før-måling og stopvagter (læsende) | `38819b259e3a13d1d0812dc0725aaa31c15bd1b209a58b10e9c669a4a79f97ec` |
+| [`2026-12-20-7b-l1b-laase-rapport.sql`](2026-12-20-7b-l1b-laase-rapport.sql) | låse holdt til COMMIT (læsende) | `6090a21789bf2769fc7c7f1b25e52f03449456d48a32dbcddafd75bfdf5cf467` |
 | syv verify-enheder i rækkefølge (se afsnit 5) | efterkontrol | `3d37f81ec78648350f2e2f1e1bb8bd5cb3dab33b0952c65378ff03ec2ddcee17` |
 | [`2026-12-20-7b-l1b-maaling.sql`](2026-12-20-7b-l1b-maaling.sql) | generalprøvens måling (kun kopi) | `13386cc61aedf578e03d48715475882ff237099c33b6a470495781cdd61640f9` |
 | [`tools/7b-l1b-ddl/koer-blok.zsh`](../../tools/7b-l1b-ddl/koer-blok.zsh) | prod-scriptet | (bundet af commit) |
@@ -68,10 +68,11 @@ Udskriften gemmes i `~/.private/7b-l1b/foer-<tid>.txt`.
 | `L1B_OPERATIONER` | 1 CHECK med 20 operationer (efter L1a). |
 | `L1B_AABNE_BATCHES` | 0 (`reimport_batch` med status `open`). |
 | `L1B_IMPORTER` | `ingen`. Er der rækker i `private.creation_import`, stopper filen (`L1B_FOER_IMPORT_FINDES`): `publiceret_at` efterfyldes ikke (fund 5), og projektejeren skal vælge. Prod havde 0 den 20/12. |
-| `L1B_ANDRE_SESSIONER` | Notér tallet. Kører en anden session en import-, fortryd- eller sletteskrivning, stopper filen (`L1B_FOER_AKTIV_SESSION`). |
+| `L1B_ANDRE_SESSIONER` | Notér tallet. Kører en anden session en import-, fortryd- eller sletteskrivning, stopper filen (`L1B_FOER_AKTIV_SESSION`). Vagten læser forespørgslens tekst, så en anden samtidig forespørgsel, der blot nævner navnene (fx en MCP- eller dashboardforespørgsel), udløser også stoppet: vent, til den er færdig, og kør igen. Scriptets egne målinger (`application_name` `7b-l1b-ddl`/`7b-l1b-generalproeve`) tælles ikke med. |
+| `L1B_FOER_SESSIONER_USYNLIGE` | Stopper, hvis forbindelsens rolle ikke må se andre rollers sessioner (hverken superbruger eller medlem af `pg_read_all_stats`), eller hvis en session vises som `<insufficient privilege>`. Så ville sessionsvagten være blind. **Projektejeren vælger:** give rollen `pg_read_all_stats` (en DDL-beslutning) eller selv bekræfte pausen (afsnit 4.2) og få vagten ændret i en ny, hash-godkendt før-fil. Scriptet vælger ikke. |
 | `L1B_ANON_OK` | 0 levende eller private personer synlige for anon. Notér `anon_synlige_personer`: det skal være det samme efter DDL. |
 | Rækkeantal | Notér `change_event`, `change_set`, `reimport_event`, `narrative_publication_event` og `creation_import*` (20/12: 21.533, –, 5.932, 4.707, 0). |
-| Grænser | Notér `statement_timeout` og `lock_timeout` for forbindelsens rolle og rolleindstillingerne for `authenticated`, `anon` og `authenticator` (fund 6; prods rolle har 2 min). |
+| `L1B_GRAENSER` | Notér `statement_timeout` og `lock_timeout` for forbindelsens rolle (linjen står i terminalen) og rolleindstillingerne for `authenticated`, `anon` og `authenticator` (fund 6; prods rolle har 2 min). |
 
 **De forventede før-md5'er er målt lokalt** på en base bygget som opgraderingstesten (bootstrap + `65725957`'s
 `schema.sql`, `db-migrations.sql` og `db-rls.sql`) og samme base med blokkene lagt på (tilstandene `mellem` og `efter`).
@@ -110,8 +111,10 @@ Resuméet (`<udmappe>/00-resume.txt`) har kun tider, tilstande, tællinger og OK
 |---|---|---|
 | PR 2: før-måling + blok + rapport | 86-122 ms; blokkens sætninger i alt ca. 20-37 ms, største 6 ms | — |
 | PR 2: ACCESS EXCLUSIVE til COMMIT | 7 private tabeller: `creation_import`, `_disposition`, `_godkendelse`, `_udskudt`, `reimport_authorization`, `reimport_1939_authorization`, `reimport_event` | ingen public-tabel |
+| PR 2: andre låse til COMMIT | SHARE ROW EXCLUSIVE på **`public.person`, `public.family`**, `private.interpretation` og fire `creation_import*`; SHARE på tre `creation_import*`; ingen advisory-lås | spærrer skrivere (ikke læsere) på person og family i ca. 100 ms |
 | PR 3: før-måling + blok + rapport | 89-90 ms; sætninger ca. 20 ms, største 6 ms | — |
 | PR 3: ACCESS EXCLUSIVE til COMMIT | 7 private tabeller: `creation_import`, `_batch`, `_fortrydelse`, `_fortrydelse_raekke`, `_slettetilladelse`, `_udskudt`, `reimport_event` | ingen public-tabel |
+| PR 3: andre låse til COMMIT | SHARE ROW EXCLUSIVE på `private.reimport_batch` og fire `creation_import*`; SHARE på tre `creation_import*`; ingen advisory-lås | ingen public-tabel |
 | Verify-enhederne | 7 af 7 OK | — |
 | Aktivér / skjul / fortryd (change_set ACCESS EXCLUSIVE) | 52 / 39 / 353 ms (5 personer, 1.238 skrivelisterækker, 60 rækkekopier) | — |
 | Preview | 117 ms | — |
@@ -120,7 +123,10 @@ Resuméet (`<udmappe>/00-resume.txt`) har kun tider, tilstande, tællinger og OK
 
 **På prod-kopien:** skriv tallene ind i prodloggen og sammenhold dem med grænserne:
 - Blokkenes ACCESS EXCLUSIVE ligger kun på private tabeller, som læserne ikke rører. Gæsternes kald står derfor ikke i kø
-  bag DDL'en. Er en blok over 1 sekund på kopien, så forelæg tallet, før prod.
+  bag DDL'en. PR 2 spærrer dog **skrivninger** på `person` og `family` (SHARE ROW EXCLUSIVE, fordi nye tabeller får fremmednøgler til dem) i
+  blokkens ca. 100 ms; en redaktørskrivning venter så lidt, og en åben redaktørtransaktion på dem kan omvendt give `55P03`
+  (afsnit 4). Låserapporten i deploy-udskriften navngiver alle relationer pr. låsetype (undtagen ren læsning) og alle
+  andre låse. Er en blok over 1 sekund på kopien, så forelæg tallet, før prod.
 - Vinduesopslaget er lineært i antallet af hændelser efter importens start (kendt rest fra B60). Med prods 21.533
   hændelser i alt svarer det til højst ca. 1,7 s, selv hvis alle lå efter importen. Det kører under change_set-låsen i
   fortrydelsen; ved ca. 1,5 mio. hændelser efter en import ville det ramme prods 2 minutter.
@@ -134,8 +140,8 @@ ingen af blokkens funktioner fandtes bagefter.
 
 ## 4. Prod i projektejerens eget shell
 
-1. Projektejeren giver ja til det commit og de hashes, generalprøven brugte. Har prod-kataloget eller main flyttet sig
-   siden (afsnit 1), gentages generalprøven.
+1. Projektejeren giver ja til det commit og de hashes, generalprøven brugte, **og har valgt (a) eller (b) i afsnit 7.2**.
+   Har prod-kataloget eller main flyttet sig siden (afsnit 1), gentages generalprøven.
 2. **Pause:** ingen redigering i Redaktionen, ingen import, ingen personsletning og ingen fortryd fra før-målingen til
    efterkontrollen. Overgangene og personsletningen tager låse i modsat rækkefølge (slutreview fund 9), og
    før-målingen stopper, hvis en sådan skrivning kører.
@@ -168,17 +174,35 @@ ingen af blokkens funktioner fandtes bagefter.
 
 **Fejl under en blok:**
 - `55P03` (`lock_timeout`), `57014` (`statement_timeout`) eller `40P01` (deadlock): transaktionen er rullet tilbage, intet
-  er ændret. Find låseholderen, vent, og kør samme kommando igen:
+  er ændret. Find låseholderen, vent, og kør samme kommando igen. Forespørgslen er generisk: den viser alle andre
+  sessioners låse på relationer i `public`/`private` (undtagen ren læsning, `AccessShareLock`, som kun spærrer for blokkenes
+  ACCESS EXCLUSIVE på private tabeller og derfor også vises for dem) og alle advisory-låse. Blokkene venter på mere end de
+  tabeller, de opretter: PR 2 tager SHARE ROW EXCLUSIVE på `public.person`, `public.family` og `private.interpretation`
+  (afsnit 3), så en åben redaktørtransaktion på en person kan give `55P03`.
   ```sql
-  SELECT a.pid, a.usename, a.application_name, a.state, l.mode, a.xact_start
+  SELECT a.pid, a.usename, a.application_name, a.state, l.locktype, l.mode,
+         coalesce(l.relation::regclass::text, format('advisory %s/%s', l.classid, l.objid)) AS hvad,
+         round(extract(epoch FROM clock_timestamp() - a.xact_start)) AS sek_i_transaktion
     FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
    WHERE l.granted AND a.pid <> pg_backend_pid()
-     AND l.relation IN ('private.creation_import'::regclass, 'private.reimport_event'::regclass,
-                        'private.reimport_authorization'::regclass, 'public.change_set'::regclass);
+     AND (l.locktype = 'advisory'
+          OR (l.locktype = 'relation'
+              AND l.relation IN (SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                                  WHERE n.nspname IN ('public', 'private'))
+              AND (l.mode <> 'AccessShareLock'
+                   OR l.relation IN (SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                                      WHERE n.nspname = 'private'))))
+   ORDER BY a.xact_start, a.pid;
   ```
+  Under ventetiden viser `SELECT pid, pg_blocking_pids(pid) FROM pg_stat_activity WHERE application_name = '7b-l1b-ddl'`
+  præcis hvem deploy-sessionen venter på (scriptet sætter `PGAPPNAME=7b-l1b-ddl`).
 - En af før-filens stopkoder (`L1B_FOER_*`): intet er ændret. **Kør ikke igen**, før årsagen er afklaret.
-- **Mistet forbindelse:** kør `zsh tools/7b-l1b-ddl/koer-blok.zsh --foer`. `L1B_TILSTAND` siger, hvor prod står (`foer`,
-  `mellem` eller `efter`); en blok er enten helt med eller slet ikke.
+- **Mistet forbindelse** (scriptet siger `UDFALD UKENDT — kør --foer for at se tilstanden`; det genkender `FATAL`, »connection
+  to server was lost«, »server closed the connection« og psql's exit 2): ryger forbindelsen under selve COMMIT, kan blokken
+  være committet eller ej. Kør `zsh tools/7b-l1b-ddl/koer-blok.zsh --foer`. `L1B_TILSTAND` siger, hvor prod står (`foer`,
+  `mellem` eller `efter`); en blok er enten helt med eller slet ikke. Står tilstanden til den nye, så send
+  `NOTIFY pgrst, 'reload schema'` og kør efterkontrollen; ellers kør samme kommando igen. En forkert genkørsel er ufarlig:
+  `forvent`-vagten stopper den.
 
 **Mellemtilstanden** (PR 2's blok er committet, PR 3's endnu ikke, fx efter `55P03`): prod er konsistent. Importens
 rygrad-writere findes, men kan kun bruges med en importautorisation, som kun `service_role` kan udstede, og ingen
@@ -251,6 +275,20 @@ skifter hver `reimport_event`'s operations-CHECK, som gennemløber tabellens ræ
 (slutreview fund 12; tabellen er privat, læserne rører den ikke).
 
 ### 7.2 Efter COMMIT
+
+> **Projektejerens valg før prod (review-fund 6): skal der være en forberedt DDL-fortryd?**
+>
+> Blokkene giver 25 levende prodfunktioner ny krop, bl.a. redaktørens daglige værktøjer `red_slet_person_helt`,
+> `red_fortryd_change_set` og `red_publicer_*` (afsnit 6). Opfører en af dem sig forkert efter DDL'en, er vejen i dag en ny
+> blok gennem hele ceremonien (timer, ikke minutter).
+>
+> - **(a) Acceptér som nu:** ingen fortryd-fil. Fejl rettes fremad. Reviewets vurdering: acceptabelt med én redaktør og
+>   0 importer. Ceremonien kan køres straks.
+> - **(b) Få en forberedt fortryd-fil først:** en lille fil, der lægger de 25 kroppe fra `65725957` tilbage (med md5-kontrol
+>   mod før-filens `foer`-kolonne) og lader de nye tabeller og funktioner stå inaktive. Den skal skrives, prøves i
+>   generalprøven og hash-godkendes, før prod. Ceremonien udskydes, til det er gjort.
+>
+> Valget noteres i prodloggen. Indtil projektejeren har valgt, gælder (a) ikke som afgjort.
 
 Der er **ingen forberedt DDL-fortryd** for de to blokke. Det, der kan lade sig gøre:
 - **Fremad-rettelse** (anbefalet): en ny navngiven blok med rettede kroppe, gennem samme ceremoni.
