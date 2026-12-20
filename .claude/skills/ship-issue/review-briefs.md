@@ -1,7 +1,8 @@
 # Review-briefs (trin 5 og 6)
 
-Send begge briefs i **én besked** som to Agent-kald med `model` sat eksplicit. Erstat `<…>`, og tilføj intet om din
-egen vurdering af koden.
+Start begge i **én besked** (trin 5): A går til Codex (`gpt-6.2-sol`, prompten starter med »START STRAKS«), og B
+går til en Agent med `model: "opus"` og `effort: "high"`. Erstat `<…>`, og tilføj intet om din egen vurdering af
+koden.
 
 ## Fælles ramme (indsættes øverst i begge)
 

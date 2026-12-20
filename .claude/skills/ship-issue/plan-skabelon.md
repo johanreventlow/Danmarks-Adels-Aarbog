@@ -65,7 +65,7 @@ Udfyldes i trin 7. En tom række betyder ikke gjort.
 | V2 | Nye tests består | | exit 0 | | |
 | V3 | Main flettet ind, hvis rykket | `git fetch origin` · `git merge origin/main` | ingen konflikt | | |
 | V4 | Lokal CI på endelig HEAD | `python3 tools/ci-lokalt/ci_lokalt.py` | exit 0 · ALLE GRØNNE | | |
-| V5 | e2e (hvis web/) | `PLAYWRIGHT_PORT=5293 … npx playwright test` | exit 0 | | |
+| V5 | e2e (hvis web/) | `PLAYWRIGHT_PORT=5293 … npm --workspace web exec -- playwright test` | ingen nye røde specs mod origin/main | | |
 | V6 | Fixture- og mock-søgning (hvis typer/felter ændret) | trin 4 | alle steder opdateret | | |
 | V7 | Plan-specifikke målinger | … | … | | |
 | V8 | CI på PR'en | `gh pr checks <nr> --watch` | alle grønne | | |
