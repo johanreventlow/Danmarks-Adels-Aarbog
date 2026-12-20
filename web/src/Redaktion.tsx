@@ -736,7 +736,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     narrativGenRef.current++; // et igangværende slægts/linje-narrativsvar må ikke lande i person-state
     const aktuel = () => gen === personGenRef.current;
     const meld = (e: unknown) => { if (aktuel()) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); };
-    setEvidence(null); setHaendelser([]); setStories([]); setStoryEditor(null); setHaendelseNotice(''); setRetKildeHaendelse(null); setNarrativFokus(null); setFamilie(null); setRelationer(null); setSammeSom([]); setEditingAssert(null); setAddingFact(null); setAddingNyFelt(null); setBekraeft(null);
+    setEvidence(null); setHaendelser([]); setStories([]); setStoryEditor(null); setHaendelseNotice(''); setRetKildeHaendelse(null); setNarrativFokus(null); setFamilie(null); setRelationer(null); setSammeSom([]); setEditingAssert(null); setLaesefejlAssert(null); setAddingFact(null); setAddingNyFelt(null); setBekraeft(null);
     fetchPersonEvidence(id).then((v) => { if (aktuel()) setEvidence(v); }).catch(meld);
     fetchHaendelserForPerson(id).then((v) => { if (aktuel()) setHaendelser(v); }).catch(meld);
     fetchStoriesForPerson(id).then((v) => { if (aktuel()) setStories(v); }).catch(meld);
@@ -2402,6 +2402,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const lfVaerdi = sc(lfKey + ':v', laesefejlStartvaerdi(f, o));
     const lfBekraeft = sc(lfKey + ':ok') === '1';
     const lfDato = DATE_FELT.has(f.felt) && lfVaerdi.trim() !== '' ? normaliserOcrDato(lfVaerdi.trim()) : null;
+    const lfGemmer = !!gemmerKilde[lfKey];
     const lfKald = laesefejl ? byggOcrPaastand(f, o, lfVaerdi, lfBekraeft) : null;
     const edKey = 'ed:' + o.assertionId;
     const binder = role === 'redaktion'; // kun redaktionen binder kilder; medlemmer sender fritekst-forslag
@@ -2413,7 +2414,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 5 }}>Ret læsefejl</div>
             <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 7 }}>Retter bogens tekst, som den står trykt — ingen ny påstand. Originalen gemmes i påstandens historik.</div>
-            <input value={lfVaerdi} onChange={(e) => setSc(lfKey + ':v', e.target.value)} placeholder="Teksten som den står i bogen" style={inp} />
+            <input value={lfVaerdi} onChange={(e) => { setSc(lfKey + ':v', e.target.value); setSc(lfKey + ':ok', ''); }} placeholder="Teksten som den står i bogen" style={inp} />
             {lfDato && (lfDato.understood
               ? <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 6 }}>Forstået som {datoForstaaet(lfDato.min, lfDato.max)}</div>
               : <div style={{ fontSize: 12.5, color: T.danger, marginTop: 6 }}>
@@ -2423,13 +2424,16 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                     Gem alligevel uden fortolket dato
                   </label>
                 </div>)}
+            {kildeFejl[lfKey] && <div style={{ fontSize: 12.5, color: T.danger, marginTop: 6 }}>{kildeFejl[lfKey]}</div>}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 9 }}>
               <div onClick={() => {
-                if (!lfKald) return;
-                run({ art: 'retLaesefejl', subjektType: 'person', subjektId: pid, assertionId: String(lfKald.p_assertion_id),
-                  payload: { forventet: lfKald.p_forventet, ny: lfKald.p_ny } }, 'Ret læsefejl');
-                setLaesefejlAssert(null);
-              }} aria-disabled={!lfKald} style={{ ...btnGreen, opacity: lfKald ? 1 : 0.45, cursor: lfKald ? 'pointer' : 'not-allowed' }}>Gem rettelse</div>
+                if (!lfKald || lfGemmer) return;
+                // Formen lukkes først, når kaldet er lykkedes — og kun hvis samme form på samme person stadig er åben.
+                const gen = personGenRef.current;
+                void gemOplysning(lfKey, { art: 'retLaesefejl', subjektType: 'person', subjektId: pid, assertionId: String(lfKald.p_assertion_id),
+                  payload: { forventet: lfKald.p_forventet, ny: lfKald.p_ny } }, 'Ret læsefejl',
+                  () => { if (personGenRef.current === gen) setLaesefejlAssert((cur) => (cur === o.assertionId ? null : cur)); });
+              }} aria-disabled={!lfKald || lfGemmer} style={{ ...btnGreen, opacity: lfKald && !lfGemmer ? 1 : 0.45, cursor: lfKald && !lfGemmer ? 'pointer' : 'not-allowed' }}>Gem rettelse</div>
               <div onClick={() => setLaesefejlAssert(null)} style={btnGhost}>Annullér</div>
             </div>
           </div>
