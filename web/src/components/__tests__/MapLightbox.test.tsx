@@ -2,8 +2,9 @@
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MapLightbox, ExpandableMiniMap } from '../MapLightbox';
 import type { GeoPoint } from '../../data/types';
+import { MINI_MAX_ZOOM } from '@daa/map-style';
 
-const geoMap = vi.fn((_props: { visTal?: boolean; fuldSkaerm?: boolean; mode?: string; onVaelgPerson?: unknown; onVaelgGods?: unknown; personNavn?: unknown }) => null);
+const geoMap = vi.fn((_props: { tilpasMaxZoom?: number; visTal?: boolean; fuldSkaerm?: boolean; mode?: string; onVaelgPerson?: unknown; onVaelgGods?: unknown; personNavn?: unknown }) => null);
 vi.mock('../GeoMap', () => ({ GeoMap: (props: Parameters<typeof geoMap>[0]) => geoMap(props) }));
 
 const POINTS: GeoPoint[] = [
@@ -15,6 +16,11 @@ describe('MapLightbox', () => {
     render(<MapLightbox points={POINTS} onClose={vi.fn()} />);
     expect(screen.getByTestId('map-lightbox-backdrop')).toBeTruthy();
     expect(screen.getByTestId('map-lightbox-content')).toBeTruthy();
+  });
+
+  it('det forstørrede kort åbner på landsdelsniveau', () => {
+    render(<MapLightbox points={POINTS} onClose={vi.fn()} />);
+    expect(geoMap.mock.lastCall?.[0]).toMatchObject({ mode: 'explorer', tilpasMaxZoom: MINI_MAX_ZOOM });
   });
 
   it('det forstørrede kort viser ikke tal og har ingen klikhandling', () => {

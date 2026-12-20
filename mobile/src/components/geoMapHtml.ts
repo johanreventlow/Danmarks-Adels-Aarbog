@@ -85,12 +85,19 @@ export function seglRegistreringJs(): string {
   });`;
 }
 
-export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle?: string): string {
+/** opts.tilpasMaxZoom: loft for den automatiske tilpasning til punkterne (ikke for brugerens zoom); udeladt = minikortets
+ *  loft i mini, 15 i explorer. opts.visTal: tal på seglene og klyngesummen; minikortet viser aldrig tal. */
+export function geoMapHtml(
+  points: GeoPoint[], mode: 'mini' | 'explorer', noegle?: string,
+  opts?: { tilpasMaxZoom?: number; visTal?: boolean },
+): string {
   const bounds = boundsOf(points);
   const fitBounds = bounds
     ? `[[${bounds.minLon},${bounds.minLat}],[${bounds.maxLon},${bounds.maxLat}]]`
     : null;
   const interactive = mode === 'explorer';
+  const visTal = interactive && (opts?.visTal ?? true);
+  const tilpasMaxZoom = opts?.tilpasMaxZoom ?? (mode === 'mini' ? MINI_MAX_ZOOM : 15);
   // Fast forklaring af de hule punkter (PE 3/12, valg c): kun når mindst ét punkt er omtrentlig/lånt, og ikke i
   // minikortet. Teksten er en konstant (ingen data fra punkterne), så den kan stå som HTML.
   const samling = samlKortSteder(points, {});
@@ -113,7 +120,7 @@ export function geoMapHtml(points: GeoPoint[], mode: 'mini' | 'explorer', noegle
   const features = samling.steder.map((s) => ({
     type: 'Feature' as const,
     geometry: { type: 'Point' as const, coordinates: [s.lon, s.lat] },
-    properties: { ...kortStedEgenskaber(s, false, interactive), pointJson: JSON.stringify(foerste.get(s.noegle)) },
+    properties: { ...kortStedEgenskaber(s, false, visTal), pointJson: JSON.stringify(foerste.get(s.noegle)) },
   }));
   const style = daaKortStil({ kilde: protomapsKilde(noegle), glyphs: KORT_GLYPHS });
   const skrift = [...KORT_SKRIFTER.normal];
@@ -153,14 +160,14 @@ ${MAPLIBRE_TAGS}
     map.addLayer(${indlejr(skyggeLag(Colors.bordeaux))});
     const seglBillede = ['concat', 'segl-', ['get', 'art'], '-', ['get', 'variant']];
     const erSamlet = ['==', ['get', 'art'], 'samlet'];
-    // Tal kun i det store kort (visTal er false i minikortet): midt i det samlede segl, ellers ved siden af.
+    // Tal kun når visTal (aldrig i minikortet; fra i Livsrejse-fuldskærmen): midt i det samlede segl, ellers ved siden af.
     const talTekst = ['case', ['all', ['get', 'visTal'], ['any', erSamlet, ['>', ['get', 'antal'], 1]]], ['to-string', ['get', 'antal']], ''];
     const talOffset = ['case', erSamlet, ['literal', [0, 0]], ['literal', [1.5, 0]]];
     const variant = ['get', 'variant'];
     const fyldtSamlet = ['all', erSamlet, ['any', ['==', variant, 'fuld'], ['==', variant, 'graa']]];
     const OVERLAP = { 'icon-allow-overlap': true, 'text-allow-overlap': true, 'icon-ignore-placement': true };
     ${interactive ? `map.addLayer({ id: 'kort-klynger', type: 'symbol', source: 'kort-steder', filter: ['has', 'point_count'],
-      layout: { 'icon-image': 'segl-samlet-fuld', 'text-field': ['to-string', ['get', 'sum']], 'text-size': 12, 'text-font': ${indlejr(skrift)}, ...OVERLAP },
+      layout: { 'icon-image': 'segl-samlet-fuld', 'text-field': ${visTal ? "['to-string', ['get', 'sum']]" : "''"}, 'text-size': 12, 'text-font': ${indlejr(skrift)}, ...OVERLAP },
       paint: { 'text-color': '#fff' } });` : ''}
     map.addLayer({ id: 'kort-steder', type: 'symbol', source: 'kort-steder', filter: ['!', ['has', 'point_count']],
       layout: { 'icon-image': seglBillede, 'text-field': talTekst, 'text-offset': talOffset, 'text-size': 12,
@@ -185,7 +192,7 @@ ${MAPLIBRE_TAGS}
         if (raw && window.ReactNativeWebView) window.ReactNativeWebView.postMessage(raw);
       });
     }
-    ${fitBounds ? `map.fitBounds(${fitBounds}, { padding: ${mode === 'mini' ? 24 : 60}, maxZoom: ${mode === 'mini' ? MINI_MAX_ZOOM : 15}, duration: 0 });` : ''}
+    ${fitBounds ? `map.fitBounds(${fitBounds}, { padding: ${mode === 'mini' ? 24 : 60}, maxZoom: ${tilpasMaxZoom}, duration: 0 });` : ''}
   });
   ${mode === 'mini' ? 'map.scrollZoom.disable(); map.dragPan.disable(); map.dragRotate.disable(); map.doubleClickZoom.disable(); map.touchZoomRotate.disable();' : ''}
 </script></body></html>`;
