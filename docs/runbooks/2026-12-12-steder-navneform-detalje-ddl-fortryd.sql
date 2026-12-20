@@ -1,4 +1,7 @@
+\set ON_ERROR_STOP on
 -- DDL-fortryd for steder-navneform-detalje. Genskaber fase 3's definitioner fra 7e712234:schema.sql.
+-- Første linje stopper psql ved første fejl, også uden -v ON_ERROR_STOP=1 og -1, så forældet-vagten nedenfor ikke kan
+-- springes over af en autocommit-kørsel (review af L1b's DDL-fortryd, fund 5).
 -- Kør på den installerede detaljeblok i én transaktion med psql -X -1 -v ON_ERROR_STOP=1 -f <denne fil>.
 -- Filen afviser markerede detaljer eller historik med detalje_redaktion. 7b-førmålingen ligger i
 -- 2026-12-12-steder-navneform-detalje-foer.sql.
