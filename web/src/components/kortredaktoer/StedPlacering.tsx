@@ -4,9 +4,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { T } from '../../theme';
 import { hentKortredaktoerListe, hentStedRegister, hentStedTyper, type KortListe, type RegisterSted } from '../../data/kortredaktoer';
-import { describeCall, oversaetFejl, strukturFejl, submitChange, type Change, type StrukturFejl } from '../../data/redaktionWrite';
+import { aendringTekst, tekniskKald } from '../../data/aendringTekst';
+import { oversaetFejl, strukturFejl, submitChange, type Change, type StrukturFejl } from '../../data/redaktionWrite';
 import { fetchHistorik, type HistPost } from '../../data/historik';
 import { HistorikPanel, type FortrydUdfald } from '../HistorikPanel';
+import { type DryRunTekst, TekniskFold } from './Dialog';
 import { FlytDialog } from './FlytDialog';
 import { Kvittering, type KvitteringData } from './Kvittering';
 import { Navneformer } from './Navneformer';
@@ -46,7 +48,7 @@ export type StedDialogProps = {
   laastIds: Set<string>;
   revision: number;
   travl: boolean;
-  dryRunTekst: string;
+  dryRunTekst: DryRunTekst | null;
   korSted: (change: Change) => Promise<StedSkriveUdfald>;
   korMedKvittering: (change: Change, input: KvitteringsInput) => Promise<StedSkriveUdfald>;
   vaelgSted: (id: string) => void;
@@ -55,8 +57,10 @@ export type StedDialogProps = {
 
 const fejlTekst = (e: unknown) => fjernKode(String((e as Error)?.message ?? e));
 
-export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, renderDialog }: {
+export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, renderDialog, onBegynd }: {
   role: string;
+  /** En ny skrivning begynder: ejeren rydder sin gamle kvittering (#552). */
+  onBegynd?: () => void;
   dryRun: boolean;
   fortryd: (post: HistPost, force: boolean) => Promise<FortrydUdfald>;
   spaerre?: MutableRefObject<Promise<void> | null>;
@@ -78,7 +82,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
   const [revision, setRevision] = useState(0);
   const [kvittering, setKvittering] = useState<(KvitteringData & { nummer: number }) | null>(null);
   const kvitteringsNummer = useRef(0);
-  const [dryRunVisning, setDryRunVisning] = useState('');
+  const [dryRunVisning, setDryRunVisning] = useState<DryRunTekst | null>(null);
   const [aabenDialog, setAabenDialog] = useState<StedDialog | null>(null);
   const [valgteFakta, setValgteFakta] = useState<Set<string>>(() => new Set());
   const [markeretFaktum, setMarkeretFaktum] = useState<string | null>(null);
@@ -182,10 +186,11 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
 
   async function korSted(change: Change, k?: KvitteringsInput): Promise<StedSkriveUdfald> {
     const operation = tagSpaerren<StedSkriveUdfald>(async () => {
+      onBegynd?.();
       setKvittering(null);
       setFejl('');
       setBesked('');
-      setDryRunVisning('');
+      setDryRunVisning(null);
       const placering = change.art === 'placerSted' || change.art === 'placerGods';
       const laesHistorik = (id: string) => fetchHistorik(id, 'place').catch(() => null);
       const foer = k && !dryRun ? await laesHistorik(k.maalId) : null;
@@ -198,9 +203,9 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
       }
 
       if (res.dryRun) {
-        const tekst = describeCall(res.call);
-        setDryRunVisning(tekst);
-        if (placering || change.art === 'retNavneformDetalje') setBesked(`Øvetilstand · dette ville blive sendt\n${tekst}`);
+        const visning: DryRunTekst = { saetning: `Øvetilstand: ville ${aendringTekst(change).villeGoere}. Intet er gemt.`, teknisk: tekniskKald(res.call) };
+        setDryRunVisning(visning);
+        if (placering || change.art === 'retNavneformDetalje') setBesked(visning.saetning);
         return { ok: 'dryRun' };
       }
 
@@ -296,7 +301,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
     setValgt(noegle);
     setFejl('');
     setBesked('');
-    setDryRunVisning('');
+    setDryRunVisning(null);
   };
   const vaelgRaekke = (noegle: string) => {
     setKvittering(null);
@@ -309,7 +314,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
     vaelg(`sted:${id}`);
   };
   const aabnDialog = (dialog: StedDialog) => {
-    setDryRunVisning('');
+    setDryRunVisning(null);
     setAabenDialog(dialog);
   };
 
@@ -370,7 +375,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
           <>
             <div style={{ display: 'flex', flexDirection: 'column', flex: '1 0 auto', minHeight: 0 }}>
               <StedDetalje key={`${valgtRaekke.noegle}:${valgtRaekke.lat}:${valgtRaekke.lon}:${valgtRaekke.sikkerhed}:${valgtRaekke.qid}`}
-                raekke={valgtRaekke} naboer={naboer} travl={travl} fejl={fejl} besked={besked}
+                raekke={valgtRaekke} naboer={naboer} travl={travl} fejl={fejl} besked={besked} teknisk={dryRunVisning && besked === dryRunVisning.saetning ? dryRunVisning.teknisk : ''}
                 onGem={gem} onFjern={fjern} onFjernQid={fjernWikidataId}
                 brug={sted ? (
                   <>
@@ -406,7 +411,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
         ) : (
           <div style={{ padding: 24, fontSize: 14, color: T.inkMuted }}>
             {fejl ? <div role="alert" style={{ fontSize: 13, color: T.danger, marginBottom: 12 }}>{fejl}</div> : null}
-            {besked ? <pre style={{ fontSize: 12, whiteSpace: 'pre-wrap', marginBottom: 12 }}>{besked}</pre> : null}
+            {besked ? <><pre style={{ fontSize: 12, whiteSpace: 'pre-wrap', marginBottom: 12 }}>{besked}</pre>{dryRunVisning && besked === dryRunVisning.saetning ? <TekniskFold tekst={dryRunVisning.teknisk} /> : null}</> : null}
             Vælg et sted eller et gods i listen for at placere det på kortet.
           </div>
         )}

@@ -279,3 +279,26 @@ test('tom postetiket: h3 og aria-label falder tilbage til citationLabel, ingen t
   expect(h3?.textContent).toBe('DAA 1939, s. 52');
   expect(screen.queryAllByRole('heading', { level: 3 }).every((h) => (h.textContent ?? '') !== '')).toBe(true);
 });
+
+// #552 I2: en fejl ved en skrivning må ikke erstatte editoren, så den indtastede tekst går tabt.
+test('en fejl ved gem viser fejlen ved siden af den bevarede tekst', async () => {
+  (fetchPersonNarrativeRecords as ReturnType<typeof vi.fn>).mockResolvedValue({
+    records: [record({ recordKey: 'draft', recordLabel: 'Kladde', status: 'draft', text: 'Gammel', allowedActions: ['save_draft'] })],
+    legacyPublications: [],
+  });
+  const onChange = vi.fn().mockRejectedValue(new Error('KILDE_UKENDT'));
+  render(<PersonNarrativeRecordEditor personId={5} onChange={onChange} />);
+  const felt = await screen.findByRole('textbox');
+  fireEvent.change(felt, { target: { value: 'Min nye tekst, der ikke må gå tabt' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Gem kladde' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('KILDE_UKENDT');
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Min nye tekst, der ikke må gå tabt');
+  expect(screen.getByRole('button', { name: 'Gem kladde' })).toBeTruthy();
+});
+
+test('en indlæsningsfejl uden data står alene', async () => {
+  (fetchPersonNarrativeRecords as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('permission denied'));
+  render(<PersonNarrativeRecordEditor personId={5} onChange={vi.fn()} />);
+  expect((await screen.findByRole('alert')).textContent).toContain('permission denied');
+  expect(screen.queryByRole('textbox')).toBeNull();
+});

@@ -4,6 +4,7 @@ import { Suspense, useState } from 'react';
 import { formatKoordinat, muligvisByttet, parseKoordinat } from '@daa/core';
 import { T } from '../../theme';
 import { MapFallback, PlaceringsKort } from '../lazyMaps';
+import { TekniskFold } from './Dialog';
 import { StedSoeg } from './StedSoeg';
 import type { Raekke } from './kortRaekke';
 
@@ -17,12 +18,14 @@ const knap = (aktiv: boolean, primaer = true): React.CSSProperties => ({
 });
 const advarsel: React.CSSProperties = { fontSize: 13, color: T.ink, background: T.surfaceSunken, border: `1px solid ${T.lineStrong}`, borderRadius: 8, padding: '8px 10px', marginTop: 8 };
 
-export function StedDetalje({ raekke, naboer, travl, fejl, besked, handlinger, brug, onGem, onFjern, onFjernQid }: {
+export function StedDetalje({ raekke, naboer, travl, fejl, besked, teknisk = '', handlinger, brug, onGem, onFjern, onFjernQid }: {
   raekke: Raekke;
   naboer: Punkt[];
   travl: boolean;
   fejl: string;
   besked: string;
+  /** Øvetilstandens tekniske kald (foldet sammen under »Teknisk«). */
+  teknisk?: string;
   handlinger?: React.ReactNode;
   brug?: React.ReactNode;
   onGem: (input: GemInput) => void;
@@ -95,6 +98,7 @@ export function StedDetalje({ raekke, naboer, travl, fejl, besked, handlinger, b
 
         {fejl ? <div role="alert" style={{ fontSize: 13, color: T.danger, marginTop: 12 }}>{fejl}</div> : null}
         {besked ? <pre style={{ fontSize: 12, color: T.inkMuted, marginTop: 12, whiteSpace: 'pre-wrap' }}>{besked}</pre> : null}
+        {besked && teknisk ? <TekniskFold tekst={teknisk} /> : null}
 
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 8 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 13.5, color: T.ink }}>

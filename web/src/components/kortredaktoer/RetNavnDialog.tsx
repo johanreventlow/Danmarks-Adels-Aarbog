@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { RegisterSted } from '../../data/kortredaktoer';
 import { strukturFejl, type StrukturFejl } from '../../data/redaktionWrite';
-import { Dialog, dialogFelt, dialogLabel } from './Dialog';
+import { Dialog, dialogFelt, dialogLabel, type DryRunTekst } from './Dialog';
 import { FejlVisning } from './Navneformer';
 import type { StedDialogProps } from './StedPlacering';
 import { StedVaelger } from './StedVaelger';
@@ -14,7 +14,7 @@ export function RetNavnDialog({ sted, register, typer, korSted, dryRunTekst, onF
   register: Map<string, RegisterSted>;
   typer: StedDialogProps['typer'];
   korSted: StedDialogProps['korSted'];
-  dryRunTekst?: string;
+  dryRunTekst?: DryRunTekst | null;
   onFaerdig: (id: string) => void;
   onLuk: () => void;
   onSammenlaegMed: (maalId: string) => void;

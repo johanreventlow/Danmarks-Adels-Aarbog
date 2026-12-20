@@ -133,7 +133,10 @@ it('viser dry-run-kaldet i den åbne dialog på StedPlacering', async () => {
   await userEvent.type(dialog.getByLabelText('Navn'), ' Nord');
   await userEvent.click(dialog.getByRole('button', { name: 'Gem' }));
   expect(await dialog.findByText('Øvetilstand · dette ville blive sendt')).toBeTruthy();
-  expect(dialog.getByText(/red_ret_sted/)).toBeTruthy();
+  // RPC-navn og JSON står kun foldet sammen under »Teknisk«; selve sætningen er almindeligt dansk (#552).
+  expect(dialog.getByText(/^Øvetilstand: ville .*Intet er gemt\.$/)).toBeTruthy();
+  const teknisk = dialog.getByText(/red_ret_sted/).closest('details') as HTMLDetailsElement;
+  expect(teknisk.open).toBe(false);
   await userEvent.keyboard('{Escape}');
   expect(screen.queryByRole('dialog')).toBeNull();
 });

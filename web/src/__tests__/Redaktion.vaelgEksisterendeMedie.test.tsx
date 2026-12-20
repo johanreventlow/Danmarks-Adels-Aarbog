@@ -99,7 +99,7 @@ describe('Redaktion — vælg eksisterende billede til materialet', () => {
     fireEvent.click(await within(dialog).findByText('Skjold i farver'));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     // Svaret kommer som kvittering (øvelse) eller fejlvindue (fejl); vælgeren står stadig under det.
-    await waitFor(() => expect(screen.queryByRole('status') ?? screen.queryAllByRole('dialog').find((d) => d !== dialog)).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('status').textContent || screen.queryAllByRole('dialog').find((d) => d !== dialog)).toBeTruthy());
     expect(screen.getByRole('dialog', { name: 'Vælg eksisterende billede' })).toBeTruthy();
   });
 });

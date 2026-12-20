@@ -951,11 +951,13 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   }, []);
 
   // --- Skrivning ---
-  const run = useCallback(async (change: Change, titel: string, options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean }) => {
-    begyndSkrivning();
+  const run = useCallback(async (change: Change, titel: string, options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean }) => {
+    // kvittering: false = delskrivning i en samlet handling (fx historiens kilder): hovedhandlingens kvittering bliver stående.
+    const medKvittering = options?.kvittering !== false;
+    if (medKvittering) begyndSkrivning();
     try {
       const res = await submitChange(change, { dryRun, role });
-      visSvar(change, res);
+      if (medKvittering) visSvar(change, res);
       // Review 37 R37P11-2 (review-fund): personlisten hentes kun én gang, så privat/levende opdateres her efter en
       // direkte ændring. Ellers viser knapperne den gamle tilstand og tilbyder samme retning igen.
       if (!dryRun && res.direkte && (change.art === 'setPrivat' || change.art === 'setLevende')) {
@@ -1204,7 +1206,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             {entity === 'feed'
               ? <FeedStyring role={role} model={model} run={run} />
               : entity === 'sammenlign'
-              ? <SammenlignUdgaver role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onSvar={(change, res) => { setFejlVindue(null); setKvittering(kvitteringFraSvar(change, res)); }} />
+              ? <SammenlignUdgaver role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onSvar={visSvar} />
               : entity === 'foraeldre-konflikter'
               ? <ForaeldreKonflikterListe onOpen={(id) => openRecord('person', id)} />
               : entity === 'slettede-personer'
@@ -1220,7 +1222,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                   return { dryRun: kunDryRun };
                 }} />
               : entity === 'steder'
-              ? <StedPlacering role={role} dryRun={dryRun} fortryd={fortrydChangeSet} spaerre={stedSpaerre} />
+              ? <StedPlacering role={role} dryRun={dryRun} fortryd={fortrydChangeSet} spaerre={stedSpaerre} onBegynd={begyndSkrivning} />
               : <KildepersonaKo role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onKvittering={(slags, udfoert, villeGoere, teknisk) => visKvittering(slags, udfoert, villeGoere, teknisk)} />}
           </div>
         ) : visKvalitetsark ? (
@@ -1329,7 +1331,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             })}
           </nav>
         ))}
-        {role === 'redaktion' && <PersonPurgeUdbakke dryRun={dryRun} role={role} revision={purgeRevision} />}
+        {role === 'redaktion' && <PersonPurgeUdbakke dryRun={dryRun} role={role} revision={purgeRevision} onBegynd={begyndSkrivning} />}
       </div>
     );
   }
@@ -2167,7 +2169,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         setMediaAnvendelse(result.state.copyAnvendelse); setMediaAnvendelseFejl('');
         return { kind: 'mentions-changed' as const, mentions: result.state.copyAnvendelse.mentions };
       }
-      const preview = result.plan.steps.map((step) => `${step.description}: ${describeCall(planCall(step.change, role)).split('\n')[0]}`);
+      const preview = result.plan.steps.map((step) => step.description);
+      const tekniskeLinjer = result.plan.steps.map((step) => `${step.description}: ${describeCall(planCall(step.change, role)).split('\n')[0]}`);
       visKvittering(result.kind === 'dry-run' ? 'oevelse' : 'gemt', 'Kopien er lagt sammen med originalen. Den ligger i papirkurven.',
         'lægge kopien sammen med originalen',
         result.plan.steps.map((step) => `${step.description}\n${describeCall(planCall(step.change, role))}`).join('\n\n'));
@@ -2182,7 +2185,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           setLoadErr(`Fletningen er gennemført, men visningen kunne ikke opdateres: ${oversaetFejl(String((error as Error)?.message ?? error))}`);
         }
       }
-      return { kind: result.kind, lines: preview };
+      return { kind: result.kind, lines: preview, teknisk: tekniskeLinjer };
     };
     return <>
       <MediaDetaljeOverlay
@@ -2209,19 +2212,22 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           // run() sluger fejl internt og returnerer undefined (viser den i fejlvinduet) — uden break
           // her ville et fejlet felt midt i loopet blive tavst overskrevet af et SENERE felts
           // succes-visning, og brugeren ville tro alle felter blev gemt.
+          let allesGemt = true;
           for (const ch of changes) {
             const res = await run({ art: 'mediaFakta', subjektType: mediaDetalje.subjektType,
               subjektId: mediaDetalje.subjektId, mediaId: m.id,
               payload: { ...ch, kildeFritekst: kildeFritekst || null } }, `Gem ${ch.faktatype}`);
-            if (!res) break;
+            if (!res || res.dryRun) { allesGemt = allesGemt && !!res && !res.dryRun; if (!res) break; }
           }
-          if (!dryRun) await refetchMediaFakta(); // overlayet skal vise de netop gemte værdier
+          // Overlayet skal vise de netop gemte værdier — men aldrig efter en fejl eller i øvetilstand: en genhentning
+          // ville overskrive det, redaktøren har skrevet i de felter, der ikke blev gemt (#552).
+          if (allesGemt) await refetchMediaFakta();
         }}
         onFjernFakta={async (factId) => {
-          await run({ art: 'tilbagetraekFakta', subjektType: mediaDetalje.subjektType,
+          const res = await run({ art: 'tilbagetraekFakta', subjektType: mediaDetalje.subjektType,
             subjektId: mediaDetalje.subjektId, factId }, 'Fjern medie-fakt');
           // tilbagetraekFakta er en generisk art (ikke i MEDIA_ARTER) → run() genhenter den ikke selv.
-          if (!dryRun) await refetchMediaFakta();
+          if (res && !res.dryRun) await refetchMediaFakta();
         }}
         onFjern={() => relationId && run({ art: 'sletRelation', subjektType: mediaDetalje.subjektType,
           subjektId: mediaDetalje.subjektId, relationId }, 'Fjern billede')}

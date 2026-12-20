@@ -9,7 +9,7 @@ type StoryRunResult = {
 export type StoryRun = (
   change: Change,
   titel: string,
-  options?: { refresh?: boolean },
+  options?: { refresh?: boolean; kvittering?: boolean },
 ) => Promise<StoryRunResult>;
 
 export type StorySaveOutcome =
@@ -67,7 +67,7 @@ export async function saveStoryWithSources(
   const sources = await run({
     art: 'setStoryKilder', subjektType: change.subjektType, subjektId: change.subjektId,
     storyId, kilder,
-  }, 'Gem historiekilder', { refresh: false });
+  }, 'Gem historiekilder', { refresh: false, kvittering: false });
   return sources
     ? { status: 'saved', storyId }
     : { status: 'sources-failed', storyId };

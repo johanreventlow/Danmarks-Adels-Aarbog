@@ -40,9 +40,43 @@ describe('aendringTekst', () => {
 
   test('privat og levende følger payload', () => {
     expect(aendringTekst(aendring('setPrivat', { payload: { privat: true } })).udfoert).toBe('Personen er gjort privat');
-    expect(aendringTekst(aendring('setPrivat', { payload: { privat: false } })).udfoert).toBe('Personen er gjort offentlig');
+    expect(aendringTekst(aendring('setPrivat', { payload: { privat: false } })).udfoert).toBe('Privatmarkeringen er fjernet');
+    expect(aendringTekst(aendring('setPrivat', { payload: { privat: false } })).villeGoere).toBe('fjerne privatmarkeringen');
     expect(aendringTekst(aendring('setLevende', { payload: { levende: true } })).villeGoere).toBe('markere personen som levende');
     expect(aendringTekst(aendring('setLevende', { payload: { levende: false } })).villeGoere).toBe('markere personen som afdød');
+  });
+
+  // #552 I5: kladde, kassering, publicering og tilbagetrækning er forskellige ting.
+  test.each([
+    ['create_draft', 'Kladden til biografien er oprettet', 'oprette en kladde til biografien'],
+    ['save_draft', 'Kladden til biografien er gemt', 'gemme kladden til biografien'],
+    ['discard_draft', 'Kladden til biografien er kasseret', 'kassere kladden til biografien'],
+    ['publish', 'Biografien er publiceret', 'publicere biografien'],
+    ['publish_revision', 'Den rettede biografi er publiceret', 'publicere den rettede biografi'],
+    ['withdraw', 'Biografien er trukket tilbage', 'trække biografien tilbage'],
+    ['withdraw_legacy', 'Den ældre biografi er taget ned', 'tage den ældre biografi ned'],
+    ['revalidate', 'Biografien er kontrolleret igen', 'kontrollere biografien igen'],
+  ])('narrativRecord følger handlingen %s', (action, udfoert, villeGoere) => {
+    expect(aendringTekst(aendring('narrativRecord', { payload: { action } }))).toEqual({ udfoert, villeGoere });
+  });
+
+  test('narrativRecord uden kendt handling falder tilbage til en neutral tekst', () => {
+    expect(aendringTekst(aendring('narrativRecord', { payload: { action: 'noget_nyt' } })).udfoert).toBe('Biografien er opdateret');
+  });
+
+  test('tilbagetraekFakta skelner billedoplysning fra »forældre ukendt«', () => {
+    expect(aendringTekst({ ...aendring('tilbagetraekFakta'), subjektType: 'media' } as Change))
+      .toEqual({ udfoert: 'Billedoplysningen er fjernet', villeGoere: 'fjerne en billedoplysning' });
+    expect(aendringTekst(aendring('tilbagetraekFakta')))
+      .toEqual({ udfoert: 'Markeringen »forældre ukendt« er fjernet', villeGoere: 'fjerne markeringen »forældre ukendt«' });
+  });
+
+  // #552 M2: handlingen (fastgør/skjul) afgør teksten.
+  test('setFeedPin følger handlingen', () => {
+    expect(aendringTekst(aendring('setFeedPin', { handling: 'pin' })))
+      .toEqual({ udfoert: 'Kortet er fastgjort i feedet', villeGoere: 'fastgøre kortet i feedet' });
+    expect(aendringTekst(aendring('setFeedPin', { handling: 'skjul' })))
+      .toEqual({ udfoert: 'Kortet er skjult i feedet', villeGoere: 'skjule kortet i feedet' });
   });
 
   test.each([...ALLE_ARTER])('%s: tekst uden RPC-navn, JSON eller id', (art) => {

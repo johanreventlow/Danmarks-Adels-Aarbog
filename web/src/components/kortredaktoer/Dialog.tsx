@@ -12,11 +12,26 @@ export const dialogLabel: CSSProperties = {
   display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, margin: '10px 0 4px',
 };
 
+/** Øvetilstandens svar: sætningen på dansk og det tekniske kald (RPC-navn, JSON) hver for sig. */
+export type DryRunTekst = { saetning: string; teknisk: string };
+
+/** RPC-navn og argumenter står aldrig i selve teksten, kun foldet sammen under »Teknisk«. */
+export function TekniskFold({ tekst }: { tekst: string }) {
+  if (!tekst.trim()) return null;
+  return (
+    <details style={{ marginTop: 6 }}>
+      <summary style={{ fontSize: 12, color: T.inkMuted, cursor: 'pointer' }}>Teknisk</summary>
+      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: T.mono, fontSize: 11.5 }}>{tekst}</pre>
+    </details>
+  );
+}
+
 export function Dialog({ titel, onLuk, bred, dryRunTekst, startFokus, oeverst, beskrevetAf, children }: {
   titel: string;
   onLuk: () => void;
   bred?: boolean;
-  dryRunTekst?: string;
+  /** Øvetilstand: et almindeligt dansk udsagn om, hvad der ville ske, og det tekniske kald foldet sammen (#552). */
+  dryRunTekst?: DryRunTekst | null;
   /** Element, der får fokus ved åbning (ellers første fokuserbare). */
   startFokus?: RefObject<HTMLElement | null>;
   /** Vises i en portal over alle andre overlays (bekræftelse, ugemt-dialog, fejldialog). */
@@ -45,7 +60,8 @@ export function Dialog({ titel, onLuk, bred, dryRunTekst, startFokus, oeverst, b
         {dryRunTekst ? (
           <div role="status" style={{ fontSize: 13, marginTop: 12 }}>
             <strong>Øvetilstand · dette ville blive sendt</strong>
-            <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{dryRunTekst}</pre>
+            <p style={{ margin: '6px 0 0' }}>{dryRunTekst.saetning}</p>
+            <TekniskFold tekst={dryRunTekst.teknisk} />
           </div>
         ) : null}
       </div>

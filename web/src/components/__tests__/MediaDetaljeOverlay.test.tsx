@@ -60,6 +60,19 @@ describe('MediaDetaljeOverlay — sikker fletdialog', () => {
     await waitFor(() => expect(original.disabled).toBe(false));
   });
 
+  it('øvelsesresultatet viser trinnene på dansk; RPC-navnene står kun foldet under »Teknisk« (#552)', async () => {
+    const onFlet = vi.fn().mockResolvedValue({ kind: 'dry-run', lines: ['Flyt kopi #7 til papirkurven'],
+      teknisk: ['Flyt kopi #7 til papirkurven: rpc red_fjern_media'] });
+    render(<MediaDetaljeOverlay {...props({ onFlet })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Flet ind i…' }));
+    fireEvent.change(screen.getByLabelText('Original · beholdes'), { target: { value: candidate.id } });
+    fireEvent.click(screen.getByRole('button', { name: 'Kør blød flet' }));
+    const trin = await screen.findByText('Flyt kopi #7 til papirkurven');
+    expect(trin.closest('details')).toBeNull();
+    const teknisk = screen.getByText(/rpc red_fjern_media/).closest('details') as HTMLDetailsElement;
+    expect(teknisk.open).toBe(false);
+  });
+
   it('viser et ændret autoritativt mention-snapshot og kræver et nyt klik', async () => {
     const changed = [{ kildeType: 'narrative', kildeId: '9223372036854775807', subjektNavn: 'Ny person' }];
     const onFlet = vi.fn()

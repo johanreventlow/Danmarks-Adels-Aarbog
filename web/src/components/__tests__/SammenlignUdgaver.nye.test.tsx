@@ -171,8 +171,8 @@ describe('SammenlignUdgaver: Find modpart (A1)', () => {
       art: 'sammeSom', payload: { aliasId: '1', objektId: '2' },
     });
     // Kvittering på almindeligt dansk; RPC-navn og JSON ligger foldet sammen under »Teknisk« (#552).
-    const kvittering = await screen.findByRole('status');
-    expect(within(kvittering).getByText('Øvetilstand: ville koble to personer som samme person. Intet er gemt.')).toBeTruthy();
+    const kvittering = screen.getByRole('status');
+    expect(await within(kvittering).findByText('Øvetilstand: ville koble to personer som samme person. Intet er gemt.')).toBeTruthy();
     const teknisk = within(kvittering).getByText('Teknisk').closest('details') as HTMLDetailsElement;
     expect(teknisk.open).toBe(false);
     expect(teknisk.textContent).toContain('red_samme_som');
@@ -218,7 +218,26 @@ describe('SammenlignUdgaver: bekræftelse uden for matcherens forslag (LIVE)', (
 
     fireEvent.click(await screen.findByRole('button', { name: 'Bekræftede (1)' }));
     expect(screen.getByText(/Ditlev Reventlow .* = Christian Reventlow/)).toBeTruthy();
-    expect((await screen.findByRole('status')).textContent).toContain('Personerne er koblet som samme person');
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Personerne er koblet som samme person'));
+    confirm.mockRestore();
+  });
+
+  // #552 I7 + I4: en gammel kvittering ryddes, før skrivningen sendes, og svaret gives videre som kvittering.
+  test('onBegynd kaldes før submitChange, og onSvar får svaret efter en LIVE-skrivning', async () => {
+    const orden: string[] = [];
+    const onBegynd = vi.fn(() => { orden.push('begynd'); });
+    const onSvar = vi.fn(() => { orden.push('svar'); });
+    mocks.submitChange.mockImplementation(async () => { orden.push('submit'); return { dryRun: false, call: { fn: 'red_samme_som', args: {} }, direkte: true, result: 5 }; });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<SammenlignUdgaver role="redaktor" dryRun={false} onBegynd={onBegynd} onSvar={onSvar} />);
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
+    await screen.findByText(/1 uden kandidat over tærsklen/);
+    fireEvent.click(screen.getByRole('button', { name: 'Find modpart' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Søg modpart' }), { target: { value: 'christian' } });
+    fireEvent.click(screen.getByRole('button', { name: '✓ Bekræft' }));
+    await waitFor(() => expect(onSvar).toHaveBeenCalledTimes(1));
+    expect(orden.slice(0, 3)).toEqual(['begynd', 'submit', 'svar']);
+    expect(onSvar.mock.calls[0]).toMatchObject([{ art: 'sammeSom' }, { dryRun: false, direkte: true }]);
     confirm.mockRestore();
   });
 

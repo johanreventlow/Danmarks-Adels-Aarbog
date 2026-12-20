@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { hentFaktaDetaljer, hentNavneformer, type Navneform, type RegisterSted } from '../../data/kortredaktoer';
 import { laesFlytSvar, strukturFejl, type StrukturFejl } from '../../data/redaktionWrite';
 import { T } from '../../theme';
-import { Dialog, dialogFelt, dialogLabel } from './Dialog';
+import { Dialog, dialogFelt, dialogLabel, type DryRunTekst } from './Dialog';
 import { FejlVisning } from './Navneformer';
 import type { StedDialogProps } from './StedPlacering';
 import { StedVaelger } from './StedVaelger';
@@ -37,7 +37,7 @@ export function FlytDialog({
   fraSted: RegisterSted;
   factIds: string[];
   travl?: boolean;
-  dryRunTekst?: string;
+  dryRunTekst?: DryRunTekst | null;
   onMarkeret: (id: string | null) => void;
   onLuk: () => void;
 }) {

@@ -50,6 +50,17 @@ function boolPayload(c: Change, noegle: string): boolean | null {
   return typeof v === 'boolean' ? v : null;
 }
 
+const NARRATIV_RECORD: Record<string, [string, string]> = {
+  create_draft: ['Kladden til biografien er oprettet', 'oprette en kladde til biografien'],
+  save_draft: ['Kladden til biografien er gemt', 'gemme kladden til biografien'],
+  discard_draft: ['Kladden til biografien er kasseret', 'kassere kladden til biografien'],
+  publish: ['Biografien er publiceret', 'publicere biografien'],
+  publish_revision: ['Den rettede biografi er publiceret', 'publicere den rettede biografi'],
+  withdraw: ['Biografien er trukket tilbage', 'trække biografien tilbage'],
+  withdraw_legacy: ['Den ældre biografi er taget ned', 'tage den ældre biografi ned'],
+  revalidate: ['Biografien er kontrolleret igen', 'kontrollere biografien igen'],
+};
+
 const TEKSTER: Record<Art, Lav> = {
   // Oplysninger på personer og familier
   fakta: felt((s) => `${s} registreret`, (l, v) => `registrere ${l}${v('')}`),
@@ -59,11 +70,21 @@ const TEKSTER: Record<Art, Lav> = {
   tilfoejOplysning: felt((_s, l) => `Ny oplysning om ${l} tilføjet`, (l, v) => `tilføje en oplysning om ${l}${v('')}`),
   sletOplysning: fast('Oplysning slettet', 'slette en oplysning'),
   setKonklusion: fast('Gældende oplysning ændret', 'vælge, hvilken oplysning der gælder'),
-  tilbagetraekFakta: fast('Markering fjernet', 'fjerne markeringen'),
+  // Fjernes en billedoplysning eller markeringen »forældre ukendt«? Det ses på, hvad ændringen rammer.
+  tilbagetraekFakta: (c) => c.subjektType === 'media'
+    ? { udfoert: 'Billedoplysningen er fjernet', villeGoere: 'fjerne en billedoplysning' }
+    : c.subjektType === 'person'
+      ? { udfoert: 'Markeringen »forældre ukendt« er fjernet', villeGoere: 'fjerne markeringen »forældre ukendt«' }
+      : { udfoert: 'Markering fjernet', villeGoere: 'fjerne markeringen' },
   markerForaeldreUkendt: fast('Forældre markeret som ukendte', 'markere forældrene som ukendte'),
   // Biografi og historier (teksten gengives aldrig)
   narrativ: fast('Teksten er opdateret', 'opdatere teksten'),
-  narrativRecord: fast('Biografien er opdateret', 'opdatere biografien'),
+  // Kladde, kassering, publicering og tilbagetrækning er fire vidt forskellige ting: teksten følger payload.action.
+  narrativRecord: (c) => {
+    const handling = typeof c.payload?.action === 'string' ? c.payload.action : '';
+    const t = NARRATIV_RECORD[handling];
+    return t ? { udfoert: t[0], villeGoere: t[1] } : { udfoert: 'Biografien er opdateret', villeGoere: 'opdatere biografien' };
+  },
   fortrydNarrativPublicering: fast('Publiceringen af biografien er fortrudt', 'fortryde publiceringen af biografien'),
   opretStory: fast('Historie oprettet', 'oprette en historie'),
   redigerStory: fast('Historie rettet', 'rette en historie'),
@@ -78,8 +99,9 @@ const TEKSTER: Record<Art, Lav> = {
   setPrivat: (c) => {
     const privat = boolPayload(c, 'privat');
     return {
-      udfoert: privat === null ? 'Privatmarkeringen er ændret' : privat ? 'Personen er gjort privat' : 'Personen er gjort offentlig',
-      villeGoere: privat === null ? 'ændre privatmarkeringen' : privat ? 'gøre personen privat' : 'gøre personen offentlig',
+      // Fjernes markeringen, er personen ikke nødvendigvis offentlig (levende personer er fortsat skjult).
+      udfoert: privat === null ? 'Privatmarkeringen er ændret' : privat ? 'Personen er gjort privat' : 'Privatmarkeringen er fjernet',
+      villeGoere: privat === null ? 'ændre privatmarkeringen' : privat ? 'gøre personen privat' : 'fjerne privatmarkeringen',
     };
   },
   setLevende: (c) => {
@@ -129,7 +151,11 @@ const TEKSTER: Record<Art, Lav> = {
   saetVaabenmaerke: fast('Våbenmærke ændret', 'ændre våbenmærket'),
   // Hændelser og feed
   haendelseStatus: fast('Hændelsens status ændret', 'ændre hændelsens status'),
-  setFeedPin: fast('Feedet opdateret', 'fastgøre eller skjule et kort i feedet'),
+  setFeedPin: (c) => c.handling === 'pin'
+    ? { udfoert: 'Kortet er fastgjort i feedet', villeGoere: 'fastgøre kortet i feedet' }
+    : c.handling === 'skjul'
+      ? { udfoert: 'Kortet er skjult i feedet', villeGoere: 'skjule kortet i feedet' }
+      : { udfoert: 'Feedet opdateret', villeGoere: 'fastgøre eller skjule et kort i feedet' },
   fjernFeedPin: fast('Markeringen i feedet fjernet', 'fjerne markeringen i feedet'),
   // Medier
   uploadMedia: fast('Billede lagt op', 'lægge et billede op'),

@@ -29,11 +29,12 @@ export function kvitteringFraSvar(change: Change, res: { dryRun: boolean; direkt
 
 const PRIKKER: Record<Kvittering['slags'], string> = { gemt: '#1f8a5b', oevelse: '#e7c98f', forslag: '#c28a2c' };
 
+// Selve regionen (role="status") er altid monteret, også tom: skærmlæsere melder pålideligt kun om indhold, der
+// ændres i en live-region, som allerede fandtes (#552 M3). Kortet inde i den vises kun, når der er en kvittering.
 export function SkriveKvittering({ kvittering, onLuk }: { kvittering: Kvittering | null; onLuk: () => void }) {
-  if (!kvittering) return null;
   return createPortal(
-    <div data-kvittering style={{ position: 'fixed', left: 0, right: 0, bottom: 18, zIndex: 190, display: 'flex', justifyContent: 'center', pointerEvents: 'none', padding: '0 16px' }}>
-      <div role="status" style={{ pointerEvents: 'auto', maxWidth: 640, width: '100%', background: T.surfaceRaised, border: `1px solid ${T.lineStrong}`, borderRadius: 12, boxShadow: '0 12px 34px rgba(0,0,0,.25)', padding: '11px 14px' }}>
+    <div data-kvittering role="status" style={{ position: 'fixed', left: 0, right: 0, bottom: 18, zIndex: 190, display: 'flex', justifyContent: 'center', pointerEvents: 'none', padding: '0 16px' }}>
+      {kvittering ? <div style={{ pointerEvents: 'auto', maxWidth: 640, width: '100%', background: T.surfaceRaised, border: `1px solid ${T.lineStrong}`, borderRadius: 12, boxShadow: '0 12px 34px rgba(0,0,0,.25)', padding: '11px 14px' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
           <span aria-hidden style={{ width: 9, height: 9, borderRadius: '50%', background: PRIKKER[kvittering.slags], marginTop: 6, flex: 'none' }} />
           <div style={{ flex: 1, fontSize: 14, color: T.ink, lineHeight: 1.45 }}>{kvittering.tekst}</div>
@@ -43,7 +44,7 @@ export function SkriveKvittering({ kvittering, onLuk }: { kvittering: Kvittering
           <summary style={{ fontSize: 12, color: T.inkMuted, cursor: 'pointer' }}>Teknisk</summary>
           <pre style={{ margin: '6px 0 0', fontFamily: T.mono, fontSize: 11.5, lineHeight: 1.45, color: T.inkSecondary, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 220, overflowY: 'auto' }}>{kvittering.teknisk}</pre>
         </details>}
-      </div>
+      </div> : null}
     </div>,
     document.body,
   );

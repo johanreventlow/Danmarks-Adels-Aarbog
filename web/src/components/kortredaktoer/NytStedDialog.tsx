@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { RegisterSted } from '../../data/kortredaktoer';
 import { laesOpretStedSvar, strukturFejl, type StrukturFejl } from '../../data/redaktionWrite';
-import { Dialog, dialogFelt, dialogLabel } from './Dialog';
+import { Dialog, dialogFelt, dialogLabel, type DryRunTekst } from './Dialog';
 import { FejlVisning } from './Navneformer';
 import type { StedDialogProps } from './StedPlacering';
 import { StedVaelger } from './StedVaelger';
@@ -12,7 +12,7 @@ export function NytStedDialog({ register, typer, korSted, dryRunTekst, onFaerdig
   register: Map<string, RegisterSted>;
   typer: StedDialogProps['typer'];
   korSted: StedDialogProps['korSted'];
-  dryRunTekst?: string;
+  dryRunTekst?: DryRunTekst | null;
   onFaerdig: (id: string, besked: string) => void;
   onLuk: () => void;
 }) {

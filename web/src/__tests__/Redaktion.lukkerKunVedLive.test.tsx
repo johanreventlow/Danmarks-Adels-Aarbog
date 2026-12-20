@@ -105,7 +105,7 @@ describe.each(STEDER)('Redaktion — $navn lukker kun ved gemt skrivning', (sted
     await sted.aabn();
     sted.handling();
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
-    await screen.findByRole('status'); // kvitteringen er kommet
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Øvetilstand: ville/)); // kvitteringen er kommet
     expect(sted.staar()).toBeTruthy();
   });
 
@@ -126,5 +126,24 @@ describe.each(STEDER)('Redaktion — $navn lukker kun ved gemt skrivning', (sted
     sted.handling();
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(sted.staar()).toBeNull());
+  });
+});
+
+// »Fjern« ved »forældre ukendt« genindlæser kun efter en gemt skrivning; ellers ville markeringen forsvinde fra skærmen.
+describe.each([
+  ['øvetilstand', () => mocks.submitChange.mockResolvedValue(svar(true)), 1],
+  ['fejl', () => mocks.submitChange.mockRejectedValue(new Error('LEVENDE_UAENDRET')), 1],
+  ['LIVE', () => mocks.submitChange.mockResolvedValue(svar(false)), 2],
+] as const)('Redaktion — »Fjern« forældre ukendt: %s', (_navn, saet, hentninger) => {
+  test(`markeringen hentes ${hentninger} gang(e)`, async () => {
+    saet();
+    mocks.fetchForaeldreUkendtMarkering.mockResolvedValue({ factId: 9001, assertionId: 9002, grade: 'foraelder_ukendt', kilde: null });
+    render(<Redaktion />);
+    fireEvent.click(await screen.findByText('Fjern'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'tilbagetraekFakta', factId: '9001' });
+    await waitFor(() => expect(mocks.fetchForaeldreUkendtMarkering).toHaveBeenCalledTimes(hentninger));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mocks.fetchForaeldreUkendtMarkering).toHaveBeenCalledTimes(hentninger);
   });
 });

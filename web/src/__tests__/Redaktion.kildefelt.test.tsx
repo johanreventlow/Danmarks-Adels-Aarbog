@@ -274,7 +274,7 @@ describe.each(FORMULARER)('Redaktion — kildefelt i $art', (form) => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('Personen har allerede den markering');
     expect(dialog.textContent).not.toContain('LEVENDE_UAENDRET');
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('');
     expect(gruppe(form.navn)).toBe(g);
     expect((within(g).getByPlaceholderText('Værdi') as HTMLInputElement).value).toBe('5 Maj 1801');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Luk' }));
@@ -357,7 +357,7 @@ describe('Redaktion — fortryd fra historikken giver kvittering', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Fortryd' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('En fortrydelse kan ikke selv fortrydes');
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('');
   });
 });
 

@@ -4,7 +4,7 @@ import {
 } from '../../data/kortredaktoer';
 import { laesSammenlaegSvar, strukturFejl, type StrukturFejl } from '../../data/redaktionWrite';
 import { T } from '../../theme';
-import { Dialog, dialogFelt, dialogLabel } from './Dialog';
+import { Dialog, dialogFelt, dialogLabel, type DryRunTekst } from './Dialog';
 import { FejlVisning } from './Navneformer';
 import { StedBrug } from './StedBrug';
 import type { StedDialogProps } from './StedPlacering';
@@ -57,7 +57,7 @@ export function SammenlaegDialog({
   startMaalId?: string | null;
   revision?: number;
   travl?: boolean;
-  dryRunTekst?: string;
+  dryRunTekst?: DryRunTekst | null;
   onLuk: () => void;
 }) {
   const feltId = useId();

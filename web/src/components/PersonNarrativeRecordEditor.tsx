@@ -244,12 +244,16 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
     if (conflict) void navigator.clipboard?.writeText?.(conflict.localText);
   };
 
-  if (error) return <div role="alert">{error}</div>;
-  if (!read || readPersonId !== personId) return <div>Henter kildenarrativer…</div>;
+  // En indlæsningsfejl uden data står alene; en skrivefejl vises ved siden af editoren, så den tekst, redaktøren har
+  // skrevet, ikke forsvinder (#552).
+  const harData = !!read && readPersonId === personId;
+  if (error && !harData) return <div role="alert">{error}</div>;
+  if (!harData) return <div>Henter kildenarrativer…</div>;
 
   return (
     <section aria-label="Kildenarrativer">
       <h2>Narrativ · biografi</h2>
+      {error && <div role="alert">{error}</div>}
       {records.map((record) => {
         const id = recordId(record);
         const text = texts[id] ?? record.text;

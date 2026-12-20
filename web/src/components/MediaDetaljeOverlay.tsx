@@ -55,7 +55,7 @@ const label: CSSProperties = { fontSize: 11, letterSpacing: '.08em', textTransfo
 type DetaljeMedia = Omit<PersonMedia, 'relationId'> & { relationId?: string };
 type FletKandidat = Pick<DetaljeMedia, 'id' | 'titel' | 'slags' | 'thumbUrl' | 'byteSize' | 'bredde' | 'hoejde'>;
 export type MediaFletResultat =
-  | { kind: 'dry-run' | 'completed'; lines: string[] }
+  | { kind: 'dry-run' | 'completed'; lines: string[]; teknisk?: string[] }
   | { kind: 'mentions-changed'; mentions: MediaAnvendelse['mentions'] };
 
 export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKandidater = [], fakta, onClose, onPreview, onGemMetadata, onGemRettigheder, onGemFakta, onFjernFakta, onFjern, onFjernTilknytning, onTilknyt, onFlet, onSlet, onGenopret, onErstatFil, onUdrens, udrensPreview, onSaetPortraet, onSaetVaabenmaerke }: {
@@ -415,6 +415,11 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
                   <div style={{ marginTop: 9, color: fletResultat.kind === 'dry-run' ? C.bordeaux : C.green, fontSize: 12.5 }}>
                     {fletResultat.kind === 'dry-run' ? 'Øvetilstand — ingen ændringer udført:' : 'Fletning gennemført. Kopien ligger i papirkurven.'}
                     {fletResultat.lines.length ? <ol style={{ margin: '6px 0 0', paddingLeft: 19 }}>{fletResultat.lines.map((line, index) => <li key={`${index}:${line}`}>{line}</li>)}</ol> : null}
+                    {/* RPC-navnene står kun foldet sammen under »Teknisk« (#552). */}
+                    {fletResultat.teknisk?.length ? <details style={{ marginTop: 6 }}>
+                      <summary style={{ cursor: 'pointer', fontSize: 12 }}>Teknisk</summary>
+                      <pre style={{ whiteSpace: 'pre-wrap', margin: '6px 0 0', fontSize: 11.5 }}>{fletResultat.teknisk.join('\n')}</pre>
+                    </details> : null}
                   </div>
                 ) : null}
               </div>
