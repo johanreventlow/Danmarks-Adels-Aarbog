@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   fetchPersonRelationer: vi.fn(),
   loadModel: vi.fn(),
   rpc: vi.fn(),
+  submitChange: vi.fn(),
 }));
 
 vi.mock('../data/personPurge', async (importOriginal) => ({
@@ -36,6 +37,10 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchPersonRelationer: mocks.fetchPersonRelationer,
   fetchGodsEjerforhold: vi.fn().mockResolvedValue([]),
 }));
+vi.mock('../data/redaktionWrite', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('../data/redaktionWrite')>();
+  return { ...orig, submitChange: mocks.submitChange.mockImplementation(orig.submitChange) };
+});
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
@@ -65,25 +70,42 @@ describe('Tilføj gods fra personsiden', () => {
     mocks.loadModel.mockResolvedValue(null);
   });
 
-  test('redaktøren vælger et gods: intet skrives, godssiden åbnes med personen valgt, ikke_gods vises ikke', async () => {
+  // Vælger et gods fra personsiden. Skrivning fanges på submitChange (alle skrivninger går gennem run -> submitChange,
+  // også i dry-run), så testen fejler, hvis valget igen sender en ændring.
+  const vaelgGods = async (live: boolean) => {
     window.history.pushState(null, '', '/redaktion/person/70');
     render(<Redaktion />);
-    fireEvent.click(await screen.findByText('+ Tilføj gods (med kilde)'));
+    const knap = await screen.findByText('+ Tilføj gods (med kilde)');
+    expect(knap.getAttribute('title')).toBe('Vælg gods — kilden udfyldes på godsets side');
+    if (live) fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+    fireEvent.click(knap);
+    expect(await screen.findByText('Vælg gods — kilden udfyldes på godsets side')).toBeTruthy();
     expect(await screen.findByText('Hovedgården')).toBeTruthy();
     expect(screen.queryByText('Skjulestedet')).toBeNull();
     fireEvent.click(screen.getByText('Hovedgården'));
     await waitFor(() => expect(window.location.pathname).toBe('/redaktion/estate/102'));
     expect((await screen.findByText(/Valgt:/)).textContent).toMatch(/Anna Prøvesen/);
-    // Læsekald (fx overblik) er fine; ingen skrive-RPC må være sendt, hverken LIVE eller dry-run.
+    expect(mocks.submitChange).not.toHaveBeenCalled();
+    expect(screen.queryByText('Dry-run · dette ville blive sendt')).toBeNull();
+    expect(screen.queryByText('Sendt til basen')).toBeNull();
+    // Læsekald (fx overblik) er fine; ingen skrive-RPC må være sendt.
     const navne = mocks.rpc.mock.calls.map((c) => String(c[0]));
     expect(navne.filter((n) => /tilfoej|ejerforhold|relation|slet|saet/.test(n))).toEqual([]);
+  };
+
+  test('dry-run: gods vælges, intet sendes, godssiden åbnes med personen valgt, ikke_gods vises ikke', async () => {
+    await vaelgGods(false);
+  });
+
+  test('LIVE: gods vælges, intet sendes, godssiden åbnes med personen valgt', async () => {
+    await vaelgGods(true);
   });
 
   test('et medlem (ikke redaktør) ser ikke knappen', async () => {
     mocks.currentSession.mockResolvedValue(session('medlem'));
     window.history.pushState(null, '', '/redaktion/person/70');
     render(<Redaktion />);
-    await screen.findByText('Godser & besiddelser').catch(() => undefined);
+    await screen.findByText('Godser & besiddelser');
     await waitFor(() => expect(mocks.fetchSources).toHaveBeenCalled());
     expect(screen.queryByText('+ Tilføj gods (med kilde)')).toBeNull();
   });

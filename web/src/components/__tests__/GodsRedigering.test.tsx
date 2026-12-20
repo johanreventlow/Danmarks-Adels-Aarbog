@@ -80,6 +80,28 @@ describe('Ejerliste og forvalg (#749)', () => {
     await vi.waitFor(() => expect(hentEjere).toHaveBeenCalledTimes(2));
   });
 
+  it('onEjerTilfoejet kaldes kun efter en LIVE »Tilføj ejer«, ikke efter dry-run', async () => {
+    const tilfoejet = vi.fn();
+    const mount = () => render(<GodsRedigering gods={{ id: '1', navn: 'Prøvegård', slags: 'gård' }} side="estate" godser={godser}
+      sources={sources} personer={personer} forvalgtPersonId="70" run={run} onAendret={onAendret} onSammenlagt={onSammenlagt}
+      onEjerTilfoejet={tilfoejet} />);
+    const udfyld = () => {
+      fireEvent.change(screen.getByRole('combobox', { name: 'Kilde for ejerforholdet' }), { target: { value: '3' } });
+      fireEvent.change(screen.getByRole('textbox', { name: 'Bogens ordlyd for ejerforholdet' }), { target: { value: 'ejer' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Tilføj ejer' }));
+    };
+    run.mockResolvedValue({ dryRun: true });
+    const { unmount } = mount();
+    udfyld();
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(tilfoejet).not.toHaveBeenCalled();
+    unmount();
+    run.mockResolvedValue({ dryRun: false });
+    mount();
+    udfyld();
+    await vi.waitFor(() => expect(tilfoejet).toHaveBeenCalledTimes(1));
+  });
+
   it('felterne har entydige tilgængelige navne', () => {
     setup();
     expect(screen.getByRole('textbox', { name: 'Bogens ordlyd for ejerforholdet' })).toBeTruthy();

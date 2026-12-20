@@ -2647,7 +2647,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const items: { id: string; label: string; sub: string }[] = isPerson
       ? persons.filter((p) => (entity !== 'person' || p.id !== recordId) && p.navn.toLowerCase().includes(q)).slice(0, 40).map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—' }))
       : (recCache[picker.kind === 'hverv' ? 'org' : 'estate'] ?? []).filter((r) => r.slags !== 'ikke_gods' && (r.label + ' ' + r.sub).toLowerCase().includes(q)).slice(0, 40).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
-    const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Vælg partner' : picker.kind === 'unionPartner' ? 'Tilføj part til dette forhold' : picker.kind === 'sammeSom' ? 'Vælg samme person' : picker.kind === 'hverv' ? 'Vælg organisation' : 'Vælg gods';
+    const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Vælg partner' : picker.kind === 'unionPartner' ? 'Tilføj part til dette forhold' : picker.kind === 'sammeSom' ? 'Vælg samme person' : picker.kind === 'hverv' ? 'Vælg organisation' : 'Vælg gods — kilden udfyldes på godsets side';
     const onPick = (id: string) => {
       const sid = recordId!;
       if (picker.kind === 'sammeSom') {
@@ -3137,7 +3137,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             forvalgtPersonId={forvalg && forvalg.estateId === curRecord.id ? forvalg.personId : undefined}
             revision={godsRevision}
             run={run}
-            onAendret={() => { setForvalg(null); refreshGodser(); }}
+            onAendret={refreshGodser}
+            onEjerTilfoejet={() => setForvalg(null)}
             onOpenPerson={(id) => openRecord('person', id)}
             onSammenlagt={(tilId) => { refreshGodser(); openRecord('estate', tilId); }}
           />

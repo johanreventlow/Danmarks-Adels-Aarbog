@@ -28,7 +28,7 @@ export type GodsPerson = { id: string; navn: string; aar: string; levende?: bool
 // Skelnen mellem navnlige personer: id og et mærke for nulevende/private, så redaktøren ikke vælger forkert.
 const personMaerke = (p: GodsPerson): string => [p.levende ? 'nulevende' : '', p.privat ? 'privat' : ''].filter(Boolean).join(', ');
 
-export function GodsRedigering({ gods, side, godser, sources, personer, forvalgtPersonId, revision = 0, run, onAendret, onSammenlagt, onOpenPerson }: {
+export function GodsRedigering({ gods, side, godser, sources, personer, forvalgtPersonId, revision = 0, run, onAendret, onSammenlagt, onOpenPerson, onEjerTilfoejet }: {
   gods: { id: string; navn: string; slags: string | null };
   side: 'estate' | 'majorat';
   godser: EntityRecord[] | undefined;      // alle ikke-sammenlagte godser (inkl. majorater); undefined = henter
@@ -40,13 +40,14 @@ export function GodsRedigering({ gods, side, godser, sources, personer, forvalgt
   onAendret: () => void;                    // efter en LIVE-ændring: genindlæs lister og koblinger
   onSammenlagt: (tilId: string) => void;    // efter en LIVE-sammenlægning: gå til det beholdte gods
   onOpenPerson?: (personId: string) => void; // klik på en ejer i listen
+  onEjerTilfoejet?: () => void;             // kun efter en LIVE »Tilføj ejer« (ikke ved andre ændringer)
 }) {
   return (
     <>
       <NavnOgArt key={`na:${gods.id}`} gods={gods} run={run} onAendret={onAendret} />
       <HoererUnderForm key={`hu:${gods.id}`} gods={gods} side={side} godser={godser} sources={sources} run={run} onAendret={onAendret} />
       <EjerListe key={`el:${gods.id}`} gods={gods} personer={personer} revision={revision} onOpenPerson={onOpenPerson} />
-      <TilfoejEjerForm key={`te:${gods.id}`} gods={gods} sources={sources} personer={personer} forvalgtPersonId={forvalgtPersonId} run={run} onAendret={onAendret} />
+      <TilfoejEjerForm key={`te:${gods.id}`} gods={gods} sources={sources} personer={personer} forvalgtPersonId={forvalgtPersonId} run={run} onAendret={onAendret} onEjerTilfoejet={onEjerTilfoejet} />
       <Sammenlaeg key={`sl:${gods.id}`} gods={gods} godser={godser} run={run} onSammenlagt={onSammenlagt} />
     </>
   );
@@ -176,7 +177,7 @@ function EjerListe({ gods, personer, revision, onOpenPerson }: {
             const p = personer.find((x) => x.id === r.personId);
             return (
               <div key={r.relationId} style={{ marginBottom: 8 }}>
-                <Link href={`/redaktion/person/${r.personId}`} onNavigate={() => onOpenPerson?.(r.personId)} title="Åbn person"
+                <Link href={`/redaktion/person/${r.personId}`} onNavigate={onOpenPerson ? () => onOpenPerson(r.personId) : undefined} title="Åbn person"
                   style={{ fontFamily: T.serif, fontSize: 16, fontWeight: 600, color: T.bordeaux }}>
                   {p ? `${p.navn}${p.aar ? ` (${p.aar})` : ''} #${r.personId}` : `#${r.personId}`}
                 </Link>
@@ -192,9 +193,9 @@ function EjerListe({ gods, personer, revision, onOpenPerson }: {
 }
 
 // Tilføj et ejerforhold (person → gods) med rolle, periode, kilde og bogens ordlyd (red_tilfoej_ejerforhold).
-function TilfoejEjerForm({ gods, sources, personer, forvalgtPersonId, run, onAendret }: {
+function TilfoejEjerForm({ gods, sources, personer, forvalgtPersonId, run, onAendret, onEjerTilfoejet }: {
   gods: { id: string; navn: string; slags: string | null }; sources: SourceRow[]; personer: GodsPerson[]; forvalgtPersonId?: string;
-  run: (c: Change, t: string) => Promise<RunResultat>; onAendret: () => void;
+  run: (c: Change, t: string) => Promise<RunResultat>; onAendret: () => void; onEjerTilfoejet?: () => void;
 }) {
   const forvalgt = forvalgtPersonId ? personer.find((p) => p.id === forvalgtPersonId) : undefined;
   const [soeg, setSoeg] = useState(forvalgt?.navn ?? '');
@@ -216,7 +217,7 @@ function TilfoejEjerForm({ gods, sources, personer, forvalgtPersonId, run, onAen
     if (!valgt || !kanGemme) return;
     const res = await run({ art: 'tilfoejEjerforhold', subjektType: 'estate', subjektId: gods.id,
       payload: { personId: valgt.id, rolle, periodeRaw: periode, sourceId: Number(sourceId), sideTrykt: side, citat } }, 'Tilføj ejer');
-    if (res && !res.dryRun) { setSoeg(''); setPersonId(null); setRolle('ejer'); setPeriode(''); setSide(''); setCitat(''); onAendret(); }
+    if (res && !res.dryRun) { setSoeg(''); setPersonId(null); setRolle('ejer'); setPeriode(''); setSide(''); setCitat(''); onEjerTilfoejet?.(); onAendret(); }
   };
   const id = (s: string) => `te-${s}-${gods.id}`;
   return (
