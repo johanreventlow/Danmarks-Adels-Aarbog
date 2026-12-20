@@ -3,6 +3,7 @@ import type { FeedPinRow } from '@daa/feed';
 import { fetchFeedPinRows } from '../data/feedPins';
 import { fetchPubliceredeStories, type StoryPost } from '../data/redaktionRead';
 import type { Model } from '../data/types';
+import { useMeldGemt, useUgemt } from '../data/ugemt';
 import type { Change } from '../data/redaktionWrite';
 import { T } from '../theme';
 import { bekraeftLinje, type BekraeftValg } from './BekraeftDialog';
@@ -26,6 +27,7 @@ export function kortEtiket(noegle: string, personNavn: (id: string) => string | 
   return noegle;
 }
 
+const KURERING_NOEGLE = 'feed:kurering';
 type PublicStory = StoryPost & { subjektId: number };
 
 export function FeedStyring({ role, model, run, spoerg }: {
@@ -44,6 +46,17 @@ export function FeedStyring({ role, model, run, spoerg }: {
   const [storyId, setStoryId] = useState('');
   const [handling, setHandling] = useState<'pin' | 'skjul'>('pin');
 
+  // Valget, der endnu ikke er gemt. Kun redaktionen advares.
+  const redaktion = role === 'redaktion';
+  const [gemmer, setGemmer] = useState(false);
+  const meldGemt = useMeldGemt();
+  const ryd = () => { setPersonId(''); setStoryId(''); setHandling('pin'); };
+  const valgtNavn = personId ? model?.byId[personId]?.name : stories.find((s) => String(s.id) === storyId)?.titel;
+  useUgemt({
+    noegle: KURERING_NOEGLE, navn: 'Pin eller skjul et kort', tekst: [handling, valgtNavn].filter(Boolean).join(' '),
+    aendret: redaktion && (!!personId || !!storyId || handling !== 'pin'), nulstil: ryd,
+  });
+
   useEffect(() => {
     let alive = true;
     setError('');
@@ -59,7 +72,16 @@ export function FeedStyring({ role, model, run, spoerg }: {
     const q = query.trim().toLocaleLowerCase('da');
     return Object.values(model?.byId ?? {}).filter((p) => !q || p.name.toLocaleLowerCase('da').includes(q)).slice(0, 25);
   }, [model, query]);
-  const act = async (change: Change, title: string) => { await run(change, title); setRefresh((x) => x + 1); };
+  const act = async (change: Change, title: string) => { const svar = await run(change, title); setRefresh((x) => x + 1); return svar; };
+  const gemKurering = async () => {
+    if (gemmer || (!personId && !storyId)) return;
+    const noegle = personId ? bygKortNoegle('portrait', personId) : bygKortNoegle('story', storyId);
+    setGemmer(redaktion); // et medlems forslag låser intet, som før
+    try {
+      const svar = await act({ art: 'setFeedPin', subjektType: 'feed_pin', subjektId: '', kortNoegle: noegle, handling }, 'Kurér feed');
+      if (redaktion && (svar as { dryRun?: boolean } | undefined)?.dryRun === false) { ryd(); meldGemt(KURERING_NOEGLE); }
+    } finally { setGemmer(false); }
+  };
   // Historien forsvinder for læserne, så der spørges først. Historien og personen er dem, der står på skærmen nu; udfoer rammer præcis den.
   const spoergAfpublicer = (story: PublicStory) => {
     const change: Change = { art: 'setStoryStatus', subjektType: 'person', subjektId: String(story.subjektId), storyId: story.id, storyStatus: 'klar' };
@@ -118,7 +140,7 @@ export function FeedStyring({ role, model, run, spoerg }: {
     </div>
 
     <h2 style={{ fontFamily: T.serif, marginTop: 24 }}>Pin eller skjul et kort</h2>
-    <div style={box}>
+    <fieldset disabled={gemmer} style={{ ...box, margin: 0, minWidth: 0 }}>
       <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Søg person"
         style={{ width: '100%', padding: 9, border: '1px solid rgba(34,31,26,.15)', borderRadius: 7, background: T.surfaceGround }} />
       <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 8 }}>
@@ -131,11 +153,8 @@ export function FeedStyring({ role, model, run, spoerg }: {
       <div style={{ display: 'flex', gap: 7, marginTop: 14 }}>
         {(['pin', 'skjul'] as const).map((h) => <button key={h} onClick={() => setHandling(h)} style={pill(handling === h)}>{h}</button>)}
         <button disabled={!personId && !storyId} style={{ ...pill(true), opacity: personId || storyId ? 1 : .45 }}
-          onClick={() => {
-            const noegle = personId ? bygKortNoegle('portrait', personId) : bygKortNoegle('story', storyId);
-            act({ art: 'setFeedPin', subjektType: 'feed_pin', subjektId: '', kortNoegle: noegle, handling }, 'Kurér feed');
-          }}>Gem kurering</button>
+          onClick={() => void gemKurering()}>Gem kurering</button>
       </div>
-    </div>
+    </fieldset>
   </div>;
 }
