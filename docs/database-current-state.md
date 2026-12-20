@@ -529,6 +529,40 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 100. Import af nye slægter, L1b: blokkene `import-rygrad-l1b` og `import-fortryd-l1b` — LIVE i prod (2026-12-20)
+
+Projektejeren kørte begge blokke i egen shell med `tools/7b-l1b-ddl/koer-blok.zsh` fra checkout `1ba79f67` (PR #725 og
+#732), efter grøn CI og to generalprøver på en restore af prod. Runbook: `docs/runbooks/2026-12-20-7b-l1b-import-ddl.md`;
+afgørelser: `docs/decisions.md` 2026-12-20 og `docs/superpowers/plans/7b-l1b/pr3-afgoerelser.md`. Prod lå på main efter §99
+(`biografi-forlaengelse` var allerede kørt); L1b-blokkene rører ingen af dens funktioner.
+
+- **Blokke (SHA-256):** `import-rygrad-l1b` `7cec394a…e1f3`, `import-fortryd-l1b` `569834e8…f5bd`. Før-fil `afca4866…`,
+  låserapport `6090a217…`, DDL-fortryd `1bc66259…`, de 7 verify-enheder `3d37f81e…`.
+- **Generalprøve** på dump `daa-prod-20261220163707Z` (restore: 9 fejl, alle i Supabases egne skemaer). Første kørsel var
+  grøn, men tiderne ubrugelige (load ~95). Anden kørsel (load 3-5): PR 2 165 ms (største sætning 6 ms), PR 3 155 ms
+  (7 ms), DDL-fortryd 272 ms med læsere i kø 79 ms og kataloget identisk med før (3757 objekter). Overgange på prod-kopien:
+  skriv 2,2 s (5 personer), aktivér 76 ms, skjul 55 ms, vinduesopslag 33 ms, preview 585 ms, fortryd 929 ms.
+- **Før-måling (`--foer`)**: `FOER_OK`, rolle `postgres` (ser andre sessioner), `L1B_MD5_OK` for de 25 erstattede
+  funktioner + `family_create`/`family_marriage`, 20 operationer, 0 batches, 0 importer, `L1B_ANON_OK`. change_event 21538,
+  change_set 6720, narrative_publication_event 4708.
+- **Backup lige før:** `~/.private/7b-l1b/daa-prod-20261220192039Z-foer-7b-l1b.dump` (21 980 206 B, sha `48d22f44…a5407d`).
+- **PR 2:** committet på 12,6 s inkl. før-måling og netværk. Låse til COMMIT: AccessExclusive kun på 7 private-tabeller,
+  ShareRowExclusive på `person`/`family` (læsere ikke blokeret). Verify `import-rygrad-l1b` OK.
+- **PR 3:** committet på 6,1 s; AccessExclusive kun på 7 private-tabeller. `NOTIFY pgrst` sendt.
+- **Efterkontrol (`--efter`)**: tilstand `efter` (33/33 + 31/31 funktioner), MD5 OK, 34 operationer, `L1B_ANON_OK`, alle
+  nye importtabeller tomme, 7/7 verify-enheder OK.
+- **Advisors:** security kun kendte kategorier: anon-fundene er de gamle public-funktioner (ingen L1b), de nye
+  private-tabeller står i `rls_enabled_no_policy` (med vilje: RLS uden politikker, ingen klientgrants), de nye `red_*` i
+  `authenticated_security_definer_function_executable`. Performance: tre nye INFO-fund for fremmednøgler uden indeks
+  (`creation_import.source_id`, `creation_import_fortrydelse.batch_id`, `creation_import_udskudt.interpretation_id`) og
+  ubrugte indeks på de tomme tabeller — kendt rest, relevant først ved mange importer.
+- **Repo vs. prod:** blokken `import-evidens-l1a` i repoet afviger nu fra den, der blev kørt i prod (driftvagten og
+  ACL-listen fik L1b-linjer); ingen genkørsel nødvendig. Opgraderingstestene starter fra `11aa55f3` (main efter §99).
+- **Fortryd:** `koer-blok.zsh fortryd-ddl --jeg-mener-det` (`docs/runbooks/2026-12-20-7b-l1b-import-ddl-fortryd.sql`)
+  fjerner begge blokke, så længe ingen import findes; prøvet på prod-kopien.
+- **For brugerne nu:** ingen import findes, så de nye writere står stille. Ændret adfærd med det samme: se runbookens
+  afsnit 6 (bl.a. venter »Slet helt« på en igangværende fortrydelse og afvises med `55P03` efter 5 s).
+
 ## 99. Dataaudit runde 3 og blokken `biografi-forlaengelse` — LIVE i prod (2026-12-20)
 
 Projektejeren kørte `tools/dataaudit/rettelser/runde3.zsh` efter grøn CI på PR #761: backup, prøve (`PROEVE_OK` med

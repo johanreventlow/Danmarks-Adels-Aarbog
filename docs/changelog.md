@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-20 — Import af nye slægter kan nu fortrydes som helhed (7b L1b i prod)
+
+Databaseændring: blokkene `import-rygrad-l1b` (PR #725) og `import-fortryd-l1b` (PR #732), `docs/database-current-state.md`
+§100.
+
+- **Rygraden for import af en ny slægt:** en import skrives i batches, godkendes og aktiveres som én helhed, og
+  hver række, importen skriver, står på dens skriveliste.
+- **Fortryd af en hel import** inden for 14 dage efter publicering: preview først, så fortrydelse i én transaktion.
+  En fortrudt import kan genåbnes som en ny kørsel. Kortredaktørens spærring af importens steder ophører efter 14 dage.
+- **Ændret med det samme:** »Slet helt« venter på en igangværende fortrydelse (afvises med `55P03` efter 5 s), og
+  publicering springer en imports personer over, til importen er aktiveret. Uden importer er alt som før.
+- Ingen import er kørt endnu. Afgørelser: `docs/decisions.md` 2026-12-20.
+
 ## 2026-12-20 — Redaktionen på web: kvittering, spørgsmål før sletning og advarsel før ugemt tekst går tabt (#552)
 
 Redaktøren på web kan nu se, hvad »Gem« gjorde, bliver spurgt, før noget slettes, og mister ikke skrevet tekst ved et

@@ -1551,3 +1551,106 @@ test_that("R1 tillader person_from_persona og identity_rule i samme batch (klyng
   expect_equal(counts$person_from_persona, 1L)
   expect_equal(counts$identity_rule, 2L)
 })
+
+# --- 7b L1b PR 3, Task 15a: importens overgange (aktivér, skjul, fortryd) --------------------------------------------
+overgang_manifest <- function(klasse, med_import = TRUE) {
+  m <- import_manifest()
+  if (!med_import) m$import <- NULL
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- setNames(list(0L, 0L, 0L, 1L), c("person_creates", "source_evidence", "canonical_delta", klasse))
+  m$operations <- list(list(element_id = paste0(gsub("_", "-", klasse), ":import-fixture"),
+    dependency_class = klasse, element_key = paste0(klasse, ":", sha("e")), source_record_key = "fixture-1"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  m
+}
+
+overgang_gateway <- function(manifest, klasse, kvittering) {
+  seen <- character()
+  inner <- reimport_gateway(manifest, list(database_identity = "reimport-test:system-1",
+    actor_id = "11111111-1111-4111-8111-111111111111", transaction_read_only = "off", source = manifest$source,
+    locked_payload_count = length(manifest$operations)))$gateway$call
+  list(names = function() seen, gateway = list(call = function(name, ...) {
+    seen <<- c(seen, name)
+    if (identical(name, klasse)) return(kvittering)
+    switch(name,
+      begin_import_overgang = "33333333-3333-4333-8333-333333333333",
+      begin_import_batch = , begin_batch = stop("forkert startvej for en overgang: ", name, call. = FALSE),
+      batch_result = list(batch_id = "33333333-3333-4333-8333-333333333333", status = "open", replayed = FALSE,
+                          person_id_map = list()),
+      finalize_import_batch = list(status = "finalized", skriveliste = list()),
+      set_element = invisible(NULL),
+      inner(name, ...))
+  }))
+}
+
+test_that("overgange: begin_import_overgang, writerkald og de tre kvitteringsgrene", {
+  for (klasse in c("import_activate", "import_hide", "import_reverse")) {
+    m <- overgang_manifest(klasse)
+    expect_no_error(validate_reimport_manifest(m))
+    g <- overgang_gateway(m, klasse, list(status = "ok"))
+    result <- execute_reimport(m, sha("e"), "dry-run", g$gateway)
+    expect_identical(result$status, "finalized", info = klasse)
+    expect_true("begin_import_overgang" %in% g$names(), info = klasse)
+    expect_false("begin_import_batch" %in% g$names(), info = klasse)
+    expect_true(klasse %in% g$names(), info = klasse)
+    kode <- sprintf("REIMPORT_WRITER_%s_RECEIPT_INVALID", toupper(klasse))
+    g2 <- overgang_gateway(m, klasse, NULL)
+    expect_error(execute_reimport(m, sha("e"), "dry-run", g2$gateway), kode, info = klasse)
+    g3 <- overgang_gateway(m, klasse, list(status = c("a", "b")))
+    expect_error(execute_reimport(m, sha("e"), "dry-run", g3$gateway), kode, info = klasse)
+  }
+})
+
+test_that("overgange kræver manifest$import og gatewayet bruger importens id (M9)", {
+  for (klasse in c("import_activate", "import_hide", "import_reverse")) {
+    m <- overgang_manifest(klasse, med_import = FALSE)
+    calls <- character()
+    gateway <- list(call = function(name, ...) { calls <<- c(calls, name); NULL })
+    expect_error(execute_reimport(m, sha("e"), "dry-run", gateway), "REIMPORT_OVERGANG_IMPORT_KRAEVET", info = klasse)
+    expect_length(calls, 0L)
+  }
+  m <- overgang_manifest("import_activate")
+  g <- overgang_gateway(m, "import_activate", list(status = "ok"))
+  seen_args <- NULL
+  inner_call <- g$gateway$call
+  g$gateway$call <- function(name, ...) { if (identical(name, "begin_import_overgang")) seen_args <<- list(...); inner_call(name, ...) }
+  execute_reimport(m, sha("e"), "dry-run", g$gateway)
+  expect_identical(seen_args[[2L]]$import$id, import_id)
+})
+
+# --- 7b L1b PR 3, fix I7: overgange autoriseres altid importbundet ----------------------------------------------------
+autoriser_med_dbi <- function(m) {
+  log <- new.env(); log$sql <- character()
+  withr::local_envvar(DAA_REIMPORT_ACTOR_ID = "11111111-1111-4111-8111-111111111111", .local_envir = parent.frame())
+  gw <- import_dbi_gateway(m, log)
+  gw$call("connect"); gw$call("begin"); gw$call("preflight", m)
+  gw$call("authorize", m, sha("e"), "dry-run", NULL)
+  log
+}
+
+test_that("en overgang uden R1-metadata autoriseres stadig med red_authorize_import_reimport og importens id (I7)", {
+  for (klasse in c("import_activate", "import_hide", "import_reverse")) {
+    m <- overgang_manifest(klasse)
+    m$operationsklasse <- NULL
+    m$koersel <- NULL
+    m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+    expect_no_error(validate_reimport_manifest(m))
+    args <- reimport_import_authorization_args(m)
+    expect_length(args, 3L)
+    expect_identical(args[[1L]], m$import$id)
+    expect_identical(args[[2L]], NA_character_)
+    expect_identical(args[[3L]], NA_character_)
+    log <- autoriser_med_dbi(m)
+    expect_identical(log$import_args[[1L]], m$import$id, info = klasse)
+    expect_true(is.na(log$import_args[[2L]]), info = klasse)
+    expect_true(is.na(log$import_args[[3L]]), info = klasse)
+  }
+})
+
+test_that("et ikke-overgangsmanifest uden metadata bruger stadig red_authorize_reimport (I7)", {
+  m <- import_manifest()
+  expect_length(reimport_import_authorization_args(m), 0L)
+  log <- autoriser_med_dbi(m)
+  expect_null(log$import_args)
+  expect_false(is.null(log$authorized))
+})

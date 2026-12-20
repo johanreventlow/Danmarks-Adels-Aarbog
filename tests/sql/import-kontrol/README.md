@@ -18,6 +18,7 @@ Diffen bygges fra `pg_catalog` og hele rækkers sha og afhænger hverken af tabe
 | `nettoeffekt.sql` | Nettoeffekten pr. (tabel, pk) på listen (`ik_liste`), delt af `sammenlign.sql` og `indholdshash.sql` med `\ir`. |
 | `hjaelpere.sql` | Fælles hjælpere i skemaet `import_kontrol` (idempotent, `CREATE OR REPLACE`), indlæst med `\ir` af `snapshot.sql`, `sammenlign.sql`, `indholdshash.sql` og `uberoert.sql`, så hvert script kan køre alene: `import_kontrol.kanonisk_tekst(jsonb)` og `import_kontrol.kanonisk_sha(jsonb)` (sha256 hex). Se »Kanonisering og kollation« nedenfor. |
 | `indholdshash.sql` | Id-fri indholdshash af importens skriveliste (Task 9): én linje `tabel\|klasse\|nettoeffekt\|idfri_sha` pr. nøgle og `TOTAL\|<sha256>`. Variabler: `import_id`, valgfrit `vis=1`. |
+| `tilstand.sql`, `skelet.sql`, `audit.sql`, `rundtur.sql` | 7b L1b Task 18: id-fri tilstands-sha uden for skelet og audit, skeletklassen og auditklassen mellem to snapshots, og den syntetiske rundtur S0..S6 (`tests/sql/test-import-rundtur.sh`). `indholdshash.sql` får `-v klasse=<klasse>` (TOTAL kun over klassen slettes mellem to kørsler). Se »Tilstand, skelet, audit og rundturen (L1b Task 18)« nedenfor. |
 | `syntetisk-hjaelpere.sql`, `syntetisk-fixture.sql`, `syntetisk-import.sql` | Den syntetiske import med de rigtige writere, delt af `test-creation-import.sql` (gruppe syntetisk, ruller tilbage) og testen her (committer). |
 | `struktur-hjaelpere.sql`, `struktur-fixture.sql`, `struktur-import.sql`, `struktur-byttet.sql` | L1a Task 5: `structure_create` med den rigtige writer. Hjælperne (fixture med sekvens-id'er, payload, batch) deles af `tests/sql/test-import-evidens.sql` (gruppe struktur, ruller tilbage) og testen her (committer; se »structure_create med den rigtige writer« nedenfor). |
 | `persona-hjaelpere.sql`, `persona-fixture.sql`, `persona-import.sql`, `persona-byttet.sql` | L1a Task 6: S1 (`source_evidence`) og S2b (`record_persona_create`) med de rigtige writere. Hjælperne deles af `tests/sql/test-import-evidens.sql` (gruppe persona, ruller tilbage) og testen her (committer; se »record_persona_create med den rigtige writer« nedenfor). |
@@ -194,8 +195,10 @@ i `foer` uden for kontroltabellerne, som importen ikke har oprettet (beviser, at
 
 **Uden `tillad`** afvises enhver fremmed række (L1a). **Med `-v tillad=<fil>`** (L1b, spec §10.3: »kun en opregnet
 liste over eksisterende personer, som importen peger på, må få ændret cache, og hver ændring forklares«) er en ÆNDRET
-eller RØRT række tilladt, når hver ændret (rørt) kolonne er opregnet som (tabel, pk, kolonne). En SLETTET række og en
-RØRT række med `{*}` kan aldrig tillades.
+eller RØRT række tilladt, når hver ændret (rørt) kolonne er opregnet som (tabel, pk, kolonne). En RØRT række med `{*}`
+kan aldrig tillades, og en SLETTET række kan kun tillades, når den ligger i en **afledt tabel**
+(`private.creation_import_afledt_tabel`, L1b Task 18: fx `slaegtsnavn_karantaene`, som `regen_person_visning` sletter
+fra også for en fremmed person); den kræver ingen tilladelse.
 Filformatet (tab-adskilt, én tilladelse pr. linje; filen læses af psql på klientsiden, ikke af serveren):
 
 ```
@@ -230,8 +233,9 @@ Fix-runde 1 tilføjer:
 - `uberoert_genindsat_foer_foer`: DELETE+INSERT før et nyt `foer` og en logget ændring i vinduet → `sammenlign.sql`
   grøn, `uberoert.sql` `AFVIGER`;
 - `kolonnebillede_mangler`: `kolonner` sat til NULL i `foer` → begge scripts melder »kolonnebilledet mangler«;
-- `uberoert_slettet_fremmed`: en fremmed `slaegtsnavn_karantaene`-række slettet → `AFVIGER` med `{*}`, også med en
-  gyldig tilladelse.
+- `uberoert_slettet_fremmed` (L1b Task 18 ændret): en fremmed `slaegtsnavn_karantaene`-række (afledt tabel) slettet →
+  `SLETTET` og tilladt; en fremmed `note`-række (ikke afledt) slettet → `AFVIGER` med `{*}`, også med en gyldig
+  tilladelse.
 
 Hver af de fail-closed-grene er vist rød ved en mutation af værktøjet (rapporten for Task 4). Fix-bølgen tilføjer
 `uberoert_roert_uden_nettoeffekt` (`_er`): opdigtede UPDATE-listerækker ændrer `koen` på linkpersonen frem og tilbage
@@ -813,3 +817,58 @@ E2E_KOPI_BASE=<kopi> E2E_ANTAL=<n> [E2E_AKTOER=<redaktørens uuid>] bash tests/s
 Selvtesten `kopi_tilstand` kører kopi-tilstanden mod `<præfiks>_k` (en frisk base, scriptet selv har bygget) og
 kræver exit 0, at basen findes bagefter, og at en anden kørsel mod samme base afvises med `E2E_FIXTURE_FINDES`. Den
 kører kun ved unix-socket; i CI (TCP til localhost) skriver scriptet `KOPI_TILSTAND_IKKE_PROEVET` i stedet.
+
+## Tilstand, skelet, audit og rundturen (L1b Task 18)
+
+Task 18 beviser hele cyklussen på en syntetisk fixture, før nogen prod-DDL: skrevet, aktiveret, skjult, fortrudt, genåbnet,
+genkørt og fortrudt igen. `bash tests/sql/test-import-rundtur.sh <præfiks>` fra repo-roden (CI: writer-jobbet) bygger
+`<præfiks>_a` (bootstrap + `schema.sql` + `db-rls.sql`), kører `rundtur.sql` i én psql-session og derefter værktøjerne på
+de gemte snapshots. Hver kontrol skriver `OK <navn>`; en rød kontrol skriver `TEST_FAILED: <navn> (<detalje>)`, og scriptet
+slutter med exit 1.
+
+| Trin | Hvad | Hvad der sammenlignes |
+|---|---|---|
+| S0 før | fixturen er indlæst | – |
+| S1 skrevet | `ak_alt`: S3-skelet, S5-personer, ægtefælle, familie, accept, vielse, fakta | `TOTAL` (klasse slettes) |
+| S2 aktiveret, S3 skjult | `ak_overgang` activate/hide | skelet S1 mod S2: kun `slaegt.status` |
+| S4 fortrudt | `fo_fortryd` | tilstand S4 = S0; skelet S1 mod S4 |
+| S5 genåbnet | `red_genaabn_import`, NY godkendelse for kørsel 2 (`rygrad_godkend`), hele S8 igen | `TOTAL` S5 = S1 med nye person-id'er |
+| S6 fortrudt igen | `fo_fortryd` (den anden fortrydelse) | tilstand S6 = S0; skelet S4 mod S6 |
+
+- **`tilstand.sql`** (`-v navn=<navn>`): pr. tabel i klasserne slettes, midlertidig og aldrig (afledte tabeller og de tre
+  kontroltabeller undtaget) antal og sha over rækkerne uden de id-holdige kolonner (identity/sekvens-pk, uuid, FK, polymorfe
+  id'er, id-referencer), tids- og cache-kolonner. Gemmer `import_kontrol.tilstand` (til diff) og sætter `:tilstand`.
+  Sammenlignes kun i samme base før og efter (S0 mod S4); et id i en jsonb- eller tekstværdi står uændret. Mellem to
+  kørsler (nye id'er) bruges `indholdshash.sql`.
+- **`indholdshash.sql -v klasse=slettes`**: linjer og alle fund begrænses til klassen; skelet (kildelaget, fortolkninger)
+  sammenlignes i `skelet.sql`, audit (`reimport_event` m.fl.) i `audit.sql`. Task 18 tilføjer nøglereglerne for `fact`,
+  `assertion`, `citation`, `conclusion`, `relation`, `interpretation_promotion` (fortolkningens nøgle + regel + målets art og
+  nøgle; `batch_id` er undtaget, evidensen indgår via en lukket jsonb-regel), personens persona-anker (en importeret
+  ægtefælle uden eksterne id'er) og `=fortolkning_afloest` på fortolkninger (en genåbnet kørsels version 1 har samme
+  indhold som den forrige kørsels, der overlever fortrydelsen). En samlet TOTAL uden `klasse` dækker stadig ikke skelet- og
+  auditrækker med jsonb-nøgler uden regel (`basis`, fixturens `fixture`, payload-sha'er). Rækker i en uklassificeret tabel
+  (klasse `ukendt`) filtreres aldrig væk af `klasse`: deres fund (`INDHOLDSHASH_TABEL_UKENDT`) står altid.
+  **Kendt blind plet (`=fortolkning_afloest`):** komponenten er én bit (findes en afløsende version?). Er der tre eller flere
+  kørsler, er kørsel 1's og kørsel 2's version-1-forslag ombyttelige i nøglen (begge `false`). En accept i kørsel 2, der
+  fejlagtigt afløste kørsel 1's overlevende forslag i stedet for sit eget, giver derfor samme TOTAL og samme skelettal.
+  Tvillingerne giver kun `INDHOLDSHASH_NOEGLE_TVETYDIG` (fail-closed), hvis en række i klassen slettes refererer dem. En
+  robust nøgle ville bruge kørslen (`interpretation_key`-materialet med koersel), hvis den kan gøres id-fri.
+- **`skelet.sql`** (`-v foer -v efter -v import_id [-v nyt=1]`): skeletrækker er kun ændret i `slaegt.status`; slettede
+  skeletrækker er kun importens accept-versioner (accepteret, version over 1, `decision_evidence.family_id`, med observation og
+  part) på fortrydelsens egen liste (`creation_import_fortrydelse_raekke`); nye skeletrækker kun med `nyt=1` og kun med en
+  INSERT på skrivelisten i vinduet (genkørslens godkendelse, dispositioner og regelfortolkninger). Er en ny række en
+  accept-version (læst fra den levende tabel), er den et fund, også med `nyt=1`: en genkørsels accept-versioner skal være
+  fjernet igen af den anden fortrydelse (`skelet_s5_lig_s6_minus_accept`, `skelet_glemt_accept_version_opdages`).
+- **`audit.sql`** (`-v foer -v efter`): ingen auditrække forsvinder; en eksisterende ændres kun i `reimport_authorization`
+  (`status`, `consumed_at`) og `reimport_batch` (`status`, `finalized_at`, `observed_counts`); nye rækker tælles pr. tabel.
+- **`uberoert.sql`**: en slettet fremmed række i en afledt tabel (`slaegtsnavn_karantaene`) er tilladt (se »Reventlow uberørt«).
+
+Modbeviserne (en kontrol, der aldrig kan blive rød, er ingen test): `tilstand_aendring_aendrer_tilstand`,
+`promotionsevidens_aendring_aendrer_total` og `indholdsnoegle_aendring_aendrer_total` ændrer én række i basen og viser, at
+sammenligningen vender (og at en tilbageføring stiller den tilbage); `promotionsevidens_familiereference_aendrer_total`
+(referencenøglen `family_id`), `persona_noegle_aendring_aendrer_total` (kun synlig gennem `=person_persona`) og
+`promotionsevidens_ukendt_noegle_er_fund` (en evidensnøgle uden regel) dækker nøglereglerne; `klasse_filter_skjuler_ikke_ukendt_tabel`
+viser, at `-v klasse` ikke kan skjule en uklassificeret tabel; for `skelet.sql`, `audit.sql` og `uberoert.sql`
+ændres, slettes eller indsættes én række i en kopi af et snapshot (`skelet_aendring_opdages`,
+`skelet_slettet_raekke_opdages`, `skelet_ny_raekke_opdages`, `audit_slettet_opdages`, `audit_aendring_opdages`,
+`uberoert_ikke_afledt_slettet_afvist`).

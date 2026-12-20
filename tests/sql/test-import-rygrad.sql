@@ -203,14 +203,21 @@ BEGIN
               import_kontrol.stabil_noegle('private.creation_import_disposition',jsonb_build_object('id',d.id))
      FROM private.creation_import_disposition d WHERE import_id=v_import AND art='prod_person'));
   v_preview:=public.red_slet_person_helt_preview(-990061);
-  PERFORM pg_temp.rygrad_tjek('purge_preview_blokeres_af_disposition',v_preview->'blokeringer' @>
-    '[{"sted":"L1b-disposition","tabel":"private.creation_import_disposition"}]'::jsonb);
-  BEGIN
-    PERFORM public.red_slet_person_helt(-990061,v_preview->>'sha256');
-    RAISE EXCEPTION 'TEST_FAILED: purge_blokeres_af_disposition';
-  EXCEPTION WHEN raise_exception THEN
-    PERFORM pg_temp.rygrad_tjek('purge_blokeres_af_disposition',SQLERRM='PURGE_BLOKERET: import_disposition');
-  END;
+  -- Task 16b (B54): dispositionen blokerer ikke længere (sletningen nulstiller person_id); på en base med kun rygradblokken blokerer den stadig.
+  IF EXISTS (SELECT 1 FROM private.person_purge_inventar() WHERE sted='L1b-disposition' AND handling='blokér') THEN
+    PERFORM pg_temp.rygrad_tjek('purge_preview_blokeres_af_disposition',v_preview->'blokeringer' @>
+      '[{"sted":"L1b-disposition","tabel":"private.creation_import_disposition"}]'::jsonb);
+    BEGIN
+      PERFORM public.red_slet_person_helt(-990061,v_preview->>'sha256');
+      RAISE EXCEPTION 'TEST_FAILED: purge_blokeres_af_disposition';
+    EXCEPTION WHEN raise_exception THEN
+      PERFORM pg_temp.rygrad_tjek('purge_blokeres_af_disposition',SQLERRM='PURGE_BLOKERET: import_disposition');
+    END;
+  ELSE
+    PERFORM pg_temp.rygrad_tjek('purge_preview_nulstiller_disposition',NOT (v_preview->'blokeringer' @>
+      '[{"sted":"L1b-disposition","tabel":"private.creation_import_disposition"}]'::jsonb)
+      AND EXISTS (SELECT 1 FROM private.person_purge_plan(-990061) WHERE sted='L1b-disposition' AND handling='nulstil'));
+  END IF;
   -- Simulér ny generation uden Task 15's genåbningsvej. S3-skelettet består, mens godkendelsen skal skrives igen.
   UPDATE private.creation_import SET koersel=2 WHERE id=v_import;
   v_ny:=pg_temp.rygrad_godkend(v_import,'naeste-koersel',v_payload);
@@ -342,7 +349,9 @@ BEGIN
      AND objid::bigint=v_noegle;
   SELECT coalesce(string_agg(m,','),'') INTO v_efter_modes FROM extensions.pgrowlocks('public.person') l JOIN public.person p ON p.ctid=l.locked_row CROSS JOIN LATERAL unnest(l.modes) m WHERE p.id=v_b;
   PERFORM pg_temp.rygrad_tjek('samme_som_laaseorden',
-    v_foer_laas=0 AND v_foer_modes NOT LIKE '%For Update%' AND v_efter_laas=1 AND v_efter_modes LIKE '%For Update%'
+    -- B44a (Task 15a): begin_import_kerne holder samme_som-advisory'en fra begin (genindtrædende i skriv), så den er allerede holdt
+    -- før udskudte_skriv; rækkelåsen på det nye medlem er stadig skrivets egen.
+    v_foer_laas=1 AND v_foer_modes NOT LIKE '%For Update%' AND v_efter_laas=1 AND v_efter_modes LIKE '%For Update%'
     AND EXISTS (SELECT 1 FROM public.family_member WHERE family_id=v_fam AND person_id=v_a)
     AND EXISTS (SELECT 1 FROM private.interpretation_promotion WHERE interpretation_id=v_int AND target_type='family'));
 END $test$;
@@ -1811,8 +1820,8 @@ BEGIN
     FROM private.person_purge_plan(-990061) p WHERE p.sted='S41a' AND p.tabel='private.reimport_event'
      AND (p.pk->>'id')::bigint IN (SELECT e.id FROM private.reimport_event e WHERE e.operation='identity_rule');
   SELECT count(*) INTO v_blok FROM private.person_purge_plan(-990061) p
-   WHERE p.sted='L1b-disposition' AND p.handling='blokér';
-  PERFORM pg_temp.rygrad_tjek('purge_kort_samme_maal_blokeret',cardinality(v_kev)>=2 AND v_kev=v_kplan AND v_blok>=1);
+   WHERE p.sted='L1b-disposition' AND p.handling IN ('blokér','nulstil');
+  PERFORM pg_temp.rygrad_tjek('purge_kort_samme_maal_disponeret',cardinality(v_kev)>=2 AND v_kev=v_kplan AND v_blok>=1);
 END $test$;
 
 -- Payloadens lukkede form og bindingen til autorisationen.
