@@ -284,3 +284,26 @@ Opus' review (`task-16b-review.md`) har vurderet Codex' adversariale review (`co
 - **B63c.** En spøgelsesfamilie kræver også bevis for, at importen selv oprettede familien. Beviset er, at fortrydelsens import har en `INSERT` på `family` med familiens id på sin skriveliste. Skrivelisten bliver hverken slettet af personsletning eller af fortrydelse, og den rummer ingen persondata. Negativ test: en familie, som en redaktør har slettet, og som importen ikke har oprettet, må ikke blive en spøgelsesfamilie, heller ikke selv om importen har tilføjet et medlem. *Hvorfor:* uden beviset kan en fremtidig writer, der tilføjer medlemmer til eksisterende familier, åbne N1-skaden igen.
 - **B55b's afgrænsning.** B55b dækker kun promotions på selve familien. L1b's writere skriver ikke promotions på en families fakta, relationer eller påstande. En fremtidig writer af den slags bliver blokeret af S39b, så afgrænsningen fejler lukket.
 - **Testens begrænsning (B63c).** `purge_fremmed_familie_ikke_spoegelse` lægger medlemskopien ind direkte, fordi ingen L1b-writer kan tilføje et medlem til en familie, importen ikke selv har oprettet. Testen beviser vagten, ikke en skrivevej. Den skal erstattes af en test gennem den rigtige writer, når en writer begynder at tilføje medlemmer til eksisterende familier.
+
+## 15. Afgørelser fra Task 17 og 18 og slutreviewet (20/12)
+
+Controllerens afgørelser under 17/12-tilladelsen. Foreløbige afgørelser kan projektejeren omgøre.
+
+- **B60, ankeret.** Vinduets nedre grænse er den første `change_set` med `created_at` mindst én time før den nuværende kørsels første skrivning (`creation_import_batch.koersel`). Når 14-dagesfristen er passeret, læses kun op til fristen (øvre grænse). Rest: inden for et vindue, der ikke er udløbet, er opslaget stadig lineært i antal hændelser.
+- **Kortredaktørens 14-dagesregel (foreløbig, kræver projektejerens ja).** `private.kortred_7b_aaben(text,jsonb)` svarer ikke længere »åben« 14 dage efter `publiceret_at`. Uden reglen ville en import låse sine steder for kortredaktøren for altid, fordi ingen kalder `red_luk_import_vindue` automatisk. En fremmed ændring inden 14 dage låser stadig for meget, hvilket er den sikre retning. Funktionen stammer fra blokken `steder-navneform`, så runbooken til at fortryde den blok (`docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql`) nægter efter denne DDL. Det er korrekt adfærd, og det skal stå i Task 19's runbook.
+- **Genåbning er en ny kørsel.** `red_genaabn_import` sætter `koersel+1`. Kørslen får sit eget skelet (godkendelse, dispositioner og regelfortolkninger). Invarianten for skelettet er derfor: S1 = S4 minus importens accept-versioner (B50/B50a), og S4 → S6 har kun kørsel 2's egne nye rækker. En accept-version, der står tilbage efter fortrydelse, er altid et fund (`skelet.sql`).
+- **Afledte tabeller i `uberoert.sql`.** En slettet fremmed række i en afledt tabel (`private.creation_import_afledt_tabel`, i dag kun `slaegtsnavn_karantaene`) er en afledning og tillades uden tilladelse. Andre slettede fremmede rækker afvises stadig.
+- **Sammenligning kørsel mod kørsel.** TOTAL beregnes kun over klassen `slettes`. Uklassificerede tabeller kommer altid igennem filteret og giver deres fund.
+- **Kendte rester (ikke blokerende):**
+  - (a) Efter en fortrydelse står én forældreløs børneklausul (v1, `proposed`) tilbage pr. fortrudt kørsel.
+  - (b) `INDHOLD_AENDRET` lukker ikke vinduet.
+  - (c) Status `fjernet` har ingen writer.
+  - (d) `red_genaabn_import` har intet revisionsspor og overskriver `vindue_lukket_*`. Det er uden betydning, fordi kolonnen altid er NULL, når status er `fortrudt`.
+  - (e) Tidspunktet for `RAEKKE_VAEK` kan give grunden `14_dage`.
+  - (f) Ét læserbogmærke, én note eller ét forslag på en importperson spærrer fortrydelsen (B53, bevidst).
+  - (g) Overgangene (aktivér, skjul, fortryd, vinduesluk) tager `change_set` eksklusivt uden `lock_timeout`. Låsetiden måles i Task 19.
+  - (h) Afledte tabeller kontrolleres ikke efter en fortrydelse.
+  - (i) TOTAL uden filter er rød med 78 fund og bruges ikke.
+  - (j) `=fortolkning_afloest` skelner kun én genåbning.
+- **Prisen for B52b.** »Slet helt« venter på en igangværende fortrydelse og afvises med `55P03` efter 5 sekunder. Redaktøren prøver igen.
+- **Prods tal (20/12, læst):** 0 importer i `private.creation_import`, så tilføjelsen af `publiceret_at` uden efterfyldning er uden betydning. `change_event` har 21.533 rækker, `reimport_event` 5.932 og `narrative_publication_event` 4.707.
