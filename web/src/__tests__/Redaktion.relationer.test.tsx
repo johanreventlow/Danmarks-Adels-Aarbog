@@ -2,7 +2,7 @@
 // Opgave 3 (redaktion etape 1): bogens embeder og godser kan ikke slettes med ét klik. En række, der er læst
 // ud af bogen, viser »Fra bogen« og en forklaring i stedet for krydset; øvrige rækker får et kryds, der er en
 // rigtig knap med navn (»Fjern <navn>«).
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 
@@ -128,6 +128,7 @@ describe('Embeder & godser — bogens udsagn har intet kryds', () => {
     expect(screen.queryByRole('button', { name: 'Fjern Eksempelgård · medlem · 1700–1710' })).toBeNull();
     expect(screen.getAllByText('Fra bogen')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Fjern Prøvegård · medlem · 1700–1710' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Fjern godset' })); // spørger først (#552)
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'sletRelation', relationId: '-3' });
   });

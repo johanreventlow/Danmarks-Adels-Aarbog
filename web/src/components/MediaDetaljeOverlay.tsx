@@ -36,6 +36,11 @@ const FAKTA_GRUPPER: { titel: string; felter: FaktaFelt[] }[] = [
     { type: 'fysiske_maal', label: 'Fysiske mål' },
   ] },
 ];
+// Feltets visningsnavn pr. faktatype — bruges også af Redaktion, når en billedoplysning skal fjernes og der spørges først.
+export const MEDIA_FAKTA_ETIKET: Record<string, string> = {
+  ...Object.fromEntries(FAKTA_GRUPPER.flatMap((g) => g.felter.map((f) => [f.type, f.label]))),
+  datering: 'Datering (rå tekst)',
+};
 // MM-07: kanoniske ENGELSKE værdier som value (schema.sql date_qualifier-check); danske labels i UI.
 const DATE_QUALIFIERS = [['', 'ikke sat'], ['about', 'ca.'], ['before', 'før'], ['after', 'efter']] as const;
 // MM-11: kilde_url whitelist — kun http(s)-URLs; alt andet vises som fejl og udelades af payload.

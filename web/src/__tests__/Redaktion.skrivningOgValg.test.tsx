@@ -3,7 +3,7 @@
 //  W1: en afsluttet skrivning for person A genindlæser ikke A under B's navn.
 //  W2: A's historik (og »Fortryd«) vises ikke under B.
 //  W3: slægt/linje-editoren viser ikke en tidligere linjes udkast; en fejlet hentning er en fejl.
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import { navigate } from '../router';
@@ -190,6 +190,7 @@ describe('Fund 1 — person → linje med forsinket mediesvar', () => {
     await act(async () => { a.resolve([medie('m1', 'RA', 'PERSONFOTO')]); });
     expect(screen.queryAllByText(/PERSONFOTO/)).toHaveLength(0);
     fireEvent.click(screen.getByText('Fjern'));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Fjern billedet' })); // spørger først (#552)
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'sletRelation', relationId: 'RB' });
   });

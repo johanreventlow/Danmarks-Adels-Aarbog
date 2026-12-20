@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #552 N2: billedvinduet åbnet fra en PERSONS materiale (ikke fra billedbiblioteket) kvitterer en fjernet billedoplysning som
 // billedoplysning, ikke som »forældre ukendt«. RPC-kaldets argumenter er uændrede. Opdigtede data.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import { buildRpcCall } from '../data/redaktionWrite';
@@ -84,6 +84,7 @@ test('fjernet billedoplysning fra personens materiale kvitteres som billedoplysn
   fireEvent.click(await screen.findByText('▤')); // personens materiale (ikke billedbiblioteket)
   await screen.findByText('Kilde og beskrivelse');
   fireEvent.click(await screen.findByRole('button', { name: 'Fjern Fotograf' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Fjern oplysningen' })); // spørger først (#552)
   await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
   const [change] = mocks.submitChange.mock.calls[0];
   expect(change).toMatchObject({ art: 'tilbagetraekFakta', subjektType: 'person', factId: '77', mediaId: '42' });

@@ -62,7 +62,8 @@ import { kanoniskeLinjerPrPerson } from './data/lineage';
 import { initials } from './data/format';
 import { NarrativRenderer } from './components/NarrativRenderer';
 import { Lightbox } from './components/Lightbox';
-import { MediaDetaljeOverlay } from './components/MediaDetaljeOverlay';
+import { MediaDetaljeOverlay, MEDIA_FAKTA_ETIKET } from './components/MediaDetaljeOverlay';
+import { useBekraeft, type BekraeftValg } from './components/BekraeftDialog';
 import { KildepersonaKo } from './components/KildepersonaKo';
 import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, type KildeValg } from './components/KildeFelt';
 import { FELT_DEFS, EKSTRA_FELT_DEFS } from './data/redaktionFelter';
@@ -84,6 +85,10 @@ type MediaDedupState = {
 const BOGENS_UDSAGN = { chip: 'Fra bogen', tekst: 'Bogens udsagn slettes ikke. Er det læst forkert, rettes det.' };
 // Kunne bogens påstande ikke slås op, kan rækken hverken påstås fra bogen eller fjernes (sikker standard).
 const KILDE_UKENDT = { chip: 'Kilden kunne ikke kontrolleres', tekst: 'Rækken kan ikke fjernes, før kilden er kontrolleret.' };
+// Fortrydelsesløfter i bekræftelserne (#552): kun det, der faktisk kan fortrydes, må siges at kunne det.
+const KAN_IKKE_FORTRYDES = 'Kan endnu ikke fortrydes herfra.';
+// En linje i en bekræftelse: »Etiket: værdi«. Værdien er den, der blev vist, da der blev spurgt.
+const bekraeftLinje = (etiket: string, vaerdi: ReactNode) => <div style={{ marginTop: 3 }}>{etiket}: <b>{vaerdi}</b></div>;
 const beskyttelse = (r: PersonRelation) => (r.fraBogen ? (r.kildeUkendt ? KILDE_UKENDT : BOGENS_UDSAGN) : undefined);
 // Change-arter der kan ændre et materiale-galleri (Slice 0h) — bruges til at afgøre om
 // person-editorens/objekt-editorens medieliste skal genhentes efter et gemt kald.
@@ -297,6 +302,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const initialPath = parseRedaktionPath(window.location.pathname);
   const [entity, setEntity] = useState(() => initialPath.entity);
   const [recordId, setRecordId] = useState<string | null>(() => initialPath.recordId);
+  // Bekræftelser før sletning og synlighedsskift (#552). Nøglen følger det åbne emne: et skift af person eller entitet
+  // lukker en åben bekræftelse, så den aldrig kan udføres mod et andet emne end det, der blev spurgt om.
+  const { spoerg, dialog: bekraeftDialog } = useBekraeft(`${entity}:${recordId}`);
   const [query, setQuery] = useState('');
   // Person-browse (spejler Følgesvend §9.1/§9.2): sortér (navn/fødeår), alfabet-hop, linje-filter.
   const [browseSort, setBrowseSort] = useState<'navn' | 'aar'>('navn');
@@ -1046,6 +1054,74 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     }
   }, [run]);
 
+  // Hvor mange andre steder et billede bruges, til bekræftelsen før »Fjern billedet«. Tallet må kun komme fra en kontrol af
+  // NETOP dette billede: den hentede anvendelse hører til det åbne billede (mediaDetalje), og er den ikke hentet (endnu),
+  // forældet eller fejlet, siger bekræftelsen det ærligt i stedet for at gætte. relationId er den, der er ved at blive fjernet.
+  const andreAnvendelser = (medieId: string, relationId: string | undefined): string => {
+    if (mediaDetalje?.id !== medieId || !mediaAnvendelse || mediaAnvendelseFejl) return 'Andre anvendelser er ikke kontrolleret.';
+    const andre = mediaAnvendelse.afbildet.filter((a) => a.relationId !== relationId).length + mediaAnvendelse.mentions.length;
+    if (andre === 0) return 'Billedet bruges ikke andre steder.';
+    return `Billedet bruges også ${andre === 1 ? '1 andet sted' : `${andre} andre steder`}.`;
+  };
+  const feltEtiket = (felt: string) => [...FELT_DEFS, ...EKSTRA_FELT_DEFS].find(([k]) => k === felt)?.[1] ?? felt;
+  const medieTitel = (m: { titel: string | null; slags: string }) => m.titel || mediaSlagsLabel(m.slags) || 'Billede uden titel';
+  // Spørg før et billede fjernes fra det sted, der er åbent. Værdierne er dem, der er vist nu; udfoer rammer præcis den relation.
+  const spoergFjernBillede = (m: { id: string; titel: string | null; slags: string }, relationId: string, subjekt: { subjektType: string; subjektId: string }, fra?: string) => {
+    spoerg({
+      titel: 'Fjern billedet herfra?',
+      tekst: <>
+        {bekraeftLinje('Billede', medieTitel(m))}
+        {fra ? bekraeftLinje('Fjernes fra', fra) : null}
+        <div style={{ marginTop: 6 }}>{andreAnvendelser(m.id, relationId)}</div>
+      </>,
+      knap: 'Fjern billedet', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+      udfoer: () => run({ art: 'sletRelation', subjektType: subjekt.subjektType, subjektId: subjekt.subjektId, relationId }, 'Fjern billede'),
+    });
+  };
+
+  // »Privat« skifter synlighed for læserne. Retningen (til/fra) er den, der blev vist, da der blev spurgt; udfoer sender præcis den.
+  // Ved »fra« forklares det, at levende personer fortsat kan være skjult (samme indhold som LevendeKnap).
+  const spoergPrivat = (p: RedPerson) => {
+    const ny = !p.privat;
+    const change: Change = { art: 'setPrivat', subjektType: 'person', subjektId: p.id, payload: { privat: ny } };
+    const udfoer = () => run(change, 'Privat');
+    if (ny) {
+      spoerg({
+        titel: 'Skjul personen for læserne?',
+        tekst: <>{bekraeftLinje('Person', p.navn)}<div style={{ marginTop: 6 }}>Personen skjules for læserne, indtil »Privat« slås fra.</div></>,
+        knap: 'Skjul personen', fortrydelse: 'Kan fortrydes i historikken.', udfoer,
+      });
+      return;
+    }
+    spoerg({
+      titel: 'Kan læserne se personen?',
+      tekst: <>{bekraeftLinje('Person', p.navn)}<div style={{ marginTop: 6 }}>{p.levende
+        ? 'Personen er markeret som levende og kan fortsat være skjult for læserne, selv om »Privat« slås fra.'
+        : 'Personen og dens oplysninger kan blive synlige for læserne på siden (biografier følger deres egen publicering). Levende personer kan fortsat være skjult for læserne.'}</div></>,
+      knap: 'Vis personen', fortrydelse: 'Kan fortrydes i historikken.', udfoer,
+    });
+  };
+  // Historiens status: kun skift til eller fra »publiceret« ændrer, hvad læserne ser, og kun dem spørges der om.
+  const skiftStoryStatus = (personId: string, story: StoryPost, status: StoryPost['status']) => {
+    const change: Change = { art: 'setStoryStatus', subjektType: 'person', subjektId: personId, storyId: story.id, storyStatus: status };
+    const udfoer = () => run(change, 'Story-status');
+    if (status === story.status || (status !== 'publiceret' && story.status !== 'publiceret')) { void udfoer(); return; }
+    const navn = story.titel || 'Historie uden titel';
+    if (status === 'publiceret') {
+      spoerg({
+        titel: 'Vis historien for læserne?',
+        tekst: <>{bekraeftLinje('Historie', navn)}{bekraeftLinje('Ny status', status)}</>,
+        knap: 'Vis historien', fortrydelse: 'Kan fortrydes i personens historik.', udfoer,
+      });
+    } else {
+      spoerg({
+        titel: 'Skjul historien for læserne?',
+        tekst: <>{bekraeftLinje('Historie', navn)}{bekraeftLinje('Ny status', status)}<div style={{ marginTop: 6 }}>Historien er publiceret og skjules for læserne.</div></>,
+        knap: 'Skjul historien', fortrydelse: 'Kan fortrydes i personens historik.', udfoer,
+      });
+    }
+  };
+
   // #555: godsredigering. Efter en LIVE-ændring genindlæses gods- og majoratlisterne (et nyt navn, en ny art eller en
   // sammenlægning flytter poster mellem dem) og koblingerne (godsRevision).
   const refreshGodser = useCallback(() => {
@@ -1277,6 +1353,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       {renderVaelgEksisterendeMedie()}
       {renderMediaDetalje()}
       {renderMediaDedupDialog()}
+      {bekraeftDialog}
     </div>
   );
 
@@ -1598,10 +1675,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 7, alignItems: 'flex-end' }}>
-            <div onClick={() => run({ art: 'setPrivat', subjektType: 'person', subjektId: p.id, payload: { privat: !p.privat } }, 'Privat')} style={{ display: 'flex', alignItems: 'center', gap: 8, background: p.privat ? T.bordeauxTint : T.surfaceGround, border: `1.5px solid ${p.privat ? T.bordeaux : 'rgba(34,31,26,.16)'}`, borderRadius: 8, padding: '6px 11px', cursor: 'pointer' }}>
-              <span style={{ width: 26, height: 15, borderRadius: 8, background: p.privat ? T.bordeaux : '#cfc6b5', position: 'relative' }}><span style={{ position: 'absolute', top: 1.5, left: p.privat ? 12.5 : 1.5, width: 11, height: 11, borderRadius: '50%', background: '#fff' }} /></span>
+            <button type="button" aria-pressed={p.privat} onClick={() => spoergPrivat(p)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: p.privat ? T.bordeauxTint : T.surfaceGround, border: `1.5px solid ${p.privat ? T.bordeaux : 'rgba(34,31,26,.16)'}`, borderRadius: 8, padding: '6px 11px', cursor: 'pointer', fontFamily: 'inherit' }}>
+              <span aria-hidden="true" style={{ width: 26, height: 15, borderRadius: 8, background: p.privat ? T.bordeaux : '#cfc6b5', position: 'relative' }}><span style={{ position: 'absolute', top: 1.5, left: p.privat ? 12.5 : 1.5, width: 11, height: 11, borderRadius: '50%', background: '#fff' }} /></span>
               <span style={{ fontSize: 13, fontWeight: 600, color: p.privat ? T.bordeaux : T.inkMuted }}>Privat</span>
-            </div>
+            </button>
             {/* Review 37 R37P11-2: levende kan rettes efter oprettelsen; afdød-retningen kræver bekræftelse. */}
             <LevendeKnap personId={p.id} levende={p.levende} privat={p.privat} run={run} />
             {/* Review 37 P11: én knap; dialogen afgør, om sletningen kan fortrydes, eller om personen skal slettes helt. */}
@@ -1612,7 +1689,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         </div>
 
         {/* key: ny person = nyt kildefelt — bog, side og bogens ord må aldrig følge med til den næste person (#389). */}
-        <ForaeldreUkendtControl key={p.id} personId={p.id} run={run} sources={sources} kildelisteFejl={kildelisteFejl} dryRun={dryRun} binder={role === 'redaktion'} />
+        <ForaeldreUkendtControl key={p.id} personId={p.id} run={run} spoerg={spoerg} sources={sources} kildelisteFejl={kildelisteFejl} dryRun={dryRun} binder={role === 'redaktion'} />
         <ForaeldrePaastandeControl personId={p.id} run={run} sammeSom={sammeSom} />
 
         {showAnno && (
@@ -1696,8 +1773,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 <span style={{ flex: 1 }} />
                 {(['kladde', 'klar', 'publiceret', 'arkiveret'] as const).map((status) => (
                   <button key={status} type="button"
-                    onClick={() => run({ art: 'setStoryStatus', subjektType: 'person', subjektId: p.id,
-                      storyId: story.id, storyStatus: status }, 'Story-status')}
+                    onClick={() => skiftStoryStatus(p.id, story, status)}
                     style={{ border: 0, borderRadius: 5, padding: '3px 6px', cursor: 'pointer', fontFamily: T.mono,
                       fontSize: 9, fontWeight: 600, background: story.status === status ? T.bordeaux : T.surfaceSunken,
                       color: story.status === status ? T.inkOnInverse : T.inkMuted }}>
@@ -1963,8 +2039,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                         <span onClick={() => run({ art: 'genopretMedia', subjektType, subjektId, mediaId: m.id }, 'Genopret billede')}
                           style={{ fontFamily: T.mono, fontSize: 10, color: T.success, cursor: 'pointer' }}>Genopret</span>
                       ) : <>
-                        <span onClick={() => m.relationId && run({ art: 'sletRelation', subjektType, subjektId, relationId: m.relationId }, 'Fjern billede')}
-                          style={{ fontFamily: T.mono, fontSize: 10, color: m.relationId ? T.inkMuted : T.inkMuted, cursor: m.relationId ? 'pointer' : 'default' }}>Fjern</span>
+                        <button type="button" disabled={!m.relationId} aria-label={`Fjern billedet ${medieTitel(m)}`}
+                          onClick={() => m.relationId && spoergFjernBillede(m, m.relationId, { subjektType, subjektId })}
+                          style={{ background: 'none', border: 0, padding: 0, fontFamily: T.mono, fontSize: 10, color: T.inkMuted, cursor: m.relationId ? 'pointer' : 'default' }}>Fjern</button>
                       </>}
                     </div>
                   ) : null}
@@ -2233,17 +2310,30 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           // ville overskrive det, redaktøren har skrevet i de felter, der ikke blev gemt (#552).
           if (allesGemt) await refetchMediaFakta();
         }}
-        onFjernFakta={async (factId) => {
-          // mediaId fortæller kvitteringen, at det er en billedoplysning (subjektType er personen, når vinduet er åbnet derfra).
-          // Det indgår ikke i RPC-kaldet.
-          const res = await run({ art: 'tilbagetraekFakta', subjektType: mediaDetalje.subjektType,
-            subjektId: mediaDetalje.subjektId, mediaId: m.id, factId }, 'Fjern medie-fakt');
-          // tilbagetraekFakta er en generisk art (ikke i MEDIA_ARTER) → run() genhenter den ikke selv.
-          if (res && !res.dryRun) await refetchMediaFakta();
+        onFjernFakta={(factId) => {
+          // Feltet og værdien slås op i de viste fakta nu; udfoer rammer præcis dette fakta.
+          const [faktatype, vist] = Object.entries(mediaFakta ?? {}).find(([, v]) => v?.factId === factId) ?? [];
+          const subjekt = { subjektType: mediaDetalje.subjektType, subjektId: mediaDetalje.subjektId };
+          const mediaId = m.id;
+          spoerg({
+            titel: 'Fjern oplysningen fra siden?',
+            tekst: <>{bekraeftLinje('Oplysning', faktatype ? (MEDIA_FAKTA_ETIKET[faktatype] ?? faktatype) : 'billedoplysning')}
+              {bekraeftLinje('Nuværende værdi', vist?.vaerdi || '—')}</>,
+            knap: 'Fjern oplysningen', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+            udfoer: async () => {
+              // mediaId fortæller kvitteringen, at det er en billedoplysning (subjektType er personen, når vinduet er åbnet derfra).
+              // Det indgår ikke i RPC-kaldet.
+              const res = await run({ art: 'tilbagetraekFakta', ...subjekt, mediaId, factId }, 'Fjern medie-fakt');
+              // tilbagetraekFakta er en generisk art (ikke i MEDIA_ARTER) → run() genhenter den ikke selv.
+              if (res && !res.dryRun) await refetchMediaFakta();
+            },
+          });
         }}
-        onFjern={() => relationId && run({ art: 'sletRelation', subjektType: mediaDetalje.subjektType,
-          subjektId: mediaDetalje.subjektId, relationId }, 'Fjern billede')}
-        onFjernTilknytning={(id) => run({ art: 'sletRelation', subjektType: 'media', subjektId: m.id, relationId: id }, 'Fjern tilknytning')}
+        onFjern={() => { if (relationId) spoergFjernBillede(m, relationId, { subjektType: mediaDetalje.subjektType, subjektId: mediaDetalje.subjektId }); }}
+        onFjernTilknytning={(id) => {
+          const sted = mediaAnvendelse?.afbildet.find((a) => a.relationId === id)?.navn;
+          spoergFjernBillede(m, id, { subjektType: 'media', subjektId: m.id }, sted);
+        }}
         onTilknyt={() => setMediaTilknytPicker({ mediaId: m.id, maalType: 'person' })}
         onFlet={entity === 'media' && fletKandidater.length > 0 ? fletMedia : undefined}
         onErstatFil={erstatFil}
@@ -2498,7 +2588,21 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 {role === 'redaktion' && kanRetteLaesefejl(f, o) && <span onClick={() => { setLaesefejlAssert(o.assertionId); setEditingAssert(null); setAddingFact(null); setSc(lfKey + ':v', laesefejlStartvaerdi(f, o)); setSc(lfKey + ':ok', ''); }} title="Ret læsefejl" style={iconBtn}>Aa</span>}
                 <span onClick={() => { setLaesefejlAssert(null); setEditingAssert(o.assertionId); setAddingFact(null); setSc('ed:' + o.assertionId + ':v', o.vaerdi); aabnKilde(edKey, binder ? retKildeStart(o) : retFritekstStart(o)); }} title="Redigér" style={iconBtn}>✎</span>
                 {/* Kun redaktørens egne oplysninger (uforanderlig eksplicit false) kan slettes; importerede kildepåstande er uforanderlige (review trin B, 1d.1-02). Fail-closed: mangler feltet, vises knappen ikke. */}
-                {o.uforanderlig === false && <span onClick={() => run({ art: 'sletOplysning', subjektType: 'person', subjektId: pid, assertionId: String(o.assertionId) }, 'Slet oplysning')} title="Slet" style={{ ...iconBtn, border: '1px solid rgba(138,43,43,.3)', color: T.danger }}>🗑</span>}
+                {o.uforanderlig === false && <button type="button" aria-label={`Slet oplysningen ${visVaerdi(f.felt, o) || '—'}`} title="Slet"
+                  onClick={() => {
+                    // Værdierne er dem, der står på skærmen nu; udfoer rammer præcis denne oplysning.
+                    const vist = visVaerdi(f.felt, o) || '—';
+                    const felt = feltEtiket(f.felt);
+                    const kilde = kildeAf(o);
+                    const assertionId = String(o.assertionId);
+                    spoerg({
+                      titel: 'Slet oplysningen?',
+                      tekst: <>{bekraeftLinje('Felt', felt)}{bekraeftLinje('Værdi', vist)}{bekraeftLinje('Kilde', kilde)}</>,
+                      knap: 'Slet oplysning', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+                      udfoer: () => run({ art: 'sletOplysning', subjektType: 'person', subjektId: pid, assertionId }, 'Slet oplysning'),
+                    });
+                  }}
+                  style={{ ...iconBtn, background: 'transparent', padding: 0, fontFamily: 'inherit', border: '1px solid rgba(138,43,43,.3)', color: T.danger }}>🗑</button>}
               </div>
             </div>
           </>
@@ -2546,6 +2650,16 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         ))}
       </div>
     );
+    // Spørg før et embede eller gods fjernes. Navn, rolle og periode er dem, rækken viser nu; udfoer rammer præcis denne relation.
+    const spoergFjernRelation = (titel: string, knap: string, r: PersonRelation, subjektId: string, label: string) => {
+      const relationId = String(r.relationId);
+      spoerg({
+        titel,
+        tekst: <>{bekraeftLinje('Navn', r.navn)}{r.rolle ? bekraeftLinje('Rolle', r.rolle) : null}{r.periode ? bekraeftLinje('Periode', r.periode) : null}</>,
+        knap, fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+        udfoer: () => run({ art: 'sletRelation', subjektType: 'person', subjektId, relationId }, label),
+      });
+    };
     // aabn (valgfri): gør navnet til et ægte link til den person (kun for person-rækker, ikke
     // hverv/godser). Sti og handler ligger i ÉT objekt, så et kaldested ikke kan give det ene
     // uden det andet og tavst miste sin klik-handler. Skifter recordId som browse-listen gør;
@@ -2618,7 +2732,17 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                       <span key={retning} onClick={ordinal == null ? undefined : () => run({ art: 'setFamilieOrdinal', subjektType: 'person', subjektId: pid, familyId: u.familyId, personId: b.personId, rolle: b.rolle, ordinal }, titel)}
                         style={{ fontSize: 13, cursor: ordinal == null ? 'default' : 'pointer', color: ordinal == null ? T.inkMuted : T.inkMuted, padding: '0 2px' }}>{retning}</span>
                     );
-                    return linkRow(b.navn, [b.rolle, b.aar].filter(Boolean).join(' · '), () => run({ art: 'sletFamilieLink', subjektType: 'person', subjektId: pid, familyId: u.familyId, personId: b.personId, rolle: b.rolle }, 'Fjern barn'),
+                    return linkRow(b.navn, [b.rolle, b.aar].filter(Boolean).join(' · '), () => {
+                      // Barnets og forældrenes navne er dem, der står på skærmen nu; udfoer rammer præcis dette barn i dette forhold.
+                      const foraeldre = u.partnere.map((x) => x.navn).join(' og ') || '(ukendte forældre)';
+                      const familyId = u.familyId;
+                      spoerg({
+                        titel: 'Fjern barnet fra familien?',
+                        tekst: <>{bekraeftLinje('Barn', b.navn)}{bekraeftLinje('Forældre', foraeldre)}<div style={{ marginTop: 6 }}>Personen slettes ikke. Kun tilknytningen til familien fjernes.</div></>,
+                        knap: 'Fjern barnet', fortrydelse: 'Kan fortrydes i historikken på barnets side.', farlig: true,
+                        udfoer: () => run({ art: 'sletFamilieLink', subjektType: 'person', subjektId: pid, familyId, personId: b.personId, rolle: b.rolle }, 'Fjern barn'),
+                      });
+                    },
                       <>
                         {pil('↑', opOrdinal, 'Flyt op')}
                         {pil('↓', nedOrdinal, 'Flyt ned')}
@@ -2654,19 +2778,29 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           {!relationer ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter relationer…</div> : (
             <>
               {subHeader('Embeder, rang & hverv', () => setPicker({ kind: 'hverv' }), '+ Tilføj hverv')}
-              {hverv.length ? hverv.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => run({ art: 'sletRelation', subjektType: 'person', subjektId: pid, relationId: String(r.relationId) }, 'Fjern hverv'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 8 }}>Ingen hverv.</div>}
+              {hverv.length ? hverv.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => spoergFjernRelation('Fjern embedet?', 'Fjern embedet', r, pid, 'Fjern hverv'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 8 }}>Ingen hverv.</div>}
               {subHeader('Godser & besiddelser', () => setPicker({ kind: 'gods' }), '+ Tilføj gods', 10)}
-              {godser.length ? godser.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => run({ art: 'sletRelation', subjektType: 'person', subjektId: pid, relationId: String(r.relationId) }, 'Fjern gods'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted }}>Ingen godser.</div>}
+              {godser.length ? godser.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => spoergFjernRelation('Fjern godset?', 'Fjern godset', r, pid, 'Fjern gods'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted }}>Ingen godser.</div>}
               {subHeader('Samme person', () => setPicker({ kind: 'sammeSom' }), '+ Marker som samme person', 10)}
               {sammeSom.length ? sammeSom.map((l) => {
                 const modpart = persons.find((p) => p.id === l.modpartId);
                 const { rolle, forklaring } = sammeSomEtiket(l.retning);
                 // Rå modpart-id i stien: redaktøren arbejder i skrive-id-rummet (loadModel({ collapse: false })),
                 // så en kanonisering her ville åbne en anden post end den rækken navngiver.
+                const modNavn = modpart?.navn ?? `#${l.modpartId}`;
                 return linkRow(
-                  [modpart?.navn ?? `#${l.modpartId}`, modpart?.aar ? `(${modpart.aar})` : ''].filter(Boolean).join(' '),
+                  [modNavn, modpart?.aar ? `(${modpart.aar})` : ''].filter(Boolean).join(' '),
                   `${rolle} · ${forklaring}`,
-                  () => run({ art: 'fjernSammeSom', subjektType: 'person', subjektId: pid, relationId: l.relationId }, 'Fjern samme-person-link'),
+                  () => {
+                    const denne = curPerson?.navn ?? `#${pid}`;
+                    const relationId = l.relationId;
+                    spoerg({
+                      titel: 'Er det ikke samme person?',
+                      tekst: <>{bekraeftLinje('Person', denne)}{bekraeftLinje('Markeret som samme som', modNavn)}<div style={{ marginTop: 6 }}>Linket fjernes. De to personer slettes ikke.</div></>,
+                      knap: 'Fjern linket', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+                      udfoer: () => run({ art: 'fjernSammeSom', subjektType: 'person', subjektId: pid, relationId }, 'Fjern samme-person-link'),
+                    });
+                  },
                   undefined,
                   { href: redaktionPath('person', l.modpartId), onNavigate: () => openRecord('person', l.modpartId) },
                 );
@@ -3243,9 +3377,10 @@ const annoBox: React.CSSProperties = { border: '1px dashed rgba(136,26,51,.4)', 
 // angiver en forbindelse opad. Skriver via red_upsert_fakta (grad) / red_tilbagetraek_fakta (fjern —
 // retract af konklusionen, review 26 HIGH 2) gennem det almindelige `run`/submitChange-flow (dry-run/
 // LIVE respekteres). Selvstændig fetch af nuværende markering (undgår at tråde state gennem editoren).
-function ForaeldreUkendtControl({ personId, run, sources, kildelisteFejl, dryRun, binder }: {
+function ForaeldreUkendtControl({ personId, run, spoerg, sources, kildelisteFejl, dryRun, binder }: {
   personId: string;
   run: (c: Change, label: string, options?: { kastKildeFejl?: boolean }) => Promise<{ dryRun: boolean } | undefined>;
+  spoerg: (valg: BekraeftValg) => void;
   sources: SourceRow[]; kildelisteFejl: boolean; dryRun: boolean;
   binder: boolean; // redaktionen binder kilden (KildeFelt); medlemmer sender fritekst-forslag som før #389
 }) {
@@ -3299,12 +3434,21 @@ function ForaeldreUkendtControl({ personId, run, sources, kildelisteFejl, dryRun
     ? [mkBog?.udgave ?? mkBog?.titel ?? `Kilde #${mk.kildeSourceId}`, mk.kildeSideTrykt ? `s. ${mk.kildeSideTrykt}` : null]
         .filter(Boolean).join(', ') + (mk.kilde ? ` · ${mk.kilde}` : '')
     : mk?.kilde ?? null;
-  const fjern = async () => {
-    if (!mk) return;
-    const res = await run({ art: 'tilbagetraekFakta', subjektType: 'person', subjektId: personId, factId: String(mk.factId) }, 'Fjern forældre-ukendt');
-    if (res && !res.dryRun) genindlaes();
-  };
   const gradeLabel = (g: string) => g === GRADE_FORAELDER_UKENDT ? 'Forælder findes, men er ukendt for os' : 'Bogen forbinder ikke personen opad';
+  // Spørg først. Markeringen og dens kilde er dem, der står på skærmen nu; udfoer rammer præcis dette fakta.
+  const fjern = () => {
+    if (!mk) return;
+    const factId = String(mk.factId);
+    spoerg({
+      titel: 'Fjern oplysningen fra siden?',
+      tekst: <>{bekraeftLinje('Oplysning', 'Forældre ukendt')}{bekraeftLinje('Nuværende værdi', gradeLabel(mk.grade))}{markeretKilde ? bekraeftLinje('Kilde', markeretKilde) : null}</>,
+      knap: 'Fjern oplysningen', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+      udfoer: async () => {
+        const res = await run({ art: 'tilbagetraekFakta', subjektType: 'person', subjektId: personId, factId }, 'Fjern forældre-ukendt');
+        if (res && !res.dryRun) genindlaes();
+      },
+    });
+  };
   return (
     <div role="group" aria-label="Forældre ukendt" style={{ marginTop: 14, border: `1px solid ${mk ? 'rgba(136,26,51,.25)' : 'rgba(34,31,26,.14)'}`, borderRadius: 11, padding: '12px 14px', background: mk ? '#faf1dc' : T.surfaceGround }}>
       <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.12em', textTransform: 'uppercase', color: T.goldInk, marginBottom: 8 }}>
@@ -3332,7 +3476,7 @@ function ForaeldreUkendtControl({ personId, run, sources, kildelisteFejl, dryRun
                 style={{ marginTop: 8, width: '100%', fontFamily: T.sans, fontSize: 13, padding: '6px 9px', borderRadius: 7, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink }} />}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 9 }}>
             <div onClick={() => { void marker(); }} aria-disabled={!klar} style={{ fontSize: 13, fontWeight: 600, color: '#fff', background: T.bordeaux, borderRadius: 7, padding: '7px 13px', cursor: klar ? 'pointer' : 'not-allowed', opacity: klar ? 1 : 0.45 }}>{mk ? 'Opdatér' : 'Markér'}</div>
-            {mk && <div onClick={fjern} style={{ fontSize: 13, fontWeight: 600, color: T.danger, border: '1px solid rgba(138,43,43,.3)', borderRadius: 7, padding: '6px 12px', cursor: 'pointer' }}>Fjern</div>}
+            {mk && <button type="button" onClick={fjern} aria-label="Fjern markeringen af forældre ukendt" style={{ fontSize: 13, fontWeight: 600, color: T.danger, background: 'transparent', fontFamily: 'inherit', border: '1px solid rgba(138,43,43,.3)', borderRadius: 7, padding: '6px 12px', cursor: 'pointer' }}>Fjern</button>}
           </div>
         </>
       )}

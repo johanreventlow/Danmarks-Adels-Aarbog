@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #552 I1: vælgere og bekræftelser i personeditoren lukker kun, når skrivningen er GEMT (LIVE-svar). I øvetilstand (intet
 // gemt) og ved en fejl bliver de stående, så redaktøren ikke mister sit valg. Opdigtede data (negative id'er).
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 
@@ -139,7 +139,8 @@ describe.each([
     saet();
     mocks.fetchForaeldreUkendtMarkering.mockResolvedValue({ factId: 9001, assertionId: 9002, grade: 'foraelder_ukendt', kilde: null });
     render(<Redaktion />);
-    fireEvent.click(await screen.findByText('Fjern'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fjern markeringen af forældre ukendt' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Fjern oplysningen' })); // spørger først (#552)
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'tilbagetraekFakta', factId: '9001' });
     await waitFor(() => expect(mocks.fetchForaeldreUkendtMarkering).toHaveBeenCalledTimes(hentninger));
