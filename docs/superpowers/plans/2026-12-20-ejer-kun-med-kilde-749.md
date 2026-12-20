@@ -107,6 +107,8 @@
 
 ### Task 5: Mobil-UI — personsiden navigerer; godsets skærm får Ejere og »Tilføj ejer«
 
+> Ændret under udførelse (20/12): ingen auto-åbning på mobil; godsets skærm viser en fremhævet knap »+ Tilføj <navn> som ejer« (InteractionManager er en stub i RN 0.85.3, så auto-åbning kunne ikke gøres sikker).
+
 **Files:**
 - Modify: `mobile/src/app/redaktion/person/[id].tsx` (~668 »+ Tilføj gods«, ~698-711 `RelTilfoejSheet`-brug)
 - Modify: `mobile/src/components/redaktion/EntitetPicker.tsx` (udelad `ikke_gods` for estate)

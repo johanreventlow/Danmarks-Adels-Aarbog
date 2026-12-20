@@ -85,6 +85,8 @@ invariant 1 (evidensbaseret). Projektejeren 20/12: **fjern den kildeløse vej, o
   via `SkrivePreviewSheet` som andre skrivninger.
 - **Efter LIVE:** `loadRedaktionModel(true)`, så personskærmen og godslistens ejertal ikke er forældede; ejerlisten
   genhentes.
+- Ændret under udførelse (20/12): ingen auto-åbning på mobil; godsets skærm viser en fremhævet knap »+ Tilføj <navn>
+  som ejer« (InteractionManager er en stub i RN 0.85.3, så auto-åbning kunne ikke gøres sikker).
 
 ## Rammer
 
