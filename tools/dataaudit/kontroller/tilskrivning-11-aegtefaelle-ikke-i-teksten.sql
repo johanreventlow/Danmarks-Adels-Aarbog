@@ -7,7 +7,7 @@
 , tx AS MATERIALIZED (
   SELECT o.gid, n.subjekt_id AS pid, n.source_id, string_agg(n.tekst, ' ' ORDER BY n.id) AS raa,
          string_agg(regexp_replace(lower(n.tekst), '[^a-z0-9æøåäöüé]','','g'), '|' ORDER BY n.id) AS t
-    FROM public.narrative n JOIN aaben o ON o.pid = n.subjekt_id
+    FROM nar n JOIN aaben o ON o.pid = n.subjekt_id
    WHERE n.subjekt_type = 'person' GROUP BY 1, 2, 3
 ), e AS MATERIALIZED (
   SELECT DISTINCT a.family_id, a.person_id AS pid, v.person_id AS ep, v.source_id, coalesce(p.visning_fuldt_navn, p.visning_navn) AS navn,

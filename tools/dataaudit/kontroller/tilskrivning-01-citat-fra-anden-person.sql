@@ -6,9 +6,9 @@
 -- #409-metoden: citatet deles i stykker a 12 tegn (normaliseret). Træf = under halvdelen står i egen tekst, og mindst
 -- halvdelen står i én anden persons tekst fra samme kilde. Citater under 8 tegn, uden citat eller uden egen tekst kan ikke
 -- kontrolleres. Et blokcitat, der også rummer personens egen post, tæller ikke. Donorer tælles blandt ALLE tekster, men
--- en donor uden for porten (`aaben`) vises hverken med id eller citat.
+-- en donor uden for porten (`aaben`) (eller med privat narrativ) vises hverken med id, citat eller værdi.
 , tx AS MATERIALIZED (
-  SELECT g.gid, n.subjekt_id AS pid, n.source_id, EXISTS (SELECT 1 FROM aaben o WHERE o.pid = n.subjekt_id) AS vis, string_agg(n.tekst, ' ' ORDER BY n.id) AS raa,
+  SELECT g.gid, n.subjekt_id AS pid, n.source_id, bool_and(NOT coalesce(n.privat, false)) AND EXISTS (SELECT 1 FROM aaben o WHERE o.pid = n.subjekt_id) AS vis, string_agg(n.tekst, ' ' ORDER BY n.id) AS raa,
          string_agg(regexp_replace(lower(n.tekst), '[^a-z0-9æøåäöüé]','','g'), '|' ORDER BY n.id) AS t
     FROM public.narrative n JOIN gruppe g ON g.pid = n.subjekt_id
    WHERE n.subjekt_type = 'person' GROUP BY 1, 2, 3
@@ -30,9 +30,9 @@
                    FROM mist m JOIN tx ON tx.source_id = m.source_id AND tx.gid <> m.gid) z WHERE f * 2 >= n
 )
 SELECT m.assertion_id::text AS noegle, m.person_id, array_agg(DISTINCT d.pid) FILTER (WHERE d.vis) AS andre_ids,
-       CASE WHEN bool_and(d.vis) THEN left(m.citat_tekst, 200) ELSE '(citatet er fra en person uden for porten)' END AS vaerdi_a, (SELECT left(tx.raa, 200) FROM tx WHERE tx.pid = m.person_id AND tx.source_id = m.source_id) AS vaerdi_b,
+       CASE WHEN bool_and(d.vis) THEN left(m.citat_tekst, 200) ELSE '(citatet er fra en person uden for porten)' END AS vaerdi_a, (SELECT CASE WHEN tx.vis THEN left(tx.raa, 200) ELSE '(privat tekst)' END FROM tx WHERE tx.pid = m.person_id AND tx.source_id = m.source_id) AS vaerdi_b,
        CASE m.source_id WHEN 1 THEN 'DAA 2018-20' WHEN 3 THEN 'DAA 1939' ELSE 'redaktionel' END || coalesce(' s. ' || m.side, '') AS kilde,
-       m.faktatype || ' »' || coalesce(m.vaerdi_tekst, m.date_raw, '') || '«: ' || m.e || ' af ' || m.n || ' citatstykker i egen tekst, '
+       m.faktatype || ' »' || CASE WHEN bool_and(d.vis) THEN coalesce(m.vaerdi_tekst, m.date_raw, '') ELSE '(skjult)' END || '«: ' || m.e || ' af ' || m.n || ' citatstykker i egen tekst, '
          || max(d.f) || ' hos donor; faktum ' || m.fact_id AS detalje
   FROM mist m JOIN donor d ON d.assertion_id = m.assertion_id
  GROUP BY m.assertion_id, m.person_id, m.citat_tekst, m.source_id, m.side, m.faktatype, m.vaerdi_tekst, m.date_raw, m.e, m.n, m.fact_id

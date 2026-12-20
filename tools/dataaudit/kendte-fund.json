@@ -13,6 +13,12 @@
  },
  {
   "kontrol": "K1-05",
+  "noegle": "429:1146:1507:foedt_efter_moders_doed",
+  "grund": "Samme barn som 270, rækken fra 1939; står sådan i bogen",
+  "reference": "docs/reviews/2026-12-20-dataaudit.md"
+ },
+ {
+  "kontrol": "K1-05",
   "noegle": "176:291:728:moder_over_55",
   "grund": "Står sådan i bogen",
   "reference": "docs/reviews/2026-12-20-dataaudit.md"

@@ -61,6 +61,8 @@ def laes_kontrol(sti):
         raise KontrolFejl(f"{sti.name}: skal begynde med », cte AS (« eller SELECT (halen efter port.sql)")
     if not re.search(r"\baaben\b|\bpf\b|\bpa\b", ren):
         raise KontrolFejl(f"{sti.name}: bruger ikke porten (aaben/pf/pa)")
+    if re.search(r"\bnarrative\s+n\b", ren) and "n.privat" not in ren:
+        raise KontrolFejl(f"{sti.name}: læser narrative uden om portens `nar` (private tekster)")
     return {**hoved, "fil": sti.name, "sql": tekst}
 
 

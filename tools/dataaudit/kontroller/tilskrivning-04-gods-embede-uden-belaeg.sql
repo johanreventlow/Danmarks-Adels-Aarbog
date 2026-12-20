@@ -8,7 +8,7 @@
 , tx AS MATERIALIZED (
   SELECT o.gid, n.subjekt_id AS pid, n.source_id, string_agg(n.tekst, ' ' ORDER BY n.id) AS raa,
          string_agg(regexp_replace(lower(n.tekst), '[^a-z0-9æøåäöüé]','','g'), '|' ORDER BY n.id) AS t
-    FROM public.narrative n JOIN aaben o ON o.pid = n.subjekt_id
+    FROM nar n JOIN aaben o ON o.pid = n.subjekt_id
    WHERE n.subjekt_type = 'person' GROUP BY 1, 2, 3
 ), r AS MATERIALIZED (
   SELECT r.id AS rid, r.subjekt_id AS pid, o.gid, r.rolle, r.periode_raw, ci.source_id, ci.citat_tekst, coalesce(e.navn, og.navn, h.navn) AS obj, r.objekt_type,

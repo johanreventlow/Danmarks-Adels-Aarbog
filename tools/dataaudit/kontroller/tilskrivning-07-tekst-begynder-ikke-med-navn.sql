@@ -7,7 +7,7 @@
 , tx AS MATERIALIZED (
   SELECT o.gid, n.subjekt_id AS pid, n.source_id, string_agg(n.tekst, ' ' ORDER BY n.id) AS raa,
          string_agg(regexp_replace(lower(n.tekst), '[^a-z0-9æøåäöüé]','','g'), '|' ORDER BY n.id) AS t
-    FROM public.narrative n JOIN aaben o ON o.pid = n.subjekt_id
+    FROM nar n JOIN aaben o ON o.pid = n.subjekt_id
    WHERE n.subjekt_type = 'person' GROUP BY 1, 2, 3
 )
 SELECT tx.pid || '/' || tx.source_id AS noegle, tx.pid AS person_id, NULL::bigint[] AS andre_ids, p.visning_navn AS vaerdi_a, left(tx.raa, 130) AS vaerdi_b,

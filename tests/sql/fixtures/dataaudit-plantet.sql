@@ -148,7 +148,12 @@ SELECT pg_temp.ren(900000);
   INSERT INTO public.narrative(subjekt_type, subjekt_id, source_id, tekst) VALUES
     ('person', 960004, 1, 'Ottende Testesen nævnes uden nærmere oplysninger i et opdigtet skifte.'),
     ('person', 960005, 1, 'Niende HEMMELIGTEKST arbejder som fyrpasser på en opdigtet ø i havet.');
-  INSERT INTO dataaudit_forventet SELECT 'K4-01', pg_temp.f(960004, 'titel', val => 'fyrpasser', cit => 'HEMMELIGTEKST arbejder som fyrpasser på en opdigtet ø')::text;
+  INSERT INTO dataaudit_forventet SELECT 'K4-01', pg_temp.f(960004, 'titel', val => 'HEMMELIGTEKST-fyrpasser', cit => 'HEMMELIGTEKST arbejder som fyrpasser på en opdigtet ø')::text;
+  -- Privat narrativ på en åben person: ingen kontrol må vise teksten.
+  SELECT pg_temp.p(960006, 'aaben');
+  INSERT INTO public.narrative(subjekt_type, subjekt_id, source_id, tekst, privat) VALUES
+    ('person', 960006, 1, E'HEMMELIGTEKST var kam\u00ADmerherre og kam- merjunker. Gift med En (F.: To), † 1700 i Skjultby og', true);
+  SELECT pg_temp.f(960006, 'død', '1700', '1700-01-01', '1700-12-31', cit => '† 1700 i Skjultby');
   -- K2-10 hængende reference: faktum på en person, der ikke findes. Triggerne spærrer for den, så de slås fra her.
   SET session_replication_role = replica;
   SELECT pg_temp.f(999999, 'titel', val => 'ingen');

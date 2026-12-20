@@ -64,4 +64,7 @@ WITH RECURSIVE kant AS (
                         WHERE x.assertion_id = a.id ORDER BY x.source_id NULLS LAST, x.id LIMIT 1) ci ON true
 ), pf AS MATERIALIZED (
   SELECT * FROM pa WHERE valgt
+), nar AS (
+  -- Eneste vej til fri tekst: private narrativer udelades, også når personen selv er åben.
+  SELECT * FROM public.narrative WHERE NOT coalesce(privat, false)
 )

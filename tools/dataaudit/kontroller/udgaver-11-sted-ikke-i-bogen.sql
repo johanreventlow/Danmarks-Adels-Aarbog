@@ -7,7 +7,7 @@
 -- er stedet hentet et andet sted i posten (fx ægtefællens embedsby). »smst.«/»s.st.« og et sted før datoen giver falske træf.
 , tekst AS (
   SELECT n.subjekt_id AS pid, n.source_id AS s, regexp_replace(n.tekst, '[[:space:]\u00A0]+', ' ', 'g') AS t
-    FROM public.narrative n JOIN aaben o ON n.subjekt_type = 'person' AND o.pid = n.subjekt_id WHERE n.source_id IN (1, 3)
+    FROM nar n JOIN aaben o ON n.subjekt_type = 'person' AND o.pid = n.subjekt_id WHERE n.source_id IN (1, 3)
 ), emne AS (
   SELECT p.person_id AS pid, p.person_id AS hoved, p.fact_id, p.faktatype, p.sted_id, p.source_id AS s, p.side, regexp_replace(btrim(p.date_raw), '\s+', ' ', 'g') AS raa
     FROM pf p WHERE p.sted_id IS NOT NULL AND p.faktatype IN ('fødsel', 'død') AND p.source_id IN (1, 3) AND p.date_raw ~ '^\d{1,2}\.? [[:alpha:]]+\.? \d{4}$'
