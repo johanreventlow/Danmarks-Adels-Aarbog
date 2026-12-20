@@ -77,8 +77,8 @@ const FAMILIE = {
   somBarn: [],
   somPartner: [{
     familyId: '-10', type: 'vielse',
-    partnere: [{ personId: '-1', navn: 'Anna Eksempel', aar: '', konfidens: null, ordinal: null },
-      { personId: '-3', navn: 'Clara Eksempel', aar: '', konfidens: null, ordinal: null }],
+    // Som i mapFamilieRows: den viste person (-1, Anna) står ikke blandt partnerne, kun den anden part.
+    partnere: [{ personId: '-3', navn: 'Clara Eksempel', aar: '', konfidens: null, ordinal: null }],
     boern: [
       { personId: '-4', navn: 'Dorte Eksempel', aar: '', rolle: 'barn', konfidens: null, ordinal: 1 },
       { personId: '-5', navn: 'Erik Eksempel', aar: '', rolle: 'barn', konfidens: null, ordinal: 2 },
@@ -173,7 +173,7 @@ const RAEKKER: Raekke[] = [
     knap: 'Fjern barnet', kald: { art: 'sletFamilieLink', subjektType: 'person', subjektId: '-1', familyId: '-10', personId: '-4', rolle: 'barn' } },
   { navn: 'fjern part fra forholdet (sletFamilieLink, partner)',
     opsaet: () => mocks.fetchPersonFamilie.mockResolvedValue(FAMILIE),
-    aabn: async () => fireEvent.click((await screen.findAllByTitle('Fjern part fra forholdet'))[1]),
+    aabn: async () => fireEvent.click((await screen.findAllByTitle('Fjern part fra forholdet'))[0]),
     titel: 'Fjern Clara Eksempel fra forholdet?', viser: ['2 barn/børn i dette forhold mister Clara Eksempel som forælder.', 'Personen slettes ikke'],
     fortrydelse: 'Kan fortrydes i historikken på partnerens side.',
     knap: 'Fjern parten', kald: { art: 'sletFamilieLink', subjektType: 'person', subjektId: '-1', familyId: '-10', personId: '-3', rolle: 'partner' } },
@@ -350,7 +350,8 @@ describe('spørg først — billedets anvendelser', () => {
     klik('Fjern billedet Andet foto');
     const d = await dialog();
     harTekst(d, 'Andre anvendelser er ikke kontrolleret.');
-    harIkkeTekst(d, 'bruges også');
+    harIkkeTekst(d, 'Billedet har også');
+    harIkkeTekst(d, 'Billedet bruges ikke andre steder');
   });
 
   test('forældet eller manglende kontrol: »ikke kontrolleret«', async () => {
@@ -409,7 +410,7 @@ describe('spørg først — kun for redaktionen (R1)', () => {
     mocks.fetchPersonFamilie.mockResolvedValue(FAMILIE);
     mocks.fetchStoriesForPerson.mockResolvedValue([historie('klar')]);
     render(<Redaktion />);
-    fireEvent.click((await screen.findAllByTitle('Fjern part fra forholdet'))[1]);
+    fireEvent.click((await screen.findAllByTitle('Fjern part fra forholdet'))[0]);
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     klik(await screen.findByRole('button', { name: 'publiceret' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
@@ -422,7 +423,7 @@ describe('spørg først — Vis historien siger forbeholdet (R2)', () => {
     mocks.fetchStoriesForPerson.mockResolvedValue([historie('klar')]);
     render(<Redaktion />);
     klik(await screen.findByRole('button', { name: 'publiceret' }));
-    harTekst(await dialog(), 'Er historien eller personen skjult (privat eller levende), forbliver historien skjult for læserne.');
+    harTekst(await dialog(), 'Er historien eller personen skjult (privat, levende eller ikke publiceret), forbliver historien skjult for læserne.');
   });
 
   test('privat historie og levende, privat person nævnes hver for sig', async () => {
@@ -481,9 +482,49 @@ describe('spørg først — fjern part uden børn (R5)', () => {
   test('teksten siger kun, at tilknytningen fjernes', async () => {
     mocks.fetchPersonFamilie.mockResolvedValue({ somBarn: [], somPartner: [{ ...FAMILIE.somPartner[0], boern: [] }] });
     render(<Redaktion />);
-    fireEvent.click((await screen.findAllByTitle('Fjern part fra forholdet'))[1]);
+    fireEvent.click((await screen.findAllByTitle('Fjern part fra forholdet'))[0]);
     const d = await dialog();
     harTekst(d, 'Personen slettes ikke — kun tilknytningen til dette forhold.');
     harIkkeTekst(d, 'mister');
+  });
+});
+
+describe('spørg først — fjern part i øvetilstand og ved fejl', () => {
+  const aabnFjernPart = async () => {
+    mocks.fetchPersonFamilie.mockResolvedValue(FAMILIE);
+    render(<Redaktion />);
+    fireEvent.click((await screen.findAllByTitle('Fjern part fra forholdet'))[0]);
+    fireEvent.click(within(await dialog()).getByRole('button', { name: 'Fjern parten' }));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+  };
+
+  test('øvetilstand: kvitteringen siger, at intet er gemt, og bekræftelsen lukker', async () => {
+    mocks.submitChange.mockResolvedValue(svar(true));
+    await aabnFjernPart();
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Øvetilstand: ville/));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Fjern parten' })).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('fejl: fejlvinduet vises, og bekræftelsen lukker', async () => {
+    mocks.submitChange.mockRejectedValue(new Error('LEVENDE_UAENDRET'));
+    await aabnFjernPart();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Fjern parten' })).toBeNull());
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    harTekst(screen.getByRole('dialog'), 'Fjern part fejlede');
+  });
+});
+
+describe('spørg først — et medlems handling kan ikke give en uhåndteret fejl (småfund 2)', () => {
+  test('en handling, der kaster, vises som fejl i stedet for at forsvinde', async () => {
+    mocks.currentSession.mockResolvedValue({ email: 'medlem@example.dk', role: 'medlem', userId: 'u2' });
+    // En fejl, hvis tekst ikke kan læses, får selv run() til at kaste (det sker i dens catch, uden for try).
+    mocks.submitChange.mockRejectedValue({ get message(): string { throw new Error('ulæselig fejl'); } });
+    render(<Redaktion />);
+    klik(await screen.findByRole('button', { name: 'Privat' }));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    const d = await dialog();
+    harTekst(d, 'Skjul personen fejlede');
+    harTekst(d, 'ulæselig fejl');
   });
 });

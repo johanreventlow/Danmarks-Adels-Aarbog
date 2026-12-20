@@ -305,12 +305,6 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // Bekræftelser før sletning og synlighedsskift (#552). Nøglen følger det åbne emne: et skift af person eller entitet
   // lukker en åben bekræftelse, så den aldrig kan udføres mod et andet emne end det, der blev spurgt om.
   const { spoerg: spoergRedaktion, dialog: bekraeftDialog } = useBekraeft(`${entity}:${recordId}`);
-  // Kun redaktionen skriver direkte, så kun dens handlinger lover noget om sletning og historik. Et medlem sender forslag:
-  // hos dem udføres handlingen straks som før, uden dialog. Filteret gives videre til komponenter, der spørger.
-  const spoerg = useCallback((valg: BekraeftValg) => {
-    if (session.role !== 'redaktion') { void valg.udfoer(); return; }
-    spoergRedaktion(valg);
-  }, [session.role, spoergRedaktion]);
   const [query, setQuery] = useState('');
   // Person-browse (spejler Følgesvend §9.1/§9.2): sortér (navn/fødeår), alfabet-hop, linje-filter.
   const [browseSort, setBrowseSort] = useState<'navn' | 'aar'>('navn');
@@ -437,6 +431,16 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     setKvittering(null);
     setFejlVindue({ titel, tekst, linjer });
   }, []);
+  // Kun redaktionen skriver direkte, så kun dens handlinger lover noget om sletning og historik. Et medlem sender forslag:
+  // hos dem udføres handlingen straks som før, uden dialog. Filteret gives videre til komponenter, der spørger. Kaster
+  // handlingen alligevel (run melder normalt selv), vises det som de øvrige fejl i stedet for en uhåndteret rejection.
+  const spoerg = useCallback((valg: BekraeftValg) => {
+    if (session.role !== 'redaktion') {
+      valg.udfoer().catch((e: unknown) => visFejl(`${valg.knap} fejlede`, oversaetFejl(String((e as Error)?.message ?? e))));
+      return;
+    }
+    spoergRedaktion(valg);
+  }, [session.role, spoergRedaktion, visFejl]);
   const visKvittering = useCallback((slags: Kvittering['slags'], udfoert: string, villeGoere: string, teknisk: string) => {
     setFejlVindue(null);
     setKvittering(byggKvittering(slags, { udfoert, villeGoere }, teknisk));
@@ -1136,7 +1140,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       spoerg({
         titel: 'Vis historien for læserne?',
         tekst: <>{bekraeftLinje('Historie', navn)}{bekraeftLinje('Ny status', status)}
-          <div style={{ marginTop: 6 }}>Er historien eller personen skjult (privat eller levende), forbliver historien skjult for læserne.</div>
+          <div style={{ marginTop: 6 }}>Er historien eller personen skjult (privat, levende eller ikke publiceret), forbliver historien skjult for læserne.</div>
           {story.privat ? <div style={{ marginTop: 3 }}>Historien er markeret privat og forbliver skjult for læserne.</div> : null}
           {person?.privat ? <div style={{ marginTop: 3 }}>Personen er markeret privat, så historien forbliver skjult for læserne.</div> : null}
           {person?.levende ? <div style={{ marginTop: 3 }}>Personen er markeret som levende, så historien kan fortsat være skjult for læserne.</div> : null}</>,
@@ -2762,7 +2766,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                     );
                     return linkRow(b.navn, [b.rolle, b.aar].filter(Boolean).join(' · '), () => {
                       // Barnets og forældrenes navne er dem, der står på skærmen nu; udfoer rammer præcis dette barn i dette forhold.
-                      const foraeldre = u.partnere.map((x) => x.navn).join(' og ') || '(ukendte forældre)';
+                      // Den viste person står ikke blandt partnerne (mapFamilieRows udelader den), så hendes navn lægges foran.
+                      const foraeldre = [persons.find((x) => x.id === pid)?.navn, ...u.partnere.map((x) => x.navn)].filter(Boolean).join(' og ') || '(ukendte forældre)';
                       const familyId = u.familyId;
                       spoerg({
                         titel: 'Fjern barnet fra familien?',
