@@ -12,7 +12,7 @@ export const dialogLabel: CSSProperties = {
   display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, margin: '10px 0 4px',
 };
 
-export function Dialog({ titel, onLuk, bred, dryRunTekst, startFokus, oeverst, children }: {
+export function Dialog({ titel, onLuk, bred, dryRunTekst, startFokus, oeverst, beskrevetAf, children }: {
   titel: string;
   onLuk: () => void;
   bred?: boolean;
@@ -21,6 +21,8 @@ export function Dialog({ titel, onLuk, bred, dryRunTekst, startFokus, oeverst, c
   startFokus?: RefObject<HTMLElement | null>;
   /** Vises i en portal over alle andre overlays (bekræftelse, ugemt-dialog, fejldialog). */
   oeverst?: boolean;
+  /** id'er (mellemrumsadskilt) på de elementer, der beskriver dialogen (aria-describedby). */
+  beskrevetAf?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -34,7 +36,7 @@ export function Dialog({ titel, onLuk, bred, dryRunTekst, startFokus, oeverst, c
       }}
       style={{ position: 'fixed', inset: 0, background: 'rgba(34,27,22,.55)', display: 'flex',
         alignItems: 'center', justifyContent: 'center', zIndex: oeverst ? 200 : 97, padding: 24 }}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titelId}
+      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titelId} aria-describedby={beskrevetAf}
         style={{ width: bred ? 720 : 440, maxWidth: '100%', maxHeight: '86vh', overflowY: 'auto',
           background: T.surfaceRaised, borderRadius: 16, border: `1px solid ${T.line}`,
           boxShadow: '0 24px 60px rgba(0,0,0,.3)', padding: '18px 22px' }}>

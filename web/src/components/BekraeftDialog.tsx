@@ -4,8 +4,9 @@
 // - Lukker, når `udfoer` resolver (også med undefined – kalderens egen `run` viser selv sin fejl).
 //   Kaster `udfoer`, bliver dialogen åben med en fejl og kan prøves igen.
 // - Skifter `noegle` (fx et andet emne), lukkes dialogen, og et sent svar rører ikke en ny dialog.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { T } from '../theme';
+import { oversaetFejl } from '../data/redaktionWrite';
 import { Dialog } from './kortredaktoer/Dialog';
 
 export type BekraeftValg = {
@@ -17,10 +18,12 @@ export type BekraeftValg = {
   udfoer: () => Promise<unknown>;
 };
 
+// Fejl fra Supabase er ofte almindelige objekter ({ message, code }), ikke Error-instanser.
 function fejltekst(e: unknown): string {
-  if (e instanceof Error && e.message) return e.message;
-  if (typeof e === 'string' && e) return e;
-  return 'Det lykkedes ikke. Prøv igen.';
+  let raa = '';
+  if (typeof e === 'string') raa = e;
+  else if (e && typeof e === 'object' && typeof (e as { message?: unknown }).message === 'string') raa = (e as { message: string }).message;
+  return raa ? oversaetFejl(raa) : 'Det lykkedes ikke. Prøv igen.';
 }
 
 export function useBekraeft(noegle: string): { spoerg: (valg: BekraeftValg) => void; dialog: ReactNode } {
@@ -31,6 +34,9 @@ export function useBekraeft(noegle: string): { spoerg: (valg: BekraeftValg) => v
   const korerRef = useRef(false);
   const generation = useRef(0);
   const annullerRef = useRef<HTMLButtonElement>(null);
+  const indholdRef = useRef<HTMLDivElement>(null);
+  const tekstId = useId();
+  const fortrydId = useId();
 
   function nulstil() {
     generation.current += 1;
@@ -46,7 +52,13 @@ export function useBekraeft(noegle: string): { spoerg: (valg: BekraeftValg) => v
     return () => { generation.current += 1; };
   }, [noegle]);
 
+  // Efter en fejl er »Annullér« igen aktiv; fokus går dertil, så tastaturbrugeren ikke står tabt.
+  useEffect(() => {
+    if (fejl) annullerRef.current?.focus();
+  }, [fejl]);
+
   function spoerg(valg: BekraeftValg) {
+    if (korerRef.current) return;
     generation.current += 1;
     korerRef.current = false;
     setKorer(false);
@@ -62,6 +74,8 @@ export function useBekraeft(noegle: string): { spoerg: (valg: BekraeftValg) => v
   async function bekraeft() {
     if (korerRef.current || !aaben) return;
     korerRef.current = true;
+    // Begge knapper bliver spærret; fokus flyttes til beholderen, så browseren ikke mister det.
+    indholdRef.current?.focus();
     const min = generation.current;
     setKorer(true);
     setFejl(null);
@@ -82,16 +96,23 @@ export function useBekraeft(noegle: string): { spoerg: (valg: BekraeftValg) => v
   // En dialog åbnet under en anden nøgle vises aldrig (før effekten har nået at lukke den).
   const synlig = aaben && aaben.noegle === noegle ? aaben.valg : null;
   const dialog = synlig ? (
-    <Dialog titel={synlig.titel} onLuk={luk} startFokus={annullerRef} oeverst>
-      <div style={{ fontSize: 14, marginTop: 10 }}>{synlig.tekst}</div>
-      <p style={{ fontSize: 13, margin: '10px 0 0', color: T.inkMuted }}>{synlig.fortrydelse}</p>
+    <Dialog titel={synlig.titel} onLuk={luk} startFokus={annullerRef} oeverst
+      beskrevetAf={`${tekstId} ${fortrydId}`}>
+      <div ref={indholdRef} tabIndex={-1} style={{ outline: 'none' }}>
+      <div id={tekstId} style={{ fontSize: 14, marginTop: 10 }}>{synlig.tekst}</div>
+      <p id={fortrydId} style={{ fontSize: 13, margin: '10px 0 0', color: T.inkMuted }}>{synlig.fortrydelse}</p>
       {fejl ? <p role="alert" style={{ fontSize: 13, margin: '10px 0 0', color: T.danger }}>{fejl}</p> : null}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-        <button ref={annullerRef} type="button" disabled={korer} onClick={luk}>Annullér</button>
+        <button ref={annullerRef} type="button" disabled={korer} onClick={luk}
+          style={{ opacity: korer ? 0.5 : 1, cursor: korer ? 'default' : 'pointer' }}>Annullér</button>
         <button type="button" disabled={korer} onClick={() => void bekraeft()}
-          style={synlig.farlig ? { background: T.danger, color: '#fff', border: `1px solid ${T.danger}`, borderRadius: 6 } : undefined}>
+          style={{
+            ...(synlig.farlig ? { background: T.danger, color: '#fff', border: `1px solid ${T.danger}`, borderRadius: 6 } : {}),
+            opacity: korer ? 0.5 : 1, cursor: korer ? 'default' : 'pointer',
+          }}>
           {synlig.knap}
         </button>
+      </div>
       </div>
     </Dialog>
   ) : null;
