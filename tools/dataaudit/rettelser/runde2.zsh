@@ -1,10 +1,10 @@
 #!/usr/bin/env zsh
-# Fem rettelser, runde 2 efter dataauditten 2026-12-20. UDKAST: ikke kørt i prod. SQL: docs/runbooks/2026-12-20-dataaudit-runde2.sql.
+# Fem rettelser og seks nye oplysninger, runde 2 efter dataauditten 2026-12-20. UDKAST: ikke kørt i prod. SQL: docs/runbooks/2026-12-20-dataaudit-runde2.sql.
 # Præcis ét flag:
 #   --backup        pg_dump -Fc til ~/.private/dataaudit-runde2/ (chmod 600) + sha256
 #   --proeve        kørslen + fortryd-test i én transaktion, som rulles tilbage; skal ende med PROEVE_OK
 #   --jeg-mener-det kørslen med COMMIT; kræver en backup fra de seneste 24 timer; udskriften gemmes ved backuppen
-#   --fortryd       fortryder de fem ændringssæt baglæns i én transaktion
+#   --fortryd       fortryder de 11 ændringssæt baglæns i én transaktion
 # Forbindelse fra SUPABASE_* i ~/.Renviron (udskrives aldrig). Ingen `set -x`.
 set -euo pipefail
 setopt NO_XTRACE
@@ -12,9 +12,9 @@ umask 077
 HER=${0:A:h}; REPO=${HER:h:h:h}
 typeset -A PIN
 PIN=(
-  $REPO/docs/runbooks/2026-12-20-dataaudit-runde2.sql e523f7bb6ba7843a59bce8c608fc7706cdf8e27fd92dac3497ef3e1d08077b53
-  $REPO/docs/runbooks/2026-12-20-dataaudit-runde2-fortryd-test.sql f1e721669d9e1f9b1b879e0d5da2f279a5d8cefd99a41277c6a42c6791ee3fa5
-  $HER/runde2-fortryd.sql c648031bf11148c07f5fac937785df5ac2004a5c2ceee2fc658d95397964a49e
+  $REPO/docs/runbooks/2026-12-20-dataaudit-runde2.sql 2a2d379139b56571712228d19ec1370fc5b770e416f754d9578985a2b06a6422
+  $REPO/docs/runbooks/2026-12-20-dataaudit-runde2-fortryd-test.sql 6fd44c99f5317355881d27073e8c005a1c74e53353423feb850f0e76822019d8
+  $HER/runde2-fortryd.sql b4f03e1d0681f6d718305e82e09fcc3cb2f8620f6383b4614e3955b36adb6de3
 )
 SQL=$REPO/docs/runbooks/2026-12-20-dataaudit-runde2.sql
 TEST=$REPO/docs/runbooks/2026-12-20-dataaudit-runde2-fortryd-test.sql
@@ -55,10 +55,10 @@ case $FLAG in
     echo "$out" | tail -n 14
     if [[ $FLAG == --proeve ]]; then
       echo "$out" | grep -q "FORTRYD_TEST_OK" || { echo "STOP: fortryd-testen gav ikke FORTRYD_TEST_OK" >&2; exit 1; }
-      echo "PROEVE_OK: fem rettelser og deres fortrydelse lykkedes, og alt er rullet tilbage"
+      echo "PROEVE_OK: 11 ændringssæt og deres fortrydelse lykkedes, og alt er rullet tilbage"
     else
       f=$UD/udskrift-$(date -u +%Y%m%d%H%M%SZ).txt; echo "$out" > "$f"
-      echo "KOERSEL_OK: fem ændringssæt gemt. Udskrift: $f"
+      echo "KOERSEL_OK: 11 ændringssæt gemt. Udskrift: $f"
     fi
     ;;
   --fortryd) "${P[@]}" -f "$HER/runde2-fortryd.sql" 2>&1; echo "FORTRYD_OK";;

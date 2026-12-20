@@ -97,6 +97,11 @@ DAA 2018-20 har † 23. okt. 1777. Importens »uklart om fratrædelse eller død
 Dødsfaktummet (9327) trækkes derfor tilbage. Påstanden slettes ikke, og biografien og hændelsen beholder bogens 1746.
 Udføres af `docs/runbooks/2026-12-20-dataaudit-runde2.sql`.
 
+**Samme runbook: ægtefællens oplysninger lægges på ægtefællen.** Første runde fjernede dem fra 108, 116 og 1045, men
+tilføjede dem ikke hos 637, 645 og 1526. Hver udgaves ord lægges på udgavens egen række, så uenigheden om 637's dødsår
+(† ca. 1620 mod 1939's † o. 1625, på 1492) ses på personsiden. »Levede 1564« bygger kun på ordstillingen i bogen.
+Kendt rest: 1939's eget »† 1660« mangler på 1526, så dødsåret på den sammenkoblede side (662) står som kun i 2018-20.
+
 ## BESLUTTET: kortet viser kun nyeste udgaves sted; uenigheden står på personsiden (#731, 2026-12-19)
 
 > Design: [steduenighed](superpowers/specs/2026-12-19-steduenighed-design.md). Projektejeren 19/12.

@@ -1,4 +1,4 @@
--- Fortryder runde 2's fem rettelsers ændringssæt baglæns i én transaktion (wrapperens --fortryd).
+-- Fortryder runde 2's 11 ændringssæt baglæns i én transaktion (wrapperens --fortryd).
 BEGIN;
 SELECT set_config('request.jwt.claim.sub',
        (SELECT p.id::text FROM public.profiles p WHERE p.rolle = 'redaktion' ORDER BY p.id LIMIT 1), true) IS NOT NULL AS aktoer;

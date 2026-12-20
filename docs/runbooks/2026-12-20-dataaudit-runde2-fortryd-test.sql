@@ -1,4 +1,4 @@
--- Fortryd-test (kun i prøven): de fem ændringssæt fortrydes baglæns; bagefter er billedet af alle berørte rækker som før.
+-- Fortryd-test (kun i prøven): de 11 ændringssæt fortrydes baglæns; bagefter er billedet af alle berørte rækker som før.
 DO $f$
 DECLARE v_cs bigint; v_afvig text;
 BEGIN
