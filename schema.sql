@@ -34912,7 +34912,7 @@ BEGIN
   SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'IMPORT_FORTRYD_IMPORT_UKENDT'; END IF;
   DROP TABLE IF EXISTS pg_temp.ik_saet;
-  CREATE TEMP TABLE ik_saet(tabel text NOT NULL, pk jsonb NOT NULL, raekke jsonb, kilde text NOT NULL, PRIMARY KEY (tabel,pk));
+  CREATE TEMP TABLE ik_saet(tabel text NOT NULL, pk jsonb NOT NULL, raekke jsonb, kilde text NOT NULL, PRIMARY KEY (tabel,pk)) ON COMMIT DROP;
   INSERT INTO pg_temp.ik_saet SELECT s.tabel,s.pk,s.raekke,s.kilde FROM private.import_fortryd_saet(p_import_id) s;
   IF NOT coalesce(v_import.status=ANY(private.import_overgang_startstatus('import_reverse')),false) THEN
     v_afv:=v_afv||jsonb_build_array(jsonb_build_object('art','STATUS','status',v_import.status));
