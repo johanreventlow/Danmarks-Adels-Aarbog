@@ -31,7 +31,7 @@ Sådan svarer en lokal kørsel til CI:
 - Trin køres med `bash --noprofile --norc -e`, GitHubs standard for `run:` uden `shell:`. `if:` på trin og job
   fortolkes for de udtryk, ci.yml bruger. Et ukendt udtryk stopper scriptet i stedet for at gætte.
 - Scriptet sletter ingen databaser i andre klynger end sine egne og rører aldrig port 5432. Klyngerne stoppes
-  altid. Ved et grønt job fjernes jobbets kopi, venv og klynge, men kun når kørselsmappen ligger under
+  altid, også ved Ctrl-C, SIGTERM og SIGHUP (men ikke ved SIGKILL). Ved et grønt job fjernes jobbets kopi, venv og klynge, men kun når kørselsmappen ligger under
   /tmp/claude-<uid>/ eller $CLAUDE_JOB_DIR/tmp (egne midlertidige mapper). Logfilerne bliver. Røde jobs beholdes
   til fejlsøgning, og stien udskrives. `--behold` beholder alt.
 """
@@ -640,6 +640,12 @@ def main():
     ap.add_argument("--strøm", dest="stroem", action="store_true", help="vis trinenes output direkte (kun ét job)")
     a = ap.parse_args()
 
+    # En baggrundskørsel stoppes med SIGTERM/SIGHUP, ikke Ctrl-C: samme vej, så trin dræbes og klynger stoppes.
+    def _som_afbrud(_signum, _frame):
+        raise KeyboardInterrupt
+    for s in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, _som_afbrud)
+
     try:
         rod = Path(kør(["git", "rev-parse", "--show-toplevel"]).strip())
         if a.typecheck:
@@ -706,6 +712,8 @@ def main():
             except KeyboardInterrupt:
                 afbrudt = True
                 _stop.set()
+                for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):  # et andet signal må ikke afbryde oprydningen
+                    signal.signal(s, signal.SIG_IGN)
                 for f in fremtid:
                     f.cancel()
                 with _processer_laas:
