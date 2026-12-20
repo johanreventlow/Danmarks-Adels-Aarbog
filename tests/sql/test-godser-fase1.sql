@@ -1132,6 +1132,23 @@ BEGIN
       'P0001', 'Kun redaktion', 'red_hoerer_under');
   END LOOP;
 
+  -- (0b) Byejendom (spec 2026-12-20) gennem redaktørens egne writere: red_saet_estate sætter arten, og red_hoerer_under
+  -- accepterer byejendommen som den underordnede under et majorat.
+  DECLARE bj bigint; r_bj bigint;
+  BEGIN
+    INSERT INTO public.estate(navn, slags) VALUES ('__t5_bye_før__', NULL) RETURNING id INTO bj;
+    PERFORM pg_temp.g471_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L)', bj, '__t5_byejendommen__', 'byejendom'));
+    IF NOT EXISTS (SELECT 1 FROM public.estate WHERE id = bj AND navn = '__t5_byejendommen__' AND slags = 'byejendom') THEN
+      RAISE EXCEPTION 'GODSER_T5: red_saet_estate satte ikke arten byejendom';
+    END IF;
+    SELECT id INTO r_bj FROM pg_temp.g471_kald(format('public.red_hoerer_under(%s, %s, %L, %s, %L)', bj, m1, '1700-1750', src, '__t5_byejendom under grevskabet__'));
+    IF NOT EXISTS (SELECT 1 FROM public.relation r WHERE r.id = r_bj AND r.subjekt_id = bj AND r.objekt_id = m1
+                      AND r.rolle = 'hører_under' AND r.periode_raw = '1700-1750') THEN
+      RAISE EXCEPTION 'GODSER_T5: red_hoerer_under gav ikke relationen byejendom → majorat';
+    END IF;
+    PERFORM pg_temp.g471_kraev_evidens(r_bj, 'hører_under', '1700-1750', src, 'primær', NULL, '__t5_byejendom under grevskabet__', 'byejendom hører under');
+  END;
+
   -- (a) gård → majorat med periode, påstand, afklaret konklusion og citation med kilde og citat.
   SELECT id, cs INTO v_h, v_cs_h FROM pg_temp.g471_kald(
     format('public.red_hoerer_under(%s, %s, %L, %s, %L)', g1, m1, '1729-1924', src, '__t5_under grevskabet__'));

@@ -208,6 +208,7 @@ BEGIN
   v_cs := pg_temp.bye_kald(format('public.red_tilfoej_ejerforhold(%s, %s, %L, %L, %s, NULL, %L)', p, e, 'ejer', '1708-1720', src, 'Ejer'));
   v_id := pg_temp.bye_id();
   SELECT a.id INTO v_a FROM public.assertion a WHERE a.target_type = 'relation' AND a.target_id = v_id;
+  IF v_a IS NULL THEN RAISE EXCEPTION 'BYEJENDOM_T5: påstanden blev ikke oprettet, så citationstjekket ville være tomt'; END IF;
   PERFORM pg_temp.bye_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_cs));
   IF EXISTS (SELECT 1 FROM public.relation WHERE id = v_id)
      OR EXISTS (SELECT 1 FROM public.assertion WHERE id = v_a OR (target_type = 'relation' AND target_id = v_id))
@@ -220,7 +221,8 @@ BEGIN
   v_cs := pg_temp.bye_kald(format('public.red_tilfoej_ejerforhold(%s, %s, %L, %L, %s, NULL, %L)', p, e, 'ejer', '1708-1720', src, 'Ejer'));
   v_id := pg_temp.bye_id();
   SELECT a.id INTO v_a FROM public.assertion a WHERE a.target_type = 'relation' AND a.target_id = v_id;
-  v_cs_ret :=pg_temp.bye_kald(format('public.red_ret_ejerforhold(%s, %L, %L)', v_id, 'medejer', '1708-1720'));
+  IF v_a IS NULL THEN RAISE EXCEPTION 'BYEJENDOM_T6: påstanden blev ikke oprettet, så citationstjekket ville være tomt'; END IF;
+  v_cs_ret := pg_temp.bye_kald(format('public.red_ret_ejerforhold(%s, %L, %L)', v_id, 'medejer', '1708-1720'));
   IF NOT EXISTS (SELECT 1 FROM public.relation WHERE id = v_id AND rolle = 'medejer') THEN
     RAISE EXCEPTION 'BYEJENDOM_T6: red_ret_ejerforhold rettede ikke rollen';
   END IF;

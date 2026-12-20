@@ -15828,7 +15828,7 @@ BEGIN
   v_def := (SELECT p.prosrc FROM pg_proc p WHERE p.oid = v_f);
   IF strpos(v_def, 'pg_advisory_xact_lock(hashtextextended(format(''daa-gods-kopi:%s:%s''') = 0
      OR strpos(v_def, 'e.id = p_estate_id FOR SHARE') = 0
-     OR strpos(v_def, 'private.red_kildecitation(') = 0 OR strpos(v_def, 'uforanderlig') = 0 THEN
+     OR strpos(v_def, 'private.red_kildecitation(') = 0 OR strpos(v_def, 'VALUES (''relation'', v_id, p_rolle, v_per, true)') = 0 THEN
     RAISE EXCEPTION 'VERIFY_FAILED: byejendom-ejerforhold — red_tilfoej_ejerforhold mangler kombinationslåsen, godslåsen, kildehjælperen eller de uforanderlige påstande';
   END IF;
   RAISE EXCEPTION 'ROLLBACK_TEST_OK';

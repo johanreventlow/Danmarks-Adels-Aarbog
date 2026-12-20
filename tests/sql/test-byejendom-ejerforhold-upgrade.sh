@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Byejendom og ejerforhold med kilde: blokken byejendom-ejerforhold alene på prods SQL, hel genkørsel og fuld verify.
+# Byejendom og ejerforhold med kilde: blokken byejendom-ejerforhold alene på prods SQL (to installationer af blokken, katalogparitet mod frisk schema)
+# og fuld verify på en base opgraderet med blokken alene.
 # Brug: test-byejendom-ejerforhold-upgrade.sh <database-præfiks> a5deb404
 # Brug --blokvagt til den statiske prøve alene. Kør fra repo-roden.
 # Eksempeldata er opdigtede. Kun lokalt/CI. Ved fejl står de oprettede testbaser tilbage; en ny kørsel med samme
@@ -23,7 +24,6 @@ if grep -Eiq '^[[:space:]]*(BEGIN|COMMIT|ROLLBACK|START TRANSACTION)[[:space:]]*
   fail "blokken må ikke have egen BEGIN/COMMIT (den køres i én transaktion udefra)"
 fi
 cat > "$tmp/blokvagt.py" <<'PY'
-import re
 import sys
 from pathlib import Path
 
