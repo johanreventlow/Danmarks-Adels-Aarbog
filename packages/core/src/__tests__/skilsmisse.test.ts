@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel } from '../buildModel';
-import { byggSkilsmisser, fmtSkilt, parSkilsmisse } from '../skilsmisse';
+import { byggSkilsmisser, fmtSkilt, parSkilsmisse, skilsmisseNoterPrAegtefaelle } from '../skilsmisse';
 import type { AppPerson } from '../types';
 
 const persons: AppPerson[] = ['a', 'b', 'c'].map((id) => ({
@@ -65,5 +65,22 @@ describe('skilsmisse', () => {
     expect(parSkilsmisse({ ...basis, skilsmisser: {} }, 'a', 'b')).toBeNull();
     expect(parSkilsmisse({ ...basis, skilsmisser: null }, 'a', 'b')).toBeUndefined();
     expect(parSkilsmisse(basis, 'a', 'b')).toBeUndefined();
+  });
+});
+
+describe('skilsmisseNoterPrAegtefaelle', () => {
+  const dag = (d: string) => ({ dateMin: d, dateMax: d });
+  const udgaver = [{ sourceId: 'S1', label: 'DAA 1939', aar: 1939 }, { sourceId: 'S2', label: 'DAA 2018-20', aar: 2018 }];
+  const aegteskaber = [{ spouseId: 'b', familyId: '350' }, { spouseId: 'b', familyId: '351' }, { spouseId: 'c', familyId: '360' }];
+  const kilder = { '350': { vielse: [], skilsmisse: ['S2'] }, '351': { vielse: [], skilsmisse: ['S1'] } };
+  const model = { ...basis, skilsmisser: { '350': dag('1901-10-12'), '351': { dateMin: '1896-01-01', dateMax: '1896-12-31' } } };
+  it('uenig dato i den anden udgave bliver en note', () => {
+    expect(skilsmisseNoterPrAegtefaelle(model, 'a', aegteskaber, udgaver, kilder)).toEqual({ b: ['DAA 1939 skriver: skilt 1896'] });
+  });
+  it('forenelig eller ukendt dato, ukendt udgave og ikke-hentede skilsmisser giver ingen note', () => {
+    const med = (s: typeof model.skilsmisser['350']) => ({ ...model, skilsmisser: { ...model.skilsmisser, '351': s } });
+    expect(skilsmisseNoterPrAegtefaelle(med({ dateMin: '1901-01-01', dateMax: '1901-12-31' }), 'a', aegteskaber, udgaver, kilder)).toEqual({});
+    expect(skilsmisseNoterPrAegtefaelle(model, 'a', aegteskaber, udgaver, {})).toEqual({});
+    expect(skilsmisseNoterPrAegtefaelle({ ...model, skilsmisser: null }, 'a', aegteskaber, udgaver, kilder)).toEqual({});
   });
 });

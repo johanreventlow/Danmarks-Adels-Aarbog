@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmtDagDato, fmtVielse, vielsePraecision, vielseVisningPrAegtefaelle, vielsesStederPrFamilie, type VielsesSted } from '../vielse';
+import { datoTeksterUenige, fmtDagDato, fmtVielse, parKilderPrFamilie, vielsePraecision, vielseVisningPrAegtefaelle, vielsesStederPrFamilie, type VielsesSted } from '../vielse';
 import type { StedForFakta, StedForFaktum } from '../editionFacts';
 
 describe('fmtVielse — vielsesdato med ⚭', () => {
@@ -144,5 +144,47 @@ describe('vielseVisningPrAegtefaelle', () => {
     const ud = vielseVisningPrAegtefaelle([{ spouseId: 'a', familyId: '1' }, { spouseId: 'b', familyId: '2' }, { spouseId: null, familyId: '3' }],
       { '1': '⚭ 1670', '2': '⚭ 1680', '3': '⚭ 1690' }, {}, udgaver);
     expect(ud).toEqual({ a: { tekst: '⚭ 1670', noter: [] }, b: { tekst: '⚭ 1680', noter: [] } });
+  });
+});
+
+// En anden udgaves uenige vielsesdato. Alle datoer og steder er opdigtede.
+describe('uenig vielsesdato', () => {
+  const k = (...vielse: string[]) => ({ vielse, skilsmisse: [] });
+  const begge = { '1': k('S1'), '2': k('S2') };
+  const vis = (d1: string, d2: string, kilder: Record<string, ReturnType<typeof k>> = begge, steder = {}) =>
+    vielseVisningPrAegtefaelle(aeg('1', '2'), { '1': d1, '2': d2 }, steder, udgaver, kilder).m1;
+
+  it('lige præcise datoer: nyeste udgaves vises, den anden bliver en note', () => {
+    expect(vis('⚭ 24. okt. 1670', '⚭ 26. okt. 1670')).toEqual({ tekst: '⚭ 26. okt. 1670', noter: ['DAA 1939 skriver: ⚭ 24. okt. 1670'] });
+    expect(vis('⚭ 1671', '⚭ 1670')).toEqual({ tekst: '⚭ 1670', noter: ['DAA 1939 skriver: ⚭ 1671'] });
+  });
+  it('den ældre udgave har den præcise dato: den vises, og den nyeste nævnes ved uenighed', () => {
+    expect(vis('⚭ 24. okt. 1670', '⚭ 1672')).toEqual({ tekst: '⚭ 24. okt. 1670', noter: ['DAA 2018-20 skriver: ⚭ 1672'] });
+  });
+  it('forenelige datoer giver ingen note', () => {
+    expect(vis('⚭ 1670', '⚭ 26. okt. 1670').noter).toEqual([]);
+    expect(vis('⚭ ca. 1671', '⚭ 1670').noter).toEqual([]);
+    expect(vis('', '⚭ 1670').noter).toEqual([]);
+  });
+  it('ukendt eller tvetydig udgave: ingen note (gæt ikke)', () => {
+    expect(vis('⚭ 1671', '⚭ 1670', {}).noter).toEqual([]);
+    expect(vis('⚭ 1671', '⚭ 1670', { '1': k('S1', 'S2'), '2': k('S2') }).noter).toEqual([]);
+    expect(vis('⚭ 1671', '⚭ 1670', { '1': k('S1') }).noter).toEqual([]);
+  });
+  it('både dato og sted er uenige: én note', () => {
+    const steder = { '1': vs(sted(10, 'Gammelby'), 'S1'), '2': vs(sted(11, 'Nyby'), 'S2') };
+    expect(vis('⚭ 1671', '⚭ 1670', begge, steder)).toEqual({ tekst: '⚭ 1670 · Nyby', noter: ['DAA 1939 skriver: ⚭ 1671 · Gammelby'] });
+  });
+  it('datoTeksterUenige: tekst uden år og »ca.«', () => {
+    expect(datoTeksterUenige('skilt', 'skilt 1883')).toBe(false);
+    expect(datoTeksterUenige('⚭ ca. 1670', '⚭ 1673')).toBe(true);
+  });
+  it('parKilderPrFamilie: den valgte påstands kilder; har den ingen, faktummets øvrige påstandes', () => {
+    expect(parKilderPrFamilie(
+      [{ id: 1, subjekt_id: 100, faktatype: 'vielse' }, { id: 2, subjekt_id: 100, faktatype: 'skilsmisse' }],
+      [{ target_id: 1, valgt_assertion_id: 11 }, { target_id: 2, valgt_assertion_id: 12 }],
+      [{ id: 11, target_id: 1 }, { id: 10, target_id: 1 }, { id: 12, target_id: 2 }, { id: 13, target_id: 2 }],
+      [{ assertion_id: 11, source_id: 1 }, { assertion_id: 11, source_id: 1 }, { assertion_id: 10, source_id: 7 },
+        { assertion_id: 12, source_id: null }, { assertion_id: 13, source_id: 3 }, { assertion_id: 99, source_id: 7 }])).toEqual({ '100': { vielse: ['1'], skilsmisse: ['3'] } });
   });
 });
