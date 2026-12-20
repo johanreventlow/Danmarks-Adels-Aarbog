@@ -399,6 +399,28 @@ def dræb(p):
             pass
 
 
+class Belastningsmaaler:
+    """Måler maskinens load hvert 15. sekund. Andre sessioners testkørsler kan presse load langt over antallet af
+    kerner; så vælter tests med tidsfrister (vitest 5 s, findBy 1 s), og et rødt job er miljø, ikke kode."""
+
+    def __init__(self):
+        self.kerner = os.cpu_count() or 1
+        self.maalinger = [(time.time(), os.getloadavg()[0])]
+        self._faerdig = threading.Event()
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        while not self._faerdig.wait(15):
+            self.maalinger.append((time.time(), os.getloadavg()[0]))
+
+    def stop(self):
+        self._faerdig.set()
+        self.maalinger.append((time.time(), os.getloadavg()[0]))
+
+    def maks(self, fra, til):
+        return max((l for t, l in self.maalinger if fra - 15 <= t <= til + 15), default=self.maalinger[-1][1])
+
+
 def mappe_mb(sti):
     if not sti.exists():
         return 0
@@ -411,8 +433,8 @@ def koer_job(navn, job, ctx):
     tmp = jobmappe / "tmp"
     for m in (logs, tmp):
         m.mkdir(parents=True, exist_ok=True)
-    res = {"job": navn, "trin": [], "status": "grøn", "sekunder": 0, "mappe": str(jobmappe)}
     t0 = time.time()
+    res = {"job": navn, "trin": [], "status": "grøn", "sekunder": 0, "start": t0, "mappe": str(jobmappe)}
     frist = t0 + 60 * 2 * int(job.get("timeout-minutes", 30))  # dobbelt CI's loft: lokalt er langsommere
     klynge = None
     try:
@@ -546,11 +568,13 @@ def vis_toerloeb(wf, valgte):
             print(script.rstrip())
 
 
-def opsummer(resultater, koersel):
+def opsummer(resultater, koersel, maaler):
     print("\n================ RESULTAT ================")
-    alle_groenne = True
+    alle_groenne, overbelastet = True, []
     for r in resultater:
         alle_groenne &= r["status"] == "grøn"
+        maks = maaler.maks(r["start"], r["start"] + r["sekunder"])
+        r["belastning"] = {"maks": round(maks, 1), "kerner": maaler.kerner}
         print(f"{'GRØN' if r['status'] == 'grøn' else 'RØD '}  {r['job']}  ({r['sekunder'] / 60:.1f} min)"
               + (f"  ryddet: {r['ryddet']}" if r.get("ryddet") else ""))
         for (i, tn, st, _) in r["trin"]:
@@ -563,9 +587,16 @@ def opsummer(resultater, koersel):
                     print(f"        log: {log}")
         if r["status"] != "grøn":
             print(f"      bevaret til fejlsøgning: {r['mappe']}")
+            print(f"      belastning under jobbet: maks {maks:.0f} på {maaler.kerner} kerner")
+            if maks > maaler.kerner:
+                overbelastet.append(r["job"])
+                print("      → OVERBELASTET: timeouts og findBy-fejl i dette job er sandsynligvis miljø, ikke kode. "
+                      f"Kør det igen alene (--jobs {r['job']}), når `uptime` viser under {maaler.kerner}, før du "
+                      "retter noget — og hæv aldrig en testfrist for at få det grønt.")
     (koersel / "resultat.json").write_text(json.dumps(resultater, ensure_ascii=False, indent=1, default=str))
     print(f"\nKørselsmappe: {koersel}")
-    print("ALLE GRØNNE" if alle_groenne else "MINDST ÉT JOB ER RØDT")
+    print("ALLE GRØNNE" if alle_groenne else "MINDST ÉT JOB ER RØDT"
+          + (f" (overbelastet maskine under {', '.join(overbelastet)})" if overbelastet else ""))
     return 0 if alle_groenne else 1
 
 
@@ -702,6 +733,10 @@ def main():
         print(f"Kørselsmappe: {koersel}")
         for adv in advarsler(wf, valgte):
             print(f"ADVARSEL: lokal afvigelse fra CI: {adv}")
+        maaler = Belastningsmaaler()
+        if maaler.maalinger[0][1] > maaler.kerner:
+            print(f"ADVARSEL: maskinen er allerede belastet (load {maaler.maalinger[0][1]:.0f} på {maaler.kerner} "
+                  "kerner): tests med tidsfrister kan fejle af den grund alene. Vent evt., til `uptime` er lavere.")
         if usporede:
             print(f"ADVARSEL: {len(usporede)} usporede filer kommer IKKE med (heller ikke i CI) — `git add` dem først:")
             for u in usporede[:15]:
@@ -730,11 +765,12 @@ def main():
                     for p in list(_processer):
                         dræb(p)
                 sig("Afbrudt — venter på at jobbene stopper deres klynger …")
+        maaler.stop()
         if afbrudt:
             print(f"AFBRUDT. Kørselsmappe: {koersel}")
             return 130
         resultater.sort(key=lambda r: valgte.index(r["job"]))
-        return opsummer(resultater, koersel)
+        return opsummer(resultater, koersel, maaler)
     except Opsaetningsfejl as e:
         print(f"ci_lokalt: {e}", file=sys.stderr)
         return 2
