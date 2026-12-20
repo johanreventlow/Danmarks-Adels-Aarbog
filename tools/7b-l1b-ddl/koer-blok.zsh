@@ -1,0 +1,191 @@
+#!/usr/bin/env zsh
+# 7b L1b (Task 19): prod-scriptet for de to navngivne blokke. Køres KUN af projektejeren i eget shell, fra et rent checkout af
+# det godkendte commit. Runbook: docs/runbooks/2026-12-20-7b-l1b-import-ddl.md.
+#
+#   zsh tools/7b-l1b-ddl/koer-blok.zsh rygrad                   TØRLØB: udtræk + SHA-256-kontrol; ingen forbindelse
+#   zsh tools/7b-l1b-ddl/koer-blok.zsh fortryd                  TØRLØB for PR 3's blok
+#   zsh tools/7b-l1b-ddl/koer-blok.zsh --foer                   læsende før-måling mod prod (READ ONLY-transaktion)
+#   zsh tools/7b-l1b-ddl/koer-blok.zsh --backup                 pg_dump -Fc af prod til ~/.private/7b-l1b/ (0600) + sha256
+#   zsh tools/7b-l1b-ddl/koer-blok.zsh rygrad --jeg-mener-det   PR 2's blok i prod
+#   zsh tools/7b-l1b-ddl/koer-blok.zsh fortryd --jeg-mener-det  PR 3's blok i prod (kun efter rygrad)
+#   zsh tools/7b-l1b-ddl/koer-blok.zsh --efter                  læsende efterkontrol: før-målingen + verify-enhederne
+#
+# --jeg-mener-det kører før-målingen (med -v forvent=foer eller mellem), blokken og låserapporten i ÉN transaktion
+# (psql -X -1 -v ON_ERROR_STOP=1). Afviger tilstanden, en md5 eller noget andet, stopper før-målingen, og intet er ændret. Efter
+# COMMIT sendes NOTIFY pgrst, 'reload schema' (blokkene gør det ikke selv), og den læsende efterkontrol køres.
+#
+# Før enhver forbindelse: blokken udtrækkes fra checkoutet, som scriptet ligger i (præcis ét BEGIN/END-par), og blokkens,
+# før-filens, låserapportens og verify-enhedernes SHA-256 skal være præcis værdierne nedenfor. Ukendte eller ekstra
+# argumenter afvises. Timeouts sættes i transaktionen (blokken og før-filen gør det selv), ikke med PGOPTIONS (pooleren
+# ignorerer den).
+#
+# Forbindelsen: SUPABASE_HOST/PORT/USER/PASSWORD/DB/SSLMODE i ~/.Renviron (udskrives aldrig); brugeren eller værten skal nævne
+# prods projekt-id. Test: L1B_DDL_TEST=1 bruger PG*-miljøet mod en LOKAL unix-socket i stedet og skriver backup og udskrifter
+# under L1B_DDL_PRIVAT_ROD (kun til lokale prøver; prods projekt-id må da ikke stå i miljøet).
+set -euo pipefail
+setopt NO_XTRACE
+umask 077
+zmodload zsh/datetime
+
+PROD_ID=xjnvdhajfyrcytatnzos
+SHA_RYGRAD=7cec394a3ec238fb0e5990472b6564113cae8330671595bbba32228d0100e1f3
+SHA_FORTRYD=569834e81ce6d7c8a63fee70c0998318f97417ac768af79da0d0aaa8a15ef5bd
+SHA_FOER=3065327d68cb233d4a472eb349e0f9522cb238b04021754d244ad522509743d5
+SHA_LAASE=07f4bfb2f18d39983fba30d946c2fda614f51263f841e34fbd85113571f55e66
+SHA_ENHEDER=3d37f81ec78648350f2e2f1e1bb8bd5cb3dab33b0952c65378ff03ec2ddcee17
+ENHEDER=(import-rygrad-l1b import-fortryd-l1b import-evidens-l1a creation-import-l0 kortredaktoer-602 steder-kontekst steder-navneform)
+
+COMMITTET=0
+stop() {
+  print -u2 -- "STOP: $1"
+  (( COMMITTET )) && print -u2 -- "BLOKKEN ER COMMITTET — kør den ikke igen; gå til runbookens efterkontrol"
+  exit 1
+}
+brug() { print -u2 "Brug: zsh koer-blok.zsh rygrad|fortryd [--jeg-mener-det] | --foer | --efter | --backup"; exit 2; }
+
+# --- argumenter (præcis én form; alt andet afvises) ----------------------------------------------------------------------
+BLOK=''; TILSTAND=''
+case "$#:${1:-}:${2:-}" in
+  1:rygrad:|1:fortryd:)                       BLOK=$1; TILSTAND=toerloeb ;;
+  2:rygrad:--jeg-mener-det|2:fortryd:--jeg-mener-det) BLOK=$1; TILSTAND=deploy ;;
+  1:--foer:)   TILSTAND=foer ;;
+  1:--efter:)  TILSTAND=efter ;;
+  1:--backup:) TILSTAND=backup ;;
+  *) brug ;;
+esac
+
+REPO=${0:A:h:h:h}
+[[ -f $REPO/db-migrations.sql && -f $REPO/db-verify.sql && -f $REPO/tools/7b-l1b-ddl/koer-blok.zsh ]] \
+  || stop "scriptet ligger ikke i et checkout ($REPO)"
+F_FOER=$REPO/docs/runbooks/2026-12-20-7b-l1b-import-foer.sql
+F_LAASE=$REPO/docs/runbooks/2026-12-20-7b-l1b-laase-rapport.sql
+sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+
+TEST=0; [[ "${L1B_DDL_TEST:-}" == 1 ]] && TEST=1
+if (( TEST )); then
+  [[ -n ${L1B_DDL_PRIVAT_ROD:-} ]] || stop "testtilstand kræver L1B_DDL_PRIVAT_ROD"
+  UD=$L1B_DDL_PRIVAT_ROD/7b-l1b
+else
+  unset L1B_DDL_PRIVAT_ROD
+  UD=$HOME/.private/7b-l1b
+fi
+mkdir -p "$UD" && chmod 700 "$UD"
+T=$(mktemp -d "$UD/tmp.XXXXXX")
+trap 'rm -rf "$T"' EXIT
+
+# --- 1. udtræk og SHA-256 (før enhver forbindelse) -----------------------------------------------------------------------
+udtraek() {
+  awk -v b="$2" -v e="$3" '$0==b{n++; if(n==1)p=1} p{print} $0==e&&p{p=0; m++} END{if(n!=1||m!=1) exit 1}' "$1" > "$4" \
+    || stop "${2#-- } findes ikke præcis én gang i ${1:t}"
+}
+udtraek $REPO/db-migrations.sql '-- BEGIN import-rygrad-l1b' '-- END import-rygrad-l1b' $T/rygrad.sql
+udtraek $REPO/db-migrations.sql '-- BEGIN import-fortryd-l1b' '-- END import-fortryd-l1b' $T/fortryd.sql
+[[ "$(sha $T/rygrad.sql)" == $SHA_RYGRAD ]] || stop "import-rygrad-l1b har sha256 $(sha $T/rygrad.sql), godkendt $SHA_RYGRAD; intet kørt"
+[[ "$(sha $T/fortryd.sql)" == $SHA_FORTRYD ]] || stop "import-fortryd-l1b har sha256 $(sha $T/fortryd.sql), godkendt $SHA_FORTRYD; intet kørt"
+[[ "$(sha $F_FOER)" == $SHA_FOER ]] || stop "før-filen har sha256 $(sha $F_FOER), godkendt $SHA_FOER; intet kørt"
+[[ "$(sha $F_LAASE)" == $SHA_LAASE ]] || stop "låserapporten har sha256 $(sha $F_LAASE), godkendt $SHA_LAASE; intet kørt"
+: > $T/enheder.sql
+for e in $ENHEDER; do
+  udtraek $REPO/db-verify.sql "-- BEGIN-VERIFY $e" "-- END-VERIFY $e" $T/v-$e.sql
+  cat $T/v-$e.sql >> $T/enheder.sql
+done
+[[ "$(sha $T/enheder.sql)" == $SHA_ENHEDER ]] || stop "verify-enhederne har sha256 $(sha $T/enheder.sql), godkendt $SHA_ENHEDER; intet kørt"
+HEAD=$(cd $REPO && git rev-parse HEAD)
+print "Checkout $HEAD · SHA-256 OK: import-rygrad-l1b ${SHA_RYGRAD[1,12]}…, import-fortryd-l1b ${SHA_FORTRYD[1,12]}…, før-fil, låserapport, ${#ENHEDER} verify-enheder"
+
+if [[ $TILSTAND == toerloeb ]]; then
+  forvent=$([[ $BLOK == rygrad ]] && print foer || print mellem)
+  print "TØRLØB ($BLOK): ingen forbindelse oprettet. Med --jeg-mener-det køres i ÉN transaktion:"
+  print -r -- "  psql -X -1 -v ON_ERROR_STOP=1 -v forvent=$forvent -f ${F_FOER:t} -c '\timing on' -f <blok import-$BLOK-l1b, $(wc -l < $T/$BLOK.sql | tr -d ' ') linjer> -f ${F_LAASE:t}"
+  print "  derefter NOTIFY pgrst, 'reload schema' og den læsende efterkontrol (--efter)."
+  print "TOERLOEB_OK"
+  exit 0
+fi
+
+# --- 2. forbindelsen -----------------------------------------------------------------------------------------------------
+unset PGOPTIONS PGHOSTADDR PGSERVICE PGSERVICEFILE
+if (( TEST )); then
+  [[ "$(env)" != *$PROD_ID* ]] || stop "testtilstand må aldrig pege på prod (projekt-id i miljøet)"
+  [[ -z "${PGHOST:-}" || "${PGHOST:-}" == /* ]] || stop "testtilstand tillader kun en lokal unix-socket (PGHOST: ${PGHOST:-tom})"
+  [[ -n "${PGDATABASE:-}" ]] || stop "testtilstand kræver PGDATABASE"
+else
+  for v in PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE PGSSLMODE PGSSLROOTCERT PGPASSFILE; do unset $v; done
+  while IFS='=' read -r k v; do
+    [[ "$k" == SUPABASE_(HOST|PORT|USER|PASSWORD|DB|SSLMODE) ]] || continue
+    v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}
+    case $k in
+      SUPABASE_HOST) export PGHOST=$v;; SUPABASE_PORT) export PGPORT=$v;; SUPABASE_USER) export PGUSER=$v;;
+      SUPABASE_PASSWORD) export PGPASSWORD=$v;; SUPABASE_DB) export PGDATABASE=$v;; SUPABASE_SSLMODE) export PGSSLMODE=$v;;
+    esac
+  done < <(grep -E '^SUPABASE_(HOST|PORT|USER|PASSWORD|DB|SSLMODE)=' ~/.Renviron)
+  : ${PGDATABASE:=postgres}; : ${PGSSLMODE:=require}; export PGDATABASE PGSSLMODE
+  [[ -n "${PGHOST:-}" && -n "${PGUSER:-}" && -n "${PGPASSWORD:-}" ]] || stop "SUPABASE_HOST/USER/PASSWORD mangler i ~/.Renviron"
+  [[ "$PGUSER" == *$PROD_ID* || "$PGHOST" == *$PROD_ID* ]] || stop "forbindelsen nævner ikke prods projekt-id"
+fi
+P=(psql -X -v ON_ERROR_STOP=1)
+STEMPEL=$(date -u +%Y%m%d%H%M%SZ)
+print "Forbindelse: ${PGUSER:-$USER} @ ${PGHOST:-socket}:${PGPORT:-5432}/$PGDATABASE (sslmode=${PGSSLMODE:-}) · $([[ $TEST == 1 ]] && print TEST || print PROD) · $TILSTAND"
+
+laes_foer() {  # læsende før-måling; $1 = udskriftsfil
+  "${P[@]}" -1 -c 'SET TRANSACTION READ ONLY' -f $F_FOER > $1 2>&1 || { grep -E 'L1B_|ERROR' $1 >&2 || true; return 1; }
+  grep -E 'transaction_read_only|L1B_' $1 | sed -E 's/^psql:[^ ]* //'
+  grep -E '^ (public|private)\.[a-z_]+ +\| +[0-9]+$' $1 || true
+  grep -qE '^ .* \| on +\|' $1 || stop "før-målingen kørte ikke i en READ ONLY-transaktion"
+}
+efterkontrol() {
+  local fejl=0 ud
+  laes_foer $UD/efter-$STEMPEL.txt || fejl=1
+  grep -q 'L1B_FOER_OK: tilstand' $UD/efter-$STEMPEL.txt || fejl=1
+  for e in $ENHEDER; do
+    ud=$UD/efter-$STEMPEL-$e.txt
+    if "${P[@]}" -1 -c 'SET TRANSACTION READ ONLY' -f $T/v-$e.sql > $ud 2>&1 && grep -q "OK: $e" $ud; then
+      print "Verify $e: OK"
+    else
+      print "Verify $e: FEJL — $(grep -m1 -oE '(VERIFY_FAILED|FEJL|ERROR).*' $ud | cut -c1-200)"; fejl=1
+    fi
+  done
+  return $fejl
+}
+
+case $TILSTAND in
+  foer)
+    laes_foer $UD/foer-$STEMPEL.txt || stop "før-målingen stoppede (se ovenfor; udskrift $UD/foer-$STEMPEL.txt)"
+    print "FOER_OK: udskrift $UD/foer-$STEMPEL.txt"
+    ;;
+  efter)
+    efterkontrol || stop "efterkontrollen er ikke grøn (udskrifter i $UD)"
+    print "EFTER_OK"
+    ;;
+  backup)
+    f=$UD/daa-prod-$STEMPEL-foer-7b-l1b.dump
+    if (( TEST )); then print "testtilstand: ingen pg_dump" > $f; else pg_dump -Fc -f "$f"; fi
+    chmod 600 "$f"
+    print "BACKUP_OK: $f  $(stat -f %z "$f") B  sha256 $(sha "$f")"
+    ;;
+  deploy)
+    forvent=$([[ $BLOK == rygrad ]] && print foer || print mellem)
+    ud=$UD/deploy-$BLOK-$STEMPEL.txt
+    t=$EPOCHREALTIME
+    if ! "${P[@]}" -1 -v forvent=$forvent -f $F_FOER -c '\timing on' -f $T/$BLOK.sql -f $F_LAASE > $ud 2>&1; then
+      grep -E 'ERROR|L1B_' $ud | sed -E 's/^psql:[^ ]* //' >&2 || true
+      stop "import-$BLOK-l1b er IKKE kørt: transaktionen er rullet tilbage (udskrift $ud). 55P03/57014: find låseholderen og prøv igen; andre fejl: stop og afklar"
+    fi
+    grep -q L1B_LAASE_RAPPORT_OK $ud || stop "låserapporten mangler i udskriften $ud — tjek med --efter, om blokken er committet"
+    COMMITTET=1
+    grep -E 'L1B_' $ud | sed -E 's/^psql:[^ ]* //'
+    awk '/Lock *\|/' $ud
+    print "DEPLOY: import-$BLOK-l1b committet på $(printf '%.0f' $(( (EPOCHREALTIME - t) * 1000 ))) ms; udskrift $ud"
+    "${P[@]}" -q -c "NOTIFY pgrst, 'reload schema'" || print -u2 "ADVARSEL: NOTIFY pgrst fejlede — send den igen"
+    if [[ $BLOK == rygrad ]]; then
+      e=import-rygrad-l1b
+      if "${P[@]}" -1 -c 'SET TRANSACTION READ ONLY' -f $T/v-$e.sql > $UD/efter-$STEMPEL-$e.txt 2>&1 && grep -q "OK: $e" $UD/efter-$STEMPEL-$e.txt; then
+        print "Verify $e: OK"; print "DEPLOY_OK: rygrad. Næste: koer-blok.zsh fortryd (tørløb), derefter fortryd --jeg-mener-det"
+      else
+        stop "verify $e er ikke grøn efter blokken (udskrift $UD/efter-$STEMPEL-$e.txt)"
+      fi
+    else
+      efterkontrol || stop "efterkontrollen er ikke grøn (udskrifter i $UD)"
+      print "DEPLOY_OK: begge blokke er i prod. Næste: get_advisors og runbookens efterkontrol"
+    fi
+    ;;
+esac
