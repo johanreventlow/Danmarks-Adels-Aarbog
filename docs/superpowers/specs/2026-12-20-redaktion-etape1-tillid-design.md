@@ -83,16 +83,18 @@ andre poster uden varsel.
   uden for et ændringssæt er aldrig logget og kan ikke vises.
 - Værdier læses fra både `foer` og `efter`, så en flytning findes begge steder. Person-id'er er rå; en
   samme-person-kobling vises på begge ender. Et sted viser som i dag også historikken for godserne på stedet.
-- **Fritekst vises ikke.** Biografier, minihistorier (også titlen), noter og kildecitater gives kun som »tekst ændret«.
+- **Fritekst vises ikke.** Biografier, minihistorier (også titlen), noter, kildecitater og datoers rå tekst (`date_raw`,
+  `periode_raw`) gives kun som »tekst ændret«. Datoer vises ud fra de strukturerede grænser og kvalifikatoren.
   Gamle udgaver kan nævne en person, der siden er slettet helt, og den fulde sletning rydder ikke andres gamle tekster i
-  `change_event`. `foer`/`efter` gives kun for en fast liste: datoer, navn, titel, køn, synlighed, status, rolle, periode,
+  `change_event`. `foer`/`efter` gives kun for en fast feltliste pr. tabel: strukturerede datoer, navn, titel, køn, synlighed, status, rolle, periode,
   sikkerhed, rækkefølge, sted og koordinater. Navnet på en modpart slås op i den levende post; findes den ikke, står der
   »en slettet post«.
 - En fortrydelse (`reverterer_id`) følger det sæt, den fortrød, også når den selv mangler subjekt.
 - Hvert sæt returneres med: id, tidspunkt, aktørnavn, operation, `reverteret_af`, `reverterer_id`,
   `antal_poster` (forskellige poster af typerne person, gods, sted, organisation og medie, som sættet vedrører) og
+  `poster`: alle disse poster (type, id og nuværende navn, uden fritekst), og
   `linjer`: højst 10 ændringer **for den valgte post** som `{slags, felt, foer, efter}` plus `antal_linjer`.
-  `felt` er faktatypen, rollen eller kolonnen. `foer`/`efter` er visningsværdier (dato som `date_raw`, navn på modpart),
+  `felt` er faktatypen, rollen eller kolonnen. `foer`/`efter` er visningsværdier (strukturerede datoer, navn på modpart),
   ikke id'er.
 - Funktionen ændrer ingen data. `hist_for_subjekt` og `hist_for_subjekter` består, så mobilen virker uændret.
 - **Krav:** højst 1 sekund i prod for personen med flest hændelser. Kan det ikke nås uden, tilføjes udtryksindekser
@@ -104,8 +106,9 @@ af <slags>«. Databasens gemte resumé hverken returneres eller vises: efter en 
 navn i et blandet sæt. Rå id'er vises aldrig i hovedlinjen.
 
 Historikpanelet på web skifter til `red_historik` for person, gods og sted og kommer også på familie, slægt/linje, våben
-og billede. Personens publiceringshistorik for tekster flettes ind på sættets id, med sin egen
-fortrydelsesvej. En side viser kun publiceringer, der er nyere end sidens ældste sæt; resten kommer med de næste sider.
+og billede. Personens publiceringshistorik for tekster flettes ind i `red_historik`, **før** siden skæres til, med én fælles
+cursor, der også dækker publiceringer uden generisk sæt. De gives uden biografitekst (»Tekst publiceret«), men med de
+id'er, deres egen fortrydelsesvej kræver. Web kalder ikke længere publiceringshistorikken særskilt.
 Tidskravet gælder hele den flettede første side.
 
 ### 2. Hvornår »Fortryd« vises
@@ -119,8 +122,7 @@ Tidskravet gælder hele den flettede første side.
    listen i punkt 2 bruger den. Kan handlingen ikke udledes entydigt, vises ingen knap;
 4. tekstpubliceringer bruger deres egen vej.
 
-Vedrører sættet mere end den valgte post, viser en dialog først **alle** berørte poster (navne på de første 10, derefter
-antal), fx ved sammenlagte steder og familier. Ved en samme-person-kobling siger dialogen, at synligheden af de andre
+Vedrører sættet mere end den valgte post, viser en dialog først **alle** berørte poster (de første 10 direkte, resten kan foldes ud i dialogen), fx ved sammenlagte steder og familier. Ved en samme-person-kobling siger dialogen, at synligheden af de andre
 poster i gruppen kan ændre sig. Det gælder også fra kvitteringen. Udskiftning af en billedfil får ingen »Fortryd«, fordi
 miniaturerne ikke følger med tilbage; der står »Erstat filen igen«.
 
@@ -129,7 +131,8 @@ og personsletning (som har sin egen liste). Grunden er, at en fortrydelse altid 
 tilbage. `red_fortryd_change_set` ændres ikke.
 
 **Publicering er undtagelsen** (beslutning D7, 22/11: kan fortrydes med ét klik). »Publicér personer« og »Publicér
-udgave« får »Fortryd« i kvitteringen og i historikken, og dialogen siger, hvor mange personer der skjules igen, talt i sættets hændelser.
+udgave« får »Fortryd« i kvitteringen og i historikken, og dialogen siger, hvor mange personer der
+sættes tilbage til ikke-publiceret, talt i sættets hændelser.
 `red_publicer_udgave` får fremover kilden som subjekt, og fanen Historik under »Sammenlign udgaver« viser kildens
 publiceringer. Der ligger ingen gamle udgavepubliceringer i prod, som skal efterudfyldes.
 
@@ -177,10 +180,12 @@ skal bruge deres egen gennemgåede vej.
 - **»Fortryd« i kvitteringen** skal ramme netop den ændring, der lige er gemt. Der gættes ikke ud fra tid, id eller
   operation, for en anden fane kan gemme imens. Klienten laver en tilfældig nøgle (uuid) pr. handling og sender den som
   headeren `x-daa-handling` på handlingens skrivekald. `begin_change_set` gemmer den i en ny kolonne
-  `change_set.handling_noegle` (en ugyldig eller manglende værdi bliver NULL og stopper aldrig en skrivning). Skrivere, der
+  `change_set.handling_noegle`, når sættet oprettes; et aktivt sæt, der genbruges, beholder sin nøgle (en tom, ugyldig eller manglende værdi bliver NULL og stopper aldrig en skrivning). Skrivere, der
   opretter ændringssæt uden om `begin_change_set`, gør det samme eller giver ingen »Fortryd«.
 - Ny læsefunktion `red_min_handling(p_noegle uuid) RETURNS jsonb` giver egne sæt med nøglen, i samme form som
-  `red_historik`. Præcis ét sæt, der opfylder afsnit 2, giver »Fortryd«. Ellers vises »Se historik«. Et opslag, der
+  `red_historik`. Nøglen laves én gang pr. brugerhandling,
+  og der slås først op efter handlingens sidste vellykkede kald. Præcis ét sæt, der dækker hele handlingen og opfylder
+  afsnit 2, giver »Fortryd«; en historie, der gemmer tekst og kilder i to sæt, gør altså ikke. Ellers vises »Se historik«. Et opslag, der
   fejler, gør aldrig en gemt ændring til en fejl.
 - Kortredaktørens egen kvittering (`StedPlacering`), der i dag sammenligner historikken før og efter, erstattes i PR 3.
 
@@ -197,7 +202,7 @@ Disse handlinger spørger, før de udføres, med en dialog, der siger, hvad der 
 | Fjern billede fra en post, fjern billede | Om billedet bruges andre steder |
 | Tilbagetræk markering eller mediefaktum | Hvad læseren så før |
 | Gør person privat/offentlig | Hvad læserne kan se bagefter |
-| Publicér personer eller udgave | Antal valgte, og at partnere uden egen kildepost følger med. Kvitteringen viser det faktiske antal |
+| Publicér personer eller udgave | Antal valgte, og at familiemedlemmer, der ikke er publiceret, følger med. Kvitteringen viser det faktiske antal »publiceret«; personer, der er skjult af privatlivsregler, forbliver skjult |
 | Erstat billedfil | At billedet skiftes alle steder, og at det ikke kan fortrydes |
 | Publicér eller skjul minihistorie | Hvad læserne kan se bagefter |
 | Kassér en tekstkladde | At teksten går tabt |
@@ -245,7 +250,8 @@ og øvetilstand som på web følger senere; mobilens kontakt er uændret i etape
 - Sletter man en person helt, må `red_historik` ikke vise rester af personen via andres historik. Testen for fuld
   sletning udvides med det opslag, også for et blandet sæt med navnet i resuméet.
 - Ingen nye tabeller og ingen nye skrivninger til `change_event`. Den nye kolonne klassificeres i personsletningens
-  kolonneliste (en tilfældig nøgle uden persondata).
+  kolonneliste (en tilfældig nøgle uden persondata). Den udelades af 7b's efterbillede, så kontrollen af tidligere loggede
+  sæt ikke ændrer sig; det prøves med en kvittering fra før migrationen.
 - At fuld personsletning ikke rydder navnet i andres gamle tekster i `change_event`, findes allerede i dag. Det rettes
   ikke her, men skrives i #397 som særskilt punkt.
 
@@ -261,6 +267,7 @@ og øvetilstand som på web følger senere; mobilens kontakt er uændret i etape
   historietitel med en slettet persons navn vises ikke. Opgraderingstest fra prods commit.
 - **Web (vitest):** gemt/fejlet/øvetilstand for hver formular; fortryd-reglerne; alle `art` har dansk tekst; hver
   handling i afsnit 5 spørger; ugemte ændringer ved hvert udgangspunkt.
+- **Paritet:** de to nye kald tilføjes og `hist_for_subjekt` omklassificeres i `paritet.test.ts` i PR 3.
 - **Web (Playwright, ny):** åbn person → ret dødsår → kvittering → fortryd; slet egen oplysning → spørg → annullér;
   forlad med ugemt. Supabase er mocket som i de øvrige e2e-tests.
 - **Prod efter PR 2:** kun læsning: alle 105 sæt uden subjekt kan findes på mindst én post, og tidskravet er målt.
