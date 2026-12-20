@@ -257,3 +257,31 @@ describe('Redaktion — permanent sletning af billede: Storage-advarslen står i
     expect(saetning?.closest('details')).toBeNull();
   });
 });
+
+// #552 N5: »Tilknyt til…« fra billedvinduet lukker kun vælgeren, når tilknytningen er gemt.
+describe.each([
+  ['øvetilstand', () => mocks.submitChange.mockResolvedValue({ dryRun: true, call: { fn: 'red_relation', args: {} }, direkte: true }), true],
+  ['fejl', () => mocks.submitChange.mockRejectedValue(new Error('LEVENDE_UAENDRET')), true],
+  ['LIVE', () => mocks.submitChange.mockResolvedValue({ dryRun: false, call: { fn: 'red_relation', args: {} }, direkte: true }), false],
+] as const)('Redaktion — »Tilknyt til…«: %s', (_navn, saet, staarAaben) => {
+  test(staarAaben ? 'vælgeren bliver åben' : 'vælgeren lukker', async () => {
+    mocks.fetchRedaktionPersoner.mockResolvedValue([
+      { id: '-7', navn: 'Opdigtet Person', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false }]);
+    mocks.fetchMediaFakta.mockResolvedValue(new Map<string, MediaFakta>());
+    saet();
+    await aabnMediaDetalje();
+    const knap = await screen.findByRole('button', { name: 'Tilknyt til…' });
+    await waitFor(() => expect((knap as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(knap);
+    await screen.findByText('Tilknyt medie');
+    fireEvent.click(await screen.findByText('Opdigtet Person'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'tilknytMedia', payload: { maalType: 'person', maalId: '-7' } });
+    if (staarAaben) {
+      await waitFor(() => expect(screen.getByRole('status').textContent || screen.queryAllByRole('dialog').length).toBeTruthy());
+      expect(screen.getByText('Tilknyt medie')).toBeTruthy();
+    } else {
+      await waitFor(() => expect(screen.queryByText('Tilknyt medie')).toBeNull());
+    }
+  });
+});

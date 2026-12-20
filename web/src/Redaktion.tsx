@@ -551,16 +551,21 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // det er `error`-proppen, sat her, der viser fejlen ved næste render).
   const handleKvSave = useCallback(async (input: RetOcrFeltInput) => {
     setKvBusy(true); setKvSaveError(null);
+    begyndSkrivning(); // en gammel kvittering må ikke stå ved siden af denne skrivning (#552)
     try {
       const updated = await retOcrFelt(input);
       setKvRows((rows) => rows.map((r) => (r.personId === updated.personId ? updated : r)));
+      const tekst = input.status === 'godkendt' ? ['OCR-læsningen er godkendt', 'godkende OCR-læsningen']
+        : input.status === 'udskudt' ? ['OCR-læsningen er udskudt', 'udskyde OCR-læsningen']
+          : ['OCR-læsningen er rettet', 'rette OCR-læsningen'];
+      visKvittering('gemt', tekst[0], tekst[1], '');
     } catch (e) {
       setKvSaveError(oversaetOcrFejl(e));
       throw e;
     } finally {
       setKvBusy(false);
     }
-  }, []);
+  }, [begyndSkrivning, visKvittering]);
   // Stale-fingerprint-genindlæsning af ÉN kilderække (klik på "Genindlæs kilderække" i panelet ved
   // OCR_FINGERPRINT_STALE). Review 37 Y1: henter kun den persons række og erstatter den, som ved gemning.
   const handleKvRefreshRow = useCallback(async (personId: string): Promise<PersonKvalitetsarkRow> => {
@@ -2224,8 +2229,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           if (allesGemt) await refetchMediaFakta();
         }}
         onFjernFakta={async (factId) => {
+          // mediaId fortæller kvitteringen, at det er en billedoplysning (subjektType er personen, når vinduet er åbnet derfra).
+          // Det indgår ikke i RPC-kaldet.
           const res = await run({ art: 'tilbagetraekFakta', subjektType: mediaDetalje.subjektType,
-            subjektId: mediaDetalje.subjektId, factId }, 'Fjern medie-fakt');
+            subjektId: mediaDetalje.subjektId, mediaId: m.id, factId }, 'Fjern medie-fakt');
           // tilbagetraekFakta er en generisk art (ikke i MEDIA_ARTER) → run() genhenter den ikke selv.
           if (res && !res.dryRun) await refetchMediaFakta();
         }}

@@ -267,6 +267,19 @@ describe('KildepersonaKo', () => {
     expect(mocks.queue).toHaveBeenCalledTimes(1); // køen genindlæses ikke
   });
 
+  // #552 N3: en gammel valideringsfejl står ikke tilbage ved siden af en øvelseskvittering.
+  it('i øvetilstand ryddes en gammel fejl, før kvitteringen vises', async () => {
+    render(<KildepersonaKo role="redaktion" dryRun onKvittering={mocks.kvittering} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
+    await screen.findByText('Johan Example');
+    fireEvent.click(screen.getByRole('button', { name: 'Uafklaret' })); // uden begrundelse → valideringsfejl
+    expect(await screen.findByText('Skriv en begrundelse med det synlige kildegrundlag.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Begrundelse'), { target: { value: 'opdigtet begrundelse' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Uafklaret' }));
+    await waitFor(() => expect(mocks.kvittering).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('Skriv en begrundelse med det synlige kildegrundlag.')).toBeNull();
+  });
+
   it.each([
     ['Forskellig', 'markere kildepersonen som en anden person'],
     ['Uafklaret', 'markere kildepersonen som uafklaret'],

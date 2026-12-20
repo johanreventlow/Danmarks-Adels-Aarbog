@@ -321,6 +321,33 @@ describe('Redaktion — gemning erstatter kun den returnerede række', () => {
     expect(mocks.fetchPersonKvalitetsark).toHaveBeenCalledTimes(1);
   });
 
+  // #552 N4: OCR-gem giver kvittering som alle andre gem, og en gammel kvittering ryddes før skrivningen.
+  test('en vellykket OCR-gem giver en dansk kvittering', async () => {
+    mocks.retOcrFelt.mockResolvedValue(kvRow({ personId: '1', navn: 'Christian Ditlev Reventlow (rettet)' }));
+    await aabnKvalitetsark();
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
+    fireEvent.change(await screen.findByLabelText('Ny værdi'), { target: { value: 'Christian Ditlev Reventlow (rettet)' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/OCR-læsningen er rettet/));
+    expect(screen.getByRole('status').textContent).not.toMatch(/red_|\{/);
+  });
+
+  test('en gammel kvittering ryddes, før OCR-gem sendes, og en afvist gem efterlader ingen kvittering', async () => {
+    mocks.retOcrFelt.mockResolvedValueOnce(kvRow({ personId: '1', navn: 'Christian Ditlev Reventlow' }))
+      .mockRejectedValueOnce(new Error('OCR_VALUE_INVALID'));
+    await aabnKvalitetsark();
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
+    fireEvent.change(await screen.findByLabelText('Ny værdi'), { target: { value: 'Første' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/OCR-læsningen er rettet/));
+    fireEvent.change(screen.getByLabelText('Ny værdi'), { target: { value: 'Anden' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    await waitFor(() => expect(mocks.retOcrFelt).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(''));
+  });
+
   test('en afvist gemning lader lokale data stå uændret', async () => {
     mocks.retOcrFelt.mockRejectedValue(new Error('OCR_VALUE_INVALID'));
     await aabnKvalitetsark();

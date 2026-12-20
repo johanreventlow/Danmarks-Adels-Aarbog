@@ -302,3 +302,58 @@ test('en indlæsningsfejl uden data står alene', async () => {
   expect((await screen.findByRole('alert')).textContent).toContain('permission denied');
   expect(screen.queryByRole('textbox')).toBeNull();
 });
+
+// #552 N1: lykkes gem, men fejler genindlæsningen, må den gamle tekst, status og de gamle knapper ikke stå som aktuelle.
+test.each([
+  ['Gem kladde', 'save_draft', { status: 'draft', allowedActions: ['save_draft', 'discard_draft', 'publish'] }],
+  ['Kassér kladde', 'discard_draft', { status: 'draft', allowedActions: ['save_draft', 'discard_draft', 'publish'] }],
+  ['Publicér', 'publish', { status: 'draft', allowedActions: ['save_draft', 'discard_draft', 'publish'] }],
+  ['Træk publicering tilbage', 'withdraw', { status: 'published', text: 'Publiceret', allowedActions: ['withdraw'] }],
+] as const)('%s lykkes, men genindlæsningen fejler: gammel visning skjules, og »Hent igen« virker', async (knap, action, over) => {
+  const laes = fetchPersonNarrativeRecords as ReturnType<typeof vi.fn>;
+  const foer = { records: [record({ recordKey: 'k', recordLabel: 'Kladde', text: 'Gammel tekst', ...over })], legacyPublications: [] };
+  const efter = { records: [record({ recordKey: 'k', recordLabel: 'Kladde', status: 'draft', text: 'Ny tekst fra serveren', allowedActions: ['save_draft'] })], legacyPublications: [] };
+  laes.mockResolvedValueOnce(foer).mockRejectedValueOnce(new Error('permission denied')).mockResolvedValueOnce(efter);
+  const onChange = vi.fn().mockResolvedValue(true);
+  render(<PersonNarrativeRecordEditor personId={5} onChange={onChange} />);
+  fireEvent.click(await screen.findByRole('button', { name: knap }));
+  await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+  expect(onChange.mock.calls[0][0].payload.action).toBe(action);
+  const besked = await screen.findByText(/Gemt, men kunne ikke genindlæses/);
+  expect(besked).toBeTruthy();
+  // Ingen gammel tekst, status eller knapper for posten.
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByText('Gammel tekst')).toBeNull();
+  expect(screen.queryByText('Publiceret')).toBeNull();
+  expect(screen.queryByRole('button', { name: knap })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Hent igen' }));
+  expect((await screen.findByRole('textbox') as HTMLTextAreaElement).value).toBe('Ny tekst fra serveren');
+  expect(screen.queryByText(/Gemt, men kunne ikke genindlæses/)).toBeNull();
+});
+
+test('en skrivefejl er stadig en skrivefejl: teksten bevares, og der står ikke »Gemt, men …«', async () => {
+  (fetchPersonNarrativeRecords as ReturnType<typeof vi.fn>).mockResolvedValue({
+    records: [record({ recordKey: 'd', recordLabel: 'Kladde', status: 'draft', text: 'Gammel', allowedActions: ['save_draft'] })], legacyPublications: [],
+  });
+  render(<PersonNarrativeRecordEditor personId={5} onChange={vi.fn().mockRejectedValue(new Error('KILDE_UKENDT'))} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Gem kladde' }));
+  await screen.findByRole('alert');
+  expect(screen.queryByText(/Gemt, men kunne ikke genindlæses/)).toBeNull();
+  expect(screen.getByRole('textbox')).toBeTruthy();
+});
+
+test('overgangsbiografi: nedtagning lykkes, genindlæsning fejler → biografien skjules, »Hent igen« virker', async () => {
+  const laes = fetchPersonNarrativeRecords as ReturnType<typeof vi.fn>;
+  laes.mockResolvedValueOnce({ records: [], legacyPublications: [legacy()] })
+    .mockRejectedValueOnce(new Error('permission denied'))
+    .mockResolvedValueOnce({ records: [], legacyPublications: [legacy({ status: 'legacy_withdrawn', allowedActions: [] })] });
+  render(<PersonNarrativeRecordEditor personId={5} onChange={vi.fn().mockResolvedValue(true)} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Tag biografi ned' }));
+  fireEvent.change(screen.getByLabelText('Begrundelse for nedtagning'), { target: { value: 'Opdigtet grund' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Bekræft nedtagning' }));
+  await screen.findByText(/Gemt, men kunne ikke genindlæses/);
+  expect(screen.queryByText('Bevaret overgangstekst')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Hent igen' }));
+  expect(await screen.findByText('Tilbagetrukket overgangsbiografi')).toBeTruthy();
+});

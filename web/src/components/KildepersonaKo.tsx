@@ -116,6 +116,7 @@ export function KildepersonaKo({ role, dryRun, onKvittering, onBegynd }: {
     }
     const tekst = `${note.trim()}${noteSuffix}`;
     onBegynd?.();
+    setError(''); // en gammel fejl står ikke ved siden af den nye kvittering
     const [udfoert, villeGoere] = AFGOERELSE_TEKST[action];
     if (dryRun) {
       const call = buildSourcePersonaDecisionCall(row.sourcePersonaId, row.version, action, target, tekst, candidate);
@@ -123,7 +124,6 @@ export function KildepersonaKo({ role, dryRun, onKvittering, onBegynd }: {
       return;
     }
     setBusy(row.sourcePersonaId);
-    setError('');
     try {
       await decideSourcePersona(row.sourcePersonaId, row.version, action, target, tekst, candidate);
       onKvittering?.('gemt', udfoert, villeGoere, '');

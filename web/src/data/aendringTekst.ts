@@ -71,7 +71,7 @@ const TEKSTER: Record<Art, Lav> = {
   sletOplysning: fast('Oplysning slettet', 'slette en oplysning'),
   setKonklusion: fast('Gældende oplysning ændret', 'vælge, hvilken oplysning der gælder'),
   // Fjernes en billedoplysning eller markeringen »forældre ukendt«? Det ses på, hvad ændringen rammer.
-  tilbagetraekFakta: (c) => c.subjektType === 'media'
+  tilbagetraekFakta: (c) => c.subjektType === 'media' || c.mediaId != null
     ? { udfoert: 'Billedoplysningen er fjernet', villeGoere: 'fjerne en billedoplysning' }
     : c.subjektType === 'person'
       ? { udfoert: 'Markeringen »forældre ukendt« er fjernet', villeGoere: 'fjerne markeringen »forældre ukendt«' }

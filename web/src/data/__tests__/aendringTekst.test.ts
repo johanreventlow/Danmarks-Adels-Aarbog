@@ -67,6 +67,9 @@ describe('aendringTekst', () => {
   test('tilbagetraekFakta skelner billedoplysning fra »forældre ukendt«', () => {
     expect(aendringTekst({ ...aendring('tilbagetraekFakta'), subjektType: 'media' } as Change))
       .toEqual({ udfoert: 'Billedoplysningen er fjernet', villeGoere: 'fjerne en billedoplysning' });
+    // Billedvinduet åbnet fra en persons materiale har subjektType 'person', men et mediaId (#552 N2).
+    expect(aendringTekst(aendring('tilbagetraekFakta', { mediaId: '42' })))
+      .toEqual({ udfoert: 'Billedoplysningen er fjernet', villeGoere: 'fjerne en billedoplysning' });
     expect(aendringTekst(aendring('tilbagetraekFakta')))
       .toEqual({ udfoert: 'Markeringen »forældre ukendt« er fjernet', villeGoere: 'fjerne markeringen »forældre ukendt«' });
   });
