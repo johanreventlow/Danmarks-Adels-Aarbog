@@ -3,6 +3,7 @@
 // periode og kilde (red_hoerer_under). Komponenten skriver aldrig selv: alle kald går gennem `run` (Redaktion's
 // submitChange-flow med dry-run/LIVE, skrivedialog og fejloversættelse).
 import { useEffect, useMemo, useState } from 'react';
+import { EJERFORHOLD_ROLLER, ejerforholdKanGemmes } from '@daa/core';
 import { T } from '../theme';
 import type { Change } from '../data/redaktionWrite';
 import { MAJORAT_SLAGS, type EntityRecord, type SourceRow } from '../data/redaktionRead';
@@ -144,11 +145,6 @@ function HoererUnderForm({ gods, side, godser, sources, run, onAendret }: {
   );
 }
 
-const EJER_ROLLER: { kode: string; label: string }[] = [
-  { kode: 'ejer', label: 'Ejer' }, { kode: 'medejer', label: 'Medejer' }, { kode: 'panthaver', label: 'Panthaver' },
-  { kode: 'forpagter', label: 'Forpagter' }, { kode: 'lejer', label: 'Lejer' },
-];
-
 // Tilføj et ejerforhold (person → gods) med rolle, periode, kilde og bogens ordlyd (red_tilfoej_ejerforhold).
 function TilfoejEjerForm({ gods, sources, personer, run, onAendret }: {
   gods: { id: string; navn: string; slags: string | null }; sources: SourceRow[]; personer: GodsPerson[];
@@ -165,7 +161,7 @@ function TilfoejEjerForm({ gods, sources, personer, run, onAendret }: {
   const q = soeg.trim().toLocaleLowerCase('da');
   const kandidater = q.length < 2 ? [] : personer.filter((p) => p.navn.toLocaleLowerCase('da').includes(q)).slice(0, 12);
   const valgt = personId ? personer.find((p) => p.id === personId) : undefined;
-  const kanGemme = valgt !== undefined && rolle !== '' && sourceId !== '' && citat.trim() !== '';
+  const kanGemme = valgt !== undefined && ejerforholdKanGemmes({ personId: valgt.id, rolle, sourceId, citat });
   const gem = async () => {
     if (!valgt || !kanGemme) return;
     const res = await run({ art: 'tilfoejEjerforhold', subjektType: 'estate', subjektId: gods.id,
@@ -192,7 +188,7 @@ function TilfoejEjerForm({ gods, sources, personer, run, onAendret }: {
         {valgt && <div style={hjaelp}>Valgt: <b>{valgt.navn}</b>{valgt.aar ? ` (${valgt.aar})` : ''} #{valgt.id}{personMaerke(valgt) ? ` · ${personMaerke(valgt)}` : ''}</div>}
         <label htmlFor={id('rolle')} style={{ ...lbl, marginTop: 10 }}>Rolle</label>
         <select id={id('rolle')} value={rolle} onChange={(e) => setRolle(e.target.value)} style={felt}>
-          {EJER_ROLLER.map((r) => <option key={r.kode} value={r.kode}>{r.label}</option>)}
+          {EJERFORHOLD_ROLLER.map((r) => <option key={r.kode} value={r.kode}>{r.label}</option>)}
         </select>
         <label htmlFor={id('periode')} style={{ ...lbl, marginTop: 10 }}>Periode (som bogen skriver den)</label>
         <input id={id('periode')} value={periode} onChange={(e) => setPeriode(e.target.value)} placeholder="fx 1729-1924" style={felt} />
