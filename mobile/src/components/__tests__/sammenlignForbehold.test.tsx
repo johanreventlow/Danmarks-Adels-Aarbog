@@ -19,7 +19,7 @@ jest.mock('../../data/redaktionRead', () => {
       { id: 7, titel: 'Bog', udgave: '2018-20', slags: 'bog', aar: 2018 },
     ])),
     fetchMatchPersoner: jest.fn(() => Promise.resolve([
-      person('1', 3, '1501', '1561'),
+      person('1', 3, '* o. 1501', '† før 1561'),
       person('2', 7, '* ca. 1501', '† efter 1561'),
     ])),
     fetchIkkeSammeSomPar: jest.fn(() => Promise.resolve([])),
@@ -32,5 +32,5 @@ import SammenlignUdgaver from '../../app/redaktion/sammenlign';
 test('person og kandidat vises med årstal og forbehold', async () => {
   await render(<SammenlignUdgaver />);
   expect(await screen.findByText('Bent Prøvesen (* ca. 1501 † efter 1561)')).toBeTruthy();
-  expect(screen.getByText(/Bent Prøvesen \(\* 1501 † 1561\)/)).toBeTruthy();
+  expect(screen.getByText(/Bent Prøvesen \(\* o\. 1501 † før 1561\)/)).toBeTruthy();
 });

@@ -29,12 +29,14 @@ function opsaetFrom(
   grenResult: { data: unknown; error: unknown } = { data: [{ subjekt_id: 2 }], error: null },
   personResult: { data: unknown; error: unknown } = { data: LIVSDATOER, error: null },
 ) {
+  const personKaede = kaede(personResult);
   mockFrom.mockImplementation((tabel: string) => {
     if (tabel === 'lineage') return kaede({ data: LINJER, error: null });
     if (tabel === 'relation') return kaede(grenResult);
-    if (tabel === 'person') return kaede(personResult);
+    if (tabel === 'person') return personKaede;
     throw new Error(`uventet tabel ${tabel}`);
   });
+  return personKaede;
 }
 
 const RPC_DATA = {
@@ -71,7 +73,7 @@ describe('fetchLineages — source_id + udenforMatchning (spejl af web)', () => 
 
 describe('fetchMatchPersoner — RPC + linjer', () => {
   it('kalder red_match_personer (ikke fem tabeller) og sætter udenforMatchning via linjerne', async () => {
-    opsaetFrom();
+    const personKaede = opsaetFrom();
     mockRpc.mockResolvedValue({ data: RPC_DATA, error: null });
     const personer = await fetchMatchPersoner();
     expect(mockRpc).toHaveBeenCalledWith('red_match_personer');
@@ -80,6 +82,8 @@ describe('fetchMatchPersoner — RPC + linjer', () => {
     const byId = Object.fromEntries(personer.map((p) => [p.id, p]));
     expect(byId['100'].udenforMatchning).toBe(false);
     expect(byId['101'].udenforMatchning).toBe(true);
+    expect(personKaede.select).toHaveBeenCalledWith('id,visning_foedt,visning_doed');
+    expect(personKaede.order).toHaveBeenCalledWith('id');
     expect([byId['100'].foedtTekst, byId['100'].doedTekst]).toEqual(['* ca. 1501', '† efter 1561']);
   });
   it('kaster, hvis livsdatoernes tekst ikke kan læses (ellers forsvandt forbeholdet tavst)', async () => {

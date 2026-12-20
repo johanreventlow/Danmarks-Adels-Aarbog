@@ -18,7 +18,8 @@ function kaede(result: { data: unknown; error: unknown }) {
 }
 
 function opsaet(person: { data: unknown; error: unknown }) {
-  mocks.from.mockImplementation((tabel: string) => kaede(tabel === 'person' ? person : { data: [], error: null }));
+  const personKaede = kaede(person);
+  mocks.from.mockImplementation((tabel: string) => (tabel === 'person' ? personKaede : kaede({ data: [], error: null })));
   mocks.rpc.mockResolvedValue({
     data: {
       persons: [{ id: 100, visning_navn: 'Prøve', koen: 'mand', staged: true }],
@@ -26,15 +27,18 @@ function opsaet(person: { data: unknown; error: unknown }) {
     },
     error: null,
   });
+  return personKaede;
 }
 
 describe('fetchMatchPersoner — livsdatoernes tekst', () => {
   beforeEach(() => vi.clearAllMocks());
 
   test('teksten fra person følger med matchpersonen', async () => {
-    opsaet({ data: [{ id: 100, visning_foedt: '* ca. 1501', visning_doed: '† efter 1561' }], error: null });
+    const personKaede = opsaet({ data: [{ id: 100, visning_foedt: '* ca. 1501', visning_doed: '† efter 1561' }], error: null });
     const [p] = await fetchMatchPersoner();
     expect(mocks.rpc).toHaveBeenCalledWith('red_match_personer');
+    expect(personKaede.select).toHaveBeenCalledWith('id,visning_foedt,visning_doed');
+    expect(personKaede.order).toHaveBeenCalledWith('id');
     expect([p.foedtTekst, p.doedTekst]).toEqual(['* ca. 1501', '† efter 1561']);
   });
 
