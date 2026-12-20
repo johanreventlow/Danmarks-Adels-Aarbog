@@ -1,11 +1,18 @@
 # Changelog
 
-## 2026-12-20 — Dataaudit runde 3: Detlefs biografi er hel, og Henning Pogwischs dødsår står i begge udgaver
+## 2026-12-20 — Livsrejse-kortet i fuld skærm på mobil; minikort starter på landsdelsniveau
 
-- Biografien af Detlef til Lammershagen (person 6) stoppede midt i ægteskabet. Resten af bogens post er føjet til.
-- Henning Pogwisch (1526) har nu også 1939-udgavens eget »† 1660«.
-- **Databasen:** en biografi med hændelser må forlænges, men det, der allerede står, kan stadig ikke ændres (blokken
-  `biografi-forlaengelse`; beslutning i `docs/decisions.md` 2026-12-20). Redaktionsfladen viser stadig teksten som låst.
+Kortene på person- og godssiderne starter nu højst på landsdelsniveau (zoom 7 frem for 10,5), så man kan se, hvor i
+landet et sted ligger, også når der kun er ét punkt. Web og mobil; ingen databaseændring. Spec:
+`docs/superpowers/specs/2026-12-20-livsrejse-fuldskaerm-og-startzoom-design.md`.
+
+- **Mobil, personsiden:** et tryk på »Livsrejse«-kortet (mærket »⤢ Forstør«) åbner kortet i fuld skærm med knib-zoom,
+  træk, +/− og grupper af nære steder. Tryk på et sted viser stedets begivenheder som før; laget lukkes med ✕ eller
+  Androids tilbage. Minikortet selv er stadig låst, så siden ruller som før.
+- **Web:** det forstørrede kort (person- og godsside) åbner også på landsdelsniveau; man kan zoome ind derfra.
+- **Skygger** under usikre steder vises først fra zoom 10, så minikortet viser dem ikke længere; i fuld skærm kommer de
+  frem ved indzoom (projektejeren 20/12).
+- **Kendte rester:** Android ikke telefontestet.
 
 ## 2026-12-20 — Hele CI lokalt, `/ship-issue` og `/phone-build` (PR #751)
 
@@ -22,6 +29,13 @@ Ingen ændring for læserne. Udviklingsværktøj.
   bygget kører projektejeren med sit eget script.
 - **`.githooks/pre-push`** (typetjek før push) er et forslag; slås til med `git config core.hooksPath .githooks`.
 - **Kendt rest:** writer-jobbets låsetest fejler tilfældigt; årsag og rettelse i #752.
+
+## 2026-12-20 — Dataaudit runde 3: Detlefs biografi er hel, og Henning Pogwischs dødsår står i begge udgaver
+
+- Biografien af Detlef til Lammershagen (person 6) stoppede midt i ægteskabet. Resten af bogens post er føjet til.
+- Henning Pogwisch (1526) har nu også 1939-udgavens eget »† 1660«.
+- **Databasen:** en biografi med hændelser må forlænges, men det, der allerede står, kan stadig ikke ændres (blokken
+  `biografi-forlaengelse`; beslutning i `docs/decisions.md` 2026-12-20). Redaktionsfladen viser stadig teksten som låst.
 
 ## 2026-12-20 — Vite 6 og vitest 4 lukker de kritiske sårbarheder i udviklingsværktøjerne
 
