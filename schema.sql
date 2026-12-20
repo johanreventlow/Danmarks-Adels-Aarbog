@@ -18884,6 +18884,25 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION private.narrative_har_haendelse(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Undtagelsen fra hændelseslåsen (decisions 2026-12-20): en biografi med hændelser må forlænges, men aldrig ændres. Sand,
+-- når p_lang er p_kort med mere tekst bagefter, og alle hændelser peger ind i p_kort; så flytter ingen hændelse sig,
+-- hverken når teksten forlænges, eller når forlængelsen fortrydes. En hændelse uden placering låser fortsat.
+CREATE OR REPLACE FUNCTION private.narrative_kun_forlaenget(p_narrative_id bigint, p_kort text, p_lang text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path=pg_catalog
+AS $$
+  SELECT coalesce(length(p_kort)>0 AND length(p_lang)>length(p_kort) AND starts_with(p_lang,p_kort),false)
+     AND NOT EXISTS(
+       SELECT 1 FROM public.haendelse event
+        WHERE event.narrative_id=p_narrative_id
+          AND (event.span_start IS NULL OR event.span_laengde IS NULL
+               OR event.span_start+event.span_laengde>length(p_kort))
+     )
+$$;
+REVOKE ALL ON FUNCTION private.narrative_kun_forlaenget(bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION private.narrative_publication_state(
   p_person_id bigint,
   p_source_id bigint,
@@ -19940,6 +19959,9 @@ BEGIN
                        WHERE narrative.id=classified.narrative_id
                          AND narrative.tekst IS DISTINCT FROM
                              classified.before_state #>> '{narrative,text}'
+                         AND NOT private.narrative_kun_forlaenget(
+                           narrative.id,classified.before_state #>> '{narrative,text}',narrative.tekst
+                         )
                     )
                   )
                THEN 'NARRATIVE_RECORD_DERIVED_EVENTS_PRESENT'
@@ -20105,8 +20127,12 @@ BEGIN
       RAISE EXCEPTION 'NARRATIVE_RECORD_TEXT_REQUIRED';
     END IF;
     -- Review 37 A2: låsen læses live via hjælperen (has_haendelse i publication_state er udfaset).
+    -- Undtagelse (decisions 2026-12-20): teksten må forlænges, når det, der allerede står, er uændret.
     IF private.narrative_har_haendelse(
          (v_before_publication #>> '{binding,narrative_id}')::bigint
+       ) AND NOT private.narrative_kun_forlaenget(
+         (v_before_publication #>> '{binding,narrative_id}')::bigint,
+         v_before_publication #>> '{narrative,text}',p_text
        ) THEN
       RAISE EXCEPTION 'NARRATIVE_RECORD_DERIVED_EVENTS_PRESENT';
     END IF;
@@ -20672,6 +20698,7 @@ BEGIN
   -- ikke. En fortrydelse under afledte hændelser afvises som revise (samme lås), når den ville ændre teksten, eller
   -- når den gør en ikke-kladde til kladde igen (Codex r2: kladden kan få ny tekst og publiceres igen under de gamle
   -- hændelser). En fortrydelse fra kladde til kladde (fx genimport-fortrydelse) åbner intet nyt og er tilladt.
+  -- En ren forlængelse kan også fortrydes, så længe ingen hændelse peger ind i den tilføjede del (decisions 2026-12-20).
   IF v_target.event_type NOT IN ('legacy_withdrawn','legacy_migrated','draft_created')
      AND private.narrative_har_haendelse(v_target.narrative_id)
      AND (
@@ -20681,6 +20708,9 @@ BEGIN
          SELECT 1 FROM public.narrative narrative
           WHERE narrative.id=v_target.narrative_id
             AND narrative.tekst IS DISTINCT FROM v_target.before_state #>> '{narrative,text}'
+            AND NOT private.narrative_kun_forlaenget(
+              narrative.id,v_target.before_state #>> '{narrative,text}',narrative.tekst
+            )
        )
      ) THEN
     RAISE EXCEPTION 'NARRATIVE_RECORD_DERIVED_EVENTS_PRESENT';
