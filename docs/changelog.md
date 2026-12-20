@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-20 — Dataaudit runde 3: Detlefs biografi er hel, og Henning Pogwischs dødsår står i begge udgaver
+
+- Biografien af Detlef til Lammershagen (person 6) stoppede midt i ægteskabet. Resten af bogens post er føjet til.
+- Henning Pogwisch (1526) har nu også 1939-udgavens eget »† 1660«.
+- **Databasen:** en biografi med hændelser må forlænges, men det, der allerede står, kan stadig ikke ændres (blokken
+  `biografi-forlaengelse`; beslutning i `docs/decisions.md` 2026-12-20). Redaktionsfladen viser stadig teksten som låst.
+
 ## 2026-12-20 — Vite 6 og vitest 4 lukker de kritiske sårbarheder i udviklingsværktøjerne
 
 Ingen ændring for læserne. `npm audit` på låsefilen: 3 → 0 kritiske pakker; 7 høje er tilbage.
