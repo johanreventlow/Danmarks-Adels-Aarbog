@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { InitialBadge } from '../../../components/InitialBadge';
 import { TopBar } from '../../../components/TopBar';
@@ -22,6 +22,7 @@ import { FlytBarnSheet } from '../../../components/redaktion/FlytBarnSheet';
 import { UnionTypeSheet } from '../../../components/redaktion/UnionTypeSheet';
 import { BarnSheet } from '../../../components/redaktion/BarnSheet';
 import { SammeSomSheet } from '../../../components/redaktion/SammeSomSheet';
+import { godsRuteMedForvalg } from '../../../components/redaktion/godsRute';
 import { RelTilfoejSheet } from '../../../components/redaktion/RelTilfoejSheet';
 import { personEditorSheetStyles } from '../../../components/redaktion/personEditorSheetStyles';
 import { Body, BtnLabel, Mono, Serif } from '../../../components/Typography';
@@ -60,7 +61,8 @@ import { fetchExistingMediaBySha } from '../../../data/mediaDedup';
 import { cleanupUdrensStorage } from '../../../data/mediaUdrens';
 import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, type SameAsEdge } from '@daa/core';
 import { eraAdvarsel } from '../../../data/eraAdvarsel';
-import { type Change } from '../../../data/redaktionWrite';
+import { MANGE_FELT, type Change } from '../../../data/redaktionWrite';
+import { EkstraOplysninger } from '../../../components/redaktion/EkstraOplysninger';
 import { useStore } from '../../../store/useStore';
 import { Border, Colors, Radius } from '../../../theme/tokens';
 
@@ -146,6 +148,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const relationerH = useHentning<PersonRelation[]>(noegle, useCallback(() => fetchPersonRelationer(id!, redaktionAux), [id, redaktionAux]));
   const relationer = relationerH.data ?? INGEN_RELATIONER;
   const [pickerType, setPickerType] = useState<'organisation' | 'estate' | null>(null);
+  const valgtEntitet = useRef<{ objektType: string; objektId: string; navn: string } | null>(null);
   const [relScratch, setRelScratch] = useState<{ objektType: string; objektId: string; navn: string; rolle: string; periode: string } | null>(null);
 
   // Samme person (identitets-links, samme_som).
@@ -249,6 +252,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         felt: a.felt,
         vaerdi: a.vaerdi,
         kildeFritekst: a.kilde,
+        ...(a.dato !== undefined ? { payload: { dateRaw: a.dato } } : {}),
       });
     } else if (a.type === 'tilføj') {
       // Operation A: ny oplysning til DETTE fact (fact-målrettet).
@@ -260,6 +264,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         felt: a.felt,
         vaerdi: a.vaerdi,
         kildeFritekst: a.kilde,
+        ...(a.dato !== undefined ? { payload: { dateRaw: a.dato } } : {}),
       });
     }
   }
@@ -273,6 +278,20 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
       felt,
       vaerdi,
       kildeFritekst: kilde || undefined,
+    });
+  }
+
+  // #558: ny sjælden oplysning. En ny dekoration er altid et nyt fakta (red_opret_fakta — red_upsert_fakta ville
+  // overskrive den viste orden); de andre fire tilbydes kun, når personen mangler dem, og følger web (upsert).
+  function opretEkstra(felt: string, vaerdi: string, dato: string, kilde: string) {
+    setPending({
+      art: MANGE_FELT.has(felt) ? 'opretFakta' : 'fakta',
+      subjektType: 'person',
+      subjektId: id!,
+      felt,
+      vaerdi,
+      kildeFritekst: kilde || undefined,
+      ...(dato ? { payload: { dateRaw: dato } } : {}),
     });
   }
 
@@ -451,6 +470,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
             </View>
           );
         })}
+
+        {/* #558: dekoration, tilnavn, adling, klosterindgang, dødsårsag — kun når personen har dem. */}
+        <EkstraOplysninger felter={ev?.felter ?? {}} onAction={onAction} onOpret={opretEkstra} />
 
         {/* Køn (redigerbart — arbejdsværdi, ikke et fact) */}
         <View style={{ marginBottom: 6 }}>
@@ -646,7 +668,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                 </View>
               ))}
               <Pressable style={{ paddingVertical: 6 }} onPress={() => { setPickerType('estate'); setRelScratch(null); }}>
-                <Mono size={9} color={Colors.bordeaux}>+ Tilføj gods</Mono>
+                <Mono size={9} color={Colors.bordeaux}>+ Tilføj gods (med kilde)</Mono>
               </Pressable>
 
               {/* SAMME PERSON (identitets-links) */}
@@ -679,7 +701,17 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
       {pickerType ? (
         <EntitetPicker type={pickerType}
           onClose={() => setPickerType(null)}
-          onValg={(v) => setRelScratch({ ...v, rolle: '', periode: '' })} />
+          onValg={(v) => { valgtEntitet.current = v; }}
+          onLukket={() => {
+            // Vælgerens Modal er nu væk (iOS onDismiss / Android en frame efter), så den næste skærm eller det næste
+            // ark kan præsenteres. #749: et ejerforhold kræver kilde — gods går via godsets skærm med personen forvalgt.
+            const v = valgtEntitet.current;
+            valgtEntitet.current = null;
+            setPickerType(null);
+            if (!v) return;
+            if (v.objektType === 'estate') router.push(godsRuteMedForvalg(id!, v) as never);
+            else setRelScratch({ ...v, rolle: '', periode: '' });
+          }} />
       ) : null}
       {relScratch ? (
         <RelTilfoejSheet scratch={relScratch} onClose={() => setRelScratch(null)}

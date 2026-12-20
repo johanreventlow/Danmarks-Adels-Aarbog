@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# FORSLAG — ikke aktiveret. Typetjekker før push med de samme tsc-trin som CI's node-job: de fem pakkers
+# typecheck, mobilens tsc, web- og mobil-test-tsconfig'erne (testfiler og fixtures i src/) og tsc-delen af
+# `web · build`. Trinene læses fra .github/workflows/ci.yml af tools/ci-lokalt/ci_lokalt.py --typecheck.
+#
+# Aktivér (én gang; config'en er fælles for alle worktrees, stien er relativ til hvert arbejdstræs rod):
+#   git config core.hooksPath .githooks
+# Fortryd (den nuværende værdi):
+#   git config core.hooksPath /Users/johanreventlow/TypeScript/danmarksadelsaarbog/.git/hooks
+#
+# Typetjekket ser ARBEJDSTRÆET og dets node_modules (hurtigt), ikke nødvendigvis det commit, der pushes.
+# Hooken advarer, når de to kan afvige. Pushes uden ændringer i web/, mobile/, packages/ eller package*.json
+# springes over. Ikke dækket af CI og derfor heller ikke her: web/e2e/**, web/api/** og *.config.ts uden for
+# tsconfig'ernes include.
+set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
+
+nul=0000000000000000000000000000000000000000
+head=$(git rev-parse HEAD)
+relevant=0
+afviger=0
+app_re='^(web/|mobile/|packages/|package\.json$|package-lock\.json$)'
+
+# stdin: "<lokal ref> <lokal sha> <remote ref> <remote sha>" pr. ref, der pushes
+while read -r _lref lsha _rref rsha; do
+  [ "$lsha" = "$nul" ] && continue                      # sletning af en remote-gren: intet at tjekke
+  [ "$lsha" != "$head" ] && afviger=1
+  if [ "$rsha" = "$nul" ]; then
+    base=$(git merge-base origin/main "$lsha" 2>/dev/null || true)
+  else
+    base=$rsha
+  fi
+  if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+    relevant=1                                           # ukendt grundlag: tjek hellere end at springe over
+  # Uden grep -q: med pipefail kan et tidligt exit give SIGPIPE og et falsk »nej« (samme note som ci.yml).
+  elif git diff --name-only "$base" "$lsha" | grep -E "$app_re" >/dev/null; then
+    relevant=1
+  fi
+done
+
+if [ "$relevant" = 0 ]; then
+  echo "pre-push: ingen ændringer i web/, mobile/, packages/ eller package*.json — typetjek springes over"
+  exit 0
+fi
+if [ "$afviger" = 1 ] || ! git diff --quiet HEAD -- web mobile packages package.json package-lock.json; then
+  echo "pre-push: ADVARSEL — typetjekket ser arbejdstræet, som afviger fra det commit, der pushes"
+fi
+exec python3 "$(git rev-parse --show-toplevel)/tools/ci-lokalt/ci_lokalt.py" --typecheck

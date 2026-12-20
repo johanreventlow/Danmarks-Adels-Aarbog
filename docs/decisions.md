@@ -12,6 +12,56 @@ et sted virker som før. Fravalgt: zoom direkte i minikortet (rulning flytter ko
 (ny rute, punkterne hentes igen). Skyggerne under usikre steder vises først fra zoom 10 og ses derfor kun ved indzoom.
 Spec: `docs/superpowers/specs/2026-12-20-livsrejse-fuldskaerm-og-startzoom-design.md`.
 
+## BESLUTTET: personsiden viser vielsesstedet efter samme regel som kortet (#737, 2026-12-20)
+
+> Lukker undtagelsen for vielser i beslutningen om #731 (2026-12-19).
+
+**Stedet** er den nyeste udgaves; nævner den intet sted, bruges den næste udgaves. Er en anden udgave uenig, står det i
+en note med samme ordlyd som ved personens egne begivenheder. Ligger det ene sted under det andet, kommer der ingen note.
+
+**Datoen** vælges som før: den mest præcise vinder. Dato og sted kan derfor komme fra hver sin udgave.
+
+**Udgaven** udledes af kilderne på vielsens påstande. Kan den ikke afgøres entydigt, og er stederne uenige, vises
+hverken sted eller note frem for et gæt. Målt i prod 20/12: alle 292 vielser med sted har præcis én kilde.
+
+Reglen ligger i `packages/core/src/vielse.ts` og deles af web og mobil.
+
+## BESLUTTET: byejendom som sjette godsart, og ejerforhold med kilde (2026-12-20)
+
+> Ændrer »godserne ryddes op i to niveauer — majorat og gård« (#471, 2026-11-26/28) på ét punkt: hvad der må høre
+> under et majorat. Design: [byejendom og ejerforhold med kilde](superpowers/specs/2026-12-20-byejendom-og-ejerforhold-med-kilde-design.md).
+
+**Ny art `byejendom` (»Byejendom«).** Palæer, byhuse og frihuse (fx Det Reventlowske Palæ) er ikke gårde og ikke
+majorater. De får deres egen art som en ny række i `vocab` (invariant 2 og 9: ny adfærd er data, ikke en ny tabel).
+For læsere opfører en byejendom sig som en gård: den er synlig, og den tæller ikke som majorat.
+
+**`hører_under` tager gård eller byejendom.** Triggerne `private.validate_estate_slags` og
+`private.validate_estate_relation` accepterer nu begge arter som den underordnede. Fejlteksten er »skal forblive en
+gård eller byejendom«. Det afløser »to niveauer — majorat og gård«: niveauerne er stadig to, men det nederste niveau
+kan nu være en gård eller en byejendom.
+
+**Ejerforhold får en kildebundet vej: `red_tilfoej_ejerforhold`.** Den opretter relationen, en uforanderlig påstand
+(`uforanderlig = true`), en kildehenvisning via `private.red_kildecitation` (trykt side omregnes til PDF-side) og en
+konklusion `afklaret` — i ét ændringssæt, så det kan fortrydes. Den deler låsenøglen `daa-gods-kopi:<person>:<gods>`
+med `red_kopier_ejerforhold`, så de to ikke kan oprette det samme ejerforhold samtidig. Den er den kildebundne vej; den
+kildeløse vej via `red_tilfoej_relation` på personredigeringen findes stadig og er en opfølgning (issue oprettes).
+Webformularen »Tilføj ejer« står i godsredaktionen; mobilens redaktørformular
+følger i et eget issue.
+
+**Åbent punkt: 7b-vinduet.** Den nye writer har ingen 7b-vagt, i lighed med de øvrige godsrelations-writere. Det
+genbesøges mod 7b L1b (#732), så vinduets regler dækker den, når L1b lander.
+
+**Datalæsning, der indlæses efter deploy: Det Reventlowske Palæ.** Palæet var en del af Grevskabet Reventlow
+1685-1776. Begge kilder er DAA 2018-20. Conrad (1644–1708): »til grevskabet Reventlow (3. okt. 1685‑†, oprettet af
+Sandbjerg (købt 1673) med Sottrup (købt 1674) og Snogbæk (købt 1674) (alle i Sottrup S., Nybøl H.)) og det
+Reventlowske palæ (1682-†)«. Bogen nævner grevskab og palæ i samme »til«-klausul, og »oprettet af« dækker også
+palæet (projektejerens læsning 20/12). Conrad Georg (1749–1815): »fik 1776 tilladelse til at sælge palæet mod at købe
+jordegods tæt ved grevskabet Reventlow«, hvilket afslutter palæets tid under grevskabet i 1776. Ejerforholdene
+lægges ind med `red_tilfoej_ejerforhold` og `hører_under` med `red_hoerer_under` som data efter deploy, med projektejerens ja pr. trin.
+
+**Beslægtet datarettelse i prod samme dag (20/12).** »Grevskabet Sandberg« blev slået sammen med »Grevskabet
+Reventlow« (ændringssæt 9765), og grevskabets kortnål flyttet til Sandbjerg (9767).
+
 ## BESLUTTET: mobilappen gemmer en lokal kopi af gæstedata (2026-12-19)
 
 > Projektejeren 19/12 valgte vej A (hele læsermodellen fra sidst, kun afdøde), »Henter dit træ …« og 30 dage.
@@ -48,6 +98,20 @@ vises kun for den; slettes ved log-ud og brugerskift; ryddes op efter hver frisk
 samtykke forsvinder); kortere frist end 30 dage; en egen skrivevej ved siden af gæstekopien; og en beslutning om
 persondata om nulevende på medlemmers telefoner. Bliver aktuelt, når medlemsadgangen med samtykke er bygget.
 
+## BESLUTTET: »afgik 1746« er ikke 948's dødsår (2026-12-20)
+
+> Erstatter afgørelsen af 2026-11-16, hvor 1746 skulle stå ved siden af 2018-20's † 1777. Projektejeren 20/12.
+
+DAA 1939 skriver om 948 (samme person som 202), at hun »afgik 1746 som Hofdame i Plön«. Det er et embede, hun forlod;
+DAA 2018-20 har † 23. okt. 1777. Importens »uklart om fratrædelse eller dødsfald« er udtrækkets egne ord, ikke bogens.
+Dødsfaktummet (9327) trækkes derfor tilbage. Påstanden slettes ikke, og biografien og hændelsen beholder bogens 1746.
+Udføres af `docs/runbooks/2026-12-20-dataaudit-runde2.sql`.
+
+**Samme runbook: ægtefællens oplysninger lægges på ægtefællen.** Første runde fjernede dem fra 108, 116 og 1045, men
+tilføjede dem ikke hos 637, 645 og 1526. Hver udgaves ord lægges på udgavens egen række, så uenigheden om 637's dødsår
+(† ca. 1620 mod 1939's † o. 1625, på 1492) ses på personsiden. »Levede 1564« bygger kun på ordstillingen i bogen.
+Kendt rest: 1939's eget »† 1660« mangler på 1526, så dødsåret på den sammenkoblede side (662) står som kun i 2018-20.
+
 ## BESLUTTET: kortet viser kun nyeste udgaves sted; uenigheden står på personsiden (#731, 2026-12-19)
 
 > Design: [steduenighed](superpowers/specs/2026-12-19-steduenighed-design.md). Projektejeren 19/12.
@@ -62,7 +126,8 @@ tilfælde, om ændringen er en rettelse eller en fejl, så noten dømmer ikke.
 
 **Undtagelse: vielser.** Personsidens familieblok viser kun vielsens dato, ikke stedet. Hvor udgaverne er uenige om
 vielsesstedet (40 par af vielser målt 19/12), ses den ældre udgaves sted derfor ikke længere nogen steder for læseren; før
-stod det på kortet, når det havde et punkt. Det er bevaret i databasen.
+stod det på kortet, når det havde et punkt. Det er bevaret i databasen. **Ophævet 20/12 med #737:** personsiden
+viser nu også vielsesstedet og noten.
 
 **Tavshed ved tvivl.** Ligger det ene sted under det andet, står det ene navn i det andet, eller kan kæden af overordnede
 steder ikke hentes, meldes ingen uenighed. Prisen er, at enkelte ægte uenigheder kan mangle.

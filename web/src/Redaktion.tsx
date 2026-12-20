@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { navigate, usePath } from './router';
 import { Link } from './Link';
-import { personPath } from './data/nav';
+import { personPath, redaktionPersonPath } from './data/nav';
 import { sammeSomEtiket } from './data/sammeSom';
 import { SammenlignUdgaver } from './components/SammenlignUdgaver';
 import { FeedStyring } from './components/FeedStyring';
@@ -437,6 +437,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // undefined = henter, 'fejl' = kunne ikke hentes (vises som fejl, ikke som »ingen«).
   const [hoererUnder, setHoererUnder] = useState<HoererUnder[] | 'fejl' | undefined>(undefined);
   const [godsRevision, setGodsRevision] = useState(0);
+  // #749: personsidens »Tilføj gods« skriver intet; den husker, hvilken person der skal stå valgt i godsets »Tilføj ejer«.
+  const [forvalg, setForvalg] = useState<{ estateId: string; personId: string } | null>(null);
   // #556: familiearket. Alle familier hentes samlet, første gang »Familier« åbnes (kun for redaktører), og
   // genhentes efter en LIVE-ændring (familieRevision). 'fejl' vises som fejl, aldrig som »ingen familier«.
   const [familieArk, setFamilieArk] = useState<FamilieArk[] | 'fejl' | undefined>(undefined);
@@ -593,7 +595,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     navigate(redaktionPath(e, null));
   };
   // Åbn en bestemt record (record-liste-klik + "Åbn person"-links i familie/relations-visningen).
-  const openRecord = (e: string, id: string) => {
+  // behold: godsvælgeren på personsiden åbner godset med personen forvalgt (#749); alle andre åbninger rydder forvalget.
+  const openRecord = (e: string, id: string, behold = false) => {
+    if (!behold) setForvalg(null);
     setEntity(e); setRecordId(id);
     navigate(redaktionPath(e, id));
   };
@@ -736,7 +740,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     narrativGenRef.current++; // et igangværende slægts/linje-narrativsvar må ikke lande i person-state
     const aktuel = () => gen === personGenRef.current;
     const meld = (e: unknown) => { if (aktuel()) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); };
-    setEvidence(null); setHaendelser([]); setStories([]); setStoryEditor(null); setHaendelseNotice(''); setRetKildeHaendelse(null); setNarrativFokus(null); setFamilie(null); setRelationer(null); setSammeSom([]); setEditingAssert(null); setAddingFact(null); setAddingNyFelt(null); setBekraeft(null);
+    setEvidence(null); setHaendelser([]); setStories([]); setStoryEditor(null); setHaendelseNotice(''); setRetKildeHaendelse(null); setNarrativFokus(null); setFamilie(null); setRelationer(null); setSammeSom([]); setEditingAssert(null); setLaesefejlAssert(null); setAddingFact(null); setAddingNyFelt(null); setBekraeft(null);
     fetchPersonEvidence(id).then((v) => { if (aktuel()) setEvidence(v); }).catch(meld);
     fetchHaendelserForPerson(id).then((v) => { if (aktuel()) setHaendelser(v); }).catch(meld);
     fetchStoriesForPerson(id).then((v) => { if (aktuel()) setStories(v); }).catch(meld);
@@ -2402,6 +2406,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const lfVaerdi = sc(lfKey + ':v', laesefejlStartvaerdi(f, o));
     const lfBekraeft = sc(lfKey + ':ok') === '1';
     const lfDato = DATE_FELT.has(f.felt) && lfVaerdi.trim() !== '' ? normaliserOcrDato(lfVaerdi.trim()) : null;
+    const lfGemmer = !!gemmerKilde[lfKey];
     const lfKald = laesefejl ? byggOcrPaastand(f, o, lfVaerdi, lfBekraeft) : null;
     const edKey = 'ed:' + o.assertionId;
     const binder = role === 'redaktion'; // kun redaktionen binder kilder; medlemmer sender fritekst-forslag
@@ -2413,7 +2418,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 5 }}>Ret læsefejl</div>
             <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 7 }}>Retter bogens tekst, som den står trykt — ingen ny påstand. Originalen gemmes i påstandens historik.</div>
-            <input value={lfVaerdi} onChange={(e) => setSc(lfKey + ':v', e.target.value)} placeholder="Teksten som den står i bogen" style={inp} />
+            <input value={lfVaerdi} onChange={(e) => { setSc(lfKey + ':v', e.target.value); setSc(lfKey + ':ok', ''); }} placeholder="Teksten som den står i bogen" style={inp} />
             {lfDato && (lfDato.understood
               ? <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 6 }}>Forstået som {datoForstaaet(lfDato.min, lfDato.max)}</div>
               : <div style={{ fontSize: 12.5, color: T.danger, marginTop: 6 }}>
@@ -2423,13 +2428,16 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                     Gem alligevel uden fortolket dato
                   </label>
                 </div>)}
+            {kildeFejl[lfKey] && <div style={{ fontSize: 12.5, color: T.danger, marginTop: 6 }}>{kildeFejl[lfKey]}</div>}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 9 }}>
               <div onClick={() => {
-                if (!lfKald) return;
-                run({ art: 'retLaesefejl', subjektType: 'person', subjektId: pid, assertionId: String(lfKald.p_assertion_id),
-                  payload: { forventet: lfKald.p_forventet, ny: lfKald.p_ny } }, 'Ret læsefejl');
-                setLaesefejlAssert(null);
-              }} aria-disabled={!lfKald} style={{ ...btnGreen, opacity: lfKald ? 1 : 0.45, cursor: lfKald ? 'pointer' : 'not-allowed' }}>Gem rettelse</div>
+                if (!lfKald || lfGemmer) return;
+                // Formen lukkes først, når kaldet er lykkedes — og kun hvis samme form på samme person stadig er åben.
+                const gen = personGenRef.current;
+                void gemOplysning(lfKey, { art: 'retLaesefejl', subjektType: 'person', subjektId: pid, assertionId: String(lfKald.p_assertion_id),
+                  payload: { forventet: lfKald.p_forventet, ny: lfKald.p_ny } }, 'Ret læsefejl',
+                  () => { if (personGenRef.current === gen) setLaesefejlAssert((cur) => (cur === o.assertionId ? null : cur)); });
+              }} aria-disabled={!lfKald || lfGemmer} style={{ ...btnGreen, opacity: lfKald && !lfGemmer ? 1 : 0.45, cursor: lfKald && !lfGemmer ? 'pointer' : 'not-allowed' }}>Gem rettelse</div>
               <div onClick={() => setLaesefejlAssert(null)} style={btnGhost}>Annullér</div>
             </div>
           </div>
@@ -2483,10 +2491,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const KONF = ['sikker', 'sandsynlig', 'formodet', 'omstridt'] as const;
     const hverv = (relationer ?? []).filter((r) => r.art === 'hverv');
     const godser = (relationer ?? []).filter((r) => r.art === 'gods');
-    const subHeader = (label: string, onAdd: () => void, addLabel: string, mt = 0) => (
+    const subHeader = (label: string, onAdd: () => void, addLabel: string, mt = 0, titel?: string, visTilfoej = true) => (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7, marginTop: mt }}>
         <span style={{ fontSize: 13, fontWeight: 600, color: T.inkMuted }}>{label}</span>
-        <span onClick={onAdd} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>{addLabel}</span>
+        {visTilfoej && <span onClick={onAdd} title={titel} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>{addLabel}</span>}
       </div>
     );
     const konfidensChips = (current: string | null, onChange: (k: string) => void) => (
@@ -2595,7 +2603,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <>
               {subHeader('Embeder, rang & hverv', () => setPicker({ kind: 'hverv' }), '+ Tilføj hverv')}
               {hverv.length ? hverv.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => run({ art: 'sletRelation', subjektType: 'person', subjektId: pid, relationId: String(r.relationId) }, 'Fjern hverv'))) : <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 8 }}>Ingen hverv.</div>}
-              {subHeader('Godser & besiddelser', () => setPicker({ kind: 'gods' }), '+ Tilføj gods', 10)}
+              {subHeader('Godser & besiddelser', () => setPicker({ kind: 'gods' }), '+ Tilføj gods (med kilde)', 10,
+                'Vælg gods — kilden udfyldes på godsets side', role === 'redaktion')}
               {godser.length ? godser.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => run({ art: 'sletRelation', subjektType: 'person', subjektId: pid, relationId: String(r.relationId) }, 'Fjern gods'))) : <div style={{ fontSize: 12.5, color: T.inkMuted }}>Ingen godser.</div>}
               {subHeader('Samme person', () => setPicker({ kind: 'sammeSom' }), '+ Marker som samme person', 10)}
               {sammeSom.length ? sammeSom.map((l) => {
@@ -2620,13 +2629,13 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 
   // Ændringen, der kobler en valgt (eller netop oprettet, #553) person/organisation/gods til den åbne person.
   // type 'vielse' matcher mobilens UNION_TYPER (ikke 'ægteskab'); roller medlem/ejer er DB-fritekst.
-  function koblingsAendring(kind: 'barn' | 'partner' | 'unionPartner' | 'hverv' | 'gods', sid: string, familyId: string | undefined, id: string): Change {
+  // Godser er ikke med her: et ejerforhold kræver kilde og skrives kun fra godsets side (#749).
+  function koblingsAendring(kind: 'barn' | 'partner' | 'unionPartner' | 'hverv', sid: string, familyId: string | undefined, id: string): Change {
     const changes: Record<typeof kind, Change> = {
       barn: { art: 'tilfoejBarn', subjektType: 'person', subjektId: sid, payload: { familyId, barnId: id, rolle: 'barn', konfidens: null } },
       partner: { art: 'opretUnion', subjektType: 'person', subjektId: sid, payload: { partnerA: sid, partnerB: id, type: 'vielse', ordinal: null } },
       unionPartner: { art: 'tilfoejPartner', subjektType: 'person', subjektId: sid, payload: { familyId, personId: id, ordinal: null } },
       hverv: { art: 'tilfoejRelation', subjektType: 'person', subjektId: sid, payload: { objektType: 'organisation', objektId: id, rolle: 'medlem', periodeRaw: null } },
-      gods: { art: 'tilfoejRelation', subjektType: 'person', subjektId: sid, payload: { objektType: 'estate', objektId: id, rolle: 'ejer', periodeRaw: null } },
     };
     return changes[kind];
   }
@@ -2637,13 +2646,20 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const q = pickQuery.trim().toLowerCase();
     const items: { id: string; label: string; sub: string }[] = isPerson
       ? persons.filter((p) => (entity !== 'person' || p.id !== recordId) && p.navn.toLowerCase().includes(q)).slice(0, 40).map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—' }))
-      : (recCache[picker.kind === 'hverv' ? 'org' : 'estate'] ?? []).filter((r) => (r.label + ' ' + r.sub).toLowerCase().includes(q)).slice(0, 40).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
-    const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Vælg partner' : picker.kind === 'unionPartner' ? 'Tilføj part til dette forhold' : picker.kind === 'sammeSom' ? 'Vælg samme person' : picker.kind === 'hverv' ? 'Vælg organisation' : 'Vælg gods';
+      : (recCache[picker.kind === 'hverv' ? 'org' : 'estate'] ?? []).filter((r) => r.slags !== 'ikke_gods' && (r.label + ' ' + r.sub).toLowerCase().includes(q)).slice(0, 40).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
+    const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Vælg partner' : picker.kind === 'unionPartner' ? 'Tilføj part til dette forhold' : picker.kind === 'sammeSom' ? 'Vælg samme person' : picker.kind === 'hverv' ? 'Vælg organisation' : 'Vælg gods — kilden udfyldes på godsets side';
     const onPick = (id: string) => {
       const sid = recordId!;
       if (picker.kind === 'sammeSom') {
         setSsConfirm({ personId: id, navn: persons.find((p) => p.id === id)?.navn ?? id, kanoniskId: sid });
         setPicker(null); setPickQuery('');
+        return;
+      }
+      if (picker.kind === 'gods') {
+        // #749: intet skrives (hverken LIVE eller dry-run); kilden udfyldes i godsets »Tilføj ejer«.
+        setForvalg({ estateId: id, personId: sid });
+        setPicker(null); setPickQuery('');
+        openRecord('estate', id, true);
         return;
       }
       void run(koblingsAendring(picker.kind, sid, picker.familyId, id), 'Tilføj').then((r) => {
@@ -3029,11 +3045,11 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     }).filter(Boolean).join(' · ');
     return (
       <>
-        <div style={sectionHeader(24)}>{side === 'majorat' ? 'Gårde under majoratet' : 'Hører under majorat'}</div>
+        <div style={sectionHeader(24)}>{side === 'majorat' ? 'Gårde og byejendomme under majoratet' : 'Hører under majorat'}</div>
         <div style={{ background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, padding: '10px 15px' }}>
           {rows === undefined ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter…</div>
             : rows === 'fejl' ? <div style={{ fontSize: 13.5, color: T.danger }}>Kunne ikke hente koblingerne. (Det betyder ikke, at der ingen er.)</div>
-            : rows.length === 0 ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen gårde er registreret under dette majorat.</div>
+            : rows.length === 0 ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen gårde eller byejendomme er registreret under dette majorat.</div>
             : sorterHoererUnder(rows, (r) => modpart(r).navn).map((r) => {
               const m = modpart(r);
               const kilde = kildeTekst(r);
@@ -3117,8 +3133,13 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             side={entity === 'majorat' ? 'majorat' : 'estate'}
             godser={recCache.estate}
             sources={sources}
+            personer={persons}
+            forvalgtPersonId={forvalg && forvalg.estateId === curRecord.id ? forvalg.personId : undefined}
+            revision={godsRevision}
             run={run}
             onAendret={refreshGodser}
+            onEjerTilfoejet={() => setForvalg(null)}
+            onOpenPerson={(id) => openRecord('person', id)}
             onSammenlagt={(tilId) => { refreshGodser(); openRecord('estate', tilId); }}
           />
         )}
@@ -3394,7 +3415,7 @@ function ForaeldreKonflikterListe({ onOpen }: { onOpen: (personId: string) => vo
         <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen forældre-konflikter — alle personer har én afklaret forældrefamilie.</div>
       ) : (
         rows.map((r) => (
-          <Link key={r.factId} href={`/redaktion/person/${r.personId}`} onNavigate={() => onOpen(String(r.personId))}
+          <Link key={r.factId} href={redaktionPersonPath(String(r.personId))} onNavigate={() => onOpen(String(r.personId))}
             style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 13px', marginBottom: 8,
               border: '1px solid rgba(136,26,51,.25)', borderRadius: 10, background: '#faf1dc' }}>
             <span style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux }}>{r.status ?? 'omstridt'}</span>
