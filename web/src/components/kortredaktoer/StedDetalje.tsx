@@ -2,8 +2,11 @@
 // Komponenten skriver aldrig selv; Gem/Fjern leveres af siden (StedPlacering), som ejer submitChange.
 import { Suspense, useState } from 'react';
 import { formatKoordinat, muligvisByttet, parseKoordinat } from '@daa/core';
-import { useUgemt } from '../../data/ugemt';
+import { useFletning } from '../../data/fletning';
+import { ugemteLinjer, useMeldGemt, useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
+import { AendretImens } from '../AendretImens';
+import { bekraeftLinje, bekraeftUgemt, useBekraeft } from '../BekraeftDialog';
 import { MapFallback, PlaceringsKort } from '../lazyMaps';
 import { TekniskFold } from './Dialog';
 import { StedSoeg } from './StedSoeg';
@@ -20,73 +23,87 @@ const knap = (aktiv: boolean, primaer = true): React.CSSProperties => ({
 });
 const advarsel: React.CSSProperties = { fontSize: 13, color: T.ink, background: T.surfaceSunken, border: `1px solid ${T.lineStrong}`, borderRadius: 8, padding: '8px 10px', marginTop: 8 };
 
-type Placering = { nål: Punkt | null; tekst: string; sikkerhed: GemInput['sikkerhed'] };
-const placeringFra = (r: Raekke): Placering => {
-  const punkt = r.status === 'eget' && r.lat != null && r.lon != null ? { lat: r.lat, lon: r.lon } : null;
-  return { nål: punkt, tekst: punkt ? formatKoordinat(punkt.lat, punkt.lon) : '', sikkerhed: r.sikkerhed === 'omtrentlig' ? 'omtrentlig' : 'sikker' };
-};
+type Koordinat = { nål: Punkt | null; tekst: string };
+type Placering = { punkt: Koordinat; sikkerhed: GemInput['sikkerhed'] };
+const koordinat = (p: Punkt): Koordinat => ({ nål: p, tekst: formatKoordinat(p.lat, p.lon) });
+const INTET_PUNKT: Placering = { punkt: { nål: null, tekst: '' }, sikkerhed: 'sikker' };
+const placeringFra = (r: Raekke): Placering => ({
+  punkt: r.status === 'eget' && r.lat != null && r.lon != null ? koordinat({ lat: r.lat, lon: r.lon }) : INTET_PUNKT.punkt,
+  sikkerhed: r.sikkerhed === 'omtrentlig' ? 'omtrentlig' : 'sikker',
+});
+const somTekst = (x: Placering[keyof Placering]) => (typeof x === 'string' ? x : x.tekst.trim());
+const ensPlacering = (a: Placering[keyof Placering], b: Placering[keyof Placering]) => somTekst(a) === somTekst(b);
 
-export function StedDetalje({ raekke, naboer, travl, advar = false, gemt = 0, fejl, besked, teknisk = '', handlinger, brug, onGem, onFjern, onFjernQid }: {
+export function StedDetalje({ raekke, naboer, travl, advar = false, fejl, besked, teknisk = '', handlinger, brug, onGem, onFjern, onFjernQid }: {
   raekke: Raekke;
   naboer: Punkt[];
   travl: boolean;
   /** Redaktionen advares om et ugemt punkt. */
   advar?: boolean;
-  /** Tæller op, når det indtastede punkt er gemt: så er det ikke længere ændret, heller ikke før listen er hentet igen. */
-  gemt?: number;
   fejl: string;
   besked: string;
   /** Øvetilstandens tekniske kald (foldet sammen under »Teknisk«). */
   teknisk?: string;
   handlinger?: React.ReactNode;
   brug?: React.ReactNode;
-  onGem: (input: GemInput) => void;
-  onFjern: () => void;
+  /** naarSkrevet kaldes, så snart databasen har bekræftet (aldrig i øvetilstand), før listen hentes igen. */
+  onGem: (input: GemInput, naarSkrevet: () => void) => void;
+  onFjern: (naarSkrevet: () => void) => Promise<void>;
   onFjernQid: () => void;
 }) {
   const eget = raekke.status === 'eget' && raekke.lat != null && raekke.lon != null;
-  const [start, setStart] = useState(() => placeringFra(raekke)); // det gemte; »ændret« måles herfra
-  const [nål, setNål] = useState(start.nål);
-  const [tekst, setTekst] = useState(start.tekst);
-  const [sikkerhed, setSikkerhed] = useState(start.sikkerhed);
+  const data = placeringFra(raekke);
+  const fletning = useFletning(data, ensPlacering);
+  const { start, v: { punkt: { nål, tekst }, sikkerhed } } = fletning;
+  const saetPunkt = (punkt: Koordinat) => fletning.saet({ punkt });
   const [fokus, setFokus] = useState<Punkt | null>(null);
-  const [parseFejl, setParseFejl] = useState('');
+  const [vistTekst, setVistTekst] = useState(data.punkt.tekst);
+  if (vistTekst !== data.punkt.tekst) { setVistTekst(data.punkt.tekst); setFokus(null); }
 
   const laast = raekke.laast || travl; // felterne er låst, mens der skrives eller hentes
-  const vis = (p: Placering) => { setNål(p.nål); setTekst(p.tekst); setSikkerhed(p.sikkerhed); setParseFejl(''); };
-
-  const [setGemt, setSetGemt] = useState(gemt);
-  const data = [raekke.status, raekke.lat, raekke.lon, raekke.sikkerhed, raekke.qid].join(':');
-  const [setData, setSetData] = useState(data);
-  const netopGemt = setGemt !== gemt;
-  const aendret = !netopGemt && (tekst.trim() !== start.tekst.trim() || sikkerhed !== start.sikkerhed);
-  if (netopGemt) { setSetGemt(gemt); setStart({ nål, tekst, sikkerhed }); }
-  if (setData !== data) {
-    // Nye data om stedet: et urørt punkt følger med, og et ændret bliver stående.
-    const ny = placeringFra(raekke);
-    setSetData(data);
-    setStart(ny);
-    setFokus(null);
-    if (!aendret) vis(ny);
-  }
+  const punktAendret = fletning.aendret('punkt');
+  // Sikkerheden gælder et punkt: uden et er der intet at gemme.
+  const aendret = advar && (punktAendret || (nål !== null && fletning.aendret('sikkerhed')));
+  const noegle = placeringNoegle(raekke.noegle);
+  const meldGemt = useMeldGemt();
   useUgemt({
-    noegle: placeringNoegle(raekke.noegle), navn: `Punkt: ${raekke.navn}`, aendret: advar && aendret, nulstil: () => vis(start),
-    tekst: tekst.trim() !== start.tekst.trim() ? tekst : sikkerhed === 'sikker' ? 'præcis' : 'omtrentlig',
+    noegle, navn: `Punkt: ${raekke.navn}`, aendret, nulstil: fletning.nulstil,
+    tekst: punktAendret ? tekst : sikkerhed === 'sikker' ? 'præcis' : 'omtrentlig',
   });
+  const { spoerg, dialog } = useBekraeft(raekke.noegle);
 
-  const fraKort = (p: Punkt) => { setNål(p); setTekst(formatKoordinat(p.lat, p.lon)); setParseFejl(''); };
+  const afkodet = tekst.trim() === start.punkt.tekst.trim() || tekst.trim() === '' ? null : parseKoordinat(tekst);
+  const parseFejl = afkodet && 'fejl' in afkodet ? afkodet.fejl : '';
+  const fraKort = (p: Punkt) => saetPunkt(koordinat(p));
   const fraTekst = (t: string) => {
-    setTekst(t);
     // Sat tilbage til det gemte: så er nålen også det gemte punkt, ikke et afrundet eller et tidligere skrevet.
-    if (t.trim() === start.tekst.trim()) { setNål(start.nål); setParseFejl(''); return; }
-    if (t.trim() === '') { setParseFejl(''); return; }
+    if (t.trim() === start.punkt.tekst.trim()) { saetPunkt({ nål: start.punkt.nål, tekst: t }); return; }
+    if (t.trim() === '') { saetPunkt({ nål: null, tekst: t }); return; } // et tomt felt må ikke sende det gamle punkt
     const svar = parseKoordinat(t);
-    if ('fejl' in svar) { setParseFejl(svar.fejl); return; }
-    setParseFejl('');
-    setNål({ lat: svar.lat, lon: svar.lon });
+    saetPunkt({ nål: 'fejl' in svar ? nål : { lat: svar.lat, lon: svar.lon }, tekst: t });
   };
 
-  const kanGemme = !raekke.laast && !travl && nål != null && parseFejl === '';
+  const gem = () => {
+    if (!nål || !kanGemme) return;
+    onGem({ lat: nål.lat, lon: nål.lon, sikkerhed }, () => {
+      fletning.gemt({ punkt: { nål, tekst }, sikkerhed });
+      meldGemt(noegle);
+    });
+  };
+  // Fjernes punktet, forsvinder også en ugemt ændring af det; ellers ville næste Gem genskabe det.
+  const fjern = () => onFjern(() => {
+    fletning.gemt(INTET_PUNKT);
+    meldGemt(noegle);
+  });
+  const spoergFjern = () => {
+    if (!aendret) { void fjern(); return; }
+    spoerg({
+      titel: 'Fjern punktet fra kortet?', tekst: <>{bekraeftLinje('Sted', raekke.navn)}{bekraeftUgemt(ugemteLinjer(noegle))}</>,
+      knap: 'Fjern punktet', fortrydelse: 'Fjernelsen kan fortrydes i stedets historik. Den ugemte ændring kan ikke.', udfoer: fjern,
+    });
+  };
+
+  const kanGemme = !raekke.laast && !travl && nål != null && parseFejl === '' && !fletning.konflikt('punkt') && !fletning.konflikt('sikkerhed');
   const kanFjerne = !raekke.laast && !travl && raekke.kind === 'sted' && eget;
   const kanFjerneQid = !raekke.laast && !travl;
   const delt = raekke.kind === 'sted' && raekke.fakta + raekke.godser > 1;
@@ -115,6 +132,9 @@ export function StedDetalje({ raekke, naboer, travl, advar = false, gemt = 0, fe
           </div>
         </div>
         {parseFejl ? <div role="alert" style={{ fontSize: 12.5, color: T.danger, marginTop: 5 }}>{parseFejl}</div> : null}
+        {fletning.konflikt('punkt') ? (
+          <AendretImens nu={start.punkt.tekst || 'intet punkt'} laast={laast} onBehold={() => fletning.behold('punkt')} onBrugNy={() => fletning.brugNy('punkt')} />
+        ) : null}
         {nål && muligvisByttet(nål.lat, nål.lon) ? <div style={advarsel}>Byttet om på bredde og længde?</div> : null}
 
         {raekke.qid ? (
@@ -139,17 +159,18 @@ export function StedDetalje({ raekke, naboer, travl, advar = false, gemt = 0, fe
 
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 8 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 13.5, color: T.ink }}>
-            <label><input type="radio" name="kort-sikkerhed" checked={sikkerhed === 'sikker'} disabled={laast} onChange={() => setSikkerhed('sikker')} /> præcis</label>
-            <label><input type="radio" name="kort-sikkerhed" checked={sikkerhed === 'omtrentlig'} disabled={laast} onChange={() => setSikkerhed('omtrentlig')} /> omtrentlig</label>
+            <label><input type="radio" name="kort-sikkerhed" checked={sikkerhed === 'sikker'} disabled={laast} onChange={() => fletning.saet({ sikkerhed: 'sikker' })} /> præcis</label>
+            <label><input type="radio" name="kort-sikkerhed" checked={sikkerhed === 'omtrentlig'} disabled={laast} onChange={() => fletning.saet({ sikkerhed: 'omtrentlig' })} /> omtrentlig</label>
           </div>
           {raekke.laast ? null : (
             <button type="button" disabled={!kanGemme} style={knap(kanGemme)}
-              onClick={() => { if (nål) onGem({ lat: nål.lat, lon: nål.lon, sikkerhed }); }}>Gem</button>
+              onClick={gem}>Gem</button>
           )}
-          {kanFjerne ? <button type="button" disabled={!kanFjerne} style={knap(kanFjerne, false)} onClick={onFjern}>Fjern punkt</button> : null}
+          {kanFjerne ? <button type="button" disabled={!kanFjerne} style={knap(kanFjerne, false)} onClick={spoergFjern}>Fjern punkt</button> : null}
         </div>
         {brug}
       </div>
+      {dialog}
       {/* Kortet ligger absolut i en boks, der vokser med ruden: så afhænger dets højde ikke af procenthøjder i flex-kæden. */}
       <div style={{ position: 'relative', flex: 1, minHeight: 400, marginTop: 10 }}>
         <div style={{ position: 'absolute', inset: 0 }}>

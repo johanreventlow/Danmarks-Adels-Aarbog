@@ -4,7 +4,9 @@
 // submitChange-flow med dry-run/LIVE, skrivedialog og fejloversættelse).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { T } from '../theme';
+import { useFletning } from '../data/fletning';
 import { andetUgemt, kasserUgemt, useMeldGemt, useUgemt } from '../data/ugemt';
+import { AendretImens } from './AendretImens';
 import { bekraeftUgemt } from './BekraeftDialog';
 import type { Change } from '../data/redaktionWrite';
 import { MAJORAT_SLAGS, type EntityRecord, type SourceRow } from '../data/redaktionRead';
@@ -67,32 +69,25 @@ const knap = (aktiv: boolean): React.CSSProperties => ({ border: 0, fontSize: 13
   cursor: aktiv ? 'pointer' : 'default', color: T.onBordeaux, background: T.bordeaux, opacity: aktiv ? 1 : 0.45 });
 const hjaelp: React.CSSProperties = { fontSize: 12.5, color: T.inkMuted, lineHeight: 1.5, marginTop: 6 };
 
+const ensTekst = (a: string, b: string) => a.trim() === b.trim();
+
 function NavnOgArt({ gods, run, onAendret }: { gods: { id: string; navn: string; slags: string | null };
   run: (c: Change, t: string) => Promise<RunResultat>; onAendret: (rettet?: Rettet) => void }) {
-  const [navn, setNavn] = useState(gods.navn);
-  const [slags, setSlags] = useState(gods.slags ?? '');
   const [gemmer, setGemmer] = useState(false);
-  // Det gemte: de seneste data eller det, der netop er sendt. »Ændret« måles herfra.
-  const [start, setStart] = useState<Rettet>({ navn: gods.navn, slags: gods.slags ?? '' });
-  const [set, setSet] = useState(start); // de senest modtagne data
-  const aendret = navn.trim() !== start.navn.trim() || slags !== start.slags;
-  if (!gemmer && (set.navn !== gods.navn || set.slags !== (gods.slags ?? ''))) {
-    // Nye data: en urørt formular følger med, og en ændret beholder det skrevne.
-    const ny = { navn: gods.navn, slags: gods.slags ?? '' };
-    setSet(ny); setStart(ny);
-    if (!aendret) { setNavn(ny.navn); setSlags(ny.slags); }
-  }
+  const fletning = useFletning<Rettet>({ navn: gods.navn, slags: gods.slags ?? '' }, ensTekst, gemmer);
+  const { v: { navn, slags }, start } = fletning;
+  const aendret = fletning.aendret('navn') || fletning.aendret('slags');
   const noegle = `gods:${gods.id}:navn`;
   const meldGemt = useMeldGemt();
-  useUgemt({ noegle, navn: 'Gods: navn og art', tekst: navn, aendret, nulstil: () => { setNavn(start.navn); setSlags(start.slags); } });
-  const kanGemme = aendret && navn.trim() !== '' && !gemmer;
+  useUgemt({ noegle, navn: 'Gods: navn og art', tekst: navn, aendret, nulstil: fletning.nulstil });
+  const kanGemme = aendret && navn.trim() !== '' && !gemmer && !fletning.konflikt('navn') && !fletning.konflikt('slags');
   const gem = async () => {
     if (!kanGemme) return;
     setGemmer(true);
     try {
       const res = await run({ art: 'saetEstate', subjektType: 'estate', subjektId: gods.id, payload: { navn, slags } }, 'Ret gods');
       if (!res || res.dryRun) return;
-      setStart({ navn, slags });
+      fletning.gemt({ navn, slags });
       onAendret({ navn: navn.trim(), slags });
       meldGemt(noegle);
     } finally { setGemmer(false); }
@@ -102,11 +97,14 @@ function NavnOgArt({ gods, run, onAendret }: { gods: { id: string; navn: string;
       {sektion('Navn og art')}
       <fieldset disabled={gemmer} style={{ ...FELTGRUPPE, ...boks }}>
         <label htmlFor={`gods-navn-${gods.id}`} style={lbl}>Navn</label>
-        <input id={`gods-navn-${gods.id}`} value={navn} onChange={(e) => setNavn(e.target.value)} style={felt} />
+        <input id={`gods-navn-${gods.id}`} value={navn} onChange={(e) => fletning.saet({ navn: e.target.value })} style={felt} />
+        {fletning.konflikt('navn') && <AendretImens nu={`»${start.navn}«`} onBehold={() => fletning.behold('navn')} onBrugNy={() => fletning.brugNy('navn')} />}
         <label htmlFor={`gods-art-${gods.id}`} style={{ ...lbl, marginTop: 10 }}>Art</label>
-        <select id={`gods-art-${gods.id}`} value={slags} onChange={(e) => setSlags(e.target.value)} style={felt}>
+        <select id={`gods-art-${gods.id}`} value={slags} onChange={(e) => fletning.saet({ slags: e.target.value })} style={felt}>
           {GODS_ARTER.map((a) => <option key={a.kode} value={a.kode}>{a.label}</option>)}
         </select>
+        {fletning.konflikt('slags') && <AendretImens nu={`»${GODS_ARTER.find((a) => a.kode === start.slags)?.label ?? start.slags}«`}
+          onBehold={() => fletning.behold('slags')} onBrugNy={() => fletning.brugNy('slags')} />}
         <div style={hjaelp}>
           Et nyt navn rettes alle steder, godset nævnes. Bogens oprindelige navneform bevares som citat på ejerforholdene.
           Grevskab, baroni og stamhus er majorater og står under »Majorater«.

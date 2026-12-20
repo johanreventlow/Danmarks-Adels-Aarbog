@@ -100,7 +100,6 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
   // Listen kunne ikke hentes igen efter en ændring: intet kan skrives på de gamle data, før den er hentet.
   const [foraeldet, setForaeldet] = useState(false);
   const travl = skriver || foraeldet;
-  const [gemtPunkt, setGemtPunkt] = useState(0);
   const [tabt, setTabt] = useState<string[]>([]);
   const advar = role === 'redaktion';
   const meldGemt = useMeldGemt();
@@ -295,21 +294,16 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
     }
   }
 
-  const gem = (input: GemInput) => {
+  const gem = (input: GemInput, naarSkrevet: () => void) => {
     if (!valgtRaekke) return;
-    const { noegle } = valgtRaekke;
     void kor(valgtRaekke.kind === 'gods'
       ? { art: 'placerGods', subjektType: 'estate', subjektId: valgtRaekke.id, estateId: valgtRaekke.id, lat: input.lat, lon: input.lon, sikkerhed: input.sikkerhed }
       : { art: 'placerSted', subjektType: 'place', subjektId: valgtRaekke.id, placeId: valgtRaekke.id, lat: input.lat, lon: input.lon, sikkerhed: input.sikkerhed },
-    () => {
-      // Er et andet sted valgt imens, er dets punkt ikke gemt.
-      if (valgtNu.current === noegle) setGemtPunkt((n) => n + 1);
-      meldGemt(placeringNoegle(noegle));
-    });
+    naarSkrevet);
   };
-  const fjern = () => {
+  const fjern = async (naarSkrevet: () => void) => {
     if (!valgtRaekke || valgtRaekke.kind !== 'sted') return;
-    void kor({ art: 'placerSted', subjektType: 'place', subjektId: valgtRaekke.id, placeId: valgtRaekke.id, lat: null, lon: null, sikkerhed: null, fjernQid: false });
+    await kor({ art: 'placerSted', subjektType: 'place', subjektId: valgtRaekke.id, placeId: valgtRaekke.id, lat: null, lon: null, sikkerhed: null, fjernQid: false }, naarSkrevet);
   };
 
   function fjernWikidataId() {
@@ -446,7 +440,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
         {valgtRaekke ? (
           <>
             <div style={{ display: 'flex', flexDirection: 'column', flex: '1 0 auto', minHeight: 0 }}>
-              <StedDetalje key={valgtRaekke.noegle} advar={advar} gemt={gemtPunkt}
+              <StedDetalje key={valgtRaekke.noegle} advar={advar}
                 raekke={valgtRaekke} naboer={naboer} travl={travl} fejl={fejl} besked={besked} teknisk={dryRunVisning && besked === dryRunVisning.saetning ? dryRunVisning.teknisk : ''}
                 onGem={gem} onFjern={fjern} onFjernQid={fjernWikidataId}
                 brug={sted ? (

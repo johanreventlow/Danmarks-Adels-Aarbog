@@ -28,6 +28,7 @@ const side = (gods: Gods = A, opslag: 'estate' | 'majorat' = 'estate', ekstra: R
   <><GodsRedigering gods={gods} side={opslag} godser={godser} sources={sources} personer={personer} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />{ekstra}<UgemtDialog /></>);
 
 const noegler = () => ugemteFormularer().map((f) => f.noegle);
+const gemKnap = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Gem navn og art' });
 const felt = (id: string) => document.getElementById(id) as HTMLInputElement;
 const skriv = (id: string, v: string) => fireEvent.change(felt(id), { target: { value: v } });
 const klik = (navn: string | RegExp) => fireEvent.click(screen.getByRole('button', { name: navn }));
@@ -110,6 +111,40 @@ describe('navn og art følger data', () => {
     rerender(side({ ...A, navn: 'Rettet igen' }));
     expect(felt('gods-navn--1').value).toBe('Min tekst');
     expect(noegler()).toEqual(['gods:-1:navn']);
+    expect(screen.getByText(/Ændret imens/).textContent).toContain('Rettet igen');
+    expect(gemKnap().disabled).toBe(true);
+  });
+  test('et gemt navn, der fortrydes, gemmes ikke igen sammen med en ny art', async () => {
+    const { rerender } = render(side());
+    skriv('gods-navn--1', 'Nyt eksempel');
+    await act(async () => { klik('Gem navn og art'); });
+    rerender(side({ ...A, navn: 'Nyt eksempel' }));
+    skriv('gods-art--1', 'byejendom');
+    rerender(side()); // navnet er fortrudt i Historik
+    expect(felt('gods-navn--1').value).toBe('Eksempelgård');
+    expect(felt('gods-art--1').value).toBe('byejendom');
+    expect(screen.queryByText(/Ændret imens/)).toBeNull();
+    await act(async () => { klik('Gem navn og art'); });
+    expect(run.mock.lastCall![0]).toMatchObject({ payload: { navn: 'Eksempelgård', slags: 'byejendom' } });
+  });
+  test('navn eller art ændret begge steder: Gem er spærret, til der er valgt ved feltet', () => {
+    const { rerender } = render(side());
+    skriv('gods-navn--1', 'Min tekst');
+    skriv('gods-art--1', 'byejendom');
+    rerender(side({ ...A, navn: 'Rettet andetsteds', slags: 'ikke_gods' }));
+    expect(screen.getAllByText(/Ændret imens/).map((e) => e.textContent)).toEqual([expect.stringContaining('Rettet andetsteds'), expect.stringContaining('Ikke et gods')]);
+    const valg = (navn: string, nr: number) => fireEvent.click(screen.getAllByRole('button', { name: navn })[nr]);
+    valg('Behold min', 0);
+    expect(gemKnap().disabled).toBe(true);
+    valg('Brug den nye', 0);
+    expect(felt('gods-navn--1').value).toBe('Min tekst');
+    expect(felt('gods-art--1').value).toBe('ikke_gods');
+    expect(gemKnap().disabled).toBe(false);
+    rerender(side({ ...A, navn: 'Rettet igen', slags: 'ikke_gods' }));
+    expect(gemKnap().disabled).toBe(true);
+    rerender(side({ ...A, navn: 'Min tekst', slags: 'ikke_gods' })); // nu er de enige
+    expect(screen.queryByText(/Ændret imens/)).toBeNull();
+    expect(noegler()).toEqual([]);
   });
   test('kun mellemrum om navnet er ikke en ændring', () => {
     render(side());

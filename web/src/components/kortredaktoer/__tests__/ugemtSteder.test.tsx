@@ -21,7 +21,9 @@ vi.mock('../../../data/redaktionWrite', async (orig) => ({
 vi.mock('../../../data/historik', async (orig) => ({
   ...(await orig<typeof import('../../../data/historik')>()), fetchHistorik: vi.fn(async () => []),
 }));
-vi.mock('../../HistorikPanel', () => ({ HistorikPanel: () => null }));
+vi.mock('../../HistorikPanel', () => ({
+  HistorikPanel: (p: { onFortryd?: (post: unknown, force: boolean) => unknown }) => <button type="button" onClick={() => void p.onFortryd?.({ id: '-99' }, false)}>Fortryd i historik</button>,
+}));
 vi.mock('../PlaceringsKort', () => ({ PlaceringsKort: (p: unknown) => { mocks.kort(p); return null; } }));
 vi.mock('../../../supabase', () => ({ supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
 
@@ -41,13 +43,14 @@ const saetSteder = (steder: KortSted[], godser = [GODS]) => { mocks.liste.mockRe
 const noegler = () => ugemteFormularer().map((f) => f.noegle);
 const klik = (navn: string | RegExp) => fireEvent.click(screen.getByRole('button', { name: navn }));
 const raekke = async (navn: string) => fireEvent.click(await screen.findByRole('button', { name: (n) => n.startsWith(navn) }));
+const gemKnap = () => screen.getAllByRole<HTMLButtonElement>('button', { name: 'Gem' }).find((k) => !k.closest('li'))!;
 const koord = () => screen.getByLabelText<HTMLInputElement>(/^Koordinat/);
 const skriv = (el: HTMLElement, v: string) => fireEvent.change(el, { target: { value: v } });
 const ugemt = () => screen.queryByRole('dialog', { name: 'Du har ugemte ændringer' });
 const findUgemt = () => screen.findByRole('dialog', { name: 'Du har ugemte ændringer' });
 const iRo = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 const vis = (over: Partial<Parameters<typeof StedPlacering>[0]> = {}) => {
-  const el = (o: Partial<Parameters<typeof StedPlacering>[0]>) => <><StedPlacering role="redaktion" dryRun={false} fortryd={vi.fn()} {...over} {...o} /><UgemtDialog /></>;
+  const el = (o: Partial<Parameters<typeof StedPlacering>[0]>) => <><StedPlacering role="redaktion" dryRun={false} fortryd={vi.fn(async () => 'ok' as const)} {...over} {...o} /><UgemtDialog /></>;
   const r = render(el({}));
   return { ...r, igen: (o: Partial<Parameters<typeof StedPlacering>[0]>) => r.rerender(el(o)) };
 };
@@ -86,10 +89,9 @@ describe('punktet på kortet', () => {
     expect(ugemteFormularer()).toEqual([{ noegle: 'kort:placering:sted:-1', navn: 'Punkt: Eksempelby' }]);
     skriv(koord(), ' ');
     expect(noegler()).toEqual([]);
-    fireEvent.click(screen.getByLabelText('omtrentlig'));
-    expect(noegler()).toHaveLength(1);
-    fireEvent.click(screen.getByLabelText('præcis'));
+    fireEvent.click(screen.getByLabelText('omtrentlig')); // uden et punkt er der intet, sikkerheden kan gælde (M4)
     expect(noegler()).toEqual([]);
+    fireEvent.click(screen.getByLabelText('præcis'));
     skriv(koord(), '55.1, 10.2');
     mocks.submit.mockResolvedValueOnce(oevelse);
     klik('Gem');
@@ -153,6 +155,101 @@ describe('punktet på kortet', () => {
     fireEvent.click(within(screen.getByLabelText(/^Detalje/).closest('li')!).getByRole('button', { name: 'Gem' }));
     await waitFor(() => expect(noegler()).toEqual(['kort:placering:sted:-1']));
     expect(koord().value).toBe('55.1, 10.2');
+    expect((await screen.findByText(/Ændret imens/)).textContent).toContain('54.000000, 9.000000');
+    expect(gemKnap().disabled).toBe(true);
+  });
+
+  describe('punktet ændres imens', () => {
+    const P = { ...C, koord_sikkerhed: 'sikker' as const };
+    const aabn = async () => { saetSteder([A, B, P]); vis(); klik('Alle'); await raekke('Eksempelrup'); };
+    const fortryd = async (til: Partial<KortSted>) => {
+      saetSteder([A, B, { ...P, ...til }]);
+      klik('Fortryd i historik');
+      await iRo();
+    };
+    const omtrentlig = () => screen.getByLabelText<HTMLInputElement>('omtrentlig');
+
+    test('»Fjern punkt« nævner den ugemte ændring i ét spørgsmål og rydder punkt og sikkerhed', async () => {
+      await aabn();
+      fireEvent.click(omtrentlig());
+      klik('Fjern punkt');
+      const d = () => dialog('Fjern punktet fra kortet?');
+      expect(d().getByText(/Punkt: Eksempelrup: omtrentlig/)).toBeTruthy();
+      fireEvent.click(d().getByRole('button', { name: 'Annullér' }));
+      expect(mocks.submit).not.toHaveBeenCalled();
+      for (const svar of [oevelse, null]) {
+        if (svar) mocks.submit.mockResolvedValueOnce(svar); else mocks.submit.mockRejectedValueOnce(new Error('opdigtet fejl'));
+        klik('Fjern punkt');
+        await act(async () => { fireEvent.click(d().getByRole('button', { name: 'Fjern punktet' })); });
+        await iRo();
+        expect(noegler()).toEqual(['kort:placering:sted:-3']);
+        expect(omtrentlig().checked).toBe(true);
+      }
+      klik('Fjern punkt');
+      saetSteder([A, B, { ...P, lat: null, lon: null, koord_sikkerhed: null }]);
+      fireEvent.click(d().getByRole('button', { name: 'Fjern punktet' }));
+      await screen.findByText('Gemt.');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(koord().value).toBe('');
+      expect(omtrentlig().checked).toBe(false);
+      expect(gemKnap().disabled).toBe(true);
+      expect(noegler()).toEqual([]);
+    });
+
+    test('kun sikkerheden ændret: en ny koordinat følger med, og Gem sender den', async () => {
+      await aabn();
+      fireEvent.click(omtrentlig());
+      await fortryd({ lat: 54.5, lon: 9.5 });
+      expect(koord().value).toBe('54.500000, 9.500000');
+      expect(screen.queryByText(/Ændret imens/)).toBeNull();
+      klik('Gem');
+      await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
+      expect(mocks.submit.mock.calls[0][0]).toMatchObject({ lat: 54.5, lon: 9.5, sikkerhed: 'omtrentlig' });
+      await iRo();
+    });
+
+    test('et gemt punkt, der fortrydes i Historik, genskabes ikke af en ugemt sikkerhed', async () => {
+      await aabn();
+      fireEvent.click(omtrentlig());
+      await fortryd({ lat: null, lon: null, koord_sikkerhed: null });
+      expect(koord().value).toBe('');
+      expect(gemKnap().disabled).toBe(true);
+      expect(noegler()).toEqual([]);
+    });
+
+    test('et tømt felt kan ikke genskabe det gamle punkt', async () => {
+      await aabn();
+      skriv(koord(), '');
+      expect(gemKnap().disabled).toBe(true);
+      await fortryd({ lat: 54.5, lon: 9.5 });
+      klik('Behold min');
+      expect(gemKnap().disabled).toBe(true);
+      await fortryd({ lat: null, lon: null, koord_sikkerhed: null });
+      expect(screen.queryByText(/Ændret imens/)).toBeNull();
+      expect(gemKnap().disabled).toBe(true);
+      expect(noegler()).toEqual([]);
+    });
+
+    test('samme felt ændret begge steder: Gem er spærret, til der er valgt, og en ny ændring kræver et nyt valg', async () => {
+      await aabn();
+      skriv(koord(), '55.1, 10.2');
+      await fortryd({ lat: 54.5, lon: 9.5 });
+      expect(koord().value).toBe('55.1, 10.2');
+      expect(screen.getByText(/Ændret imens/).textContent).toContain('54.500000, 9.500000');
+      expect(gemKnap().disabled).toBe(true);
+      klik('Behold min');
+      expect(screen.queryByText(/Ændret imens/)).toBeNull();
+      expect(gemKnap().disabled).toBe(false);
+      await fortryd({ lat: null, lon: null, koord_sikkerhed: null });
+      expect(screen.getByText(/Ændret imens/).textContent).toContain('intet punkt');
+      expect(gemKnap().disabled).toBe(true);
+      klik('Brug den nye');
+      expect(koord().value).toBe('');
+      expect(gemKnap().disabled).toBe(true);
+      expect(noegler()).toEqual([]);
+      expect(screen.queryByText(/Ændret imens/)).toBeNull();
+      expect(mocks.submit).not.toHaveBeenCalled();
+    });
   });
 
   test('sættes teksten tilbage, sendes det gemte punkt uden afrunding', async () => {
