@@ -64,6 +64,15 @@ describe('Ejerliste og forvalg (#749)', () => {
     expect(liste.textContent).toMatch(/Udgave: —/);
   });
 
+  it('ikke_gods viser stadig ejerne, men ingen »Tilføj ejer«', async () => {
+    hentEjere.mockResolvedValue([ejer({})]);
+    setup({ id: '10', navn: 'Ikke-et-gods', slags: 'ikke_gods' });
+    const links = await screen.findAllByRole('link');
+    expect(links[0].closest('[data-ejerliste]')?.textContent).toMatch(/Anna Prøvesen/);
+    expect(screen.queryByRole('button', { name: 'Tilføj ejer' })).toBeNull();
+    expect(screen.queryByText('Find person')).toBeNull();
+  });
+
   it('en fejlet hentning viser en fejl, ikke en tom liste', async () => {
     hentEjere.mockRejectedValue(new Error('nede'));
     setup();
@@ -108,8 +117,8 @@ describe('Ejerliste og forvalg (#749)', () => {
     expect(screen.getByRole('textbox', { name: 'Bogens ordlyd for hører under' })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Kilde for ejerforholdet' })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Kilde for hører under' })).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: 'Periode for ejerforholdet' })).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: 'Periode for hører under' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Periode (som bogen skriver den) for ejerforholdet' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Periode (som bogen skriver den) for hører under' })).toBeTruthy();
   });
 });
 

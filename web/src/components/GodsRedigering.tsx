@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { EJERFORHOLD_ROLLER, ejerforholdKanGemmes } from '@daa/core';
 import { T } from '../theme';
 import { Link } from '../Link';
+import { redaktionPersonPath } from '../data/nav';
 import type { Change } from '../data/redaktionWrite';
 import { MAJORAT_SLAGS, fetchGodsEjerforhold, type EntityRecord, type GodsEjerforhold, type SourceRow } from '../data/redaktionRead';
 
@@ -132,7 +133,7 @@ function HoererUnderForm({ gods, side, godser, sources, run, onAendret }: {
               {valg.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
             </select>
             <label htmlFor={id('periode')} style={{ ...lbl, marginTop: 10 }}>Periode (som bogen skriver den)</label>
-            <input id={id('periode')} aria-label="Periode for hører under" value={periode} onChange={(e) => setPeriode(e.target.value)} placeholder="fx 1729-1924" style={felt} />
+            <input id={id('periode')} aria-label="Periode (som bogen skriver den) for hører under" value={periode} onChange={(e) => setPeriode(e.target.value)} placeholder="fx 1729-1924" style={felt} />
             <label htmlFor={id('kilde')} style={{ ...lbl, marginTop: 10 }}>Kilde</label>
             <select id={id('kilde')} aria-label="Kilde for hører under" value={sourceId} onChange={(e) => setSourceId(e.target.value)} style={felt}>
               <option value="">Vælg kilde …</option>
@@ -164,7 +165,6 @@ function EjerListe({ gods, personer, revision, onOpenPerson }: {
     fetchGodsEjerforhold(gods.id).then((r) => { if (aktuel) setRows(r); }).catch(() => { if (aktuel) { setRows(null); setFejl(true); } });
     return () => { aktuel = false; };
   }, [gods.id, revision]);
-  if (gods.slags === 'ikke_gods') return null;
   const rolleLabel = (kode: string) => EJERFORHOLD_ROLLER.find((r) => r.kode === kode)?.label ?? kode;
   return (
     <>
@@ -177,7 +177,7 @@ function EjerListe({ gods, personer, revision, onOpenPerson }: {
             const p = personer.find((x) => x.id === r.personId);
             return (
               <div key={r.relationId} style={{ marginBottom: 8 }}>
-                <Link href={`/redaktion/person/${r.personId}`} onNavigate={onOpenPerson ? () => onOpenPerson(r.personId) : undefined} title="Åbn person"
+                <Link href={redaktionPersonPath(r.personId)} onNavigate={onOpenPerson ? () => onOpenPerson(r.personId) : undefined} title="Åbn person"
                   style={{ fontFamily: T.serif, fontSize: 16, fontWeight: 600, color: T.bordeaux }}>
                   {p ? `${p.navn}${p.aar ? ` (${p.aar})` : ''} #${r.personId}` : `#${r.personId}`}
                 </Link>
@@ -242,7 +242,7 @@ function TilfoejEjerForm({ gods, sources, personer, forvalgtPersonId, run, onAen
           {EJERFORHOLD_ROLLER.map((r) => <option key={r.kode} value={r.kode}>{r.label}</option>)}
         </select>
         <label htmlFor={id('periode')} style={{ ...lbl, marginTop: 10 }}>Periode (som bogen skriver den)</label>
-        <input id={id('periode')} aria-label="Periode for ejerforholdet" value={periode} onChange={(e) => setPeriode(e.target.value)} placeholder="fx 1729-1924" style={felt} />
+        <input id={id('periode')} aria-label="Periode (som bogen skriver den) for ejerforholdet" value={periode} onChange={(e) => setPeriode(e.target.value)} placeholder="fx 1729-1924" style={felt} />
         <label htmlFor={id('kilde')} style={{ ...lbl, marginTop: 10 }}>Kilde</label>
         <select id={id('kilde')} aria-label="Kilde for ejerforholdet" value={sourceId} onChange={(e) => setSourceId(e.target.value)} style={felt}>
           <option value="">Vælg kilde …</option>

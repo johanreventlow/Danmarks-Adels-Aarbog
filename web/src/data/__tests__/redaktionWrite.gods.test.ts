@@ -85,7 +85,7 @@ describe('tilfoejEjerforhold (byejendom-ejerforhold)', () => {
 describe('kildeløse godsrelationer afvises (#749)', () => {
   const estate = { objektType: 'estate', objektId: '3', rolle: 'ejer', periodeRaw: null };
   const org = { objektType: 'organisation', objektId: '3', rolle: 'medlem', periodeRaw: null };
-  it.each(['tilfoejRelation', 'gods', 'relation'] as const)('%s med objektType estate giver intet kald', (art) => {
+  it.each(['tilfoejRelation', 'gods', 'relation', 'hverv'] as const)('%s med objektType estate giver intet kald', (art) => {
     expect(buildRpcCall(ch({ art, subjektType: 'person', subjektId: '7', payload: estate }))).toBeNull();
   });
   it('hverv/tilfoejRelation med organisation er uændret', () => {
@@ -97,6 +97,11 @@ describe('kildeløse godsrelationer afvises (#749)', () => {
   it('planCall kaster for estate og giver forslag for organisation', () => {
     expect(() => planCall(ch({ art: 'tilfoejRelation', subjektType: 'person', subjektId: '7', payload: estate }), 'redaktion')).toThrow();
     expect(() => planCall(ch({ art: 'gods', subjektType: 'person', subjektId: '7', payload: estate }), 'redaktion')).toThrow();
+    for (const art of ['relation', 'hverv'] as const) {
+      for (const rolle of ['redaktion', 'medlem'] as const) {
+        expect(() => planCall(ch({ art, subjektType: 'person', subjektId: '7', payload: estate }), rolle)).toThrow();
+      }
+    }
     expect(planCall(ch({ art: 'tilfoejRelation', subjektType: 'person', subjektId: '7', payload: org }), 'medlem').fn).toBe('red_suggest');
   });
 });

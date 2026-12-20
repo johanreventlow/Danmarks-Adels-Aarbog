@@ -3,7 +3,7 @@
 // Oversætter en UI-redigering ("change") til ét RPC-kald mod skrive-laget (Task 3–6).
 // Ren build-funktion (buildRpcCall) er netværksfri og unit-testes; submitChange udfører.
 import { supabase } from '../supabase';
-import { datoGraenserFor, godsFejlTekst, normaliserOcrDato,sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
+import { datoGraenserFor, godsFejlTekst, normaliserOcrDato, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
 import { performUpload } from './mediaUpload';
 import type { ResizedVariant } from './mediaUpload';
 import { MEDIA_FAKTATYPER } from './media';

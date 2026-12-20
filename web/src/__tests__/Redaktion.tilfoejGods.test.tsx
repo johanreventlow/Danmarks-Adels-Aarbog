@@ -77,7 +77,10 @@ describe('Tilføj gods fra personsiden', () => {
     render(<Redaktion />);
     const knap = await screen.findByText('+ Tilføj gods (med kilde)');
     expect(knap.getAttribute('title')).toBe('Vælg gods — kilden udfyldes på godsets side');
-    if (live) fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+    if (live) {
+      fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+      expect(await screen.findByText('LIVE · skriver til basen')).toBeTruthy();
+    }
     fireEvent.click(knap);
     expect(await screen.findByText('Vælg gods — kilden udfyldes på godsets side')).toBeTruthy();
     expect(await screen.findByText('Hovedgården')).toBeTruthy();

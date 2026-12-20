@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { navigate, usePath } from './router';
 import { Link } from './Link';
-import { personPath } from './data/nav';
+import { personPath, redaktionPersonPath } from './data/nav';
 import { sammeSomEtiket } from './data/sammeSom';
 import { SammenlignUdgaver } from './components/SammenlignUdgaver';
 import { FeedStyring } from './components/FeedStyring';
@@ -3415,7 +3415,7 @@ function ForaeldreKonflikterListe({ onOpen }: { onOpen: (personId: string) => vo
         <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen forældre-konflikter — alle personer har én afklaret forældrefamilie.</div>
       ) : (
         rows.map((r) => (
-          <Link key={r.factId} href={`/redaktion/person/${r.personId}`} onNavigate={() => onOpen(String(r.personId))}
+          <Link key={r.factId} href={redaktionPersonPath(String(r.personId))} onNavigate={() => onOpen(String(r.personId))}
             style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 13px', marginBottom: 8,
               border: '1px solid rgba(136,26,51,.25)', borderRadius: 10, background: '#faf1dc' }}>
             <span style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux }}>{r.status ?? 'omstridt'}</span>

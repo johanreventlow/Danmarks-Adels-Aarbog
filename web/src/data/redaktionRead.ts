@@ -900,7 +900,6 @@ export type SletPreview = {
   sletningBlokeret: boolean;
 };
 
-// Kaster ved fejl (P11): et tomt overblik må ikke se ud som »intet at slette« eller vælge en vej.
 // Redaktørlæsning af ét godses ejerforhold med udgave (#749). Kun til redaktionsskærme.
 export type GodsEjerforhold = { relationId: string; personId: string; rolle: string; periode: string | null; udgave: string | null };
 type RawRel = { id: number; subjekt_type: string; subjekt_id: number; objekt_type: string; objekt_id: number; rolle: string; periode_raw: string | null };
@@ -957,6 +956,7 @@ export async function fetchGodsEjerforhold(estateId: string): Promise<GodsEjerfo
   return mapGodsEjerforhold(rels, assertions, citations, sources);
 }
 
+// Kaster ved fejl (P11): et tomt overblik må ikke se ud som »intet at slette« eller vælge en vej.
 export async function fetchSletPreview(personId: string): Promise<SletPreview> {
   const { data, error } = await supabase.rpc('red_slet_person_preview', { p_person_id: Number(personId) });
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
