@@ -529,6 +529,20 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 96. Ti datarettelser fra dataauditten — LIVE i prod (2026-12-20)
+
+Kun data, ingen DDL. Projektejeren kørte `tools/dataaudit/rettelser/ti-rettelser.zsh`: backup, prøve (`PROEVE_OK` med
+fortryd-test) og kørsel (`KOERSEL_OK`). Ændringssæt **9789-9798**, ét pr. rettelse; rækkeantallene passede med øvelsen.
+Runbook: `docs/runbooks/2026-12-20-dataaudit-ti-rettelser.sql`; rapport: `docs/reviews/2026-12-20-dataaudit.md`.
+
+- 321 står i familie 212 (før 211). 679 viser † 1783 (DAA 1939); 2018-20's 1738 er bevaret som ikke-valgt påstand.
+- 753 og 1599 er koblet `samme_som` til 731 (relation 3985 og 3986 afløser 2702).
+- Faktum 9774 har sted 5 (Kiel); sted 871 bruges ikke længere af det.
+- Trukket tilbage: fakta 329, 330, 353, 9460 og 11167. Hændelse 443 er skjult.
+- Gods 256 og sted 1237 hedder »Quals«.
+
+Efterkontrolleret med læsninger 20/12. Fortryd: wrapperens `--fortryd`. Backup: `~/.private/dataaudit-ti-rettelser/`.
+
 ## 95. Steder: redaktøren retter og fjerner en navneforms detalje — blok `steder-navneform-detalje` — LIVE i prod (2026-12-12)
 
 **Kørt 12/12** efter grøn CI på PR #708 (`a5deb404`), generalprøve på frisk prod-kopi og projektejerens ja til

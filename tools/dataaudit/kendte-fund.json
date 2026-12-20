@@ -1,12 +1,6 @@
 [
  {
   "kontrol": "K1-05",
-  "noegle": "211:321:762:foedt_efter_moders_doed",
-  "grund": "Forkert ægteskab; rettelse 1 i runbooken",
-  "reference": "docs/reviews/2026-12-20-dataaudit.md"
- },
- {
-  "kontrol": "K1-05",
   "noegle": "166:270:718:foedt_efter_moders_doed",
   "grund": "Står sådan i begge bøger",
   "reference": "docs/reviews/2026-12-20-dataaudit.md"
@@ -24,39 +18,9 @@
   "reference": "docs/reviews/2026-12-20-dataaudit.md"
  },
  {
-  "kontrol": "K1-06",
-  "noegle": "122:679:vielse_efter_doed",
-  "grund": "Bogens trykfejl; rettelse 2",
-  "reference": "docs/reviews/2026-12-20-dataaudit.md"
- },
- {
   "kontrol": "K4-01",
   "noegle": "11866",
   "grund": "Citat fra en anden post; ingen skrivevej",
-  "reference": "docs/reviews/2026-12-20-dataaudit.md"
- },
- {
-  "kontrol": "K4-02",
-  "noegle": "11862",
-  "grund": "Ægtefællens data; rettelse 5",
-  "reference": "docs/reviews/2026-12-20-dataaudit.md"
- },
- {
-  "kontrol": "K4-02",
-  "noegle": "330",
-  "grund": "Ægtefællens data; rettelse 6",
-  "reference": "docs/reviews/2026-12-20-dataaudit.md"
- },
- {
-  "kontrol": "K4-02",
-  "noegle": "329",
-  "grund": "Ægtefællens data; rettelse 7",
-  "reference": "docs/reviews/2026-12-20-dataaudit.md"
- },
- {
-  "kontrol": "K4-02",
-  "noegle": "353",
-  "grund": "Ægtefællens data; rettelse 8",
   "reference": "docs/reviews/2026-12-20-dataaudit.md"
  },
  {

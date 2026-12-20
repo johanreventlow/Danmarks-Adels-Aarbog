@@ -1,4 +1,4 @@
--- UDKAST, ikke godkendt og ikke kørt mod prod. Ti rettelser fra dataauditten 2026-12-20 (docs/reviews/2026-12-20-dataaudit.md).
+-- KØRT i prod 2026-12-20 (ændringssæt 9789-9798). Ti rettelser fra dataauditten 2026-12-20 (docs/reviews/2026-12-20-dataaudit.md).
 -- Køres kun gennem tools/dataaudit/rettelser/ti-rettelser.zsh (--backup | --proeve | --jeg-mener-det | --fortryd).
 --   1  321   datter f. 1859: fra faderens første ægteskab (familie 211) til det andet (212), som begge bøger siger
 --   2  679   Claus Jørgen Schnell: dødsår 1783 (DAA 1939) vælges; 2018-20's trykte 1738 bevares som ikke-valgt påstand

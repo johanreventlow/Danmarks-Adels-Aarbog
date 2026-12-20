@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# Ti rettelser fra dataauditten 2026-12-20. UDKAST: kræver projektejerens ja. SQL: docs/runbooks/2026-12-20-dataaudit-ti-rettelser.sql.
+# Ti rettelser fra dataauditten 2026-12-20. Kørt i prod 2026-12-20; kun --fortryd er relevant nu. SQL: docs/runbooks/2026-12-20-dataaudit-ti-rettelser.sql.
 # Præcis ét flag:
 #   --backup        pg_dump -Fc til ~/.private/dataaudit-ti-rettelser/ (chmod 600) + sha256
 #   --proeve        kørslen + fortryd-test i én transaktion, som rulles tilbage; skal ende med PROEVE_OK
@@ -12,7 +12,7 @@ umask 077
 HER=${0:A:h}; REPO=${HER:h:h:h}
 typeset -A PIN
 PIN=(
-  $REPO/docs/runbooks/2026-12-20-dataaudit-ti-rettelser.sql ec06d2d2d2088b1e84b3ac7d2516057a34129747df84cb72aac1e86d31f3fcfe
+  $REPO/docs/runbooks/2026-12-20-dataaudit-ti-rettelser.sql c74efd2632ff2acfb373724fd955533a1f2c20f65c0ff8ef62ef36467dc83cee
   $REPO/docs/runbooks/2026-12-20-dataaudit-ti-rettelser-fortryd-test.sql 5323dca6ffddb88812879abdfa087e39b676522e8108d1f867801c6271655ee3
   $HER/fortryd.sql 74fe8907ddc19950ce93b42ff8f3427c37e61063606d539495decaab539a69d6
 )

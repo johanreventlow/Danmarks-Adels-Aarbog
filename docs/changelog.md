@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-20 — Dataaudit og ti rettelser
+
+Ny skrivebeskyttet kvalitetskontrol af hele basen, som køres efter hver import (`tools/dataaudit/README.md`): 59
+kontroller, heraf 24 pålidelige med en plantet fejl i testen. Første kørsel gav 82 fund. Ti klare fejl er rettet i prod
+(`docs/database-current-state.md` §96), bl.a. et barn i forkert ægteskab, en person, der stod to gange, og fire
+oplysninger, som tilhørte ægtefællen. Rapport: `docs/reviews/2026-12-20-dataaudit.md`.
+
 ## 2026-12-19 — Slægtens kort: filtrene på kortet og fuld skærm (#652, PR #728)
 
 Vælgerne over slægtens kort (linje, periode, lag) ligger nu inde på kortet som tre knapper, der folder ud og lukker

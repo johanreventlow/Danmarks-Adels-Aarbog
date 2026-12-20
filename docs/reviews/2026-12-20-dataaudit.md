@@ -1,6 +1,6 @@
 # Dataaudit 2026-12-20
 
-**Status:** udkast til projektejerens godkendelse. Intet er skrevet til prod. Alle forespørgsler mod prod var SELECT med en skrivebeskyttet rolle.
+**Status:** godkendt af projektejeren, og de ti rettelser er kørt i prod 2026-12-20 (ændringssæt 9789-9798, `docs/database-current-state.md` §96). Selve auditten brugte kun SELECT. Fundene herunder viser tilstanden før rettelserne.
 
 **Kort sagt:** Auditten fandt 15 fejl med høj sikkerhed (16 fund, fordi den afkortede biografi blev fundet i to områder). Ti af dem kan rettes med de eksisterende redaktørfunktioner og ligger klar i en runbook. Læserne får i dag seks datouenigheder mellem udgaverne uden nogen note.
 
@@ -100,7 +100,7 @@ Kørslen stopper, før noget skrives, hvis en række ikke står som målt. Antal
 
 **Kørslen**
 
-- Runbooken er kun øvet på en lokal, syntetisk base. Prøven i prod er ikke kørt; den er dit trin. Runbookens forudsætninger er kørt som SELECT mod prod, og alle er opfyldt.
+- Runbooken er øvet lokalt og derefter prøvet og kørt i prod af projektejeren 2026-12-20.
 - Kontrollerne er kørt mod prod én for én af agenterne. Den samlede `audit.zsh` er ikke kørt mod prod; K4-04, K4-05 og K4-12 mangler en kørsel i deres endelige form.
 - 35 kandidatlister er kun prøvet for, om de kan køre, og om de skjuler levende. K4-10 er aldrig prøvet på en kendt fejl.
 
