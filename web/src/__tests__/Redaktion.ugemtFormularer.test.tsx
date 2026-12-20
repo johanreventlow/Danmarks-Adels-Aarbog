@@ -163,7 +163,7 @@ beforeEach(() => {
   mocks.fetchSources.mockResolvedValue([{ id: -61, titel: 'Opdigtet bog', udgave: 'DAA 1901', aar: 1901, slags: 'bog' }]);
   mocks.fetchPersonEvidence.mockImplementation(async (id: string) => (id === '-1' ? HELE() : { felter: {}, koen: null }));
   mocks.fetchHaendelserForPerson.mockResolvedValue([]);
-  mocks.fetchStoriesForPerson.mockImplementation(async (id: string) => (id === '-1'
+  mocks.fetchStoriesForPerson.mockReset().mockImplementation(async (id: string) => (id === '-1'
     ? [historie(-81, 'Opdigtet historie', 'Gammel historietekst'), historie(-82, 'Anden historie', 'Anden tekst')] : []));
   mocks.fetchNarrativer.mockResolvedValue([
     { id: -91, sourceId: -61, udgave: 'DAA 1901', sourceTitel: null, tekst: 'Linjens tekst', privat: false, side: '' },
@@ -488,6 +488,89 @@ describe('historielisten er aldrig ældre end det sidst gemte (I2)', () => {
     fireEvent.click(privat());
     klik('Gem historie');
     await ventSendt(2); // stadig en kladde: intet spørgsmål
+  });
+
+  // Runde 2: historien gemmes, men kilderne fejler. Så er kilderne ikke gemt, heller ikke når redaktøren ikke har rørt dem.
+  const kildefejl = async () => {
+    mocks.submitChange.mockImplementation(async (c: { art: string }) => {
+      if (c.art === 'setStoryKilder') throw new Error('opdigtet kildefejl');
+      return svar(false, c.art === 'opretStory' ? -83 : undefined);
+    });
+    klik('Gem historie');
+    fireEvent.click(within(await screen.findByRole('dialog', { name: /Gem historiekilder fejlede/ })).getByRole('button', { name: 'Luk' }));
+    await iRo();
+  };
+  const kilde = () => (screen.queryByPlaceholderText('Side') as HTMLInputElement | null)?.value;
+  const naesteGemSenderKilden = async (storyId: number) => {
+    mocks.submitChange.mockClear().mockResolvedValue(svar(false));
+    klik('Gem historie');
+    await waitFor(() => expect(noegler()).toEqual([]));
+    expect(mocks.submitChange.mock.calls.map(([c]) => c.art)).toEqual(['redigerStory', 'setStoryKilder']);
+    expect(mocks.submitChange.mock.calls[1][0]).toMatchObject({ storyId, kilder: [{ sourceId: -61, side: '5' }] });
+  };
+  const aabnForudfyldt = async () => {
+    mocks.fetchHaendelserForPerson.mockResolvedValue([{ id: -41, klausul: 'Opdigtet hændelse', kategori: 'ANDET', dato: { min: '1701-01-01', max: '1701-12-31', qualifier: null, raw: '1701' },
+      feedStatus: 'kandidat', narrativeId: null, spanStart: null, spanLaengde: null, factId: null, relationId: null, sourceId: -61, sourceTitel: 'Opdigtet bog', side: '5' }]);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Historie' }));
+    expect(kilde()).toBe('5');
+    live();
+  };
+  test('ny historie uden gyldigt id fra basen: kilderne blev aldrig sendt, så den urørte historie er ugemt', async () => {
+    await aabnForudfyldt();
+    mocks.submitChange.mockResolvedValue(svar(false));
+    klik('Gem historie');
+    fireEvent.click(within(await screen.findByRole('dialog', { name: /Opret historie fejlede/ })).getByRole('button', { name: 'Luk' }));
+    expect(kilde()).toBe('5');
+    expect(noegler()).toEqual(['historie:ny']);
+  });
+  test('ny historie med forudfyldt kilde, kun kilderne fejler: kilden står og er ugemt, og næste gem sender den (N1)', async () => {
+    await aabnForudfyldt();
+    mocks.fetchStoriesForPerson.mockResolvedValue([...historier(), historie(-83, '', 'Opdigtet hændelse')]); // gemt uden kilder
+    await kildefejl();
+    expect(kilde()).toBe('5');
+    expect(noegler()).toEqual(['historie:-83']);
+    await naesteGemSenderKilden(-83);
+  });
+  test('eksisterende historie med urørt kilde, kun kilderne fejler: kilden er ugemt, også når serveren svarer med en anden (N1)', async () => {
+    mocks.fetchStoriesForPerson.mockResolvedValue(historier({ kilder: [{ sourceId: -61, side: '5' }] }));
+    render(<App />);
+    skriv(await aabnHistorie(), 'Ny historietekst');
+    live();
+    mocks.fetchStoriesForPerson.mockResolvedValue(historier({ tekst: 'Ny historietekst', kilder: [{ sourceId: -61, side: '9' }] }));
+    await kildefejl();
+    expect(kilde()).toBe('5');
+    expect(noegler()).toEqual(['historie:-81']);
+    await naesteGemSenderKilden(-81);
+  });
+  test.each([['alt er gemt', false], ['kun kilderne fejler', true]])('gem på A, til B og tilbage, før listen er hentet (%s): historien gøres ikke til en kladde, og hele listen kommer (N3)', async (_navn, fejler) => {
+    mocks.fetchStoriesForPerson.mockResolvedValue(historier({ status: 'publiceret' }));
+    render(<App />);
+    skriv(await aabnHistorie(), 'Ny historietekst');
+    live();
+    const svaret = udsat<unknown>();
+    mocks.submitChange.mockReturnValueOnce(svaret.loefte);
+    if (fejler) mocks.submitChange.mockRejectedValueOnce(new Error('opdigtet kildefejl'));
+    klik('Gem historie');
+    fireEvent.click(screen.getByRole('link', { name: /Bent Eksempel/ }));
+    await findUgemtDialog();
+    klik('Forlad uden at gemme');
+    await screen.findByText('id -2');
+    const ny = udsat<unknown>();
+    mocks.fetchStoriesForPerson.mockReset().mockReturnValueOnce(new Promise(() => {})).mockReturnValueOnce(ny.loefte);
+    fireEvent.click(screen.getByRole('link', { name: /Anna Eksempel/ }));
+    await waitFor(() => expect(mocks.fetchStoriesForPerson).toHaveBeenCalledTimes(1));
+    await act(async () => { svaret.loes(svar(false)); });
+    await iRo();
+    expect(screen.queryByText('Ny historietekst')).toBeNull(); // dens status kendes ikke endnu
+    expect(mocks.fetchStoriesForPerson).toHaveBeenCalledTimes(2);
+    await act(async () => { ny.loes(historier({ status: 'publiceret', tekst: 'Ny historietekst' })); });
+    expect(screen.getByText('Anden tekst')).toBeTruthy();
+    if (fejler) fireEvent.click(within(screen.getByRole('dialog', { name: /fejlede/ })).getByRole('button', { name: 'Luk' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Redigér' })[0]);
+    fireEvent.click(privat());
+    klik('Gem historie');
+    expect(await screen.findByRole('dialog', { name: 'Skjul historien for læserne?' })).toBeTruthy();
   });
 
   const fortryd = async () => {

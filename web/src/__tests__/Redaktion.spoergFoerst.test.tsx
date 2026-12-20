@@ -609,6 +609,7 @@ describe('spørg først — historiens »Privat« ved gem (S2)', () => {
       ? Promise.reject(new Error('opdigtet kildefejl')) : Promise.resolve(svar())));
     const privatBoks = await aabnRedigering('publiceret', true);
     fireEvent.click(privatBoks); // privat slås fra
+    mocks.fetchStoriesForPerson.mockResolvedValue([{ ...historie('publiceret'), privat: false }]); // det, der nu står i basen
     gem();
     fireEvent.click(within(await dialog()).getByRole('button', { name: 'Vis historien' }));
     await waitFor(() => expect(mocks.submitChange.mock.calls.map(([c]) => c.art)).toEqual(['redigerStory', 'setStoryKilder']));

@@ -86,8 +86,11 @@ const storyUdkastFra = (story: StoryPost): StoryDraft => ({
   dateQualifier: story.dato.qualifier ?? '', dateRaw: story.dato.raw ?? '',
   kilder: story.kilder.map((k) => ({ sourceId: k.sourceId, side: k.side ?? '' })),
 });
+// Det, en åben historie sammenlignes med. kilder: null = historien er gemt, men ikke kilderne: de er ugemte, uanset om
+// redaktøren har rørt dem (en forudfyldt kilde er netop ikke rørt), og uanset hvad serveren har.
+type StoryStart = Omit<StoryDraft, 'kilder'> & { kilder: StoryDraft['kilder'] | null };
 // Nye data til en åben historie: de felter, redaktøren har ændret siden start, bliver stående; resten følger serveren.
-const medNyeStoryData = (udkast: StoryDraft, start: StoryDraft, ny: StoryDraft): StoryDraft => Object.fromEntries(
+const medNyeStoryData = (udkast: StoryDraft, start: StoryStart, ny: StoryDraft): StoryDraft => Object.fromEntries(
   (Object.keys(ny) as (keyof StoryDraft)[]).map((k) => [k, JSON.stringify(udkast[k]) === JSON.stringify(start[k]) ? ny[k] : udkast[k]])) as StoryDraft;
 type NarrativUdkast = { tekst: string; privat: boolean; side: string };
 const TOMT_NARRATIV: NarrativUdkast = { tekst: '', privat: false, side: '' };
@@ -344,7 +347,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const [haendelser, setHaendelser] = useState<HaendelsePost[]>([]);
   const [stories, setStories] = useState<StoryPost[]>([]);
   const [storyEditor, setStoryEditor] = useState<StoryDraft | null>(null);
-  const [storyStart, setStoryStart] = useState<StoryDraft | null>(null); // det, formularen åbnede med (#552)
+  const [storyStart, setStoryStart] = useState<StoryStart | null>(null); // det, formularen åbnede med (#552)
   const [storySaving, setStorySaving] = useState(false);
   const storySaveGuardRef = useRef(createStorySaveGuard());
   const [haendelseNotice, setHaendelseNotice] = useState('');
@@ -1003,7 +1006,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const nu = stories.find((x) => x.id === id);
     if (nu && storyEditor && storyStart) {
       const ny = storyUdkastFra(nu);
-      setStoryEditor(medNyeStoryData(storyEditor, storyStart, ny)); setStoryStart(ny);
+      setStoryEditor(medNyeStoryData(storyEditor, storyStart, ny));
+      setStoryStart(storyStart.kilder === null ? { ...ny, kilder: null } : ny);
       return;
     }
     // Kun en historie, der var på listen og nu er væk: en nyoprettet kan mangle på den, til listen er hentet.
@@ -1577,7 +1581,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     try {
       const outcome = await saveStoryWithSources(change, kilder, run);
       // Historien er gemt, også når redaktøren har forladt editoren imens (fx til kvalitetsarket): personens data skal følge med,
-      // så længe det er den samme person. Er kun kilderne fejlet, beholder listen historiens gamle kilder.
+      // så længe det er den samme person. Er kun kilderne fejlet, beholder listen historiens gamle kilder. En eksisterende historie,
+      // der mangler på listen (personen er netop åbnet igen), tilføjes ikke her: dens status kendes først, når der er hentet.
       if ((outcome.status === 'saved' || outcome.status === 'sources-failed') && erValgt('person', personId)) {
         const { storyId } = outcome;
         const felter = {
@@ -1589,10 +1594,11 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           }) } : {}),
         };
         retHistorier((alle) => (alle.some((x) => x.id === storyId) ? alle.map((x) => (x.id === storyId ? { ...x, ...felter } : x))
-          : [...alle, { id: storyId, status: 'kladde', publiceretDato: null, factId: null, relationId: null, historicalEventId: null, kilder: [], ...felter }]));
-        if (outcome.status === 'saved') hentPerson(personId, { skipMedia: true });
+          : storyEditor.storyId != null ? alle : [...alle, { id: storyId, status: 'kladde', publiceretDato: null, factId: null, relationId: null, historicalEventId: null, kilder: [], ...felter }]));
+        hentPerson(personId, { skipMedia: true });
       }
       if (!storySaveGuardRef.current.isCurrent(saveToken)) return;
+      if (outcome.status === 'sources-failed' || outcome.status === 'invalid-story-id') setStoryStart((start) => start && { ...start, kilder: null });
       if (outcome.status === 'sources-failed') {
         setStoryEditor((draft) => draft ? { ...draft, storyId: outcome.storyId } : draft);
         return;
