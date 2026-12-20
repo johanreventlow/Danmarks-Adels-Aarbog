@@ -21,7 +21,9 @@
 #
 # Forbindelsen: SUPABASE_HOST/PORT/USER/PASSWORD/DB/SSLMODE i ~/.Renviron (udskrives aldrig); brugeren eller værten skal nævne
 # prods projekt-id. Test: L1B_DDL_TEST=1 bruger PG*-miljøet mod en LOKAL unix-socket i stedet og skriver backup og udskrifter
-# under L1B_DDL_PRIVAT_ROD (kun til lokale prøver; prods projekt-id må da ikke stå i miljøet).
+# under L1B_DDL_PRIVAT_ROD (kun til lokale prøver; prods projekt-id må da ikke stå i miljøet). L1B_DDL_TEST skal være præcis 1
+# eller usat; alt andet stopper med exit 2. Sessionerne hedder application_name 7b-l1b-ddl (PGAPPNAME). Mistes forbindelsen
+# under deploy, siger scriptet UDFALD UKENDT og peger på --foer.
 set -euo pipefail
 setopt NO_XTRACE
 umask 077
@@ -30,8 +32,8 @@ zmodload zsh/datetime
 PROD_ID=xjnvdhajfyrcytatnzos
 SHA_RYGRAD=7cec394a3ec238fb0e5990472b6564113cae8330671595bbba32228d0100e1f3
 SHA_FORTRYD=569834e81ce6d7c8a63fee70c0998318f97417ac768af79da0d0aaa8a15ef5bd
-SHA_FOER=68eb8c80f62ca6220f393d6076237f1ed97121033b247bd731211bc0ead891c8
-SHA_LAASE=07f4bfb2f18d39983fba30d946c2fda614f51263f841e34fbd85113571f55e66
+SHA_FOER=38819b259e3a13d1d0812dc0725aaa31c15bd1b209a58b10e9c669a4a79f97ec
+SHA_LAASE=6090a21789bf2769fc7c7f1b25e52f03449456d48a32dbcddafd75bfdf5cf467
 SHA_ENHEDER=3d37f81ec78648350f2e2f1e1bb8bd5cb3dab33b0952c65378ff03ec2ddcee17
 ENHEDER=(import-rygrad-l1b import-fortryd-l1b import-evidens-l1a creation-import-l0 kortredaktoer-602 steder-kontekst steder-navneform)
 
@@ -61,12 +63,19 @@ F_FOER=$REPO/docs/runbooks/2026-12-20-7b-l1b-import-foer.sql
 F_LAASE=$REPO/docs/runbooks/2026-12-20-7b-l1b-laase-rapport.sql
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
-TEST=0; [[ "${L1B_DDL_TEST:-}" == 1 ]] && TEST=1
+# Testflaget skal være præcis 1 eller helt usat; alt andet (true, yes, 0, tom streng …) er en fejl, aldrig et fald til prod.
+if [[ -z ${L1B_DDL_TEST+x} ]]; then
+  TEST=0
+  [[ -z ${L1B_DDL_PRIVAT_ROD+x} ]] || { print -u2 "STOP: L1B_DDL_PRIVAT_ROD er sat uden L1B_DDL_TEST=1 — test eller prod?"; exit 2; }
+elif [[ $L1B_DDL_TEST == 1 ]]; then
+  TEST=1
+else
+  print -u2 "STOP: L1B_DDL_TEST skal være 1 eller usat (fik '${L1B_DDL_TEST}'); intet kørt"; exit 2
+fi
 if (( TEST )); then
   [[ -n ${L1B_DDL_PRIVAT_ROD:-} ]] || stop "testtilstand kræver L1B_DDL_PRIVAT_ROD"
   UD=$L1B_DDL_PRIVAT_ROD/7b-l1b
 else
-  unset L1B_DDL_PRIVAT_ROD
   UD=$HOME/.private/7b-l1b
 fi
 mkdir -p "$UD" && chmod 700 "$UD"
@@ -90,6 +99,10 @@ for e in $ENHEDER; do
   cat $T/v-$e.sql >> $T/enheder.sql
 done
 [[ "$(sha $T/enheder.sql)" == $SHA_ENHEDER ]] || stop "verify-enhederne har sha256 $(sha $T/enheder.sql), godkendt $SHA_ENHEDER; intet kørt"
+# Kør præcis de kontrollerede bytes: kopiér til tempmappen og kontrollér kopien.
+cp $F_FOER $T/foer.sql; cp $F_LAASE $T/laase.sql
+F_FOER=$T/foer.sql; F_LAASE=$T/laase.sql
+[[ "$(sha $F_FOER)" == $SHA_FOER && "$(sha $F_LAASE)" == $SHA_LAASE ]] || stop "kopien af før-filen eller låserapporten afviger; intet kørt"
 HEAD=$(cd $REPO && git rev-parse HEAD)
 print "Checkout $HEAD · SHA-256 OK: import-rygrad-l1b ${SHA_RYGRAD[1,12]}…, import-fortryd-l1b ${SHA_FORTRYD[1,12]}…, før-fil, låserapport, ${#ENHEDER} verify-enheder"
 
@@ -103,11 +116,18 @@ if [[ $TILSTAND == toerloeb ]]; then
 fi
 
 # --- 2. forbindelsen -----------------------------------------------------------------------------------------------------
-unset PGOPTIONS PGHOSTADDR PGSERVICE PGSERVICEFILE
 if (( TEST )); then
+  # Samme vagter som generalprøven: kun en lokal unix-socket.
   [[ "$(env)" != *$PROD_ID* ]] || stop "testtilstand må aldrig pege på prod (projekt-id i miljøet)"
-  [[ -z "${PGHOST:-}" || "${PGHOST:-}" == /* ]] || stop "testtilstand tillader kun en lokal unix-socket (PGHOST: ${PGHOST:-tom})"
+  for v in PGSERVICE PGSERVICEFILE PGHOSTADDR; do [[ -z "${(P)v:-}" ]] || stop "testtilstand: $v er sat; kun en lokal socket er tilladt"; done
+  [[ -z "${PGHOST:-}" || ( "${PGHOST:-}" == /* && "${PGHOST:-}" != *,* ) ]] || stop "testtilstand tillader kun én lokal unix-socket (PGHOST: ${PGHOST:-tom})"
   [[ -n "${PGDATABASE:-}" ]] || stop "testtilstand kræver PGDATABASE"
+fi
+unset PGOPTIONS PGHOSTADDR PGSERVICE PGSERVICEFILE
+export PGAPPNAME=7b-l1b-ddl
+if (( TEST )); then
+  srv=$(psql -X -At -c "SELECT coalesce(host(inet_server_addr()),'')") || stop "testtilstand: kan ikke forbinde til $PGDATABASE"
+  [[ -z "$srv" ]] || stop "testtilstand: serveren svarer over TCP ($srv), ikke unix-socket"
 else
   for v in PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE PGSSLMODE PGSSLROOTCERT PGPASSFILE; do unset $v; done
   while IFS='=' read -r k v; do
@@ -171,9 +191,14 @@ case $TILSTAND in
     forvent=$([[ $BLOK == rygrad ]] && print foer || print mellem)
     ud=$UD/deploy-$BLOK-$STEMPEL.txt
     t=$EPOCHREALTIME
-    if ! "${P[@]}" -1 -v forvent=$forvent -f $F_FOER -c '\timing on' -f $T/$BLOK.sql -f $F_LAASE > $ud 2>&1; then
-      grep -E 'ERROR|L1B_' $ud | sed -E 's/^psql:[^ ]* //' >&2 || true
-      stop "import-$BLOK-l1b er IKKE kørt: transaktionen er rullet tilbage (udskrift $ud). 55P03/57014: find låseholderen og prøv igen; andre fejl: stop og afklar"
+    rc=0
+    "${P[@]}" -1 -v forvent=$forvent -f $F_FOER -c '\timing on' -f $T/$BLOK.sql -f $F_LAASE > $ud 2>&1 || rc=$?
+    if (( rc != 0 )); then
+      grep -E 'ERROR|FATAL|L1B_|connection .*lost|server closed|could not' $ud | sed -E 's/^psql:[^ ]* //' >&2 || true
+      if (( rc == 2 )) || grep -qE 'FATAL|connection to server was lost|server closed the connection|could not receive data|SSL SYSCALL' $ud; then
+        stop "forbindelsen til serveren gik tabt under import-$BLOK-l1b (psql exit $rc; udskrift $ud). UDFALD UKENDT — kør --foer for at se tilstanden (L1B_TILSTAND), før noget køres igen"
+      fi
+      stop "import-$BLOK-l1b er IKKE kørt: transaktionen er rullet tilbage (psql exit $rc; udskrift $ud). 55P03/57014: find låseholderen (runbook afsnit 4) og prøv igen; andre fejl: stop og afklar"
     fi
     grep -q L1B_LAASE_RAPPORT_OK $ud || stop "låserapporten mangler i udskriften $ud — tjek med --efter, om blokken er committet"
     COMMITTET=1
@@ -184,13 +209,13 @@ case $TILSTAND in
     if [[ $BLOK == rygrad ]]; then
       e=import-rygrad-l1b
       if "${P[@]}" -1 -c 'SET TRANSACTION READ ONLY' -f $T/v-$e.sql > $UD/efter-$STEMPEL-$e.txt 2>&1 && grep -q "OK: $e" $UD/efter-$STEMPEL-$e.txt; then
-        print "Verify $e: OK"; print "DEPLOY_OK: rygrad. Næste: koer-blok.zsh fortryd (tørløb), derefter fortryd --jeg-mener-det"
+        print "Verify $e: OK"; print "DEPLOY_OK: rygrad$([[ $TEST == 1 ]] && print ' (testtilstand)'). Næste: koer-blok.zsh fortryd (tørløb), derefter fortryd --jeg-mener-det"
       else
         stop "verify $e er ikke grøn efter blokken (udskrift $UD/efter-$STEMPEL-$e.txt)"
       fi
     else
       efterkontrol || stop "efterkontrollen er ikke grøn (udskrifter i $UD)"
-      print "DEPLOY_OK: begge blokke er i prod$( (( NABO_ROED )) && print " (men en naboenhed er rød — se ovenfor)"). Næste: get_advisors og runbookens efterkontrol"
+      print "DEPLOY_OK: begge blokke er i $([[ $TEST == 1 ]] && print 'testbasen (testtilstand)' || print prod)$( (( NABO_ROED )) && print " (men en naboenhed er rød — se ovenfor)"). Næste: get_advisors og runbookens efterkontrol"
     fi
     ;;
 esac
