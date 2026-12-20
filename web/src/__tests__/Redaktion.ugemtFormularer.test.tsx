@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   fetchPersonRelationer: vi.fn(), fetchSammeSomLinks: vi.fn(), fetchRedPersonMedia: vi.fn(), fetchForaeldreUkendtMarkering: vi.fn(),
   fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(), fetchHistorik: vi.fn(), fetchMediaFakta: vi.fn(),
   fetchLineages: vi.fn(), fetchPersonNarrativeRecords: vi.fn(), fetchOverviewMarks: vi.fn(), fetchPersonKvalitetsark: vi.fn(),
-  retOcrFelt: vi.fn(), fetchMediaBibliotek: vi.fn(), fetchMediaAnvendelse: vi.fn(), fetchEntityRecords: vi.fn(), fetchExistingMediaBySha: vi.fn(), signOut: vi.fn(),
+  retOcrFelt: vi.fn(), fetchMediaBibliotek: vi.fn(), fetchMediaAnvendelse: vi.fn(), fetchEntityRecords: vi.fn(), fetchExistingMediaBySha: vi.fn(), signOut: vi.fn(), fetchFamilieArk: vi.fn(),
 }));
 
 vi.mock('../data/personPurge', async (importOriginal) => ({
@@ -32,6 +32,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchBarnFamilie: mocks.fetchBarnFamilie, fetchMediaBibliotek: mocks.fetchMediaBibliotek,
   fetchMediaAnvendelse: mocks.fetchMediaAnvendelse, fetchEntityRecords: mocks.fetchEntityRecords, fetchLineages: mocks.fetchLineages,
   fetchPersonNarrativeRecords: mocks.fetchPersonNarrativeRecords, fetchOverviewMarks: mocks.fetchOverviewMarks,
+  fetchSammeSomPar: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../data/media', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/media')>()),
@@ -54,6 +55,10 @@ vi.mock('../data/personKvalitetsark', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/personKvalitetsark')>()),
   fetchPersonKvalitetsark: mocks.fetchPersonKvalitetsark, fetchPersonKvalitetsarkRaekke: vi.fn(),
   fetchOcrHistorik: vi.fn().mockResolvedValue([]), retOcrFelt: mocks.retOcrFelt,
+}));
+vi.mock('../data/familieArk', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data/familieArk')>()),
+  fetchFamilieArk: mocks.fetchFamilieArk,
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/historik', async (importOriginal) => ({
@@ -181,6 +186,9 @@ beforeEach(() => {
   mocks.fetchMediaAnvendelse.mockResolvedValue({ afbildet: [], mentions: [] });
   mocks.fetchMediaFakta.mockResolvedValue(new Map());
   mocks.fetchExistingMediaBySha.mockResolvedValue(null);
+  mocks.fetchFamilieArk.mockResolvedValue([{ familyId: '-8', type: 'vielse', partnere: [], boern: [], sourceIds: [], begivenheder: [{
+    factId: '-80', faktatype: 'vielse', sted: null, tilbagetrukket: false, paastande: [
+      { assertionId: '-81', dateRaw: '1702', dateMin: '1702-01-01', dateMax: '1702-12-31', valgt: true, sourceIds: [], sideTrykt: null, uforanderlig: false }] }] }]);
   mocks.loadModel.mockResolvedValue(null);
   mocks.fetchHistorik.mockResolvedValue([]);
   mocks.fetchPersonNarrativeRecords.mockReset().mockImplementation(async (id: number) => (id === -1 ? poster(post('A', 'A gammel'), post('B', 'B gammel')) : poster()));
@@ -665,8 +673,11 @@ describe('skift uden navigation spørger', () => {
       efter: () => { expect(screen.queryByText('Gem ændring')).toBeNull(); expect(screen.getByText('Gem rettelse')).toBeTruthy(); } },
     'anden historie': { forbered: async () => skriv(await aabnHistorie(), 'Ugemt'), gaa: () => fireEvent.click(screen.getAllByRole('button', { name: 'Redigér' })[1]), tekst: () => val(historieFelt()), ny: 'Ugemt',
       efter: () => expect(val(historieFelt())).toBe('Anden tekst') },
+    'anden familieformular': { forbered: async () => { act(() => navigate('/redaktion/family/-8')); fireEvent.click(await screen.findByRole('button', { name: 'Ret vielse 1702' })); skriv(screen.getByLabelText('Dato'), '1703'); },
+      gaa: () => klik('+ Tilføj skilsmisse'), tekst: () => val(screen.getByLabelText('Dato')), ny: '1703',
+      efter: () => { expect(screen.queryByRole('group', { name: 'Ret vielse' })).toBeNull(); expect(screen.getByRole('group', { name: 'Ny skilsmisse' })).toBeTruthy(); expect(val(screen.getByLabelText('Dato'))).toBe(''); } },
   };
-  test.each(['Liste/Kvalitetsark', 'udgavefane', 'celle i kvalitetsark', 'anden oplysning', 'anden historie'])('%s spørger ved ugemt tekst', async (navn) => {
+  test.each(['Liste/Kvalitetsark', 'udgavefane', 'celle i kvalitetsark', 'anden oplysning', 'anden historie', 'anden familieformular'])('%s spørger ved ugemt tekst', async (navn) => {
     const { forbered, gaa, tekst, ny, efter } = VEJE[navn];
     render(<App />);
     await screen.findByText('id -1');

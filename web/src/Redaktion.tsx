@@ -32,7 +32,7 @@ import { HistorikPanel, type FortrydUdfald } from './components/HistorikPanel';
 import { GodsRedigering } from './components/GodsRedigering';
 import { VaabenEjere } from './components/VaabenEjere';
 import { StedPlacering } from './components/kortredaktoer/StedPlacering';
-import { OpretPersonDialog, type OpretPersonInput } from './components/OpretPersonDialog';
+import { OPRET_PERSON_NOEGLE, OpretPersonDialog, type OpretPersonInput } from './components/OpretPersonDialog';
 import { FamilieArkVisning, familieTitel } from './components/FamilieArkVisning';
 import { fetchFamilieArk, tvillinger as findTvillinger, vielsesDato, aarAf, type FamilieArk } from './data/familieArk';
 import { LevendeKnap } from './components/LevendeKnap';
@@ -67,7 +67,7 @@ import { MediaDetaljeOverlay, MEDIA_FAKTA_ETIKET } from './components/MediaDetal
 import { UgemtDialog } from './components/UgemtDialog';
 import { bekraeftLinje, bekraeftUgemt, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './components/BekraeftDialog';
 import { KildepersonaKo } from './components/KildepersonaKo';
-import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, type KildeValg } from './components/KildeFelt';
+import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, sammeKilde, type KildeValg } from './components/KildeFelt';
 import { FELT_DEFS, EKSTRA_FELT_DEFS } from './data/redaktionFelter';
 import { T } from './theme';
 import { SignedImg } from './components/SignedImg';
@@ -117,6 +117,7 @@ const uploadNoegle = (nr: number) => `upload:${nr}`;
 const NY_UDGAVE_NOEGLE = 'narrativ:ny-udgave';
 // Et fieldset uden eget udseende: låser alle felter i én formular, mens den gemmes.
 const FELTGRUPPE = { border: 0, padding: 0, margin: 0, minWidth: 0 } as const;
+const foraeldetBjaelke: React.CSSProperties = { position: 'sticky', top: 0, zIndex: 5, display: 'flex', alignItems: 'center', gap: 12, padding: '9px 18px', background: T.surfaceGround, borderBottom: `1px solid ${T.danger}`, color: T.danger, fontSize: 13 };
 const beskyttelse = (r: PersonRelation) => (r.fraBogen ? (r.kildeUkendt ? KILDE_UKENDT : BOGENS_UDSAGN) : undefined);
 // Change-arter der kan ændre et materiale-galleri (Slice 0h) — bruges til at afgøre om
 // person-editorens/objekt-editorens medieliste skal genhentes efter et gemt kald.
@@ -206,8 +207,6 @@ function retKildeStart(o: Oplysning): KildeValg {
 // Medlemmer (ikke-redaktør) sender forslag via red_suggest, som kun bærer fritekst (spec: forslagskøen røres ikke). De
 // beholder derfor fritekstfeltet fra før #389, og »Ret« forudfylder det med visningsstrengen som før.
 const retFritekstStart = (o: Oplysning): KildeValg => ({ ...TOM_KILDE, note: kildeAf(o) === 'ingen kilde' ? '' : kildeAf(o) });
-const sammeKilde = (a: KildeValg, b: KildeValg) =>
-  a.sourceId === b.sourceId && a.sideTrykt === b.sideTrykt && a.bogensOrd === b.bogensOrd && a.note === b.note;
 
 // Fritekst-kildefeltet fra før #389 (til medlemmer): kun noten bruges; uden bog sendes den som p_kilde_fritekst.
 function FritekstKilde({ vaerdi, onChange, placeholder, style }: {
@@ -429,6 +428,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const [picker, setPicker] = useState<{ kind: 'barn' | 'partner' | 'unionPartner' | 'hverv' | 'gods' | 'sammeSom'; familyId?: string } | null>(null);
   // #553: opret person. kobling/derefter er sat, når oprettelsen starter fra »Vælg barn/partner«: den nye person kobles straks.
   const [opretPerson, setOpretPerson] = useState<{ navn: string; kobling?: string; derefter?: (id: string) => void } | null>(null);
+  const opretPersonRef = useRef(opretPerson);
+  opretPersonRef.current = opretPerson;
   const [pickQuery, setPickQuery] = useState('');
   // Flyt et barn til et af PERSONENS EGNE andre forhold (brugerfund 2026-07-02: forkert
   // mor/far-par). Ikke en fri søgning som `picker` ovenfor — bevidst begrænset til de forhold
@@ -518,14 +519,25 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const [familieArk, setFamilieArk] = useState<FamilieArk[] | 'fejl' | undefined>(undefined);
   const [familieTvillinger, setFamilieTvillinger] = useState<Map<string, string[]>>(new Map());
   const [familieRevision, setFamilieRevision] = useState(0);
+  // Er listen ikke frisk ('henter' eller 'fejl'), kan en påstand ikke åbnes til rettelse med sin gamle værdi (#552).
+  const [familieHentning, setFamilieHentning] = useState<'henter' | 'ok' | 'fejl'>('henter');
+  const genhentFamilier = useCallback(() => { setFamilieHentning('henter'); setFamilieRevision((v) => v + 1); }, []);
   useEffect(() => {
     if (entity !== 'family' || role !== 'redaktion') return;
     let alive = true;
+    setFamilieHentning('henter');
     Promise.all([fetchFamilieArk(), fetchSammeSomPar()])
-      .then(([ark, par]) => { if (alive) { setFamilieArk(ark); setFamilieTvillinger(findTvillinger(ark, par)); } })
-      .catch(() => { if (alive) setFamilieArk('fejl'); });
+      .then(([ark, par]) => {
+        if (!alive) return;
+        const id = valgtRef.current.recordId;
+        const tabt = ugemteLinjer(`familie:${id}`);
+        if (tabt.length && !ark.some((a) => a.familyId === id)) visFejl('En formular er lukket', 'Familien findes ikke længere. Det, du havde skrevet, er ikke gemt:', tabt);
+        setFamilieArk(ark); setFamilieTvillinger(findTvillinger(ark, par)); setFamilieHentning('ok');
+      })
+      // Fejler en genhentning, bliver den viste familie (og en åben formular) stående med en besked.
+      .catch(() => { if (alive) { setFamilieArk((foer) => (Array.isArray(foer) ? foer : 'fejl')); setFamilieHentning('fejl'); } });
     return () => { alive = false; };
-  }, [entity, role, familieRevision]);
+  }, [entity, role, familieRevision, visFejl]);
   useEffect(() => {
     setHoererUnder(undefined);
     if ((entity !== 'majorat' && entity !== 'estate') || !recordId) return;
@@ -787,7 +799,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     setEditingAssert(null); setLaesefejlAssert(null); setAddingFact(null); setAddingNyFelt(null);
     setScratch({}); setKildeValg({}); setKildeFejl({});
     setStoryEditor(null); setRetKildeHaendelse(null);
-    setNyUdgave(null);
+    setNyUdgave(null); setOpretPerson(null);
     setMediaDedup(null); setMediaPick(null); setMediaForm(TOM_MEDIAFORM);
     if (entity !== 'media') setMediaDetalje(null); // mediebiblioteket åbner selv det valgte billede
   }, [entity, recordId]);
@@ -1459,17 +1471,20 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // oprettelsen startede fra en vælger. I dry-run oprettes intet, så der er heller intet at koble.
   const opretPersonFlow = async (input: OpretPersonInput) => {
     const ctx = opretPerson;
+    const fra = valgtRef.current;
     const res = await run({ art: 'opretPerson', subjektType: 'person', subjektId: '', payload: {
       navn: input.navn, koen: input.koen, levende: input.levende, foedtRaw: input.foedtRaw,
       doedRaw: input.levende ? '' : input.doedRaw, titelRaw: input.titelRaw } }, 'Opret person');
     if (!res || res.dryRun) return; // fejlen står i fejlvinduet, og øvetilstand intet oprettes; dialogen bliver stående
-    setOpretPerson(null);
+    // Kun dialogen, der sendte: er redaktøren gået videre, kan en ny være åbnet imens.
+    if (opretPersonRef.current === ctx) { setOpretPerson(null); meldGemt(OPRET_PERSON_NOEGLE); }
     const nyId = !res.dryRun && 'result' in res && res.result != null ? String(res.result) : null;
     if (!nyId) return;
     try { setPersons(await fetchRedaktionPersoner()); } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
     loadModel({ collapse: false }).then(setModel).catch(() => {});
     if (ctx?.derefter) ctx.derefter(nyId);
-    else forladSikkert(() => { setQuery(''); openRecord('person', nyId); });
+    // Er redaktøren gået et andet sted hen imens, åbnes den nye person ikke oveni.
+    else if (erValgt(fra.entity, fra.recordId)) forladSikkert(() => { setQuery(''); openRecord('person', nyId); });
   };
 
   // Fortryd fra historik-panelet (issue #144): samme submitChange-flow som run(), men med
@@ -1680,7 +1695,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             {renderList()}
             <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
               {entity === 'person' && recordId && foraeldet && (
-                <div role="alert" style={{ position: 'sticky', top: 0, zIndex: 5, display: 'flex', alignItems: 'center', gap: 12, padding: '9px 18px', background: T.surfaceGround, borderBottom: `1px solid ${T.danger}`, color: T.danger, fontSize: 13 }}>
+                <div role="alert" style={foraeldetBjaelke}>
                   <span style={{ flex: 1 }}>Ændringen er gemt, men siden kunne ikke hentes igen. Det, du ser, kan være forældet: {foraeldet}</span>
                   <button type="button" onClick={() => hentPerson(recordId)}>Hent igen</button>
                 </div>
@@ -3232,7 +3247,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         return;
       }
       void runOgLuk(koblingsAendring(picker.kind, sid, picker.familyId, id), 'Tilføj', () => {
-        if (entity === 'family') setFamilieRevision((v) => v + 1); // #556: familiearket genhentes
+        if (entity === 'family') genhentFamilier(); // #556: familiearket genhentes
         setPicker(null); setPickQuery('');
       });
     };
@@ -3245,7 +3260,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       const fraFamilie = entity === 'family';
       setOpretPerson({ navn: pickQuery.trim(), kobling, derefter: (id) => {
         void run(koblingsAendring(kind, sid, familyId, id), 'Tilføj').then((r) => {
-          if (r && !r.dryRun && fraFamilie) setFamilieRevision((v) => v + 1);
+          if (r && !r.dryRun && fraFamilie) genhentFamilier();
         });
       } });
       setPicker(null); setPickQuery('');
@@ -3622,7 +3637,15 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       if (!ark) return <div style={{ padding: 30, color: T.inkMuted }}>Familie #{recordId} findes ikke.</div>;
       const info = (id: string) => { const p = persons.find((x) => x.id === id); return { navn: p?.navn ?? `#${id}`, aar: p?.aar ?? '' }; };
       return (
+        <>
+        {familieHentning === 'fejl' && (
+          <div role="alert" style={foraeldetBjaelke}>
+            <span style={{ flex: 1 }}>Familierne kunne ikke hentes igen. Det, du ser, kan være forældet.</span>
+            <button type="button" onClick={genhentFamilier}>Hent igen</button>
+          </div>
+        )}
         <FamilieArkVisning
+          key={ark.familyId}
           ark={ark}
           tvillinger={(familieTvillinger.get(ark.familyId) ?? []).map((id) => familieArk.find((a) => a.familyId === id)).filter((a): a is FamilieArk => !!a)}
           personInfo={info}
@@ -3632,11 +3655,14 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           run={run}
           spoerg={spoerg}
           onTilfoejBarn={(familyId) => setPicker({ kind: 'barn', familyId })}
-          onAendret={() => setFamilieRevision((v) => v + 1)}
+          onAendret={genhentFamilier}
+          hentning={familieHentning}
+          onTabt={(linjer) => visFejl('En formular er lukket', 'Oplysningen er ændret eller slettet imens. Det, du havde skrevet, er ikke gemt:', linjer)}
           sources={sources}
           kildelisteFejl={kildelisteFejl}
           dryRun={dryRun}
         />
+        </>
       );
     }
     if (entity === 'family') return (
