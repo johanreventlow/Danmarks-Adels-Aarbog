@@ -22,7 +22,7 @@ med kilde, påstand og konklusion findes.
 
 ## Fremgangsmåder
 1. **Ny funktion `red_opret_foraeldrefamilie`** (valgt). Navnet siger, hvad den gør. Unionsreglen og klienternes kald er uændrede.
-   Den koster tre adgangslister og en post i låseinventaret.
+   Den koster tre adgangslister.
 2. Tillad `p_partner_b IS NULL` i `red_opret_union`. Det giver færre lister, men en »union« med én part blander to begreber,
    og en klientfejl (manglende partner) ville så stille og roligt oprette en halv union.
 3. En stedfortræder, der fjernes igen. Det er fravalgt (anti-mål).
@@ -36,13 +36,13 @@ med kilde, påstand og konklusion findes.
 - `INSERT INTO family_member(family_id, person_id, rolle, ordinal, konfidens) VALUES (v_fam, p_foraelder, 'partner', NULL, NULL)`.
 - `RETURN v_fam`.
 - EXECUTE kun til `authenticated` (red_*-vagten), ikke anon.
+- Tager bevidst ikke fortryd/slet-låsen (R37B-6): den indsætter kun, som `red_opret_union`.
 
 En anden kendt forælder kan senere tilføjes med `red_tilfoej_partner`. Et barn kobles med `red_tilfoej_foraeldre_paastand` + `red_vaelg_foraeldre`.
 
 ## Leverance
 Én PR: funktionen i `schema.sql` og som navngiven blok i `db-migrations.sql`. De tre adgangslister: `db-rls.sql`
-red_allow_list, `db-verify.sql` authenticated-listen, `db-migrations.sql` `$public_red_revoke$`. Den skal også i
-`tests/sql/person-purge-lock-inventory.tsv`, plus en verify-enhed i `db-verify.sql` med opdigtede personer:
+red_allow_list, `db-verify.sql` authenticated-listen, `db-migrations.sql` `$public_red_revoke$`. Plus en verify-enhed i `db-verify.sql` med opdigtede personer:
 - én partner,
 - typen `union`,
 - et barn kan kobles, og der vælges forældre,
@@ -52,4 +52,4 @@ red_allow_list, `db-verify.sql` authenticated-listen, `db-migrations.sql` `$publ
 Prod-DDL kører først efter grøn CI og PE's ja. Mobil: ikke relevant, da ingen klient kalder funktionen endnu.
 
 ## Overladt til den, der bygger
-Den præcise placering i filerne og verify-enhedens navn. Det samme gælder, om låseinventaret genereres eller håndskrives (følg repoets værktøj).
+Den præcise placering i filerne og verify-enhedens navn. 
