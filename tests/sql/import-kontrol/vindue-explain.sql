@@ -7,7 +7,7 @@ BEGIN;
 \ir fortryd-alt.sql
 DO $m$
 DECLARE s jsonb; v_imp uuid; v_p bigint; v_t timestamptz; v_lav bigint; v_plan text; v_r text; v_start timestamptz; v_ant bigint:=300000;
-  v_cs0 bigint;
+  v_cs0 bigint; v_hoej bigint;
 BEGIN
   s:=pg_temp.ak_alt(95); v_imp:=(s->>'import')::uuid; v_p:=(s->'personer'->>'fk-a')::bigint;
   -- En million-skala historik EFTER importens skrivning (worst case: hele historikken ligger inden for opslagets interval): 300000 change_sets
@@ -38,6 +38,29 @@ BEGIN
      ORDER BY cs.created_at,ce.change_set_id LIMIT 1$q$,v_lav,private.import_vindue_persontabeller(),v_imp,ARRAY['person|{"id":1}']) LOOP
     RAISE NOTICE 'PLAN: %',v_plan;
   END LOOP;
+  -- Fristen er passeret (Task 17, fix-runde 1): opslaget afgrænses opad til sæt, der er ældre end fristen. (i) Alle de syntetiske sæt ligger EFTER
+  -- fristen: intet læses. (ii) De 150000 ældste syntetiske sæt flyttes til før fristen: kun de læses (halvdelen), og planen vises.
+  UPDATE private.creation_import_write SET created_at=clock_timestamp()-interval '20 days' WHERE import_id=v_imp;
+  UPDATE private.creation_import SET publiceret_at=clock_timestamp()-interval '15 days' WHERE id=v_imp;
+  v_start:=clock_timestamp();
+  PERFORM private.import_vindue_vurder(v_imp,false);
+  RAISE NOTICE '(i) frist passeret, alle sæt efter fristen: % ms',round(extract(epoch FROM clock_timestamp()-v_start)*1000);
+  UPDATE public.change_set SET created_at=clock_timestamp()-interval '16 days' WHERE id>v_cs0 AND id<=v_cs0+150000;
+  v_start:=clock_timestamp();
+  PERFORM private.import_vindue_vurder(v_imp,false);
+  RAISE NOTICE '(ii) frist passeret, halvdelen af sættene før fristen: % ms',round(extract(epoch FROM clock_timestamp()-v_start)*1000);
+  SELECT max(cs.id) INTO v_hoej FROM public.change_set cs WHERE cs.created_at<clock_timestamp()-interval '1 day';
+  SELECT min(cs.id) INTO v_lav FROM public.change_set cs WHERE cs.created_at>=clock_timestamp()-interval '20 days 1 hour';
+  RAISE NOTICE 'grænser (ii): % <= change_set_id <= %',v_lav,v_hoej;
+  FOR v_plan IN EXECUTE format($q$EXPLAIN (ANALYZE,BUFFERS,COSTS OFF,TIMING OFF) SELECT cs.created_at,ce.change_set_id,ce.tabel
+      FROM public.change_event ce JOIN public.change_set cs ON cs.id=ce.change_set_id
+     WHERE ce.change_set_id>=%s AND ce.change_set_id<=%s AND cs.created_at<clock_timestamp()-interval '1 day'
+       AND ce.tabel=ANY(%L::text[])
+       AND ((ce.tabel||'|'||coalesce(private.creation_import_pk(ce.tabel,coalesce(ce.efter,ce.foer))::text,''))=ANY(%L::text[]))
+     ORDER BY cs.created_at,ce.change_set_id LIMIT 1$q$,v_lav,v_hoej,private.import_vindue_persontabeller(),ARRAY['person|{"id":1}']) LOOP
+    RAISE NOTICE 'PLAN2: %',v_plan;
+  END LOOP;
+  UPDATE private.creation_import SET publiceret_at=NULL WHERE id=v_imp;
   -- Det typiske tilfælde: importen er ung (få sæt efter den): samme vurdering, intervallet er lille.
   DELETE FROM public.change_event WHERE change_set_id>v_cs0 AND change_set_id<=v_cs0+v_ant-100;
   DELETE FROM public.change_set WHERE id>v_cs0 AND id<=v_cs0+v_ant-100;

@@ -52,12 +52,13 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
          'purge_spoegelsesfamilie_alle_medlemmer','purge_barnloes_importaegtefaelle',
          'purge_fremmed_familie_ikke_spoegelse',
          'fremmed_change_set_lukker','aendring_og_tilbagefoering_lukker','vindue_foer_foerste_egne_change_set',
-         'egne_change_sets_lukker_ikke','fjorten_dage_lukker','frist_efter_skjul_lukker','kortred_praedikat_foelger_kolonnen',
+         'egne_change_sets_lukker_ikke','fjorten_dage_lukker','frist_efter_skjul_lukker','frist_afgraenser_opslaget','kortred_praedikat_foelger_kolonnen',
          'genaabn_kun_fra_fortrudt','ny_koersel_afspiller_ikke_gammel_batch','purge_change_set_lukker_vindue',
          'narrativ_fortryd_lukker_vindue','s8_genkoersel_efter_genaabn','fjernet_koepost_og_genaabn') AS gruppe_kendt,
        :'gruppe'='fremmed_change_set_lukker' AS g_v_fremmed, :'gruppe'='aendring_og_tilbagefoering_lukker' AS g_v_tilbage,
        :'gruppe'='vindue_foer_foerste_egne_change_set' AS g_v_foer, :'gruppe'='egne_change_sets_lukker_ikke' AS g_v_egne,
        :'gruppe'='fjorten_dage_lukker' AS g_v_frist, :'gruppe'='frist_efter_skjul_lukker' AS g_v_frist_skjul,
+       :'gruppe'='frist_afgraenser_opslaget' AS g_v_frist_graense,
        :'gruppe'='kortred_praedikat_foelger_kolonnen' AS g_v_kortred, :'gruppe'='genaabn_kun_fra_fortrudt' AS g_v_genaabn,
        :'gruppe'='ny_koersel_afspiller_ikke_gammel_batch' AS g_v_replay, :'gruppe'='purge_change_set_lukker_vindue' AS g_v_purge,
        :'gruppe'='narrativ_fortryd_lukker_vindue' AS g_v_narrativ, :'gruppe'='s8_genkoersel_efter_genaabn' AS g_v_s8,
@@ -3254,6 +3255,33 @@ BEGIN
     AND pg_temp.fo_forsoeg(v_imp,'vi-fs-r1',v_pv->>'preview_sha256')='IMPORT_FORTRYD_AFVIGELSE'
     AND (SELECT status FROM private.creation_import WHERE id=v_imp)='skjult igen');
   PERFORM pg_temp.ft_tjek('frist_efter_skjul_registreres',public.red_luk_import_vindue(v_imp)->>'grund'='14_dage');
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== frist_afgraenser_opslaget: efter fristen læses change_event kun frem til fristen; udfaldet er uændret (den tidligste af fremmed ændring og fristen vinder) =====
+\if :g_v_frist_graense
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_p bigint; v_cs bigint; v_pv jsonb;
+BEGIN
+  s:=pg_temp.ak_scenarie(97,ARRAY['a']); v_imp:=(s->>'import')::uuid; v_p:=(s#>>'{personer,a}')::bigint;
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','vi-fg-a');
+  -- Importens skrivninger ligger 20 dage tilbage, første publicering 15 dage tilbage: fristen er passeret for 1 dag siden.
+  UPDATE private.creation_import_write SET created_at=clock_timestamp()-interval '20 days' WHERE import_id=v_imp;
+  UPDATE private.creation_import SET publiceret_at=clock_timestamp()-interval '15 days' WHERE id=v_imp;
+  -- En fremmed ændring EFTER fristen ændrer ikke grunden (opslaget ser den ikke engang).
+  v_cs:=pg_temp.vi_fremmed(v_p);
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('graense_efter_frist_er_14_dage',pg_temp.vi_grund(v_pv)='14_dage'
+    AND (SELECT count(*) FROM jsonb_array_elements(v_pv->'afvigelser') a WHERE a->>'art'='VINDUE_LUKKET')=1);
+  -- En fremmed ændring FØR fristen (sættet er 16 dage gammelt, efter importens første skrivning) går forud: grunden er fremmed_aendring.
+  UPDATE public.change_set SET created_at=clock_timestamp()-interval '16 days' WHERE id=v_cs;
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('graense_foer_frist_er_fremmed',pg_temp.vi_grund(v_pv)='fremmed_aendring');
+  PERFORM pg_temp.ft_tjek('graense_registreres',public.red_luk_import_vindue(v_imp)->>'grund'='fremmed_aendring');
 END $test$;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
