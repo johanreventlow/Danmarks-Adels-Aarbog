@@ -3,8 +3,8 @@
 --   adfaerd  (a) fastholdelsen sker før rækkens FØRSTE inverse (et sæt, der rører noten to gange); (b) med to døde links i
 --            to rækker nævner fejlen rækken, hvis nøgle kommer først i den tidligere jsonb-orden (længde, så bytes), ikke
 --            den leksikografisk første; (c) p_force omgår ikke kontrollen.
---   maaling  fortryd af 1000 og 4000 note-hændelser; forholdet mellem tiderne skal være under 6 (kvadratisk vækst gav
---            ca. 9 lokalt, lineær ca. 4). Fejler med D9_KVADRATISK.
+--   maaling  fortryd af 1000 og 4000 note-hændelser (opvarmning, så mindste af tre); forholdet mellem tiderne skal være
+--            under 6 (kvadratisk vækst gav ca. 8-11 lokalt, lineær ca. 4). Fejler med D9_KVADRATISK.
 -- Opsætningen committes: kør i en ENGANGSBASE og hver gruppe kun én gang pr. base. Alt opdigtet.
 \set ON_ERROR_STOP on
 SET client_min_messages = warning;
@@ -86,10 +86,15 @@ BEGIN
   RETURN extract(epoch FROM clock_timestamp()-t0);
 END $$;
 SELECT set_config('d9.cs_1000', :'cs_1000', false), set_config('d9.cs_4000', :'cs_4000', false) \g /dev/null
+-- Én opvarmning (frisk base: kolde caches), derefter den mindste af tre målinger pr. størrelse (review: én måling gav
+-- afvigere på 4,8 for den gamle og 5,2 for den nye krop).
 DO $$
-DECLARE t1 numeric := pg_temp.d9_tid(current_setting('d9.cs_1000')::bigint);
-        t3 numeric := pg_temp.d9_tid(current_setting('d9.cs_4000')::bigint);
+DECLARE c1 bigint := current_setting('d9.cs_1000')::bigint; c4 bigint := current_setting('d9.cs_4000')::bigint;
+        t1 numeric; t3 numeric; w numeric;
 BEGIN
+  w := pg_temp.d9_tid(c1);
+  SELECT min(pg_temp.d9_tid(c1)) INTO t1 FROM generate_series(1,3);
+  SELECT min(pg_temp.d9_tid(c4)) INTO t3 FROM generate_series(1,3);
   RAISE WARNING 'D9 måling: 1000 hændelser % s, 4000 hændelser % s, forhold %', round(t1,2), round(t3,2), round(t3/t1,1);
   IF t3/t1 >= 6 THEN
     RAISE EXCEPTION 'D9_KVADRATISK: 4000 hændelser tog % s mod % s for 1000 (forhold %)', round(t3,2), round(t1,2), round(t3/t1,1);
