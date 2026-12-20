@@ -45,8 +45,8 @@ og lader F1-F3 stå som åbne spørgsmål med en anbefaling.
 | 4 | Godkendelse (R2, B22) | `import_godkendelse`: `{s3_pakke_sha256, afgoerelse_sha256, s3_manifester:[{batch_id, manifest_text}], dispositioner}` (`schema.sql:31225-31233`) | `import-godkendelse:` | writer, R | bygger; **alle** kørslens dispositioner skal være kendt her (F1) |
 | 5 | Accept | `interpretation_accept`, `regel: pakke-accept-v1` (`31624-31635`) | `interpretation-accept:` | writer, R | bygger + udvælger |
 | 6 | Klynge A + gate | psql: `kandidatgate_eksport.sql` → `cli.ts import-gate --led A` → `kandidatgate.gate_til_pakke`; registrering: `red_record_identity_candidates(run, candidates)` i egen transaktion | – | eksport, gate, `kandidatgate.py` | kædens kald; **skal ligge før trin 4**, fordi valgene er dispositioner (Å3) |
-| 7 | Identitetsregel | `identity_rule` (`klynge`, `kort_samme`; `32220-32238`) | `identity-rule:` | writer, R | bygger + udvælger |
-| 8 | S5 | `person_from_persona` | `person-from-persona:` | writer, R, `byg_person_from_persona` | registrering, udvælger, dødsgrundlagskort |
+| 7 | S5 | `person_from_persona` | `person-from-persona:` | writer, R, `byg_person_from_persona` | registrering, udvælger, dødsgrundlagskort |
+| 8 | Identitetsregel | `identity_rule` (`klynge`, `kort_samme`; `32220-32238`) | `identity-rule:` | writer, R | bygger + udvælger; efter S5 (serveren kræver oprettelsespostens person) |
 | 9 | S7a | `fact_create` | `fact-create:` | writer, R, `byg_fact_create` | registrering, udvælger (B34i) |
 | 10 | Køn | `koen_rule` | `koen-rule:<persona_key>` | writer, R, `byg_koen_rule` | registrering, udvælger (B35i), kortledning (B35f) |
 | 11 | Relationspersonas | `red_apply_reimport_relation_persona` + ny række i `private.relation_persona_profile` | `relation-persona:<interpretation_key>` | writer; `relation_persona_extract_v2.py` | F2; profilrækken er et seed på kopien (Task 21) |
@@ -349,3 +349,8 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   (`schema.sql`, `import_godkendelse`). Delplanens R3-ordlyd er forældet.
 - **Accept, identitetsregel og godkendelse er manifestklasser** (`slettes`), fordi R kører dem som operationer, og S8
   samler `family_create + interpretation_accept + family_marriage` i ét manifest.
+
+- **Rettelser efter review (20/12):** identitetsreglen kører efter S5 (`IDENTITY_RULE_OPRETTELSESPOST_IKKE_OPRETTET`).
+  Godkendelsesmanifestet fryses i kørselsmappen, så en ny gate-eksport efter S5 ikke giver DRIFT. Dødsgrundlagets
+  grænse skal være profilens. `relation_persona` (skelet) får sin egen profil i 20g. Værdien `relation_profile` i
+  rygradsprofilen afgøres sammen med 20g's udvælger, før profilens sha bruges i et kopibevis.
