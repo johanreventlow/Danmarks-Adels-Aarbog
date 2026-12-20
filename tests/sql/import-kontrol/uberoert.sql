@@ -26,7 +26,9 @@
 -- tabel i skrivelistens form (public uden skema, private med »private.«); pk sammenlignes som jsonb (mellemrum og
 -- nøgleorden er ligegyldige); kolonnen skal være art cache for tabellen i private.creation_import_projektion(); grunden
 -- må ikke være tom. Tomme linjer og linjer, der begynder med #, springes over. En linje, der ikke overholder formatet, er
--- et fund (fail-closed). En SLETTET række kan aldrig tillades. Tilladelser, ingen fremmed ændring brugte, udskrives som
+-- et fund (fail-closed). En SLETTET række kan aldrig tillades, undtagen i en AFLEDT tabel (L1b Task 18:
+-- private.creation_import_afledt_tabel, fx slaegtsnavn_karantaene, som regen_person_visning sletter fra også for en fremmed
+-- person): dér er sletningen en afledning og er tilladt uden tilladelse. Tilladelser, ingen fremmed ændring brugte, udskrives som
 -- TILLAD_UBRUGT|linje <n>|<tabel>|<pk>|<kolonne> og tælles, men er ikke et fund.
 -- Fejlkoder (én linje pr. fund: »<KODE>: <nøgle> (<detalje>)«; alle fund skrives, så SELECT 1/0 → exit ≠ 0):
 --   IMPORT_UBEROERT_AFVIGER          en fremmed række, der ikke er tilladt (nøgle: <tabel> <pk>; detaljen nævner de
@@ -173,7 +175,7 @@ SELECT x.tabel, x.pk, 'RØRT',
                                       AND w.id>:g_foer AND w.id<=:g_efter
  GROUP BY x.tabel, x.pk;
 -- Hver fremmed række er tilladt, når den er ÆNDRET eller RØRT med kendte kolonner (ikke {*}), og hver ændrede eller rørte
--- kolonne er opregnet i tilladelseslisten for (tabel, pk). Listens kolonner er allerede prøvet som cache (ellers
+-- kolonne er opregnet i tilladelseslisten for (tabel, pk); eller når den er SLETTET i en afledt tabel (L1b Task 18). Listens kolonner er allerede prøvet som cache (ellers
 -- TILLAD_UGYLDIG). For RØRT gælder altså samme cache-regel som for en nettoændring.
 ALTER TABLE iu_fremmed ADD COLUMN uden_tilladelse text[];
 UPDATE iu_fremmed f
@@ -184,8 +186,13 @@ UPDATE iu_fremmed f
                                                       WHERE t.tabel=f.tabel AND t.pk=f.pk AND t.kolonne=k)) END;
 ALTER TABLE iu_fremmed ADD COLUMN tilladt boolean;
 UPDATE iu_fremmed f
-   SET tilladt = f.effekt IN ('ÆNDRET','RØRT') AND f.kolonner IS NOT NULL AND cardinality(f.kolonner)>0
-                 AND NOT '*'=ANY(f.kolonner) AND cardinality(f.uden_tilladelse)=0;
+   SET tilladt = (f.effekt IN ('ÆNDRET','RØRT') AND f.kolonner IS NOT NULL AND cardinality(f.kolonner)>0
+                  AND NOT '*'=ANY(f.kolonner) AND cardinality(f.uden_tilladelse)=0)
+                 -- L1b Task 18: en afledt tabel (private.creation_import_afledt_tabel: kun cache-kolonner uden for primærnøglen,
+                 -- fx slaegtsnavn_karantaene) kan en trigger slette en fremmed række i: regen_person_visning sletter karantænen
+                 -- for en fremmed person, når en importeret persons slægtsnavn bringer antallet af forskellige ned til ét.
+                 -- Sletningen er en afledning, ikke en redaktionel ændring, og kræver ingen tilladelse.
+                 OR (f.effekt='SLETTET' AND private.creation_import_afledt_tabel(f.tabel));
 INSERT INTO iu_fund
 SELECT 'IMPORT_UBEROERT_AFVIGER', f.tabel||' '||f.pk::text,
        CASE WHEN f.kolonner IS NULL

@@ -63,8 +63,10 @@
 #   kolonnebillede_mangler           (fix-runde 1, I1) foer_ub3's kolonnebillede for linkpersonen sat til NULL →
 #                                    sammenlign.sql KOLONNE_IKKE_PAA_LISTEN og uberoert.sql AFVIGER, begge »kolonnebilledet
 #                                    mangler«.
-#   uberoert_slettet_fremmed         (fix-runde 1, I1) en fremmed slaegtsnavn_karantaene-række slettet i vinduet → AFVIGER
-#                                    med {*}, også med en gyldig tilladelse for dens cache-kolonne (står som ubrugt).
+#   uberoert_slettet_fremmed         (fix-runde 1, I1; L1b Task 18 ændret) en fremmed række slettet i vinduet: en afledt
+#                                    tabels (slaegtsnavn_karantaene) række står som SLETTET og tilladt (regen_person_visning
+#                                    sletter den også for fremmede personer), en ikke-afledt tabels (note) som SLETTET og
+#                                    afvist med {*}, også med en gyldig tilladelse (der står som ubrugt).
 #   uberoert_roert_uden_nettoeffekt  (PR 1's fix-bølge, A3) klon _er af _a: opdigtede listerækker ændrer koen på
 #                                    linkpersonen frem og tilbage (test-batch-aendret.sql -v trin=roert) → sammenlign.sql
 #                                    grøn, uberoert.sql RØRT/AFVIGER med elementet (før: UBEROERT_OK 0); det samme for
@@ -490,26 +492,36 @@ grep -qF "IMPORT_UBEROERT_AFVIGER: person $lpk (kolonnebilledet mangler i snapsh
 echo "OK kolonnebillede_mangler (sammenlign.sql og uberoert.sql melder et manglende kolonnebillede)"
 
 # ---------- uberoert_slettet_fremmed (Task 4 fix-runde 1, I1) ----------
-# En fremmed række i en afledt cache-tabel (slaegtsnavn_karantaene for linkpersonen, opdigtet) indsættes før foer_ub4 og
-# slettes af en anden forbindelse i vinduet → AFVIGER med {*}; også med en gyldig tilladelse for rækkens cache-kolonne
-# (en SLETTET række kan aldrig tillades), og tilladelsen står som ubrugt.
+# L1b Task 18 ændrer denne forventning (planens Task 18: »uberoert.sql får afledte karantænesletninger som tilladt afledning«).
+# Før: enhver slettet fremmed række afvistes. Nu: en slettet fremmed række i en AFLEDT tabel (private.creation_import_afledt_tabel;
+# regen_person_visning sletter slaegtsnavn_karantaene også for en fremmed person, schema.sql) er en afledning og tilladt uden
+# tilladelse, mens en slettet fremmed række i en ikke-afledt tabel stadig afvises med {*}, også med en gyldig tilladelse.
+# En fremmed række i den afledte tabel (slaegtsnavn_karantaene for linkpersonen, opdigtet) og en fremmed note (ikke afledt, opdigtet)
+# indsættes før foer_ub4 og slettes af en anden forbindelse i vinduet: karantænen står som SLETTET og tilladt (også i den
+# opregnede liste; en tilladelse for dens cache-kolonne bliver ubrugt), noten som SLETTET og afvist (præcis ét fund).
 [ "$(a "$UB" "SELECT count(*) FROM public.slaegtsnavn_karantaene WHERE person_id=$link")" = 0 ] \
   || fail "uberoert_slettet_fremmed: linkpersonen har allerede en karantænerække"
 a "$UB" "INSERT INTO public.slaegtsnavn_karantaene(person_id,n_distinct) VALUES ($link,2)" >/dev/null
+nid=$(a "$UB" "WITH ny AS (INSERT INTO public.note(target_type,target_id,indhold) VALUES ('person',$link,'opdigtet note') RETURNING id) SELECT id FROM ny")
 snap "$UB" foer_ub4
 a "$UB" "DELETE FROM public.slaegtsnavn_karantaene WHERE person_id=$link" >/dev/null
+a "$UB" "DELETE FROM public.note WHERE id=$nid" >/dev/null
 snap "$UB" efter_ub4
 kpk="{\"person_id\": $link}"
-ub_roed "$UB" foer_ub4 efter_ub4 "$tmp/ub12.log" IMPORT_UBEROERT_AFVIGER "slaegtsnavn_karantaene $kpk"
-grep -qF "IMPORT_UBEROERT_AFVIGER: slaegtsnavn_karantaene $kpk (kolonner {*}; rækken er slettet og kan ikke tillades" "$tmp/ub12.log" \
-  && grep -qxF "FREMMED|SLETTET|slaegtsnavn_karantaene|$kpk|{*}|∅|afvist" "$tmp/ub12.log" \
-  || { cat "$tmp/ub12.log" >&2; fail "uberoert_slettet_fremmed: den slettede fremmede række står ikke som SLETTET og afvist"; }
+npk="{\"id\": $nid}"
+ub_roed "$UB" foer_ub4 efter_ub4 "$tmp/ub12.log" IMPORT_UBEROERT_AFVIGER "note $npk"
+grep -qF "IMPORT_UBEROERT_AFVIGER: note $npk (kolonner {*}; rækken er slettet og kan ikke tillades" "$tmp/ub12.log" \
+  && grep -qxF "FREMMED|SLETTET|note|$npk|{*}|∅|afvist" "$tmp/ub12.log" \
+  && grep -qxF "FREMMED|SLETTET|slaegtsnavn_karantaene|$kpk|{*}|∅|tilladt" "$tmp/ub12.log" \
+  && ! grep -q "IMPORT_UBEROERT_AFVIGER: slaegtsnavn_karantaene" "$tmp/ub12.log" \
+  && [ "$(sed -n 's/^IMPORT_UBEROERT: .* fund=\([0-9]*\)$/\1/p' "$tmp/ub12.log")" = 1 ] \
+  || { cat "$tmp/ub12.log" >&2; fail "uberoert_slettet_fremmed: noten skal stå som SLETTET og afvist, karantænen som SLETTET og tilladt (præcis ét fund)"; }
 printf 'slaegtsnavn_karantaene\t{"person_id":%s}\tn_distinct\tL1b-test: regen sletter karantænen\n' "$link" > "$tmp/tillad-slettet.tsv"
-ub_roed "$UB" foer_ub4 efter_ub4 "$tmp/ub13.log" IMPORT_UBEROERT_AFVIGER "slaegtsnavn_karantaene $kpk" "$tmp/tillad-slettet.tsv"
+ub_roed "$UB" foer_ub4 efter_ub4 "$tmp/ub13.log" IMPORT_UBEROERT_AFVIGER "note $npk" "$tmp/tillad-slettet.tsv"
 grep -qxF "TILLAD_UBRUGT|linje 1|slaegtsnavn_karantaene|$kpk|n_distinct" "$tmp/ub13.log" \
   && ! grep -q 'IMPORT_UBEROERT_TILLAD_UGYLDIG' "$tmp/ub13.log" \
   || { cat "$tmp/ub13.log" >&2; fail "uberoert_slettet_fremmed: tilladelsen skulle være gyldig, men ubrugt"; }
-echo "OK uberoert_slettet_fremmed (SLETTET fremmed række → AFVIGER {*}, også med en gyldig tilladelse)"
+echo "OK uberoert_slettet_fremmed (SLETTET fremmed række → afledt tabel tilladt, ikke-afledt AFVIGER {*}, også med en gyldig tilladelse)"
 
 # ---------- uberoert_roert_uden_nettoeffekt (PR 1's fix-bølge, A3) ----------
 # Klon _er af _a. Importens listerækker rører fixturens linkperson (eksisterende, ikke importens) frem og tilbage

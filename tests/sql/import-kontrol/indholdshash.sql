@@ -143,6 +143,13 @@
 \else
   \set vis 0
 \endif
+-- 7b L1b Task 18: -v klasse=<slettes|skelet|audit|…> begrænser linjerne (og alle fund) til rækker i den klasse. Mellem to kørsler
+-- af samme import (S1 mod S5) er TOTAL over klassen slettes: det er de rækker, en kørsel skaber. Skeletklassen afspilles og
+-- sammenlignes i skelet.sql, og audit (reimport_event m.fl.) i audit.sql. Uden variablen (eller tom) uændret: alle klasser.
+\if :{?klasse}
+\else
+  \set klasse ''
+\endif
 
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 SET LOCAL client_min_messages = warning;
@@ -181,6 +188,10 @@ INSERT INTO ih_undtagelse(tabel, kolonne, begrundelse) VALUES
    'lokale batch-uuid''er; writeren kontrollerer det eksakte S3-sæt, mens indholdet her bindes af s3_pakke_sha256'),
   ('private.creation_import_godkendelse', 'payload_sha256',
    'genkørselskontrol i samme base; payloaden indeholder lokale batch-uuid''er, manifesttekst og prod-person-id''er'),
+  ('private.interpretation_promotion', 'batch_id',
+   'uuid på promotionsbatchen (private.interpretation_promotion_batch, klasse audit, ingen stabil nøgle: rule_profile_hash og '
+   'preview_hash er id-afledte og aktøren pr. kørsel); skrevet af schema.sql:public.red_promote_relation_interpretations_batch '
+   'og public.red_promote_interpretations_batch. Promotionens egen række bærer fortolkning, regel, mål og evidens'),
   ('family_member', 'person_id',
    'lokalt person-id; medlemmet står i nøglen som sin persona-nøgle (import_kontrol.beregnet_komponent =medlem_persona i hjaelpere.sql), '
    'skrevet af private.red_apply_reimport_family_create, private.red_apply_reimport_family_marriage (fallback-rækken for en egen ægtefælle uden række) og private.udskudte_skriv'),
@@ -382,7 +393,8 @@ SELECT x.*,
           FROM ik_liste l
           LEFT JOIN private.creation_import_tabelklasse() k ON k.tabel=l.tabel
           LEFT JOIN ih_rel r ON r.tabel=l.tabel
-         WHERE l.netto<>'ingen') x) y;
+         WHERE l.netto<>'ingen'
+           AND (:'klasse'='' OR (CASE WHEN l.audit THEN 'audit' ELSE coalesce(k.klasse,'ukendt') END)=:'klasse')) x) y;
 
 -- Audit-payload-projektionen (L1a Task 3, Ruling 2): for hver NY/ÆNDRET private.reimport_event-række på listen (klasse
 -- audit; rækken selv tælles stadig kun) en linje »AUDITPAYLOAD|private.reimport_event|<operation>|<element_id>|<sha>«,
@@ -438,6 +450,7 @@ SELECT 'INDHOLDSHASH_RAEKKE_MANGLER', l.tabel, l.pk,
        format('AUDITPAYLOAD: nettoeffekt %s (hændelsen er slettet på listen; writerens payload ville forsvinde tavst)',
               l.netto)
   FROM ik_liste l WHERE l.tabel='private.reimport_event' AND l.netto IN ('SLETTET','ingen')
+   AND :'klasse' IN ('','audit')
 UNION ALL
 -- (Fix-bølgen C3 ovenfor: en reimport_event-nøgle på listen, hvis række ikke findes eller er slettet, er et fund; før
 -- forsvandt dens AUDITPAYLOAD-linje tavst, fordi audit ikke prøves for RAEKKE_MANGLER.)

@@ -124,11 +124,14 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
      'PK (entry_id, lineage_id, relation_kind): entry og linje som referencer (deres stabile nøgler); slaegt_id er med i '
      'begge FK''er og følger af dem'),
     -- Personer og narrativer.
-    ('person', 'sortering', ARRAY['<person_external_id.person_id'],
+    ('person', 'sortering', ARRAY['<person_external_id.person_id','=person_persona'],
      'person har ingen id-frie egne kolonner, der skiller (koen m.fl. er foranderligt indhold, visning_* er cache); '
      'nøglen er personens eksterne id''er (person_external_id: kilde + record_key). Ankeret er personens identitet, så et '
-     'byttet person_external_id.person_id omdøber kun personerne; tilhørsforhold ses gennem de øvrige referencer. En '
-     'person uden eksterne id''er er kun entydig, hvis ingen anden person i basen mangler dem'),
+     'byttet person_external_id.person_id omdøber kun personerne; tilhørsforhold ses gennem de øvrige referencer. '
+     '(L1b Task 18) En person UDEN eksterne id''er (en importeret ægtefælle fra spouse_create) kendes desuden på de personas, '
+     'hvis accepterede identitet peger på den (=person_persona; NULL for en person med eksterne id''er, så de nøgler er '
+     'uændrede i indhold og et byttet tilhørsforhold stadig kun flytter identitetslinjerne). En person uden begge dele er '
+     'kun entydig, hvis ingen anden person i basen mangler dem'),
     ('person_external_id', 'sortering', ARRAY['source_id','record_key'],
      'UNIQUE (source_id, record_key) WHERE record_key IS NOT NULL (person_external_id_source_record_key_uidx); '
      'person_id er ikke med (den peger tilbage på personens anker); record_key NULL kan være tvetydig'),
@@ -160,6 +163,30 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
      'ingen UNIQUE; en familie kendes på type og medlemmer (family_member: persona-nøgle, rolle, ordinal)'),
     ('family_member', 'naturlig', ARRAY['family_id','=medlem_persona','rolle'],
      'PK (family_id, person_id, rolle); person_id er id-holdig og er derfor erstattet af personens persona-nøgle (=medlem_persona)'),
+    -- Fakta og deres evidens (L1b Task 18: S8's fakta-, navne- og fødselsskrivning). Et faktum har ingen id-frie egne
+    -- kolonner ud over type og sted; dets indhold står i påstandene (beregnet komponent =fakta_indhold, læst direkte af
+    -- påstandens egne kolonner, aldrig via påstandens nøgle, så der ikke opstår en cyklus). Påstanden nøgles på sit mål
+    -- (polymorf reference) og sit indhold; citationen på sin påstand, kilde og side; konklusionen er unik pr. mål.
+    ('fact', 'sortering', ARRAY['subjekt_type','subjekt_id','faktatype','sted_id','=fakta_indhold'],
+     'ingen UNIQUE; et faktum kendes på subjekt, type, sted og påstandenes indhold (=fakta_indhold). To fakta på samme '
+     'subjekt med samme type, sted og indhold er tvetydige'),
+    ('assertion', 'sortering',
+     ARRAY['target_type','target_id','vaerdi_tekst','objekt_type','objekt_id','date_min','date_max','date_qualifier','date_raw'],
+     'ingen UNIQUE; en påstand kendes på sit mål (faktum eller relation, polymorf), værdi (tekst, påstået entitet) og '
+     'fuzzy dato. calendar, date_certainty og uforanderlig står i linjen som egne kolonner, ikke i nøglen. To ens '
+     'påstande på samme mål er tvetydige'),
+    ('citation', 'sortering', ARRAY['assertion_id','source_id','side','citat_tekst','citat_dato','kvalitet'],
+     'ingen UNIQUE; en citation kendes på sin påstand, kilde, side og tekst. To ens citationer på samme påstand er tvetydige'),
+    ('conclusion', 'naturlig', ARRAY['target_type','target_id'], 'UNIQUE (target_type, target_id) (polymorf mål)'),
+    -- Promotioner (L1b Task 18): fortolkningens nøgle (indhold og version, se private.interpretation), regelen, målets art og
+    -- målets nøgle (polymorf reference). Familiemål er unikke pr. tilstand (evidence.state_sha256, id-afledt og fjernet i
+    -- linjen); to promotioner af samme fortolkning til samme familie er derfor tvetydige, og en genbinding efter en rettelse
+    -- (to tilstande) er et fund (fail-closed) i stedet for at blive stillet tavst sammen. batch_id (en audit-batch) er undtaget i
+    -- indholdshash.sql (ih_undtagelse).
+    ('private.interpretation_promotion', 'sortering',
+     ARRAY['interpretation_id','rule_key','rule_version','target_type','target_id'],
+     'UNIQUE (interpretation_id, target_type, target_id) for andre mål end familier og (interpretation_id, evidence.state_sha256) '
+     'for familier; id er en uuid. Nøglen er fortolkningens nøgle (inkl. version), regelen og målet'),
     -- Kildeposter og deres evidens.
     ('private.extraction_run', 'sortering',
      ARRAY['source_id','run_key','schema_version','extractor_version','profile_version',
@@ -222,11 +249,15 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     -- indhold: kilde, prædikat, version, værdi, den afløste version (supersedes_id, rekursivt) og de citerede klausuler
     -- (beregnet komponent, import_kontrol.beregnede_komponenter).
     ('private.interpretation', 'sortering',
-     ARRAY['source_id','predicate','version','value','supersedes_id','=fortolkning_citater'],
+     ARRAY['source_id','predicate','version','value','supersedes_id','=fortolkning_citater','=fortolkning_afloest'],
      'UNIQUE (interpretation_key, version), men interpretation_key er en uuid af materiale med source_id. Et forslag '
      'kendes på kilde, prædikat, værdi og citerede klausuler (post + klausul, som writerens nøglemateriale minus source_id); '
      'en senere version desuden på den version, den afløser. To fortolkninger med samme indhold og samme citater er '
-     'tvetydige (writeren afviser samme nøglemateriale to gange: REIMPORT_WRITER_INTERPRETATION_PROPOSAL_EXISTS)'),
+     'tvetydige (writeren afviser samme nøglemateriale to gange: REIMPORT_WRITER_INTERPRETATION_PROPOSAL_EXISTS), med én '
+     'undtagelse (L1b Task 17/18): en genåbnet kørsel skriver sit eget version-1-forslag med samme indhold og citater som '
+     'den forrige kørsels, der overlever fortrydelsen (kun den accepterede version slettes; boerneklausul-v1 får koersel i '
+     'nøglematerialet). De to adskilles af =fortolkning_afloest: kun den nuværende kørsels forslag har en accepteret '
+     'efterfølger'),
     -- Steder (L1a Task 3): parent_id er en reference uden hård FK (import_kontrol.id_referencer).
     ('place', 'sortering', ARRAY['navn','type','parent_id'],
      'ingen UNIQUE; et sted kendes på navn, type og det overordnede sted (parent_id, rekursivt). lat/lon er ikke med '
@@ -306,11 +337,23 @@ CREATE OR REPLACE FUNCTION import_kontrol.beregnede_komponenter()
 RETURNS TABLE(tabel text, navn text, begrundelse text)
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT * FROM (VALUES
+    ('fact', 'fakta_indhold',
+     'faktummets påstande (assertion med dette faktum som mål): værdi, påstået entitet (polymorf, som stabil nøgle), fuzzy dato '
+     'og kalender, ordnet efter den kanoniske tekst. Læst direkte af påstandens egne kolonner (aldrig påstandens nøgle, som '
+     'peger på faktummet). Id''er står ikke i værdien'),
+    ('person', 'person_persona',
+     'for en person uden person_external_id-rækker: de accepterede personas (private.source_persona_identity, persona_key), hvis '
+     'identitet peger på personen, sorteret; NULL for en person med eksterne id''er. Skelner en importeret ægtefælle fra en '
+     'eksisterende person uden eksterne id''er. Persona-nøglen er id-fri (source_persona.persona_key)'),
     ('family', 'familie_medlemmer',
      'familiens medlemmer: for hver family_member-række medlemmets persona-nøgle (source_persona_identity, accepteret; ellers personens egen '
      'stabile nøgle), rolle og ordinal, ordnet efter persona-nøgle og rolle. Personens id står ikke i værdien'),
     ('family_member', 'medlem_persona',
      'medlemmets persona-nøgle (source_persona_identity, accepteret, laveste persona_key); ellers personens stabile nøgle'),
+    ('private.interpretation', 'fortolkning_afloest',
+     'om en anden version afløser denne (en interpretation-række med supersedes_id = denne rækkes id): en bit, ingen id. '
+     'Skelner en genåbnet kørsels forslag (accepteret version 2 afløser det) fra den forrige kørsels version 1, som overlever '
+     'fortrydelsen uden sin accepterede efterfølger, når de to har samme indhold og citater (L1b Task 18)'),
     ('private.interpretation', 'fortolkning_citater',
      'de citerede klausuler (interpretation_observation: observationens stabile nøgle, evidence_role, ordinal, ordnet '
      'efter ordinal). Observationens nøgle bærer posten (forekomst, helpost) og klausulen (klausulsæt, ordinal, tekst), '
@@ -327,6 +370,24 @@ CREATE OR REPLACE FUNCTION import_kontrol.beregnet_komponent(p_navn text, p_tabe
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog AS $$
 DECLARE v_ud jsonb;
 BEGIN
+  IF p_navn='person_persona' AND p_tabel='person' THEN
+    IF EXISTS (SELECT 1 FROM public.person_external_id e WHERE e.person_id=(p_raekke->>'id')::bigint) THEN RETURN 'null'::jsonb; END IF;
+    SELECT coalesce(jsonb_agg(sp.persona_key ORDER BY sp.persona_key COLLATE "C"),'[]'::jsonb) INTO v_ud
+      FROM private.source_persona_identity i JOIN private.source_persona sp ON sp.id=i.source_persona_id
+     WHERE i.canonical_person_id=(p_raekke->>'id')::bigint AND i.decision_status='accepted';
+    RETURN v_ud;
+  END IF;
+  IF p_navn='fakta_indhold' AND p_tabel='fact' THEN
+    SELECT coalesce(jsonb_agg(y.j ORDER BY import_kontrol.kanonisk_tekst(y.j) COLLATE "C"),'[]'::jsonb) INTO v_ud
+      FROM (SELECT jsonb_build_object(
+              'vaerdi_tekst',import_kontrol.vaerdi_idfri('assertion','vaerdi_tekst',to_jsonb(a.vaerdi_tekst)),
+              'objekt',CASE WHEN a.objekt_id IS NULL THEN NULL ELSE to_jsonb(import_kontrol.stabil_noegle(
+                         import_kontrol.polymorf_tabel(a.objekt_type),jsonb_build_object('id',a.objekt_id))) END,
+              'date_min',a.date_min,'date_max',a.date_max,'date_qualifier',a.date_qualifier,'date_certainty',a.date_certainty,
+              'date_raw',a.date_raw,'calendar',a.calendar) AS j
+              FROM public.assertion a WHERE a.target_type='fact' AND a.target_id=(p_raekke->>'id')::bigint) y;
+    RETURN v_ud;
+  END IF;
   IF p_navn='familie_medlemmer' AND p_tabel='family' THEN
     SELECT coalesce(jsonb_agg(jsonb_build_object('medlem',m.noegle,'rolle',m.rolle,'ordinal',m.ordinal) ORDER BY m.noegle COLLATE "C",m.rolle),'[]'::jsonb)
       INTO v_ud FROM (SELECT import_kontrol.beregnet_komponent('medlem_persona','family_member',to_jsonb(fm))#>>'{}' AS noegle,fm.rolle,fm.ordinal
@@ -339,6 +400,9 @@ BEGIN
                              import_kontrol.stabil_noegle('person',jsonb_build_object('id',(p_raekke->>'person_id')::bigint))))
       INTO v_ud;
     RETURN v_ud;
+  END IF;
+  IF p_navn='fortolkning_afloest' AND p_tabel='private.interpretation' THEN
+    RETURN to_jsonb(EXISTS (SELECT 1 FROM private.interpretation s WHERE s.supersedes_id=(p_raekke->>'id')::uuid));
   END IF;
   IF p_navn='fortolkning_citater' AND p_tabel='private.interpretation' THEN
     SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -635,6 +699,25 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     ('private.interpretation', 'decision_evidence', 'family_id', 'fjern', NULL,
      'familiens id (basens identity, familie-accept-v1, B32); familien hashes i sine egne rækker'),
     ('private.interpretation', 'decision_evidence', 'method', 'behold', NULL, 'family-structure-v1: ægteskabets læsere kræver den'),
+    -- private.interpretation_promotion.evidence (L1b Task 18): skrevet af red_promote_interpretations_batch ({promotion_kind,
+    -- preview_hash}) og af familiebindingen (promote_interpretation_family: {promotion_kind, family_id, state_sha256,
+    -- preview_sha256, vielse_fact_id, supersedes_promotion_id}); schema.sql ~15920 og ~24810-24830. En ændring i evidensen
+    -- skal ændre TOTAL (testen indholdsnoegle_aendring_aendrer_total): promotion_kind og de referencer, der står som
+    -- stabile nøgler, indgår; hashes over id-holdig tilstand fjernes og står i målets egne rækker.
+    ('private.interpretation_promotion', 'evidence', 'promotion_kind', 'behold', NULL::text,
+     'promotionens art (validated_rule, structural_family): tekst fra writeren'),
+    ('private.interpretation_promotion', 'evidence', 'family_id', 'reference', 'family',
+     'familien, bindingen peger på; som familiens stabile nøgle (medlemmer og type)'),
+    ('private.interpretation_promotion', 'evidence', 'vielse_fact_id', 'reference', 'fact',
+     'vielsesfaktummet (NULL for andre bindinger); som faktummets stabile nøgle'),
+    ('private.interpretation_promotion', 'evidence', 'supersedes_promotion_id', 'reference', 'private.interpretation_promotion',
+     'den promotion, en rettelse afløser (NULL for en første binding); som dens stabile nøgle'),
+    ('private.interpretation_promotion', 'evidence', 'state_sha256', 'fjern', NULL,
+     'sha af familiens tilstand (medlemmernes person-id''er, evidence.state_sha256 i familiebindingen): id-afledt'),
+    ('private.interpretation_promotion', 'evidence', 'preview_sha256', 'fjern', NULL,
+     'sha af relationsbatchens preview (elementer med fortolknings- og person-id''er): id-afledt'),
+    ('private.interpretation_promotion', 'evidence', 'preview_hash', 'fjern', NULL,
+     'sha af assertion-previewet (items med fortolknings-id''er): id-afledt'),
     -- private.source_record_placement_decision.evidence (L1a Task 7): importens v1-afgørelse fra
     -- private.write_record_placement_import ({rule_version, header_ids, element_id}; planen i
     -- private.record_placement_plan). Ceremoniens øvrige nøgler (basis, record_key, manifest_sha256 …) står kun i
