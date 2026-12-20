@@ -3303,10 +3303,13 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         return;
       }
       if (picker.kind === 'gods') {
-        // #749: intet skrives (hverken LIVE eller dry-run); kilden udfyldes i godsets »Tilføj ejer«.
-        setForvalg({ estateId: id, personId: sid });
+        // #749: intet skrives (hverken LIVE eller i øvetilstand); kilden udfyldes i godsets »Tilføj ejer«. Forvalget sættes først,
+        // når siden forlades: ellers ville det stå der efter »Bliv« og vælge personen, næste gang godset åbnes (#552).
         setPicker(null); setPickQuery('');
-        openRecord('estate', id, true);
+        forladSikkert(() => {
+          setForvalg({ estateId: id, personId: sid });
+          openRecord('estate', id, true);
+        });
         return;
       }
       void runOgLuk(koblingsAendring(picker.kind, sid, picker.familyId, id), 'Tilføj', () => {

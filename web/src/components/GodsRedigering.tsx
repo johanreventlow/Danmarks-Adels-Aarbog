@@ -136,7 +136,8 @@ function useFormular<V extends Record<string, string>>(noegle: string, navn: str
   const [v, setV] = useState(tom);
   const [gemmer, setGemmer] = useState(false);
   const meldGemt = useMeldGemt();
-  const aendret = Object.keys(v).some((k) => v[k] !== start[k]);
+  // Et tomt felt er ikke noget at miste, heller ikke når en forvalgt person eller kilde er ryddet.
+  const aendret = Object.keys(v).some((k) => v[k] !== '' && v[k] !== start[k]);
   useUgemt({ noegle, navn, tekst: tekster(v).filter((x) => x.trim()).join(' · '), aendret, nulstil: () => setV(start) });
   const gem = async (skriv: () => Promise<RunResultat>, bagefter: V, onAendret: () => void) => {
     setGemmer(true);

@@ -2,12 +2,13 @@
 // Opgave 7B (#552): skift mellem godser spørger, det gemte navn overlever en langsom eller fejlet genhentning, og et artsskift på
 // majoratsiden tager ikke ugemt tekst med sig. Opdigtede data, negative id'er.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { EntityRecord } from '../data/redaktionRead';
 import { navigate, usePath } from '../router';
-import { ugemteFormularer } from '../data/ugemt';
+import { ugemteFormularer, useUgemt } from '../data/ugemt';
 
-const mocks = vi.hoisted(() => ({ fetchEntityRecords: vi.fn(), submitChange: vi.fn() }));
+const mocks = vi.hoisted(() => ({ fetchEntityRecords: vi.fn(), submitChange: vi.fn(), fetchGodsEjerforhold: vi.fn() }));
 vi.mock('../data/personPurge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/personPurge')>()), fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
 }));
@@ -16,10 +17,13 @@ vi.mock('../data/auth', () => ({
 }));
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),
-  fetchRedaktionPersoner: vi.fn(async () => []), fetchForaeldreKonfliktAntal: vi.fn(async () => 0), fetchRedObjectMedia: vi.fn(async () => []),
+  fetchPersonRelationer: vi.fn(async () => []),
+  fetchRedaktionPersoner: vi.fn(async () => [{ id: '-70', navn: 'Anna Eksempel', aar: '1750-1810' }]), fetchForaeldreKonfliktAntal: vi.fn(async () => 0), fetchRedObjectMedia: vi.fn(async () => []),
   fetchSources: vi.fn(async () => [{ id: 3, titel: 'Opdigtet bog', udgave: 'Eksempeludgave', aar: 1901, slags: 'bog' }]),
-  fetchHoererUnder: vi.fn(async () => []), fetchGodsEjerforhold: vi.fn(async () => []), fetchEntityRecords: mocks.fetchEntityRecords,
+  fetchHoererUnder: vi.fn(async () => []), fetchGodsEjerforhold: mocks.fetchGodsEjerforhold, fetchEntityRecords: mocks.fetchEntityRecords,
 }));
+// Ingen af siderne må nå nettet: de øvrige læsninger på personsiden svarer tomt eller fejler lokalt.
+vi.mock('../supabase', () => ({ supabase: { rpc: vi.fn(), from: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
 vi.mock('../data/model', () => ({ loadModel: vi.fn(async () => null) }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()), fetchHistorik: vi.fn(async () => []),
@@ -48,6 +52,7 @@ beforeEach(() => {
   navigate('/redaktion/estate/-1');
   mocks.fetchEntityRecords.mockReset().mockImplementation(async (e: string) => (e === 'majorat' ? ESTATE().filter((g) => g.slags === 'grevskab') : ESTATE()));
   mocks.submitChange.mockReset().mockResolvedValue(svar(true));
+  mocks.fetchGodsEjerforhold.mockReset().mockResolvedValue([]);
 });
 
 test('skift til et andet gods spørger ved ugemt tekst; »Bliv« bevarer den, »Forlad« skifter', async () => {
@@ -170,4 +175,58 @@ test('en sammenlægning, der nævnte den ugemte tekst, åbner det beholdte gods 
   await iRo();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(noegler()).toEqual([]);
+});
+
+// #749: et klik på en ejer i godsets liste forlader siden.
+test('et klik på en ejer spørger ved ugemt tekst; »Bliv« bevarer den, »Forlad« åbner personen', async () => {
+  mocks.fetchGodsEjerforhold.mockResolvedValue([{ relationId: '-5', personId: '-70', rolle: 'ejer', periode: '1780-1800', udgave: 'Eksempeludgave' }]);
+  render(<App />);
+  const ejer = await screen.findByRole('link', { name: /Anna Eksempel/ });
+  skriv('te-citat--1', 'opdigtet om ejeren');
+  fireEvent.click(ejer);
+  await ugemtDialog();
+  expect(window.location.pathname).toBe('/redaktion/estate/-1');
+  klik('Bliv');
+  expect(felt('te-citat--1').value).toBe('opdigtet om ejeren');
+  fireEvent.click(ejer);
+  await ugemtDialog();
+  klik('Forlad uden at gemme');
+  await waitFor(() => expect(window.location.pathname).toBe('/redaktion/person/-70'));
+  expect(noegler()).toEqual([]);
+});
+
+// Personsiden med et ugemt felt; registret og spørgsmålet er de rigtige.
+function UgemtFelt() {
+  const [aendret, setAendret] = useState(true);
+  useUgemt({ noegle: 'oplysning:eksempel', navn: 'Oplysning: eksempel', aendret, nulstil: () => setAendret(false) });
+  return null;
+}
+const vaelgGodsFraPerson = async () => {
+  navigate('/redaktion/person/-70');
+  render(<><App /><UgemtFelt /></>);
+  fireEvent.click(await screen.findByText('+ Tilføj gods (med kilde)'));
+  fireEvent.click(await screen.findByText('Andet Eksempel'));
+  await ugemtDialog();
+  expect(window.location.pathname).toBe('/redaktion/person/-70');
+};
+const valgt = () => screen.queryByText(/Valgt:/)?.textContent ?? '';
+
+test('»Tilføj gods« på personen spørger ved ugemt tekst; »Forlad« åbner godset med personen valgt, uden at skrive', async () => {
+  await vaelgGodsFraPerson();
+  klik('Forlad uden at gemme');
+  await waitFor(() => expect(window.location.pathname).toBe('/redaktion/estate/-2'));
+  await waitFor(() => expect(valgt()).toContain('Anna Eksempel'));
+  expect(noegler()).toEqual([]);
+  expect(mocks.submitChange).not.toHaveBeenCalled();
+});
+
+test('»Bliv« efter »Tilføj gods« efterlader ikke et forvalg: åbnes godset senere, er ingen valgt som ejer', async () => {
+  await vaelgGodsFraPerson();
+  klik('Bliv');
+  act(() => navigate('/redaktion/estate/-2'));
+  await ugemtDialog();
+  klik('Forlad uden at gemme');
+  await waitFor(() => expect(felt('te-person--2')).toBeTruthy());
+  expect(valgt()).toBe('');
+  expect(felt('te-person--2').value).toBe('');
 });

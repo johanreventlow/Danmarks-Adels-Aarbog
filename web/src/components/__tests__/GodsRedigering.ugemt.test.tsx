@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { GodsRedigering } from '../GodsRedigering';
 import { UgemtDialog } from '../UgemtDialog';
 import { VaabenEjere } from '../VaabenEjere';
-import { ugemteFormularer, useUgemt } from '../../data/ugemt';
+import { ugemteFormularer, ugemteLinjer, useUgemt } from '../../data/ugemt';
 
 vi.mock('../../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../data/redaktionRead')>()), fetchGodsEjerforhold: vi.fn(async () => []),
@@ -19,7 +19,7 @@ const godser = [
   { id: '-9', label: 'Grevskabet Eksempel', sub: 'grevskab', badge: '⌂', slags: 'grevskab' },
 ];
 const sources = [{ id: 3, titel: 'Opdigtet bog', udgave: 'Eksempeludgave', slags: 'bog', aar: 1900 }];
-const personer = [{ id: '-70', navn: 'Anna Eksempel', aar: '1750-1810' }];
+const personer = [{ id: '-70', navn: 'Anna Eksempel', aar: '1750-1810' }, { id: '-71', navn: 'Bo Eksempel', aar: '1760-1820' }];
 const run = vi.fn();
 const onAendret = vi.fn();
 const onSammenlagt = vi.fn();
@@ -28,8 +28,8 @@ function Andet({ kasseret }: { kasseret: () => void }) {
   useUgemt({ noegle: 'upload:1', navn: 'Billede', tekst: 'Opdigtet titel', aendret: true, nulstil: kasseret });
   return null;
 }
-const side = (gods: Gods = A, opslag: 'estate' | 'majorat' = 'estate', ekstra: React.ReactNode = null) => (
-  <><GodsRedigering gods={gods} side={opslag} godser={godser} sources={sources} personer={personer} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />{ekstra}<UgemtDialog /></>);
+const side = (gods: Gods = A, opslag: 'estate' | 'majorat' = 'estate', ekstra: React.ReactNode = null, forvalgt?: string) => (
+  <><GodsRedigering forvalgtPersonId={forvalgt} gods={gods} side={opslag} godser={godser} sources={sources} personer={personer} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />{ekstra}<UgemtDialog /></>);
 
 const noegler = () => ugemteFormularer().map((f) => f.noegle);
 const gemKnap = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Gem navn og art' });
@@ -46,6 +46,49 @@ afterEach(() => { cleanup(); expect(ugemteFormularer()).toEqual([]); });
 
 const udfyldHoererUnder = () => { skriv('hu-modpart--1', '-9'); skriv('hu-kilde--1', '3'); skriv('hu-citat--1', 'opdigtet ordlyd'); };
 const udfyldEjer = () => { skriv('te-person--1', 'anna'); klik(/^Anna Eksempel/); skriv('te-kilde--1', '3'); skriv('te-citat--1', 'opdigtet ordlyd'); };
+
+// #749: redaktøren kom fra en persons side, så »Tilføj ejer« åbner med personen valgt.
+describe('tilføj ejer med forvalgt person', () => {
+  const aabn = () => render(side(A, 'estate', null, '-70'));
+  const valgt = () => screen.queryByText(/Valgt:/)?.textContent ?? '';
+
+  test('forvalget er udgangspunktet, ikke en ændring; et ryddet forvalg er heller ikke noget at miste', () => {
+    aabn();
+    expect(valgt()).toContain('Anna Eksempel');
+    expect(noegler()).toEqual([]);
+    skriv('te-person--1', 'An');
+    expect(valgt()).toBe('');
+    expect(noegler()).toEqual([]);
+    klik(/^Anna Eksempel/);
+    expect(noegler()).toEqual([]);
+    skriv('te-person--1', 'bo');
+    klik(/^Bo Eksempel/);
+    expect(noegler()).toEqual(['gods:-1:ejer']);
+  });
+
+  test('skrevet tekst nævnes sammen med den forvalgte person', () => {
+    aabn();
+    skriv('te-citat--1', 'opdigtet ordlyd');
+    expect(ugemteLinjer('gods:-1:ejer')).toEqual(['Gods: ny ejer: Anna Eksempel · opdigtet ordlyd']);
+  });
+
+  test('øvelse og fejl beholder person og tekst; et gemt ejerforhold tømmer formularen og vender ikke tilbage til forvalget', async () => {
+    aabn();
+    skriv('te-kilde--1', '3'); skriv('te-citat--1', 'opdigtet ordlyd');
+    for (const res of [{ dryRun: true }, undefined]) {
+      run.mockResolvedValueOnce(res);
+      await act(async () => { klik('Tilføj ejer'); });
+      expect(valgt()).toContain('Anna Eksempel');
+      expect(felt('te-citat--1').value).toBe('opdigtet ordlyd');
+      expect(noegler()).toEqual(['gods:-1:ejer']);
+    }
+    await act(async () => { klik('Tilføj ejer'); });
+    expect(valgt()).toBe('');
+    expect(felt('te-person--1').value).toBe('');
+    expect(felt('te-citat--1').value).toBe('');
+    expect(noegler()).toEqual([]);
+  });
+});
 
 describe.each([
   { form: 'navn og art', noegle: 'gods:-1:navn', navn: 'Gods: navn og art', id: 'gods-navn--1', udfyld: () => skriv('gods-navn--1', 'Nyt eksempel'), gem: 'Gem navn og art', bagefter: 'Nyt eksempel' },
