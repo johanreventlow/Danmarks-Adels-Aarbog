@@ -15834,7 +15834,7 @@ BEGIN
   RAISE EXCEPTION 'ROLLBACK_TEST_OK';
 EXCEPTION WHEN OTHERS THEN
   IF SQLERRM = 'ROLLBACK_TEST_OK' THEN
-    RAISE NOTICE 'OK: byejendom-ejerforhold — arten byejendom i vocab; byejendom → stamhus via hører_under accepteres og bevares';
+    RAISE NOTICE 'OK: byejendom-ejerforhold — arten byejendom i vocab; byejendom → stamhus via hører_under accepteres og bevares; red_tilfoej_ejerforhold har signatur, DEFINER/search_path, grants (kun authenticated) og kombinationslåsen';
   ELSE RAISE; END IF;
 END $verify_byejendom_ejerforhold$;
 -- END-VERIFY byejendom-ejerforhold

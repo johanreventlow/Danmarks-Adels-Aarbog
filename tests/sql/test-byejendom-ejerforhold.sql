@@ -219,7 +219,8 @@ BEGIN
   -- (6) red_ret_ejerforhold på det nye forhold; fortryd rettelsens sæt, så tilføjelsens sæt → intet tilbage
   v_cs := pg_temp.bye_kald(format('public.red_tilfoej_ejerforhold(%s, %s, %L, %L, %s, NULL, %L)', p, e, 'ejer', '1708-1720', src, 'Ejer'));
   v_id := pg_temp.bye_id();
-  v_cs_ret := pg_temp.bye_kald(format('public.red_ret_ejerforhold(%s, %L, %L)', v_id, 'medejer', '1708-1720'));
+  SELECT a.id INTO v_a FROM public.assertion a WHERE a.target_type = 'relation' AND a.target_id = v_id;
+  v_cs_ret :=pg_temp.bye_kald(format('public.red_ret_ejerforhold(%s, %L, %L)', v_id, 'medejer', '1708-1720'));
   IF NOT EXISTS (SELECT 1 FROM public.relation WHERE id = v_id AND rolle = 'medejer') THEN
     RAISE EXCEPTION 'BYEJENDOM_T6: red_ret_ejerforhold rettede ikke rollen';
   END IF;
@@ -230,7 +231,9 @@ BEGIN
   PERFORM pg_temp.bye_som('redaktion', format('SELECT public.red_fortryd_change_set(%s)', v_cs));
   SELECT count(*) INTO v_n FROM public.relation WHERE id = v_id;
   IF v_n <> 0 OR EXISTS (SELECT 1 FROM public.assertion WHERE target_type = 'relation' AND target_id = v_id)
-     OR EXISTS (SELECT 1 FROM public.conclusion WHERE target_type = 'relation' AND target_id = v_id) THEN
+     OR EXISTS (SELECT 1 FROM public.conclusion WHERE target_type = 'relation' AND target_id = v_id)
+     OR EXISTS (SELECT 1 FROM public.assertion WHERE id = v_a)
+     OR EXISTS (SELECT 1 FROM public.citation WHERE assertion_id = v_a) THEN
     RAISE EXCEPTION 'BYEJENDOM_T6: der er rester efter fortryd af begge sæt';
   END IF;
 END

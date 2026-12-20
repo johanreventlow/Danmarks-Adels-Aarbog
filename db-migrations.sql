@@ -50921,7 +50921,7 @@ CREATE OR REPLACE TRIGGER trg_estate_slags BEFORE INSERT OR UPDATE OF slags ON p
   FOR EACH ROW EXECUTE FUNCTION private.validate_estate_slags();
 
 -- Relationerne mellem godser (#471, decisions 2026-11-26; invariant 2: nye roller, ingen nye tabeller):
---   hører_under   gård eller byejendom → majorat (grevskab, baroni, stamhus), fx en gård under et grevskab i en periode;
+--   hører_under   gård → majorat (grevskab, baroni, stamhus), fx en gård under et grevskab i en periode;
 --   sammenlagt_i  dublet → overlevende række. Den sammenlagte række bliver liggende (gamle adresser kan sendes videre),
 --                 men har ingen andre koblinger: ejerforhold, billeder og hører_under er flyttet til den overlevende.
 -- Vagten fyrer på enhver INSERT/UPDATE med en estate-ende eller en af de to roller, så også generisk fortryd
@@ -51356,7 +51356,7 @@ GRANT EXECUTE ON FUNCTION public.red_kopier_ejerforhold(bigint,bigint,text) TO a
 -- påstand ('hører_under', perioden som date_raw), én afklaret konklusion med den valgt og én primær citation med
 -- p_source_id og p_citat. Registreres kun, hvor bogen selv siger det, så kilde og citat er påkrævet. Perioden
 -- trimmes, og tom tekst er NULL. Idempotent på (gård, majorat, periode_raw; NULL = NULL) og kilden: findes relationen
--- med en citation fra p_source_id, returneres dens id uden ændringssæt; en anden kildes udsagn bliver en ny relation. Arten (gård eller byejendom → grevskab/baroni/stamhus), en relation til sig selv og en sammenlagt række afvises af
+-- med en citation fra p_source_id, returneres dens id uden ændringssæt; en anden kildes udsagn bliver en ny relation. Arten (gård → grevskab/baroni/stamhus), en relation til sig selv og en sammenlagt række afvises af
 -- trg_estate_relation_vagt (ESTATE_HOERER_UNDER_ART, ESTATE_RELATION_SELV, ESTATE_ER_SAMMENLAGT).
 -- Låse: fortryd/slet-låsen (delt), så begge godser i id-orden (FOR SHARE). Fejl: ESTATE_FINDES_IKKE og
 -- KILDE_FINDES_IKKE (P0002), ESTATE_CITAT_TOMT (22023).
