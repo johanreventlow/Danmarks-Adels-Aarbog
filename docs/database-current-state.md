@@ -533,8 +533,8 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
 
 **Kørt 20/12** efter grøn CI på PR #750 og projektejerens ja, via `supabase-write` (MCP) med blokkens tekst fra
 `db-migrations.sql` på grenen `feat/byejendom-ejerforhold`. Prods SQL-grundlag før kørslen var `a5deb404` (§95); main
-havde ingen ændringer i `schema.sql`/`db-migrations.sql`/`db-rls.sql` siden. Nummer 96 er holdt fri til dataauditten
-(20/12, egen gren). Design `docs/superpowers/specs/2026-12-20-byejendom-og-ejerforhold-med-kilde-design.md`;
+havde ingen ændringer i `schema.sql`/`db-migrations.sql`/`db-rls.sql` siden. Nummer 96 er dataauditten
+(20/12, samme dag). Design `docs/superpowers/specs/2026-12-20-byejendom-og-ejerforhold-med-kilde-design.md`;
 beslutning `docs/decisions.md` 2026-12-20.
 
 - **Hvad:** ny `vocab`-række `estate_slags/byejendom` (»Byejendom«); `private.validate_estate_slags` og
@@ -551,6 +551,20 @@ beslutning `docs/decisions.md` 2026-12-20.
   ordlisterække og én ny funktion. Fortryd: genkør de to triggerfunktioners seneste definition i `a5deb404`'s `db-migrations.sql`,
   `DROP FUNCTION public.red_tilfoej_ejerforhold(...)` og slet vocab-rækken — kun så længe ingen ejendom har arten
   byejendom og funktionen ikke er brugt.
+
+## 96. Ti datarettelser fra dataauditten — LIVE i prod (2026-12-20)
+
+Kun data, ingen DDL. Projektejeren kørte `tools/dataaudit/rettelser/ti-rettelser.zsh`: backup, prøve (`PROEVE_OK` med
+fortryd-test) og kørsel (`KOERSEL_OK`). Ændringssæt **9789-9798**, ét pr. rettelse; rækkeantallene passede med øvelsen.
+Runbook: `docs/runbooks/2026-12-20-dataaudit-ti-rettelser.sql`; rapport: `docs/reviews/2026-12-20-dataaudit.md`.
+
+- 321 står i familie 212 (før 211). 679 viser † 1783 (DAA 1939); 2018-20's 1738 er bevaret som ikke-valgt påstand.
+- 753 og 1599 er koblet `samme_som` til 731 (relation 3985 og 3986 afløser 2702).
+- Faktum 9774 har sted 5 (Kiel); sted 871 bruges ikke længere af det.
+- Trukket tilbage: fakta 329, 330, 353, 9460 og 11167. Hændelse 443 er skjult.
+- Gods 256 og sted 1237 hedder »Quals«.
+
+Efterkontrolleret med læsninger 20/12. Fortryd: wrapperens `--fortryd`. Backup: `~/.private/dataaudit-ti-rettelser/`.
 
 ## 95. Steder: redaktøren retter og fjerner en navneforms detalje — blok `steder-navneform-detalje` — LIVE i prod (2026-12-12)
 
