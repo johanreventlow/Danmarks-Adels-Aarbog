@@ -23,11 +23,14 @@ export default function Dashboard() {
   const c = counts(model, aux);
 
   useEffect(() => {
-    if (session) {
-      setKonfliktFejl(false);
-      // Fejl vises som eksplicit fejl-tilstand, ALDRIG som tom kø (cycle 03 NEW1).
-      fetchKonflikter().then(setKonflikter).catch(() => setKonfliktFejl(true));
-    }
+    // Den forrige brugers kø må hverken stå, mens den nye hentes, eller lande bagefter (#763).
+    setKonflikter([]);
+    setKonfliktFejl(false);
+    if (!session) return;
+    let aktiv = true;
+    // Fejl vises som eksplicit fejl-tilstand, ALDRIG som tom kø (cycle 03 NEW1).
+    fetchKonflikter().then((k) => { if (aktiv) setKonflikter(k); }).catch(() => { if (aktiv) setKonfliktFejl(true); });
+    return () => { aktiv = false; };
   }, [session]);
 
   return (

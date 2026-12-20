@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../data/personPurge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/personPurge')>()), fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
 }));
-vi.mock('../data/auth', () => ({ currentSession: mocks.currentSession, signIn: vi.fn(), signOut: vi.fn() }));
+vi.mock('../data/auth', () => ({ currentSession: mocks.currentSession, onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn() }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()), fetchHistorik: vi.fn().mockResolvedValue([]),
 }));

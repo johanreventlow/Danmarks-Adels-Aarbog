@@ -40,6 +40,11 @@ let cacheDb: Db | null = null;
 let cacheEdges: SameAsEdge[] | null = null;
 let cacheCtx: PreflightCtx | null = null;
 
+/** Slip det rå personsæt (kan rumme levende) ved logout, brugerskift og fuld personsletning. */
+export function rydPreviewSammeSomCache(): void {
+  cacheDb = null; cacheEdges = null; cacheCtx = null;
+}
+
 // Indholds-sammenligning frem for ren reference: koster O(kanter) men redder cachen hvis en
 // kalder genskaber kant-arrayet med samme indhold pr. kald.
 const sameEdges = (a: SameAsEdge[], b: SameAsEdge[]): boolean =>

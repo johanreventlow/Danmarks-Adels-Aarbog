@@ -4,7 +4,7 @@
 import { supabase } from '../lib/supabase';
 import { GODS_ROLLER, parseYear, fmtYears, getAll, buildMatchPersoner, parseIkkeSammeSomPar, sletVejFraPreview } from '@daa/core';
 import type { SletAarsag } from '@daa/core';
-import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow } from '@daa/core';
+import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
 import { MEDIA_AFBILDET_OBJEKT_TYPER, MEDIA_INTERNE_FELTER_BID } from './mediaKontrakt';
 import { orThrow } from './orThrow';
@@ -1427,9 +1427,12 @@ export type { RedMatchPerson };
  *  `udenforMatchning` — spejl af web/src/data/redaktionRead.ts. */
 export async function fetchMatchPersoner(): Promise<RedMatchPerson[]> {
   if (!supabase) return [];
-  const [{ data, error }, lineages] = await Promise.all([
+  const sb = supabase;
+  const [{ data, error }, lineages, livsdatoer] = await Promise.all([
     supabase.rpc('red_match_personer'),
     fetchLineages(),
+    // Bogens datotekst med forbehold (#476); RPC'en har kun date_min/date_max.
+    getAll<MatchLivsdatoRow>(() => sb.from('person').select('id,visning_foedt,visning_doed').order('id')),
   ]);
   if (error) throw new Error(error.message);
   if (data == null) throw new Error('red_match_personer returnerede intet datasæt');
@@ -1440,7 +1443,7 @@ export async function fetchMatchPersoner(): Promise<RedMatchPerson[]> {
     assertions: MatchAssertRow[];
     extIds: MatchExtIdRow[];
   };
-  return buildMatchPersoner(persons, facts, concs, assertions, extIds, lineages);
+  return buildMatchPersoner(persons, facts, concs, assertions, extIds, lineages, livsdatoer);
 }
 
 /** Hent eksisterende ikke_samme_som-afvisninger (person→person). */

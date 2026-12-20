@@ -9,7 +9,7 @@
 // slut-tilstand (alle kandidater afvist → status flipper til 'afklaret').
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { matchUdgaver, buildMatchFrame, type MatchFrame, type RedMatchPerson } from '@daa/core';
+import { matchUdgaver, buildMatchFrame, matchLivsdato, type MatchFrame, type RedMatchPerson } from '@daa/core';
 import { CenterMsg } from '../../components/CenterMsg';
 import { TopBar } from '../../components/TopBar';
 import { SkrivePreviewSheet } from '../../components/redaktion/SkrivePreviewSheet';
@@ -24,9 +24,8 @@ import { Border, Colors, Radius } from '../../theme/tokens';
 
 function visning(p?: RedMatchPerson): string {
   if (!p) return '(ukendt)';
-  const fy = p.foedsel?.date_min?.slice(0, 4) ?? '';
-  const dy = p.doed?.date_min?.slice(0, 4) ?? '';
-  const span = fy || dy ? ` (${fy}–${dy})` : '';
+  const livsdato = matchLivsdato(p);
+  const span = livsdato ? ` (${livsdato})` : '';
   return `${p.navn}${span}`;
 }
 

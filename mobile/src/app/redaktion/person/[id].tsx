@@ -90,10 +90,13 @@ const INGEN_FAMILIE: PersonFamilie = { somPartner: [], somBarn: [] };
 
 export default function PersonEditor() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  // #763: logout eller brugerskift fjerner også de hentede data og ugemte ark, ikke kun redaktions-modellen i storen.
+  const brugerId = useStore((s) => s.session?.user?.id);
+  if (!brugerId) return <CenterMsg title="Person">Log ind for at redigere.</CenterMsg>;
   // Ét komponent-liv pr. person (review 37 W1): router.push til en anden person lægger i dag en ny skærm på stakken,
   // men skulle skærmen nogensinde genbruges med nye params, nulstiller nøglen alle hentninger, åbne ark og en
   // ventende skrivning (`pending` bærer subjektId) — intet svar eller skriv kan ramme den forrige person.
-  return <PersonEditorVisning key={id ?? ''} id={id} />;
+  return <PersonEditorVisning key={`${brugerId}:${id ?? ''}`} id={id} />;
 }
 
 function PersonEditorVisning({ id }: { id: string | undefined }) {

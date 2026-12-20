@@ -2,7 +2,7 @@
 // (linket via afklarede samme_som-relationer) til ÉN kanonisk post FØR buildModel, så
 // slægtskabs-motoren forbliver urørt. Reversibel (returnerer alias-map + proveniens) og
 // valideret (konflikter karantæneres, foldes ikke). Se spec 2026-07-02-samme-som-collapse-design.md.
-import { fmtVisningsAar, kortLivsdato } from './fields';
+import { fmtVisningsAar, kortLivsdatoEllerAar } from './fields';
 import { KONFIDENS_RANK } from './types';
 import type {
   SameAsEdge,
@@ -299,11 +299,8 @@ const harDatoUdsagn = (p: AppPerson): boolean =>
 
 // Visningsår for den valgte post: årstal med bogens forbehold (kortLivsdato), via samme formatter som loaderen. Mangler
 // bogens tekst (ældre fixtures), bruges tallet; en side uden årstal beholder bogens tekst (»† lille«, »† ung«).
-const regenYears = (p: AppPerson): string => {
-  const kort = (tekst: string | null | undefined, aar: number | null): string | null =>
-    tekst ? kortLivsdato(tekst) : aar == null ? null : String(aar);
-  return fmtVisningsAar(kort(p.foedtTekst, p.born), kort(p.doedTekst, p.died), p.floruit ?? null);
-};
+const regenYears = (p: AppPerson): string =>
+  fmtVisningsAar(kortLivsdatoEllerAar(p.foedtTekst, p.born), kortLivsdatoEllerAar(p.doedTekst, p.died), p.floruit ?? null);
 
 // Gruppér (Task 1) → validér/karantænér (Task 2) UDEN projektion. Egen indgang fordi
 // previewSammeSom kun behøver karantænen — den fulde projektion (person-flet + kant-omskrivning)
