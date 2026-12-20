@@ -233,7 +233,9 @@ den i dag som »Fra bogen« uden kryds.
 **Oprindelse udledes af loggen.** En uforanderlig påstand på en relation er **redaktionens**, når dens oprettelse står i
 `change_event` (`tabel = 'assertion'`, INSERT) i et sæt med operationen `red_tilfoej_ejerforhold`, **og** relationens
 egen oprettelse (`tabel = 'relation'`, INSERT) står i samme sæt. Det andet krav lukker for, at en bogpåstand regnes for
-redaktionens, fordi en anden skriver genbruger et aktivt sæt i samme transaktion. Alt andet er **bogens**: importen
+redaktionens, fordi en anden skriver genbruger et aktivt sæt i samme transaktion. Det tredje krav er, at samme sæt også
+indsætter relationens konklusion med `blaastemplet_af = 'Redaktør (ejerforhold)'`, som kun `red_tilfoej_ejerforhold`
+skriver, så en kopi, der genbruger sættet i samme transaktion, forbliver bogens. Alt andet er **bogens**: importen
 logger intet, 7b's skrivere logger under egne navne, og `red_kopier_ejerforhold` og `red_hoerer_under` gengiver bogens
 udsagn (46 kopier og 12 »hører under« fra godsernes fase 1 bygger på bogens citat) og forbliver derfor spærret;
 en fejlagtig kopi fjernes som hidtil ved at fortryde dens oprettelse. Beslutningen gælder kun ejerforhold, redaktionen
@@ -273,7 +275,9 @@ uden logget oprettelse er bogens; en 7b-påstand er bogens; anon og medlemmer af
   `p_forventet_qid`; for gods `p_forventet_navn`, `p_forventet_slags`. Koordinater sammenlignes med tolerance 1e-9,
   fordi prod udskriver double med `extra_float_digits = 0`. Afviger tilstanden, afvises med `STED_AENDRET_IMENS` eller
   `GODS_AENDRET_IMENS` (`40001`). Parametrene har standardværdi NULL og betyder da »ingen kontrol«, så web og
-  ceremonier virker som i dag; web sender dem i PR 3. Den gamle signatur DROP'es i samme blok (ellers ser PostgREST to
+  ceremonier virker som i dag; web sender dem i PR 3. `red_placer_sted` får desuden `p_forventet_tom boolean DEFAULT false`:
+  `true` betyder, at stedet forventes uden punkt, sikkerhed og QID, ellers afvises med `STED_AENDRET_IMENS`, så også
+  placeringen af et uplaceret sted kan vogtes (projektejeren kan fravælge den). Den gamle signatur DROP'es i samme blok (ellers ser PostgREST to
   kandidater), og alle pins opdateres (`db-rls.sql`, `db-verify.sql`, `test-godser-fase2-upgrade.sh`); mobilen kalder
   ingen af dem.
 - **Fortrydelse af et fjernet kortpunkt** får en databasetest (i dag prøves kun flytning).
