@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fmtDagDato, fmtVielse, vielsePraecision } from '../vielse';
+import { fmtDagDato, fmtVielse, vielsePraecision, vielseVisningPrAegtefaelle, vielsesStederPrFamilie, type VielsesSted } from '../vielse';
+import type { StedForFakta, StedForFaktum } from '../editionFacts';
 
 describe('fmtVielse — vielsesdato med ⚭', () => {
   it('kendt dag → »⚭ D. måned ÅÅÅÅ«, dag uden foranstillet nul', () => {
@@ -63,5 +64,85 @@ describe('fmtDagDato — ISO-dag som i Aarbogen', () => {
     expect(fmtDagDato('1943')).toBe('');
     expect(fmtDagDato('')).toBe('');
     expect(fmtDagDato('1943-13-01')).toBe('');
+  });
+});
+
+// #737: vielsesstedet ved siden af datoen. Alle navne, datoer og steder er opdigtede.
+const NY = { sourceId: 'S2', label: 'DAA 2018-20', aar: 2018 };
+const GAMMEL = { sourceId: 'S1', label: 'DAA 1939', aar: 1939 };
+const udgaver = [GAMMEL, NY]; // rækkefølgen må ikke afgøre, hvem der er nyeste
+const sted = (stedId: number, navn: string, ekstra: Partial<StedForFaktum> = {}): StedForFaktum =>
+  ({ stedId, navn, detalje: null, faktatype: 'vielse', ...ekstra });
+const vs = (s: StedForFaktum, ...kilder: string[]): VielsesSted => ({ sted: s, kilder });
+const aeg = (...familyIds: string[]) => familyIds.map((familyId) => ({ spouseId: 'm1', familyId }));
+
+describe('vielsesStederPrFamilie', () => {
+  it('samler stedet og kilderne pr. familie; to forskellige steder i samme familie giver intet', () => {
+    const kort: StedForFakta = { '1': sted(10, 'Nordby'), '2': sted(11, 'Sydby'), '3': sted(12, 'Vestby'), '4': sted(13, 'Østby') };
+    const ud = vielsesStederPrFamilie(
+      [{ id: 1, subjekt_id: 100 }, { id: 2, subjekt_id: 200 }, { id: 3, subjekt_id: 200 }, { id: 4, subjekt_id: 300 }],
+      kort, { '1': ['S1'], '2': ['S2'] });
+    expect(ud['100']).toEqual({ sted: kort['1'], kilder: ['S1'] });
+    expect(ud['200']).toBeUndefined();
+    expect(ud['300']).toEqual({ sted: kort['4'], kilder: [] });
+  });
+});
+
+describe('vielseVisningPrAegtefaelle', () => {
+  it('dato og sted: »⚭ dato · sted«, ingen note ved ét sted', () => {
+    const ud = vielseVisningPrAegtefaelle(aeg('1'), { '1': '⚭ 18. nov. 1670' }, { '1': vs(sted(10, 'Nordby'), 'S2') }, udgaver);
+    expect(ud.m1).toEqual({ tekst: '⚭ 18. nov. 1670 · Nordby', noter: [] });
+  });
+  it('kun sted: stedet vises alligevel', () => {
+    const ud = vielseVisningPrAegtefaelle(aeg('1'), {}, { '1': vs(sted(10, 'Nordby'), 'S2') }, udgaver);
+    expect(ud.m1).toEqual({ tekst: '⚭ Nordby', noter: [] });
+  });
+  it('kun dato (ingen steder): som før', () => {
+    expect(vielseVisningPrAegtefaelle(aeg('1'), { '1': '⚭ 1670' }, {}, udgaver).m1).toEqual({ tekst: '⚭ 1670', noter: [] });
+  });
+  it('uenige steder, samme dato: nyeste udgaves sted, note med »har samme dato, men angiver stedet«', () => {
+    const ud = vielseVisningPrAegtefaelle(aeg('1', '2'),
+      { '1': '⚭ 18. nov. 1670', '2': '⚭ 18. nov. 1670' },
+      { '1': vs(sted(10, 'Gammelby'), 'S1'), '2': vs(sted(11, 'Nyby'), 'S2') }, udgaver);
+    expect(ud.m1).toEqual({ tekst: '⚭ 18. nov. 1670 · Nyby', noter: ['DAA 1939 har samme dato, men angiver stedet: Gammelby'] });
+  });
+  it('uenige steder, anden dato eller ingen dato: »angiver stedet«', () => {
+    const ud = vielseVisningPrAegtefaelle(aeg('1', '2'),
+      { '1': '⚭ 1670', '2': '⚭ 18. nov. 1670' },
+      { '1': vs(sted(10, 'Gammelby'), 'S1'), '2': vs(sted(11, 'Nyby'), 'S2') }, udgaver);
+    expect(ud.m1.noter).toEqual(['DAA 1939 angiver stedet: Gammelby']);
+    const uden = vielseVisningPrAegtefaelle(aeg('1', '2'), {}, { '1': vs(sted(10, 'Gammelby'), 'S1'), '2': vs(sted(11, 'Nyby'), 'S2') }, udgaver);
+    expect(uden.m1).toEqual({ tekst: '⚭ Nyby', noter: ['DAA 1939 angiver stedet: Gammelby'] });
+  });
+  it('over-/underordnet sted og samme sted giver ingen note', () => {
+    const under = vielseVisningPrAegtefaelle(aeg('1', '2'), {},
+      { '1': vs(sted(10, 'Egn', { forfaedre: [] }), 'S1'), '2': vs(sted(11, 'Nyby', { forfaedre: [10] }), 'S2') }, udgaver);
+    expect(under.m1).toEqual({ tekst: '⚭ Nyby', noter: [] });
+    const samme = vielseVisningPrAegtefaelle(aeg('1', '2'), {}, { '1': vs(sted(10, 'Nyby'), 'S1'), '2': vs(sted(10, 'Nyby'), 'S2') }, udgaver);
+    expect(samme.m1.noter).toEqual([]);
+  });
+  it('ukendt forælderkæde er ikke uenighed', () => {
+    const ud = vielseVisningPrAegtefaelle(aeg('1', '2'), {},
+      { '1': vs(sted(10, 'Gammelby', { kaedeUkendt: true }), 'S1'), '2': vs(sted(11, 'Nyby', { kaedeUkendt: true }), 'S2') }, udgaver);
+    expect(ud.m1.noter).toEqual([]);
+  });
+  it('nyeste udgave uden sted: den næste, der har et, bruges', () => {
+    const ud = vielseVisningPrAegtefaelle(aeg('1', '2'), { '2': '⚭ 1670' }, { '1': vs(sted(10, 'Gammelby'), 'S1') }, udgaver);
+    expect(ud.m1).toEqual({ tekst: '⚭ 1670 · Gammelby', noter: [] });
+  });
+  it('udgaven kan ikke afgøres og stederne er uenige: ingen sted og ingen note (gæt ikke)', () => {
+    const ud = vielseVisningPrAegtefaelle(aeg('1', '2'), { '1': '⚭ 1670' },
+      { '1': vs(sted(10, 'Gammelby')), '2': vs(sted(11, 'Nyby'), 'S2') }, udgaver);
+    expect(ud.m1).toEqual({ tekst: '⚭ 1670', noter: [] });
+  });
+  it('kilder i flere udgaver tæller ikke som en kendt udgave', () => {
+    const ud = vielseVisningPrAegtefaelle(aeg('1', '2'), {},
+      { '1': vs(sted(10, 'Gammelby'), 'S1', 'S2'), '2': vs(sted(11, 'Nyby'), 'S2') }, udgaver);
+    expect(ud.m1).toBeUndefined();
+  });
+  it('datoen vælges som hidtil (mest præcise) og pr. ægtefælle', () => {
+    const ud = vielseVisningPrAegtefaelle([{ spouseId: 'a', familyId: '1' }, { spouseId: 'b', familyId: '2' }, { spouseId: null, familyId: '3' }],
+      { '1': '⚭ 1670', '2': '⚭ 1680', '3': '⚭ 1690' }, {}, udgaver);
+    expect(ud).toEqual({ a: { tekst: '⚭ 1670', noter: [] }, b: { tekst: '⚭ 1680', noter: [] } });
   });
 });

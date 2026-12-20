@@ -190,7 +190,7 @@ const unikkeRaekker = (rows: PublicPersonFactRow[]) => {
   });
 };
 
-const sorterUdgaver = (udgaver: Udgave[]) =>
+export const sorterUdgaver = (udgaver: Udgave[]) =>
   udgaver
     .map((u, i) => ({ u, i }))
     .sort((a, b) => (a.u.aar === b.u.aar ? a.i - b.i : a.u.aar == null ? 1 : b.u.aar == null ? -1 : b.u.aar - a.u.aar))
