@@ -98,6 +98,25 @@ vises kun for den; slettes ved log-ud og brugerskift; ryddes op efter hver frisk
 samtykke forsvinder); kortere frist end 30 dage; en egen skrivevej ved siden af gæstekopien; og en beslutning om
 persondata om nulevende på medlemmers telefoner. Bliver aktuelt, når medlemsadgangen med samtykke er bygget.
 
+## BESLUTTET: en biografi med hændelser må forlænges, men aldrig ændres (2026-12-20)
+
+> Projektejeren 20/12. Første smalle undtagelse fra hændelseslåsen (review 37 A2). Låsen selv og afgørelsen fra 3/12 (#600) gælder uændret.
+
+Person 6's biografi (DAA 2018-20, I-103) stoppede efter »Gift 1673«. Resten af posten findes i bogudtrækket, men syv hændelser peger
+ind i teksten, og derfor afviste skriveren enhver rettelse.
+
+- **Undtagelsen:** en publiceret tekst med hændelser må revideres, når den nye tekst er den gamle, uændret, med mere bagefter (ikke
+  skrevet sammen med det sidste ord), og alle hændelser har en placering inden for den gamle tekst. Så flytter ingen hændelse sig. `private.narrative_kun_forlaenget` afgør det.
+- **Samme regel for fortrydelse og historik:** en forlængelse kan føres tilbage, så længe ingen hændelse peger ind i den tilføjede del.
+- **Uændret:** ændring af det, der allerede står, afkortning, og fortrydelse af selve publiceringen afvises stadig. #600's 14 tekster
+  er ikke omfattet, fordi orddeling rettes inde i teksten.
+- **Redaktionsfladen er ikke ændret:** den viser stadig teksten som låst (`text_editable`). Undtagelsen bruges kun gennem skriveren.
+- **Kendt rest:** indlæses hændelser (`load_haendelser.R`), netop mens en forlængelse fortrydes, kan en ny hændelse ende uden for
+  teksten. Scriptet låser ikke biografien; kør det ikke samtidig med en fortrydelse.
+- **Kildeposten I-103 er stadig afkortet** (kildeevidens er uforanderlig). Den hele kildepost kommer med genimporten.
+
+Udføres af `docs/runbooks/2026-12-20-dataaudit-runde3.sql`, som også lægger 1939's eget »† 1660« på 1526.
+
 ## BESLUTTET: »afgik 1746« er ikke 948's dødsår (2026-12-20)
 
 > Erstatter afgørelsen af 2026-11-16, hvor 1746 skulle stå ved siden af 2018-20's † 1777. Projektejeren 20/12.
@@ -110,7 +129,7 @@ Udføres af `docs/runbooks/2026-12-20-dataaudit-runde2.sql`.
 **Samme runbook: ægtefællens oplysninger lægges på ægtefællen.** Første runde fjernede dem fra 108, 116 og 1045, men
 tilføjede dem ikke hos 637, 645 og 1526. Hver udgaves ord lægges på udgavens egen række, så uenigheden om 637's dødsår
 († ca. 1620 mod 1939's † o. 1625, på 1492) ses på personsiden. »Levede 1564« bygger kun på ordstillingen i bogen.
-Kendt rest: 1939's eget »† 1660« mangler på 1526, så dødsåret på den sammenkoblede side (662) står som kun i 2018-20.
+1939's eget »† 1660« manglede på 1526, så dødsåret på den sammenkoblede side (662) stod som kun i 2018-20. Lagt på i runde 3.
 
 ## BESLUTTET: kortet viser kun nyeste udgaves sted; uenigheden står på personsiden (#731, 2026-12-19)
 
