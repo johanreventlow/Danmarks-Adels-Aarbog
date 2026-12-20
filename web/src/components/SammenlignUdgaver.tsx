@@ -82,8 +82,10 @@ const antalPersoner = (n: number) => `${n} ${n === 1 ? 'person' : 'personer'}`;
 // Det, redaktøren skal vide, før noget publiceres (samme ordlyd ved »valgte« og »hele udgaven«).
 const PUBLICERING_FORBEHOLD: ReactNode = 'Familiemedlemmer, der ikke er publiceret, følger med. Personer, der er skjult af privatlivsregler, forbliver skjult.';
 
-export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
+export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, onBegynd, onSvar }: {
   role?: string; dryRun?: boolean;
+  /** Arbejdsbordets skrivevej: den afviser efter logout eller brugerskift, så en samlet afvisning ikke fortsætter i en andens navn. */
+  send?: typeof submitChange;
   /** En ny skrivning begynder (rydder en gammel kvittering). */
   onBegynd?: () => void;
   /** Svaret på en skrivning (øvelse eller LIVE) vises som kvittering af ejeren; uden den viser komponenten selv én. */
@@ -362,7 +364,7 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
     setBusy(key); setFejl(null); setEgenKvittering(null);
     onBegynd?.();
     try {
-      const result = await submitChange(change, { dryRun, role });
+      const result = await send(change, { dryRun, role });
       if (onSvar) onSvar(change, result);
       else setEgenKvittering(kvitteringFraSvar(change, result));
       if ('dryRun' in result && result.dryRun) return false; // øvetilstand: intet er gemt, så intet nulstilles
@@ -373,7 +375,7 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
       setFejl(oversaetFejl(String((e as { message?: string })?.message ?? e)));
       return false;
     } finally { setBusy(null); }
-  }, [role, dryRun, onBegynd, onSvar]);
+  }, [role, dryRun, send, onBegynd, onSvar]);
 
   const bekraeft = (aId: string, bId: string) => {
     const { aliasId, objektId } = sammeSomRetning(aId, bId, udgaveAar);

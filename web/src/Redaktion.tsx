@@ -5,7 +5,7 @@
 // men struktur er ren React (ikke prototypens DCLogic).
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { navigate, saetNavigationsvagt, usePath } from './router';
-import { forladSikkert, meldGemt, ugemteLinjer, ugemtVagt, useMeldGemt, useUgemt } from './data/ugemt';
+import { forladSikkert as forladUgemt, ugemteLinjer, ugemtVagt, useMeldGemt, useUgemt } from './data/ugemt';
 import { Link } from './Link';
 import { personPath, redaktionPersonPath } from './data/nav';
 import { sammeSomEtiket } from './data/sammeSom';
@@ -24,7 +24,7 @@ import {
 import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
-import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, type Change, type RpcCall } from './data/redaktionWrite';
+import { submitChange as sendAendring, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, type Change, type RpcCall } from './data/redaktionWrite';
 import { SkriveKvittering, byggKvittering, kvitteringFraSvar, type Kvittering } from './components/SkriveKvittering';
 import { Dialog } from './components/kortredaktoer/Dialog';
 import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data/ocrPaastand';
@@ -260,6 +260,8 @@ export default function Redaktion() {
   const [sessionFejl, setSessionFejl] = useState('');
   // Den viste brugers id: null på login-skærmen, undefined mens sessionen tjekkes.
   const brugerRef = useRef<string | null | undefined>(undefined);
+  // Den viste session som objekt: et logout og nyt login er en ny session, også for samme bruger.
+  const vistRef = useRef<RedSession | null>(null);
   // Kun det nyeste opslag må sætte sessionen; et sessionsskift gør tidligere opslag forældede.
   const generationRef = useRef(0);
   // Har der stået et arbejdsbord, siden login-skærmen sidst blev vist? Så skal et logout udefra forklares.
@@ -274,6 +276,7 @@ export default function Redaktion() {
     const bruger = s === 'tjekker' ? undefined : s?.userId ?? null;
     if (bruger !== brugerRef.current) rydSammenlignCache();
     brugerRef.current = bruger;
+    vistRef.current = s === 'tjekker' ? null : s;
     if (s !== 'tjekker') varAabenRef.current = s !== null;
     if (s !== null) egetLogoutRef.current = null; // login-skærmen forlades: det gamle logout må ikke skjule senere skift
     setSessionFejl(fejl);
@@ -334,7 +337,7 @@ export default function Redaktion() {
   if (session === 'tjekker') return <div aria-busy="true" style={{ minHeight: '100vh', background: T.surfaceGround }} />;
   if (!session) return <RedaktionLogin key={sessionFejl} fejl={sessionFejl} logInd={logInd} />;
   // key: et skift af bruger giver et frisk arbejdsbord uden den forrige brugers data.
-  return <Arbejdsbord key={session.userId} session={session} onLogout={() => { egetLogoutRef.current = session.userId; vis(null); }} />;
+  return <Arbejdsbord key={session.userId} session={session} erAktuel={() => vistRef.current === session} onLogout={() => { egetLogoutRef.current = session.userId; vis(null); }} />;
 }
 
 // Login-skærmen for /redaktion: samme formular som før lå i en modal over arbejdsbordet.
@@ -375,8 +378,21 @@ function RedaktionLogin({ fejl, logInd }: { fejl: string; logInd: (email: string
   );
 }
 
-function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () => void }) {
+function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erAktuel: () => boolean; onLogout: () => void }) {
   const path = usePath();
+  // --- Sene svar (#552, #763) --- Et svar kan komme, efter at arbejdsbordet er lukket (logout, brugerskift, væk fra siden). Så må
+  // det hverken åbne noget, melde den næste brugers formular gemt eller skrive videre i dennes navn. De tre herunder afløser
+  // derfor modulernes egne overalt i arbejdsbordet. En flertrins-skrivning må gerne gøres færdig, når kun siden er forladt.
+  const monteretRef = useRef(true);
+  useEffect(() => { monteretRef.current = true; return () => { monteretRef.current = false; }; }, []);
+  const forladSikkert = useCallback((fortsaet: () => void, praefiks?: string) => {
+    if (monteretRef.current) forladUgemt(fortsaet, praefiks);
+  }, []);
+  const meldGemt = useMeldGemt();
+  const erAktuelRef = useRef(erAktuel);
+  erAktuelRef.current = erAktuel;
+  const submitChange = useCallback<typeof sendAendring>((change, opts) => (erAktuelRef.current() ? sendAendring(change, opts)
+    : Promise.reject(new Error('Du er logget ud. Ændringen er ikke gemt.'))), []);
   const stedSpaerre = useRef<Promise<void> | null>(null);
   const [dryRun, setDryRun] = useState(true);
   const [showAnno, setShowAnno] = useState(true);
@@ -520,6 +536,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // er der intet at forlade og derfor heller intet at spørge om. Selve valget skifter, når adressen gør.
   // behold: godsvælgeren på personsiden åbner godset med personen forvalgt (#749); alle andre åbninger rydder forvalget.
   const openRecord = useCallback((e: string, id: string, behold = false) => {
+    if (!monteretRef.current) return;
     if (!behold) setForvalg(null);
     const maal = redaktionPath(e, id);
     if (!erValgt(e, id)) navigate(maal);
@@ -780,7 +797,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const nu = kvSelectedRef.current;
     if (nu?.personId === sel.personId && nu.felt === sel.felt) return;
     forladSikkert(() => { setKvSaveError(null); setKvSelected(sel); }, 'ocr');
-  }, []);
+  }, [forladSikkert]);
   const handleKvClosePanel = useCallback(() => { setKvSelected(null); setKvSaveError(null); }, []);
   // "Åbn person" (grid-tælle-kolonner + panelets blokerings-link) skal reelt vise personens
   // editor — uden at skifte til liste-visning ville URL'en pege på personen, men brugeren ville
@@ -788,7 +805,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const handleKvOpenPerson = useCallback((id: string) => {
     const aabn = () => { setPersonVisning('liste'); openRecord('person', id); };
     forladSikkert(aabn, erValgt('person', id) ? 'ocr' : undefined); // samme person: kun panelets rettelse forlades
-  }, [setPersonVisning, erValgt, openRecord]);
+  }, [setPersonVisning, erValgt, openRecord, forladSikkert]);
   // Gemning erstatter KUN den returnerede række (matchet på personId) — griddet genhentes
   // aldrig i sin helhed efter et gemt kald (Global Constraints). Kaster videre ved fejl, så
   // OcrKildepanel's `await onSave(...)` afvises (panelet nulstiller intet af sig selv ved fejl —
@@ -1175,7 +1192,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       }
     } catch (e) { visFejl('Ny udgave fejlede', oversaetFejl(String((e as Error)?.message ?? e))); }
     finally { narrativGemmerRef.current = false; setNarrativGemmer(false); }
-  }, [nyUdgave, dryRun, role, begyndSkrivning, visSvar, visFejl, visNarrativ]);
+  }, [nyUdgave, dryRun, role, begyndSkrivning, visSvar, visFejl, visNarrativ, forladSikkert, meldGemt, submitChange]);
   // Et valg-skift (også person → linje/objekt) gør alle igangværende person- og narrativsvar forældede.
   // Deklareret FØR indlæsnings-effekten, så loadPerson's egen generation efterfølgende er den nyeste.
   useEffect(() => {
@@ -1371,7 +1388,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       visFejl(titel + ' fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
       return undefined;
     }
-  }, [dryRun, role, entity, recordId, hentPerson, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl]);
+  }, [dryRun, role, entity, recordId, hentPerson, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl, submitChange]);
 
   // Slægtens/linjens tekst. Felterne er låst imens, så det sendte er det, der står i dem; det bliver den nye startværdi.
   const narrativHentningRef = useRef(0); // et ældre svar må ikke vise teksten fra før det seneste gem
@@ -1590,14 +1607,16 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       doedRaw: input.levende ? '' : input.doedRaw, titelRaw: input.titelRaw } }, 'Opret person');
     if (!res || res.dryRun) return; // fejlen står i fejlvinduet, og øvetilstand intet oprettes; dialogen bliver stående
     // Kun dialogen, der sendte: er redaktøren gået videre, kan en ny være åbnet imens.
-    if (opretPersonRef.current === ctx) { setOpretPerson(null); meldGemt(OPRET_PERSON_NOEGLE); }
+    // Sand: gemmet svarede på et åbent spørgsmål, og redaktøren er allerede på vej et andet sted hen.
+    let gaaet = false;
+    if (opretPersonRef.current === ctx) { setOpretPerson(null); gaaet = meldGemt(OPRET_PERSON_NOEGLE); }
     const nyId = !res.dryRun && 'result' in res && res.result != null ? String(res.result) : null;
     if (!nyId) return;
     try { setPersons(await fetchRedaktionPersoner()); } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
     loadModel({ collapse: false }).then(setModel).catch(() => {});
     if (ctx?.derefter) ctx.derefter(nyId);
     // Er redaktøren gået et andet sted hen imens, åbnes den nye person ikke oveni.
-    else if (erValgt(fra.entity, fra.recordId)) forladSikkert(() => { setQuery(''); openRecord('person', nyId); });
+    else if (!gaaet && erValgt(fra.entity, fra.recordId)) forladSikkert(() => { setQuery(''); openRecord('person', nyId); });
   };
 
   // Fortryd fra historik-panelet (issue #144): samme submitChange-flow som run(), men med
@@ -1652,7 +1671,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     }, kildepost.noegle);
     udsat = true;
     return svar ?? 'afbrudt';
-  }, [dryRun, role, recordId, hentPerson, erValgt, entity, refreshGodser, begyndSkrivning, visSvar, visFejl]);
+  }, [dryRun, role, recordId, hentPerson, erValgt, entity, refreshGodser, begyndSkrivning, visSvar, visFejl, forladSikkert, submitChange]);
 
   const submitNarrativeRecordChange = useCallback(async (change: Change, title: string): Promise<boolean> => {
     begyndSkrivning();
@@ -1665,7 +1684,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       visFejl(`${title} fejlede`, oversaetFejl(raw));
       throw e;
     }
-  }, [dryRun, role, begyndSkrivning, visSvar, visFejl]);
+  }, [dryRun, role, begyndSkrivning, visSvar, visFejl, submitChange]);
 
   const aabnStory = useCallback((udkast: StoryDraft) => {
     if (storySaveGuardRef.current.busy) return;
@@ -1673,7 +1692,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       storySaveGuardRef.current.invalidate();
       setStoryEditor(udkast); setStoryStart(udkast);
     }, 'historie');
-  }, []);
+  }, [forladSikkert]);
   const nyStoryFraPost = useCallback((post: TidslinjePost) => {
     const p = storyPrefillFraPost(post);
     aabnStory({
@@ -1743,7 +1762,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       storySaveGuardRef.current.finish(saveToken);
       setStorySaving(false);
     }
-  }, [storyEditor, sources, run, hentPerson, retHistorier, erValgt, visFejl]);
+  }, [storyEditor, sources, run, hentPerson, retHistorier, erValgt, visFejl, meldGemt]);
 
   // »Privat« på en publiceret historie ændrer, hvad læserne ser, i det øjeblik der gemmes — så spørges der.
   // Ændres kun tekst eller kilder, gemmes der uden spørgsmål. Annullér lader formularen stå.
@@ -1782,7 +1801,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             {entity === 'feed'
               ? <FeedStyring role={role} model={model} run={run} spoerg={spoerg} />
               : entity === 'sammenlign'
-              ? <SammenlignUdgaver role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onSvar={visSvar} />
+              ? <SammenlignUdgaver role={role} dryRun={dryRun} send={submitChange} onBegynd={begyndSkrivning} onSvar={visSvar} />
               : entity === 'foraeldre-konflikter'
               ? <ForaeldreKonflikterListe onOpen={(id) => openRecord('person', id)} />
               : entity === 'slettede-personer'

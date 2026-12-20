@@ -299,8 +299,7 @@ describe('ugemt — dialogen og vagten', () => {
     expect(lukFane()).toBe(false);
   });
 
-  // Redaktionen har i dag ingen lytter på udløbet session; forsvinder arbejdsbordet af en anden grund end »Log ud«, må intet
-  // hænge ved og holde login-siden eller den næste bruger tilbage.
+  // Logout og brugerskift udefra prøves i Redaktion.logoutUgemt; her fjernes arbejdsbordet helt.
   test('forsvinder arbejdsbordet, er vagt, register og dialog væk', async () => {
     const { unmount } = render(<App />);
     fireEvent.change(await aabnRet(), { target: { value: '1703' } });
