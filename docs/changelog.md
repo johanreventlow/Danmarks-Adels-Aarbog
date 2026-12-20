@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-20 — Dataaudit runde 2: ægtefællerne har fået deres oplysninger
+
+Kørt i prod (`docs/database-current-state.md` §98).
+
+- Joachim von Brockdorff, Anna von Rantzau og Henning Pogwisch har nu selv de døds- og begravelsesoplysninger, som
+  første runde fjernede fra deres ægtefæller. Udgavernes uenighed om Joachims dødsår (ca. 1620 mod o. 1625) er med.
+- 948 vises ikke længere som død 1746: det år forlod hun et embede som hofdame.
+- To titler er uden linjeskift, et forkert vielsessted er fjernet, og et forkert kildecitat er rettet.
+
 ## 2026-12-20 — Uenige vielses- og skilsmissedatoer får en note
 
 Er de to udgaver uenige om, hvornår et par blev gift eller skilt, står den anden udgaves dato nu under ægteskabet:

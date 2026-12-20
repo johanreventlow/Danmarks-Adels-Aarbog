@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# Fem rettelser og seks nye oplysninger, runde 2 efter dataauditten 2026-12-20. UDKAST: ikke kørt i prod. SQL: docs/runbooks/2026-12-20-dataaudit-runde2.sql.
+# Fem rettelser og seks nye oplysninger, runde 2 efter dataauditten 2026-12-20. Kørt i prod 2026-12-20; kun --fortryd er relevant nu. SQL: docs/runbooks/2026-12-20-dataaudit-runde2.sql.
 # Præcis ét flag:
 #   --backup        pg_dump -Fc til ~/.private/dataaudit-runde2/ (chmod 600) + sha256
 #   --proeve        kørslen + fortryd-test i én transaktion, som rulles tilbage; skal ende med PROEVE_OK
@@ -12,7 +12,7 @@ umask 077
 HER=${0:A:h}; REPO=${HER:h:h:h}
 typeset -A PIN
 PIN=(
-  $REPO/docs/runbooks/2026-12-20-dataaudit-runde2.sql 2a2d379139b56571712228d19ec1370fc5b770e416f754d9578985a2b06a6422
+  $REPO/docs/runbooks/2026-12-20-dataaudit-runde2.sql 9a735d40c252bb2c722d5c911f706aa9667ea98b378e72b16e2c4c3398640d6f
   $REPO/docs/runbooks/2026-12-20-dataaudit-runde2-fortryd-test.sql 6fd44c99f5317355881d27073e8c005a1c74e53353423feb850f0e76822019d8
   $HER/runde2-fortryd.sql b4f03e1d0681f6d718305e82e09fcc3cb2f8620f6383b4614e3955b36adb6de3
 )

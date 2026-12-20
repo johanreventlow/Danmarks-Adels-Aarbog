@@ -1,4 +1,4 @@
--- UDKAST, ikke kørt mod prod. Fem rettelser og seks nye oplysninger, runde 2 efter dataauditten 2026-12-20 (docs/reviews/2026-12-20-dataaudit.md).
+-- KØRT I PROD 2026-12-20 (ændringssæt 9834-9844, docs/database-current-state.md §98). Fem rettelser og seks nye oplysninger, runde 2 efter dataauditten 2026-12-20 (docs/reviews/2026-12-20-dataaudit.md).
 -- Køres kun gennem tools/dataaudit/rettelser/runde2.zsh (--backup | --proeve | --jeg-mener-det | --fortryd).
 --   1  948   dødsfaktum »afgik 1746« trækkes tilbage: bogen siger »afgik 1746 som Hofdame i Plön« (et embede). Biografien og
 --            hændelse 2541 beholder bogens ord; hændelsen vises ikke i feedet, hverken før eller efter (den har et fact_id). Ændrer afgørelsen 2026-11-16 (projektejeren 2026-12-20).
