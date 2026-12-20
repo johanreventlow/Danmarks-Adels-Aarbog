@@ -85,6 +85,9 @@ export type FeltEvidens = {
   konklusionAssertionId: number | null;
   oplysninger: Oplysning[];
   uenig: boolean;
+  // Faktummets sted (fact.sted_id + stedets navn); null når faktummet intet sted har (#775).
+  stedId: number | null;
+  stedNavn: string | null;
 };
 // felter: en LISTE af facts pr. felt — en person kan have flere facts af samme type (fx 6 titler
 // gennem livet). uenig er PR. FACT (kilde-uenighed om samme forhold), ikke på tværs af distinkte facts.
@@ -94,7 +97,10 @@ export type PersonEvidence = { felter: Record<string, FeltEvidens[]>; koen: stri
 // Faktatyper, der vises andre steder i redaktionen (familien og »Forældre ukendt«), og derfor ikke er »ukendte«.
 const EGEN_FLADE_FAKTATYPER = new Set(['forældrefamilie', 'forældre_ukendt']);
 
-type RawFact = { id: number; faktatype: string };
+// place: PostgREST-indlejringen af fact.sted_id (typet som liste uden genererede typer; kører som ét objekt eller null).
+type RawPlace = { navn: string | null };
+type RawFact = { id: number; faktatype: string; sted_id?: number | null; place?: RawPlace | RawPlace[] | null };
+const stedNavnFra = (p: RawFact['place']): string | null => (Array.isArray(p) ? p[0]?.navn : p?.navn) ?? null;
 type RawAssert = { id: number; target_id: number; vaerdi_tekst: string | null;
   date_min: string | null; date_max: string | null; date_qualifier: string | null; date_raw: string | null;
   uforanderlig?: boolean | null };
@@ -149,6 +155,7 @@ export function joinEvidence(rows: {
     const ev: FeltEvidens = {
       felt, faktatype: f.faktatype, factId: f.id,
       konklusionAssertionId: valgt, oplysninger: opl, uenig: distinkte.size > 1,
+      stedId: f.sted_id ?? null, stedNavn: f.sted_id != null ? stedNavnFra(f.place) : null,
     };
     if (kendt) (felter[felt] ??= []).push(ev); else ukendte.push(ev);
   }
@@ -160,8 +167,8 @@ export async function fetchPersonEvidence(personId: string): Promise<PersonEvide
   if (!personId) return empty;
   const pid = Number(personId);
   const facts = orThrow(await supabase
-    .from('fact').select('id,faktatype').eq('subjekt_type', 'person').eq('subjekt_id', pid), 'fetchPersonEvidence/fact');
-  const factIds = (facts ?? []).map((f: RawFact) => f.id);
+    .from('fact').select('id,faktatype,sted_id,place(navn)').eq('subjekt_type', 'person').eq('subjekt_id', pid), 'fetchPersonEvidence/fact');
+  const factIds = (facts ?? []).map((f: { id: number }) => f.id);
   if (!factIds.length) {
     const p0 = orThrow(await supabase.from('person').select('koen').eq('id', pid).maybeSingle(), 'fetchPersonEvidence/person');
     return { felter: {}, koen: p0?.koen ?? null };
@@ -183,7 +190,7 @@ export async function fetchPersonEvidence(personId: string): Promise<PersonEvide
         .in('assertion_id', assertIds), 'fetchPersonEvidence/citation')
     : [];
   return joinEvidence({
-    facts: (facts ?? []) as RawFact[],
+    facts: (facts ?? []) as unknown as RawFact[],
     assertions: (assertions ?? []) as RawAssert[],
     conclusions: (conclusions ?? []) as RawConc[],
     citations: (citations ?? []) as RawCit[],

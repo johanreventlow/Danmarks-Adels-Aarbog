@@ -68,7 +68,7 @@ function kildepaastand(over: Partial<Oplysning> = {}): Oplysning {
 
 function foedt(o: Oplysning): FeltEvidens {
   return { felt: 'foedt', faktatype: 'fødsel', factId: 11315, konklusionAssertionId: o.assertionId,
-    oplysninger: [o], uenig: false };
+    oplysninger: [o], uenig: false, stedId: null, stedNavn: null };
 }
 
 async function aabnFoedt() {
