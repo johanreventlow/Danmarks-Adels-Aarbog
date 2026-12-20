@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { bekraeftLinje, type BekraeftValg } from './BekraeftDialog';
 import type { MediaAnvendelse, PersonMedia, UdrensPreview } from '../data/redaktionRead';
 import { MEDIA_FAKTATYPER, type MediaFakta, type MediaFaktatype } from '../data/media';
@@ -93,12 +93,12 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
   // udfører den straks. En glemt wiring bliver en kompileringsfejl i stedet for en tavs sletning uden spørgsmål.
   spoerg: (valg: BekraeftValg) => void;
 }) {
+  const erstatFilRef = useRef<HTMLInputElement>(null);
   const [meta, setMeta] = useState({ titel: '', slags: MEDIA_SLAGS_STANDARD, kunstner: '', datering: '' });
   const [ret, setRet] = useState({ status: 'ukendt', maaPubliceres: false, licens: '', kildehenvisning: '', gengivelsestilladelse: '', kildeFritekst: '' });
   const [faktaForm, setFaktaForm] = useState<Record<TekstFaktatype, string>>(tomFaktaForm);
   const [vaerkDatering, setVaerkDatering] = useState({ vaerdi: '', dateMin: '', dateMax: '', dateQualifier: '' });
   const [faktaKildeNote, setFaktaKildeNote] = useState('');
-  const [bekraeftUdrens, setBekraeftUdrens] = useState(false);
   // Delt busy-lås for de tre nye skrivehandlinger (erstat fil/slet permanent/portræt), så et
   // hurtigt dobbeltklik ikke starter operationen to gange samtidig (Codex-fund, review af Task 9).
   const [medieAktionBusy, setMedieAktionBusy] = useState(false);
@@ -113,7 +113,6 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
     // De tre rettigheds-fritekstfelter nulstilles IKKE her — de præudfyldes fra fakta-prop'en i
     // effekten nedenfor (MM-12), og et media.titel-refresh må ikke blanke dem undervejs.
     setRet((r) => ({ ...r, status: media.rettighederStatus || 'ukendt', maaPubliceres: media.maaPubliceres, kildeFritekst: '' }));
-    setBekraeftUdrens(false);
     setMedieAktionBusy(false);
     setFletOpen(false); setFletOriginalId(''); setFletBusy(false); setFletFejl(''); setFletResultat(null); setFletReviewMentions(null);
   }, [media.id, media.titel, media.slags, media.kunstner, media.datering, media.rettighederStatus, media.maaPubliceres]);
@@ -441,17 +440,23 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
               {onUdrens ? (
                 <button type="button" disabled={fletBusy || medieAktionBusy || !udrensPreview || !udrensPreview.kanUdrenses}
                   title={udrensPreview && !udrensPreview.kanUdrenses ? udrensPreview.blokeringer.join(' · ') : undefined}
-                  onClick={async () => {
+                  onClick={() => {
                     if (fletBusy || medieAktionBusy || !udrensPreview?.kanUdrenses) return;
-                    if (!bekraeftUdrens) { setBekraeftUdrens(true); return; }
-                    setMedieAktionBusy(true);
-                    try { await onUdrens(); }
-                    finally { setMedieAktionBusy(false); }
+                    const antalFiler = udrensPreview.stier.length;
+                    spoerg({
+                      titel: 'Slet billedet permanent?',
+                      tekst: <>{bekraeftLinje('Billede', media.titel || media.originalFilnavn || 'Uden titel')}
+                        <div style={{ marginTop: 6 }}>{antalFiler} fil(er) slettes permanent — bytes kan IKKE genskabes.</div></>,
+                      knap: 'Slet permanent', fortrydelse: 'Kan ikke fortrydes.', farlig: true,
+                      udfoer: async () => {
+                        setMedieAktionBusy(true);
+                        try { await onUdrens(); }
+                        finally { setMedieAktionBusy(false); }
+                      },
+                    });
                   }}
                   style={{ border: 0, borderRadius: 7, padding: '8px 13px', cursor: udrensPreview?.kanUdrenses && !medieAktionBusy ? 'pointer' : 'default', background: C.red, color: '#fff', opacity: udrensPreview?.kanUdrenses && !medieAktionBusy ? 1 : .45 }}>
-                  {medieAktionBusy ? 'Sletter permanent…' : bekraeftUdrens
-                    ? `${udrensPreview?.stier.length ?? 0} fil(er) slettes permanent — bytes kan IKKE fortrydes. Klik igen for at bekræfte.`
-                    : !udrensPreview ? 'Kontrollerer…' : udrensPreview.kanUdrenses ? 'Slet permanent…' : 'Slet permanent (blokeret)'}
+                  {medieAktionBusy ? 'Sletter permanent…' : !udrensPreview ? 'Kontrollerer…' : udrensPreview.kanUdrenses ? 'Slet permanent…' : 'Slet permanent (blokeret)'}
                 </button>
               ) : null}
               {udrensPreview && !udrensPreview.kanUdrenses ? (
@@ -462,9 +467,13 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
             </>
           ) : <>
             {media.uploadStatus === 'klar' && onErstatFil ? (
-              <label style={{ border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 13px', cursor: medieAktionBusy ? 'default' : 'pointer', background: C.beige, color: C.muted, fontSize: 14, opacity: medieAktionBusy ? .5 : 1 }}>
-                {medieAktionBusy ? 'Erstatter…' : 'Erstat fil…'}
-                <input type="file" accept="image/*" disabled={medieAktionBusy} style={{ display: 'none' }}
+              <>
+                {/* En rigtig knap åbner filvælgeren, så fokus står på knappen og kan vende tilbage dertil efter »Annullér«. */}
+                <button type="button" disabled={medieAktionBusy} onClick={() => erstatFilRef.current?.click()}
+                  style={{ border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 13px', cursor: medieAktionBusy ? 'default' : 'pointer', background: C.beige, color: C.muted, fontSize: 14, opacity: medieAktionBusy ? .5 : 1 }}>
+                  {medieAktionBusy ? 'Erstatter…' : 'Erstat fil…'}
+                </button>
+                <input ref={erstatFilRef} type="file" accept="image/*" disabled={medieAktionBusy} tabIndex={-1} aria-hidden="true" style={{ display: 'none' }}
                   onChange={(e) => {
                     // Filfeltet ryddes straks, så den samme fil kan vælges igen, også efter »Annullér«; filen holdes i dialogen.
                     const f = e.target.files?.[0]; e.target.value = '';
@@ -480,7 +489,7 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
                       },
                     });
                   }} />
-              </label>
+              </>
             ) : null}
             <button type="button" disabled={fletBusy || !media.relationId} onClick={() => { if (!fletBusy) onFjern(); }} style={{ border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 13px', cursor: media.relationId && !fletBusy ? 'pointer' : 'default', background: C.beige, color: C.muted }}>Fjern tilknytning</button>
             <button type="button" disabled={fletBusy || !anvendelse} onClick={() => {

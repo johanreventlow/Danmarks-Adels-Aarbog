@@ -294,10 +294,10 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Publicér hele udgaven' }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('heading', { name: 'Publicér 1 person?' })).toBeTruthy();
+    expect(within(dialog).getByRole('heading', { name: 'Publicér mindst 1 person?' })).toBeTruthy();
     expect(dialog.textContent).toContain('2018-20');
     expect(mocks.submitChange).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Publicér 1 person' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Publicér mindst 1 person' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledWith({
       art: 'publicerUdgave', subjektType: 'source', subjektId: '7',
     }, { dryRun: false, role: 'redaktion' }));

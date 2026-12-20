@@ -63,7 +63,7 @@ import { initials } from './data/format';
 import { NarrativRenderer } from './components/NarrativRenderer';
 import { Lightbox } from './components/Lightbox';
 import { MediaDetaljeOverlay, MEDIA_FAKTA_ETIKET } from './components/MediaDetaljeOverlay';
-import { bekraeftLinje, useBekraeft, type BekraeftValg } from './components/BekraeftDialog';
+import { bekraeftLinje, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './components/BekraeftDialog';
 import { KildepersonaKo } from './components/KildepersonaKo';
 import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, type KildeValg } from './components/KildeFelt';
 import { FELT_DEFS, EKSTRA_FELT_DEFS } from './data/redaktionFelter';
@@ -429,16 +429,11 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     setKvittering(null);
     setFejlVindue({ titel, tekst, linjer });
   }, []);
-  // Kun redaktionen skriver direkte, så kun dens handlinger lover noget om sletning og historik. Et medlem sender forslag:
-  // hos dem udføres handlingen straks som før, uden dialog. Filteret gives videre til komponenter, der spørger. Kaster
-  // handlingen alligevel (run melder normalt selv), vises det som de øvrige fejl i stedet for en uhåndteret rejection.
-  const spoerg = useCallback((valg: BekraeftValg) => {
-    if (session.role !== 'redaktion') {
-      valg.udfoer().catch((e: unknown) => visFejl(`${valg.knap} fejlede`, oversaetFejl(String((e as Error)?.message ?? e))));
-      return;
-    }
-    spoergRedaktion(valg);
-  }, [session.role, spoergRedaktion, visFejl]);
+  // Filteret gives videre til komponenter, der spørger (se spoergKunForRedaktionen).
+  const spoerg = useCallback(
+    (valg: BekraeftValg) => spoergKunForRedaktionen(session.role, spoergRedaktion, visFejl)(valg),
+    [session.role, spoergRedaktion, visFejl],
+  );
   const visKvittering = useCallback((slags: Kvittering['slags'], udfoert: string, villeGoere: string, teknisk: string) => {
     setFejlVindue(null);
     setKvittering(byggKvittering(slags, { udfoert, villeGoere }, teknisk));
@@ -1126,20 +1121,18 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       knap: 'Vis personen', fortrydelse: 'Kan fortrydes i historikken.', udfoer,
     });
   };
-  // Historiens status: kun skift til eller fra »publiceret« ændrer, hvad læserne ser, og kun dem spørges der om.
-  const skiftStoryStatus = (personId: string, story: StoryPost, status: StoryPost['status']) => {
-    const change: Change = { art: 'setStoryStatus', subjektType: 'person', subjektId: personId, storyId: story.id, storyStatus: status };
-    const udfoer = () => run(change, 'Story-status');
-    if (status === story.status || (status !== 'publiceret' && story.status !== 'publiceret')) { void udfoer(); return; }
-    const navn = story.titel || 'Historie uden titel';
-    if (status === 'publiceret') {
+  // Spørgsmålet, når en historie bliver synlig eller skjult for læserne — samme ord, hvad enten det sker ved
+  // statusskift eller ved »Privat« i redigeringen af en publiceret historie.
+  const spoergHistorieSynlighed = (personId: string, navn: string, bliverSynlig: boolean, aendring: { etiket: string; vaerdi: string },
+    historiePrivatEfter: boolean, udfoer: () => Promise<unknown>) => {
+    if (bliverSynlig) {
       // Publiceret er ikke nok: en privat historie eller en privat/levende person forbliver skjult for læserne.
       const person = persons.find((x) => x.id === personId);
       spoerg({
         titel: 'Vis historien for læserne?',
-        tekst: <>{bekraeftLinje('Historie', navn)}{bekraeftLinje('Ny status', status)}
+        tekst: <>{bekraeftLinje('Historie', navn)}{bekraeftLinje(aendring.etiket, aendring.vaerdi)}
           <div style={{ marginTop: 6 }}>Er historien eller personen skjult (privat, levende eller ikke publiceret), forbliver historien skjult for læserne.</div>
-          {story.privat ? <div style={{ marginTop: 3 }}>Historien er markeret privat og forbliver skjult for læserne.</div> : null}
+          {historiePrivatEfter ? <div style={{ marginTop: 3 }}>Historien er markeret privat og forbliver skjult for læserne.</div> : null}
           {person?.privat ? <div style={{ marginTop: 3 }}>Personen er markeret privat, så historien forbliver skjult for læserne.</div> : null}
           {person?.levende ? <div style={{ marginTop: 3 }}>Personen er markeret som levende, så historien kan fortsat være skjult for læserne.</div> : null}</>,
         knap: 'Vis historien', fortrydelse: 'Kan fortrydes i personens historik.', udfoer,
@@ -1147,10 +1140,18 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     } else {
       spoerg({
         titel: 'Skjul historien for læserne?',
-        tekst: <>{bekraeftLinje('Historie', navn)}{bekraeftLinje('Ny status', status)}<div style={{ marginTop: 6 }}>Historien er publiceret og skjules for læserne.</div></>,
+        tekst: <>{bekraeftLinje('Historie', navn)}{bekraeftLinje(aendring.etiket, aendring.vaerdi)}<div style={{ marginTop: 6 }}>Historien er publiceret og skjules for læserne.</div></>,
         knap: 'Skjul historien', fortrydelse: 'Kan fortrydes i personens historik.', udfoer,
       });
     }
+  };
+  // Historiens status: kun skift til eller fra »publiceret« ændrer, hvad læserne ser, og kun dem spørges der om.
+  const skiftStoryStatus = (personId: string, story: StoryPost, status: StoryPost['status']) => {
+    const change: Change = { art: 'setStoryStatus', subjektType: 'person', subjektId: personId, storyId: story.id, storyStatus: status };
+    const udfoer = () => run(change, 'Story-status');
+    if (status === story.status || (status !== 'publiceret' && story.status !== 'publiceret')) { void udfoer(); return; }
+    spoergHistorieSynlighed(personId, story.titel || 'Historie uden titel', status === 'publiceret',
+      { etiket: 'Ny status', vaerdi: status }, story.privat, udfoer);
   };
 
   // #555: godsredigering. Efter en LIVE-ændring genindlæses gods- og majoratlisterne (et nyt navn, en ny art eller en
@@ -1260,7 +1261,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     });
   }, []);
 
-  const gemStory = useCallback(async (personId: string) => {
+  const gemStoryNu = useCallback(async (personId: string) => {
     if (!storyEditor?.tekst.trim()) return;
     const saveToken = storySaveGuardRef.current.start();
     if (saveToken == null) return;
@@ -1298,6 +1299,19 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       setStorySaving(false);
     }
   }, [storyEditor, run, loadPerson, visFejl]);
+
+  // »Privat« på en publiceret historie ændrer, hvad læserne ser, i det øjeblik der gemmes — så spørges der.
+  // Ændres kun tekst eller kilder, gemmes der uden spørgsmål. Annullér lader formularen stå.
+  const gemStory = (personId: string) => {
+    if (!storyEditor?.tekst.trim() || storySaving) return;
+    const gammel = storyEditor.storyId == null ? undefined : stories.find((x) => x.id === storyEditor.storyId);
+    if (gammel?.status === 'publiceret' && gammel.privat !== storyEditor.privat) {
+      spoergHistorieSynlighed(personId, storyEditor.titel.trim() || gammel.titel || 'Historie uden titel', !storyEditor.privat,
+        { etiket: 'Privat', vaerdi: storyEditor.privat ? 'slås til' : 'slås fra' }, storyEditor.privat, () => gemStoryNu(personId));
+      return;
+    }
+    void gemStoryNu(personId);
+  };
 
   const doLogout = () => { signOut().catch(() => {}); onLogout(); };
 

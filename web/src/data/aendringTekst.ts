@@ -28,7 +28,7 @@ type Lav = (c: Change, result?: unknown) => AendringTekst;
 
 const fast = (udfoert: string, villeGoere: string): Lav => () => ({ udfoert, villeGoere });
 
-// Publicering: RPC'en melder, hvor mange personer der faktisk blev gjort synlige (inkl. familiemedlemmer, der følger med),
+// Publicering: RPC'en melder, hvor mange personer der faktisk blev afstaget (inkl. familiemedlemmer, der følger med; privatlivsregler kan holde nogle skjult),
 // og det er det tal, kvitteringen skal bruge, ikke antallet af valgte. Mangler tallet, står en neutral tekst uden tal.
 function personerAfstaaet(result: unknown): number | null {
   const n = (result as { personer_afstaget?: unknown } | null | undefined)?.personer_afstaget;

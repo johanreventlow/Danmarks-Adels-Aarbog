@@ -257,7 +257,7 @@ describe('Redaktion — permanent sletning af billede: Storage-advarslen står i
     const knap = await screen.findByRole('button', { name: 'Slet permanent…' });
     await waitFor(() => expect((knap as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(knap);
-    fireEvent.click(await screen.findByRole('button', { name: /Klik igen for at bekræfte/ }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Slet permanent' })); // spørger først (#552)
     const status = screen.getByRole('status');
     await waitFor(() => expect(status.textContent).toMatch(/Billedet er slettet permanent\. Rækken er slettet, men 1 Storage-kald fejlede/));
     // Advarslen står i sætningen, ikke inde i »Teknisk«.

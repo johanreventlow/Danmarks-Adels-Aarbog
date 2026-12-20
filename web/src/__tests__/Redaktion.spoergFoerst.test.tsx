@@ -553,3 +553,90 @@ describe('spørg først — billedvinduet (opgave 5)', () => {
     expect(mocks.submitChange).toHaveBeenCalledTimes(1);
   });
 });
+
+// Rettelsesrunde 1 (S2): »Privat« på en publiceret minihistorie ændrer, hvad læserne ser, når der gemmes.
+describe('spørg først — historiens »Privat« ved gem (S2)', () => {
+  const aabnRedigering = async (status: string, privat: boolean) => {
+    mocks.fetchStoriesForPerson.mockResolvedValue([{ ...historie(status), privat }]);
+    render(<Redaktion />);
+    klik(await screen.findByRole('button', { name: 'Redigér' }));
+    return screen.findByRole('checkbox', { name: /Privat/ });
+  };
+  const gem = () => klik('Gem historie');
+
+  test('publiceret + privat fjernes: spørger med samme ordlyd og forbehold som »Vis historien«', async () => {
+    const privatBoks = await aabnRedigering('publiceret', true);
+    fireEvent.click(privatBoks); // privat slås fra
+    gem();
+    const d = await dialog();
+    expect(within(d).getByRole('heading', { name: 'Vis historien for læserne?' })).toBeTruthy();
+    harTekst(d, 'Eksempelhistorie');
+    harTekst(d, 'Er historien eller personen skjult (privat, levende eller ikke publiceret), forbliver historien skjult for læserne.');
+    harTekst(d, 'Kan fortrydes i personens historik.');
+    intetSendt();
+  });
+
+  test('publiceret + privat sættes: spørger »Skjul historien for læserne?«', async () => {
+    const privatBoks = await aabnRedigering('publiceret', false);
+    fireEvent.click(privatBoks);
+    gem();
+    const d = await dialog();
+    expect(within(d).getByRole('heading', { name: 'Skjul historien for læserne?' })).toBeTruthy();
+    harTekst(d, 'Historien er publiceret og skjules for læserne.');
+    intetSendt();
+  });
+
+  test('Annullér lader formularen stå urørt og sender intet; bekræft gemmer én gang', async () => {
+    const privatBoks = await aabnRedigering('publiceret', false);
+    fireEvent.click(privatBoks);
+    fireEvent.change(screen.getByDisplayValue('Opdigtet tekst.'), { target: { value: 'Ny opdigtet tekst.' } });
+    gem();
+    fireEvent.click(within(await dialog()).getByRole('button', { name: 'Annullér' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    intetSendt();
+    expect((screen.getByRole('checkbox', { name: /Privat/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByDisplayValue('Ny opdigtet tekst.')).toBeTruthy();
+    gem();
+    fireEvent.click(within(await dialog()).getByRole('button', { name: 'Skjul historien' }));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
+    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'redigerStory', storyId: -50, payload: { privat: true, tekst: 'Ny opdigtet tekst.' } });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  test('dobbeltklik på »Gem historie« giver ét gem', async () => {
+    const privatBoks = await aabnRedigering('publiceret', false);
+    fireEvent.click(privatBoks);
+    gem(); gem();
+    const knap = within(await dialog()).getByRole('button', { name: 'Skjul historien' });
+    fireEvent.click(knap); fireEvent.click(knap);
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mocks.submitChange.mock.calls.filter(([c]) => c.art === 'redigerStory')).toHaveLength(1);
+  });
+
+  test('kun tekst ændret på en publiceret historie: intet spørgsmål', async () => {
+    await aabnRedigering('publiceret', false);
+    fireEvent.change(screen.getByDisplayValue('Opdigtet tekst.'), { target: { value: 'Rettet opdigtet tekst.' } });
+    gem();
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'redigerStory' });
+  });
+
+  test('»Privat« ændres på en historie, der ikke er publiceret: intet spørgsmål', async () => {
+    const privatBoks = await aabnRedigering('klar', false);
+    fireEvent.click(privatBoks);
+    gem();
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('et medlem gemmer straks, uden dialog', async () => {
+    mocks.currentSession.mockResolvedValue({ email: 'medlem@example.dk', role: 'medlem', userId: 'u2' });
+    const privatBoks = await aabnRedigering('publiceret', false);
+    fireEvent.click(privatBoks);
+    gem();
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});

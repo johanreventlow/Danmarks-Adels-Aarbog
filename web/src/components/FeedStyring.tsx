@@ -68,7 +68,7 @@ export function FeedStyring({ role, model, run, spoerg }: {
       tekst: <>{bekraeftLinje('Historie', story.titel || 'Historie uden titel')}
         {bekraeftLinje('Person', model?.byId[String(story.subjektId)]?.name ?? `Person #${story.subjektId}`)}
         <div style={{ marginTop: 6 }}>Historien er publiceret og skjules for læserne.</div></>,
-      knap: 'Skjul historien', fortrydelse: 'Kan fortrydes i personens historik.', farlig: true,
+      knap: 'Skjul historien', fortrydelse: 'Kan fortrydes i personens historik.',
       udfoer: () => act(change, 'Afpublicér historie'),
     });
   };

@@ -21,6 +21,23 @@ export type BekraeftValg = {
 // En linje i en bekræftelse: »Etiket: værdi«. Værdien er den, der blev vist, da der blev spurgt.
 export const bekraeftLinje = (etiket: string, vaerdi: ReactNode) => <div style={{ marginTop: 3 }}>{etiket}: <b>{vaerdi}</b></div>;
 
+// Kun redaktionen skriver direkte, så kun dens handlinger lover noget om sletning og historik. Et medlem sender forslag:
+// hos dem udføres handlingen straks, uden dialog. Kaster handlingen alligevel (kalderens egen `run` melder normalt selv),
+// vises fejlen i stedet for at ende som en uhåndteret rejection. Deles af Arbejdsbord og Sammenlign udgaver.
+export function spoergKunForRedaktionen(
+  role: string | undefined,
+  spoergRedaktion: (valg: BekraeftValg) => void,
+  visFejl: (titel: string, tekst: string) => void,
+): (valg: BekraeftValg) => void {
+  return (valg) => {
+    if (role !== 'redaktion') {
+      valg.udfoer().catch((e: unknown) => visFejl(`${valg.knap} fejlede`, oversaetFejl(String((e as Error)?.message ?? e))));
+      return;
+    }
+    spoergRedaktion(valg);
+  };
+}
+
 // Fejl fra Supabase er ofte almindelige objekter ({ message, code }), ikke Error-instanser.
 function fejltekst(e: unknown): string {
   let raa = '';

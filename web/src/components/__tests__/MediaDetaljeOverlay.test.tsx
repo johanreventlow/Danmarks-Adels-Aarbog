@@ -362,5 +362,78 @@ describe('MediaDetaljeOverlay — spørg først', () => {
       await waitFor(() => expect(onErstatFil).toHaveBeenCalledTimes(1));
       expect(onErstatFil.mock.calls[0][0]).toBe(f);
     });
+
+    // M7: »Erstat fil…« er en rigtig knap, der åbner filvælgeren; fokus kan derfor vende tilbage dertil efter »Annullér«.
+    it('er en knap, der åbner filvælgeren, og fokus vender tilbage til den efter Annullér', async () => {
+      const onErstatFil = vi.fn().mockResolvedValue(undefined);
+      render(<MediaDetaljeOverlay {...props({ media: klarMedia, onErstatFil })} />);
+      const knap = screen.getByRole('button', { name: 'Erstat fil…' });
+      const aabnVaelger = vi.spyOn(filfelt(), 'click').mockImplementation(() => {});
+      fireEvent.click(knap);
+      expect(aabnVaelger).toHaveBeenCalledTimes(1);
+      knap.focus();
+      fireEvent.change(filfelt(), { target: { files: [fil()] } });
+      const d = await aaben();
+      fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).toBe(knap);
+      expect(onErstatFil).not.toHaveBeenCalled();
+    });
+  });
+});
+
+// Rettelsesrunde 1 (S1): permanent sletning af filerne spørger i dialogen, ikke med et dobbeltklik.
+describe('MediaDetaljeOverlay — slet permanent spørger først', () => {
+  const preview = (over: Record<string, unknown> = {}) => ({
+    uploadStatus: 'fjernet', kanUdrenses: true, blokeringer: [], antalTilknytninger: 0, antalMentions: 0, antalFakta: 0,
+    antalStories: 0, antalNarrativer: 0, antalNoter: 0, antalForslag: 0, tilknytninger: [], mentions: [], fakta: [], stories: [],
+    narrativer: [], noter: [], forslag: [], stier: [{ bucket: 'media', sti: 'a.jpg', kilde: 'large' }, { bucket: 'media', sti: 'b.jpg', kilde: 'thumb' }], ...over,
+  });
+  const aabn = () => screen.findByRole('dialog');
+
+  it('et klik spørger med antal filer; Annullér sletter intet; bekræft sletter én gang', async () => {
+    const onUdrens = vi.fn().mockResolvedValue(undefined);
+    render(<MediaDetaljeOverlay {...props({ onUdrens, udrensPreview: preview() })} />);
+    const knap = screen.getByRole('button', { name: 'Slet permanent…' });
+    fireEvent.click(knap);
+    let d = await aabn();
+    expect(within(d).getByRole('heading', { name: 'Slet billedet permanent?' })).toBeTruthy();
+    expect(d.textContent).toContain('2 fil(er) slettes permanent — bytes kan IKKE genskabes.');
+    expect(d.textContent).toContain('Kan ikke fortrydes.');
+    expect(document.activeElement).toBe(within(d).getByRole('button', { name: 'Annullér' }));
+    expect(onUdrens).not.toHaveBeenCalled();
+    // Knappen i vinduet bliver ikke til advarslen, og et nyt klik sletter ikke.
+    expect(screen.getByRole('button', { name: 'Slet permanent…' }).textContent).toBe('Slet permanent…');
+    fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onUdrens).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Slet permanent…' }));
+    d = await aabn();
+    const bekraeft = within(d).getByRole('button', { name: 'Slet permanent' });
+    fireEvent.click(bekraeft); fireEvent.click(bekraeft);
+    await waitFor(() => expect(onUdrens).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onUdrens).toHaveBeenCalledTimes(1);
+  });
+
+  it('to hurtige klik på knappen sletter ikke', async () => {
+    const onUdrens = vi.fn().mockResolvedValue(undefined);
+    render(<MediaDetaljeOverlay {...props({ onUdrens, udrensPreview: preview() })} />);
+    const knap = screen.getByRole('button', { name: 'Slet permanent…' });
+    fireEvent.click(knap); fireEvent.click(knap);
+    await aabn();
+    expect(onUdrens).not.toHaveBeenCalled();
+  });
+
+  it('forhåndsvisningen (dry-run) skal være hentet, før der kan spørges; blokeret udrensning kan ikke åbne dialogen', async () => {
+    const onUdrens = vi.fn();
+    const { rerender } = render(<MediaDetaljeOverlay {...props({ onUdrens, udrensPreview: undefined })} />);
+    expect((screen.getByRole('button', { name: 'Kontrollerer…' }) as HTMLButtonElement).disabled).toBe(true);
+    rerender(<MediaDetaljeOverlay {...props({ onUdrens, udrensPreview: preview({ kanUdrenses: false, blokeringer: ['Bruges i en publiceret historie'] }) })} />);
+    const blokeret = screen.getByRole('button', { name: 'Slet permanent (blokeret)' }) as HTMLButtonElement;
+    expect(blokeret.disabled).toBe(true);
+    fireEvent.click(blokeret);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onUdrens).not.toHaveBeenCalled();
   });
 });

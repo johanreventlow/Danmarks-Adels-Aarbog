@@ -15,7 +15,7 @@ import {
 } from '../data/redaktionRead';
 import { oversaetFejl, submitChange, type Change, type RpcCall } from '../data/redaktionWrite';
 import { SkriveKvittering, kvitteringFraSvar, type Kvittering } from './SkriveKvittering';
-import { bekraeftLinje, useBekraeft, type BekraeftValg } from './BekraeftDialog';
+import { bekraeftLinje, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './BekraeftDialog';
 import {
   beregnKandidatPar, buildArbejdsliste, byggLinketTil, byggMatchetMed, matcherSoegning, pairKey, sammeSomRetning, scorePersonPar,
   type ArbejdslistePerson, type Kandidat,
@@ -114,12 +114,9 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
   // Bekræftelser før publicering, bulk-afvisning og fortrydelse (#552). Nøglen følger den valgte udgave: et skift af udgave
   // lukker en åben bekræftelse, så den aldrig kan udføres mod en anden udgave end den, der blev spurgt om.
   const { spoerg: spoergRedaktion, dialog: bekraeftDialog } = useBekraeft(`udgave:${nyKildeId}`);
-  // Kun redaktionen publicerer og fortryder direkte, så kun dens handlinger lover noget om det. Et medlem sender forslag:
-  // hos dem udføres handlingen straks som før, uden dialog.
-  const spoerg = (valg: BekraeftValg) => {
-    if (role !== 'redaktion') { void valg.udfoer(); return; }
-    spoergRedaktion(valg);
-  };
+  // Kun redaktionen publicerer og fortryder direkte; et medlem sender forslag uden dialog, og en fejl vises (som i Arbejdsbord).
+  const spoerg = (valg: BekraeftValg) => spoergKunForRedaktionen(role, spoergRedaktion,
+    (titel, tekst) => setFejl(`${titel}: ${tekst}`))(valg);
 
   useEffect(() => {
     let alive = true;
@@ -438,7 +435,14 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
   const markerNy = (kand: Kandidat[], personNavn: string) => {
     const targets = kand.filter((k) => !k.afvist && !k.linket);
     if (!targets.length) return;
-    const afvisAlle = async () => { for (const k of targets) await afvis(String(k.aId), String(k.bId)); };
+    // Stopper ved første fejl: ellers rydder næste afvisning fejlen, og kvitteringen lover mere, end der er sket. I øvetilstand
+    // gemmes intet (run melder false), så der fortsættes og hver kandidat får sin øvelseskvittering.
+    const afvisAlle = async () => {
+      for (const k of targets) {
+        const lykkedes = await afvis(String(k.aId), String(k.bId));
+        if (!lykkedes && !dryRun) return;
+      }
+    };
     if (targets.length === 1) { void afvisAlle(); return; }
     spoerg({
       titel: `Afvis alle ${targets.length} kandidater?`,
@@ -479,11 +483,11 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
     const kilde = sources.find((s) => s.id === kildeId);
     const kildeNavn = kilde?.udgave ?? kilde?.titel ?? `Kilde ${kildeId}`;
     spoerg({
-      titel: `Publicér ${antalPersoner(antalStaged)}?`,
+      titel: `Publicér mindst ${antalPersoner(antalStaged)}?`,
       tekst: <>{bekraeftLinje('Udgave', kildeNavn)}
         <div style={{ marginTop: 6 }}>{PUBLICERING_FORBEHOLD}</div>
         <div style={{ marginTop: 6 }}>Alle endnu skjulte personer fra udgaven publiceres på én gang, også dem der ikke er bekræftet eller afvist endnu. Brug kun, når gennemgangen af hele udgaven er færdig.</div></>,
-      knap: `Publicér ${antalPersoner(antalStaged)}`, fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+      knap: `Publicér mindst ${antalPersoner(antalStaged)}`, fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
       udfoer: () => run(
         { art: 'publicerUdgave', subjektType: 'source', subjektId: String(kildeId) },
         'publicer-udgave',
@@ -684,7 +688,7 @@ export function SammenlignUdgaver({ role, dryRun = true, onBegynd, onSvar }: {
       </h2>
       <label>
         Ny udgave:{' '}
-        <select value={nyKildeId ?? ''} onChange={(e) => setNyKildeId(Number(e.target.value))}>
+        <select value={nyKildeId ?? ''} onChange={(e) => { setNyKildeId(Number(e.target.value)); setValgteTilPublicering(new Set()); }}>
           {[...sources].sort((a, b) => (b.aar ?? 0) - (a.aar ?? 0)).map((s) => (
             <option key={s.id} value={s.id}>{s.udgave ?? s.titel ?? `Kilde ${s.id}`}{s.aar ? ` (${s.aar})` : ''}</option>
           ))}
