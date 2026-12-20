@@ -18,7 +18,7 @@ function person(id: string, navn: string, sourceId: number, linje: string, grenN
   return {
     id, navn: navn.toLocaleLowerCase('da-DK'), fuldtNavn: navn, koen: 'mand',
     foedsel: { date_min: '1660-01-01', date_max: '1660-12-31' },
-    doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, titel: null,
+    doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, foedtTekst: '* ca. 1660', doedTekst: '† 1730', titel: null,
     bogReferencer: [{ sourceId, linje, nr: Number(id), slaegtledLokal: null, slaegtledGennem: null, kuld: null, grenNavn }],
     sourceIds: [sourceId], staged: false, udenforMatchning: false,
   };
@@ -54,14 +54,16 @@ const tomDetalje: KandidatDetalje = {
   familie: { somPartner: [], somBarn: [] }, relationer: [],
 };
 
+type FortrydMatch = (relationId: string, aId: string) => void;
+
 function MatchOversigtHarness({
   auditData = audit,
   onFortryd,
   onFortrydAfvisning,
 }: {
   auditData?: MatchAuditPost[];
-  onFortryd: ReturnType<typeof vi.fn>;
-  onFortrydAfvisning: ReturnType<typeof vi.fn>;
+  onFortryd: FortrydMatch;
+  onFortrydAfvisning: FortrydMatch;
 }) {
   const [detaljeCache, setDetaljeCache] = useState<Map<string, KandidatDetalje>>(() => new Map());
   const hentKandidatDetalje = (personId: string) => mocks.fetchKandidatDetalje(personId)
@@ -83,8 +85,8 @@ function MatchOversigtHarness({
 }
 
 function renderOversigt(
-  onFortryd = vi.fn(),
-  onFortrydAfvisning = vi.fn(),
+  onFortryd = vi.fn<FortrydMatch>(),
+  onFortrydAfvisning = vi.fn<FortrydMatch>(),
   auditData: MatchAuditPost[] = audit,
 ) {
   return {
@@ -109,7 +111,7 @@ describe('MatchOversigt', () => {
 
     expect(screen.getByText('Bekræftet samme person')).toBeTruthy();
     expect(screen.getByText('Afvist som forskellige')).toBeTruthy();
-    expect(screen.getByText(/Detlev Reventlow \(1660–1730\)/)).toBeTruthy();
+    expect(screen.getByText(/Detlev Reventlow \(\* ca\. 1660 † 1730\)/)).toBeTruthy();
     expect(screen.getByText(/III-1, Holstenske linje/)).toBeTruthy();
     expect(screen.getByText(/Score 1\.000/)).toBeTruthy();
     expect(screen.getByText(/Johan · redaktion/)).toBeTruthy();

@@ -5,7 +5,7 @@
 // kæder og dubletter i eksisterende kanter, køn/vital-konflikter. Tælleren beviser at både fast
 // path og fallback faktisk rammes — ellers ville testen kunne udvandes tavst af en guard-ændring.
 import { resolveSameAs } from '../collapseSameAs';
-import { previewSammeSom, _previewSammeSomStats } from '../sammeSomPreflight';
+import { previewSammeSom, rydPreviewSammeSomCache, _previewSammeSomStats } from '../sammeSomPreflight';
 import type { AppPerson, Db, Koen, SameAsEdge } from '../types';
 
 // LCG — deterministisk på tværs af kørsler/platforme.
@@ -88,4 +88,14 @@ it('fast path ≡ fuld beregning over seedede adversarielle grafer', () => {
   expect(_previewSammeSomStats.fast).toBeGreaterThan(300);
   expect(_previewSammeSomStats.fallback).toBeGreaterThan(300);
   expect(_previewSammeSomStats.baseline).toBeGreaterThan(10);
+});
+
+test('rydPreviewSammeSomCache slipper det rå personsæt, så næste kald læser forfra (#763)', () => {
+  let laest = 0;
+  const db: Db = { get persons() { laest++; return []; }, unions: [], parentChild: [] };
+  const kald = () => { const foer = laest; previewSammeSom(db, [], { alias: '1', canonical: '1' }); return laest - foer; };
+  expect(kald()).toBeGreaterThan(0);
+  expect(kald()).toBe(0);
+  rydPreviewSammeSomCache();
+  expect(kald()).toBeGreaterThan(0);
 });

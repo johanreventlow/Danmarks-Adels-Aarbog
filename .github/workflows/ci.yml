@@ -826,8 +826,8 @@ jobs:
         # Personsletningens samtidighed med stedstrukturen dækkes af trinnet »Fuld personsletning · samtidighed« nedenfor.
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
-      # Upgrade-testene for steder-navneform-detalje og byejendom-ejerforhold er pensioneret (tests/ikke-i-ci.txt):
-      # deres blokke står ikke længere sidst. 7b L1b's rygrad-test nedenfor bygger på prods SQL efter §97.
+      # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold og biografi-forlaengelse er pensioneret
+      # (tests/ikke-i-ci.txt): deres blokke står ikke længere sidst. 7b L1b's rygrad-test nedenfor bygger på prods SQL efter §97.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres

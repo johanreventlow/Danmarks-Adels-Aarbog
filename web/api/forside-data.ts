@@ -10,7 +10,20 @@ import { forsideDataSvar } from '../src/data/forside/byg';
 
 export const config = { runtime: 'edge', regions: ['fra1'] };
 
-export default async function handler(): Promise<Response> {
+export default async function handler(req: Request): Promise<Response> {
+  // #462: Vercels cache-nøgle omfatter query-strengen, så ?x=<tilfældig> ellers udløser et nyt, dyrt byg hver gang.
+  // Kald med query omdirigeres (308) til samme sti uden query FØR env, klient og byg; det rammer da den cachede
+  // variant. Bart »?« giver tom URL.search og er ikke et problem: det behandles som kald uden query, og omdirigeringen
+  // peger på en sti uden query, så den ikke kan løkke. Location bygges kun af stien (aldrig af query), og indledende
+  // skråstreger samles, så »//vaert« ikke bliver en protokol-relativ omdirigering til en fremmed vært. Svaret er
+  // billigt og cachebart kort, så gentagne kald med samme query ikke engang når funktionen.
+  const { pathname, search } = new URL(req.url);
+  if (search !== '') {
+    return new Response(null, {
+      status: 308,
+      headers: { location: pathname.replace(/^\/+/, '/'), 'cache-control': 'public, max-age=3600, s-maxage=3600' },
+    });
+  }
   const url = process.env.VITE_SUPABASE_URL;
   const anonKey = process.env.VITE_SUPABASE_ANON_KEY;
   if (!url || !anonKey) {

@@ -20,7 +20,7 @@ import { buildSnapPath, type ForaeldreValg } from '../data/selectors';
 import { anvendHandling, type Handling, type NavTilstand } from '../data/navigation';
 import { taelVisningskanter } from '../data/foraeldreSider';
 import { SEED } from '../data/seed';
-import { buildModel, EMPTY_GEO, noterSenestSet, parseSenestSet, slaegtensStamfader, vaelgStartFokus, type GenCoord, type ParentsUnknown } from '@daa/core';
+import { buildModel, EMPTY_GEO, noterSenestSet, parseSenestSet, rydPreviewSammeSomCache, slaegtensStamfader, vaelgStartFokus, type GenCoord, type ParentsUnknown } from '@daa/core';
 import type { FeedPinInput, HaendelserBy, LivsdatoBy, StorieBy } from '@daa/feed';
 import type { Aux, Geo, Model } from '../data/types';
 
@@ -105,6 +105,7 @@ let redaktionGeneration = 0;
 // 'loading'), så redaktion/_layout's effekt kan starte en ny indlæsning for den aktuelle bruger.
 const nulstilRedaktion = () => {
   redaktionGeneration++;
+  rydPreviewSammeSomCache(); // fold-prognosen holder ellers fast i den forrige brugers rå personsæt (#763)
   return { redaktionModel: null, redaktionAux: null, redaktionStatus: 'idle' as const };
 };
 

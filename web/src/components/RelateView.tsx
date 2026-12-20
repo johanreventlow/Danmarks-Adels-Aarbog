@@ -6,7 +6,8 @@ import { computeRelationship, type RelationLine } from '@daa/core';
 import { T } from '../theme';
 import { Link } from '../Link';
 import { personPath, slaegtskabPath, stamtraePath } from '../data/nav';
-import { faellesAneTekst, slaegtledTekst, vejTrin } from '../data/slaegtskab';
+import { faellesAneTekst, ingenForbindelseTekst, slaegtledTekst, vejTrin } from '../data/slaegtskab';
+import type { IngenForbindelse } from '../data/slaegtskab';
 import { PersonVaelger } from './PersonVaelger';
 import type { Model } from '../data/types';
 import { useSmalSkaerm } from '../useSmalSkaerm';
@@ -60,26 +61,26 @@ export function RelateView({ model, relA: relAUrl, relB, meId, slug, onVaelg }: 
       {!model ? <p style={{ margin: 0, fontSize: 15, color: T.inkMuted }}>Henter Aarbogen …</p>
         : !a || !b ? <p style={{ margin: 0, fontSize: 15, lineHeight: '24px', color: T.inkSecondary, maxWidth: '52em' }}>Vælg to personer for at se, om og hvordan Aarbogen forbinder dem.</p>
         : rel && <Resultat key={`${a.id}|${b.id}`} lines={rel.lines} found={rel.found}
-          aNavn={a.name} bNavn={b.name} delSti={slaegtskabPath(a.id, b.id)} slug={slug} smal={smal} />}
+          ingen={rel.found ? null : ingenForbindelseTekst(model, a.id, b.id)} aNavn={a.name} bNavn={b.name} delSti={slaegtskabPath(a.id, b.id)} slug={slug} smal={smal} />}
     </main>
   );
 }
 
-function Resultat({ lines, found, aNavn, bNavn, delSti, slug, smal }: {
-  lines: RelationLine[]; found: boolean;
+function Resultat({ lines, found, ingen, aNavn, bNavn, delSti, slug, smal }: {
+  lines: RelationLine[]; found: boolean; ingen: IngenForbindelse | null;
   aNavn: string; bNavn: string; delSti: string; slug: string; smal: boolean;
 }) {
   const [vej, setVej] = useState(0);
   const [kopieret, setKopieret] = useState<DelUdfald | null>(null);
   // Telefonen deler med sin egen delemenu; bred skærm kopierer (fase 9).
   const kopier = async () => { setKopieret(await delLink(`${window.location.origin}${delSti}`, document.title, smal)); };
-  if (!found) {
+  if (!found && ingen) {
     return (
       <section aria-label="Resultat" style={{ background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 22, padding: smal ? 22 : 32, maxWidth: 720 }}>
         <p style={{ ...etiket, color: T.inkMuted }}>Slægtskab</p>
-        <h2 style={{ margin: '10px 0 0', fontFamily: T.serif, fontSize: smal ? 28 : 34, lineHeight: 1.1, fontWeight: 500 }}>Aarbogen viser ingen forbindelse</h2>
+        <h2 style={{ margin: '10px 0 0', fontFamily: T.serif, fontSize: smal ? 28 : 34, lineHeight: 1.1, fontWeight: 500 }}>{ingen.overskrift}</h2>
         <p style={{ margin: '10px 0 0', fontSize: 15, lineHeight: '24px', color: T.inkSecondary }}>
-          Aarbogen viser ingen fælles ane for {aNavn} og {bNavn}. Forbindelsen regnes kun gennem forældre og børn, som bogen angiver dem; ægteskab tæller ikke.
+          {ingen.tekst}
         </p>
       </section>
     );

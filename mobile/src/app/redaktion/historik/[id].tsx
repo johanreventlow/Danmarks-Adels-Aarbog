@@ -6,14 +6,23 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { TopBar } from '../../../components/TopBar';
+import { CenterMsg } from '../../../components/CenterMsg';
 import { SkrivePreviewSheet } from '../../../components/redaktion/SkrivePreviewSheet';
 import { Body, BtnLabel, Mono, Serif } from '../../../components/Typography';
 import { fetchHistorik, fetchDoedeLinks, type HistPost, type DoedLink } from '../../../data/redaktionRead';
 import { type Change, oversaetFejl, erFortrydKonflikt } from '../../../data/redaktionWrite';
+import { useStore } from '../../../store/useStore';
 import { Border, Colors, Radius } from '../../../theme/tokens';
 
 export default function HistorikSkaerm() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  // #763: posterne holdes i skærmens egen tilstand; nøglen gør, at de ikke overlever logout eller brugerskift.
+  const brugerId = useStore((s) => s.session?.user?.id);
+  if (!brugerId) return <CenterMsg title="Ændringshistorik">Log ind for at redigere.</CenterMsg>;
+  return <HistorikVisning key={`${brugerId}:${id ?? ''}`} id={id} />;
+}
+
+function HistorikVisning({ id }: { id: string | undefined }) {
   const [poster, setPoster] = useState<HistPost[]>([]);
   const [doede, setDoede] = useState<DoedLink[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');

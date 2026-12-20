@@ -15,19 +15,26 @@ import type { GeoPoint } from '../data/types';
 import { geoMapHtml, KORT_ORIGIN, skalAabnesEksternt } from './geoMapHtml';
 
 export function GeoMap({
-  points, mode = 'explorer', onPointPress, height,
+  points, mode = 'explorer', onPointPress, height, tilpasMaxZoom, visTal,
 }: {
   points: GeoPoint[];
   mode?: 'mini' | 'explorer';
   onPointPress?: (point: GeoPoint) => void;
   height?: number;
+  /** Loft for den automatiske tilpasning til punkterne (ikke for brugerens zoom); se geoMapHtml. */
+  tilpasMaxZoom?: number;
+  /** Tal på seglene og klyngesummen i explorer (standard: ja). */
+  visTal?: boolean;
 }) {
   const onPointPressRef = useRef(onPointPress);
   // Ref-opdatering SKAL ske i en effect, ikke under render (react-hooks/refs).
   useEffect(() => { onPointPressRef.current = onPointPress; });
   // useMemo: undgår at genopbygge (og dermed genindlæse) HTML-strengen ved hver render —
-  // kun når selve punkterne eller mode reelt ændrer sig.
-  const html = useMemo(() => geoMapHtml(points, mode, process.env.EXPO_PUBLIC_PROTOMAPS_KEY), [points, mode]);
+  // kun når punkterne, mode, loftet eller tal-valget reelt ændrer sig.
+  const html = useMemo(
+    () => geoMapHtml(points, mode, process.env.EXPO_PUBLIC_PROTOMAPS_KEY, { tilpasMaxZoom, visTal }),
+    [points, mode, tilpasMaxZoom, visTal],
+  );
 
   const handleMessage = (e: WebViewMessageEvent) => {
     try {
