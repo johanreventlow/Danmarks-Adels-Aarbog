@@ -1,0 +1,290 @@
+# Prod-runbook for 7b L1b: blokkene `import-rygrad-l1b` (PR 2, #725) og `import-fortryd-l1b` (PR 3, #732)
+
+Efter denne runbook kan databasen i prod modtage en ny slægt gennem importvejen (rygraden: personer, fakta, ægtefæller,
+familier) og aktivere, skjule og fortryde den igen. Læserne mærker intet, før en import faktisk køres: prod har 0 importer,
+og ingen klient kalder de nye funktioner endnu. Men otte eksisterende prodfunktioner ændrer adfærd straks (afsnit 7), og
+fire ældre DDL-fortryd-filer kan ikke længere bruges (afsnit 7.3).
+
+Plan: `.superpowers/sdd/2026-12-07-7b-l1b-rygrad/task-19-brief.md`. Afgørelser: `docs/superpowers/plans/7b-l1b/pr3-afgoerelser.md`
+§7, §9, §15. Slutreview med måleliste: `.superpowers/sdd/2026-12-07-7b-l1b-rygrad/slutreview-fable.md`.
+Skabelon: [steder-navneform-detalje](2026-12-12-steder-navneform-detalje.md).
+
+**Aldrig i denne runbook:** hemmeligheder, forbindelses-URL'er eller persondata. Forbindelsen kommer fra projektejerens
+`~/.Renviron` (som ved #609 og steder fase 4). Dumps og udskrifter ligger under `~/.private/7b-l1b/` (0700/0600).
+
+## 0. Filer og hashes
+
+Alt køres fra et rent checkout af det godkendte commit på `feat/7b-l1b-fortryd` (PR 3 indeholder PR 2's blok). Prod-scriptet
+og generalprøven udtrækker selv blokkene med awk mellem `-- BEGIN <blok>` og `-- END <blok>`, kræver præcis ét par og
+stopper **før enhver forbindelse**, hvis en SHA-256 afviger.
+
+| Fil | Rolle | SHA-256 |
+|---|---|---|
+| blok `import-rygrad-l1b` (udtræk af `db-migrations.sql`, 5.190 linjer) | PR 2's DDL | `7cec394a3ec238fb0e5990472b6564113cae8330671595bbba32228d0100e1f3` |
+| blok `import-fortryd-l1b` (udtræk, 4.769 linjer) | PR 3's DDL | `569834e81ce6d7c8a63fee70c0998318f97417ac768af79da0d0aaa8a15ef5bd` |
+| [`2026-12-20-7b-l1b-import-foer.sql`](2026-12-20-7b-l1b-import-foer.sql) | før-måling og stopvagter (læsende) | `68eb8c80f62ca6220f393d6076237f1ed97121033b247bd731211bc0ead891c8` |
+| [`2026-12-20-7b-l1b-laase-rapport.sql`](2026-12-20-7b-l1b-laase-rapport.sql) | låse holdt til COMMIT (læsende) | `07f4bfb2f18d39983fba30d946c2fda614f51263f841e34fbd85113571f55e66` |
+| syv verify-enheder i rækkefølge (se afsnit 5) | efterkontrol | `3d37f81ec78648350f2e2f1e1bb8bd5cb3dab33b0952c65378ff03ec2ddcee17` |
+| [`2026-12-20-7b-l1b-maaling.sql`](2026-12-20-7b-l1b-maaling.sql) | generalprøvens måling (kun kopi) | `13386cc61aedf578e03d48715475882ff237099c33b6a470495781cdd61640f9` |
+| [`tools/7b-l1b-ddl/koer-blok.zsh`](../../tools/7b-l1b-ddl/koer-blok.zsh) | prod-scriptet | (bundet af commit) |
+| [`2026-12-20-7b-l1b-generalproeve.zsh`](2026-12-20-7b-l1b-generalproeve.zsh) | generalprøven (kun lokalt) | (bundet af commit) |
+
+Ændres en blok eller en af filerne, ændres hashen. Så skal værdierne i `koer-blok.zsh`, generalprøven og denne tabel
+opdateres i samme commit, og generalprøven gentages.
+
+## 1. Udgangspunkt og forudsætninger
+
+- **Prods SQL er `65725957`** (efter §97, byejendom-ejerforhold). Main har ingen ændringer i `schema.sql`,
+  `db-migrations.sql`, `db-rls.sql` eller `db-verify.sql` siden (tjekket 20/12). Opgraderingstesten
+  `tests/sql/test-import-fortryd-upgrade.sh` bygger fra samme commit.
+- **CI på PR 3 er grøn** (alle jobs), og de lokale PG-jobs er kørt. Prod-DDL kører aldrig før grøn CI.
+- **Projektejerens ja til to foreløbige afgørelser**, før prod (pr3-afgoerelser §15 og slutreview fund 2a): kortredaktørens
+  14-dagesregel i `private.kortred_7b_aaben(text,jsonb)`, og at den skrives i `docs/decisions.md`. B55/B55a/B55b, B62 og B63's
+  udvidelse af personsletningens gate står også som »foreløbige, projektejeren ser dem igennem«.
+- **Varsling** (decisions 2/12, pkt. 3: ingen parallelle DB-spor i 7b's ceremonivinduer): meld de øvrige sessioner, at
+  vinduet er åbent fra generalprøven, til efterkontrollen i afsnit 5 er færdig. Meld det lukket bagefter.
+- **Lige før generalprøven og igen lige før prod:** `git fetch` og
+  `git log --oneline 65725957..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql` skal være tom, og
+  `docs/database-current-state.md` i `origin/main` må ikke have et afsnit efter §97. Ellers: flet main ind, flyt
+  opgraderingstestens base, beregn før-md5'erne igen (afsnit 2) og gentag generalprøven.
+- **Merge sker først efter prod:** PR 2 (#725), derefter PR 3 (#732), når begge blokke er i prod og efterkontrollen er grøn.
+  Vercel deployer main ca. 3 minutter efter en merge.
+
+## 2. Før-måling (læsende, i prod)
+
+Kør den, når projektejeren vil se tallene, og igen lige før DDL:
+
+```sh
+zsh tools/7b-l1b-ddl/koer-blok.zsh --foer
+```
+
+Scriptet kører før-filen i en `READ ONLY`-transaktion (og stopper, hvis den ikke er det: pooleren ignorerer `PGOPTIONS`).
+Udskriften gemmes i `~/.private/7b-l1b/foer-<tid>.txt`.
+
+| Måling | Fortsæt når |
+|---|---|
+| `L1B_TILSTAND` | `foer`: ingen af blokkenes 64 nye funktioner findes. Blandet tilstand stopper (`L1B_FOER_TILSTAND`). |
+| `L1B_MD5_OK` | Alle 25 prodfunktioner, blokkene erstatter, har præcis 65725957's krop (`md5(prosrc)`) og `search_path`. En afvigelse stopper med `L1B_FOER_MD5` og navnet: nogen har ændret funktionen i prod, og blokken ville overskrive ændringen lydløst. **Stop og afklar, kør ikke igen.** |
+| `L1B_OPERATIONER` | 1 CHECK med 20 operationer (efter L1a). |
+| `L1B_AABNE_BATCHES` | 0 (`reimport_batch` med status `open`). |
+| `L1B_IMPORTER` | `ingen`. Er der rækker i `private.creation_import`, stopper filen (`L1B_FOER_IMPORT_FINDES`): `publiceret_at` efterfyldes ikke (fund 5), og projektejeren skal vælge. Prod havde 0 den 20/12. |
+| `L1B_ANDRE_SESSIONER` | Notér tallet. Kører en anden session en import-, fortryd- eller sletteskrivning, stopper filen (`L1B_FOER_AKTIV_SESSION`). |
+| `L1B_ANON_OK` | 0 levende eller private personer synlige for anon. Notér `anon_synlige_personer`: det skal være det samme efter DDL. |
+| Rækkeantal | Notér `change_event`, `change_set`, `reimport_event`, `narrative_publication_event` og `creation_import*` (20/12: 21.533, –, 5.932, 4.707, 0). |
+| Grænser | Notér `statement_timeout` og `lock_timeout` for forbindelsens rolle og rolleindstillingerne for `authenticated`, `anon` og `authenticator` (fund 6; prods rolle har 2 min). |
+
+**De forventede før-md5'er er målt lokalt** på en base bygget som opgraderingstesten (bootstrap + `65725957`'s
+`schema.sql`, `db-migrations.sql` og `db-rls.sql`) og samme base med blokkene lagt på (tilstandene `mellem` og `efter`).
+Fire af dem står også i L1a's driftvagt (`db-migrations.sql`, blokken `import-evidens-l1a`) og stemmer. **Den første læsende
+kørsel mod prod er den egentlige prøve af, at prod står på 65725957.**
+
+## 3. Generalprøve på en frisk restore
+
+Restore et frisk dump af prod til en ny lokal base (samme PostgreSQL-hovedversion som prod), og kør fra en mappe **uden for**
+checkoutet:
+
+```sh
+zsh <checkout>/docs/runbooks/2026-12-20-7b-l1b-generalproeve.zsh <base> <privat udmappe>
+```
+
+Scriptet nægter alt andet end en lokal unix-socket og stopper, hvis prods projekt-id står i miljøet. Det committer begge
+blokke i `<base>` (brug en ny kopi til hver prøve) og gør præcis det, prod-scriptet gør, plus målinger:
+
+1. `ANALYZE` (en restore har ingen planner-statistik).
+2. Før-målingen læsende: tilstand `foer`.
+3. PR 2's blok: `psql -X -1 -v ON_ERROR_STOP=1 -v forvent=foer -f <før> -c '\timing on' -f <blok> -f <låserapport>`.
+   Tid, største enkeltsætning og de relationer, transaktionen holder til COMMIT.
+4. Verify-enheden `import-rygrad-l1b`.
+5. PR 3's blok på samme måde med `-v forvent=mellem`.
+6. Før-målingen igen: tilstand `efter`, 34 operationer.
+7. De syv verify-enheder (afsnit 5).
+8. Målingen af overgangene på en opdigtet import (testfixturerne, negative id'er, rulles tilbage) og vinduesopslagets
+   `EXPLAIN (ANALYZE)` (`tests/sql/import-kontrol/vindue-explain.sql`, 1,2 mio. syntetiske hændelser, rulles tilbage; tager
+   ca. 3 minutter).
+
+Resuméet (`<udmappe>/00-resume.txt`) har kun tider, tilstande, tællinger og OK-linjer.
+
+**Lokalt resultat 20/12** (syntetisk base fra `65725957`, ingen prod-data, `t19p_gp`): `GENERALPROEVE_OK`.
+
+| Måling | Lokalt | Grænse |
+|---|---|---|
+| PR 2: før-måling + blok + rapport | 86-122 ms; blokkens sætninger i alt ca. 20-37 ms, største 6 ms | — |
+| PR 2: ACCESS EXCLUSIVE til COMMIT | 7 private tabeller: `creation_import`, `_disposition`, `_godkendelse`, `_udskudt`, `reimport_authorization`, `reimport_1939_authorization`, `reimport_event` | ingen public-tabel |
+| PR 3: før-måling + blok + rapport | 89-90 ms; sætninger ca. 20 ms, største 6 ms | — |
+| PR 3: ACCESS EXCLUSIVE til COMMIT | 7 private tabeller: `creation_import`, `_batch`, `_fortrydelse`, `_fortrydelse_raekke`, `_slettetilladelse`, `_udskudt`, `reimport_event` | ingen public-tabel |
+| Verify-enhederne | 7 af 7 OK | — |
+| Aktivér / skjul / fortryd (change_set ACCESS EXCLUSIVE) | 52 / 39 / 353 ms (5 personer, 1.238 skrivelisterækker, 60 rækkekopier) | — |
+| Preview | 117 ms | — |
+| `import_vindue_vurder`, 1,2 mio. hændelser efter importen (værste tilfælde) | 92,7 s (lineært, ca. 77 µs pr. hændelse) | 2 min |
+| Samme, 100 sæt efter importen | 131 ms | — |
+
+**På prod-kopien:** skriv tallene ind i prodloggen og sammenhold dem med grænserne:
+- Blokkenes ACCESS EXCLUSIVE ligger kun på private tabeller, som læserne ikke rører. Gæsternes kald står derfor ikke i kø
+  bag DDL'en. Er en blok over 1 sekund på kopien, så forelæg tallet, før prod.
+- Vinduesopslaget er lineært i antallet af hændelser efter importens start (kendt rest fra B60). Med prods 21.533
+  hændelser i alt svarer det til højst ca. 1,7 s, selv hvis alle lå efter importen. Det kører under change_set-låsen i
+  fortrydelsen; ved ca. 1,5 mio. hændelser efter en import ville det ramme prods 2 minutter.
+- `get_advisors` kan ikke køres på en lokal kopi; det sker i prod (afsnit 5). Verify-enhederne dækker det, en kopi kan
+  vise: SECURITY DEFINER, fast `search_path`, EXECUTE kun til de rigtige roller, RLS og ingen klientgrants på de nye tabeller.
+
+**Valgfri samtidighedsprøve** (som i skabelonen): kør PR 2's deploykommando på en ny kopi, mens en anden session har en åben
+transaktion med `LOCK TABLE private.creation_import IN ACCESS SHARE MODE`. Forvent `55P03` efter ca. 2 sekunder
+(`lock_timeout`), ingen ændringer, og at kommandoen lykkes efter den andens COMMIT. Prøvet lokalt 20/12: afvist efter 3 s,
+ingen af blokkens funktioner fandtes bagefter.
+
+## 4. Prod i projektejerens eget shell
+
+1. Projektejeren giver ja til det commit og de hashes, generalprøven brugte. Har prod-kataloget eller main flyttet sig
+   siden (afsnit 1), gentages generalprøven.
+2. **Pause:** ingen redigering i Redaktionen, ingen import, ingen personsletning og ingen fortryd fra før-målingen til
+   efterkontrollen. Overgangene og personsletningen tager låse i modsat rækkefølge (slutreview fund 9), og
+   før-målingen stopper, hvis en sådan skrivning kører.
+3. **Frisk backup:**
+   ```sh
+   zsh tools/7b-l1b-ddl/koer-blok.zsh --backup      # BACKUP_OK: <fil> <størrelse> sha256 <…>
+   ```
+   Notér stien og SHA-256 til prodloggen.
+4. **Før-måling** (afsnit 2) og tørløb af PR 2's blok (ingen forbindelse; viser commit, hashes og kommandoen):
+   ```sh
+   zsh tools/7b-l1b-ddl/koer-blok.zsh --foer
+   zsh tools/7b-l1b-ddl/koer-blok.zsh rygrad        # TOERLOEB_OK
+   ```
+5. **PR 2's blok:**
+   ```sh
+   zsh tools/7b-l1b-ddl/koer-blok.zsh rygrad --jeg-mener-det
+   ```
+   Kører før-filen med `forvent=foer`, blokken (med `\timing`) og låserapporten i ÉN transaktion
+   (`psql -X -1 -v ON_ERROR_STOP=1`). Blokken sætter selv `SET LOCAL lock_timeout = '2s'` og `statement_timeout = '30s'`
+   som første sætninger og nulstiller dem lige før END; `SET LOCAL` virker kun, fordi alt er én transaktion. Efter COMMIT
+   sender scriptet `NOTIFY pgrst, 'reload schema'` (blokkene gør det ikke selv) og kører verify-enheden
+   `import-rygrad-l1b`. Forvent `DEPLOY_OK: rygrad`.
+6. **PR 3's blok** (tørløb først):
+   ```sh
+   zsh tools/7b-l1b-ddl/koer-blok.zsh fortryd
+   zsh tools/7b-l1b-ddl/koer-blok.zsh fortryd --jeg-mener-det
+   ```
+   Samme form med `forvent=mellem`: køres den før PR 2's blok, eller er PR 2's krop ændret, stopper før-filen. Efter
+   COMMIT: `NOTIFY pgrst` og hele efterkontrollen. Forvent `DEPLOY_OK: begge blokke er i prod`.
+
+**Fejl under en blok:**
+- `55P03` (`lock_timeout`), `57014` (`statement_timeout`) eller `40P01` (deadlock): transaktionen er rullet tilbage, intet
+  er ændret. Find låseholderen, vent, og kør samme kommando igen:
+  ```sql
+  SELECT a.pid, a.usename, a.application_name, a.state, l.mode, a.xact_start
+    FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+   WHERE l.granted AND a.pid <> pg_backend_pid()
+     AND l.relation IN ('private.creation_import'::regclass, 'private.reimport_event'::regclass,
+                        'private.reimport_authorization'::regclass, 'public.change_set'::regclass);
+  ```
+- En af før-filens stopkoder (`L1B_FOER_*`): intet er ændret. **Kør ikke igen**, før årsagen er afklaret.
+- **Mistet forbindelse:** kør `zsh tools/7b-l1b-ddl/koer-blok.zsh --foer`. `L1B_TILSTAND` siger, hvor prod står (`foer`,
+  `mellem` eller `efter`); en blok er enten helt med eller slet ikke.
+
+**Mellemtilstanden** (PR 2's blok er committet, PR 3's endnu ikke, fx efter `55P03`): prod er konsistent. Importens
+rygrad-writere findes, men kan kun bruges med en importautorisation, som kun `service_role` kan udstede, og ingen
+import findes. Verify-enhederne i den tilstand (prøvet lokalt): `import-rygrad-l1b`, `creation-import-l0`, steder- og
+kortredaktør-enhederne er grønne; `import-evidens-l1a` og `import-fortryd-l1b` er **røde, som forventet** (L1a-enheden i
+grenen pinner PR 3's endelige kroppe, og PR 3's funktioner mangler). Kør PR 3's blok, når låsen er fri. Merge ingen af
+PR'erne i mellemtilstanden.
+
+## 5. Efterkontrol
+
+```sh
+zsh tools/7b-l1b-ddl/koer-blok.zsh --efter          # EFTER_OK
+```
+
+Kører før-filen læsende (skal give tilstand `efter`, 34 operationer, `L1B_ANON_OK` og samme `anon_synlige_personer` som
+før) og hver af de syv verify-enheder i sin egen `READ ONLY`-transaktion:
+
+| Enhed | Hvorfor |
+|---|---|
+| `import-rygrad-l1b`, `import-fortryd-l1b` | blokkenes egne: kroppe, SECURITY DEFINER, `search_path`, EXECUTE, tabeller, triggere |
+| `import-evidens-l1a` | pinner de endelige kroppe af `validate_reimport_authorization_payload`, `red_finalize_reimport` og `red_reimport_batch_result`, som PR 3 ændrer |
+| `creation-import-l0` | katalogvagten: de nye tabeller er klassificeret og har importtriggeren og TRUNCATE-vagten |
+| `kortredaktoer-602`, `steder-kontekst`, `steder-navneform` | naboblokke til `kortred_7b_aaben` og personsletningens funktioner |
+
+Kun enheder, ikke hele `db-verify.sql`: hele filen stopper på kendte prod-afvigelser, der ikke kommer fra repoet
+(skabelonens begrundelse). `byejendom-ejerforhold`-enheden skriver (rulles tilbage) og er ikke med, fordi efterkontrollen
+er læsende. Alle syv er grønne efter begge blokke på den lokale base fra 65725957.
+
+Derefter:
+1. **Supabase `get_advisors`** for `security` og `performance`. Forvent kun de kendte kategorier for nye `red_*`, der kan
+   kaldes af `authenticated` (`authenticated_security_definer_function_executable`), og intet anon-fund. De nye tabeller
+   har RLS uden politikker og ingen klientgrants.
+2. Kontrollér i Supabase-loggen, at PostgREST har genindlæst skemaet (ellers send `NOTIFY pgrst, 'reload schema'` igen).
+3. **Ny § i `docs/database-current-state.md` (§98)** og en post i `docs/changelog.md`: tidspunkt, commit, blokkenes og
+   filernes hashes, backupens sti og SHA-256, før-målingens tal, tiderne for begge blokke og låserapporten,
+   efterkontrollens OK-linjer, `get_advisors`-udfald, og at blokken `import-evidens-l1a` i repoet nu afviger fra den, der
+   blev kørt i prod (driftvagten og ACL-listen fik L1b-linjer; ingen genkørsel nødvendig, slutreview »Prod-blokke urørte«).
+4. Meld vinduet lukket til de øvrige sessioner.
+5. Merge PR 2 (#725), derefter PR 3 (#732).
+
+## 6. Hvad blokkene ændrer for brugerne med det samme
+
+Ingen import findes, så de nye writere og overgangene står stille. Men disse prodfunktioner får ny krop og ny adfærd ved
+COMMIT:
+
+- `red_publicer_udgave` og `red_publicer_personer` springer en imports personer over, til importen er aktiveret (B57).
+  Uden importer er resultatet bit-identisk (testet).
+- `red_slet_person_helt` og dens preview: tager `daa-fortryd-slet` delt (B52b). »Slet helt« venter på en igangværende
+  fortrydelse og afvises med `55P03` efter 5 sekunder; redaktøren prøver igen. Gaten accepterer et id uden personrække, når
+  det har spor i fortrydelsens kopier eller historikken (B63), og må slette importens egne promotions (B55a/B55b).
+- `red_fortryd_change_set` tager samme_som-advisory'en før change_set-låsen (B52a) og afviser at fortryde en imports egne
+  change_sets.
+- `private.kortred_7b_aaben(text,jsonb)`: kortredaktørens lås på en imports steder slipper 14 dage efter aktivering
+  (foreløbig afgørelse, kræver projektejerens ja). Gælder kun importer, der aktiveres efter DDL'en.
+- `reject_evidence_mutation` og `reject_narrative_publication_event_mutation` får en DELETE-gren, der kun åbner for en
+  importfortrydelses egen slettetilladelse i samme transaktion.
+- `person_purge_*`-katalogerne, `creation_import_tabelklasse`/`_projektion` og `red_begin_import_batch` (L0) kender de nye
+  tabeller og kørselsnummeret.
+
+## 7. Tilbagerulning og DDL-fortryd
+
+### 7.1 Inden COMMIT
+
+Alt er én transaktion pr. blok. Enhver fejl (stopvagt, lås, timeout, deadlock, mistet forbindelse før COMMIT) ruller hele
+blokken tilbage. Blokkene ændrer ingen eksisterende rækker. De tilføjer kolonner (NULL eller standardværdi), og PR 2 og PR 3
+skifter hver `reimport_event`'s operations-CHECK, som gennemløber tabellens rækker (5.932 den 20/12) under ACCESS EXCLUSIVE
+(slutreview fund 12; tabellen er privat, læserne rører den ikke).
+
+### 7.2 Efter COMMIT
+
+Der er **ingen forberedt DDL-fortryd** for de to blokke. Det, der kan lade sig gøre:
+- **Fremad-rettelse** (anbefalet): en ny navngiven blok med rettede kroppe, gennem samme ceremoni.
+- **Manuel tilbagerulning**, kun så længe `private.creation_import` er tom og ingen import er kørt: genskab de 25
+  prodfunktioners kroppe fra `65725957`'s `db-migrations.sql` (deres md5'er står i før-filens `foer`-kolonne, så
+  resultatet kan kontrolleres med før-filen), drop blokkenes 64 nye funktioner og tabeller, kolonnen
+  `creation_import.koersel`/`publiceret_at`/`creation_import_batch.koersel`, sæt `reimport_event`'s operations-CHECK tilbage
+  til 20 operationer og `creation_import_udskudt.person_id` til `NOT NULL`. Det kræver en egen fortryd-fil med generalprøve;
+  den er ikke skrevet.
+- **Restore af backuppen** sletter alt, der er skrevet i prod efter backuppen. Kun som sidste udvej.
+
+### 7.3 Ældre DDL-fortryd-filer, der rammer de samme funktioner
+
+| Fil | Rører | Efter L1b-DDL |
+|---|---|---|
+| `2026-12-10-steder-navneform-ddl-fortryd.sql` | `kortred_7b_aaben`, `red_fortryd_change_set`, `red_slet_person_helt`, `person_purge_*`, `creation_import_tabelklasse` | **Nægter** (md5-driftvagt, »intet fortrudt«). Korrekt adfærd (slutreview fund 2c): steder-navneform kan ikke længere fortrydes med den fil. |
+| `2026-12-12-steder-navneform-detalje-ddl-fortryd.sql` | `red_fortryd_change_set`, `person_purge_undtagelser` | **Må ikke køres.** Filen har ingen md5-driftvagt og ville lydløst lægge 7e712234's krop af `red_fortryd_change_set` og `person_purge_undtagelser` oven på L1b's (B52a og importvagten forsvinder). Den lukker også af sig selv, så snart et navneformkald har skrevet et snapshot med `detalje_redaktion`. |
+| `2026-12-04-import-evidens-l1a-fortryd.sql` | `validate_reimport_*`, `red_finalize_reimport`, `red_reimport_batch_result` | Nægter (md5-driftvagt). |
+| `2026-12-02-kort-spor3-perioder-fortryd.sql` | `person_purge_undtagelser`, `creation_import_projektion` | Nægter (md5-driftvagt; har gjort det siden senere blokke). |
+| `2026-12-07-kortredaktoer-602-ddl-fortryd.sql` | dropper `kortred_7b_aaben(text,bigint)` (ikke jsonb-varianten, som L1b ændrer) | Ikke vurderet mod L1b; kør den ikke uden en ny vurdering. |
+
+## 8. Kendte rester
+
+Fra pr3-afgoerelser §7, §9, §15 og slutreviewet; ingen er blokerende:
+- **Låse:** overgangene (aktivér, skjul, fortryd, vinduesluk) tager `change_set` ACCESS EXCLUSIVE uden egen `lock_timeout`
+  (§15 g, fund 4). Lokalt 39-353 ms for en lille import. Hver gem-knap i Redaktionen står stille imens.
+- **Låseinversion** personsletning ↔ importovergang (N3, fund 9): den ene får `40P01`/`55P03` og prøver igen. Må ikke køre
+  samtidig; rettes før redaktør nummer to (sammen med #397 R37B-6).
+- Runneren tager sine låse før P1 (I3); importer startes kun gennem runneren.
+- Ét bogmærke, én note eller ét forslag på en importperson spærrer fortrydelsen (B53, §15 f, fund 7).
+- `note`/`suggestion` uden fremmednøgle kan blive forældreløse under en fortrydelse (fund 10).
+- B62: anon kan se en ny slægts navn og tomme familierækker før aktivering.
+- Vinduesopslaget er lineært i antal hændelser efter importen (afsnit 3).
+- (a)-(j) i §15: forældreløs børneklausul pr. fortrudt kørsel, `INDHOLD_AENDRET` lukker ikke vinduet, `fjernet` har ingen
+  writer, `red_genaabn_import` uden revisionsspor, `RAEKKE_VAEK`-grunden, afledte tabeller kontrolleres ikke efter fortryd,
+  TOTAL uden filter, `=fortolkning_afloest` skelner kun én genåbning.
+- Fund 6 (tidsgrænser) og fund 8 (`ON COMMIT DROP`) er rettet i blokkene.
+- Generalprøvens måling bruger testfixturerne. De har negative id'er og faste opdigtede nøgler; på en prod-kopi er de
+  ikke prøvet. Fejler målingen der, er det en testrest, ikke en DDL-fejl: resuméet siger `FEJLEDE`, og blokkene er stadig
+  lagt på og verificeret.
