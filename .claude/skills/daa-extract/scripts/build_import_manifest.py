@@ -512,6 +512,14 @@ def doedsgrundlag(persona_key: str, aarstal: list[int], doedsfaktum: bool,
     return {**grund, "regel_opfyldt": opfyldt, "sha256": _sha(grund)}
 
 
+def doedsgrundlag_for_profil(profil: dict, persona_key: str, aarstal: list[int], doedsfaktum: bool) -> dict:
+    """`doedsgrundlag` med grænsen fra batchprofilens `writer_config.doedsgraense` (som serveren: ingen default, fail-closed)."""
+    graense = profil.get("writer_config", {}).get("doedsgraense") if isinstance(profil, dict) else None
+    if not rp._doedsgraense_ok(graense):
+        raise ManifestFejl("MANIFEST_PROFIL_UGYLDIG", "profilen mangler en gyldig doedsgraense (heltal 1000-1906)")
+    return doedsgrundlag(persona_key, aarstal, doedsfaktum, graense)
+
+
 def byg_person_from_persona(element: dict, afgoerelse: dict | None, profil: dict) -> dict:
     # schema.sql public.red_apply_reimport_person_from_persona: præcis seks payloadnøgler.
     g = element["grundlag"]
@@ -1142,7 +1150,8 @@ IDENTITET_GRUNDLAG = ("ny_person", "klynge", "kort_samme")
 DISPOSITION_ARTER = ("slaegt", "identitet", "hovedpost", "aegteskab", "prod_person", "uden_familie", "foraeldre_par",
                      "doedsgrundlag")
 _TAL_ELLER_UUID = re.compile(r"[+-]?[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
-_INT64 = 9_223_372_036_854_775_807
+#: R's sikre heltalsgrænse (apply_reimport_helpers.R reimport_json_safe_max): et større id mister præcision i jsonlite.
+R_HELTAL_MAKS = 9_007_199_254_740_991
 
 
 def _id_nogle_i(v: Any) -> bool:
@@ -1157,7 +1166,9 @@ def _id_nogle_i(v: Any) -> bool:
 
 def _disposition_ren(d: Any) -> dict:
     """En dispositionsrække som import_godkendelse validerer den (lukkede former, id-fri, B36a/C-I2/B37j). Strengere end serveren
-    på identitet (lukket for alle tre grundlag), så en payload, der bygges her, aldrig afvises af formen."""
+    på identitet (lukket for alle tre grundlag), så en payload, der bygges her, aldrig afvises af formen. `foraeldre_par` tjekkes kun
+    på rækkens form (konfidens, kuld, 1-20 klausuler); klausulelementerne valideres ikke her, som serveren gør
+    (private.foraeldre_par_vaerdi_ok)."""
     def krav(ok: bool, hvad: str) -> None:
         _grundlag_krav(bool(ok), f"disposition: {hvad}", kode="MANIFEST_DISPOSITION_UGYLDIG")
     krav(isinstance(d, dict) and {"art", "noegle", "vaerdi"} <= set(d) <= {"art", "noegle", "vaerdi", "person_id"}, "forkert form")
@@ -1168,7 +1179,7 @@ def _disposition_ren(d: Any) -> dict:
     krav(isinstance(v, dict) and not _id_nogle_i(v), "vaerdi skal være et id-frit objekt")
     if "person_id" in d:
         pid = d["person_id"]
-        krav(art in ("identitet", "prod_person") and _heltal(pid) and abs(pid) <= _INT64, "person_id er ugyldigt eller på forkert art")
+        krav(art in ("identitet", "prod_person") and _heltal(pid) and abs(pid) <= R_HELTAL_MAKS, "person_id er ugyldigt eller på forkert art")
     if art == "identitet":
         g = v.get("grundlag")
         krav(g in IDENTITET_GRUNDLAG, "identitetens grundlag er ugyldigt")
@@ -1267,20 +1278,24 @@ def byg_identity_rule(element: dict, afgoerelse: Any, profil: dict) -> dict | No
     _ingen_database(element)
     art = g.get("grundlag")
     _grundlag_krav(art in IDENTITET_GRUNDLAG, "identitetens grundlag er ugyldigt")
-    ekstra = {"klynge": {"klynge"}, "kort_samme": {"person_id"}, "ny_person": set()}[art]
+    ekstra = {"klynge": {"klynge", "oprettelsespost"}, "kort_samme": {"person_id"}, "ny_person": set()}[art]
     _noegle_felter_lukket(g, {"persona_key", "grundlag", "identitet_version"} | ekstra, "grundlaget")
     _grundlag_krav(_tekst_ren(g["persona_key"]) and g["persona_key"] == element["noegle"]["persona_key"],
                    "persona_key er tom eller afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
     _grundlag_krav(_tal(g["identitet_version"]), "identitet_version er ugyldig")
     if art == "ny_person":
         return None
+    if art == "klynge":
+        _grundlag_krav(_tekst_ren(g["oprettelsespost"]), "oprettelsespost er tom")
+        if g["oprettelsespost"] == g["persona_key"]:
+            return None  # oprettelsesposten oprettes af S5; serveren afviser en klynge-regel for den (IDENTITY_RULE_OPRETTELSESPOST)
     payload = {"grundlag": art, "identitet_version": g["identitet_version"], "rule": IDENTITET_REGEL,
                "source_id": profil["source_id"], "source_persona_id": source_persona_id(profil["source_id"], g["persona_key"])}
     if art == "klynge":
         _grundlag_krav(_hex(g["klynge"]), "klynge er ikke hex64")
         payload["klynge"] = g["klynge"]
     else:
-        _grundlag_krav(_heltal(g["person_id"]) and abs(g["person_id"]) < 10**18, "person_id er ugyldigt")
+        _grundlag_krav(_heltal(g["person_id"]) and abs(g["person_id"]) <= R_HELTAL_MAKS, "person_id er ugyldigt")
         payload.update(noegle=g["persona_key"], person_id=g["person_id"])
     return payload
 
@@ -1300,11 +1315,13 @@ def _identitetsraekker(gate: dict, pakke: dict, oprettelsesposter: dict) -> list
     udvælgeren har valgt (medlemmet med stamtavleplacering, B7; gaten kender ikke placeringer). kort: pakkens valg pr. persona
     (kandidatgate.VALG). `kort_samme` binder til prod-kandidaten og kræver, at der er præcis én (valget bærer intet person-id;
     flere kandidater er uentydige). samme_klynge (led B) hører til tillægsgodkendelsen og afvises her."""
+    _grundlag_krav(isinstance(gate, dict) and gate.get("led") == "A", "hovedgodkendelsen kræver en gate for led A",
+                   kode="MANIFEST_GATE_LED")
     aabne = kg.aabne_kort(gate, pakke)  # tjekker også, at pakken bærer gatens poster uændret (GateFejl GATE_PAKKE_AFVIGER)
     if aabne:
         raise ManifestFejl("MANIFEST_KORT_AABENT", f"identitet: {len(aabne)} åbne kort, første {aabne[0]['persona_key']}", )
     valg: dict[str, tuple[str, dict]] = {}
-    for m, k in kg._personer(gate):
+    for m, k in kg.alle_personer(gate):
         if k["udfald"] == "samme_klynge":
             raise ManifestFejl("MANIFEST_IDENTITET_SAMME_KLYNGE", f"{m}: samme_klynge (led B) bygges af tillægsgodkendelsen")
         if k["udfald"] == "ny_person":
@@ -1427,11 +1444,13 @@ PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict | None]] = {
 }
 #: Klassernes plads i kæden S0, S1, S2, S2b, S4-header, S4-placement; person_create hører til efter S4. L1b følger kædens
 #: rækkefølge (S5, S7a, køn, S6 med personen før navnet (S6_RAEKKEFOELGE), S8). `import_godkendelse`, `interpretation_accept` og
-#: `identity_rule` kommer med deres byggere (Task 20c); accepten står mellem family_create og family_marriage (B32, B37h).
+#: `identity_rule` kommer med deres byggere (Task 20c); accepten står mellem family_create og family_marriage (B32, B37h), og
+#: identitetsreglen står efter S5, fordi serveren slår den person op, S5 har oprettet til oprettelsesposten
+#: (IDENTITY_RULE_OPRETTELSESPOST_IKKE_OPRETTET).
 KLASSE_RAEKKEFOELGE = ("structure_create", "source_evidence", "clause_evidence", "record_persona_create",
                        "header_evidence", "record_placement", "person_create",
-                       "import_godkendelse", "identity_rule",
-                       "person_from_persona", "fact_create", "koen_rule", "spouse_create", "spouse_name",
+                       "import_godkendelse",
+                       "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_create", "spouse_name",
                        "family_create", "interpretation_accept", "family_marriage", "membership_create")
 #: L1a's nye klasser: en L1a-profil ejer højst én af dem (R's validate_reimport_manifest: basens tællinger plus én ny).
 NYE_KLASSER = ("structure_create", "clause_evidence", "record_persona_create", "header_evidence", "record_placement")
@@ -1440,7 +1459,7 @@ NYE_KLASSER = ("structure_create", "clause_evidence", "record_persona_create", "
 L1B_KLASSER = ("person_from_persona", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create",
                "family_marriage", "membership_create")
 #: Godkendelsens klasser (Task 20c): writer-operationer med deterministisk nøgle, som L1b-klasserne. Kun deres plads i rækkefølgen
-#: er et valg: godkendelsen og identitetsreglen kommer før S5, og accepten står mellem family_create og family_marriage (B32, B37h);
+#: er et valg: godkendelsen kommer før S5, identitetsreglen lige efter S5, og accepten står mellem family_create og family_marriage (B32, B37h);
 #: de tidligere accepter (pakke-accept-v1, relationspersona-accept-v1) står i egne manifester og er ikke bundet af pladsen.
 L1B_GODKENDELSE = ("import_godkendelse", "interpretation_accept", "identity_rule")
 #: R1 (B22, Å4): `skelet` skrives igen uændret i en senere kørsel (L1a, S3 og relationspersonaer; et L1a-manifest bærer
@@ -1688,7 +1707,9 @@ KORTKLASSER = ("identity_rule", "person_from_persona", "koen_rule", "disposition
 
 
 def _uden_kortafgoerelser(pkg: dict) -> dict:
-    return {**pkg, "afgoerelser": [a for a in pkg["afgoerelser"] if a["noegle"].get("klasse") not in KORTKLASSER]}
+    """Pakken uden kortafgørelserne (art kort på kortklasserne); andre arter på de klasser (gennemsyn, redaktørkø) afspilles stadig."""
+    return {**pkg, "afgoerelser": [a for a in pkg["afgoerelser"]
+                                   if not (a["art"] == kg.KORT_ART and a["noegle"].get("klasse") in KORTKLASSER)]}
 
 
 def _operationsmetadata(klasser: set, koersel: Any) -> dict:
@@ -1842,6 +1863,8 @@ PROFILSKEMA_KLASSE = {
     rp.RECORD_PERSONA_PROFILE_SCHEMA_VERSION: "record_persona_create",
     rp.HEADER_EVIDENCE_PROFILE_SCHEMA_VERSION: "header_evidence",
     rp.RECORD_PLACEMENT_PROFILE_SCHEMA_VERSION: "record_placement",
+    #: Rygradsprofilen ejer alle L1b-klasserne (Task 20d); kombinationen står i TILLADTE_TAELLINGER.
+    rp.RYGRAD_PROFILE_SCHEMA_VERSION: L1B_KLASSER + L1B_GODKENDELSE,
 }
 #: Klasserne, hvis profiler fordeler på helpostens observationsart (designvalg 6).
 OBSERVATIONSART_KLASSER = ("source_evidence", "clause_evidence", "record_persona_create")
@@ -1854,7 +1877,7 @@ def kaedeprofil(profil: dict) -> dict:
     if klasse is None:
         raise ManifestFejl("MANIFEST_PROFIL_UGYLDIG", "profilen hører ikke til en kædeklasse (ukendt profilskema)")
     ud = {"source_id": profil["source_id"], "profile_id": profil["profile_id"],
-          "profile_sha256": profil["profile_sha256"], "klasser": [klasse]}
+          "profile_sha256": profil["profile_sha256"], "klasser": [klasse] if isinstance(klasse, str) else list(klasse)}
     if klasse == "structure_create":
         ud["expected_counts"] = {"person_creates": 0, "source_evidence": 0, "structure_create": 1}
         slug = profil["struktur"]["slaegt"]["slug"]

@@ -78,6 +78,7 @@ def _regel(art="klynge", persona="rygrad:p-2", **g):
     grundlag = {"persona_key": persona, "grundlag": art, "identitet_version": 1}
     if art == "klynge":
         grundlag["klynge"] = KLYNGE_AB
+        grundlag["oprettelsespost"] = "rygrad:p-1"
     if art == "kort_samme":
         grundlag["person_id"] = 7
     grundlag.update(g)
@@ -94,13 +95,21 @@ def test_identity_rule_klynge_og_kort_samme():
         "source_id": 77, "source_persona_id": pid}
 
 
+def test_oprettelsesposten_faar_ingen_klynge_regel():
+    # S5 opretter personen til oprettelsesposten; serveren afviser en klynge-regel for den (IDENTITY_RULE_OPRETTELSESPOST).
+    assert bim.byg_identity_rule(_regel("klynge", persona="rygrad:p-1"), None, PROFIL) is None
+    e = _regel("klynge")
+    del e["grundlag"]["oprettelsespost"]
+    assert _kode(lambda: bim.byg_identity_rule(e, None, PROFIL)).kode == "MANIFEST_GRUNDLAG_UGYLDIG"
+
+
 def test_ny_person_giver_ingen_operation():
     assert bim.byg_identity_rule(_regel("ny_person"), None, PROFIL) is None
 
 
 @pytest.mark.parametrize("art,aendring", [
     ("ny_person", {"klynge": KLYNGE_AB}), ("klynge", {"person_id": 7}), ("klynge", {"klynge": "kort"}), ("kort_samme", {"person_id": "7"}),
-    ("kort_samme", {"person_id": True}), ("kort_samme", {"person_id": 10**18}), ("klynge", {"grundlag": "ukendt"}),
+    ("kort_samme", {"person_id": True}), ("kort_samme", {"person_id": 9_007_199_254_740_992}), ("klynge", {"grundlag": "ukendt"}),
     ("klynge", {"identitet_version": -1}), ("klynge", {"persona_key": "andet"}), ("klynge", {"persona_key": ""}),
 ])
 def test_identity_rule_afviser_ugyldig_form(art, aendring):
@@ -247,6 +256,9 @@ def test_identitetens_fejlveje():
     # Led B's samme_klynge bygges ikke her (tillægsgodkendelsen).
     gate_b = {**gate, "led": "B", "klynger": [{**_klynge(["rygrad:p-6"], "samme_klynge"), "klynge_id": H("6")}]}
     assert _kode(lambda: _disp(gate_b, kg.gate_til_pakke(gate_b, _basispakke()), oprettelsesposter={})).kode \
+        == "MANIFEST_GATE_LED"
+    gate_a = {**gate_b, "led": "A"}
+    assert _kode(lambda: _disp(gate_a, kg.gate_til_pakke(gate_a, _basispakke()), oprettelsesposter={})).kode \
         == "MANIFEST_IDENTITET_SAMME_KLYNGE"
     # En pakke, der ikke bærer gatens poster, afvises (kandidatgate).
     with pytest.raises(kg.GateFejl):
@@ -377,7 +389,7 @@ def test_de_tre_klasser_er_registreret_som_slettes():
     # Accepten står mellem family_create og family_marriage (B32, B37h).
     r = bim.KLASSE_RAEKKEFOELGE
     assert r.index("family_create") < r.index("interpretation_accept") < r.index("family_marriage")
-    assert r.index("import_godkendelse") < r.index("person_from_persona") and r.index("identity_rule") < r.index("person_from_persona")
+    assert r.index("import_godkendelse") < r.index("person_from_persona") < r.index("identity_rule") < r.index("fact_create")
 
 
 def test_element_id_er_serverens():
@@ -464,3 +476,11 @@ def test_build_manifests_giver_kun_koersel_til_slettes_profiler():
     ud = {p["klasser"][0]: m for p, m in bim.build_manifests(pkg, [p0, p1], preview, import_id=IMPORT_ID, koersel=3)}
     assert "koersel" not in ud["structure_create"] and "operationsklasse" not in ud["structure_create"]
     assert (ud["family_create"]["operationsklasse"], ud["family_create"]["koersel"]) == ("slettes", 3)
+
+
+def test_uden_kortafgoerelser_fjerner_kun_kortart_paa_kortklasserne():
+    kort = {"noegle": {"klasse": "person_from_persona", "record_key": "a"}, "art": "kort", "valg": "afdoed"}
+    gennemsyn = {"noegle": {"klasse": "person_from_persona", "record_key": "b"}, "art": "gennemsyn", "valg": "ja"}
+    anden = {"noegle": {"klasse": "source_evidence", "record_key": "c"}, "art": "kort", "valg": "ja"}
+    ud = bim._uden_kortafgoerelser({"afgoerelser": [kort, gennemsyn, anden]})
+    assert ud["afgoerelser"] == [gennemsyn, anden]

@@ -95,6 +95,9 @@ def _personer(gate: dict) -> list[tuple[str, dict]]:
     return ud
 
 
+alle_personer = _personer  # offentlig adgang for manifestbyggeren
+
+
 def _post(gate: dict, persona_key: str, klynge: dict) -> dict:
     return {"noegle": persona_noegle(persona_key), "model": MODEL, "input_sha256": persona_input_sha256(gate, klynge),
             "forslag": {"led": gate["led"], "udfald": klynge["udfald"], "klynge_id": klynge["klynge_id"],

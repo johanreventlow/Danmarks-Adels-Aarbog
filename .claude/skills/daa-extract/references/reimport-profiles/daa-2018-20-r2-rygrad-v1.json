@@ -1,0 +1,87 @@
+{
+  "profile_schema_version": "reimport-rygrad-profile-v1",
+  "source_id": 1,
+  "profile_id": "daa-2018-20-r2-rygrad-v1",
+  "profile_version": "rygrad-r2-v1",
+  "writer_config": {
+    "citation_label_template": "DAA 2018-20 side {page_from}",
+    "extractor_version": "rygrad-r2-v1",
+    "helpost_observation_kind": "person_post",
+    "observation_extraction_method": "deterministic_segment_v1",
+    "persona_key_prefix": "r2:",
+    "rendition_key": "daa-2018-20-pdftotext-r2-7b",
+    "rendition_kind": "pdf_text_layer",
+    "rendition_metadata": {
+      "edition": "2018-20",
+      "pages": [
+        21,
+        22,
+        23,
+        44,
+        45,
+        46,
+        47,
+        48,
+        54,
+        370,
+        371,
+        372,
+        373,
+        374,
+        375,
+        376,
+        377,
+        378,
+        379,
+        380,
+        381,
+        382,
+        383,
+        384,
+        400,
+        401,
+        404,
+        405,
+        406,
+        407,
+        408,
+        409,
+        410,
+        411,
+        412
+      ],
+      "pdf_sha256": "3beadfc15e3fa1a4090589af56cd4e95599a9231e8f979dfb60c4e27bbd8252a",
+      "pdftotext_version": "26.07.0",
+      "tekstaar_regel": {
+        "aktiv": false,
+        "begrundelse": "Materialet er publiceret. Alle personer i de tre slægtsafsnit er døde (projektejerens afgørelser 2026-12-04 og 2026-12-05).",
+        "afgjort": "Projektejerens afgørelser 2026-12-04 og 2026-12-05 (docs/decisions.md)"
+      },
+      "rygrad": {
+        "klynge": {
+          "kandidat": "0.5",
+          "sikker": "0.7",
+          "gate_version": "import-gate-2"
+        },
+        "relation_profile": "relation-persona-2018-20-v1",
+        "regler": {
+          "accept": "pakke-accept-v1",
+          "relationspersona_accept": "relationspersona-accept-v1",
+          "familie_accept": "familie-accept-v1",
+          "koen": "koen-v1",
+          "dato": "datolaesning-v1",
+          "boerneklausul": "boerneklausul-v1",
+          "klynge": "import-klynge-v1"
+        }
+      }
+    },
+    "run_key_prefix": "reimport-rygrad-r2:",
+    "schema_version": "rygrad-manifest-v1",
+    "doedsgraense": 1906
+  },
+  "raw_text_sha256": "577d9f62f1745290a3418d5e5c1deaf278c136d7176ae40fb2c2dec1afe54532",
+  "expected_counts": {
+    "person_creates": 0,
+    "source_evidence": 0
+  }
+}
