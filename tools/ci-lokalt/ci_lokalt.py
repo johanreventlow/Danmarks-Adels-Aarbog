@@ -607,6 +607,16 @@ def typetjek(rod, wf):
     if not (rod / "node_modules").is_dir():
         print("ci_lokalt --typecheck: node_modules mangler — kør `npm ci` i roden først", file=sys.stderr)
         return 2
+    # En worktree under .claude/worktrees/ ligger inde i hovedcheckoutet: mangler et workspace-link her, finder Node
+    # stille hovedcheckoutets node_modules (en anden grens kode) og giver et falsk svar. Kræv alle links fra låsefilen.
+    laas = json.loads((rod / "package-lock.json").read_text()).get("packages", {})
+    mangler = [sti for sti, info in laas.items() if sti.startswith("node_modules/") and info.get("link")
+               and not (rod / sti).exists()]
+    if mangler:
+        print("ci_lokalt --typecheck: node_modules passer ikke til package-lock.json (mangler "
+              + ", ".join(m.split("node_modules/", 1)[1] for m in mangler) + ") — kør `npm ci` i roden først",
+              file=sys.stderr)
+        return 2
     job = wf["jobs"]["node"]
     trin = [(trin_navn(st), st["run"]) for st in job["steps"] if "run" in st and TYPECHECK_TRIN.search(trin_navn(st))]
     trin += TYPECHECK_EKSTRA
