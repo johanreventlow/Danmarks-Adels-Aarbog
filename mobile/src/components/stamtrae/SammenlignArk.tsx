@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   AccessibilityInfo, findNodeHandle, Modal, Platform, Pressable, ScrollView, StyleSheet,
-  View,
+  View, type ScrollViewInstance, type ViewInstance,
 } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { DitSlaegtsSvar, DitSlaegtsvej } from '@/components/DitSlaegtsvej';
@@ -32,14 +32,14 @@ type Props = {
   onGenoptaget?: () => void;
 };
 
-function givFokus(node: View | null) {
+function givFokus(node: ViewInstance | null) {
   const tag = node && findNodeHandle(node);
   if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
 }
 
 export function SammenlignArk(props: Props) {
   const { visible, onLuk, onLukket } = props;
-  const titel = useRef<View>(null);
+  const titel = useRef<ViewInstance>(null);
   const varSynlig = useRef(visible);
   const meldLukket = useEffectEvent(() => onLukket?.());
   // Indholdet bliver stående, mens arket glider ned (iOS tegner modalen til onDismiss), og nulstilles ved næste åbning.
@@ -78,7 +78,7 @@ type Felt = 'Fra' | 'Til';
 function ArkIndhold({
   fraId, tilId, startEtiket, offlineTilMangler, fokusTrinId, startScrollY, fraForslag,
   onVaelgFra, onVaelgTil, onTrin, onVisTil, onLuk, onGenoptaget, titel,
-}: Props & { titel: RefObject<View | null> }) {
+}: Props & { titel: RefObject<ViewInstance | null> }) {
   const model = useStore((s) => s.model);
   const forslagsgrundlag = useStore(useShallow((s) => fraForslag ? null : {
     meId: selectMeId(s),
@@ -103,12 +103,12 @@ function ArkIndhold({
   const til = model && tilId ? model.byId[model.canonicalIdById?.[tilId] ?? tilId] : undefined;
   const [soegefelt, setSoegefelt] = useState<Felt | null>(null);
   const [feltTilFokus, setFeltTilFokus] = useState<Felt | null>(null);
-  const fraKnap = useRef<View>(null);
-  const tilKnap = useRef<View>(null);
+  const fraKnap = useRef<ViewInstance>(null);
+  const tilKnap = useRef<ViewInstance>(null);
 
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   const scrollY = useRef(startScrollY ?? 0);
-  const trinKnap = useRef<View>(null);
+  const trinKnap = useRef<ViewInstance>(null);
   const [genoptagelse] = useState(() => fokusTrinId || startScrollY !== undefined
     ? { id: fokusTrinId, y: startScrollY ?? 0 }
     : null);
@@ -218,7 +218,7 @@ function ArkIndhold({
 function Personfelt({ felt, navn, knap, onSkift, onRyd }: {
   felt: Felt;
   navn?: string;
-  knap: RefObject<View | null>;
+  knap: RefObject<ViewInstance | null>;
   onSkift: () => void;
   onRyd?: () => void;
 }) {

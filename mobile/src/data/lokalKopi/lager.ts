@@ -44,7 +44,8 @@ export function skrivKopi(kopi: LokalKopi): Promise<void> {
     try {
       const tmp = tmpFil();
       tmp.create({ overwrite: true });
-      tmp.write(JSON.stringify(kopi));
+      // SDK 58: write() er asynkron (writeSync() er den gamle); uden await flytter move() en tom fil.
+      await tmp.write(JSON.stringify(kopi));
       await tmp.move(kopiFil(), { overwrite: true });
     } catch (e) {
       logFejl('skrivning', e);

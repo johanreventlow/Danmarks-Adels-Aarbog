@@ -4,7 +4,7 @@
 import { traeTitel, UDGAVERNE_ER_UENIGE } from '@daa/core';
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef } from 'react';
-import { AccessibilityInfo, Animated, findNodeHandle, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Animated, findNodeHandle, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 import { BtnLabel, Mono, Serif } from '@/components/Typography';
 import { CARD_GAP, CARD_H, CARD_W, ETIKET_OVER_KORT, HSTEP } from '@/components/generationerGeometri';
 import { foraeldreSider, sideIndeks, type ForaelderSide } from '@/data/foraeldreSider';
@@ -32,8 +32,8 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
   const meId = useStore(selectMeId);
   const visForfar = useStore((s) => traeNoegle === 'dit' && s.meRolle === 'forfar');
   const foraeldreValg = useStore((s) => s.foraeldreValg);
-  const rulRef = useRef<ScrollView>(null);
-  const kortRefs = useRef<Record<string, View | null>>({});
+  const rulRef = useRef<ScrollViewInstance>(null);
+  const kortRefs = useRef<Record<string, ViewInstance | null>>({});
   const traekAabent = useRef(false);
   const ventFokus = useRef<{ id: string; version: number } | null>(null);
   // Et skift ved iOS-slip, hvor den native deceleration allerede er på vej til den nye side: synken må ikke afbryde den.
@@ -236,7 +236,7 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
                   );
                 }
                 return (
-                  <AnimeretKort key={id} ref={(el) => { kortRefs.current[id] = el as View | null; }}
+                  <AnimeretKort key={id} ref={(el) => { kortRefs.current[id] = el as ViewInstance | null; }}
                     accessibilityRole="button" accessibilityLabel={kortTekst(model, sider, si)}
                     accessibilityActions={erVist ? handlinger : undefined}
                     onAccessibilityAction={(e) => {
@@ -302,7 +302,7 @@ function handlingTekst(model: Model, sider: Side[], s: Side): string {
   return `${tekst}, ${model.byId[s.id]?.name ?? ''}, ${sider.indexOf(s) + 1} af ${sider.length}`;
 }
 
-function fokuserKort(kort: View | null | undefined) {
+function fokuserKort(kort: ViewInstance | null | undefined) {
   const tag = kort && findNodeHandle(kort);
   if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
 }

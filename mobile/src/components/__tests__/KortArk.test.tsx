@@ -109,7 +109,7 @@ it('lader Android håndtere tilbage i skjult højde uden et valg', () => {
   const back = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove: jest.fn() });
   render(<Ark />);
   fireEvent(haandtag(), 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
-  act(() => expect(back.mock.lastCall![1]()).toBe(false));
+  act(() => expect(back.mock.lastCall![1]({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(false));
   expect(aktuelHoejde()).toBe('skjult');
 });
 
@@ -118,7 +118,7 @@ it('giver tilbage til indholdet først, folder derefter ned og slipper tilbage v
   const addEventListener = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove });
   const onTilbage = jest.fn().mockReturnValueOnce(true).mockReturnValue(false);
   const { unmount } = render(<Ark start="hel" onTilbage={onTilbage} />);
-  const tilbage = () => addEventListener.mock.lastCall![1]();
+  const tilbage = () => addEventListener.mock.lastCall![1]({ type: 'hardwareBackPress', timeStamp: 0 });
   act(() => expect(tilbage()).toBe(true));
   expect(aktuelHoejde()).toBe('hel');
   act(() => expect(tilbage()).toBe(true));

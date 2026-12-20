@@ -882,7 +882,7 @@ test('Familier: forældrerammerne står side om side og er lige brede, også ved
   expect(rammer).toHaveLength(2);
   expect(within(raekke).getByText(langtNavn)).toBeOnTheScreen();
   expect(within(raekke).getByText('Frida Moderen')).toBeOnTheScreen();
-  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle).flex).toBe(1);
+  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle)!.flex).toBe(1);
 });
 
 test('Familier: én forælder og bogens »ikke angivet« er to lige brede rammer; ingen forældre er én centreret ramme', async () => {
@@ -894,14 +894,14 @@ test('Familier: én forælder og bogens »ikke angivet« er to lige brede rammer
   let rammer = raekke.children as unknown as { props: { style: unknown } }[];
   expect(rammer).toHaveLength(2);
   expect(within(raekke).getByText('Mor ikke angivet i bogen')).toBeOnTheScreen();
-  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle).flex).toBe(1);
+  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle)!.flex).toBe(1);
 
   act(() => useStore.getState().setFocus('505'));
   raekke = view.getByTestId('foraelder-raekke');
   rammer = raekke.children as unknown as { props: { style: unknown } }[];
   expect(rammer).toHaveLength(1);
   expect(within(raekke).getByText('Forældre ikke angivet i bogen')).toBeOnTheScreen();
-  expect(StyleSheet.flatten(rammer[0].props.style as ViewStyle).flex).toBeUndefined();
+  expect(StyleSheet.flatten(rammer[0].props.style as ViewStyle)!.flex).toBeUndefined();
   expect(StyleSheet.flatten(raekke.props.style).justifyContent).toBe('center');
 });
 
@@ -1085,7 +1085,7 @@ test('Familier: bedsteforældre står over deres egen forælder under overskrift
   expect(within(kolonner[0]).getByText('Ditmer Stiborg')).toBeOnTheScreen();
   expect(within(kolonner[1]).getByRole('button', { name: 'Morfar: Gorm Morfarsen' })).toBeOnTheScreen();
   expect(view.queryByText(/^Farfar:|^Morfar:/)).toBeNull();
-  for (const kolonne of kolonner) expect(StyleSheet.flatten((kolonne as unknown as { props: { style: ViewStyle } }).props.style).flex).toBe(1);
+  for (const kolonne of kolonner) expect(StyleSheet.flatten((kolonne as unknown as { props: { style: ViewStyle } }).props.style)!.flex).toBe(1);
 });
 
 // Udgaverne kan nævne hver sin anden forælder; så er der tre rammer, og tredjedele er for smalle til navnene.
@@ -1107,7 +1107,7 @@ test('Familier: tre forældre ombrydes som før, og bedsteforældrene har rollen
   expect(StyleSheet.flatten(raekke.props.style).flexWrap).toBe('wrap');
   const rammer = raekke.children as unknown as { props: { style: unknown } }[];
   expect(rammer).toHaveLength(3);
-  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle).flex).toBeUndefined();
+  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle)!.flex).toBeUndefined();
   expect(StyleSheet.flatten(view.getByTestId('bedste-raekke').props.style).flexWrap).toBe('wrap');
   expect(view.getByText('Farfar: Ditmer Stiborg')).toBeOnTheScreen();
 });

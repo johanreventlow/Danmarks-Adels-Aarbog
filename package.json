@@ -1,5 +1,10 @@
 {
   "name": "danmarksadelsaarbog-monorepo",
   "private": true,
-  "workspaces": ["packages/*", "web", "mobile"]
+  "workspaces": ["packages/*", "web", "mobile"],
+  "overrides": {
+    "expo-router": {
+      "@testing-library/react-native": "13.3.3"
+    }
+  }
 }

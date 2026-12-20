@@ -4,6 +4,8 @@
 // kan importeres i node-miljø uden RN-runtime (kun mapProfileRow testes her).
 module.exports = {
   preset: 'jest-expo',
+  // GH 3 kalder ved import en native funktion (installUIRuntimeBindings), som ikke findes i jest.
+  setupFiles: ['react-native-gesture-handler/jestSetup'],
   testEnvironment: 'node',
   testMatch: ['**/__tests__/**/*.test.ts', '**/__tests__/**/*.test.tsx'],
   moduleNameMapper: {

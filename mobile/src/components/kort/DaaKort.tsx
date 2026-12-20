@@ -30,7 +30,7 @@ export type DaaKortRef = {
 export const DaaKort = forwardRef<DaaKortRef, DaaKortProps>(function DaaKort({
   steder, valgt, minPlacering, bundPadding, onStedTryk, onKlyngeTryk, onUdsnitAendret,
 }, ref) {
-  const webView = useRef<WebView>(null);
+  const webView = useRef<WebView<{}>>(null);
   const klar = useRef(false);
   const version = useRef(0);
   const sidsteUdsnit = useRef<Udsnit | null>(null);

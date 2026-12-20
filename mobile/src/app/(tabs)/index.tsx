@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList, type ListRenderItem, Pressable, RefreshControl, ScrollView, StyleSheet, View,
-  type ViewToken,
+  type ListViewToken,
 } from 'react-native';
 import { SignedImage } from '../../components/SignedImage';
 import { CrestRing } from '../../components/CrestRing';
@@ -285,7 +285,7 @@ export default function HomeScreen() {
   // deps giver en stabil funktion — seenStoreRef.current læses inde i callback-kroppen,
   // som kun kører når FlatList selv kalder den (event-kontekst, ikke render).
   const [viewabilityConfig] = useState({ itemVisiblePercentThreshold: 60, minimumViewTime: 500 });
-  const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+  const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ListViewToken[] }) => {
     const ids = viewableItems
       .map((v) => v.item as FeedCard)
       .filter((card) => !SEEN_EXCLUDED_KINDS.has(card.kind))

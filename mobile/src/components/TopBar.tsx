@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useEffect, type ReactNode, type Ref } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, type ViewInstance } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Border, Colors, Motion, NavigationSize, Space, Type } from '../theme/tokens';
@@ -9,7 +9,7 @@ import { Serif } from './Typography';
 
 export type TopBarIndhold = {
   title: string;
-  titelRef?: Ref<View>;
+  titelRef?: Ref<ViewInstance>;
   brand?: { ikon: ReactNode; synligt: boolean };
   subtitle?: ReactNode;
   action?: ReactNode;

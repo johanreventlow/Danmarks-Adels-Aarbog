@@ -78,4 +78,4 @@ invarianten. Design SKAL være samtykke-først:
 
 - Slægtskabsfinderen færdig (bilineal, multi-linje) — under arbejde.
 - `daa_me_id` selv-udpegning findes (issue #4).
-- Fase 2+ kræver Expo dev-build (jf. `mobile/AGENTS.md`: verificér mod Expo 56-docs).
+- Fase 2+ kræver Expo dev-build (jf. `mobile/AGENTS.md`: verificér mod Expo 58-docs).

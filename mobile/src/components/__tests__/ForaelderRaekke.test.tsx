@@ -6,7 +6,7 @@ jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 import { buildModel, traeTitel, type Db } from '@daa/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { useRef } from 'react';
-import { AccessibilityInfo, Animated, ScrollView, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Animated, ScrollView, StyleSheet, type ScrollViewInstance } from 'react-native';
 import { ForaelderRaekke } from '../ForaelderRaekke';
 import { boernIBogensOrden, buildSnapPath } from '../../data/selectors';
 import type { AppPerson, Model } from '../../data/types';
@@ -232,7 +232,7 @@ describe('træk-kontrakten', () => {
   test('træk, der ender mellem sider, ruller tilbage til den viste side', async () => {
     start(byg());
     await render(<Ramme />);
-    const rul = jest.spyOn(sider().instance as ScrollView, 'scrollTo');
+    const rul = jest.spyOn(sider().instance as ScrollViewInstance, 'scrollTo');
     begynd();
     momentum(B * 0.5);
     expect(vaelg).not.toHaveBeenCalled();
@@ -242,7 +242,7 @@ describe('træk-kontrakten', () => {
   test('iOS-mål mellem sider ved slip afgør intet; hvilepositionen afgør', async () => {
     start(byg());
     await render(<Ramme />);
-    const rul = jest.spyOn(sider().instance as ScrollView, 'scrollTo');
+    const rul = jest.spyOn(sider().instance as ScrollViewInstance, 'scrollTo');
     rul.mockClear(); // mock-komponentens scrollTo deles af alle instanser
     begynd();
     slip(B * 0.4, B * 0.4);
@@ -255,7 +255,7 @@ describe('træk-kontrakten', () => {
   test('skift ved iOS-slip: synken afbryder ikke decelerationen, og contentOffset står fast', async () => {
     start(byg());
     await render(<Ramme />);
-    const rul = jest.spyOn(sider().instance as ScrollView, 'scrollTo');
+    const rul = jest.spyOn(sider().instance as ScrollViewInstance, 'scrollTo');
     rul.mockClear();
     begynd();
     slip(B * 0.6, B);
@@ -270,7 +270,7 @@ describe('træk-kontrakten', () => {
   test('skift via skærmlæserhandling ruller stadig rækken', async () => {
     start(byg());
     await render(<Ramme />);
-    const rul = jest.spyOn(sider().instance as ScrollView, 'scrollTo');
+    const rul = jest.spyOn(sider().instance as ScrollViewInstance, 'scrollTo');
     rul.mockClear();
     fireEvent(screen.getByRole('button', { name: 'Far, Karl Holm, 1 af 2' }), 'accessibilityAction', { nativeEvent: { actionName: 'vis-else' } });
     expect(rul.mock.calls).toEqual([[{ x: B, animated: false }]]);
@@ -279,7 +279,7 @@ describe('træk-kontrakten', () => {
   test('synken ruller forælderrækken til den nye side uden animation', async () => {
     start(byg());
     await render(<Ramme />);
-    const rul = jest.spyOn(sider().instance as ScrollView, 'scrollTo');
+    const rul = jest.spyOn(sider().instance as ScrollViewInstance, 'scrollTo');
     begynd();
     momentum(B);
     expect(rul).toHaveBeenLastCalledWith({ x: B, animated: false });

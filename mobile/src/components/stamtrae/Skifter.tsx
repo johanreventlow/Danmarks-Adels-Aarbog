@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Ref } from 'react';
-import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { Pressable, StyleSheet, View, type LayoutChangeEvent, type ViewInstance } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { runOnUISync, scheduleOnRN } from 'react-native-worklets';
 import { Border, Colors, NavigationSize, Radius, Shadow, Space } from '@/theme/tokens';
@@ -23,7 +23,7 @@ export function Skifter({ visning, onVisning, slaegtskab, slaegtskabRef, onLayou
   visning: SkifterVisning;
   onVisning: (v: SkifterVisning) => void;
   slaegtskab: { aaben: boolean; onPress: () => void };
-  slaegtskabRef?: Ref<View>;
+  slaegtskabRef?: Ref<ViewInstance>;
   onLayout?: (e: LayoutChangeEvent) => void;
 }) {
   const [rammer, setRammer] = useState<Partial<Record<SkifterVisning, { x: number; width: number }>>>({});
