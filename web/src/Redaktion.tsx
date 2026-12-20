@@ -5,7 +5,7 @@
 // men struktur er ren React (ikke prototypens DCLogic).
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { navigate, saetNavigationsvagt, usePath } from './router';
-import { forladSikkert, meldGemt, ugemteFormularer, ugemtVagt, useMeldGemt, useUgemt } from './data/ugemt';
+import { forladSikkert, meldGemt, ugemteLinjer, ugemtVagt, useMeldGemt, useUgemt } from './data/ugemt';
 import { Link } from './Link';
 import { personPath } from './data/nav';
 import { sammeSomEtiket } from './data/sammeSom';
@@ -65,7 +65,7 @@ import { NarrativRenderer } from './components/NarrativRenderer';
 import { Lightbox } from './components/Lightbox';
 import { MediaDetaljeOverlay, MEDIA_FAKTA_ETIKET } from './components/MediaDetaljeOverlay';
 import { UgemtDialog } from './components/UgemtDialog';
-import { bekraeftLinje, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './components/BekraeftDialog';
+import { bekraeftLinje, bekraeftUgemt, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './components/BekraeftDialog';
 import { KildepersonaKo } from './components/KildepersonaKo';
 import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, type KildeValg } from './components/KildeFelt';
 import { FELT_DEFS, EKSTRA_FELT_DEFS } from './data/redaktionFelter';
@@ -611,12 +611,16 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const aabnTilfoej = (f: FeltEvidens) => aabnOplysning(() => { setAddingFact(f.factId); setTilfoejFelt(f.felt); toemIndtastning('add:' + f.factId); });
   const aabnNyOplysning = (pid: string, felt: string) => aabnOplysning(() => { setAddingNyFelt({ pid, felt }); toemIndtastning(`ny:${pid}:${felt}`); });
   // Er det åbne billede ikke længere på den netop hentede liste, lukkes dets vindue; ugemte felter i det nævnes.
+  // Har redaktøren selv bekræftet, at billedet (og den ugemte tekst, som bekræftelsen nævnte) skal væk, siges det ikke igen.
+  const bekraeftetVaekRef = useRef<string | null>(null);
   const lukBilledeHvisVaek = useCallback((liste: { id: string }[], fraBiblioteket: boolean) => {
     const aaben = mediaDetaljeRef.current;
-    if (!aaben || (aaben.subjektType === 'media') !== fraBiblioteket || liste.some((m) => m.id === aaben.id)) return;
-    const tabt = ugemteFormularer(`billede:${aaben.id}`);
+    if (!aaben || (aaben.subjektType === 'media') !== fraBiblioteket) return;
+    if (liste.some((m) => m.id === aaben.id)) { bekraeftetVaekRef.current = null; return; } // fx også knyttet til på anden vis
+    const tabt = bekraeftetVaekRef.current === aaben.id ? [] : ugemteLinjer(`billede:${aaben.id}`);
+    bekraeftetVaekRef.current = null;
     setMediaDetalje(null);
-    if (tabt.length) visFejl('Billedvinduet er lukket', 'Billedet findes ikke længere her. Det, du havde skrevet i disse felter, er ikke gemt:', tabt.map((f) => f.navn));
+    if (tabt.length) visFejl('Billedvinduet er lukket', 'Billedet findes ikke længere her. Det, du havde skrevet i disse felter, er ikke gemt:', tabt);
   }, [visFejl]);
   const refreshMediaBibliotek = useCallback(() => {
     fetchMediaBibliotek().then((v) => { lukBilledeHvisVaek(v, true); setMediaBibliotek(v); }).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
@@ -653,9 +657,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     setKvLoading(true); setKvError(null);
     fetchPersonKvalitetsark().then((rows) => {
       // Er den valgte række væk, forsvinder kildepanelet; en ugemt rettelse i det må ikke gå tabt uden besked (#552).
-      const tabt = ugemteFormularer('ocr');
+      const tabt = ugemteLinjer('ocr');
       if (tabt.length && !rows.some((x) => x.personId === kvSelectedRef.current?.personId)) {
-        visFejl('Kildepanelet er lukket', 'Personen findes ikke længere i kvalitetsarket. Denne rettelse er ikke gemt:', tabt.map((f) => f.navn));
+        visFejl('Kildepanelet er lukket', 'Personen findes ikke længere i kvalitetsarket. Denne rettelse er ikke gemt:', tabt);
       }
       setKvRows(rows); setKvLoading(false);
     })
@@ -988,7 +992,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       if (harIndtastning(nyFormNoegle)) tabt.push(`${feltEtiket(addingNyFelt.felt)}: ${indtastet(nyFormNoegle)}`);
       setAddingNyFelt(null);
     }
-    if (tabt.length) visFejl('En formular er lukket', 'Oplysningen er ændret eller slettet imens. Det, du havde skrevet, er ikke gemt:', tabt);
+    if (tabt.length && role === 'redaktion') visFejl('En formular er lukket', 'Oplysningen er ændret eller slettet imens. Det, du havde skrevet, er ikke gemt:', tabt);
     // Kun nye data (eller et afsluttet gem) udløser kontrollen; resten læses, som det er nu.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [evidence, gemmerKilde]);
@@ -1005,7 +1009,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     // Kun en historie, der var på listen og nu er væk: en nyoprettet kan mangle på den, til listen er hentet.
     if (id == null || !foer.some((x) => x.id === id)) return;
     storySaveGuardRef.current.invalidate();
-    if (storyAendret) visFejl('Historien er lukket', 'Historien findes ikke længere. Det, du havde skrevet, er ikke gemt:', [storyEditor!.titel, storyEditor!.tekst].filter(Boolean));
+    if (storyAendret && role === 'redaktion') visFejl('Historien er lukket', 'Historien findes ikke længere. Det, du havde skrevet, er ikke gemt:', [storyEditor!.titel, storyEditor!.tekst].filter(Boolean));
     setStoryEditor(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stories]);
@@ -1336,16 +1340,22 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   };
   const medieTitel = (m: { titel: string | null; slags: string }) => m.titel || mediaSlagsLabel(m.slags) || 'Billede uden titel';
   // Spørg før et billede fjernes fra det sted, der er åbent. Værdierne er dem, der er vist nu; udfoer rammer præcis den relation.
-  const spoergFjernBillede = (m: { id: string; titel: string | null; slags: string }, relationId: string, subjekt: { subjektType: string; subjektId: string }, fra?: string) => {
+  const spoergFjernBillede = (m: { id: string; titel: string | null; slags: string }, relationId: string, subjekt: { subjektType: string; subjektId: string }, fra?: string, ugemt: string[] = []) => {
     spoerg({
       titel: 'Fjern billedet herfra?',
       tekst: <>
         {bekraeftLinje('Billede', medieTitel(m))}
         {fra ? bekraeftLinje('Fjernes fra', fra) : null}
         <div style={{ marginTop: 6 }}>{andreAnvendelser(m.id, relationId)}</div>
+        {bekraeftUgemt(ugemt)}
       </>,
       knap: 'Fjern billedet', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
-      udfoer: () => run({ art: 'sletRelation', subjektType: subjekt.subjektType, subjektId: subjekt.subjektId, relationId }, 'Fjern billede'),
+      udfoer: async () => {
+        // Teksten bliver stående, til billedet er fjernet: ved øvelse og fejl er intet tabt.
+        if (ugemt.length) bekraeftetVaekRef.current = m.id;
+        const res = await run({ art: 'sletRelation', subjektType: subjekt.subjektType, subjektId: subjekt.subjektId, relationId }, 'Fjern billede');
+        if (!res || res.dryRun) bekraeftetVaekRef.current = null;
+      },
     });
   };
 
@@ -2564,7 +2574,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         // I6: en advarsel om filer, der ikke kunne ryddes op, står i selve kvitteringen, ikke under »Teknisk«.
         visKvittering(res.kind === 'dry-run' ? 'oevelse' : 'gemt',
           `Billedet er slettet permanent${res.storageAdvarsel ? `. ${res.storageAdvarsel}` : ''}`, 'slette billedet permanent', '');
-        if (res.kind === 'completed') { setMediaDetalje(null); refreshMediaBibliotek(); }
+        if (res.kind === 'completed') { bekraeftetVaekRef.current = m.id; setMediaDetalje(null); refreshMediaBibliotek(); }
       } catch (e) {
         visFejl('Udrensning fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
       }
@@ -2692,13 +2702,12 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           });
         }}
         onFjern={() => {
-          // Uden tilknytningen er billedet væk herfra, og vinduet lukker: ugemte felter spørges der om først.
-          if (relationId) forladSikkert(() => spoergFjernBillede(m, relationId, { subjektType: mediaDetalje.subjektType, subjektId: mediaDetalje.subjektId }), vinduetsFelter);
+          // Uden tilknytningen er billedet væk herfra, og vinduet lukker: ugemte felter nævnes i bekræftelsen.
+          if (relationId) spoergFjernBillede(m, relationId, { subjektType: mediaDetalje.subjektType, subjektId: mediaDetalje.subjektId }, undefined, ugemteLinjer(vinduetsFelter));
         }}
         onFjernTilknytning={(id) => {
           const sted = mediaAnvendelse?.afbildet.find((a) => a.relationId === id)?.navn;
-          const fjern = () => spoergFjernBillede(m, id, { subjektType: 'media', subjektId: m.id }, sted);
-          if (id === relationId) forladSikkert(fjern, vinduetsFelter); else fjern();
+          spoergFjernBillede(m, id, { subjektType: 'media', subjektId: m.id }, sted, id === relationId ? ugemteLinjer(vinduetsFelter) : []);
         }}
         onTilknyt={() => setMediaTilknytPicker({ mediaId: m.id, maalType: 'person' })}
         onFlet={entity === 'media' && fletKandidater.length > 0 ? fletMedia : undefined}

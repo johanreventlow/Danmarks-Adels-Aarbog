@@ -21,6 +21,12 @@ export type BekraeftValg = {
 // En linje i en bekræftelse: »Etiket: værdi«. Værdien er den, der blev vist, da der blev spurgt.
 export const bekraeftLinje = (etiket: string, vaerdi: ReactNode) => <div style={{ marginTop: 3 }}>{etiket}: <b>{vaerdi}</b></div>;
 
+// Ugemt tekst, som handlingen også sletter (linjer fra ugemteLinjer). Den nævnes i bekræftelsen, så der kun spørges én gang.
+export const bekraeftUgemt = (linjer: string[]) => (linjer.length ? <div style={{ marginTop: 8 }}>
+  Dette er ikke gemt og går også tabt:
+  <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>{linjer.map((linje, i) => <li key={i}>{linje}</li>)}</ul>
+</div> : null);
+
 // Kun redaktionen skriver direkte, så kun dens handlinger lover noget om sletning og historik. Et medlem sender forslag:
 // hos dem udføres handlingen straks, uden dialog. Kaster handlingen alligevel (kalderens egen `run` melder normalt selv),
 // vises fejlen i stedet for at ende som en uhåndteret rejection. Deles af Arbejdsbord og Sammenlign udgaver.

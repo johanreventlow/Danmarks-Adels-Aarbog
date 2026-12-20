@@ -5,6 +5,7 @@ import { MediaDetaljeOverlay as MediaDetaljeOverlayRaa, type MediaFletResultat }
 import type { MediaFakta } from '../../data/media';
 import { medBekraeft } from './spoergHarness';
 import { ugemteFormularer } from '../../data/ugemt';
+import { UgemtDialog } from '../UgemtDialog';
 
 // Overlayet spørger gennem `spoerg`; i appen ejes dialogen af Arbejdsbord, her af en lille ramme med samme dialog.
 const MediaDetaljeOverlay = medBekraeft(MediaDetaljeOverlayRaa);
@@ -497,6 +498,57 @@ describe('MediaDetaljeOverlay — ugemte ændringer', () => {
     await waitFor(() => expect(ugemte()).toEqual(['billede:-71:kildehenvisning']));
     expect(onGemRettigheder.mock.calls[0][0]).toMatchObject({ status: 'licenseret', licens: 'Ny licens' });
     expect(onGemRettigheder.mock.calls[0][0].kildehenvisning).toBeUndefined();
+  });
+
+  it('et tømt felt gemmes ikke: ved feltet står, at »Fjern« skal bruges, og knappen findes (M1)', () => {
+    const onFjernFakta = vi.fn();
+    render(<MediaDetaljeOverlay {...p({ onFjernFakta, fakta: { fotograf: fv('1', 'Opdigtet fotograf'), licens: fv('2', 'Opdigtet licens'), datering: fv('3', 'ca. 1801') } })} />);
+    const hjaelp = () => screen.queryAllByText('Brug »Fjern« for at slette værdien.');
+    expect(hjaelp()).toHaveLength(0);
+    for (const [navn, factId] of [['Fotograf', '1'], ['Licens', '2'], ['Datering (rå tekst)', '3']]) {
+      const foer = vaerdi(navn);
+      skriv(navn, ' ');
+      expect(hjaelp()).toHaveLength(1);
+      expect(hjaelp()[0].parentElement!.contains(screen.getByLabelText(navn))).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: `Fjern ${navn}` }));
+      expect(onFjernFakta).toHaveBeenLastCalledWith(factId);
+      skriv(navn, foer);
+      expect(hjaelp()).toHaveLength(0);
+    }
+    skriv('Teknik', 'x'); skriv('Teknik', ''); // havde ingen værdi
+    expect(hjaelp()).toHaveLength(0);
+  });
+
+  it('kun mellemrum er ikke en ændring, og det, der er ugemt, er det, der kan gemmes (M3)', () => {
+    const { rerender } = render(<MediaDetaljeOverlay {...p({ fakta: { fotograf: fv('1', 'Opdigtet fotograf'), licens: fv('2', 'Opdigtet licens') } })} />);
+    const knap = (navn: string) => screen.getByRole('button', { name: navn }) as HTMLButtonElement;
+    fireEvent.change(screen.getByDisplayValue('Opdigtet foto'), { target: { value: 'Opdigtet foto ' } });
+    skriv('Fotograf', ' Opdigtet fotograf'); skriv('Teknik', '  '); fireEvent.change(screen.getByDisplayValue('Opdigtet licens'), { target: { value: 'Opdigtet licens ' } }); skriv('Datering (rå tekst)', ' ');
+    skriv('Kildenote', ' ');
+    expect(ugemte()).toEqual([]);
+    expect(knap('Gem metadata').disabled).toBe(true);
+    expect(knap('Gem kilde & beskrivelse').disabled).toBe(true);
+    // Et uændret felt følger stadig serveren.
+    rerender(<MediaDetaljeOverlay {...p({ fakta: { fotograf: fv('1', 'Serverens fotograf'), licens: fv('2', 'Opdigtet licens') } })} />);
+    expect(vaerdi('Fotograf')).toBe('Serverens fotograf');
+    expect(ugemte()).toEqual([]);
+  });
+
+  it('»Slet permanent« stiller ét spørgsmål, som nævner den ugemte tekst; den står, til sletningen er bekræftet (M4)', async () => {
+    const onUdrens = vi.fn().mockResolvedValue(undefined);
+    const udrensPreview = { kanUdrenses: true, blokeringer: [], stier: [{ bucket: 'media', sti: 'a.jpg', kilde: 'large' }] };
+    render(<><MediaDetaljeOverlay {...p({ media: { ...billede, uploadStatus: 'fjernet' }, onUdrens, udrensPreview })} /><UgemtDialog /></>);
+    skriv('Teknik', 'Ugemt teknik');
+    fireEvent.click(screen.getByRole('button', { name: 'Slet permanent…' }));
+    const d = await screen.findByRole('dialog', { name: 'Slet billedet permanent?' });
+    expect(d.textContent).toContain('Ugemt teknik');
+    fireEvent.click(within(d).getByRole('button', { name: 'Annullér' }));
+    expect(vaerdi('Teknik')).toBe('Ugemt teknik');
+    expect(ugemte()).toEqual(['billede:-71:teknik']);
+    fireEvent.click(screen.getByRole('button', { name: 'Slet permanent…' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Slet permanent' }));
+    await waitFor(() => expect(onUdrens).toHaveBeenCalledTimes(1));
+    expect(vaerdi('Teknik')).toBe('Ugemt teknik'); // ejeren lukker først vinduet, når sletningen er lykkedes
   });
 
   // Punkt d: kun det, der ikke er gemt, sendes igen.

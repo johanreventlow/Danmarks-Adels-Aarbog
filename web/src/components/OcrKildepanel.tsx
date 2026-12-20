@@ -140,7 +140,7 @@ export function OcrKildepanel({
   const noegle = `ocr:${row.personId}:${felt}`;
   const meldGemt = useMeldGemt();
   useUgemt({
-    noegle, navn: `OCR-rettelse: ${FELT_LABELS[felt]} (${row.navn ?? `person ${row.personId}`})`, aendret: udkast !== start,
+    noegle, navn: `OCR-rettelse: ${FELT_LABELS[felt]} (${row.navn ?? `person ${row.personId}`})`, tekst: udkast, aendret: udkast !== start,
     nulstil: () => { setUdkast(start); setBekraeftUfortolkelig(false); },
   });
 

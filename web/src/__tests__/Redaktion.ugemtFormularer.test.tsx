@@ -384,6 +384,24 @@ describe('en formular, hvis genstand er væk efter genindlæsningen', () => {
   });
 });
 
+describe('et medlem får ingen besked om lukkede formularer (M5)', () => {
+  test.each([
+    ['oplysning', async () => { skriv(await aabnRet(), '1703'); mocks.fetchPersonEvidence.mockResolvedValue(evidens(oplysning(-32, '1704'))); }, 'Gem ændring'],
+    ['historie', async () => { skriv(await aabnHistorie(1), 'Påbegyndt tekst'); mocks.fetchStoriesForPerson.mockResolvedValue([historie(-81, 'Opdigtet historie', 'Gammel historietekst')]); }, 'Gem historie'],
+  ] as const)('%s', async (_navn, forbered, gemKnap) => {
+    mocks.currentSession.mockResolvedValue({ ...session, role: 'medlem' });
+    render(<App />);
+    await forbered();
+    expect(screen.getByText(gemKnap)).toBeTruthy();
+    live();
+    fireEvent.click(screen.getAllByRole('button', { name: 'klar' })[0]);
+    await waitFor(() => expect(mocks.fetchPersonEvidence).toHaveBeenCalledTimes(2));
+    await iRo();
+    expect(screen.queryByText(gemKnap)).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
 describe('et sent svar for A rører ikke B', () => {
   test('A gemmes, mens redaktøren er på B med en påbegyndt formular', async () => {
     mocks.fetchPersonEvidence.mockImplementation(async () => HELE());
@@ -667,7 +685,7 @@ describe('kvalitetsark', () => {
     skriv(await iPanelet(), 'Ugemt');
     mocks.fetchPersonKvalitetsark.mockResolvedValue([kvRaekke('-2', 'Bent Eksempel')]);
     klik('Genindlæs');
-    expect((await screen.findByRole('dialog')).textContent).toContain('OCR-rettelse: Navn (Anna Eksempel)');
+    expect((await screen.findByRole('dialog')).textContent).toContain('OCR-rettelse: Navn (Anna Eksempel): Ugemt');
     expect(noegler()).toEqual([]);
   });
   test('en sen fejl fra den forrige celle vises ikke ved den nye', async () => {
@@ -791,20 +809,49 @@ describe('billedvinduet på en person', () => {
     await waitFor(() => expect(noegler()).toEqual([]));
     expect(mocks.submitChange.mock.calls.map(([c]) => c.payload.faktatype)).toEqual(['kilde_institution', 'teknik', 'teknik']);
   });
-  test('luk og »Fjern tilknytning« spørger, når vinduet har ugemt tekst', async () => {
+  test('luk spørger, når vinduet har ugemt tekst', async () => {
     await aabnBillede();
     skriv(screen.getByLabelText('Teknik'), 'Ugemt teknik');
     klik('×');
     await findUgemtDialog();
     klik('Bliv');
     expect(val(screen.getByLabelText('Teknik'))).toBe('Ugemt teknik');
-    klik('Fjern tilknytning');
-    await findUgemtDialog();
-    klik('Bliv');
     klik('×');
     await findUgemtDialog();
     klik('Forlad uden at gemme');
     expect(screen.queryByLabelText('Teknik')).toBeNull();
+  });
+  test('»Fjern tilknytning« stiller ét spørgsmål, som nævner den ugemte tekst; den går først tabt, når billedet er fjernet (M4)', async () => {
+    await aabnBillede();
+    skriv(screen.getByLabelText('Teknik'), 'Ugemt teknik');
+    const spoerg = async () => {
+      klik('Fjern tilknytning');
+      expect(ugemtDialog()).toBeNull();
+      const d = await screen.findByRole('dialog', { name: 'Fjern billedet herfra?' });
+      expect(d.textContent).toContain('Ugemt teknik');
+      return d;
+    };
+    const staar = () => { expect(val(screen.getByLabelText('Teknik'))).toBe('Ugemt teknik'); expect(noegler()).toEqual(['billede:-71:teknik']); };
+    fireEvent.click(within(await spoerg()).getByRole('button', { name: 'Annullér' }));
+    staar();
+    await spoerg();
+    klik('Fjern billedet'); // øvetilstand
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    await iRo();
+    staar();
+    live();
+    mocks.submitChange.mockRejectedValueOnce(new Error('opdigtet fejl'));
+    await spoerg();
+    klik('Fjern billedet');
+    fireEvent.click(within(await screen.findByRole('dialog', { name: /fejlede/ })).getByRole('button', { name: 'Luk' }));
+    staar();
+    mocks.fetchRedPersonMedia.mockResolvedValue([]);
+    await spoerg();
+    klik('Fjern billedet');
+    await waitFor(() => expect(screen.queryByLabelText('Teknik')).toBeNull());
+    await iRo();
+    expect(screen.queryByRole('dialog')).toBeNull(); // tabet er allerede godkendt
+    expect(noegler()).toEqual([]);
   });
   test('er billedet væk efter genindlæsningen, lukkes vinduet, og de ugemte felter nævnes', async () => {
     await aabnBillede();
@@ -814,7 +861,9 @@ describe('billedvinduet på en person', () => {
     mocks.fetchRedPersonMedia.mockResolvedValue([]);
     klik('Gem metadata');
     await waitFor(() => expect(screen.queryByLabelText('Teknik')).toBeNull());
-    expect((await screen.findByRole('dialog')).textContent).toContain('Teknik');
+    const besked = (await screen.findByRole('dialog')).textContent;
+    expect(besked).toContain('Teknik');
+    expect(besked).toContain('Ugemt teknik'); // også teksten, så den kan skrives igen (M2)
     expect(noegler()).toEqual([]);
   });
 });
@@ -839,7 +888,9 @@ describe('billedvinduet i mediebiblioteket', () => {
     live();
     mocks.fetchMediaBibliotek.mockResolvedValue([]);
     klik('Gem metadata');
-    expect((await screen.findByRole('dialog')).textContent).toContain('Teknik');
+    const besked = (await screen.findByRole('dialog')).textContent;
+    expect(besked).toContain('Teknik');
+    expect(besked).toContain('Ugemt teknik'); // også teksten, så den kan skrives igen (M2)
     expect(noegler()).toEqual([]);
   });
 });

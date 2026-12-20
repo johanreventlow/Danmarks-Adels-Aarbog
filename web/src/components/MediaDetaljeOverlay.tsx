@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { bekraeftLinje, type BekraeftValg } from './BekraeftDialog';
+import { bekraeftLinje, bekraeftUgemt, type BekraeftValg } from './BekraeftDialog';
 import type { MediaAnvendelse, PersonMedia, UdrensPreview } from '../data/redaktionRead';
 import { MEDIA_FAKTATYPER, type MediaFakta, type MediaFaktatype } from '../data/media';
 import { MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, mediaSlagsLabel } from '@daa/core';
-import { forladSikkert, useMeldGemt } from '../data/ugemt';
+import { ugemteLinjer, useMeldGemt } from '../data/ugemt';
 import { T } from '../theme';
 import { SignedImg } from './SignedImg';
 import { UgemtFelt } from './UgemtFelt';
@@ -42,7 +42,7 @@ const FAKTA_GRUPPER: { titel: string; felter: FaktaFelt[] }[] = [
 // Feltets visningsnavn pr. faktatype — bruges også af Redaktion, når en billedoplysning skal fjernes og der spørges først.
 export const MEDIA_FAKTA_ETIKET: Record<string, string> = {
   ...Object.fromEntries(FAKTA_GRUPPER.flatMap((g) => g.felter.map((f) => [f.type, f.label]))),
-  datering: 'Datering (rå tekst)',
+  datering: 'Datering (rå tekst)', licens: 'Licens', kildehenvisning: 'Kildehenvisning', gengivelsestilladelse: 'Gengivelsestilladelse',
 };
 // MM-07: kanoniske ENGELSKE værdier som value (schema.sql date_qualifier-check); danske labels i UI.
 const DATE_QUALIFIERS = [['', 'ikke sat'], ['about', 'ca.'], ['before', 'før'], ['after', 'efter']] as const;
@@ -52,13 +52,15 @@ const KILDE_URL_RE = /^https?:\/\//i;
 // Felterne i én sektion (#552): form er det, der står i felterne; basis er det, de sammenlignes med (serverens værdi eller det
 // senest gemte). Afviger de, er feltet ugemt.
 type Gruppe<T> = { form: T; basis: T };
+// Mellemrum i enderne gemmes ikke, så de er heller ikke en ændring. Samme regel for »ugemt«, for Gem og for nye data.
+const ens = (a: unknown, b: unknown) => (typeof a === 'string' && typeof b === 'string' ? a.trim() === b.trim() : a === b);
 const nyGruppe = <T,>(v: T): Gruppe<T> => ({ form: v, basis: v });
 // Nye data fra serveren opdaterer kun de felter, der ikke er ændret; ugemt tekst bliver stående.
 function medServerdata<T extends Record<string, unknown>>(g: Gruppe<T>, server: T): Gruppe<T> {
-  const form = Object.fromEntries(Object.entries(server).map(([k, v]) => [k, g.form[k] === g.basis[k] ? v : g.form[k]])) as T;
+  const form = Object.fromEntries(Object.entries(server).map(([k, v]) => [k, ens(g.form[k], g.basis[k]) ? v : g.form[k]])) as T;
   return { form, basis: server };
 }
-const harAendring = <T extends Record<string, unknown>>(g: Gruppe<T>) => Object.keys(g.form).some((k) => g.form[k] !== g.basis[k]);
+const harAendring = <T extends Record<string, unknown>>(g: Gruppe<T>) => Object.keys(g.form).some((k) => !ens(g.form[k], g.basis[k]));
 // Værdier, der er bekræftet gemt: de er nu både feltets og basens.
 const medGemt = <T,>(g: Gruppe<T>, gemt: Partial<T>): Gruppe<T> => ({ form: { ...g.form, ...gemt }, basis: { ...g.basis, ...gemt } });
 const medFelter = <T,>(felter: Partial<T>) => (g: Gruppe<T>): Gruppe<T> => ({ ...g, form: { ...g.form, ...felter } });
@@ -179,7 +181,7 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
   }, [fakta]);
 
   const metadataPayload: Record<string, unknown> = {};
-  for (const [f] of META_FELTER) if (meta[f] !== metaG.basis[f]) metadataPayload[f] = f === 'slags' ? meta[f] : meta[f].trim();
+  for (const [f] of META_FELTER) if (!ens(meta[f], metaG.basis[f])) metadataPayload[f] = f === 'slags' ? meta[f] : meta[f].trim();
   const gemMetadata = () => gemSektion('meta', () => onGemMetadata(metadataPayload), (svar) => {
     if (svar !== true) return;
     setMetaG((g) => medGemt(g, metadataPayload as Partial<typeof meta>));
@@ -195,14 +197,12 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
   if (fakta) {
     for (const t of TEKST_FAKTATYPER) {
       const v = faktaForm[t].trim();
-      if (!v || v === faktaG.basis[t].trim()) continue;
+      if (!v || ens(v, faktaG.basis[t])) continue;
       if (t === 'kilde_url' && kildeUrlUgyldig) continue; // MM-11: udelades af payload
       faktaChanges.push({ faktatype: t, vaerdi: v });
     }
-    const d = vaerkDatering; const eks = vaerkG.basis;
-    const dateringAendret = d.vaerdi.trim() !== eks.vaerdi.trim() || d.dateMin !== eks.dateMin
-      || d.dateMax !== eks.dateMax || d.dateQualifier !== eks.dateQualifier;
-    if (dateringAendret && (d.vaerdi.trim() || d.dateMin || d.dateMax)) {
+    const d = vaerkDatering;
+    if (harAendring(vaerkG) && (d.vaerdi.trim() || d.dateMin || d.dateMax)) {
       faktaChanges.push({ faktatype: 'datering', vaerdi: d.vaerdi.trim(),
         dateMin: d.dateMin || null, dateMax: d.dateMax || null, dateQualifier: d.dateQualifier || null });
     }
@@ -221,10 +221,10 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
 
   // MM-03 gælder OGSÅ rettighedsfelterne: licens/kildehenvisning/gengivelsestilladelse medtages
   // kun når de er ÆNDREDE ift. fakta-prop'en (og ikke blot tømt — fjernelse går via Fjern/fakta).
-  const retPayload: Record<string, unknown> = { status: ret.status, maaPubliceres: ret.maaPubliceres, kildeFritekst: ret.kildeFritekst };
+  const retPayload: Record<string, unknown> = { status: ret.status, maaPubliceres: ret.maaPubliceres, kildeFritekst: ret.kildeFritekst.trim() };
   for (const f of RET_FRITEKST_FELTER) {
     const v = ret[f].trim();
-    if (v && v !== retTekstG.basis[f].trim()) retPayload[f] = v;
+    if (v && !ens(v, retTekstG.basis[f])) retPayload[f] = v;
   }
   const gemRettigheder = () => gemSektion('ret', () => onGemRettigheder(retPayload), (svar) => {
     if (svar !== true) return;
@@ -235,15 +235,23 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
   });
 
   // Alle felter i vinduet, som de meldes i registret over ugemte formularer.
-  const felter: { felt: string; navn: string; aendret: boolean; nulstil: () => void }[] = [
-    ...META_FELTER.map(([f, navn]) => ({ felt: f as string, navn: navn as string, aendret: meta[f] !== metaG.basis[f], nulstil: () => saetMeta({ [f]: metaG.basis[f] }) })),
-    ...RET_FELTER.map(([f, felt, navn]) => ({ felt, navn, aendret: retG.form[f] !== retG.basis[f], nulstil: () => saetRet({ [f]: retG.basis[f] }) })),
-    ...RET_TEKST_FELTER.map(([f, navn]) => ({ felt: f, navn, aendret: ret[f] !== retTekstG.basis[f], nulstil: () => saetRetTekst({ [f]: retTekstG.basis[f] }) })),
-    ...TEKST_FAKTATYPER.map((f) => ({ felt: f, navn: MEDIA_FAKTA_ETIKET[f] ?? f, aendret: faktaForm[f] !== faktaG.basis[f], nulstil: () => setFaktaG(medFelter<Record<TekstFaktatype, string>>({ [f]: faktaG.basis[f] })) })),
-    { felt: 'vaerk_datering', navn: 'Datering (værk)', aendret: harAendring(vaerkG), nulstil: () => saetVaerk(vaerkG.basis) },
-    { felt: 'fakta_note', navn: 'Kildenote', aendret: faktaKildeNote !== '', nulstil: () => setFaktaKildeNote('') },
+  const felt = (noegle: string, navn: string, form: unknown, basis: unknown, nulstil: () => void, tekst = String(form)) =>
+    ({ felt: noegle, navn, aendret: !ens(form, basis), tekst: tekst.trim() || '(tømt)', nulstil });
+  const felter = [
+    ...META_FELTER.map(([f, navn]) => felt(f, navn, meta[f], metaG.basis[f], () => saetMeta({ [f]: metaG.basis[f] }), f === 'slags' ? mediaSlagsLabel(meta[f]) : meta[f])),
+    ...RET_FELTER.map(([f, noegle, navn]) => felt(noegle, navn, retG.form[f], retG.basis[f], () => saetRet({ [f]: retG.basis[f] }),
+      f === 'maaPubliceres' ? (ret.maaPubliceres ? 'ja' : 'nej') : ret[f])),
+    ...RET_TEKST_FELTER.map(([f, navn]) => felt(f, navn, ret[f], retTekstG.basis[f], () => saetRetTekst({ [f]: retTekstG.basis[f] }))),
+    ...TEKST_FAKTATYPER.map((f) => felt(f, MEDIA_FAKTA_ETIKET[f] ?? f, faktaForm[f], faktaG.basis[f], () => setFaktaG(medFelter<Record<TekstFaktatype, string>>({ [f]: faktaG.basis[f] })))),
+    { felt: 'vaerk_datering', navn: 'Datering (værk)', aendret: harAendring(vaerkG), nulstil: () => saetVaerk(vaerkG.basis),
+      tekst: [vaerkDatering.vaerdi, vaerkDatering.dateMin, vaerkDatering.dateMax, vaerkDatering.dateQualifier].filter((x) => x.trim()).join(' · ') || '(tømt)' },
+    felt('fakta_note', 'Kildenote', faktaKildeNote, '', () => setFaktaKildeNote('')),
   ];
 
+  // Gem sender aldrig en tom værdi (det ville ligne en sletning, ingen har bedt om), så det siges, hvad der skal gøres i stedet.
+  const tomt = (form: string, basis: string) => !form.trim() && !!basis.trim();
+  const brugFjern = <div style={{ marginTop: 4, fontSize: 12, color: C.red }}>Brug »Fjern« for at slette værdien.</div>;
+  const dateringTekst = (d: typeof vaerkDatering) => d.vaerdi + d.dateMin + d.dateMax;
   const faktaFeltId = (t: string) => `media-fakta-${media.id}-${t}`;
   // Ægte <label htmlFor> (tilgængelighedskrav) + pr.-felt Fjern-knap når der findes et fakt.
   const renderFaktaLabel = (id: string, tekst: string, factId?: string) => (
@@ -276,7 +284,7 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
           <button type="button" disabled={fletBusy} onClick={onClose} style={{ border: 0, background: 'transparent', cursor: fletBusy ? 'default' : 'pointer', fontSize: 20, color: C.muted, opacity: fletBusy ? .4 : 1 }}>×</button>
         </div>
         <fieldset disabled={fletBusy} style={UDEN_RAMME}>
-        {felter.map((f) => <UgemtFelt key={f.felt} noegle={feltNoegle(f.felt)} navn={`Billede »${media.titel || 'uden titel'}«: ${f.navn}`} aendret={f.aendret} nulstil={f.nulstil} />)}
+        {felter.map((f) => <UgemtFelt key={f.felt} noegle={feltNoegle(f.felt)} navn={`Billede »${media.titel || 'uden titel'}«: ${f.navn}`} tekst={f.tekst} aendret={f.aendret} nulstil={f.nulstil} />)}
         {erBillede ? (
           // Review 37 W8: forhåndsvisningen åbnes via en rigtig knap (tastatur); knappen er slået fra, når den ikke kan bruges.
           <button type="button" onClick={onPreview} disabled={media.uploadStatus !== 'klar' || fletBusy}
@@ -324,6 +332,7 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
                         {f.rows != null
                           ? <textarea id={id} rows={f.rows} value={faktaForm[f.type]} onChange={(e) => setFaktaG(medFelter<Record<TekstFaktatype, string>>({ [f.type]: e.target.value }))} style={{ ...input, resize: 'vertical', fontFamily: 'inherit' }} />
                           : <input id={id} type={f.inputType ?? 'text'} value={faktaForm[f.type]} onChange={(e) => setFaktaG(medFelter<Record<TekstFaktatype, string>>({ [f.type]: e.target.value }))} style={input} />}
+                        {tomt(faktaForm[f.type], faktaG.basis[f.type]) ? brugFjern : null}
                         {f.type === 'kilde_url' && kildeUrlUgyldig ? <div role="alert" style={{ marginTop: 4, color: C.red, fontSize: 12.5 }}>Kilde-URL skal starte med http:// eller https:// — feltet gemmes ikke.</div> : null}
                         {f.hjaelp ? <div style={{ marginTop: 4, fontSize: 12, color: C.muted2 }}>{f.hjaelp}</div> : null}
                       </div>
@@ -337,6 +346,7 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
               <div style={{ gridColumn: '1 / -1' }}>
                 {renderFaktaLabel(faktaFeltId('datering'), 'Datering (rå tekst)', fakta.datering?.factId)}
                 <input id={faktaFeltId('datering')} value={vaerkDatering.vaerdi} onChange={(e) => saetVaerk({ vaerdi: e.target.value })} style={input} />
+                {tomt(dateringTekst(vaerkDatering), dateringTekst(vaerkG.basis)) ? brugFjern : null}
               </div>
               <div>
                 <label htmlFor={faktaFeltId('datering-min')} style={{ display: 'block', ...label }}>Datering tidligst</label>
@@ -379,9 +389,11 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
                 dublet-assertion med "(kilde mangler)". Kun FELTERNE spærres, ikke Gem-knappen: en
                 fejlet/langsom fakta-hentning må ikke bricke status/må-publiceres, som intet har med
                 `fakta` at gøre. */}
-            <div><div style={label}>Licens</div><input disabled={fletBusy || !fakta} value={ret.licens} onChange={(e) => { if (!fletBusy) saetRetTekst({ licens: e.target.value }); }} style={input} /></div>
-            <div><div style={label}>Kildehenvisning</div><input disabled={fletBusy || !fakta} value={ret.kildehenvisning} onChange={(e) => { if (!fletBusy) saetRetTekst({ kildehenvisning: e.target.value }); }} style={input} /></div>
-            <div><div style={label}>Gengivelsestilladelse</div><input disabled={fletBusy || !fakta} value={ret.gengivelsestilladelse} onChange={(e) => { if (!fletBusy) saetRetTekst({ gengivelsestilladelse: e.target.value }); }} style={input} /></div>
+            {RET_TEKST_FELTER.map(([f, navn]) => <div key={f}>
+              {renderFaktaLabel(faktaFeltId(f), navn, fakta?.[f]?.factId)}
+              <input id={faktaFeltId(f)} disabled={fletBusy || !fakta} value={ret[f]} onChange={(e) => { if (!fletBusy) saetRetTekst({ [f]: e.target.value }); }} style={input} />
+              {tomt(ret[f], retTekstG.basis[f]) ? brugFjern : null}
+            </div>)}
             <div><div style={label}>Kildenote</div><input disabled={fletBusy} value={ret.kildeFritekst} onChange={(e) => { if (!fletBusy) saetRet({ kildeFritekst: e.target.value }); }} style={input} /></div>
           </div>
           <button type="button" disabled={fletBusy} onClick={() => { if (!fletBusy) void gemRettigheder(); }} style={{ marginTop: 12, border: 0, borderRadius: 7, padding: '8px 13px', cursor: fletBusy ? 'default' : 'pointer', background: C.green, color: '#fff' }}>Gem rettigheder</button>
@@ -522,18 +534,18 @@ export function MediaDetaljeOverlay({ media, anvendelse, anvendelseFejl, fletKan
                   onClick={() => {
                     if (fletBusy || medieAktionBusy || !udrensPreview?.kanUdrenses) return;
                     const antalFiler = udrensPreview.stier.length;
-                    // Billedet forsvinder, så vinduets ugemte felter går tabt.
-                    forladSikkert(() => spoerg({
+                    spoerg({
                       titel: 'Slet billedet permanent?',
                       tekst: <>{bekraeftLinje('Billede', media.titel || media.originalFilnavn || 'Uden titel')}
-                        <div style={{ marginTop: 6 }}>{antalFiler} fil(er) slettes permanent — bytes kan IKKE genskabes.</div></>,
+                        <div style={{ marginTop: 6 }}>{antalFiler} fil(er) slettes permanent — bytes kan IKKE genskabes.</div>
+                        {bekraeftUgemt(ugemteLinjer(`billede:${media.id}`))}</>,
                       knap: 'Slet permanent', fortrydelse: 'Kan ikke fortrydes.', farlig: true,
                       udfoer: async () => {
                         setMedieAktionBusy(true);
                         try { await onUdrens(); }
                         finally { setMedieAktionBusy(false); }
                       },
-                    }), `billede:${media.id}`);
+                    });
                   }}
                   style={{ border: 0, borderRadius: 7, padding: '8px 13px', cursor: udrensPreview?.kanUdrenses && !medieAktionBusy ? 'pointer' : 'default', background: C.red, color: '#fff', opacity: udrensPreview?.kanUdrenses && !medieAktionBusy ? 1 : .45 }}>
                   {medieAktionBusy ? 'Sletter permanent…' : !udrensPreview ? 'Kontrollerer…' : udrensPreview.kanUdrenses ? 'Slet permanent…' : 'Slet permanent (blokeret)'}

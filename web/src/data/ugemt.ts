@@ -3,7 +3,8 @@
 // Importér ikke routeren her: registret bruges af mange formularer, og koblingen til den laves af Redaktion.
 import { useCallback, useEffect, useRef } from 'react';
 
-type Formular = { noegle: string; navn: string; nulstil: () => void };
+// tekst: det skrevne, til de beskeder, hvor formularen forsvinder, og teksten ellers ville være væk.
+type Formular = { noegle: string; navn: string; tekst?: string; nulstil: () => void };
 // Posten er formularens ref, så navn og nulstil altid er dem fra seneste render.
 type Post = { current: Formular };
 const formularer = new Set<Post>();
@@ -24,9 +25,9 @@ function afmeld(post: Post) {
 }
 
 /** Melder en formular som ugemt, mens `aendret` er sand: værdien afviger fra den, formularen åbnede med. */
-export function useUgemt({ noegle, navn, aendret, nulstil }: Formular & { aendret: boolean }): void {
-  const ref = useRef<Formular>({ noegle, navn, nulstil });
-  useEffect(() => { ref.current = { noegle, navn, nulstil }; });
+export function useUgemt({ noegle, navn, tekst, aendret, nulstil }: Formular & { aendret: boolean }): void {
+  const ref = useRef<Formular>({ noegle, navn, tekst, nulstil });
+  useEffect(() => { ref.current = { noegle, navn, tekst, nulstil }; });
   useEffect(() => {
     if (!aendret) return;
     meld(ref);
@@ -37,6 +38,10 @@ export function useUgemt({ noegle, navn, aendret, nulstil }: Formular & { aendre
 export function ugemteFormularer(praefiks?: string): { noegle: string; navn: string }[] {
   return beroerte(praefiks).map(({ current: { noegle, navn } }) => ({ noegle, navn }));
 }
+
+/** Det ugemte som linjer, »navn: tekst«, til en besked eller bekræftelse, hvor teksten går tabt. */
+export const ugemteLinjer = (praefiks?: string): string[] =>
+  beroerte(praefiks).map(({ current: { navn, tekst } }) => (tekst?.trim() ? `${navn}: ${tekst.trim()}` : navn));
 
 // --- Spørgsmålet ---
 export type UgemtSpoergsmaal = { noegler: string[]; navne: string[]; praefiks?: string; fortsaet: () => void };
