@@ -66,8 +66,11 @@ describe('geoMapHtml', () => {
   describe('det indlejrede script køres mod en maplibre-stub', () => {
     type Lag = { id: string; layout?: Record<string, unknown>; paint?: Record<string, unknown> };
     type KildeSpec = { cluster?: boolean; clusterProperties?: unknown; attribution?: string; data?: { features: { properties: Record<string, unknown> }[] } };
-    function koer(mode: 'mini' | 'explorer', noegle: string | undefined, points: GeoPoint[] = [punkt('A')]) {
-      const html = geoMapHtml(points, mode, noegle);
+    function koer(
+      mode: 'mini' | 'explorer', noegle: string | undefined, points: GeoPoint[] = [punkt('A')],
+      opts?: Parameters<typeof geoMapHtml>[3],
+    ) {
+      const html = geoMapHtml(points, mode, noegle, opts);
       const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
         .filter((m) => !/src=/.test(m[0]))
         .map((m) => m[1]);
@@ -237,6 +240,31 @@ describe('geoMapHtml', () => {
       expect(lag.find((l) => l.id === 'kort-steder')?.layout?.['text-font']).toEqual(['eb_garamond_regular']);
       expect(kontroller).toHaveLength(mode === 'explorer' ? 1 : 0);
       expect(fitBoundsKald).toBe(1);
+    });
+
+    // Livsrejse-fuldskærm (spec 2026-12-20): valgfrit tilpasningsloft og tal-valg; uden opts er explorer uændret.
+    const tekstPaa = (lag: Lag[], id: string) => lag.find((l) => l.id === id)?.layout?.['text-field'];
+    const visTalPaaSteder = (kildeSpecs: KildeSpec[]) => kildeSpecs[0].data?.features.map((f) => f.properties.visTal);
+
+    it('explorer uden opts: loft 15, tal på steder og klyngesum', () => {
+      const { fitBoundsMaxZoom, kildeSpecs, lag } = koer('explorer', 'k');
+      expect(fitBoundsMaxZoom).toBe(15);
+      expect(visTalPaaSteder(kildeSpecs)).toEqual([true]);
+      expect(tekstPaa(lag, 'kort-klynger')).toEqual(['to-string', ['get', 'sum']]);
+    });
+
+    it('explorer med tilpasMaxZoom 8: fitBounds får 8', () => {
+      expect(koer('explorer', 'k', undefined, { tilpasMaxZoom: 8 }).fitBoundsMaxZoom).toBe(8);
+    });
+
+    it('explorer med visTal false: ingen tal på steder og tom klyngetekst', () => {
+      const { kildeSpecs, lag } = koer('explorer', 'k', undefined, { visTal: false });
+      expect(visTalPaaSteder(kildeSpecs)).toEqual([false]);
+      expect(tekstPaa(lag, 'kort-klynger')).toBe('');
+    });
+
+    it('mini med visTal true: stadig ingen tal', () => {
+      expect(visTalPaaSteder(koer('mini', 'k', undefined, { visTal: true }).kildeSpecs)).toEqual([false]);
     });
   });
 });
