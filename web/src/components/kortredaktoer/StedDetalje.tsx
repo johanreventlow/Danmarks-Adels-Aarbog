@@ -6,7 +6,7 @@ import { useFletning } from '../../data/fletning';
 import { ugemteLinjer, useMeldGemt, useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
 import { AendretImens } from '../AendretImens';
-import { bekraeftLinje, bekraeftUgemt, useBekraeft } from '../BekraeftDialog';
+import { bekraeftUgemt, spoergKunForRedaktionen, useBekraeft } from '../BekraeftDialog';
 import { MapFallback, PlaceringsKort } from '../lazyMaps';
 import { TekniskFold } from './Dialog';
 import { StedSoeg } from './StedSoeg';
@@ -39,12 +39,14 @@ const sammePunkt = (a: string, b: string) => {
 const ensPlacering = (a: Placering, b: Placering) => sammePunkt(a.tekst, b.tekst) && a.sikkerhed === b.sikkerhed;
 const sikkerhedNavn = (s: GemInput['sikkerhed']) => (s === 'sikker' ? 'præcis' : 'omtrentlig');
 
-export function StedDetalje({ raekke, naboer, travl, advar = false, fejl, besked, teknisk = '', handlinger, brug, onGem, onFjern, onFjernQid }: {
+export function StedDetalje({ raekke, naboer, travl, role, vistVed = null, fejl, besked, teknisk = '', handlinger, brug, onGem, onFjern, onFejl, onFjernQid }: {
   raekke: Raekke;
   naboer: Punkt[];
   travl: boolean;
-  /** Redaktionen advares om et ugemt punkt. */
-  advar?: boolean;
+  /** Kun redaktionen advares om et ugemt punkt og spørges, før punktet fjernes. */
+  role: string;
+  /** Det overordnede sted, stedet vises ved, hvis punktet fjernes (vistVedUdenPunkt). */
+  vistVed?: string | null;
   fejl: string;
   besked: string;
   /** Øvetilstandens tekniske kald (foldet sammen under »Teknisk«). */
@@ -54,6 +56,7 @@ export function StedDetalje({ raekke, naboer, travl, advar = false, fejl, besked
   /** naarSkrevet kaldes, så snart databasen har bekræftet (aldrig i øvetilstand), før listen hentes igen. */
   onGem: (input: GemInput, naarSkrevet: () => void) => void;
   onFjern: (naarSkrevet: () => void) => Promise<void>;
+  onFejl: (tekst: string) => void;
   onFjernQid: () => void;
 }) {
   const eget = raekke.status === 'eget' && raekke.lat != null && raekke.lon != null;
@@ -69,7 +72,7 @@ export function StedDetalje({ raekke, naboer, travl, advar = false, fejl, besked
   const laast = raekke.laast || travl; // felterne er låst, mens der skrives eller hentes
   const punktAendret = !sammePunkt(tekst, start.tekst);
   // Sikkerheden gælder et punkt: uden et er der intet at gemme.
-  const aendret = advar && (punktAendret || (nål !== null && sikkerhed !== start.sikkerhed));
+  const aendret = role === 'redaktion' && (punktAendret || (nål !== null && sikkerhed !== start.sikkerhed));
   const noegle = placeringNoegle(raekke.noegle);
   const meldGemt = useMeldGemt();
   useUgemt({
@@ -101,16 +104,22 @@ export function StedDetalje({ raekke, naboer, travl, advar = false, fejl, besked
     fletning.gemt({ placering: INTET_PUNKT });
     meldGemt(noegle);
   });
-  const spoergFjern = () => {
-    if (!aendret) { void fjern(); return; }
-    spoerg({
-      titel: 'Fjern punktet fra kortet?', tekst: <>{bekraeftLinje('Sted', raekke.navn)}{bekraeftUgemt(ugemteLinjer(noegle))}</>,
-      knap: 'Fjern punktet', fortrydelse: 'Fjernelsen kan fortrydes i stedets historik. Den ugemte ændring kan ikke.', udfoer: fjern,
-    });
-  };
+  const spoergFjern = () => spoergKunForRedaktionen(role, spoerg, (_titel, besked) => onFejl(besked))({
+    titel: `Fjern punktet fra ${raekke.navn}?`,
+    tekst: (
+      <>
+        {vistVed === null ? 'Stedet vises ikke længere på kortet for læserne.'
+          : `Stedet vises derefter ved ${vistVed || 'det overordnede sted'} på kortet for læserne.`}
+        {bekraeftUgemt(ugemteLinjer(noegle))}
+      </>
+    ),
+    knap: 'Fjern punktet',
+    fortrydelse: `Kan fortrydes under Historik.${aendret ? ' Det gælder ikke den ugemte ændring.' : ''}`,
+    udfoer: fjern,
+  });
 
   const kanGemme = !raekke.laast && !travl && nål != null && parseFejl === '' && !fletning.konflikt('placering');
-  const kanFjerne = !raekke.laast && !travl && raekke.kind === 'sted' && eget;
+  const harFjern = !raekke.laast && raekke.kind === 'sted' && eget; // bliver stående under en skrivning, så fokus kan vende tilbage
   const kanFjerneQid = !raekke.laast && !travl;
   const delt = raekke.kind === 'sted' && raekke.fakta + raekke.godser > 1;
 
@@ -173,7 +182,7 @@ export function StedDetalje({ raekke, naboer, travl, advar = false, fejl, besked
             <button type="button" disabled={!kanGemme} style={knap(kanGemme)}
               onClick={gem}>Gem</button>
           )}
-          {kanFjerne ? <button type="button" disabled={!kanFjerne} style={knap(kanFjerne, false)} onClick={spoergFjern}>Fjern punkt</button> : null}
+          {harFjern ? <button type="button" disabled={travl} style={knap(!travl, false)} onClick={spoergFjern}>Fjern punkt</button> : null}
         </div>
         {brug}
       </div>

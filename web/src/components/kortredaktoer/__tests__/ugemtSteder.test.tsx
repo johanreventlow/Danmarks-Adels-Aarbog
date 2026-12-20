@@ -169,19 +169,60 @@ describe('punktet på kortet', () => {
     };
     const omtrentlig = () => screen.getByLabelText<HTMLInputElement>('omtrentlig');
 
+    test('»Fjern punkt« spørger altid først og siger, hvad der sker på kortet', async () => {
+      await aabn();
+      screen.getByRole('button', { name: 'Fjern punkt' }).focus(); // som et rigtigt klik; fireEvent flytter ikke fokus
+      klik('Fjern punkt');
+      const d = () => dialog('Fjern punktet fra Eksempelrup?');
+      expect(d().getByText(/Stedet vises ikke længere på kortet for læserne/)).toBeTruthy();
+      expect(d().getByText('Kan fortrydes under Historik.')).toBeTruthy();
+      expect(d().queryByText(/ikke gemt/)).toBeNull();
+      const annuller = d().getByRole('button', { name: 'Annullér' });
+      expect(document.activeElement).toBe(annuller);
+      fireEvent.click(annuller);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Fjern punkt' }));
+      expect(mocks.submit).not.toHaveBeenCalled();
+    });
+
+    test('har det overordnede sted et punkt, siger »Fjern punkt«, at stedet vises dér', async () => {
+      saetSteder([{ ...A, type: 'sogn', lat: 55, lon: 10, koord_sikkerhed: 'sikker' }, B, { ...P, parent_id: A.id }]);
+      vis();
+      klik('Alle');
+      await raekke('Eksempelrup');
+      klik('Fjern punkt');
+      const d = dialog('Fjern punktet fra Eksempelrup?');
+      expect(d.getByText(/Stedet vises derefter ved Eksempelby på kortet for læserne/)).toBeTruthy();
+      expect(d.queryByText(/ikke længere på kortet/)).toBeNull();
+      fireEvent.click(d.getByRole('button', { name: 'Annullér' }));
+    });
+
+    test('et medlem får ingen dialog ved »Fjern punkt«', async () => {
+      saetSteder([A, B, P]);
+      vis({ role: 'medlem' });
+      klik('Alle');
+      await raekke('Eksempelrup');
+      klik('Fjern punkt');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
+      await iRo();
+    });
+
     test('»Fjern punkt« nævner den ugemte ændring i ét spørgsmål og rydder punkt og sikkerhed', async () => {
       await aabn();
       fireEvent.click(omtrentlig());
       klik('Fjern punkt');
-      const d = () => dialog('Fjern punktet fra kortet?');
+      const d = () => dialog('Fjern punktet fra Eksempelrup?');
       expect(d().getByText(/Punkt: Eksempelrup: omtrentlig/)).toBeTruthy();
       fireEvent.click(d().getByRole('button', { name: 'Annullér' }));
       expect(mocks.submit).not.toHaveBeenCalled();
       for (const svar of [oevelse, null]) {
         if (svar) mocks.submit.mockResolvedValueOnce(svar); else mocks.submit.mockRejectedValueOnce(new Error('opdigtet fejl'));
+        screen.getByRole('button', { name: 'Fjern punkt' }).focus();
         klik('Fjern punkt');
         await act(async () => { fireEvent.click(d().getByRole('button', { name: 'Fjern punktet' })); });
         await iRo();
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Fjern punkt' }));
         expect(noegler()).toEqual(['kort:placering:sted:-3']);
         expect(omtrentlig().checked).toBe(true);
       }

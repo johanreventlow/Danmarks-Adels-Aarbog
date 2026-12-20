@@ -184,6 +184,7 @@ describe('StedPlacering', () => {
     await userEvent.click(await screen.findByText('Fjernbart sted'));
     expect((screen.getByLabelText(/Koordinat/) as HTMLInputElement).value).toBe('55.500000, 10.500000');
     await userEvent.click(screen.getByRole('button', { name: 'Fjern punkt' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Fjern punktet' }));
     await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
     await waitFor(() => expect((screen.getByLabelText(/Koordinat/) as HTMLInputElement).value).toBe(''));
     expect(screen.getByRole('button', { name: 'Gem' }).hasAttribute('disabled')).toBe(true);
@@ -303,6 +304,7 @@ describe('StedPlacering', () => {
     await userEvent.click(await screen.findByText('Testsogn'));
     expect(screen.getByText('1 steder vises ved dette punkt')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Fjern punkt' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Fjern punktet' }));
     await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
     expect(mocks.submit.mock.calls[0][0]).toMatchObject({ art: 'placerSted', placeId: '1', lat: null, lon: null });
   });

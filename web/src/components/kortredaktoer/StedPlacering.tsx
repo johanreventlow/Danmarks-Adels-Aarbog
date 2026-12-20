@@ -3,7 +3,7 @@
 // Redaktion); den valgte række bliver stående efter gem, og et gods går over i det nye godssted.
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { T } from '../../theme';
-import { hentKortredaktoerListe, hentStedRegister, hentStedTyper, type KortListe, type RegisterSted } from '../../data/kortredaktoer';
+import { hentKortredaktoerListe, hentStedRegister, hentStedTyper, vistVedUdenPunkt, type KortListe, type RegisterSted } from '../../data/kortredaktoer';
 import { aendringTekst, tekniskKald } from '../../data/aendringTekst';
 import { oversaetFejl, strukturFejl, submitChange, type Change, type StrukturFejl } from '../../data/redaktionWrite';
 import { fetchHistorik, type HistPost } from '../../data/historik';
@@ -443,7 +443,8 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
         {valgtRaekke ? (
           <>
             <div style={{ display: 'flex', flexDirection: 'column', flex: '1 0 auto', minHeight: 0 }}>
-              <StedDetalje key={valgtRaekke.noegle} advar={advar}
+              <StedDetalje key={valgtRaekke.noegle} role={role} onFejl={setFejl}
+                vistVed={liste && valgtRaekke.kind === 'sted' ? vistVedUdenPunkt(valgtRaekke.id, liste) : null}
                 raekke={valgtRaekke} naboer={naboer} travl={travl} fejl={fejl} besked={besked} teknisk={dryRunVisning && besked === dryRunVisning.saetning ? dryRunVisning.teknisk : ''}
                 onGem={gem} onFjern={fjern} onFjernQid={fjernWikidataId}
                 brug={sted ? (
