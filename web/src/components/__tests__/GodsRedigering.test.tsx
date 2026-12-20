@@ -15,6 +15,8 @@ const godser: EntityRecord[] = [
   { id: '3', label: 'Andengård', sub: 'gård', badge: '⌂', slags: 'gård' },
   { id: '9', label: 'Grevskabet Prøvested', sub: 'grevskab', badge: '⚜', slags: 'grevskab' },
   { id: '10', label: 'Ikke-et-gods', sub: 'ikke_gods', badge: '⌂', slags: 'ikke_gods' },
+  { id: '4', label: 'Prøvepalæ', sub: 'byejendom', badge: '⌂', slags: 'byejendom' },
+  { id: '5', label: 'Ukendt art', sub: '', badge: '⌂', slags: null },
 ];
 const sources: SourceRow[] = [{ id: 3, titel: 'Prøveårbogen', udgave: 'Prøveudgave 1900', slags: 'DAA-udgave', aar: 1900 }];
 
@@ -27,6 +29,13 @@ const setup = (gods = { id: '1', navn: 'Prøvegård', slags: 'gård' as string |
 beforeEach(() => { vi.clearAllMocks(); run.mockResolvedValue({ dryRun: false }); });
 
 describe('Navn og art', () => {
+  it('art-vælgeren har »Byejendom«', () => {
+    setup();
+    const art = screen.getByLabelText('Art') as HTMLSelectElement;
+    expect([...art.options].map((o) => o.value)).toContain('byejendom');
+    expect([...art.options].find((o) => o.value === 'byejendom')?.textContent).toBe('Byejendom');
+  });
+
   it('gem er slået fra, indtil noget er ændret, og sender saetEstate', async () => {
     setup();
     const gem = screen.getByRole('button', { name: 'Gem navn og art' }) as HTMLButtonElement;
@@ -66,10 +75,18 @@ describe('Hører under', () => {
       payload: { gaardId: '1', majoratId: '9', periodeRaw: '1700-1800', sourceId: 3, citat: 'under grevskabet' } });
   });
 
-  it('på et majorat vælges kun gårde (ikke majorater og ikke »ikke et gods«)', () => {
+  it('på et majorat vælges kun gårde og byejendomme (ikke majorater, »ikke et gods« eller ukendt art)', () => {
     setup({ id: '9', navn: 'Grevskabet Prøvested', slags: 'grevskab' }, 'majorat');
-    const valg = screen.getByLabelText('Gård') as HTMLSelectElement;
-    expect([...valg.options].map((o) => o.textContent)).toEqual(['Vælg …', 'Prøvegård', 'Prøvegaard', 'Andengård']);
+    const valg = screen.getByLabelText('Gård eller byejendom') as HTMLSelectElement;
+    expect([...valg.options].map((o) => o.textContent)).toEqual(['Vælg …', 'Prøvegård', 'Prøvegaard', 'Andengård', 'Prøvepalæ']);
+    expect(screen.getByRole('button', { name: 'Tilføj gård eller byejendom' })).toBeTruthy();
+  });
+
+  it('en byejendoms side kan sættes under et majorat', () => {
+    setup({ id: '4', navn: 'Prøvepalæ', slags: 'byejendom' }, 'estate');
+    expect(screen.getByText('Sæt under et majorat')).toBeTruthy();
+    const valg = screen.getByLabelText('Majorat') as HTMLSelectElement;
+    expect([...valg.options].map((o) => o.textContent)).toEqual(['Vælg …', 'Grevskabet Prøvested']);
   });
 
   it('vises ikke for et majorat set som gods', () => {

@@ -2,17 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { BESIDDELSE_ROLLER, ESTATE_SLAGS, GODS_ROLLER, erBesiddelse, MAJORAT_SLAGS, erIkkeGods, estateArtEtiket, estateErSammenlagt, estateKanonisk, godserPaaKortet } from '../estates';
 
 describe('estates', () => {
-  it('ESTATE_SLAGS er præcis de fem koder', () => {
-    expect([...ESTATE_SLAGS]).toEqual(['gård', 'grevskab', 'baroni', 'stamhus', 'ikke_gods']);
+  it('ESTATE_SLAGS er præcis de seks koder', () => {
+    expect([...ESTATE_SLAGS]).toEqual(['gård', 'byejendom', 'grevskab', 'baroni', 'stamhus', 'ikke_gods']);
   });
-  it('MAJORAT_SLAGS er grevskab, baroni og stamhus — ikke gård', () => {
+  it('MAJORAT_SLAGS er grevskab, baroni og stamhus — ikke gård eller byejendom', () => {
     expect([...MAJORAT_SLAGS].sort()).toEqual(['baroni', 'grevskab', 'stamhus']);
     expect(MAJORAT_SLAGS.has('gård')).toBe(false);
+    expect(MAJORAT_SLAGS.has('byejendom' as never)).toBe(false);
     expect(MAJORAT_SLAGS.has('ikke_gods')).toBe(false);
   });
   it('estateArtEtiket giver label, og null for NULL og ukendt', () => {
     expect(estateArtEtiket('grevskab')).toBe('Grevskab');
     expect(estateArtEtiket('gård')).toBe('Gård');
+    expect(estateArtEtiket('byejendom')).toBe('Byejendom');
     expect(estateArtEtiket('ikke_gods')).toBe('Ikke et gods');
     expect(estateArtEtiket(null)).toBeNull();
     expect(estateArtEtiket('ukendt')).toBeNull();

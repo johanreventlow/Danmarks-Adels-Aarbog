@@ -11,12 +11,15 @@ import { MAJORAT_SLAGS, type EntityRecord, type SourceRow } from '../data/redakt
 export const GODS_ARTER: { kode: string; label: string }[] = [
   { kode: '', label: 'Art ukendt' },
   { kode: 'gård', label: 'Gård' },
+  { kode: 'byejendom', label: 'Byejendom' },
   { kode: 'grevskab', label: 'Grevskab (majorat)' },
   { kode: 'baroni', label: 'Baroni (majorat)' },
   { kode: 'stamhus', label: 'Stamhus (majorat)' },
   { kode: 'ikke_gods', label: 'Ikke et gods' },
 ];
 export const erMajorat = (slags: string | null | undefined) => (MAJORAT_SLAGS as readonly string[]).includes(slags ?? '');
+// Den underordnede side af »hører under«: databasen tager kun gård eller byejendom (art NULL afvises).
+const erGaardEllerByejendom = (slags: string | null | undefined) => slags === 'gård' || slags === 'byejendom';
 
 type RunResultat = { dryRun: boolean } | undefined;
 
@@ -86,9 +89,9 @@ function HoererUnderForm({ gods, side, godser, sources, run, onAendret }: {
   godser: EntityRecord[] | undefined; sources: SourceRow[];
   run: (c: Change, t: string) => Promise<RunResultat>; onAendret: () => void;
 }) {
-  // På et majorat vælges en gård; på et gods vælges et majorat.
+  // På et majorat vælges en gård eller byejendom; på et gods vælges et majorat.
   const valg = useMemo(() => (godser ?? []).filter((g) => g.id !== gods.id
-    && (side === 'majorat' ? !erMajorat(g.slags) && g.slags !== 'ikke_gods' : erMajorat(g.slags))), [godser, gods.id, side]);
+    && (side === 'majorat' ? erGaardEllerByejendom(g.slags) : erMajorat(g.slags))), [godser, gods.id, side]);
   const [modpart, setModpart] = useState('');
   const [periode, setPeriode] = useState('');
   const [sourceId, setSourceId] = useState('');
@@ -102,16 +105,16 @@ function HoererUnderForm({ gods, side, godser, sources, run, onAendret }: {
     const res = await run({ art: 'hoererUnder', subjektType: 'estate', subjektId: payload.gaardId, payload }, 'Hører under');
     if (res && !res.dryRun) { setModpart(''); setPeriode(''); setCitat(''); onAendret(); }
   };
-  // Et gods, der ikke er en gård, kan ikke sættes under et majorat herfra (majorater og »ikke et gods«).
+  // Et gods, der hverken er gård eller byejendom, kan ikke sættes under et majorat herfra (majorater og »ikke et gods«).
   if (side === 'estate' && (erMajorat(gods.slags) || gods.slags === 'ikke_gods')) return null;
   const id = (s: string) => `hu-${s}-${gods.id}`;
   return (
     <>
-      {sektion(side === 'majorat' ? 'Tilføj gård under majoratet' : 'Sæt under et majorat')}
+      {sektion(side === 'majorat' ? 'Tilføj gård eller byejendom under majoratet' : 'Sæt under et majorat')}
       <div style={boks}>
         {godser === undefined ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter godser…</div> : (
           <>
-            <label htmlFor={id('modpart')} style={lbl}>{side === 'majorat' ? 'Gård' : 'Majorat'}</label>
+            <label htmlFor={id('modpart')} style={lbl}>{side === 'majorat' ? 'Gård eller byejendom' : 'Majorat'}</label>
             <select id={id('modpart')} value={modpart} onChange={(e) => setModpart(e.target.value)} style={felt}>
               <option value="">Vælg …</option>
               {valg.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
@@ -127,7 +130,7 @@ function HoererUnderForm({ gods, side, godser, sources, run, onAendret }: {
             <input id={id('citat')} value={citat} onChange={(e) => setCitat(e.target.value)} placeholder="det bogen skriver om tilhøret" style={felt} />
             <div style={hjaelp}>Kilde og bogens ordlyd er påkrævet, så koblingen kan efterprøves.</div>
             <div style={{ marginTop: 10 }}>
-              <button type="button" disabled={!kanGemme} onClick={gem} style={knap(kanGemme)}>{side === 'majorat' ? 'Tilføj gård' : 'Sæt under majorat'}</button>
+              <button type="button" disabled={!kanGemme} onClick={gem} style={knap(kanGemme)}>{side === 'majorat' ? 'Tilføj gård eller byejendom' : 'Sæt under majorat'}</button>
             </div>
           </>
         )}
