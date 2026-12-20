@@ -17,7 +17,8 @@ Opgaven dækker mål A (ret og supplér) og E (spor og fortryd) i #552.
 ## Mål
 
 1. Trykker redaktøren »Gem«, er ændringen gemt, eller der står en fejl, og det indtastede er der stadig.
-2. Et udsagn fra bogen kan ikke slettes fra redaktionen, heller ikke ved et embede eller ejerforhold.
+2. Et enkelt udsagn fra bogen kan ikke slettes fra redaktionen, heller ikke ved et embede eller ejerforhold. Sletning af
+   en hel person er en særskilt, bekræftet handling med egen liste og fortrydelse og ændres ikke her.
 3. Alt, hvad der ændres ved en post, står i postens historik i almindeligt dansk, også ændringer fra før denne etape.
 4. »Fortryd« findes i kvitteringen og i historikken, og den ruller aldrig mere tilbage, end redaktøren kan se.
 
@@ -69,6 +70,8 @@ andre poster uden varsel.
 |---|---|
 | postens egen tabel | `row_pk.id` |
 | fact, narrative, story | rækkens `subjekt_type/subjekt_id` |
+| fact (`sted_id`), estate (`sted_id`, `godssted_id`) | desuden stedet, både før og efter |
+| place_navneform, fact_stedform | stedet; for fact_stedform også faktaets subjekt |
 | haendelse | den levende rækkes subjekt, ellers sættets eget (subjektet er `skip_cols` og står ikke i `foer`/`efter`) |
 | relation | både subjekt og objekt |
 | family_member | personen og familien |
@@ -78,6 +81,13 @@ andre poster uden varsel.
 
   Mål, der er slettet siden, findes i `change_event` (rækkens `foer`/`efter`). Tabeller uden for listen tæller ikke med. Rækker slettet
   uden for et ændringssæt er aldrig logget og kan ikke vises.
+- Værdier læses fra både `foer` og `efter`, så en flytning findes begge steder. Person-id'er er rå; en
+  samme-person-kobling vises på begge ender. Et sted viser som i dag også historikken for godserne på stedet.
+- **Fritekst vises ikke.** Biografier, minihistorier (også titlen), noter og kildecitater gives kun som »tekst ændret«.
+  Gamle udgaver kan nævne en person, der siden er slettet helt, og den fulde sletning rydder ikke andres gamle tekster i
+  `change_event`. `foer`/`efter` gives kun for en fast liste: datoer, navn, titel, køn, synlighed, status, rolle, periode,
+  sikkerhed, rækkefølge, sted og koordinater. Navnet på en modpart slås op i den levende post; findes den ikke, står der
+  »en slettet post«.
 - En fortrydelse (`reverterer_id`) følger det sæt, den fortrød, også når den selv mangler subjekt.
 - Hvert sæt returneres med: id, tidspunkt, aktørnavn, operation, `reverteret_af`, `reverterer_id`,
   `antal_poster` (forskellige poster af typerne person, gods, sted, organisation og medie, som sættet vedrører) og
@@ -94,7 +104,9 @@ af <slags>«. Databasens gemte resumé hverken returneres eller vises: efter en 
 navn i et blandet sæt. Rå id'er vises aldrig i hovedlinjen.
 
 Historikpanelet på web skifter til `red_historik` for person, gods og sted og kommer også på familie, slægt/linje, våben
-og billede. Personens publiceringshistorik for tekster flettes ind som i dag, med sin egen fortrydelsesvej.
+og billede. Personens publiceringshistorik for tekster flettes ind på sættets id, med sin egen
+fortrydelsesvej. En side viser kun publiceringer, der er nyere end sidens ældste sæt; resten kommer med de næste sider.
+Tidskravet gælder hele den flettede første side.
 
 ### 2. Hvornår »Fortryd« vises
 
@@ -102,16 +114,22 @@ og billede. Personens publiceringshistorik for tekster flettes ind som i dag, me
 
 1. sættet er ikke selv en fortrydelse og ikke allerede fortrudt;
 2. operationen står på en fast liste i `packages/core` over handlinger, som redaktionen selv kan udføre på én post;
-3. `antal_poster` er højst 2 (fx person og gods), eller handlingen er en familie- eller samme-person-handling. Listen i
-   punkt 2 er den egentlige beskyttelse; tallet kan være for lavt, når en person er slettet helt;
+3. hele sættets hændelser passer til handlingen. Operationsnavnet er ikke nok: `steder` dækker både en navnerettelse og
+   en sammenlægning. `red_historik` returnerer derfor `handling`, udledt af operation og samtlige hændelser i sættet, og
+   listen i punkt 2 bruger den. Kan handlingen ikke udledes entydigt, vises ingen knap;
 4. tekstpubliceringer bruger deres egen vej.
+
+Vedrører sættet mere end den valgte post, viser en dialog først **alle** berørte poster (navne på de første 10, derefter
+antal), fx ved sammenlagte steder og familier. Ved en samme-person-kobling siger dialogen, at synligheden af de andre
+poster i gruppen kan ændre sig. Det gælder også fra kvitteringen. Udskiftning af en billedfil får ingen »Fortryd«, fordi
+miniaturerne ikke følger med tilbage; der står »Erstat filen igen«.
 
 Ellers står der »Samlet ændring af N poster. Kan ikke fortrydes herfra.« Det gælder fx importer, ceremonier
 og personsletning (som har sin egen liste). Grunden er, at en fortrydelse altid ruller hele sættet
 tilbage. `red_fortryd_change_set` ændres ikke.
 
 **Publicering er undtagelsen** (beslutning D7, 22/11: kan fortrydes med ét klik). »Publicér personer« og »Publicér
-udgave« får »Fortryd« i kvitteringen og i historikken, og dialogen siger, hvor mange personer der skjules igen.
+udgave« får »Fortryd« i kvitteringen og i historikken, og dialogen siger, hvor mange personer der skjules igen, talt i sættets hændelser.
 `red_publicer_udgave` får fremover kilden som subjekt, og fanen Historik under »Sammenlign udgaver« viser kildens
 publiceringer. Der ligger ingen gamle udgavepubliceringer i prod, som skal efterudfyldes.
 
@@ -126,7 +144,9 @@ direkte fra kvitteringen; den henviser til historikken.
   **og**
 - relationen har mindst én påstand, hvor `uforanderlig IS NOT FALSE`.
 
-Tjekket ligger efter relationens rækkelås og før første sletning. Billedkoblinger (også billede af et gods) og
+Tjekket ligger efter begge de eksisterende `prelock`-grene og før `_delete_relation_evidence`; rolle, typer og påstande
+læses igen under låsen (`FOR UPDATE`, så en ny påstand ikke kan komme ind imens). Den nuværende låserækkefølge, som
+`db-verify.sql` og identitetstestene vogter, ændres ikke. Billedkoblinger (også billede af et gods) og
 samme-person-koblinger er ikke berørt, og `_delete_relation_evidence` ændres ikke.
 
 Et ejerforhold, som redaktøren selv har tilføjet med kilde, har også en uforanderlig påstand. Det fjernes ved at fortryde
@@ -154,14 +174,15 @@ skal bruge deres egen gennemgåede vej.
 - RPC-navn og JSON vises kun under »Teknisk«, som er foldet sammen.
 - Teksterne laves af ét sted i web: en funktion fra `Change` til dansk, med dækning for alle `art`-værdier (TypeScript
   skal fejle, hvis en ny mangler).
-- **»Fortryd« i kvitteringen** skal ramme netop den ændring, der lige er gemt. Klienten kender det højeste sæt-id fra
-  før skrivningen og slår derefter op med ny læsefunktion
-  `red_mine_seneste_aendringer(p_efter_id bigint) RETURNS jsonb` (egne sæt med id større end det givne, højst 20: id,
-  operation og poster; kaldt med `NULL` returnerer den kun det nyeste id). Id'et læses før handlingens første kald. Kun præcis ét
-  sæt med den forventede operation og post giver en »Fortryd«-knap. Ellers, også når en handling giver flere sæt eller
-  ingen, vises »Se historik«. Operationens navn er ikke altid RPC'ens (steder skriver `steder`, kortplacering
-  `kortredaktoer`, tekster `narrative_record_*`), så forventningen står i én tabel ved siden af handlingerne.
-  Kortredaktørens egen kvittering (`StedPlacering`) erstattes af den fælles. Et opslag, der fejler, gør aldrig en gemt ændring til en fejl.
+- **»Fortryd« i kvitteringen** skal ramme netop den ændring, der lige er gemt. Der gættes ikke ud fra tid, id eller
+  operation, for en anden fane kan gemme imens. Klienten laver en tilfældig nøgle (uuid) pr. handling og sender den som
+  headeren `x-daa-handling` på handlingens skrivekald. `begin_change_set` gemmer den i en ny kolonne
+  `change_set.handling_noegle` (en ugyldig eller manglende værdi bliver NULL og stopper aldrig en skrivning). Skrivere, der
+  opretter ændringssæt uden om `begin_change_set`, gør det samme eller giver ingen »Fortryd«.
+- Ny læsefunktion `red_min_handling(p_noegle uuid) RETURNS jsonb` giver egne sæt med nøglen, i samme form som
+  `red_historik`. Præcis ét sæt, der opfylder afsnit 2, giver »Fortryd«. Ellers vises »Se historik«. Et opslag, der
+  fejler, gør aldrig en gemt ændring til en fejl.
+- Kortredaktørens egen kvittering (`StedPlacering`), der i dag sammenligner historikken før og efter, erstattes i PR 3.
 
 ### 5. Spørg først
 
@@ -176,7 +197,10 @@ Disse handlinger spørger, før de udføres, med en dialog, der siger, hvad der 
 | Fjern billede fra en post, fjern billede | Om billedet bruges andre steder |
 | Tilbagetræk markering eller mediefaktum | Hvad læseren så før |
 | Gør person privat/offentlig | Hvad læserne kan se bagefter |
-| Publicér personer eller udgave | Antal personer |
+| Publicér personer eller udgave | Antal valgte, og at partnere uden egen kildepost følger med. Kvitteringen viser det faktiske antal |
+| Erstat billedfil | At billedet skiftes alle steder, og at det ikke kan fortrydes |
+| Publicér eller skjul minihistorie | Hvad læserne kan se bagefter |
+| Kassér en tekstkladde | At teksten går tabt |
 
 Dialoger, der findes i dag, bliver og får samme udseende. Almindelige rettelser, tilføjelser, rækkefølge, sikkerhed og
 »Gør til konklusion« spørger ikke. Der bruges én fælles dialog med rigtige knapper: fokus starter på »Annullér«, Escape
@@ -189,7 +213,8 @@ bruger browserens tilbageknap eller lukker fanen, kommer »Du har ugemte ændrin
 Ved lukning af fanen bruges browserens egen dialog.
 Vagten ligger før redaktionens valg af post skifter, ikke kun i `navigate()`. Routeren (`web/src/router.ts`) får et
 indeks i `history.state`, så »Bliv« efter tilbageknappen kan gendanne adressen. Gælder oplysnings-, tekst-, familie-, gods-, sted- og
-billedformularer og historier.
+billedformularer og historier. Vagten gælder også, når en formular nulstilles uden navigation: en fortrudt publicering af
+én kildepost må ikke kassere kladder i de andre.
 
 ## Rækkefølge og leverancer
 
@@ -197,7 +222,7 @@ billedformularer og historier.
    udsagn, almindelige tekster i stedet for RPC-vinduet. Øvetilstand er stadig til som standard.
    Om en række bygger på bogens udsagn, slås op i `assertion` (redaktøren har læseadgang); fejler opslaget, vises intet
    kryds. Dialogerne lover ikke »kan fortrydes i historikken«, før PR 3.
-2. **PR 2 — database.** `red_historik`, `red_mine_seneste_aendringer` og spærringen i `red_slet_relation`, samt subjekt på
+2. **PR 2 — database.** `red_historik`, `red_min_handling`, `change_set.handling_noegle` og spærringen i `red_slet_relation`, samt subjekt på
    `red_publicer_udgave`. Én navngiven
    blok i `db-migrations.sql`. I kø efter eller samlet med #725/#732 og #757; projektejeren godkender prod-kørslen.
 3. **PR 3 — web.** Nyt historikpanel, »Fortryd« i kvitteringen, og øvetilstand fra som standard. Merges først, når PR 2
@@ -205,8 +230,9 @@ billedformularer og historier.
 
 PR 1 fjerner risikoen for at miste arbejde eller slette bogens ord på web straks, uden at vente på databasen.
 
-**Tilbagerulning:** PR 1 og 3 rulles tilbage ved at gendanne forrige webudgave. PR 2 tilføjer to læsefunktioner og én
-afvisning; de gamle kroppe af `red_slet_relation` og `red_publicer_udgave` gemmes i tilbagerulningsfilen.
+**Tilbagerulning:** PR 1 og 3 rulles tilbage ved at gendanne forrige webudgave. PR 2 tilføjer to læsefunktioner, én
+kolonne, der kan stå tom, og én afvisning; de gamle kroppe af `red_slet_relation`, `red_publicer_udgave` og
+`begin_change_set` gemmes i tilbagerulningsfilen.
 
 **Mobil:** følger i issue. Mobilen får spærringen via databasen og skal oversætte fejlkoden i PR 2. Nyt historikpanel
 og øvetilstand som på web følger senere; mobilens kontakt er uændret i etape 1.
@@ -218,7 +244,10 @@ og øvetilstand som på web følger senere; mobilens kontakt er uændret i etape
 - Funktionerne føjes til de tre lister for `red_*` (`db-rls.sql`, `db-verify.sql`, ACL-blokken i `db-migrations.sql`).
 - Sletter man en person helt, må `red_historik` ikke vise rester af personen via andres historik. Testen for fuld
   sletning udvides med det opslag, også for et blandet sæt med navnet i resuméet.
-- Ingen nye tabeller og ingen nye skrivninger til `change_event`.
+- Ingen nye tabeller og ingen nye skrivninger til `change_event`. Den nye kolonne klassificeres i personsletningens
+  kolonneliste (en tilfældig nøgle uden persondata).
+- At fuld personsletning ikke rydder navnet i andres gamle tekster i `change_event`, findes allerede i dag. Det rettes
+  ikke her, men skrives i #397 som særskilt punkt.
 
 ## Test og færdigbevis
 
@@ -227,7 +256,9 @@ og øvetilstand som på web følger senere; mobilens kontakt er uændret i etape
   grænser og roller afvises; spærringen afviser bogens udsagn og tillader billeder, samme-person og rækker uden påstand;
   oprettelse af et ejerforhold kan fortrydes trods spærringen.
   `test-kort-perioder.sql` (7c) og `test-godser-fase1.sql` (f) sletter i dag et sådant ejerforhold med
-  `red_slet_relation` og får en anden vej til samme kontrol. Opgraderingstest fra prods commit.
+  `red_slet_relation` og får en anden vej til samme kontrol. To samtidige forløb (sletning mod ny påstand) prøves i begge rækkefølger.
+  To faner, der gemmer samtidig, hvor den ene intet ændrer, giver aldrig »Fortryd« på den andens sæt. En gammel
+  historietitel med en slettet persons navn vises ikke. Opgraderingstest fra prods commit.
 - **Web (vitest):** gemt/fejlet/øvetilstand for hver formular; fortryd-reglerne; alle `art` har dansk tekst; hver
   handling i afsnit 5 spørger; ugemte ændringer ved hvert udgangspunkt.
 - **Web (Playwright, ny):** åbn person → ret dødsår → kvittering → fortryd; slet egen oplysning → spørg → annullér;
