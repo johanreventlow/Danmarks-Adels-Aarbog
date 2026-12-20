@@ -3,7 +3,7 @@
 Efter denne runbook kan databasen i prod modtage en ny slægt gennem importvejen (rygraden: personer, fakta, ægtefæller,
 familier) og aktivere, skjule og fortryde den igen. Læserne mærker intet, før en import faktisk køres: prod har 0 importer,
 og ingen klient kalder de nye funktioner endnu. Men flere eksisterende prodfunktioner ændrer adfærd straks (afsnit 6), og
-fem ældre DDL-fortryd-filer kan ikke længere bruges, eller må ikke (afsnit 7.3).
+de ældre DDL-fortryd-filer for steder-navneform, import-evidens og kort-perioder nægter nu (afsnit 7.3). Fejler noget efter DDL'en, og er der ingen importer, lægger en forberedt DDL-fortryd begge blokke tilbage (afsnit 7.2).
 
 Plan: `.superpowers/sdd/2026-12-07-7b-l1b-rygrad/task-19-brief.md`. Afgørelser: `docs/superpowers/plans/7b-l1b/pr3-afgoerelser.md`
 §7, §9, §15. Slutreview med måleliste: `.superpowers/sdd/2026-12-07-7b-l1b-rygrad/slutreview-fable.md`.
@@ -26,6 +26,9 @@ stopper **før enhver forbindelse**, hvis en SHA-256 afviger.
 | [`2026-12-20-7b-l1b-laase-rapport.sql`](2026-12-20-7b-l1b-laase-rapport.sql) | låse holdt til COMMIT (læsende) | `6090a21789bf2769fc7c7f1b25e52f03449456d48a32dbcddafd75bfdf5cf467` |
 | syv verify-enheder i rækkefølge (se afsnit 5) | efterkontrol | `3d37f81ec78648350f2e2f1e1bb8bd5cb3dab33b0952c65378ff03ec2ddcee17` |
 | [`2026-12-20-7b-l1b-maaling.sql`](2026-12-20-7b-l1b-maaling.sql) | generalprøvens måling (kun kopi) | `13386cc61aedf578e03d48715475882ff237099c33b6a470495781cdd61640f9` |
+| [`2026-12-20-7b-l1b-import-ddl-fortryd.sql`](2026-12-20-7b-l1b-import-ddl-fortryd.sql) | forberedt DDL-fortryd af begge blokke (afsnit 7.2) | `fe52536144cb8cb9f8a5c8c878b8a1b6fca6a162d69c28197c9d6a39c5acac5a` |
+| [`2026-12-20-7b-l1b-katalog.sql`](2026-12-20-7b-l1b-katalog.sql) | katalogsnapshot til fortrydelsens paritetsprøve (kun kopi, læsende) | `6df0f8bf7075ec73fe11ddb0d0f477912b69198f50961abfb406931e4895c689` |
+| [`tools/7b-l1b-ddl/gen-ddl-fortryd.py`](../../tools/7b-l1b-ddl/gen-ddl-fortryd.py) | genererer fortryd-filen fra to lokale baser | (bundet af commit) |
 | [`tools/7b-l1b-ddl/koer-blok.zsh`](../../tools/7b-l1b-ddl/koer-blok.zsh) | prod-scriptet | (bundet af commit) |
 | [`2026-12-20-7b-l1b-generalproeve.zsh`](2026-12-20-7b-l1b-generalproeve.zsh) | generalprøven (kun lokalt) | (bundet af commit) |
 
@@ -81,12 +84,56 @@ kørsel mod prod er den egentlige prøve af, at prod står på 65725957.**
 
 ## 3. Generalprøve på en frisk restore
 
-Restore et frisk dump af prod til en ny lokal base (samme PostgreSQL-hovedversion som prod), og kør fra en mappe **uden for**
-checkoutet:
+Projektejeren har intet dump efter §97, så generalprøven starter med et nyt. Alt herunder sker i projektejerens eget shell;
+dumpet rummer levende persondata og forlader aldrig `~/.private` (aldrig repo, aldrig en rapport, aldrig en model).
 
-```sh
-zsh <checkout>/docs/runbooks/2026-12-20-7b-l1b-generalproeve.zsh <base> <privat udmappe>
-```
+1. **Tjek forbindelsen** (viser intet hemmeligt): `grep -c '^SUPABASE_PORT=5432' ~/.Renviron` skal give `1`. Dump kræver
+   Supabases *session pooler* på port 5432; transaktionspooleren (6543) kan ikke tage et `pg_dump`. Lokalt skal
+   `pg_dump --version` og `pg_restore --version` være 17.x (prod er PostgreSQL 17; Homebrew 17.10 er prøvet).
+2. **Dump af prod** (læsende):
+   ```sh
+   zsh tools/7b-l1b-ddl/koer-blok.zsh --backup
+   # pg_dump 17.x · server hovedversion 17 · port 5432
+   # BACKUP_OK: ~/.private/7b-l1b/daa-prod-<tid>-foer-7b-l1b.dump  <størrelse> B  sha256 <…>
+   ```
+   Scriptet stopper, hvis `pg_dump` er ældre end serveren, hvis porten ikke er 5432, eller hvis `pg_restore -l` ikke kan læse
+   dumpet. Notér sti og SHA-256 (prodloggen). Samme dump er backuppen i afsnit 4 trin 3, hvis intet er ændret i prod imellem
+   (`--foer` før og efter skal give de samme tal); ellers tages et nyt.
+3. **Supabase-roller lokalt**, før restoren (som i `clause-evidence-prod-apply.md` afsnit 3.1). Mangler de, fejler dumpets
+   `GRANT`-sætninger, og anon-prøven og verify-enhedernes rettighedskontroller bliver meningsløse. Opret de manglende som tomme
+   `NOLOGIN`-roller (én gang pr. lokal klynge; findes de, sker intet):
+   ```sh
+   psql -X -d postgres -v ON_ERROR_STOP=1 -c "DO \$r\$ DECLARE r text; BEGIN
+     FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role','authenticator','dashboard_user','supabase_admin',
+       'supabase_auth_admin','supabase_storage_admin','supabase_realtime_admin','pgbouncer'] LOOP
+       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN EXECUTE format('CREATE ROLE %I NOLOGIN', r); END IF;
+     END LOOP; END \$r\$"
+   psql -X -d postgres -c "ALTER ROLE service_role BYPASSRLS"
+   ```
+4. **Restore til en ny lokal base**:
+   ```sh
+   createdb l1b_gp
+   pg_restore --no-owner -d l1b_gp ~/.private/7b-l1b/daa-prod-<tid>-foer-7b-l1b.dump 2> ~/.private/7b-l1b/restore-fejl.txt
+   grep -c 'error' ~/.private/7b-l1b/restore-fejl.txt
+   ```
+   - `--no-owner`: objekterne ejes af den lokale bruger, som generalprøven kører som, ligesom `postgres` ejer dem i prod.
+   - **Ikke `--no-acl`.** Rettighederne skal med: før-filens gæsteprøve (`SET ROLE anon`) skal se præcis det, anon ser i prod,
+     og verify-enhederne kontrollerer EXECUTE-rettigheder og RLS. Uden ACL'erne ville anon intet måtte, prøven ville fejle med
+     `permission denied` i stedet for at måle lækage, og verify-enhederne ville være røde af den forkerte grund.
+   - **Tilladte restore-fejl** er kun fejl i Supabases egne skemaer og udvidelser (`auth`, `storage`, `realtime`, `vault`/
+     `supabase_vault`, `pgsodium`, `graphql`, `extensions`-udvidelser, der ikke findes lokalt). En fejl, der nævner `public.`
+     eller `private.`, betyder, at restoren ikke er trofast: stop og afklar. Generalprøvens før-måling er den egentlige kontrol
+     (`L1B_MD5_OK`, 20 operationer, `L1B_ANON_OK`).
+5. **Generalprøven**, fra en mappe **uden for** checkoutet:
+   ```sh
+   zsh <checkout>/docs/runbooks/2026-12-20-7b-l1b-generalproeve.zsh l1b_gp ~/.private/7b-l1b/gp
+   ```
+   Den laver selv `ANALYZE`. Den laver også kopien `l1b_gp_ddlfortryd` til DDL-fortrydens prøve (trin 7b nedenfor) og lader
+   den stå. Begge baser rummer prod-data: slet dem med `dropdb`, når tallene er noteret (mål og bekræft først).
+
+Prøvet lokalt 20/12 med en syntetisk base (fra `65725957`), dumpet med `pg_dump -Fc` og restoret med `--no-owner` uden
+`--no-acl`: 0 restore-fejl, og generalprøven var grøn. Med et rigtigt Supabase-dump kan kun projektejerens kørsel vise,
+hvilke Supabase-skemaer der giver restore-fejl.
 
 Scriptet nægter alt andet end en lokal unix-socket og stopper, hvis prods projekt-id står i miljøet. Det committer begge
 blokke i `<base>` (brug en ny kopi til hver prøve) og gør præcis det, prod-scriptet gør, plus målinger:
@@ -99,6 +146,10 @@ blokke i `<base>` (brug en ny kopi til hver prøve) og gør præcis det, prod-sc
 5. PR 3's blok på samme måde med `-v forvent=mellem`.
 6. Før-målingen igen: tilstand `efter`, 34 operationer.
 7. De syv verify-enheder (afsnit 5).
+7b. **DDL-fortryd på en ny kopi** `<base>_ddlfortryd` (`createdb -T`): fortryd-filen i én transaktion med før-filen
+   (`forvent=efter`) og låserapporten, som prod-scriptets `fortryd-ddl --jeg-mener-det`. Derefter skal før-målingen give
+   tilstand `foer` med 65725957's md5'er, katalogsnapshottet (`2026-12-20-7b-l1b-katalog.sql`) være **identisk** med
+   snapshottet fra trin 2 (før blokkene), og en anden kørsel skal afvises.
 8. Målingen af overgangene på en opdigtet import (testfixturerne, negative id'er, rulles tilbage) og vinduesopslagets
    `EXPLAIN (ANALYZE)` (`tests/sql/import-kontrol/vindue-explain.sql`, 1,2 mio. syntetiske hændelser, rulles tilbage; tager
    ca. 3 minutter).
@@ -118,8 +169,9 @@ Resuméet (`<udmappe>/00-resume.txt`) har kun tider, tilstande, tællinger og OK
 | Verify-enhederne | 7 af 7 OK | — |
 | Aktivér / skjul / fortryd (change_set ACCESS EXCLUSIVE) | 52 / 39 / 353 ms (5 personer, 1.238 skrivelisterækker, 60 rækkekopier) | — |
 | Preview | 117 ms | — |
-| `import_vindue_vurder`, 1,2 mio. hændelser efter importen (værste tilfælde) | 92,7 s (lineært, ca. 77 µs pr. hændelse) | 2 min |
+| `import_vindue_vurder`, 1,2 mio. hændelser efter importen (værste tilfælde) | 92,7 s (lineært, ca. 77 µs pr. hændelse); 469 s i genkørslen 20/12 på en maskine under tung last (load ca. 35), samme plan og 20 % flere buffer-opslag | 2 min |
 | Samme, 100 sæt efter importen | 131 ms | — |
+| DDL-fortryd på en ny kopi (trin 7b) | 166 ms i alt, sætningerne 51 ms, største 9 ms; ACCESS EXCLUSIVE også på **`public.person`/`public.family`** (spærrer læsere i den tid); katalog identisk med før blokkene (3.724 objekter); anden kørsel afvist | — |
 
 **På prod-kopien:** skriv tallene ind i prodloggen og sammenhold dem med grænserne:
 - Blokkenes ACCESS EXCLUSIVE ligger kun på private tabeller, som læserne ikke rører. Gæsternes kald står derfor ikke i kø
@@ -140,7 +192,7 @@ ingen af blokkens funktioner fandtes bagefter.
 
 ## 4. Prod i projektejerens eget shell
 
-1. Projektejeren giver ja til det commit og de hashes, generalprøven brugte, **og har valgt (a) eller (b) i afsnit 7.2**.
+1. Projektejeren giver ja til det commit og de hashes, generalprøven brugte, herunder DDL-fortrydens (afsnit 7.2; valg (b) 20/12, generalprøvens trin 7b skal være grønt).
    Har prod-kataloget eller main flyttet sig siden (afsnit 1), gentages generalprøven.
 2. **Pause:** ingen redigering i Redaktionen, ingen import, ingen personsletning og ingen fortryd fra før-målingen til
    efterkontrollen. Overgangene og personsletningen tager låse i modsat rækkefølge (slutreview fund 9), og
@@ -274,41 +326,58 @@ blokken tilbage. Blokkene ændrer ingen eksisterende rækker. De tilføjer kolon
 skifter hver `reimport_event`'s operations-CHECK, som gennemløber tabellens rækker (5.932 den 20/12) under ACCESS EXCLUSIVE
 (slutreview fund 12; tabellen er privat, læserne rører den ikke).
 
-### 7.2 Efter COMMIT
+### 7.2 Efter COMMIT: den forberedte DDL-fortryd
 
-> **Projektejerens valg før prod (review-fund 6): skal der være en forberedt DDL-fortryd?**
->
-> Blokkene giver 25 levende prodfunktioner ny krop, bl.a. redaktørens daglige værktøjer `red_slet_person_helt`,
-> `red_fortryd_change_set` og `red_publicer_*` (afsnit 6). Opfører en af dem sig forkert efter DDL'en, er vejen i dag en ny
-> blok gennem hele ceremonien (timer, ikke minutter).
->
-> - **(a) Acceptér som nu:** ingen fortryd-fil. Fejl rettes fremad. Reviewets vurdering: acceptabelt med én redaktør og
->   0 importer. Ceremonien kan køres straks.
-> - **(b) Få en forberedt fortryd-fil først:** en lille fil, der lægger de 25 kroppe fra `65725957` tilbage (med md5-kontrol
->   mod før-filens `foer`-kolonne) og lader de nye tabeller og funktioner stå inaktive. Den skal skrives, prøves i
->   generalprøven og hash-godkendes, før prod. Ceremonien udskydes, til det er gjort.
->
-> Valget noteres i prodloggen. Indtil projektejeren har valgt, gælder (a) ikke som afgjort.
+**Projektejerens valg (review-fund 6) er (b), 20/12:** der er en forberedt DDL-fortryd,
+[`2026-12-20-7b-l1b-import-ddl-fortryd.sql`](2026-12-20-7b-l1b-import-ddl-fortryd.sql), hash-bundet i prod-scriptet og prøvet
+i generalprøven (afsnit 3, trin 7b). Den bringer prod tilbage til `65725957`'s katalog for alt, de to blokke rører, i én
+transaktion:
 
-Der er **ingen forberedt DDL-fortryd** for de to blokke. Det, der kan lade sig gøre:
-- **Fremad-rettelse** (anbefalet): en ny navngiven blok med rettede kroppe, gennem samme ceremoni.
-- **Manuel tilbagerulning**, kun så længe `private.creation_import` er tom og ingen import er kørt: genskab de 25
-  prodfunktioners kroppe fra `65725957`'s `db-migrations.sql` (deres md5'er står i før-filens `foer`-kolonne, så
-  resultatet kan kontrolleres med før-filen), drop blokkenes 64 nye funktioner og tabeller, kolonnen
-  `creation_import.koersel`/`publiceret_at`/`creation_import_batch.koersel`, sæt `reimport_event`'s operations-CHECK tilbage
-  til 20 operationer og `creation_import_udskudt.person_id` til `NOT NULL`. Det kræver en egen fortryd-fil med generalprøve;
-  den er ikke skrevet.
-- **Restore af backuppen** sletter alt, der er skrevet i prod efter backuppen. Kun som sidste udvej.
+```sh
+zsh tools/7b-l1b-ddl/koer-blok.zsh fortryd-ddl                    # TOERLOEB_OK, ingen forbindelse
+zsh tools/7b-l1b-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det    # DEPLOY_OK: fortryd-ddl … tilstand foer
+```
+
+- **Hvad den gør:** lægger de 25 erstattede funktioners kroppe fra `65725957` tilbage (`CREATE OR REPLACE`; ejer, rettigheder og
+  kommentarer bevares), sætter `reimport_event`'s operations-CHECK tilbage til 20 operationer, genskaber viewet
+  `private.reimport_1939_authorization` med samme ejer og rettigheder og fjerner `reimport_authorization.import_metadata`/
+  `manifest_text_sha256`, dropper de seks nye tabeller (`creation_import_disposition`, `_fortrydelse_raekke`, `_fortrydelse`,
+  `_godkendelse`, `_slettetilladelse`, `_udskudt`), kolonnerne `creation_import.koersel`/`publiceret_at` og
+  `creation_import_batch.koersel` og de 64 nye funktioner. Intet med `CASCADE`: en uventet afhængighed stopper fortrydelsen.
+- **Fail-closed (intet ændret):** før-filen kører først med `forvent=efter` (begge blokke, md5'er, ingen aktiv
+  sletning/fortrydelse, anon-prøven). Fortryd-filen stopper derefter med `L1B_DDL_FORTRYD_TILSTAND` (blokkene er ikke i basen,
+  fx anden kørsel), `L1B_DDL_FORTRYD_DRIFT` (en af de 89 funktioner, viewet eller CHECK'en afviger fra blokkenes: nogen har
+  ændret dem efter DDL'en), `L1B_DDL_FORTRYD_DATA` (rækker i `creation_import`, `creation_import_batch`,
+  `creation_import_write` eller en ny tabel, udfyldte nye kolonner i `reimport_authorization` eller en `reimport_event` med en ny
+  operation: en import har skrevet, og fortrydelsen ville slette data) og `L1B_DDL_FORTRYD_ACL`/`_SLUT` (viewets rettigheder
+  eller slutkontrollen). Bagefter skal før-målingen give tilstand `foer` med `65725957`'s md5'er; ellers stopper scriptet.
+- **Låse:** fortrydelsen tager ACCESS EXCLUSIVE på **`public.person` og `public.family`** (fremmednøglerne fra de droppede
+  tabeller fjernes), `private.interpretation`, `reimport_*` og `creation_import*`, til COMMIT. Gæsternes læsninger af person og
+  family venter altså, mens den kører (lokalt 166 ms i alt med før-målingen, sætningerne 51 ms, største 9 ms). `lock_timeout` er 2 s.
+- **Når importer er kørt,** nægter den (datavagten). Så er vejen fremad-rettelse: en ny navngiven blok gennem samme ceremoni.
+  Restore af backuppen sletter alt, der er skrevet i prod efter backuppen, og er kun sidste udvej.
+- **Bevis lokalt (20/12):** begge blokke → fortryd → katalogsnapshot og `pg_dump --schema-only` af public/private er identiske
+  med basen fra `65725957` (0 afvigelser: funktioner med md5, `search_path`, SECURITY DEFINER, ejer og ACL; tabeller, kolonner,
+  constraints, indeks, triggere, politikker, view og rettigheder). Fortrydelsen nægtede ved en ændret krop i en ny og i en
+  erstattet funktion (`L1B_DDL_FORTRYD_DRIFT`), ved en række i `creation_import` og i `creation_import_slettetilladelse`
+  (`L1B_DDL_FORTRYD_DATA`) og ved anden kørsel (`L1B_FOER_TILSTAND`/`L1B_DDL_FORTRYD_TILSTAND`); kataloget var uændret efter
+  hvert stop. Blokkene kunne lægges på igen bagefter (`DEPLOY_OK`, `EFTER_OK`).
+- **Fortryd-filen er genereret** af `tools/7b-l1b-ddl/gen-ddl-fortryd.py` fra to lokale, syntetiske baser (bygget fra
+  `65725957`, og samme base med begge blokke). Ændres en blok, skal filen genereres igen, og dens SHA-256 opdateres i
+  `koer-blok.zsh`, generalprøven og tabellen i afsnit 0.
 
 ### 7.3 Ældre DDL-fortryd-filer, der rammer de samme funktioner
 
+Prøvet 20/12: hver fil kørt i én transaktion mod en lokal base med begge L1b-blokke.
+
 | Fil | Rører | Efter L1b-DDL |
 |---|---|---|
-| `2026-12-10-steder-navneform-ddl-fortryd.sql` | `kortred_7b_aaben`, `red_fortryd_change_set`, `red_slet_person_helt`, `person_purge_*`, `creation_import_tabelklasse` | **Nægter** (md5-driftvagt, »intet fortrudt«). Korrekt adfærd (slutreview fund 2c): steder-navneform kan ikke længere fortrydes med den fil. |
-| `2026-12-12-steder-navneform-detalje-ddl-fortryd.sql` | `red_fortryd_change_set`, `person_purge_undtagelser` | **Må ikke køres.** Filen har ingen md5-driftvagt og ville lydløst lægge 7e712234's krop af `red_fortryd_change_set` og `person_purge_undtagelser` oven på L1b's (B52a og importvagten forsvinder). Den lukker også af sig selv, så snart et navneformkald har skrevet et snapshot med `detalje_redaktion`. |
-| `2026-12-04-import-evidens-l1a-fortryd.sql` | `validate_reimport_*`, `red_finalize_reimport`, `red_reimport_batch_result` | Nægter (md5-driftvagt). |
-| `2026-12-02-kort-spor3-perioder-fortryd.sql` | `person_purge_undtagelser`, `creation_import_projektion` | Nægter (md5-driftvagt; har gjort det siden senere blokke). |
-| `2026-12-07-kortredaktoer-602-ddl-fortryd.sql` | dropper `kortred_7b_aaben(text,bigint)` (ikke jsonb-varianten, som L1b ændrer) | Ikke vurderet mod L1b; kør den ikke uden en ny vurdering. |
+| `2026-12-10-steder-navneform-ddl-fortryd.sql` | `kortred_7b_aaben`, `red_fortryd_change_set`, `red_slet_person_helt`, `person_purge_*`, `creation_import_tabelklasse` | **Nægter** (`STEDER_NAVNEFORM_FORTRYD_DRIFT`, md5-driftvagt). Korrekt adfærd (slutreview fund 2c). |
+| `2026-12-12-steder-navneform-detalje-ddl-fortryd.sql` | `red_fortryd_change_set`, `person_purge_undtagelser` | **Forældet, nægter nu** (`STEDER_NAVNEFORM_DETALJE_FORTRYD_FORAELDET`). Filen havde ingen md5-driftvagt og lagde 7e712234's kroppe oven på L1b's (prøvet før rettelsen). Den nye vagt øverst stopper, når PR 2's `kraev_egen_person`, PR 3's `import_fortryd_beregn` eller kolonnen `creation_import.koersel` findes. Efter L1b's DDL-fortryd virker filen igen. `test-steder-navneform-detalje-upgrade.sh` er grøn (kørt på 14e80e01's træ med den nye fil). |
+| `2026-12-04-import-evidens-l1a-fortryd.sql` | `validate_reimport_*`, `red_finalize_reimport`, `red_reimport_batch_result` | Nægter (`IMPORT_EVIDENS_FORTRYD_DRIFT`). |
+| `2026-12-02-kort-spor3-perioder-fortryd.sql` | `person_purge_undtagelser`, `creation_import_projektion` | Nægter (`KORT_PERIODER_FORTRYD_DRIFT`). |
+| `2026-12-07-kortredaktoer-602-ddl-fortryd.sql` | dropper `kortred_7b_aaben(text,bigint)` og kortredaktørens RPC'er | Kører, men rører ingen af L1b's 89 funktioner (L1b ændrer jsonb-varianten, som ikke kalder bigint-varianten). |
+| `2026-12-08-steder-kontekst-ddl-fortryd.sql`, `2026-12-03-kort-spor2-ddl-fortryd.sql` | egne funktioner | Kører, rører ingen af L1b's objekter. |
 
 ## 8. Kendte rester
 
