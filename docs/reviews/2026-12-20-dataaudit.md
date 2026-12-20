@@ -101,7 +101,7 @@ Kørslen stopper, før noget skrives, hvis en række ikke står som målt. Antal
 **Kørslen**
 
 - Runbooken er øvet lokalt og derefter prøvet og kørt i prod af projektejeren 2026-12-20.
-- Kontrollerne er kørt mod prod én for én af agenterne. Den samlede `audit.zsh` er ikke kørt mod prod; K4-04, K4-05 og K4-12 mangler en kørsel i deres endelige form.
+- Den samlede `audit.zsh` er kørt mod prod 2026-12-20 efter rettelserne: `DATAAUDIT_OK: 59 kontroller, 0 nye i de pålidelige`. De nye træf på kandidatlisterne er ikke gennemgået enkeltvis ud over fundene i denne rapport.
 - 35 kandidatlister er kun prøvet for, om de kan køre, og om de skjuler levende. K4-10 er aldrig prøvet på en kendt fejl.
 
 **Data uden for rækkevidde**
