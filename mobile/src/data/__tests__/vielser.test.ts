@@ -1,7 +1,7 @@
 // Paritetsplanens batch 6: ⚭-datoer på mobilen. Hentningen deler id-listerne i bidder à højst 200 (gæsteloftet),
 // og enhver fejl i kæden giver ingen ⚭ frem for en fejlet skærm.
 import { buildModel, familieIderForPerson, vielseVisningPrAegtefaelle, type Db } from '@daa/core';
-import { hentVielsesDatoer, hentVielsesSteder, vielsesFamilier, VIELSE_BID } from '../vielser';
+import { hentParKilder, hentVielsesDatoer, hentVielsesSteder, vielsesFamilier, VIELSE_BID } from '../vielser';
 
 type Rows = Record<string, unknown[] | 'fejl' | 'kast'>;
 // Filtrerer på .in()-listen (som PostgREST), så hver bid kun får sine egne rækker.
@@ -159,5 +159,19 @@ describe('hentVielsesSteder', () => {
     expect(await hentVielsesSteder(fakeSb({ ...grundlag(), fact: art }).sb, ['100'])).toEqual({});
     expect(await hentVielsesSteder(null, ['100'])).toEqual({});
     expect(await hentVielsesSteder(fakeSb({}).sb, [])).toEqual({});
+  });
+});
+
+describe('hentParKilder', () => {
+  const data = {
+    fact: [{ id: 1, subjekt_id: 100, faktatype: 'vielse' }, { id: 2, subjekt_id: 100, faktatype: 'skilsmisse' }],
+    conclusion: [{ target_id: 1, valgt_assertion_id: 11 }, { target_id: 2, valgt_assertion_id: 12 }],
+    assertion: [{ id: 11, target_id: 1 }, { id: 12, target_id: 2 }],
+    citation: [{ assertion_id: 11, source_id: 1 }, { assertion_id: 12, source_id: 3 }],
+  };
+  test('kilderne for den valgte påstand pr. familie og type; fejl og ingen klient giver {}', async () => {
+    expect(await hentParKilder(fakeSb(data).sb, ['100'])).toEqual({ '100': { vielse: ['1'], skilsmisse: ['3'] } });
+    expect(await hentParKilder(fakeSb({ ...data, citation: 'fejl' }).sb, ['100'])).toEqual({});
+    expect(await hentParKilder(null, ['100'])).toEqual({});
   });
 });

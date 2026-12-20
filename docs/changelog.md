@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-20 — Uenige vielses- og skilsmissedatoer får en note
+
+Er de to udgaver uenige om, hvornår et par blev gift eller skilt, står den anden udgaves dato nu under ægteskabet:
+»DAA 1939 skriver: ⚭ 24. okt. 1708«. Før vandt én dato uden besked. Web og mobil; ingen databaseændring. Fundet af
+dataauditten (seks par: 237, 282, 294, 306, 407 og 526).
+
+- Den mest præcise dato vises stadig; er to lige præcise, vinder nyeste udgave.
+- Et år og en dag i samme år er ikke uenige, og »ca.« tillader to års afstand.
+- Kan datoens udgave ikke afgøres, skrives ingen note. Er stedet også uenigt, står begge dele i samme note.
+
 ## 2026-12-20 — Dataaudit og ti rettelser
 
 Ny skrivebeskyttet kvalitetskontrol af hele basen, som køres efter hver import (`tools/dataaudit/README.md`): 59

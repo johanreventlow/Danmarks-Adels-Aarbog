@@ -99,39 +99,95 @@ export function vielsesStederPrFamilie(
   return ud;
 }
 
+// Hvilke kilder (source-id'er) familiens vielse og skilsmisse er citeret fra, så en uenig dato kan tilskrives sin udgave.
+// Den valgte påstands kilder gælder; har den ingen (en redaktørs dato med fri kildetekst), bruges kilderne på faktummets
+// øvrige påstande. Mangler familien her, er udgaven ukendt, og der skrives ingen note.
+export type ParKilder = { vielse: string[]; skilsmisse: string[] };
+
+export function parKilderPrFamilie(
+  facts: readonly { id: VielseId; subjekt_id: VielseId; faktatype: string }[],
+  konkl: readonly { target_id: VielseId; valgt_assertion_id: VielseId | null }[],
+  assertions: readonly { id: VielseId; target_id: VielseId }[],
+  citationer: readonly { assertion_id: VielseId; source_id: VielseId | null }[],
+): Record<string, ParKilder> {
+  const kilderFor = (ider: Set<string>) =>
+    citationer.filter((c) => c.source_id != null && ider.has(String(c.assertion_id))).map((c) => String(c.source_id));
+  const ud: Record<string, ParKilder> = {};
+  for (const f of facts) {
+    const valgt = konkl.find((c) => String(c.target_id) === String(f.id))?.valgt_assertion_id;
+    if (valgt == null || (f.faktatype !== 'vielse' && f.faktatype !== 'skilsmisse')) continue;
+    const egne = kilderFor(new Set([String(valgt)]));
+    const kilder = egne.length ? egne
+      : kilderFor(new Set(assertions.filter((a) => String(a.target_id) === String(f.id)).map((a) => String(a.id))));
+    const par = (ud[String(f.subjekt_id)] ??= { vielse: [], skilsmisse: [] });
+    par[f.faktatype] = [...new Set([...par[f.faktatype], ...kilder])];
+  }
+  return ud;
+}
+
+// Den ene kendte udgave blandt kilderne og dens rang (0 = nyeste); null, når ingen eller flere udgaver er kilde.
+export function udgaveForKilder(kilder: readonly string[], udgaver: readonly Udgave[]): { udgave: Udgave; rang: number } | null {
+  const kendte = sorterUdgaver([...udgaver]).map((udgave, rang) => ({ udgave, rang })).filter((u) => kilder.includes(u.udgave.sourceId));
+  return kendte.length === 1 ? kendte[0] : null;
+}
+
+// Kan to viste datoer (»⚭ 24. okt. 1708«, »⚭ 1708«, »⚭ ca. 1708«, »skilt 1883«) ikke være samme dag? En dag og dens år er
+// forenelige; »ca.« tillader to års afstand (som dataauditten); en tekst uden år kan ikke være uenig.
+export function datoTeksterUenige(a: string, b: string): boolean {
+  const aar = (t: string) => /(\d{3,4})$/.exec(t);
+  const [x, y] = [aar(a), aar(b)];
+  if (!x || !y || a === b) return false;
+  const afstand = Math.abs(Number(x[1]) - Number(y[1]));
+  if (/ca\. /.test(a) || /ca\. /.test(b)) return afstand > 2;
+  const dag = (t: string) => /\d+\. \S+ \d{3,4}$/.test(t);
+  return afstand > 0 || (dag(a) && dag(b));
+}
+
 export type VielseVisning = { tekst: string; noter: string[] };
 
-type Post = { dato: string; sted: StedForFaktum | null; udgave: Udgave | null; rang: number | null };
+type Post = { dato: string; datoUdgave: { udgave: Udgave; rang: number } | null; sted: StedForFaktum | null; udgave: Udgave | null; rang: number | null };
 
-// Pr. ægtefælle (person-id): vielsestekst (dato · sted) og noter om andre udgavers uenige sted. Datoen vælges som før
-// (mest præcise). Kan udgaven for et sted ikke afgøres (ingen eller flere kendte udgaver som kilde), gættes der ikke:
+// Pr. ægtefælle (person-id): vielsestekst (dato · sted) og noter om andre udgavers uenige dato og sted. Den mest præcise
+// dato vises; er to lige præcise, vinder nyeste udgave. En anden udgaves uenige dato bliver en note (»DAA 1939 skriver:
+// ⚭ 24. okt. 1708«), når begge datoers udgave er kendt (kilder); er dens sted også uenigt, står det i samme note.
+// Kan udgaven for et sted ikke afgøres (ingen eller flere kendte udgaver som kilde), gættes der ikke:
 // er stederne uenige, vises intet sted og ingen note; er de forenelige, vises stedet uden note.
 export function vielseVisningPrAegtefaelle(
   aegteskaber: readonly { spouseId: string | null; familyId: string }[],
   datoer: Record<string, string>,
   steder: Record<string, VielsesSted>,
   udgaver: readonly Udgave[],
+  kilder: Record<string, ParKilder> = {},
 ): Record<string, VielseVisning> {
-  const sorteret = sorterUdgaver([...udgaver]);
-  const udgaveFor = (kilder: string[]): Udgave | null => {
-    const kendte = sorteret.filter((u) => kilder.includes(u.sourceId));
-    return kendte.length === 1 ? kendte[0] : null;
-  };
   const prSpouse = new Map<string, Post[]>();
   for (const a of aegteskaber) {
     if (!a.spouseId) continue;
     const v = steder[a.familyId];
-    const udgave = v ? udgaveFor(v.kilder) : null;
+    const u = v ? udgaveForKilder(v.kilder, udgaver) : null;
     (prSpouse.get(a.spouseId) ?? prSpouse.set(a.spouseId, []).get(a.spouseId)!).push({
-      dato: datoer[a.familyId] ?? '', sted: v?.sted ?? null, udgave, rang: udgave ? sorteret.indexOf(udgave) : null,
+      dato: datoer[a.familyId] ?? '', sted: v?.sted ?? null, udgave: u?.udgave ?? null, rang: u?.rang ?? null,
+      datoUdgave: udgaveForKilder(kilder[a.familyId]?.vielse ?? [], udgaver),
     });
   }
   const ud: Record<string, VielseVisning> = {};
   for (const [spouse, poster] of prSpouse) {
-    const dato = poster.reduce((bedst, p) => (vielsePraecision(p.dato) > vielsePraecision(bedst) ? p.dato : bedst), '');
+    const datoHoved = poster.reduce((bedst, p) => {
+      const forskel = vielsePraecision(p.dato) - vielsePraecision(bedst.dato);
+      const nyere = p.datoUdgave != null && bedst.datoUdgave != null && p.datoUdgave.rang < bedst.datoUdgave.rang;
+      return forskel > 0 || (forskel === 0 && nyere) ? p : bedst;
+    });
+    const dato = datoHoved.dato;
+    // Andre udgavers uenige datoer pr. rang; kun når den viste datos egen udgave er kendt (gæt ikke).
+    const uenigeDatoer = new Map<number, { udgave: Udgave; datoer: string[] }>();
+    for (const p of poster) {
+      if (!datoHoved.datoUdgave || !p.datoUdgave || p.datoUdgave.rang === datoHoved.datoUdgave.rang || !datoTeksterUenige(dato, p.dato)) continue;
+      const n = uenigeDatoer.get(p.datoUdgave.rang) ?? { udgave: p.datoUdgave.udgave, datoer: [] };
+      if (!n.datoer.includes(p.dato)) n.datoer.push(p.dato);
+      uenigeDatoer.set(p.datoUdgave.rang, n);
+    }
     const medSted = poster.filter((p): p is Post & { sted: StedForFaktum } => p.sted != null);
     const hoved = vaelgHoved(medSted);
-    const noter: string[] = [];
+    const noterPrRang = new Map<number, string>();
     if (hoved && hoved.rang != null) {
       const prUdgave = new Map<number, { udgave: Udgave; navne: string[]; sammeDato: boolean }>();
       for (const p of medSted) {
@@ -141,10 +197,17 @@ export function vielseVisningPrAegtefaelle(
         if (p.dato && p.dato === dato) n.sammeDato = true;
         prUdgave.set(p.rang, n);
       }
-      for (const [, n] of [...prUdgave].sort((a, b) => a[0] - b[0])) {
-        noter.push(udgaveNoteTekst({ art: 'sted', udgave: n.udgave, steder: n.navne, sammeDato: n.sammeDato }));
+      for (const [rang, n] of prUdgave) {
+        const d = uenigeDatoer.get(rang);
+        noterPrRang.set(rang, d
+          ? udgaveNoteTekst({ art: 'skriver', udgave: n.udgave, vaerdier: [`${d.datoer.join('; ')} · ${n.navne.join('; ')}`] })
+          : udgaveNoteTekst({ art: 'sted', udgave: n.udgave, steder: n.navne, sammeDato: n.sammeDato }));
       }
     }
+    for (const [rang, d] of uenigeDatoer) {
+      if (!noterPrRang.has(rang)) noterPrRang.set(rang, udgaveNoteTekst({ art: 'skriver', udgave: d.udgave, vaerdier: d.datoer }));
+    }
+    const noter = [...noterPrRang].sort((a, b) => a[0] - b[0]).map(([, n]) => n);
     const tekst = dato && hoved ? `${dato} · ${hoved.sted.navn}` : dato || (hoved ? `⚭ ${hoved.sted.navn}` : '');
     if (tekst || noter.length) ud[spouse] = { tekst, noter };
   }
