@@ -27,8 +27,8 @@ databaseændring. Mobil: følger i issue, spærringen kommer til mobilen med dat
   våbenejere, kortredaktøren (punkt, navn, flytning), OCR-panelet og begrundelser i feed-styringen.
 - **Logout lukker altid:** bliver redaktøren logget ud, eller skifter brugeren, i en anden fane, lukkes arbejdsbordet
   straks, også med ugemt tekst og åbne dialoger, for siden viser oplysninger om nulevende. Et svar, der kommer bagefter,
-  åbner intet, og en række af ændringer fortsætter ikke i den næste brugers navn (undtaget en billedfil, der allerede er
-  ved at blive sendt). Kun redaktørens eget »Log ud« spørger først.
+  åbner intet. »Opret person«, afvisning af flere kandidater og sammenlægning af steder fortsætter ikke i den næste
+  brugers navn. Kun redaktørens eget »Log ud« spørger først.
 - **Browserprøver (19, tre kørsler i træk):** `web/e2e/redaktion-tillid.spec.ts` og `web/e2e/router-historik.spec.ts`
   trykker rigtigt på tilbage og frem, også hurtigt to gange og efter genindlæsning. »Annullér« og Escape er prøvet med
   øvetilstand slået fra, så et udført kald ville kunne ses. De kører mod en mock, der registrerer og afviser enhver
@@ -36,7 +36,9 @@ databaseændring. Mobil: følger i issue, spærringen kommer til mobilen med dat
 - **Kendte rester:** øvetilstand er stadig slået til ved hver indlæsning. »Fortryd« i kvitteringen og et nyt
   historikpanel kommer i PR 3. Spærringerne er kun håndhævet i webappen, ikke i databasen (PR 2); mobil og scripts kan
   stadig slette bogens udsagn. To redaktører, der retter samme sted eller gods samtidig, kan stadig overskrive
-  hinanden; det kræver en versionsvagt i databasen. Browserprøverne kører ikke mod en rigtig base, og ændringerne er
+  hinanden; det kræver en versionsvagt i databasen. Skifter brugeren i en anden fane, mens et billede sendes eller
+  erstattes, eller mens »Prøv oprydning igen« kører, kan resten stadig blive sendt i den næste brugers navn (PR 3).
+  Svarer databasen aldrig, bliver en bekræftelsesdialog stående til genindlæsning (PR 3). Browserprøverne kører ikke mod en rigtig base, og ændringerne er
   endnu ikke prøvet i preview sammen med projektejeren.
 
 ## 2026-12-20 — »Er vi i familie?« kender ægtefæller og forskellige linjer; forsidens datafil og låsetesten rettet
