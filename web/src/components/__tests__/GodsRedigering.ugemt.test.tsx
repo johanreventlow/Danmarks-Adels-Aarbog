@@ -90,6 +90,17 @@ describe('tilføj ejer med forvalgt person', () => {
   });
 });
 
+test('hører under: kilden bliver stående efter et gem, og at rydde den er ikke en ugemt ændring', async () => {
+  render(side());
+  udfyldHoererUnder();
+  await act(async () => { klik('Sæt under majorat'); });
+  expect(felt('hu-kilde--1').value).toBe('3');
+  skriv('hu-kilde--1', '');
+  expect(noegler()).toEqual([]);
+  skriv('hu-citat--1', 'ny ordlyd');
+  expect(noegler()).toEqual(['gods:-1:hoerer-under']);
+});
+
 describe.each([
   { form: 'navn og art', noegle: 'gods:-1:navn', navn: 'Gods: navn og art', id: 'gods-navn--1', udfyld: () => skriv('gods-navn--1', 'Nyt eksempel'), gem: 'Gem navn og art', bagefter: 'Nyt eksempel' },
   { form: 'hører under', noegle: 'gods:-1:hoerer-under', navn: 'Gods: hører under', id: 'hu-citat--1', udfyld: udfyldHoererUnder, gem: 'Sæt under majorat', bagefter: '' },

@@ -230,3 +230,20 @@ test('»Bliv« efter »Tilføj gods« efterlader ikke et forvalg: åbnes godset 
   expect(valgt()).toBe('');
   expect(felt('te-person--2').value).toBe('');
 });
+
+test('en ny ejer gemt LIVE: kvitteringen siger det, ejerlisten hentes igen, og formularen er tom', async () => {
+  render(<App />);
+  await screen.findByText('Ingen ejere registreret.');
+  live();
+  skriv('te-person--1', 'anna');
+  klik('Anna Eksempel · 1750-1810 · #-70');
+  skriv('te-kilde--1', '3'); skriv('te-citat--1', 'opdigtet ordlyd');
+  mocks.fetchGodsEjerforhold.mockResolvedValue([{ relationId: '-5', personId: '-70', rolle: 'ejer', periode: null, udgave: 'Eksempeludgave' }]);
+  klik('Tilføj ejer');
+  expect(await screen.findByRole('link', { name: /Anna Eksempel/ })).toBeTruthy();
+  expect(mocks.submitChange).toHaveBeenCalledTimes(1);
+  expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'tilfoejEjerforhold', subjektId: '-1', payload: { personId: '-70', sourceId: 3, citat: 'opdigtet ordlyd' } });
+  expect(document.querySelector('[data-kvittering]')!.textContent).toContain('Ejerforhold tilføjet');
+  expect(felt('te-citat--1').value).toBe('');
+  expect(noegler()).toEqual([]);
+});
