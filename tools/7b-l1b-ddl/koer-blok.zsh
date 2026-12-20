@@ -35,7 +35,7 @@ SHA_LAASE=07f4bfb2f18d39983fba30d946c2fda614f51263f841e34fbd85113571f55e66
 SHA_ENHEDER=3d37f81ec78648350f2e2f1e1bb8bd5cb3dab33b0952c65378ff03ec2ddcee17
 ENHEDER=(import-rygrad-l1b import-fortryd-l1b import-evidens-l1a creation-import-l0 kortredaktoer-602 steder-kontekst steder-navneform)
 
-COMMITTET=0
+COMMITTET=0; NABO_ROED=0
 stop() {
   print -u2 -- "STOP: $1"
   (( COMMITTET )) && print -u2 -- "BLOKKEN ER COMMITTET — kør den ikke igen; gå til runbookens efterkontrol"
@@ -135,13 +135,18 @@ laes_foer() {  # læsende før-måling; $1 = udskriftsfil
 efterkontrol() {
   local fejl=0 ud
   laes_foer $UD/efter-$STEMPEL.txt || fejl=1
-  grep -q 'L1B_FOER_OK: tilstand' $UD/efter-$STEMPEL.txt || fejl=1
+  grep -q 'L1B_FOER_OK: tilstand efter' $UD/efter-$STEMPEL.txt || { print "Før-målingen gav ikke tilstand efter"; fejl=1; }
+  # Blokkenes to enheder afgør resultatet. De fem naboenheder er information: en af dem kan være rød i prod af en ældre
+  # grund, og blokkene er allerede committet, når de køres. En rød naboenhed skal afklares, men ruller intet tilbage.
   for e in $ENHEDER; do
     ud=$UD/efter-$STEMPEL-$e.txt
     if "${P[@]}" -1 -c 'SET TRANSACTION READ ONLY' -f $T/v-$e.sql > $ud 2>&1 && grep -q "OK: $e" $ud; then
       print "Verify $e: OK"
-    else
+    elif [[ $e == import-rygrad-l1b || $e == import-fortryd-l1b ]]; then
       print "Verify $e: FEJL — $(grep -m1 -oE '(VERIFY_FAILED|FEJL|ERROR).*' $ud | cut -c1-200)"; fejl=1
+    else
+      print "Verify $e: FEJL (naboenhed, information; afklar før merge) — $(grep -m1 -oE '(VERIFY_FAILED|FEJL|ERROR).*' $ud | cut -c1-200)"
+      NABO_ROED=1
     fi
   done
   return $fejl
@@ -154,7 +159,7 @@ case $TILSTAND in
     ;;
   efter)
     efterkontrol || stop "efterkontrollen er ikke grøn (udskrifter i $UD)"
-    print "EFTER_OK"
+    print "EFTER_OK$( (( NABO_ROED )) && print " (men en naboenhed er rød — se ovenfor)")"
     ;;
   backup)
     f=$UD/daa-prod-$STEMPEL-foer-7b-l1b.dump
@@ -185,7 +190,7 @@ case $TILSTAND in
       fi
     else
       efterkontrol || stop "efterkontrollen er ikke grøn (udskrifter i $UD)"
-      print "DEPLOY_OK: begge blokke er i prod. Næste: get_advisors og runbookens efterkontrol"
+      print "DEPLOY_OK: begge blokke er i prod$( (( NABO_ROED )) && print " (men en naboenhed er rød — se ovenfor)"). Næste: get_advisors og runbookens efterkontrol"
     fi
     ;;
 esac
