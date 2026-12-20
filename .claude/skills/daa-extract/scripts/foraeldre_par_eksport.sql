@@ -2,6 +2,7 @@
 -- 7b L1b: eksport af børneklausuler og S3-navne til foraeldre_par.py (udled_par). Kun læsning, ÉN forespørgsel
 -- (ingen CREATE, da BEGIN READ ONLY forbyder det).
 -- Brug: psql -q -X -A -t -v import_id=<uuid> -f foraeldre_par_eksport.sql > eksport.json
+-- Kædens port (run_import_chain) kører selv denne fil mod databasen lige før krydstjekket; ingen eksportfil gemmes.
 -- Output: ÉT JSON-dokument {"records": [...], "klausuler": [...], "s3_navne": [...]}. Placeringer kommer fra S4
 -- (kædens verificerede placeringsmanifester), ikke fra databasen. Teksten selv eksporteres ikke, kun tegnspænd.
 --   records:   {record_key, occurrence_id} for HVER record, eksporten scannede (rec-sættet nedenfor). Kæden kræver, at

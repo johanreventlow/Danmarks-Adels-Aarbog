@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import uuid
 
 import pytest
@@ -641,11 +642,8 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path, ca
     keys = sorted(e["noegle"]["record_key"] for e in preview["elementer"] if e["dependency_class"] == "record_placement")
     navn = {"predicate": "person.name", "interpretation_key": "i-1", "record_key": keys[0], "fornavn": "Testa"}
     records = _records(preview)
-    eksport = write(tmp_path / "krydstjek-eksport.json", {"import_id": IMPORT_ID, "records": records, "klausuler": [],
-                                                          "s3_navne": [navn], "placerede": []})
-    eksport_sha = hashlib.sha256(eksport.read_bytes()).hexdigest()
-    options = {**phase2, "s3_manifester": manifests, "s3_pakke_sha": frozen_sha, "krydstjek_eksport": eksport,
-               "krydstjek_eksport_sha": eksport_sha}
+    gyldig = {"import_id": IMPORT_ID, "records": records, "klausuler": [], "s3_navne": [navn], "placerede": []}
+    options = {**phase2, "s3_manifester": manifests, "s3_pakke_sha": frozen_sha, "psql": FakePsql(gyldig)}
     assert run_chain(chain_path, modus="apply", runner=replay, **options)["status"] == "stoppet"
     assert not any(path.endswith("/08.json") for path in calls)
     calls.clear()
@@ -656,19 +654,12 @@ def test_s3_forberedelse_pinner_profiler_og_stopper_foer_s4(inputs, tmp_path, ca
     assert calls[-4:-2] == [str(path) for path in manifests]
     assert done["krydstjek"]["afviger"] == [] and done["krydstjek"]["ok"] == 0
 
-    # Krydstjekket er en port: uden eksport stopper kæden.
+    # Eksportens grundlag: tom eksport, anden import, fremmed record og manglende placerede afvises.
     calls.clear()
-    manglende = {k: v for k, v in options.items() if k != "krydstjek_eksport"}
-    assert run_chain(chain_path, modus="apply", runner=replay, **manglende)["fejl"].startswith("KAEDE_KRYDSTJEK_MANGLER")
-    # Eksportens grundlag: forkert sha, tom eksport, anden import, fremmed record og manglende placerede afvises.
-    def eksport_fejl(indhold, sha=None):
-        fil = write(tmp_path / "eksport-fejl.json", indhold)
-        res = run_chain(chain_path, modus="apply", runner=replay, **{
-            **options, "krydstjek_eksport": fil, "krydstjek_eksport_sha": sha or hashlib.sha256(fil.read_bytes()).hexdigest()})
-        return res["fejl"]
 
-    gyldig = {"import_id": IMPORT_ID, "records": records, "klausuler": [], "s3_navne": [navn], "placerede": []}
-    assert eksport_fejl(gyldig, "0" * 64).startswith("KAEDE_KRYDSTJEK_EKSPORT_UGYLDIG")   # forkert_eksport_sha_afvises
+    def eksport_fejl(indhold):
+        return run_chain(chain_path, modus="apply", runner=replay, **{**options, "psql": FakePsql(indhold)})["fejl"]
+
     assert "tom eksport" in eksport_fejl({**gyldig, "s3_navne": []})
     assert "import_id" in eksport_fejl({**gyldig, "import_id": "andet"})
     assert "s3_navne[1]: record_key uden for eksportens records" in eksport_fejl(
@@ -847,7 +838,19 @@ def _ref(nr):
             "nr_from": nr, "nr_to": nr}
 
 
-def _eksport(tmp_path, kopi, f_key, *, klausuler=None, placerede=(), aendr=None, navn_="kopi-eksport.json"):
+class FakePsql:
+    """Fake psql-kalder (``PsqlKalder``): svarer med databasens aktuelle tilstand (eksportens JSON) og registrerer kald."""
+
+    def __init__(self, indhold=None, *, kode=0, stdout=None, stderr=""):
+        self.svar = (kode, json.dumps(indhold) if stdout is None else stdout, stderr)
+        self.kald: list = []
+
+    def __call__(self, fil, variabler):
+        self.kald.append((fil, variabler))
+        return self.svar
+
+
+def _eksport(tmp_path, kopi, f_key, *, klausuler=None, placerede=(), aendr=None):
     klausuler = klausuler if klausuler is not None else [(f_key, 2)]
     navn = {"predicate": "person.name", "interpretation_key": "i-1", "record_key": f_key, "fornavn": "Testa"}
     indhold = {
@@ -857,8 +860,7 @@ def _eksport(tmp_path, kopi, f_key, *, klausuler=None, placerede=(), aendr=None,
                       for k, nr in klausuler]}
     if aendr:
         aendr(indhold)
-    fil = write(tmp_path / navn_, indhold)
-    return {"krydstjek_eksport": fil, "krydstjek_eksport_sha": hashlib.sha256(fil.read_bytes()).hexdigest()}
+    return {"psql": FakePsql(indhold)}
 
 
 def _afgoerelses_sha(kopi, stoppet, record_key):
@@ -1031,7 +1033,6 @@ def test_alle_holdt_trin_springes(inputs, tmp_path):
     assert res["trin"][-1] == {"navn": trin["navn"], "klasse": "record_placement", "proeve": None, "exit": None,
                                "status": "trin_sprunget_alle_holdt"}
     assert not any(p.endswith(trin["manifest"]) or "afledt" in p for p in db.stier())
-    assert not (kopi / ric.KVITTERINGER).exists()   # intet placeringstrin er anvendt
     assert not list(mappe.glob("afledt-*"))
 
 
@@ -1059,20 +1060,15 @@ def test_afledt_manifest_autoriseres(inputs, tmp_path):
     assert json.loads(kald[1][kald[1].index("--authorization") + 1]) == {"id": str(uuid.UUID(int=0x4242))}
     assert res["trin"][-1]["status"] == "finalized"
     assert not any(str(kopi / trin["manifest"]) in a or original_sha in a for a in db.argv)
-    # Kvitteringen: det afledte manifest blev anvendt og placerede kun forælderen.
-    kvittering = read(kopi / ric.KVITTERINGER)
-    assert kvittering["trin"][trin["navn"]] == [{"manifest_sha256": sha, "status": "finalized", "record_keys": [f_key]}]
-    assert ((kopi / ric.KVITTERINGER).stat().st_mode & 0o777) == 0o600
 
 
 def test_hold_tilbage_paa_frisk_kaede_virker(inputs, tmp_path):
-    """En frisk kæde (ingen kvitteringer, intet placeret): hold_tilbage virker uden nogen prøve af originalen (runneren
+    """En frisk kæde (intet placeret): hold_tilbage virker uden nogen prøve af originalen (runneren
     fejler, hvis kæden rører den), og kæden er færdig."""
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)
     options.update(_eksport(tmp_path, kopi, f_key))
     trin = _placeringstrin(kopi)
     stoppet = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
-    assert not (kopi / ric.KVITTERINGER).exists()
     _, afg = _afgoerelsesfil(tmp_path, kopi, stoppet, "afg", {b_key: "hold_tilbage"})
     db = S3Runner(options["s3_manifester"], forbudt=[kopi / trin["manifest"]])
     res = _koer(kopi, db, **options, **afg)
@@ -1080,10 +1076,10 @@ def test_hold_tilbage_paa_frisk_kaede_virker(inputs, tmp_path):
     assert res["krydstjek"]["hold_tilbage"] == [b_key] and res["krydstjek"]["uafklaret"] == [b_key]
 
 
-def test_foraeldet_eksport_efter_s4_afvises(inputs, tmp_path):
-    """C1's forløb: kørsel 1 holder barnet tilbage og anvender det afledte manifest D1, der placerer forælderen F
-    (kvitteringen skrives). Kørsel 2 med en forældet eksport (tom placerede), hvor også F afviger og holdes tilbage,
-    stopper med KAEDE_KRYDSTJEK_EKSPORT_FORAELDET: kvitteringen viser F placeret, eksporten gør ikke."""
+def test_krydstjek_eksport_frisk_ved_porten(inputs, tmp_path):
+    """Task 20: porten kører selv eksporten mod databasen. Kørsel 1 anvender S4 (D1 placerer forælderen F); kørsel 2 uden
+    noget lokalt spor og med en ældre, ugyldig eksportfil i mappen får databasens aktuelle tilstand (F placeret), og en
+    afgørelse hold_tilbage på F stopper med ALLEREDE_PLACERET i stedet for at melde F uafklaret."""
     kopi, f_key, b_key, options = _gate(inputs, tmp_path)
     options.update(_eksport(tmp_path, kopi, f_key))
     trin = _placeringstrin(kopi)
@@ -1098,32 +1094,59 @@ def test_foraeldet_eksport_efter_s4_afvises(inputs, tmp_path):
     foerste = _koer(kopi, S3Runner(options["s3_manifester"], finalized=[d1]), kaede="kaede-koersel.json",
                     **options, **afg)
     assert foerste["status"] == "faerdig", foerste.get("fejl")
-    assert read(kopi / ric.KVITTERINGER)["trin"][trin["navn"]][0]["record_keys"] == [f_key]
-
-    options.update(_eksport(tmp_path, kopi, f_key, klausuler=[(f_key, 2), (b_key, 1)], placerede=(),
-                            navn_="eksport-foraeldet.json"))
-    db = S3Runner(options["s3_manifester"], forbudt=[kopi / trin["manifest"]])
-    res = _koer(kopi, db, kaede="kaede-koersel.json", **options)
-    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_EKSPORT_FORAELDET"), res
-    assert f_key in res["fejl"]
-    # Også med afgørelser, der holder F tilbage: eksporten afvises, før afgørelserne bruges.
-    with_afg = dict(options)
-    _, afg2 = _afgoerelsesfil(tmp_path, kopi, {"krydstjek": {"afviger": [
-        {"record_key": k, "input_sha256": "0" * 64} for k in (f_key, b_key)]}}, "afg-2",
-        {f_key: "hold_tilbage", b_key: "hold_tilbage"})
+    assert [p.name for p in kopi.glob("*kvittering*")] == []   # kæden skriver ingen lokale spor af anvendelsen
+    (kopi / "kopi-eksport.json").write_text("ikke json")   # en ældre eksportfil læses aldrig
+    nu = {**json.loads(options["psql"].svar[1]), "placerede": [f_key], "klausuler": [
+        {"record_key": k, "occurrence_id": "o-" + k, "char_from": 0, "char_to": 20, "ref": _ref(nr)}
+        for k, nr in ((f_key, 2), (b_key, 1))]}
+    # Afgørelsernes input_sha256 hentes fra en venteprøve (egen fake), så den kontrollerede kørsel kalder psql én gang.
+    venter = _koer(kopi, S3Runner(options["s3_manifester"]), kaede="kaede-koersel.json",
+                   **{**options, "psql": FakePsql(nu)})
+    assert venter["status"] == "venter_paa_krydstjek", venter
+    _, afg2 = _afgoerelsesfil(tmp_path, kopi, venter, "afg-2", {f_key: "hold_tilbage", b_key: "hold_tilbage"})
+    psql = FakePsql(nu)
     res = _koer(kopi, S3Runner(options["s3_manifester"], forbudt=[kopi / trin["manifest"]]),
-                kaede="kaede-koersel.json", **with_afg, **afg2)
-    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_EKSPORT_FORAELDET"), res
+                kaede="kaede-koersel.json", **{**options, "psql": psql}, **afg2)
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_ALLEREDE_PLACERET"), res
     assert "uafklaret" not in res.get("krydstjek", {})
+    assert psql.kald == [(ric.HER / "foraeldre_par_eksport.sql", {"import_id": IMPORT_ID})]
 
 
-def test_kvittering_fra_anden_import_afvises(inputs, tmp_path):
-    """En fejlformet kvitteringsfil (eller fra en anden import) giver en kædefejl, ikke en stille tom vagt."""
+def test_krydstjek_eksport_psql_fejl_stopper_foer_s4(inputs, tmp_path):
+    """psql med returkode 1: KAEDE_KRYDSTJEK_EKSPORT_FEJL med kun første stderr-linje; ingen runnerkald for S4."""
     kopi, f_key, _, options = _gate(inputs, tmp_path)
-    options.update(_eksport(tmp_path, kopi, f_key))
-    write(kopi / ric.KVITTERINGER, {"import_id": str(uuid.UUID(int=0x0BAD)), "trin": {}})
-    res = _koer(kopi, S3Runner(options["s3_manifester"]), **options)
-    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KVITTERING_UGYLDIG"), res
+    psql = FakePsql(kode=1, stdout="hemmeligt-fornavn", stderr="psql: forbindelsen afvist\nmere\n")
+    db = S3Runner(options["s3_manifester"])
+    res = _koer(kopi, db, **{**options, "psql": psql})
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_EKSPORT_FEJL"), res
+    assert "forbindelsen afvist" in res["fejl"] and "mere" not in res["fejl"] and "hemmeligt-fornavn" not in str(res)
+    assert len(psql.kald) == 1 and not any(p.endswith("/08.json") or p.endswith(_placeringstrin(kopi)["manifest"])
+                                           for p in db.stier())
+
+
+def test_krydstjek_eksport_ikke_json_stopper_foer_s4(inputs, tmp_path):
+    """psql-uddata, der ikke er streng JSON, giver samme fejlkode; uddata (fornavne) optræder ikke i fejlen."""
+    kopi, f_key, _, options = _gate(inputs, tmp_path)
+    db = S3Runner(options["s3_manifester"])
+    res = _koer(kopi, db, **{**options, "psql": FakePsql(kode=0, stdout="Fornavnet Testa {")})
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KRYDSTJEK_EKSPORT_FEJL"), res
+    assert "Testa" not in str(res)
+    assert not any(p.endswith(_placeringstrin(kopi)["manifest"]) for p in db.stier())
+
+
+def test_standard_psql_argv(monkeypatch, tmp_path):
+    set_ = {}
+
+    def fake_run(argv, **kw):
+        set_["argv"], set_["kw"] = argv, kw
+        return subprocess.CompletedProcess(argv, 3, "ud", "fejl")
+
+    monkeypatch.setattr(ric.subprocess, "run", fake_run)
+    fil = tmp_path / "x.sql"
+    assert ric.standard_psql(fil, {"b": "2", "a": "1"}) == (3, "ud", "fejl")
+    assert set_["argv"] == ["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "a=1", "-v", "b=2",
+                            "-f", str(fil)]
+    assert set_["kw"] == {"capture_output": True, "text": True}
 
 
 def test_hold_tilbage_kun_eget_trin():
@@ -1168,7 +1191,7 @@ def _eksportfejl(inputs, tmp_path, *aendringer):
     fejl = []
     for i, aendr in enumerate(aendringer):
         db = S3Runner(options["s3_manifester"])
-        res = _koer(kopi, db, **options, **_eksport(tmp_path, kopi, f_key, aendr=aendr, navn_=f"eksport-{i}.json"))
+        res = _koer(kopi, db, **options, **_eksport(tmp_path, kopi, f_key, aendr=aendr))
         assert res["status"] == "stoppet", res
         assert not any(p.endswith("/08.json") for p in db.stier())
         fejl.append(res["fejl"])

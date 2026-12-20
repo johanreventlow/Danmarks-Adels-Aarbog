@@ -28,8 +28,10 @@ De testede placeringer er de verificerede, pinnede S4-placeringsmanifesters oper
 previewets placeringer (også `nej` og tilbageholdte). Porten verificerer alle placeringstrin, før den kører (et
 placeringstrin uden ``preview_sha256`` giver ``venter_paa_manifest``). Fasens hash-bundne
 ``preview.json`` skal være enig med operationerne om placeringen (``KAEDE_KRYDSTJEK_GRUNDLAG_AFVIGER``). Klausuler og
-S3-navne kommer fra ``--krydstjek-eksport`` (foraeldre_par_eksport.sql) med den godkendte
-``--krydstjek-eksport-sha256``. Eksporten skal tilhøre kædens import, dens ``records`` skal være præcis previewets
+S3-navne kommer fra en eksport, som porten selv kører mod databasen lige før porten (``foraeldre_par_eksport.sql``
+via psql; forbindelsen kommer kun fra libpq-miljøet, som runnerens; ``KAEDE_KRYDSTJEK_EKSPORT_FEJL`` ved psql-fejl eller
+uden JSON-svar, og psql's stdout bringes aldrig videre, da det rummer fornavne).
+Eksporten skal tilhøre kædens import, dens ``records`` skal være præcis previewets
 source_evidence-records (fuldstændighed), hver række skal have den form, udled_par forventer, og en record_key i
 ``records``, den skal nævne de allerede placerede records og må ikke være tom (``KAEDE_KRYDSTJEK_EKSPORT_UGYLDIG`` med
 rækkens indeks). Er der en afviger (barnets slægtled er ikke forælderens + 1), stopper
@@ -41,18 +43,9 @@ forskellen, parrets kilde og for en klausulafledt afvigelse klausulens forekomst
 være én afgørelse pr. record. En afgørelse, der ikke passer til en aktuel afvigelse, står i
 ``krydstjek.forældede_afgoerelser``. ``par_forkert`` lukker kun den afgjorte afvigelse (parret eller barnets plads i
 netop den klausul); placeringen står i S4.
-``hold_tilbage`` placerer ikke recorden (``uafklaret`` i rapporten). To fail-closed vagter sikrer, at en allerede
-placeret record ikke meldes uafklaret: (a) nævner eksportens ``placerede`` (databasens tilstand, da eksporten blev
-lavet) en tilbageholdt record, stopper kæden (``KAEDE_KRYDSTJEK_ALLEREDE_PLACERET``); (b) kædens egne kvitteringer
-(``kaede-kvitteringer.json`` i kørselsmappen: hvert anvendt placeringstrin, original eller afledt manifest, med sine
-record_keys, skrevet privat og atomisk efter anvendelsen eller en ``already_applied``-prøve) skal alle stå i
-``placerede``; ellers er eksporten fra før S4 (``KAEDE_KRYDSTJEK_EKSPORT_FORAELDET``). Kendt rest: vagt (b) bygger på
-kørselsmappens lokale kvitteringer. Mangler kvitteringen for et anvendt placeringstrin (slettet kvittering, nedbrud
-mellem anvendelse og kvittering, runnerfejl efter commit, ny kørselsmappe eller en kæde fra før kvitteringerne), og
-godkendes en forældet eksport, kan en placeret record meldes ``uafklaret``. Kvitteringerne er heller ikke bundet til
-databasen: genbruges kørselsmappen mod en frisk kopi med samme import, stopper kæden med
-``KAEDE_KRYDSTJEK_EKSPORT_FORAELDET``; brug en ny kørselsmappe. PR 4 (Task 20) lukker resten ved at lade kæden selv
-lave eksporten ved porten. Hvert placeringstrin med
+``hold_tilbage`` placerer ikke recorden (``uafklaret`` i rapporten). Vagt: nævner eksportens ``placerede`` (databasens tilstand lige før porten)
+en tilbageholdt record, stopper kæden (``KAEDE_KRYDSTJEK_ALLEREDE_PLACERET``); da eksporten er frisk, kan en
+placeret record ikke meldes ``uafklaret``. Rapporten bærer eksportens sha256 (``eksport_sha256``), kun som sporing. Hvert placeringstrin med
 tilbageholdte får et manifest afledt af de allerede
 verificerede bytes minus trinnets egne tilbageholdte (kun trinnets tælling justeres; ``afledt-<trin>.json`` skrives
 privat og atomisk ved siden af afgørelsesfilen). Holdes alle trinnets placeringer tilbage, springes trinnet over
@@ -146,6 +139,18 @@ RUNNER = HER / "apply_reimport.R"
 
 #: (returkode, stdout, stderr) for et runnerkald; kan erstattes i tests.
 Runner = Callable[[list], "tuple[int, str, str]"]
+
+#: (returkode, stdout, stderr) for et psql-kald med en SQL-fil og dens -v variabler; kan erstattes i tests.
+PsqlKalder = Callable[[Path, dict], "tuple[int, str, str]"]
+
+
+def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
+    # Forbindelsen kommer kun fra libpq-miljøet (PGHOST/PGDATABASE/… eller PGSERVICE/~/.pgpass), som runnerens.
+    argv = ["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1"]
+    for navn, vaerdi in sorted(variabler.items()):
+        argv += ["-v", f"{navn}={vaerdi}"]
+    r = subprocess.run([*argv, "-f", str(fil)], capture_output=True, text=True)
+    return r.returncode, r.stdout, r.stderr
 
 
 class KaedeFejl(Exception):
@@ -479,6 +484,7 @@ def _s3_replay(kaede, profiler, manifester, s3_sha, s1_records, runner):
 
 
 EKSPORT_UGYLDIG = "KAEDE_KRYDSTJEK_EKSPORT_UGYLDIG"
+EKSPORT_FEJL = "KAEDE_KRYDSTJEK_EKSPORT_FEJL"
 AFGOERELSER_UGYLDIG = "KAEDE_KRYDSTJEK_AFGOERELSER_UGYLDIG"
 TOM_AFGOERELSESPAKKE = {"schema_version": SCHEMA_VERSION_PAKKE, "import_key": "krydstjek-ingen-afgoerelser",
                         "profiles": [], "runner_output": [], "afgoerelser": []}
@@ -629,28 +635,37 @@ def _placeringer_i_s4(placeringstrin: dict, elementer: list) -> tuple[list[dict]
     return ud, oevrige
 
 
-def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, placeringstrin: dict, eksport_sti, eksport_sha,
+def _frisk_eksport(psql: PsqlKalder, kaede: dict) -> "tuple[dict, str]":
+    """Kør foraeldre_par_eksport.sql mod databasen for kædens import. Kun første stderr-linje bringes videre (højst 200
+    tegn); stdout rummer fornavne og kommer aldrig i en fejl. Returnerer eksporten og sha256 af stdout-bytes."""
+    import_id = kaede["import_id"]
+    _krav(isinstance(import_id, str) and UUID_RE.fullmatch(import_id) is not None, EKSPORT_FEJL, "import_id er ikke et uuid")
+    kode, stdout, stderr = psql(HER / "foraeldre_par_eksport.sql", {"import_id": import_id})
+    if kode != 0:
+        linje = next((l for l in stderr.splitlines() if l.strip()), "")
+        raise KaedeFejl(EKSPORT_FEJL, f"psql exit {kode}" + (f", {linje[:200]}" if linje else ""))
+    try:
+        strict_json_loads(stdout)
+        eksport = json.loads(stdout)
+    except (ValueError, TypeError):
+        raise KaedeFejl(EKSPORT_FEJL, "psql-uddata er ikke JSON") from None
+    return eksport, hashlib.sha256(stdout.encode("utf-8")).hexdigest()
+
+
+def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, placeringstrin: dict, psql: PsqlKalder,
                afgoerelser_sti, afgoerelser_sha) -> dict:
     """Porten mellem S3 og S4 (7b L1b): placeringerne er de verificerede S4-operationers grundlag (``placeringstrin``:
-    {trinnavn: (filsha, manifest)}), holdt op mod kædens hash-bundne preview; klausuler og S3-navne fra den godkendte
-    eksport (efter S3), menneskets valg fra den godkendte afgørelsesfil. Resultatet er
+    {trinnavn: (filsha, manifest)}), holdt op mod kædens hash-bundne preview; klausuler og S3-navne fra en eksport, der
+    køres mod databasen lige nu (efter S3), menneskets valg fra den godkendte afgørelsesfil. Resultatet er
     krydstjek_placering.krydstjek_port's, plus shaer til kørselsrapporten."""
-    _krav(eksport_sti is not None and isinstance(eksport_sha, str) and HEX64.fullmatch(eksport_sha),
-          "KAEDE_KRYDSTJEK_MANGLER", "angiv --krydstjek-eksport og --krydstjek-eksport-sha256")
     _krav(PREVIEW_FIL in filer, GRUNDLAG_AFVIGER)
     preview = _laes_json(basis / PREVIEW_FIL, GRUNDLAG_AFVIGER, sha=filer[PREVIEW_FIL])
     try:
         elementer = bim._valider_preview(preview)
     except bim.ManifestFejl:
         raise KaedeFejl(GRUNDLAG_AFVIGER) from None
-    eksport = _laes_json(Path(eksport_sti), EKSPORT_UGYLDIG, sha=eksport_sha)
+    eksport, eksport_sha = _frisk_eksport(psql, kaede)
     _tjek_eksport(eksport, kaede, elementer)
-    # Vagt (b): kædens egne kvitteringer. Har et tidligere kørsel anvendt et placeringstrin, skal alle dets records stå i
-    # eksportens placerede; ellers er eksporten fra før S4 (forældet), og en tilbageholdelse kunne skjule en placering.
-    kvitteret = {k for poster in laes_kvitteringer(basis, kaede).values() for p in poster for k in p["record_keys"]}
-    mangler = sorted(kvitteret - set(eksport["placerede"]))
-    _krav(not mangler, EKSPORT_FORAELDET,
-          f"kædens kvitteringer viser placerede records, som eksportens placerede mangler: {', '.join(mangler)}")
     afg = _laes_afgoerelser(afgoerelser_sti, afgoerelser_sha, pakke)
     placeringer, oevrige = _placeringer_i_s4(placeringstrin, elementer)
     resultat = krydstjek_port({"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}, placeringer, afg,
@@ -704,43 +719,6 @@ def _skriv_afledt(sti: Path, data: bytes) -> None:
         raise KaedeFejl(AFLEDNING_FEJL, f"{sti.name}: {type(fejl).__name__}") from None
 
 
-KVITTERINGER = "kaede-kvitteringer.json"
-KVITTERING_UGYLDIG = "KAEDE_KVITTERING_UGYLDIG"
-KVITTERING_FEJL = "KAEDE_KVITTERING_FEJL"
-EKSPORT_FORAELDET = "KAEDE_KRYDSTJEK_EKSPORT_FORAELDET"
-
-
-def laes_kvitteringer(basis: Path, kaede: dict) -> dict:
-    """Kædens egne kvitteringer for anvendte placeringstrin (7b L1b): {trinnavn: [{manifest_sha256, status,
-    record_keys}]}. Ingen fil = ingen kvittering; en fejlformet fil eller en fra en anden import er en kædefejl."""
-    sti = basis / KVITTERINGER
-    if not sti.exists() and not sti.is_symlink():
-        return {}
-    data = _laes_json(sti, KVITTERING_UGYLDIG)
-    _krav(isinstance(data, dict) and set(data) == {"import_id", "trin"} and data["import_id"] == kaede["import_id"]
-          and isinstance(data["trin"], dict)
-          and all(isinstance(poster, list) and all(
-              isinstance(p, dict) and isinstance(p.get("manifest_sha256"), str) and isinstance(p.get("status"), str)
-              and isinstance(p.get("record_keys"), list) and all(isinstance(k, str) for k in p["record_keys"])
-              for p in poster) for poster in data["trin"].values()), KVITTERING_UGYLDIG)
-    return data["trin"]
-
-
-def _kvitter(basis: Path, kaede: dict, s: dict, filsha: str, operations: list, status: str) -> None:
-    """Skriv kvitteringen for et anvendt placeringstrin (original eller afledt manifest, også ``already_applied``):
-    trinnets manifest-sha og de record_keys, det placerede. Privat og atomisk; en skrivefejl er en kædefejl."""
-    trin = laes_kvitteringer(basis, kaede)
-    poster = trin.setdefault(s["navn"], [])
-    if any(p["manifest_sha256"] == filsha for p in poster):
-        return
-    poster.append({"manifest_sha256": filsha, "status": status,
-                   "record_keys": sorted(o.get("source_record_key") for o in operations)})
-    try:
-        write_private_replace(basis / KVITTERINGER, preview_bytes({"import_id": kaede["import_id"], "trin": trin}))
-    except (OSError, PrivateIOError) as fejl:
-        raise KaedeFejl(KVITTERING_FEJL, f"{KVITTERINGER}: {type(fejl).__name__}") from None
-
-
 def _forbered_placeringstrin(basis, kaede, placeringstrin, holdt, profiler, pakke_sha, pakke,
                              afledt_mappe, krydstjek) -> dict:
     """{trinnavn: (manifeststi, filsha, operationer) | None} for S4-placeringstrinnene efter porten. Et trin uden
@@ -780,9 +758,9 @@ def _forbered_placeringstrin(basis, kaede, placeringstrin, holdt, profiler, pakk
     return ud
 
 
-def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_foer_s4: bool = False,
-               s3_manifester=(), s3_pakke_sha=None, fase1_sha=None, fase2_sha=None, krydstjek_eksport=None,
-               krydstjek_eksport_sha=None, krydstjek_afgoerelser=None, krydstjek_afgoerelser_sha=None) -> dict:
+def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql: PsqlKalder = standard_psql,
+               stop_foer_s4: bool = False, s3_manifester=(), s3_pakke_sha=None, fase1_sha=None, fase2_sha=None,
+               krydstjek_afgoerelser=None, krydstjek_afgoerelser_sha=None) -> dict:
     """Kør kæden. Returnerer {"status": "faerdig"|"klar_til_s3"|"stoppet"|"venter_paa_manifest"|"venter_paa_autorisation"
     |"venter_paa_krydstjek", "trin": [...], "stoppet_ved"?, "fejl"?, "krydstjek"?}. En KaedeFejl betyder, at intet er
     kørt. Med S3-kontrol (--apply til og med S4) kræves krydstjekket mellem S3 og S4; ``venter_paa_krydstjek`` stopper
@@ -797,7 +775,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
     pakke_sha = package_sha256(pakke)
     s3_profiler = _registrerede_s3_profiler(basis, pakke, filer)
     krav_s3 = modus == "apply" and bool(s3_profiler) and not stop_foer_s4
-    _krav(krav_s3 or not (s3_manifester or s3_pakke_sha or krydstjek_eksport or krydstjek_eksport_sha
+    _krav(krav_s3 or not (s3_manifester or s3_pakke_sha
                           or krydstjek_afgoerelser or krydstjek_afgoerelser_sha), "KAEDE_MODUS_UGYLDIG",
           "S3-kontrol kræver registrerede S3-profiler, --apply og kørsel frem til S4")
     rapport: list[dict] = []
@@ -837,8 +815,8 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
                         raise KaedeFejl("KAEDE_MANIFEST_AFVIGER", ps["navn"]) from None
                     placeringstrin[ps["navn"]] = _tjek_manifest_bytes(
                         rå, kaede, ps, profiler[ps["navn"]], pakke_sha, filer[ps["manifest"]], pakke)
-                krydstjek = _krydstjek(basis, filer, kaede, pakke, placeringstrin, krydstjek_eksport,
-                                       krydstjek_eksport_sha, krydstjek_afgoerelser, krydstjek_afgoerelser_sha)
+                krydstjek = _krydstjek(basis, filer, kaede, pakke, placeringstrin, psql,
+                                       krydstjek_afgoerelser, krydstjek_afgoerelser_sha)
                 if krydstjek["afviger"]:
                     return stop("venter_paa_krydstjek", s)
                 s4_placering = _forbered_placeringstrin(
@@ -878,14 +856,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
         rapport.append(post)
         if kode != 0 or proeve not in PROEVE_STATUS:
             return stop("stoppet", s, _fejllinje(kode, proeve, stderr))
-        # Kædens egen kvittering for et anvendt placeringstrin (vagt b ved næste kørsels port).
-        kvitter = krav_s3 and s["klasse"] == "record_placement"
         if proeve == "already_applied" or modus == "dry-run":
-            if kvitter and proeve == "already_applied":
-                try:
-                    _kvitter(basis, kaede, s, filsha, operations, proeve)
-                except KaedeFejl as fejl:
-                    return stop("stoppet", s, str(fejl))
             continue
         if "authorization" not in s:
             post["status"] = None
@@ -896,11 +867,6 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
         post.update(exit=kode, status=status)
         if kode != 0 or status not in OK_STATUS:
             return stop("stoppet", s, _fejllinje(kode, status, stderr))
-        if kvitter:
-            try:
-                _kvitter(basis, kaede, s, filsha, operations, status)
-            except KaedeFejl as fejl:
-                return stop("stoppet", s, str(fejl))
     resultat = {"status": "faerdig", "trin": rapport}
     if s3_batches:
         resultat["s3_batch_ids"] = s3_batches
@@ -909,7 +875,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, stop_
     return resultat
 
 
-def main(argv: "list[str] | None" = None, runner: Runner = standard_runner) -> int:
+def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql: PsqlKalder = standard_psql) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], epilog=(
         "Med registrerede S3-profiler tjekker --apply begge S3-manifester som replay før S4. "
         "Klar_til_s3 og faerdig har begge exit 0."))
@@ -920,9 +886,6 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner) -> i
     parser.add_argument("--s3-manifest", action="append", type=Path, default=[],
                         help="finaliseret S3-manifest, ét pr. observationsart")
     parser.add_argument("--s3-pakke-sha256", help="SHA-256 som projektejeren godkendte for s3-pakke.json")
-    parser.add_argument("--krydstjek-eksport", type=Path,
-                        help="foraeldre_par_eksport.sql's JSON (klausuler og S3-navne, efter S3); kræves før S4")
-    parser.add_argument("--krydstjek-eksport-sha256", help="godkendt SHA-256 for --krydstjek-eksport")
     parser.add_argument("--krydstjek-afgoerelser", type=Path,
                         help="afgørelsespakke med krydstjekkets valg (hold_tilbage / par_forkert på record_placement)")
     parser.add_argument("--krydstjek-afgoerelser-sha256", help="godkendt SHA-256 for --krydstjek-afgoerelser")
@@ -931,11 +894,9 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner) -> i
     gruppe.add_argument("--apply", action="store_true")
     args = parser.parse_args(argv)
     try:
-        resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=runner,
+        resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=runner, psql=psql,
                               stop_foer_s4=args.stop_foer_s4, s3_manifester=args.s3_manifest,
                               s3_pakke_sha=args.s3_pakke_sha256, fase1_sha=args.fase1_sha256, fase2_sha=args.fase2_sha256,
-                              krydstjek_eksport=args.krydstjek_eksport,
-                              krydstjek_eksport_sha=args.krydstjek_eksport_sha256,
                               krydstjek_afgoerelser=args.krydstjek_afgoerelser,
                               krydstjek_afgoerelser_sha=args.krydstjek_afgoerelser_sha256)
     except KaedeFejl as fejl:
