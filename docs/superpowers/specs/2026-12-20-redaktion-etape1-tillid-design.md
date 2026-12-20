@@ -1,6 +1,6 @@
 # Redaktionen, etape 1: tillid — design
 
-Dato: 2026-12-20 · Status: udkast til projektejerens godkendelse · Samle-issue: #552
+Dato: 2026-12-20 · Status: godkendt af projektejeren 2026-12-20 · Samle-issue: #552
 
 ## Hvorfor
 
