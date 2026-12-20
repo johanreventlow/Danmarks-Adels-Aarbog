@@ -3,8 +3,10 @@ import {
   hentNavneformer, hentStedBrug, type Navneform, type RegisterSted, type StedBrug as StedBrugData,
 } from '../../data/kortredaktoer';
 import { laesSammenlaegSvar, strukturFejl, type StrukturFejl } from '../../data/redaktionWrite';
+import { forladSikkert, kasserUgemt, useMeldGemt, useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
-import { Dialog, dialogFelt, dialogLabel } from './Dialog';
+import { bekraeftUgemt } from '../BekraeftDialog';
+import { Dialog, dialogFelt, dialogLabel, type DryRunTekst } from './Dialog';
 import { FejlVisning } from './Navneformer';
 import { StedBrug } from './StedBrug';
 import type { StedDialogProps } from './StedPlacering';
@@ -50,14 +52,17 @@ function etiketMedPunkt(sted: RegisterSted, register: Map<string, RegisterSted>)
 }
 
 export function SammenlaegDialog({
-  fraId, startMaalId, register, laastIds, revision = 0, travl = false, dryRunTekst,
+  fraId, startMaalId, register, laastIds, revision = 0, travl = false, dryRunTekst, advar = false, ugemtPaaStedet,
   korMedKvittering, vaelgSted, onLuk,
 }: Pick<StedDialogProps, 'register' | 'laastIds' | 'korMedKvittering' | 'vaelgSted'> & {
   fraId: string;
   startMaalId?: string | null;
   revision?: number;
   travl?: boolean;
-  dryRunTekst?: string;
+  dryRunTekst?: DryRunTekst | null;
+  advar?: boolean;
+  /** Det ugemte på siden, der hører til et sted, og som forsvinder med stedet. */
+  ugemtPaaStedet?: StedDialogProps['ugemtPaaStedet'];
   onLuk: () => void;
 }) {
   const feltId = useId();
@@ -66,6 +71,7 @@ export function SammenlaegDialog({
     return foreslaaPar(register, fraId, til, null);
   });
   const [par, setPar] = useState<StedPar>(valg.par);
+  const [startPar, setStartPar] = useState<StedPar>(valg.par); // det foreslåede par ved åbning; »ændret« måles herfra
   // Parret, hvis »Brugt af«-antal endnu mangler til retningsforslaget (kun når punkt og forælder ikke afgjorde det).
   const [afventerAntal, setAfventerAntal] = useState<StedPar | null>(valg.afventer ? valg.par : null);
   const [retningslinje, setRetningslinje] = useState<string | null>(valg.linje);
@@ -103,6 +109,7 @@ export function SammenlaegDialog({
       setAfventerAntal(null);
       if (forslag.par.fra !== valgtPar.fra && !redaktoerHandlet.current) {
         setPar(forslag.par);
+        setStartPar((start) => start === valgtPar ? forslag.par : start); // forslaget er ikke redaktørens valg
         setDetalje(foreslaaDetalje(register.get(forslag.par.fra)?.navn ?? null, register.get(forslag.par.til ?? '')?.navn ?? null));
         setRetningslinje(forslag.linje);
       }
@@ -134,6 +141,21 @@ export function SammenlaegDialog({
   const kanSammenlaegge = !!fra && !!til && tilladtMaal(til) && !!parFormer && !relativ && !laast && !spaerring && !optaget
     && afventerAntal === null;
   const luk = () => { if (!optaget) onLuk(); };
+  const noegle = `kort:sammenlaeg:${fraId}`;
+  const detaljeNoegle = `${noegle}:detalje`;
+  const meldGemt = useMeldGemt();
+  const forslagDetalje = foreslaaDetalje(fra?.navn ?? null, til?.navn ?? null);
+  const detaljeRettet = detalje.trim() !== forslagDetalje.trim();
+  useUgemt({
+    noegle, navn: `Læg ${stedNavn(register.get(fraId))} sammen`, tekst: til ? `${fraNavn} → ${tilNavn}` : '',
+    aendret: advar && (par.fra !== startPar.fra || par.til !== startPar.til || !opslag),
+    nulstil: () => { skiftPar(startPar); setOpslag(true); },
+  });
+  useUgemt({
+    noegle: detaljeNoegle, navn: 'Detalje ved sammenlægningen', tekst: detalje, aendret: advar && detaljeRettet,
+    nulstil: () => setDetalje(forslagDetalje),
+  });
+  const gaarTabt = til ? ugemtPaaStedet?.(par.fra) : undefined;
 
   function skiftPar(nytPar: StedPar, valg: Pick<ParValg, 'linje' | 'afventer'> = { linje: null, afventer: false }) {
     setPar(nytPar);
@@ -150,12 +172,9 @@ export function SammenlaegDialog({
 
   // Valg af mål (ikke Byt om): det bedst udfyldte sted bliver mål. Kilden er altid det sted, dialogen er åbnet fra.
   function vaelgMaal(id: string | null) {
-    if (id === null) {
-      skiftPar({ fra: fraId, til: null });
-      return;
-    }
     const nyt = foreslaaPar(register, fraId, id, null);
-    skiftPar(nyt.par, nyt);
+    // Et nyt par får sin egen foreslåede detalje. En rettet detalje kasseres ikke uden spørgsmål.
+    forladSikkert(() => skiftPar(nyt.par, nyt), detaljeNoegle);
   }
 
   async function sammenlaeg() {
@@ -175,6 +194,8 @@ export function SammenlaegDialog({
       }, {
         maalId: tilId, maalNavn: tilNavn, visMaal: false,
         efterLaes: async (resultat) => {
+          kasserUgemt([detaljeNoegle, ...(gaarTabt?.noegler ?? [])]);
+          meldGemt(noegle);
           const { flyttetFakta, flyttetGodser, flyttetBoern, opslagAendret } = laesSammenlaegSvar(resultat);
           const navneformer = await hentNavneformer(tilId);
           const linjer = [`Flyttet: ${flyttetFakta} fakta, ${flyttetGodser} godser, ${flyttetBoern} underordnede steder`];
@@ -210,7 +231,7 @@ export function SammenlaegDialog({
   }
 
   return (
-    <Dialog bred titel={fra ? `Læg ›${fraNavn}‹ sammen med …` : 'Læg sammen'} onLuk={luk}
+    <Dialog bred titel={fra ? `Læg ›${fraNavn}‹ sammen med …` : 'Læg sammen'} onLuk={() => { if (!optaget) forladSikkert(onLuk, noegle); }}
       dryRunTekst={feedback === 'dryRun' ? dryRunTekst : undefined}>
       <fieldset disabled={optaget} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, fontSize: 13 }}>
         <StedVaelger label="Mål" register={register} udelad={new Set([fraId])} udeladTyper={UDELAD_TYPER}
@@ -222,7 +243,7 @@ export function SammenlaegDialog({
             {afstand !== null ? <p>{afstandsformat.format(afstand)} km. Målets punkt beholdes</p> : null}
             <button type="button" disabled={!tilladtMaal(fra) || relativtMaal}
               title={relativtMaal ? 'Afklares med ›Flyt valgte til…‹' : undefined}
-              onClick={() => skiftPar({ fra: til.id, til: fra.id })}>Byt om</button>
+              onClick={() => forladSikkert(() => skiftPar({ fra: til.id, til: fra.id }), detaljeNoegle)}>Byt om</button>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12, marginTop: 10, overflowWrap: 'anywhere' }}>
               <div>
                 <strong>{etiketMedPunkt(fra, register)}</strong>
@@ -255,6 +276,7 @@ export function SammenlaegDialog({
             <p>Bogens ordlyd bevares, og sammenlægningen kan fortrydes i ›{tilNavn}‹s Historik.</p>
           </>
         ) : null}
+        {gaarTabt ? bekraeftUgemt(gaarTabt.linjer) : null}
         {laast ? <p style={{ color: T.danger }}>Låst: ny import kan stadig fortrydes</p> : null}
         {relativ ? <p style={{ color: T.danger }}>Afklares med ›Flyt valgte til…‹</p> : null}
         {spaerring ? <p style={{ color: T.danger }}>{spaerring}</p> : null}

@@ -6,7 +6,7 @@
 // payload det bygger, hvornår det tillader gemning, og hvordan det viser
 // historik/fejl/prøvekørsel. red_ret_ocr_felt()/red_person_grid()'s egne regler (schema.sql)
 // er ikke gentestet her.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import type { OcrFelt, PersonKvalitetsarkRow } from '@daa/core';
 import { OcrKildepanel, type RetOcrFeltInput } from '../OcrKildepanel';
@@ -15,6 +15,8 @@ import { OcrKildepanel, type RetOcrFeltInput } from '../OcrKildepanel';
 // (den ser aldrig selve fejlkoden), så testen skal bevise koblingen, ikke hardkode en kopi
 // af strengen der kan divergere stille fra kilden (personKvalitetsark.ts's OCR_FEJLTEKST).
 import { oversaetOcrFejl, type OcrHistorikEntry } from '../../data/personKvalitetsark';
+import { ugemteFormularer } from '../../data/ugemt';
+import { UgemtDialog } from '../UgemtDialog';
 
 function row(overrides: Partial<PersonKvalitetsarkRow> = {}): PersonKvalitetsarkRow {
   return {
@@ -412,5 +414,75 @@ describe('OcrKildepanel — busy/fejl-tilstand', () => {
     await waitFor(() => expect(onRefreshRow).toHaveBeenCalledTimes(1));
     // Ingen uhåndteret rejection skal undslippe testen; panelet er stadig monteret.
     expect(screen.getByRole('button', { name: 'Genindlæs kilderække' })).toBeTruthy();
+  });
+});
+
+// Opgave 7A (#552): en påbegyndt rettelse er ugemt, til den er gemt. Opdigtede værdier.
+describe('OcrKildepanel — ugemte ændringer', () => {
+  const eksempel = () => row({ personId: '-1', navn: 'Anna Eksempel' });
+  const noegler = () => ugemteFormularer().map((f) => f.noegle);
+  const skriv = (v: string) => fireEvent.change(screen.getByLabelText('Ny værdi'), { target: { value: v } });
+
+  test('åbn: ingen; skriv: navnet; sæt tilbage: ingen; gemt: ingen; fejl: stadig ugemt', async () => {
+    const onSave = vi.fn().mockRejectedValueOnce(new Error('opdigtet fejl')).mockResolvedValue(undefined);
+    render(<OcrKildepanel {...baseProps({ row: eksempel(), onSave })} />);
+    expect(noegler()).toEqual([]);
+    skriv('Anne Eksempel');
+    expect(ugemteFormularer()).toEqual([{ noegle: 'ocr:-1:navn', navn: 'OCR-rettelse: Navn (Anna Eksempel)' }]);
+    skriv('Anna Eksempel');
+    expect(noegler()).toEqual([]);
+    skriv('Anne Eksempel');
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(noegler()).toEqual(['ocr:-1:navn']);
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    await waitFor(() => expect(noegler()).toEqual([]));
+    skriv('Anna Eksempel'); // sammenlignes nu med det gemte
+    expect(noegler()).toEqual(['ocr:-1:navn']);
+  });
+
+  test('dato og køn melder også ugemt', () => {
+    const { unmount } = render(<OcrKildepanel {...baseProps({ row: eksempel(), felt: 'doed' })} />);
+    fireEvent.change(screen.getByLabelText('Ny rå dato'), { target: { value: '1828' } });
+    expect(noegler()).toEqual(['ocr:-1:doed']);
+    unmount();
+    render(<OcrKildepanel {...baseProps({ row: eksempel(), felt: 'koen' })} />);
+    expect(noegler()).toEqual([]);
+    fireEvent.change(screen.getByLabelText('Nyt køn'), { target: { value: 'kvinde' } });
+    expect(noegler()).toEqual(['ocr:-1:koen']);
+  });
+
+  test('feltet er låst, mens der gemmes', () => {
+    render(<OcrKildepanel {...baseProps({ row: eksempel(), busy: true })} />);
+    expect(screen.getByLabelText('Ny værdi').matches(':disabled')).toBe(true);
+  });
+
+  test('»Godkend« og »Udskyd« sender ikke teksten: med ugemt tekst spørges der først', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<><OcrKildepanel {...baseProps({ row: eksempel(), onSave })} /><UgemtDialog /></>);
+    skriv('Anne Eksempel');
+    fireEvent.click(screen.getByRole('button', { name: 'Godkend som korrekt' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Bliv' }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('Ny værdi') as HTMLInputElement).value).toBe('Anne Eksempel');
+    fireEvent.click(screen.getByRole('button', { name: 'Udskyd' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Forlad uden at gemme' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0]).toMatchObject({ status: 'udskudt', korrigeret: null });
+    expect((screen.getByLabelText('Ny værdi') as HTMLInputElement).value).toBe('Anna Eksempel');
+    expect(noegler()).toEqual([]);
+  });
+
+  test('et sent svar fra et lukket panel melder ikke det nye panels tekst gemt', async () => {
+    let loes!: () => void;
+    const onSave = vi.fn(() => new Promise<void>((r) => { loes = r; }));
+    const { unmount } = render(<OcrKildepanel {...baseProps({ row: eksempel(), onSave })} />);
+    skriv('Anne Eksempel');
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    unmount();
+    render(<OcrKildepanel {...baseProps({ row: eksempel() })} />);
+    skriv('Helt ny tekst');
+    await act(async () => { loes(); });
+    expect(noegler()).toEqual(['ocr:-1:navn']);
   });
 });

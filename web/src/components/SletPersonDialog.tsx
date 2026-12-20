@@ -15,8 +15,9 @@ import { T } from '../theme';
 type Props = {
   personId: string; navn: string; dryRun: boolean; role: string | undefined;
   loadPreview?: (id: string) => Promise<SletPreview>;
-  // Den fortrydelige sletning (red_slet_person). Kaster ved fejl, så dialogen kan vise den og skifte vej.
-  sletFortrydeligt: () => Promise<void>;
+  // Den fortrydelige sletning (red_slet_person). Kaster ved fejl, så dialogen kan vise den og skifte vej. Svarer den
+  // { dryRun: true }, er intet slettet (øvetilstand), og dialogen bliver åben.
+  sletFortrydeligt: () => Promise<{ dryRun: boolean } | void>;
   // Den fulde sletning, som SletHeltDialog kalder den.
   executeHelt: (opts: { personId: string; previewSha256: string; dryRun: boolean }) => Promise<PurgeResult>;
   // Review 37 P5: filoprydningen alene, når profilen allerede er væk (tabt svar efter sletningen).
@@ -76,8 +77,8 @@ export function SletPersonDialog({ personId, navn, dryRun, role, loadPreview = f
     if (writing.current || busy || !ack) return;
     writing.current = true; setBusy(true); setFejl(''); setRaceAarsag(null);
     try {
-      await sletFortrydeligt();
-      onClose();
+      const res = await sletFortrydeligt();
+      if (!res || !res.dryRun) onClose();
     } catch (e) {
       const msg = String((e as Error)?.message ?? e);
       setRaceAarsag(sletKraeverSletHelt(msg));
@@ -128,7 +129,7 @@ export function SletPersonDialog({ personId, navn, dryRun, role, loadPreview = f
         <button type="button" onClick={() => setHelt({ grund: 'valgt' })} disabled={busy}
           style={{ ...knap, background: 'transparent', border: `1px solid ${T.danger}`, color: T.danger }}>Slet helt i stedet (GDPR, kan ikke fortrydes)…</button>
       </div>}
-      {dryRun && <p style={{ fontSize: 12.5 }}>Dry-run er slået til.</p>}
+      {dryRun && <p style={{ fontSize: 12.5 }}>Øvetilstand er slået til.</p>}
     </section>
   </div>;
 }

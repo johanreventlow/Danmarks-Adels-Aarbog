@@ -523,8 +523,9 @@ describe('Læg sammen gennem StedPlacering', () => {
     await dialog().findByText(/\(forventet\): ›koret‹/);
     vi.mocked(hentNavneformer).mockClear();
     await userEvent.click(sammenlaeg());
-    expect(await dialog().findByText('Dry-run · dette ville blive sendt')).toBeTruthy();
-    expect(dialog().getByText(/red_sammenlaeg_sted/)).toBeTruthy();
+    expect(await dialog().findByText('Øvetilstand · dette ville blive sendt')).toBeTruthy();
+    expect(dialog().getByText(/^Øvetilstand: ville .*Intet er gemt\.$/)).toBeTruthy();
+    expect((dialog().getByText(/red_sammenlaeg_sted/).closest('details') as HTMLDetailsElement).open).toBe(false);
     expect(hentNavneformer).not.toHaveBeenCalled();
     await userEvent.click(dialog().getByRole('button', { name: 'Byt om' }));
     expect(dialog().queryByText(/red_sammenlaeg_sted/)).toBeNull();

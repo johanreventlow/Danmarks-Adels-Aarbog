@@ -359,7 +359,7 @@ it('bevarer dialog og afkrydsning i dry-run uden at genlæse detaljer', async ()
   await klarMedForventning();
   vi.mocked(submitChange).mockResolvedValue({ direkte: false, dryRun: true, call: SVAR.call });
   await userEvent.click(flyt());
-  expect(await dialog().findByText('Dry-run · dette ville blive sendt')).toBeTruthy();
+  expect(await dialog().findByText('Øvetilstand · dette ville blive sendt')).toBeTruthy();
   expect(afkrydsninger().map((række) => række.checked)).toEqual([true, true]);
   expect(hentFaktaDetaljer).toHaveBeenCalledExactlyOnceWith(['11', '12']);
 });

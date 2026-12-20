@@ -2,10 +2,14 @@
 // - Ved åbning flyttes fokus ind i dialogen (første fokuserbare element, ellers containeren selv).
 // - Tab og Shift+Tab bliver i dialogen (en skærmlæser- eller tastaturbruger kan ikke »falde ud« bag overlayet).
 // - Esc kalder onEscape, hvis kalderen ønsker det (Lightbox/MapLightbox har deres egen Esc-håndtering).
+// - Ligger flere lag oven på hinanden, reagerer kun det senest åbnede på Esc og Tab (stak på modulniveau).
 // - Ved lukning får det element, der havde fokus før åbning, fokus igen — hvis det stadig findes.
 import { useEffect, useRef, type RefObject } from 'react';
 
 const FOKUSERBAR = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+// Åbne lag, ældste først. Kun det sidste reagerer på tastaturet.
+const lagStak: symbol[] = [];
 
 function fokuserbare(container: HTMLElement): HTMLElement[] {
   return [...container.querySelectorAll<HTMLElement>(FOKUSERBAR)].filter((el) => !el.hasAttribute('inert'));
@@ -19,12 +23,15 @@ export function useModalFokus(ref: RefObject<HTMLElement | null>, opts?: { onEsc
   useEffect(() => {
     const container = ref.current;
     if (!container) return;
+    const lag = Symbol('modalt-lag');
+    lagStak.push(lag);
     const foer = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const start = startFokus?.current ?? fokuserbare(container)[0] ?? container;
     if (start === container && !container.hasAttribute('tabindex')) container.setAttribute('tabindex', '-1');
     start.focus();
 
     const onKey = (e: KeyboardEvent) => {
+      if (lagStak[lagStak.length - 1] !== lag) return;
       if (e.key === 'Escape' && onEscapeRef.current) { e.preventDefault(); onEscapeRef.current(); return; }
       if (e.key !== 'Tab') return;
       const liste = fokuserbare(container);
@@ -38,6 +45,8 @@ export function useModalFokus(ref: RefObject<HTMLElement | null>, opts?: { onEsc
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
+      const plads = lagStak.indexOf(lag);
+      if (plads >= 0) lagStak.splice(plads, 1);
       if (foer?.isConnected) foer.focus();
     };
     // Kun ved åbning/lukning — ikke ved hvert render.

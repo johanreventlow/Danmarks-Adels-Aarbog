@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { KandidatDetalje } from '../../data/redaktionRead';
 
@@ -106,7 +106,6 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
   });
 
   test('bekræfter direkte fra kandidatrækken uden at indlæse sammenligningen', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     mocks.submitChange.mockResolvedValue({
       dryRun: false,
       call: { fn: 'red_samme_som', args: {} },
@@ -114,30 +113,35 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
       result: 123,
     });
 
-    render(<SammenlignUdgaver role="redaktor" dryRun={false} />);
+    render(<SammenlignUdgaver role="redaktion" dryRun={false} />);
 
     fireEvent.click(await screen.findByRole('button', { name: '✓ Bekræft' }));
 
-    expect(confirm).toHaveBeenCalledWith(
-      'Bekræft Detlev Reventlow · Amtmand (* 1660 † efter 1730) = Detlev Reventlow · Amtmand (* ca. 1660 † 1730) som samme person uden at se sammenligningen?',
-    );
+    // Dialogen (ikke window.confirm) spørger, med begge personer, før noget sendes.
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Bekræft uden at se sammenligningen?' })).toBeTruthy();
+    // Bogens forbehold (#476) følger hver sin person.
+    expect(dialog.textContent).toContain('Person: Detlev Reventlow · Amtmand (* 1660 † efter 1730)');
+    expect(dialog.textContent).toContain('Samme person som: Detlev Reventlow · Amtmand (* ca. 1660 † 1730)');
+    expect(mocks.submitChange).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Bekræft som samme person' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledWith({
       // 2018-20 er valgt, men den ældre udgaves person (1939, id 1) foldes ind, så 2018-20-
       // profilen forbliver synlig (projektejerens regel 15/11-2026).
       art: 'sammeSom', subjektType: 'person', subjektId: '1',
       payload: { aliasId: '1', objektId: '2' },
-    }, { dryRun: false, role: 'redaktor' }));
+    }, { dryRun: false, role: 'redaktion' }));
     await screen.findByRole('heading', { name: 'Til gennemgang (0)' });
     expect(mocks.fetchKandidatDetalje).not.toHaveBeenCalled();
   });
 
   test('sender ikke bekræftelse fra kandidatrækken, når dialogen annulleres', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
-
-    render(<SammenlignUdgaver role="redaktor" dryRun={false} />);
+    render(<SammenlignUdgaver role="redaktion" dryRun={false} />);
 
     fireEvent.click(await screen.findByRole('button', { name: '✓ Bekræft' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Annullér' }));
 
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(mocks.submitChange).not.toHaveBeenCalled();
     expect(mocks.fetchKandidatDetalje).not.toHaveBeenCalled();
   });
@@ -171,14 +175,15 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
     }]);
     mocks.submitChange.mockResolvedValue({});
 
-    render(<SammenlignUdgaver role="redaktor" dryRun={false} />);
+    render(<SammenlignUdgaver role="redaktion" dryRun={false} />);
     fireEvent.click(await screen.findByRole('button', { name: /Historik/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Fortryd' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Fjern linket' }));
 
     expect(mocks.fetchMatchAudit).toHaveBeenCalledWith(sammeSom, []);
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledWith({
       art: 'fjernSammeSom', subjektType: 'person', subjektId: '1', relationId: '91',
-    }, { dryRun: false, role: 'redaktor' }));
+    }, { dryRun: false, role: 'redaktion' }));
   });
 
   test('respekterer dryRun=true fra redaktions-fladens globale kontakt (regression: var hardkodet til false)', async () => {
@@ -192,13 +197,14 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
     mocks.submitChange.mockResolvedValue({});
 
     // dryRun ikke angivet → default true (samme sikre default som Redaktion.tsx's egen useState).
-    render(<SammenlignUdgaver role="redaktor" />);
+    render(<SammenlignUdgaver role="redaktion" />);
     fireEvent.click(await screen.findByRole('button', { name: /Historik/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Fortryd' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Fjern linket' }));
 
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledWith(
       expect.anything(),
-      { dryRun: true, role: 'redaktor' },
+      { dryRun: true, role: 'redaktion' },
     ));
   });
 
@@ -283,20 +289,20 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
     ]);
     mocks.fetchSammeSomPar.mockResolvedValue([{ relationId: '91', aId: '2', bId: '1' }]);
     mocks.submitChange.mockResolvedValue({});
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
 
-    render(<SammenlignUdgaver role="redaktor" dryRun={false} />);
+    render(<SammenlignUdgaver role="redaktion" dryRun={false} />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Bekræftede (1)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Publicér hele udgaven' }));
 
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(
-      'Publicér HELE udgaven "2018-20" (1 skjulte personer bliver offentlige)?',
-    ));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Publicér mindst 1 person?' })).toBeTruthy();
+    expect(dialog.textContent).toContain('2018-20');
+    expect(mocks.submitChange).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Publicér mindst 1 person' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledWith({
       art: 'publicerUdgave', subjektType: 'source', subjektId: '7',
-    }, { dryRun: false, role: 'redaktor' }));
-    confirm.mockRestore();
+    }, { dryRun: false, role: 'redaktion' }));
   });
 
   test('publicerer ikke hele udgaven, når dialogen annulleres', async () => {
@@ -315,15 +321,14 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
       },
     ]);
     mocks.fetchSammeSomPar.mockResolvedValue([{ relationId: '91', aId: '2', bId: '1' }]);
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
 
-    render(<SammenlignUdgaver role="redaktor" dryRun={false} />);
+    render(<SammenlignUdgaver role="redaktion" dryRun={false} />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Bekræftede (1)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Publicér hele udgaven' }));
 
-    expect(confirm).toHaveBeenCalled();
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Annullér' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(mocks.submitChange).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
 });

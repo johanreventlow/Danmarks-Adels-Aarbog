@@ -3,7 +3,10 @@
 // Personen oprettes altid som privat (databasen), så den er skjult for læserne, til en redaktør gør den offentlig.
 import { useRef, useState } from 'react';
 import { T } from '../theme';
+import { forladSikkert, useUgemt } from '../data/ugemt';
 import { useModalFokus } from './useModalFokus';
+
+export const OPRET_PERSON_NOEGLE = 'person:ny';
 
 export type OpretPersonInput = { navn: string; koen: '' | 'mand' | 'kvinde' | 'ukendt'; levende: boolean; foedtRaw: string; doedRaw: string; titelRaw: string };
 
@@ -14,15 +17,23 @@ export function OpretPersonDialog({ startNavn, kobling, onOpret, onLuk }: {
   onLuk: () => void;
 }) {
   const ref = useRef<HTMLFormElement>(null);
-  useModalFokus(ref, { onEscape: onLuk });
-  const [v, setV] = useState<OpretPersonInput>({ navn: startNavn, koen: '', levende: false, foedtRaw: '', doedRaw: '', titelRaw: '' });
+  const [start] = useState<OpretPersonInput>({ navn: startNavn, koen: '', levende: false, foedtRaw: '', doedRaw: '', titelRaw: '' });
+  const [v, setV] = useState(start);
   const [busy, setBusy] = useState(false);
+  useUgemt({
+    noegle: OPRET_PERSON_NOEGLE, navn: 'Opret person', tekst: v.navn, nulstil: () => setV(start),
+    aendret: (Object.keys(start) as (keyof OpretPersonInput)[]).some((k) => v[k] !== start[k]),
+  });
+  // Mens personen oprettes, kan dialogen ikke lukkes. Escape og klik udenfor spørger ved ændret indhold; »Annullér« kasserer (#552).
+  const annuller = () => { if (!busy) onLuk(); };
+  const lukUdenom = () => { if (!busy) forladSikkert(onLuk, OPRET_PERSON_NOEGLE); };
+  useModalFokus(ref, { onEscape: lukUdenom });
   const kan = v.navn.trim() !== '' && !busy;
   const saet = <K extends keyof OpretPersonInput>(k: K, val: OpretPersonInput[K]) => setV((x) => ({ ...x, [k]: val }));
   const felt: React.CSSProperties = { width: '100%', fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '7px 9px' };
   const lbl: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, margin: '10px 0 4px' };
   return (
-    <div onClick={onLuk} style={{ position: 'fixed', inset: 0, background: 'rgba(34,27,22,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 97, padding: 24 }}>
+    <div onClick={lukUdenom} style={{ position: 'fixed', inset: 0, background: 'rgba(34,27,22,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 97, padding: 24 }}>
       <form ref={ref} role="dialog" aria-modal="true" aria-labelledby="opret-person-titel" onClick={(e) => e.stopPropagation()}
         onSubmit={async (e) => { e.preventDefault(); if (!kan) return; setBusy(true); try { await onOpret(v); } finally { setBusy(false); } }}
         style={{ width: 440, maxWidth: '100%', maxHeight: '86vh', overflowY: 'auto', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', padding: '18px 22px 18px' }}>
@@ -31,6 +42,7 @@ export function OpretPersonDialog({ startNavn, kobling, onOpret, onLuk }: {
           Personen oprettes som <b>privat</b> og er skjult for læserne, til du gør den offentlig på personens side.
           {kobling ? <> Bagefter kobles personen {kobling}.</> : null}
         </p>
+        <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <label htmlFor="op-navn" style={lbl}>Navn</label>
         <input id="op-navn" value={v.navn} onChange={(e) => saet('navn', e.target.value)} style={felt} />
         <label htmlFor="op-koen" style={lbl}>Køn</label>
@@ -51,11 +63,12 @@ export function OpretPersonDialog({ startNavn, kobling, onOpret, onLuk }: {
           Oplysningerne gemmes uden kilde; tilføj kilden på personens side bagefter.
         </p>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-          <button type="button" onClick={onLuk} style={{ border: 0, background: 'transparent', fontSize: 13, fontWeight: 600, color: T.inkMuted, padding: '8px 10px', cursor: 'pointer' }}>Annullér</button>
+          <button type="button" onClick={annuller} style={{ border: 0, background: 'transparent', fontSize: 13, fontWeight: 600, color: T.inkMuted, padding: '8px 10px', cursor: 'pointer' }}>Annullér</button>
           <button type="submit" disabled={!kan} style={{ border: 0, fontSize: 13, fontWeight: 600, color: T.onBordeaux, background: T.bordeaux, borderRadius: 7, padding: '8px 13px', cursor: kan ? 'pointer' : 'default', opacity: kan ? 1 : 0.45 }}>
             {busy ? 'Opretter…' : 'Opret person'}
           </button>
         </div>
+        </fieldset>
       </form>
     </div>
   );

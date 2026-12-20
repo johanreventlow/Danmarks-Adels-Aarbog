@@ -8,9 +8,11 @@ const mocks = vi.hoisted(() => ({
   queue: vi.fn(),
   persons: vi.fn(),
   history: vi.fn(),
+  kvittering: vi.fn(),
 }));
 
-vi.mock('../../data/sourcePersona', () => ({
+vi.mock('../../data/sourcePersona', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../data/sourcePersona')>()),
   decideSourcePersona: mocks.decide,
   fetchSourcePersonaDetail: mocks.detail,
   fetchSourcePersonaQueue: mocks.queue,
@@ -52,20 +54,20 @@ beforeEach(() => {
 
 describe('KildepersonaKo', () => {
   it('holder køen lukket uden redaktionsrolle', () => {
-    render(<KildepersonaKo />);
+    render(<KildepersonaKo dryRun={false} onKvittering={mocks.kvittering} />);
     expect(screen.getByText(/kun redaktionen/i)).toBeTruthy();
     expect(mocks.queue).not.toHaveBeenCalled();
   });
 
   it('afviser afgørelse før det ordrette kildegrundlag er åbnet', async () => {
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Samme person' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/åbn først/i);
     expect(mocks.decide).not.toHaveBeenCalled();
   });
 
   it('viser kildegrundlag og sender kun valgt kanonisk kandidat ved samme-afgørelse', async () => {
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
     expect(await screen.findByText('Johan Example')).toBeTruthy();
     expect(await screen.findByRole('option', { name: /Johan Canonical/ })).toBeTruthy();
@@ -76,7 +78,7 @@ describe('KildepersonaKo', () => {
   });
 
   it.each(['different', 'unresolved'] as const)('sender %s uden kanonisk kandidat', async (action) => {
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
     await screen.findByText('Johan Example');
     fireEvent.change(screen.getByLabelText('Begrundelse'), { target: { value: 'synligt kildegrundlag afkræfter match' } });
@@ -86,7 +88,7 @@ describe('KildepersonaKo', () => {
 
   it('viser versionskonflikten fra den atomiske RPC', async () => {
     mocks.decide.mockRejectedValueOnce(new Error('EVIDENCE_IDENTITY_VERSION_CONFLICT'));
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
     await screen.findByText('Johan Example');
     fireEvent.change(screen.getByLabelText('Kanonisk kandidat'), { target: { value: '42' } });
@@ -97,7 +99,7 @@ describe('KildepersonaKo', () => {
 
   it('dubletreglen: filtrerer uafklarede dubletter og viser årsagen', async () => {
     mocks.queue.mockResolvedValue([{ ...row(), decisionStatus: 'accepted', version: 1, reason: 'duplicate_unresolved' }]);
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'duplicate_unresolved' } });
     await waitFor(() => expect(mocks.queue).toHaveBeenLastCalledWith('duplicate_unresolved', null, null, null));
     expect(await screen.findByText(/dublet uafklaret/)).toBeTruthy();
@@ -108,7 +110,7 @@ describe('KildepersonaKo', () => {
     mocks.queue.mockImplementation((_status, sourceId, cursor) => Promise.resolve(
       cursor ? [row(51)] : sourceId === 7 ? firstPage : [row()],
     ));
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     await screen.findByText('persona-1');
     fireEvent.change(screen.getByLabelText('Kilde-id'), { target: { value: '7' } });
     await waitFor(() => expect(mocks.queue).toHaveBeenLastCalledWith('proposed', 7, null, null));
@@ -117,7 +119,7 @@ describe('KildepersonaKo', () => {
   });
 
   it('følger en kandidat med ét klik og sender kandidat-id', async () => {
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
     await screen.findByRole('button', { name: 'Samme som kandidat 1' });
     fireEvent.change(screen.getByLabelText('Begrundelse'), { target: { value: 'navn og år' } });
@@ -130,7 +132,7 @@ describe('KildepersonaKo', () => {
       { id: '42', navn: 'Johan Canonical', aar: '1800', born: 1800, levende: false, privat: false, efternavnAfledt: false },
       { id: '77', navn: 'Anna Anden', aar: '1790', born: 1790, levende: false, privat: false, efternavnAfledt: false },
     ]);
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
     fireEvent.change(await screen.findByLabelText('Søg person'), { target: { value: 'anna' } });
     fireEvent.change(screen.getByLabelText('Kanonisk kandidat'), { target: { value: '77' } });
@@ -141,14 +143,14 @@ describe('KildepersonaKo', () => {
   });
 
   it('viser kollision uden at blokere', async () => {
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
     expect(await screen.findByText(/allerede accepteret for persona-9/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Samme som kandidat 1' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('sender ny person nødvendig uden person', async () => {
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
     await screen.findByText('Johan Example');
     fireEvent.change(screen.getByLabelText('Begrundelse'), { target: { value: 'ikke i basen' } });
@@ -161,7 +163,7 @@ describe('KildepersonaKo', () => {
     mocks.history.mockResolvedValue([
       { version: 2, decisionStatus: 'rejected', canonicalPersonId: null, basis: null, candidateId: null, reason: 'ikke en person', decidedByName: 'R', decidedAt: null },
     ]);
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     const article = (await screen.findByText(/ikke en person/)).closest('article');
     expect(article).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
@@ -173,7 +175,7 @@ describe('KildepersonaKo', () => {
       { version: 2, decisionStatus: 'unresolved', canonicalPersonId: null, basis: 'human_sheet', candidateId: null, reason: 'new_person_needed', decidedByName: 'R', decidedAt: null },
       { version: 1, decisionStatus: 'accepted', canonicalPersonId: 42, basis: 'web_detail', candidateId: 'cand-1', reason: null, decidedByName: 'R', decidedAt: null },
     ]);
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
     expect(await screen.findByText(/v1 · accepted · #42 · web_detail · kandidat fulgt/)).toBeTruthy();
     expect(screen.getByText(/v2 · unresolved · human_sheet · ny person nødvendig/)).toBeTruthy();
@@ -184,7 +186,7 @@ describe('KildepersonaKo', () => {
       { ...row(1), bestTier: null, reason: null }, { ...row(2), bestTier: 'none', reason: null },
       { ...row(3), bestTier: 'auto', reason: null }, { ...row(4), bestTier: 'review', reason: null },
     ]);
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     await screen.findByText('persona-3');
     const tekst = document.body.textContent ?? '';
     const pos = ['persona-3', 'persona-4', 'persona-2', 'persona-1'].map((k) => tekst.indexOf(k));
@@ -196,7 +198,7 @@ describe('KildepersonaKo', () => {
     mocks.queue.mockResolvedValue([row(1), row(2)]);
     const venter: Record<string, (d: unknown) => void> = {};
     mocks.detail.mockImplementation((id: string) => new Promise((resolve) => { venter[id] = resolve; }));
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     await screen.findByText('persona-2');
     const knapper = screen.getAllByRole('button', { name: 'Vis kildegrundlag' });
     fireEvent.click(knapper[0]);
@@ -216,7 +218,7 @@ describe('KildepersonaKo', () => {
       familyContext: { principalRecordKey: 'IX-1', marriageOrdinal: 2 }, principalPartners: [], reviewReason: null,
       candidates: [{ candidateId: 'c', runId: 'r', rank: 1, score: 0.9, tier: 'review', personId: 5, personName: 'Mage', born: null, died: null,
                      signals: ['name'], titles: ['kammerherre'], ownPostKey: 'II-4', familyId: 30, ordinal: 2 }] });
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     fireEvent.change(await screen.findByLabelText('Rolle'), { target: { value: 'spouse' } });
     await waitFor(() => expect(mocks.queue).toHaveBeenLastCalledWith('proposed', null, null, 'spouse'));
     fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
@@ -227,7 +229,7 @@ describe('KildepersonaKo', () => {
   it('2b-i: viser årsag og hovedpersonens partnere, og knappen sender partneren med familie-id i noten', async () => {
     mocks.detail.mockResolvedValue({ ...detail, candidates: [], collisions: [], reviewReason: 'partner_not_candidate',
       principalPartners: [{ personId: 10, familyId: 7, name: 'Bo Beta', born: '1801', died: null, ordinal: 1, konfidens: [] }] });
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
     expect(await screen.findByText('Hovedpersonens partner er ikke blandt kandidaterne')).toBeTruthy();
     expect(screen.getByText('Hovedpersonens partnere i databasen')).toBeTruthy();
@@ -242,9 +244,64 @@ describe('KildepersonaKo', () => {
 
   it('2b-i: ingen partnerboks uden partnere', async () => {
     mocks.detail.mockResolvedValue({ ...detail, reviewReason: null, principalPartners: [] });
-    render(<KildepersonaKo role="redaktion" />);
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
     await screen.findByText('Johan Example');
     expect(screen.queryByText('Hovedpersonens partnere i databasen')).toBeNull();
+  });
+
+  // #552 C1: øvetilstand må aldrig gemme. Afgørelsen stoppes før RPC'en, og begrundelse og valg bliver stående.
+  it('i øvetilstand sendes ingen afgørelse; kvitteringen siger, at intet er gemt, og note og valg bevares', async () => {
+    render(<KildepersonaKo role="redaktion" dryRun onKvittering={mocks.kvittering} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
+    await screen.findByText('Johan Example');
+    fireEvent.change(screen.getByLabelText('Kanonisk kandidat'), { target: { value: '42' } });
+    fireEvent.change(screen.getByLabelText('Begrundelse'), { target: { value: 'samme ægtefælle og dato' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Samme person' }));
+    await waitFor(() => expect(mocks.kvittering).toHaveBeenCalledTimes(1));
+    expect(mocks.decide).toHaveBeenCalledTimes(0);
+    expect(mocks.kvittering).toHaveBeenCalledWith('oevelse', expect.any(String), 'koble kildepersonen til en person', expect.stringContaining('red_afgoer_source_persona'));
+    expect((screen.getByLabelText('Begrundelse') as HTMLTextAreaElement).value).toBe('samme ægtefælle og dato');
+    expect((screen.getByLabelText('Kanonisk kandidat') as HTMLSelectElement).value).toBe('42');
+    expect(screen.getByText('Johan Example')).toBeTruthy();
+    expect(mocks.queue).toHaveBeenCalledTimes(1); // køen genindlæses ikke
+  });
+
+  // #552 N3: en gammel valideringsfejl står ikke tilbage ved siden af en øvelseskvittering.
+  it('i øvetilstand ryddes en gammel fejl, før kvitteringen vises', async () => {
+    render(<KildepersonaKo role="redaktion" dryRun onKvittering={mocks.kvittering} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
+    await screen.findByText('Johan Example');
+    fireEvent.click(screen.getByRole('button', { name: 'Uafklaret' })); // uden begrundelse → valideringsfejl
+    expect(await screen.findByText('Skriv en begrundelse med det synlige kildegrundlag.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Begrundelse'), { target: { value: 'opdigtet begrundelse' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Uafklaret' }));
+    await waitFor(() => expect(mocks.kvittering).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('Skriv en begrundelse med det synlige kildegrundlag.')).toBeNull();
+  });
+
+  it.each([
+    ['Forskellig', 'markere kildepersonen som en anden person'],
+    ['Uafklaret', 'markere kildepersonen som uafklaret'],
+    ['Ny person nødvendig', 'markere, at kildepersonen kræver en ny person'],
+    ['Samme som kandidat 1', 'koble kildepersonen til en person'],
+  ])('øvetilstand: »%s« sender intet', async (knap, ville) => {
+    render(<KildepersonaKo role="redaktion" dryRun onKvittering={mocks.kvittering} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
+    await screen.findByText('Johan Example');
+    fireEvent.change(screen.getByLabelText('Begrundelse'), { target: { value: 'begrundelse' } });
+    fireEvent.click(screen.getByRole('button', { name: knap }));
+    await waitFor(() => expect(mocks.kvittering).toHaveBeenCalledWith('oevelse', expect.any(String), ville, expect.any(String)));
+    expect(mocks.decide).not.toHaveBeenCalled();
+  });
+
+  it('live: afgørelsen sendes, og kvitteringen er »gemt«', async () => {
+    render(<KildepersonaKo role="redaktion" dryRun={false} onKvittering={mocks.kvittering} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Vis kildegrundlag' }));
+    await screen.findByText('Johan Example');
+    fireEvent.change(screen.getByLabelText('Begrundelse'), { target: { value: 'begrundelse' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Uafklaret' }));
+    await waitFor(() => expect(mocks.decide).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.kvittering).toHaveBeenCalledWith('gemt', 'Kildepersonen er markeret som uafklaret', 'markere kildepersonen som uafklaret', expect.any(String)));
   });
 });

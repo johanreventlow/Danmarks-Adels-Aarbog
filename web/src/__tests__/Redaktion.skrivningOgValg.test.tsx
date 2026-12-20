@@ -3,7 +3,7 @@
 //  W1: en afsluttet skrivning for person A genindlæser ikke A under B's navn.
 //  W2: A's historik (og »Fortryd«) vises ikke under B.
 //  W3: slægt/linje-editoren viser ikke en tidligere linjes udkast; en fejlet hentning er en fejl.
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import { navigate } from '../router';
@@ -111,7 +111,7 @@ describe('W1 — skrivning afsluttes efter personskift', () => {
     const skriv = udsat<unknown>();
     mocks.submitChange.mockReturnValue(skriv.promise);
     render(<Redaktion />);
-    fireEvent.click(await screen.findByText('Dry-run · skriver ikke'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Øvetilstand til' }));
     fireEvent.click(await screen.findByText('Markér'));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
     const evidensForA = mocks.fetchPersonEvidence.mock.calls.filter((c) => c[0] === '1').length;
@@ -190,6 +190,7 @@ describe('Fund 1 — person → linje med forsinket mediesvar', () => {
     await act(async () => { a.resolve([medie('m1', 'RA', 'PERSONFOTO')]); });
     expect(screen.queryAllByText(/PERSONFOTO/)).toHaveLength(0);
     fireEvent.click(screen.getByText('Fjern'));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Fjern billedet' })); // spørger først (#552)
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'sletRelation', relationId: 'RB' });
   });
@@ -199,7 +200,7 @@ describe('Fund 3 — direkte åbning af /redaktion (auto-valgt første person)',
   test('live-skrivning genindlæser den auto-valgte person', async () => {
     window.history.pushState(null, '', '/redaktion');
     render(<Redaktion />);
-    fireEvent.click(await screen.findByText('Dry-run · skriver ikke'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Øvetilstand til' }));
     const knap = await screen.findByText('Markér');
     await waitFor(() => expect(mocks.fetchPersonEvidence).toHaveBeenCalledWith('1'));
     const foer = mocks.fetchPersonEvidence.mock.calls.filter((c) => c[0] === '1').length;
@@ -217,12 +218,14 @@ describe('Fund 4 — Opret udgave på linje A, skift til B', () => {
     window.history.pushState(null, '', '/redaktion/slaegt/10');
     render(<Redaktion />);
     expect(await screen.findByDisplayValue('Tekst-A')).toBeTruthy();
-    fireEvent.click(await screen.findByText('Dry-run · skriver ikke'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Øvetilstand til' }));
     fireEvent.click(screen.getByText('+ Ny udgave'));
     fireEvent.change(screen.getByPlaceholderText('Titel'), { target: { value: 'Ny' } });
     fireEvent.click(screen.getByText('Opret'));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
     act(() => navigate('/redaktion/slaegt/11'));
+    // Titlen er ikke gemt endnu, så der spørges først (#552, opgave 7A).
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Du har ugemte ændringer' })).getByRole('button', { name: 'Forlad uden at gemme' }));
     expect(await screen.findByDisplayValue('Tekst-B')).toBeTruthy();
     await act(async () => { skriv.resolve({ dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: 7 }); });
     await new Promise((r) => setTimeout(r, 50));

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchRedaktionPersoner, type RedPerson } from '../data/redaktionRead';
+import { describeCall } from '../data/redaktionWrite';
 import {
-  decideSourcePersona, fetchSourcePersonaDetail, fetchSourcePersonaHistory, fetchSourcePersonaQueue,
+  buildSourcePersonaDecisionCall, decideSourcePersona, fetchSourcePersonaDetail, fetchSourcePersonaHistory, fetchSourcePersonaQueue,
   type SourcePersonaAction, type SourcePersonaDetail, type SourcePersonaHistoryRow, type SourcePersonaQueueRow,
 } from '../data/sourcePersona';
+import { forladSikkert, useMeldGemt, useUgemt } from '../data/ugemt';
 import { T } from '../theme';
 
 const PAGE_SIZE = 50;
@@ -15,10 +17,25 @@ function sourceIdFromInput(value: string): number | null {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
+// Dansk tekst for en afgørelse: (udført, hvad der ville ske).
+const AFGOERELSE_TEKST: Record<SourcePersonaAction, [string, string]> = {
+  same: ['Kildepersonen er koblet til en person', 'koble kildepersonen til en person'],
+  different: ['Kildepersonen er markeret som en anden person', 'markere kildepersonen som en anden person'],
+  unresolved: ['Kildepersonen er markeret som uafklaret', 'markere kildepersonen som uafklaret'],
+  new_person_needed: ['Kildepersonen er markeret som »ny person nødvendig«', 'markere, at kildepersonen kræver en ny person'],
+};
+
 // Denne flade behandler kildepersoner; den viser eller muterer aldrig den
 // offentlige personprojektion. Et menneske vælger kun "samme" efter at have
 // åbnet og set mindst én ordret kildemention.
-export function KildepersonaKo({ role }: { role?: string }) {
+// dryRun (øvetilstand, #552): en afgørelse sendes aldrig; kvitteringen siger, hvad der ville ske, og begrundelse og valg
+// bliver stående. onKvittering viser kvitteringen (slags, udført tekst, »ville«-tekst, teknisk).
+export function KildepersonaKo({ role, dryRun, onKvittering, onBegynd }: {
+  role?: string;
+  dryRun: boolean;
+  onBegynd?: () => void; // en ny skrivning rydder den forrige kvittering
+  onKvittering?: (slags: 'gemt' | 'oevelse', udfoert: string, villeGoere: string, teknisk: string) => void;
+}) {
   const [rows, setRows] = useState<SourcePersonaQueueRow[]>([]);
   const [status, setStatus] = useState('proposed');
   const [mentionRole, setMentionRole] = useState('');
@@ -37,16 +54,31 @@ export function KildepersonaKo({ role }: { role?: string }) {
   const evidenceRequest = useRef(0);
   const sourceId = sourceIdFromInput(sourceIdInput);
 
+  const noegle = `kildepersona:${detail?.persona.sourcePersonaId ?? ''}`;
+  const meldGemt = useMeldGemt();
+  useUgemt({
+    noegle, navn: `Begrundelse: ${detail?.persona.personaKey ?? ''}`, tekst: note, aendret: !!detail && (!!note.trim() || !!pickedPersonId),
+    nulstil: () => { setNote(''); setPickedPersonId(''); },
+  });
+  // Et andet filter eller en anden kildeperson lukker kildegrundlaget med begrundelsen, så der spørges først.
+  const skift = (fortsaet: () => void) => forladSikkert(fortsaet, 'kildepersona');
+
+  // Kun svaret på den seneste hentning af køen må vises, ellers kan et gammelt filter overskrive det nye.
+  const koeRequest = useRef(0);
   const load = async (cursor: string | null = null, append = false) => {
+    const request = ++koeRequest.current;
     try {
       setError('');
       const page = await fetchSourcePersonaQueue(status, sourceId, cursor, mentionRole || null);
+      if (request !== koeRequest.current) return;
       setRows((previous) => append ? [...previous, ...page] : page);
       setHasMore(page.length === PAGE_SIZE);
     } catch (e) {
-      setError(String(e instanceof Error ? e.message : e));
+      if (request === koeRequest.current) setError(String(e instanceof Error ? e.message : e));
     }
   };
+  const seneste = useRef(load); // med det filter, der er valgt nu
+  useEffect(() => { seneste.current = load; });
 
   useEffect(() => {
     if (role !== 'redaktion') return;
@@ -98,20 +130,35 @@ export function KildepersonaKo({ role }: { role?: string }) {
       setError('Skriv en begrundelse med det synlige kildegrundlag.');
       return;
     }
+    const tekst = `${note.trim()}${noteSuffix}`;
+    onBegynd?.();
+    setError(''); // en gammel fejl står ikke ved siden af den nye kvittering
+    const [udfoert, villeGoere] = AFGOERELSE_TEKST[action];
+    if (dryRun) {
+      const call = buildSourcePersonaDecisionCall(row.sourcePersonaId, row.version, action, target, tekst, candidate);
+      onKvittering?.('oevelse', udfoert, villeGoere, call ? describeCall(call) : '');
+      return;
+    }
     setBusy(row.sourcePersonaId);
-    setError('');
+    const { current: evidens } = evidenceRequest;
     try {
-      await decideSourcePersona(row.sourcePersonaId, row.version, action, target, `${note.trim()}${noteSuffix}`, candidate);
-      await load();
-      setDetail(null);
-      setCandidates([]);
-      setHistory([]);
-      setPickedPersonId('');
-      setNote('');
+      await decideSourcePersona(row.sourcePersonaId, row.version, action, target, tekst, candidate);
+      onKvittering?.('gemt', udfoert, villeGoere, '');
+      // Er en anden kildeperson åbnet imens, bliver dens kildegrundlag og begrundelse stående.
+      if (evidens === evidenceRequest.current) {
+        setDetail(null);
+        setCandidates([]);
+        setHistory([]);
+        setPickedPersonId('');
+        setNote('');
+      }
+      meldGemt(noegle);
+      await seneste.current();
     } catch (e) {
-      setError(String(e instanceof Error ? e.message : e));
+      const om = evidens === evidenceRequest.current ? '' : `${row.personaKey}: `;
+      setError(om + String(e instanceof Error ? e.message : e));
     } finally {
-      setBusy(null);
+      setBusy((nu) => (nu === row.sourcePersonaId ? null : nu));
     }
   };
 
@@ -121,13 +168,13 @@ export function KildepersonaKo({ role }: { role?: string }) {
     <h1 style={{ marginTop: 0 }}>Kildepersonaer</h1>
     <p>Forekomster i en bogkilde. En afgørelse ændrer ikke den offentlige visning og er altid versionskontrolleret.</p>
     <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-      <label>Status <select value={status} onChange={(e) => setStatus(e.target.value)}>
+      <label>Status <select value={status} onChange={(e) => { const { value } = e.target; skift(() => setStatus(value)); }}>
         {['proposed', 'accepted', 'rejected', 'unresolved', 'new_person_needed', 'duplicate_unresolved'].map((item) => <option key={item}>{item}</option>)}
       </select></label>
-      <label>Rolle <select value={mentionRole} onChange={(e) => setMentionRole(e.target.value)}>
+      <label>Rolle <select value={mentionRole} onChange={(e) => { const { value } = e.target; skift(() => setMentionRole(value)); }}>
         <option value="">alle</option><option value="primary">hovedperson</option><option value="spouse">ægtefælle</option>
       </select></label>
-      <label>Kilde-id <input value={sourceIdInput} inputMode="numeric" onChange={(e) => setSourceIdInput(e.target.value)} /></label>
+      <label>Kilde-id <input value={sourceIdInput} inputMode="numeric" onChange={(e) => { const { value } = e.target; skift(() => setSourceIdInput(value)); }} /></label>
     </div>
     {error && <p role="alert" style={{ color: T.danger }}>{error}</p>}
     {shown.map((row) => <article key={row.sourcePersonaId} style={{ marginTop: 12, padding: 12, border: '1px solid #cabfa9', borderRadius: 8 }}>
@@ -136,7 +183,7 @@ export function KildepersonaKo({ role }: { role?: string }) {
       {row.reason === 'duplicate_unresolved' ? ' · dublet uafklaret' : ''}
       {row.reason === 'ikke en person' ? ' · ikke en person' : ''}
       <div style={{ marginTop: 8, display: 'flex', gap: 8 }}>
-        <button onClick={() => void showEvidence(row)}>Vis kildegrundlag</button>
+        <button disabled={busy === row.sourcePersonaId} onClick={() => skift(() => void showEvidence(row))}>Vis kildegrundlag</button>
         <button disabled={busy === row.sourcePersonaId} onClick={() => void decide(row, 'same')}>Samme person</button>
         <button disabled={busy === row.sourcePersonaId} onClick={() => void decide(row, 'different')}>Forskellig</button>
         <button disabled={busy === row.sourcePersonaId} onClick={() => void decide(row, 'unresolved')}>Uafklaret</button>
@@ -192,7 +239,7 @@ export function KildepersonaKo({ role }: { role?: string }) {
           <strong>Historik</strong>
           {history.map((h) => <div key={h.version}>v{h.version} · {h.decisionStatus}{h.canonicalPersonId ? ` · #${h.canonicalPersonId}` : ''} · {h.basis ?? 'migration'}{h.candidateId ? ' · kandidat fulgt' : ''}{h.reason === 'new_person_needed' ? ' · ny person nødvendig' : ''}{h.reason === 'ikke en person' ? ' · ikke en person' : ''} · {h.decidedByName ?? ''}</div>)}
         </div>}
-      <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
+      <fieldset disabled={busy === detail.persona.sourcePersonaId} style={{ border: 0, padding: 0, margin: '12px 0 0', minWidth: 0, display: 'grid', gap: 8 }}>
         <label>Søg person <input aria-label="Søg person" value={personFilter} onChange={(e) => setPersonFilter(e.target.value)} /></label>
         <label>Kanonisk kandidat <select value={pickedPersonId} onChange={(e) => setPickedPersonId(e.target.value)}>
           <option value="">Vælg kun ved “samme”</option>
@@ -200,7 +247,7 @@ export function KildepersonaKo({ role }: { role?: string }) {
             .slice(0, 50).map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.navn} · #{candidate.id} · {candidate.aar}</option>)}
         </select></label>
         <label>Begrundelse <textarea value={note} onChange={(e) => setNote(e.target.value)} /></label>
-      </div>
+      </fieldset>
     </aside>}
     {!rows.length && !error && <p>Ingen forekomster i denne kø.</p>}
   </section>;

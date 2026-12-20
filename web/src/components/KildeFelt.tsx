@@ -8,6 +8,8 @@ import type { Change } from '../data/redaktionWrite';
 
 export type KildeValg = { sourceId: number | null; sideTrykt: string; bogensOrd: boolean | null; note: string };
 export const TOM_KILDE: KildeValg = { sourceId: null, sideTrykt: '', bogensOrd: null, note: '' };
+export const sammeKilde = (a: KildeValg, b: KildeValg) =>
+  a.sourceId === b.sourceId && a.sideTrykt === b.sideTrykt && a.bogensOrd === b.bogensOrd && a.note === b.note;
 
 const erDaaUdgave = (sources: SourceRow[], id: number | null): boolean =>
   id != null && sources.find((s) => s.id === id)?.slags === 'DAA-udgave';

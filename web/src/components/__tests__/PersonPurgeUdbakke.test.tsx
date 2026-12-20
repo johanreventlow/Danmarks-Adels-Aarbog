@@ -27,7 +27,7 @@ it('sender dryRun videre og bevarer filerne synligt', async () => {
   vi.mocked(executePurgeOprydning).mockResolvedValueOnce({ kind: 'dry-run' });
   render(<PersonPurgeUdbakke dryRun role="redaktion" revision={0} />);
   await screen.findByText(/sha\/a.jpg/); fireEvent.click(screen.getByRole('button', { name: 'Prøv oprydning igen' }));
-  await screen.findByText('Dry-run: ingen filer er slettet eller kvitteret.');
+  await screen.findByText('Øvetilstand: ingen filer er slettet eller kvitteret.');
   expect(executePurgeOprydning).toHaveBeenCalledWith({ dryRun: true, role: 'redaktion' }, expect.anything());
   expect(await screen.findByText(/sha\/a.jpg/)).toBeTruthy();
 });
