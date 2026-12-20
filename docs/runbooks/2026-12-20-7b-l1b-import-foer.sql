@@ -21,7 +21,9 @@
 --   L1B_FOER_OPERATIONER     reimport_event's operations-CHECK har ikke 20 (foer), 31 (mellem) eller 34 (efter) operationer
 --   L1B_FOER_AABEN_BATCH     en reimport_batch står 'open' (en import kører)
 --   L1B_FOER_IMPORT_FINDES   private.creation_import har rækker før PR 3's blok (prod havde 0 den 20/12; fund 5 kræver en afgørelse)
---   L1B_FOER_AKTIV_SESSION   en anden session kører en import-, fortryd- eller sletteskrivning
+--   L1B_FOER_AKTIV_SESSION   en anden session kører en import-, fortryd- eller sletteskrivning (også en anden forespørgsel,
+--                            fx via MCP, der nævner navnene; egne målinger med application_name 7b-l1b-* tælles ikke)
+--   L1B_FOER_SESSIONER_USYNLIGE  rollen kan ikke se andre rollers sessioner (pg_read_all_stats); vagten ville være blind
 --   L1B_FOER_ANON_LAEKAGE    anon kan se en levende eller privat person
 \set ON_ERROR_STOP on
 
@@ -40,6 +42,14 @@ SELECT r.rolname AS rolle, coalesce(array_to_string(r.rolconfig, ', '), '') AS r
   FROM pg_catalog.pg_roles r
  WHERE r.rolname IN (current_user, 'authenticated', 'anon', 'authenticator')
  ORDER BY 1;
+
+DO $l1b_graenser$
+BEGIN
+  RAISE NOTICE 'L1B_GRAENSER: rolle %, statement_timeout %, lock_timeout %, idle_in_transaction_session_timeout %, read_only %',
+    current_user, current_setting('statement_timeout'), current_setting('lock_timeout'),
+    current_setting('idle_in_transaction_session_timeout'), current_setting('transaction_read_only');
+END
+$l1b_graenser$;
 
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '60s';
@@ -233,7 +243,20 @@ BEGIN
       v_status USING ERRCODE = '55000';
   END IF;
 
-  -- Andre sessioner (måleliste 8). Forespørgslens tekst vises ikke; kun de red_*-funktioner, den nævner.
+  -- Andre sessioner (måleliste 8). Forespørgslens tekst vises ikke; kun de red_*-funktioner, den nævner. Fail-closed: kan rollen
+  -- ikke se andre rollers sessioner (pg_read_all_stats), stopper filen i stedet for at tælle 0. Egne målinger (application_name
+  -- 7b-l1b-*, eller denne fils egen tekst) tælles ikke med; en anden samtidig forespørgsel, der nævner navnene (fx via MCP), gør.
+  IF NOT pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')
+     AND NOT (SELECT ro.rolsuper FROM pg_catalog.pg_roles ro WHERE ro.rolname = current_user) THEN
+    RAISE EXCEPTION 'L1B_FOER_SESSIONER_USYNLIGE: % kan ikke se andre rollers sessioner (mangler pg_read_all_stats); sessionsvagten ville være blind — intet ændret',
+      current_user USING ERRCODE = '55000';
+  END IF;
+  SELECT count(*) INTO v_n FROM pg_catalog.pg_stat_activity a
+   WHERE a.pid <> pg_backend_pid() AND a.query = '<insufficient privilege>';
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION 'L1B_FOER_SESSIONER_USYNLIGE: % sessioner er skjult for % — intet ændret', v_n, current_user
+      USING ERRCODE = '55000';
+  END IF;
   SELECT count(*), string_agg(format('pid %s %s/%s %s %s s [%s]', a.pid, a.usename, coalesce(nullif(a.application_name, ''), '-'),
                                      a.state, coalesce(round(extract(epoch FROM clock_timestamp() - a.xact_start))::text, '-'),
                                      coalesce((SELECT string_agg(DISTINCT m[1], ',') FROM regexp_matches(a.query, '(red_[a-z0-9_]+)', 'g') m), '')),
@@ -244,8 +267,10 @@ BEGIN
   RAISE NOTICE 'L1B_ANDRE_SESSIONER: % ikke-ledige (%)', v_n, coalesce(v_sessioner, 'ingen');
   IF EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity a
               WHERE a.pid <> pg_backend_pid() AND a.backend_type = 'client backend' AND a.state IS DISTINCT FROM 'idle'
+                AND coalesce(a.application_name, '') NOT LIKE '7b-l1b-%'
+                AND strpos(a.query, '$l1b_' || 'foer$') = 0
                 AND a.query ~ '(red_slet_person_helt|red_fortryd_change_set|red_fortryd_import|red_begin_import|red_begin_reimport|red_apply_reimport|red_finalize_import|red_finalize_reimport|red_luk_import_vindue|red_genaabn_import)') THEN
-    RAISE EXCEPTION 'L1B_FOER_AKTIV_SESSION: en anden session kører en import-, fortryd- eller sletteskrivning — vent; intet ændret'
+    RAISE EXCEPTION 'L1B_FOER_AKTIV_SESSION: en anden session kører en import-, fortryd- eller sletteskrivning (eller en forespørgsel, der nævner en) — vent; intet ændret'
       USING ERRCODE = '55000';
   END IF;
 

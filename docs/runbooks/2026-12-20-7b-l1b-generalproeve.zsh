@@ -24,8 +24,8 @@ zmodload zsh/datetime
 PROD_ID=xjnvdhajfyrcytatnzos
 SHA_RYGRAD=7cec394a3ec238fb0e5990472b6564113cae8330671595bbba32228d0100e1f3
 SHA_FORTRYD=569834e81ce6d7c8a63fee70c0998318f97417ac768af79da0d0aaa8a15ef5bd
-SHA_FOER=68eb8c80f62ca6220f393d6076237f1ed97121033b247bd731211bc0ead891c8
-SHA_LAASE=07f4bfb2f18d39983fba30d946c2fda614f51263f841e34fbd85113571f55e66
+SHA_FOER=38819b259e3a13d1d0812dc0725aaa31c15bd1b209a58b10e9c669a4a79f97ec
+SHA_LAASE=6090a21789bf2769fc7c7f1b25e52f03449456d48a32dbcddafd75bfdf5cf467
 SHA_MAAL=13386cc61aedf578e03d48715475882ff237099c33b6a470495781cdd61640f9
 
 stop() { print -u2 -- "STOP: $1"; exit 1; }
@@ -43,6 +43,7 @@ UD=${UD:A}
 for v in PGSERVICE PGSERVICEFILE PGHOSTADDR; do [[ -z "${(P)v:-}" ]] || stop "$v er sat; kun en lokal socket er tilladt"; done
 [[ -z "${PGHOST:-}" || "${PGHOST:-}" == /* ]] || stop "PGHOST skal være tom eller en socket-mappe (fik ${PGHOST})"
 unset PGOPTIONS PGDATABASE
+export PGAPPNAME=7b-l1b-generalproeve
 
 F_FOER=$REPO/docs/runbooks/2026-12-20-7b-l1b-import-foer.sql
 F_LAASE=$REPO/docs/runbooks/2026-12-20-7b-l1b-laase-rapport.sql
@@ -90,7 +91,7 @@ res "ANALYZE: $(ms_siden $t) ms"
 foer() {
   "${P[@]}" -1 -c 'SET TRANSACTION READ ONLY' -f $F_FOER > $1 2>&1 || { grep -E 'L1B_|ERROR' $1 >&2; stop "før-målingen fejlede (se $1)"; }
   grep -q "L1B_FOER_OK: tilstand $2" $1 || stop "før-målingen gav ikke tilstand $2 (se $1)"
-  res "Før-måling: tilstand $2; $(grep -oE 'L1B_(OPERATIONER|AABNE_BATCHES|IMPORTER|ANDRE_SESSIONER): .*' $1 | tr '\n' ' ')"
+  res "Før-måling: tilstand $2; $(grep -oE 'L1B_(GRAENSER|OPERATIONER|AABNE_BATCHES|IMPORTER|ANDRE_SESSIONER): .*' $1 | tr '\n' ' ')"
 }
 foer $UD/02-foer.txt foer
 grep -E '^ (public|private)\.' $UD/02-foer.txt | sed 's/^/   /' || true
@@ -105,8 +106,10 @@ blok() {
   fi
   grep -q L1B_LAASE_RAPPORT_OK $ud || stop "$navn: låserapporten mangler"
   res "$navn: $(ms_siden $t) ms i alt (før-måling + blok + rapport); blokkens sætninger: $(timing $ud)"
-  res "$navn låse til COMMIT: $(awk -F'|' '/Lock *\|/{gsub(/ /,"",$1); gsub(/ /,"",$2); printf "%s=%s ", $1, $2}' $ud)"
-  res "$navn ACCESS EXCLUSIVE på: $(awk -F'|' '/AccessExclusiveLock/{gsub(/^ +| +$/,"",$3); print $3}' $ud)"
+  res "$navn låse til COMMIT: $(awk -F'|' '$1 ~ /Lock *$/{gsub(/ /,"",$1); gsub(/ /,"",$2); printf "%s=%s ", $1, $2}' $ud)"
+  res "$navn andre låse til COMMIT: $(awk -F'|' '$2 ~ /Lock *$/ && $1 !~ /Lock/{gsub(/ /,"",$1); gsub(/ /,"",$2); gsub(/ /,"",$3); printf "%s/%s=%s ", $1, $2, $3}' $ud)"
+  awk -F'|' '$1 ~ /Lock *$/ && $1 !~ /AccessShareLock/{gsub(/^ +| +$/,"",$1); gsub(/^ +| +$/,"",$3); print $1 " på: " $3}' $ud \
+    | while read -r l; do res "$navn $l"; done
 }
 enhed() {
   local e=$1 ud=$UD/v-$1.txt
