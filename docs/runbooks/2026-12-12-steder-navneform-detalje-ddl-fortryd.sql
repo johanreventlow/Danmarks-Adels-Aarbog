@@ -2,10 +2,30 @@
 -- Kør på den installerede detaljeblok i én transaktion med psql -X -1 -v ON_ERROR_STOP=1 -f <denne fil>.
 -- Filen afviser markerede detaljer eller historik med detalje_redaktion. 7b-førmålingen ligger i
 -- 2026-12-12-steder-navneform-detalje-foer.sql.
+--
+-- FORÆLDET, så snart 7b L1b er i basen (20/12, docs/runbooks/2026-12-20-7b-l1b-import-ddl.md afsnit 7.3): filen har ingen
+-- md5-driftvagt og ville lægge 7e712234's krop af red_fortryd_change_set og person_purge_undtagelser oven på L1b's (B52a og
+-- importvagten forsvinder). Vagten nedenfor stopper derfor med STEDER_NAVNEFORM_DETALJE_FORTRYD_FORAELDET, når en af L1b's
+-- blokke er i basen (PR 2's private.kraev_egen_person, PR 3's private.import_fortryd_beregn eller kolonnen
+-- private.creation_import.koersel). Før L1b virker filen som hidtil (tests/sql/test-steder-navneform-detalje-upgrade.sh).
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
 SET LOCAL search_path TO public;
+
+DO $fortryd_detalje_foraeldet$
+BEGIN
+  IF pg_catalog.to_regprocedure('private.kraev_egen_person(uuid,bigint)') IS NOT NULL
+     OR pg_catalog.to_regprocedure('private.import_fortryd_beregn(uuid)') IS NOT NULL
+     OR EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
+                 WHERE a.attrelid = pg_catalog.to_regclass('private.creation_import')
+                   AND a.attname = 'koersel' AND NOT a.attisdropped) THEN
+    RAISE EXCEPTION 'STEDER_NAVNEFORM_DETALJE_FORTRYD_FORAELDET: 7b L1b er i basen; filen ville overskrive L1b''s red_fortryd_change_set og person_purge_undtagelser — intet fortrudt'
+      USING ERRCODE = '55000',
+            HINT = 'Brug 2026-12-20-7b-l1b-import-ddl-fortryd.sql først (afsnit 7.2 i L1b-runbooken), eller skriv en ny fortryd med md5-vagt.';
+  END IF;
+END
+$fortryd_detalje_foraeldet$;
 
 -- Fortryd/slet og strukturlås i fælles rækkefølge før tabellåsene, som også spærrer direkte skrivninger.
 SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('daa-fortryd-slet', 0));
