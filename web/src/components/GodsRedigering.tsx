@@ -22,12 +22,14 @@ export const erMajorat = (slags: string | null | undefined) => (MAJORAT_SLAGS as
 const erGaardEllerByejendom = (slags: string | null | undefined) => slags === 'gård' || slags === 'byejendom';
 
 type RunResultat = { dryRun: boolean } | undefined;
+export type GodsPerson = { id: string; navn: string; aar: string };
 
-export function GodsRedigering({ gods, side, godser, sources, run, onAendret, onSammenlagt }: {
+export function GodsRedigering({ gods, side, godser, sources, personer, run, onAendret, onSammenlagt }: {
   gods: { id: string; navn: string; slags: string | null };
   side: 'estate' | 'majorat';
   godser: EntityRecord[] | undefined;      // alle ikke-sammenlagte godser (inkl. majorater); undefined = henter
   sources: SourceRow[];
+  personer: GodsPerson[];                   // til personsøgningen i »Tilføj ejer«
   run: (change: Change, titel: string) => Promise<RunResultat>;
   onAendret: () => void;                    // efter en LIVE-ændring: genindlæs lister og koblinger
   onSammenlagt: (tilId: string) => void;    // efter en LIVE-sammenlægning: gå til det beholdte gods
@@ -36,6 +38,7 @@ export function GodsRedigering({ gods, side, godser, sources, run, onAendret, on
     <>
       <NavnOgArt key={`na:${gods.id}`} gods={gods} run={run} onAendret={onAendret} />
       <HoererUnderForm key={`hu:${gods.id}`} gods={gods} side={side} godser={godser} sources={sources} run={run} onAendret={onAendret} />
+      <TilfoejEjerForm key={`te:${gods.id}`} gods={gods} sources={sources} personer={personer} run={run} onAendret={onAendret} />
       <Sammenlaeg key={`sl:${gods.id}`} gods={gods} godser={godser} run={run} onSammenlagt={onSammenlagt} />
     </>
   );
@@ -134,6 +137,76 @@ function HoererUnderForm({ gods, side, godser, sources, run, onAendret }: {
             </div>
           </>
         )}
+      </div>
+    </>
+  );
+}
+
+const EJER_ROLLER: { kode: string; label: string }[] = [
+  { kode: 'ejer', label: 'Ejer' }, { kode: 'medejer', label: 'Medejer' }, { kode: 'panthaver', label: 'Panthaver' },
+  { kode: 'forpagter', label: 'Forpagter' }, { kode: 'lejer', label: 'Lejer' },
+];
+
+// Tilføj et ejerforhold (person → gods) med rolle, periode, kilde og bogens ordlyd (red_tilfoej_ejerforhold).
+function TilfoejEjerForm({ gods, sources, personer, run, onAendret }: {
+  gods: { id: string; navn: string; slags: string | null }; sources: SourceRow[]; personer: GodsPerson[];
+  run: (c: Change, t: string) => Promise<RunResultat>; onAendret: () => void;
+}) {
+  const [soeg, setSoeg] = useState('');
+  const [personId, setPersonId] = useState<string | null>(null);
+  const [rolle, setRolle] = useState('ejer');
+  const [periode, setPeriode] = useState('');
+  const [sourceId, setSourceId] = useState('');
+  const [side, setSide] = useState('');
+  const [citat, setCitat] = useState('');
+  if (gods.slags === 'ikke_gods') return null;
+  const q = soeg.trim().toLocaleLowerCase('da');
+  const kandidater = q.length < 2 ? [] : personer.filter((p) => p.navn.toLocaleLowerCase('da').includes(q)).slice(0, 12);
+  const valgt = personId ? personer.find((p) => p.id === personId) : undefined;
+  const kanGemme = valgt !== undefined && rolle !== '' && sourceId !== '' && citat.trim() !== '';
+  const gem = async () => {
+    if (!valgt || !kanGemme) return;
+    const res = await run({ art: 'tilfoejEjerforhold', subjektType: 'estate', subjektId: gods.id,
+      payload: { personId: valgt.id, rolle, periodeRaw: periode, sourceId: Number(sourceId), sideTrykt: side, citat } }, 'Tilføj ejer');
+    if (res && !res.dryRun) { setSoeg(''); setPersonId(null); setRolle('ejer'); setPeriode(''); setSide(''); setCitat(''); onAendret(); }
+  };
+  const id = (s: string) => `te-${s}-${gods.id}`;
+  return (
+    <>
+      {sektion('Tilføj ejer')}
+      <div style={boks}>
+        <label htmlFor={id('person')} style={lbl}>Find person</label>
+        <input id={id('person')} value={soeg} onChange={(e) => { setSoeg(e.target.value); setPersonId(null); }} placeholder="Skriv mindst to bogstaver" style={felt} />
+        {!valgt && kandidater.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+            {kandidater.map((p) => (
+              <button key={p.id} type="button" onClick={() => { setPersonId(p.id); setSoeg(p.navn); }}
+                style={{ border: `1px solid ${T.lineStrong}`, background: '#fff', borderRadius: 7, padding: '5px 9px', fontSize: 13, cursor: 'pointer' }}>
+                {p.navn} <span style={{ color: T.inkMuted, fontSize: 11.5 }}>· {p.aar || '—'}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {valgt && <div style={hjaelp}>Valgt: <b>{valgt.navn}</b>{valgt.aar ? ` (${valgt.aar})` : ''}</div>}
+        <label htmlFor={id('rolle')} style={{ ...lbl, marginTop: 10 }}>Rolle</label>
+        <select id={id('rolle')} value={rolle} onChange={(e) => setRolle(e.target.value)} style={felt}>
+          {EJER_ROLLER.map((r) => <option key={r.kode} value={r.kode}>{r.label}</option>)}
+        </select>
+        <label htmlFor={id('periode')} style={{ ...lbl, marginTop: 10 }}>Periode (som bogen skriver den)</label>
+        <input id={id('periode')} value={periode} onChange={(e) => setPeriode(e.target.value)} placeholder="fx 1729-1924" style={felt} />
+        <label htmlFor={id('kilde')} style={{ ...lbl, marginTop: 10 }}>Kilde</label>
+        <select id={id('kilde')} value={sourceId} onChange={(e) => setSourceId(e.target.value)} style={felt}>
+          <option value="">Vælg kilde …</option>
+          {sources.map((s) => <option key={s.id} value={String(s.id)}>{s.udgave || s.titel || `Kilde ${s.id}`}</option>)}
+        </select>
+        <label htmlFor={id('side')} style={{ ...lbl, marginTop: 10 }}>Trykt side</label>
+        <input id={id('side')} value={side} onChange={(e) => setSide(e.target.value)} placeholder="fx 55 eller 55-56 (valgfri)" style={felt} />
+        <label htmlFor={id('citat')} style={{ ...lbl, marginTop: 10 }}>Bogens ordlyd</label>
+        <input id={id('citat')} value={citat} onChange={(e) => setCitat(e.target.value)} placeholder="det bogen skriver om ejerforholdet" style={felt} />
+        <div style={hjaelp}>Person, kilde og bogens ordlyd er påkrævet, så ejerforholdet kan efterprøves.</div>
+        <div style={{ marginTop: 10 }}>
+          <button type="button" disabled={!kanGemme} onClick={gem} style={knap(kanGemme)}>Tilføj ejer</button>
+        </div>
       </div>
     </>
   );

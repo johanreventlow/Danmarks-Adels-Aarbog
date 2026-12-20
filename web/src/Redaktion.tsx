@@ -3117,6 +3117,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             side={entity === 'majorat' ? 'majorat' : 'estate'}
             godser={recCache.estate}
             sources={sources}
+            personer={persons}
             run={run}
             onAendret={refreshGodser}
             onSammenlagt={(tilId) => { refreshGodser(); openRecord('estate', tilId); }}

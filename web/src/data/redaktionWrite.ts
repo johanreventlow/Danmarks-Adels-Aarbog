@@ -123,7 +123,7 @@ export type Change = ({
      | 'opretKilde' // opret ny source (DAA-udgave) — routes gennem submitChange (dry-run/staging)
      // Godsredigering (#555/#554 trin 2): funktionerne fra #471 (red_opret_estate, red_saet_estate,
      // red_sammenlaeg_estate, red_hoerer_under). Kan aldrig blive forslag (KRAEVER_GYLDIGT_KALD + IKKE_DEGRADERBAR).
-     | 'opretEstate' | 'saetEstate' | 'sammenlaegEstate' | 'hoererUnder'
+     | 'opretEstate' | 'saetEstate' | 'sammenlaegEstate' | 'hoererUnder' | 'tilfoejEjerforhold'
      | 'opretPerson' // #553: red_opret_person (personen oprettes privat); samme form som mobilens opretPerson
      // Kortredaktøren (#602): red_placer_sted / red_placer_gods. Kan aldrig blive forslag (KRAEVER_GYLDIGT_KALD + IKKE_DEGRADERBAR).
      | 'placerSted' | 'placerGods'
@@ -675,6 +675,20 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     const periode = typeof p.periodeRaw === 'string' ? p.periodeRaw.trim() : '';
     return { fn: 'red_hoerer_under', args: { p_gaard: gaard, p_majorat: majorat, p_periode_raw: periode || null, p_source_id: kilde, p_citat: citat } };
   }
+  if (c.art === 'tilfoejEjerforhold') {
+    // Person → gods med rolle, periode, kilde og bogens ord (red_tilfoej_ejerforhold). subjektId = godset.
+    const p = c.payload || {};
+    const person = parsePostgresBigintId(p.personId);
+    const gods = parsePostgresBigintId(c.subjektId);
+    const kilde = parsePostgresBigintId(p.sourceId);
+    const rolle = typeof p.rolle === 'string' ? p.rolle.trim() : '';
+    const citat = typeof p.citat === 'string' ? p.citat.trim() : '';
+    if (person == null || gods == null || kilde == null || !rolle || !citat) return null;
+    const periode = typeof p.periodeRaw === 'string' ? p.periodeRaw.trim() : '';
+    const side = typeof p.sideTrykt === 'string' ? p.sideTrykt.trim() : '';
+    return { fn: 'red_tilfoej_ejerforhold', args: { p_person_id: person, p_estate_id: gods, p_rolle: rolle,
+      p_periode_raw: periode || null, p_source_id: kilde, p_side_trykt: side || null, p_citat: citat } };
+  }
   if (c.art === 'opretKilde') {
     const p = c.payload || {};
     if (!p.titel) return null;
@@ -994,7 +1008,7 @@ export function buildSuggestCall(c: Change): RpcCall {
 // struktur-operation på en konkret række, og et forslag uden mål er ikke en svagere udgave af
 // handlingen — det er en tom post der kvitteres som "sendt til staging" (Codex sol, 2026-08-01).
 const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'kvitterPersonPurgeFil', 'setLevende',
-  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
+  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
   'opretSted', 'retSted', 'sammenlaegSted', 'flytFaktaSted', 'retNavneformDetalje']);
 
 export function planCall(c: Change, role: string | undefined): RpcCall {
@@ -1036,7 +1050,7 @@ export async function submitChange(c: Change, opts: { dryRun: boolean; role?: st
     fortrydNarrativPublicering: 'Narrativ-publicering',
     retLaesefejl: 'Rettelse af læsefejl', // retter en kildepåstand på stedet; ikke et forslag
     // Godsredigering (#555): forslag er uden for POC (#128); en kø-post ville kvittere, mens intet ændres.
-    opretEstate: 'Godsredigering', saetEstate: 'Godsredigering', sammenlaegEstate: 'Godsredigering', hoererUnder: 'Godsredigering',
+    opretEstate: 'Godsredigering', saetEstate: 'Godsredigering', sammenlaegEstate: 'Godsredigering', hoererUnder: 'Godsredigering', tilfoejEjerforhold: 'Godsredigering',
     placerSted: 'Kortplacering', placerGods: 'Kortplacering', // #602: et forslag ville kvittere, mens intet placeres
     opretSted: 'Stedredigering', retSted: 'Stedredigering', sammenlaegSted: 'Stedredigering',
     flytFaktaSted: 'Stedredigering', retNavneformDetalje: 'Stedredigering',
@@ -1220,7 +1234,7 @@ export function oversaetFejl(message: string): string {
   if (message.includes('MEDIA_SLAGS_UKENDT')) return 'Ukendt billedtype — vælg portræt, våben, segl, medalje, gods eller dokument.';
   if (message.includes('FORSLAG_UKENDT_SUBJEKTTYPE')) return 'Forslaget gælder en ukendt slags ting og kan ikke gemmes.';
   // Godsfunktionerne (#471) kaster »KODE: forklaring på dansk« — vis forklaringen uden koden.
-  const gods = /\b(?:ESTATE_[A-Z_]+|KILDE_FINDES_IKKE): ([^\n]+)/.exec(message);
+  const gods = /\b(?:ESTATE_[A-Z_]+|EJERFORHOLD_[A-Z_]+|KILDE_[A-Z_]+|PERSON_FINDES_IKKE): ([^\n]+)/.exec(message);
   if (gods) return gods[1].charAt(0).toUpperCase() + gods[1].slice(1) + '.';
   // Kortredaktøren (#602): en fortrydelse, der ville slette et sted der stadig bruges, afvises ved commit
   // (PLACE_I_BRUG, 23503) — vis forklaringen uden koden.

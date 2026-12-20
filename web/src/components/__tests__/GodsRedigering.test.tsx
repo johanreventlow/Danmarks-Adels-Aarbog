@@ -23,8 +23,13 @@ const sources: SourceRow[] = [{ id: 3, titel: 'Prøveårbogen', udgave: 'Prøveu
 const run = vi.fn();
 const onAendret = vi.fn();
 const onSammenlagt = vi.fn();
+const personer = [
+  { id: '70', navn: 'Anna Prøvesen', aar: '1750-1810' },
+  { id: '71', navn: 'Annelise Testesen', aar: '' },
+  { id: '72', navn: 'Bo Eksempel', aar: '1760-1820' },
+];
 const setup = (gods = { id: '1', navn: 'Prøvegård', slags: 'gård' as string | null }, side: 'estate' | 'majorat' = 'estate') =>
-  render(<GodsRedigering gods={gods} side={side} godser={godser} sources={sources} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />);
+  render(<GodsRedigering gods={gods} side={side} godser={godser} sources={sources} personer={personer} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />);
 
 beforeEach(() => { vi.clearAllMocks(); run.mockResolvedValue({ dryRun: false }); });
 
@@ -64,11 +69,11 @@ describe('Hører under', () => {
     expect([...valg.options].map((o) => o.textContent)).toEqual(['Vælg …', 'Grevskabet Prøvested']);
     const knap = screen.getByRole('button', { name: 'Sæt under majorat' }) as HTMLButtonElement;
     fireEvent.change(valg, { target: { value: '9' } });
-    fireEvent.change(screen.getByLabelText('Periode (som bogen skriver den)'), { target: { value: '1700-1800' } });
+    fireEvent.change(screen.getByLabelText('Periode (som bogen skriver den)', { selector: '#hu-periode-1' }), { target: { value: '1700-1800' } });
     expect(knap.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Kilde'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Kilde', { selector: '#hu-kilde-1' }), { target: { value: '3' } });
     expect(knap.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Bogens ordlyd'), { target: { value: 'under grevskabet' } });
+    fireEvent.change(screen.getByLabelText('Bogens ordlyd', { selector: '#hu-citat-1' }), { target: { value: 'under grevskabet' } });
     fireEvent.click(knap);
     await vi.waitFor(() => expect(onAendret).toHaveBeenCalled());
     expect(run.mock.calls[0][0]).toMatchObject({ art: 'hoererUnder', subjektId: '1',
@@ -97,6 +102,80 @@ describe('Hører under', () => {
   it('vises ikke for et majorat set som gods', () => {
     setup({ id: '9', navn: 'Grevskabet Prøvested', slags: 'grevskab' }, 'estate');
     expect(screen.queryByText('Sæt under et majorat')).toBeNull();
+  });
+});
+
+describe('Tilføj ejer', () => {
+  const knapNavn = 'Tilføj ejer';
+  const find = (soeg: string) => fireEvent.change(screen.getByLabelText('Find person'), { target: { value: soeg } });
+
+  it('kræver person, rolle, kilde og bogens ordlyd, og sender tilfoejEjerforhold', async () => {
+    setup();
+    const knap = screen.getByRole('button', { name: knapNavn }) as HTMLButtonElement;
+    expect((screen.getByLabelText('Rolle') as HTMLSelectElement).value).toBe('ejer');
+    expect([...(screen.getByLabelText('Rolle') as HTMLSelectElement).options].map((o) => o.value))
+      .toEqual(['ejer', 'medejer', 'panthaver', 'forpagter', 'lejer']);
+    expect(knap.disabled).toBe(true);
+    find('anna');
+    fireEvent.click(screen.getByRole('button', { name: /^Anna Prøvesen/ }));
+    expect(knap.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Rolle'), { target: { value: 'medejer' } });
+    fireEvent.change(screen.getByLabelText('Periode (som bogen skriver den)', { selector: '#te-periode-1' }), { target: { value: '1780-1800' } });
+    fireEvent.change(screen.getByLabelText('Kilde', { selector: '#te-kilde-1' }), { target: { value: '3' } });
+    expect(knap.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Trykt side'), { target: { value: '55' } });
+    fireEvent.change(screen.getByLabelText('Bogens ordlyd', { selector: '#te-citat-1' }), { target: { value: 'medejer af gården' } });
+    expect(knap.disabled).toBe(false);
+    fireEvent.click(knap);
+    await vi.waitFor(() => expect(onAendret).toHaveBeenCalled());
+    expect(run.mock.calls[0][0]).toMatchObject({ art: 'tilfoejEjerforhold', subjektType: 'estate', subjektId: '1',
+      payload: { personId: '70', rolle: 'medejer', periodeRaw: '1780-1800', sourceId: 3, sideTrykt: '55', citat: 'medejer af gården' } });
+    // Formularen ryddes efter en LIVE-ændring.
+    expect((screen.getByLabelText('Find person') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Bogens ordlyd', { selector: '#te-citat-1' }) as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Rolle') as HTMLSelectElement).value).toBe('ejer');
+  });
+
+  it('personsøgningen kræver to bogstaver, viser navn og år og højst 12 forslag', () => {
+    setup();
+    find('a');
+    expect(screen.queryByRole('button', { name: /^Anna/ })).toBeNull();
+    find('an');
+    expect(screen.getByRole('button', { name: /^Anna Prøvesen.*1750-1810/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Annelise Testesen/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Bo Eksempel/ })).toBeNull();
+  });
+
+  it('begrænser forslagene til 12', () => {
+    const mange = Array.from({ length: 20 }, (_, i) => ({ id: String(100 + i), navn: `Zacharias Nr${i}`, aar: '' }));
+    render(<GodsRedigering gods={{ id: '1', navn: 'Prøvegård', slags: 'gård' }} side="estate" godser={godser} sources={sources}
+      personer={mange} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />);
+    fireEvent.change(screen.getByLabelText('Find person'), { target: { value: 'zach' } });
+    expect(screen.getAllByRole('button', { name: /^Zacharias/ })).toHaveLength(12);
+  });
+
+  it('vises også på majoratsiden og for en byejendom, men ikke for ikke_gods', () => {
+    const { unmount } = setup({ id: '9', navn: 'Grevskabet Prøvested', slags: 'grevskab' }, 'majorat');
+    expect(screen.getByRole('button', { name: knapNavn })).toBeTruthy();
+    unmount();
+    const b = setup({ id: '4', navn: 'Prøvepalæ', slags: 'byejendom' }, 'estate');
+    expect(screen.getByRole('button', { name: knapNavn })).toBeTruthy();
+    b.unmount();
+    setup({ id: '10', navn: 'Ikke-et-gods', slags: 'ikke_gods' }, 'estate');
+    expect(screen.queryByRole('button', { name: knapNavn })).toBeNull();
+  });
+
+  it('rydder ikke formularen efter en dry-run', async () => {
+    run.mockResolvedValue({ dryRun: true });
+    setup();
+    find('anna');
+    fireEvent.click(screen.getByRole('button', { name: /^Anna Prøvesen/ }));
+    fireEvent.change(screen.getByLabelText('Kilde', { selector: '#te-kilde-1' }), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Bogens ordlyd', { selector: '#te-citat-1' }), { target: { value: 'ejer' } });
+    fireEvent.click(screen.getByRole('button', { name: knapNavn }));
+    await vi.waitFor(() => expect(run).toHaveBeenCalled());
+    expect(onAendret).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('Bogens ordlyd', { selector: '#te-citat-1' }) as HTMLInputElement).value).toBe('ejer');
   });
 });
 
