@@ -614,6 +614,20 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_spoegelsesfamilie_alle_medlemmer -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_barnloes_importaegtefaelle -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_fremmed_familie_ikke_spoegelse -f tests/sql/test-import-fortryd.sql
+          # 7b L1b PR 3 Task 17: fortrydelsesvinduet (§5.6, B60) og genåbning af en fortrudt import (B41).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fremmed_change_set_lukker -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aendring_og_tilbagefoering_lukker -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=vindue_foer_foerste_egne_change_set -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=egne_change_sets_lukker_ikke -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fjorten_dage_lukker -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=frist_efter_skjul_lukker -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=kortred_praedikat_foelger_kolonnen -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=genaabn_kun_fra_fortrudt -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=ny_koersel_afspiller_ikke_gammel_batch -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_change_set_lukker_vindue -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=narrativ_fortryd_lukker_vindue -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=s8_genkoersel_efter_genaabn -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fjernet_koepost_og_genaabn -f tests/sql/test-import-fortryd.sql
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner-fortryd.sh ci_fortryd_sessioner
           # 7b L1b PR 3 Task 15b fix 1 (N4): to-sessionstest med rigtige redaktørwritere mod en committet aktivering og skjul (egne baser ci_to_sessioner_*).
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner.sh ci_to_sessioner

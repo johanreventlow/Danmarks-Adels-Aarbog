@@ -50,7 +50,18 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
          'laaseorden_fortryd_struktur_og_p8','import_fortryd_personer_fan_out','purge_historik_slettet_familie',
          'skjul_efter_partner_purge','purge_redaktoer_slettet_familie',
          'purge_spoegelsesfamilie_alle_medlemmer','purge_barnloes_importaegtefaelle',
-         'purge_fremmed_familie_ikke_spoegelse') AS gruppe_kendt,
+         'purge_fremmed_familie_ikke_spoegelse',
+         'fremmed_change_set_lukker','aendring_og_tilbagefoering_lukker','vindue_foer_foerste_egne_change_set',
+         'egne_change_sets_lukker_ikke','fjorten_dage_lukker','frist_efter_skjul_lukker','kortred_praedikat_foelger_kolonnen',
+         'genaabn_kun_fra_fortrudt','ny_koersel_afspiller_ikke_gammel_batch','purge_change_set_lukker_vindue',
+         'narrativ_fortryd_lukker_vindue','s8_genkoersel_efter_genaabn','fjernet_koepost_og_genaabn') AS gruppe_kendt,
+       :'gruppe'='fremmed_change_set_lukker' AS g_v_fremmed, :'gruppe'='aendring_og_tilbagefoering_lukker' AS g_v_tilbage,
+       :'gruppe'='vindue_foer_foerste_egne_change_set' AS g_v_foer, :'gruppe'='egne_change_sets_lukker_ikke' AS g_v_egne,
+       :'gruppe'='fjorten_dage_lukker' AS g_v_frist, :'gruppe'='frist_efter_skjul_lukker' AS g_v_frist_skjul,
+       :'gruppe'='kortred_praedikat_foelger_kolonnen' AS g_v_kortred, :'gruppe'='genaabn_kun_fra_fortrudt' AS g_v_genaabn,
+       :'gruppe'='ny_koersel_afspiller_ikke_gammel_batch' AS g_v_replay, :'gruppe'='purge_change_set_lukker_vindue' AS g_v_purge,
+       :'gruppe'='narrativ_fortryd_lukker_vindue' AS g_v_narrativ, :'gruppe'='s8_genkoersel_efter_genaabn' AS g_v_s8,
+       :'gruppe'='fjernet_koepost_og_genaabn' AS g_v_fjernet,
        :'gruppe'='purge_fremmed_familie_ikke_spoegelse' AS g_z_b63c,
        :'gruppe'='purge_redaktoer_slettet_familie' AS g_z_n1,
        :'gruppe'='purge_spoegelsesfamilie_alle_medlemmer' AS g_z_n2, :'gruppe'='purge_barnloes_importaegtefaelle' AS g_z_b55b,
@@ -925,7 +936,7 @@ BEGIN
   -- Skjul igen.
   v_r:=pg_temp.ak_overgang(v_import,'hide','ak1-h');
   PERFORM pg_temp.ft_tjek('skjul_status_skjult_igen',
-    (SELECT status='skjult igen' AND publiceret_at IS NULL FROM private.creation_import WHERE id=v_import) AND v_r->>'status'='skjult igen'
+    (SELECT status='skjult igen' AND publiceret_at IS NOT NULL FROM private.creation_import WHERE id=v_import) AND v_r->>'status'='skjult igen'
     AND jsonb_array_length(v_r->'narrativer')=2);
   PERFORM pg_temp.ft_tjek('skjul_personer_staged_og_narrativer_kladde',
     (SELECT count(*)=2 AND bool_and(staged) FROM public.person WHERE id IN (v_pa,v_pb))
@@ -1178,7 +1189,7 @@ BEGIN
   PERFORM pg_temp.ak_overgang(v_import,'activate','st1-a');
   PERFORM pg_temp.ft_tjek('status_skrevet_til_publiceret',(SELECT status='publiceret' AND publiceret_at IS NOT NULL FROM private.creation_import WHERE id=v_import));
   PERFORM pg_temp.ak_overgang(v_import,'hide','st1-h');
-  PERFORM pg_temp.ft_tjek('status_publiceret_til_skjult_igen',(SELECT status='skjult igen' AND publiceret_at IS NULL FROM private.creation_import WHERE id=v_import));
+  PERFORM pg_temp.ft_tjek('status_publiceret_til_skjult_igen',(SELECT status='skjult igen' AND publiceret_at IS NOT NULL FROM private.creation_import WHERE id=v_import));
   PERFORM pg_temp.ak_overgang(v_import,'activate','st1-a2');
   PERFORM pg_temp.ft_tjek('status_skjult_igen_til_publiceret',(SELECT status='publiceret' FROM private.creation_import WHERE id=v_import));
   -- Forkert startstatus afvises allerede ved begin: aktivér fra publiceret, skjul fra skrevet.
@@ -2182,8 +2193,10 @@ BEGIN
   PERFORM pg_temp.fo_fortryd(v_imp,'fo-gk');
   PERFORM pg_temp.ft_tjek('genkoer_personerne_er_vaek',NOT EXISTS (SELECT 1 FROM public.person WHERE id=ANY(v_gamle))
     AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity WHERE canonical_person_id=ANY(v_gamle)));
-  -- Genåbning (Task 17) er ikke bygget: samme genvej som ak_scenarie til »delvist skrevet«.
-  UPDATE private.creation_import SET status='delvist skrevet' WHERE id=v_imp;
+  -- Task 17: den rigtige genåbning (fortrudt til forberedt, kørsel 2) og en ny godkendelse for den nye kørsel; ingen statusgenvej.
+  PERFORM public.red_genaabn_import(v_imp);
+  PERFORM pg_temp.ft_tjek('genkoer_genaabnet',(SELECT status='forberedt' AND koersel=2 FROM private.creation_import WHERE id=v_imp));
+  PERFORM pg_temp.rygrad_godkend(v_imp,'fo-gk-godkend2',s->'payload');
   v_nye:=pg_temp.pf_koer(v_imp,'fo-gk-igen',jsonb_build_array(pg_temp.pf_payload(s,'a'),pg_temp.pf_payload(s,'b')));
   SELECT count(*) INTO v_n FROM private.source_persona_identity WHERE canonical_person_id IS NOT NULL
      AND canonical_person_id>ALL(v_gamle) AND decision_status='accepted';
@@ -3072,5 +3085,403 @@ BEGIN
   PERFORM pg_temp.ft_tjek('personer_uden_import_samme_json',
     r->'res'=jsonb_build_object('valgte_person_ids',jsonb_build_array((f->>'ord')::bigint),'personer_afstaget',3,'springes_over_import',0));
 END $test$;
+ROLLBACK;
+\endif
+
+-- ===== 7b L1b PR 3, Task 17: fortrydelsesvinduet (spec §5.6, B60) og genåbning af en import =====
+
+-- ===== fremmed_change_set_lukker: det første fremmede change_set på en importrække lukker vinduet, og lukningen kan ikke fortrydes =====
+\if :g_v_fremmed
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_p bigint; v_cs bigint; v_pv jsonb; v_pv2 jsonb; v_res jsonb; v_res2 jsonb; v_lukket timestamptz;
+BEGIN
+  s:=pg_temp.ak_alt(90); v_imp:=(s->>'import')::uuid; v_p:=(s->'personer'->>'fk-a')::bigint;
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('fremmed_foer_aaben',jsonb_array_length(v_pv->'afvigelser')=0 AND pg_temp.vi_grund(v_pv) IS NULL);
+  v_cs:=pg_temp.vi_fremmed(v_p);
+  v_pv2:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('fremmed_preview_viser_vindue_lukket',pg_temp.fo_arter(v_pv2) LIKE '%VINDUE_LUKKET%'
+    AND pg_temp.vi_grund(v_pv2)='fremmed_aendring');
+  PERFORM pg_temp.ft_tjek('fremmed_fortryd_afvist',pg_temp.fo_forsoeg(v_imp,'vi-fr1',v_pv2->>'preview_sha256')='IMPORT_FORTRYD_AFVIGELSE'
+    AND EXISTS (SELECT 1 FROM public.person WHERE id=v_p) AND (SELECT status FROM private.creation_import WHERE id=v_imp)='skrevet');
+  -- Registreringen på importen (red_luk_import_vindue): grund og tidspunkt, idempotent.
+  v_res:=public.red_luk_import_vindue(v_imp);
+  PERFORM pg_temp.ft_tjek('fremmed_luk_registrerer',(v_res->>'lukket')::boolean AND v_res->>'grund'='fremmed_aendring'
+    AND (pg_temp.vi_kolonner(v_imp)->>'lukket')::boolean AND pg_temp.vi_kolonner(v_imp)->>'grund'='fremmed_aendring');
+  SELECT vindue_lukket_at INTO v_lukket FROM private.creation_import WHERE id=v_imp;
+  v_res2:=public.red_luk_import_vindue(v_imp);
+  PERFORM pg_temp.ft_tjek('fremmed_luk_idempotent',v_res2->>'grund'='fremmed_aendring'
+    AND (SELECT vindue_lukket_at FROM private.creation_import WHERE id=v_imp)=v_lukket);
+  -- vindue_lukket_stopper_fortryd: en registreret lukning stopper både previewet og writeren, med grunden.
+  v_pv2:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('vindue_lukket_stopper_fortryd',pg_temp.vi_grund(v_pv2)='fremmed_aendring'
+    AND pg_temp.fo_forsoeg(v_imp,'vi-fr2',v_pv2->>'preview_sha256')='IMPORT_FORTRYD_AFVIGELSE');
+  -- aendring_og_tilbagefoering_lukker: en tilbageført ændring åbner ikke vinduet igen (nye imports: se næste scenarie).
+  PERFORM pg_temp.vi_tilbagefoer(v_cs);
+  PERFORM pg_temp.ft_tjek('tilbagefoert_aendring_aabner_ikke',pg_temp.vi_grund(pg_temp.fo_preview(v_imp))='fremmed_aendring'
+    AND pg_temp.fo_forsoeg(v_imp,'vi-fr3')<>'OK');
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== aendring_og_tilbagefoering_lukker: uden registrering viser regnskabet selv, at en ændring og dens tilbageføring har rørt rækken =====
+\if :g_v_tilbage
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_p bigint; v_cs bigint; v_pv jsonb;
+BEGIN
+  s:=pg_temp.ak_alt(91); v_imp:=(s->>'import')::uuid; v_p:=(s->'personer'->>'fk-a')::bigint;
+  v_cs:=pg_temp.vi_fremmed(v_p);
+  PERFORM pg_temp.vi_tilbagefoer(v_cs);
+  v_pv:=pg_temp.fo_preview(v_imp);
+  -- Indholdet er tilbage som importen skrev det (ingen INDHOLD_AENDRET), men sættet har rørt rækken: vinduet er lukket.
+  PERFORM pg_temp.ft_tjek('tilbagefoert_ingen_indholdsafvigelse',pg_temp.fo_arter(v_pv) NOT LIKE '%INDHOLD_AENDRET%');
+  PERFORM pg_temp.ft_tjek('tilbagefoert_vinduet_er_lukket',pg_temp.vi_grund(v_pv)='fremmed_aendring');
+  PERFORM pg_temp.ft_tjek('tilbagefoert_fortryd_afvist',pg_temp.fo_forsoeg(v_imp,'vi-tb1',v_pv->>'preview_sha256')='IMPORT_FORTRYD_AFVIGELSE');
+  PERFORM pg_temp.ft_tjek('tilbagefoert_luk_registrerer',public.red_luk_import_vindue(v_imp)->>'grund'='fremmed_aendring');
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== vindue_foer_foerste_egne_change_set (B60): et fremmed sæt med lavere id end importens første egne sæt lukker også vinduet =====
+\if :g_v_foer
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_p bigint; v_cs bigint; v_min_egen bigint; v_pv jsonb;
+BEGIN
+  -- Første batch: en post uden koordinat (ingen narrativ, dermed intet change_set).
+  s:=pg_temp.ak_scenarie(92,ARRAY['c']); v_imp:=(s->>'import')::uuid; v_p:=(s->'personer'->>'c')::bigint;
+  PERFORM pg_temp.ft_tjek('foer_ingen_egne_saet_endnu',NOT EXISTS (SELECT 1 FROM private.creation_import_write w
+    WHERE w.import_id=v_imp AND w.tabel='change_set' AND w.op='INSERT'));
+  -- En redaktør retter personen, før importens første egne change_set oprettes (anden batch skriver en narrativ).
+  v_cs:=pg_temp.vi_fremmed(v_p);
+  UPDATE private.creation_import SET status='delvist skrevet' WHERE id=v_imp;
+  PERFORM pg_temp.pf_koer(v_imp,'vi-fo-2',jsonb_build_array(pg_temp.pf_payload(s,'a')));
+  SELECT min((w.pk->>'id')::bigint) INTO v_min_egen FROM private.creation_import_write w
+   WHERE w.import_id=v_imp AND w.tabel='change_set' AND w.op='INSERT';
+  PERFORM pg_temp.ft_tjek('foer_foerste_egne_lavere_id',v_min_egen IS NOT NULL AND v_cs<v_min_egen);
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('foer_foerste_egne_lukker',pg_temp.vi_grund(v_pv)='fremmed_aendring');
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== egne_change_sets_lukker_ikke: importens egne sæt (S5-kladder, aktivering, skjulets reversaler) lukker ikke vinduet =====
+\if :g_v_egne
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers bigint[]; v_n integer; v_rev integer; v_res jsonb;
+BEGIN
+  s:=pg_temp.ak_alt(93); v_imp:=(s->>'import')::uuid; v_pers:=ARRAY(SELECT value::bigint FROM jsonb_each_text(s->'personer') ORDER BY 1);
+  PERFORM pg_temp.ft_tjek('egne_foer_aaben',pg_temp.vi_grund(pg_temp.fo_preview(v_imp)) IS NULL
+    AND NOT (public.red_luk_import_vindue(v_imp)->>'lukket')::boolean);
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','vi-eg-a');
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','vi-eg-h');
+  SELECT count(*) INTO v_n FROM private.creation_import_write w WHERE w.import_id=v_imp AND w.tabel='change_set' AND w.op='INSERT';
+  SELECT count(*) INTO v_rev FROM private.narrative_publication_event e JOIN public.narrative n ON n.id=e.narrative_id
+   WHERE n.subjekt_type='person' AND n.subjekt_id=ANY(v_pers) AND e.event_type='reversal'
+     AND EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_imp AND w.tabel='change_set' AND w.op='INSERT'
+                    AND w.pk=jsonb_build_object('id',e.change_set_id));
+  -- skjulets_reversaler_er_egne: skjul har skrevet reversal-events under sæt, der står på importens skriveliste.
+  PERFORM pg_temp.ft_tjek('skjulets_reversaler_er_egne',v_n>=2 AND v_rev>=1
+    AND NOT EXISTS (SELECT 1 FROM private.narrative_publication_event e JOIN public.narrative n ON n.id=e.narrative_id
+                     WHERE n.subjekt_type='person' AND n.subjekt_id=ANY(v_pers) AND e.event_type='reversal'
+                       AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=v_imp AND w.tabel='change_set'
+                                         AND w.op='INSERT' AND w.pk=jsonb_build_object('id',e.change_set_id))));
+  PERFORM pg_temp.ft_tjek('egne_efter_skjul_aaben',pg_temp.vi_grund(pg_temp.fo_preview(v_imp)) IS NULL
+    AND pg_temp.fo_arter(pg_temp.fo_preview(v_imp))='');
+  v_res:=public.red_luk_import_vindue(v_imp);
+  PERFORM pg_temp.ft_tjek('egne_luk_lukker_ikke',NOT (v_res->>'lukket')::boolean
+    AND NOT (pg_temp.vi_kolonner(v_imp)->>'lukket')::boolean);
+  PERFORM pg_temp.ft_tjek('egne_fortryd_kan_stadig',pg_temp.fo_forsoeg(v_imp,'vi-eg-r')='OK');
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== fjorten_dage_lukker: 14 dage efter publiceringen lukker vinduet; fristen overlever skjul =====
+\if :g_v_frist
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pub timestamptz; v_pv jsonb; v_res jsonb;
+BEGIN
+  s:=pg_temp.ak_scenarie(94); v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','vi-fr-a');
+  -- Publiceret: 13 dage er ikke nok, 14 dage lukker (tidspunktet registreres uden skjul).
+  UPDATE private.creation_import SET publiceret_at=clock_timestamp()-interval '13 days 23 hours' WHERE id=v_imp;
+  PERFORM pg_temp.ft_tjek('frist_13_dage_aaben',pg_temp.vi_grund(pg_temp.fo_preview(v_imp)) IS NULL
+    AND NOT (public.red_luk_import_vindue(v_imp)->>'lukket')::boolean);
+  UPDATE private.creation_import SET publiceret_at=clock_timestamp()-interval '14 days 1 minute' WHERE id=v_imp;
+  PERFORM pg_temp.ft_tjek('fjorten_dage_lukker',pg_temp.vi_grund(pg_temp.fo_preview(v_imp))='14_dage');
+  v_res:=public.red_luk_import_vindue(v_imp);
+  PERFORM pg_temp.ft_tjek('fjorten_dage_registreres',(v_res->>'lukket')::boolean AND v_res->>'grund'='14_dage'
+    AND pg_temp.vi_kolonner(v_imp)->>'grund'='14_dage');
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== frist_efter_skjul_lukker: skjul sletter ikke fristens grundlag; en skjult import kan ikke fortrydes efter 14 dage =====
+\if :g_v_frist_skjul
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pub timestamptz; v_pv jsonb;
+BEGIN
+  s:=pg_temp.ak_scenarie(95); v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','vi-fs-a');
+  SELECT publiceret_at INTO v_pub FROM private.creation_import WHERE id=v_imp;
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','vi-fs-h');
+  PERFORM pg_temp.ft_tjek('frist_grundlag_bevares_ved_skjul',(SELECT publiceret_at FROM private.creation_import WHERE id=v_imp)=v_pub);
+  -- Aktiveres den igen, flytter fristens grundlag sig ikke (første publicering er det, linkene blev offentlige).
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','vi-fs-a2');
+  PERFORM pg_temp.ft_tjek('frist_grundlag_flyttes_ikke_ved_genaktivering',(SELECT publiceret_at FROM private.creation_import WHERE id=v_imp)=v_pub);
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','vi-fs-h2');
+  PERFORM pg_temp.ft_tjek('skjult_foer_fristen_kan_fortrydes',pg_temp.vi_grund(pg_temp.fo_preview(v_imp)) IS NULL
+    AND pg_temp.fo_forsoeg(v_imp,'vi-fs-r0')='OK');
+  UPDATE private.creation_import SET publiceret_at=clock_timestamp()-interval '15 days' WHERE id=v_imp;
+  v_pv:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('frist_efter_skjul_lukker',pg_temp.vi_grund(v_pv)='14_dage'
+    AND pg_temp.fo_forsoeg(v_imp,'vi-fs-r1',v_pv->>'preview_sha256')='IMPORT_FORTRYD_AFVIGELSE'
+    AND (SELECT status FROM private.creation_import WHERE id=v_imp)='skjult igen');
+  PERFORM pg_temp.ft_tjek('frist_efter_skjul_registreres',public.red_luk_import_vindue(v_imp)->>'grund'='14_dage');
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== kortred_praedikat_foelger_kolonnen (#602): private.kortred_7b_aaben følger vindue_lukket_at og importens status =====
+\if :g_v_kortred
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_p bigint; v_cs bigint;
+BEGIN
+  s:=pg_temp.ak_alt(96); v_imp:=(s->>'import')::uuid; v_p:=(s->'personer'->>'fk-a')::bigint;
+  PERFORM pg_temp.ft_tjek('kortred_aaben_foer',private.kortred_7b_aaben('person',v_p));
+  v_cs:=pg_temp.vi_fremmed(v_p);
+  -- Prædikatet læser kolonnen: uden registrering er vinduet formelt åbent, selv om regnskabet er lukket.
+  PERFORM pg_temp.ft_tjek('kortred_foelger_kolonnen_ikke_regnskabet',private.kortred_7b_aaben('person',v_p));
+  PERFORM public.red_luk_import_vindue(v_imp);
+  PERFORM pg_temp.ft_tjek('kortred_lukket_efter_registrering',NOT private.kortred_7b_aaben('person',v_p));
+  -- Fortrudt: ikke åben; genåbnet (ny kørsel, vinduet nulstillet): åben igen.
+  s:=pg_temp.ak_alt(196); v_imp:=(s->>'import')::uuid; v_p:=(s->'personer'->>'fk-a')::bigint;
+  PERFORM pg_temp.fo_fortryd(v_imp,'vi-kr-f');
+  PERFORM pg_temp.ft_tjek('kortred_lukket_efter_fortryd',NOT private.kortred_7b_aaben('person',v_p));
+  PERFORM public.red_genaabn_import(v_imp);
+  PERFORM pg_temp.ft_tjek('kortred_aaben_efter_genaabn',private.kortred_7b_aaben('person',v_p));
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== genaabn_kun_fra_fortrudt: genåbning kun fra fortrudt; hæver kørslen, nulstiller vinduet og fristen (B41) =====
+\if :g_v_genaabn
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_res jsonb; v_g integer; v_fejl text; v_fort uuid;
+BEGIN
+  s:=pg_temp.ak_scenarie(97); v_imp:=(s->>'import')::uuid;
+  PERFORM pg_temp.ft_tjek('genaabn_skrevet_afvist',pg_temp.ft_slet(format('SELECT public.red_genaabn_import(%L)',v_imp))='IMPORT_GENAABN_STATUS');
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','vi-ga-a');
+  PERFORM pg_temp.ft_tjek('genaabn_publiceret_afvist',pg_temp.ft_slet(format('SELECT public.red_genaabn_import(%L)',v_imp))='IMPORT_GENAABN_STATUS');
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','vi-ga-h');
+  PERFORM pg_temp.ft_tjek('genaabn_skjult_afvist',pg_temp.ft_slet(format('SELECT public.red_genaabn_import(%L)',v_imp))='IMPORT_GENAABN_STATUS');
+  PERFORM pg_temp.ft_tjek('genaabn_ukendt_import_afvist',pg_temp.ft_slet('SELECT public.red_genaabn_import(gen_random_uuid())')='IMPORT_GENAABN_IMPORT_UKENDT');
+  PERFORM pg_temp.fo_fortryd(v_imp,'vi-ga-r');
+  PERFORM pg_temp.ft_tjek('genaabn_foer_fortrudt',(SELECT status='fortrudt' AND koersel=1 FROM private.creation_import WHERE id=v_imp));
+  -- Rollegrænsen: kun redaktører (anon og almindelige brugere har ingen EXECUTE).
+  BEGIN
+    SET LOCAL ROLE anon;
+    PERFORM public.red_genaabn_import(v_imp);
+    v_fejl:='INGEN_FEJL';
+  EXCEPTION WHEN OTHERS THEN v_fejl:=SQLERRM;
+  END;
+  RESET ROLE;
+  PERFORM pg_temp.ft_tjek('genaabn_anon_afvist',v_fejl LIKE 'permission denied%');
+  v_res:=public.red_genaabn_import(v_imp);
+  -- genaabn_haever_koersel (B41): kørslen er hævet, vinduet og fristen er nulstillet, importen er klar til en ny kørsel.
+  PERFORM pg_temp.ft_tjek('genaabn_haever_koersel',(SELECT status='forberedt' AND koersel=2 AND vindue_lukket_at IS NULL
+      AND vindue_lukket_grund IS NULL AND publiceret_at IS NULL FROM private.creation_import WHERE id=v_imp)
+    AND (v_res->>'koersel')::integer=2 AND v_res->>'status'='forberedt');
+  PERFORM pg_temp.ft_tjek('genaabn_kun_en_gang',pg_temp.ft_slet(format('SELECT public.red_genaabn_import(%L)',v_imp))='IMPORT_GENAABN_STATUS');
+  -- Den tidligere kørsels rækker står: skelet, godkendelse for kørsel 1 og fortrydelsen.
+  SELECT count(*) INTO v_g FROM private.creation_import_godkendelse WHERE import_id=v_imp;
+  SELECT id INTO v_fort FROM private.creation_import_fortrydelse WHERE import_id=v_imp;
+  PERFORM pg_temp.ft_tjek('genaabn_efterlader_historikken',v_g=1 AND v_fort IS NOT NULL
+    AND (SELECT count(*) FROM private.creation_import_godkendelse WHERE import_id=v_imp AND koersel=2)=0);
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== ny_koersel_afspiller_ikke_gammel_batch (K2/B41): efter genåbning kan en finaliseret batch fra kørsel 1 ikke genafspilles =====
+\if :g_v_replay
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE v_imp uuid:=pg_temp.rygrad_import('vi-replay'); v_s jsonb; v_r jsonb; v_batch uuid;
+BEGIN
+  v_s:=pg_temp.ft_s3_auth(v_imp,'vi-replay-s3',pg_temp.rygrad_sha('vi-replay-pakke'));
+  v_batch:=public.red_begin_import_batch(v_imp,(v_s->>'auth')::uuid,v_s->>'hash',v_s->>'preview');
+  PERFORM public.red_finalize_import_batch(v_batch);
+  v_r:=pg_temp.ft_s3_auth(v_imp,'vi-replay-s3',pg_temp.rygrad_sha('vi-replay-pakke'));
+  PERFORM pg_temp.ft_tjek('replay_kørsel_1_ok',pg_temp.ft_forsoeg_h(v_imp,(v_r->>'auth')::uuid,v_r->>'hash',v_r->>'preview',false)='OK');
+  UPDATE private.creation_import SET status='delvist skrevet' WHERE id=v_imp;
+  PERFORM pg_temp.fo_fortryd(v_imp,'vi-replay-r');
+  PERFORM public.red_genaabn_import(v_imp);
+  v_r:=pg_temp.ft_s3_auth(v_imp,'vi-replay-s3',pg_temp.rygrad_sha('vi-replay-pakke'));
+  PERFORM pg_temp.ft_tjek('ny_koersel_afspiller_ikke_gammel_batch',
+    pg_temp.ft_forsoeg_h(v_imp,(v_r->>'auth')::uuid,v_r->>'hash',v_r->>'preview',false)='IMPORT_REPLAY_GAMMEL_KOERSEL');
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== purge_change_set_lukker_vindue (B56): en purge udefra af en importperson lukker vinduet (rækkerne er væk), og registreringen følger =====
+\if :g_v_purge
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_barn bigint; v_pv jsonb; v_pr jsonb;
+BEGIN
+  s:=pg_temp.ak_alt(98); v_imp:=(s->>'import')::uuid; v_barn:=(s->'personer'->>'fm-c1')::bigint;
+  PERFORM pg_temp.ft_tjek('purge_foer_aaben',pg_temp.vi_grund(pg_temp.fo_preview(v_imp)) IS NULL);
+  UPDATE public.person SET staged=false WHERE id=v_barn;
+  v_pv:=public.red_slet_person_helt_preview(v_barn);
+  PERFORM pg_temp.ft_tjek('purge_barn_kan_slettes',jsonb_array_length(v_pv->'blokeringer')=0);
+  PERFORM public.red_slet_person_helt(v_barn,v_pv->>'sha256');
+  v_pr:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('purge_change_set_lukker_vindue',pg_temp.fo_arter(v_pr) LIKE '%RAEKKE_VAEK%'
+    AND pg_temp.vi_grund(v_pr)='fremmed_aendring');
+  PERFORM pg_temp.ft_tjek('purge_luk_registrerer',public.red_luk_import_vindue(v_imp)->>'grund'='fremmed_aendring'
+    AND pg_temp.vi_kolonner(v_imp)->>'grund'='fremmed_aendring');
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== narrativ_fortryd_lukker_vindue (Codex I8): en redaktørs fortrydelse af en importnarrativs publicering lukker vinduet =====
+\if :g_v_narrativ
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_pers bigint[]; r record; v_ev private.narrative_publication_event%ROWTYPE; v_state jsonb; v_res jsonb;
+BEGIN
+  s:=pg_temp.ak_scenarie(99); v_imp:=(s->>'import')::uuid; v_pers:=ARRAY(SELECT value::bigint FROM jsonb_each_text(s->'personer') ORDER BY 1);
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','vi-nu-a');
+  PERFORM pg_temp.ft_tjek('narrativ_foer_aaben',pg_temp.vi_grund(pg_temp.fo_preview(v_imp)) IS NULL
+    AND NOT (public.red_luk_import_vindue(v_imp)->>'lukket')::boolean);
+  -- Redaktørens egen fortrydelse (den dedikerede RPC) af den seneste publicering på én af importens narrativer.
+  SELECT * INTO r FROM private.import_narrativer(v_imp,false) WHERE binding_status='published' ORDER BY narrative_id LIMIT 1;
+  SELECT e.* INTO v_ev FROM private.narrative_publication_event e WHERE e.narrative_id=r.narrative_id ORDER BY e.stream_version DESC LIMIT 1;
+  PERFORM set_config('app.change_set_id','',true);
+  v_state:=private.narrative_record_state(r.person_id,r.source_id,r.record_key,false);
+  PERFORM public.red_fortryd_person_narrative_publication_event(v_ev.id,v_state->>'state_sha256');
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM pg_temp.ft_tjek('narrativ_fortryd_er_et_fremmed_saet',NOT EXISTS (SELECT 1 FROM private.creation_import_write w
+     WHERE w.import_id=v_imp AND w.tabel='change_set' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',
+       (SELECT e.change_set_id FROM private.narrative_publication_event e WHERE e.narrative_id=r.narrative_id ORDER BY e.stream_version DESC LIMIT 1))));
+  v_res:=public.red_luk_import_vindue(v_imp);
+  PERFORM pg_temp.ft_tjek('narrativ_fortryd_lukker_vindue',(v_res->>'lukket')::boolean AND v_res->>'grund'='fremmed_aendring'
+    AND pg_temp.vi_kolonner(v_imp)->>'grund'='fremmed_aendring');
+  -- Skjul stopper nu (NOT_LATEST), og fortrydelsen kræver, at importen først skjules: vinduet er lukket for evigt.
+  PERFORM pg_temp.ft_tjek('narrativ_fortryd_vindue_i_preview',pg_temp.vi_grund(pg_temp.fo_preview(v_imp))='fremmed_aendring');
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== s8_genkoersel_efter_genaabn (B37n, 17): en fuld S8-kørsel efter fortryd og genåbning giver samme nettosæt som kørsel 1 =====
+\if :g_v_s8
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_antal1 jsonb; v_antal2 jsonb; v_res jsonb; v_fam1 bigint; v_fam2 bigint; v_gamle bigint[]; v_pv jsonb; v_g integer;
+BEGIN
+  s:=pg_temp.ak_alt(100); v_imp:=(s->>'import')::uuid; v_fam1:=(s->>'familie')::bigint;
+  v_gamle:=ARRAY(SELECT value::bigint FROM jsonb_each_text(s->'personer') ORDER BY 1);
+  v_antal1:=pg_temp.fo_antal(v_imp);
+  PERFORM pg_temp.fo_fortryd(v_imp,'vi-s8-r1');
+  PERFORM pg_temp.ft_tjek('s8_efter_fortryd_vaek',NOT EXISTS (SELECT 1 FROM public.person WHERE id=ANY(v_gamle))
+    AND NOT EXISTS (SELECT 1 FROM public.family WHERE id=v_fam1));
+  -- Genåbning og en ny godkendelse for kørsel 2 (samme S3-grundlag og afgørelser).
+  PERFORM public.red_genaabn_import(v_imp);
+  PERFORM pg_temp.rygrad_godkend(v_imp,'vi-s8-godkend2',s->'payload');
+  PERFORM pg_temp.ft_tjek('s8_godkendelse_for_kørsel_2',(SELECT count(*) FROM private.creation_import_godkendelse WHERE import_id=v_imp AND koersel=2)=1
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp AND koersel=2)>0);
+  -- Hele S8 igen gennem de rigtige writere.
+  v_res:=pg_temp.vi_alt_igen(s,'vi-s8-2');
+  v_fam2:=(v_res->>'familie')::bigint;
+  PERFORM pg_temp.ft_tjek('s8_ny_familie',v_fam2 IS NOT NULL AND v_fam2<>v_fam1 AND EXISTS (SELECT 1 FROM public.family WHERE id=v_fam2));
+  v_antal2:=pg_temp.fo_antal(v_imp);
+  PERFORM pg_temp.ft_tjek('s8_samme_nettosaet',v_antal2=v_antal1);
+  -- Importen er skrevet igen (de rigtige porte), og dens fortryd er mulig uden afvigelser.
+  PERFORM pg_temp.ft_tjek('s8_status_efter_kørsel',(SELECT status FROM private.creation_import WHERE id=v_imp)='delvist skrevet');
+  UPDATE private.creation_import SET status='skrevet' WHERE id=v_imp;   -- som ak_alt: fixturen har ikke dækningsgrundlaget til red_import_skrevet (egen test)
+  PERFORM pg_temp.ft_tjek('s8_ingen_afvigelser',jsonb_array_length(pg_temp.fo_preview(v_imp)->'afvigelser')=0);
+  -- Kørsel 2 kan aktiveres og skjules som kørsel 1, og vinduet står åbent (kørsel 1's egne sæt og hændelser lukker det ikke).
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','vi-s8-a');
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','vi-s8-h');
+  PERFORM pg_temp.ft_tjek('s8_vindue_aaben_efter_overgange',pg_temp.vi_grund(pg_temp.fo_preview(v_imp)) IS NULL
+    AND NOT (public.red_luk_import_vindue(v_imp)->>'lukket')::boolean);
+  PERFORM pg_temp.fo_fortryd(v_imp,'vi-s8-r2');
+  PERFORM pg_temp.ft_tjek('s8_anden_fortryd',(SELECT status FROM private.creation_import WHERE id=v_imp)='fortrudt'
+    AND (SELECT count(*) FROM private.creation_import_fortrydelse WHERE import_id=v_imp)=2);
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== fjernet_koepost_og_genaabn: en køpost i status fjernet følger med i fortrydelsen, og en genåbnet import starter uden køposter =====
+-- Ingen writer sætter status fjernet i dag (personsletningen nulstiller kun person_id på en skrevet eller fjernet række); 16b simulerede den
+-- samme status. Testen viser, hvad Task 17 skal sikre: at en genåbning ikke arver rækken, og at den nye kørsel ikke blokeres af den.
+\if :g_v_fjernet
+BEGIN;
+\ir import-kontrol/rygrad-fixture.sql
+\ir import-kontrol/hjaelpere.sql
+\ir import-kontrol/udskudt-fixture.sql
+\ir import-kontrol/fortryd-hjaelpere.sql
+\ir import-kontrol/aktiver-fixture.sql
+\ir import-kontrol/fortryd-import-fixture.sql
+\ir import-kontrol/vindue-hjaelpere.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_a bigint; v_fam bigint; v_pr jsonb;
+BEGIN
+  s:=pg_temp.ak_udskudt(101); v_imp:=(s->>'import')::uuid; v_a:=(s->>'a')::bigint; v_fam:=(s->>'fam')::bigint;
+  PERFORM pg_temp.ak_overgang(v_imp,'activate','vi-fj-a');
+  PERFORM pg_temp.ak_overgang(v_imp,'hide','vi-fj-h');
+  PERFORM pg_temp.fo_identitet_paa_liste(s);
+  -- Som en importwriter ville have sat den: rækkens ændring føres på skrivelisten med sit efterbillede (uden den ville ændringen være en
+  -- fremmed rettelse, INDHOLD_AENDRET).
+  UPDATE private.creation_import_udskudt SET status='fjernet',skrevet_at=now() WHERE import_id=v_imp;
+  INSERT INTO private.creation_import_write(import_id,batch_id,seq,tabel,pk,op,klasse,egen,kolonner,after_sha256)
+  SELECT v_imp,(s->>'batch')::uuid,(SELECT max(seq) FROM private.creation_import_write WHERE batch_id=(s->>'batch')::uuid)+1,
+         'private.creation_import_udskudt',jsonb_build_object('id',u.id),'UPDATE','slettes',true,ARRAY['status','skrevet_at'],
+         private.creation_import_after_sha('private.creation_import_udskudt',jsonb_build_object('id',u.id))
+    FROM private.creation_import_udskudt u WHERE u.import_id=v_imp;
+  v_pr:=pg_temp.fo_preview(v_imp);
+  PERFORM pg_temp.ft_tjek('fjernet_koepost_blokerer_ikke_fortryd',jsonb_array_length(v_pr->'afvigelser')=0
+    AND (v_pr->'saet'->>'private.creation_import_udskudt')::int=1);
+  PERFORM pg_temp.fo_fortryd(v_imp,'vi-fj-r');
+  PERFORM pg_temp.ft_tjek('fjernet_fortrudt_uden_koeposter',(SELECT status FROM private.creation_import WHERE id=v_imp)='fortrudt'
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import_udskudt WHERE import_id=v_imp)
+    AND EXISTS (SELECT 1 FROM public.person WHERE id=v_a) AND NOT EXISTS (SELECT 1 FROM public.family WHERE id=v_fam));
+  PERFORM public.red_genaabn_import(v_imp);
+  PERFORM pg_temp.ft_tjek('fjernet_genaabnet_uden_koeposter',(SELECT status='forberedt' AND koersel=2 FROM private.creation_import WHERE id=v_imp)
+    AND NOT EXISTS (SELECT 1 FROM private.creation_import_udskudt WHERE import_id=v_imp)
+    AND EXISTS (SELECT 1 FROM public.person WHERE id=v_a));
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
 \endif

@@ -11,3 +11,4 @@
 \ir fortryd-hjaelpere.sql
 \ir aktiver-fixture.sql
 \ir fortryd-import-fixture.sql
+\ir vindue-hjaelpere.sql

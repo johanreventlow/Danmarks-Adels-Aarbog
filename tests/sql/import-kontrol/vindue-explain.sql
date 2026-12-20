@@ -1,0 +1,48 @@
+-- Måling af fortrydelsesvinduets opslag (7b L1b PR 3, Task 17, B60) på en syntetisk base med mange change_events. Kør på en tom base med skemaet:
+--   psql -X -v ON_ERROR_STOP=1 -d <base> -f tests/sql/import-kontrol/vindue-explain.sql
+-- Opdigtede data. Alt rulles tilbage. Skriver kun NOTICE-linjer (planen og tiden).
+\set ON_ERROR_STOP on
+\set QUIET on
+BEGIN;
+\ir fortryd-alt.sql
+DO $m$
+DECLARE s jsonb; v_imp uuid; v_p bigint; v_t timestamptz; v_lav bigint; v_plan text; v_r text; v_start timestamptz; v_ant bigint:=300000;
+  v_cs0 bigint;
+BEGIN
+  s:=pg_temp.ak_alt(95); v_imp:=(s->>'import')::uuid; v_p:=(s->'personer'->>'fk-a')::bigint;
+  -- En million-skala historik EFTER importens skrivning (worst case: hele historikken ligger inden for opslagets interval): 300000 change_sets
+  -- med 4 change_events hver (1,2 mio. rækker) på almindelige tabeller, ingen på importens rækker.
+  SELECT max(id) INTO v_cs0 FROM public.change_set;
+  INSERT INTO public.change_set(id,operation,summary,created_at)
+    SELECT v_cs0+g,'syntetisk','opdigtet',clock_timestamp()+(g||' milliseconds')::interval FROM generate_series(1,v_ant) g;
+  INSERT INTO public.change_event(change_set_id,seq,tabel,row_pk,op,foer,efter)
+    SELECT v_cs0+g,k,(ARRAY['fact','relation','narrative','conclusion'])[k],jsonb_build_object('id',900000000+g*4+k),'UPDATE',
+           jsonb_build_object('id',900000000+g*4+k),jsonb_build_object('id',900000000+g*4+k)
+      FROM generate_series(1,v_ant) g, generate_series(1,4) k;
+  ANALYZE public.change_set; ANALYZE public.change_event;
+  RAISE NOTICE 'change_event: % rækker, change_set: % rækker',(SELECT count(*) FROM public.change_event),(SELECT count(*) FROM public.change_set);
+  -- Hele vurderingen (worst case: opslagets interval dækker alle de syntetiske sæt).
+  v_start:=clock_timestamp();
+  PERFORM private.import_vindue_vurder(v_imp,false);
+  RAISE NOTICE 'import_vindue_vurder (worst case, intervallet dækker alle sæt): % ms',round(extract(epoch FROM clock_timestamp()-v_start)*1000);
+  -- Planen for change_event-opslaget (samme som i funktionen, med importens grænse).
+  SELECT min(w.created_at) INTO v_t FROM private.creation_import_write w WHERE w.import_id=v_imp;
+  SELECT min(cs.id) INTO v_lav FROM public.change_set cs WHERE cs.created_at>=v_t-interval '1 hour';
+  RAISE NOTICE 'nedre grænse (change_set.id) = %, øvre = %',v_lav,(SELECT max(id) FROM public.change_set);
+  FOR v_plan IN EXECUTE format($q$EXPLAIN (ANALYZE,BUFFERS,COSTS OFF,TIMING OFF) SELECT cs.created_at,ce.change_set_id,ce.tabel
+      FROM public.change_event ce JOIN public.change_set cs ON cs.id=ce.change_set_id
+     WHERE ce.change_set_id>=%s AND ce.tabel=ANY(%L::text[])
+       AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id=%L AND w.tabel='change_set' AND w.op='INSERT'
+                          AND w.pk=jsonb_build_object('id',ce.change_set_id))
+       AND ((ce.tabel||'|'||coalesce(private.creation_import_pk(ce.tabel,coalesce(ce.efter,ce.foer))::text,''))=ANY(%L::text[]))
+     ORDER BY cs.created_at,ce.change_set_id LIMIT 1$q$,v_lav,private.import_vindue_persontabeller(),v_imp,ARRAY['person|{"id":1}']) LOOP
+    RAISE NOTICE 'PLAN: %',v_plan;
+  END LOOP;
+  -- Det typiske tilfælde: importen er ung (få sæt efter den): samme vurdering, intervallet er lille.
+  DELETE FROM public.change_event WHERE change_set_id>v_cs0 AND change_set_id<=v_cs0+v_ant-100;
+  DELETE FROM public.change_set WHERE id>v_cs0 AND id<=v_cs0+v_ant-100;
+  v_start:=clock_timestamp();
+  PERFORM private.import_vindue_vurder(v_imp,false);
+  RAISE NOTICE 'import_vindue_vurder (100 sæt efter importen; tabellerne rummer stadig dødt rum): % ms',round(extract(epoch FROM clock_timestamp()-v_start)*1000);
+END $m$;
+ROLLBACK;
