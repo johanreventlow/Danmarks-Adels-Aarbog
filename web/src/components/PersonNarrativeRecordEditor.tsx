@@ -86,6 +86,8 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
   // Poster, hvor skrivningen lykkedes, men genindlæsningen bagefter fejlede: den viste tekst, status og knapper er så
   // forældede og må ikke stå som aktuelle (#552). Nøgle = postens id (eller overgangsbiografiens reference).
   const [gemtMenIkkeGenlaest, setGemtMenIkkeGenlaest] = useState<Set<string>>(new Set());
+  // Poster, der lige er gemt, og hvor genindlæsningen kører: neutral besked, ingen fejl og ingen afmontering (fokus bevares).
+  const [henterIgen, setHenterIgen] = useState<Set<string>>(new Set());
   const [legacyWithdrawal, setLegacyWithdrawal] = useState<LegacyNarrativePublication | null>(null);
   const [legacyReason, setLegacyReason] = useState('');
   const [legacyConfirmed, setLegacyConfirmed] = useState(false);
@@ -103,6 +105,8 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
     if (currentPersonId.current === personId) {
       setRead(next);
       setReadPersonId(personId);
+      // En vellykket genindlæsning henter ALLE poster, så ingen post er længere forældet.
+      setGemtMenIkkeGenlaest(new Set());
     }
     return next;
   }, [personId]);
@@ -114,6 +118,7 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
     setBusy(null);
     setTexts({});
     setGemtMenIkkeGenlaest(new Set());
+    setHenterIgen(new Set());
     setConflict(null);
     setLegacyWithdrawal(null);
     setLegacyReason('');
@@ -165,13 +170,15 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
 
   // Efter en gemt skrivning: hent igen. Fejler det, markeres posten, så den gamle visning skjules (skrivefejl er noget andet).
   const genlaesEfterGem = useCallback(async (noegle: string) => {
-    setGemtMenIkkeGenlaest((c) => new Set(c).add(noegle));
+    setHenterIgen((c) => new Set(c).add(noegle));
     try {
-      await load();
-      if (currentPersonId.current === personId) {
-        setGemtMenIkkeGenlaest((c) => { const n = new Set(c); n.delete(noegle); return n; });
-      }
-    } catch { /* posten forbliver markeret; »Hent igen« prøver på ny */ }
+      await load(); // rydder alle markeringer ved succes
+    } catch {
+      // Først nu er det en fejl: skrivningen er gemt, men visningen er forældet. »Hent igen« prøver på ny.
+      if (currentPersonId.current === personId) setGemtMenIkkeGenlaest((c) => new Set(c).add(noegle));
+    } finally {
+      setHenterIgen((c) => { const n = new Set(c); n.delete(noegle); return n; });
+    }
   }, [load, personId]);
 
   const submitRecord = useCallback(async (
@@ -285,6 +292,7 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
         return (
           <article key={id} aria-label={`${record.sourceLabel} — ${record.recordLabel || record.citationLabel}`}>
             <h3>{record.recordLabel || record.citationLabel}</h3>
+            {henterIgen.has(id) ? <div>Gemt. Henter igen …</div> : null}
             <div>{record.sourceLabel}</div>
             <div>{record.citationLabel}</div>
             <div>{statusLabel[record.status]}</div>
@@ -324,6 +332,7 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
             <div role="alert">Gemt, men kunne ikke genindlæses. Biografien og dens status er skjult, fordi de kan være forældede.</div>
             <button type="button" onClick={() => { void genlaesEfterGem(legacy.legacyPublicationRef); }}>Hent igen</button>
           </article> : <article key={legacy.legacyPublicationRef} aria-label="Overgangsbiografi">
+            {henterIgen.has(legacy.legacyPublicationRef) ? <div>Gemt. Henter igen …</div> : null}
             <p ref={fokusRef(`legacy:${legacy.legacyPublicationRef}`)}>{legacy.text}</p>
             {overviewNote(overviewNarratives.get(legacy.narrativeId))}
             <div>{legacy.status === 'legacy_active' ? 'Aktiv overgangsbiografi' : 'Tilbagetrukket overgangsbiografi'}</div>

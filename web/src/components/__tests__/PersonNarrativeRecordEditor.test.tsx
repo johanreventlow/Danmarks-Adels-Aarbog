@@ -357,3 +357,41 @@ test('overgangsbiografi: nedtagning lykkes, genindlæsning fejler → biografien
   fireEvent.click(screen.getByRole('button', { name: 'Hent igen' }));
   expect(await screen.findByText('Tilbagetrukket overgangsbiografi')).toBeTruthy();
 });
+
+// #552 P1: et vellykket gem må aldrig vise fejlbeskeden, heller ikke mens genindlæsningen kører; editoren afmonteres ikke.
+test('vellykket gem: ingen fejlbesked under genindlæsningen, og tekstfeltet bevarer sin plads', async () => {
+  const laes = fetchPersonNarrativeRecords as ReturnType<typeof vi.fn>;
+  const foer = { records: [record({ recordKey: 'k', recordLabel: 'Kladde', status: 'draft', text: 'Gammel', allowedActions: ['save_draft'] })], legacyPublications: [] };
+  const efter = { records: [record({ recordKey: 'k', recordLabel: 'Kladde', status: 'draft', text: 'Ny fra serveren', allowedActions: ['save_draft'] })], legacyPublications: [] };
+  let afslut!: (v: unknown) => void;
+  laes.mockResolvedValueOnce(foer).mockReturnValueOnce(new Promise((r) => { afslut = r; }));
+  render(<PersonNarrativeRecordEditor personId={5} onChange={vi.fn().mockResolvedValue(true)} />);
+  const felt = await screen.findByRole('textbox');
+  fireEvent.click(screen.getByRole('button', { name: 'Gem kladde' }));
+  await screen.findByText('Gemt. Henter igen …');
+  expect(screen.queryByText(/Gemt, men kunne ikke genindlæses/)).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('textbox')).toBe(felt); // ikke afmonteret → fokus og plads bevares
+  afslut(efter);
+  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Ny fra serveren'));
+  expect(screen.queryByText('Gemt. Henter igen …')).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+// #552 P2: en vellykket genindlæsning henter alle poster, så markeringen af en anden post ryddes.
+test('A genindlæses ikke, B gemmes med succes: A vises igen', async () => {
+  const laes = fetchPersonNarrativeRecords as ReturnType<typeof vi.fn>;
+  const post = (key: string, label: string, text: string) => record({ recordKey: key, recordLabel: label, status: 'draft', text, allowedActions: ['save_draft'] });
+  laes.mockResolvedValueOnce({ records: [post('a', 'Post A', 'A gammel'), post('b', 'Post B', 'B gammel')], legacyPublications: [] })
+    .mockRejectedValueOnce(new Error('permission denied'))
+    .mockResolvedValueOnce({ records: [post('a', 'Post A', 'A fra serveren'), post('b', 'Post B', 'B fra serveren')], legacyPublications: [] });
+  render(<PersonNarrativeRecordEditor personId={5} onChange={vi.fn().mockResolvedValue(true)} />);
+  await screen.findAllByRole('textbox');
+  fireEvent.click(within(screen.getByRole('article', { name: /Post A/ })).getByRole('button', { name: 'Gem kladde' }));
+  await screen.findByText(/Gemt, men kunne ikke genindlæses/);
+  // B gemmes fra den stadig viste post; dens genindlæsning lykkes og henter også A.
+  fireEvent.click(within(screen.getByRole('article', { name: /Post B/ })).getByRole('button', { name: 'Gem kladde' }));
+  await waitFor(() => expect(screen.queryByText(/Gemt, men kunne ikke genindlæses/)).toBeNull());
+  const felter = screen.getAllByRole('textbox') as HTMLTextAreaElement[];
+  expect(felter.map((f) => f.value)).toEqual(['A fra serveren', 'B fra serveren']);
+});
