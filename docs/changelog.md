@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-20 — Redaktionen lukker ved logout i en anden fane; »Sammenlign udgaver« viser bogens forbehold
+
+Ingen ændring for læserne og ingen databaseændring.
+
+- **Logout og brugerskift (PR #770, #763):** stod redaktionen åben i én fane, mens man loggede ud eller skiftede bruger
+  i en anden, blev redaktørens data stående, også om levende. Nu lukker arbejdsbordet straks, og login-skærmen forklarer
+  hvorfor. Ugemt tekst tabes (beslutning i `docs/decisions.md`). Fornyet login for samme bruger ændrer intet.
+- **Data i hukommelsen:** datasættet bag »Sammenlign udgaver« og fold-prognosen ryddes ved logout, ved brugerskift, når
+  redaktionen forlades, og efter et forsøg på fuld sletning.
+- **Mobil:** personredaktøren og ændringshistorikken lukker ved logout og starter forfra ved brugerskift.
+- **»Sammenlign udgaver« (PR #762, #476):** årstal vises med bogens forbehold (»ca.«, »efter«, »ung«) på web og mobil.
+  Matchscore og fold-prognose er uændrede. Listen vises kun til redaktører, også når den ligger i hukommelsen.
+- **Kendte rester:** er login udløbet, og er man offline ved »Log ud«, kan en genindlæsning logge ind igen. Fejler
+  rolleopslaget ved login, netop som en anden logger ind i en anden fane, kan den anden blive logget ud. En person, der
+  slettes helt, mens »Sammenlign udgaver« åbnes, kan stå på skærmen, til siden åbnes igen. Mobilens oversigt kan nå at
+  tegne én gang med den forrige brugers konflikter. Ikke prøvet med rigtige faner og rigtigt login.
+
 ## 2026-12-20 — »Er vi i familie?« kender ægtefæller og forskellige linjer; forsidens datafil og låsetesten rettet
 
 Ingen databaseændring.

@@ -2,6 +2,15 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: logout i en anden fane lukker redaktionen straks, og ugemt tekst tabes (#763, 2026-12-20)
+
+Redaktionen viser data om levende personer. Ophører login, i en anden fane eller fordi det er udløbet, lukker
+arbejdsbordet derfor med det samme, og login-skærmen forklarer hvorfor. Projektejeren valgte det, selv om ugemte
+rettelser går tabt. Et brugerskift giver et nyt arbejdsbord; fornyet login for samme bruger rører intet.
+
+Fravalgt: `signOut({ scope: 'local' })` som løsning på logout med udløbet login uden netforbindelse. Det hjælper ikke,
+fordi supabase-js vender tilbage med fejl, før den lokale session fjernes. Tilfældet står som kendt rest.
+
 ## BESLUTTET: »Er vi i familie?« nævner ægteskab og linjer, når der ingen fælles ane er (#444, 2026-12-20)
 
 > Afgør #423 punkt 18.
