@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-20 — Vite 6 og vitest 4 lukker de kritiske sårbarheder i udviklingsværktøjerne
+
+Ingen ændring for læserne. `npm audit` på låsefilen: 3 → 0 kritiske pakker; 7 høje er tilbage.
+
+- `vite` 5.4.21 → 6.4.6, `vitest` 3.2.7 → 4.1.12 i alle workspaces og `zod` 4.4.3 → 4.6.7 (bruges af web's kodetjek).
+  React, Expo og mobilens byggeværktøj er urørt.
+- npm 10 går ned (`edgesOut`), når den skal beregne låsefilen for vitest 4. Den er derfor beregnet med
+  `npx npm@11 install --package-lock-only`; `npm ci` med npm 10 virker uændret.
+- **Kendt rest til næste Expo-løft:** `decode-uri-component`, `image-size` og Expo-værktøjets `zod`. En målrettet
+  opdatering af `@expo/metro` gav to kopier af metro og fjernede ikke `image-size`. Løftet skal ske senest før
+  mobilappen udgives, fordi `decode-uri-component` indgår i appens håndtering af links.
+
 ## 2026-12-20 — Ejerforhold kun med kilde; personsiden henviser til godset (PR #758, #749)
 
 En ejer kan nu kun tilføjes med kilde og bogens ord, på godsets side. Web og mobil; ingen databaseændring.
