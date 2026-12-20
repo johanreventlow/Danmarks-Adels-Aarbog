@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../data/personPurge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/personPurge')>()),
   fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
+  executeSletHelt: vi.fn().mockRejectedValue(new Error('forbindelsen blev afbrudt')),
 }));
 vi.mock('../data/auth', () => ({
   currentSession: mocks.currentSession, signIn: mocks.signIn, signOut: mocks.signOut, loginFejlTekst: () => 'Login lykkedes ikke.',
@@ -36,7 +37,10 @@ vi.mock('../data/auth', () => ({
 }));
 vi.mock('../components/SammenlignUdgaver', () => ({ SammenlignUdgaver: () => null, rydSammenlignCache: mocks.rydSammenlignCache }));
 vi.mock('../components/SletPersonDialog', () => ({
-  SletPersonDialog: (p: { onHeltSlettet: () => void }) => <button onClick={p.onHeltSlettet}>helt slettet</button>,
+  SletPersonDialog: (p: { onHeltSlettet: () => void; executeHelt: (o: object) => Promise<unknown> }) => <>
+    <button onClick={p.onHeltSlettet}>helt slettet</button>
+    <button onClick={() => { p.executeHelt({}).catch(() => undefined); }}>slet helt</button>
+  </>,
 }));
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),
@@ -132,6 +136,34 @@ describe('Redaktion — sessionsskift udefra', () => {
     expect(mocks.rydSammenlignCache).toHaveBeenCalled();
   });
 
+  // Supabase kan forny tokenet eller melde fokus for brugeren, mens logout er undervejs, eller hvis det mislykkedes.
+  test.each(['TOKEN_REFRESHED', 'SIGNED_IN'])('%s for den, der selv loggede ud, åbner ikke arbejdsbordet igen', async (event) => {
+    mocks.signOut.mockReturnValue(new Promise(() => undefined));
+    await aabn();
+    fireEvent.click(screen.getByText('Log ud'));
+    await send(event, 'u1');
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(loginSkaerm()).toBeTruthy();
+    expect(mocks.currentSession).toHaveBeenCalledTimes(1);
+    await send('SIGNED_OUT', null);
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Når logout er gennemført, er et nyt login i en anden fane igen et rigtigt sessionsskift.
+    await send('SIGNED_IN', 'u1');
+    expect((await screen.findAllByText(/Skjulte Anna/)).length).toBeGreaterThan(0);
+  });
+
+  test('logout midt i et brugerskift forklares også, for det åbne arbejdsbord er lukket', async () => {
+    await aabn();
+    const ny = udsat<RedSession>();
+    mocks.currentSession.mockReturnValueOnce(ny.promise);
+    await send('SIGNED_IN', 'u2');
+    await waitFor(() => expect(mocks.currentSession).toHaveBeenCalledTimes(2));
+    await send('SIGNED_OUT', null);
+    await act(async () => { ny.resolve(session('u2')); });
+    expect(loginSkaerm()).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toMatch(/logget ud/i);
+  });
+
   test('brugerskift: gamle data er væk, mens rollen slås op, og den nye rolle vises', async () => {
     await aabn();
     const ny = udsat<RedSession>();
@@ -188,6 +220,14 @@ describe('Redaktion — sessionsskift udefra', () => {
     await act(async () => { fireEvent.click(screen.getByText('helt slettet')); });
     expect(mocks.rydSammenlignCache).toHaveBeenCalledTimes(1);
   });
+});
+
+test('svaret fra en fuld sletning går tabt: cachen ryddes alligevel, for personen kan være slettet', async () => {
+  await aabn();
+  fireEvent.click(await screen.findByText(/^Slet person/));
+  mocks.rydSammenlignCache.mockClear();
+  await act(async () => { fireEvent.click(screen.getByText('slet helt')); });
+  expect(mocks.rydSammenlignCache).toHaveBeenCalled();
 });
 
 describe('Redaktion — login og sessionsskift samtidig', () => {

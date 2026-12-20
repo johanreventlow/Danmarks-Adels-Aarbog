@@ -230,6 +230,10 @@ export default function Redaktion() {
   const brugerRef = useRef<string | null | undefined>(undefined);
   // Kun det nyeste opslag må sætte sessionen; et sessionsskift gør tidligere opslag forældede.
   const generationRef = useRef(0);
+  // Har der stået et arbejdsbord, siden login-skærmen sidst blev vist? Så skal et logout udefra forklares.
+  const varAabenRef = useRef(false);
+  // Den, der selv trykkede »Log ud«, til Supabase melder SIGNED_OUT eller der logges ind igen.
+  const egetLogoutRef = useRef<string | null>(null);
   const loginIgangRef = useRef(false);
   // Bruger-id fra det seneste auth-event under eget login (undefined = ingen).
   const loginEventRef = useRef<string | null | undefined>(undefined);
@@ -238,6 +242,7 @@ export default function Redaktion() {
     const bruger = s === 'tjekker' ? undefined : s?.userId ?? null;
     if (bruger !== brugerRef.current) rydSammenlignCache();
     brugerRef.current = bruger;
+    if (s !== 'tjekker') varAabenRef.current = s !== null;
     setSessionFejl(fejl);
     setSession(s);
   };
@@ -259,10 +264,14 @@ export default function Redaktion() {
       if (loginIgangRef.current) { loginEventRef.current = userId; return; } // logInd afgør selv sit svar
       if (event === 'SIGNED_OUT' || userId === null) {
         generationRef.current++;
+        egetLogoutRef.current = null;
         // Efter eget »Log ud« står login-skærmen allerede; så er der intet at forklare.
         if (brugerRef.current !== null) {
-          vis(null, brugerRef.current ? 'Du er blevet logget ud, fx i en anden fane eller fordi dit login er udløbet. Ugemte rettelser er ikke gemt.' : '');
+          vis(null, varAabenRef.current ? 'Du er blevet logget ud, fx i en anden fane eller fordi dit login er udløbet. Ugemte rettelser er ikke gemt.' : '');
         }
+      } else if (userId === egetLogoutRef.current) {
+        // Logout er undervejs eller mislykkedes (fx offline med udløbet login): Supabase kan stadig melde den gamle
+        // session. Skærmen må ikke åbne sig selv igen; det kræver SIGNED_OUT eller et nyt login.
       } else if (userId !== brugerRef.current) {
         generationRef.current++;
         vis('tjekker');
@@ -276,6 +285,7 @@ export default function Redaktion() {
   const logInd = async (email: string, pw: string) => {
     generationRef.current++;
     loginIgangRef.current = true;
+    egetLogoutRef.current = null;
     loginEventRef.current = undefined;
     let taget = false;
     try {
@@ -291,7 +301,7 @@ export default function Redaktion() {
   if (session === 'tjekker') return <div aria-busy="true" style={{ minHeight: '100vh', background: T.surfaceGround }} />;
   if (!session) return <RedaktionLogin key={sessionFejl} fejl={sessionFejl} logInd={logInd} />;
   // key: et skift af bruger giver et frisk arbejdsbord uden den forrige brugers data.
-  return <Arbejdsbord key={session.userId} session={session} onLogout={() => vis(null)} />;
+  return <Arbejdsbord key={session.userId} session={session} onLogout={() => { egetLogoutRef.current = session.userId; vis(null); }} />;
 }
 
 // Login-skærmen for /redaktion: samme formular som før lå i en modal over arbejdsbordet.
@@ -1273,7 +1283,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           await run({ art: 'sletPerson', subjektType: 'person', subjektId: sletPerson.id }, 'Sletning', { kastFejl: true });
           setHistorikRevision((n) => n + 1);
         }}
-        executeHelt={(opts) => executeSletHelt({ ...opts, role }, { ...purgeStorage, submit: submitChange })}
+        // Også ved fejl: går svaret tabt, kan personen være slettet i basen.
+        executeHelt={(opts) => executeSletHelt({ ...opts, role }, { ...purgeStorage, submit: submitChange }).finally(rydSammenlignCache)}
         oprydningHelt={() => executePurgeOprydning({ dryRun, role }, { ...purgeStorage, submit: submitChange })}
         onClose={() => setSletPerson(null)} onHeltSlettet={() => {
           setPersons((ps) => ps.filter((p) => p.id !== sletPerson.id));

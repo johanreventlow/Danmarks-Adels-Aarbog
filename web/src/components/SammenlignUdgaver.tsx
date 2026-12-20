@@ -4,7 +4,7 @@
 // eksisterende base = kanonisk (objekt/sink), ny udgaves person = alias (subjekt).
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-  buildMatchFrame, collapseSameAs, previewSammeSom, parseYear, defaultCfg,
+  buildMatchFrame, collapseSameAs, previewSammeSom, rydPreviewSammeSomCache, parseYear, defaultCfg,
   udledKilderForAegtefaeller, markerFoedtEfterAndreUdgaver,
   type MatchFrame, type RedMatchPerson, type ScoredPair, type Db, type SameAsEdge, type Union, type ParentChild,
 } from '@daa/core';
@@ -43,6 +43,7 @@ let cacheEpoke = 0;
 export function rydSammenlignCache(): void {
   cacheEpoke++;
   senesteDatasaet = null;
+  rydPreviewSammeSomCache();
 }
 
 function senesteKildeId(sources: SourceRow[]): number | null {
