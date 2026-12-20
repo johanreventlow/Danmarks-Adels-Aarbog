@@ -54,6 +54,10 @@ function NavneformListe({ placeId, revision, laast, travl, advar = false, korSte
   const [handling, setHandling] = useState<Handling | null>(null);
   const [skrivefejl, setSkrivefejl] = useState<StrukturFejl | null>(null);
   const [tabt, setTabt] = useState<string | null>(null);
+  // Er der ændret noget andet end her, kan detaljerne være gamle, til de er hentet igen: intet kan rettes ud fra dem så længe.
+  const [foraeldet, setForaeldet] = useState(false);
+  const [forsoeg, setForsoeg] = useState(0);
+  const egetGem = useRef(false); // den næste revision skyldes et gem herfra, og det gemte vises allerede
 
   const ugemt = advar && handling?.art === 'ret' && handling.tekst.trim() !== (handling.foer ?? '').trim() ? handling : null;
   const formNavn = former?.find((form) => form.id === handling?.id)?.navneform ?? 'Uden navn';
@@ -68,11 +72,14 @@ function NavneformListe({ placeId, revision, laast, travl, advar = false, korSte
 
   useEffect(() => {
     let aktuel = true;
+    if (!egetGem.current) setForaeldet(true);
+    egetGem.current = false;
     hentNavneformer(placeId).then(
       (data) => {
         if (!aktuel) return;
         setFormer(data);
         setLaesefejl(null);
+        setForaeldet(false);
         // Kladden hører til en bestemt navneform: forsvinder den, mister kladden sit formål.
         const gaelder = (h: Handling) => data.some((form) => form.id === h.id && form.detalje === h.foer);
         setHandling((h) => h && gaelder(h) ? h : null);
@@ -81,7 +88,7 @@ function NavneformListe({ placeId, revision, laast, travl, advar = false, korSte
       (e) => { if (aktuel) setLaesefejl(strukturFejl(e)); },
     );
     return () => { aktuel = false; };
-  }, [placeId, revision]);
+  }, [placeId, revision, forsoeg]);
 
   function vaelgHandling(naeste: Handling | null) {
     setSkrivefejl(null);
@@ -90,9 +97,11 @@ function NavneformListe({ placeId, revision, laast, travl, advar = false, korSte
   }
 
   async function gem(form: Navneform, detalje: string | null) {
-    if (laast || travl) return;
+    if (laast || travl || foraeldet) return;
     setSkrivefejl(null);
     gemmer.current = true;
+    egetGem.current = true;
+    let gemt = false;
     try {
       const svar = await korSted({
         art: 'retNavneformDetalje', subjektType: 'place', subjektId: placeId,
@@ -100,6 +109,7 @@ function NavneformListe({ placeId, revision, laast, travl, advar = false, korSte
       });
       if (svar.ok === false) setSkrivefejl(svar.fejl);
       if (svar.ok === true) {
+        gemt = true;
         // Det gemte vises straks, så »Ret« ikke åbner med den gamle detalje, hvis listen hentes langsomt eller slet ikke.
         setFormer((nu) => nu?.map((f) => f.id === form.id ? { ...f, detalje, detalje_redaktion: true } : f) ?? null);
         setHandling(null);
@@ -108,10 +118,12 @@ function NavneformListe({ placeId, revision, laast, travl, advar = false, korSte
       setSkrivefejl(strukturFejl(e));
     } finally {
       gemmer.current = false;
+      if (!gemt) egetGem.current = false;
     }
   }
 
   const spaerret = laast || travl;
+  const kanIkkeGemme = spaerret || foraeldet;
   return (
     <>
     {tabt !== null ? (
@@ -122,7 +134,12 @@ function NavneformListe({ placeId, revision, laast, travl, advar = false, korSte
         Navneformer
         {former?.length === 0 ? <> · <span style={{ textTransform: 'none' }}>Ingen navneformer</span></> : null}
       </summary>
-      {laesefejl ? <FejlVisning fejl={laesefejl} /> : null}
+      {laesefejl ? (
+        <>
+          <FejlVisning fejl={laesefejl} />
+          <button type="button" onClick={() => setForsoeg((n) => n + 1)}>Hent navneformerne igen</button>
+        </>
+      ) : null}
       {former?.length ? (
         <div style={{ fontSize: 13, color: T.ink }}>
           {laast ? <div style={{ marginTop: 6 }}>Låst: ny import kan stadig fortrydes</div> : null}
@@ -140,9 +157,9 @@ function NavneformListe({ placeId, revision, laast, travl, advar = false, korSte
                     {!form.opslag ? <span>importgenkendelse fra</span> : null}
                     {form.detalje !== null && !aktiv ? (
                       <>
-                        <button type="button" disabled={spaerret || !!handling}
+                        <button type="button" disabled={kanIkkeGemme || !!handling}
                           onClick={() => vaelgHandling({ id: form.id, foer: form.detalje, art: 'ret', tekst: form.detalje ?? '' })}>Ret</button>
-                        <button type="button" disabled={spaerret || !!handling}
+                        <button type="button" disabled={kanIkkeGemme || !!handling}
                           onClick={() => vaelgHandling({ id: form.id, foer: form.detalje, art: 'fjern' })}>Fjern</button>
                       </>
                     ) : null}
@@ -157,13 +174,13 @@ function NavneformListe({ placeId, revision, laast, travl, advar = false, korSte
                             <input autoFocus style={{ display: 'block', width: '100%' }} disabled={spaerret} value={aktiv.tekst}
                               onChange={(e) => setHandling({ ...aktiv, tekst: e.target.value })} />
                           </label>
-                          <button type="button" disabled={spaerret || !tekst || tekst === form.detalje?.trim()}
+                          <button type="button" disabled={kanIkkeGemme || !tekst || tekst === form.detalje?.trim()}
                             onClick={() => void gem(form, tekst)}>Gem</button>
                         </>
                       ) : (
                         <>
                           <div>Detaljen fjernes fra {form.antal_fakta} begivenheder. Den kan ikke tilføjes igen her, men fjernelsen kan fortrydes i Historik.</div>
-                          <button type="button" disabled={spaerret} onClick={() => void gem(form, null)}>Bekræft fjernelse</button>
+                          <button type="button" disabled={kanIkkeGemme} onClick={() => void gem(form, null)}>Bekræft fjernelse</button>
                         </>
                       )}
                       {' '}<button type="button" autoFocus={aktiv.art === 'fjern'} disabled={travl} onClick={() => vaelgHandling(null)}>Annullér</button>

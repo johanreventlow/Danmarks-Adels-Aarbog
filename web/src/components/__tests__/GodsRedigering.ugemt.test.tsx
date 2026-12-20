@@ -268,6 +268,15 @@ describe('våbnets »Erstatter …«', () => {
     expect(noegler()).toEqual([]);
   });
 
+  test('et nyt klik på samme ejer ignoreres: ingen spørgsmål, og bekræftelsen bliver stående (M5)', () => {
+    vis();
+    boks('Nordre gren');
+    boks('Nordre gren');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(venter()).toBeTruthy();
+    expect(onSaet).not.toHaveBeenCalled();
+  });
+
   test('et klik på en anden ejer spørger, før den åbne bekræftelse kasseres, og sender intet imens', async () => {
     vis();
     boks('Nordre gren');

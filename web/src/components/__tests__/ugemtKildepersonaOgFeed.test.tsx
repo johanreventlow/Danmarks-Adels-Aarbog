@@ -144,11 +144,9 @@ describe('Feed-styring', () => {
     await screen.findAllByText('Eksempelhistorie');
     expect(noegler()).toEqual([]);
     klik('skjul');
-    expect(ugemteFormularer()).toEqual([{ noegle: 'feed:kurering', navn: 'Pin eller skjul et kort' }]);
-    klik('pin');
-    expect(noegler()).toEqual([]);
+    expect(noegler()).toEqual([]); // uden et valgt kort er der intet at gemme (M4)
     klik('Eksempel Person');
-    expect(noegler()).toHaveLength(1);
+    expect(ugemteFormularer()).toEqual([{ noegle: 'feed:kurering', navn: 'Pin eller skjul et kort' }]);
     for (const svar of [{ dryRun: true }, undefined]) {
       run.mockResolvedValueOnce(svar);
       await act(async () => { klik('Gem kurering'); });

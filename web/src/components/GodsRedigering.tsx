@@ -32,7 +32,7 @@ export type GodsPerson = { id: string; navn: string; aar: string; levende?: bool
 // Skelnen mellem navnlige personer: id og et mærke for nulevende/private, så redaktøren ikke vælger forkert.
 const personMaerke = (p: GodsPerson): string => [p.levende ? 'nulevende' : '', p.privat ? 'privat' : ''].filter(Boolean).join(', ');
 
-export function GodsRedigering({ gods, side, godser, sources, personer, run, onAendret, onSammenlagt }: {
+export function GodsRedigering({ gods, side, godser, sources, personer, run, onAendret, onSammenlagt, foraeldet = false }: {
   gods: { id: string; navn: string; slags: string | null };
   side: 'estate' | 'majorat';
   godser: EntityRecord[] | undefined;      // alle ikke-sammenlagte godser (inkl. majorater); undefined = henter
@@ -41,6 +41,7 @@ export function GodsRedigering({ gods, side, godser, sources, personer, run, onA
   run: (change: Change, titel: string) => Promise<RunResultat>;
   // Efter en LIVE-ændring: genindlæs lister og koblinger. rettet = det netop gemte navn og art, så de kan vises straks.
   onAendret: (rettet?: Rettet) => void;
+  foraeldet?: boolean;                      // navn og art kunne ikke hentes igen og må ikke sendes, før de er hentet
   onSammenlagt: (tilId: string) => void;    // efter en LIVE-sammenlægning: gå til det beholdte gods
 }) {
   // Mens godset lægges sammen, kan der ikke skrives i de andre formularer: teksten ville forsvinde med godset.
@@ -49,7 +50,7 @@ export function GodsRedigering({ gods, side, godser, sources, personer, run, onA
   return (
     <>
       <fieldset disabled={laast} style={FELTGRUPPE}>
-      <NavnOgArt key={`na:${gods.id}`} gods={gods} run={run} onAendret={onAendret} />
+      <NavnOgArt key={`na:${gods.id}`} gods={gods} foraeldet={foraeldet} run={run} onAendret={onAendret} />
       <HoererUnderForm key={`hu:${gods.id}`} gods={gods} side={side} godser={godser} sources={sources} run={run} onAendret={onAendret} />
       <TilfoejEjerForm key={`te:${gods.id}`} gods={gods} sources={sources} personer={personer} run={run} onAendret={onAendret} />
       </fieldset>
@@ -71,7 +72,7 @@ const hjaelp: React.CSSProperties = { fontSize: 12.5, color: T.inkMuted, lineHei
 
 const ensTekst = (a: string, b: string) => a.trim() === b.trim();
 
-function NavnOgArt({ gods, run, onAendret }: { gods: { id: string; navn: string; slags: string | null };
+function NavnOgArt({ gods, foraeldet, run, onAendret }: { gods: { id: string; navn: string; slags: string | null }; foraeldet: boolean;
   run: (c: Change, t: string) => Promise<RunResultat>; onAendret: (rettet?: Rettet) => void }) {
   const [gemmer, setGemmer] = useState(false);
   const fletning = useFletning<Rettet>({ navn: gods.navn, slags: gods.slags ?? '' }, ensTekst, gemmer);
@@ -80,7 +81,7 @@ function NavnOgArt({ gods, run, onAendret }: { gods: { id: string; navn: string;
   const noegle = `gods:${gods.id}:navn`;
   const meldGemt = useMeldGemt();
   useUgemt({ noegle, navn: 'Gods: navn og art', tekst: navn, aendret, nulstil: fletning.nulstil });
-  const kanGemme = aendret && navn.trim() !== '' && !gemmer && !fletning.konflikt('navn') && !fletning.konflikt('slags');
+  const kanGemme = aendret && navn.trim() !== '' && !gemmer && !foraeldet && !fletning.konflikt('navn') && !fletning.konflikt('slags');
   const gem = async () => {
     if (!kanGemme) return;
     setGemmer(true);

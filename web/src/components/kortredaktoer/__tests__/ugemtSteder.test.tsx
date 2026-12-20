@@ -277,8 +277,15 @@ describe('punktet på kortet', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: '+ Nyt sted' }).disabled).toBe(true);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Gem' }).disabled).toBe(true);
     expect(koord().value).toBe('55.1, 10.2');
-    saetSteder([{ ...A, lat: 55.1, lon: 10.2, koord_sikkerhed: 'sikker' }, B, C]);
+    // Fejler »Hent igen« også, er alt stadig låst, og der kan prøves igen (M6).
+    mocks.liste.mockRejectedValueOnce(new Error('opdigtet hentefejl igen'));
     klik('Hent igen');
+    await screen.findByText(/opdigtet hentefejl igen/);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Gem' }).disabled).toBe(true);
+    saetSteder([{ ...A, lat: 55.1, lon: 10.2, koord_sikkerhed: 'sikker' }, B, C]);
+    const hentninger = mocks.former.mock.calls.length;
+    klik('Hent igen');
+    await waitFor(() => expect(mocks.former.mock.calls.length).toBeGreaterThan(hentninger)); // M3: også navneformerne
     await waitFor(() => expect(screen.queryByText(/Listen kunne ikke hentes igen/)).toBeNull());
     expect(koord().value).toBe('55.100000, 10.200000');
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Gem' }).disabled).toBe(false);
@@ -368,6 +375,21 @@ describe('navneform', () => {
     expect(noegler()).toEqual([]);
     klik('Ret');
     expect(felt()!.value).toBe('koret');
+  });
+
+  test('»Ret« åbner ikke med en gammel detalje, når navneformerne ikke er hentet igen efter en fortrydelse (M3)', async () => {
+    vis();
+    await raekke('Eksempelby');
+    await screen.findByRole('button', { name: 'Ret' });
+    mocks.former.mockRejectedValueOnce(new Error('opdigtet hentefejl')).mockResolvedValue([{ ...form, detalje: 'sidekor' }]);
+    klik('Fortryd i historik');
+    const hent = await screen.findByRole('button', { name: 'Hent navneformerne igen' });
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Ret' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Fjern' }).disabled).toBe(true);
+    fireEvent.click(hent);
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Ret' }).disabled).toBe(false));
+    klik('Ret');
+    expect(felt()!.value).toBe('sidekor');
   });
 
   test('ændres navneformen imens, vises den tabte tekst', async () => {

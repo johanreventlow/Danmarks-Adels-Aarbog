@@ -58,6 +58,7 @@ export function VaabenEjere({ vaabenId, data, onSaet }: {
             <div key={key}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: T.ink }}>
                 <input type="checkbox" checked={valgt} disabled={gemmer} onChange={(e) => {
+                  if (afventerBekraeftelse) return; // »Erstatter …« er allerede åben for netop denne ejer
                   const til = e.target.checked;
                   forladSikkert(() => {
                     if (til && harVaaben.has(key)) setBekraeft(key);

@@ -114,7 +114,7 @@ const nyOplysningNoegle = (pid: string, felt: string) => `oplysning:ny:${pid}:${
 const laesefejlNoegle = (assertionId: number) => `oplysning:laesefejl:${assertionId}`;
 const historieNoegle = (storyId: number | null) => `historie:${storyId ?? 'ny'}`;
 const uploadNoegle = (nr: number) => `upload:${nr}`;
-const GODS_FORAELDET = 'Godslisten kunne ikke hentes igen. Det, du ser, kan være forældet.';
+type Godsliste = 'estate' | 'majorat';
 const NY_UDGAVE_NOEGLE = 'narrativ:ny-udgave';
 // Et fieldset uden eget udseende: låser alle felter i én formular, mens den gemmes.
 const FELTGRUPPE = { border: 0, padding: 0, margin: 0, minWidth: 0 } as const;
@@ -829,6 +829,12 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 
   // Lazy entitets-liste pr. type, kun ÉN gang (ref-dedup → effekten genkører ikke når cachen fyldes).
   const fetchedRef = useRef<Set<string>>(new Set());
+  // De lister, der ikke kunne hentes igen efter en ændring. Hver liste rydder kun sin egen fejl.
+  const [godsHentefejl, setGodsHentefejl] = useState<Godsliste[]>([]);
+  const visGodsliste = useCallback((e: Godsliste, rs: EntityRecord[]) => {
+    setRecCache((c) => ({ ...c, [e]: rs }));
+    setGodsHentefejl((f) => f.filter((x) => x !== e));
+  }, []);
   const godsGenRef = useRef(0); // et ældre svar må ikke vise godslisten fra før den seneste ændring
   const mediaInputRef = useRef<HTMLInputElement>(null);
   // Ryd den midlertidige preview-blob-URL når valget skiftes/annulleres/gemmes (undgår at ophobe
@@ -842,16 +848,18 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     if (entity === 'person' || fetchedRef.current.has(entity)) return;
     fetchedRef.current.add(entity);
     const gen = godsGenRef.current;
-    const gods = entity === 'estate' || entity === 'majorat';
-    fetchEntityRecords(entity).then((rs) => { if (!gods || gen === godsGenRef.current) setRecCache((c) => ({ ...c, [entity]: rs })); }).catch(() => fetchedRef.current.delete(entity));
-  }, [entity, refreshMediaBibliotek]);
+    fetchEntityRecords(entity).then((rs) => {
+      if (entity !== 'estate' && entity !== 'majorat') setRecCache((c) => ({ ...c, [entity]: rs }));
+      else if (gen === godsGenRef.current) visGodsliste(entity, rs);
+    }).catch(() => fetchedRef.current.delete(entity));
+  }, [entity, refreshMediaBibliotek, visGodsliste]);
   // #555: godsredigeringens vælgere (gård, majorat, sammenlægning) bruger hele godslisten — også på en majoratside.
   useEffect(() => {
     if ((entity !== 'majorat' && entity !== 'estate') || role !== 'redaktion' || fetchedRef.current.has('estate')) return;
     fetchedRef.current.add('estate');
     const gen = godsGenRef.current;
-    fetchEntityRecords('estate').then((rs) => { if (gen === godsGenRef.current) setRecCache((c) => ({ ...c, estate: rs })); }).catch(() => fetchedRef.current.delete('estate'));
-  }, [entity, role]);
+    fetchEntityRecords('estate').then((rs) => { if (gen === godsGenRef.current) visGodsliste('estate', rs); }).catch(() => fetchedRef.current.delete('estate'));
+  }, [entity, role, visGodsliste]);
 
   useEffect(() => {
     mediaDetaljeRef.current = mediaDetalje;
@@ -1466,7 +1474,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // sammenlægning flytter poster mellem dem) og koblingerne (godsRevision).
   const refreshGodser = useCallback(() => {
     const gen = ++godsGenRef.current;
-    for (const e of ['estate', 'majorat']) {
+    for (const e of ['estate', 'majorat'] as const) {
       fetchedRef.current.add(e);
       fetchEntityRecords(e).then((rs) => {
         if (gen !== godsGenRef.current) return;
@@ -1476,16 +1484,15 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           const tabt = (ent === 'estate' || ent === 'majorat') && !rs.some((r) => r.id === id) ? ugemteLinjer(`gods:${id}`) : [];
           if (tabt.length) visFejl('En formular er lukket', 'Godset findes ikke længere i listen. Det, du havde skrevet, er ikke gemt:', tabt);
         }
-        setRecCache((c) => ({ ...c, [e]: rs }));
-        setLoadErr((fejl) => (fejl === GODS_FORAELDET ? null : fejl));
+        visGodsliste(e, rs);
       }).catch(() => {
         if (gen !== godsGenRef.current) return;
         fetchedRef.current.delete(e);
-        setLoadErr(GODS_FORAELDET);
+        setGodsHentefejl((f) => (f.includes(e) ? f : [...f, e]));
       });
     }
     setGodsRevision((v) => v + 1);
-  }, [visFejl]);
+  }, [visFejl, visGodsliste]);
   // Et gemt navn og en gemt art står i listerne med det samme, så de gamle værdier ikke vises igen ved en langsom eller fejlet hentning.
   const godsAendret = (id: string, rettet?: { navn: string; slags: string }) => {
     if (rettet) {
@@ -1734,6 +1741,14 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 <div role="alert" style={foraeldetBjaelke}>
                   <span style={{ flex: 1 }}>Ændringen er gemt, men siden kunne ikke hentes igen. Det, du ser, kan være forældet: {foraeldet}</span>
                   <button type="button" onClick={() => hentPerson(recordId)}>Hent igen</button>
+                </div>
+              )}
+              {(entity === 'estate' || entity === 'majorat') && godsHentefejl.length > 0 && (
+                <div role="alert" style={foraeldetBjaelke}>
+                  <span style={{ flex: 1 }}>
+                    {godsHentefejl.map((e) => `${e === 'estate' ? 'Godslisten' : 'Majoratlisten'} kunne ikke hentes igen. `)}Det, du ser, kan være forældet, så navn og art kan først gemmes, når det er hentet.
+                  </span>
+                  <button type="button" onClick={refreshGodser}>Hent igen</button>
                 </div>
               )}
               {loadErr && <pre style={{ margin: 18, color: T.danger, fontSize: 13, whiteSpace: 'pre-wrap' }}>{loadErr}</pre>}
@@ -3736,6 +3751,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             gods={{ id: curRecord.id, navn: curRecord.label, slags: curRecord.slags ?? null }}
             side={entity === 'majorat' ? 'majorat' : 'estate'}
             godser={recCache.estate}
+            foraeldet={godsHentefejl.length > 0}
             sources={sources}
             personer={persons}
             run={run}

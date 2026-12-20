@@ -54,7 +54,7 @@ export function FeedStyring({ role, model, run, spoerg }: {
   const valgtNavn = personId ? model?.byId[personId]?.name : stories.find((s) => String(s.id) === storyId)?.titel;
   useUgemt({
     noegle: KURERING_NOEGLE, navn: 'Pin eller skjul et kort', tekst: [handling, valgtNavn].filter(Boolean).join(' '),
-    aendret: redaktion && (!!personId || !!storyId || handling !== 'pin'), nulstil: ryd,
+    aendret: redaktion && (!!personId || !!storyId), nulstil: ryd,
   });
 
   useEffect(() => {

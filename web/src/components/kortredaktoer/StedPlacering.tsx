@@ -202,6 +202,9 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
       .sort((a, b) => a.d - b.d).slice(0, MAX_NABOER).map(({ lat, lon }) => ({ lat, lon }));
   }, [liste, valgtRaekke]);
 
+  // Alt, der kan være forældet, hentes: listen, registret og (med revisionen) navneformer, »Brugt af« og historik.
+  const hentIgen = () => { void genindlaes(); setRevision((n) => n + 1); };
+
   // Arbejdsbordet holder spærren ved faneskift. Ref'en spærrer også, før state når at gengive.
   function tagSpaerren<T>(handling: () => Promise<T>): Promise<T> | null {
     if (spaerre.current) return null;
@@ -400,7 +403,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
         {indlaesFejl ? (
           <div role="alert" style={{ fontSize: 13, color: T.danger }}>
             {foraeldet ? <>Listen kunne ikke hentes igen. Det, du ser, kan være forældet, så intet kan ændres her, før den er hentet. {indlaesFejl}{' '}
-              <button type="button" onClick={() => void genindlaes()}>Hent igen</button></> : indlaesFejl}
+              <button type="button" onClick={hentIgen}>Hent igen</button></> : indlaesFejl}
           </div>
         ) : null}
         {registerFejl ? (

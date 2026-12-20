@@ -82,6 +82,32 @@ test('fejler genhentningen, viser siden og listen det gemte navn, også når man
   expect(felt('gods-navn--1').value).toBe('Nyt eksempel');
 });
 
+test('fejler kun den ene liste, står beskeden, til netop den er hentet; »Hent igen« kan fejle og prøves igen (M2, M6)', async () => {
+  render(<App />);
+  await screen.findByText('Navn og art');
+  live();
+  mocks.fetchEntityRecords.mockImplementation(async (e: string) => { if (e === 'estate') throw new Error('opdigtet hentefejl'); return []; });
+  skriv('gods-navn--1', 'Nyt eksempel');
+  klik('Gem navn og art');
+  const besked = () => screen.queryByText(/Godslisten kunne ikke hentes igen/);
+  await waitFor(() => expect(besked()).toBeTruthy());
+  await iRo();
+  expect(besked()).toBeTruthy(); // at majoratlisten blev hentet, rydder ikke godslistens fejl
+  expect(screen.queryByText(/Majoratlisten kunne ikke/)).toBeNull();
+  // Det viste navn kan være fortrudt: det må ikke sendes med igen, blot fordi arten rettes.
+  skriv('gods-art--1', 'byejendom');
+  const gem = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Gem navn og art' });
+  expect(gem().disabled).toBe(true);
+  klik('Hent igen');
+  await iRo();
+  expect(besked()).toBeTruthy();
+  mocks.fetchEntityRecords.mockImplementation(async (e: string) => (e === 'majorat' ? [] : [gods('-1', 'Hentet igen')]));
+  klik('Hent igen');
+  await waitFor(() => expect(besked()).toBeNull());
+  expect(felt('gods-navn--1').value).toBe('Hentet igen');
+  expect(gem().disabled).toBe(false);
+});
+
 test('et ældre listesvar overskriver ikke det nyeste navn', async () => {
   render(<App />);
   await screen.findByText('Navn og art');
