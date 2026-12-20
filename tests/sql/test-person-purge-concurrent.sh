@@ -287,8 +287,10 @@ for form in fakta medie pin; do
     sha=$(a "$actor SELECT red_slet_person_helt_preview(purge_test.id('P'))->>'sha256'" | tail -1)
     s="SELECT red_slet_person_helt(purge_test.id('P'),'$sha');"
     w="SELECT red_fortryd_change_set($cs,true);"
-    if [ "$order" = w ]; then wf transactionid; expect W 00000 ''; expect S '00000|P0001' "$closed"
-    else sf AFTER transactionid; expect S 00000 ''; expect W '00000|P0001' 'change_set|FORTRYD|PURGE|findes ikke'; fi
+    # 7b L1b B52b: sletningen tager fortryd/slet-låsen delt, og red_fortryd_change_set tager den eksklusivt, så de venter
+    # på hinanden ved advisory-låsen (før B52b ved transaktionen).
+    if [ "$order" = w ]; then wf advisory; expect W 00000 ''; expect S '00000|P0001' "$closed"
+    else sf AFTER advisory; expect S 00000 ''; expect W '00000|P0001' 'change_set|FORTRYD|PURGE|findes ikke'; fi
     retry_gone; report
   done
 done
