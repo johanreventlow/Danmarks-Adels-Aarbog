@@ -10,6 +10,22 @@ dataauditten (seks par: 237, 282, 294, 306, 407 og 526).
 - Et år og en dag i samme år er ikke uenige, og »ca.« tillader to års afstand.
 - Kan datoens udgave ikke afgøres, skrives ingen note. Er stedet også uenigt, står begge dele i samme note.
 
+## 2026-12-20 — Vielsessted på personsiden, flere oplysninger i mobilredaktionen og »Ret læsefejl«
+
+Tre mindre opgaver og et værktøj. Ingen databaseændring.
+
+- **Vielsessted (#737, PR #745), web og mobil:** under »Gift med« står stedet ved vielsens dato. Er to udgaver uenige,
+  vises den nyestes sted og en note om den andens. Beslutning: `docs/decisions.md` 2026-12-20.
+- **Mobilredaktionen (#558, PR #743)** viser, tilføjer og retter nu ordener, dødsårsag, klosterindgang, tilnavn og
+  adling, som web har gjort siden #565. En ny orden lægges ved siden af de andre. Et tømt datofelt beholder den gamle
+  dato, og det står under feltet.
+- **»Ret læsefejl« (#397, PR #744), kun web:** formularen lukker først, når rettelsen er gemt, så teksten ikke går tabt
+  ved en afvisning. Den lukker ved personskift, og en ændret tekst kræver en ny bekræftelse af en ulæselig dato.
+- **`tools/worktree/` (PR #742):** `worktree-up` opretter en arbejdsmappe fra `origin/main` og melder manglende
+  env-filer. `worktree-down` viser, hvad der slettes, og sletter kun, når grenens navn tastes i en terminal.
+- **Kendte rester:** mobildelene er ikke meldt afprøvet på telefon. En dato på en oplysning kan rettes, men ikke fjernes, hverken på web
+  eller mobil.
+
 ## 2026-12-20 — Dataaudit og ti rettelser
 
 Ny skrivebeskyttet kvalitetskontrol af hele basen, som køres efter hver import (`tools/dataaudit/README.md`): 59
@@ -54,7 +70,7 @@ nyeste udgaves sted. Web og mobil; ingen databaseændring.
 - **Målt på gæsternes data 19/12:** 1.410 personpunkter bliver til 1.133. De 277, der udgår, er præcis dem, en uafhængig
   optælling forventede; de fleste lå oven i nyeste udgaves punkt. Ingen begivenhed har mistet sit årstal.
 - **Vielser:** er udgaverne uenige om vielsesstedet (40 par), ses den ældre udgaves sted ikke længere nogen steder, for
-  personsiden viser kun vielsens dato.
+  personsiden viser kun vielsens dato. (Ændret 20/12 med #737: personsiden viser nu begge.)
 - **Kendte rester:** seks begivenheder er ude af kortet, fordi nyeste udgaves sted intet punkt har. Steder med to
   stavemåder giver en note, indtil de lægges sammen; listen er i `docs/reviews/2026-12-19-dobbelte-steder.md`.
 
