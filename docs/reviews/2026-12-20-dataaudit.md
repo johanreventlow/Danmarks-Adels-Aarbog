@@ -1,6 +1,6 @@
 # Dataaudit 2026-12-20
 
-**Status:** godkendt af projektejeren, og de ti rettelser er kørt i prod 2026-12-20 (ændringssæt 9789-9798, `docs/database-current-state.md` §96). Selve auditten brugte kun SELECT. Fundene herunder viser tilstanden før rettelserne.
+**Status:** godkendt af projektejeren, og de ti rettelser er kørt i prod 2026-12-20 (ændringssæt 9789-9798, `docs/database-current-state.md` §96). Selve auditten brugte kun SELECT. Runde 2 er kørt samme dag (ændringssæt 9834-9844, §98): 948, 1116, 1129, familie 659's vielsessted, 1047's citat og ægtefællernes oplysninger. Runde 3 er også kørt samme dag (ændringssæt 9849-9850, §99): person 6's biografi er hel, og 1526 har 1939's »† 1660«. Fundene herunder viser tilstanden før rettelserne.
 
 **Kort sagt:** Auditten fandt 15 fejl med høj sikkerhed (16 fund, fordi den afkortede biografi blev fundet i to områder). Ti af dem kan rettes med de eksisterende redaktørfunktioner og ligger klar i en runbook. Læserne får i dag seks datouenigheder mellem udgaverne uden nogen note.
 
@@ -32,7 +32,7 @@ Sikkerheden er sat efter modbeviset. »Fund« er gennemgåede poster, ikke alle 
 | 9 | 1132 | Dødssted »Bedstemoderen i Kiel«; bogen: »hos Bedstemoderen i Kiel« | DAA 1939 PDF-s. 532 | K3-07 | Flyt faktum 9774 til Kiel (sted 5) | 4 |
 | 10 | 955 | Godset »Quais« hedder »Quals« | DAA 1939 PDF-s. 502 (trykket set) | K4-04 | Ret gods 256 og sted 1237 | 10 |
 | 11 | 948 | Dødsfaktum »afgik 1746 – uklart om …«: ordlyden er udtrækkets egen; gruppen døde 1777 | DAA 1939 PDF-s. 598 | K3-02 | Din afgørelse: jeres beslutning 16/11 lod 1746 stå ved siden af 1777 | – |
-| 12 | 6 | Biografien stopper efter »Gift 1673«; hustru og ti børn mangler i teksten (findes som data). Fundet i to områder | DAA 2018-20 nr. 103 | K4-11, K5-04 | Genimport; teksten er låst af syv hændelser | – |
+| 12 | 6 | Biografien stopper efter »Gift 1673«; hustru og ti børn mangler i teksten (findes som data). Fundet i to områder | DAA 2018-20 nr. 103 | K4-11, K5-04 | Løst i runde 3: resten er føjet til fra bogudtrækket (§99) | – |
 | 13 | 346 / 1406 | Vielsessted Bordesholm; det er mandens embedssted. 1939 nævner intet vielsessted | DAA 1939 PDF-s. 590 | K3-11 | Tøm stedet på faktum 11985; ingen `red_*`-funktion kan det i dag | – |
 | 14 | 1047 | Navnets kildecitat stammer fra en anden post (staged, afdød person; vises ikke) | DAA 1939 PDF-s. 517 | K4-01 | Ret citation 11104 i en ceremoni som 2/12; navnet er rigtigt | – |
 | 15 | 1116, 1129 | Linjeskift fra bogens spalte inde i titlen; ren form | DAA 1939 PDF-s. 529 og 531 | K5-03 | `red_ret_ocr_paastand`, lav prioritet | – |

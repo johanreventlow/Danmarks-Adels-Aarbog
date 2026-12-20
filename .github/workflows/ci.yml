@@ -816,10 +816,11 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testen for steder-navneform-detalje er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
-      - name: Opgradering fra prods skema (byejendom-ejerforhold · blok og fuld verify)
+      # Upgrade-testen for byejendom-ejerforhold er også pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
+      - name: Opgradering fra prods skema (biografi-forlaengelse · blok og fuld verify)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # a5deb404 = prods SQL efter 12/12 §95 (steder-navneform-detalje)
-        run: bash tests/sql/test-byejendom-ejerforhold-upgrade.sh ci_byejendom_upgrade a5deb404
+        # e17adaac = prods SQL efter 20/12 §97 (byejendom-ejerforhold)
+        run: bash tests/sql/test-biografi-forlaengelse-upgrade.sh ci_biografi_upgrade e17adaac
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres

@@ -18,7 +18,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),
   fetchRedaktionPersoner: vi.fn(async () => []), fetchForaeldreKonfliktAntal: vi.fn(async () => 0), fetchRedObjectMedia: vi.fn(async () => []),
   fetchSources: vi.fn(async () => [{ id: 3, titel: 'Opdigtet bog', udgave: 'Eksempeludgave', aar: 1901, slags: 'bog' }]),
-  fetchHoererUnder: vi.fn(async () => []), fetchEntityRecords: mocks.fetchEntityRecords,
+  fetchHoererUnder: vi.fn(async () => []), fetchGodsEjerforhold: vi.fn(async () => []), fetchEntityRecords: mocks.fetchEntityRecords,
 }));
 vi.mock('../data/model', () => ({ loadModel: vi.fn(async () => null) }));
 vi.mock('../data/historik', async (importOriginal) => ({

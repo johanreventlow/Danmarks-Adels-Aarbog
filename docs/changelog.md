@@ -28,6 +28,101 @@ databaseændring. Mobil: følger i issue, spærringen kommer til mobilen med dat
   det kræver en versionsvagt i databasen. Browserprøverne kører ikke mod en rigtig base, og ændringerne er endnu ikke
   prøvet i preview sammen med projektejeren.
 
+## 2026-12-20 — Livsrejse-kortet i fuld skærm på mobil; minikort starter på landsdelsniveau
+
+Kortene på person- og godssiderne starter nu højst på landsdelsniveau (zoom 7 frem for 10,5), så man kan se, hvor i
+landet et sted ligger, også når der kun er ét punkt. Web og mobil; ingen databaseændring. Spec:
+`docs/superpowers/specs/2026-12-20-livsrejse-fuldskaerm-og-startzoom-design.md`.
+
+- **Mobil, personsiden:** et tryk på »Livsrejse«-kortet (mærket »⤢ Forstør«) åbner kortet i fuld skærm med knib-zoom,
+  træk, +/− og grupper af nære steder. Tryk på et sted viser stedets begivenheder som før; laget lukkes med ✕ eller
+  Androids tilbage. Minikortet selv er stadig låst, så siden ruller som før.
+- **Web:** det forstørrede kort (person- og godsside) åbner også på landsdelsniveau; man kan zoome ind derfra.
+- **Skygger** under usikre steder vises først fra zoom 10, så minikortet viser dem ikke længere; i fuld skærm kommer de
+  frem ved indzoom (projektejeren 20/12).
+- **Kendte rester:** Android ikke telefontestet.
+
+## 2026-12-20 — Hele CI lokalt, `/ship-issue` og `/phone-build` (PR #751)
+
+Ingen ændring for læserne. Udviklingsværktøj.
+
+- **`tools/ci-lokalt/ci_lokalt.py`** kører alle jobs fra `.github/workflows/ci.yml` lokalt, hvert i sin egen kopi af
+  grenen og med egen engangs-PostgreSQL-klynge (libc i `template0` som CI's container). `--typecheck` kører kun
+  typetjekkene og afviser en `node_modules`, der ikke passer til låsefilen. Kun én fuld kørsel ad gangen på maskinen;
+  et rødt job under overbelastning mærkes `OVERBELASTET` (kun tidsfejl → lad GitHub-CI afgøre, hæv aldrig en frist).
+- **`/ship-issue <N>`** fører et issue til en merge-klar draft-PR: worktree fra `origin/main`, plan og fejlende tests
+  først, lokal CI grøn, to uafhængige reviews (korrekthed via Codex, privatliv/GDPR via Opus), højst tre runder.
+  Merger, deployer og skriver aldrig i prod uden ja. Prøvet på #476 (PR #762).
+- **`/phone-build`** tjekker gren, `mobile/.env` (uden at åbne den), iPhone, udviklerdiskbillede og certifikat; selve
+  bygget kører projektejeren med sit eget script.
+- **`.githooks/pre-push`** (typetjek før push) er et forslag; slås til med `git config core.hooksPath .githooks`.
+- **Kendt rest:** writer-jobbets låsetest fejler tilfældigt; årsag og rettelse i #752.
+
+## 2026-12-20 — Dataaudit runde 3: Detlefs biografi er hel, og Henning Pogwischs dødsår står i begge udgaver
+
+- Biografien af Detlef til Lammershagen (person 6) stoppede midt i ægteskabet. Resten af bogens post er føjet til.
+- Henning Pogwisch (1526) har nu også 1939-udgavens eget »† 1660«.
+- **Databasen:** en biografi med hændelser må forlænges, men det, der allerede står, kan stadig ikke ændres (blokken
+  `biografi-forlaengelse`; beslutning i `docs/decisions.md` 2026-12-20). Redaktionsfladen viser stadig teksten som låst.
+
+## 2026-12-20 — Vite 6 og vitest 4 lukker de kritiske sårbarheder i udviklingsværktøjerne
+
+Ingen ændring for læserne. `npm audit` på låsefilen: 3 → 0 kritiske pakker; 7 høje er tilbage.
+
+- `vite` 5.4.21 → 6.4.6, `vitest` 3.2.7 → 4.1.12 i alle workspaces og `zod` 4.4.3 → 4.6.7 (bruges af web's kodetjek).
+  React, Expo og mobilens byggeværktøj er urørt.
+- npm 10 går ned (`edgesOut`), når den skal beregne låsefilen for vitest 4. Den er derfor beregnet med
+  `npx npm@11 install --package-lock-only`; `npm ci` med npm 10 virker uændret.
+- **Kendt rest til næste Expo-løft:** `decode-uri-component`, `image-size` og Expo-værktøjets `zod`. En målrettet
+  opdatering af `@expo/metro` gav to kopier af metro og fjernede ikke `image-size`. Løftet skal ske senest før
+  mobilappen udgives, fordi `decode-uri-component` indgår i appens håndtering af links.
+
+## 2026-12-20 — Ejerforhold kun med kilde; personsiden henviser til godset (PR #758, #749)
+
+En ejer kan nu kun tilføjes med kilde og bogens ord, på godsets side. Web og mobil; ingen databaseændring.
+
+- **Personsiden** (kun redaktion): »+ Tilføj gods (med kilde)« gemmer intet selv, men åbner godsets side med personen
+  valgt i »Tilføj ejer«. Godser markeret »Ikke et gods« vises ikke i vælgeren.
+- **Godssiden** viser ejerne (navn, år, #id, rolle, periode, udgave) i begge apps. Mobilen får »Tilføj ejer« og, når
+  man kommer fra en person, knappen »+ Tilføj <navn> som ejer« (ingen automatisk åbning). Web får feltnavne, som
+  skærmlæsere kan skelne.
+- **Skrivelaget** i begge apps afviser godsrelationer uden kilde; hverv er uændret.
+- **Kendte rester:** databasen tager stadig imod en kildeløs ejer ved direkte kald uden om appen; sletning af et
+  ejerforhold efterlader intet spor i godsets historik (#756); mobilflowet er ikke prøvet på en iPhone.
+
+## 2026-12-20 — Dataaudit runde 2: ægtefællerne har fået deres oplysninger
+
+Kørt i prod (`docs/database-current-state.md` §98).
+
+- Joachim von Brockdorff, Anna von Rantzau og Henning Pogwisch har nu selv de døds- og begravelsesoplysninger, som
+  første runde fjernede fra deres ægtefæller. Udgavernes uenighed om Joachims dødsår (ca. 1620 mod o. 1625) er med.
+- 948 vises ikke længere som død 1746: det år forlod hun et embede som hofdame.
+- To titler er uden linjeskift, et forkert vielsessted er fjernet, og et forkert kildecitat er rettet.
+
+## 2026-12-20 — Byejendom og ejerforhold med kilde (PR #750)
+
+Palæer og byhuse får deres egen art, »Byejendom«, i stedet for at blive skjult som »Ikke et gods«, og redaktionen kan
+tilføje en ejer med kilde og bogens ord. Databasedelen kom i prod før merge (`docs/database-current-state.md` §97);
+beslutning: `docs/decisions.md` 2026-12-20.
+
+- **Byejendom** er synlig for læserne som en gård og kan høre under et grevskab, baroni eller stamhus.
+- **»Tilføj ejer«** på godsets side i web-redaktionen: person (med #id og markering af nulevende/private), rolle,
+  periode, kilde, trykt side og bogens ordlyd. Ét ændringssæt pr. ejer, som kan fortrydes. Mobilen følger i #749.
+- **Data i prod (20/12):** huset i Amaliegade, Det Reventlowske Palæ og det Blomeske Frihus er byejendomme; palæet
+  hører under Grevskabet Reventlow 1685–1776; palæet har fået fire ejere efter 2018-20-udgaven (1708, 1738, 1759 og
+  1775–1776). Samme dag blev »Grevskabet Sandberg« lagt sammen med Grevskabet Reventlow, og grevskabets kortnål står
+  nu på Sandbjerg.
+
+## 2026-12-20 — Uenige vielses- og skilsmissedatoer får en note
+
+Er de to udgaver uenige om, hvornår et par blev gift eller skilt, står den anden udgaves dato nu under ægteskabet:
+»DAA 1939 skriver: ⚭ 24. okt. 1708«. Før vandt én dato uden besked. Web og mobil; ingen databaseændring. Fundet af
+dataauditten (seks par: 237, 282, 294, 306, 407 og 526).
+
+- Den mest præcise dato vises stadig; er to lige præcise, vinder nyeste udgave.
+- Et år og en dag i samme år er ikke uenige, og »ca.« tillader to års afstand.
+- Kan datoens udgave ikke afgøres, skrives ingen note. Er stedet også uenigt, står begge dele i samme note.
+
 ## 2026-12-20 — Vielsessted på personsiden, flere oplysninger i mobilredaktionen og »Ret læsefejl«
 
 Tre mindre opgaver og et værktøj. Ingen databaseændring.

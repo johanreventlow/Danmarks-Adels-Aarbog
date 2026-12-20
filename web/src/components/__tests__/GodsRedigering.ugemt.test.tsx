@@ -7,6 +7,10 @@ import { UgemtDialog } from '../UgemtDialog';
 import { VaabenEjere } from '../VaabenEjere';
 import { ugemteFormularer, useUgemt } from '../../data/ugemt';
 
+vi.mock('../../data/redaktionRead', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../data/redaktionRead')>()), fetchGodsEjerforhold: vi.fn(async () => []),
+}));
+
 type Gods = { id: string; navn: string; slags: string | null };
 const A: Gods = { id: '-1', navn: 'Eksempelgård', slags: 'gård' };
 const godser = [

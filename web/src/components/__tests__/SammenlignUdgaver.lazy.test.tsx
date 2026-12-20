@@ -48,13 +48,13 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
       {
         id: '1', navn: 'detlev reventlow', fuldtNavn: 'Detlev Reventlow', koen: 'mand',
         foedsel: { date_min: '1660-01-01', date_max: '1660-12-31' },
-        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, titel: 'Amtmand',
+        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, foedtTekst: '* ca. 1660', doedTekst: '† 1730', titel: 'Amtmand',
         bogReferencer: [], sourceIds: [3], staged: true,
       },
       {
         id: '2', navn: 'detlev reventlow', fuldtNavn: 'Detlev Reventlow', koen: 'mand',
         foedsel: { date_min: '1660-01-01', date_max: '1660-12-31' },
-        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, titel: 'Amtmand',
+        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, foedtTekst: '* 1660', doedTekst: '† efter 1730', titel: 'Amtmand',
         bogReferencer: [], sourceIds: [7], staged: false,
       },
     ]);
@@ -120,7 +120,9 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
     // Dialogen (ikke window.confirm) spørger, med begge personer, før noget sendes.
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('heading', { name: 'Bekræft uden at se sammenligningen?' })).toBeTruthy();
-    expect(dialog.textContent).toContain('Detlev Reventlow · Amtmand (1660–1730)');
+    // Bogens forbehold (#476) følger hver sin person.
+    expect(dialog.textContent).toContain('Person: Detlev Reventlow · Amtmand (* 1660 † efter 1730)');
+    expect(dialog.textContent).toContain('Samme person som: Detlev Reventlow · Amtmand (* ca. 1660 † 1730)');
     expect(mocks.submitChange).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Bekræft som samme person' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledWith({
@@ -211,25 +213,25 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
       {
         id: '1', navn: 'detlev reventlow', fuldtNavn: 'Detlev Reventlow', koen: 'mand',
         foedsel: { date_min: '1660-01-01', date_max: '1660-12-31' },
-        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, titel: 'Amtmand',
+        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, foedtTekst: '* 1660', doedTekst: '† 1730', titel: 'Amtmand',
         bogReferencer: [], sourceIds: [3], staged: false,
       },
       {
         id: '2', navn: 'detlev reventlow', fuldtNavn: 'Detlev Reventlow', koen: 'mand',
         foedsel: { date_min: '1660-01-01', date_max: '1660-12-31' },
-        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, titel: 'Amtmand',
+        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, foedtTekst: '* 1660', doedTekst: '† 1730', titel: 'Amtmand',
         bogReferencer: [], sourceIds: [7], staged: true,
       },
       {
         id: '3', navn: 'christian holck', fuldtNavn: 'Christian Holck', koen: 'mand',
         foedsel: { date_min: '1750-01-01', date_max: '1750-12-31' },
-        doed: { date_min: '1810-01-01', date_max: '1810-12-31' }, titel: 'Kammerherre',
+        doed: { date_min: '1810-01-01', date_max: '1810-12-31' }, foedtTekst: '* 1750', doedTekst: '† 1810', titel: 'Kammerherre',
         bogReferencer: [], sourceIds: [3], staged: false,
       },
       {
         id: '4', navn: 'christian holck', fuldtNavn: 'Christian Holck', koen: 'mand',
         foedsel: { date_min: '1750-01-01', date_max: '1750-12-31' },
-        doed: { date_min: '1810-01-01', date_max: '1810-12-31' }, titel: 'Kammerherre',
+        doed: { date_min: '1810-01-01', date_max: '1810-12-31' }, foedtTekst: '* 1750', doedTekst: '† 1810', titel: 'Kammerherre',
         bogReferencer: [], sourceIds: [7], staged: true,
       },
     ]);
@@ -275,13 +277,13 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
       {
         id: '1', navn: 'detlev reventlow', fuldtNavn: 'Detlev Reventlow', koen: 'mand',
         foedsel: { date_min: '1660-01-01', date_max: '1660-12-31' },
-        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, titel: 'Amtmand',
+        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, foedtTekst: '* 1660', doedTekst: '† 1730', titel: 'Amtmand',
         bogReferencer: [], sourceIds: [3], staged: false,
       },
       {
         id: '2', navn: 'detlev reventlow', fuldtNavn: 'Detlev Reventlow', koen: 'mand',
         foedsel: { date_min: '1660-01-01', date_max: '1660-12-31' },
-        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, titel: 'Amtmand',
+        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, foedtTekst: '* 1660', doedTekst: '† 1730', titel: 'Amtmand',
         bogReferencer: [], sourceIds: [7], staged: true,
       },
     ]);
@@ -308,13 +310,13 @@ describe('SammenlignUdgaver lazy kandidatdetalje', () => {
       {
         id: '1', navn: 'detlev reventlow', fuldtNavn: 'Detlev Reventlow', koen: 'mand',
         foedsel: { date_min: '1660-01-01', date_max: '1660-12-31' },
-        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, titel: 'Amtmand',
+        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, foedtTekst: '* 1660', doedTekst: '† 1730', titel: 'Amtmand',
         bogReferencer: [], sourceIds: [3], staged: false,
       },
       {
         id: '2', navn: 'detlev reventlow', fuldtNavn: 'Detlev Reventlow', koen: 'mand',
         foedsel: { date_min: '1660-01-01', date_max: '1660-12-31' },
-        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, titel: 'Amtmand',
+        doed: { date_min: '1730-01-01', date_max: '1730-12-31' }, foedtTekst: '* 1660', doedTekst: '† 1730', titel: 'Amtmand',
         bogReferencer: [], sourceIds: [7], staged: true,
       },
     ]);

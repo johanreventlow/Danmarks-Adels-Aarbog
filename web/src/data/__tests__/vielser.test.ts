@@ -26,7 +26,7 @@ vi.mock('../../supabase', () => ({
   },
 }));
 
-const { hentVielsesDatoer, hentVielsesSteder } = await import('../vielser');
+const { hentParKilder, hentVielsesDatoer, hentVielsesSteder } = await import('../vielser');
 
 beforeEach(() => {
   kald = [];
@@ -119,5 +119,17 @@ describe('hentVielsesSteder', () => {
     kald = [];
     expect(await hentVielsesSteder([])).toEqual({});
     expect(kald).toEqual([]);
+  });
+});
+
+describe('hentParKilder', () => {
+  it('kilderne for den valgte påstand pr. familie og type; fejl giver {}', async () => {
+    svar.fact = { data: [{ id: 1, subjekt_id: 265, faktatype: 'vielse' }, { id: 2, subjekt_id: 265, faktatype: 'skilsmisse' }], error: null };
+    svar.assertion = { data: [{ id: 11, target_id: 1 }, { id: 12, target_id: 2 }], error: null };
+    svar.citation = { data: [{ assertion_id: 11, source_id: 1 }, { assertion_id: 12, source_id: 3 }], error: null };
+    expect(await hentParKilder(['265'])).toEqual({ '265': { vielse: ['1'], skilsmisse: ['3'] } });
+    svar.citation = { data: null, error: { message: 'nede' } };
+    expect(await hentParKilder(['265'])).toEqual({});
+    expect(await hentParKilder([])).toEqual({});
   });
 });

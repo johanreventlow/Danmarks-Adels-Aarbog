@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  buildMatchFrame, defaultCfg, jaroWinkler, overlapEvidence, scorePair,
+  buildMatchFrame, defaultCfg, jaroWinkler, matchLivsdato, overlapEvidence, scorePair,
   type ParentChild, type RedMatchPerson,
 } from '@daa/core';
 import {
@@ -11,9 +11,8 @@ import { T } from '../theme';
 
 export function formatPersonNavn(p?: RedMatchPerson): string {
   if (!p) return '(ukendt)';
-  const fy = p.foedsel?.date_min?.slice(0, 4) ?? '';
-  const dy = p.doed?.date_min?.slice(0, 4) ?? '';
-  const span = fy || dy ? ` (${fy}–${dy})` : '';
+  const livsdato = matchLivsdato(p);
+  const span = livsdato ? ` (${livsdato})` : '';
   const navn = p.fuldtNavn ?? p.navn;
   const navnOgTitel = p.titel ? `${navn} · ${p.titel}` : navn;
   return `${navnOgTitel}${span}`;

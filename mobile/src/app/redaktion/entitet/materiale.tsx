@@ -7,6 +7,7 @@ import { TopBar } from '../../../components/TopBar';
 import { CenterMsg } from '../../../components/CenterMsg';
 import { Mono, Serif } from '../../../components/Typography';
 import { MaterialeSektion } from '../../../components/redaktion/MaterialeSektion';
+import { EjereSektion } from '../../../components/redaktion/EjereSektion';
 import { useStore } from '../../../store/useStore';
 import { Colors } from '../../../theme/tokens';
 
@@ -15,7 +16,7 @@ import { Colors } from '../../../theme/tokens';
 const OBJEKT_TYPE: Record<string, string> = { gods: 'estate', vaaben: 'coat_of_arms' };
 
 export default function ObjektMateriale() {
-  const { type, id, navn } = useLocalSearchParams<{ type: string; id: string; navn?: string }>();
+  const { type, id, navn, forvalgtPersonId } = useLocalSearchParams<{ type: string; id: string; navn?: string; forvalgtPersonId?: string }>();
   const rolle = useStore((s) => s.rolle);
   const objektType = OBJEKT_TYPE[type ?? ''];
   const titel = navn ?? '(uden navn)';
@@ -30,6 +31,7 @@ export default function ObjektMateriale() {
         <Serif size={20} style={{ marginBottom: 4 }}>{titel}</Serif>
         <Mono size={10} color={Colors.inkMuted} style={{ marginBottom: 14 }}>Materiale</Mono>
         <MaterialeSektion objektType={objektType} objektId={id!} />
+        {type === 'gods' ? <EjereSektion godsId={id!} forvalgtPersonId={forvalgtPersonId} /> : null}
       </ScrollView>
     </View>
   );

@@ -51,7 +51,7 @@ worker_status <- function(worker) {
   status[[1L]]
 }
 
-launch_worker <- function(operation, actor, first, second = "", third = "", hold_after_apply = FALSE) {
+launch_worker <- function(operation, actor, first, second = "", third = "", hold_after_apply = FALSE, pre_delay = 0) {
   ready_path <- tempfile(paste0("reimport-writer-lock-ready-", operation, "-"))
   result_path <- tempfile(paste0("reimport-writer-lock-", operation, "-"))
   log_path <- tempfile(paste0("reimport-writer-lock-log-", operation, "-"))
@@ -81,6 +81,9 @@ launch_worker <- function(operation, actor, first, second = "", third = "", hold
       )
     }
   )
+  # pre_delay: eget statement foer funktionskaldet, saa workeren bevisligt naar
+  # frem EFTER pollerens foerste opslag (regressionsvaern for #752).
+  if (pre_delay > 0) prefix <- c(prefix, paste0("SELECT pg_sleep(", pre_delay, ");"))
   writeLines(c(prefix, select_result, "COMMIT;"), sql_path)
   system2("/bin/sh", c(worker_script, ready_path, sql_path, result_path, log_path, status_path), wait = FALSE)
   for (i in seq_len(200L)) {
@@ -97,6 +100,8 @@ wait_for_worker_query <- function(worker, function_name) {
     if (!is.null(status) && status != "0") {
       stop("worker failed before ", function_name, ": ", paste(readLines(worker$log_path, warn = FALSE), collapse = " "))
     }
+    # holder staar i en aaben transaktion: uden dette fryser pg_stat_activity ved foerste opslag (#752).
+    query(holder, "SELECT pg_stat_clear_snapshot()")
     active <- query(holder, "SELECT count(*) count FROM pg_stat_activity WHERE application_name=$1 AND query LIKE $2", list(worker$application_name, paste0("%", function_name, "%")))$count[[1L]]
     if (active == 1L) return(invisible())
     Sys.sleep(0.05)
@@ -243,7 +248,7 @@ task11_profile_first <- function(label, operation, first, second = "", third = "
   dbBegin(holder)
   execute(holder, "SELECT set_config('request.jwt.claim.sub',$1,true)", list(actor))
   query(holder, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", list(same_key))
-  worker <- launch_worker(operation, actor, first, second, third)
+  worker <- launch_worker(operation, actor, first, second, third, pre_delay = 0.5)
   on.exit(unlink(worker$ready_path), add = TRUE)
   wait_for_worker_query(worker, switch(operation,
     begin = "red_begin_reimport",

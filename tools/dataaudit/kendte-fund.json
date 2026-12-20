@@ -18,12 +18,6 @@
   "reference": "docs/reviews/2026-12-20-dataaudit.md"
  },
  {
-  "kontrol": "K4-01",
-  "noegle": "11866",
-  "grund": "Citat fra en anden post; ingen skrivevej",
-  "reference": "docs/reviews/2026-12-20-dataaudit.md"
- },
- {
   "kontrol": "K5-01",
   "noegle": "narr:221",
   "grund": "Låst af hændelser (A2)",
@@ -171,18 +165,6 @@
   "kontrol": "K5-02",
   "noegle": "narr:643:1",
   "grund": "Oversigtsfragment, vises ikke",
-  "reference": "docs/reviews/2026-12-20-dataaudit.md"
- },
- {
-  "kontrol": "K5-03",
-  "noegle": "ass:12129",
-  "grund": "Linjeskift fra spalten, kun form",
-  "reference": "docs/reviews/2026-12-20-dataaudit.md"
- },
- {
-  "kontrol": "K5-03",
-  "noegle": "ass:12166",
-  "grund": "Linjeskift fra spalten, kun form",
   "reference": "docs/reviews/2026-12-20-dataaudit.md"
  }
 ]

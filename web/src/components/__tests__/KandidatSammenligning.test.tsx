@@ -13,6 +13,8 @@ function person(id: string, overrides: Partial<RedMatchPerson> = {}): RedMatchPe
     koen: 'mand',
     foedsel: { date_min: '1660-01-01', date_max: '1660-12-31' },
     doed: { date_min: '1730-01-01', date_max: '1730-12-31' },
+    foedtTekst: '* 1660',
+    doedTekst: '† 1730',
     titel: 'Amtmand',
     bogReferencer: [{ sourceId: 3, linje: 'III', nr: 58, slaegtledLokal: null, slaegtledGennem: null, kuld: null, grenNavn: 'Holstenske linje' }],
     sourceIds: [3],

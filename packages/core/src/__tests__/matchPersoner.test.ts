@@ -2,6 +2,7 @@ import { describe, test, it, expect } from 'vitest';
 import {
   buildMatchFrame,
   buildMatchPersoner,
+  matchLivsdato,
   matchUdgaver,
   parseIkkeSammeSomPar,
   udledKilderForAegtefaeller,
@@ -425,5 +426,48 @@ describe('markerFoedtEfterAndreUdgaver — eksklusiv for den nyere udgave (proje
     const personer = [P('a', [1], '1950-01-01'), P('c', [1], '1920-01-01'), P('s', [], null), P('b', [3], '1900-01-01')];
     const ud = udledKilderForAegtefaeller(markerFoedtEfterAndreUdgaver(personer, aar), [U('f1', 'a', 's'), U('f2', 'c', 's')]);
     expect(find(ud, 's').udenforMatchning).toBeFalsy();
+  });
+});
+
+// #476: redaktøren skal se bogens forbehold ved navnet, men matcheren regner fortsat på date_min/date_max.
+describe('livsdatoens tekst på matchpersoner (#476)', () => {
+  const persons = [{ id: 1, visning_navn: 'Prøve', koen: 'mand' }, { id: 2, visning_navn: 'Uden række', koen: null }];
+  const facts = [{ id: 10, subjekt_id: 1, faktatype: 'fødsel' }, { id: 11, subjekt_id: 1, faktatype: 'død' }];
+  const concs = [{ target_id: 10, valgt_assertion_id: 100 }, { target_id: 11, valgt_assertion_id: 110 }];
+  const assertions = [
+    { id: 100, date_min: '1501-01-01', date_max: '1501-12-31' },
+    { id: 110, date_min: '1561-01-01', date_max: null },
+  ];
+  const tekster = [{ id: 1, visning_foedt: '* ca. 1501', visning_doed: '† efter 1561' }];
+
+  test('teksten følger personen; en person uden række får null', () => {
+    const [p1, p2] = buildMatchPersoner(persons, facts, concs, assertions, [], [], tekster);
+    expect([p1.foedtTekst, p1.doedTekst]).toEqual(['* ca. 1501', '† efter 1561']);
+    expect([p2.foedtTekst, p2.doedTekst]).toEqual([null, null]);
+  });
+
+  test('matcherens ramme er den samme med og uden tekst', () => {
+    const ramme = (t?: typeof tekster) => buildMatchFrame(buildMatchPersoner(persons, facts, concs, assertions, [], [], t)[0]);
+    expect(ramme(tekster)).toEqual(ramme());
+    expect(ramme(tekster)).toMatchObject({ birthMin: 1501, birthMax: 1501, deathMin: 1561, deathMax: null });
+  });
+
+  const P = (foedtTekst: string | null, doedTekst: string | null, foedt: string | null = null, doed: string | null = null) => ({
+    foedtTekst, doedTekst,
+    foedsel: foedt ? { date_min: foedt, date_max: null } : null,
+    doed: doed ? { date_min: doed, date_max: null } : null,
+  });
+
+  test('årstal vises med bogens forbehold', () => {
+    expect(matchLivsdato(P('* ca. 1501', '† efter 1561', '1501-01-01', '1561-01-01'))).toBe('* ca. 1501 † efter 1561');
+    expect(matchLivsdato(P('3. maj 1701', '† 9. juni 1761', '1701-05-03', '1761-06-09'))).toBe('* 1701 † 1761');
+  });
+  test('tekst uden date_min vises også', () => {
+    expect(matchLivsdato(P(null, '† ung'))).toBe('† ung');
+    expect(matchLivsdato(P('* 1701', '† før 1761', '1701-01-01'))).toBe('* 1701 † før 1761');
+  });
+  test('mangler teksten, bruges årstallet; uden datoer er den tom', () => {
+    expect(matchLivsdato(P(null, null, '1701-01-01', '1761-01-01'))).toBe('* 1701 † 1761');
+    expect(matchLivsdato(P(null, null))).toBe('');
   });
 });

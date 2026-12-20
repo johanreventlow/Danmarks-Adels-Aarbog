@@ -342,18 +342,6 @@
   "reference": "databasen"
  },
  {
-  "kontrol": "K3-02",
-  "noegle": "11729-12375",
-  "grund": "1939-oplysningen »afgik 1746« skal stå ved siden af † 1777 (projektejerens afgørelse)",
-  "reference": "docs/reviews/match-1939-2018-20-2026-11-16.md l. 162-167"
- },
- {
-  "kontrol": "K3-10",
-  "noegle": "202-948:død",
-  "grund": "Samme sag som K3-02",
-  "reference": "docs/reviews/match-1939-2018-20-2026-11-16.md l. 162-167"
- },
- {
   "kontrol": "K3-11",
   "noegle": "9688",
   "grund": "Stedet står før datoen: »boede 1754 ugift i Ekernförde, hvor hun † 10 Nov. 1764«",
@@ -490,24 +478,6 @@
   "noegle": "1122/3",
   "grund": "Stavemåde: Cord/Cordt.",
   "reference": "DAA 1939"
- },
- {
-  "kontrol": "K4-03",
-  "noegle": "4696",
-  "grund": "Hustruens data er rigtige; det er mandens tekst, der er afkortet.",
-  "reference": "fund K4-11/4/923; work/raw_full.txt linje 1464-1468"
- },
- {
-  "kontrol": "K4-03",
-  "noegle": "4697",
-  "grund": "Hustruens data er rigtige; det er mandens tekst, der er afkortet.",
-  "reference": "fund K4-11/4/923; work/raw_full.txt linje 1464-1468"
- },
- {
-  "kontrol": "K4-09",
-  "noegle": "689",
-  "grund": "Noten er rigtig; mandens tekst er afkortet.",
-  "reference": "fund K4-11/4/923"
  },
  {
   "kontrol": "K4-11",

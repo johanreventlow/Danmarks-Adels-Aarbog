@@ -3,9 +3,9 @@
 // FK), så vi henter N flade queries og joiner i klienten. citation→source HAR FK og nestes.
 // joinEvidence er ren/testbar uden net.
 import { supabase } from '../supabase';
-import { fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview } from '@daa/core';
+import { GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview } from '@daa/core';
 import type { SletAarsag } from '@daa/core';
-import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, RawFamilyMember, Union, ParentChild } from '@daa/core';
+import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow, RawFamilyMember, Union, ParentChild } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
 import { resolveOrgEstateNames } from './public';
 import { orThrow } from './orThrow';
@@ -901,6 +901,62 @@ export type SletPreview = {
   sletningBlokeret: boolean;
 };
 
+// Redaktørlæsning af ét godses ejerforhold med udgave (#749). Kun til redaktionsskærme.
+export type GodsEjerforhold = { relationId: string; personId: string; rolle: string; periode: string | null; udgave: string | null };
+type RawRel = { id: number; subjekt_type: string; subjekt_id: number; objekt_type: string; objekt_id: number; rolle: string; periode_raw: string | null };
+type RawAssertion = { id: number; target_type: string; target_id: number };
+type RawCitation = { assertion_id: number; source_id: number | null };
+type RawSource = { id: number; titel: string | null; udgave: string | null; aar: number | null };
+
+export function mapGodsEjerforhold(rels: RawRel[], assertions: RawAssertion[], citations: RawCitation[], sources: RawSource[]): GodsEjerforhold[] {
+  const roller: readonly string[] = GODS_ROLLER;
+  const sourceById = new Map(sources.map((s) => [s.id, s]));
+  const relByAssertion = new Map<number, number>();
+  for (const a of assertions) if (a.target_type === 'relation') relByAssertion.set(a.id, a.target_id);
+  const kilderByRel = new Map<number, RawSource[]>();
+  for (const c of citations) {
+    const relId = relByAssertion.get(c.assertion_id);
+    const s = c.source_id == null ? undefined : sourceById.get(c.source_id);
+    if (relId == null || !s) continue;
+    kilderByRel.set(relId, [...(kilderByRel.get(relId) ?? []), s]);
+  }
+  const udgaveFor = (relId: number): string | null => {
+    const kilder = [...(kilderByRel.get(relId) ?? [])]
+      .sort((a, b) => (a.aar ?? Infinity) - (b.aar ?? Infinity) || a.id - b.id);
+    const navne = [...new Set(kilder.map((s) => s.udgave ?? s.titel).filter((n): n is string => !!n))];
+    return navne.length ? navne.join(', ') : null;
+  };
+  const aar = (p: string | null): number => {
+    const m = p ? /\d{3,4}/.exec(p) : null;
+    return m ? Number(m[0]) : Infinity;
+  };
+  return rels
+    .filter((r) => r.subjekt_type === 'person' && r.objekt_type === 'estate' && roller.includes(r.rolle))
+    .map((r) => ({ r, y: aar(r.periode_raw) }))
+    .sort((a, b) => (a.y === b.y ? 0 : a.y < b.y ? -1 : 1) || a.r.id - b.r.id)
+    .map(({ r }) => ({ relationId: String(r.id), personId: String(r.subjekt_id), rolle: r.rolle, periode: r.periode_raw, udgave: udgaveFor(r.id) }));
+}
+
+// Kaster ved fejl: en fejlet hentning må ikke ligne »ingen ejere«.
+export async function fetchGodsEjerforhold(estateId: string): Promise<GodsEjerforhold[]> {
+  const rels = orThrow(await supabase.from('relation').select('id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw')
+    .eq('objekt_type', 'estate').eq('objekt_id', Number(estateId)).eq('subjekt_type', 'person').in('rolle', [...GODS_ROLLER])
+    .order('id'), 'fetchGodsEjerforhold/relation') as RawRel[];
+  if (!rels.length) return [];
+  const assertions = orThrow(await supabase.from('assertion').select('id,target_type,target_id')
+    .eq('target_type', 'relation').in('target_id', rels.map((r) => r.id)), 'fetchGodsEjerforhold/assertion') as RawAssertion[];
+  const citations = assertions.length
+    ? orThrow(await supabase.from('citation').select('assertion_id,source_id').in('assertion_id', assertions.map((a) => a.id)),
+      'fetchGodsEjerforhold/citation') as RawCitation[]
+    : [];
+  const sourceIds = [...new Set(citations.map((c) => c.source_id).filter((x): x is number => x != null))];
+  const sources = sourceIds.length
+    ? orThrow(await supabase.from('source').select('id,titel,udgave,aar').in('id', sourceIds),
+      'fetchGodsEjerforhold/source') as RawSource[]
+    : [];
+  return mapGodsEjerforhold(rels, assertions, citations, sources);
+}
+
 // Kaster ved fejl (P11): et tomt overblik må ikke se ud som »intet at slette« eller vælge en vej.
 export async function fetchSletPreview(personId: string): Promise<SletPreview> {
   const { data, error } = await supabase.rpc('red_slet_person_preview', { p_person_id: Number(personId) });
@@ -1684,9 +1740,11 @@ export type { RedMatchPerson };
  *  Ét batchet RPC-kald (`red_match_personer`, Fase 4.1) i stedet for 5 parallelle pagineret-i-1000
  *  `getAll()`-læsninger — undgik den akkumulerede net-roundtrip-latens ved 1758+ personer. */
 export async function fetchMatchPersoner(): Promise<RedMatchPerson[]> {
-  const [{ data, error }, lineages] = await Promise.all([
+  const [{ data, error }, lineages, livsdatoer] = await Promise.all([
     supabase.rpc('red_match_personer'),
     fetchLineages(),
+    // Bogens datotekst med forbehold (#476); RPC'en har kun date_min/date_max.
+    getAll<MatchLivsdatoRow>(() => supabase.from('person').select('id,visning_foedt,visning_doed').order('id')),
   ]);
   if (error) throw new Error(error.message);
   if (data == null) throw new Error('red_match_personer returnerede intet datasæt');
@@ -1697,7 +1755,7 @@ export async function fetchMatchPersoner(): Promise<RedMatchPerson[]> {
     assertions: MatchAssertRow[];
     extIds: MatchExtIdRow[];
   };
-  return buildMatchPersoner(persons, facts, concs, assertions, extIds, lineages);
+  return buildMatchPersoner(persons, facts, concs, assertions, extIds, lineages, livsdatoer);
 }
 
 export type MatchRelationPar = { relationId: string; aId: string; bId: string };

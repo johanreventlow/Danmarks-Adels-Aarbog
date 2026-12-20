@@ -40,7 +40,8 @@ const bekraeftUdenSammenligning = async () =>
 const person = (id: string, sourceId: number, navn = 'detlev', foedt = '1660', doed = '1730') => ({
   id, navn, fuldtNavn: `${navn[0].toUpperCase()}${navn.slice(1)} Reventlow`, koen: 'mand',
   foedsel: { date_min: `${foedt}-01-01`, date_max: `${foedt}-12-31` },
-  doed: { date_min: `${doed}-01-01`, date_max: `${doed}-12-31` }, titel: null,
+  doed: { date_min: `${doed}-01-01`, date_max: `${doed}-12-31` },
+  foedtTekst: `* ${foedt}`, doedTekst: `† ${doed}`, titel: null,
   bogReferencer: [], sourceIds: [sourceId], staged: sourceId === 3, udenforMatchning: false,
 });
 
@@ -164,8 +165,8 @@ describe('SammenlignUdgaver: Find modpart (A1)', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Søg modpart' }), { target: { value: 'christian' } });
 
     // Kun 2018-20-personen findes — ikke 1939's egen Christian (id 4) og ikke Conrad.
-    expect(screen.getAllByText(/Christian Reventlow \(1660/)).toHaveLength(1);
-    expect(screen.getAllByText(/Christian Reventlow \(1900/)).toHaveLength(1); // kun i A-listen
+    expect(screen.getAllByText(/Christian Reventlow \(\* 1660/)).toHaveLength(1);
+    expect(screen.getAllByText(/Christian Reventlow \(\* 1900/)).toHaveLength(1); // kun i A-listen
     expect(screen.queryByText(/Conrad Reventlow/)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '✓ Bekræft' }));
@@ -295,8 +296,8 @@ describe('SammenlignUdgaver: født efter den ældre udgave er eksklusiv for den 
   test('står ikke i arbejdslisten for den nyere udgave', async () => {
     render(<SammenlignUdgaver role="redaktor" />);
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: '7' } });
-    await screen.findByText(/Christian Reventlow \(1660/);
-    expect(screen.queryByText(/Christian Reventlow \(1950/)).toBeNull();
+    await screen.findByText(/Christian Reventlow \(\* 1660/);
+    expect(screen.queryByText(/Christian Reventlow \(\* 1950/)).toBeNull();
   });
 
   test('foreslås ikke af »Find modpart« for en 1939-person', async () => {
@@ -305,8 +306,8 @@ describe('SammenlignUdgaver: født efter den ældre udgave er eksklusiv for den 
     await screen.findByText(/uden kandidat over tærsklen/);
     fireEvent.click(screen.getAllByRole('button', { name: 'Find modpart' })[0]);
     fireEvent.change(screen.getByRole('searchbox', { name: 'Søg modpart' }), { target: { value: 'christian' } });
-    expect(screen.getAllByText(/Christian Reventlow \(1660/)).toHaveLength(1);
-    expect(screen.queryByText(/Christian Reventlow \(1950/)).toBeNull();
+    expect(screen.getAllByText(/Christian Reventlow \(\* 1660/)).toHaveLength(1);
+    expect(screen.queryByText(/Christian Reventlow \(\* 1950/)).toBeNull();
   });
 });
 
@@ -333,7 +334,7 @@ describe('SammenlignUdgaver: indgiftet ægtefælle født efter den ældre udgave
   test('står ikke i arbejdslisten, selv om partneren er født før 1940', async () => {
     render(<SammenlignUdgaver role="redaktor" />);
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: '7' } });
-    await screen.findByText(/Christian Reventlow \(1935/);
+    await screen.findByText(/Christian Reventlow \(\* 1935/);
     expect(screen.queryByText(/Sophie Reventlow/)).toBeNull();
   });
 });
