@@ -1,7 +1,14 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": ["jest", "node"]
+    "types": ["jest", "node"],
+    // expo-router ligger i rodens node_modules og kan ikke selv finde testbiblioteket i mobile/ (samme i jest.config.js).
+    // "paths" erstatter tsconfig.json's liste, så de to første linjer skal gentages her.
+    "paths": {
+      "@/*": ["./src/*"],
+      "@/assets/*": ["./assets/*"],
+      "@testing-library/react-native": ["./node_modules/@testing-library/react-native"]
+    }
   },
   "exclude": ["node_modules", "dist"]
 }

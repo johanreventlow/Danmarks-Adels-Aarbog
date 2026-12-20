@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import type { Ref } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, type ViewInstance } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
 import type { SammenlignTrin } from '@/data/ditStamtrae';
 import { Colors, DitTraeSize, NavigationSize, Radius, Space, Type } from '@/theme/tokens';
@@ -32,7 +32,7 @@ export function DitSlaegtsvej({ svar, trin, startEtiket, onTrin, fokusTrinId, fo
   startEtiket: string;
   onTrin?: (id: string) => void;
   fokusTrinId?: string | null;
-  fokusTrinRef?: Ref<View>;
+  fokusTrinRef?: Ref<ViewInstance>;
   liveRegion?: boolean;
 }) {
   const router = useRouter();

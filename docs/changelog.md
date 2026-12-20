@@ -123,6 +123,14 @@ Ingen ændring for læserne. Udviklingsværktøj.
 - **Databasen:** en biografi med hændelser må forlænges, men det, der allerede står, kan stadig ikke ændres (blokken
   `biografi-forlaengelse`; beslutning i `docs/decisions.md` 2026-12-20). Redaktionsfladen viser stadig teksten som låst.
 
+## 2026-12-20 — Mobil: Expo 56 → 58
+
+- Expo SDK 58, React Native 0.88 og React 19.3. `npm audit` går fra 7 høje sårbarheder til 0.
+- **Offline-kopien:** filskrivning er blevet asynkron i SDK 58; koden venter nu på den, og testens mock fejler, hvis det glemmes.
+- **Slægtens træ:** »Senest set« noteres nu på hændelsen `removed`, fordi `beforeRemove` er fjernet. Dækket af en navigationstest.
+- `react-native-svg` holdes på 15.15.4, til årbogsfotoets tone er set efter på en telefon. Testbiblioteket holdes på 13.3.3.
+- Intet er afprøvet på en telefon endnu; tjeklisten står i PR'en.
+
 ## 2026-12-20 — Vite 6 og vitest 4 lukker de kritiske sårbarheder i udviklingsværktøjerne
 
 Ingen ændring for læserne. `npm audit` på låsefilen: 3 → 0 kritiske pakker; 7 høje er tilbage.

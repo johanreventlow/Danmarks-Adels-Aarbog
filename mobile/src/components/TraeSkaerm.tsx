@@ -7,7 +7,7 @@
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type Ref, type RefObject } from 'react';
-import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Platform, Pressable, ScrollView, StyleSheet, View, type LayoutRectangle } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Platform, Pressable, ScrollView, StyleSheet, View, type LayoutRectangle, type ScrollViewInstance, type ViewInstance } from 'react-native';
 import Animated, { Keyframe, LayoutAnimationConfig, ReduceMotion, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -46,9 +46,14 @@ export function TraeSkaerm({ trae, fokus }:
   const router = useRouter();
   useEffect(() => {
     if (trae !== 'slaegt') return;
-    return navigation.addListener('beforeRemove', () => {
-      if (navigation.isFocused()) useStore.getState().forladTrae('slaegt');
+    // React Navigation 8 (Expo SDK 58) har ingen »beforeRemove« mere; »removed« kommer efter
+    // fjernelsen, så isFocused()-vagten kan ikke bruges. forladTrae er idempotent (noterer kun
+    // seneste fokus), og faneskift er allerede dækket i (tabs)/_layout.
+    const afmeld = navigation.addListener('removed', () => {
+      useStore.getState().forladTrae('slaegt');
     });
+    // »removed« udsendes efter at effekt-oprydningen er kørt, så afmeldingen skal udskydes.
+    return () => queueMicrotask(afmeld);
   }, [navigation, trae]);
 
   const loadEpoch = useStore((s) => s.loadEpoch);
@@ -118,9 +123,9 @@ export function TraeSkaerm({ trae, fokus }:
   const vist = trae === 'slaegt' ? 'slaegtled' : visning === 'generationer' ? 'generationer' : 'familie';
   const bundlinjeH = trae === 'dit' ? skifterH : 0;
   const soeskendeSkift = useRef<SoeskendeSkift | null>(null);
-  const slaegtskabRef = useRef<View>(null);
+  const slaegtskabRef = useRef<ViewInstance>(null);
   const genaabningsFrame = useRef<number | null>(null);
-  const titelRef = useRef<View>(null);
+  const titelRef = useRef<ViewInstance>(null);
   useEffect(() => () => {
     if (genaabningsFrame.current !== null) cancelAnimationFrame(genaabningsFrame.current);
   }, []);
@@ -292,9 +297,9 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
   const bedste = useMemo(() => (fam ? bedsteforaeldre(model, fam.foraeldre) : []), [model, fam]);
   const harBedste = bedste.some((kolonne) => kolonne.length > 0);
   // VariantA får en ny nøgle ved fokusskift, så målene altid kommer fra den nye persons layout.
-  const yderRef = useRef<ScrollView>(null);
-  const raekkeRef = useRef<ScrollView>(null);
-  const fokusMaalRef = useRef<View>(null);
+  const yderRef = useRef<ScrollViewInstance>(null);
+  const raekkeRef = useRef<ScrollViewInstance>(null);
+  const fokusMaalRef = useRef<ViewInstance>(null);
   const [viewportH, setViewportH] = useState(0);
   const [indholdH, setIndholdH] = useState(0);
   const [foraeldreY, setForaeldreY] = useState<number | null>(null);
@@ -459,9 +464,9 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
 function BoerneRaekke({ boern, model, onFocus }: {
   boern: readonly FokusRelation[]; model: Model; onFocus: (id: string) => void;
 }) {
-  const scrollRef = useRef<ScrollView>(null);
-  const foersteKort = useRef<View>(null);
-  const sidsteKort = useRef<View>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const foersteKort = useRef<ViewInstance>(null);
+  const sidsteKort = useRef<ViewInstance>(null);
   const fokusFrame = useRef<number | null>(null);
   const [viewportBredde, setViewportBredde] = useState(0);
   const [indholdBredde, setIndholdBredde] = useState(0);
@@ -565,7 +570,7 @@ function VariantB({ model, bundpadding }: { model: Model; bundpadding: number })
   const nyMidte = (id: string) => { setFocus(id, undefined, { noter: false }); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); };
   const genCoordsByPerson = useStore((s) => s.genCoordsByPerson);
   const parentsUnknownByPerson = useStore((s) => s.parentsUnknownByPerson);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const viewW = useRef(0);
   const prevUp = useRef(0), prevDown = useRef(0), prevAnchor = useRef<string | null>(null);
   const cols = useMemo(
@@ -792,8 +797,8 @@ function VariantC({ model, visForfar, daekket = 0 }: {
   // horisontal ScrollView med søskende (snap pr. HSTEP). Centrering bages ind i padding, så
   // contentOffset = indeks*pitch lander kortet i fokusMidte. onMomentumScrollEnd → opdater store.
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const hRefs = useRef<Record<number, ScrollView | null>>({});
-  const vRef = useRef<ScrollView | null>(null);
+  const hRefs = useRef<Record<number, ScrollViewInstance | null>>({});
+  const vRef = useRef<ScrollViewInstance | null>(null);
   const glidX = useRef<number | null>(null); // x et søskendetryk lige har sendt fokusrækken til (animeret)
   // iOS kan anvende contentOffset, før rækkerne er lagt ud, og klemme startpositionen til et for kort indhold
   // (rammen sad et halvt trin over fokuskortet). Når indholdet har sin endelige højde, rettes positionen.
@@ -1053,9 +1058,9 @@ function StipletSporstreg({ farve, bredde }: { farve: string; bredde: number }) 
 
 // ── Delte små komponenter ────────────────────────────────────────────────────
 
-function fokuserKort(kort: View | null) {
+function fokuserKort(kort: ViewInstance | null) {
   const tag = kort && findNodeHandle(kort);
-  if (tag !== null) AccessibilityInfo.setAccessibilityFocus(tag);
+  if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
 }
 
 function LinjeChip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
@@ -1089,7 +1094,7 @@ function bedsteforaeldre(model: Model, foraeldre: { person: ModelPerson; rolle: 
 function SiblingCard({ person, childCount, kunI, kunIFejl, titel, halv, konf, selected, onFocus, onOpen, onLayout, fokusMaalRef }: {
   person: ModelPerson; childCount: number; kunI?: string; kunIFejl?: boolean; titel: string | null;
   halv?: boolean; konf?: string; selected: boolean; onFocus: () => void; onOpen: () => void;
-  onLayout?: (layout: LayoutRectangle) => void; fokusMaalRef?: Ref<View>;
+  onLayout?: (layout: LayoutRectangle) => void; fokusMaalRef?: Ref<ViewInstance>;
 }) {
   return (
     <Pressable onPress={onFocus} accessible={!selected} accessibilityRole={selected ? undefined : 'button'}

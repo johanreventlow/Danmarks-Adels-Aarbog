@@ -409,7 +409,7 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
           renderItem={({ item }) => <StedRaekke sted={item}
             afstand={visNaerListe ? afstande.get(item.noegle) : undefined} onTryk={aabnStedFraListe} />}
           ListFooterComponent={!erKlynge && !visNaerListe && udsnit.flere
-            ? <Body color={Colors.inkMuted}>Zoom ind for at se flere</Body> : null}
+            ? <Body color={Colors.inkMuted}>Zoom ind for at se flere</Body> : undefined}
           contentContainerStyle={styles.liste}
         />
       ),

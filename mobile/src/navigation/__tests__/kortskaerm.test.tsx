@@ -223,7 +223,7 @@ test('viser resultater fordelt på Personer, Steder og Godser og en tekst ved nu
 
 test('Android Tilbage rydder først fokus, så det valgte sted og folder til sidst arket', () => {
   const back = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove: jest.fn() });
-  const tilbage = () => back.mock.lastCall![1]();
+  const tilbage = () => back.mock.lastCall![1]({ type: 'hardwareBackPress', timeStamp: 0 });
   visSoegning();
   soegEfter('con');
   fireEvent.press(screen.getByRole('button', { name: /Conrad Prøvesen/ }));
@@ -287,7 +287,7 @@ test('en åbnet, tom søgning koster ikke et Android-tilbage-tryk, når arket er
   fireEvent(screen.getByLabelText('Arkets højde'), 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
   fireEvent(screen.getByLabelText('Arkets højde'), 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
   expect(hoejde()).toBe('lille');
-  act(() => expect(back.mock.lastCall![1]()).toBe(false));
+  act(() => expect(back.mock.lastCall![1]({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(false));
 });
 
 test('ny model med samme personer tilpasser ikke kortet igen', () => {
@@ -604,7 +604,7 @@ test('viser stedets godsside og 10 km-liste i hel højde, og Android Tilbage ryd
   expect(mockPush).toHaveBeenCalledWith('/besiddelse/gods');
   fireEvent.press(screen.getByRole('link', { name: /Liv Prøvesen/ }));
   expect(mockPush).toHaveBeenCalledWith('/person/1');
-  act(() => { expect(back.mock.lastCall![1]()).toBe(true); });
+  act(() => { expect(back.mock.lastCall![1]({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true); });
   expect(mockKort.valgt).toBeNull();
   expect(screen.getByText('Steder i udsnittet')).toBeOnTheScreen();
 });

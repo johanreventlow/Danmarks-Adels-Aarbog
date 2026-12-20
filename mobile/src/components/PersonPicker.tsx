@@ -81,7 +81,7 @@ export function PersonPicker({
               </View>
             ))}
           </View>
-        ) : null}
+        ) : undefined}
         renderItem={({ item }) => (
           <Pressable
             style={styles.row}

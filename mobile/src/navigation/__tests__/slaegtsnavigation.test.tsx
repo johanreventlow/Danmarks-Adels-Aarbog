@@ -122,7 +122,7 @@ beforeEach(async () => {
 afterEach(() => jest.useRealTimers());
 
 async function vis(initialUrl = '/') {
-  const view = renderRouter(resolve(__dirname, '../../app'), { initialUrl });
+  const view = await renderRouter(resolve(__dirname, '../../app'), { initialUrl });
   await act(async () => {});
   return view;
 }
@@ -151,7 +151,7 @@ test('fanetryk fra en underside beholder undersiden bag arket', async () => {
   expect(view.getPathnameWithParams()).toBe('/slaegt/reventlow/besiddelser?visning=kort');
   fireEvent.press(view.getByRole('button', { name: 'Luk' }));
   expect(view.getByText('Steder i udsnittet')).toBeOnTheScreen();
-  testRouter.back('/slaegt/reventlow');
+  await testRouter.back('/slaegt/reventlow');
 });
 
 test('arkets søgning filtrerer og valg af Reventlow aktiverer fanen og lukker arket', async () => {
@@ -882,7 +882,7 @@ test('Familier: forældrerammerne står side om side og er lige brede, også ved
   expect(rammer).toHaveLength(2);
   expect(within(raekke).getByText(langtNavn)).toBeOnTheScreen();
   expect(within(raekke).getByText('Frida Moderen')).toBeOnTheScreen();
-  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle).flex).toBe(1);
+  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle)!.flex).toBe(1);
 });
 
 test('Familier: én forælder og bogens »ikke angivet« er to lige brede rammer; ingen forældre er én centreret ramme', async () => {
@@ -894,14 +894,14 @@ test('Familier: én forælder og bogens »ikke angivet« er to lige brede rammer
   let rammer = raekke.children as unknown as { props: { style: unknown } }[];
   expect(rammer).toHaveLength(2);
   expect(within(raekke).getByText('Mor ikke angivet i bogen')).toBeOnTheScreen();
-  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle).flex).toBe(1);
+  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle)!.flex).toBe(1);
 
   act(() => useStore.getState().setFocus('505'));
   raekke = view.getByTestId('foraelder-raekke');
   rammer = raekke.children as unknown as { props: { style: unknown } }[];
   expect(rammer).toHaveLength(1);
   expect(within(raekke).getByText('Forældre ikke angivet i bogen')).toBeOnTheScreen();
-  expect(StyleSheet.flatten(rammer[0].props.style as ViewStyle).flex).toBeUndefined();
+  expect(StyleSheet.flatten(rammer[0].props.style as ViewStyle)!.flex).toBeUndefined();
   expect(StyleSheet.flatten(raekke.props.style).justifyContent).toBe('center');
 });
 
@@ -1085,7 +1085,7 @@ test('Familier: bedsteforældre står over deres egen forælder under overskrift
   expect(within(kolonner[0]).getByText('Ditmer Stiborg')).toBeOnTheScreen();
   expect(within(kolonner[1]).getByRole('button', { name: 'Morfar: Gorm Morfarsen' })).toBeOnTheScreen();
   expect(view.queryByText(/^Farfar:|^Morfar:/)).toBeNull();
-  for (const kolonne of kolonner) expect(StyleSheet.flatten((kolonne as unknown as { props: { style: ViewStyle } }).props.style).flex).toBe(1);
+  for (const kolonne of kolonner) expect(StyleSheet.flatten((kolonne as unknown as { props: { style: ViewStyle } }).props.style)!.flex).toBe(1);
 });
 
 // Udgaverne kan nævne hver sin anden forælder; så er der tre rammer, og tredjedele er for smalle til navnene.
@@ -1107,7 +1107,7 @@ test('Familier: tre forældre ombrydes som før, og bedsteforældrene har rollen
   expect(StyleSheet.flatten(raekke.props.style).flexWrap).toBe('wrap');
   const rammer = raekke.children as unknown as { props: { style: unknown } }[];
   expect(rammer).toHaveLength(3);
-  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle).flex).toBeUndefined();
+  for (const ramme of rammer) expect(StyleSheet.flatten(ramme.props.style as ViewStyle)!.flex).toBeUndefined();
   expect(StyleSheet.flatten(view.getByTestId('bedste-raekke').props.style).flexWrap).toBe('wrap');
   expect(view.getByText('Farfar: Ditmer Stiborg')).toBeOnTheScreen();
 });
@@ -1650,6 +1650,20 @@ test('forladTrae ved faneskift lukker et åbent ark', async () => {
   expect(useStore.getState()).toMatchObject({ ditSammenlignAaben: false, ditStartId: '303', ditTilId: '202' });
 });
 
+test('tilbage fra slægtens træ noterer den sidste person én gang', async () => {
+  useStore.setState({ model: stitrae, meId: '101' });
+  await vis('/slaegt/reventlow');
+  await act(async () => router.push('/slaegt/reventlow/stamtrae'));
+  await act(async () => {
+    useStore.getState().setVisning('generationer', 'slaegt');
+    useStore.getState().setFocus('202', 'slaegt', { noter: false });
+  });
+  const noterSet = overvaagNoterSet();
+  await testRouter.back('/slaegt/reventlow');
+  await act(async () => {});
+  expect(noterSet.mock.calls).toEqual([['202', 'slaegt']]);
+});
+
 test('Vis Til lukker arket, vælger Familie og fokuserer Til', async () => {
   useStore.setState({ model: stitrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
@@ -2171,7 +2185,7 @@ test('gamle slægtskabslinks beholder valg og tilbage går ikke gennem omdiriger
   await act(async () => router.push('/relate?a=101&b=202'));
   expect(view.getPathnameWithParams()).toBe('/slaegtskab?a=101&b=202');
   expect(useStore.getState()).toMatchObject({ relA: '101', relB: '202' });
-  testRouter.back('/');
+  await testRouter.back('/');
 });
 
 test('q fra adressen udfylder søgefeltet', async () => {

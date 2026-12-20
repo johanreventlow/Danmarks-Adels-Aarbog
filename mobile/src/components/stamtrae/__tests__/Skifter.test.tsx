@@ -107,7 +107,7 @@ test('ved meget stor tekst afkortes fanenavnene, og ikonknappen beholder sin try
   fireEvent(view.getByTestId('skifter-raekke'), 'layout', layout(375));
   expect(view.queryByText('I familie?')).toBeNull();
 
-  const flad = (s: unknown) => StyleSheet.flatten(s as StyleProp<ViewStyle>);
+  const flad = (s: unknown) => StyleSheet.flatten(s as StyleProp<ViewStyle>)!;
   const knap = flad(view.getByRole('button', { name: SLAEGTSKAB }).props.style);
   expect(knap.flexShrink).toBe(0);
   expect(knap.minWidth).toBeGreaterThanOrEqual(44);
@@ -183,7 +183,7 @@ test('fanernes farver følger knoppen, ikke visningen', () => {
   fireEvent(view.getByRole('tab', { name: SLAEGT }), 'layout', ramme(105, 90));
   fireEvent(view.getByTestId('skifter-faner'), 'layout', layout(198));
 
-  const farve = (el: { props: Record<string, unknown> }) => StyleSheet.flatten(el.props.style as StyleProp<TextStyle>).color;
+  const farve = (el: { props: Record<string, unknown> }) => StyleSheet.flatten(el.props.style as StyleProp<TextStyle>)!.color;
   // Fanerne selv: grå, også den valgte.
   expect(farve(within(view.getByRole('tab', { name: FAMILIE })).getByText('Familie'))).toBe(Colors.inkMuted);
   expect(farve(within(view.getByRole('tab', { name: SLAEGT })).getByText('Slægt'))).toBe(Colors.inkMuted);
