@@ -22,7 +22,7 @@ stopper **før enhver forbindelse**, hvis en SHA-256 afviger.
 |---|---|---|
 | blok `import-rygrad-l1b` (udtræk af `db-migrations.sql`, 5.190 linjer) | PR 2's DDL | `7cec394a3ec238fb0e5990472b6564113cae8330671595bbba32228d0100e1f3` |
 | blok `import-fortryd-l1b` (udtræk, 4.769 linjer) | PR 3's DDL | `569834e81ce6d7c8a63fee70c0998318f97417ac768af79da0d0aaa8a15ef5bd` |
-| [`2026-12-20-7b-l1b-import-foer.sql`](2026-12-20-7b-l1b-import-foer.sql) | før-måling og stopvagter (læsende) | `38819b259e3a13d1d0812dc0725aaa31c15bd1b209a58b10e9c669a4a79f97ec` |
+| [`2026-12-20-7b-l1b-import-foer.sql`](2026-12-20-7b-l1b-import-foer.sql) | før-måling og stopvagter (læsende) | `1ae8a7a8ad21a943c67388fbd868c894442a4cf73a8ad76e5c7417cf2785b42f` |
 | [`2026-12-20-7b-l1b-laase-rapport.sql`](2026-12-20-7b-l1b-laase-rapport.sql) | låse holdt til COMMIT (læsende) | `6090a21789bf2769fc7c7f1b25e52f03449456d48a32dbcddafd75bfdf5cf467` |
 | syv verify-enheder i rækkefølge (se afsnit 5) | efterkontrol | `3d37f81ec78648350f2e2f1e1bb8bd5cb3dab33b0952c65378ff03ec2ddcee17` |
 | [`2026-12-20-7b-l1b-maaling.sql`](2026-12-20-7b-l1b-maaling.sql) | generalprøvens måling (kun kopi) | `13386cc61aedf578e03d48715475882ff237099c33b6a470495781cdd61640f9` |
@@ -71,7 +71,7 @@ Udskriften gemmes i `~/.private/7b-l1b/foer-<tid>.txt`.
 | `L1B_OPERATIONER` | 1 CHECK med 20 operationer (efter L1a). |
 | `L1B_AABNE_BATCHES` | 0 (`reimport_batch` med status `open`). |
 | `L1B_IMPORTER` | `ingen`. Er der rækker i `private.creation_import`, stopper filen (`L1B_FOER_IMPORT_FINDES`): `publiceret_at` efterfyldes ikke (fund 5), og projektejeren skal vælge. Prod havde 0 den 20/12. |
-| `L1B_ANDRE_SESSIONER` | Notér tallet. Kører en anden session en import-, fortryd- eller sletteskrivning, stopper filen (`L1B_FOER_AKTIV_SESSION`). Vagten læser forespørgslens tekst, så en anden samtidig forespørgsel, der blot nævner navnene (fx en MCP- eller dashboardforespørgsel), udløser også stoppet: vent, til den er færdig, og kør igen. Scriptets egne målinger (`application_name` `7b-l1b-ddl`/`7b-l1b-generalproeve`) tælles ikke med. |
+| `L1B_ANDRE_SESSIONER` | Notér tallet. Kun sessioner i samme database tælles (`datname = current_database()`); skjulte sessioner (`<insufficient privilege>`) stopper dog uanset database. Kører en anden session en import-, fortryd- eller sletteskrivning, stopper filen (`L1B_FOER_AKTIV_SESSION`). Vagten læser forespørgslens tekst, så en anden samtidig forespørgsel, der blot nævner navnene (fx en MCP- eller dashboardforespørgsel), udløser også stoppet: vent, til den er færdig, og kør igen. Scriptets egne målinger (`application_name` `7b-l1b-ddl`/`7b-l1b-generalproeve`) tælles ikke med. |
 | `L1B_FOER_SESSIONER_USYNLIGE` | Stopper, hvis forbindelsens rolle ikke må se andre rollers sessioner (hverken superbruger eller medlem af `pg_read_all_stats`), eller hvis en session vises som `<insufficient privilege>`. Så ville sessionsvagten være blind. **Projektejeren vælger:** give rollen `pg_read_all_stats` (en DDL-beslutning) eller selv bekræfte pausen (afsnit 4.2) og få vagten ændret i en ny, hash-godkendt før-fil. Scriptet vælger ikke. |
 | `L1B_ANON_OK` | 0 levende eller private personer synlige for anon. Notér `anon_synlige_personer`: det skal være det samme efter DDL. |
 | Rækkeantal | Notér `change_event`, `change_set`, `reimport_event`, `narrative_publication_event` og `creation_import*` (20/12: 21.533, –, 5.932, 4.707, 0). |

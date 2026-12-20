@@ -246,6 +246,7 @@ BEGIN
   -- Andre sessioner (måleliste 8). Forespørgslens tekst vises ikke; kun de red_*-funktioner, den nævner. Fail-closed: kan rollen
   -- ikke se andre rollers sessioner (pg_read_all_stats), stopper filen i stedet for at tælle 0. Egne målinger (application_name
   -- 7b-l1b-*, eller denne fils egen tekst) tælles ikke med; en anden samtidig forespørgsel, der nævner navnene (fx via MCP), gør.
+  -- Kun sessioner i denne database tælles (andre baser kan ikke skrive her); skjulte sessioner stopper dog overalt i klyngen.
   IF NOT pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')
      AND NOT (SELECT ro.rolsuper FROM pg_catalog.pg_roles ro WHERE ro.rolname = current_user) THEN
     RAISE EXCEPTION 'L1B_FOER_SESSIONER_USYNLIGE: % kan ikke se andre rollers sessioner (mangler pg_read_all_stats); sessionsvagten ville være blind — intet ændret',
@@ -263,10 +264,11 @@ BEGIN
                               '; ' ORDER BY a.pid)
     INTO v_n, v_sessioner
     FROM pg_catalog.pg_stat_activity a
-   WHERE a.pid <> pg_backend_pid() AND a.backend_type = 'client backend' AND a.state IS DISTINCT FROM 'idle';
+   WHERE a.pid <> pg_backend_pid() AND a.datname = current_database()
+     AND a.backend_type = 'client backend' AND a.state IS DISTINCT FROM 'idle';
   RAISE NOTICE 'L1B_ANDRE_SESSIONER: % ikke-ledige (%)', v_n, coalesce(v_sessioner, 'ingen');
   IF EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity a
-              WHERE a.pid <> pg_backend_pid() AND a.backend_type = 'client backend' AND a.state IS DISTINCT FROM 'idle'
+              WHERE a.pid <> pg_backend_pid() AND a.datname = current_database() AND a.backend_type = 'client backend' AND a.state IS DISTINCT FROM 'idle'
                 AND coalesce(a.application_name, '') NOT LIKE '7b-l1b-%'
                 AND strpos(a.query, '$l1b_' || 'foer$') = 0
                 AND a.query ~ '(red_slet_person_helt|red_fortryd_change_set|red_fortryd_import|red_begin_import|red_begin_reimport|red_apply_reimport|red_finalize_import|red_finalize_reimport|red_luk_import_vindue|red_genaabn_import)') THEN
