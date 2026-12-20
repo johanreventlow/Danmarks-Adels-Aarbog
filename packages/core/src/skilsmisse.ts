@@ -1,7 +1,9 @@
 // Skilsmisse-indeks: hvilke familier (ægteskaber) der er opløst, og hvornår. Nøglen er family-id'et UDEN »f«.
 // Tre tilstande for et par: skilt (Skilsmisse), ikke skilt (null) og ukendt (undefined, når opslaget ikke er hentet
 // eller fejlede) — ukendt må aldrig vises som »ikke skilt« (fail-closed).
-import { fmtDagDato } from './vielse';
+import type { Udgave } from './editionFacts';
+import { udgaveNoteTekst } from './faktaVisning';
+import { datoTeksterUenige, fmtDagDato, udgaveForKilder, type ParKilder } from './vielse';
 import type { Model } from './types';
 
 export type Skilsmisse = { dateMin: string | null; dateMax: string | null };
@@ -51,6 +53,38 @@ export function parSkilsmisse(model: Model, a: string, b: string): Skilsmisse | 
     if (hit) return hit;
   }
   return null;
+}
+
+// Noter om andre udgavers uenige skilsmissedato for samme par (»DAA 1939 skriver: skilt 1883«), pr. ægtefælle. Den viste
+// dato er parSkilsmisses; kendes dens udgave ikke, skrives ingen note. aegteskaber er personens familier i alle udgaver.
+export function skilsmisseNoterPrAegtefaelle(
+  model: Model,
+  personId: string,
+  aegteskaber: readonly { spouseId: string | null; familyId: string }[],
+  udgaver: readonly Udgave[],
+  kilder: Record<string, ParKilder>,
+): Record<string, string[]> {
+  const ud: Record<string, string[]> = {};
+  const udgaveFor = (fam: string) => udgaveForKilder(kilder[fam]?.skilsmisse ?? [], udgaver);
+  for (const spouse of new Set(aegteskaber.map((a) => a.spouseId))) {
+    const vist = spouse == null ? null : parSkilsmisse(model, personId, spouse);
+    if (spouse == null || !vist) continue;
+    const familier = aegteskaber.filter((a) => a.spouseId === spouse).map((a) => a.familyId);
+    const hoved = familier.filter((f) => model.skilsmisser?.[f] === vist).map(udgaveFor)[0];
+    if (!hoved) continue;
+    const prUdgave = new Map<number, { udgave: Udgave; datoer: string[] }>();
+    for (const f of familier) {
+      const s = model.skilsmisser?.[f];
+      const u = udgaveFor(f);
+      if (!s || !u || u.rang === hoved.rang || !datoTeksterUenige(fmtSkilt(vist, 'dag'), fmtSkilt(s, 'dag'))) continue;
+      const n = prUdgave.get(u.rang) ?? { udgave: u.udgave, datoer: [] };
+      if (!n.datoer.includes(fmtSkilt(s, 'dag'))) n.datoer.push(fmtSkilt(s, 'dag'));
+      prUdgave.set(u.rang, n);
+    }
+    const noter = [...prUdgave].sort((a, b) => a[0] - b[0]).map(([, n]) => udgaveNoteTekst({ art: 'skriver', udgave: n.udgave, vaerdier: n.datoer }));
+    if (noter.length) ud[spouse] = noter;
+  }
+  return ud;
 }
 
 const AAR = /^(\d{3,4})-/;

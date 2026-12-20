@@ -22,8 +22,8 @@ import { kunIAeldreTekst, type KunIAeldreTekst } from '../data/kunIAeldre';
 import { mediaCaption, portraetTilpasning, type MediaItem } from '../data/media';
 import type { PersonDetailData } from '../data/public';
 import type { Model } from '../data/types';
-import { fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, lifeJourney, parSkilsmisse, udgaveUenighed, vielseVisningPrAegtefaelle, type UdgaveChip, type VielsesSted } from '@daa/core';
-import { hentVielsesDatoer, hentVielsesSteder } from '../data/vielser';
+import { fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, lifeJourney, parSkilsmisse, skilsmisseNoterPrAegtefaelle, udgaveUenighed, vielseVisningPrAegtefaelle, type ParKilder, type UdgaveChip, type VielsesSted } from '@daa/core';
+import { hentParKilder, hentVielsesDatoer, hentVielsesSteder } from '../data/vielser';
 import { NarrativRenderer } from './NarrativRenderer';
 import { FaktaPladsholder, PersonFakta } from './PersonFakta';
 import { SlaegtskabsLinje } from './SlaegtskabsLinje';
@@ -73,19 +73,26 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   // sted og skriver noter om andre udgavers uenige sted. Begge svar nulstilles ved ny person, og sene svar droppes.
   const [vielseByFam, setVielseByFam] = useState<Record<string, string>>({});
   const [vielseSteder, setVielseSteder] = useState<Record<string, VielsesSted>>({});
+  // Datoernes udgaver (tolerant: fejl giver ingen noter), så en anden udgaves uenige vielses- eller skilsmissedato nævnes.
+  const [parKilder, setParKilder] = useState<Record<string, ParKilder>>({});
   useEffect(() => {
     let aktuel = true;
     setVielseByFam({});
     setVielseSteder({});
+    setParKilder({});
     if (!familieNoegle) return;
     const ider = familieNoegle.split(',');
     void hentVielsesDatoer(ider).then((byFam) => { if (aktuel) setVielseByFam(byFam); });
     void hentVielsesSteder(ider).then((steder) => { if (aktuel) setVielseSteder(steder); });
+    void hentParKilder(ider).then((kilder) => { if (aktuel) setParKilder(kilder); });
     return () => { aktuel = false; };
   }, [familieNoegle]);
   const vielseVisning = useMemo(
-    () => vielseVisningPrAegtefaelle(aegteskaber, vielseByFam, vielseSteder, model.udgaver ?? []),
-    [aegteskaber, vielseByFam, vielseSteder, model.udgaver]);
+    () => vielseVisningPrAegtefaelle(aegteskaber, vielseByFam, vielseSteder, model.udgaver ?? [], parKilder),
+    [aegteskaber, vielseByFam, vielseSteder, model.udgaver, parKilder]);
+  const skiltNoter = useMemo(
+    () => skilsmisseNoterPrAegtefaelle(model, focusId, aegteskaber, model.udgaver ?? [], parKilder),
+    [model, focusId, aegteskaber, parKilder]);
   // Statuslinjen under årene (spec 2026-11-27): ét sted for titel, adelsnavn og ægteskabstitel. Hof-/rangtitler kommer
   // fra titel-fakta og embedsroller, så de er først med, når detaljerne er hentet (null før). Folgesvend
   // giver kun detaljen videre, når den er hentet for netop focusId. Før det tidlige return (hooks i fast rækkefølge).
@@ -273,7 +280,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
               <dd style={{ margin: 0 }}>
                 {v.spouses.map((sp, i) => (
                   <div key={(sp.id ?? sp.name) + i}>
-                    {sp.id ? <PersonLink id={sp.id} navn={sp.name} aar={model.byId[sp.id]?.years} vielse={vielseVisning[sp.id]?.tekst} noter={vielseVisning[sp.id]?.noter} skilt={skiltTekst(sp.id)} onVis={onVisPerson} /> : <span style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 600 }}>{sp.name}</span>}
+                    {sp.id ? <PersonLink id={sp.id} navn={sp.name} aar={model.byId[sp.id]?.years} vielse={vielseVisning[sp.id]?.tekst} noter={[...(vielseVisning[sp.id]?.noter ?? []), ...(skiltNoter[sp.id] ?? [])]} skilt={skiltTekst(sp.id)} onVis={onVisPerson} /> : <span style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 600 }}>{sp.name}</span>}
                   </div>
                 ))}
               </dd>
@@ -478,7 +485,7 @@ function PersonLink({ id, navn, aar, vielse, noter, skilt, udgave, konf, kunI, a
       {/* Usikkert slægtskab vises med ordet, aldrig skjult (invariant 7). */}
       {konf && <span style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: T.danger }}>{konf}</span>}
       {kunI && <span title={kunI.forklaring} style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: kunI.fejl ? T.danger : T.goldInk }}>{kunI.maerke}</span>}
-      {/* #737: en anden udgaves uenige vielsessted, med samme ordlyd som noterne under personens fakta. */}
+      {/* #737: en anden udgaves uenige vielsessted, vielsesdato eller skilsmissedato, med samme ordlyd som noterne under personens fakta. */}
       {noter?.map((n) => <span key={n} style={{ flexBasis: '100%', fontFamily: T.sans, fontSize: 12, color: T.bordeaux, lineHeight: 1.35 }}>{n}</span>)}
     </span>
   );

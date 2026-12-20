@@ -10,7 +10,7 @@ import type { Model } from '../../data/types';
 
 vi.mock('../../router', () => ({ navigate: vi.fn() }));
 vi.mock('../../useSmalSkaerm', () => ({ useSmalSkaerm: () => false }));
-vi.mock('../../data/vielser', () => ({ hentVielsesDatoer: async () => ({}), hentVielsesSteder: async () => ({}) }));
+vi.mock('../../data/vielser', () => ({ hentVielsesDatoer: async () => ({}), hentVielsesSteder: async () => ({}), hentParKilder: async () => ({}) }));
 vi.mock('../lazyMaps', () => ({ ExpandableMiniMap: () => null, MapFallback: () => null }));
 const { PersonSide } = await import('../PersonSide');
 
