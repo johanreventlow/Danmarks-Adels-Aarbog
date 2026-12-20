@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-20 — Byejendom og ejerforhold med kilde (PR #750)
+
+Palæer og byhuse får deres egen art, »Byejendom«, i stedet for at blive skjult som »Ikke et gods«, og redaktionen kan
+tilføje en ejer med kilde og bogens ord. Databasedelen kom i prod før merge (`docs/database-current-state.md` §97);
+beslutning: `docs/decisions.md` 2026-12-20.
+
+- **Byejendom** er synlig for læserne som en gård og kan høre under et grevskab, baroni eller stamhus.
+- **»Tilføj ejer«** på godsets side i web-redaktionen: person (med #id og markering af nulevende/private), rolle,
+  periode, kilde, trykt side og bogens ordlyd. Ét ændringssæt pr. ejer, som kan fortrydes. Mobilen følger i #749.
+- **Data i prod (20/12):** huset i Amaliegade, Det Reventlowske Palæ og det Blomeske Frihus er byejendomme; palæet
+  hører under Grevskabet Reventlow 1685–1776; palæet har fået fire ejere efter 2018-20-udgaven (1708, 1738, 1759 og
+  1775–1776). Samme dag blev »Grevskabet Sandberg« lagt sammen med Grevskabet Reventlow, og grevskabets kortnål står
+  nu på Sandbjerg.
+
 ## 2026-12-20 — Dataaudit og ti rettelser
 
 Ny skrivebeskyttet kvalitetskontrol af hele basen, som køres efter hver import (`tools/dataaudit/README.md`): 59
