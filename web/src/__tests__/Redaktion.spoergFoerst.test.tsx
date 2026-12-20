@@ -171,10 +171,16 @@ const RAEKKER: Raekke[] = [
     titel: 'Fjern barnet fra familien?', viser: ['Dorte Eksempel', 'Anna Eksempel', 'Clara Eksempel', 'Personen slettes ikke.'],
     fortrydelse: 'Kan fortrydes i historikken på barnets side.',
     knap: 'Fjern barnet', kald: { art: 'sletFamilieLink', subjektType: 'person', subjektId: '-1', familyId: '-10', personId: '-4', rolle: 'barn' } },
+  { navn: 'fjern part fra forholdet (sletFamilieLink, partner)',
+    opsaet: () => mocks.fetchPersonFamilie.mockResolvedValue(FAMILIE),
+    aabn: async () => fireEvent.click((await screen.findAllByTitle('Fjern part fra forholdet'))[1]),
+    titel: 'Fjern Clara Eksempel fra forholdet?', viser: ['2 barn/børn i dette forhold mister Clara Eksempel som forælder.', 'Personen slettes ikke'],
+    fortrydelse: 'Kan fortrydes i historikken på partnerens side.',
+    knap: 'Fjern parten', kald: { art: 'sletFamilieLink', subjektType: 'person', subjektId: '-1', familyId: '-10', personId: '-3', rolle: 'partner' } },
   { navn: 'samme person (fjernSammeSom)',
     opsaet: () => mocks.fetchSammeSomLinks.mockResolvedValue([{ relationId: '-20', retning: 'alias', modpartId: '-2' }]),
     aabn: async () => klik(await screen.findByRole('button', { name: /^Fjern Bent Eksempel/ })),
-    titel: 'Er det ikke samme person?', viser: ['Anna Eksempel', 'Bent Eksempel'], fortrydelse: 'Kan endnu ikke fortrydes herfra.',
+    titel: 'Er det ikke samme person?', viser: ['Anna Eksempel (id -1)', 'Bent Eksempel (id -2)'], fortrydelse: 'Kan endnu ikke fortrydes herfra.',
     knap: 'Fjern linket', kald: { art: 'fjernSammeSom', subjektType: 'person', subjektId: '-1', relationId: '-20' } },
   { navn: 'fjern billede fra galleriet (sletRelation)',
     opsaet: () => mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto')]),
@@ -189,7 +195,7 @@ const RAEKKER: Raekke[] = [
   { navn: 'fjern billedets tilknytning (sletRelation, billedvinduet)',
     opsaet: () => mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto')]),
     aabn: async () => { await aabnBilledvindue(); klik(await screen.findByRole('button', { name: 'Fjern tilknytning' })); },
-    titel: 'Fjern billedet herfra?', viser: ['Testfoto', /2 andre steder/], fortrydelse: 'Kan endnu ikke fortrydes herfra.',
+    titel: 'Fjern billedet herfra?', viser: ['Testfoto', 'Billedet har også 1 anden tilknytning og 1 omtale.', 'Omtaler fjernes ikke.'], fortrydelse: 'Kan endnu ikke fortrydes herfra.',
     knap: 'Fjern billedet', kald: { art: 'sletRelation', subjektType: 'person', subjektId: '-1', relationId: 'r1' } },
   { navn: 'fjern forældre-ukendt (tilbagetraekFakta)',
     opsaet: () => mocks.fetchForaeldreUkendtMarkering.mockResolvedValue({ factId: 9001, assertionId: 9002, grade: 'forælder ukendt', kilde: null }),
@@ -332,8 +338,8 @@ describe('spørg først — billedets anvendelser', () => {
     fireEvent.click(await screen.findByText('▤'));
     await screen.findByText('Eksempelgård'); // anvendelserne er hentet
     klik('Fjern tilknytning');
-    // 2 anvendelser findes uden den, der fjernes: estate r9 og én omtale
-    harTekst(await dialog(), 'Billedet bruges også 2 andre steder.');
+    // uden den, der fjernes, findes der én anden tilknytning (estate r9) og én omtale; omtalen fjernes ikke
+    harTekst(await dialog(), 'Billedet har også 1 anden tilknytning og 1 omtale. Omtaler fjernes ikke.');
   });
 
   test('et andet billede end det åbne får ikke det åbne billedes antal', async () => {
@@ -374,5 +380,110 @@ describe('spørg først — privat fra for en levende person', () => {
     render(<Redaktion />);
     klik(await screen.findByRole('button', { name: 'Privat' }));
     harTekst(await dialog(), 'Personen er markeret som levende og kan fortsat være skjult for læserne');
+  });
+});
+
+describe('spørg først — kun for redaktionen (R1)', () => {
+  beforeEach(() => mocks.currentSession.mockResolvedValue({ email: 'medlem@example.dk', role: 'medlem', userId: 'u2' }));
+
+  test('Privat sender straks ét kald uden dialog', async () => {
+    render(<Redaktion />);
+    klik(await screen.findByRole('button', { name: 'Privat' }));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'setPrivat', payload: { privat: true } });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('slet oplysning sender straks ét kald uden dialog', async () => {
+    mocks.fetchPersonEvidence.mockResolvedValue({ koen: null, felter: { foedt: [{
+      felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, oplysninger: [oplysning()] }] } });
+    render(<Redaktion />);
+    fireEvent.click(await screen.findByText('1 oplysning'));
+    klik(await screen.findByRole('button', { name: /^Slet oplysningen 1702/ }));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'sletOplysning', assertionId: '-31' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('fjern part og historiens status spørger heller ikke', async () => {
+    mocks.fetchPersonFamilie.mockResolvedValue(FAMILIE);
+    mocks.fetchStoriesForPerson.mockResolvedValue([historie('klar')]);
+    render(<Redaktion />);
+    fireEvent.click((await screen.findAllByTitle('Fjern part fra forholdet'))[1]);
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    klik(await screen.findByRole('button', { name: 'publiceret' }));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('spørg først — Vis historien siger forbeholdet (R2)', () => {
+  test('grundforbeholdet står altid', async () => {
+    mocks.fetchStoriesForPerson.mockResolvedValue([historie('klar')]);
+    render(<Redaktion />);
+    klik(await screen.findByRole('button', { name: 'publiceret' }));
+    harTekst(await dialog(), 'Er historien eller personen skjult (privat eller levende), forbliver historien skjult for læserne.');
+  });
+
+  test('privat historie og levende, privat person nævnes hver for sig', async () => {
+    mocks.fetchRedaktionPersoner.mockResolvedValue([pers('-1', 'Anna Eksempel', { privat: true, levende: true })]);
+    mocks.fetchStoriesForPerson.mockResolvedValue([{ ...historie('klar'), privat: true }]);
+    render(<Redaktion />);
+    klik(await screen.findByRole('button', { name: 'publiceret' }));
+    const d = await dialog();
+    harTekst(d, 'Historien er markeret privat og forbliver skjult for læserne.');
+    harTekst(d, 'Personen er markeret privat, så historien forbliver skjult for læserne.');
+    harTekst(d, 'Personen er markeret som levende, så historien kan fortsat være skjult for læserne.');
+  });
+});
+
+describe('spørg først — antal tilknytninger og omtaler skelnes (R3)', () => {
+  test('kun tilknytninger: ingen omtale-sætning', async () => {
+    mocks.fetchMediaAnvendelse.mockResolvedValue({ afbildet: anvendelse.afbildet, mentions: [] });
+    mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto')]);
+    render(<Redaktion />);
+    await aabnBilledvindue();
+    await screen.findByText('Eksempelgård');
+    klik('Fjern tilknytning');
+    const d = await dialog();
+    harTekst(d, 'Billedet har også 1 anden tilknytning.');
+    harIkkeTekst(d, 'omtale');
+  });
+
+  test('flere af hver', async () => {
+    mocks.fetchMediaAnvendelse.mockResolvedValue({
+      afbildet: [...anvendelse.afbildet, { ...anvendelse.afbildet[1], id: '-6', navn: 'Prøvegård', relationId: 'r10' }],
+      mentions: [anvendelse.mentions[0], { ...anvendelse.mentions[0], kildeId: '-61' }],
+    });
+    mocks.fetchRedPersonMedia.mockResolvedValue([medie('42', 'r1', 'Testfoto')]);
+    render(<Redaktion />);
+    await aabnBilledvindue();
+    await screen.findByText('Prøvegård');
+    klik('Fjern tilknytning');
+    harTekst(await dialog(), 'Billedet har også 2 andre tilknytninger og 2 omtaler. Omtaler fjernes ikke.');
+  });
+});
+
+describe('spørg først — samme person viser årstal eller id (R4)', () => {
+  test('årstal når de findes, ellers id', async () => {
+    mocks.fetchRedaktionPersoner.mockResolvedValue([
+      { ...pers('-1', 'Anna Eksempel'), aar: '1702–1760' }, { ...pers('-2', 'Bent Eksempel'), aar: '' }]);
+    mocks.fetchSammeSomLinks.mockResolvedValue([{ relationId: '-20', retning: 'alias', modpartId: '-2' }]);
+    render(<Redaktion />);
+    klik(await screen.findByRole('button', { name: /^Fjern Bent Eksempel/ }));
+    const d = await dialog();
+    harTekst(d, 'Anna Eksempel (1702–1760)');
+    harTekst(d, 'Bent Eksempel (id -2)');
+  });
+});
+
+describe('spørg først — fjern part uden børn (R5)', () => {
+  test('teksten siger kun, at tilknytningen fjernes', async () => {
+    mocks.fetchPersonFamilie.mockResolvedValue({ somBarn: [], somPartner: [{ ...FAMILIE.somPartner[0], boern: [] }] });
+    render(<Redaktion />);
+    fireEvent.click((await screen.findAllByTitle('Fjern part fra forholdet'))[1]);
+    const d = await dialog();
+    harTekst(d, 'Personen slettes ikke — kun tilknytningen til dette forhold.');
+    harIkkeTekst(d, 'mister');
   });
 });

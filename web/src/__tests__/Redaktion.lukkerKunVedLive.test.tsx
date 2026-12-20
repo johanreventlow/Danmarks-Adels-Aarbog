@@ -67,9 +67,8 @@ const STEDER: Sted[] = [
       await screen.findByText('FOLDES IND I OVENSTÅENDE');
     },
     handling: () => { fireEvent.click(screen.getByText('Gem')); } },
-  { navn: 'fjern part (Fjern)', staar: () => screen.queryByText(/Fjern Opdigtet Partner fra forholdet\?/),
-    aabn: async () => { fireEvent.click((await screen.findAllByTitle('Fjern part fra forholdet'))[1]); await screen.findByText(/Fjern Opdigtet Partner fra forholdet\?/); },
-    handling: () => { fireEvent.click(screen.getByText('Fjern')); } },
+  // »Fjern part« bruger nu den fælles bekræftelsesdialog, der lukker, når kaldet er afsluttet (også ved fejl og i øvetilstand;
+  // run viser selv fejlen/kvitteringen). Dens adfærd testes i Redaktion.spoergFoerst.
   { navn: 'flyt barn', staar: () => screen.queryByText(/Flyt Opdigtet Barn til…/),
     aabn: async () => { fireEvent.click(await screen.findByText('flyt→')); await screen.findByText(/Flyt Opdigtet Barn til…/); },
     handling: () => { fireEvent.click(screen.getAllByText('Opdigtet Person').at(-1)!); } },

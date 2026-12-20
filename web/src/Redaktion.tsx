@@ -304,7 +304,13 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const [recordId, setRecordId] = useState<string | null>(() => initialPath.recordId);
   // Bekræftelser før sletning og synlighedsskift (#552). Nøglen følger det åbne emne: et skift af person eller entitet
   // lukker en åben bekræftelse, så den aldrig kan udføres mod et andet emne end det, der blev spurgt om.
-  const { spoerg, dialog: bekraeftDialog } = useBekraeft(`${entity}:${recordId}`);
+  const { spoerg: spoergRedaktion, dialog: bekraeftDialog } = useBekraeft(`${entity}:${recordId}`);
+  // Kun redaktionen skriver direkte, så kun dens handlinger lover noget om sletning og historik. Et medlem sender forslag:
+  // hos dem udføres handlingen straks som før, uden dialog. Filteret gives videre til komponenter, der spørger.
+  const spoerg = useCallback((valg: BekraeftValg) => {
+    if (session.role !== 'redaktion') { void valg.udfoer(); return; }
+    spoergRedaktion(valg);
+  }, [session.role, spoergRedaktion]);
   const [query, setQuery] = useState('');
   // Person-browse (spejler Følgesvend §9.1/§9.2): sortér (navn/fødeår), alfabet-hop, linje-filter.
   const [browseSort, setBrowseSort] = useState<'navn' | 'aar'>('navn');
@@ -393,10 +399,6 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // mor/far-par). Ikke en fri søgning som `picker` ovenfor — bevidst begrænset til de forhold
   // der allerede vises på denne side, så et barn ikke kan flyttes til en urelateret persons familie.
   const [flytBarn, setFlytBarn] = useState<{ fraFamilyId: string; personId: string; rolle: string; navn: string } | null>(null);
-  // Bekræftelse før en part fjernes fra et forhold. GEMMER KUN IDS — hverken tekst eller closure:
-  // en funktion lagt i state fanger den render den blev lavet i, så et "dovent" beregnet barnetal
-  // stadig ville være det gamle efter en genhentning. renderBekraeft slår op i aktuel state.
-  const [bekraeft, setBekraeft] = useState<{ familyId: string; personId: string; navn: string } | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   // Slægts/linje-narrativ kunne ikke hentes (review 37 W3): vises som fejl, ikke som »ingen tekst endnu«.
   const [narrativFejl, setNarrativFejl] = useState<string | null>(null);
@@ -763,7 +765,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     narrativGenRef.current++; // et igangværende slægts/linje-narrativsvar må ikke lande i person-state
     const aktuel = () => gen === personGenRef.current;
     const meld = (e: unknown) => { if (aktuel()) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); };
-    setEvidence(null); setHaendelser([]); setStories([]); setStoryEditor(null); setHaendelseNotice(''); setRetKildeHaendelse(null); setNarrativFokus(null); setFamilie(null); setRelationer(null); setSammeSom([]); setEditingAssert(null); setLaesefejlAssert(null); setAddingFact(null); setAddingNyFelt(null); setBekraeft(null);
+    setEvidence(null); setHaendelser([]); setStories([]); setStoryEditor(null); setHaendelseNotice(''); setRetKildeHaendelse(null); setNarrativFokus(null); setFamilie(null); setRelationer(null); setSammeSom([]); setEditingAssert(null); setLaesefejlAssert(null); setAddingFact(null); setAddingNyFelt(null);
     fetchPersonEvidence(id).then((v) => { if (aktuel()) setEvidence(v); }).catch(meld);
     fetchHaendelserForPerson(id).then((v) => { if (aktuel()) setHaendelser(v); }).catch(meld);
     fetchStoriesForPerson(id).then((v) => { if (aktuel()) setStories(v); }).catch(meld);
@@ -1059,9 +1061,15 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // forældet eller fejlet, siger bekræftelsen det ærligt i stedet for at gætte. relationId er den, der er ved at blive fjernet.
   const andreAnvendelser = (medieId: string, relationId: string | undefined): string => {
     if (mediaDetalje?.id !== medieId || !mediaAnvendelse || mediaAnvendelseFejl) return 'Andre anvendelser er ikke kontrolleret.';
-    const andre = mediaAnvendelse.afbildet.filter((a) => a.relationId !== relationId).length + mediaAnvendelse.mentions.length;
-    if (andre === 0) return 'Billedet bruges ikke andre steder.';
-    return `Billedet bruges også ${andre === 1 ? '1 andet sted' : `${andre} andre steder`}.`;
+    // Tilknytninger (afbildninger) og omtaler (i tekster) er forskellige ting: kun tilknytninger kan fjernes herfra.
+    const tilknytninger = mediaAnvendelse.afbildet.filter((a) => a.relationId !== relationId).length;
+    const omtaler = mediaAnvendelse.mentions.length;
+    if (tilknytninger === 0 && omtaler === 0) return 'Billedet bruges ikke andre steder.';
+    const dele = [
+      tilknytninger > 0 ? (tilknytninger === 1 ? '1 anden tilknytning' : `${tilknytninger} andre tilknytninger`) : null,
+      omtaler > 0 ? (omtaler === 1 ? '1 omtale' : `${omtaler} omtaler`) : null,
+    ].filter(Boolean).join(' og ');
+    return `Billedet har også ${dele}.${omtaler > 0 ? ' Omtaler fjernes ikke.' : ''}`;
   };
   const feltEtiket = (felt: string) => [...FELT_DEFS, ...EKSTRA_FELT_DEFS].find(([k]) => k === felt)?.[1] ?? felt;
   const medieTitel = (m: { titel: string | null; slags: string }) => m.titel || mediaSlagsLabel(m.slags) || 'Billede uden titel';
@@ -1079,6 +1087,21 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     });
   };
 
+  // Fjern en part fra et forhold. Handlingen rammer forældremængden for alle børn i forholdet, så dialogen siger hvor mange. Barnetallet
+  // er det aktuelle ved åbning (u er den aktuelle union, ikke en gemt kopi); udfoer rammer præcis denne part i dette forhold.
+  // Ændringen registreres på partnerens side (red_slet_familie_link: begin_change_set på p_person_id), så fortrydelsen står dér.
+  const spoergFjernPart = (u: PersonFamilie['somPartner'][number], personId: string, navn: string, subjektId: string) => {
+    const familyId = u.familyId;
+    const antalBoern = u.boern.length;
+    spoerg({
+      titel: `Fjern ${navn} fra forholdet?`,
+      tekst: <>{antalBoern > 0
+        ? `${antalBoern} barn/børn i dette forhold mister ${navn} som forælder. Personen slettes ikke — kun tilknytningen.`
+        : 'Personen slettes ikke — kun tilknytningen til dette forhold.'}</>,
+      knap: 'Fjern parten', fortrydelse: 'Kan fortrydes i historikken på partnerens side.', farlig: true,
+      udfoer: () => run({ art: 'sletFamilieLink', subjektType: 'person', subjektId, familyId, personId, rolle: 'partner' }, 'Fjern part'),
+    });
+  };
   // »Privat« skifter synlighed for læserne. Retningen (til/fra) er den, der blev vist, da der blev spurgt; udfoer sender præcis den.
   // Ved »fra« forklares det, at levende personer fortsat kan være skjult (samme indhold som LevendeKnap).
   const spoergPrivat = (p: RedPerson) => {
@@ -1108,9 +1131,15 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     if (status === story.status || (status !== 'publiceret' && story.status !== 'publiceret')) { void udfoer(); return; }
     const navn = story.titel || 'Historie uden titel';
     if (status === 'publiceret') {
+      // Publiceret er ikke nok: en privat historie eller en privat/levende person forbliver skjult for læserne.
+      const person = persons.find((x) => x.id === personId);
       spoerg({
         titel: 'Vis historien for læserne?',
-        tekst: <>{bekraeftLinje('Historie', navn)}{bekraeftLinje('Ny status', status)}</>,
+        tekst: <>{bekraeftLinje('Historie', navn)}{bekraeftLinje('Ny status', status)}
+          <div style={{ marginTop: 6 }}>Er historien eller personen skjult (privat eller levende), forbliver historien skjult for læserne.</div>
+          {story.privat ? <div style={{ marginTop: 3 }}>Historien er markeret privat og forbliver skjult for læserne.</div> : null}
+          {person?.privat ? <div style={{ marginTop: 3 }}>Personen er markeret privat, så historien forbliver skjult for læserne.</div> : null}
+          {person?.levende ? <div style={{ marginTop: 3 }}>Personen er markeret som levende, så historien kan fortsat være skjult for læserne.</div> : null}</>,
         knap: 'Vis historien', fortrydelse: 'Kan fortrydes i personens historik.', udfoer,
       });
     } else {
@@ -1347,7 +1376,6 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         onOpret={opretPersonFlow} onLuk={() => setOpretPerson(null)} />}
       {renderSammeSomConfirm()}
       {renderFlytBarnPicker()}
-      {renderBekraeft()}
       {renderMediaPicker()}
       {renderMediaTilknytPicker()}
       {renderVaelgEksisterendeMedie()}
@@ -2708,8 +2736,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                           {p.aar ? <span style={{ color: T.inkMuted, fontWeight: 500 }}> ({p.aar})</span> : null}
                           {/* Fjern part: RPC'en fandtes hele tiden, kun rækken manglede. Rammer forældre-
                               mængden for alle børn i unionen, derfor bekræftelse frem for ét klik. */}
-                          <span onClick={() => setBekraeft({ familyId: u.familyId, personId: p.personId, navn: p.navn })}
-                            title="Fjern part fra forholdet" style={{ color: '#bcae93', fontSize: 12, cursor: 'pointer', padding: '0 3px' }}>✕</span>
+                          <button type="button" onClick={() => spoergFjernPart(u, p.personId, p.navn, pid)} aria-label={`Fjern ${p.navn} fra forholdet`}
+                            title="Fjern part fra forholdet" style={{ background: 'none', border: 0, fontFamily: 'inherit', color: '#bcae93', fontSize: 12, cursor: 'pointer', padding: '0 3px' }}>✕</button>
                           {idx < u.partnere.length - 1 ? ', ' : ''}
                         </span>
                       )) : '(ukendt partner)'}
@@ -2792,11 +2820,13 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                   [modNavn, modpart?.aar ? `(${modpart.aar})` : ''].filter(Boolean).join(' '),
                   `${rolle} · ${forklaring}`,
                   () => {
-                    const denne = curPerson?.navn ?? `#${pid}`;
+                    // Årstal (eller id, når årstal mangler) skelner to personer med samme navn.
+                    const denne = `${curPerson?.navn ?? `#${pid}`} (${curPerson?.aar || `id ${pid}`})`;
+                    const modNavnMedAar = `${modNavn} (${modpart?.aar || `id ${l.modpartId}`})`;
                     const relationId = l.relationId;
                     spoerg({
                       titel: 'Er det ikke samme person?',
-                      tekst: <>{bekraeftLinje('Person', denne)}{bekraeftLinje('Markeret som samme som', modNavn)}<div style={{ marginTop: 6 }}>Linket fjernes. De to personer slettes ikke.</div></>,
+                      tekst: <>{bekraeftLinje('Person', denne)}{bekraeftLinje('Markeret som samme som', modNavnMedAar)}<div style={{ marginTop: 6 }}>Linket fjernes. De to personer slettes ikke.</div></>,
                       knap: 'Fjern linket', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
                       udfoer: () => run({ art: 'fjernSammeSom', subjektType: 'person', subjektId: pid, relationId }, 'Fjern samme-person-link'),
                     });
@@ -3134,36 +3164,6 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <div onClick={() => setSsConfirm(null)} style={{ padding: '9px 16px', borderRadius: 9, background: T.surfaceSunken, cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>Annullér</div>
             <div onClick={() => { void runOgLuk({ art: 'sammeSom', subjektType: 'person', subjektId: sid, payload: { aliasId: alias.id, objektId: kanonisk.id } }, 'Marker som samme person', () => setSsConfirm(null)); }}
               style={{ padding: '9px 16px', borderRadius: 9, background: T.bordeaux, color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>Gem</div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Bekræftelse før en part fjernes. Handlingen rammer noget der ikke er synligt fra selve
-  // knappen — hvor mange børn der mister en forælder — så dialogen siger det højt. Teksten bygges
-  // HER, af aktuel familie-state, så den følger med hvis data genhentes mens dialogen står åben.
-  function renderBekraeft() {
-    if (!bekraeft) return null;
-    const pid = recordId!;
-    const u = (familie?.somPartner ?? []).find((x) => x.familyId === bekraeft.familyId);
-    if (!u) return null; // forholdet forsvandt under dialogen — ryddes af effekten nedenfor
-    const udfoer = () => {
-      void runOgLuk({ art: 'sletFamilieLink', subjektType: 'person', subjektId: pid,
-        familyId: bekraeft.familyId, personId: bekraeft.personId, rolle: 'partner' }, 'Fjern part', () => setBekraeft(null));
-    };
-    return (
-      <div onClick={() => setBekraeft(null)} style={overlay(96)}>
-        <div onClick={(e) => e.stopPropagation()} style={{ width: 420, maxWidth: '100%', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', padding: '18px 20px' }}>
-          <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, marginBottom: 6 }}>Fjern {bekraeft.navn} fra forholdet?</div>
-          <div style={{ fontSize: 13.5, color: T.inkMuted, lineHeight: 1.5, marginBottom: 14 }}>
-            {u.boern.length > 0
-              ? `${u.boern.length} barn/børn i dette forhold mister ${bekraeft.navn} som forælder. Personen slettes ikke — kun tilknytningen.`
-              : 'Personen slettes ikke — kun tilknytningen til dette forhold.'}
-          </div>
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <div onClick={() => setBekraeft(null)} style={btnGhost}>Annullér</div>
-            <div onClick={udfoer} style={{ padding: '9px 16px', borderRadius: 9, background: T.bordeaux, color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>Fjern</div>
           </div>
         </div>
       </div>
