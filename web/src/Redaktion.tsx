@@ -273,9 +273,10 @@ export default function Redaktion() {
         // Logout er undervejs eller mislykkedes (fx offline med udløbet login): Supabase kan stadig melde den gamle
         // session. Skærmen må ikke åbne sig selv igen; det kræver SIGNED_OUT eller et nyt login.
       } else if (userId !== brugerRef.current) {
-        generationRef.current++;
+        const gen = ++generationRef.current;
+        egetLogoutRef.current = null; // et rigtigt skift: et gammelt logout må ikke skjule det næste
         vis('tjekker');
-        setTimeout(hentSession, 0); // intet Supabase-kald inde i auth-callbacken (deadlock)
+        setTimeout(() => { if (gen === generationRef.current) hentSession(); }, 0); // intet Supabase-kald inde i auth-callbacken (deadlock)
       }
     });
     // Uden for redaktionen lytter ingen, der kan rydde cachen ved logout; den må derfor ikke overleve /redaktion.

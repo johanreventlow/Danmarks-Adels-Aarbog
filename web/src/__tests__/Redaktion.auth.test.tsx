@@ -168,6 +168,28 @@ describe('Redaktion — sessionsskift udefra', () => {
     expect(mocks.currentSession).toHaveBeenCalledTimes(1);
   });
 
+  test('mislykket eget logout, så en anden bruger, så den første igen: hvert skift slår igennem', async () => {
+    mocks.signOut.mockReturnValue(new Promise(() => undefined));
+    await aabn();
+    fireEvent.click(screen.getByText('Log ud'));
+    mocks.currentSession.mockResolvedValue(session('u2', 'medlem'));
+    await send('SIGNED_IN', 'u2');
+    expect(await screen.findByText(/medlem · forslag/)).toBeTruthy();
+    mocks.currentSession.mockResolvedValue(session('u1'));
+    await send('SIGNED_IN', 'u1');
+    expect(screen.queryByText(/medlem · forslag/)).toBeNull();
+    await waitFor(() => expect(mocks.currentSession).toHaveBeenCalledTimes(3));
+  });
+
+  test('et planlagt opslag, der overhales af et logout, fjerner ikke forklaringen', async () => {
+    await aabn();
+    mocks.currentSession.mockResolvedValue(null);
+    await act(async () => { mocks.authCb!('SIGNED_IN', 'u2'); mocks.authCb!('SIGNED_OUT', null); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(screen.getByRole('alert').textContent).toMatch(/logget ud/i);
+    expect(mocks.currentSession).toHaveBeenCalledTimes(1);
+  });
+
   test('logout midt i et brugerskift forklares også, for det åbne arbejdsbord er lukket', async () => {
     await aabn();
     const ny = udsat<RedSession>();
