@@ -20,7 +20,7 @@ import { buildSnapPath, type ForaeldreValg } from '../data/selectors';
 import { anvendHandling, type Handling, type NavTilstand } from '../data/navigation';
 import { taelVisningskanter } from '../data/foraeldreSider';
 import { SEED } from '../data/seed';
-import { buildModel, EMPTY_GEO, noterSenestSet, parseSenestSet, slaegtensStamfader, vaelgStartFokus, type GenCoord, type ParentsUnknown } from '@daa/core';
+import { buildModel, EMPTY_GEO, noterSenestSet, parseSenestSet, rydPreviewSammeSomCache, slaegtensStamfader, vaelgStartFokus, type GenCoord, type ParentsUnknown } from '@daa/core';
 import type { FeedPinInput, HaendelserBy, LivsdatoBy, StorieBy } from '@daa/feed';
 import type { Aux, Geo, Model } from '../data/types';
 
@@ -117,9 +117,10 @@ let sessionGeneration = 0;
 let loginIgang = false;
 let loginEventBruger: string | null | undefined;
 // Udlogget tilstand: session, rolle og redaktions-slicen ryddes i ét skridt.
-const udlogget = () => ({
-  session: null, rolle: 'medlem' as const, reventlowPersonId: null, rolleFejl: null, ...nulstilRedaktion(),
-});
+const udlogget = () => {
+  rydPreviewSammeSomCache(); // fold-prognosen holder ellers fast i den forrige brugers rå personsæt (#763)
+  return { session: null, rolle: 'medlem' as const, reventlowPersonId: null, rolleFejl: null, ...nulstilRedaktion() };
+};
 
 // Læsermodellens indlæsningsgeneration (review 37 M5, spejl af web's loadGenRef): hver load() og hver nulstilling ved
 // identitetsskift tæller op, og et svar (live, genforsøg eller seed) lander kun, hvis tælleren er uændret. Ellers kan
