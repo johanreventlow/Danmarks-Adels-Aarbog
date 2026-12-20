@@ -7628,10 +7628,11 @@ CREATE OR REPLACE TRIGGER trg_media_slags BEFORE INSERT OR UPDATE OF slags ON pu
   FOR EACH ROW EXECUTE FUNCTION private.validate_media_slags();
 
 -- Godsets art som kontrolleret ordliste (#471, decisions 2026-11-26; invariant 9): gård eller en af de tre
--- majoratsformer, eller »ikke_gods« (en række, bogen ikke kalder et gods; skjules for læserne). Fem koder. Koderne skal være de samme som ESTATE_SLAGS i packages/core/src/estates.ts (db-verify låser listen).
+-- majoratsformer, en byejendom (palæ/gård i en by; kan høre under et majorat som en gård), eller »ikke_gods« (en række, bogen ikke kalder et gods; skjules for læserne). Seks koder. Koderne skal være de samme som ESTATE_SLAGS i packages/core/src/estates.ts (db-verify låser listen).
 -- Ingen oversættelse af gamle værdier: estate.slags er NULL på alle rækker, og NULL er fortsat tilladt (art ukendt).
 INSERT INTO vocab (scheme, code, label) VALUES
   ('estate_slags','gård',     'Gård'),
+  ('estate_slags','byejendom','Byejendom'),
   ('estate_slags','grevskab', 'Grevskab'),
   ('estate_slags','baroni',   'Baroni'),
   ('estate_slags','stamhus',  'Stamhus'),
@@ -7657,7 +7658,7 @@ ON CONFLICT DO NOTHING;
 
 -- Alle skriveveje til estate.slags går gennem denne trigger; en ikke-NULL værdi uden for ordlisten afvises med 23514.
 -- Klienterne matcher på ESTATE_SLAGS_UKENDT. En ændring af arten må heller ikke gøre en eksisterende hører_under ugyldig
--- (trg_estate_relation_vagt ser kun relationen): en gård, der hører under et majorat, forbliver en gård, og et majorat
+-- (trg_estate_relation_vagt ser kun relationen): en gård eller byejendom, der hører under et majorat, forbliver en gård eller byejendom, og et majorat
 -- med gårde under sig forbliver et grevskab, baroni eller stamhus (ESTATE_HOERER_UNDER_ART; samme liste som vagten).
 -- Kun ved UPDATE, der faktisk ændrer arten. Samtidighed: UPDATE'en holder rækkens lås, og vagten låser estate-enderne
 -- FOR SHARE, så en samtidig hører_under venter på den anden og ser dens resultat.
@@ -7675,10 +7676,10 @@ BEGIN
                       AND ((r.subjekt_type = 'estate' AND r.subjekt_id = NEW.id) OR (r.objekt_type = 'estate' AND r.objekt_id = NEW.id))) THEN
       RAISE EXCEPTION 'ESTATE_IKKE_GODS: gods % indgår i en sammenlægning og kan ikke markeres »ikke et gods«', NEW.id USING ERRCODE = '23514';
     END IF;
-    IF NEW.slags IS DISTINCT FROM 'gård'
+    IF (NEW.slags IS NULL OR NEW.slags NOT IN ('gård','byejendom'))
        AND EXISTS (SELECT 1 FROM public.relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = NEW.id
                       AND r.rolle = 'hører_under') THEN
-      RAISE EXCEPTION 'ESTATE_HOERER_UNDER_ART: gods % hører under et majorat og skal forblive en gård (fik %)',
+      RAISE EXCEPTION 'ESTATE_HOERER_UNDER_ART: gods % hører under et majorat og skal forblive en gård eller byejendom (fik %)',
         NEW.id, coalesce(NEW.slags,'ukendt') USING ERRCODE = '23514';
     END IF;
     IF (NEW.slags IS NULL OR NEW.slags NOT IN ('grevskab','baroni','stamhus'))
@@ -8000,7 +8001,7 @@ REVOKE ALL ON FUNCTION private.opret_godssted(bigint[],text,bigint,text,bigint) 
 --   ESTATE_RELATION_ENDEPUNKT       hører_under/sammenlagt_i kræver to godser, der findes
 --   ESTATE_RELATION_SELV            et gods kan ikke høre under eller lægges sammen i sig selv
 --   ESTATE_ER_SAMMENLAGT            ingen ny kobling til en sammenlagt række (undtagen dens egen sammenlagt_i)
---   ESTATE_HOERER_UNDER_ART         hører_under kræver slags 'gård' → slags i MAJORAT_SLAGS (packages/core/src/estates.ts)
+--   ESTATE_HOERER_UNDER_ART         hører_under kræver slags 'gård' eller 'byejendom' → slags i MAJORAT_SLAGS (packages/core/src/estates.ts)
 --   ESTATE_SAMMENLAGT_TO_GANGE      en række lægges højst sammen ét sted
 --   ESTATE_SAMMENLAGT_KAEDE         ingen kæde A → B → C: målet er ikke selv sammenlagt, og en række, der er mål for en
 --                                   sammenlægning, lægges ikke videre
@@ -8094,8 +8095,8 @@ BEGIN
       END IF;
     END LOOP;
     IF NEW.rolle = 'hører_under'
-       AND (v_sub_slags IS DISTINCT FROM 'gård' OR v_obj_slags IS NULL OR v_obj_slags NOT IN ('grevskab','baroni','stamhus')) THEN
-      RAISE EXCEPTION 'ESTATE_HOERER_UNDER_ART: hører_under kræver en gård under et grevskab, baroni eller stamhus (fik % → %)',
+       AND (v_sub_slags IS NULL OR v_sub_slags NOT IN ('gård','byejendom') OR v_obj_slags IS NULL OR v_obj_slags NOT IN ('grevskab','baroni','stamhus')) THEN
+      RAISE EXCEPTION 'ESTATE_HOERER_UNDER_ART: hører_under kræver en gård eller byejendom under et grevskab, baroni eller stamhus (fik % → %)',
         coalesce(v_sub_slags,'ukendt'), coalesce(v_obj_slags,'ukendt') USING ERRCODE = '23514';
     END IF;
   END IF;
