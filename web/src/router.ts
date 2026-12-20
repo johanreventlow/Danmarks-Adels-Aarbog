@@ -35,8 +35,11 @@ let forbiTil: number | null = null;
 // Sat, mens browseren er på vej tilbage til den viste indgang efter et holdt tilbage-tryk.
 let gendannelse: ReturnType<typeof setTimeout> | null = null;
 let efterGendannelse: (() => void) | null = null;
-const GENDAN_RO_MS = 250;
-const GENDAN_FORSOEG = 5;
+// Efter et popstate er historikken snart i ro. Er der intet set endnu, er hoppet nok bare langsomt; et ekstra hop oveni
+// ville ramme et trin for langt, så dér ventes der længere.
+const RO_EFTER_POPSTATE_MS = 250;
+const RO_UDEN_POPSTATE_MS = 1000;
+const GENDAN_FORSOEG = 3;
 
 function huskSted() {
   aktuelSti = laesSti();
@@ -63,7 +66,7 @@ function modtag(maal: number | null) {
 function gendan(forsoeg: number) {
   const her = laesIndeks();
   if (her !== aktuelt && her !== null && aktuelt !== null && forsoeg < GENDAN_FORSOEG) {
-    ventPaaGendannelse(forsoeg);
+    ventPaaGendannelse(forsoeg, RO_UDEN_POPSTATE_MS);
     window.history.go(aktuelt - her);
     return;
   }
@@ -75,10 +78,10 @@ function gendan(forsoeg: number) {
   naeste?.();
 }
 let gendanForsoeg = 0;
-function ventPaaGendannelse(forsoeg: number) {
+function ventPaaGendannelse(forsoeg: number, ms: number) {
   gendanForsoeg = forsoeg;
   if (gendannelse !== null) clearTimeout(gendannelse);
-  gendannelse = setTimeout(() => gendan(forsoeg + 1), GENDAN_RO_MS);
+  gendannelse = setTimeout(() => gendan(forsoeg + 1), ms);
 }
 // En navigation må ikke lægges oven på en indgang, browseren er på vej væk fra.
 function naarGendannet(fn: () => void) {
@@ -90,7 +93,7 @@ function onPopstate() {
   const maal = laesIndeks();
   if (gendannelse !== null) {
     if (maal === aktuelt) gendan(0);
-    else ventPaaGendannelse(gendanForsoeg);
+    else ventPaaGendannelse(gendanForsoeg, RO_EFTER_POPSTATE_MS);
     return;
   }
   const godkendt = maal !== null && maal === forbiTil;

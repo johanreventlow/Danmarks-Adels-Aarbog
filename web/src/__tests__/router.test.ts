@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { renderHook, act } from '@testing-library/react';
+import type { MockInstance } from 'vitest';
 import { navigate, usePath, useLocation } from '../router';
 
 describe('router', () => {
@@ -77,14 +78,18 @@ describe('router', () => {
 // Navigationsvagten (#552). jsdoms history er asynkron: hvert hop ventes ud, før næste skridt og før testen slutter.
 describe('router med navigationsvagt', () => {
   type Router = typeof import('../router');
-  let go: ReturnType<typeof vi.spyOn>;
+  let go: MockInstance<History['go']>;
   let router: Router;
+  let gamleLyttere: EventListener[] = [];
 
   // En frisk sideindlæsning på url: ny modulinstans, og historikkens aktuelle indgang uden indeks.
   async function indlaes(url: string, state: unknown = null): Promise<Router> {
     vi.resetModules();
     window.history.replaceState(state, '', url);
+    const tilfoej = vi.spyOn(window, 'addEventListener');
     router = await import('../router');
+    gamleLyttere.push(...tilfoej.mock.calls.filter(([t]) => t === 'popstate').map(([, l]) => l as EventListener));
+    tilfoej.mockRestore();
     return router;
   }
   const sti = () => window.location.pathname;
@@ -103,8 +108,11 @@ describe('router med navigationsvagt', () => {
     router?.saetNavigationsvagt(null);
     await iRo();
     // history.go(0) genindlæser siden i en rigtig browser; det må aldrig ske.
-    expect(go.mock.calls.filter(([n]: unknown[]) => !n)).toEqual([]);
+    expect(go.mock.calls.filter(([n]) => !n)).toEqual([]);
     go.mockRestore();
+    // resetModules lader den gamle instans' lytter sidde på window, hvor den stadig kunne skrive i historikken.
+    gamleLyttere.forEach((l) => window.removeEventListener('popstate', l));
+    gamleLyttere = [];
   });
 
   it('indlæsning stempler indgangen uden at ændre adresse, øvrig state eller antal indgange', async () => {
@@ -287,9 +295,24 @@ describe('router med navigationsvagt', () => {
     window.history.back();
     await vi.waitFor(() => expect(holdt).toHaveLength(1));
     expect(sti()).toBe('/a');
-    await paa('/b');
+    await vi.waitFor(() => expect(sti()).toBe('/b'), { timeout: 4000 });
     expect(indeks()).toBe(1);
-  });
+  }, 10000);
+
+  it('et langsomt hop gentages ikke, så det ikke rammer et trin for langt', async () => {
+    const { navigate } = await indlaes('/a');
+    navigate('/b'); navigate('/c');
+    window.history.back();
+    await paa('/b');
+    const holdt = holdendeVagt();
+    go.mockImplementation((n) => { setTimeout(() => History.prototype.go.call(window.history, n), 500); });
+    window.history.back();
+    await vi.waitFor(() => expect(holdt).toHaveLength(1));
+    await vi.waitFor(() => expect(sti()).toBe('/b'), { timeout: 4000 });
+    await iRo(700);
+    expect(sti()).toBe('/b');
+    expect(go).toHaveBeenCalledTimes(1);
+  }, 10000);
 
   it('kan adressen slet ikke gendannes, vises den side, browseren står på, og routeren virker videre', async () => {
     const { navigate, usePath } = await indlaes('/a');
@@ -300,13 +323,13 @@ describe('router med navigationsvagt', () => {
     window.history.back();
     await vi.waitFor(() => expect(holdt).toHaveLength(1));
     expect(result.current).toBe('/b');
-    await act(async () => { await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(5), { timeout: 4000 }); await iRo(600); });
+    await act(async () => { await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(3), { timeout: 6000 }); await iRo(1300); });
     expect(result.current).toBe('/a');
     router.saetNavigationsvagt(null);
     act(() => navigate('/c'));
     expect(result.current).toBe('/c');
     expect(indeks()).toBe(1);
-  });
+  }, 12000);
 
   it('indgang uden navIndeks giver almindelig tilbage', async () => {
     const { navigate, usePath } = await indlaes('/a');

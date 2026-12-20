@@ -39,7 +39,7 @@ export function ugemteFormularer(praefiks?: string): { noegle: string; navn: str
 }
 
 // --- Spørgsmålet ---
-export type UgemtSpoergsmaal = { navne: string[]; praefiks?: string; fortsaet: () => void };
+export type UgemtSpoergsmaal = { noegler: string[]; navne: string[]; praefiks?: string; fortsaet: () => void };
 let spoergsmaal: UgemtSpoergsmaal | null = null;
 const dialoger = new Set<() => void>();
 function saetSpoergsmaal(s: UgemtSpoergsmaal | null) {
@@ -50,9 +50,21 @@ function saetSpoergsmaal(s: UgemtSpoergsmaal | null) {
 
 // Sand, hvis der nu bliver spurgt. Er et spørgsmål allerede åbent, afløses dets mål: det seneste forsøg vinder.
 function spoerg(fortsaet: () => void, praefiks?: string): boolean {
-  const ramt = dialoger.size ? beroerte(praefiks) : [];
-  saetSpoergsmaal(ramt.length ? { navne: ramt.map((p) => p.current.navn), praefiks, fortsaet } : null);
+  const ramt = dialoger.size ? ugemteFormularer(praefiks) : [];
+  saetSpoergsmaal(ramt.length ? { noegler: ramt.map((f) => f.noegle), navne: ramt.map((f) => f.navn), praefiks, fortsaet } : null);
   return ramt.length > 0;
+}
+
+/**
+ * Formularen er gemt (bekræftet LIVE; aldrig i øvetilstand eller ved fejl). Spørges der netop nu om den, svarer gemmet:
+ * er intet andet ugemt, lukkes dialogen, og navigationen gennemføres; ellers bliver dialogen med de øvrige navne.
+ * Et tomt register alene er ikke et svar: det tømmes også af genindlæsning, nøgleskift og log ud.
+ */
+export function meldGemt(noegle: string): void {
+  for (const post of [...formularer]) if (post.current.noegle === noegle) afmeld(post);
+  if (!spoergsmaal?.noegler.includes(noegle)) return;
+  const { fortsaet, praefiks } = spoergsmaal;
+  if (!spoerg(fortsaet, praefiks)) fortsaet(); // spoerg har da allerede lukket spørgsmålet
 }
 
 /** Kører fortsaet straks, hvis intet (inden for praefiks) er ugemt; ellers spørges der først. Al oprydning hører til i fortsaet. */

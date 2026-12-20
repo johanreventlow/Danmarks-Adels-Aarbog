@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode, useState } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { forladSikkert, ugemteFormularer, ugemtVagt, useUgemt } from '../ugemt';
+import { forladSikkert, meldGemt, ugemteFormularer, ugemtVagt, useUgemt } from '../ugemt';
 import { UgemtDialog } from '../../components/UgemtDialog';
 
 // En formular med ét felt: ændret, når værdien afviger fra den, den åbnede med.
@@ -157,6 +157,48 @@ describe('forladSikkert', () => {
     klik('Forlad uden at gemme');
     expect(foerste).not.toHaveBeenCalled();
     expect(anden).toHaveBeenCalledTimes(1);
+  });
+
+  test('meldGemt: er det eneste ugemte gemt, lukkes dialogen, og fortsaet kører én gang uden nulstil', () => {
+    const nul = vi.fn();
+    render(<><Formular noegle="a:-1" navn="A" onNulstil={nul} /><UgemtDialog /></>);
+    skriv('A', 'x');
+    const fortsaet = vi.fn(() => expect(ugemteFormularer()).toEqual([]));
+    act(() => forladSikkert(fortsaet));
+    const forlad = screen.getByRole('button', { name: 'Forlad uden at gemme' });
+    act(() => { meldGemt('a:-1'); meldGemt('a:-1'); forlad.click(); });
+    expect(fortsaet).toHaveBeenCalledTimes(1);
+    expect(nul).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('meldGemt: to ugemte, én gemt → dialogen bliver med det ene navn', () => {
+    render(<><Formular noegle="a:-1" navn="Felt A" /><Formular noegle="b:-1" navn="Felt B" /><UgemtDialog /></>);
+    skriv('Felt A', 'x');
+    skriv('Felt B', 'x');
+    const fortsaet = vi.fn();
+    act(() => forladSikkert(fortsaet));
+    act(() => meldGemt('a:-1'));
+    expect(screen.getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Felt B']);
+    expect(fortsaet).not.toHaveBeenCalled();
+    act(() => meldGemt('b:-1'));
+    expect(fortsaet).toHaveBeenCalledTimes(1);
+  });
+
+  test('meldGemt: en anden nøgle, uden spørgsmål eller efter »Bliv« navigerer ikke', () => {
+    const { rerender } = render(<><Formular noegle="a:-1" navn="A" /><UgemtDialog /></>);
+    skriv('A', 'x');
+    const fortsaet = vi.fn();
+    act(() => forladSikkert(fortsaet));
+    act(() => meldGemt('b:-1'));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    // Registret tømmes af en anden grund (fx genindlæsning): et gem, der ikke var en del af spørgsmålet, svarer ikke på det.
+    rerender(<><span /><UgemtDialog /></>);
+    act(() => meldGemt('b:-1'));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    klik('Bliv');
+    act(() => meldGemt('a:-1'));
+    expect(fortsaet).not.toHaveBeenCalled();
   });
 
   test('afmonteres dialogen, mens den spørger, kasseres målet og dukker ikke op igen', () => {

@@ -359,6 +359,237 @@ describe('ugemt billede til upload', () => {
   });
 });
 
+// Rettelsesrunde 1: et gem er sendt, og redaktøren går videre, før svaret er kommet.
+function udsat<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((a, b) => { resolve = a; reject = b; });
+  return { promise, resolve, reject };
+}
+const last = (el: HTMLElement) => el.closest('fieldset')?.disabled === true;
+
+describe('gem undervejs, mens dialogen spørger', () => {
+  // Skriver i formularen og trykker »Gem ændring«; svaret kommer først, når testen giver det.
+  async function gemUndervejs(live = true) {
+    const gem = udsat<unknown>();
+    mocks.submitChange.mockReturnValue(gem.promise);
+    await aabnOgSkriv();
+    if (live) klik('Øvetilstand til');
+    fireEvent.click(screen.getByText('Gem ændring'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    return gem;
+  }
+
+  test.each(VEJE)('lykkes gemmet, lukkes dialogen, og navigationen gennemføres — $navn', async ({ gaa, efter }) => {
+    const gem = await gemUndervejs();
+    gaa();
+    await findUgemtDialog();
+    await iRo();
+    await act(async () => { gem.resolve(svar(false)); });
+    await waitFor(() => expect(ugemtDialog()).toBeNull());
+    await efter();
+    expect(ugemteFormularer()).toEqual([]);
+  });
+
+  test('der navigeres præcis én gang', async () => {
+    const gem = await gemUndervejs();
+    const indeks = () => (window.history.state as { navIndeks: number }).navIndeks;
+    const foer = indeks();
+    fireEvent.click(screen.getByText('Godser'));
+    await findUgemtDialog();
+    await act(async () => { gem.resolve(svar(false)); });
+    await waitFor(() => expect(sti()).toBe('/redaktion/estate'));
+    await iRo();
+    expect(indeks()).toBe(foer + 1);
+  });
+
+  test.each([
+    ['fejl', true, (g: ReturnType<typeof udsat<unknown>>) => g.reject(new Error('opdigtet fejl'))],
+    ['øvetilstand', false, (g: ReturnType<typeof udsat<unknown>>) => g.resolve(svar(true))],
+  ] as const)('%s: dialogen bliver, og teksten står', async (_navn, live, afslut) => {
+    const gem = await gemUndervejs(live);
+    fireEvent.click(screen.getByText('Godser'));
+    await findUgemtDialog();
+    await act(async () => { afslut(gem); });
+    await iRo();
+    expect(ugemtDialog()).toBeTruthy();
+    expect(sti()).toBe('/redaktion/person/-1');
+    expect(vaerdi()).toBe('1703');
+    expect(last(screen.getByPlaceholderText('Værdi'))).toBe(false); // kan rettes og gemmes igen
+  });
+
+  test('»Bliv«, før gemmet lykkes, navigerer ikke', async () => {
+    const gem = await gemUndervejs();
+    fireEvent.click(screen.getByText('Godser'));
+    await findUgemtDialog();
+    klik('Bliv');
+    await act(async () => { gem.resolve(svar(false)); });
+    await iRo();
+    expect(sti()).toBe('/redaktion/person/-1');
+    expect(ugemtDialog()).toBeNull();
+  });
+
+  test('et andet gem på samme person navigerer ikke', async () => {
+    const gem = udsat<unknown>();
+    mocks.submitChange.mockReturnValue(gem.promise);
+    await aabnOgSkriv();
+    klik('Øvetilstand til');
+    klik('Privat');
+    klik('Skjul personen');
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    act(() => window.history.back());
+    await findUgemtDialog();
+    await iRo();
+    await act(async () => { gem.resolve(svar(false)); });
+    await iRo();
+    expect(ugemtDialog()).toBeTruthy();
+    expect(sti()).toBe('/redaktion/person/-1');
+    klik('Bliv');
+  });
+
+  test('to ugemte, én gemt: dialogen bliver med det andet navn', async () => {
+    const gem = udsat<unknown>();
+    mocks.submitChange.mockReturnValue(gem.promise);
+    await vaelgBillede();
+    fireEvent.change(await aabnRet(), { target: { value: '1703' } });
+    klik('Øvetilstand til');
+    fireEvent.click(screen.getByText('Gem ændring'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText('Godser'));
+    const d = await findUgemtDialog();
+    expect(within(d).getAllByRole('listitem')).toHaveLength(2);
+    await act(async () => { gem.resolve(svar(false)); });
+    await waitFor(() => expect(within(ugemtDialog()!).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Valgt billede: opdigtet.jpg']));
+    expect(sti()).toBe('/redaktion/person/-1');
+  });
+
+  test('felterne er låst, mens der gemmes', async () => {
+    const gem = await gemUndervejs();
+    expect(last(screen.getByPlaceholderText('Værdi'))).toBe(true);
+    expect(last(screen.getByLabelText('Dato'))).toBe(true);
+    expect(last(screen.getByDisplayValue('Opdigtet kilde'))).toBe(true);
+    await act(async () => { gem.resolve(svar(false)); });
+  });
+});
+
+describe('upload undervejs', () => {
+  const EKSISTERENDE = { id: '-71', titel: 'Opdigtet foto', uploadStatus: 'klar', storagePath: null, thumbUrl: null };
+  const vaelgFil = (navn: string) => fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement,
+    { target: { files: [new File(['x'], navn, { type: 'image/jpeg' })] } });
+
+  test('felterne er låst, og lykkes uploaden, gennemføres navigationen', async () => {
+    const gem = udsat<unknown>();
+    mocks.submitChange.mockReturnValue(gem.promise);
+    await vaelgBillede();
+    klik('Øvetilstand til');
+    fireEvent.click(screen.getByText('Gem'));
+    expect(last(screen.getByPlaceholderText('Titel'))).toBe(true);
+    const slags = screen.getByText('public_domain');
+    const foer = slags.style.background;
+    fireEvent.click(slags);
+    expect(slags.style.background).toBe(foer);
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('link', { name: /Bent Eksempel/ }));
+    await findUgemtDialog();
+    await act(async () => { gem.resolve(svar(false)); });
+    await waitFor(() => expect(sti()).toBe('/redaktion/person/-2'));
+    expect(ugemtDialog()).toBeNull();
+  });
+
+  test('tilknytning af et eksisterende billede, der lykkes, gennemfører også navigationen', async () => {
+    mocks.fetchExistingMediaBySha.mockResolvedValue(EKSISTERENDE);
+    const gem = udsat<unknown>();
+    mocks.submitChange.mockReturnValue(gem.promise);
+    await vaelgBillede();
+    klik('Øvetilstand til');
+    fireEvent.click(screen.getByText('Gem'));
+    fireEvent.click(await screen.findByText('Tilknyt til Anna Eksempel i stedet'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    act(() => window.history.back());
+    await findUgemtDialog();
+    await iRo();
+    await act(async () => { gem.resolve(svar(false)); });
+    await waitFor(() => expect(sti()).toBe('/redaktion/person/-2'));
+    expect(ugemtDialog()).toBeNull();
+  });
+
+  // Upload på A, »Forlad« til B og en ny fil dér: A's sene svar hører ikke til B.
+  async function skiftTilB() {
+    fireEvent.click(screen.getByRole('link', { name: /Bent Eksempel/ }));
+    await findUgemtDialog();
+    klik('Forlad uden at gemme');
+    await screen.findByText('id -2');
+    vaelgFil('anden.jpg');
+    expect((await screen.findByPlaceholderText('Titel') as HTMLInputElement).value).toBe('anden');
+  }
+
+  test('A\'s upload fjerner ikke B\'s fil og låser ikke B\'s felter', async () => {
+    const gem = udsat<unknown>();
+    mocks.submitChange.mockReturnValue(gem.promise);
+    await vaelgBillede();
+    klik('Øvetilstand til');
+    fireEvent.click(screen.getByText('Gem'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    await skiftTilB();
+    expect(last(screen.getByPlaceholderText('Titel'))).toBe(false);
+    // Også et åbent spørgsmål om B's fil er upåvirket af A's svar.
+    fireEvent.click(screen.getByText('Godser'));
+    await findUgemtDialog();
+    await act(async () => { gem.resolve(svar(false)); });
+    await iRo();
+    expect(ugemtDialog()).toBeTruthy();
+    expect((screen.getByPlaceholderText('Titel') as HTMLInputElement).value).toBe('anden');
+    expect(ugemteFormularer().map((f) => f.navn)).toEqual(['Valgt billede: anden.jpg']);
+  });
+
+  test('A\'s dubletdialog åbner ikke på B', async () => {
+    const opslag = udsat<unknown>();
+    mocks.fetchExistingMediaBySha.mockReturnValue(opslag.promise);
+    await vaelgBillede();
+    fireEvent.click(screen.getByText('Gem'));
+    await waitFor(() => expect(mocks.fetchExistingMediaBySha).toHaveBeenCalledTimes(1));
+    await skiftTilB();
+    await act(async () => { opslag.resolve(EKSISTERENDE); });
+    await iRo();
+    expect(screen.queryByText('Billedet findes allerede')).toBeNull();
+    expect((screen.getByPlaceholderText('Titel') as HTMLInputElement).value).toBe('anden');
+  });
+
+  test('A\'s sene tilknytning rører hverken B\'s fil eller B\'s billedliste', async () => {
+    mocks.fetchExistingMediaBySha.mockResolvedValue(EKSISTERENDE);
+    const gem = udsat<unknown>();
+    mocks.submitChange.mockReturnValue(gem.promise);
+    await vaelgBillede();
+    klik('Øvetilstand til');
+    fireEvent.click(screen.getByText('Gem'));
+    fireEvent.click(await screen.findByText('Tilknyt til Anna Eksempel i stedet'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    act(() => window.history.back());
+    await findUgemtDialog();
+    await iRo();
+    klik('Forlad uden at gemme');
+    await screen.findByText('id -2');
+    vaelgFil('anden.jpg');
+    mocks.fetchRedPersonMedia.mockResolvedValue([{ ...medie('-72', 'Annas foto'), relationId: 'r1' }]);
+    await act(async () => { gem.resolve(svar(false)); });
+    await iRo();
+    expect(screen.queryByRole('button', { name: 'Fjern billedet Annas foto' })).toBeNull();
+    expect((screen.getByPlaceholderText('Titel') as HTMLInputElement).value).toBe('anden');
+  });
+});
+
+describe('klik på den person, der allerede er åben', () => {
+  test('gør intet: intet spørgsmål, intet tab og ingen ny indgang i historikken', async () => {
+    await aabnOgSkriv();
+    const foer = window.history.state;
+    fireEvent.click(screen.getByRole('link', { name: /Anna Eksempel/ }));
+    await iRo();
+    expect(ugemtDialog()).toBeNull();
+    expect(vaerdi()).toBe('1703');
+    expect(window.history.state).toEqual(foer);
+  });
+});
+
 describe('navigation uden ugemt tekst er som før', () => {
   test('»Personer« rydder den automatisk valgte person, også når adressen er den samme', async () => {
     navigate('/redaktion/person', { replace: true });

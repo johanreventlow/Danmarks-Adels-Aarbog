@@ -5,7 +5,7 @@
 // men struktur er ren React (ikke prototypens DCLogic).
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { navigate, saetNavigationsvagt, usePath } from './router';
-import { forladSikkert, ugemtVagt, useUgemt } from './data/ugemt';
+import { forladSikkert, meldGemt, ugemtVagt, useUgemt } from './data/ugemt';
 import { Link } from './Link';
 import { personPath } from './data/nav';
 import { sammeSomEtiket } from './data/sammeSom';
@@ -90,6 +90,11 @@ const KILDE_UKENDT = { chip: 'Kilden kunne ikke kontrolleres', tekst: 'Rækken k
 // Fortrydelsesløfter i bekræftelserne (#552): kun det, der faktisk kan fortrydes, må siges at kunne det.
 const KAN_IKKE_FORTRYDES = 'Kan endnu ikke fortrydes herfra.';
 const feltEtiket = (felt: string) => [...FELT_DEFS, ...EKSTRA_FELT_DEFS].find(([k]) => k === felt)?.[1] ?? felt;
+// Nøgler i registret over ugemte formularer (data/ugemt.ts).
+const oplysningNoegle = (assertionId: number) => `oplysning:${assertionId}`;
+const uploadNoegle = (nr: number) => `upload:${nr}`;
+// Et fieldset uden eget udseende: låser alle felter i én formular, mens den gemmes.
+const FELTGRUPPE = { border: 0, padding: 0, margin: 0, minWidth: 0 } as const;
 const beskyttelse = (r: PersonRelation) => (r.fraBogen ? (r.kildeUkendt ? KILDE_UKENDT : BOGENS_UDSAGN) : undefined);
 // Change-arter der kan ændre et materiale-galleri (Slice 0h) — bruges til at afgøre om
 // person-editorens/objekt-editorens medieliste skal genhentes efter et gemt kald.
@@ -366,11 +371,16 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // Materialets »Vælg eksisterende«: målet, som et allerede uploadet billede knyttes til (tilknytMedia).
   const [vaelgEksisterende, setVaelgEksisterende] = useState<MediaDedupTarget | null>(null);
   const [vaelgEksisterendeQuery, setVaelgEksisterendeQuery] = useState('');
-  const [mediaPick, setMediaPick] = useState<{ file: File; previewUrl: string } | null>(null);
+  // nr skelner to valgte filer, så et sent svar på den ene upload aldrig rører den anden.
+  const [mediaPick, setMediaPick] = useState<{ file: File; previewUrl: string; nr: number } | null>(null);
+  const mediaPickNr = useRef(0);
+  const mediaPickRef = useRef(mediaPick);
+  mediaPickRef.current = mediaPick;
   const [mediaDedup, setMediaDedup] = useState<MediaDedupState | null>(null);
   const [mediaForm, setMediaForm] = useState<{ slags: string; titel: string; kunstner: string; datering: string; rettighederStatus: string; maaPubliceres: boolean }>(
     { slags: MEDIA_SLAGS_STANDARD, titel: '', kunstner: '', datering: '', rettighederStatus: 'ukendt', maaPubliceres: false });
   const [mediaBusy, setMediaBusy] = useState(false); // Slice B2: klient-genkodning tager et øjeblik
+  const [mediaGemmerNr, setMediaGemmerNr] = useState<number | null>(null); // den fil, hvis felter er låst, mens den gemmes
   // Retningsbekræftelse for et nyt samme_som-link: den valgte person + hvem der er kanonisk.
   const [ssConfirm, setSsConfirm] = useState<{ personId: string; navn: string; kanoniskId: string } | null>(null);
   // Alle eksisterende samme_som-kanter til dialogens fold-prognose (null = hentes, 'fejl' = kunne ikke hentes).
@@ -406,6 +416,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   valgtRef.current = { entity, recordId };
   const erValgt = useCallback((ent: string, id: string | null | undefined) =>
     valgtRef.current.entity === ent && valgtRef.current.recordId === (id ?? null), []);
+  // Åbn en bestemt record (record-liste-klik + "Åbn person"-links i familie/relations-visningen). Er den allerede åben,
+  // sker intet: der er intet at forlade og derfor heller intet at spørge om. Selve valget skifter, når adressen gør.
+  const openRecord = useCallback((e: string, id: string) => { if (!erValgt(e, id)) navigate(redaktionPath(e, id)); }, [erValgt]);
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [editingAssert, setEditingAssert] = useState<number | null>(null);
@@ -504,7 +517,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   useEffect(() => { saetNavigationsvagt(ugemtVagt); return () => saetNavigationsvagt(null); }, []);
   const retNoegle = 'ed:' + editingAssert;
   useUgemt({
-    noegle: `oplysning:${editingAssert}`, navn: `Oplysning: ${retStart ? feltEtiket(retStart.felt) : ''}`,
+    noegle: oplysningNoegle(editingAssert ?? 0), navn: `Oplysning: ${retStart ? feltEtiket(retStart.felt) : ''}`,
     aendret: role === 'redaktion' && editingAssert !== null && retStart?.assertionId === editingAssert
       && (sc(retNoegle + ':v', retStart.vaerdi) !== retStart.vaerdi || sc(retNoegle + ':d', retStart.dato) !== retStart.dato
         || !sammeKilde(kv(retNoegle), retStart.kilde)),
@@ -512,7 +525,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     nulstil: () => setEditingAssert(null),
   });
   useUgemt({
-    noegle: `upload:${entity}:${recordId}`, navn: `Valgt billede: ${mediaPick?.file.name ?? ''}`,
+    noegle: uploadNoegle(mediaPick?.nr ?? 0), navn: `Valgt billede: ${mediaPick?.file.name ?? ''}`,
     aendret: role === 'redaktion' && mediaPick !== null,
     nulstil: () => { setMediaDedup(null); setMediaPick(null); },
   });
@@ -586,8 +599,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // editor — uden at skifte til liste-visning ville URL'en pege på personen, men brugeren ville
   // stadig se griddet, ikke editoren linket lover.
   const handleKvOpenPerson = useCallback((id: string) => {
-    forladSikkert(() => { setPersonVisning('liste'); openRecord('person', id); });
-  }, [setPersonVisning]);
+    const aabn = () => { setPersonVisning('liste'); openRecord('person', id); };
+    if (erValgt('person', id)) aabn(); else forladSikkert(aabn);
+  }, [setPersonVisning, erValgt, openRecord]);
   // Gemning erstatter KUN den returnerede række (matchet på personId) — griddet genhentes
   // aldrig i sin helhed efter et gemt kald (Global Constraints). Kaster videre ved fejl, så
   // OcrKildepanel's `await onSave(...)` afvises (panelet nulstiller intet af sig selv ved fejl —
@@ -652,8 +666,6 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     setRecordId(null); setQuery('');
     navigate(redaktionPath(e, null));
   });
-  // Åbn en bestemt record (record-liste-klik + "Åbn person"-links i familie/relations-visningen).
-  const openRecord = (e: string, id: string) => navigate(redaktionPath(e, id));
   // Synkroniserer entity/recordId med den AKTUELLE URL (usePath() reagerer BÅDE på egne
   // navigate()-kald OG på browserens back/forward — /simplify-fund: erstatter en hånd-rullet
   // window.addEventListener('popstate', …) med den delte hook router.ts allerede eksponerer).
@@ -2079,6 +2091,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     subjektType: string; subjektId: string; uploadTarget: Record<string, unknown>;
   }) {
     const mayUpload = role === 'redaktion';
+    const uploadLaast = mediaPick !== null && mediaPick.nr === mediaGemmerNr; // skrives der efter »Gem«, går det tabt
     // Lightbox (Slice A): kun url-bærende rækker er navigerbare (nogle kan mangle url, fx
     // 'kladde' eller mislykket signering) — filtrér FØR indeksering, ellers kan pil-navigation
     // lande på en url-løs post og lukke lightboxen uventet.
@@ -2141,7 +2154,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                   e.target.value = '';
                   if (!file) return;
                   setMediaDedup(null);
-                  setMediaPick({ file, previewUrl: URL.createObjectURL(file) });
+                  setMediaPick({ file, previewUrl: URL.createObjectURL(file), nr: ++mediaPickNr.current });
                   if (!mediaForm.titel) setMediaForm((f) => ({ ...f, titel: file.name.replace(/\.[^.]+$/, '') }));
                 }} />
 
@@ -2164,9 +2177,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
                   <img src={mediaPick.previewUrl} alt="" style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 10, flex: 'none' }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
+                    <fieldset disabled={uploadLaast} style={{ ...FELTGRUPPE, opacity: uploadLaast ? 0.6 : 1 }}>
                     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
                       {MEDIA_SLAGS.map(({ code, label }) => (
-                        <span key={code} onClick={() => setMediaForm((f) => ({ ...f, slags: code }))}
+                        <span key={code} onClick={uploadLaast ? undefined : () => setMediaForm((f) => ({ ...f, slags: code }))}
                           style={{ fontFamily: T.mono, fontSize: 11, fontWeight: 600, padding: '4px 8px', borderRadius: 6, cursor: 'pointer', background: mediaForm.slags === code ? T.bordeaux : T.surfaceSunken, color: mediaForm.slags === code ? T.onBordeaux : T.inkMuted }}>
                           {label}
                         </span>
@@ -2180,7 +2194,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                     </div>
                     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 8 }}>
                       {MEDIA_RETTIGHED_STATUS.map((s) => (
-                        <span key={s} onClick={() => setMediaForm((f) => ({ ...f, rettighederStatus: s }))}
+                        <span key={s} onClick={uploadLaast ? undefined : () => setMediaForm((f) => ({ ...f, rettighederStatus: s }))}
                           style={{ fontFamily: T.mono, fontSize: 10, padding: '4px 7px', borderRadius: 6, cursor: 'pointer', background: mediaForm.rettighederStatus === s ? T.bordeaux : T.surfaceSunken, color: mediaForm.rettighederStatus === s ? T.onBordeaux : T.inkMuted }}>
                           {s}
                         </span>
@@ -2190,19 +2204,21 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                       <input type="checkbox" checked={mediaForm.maaPubliceres} onChange={(e) => setMediaForm((f) => ({ ...f, maaPubliceres: e.target.checked }))} />
                       Må publiceres (rettigheder afklaret)
                     </label>
+                    </fieldset>
                     <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                       <div onClick={mediaBusy ? undefined : async () => {
                         if (!mediaForm.titel.trim()) return;
-                        setMediaBusy(true);
+                        const pick = mediaPick; // denne fil og dette emne; et sent svar må ikke røre det, der er åbent til den tid
+                        setMediaBusy(true); setMediaGemmerNr(pick.nr);
                         try {
-                          const built = await buildVariants(mediaPick.file);
+                          const built = await buildVariants(pick.file);
                           const { thumb, medium, large, sha256 } = built;
                           const existing = await fetchExistingMediaBySha(sha256);
                           if (existing) {
                             const target = deriveMediaDedupTarget(uploadTarget);
                             if (!target) throw new Error('Uploadmålet kan ikke tilknyttes.');
                             const alreadyLinked = await fetchMediaLinked(existing.id, target);
-                            setMediaDedup({ existing, built, target, alreadyLinked });
+                            if (mediaPickRef.current === pick && erValgt(entity, recordId)) setMediaDedup({ existing, built, target, alreadyLinked });
                             return;
                           }
                           const res = await run({ art: 'uploadMedia', subjektType, subjektId, payload: {
@@ -2211,15 +2227,15 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                             rettighederStatus: mediaForm.rettighederStatus, maaPubliceres: mediaForm.maaPubliceres,
                             file: large.file, mimeType: large.mimeType,
                             byteSize: large.byteSize, bredde: large.bredde, hoejde: large.hoejde,
-                            originalFilnavn: mediaPick.file.name, storagePath: large.storagePath, sha256,
+                            originalFilnavn: pick.file.name, storagePath: large.storagePath, sha256,
                             varianter: [thumb, medium],
                           } }, 'Materiale');
                           // Den valgte fil og indtastningen bliver stående i øvetilstand og ved en fejl.
-                          if (res && !res.dryRun) setMediaPick(null);
+                          if (res && !res.dryRun) { setMediaPick((cur) => (cur === pick ? null : cur)); meldGemt(uploadNoegle(pick.nr)); }
                         } catch (e) {
                           visFejl('Materiale fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
                         } finally {
-                          setMediaBusy(false);
+                          setMediaBusy(false); setMediaGemmerNr(null);
                         }
                       }} style={btnGreen}>{mediaBusy ? 'Behandler…' : 'Gem'}</div>
                       <div onClick={() => { setMediaDedup(null); setMediaPick(null); }} style={btnGhost}>Annullér</div>
@@ -2692,6 +2708,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         ) : (
           <div role="group" aria-label="Redigér oplysning" style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 7 }}>Redigér oplysning</div>
+            <fieldset disabled={!!gemmerKilde[edKey]} style={FELTGRUPPE}>
             <input value={sc('ed:' + o.assertionId + ':v', o.vaerdi)} onChange={(e) => setSc('ed:' + o.assertionId + ':v', e.target.value)} placeholder="Værdi" style={inp} />
             {datoFelt('ed:' + o.assertionId + ':d', f.felt, o.dateRaw ?? '', o.vaerdi !== (o.dateRaw ?? ''))}
             {datoHint('ed:' + o.assertionId + ':v', 'ed:' + o.assertionId + ':d', f.felt,
@@ -2700,11 +2717,12 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
                   advarsel={sideAdvarsel(o.kilder.find((k) => k.sourceId != null), kv(edKey))} dryRun={dryRun} />
               : <FritekstKilde vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} placeholder="Kildeangivelse" style={{ ...inp, marginTop: 7 }} />}
+            </fieldset>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 9 }}>
               <div onClick={() => {
                 if (!edKlar) return;
                 void gemOplysning(edKey, { art: 'redigerOplysning', subjektType: 'person', subjektId: pid, assertionId: String(o.assertionId), felt: f.felt, vaerdi: sc('ed:' + o.assertionId + ':v', o.vaerdi), ...kildeTilAendring(kv(edKey)), ...datoPayload('ed:' + o.assertionId + ':d', f.felt, o.dateRaw ?? '', o.vaerdi !== (o.dateRaw ?? '')) },
-                  'Redigér', () => setEditingAssert((cur) => (cur === o.assertionId ? null : cur)));
+                  'Redigér', () => { setEditingAssert((cur) => (cur === o.assertionId ? null : cur)); meldGemt(oplysningNoegle(o.assertionId)); });
               }} aria-disabled={!edKlar} style={{ ...btnGreen, opacity: edKlar ? 1 : 0.45, cursor: edKlar ? 'pointer' : 'not-allowed' }}>Gem ændring</div>
               <div onClick={() => setEditingAssert(null)} style={btnGhost}>Annullér</div>
             </div>
@@ -3067,10 +3085,16 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       }, { dryRun: false, role });
     };
     const refreshAktueltMateriale = async () => {
-      if (target.maalType === 'person') setMedia(await fetchRedPersonMedia(target.maalId));
-      else setMedia(await fetchRedObjectMedia(target.maalType, target.maalId));
+      const v = target.maalType === 'person' ? await fetchRedPersonMedia(target.maalId) : await fetchRedObjectMedia(target.maalType, target.maalId);
+      if (erValgt(entity, recordId)) setMedia(v);
     };
-    const afslut = () => { setMediaDedup(null); setMediaPick(null); };
+    // Kun denne fil og denne dialog: er emnet skiftet imens, står en anden fils formular måske åben.
+    const pick = mediaPick;
+    const afslut = () => {
+      setMediaDedup((cur) => (cur === mediaDedup ? null : cur));
+      setMediaPick((cur) => (cur === pick ? null : cur));
+    };
+    const afslutGemt = () => { afslut(); if (pick) meldGemt(uploadNoegle(pick.nr)); };
 
     const tilknyt = async () => {
       begyndSkrivning();
@@ -3078,20 +3102,20 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         visKvittering('oevelse', 'Det eksisterende billede er tilknyttet', 'tilknytte det eksisterende billede', `Medie ${existing.id} → ${target.maalType} ${target.maalId}`);
         return; // dialogen bliver åben: intet er gemt
       }
-      setMediaBusy(true);
+      setMediaBusy(true); setMediaGemmerNr(pick?.nr ?? null);
       try {
         await ensureExistingMediaLinked({ mediaId: existing.id, target, alreadyLinked }, {
           link: tilknytEksisterende, refresh: refreshAktueltMateriale,
         });
         visKvittering('gemt', 'Det eksisterende billede er tilknyttet', 'tilknytte det eksisterende billede', `Medie ${existing.id} er tilknyttet det aktuelle subjekt.`);
-        afslut();
+        afslutGemt();
       } catch (e) {
         visFejl('Tilknytning fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
-      } finally { setMediaBusy(false); }
+      } finally { setMediaBusy(false); setMediaGemmerNr(null); }
     };
     const genoptag = async () => {
       begyndSkrivning();
-      setMediaBusy(true);
+      setMediaBusy(true); setMediaGemmerNr(pick?.nr ?? null);
       try {
         const result = await executeMediaDedupResume({
           dryRun, mediaId: existing.id, alreadyLinked, target,
@@ -3106,10 +3130,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         }
         visKvittering('gemt', 'Den afbrudte upload er gjort færdig', 'gøre den afbrudte upload færdig',
           `Eksisterende medie ${existing.id} er bekræftet, varianterne registreret og tilknytningen kontrolleret.`);
-        afslut();
+        afslutGemt();
       } catch (e) {
         visFejl('Færdiggørelse fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
-      } finally { setMediaBusy(false); }
+      } finally { setMediaBusy(false); setMediaGemmerNr(null); }
     };
 
     return (
