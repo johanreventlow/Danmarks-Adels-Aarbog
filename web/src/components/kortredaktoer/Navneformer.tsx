@@ -1,13 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { hentNavneformer, type Navneform } from '../../data/kortredaktoer';
 import { oversaetFejl, strukturFejl, type Change, type StrukturFejl } from '../../data/redaktionWrite';
+import { useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
+
+export const navneformNoegle = (placeId: string, formId: string) => `kort:navneform:${placeId}:${formId}`;
 
 type Props = {
   placeId: string;
   revision: number;
   laast: boolean;
   travl: boolean;
+  /** Redaktionen advares om ugemt tekst. */
+  advar?: boolean;
   korSted: (change: Change) => Promise<
     { ok: true; result: unknown } | { ok: false; fejl: StrukturFejl } | { ok: 'dryRun' }
   >;
@@ -43,11 +48,23 @@ export function Navneformer(props: Props) {
   return <NavneformListe key={props.placeId} {...props} />;
 }
 
-function NavneformListe({ placeId, revision, laast, travl, korSted }: Props) {
+function NavneformListe({ placeId, revision, laast, travl, advar = false, korSted }: Props) {
   const [former, setFormer] = useState<Navneform[] | null>(null);
   const [laesefejl, setLaesefejl] = useState<StrukturFejl | null>(null);
   const [handling, setHandling] = useState<Handling | null>(null);
   const [skrivefejl, setSkrivefejl] = useState<StrukturFejl | null>(null);
+  const [tabt, setTabt] = useState<string | null>(null);
+
+  const ugemt = advar && handling?.art === 'ret' && handling.tekst.trim() !== (handling.foer ?? '').trim() ? handling : null;
+  const formNavn = former?.find((form) => form.id === handling?.id)?.navneform ?? 'Uden navn';
+  useUgemt({
+    noegle: navneformNoegle(placeId, handling?.id ?? ''), navn: `Navneform: ${formNavn}`, tekst: ugemt?.tekst,
+    aendret: ugemt !== null, nulstil: () => vaelgHandling(null),
+  });
+  // Det ugemte lige nu, til en genlæsning, der først svarer senere. Tomt, mens formularen selv gemmer.
+  const gemmer = useRef(false);
+  const ugemtNu = useRef(ugemt);
+  useEffect(() => { ugemtNu.current = gemmer.current ? null : ugemt; });
 
   useEffect(() => {
     let aktuel = true;
@@ -57,7 +74,9 @@ function NavneformListe({ placeId, revision, laast, travl, korSted }: Props) {
         setFormer(data);
         setLaesefejl(null);
         // Kladden hører til en bestemt navneform: forsvinder den, mister kladden sit formål.
-        setHandling((h) => h && data.some((form) => form.id === h.id && form.detalje === h.foer) ? h : null);
+        const gaelder = (h: Handling) => data.some((form) => form.id === h.id && form.detalje === h.foer);
+        setHandling((h) => h && gaelder(h) ? h : null);
+        if (ugemtNu.current && !gaelder(ugemtNu.current)) setTabt(ugemtNu.current.tekst.trim());
       },
       (e) => { if (aktuel) setLaesefejl(strukturFejl(e)); },
     );
@@ -66,26 +85,38 @@ function NavneformListe({ placeId, revision, laast, travl, korSted }: Props) {
 
   function vaelgHandling(naeste: Handling | null) {
     setSkrivefejl(null);
+    setTabt(null);
     setHandling(naeste);
   }
 
   async function gem(form: Navneform, detalje: string | null) {
     if (laast || travl) return;
     setSkrivefejl(null);
+    gemmer.current = true;
     try {
       const svar = await korSted({
         art: 'retNavneformDetalje', subjektType: 'place', subjektId: placeId,
         payload: { navneformId: form.id, detalje },
       });
       if (svar.ok === false) setSkrivefejl(svar.fejl);
-      if (svar.ok === true) setHandling(null);
+      if (svar.ok === true) {
+        // Det gemte vises straks, så »Ret« ikke åbner med den gamle detalje, hvis listen hentes langsomt eller slet ikke.
+        setFormer((nu) => nu?.map((f) => f.id === form.id ? { ...f, detalje, detalje_redaktion: true } : f) ?? null);
+        setHandling(null);
+      }
     } catch (e) {
       setSkrivefejl(strukturFejl(e));
+    } finally {
+      gemmer.current = false;
     }
   }
 
   const spaerret = laast || travl;
   return (
+    <>
+    {tabt !== null ? (
+      <div style={{ fontSize: 13, color: T.danger, marginTop: 10 }}>Navneformen er ændret imens, så din rettelse er ikke gemt: »{tabt}«</div>
+    ) : null}
     <details open={!!laesefejl || (former?.length ?? 0) > 0} style={{ marginTop: 10 }}>
       <summary style={{ cursor: 'pointer', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.goldInk }}>
         Navneformer
@@ -146,5 +177,6 @@ function NavneformListe({ placeId, revision, laast, travl, korSted }: Props) {
         </div>
       ) : null}
     </details>
+    </>
   );
 }

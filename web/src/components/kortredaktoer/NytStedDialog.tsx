@@ -1,18 +1,22 @@
 import { useId, useState } from 'react';
 import type { RegisterSted } from '../../data/kortredaktoer';
 import { laesOpretStedSvar, strukturFejl, type StrukturFejl } from '../../data/redaktionWrite';
-import { Dialog, dialogFelt, dialogLabel, type DryRunTekst } from './Dialog';
+import { forladSikkert, useUgemt } from '../../data/ugemt';
+import { Dialog, dialogFelt, dialogFeltgruppe, dialogLabel, type DryRunTekst } from './Dialog';
 import { FejlVisning } from './Navneformer';
 import type { StedDialogProps } from './StedPlacering';
 import { StedVaelger } from './StedVaelger';
 
 const FORAELDER_UDELAD_TYPER = new Set(['relativ_henvisning']);
 
-export function NytStedDialog({ register, typer, korSted, dryRunTekst, onFaerdig, onLuk }: {
+export const NYT_STED_NOEGLE = 'kort:nyt-sted';
+
+export function NytStedDialog({ register, typer, korSted, dryRunTekst, advar = false, onFaerdig, onLuk }: {
   register: Map<string, RegisterSted>;
   typer: StedDialogProps['typer'];
   korSted: StedDialogProps['korSted'];
   dryRunTekst?: DryRunTekst | null;
+  advar?: boolean;
   onFaerdig: (id: string, besked: string) => void;
   onLuk: () => void;
 }) {
@@ -24,6 +28,10 @@ export function NytStedDialog({ register, typer, korSted, dryRunTekst, onFaerdig
   const [travl, setTravl] = useState(false);
   const kanGemme = !!navn.trim() && !travl;
   const luk = () => { if (!travl) onLuk(); };
+  useUgemt({
+    noegle: NYT_STED_NOEGLE, navn: 'Nyt sted', tekst: navn, aendret: advar && (!!navn.trim() || type !== null || parentId !== null),
+    nulstil: () => { setNavn(''); setType(null); setParentId(null); },
+  });
 
   async function gem() {
     if (!kanGemme) return;
@@ -49,7 +57,8 @@ export function NytStedDialog({ register, typer, korSted, dryRunTekst, onFaerdig
   }
 
   return (
-    <Dialog titel="Nyt sted" onLuk={luk} dryRunTekst={dryRunTekst}>
+    <Dialog titel="Nyt sted" onLuk={() => { if (!travl) forladSikkert(onLuk, NYT_STED_NOEGLE); }} dryRunTekst={dryRunTekst}>
+      <fieldset disabled={travl} style={dialogFeltgruppe}>
       <label htmlFor={`${feltId}-navn`} style={dialogLabel}>Navn</label>
       <input id={`${feltId}-navn`} aria-describedby={`${feltId}-offentlig`}
         value={navn} onChange={(e) => setNavn(e.target.value)} style={dialogFelt} />
@@ -62,6 +71,7 @@ export function NytStedDialog({ register, typer, korSted, dryRunTekst, onFaerdig
         ))}
       </select>
       <StedVaelger label="Forælder" register={register} udeladTyper={FORAELDER_UDELAD_TYPER} valgt={parentId} onVaelg={setParentId} />
+      </fieldset>
       {fejl ? <FejlVisning fejl={fejl} /> : null}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
         <button type="button" disabled={travl} onClick={luk}>Annullér</button>

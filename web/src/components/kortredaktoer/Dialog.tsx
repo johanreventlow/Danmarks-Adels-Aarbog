@@ -12,6 +12,9 @@ export const dialogLabel: CSSProperties = {
   display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, margin: '10px 0 4px',
 };
 
+/** Feltgruppe uden egen ramme: låser dialogens felter, mens den gemmer. */
+export const dialogFeltgruppe: CSSProperties = { border: 0, padding: 0, margin: 0, minWidth: 0 };
+
 /** Øvetilstandens svar: sætningen på dansk og det tekniske kald (RPC-navn, JSON) hver for sig. */
 export type DryRunTekst = { saetning: string; teknisk: string };
 

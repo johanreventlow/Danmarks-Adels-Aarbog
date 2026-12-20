@@ -1,7 +1,8 @@
 import { useId, useState } from 'react';
 import type { RegisterSted } from '../../data/kortredaktoer';
 import { strukturFejl, type StrukturFejl } from '../../data/redaktionWrite';
-import { Dialog, dialogFelt, dialogLabel, type DryRunTekst } from './Dialog';
+import { forladSikkert, useUgemt } from '../../data/ugemt';
+import { Dialog, dialogFelt, dialogFeltgruppe, dialogLabel, type DryRunTekst } from './Dialog';
 import { FejlVisning } from './Navneformer';
 import type { StedDialogProps } from './StedPlacering';
 import { StedVaelger } from './StedVaelger';
@@ -9,12 +10,15 @@ import { StedVaelger } from './StedVaelger';
 const FORAELDER_UDELAD_TYPER = new Set(['relativ_henvisning']);
 const UDELAD_TYPER = new Set(['relativ_henvisning', 'land', 'region']);
 
-export function RetNavnDialog({ sted, register, typer, korSted, dryRunTekst, onFaerdig, onLuk, onSammenlaegMed }: {
+export const retNavnNoegle = (id: string) => `kort:ret-navn:${id}`;
+
+export function RetNavnDialog({ sted, register, typer, korSted, dryRunTekst, advar = false, onFaerdig, onLuk, onSammenlaegMed }: {
   sted: RegisterSted;
   register: Map<string, RegisterSted>;
   typer: StedDialogProps['typer'];
   korSted: StedDialogProps['korSted'];
   dryRunTekst?: DryRunTekst | null;
+  advar?: boolean;
   onFaerdig: (id: string) => void;
   onLuk: () => void;
   onSammenlaegMed: (maalId: string) => void;
@@ -35,6 +39,11 @@ export function RetNavnDialog({ sted, register, typer, korSted, dryRunTekst, onF
   const aendret = navnAendret || type !== oprindelig.type || parentId !== oprindelig.parent_id;
   const kanGemme = !!trimmetNavn && aendret && !travl;
   const luk = () => { if (!travl) onLuk(); };
+  const noegle = retNavnNoegle(sted.id);
+  useUgemt({
+    noegle, navn: `Ret navn: ${oprindelig.navn || 'Uden navn'}`, tekst: navn, aendret: advar && aendret,
+    nulstil: () => { setNavn(oprindelig.navn ?? ''); setType(oprindelig.type); setParentId(oprindelig.parent_id); },
+  });
 
   function rediger(opdater: () => void) {
     setFejl(null);
@@ -60,7 +69,8 @@ export function RetNavnDialog({ sted, register, typer, korSted, dryRunTekst, onF
   }
 
   return (
-    <Dialog titel="Ret navn" onLuk={luk} dryRunTekst={dryRunTekst}>
+    <Dialog titel="Ret navn" onLuk={() => { if (!travl) forladSikkert(onLuk, noegle); }} dryRunTekst={dryRunTekst}>
+      <fieldset disabled={travl} style={dialogFeltgruppe}>
       <label htmlFor={`${feltId}-navn`} style={dialogLabel}>Navn</label>
       <input id={`${feltId}-navn`} aria-describedby={`${feltId}-offentlig`} value={navn}
         onChange={(e) => rediger(() => setNavn(e.target.value))} style={dialogFelt} />
@@ -75,11 +85,12 @@ export function RetNavnDialog({ sted, register, typer, korSted, dryRunTekst, onF
       </select>
       <StedVaelger label="Forælder" register={register} udelad={new Set([sted.id])}
         udeladTyper={FORAELDER_UDELAD_TYPER} valgt={parentId} onVaelg={(id) => rediger(() => setParentId(id))} />
+      </fieldset>
       <p style={{ fontSize: 13 }}>
         Det gamle navn gemmes som navneform, når stedet havde et navn, navnet ikke er en relativ henvisning (fx ›s.st.‹), og det ændres mere end i stavemåde.
       </p>
       {fejl ? <FejlVisning fejl={fejl} /> : null}
-      {dubletId ? <button type="button" onClick={() => onSammenlaegMed(dubletId)}>Læg sammen med det i stedet</button> : null}
+      {dubletId ? <button type="button" disabled={travl} onClick={() => forladSikkert(() => onSammenlaegMed(dubletId), noegle)}>Læg sammen med det i stedet</button> : null}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
         <button type="button" disabled={travl} onClick={luk}>Annullér</button>
         <button type="button" disabled={!kanGemme} onClick={() => void gem()}>Gem</button>

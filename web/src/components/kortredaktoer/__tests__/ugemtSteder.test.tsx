@@ -1,0 +1,501 @@
+// @vitest-environment jsdom
+// Opgave 7B (#552): kortredaktørens formularer melder ugemte ændringer, og skift mellem steder spørger. Opdigtede data med negative
+// id'er; kun id'er, som skrivesvar og fejldetaljer kræver positive, er positive.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { KortGods, KortSted, Navneform } from '../../../data/kortredaktoer';
+import { ugemteFormularer } from '../../../data/ugemt';
+import { UgemtDialog } from '../../UgemtDialog';
+import { StedPlacering } from '../StedPlacering';
+
+const mocks = vi.hoisted(() => ({ liste: vi.fn(), submit: vi.fn(), brug: vi.fn(), register: vi.fn(), former: vi.fn(), kort: vi.fn() }));
+vi.mock('../../../data/kortredaktoer', async (orig) => ({
+  ...(await orig<typeof import('../../../data/kortredaktoer')>()),
+  hentKortredaktoerListe: mocks.liste, hentStedBrug: mocks.brug, hentStedRegister: mocks.register, hentNavneformer: mocks.former,
+  hentStedTyper: vi.fn(async () => [{ code: 'by', label: 'By' }, { code: 'kirke', label: 'Kirke' }]),
+  hentFaktaDetaljer: vi.fn(async () => new Map()),
+}));
+vi.mock('../../../data/redaktionWrite', async (orig) => ({
+  ...(await orig<typeof import('../../../data/redaktionWrite')>()), submitChange: mocks.submit,
+}));
+vi.mock('../../../data/historik', async (orig) => ({
+  ...(await orig<typeof import('../../../data/historik')>()), fetchHistorik: vi.fn(async () => []),
+}));
+vi.mock('../../HistorikPanel', () => ({ HistorikPanel: () => null }));
+vi.mock('../PlaceringsKort', () => ({ PlaceringsKort: (p: unknown) => { mocks.kort(p); return null; } }));
+vi.mock('../../../supabase', () => ({ supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
+
+const sted = (id: string, navn: string, over: Partial<KortSted> = {}): KortSted => ({
+  id, navn, type: 'by', parent_id: null, lat: null, lon: null, koord_kilde: null, koord_sikkerhed: null,
+  wikidata_qid: null, fakta: 1, godser: 0, godssted_for: [], laast_7b: false, ...over,
+});
+const GODS: KortGods = { id: '-9', navn: 'Eksempelgård', slags: 'gård', sted_id: null, ejerforhold: 1, laast_7b: false };
+const A = sted('-1', 'Eksempelby');
+const B = sted('-2', 'Andet Eksempel');
+const C = sted('-3', 'Eksempelrup', { lat: 55.12345678, lon: 10.87654321, koord_sikkerhed: 'omtrentlig' });
+const form: Navneform = { id: '-19', navneform: 'Eksempelkirkens kor', detalje: 'kor', antal_fakta: 2, detalje_redaktion: false, opslag: true, oprindelse: 'import' };
+const gemt = (result: unknown = null) => ({ dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result });
+const oevelse = { dryRun: true, call: { fn: 'x', args: {} }, direkte: true };
+const saetSteder = (steder: KortSted[], godser = [GODS]) => { mocks.liste.mockResolvedValue({ steder, godser }); mocks.register.mockResolvedValue(steder); };
+
+const noegler = () => ugemteFormularer().map((f) => f.noegle);
+const klik = (navn: string | RegExp) => fireEvent.click(screen.getByRole('button', { name: navn }));
+const raekke = async (navn: string) => fireEvent.click(await screen.findByRole('button', { name: (n) => n.startsWith(navn) }));
+const koord = () => screen.getByLabelText<HTMLInputElement>(/^Koordinat/);
+const skriv = (el: HTMLElement, v: string) => fireEvent.change(el, { target: { value: v } });
+const ugemt = () => screen.queryByRole('dialog', { name: 'Du har ugemte ændringer' });
+const findUgemt = () => screen.findByRole('dialog', { name: 'Du har ugemte ændringer' });
+const iRo = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+const vis = (over: Partial<Parameters<typeof StedPlacering>[0]> = {}) => {
+  const el = (o: Partial<Parameters<typeof StedPlacering>[0]>) => <><StedPlacering role="redaktion" dryRun={false} fortryd={vi.fn()} {...over} {...o} /><UgemtDialog /></>;
+  const r = render(el({}));
+  return { ...r, igen: (o: Partial<Parameters<typeof StedPlacering>[0]>) => r.rerender(el(o)) };
+};
+function udsat<T>() {
+  let loes!: (v: T) => void; let afvis!: (e: Error) => void;
+  const loefte = new Promise<T>((a, b) => { loes = a; afvis = b; });
+  return { loefte, loes, afvis };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  saetSteder([A, B, C]);
+  mocks.former.mockReset().mockResolvedValue([form]);
+  mocks.submit.mockReset().mockResolvedValue(gemt());
+  mocks.brug.mockReset().mockImplementation(async (id: string) => ({
+    sted: { id, navn: null, type: null, parent_id: null, parent_navn: null },
+    fakta: [{ fact_id: `${id}1`, faktatype: 'Eksempeldåb', subjekt_type: 'family', subjekt_id: '-21', navn: null, levende: null, partnere: [], konklusion_status: null,
+      dato_raw: null, date_min: null, date_max: null, kilder: [], narrativ: null }],
+    godser: [], boern: [], antal: { fakta: 1, godser: 0, boern: 0 }, afkortet: false,
+  }));
+});
+afterEach(async () => { await iRo(); cleanup(); expect(ugemteFormularer()).toEqual([]); });
+
+const dialog = (navn: string | RegExp) => within(screen.getByRole('dialog', { name: navn }));
+const vaelgI = (d: ReturnType<typeof dialog>, felt: string, navn: string) => {
+  skriv(d.getByLabelText(felt), navn);
+  fireEvent.click(d.getByRole('option', { name: (n) => n.startsWith(navn) }));
+};
+
+describe('punktet på kortet', () => {
+  test('åbn → ingen; skriv → navnet; tilbage → ingen; øvelse og fejl → stadig; låst under gem; gemt → ingen', async () => {
+    const { igen } = vis({ dryRun: true });
+    await raekke('Eksempelby');
+    expect(noegler()).toEqual([]);
+    skriv(koord(), '55.1, 10.2');
+    expect(ugemteFormularer()).toEqual([{ noegle: 'kort:placering:sted:-1', navn: 'Punkt: Eksempelby' }]);
+    skriv(koord(), ' ');
+    expect(noegler()).toEqual([]);
+    fireEvent.click(screen.getByLabelText('omtrentlig'));
+    expect(noegler()).toHaveLength(1);
+    fireEvent.click(screen.getByLabelText('præcis'));
+    expect(noegler()).toEqual([]);
+    skriv(koord(), '55.1, 10.2');
+    mocks.submit.mockResolvedValueOnce(oevelse);
+    klik('Gem');
+    await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
+    await iRo();
+    expect(noegler()).toHaveLength(1);
+    igen({ dryRun: false });
+    mocks.submit.mockRejectedValueOnce(new Error('opdigtet fejl'));
+    klik('Gem');
+    await screen.findByText(/opdigtet fejl/i);
+    expect(koord().value).toBe('55.1, 10.2');
+    expect(noegler()).toHaveLength(1);
+    const svar = udsat<unknown>();
+    mocks.submit.mockReturnValueOnce(svar.loefte);
+    klik('Gem');
+    expect(koord().disabled).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>('omtrentlig').disabled).toBe(true);
+    const hentning = udsat<unknown>();
+    mocks.liste.mockReturnValueOnce(hentning.loefte);
+    await act(async () => { svar.loes(gemt()); });
+    expect(noegler()).toEqual([]); // straks efter det bekræftede gem, før listen er hentet igen
+    await act(async () => { hentning.loes({ steder: [{ ...A, lat: 55.1, lon: 10.2, koord_sikkerhed: 'sikker' }, B, C], godser: [GODS] }); });
+    await screen.findByText('Gemt.');
+    expect(noegler()).toEqual([]);
+    expect(koord().value).toBe('55.100000, 10.200000');
+  });
+
+  test('skift til et andet sted eller gods spørger; filtre og søgning gør ikke og bevarer teksten', async () => {
+    vis();
+    await raekke('Eksempelby');
+    skriv(koord(), '55.1, 10.2');
+    klik('Alle');
+    skriv(screen.getByLabelText('Søg på navn'), 'Andet');
+    fireEvent.click(screen.getByLabelText(/Kun mistænkelige/));
+    fireEvent.click(screen.getByLabelText(/Kun mistænkelige/));
+    expect(ugemt()).toBeNull();
+    expect(koord().value).toBe('55.1, 10.2');
+    await raekke('Andet Eksempel');
+    await findUgemt();
+    klik('Bliv');
+    expect(koord().value).toBe('55.1, 10.2');
+    skriv(screen.getByLabelText('Søg på navn'), '');
+    await raekke('Eksempelby'); // den valgte række selv: intet at forlade
+    expect(ugemt()).toBeNull();
+    expect(koord().value).toBe('55.1, 10.2');
+    await raekke('Eksempelgård');
+    await findUgemt();
+    klik('Forlad uden at gemme');
+    expect(koord().value).toBe('');
+    expect(noegler()).toEqual([]);
+  });
+
+  test('en anden skrivning på stedet sletter ikke et ugemt punkt', async () => {
+    vis();
+    await raekke('Eksempelby');
+    skriv(koord(), '55.1, 10.2');
+    fireEvent.click(await screen.findByRole('button', { name: 'Ret' }));
+    skriv(screen.getByLabelText(/^Detalje/), 'koret');
+    expect(noegler()).toEqual(['kort:placering:sted:-1', 'kort:navneform:-1:-19']);
+    saetSteder([{ ...A, lat: 54, lon: 9, koord_sikkerhed: 'sikker' }, B, C]); // punktet er ændret andetsteds
+    fireEvent.click(within(screen.getByLabelText(/^Detalje/).closest('li')!).getByRole('button', { name: 'Gem' }));
+    await waitFor(() => expect(noegler()).toEqual(['kort:placering:sted:-1']));
+    expect(koord().value).toBe('55.1, 10.2');
+  });
+
+  test('sættes teksten tilbage, sendes det gemte punkt uden afrunding', async () => {
+    vis();
+    klik('Alle');
+    await raekke('Eksempelrup');
+    const foer = koord().value;
+    skriv(koord(), '55.1, 10.2');
+    skriv(koord(), foer);
+    expect(noegler()).toEqual([]);
+    klik('Gem');
+    await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
+    expect(mocks.submit.mock.calls[0][0]).toMatchObject({ lat: 55.12345678, lon: 10.87654321, sikkerhed: 'omtrentlig' });
+    await iRo();
+  });
+
+  test('fejler genhentningen, kan intet skrives på de gamle data, før »Hent igen«', async () => {
+    vis();
+    await raekke('Eksempelby');
+    skriv(koord(), '55.1, 10.2');
+    mocks.liste.mockRejectedValueOnce(new Error('opdigtet hentefejl'));
+    klik('Gem');
+    await screen.findByText(/Listen kunne ikke hentes igen/);
+    expect(noegler()).toEqual([]);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '+ Nyt sted' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Gem' }).disabled).toBe(true);
+    expect(koord().value).toBe('55.1, 10.2');
+    saetSteder([{ ...A, lat: 55.1, lon: 10.2, koord_sikkerhed: 'sikker' }, B, C]);
+    klik('Hent igen');
+    await waitFor(() => expect(screen.queryByText(/Listen kunne ikke hentes igen/)).toBeNull());
+    expect(koord().value).toBe('55.100000, 10.200000');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Gem' }).disabled).toBe(false);
+  });
+
+  test('et sent svar for ét sted rører ikke et andet', async () => {
+    vis();
+    await raekke('Eksempelgård');
+    skriv(koord(), '55.1, 10.2');
+    const svar = udsat<unknown>();
+    mocks.submit.mockReturnValueOnce(svar.loefte);
+    klik('Gem');
+    await raekke('Andet Eksempel');
+    await findUgemt();
+    klik('Forlad uden at gemme');
+    await act(async () => { svar.loes(gemt(77)); });
+    await iRo();
+    expect(screen.getAllByText('Andet Eksempel')).toHaveLength(2); // rækken og ruden
+    expect(screen.queryByText('Gemt.')).toBeNull();
+    skriv(koord(), '56.1, 11.2');
+    expect(noegler()).toEqual(['kort:placering:sted:-2']);
+  });
+
+  test('gemmes der, mens der spørges om at skifte sted, skiftes der uden svar', async () => {
+    vis();
+    await raekke('Eksempelby');
+    skriv(koord(), '55.1, 10.2');
+    const svar = udsat<unknown>();
+    mocks.submit.mockReturnValueOnce(svar.loefte);
+    klik('Gem');
+    await raekke('Andet Eksempel');
+    await findUgemt();
+    await act(async () => { svar.loes(gemt()); });
+    await waitFor(() => expect(ugemt()).toBeNull());
+    expect(screen.getAllByText('Andet Eksempel')).toHaveLength(2);
+  });
+
+  test('forsvinder stedet ved en genhentning, vises den ugemte tekst', async () => {
+    vis();
+    await raekke('Eksempelby');
+    skriv(koord(), '55.1, 10.2');
+    mocks.submit.mockRejectedValueOnce(new Error('opdigtet fejl'));
+    saetSteder([B, C]);
+    klik('Gem');
+    expect(await screen.findByText(/55\.1, 10\.2/)).toBeTruthy();
+    expect(screen.getByText(/ikke gemt/)).toBeTruthy();
+    expect(noegler()).toEqual([]);
+  });
+
+  test('en anden rolle får ingen spørgsmål', async () => {
+    vis({ role: 'medlem' });
+    await raekke('Eksempelby');
+    skriv(koord(), '55.1, 10.2');
+    expect(noegler()).toEqual([]);
+    await raekke('Andet Eksempel');
+    expect(ugemt()).toBeNull();
+    expect(koord().value).toBe('');
+  });
+});
+
+describe('navneform', () => {
+  const felt = () => screen.queryByLabelText<HTMLInputElement>(/^Detalje/);
+  const iForm = () => within(felt()!.closest('li')!);
+  const aabn = async () => { vis(); await raekke('Eksempelby'); fireEvent.click(await screen.findByRole('button', { name: 'Ret' })); };
+
+  test('skriv → ugemt; tilbage → ingen; Annullér kasserer; fejl → stadig; gemt → ingen, og »Ret« åbner med det gemte, selv om listen ikke hentes', async () => {
+    await aabn();
+    expect(noegler()).toEqual([]);
+    skriv(felt()!, 'koret');
+    expect(ugemteFormularer()).toEqual([{ noegle: 'kort:navneform:-1:-19', navn: 'Navneform: Eksempelkirkens kor' }]);
+    skriv(felt()!, 'kor ');
+    expect(noegler()).toEqual([]);
+    skriv(felt()!, 'koret');
+    fireEvent.click(iForm().getByRole('button', { name: 'Annullér' }));
+    expect(ugemt()).toBeNull();
+    expect(noegler()).toEqual([]);
+    klik('Ret');
+    skriv(felt()!, 'koret');
+    mocks.submit.mockRejectedValueOnce(new Error('opdigtet fejl'));
+    fireEvent.click(iForm().getByRole('button', { name: 'Gem' }));
+    await screen.findByText(/opdigtet fejl/i);
+    expect(noegler()).toHaveLength(1);
+    mocks.former.mockRejectedValue(new Error('opdigtet hentefejl'));
+    fireEvent.click(iForm().getByRole('button', { name: 'Gem' }));
+    await waitFor(() => expect(felt()).toBeNull());
+    await iRo();
+    expect(noegler()).toEqual([]);
+    klik('Ret');
+    expect(felt()!.value).toBe('koret');
+  });
+
+  test('ændres navneformen imens, vises den tabte tekst', async () => {
+    await aabn();
+    skriv(felt()!, 'min tekst');
+    mocks.former.mockResolvedValue([{ ...form, detalje: 'sidekor' }]);
+    skriv(koord(), '55.1, 10.2');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Gem' }).find((k) => !k.closest('li'))!);
+    expect(await screen.findByText(/min tekst/)).toBeTruthy();
+    expect(felt()).toBeNull();
+    expect(noegler()).toEqual([]);
+  });
+
+  test('skift af sted spørger', async () => {
+    await aabn();
+    skriv(felt()!, 'koret');
+    await raekke('Andet Eksempel');
+    await findUgemt();
+    klik('Bliv');
+    expect(felt()!.value).toBe('koret');
+  });
+});
+
+describe('dialogerne', () => {
+  type Sag = { form: string; titel: string | RegExp; noegle: string; navn: string; aabn: () => Promise<void>; aendr: () => void; gem: string; svar: unknown; laast: string | RegExp };
+  const aabnHandling = async (navn: string) => { await raekke('Eksempelby'); await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: navn }).disabled).toBe(false)); klik(navn); };
+  const SAGER: Sag[] = [
+    { form: 'Nyt sted', titel: 'Nyt sted', noegle: 'kort:nyt-sted', navn: 'Nyt sted', gem: 'Gem', svar: { id: 42, ny: true }, laast: 'Navn',
+      aabn: async () => { await screen.findByText('Eksempelby'); klik('+ Nyt sted'); }, aendr: () => skriv(dialog('Nyt sted').getByLabelText('Navn'), 'Nyt eksempel') },
+    { form: 'Ret navn', titel: 'Ret navn', noegle: 'kort:ret-navn:-1', navn: 'Ret navn: Eksempelby', gem: 'Gem', svar: { id: -1 }, laast: 'Navn',
+      aabn: () => aabnHandling('Ret navn…'), aendr: () => skriv(dialog('Ret navn').getByLabelText('Navn'), 'Eksempelby Nord') },
+    { form: 'Flyt', titel: /^Flyt valgte/, noegle: 'kort:flyt:-1', navn: 'Flyt fra Eksempelby', gem: 'Flyt', svar: { flyttet: 1, navneform_id: null, slettet_relativt: [] }, laast: /^Navneform/,
+      aabn: async () => { await raekke('Eksempelby'); fireEvent.click(await screen.findByRole('button', { name: /^Vælg alle viste/ })); klik('Flyt valgte til…'); },
+      aendr: () => vaelgI(dialog(/^Flyt valgte/), 'Mål', 'Eksempelrup') },
+    { form: 'Læg sammen', titel: /^Læg ›/, noegle: 'kort:sammenlaeg:-1', navn: 'Læg Eksempelby sammen', gem: 'Læg sammen', laast: /^Detalje/,
+      svar: { flyttet_fakta: 1, flyttet_godser: 0, flyttet_boern: 0, koordinat: null, opslag_aendret: false },
+      aabn: () => aabnHandling('Læg sammen…'), aendr: () => vaelgI(dialog(/^Læg ›/), 'Mål', 'Eksempelrup') },
+  ];
+
+  describe.each(SAGER)('$form', ({ titel, noegle, navn, aabn, aendr, gem, svar, laast }) => {
+    test('åbn → ingen; ændr → ugemt; Escape og klik udenfor spørger; Annullér kasserer', async () => {
+      vis();
+      await aabn();
+      expect(noegler()).toEqual([]);
+      aendr();
+      expect(ugemteFormularer()).toEqual([{ noegle, navn }]);
+      for (const luk of [() => fireEvent.keyDown(document, { key: 'Escape' }), () => fireEvent.click(screen.getByRole('dialog', { name: titel }).parentElement!)]) {
+        luk();
+        await findUgemt();
+        fireEvent.keyDown(document, { key: 'Escape' }); // kun spørgsmålet: »Bliv«
+        expect(ugemt()).toBeNull();
+        expect(screen.getByRole('dialog', { name: titel })).toBeTruthy();
+        expect(noegler()).toEqual([noegle]);
+      }
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await findUgemt();
+      klik('Forlad uden at gemme');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await aabn();
+      expect(noegler()).toEqual([]);
+      aendr();
+      fireEvent.click(dialog(titel).getByRole('button', { name: 'Annullér' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(noegler()).toEqual([]);
+    });
+
+    test('en urørt dialog lukker med Escape uden spørgsmål', async () => {
+      vis();
+      await aabn();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    test('øvelse og fejl → stadig ugemt; låst under gem; gemt → lukket og intet ugemt', async () => {
+      const { igen } = vis({ dryRun: true });
+      await aabn();
+      aendr();
+      const knap = () => dialog(titel).getByRole<HTMLButtonElement>('button', { name: gem });
+      await waitFor(() => expect(knap().disabled).toBe(false));
+      mocks.submit.mockResolvedValueOnce(oevelse);
+      fireEvent.click(knap());
+      await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(knap().disabled).toBe(false));
+      expect(noegler()).toEqual([noegle]);
+      igen({ dryRun: false });
+      mocks.submit.mockRejectedValueOnce(new Error('opdigtet fejl'));
+      fireEvent.click(knap());
+      await dialog(titel).findByText(/opdigtet fejl/i);
+      expect(noegler()).toEqual([noegle]);
+      const venter = udsat<unknown>();
+      mocks.submit.mockReturnValueOnce(venter.loefte);
+      fireEvent.click(knap());
+      await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(3));
+      expect(dialog(titel).getByLabelText(laast).matches(':disabled')).toBe(true);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(ugemt()).toBeNull();
+      expect(noegler()).toEqual([noegle]);
+      await act(async () => { venter.loes(gemt(svar)); });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await iRo();
+      expect(noegler()).toEqual([]);
+    });
+  });
+
+  test('et nyt sted spørger, før et ugemt punkt på det viste sted kasseres; »Bliv« siger stadig, at stedet er oprettet', async () => {
+    vis();
+    await raekke('Eksempelby');
+    skriv(koord(), '55.1, 10.2');
+    klik('+ Nyt sted');
+    skriv(dialog('Nyt sted').getByLabelText('Navn'), 'Nyt eksempel');
+    mocks.submit.mockResolvedValueOnce(gemt({ id: 42, ny: true }));
+    fireEvent.click(dialog('Nyt sted').getByRole('button', { name: 'Gem' }));
+    const d = await findUgemt();
+    expect(d.textContent).toContain('Punkt: Eksempelby');
+    expect(d.textContent).not.toContain('Nyt sted');
+    expect(screen.queryByRole('dialog', { name: 'Nyt sted' })).toBeNull();
+    klik('Bliv');
+    expect(koord().value).toBe('55.1, 10.2');
+    expect(screen.getByText('Nyt sted: Gemt.')).toBeTruthy();
+  });
+
+  test('»Vis målet« i kvitteringen spørger, når der er ugemt tekst', async () => {
+    vis();
+    await SAGER[2].aabn();
+    SAGER[2].aendr();
+    mocks.submit.mockResolvedValueOnce(gemt(SAGER[2].svar));
+    const knap = () => dialog(/^Flyt valgte/).getByRole<HTMLButtonElement>('button', { name: 'Flyt' });
+    await waitFor(() => expect(knap().disabled).toBe(false));
+    fireEvent.click(knap());
+    const visMaal = await screen.findByRole('button', { name: 'Vis ›Eksempelrup‹' });
+    skriv(koord(), '55.1, 10.2');
+    fireEvent.click(visMaal);
+    await findUgemt();
+    klik('Bliv');
+    expect(koord().value).toBe('55.1, 10.2');
+  });
+
+  test('»Læg sammen med det i stedet« spørger kun én gang, før det rettede navn kasseres', async () => {
+    saetSteder([A, { ...B, id: '4' }, C]);
+    vis();
+    await SAGER[1].aabn();
+    SAGER[1].aendr();
+    mocks.submit.mockRejectedValueOnce({ message: 'PLACE_DUBLET: Dublet.', details: 'place_id=4' });
+    fireEvent.click(dialog('Ret navn').getByRole('button', { name: 'Gem' }));
+    const i = await screen.findByRole('button', { name: 'Læg sammen med det i stedet' });
+    fireEvent.click(i);
+    await findUgemt();
+    klik('Bliv');
+    expect(dialog('Ret navn').getByLabelText<HTMLInputElement>('Navn').value).toBe('Eksempelby Nord');
+    fireEvent.click(screen.getByRole('button', { name: 'Læg sammen med det i stedet' }));
+    await findUgemt();
+    klik('Forlad uden at gemme');
+    expect(ugemt()).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Ret navn' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: /^Læg ›/ })).toBeTruthy();
+    expect(noegler()).toEqual([]); // det forvalgte mål er startværdien
+  });
+
+  test('en sammenlægning nævner den tekst, der forsvinder med stedet, og spørger ikke igen', async () => {
+    vis();
+    await raekke('Eksempelby');
+    skriv(koord(), '55.1, 10.2');
+    await SAGER[3].aabn();
+    SAGER[3].aendr();
+    const d = dialog(/^Læg ›/);
+    expect(d.getByText(/55\.1, 10\.2/)).toBeTruthy();
+    const knap = d.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen' });
+    await waitFor(() => expect(knap.disabled).toBe(false));
+    mocks.submit.mockResolvedValueOnce(gemt(SAGER[3].svar));
+    saetSteder([B, C]);
+    fireEvent.click(knap);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await iRo();
+    expect(ugemt()).toBeNull();
+    expect(screen.queryByText(/ikke gemt/)).toBeNull();
+    expect(koord().value).toBe('55.123457, 10.876543');
+  });
+
+  test('en rettet detalje kasseres ikke uden spørgsmål, når parret skiftes', async () => {
+    vis();
+    await SAGER[3].aabn();
+    SAGER[3].aendr();
+    const detalje = () => dialog(/^Læg ›/).getByLabelText<HTMLInputElement>(/^Detalje/);
+    skriv(detalje(), 'min detalje');
+    fireEvent.click(dialog(/^Læg ›/).getByRole('button', { name: 'Byt om' }));
+    await findUgemt();
+    klik('Bliv');
+    expect(detalje().value).toBe('min detalje');
+    fireEvent.click(dialog(/^Læg ›/).getByRole('button', { name: 'Byt om' }));
+    await findUgemt();
+    klik('Forlad uden at gemme');
+    expect(dialog(/^Læg ›/).getByText(/›Eksempelrup‹ \(#-3\) forsvinder/)).toBeTruthy();
+    expect(noegler()).toEqual(['kort:sammenlaeg:-1']); // målet er stadig valgt
+  });
+
+  test('Flyt: tømmes navneformen midlertidigt, kommer detaljen igen', async () => {
+    vis();
+    await SAGER[2].aabn();
+    const d = dialog(/^Flyt valgte/);
+    skriv(d.getByLabelText(/^Detalje/), 'min detalje');
+    skriv(d.getByLabelText(/^Navneform/), '');
+    expect(d.getByLabelText<HTMLInputElement>(/^Detalje/).value).toBe('');
+    skriv(d.getByLabelText(/^Navneform/), 'Eksempelby');
+    expect(d.getByLabelText<HTMLInputElement>(/^Detalje/).value).toBe('min detalje');
+  });
+
+  test('Flyt fra en relativ henvisning nævner den tekst, der kan forsvinde med stedet, og kasserer den kun, hvis stedet slettes', async () => {
+    const R = sted('-5', 'Eksempelby s.st.', { type: 'relativ_henvisning' });
+    saetSteder([R, B, C]);
+    vis();
+    await raekke('Eksempelby s.st.');
+    skriv(koord(), '55.1, 10.2');
+    fireEvent.click(await screen.findByRole('button', { name: /^Vælg alle viste/ }));
+    klik('Flyt valgte til…');
+    const d = dialog(/^Flyt valgte/);
+    expect(d.getByText(/55\.1, 10\.2/)).toBeTruthy();
+    vaelgI(d, 'Mål', 'Eksempelrup');
+    await waitFor(() => expect(d.getByRole<HTMLButtonElement>('button', { name: 'Flyt' }).disabled).toBe(false));
+    mocks.submit.mockResolvedValueOnce(gemt({ flyttet: 1, navneform_id: null, slettet_relativt: [5] }));
+    saetSteder([B, C]);
+    fireEvent.click(d.getByRole('button', { name: 'Flyt' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await iRo();
+    expect(ugemt()).toBeNull();
+    expect(noegler()).toEqual([]);
+    expect(koord().value).toBe('55.123457, 10.876543');
+  });
+});
