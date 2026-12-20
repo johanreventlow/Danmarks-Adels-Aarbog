@@ -11,7 +11,7 @@ Projektejeren vil have et kort, der føles interaktivt, og som aldrig starter s�
 ## Mål
 
 - Mobil: tryk på minikortet åbner kortet i fuld skærm med knib-zoom, træk og tryk på punkter.
-- Web og mobil: minikortet og fuldskærmskortet starter højst på **landsdelsniveau (zoom 8)**.
+- Web og mobil: minikortet og fuldskærmskortet starter højst på **landsdelsniveau (zoom 7)**. (Først zoom 8; projektejeren bad efter telefontesten 20/12 om lidt mere ud ved ét punkt.)
 - Mobil: tryk på et punkt i fuldskærm virker som minikortets tryk i dag (projektejeren 20/12). Web's fuldskærm
   forbliver »ren betragter« (`MapLightbox`, beslutning 2026-07-05) — tilføj ikke punkt-navigation dér.
 
@@ -38,11 +38,11 @@ Projektejeren vil have et kort, der føles interaktivt, og som aldrig starter s�
 
 ## Det besluttede
 
-1. **Landsdelsniveau = zoom 8** for alle minikort: `MINI_MAX_ZOOM` i `packages/map-style` går fra 10.5 til 8
+1. **Landsdelsniveau = zoom 7** (først 8, rettet efter telefontest) for alle minikort: `MINI_MAX_ZOOM` i `packages/map-style` går fra 10.5 til 7
    (kommentarerne om »byniveau« i `index.ts` og web `GeoMap.tsx` rettes). Konstanten bruges kun i mobilens
    `geoMapHtml.ts` og web's `GeoMap.tsx`, så den rammer person- og godssidernes minikort på web og mobil — ønsket,
    samme problem ved ét punkt. Projektejeren 20/12: »landsdel, og web skal følge med«.
-2. **Fuldskærmskortet åbner også højst på zoom 8** og kan zoomes frit ind derfra. Nyt valgfrit tilpasningsloft
+2. **Fuldskærmskortet åbner også højst på zoom 7** og kan zoomes frit ind derfra. Nyt valgfrit tilpasningsloft
    `tilpasMaxZoom` (loftet for `fitBounds`, ikke for brugerens zoom), så de øvrige explorer-kort beholder 15:
    - mobil: `geoMapHtml(points, mode, noegle, { tilpasMaxZoom })` og samme prop på `GeoMap` (med i `useMemo`-deps);
    - web: prop `tilpasMaxZoom` på `GeoMap`, sat af `MapLightbox`. Web's `ExpandableMiniMap` bruges også på
@@ -75,7 +75,7 @@ Projektejeren vil have et kort, der føles interaktivt, og som aldrig starter s�
 
 ## Afklaret med projektejeren
 
-- 20/12: skyggerne må forsvinde fra minikortet ved zoom 8 og først komme frem ved indzoom i fuldskærm;
+- 20/12: skyggerne må forsvinde fra minikortet ved zoom 7 og først komme frem ved indzoom i fuldskærm;
   `SKYGGE_MIN_ZOOM` forbliver 10 (det hule segl bærer usikkerheden). Designet godkendt samme dag.
 
 ## Færdig når

@@ -2,7 +2,7 @@
 
 ## 2026-12-20 — Livsrejse-kortet i fuld skærm på mobil; minikort starter på landsdelsniveau
 
-Kortene på person- og godssiderne starter nu højst på landsdelsniveau (zoom 8 frem for 10,5), så man kan se, hvor i
+Kortene på person- og godssiderne starter nu højst på landsdelsniveau (zoom 7 frem for 10,5), så man kan se, hvor i
 landet et sted ligger, også når der kun er ét punkt. Web og mobil; ingen databaseændring. Spec:
 `docs/superpowers/specs/2026-12-20-livsrejse-fuldskaerm-og-startzoom-design.md`.
 

@@ -6,7 +6,7 @@ import { geoMapHtml } from '../geoMapHtml';
 import { LIVSREJSE_KANTTILFAELDE } from '../../../../packages/core/src/__tests__/livsrejseKortFixtures';
 import type { GeoPoint } from '../../data/types';
 
-const LANDSDEL_ZOOM = 8;
+const LANDSDEL_ZOOM = 7;
 
 describe('Livsrejse-kortets startudsnit', () => {
   for (const [navn, t] of Object.entries(LIVSREJSE_KANTTILFAELDE)) {

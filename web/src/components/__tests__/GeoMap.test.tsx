@@ -407,9 +407,9 @@ describe('GeoMap (kort spor 4)', () => {
   });
 
   it('minikortet starter højst på landsdelsniveau (projektejeren 20/12)', async () => {
-    expect(MINI_MAX_ZOOM).toBe(8);
+    expect(MINI_MAX_ZOOM).toBe(7);
     const mini = await monter(LIVSREJSE_KANTTILFAELDE.etSted.points, { mode: 'mini' });
-    expect(mini.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ maxZoom: 8 }));
+    expect(mini.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ maxZoom: 7 }));
   });
 
   it('klik på tomt kort lukker boksen; klik på et segl gør ikke', async () => {

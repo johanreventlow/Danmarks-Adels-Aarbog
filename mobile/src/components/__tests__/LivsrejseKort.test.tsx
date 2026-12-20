@@ -50,7 +50,7 @@ it('tryk på Forstør kortet åbner laget med explorer, tilpasMaxZoom 8 og visTa
   aabn();
   expect(synligModal()).toBeDefined();
   expect(screen.getByText('Livsrejse')).toBeTruthy();
-  expect(sidsteKort('explorer')).toMatchObject({ mode: 'explorer', tilpasMaxZoom: 8, visTal: false, points: PUNKTER });
+  expect(sidsteKort('explorer')).toMatchObject({ mode: 'explorer', tilpasMaxZoom: 7, visTal: false, points: PUNKTER });
 });
 
 it('✕ lukker laget', () => {
