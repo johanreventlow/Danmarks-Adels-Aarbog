@@ -19,7 +19,7 @@
 - Beskyttet række: »Fra bogen« og »Bogens udsagn slettes ikke. Er det læst forkert, rettes det.«
 - Dialoger: fokus starter på »Annullér«, Escape annullerer, fokus vender tilbage til knappen, og en igangværende skrivning kan ikke sendes igen.
 - Testdata er opdigtede med negative id'er. Ingen Claude-attribution i commits.
-- Kør fra roden: `npm run test -w web -- <fil>`; hele porten til sidst: `npm run lint -w web -- --max-warnings 10`, `npm run test -w web`, `npm run build -w web`.
+- Kør fra roden: `npm run test -w web -- <fil>`; efter **hver** opgave: `npm run build -w web` og `npm --workspace web exec -- tsc --noEmit -p tsconfig.test.json` (testfilerne typetjekkes kun dér). Hele porten til sidst: begge dele, `npm run lint -w web -- --max-warnings 10` og `npm run test -w web`.
 
 ## Review Focus
 
@@ -47,7 +47,8 @@
 
 **Files:**
 - Create: `web/src/components/BekraeftDialog.tsx`
-- Test: `web/src/components/__tests__/BekraeftDialog.test.tsx`
+- Modify: `web/src/components/kortredaktoer/Dialog.tsx`, `web/src/components/useModalFokus.ts`
+- Test: `web/src/components/__tests__/BekraeftDialog.test.tsx`, `useModalFokus.test.tsx`
 
 **Interfaces:**
 - Consumes: `Dialog` fra `./kortredaktoer/Dialog`, `useModalFokus` (`startFokus`).
@@ -68,7 +69,9 @@ export function useBekraeft(noegle: string): {   // skifter noegle, lukkes en å
 };
 ```
 
-`Dialog` får en valgfri prop `startFokus?: RefObject<HTMLElement | null>`, som gives videre til `useModalFokus`.
+`Dialog` får to valgfri props: `startFokus?: RefObject<HTMLElement | null>` (gives videre til `useModalFokus`) og `oeverst?: boolean`. `oeverst` renderer dialogen i en portal på `document.body` med `zIndex: 200` (`MediaDetaljeOverlay` ligger på 120, overlays i `Redaktion.tsx` op til 150) og stopper `click`-hændelsen ved dialogens yderste element; React-hændelser bobler ellers gennem portalen til overlayets `onClose`. Bekræftelse, ugemt-dialog og fejldialog bruger altid `oeverst`.
+
+`useModalFokus` får en stak på modulniveau: kun det senest åbnede lag reagerer på Escape og Tab.
 
 - [ ] **Step 1: Skriv testene**
 
@@ -79,6 +82,10 @@ test('dialogen lukker, når udfoer er færdig', …)
 test('dialogen bliver åben og kan prøves igen, når udfoer kaster', …) // role="alert" med fejlteksten
 test('skifter nøglen, lukkes dialogen uden at udføre', …)       // rerender med ny noegle
 test('teksten om fortrydelse vises', …)
+test('klik i dialogen rammer ikke et omgivende overlays onClick', …)
+// useModalFokus.test.tsx
+test('to lag: Escape lukker kun det øverste', …)
+test('to lag: Tab når alle knapper i det øverste og forlader det ikke', …)
 ```
 
 - [ ] **Step 2: Kør og se dem fejle.** `npm run test -w web -- BekraeftDialog` → FAIL (modulet findes ikke)
@@ -127,7 +134,7 @@ test('båndet vises i øvetilstand og »Slå fra« fjerner det', …)
 ```
 
 - [ ] **Step 2: Kør og se dem fejle.**
-- [ ] **Step 3: Implementér.** `run` sætter kvittering ved succes og øvelse; kun fejl bruger `Dialog`. `gemOplysning` og `DatoForm` lukker kun, når `res !== undefined && !res.dryRun`. Erstat `renderWriteModal`. Kvitteringen står til den lukkes eller næste skrivning. Topbarens kontakt bliver en `<button aria-pressed>` med teksten »Øvetilstand til« / »Øvetilstand fra«; tastaturbrugbar.
+- [ ] **Step 3: Implementér.** `run` sætter kvittering ved succes og øvelse; kun fejl bruger `Dialog`. `gemOplysning` og `DatoForm` lukker kun, når `res !== undefined && !res.dryRun`. Det samme gælder `opretPersonFlow` (dialogen lukker i dag i øvetilstand) og `ForaeldreUkendtControl.marker` (genindlæser og overskriver valgene); hver får en test. Minihistorien er allerede rigtig (`storySave.ts:20`). Erstat `renderWriteModal`. Kvitteringen ligger i en portal med `zIndex: 190`, så den ses over billedvinduet. Kvitteringen står til den lukkes eller næste skrivning. Topbarens kontakt bliver en `<button aria-pressed>` med teksten »Øvetilstand til« / »Øvetilstand fra«; tastaturbrugbar.
 - [ ] **Step 4: Opdatér eksisterende tests**, der klikker på »Dry-run · skriver ikke« eller venter »Dry-run …« (`grep -rn "Dry-run" web/src --include='*.test.tsx'`), til de nye tekster. Ingen assertion må svækkes: tester en test, at formularen lukkede i øvetilstand, vendes forventningen efter spec'en.
 - [ ] **Step 5: Kør** `npm run test -w web` → PASS, og `grep -rn "Dry-run" web/src --include='*.tsx' | grep -v __tests__` viser kun kommentarer.
 - [ ] **Step 6: Commit** `feat(web): forståelig kvittering og øvetilstand, der ikke kasserer formularen (#552)`
@@ -172,14 +179,14 @@ test('et embede uden påstand har Fjern-knap', …)                // role butto
 |---|---|---|
 | 2455 | `sletOplysning` | »Slet oplysningen?« · felt, værdi, kilde · »Kan endnu ikke fortrydes herfra.« |
 | 2601, 2603 | `sletRelation` | »Fjern embedet/godset?« · navn, rolle, periode · samme |
-| 2565 | `sletFamilieLink` | »Fjern barnet fra familien?« · barnets og forældrenes navne, »Personen slettes ikke.« · »Kan fortrydes i historikken.« |
+| 2565 | `sletFamilieLink` | »Fjern barnet fra familien?« · barnets og forældrenes navne, »Personen slettes ikke.« · »Kan fortrydes i historikken på barnets side.« |
 | 2613 | `fjernSammeSom` | »Er det ikke samme person?« · begge navne · »Kan endnu ikke fortrydes herfra.« |
 | 1925, 2198, 2200 | `sletRelation` (billede) | »Fjern billedet herfra?« · titel, antal andre steder, det bruges (`mediaAnvendelse`; ukendt → »Andre anvendelser er ikke kontrolleret.«) · »Kan endnu ikke fortrydes herfra.« |
 | 2193, 3263 | `tilbagetraekFakta` | »Fjern oplysningen fra siden?« · nuværende værdi · »Kan endnu ikke fortrydes herfra.« |
 | 1560 | `setPrivat` | Til: »Skjul personen for læserne?« Fra: »Kan læserne se personen?« med LevendeKnaps forbehold om levende · »Kan fortrydes i historikken.« |
-| 1658 | `setStoryStatus` | Til `publiceret`: »Vis historien for læserne?« Fra `publiceret`: »Skjul historien for læserne?« Andre skift spørger ikke |
+| 1658 | `setStoryStatus` | Til `publiceret`: »Vis historien for læserne?« Fra `publiceret`: »Skjul historien for læserne?« Andre skift spørger ikke · »Kan fortrydes i personens historik.« |
 
-`red_slet_familie_link` og `red_set_privat` sætter personen som subjekt (`schema.sql:11156`, `9893`), så deres »Kan fortrydes i historikken« passer allerede i dag.
+`red_slet_familie_link` og `red_set_privat` sætter personen som subjekt (`schema.sql:11156`, `9893`), så deres løfte passer allerede i dag; for familielinket er det **barnet**, ikke den forælder, redaktøren står på.
 
 - [ ] **Step 1: Skriv testene** — én pr. række, alle med samme form:
 
@@ -201,17 +208,20 @@ plus: `skift person med åben dialog → dialogen er væk, 0 kald`, og `»Gør t
 ### Task 5: Spørg først i komponenterne
 
 **Files:**
-- Modify: `web/src/components/MediaDetaljeOverlay.tsx:450-471`, `PersonNarrativeRecordEditor.tsx:285`, `SammenlignUdgaver.tsx:413-437,769,827`
-- Test: `web/src/components/__tests__/{MediaDetaljeOverlay,PersonNarrativeRecordEditor,SammenlignUdgaver}.test.tsx`
+- Modify: `web/src/components/FamilieArkVisning.tsx:110,162`, `FeedStyring.tsx:97`, `web/src/components/MediaDetaljeOverlay.tsx:450-471`, `PersonNarrativeRecordEditor.tsx:285`, `SammenlignUdgaver.tsx:381,402,413-437,769,827,872`
+- Test: `web/src/components/__tests__/{MediaDetaljeOverlay,PersonNarrativeRecordEditor,SammenlignUdgaver}.test.tsx`, `FeedStyring.test.tsx` (ny), `web/src/__tests__/Redaktion.familieark.test.tsx`
 
 **Interfaces:**
 - Consumes: `useBekraeft` fra Task 1.
 
 Ordlyd:
 - Erstat fil: »Erstat billedet alle steder?« · filnavn · »Kan ikke fortrydes med en knap. Det gamle billede kan lægges ind igen som ny fil.«
-- Slet billede: bruger samme dialog i stedet for dobbeltklik-mønstret; `sletAdvarsel` er brødteksten.
+- Slet billede: bruger samme dialog i stedet for dobbeltklik-mønstret; `sletAdvarsel` er brødteksten · »Kan genoprettes med »Genopret«.«
+- Familiearket, slet påstand og fjern barn: samme ordlyd som `sletOplysning` og `sletFamilieLink` i Task 4.
+- Feed-styring, afpublicér: »Skjul historien for læserne?« · »Kan fortrydes i personens historik.«
+- Sammenlign udgaver, fortryd samme person: samme ordlyd som `fjernSammeSom` i Task 4.
 - Kassér kladde: »Kassér kladden?« · »Teksten går tabt.« · »Kan ikke fortrydes.«
-- Publicér valgte/hele udgaven: »Publicér N personer?« · »Familiemedlemmer, der ikke er publiceret, følger med. Personer, der er skjult af privatlivsregler, forbliver skjult.« Kvitteringen bruger RPC'ens `personer_afstaget`: »N personer publiceret«. Erstatter `window.confirm` i linje 427; `window.confirm` i linje 402 (afvis alle kandidater) bruger også dialogen.
+- Publicér valgte/hele udgaven: »Publicér N personer?« · »Familiemedlemmer, der ikke er publiceret, følger med. Personer, der er skjult af privatlivsregler, forbliver skjult.« · »Kan endnu ikke fortrydes herfra.« Kvitteringen bruger RPC'ens `personer_afstaget`: »N personer publiceret«. Erstatter `window.confirm` i linje 427; `window.confirm` i linje 402 (afvis alle kandidater) bruger også dialogen · »Kan fortrydes under Historik.«
 
 - [ ] **Step 1: Skriv testene** med formen fra Task 4, plus `annulleret filvalg rydder filfeltet, så samme fil kan vælges igen` og `kvitteringen viser personer_afstaget, ikke antal valgte`.
 - [ ] **Step 2: Kør og se dem fejle.**
@@ -231,9 +241,11 @@ Ordlyd:
 
 ```ts
 // ugemt.ts — register på modulniveau; tomt, når ingen formular er ændret
-export function useUgemt(aendret: boolean, navn: string): void;  // afmelder sig ved unmount
-export function ugemteFormularer(): string[];                    // navne til dialogen
-export function rydUgemte(): void;
+export function useUgemt(f: { noegle: string; navn: string; aendret: boolean; nulstil: () => void }): void; // afmelder sig ved unmount
+export function ugemteFormularer(praefiks?: string): { noegle: string; navn: string }[];
+// Kører fortsaet straks, hvis intet (inden for praefiks) er ugemt. Ellers åbnes dialogen; »Forlad uden at gemme«
+// kalder nulstil() på de berørte formularer, afmelder dem og kører fortsaet. Al oprydning hører til i fortsaet.
+export function forladSikkert(fortsaet: () => void, praefiks?: string): void;
 
 // router.ts
 export type Navigationsvagt = (fortsaet: () => void) => boolean;  // true = navigationen holdes; kald fortsaet() for at gennemføre
@@ -243,7 +255,9 @@ export function saetNavigationsvagt(v: Navigationsvagt | null): void;
 
 `history.state` bliver `{ ...(opts.state ?? {}), navIndeks: number }`. Eksisterende læsere af `prevFocusId` og `fokusId` er uændrede, og kald, der sender `window.history.state` med `replace`, beholder indekset.
 
-Tilbage/frem: er vagten aktiv, gendannes adressen med `history.go(−forskel)`, hvor forskellen er mellem de to indeks, og det popstate-kald, gendannelsen selv udløser, ignoreres. `fortsaet()` kører `history.go(forskel)` forbi vagten. Mangler indekset (en indgang fra før denne udgave), gennemføres navigationen uden vagt.
+Ved modulindlæsning stemples den aktuelle indgang med `replaceState({ ...state, navIndeks: 0 })`, hvis den mangler indeks; en frisk sideindlæsning har ingen. Routeren skriver altid sit eget indeks sidst.
+
+Tilbage/frem: er vagten aktiv, gendannes adressen med `history.go(−forskel)`, hvor forskellen er mellem de to indeks, og det popstate-kald, gendannelsen selv udløser, ignoreres. `fortsaet()` kører `history.go(forskel)` forbi vagten. Mangler målets indeks (hash-link eller en indgang fra før denne udgave), eller er forskellen 0, gennemføres navigationen uden vagt; `history.go(0)` må aldrig kaldes, for det genindlæser siden.
 
 - [ ] **Step 1: Skriv testene**
 
@@ -253,6 +267,8 @@ test('uden vagt er navigate, replace, state og popstate som før', …)
 test('holdt navigate ændrer hverken adresse eller usePath', …)
 test('fortsaet gennemfører præcis én gang', …)
 test('tilbage med aktiv vagt gendanner adressen, og lyttere får ikke den nye sti', …)
+test('første sideindlæsning → navigate → ugemt → tilbage spørger', …)
+test('hash-link med ugemt tekst genindlæser ikke siden', …)
 test('to gange tilbage med »Bliv« hver gang ender på samme adresse', …)
 test('indgang uden navIndeks giver almindelig tilbage', …)
 // ugemt: til/fra, to formularer, unmount
@@ -262,11 +278,13 @@ test('indgang uden navIndeks giver almindelig tilbage', …)
 // Redaktion: åbn ret-formular, skriv tekst, og for hvert af: anden person, andet menupunkt, »Vis på websiden«, log ud, tilbage
 expect(dialog).toHaveTextContent('Du har ugemte ændringer');
 klik('Bliv') → samme person, teksten står der;  klik('Forlad uden at gemme') → navigationen sker
+test('efter »Forlad« spørger næste navigation ikke igen', …)
+test('»Åbn filsiden« + »Bliv« bevarer det valgte billede', …)   // Redaktion.tsx:2874, 2799
 test('beforeunload forhindres kun, når noget er ugemt', …)
 ```
 
 - [ ] **Step 2: Kør og se dem fejle.**
-- [ ] **Step 3: Implementér.** `goToEntity` og `openRecord` kalder kun `navigate`; den eksisterende effekt på `path` sætter `entity`/`recordId`. `goToEntity` rydder `query` i `fortsaet`-delen. `doLogout` og billedsletningens spring (2168) går gennem samme spørgsmål. Dialogen bruger `Dialog` med knapperne »Bliv« (startfokus) og »Forlad uden at gemme«. Vagten sættes kun, mens Redaktion er monteret.
+- [ ] **Step 3: Implementér.** `goToEntity` og `openRecord` kalder kun `navigate`; den eksisterende effekt på `path` sætter `entity`/`recordId`. `goToEntity` rydder `query` i `fortsaet`-delen. `doLogout` og billedsletningens spring (2168) går gennem `forladSikkert`. `afslut()` i »Åbn filsiden« (2874) og oprydningen i billedvinduets `onClose` (2166-2168) flyttes ind i `fortsaet`. Dialogen bruger `Dialog` med knapperne »Bliv« (startfokus) og »Forlad uden at gemme«. Vagten sættes kun, mens Redaktion er monteret.
 - [ ] **Step 4: Kør** `npm run test -w web` → PASS (særligt `Redaktion.personSkift`, `Folgesvend.test`, `Link.test`, `nav.test`)
 - [ ] **Step 5: Commit** `feat(web): advar om ugemte ændringer ved navigation (#552)`
 
@@ -277,13 +295,24 @@ test('beforeunload forhindres kun, når noget er ugemt', …)
 - Test: `web/src/__tests__/Redaktion.ugemt.test.tsx` og den berørte komponents testfil
 
 **Interfaces:**
-- Consumes: `useUgemt(aendret, navn)`.
+- Consumes: `useUgemt`, `forladSikkert` fra Task 6.
+- Nøgler: `<område>:<id>`, fx `oplysning:<assertionId>`, `historie:<storyId|ny>`, `kildepost:<sourceId>:<recordKey>`, `billede:<mediaId>:<felt>`.
 
 »Ændret« betyder: nuværende værdi afviger fra den, formularen åbnede med. En åben, urørt formular er ikke ugemt. Efter vellykket gem er den ikke ugemt; efter øvelse eller fejl er den det stadig. En dialog, der lukkes med Escape eller klik udenfor med ændret indhold, stiller samme spørgsmål.
+
+To regler ud over navigation:
+
+1. **Et gem nulstiller aldrig en anden ændret formular.** `loadPerson` (`Redaktion.tsx:733`) kaldes i dag efter hvert gem og lukker bl.a. `storyEditor`, `editingAssert` og `mediaPick`. Del den: genindlæsning af samme person henter data og lader formularer stå; kun postskift nulstiller. I `MediaDetaljeOverlay` må ny `fakta` kun opdatere felter, der ikke er ændret.
+2. **Skift uden navigation går gennem `forladSikkert`** med det smalleste præfiks: Liste/Kvalitetsark (`Redaktion.tsx:1317`), udgavefaner (`vaelgUdgave`, 776), ny celle i kvalitetsarket (`OcrKildepanel.tsx:140-147`), åbning af en anden oplysningsformular (2452) og `setFormular` i `FamilieArkVisning`.
+
+Postskift nulstiller også `addingFact`, `addingNyFelt`, `scratch` og `kildeValg`, som i dag overlever det.
 
 - [ ] **Step 1: Skriv testene** — tabeltest med én række pr. formular: `åbn → ingen; skriv → navnet i ugemteFormularer(); sæt tilbage → ingen; skriv + gemt → ingen; skriv + øvelse → stadig; skriv + fejl → stadig`. Desuden:
 
 ```tsx
+test('gem af én oplysning lader en påbegyndt minihistorie stå', …)
+test('fjern ét billedfelt lader ugemt tekst i de andre stå', …)
+test.each(['Liste/Kvalitetsark', 'udgavefane', 'celle i kvalitetsark', 'anden oplysning', 'anden familieformular'])('%s spørger ved ugemt tekst', …)
 test('fortrudt publicering af kildepost B bevarer kladden i kildepost A', …)
 test('fortrudt publicering af kildepost A med kladde i A spørger først', …)
 ```
@@ -302,7 +331,8 @@ test('fortrudt publicering af kildepost A med kladde i A spørger først', …)
   1. åbn person → ret dødsår → gem i øvetilstand → formularen står der, kvitteringen vises, 0 skrivekald;
   2. slet egen oplysning → spørg → Annullér → 0 skrivekald;
   3. ret tekst → klik anden person → »Bliv« → teksten står der; tilbageknap → samme spørgsmål;
-  4. bogens embede har ingen Fjern-knap.
+  4. bogens embede har ingen Fjern-knap;
+  5. billedvindue → »Fjern billedet herfra« → bekræftelsen er synlig øverst, og »Annullér« lader billedvinduet være åbent.
 - [ ] **Step 2: Kør hele porten:** lint, vitest, build og `PLAYWRIGHT_PORT=5293 VITE_SUPABASE_URL=https://e2e.invalid VITE_SUPABASE_ANON_KEY=e2e-dummy npx playwright test` (fra `web/`). `feed.spec.ts` kan fejle på main; sammenlign da med main.
 - [ ] **Step 3: Skriv changelog-post** og commit `test(web): browserprøve af redaktionens etape 1 (#552)`.
 - [ ] **Step 4: Opret draft-PR** efter `docs/pull_request_template.md`. Titel: `[MÅ MERGES] feat(web): redaktionen mister ikke arbejde og spørger før sletning (#552)`, når Opus-slutkontrollen er grøn. Mobil-linje: »mobil: følger i issue — spærringen kommer til mobilen med databasen i PR 2«. Skriv e2e-resultatet i PR'en.
