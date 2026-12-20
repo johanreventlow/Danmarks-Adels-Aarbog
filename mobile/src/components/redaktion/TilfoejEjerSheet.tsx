@@ -1,0 +1,88 @@
+import { useState } from 'react';
+import { Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { EJERFORHOLD_ROLLER, ejerforholdKanGemmes } from '@daa/core';
+import { Body, Mono, Serif } from '../Typography';
+import { Colors } from '../../theme/tokens';
+import { useStore } from '../../store/useStore';
+import { PersonPicker } from './PersonPicker';
+import { SheetButtons } from './SheetButtons';
+import { personEditorSheetStyles as editorStyles } from './personEditorSheetStyles';
+
+export type EjerPayload = {
+  personId: string; rolle: string; periodeRaw: string | null; sourceId: string; sideTrykt: string | null; citat: string;
+};
+
+// #749: et ejerforhold kræver person, rolle, kilde og bogens ordlyd. PersonPicker er en Modal og renderes som
+// søskende til arket (ikke indlejret), ellers åbner den ikke på iOS.
+export function TilfoejEjerSheet({ forvalgtPerson, onClose, onGem }: {
+  forvalgtPerson?: { personId: string; navn: string } | null;
+  onClose: () => void;
+  onGem: (p: EjerPayload) => void;
+}) {
+  const kilder = useStore((s) => s.redaktionAux?.kildeListe) ?? [];
+  const [person, setPerson] = useState<{ personId: string; navn: string } | null>(forvalgtPerson ?? null);
+  const [visPicker, setVisPicker] = useState(false);
+  const [rolle, setRolle] = useState(EJERFORHOLD_ROLLER[0]?.kode ?? '');
+  const [kilde, setKilde] = useState<string | null>(null);
+  const [periode, setPeriode] = useState('');
+  const [side, setSide] = useState('');
+  const [citat, setCitat] = useState('');
+  const kanGemme = ejerforholdKanGemmes({ personId: person?.personId ?? null, rolle, sourceId: kilde, citat });
+
+  return (
+    <>
+      <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+        <Pressable style={editorStyles.modalBackdrop} onPress={onClose} />
+        <View style={[editorStyles.modalSheet, { maxHeight: '85%' }]}>
+          <ScrollView keyboardShouldPersistTaps="handled">
+            <Serif size={20} style={{ marginBottom: 10 }}>Tilføj ejer</Serif>
+            <Pressable onPress={() => setVisPicker(true)} style={{ paddingVertical: 6 }}>
+              {person
+                ? <Body size={14}>{person.navn}</Body>
+                : <Mono size={9} color={Colors.bordeaux}>Vælg person</Mono>}
+            </Pressable>
+            <Mono size={9} color={Colors.goldInk} style={{ marginTop: 8 }}>ROLLE</Mono>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginVertical: 6 }}>
+              {EJERFORHOLD_ROLLER.map((r) => (
+                <Pressable key={r.kode} onPress={() => setRolle(r.kode)}>
+                  <Mono size={10} color={rolle === r.kode ? Colors.bordeaux : Colors.inkMuted}>
+                    {(rolle === r.kode ? '● ' : '○ ') + r.label}
+                  </Mono>
+                </Pressable>
+              ))}
+            </View>
+            <Mono size={9} color={Colors.goldInk} style={{ marginTop: 8 }}>KILDE</Mono>
+            <ScrollView style={{ maxHeight: 140 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+              {kilder.map((k) => {
+                const label = `${k.titel}${k.udgave ? ` · ${k.udgave}` : ''}`;
+                return (
+                  <Pressable key={k.id} style={{ paddingVertical: 5 }} onPress={() => setKilde(k.id)}>
+                    <Body size={13} color={kilde === k.id ? Colors.bordeaux : undefined}>{label}</Body>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            <TextInput style={[editorStyles.addInput, { marginTop: 8 }]} placeholder="Bogens ordlyd"
+              placeholderTextColor={Colors.inkMuted} value={citat} onChangeText={setCitat} multiline />
+            <TextInput style={[editorStyles.addInput, { marginTop: 8 }]} placeholder="Side (valgfri)"
+              placeholderTextColor={Colors.inkMuted} value={side} onChangeText={setSide} />
+            <TextInput style={[editorStyles.addInput, { marginTop: 8 }]} placeholder="Periode (valgfri)"
+              placeholderTextColor={Colors.inkMuted} value={periode} onChangeText={setPeriode} />
+            <SheetButtons
+              onClose={onClose}
+              onGem={() => {
+                if (!kanGemme || !person || !kilde) return;
+                onGem({
+                  personId: person.personId, rolle, periodeRaw: periode.trim() || null,
+                  sourceId: kilde, sideTrykt: side.trim() || null, citat: citat.trim(),
+                });
+              }} />
+          </ScrollView>
+        </View>
+      </Modal>
+      {visPicker ? (
+        <PersonPicker onClose={() => setVisPicker(false)} onValg={(v) => setPerson(v)} />
+      ) : null}
+    </>
+  );
+}

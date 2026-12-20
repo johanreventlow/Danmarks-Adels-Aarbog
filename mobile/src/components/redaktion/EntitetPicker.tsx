@@ -16,7 +16,7 @@ export function EntitetPicker({ type, onValg, onClose }: {
   const liste = useMemo(() => {
     const base = type === 'organisation'
       ? (aux?.orgListe ?? []).map((o) => ({ id: o.id, navn: o.navn }))
-      : (aux?.godsListe ?? []).map((g) => ({ id: g.id, navn: g.navn }));
+      : (aux?.godsListe ?? []).filter((g) => g.slags !== 'ikke_gods').map((g) => ({ id: g.id, navn: g.navn }));
     const q = query.trim().toLowerCase();
     return q ? base.filter((x) => x.navn.toLowerCase().includes(q)) : base;
   }, [aux, type, query]);

@@ -22,6 +22,7 @@ import { FlytBarnSheet } from '../../../components/redaktion/FlytBarnSheet';
 import { UnionTypeSheet } from '../../../components/redaktion/UnionTypeSheet';
 import { BarnSheet } from '../../../components/redaktion/BarnSheet';
 import { SammeSomSheet } from '../../../components/redaktion/SammeSomSheet';
+import { godsRuteMedForvalg } from '../../../components/redaktion/godsRute';
 import { RelTilfoejSheet } from '../../../components/redaktion/RelTilfoejSheet';
 import { personEditorSheetStyles } from '../../../components/redaktion/personEditorSheetStyles';
 import { Body, BtnLabel, Mono, Serif } from '../../../components/Typography';
@@ -699,7 +700,11 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
       {pickerType ? (
         <EntitetPicker type={pickerType}
           onClose={() => setPickerType(null)}
-          onValg={(v) => setRelScratch({ ...v, rolle: '', periode: '' })} />
+          onValg={(v) => {
+            // #749: et ejerforhold kræver kilde — gods går via godsets skærm med personen forvalgt.
+            if (v.objektType === 'estate') router.push(godsRuteMedForvalg(id!, v) as never);
+            else setRelScratch({ ...v, rolle: '', periode: '' });
+          }} />
       ) : null}
       {relScratch ? (
         <RelTilfoejSheet scratch={relScratch} onClose={() => setRelScratch(null)}
