@@ -483,13 +483,19 @@ done
 # Steder fase 3 (Task 8): »Slet helt« tager strukturlåsen lige efter narrativlåsen. Mod red_flyt_fakta_sted på samme
 # faktum, mod red_fortryd_change_set af et sæt, der rører koblingerne (fact_stedform), og mod red_fortryd_change_set af
 # oprettelsen af et tredje, urørt sted (sættet rører place), venter den anden part på
-# strukturlåsen (positivt bevis: den ventende advisory-nøgle er daa-steder-struktur), og ingen ender i 40P01.
+# strukturlåsen (positivt bevis: den ventende advisory-nøgle er daa-steder-struktur; mod fortrydelserne er den siden B52b
+# daa-fortryd-slet), og ingen ender i 40P01.
 # Opsætning i kopien (committet): tre opdigtede steder; P's faktum koblet til det første; previewets hash hentes igen.
-struktur_venter() {
+# 7b L1b B52b: mod red_fortryd_change_set mødes parterne allerede ved fortryd/slet-låsen (sletningen delt, fortrydelsen
+# eksklusiv), før strukturlåsen; der er den ventende nøgle daa-fortryd-slet. Flytningen tager ikke fortryd/slet eksklusivt.
+laas_venter() {
   [ "$(a "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity s ON s.pid=l.pid
     WHERE s.datname=current_database() AND s.application_name='purge11_$1' AND NOT l.granted AND l.locktype='advisory'
-      AND l.classid::bigint=((hashtextextended('daa-steder-struktur',0)>>32)&4294967295)
-      AND l.objid::bigint=(hashtextextended('daa-steder-struktur',0)&4294967295)")" = 1 ]
+      AND l.classid::bigint=((hashtextextended('$2',0)>>32)&4294967295)
+      AND l.objid::bigint=(hashtextextended('$2',0)&4294967295)")" = 1 ]
+}
+struktur_venter() {
+  if [ "$kind" = flyt ]; then laas_venter "$1" daa-steder-struktur; else laas_venter "$1" daa-fortryd-slet; fi
 }
 ingen_doedlaas() { ! grep -q '40P01' "$out/$scen-S.log" "$out/$scen-W.log"; }
 for kind in flyt fortryd fortryd_sted; do
