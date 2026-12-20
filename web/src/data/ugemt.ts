@@ -1,0 +1,85 @@
+// Register over redaktionens formularer med ugemte ændringer (#552). Uden UI: dialogen er components/UgemtDialog.tsx, som
+// Redaktion monterer én gang. Uden en monteret dialog holdes intet tilbage; der ville ikke være nogen til at svare.
+// Importér ikke routeren her: registret bruges af mange formularer, og koblingen til den laves af Redaktion.
+import { useEffect, useRef } from 'react';
+
+type Formular = { noegle: string; navn: string; nulstil: () => void };
+// Posten er formularens ref, så navn og nulstil altid er dem fra seneste render.
+type Post = { current: Formular };
+const formularer = new Set<Post>();
+
+// Nøgler er led adskilt af kolon. Et præfiks rammer hele led, så »oplysning:-3« ikke også rammer »oplysning:-31«.
+const inden = (noegle: string, praefiks?: string) => praefiks === undefined || noegle === praefiks
+  || noegle.startsWith(praefiks.endsWith(':') ? praefiks : `${praefiks}:`);
+const beroerte = (praefiks?: string) => [...formularer].filter((p) => inden(p.current.noegle, praefiks));
+
+// Ved lukning af fanen spørger browseren selv. Lytteren findes kun, mens noget er ugemt.
+const vedLukning = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+function meld(post: Post) {
+  if (formularer.size === 0) window.addEventListener('beforeunload', vedLukning);
+  formularer.add(post);
+}
+function afmeld(post: Post) {
+  if (formularer.delete(post) && formularer.size === 0) window.removeEventListener('beforeunload', vedLukning);
+}
+
+/** Melder en formular som ugemt, mens `aendret` er sand: værdien afviger fra den, formularen åbnede med. */
+export function useUgemt({ noegle, navn, aendret, nulstil }: Formular & { aendret: boolean }): void {
+  const ref = useRef<Formular>({ noegle, navn, nulstil });
+  useEffect(() => { ref.current = { noegle, navn, nulstil }; });
+  useEffect(() => {
+    if (!aendret) return;
+    meld(ref);
+    return () => afmeld(ref);
+  }, [noegle, aendret]);
+}
+
+export function ugemteFormularer(praefiks?: string): { noegle: string; navn: string }[] {
+  return beroerte(praefiks).map(({ current: { noegle, navn } }) => ({ noegle, navn }));
+}
+
+// --- Spørgsmålet ---
+export type UgemtSpoergsmaal = { navne: string[]; praefiks?: string; fortsaet: () => void };
+let spoergsmaal: UgemtSpoergsmaal | null = null;
+const dialoger = new Set<() => void>();
+function saetSpoergsmaal(s: UgemtSpoergsmaal | null) {
+  if (spoergsmaal === s) return;
+  spoergsmaal = s;
+  dialoger.forEach((l) => l());
+}
+
+// Sand, hvis der nu bliver spurgt. Er et spørgsmål allerede åbent, afløses dets mål: det seneste forsøg vinder.
+function spoerg(fortsaet: () => void, praefiks?: string): boolean {
+  const ramt = dialoger.size ? beroerte(praefiks) : [];
+  saetSpoergsmaal(ramt.length ? { navne: ramt.map((p) => p.current.navn), praefiks, fortsaet } : null);
+  return ramt.length > 0;
+}
+
+/** Kører fortsaet straks, hvis intet (inden for praefiks) er ugemt; ellers spørges der først. Al oprydning hører til i fortsaet. */
+export function forladSikkert(fortsaet: () => void, praefiks?: string): void {
+  if (!spoerg(fortsaet, praefiks)) fortsaet();
+}
+
+/** Til routerens saetNavigationsvagt: holder navigationen, når der bliver spurgt. */
+export const ugemtVagt = (fortsaet: () => void): boolean => spoerg(fortsaet);
+
+// --- Kun til UgemtDialog ---
+export function abonnerUgemt(lytter: () => void): () => void {
+  dialoger.add(lytter);
+  return () => {
+    dialoger.delete(lytter);
+    if (!dialoger.size) spoergsmaal = null; // fx log ud: spørgsmålet må ikke dukke op igen efter næste login
+  };
+}
+export const hentUgemtSpoergsmaal = () => spoergsmaal;
+export function svarUgemt(forlad: boolean): void {
+  const s = spoergsmaal;
+  if (!s) return;
+  saetSpoergsmaal(null);
+  if (!forlad) return;
+  for (const post of beroerte(s.praefiks)) {
+    post.current.nulstil();
+    afmeld(post); // straks, så navigationen i fortsaet ikke spørger igen
+  }
+  s.fortsaet();
+}

@@ -4,7 +4,8 @@
 // staging (red_suggest). Øvetilstand viser, hvad der ville ske; ellers skriver den. Pixel-tro mod designet,
 // men struktur er ren React (ikke prototypens DCLogic).
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { navigate, usePath } from './router';
+import { navigate, saetNavigationsvagt, usePath } from './router';
+import { forladSikkert, ugemtVagt, useUgemt } from './data/ugemt';
 import { Link } from './Link';
 import { personPath } from './data/nav';
 import { sammeSomEtiket } from './data/sammeSom';
@@ -63,6 +64,7 @@ import { initials } from './data/format';
 import { NarrativRenderer } from './components/NarrativRenderer';
 import { Lightbox } from './components/Lightbox';
 import { MediaDetaljeOverlay, MEDIA_FAKTA_ETIKET } from './components/MediaDetaljeOverlay';
+import { UgemtDialog } from './components/UgemtDialog';
 import { bekraeftLinje, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './components/BekraeftDialog';
 import { KildepersonaKo } from './components/KildepersonaKo';
 import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, type KildeValg } from './components/KildeFelt';
@@ -87,6 +89,7 @@ const BOGENS_UDSAGN = { chip: 'Fra bogen', tekst: 'Bogens udsagn slettes ikke. E
 const KILDE_UKENDT = { chip: 'Kilden kunne ikke kontrolleres', tekst: 'Rækken kan ikke fjernes, før kilden er kontrolleret.' };
 // Fortrydelsesløfter i bekræftelserne (#552): kun det, der faktisk kan fortrydes, må siges at kunne det.
 const KAN_IKKE_FORTRYDES = 'Kan endnu ikke fortrydes herfra.';
+const feltEtiket = (felt: string) => [...FELT_DEFS, ...EKSTRA_FELT_DEFS].find(([k]) => k === felt)?.[1] ?? felt;
 const beskyttelse = (r: PersonRelation) => (r.fraBogen ? (r.kildeUkendt ? KILDE_UKENDT : BOGENS_UDSAGN) : undefined);
 // Change-arter der kan ændre et materiale-galleri (Slice 0h) — bruges til at afgøre om
 // person-editorens/objekt-editorens medieliste skal genhentes efter et gemt kald.
@@ -176,6 +179,8 @@ function retKildeStart(o: Oplysning): KildeValg {
 // Medlemmer (ikke-redaktør) sender forslag via red_suggest, som kun bærer fritekst (spec: forslagskøen røres ikke). De
 // beholder derfor fritekstfeltet fra før #389, og »Ret« forudfylder det med visningsstrengen som før.
 const retFritekstStart = (o: Oplysning): KildeValg => ({ ...TOM_KILDE, note: kildeAf(o) === 'ingen kilde' ? '' : kildeAf(o) });
+const sammeKilde = (a: KildeValg, b: KildeValg) =>
+  a.sourceId === b.sourceId && a.sideTrykt === b.sideTrykt && a.bogensOrd === b.bogensOrd && a.note === b.note;
 
 // Fritekst-kildefeltet fra før #389 (til medlemmer): kun noten bruges; uden bog sendes den som p_kilde_fritekst.
 function FritekstKilde({ vaerdi, onChange, placeholder, style }: {
@@ -404,6 +409,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [editingAssert, setEditingAssert] = useState<number | null>(null);
+  // Det, »Redigér oplysning« åbnede med: afviger felterne herfra, er der ugemt tekst (#552).
+  const [retStart, setRetStart] = useState<{ assertionId: number; felt: string; vaerdi: string; dato: string; kilde: KildeValg } | null>(null);
   // »Ret læsefejl« (decisions 2026-11-20): OCR-rettelse af en kildepåstand på stedet.
   const [laesefejlAssert, setLaesefejlAssert] = useState<number | null>(null);
   const [addingFact, setAddingFact] = useState<number | null>(null);
@@ -491,6 +498,31 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const kv = (k: string) => kildeValg[k] ?? TOM_KILDE;
   const setKv = (k: string, v: KildeValg) => setKildeValg((s) => ({ ...s, [k]: v }));
   const aabnKilde = (k: string, v: KildeValg = TOM_KILDE) => { setKv(k, v); setKildeFejl((s) => ({ ...s, [k]: '' })); };
+
+  // --- Ugemte ændringer (#552) --- Kun redaktionen: for et medlem er adfærden uændret.
+  // Vagten og dialogen findes kun, mens arbejdsbordet er vist; log ud (eller et brugerskifte) fjerner begge.
+  useEffect(() => { saetNavigationsvagt(ugemtVagt); return () => saetNavigationsvagt(null); }, []);
+  const retNoegle = 'ed:' + editingAssert;
+  useUgemt({
+    noegle: `oplysning:${editingAssert}`, navn: `Oplysning: ${retStart ? feltEtiket(retStart.felt) : ''}`,
+    aendret: role === 'redaktion' && editingAssert !== null && retStart?.assertionId === editingAssert
+      && (sc(retNoegle + ':v', retStart.vaerdi) !== retStart.vaerdi || sc(retNoegle + ':d', retStart.dato) !== retStart.dato
+        || !sammeKilde(kv(retNoegle), retStart.kilde)),
+    // Indtastningen ryddes ikke her: aabnRet skriver startværdierne igen, hver gang formularen åbnes.
+    nulstil: () => setEditingAssert(null),
+  });
+  useUgemt({
+    noegle: `upload:${entity}:${recordId}`, navn: `Valgt billede: ${mediaPick?.file.name ?? ''}`,
+    aendret: role === 'redaktion' && mediaPick !== null,
+    nulstil: () => { setMediaDedup(null); setMediaPick(null); },
+  });
+  const aabnRet = (felt: string, o: Oplysning) => {
+    const n = 'ed:' + o.assertionId;
+    const start = { assertionId: o.assertionId, felt, vaerdi: o.vaerdi, dato: o.dateRaw ?? '',
+      kilde: role === 'redaktion' ? retKildeStart(o) : retFritekstStart(o) };
+    setLaesefejlAssert(null); setAddingFact(null); setEditingAssert(o.assertionId); setRetStart(start);
+    setSc(n + ':v', start.vaerdi); setSc(n + ':d', start.dato); aabnKilde(n, start.kilde);
+  };
   const refreshMediaBibliotek = useCallback(() => {
     fetchMediaBibliotek().then(setMediaBibliotek).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
   }, []);
@@ -554,8 +586,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // editor — uden at skifte til liste-visning ville URL'en pege på personen, men brugeren ville
   // stadig se griddet, ikke editoren linket lover.
   const handleKvOpenPerson = useCallback((id: string) => {
-    setPersonVisning('liste');
-    openRecord('person', id);
+    forladSikkert(() => { setPersonVisning('liste'); openRecord('person', id); });
   }, [setPersonVisning]);
   // Gemning erstatter KUN den returnerede række (matchet på personId) — griddet genhentes
   // aldrig i sin helhed efter et gemt kald (Global Constraints). Kaster videre ved fejl, så
@@ -613,16 +644,16 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     fetchLineages().then(setLineages).catch(() => setLineages([]));
   }, [entity, lineages.length]);
 
-  // Skift entitets-fane (sidebar-nav) — rydder valgt record + søgefelt, matcher original adfærd.
-  const goToEntity = (e: string) => {
-    setEntity(e); setRecordId(null); setQuery('');
+  // Navigationen kan holdes af vagten (ugemt tekst, #552): valget skifter derfor først, når adressen gør (effekten på path
+  // nedenfor), og alt andet, der skal ske sammen med den, ligger i forladSikkert.
+  // Skift entitets-fane (sidebar-nav) — rydder valgt record + søgefelt, matcher original adfærd. recordId ryddes her, fordi
+  // den automatisk valgte person ikke står i adressen: et klik på »Personer« ændrer så ikke path.
+  const goToEntity = (e: string) => forladSikkert(() => {
+    setRecordId(null); setQuery('');
     navigate(redaktionPath(e, null));
-  };
+  });
   // Åbn en bestemt record (record-liste-klik + "Åbn person"-links i familie/relations-visningen).
-  const openRecord = (e: string, id: string) => {
-    setEntity(e); setRecordId(id);
-    navigate(redaktionPath(e, id));
-  };
+  const openRecord = (e: string, id: string) => navigate(redaktionPath(e, id));
   // Synkroniserer entity/recordId med den AKTUELLE URL (usePath() reagerer BÅDE på egne
   // navigate()-kald OG på browserens back/forward — /simplify-fund: erstatter en hånd-rullet
   // window.addEventListener('popstate', …) med den delte hook router.ts allerede eksponerer).
@@ -631,7 +662,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     setEntity(p.entity);
     setRecordId(p.recordId);
   }, [path]);
-  useEffect(() => { setMediaDedup(null); }, [entity, recordId]);
+  // Et andet emne efterlader ingen åben rettelse eller valgt fil (de ville ellers stå som ugemte uden at kunne ses).
+  useEffect(() => { setMediaDedup(null); setMediaPick(null); setEditingAssert(null); }, [entity, recordId]);
   // Navigation kan ikke annullere et allerede sendt RPC-kald, men invaliderer dets UI-resultat,
   // så en sen completion aldrig lukker eller overskriver editoren for en anden person.
   useEffect(() => { storySaveGuardRef.current.invalidate(); }, [entity, recordId]);
@@ -1068,7 +1100,6 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     ].filter(Boolean).join(' og ');
     return `Billedet har også ${dele}.${omtaler > 0 ? ' Omtaler fjernes ikke.' : ''}`;
   };
-  const feltEtiket = (felt: string) => [...FELT_DEFS, ...EKSTRA_FELT_DEFS].find(([k]) => k === felt)?.[1] ?? felt;
   const medieTitel = (m: { titel: string | null; slags: string }) => m.titel || mediaSlagsLabel(m.slags) || 'Billede uden titel';
   // Spørg før et billede fjernes fra det sted, der er åbent. Værdierne er dem, der er vist nu; udfoer rammer præcis den relation.
   const spoergFjernBillede = (m: { id: string; titel: string | null; slags: string }, relationId: string, subjekt: { subjektType: string; subjektId: string }, fra?: string) => {
@@ -1168,7 +1199,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     if (!res || res.dryRun) return;
     refreshGodser();
     const nyId = 'result' in res ? res.result : null;
-    if (nyId != null) { setQuery(''); openRecord('estate', String(nyId)); }
+    if (nyId != null) forladSikkert(() => { setQuery(''); openRecord('estate', String(nyId)); });
   };
 
   // #553: opret personen; ved LIVE genindlæses personlisten og modellen, og personen åbnes — eller kobles straks, når
@@ -1185,7 +1216,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     try { setPersons(await fetchRedaktionPersoner()); } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
     loadModel({ collapse: false }).then(setModel).catch(() => {});
     if (ctx?.derefter) ctx.derefter(nyId);
-    else { setQuery(''); openRecord('person', nyId); }
+    else forladSikkert(() => { setQuery(''); openRecord('person', nyId); });
   };
 
   // Fortryd fra historik-panelet (issue #144): samme submitChange-flow som run(), men med
@@ -1318,7 +1349,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     void gemStoryNu(personId);
   };
 
-  const doLogout = () => { signOut().catch(() => {}); onLogout(); };
+  const doLogout = () => forladSikkert(() => { signOut().catch(() => {}); onLogout(); });
 
   // Kvalitetsark-tilstand er kun reelt aktiv når rollen faktisk er redaktion — falder tilbage
   // til den almindelige liste/editor hvis session udløber eller entiteten skiftes væk, uden at
@@ -1403,6 +1434,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       {renderMediaDetalje()}
       {renderMediaDedupDialog()}
       {bekraeftDialog}
+      <UgemtDialog />
     </div>
   );
 
@@ -1593,7 +1625,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 const antalBrug = m.antalAfbildet + m.antalMentions;
                 const alder = m.koeer.includes('strandede') ? formatMedieAlder(m.createdAt) : null;
                 return (
-                  <div key={m.id} onClick={() => { openRecord('media', m.id); setMediaDetalje({ id: m.id, subjektType: 'media', subjektId: m.id }); }}
+                  <div key={m.id} onClick={() => forladSikkert(() => { openRecord('media', m.id); setMediaDetalje({ id: m.id, subjektType: 'media', subjektId: m.id }); })}
                     style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px', borderRadius: 9, cursor: 'pointer', background: m.id === recordId ? T.surfaceSunken : 'transparent', opacity: m.uploadStatus === 'fjernet' ? .55 : 1 }}>
                     {erBillede ? <SignedImg src={m.thumbUrl!} alt={m.titel ?? m.slags} style={{ width: 42, height: 42, borderRadius: 7, objectFit: 'cover', background: T.surfaceSunken, flex: 'none' }} />
                       : <span style={{ width: 42, height: 42, borderRadius: 7, background: T.surfaceSunken, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: T.inkMuted, flex: 'none', fontSize: 17 }}>▤<small style={{ fontSize: 8 }}>{mediaSlagsLabel(m.slags)}</small></span>}
@@ -2332,8 +2364,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         fletKandidater={fletKandidater}
         fakta={mediaFakta}
         onClose={() => {
-          setMediaDetalje(null); setMediaLightbox(null);
-          if (entity === 'media') { setRecordId(null); navigate(redaktionPath('media', null)); }
+          const luk = () => { setMediaDetalje(null); setMediaLightbox(null); };
+          if (entity !== 'media') { luk(); return; } // vinduet ligger oven på emnet; intet forlades
+          forladSikkert(() => { luk(); setRecordId(null); navigate(redaktionPath('media', null)); });
         }}
         onPreview={() => {
           const i = lightboxItems.findIndex((x) => x.id === m.id);
@@ -2636,7 +2669,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               {!o.erKonklusion && <div onClick={() => run({ art: 'setKonklusion', subjektType: 'person', subjektId: pid, assertionId: String(o.assertionId) }, 'Konklusion')} style={{ fontSize: 12, fontWeight: 600, color: T.success, border: '1px solid rgba(31,91,58,.4)', borderRadius: 7, padding: '6px 9px', cursor: 'pointer', whiteSpace: 'nowrap' }}>Gør til konklusion</div>}
               <div style={{ display: 'flex', gap: 4 }}>
                 {role === 'redaktion' && kanRetteLaesefejl(f, o) && <span onClick={() => { setLaesefejlAssert(o.assertionId); setEditingAssert(null); setAddingFact(null); setSc(lfKey + ':v', laesefejlStartvaerdi(f, o)); setSc(lfKey + ':ok', ''); }} title="Ret læsefejl" style={iconBtn}>Aa</span>}
-                <span onClick={() => { setLaesefejlAssert(null); setEditingAssert(o.assertionId); setAddingFact(null); setSc('ed:' + o.assertionId + ':v', o.vaerdi); aabnKilde(edKey, binder ? retKildeStart(o) : retFritekstStart(o)); }} title="Redigér" style={iconBtn}>✎</span>
+                <span onClick={() => aabnRet(f.felt, o)} title="Redigér" style={iconBtn}>✎</span>
                 {/* Kun redaktørens egne oplysninger (uforanderlig eksplicit false) kan slettes; importerede kildepåstande er uforanderlige (review trin B, 1d.1-02). Fail-closed: mangler feltet, vises knappen ikke. */}
                 {o.uforanderlig === false && <button type="button" aria-label={`Slet oplysningen ${visVaerdi(f.felt, o) || '—'}`} title="Slet"
                   onClick={() => {
@@ -3108,7 +3141,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               <div style={{ fontSize: 13.5, color: T.inkMuted, lineHeight: 1.5, marginBottom: 11 }}>
                 Mediet skal genoprettes fra filsiden. Upload-arket genopretter det ikke automatisk.
               </div>
-              <Link href={decision.route} onNavigate={() => { afslut(); navigate(decision.route); }}
+              <Link href={decision.route} onNavigate={() => forladSikkert(() => { afslut(); navigate(decision.route); })}
                 style={{ ...btnGreen, display: 'inline-block' }}>Åbn filsiden</Link>
             </>
           ) : decision.kind === 'kladde' ? (
