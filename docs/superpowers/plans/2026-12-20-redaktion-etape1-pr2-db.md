@@ -319,8 +319,8 @@ Former: `koer-blok.zsh` (tørløb: udtræk + SHA-kontrol), `--backup` (pg_dump -
 
 ## Efter planen (controller og projektejer, ikke implementer)
 
-- **Før Task 1, CORS-forprøve (afgør om PR 3's header holder; projektejeren eller controlleren, ikke implementeren):** `curl -s -o /dev/null -D - -X OPTIONS 'https://xjnvdhajfyrcytatnzos.supabase.co/rest/v1/rpc/red_historik' -H 'Origin: https://danmarks-adels-aarbog.vercel.app' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: apikey,authorization,content-type,x-daa-handling'`. Forventet: `access-control-allow-headers` indeholder `x-daa-handling` eller `*`. Ellers skal nøglen have en anden bærer (fx en parameter), før PR 3 planlægges; PR 2's kolonne og NULL-adfærd er uændret.
-
+- **CORS-forprøve: KØRT 20/12 (controller).** OPTIONS mod `…/rest/v1/rpc/hist_for_subjekt` med `Access-Control-Request-Headers: authorization,apikey,content-type,x-daa-handling` gav `access-control-allow-headers: authorization,apikey,content-type,x-daa-handling` og `allow-origin: *`. Headeren holder; PR 3's design står.
+- **Prods Postgres: 17.6** (`server_version_num` 170006, læst 20/12 via read-only MCP). `--foer`-kontrollen `>= 160000` beholdes som vagt.
 - Hele CI-jobbene lokalt (node + SQL); draft-PR med titlen `[MERGE IKKE – prod-DDL først] feat(db): redaktionens tillid, databasedelen (#552)` og linjen »mobil: fejlkoden `RELATION_BOGENS_UDSAGN` oversættes via @daa/core her; nyt historikpanel og øvetilstand følger i issue #…« (issue oprettes). Skriv i #397, at fuld personsletning ikke rydder navne i andres gamle tekster i `change_event` (spec »Sikkerhed«).
 - Opus-review af hele grenen før prod (projektets regel). Tjek `origin/main` for nye DB-ændringer før push og før prod-DDL.
 - Projektejeren kører runbooken. Merge først efter `--efter` er grøn; derefter PR 3.
