@@ -29,7 +29,7 @@ vi.mock('../data/personPurge', async (importOriginal) => ({
   fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../data/auth', () => ({
-  currentSession: mocks.currentSession, signIn: vi.fn(), signOut: vi.fn(),
+  currentSession: mocks.currentSession, onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn(),
 }));
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),
@@ -87,7 +87,7 @@ test('efter »Ja, sæt som afdød« i LIVE viser knappen afdød og tilbyder kun 
   render(<Redaktion />);
   const knap = await screen.findByRole('button', { name: 'Levende' });
   expect(knap.getAttribute('aria-pressed')).toBe('true');
-  fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+  fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
   fireEvent.click(knap);
   fireEvent.click(screen.getByRole('button', { name: 'Ja, sæt som afdød' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Levende' }).getAttribute('aria-pressed')).toBe('false'));

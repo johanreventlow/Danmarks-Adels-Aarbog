@@ -1,8 +1,9 @@
 import { useEffect, useId, useState } from 'react';
 import { hentFaktaDetaljer, hentNavneformer, type Navneform, type RegisterSted } from '../../data/kortredaktoer';
 import { laesFlytSvar, strukturFejl, type StrukturFejl } from '../../data/redaktionWrite';
+import { forladSikkert, kasserUgemt, useMeldGemt, useUgemt } from '../../data/ugemt';
 import { T } from '../../theme';
-import { Dialog, dialogFelt, dialogLabel } from './Dialog';
+import { Dialog, dialogFelt, dialogLabel, type DryRunTekst } from './Dialog';
 import { FejlVisning } from './Navneformer';
 import type { StedDialogProps } from './StedPlacering';
 import { StedVaelger } from './StedVaelger';
@@ -31,19 +32,23 @@ function kvitteringslinjer(factIds: string[], detaljer: Map<string, string>, for
 }
 
 export function FlytDialog({
-  fraSted, factIds, register, laastIds, travl = false, dryRunTekst,
+  fraSted, factIds, register, laastIds, travl = false, dryRunTekst, advar = false, ugemtPaaStedet,
   korMedKvittering, vaelgSted, onMarkeret, onLuk,
 }: Pick<StedDialogProps, 'register' | 'laastIds' | 'korMedKvittering' | 'vaelgSted'> & {
   fraSted: RegisterSted;
   factIds: string[];
   travl?: boolean;
-  dryRunTekst?: string;
+  dryRunTekst?: DryRunTekst | null;
+  advar?: boolean;
+  /** Det ugemte på siden, der hører til et sted, og som går tabt, hvis stedet forsvinder. */
+  ugemtPaaStedet?: StedDialogProps['ugemtPaaStedet'];
   onMarkeret: (id: string | null) => void;
   onLuk: () => void;
 }) {
   const feltId = useId();
   const [tilId, setTilId] = useState<string | null>(null);
-  const [navneform, setNavneform] = useState(() => erRelativOrdlyd(fraSted.navn) ? '' : fraSted.navn ?? '');
+  const [startNavneform] = useState(() => erRelativOrdlyd(fraSted.navn) ? '' : fraSted.navn ?? '');
+  const [navneform, setNavneform] = useState(startNavneform);
   const [detalje, setDetalje] = useState('');
   const [kildeLaesning, setKildeLaesning] = useState<{
     factIds: string[]; svar: ReturnType<typeof faellesDetalje> | StrukturFejl;
@@ -88,6 +93,17 @@ export function FlytDialog({
     factIds.length > 0 && nuvaerende?.ens === true && (!feltNavneform || former != null) && !laast && !optaget;
   const fejl = feedback === 'dryRun' ? null : feedback;
   const luk = () => { if (!optaget) onLuk(); };
+  const noegle = `kort:flyt:${fraSted.id}`;
+  const meldGemt = useMeldGemt();
+  const nyNavneform = navneform.trim() !== startNavneform.trim();
+  useUgemt({
+    noegle, navn: `Flyt fra ${fraSted.navn || 'Uden navn'}`, aendret: advar && (tilId !== null || nyNavneform || !!detalje.trim()),
+    tekst: [tilId !== null ? `til ${tilNavn}` : '', nyNavneform ? navneform.trim() : '', detalje.trim()].filter(Boolean).join(' · '),
+    nulstil: () => { setTilId(null); setNavneform(startNavneform); setDetalje(''); },
+  });
+  // Et sted, der kun er en relativ henvisning, slettes af databasen, når det er tømt.
+  const kanForsvinde = fraSted.type === 'relativ_henvisning' || erRelativOrdlyd(fraSted.navn);
+  const gaarTabt = kanForsvinde ? ugemtPaaStedet?.(fraSted.id) : undefined;
 
   function vaelgMaal(id: string | null) {
     if (id !== tilId) setMaalLaesning(null);
@@ -114,6 +130,8 @@ export function FlytDialog({
           try {
             slettetRelativt = laesFlytSvar(resultat).slettetRelativt;
           } catch { /* ukendt svar */ }
+          if (slettetRelativt?.length && gaarTabt) kasserUgemt(gaarTabt.noegler);
+          meldGemt(noegle);
           vaelgSted(slettetRelativt !== null && slettetRelativt.length === 0 ? fraSted.id : til.id);
           const detaljer = await hentFaktaDetaljer(afsendteIds);
           return kvitteringslinjer(afsendteIds, detaljer, afsendtForventning);
@@ -135,7 +153,7 @@ export function FlytDialog({
   }
 
   return (
-    <Dialog titel="Flyt valgte til…" onLuk={luk} dryRunTekst={feedback === 'dryRun' ? dryRunTekst : undefined}>
+    <Dialog titel="Flyt valgte til…" onLuk={() => { if (!optaget) forladSikkert(onLuk, noegle); }} dryRunTekst={feedback === 'dryRun' ? dryRunTekst : undefined}>
       <fieldset disabled={optaget} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, fontSize: 13 }}>
         <StedVaelger label="Mål" register={register} udelad={new Set([fraSted.id])} udeladTyper={UDELAD_TYPER}
           valgt={tilId} onVaelg={vaelgMaal} />
@@ -143,7 +161,6 @@ export function FlytDialog({
         <input id={`${feltId}-form`} aria-describedby={`${feltId}-form-hjaelp`} style={dialogFelt} value={navneform}
           onChange={(e) => {
             setNavneform(e.target.value);
-            if (!e.target.value.trim()) setDetalje('');
             setFeedback(null);
           }} />
         <p id={`${feltId}-form-hjaelp`} style={{ marginTop: 4 }}>
@@ -152,7 +169,7 @@ export function FlytDialog({
         </p>
         <label htmlFor={`${feltId}-detalje`} style={dialogLabel}>Detalje (vises ved begivenheden i Livsrejse og på kortet)</label>
         <input id={`${feltId}-detalje`} aria-describedby={`${feltId}-detalje-hjaelp`} style={dialogFelt}
-          value={detalje} disabled={!feltNavneform} onChange={(e) => { setDetalje(e.target.value); setFeedback(null); }} />
+          value={feltNavneform ? detalje : ''} disabled={!feltNavneform} onChange={(e) => { setDetalje(e.target.value); setFeedback(null); }} />
         <p id={`${feltId}-detalje-hjaelp`} style={{ marginTop: 4 }}>
           Detaljen er offentlig stedtekst — skriv aldrig noget om en person her.
         </p>
@@ -175,6 +192,12 @@ export function FlytDialog({
         {til && maalDetalje !== null ? <p>Målet har allerede navneformen med detaljen {visDetalje(maalDetalje)} (forventet)</p> : null}
         {!feltNavneform && nuvaerende?.detalje != null ? <p>Præciseringen forsvinder fra {factIds.length} begivenheder.</p> : null}
         {til ? <p>{factIds.length} begivenheder flyttes. Bogens ordlyd bevares, og flytningen kan fortrydes i ›{tilNavn}‹s Historik.</p> : null}
+        {gaarTabt?.linjer.length ? (
+          <div>
+            Forsvinder ›{fraSted.navn || 'Uden navn'}‹, når det er tømt, går dette også tabt. Det er ikke gemt:
+            <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>{gaarTabt.linjer.map((linje, i) => <li key={i}>{linje}</li>)}</ul>
+          </div>
+        ) : null}
         {laast ? <p style={{ color: T.danger }}>Låst: ny import kan stadig fortrydes</p> : null}
         {fejl ? <FejlVisning fejl={fejl} /> : null}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>

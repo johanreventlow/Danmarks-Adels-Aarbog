@@ -1,5 +1,78 @@
 # Changelog
 
+## 2026-12-20 — Redaktionen på web: kvittering, spørgsmål før sletning og advarsel før ugemt tekst går tabt (#552)
+
+Redaktøren på web kan nu se, hvad »Gem« gjorde, bliver spurgt, før noget slettes, og mister ikke skrevet tekst ved et
+uheld. Første del af etape 1 (`docs/superpowers/specs/2026-12-20-redaktion-etape1-tillid-design.md`); kun web, ingen
+databaseændring. Mobil: følger i issue, spærringen kommer til mobilen med databasen i PR 2.
+
+- **Kvittering i almindeligt dansk** efter hver skrivning (»Død rettet«). I øvetilstand står der, hvad der ville ske, og
+  at intet er gemt, og formularen med det skrevne bliver stående. RPC-navn og JSON ligger kun foldet sammen under
+  »Teknisk«. Båndet øverst hedder »Øvetilstand: intet bliver gemt« med knappen »Slå fra«.
+- **Spørgsmål før sletning:** slet oplysning, fjern embede, gods, billede, barn eller part, permanent sletning af en
+  person eller et billede, erstat billede, kassér kladde og skift af synlighed (person og historie) viser først, hvad det
+  rammer. Fokus står på »Annullér«, og Escape annullerer. Hvor handlingen ikke kan gøres om (slet oplysning, slet
+  relation, fjern samme person), står der »Kan endnu ikke fortrydes herfra«, ikke et løfte om historikken. Biografiers
+  »Publicér« spørger kun, hvis der er ugemt tekst i posten. »Publicér valgte« og »Publicér hele udgaven« i Sammenlign
+  udgaver spørger redaktøren og siger, hvor mange det gælder. »Fjern punkt« på kortet spørger også; er stedet et godssted, og
+  har stedet intet overordnet sted med punkt, siger dialogen, at godser på stedet stadig kan blive vist ved sognets eller
+  herredets punkt.
+- **Bogens embeder og ejerforhold** har ingen fjern-knap i redaktionen. Rækken siger »Fra bogen« og »Bogens udsagn
+  slettes ikke. Er det læst forkert, rettes det.« Kan kilden ikke kontrolleres, står det. Et forkert embede fra bogen
+  kan derfor hverken slettes eller rettes på skærmen, før senere etaper. En ejer, der er tilføjet i redaktionen på godset,
+  gemmes også som bogens udsagn og kan ikke fjernes fra personsiden; en fejl må gøres om i godsets ændringshistorik.
+- **Advarsel før ugemt tekst går tabt:** et klik på en anden person, tilbage- eller frem-knappen og lukning af fanen
+  spørger, om redaktøren vil blive eller forlade. »Bliv« lader adresse, person og tekst stå. Det gælder personsidens
+  formularer, biografier, historier, billedfelter, familie, gods (også »Tilføj ejer« med en forvalgt person),
+  våbenejere, kortredaktøren (punkt, navn, flytning), OCR-panelet og begrundelser i feed-styringen.
+- **Logout lukker altid:** bliver redaktøren logget ud, eller skifter brugeren, i en anden fane, lukkes arbejdsbordet
+  straks, også med ugemt tekst og åbne dialoger, for siden viser oplysninger om nulevende. Et svar, der kommer bagefter,
+  åbner intet. »Opret person«, afvisning af flere kandidater og sammenlægning af steder fortsætter ikke i den næste
+  brugers navn. Kun redaktørens eget »Log ud« spørger først.
+- **Browserprøver (19, tre kørsler i træk):** `web/e2e/redaktion-tillid.spec.ts` og `web/e2e/router-historik.spec.ts`
+  trykker rigtigt på tilbage og frem, også hurtigt to gange og efter genindlæsning. »Annullér« og Escape er prøvet med
+  øvetilstand slået fra, så et udført kald ville kunne ses. De kører mod en mock, der registrerer og afviser enhver
+  skrivning, så »intet skrevet« er et bevis. Alle data er opdigtede.
+- **Kendte rester:** øvetilstand er stadig slået til ved hver indlæsning. »Fortryd« i kvitteringen og et nyt
+  historikpanel kommer i PR 3. Spærringerne er kun håndhævet i webappen, ikke i databasen (PR 2); mobil og scripts kan
+  stadig slette bogens udsagn. To redaktører, der retter samme sted eller gods samtidig, kan stadig overskrive
+  hinanden; det kræver en versionsvagt i databasen. Skifter brugeren i en anden fane, mens et billede sendes eller
+  erstattes, eller mens »Prøv oprydning igen« kører, kan resten stadig blive sendt i den næste brugers navn (PR 3).
+  Svarer databasen aldrig, bliver en bekræftelsesdialog stående til genindlæsning (PR 3). Browserprøverne kører ikke mod en rigtig base, og ændringerne er
+  endnu ikke prøvet i preview sammen med projektejeren.
+
+## 2026-12-20 — Redaktionen lukker ved logout i en anden fane; »Sammenlign udgaver« viser bogens forbehold
+
+Ingen ændring for læserne og ingen databaseændring.
+
+- **Logout og brugerskift (PR #770, #763):** stod redaktionen åben i én fane, mens man loggede ud eller skiftede bruger
+  i en anden, blev redaktørens data stående, også om levende. Nu lukker arbejdsbordet straks, og login-skærmen forklarer
+  hvorfor. Ugemt tekst tabes (beslutning i `docs/decisions.md`). Fornyet login for samme bruger ændrer intet.
+- **Data i hukommelsen:** datasættet bag »Sammenlign udgaver« og fold-prognosen ryddes ved logout, ved brugerskift, når
+  redaktionen forlades, og efter et forsøg på fuld sletning.
+- **Mobil:** personredaktøren og ændringshistorikken lukker ved logout og starter forfra ved brugerskift.
+- **»Sammenlign udgaver« (PR #762, #476):** årstal vises med bogens forbehold (»ca.«, »efter«, »ung«) på web og mobil.
+  Matchscore og fold-prognose er uændrede. Listen vises kun til redaktører, også når den ligger i hukommelsen.
+- **Kendte rester:** er login udløbet, og er man offline ved »Log ud«, kan en genindlæsning logge ind igen. Fejler
+  rolleopslaget ved login, netop som en anden logger ind i en anden fane, kan den anden blive logget ud. En person, der
+  slettes helt, mens »Sammenlign udgaver« åbnes, kan stå på skærmen, til siden åbnes igen. Mobilens oversigt kan nå at
+  tegne én gang med den forrige brugers konflikter. Ikke prøvet med rigtige faner og rigtigt login.
+
+## 2026-12-20 — »Er vi i familie?« kender ægtefæller og forskellige linjer; forsidens datafil og låsetesten rettet
+
+Ingen databaseændring.
+
+- **»Er vi i familie?« (web, PR #768, #444):** har to personer ingen fælles ane, siger siden nu, hvis de er ægtefæller,
+  eller hvilken linje de hver især hører til, og at Aarbogen ikke viser, hvordan linjerne hænger sammen. Ellers er
+  teksten som før. Regel: `ingenForbindelseTekst` i `packages/core/src/slaegtskab.ts`; beslutning i `docs/decisions.md`.
+- **Forsidens datafil (PR #766, #462):** `/api/forside-data?x=…` gav et nyt byg (målt 9,5 s på preview) for hver ny
+  query, fordi Vercels cache-nøgle omfatter den. Kald med query får nu en 308 til adressen uden query før byg og
+  databasekald (0,2 s). Prøvet i prod.
+- **Låsetesten i writer-jobbet (PR #769, #752):** fejlede tilfældigt, fordi `pg_stat_activity` fryses ved første opslag
+  i en åben transaktion. Øjebliksbilledet ryddes nu før hvert opslag; en bevidst forsinkelse i testen er regressionsværn.
+- **Kendte rester:** mobilens »Er vi i familie?« har stadig den gamle tekst (#444). Den holstenske linje er stadig ikke
+  koblet til de øvrige linjer i data.
+
 ## 2026-12-20 — Livsrejse-kortet i fuld skærm på mobil; minikort starter på landsdelsniveau
 
 Kortene på person- og godssiderne starter nu højst på landsdelsniveau (zoom 7 frem for 10,5), så man kan se, hvor i
@@ -28,7 +101,7 @@ Ingen ændring for læserne. Udviklingsværktøj.
 - **`/phone-build`** tjekker gren, `mobile/.env` (uden at åbne den), iPhone, udviklerdiskbillede og certifikat; selve
   bygget kører projektejeren med sit eget script.
 - **`.githooks/pre-push`** (typetjek før push) er et forslag; slås til med `git config core.hooksPath .githooks`.
-- **Kendt rest:** writer-jobbets låsetest fejler tilfældigt; årsag og rettelse i #752.
+- **Kendt rest:** writer-jobbets låsetest fejler tilfældigt; rettet samme dag i PR #769 (#752).
 
 ## 2026-12-20 — Dataaudit runde 3: Detlefs biografi er hel, og Henning Pogwischs dødsår står i begge udgaver
 

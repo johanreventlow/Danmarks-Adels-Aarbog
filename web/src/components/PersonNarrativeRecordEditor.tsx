@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Change } from '../data/redaktionWrite';
+import { forladSikkert, useMeldGemt } from '../data/ugemt';
+import type { BekraeftValg } from './BekraeftDialog';
+import { UgemtFelt } from './UgemtFelt';
 import {
   fetchOverviewMarks,
   fetchPersonNarrativeRecords,
@@ -14,16 +17,32 @@ export type NarrativFokus = { sourceId: number | null; narrativeId: number; klau
 
 type Props = {
   personId: number;
+  // Tæller op, når posterne kan være ændret udefra (fx en fortrudt publicering): de hentes igen, og ugemte rettelser står.
+  revision?: number;
+  advar?: boolean; // ugemte rettelser meldes kun for redaktionen
   onChange: (change: Change, title: string) => Promise<boolean>;
   fokus?: NarrativFokus | null;
   onFokus?: (fundet: boolean) => void;
+  // Required (#552): Kassér kladde spørger først. Ejeren (Arbejdsbord) viser dialogen; for medlemmer udfører den straks.
+  spoerg: (valg: BekraeftValg) => void;
 };
 
-type Conflict = {
-  recordId: string;
-  localText: string;
-  serverText: string;
+// Én post (kildepost eller overgangsbiografi) er altid i præcis ét trin (#552):
+//   intet trin     hvile: serverens tekst eller en ugemt rettelse; feltet kan redigeres
+//   'skriver'      skrivningen er sendt: feltet er låst og viser den sendte tekst
+//   'henter'       gemt, og serverens udgave hentes: feltet er låst og viser den gemte tekst; den kendte status er forældet
+//   'hentFejlet'   gemt, men hentningen fejlede: kun besked og »Hent igen«
+type Trin = 'skriver' | 'henter' | 'hentFejlet';
+type Posttilstand = {
+  trin?: Trin;
+  // Feltets tekst, når den ikke (endnu) er serverens: ugemt rettelse, eller det netop gemte.
+  tekst?: string;
+  // Posten er ændret på serveren, siden tekst blev skrevet. Teksten kan ikke sendes, før redaktøren har set serverens og valgt;
+  // ellers ville den overskrive den andens rettelse i det stille, for posten har nu serverens nye stateSha256.
+  konflikt?: true;
 };
+
+const erIGang = (t: Posttilstand | undefined) => t?.trin !== undefined && t.trin !== 'hentFejlet';
 
 const statusLabel: Record<PersonNarrativeRecord['status'], string> = {
   none: 'Intet narrativ',
@@ -34,9 +53,35 @@ const statusLabel: Record<PersonNarrativeRecord['status'], string> = {
   blocked: 'Blokeret',
 };
 
-function recordId(record: PersonNarrativeRecord): string {
+export function recordId(record: Pick<PersonNarrativeRecord, 'sourceId' | 'recordKey'>): string {
   return `${record.sourceId}:${record.recordKey}`;
 }
+// Nøgler i registret over ugemte formularer.
+export const kildepostNoegle = (id: string) => `kildepost:${id}`;
+const overgangNoegle = (ref: string) => kildepostNoegle(`overgang:${ref}`);
+const postNavn = (post: PersonNarrativeRecord | undefined) =>
+  (post ? `Biografi: ${post.recordLabel || post.citationLabel} (${post.sourceLabel})` : 'Biografi: en post, der ikke findes længere');
+const kanRedigeres = (post: PersonNarrativeRecord) => post.allowedActions.some((action) =>
+  action === 'create_draft' || action === 'save_draft' || action === 'publish_revision');
+
+// Posternes tilstand efter en hentning af ALLE poster. De, der ventede på serverens udgave, har den nu, og en skrivning i gang
+// røres ikke. En ugemt rettelse bliver stående; er posten ændret på serveren imens (stateSha256), vises konflikten, så
+// rettelsen aldrig overskriver serverens tekst i det stille.
+function efterHentning(
+  tilstande: Record<string, Posttilstand>, foer: PersonNarrativeRecordRead | null, nu: PersonNarrativeRecordRead,
+): Record<string, Posttilstand> {
+  const find = (laest: PersonNarrativeRecordRead | null, id: string) => laest?.records.find((r) => recordId(r) === id);
+  return Object.fromEntries(Object.entries(tilstande).flatMap(([id, t]): [string, Posttilstand][] => {
+    if (t.trin === 'skriver') return [[id, t]];
+    if (t.trin || t.tekst === undefined) return [];
+    const [gammel, ny] = [find(foer, id), find(nu, id)];
+    if (gammel && ny && gammel.stateSha256 === ny.stateSha256) return [[id, t]];
+    if (t.tekst === gammel?.text || t.tekst === ny?.text) return []; // intet ugemt: vis serverens tekst
+    return [[id, { ...t, konflikt: true }]];
+  }));
+}
+
+const kopier = (tekst: string) => { void navigator.clipboard?.writeText?.(tekst); };
 
 function pageOrder(record: PersonNarrativeRecord): number {
   const match = record.citationLabel.match(/\bs\.\s*(\d+)/i);
@@ -76,13 +121,20 @@ function changeForRecord(
   };
 }
 
-export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus }: Props) {
+export function PersonNarrativeRecordEditor({ personId, revision = 0, advar = true, onChange, fokus, onFokus, spoerg }: Props) {
   const [read, setRead] = useState<PersonNarrativeRecordRead | null>(null);
   const [readPersonId, setReadPersonId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [texts, setTexts] = useState<Record<string, string>>({});
-  const [conflict, setConflict] = useState<Conflict | null>(null);
+  // Nøgle = postens id (eller overgangsbiografiens reference). En post uden indgang er uændret.
+  const [tilstande, setTilstande] = useState<Record<string, Posttilstand>>({});
+  const saet = (noegle: string, aendring: Posttilstand) => {
+    setTilstande((c) => ({ ...c, [noegle]: { ...c[noegle], ...aendring } }));
+  };
+  const glemLokalTekst = (id: string) => setTilstande((c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== id)));
+  const tilstandeRef = useRef(tilstande); // til svar, der kommer efter en senere render
+  tilstandeRef.current = tilstande;
+  // Én skrivning/hentning ad gangen: ellers kan et ældre svar lande sidst og vise forældede poster som friske.
+  const optaget = Object.values(tilstande).some(erIGang);
   const [legacyWithdrawal, setLegacyWithdrawal] = useState<LegacyNarrativePublication | null>(null);
   const [legacyReason, setLegacyReason] = useState('');
   const [legacyConfirmed, setLegacyConfirmed] = useState(false);
@@ -93,24 +145,43 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
   const [overviewNarratives, setOverviewNarratives] = useState<Map<number, number>>(new Map());
   const currentPersonId = useRef(personId);
   currentPersonId.current = personId;
+  const meldGemt = useMeldGemt();
 
-  const load = useCallback(async () => {
+  // Den sidst viste hentning: sammenlignes med den næste, så en ændret post kan kendes (efterHentning).
+  const vistRef = useRef<PersonNarrativeRecordRead | null>(null);
+  // Kun den nyeste hentning vises. En ældre venter på den nyeste, så den, der har gemt, ikke melder »hentet« for tidligt.
+  const nyesteHentning = useRef<Promise<void> | undefined>(undefined);
+  const hentningNr = useRef(0);
+  const load = useCallback((): Promise<void> => {
     if (currentPersonId.current === personId) setError(null);
-    const next = await fetchPersonNarrativeRecords(personId);
-    if (currentPersonId.current === personId) {
+    const nr = ++hentningNr.current;
+    const hentning = (async (): Promise<void> => {
+      let next: PersonNarrativeRecordRead;
+      try {
+        next = await fetchPersonNarrativeRecords(personId);
+      } catch (e) {
+        if (hentningNr.current !== nr) return nyesteHentning.current;
+        throw e;
+      }
+      if (hentningNr.current !== nr) return nyesteHentning.current;
+      if (currentPersonId.current !== personId) return undefined;
+      const foer = vistRef.current;
+      vistRef.current = next;
       setRead(next);
       setReadPersonId(personId);
-    }
-    return next;
+      setTilstande((c) => efterHentning(c, foer, next));
+      return undefined;
+    })();
+    nyesteHentning.current = hentning;
+    return hentning;
   }, [personId]);
 
   useEffect(() => {
     let current = true;
     setRead(null);
+    vistRef.current = null;
     setReadPersonId(null);
-    setBusy(null);
-    setTexts({});
-    setConflict(null);
+    setTilstande({});
     setLegacyWithdrawal(null);
     setLegacyReason('');
     setLegacyConfirmed(false);
@@ -119,6 +190,13 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
     });
     return () => { current = false; };
   }, [load]);
+
+  const hentetRevision = useRef(revision);
+  useEffect(() => {
+    if (hentetRevision.current === revision) return;
+    hentetRevision.current = revision;
+    load().catch((e) => setError(`Biografierne kunne ikke hentes igen, så status og tekst kan være forældede: ${String((e as Error)?.message ?? e)}`));
+  }, [revision, load]);
 
   useEffect(() => {
     let current = true;
@@ -136,6 +214,21 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
   }, [personId]);
 
   const records = useMemo(() => sortRecords(read?.records ?? []), [read]);
+  // Nedtagningsformularen følger den hentede biografi: er den ændret imens, skal den bekræftes igen; kan den ikke længere tages
+  // ned, lukkes formularen, og en påbegyndt begrundelse nævnes. Under formularens egen skrivning røres intet.
+  useEffect(() => {
+    if (!legacyWithdrawal || !read || tilstande[legacyWithdrawal.legacyPublicationRef]?.trin === 'skriver') return;
+    const nu = read.legacyPublications.find((l) => l.legacyPublicationRef === legacyWithdrawal.legacyPublicationRef);
+    if (nu === legacyWithdrawal) return;
+    if (nu?.allowedActions.includes('withdraw_legacy')) {
+      setLegacyWithdrawal(nu);
+      if (nu.stateSha256 !== legacyWithdrawal.stateSha256) setLegacyConfirmed(false);
+      return;
+    }
+    if (legacyReason.trim()) setError(`Overgangsbiografien kan ikke længere tages ned herfra. Din begrundelse er ikke gemt: »${legacyReason.trim()}«`);
+    setLegacyWithdrawal(null); setLegacyReason(''); setLegacyConfirmed(false);
+  }, [read, legacyWithdrawal, legacyReason, tilstande]);
+
   // Elementerne, et hop kan lande på: tekstfeltet (eller teksten) pr. kildepost og overgangsbiografierne.
   const fokusMaal = useRef(new Map<string, HTMLElement>());
   const fokusRef = (noegle: string) => (el: HTMLElement | null) => {
@@ -146,7 +239,7 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
     if (!fokus || !read || readPersonId !== personId || behandletFokus.current === fokus.noegle) return;
     behandletFokus.current = fokus.noegle;
     const post = records.find((r) => (fokus.sourceId == null || r.sourceId === fokus.sourceId)
-      && (texts[recordId(r)] ?? r.text).includes(fokus.klausul));
+      && (tilstande[recordId(r)]?.tekst ?? r.text).includes(fokus.klausul));
     const legacy = post ? null : read.legacyPublications.find((l) => l.narrativeId === fokus.narrativeId && l.text.includes(fokus.klausul));
     const el = post ? fokusMaal.current.get(`post:${recordId(post)}`) : legacy ? fokusMaal.current.get(`legacy:${legacy.legacyPublicationRef}`) : undefined;
     if (!el) { onFokus?.(false); return; }
@@ -157,65 +250,103 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
       if (start >= 0) el.setSelectionRange(start, start + fokus.klausul.length);
     }
     onFokus?.(true);
-  }, [fokus, read, readPersonId, personId, records, texts, onFokus]);
+  }, [fokus, read, readPersonId, personId, records, tilstande, onFokus]);
 
-  const submitRecord = useCallback(async (
+  // Efter en gemt skrivning (og ved »Hent igen«): load() rydder posten, når den lykkes. Fejler den, er det stadig gemt,
+  // men visningen er forældet og skjules.
+  const hentEfterGem = async (noegle: string) => {
+    saet(noegle, { trin: 'henter' });
+    try {
+      await load();
+    } catch {
+      if (currentPersonId.current === personId) saet(noegle, { trin: 'hentFejlet' });
+    }
+  };
+
+  // Posten er ændret på serveren, og intet blev gemt: er der en ugemt tekst, skal redaktøren vælge; ellers er der intet at vælge
+  // mellem, og serverens tekst vises. Svarer, om der er en konflikt.
+  const visServerensPost = (id: string): boolean => {
+    const ugemt = tilstandeRef.current[id]?.tekst;
+    const konflikt = ugemt !== undefined && ugemt !== vistRef.current?.records.find((r) => recordId(r) === id)?.text;
+    if (konflikt) saet(id, { trin: undefined, konflikt: true }); else glemLokalTekst(id);
+    return konflikt;
+  };
+  // En skrivning er slut, uden at noget blev gemt. En hentning imens har ladet posten være (efterHentning), så her ses det, om den
+  // blev ændret på serveren.
+  const slutUdenGem = (id: string, sendt: PersonNarrativeRecord) => {
+    const nu = vistRef.current?.records.find((r) => recordId(r) === id);
+    if (nu?.stateSha256 === sendt.stateSha256) saet(id, { trin: undefined }); else visServerensPost(id);
+  };
+
+  const submitRecord = async (
     record: PersonNarrativeRecord,
     action: string,
     title: string,
     text?: string,
   ) => {
     const id = recordId(record);
-    setBusy(id);
+    saet(id, { trin: 'skriver' });
     setError(null);
     try {
       const committed = await onChange(changeForRecord(personId, record, action, text), title);
       if (currentPersonId.current !== personId) return;
-      if (!committed) return;
-      setTexts((current) => {
-        const { [id]: _discarded, ...rest } = current;
-        return rest;
-      });
-      setConflict(null);
-      await load();
+      if (!committed) { slutUdenGem(id, record); return; }
     } catch (e) {
       if (currentPersonId.current !== personId) return;
       const message = String((e as Error)?.message ?? e);
-      if (message.includes('NARRATIVE_RECORD_STATE_STALE')) {
-        const localText = text ?? texts[id] ?? record.text;
-        try {
-          const latest = await fetchPersonNarrativeRecords(personId);
-          if (currentPersonId.current === personId) {
-            setRead(latest);
-            setReadPersonId(personId);
-          }
-          if (currentPersonId.current === personId) {
-            const latestRecord = latest.records.find((candidate) => candidate.sourceId === record.sourceId && candidate.recordKey === record.recordKey);
-            setConflict({ recordId: id, localText, serverText: latestRecord?.text ?? '' });
-          }
-        } catch (reloadError) {
-          if (currentPersonId.current === personId) setError(String((reloadError as Error)?.message ?? reloadError));
-        }
-      } else {
+      if (!message.includes('NARRATIVE_RECORD_STATE_STALE')) {
         setError(message);
+        slutUdenGem(id, record);
+        return;
       }
-    } finally {
-      if (currentPersonId.current === personId) setBusy(null);
+      try {
+        await load();
+        if (currentPersonId.current !== personId) return;
+        if (!visServerensPost(id)) {
+          setError(`»${record.recordLabel || record.citationLabel}« var ændret på serveren, så handlingen er ikke udført. Serverens tekst vises nu.`);
+        }
+      } catch (reloadError) {
+        if (currentPersonId.current !== personId) return;
+        setError(String((reloadError as Error)?.message ?? reloadError));
+        slutUdenGem(id, record);
+      }
+      return;
     }
-  }, [load, onChange, personId, texts]);
+    // Teksten på serveren er nu den sendte; efter kassér er den ukendt (tomt felt); ellers er serverens tekst uændret.
+    saet(id, { trin: 'henter', tekst: action === 'discard_draft' ? '' : text, konflikt: undefined });
+    if (text !== undefined) meldGemt(kildepostNoegle(id));
+    await hentEfterGem(id);
+  };
+
+  // »Publicér«, »Træk tilbage« og »Genvalidér« sender ikke feltets tekst: er der en ugemt rettelse i posten, spørges der først.
+  const submitUdenTekst = (record: PersonNarrativeRecord, action: string, title: string) =>
+    forladSikkert(() => { void submitRecord(record, action, title); }, kildepostNoegle(recordId(record)));
+
+  // Kassering sletter kladdens tekst for altid, så der spørges først. Posten er den, der blev vist; udfoer rammer præcis den.
+  const spoergKassering = (record: PersonNarrativeRecord) => spoerg({
+    titel: 'Kassér kladden?',
+    tekst: <><div>Kladden til »{record.recordLabel || record.citationLabel}« ({record.sourceLabel}) kasseres. Teksten går tabt.</div></>,
+    knap: 'Kassér kladden', fortrydelse: 'Kan ikke fortrydes.', farlig: true,
+    udfoer: () => submitRecord(record, 'discard_draft', 'Kassér kladde'),
+  });
 
   const overviewNote = (detail: number | undefined) => detail !== undefined
     ? <div role="note">Oversigtsomtale — vises ikke som biografi (detaljepost: person {detail})</div>
     : null;
-  const openLegacyWithdrawal = (legacy: LegacyNarrativePublication) => {
+  const aabnLegacy = (legacy: LegacyNarrativePublication | null) => {
     setLegacyWithdrawal(legacy);
     setLegacyReason('');
     setLegacyConfirmed(false);
   };
+  const openLegacyWithdrawal = (legacy: LegacyNarrativePublication) => {
+    if (legacyWithdrawal?.legacyPublicationRef === legacy.legacyPublicationRef) return; // allerede åben
+    forladSikkert(() => aabnLegacy(legacy), overgangNoegle(''));
+  };
 
   const submitLegacyWithdrawal = async () => {
     if (!legacyWithdrawal || !legacyReason.trim() || !legacyConfirmed) return;
-    setBusy(legacyWithdrawal.legacyPublicationRef);
+    const ref = legacyWithdrawal.legacyPublicationRef;
+    saet(ref, { trin: 'skriver' });
     setError(null);
     try {
       const committed = await onChange({
@@ -224,69 +355,102 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
         subjektId: String(personId),
         payload: {
           action: 'withdraw_legacy',
-          legacyPublicationRef: legacyWithdrawal.legacyPublicationRef,
+          legacyPublicationRef: ref,
           expectedStateSha256: legacyWithdrawal.stateSha256,
           begrundelse: legacyReason.trim(),
         },
       }, 'Tag biografi ned');
       if (currentPersonId.current !== personId) return;
-      if (!committed) return;
-      setLegacyWithdrawal(null);
-      await load();
+      if (!committed) { saet(ref, { trin: undefined }); return; }
     } catch (e) {
-      if (currentPersonId.current === personId) setError(String((e as Error)?.message ?? e));
-    } finally {
-      if (currentPersonId.current === personId) setBusy(null);
+      if (currentPersonId.current !== personId) return;
+      setError(String((e as Error)?.message ?? e));
+      saet(ref, { trin: undefined });
+      return;
     }
+    aabnLegacy(null);
+    saet(ref, { trin: 'henter' });
+    meldGemt(overgangNoegle(ref));
+    await hentEfterGem(ref);
   };
 
-  const copyLocalText = () => {
-    if (conflict) void navigator.clipboard?.writeText?.(conflict.localText);
-  };
-
-  if (error) return <div role="alert">{error}</div>;
-  if (!read || readPersonId !== personId) return <div>Henter kildenarrativer…</div>;
+  // En indlæsningsfejl uden data står alene; en skrivefejl vises ved siden af editoren, så den tekst, redaktøren har
+  // skrevet, ikke forsvinder (#552).
+  const harData = !!read && readPersonId === personId;
+  if (error && !harData) return <div role="alert">{error}</div>;
+  if (!harData) return <div>Henter kildenarrativer…</div>;
 
   return (
     <section aria-label="Kildenarrativer">
       <h2>Narrativ · biografi</h2>
+      {error && <div role="alert">{error}</div>}
+      {Object.entries(tilstande).map(([id, t]) => {
+        const post = records.find((r) => recordId(r) === id);
+        // 'henter' og 'hentFejlet': teksten er gemt.
+        const aendret = advar && t.tekst !== undefined && t.tekst !== post?.text && t.trin !== 'henter' && t.trin !== 'hentFejlet';
+        return <UgemtFelt key={id} noegle={kildepostNoegle(id)} navn={postNavn(post)} aendret={aendret} nulstil={() => glemLokalTekst(id)} />;
+      })}
+      {legacyWithdrawal && <UgemtFelt noegle={overgangNoegle(legacyWithdrawal.legacyPublicationRef)} navn="Begrundelse for nedtagning af overgangsbiografi"
+        aendret={advar && (legacyReason !== '' || legacyConfirmed)} nulstil={() => aabnLegacy(null)} />}
       {records.map((record) => {
         const id = recordId(record);
-        const text = texts[id] ?? record.text;
-        const editable = record.allowedActions.some((action) =>
-          action === 'create_draft' || action === 'save_draft' || action === 'publish_revision',
-        );
-        const isBusy = busy === id;
+        const tilstand = tilstande[id];
+        const text = tilstand?.tekst ?? record.text;
+        const laast = erIGang(tilstand);
+        const henter = tilstand?.trin === 'henter';
+        const editable = kanRedigeres(record);
+        if (tilstand?.trin === 'hentFejlet') return <article key={id} aria-label={`${record.sourceLabel} — ${record.recordLabel || record.citationLabel}`}>
+          <h3>{record.recordLabel || record.citationLabel}</h3>
+          <div role="alert">Gemt, men kunne ikke genindlæses. Teksten og status ovenfor kan være forældede, så de er skjult.</div>
+          <button type="button" disabled={optaget} onClick={() => { void hentEfterGem(id); }}>Hent igen</button>
+        </article>;
         return (
           <article key={id} aria-label={`${record.sourceLabel} — ${record.recordLabel || record.citationLabel}`}>
             <h3>{record.recordLabel || record.citationLabel}</h3>
+            {henter ? <div>Gemt. Henter igen …</div> : null}
             <div>{record.sourceLabel}</div>
             <div>{record.citationLabel}</div>
-            <div>{statusLabel[record.status]}</div>
+            {henter ? null : <div>{statusLabel[record.status]}</div>}
             {overviewNote(overview.get(record.sourceId))}
-            {record.blockingReason ? <div role="status">{record.blockingReason}</div> : null}
+            {record.blockingReason && !henter ? <div role="status">{record.blockingReason}</div> : null}
             {editable ? (
               <textarea
                 ref={fokusRef(`post:${id}`)}
                 aria-label={`Tekst for ${record.recordLabel || record.citationLabel}`}
                 value={text}
-                onChange={(event) => setTexts((current) => ({ ...current, [id]: event.target.value }))}
+                readOnly={laast}
+                onChange={(event) => { if (!laast) saet(id, { tekst: event.target.value }); }}
               />
             ) : record.text ? <p ref={fokusRef(`post:${id}`)}>{record.text}</p> : null}
-            {record.status === 'published' && record.allowedActions.includes('publish_revision') && text !== record.text ? <section aria-label="Publiceringskonsekvens">
+            {!editable && !tilstand?.trin && !tilstand?.konflikt && tilstand?.tekst !== undefined && tilstand.tekst !== record.text ? <div role="status">
+              Posten kan ikke længere redigeres, så din rettelse er ikke gemt.{' '}
+              <button type="button" onClick={() => kopier(tilstand.tekst!)}>Kopiér lokal tekst</button>
+            </div> : null}
+            {tilstand?.konflikt ? <section role="alert" aria-label="Stale konflikt">
+              <h4>»{record.recordLabel || record.citationLabel}« er ændret på serveren</h4>
+              <p>Din tekst kan ikke gemmes, før du har valgt. Beholder du den, erstatter den serverens tekst, når du gemmer.</p>
+              <div>Din lokale tekst</div>
+              <pre>{text}</pre>
+              <div>Seneste servertekst</div>
+              <pre>{record.text}</pre>
+              <button type="button" onClick={() => kopier(text)}>Kopiér lokal tekst</button>
+              {editable ? <button type="button" disabled={laast} onClick={() => saet(id, { konflikt: undefined })}>Behold min tekst</button> : null}
+              <button type="button" disabled={laast} onClick={() => glemLokalTekst(id)}>Brug teksten fra serveren</button>
+            </section> : null}
+            {!henter && record.status === 'published' && record.allowedActions.includes('publish_revision') && text !== record.text ? <section aria-label="Publiceringskonsekvens">
               <div>Før publicering</div>
               <pre>{record.text}</pre>
               <div>Efter publicering</div>
               <pre>{text}</pre>
             </section> : null}
             <div>
-              {record.allowedActions.includes('create_draft') ? <button type="button" disabled={isBusy} onClick={() => submitRecord(record, 'create_draft', 'Opret kladde', text)}>Opret kladde</button> : null}
-              {record.allowedActions.includes('save_draft') ? <button type="button" disabled={isBusy} onClick={() => submitRecord(record, 'save_draft', 'Gem kladde', text)}>Gem kladde</button> : null}
-              {record.allowedActions.includes('discard_draft') ? <button type="button" disabled={isBusy} onClick={() => submitRecord(record, 'discard_draft', 'Kassér kladde')}>Kassér kladde</button> : null}
-              {record.allowedActions.includes('publish') ? <button type="button" disabled={isBusy} onClick={() => submitRecord(record, 'publish', 'Publicér')}>Publicér</button> : null}
-              {record.allowedActions.includes('publish_revision') ? <button type="button" disabled={isBusy} onClick={() => submitRecord(record, 'publish_revision', 'Publicér ændring', text)}>Publicér ændring</button> : null}
-              {record.allowedActions.includes('revalidate') ? <button type="button" disabled={isBusy} onClick={() => submitRecord(record, 'revalidate', 'Genvalidér publicering')}>Genvalidér publicering</button> : null}
-              {record.allowedActions.includes('withdraw') ? <button type="button" disabled={isBusy} onClick={() => submitRecord(record, 'withdraw', 'Træk publicering tilbage')}>Træk publicering tilbage</button> : null}
+              {record.allowedActions.includes('create_draft') ? <button type="button" disabled={optaget || !!tilstand?.konflikt} onClick={() => submitRecord(record, 'create_draft', 'Opret kladde', text)}>Opret kladde</button> : null}
+              {record.allowedActions.includes('save_draft') ? <button type="button" disabled={optaget || !!tilstand?.konflikt} onClick={() => submitRecord(record, 'save_draft', 'Gem kladde', text)}>Gem kladde</button> : null}
+              {record.allowedActions.includes('discard_draft') ? <button type="button" disabled={optaget} onClick={() => spoergKassering(record)}>Kassér kladde</button> : null}
+              {record.allowedActions.includes('publish') ? <button type="button" disabled={optaget} onClick={() => submitUdenTekst(record, 'publish', 'Publicér')}>Publicér</button> : null}
+              {record.allowedActions.includes('publish_revision') ? <button type="button" disabled={optaget || !!tilstand?.konflikt} onClick={() => submitRecord(record, 'publish_revision', 'Publicér ændring', text)}>Publicér ændring</button> : null}
+              {record.allowedActions.includes('revalidate') ? <button type="button" disabled={optaget} onClick={() => submitUdenTekst(record, 'revalidate', 'Genvalidér publicering')}>Genvalidér publicering</button> : null}
+              {record.allowedActions.includes('withdraw') ? <button type="button" disabled={optaget} onClick={() => submitUdenTekst(record, 'withdraw', 'Træk publicering tilbage')}>Træk publicering tilbage</button> : null}
             </div>
           </article>
         );
@@ -294,20 +458,27 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
 
       {read.legacyPublications.length ? <section aria-label="Overgangsdata">
         <h3>Overgangsdata — kildepost ikke fastlagt</h3>
-        {read.legacyPublications.map((legacy) => (
-          <article key={legacy.legacyPublicationRef} aria-label="Overgangsbiografi">
+        {read.legacyPublications.map((legacy) => {
+          const trin = tilstande[legacy.legacyPublicationRef]?.trin;
+          const henter = trin === 'henter';
+          return trin === 'hentFejlet' ? <article key={legacy.legacyPublicationRef} aria-label="Overgangsbiografi">
+            <div role="alert">Gemt, men kunne ikke genindlæses. Biografien og dens status er skjult, fordi de kan være forældede.</div>
+            <button type="button" disabled={optaget} onClick={() => { void hentEfterGem(legacy.legacyPublicationRef); }}>Hent igen</button>
+          </article> : <article key={legacy.legacyPublicationRef} aria-label="Overgangsbiografi">
+            {henter ? <div>Gemt. Henter igen …</div> : null}
             <p ref={fokusRef(`legacy:${legacy.legacyPublicationRef}`)}>{legacy.text}</p>
             {overviewNote(overviewNarratives.get(legacy.narrativeId))}
-            <div>{legacy.status === 'legacy_active' ? 'Aktiv overgangsbiografi' : 'Tilbagetrukket overgangsbiografi'}</div>
-            {legacy.blockingReason ? <div role="status">{legacy.blockingReason}</div> : null}
-            {legacy.allowedActions.includes('withdraw_legacy') ? <button type="button" disabled={busy === legacy.legacyPublicationRef} onClick={() => openLegacyWithdrawal(legacy)}>Tag biografi ned</button> : null}
-          </article>
-        ))}
+            {henter ? null : <div>{legacy.status === 'legacy_active' ? 'Aktiv overgangsbiografi' : 'Tilbagetrukket overgangsbiografi'}</div>}
+            {legacy.blockingReason && !henter ? <div role="status">{legacy.blockingReason}</div> : null}
+            {legacy.allowedActions.includes('withdraw_legacy') ? <button type="button" disabled={optaget} onClick={() => openLegacyWithdrawal(legacy)}>Tag biografi ned</button> : null}
+          </article>;
+        })}
       </section> : null}
 
       {legacyWithdrawal ? <section aria-label="Bekræft nedtagning">
         <p>Dette tager kun den valgte overgangsbiografi ned. Andre biografier for personen ændres ikke.</p>
         <p>Valgt biografi: {legacyWithdrawal.text}</p>
+        <fieldset disabled={erIGang(tilstande[legacyWithdrawal.legacyPublicationRef])} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <label>
           Begrundelse for nedtagning
           <textarea aria-label="Begrundelse for nedtagning" value={legacyReason} onChange={(event) => setLegacyReason(event.target.value)} />
@@ -316,26 +487,19 @@ export function PersonNarrativeRecordEditor({ personId, onChange, fokus, onFokus
           <input type="checkbox" checked={legacyConfirmed} onChange={(event) => setLegacyConfirmed(event.target.checked)} />
           Jeg bekræfter nedtagning af netop denne overgangsbiografi
         </label>
-        <button type="button" disabled={!legacyReason.trim() || !legacyConfirmed || busy === legacyWithdrawal.legacyPublicationRef} onClick={submitLegacyWithdrawal}>Bekræft nedtagning</button>
+        </fieldset>
+        <button type="button" disabled={!legacyReason.trim() || !legacyConfirmed || optaget} onClick={submitLegacyWithdrawal}>Bekræft nedtagning</button>
       </section> : null}
 
-      {conflict ? <section role="alert" aria-label="Stale konflikt">
-        <h3>Tilstanden er ændret på serveren</h3>
-        <div>Din lokale tekst</div>
-        <pre>{conflict.localText}</pre>
-        <div>Seneste servertekst</div>
-        <pre>{conflict.serverText}</pre>
-        <button type="button" onClick={copyLocalText}>Kopiér lokal tekst</button>
-        <button type="button" onClick={() => {
-          const conflictRecordId = conflict.recordId;
-          setTexts((current) => {
-            const { [conflictRecordId]: _discarded, ...rest } = current;
-            return rest;
-          });
-          setConflict(null);
-          void load().catch((e) => setError(String((e as Error)?.message ?? e)));
-        }}>Genindlæs</button>
-      </section> : null}
+      {/* En post, der ikke findes længere, har ingen artikel at vise den ugemte tekst i. */}
+      {Object.entries(tilstande).map(([id, { konflikt, tekst = '' }]) => (konflikt && !records.some((r) => recordId(r) === id)
+        ? <section key={id} role="alert" aria-label="Stale konflikt">
+          <h3>En kildepost findes ikke længere</h3>
+          <div>Din lokale tekst er ikke gemt</div>
+          <pre>{tekst}</pre>
+          <button type="button" onClick={() => kopier(tekst)}>Kopiér lokal tekst</button>
+          <button type="button" onClick={() => forladSikkert(() => glemLokalTekst(id), kildepostNoegle(id))}>Fjern teksten</button>
+        </section> : null))}
     </section>
   );
 }

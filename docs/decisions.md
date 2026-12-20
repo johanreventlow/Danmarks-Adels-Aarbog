@@ -2,6 +2,28 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: logout i en anden fane lukker redaktionen straks, og ugemt tekst tabes (#763, 2026-12-20)
+
+Redaktionen viser data om levende personer. Ophører login, i en anden fane eller fordi det er udløbet, lukker
+arbejdsbordet derfor med det samme, og login-skærmen forklarer hvorfor. Projektejeren valgte det, selv om ugemte
+rettelser går tabt. Et brugerskift giver et nyt arbejdsbord; fornyet login for samme bruger rører intet.
+
+Fravalgt: `signOut({ scope: 'local' })` som løsning på logout med udløbet login uden netforbindelse. Det hjælper ikke,
+fordi supabase-js vender tilbage med fejl, før den lokale session fjernes. Tilfældet står som kendt rest.
+
+## BESLUTTET: »Er vi i familie?« nævner ægteskab og linjer, når der ingen fælles ane er (#444, 2026-12-20)
+
+> Afgør #423 punkt 18.
+
+»Aarbogen viser ingen forbindelse« var misvisende for ægtepar og for personer fra hver sin linje. Uden fælles ane gælder
+nu i denne rækkefølge: **ægtefæller** får overskriften »Ægtefæller«; personer fra **hver sin linje** får linjerne nævnt og
+at vide, at Aarbogen ikke viser, hvordan linjerne hænger sammen; ellers den gamle tekst. Er der en fælles ane, er svaret
+uændret, også for beslægtede ægtefæller. Svogerskab nævnes ikke.
+
+Linjer sammenlignes på den kanoniske nøgle, ikke på navn: samme linje hedder noget forskelligt i udgaverne. Deler to
+personer en linje, eller mangler den ene en linje, bruges den gamle tekst frem for et gæt. Web først; mobilen følger i
+#444 med samme funktion fra `@daa/core`.
+
 ## BESLUTTET: minikort starter på zoom 7; Livsrejse-kortet åbner i fuld skærm som lag over siden (2026-12-20)
 
 Ét sted alene gav et udsnit på byniveau (zoom 10,5), hvor man ikke kunne se, hvor i landet stedet lå. Projektejeren

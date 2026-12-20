@@ -58,7 +58,7 @@ it('dry-run fortryder intet og beholder rækken', async () => {
   setup({ dryRun: true, fortryd: () => Promise.resolve({ dryRun: true }) });
   await screen.findByText('Christian Reventlow');
   fireEvent.click(knap('Christian Reventlow'));
-  await screen.findByText('Dry-run: intet er fortrudt.');
+  await screen.findByText('Øvetilstand: intet er fortrudt.');
   expect(screen.getByText('Christian Reventlow')).toBeTruthy();
 });
 

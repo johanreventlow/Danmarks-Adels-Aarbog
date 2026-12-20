@@ -30,7 +30,7 @@ vi.mock('../data/personPurge', async (importOriginal) => ({
   fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../data/auth', () => ({
-  currentSession: mocks.currentSession, signIn: vi.fn(), signOut: vi.fn(),
+  currentSession: mocks.currentSession, onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn(),
 }));
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),
@@ -195,11 +195,22 @@ describe('Redaktion — Ret læsefejl', () => {
     expect(screen.getByText('Gem rettelse')).toBeTruthy();
   });
 
-  test('vellykket kald (prøvekørsel) lukker formen', async () => {
+  // Øvetilstand (#552): intet er gemt, så formen og teksten bliver stående; kun en LIVE-skrivning lukker den.
+  test('vellykket kald i øvetilstand lukker ikke formen og bevarer teksten', async () => {
+    await aabnOgRet('25 Marts 1578');
+    fireEvent.click(screen.getByText('Gem rettelse'));
+    expect((await screen.findByRole('status')).textContent).toContain('Øvetilstand: ville rette læsefejlen i født. Intet er gemt.');
+    expect(screen.getByText('Gem rettelse')).toBeTruthy();
+    expect(screen.getByDisplayValue('25 Marts 1578')).toBeTruthy();
+  });
+
+  test('vellykket LIVE-kald lukker formen', async () => {
+    mocks.submitChange.mockResolvedValue({ dryRun: false, call: { fn: 'red_ret_ocr_paastand', args: {} }, direkte: true, result: null });
     await aabnOgRet('25 Marts 1578');
     fireEvent.click(screen.getByText('Gem rettelse'));
     await waitFor(() => expect(screen.queryByText('Gem rettelse')).toBeNull());
     expect(screen.queryByDisplayValue('25 Marts 1578')).toBeNull();
+    expect((await screen.findByRole('status')).textContent).toContain('Læsefejl i født rettet');
   });
 
   test('kaldet hænger: formen er åben, og andet klik giver ikke kald nr. 2', async () => {
@@ -212,7 +223,7 @@ describe('Redaktion — Ret læsefejl', () => {
     fireEvent.click(screen.getByText('Gem rettelse'));
     await act(async () => { await Promise.resolve(); });
     expect(mocks.submitChange).toHaveBeenCalledTimes(1);
-    await act(async () => { afslut({ dryRun: true, call: { fn: 'x', args: {} }, direkte: true }); });
+    await act(async () => { afslut({ dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: null }); });
     await waitFor(() => expect(screen.queryByText('Gem rettelse')).toBeNull());
   });
 

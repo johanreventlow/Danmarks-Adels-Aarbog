@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -45,9 +45,13 @@ function klargoerHentning(navn: string) {
   mocks.fetchMatchAudit.mockResolvedValue([]);
 }
 
-async function hentKomponent() {
+async function hentModul() {
   vi.resetModules();
-  return (await import('../SammenlignUdgaver')).SammenlignUdgaver;
+  return import('../SammenlignUdgaver');
+}
+
+async function hentKomponent() {
+  return (await hentModul()).SammenlignUdgaver;
 }
 
 afterEach(() => {
@@ -113,5 +117,26 @@ describe('SammenlignUdgaver stale-while-revalidate-cache', () => {
     expect(screen.getByText(/Opdateret Reventlow/)).toBeTruthy();
     expect(screen.queryByTestId('sammenlign-skeleton')).toBeNull();
     await waitFor(() => expect(mocks.fetchMatchPersoner).toHaveBeenCalledTimes(3));
+  });
+
+  // #763: ryddes ved logout, brugerskift og fuld sletning — også for en hentning, der stadig er i gang.
+  test('rydSammenlignCache tømmer cachen, og et sent svar fylder den ikke igen', async () => {
+    klargoerHentning('Slettet Reventlow');
+    const { SammenlignUdgaver, rydSammenlignCache } = await hentModul();
+    const første = render(<SammenlignUdgaver role="redaktion" />);
+    await screen.findByText(/Slettet Reventlow/);
+    første.unmount();
+
+    let svar!: (v: ReturnType<typeof personer>) => void;
+    mocks.fetchMatchPersoner.mockImplementation(() => new Promise((r) => { svar = r; }));
+    const anden = render(<SammenlignUdgaver role="redaktion" />);
+    anden.unmount();
+    rydSammenlignCache();
+    await act(async () => { svar(personer('Slettet Reventlow')); });
+
+    mocks.fetchMatchPersoner.mockImplementation(() => new Promise(() => undefined));
+    render(<SammenlignUdgaver role="redaktion" />);
+    expect(screen.getByTestId('sammenlign-skeleton')).toBeTruthy();
+    expect(screen.queryByText(/Slettet Reventlow/)).toBeNull();
   });
 });

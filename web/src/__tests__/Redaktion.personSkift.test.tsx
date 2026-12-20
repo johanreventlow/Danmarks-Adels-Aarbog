@@ -34,7 +34,7 @@ vi.mock('../data/personPurge', async (importOriginal) => ({
   fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../data/auth', () => ({
-  currentSession: mocks.currentSession, signIn: vi.fn(), signOut: vi.fn(),
+  currentSession: mocks.currentSession, onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn(),
 }));
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),
@@ -135,7 +135,7 @@ describe('Redaktion — forældre-ukendt genindlæses efter skrivningen', () => 
     mocks.submitChange.mockReturnValue(skriv.promise);
     render(<Redaktion />);
     // Prøvekørsel er default; slå den fra så run() reelt venter på skrivningen.
-    fireEvent.click(await screen.findByText('Dry-run · skriver ikke'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Øvetilstand til' }));
     const knap = await screen.findByText('Markér');
     const foer = mocks.fetchForaeldreUkendtMarkering.mock.calls.length;
     fireEvent.click(knap);

@@ -8,7 +8,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { T } from '../theme';
 import { fetchHistorik, type HistPost } from '../data/historik';
 
-export type FortrydUdfald = 'ok' | 'konflikt' | 'fejl';
+// 'afbrudt': intet er sket (endnu); fx spørges der først om ugemt tekst (#552).
+export type FortrydUdfald = 'ok' | 'konflikt' | 'fejl' | 'afbrudt';
 
 // subjektType (#555): godser har samme generiske ændringshistorik (hist_for_subjekt); kun personer har
 // derudover narrativ-publiceringshistorik. personId er subjektets id, uanset type (navnet er historisk).

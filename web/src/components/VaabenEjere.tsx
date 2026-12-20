@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { T } from '../theme';
+import { forladSikkert, useMeldGemt, useUgemt } from '../data/ugemt';
 import type { fetchVaabenEjere } from '../data/redaktionRead';
 
 type EjerType = 'slaegt' | 'lineage';
@@ -9,7 +10,7 @@ const noegle = (type: EjerType, id: string) => `${type}:${id}`;
 export function VaabenEjere({ vaabenId, data, onSaet }: {
   vaabenId: string;
   data: Awaited<ReturnType<typeof fetchVaabenEjere>>;
-  onSaet: (ejerType: EjerType, ejerId: string, vaabenId: string | null) => Promise<void>;
+  onSaet: (ejerType: EjerType, ejerId: string, vaabenId: string | null) => Promise<boolean | void>; // false = ikke gemt (øvelse eller fejl)
 }) {
   const [bekraeft, setBekraeft] = useState<string | null>(null);
   const [gemmer, setGemmer] = useState(false);
@@ -25,11 +26,19 @@ export function VaabenEjere({ vaabenId, data, onSaet }: {
   const delt = data.slaegter.some((s) => valgte.has(noegle('slaegt', s.id)))
     && data.linjer.some((l) => valgte.has(noegle('lineage', l.id)));
 
+  // Afkrydsningerne gemmes straks; det eneste ugemte er den åbne »Erstatter …«.
+  const registerNoegle = `vaaben:${vaabenId}`;
+  const meldGemt = useMeldGemt();
+  useUgemt({ noegle: registerNoegle, navn: `Våben for ${ejere.find((e) => noegle(e.type, e.id) === bekraeft)?.navn ?? ''}`,
+    aendret: bekraeft !== null, nulstil: () => setBekraeft(null) });
+
   async function gem(ejer: Ejer, valgtVaaben: string | null) {
-    setBekraeft(null);
+    if (gemmer) return;
     setGemmer(true);
     try {
-      await onSaet(ejer.type, ejer.id, valgtVaaben);
+      if (await onSaet(ejer.type, ejer.id, valgtVaaben) === false) return; // bekræftelsen bliver stående
+      setBekraeft(null);
+      meldGemt(registerNoegle);
     } finally {
       setGemmer(false);
     }
@@ -49,19 +58,23 @@ export function VaabenEjere({ vaabenId, data, onSaet }: {
             <div key={key}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: T.ink }}>
                 <input type="checkbox" checked={valgt} disabled={gemmer} onChange={(e) => {
-                  if (e.target.checked && harVaaben.has(key)) setBekraeft(key);
-                  else void gem(ejer, e.target.checked ? vaabenId : null);
+                  if (afventerBekraeftelse) return; // »Erstatter …« er allerede åben for netop denne ejer
+                  const til = e.target.checked;
+                  forladSikkert(() => {
+                    if (til && harVaaben.has(key)) setBekraeft(key);
+                    else { setBekraeft(null); void gem(ejer, til ? vaabenId : null); }
+                  }, registerNoegle);
                 }} />
                 {ejer.label}
               </label>
               {afventerBekraeftelse && (
                 <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 6, fontSize: 13, color: T.inkMuted }}>
                   <span>Erstatter {ejer.navn}s nuværende våben</span>
-                  <button type="button" onClick={() => void gem(ejer, vaabenId)}
+                  <button type="button" disabled={gemmer} onClick={() => void gem(ejer, vaabenId)}
                     style={{ border: 0, borderRadius: 7, padding: '6px 10px', cursor: 'pointer', color: T.onBordeaux, background: T.bordeaux }}>
                     Bekræft
                   </button>
-                  <button type="button" onClick={() => setBekraeft(null)}
+                  <button type="button" disabled={gemmer} onClick={() => setBekraeft(null)}
                     style={{ border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '6px 10px', cursor: 'pointer', color: T.ink, background: T.surfaceGround }}>
                     Annullér
                   </button>

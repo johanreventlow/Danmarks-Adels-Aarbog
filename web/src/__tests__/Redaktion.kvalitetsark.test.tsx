@@ -42,7 +42,7 @@ vi.mock('../data/personPurge', async (importOriginal) => ({
   fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../data/auth', () => ({
-  currentSession: mocks.currentSession,
+  currentSession: mocks.currentSession, onAuthChange: () => () => undefined,
   signIn: mocks.signIn,
   signOut: mocks.signOut,
 }));
@@ -305,7 +305,7 @@ describe('Redaktion — gemning erstatter kun den returnerede række', () => {
 
     // dryRun default = true → slå fra, så Gem reelt er aktiv (se separat prøvekørsels-test for
     // selve trådningen).
-    fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
     const nyVaerdi = await screen.findByLabelText('Ny værdi');
@@ -321,10 +321,37 @@ describe('Redaktion — gemning erstatter kun den returnerede række', () => {
     expect(mocks.fetchPersonKvalitetsark).toHaveBeenCalledTimes(1);
   });
 
+  // #552 N4: OCR-gem giver kvittering som alle andre gem, og en gammel kvittering ryddes før skrivningen.
+  test('en vellykket OCR-gem giver en dansk kvittering', async () => {
+    mocks.retOcrFelt.mockResolvedValue(kvRow({ personId: '1', navn: 'Christian Ditlev Reventlow (rettet)' }));
+    await aabnKvalitetsark();
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
+    fireEvent.change(await screen.findByLabelText('Ny værdi'), { target: { value: 'Christian Ditlev Reventlow (rettet)' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/OCR-læsningen er rettet/));
+    expect(screen.getByRole('status').textContent).not.toMatch(/red_|\{/);
+  });
+
+  test('en gammel kvittering ryddes, før OCR-gem sendes, og en afvist gem efterlader ingen kvittering', async () => {
+    mocks.retOcrFelt.mockResolvedValueOnce(kvRow({ personId: '1', navn: 'Christian Ditlev Reventlow' }))
+      .mockRejectedValueOnce(new Error('OCR_VALUE_INVALID'));
+    await aabnKvalitetsark();
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
+    fireEvent.change(await screen.findByLabelText('Ny værdi'), { target: { value: 'Første' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/OCR-læsningen er rettet/));
+    fireEvent.change(screen.getByLabelText('Ny værdi'), { target: { value: 'Anden' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
+    await waitFor(() => expect(mocks.retOcrFelt).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(''));
+  });
+
   test('en afvist gemning lader lokale data stå uændret', async () => {
     mocks.retOcrFelt.mockRejectedValue(new Error('OCR_VALUE_INVALID'));
     await aabnKvalitetsark();
-    fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
     const nyVaerdi = await screen.findByLabelText('Ny værdi');
@@ -345,7 +372,7 @@ describe('Redaktion — gemning erstatter kun den returnerede række', () => {
     mocks.fetchPersonKvalitetsarkRaekke.mockResolvedValue(
       kvRow({ personId: '1', navn: 'Christian Ditlev Reventlow (frisk)' }));
     await aabnKvalitetsark();
-    fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Christian Ditlev Reventlow' }));
     const nyVaerdi = await screen.findByLabelText('Ny værdi');
@@ -397,13 +424,13 @@ describe('Redaktion — prøvekørsel er den globale dryRun-værdi (regression, 
 
     // Flip 1: slå prøvekørsel fra via den EKSISTERENDE topbjælke-kontrol (ikke en ny, testkun
     // kontrol) — panelet skal nu tillade gemning (navn-feltet er allerede udfyldt fra row.navn).
-    fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
     expect(screen.queryByRole('note')).toBeNull();
     expect((screen.getByRole('button', { name: 'Gem OCR-rettelse' }) as HTMLButtonElement).disabled).toBe(false);
 
     // Flip 2: slå den til igen — banneret og blokeringen skal komme tilbage. En hardkodet
     // proevekoersel={true} eller ={false} kan ikke overleve begge flips i samme test.
-    fireEvent.click(screen.getByText('LIVE · skriver til basen'));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand fra' }));
     expect(await screen.findByRole('note')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Gem OCR-rettelse' }) as HTMLButtonElement).disabled).toBe(true);
   });

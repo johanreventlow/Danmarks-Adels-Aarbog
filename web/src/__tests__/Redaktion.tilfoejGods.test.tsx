@@ -24,7 +24,7 @@ vi.mock('../data/personPurge', async (importOriginal) => ({
   fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../data/auth', () => ({
-  currentSession: mocks.currentSession, signIn: vi.fn(), signOut: vi.fn(),
+  currentSession: mocks.currentSession, onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn(),
 }));
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),
@@ -78,8 +78,10 @@ describe('Tilføj gods fra personsiden', () => {
     const knap = await screen.findByText('+ Tilføj gods (med kilde)');
     expect(knap.getAttribute('title')).toBe('Vælg gods — kilden udfyldes på godsets side');
     if (live) {
-      fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
-      expect(await screen.findByText('LIVE · skriver til basen')).toBeTruthy();
+      fireEvent.click(screen.getByText('Slå fra'));
+      await waitFor(() => expect(screen.queryByText('Øvetilstand: intet bliver gemt')).toBeNull());
+    } else {
+      expect(screen.getByText('Øvetilstand: intet bliver gemt')).toBeTruthy();
     }
     fireEvent.click(knap);
     expect(await screen.findByText('Vælg gods — kilden udfyldes på godsets side')).toBeTruthy();
@@ -89,8 +91,8 @@ describe('Tilføj gods fra personsiden', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/redaktion/estate/102'));
     expect((await screen.findByText(/Valgt:/)).textContent).toMatch(/Anna Prøvesen/);
     expect(mocks.submitChange).not.toHaveBeenCalled();
-    expect(screen.queryByText('Dry-run · dette ville blive sendt')).toBeNull();
-    expect(screen.queryByText('Sendt til basen')).toBeNull();
+    // Hverken »Øvetilstand: ville …« eller »… tilføjet«: kvitteringens plads er der, men tom.
+    expect(document.querySelector('[data-kvittering]')!.textContent).toBe('');
     // Læsekald (fx overblik) er fine; ingen skrive-RPC må være sendt.
     const navne = mocks.rpc.mock.calls.map((c) => String(c[0]));
     expect(navne.filter((n) => /tilfoej|ejerforhold|relation|slet|saet/.test(n))).toEqual([]);

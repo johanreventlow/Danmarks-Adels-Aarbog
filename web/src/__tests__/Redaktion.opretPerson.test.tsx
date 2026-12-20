@@ -29,7 +29,7 @@ vi.mock('../data/personPurge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/personPurge')>()),
   fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
 }));
-vi.mock('../data/auth', () => ({ currentSession: mocks.currentSession, signIn: vi.fn(), signOut: vi.fn() }));
+vi.mock('../data/auth', () => ({ currentSession: mocks.currentSession, onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn() }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
   fetchHistorik: vi.fn().mockResolvedValue([]),
@@ -87,7 +87,7 @@ beforeEach(() => {
     : { dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: c.art === 'opretPerson' ? 77 : null }));
 });
 
-const live = () => fireEvent.click(screen.getByText('Dry-run · skriver ikke'));
+const live = () => fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
 
 test('opret fra listen: navnet fra søgefeltet, personen åbnes efter LIVE', async () => {
   render(<Redaktion />);
@@ -131,6 +131,9 @@ test('i dry-run oprettes og kobles intet', async () => {
   await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
   expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
   expect(window.location.pathname).toBe('/redaktion/person/1');
+  // I øvetilstand bliver oprettelsesdialogen åben (det indtastede kasseres ikke), og kvitteringen siger, at intet er gemt.
+  expect(screen.getByRole('dialog', { name: 'Opret person' })).toBeTruthy();
+  expect((await screen.findByRole('status')).textContent).toContain('Øvetilstand: ville oprette en person. Intet er gemt.');
 });
 
 test('en bruger uden redaktørrolle ser ingen opret-knap', async () => {

@@ -21,7 +21,7 @@ vi.mock('../data/personPurge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/personPurge')>()),
   fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
 }));
-vi.mock('../data/auth', () => ({ currentSession: mocks.currentSession, signIn: vi.fn(), signOut: vi.fn() }));
+vi.mock('../data/auth', () => ({ currentSession: mocks.currentSession, onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn() }));
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),
   fetchRedaktionPersoner: mocks.fetchRedaktionPersoner,
@@ -85,5 +85,21 @@ describe('Redaktion — vælg eksisterende billede til materialet', () => {
       payload: { maalType: 'coat_of_arms', maalId: '3' },
     });
     expect(screen.queryByRole('dialog', { name: 'Vælg eksisterende billede' })).toBeNull();
+  });
+
+  // #552 I1: vælgeren lukker kun, når tilknytningen er gemt (LIVE). I øvetilstand og ved fejl bliver den åben.
+  test.each([
+    ['øvetilstand', () => mocks.submitChange.mockResolvedValue({ dryRun: true, call: { fn: 'red_relation', args: {} }, direkte: true })],
+    ['fejl', () => mocks.submitChange.mockRejectedValue(new Error('LEVENDE_UAENDRET'))],
+  ])('vælgeren bliver åben ved %s', async (_navn, saet) => {
+    saet();
+    render(<Redaktion />);
+    fireEvent.click(await screen.findByText('Vælg eksisterende billede'));
+    const dialog = await screen.findByRole('dialog', { name: 'Vælg eksisterende billede' });
+    fireEvent.click(await within(dialog).findByText('Skjold i farver'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    // Svaret kommer som kvittering (øvelse) eller fejlvindue (fejl); vælgeren står stadig under det.
+    await waitFor(() => expect(screen.getByRole('status').textContent || screen.queryAllByRole('dialog').find((d) => d !== dialog)).toBeTruthy());
+    expect(screen.getByRole('dialog', { name: 'Vælg eksisterende billede' })).toBeTruthy();
   });
 });

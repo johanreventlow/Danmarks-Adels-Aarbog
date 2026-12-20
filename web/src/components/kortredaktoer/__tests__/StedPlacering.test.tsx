@@ -104,6 +104,19 @@ describe('StedPlacering', () => {
     expect(mocks.submit.mock.calls[0][1]).toEqual({ dryRun: false, role: 'redaktion' });
   });
 
+  // #552 I7: en gammel kvittering hos ejeren ryddes, før den første skrivning sendes.
+  it('melder til ejeren, at en skrivning begynder, før kaldet sendes', async () => {
+    const rækkefølge: string[] = [];
+    const onBegynd = vi.fn(() => { rækkefølge.push('begynd'); });
+    mocks.submit.mockImplementation(async () => { rækkefølge.push('submit'); return GEMT; });
+    render(<StedPlacering role="redaktion" dryRun={false} fortryd={vi.fn()} onBegynd={onBegynd} />);
+    await userEvent.click(await screen.findByText('Teststed'));
+    await userEvent.type(screen.getByLabelText(/Koordinat/), '55,1 10,2');
+    await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
+    await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
+    expect(rækkefølge).toEqual(['begynd', 'submit']);
+  });
+
   it('et gods sendes som placerGods, og den valgte række bliver det returnerede sted', async () => {
     mocks.submit.mockResolvedValue({ dryRun: false, call: { fn: 'red_placer_gods', args: {} }, direkte: true, result: 77 });
     mocks.liste.mockResolvedValueOnce(LISTE).mockResolvedValue({ ...LISTE, steder: [...LISTE.steder, sted('77', 'Testgård', { type: 'gods', lat: 55.1, lon: 10.2, godssted_for: ['9'] })], godser: [] });
@@ -171,6 +184,7 @@ describe('StedPlacering', () => {
     await userEvent.click(await screen.findByText('Fjernbart sted'));
     expect((screen.getByLabelText(/Koordinat/) as HTMLInputElement).value).toBe('55.500000, 10.500000');
     await userEvent.click(screen.getByRole('button', { name: 'Fjern punkt' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Fjern punktet' }));
     await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
     await waitFor(() => expect((screen.getByLabelText(/Koordinat/) as HTMLInputElement).value).toBe(''));
     expect(screen.getByRole('button', { name: 'Gem' }).hasAttribute('disabled')).toBe(true);
@@ -290,6 +304,7 @@ describe('StedPlacering', () => {
     await userEvent.click(await screen.findByText('Testsogn'));
     expect(screen.getByText('1 steder vises ved dette punkt')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Fjern punkt' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Fjern punktet' }));
     await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
     expect(mocks.submit.mock.calls[0][0]).toMatchObject({ art: 'placerSted', placeId: '1', lat: null, lon: null });
   });
@@ -300,7 +315,10 @@ describe('StedPlacering', () => {
     await userEvent.click(await screen.findByText('Teststed'));
     await userEvent.type(screen.getByLabelText(/Koordinat/), '55.1, 10.2');
     await userEvent.click(screen.getByRole('button', { name: 'Gem' }));
-    expect(await screen.findByText(/Dry-run/)).toBeTruthy();
+    expect((await screen.findAllByText(/^Øvetilstand: ville .*Intet er gemt\.$/)).length).toBeGreaterThan(0);
+    // RPC-navn og JSON kun foldet sammen under »Teknisk« (#552).
+    const teknisk = screen.getByText(/red_placer_sted/).closest('details') as HTMLDetailsElement;
+    expect(teknisk.open).toBe(false);
     expect(mocks.liste).toHaveBeenCalledTimes(1);
   });
 });
