@@ -224,6 +224,8 @@ describe('Fund 4 — Opret udgave på linje A, skift til B', () => {
     fireEvent.click(screen.getByText('Opret'));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
     act(() => navigate('/redaktion/slaegt/11'));
+    // Titlen er ikke gemt endnu, så der spørges først (#552, opgave 7A).
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Du har ugemte ændringer' })).getByRole('button', { name: 'Forlad uden at gemme' }));
     expect(await screen.findByDisplayValue('Tekst-B')).toBeTruthy();
     await act(async () => { skriv.resolve({ dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: 7 }); });
     await new Promise((r) => setTimeout(r, 50));

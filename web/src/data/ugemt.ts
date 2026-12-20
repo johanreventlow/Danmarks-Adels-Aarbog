@@ -1,7 +1,7 @@
 // Register over redaktionens formularer med ugemte ændringer (#552). Uden UI: dialogen er components/UgemtDialog.tsx, som
 // Redaktion monterer én gang. Uden en monteret dialog holdes intet tilbage; der ville ikke være nogen til at svare.
 // Importér ikke routeren her: registret bruges af mange formularer, og koblingen til den laves af Redaktion.
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 type Formular = { noegle: string; navn: string; nulstil: () => void };
 // Posten er formularens ref, så navn og nulstil altid er dem fra seneste render.
@@ -65,6 +65,16 @@ export function meldGemt(noegle: string): void {
   if (!spoergsmaal?.noegler.includes(noegle)) return;
   const { fortsaet, praefiks } = spoergsmaal;
   if (!spoerg(fortsaet, praefiks)) fortsaet(); // spoerg har da allerede lukket spørgsmålet
+}
+
+/**
+ * meldGemt for en formular med egen tilstand, som kan være lukket, når svaret kommer: er den afmonteret, sker der intet. Ellers
+ * ville et sent svar melde en nyåbnet formular med samme nøgle gemt, og dens tekst kunne gå tabt uden spørgsmål.
+ */
+export function useMeldGemt(): (noegle: string) => void {
+  const monteret = useRef(true);
+  useEffect(() => { monteret.current = true; return () => { monteret.current = false; }; }, []);
+  return useCallback((noegle: string) => { if (monteret.current) meldGemt(noegle); }, []);
 }
 
 /** Kører fortsaet straks, hvis intet (inden for praefiks) er ugemt; ellers spørges der først. Al oprydning hører til i fortsaet. */

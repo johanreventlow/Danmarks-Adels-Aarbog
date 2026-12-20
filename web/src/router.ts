@@ -134,7 +134,8 @@ if (typeof window !== 'undefined') {
   window.addEventListener('popstate', onPopstate);
 }
 
-export function navigate(path: string, opts: { replace?: boolean; state?: unknown } = {}) {
+// forbiVagt: kun når intet forlades, fx når adressen skal vise den person, der allerede er åben.
+export function navigate(path: string, opts: { replace?: boolean; state?: unknown; forbiVagt?: boolean } = {}) {
   let brugt = false;
   const gennemfoer = () => {
     if (brugt) return;
@@ -149,7 +150,7 @@ export function navigate(path: string, opts: { replace?: boolean; state?: unknow
       notify();
     });
   };
-  if (vagt?.(gennemfoer)) return;
+  if (!opts.forbiVagt && vagt?.(gennemfoer)) return;
   gennemfoer();
 }
 

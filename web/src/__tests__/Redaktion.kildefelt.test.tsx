@@ -579,6 +579,8 @@ describe('Redaktion — »forældre ukendt« med kildefelt', () => {
     vaelgBog(g); bogensOrd(g);
     fireEvent.change(side(g), { target: { value: '97' } });
     act(() => navigate('/redaktion/person/-1560'));
+    // Valget er ikke gemt, så der spørges først (#552, opgave 7A).
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Du har ugemte ændringer' })).getByRole('button', { name: 'Forlad uden at gemme' }));
     await waitFor(() => expect(mocks.fetchForaeldreUkendtMarkering).toHaveBeenCalledWith('-1560'));
     await screen.findByText('Markér');
     const h = gruppe('Forældre ukendt');

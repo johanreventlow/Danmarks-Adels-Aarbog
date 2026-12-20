@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { PersonNarrativeRecordEditor as PersonNarrativeRecordEditorRaa } from '../PersonNarrativeRecordEditor';
 import { fetchOverviewMarks, fetchPersonNarrativeRecords } from '../../data/redaktionRead';
 import { medBekraeft } from './spoergHarness';
+import { ugemteFormularer } from '../../data/ugemt';
+import { UgemtDialog } from '../UgemtDialog';
 
 // Editoren spørger gennem `spoerg`; i appen ejes dialogen af Arbejdsbord, her af en lille ramme med samme dialog.
 const PersonNarrativeRecordEditor = medBekraeft(PersonNarrativeRecordEditorRaa);
@@ -648,4 +650,263 @@ test('Gem kladde og Publicér spørger ikke (kun kassering)', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Publicér' }));
   await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+// Opgave 7A (#552): en ugemt rettelse i en kildepost meldes og går ikke tabt uden spørgsmål. Opdigtede tekster.
+const ugemte = () => ugemteFormularer().map((f) => f.noegle);
+const svarUgemt = async (svar: 'Bliv' | 'Forlad uden at gemme') =>
+  fireEvent.click(within(await screen.findByRole('dialog', { name: 'Du har ugemte ændringer' })).getByRole('button', { name: svar }));
+const nySha = 'c'.repeat(64);
+
+test('kildepost: åbn → ingen; skriv → navnet; sæt tilbage → ingen; øvelse og fejl → stadig; gemt → ingen', async () => {
+  laesMock().mockResolvedValue(laesning(kladdepost('A', 'Gammel')));
+  const onChange = vi.fn().mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('KILDE_UKENDT')).mockResolvedValue(true);
+  render(<PersonNarrativeRecordEditor personId={-5} onChange={onChange} />);
+  await screen.findByLabelText('Tekst for Post A');
+  expect(ugemte()).toEqual([]);
+  skriv('A', 'Ny');
+  expect(ugemteFormularer()).toEqual([{ noegle: 'kildepost:2018:A', navn: 'Biografi: Post A (DAA 2018-20)' }]);
+  skriv('A', 'Gammel');
+  expect(ugemte()).toEqual([]);
+  skriv('A', 'Ny');
+  for (const n of [1, 2]) {
+    fireEvent.click(knap('A', 'Gem kladde'));
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(n));
+    await waitFor(() => expect(knap('A', 'Gem kladde').disabled).toBe(false));
+    expect(ugemte()).toEqual(['kildepost:2018:A']);
+  }
+  laesMock().mockResolvedValue(laesning(kladdepost('A', 'Ny', { stateSha256: nySha })));
+  fireEvent.click(knap('A', 'Gem kladde'));
+  await waitFor(() => expect(ugemte()).toEqual([]));
+  await waitFor(() => expect(felt('A').readOnly).toBe(false));
+  expect(ugemte()).toEqual([]);
+});
+
+test('et medlem får ingen advarsel (advar=false)', async () => {
+  laesMock().mockResolvedValue(laesning(kladdepost('A', 'Gammel')));
+  render(<PersonNarrativeRecordEditor personId={-5} advar={false} onChange={vi.fn()} />);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('A', 'Ny');
+  expect(ugemte()).toEqual([]);
+});
+
+// Punkt b: disse knapper sender ikke feltets tekst.
+test.each([
+  ['Publicér', 'publish', { status: 'draft', allowedActions: ['save_draft', 'publish'] }],
+  ['Træk publicering tilbage', 'withdraw', { status: 'published', allowedActions: ['publish_revision', 'withdraw'] }],
+  ['Genvalidér publicering', 'revalidate', { status: 'stale_published', allowedActions: ['publish_revision', 'revalidate'] }],
+] as const)('%s med ugemt tekst i samme post spørger først', async (navn, action, over) => {
+  laesMock().mockResolvedValue(laesning(kladdepost('A', 'Gammel', over), kladdepost('B', 'B gammel')));
+  const onChange = vi.fn().mockResolvedValue(false);
+  render(<><PersonNarrativeRecordEditor personId={-5} onChange={onChange} /><UgemtDialog /></>);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('B', 'B ugemt');
+  skriv('A', 'A ugemt');
+  fireEvent.click(knap('A', navn));
+  const d = await screen.findByRole('dialog', { name: 'Du har ugemte ændringer' });
+  expect(within(d).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Biografi: Post A (DAA 2018-20)']);
+  await svarUgemt('Bliv');
+  expect(onChange).not.toHaveBeenCalled();
+  expect(felt('A').value).toBe('A ugemt');
+  fireEvent.click(knap('A', navn));
+  await svarUgemt('Forlad uden at gemme');
+  await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+  expect(onChange.mock.calls[0][0].payload).toMatchObject({ action });
+  expect(onChange.mock.calls[0][0].payload.tekst).toBeUndefined();
+  await waitFor(() => expect(felt('A').value).toBe('Gammel'));
+  expect(felt('B').value).toBe('B ugemt');
+  expect(ugemte()).toEqual(['kildepost:2018:B']);
+});
+
+test('ugemt tekst kun i en ANDEN post: »Publicér« spørger ikke', async () => {
+  laesMock().mockResolvedValue(laesning(kladdepost('A', 'Gammel'), kladdepost('B', 'B gammel')));
+  const onChange = vi.fn().mockResolvedValue(false);
+  render(<><PersonNarrativeRecordEditor personId={-5} onChange={onChange} /><UgemtDialog /></>);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('B', 'B ugemt');
+  fireEvent.click(knap('A', 'Publicér'));
+  await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('en kasseret tekst kommer ikke tilbage som konflikt, når »Publicér« bagefter er forældet', async () => {
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'Gammel'))).mockResolvedValue(laesning(kladdepost('A', 'Fra serveren', { stateSha256: nySha })));
+  render(<><PersonNarrativeRecordEditor personId={-5} onChange={vi.fn().mockRejectedValue(new Error('NARRATIVE_RECORD_STATE_STALE'))} /><UgemtDialog /></>);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('A', 'Kasseret tekst');
+  fireEvent.click(knap('A', 'Publicér'));
+  await svarUgemt('Forlad uden at gemme');
+  await waitFor(() => expect(felt('A').value).toBe('Fra serveren'));
+  expect(screen.queryByText('Kasseret tekst')).toBeNull();
+  expect(ugemte()).toEqual([]);
+});
+
+// Punkt c: ny revision (fx en fortrudt publicering).
+test('ny revision: uændrede poster får serverens tekst, en kladde med uændret post står', async () => {
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel'), kladdepost('B', 'B gammel')))
+    .mockResolvedValue(laesning(kladdepost('A', 'A gammel'), kladdepost('B', 'B ny', { stateSha256: nySha })));
+  const onChange = vi.fn();
+  const { rerender } = render(<PersonNarrativeRecordEditor personId={-5} revision={0} onChange={onChange} />);
+  await screen.findByLabelText('Tekst for Post A');
+  const foer = felt('A');
+  skriv('A', 'A ugemt');
+  rerender(<PersonNarrativeRecordEditor personId={-5} revision={1} onChange={onChange} />);
+  await waitFor(() => expect(felt('B').value).toBe('B ny'));
+  expect(felt('A')).toBe(foer);
+  expect(felt('A').value).toBe('A ugemt');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(ugemte()).toEqual(['kildepost:2018:A']);
+});
+
+test('ny revision med ændret stateSha256 for en post med kladde: konflikten vises, og kladden beholdes', async () => {
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel'))).mockResolvedValue(laesning(kladdepost('A', 'A fra serveren', { stateSha256: nySha })));
+  const { rerender } = render(<PersonNarrativeRecordEditor personId={-5} revision={0} onChange={vi.fn()} />);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('A', 'A ugemt');
+  rerender(<PersonNarrativeRecordEditor personId={-5} revision={1} onChange={vi.fn()} />);
+  const konflikt = await screen.findByRole('alert', { name: 'Stale konflikt' });
+  expect(konflikt.textContent).toContain('A ugemt');
+  expect(konflikt.textContent).toContain('A fra serveren');
+  expect(felt('A').value).toBe('A ugemt');
+  expect(ugemte()).toEqual(['kildepost:2018:A']);
+});
+
+test('gem af A henter også B: er B ændret på serveren, mens den har en kladde, vises konflikten', async () => {
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel'), kladdepost('B', 'B gammel')))
+    .mockResolvedValue(laesning(kladdepost('A', 'A ny', { stateSha256: nySha }), kladdepost('B', 'B fra en anden', { stateSha256: nySha })));
+  render(<PersonNarrativeRecordEditor personId={-5} onChange={vi.fn().mockResolvedValue(true)} />);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('B', 'B ugemt');
+  fireEvent.click(knap('A', 'Gem kladde'));
+  const konflikt = await screen.findByRole('alert', { name: 'Stale konflikt' });
+  expect(konflikt.textContent).toContain('B ugemt');
+  expect(felt('B').value).toBe('B ugemt');
+  expect(felt('A').value).toBe('A ny');
+  expect(ugemte()).toEqual(['kildepost:2018:B']);
+});
+
+test('»Genindlæs« ved en konflikt kasserer den lokale tekst og spørger derfor først', async () => {
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel'))).mockResolvedValue(laesning(kladdepost('A', 'A fra serveren', { stateSha256: nySha })));
+  const ui = (revision: number) => <><PersonNarrativeRecordEditor personId={-5} revision={revision} onChange={vi.fn()} /><UgemtDialog /></>;
+  const { rerender } = render(ui(0));
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('A', 'A ugemt');
+  rerender(ui(1));
+  fireEvent.click(await screen.findByRole('button', { name: 'Genindlæs' }));
+  await svarUgemt('Bliv');
+  expect(felt('A').value).toBe('A ugemt');
+  fireEvent.click(screen.getByRole('button', { name: 'Genindlæs' }));
+  await svarUgemt('Forlad uden at gemme');
+  await waitFor(() => expect(felt('A').value).toBe('A fra serveren'));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(ugemte()).toEqual([]);
+});
+
+test('to samtidige hentninger: kun den nyeste vises, og gemmet venter på den', async () => {
+  const efterGem = udskudt<Laesning>();
+  const efterRevision = udskudt<Laesning>();
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'Gammel'))).mockReturnValueOnce(efterGem.loefte).mockReturnValueOnce(efterRevision.loefte);
+  const onChange = vi.fn().mockResolvedValue(true);
+  const { rerender } = render(<PersonNarrativeRecordEditor personId={-5} revision={0} onChange={onChange} />);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('A', 'Ny');
+  fireEvent.click(knap('A', 'Gem kladde'));
+  await screen.findByText('Gemt. Henter igen …');
+  rerender(<PersonNarrativeRecordEditor personId={-5} revision={1} onChange={onChange} />);
+  await waitFor(() => expect(laesMock()).toHaveBeenCalledTimes(3));
+  await act(async () => { efterRevision.loes(laesning(kladdepost('A', 'Nyeste', { stateSha256: nySha }))); });
+  expect(felt('A').value).toBe('Nyeste');
+  await act(async () => { efterGem.loes(laesning(kladdepost('A', 'Forældet'))); });
+  expect(felt('A').value).toBe('Nyeste');
+  expect(felt('A').readOnly).toBe(false);
+});
+
+test('kan en post ikke længere redigeres, siges det, at den ugemte tekst ikke kan gemmes, og den er stadig ugemt', async () => {
+  const publiceret = (handlinger: string[]) => kladdepost('B', 'B offentlig', { status: 'published', allowedActions: handlinger });
+  laesMock().mockResolvedValueOnce(laesning(publiceret(['publish_revision']))).mockResolvedValue(laesning(publiceret(['withdraw'])));
+  const { rerender } = render(<PersonNarrativeRecordEditor personId={-5} revision={0} onChange={vi.fn()} />);
+  await screen.findByLabelText('Tekst for Post B');
+  skriv('B', 'B ugemt');
+  rerender(<PersonNarrativeRecordEditor personId={-5} revision={1} onChange={vi.fn()} />);
+  expect(await screen.findByText(/Posten kan ikke længere redigeres/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Kopiér lokal tekst' })).toBeTruthy();
+  expect(ugemte()).toEqual(['kildepost:2018:B']);
+});
+
+test('nedtagning af overgangsbiografi: begrundelsen er ugemt, låst under gem, og skift til en anden spørger', async () => {
+  laesMock().mockResolvedValue({ records: [], legacyPublications: [legacy(), legacy({ legacyPublicationRef: 'legacy-2', narrativeId: 502, text: 'En anden overgangstekst' })] });
+  const gem = udskudt<boolean>();
+  const onChange = vi.fn().mockResolvedValueOnce(false).mockReturnValue(gem.loefte);
+  render(<><PersonNarrativeRecordEditor personId={-5} onChange={onChange} /><UgemtDialog /></>);
+  const knapper = await screen.findAllByRole('button', { name: 'Tag biografi ned' });
+  fireEvent.click(knapper[0]);
+  const grund = () => screen.getByLabelText('Begrundelse for nedtagning') as HTMLTextAreaElement;
+  expect(ugemte()).toEqual([]);
+  fireEvent.change(grund(), { target: { value: 'Opdigtet grund' } });
+  expect(ugemte()).toEqual(['kildepost:overgang:legacy-1']);
+  fireEvent.change(grund(), { target: { value: '' } });
+  expect(ugemte()).toEqual([]);
+  fireEvent.change(grund(), { target: { value: 'Opdigtet grund' } });
+  fireEvent.click(knapper[1]);
+  await svarUgemt('Bliv');
+  expect(grund().value).toBe('Opdigtet grund');
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Bekræft nedtagning' })); // øvetilstand
+  await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(grund().matches(':disabled')).toBe(false));
+  expect(ugemte()).toEqual(['kildepost:overgang:legacy-1']);
+  fireEvent.click(screen.getByRole('button', { name: 'Bekræft nedtagning' }));
+  expect(grund().matches(':disabled')).toBe(true);
+  await act(async () => { gem.loes(true); });
+  expect(ugemte()).toEqual([]);
+  expect(screen.queryByLabelText('Begrundelse for nedtagning')).toBeNull();
+});
+
+test('et sent svar fra en lukket editor melder ikke den nye editors kladde gemt', async () => {
+  laesMock().mockResolvedValue(laesning(kladdepost('A', 'Gammel')));
+  const gem = udskudt<boolean>();
+  const { unmount } = render(<PersonNarrativeRecordEditor personId={-5} onChange={() => gem.loefte} />);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('A', 'Første');
+  fireEvent.click(knap('A', 'Gem kladde'));
+  unmount();
+  render(<PersonNarrativeRecordEditor personId={-5} onChange={vi.fn()} />);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('A', 'Anden');
+  await act(async () => { gem.loes(true); });
+  expect(ugemte()).toEqual(['kildepost:2018:A']);
+  expect(felt('A').value).toBe('Anden');
+});
+
+test('ny revision og en åben nedtagning: ændret biografi skal bekræftes igen, og forsvinder den, siges det', async () => {
+  const hent = (...l: ReturnType<typeof legacy>[]) => ({ records: [], legacyPublications: l });
+  laesMock().mockResolvedValueOnce(hent(legacy())).mockResolvedValueOnce(hent(legacy({ stateSha256: nySha, text: 'Ændret overgangstekst' })))
+    .mockResolvedValue(hent(legacy({ status: 'legacy_withdrawn', allowedActions: [] })));
+  const onChange = vi.fn().mockResolvedValue(false);
+  const ui = (revision: number) => <PersonNarrativeRecordEditor personId={-5} revision={revision} onChange={onChange} />;
+  const { rerender } = render(ui(0));
+  fireEvent.click(await screen.findByRole('button', { name: 'Tag biografi ned' }));
+  fireEvent.change(screen.getByLabelText('Begrundelse for nedtagning'), { target: { value: 'Opdigtet grund' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  rerender(ui(1));
+  await screen.findByText(/Valgt biografi: Ændret overgangstekst/);
+  expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Bekræft nedtagning' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+  expect(onChange.mock.calls[0][0].payload).toMatchObject({ expectedStateSha256: nySha, begrundelse: 'Opdigtet grund' });
+  rerender(ui(2));
+  expect((await screen.findByRole('alert')).textContent).toContain('»Opdigtet grund«');
+  expect(screen.queryByLabelText('Begrundelse for nedtagning')).toBeNull();
+  expect(ugemte()).toEqual([]);
+});
+
+test('en post med kladde, der forsvinder ved genhentning: teksten vises stadig og er ugemt', async () => {
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel'), kladdepost('B', 'B gammel'))).mockResolvedValue(laesning(kladdepost('B', 'B gammel')));
+  const { rerender } = render(<PersonNarrativeRecordEditor personId={-5} revision={0} onChange={vi.fn()} />);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('A', 'A ugemt');
+  rerender(<PersonNarrativeRecordEditor personId={-5} revision={1} onChange={vi.fn()} />);
+  expect((await screen.findByRole('alert')).textContent).toContain('A ugemt');
+  expect(ugemte()).toEqual(['kildepost:2018:A']);
 });

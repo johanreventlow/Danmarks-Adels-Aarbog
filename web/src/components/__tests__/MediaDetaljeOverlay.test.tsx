@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MediaDetaljeOverlay as MediaDetaljeOverlayRaa, type MediaFletResultat } from '../MediaDetaljeOverlay';
 import type { MediaFakta } from '../../data/media';
 import { medBekraeft } from './spoergHarness';
+import { ugemteFormularer } from '../../data/ugemt';
 
 // Overlayet spørger gennem `spoerg`; i appen ejes dialogen af Arbejdsbord, her af en lille ramme med samme dialog.
 const MediaDetaljeOverlay = medBekraeft(MediaDetaljeOverlayRaa);
@@ -435,5 +436,115 @@ describe('MediaDetaljeOverlay — slet permanent spørger først', () => {
     fireEvent.click(blokeret);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(onUdrens).not.toHaveBeenCalled();
+  });
+});
+
+// Opgave 7A (#552): hvert felt i billedvinduet melder sig for sig, og nye data overskriver kun uændrede felter.
+describe('MediaDetaljeOverlay — ugemte ændringer', () => {
+  const billede = { ...baseMedia, id: '-71', titel: 'Opdigtet foto', uploadStatus: 'klar' };
+  const ugemte = () => ugemteFormularer().map((f) => f.noegle);
+  const vaerdi = (navn: string) => (screen.getByLabelText(navn) as HTMLInputElement).value;
+  const skriv = (navn: string, v: string) => fireEvent.change(screen.getByLabelText(navn), { target: { value: v } });
+  const gemFakta = () => fireEvent.click(screen.getByRole('button', { name: 'Gem kilde & beskrivelse' }));
+  const p = (over: Record<string, unknown> = {}) => props({ media: billede, ...over });
+
+  it('åbn: ingen; skriv: feltet; sæt tilbage: ingen — for metadata, kilde, datering og rettigheder', () => {
+    render(<MediaDetaljeOverlay {...p({ fakta: { fotograf: fv('1', 'Opdigtet fotograf'), licens: fv('2', 'Opdigtet licens') } })} />);
+    expect(ugemte()).toEqual([]);
+    const proev = (el: HTMLElement, ny: string, noegle: string) => {
+      const foer = (el as HTMLInputElement).value;
+      fireEvent.change(el, { target: { value: ny } });
+      expect(ugemte()).toEqual([noegle]);
+      fireEvent.change(el, { target: { value: foer } });
+      expect(ugemte()).toEqual([]);
+    };
+    proev(screen.getByDisplayValue('Opdigtet foto'), 'Ny titel', 'billede:-71:titel');
+    proev(screen.getByLabelText('Fotograf'), 'Ny fotograf', 'billede:-71:fotograf');
+    proev(screen.getByLabelText('Datering tidligst'), '1801-01-01', 'billede:-71:vaerk_datering');
+    proev(screen.getByDisplayValue('Opdigtet licens'), 'Ny licens', 'billede:-71:licens');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Må publiceres' }));
+    expect(ugemte()).toEqual(['billede:-71:maa_publiceres']);
+    expect(ugemteFormularer()[0].navn).toBe('Billede »Opdigtet foto«: Må publiceres');
+  });
+
+  it('metadata: øvelse (false) → stadig ugemt; gemt (true) → ikke ugemt, og felterne er låst imens', async () => {
+    let loes!: (v: boolean) => void;
+    const onGemMetadata = vi.fn().mockResolvedValueOnce(false).mockReturnValueOnce(new Promise<boolean>((r) => { loes = r; }));
+    render(<MediaDetaljeOverlay {...p({ onGemMetadata })} />);
+    const titel = screen.getByDisplayValue('Opdigtet foto') as HTMLInputElement;
+    fireEvent.change(titel, { target: { value: 'Ny titel' } });
+    const gem = () => fireEvent.click(screen.getByRole('button', { name: 'Gem metadata' }));
+    gem();
+    await waitFor(() => expect(titel.matches(':disabled')).toBe(false));
+    expect(ugemte()).toEqual(['billede:-71:titel']);
+    gem();
+    expect(titel.matches(':disabled')).toBe(true);
+    expect(screen.getByLabelText('Fotograf').matches(':disabled')).toBe(false); // kun den sektion, der gemmes
+    await act(async () => loes(true));
+    expect(ugemte()).toEqual([]);
+    expect(titel.value).toBe('Ny titel');
+    expect((screen.getByRole('button', { name: 'Gem metadata' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('rettigheder: gemt rydder licens og status; et tømt felt sendes ikke og er stadig ugemt', async () => {
+    const onGemRettigheder = vi.fn().mockResolvedValue(true);
+    render(<MediaDetaljeOverlay {...p({ onGemRettigheder, fakta: { licens: fv('2', 'Opdigtet licens'), kildehenvisning: fv('3', 'Opdigtet henvisning') } })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'licenseret' }));
+    fireEvent.change(screen.getByDisplayValue('Opdigtet licens'), { target: { value: 'Ny licens' } });
+    fireEvent.change(screen.getByDisplayValue('Opdigtet henvisning'), { target: { value: '' } });
+    expect(ugemte().sort()).toEqual(['billede:-71:kildehenvisning', 'billede:-71:licens', 'billede:-71:status']);
+    fireEvent.click(screen.getByRole('button', { name: 'Gem rettigheder' }));
+    await waitFor(() => expect(ugemte()).toEqual(['billede:-71:kildehenvisning']));
+    expect(onGemRettigheder.mock.calls[0][0]).toMatchObject({ status: 'licenseret', licens: 'Ny licens' });
+    expect(onGemRettigheder.mock.calls[0][0].kildehenvisning).toBeUndefined();
+  });
+
+  // Punkt d: kun det, der ikke er gemt, sendes igen.
+  it('første felt gemt, næste fejler: et nyt Gem sender kun det, der mangler', async () => {
+    const onGemFakta = vi.fn().mockResolvedValueOnce(['kilde_institution']).mockResolvedValueOnce(['fotograf']);
+    render(<MediaDetaljeOverlay {...p({ onGemFakta })} />);
+    skriv('Kilde-institution', 'Opdigtet arkiv');
+    skriv('Fotograf', 'Opdigtet fotograf');
+    skriv('Kildenote', 'Opdigtet note');
+    gemFakta();
+    await waitFor(() => expect(ugemte().sort()).toEqual(['billede:-71:fakta_note', 'billede:-71:fotograf']));
+    expect(vaerdi('Kilde-institution')).toBe('Opdigtet arkiv');
+    gemFakta();
+    await waitFor(() => expect(onGemFakta).toHaveBeenCalledTimes(2));
+    expect(onGemFakta.mock.calls[1]).toEqual([[{ faktatype: 'fotograf', vaerdi: 'Opdigtet fotograf' }], 'Opdigtet note']);
+    await waitFor(() => expect(ugemte()).toEqual([])); // alt er gemt, også noten
+  });
+
+  it('nye fakta opdaterer kun de felter, der ikke er ændret; fakta undefined rører intet', () => {
+    const foer = { fotograf: fv('1', 'Opdigtet fotograf'), teknik: fv('2', 'Opdigtet teknik') };
+    const { rerender } = render(<MediaDetaljeOverlay {...p({ fakta: foer })} />);
+    skriv('Teknik', 'Min teknik');
+    rerender(<MediaDetaljeOverlay {...p({ fakta: { teknik: fv('2', 'Serverens teknik') } })} />);
+    expect(vaerdi('Fotograf')).toBe('');
+    expect(vaerdi('Teknik')).toBe('Min teknik');
+    expect(ugemte()).toEqual(['billede:-71:teknik']);
+    rerender(<MediaDetaljeOverlay {...p({ fakta: undefined })} />);
+    rerender(<MediaDetaljeOverlay {...p({ fakta: { teknik: fv('2', 'Serverens teknik') } })} />);
+    expect(vaerdi('Teknik')).toBe('Min teknik');
+  });
+
+  it('nye metadata overskriver ikke en ugemt titel', () => {
+    const { rerender } = render(<MediaDetaljeOverlay {...p()} />);
+    fireEvent.change(screen.getByDisplayValue('Opdigtet foto'), { target: { value: 'Min titel' } });
+    rerender(<MediaDetaljeOverlay {...p({ media: { ...billede, kunstner: 'Opdigtet kunstner', titel: 'Serverens titel' } })} />);
+    expect(screen.getByDisplayValue('Min titel')).toBeTruthy();
+    expect(screen.getByDisplayValue('Opdigtet kunstner')).toBeTruthy();
+  });
+
+  it('et sent svar fra et lukket vindue melder ikke det nye vindues tekst gemt', async () => {
+    let loes!: (v: boolean) => void;
+    const { unmount } = render(<MediaDetaljeOverlay {...p({ onGemMetadata: () => new Promise<boolean>((r) => { loes = r; }) })} />);
+    fireEvent.change(screen.getByDisplayValue('Opdigtet foto'), { target: { value: 'Første' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gem metadata' }));
+    unmount();
+    render(<MediaDetaljeOverlay {...p()} />);
+    fireEvent.change(screen.getByDisplayValue('Opdigtet foto'), { target: { value: 'Anden' } });
+    await act(async () => loes(true));
+    expect(ugemte()).toEqual(['billede:-71:titel']);
   });
 });

@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { normaliserOcrDato, type OcrFelt, type PersonKvalitetsarkRow } from '@daa/core';
 import type { OcrHistorikEntry } from '../data/personKvalitetsark';
 import { formatTidspunkt } from '../data/format';
+import { forladSikkert, useMeldGemt, useUgemt } from '../data/ugemt';
 import { Link } from '../Link';
 import { T } from '../theme';
 
@@ -130,23 +131,29 @@ export function OcrKildepanel({
   const kanRettes = activeRow.kanRettes[felt];
   const isDato = felt === 'foedsel' || felt === 'doed';
 
-  const [navnDraft, setNavnDraft] = useState('');
-  const [koenDraft, setKoenDraft] = useState('');
-  const [datoDraft, setDatoDraft] = useState('');
+  // Værdien i rækken nu, og rettelsen af den. start er det, rettelsen sammenlignes med: rækkens værdi, da cellen blev åbnet, eller
+  // det senest gemte. Afviger udkastet, er det ugemt (#552).
+  const raekkensVaerdi = () => ({ navn: row.navn, koen: row.koen, foedsel: row.foedselRaw, doed: row.doedRaw }[felt] ?? '');
+  const [start, setStart] = useState(raekkensVaerdi);
+  const [udkast, setUdkast] = useState(raekkensVaerdi);
   const [bekraeftUfortolkelig, setBekraeftUfortolkelig] = useState(false);
+  const noegle = `ocr:${row.personId}:${felt}`;
+  const meldGemt = useMeldGemt();
+  useUgemt({
+    noegle, navn: `OCR-rettelse: ${FELT_LABELS[felt]} (${row.navn ?? `person ${row.personId}`})`, aendret: udkast !== start,
+    nulstil: () => { setUdkast(start); setBekraeftUfortolkelig(false); },
+  });
 
   // Ny celle valgt (person eller felt ændret) → nulstil hele formularens lokale tilstand,
   // inkl. en evt. tidligere opfrisket række fra et forrige felts stale-retry.
   useEffect(() => {
-    setNavnDraft(row.navn ?? '');
-    setKoenDraft(row.koen ?? '');
-    setDatoDraft((felt === 'foedsel' ? row.foedselRaw : felt === 'doed' ? row.doedRaw : null) ?? '');
+    setStart(raekkensVaerdi()); setUdkast(raekkensVaerdi());
     setBekraeftUfortolkelig(false);
     setRefreshedRow(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [row.personId, felt]);
 
-  const datoInfo = useMemo(() => (isDato ? normaliserOcrDato(datoDraft) : null), [isDato, datoDraft]);
+  const datoInfo = useMemo(() => (isDato ? normaliserOcrDato(udkast) : null), [isDato, udkast]);
 
   const staleFejl = erStaleFingerprintFejl(error);
 
@@ -165,11 +172,11 @@ export function OcrKildepanel({
   }
 
   function korrigeretPayload(): Record<string, unknown> {
-    if (felt === 'navn') return { value: navnDraft.trim() };
-    if (felt === 'koen') return { value: koenDraft };
+    if (felt === 'navn') return { value: udkast.trim() };
+    if (felt === 'koen') return { value: udkast };
     const info = datoInfo!;
     return {
-      raw: datoDraft.trim(),
+      raw: udkast.trim(),
       min: info.understood ? info.min : null,
       max: info.understood ? info.max : null,
       qualifier: info.understood ? info.qualifier : null,
@@ -180,10 +187,8 @@ export function OcrKildepanel({
 
   function kanGemmeRettelse(): boolean {
     if (proevekoersel || busy || !kanRettes) return false;
-    if (felt === 'navn') return navnDraft.trim() !== '';
-    if (felt === 'koen') return koenDraft !== '';
-    if (datoDraft.trim() === '') return false;
-    return datoInfo!.understood || bekraeftUfortolkelig;
+    if (udkast.trim() === '') return false;
+    return !isDato || datoInfo!.understood || bekraeftUfortolkelig;
   }
 
   function kanGoedkendeEllerUdskyde(): boolean {
@@ -204,12 +209,17 @@ export function OcrKildepanel({
         korrigeret: status === 'rettet' ? korrigeretPayload() : null,
         status,
       });
+      setRefreshedRow(null); // kalderen har nu erstattet rækken med den gemte; den tidligere opfriskede er forældet
+      if (status === 'rettet') { setStart(udkast); meldGemt(noegle); }
     } catch {
       // Fejlvisningen ejes af `error`-proppen (integrationen sætter den efter et afvist
       // kald) — panelet skal blot ikke lade afvisningen undslippe som en uhåndteret
       // Promise-rejection. Udkastet forbliver urørt, jf. §14 "fejl bevarer udkastet".
     }
   }
+
+  // »Godkend« og »Udskyd« sender ikke den indtastede rettelse: er den ugemt, spørges der først.
+  const gemUdenTekst = (status: 'godkendt' | 'udskudt') => forladSikkert(() => { void gem(status); }, noegle);
 
   const kilde = activeRow.sourceUdgave
     ? `${activeRow.sourceTitel ?? '—'} · ${activeRow.sourceUdgave}`
@@ -288,17 +298,18 @@ export function OcrKildepanel({
             <p style={{ margin: '0 0 4px', fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '.06em', color: T.inkMuted }}>
               Ny værdi
             </p>
+            <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
             {felt === 'navn' && (
               <input
                 aria-label="Ny værdi"
                 type="text"
-                value={navnDraft}
-                onChange={(e) => setNavnDraft(e.target.value)}
+                value={udkast}
+                onChange={(e) => setUdkast(e.target.value)}
                 style={inputStyle}
               />
             )}
             {felt === 'koen' && (
-              <select aria-label="Nyt køn" value={koenDraft} onChange={(e) => setKoenDraft(e.target.value)} style={inputStyle}>
+              <select aria-label="Nyt køn" value={udkast} onChange={(e) => setUdkast(e.target.value)} style={inputStyle}>
                 <option value="">Vælg…</option>
                 <option value="mand">Mand</option>
                 <option value="kvinde">Kvinde</option>
@@ -310,11 +321,11 @@ export function OcrKildepanel({
                 <input
                   aria-label="Ny rå dato"
                   type="text"
-                  value={datoDraft}
-                  onChange={(e) => { setDatoDraft(e.target.value); setBekraeftUfortolkelig(false); }}
+                  value={udkast}
+                  onChange={(e) => { setUdkast(e.target.value); setBekraeftUfortolkelig(false); }}
                   style={inputStyle}
                 />
-                {datoDraft.trim() !== '' && datoInfo && (
+                {udkast.trim() !== '' && datoInfo && (
                   datoInfo.understood ? (
                     <p style={{ margin: '6px 0 0', fontSize: 12.5, color: T.success }}>
                       Udledte grænser: {datoInfo.min ?? '?'} – {datoInfo.max ?? '?'}
@@ -338,6 +349,7 @@ export function OcrKildepanel({
                 )}
               </>
             )}
+            </fieldset>
           </section>
 
           <section aria-label="OCR-kontekst">
@@ -364,7 +376,7 @@ export function OcrKildepanel({
             </button>
             <button
               type="button"
-              onClick={() => gem('godkendt')}
+              onClick={() => gemUdenTekst('godkendt')}
               disabled={!kanGoedkendeEllerUdskyde()}
               style={secondaryButtonStyle(!kanGoedkendeEllerUdskyde())}
             >
@@ -372,7 +384,7 @@ export function OcrKildepanel({
             </button>
             <button
               type="button"
-              onClick={() => gem('udskudt')}
+              onClick={() => gemUdenTekst('udskudt')}
               disabled={!kanGoedkendeEllerUdskyde()}
               style={secondaryButtonStyle(!kanGoedkendeEllerUdskyde())}
             >
