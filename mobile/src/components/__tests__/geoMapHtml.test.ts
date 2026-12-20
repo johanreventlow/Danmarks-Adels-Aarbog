@@ -1,4 +1,5 @@
 import { geoMapHtml, KORT_FORKLARING_SKYGGE, KORT_ORIGIN, skalAabnesEksternt } from '../geoMapHtml';
+import { MINI_MAX_ZOOM } from '@daa/map-style';
 import { Colors } from '../../theme/tokens';
 import type { GeoPoint } from '../../data/types';
 
@@ -229,7 +230,7 @@ describe('geoMapHtml', () => {
       ['explorer', 'k'],
     ] as const)('%s, nøgle=%s: kører uden fejl og tilføjer segllagene', (mode, noegle) => {
       const { lag, kilder, kontroller, fitBoundsKald, fitBoundsMaxZoom } = koer(mode, noegle);
-      expect(fitBoundsMaxZoom).toBe(mode === 'mini' ? 10.5 : 15);
+      expect(fitBoundsMaxZoom).toBe(mode === 'mini' ? MINI_MAX_ZOOM : 15);
       expect(kilder).toEqual(['kort-steder', 'kort-skygger']);
       const minitegn = ['foedsel', 'vielse', 'doed', 'begravelse', 'gods'].map((l) => 'kort-minitegn-' + l);
       expect(lag.map((l) => l.id)).toEqual(['kort-skygger', ...(mode === 'explorer' ? ['kort-klynger'] : []), 'kort-steder', ...minitegn]);

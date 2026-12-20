@@ -8,6 +8,8 @@ import maplibregl from 'maplibre-gl';
 import { useState, type ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KORT_LAG, stedsnoegle, type KortLag, type Periode } from '@daa/core';
+import { MINI_MAX_ZOOM } from '@daa/map-style';
+import { LIVSREJSE_KANTTILFAELDE } from '../../../../packages/core/src/__tests__/livsrejseKortFixtures';
 import type { GeoPoint } from '../../data/types';
 import { GeoMap } from '../GeoMap';
 import { KortFiltre, type FilterNavn } from '../KortFiltre';
@@ -391,12 +393,18 @@ describe('GeoMap (kort spor 4)', () => {
     expect(fitBounds).toHaveBeenCalledTimes(2);
   });
 
-  it('minikortet bruger 36 px padding, explorer 60', async () => {
+  it('minikortet bruger 36 px padding og minikortets loft, explorer 60 og 15', async () => {
     const mini = await monter([SIKKER], { mode: 'mini' });
-    expect(mini.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ padding: 36 }));
+    expect(mini.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ padding: 36, maxZoom: MINI_MAX_ZOOM }));
     cleanup();
     const stor = await monter([SIKKER]);
-    expect(stor.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ padding: 60 }));
+    expect(stor.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ padding: 60, maxZoom: 15 }));
+  });
+
+  it('minikortet starter højst på landsdelsniveau (projektejeren 20/12)', async () => {
+    expect(MINI_MAX_ZOOM).toBe(8);
+    const mini = await monter(LIVSREJSE_KANTTILFAELDE.etSted.points, { mode: 'mini' });
+    expect(mini.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ maxZoom: 8 }));
   });
 
   it('klik på tomt kort lukker boksen; klik på et segl gør ikke', async () => {

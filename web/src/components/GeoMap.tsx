@@ -311,7 +311,7 @@ export function GeoMap({
         tilpasRef.current = { points, periode: periodeNoegle, visUdenAar };
         map.fitBounds(
           [[bounds.minLon, bounds.minLat], [bounds.maxLon, bounds.maxLat]],
-          // Minikortet stopper ved byniveau, så kobberstikket ses med omegn frem for gader (PE 2/12).
+          // Minikortet starter højst på landsdelsniveau (MINI_MAX_ZOOM, PE 20/12), så man ser, hvor i landet stedet ligger.
           { padding: mode === 'mini' ? 36 : 60, maxZoom: mode === 'mini' ? MINI_MAX_ZOOM : 15, duration: 0 },
         );
       }
