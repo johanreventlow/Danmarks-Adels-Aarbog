@@ -167,7 +167,7 @@ export async function fetchPersonEvidence(personId: string): Promise<PersonEvide
   if (!personId) return empty;
   const pid = Number(personId);
   const facts = orThrow(await supabase
-    .from('fact').select('id,faktatype,sted_id,place(navn)').eq('subjekt_type', 'person').eq('subjekt_id', pid), 'fetchPersonEvidence/fact');
+    .from('fact').select('id,faktatype,sted_id,place:sted_id(navn)').eq('subjekt_type', 'person').eq('subjekt_id', pid), 'fetchPersonEvidence/fact');
   const factIds = (facts ?? []).map((f: { id: number }) => f.id);
   if (!factIds.length) {
     const p0 = orThrow(await supabase.from('person').select('koen').eq('id', pid).maybeSingle(), 'fetchPersonEvidence/person');
