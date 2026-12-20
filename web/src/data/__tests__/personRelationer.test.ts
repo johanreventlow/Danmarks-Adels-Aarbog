@@ -50,6 +50,13 @@ beforeEach(() => {
 });
 
 describe('fetchPersonRelationer — fraBogen', () => {
+  test('når opslaget lykkes, er kilden aldrig ukendt', async () => {
+    stand.relationer = [rel(-1), rel(-2), rel(-3)];
+    stand.assertionSvar = () => ({ data: [assertion(-1, true), assertion(-2, false)], error: null });
+    const rows = await fetchPersonRelationer('-5');
+    expect(rows.map((r) => !!r.kildeUkendt)).toEqual([false, false, false]);
+  });
+
   test('uforanderlig=true → bogens; null → bogens; kun false → redaktørens; ingen påstande → redaktørens', async () => {
     stand.relationer = [rel(-1), rel(-2), rel(-3), rel(-4), rel(-5, 'estate')];
     stand.assertionSvar = () => ({
@@ -78,6 +85,8 @@ describe('fetchPersonRelationer — fraBogen', () => {
     const rows = await fetchPersonRelationer('-5');
     expect(rows.map((r) => r.relationId)).toEqual([-1, -2]);
     expect(rows.every((r) => r.fraBogen === true)).toBe(true);
+    // Kilden kunne ikke kontrolleres: rækken må ikke påstå »Fra bogen«, men skal kunne sige det ærligt.
+    expect(rows.every((r) => r.kildeUkendt === true)).toBe(true);
     expect(advarsel).toHaveBeenCalledTimes(1);
     expect(String(advarsel.mock.calls[0][0])).toContain('fetchPersonRelationer');
   });
@@ -108,6 +117,16 @@ describe('fetchPersonRelationer — fraBogen', () => {
       : { data: null, error: { message: 'timeout' } });
     const resultat = await fraBogen();
     expect(Object.values(resultat).every((v) => v === true)).toBe(true);
+  });
+
+  test('delvis opslag (en bid fejler): alle rækker er kildeUkendt, også dem i den gode bid', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stand.relationer = Array.from({ length: 250 }, (_, i) => rel(-(i + 1)));
+    stand.assertionSvar = (ids) => (ids.length > 100
+      ? { data: [], error: null }
+      : { data: null, error: { message: 'timeout' } });
+    const rows = await fetchPersonRelationer('-5');
+    expect(rows.every((r) => r.fraBogen === true && r.kildeUkendt === true)).toBe(true);
   });
 
   test('en bid uden svar (data null, ingen fejl) kan ikke afgøres og gør rækken sikker', async () => {

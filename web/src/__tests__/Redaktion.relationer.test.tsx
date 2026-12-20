@@ -68,7 +68,7 @@ import Redaktion from '../Redaktion';
 const FORKLARING = 'Bogens udsagn slettes ikke. Er det læst forkert, rettes det.';
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
 const person = (id: string, navn: string) => ({ id, navn, aar: '', born: null, levende: false, privat: false, efternavnAfledt: false });
-const relation = (over: Partial<{ relationId: number; art: 'hverv' | 'gods'; navn: string; fraBogen: boolean }>) => ({
+const relation = (over: Partial<{ relationId: number; art: 'hverv' | 'gods'; navn: string; rolle: string; periode: string; fraBogen: boolean; kildeUkendt: boolean }>) => ({
   relationId: -1, art: 'hverv' as const, objektType: 'organisation', objektId: '-11', navn: 'Eksempelembede', rolle: 'medlem', periode: '1700–1710',
   fraBogen: false, ...over,
 });
@@ -103,7 +103,7 @@ describe('Embeder & godser — bogens udsagn har intet kryds', () => {
     mocks.fetchPersonRelationer.mockResolvedValue([relation({ fraBogen: true })]);
     render(<Redaktion />);
     expect(await screen.findByText('Eksempelembede')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Fjern Eksempelembede' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Fjern Eksempelembede · medlem · 1700–1710' })).toBeNull();
     expect(screen.getByText('Fra bogen')).toBeTruthy();
     // Forklaringen er synlig tekst, ikke kun en title (kan læses uden mus)
     expect(screen.getByText(FORKLARING)).toBeTruthy();
@@ -113,7 +113,7 @@ describe('Embeder & godser — bogens udsagn har intet kryds', () => {
     mocks.fetchPersonRelationer.mockResolvedValue([relation({ fraBogen: false })]);
     render(<Redaktion />);
     expect(await screen.findByText('Eksempelembede')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Fjern Eksempelembede' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fjern Eksempelembede · medlem · 1700–1710' })).toBeTruthy();
     expect(screen.queryByText('Fra bogen')).toBeNull();
     expect(screen.queryByText(FORKLARING)).toBeNull();
   });
@@ -125,9 +125,9 @@ describe('Embeder & godser — bogens udsagn har intet kryds', () => {
     ]);
     render(<Redaktion />);
     expect(await screen.findByText('Eksempelgård')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Fjern Eksempelgård' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Fjern Eksempelgård · medlem · 1700–1710' })).toBeNull();
     expect(screen.getAllByText('Fra bogen')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Fjern Prøvegård' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fjern Prøvegård · medlem · 1700–1710' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'sletRelation', relationId: '-3' });
   });
@@ -135,9 +135,40 @@ describe('Embeder & godser — bogens udsagn har intet kryds', () => {
   test('fjern-knappen er et rigtigt tastaturmål, ikke et klikbart tegn', async () => {
     mocks.fetchPersonRelationer.mockResolvedValue([relation({})]);
     render(<Redaktion />);
-    const knap = await screen.findByRole('button', { name: 'Fjern Eksempelembede' });
+    const knap = await screen.findByRole('button', { name: 'Fjern Eksempelembede · medlem · 1700–1710' });
     expect(knap.tagName).toBe('BUTTON');
     expect(knap.getAttribute('type')).toBe('button');
+  });
+});
+
+describe('Embeder & godser — kilden kunne ikke kontrolleres', () => {
+  test('en række med ukendt kilde påstår ikke »Fra bogen« og har ingen Fjern-knap', async () => {
+    mocks.fetchPersonRelationer.mockResolvedValue([relation({ fraBogen: true, kildeUkendt: true })]);
+    render(<Redaktion />);
+    expect(await screen.findByText('Eksempelembede')).toBeTruthy();
+    expect(screen.getByText('Kilden kunne ikke kontrolleres')).toBeTruthy();
+    expect(screen.getByText('Rækken kan ikke fjernes, før kilden er kontrolleret.')).toBeTruthy();
+    expect(screen.queryByText('Fra bogen')).toBeNull();
+    expect(screen.queryByText(FORKLARING)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Fjern/ })).toBeNull();
+  });
+});
+
+describe('Embeder & godser — to rækker med samme navn kan skelnes', () => {
+  test('knapnavnet har rolle og periode, når der er en meta', async () => {
+    mocks.fetchPersonRelationer.mockResolvedValue([
+      relation({ relationId: -1, rolle: 'medlem', periode: '1722–1730' }),
+      relation({ relationId: -2, rolle: 'formand', periode: '1740–1745' }),
+    ]);
+    render(<Redaktion />);
+    expect(await screen.findByRole('button', { name: 'Fjern Eksempelembede · medlem · 1722–1730' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fjern Eksempelembede · formand · 1740–1745' })).toBeTruthy();
+  });
+
+  test('uden meta er knapnavnet uændret', async () => {
+    mocks.fetchPersonRelationer.mockResolvedValue([relation({ rolle: '', periode: '' })]);
+    render(<Redaktion />);
+    expect(await screen.findByRole('button', { name: 'Fjern Eksempelembede' })).toBeTruthy();
   });
 });
 
@@ -153,7 +184,7 @@ describe('linkRow til børn og samme person beholder fjern-handlingen som navngi
     });
     mocks.fetchSammeSomLinks.mockResolvedValue([{ relationId: '-20', retning: 'alias', modpartId: '-2' }]);
     render(<Redaktion />);
-    expect(await screen.findByRole('button', { name: 'Fjern Dorte Eksempel' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Fjern Dorte Eksempel · barn' })).toBeTruthy();
     expect(await screen.findByRole('button', { name: /^Fjern Bent Eksempel/ })).toBeTruthy();
     expect(screen.queryByText('Fra bogen')).toBeNull();
   });

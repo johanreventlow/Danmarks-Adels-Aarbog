@@ -1016,8 +1016,10 @@ export async function fetchPersonFamilie(id: string, model: Model | null): Promi
 
 // fraBogen: relationen har mindst én påstand, der ikke er redaktørens egen (uforanderlig er ikke false) — den er læst
 // ud af bogen og må ikke slettes med ét klik. Kan det ikke afgøres (opslaget fejler helt eller delvist, eller en bid
-// mangler), er svaret true: hellere et skjult kryds end en slettet kildepåstand.
-export type PersonRelation = { relationId: number; art: 'hverv' | 'gods' | 'event'; objektType: string; objektId: string; navn: string; rolle: string; periode: string; fraBogen: boolean };
+// mangler), er svaret true: hellere et skjult kryds end en slettet kildepåstand. kildeUkendt er da også true, så rækken
+// kan sige det ærligt (»Kilden kunne ikke kontrolleres«) frem for at påstå, at den er fra bogen. fraBogen er stadig den
+// værdi, der spærrer fjernelsen.
+export type PersonRelation = { relationId: number; art: 'hverv' | 'gods' | 'event'; objektType: string; objektId: string; navn: string; rolle: string; periode: string; fraBogen: boolean; kildeUkendt?: boolean };
 type RawRelRow = { id: number; objekt_type: string; objekt_id: number; rolle: string | null; periode_raw: string | null };
 
 // Mængden af relationer, der har en påstand fra bogen. Kaster ved enhver fejl; kalderen vælger den sikre standard.
@@ -1055,7 +1057,7 @@ export async function fetchPersonRelationer(id: string): Promise<PersonRelation[
     let navn = `Begivenhed #${objektId}`;
     if (r.objekt_type === 'organisation') { art = 'hverv'; navn = orgNavn.get(objektId) || `#${objektId}`; }
     else if (r.objekt_type === 'estate') { art = 'gods'; navn = estNavn.get(objektId) || `#${objektId}`; }
-    return { relationId: r.id, art, objektType: r.objekt_type, objektId, navn, rolle: r.rolle ?? '', periode: r.periode_raw ?? '', fraBogen: bogRelationer === null || bogRelationer.has(r.id) };
+    return { relationId: r.id, art, objektType: r.objekt_type, objektId, navn, rolle: r.rolle ?? '', periode: r.periode_raw ?? '', fraBogen: bogRelationer === null || bogRelationer.has(r.id), kildeUkendt: bogRelationer === null };
   });
 }
 

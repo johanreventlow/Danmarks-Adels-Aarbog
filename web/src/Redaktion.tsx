@@ -81,7 +81,10 @@ type MediaDedupState = {
   existing: MediaDedupHit; built: BuiltVariants; target: MediaDedupTarget; alreadyLinked: boolean;
 };
 // Forklaringen ved en række, der er læst ud af bogen (hverv/godser): ingen fjern-handling, kun rettelse.
-const BOGENS_UDSAGN = 'Bogens udsagn slettes ikke. Er det læst forkert, rettes det.';
+const BOGENS_UDSAGN = { chip: 'Fra bogen', tekst: 'Bogens udsagn slettes ikke. Er det læst forkert, rettes det.' };
+// Kunne bogens påstande ikke slås op, kan rækken hverken påstås fra bogen eller fjernes (sikker standard).
+const KILDE_UKENDT = { chip: 'Kilden kunne ikke kontrolleres', tekst: 'Rækken kan ikke fjernes, før kilden er kontrolleret.' };
+const beskyttelse = (r: PersonRelation) => (r.fraBogen ? (r.kildeUkendt ? KILDE_UKENDT : BOGENS_UDSAGN) : undefined);
 // Change-arter der kan ændre et materiale-galleri (Slice 0h) — bruges til at afgøre om
 // person-editorens/objekt-editorens medieliste skal genhentes efter et gemt kald.
 const MEDIA_ARTER = new Set(['uploadMedia', 'opdaterMedia', 'genopretMedia', 'mediaRettigheder', 'mediaFakta', 'fjernMedia', 'sletRelation', 'sletMediaRelationUdenEvidens', 'tilknytMedia', 'erstatMediaFil', 'udrensMedia', 'saetPortraet', 'saetVaabenmaerke']);
@@ -2547,10 +2550,11 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     // hverv/godser). Sti og handler ligger i ÉT objekt, så et kaldested ikke kan give det ene
     // uden det andet og tavst miste sin klik-handler. Skifter recordId som browse-listen gør;
     // ugemte narrativ-edits kasseres stille — samme adfærd som person-listen (bevidst konsistent).
-    // beskyttet (valgfri): forklaringen til en række, der er læst ud af bogen. Er den sat, står »Fra bogen« i stedet for
-    // krydset, og forklaringen er synlig tekst (ikke kun en title), så den kan læses uden mus. Krydset er en ægte knap
-    // med navn (»Fjern <navn>«), så det kan nås og læses op med tastatur og skærmlæser.
-    const linkRow = (navn: string, meta: string, onRemove: () => void, extra?: React.ReactNode, aabn?: { href: string; onNavigate: () => void }, beskyttet?: string) => (
+    // beskyttet (valgfri): chip og forklaring til en række, der ikke må fjernes (læst ud af bogen, eller kilden kunne ikke
+    // kontrolleres). Er den sat, står chippen i stedet for krydset, og forklaringen er synlig tekst (ikke kun en title),
+    // så den kan læses uden mus. Krydset er en ægte knap med navn (»Fjern <navn> · <rolle/periode>«), så det kan nås og
+    // læses op med tastatur og skærmlæser, og to rækker med samme navn kan skelnes.
+    const linkRow = (navn: string, meta: string, onRemove: () => void, extra?: React.ReactNode, aabn?: { href: string; onNavigate: () => void }, beskyttet?: { chip: string; tekst: string }) => (
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 10, padding: '8px 11px', marginBottom: 6 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           {aabn ? (
@@ -2562,13 +2566,13 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <div style={{ fontFamily: T.serif, fontSize: 16, fontWeight: 600, lineHeight: 1.05, cursor: 'default', display: 'inline-flex', alignItems: 'center', gap: 5 }}>{navn}</div>
           )}
           {meta && <div style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted, marginTop: 1 }}>{meta}</div>}
-          {beskyttet && <div style={{ fontSize: 11.5, color: T.inkMuted, marginTop: 2 }}>{beskyttet}</div>}
+          {beskyttet && <div style={{ fontSize: 11.5, color: T.inkMuted, marginTop: 2 }}>{beskyttet.tekst}</div>}
         </div>
         {extra}
         {beskyttet ? (
-          <span style={{ fontFamily: T.mono, fontSize: 9.5, letterSpacing: '.08em', textTransform: 'uppercase', color: T.goldInk, flex: 'none' }}>Fra bogen</span>
+          <span style={{ fontFamily: T.mono, fontSize: 9.5, letterSpacing: '.08em', textTransform: 'uppercase', color: T.goldInk, flex: 'none' }}>{beskyttet.chip}</span>
         ) : (
-          <button type="button" onClick={onRemove} aria-label={`Fjern ${navn}`} title="Fjern"
+          <button type="button" onClick={onRemove} aria-label={`Fjern ${navn}${meta ? ` · ${meta}` : ''}`} title="Fjern"
             style={{ background: 'none', border: 'none', padding: '2px 4px', color: '#bcae93', fontSize: 14, cursor: 'pointer', flex: 'none' }}>✕</button>
         )}
       </div>
@@ -2650,9 +2654,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           {!relationer ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter relationer…</div> : (
             <>
               {subHeader('Embeder, rang & hverv', () => setPicker({ kind: 'hverv' }), '+ Tilføj hverv')}
-              {hverv.length ? hverv.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => run({ art: 'sletRelation', subjektType: 'person', subjektId: pid, relationId: String(r.relationId) }, 'Fjern hverv'), undefined, undefined, r.fraBogen ? BOGENS_UDSAGN : undefined)) : <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 8 }}>Ingen hverv.</div>}
+              {hverv.length ? hverv.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => run({ art: 'sletRelation', subjektType: 'person', subjektId: pid, relationId: String(r.relationId) }, 'Fjern hverv'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 8 }}>Ingen hverv.</div>}
               {subHeader('Godser & besiddelser', () => setPicker({ kind: 'gods' }), '+ Tilføj gods', 10)}
-              {godser.length ? godser.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => run({ art: 'sletRelation', subjektType: 'person', subjektId: pid, relationId: String(r.relationId) }, 'Fjern gods'), undefined, undefined, r.fraBogen ? BOGENS_UDSAGN : undefined)) : <div style={{ fontSize: 12.5, color: T.inkMuted }}>Ingen godser.</div>}
+              {godser.length ? godser.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => run({ art: 'sletRelation', subjektType: 'person', subjektId: pid, relationId: String(r.relationId) }, 'Fjern gods'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted }}>Ingen godser.</div>}
               {subHeader('Samme person', () => setPicker({ kind: 'sammeSom' }), '+ Marker som samme person', 10)}
               {sammeSom.length ? sammeSom.map((l) => {
                 const modpart = persons.find((p) => p.id === l.modpartId);
