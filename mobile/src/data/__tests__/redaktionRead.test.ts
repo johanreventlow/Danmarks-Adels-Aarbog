@@ -733,3 +733,15 @@ describe('mapUdrensPreview (mediehåndtering fase 4)', () => {
     });
   });
 });
+
+// #558: de fem oplysningstyper kasseres ikke længere af evidens-læsningen.
+test('joinEvidence: dekoration, dødsårsag, klosterindgang, tilnavn og adling kommer med som felter', () => {
+  const typer = ['dekoration', 'dødsårsag', 'klosterindgang', 'tilnavn', 'adling'];
+  const facts = typer.map((faktatype, i) => ({ id: 300 + i, faktatype }));
+  const assertions = facts.map((f, i) => ({ id: 3000 + i, target_id: f.id, vaerdi_tekst: 'Opdigtet ' + i,
+    date_min: i === 0 ? '1801-01-01' : null, date_max: i === 0 ? '1801-12-31' : null, date_qualifier: null, date_raw: i === 0 ? '1801' : null }));
+  const ev = joinEvidence({ facts, assertions, conclusions: [{ target_id: 300, valgt_assertion_id: 3000 }], citations: [], koen: null });
+  expect(Object.keys(ev.felter).sort()).toEqual(['adling', 'dekoration', 'doedsaarsag', 'klosterindgang', 'tilnavn']);
+  expect(ev.felter.dekoration[0].oplysninger[0]).toMatchObject({ vaerdi: 'Opdigtet 0', erKonklusion: true, dato: { raw: '1801' } });
+  expect(ev.felter.doedsaarsag[0].faktatype).toBe('dødsårsag');
+});

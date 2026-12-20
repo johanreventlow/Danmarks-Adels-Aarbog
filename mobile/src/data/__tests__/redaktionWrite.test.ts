@@ -721,3 +721,82 @@ describe('review 37 M10: id-parsing og fejlkode (paritet med web)', () => {
       { dryRun: false })).rejects.toMatchObject({ message: 'nej', code: '42501' });
   });
 });
+
+// #558: dekoration, dødsårsag, klosterindgang, tilnavn og adling (spejl af web). Tekst og dato er to ting: teksten går i
+// p_vaerdi, en valgfri dato i p_date_raw med grænser fra core's datoGraenserFor. Teksten sendes aldrig som p_date_raw.
+describe('buildRpcCall — #558 de fem ekstra oplysningstyper', () => {
+  const { datoGraenserFor } = jest.requireActual('@daa/core');
+  const g = datoGraenserFor('1801', 'dekoration');
+  const grGraenser = { p_date_raw: '1801', p_date_min: g.min, p_date_max: g.max, p_date_qualifier: g.qualifier };
+
+  it('FELT_FAKTATYPE kender de fem', () => {
+    expect(g).not.toBeNull();
+    expect(FELT_FAKTATYPE).toMatchObject({
+      dekoration: 'dekoration', doedsaarsag: 'dødsårsag', klosterindgang: 'klosterindgang', tilnavn: 'tilnavn', adling: 'adling',
+    });
+  });
+
+  it('dekoration bruger red_opret_fakta (aldrig upsert), tekst i p_vaerdi, dato med grænser', () => {
+    expect(buildRpcCall({ art: 'opretFakta', subjektType: 'person', subjektId: '7', felt: 'dekoration',
+      vaerdi: 'Elefantordenen (opdigtet)', payload: { dateRaw: '1801' }, kildeFritekst: 'kilde' })).toEqual({
+      fn: 'red_opret_fakta', args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: 'dekoration',
+        p_vaerdi: 'Elefantordenen (opdigtet)', ...grGraenser, p_kilde_fritekst: 'kilde' },
+    });
+  });
+
+  it('uden dato sendes ingen p_date_*', () => {
+    const c = buildRpcCall({ art: 'opretFakta', subjektType: 'person', subjektId: '7', felt: 'dekoration',
+      vaerdi: 'Opdigtet orden', payload: { dateRaw: '  ' } });
+    expect(c!.args).toEqual({ p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: 'dekoration', p_vaerdi: 'Opdigtet orden' });
+    expect(Object.keys(c!.args).some((k) => k.startsWith('p_date'))).toBe(false);
+  });
+
+  it.each([['doedsaarsag', 'dødsårsag'], ['klosterindgang', 'klosterindgang'], ['adling', 'adling']])(
+    '%s: red_upsert_fakta med tekst + dato adskilt', (felt, faktatype) => {
+      expect(buildRpcCall({ art: 'fakta', subjektType: 'person', subjektId: '7', felt,
+        vaerdi: 'Opdigtet tekst', payload: { dateRaw: '1801' } })).toEqual({
+        fn: 'red_upsert_fakta', args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: faktatype,
+          p_vaerdi: 'Opdigtet tekst', ...grGraenser },
+      });
+    });
+
+  it('tilnavn har ingen dato, selv om en payload-dato følger med', () => {
+    expect(buildRpcCall({ art: 'fakta', subjektType: 'person', subjektId: '7', felt: 'tilnavn',
+      vaerdi: 'den Lange', payload: { dateRaw: '1801' } })).toEqual({
+      fn: 'red_upsert_fakta', args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: 'tilnavn', p_vaerdi: 'den Lange' },
+    });
+  });
+
+  it('tilføj til eksisterende fact: tekst i p_vaerdi, dato med grænser', () => {
+    expect(buildRpcCall({ art: 'tilfoejOplysning', subjektType: 'person', subjektId: '7', factId: '55', felt: 'dekoration',
+      vaerdi: 'Opdigtet orden', payload: { dateRaw: '1801' } })).toEqual({
+      fn: 'red_tilfoej_oplysning', args: { p_fact_id: 55, p_vaerdi: 'Opdigtet orden', ...grGraenser },
+    });
+  });
+
+  it('redigér: kun tekst ændres, den uændrede dato sendes med (tabes ikke)', () => {
+    expect(buildRpcCall({ art: 'redigerOplysning', subjektType: 'person', subjektId: '7', assertionId: '9', felt: 'adling',
+      vaerdi: 'Ny tekst', payload: { dateRaw: '1801' } })).toEqual({
+      fn: 'red_edit_oplysning', args: { p_assertion_id: 9, p_vaerdi: 'Ny tekst', ...grGraenser },
+    });
+  });
+
+  it('redigér med tomt datofelt sender ingen dato (databasen beholder den gamle)', () => {
+    const c = buildRpcCall({ art: 'redigerOplysning', subjektType: 'person', subjektId: '7', assertionId: '9', felt: 'adling',
+      vaerdi: 'Ny tekst', payload: { dateRaw: '' } });
+    expect(c).toEqual({ fn: 'red_edit_oplysning', args: { p_assertion_id: 9, p_vaerdi: 'Ny tekst' } });
+  });
+
+  it('teksten bliver aldrig til p_date_raw, heller ikke for et felt uden datoformular', () => {
+    const c = buildRpcCall({ art: 'redigerOplysning', subjektType: 'person', subjektId: '7', assertionId: '9', felt: 'doedsaarsag',
+      vaerdi: 'Opdigtet sygdom' });
+    expect(c!.args).toEqual({ p_assertion_id: 9, p_vaerdi: 'Opdigtet sygdom' });
+  });
+
+  it('en dato, læseren ikke forstår, sendes uden grænser', () => {
+    const c = buildRpcCall({ art: 'opretFakta', subjektType: 'person', subjektId: '7', felt: 'adling',
+      vaerdi: 'Opdigtet', payload: { dateRaw: 's.å.' } });
+    expect(c!.args.p_date_raw).toBe('s.å.');
+    expect(c!.args.p_date_min).toBeUndefined();
+  });
+});

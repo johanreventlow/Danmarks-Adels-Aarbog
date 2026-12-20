@@ -14,8 +14,30 @@ export const FELT_FAKTATYPE: Record<string, string> = {
   navn: 'navn', foedenavn: 'fødenavn', foedt: 'fødsel', doed: 'død', titel: 'titel', // fødenavn: #401
   daab: 'dåb', begravelse: 'begravelse', floruit: 'floruit', naturalisering: 'naturalisering',
   overhoved: 'overhoved', // præsensliste-anker: 'II linje, 1. gren' (spec 2026-07-22 §4)
+  // #558 (spejl af web): lå i prod fra importen, men blev kasseret af evidens-læsningen, fordi de manglede her.
+  dekoration: 'dekoration', doedsaarsag: 'dødsårsag', klosterindgang: 'klosterindgang', tilnavn: 'tilnavn', adling: 'adling',
 };
 const DATE_FELT = new Set(['foedt', 'doed', 'daab', 'begravelse', 'floruit', 'naturalisering']);
+
+// #558: felter, hvis værdi er en tekst (fx ordenens navn), og som KAN have en valgfri dato ved siden af. Teksten går i
+// p_vaerdi, datoen i p_date_raw — modsat DATE_FELT, hvor værdien selv er datoen. Tilnavn har ingen dato.
+export const TEKST_DATO_FELT = new Set(['dekoration', 'doedsaarsag', 'klosterindgang', 'adling']);
+// Flere ordener er separate fakta: en ny dekoration oprettes altid med red_opret_fakta (red_upsert_fakta ville
+// overskrive den viste orden). De øvrige fire har højst ét fakta; skærmen tilbyder dem kun, når personen mangler dem.
+export const MANGE_FELT = new Set(['dekoration']);
+// Rækkefølge og etiketter som web's EKSTRA_FELT_DEFS.
+export const EKSTRA_FELT_DEFS: [string, string][] = [
+  ['dekoration', 'Orden/dekoration'], ['tilnavn', 'Tilnavn'], ['adling', 'Adling'],
+  ['klosterindgang', 'Klosterindgang'], ['doedsaarsag', 'Dødsårsag'],
+];
+
+// Datoen ved et tekst-dato-felt (payload.dateRaw). Tom dato sender intet: ved redigering beholder databasen så den
+// gamle dato og dens grænser; en uændret dato sendes igen og taber derfor aldrig noget. Teksten bliver aldrig p_date_raw.
+function tekstDatoArgs(c: Change): Record<string, unknown> {
+  if (!c.felt || !TEKST_DATO_FELT.has(c.felt)) return {};
+  const raw = typeof c.payload?.dateRaw === 'string' ? c.payload.dateRaw.trim() : '';
+  return raw ? datoArgs(c.felt, raw) : {};
+}
 
 // #564: en datotekst sendes med de grænser, core's datoGraenserFor læser (samme læser som web og databasens
 // derive_date_info). Forstår læseren ikke teksten (fx »s.å.«), sendes den uden grænser. Uden grænser falder en
@@ -194,6 +216,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
     if (aid == null) return null;
     const args: Record<string, unknown> = { p_assertion_id: aid, p_vaerdi: c.vaerdi };
     if (c.felt && DATE_FELT.has(c.felt) && c.vaerdi != null) Object.assign(args, datoArgs(c.felt, String(c.vaerdi)));
+    Object.assign(args, tekstDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     return { fn: 'red_edit_oplysning', args };
   }
@@ -213,6 +236,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
     if (fid == null) return null;
     const args: Record<string, unknown> = { p_fact_id: fid, p_vaerdi: c.vaerdi };
     if (c.felt && DATE_FELT.has(c.felt) && c.vaerdi != null) Object.assign(args, datoArgs(c.felt, String(c.vaerdi)));
+    Object.assign(args, tekstDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     return { fn: 'red_tilfoej_oplysning', args };
   }
@@ -223,6 +247,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
       p_faktatype: FELT_FAKTATYPE[c.felt], p_vaerdi: c.vaerdi,
     };
     if (DATE_FELT.has(c.felt) && c.vaerdi != null) Object.assign(args, datoArgs(c.felt, String(c.vaerdi)));
+    Object.assign(args, tekstDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     return { fn: 'red_opret_fakta', args };
   }
@@ -235,6 +260,7 @@ export function buildRpcCall(c: Change): RpcCall | null {
       p_faktatype: FELT_FAKTATYPE[c.felt], p_vaerdi: c.vaerdi,
     };
     if (DATE_FELT.has(c.felt) && c.vaerdi != null) Object.assign(args, datoArgs(c.felt, String(c.vaerdi)));
+    Object.assign(args, tekstDatoArgs(c));
     if (c.kildeFritekst != null) args.p_kilde_fritekst = c.kildeFritekst;
     return { fn: 'red_upsert_fakta', args };
   }
