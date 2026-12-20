@@ -1157,6 +1157,10 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-tillid-noegle.sql)
           grep -qx 'OK test-tillid-noegle' <<<"$out"
+      - name: "Redaktionens tillid: spærring"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-tillid-spaerring.sql)
+          grep -qx 'OK test-tillid-spaerring' <<<"$out"
       - name: Datolæsning af 1939 (#409)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-dato-409.sql)

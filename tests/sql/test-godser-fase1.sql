@@ -534,6 +534,19 @@ BEGIN
 END
 $f$;
 
+-- Fejlteksten, når p_sql køres som p_kalder (NULL, hvis den lykkes).
+CREATE FUNCTION pg_temp.g471_fejltekst(p_kalder text, p_sql text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v_msg text;
+BEGIN
+  BEGIN
+    PERFORM pg_temp.g471_som(p_kalder, p_sql);
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  RETURN v_msg;
+END
+$f$;
+
 DO $t4$
 DECLARE
   f bigint := 987650401; t bigint; m bigint; t2 bigint; x bigint; y bigint; mf bigint; mt bigint; g bigint;
@@ -727,16 +740,28 @@ BEGIN
     '23514', 'ESTATE_HOERER_UNDER_INDBYRDES', 'sammenlægning af et majorat ind i en af sine egne gårde');
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_sammenlaeg_estate(%s, %s)', g, mf),
     '23514', 'ESTATE_HOERER_UNDER_INDBYRDES', 'sammenlægning af en gård ind i sit eget majorat');
+  -- Teksten peger på at fortryde oprettelsen, ikke på at fjerne relationen (red_slet_relation afviser bogens »hører
+  -- under«, #552).
+  FOREACH k IN ARRAY ARRAY[format('SELECT public.red_sammenlaeg_estate(%s, %s)', mf, g),
+                           format('SELECT public.red_sammenlaeg_estate(%s, %s)', g, mf)] LOOP
+    IF strpos(pg_temp.g471_fejltekst('redaktion', k), 'fortryd dens oprettelse') = 0
+       OR strpos(pg_temp.g471_fejltekst('redaktion', k), 'fjern den relation') > 0 THEN
+      RAISE EXCEPTION 'GODSER_T4: ESTATE_HOERER_UNDER_INDBYRDES peger ikke på at fortryde oprettelsen (%)',
+        pg_temp.g471_fejltekst('redaktion', k);
+    END IF;
+  END LOOP;
   IF pg_temp.g471_snap(ARRAY[mf,mt,g]) IS DISTINCT FROM v_foer THEN
     RAISE EXCEPTION 'GODSER_T4: en afvist sammenlægning (forkert art) efterlod ændringer';
   END IF;
 
   -- (f) Fortryd af en gammel sletning af et ejerforhold, hvis gods siden er lagt sammen, afvises af vagten, frem for
-  -- at genskabe et ejerforhold til en skjult række.
+  -- at genskabe et ejerforhold til en skjult række. Ejerforholdet er redaktionens eget (red_tilfoej_ejerforhold): bogens
+  -- udsagn kan ikke slettes (#552).
   INSERT INTO public.estate(navn, slags) VALUES ('__t4_slettet_fra__', 'gård') RETURNING id INTO x;
-  INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle) VALUES ('person',p3,'estate',x,'ejer') RETURNING id INTO r_slet;
-  INSERT INTO public.assertion(target_type,target_id,vaerdi_tekst) VALUES ('relation',r_slet,'ejer') RETURNING id INTO a;
-  INSERT INTO public.citation(assertion_id,source_id) VALUES (a,src);
+  PERFORM pg_temp.g471_som('redaktion', format(
+    'SELECT set_config(%L, public.red_tilfoej_ejerforhold(%s, %s, %L, NULL, %s, NULL, %L)::text, true)',
+    'g471.r_slet', p3, x, 'ejer', src, '__t4_citat__'));
+  r_slet := current_setting('g471.r_slet')::bigint;
   v_cs_slet := pg_temp.g471_som('redaktion', format('SELECT public.red_slet_relation(%s)', r_slet));
   IF v_cs_slet IS NULL OR EXISTS (SELECT 1 FROM public.relation WHERE id = r_slet) THEN
     RAISE EXCEPTION 'GODSER_T4: red_slet_relation slettede ikke ejerforholdet';

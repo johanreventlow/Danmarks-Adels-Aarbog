@@ -8330,7 +8330,8 @@ GRANT EXECUTE ON FUNCTION public.red_flyt_estate_relation(bigint,bigint) TO auth
 -- Afvises, før noget flyttes: fra = til (ESTATE_RELATION_SELV), et gods der ikke findes (ESTATE_FINDES_IKKE, P0002),
 -- fra eller til er selv sammenlagt (ESTATE_ER_SAMMENLAGT), andre er lagt sammen i fra (ESTATE_SAMMENLAGT_KAEDE),
 -- fra og til hører under hinanden (ESTATE_HOERER_UNDER_INDBYRDES: omskrivningen ville give en relation fra godset til
--- sig selv; fjern den først), fra har andre koblinger end ejerforhold, billeder og hører_under (ESTATE_HAR_ANDRE_KOBLINGER: narrativ, faktum,
+-- sig selv; »hører under« er bogens udsagn og slettes ikke (redaktion etape 1, #552), så en fejlagtig fjernes ved at
+-- fortryde dens oprettelse), fra har andre koblinger end ejerforhold, billeder og hører_under (ESTATE_HAR_ANDRE_KOBLINGER: narrativ, faktum,
 -- note, beskrivelse, tekstomtale, fortælling, hændelse eller en anden relation), samme billede er på begge rækker
 -- (ESTATE_BILLEDE_PAA_BEGGE, 23505; relation_afbildet_uidx). En hører_under med forkert art afvises af vagten.
 -- Godsstedet følger samme regel som stedet (steder fase 3): har kilden et godssted og målet intet, overtager målet det;
@@ -8410,7 +8411,7 @@ BEGIN
   -- En hører_under direkte mellem de to ville efter omskrivningen pege fra det overlevende gods til sig selv.
   IF EXISTS (SELECT 1 FROM relation r WHERE r.rolle = 'hører_under' AND r.subjekt_type = 'estate' AND r.objekt_type = 'estate'
                 AND ((r.subjekt_id = p_fra AND r.objekt_id = p_til) OR (r.subjekt_id = p_til AND r.objekt_id = p_fra))) THEN
-    RAISE EXCEPTION 'ESTATE_HOERER_UNDER_INDBYRDES: gods % og gods % hører under hinanden; fjern den relation, før de lægges sammen',
+    RAISE EXCEPTION 'ESTATE_HOERER_UNDER_INDBYRDES: gods % og gods % hører under hinanden; er relationen tilføjet af redaktionen, fortryd dens oprettelse under Historik, før de lægges sammen',
       p_fra, p_til USING ERRCODE = '23514';
   END IF;
   IF EXISTS (SELECT 1 FROM relation a JOIN relation b
@@ -10441,9 +10442,51 @@ BEGIN
   DELETE FROM relation   WHERE id=p_relation_id;
 END $$;
 
+-- Redaktion etape 1 (#552, spec afsnit 3b, decisions 2026-12-20): hvor en relations uforanderlige påstande kommer fra.
+-- 'ingen': ingen påstand med uforanderlig IS NOT FALSE (også et ukendt id). 'redaktion': hver sådan påstand er
+-- redaktionens egen, dvs. ét ændringssæt med operationen red_tilfoej_ejerforhold rummer (1) påstandens INSERT, (2)
+-- relationens INSERT og (3) INSERT af relationens konklusion med blaastemplet_af 'Redaktør (ejerforhold)', som kun
+-- red_tilfoej_ejerforhold skriver. Krav 2 lukker for en bogpåstand, der logges i et genbrugt sæt; krav 3 for en kopi
+-- (red_kopier_ejerforhold, red_hoerer_under: 'Redaktør (godsoprydning)') i et genbrugt sæt. 'bog': alt andet. Importen
+-- logger intet, 7b logger under egne navne, og en påstand uden fundet oprettelse regnes for bogens, så fejl går mod
+-- beskyttelse. En fortrydelse genindsætter uden nye hændelser; den oprindelige oprettelse består, så en genskabt relation
+-- bevarer sin oprindelse. Opslaget går fra change_set (operationen) til change_event ad ix_change_event_set. Intern.
+CREATE OR REPLACE FUNCTION private.relation_oprindelse(p_relation_id bigint)
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.assertion a
+                  WHERE a.target_type = 'relation' AND a.target_id = p_relation_id AND a.uforanderlig IS NOT FALSE) THEN
+    RETURN 'ingen';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.assertion a
+              WHERE a.target_type = 'relation' AND a.target_id = p_relation_id AND a.uforanderlig IS NOT FALSE
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.change_set cs
+                   WHERE cs.operation = 'red_tilfoej_ejerforhold'
+                     AND EXISTS (SELECT 1 FROM public.change_event ce
+                                  WHERE ce.change_set_id = cs.id AND ce.tabel = 'assertion' AND ce.op = 'INSERT'
+                                    AND ce.row_pk = jsonb_build_object('id', a.id))
+                     AND EXISTS (SELECT 1 FROM public.change_event ce
+                                  WHERE ce.change_set_id = cs.id AND ce.tabel = 'relation' AND ce.op = 'INSERT'
+                                    AND ce.row_pk = jsonb_build_object('id', p_relation_id))
+                     AND EXISTS (SELECT 1 FROM public.change_event ce
+                                  WHERE ce.change_set_id = cs.id AND ce.tabel = 'conclusion' AND ce.op = 'INSERT'
+                                    AND ce.efter->>'target_type' = 'relation'
+                                    AND ce.efter->>'target_id' = p_relation_id::text
+                                    AND ce.efter->>'blaastemplet_af' = 'Redaktør (ejerforhold)'))) THEN
+    RETURN 'bog';
+  END IF;
+  RETURN 'redaktion';
+END $$;
+REVOKE ALL ON FUNCTION private.relation_oprindelse(bigint) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Redaktion etape 1 (#552, spec afsnit 3 og 3b): bogens udsagn slettes ikke. Et forhold fra en person til en
+-- organisation, et gods eller en historisk begivenhed, eller fra et gods til et gods, afvises med RELATION_BOGENS_UDSAGN
+-- (23514), når private.relation_oprindelse svarer 'bog'; redaktionens egne ejerforhold og forhold uden uforanderlig
+-- påstand slettes som før, og billeder og samme-person-koblinger er ikke berørt. Et ukendt id gennemføres lydløst.
 CREATE OR REPLACE FUNCTION red_slet_relation(p_relation_id bigint)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
-DECLARE v_role text;
+DECLARE v_role text; v_subjekt_type text; v_objekt_type text;
 BEGIN
   IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   -- Review 37 D9: fortryd/slet-låsen (delt) før alle andre låse, også identitetsprotokollens; se red_fortryd_change_set.
@@ -10462,8 +10505,43 @@ BEGIN
     -- helperen tager aldrig advisory/generation sent.
     PERFORM private.prelock_identity_relation_delete(p_relation_id);
   END IF;
+  -- Spærringen (#552): relationen er nu låst FOR UPDATE, så en ny påstand kan ikke komme ind (evidenstriggeren tager KEY
+  -- SHARE på relationen). Typerne læses igen, påstandene låses, og først derefter afgøres oprindelsen.
+  SELECT r.subjekt_type, r.objekt_type, r.rolle INTO v_subjekt_type, v_objekt_type, v_role
+    FROM relation r WHERE r.id = p_relation_id;
+  PERFORM 1 FROM assertion a WHERE a.target_type = 'relation' AND a.target_id = p_relation_id FOR UPDATE;
+  IF (v_subjekt_type = 'person' AND v_objekt_type IN ('organisation','estate','historical_event'))
+     OR (v_subjekt_type = 'estate' AND v_objekt_type = 'estate') THEN
+    IF private.relation_oprindelse(p_relation_id) = 'bog' THEN
+      RAISE EXCEPTION 'RELATION_BOGENS_UDSAGN: Bogens udsagn slettes ikke. Er det læst forkert, rettes det.'
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
   PERFORM _delete_relation_evidence(p_relation_id);
 END $$;
+
+-- Redaktion etape 1 (#552, spec afsnit 3b): oprindelsen af relationers uforanderlige påstande til redaktionens visning
+-- (»Fra bogen« eller »Tilføjet af redaktionen«). Kun redaktion (42501); højst 500 id'er (22023); ukendte id'er udelades,
+-- og et id, der står flere gange, giver én række. oprindelse ∈ {bog, redaktion, ingen} som private.relation_oprindelse.
+CREATE OR REPLACE FUNCTION public.red_relation_oprindelse(p_relation_ids bigint[])
+RETURNS TABLE(relation_id bigint, oprindelse text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+BEGIN
+  IF auth.uid() IS NULL OR public.current_rolle() IS DISTINCT FROM 'redaktion' THEN
+    RAISE EXCEPTION 'Kun redaktion' USING ERRCODE = '42501';
+  END IF;
+  IF coalesce(cardinality(p_relation_ids), 0) > 500 THEN
+    RAISE EXCEPTION 'RELATION_OPRINDELSE_GRAENSE: højst 500 relationer pr. kald (fik %)', cardinality(p_relation_ids)
+      USING ERRCODE = '22023';
+  END IF;
+  RETURN QUERY
+    SELECT r.id, private.relation_oprindelse(r.id)
+      FROM public.relation r
+     WHERE r.id = ANY (p_relation_ids)
+     ORDER BY r.id;
+END $$;
+REVOKE ALL ON FUNCTION public.red_relation_oprindelse(bigint[]) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.red_relation_oprindelse(bigint[]) TO authenticated;
 
 -- Polymorf relationsevidens har ingen deklarativ FK. Lås derfor målrækken som en
 -- rigtig FK ville gøre: writer-før-delete holder KEY SHARE; delete-før-writer holder

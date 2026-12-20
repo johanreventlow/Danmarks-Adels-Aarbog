@@ -3154,6 +3154,7 @@ DECLARE
     'public.red_relation_persona_v2_input(bigint)'::regprocedure,
     'public.red_relation_persona_v3_input(bigint)'::regprocedure,
     'public.red_relation_child_sheet_input(bigint)'::regprocedure,
+    to_regprocedure('public.red_relation_oprindelse(bigint[])'),  -- redaktion-etape1, defineres sidst
     'public.red_marriage_ordinal_correction_input(bigint)'::regprocedure,
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
@@ -16205,7 +16206,8 @@ END $verify_import_fortryd_l1b$;
 -- BEGIN-VERIFY redaktion-etape1
 -- Redaktion etape 1, PR 2 (#552, spec 2026-12-20). Task 1: ændringssættets handlingsnøgle. Kolonnen er en nullable uuid
 -- med et delvist indeks, begin_change_set læser headeren x-daa-handling og forbliver lukket for klienterne, og nøglen står
--- i personsletningens undtagelser, men ikke som afledt kolonne i 7b-projektionen.
+-- i personsletningens undtagelser, men ikke som afledt kolonne i 7b-projektionen. Task 2: bogens udsagn kan ikke slettes,
+-- redaktionens egne ejerforhold kan (private.relation_oprindelse, red_slet_relation, red_relation_oprindelse).
 DO $verify_redaktion_etape1$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_attribute a
@@ -16234,6 +16236,34 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM private.person_purge_undtagelser() WHERE tabel='change_set' AND kolonne='handling_noegle') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — handling_noegle mangler i person_purge_undtagelser()';
   END IF;
-  RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse)';
+  -- Task 2: spærringen af bogens udsagn. Oprindelseshjælperen er intern (DEFINER, fast search_path, ingen klient-EXECUTE);
+  -- red_slet_relation afviser med RELATION_BOGENS_UDSAGN efter hjælperens svar; læsefunktionen er DEFINER, STABLE og kun
+  -- for authenticated; red_sammenlaeg_estate peger ikke længere på at fjerne relationen.
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('private.relation_oprindelse(bigint)')
+        AND p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public, private']
+        AND strpos(p.prosrc,'red_tilfoej_ejerforhold')>0 AND strpos(p.prosrc,'Redaktør (ejerforhold)')>0)
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                 WHERE p.oid=to_regprocedure('private.relation_oprindelse(bigint)') AND x.privilege_type='EXECUTE'
+                   AND x.grantee IN (0,'anon'::regrole,'authenticated'::regrole,'service_role'::regrole)) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — private.relation_oprindelse(bigint) mangler, afviger eller kan kaldes af klienterne';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.red_slet_relation(bigint)')
+        AND strpos(p.prosrc,'RELATION_BOGENS_UDSAGN: Bogens udsagn slettes ikke. Er det læst forkert, rettes det.')>0
+        AND strpos(p.prosrc,'private.relation_oprindelse(p_relation_id)')>0
+        AND strpos(p.prosrc,'private.relation_oprindelse(p_relation_id)')<strpos(p.prosrc,'PERFORM _delete_relation_evidence')) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — red_slet_relation spærrer ikke bogens udsagn før sletningen';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.red_relation_oprindelse(bigint[])')
+        AND p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public, private']
+        AND pg_get_function_result(p.oid)='TABLE(relation_id bigint, oprindelse text)')
+     OR has_function_privilege('anon','public.red_relation_oprindelse(bigint[])','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.red_relation_oprindelse(bigint[])','EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — red_relation_oprindelse(bigint[]) mangler, afviger eller har forkerte rettigheder';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.red_sammenlaeg_estate(bigint,bigint)')
+        AND strpos(p.prosrc,'fortryd dens oprettelse under Historik')>0 AND strpos(p.prosrc,'fjern den relation')=0) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — red_sammenlaeg_estate har den gamle tekst for ESTATE_HOERER_UNDER_INDBYRDES';
+  END IF;
+  RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse); spærringen af bogens udsagn (oprindelse, red_slet_relation, red_relation_oprindelse, sammenlægningens tekst)';
 END $verify_redaktion_etape1$;
 -- END-VERIFY redaktion-etape1

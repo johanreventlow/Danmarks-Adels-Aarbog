@@ -580,14 +580,15 @@ $t7$;
 
 -- ---------- 7c. Et slettet ejerforhold (red_slet_relation) fortrydes uden force; rækken får læsningen igen ----------
 -- Sletningens relation-event bærer ikke ejerperiode_* (skip_cols); fortrydelsen genindsætter rækken, og triggeren læser
--- periode_raw igen.
+-- periode_raw igen. Ejerforholdet er redaktionens eget (red_tilfoej_ejerforhold): bogens udsagn kan ikke slettes (#552).
 DO $t7c$
 DECLARE src bigint; p bigint; e bigint; rs bigint; v_cs bigint; v_n int; v_rel public.relation;
 BEGIN
   INSERT INTO public.source(slags, titel) VALUES ('bog', '__kp_kilde7c__') RETURNING id INTO src;
   INSERT INTO public.estate(navn, slags) VALUES ('__kp_gaard_s__', 'gård') RETURNING id INTO e;
   INSERT INTO public.person DEFAULT VALUES RETURNING id INTO p;
-  rs := pg_temp.kp_ejerforhold(p, e, 'ejer', '1745-1760', src);
+  SELECT k.id INTO rs FROM pg_temp.kp_kald(format('public.red_tilfoej_ejerforhold(%s, %s, %L, %L, %s, NULL, %L)',
+    p, e, 'ejer', '1745-1760', src, '__kp_citat__')) k;
   PERFORM pg_temp.kp_forvent(rs, pg_temp.kp_fem('1745-01-01','1745-12-31','1760-01-01','1760-12-31','closed'), '(7c) før sletningen');
 
   v_cs := pg_temp.kp_som(format('SELECT public.red_slet_relation(%s)', rs));
