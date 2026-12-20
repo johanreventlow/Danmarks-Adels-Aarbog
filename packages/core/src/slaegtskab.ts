@@ -161,3 +161,50 @@ export function slaegtskabsKontekst(model: Model, meId: string | null, focusId: 
   }
   return { art: 'ingen' };
 }
+
+// ── Når to personer ingen fælles ane har (#444 §2) ─────────────────────────
+
+export type IngenForbindelse = { art: 'aegtefaeller' | 'linjer' | 'ingen'; overskrift: string; tekst: string };
+
+// Linjenavne står i bogen med stort begyndelsesbogstav (»Den holstenske linje«, »Linjen Gallentin«); midt i en
+// sætning skal de med småt. Andre former bevares ordret.
+const linjeILoebendeTekst = (navn: string): string => (/^(Den|Linjen) /.test(navn) ? `${navn.charAt(0).toLowerCase()}${navn.slice(1)}` : navn);
+
+// Alle synlige linjenøgler, personen hører til: medlemskab plus de linjer, han er stamfader til (også når byPerson
+// ikke nævner dem), så en stamfader og et medlem af hans linje aldrig regnes for to forskellige linjer. Nøglerne er
+// kanoniske: byPerson bruger udgavens nøgle, og samme linje i to udgaver må ikke tælle som to.
+function linjeNoegler(model: Model, id: string): Set<string> {
+  const lin = model.lineage;
+  const out = new Set<string>();
+  if (!lin) return out;
+  for (const k of lin.byPerson[id] ?? []) if (!erTekniskLinje(k)) out.add(lin.kanonisk?.[k] ?? k);
+  for (const l of lin.list) if (l.headId === id && !erTekniskLinje(l.linje)) out.add(l.linje);
+  return out;
+}
+
+// Teksten, når computeRelationship ikke finder nogen fælles ane. Kaldes kun med found = false; ændrer intet ved
+// resultatet, når der ER en fælles ane. Prioritet: ægtefæller → to forskellige linjer → den gamle tekst.
+export function ingenForbindelseTekst(model: Model, aId: string, bId: string): IngenForbindelse {
+  const a = model.byId[aId]?.name ?? aId;
+  const b = model.byId[bId]?.name ?? bId;
+  const erGift = (model.indexes.spousesBy[aId] ?? []).some((s) => s.id === bId) || (model.indexes.spousesBy[bId] ?? []).some((s) => s.id === aId);
+  if (erGift) return { art: 'aegtefaeller', overskrift: 'Ægtefæller', tekst: `Aarbogen viser ingen fælles ane for ${a} og ${b}.` };
+
+  const overskrift = 'Aarbogen viser ingen forbindelse';
+  const la = linjeNavnFor(model, aId);
+  const lb = linjeNavnFor(model, bId);
+  if (la && lb && la !== lb) {
+    const nb = linjeNoegler(model, bId);
+    const delt = [...linjeNoegler(model, aId)].some((k) => nb.has(k));
+    if (!delt) {
+      return {
+        art: 'linjer', overskrift,
+        tekst: `${a} hører til ${linjeILoebendeTekst(la)} og ${b} til ${linjeILoebendeTekst(lb)}. Aarbogen viser ikke, hvordan linjerne hænger sammen.`,
+      };
+    }
+  }
+  return {
+    art: 'ingen', overskrift,
+    tekst: `Aarbogen viser ingen fælles ane for ${a} og ${b}. Forbindelsen regnes kun gennem forældre og børn, som bogen angiver dem; ægteskab tæller ikke.`,
+  };
+}
