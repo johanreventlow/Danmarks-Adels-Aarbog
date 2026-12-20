@@ -1,0 +1,72 @@
+#!/bin/bash
+# Opretter en arbejdsmappe (git worktree) fra frisk origin/main, installerer pakker og kontrollerer env-filerne.
+#
+#   tools/worktree/worktree-up <gren> [--uden-install]
+#
+# Mappen bliver <hovedmappe>/.worktrees/<gren med - i stedet for />. Env-filer kontrolleres kun for, om de findes og
+# ikke er tomme: de åbnes, vises og kopieres aldrig.
+#
+# Exit: 0 klar · 1 fejl (intet eller delvist oprettet, se teksten) · 2 forkert kald · 3 oprettet, men env-filer mangler
+set -euo pipefail
+
+ENV_FILER=(web/.env.local mobile/.env)
+PRAEFIKS='^(feat|fix|refactor|docs|test|chore)/[A-Za-z0-9._-]+$'
+
+fejl() { echo "FEJL: $*" >&2; exit 1; }
+brug() { echo "Brug: worktree-up <feat|fix|refactor|docs|test|chore>/<navn> [--uden-install]" >&2; exit 2; }
+
+gren=""; install=1
+for a in "$@"; do
+  case "$a" in
+    --uden-install) install=0 ;;
+    -*) brug ;;
+    *) [ -z "$gren" ] || brug; gren="$a" ;;
+  esac
+done
+[[ "$gren" =~ $PRAEFIKS ]] || brug
+git check-ref-format --branch "$gren" >/dev/null || brug
+
+# Hovedmappen findes via den fælles git-mappe, så scriptet virker fra enhver arbejdsmappe.
+faelles=$(git rev-parse --path-format=absolute --git-common-dir)
+hoved=$(dirname "$faelles")
+sti="$hoved/.worktrees/${gren//\//-}"
+
+git -C "$hoved" check-ignore -q "$hoved/.worktrees/x" || fejl ".worktrees/ er ikke i .gitignore"
+[ ! -e "$sti" ] || fejl "mappen findes allerede: $sti"
+
+echo "→ Henter origin"
+git -C "$hoved" fetch --quiet origin
+for ref in "refs/heads/$gren" "refs/remotes/origin/$gren"; do
+  ! git -C "$hoved" show-ref --verify --quiet "$ref" || fejl "grenen findes allerede: $ref"
+done
+
+base=$(git -C "$hoved" rev-parse --short origin/main)
+echo "→ Opretter $gren fra origin/main ($base)"
+# --no-track: ellers bliver origin/main grenens upstream, og et bart »git push« eller @{u} peger på main.
+git -C "$hoved" worktree add --quiet --no-track -b "$gren" "$sti" origin/main
+
+if [ "$install" = 1 ]; then
+  echo "→ npm ci (fra roden, én fælles lockfile)"
+  (cd "$sti" && npm ci --no-audit --no-fund --loglevel=error) ||
+    fejl "npm ci fejlede. Mappen findes: $sti. Ret årsagen, og kør »npm ci« dér."
+fi
+
+mangler=0
+echo "→ Env-filer (kun om de findes)"
+for f in "${ENV_FILER[@]}"; do
+  if [ -s "$sti/$f" ]; then echo "   ok       $f"
+  else
+    mangler=1
+    if [ -s "$hoved/$f" ]; then echo "   MANGLER  $f (findes i hovedmappen)"
+    else echo "   MANGLER  $f (mangler også i hovedmappen)"; fi
+  fi
+done
+
+echo
+echo "Mappe: $sti"
+echo "Gren:  $gren (fra $base)"
+if [ "$mangler" = 1 ]; then
+  echo "Env-filer mangler. Scriptet kopierer dem ikke; projektejeren afgør, hvordan de kommer på plads."
+  exit 3
+fi
+echo "Klar."
