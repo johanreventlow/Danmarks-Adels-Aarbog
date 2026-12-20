@@ -14,6 +14,22 @@ landet et sted ligger, også når der kun er ét punkt. Web og mobil; ingen data
   frem ved indzoom (projektejeren 20/12).
 - **Kendte rester:** Android ikke telefontestet.
 
+## 2026-12-20 — Hele CI lokalt, `/ship-issue` og `/phone-build` (PR #751)
+
+Ingen ændring for læserne. Udviklingsværktøj.
+
+- **`tools/ci-lokalt/ci_lokalt.py`** kører alle jobs fra `.github/workflows/ci.yml` lokalt, hvert i sin egen kopi af
+  grenen og med egen engangs-PostgreSQL-klynge (libc i `template0` som CI's container). `--typecheck` kører kun
+  typetjekkene og afviser en `node_modules`, der ikke passer til låsefilen. Kun én fuld kørsel ad gangen på maskinen;
+  et rødt job under overbelastning mærkes `OVERBELASTET` (kun tidsfejl → lad GitHub-CI afgøre, hæv aldrig en frist).
+- **`/ship-issue <N>`** fører et issue til en merge-klar draft-PR: worktree fra `origin/main`, plan og fejlende tests
+  først, lokal CI grøn, to uafhængige reviews (korrekthed via Codex, privatliv/GDPR via Opus), højst tre runder.
+  Merger, deployer og skriver aldrig i prod uden ja. Prøvet på #476 (PR #762).
+- **`/phone-build`** tjekker gren, `mobile/.env` (uden at åbne den), iPhone, udviklerdiskbillede og certifikat; selve
+  bygget kører projektejeren med sit eget script.
+- **`.githooks/pre-push`** (typetjek før push) er et forslag; slås til med `git config core.hooksPath .githooks`.
+- **Kendt rest:** writer-jobbets låsetest fejler tilfældigt; årsag og rettelse i #752.
+
 ## 2026-12-20 — Vite 6 og vitest 4 lukker de kritiske sårbarheder i udviklingsværktøjerne
 
 Ingen ændring for læserne. `npm audit` på låsefilen: 3 → 0 kritiske pakker; 7 høje er tilbage.
