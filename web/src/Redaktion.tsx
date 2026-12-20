@@ -1446,6 +1446,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     }
   }, [run]);
 
+  // Vælgeren eller dialogen kan ikke lukkes, mens dens skrivning er i gang: svaret ville ellers lukke en ny, der er åbnet imens.
+  const lukVaelger = (luk: () => void) => { if (!lukkerRef.current) luk(); };
+
   // Hvor mange andre steder et billede bruges, til bekræftelsen før »Fjern billedet«. Tallet må kun komme fra en kontrol af
   // NETOP dette billede: den hentede anvendelse hører til det åbne billede (mediaDetalje), og er den ikke hentet (endnu),
   // forældet eller fejlet, siger bekræftelsen det ærligt i stedet for at gætte. relationId er den, der er ved at blive fjernet.
@@ -2670,7 +2673,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                           setMediaBusy(false); setMediaGemmerNr(null);
                         }
                       }} style={btnGreen}>{mediaBusy ? 'Behandler…' : 'Gem'}</div>
-                      <div onClick={() => { setMediaDedup(null); setMediaPick(null); setMediaForm(TOM_MEDIAFORM); }} style={btnGhost}>Annullér</div>
+                      {annullerKnap(uploadLaast, () => { setMediaDedup(null); setMediaPick(null); setMediaForm(TOM_MEDIAFORM); })}
                     </div>
                   </div>
                 </div>
@@ -2993,6 +2996,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       : <div style={{ ...stil, color: T.danger }}>Kan ikke læses som dato. Den gemmes uden datogrænser og tæller derfor ikke med i fx »på denne dag«.</div>;
   }
 
+  // »Annullér« er låst under gemmet: ellers ser oplysningen kasseret ud, selv om den bliver gemt, og svaret rammer formularen,
+  // hvis den er åbnet igen imens.
+  function annullerKnap(gemmer: boolean, luk: () => void) {
+    return <div onClick={gemmer ? undefined : luk} aria-disabled={gemmer} style={{ ...btnGhost, opacity: gemmer ? 0.45 : 1, cursor: gemmer ? 'not-allowed' : 'pointer' }}>Annullér</div>;
+  }
+
   function renderFactCard(pid: string, label: string, f: FeltEvidens) {
     const konk = konklusionAf(f);
     const ek = pid + ':' + f.factId + ':' + label;
@@ -3035,7 +3044,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                     void gemOplysning(addKey, { art: 'tilfoejOplysning', subjektType: 'person', subjektId: pid, factId: String(f.factId), felt: f.felt, vaerdi: sc('add:' + f.factId + ':v'), ...kildeTilAendring(kv(addKey)), ...datoPayload('add:' + f.factId + ':d', f.felt) },
                       'Tilføj oplysning', () => { setAddingFact((cur) => (cur === f.factId ? null : cur)); meldGemt(tilfoejNoegle(f.factId)); });
                   }} aria-disabled={!addKlar} style={{ ...btnGreen, opacity: addKlar ? 1 : 0.45, cursor: addKlar ? 'pointer' : 'not-allowed' }}>Registrér oplysning</div>
-                  <div onClick={() => setAddingFact(null)} style={btnGhost}>Annullér</div>
+                  {annullerKnap(!!gemmerKilde[addKey], () => setAddingFact(null))}
                 </div>
               </div>
             ) : (
@@ -3061,7 +3070,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                     void gemOplysning(nyKey, { art: MANGE_FELT.has(f.felt) ? 'opretFakta' : 'fakta', subjektType: 'person', subjektId: pid, felt: f.felt, vaerdi: sc('ny:' + pid + ':' + f.felt + ':v'), ...kildeTilAendring(kv(nyKey)), ...datoPayload('ny:' + pid + ':' + f.felt + ':d', f.felt) },
                       'Opret fakta', () => { setAddingNyFelt((cur) => (cur?.pid === pid && cur.felt === f.felt ? null : cur)); meldGemt(nyOplysningNoegle(pid, f.felt)); });
                   }} aria-disabled={!nyKlar} style={{ ...btnGreen, opacity: nyKlar ? 1 : 0.45, cursor: nyKlar ? 'pointer' : 'not-allowed' }}>Registrér oplysning</div>
-                  <div onClick={() => setAddingNyFelt(null)} style={btnGhost}>Annullér</div>
+                  {annullerKnap(!!gemmerKilde[nyKey], () => setAddingNyFelt(null))}
                 </div>
               </div>
             ) : (
@@ -3113,7 +3122,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                   payload: { forventet: lfKald.p_forventet, ny: lfKald.p_ny } }, 'Ret læsefejl',
                   () => { setLaesefejlAssert((cur) => (cur === o.assertionId ? null : cur)); meldGemt(laesefejlNoegle(o.assertionId)); });
               }} aria-disabled={!lfKald || lfGemmer} style={{ ...btnGreen, opacity: lfKald && !lfGemmer ? 1 : 0.45, cursor: lfKald && !lfGemmer ? 'pointer' : 'not-allowed' }}>Gem rettelse</div>
-              <div onClick={() => setLaesefejlAssert(null)} style={btnGhost}>Annullér</div>
+              {annullerKnap(lfGemmer, () => setLaesefejlAssert(null))}
             </div>
           </div>
         ) : !editing ? (
@@ -3168,7 +3177,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                 void gemOplysning(edKey, { art: 'redigerOplysning', subjektType: 'person', subjektId: pid, assertionId: String(o.assertionId), felt: f.felt, vaerdi: sc('ed:' + o.assertionId + ':v', o.vaerdi), ...kildeTilAendring(kv(edKey)), ...datoPayload('ed:' + o.assertionId + ':d', f.felt, o.dateRaw ?? '', o.vaerdi !== (o.dateRaw ?? '')) },
                   'Redigér', () => { setEditingAssert((cur) => (cur === o.assertionId ? null : cur)); meldGemt(oplysningNoegle(o.assertionId)); });
               }} aria-disabled={!edKlar} style={{ ...btnGreen, opacity: edKlar ? 1 : 0.45, cursor: edKlar ? 'pointer' : 'not-allowed' }}>Gem ændring</div>
-              <div onClick={() => setEditingAssert(null)} style={btnGhost}>Annullér</div>
+              {annullerKnap(!!gemmerKilde[edKey], () => setEditingAssert(null))}
             </div>
           </div>
         )}
@@ -3419,7 +3428,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       setPicker(null); setPickQuery('');
     };
     return (
-      <div onClick={() => { setPicker(null); setPickQuery(''); }} style={overlay(96)}>
+      <div onClick={() => lukVaelger(() => { setPicker(null); setPickQuery(''); })} style={overlay(96)}>
         <div onClick={(e) => e.stopPropagation()} style={{ width: 420, maxWidth: '100%', maxHeight: '70vh', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <div style={{ padding: '16px 18px 12px' }}>
             <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, marginBottom: 9 }}>{titel}</div>
@@ -3466,7 +3475,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       .filter((it) => !q || `${it.label} ${it.sub}`.toLowerCase().includes(q)).slice(0, 50);
     const luk = () => { setMediaTilknytPicker(null); setMediaTilknytQuery(''); };
     return (
-      <div onClick={luk} style={overlay(130)}>
+      <div onClick={() => lukVaelger(luk)} style={overlay(130)}>
         <div onClick={(e) => e.stopPropagation()} style={{ width: 460, maxWidth: '100%', maxHeight: '75vh', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <div style={{ padding: '16px 18px 12px' }}>
             <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, marginBottom: 9 }}>Tilknyt medie</div>
@@ -3499,7 +3508,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const synlige = eksisterendeMedierTilValg(mediaBibliotek, harAllerede, vaelgEksisterendeQuery, foretrukketMedieSlags(maal.maalType));
     const luk = () => { setVaelgEksisterende(null); setVaelgEksisterendeQuery(''); };
     return (
-      <div onClick={luk} style={overlay(130)}>
+      <div onClick={() => lukVaelger(luk)} style={overlay(130)}>
         <div role="dialog" aria-label="Vælg eksisterende billede" onClick={(e) => e.stopPropagation()} style={{ width: 560, maxWidth: '100%', maxHeight: '80vh', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <div style={{ padding: '16px 18px 12px' }}>
             <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, marginBottom: 9 }}>Vælg eksisterende billede</div>
@@ -3679,7 +3688,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const rawDb = model ? prognoseGrundlag(model) : { persons: [], unions: [], parentChild: [] };
     const prognose = foldePrognose(rawDb, ssKanter, { alias: alias.id, canonical: kanonisk.id });
     return (
-      <div onClick={() => setSsConfirm(null)} style={overlay(96)}>
+      <div onClick={() => lukVaelger(() => setSsConfirm(null))} style={overlay(96)}>
         <div onClick={(e) => e.stopPropagation()} style={{ width: 420, maxWidth: '100%', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', padding: 20 }}>
           <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, marginBottom: 14 }}>Samme person</div>
           <div style={{ fontFamily: T.mono, fontSize: 10, color: T.goldInk, marginBottom: 3 }}>KANONISK (beholdes)</div>
@@ -3700,7 +3709,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             </div>
           ) : null}
           <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <div onClick={() => setSsConfirm(null)} style={{ padding: '9px 16px', borderRadius: 9, background: T.surfaceSunken, cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>Annullér</div>
+            <div onClick={() => lukVaelger(() => setSsConfirm(null))} style={{ padding: '9px 16px', borderRadius: 9, background: T.surfaceSunken, cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>Annullér</div>
             <div onClick={() => { void runOgLuk({ art: 'sammeSom', subjektType: 'person', subjektId: sid, payload: { aliasId: alias.id, objektId: kanonisk.id } }, 'Marker som samme person', () => setSsConfirm(null)); }}
               style={{ padding: '9px 16px', borderRadius: 9, background: T.bordeaux, color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>Gem</div>
           </div>
@@ -3718,7 +3727,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         familyId: flytBarn.fraFamilyId, tilFamilyId, personId: flytBarn.personId, rolle: flytBarn.rolle }, 'Flyt barn', () => setFlytBarn(null));
     };
     return (
-      <div onClick={() => setFlytBarn(null)} style={overlay(96)}>
+      <div onClick={() => lukVaelger(() => setFlytBarn(null))} style={overlay(96)}>
         <div onClick={(e) => e.stopPropagation()} style={{ width: 420, maxWidth: '100%', maxHeight: '70vh', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <div style={{ padding: '16px 18px 12px' }}>
             <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, marginBottom: 4 }}>Flyt {flytBarn.navn} til…</div>

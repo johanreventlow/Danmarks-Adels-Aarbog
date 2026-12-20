@@ -315,6 +315,68 @@ describe('ugemt — dialogen og vagten', () => {
   });
 });
 
+// »Annullér« under et gem ville lukke formularen, mens svaret er på vej: den ser annulleret ud, men bliver gemt, og svaret kan
+// lukke en formular, der er åbnet imens.
+describe('»Annullér« er låst, mens oplysningen gemmes', () => {
+  const laesbar = { ...oplysning, uforanderlig: true, kilder: [{ sourceId: -3, citatTekst: 'Opdigtet kilde' }] };
+  const felt = (navn: string) => screen.getByRole('group', { name: navn });
+  const aabninger: [string, () => Promise<HTMLElement>, string, string][] = [
+    ['Redigér oplysning', async () => { await aabnRet(); return felt('Redigér oplysning'); }, 'Værdi', 'Gem ændring'],
+    ['Tilføj oplysning', async () => {
+      fireEvent.click(await screen.findByText('1 oplysning'));
+      fireEvent.click(await screen.findByText('+ Tilføj oplysning'));
+      return felt('Ny oplysning');
+    }, 'Værdi', 'Registrér oplysning'],
+    ['første oplysning', async () => {
+      fireEvent.click((await screen.findAllByText('0 oplysninger'))[0]);
+      fireEvent.click(await screen.findByText('+ Tilføj oplysning'));
+      return felt('Ny oplysning');
+    }, 'Værdi', 'Registrér oplysning'],
+    ['Ret læsefejl', async () => {
+      fireEvent.click(await screen.findByText('1 oplysning'));
+      fireEvent.click(await screen.findByTitle('Ret læsefejl'));
+      return (await screen.findByText('Ret læsefejl')).parentElement!;
+    }, 'Teksten som den står i bogen', 'Gem rettelse'],
+  ];
+  test.each(aabninger)('%s', async (navn, aabn, pladsholder, gem) => {
+    if (navn === 'Ret læsefejl') mocks.fetchPersonEvidence.mockResolvedValue({ koen: null, felter: { foedt: [{
+      felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, oplysninger: [laesbar] }] } });
+    render(<App />);
+    await screen.findByText('1 oplysning');
+    klik('Øvetilstand til');
+    const formular = await aabn();
+    fireEvent.change(within(formular).getByPlaceholderText(pladsholder), { target: { value: '1703' } });
+    let afvis!: (e: Error) => void;
+    mocks.submitChange.mockImplementation(() => new Promise((_, rej) => { afvis = rej; }));
+    const annuller = () => within(formular).getByText('Annullér');
+    fireEvent.click(within(formular).getByText(gem));
+    expect(mocks.submitChange).toHaveBeenCalledTimes(1);
+    expect(annuller().getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(annuller());
+    expect((within(formular).getByPlaceholderText(pladsholder) as HTMLInputElement).value).toBe('1703');
+    // Fejler gemmet, kan der igen annulleres.
+    await act(async () => { afvis(new Error('Opdigtet fejl')); });
+    expect(annuller().getAttribute('aria-disabled')).toBe('false');
+    fireEvent.click(annuller());
+    expect(screen.queryByPlaceholderText(pladsholder)).toBeNull();
+  });
+
+  test('et billede, der er ved at blive gemt', async () => {
+    mocks.fetchExistingMediaBySha.mockResolvedValue(null);
+    await vaelgBillede();
+    klik('Øvetilstand til');
+    let loes!: (v: unknown) => void;
+    mocks.submitChange.mockImplementation(() => new Promise((r) => { loes = r; }));
+    fireEvent.click(screen.getByText('Gem'));
+    expect(screen.getByText('Annullér').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByText('Annullér'));
+    expect((screen.getByPlaceholderText('Titel') as HTMLInputElement).value).toBe('opdigtet');
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    await act(async () => { loes(svar(false)); });
+    await waitFor(() => expect(screen.queryByPlaceholderText('Titel')).toBeNull());
+  });
+});
+
 describe('ugemt billede til upload', () => {
   test('et valgt billede spørger; »Annullér« i formularen gør den ren', async () => {
     await vaelgBillede();

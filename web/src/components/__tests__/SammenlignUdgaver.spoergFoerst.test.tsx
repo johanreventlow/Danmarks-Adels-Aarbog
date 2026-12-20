@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // Opgave 5 (#552): Sammenlign udgaver spørger i den fælles dialog, før noget publiceres, afvises i bulk eller fortrydes,
 // og kvitteringen for en publicering siger, hvor mange der faktisk blev publiceret. Opdigtede navne og negative id'er.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   fetchSources: vi.fn(), fetchMatchPersoner: vi.fn(), fetchIkkeSammeSomPar: vi.fn(), fetchSammeSomPar: vi.fn(),
@@ -38,6 +38,7 @@ function bekraeftedePar() {
   mocks.fetchSammeSomPar.mockResolvedValue([{ relationId: '-91', aId: '-2', bId: '-1' }, { relationId: '-92', aId: '-4', bId: '-3' }]);
 }
 
+afterEach(() => { vi.restoreAllMocks(); });
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.fetchSources.mockResolvedValue([
@@ -192,15 +193,6 @@ describe('Publicér hele udgaven', () => {
     expect(screen.getByRole('button', { name: 'Publicér valgte (0)' })).toBeTruthy();
     expect(mocks.submitChange).not.toHaveBeenCalled();
   });
-
-  test('et medlem sender straks som forslag, uden dialog', async () => {
-    bekraeftedePar();
-    render(<SammenlignUdgaver role="medlem" dryRun={false} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Bekræftede (2)' }));
-    klik('Publicér hele udgaven');
-    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
 });
 
 describe('Afvis alle kandidater', () => {
@@ -271,6 +263,7 @@ describe('Afvis alle kandidater', () => {
   // M6: et medlems handling kaster alligevel — fejlen vises i stedet for en uhåndteret rejection.
   test('et medlems afvisning, der kaster, viser fejlen', async () => {
     kandidater(2);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     mocks.submitChange.mockRejectedValue(new Error('LEVENDE_UAENDRET'));
     render(<SammenlignUdgaver role="medlem" dryRun={false} />);
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
@@ -335,11 +328,47 @@ describe('Bekræft uden at se sammenligningen', () => {
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'sammeSom', payload: { aliasId: '-1', objektId: '-2' } });
     expect(confirm).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
 });
 
-describe('ingen window.confirm er tilbage', () => {
+// Redaktionens dialog lover noget om fortrydelse; et medlem sender forslag og beholder browserens enkle spørgsmål.
+describe('et medlem spørges stadig, men uden løfte om fortrydelse', () => {
+  const trin: [string, () => Promise<void>, RegExp, number][] = [
+    ['Afvis alle kandidater', async () => {
+      mocks.fetchMatchPersoner.mockResolvedValue([person('-1', 3, 'Alfa', false), person('-2', 7, 'Alfa', true), person('-3', 7, 'Alfa', true)]);
+      render(<SammenlignUdgaver role="medlem" dryRun={false} />);
+      fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
+      fireEvent.click(await screen.findByRole('button', { name: 'Markér som ny person' }));
+    }, /Afvis alle 2 kandidater\?/, 2],
+    ['Publicér hele udgaven', async () => {
+      bekraeftedePar();
+      render(<SammenlignUdgaver role="medlem" dryRun={false} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Bekræftede (2)' }));
+      klik('Publicér hele udgaven');
+    }, /Publicér HELE udgaven "2018-20" \(2 skjulte personer/, 1],
+    ['Bekræft uden sammenligning', async () => {
+      render(<SammenlignUdgaver role="medlem" dryRun={false} />);
+      fireEvent.click((await screen.findAllByRole('button', { name: '✓ Bekræft' }))[0]);
+    }, /Bekræft .*Alfa Eksempel.* som samme person uden at se sammenligningen\?/, 1],
+  ];
+  test.each(trin)('%s: nej sender intet, ja sender', async (_navn, goer, spoergsmaal, kald) => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await goer();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0][0]).toMatch(spoergsmaal);
+    expect(confirm.mock.calls[0][0]).not.toMatch(/fortryd/i);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mocks.submitChange).not.toHaveBeenCalled();
+    cleanup();
+    confirm.mockReturnValue(true);
+    await goer();
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(kald));
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ role: 'medlem' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('redaktionen spørges aldrig med window.confirm', () => {
   test('hele fladen spørger gennem dialogen', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     bekraeftedePar();
@@ -348,6 +377,5 @@ describe('ingen window.confirm er tilbage', () => {
     klik('Publicér hele udgaven');
     await act(async () => { await dialog(); });
     expect(confirm).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
 });

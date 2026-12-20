@@ -126,7 +126,9 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   // Bekræftelser før publicering, bulk-afvisning og fortrydelse (#552). Nøglen følger den valgte udgave: et skift af udgave
   // lukker en åben bekræftelse, så den aldrig kan udføres mod en anden udgave end den, der blev spurgt om.
   const { spoerg: spoergRedaktion, dialog: bekraeftDialog } = useBekraeft(`udgave:${nyKildeId}`);
-  // Kun redaktionen publicerer og fortryder direkte; et medlem sender forslag uden dialog, og en fejl vises (som i Arbejdsbord).
+  // Kun redaktionen publicerer og fortryder direkte og får dialogen. Andre roller sender forslag: hvor flere poster rammes, eller
+  // sammenligningen ikke er set, får de browserens enkle spørgsmål, som før dialogen kom til, uden løfte om fortrydelse (#552).
+  const spoergAndreRoller = (tekst: string) => role === 'redaktion' || window.confirm(tekst);
   const spoerg = (valg: BekraeftValg) => spoergKunForRedaktionen(role, spoergRedaktion,
     (titel, tekst) => setFejl(`${titel}: ${tekst}`))(valg);
 
@@ -462,6 +464,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
       }
     };
     if (targets.length === 1) { void afvisAlle(); return; }
+    if (!spoergAndreRoller(`Afvis alle ${targets.length} kandidater?`)) return;
     spoerg({
       titel: `Afvis alle ${targets.length} kandidater?`,
       tekst: <>{bekraeftLinje('Person', personNavn)}<div style={{ marginTop: 6 }}>Ingen af de {targets.length} kandidater er samme person, så personen markeres som ny.</div></>,
@@ -500,6 +503,11 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     if (!antalStaged) return;
     const kilde = sources.find((s) => s.id === kildeId);
     const kildeNavn = kilde?.udgave ?? kilde?.titel ?? `Kilde ${kildeId}`;
+    if (!spoergAndreRoller(
+      `Publicér HELE udgaven "${kildeNavn}" (${antalStaged} skjulte personer bliver offentlige)?\n\n`
+      + 'Dette gør ALLE endnu skjulte personer fra denne udgave synlige på én gang — også dem der ikke er '
+      + 'individuelt bekræftet eller afvist endnu. Brug kun når match-gennemgangen for hele udgaven er afsluttet.',
+    )) return;
     spoerg({
       titel: `Publicér mindst ${antalPersoner(antalStaged)}?`,
       tekst: <>{bekraeftLinje('Udgave', kildeNavn)}
@@ -587,7 +595,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
         </button>
         <button type="button" style={{ marginTop: '.35rem', marginLeft: '.35rem', fontSize: '.85em' }}
           disabled={linket || busy === `s:${aId}:${bId}`}
-          onClick={() => spoerg({
+          onClick={() => spoergAndreRoller(`Bekræft ${visning(a)} = ${visning(b)} som samme person uden at se sammenligningen?`) && spoerg({
             titel: 'Bekræft uden at se sammenligningen?',
             tekst: <>{bekraeftLinje('Person', visning(a))}{bekraeftLinje('Samme person som', visning(b))}
               <div style={{ marginTop: 6 }}>De to personer bekræftes som samme person, uden at du har set sammenligningen.</div></>,

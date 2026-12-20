@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #552 I1: vælgere og bekræftelser i personeditoren lukker kun, når skrivningen er GEMT (LIVE-svar). I øvetilstand (intet
 // gemt) og ved en fejl bliver de stående, så redaktøren ikke mister sit valg. Opdigtede data (negative id'er).
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 
@@ -116,6 +116,24 @@ describe.each(STEDER)('Redaktion — $navn lukker kun ved gemt skrivning', (sted
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     await screen.findByRole('dialog'); // fejlvinduet
     expect(sted.staar()).toBeTruthy();
+  });
+
+  // Lukkes den, mens svaret er på vej, kan svaret lukke en ny, der er åbnet imens.
+  test('kan ikke lukkes, mens der gemmes; efter en fejl kan den', async () => {
+    let afvis!: (e: Error) => void;
+    mocks.submitChange.mockReturnValue(new Promise((_, rej) => { afvis = rej; }));
+    render(<Redaktion />);
+    await sted.aabn();
+    const baggrund = sted.staar()!.closest('div[style*="position: fixed"]')!;
+    sted.handling();
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    fireEvent.click(baggrund);
+    const annuller = screen.queryByText('Annullér');
+    if (annuller) fireEvent.click(annuller);
+    expect(sted.staar()).toBeTruthy();
+    await act(async () => { afvis(new Error('LEVENDE_UAENDRET')); });
+    fireEvent.click(baggrund);
+    expect(sted.staar()).toBeNull();
   });
 
   test('LIVE (gemt): lukker', async () => {
