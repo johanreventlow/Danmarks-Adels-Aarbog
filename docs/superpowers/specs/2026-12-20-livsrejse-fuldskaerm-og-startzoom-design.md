@@ -12,15 +12,15 @@ Projektejeren vil have et kort, der føles interaktivt, og som aldrig starter s�
 
 - Mobil: tryk på minikortet åbner kortet i fuld skærm med knib-zoom, træk og tryk på punkter.
 - Web og mobil: minikortet og fuldskærmskortet starter højst på **landsdelsniveau (zoom 8)**.
-- Tryk på et punkt i fuldskærm virker som minikortets tryk i dag: viser stedets begivenheder eller hopper til en
-  anden person (projektejeren 20/12).
+- Mobil: tryk på et punkt i fuldskærm virker som minikortets tryk i dag (projektejeren 20/12). Web's fuldskærm
+  forbliver »ren betragter« (`MapLightbox`, beslutning 2026-07-05) — tilføj ikke punkt-navigation dér.
 
 ## Ikke-mål
 
 - Zoom direkte i minikortet (valgt fra: kolliderer med sidens rulning).
-- Fuldskærm på godssiderne (kun personsiden er bestilt).
-- Ændring af kortfanen (`KortSkaerm`/`daaKortHtml`) eller web's oversigts- og godskort, som stadig må tilpasse sig
-  helt ind til zoom 15.
+- Ny fuldskærm på mobilens godsside (kun personsiden er bestilt).
+- Ændring af kortfanen (`KortSkaerm`/`daaKortHtml`, egen konstant) eller web's oversigts- og godslistekort, som stadig
+  må tilpasse sig helt ind til zoom 15.
 - Rettelse af udgavekonflikter i vielsessteder (to udgaver uenige om samme ægteskab; tilfældet `udgaverUenige`) — eksisterende, #731-slags.
 
 ## Anti-mål
@@ -38,34 +38,54 @@ Projektejeren vil have et kort, der føles interaktivt, og som aldrig starter s�
 
 ## Det besluttede
 
-1. **Landsdelsniveau = zoom 8** for alle minikort: `MINI_MAX_ZOOM` i `packages/map-style` går fra 10.5 til 8.
-   Rammer også godssidernes minikort på web og mobil (samme konstant) — ønsket, samme problem ved ét punkt.
-   Projektejeren 20/12: »landsdel, og web skal følge med«.
-2. **Fuldskærmskortet starter også højst på zoom 8**, men kan zoomes frit ind derfra. Kræver et nyt, valgfrit
-   startloft, så explorer-kortene i øvrigt (oversigt, godsliste) beholder 15:
-   - mobil: `geoMapHtml(points, mode, noegle, { startMaxZoom })` og samme prop på `GeoMap`;
-   - web: prop `startMaxZoom` på `GeoMap`, sat af `MapLightbox` (web's fuldskærm skal følge med).
-3. **Mobilens minikort bliver en trykflade** (ny komponent, fx `LivsrejseKort`): hele minikortet er én `Pressable`
-   (WebView'et får `pointerEvents="none"`), med et lille »⤢ Forstør«-mærke øverst til højre som web — *min beslutning*:
-   det er det synlige tegn på, at kortet kan bruges.
-4. **Fuldskærmslaget**: `Modal` (fuld skærm, fade som `Lightbox`), `GeoMap mode="explorer"` med startloft 8,
-   ✕-knap øverst til højre, Androids tilbage-knap lukker (`onRequestClose`). Klynger, +/−-knapper og forklaringen
-   af hule punkter følger med explorer-tilstanden.
-5. **Punkt-tryk i fuldskærm**: samme handler som i dag. Hop til en anden person lukker laget **før**
-   `router.push` (anti-mål 2); begivenheds-`Alert` vises oven på laget.
-6. **Testdata**: de otte opdigtede kanttilfælde i `packages/core/src/__tests__/livsrejseKortFixtures.ts`
+1. **Landsdelsniveau = zoom 8** for alle minikort: `MINI_MAX_ZOOM` i `packages/map-style` går fra 10.5 til 8
+   (kommentarerne om »byniveau« i `index.ts` og web `GeoMap.tsx` rettes). Konstanten bruges kun i mobilens
+   `geoMapHtml.ts` og web's `GeoMap.tsx`, så den rammer person- og godssidernes minikort på web og mobil — ønsket,
+   samme problem ved ét punkt. Projektejeren 20/12: »landsdel, og web skal følge med«.
+2. **Fuldskærmskortet åbner også højst på zoom 8** og kan zoomes frit ind derfra. Nyt valgfrit tilpasningsloft
+   `tilpasMaxZoom` (loftet for `fitBounds`, ikke for brugerens zoom), så de øvrige explorer-kort beholder 15:
+   - mobil: `geoMapHtml(points, mode, noegle, { tilpasMaxZoom })` og samme prop på `GeoMap` (med i `useMemo`-deps);
+   - web: prop `tilpasMaxZoom` på `GeoMap`, sat af `MapLightbox`. Web's `ExpandableMiniMap` bruges også på
+     godssiden, så web's gods-fuldskærm åbner også på 8 — accepteret (*min beslutning*: samme problem ved ét gods).
+3. **Mobilens minikort bliver en trykflade** (ny komponent, fx `LivsrejseKort`): en gennemsigtig `Pressable` lagt
+   absolut **oven på** kortet (som web's `ExpandableMiniMap`), ikke `pointerEvents` på WebView'et — det respekteres
+   ikke af Android-WebView'et. Minikortet får ingen `onPointPress`, så et tryk kun åbner laget. Et »⤢ Forstør«-mærke
+   øverst til højre som web — *min beslutning*: det synlige tegn på, at kortet kan bruges.
+4. **Fuldskærmslaget**: `Modal` (fade som `Lightbox`), men **ingen luk-ved-tryk** omkring kortet (iOS sender
+   WebView-tryk videre til en omsluttende `Pressable`); laget lukkes kun med ✕ og Androids tilbage-knap
+   (`onRequestClose`). En topbjælke over kortet med »Livsrejse« og ✕, lagt under den sikre zone
+   (`useSafeAreaInsets`, som `TopBar`); kortet fylder resten, og bunden holder fri af home-indikatoren, så
+   forklaringen og kildeangivelsen ikke dækkes. Ingen personnavn i bjælken (*min beslutning*: undgår 87-tegns-navnet;
+   navnet står på siden under). Explorer-tilstanden giver klynger og +/−; **ingen tal på seglene** (`visTal` false som
+   web's fuldskærm — *min beslutning*: på én persons kort er tallet næsten altid 1).
+5. **Punkt-tryk i fuldskærm**: samme handler som i dag. Livsrejsens punkter har i praksis altid personens eget id
+   (vielser har intet), så »hop til anden person« forekommer ikke med nuværende data; grenen bevares, og skulle den
+   ramme, lukkes laget **før** `router.push` (anti-mål 2, dækket af en komponenttest med et syntetisk punkt).
+   Begivenheds-`Alert` vises oven på laget (iOS lægger den i eget vindue).
+6. **Zoom 8 ændrer to ting, man ser** (reviewet 20/12): skyggerne under usikre steder vises først fra zoom 10
+   (`SKYGGE_MIN_ZOOM`), så minikortet viser dem ikke længere, og fuldskærm viser dem, når man zoomer ind; steder
+   inden for ca. 5 km samles i en klynge ved åbning (`taetPaaHinanden`), og første tryk zoomer ind. Se åbent spørgsmål.
+7. **Testdata**: de otte opdigtede kanttilfælde i `packages/core/src/__tests__/livsrejseKortFixtures.ts`
    (commit 97f592b0) driver testene på web og mobil.
 
 ## Overladt til den, der bygger
 
-- Komponentnavn og placering (`mobile/src/components/`), mærkets præcise udseende inden for appens tokens.
-- Om fuldskærmslaget viser personens navn som overskrift (gør det det, skal 87-tegns-navnet ombrydes, ikke klippes).
+- Komponentnavn og placering (`mobile/src/components/`), mærkets og topbjælkens udseende inden for appens tokens.
 - Testform for Modal-adfærden (jest + RN Testing Library, som de øvrige komponenttests).
+
+## Åbent spørgsmål til projektejeren
+
+- Skyggerne (værdier valgt efter øjemål 19/12) forsvinder fra minikortet ved zoom 8. Accepteres det (det hule segl
+  bærer stadig usikkerheden), eller skal skyggerne vises allerede fra zoom 8?
 
 ## Færdig når
 
 - Mobiltesten `geoMapLivsrejse.test.ts` er grøn (8 tilfælde) og har en grøn fuldskærmsvariant i stedet for `it.todo`.
+- Den eksisterende `geoMapHtml.test.ts` (hårdkodet `10.5 : 15`) importerer konstanten i stedet.
+- Komponenttest: tryk på trykfladen åbner laget; ✕ og `onRequestClose` lukker; et syntetisk fremmed punkt lukker
+  laget før navigation.
 - Web: test for at `MapLightbox` sender startloftet, og at minikortet bruger 8.
 - Telefon (iPhone, Release-build): de otte virkelige personer fra 20/12 åbnet på mobilen; ét sted viser landsdelen;
-  knib/træk virker; tryk på punkt viser begivenheder; tryk på anden persons punkt lukker laget og åbner personen.
+  knib/træk virker; tryk på punkt viser begivenheder; ✕ og topbjælke står fri af Dynamic Island. Android er ikke
+  testet (kendt rest som #715/#718).
 - PR'en har »mobil:«-linje (følger med her). Ingen databaseændring; web-ændringen går i prod ved merge.
