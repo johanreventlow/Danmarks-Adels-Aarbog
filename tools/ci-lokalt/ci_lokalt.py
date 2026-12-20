@@ -19,8 +19,9 @@ Sådan svarer en lokal kørsel til CI:
   ændringer; uden ændringer HEAD) eller `--ref`, tjekket ud med `git clone --shared` i en midlertidig mappe. Usporede
   filer kommer ikke med; det gør de heller ikke i CI. Arbejdstræet røres ikke, og jobbenes udskriftsfiler havner i
   kopien. Git-historikken er med (writer-jobbet laver `git show <gammel sha>:schema.sql`).
-- PostgreSQL: hvert job med `services: postgres` får sin egen engangsklynge: initdb med PG fra PATH, ICU-sortering
-  `en-US-u-ka-shifted` (som CI's glibc en_US), UTC og en egen port, aldrig 5432. Klienter taler TCP med adgangskode
+- PostgreSQL: hvert job med `services: postgres` får sin egen engangsklynge: initdb med PG fra PATH; template0 er
+  libc som i CI, template1 og postgres har ICU-sortering `en-US-u-ka-shifted` (som CI's glibc en_US); UTC og en
+  egen port, aldrig 5432. Klienter taler TCP med adgangskode
   som mod CI's docker-image. Serveren selv (dblink) bruger socket og trust, også som i CI. Før første trin bekræftes,
   at `data_directory` er scriptets egen klynge. Jobs uden services får en død port, så et utilsigtet psql-kald fejler
   som i CI i stedet for at ramme den lokale hovedklynge.
@@ -322,9 +323,11 @@ class Klynge:
         pwfil.write_text(self.pw + "\n")
         os.chmod(pwfil, 0o600)
         env = self.serverenv()
+        # template0 får libc som i CI's container, så `createdb --locale=C -T template0` giver provider c (en test
+        # kræver det). template1 og postgres genskabes nedenfor med ICU, så almindelige baser sorterer som glibc.
         kør(["initdb", "-D", str(self.data), "-U", "postgres", f"--pwfile={pwfil}", "--auth-local=trust",
-             f"--auth-host={self.vaert}", "--encoding=UTF8", "--locale=en_US.UTF-8", "--locale-provider=icu",
-             "--icu-locale=en-US-u-ka-shifted"], env=env)
+             f"--auth-host={self.vaert}", "--encoding=UTF8", "--locale=en_US.UTF-8", "--locale-provider=libc"],
+            env=env)
         opts = (f"-p {self.port} -k {self.sokkel} -c listen_addresses=localhost "
                 "-c fsync=off -c synchronous_commit=off -c full_page_writes=off")
         kør(["pg_ctl", "-D", str(self.data), "-l", str(self.log), "-w", "-t", "60", "-o", opts, "start"], env=env)
@@ -333,6 +336,15 @@ class Klynge:
         dd = kør(["psql", "-X", "-At", "-d", "postgres", "-c", "SHOW data_directory"], env=menv).strip()
         if os.path.realpath(dd) != os.path.realpath(self.data):
             raise Opsaetningsfejl(f"port {self.port} svarer fra {dd}, ikke fra scriptets klynge {self.data}")
+        # macOS' libc-sortering for en_US.UTF-8 er reelt byterækkefølge; glibc's (CI) ignorerer tegnsætning og store
+        # bogstaver på første niveau. ICU en-US-u-ka-shifted gør det samme, så template1 og postgres bruger den.
+        icu = "LOCALE_PROVIDER icu ICU_LOCALE 'en-US-u-ka-shifted' LOCALE 'en_US.UTF-8'"
+        for base, sql in (("postgres", "ALTER DATABASE template1 IS_TEMPLATE false"),
+                          ("postgres", "DROP DATABASE template1"),
+                          ("postgres", f"CREATE DATABASE template1 TEMPLATE template0 {icu} IS_TEMPLATE true"),
+                          ("template1", "DROP DATABASE postgres"),
+                          ("template1", "CREATE DATABASE postgres")):
+            kør(["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", base, "-c", sql], env=menv)
         if self.base:
             kør(["createdb", self.base], env=menv)
 
