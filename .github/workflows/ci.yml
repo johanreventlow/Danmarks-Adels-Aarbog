@@ -206,6 +206,8 @@ jobs:
           python-version: '3.11'
       - id: install
         run: python3 -m pip install --disable-pip-version-check -r .claude/skills/daa-extract/requirements-test.txt
+      - name: dataaudit · plantede fejl på syntetisk base
+        run: bash tests/sql/test-dataaudit.sh
       # Review 36, D3: hele mapperne, ikke en håndskrevet liste (den udelod 69 af 134 filer).
       # pytest kører også daa-haendelser's unittest-tests, så det tidligere unittest-trin og
       # det separate kontrakt-trin er foldet ind her. Udelukkelser står i `udeluk` med årsag;
