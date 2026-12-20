@@ -119,7 +119,7 @@ Udføres af `docs/runbooks/2026-12-20-dataaudit-runde2.sql`.
 **Samme runbook: ægtefællens oplysninger lægges på ægtefællen.** Første runde fjernede dem fra 108, 116 og 1045, men
 tilføjede dem ikke hos 637, 645 og 1526. Hver udgaves ord lægges på udgavens egen række, så uenigheden om 637's dødsår
 († ca. 1620 mod 1939's † o. 1625, på 1492) ses på personsiden. »Levede 1564« bygger kun på ordstillingen i bogen.
-Kendt rest: 1939's eget »† 1660« mangler på 1526, så dødsåret på den sammenkoblede side (662) står som kun i 2018-20.
+1939's eget »† 1660« manglede på 1526, så dødsåret på den sammenkoblede side (662) stod som kun i 2018-20. Lagt på i runde 3.
 
 ## BESLUTTET: kortet viser kun nyeste udgaves sted; uenigheden står på personsiden (#731, 2026-12-19)
 
