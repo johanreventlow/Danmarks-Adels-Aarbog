@@ -853,6 +853,27 @@ test('afviser serveren et gem, fordi posten er ændret, er knapperne spærret, t
   expect(spaerret('A')).toEqual([true, true, true]);
 });
 
+// N2: posten ændres på serveren, mens en skrivning er undervejs, og skrivningen gemmer ikke.
+test.each([
+  ['øvelse', (s: { loes: (v: boolean) => void }) => s.loes(false)],
+  ['netværksfejl', (s: { afvis: (e: Error) => void }) => s.afvis(new Error('Failed to fetch'))],
+])('ny hash under en skrivning, der ender som %s: konflikten vises, og knapperne er spærret', async (_navn, slut) => {
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel', SENDER_TEKST)))
+    .mockResolvedValue(laesning(kladdepost('A', 'A fra serveren', { ...SENDER_TEKST, stateSha256: nySha })));
+  const skrivning = udskudt<boolean>();
+  const onChange = vi.fn().mockReturnValueOnce(skrivning.loefte);
+  const { rerender } = render(<PersonNarrativeRecordEditor personId={-5} revision={0} onChange={onChange} />);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('A', 'A ugemt');
+  fireEvent.click(knap('A', 'Gem kladde'));
+  rerender(<PersonNarrativeRecordEditor personId={-5} revision={1} onChange={onChange} />);
+  await waitFor(() => expect(laesMock()).toHaveBeenCalledTimes(2));
+  await act(async () => { slut(skrivning); });
+  expect(felt('A').value).toBe('A ugemt');
+  expect(spaerret('A')).toEqual([true, true, true]);
+  expect(screen.getByRole('alert', { name: 'Stale konflikt' }).textContent).toContain('A fra serveren');
+});
+
 test('en afvist handling uden ugemt tekst: serverens tekst vises, og der er intet at vælge', async () => {
   laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel', SENDER_TEKST)))
     .mockResolvedValue(laesning(kladdepost('A', 'A fra serveren', { ...SENDER_TEKST, stateSha256: nySha })));

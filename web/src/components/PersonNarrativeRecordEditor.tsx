@@ -263,6 +263,21 @@ export function PersonNarrativeRecordEditor({ personId, revision = 0, advar = tr
     }
   };
 
+  // Posten er ændret på serveren, og intet blev gemt: er der en ugemt tekst, skal redaktøren vælge; ellers er der intet at vælge
+  // mellem, og serverens tekst vises. Svarer, om der er en konflikt.
+  const visServerensPost = (id: string): boolean => {
+    const ugemt = tilstandeRef.current[id]?.tekst;
+    const konflikt = ugemt !== undefined && ugemt !== vistRef.current?.records.find((r) => recordId(r) === id)?.text;
+    if (konflikt) saet(id, { trin: undefined, konflikt: true }); else glemLokalTekst(id);
+    return konflikt;
+  };
+  // En skrivning er slut, uden at noget blev gemt. En hentning imens har ladet posten være (efterHentning), så her ses det, om den
+  // blev ændret på serveren.
+  const slutUdenGem = (id: string, sendt: PersonNarrativeRecord) => {
+    const nu = vistRef.current?.records.find((r) => recordId(r) === id);
+    if (nu?.stateSha256 === sendt.stateSha256) saet(id, { trin: undefined }); else visServerensPost(id);
+  };
+
   const submitRecord = async (
     record: PersonNarrativeRecord,
     action: string,
@@ -275,30 +290,25 @@ export function PersonNarrativeRecordEditor({ personId, revision = 0, advar = tr
     try {
       const committed = await onChange(changeForRecord(personId, record, action, text), title);
       if (currentPersonId.current !== personId) return;
-      if (!committed) { saet(id, { trin: undefined }); return; }
+      if (!committed) { slutUdenGem(id, record); return; }
     } catch (e) {
       if (currentPersonId.current !== personId) return;
       const message = String((e as Error)?.message ?? e);
       if (!message.includes('NARRATIVE_RECORD_STATE_STALE')) {
         setError(message);
-        saet(id, { trin: undefined });
+        slutUdenGem(id, record);
         return;
       }
       try {
         await load();
         if (currentPersonId.current !== personId) return;
-        // Er der en ugemt tekst, skal redaktøren vælge; ellers er der intet at vælge mellem, og serverens tekst vises.
-        const ugemt = tilstandeRef.current[id]?.tekst;
-        if (ugemt !== undefined && ugemt !== vistRef.current?.records.find((r) => recordId(r) === id)?.text) {
-          saet(id, { trin: undefined, konflikt: true });
-        } else {
-          glemLokalTekst(id);
+        if (!visServerensPost(id)) {
           setError(`»${record.recordLabel || record.citationLabel}« var ændret på serveren, så handlingen er ikke udført. Serverens tekst vises nu.`);
         }
       } catch (reloadError) {
         if (currentPersonId.current !== personId) return;
         setError(String((reloadError as Error)?.message ?? reloadError));
-        saet(id, { trin: undefined });
+        slutUdenGem(id, record);
       }
       return;
     }
