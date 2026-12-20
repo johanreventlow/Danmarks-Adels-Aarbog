@@ -3,9 +3,12 @@
 -- private.import_fortryd_saet(uuid) genskabes med basens krop (kun v2 af børneklausulen i fortrydelsessættet). CREATE OR REPLACE bevarer ACL.
 -- Afprøvet af tests/sql/test-import-l1b-rester-upgrade.sh (base + blok + fortryd = basens katalog; anden fortryd afvist; blokken igen = frisk).
 --
+-- RÆKKEFØLGE: denne fil køres FØR 2026-12-20-7b-l1b-import-ddl-fortryd.sql (L1b-tilbagerulningen). Den pinner den gamle krop af
+-- import_fortryd_saet og kender ikke de tre indeks, så efter rester-blokken stopper den med L1B_DDL_FORTRYD_DRIFT, indtil denne fil er kørt.
+--
 -- Kørsel: ÉN transaktion, kun efter projektejerens ja: psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-20-7b-l1b-rester-ddl-fortryd.sql
 -- Rører ingen data. Allerede fortrudte importer mister ikke noget; en fremtidig fortrydelse efter filen efterlader igen v1 (proposed) af
--- børneklausulen. Bagefter er verify-enheden `import-l1b-rester` RØD (»mangler«), og import-fortryd-l1b er grøn igen.
+-- børneklausulen. Bagefter er verify-enheden `import-l1b-rester` RØD (»mangler«); enheden import-fortryd-l1b pinner ikke længere import_fortryd_saet og er uændret grøn.
 --
 -- Fail-closed (ERRCODE 55000, intet ændret):
 --   L1B_RESTER_FORTRYD_TRANSAKTION  filen køres ikke i én transaktion (psql -1)

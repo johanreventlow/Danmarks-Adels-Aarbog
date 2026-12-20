@@ -2542,22 +2542,31 @@ ROLLBACK;
 BEGIN;
 \ir import-kontrol/fortryd-alt.sql
 DO $test$
-DECLARE s jsonb; v_imp uuid; v_fam bigint;
+DECLARE s jsonb; v_imp uuid; v_fam bigint; v_s3 uuid; v_bk uuid[]; v_pk integer;
 BEGIN
   s:=pg_temp.ak_alt(94); v_imp:=(s->>'import')::uuid; v_fam:=(s->>'familie')::bigint;
   PERFORM pg_temp.ft_tjek('xb_boerneklausul_findes_foer',EXISTS (SELECT 1 FROM private.interpretation i
     WHERE i.decision_evidence->>'rule'='boerneklausul-v1' AND i.decision_evidence->>'family_id'=v_fam::text));
+  -- S3-forslaget (v1 under familie-accept-v2) og børneklausulens rækker og parter, som de står før fortrydelsen.
+  SELECT i.supersedes_id INTO v_s3 FROM private.interpretation i
+   WHERE i.decision_evidence->>'rule'='familie-accept-v1' AND i.decision_evidence->>'family_id'=v_fam::text;
+  PERFORM pg_temp.ft_tjek('xb_s3_forslag_fundet_foer',v_s3 IS NOT NULL AND EXISTS (SELECT 1 FROM private.interpretation i
+    WHERE i.id=v_s3 AND i.version=1 AND i.status='proposed' AND i.method IS DISTINCT FROM 'boerneklausul-v1'));
+  SELECT array_agg(i.id) INTO v_bk FROM private.interpretation i WHERE i.method='boerneklausul-v1';
+  SELECT count(*) INTO v_pk FROM private.interpretation_party p JOIN private.interpretation i ON i.interpretation_key=p.interpretation_key
+   WHERE i.id=ANY(v_bk) AND i.version=p.version;
+  PERFORM pg_temp.ft_tjek('xb_boerneklausul_part_findes_foer',v_pk>0 AND cardinality(v_bk)=2);
   PERFORM pg_temp.fo_fortryd(v_imp,'x-b');
   PERFORM pg_temp.ft_tjek('xb_ingen_fortolkning_peger_paa_slettet_familie',NOT EXISTS (SELECT 1 FROM private.interpretation i
     WHERE i.decision_evidence->>'family_id'=v_fam::text AND i.decision_evidence->>'rule' IN ('familie-accept-v1','boerneklausul-v1')));
-  -- import-l1b-rester (c): børneklausulens foreslåede v1 (med observation og part) er også væk; ingen forældreløs v1 (proposed) tilbage.
-  PERFORM pg_temp.ft_tjek('xb_boerneklausul_v1_vaek',NOT EXISTS (SELECT 1 FROM private.interpretation i WHERE i.method='boerneklausul-v1')
-    AND NOT EXISTS (SELECT 1 FROM private.interpretation_observation o WHERE NOT EXISTS (SELECT 1 FROM private.interpretation i WHERE i.id=o.interpretation_id))
+  -- import-l1b-rester (c): begge børneklausulrækker (v1 og v2) er væk, og ingen part står tilbage uden sin fortolkning
+  -- (party har ingen FK til interpretation, så kun fortrydelsen kan have fjernet den).
+  PERFORM pg_temp.ft_tjek('xb_boerneklausul_v1_vaek',NOT EXISTS (SELECT 1 FROM private.interpretation i WHERE i.id=ANY(v_bk) OR i.method='boerneklausul-v1')
     AND NOT EXISTS (SELECT 1 FROM private.interpretation_party p WHERE NOT EXISTS (SELECT 1 FROM private.interpretation i
                       WHERE i.interpretation_key=p.interpretation_key AND i.version=p.version)));
-  -- familie-accept-v1's v1 er et S3-forslag og overlever.
-  PERFORM pg_temp.ft_tjek('xb_s3_forslag_overlever',EXISTS (SELECT 1 FROM private.interpretation i WHERE i.version=1 AND i.status='proposed'
-    AND i.method IS DISTINCT FROM 'boerneklausul-v1' AND i.predicate IS NOT NULL));
+  -- familie-accept-v1's v1 er et S3-forslag og overlever: præcis den række, som v2 afløste.
+  PERFORM pg_temp.ft_tjek('xb_s3_forslag_overlever',EXISTS (SELECT 1 FROM private.interpretation i
+    WHERE i.id=v_s3 AND i.version=1 AND i.status='proposed'));
 END $test$;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;

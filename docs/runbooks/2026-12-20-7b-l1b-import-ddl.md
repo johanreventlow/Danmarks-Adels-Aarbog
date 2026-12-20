@@ -407,6 +407,10 @@ Prøvet 20/12: hver fil kørt i én transaktion mod en lokal base med begge L1b-
 
 ## 8. Kendte rester
 
+- **Rækkefølge ved tilbagerulning:** er blokken `import-l1b-rester` kørt (indeks og børneklausulens v1), skal `2026-12-20-7b-l1b-rester-ddl-fortryd.sql`
+  køres FØRST. `2026-12-20-7b-l1b-import-ddl-fortryd.sql` pinner den gamle `import_fortryd_saet` og stopper ellers med `L1B_DDL_FORTRYD_DRIFT`
+  (fail-closed, korrekt).
+
 Fra pr3-afgoerelser §7, §9, §15 og slutreviewet; ingen er blokerende:
 - **Låse:** overgangene (aktivér, skjul, fortryd, vinduesluk) tager `change_set` ACCESS EXCLUSIVE uden egen `lock_timeout`
   (§15 g, fund 4). Lokalt 39-353 ms for en lille import. Hver gem-knap i Redaktionen står stille imens.

@@ -25,6 +25,7 @@
 #      skelet_s1_lig_s4_minus_accept          S1 mod S4: kun importens accept-versioner og børneklausulens v1 (B50/B50a, import-l1b-rester c) er væk (7 rækker)
 #      skelet_s5_lig_s6_minus_accept          S5 mod S6 (anden runde, streng): præcis kørsel 2's 7 accept-rækker er væk, ingen ny
 #      skelet_glemt_accept_version_opdages    en accept-version, den anden fortrydelse har glemt, er IMPORT_SKELET_NY, også med nyt=1
+#      skelet_glemt_v1_opdages                en børneklausul-v1, den anden fortrydelse har glemt, er IMPORT_SKELET_NY, også med nyt=1
 #      skelet_s4_lig_s6_bortset_fra_genkoersel S4 mod S6 (nyt=1): kun genkørslens egne INSERT'er på skrivelisten er nye
 #      skelet_s1_lig_s6                       S1 mod S6 (nyt=1)
 #      skelet_slaegt_status_undtaget          S1 mod S2: kun slaegt.status er ændret
@@ -188,6 +189,23 @@ roed skelet_glemt_accept_version_opdages "$rc" "$tmp/sk10.log" IMPORT_SKELET_NY 
 grep -q "^IMPORT_SKELET_NY: private.interpretation .*accept-version" "$tmp/sk10.log" \
   || rod skelet_glemt_accept_version_opdages "fundet skulle nævne accept-versionen" "$tmp/sk10.log"
 q -c "SET session_replication_role=replica; DELETE FROM private.interpretation WHERE id='$glemt'" || fail "oprydning efter den gengivne accept-version"
+# import-l1b-rester (c): samme modbevis for børneklausulens v1, som en fortrydelse har glemt (S6v = kopi af S6 med v1 lagt tilbage).
+kopi S6 S6v
+glemt_v1=$(a "SELECT r.pk->>'id' FROM private.creation_import_fortrydelse_raekke r JOIN private.creation_import_fortrydelse f ON f.id=r.fortrydelse_id
+  JOIN private.creation_import_write w ON w.import_id=f.import_id AND w.tabel=r.tabel AND w.pk=r.pk AND w.op='INSERT'
+  WHERE f.import_id='$IMP' AND r.tabel='private.interpretation' AND r.raekke->>'method'='boerneklausul-v1' AND (r.raekke->>'version')::int=1
+    AND w.id>(SELECT max_write_id FROM import_kontrol.snapshot_graense WHERE navn='S4')
+  ORDER BY r.pk->>'id' LIMIT 1")
+[ -n "$glemt_v1" ] || fail "skelet_glemt_v1: kørsel 2's børneklausul-v1 fandtes ikke på fortrydelsens liste med en INSERT efter S4"
+q -c "SET session_replication_role=replica;
+  INSERT INTO private.interpretation SELECT (jsonb_populate_record(NULL::private.interpretation, r.raekke)).*
+    FROM private.creation_import_fortrydelse_raekke r WHERE r.tabel='private.interpretation' AND r.pk->>'id'='$glemt_v1';
+  INSERT INTO import_kontrol.snapshot(navn,tabel,pk,sha,kolonner) VALUES
+    ('S6v','private.interpretation',jsonb_build_object('id','$glemt_v1'),'8888888888888888888888888888888888888888888888888888888888888888','{}')" \
+  || fail "gengivelse af den glemte børneklausul-v1"
+rc=$(tool "$tmp/sk11.log" skelet.sql -v foer=S4 -v efter=S6v -v import_id="$IMP" -v nyt=1)
+roed skelet_glemt_v1_opdages "$rc" "$tmp/sk11.log" IMPORT_SKELET_NY 1
+q -c "SET session_replication_role=replica; DELETE FROM private.interpretation WHERE id='$glemt_v1'" || fail "oprydning efter den gengivne v1"
 
 # --- audit.sql ---
 rc=$(tool "$tmp/au1.log" audit.sql -v foer=S0 -v efter=S6)

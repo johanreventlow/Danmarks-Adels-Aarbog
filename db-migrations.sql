@@ -73633,6 +73633,8 @@ SET LOCAL statement_timeout TO DEFAULT;
 -- børneklausulens foreslåede version 1 (projektejerens valg 2026-12-20). Blokken kan udvides med flere rester.
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
+-- Fortryd/slet-låsen eksklusivt (som DDL-fortrydelsen), så ingen fortrydelse kører med den gamle eller nye sætkrop midt i.
+SELECT pg_advisory_xact_lock(hashtextextended('daa-fortryd-slet', 0));
 
 -- (a) Tabellerne er tomme i prod, så almindelig CREATE INDEX (ikke CONCURRENTLY).
 CREATE INDEX IF NOT EXISTS creation_import_source_id_idx ON private.creation_import(source_id);

@@ -13,7 +13,9 @@
 --      dem sammen med familien (en accept må ikke pege på en slettet familie); kun rækker i fortrydelsens egen rækkeliste
 --      (private.creation_import_fortrydelse_raekke) og kun i de tre fortolkningstabeller er tilladt slettet. Enhver anden
 --      slettet skeletrække er et fund. Det gælder også børneklausulens foreslåede v1 (method boerneklausul-v1, import-l1b-rester c):
---      den fjernes sammen med sin accept-version, observation og part; står den tilbage, er det et fund (punkt 3).
+--      den må slettes sammen med sin accept-version, observation og part. At den faktisk er slettet, kontrollerer fortrydelsens egen
+--      test (skelet_boerneklausul_slettet); S1 mod S4 ser en glemt v1 som uændret. Står en v1 tilbage som NY række (fx S4 mod S6
+--      efter en genkørsel), er det et fund (punkt 3).
 --   3. Med -v nyt=1 (en genkørsel mellem snapshottene, S4 mod S6): nye skeletrækker, som importens skriveliste har som INSERT i
 --      vinduet (id > grænse(foer) og ≤ grænse(efter)) for samme tabel og pk: godkendelsen og dispositionerne for den nye
 --      kørsel, og de fortolkninger genkørslen selv opretter (regelfortolkninger og deres observation og part). Uden nyt=1
