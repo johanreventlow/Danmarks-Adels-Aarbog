@@ -1,7 +1,7 @@
 // Paritetsplanens batch 6: ⚭-datoer på mobilen. Hentningen deler id-listerne i bidder à højst 200 (gæsteloftet),
 // og enhver fejl i kæden giver ingen ⚭ frem for en fejlet skærm.
-import { buildModel, type Db } from '@daa/core';
-import { hentVielsesDatoer, vielseForAegtefaeller, vielsesFamilier, VIELSE_BID } from '../vielser';
+import { buildModel, familieIderForPerson, vielseVisningPrAegtefaelle, type Db } from '@daa/core';
+import { hentVielsesDatoer, hentVielsesSteder, vielsesFamilier, VIELSE_BID } from '../vielser';
 
 type Rows = Record<string, unknown[] | 'fejl' | 'kast'>;
 // Filtrerer på .in()-listen (som PostgREST), så hver bid kun får sine egne rækker.
@@ -13,6 +13,7 @@ function fakeSb(byTable: Rows) {
       const b: Record<string, unknown> = {
         select: () => b,
         eq: () => b,
+        not: () => b,
         in: (kol: string, vals: unknown[]) => {
           if (kol !== 'status') {
             (inStoerrelser[table] ??= []).push(vals.length);
@@ -21,6 +22,12 @@ function fakeSb(byTable: Rows) {
           return b;
         },
         order: () => b,
+        then: (res: (v: unknown) => unknown) => {
+          const r = byTable[table];
+          if (r === 'fejl' || r === 'kast') return res({ data: null, error: { message: 'nede' } });
+          const f = filter;
+          return res({ data: (r ?? []).filter((x) => !f || f.vals.has(String((x as Record<string, unknown>)[f.kol]))), error: null });
+        },
         range: async (from: number) => {
           const r = byTable[table];
           if (r === 'kast') throw new Error('netfejl');
@@ -101,7 +108,56 @@ describe('vielse pr. ægtefælle', () => {
 
   test('personens familier og den mest præcise dato pr. ægtefælle', () => {
     expect(vielsesFamilier(m.indexes, 'A')).toEqual(['1', '2', '3']);
-    expect(vielseForAegtefaeller(m.indexes, 'A', { '1': '⚭ 1667', '2': '⚭ 21. juli 1667', '3': '⚭ ca. 1690' }))
-      .toEqual({ B: '⚭ 21. juli 1667', C: '⚭ ca. 1690' });
+    const ud = vielseVisningPrAegtefaelle(familieIderForPerson(m.indexes, 'A').aegteskaber,
+      { '1': '⚭ 1667', '2': '⚭ 21. juli 1667', '3': '⚭ ca. 1690' }, {}, []);
+    expect(ud).toEqual({ B: { tekst: '⚭ 21. juli 1667', noter: [] }, C: { tekst: '⚭ ca. 1690', noter: [] } });
+  });
+});
+
+// #737: vielsesstedet og kilderne (assertion → citation), i bidder à højst 200.
+describe('hentVielsesSteder', () => {
+  const stedFact = (id: number, fam: number, stedId: number, navn: string, parent: number | null = null) =>
+    ({ id, subjekt_id: fam, sted_id: stedId, faktatype: 'vielse', place: { navn, type: 'by', parent_id: parent } });
+  const grundlag = (): Rows => ({
+    fact: [stedFact(1, 100, 10, 'Gammelby'), stedFact(2, 200, 11, 'Nyby')],
+    assertion: [{ id: 21, target_id: 1 }, { id: 22, target_id: 2 }],
+    citation: [{ id: 1, assertion_id: 21, source_id: 7 }, { id: 2, assertion_id: 22, source_id: 8 }],
+    place: [{ id: 10, parent_id: null }, { id: 11, parent_id: null }],
+  });
+
+  test('sted og kilder pr. familie', async () => {
+    const { sb } = fakeSb(grundlag());
+    const ud = await hentVielsesSteder(sb, ['100', '200']);
+    expect(ud['100'].sted).toMatchObject({ stedId: 10, navn: 'Gammelby' });
+    expect(ud['100'].kilder).toEqual(['7']);
+    expect(ud['200'].kilder).toEqual(['8']);
+  });
+
+  test('hver id-liste deles i bidder à højst 200', async () => {
+    const facts = Array.from({ length: 450 }, (_, i) => stedFact(i + 1, 1000 + i, 10, 'By'));
+    const { sb, inStoerrelser } = fakeSb({
+      fact: facts, assertion: facts.map((f) => ({ id: 5000 + f.id, target_id: f.id })),
+      citation: facts.map((f) => ({ id: f.id, assertion_id: 5000 + f.id, source_id: 7 })),
+    });
+    expect(Object.keys(await hentVielsesSteder(sb, fam(450)))).toHaveLength(450);
+    for (const t of ['fact', 'assertion', 'citation']) {
+      expect(Math.max(...inStoerrelser[t])).toBeLessThanOrEqual(200);
+      expect(inStoerrelser[t].reduce((a, b) => a + b, 0)).toBe(450);
+    }
+  });
+
+  test('fejl i kilder eller forælderkæde: sted bevares, uden kilder / med ukendt kæde', async () => {
+    const r = grundlag();
+    r.fact = [stedFact(1, 100, 10, 'Gammelby', 99), stedFact(2, 200, 11, 'Nyby', 98)];
+    const { sb } = fakeSb({ ...r, citation: 'fejl', place: 'fejl' });
+    const ud = await hentVielsesSteder(sb, ['100', '200']);
+    expect(ud['100'].kilder).toEqual([]);
+    expect(ud['100'].sted.kaedeUkendt).toBe(true);
+  });
+
+  test.each(['fejl', 'kast'] as const)('fejl i stedopslaget (%s), ingen klient eller ingen familier → {}', async (art) => {
+    expect(await hentVielsesSteder(fakeSb({ ...grundlag(), fact: art }).sb, ['100'])).toEqual({});
+    expect(await hentVielsesSteder(null, ['100'])).toEqual({});
+    expect(await hentVielsesSteder(fakeSb({}).sb, [])).toEqual({});
   });
 });
