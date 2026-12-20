@@ -1,5 +1,5 @@
 import { Modal, Platform } from 'react-native';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 
 jest.mock('../../../store/useStore', () => ({
   useStore: (sel: (s: unknown) => unknown) => sel({
@@ -45,6 +45,32 @@ describe('EntitetPicker (#749)', () => {
     const view = render(<EntitetPicker type="estate" onValg={jest.fn()} onClose={jest.fn()} onLukket={onLukket} />);
     view.UNSAFE_getByType(Modal).props.onDismiss();
     expect(onLukket).not.toHaveBeenCalled();
+  });
+
+  it('iOS: faldback melder onLukket efter timeout, hvis onDismiss aldrig kommer', () => {
+    jest.useFakeTimers();
+    try {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      const onLukket = jest.fn();
+      const view = render(<EntitetPicker type="estate" onValg={jest.fn()} onClose={jest.fn()} onLukket={onLukket} />);
+      fireEvent.press(view.getByText('Testgård'));
+      expect(onLukket).not.toHaveBeenCalled();
+      act(() => { jest.advanceTimersByTime(700); });
+      expect(onLukket).toHaveBeenCalledTimes(1);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('iOS: onDismiss og faldback melder kun én gang', () => {
+    jest.useFakeTimers();
+    try {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      const onLukket = jest.fn();
+      const view = render(<EntitetPicker type="estate" onValg={jest.fn()} onClose={jest.fn()} onLukket={onLukket} />);
+      fireEvent.press(view.getByText('Testgård'));
+      view.UNSAFE_getByType(Modal).props.onDismiss();
+      act(() => { jest.advanceTimersByTime(700); });
+      expect(onLukket).toHaveBeenCalledTimes(1);
+    } finally { jest.useRealTimers(); }
   });
 
   it('Android: ingen onDismiss; onLukket kaldes lige efter lukning', async () => {

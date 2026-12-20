@@ -668,7 +668,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
                 </View>
               ))}
               <Pressable style={{ paddingVertical: 6 }} onPress={() => { setPickerType('estate'); setRelScratch(null); }}>
-                <Mono size={9} color={Colors.bordeaux}>+ Tilføj gods</Mono>
+                <Mono size={9} color={Colors.bordeaux}>+ Tilføj gods (med kilde)</Mono>
               </Pressable>
 
               {/* SAMME PERSON (identitets-links) */}

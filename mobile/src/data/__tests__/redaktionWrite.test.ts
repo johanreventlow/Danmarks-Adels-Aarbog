@@ -264,7 +264,7 @@ test('tilfoejRelation → red_tilfoej_relation fra payload (organisation)', () =
       args: { p_subjekt_id: 7, p_objekt_type: 'organisation', p_objekt_id: 5, p_rolle: 'medlem', p_periode_raw: '1700' } });
 });
 
-test.each(['tilfoejRelation', 'gods', 'relation'] as const)('%s med objektType estate afvises (#749)', (art) => {
+test.each(['tilfoejRelation', 'gods', 'relation', 'hverv'] as const)('%s med objektType estate afvises (#749)', (art) => {
   expect(buildRpcCall({ art, subjektType: 'person', subjektId: '7',
     payload: { objektType: 'estate', objektId: '3', rolle: 'ejer', periodeRaw: null } })).toBeNull();
 });

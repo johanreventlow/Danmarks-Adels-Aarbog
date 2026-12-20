@@ -15,8 +15,9 @@ export type EjerPayload = {
 // #749: et ejerforhold kræver person, rolle, kilde og bogens ordlyd. PersonPicker er en Modal og renderes som
 // søskende til arket (ikke indlejret). Kun én native Modal må være synlig ad gangen (jf. OpretSheet), så arkets
 // Modal skjules, mens vælgeren er åben; komponenten forbliver monteret, så tilstanden består.
-export function TilfoejEjerSheet({ forvalgtPerson, onClose, onGem }: {
+export function TilfoejEjerSheet({ forvalgtPerson, skjult, onClose, onGem }: {
   forvalgtPerson?: { personId: string; navn: string } | null;
+  skjult?: boolean; // true mens skrivepreview er åben: Modal skjules, men felterne består
   onClose: () => void;
   onGem: (p: EjerPayload) => void;
 }) {
@@ -32,7 +33,7 @@ export function TilfoejEjerSheet({ forvalgtPerson, onClose, onGem }: {
 
   return (
     <>
-      <Modal visible={!visPicker} transparent animationType="slide" onRequestClose={onClose}>
+      <Modal visible={!visPicker && !skjult}transparent animationType="slide" onRequestClose={onClose}>
         <Pressable style={editorStyles.modalBackdrop} onPress={onClose} />
         <View style={[editorStyles.modalSheet, { maxHeight: '85%' }]}>
           <ScrollView keyboardShouldPersistTaps="handled">
@@ -45,7 +46,8 @@ export function TilfoejEjerSheet({ forvalgtPerson, onClose, onGem }: {
             <Mono size={9} color={Colors.goldInk} style={{ marginTop: 8 }}>ROLLE</Mono>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginVertical: 6 }}>
               {EJERFORHOLD_ROLLER.map((r) => (
-                <Pressable key={r.kode} onPress={() => setRolle(r.kode)}>
+                <Pressable key={r.kode} onPress={() => setRolle(r.kode)}
+                  accessibilityRole="radio" accessibilityState={{ selected: rolle === r.kode }}>
                   <Mono size={10} color={rolle === r.kode ? Colors.bordeaux : Colors.inkMuted}>
                     {(rolle === r.kode ? '● ' : '○ ') + r.label}
                   </Mono>
@@ -55,19 +57,24 @@ export function TilfoejEjerSheet({ forvalgtPerson, onClose, onGem }: {
             <Mono size={9} color={Colors.goldInk} style={{ marginTop: 8 }}>KILDE</Mono>
             <ScrollView style={{ maxHeight: 140 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
               {kilder.map((k) => {
-                const label = `${k.titel}${k.udgave ? ` · ${k.udgave}` : ''}`;
+                const valgt = kilde === k.id;
+                const label = k.udgave || k.titel;
                 return (
-                  <Pressable key={k.id} style={{ paddingVertical: 5 }} onPress={() => setKilde(k.id)}>
-                    <Body size={13} color={kilde === k.id ? Colors.bordeaux : undefined}>{label}</Body>
+                  <Pressable key={k.id} style={{ paddingVertical: 5 }} onPress={() => setKilde(k.id)}
+                    accessibilityRole="radio" accessibilityState={{ selected: valgt }}>
+                    <Body size={13} color={valgt ? Colors.bordeaux : undefined}>{valgt ? `● ${label}` : label}</Body>
                   </Pressable>
                 );
               })}
             </ScrollView>
             <TextInput style={[editorStyles.addInput, { marginTop: 8 }]} placeholder="Bogens ordlyd"
+              accessibilityLabel="Bogens ordlyd for ejerforholdet"
               placeholderTextColor={Colors.inkMuted} value={citat} onChangeText={setCitat} multiline />
-            <TextInput style={[editorStyles.addInput, { marginTop: 8 }]} placeholder="Side (valgfri)"
+            <TextInput style={[editorStyles.addInput, { marginTop: 8 }]} placeholder="Trykt side (valgfri)"
+              accessibilityLabel="Trykt side for ejerforholdet"
               placeholderTextColor={Colors.inkMuted} value={side} onChangeText={setSide} />
             <TextInput style={[editorStyles.addInput, { marginTop: 8 }]} placeholder="Periode (valgfri)"
+              accessibilityLabel="Periode for ejerforholdet"
               placeholderTextColor={Colors.inkMuted} value={periode} onChangeText={setPeriode} />
             {!kanGemme ? (
               <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 8 }}>

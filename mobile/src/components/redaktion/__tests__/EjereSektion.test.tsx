@@ -1,8 +1,10 @@
+import { Modal } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 
 const mockFetch = jest.fn();
 const mockLoad = jest.fn(() => Promise.resolve());
-let mockSlags = 'gård';
+let mockSlags: string | undefined = 'gård';
+let mockOnClose: (() => void) | null = null;
 let mockAuxLaest = true;
 let mockPending: unknown = null;
 let mockOnApplied: (() => void) | null = null;
@@ -16,13 +18,13 @@ jest.mock('../../../store/useStore', () => ({
       godsListe: [{ id: '3', navn: 'Testgård', slags: mockSlags, ownerCount: 0 }],
       kildeListe: [{ id: '12', titel: 'Testbogen', slags: 'bog', udgave: 'DAA 1900' }],
     },
-    redaktionModel: { byId: { '7': { name: 'Testperson' } } },
+    redaktionModel: { byId: { '7': { name: 'Testperson', years: '1650–1720', privat: false }, '9': { name: 'Privatperson', years: '', privat: true } } },
     loadRedaktionModel: mockLoad,
   }),
 }));
 jest.mock('../SkrivePreviewSheet', () => ({
-  SkrivePreviewSheet: ({ change, onApplied }: { change: unknown; onApplied: () => void }) => {
-    mockPending = change; mockOnApplied = onApplied; return null;
+  SkrivePreviewSheet: ({ change, onApplied, onClose }: { change: unknown; onApplied: () => void; onClose: () => void }) => {
+    mockPending = change; mockOnApplied = onApplied; mockOnClose = onClose; return null;
   },
 }));
 jest.mock('../PersonPicker', () => ({ PersonPicker: () => null }));
@@ -43,7 +45,7 @@ describe('EjereSektion (#749)', () => {
     await waitFor(() => expect(view.getByText(/Testperson/)).toBeTruthy());
     expect(view.getByText(/#8/)).toBeTruthy();
     expect(view.getByText('Udgave: DAA 1900')).toBeTruthy();
-    expect(view.getByText(/Testperson · Ejer/)).toBeTruthy(); // rollens label, ikke koden
+    expect(view.getByText('Testperson (1650–1720) #7 · Ejer')).toBeTruthy(); // rollens label, ikke koden
     expect(view.getByText('—')).toBeTruthy(); // række 2: periode null
     expect(view.getByText('Udgave: —')).toBeTruthy();
     expect(view.getByText('+ Tilføj ejer')).toBeTruthy();
@@ -55,6 +57,7 @@ describe('EjereSektion (#749)', () => {
     const view = render(<EjereSektion godsId="3" />);
     await waitFor(() => expect(mockFetch).toHaveBeenCalled());
     expect(view.queryByText('+ Tilføj ejer')).toBeNull();
+    expect(view.getByText('Ingen ejere registreret.')).toBeTruthy();
   });
 
   it('fejl ved hentning', async () => {
@@ -104,7 +107,7 @@ describe('EjereSektion (#749)', () => {
     const view = render(<EjereSektion godsId="3" forvalgtPersonId="7" />);
     await waitFor(() => expect(view.getByText('+ Tilføj Testperson som ejer')).toBeTruthy());
     fireEvent.press(view.getByText('+ Tilføj Testperson som ejer'));
-    fireEvent.press(view.getByText('Testbogen · DAA 1900'));
+    fireEvent.press(view.getByText('DAA 1900'));
     fireEvent.changeText(view.getByPlaceholderText('Bogens ordlyd'), 'ejede gården');
     fireEvent.press(view.getByText('Gem'));
     expect(mockPending).toMatchObject({
@@ -115,5 +118,49 @@ describe('EjereSektion (#749)', () => {
     await act(async () => { mockOnApplied!(); });
     expect(mockLoad).toHaveBeenCalledWith(true);
     await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('3'));
+    // I2: arket lukkes først ved LIVE; I3: den fremhævede knap skjules efter gem
+    expect(view.queryByText('Vælg person')).toBeNull();
+    expect(view.queryByText('+ Tilføj Testperson som ejer')).toBeNull();
+  });
+
+  it('I2: arket består skjult under preview; felterne er intakte, når preview lukkes uden LIVE', async () => {
+    mockFetch.mockResolvedValue([]);
+    const view = render(<EjereSektion godsId="3" forvalgtPersonId="7" />);
+    await waitFor(() => expect(view.getByText('+ Tilføj Testperson som ejer')).toBeTruthy());
+    fireEvent.press(view.getByText('+ Tilføj Testperson som ejer'));
+    fireEvent.press(view.getByText('DAA 1900'));
+    fireEvent.changeText(view.getByPlaceholderText('Bogens ordlyd'), 'ejede gården');
+    fireEvent.press(view.getByText('Gem'));
+    expect(mockPending).not.toBeNull();
+    expect(view.UNSAFE_getByType(Modal).props.visible).toBe(false);
+    act(() => { mockOnClose!(); }); // dry-run lukket
+    expect(view.UNSAFE_getByType(Modal).props.visible).toBe(true);
+    expect(view.getByDisplayValue('ejede gården')).toBeTruthy();
+    expect(view.getByText('● DAA 1900')).toBeTruthy();
+  });
+
+  it('M2: ingen tilføj-knapper, mens godsets slags er ukendt', async () => {
+    mockSlags = undefined;
+    mockFetch.mockResolvedValue([]);
+    const view = render(<EjereSektion godsId="3" forvalgtPersonId="7" />);
+    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    expect(view.queryByText('+ Tilføj ejer')).toBeNull();
+    expect(view.queryByText(/som ejer/)).toBeNull();
+  });
+
+  it('M3: en fejlet genhentning rydder de gamle rækker', async () => {
+    mockFetch.mockResolvedValueOnce([{ relationId: '1', personId: '7', rolle: 'ejer', periode: null, udgave: null }]);
+    const view = render(<EjereSektion godsId="3" />);
+    await waitFor(() => expect(view.getByText(/Testperson/)).toBeTruthy());
+    mockFetch.mockRejectedValueOnce(new Error('x'));
+    await act(async () => { mockOnApplied!(); });
+    await waitFor(() => expect(view.getByText('Kunne ikke hente ejerne')).toBeTruthy());
+    expect(view.queryByText(/Testperson/)).toBeNull();
+  });
+
+  it('M4: privat-markør og tom tilstand', async () => {
+    mockFetch.mockResolvedValueOnce([{ relationId: '1', personId: '9', rolle: 'ejer', periode: null, udgave: null }]);
+    const view = render(<EjereSektion godsId="3" />);
+    await waitFor(() => expect(view.getByText('Privatperson #9 · privat · Ejer')).toBeTruthy());
   });
 });

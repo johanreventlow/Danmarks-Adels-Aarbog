@@ -26,9 +26,14 @@ export function EntitetPicker({ type, onValg, onClose, onLukket }: {
     (onLukket ?? onClose)();
   };
   useEffect(() => {
-    if (aaben || Platform.OS !== 'android') return;
-    const frame = requestAnimationFrame(meldLukket);
-    return () => cancelAnimationFrame(frame);
+    if (aaben) return;
+    if (Platform.OS === 'android') {
+      const frame = requestAnimationFrame(meldLukket);
+      return () => cancelAnimationFrame(frame);
+    }
+    // iOS: onDismiss kan udeblive (Modal under skærmskift); faldbak så vælgerens kalder aldrig hænger. `meldt` gør det idempotent.
+    const timer = setTimeout(meldLukket, 600);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aaben]);
   const liste = useMemo(() => {
