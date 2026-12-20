@@ -13,7 +13,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { FaktaKilde } from '../../components/FaktaKilde';
-import { GeoMap } from '../../components/GeoMap';
+import { LivsrejseKort } from '../../components/LivsrejseKort';
 import { begivenhedsTekst } from '../../components/kort/StedIndholdVisning';
 import { Lightbox } from '../../components/Lightbox';
 import { NarrativRenderer } from '../../components/NarrativRenderer';
@@ -312,14 +312,12 @@ export default function PersonScreen() {
         {journey.length > 0 ? (
           <View style={styles.block}>
             <Kicker size={9.5} style={{ marginBottom: 8, letterSpacing: 9.5 * 0.14 }}>Livsrejse</Kicker>
-            <GeoMap
+            {/* Tryk åbner kortet i fuld skærm (spec 2026-12-20); punkt-tryk sker dér, ikke i minikortet. */}
+            <LivsrejseKort
               points={journey}
-              mode="mini"
-              onPointPress={(punkt) => {
-                if (punkt.personId && punkt.personId !== person.id) {
-                  router.push(`/person/${punkt.personId}`);
-                  return;
-                }
+              personId={person.id}
+              onAabnPerson={(id) => router.push(`/person/${id}`)}
+              onVisSted={(punkt) => {
                 if (!aux) return;
                 const begivenheder = livsrejseBegivenheder(punkt, journey, person.id, model, aux);
                 if (begivenheder) Alert.alert(punkt.navn, begivenheder.map(begivenhedsTekst).join('\n'));
