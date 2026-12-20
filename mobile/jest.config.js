@@ -9,6 +9,8 @@ module.exports = {
   testEnvironment: 'node',
   testMatch: ['**/__tests__/**/*.test.ts', '**/__tests__/**/*.test.tsx'],
   moduleNameMapper: {
+    // expo-router ligger i rodens node_modules og kan ikke selv finde testbiblioteket her i mobile/.
+    '^@testing-library/react-native$': require.resolve('@testing-library/react-native'),
     // require.resolve i stedet for <rootDir>/node_modules/... — npm-workspace-installet
     // (spike-task 1: rod-package.json workspaces) hoister pakken til rod-node_modules, ikke
     // mobile/node_modules, så en hardkodet <rootDir>-sti brækker. require.resolve følger

@@ -122,7 +122,7 @@ beforeEach(async () => {
 afterEach(() => jest.useRealTimers());
 
 async function vis(initialUrl = '/') {
-  const view = renderRouter(resolve(__dirname, '../../app'), { initialUrl });
+  const view = await renderRouter(resolve(__dirname, '../../app'), { initialUrl });
   await act(async () => {});
   return view;
 }
@@ -151,7 +151,7 @@ test('fanetryk fra en underside beholder undersiden bag arket', async () => {
   expect(view.getPathnameWithParams()).toBe('/slaegt/reventlow/besiddelser?visning=kort');
   fireEvent.press(view.getByRole('button', { name: 'Luk' }));
   expect(view.getByText('Steder i udsnittet')).toBeOnTheScreen();
-  testRouter.back('/slaegt/reventlow');
+  await testRouter.back('/slaegt/reventlow');
 });
 
 test('arkets søgning filtrerer og valg af Reventlow aktiverer fanen og lukker arket', async () => {
@@ -1650,6 +1650,20 @@ test('forladTrae ved faneskift lukker et åbent ark', async () => {
   expect(useStore.getState()).toMatchObject({ ditSammenlignAaben: false, ditStartId: '303', ditTilId: '202' });
 });
 
+test('tilbage fra slægtens træ noterer den sidste person én gang', async () => {
+  useStore.setState({ model: stitrae, meId: '101' });
+  await vis('/slaegt/reventlow');
+  await act(async () => router.push('/slaegt/reventlow/stamtrae'));
+  await act(async () => {
+    useStore.getState().setVisning('generationer', 'slaegt');
+    useStore.getState().setFocus('202', 'slaegt', { noter: false });
+  });
+  const noterSet = overvaagNoterSet();
+  await testRouter.back('/slaegt/reventlow');
+  await act(async () => {});
+  expect(noterSet.mock.calls).toEqual([['202', 'slaegt']]);
+});
+
 test('Vis Til lukker arket, vælger Familie og fokuserer Til', async () => {
   useStore.setState({ model: stitrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
@@ -2171,7 +2185,7 @@ test('gamle slægtskabslinks beholder valg og tilbage går ikke gennem omdiriger
   await act(async () => router.push('/relate?a=101&b=202'));
   expect(view.getPathnameWithParams()).toBe('/slaegtskab?a=101&b=202');
   expect(useStore.getState()).toMatchObject({ relA: '101', relB: '202' });
-  testRouter.back('/');
+  await testRouter.back('/');
 });
 
 test('q fra adressen udfylder søgefeltet', async () => {

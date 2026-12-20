@@ -17,7 +17,9 @@ class File {
     if (filer.has(this.uri) && !(opts && opts.overwrite)) throw new Error('findes allerede');
     filer.set(this.uri, '');
   }
-  write(indhold) {
+  // Asynkron som i SDK 58: glemmer koden await, flytter move() en tom fil, og testen fejler.
+  async write(indhold) {
+    await new Promise((r) => setTimeout(r, 0));
     filer.set(this.uri, String(indhold));
   }
   async text() {
