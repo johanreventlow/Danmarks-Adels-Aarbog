@@ -1027,6 +1027,12 @@ import_dbi_gateway <- function(manifest, log, profiler = "11111111-1111-4111-811
     if (grepl("AS database_identity", statement, fixed = TRUE))
       return(data.frame(database_identity = "reimport-test:system-1", actor_id = claim, transaction_read_only = "off"))
     if (grepl("gen_random_uuid", statement, fixed = TRUE)) return(data.frame(id = "44444444-4444-4444-8444-444444444444"))
+    if (grepl("red_authorize_import_reimport", statement, fixed = TRUE)) {
+      log$authorized_counts <- p[[7L]]
+      log$authorized <- p[[8L]]
+      log$import_args <- p[10:12]
+      return(data.frame(id = "22222222-2222-4222-8222-222222222222"))
+    }
     if (grepl("red_authorize_reimport", statement, fixed = TRUE)) {
       log$authorized <- p[[8L]]
       return(data.frame(id = "22222222-2222-4222-8222-222222222222"))
@@ -1042,6 +1048,14 @@ import_dbi_gateway <- function(manifest, log, profiler = "11111111-1111-4111-811
     if (grepl("red_apply_reimport_interpretation_proposal", statement, fixed = TRUE)) {
       log$proposal <- p[[3L]]
       return(data.frame(value = '{"interpretations_written":6}'))
+    }
+    if (grepl("red_apply_reimport_import_godkendelse", statement, fixed = TRUE)) {
+      log$godkendelse <- p[[3L]]
+      return(data.frame(value = '{"status":"oprettet"}'))
+    }
+    if (grepl("red_apply_reimport_interpretation_accept", statement, fixed = TRUE)) {
+      log$accept <- p[[3L]]
+      return(data.frame(value = '{"status":"accepteret"}'))
     }
     if (grepl("red_finalize_import_batch", statement, fixed = TRUE))
       return(data.frame(value = "{\"status\":\"finalized\",\"skriveliste\":{}}"))
@@ -1227,7 +1241,7 @@ test_that("S3-importen hasher Python-tal og sender samme decimaler videre", {
     "                    'claims': [{'confidence': n, 'value': r'\"0.9'} for n in numbers]}]}",
     "m['manifest_content_sha256'] = hashlib.sha256(json.dumps(m, sort_keys=True, separators=(',', ':')).encode()).hexdigest()",
     "print(json.dumps(m))", sep = "\n")
-  raw <- system2(python, c("-c", shQuote(code)), stdout = TRUE)
+  raw <- paste0(system2(python, c("-c", shQuote(code)), stdout = TRUE), "\n")
   m <- reimport_manifest_from_json(raw)
   expect_identical(reimport_manifest_content_sha256(m), m$manifest_content_sha256)
   expect_no_error(validate_reimport_manifest(m))
@@ -1240,6 +1254,7 @@ test_that("S3-importen hasher Python-tal og sender samme decimaler videre", {
   result <- execute_reimport(m, sha("e"), "dry-run", import_dbi_gateway(m, log))
   expect_identical(result$status, "finalized")
   expect_identical(as.character(log$authorized), as.character(payload))
+  expect_identical(log$import_args, list(m$import$id, NA_character_, raw))
   expect_true(endsWith(as.character(log$authorized), paste0(as.character(log$proposal), "}")))
   route <- c("red_begin_import_batch", "app.creation_import_element",
              "red_apply_reimport_interpretation_proposal", "red_finalize_import_batch")
@@ -1247,4 +1262,292 @@ test_that("S3-importen hasher Python-tal og sender samme decimaler videre", {
                    seq_along(route))
   m$operations[[1L]]$claims[[1L]]$confidence <- 0.8
   expect_error(validate_reimport_manifest(m), "REIMPORT_MANIFEST_SHA_AFVIGER")
+})
+
+test_that("R1 transporterer operationsklasse og koersel adskilt og kalder godkendelseswritere", {
+  m <- import_manifest()
+  m$operationsklasse <- "slettes"
+  m$koersel <- 2L
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            import_godkendelse = 1L)
+  m$operations <- list(list(element_id = "import-godkendelse:rygrad",
+    dependency_class = "import_godkendelse", element_key = paste0("import_godkendelse:", sha("d")),
+    s3_pakke_sha256 = sha("a"), afgoerelse_sha256 = sha("b"),
+    s3_manifester = list(list(batch_id = "44444444-4444-4444-8444-444444444444", manifest_text = "{}")),
+    dispositioner = list()))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  log <- new.env()
+  log$sql <- character()
+  withr::local_envvar(DAA_REIMPORT_ACTOR_ID = "11111111-1111-4111-8111-111111111111")
+  result <- execute_reimport(m, sha("e"), "dry-run", import_dbi_gateway(m, log))
+  expect_identical(result$status, "finalized")
+  expect_identical(log$import_args[[1L]], m$import$id)
+  expect_identical(jsonlite::fromJSON(log$import_args[[2L]]), list(operationsklasse = "slettes", koersel = 2L))
+  expect_identical(log$import_args[[3L]], NA_character_)
+  expect_identical(jsonlite::fromJSON(log$authorized_counts),
+                   list(person_creates = 0L, source_evidence = 0L, import_godkendelse = 1L))
+  expect_identical(jsonlite::fromJSON(log$authorized, simplifyVector = FALSE)[[1L]],
+                   jsonlite::fromJSON(log$godkendelse, simplifyVector = FALSE))
+
+  m$operationsklasse <- "skelet"
+  expect_error(validate_reimport_manifest(m), "REIMPORT_MANIFEST_IMPORT_METADATA_INVALID")
+  m$koersel <- NULL
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+})
+
+test_that("R1 validerer interpretation_accept-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            interpretation_accept = 1L)
+  m$operations <- list(list(element_id = "interpretation-accept:11111111-1111-4111-8111-111111111111",
+    dependency_class = "interpretation_accept", element_key = paste0("interpretation_accept:", sha("d")),
+    interpretation_key = "11111111-1111-4111-8111-111111111111", version = 1L, predicate = "person.name",
+    value_sha256 = sha("v"), regel = "pakke-accept-v1", package_sha256 = sha("a")))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("interpretation_accept" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "interpretation_accept:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$interpretation_accept <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("R1 validerer person_from_persona-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            person_from_persona = 1L)
+  m$operations <- list(list(element_id = "person-from-persona:testpost-0001",
+    dependency_class = "person_from_persona", element_key = paste0("person_from_persona:", sha("e")),
+    source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("person_from_persona" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "person_from_persona:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$person_from_persona <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("R1 validerer identity_rule-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            identity_rule = 1L)
+  m$operations <- list(list(element_id = "identity-rule:testpost-0001/0",
+    dependency_class = "identity_rule", element_key = paste0("identity_rule:", sha("e")),
+    source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("identity_rule" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "identity_rule:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$identity_rule <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("R1 validerer fact_create-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            fact_create = 1L)
+  m$operations <- list(list(element_id = "fact-create:testpost-0001/0",
+    dependency_class = "fact_create", element_key = paste0("fact_create:", sha("f")),
+    source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("fact_create" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "fact_create:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$fact_create <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("R1 validerer koen_rule-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            koen_rule = 1L)
+  m$operations <- list(list(element_id = "koen-rule:testpost-0001",
+    dependency_class = "koen_rule", element_key = paste0("koen_rule:", sha("d")),
+    source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("koen_rule" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "koen_rule:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$koen_rule <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("R1 validerer spouse_name-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            spouse_name = 1L)
+  m$operations <- list(list(element_id = "spouse-name:testpost-0001#sp1",
+    dependency_class = "spouse_name", element_key = paste0("spouse_name:", sha("d")),
+    source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("spouse_name" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "spouse_name:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$spouse_name <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("R1 validerer spouse_create-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            spouse_create = 1L)
+  m$operations <- list(list(element_id = "spouse-create:testpost-0001#sp1",
+    dependency_class = "spouse_create", element_key = paste0("spouse_create:", sha("d")),
+    source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("spouse_create" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "spouse_create:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$spouse_create <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("R1 validerer family_create-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            family_create = 1L)
+  m$operations <- list(list(element_id = "family_create:testpost-0001:0",
+    dependency_class = "family_create", element_key = paste0("family_create:", sha("e")),
+    source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("family_create" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "family_create:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$family_create <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("R1 validerer family_marriage-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            family_marriage = 1L)
+  m$operations <- list(list(element_id = "family_marriage:testpost-0001:1",
+    dependency_class = "family_marriage", element_key = paste0("family_marriage:", sha("e")),
+    source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("family_marriage" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "family_marriage:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$family_marriage <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("R1 tillader S8-sammensætningerne af family_create, interpretation_accept og family_marriage (M-1)", {
+  for (klasser in list(c("family_create", "interpretation_accept", "family_marriage"),
+                       c("interpretation_accept", "family_marriage"))) {
+    m <- import_manifest()
+    m$operationsklasse <- "skelet"
+    m$expected_counts <- c(list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L),
+                           setNames(as.list(rep(1L, length(klasser))), klasser))
+    m$operations <- lapply(klasser, function(k) list(element_id = paste0(k, ":testpost-0001:1"),
+      dependency_class = k, element_key = paste0(k, ":", sha("e")), source_record_key = "testpost-0001"))
+    m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+    expect_no_error(validate_reimport_manifest(m))
+  }
+})
+
+test_that("R1 validerer membership_create-operationen og dens tællinger", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            membership_create = 1L)
+  m$operations <- list(list(element_id = "membership-create:testpost-0001",
+    dependency_class = "membership_create", element_key = paste0("membership_create:", sha("e")),
+    source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_true("membership_create" %in% names(reimport_writer_expected_counts(m)))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "membership_create:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad))
+  bad <- m
+  bad$expected_counts$membership_create <- 2L
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("R1 tillader person_from_persona og membership_create i samme batch (medlemskab efter personens oprettelse)", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  klasser <- c("person_from_persona", "membership_create")
+  m$expected_counts <- c(list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L),
+                         setNames(as.list(rep(1L, length(klasser))), klasser))
+  m$operations <- lapply(klasser, function(k) list(element_id = paste0(k, ":testpost-0001:1"),
+    dependency_class = k, element_key = paste0(k, ":", sha("e")), source_record_key = "testpost-0001"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+})
+
+test_that("R1 tillader person_from_persona og identity_rule i samme batch (klyngemedlemmer bindes sammen med oprettelsesposten)", {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                            person_from_persona = 1L, identity_rule = 2L)
+  m$operations <- list(
+    list(element_id = "person-from-persona:testpost-0001", dependency_class = "person_from_persona",
+         element_key = paste0("person_from_persona:", sha("e")), source_record_key = "testpost-0001"),
+    list(element_id = "identity-rule:testpost-0002/0", dependency_class = "identity_rule",
+         element_key = paste0("identity_rule:", sha("a")), source_record_key = "testpost-0002"),
+    list(element_id = "identity-rule:testpost-0003/0", dependency_class = "identity_rule",
+         element_key = paste0("identity_rule:", sha("b")), source_record_key = "testpost-0003"))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_no_error(validate_reimport_manifest(m))
+  counts <- reimport_writer_expected_counts(m)
+  expect_equal(counts$person_from_persona, 1L)
+  expect_equal(counts$identity_rule, 2L)
 })

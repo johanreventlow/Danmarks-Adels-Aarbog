@@ -1,0 +1,12 @@
+[
+  {"navn": "intet_aegteskab", "aegteskaber": [], "forventet": 0},
+  {"navn": "et_familieaegteskab", "aegteskaber": [{"ordinal": 1, "valg": "familie"}], "forventet": 1},
+  {"navn": "foerste_disponeret_andet_familie", "aegteskaber": [{"ordinal": 1, "valg": "disposition"}, {"ordinal": 2, "valg": "familie"}], "forventet": 0},
+  {"navn": "foerste_familie_andet_disponeret", "aegteskaber": [{"ordinal": 1, "valg": "familie"}, {"ordinal": 2, "valg": "disposition"}], "forventet": 0},
+  {"navn": "eneste_aegteskab_uden_familie", "aegteskaber": [{"ordinal": 1, "valg": "disposition"}], "forventet": 0},
+  {"navn": "eneste_aegteskab_uden_valg", "aegteskaber": [{"ordinal": 1, "valg": null}], "forventet": 0},
+  {"navn": "to_familieaegteskaber", "aegteskaber": [{"ordinal": 1, "valg": "familie"}, {"ordinal": 2, "valg": "familie"}], "forventet": 0},
+  {"navn": "tre_aegteskaber_et_familie", "aegteskaber": [{"ordinal": 1, "valg": null}, {"ordinal": 2, "valg": "disposition"}, {"ordinal": 3, "valg": "familie"}], "forventet": 0},
+  {"navn": "to_familie_og_et_andet", "aegteskaber": [{"ordinal": 1, "valg": "familie"}, {"ordinal": 2, "valg": "disposition"}, {"ordinal": 3, "valg": "familie"}], "forventet": 0},
+  {"navn": "g1_nn_disponeret_g2_anna_familie", "aegteskaber": [{"ordinal": 1, "valg": "disposition"}, {"ordinal": 2, "valg": "familie"}], "forventet": 0}
+]

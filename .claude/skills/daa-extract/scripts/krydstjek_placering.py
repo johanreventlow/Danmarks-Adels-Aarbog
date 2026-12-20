@@ -161,7 +161,12 @@ def _udfald(udledt: dict, placeringer: list[dict], holdt: set, forkert: set) -> 
 
 
 def krydstjek_port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, oevrige_grundlag=()) -> dict:
-    """Porten mellem S3 og S4. ``afviger`` er det, menneskets afgørelser ikke har afgjort: hver afvigelse for sig,
+    return _port(eksport, placeringer_grundlag, pakke, oevrige_grundlag)[0]
+
+
+def _port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, oevrige_grundlag=()) -> tuple:
+    """Porten mellem S3 og S4 (``krydstjek_port``; her også udledningen, de afgjorte records og afgjorte afvigelser, som B14-eksporten
+    bruger). Returnerer (resultat, udledt, holdt, forkert). ``afviger`` er det, menneskets afgørelser ikke har afgjort: hver afvigelse for sig,
     én pr. (barn, forælder, forskel, klausul). ``klausul`` er klausulens identitet (forekomst, spænd og reference, som
     eksporten gav dem) for en klausulafledt afvigelse og None for et navnepar; den indgår i ``input_sha256``.
 
@@ -214,7 +219,47 @@ def krydstjek_port(eksport: dict, placeringer_grundlag: list[dict], pakke: dict,
     res["par_forkert"] = sorted({b for b, _, _, _ in forkert} & i_s4)
     res["forældede_afgoerelser"] = sorted({a["noegle"]["record_key"] for a in forældede})
     res["uparret"] = _tael(udledt["uparret"])
-    return res
+    return res, udledt, holdt, forkert
+
+
+class ParEksportFejl(Exception):
+    """B14-eksporten kan ikke bygges (fx en klausuls forekomst uden occurrence_key)."""
+
+
+def foraeldre_par_dispositioner(eksport: dict, placeringer_grundlag: list[dict], pakke: dict, *, occurrence_noegler: dict,
+                                oevrige_grundlag=()) -> list[dict]:
+    """B14/B37j: de godkendte forældre-barn-par som dispositionsrækker (`art='foraeldre_par'`) til afgørelsespakken, bundet i
+    import_godkendelse. Kun klausulafledte par, der er krydstjekket uden åben afvigelse, kommer med:
+      - par afgjort `par_forkert` (og par, hvis klausul er afgjort) og alle par med en tilbageholdt record (barn eller forælder)
+        giver 0 familieled;
+      - et par med en åben afvigelse (barnet mod forælderen, eller barnet i en afvist klausul) er ikke godkendt (fail-closed);
+      - et navnepar (uden klausul) bærer ingen barneklausul og eksporteres ikke i 12a.
+    Nøgle `<barn record_key>:<forælder record_key>`; værdi `{klausuler:[{occurrence_key,char_from,char_to,ref}], input_sha256,
+    konfidens, kuld}` (ingen id-nøgler: ``occurrence_noegler`` mapper eksportens occurrence_id til occurrence_key). Et par med flere
+    klausuler giver én række med alle. Sorteret efter nøglen."""
+    res, udledt, holdt, forkert = _port(eksport, placeringer_grundlag, pakke, oevrige_grundlag)
+    forkerte_par = {(b, f, k) for b, f, forskel, k in forkert if forskel not in KLAUSUL_AFVIGERE}
+    aabne = {(a["record_key"], a["foraelder"]) for a in res["afviger"]}
+    aabne_boern = {a["record_key"] for a in res["afviger"] if a["forskel"] in KLAUSUL_AFVIGERE}
+    ud = []
+    for p in udledt["par"]:
+        klausuler = klausul_identitet(p)
+        if not klausuler:
+            continue
+        b, f = p["child"], p["parent"]
+        if b in holdt or f in holdt or (b, f) in aabne or b in aabne_boern \
+                or (b, f, _kanon(klausuler)) in forkerte_par:
+            continue
+        rækker = []
+        for k in klausuler:
+            noegle = occurrence_noegler.get(k.get("occurrence_id"))
+            if not noegle:
+                raise ParEksportFejl(f"klausulens occurrence_id {k.get('occurrence_id')!r} har ingen occurrence_key")
+            rækker.append({"occurrence_key": noegle, "char_from": k["char_from"], "char_to": k["char_to"], "ref": k["ref"]})
+        vaerdi = {"klausuler": rækker, "konfidens": p["konfidens"], "kuld": p.get("kuld")}
+        vaerdi["input_sha256"] = _kanonisk_sha({"child": b, "parent": f, **vaerdi})
+        ud.append({"art": "foraeldre_par", "noegle": f"{b}:{f}", "vaerdi": {k: vaerdi[k] for k in ("klausuler", "input_sha256", "konfidens", "kuld")}})
+    return sorted(ud, key=lambda r: r["noegle"])
 
 
 def _tael(uparret: list[dict]) -> dict:

@@ -478,6 +478,656 @@ def byg_record_placement(element: dict, afgoerelse: dict, profil: dict) -> dict:
     return copy.deepcopy(g)
 
 
+# --- 7b L1b Task 7: personer fra en eksisterende persona (S5) --------------------------------------------------------
+# Rene funktioner. Dispatch (PAYLOAD_BYGGERE, kæde, nøglekontrakt) er endnu ikke koblet på; serveren genberegner
+# dødsgrundlaget og er autoriteten (schema.sql public.red_apply_reimport_person_from_persona).
+
+AAR_RE = re.compile(r"(?<![0-9])(1[0-9]{3}|20[0-9]{2})(?![0-9])")
+STANDARD_DOEDSGRAENSE = 1906
+
+
+def aarstal_i_tekst(tekst: str) -> list[int]:
+    """Årstal 1000-2099 i en tekst, som writerens regex (?<![0-9])(1[0-9]{3}|20[0-9]{2})(?![0-9])."""
+    return [int(m) for m in AAR_RE.findall(tekst)]
+
+
+def doedsgrundlag(persona_key: str, aarstal: list[int], doedsfaktum: bool,
+                  graense: int = STANDARD_DOEDSGRAENSE) -> dict:
+    """Dødsgrundlaget for en persona: sorterede, distinkte årstal, om et dødsfaktum findes og grænseåret.
+
+    `regel_opfyldt`: mindst ét årstal eller et dødsfaktum, og alle årstal <= grænsen (fail-closed).
+    Statusreglen hører til serveren (schema.sql, writeren): årstal tæller også fra unresolved fortolkninger, men et
+    dødsfaktum kun fra proposed/accepted; denne funktion får de færdige inputs.
+    `sha256` binder et `kort`-valg til netop dette grundlag (kanonisk JSON af de fire grundfelter).
+    """
+    _grundlag_krav(_tekst(persona_key), "persona_key er tom")
+    _grundlag_krav(isinstance(aarstal, list) and all(_heltal(a) and 1000 <= a <= 2099 for a in aarstal),
+                   "aarstal er ugyldige")
+    _grundlag_krav(isinstance(doedsfaktum, bool), "doedsfaktum er ikke boolsk")
+    _grundlag_krav(_heltal(graense) and 1000 <= graense <= 2100, "graense er ugyldig")
+    grund = {"persona_key": persona_key, "aarstal": sorted(set(aarstal)), "doedsfaktum": doedsfaktum,
+             "graense": graense}
+    opfyldt = (bool(grund["aarstal"]) or doedsfaktum) and all(a <= graense for a in grund["aarstal"])
+    return {**grund, "regel_opfyldt": opfyldt, "sha256": _sha(grund)}
+
+
+def byg_person_from_persona(element: dict, afgoerelse: dict | None, profil: dict) -> dict:
+    # schema.sql public.red_apply_reimport_person_from_persona: præcis seks payloadnøgler.
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, {"record_key", "persona_key", "identitet_version", "placering", "doedsgrundlag"},
+                          "grundlaget")
+    _grundlag_krav(_tekst(g["record_key"]) and _tekst(g["persona_key"]), "record_key eller persona_key er tom")
+    if "record_key" in element["noegle"]:
+        _grundlag_krav(g["record_key"] == element["noegle"]["record_key"], "record_key afviger fra nøglen",
+                       kode="MANIFEST_NOEGLE_UGYLDIG")
+    _grundlag_krav(_tal(g["identitet_version"]), "identitet_version er ugyldig")
+    p = g["placering"]
+    _grundlag_krav(isinstance(p, dict) and p.get("art") in ("stamtavle", "uden_koordinat"), "placering.art er ugyldig")
+    if p["art"] == "stamtavle":
+        _noegle_felter_lukket(p, {"art", "source_record_placement_id"}, "placering")
+        _grundlag_krav(isinstance(p["source_record_placement_id"], str) and re.fullmatch(
+            r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", p["source_record_placement_id"]) is not None,
+            "source_record_placement_id er ikke et uuid")
+        placering = {"art": "stamtavle", "source_record_placement_id": p["source_record_placement_id"]}
+    else:
+        _noegle_felter_lukket(p, {"art", "slaegt_id", "noegle"}, "placering")
+        _grundlag_krav(_tal(p["slaegt_id"]) and _tekst(p["noegle"]), "slaegt_id eller noegle er ugyldig")
+        _grundlag_krav(p["noegle"] == g["record_key"], "placering.noegle skal være record_key")
+        placering = {"art": "uden_koordinat", "slaegt_id": p["slaegt_id"], "noegle": p["noegle"]}
+    d = g["doedsgrundlag"]
+    _grundlag_krav(isinstance(d, dict) and d.get("basis") in ("regel", "kort"), "doedsgrundlag.basis er ugyldig")
+    if d["basis"] == "regel":
+        _noegle_felter_lukket(d, {"basis"}, "doedsgrundlag")
+        doeds = {"basis": "regel"}
+    else:
+        # Kortets sha står i godkendelsens disposition (art=doedsgrundlag); payloaden bærer kun nøglen og valget.
+        _noegle_felter_lukket(d, {"basis", "noegle", "valg"}, "doedsgrundlag")
+        _grundlag_krav(d["noegle"] == g["record_key"], "doedsgrundlag.noegle skal være record_key")
+        _grundlag_krav(d["valg"] == "afdoed", "doedsgrundlag.valg skal være afdoed")
+        doeds = {"basis": "kort", "noegle": d["noegle"], "valg": "afdoed"}
+    return {
+        "source_id": profil["source_id"],
+        "record_key": g["record_key"],
+        "source_persona_id": source_persona_id(profil["source_id"], g["persona_key"]),
+        "identitet_version": g["identitet_version"],
+        "placering": placering,
+        "doedsgrundlag": doeds,
+    }
+
+
+#: 7b L1b Task 9 (S7a, B34c/B28): faktatype -> (promotionsregel, regelversion); regelnøglen er også fortolkningens prædikat
+#: (person.name, person.birth, person.death). Serveren kræver præcis denne afbildning og den gældende regelversion.
+FACT_CREATE_REGLER = {"navn": ("person-name-v1", 1), "fødsel": ("person-birth-v1", 1), "død": ("person-death-v1", 1)}
+FACT_CREATE_DATOREGEL = "datolaesning-v1"
+
+# B34h: den delte, lukkede »kun dato«-grammatik. Samme udtryk, tegn for tegn, som serverens private.fact_create_har_sted
+# (schema.sql, sektionen 7B L1B). Kun enkelte mellemrum (andet blanktegn => har_sted), ingen \b/\w/\s, kun ASCII-casefold.
+_FC_MARK = r"(?:f\.|fød\.|født|\*|†|d\.|død|døde)"
+_FC_NUM = r"[0-9(][0-9/.?()–-]*"
+_FC_MAANED = (r"(?:jan(?:uar)?|feb(?:r(?:uar)?)?|mar(?:ts)?|apr(?:il)?|maj|jun(?:i)?|jul(?:i)?|aug(?:ust)?"
+              r"|sep(?:t(?:ember)?)?|okt(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?")
+_FC_KVAL = r"(?:ca\.|omkr\.|før|efter|mellem|og)"
+_FC_TOKEN = rf"(?:{_FC_NUM}|{_FC_MAANED}|{_FC_KVAL})"
+FACT_CREATE_DATO_ALENE = rf"^(?:{_FC_MARK} ?)?{_FC_TOKEN}(?: {_FC_TOKEN})*$"
+_FC_DATO_RE = re.compile(FACT_CREATE_DATO_ALENE, re.IGNORECASE | re.ASCII)
+
+
+def fact_create_har_sted(tekst: str) -> bool:
+    """True, når fødsels-/dødsværdien ikke er en ren datoangivelse (så mulig stedangivelse): fail-closed, springes over."""
+    return _FC_DATO_RE.fullmatch(tekst) is None
+
+
+def fact_create_dato_udsendbar(info: dict) -> bool:
+    """True, når de afledte datofelter er dem serveren accepterer (I1): mindst én grænse, gyldige ISO-datoer, min <= max og
+    kendt kvalifikator, sikkerhed og kalender. Ellers springer manifestet posten over (tælles som rest) i stedet for at
+    udsende en payload, der vælter hele batchen med FACT_CREATE_DATO_UGYLDIG."""
+    import datetime
+    graenser = []
+    for felt in ("date_min", "date_max"):
+        v = info.get(felt)
+        if v is None:
+            graenser.append(None)
+            continue
+        if not isinstance(v, str) or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", v) is None:
+            return False
+        try:
+            graenser.append(datetime.date.fromisoformat(v))
+        except ValueError:
+            return False
+    if graenser[0] is None and graenser[1] is None:
+        return False
+    if graenser[0] is not None and graenser[1] is not None and graenser[0] > graenser[1]:
+        return False
+    return (info.get("qualifier") in (None, "before", "after", "between", "about", "floruit")
+            and info.get("certainty") in (None, "uncertain") and info.get("calendar") in (None, "gregoriansk", "juliansk"))
+
+
+def byg_fact_create(element: dict, afgoerelse: dict | None, profil: dict) -> dict | None:
+    """Payload til public.red_apply_reimport_fact_create (præcis 14 nøgler, ingen bogtekst, ingen lokale id'er).
+
+    Nøglesæt: source_id, record_key, faktatype, interpretation_key, rule_key, rule_version, date_raw, date_min, date_max,
+    date_qualifier, date_certainty, calendar, date_regel, vaerdi_sha256. Datofelterne kommer fra validate.derive_date_info
+    (regel datolaesning-v1, B28). Fødsel/død med stedangivelse (fact_create_har_sted, B34h) giver None: stedet hører til
+    S7b, og serveren afviser den alligevel (FACT_CREATE_HAR_STED). Datoer uden grænse, med ugyldig ISO-dato eller min > max giver også None
+    (I1, fact_create_dato_udsendbar). Klyngemedlemmer (B34i) udelades af opstrøms udvælgelse: kun oprettelsespersonaen får fact_create. vaerdi_sha256 er sha256 af den kanoniske JSON af
+    fortolkningens værdi som gemt (en streng). Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    """
+    import validate  # sen import: validate henter clause_ledger
+
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, {"record_key", "faktatype", "interpretation_key", "vaerdi"}, "grundlaget")
+    _grundlag_krav(_tekst(g["record_key"]), "record_key er tom")
+    if "record_key" in element["noegle"]:
+        _grundlag_krav(g["record_key"] == element["noegle"]["record_key"], "record_key afviger fra nøglen",
+                       kode="MANIFEST_NOEGLE_UGYLDIG")
+    _grundlag_krav(g["faktatype"] in FACT_CREATE_REGLER, "faktatype er ugyldig")
+    _grundlag_krav(_uuid(g["interpretation_key"]), "interpretation_key er ikke et uuid")
+    _grundlag_krav(isinstance(g["vaerdi"], str) and g["vaerdi"].strip() != "", "vaerdi er tom")
+    regel_noegle, regel_version = FACT_CREATE_REGLER[g["faktatype"]]
+    if g["faktatype"] == "navn":
+        info = {"date_min": None, "date_max": None, "qualifier": None, "certainty": None, "calendar": None}
+        date_raw = None
+        date_regel = None
+    else:
+        if fact_create_har_sted(g["vaerdi"]):
+            return None
+        info = validate.derive_date_info(g["vaerdi"])
+        if not fact_create_dato_udsendbar(info):
+            return None
+        date_raw = g["vaerdi"]
+        date_regel = FACT_CREATE_DATOREGEL
+    return {
+        "source_id": profil["source_id"],
+        "record_key": g["record_key"],
+        "faktatype": g["faktatype"],
+        "interpretation_key": g["interpretation_key"],
+        "rule_key": regel_noegle,
+        "rule_version": regel_version,
+        "date_raw": date_raw,
+        "date_min": info["date_min"],
+        "date_max": info["date_max"],
+        "date_qualifier": info["qualifier"],
+        "date_certainty": info["certainty"],
+        "calendar": info["calendar"],
+        "date_regel": date_regel,
+        "vaerdi_sha256": _sha(g["vaerdi"]),
+    }
+
+
+#: 7b L1b Task 10 (B35b): de køns-arter, serveren kan efterprøve ud fra data, der findes i PR 2. `boerneklausul` (barnets køn
+#: ligger i FORÆLDRENS relation.child; koblingen er B14-parret, som først Task 12 skriver) og `modpart` (ingen kønsmarkeret
+#: rolleord i vielsesfortolkningerne) udsendes ikke, og serveren afviser dem med KOEN_RULE_KILDE_ART_IKKE_VERIFICERBAR.
+KOEN_RULE_ARTER_UDSENDT = ("titelord",)
+KOEN_RULE_REGEL = "koen-v1"
+
+
+#: Loftet på kilder pr. payload (I1). Delt med serveren via tests/sql/import-kontrol/koen-ord.json ("maks_kilder"); pinnet af tests.
+KOEN_RULE_MAKS_KILDER = 8
+_KOEN_KILDE_FELTER = {"art", "noegle", "vaerdi", "status", "praedikat", "vaerdi_form", "skrevet_af_importen"}
+
+
+def byg_koen_rule(element: dict, afgoerelse: dict | None, profil: dict) -> dict | None:
+    """Payload til public.red_apply_reimport_koen_rule (præcis fire nøgler: persona_key, koen, rule, kilder).
+
+    Grundlaget er `{persona_key, er_oprettelsespersona, kort_samme, kilder: [{art, noegle, vaerdi, status, praedikat, vaerdi_form,
+    skrevet_af_importen}]}`; `vaerdi` er ordet, kønnet udledes af, og forlader aldrig byggeren (ingen bogtekst, B23). Ingen
+    person_id (B35a): serveren afleder personen af personaens accepterede identitet. Byggeren springer over (None) på alt, serveren
+    ville afvise og dermed vælte batchen (I3): personaen er ikke oprettelsespersonaen (klyngemedlem) eller er kort_samme; en
+    titelord-kilde med prædikat != person.title eller status rejected er ikke et signal og udelades. B35h: kønnet regnes af alle
+    øvrige kilder med et læsbart ord (også objektform via `raw`, og kilder importen ikke har skrevet, og status unresolved), så
+    en uenig kilde, serveren ikke kan efterprøve, giver None og ikke skjules; kun de efterprøvelige (proposed/accepted,
+    streng, skrevet af importen) udsendes. Uenighed, intet belæg eller ingen verificerbar kilde
+    giver None (B35f: Pythons `{kort: grund}` bliver ikke en payload; ledningen til kortfilen er Task 20). Højst
+    KOEN_RULE_MAKS_KILDER kilder udsendes, de første efter bytesortering på noegle (alle er enige, så udvalget er sikkert).
+    Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    """
+    import koen_regel  # sen import: modulet er en ren hjælpefunktion
+
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, {"persona_key", "er_oprettelsespersona", "kort_samme", "kilder"}, "grundlaget")
+    _grundlag_krav(_tekst_ren(g["persona_key"]), "persona_key er tom")
+    if "persona_key" in element["noegle"]:
+        _grundlag_krav(g["persona_key"] == element["noegle"]["persona_key"], "persona_key afviger fra nøglen",
+                       kode="MANIFEST_NOEGLE_UGYLDIG")
+    _grundlag_krav(isinstance(g["er_oprettelsespersona"], bool) and isinstance(g["kort_samme"], bool),
+                   "er_oprettelsespersona og kort_samme skal være sandhedsværdier")
+    kilder = g["kilder"]
+    _grundlag_krav(isinstance(kilder, list), "kilder er ikke en liste")
+    signal: list[dict] = []
+    efterproevelige: set[tuple[str, str]] = set()
+    for k in kilder:
+        _noegle_felter_lukket(k, _KOEN_KILDE_FELTER, "en kilde")
+        _grundlag_krav(k["art"] in koen_regel.ARTER, "kildens art er ugyldig")
+        _grundlag_krav(_tekst_ren(k["noegle"]), "kildens noegle er tom")
+        _grundlag_krav(k["vaerdi_form"] in ("streng", "objekt"), "vaerdi_form er ugyldig")
+        _grundlag_krav(isinstance(k["status"], str) and isinstance(k["praedikat"], str)
+                       and isinstance(k["skrevet_af_importen"], bool), "kildens status, praedikat eller skrevet_af_importen er ugyldig")
+        ord_ = k["vaerdi"] if k["vaerdi_form"] == "streng" else (k["vaerdi"].get("raw") if isinstance(k["vaerdi"], dict) else None)
+        _grundlag_krav(k["vaerdi_form"] != "streng" or isinstance(k["vaerdi"], str), "kildens vaerdi er ikke en tekst")
+        if k["art"] == "titelord":
+            _grundlag_krav(_uuid(k["noegle"]), "titelordets noegle er ikke en interpretation_key")
+        # B35h: kønnet regnes af ALLE ikke-afviste kilder med et læsbart ord, også dem serveren ikke kan efterprøve
+        # (ikke skrevet af importen, objektform med raw), så en uenig titel giver kort 'uenig' og ikke skjules. Kun de
+        # efterprøvelige (proposed/accepted, person.title, strengform, skrevet af importen) sendes.
+        if k["status"] == "rejected" or not isinstance(ord_, str):
+            continue
+        if k["art"] == "titelord" and k["praedikat"] != "person.title":
+            continue
+        signal.append({"art": k["art"], "noegle": k["noegle"], "vaerdi": ord_})
+        if k["status"] in ("proposed", "accepted") and (
+                k["art"] != "titelord" or (k["vaerdi_form"] == "streng" and k["skrevet_af_importen"])):
+            efterproevelige.add((k["art"], k["noegle"]))
+    if not g["er_oprettelsespersona"] or g["kort_samme"]:
+        return None
+    r = koen_regel.koen(signal)
+    if "kort" in r:
+        return None
+    udsendt = [k for k in r["kilder"] if k["art"] in KOEN_RULE_ARTER_UDSENDT
+               and (k["art"], k["noegle"]) in efterproevelige][:KOEN_RULE_MAKS_KILDER]
+    if not udsendt:
+        return None
+    return {"persona_key": g["persona_key"], "koen": r["koen"], "rule": KOEN_RULE_REGEL, "kilder": udsendt}
+
+
+#: 7b L1b Task 11 (B36f): Python-tvillingen af private.aegteskab_markoerer, den ene definition af en ægteskabsmarkør. Den tæller
+#: markører ved sætningsgrænser inde i en klausul (start, efter ». «, »; « og »– «), uden parenteser; en markør er `gift` eller `g.`
+#: efterfulgt af ciffer, `°`/`º`, `m.` eller `med`. relation_book_ordinal (bogens ordinal) beholder sin egen kontrakt og er en delmængde
+#: af denne: fixturen tests/fixtures/relation-book-ordinal.json (antal pr. form; expect for ordinalerne) holder de to sammen.
+_AEGTESKAB_PARENTES = re.compile(r"\([^()]*\)")
+# B36k: `gift` tæller ved enhver ordgrænse (ikke ugift/medgift/giftermål); `g.` kræver en grænse (start, ». «, »; «, »,«, »:«, »–«,
+# »—«, » - «) og et efterled (ciffer, °/º, `m.`, `med`). NBSP normaliseres til mellemrum før optællingen (tvilling af SQL).
+_AEGTESKAB_MARKOER = re.compile(
+    r"(?<![a-zæøåé])gift(?![a-zæøåé])"
+    r"|(?:^\s*|[.;]\s+|[,:]\s*|[–—]\s*|\s-\s+)g\.\s*(?:[0-9°º]|m\.|med(?![a-zæøåé]))")
+
+
+def aegteskab_markoerer(tekst: str | None) -> int:
+    t = (tekst or "").lower().replace(" ", " ").replace(" ", " ")
+    for _ in range(5):   # indlejrede parenteser: som serveren højst fem omgange
+        ny = _AEGTESKAB_PARENTES.sub("", t)
+        if ny == t:
+            break
+        t = ny
+    return len(_AEGTESKAB_MARKOER.findall(t))
+
+
+def _navn_har_titel(navn: str) -> bool:
+    """Tvilling af private.relation_name_has_title: ord delt på alle ikke-ordtegn mod den lukkede titelliste (incl. rigs-/lens-)."""
+    import relation_persona_extract_v3 as r3  # sen import: modulet er en ren hjælpefunktion
+
+    return any(w and r3.is_title(w) for w in re.split(r"[^0-9a-zà-öø-ÿ]+", navn.lower()))
+
+
+#: Minor 4 (S6-rækkefølgen): ægtefællens person oprettes FØR navnet (så navnehændelsen bærer personen i canonical_person_id og
+#: slettes med den); spouse_name uden person er dog lovligt (hændelsen får da NULL, bevidst). Tages i brug, når kæden bygges (Task 20).
+S6_RAEKKEFOELGE = ("spouse_create", "spouse_name")
+
+_SPOUSE_CREATE_FELTER = {"persona_key", "principal_persona_key", "navn", "identitet_grundlag", "har_identitet", "hovedperson_egen",
+                         "doedsgrundlag"}
+
+
+def byg_spouse_create(element: dict, afgoerelse: dict | None, profil: dict) -> dict | None:
+    """Payload til public.red_apply_reimport_spouse_create (præcis fire nøgler: source_id, source_persona_id, principal_persona_key,
+    doedsgrundlag; ingen person_id, grundlag eller identitet_version, B36b).
+
+    Grundlaget er `{persona_key, principal_persona_key, navn, identitet_grundlag, har_identitet, hovedperson_egen, doedsgrundlag}`;
+    `navn` er mentionens ordrette navn og forlader aldrig byggeren. B36e: byggeren springer over (None) på alt, serveren ville afvise og
+    dermed vælte batchen:
+      - titel i navnet (SPOUSE_CREATE_NAME_TITLE);
+      - `identitet_grundlag != "ny_person"`: serveren kræver præcis identitetsrækken ny_person for ægtefællens persona_key (B25,
+        OPRETTELSESGATE); en klynge-, kort_samme- eller helt manglende række (None) er ikke nok;
+      - `har_identitet`: ægtefællen har allerede en identitet (bundet i led B eller oprettet før): SPOUSE_CREATE_IDENTITET_DRIFT;
+      - `hovedperson_egen` falsk: hovedpersonen er ikke importens egen person; det dækker en offentlig person (kort_samme),
+        en hovedperson uden accepteret identitet (HOVEDPERSON_MANGLER) og en fremmed (IMPORT_PERSON_FREMMED).
+    I stedet står en disposition (nn, uden_navn, ...) eller et kort. Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    """
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, _SPOUSE_CREATE_FELTER, "grundlaget")
+    for felt in ("persona_key", "principal_persona_key", "navn"):
+        _grundlag_krav(_tekst_ren(g[felt]), f"{felt} er tom")
+    if "persona_key" in element["noegle"]:
+        _grundlag_krav(g["persona_key"] == element["noegle"]["persona_key"], "persona_key afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
+    _grundlag_krav(isinstance(g["har_identitet"], bool) and isinstance(g["hovedperson_egen"], bool),
+                   "har_identitet og hovedperson_egen skal være sandhedsværdier")
+    _grundlag_krav(g["identitet_grundlag"] is None or isinstance(g["identitet_grundlag"], str), "identitet_grundlag skal være tekst eller None")
+    d = g["doedsgrundlag"]
+    _grundlag_krav(isinstance(d, dict) and d.get("basis") in ("regel", "kort"), "doedsgrundlag.basis er ugyldig")
+    if d["basis"] == "regel":
+        _noegle_felter_lukket(d, {"basis"}, "doedsgrundlag")
+        doeds = {"basis": "regel"}
+    else:
+        _noegle_felter_lukket(d, {"basis", "noegle", "valg"}, "doedsgrundlag")
+        _grundlag_krav(d["noegle"] == g["persona_key"], "doedsgrundlag.noegle skal være persona_key")
+        _grundlag_krav(d["valg"] == "afdoed", "doedsgrundlag.valg skal være afdoed")
+        doeds = {"basis": "kort", "noegle": d["noegle"], "valg": "afdoed"}
+    if (_navn_har_titel(g["navn"]) or g["identitet_grundlag"] != "ny_person" or g["har_identitet"]
+            or not g["hovedperson_egen"]):
+        return None
+    return {
+        "source_id": profil["source_id"],
+        "source_persona_id": source_persona_id(profil["source_id"], g["persona_key"]),
+        "principal_persona_key": g["principal_persona_key"],
+        "doedsgrundlag": doeds,
+    }
+
+
+_SPOUSE_NAME_FELTER = {"persona_key", "observation_id", "name_from", "name_to", "navn", "disposition_grund"}
+
+
+def byg_spouse_name(element: dict, afgoerelse: dict | None, profil: dict) -> dict | None:
+    """Payload til public.red_apply_reimport_spouse_name (præcis fire nøgler: persona_key, observation_id, name_from, name_to; ingen
+    bogtekst, B36c). Grundlaget bærer også `navn` (mentionens ordrette navn) til titeltjekket og `disposition_grund` (grunden i en
+    aegteskabsdisposition for ægtefællens vielse, ellers None); de udsendes aldrig. Titel i navnet giver None (serveren afviser med
+    SPOUSE_NAME_TITLE, B36e), og et ægteskab med disposition nn/uden_navn giver None (pladsholdernavnet »NN« er ikke et navn;
+    serveren afviser samme tilfælde med SPOUSE_NAME_DISPOSITION). Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    """
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, _SPOUSE_NAME_FELTER, "grundlaget")
+    _grundlag_krav(_tekst_ren(g["persona_key"]), "persona_key er tom")
+    if "persona_key" in element["noegle"]:
+        _grundlag_krav(g["persona_key"] == element["noegle"]["persona_key"], "persona_key afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
+    _grundlag_krav(_uuid(g["observation_id"]), "observation_id er ikke et uuid")
+    _grundlag_krav(_tal(g["name_from"]) and _tal(g["name_to"]) and g["name_from"] < g["name_to"], "name_from/name_to er ugyldige")
+    _grundlag_krav(_tekst_ren(g["navn"]), "navn er tomt")
+    _grundlag_krav(g["disposition_grund"] is None or isinstance(g["disposition_grund"], str), "disposition_grund skal være tekst eller None")
+    if _navn_har_titel(g["navn"]) or g["disposition_grund"] in ("nn", "uden_navn"):
+        return None
+    return {"persona_key": g["persona_key"], "observation_id": g["observation_id"], "name_from": g["name_from"], "name_to": g["name_to"]}
+
+
+def family_create_element_id(record_key: str, ordinal: int) -> str:
+    """B37b: elementet er skrivelistens familienøgle, `family_create:<sha256-hex af '<record_key>:<ordinal>'>`. Tasks 6's
+    familie-accept slår familien op med `family_ref ~ '^family_create:[0-9a-f]{64}$'` mod skrivelistens `element_id`; ordinal er 0
+    for en eneforælderfamilie."""
+    return "family_create:" + hashlib.sha256(f"{record_key}:{ordinal}".encode("utf-8")).hexdigest()
+
+
+_FAMILY_CREATE_FELTER = {"record_key", "ordinal", "foraelder_persona_key", "foraelder_bundet", "foraelder_egen", "aegtefaelle_persona_key",
+                         "aegtefaelle_fremmed", "vielse_aegtefaelle", "vielse_noegle", "har_familie_valg", "aegteskaber", "born", "boerneklausul"}
+_FAMILY_BARN_FELTER = {"record_key", "persona_key", "bundet", "egen", "par_godkendt", "kun_navnepar", "par_klausuler"}
+_KLAUSUL_NOEGLER = {"occurrence_key", "char_from", "char_to"}
+
+
+def barn_familie_ordinal(aegteskaber: list[dict]) -> int:
+    """B37l/B37q: børnenes familie, den delte fail-closed regel (SQL: private.family_barn_ordinal; eksempler i
+    tests/sql/import-kontrol/familie-barn-ordinal.json). `aegteskaber` er forælderens ikke-afviste ægteskaber i kørslen som
+    `[{ordinal, valg}]` (`valg` er B2-rækkens valg eller None). Har forælderen præcis ét ægteskab i alt, og har det valget `familie`, giver
+    det dets ordinal; ellers (ingen, flere, eller det ene er disponeret) 0, så børnene står i eneforælderfamilien. Et disponeret ægteskab
+    (nn osv.) er stadig en mulig mor, så det tæller med i antallet. B14-parrets `kuld` bruges ikke (slægtleddets romertalsgruppe)."""
+    if len(aegteskaber) == 1 and aegteskaber[0]["valg"] == "familie":
+        return aegteskaber[0]["ordinal"]
+    return 0
+
+
+def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> dict | None:
+    """Payload til public.red_apply_reimport_family_create (præcis otte nøgler; persona-nøgler, ingen person-id'er og ingen bogtekst,
+    B37a og B37d). Grundlaget er `{record_key, ordinal, foraelder_persona_key, foraelder_bundet, foraelder_egen, aegtefaelle_persona_key,
+    aegtefaelle_fremmed, vielse_aegtefaelle:{persona_key,bundet}|None, vielse_noegle, har_familie_valg, aegteskaber:[{ordinal,valg}],
+    born:[{record_key, persona_key, bundet, egen, par_godkendt, kun_navnepar, par_klausuler:[{occurrence_key,char_from,char_to}]}], boerneklausul}`;
+    flagene er kendsgerninger fra kæden (identitetsbinding, ejerskab, B14-parrets klausuler) og forlader aldrig byggeren. `born` er alle
+    forælderens børn; byggeren vælger de børn, der hører til netop denne familie (B37l).
+    Selektorkontrakten (Task 20, B37r/B37q), som SQL og Python kun er enige om, hvis selektoren holder den:
+      - `kun_navnepar` er sand for et barn, som placeringen sætter under forælderen, og som kun har et navnepar (ingen godkendt
+        klausulpar) og ikke er afgjort `par_forkert`; den afhænger ikke af `par_godkendt`. Et barn afgjort `par_forkert` har
+        `par_godkendt=False` og `kun_navnepar=False` og udelukkes uden at blokere;
+      - `aegteskaber` bygges med serverens kriterier: relation.marriage-fortolkninger med status <> 'rejected' (som `relation_marriage_ordinals`; også `unresolved`), forælderens
+        persona som principal, ordinalen fra `private.relation_marriage_ordinals`, og `valg` fra B2-rækken (art aegteskab) med samme pakke-sha
+        (None uden række). Alle forælderens ægteskaber tæller, også de disponerede.
+      - et barn med `kun_navnepar`, der ikke er identitetsbundet (`bundet=False`), udelades uden kort (som andre ubundne børn); selektoren må
+        ikke regne med et `navnepar`-kort dér (R-m1).
+    Byggeren springer over (None) eller giver et kort `{"kort": grund}` i stedet for at lade serveren afvise og vælte batchen (B37f, B37m, B37o):
+      - hovedpersonen har ingen identitetsbinding (FAMILY_CREATE_PERSONA_UBUNDET): None;
+      - en navngiven ægtefælle (`aegtefaelle_persona_key` sat), som ikke er identitetsbundet (`vielse_aegtefaelle.bundet` falsk;
+        FAMILY_CREATE_PERSONA_UBUNDET): None (C-I8; aldrig en payload, som vælter batchen);
+      - en vielsesfamilie (ordinal>0) uden B2-rækken `{"valg":"familie"}` (FAMILY_CREATE_VIELSE_UDEN_FAMILIE): None;
+      - en eneforælderfamilie (ordinal 0) uden et eneste barn, der kan komme med: None;
+      - hovedpersonen, et barn eller ægtefællen er en prod-person (IMPORT_PERSON_FREMMED): kort `prod_person` (B37m);
+      - et barn med kun et navnepar, eller børn der ikke deler den ene klausul og ref (FAMILY_CREATE_BARN_KLAUSUL): kort `navnepar` /
+        `flere_klausuler` for hele familien, aldrig et delvist familieled (B37o).
+    Børn der ikke hører til denne familie (B37l), uden identitetsbinding eller uden godkendt B14-par udelades. Børnene sorteres efter
+    record_key. Dubletter af barnets nøgle, en ægtefælle der ikke er vielsens og en udeladt bundet ægtefælle er grundlagsfejl (serveren
+    afviser dem). Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    """
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, _FAMILY_CREATE_FELTER, "grundlaget")
+    _grundlag_krav(_tekst_ren(g["record_key"]) and _tekst_ren(g["foraelder_persona_key"]), "record_key eller foraelder_persona_key er tom")
+    _grundlag_krav(_tal(g["ordinal"]), "ordinal skal være et heltal >= 0")
+    for felt in ("foraelder_bundet", "foraelder_egen", "aegtefaelle_fremmed", "har_familie_valg"):
+        _grundlag_krav(isinstance(g[felt], bool), f"{felt} skal være en sandhedsværdi")
+    _grundlag_krav(_tekst_eller_null(g["aegtefaelle_persona_key"]) and _tekst_eller_null(g["vielse_noegle"]),
+                   "aegtefaelle_persona_key og vielse_noegle skal være tekst eller None")
+    _grundlag_krav((g["ordinal"] > 0) == (g["vielse_noegle"] is not None), "vielse_noegle hører til netop en vielsesfamilie (ordinal>0)")
+    va = g["vielse_aegtefaelle"]
+    _grundlag_krav(va is None or (isinstance(va, dict) and set(va) == {"persona_key", "bundet"} and _tekst_ren(va["persona_key"])
+                                  and isinstance(va["bundet"], bool)), "vielse_aegtefaelle er ugyldig")
+    _grundlag_krav(isinstance(g["aegteskaber"], list) and all(
+        isinstance(a, dict) and set(a) == {"ordinal", "valg"} and _tal(a["ordinal"]) and (a["valg"] is None or isinstance(a["valg"], str))
+        for a in g["aegteskaber"]), "aegteskaber er ugyldig")
+    if "record_key" in element["noegle"]:
+        _grundlag_krav(g["record_key"] == element["noegle"]["record_key"] and g["ordinal"] == element["noegle"].get("ordinal"),
+                       "record_key/ordinal afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
+    _grundlag_krav(isinstance(g["born"], list), "born skal være en liste")
+    for b in g["born"]:
+        _noegle_felter_lukket(b, _FAMILY_BARN_FELTER, "barnet")
+        _grundlag_krav(_tekst_ren(b["record_key"]) and _tekst_ren(b["persona_key"]), "barnets nøgler er tomme")
+        _grundlag_krav(all(isinstance(b[f], bool) for f in ("bundet", "egen", "par_godkendt", "kun_navnepar")),
+                       "bundet, egen, par_godkendt og kun_navnepar skal være sandhedsværdier")
+        _grundlag_krav(isinstance(b["par_klausuler"], list), "par_klausuler skal være en liste")
+        for k in b["par_klausuler"]:
+            _noegle_felter_lukket(k, _KLAUSUL_NOEGLER | {"ref"}, "parrets klausul")
+            _grundlag_krav(_tekst_ren(k["occurrence_key"]) and _tal(k["char_from"]) and _tal(k["char_to"]) and k["char_from"] < k["char_to"],
+                           "parrets klausul er ugyldig")
+    _grundlag_krav(len({b["record_key"] for b in g["born"]}) == len(g["born"]), "dublet af barnets record_key")
+    k = g["boerneklausul"]
+    _grundlag_krav(k is None or (isinstance(k, dict) and set(k) == _KLAUSUL_NOEGLER
+                                 and _tekst_ren(k["occurrence_key"]) and _tal(k["char_from"]) and _tal(k["char_to"])
+                                 and k["char_from"] < k["char_to"]), "boerneklausul er ugyldig")
+    if not g["foraelder_bundet"]:
+        return None
+    if g["ordinal"] > 0 and not g["har_familie_valg"]:
+        return None
+    # B37l: børnene hører kun til den familie, den delte regel peger på.
+    hoerer_hertil = barn_familie_ordinal(g["aegteskaber"]) == g["ordinal"]
+    if hoerer_hertil and any(b["kun_navnepar"] and b["bundet"] for b in g["born"]):
+        return {"kort": "navnepar"}                                                                       # B37r: før filteret
+    born = sorted((b for b in g["born"] if hoerer_hertil and b["bundet"] and b["par_godkendt"]), key=lambda b: b["record_key"])
+    if g["ordinal"] == 0 and not born:
+        return None
+    if not g["foraelder_egen"] or any(not b["egen"] for b in born) or (g["ordinal"] > 0 and g["aegtefaelle_fremmed"]):
+        return {"kort": "prod_person"}                                                                      # B37m
+    if born:
+        _grundlag_krav(k is not None, "børn kræver en boerneklausul")
+        if any(not b["par_klausuler"] for b in born):
+            return {"kort": "navnepar"}                                                                       # B37o
+        fundet = [[kl for kl in b["par_klausuler"] if {x: kl[x] for x in _KLAUSUL_NOEGLER} == k] for b in born]
+        if any(not f for f in fundet) or len({json.dumps(f[0]["ref"], sort_keys=True) for f in fundet}) != 1:
+            return {"kort": "flere_klausuler"}                                                                # B37o
+    if g["ordinal"] > 0:
+        # Serverens spejl: ægtefællen er vielsens ægtefælle-part, og en bundet ægtefælle kan ikke udelades (M6).
+        if g["aegtefaelle_persona_key"] is not None:
+            _grundlag_krav(va is not None and va["persona_key"] == g["aegtefaelle_persona_key"],
+                           "aegtefaelle_persona_key er ikke vielsens ægtefælle-part")
+            if not va["bundet"]:
+                return None   # C-I8 (B36e): en navngiven, ubunden ægtefælle afvises af serveren (FAMILY_CREATE_PERSONA_UBUNDET); intet sendes
+        _grundlag_krav(not (va is not None and va["bundet"] and g["aegtefaelle_persona_key"] is None),
+                       "vielsens bundne ægtefælle skal med (aegtefaelle_persona_key)")
+    else:
+        _grundlag_krav(g["aegtefaelle_persona_key"] is None, "en eneforælderfamilie har ingen ægtefælle")
+    return {
+        "source_id": profil["source_id"],
+        "record_key": g["record_key"],
+        "ordinal": g["ordinal"],
+        "foraelder_persona_key": g["foraelder_persona_key"],
+        "aegtefaelle_persona_key": g["aegtefaelle_persona_key"],
+        "vielse_noegle": g["vielse_noegle"],
+        "born": [{"record_key": b["record_key"], "persona_key": b["persona_key"]} for b in born],
+        "boerneklausul": k if born else None,
+    }
+
+
+def family_marriage_element_id(record_key: str, ordinal: int) -> str:
+    """B37h: element 3 hedder `family_marriage:<samme hex som family_create-elementet>`."""
+    return "family_marriage:" + family_create_element_id(record_key, ordinal).split(":", 1)[1]
+
+
+_FAMILY_MARRIAGE_FELTER = {"record_key", "ordinal", "foraelder_persona_key", "foraelder_bundet", "foraelder_egen", "aegtefaelle_persona_key",
+                           "aegtefaelle_bundet", "aegtefaelle_fremmed", "har_familie_valg", "vielse_noegle", "familie_element"}
+
+
+def byg_family_marriage(element: dict, afgoerelse: dict | None, profil: dict) -> dict | None:
+    """Payload til public.red_apply_reimport_family_marriage (S8 element 3, B37h; præcis seks nøgler: source_id, record_key, ordinal,
+    foraelder_persona_key, aegtefaelle_persona_key, vielse_noegle; ingen person-id'er og ingen bogtekst). Serveren afleder familien (element 1),
+    den accepterede vielse (element 2), ordinalen og personerne. Grundlaget er `{record_key, ordinal (>0), foraelder_persona_key,
+    foraelder_bundet, foraelder_egen, aegtefaelle_persona_key|None, aegtefaelle_bundet, aegtefaelle_fremmed, har_familie_valg, vielse_noegle,
+    familie_element}`; `familie_element` er sand, når element 1 (byg_family_create) gav en payload (ikke et kort og ikke None);
+    flagene er kendsgerninger fra kæden (identitetsbinding, ejerskab) og forlader aldrig byggeren. En eneforælderfamilie (ordinal 0) har intet
+    element 3 (grundlagsfejl). Byggeren springer over (None) eller giver et kort i stedet for at lade serveren afvise (B37f, B37m):
+      - element 1 gav ingen payload (navnepar, flere_klausuler, prod_person eller intet): None (ingen familie i skrivelisten; I-1);
+      - hovedpersonen har ingen identitetsbinding, eller vielsen mangler B2-rækken `{"valg":"familie"}`: None;
+      - ægtefællen er ubundet eller findes ikke (der er intet at promovere; serveren kræver begge partnere): None;
+      - hovedpersonen er en prod-person, eller ægtefællen en skjult prod-person (`aegtefaelle_fremmed`): kort `prod_person`.
+    En offentlig ægtefælle er ikke fremmed: serveren sender den gennem `udskyd_partner` (promotionen skrives ved aktiveringen).
+    Selektorkontrakten (Task 20): elementet står efter familie-elementet og vielsens accept (`familie-accept-v1`) i S8-rækkefølgen, og
+    `vielse_noegle` er B32's nøgle for netop denne vielse. Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    """
+    g = element["grundlag"]
+    _ingen_database(element)
+    _noegle_felter_lukket(g, _FAMILY_MARRIAGE_FELTER, "grundlaget")
+    _grundlag_krav(_tekst_ren(g["record_key"]) and _tekst_ren(g["foraelder_persona_key"]), "record_key eller foraelder_persona_key er tom")
+    _grundlag_krav(_tal(g["ordinal"], 1) and g["ordinal"] <= 99, "ordinal skal være et heltal 1-99 (en eneforælderfamilie har intet element 3)")
+    for felt in ("foraelder_bundet", "foraelder_egen", "aegtefaelle_bundet", "aegtefaelle_fremmed", "har_familie_valg", "familie_element"):
+        _grundlag_krav(isinstance(g[felt], bool), f"{felt} skal være en sandhedsværdi")
+    _grundlag_krav(_tekst_ren(g["vielse_noegle"]) and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#[0-9a-f]{64}",
+                                                                   g["vielse_noegle"]) is not None, "vielse_noegle skal være uuid#sha256-hex")
+    _grundlag_krav(_tekst_eller_null(g["aegtefaelle_persona_key"]), "aegtefaelle_persona_key skal være tekst eller None")
+    _grundlag_krav((g["aegtefaelle_persona_key"] is not None) or not g["aegtefaelle_bundet"], "en bundet ægtefælle skal have en persona-nøgle")
+    if "record_key" in element["noegle"]:
+        _grundlag_krav(g["record_key"] == element["noegle"]["record_key"] and g["ordinal"] == element["noegle"].get("ordinal"),
+                       "record_key/ordinal afviger fra nøglen", kode="MANIFEST_NOEGLE_UGYLDIG")
+    if not g["familie_element"] or not g["foraelder_bundet"] or not g["har_familie_valg"]:
+        return None
+    if g["aegtefaelle_persona_key"] is None or not g["aegtefaelle_bundet"]:
+        return None
+    if not g["foraelder_egen"] or g["aegtefaelle_fremmed"]:
+        return {"kort": "prod_person"}                                                                      # B37m
+    return {
+        "source_id": profil["source_id"],
+        "record_key": g["record_key"],
+        "ordinal": g["ordinal"],
+        "foraelder_persona_key": g["foraelder_persona_key"],
+        "aegtefaelle_persona_key": g["aegtefaelle_persona_key"],
+        "vielse_noegle": g["vielse_noegle"],
+    }
+
+
+def membership_create_element_id(persona_key: str) -> str:
+    """B38a: elementet hedder `membership-create:<persona_key>` (som koen-rule); personen afledes af personaens identitet."""
+    return "membership-create:" + persona_key
+
+
+_MEMBERSHIP_CREATE_FELTER = {"record_key", "persona_key", "bundet", "egen", "er_oprettelsespersona", "placering", "har_slaegtskort",
+                             "placering_rolle"}
+
+
+def byg_membership_create(element: dict, afgoerelse: dict | None, profil: dict) -> dict | None:
+    """Payload til public.red_apply_reimport_membership_create (præcis to nøgler: persona_key og grundlag; ingen person-id, slægt eller
+    linje, B38a/B38b). Serveren afleder personen af personaens accepterede identitet og slægt/linje af placeringen (stamtavle) eller af
+    B2-slægtskortet (uden_koordinat); payloaden bærer kun, hvilken af de to veje der gælder: `{"art":"stamtavle",
+    "source_record_placement_id":<uuid>}` eller `{"art":"uden_koordinat","noegle":<record_key>}`.
+    Grundlaget er `{record_key, persona_key, bundet, egen, er_oprettelsespersona, placering, placering_rolle, har_slaegtskort}`; flagene er
+    kendsgerninger fra kæden. `placering_rolle` er rollen på personaens gældende, accepterede persona-placering på postens record
+    (`principal_member` eller `co_principal`), eller None uden en sådan (uden_koordinat). Placeringens id kommer fra databasen (I1, som byg_person_create): `element["database"]` er præcis
+    `{"source_record_placements": [uuid, ...]}`, de gældende, accepterede placeringer på postens record.
+    Selektorkontrakten (Task 20): listen læses fra `private.source_record_placement_current` (decision_status accepted) før kørslen, og
+    kun for oprettelsespersonaer, hvis persona-placering har rollen `principal_member` (M1; serveren kræver den rolle). Byggeren springer
+    over (None) på alt, serveren ville afvise og dermed vælte batchen (B38a, B37f): personaen er ubundet, bundet til en prod-person
+    (`egen` falsk), eller ikke oprettelsespersonaen (ægtefælle eller klyngemedlem); en stamtavlepost uden præcis én gældende placering;
+    en uden_koordinat-post, hvis record har en placering, eller uden slægtskort. En oprettelsespersona, hvis placering har rollen
+    `co_principal` (S5 genbruger den, men membership_create kræver `principal_member`; I3), giver kortet `{"kort": "co_principal"}`,
+    aldrig en payload (MEMBERSHIP_CREATE_PLACERING ville vælte batchen). Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    """
+    g = element["grundlag"]
+    _noegle_felter_lukket(g, _MEMBERSHIP_CREATE_FELTER, "grundlaget")
+    _grundlag_krav(g["placering_rolle"] in PLACEMENT_ROLLER + (None,), "placering_rolle skal være principal_member, co_principal eller None")
+    db = element.get("database")
+    _grundlag_krav(isinstance(db, dict) and set(db) == {"source_record_placements"} and isinstance(db["source_record_placements"], list)
+                   and all(_uuid(x) for x in db["source_record_placements"]), "database.source_record_placements er ugyldig")
+    _grundlag_krav(_tekst_ren(g["record_key"]) and _tekst_ren(g["persona_key"]), "record_key eller persona_key er tom")
+    _grundlag_krav(len(g["record_key"]) <= 200, "record_key er over 200 tegn (serverens loft på noegle)")
+    for felt in ("bundet", "egen", "er_oprettelsespersona", "har_slaegtskort"):
+        _grundlag_krav(isinstance(g[felt], bool), f"{felt} skal være en sandhedsværdi")
+    _grundlag_krav(g["placering"] in ("stamtavle", "uden_koordinat"), "placering skal være stamtavle eller uden_koordinat")
+    if "persona_key" in element["noegle"]:
+        _grundlag_krav(g["persona_key"] == element["noegle"]["persona_key"], "persona_key afviger fra nøglen",
+                       kode="MANIFEST_NOEGLE_UGYLDIG")
+    if not g["bundet"] or not g["egen"] or not g["er_oprettelsespersona"]:
+        return None
+    if g["placering_rolle"] == "co_principal":
+        return {"kort": "co_principal"}                                                                    # I3
+    placeringer = db["source_record_placements"]
+    if g["placering"] == "stamtavle":
+        if len(placeringer) != 1:
+            return None
+        return {"persona_key": g["persona_key"],
+                "grundlag": {"art": "stamtavle", "source_record_placement_id": placeringer[0]}}
+    if placeringer or not g["har_slaegtskort"]:
+        return None
+    return {"persona_key": g["persona_key"], "grundlag": {"art": "uden_koordinat", "noegle": g["record_key"]}}
+
+
+#: B36a: formerne for dispositionsrækkerne i afgørelsespakken (art hovedpost og aegteskab), som import_godkendelse validerer dem.
+DISPOSITION_HOVEDPOST_GRUNDE = ("ikke_oprettet", "prod_person")
+DISPOSITION_AEGTESKAB_GRUNDE = ("nn", "uden_navn", "ikke_oprettet", "prod_person", "hovedpost_ikke_oprettet")
+
+
+def byg_disposition(element: dict, afgoerelse: dict | None, profil: dict) -> dict:
+    """En række til afgørelsespakkens `dispositioner` (art, noegle, vaerdi), ikke en payload: dispositionerne skrives kun af
+    import_godkendelse (B2, B22, B36a; ingen dispositionswriter). Grundlaget er `{art, noegle, valg, grund}`:
+    hovedpost -> `{"grund": ikke_oprettet|prod_person}` (valg skal være None); aegteskab -> `{"valg":"familie"}` (grund None) eller
+    `{"valg":"disposition","grund": nn|uden_navn|ikke_oprettet|prod_person|hovedpost_ikke_oprettet}`. Nøglen er hverken et tal eller et
+    uuid (4a-reglen). Registreres i kæden i Task 20.
+    """
+    g = element["grundlag"]
+    _noegle_felter_lukket(g, {"art", "noegle", "valg", "grund"}, "grundlaget")
+    _grundlag_krav(g["art"] in ("hovedpost", "aegteskab"), "art er ugyldig")
+    _grundlag_krav(_tekst_ren(g["noegle"]) and re.fullmatch(r"([+-]?[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
+                                                                g["noegle"].strip(), re.IGNORECASE) is None, "noegle er ugyldig")
+    if g["art"] == "hovedpost":
+        _grundlag_krav(g["valg"] is None and g["grund"] in DISPOSITION_HOVEDPOST_GRUNDE, "hovedpostens grund er ugyldig")
+        vaerdi = {"grund": g["grund"]}
+    elif g["valg"] == "familie":
+        _grundlag_krav(g["grund"] is None, "en familie har ingen grund")
+        vaerdi = {"valg": "familie"}
+    else:
+        _grundlag_krav(g["valg"] == "disposition" and g["grund"] in DISPOSITION_AEGTESKAB_GRUNDE, "aegteskabets valg eller grund er ugyldig")
+        vaerdi = {"valg": "disposition", "grund": g["grund"]}
+    return {"art": g["art"], "noegle": g["noegle"], "vaerdi": vaerdi}
+
+
+DISPOSITION_KLAUSUL_GRUNDE = ("ikke_aegteskab", "overset_godkendt")
+
+
+def byg_klausul_disposition(element: dict, afgoerelse: dict | None, profil: dict) -> dict:
+    """B36g: klausuldispositionen for markører uden brugbart S3-forslag (S3 overså ægteskabet, det eneste forslag er afvist, eller
+    markøren er falsk). Grundlaget er `{occurrence_key, grund, daekker}`; rækken bliver
+    `{"art":"aegteskab","noegle":"klausul:<occurrence_key>","vaerdi":{"valg":"klausul","grund":..,"daekker":n}}`. `daekker` er antallet
+    af markører i postens klausuler, dispositionen lukker (heltal >= 1; gaten tæller den kun, hvis den ikke overstiger antallet).
+    """
+    g = element["grundlag"]
+    _noegle_felter_lukket(g, {"occurrence_key", "grund", "daekker"}, "grundlaget")
+    _grundlag_krav(_tekst_ren(g["occurrence_key"]), "occurrence_key er tom")
+    _grundlag_krav(g["grund"] in DISPOSITION_KLAUSUL_GRUNDE, "klausulens grund er ugyldig")
+    _grundlag_krav(_tal(g["daekker"], 1), "daekker skal være et heltal >= 1")
+    return {"art": "aegteskab", "noegle": "klausul:" + g["occurrence_key"],
+            "vaerdi": {"valg": "klausul", "grund": g["grund"], "daekker": g["daekker"]}}
+
+
 PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict]] = {
     "source_evidence": byg_source_evidence,
     "person_create": byg_person_create,

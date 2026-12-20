@@ -92,7 +92,10 @@ reimport_manifest_from_json <- function(raw) {
     if (is.numeric(value) && is.character(token)) attr(value, "reimport_decimal") <- token
     value
   }
-  attach_tokens(manifest, jsonlite::parse_json(tokens, simplifyVector = FALSE))
+  manifest <- attach_tokens(manifest, jsonlite::parse_json(tokens, simplifyVector = FALSE))
+  # B21: udsnittet af runnerens artefakt, inklusive whitespace og sidste LF.
+  attr(manifest, "reimport_manifest_text") <- raw
+  manifest
 }
 
 reimport_python_canonical_json <- function(value) {
@@ -136,6 +139,28 @@ reimport_element_key_valid <- function(key, klasse = NULL) {
   # S3 afspiller frosset runner_output gennem sin egen manifestbygger.
   if (identical(klasse, "interpretation_proposal"))
     return(grepl("^interpretation_proposal:[0-9a-f]{64}$", key))
+  if (identical(klasse, "import_godkendelse"))
+    return(grepl("^import_godkendelse:[0-9a-f]{64}$", key))
+  if (identical(klasse, "interpretation_accept"))
+    return(grepl("^interpretation_accept:[0-9a-f]{64}$", key))
+  if (identical(klasse, "person_from_persona"))
+    return(grepl("^person_from_persona:[0-9a-f]{64}$", key))
+  if (identical(klasse, "identity_rule"))
+    return(grepl("^identity_rule:[0-9a-f]{64}$", key))
+  if (identical(klasse, "fact_create"))
+    return(grepl("^fact_create:[0-9a-f]{64}$", key))
+  if (identical(klasse, "koen_rule"))
+    return(grepl("^koen_rule:[0-9a-f]{64}$", key))
+  if (identical(klasse, "spouse_name"))
+    return(grepl("^spouse_name:[0-9a-f]{64}$", key))
+  if (identical(klasse, "spouse_create"))
+    return(grepl("^spouse_create:[0-9a-f]{64}$", key))
+  if (identical(klasse, "family_create"))
+    return(grepl("^family_create:[0-9a-f]{64}$", key))
+  if (identical(klasse, "family_marriage"))
+    return(grepl("^family_marriage:[0-9a-f]{64}$", key))
+  if (identical(klasse, "membership_create"))
+    return(grepl("^membership_create:[0-9a-f]{64}$", key))
   kontrakt <- if (is.character(klasse) && length(klasse) == 1L && !is.na(klasse)) reimport_noegle_kontrakt[[klasse]] else NULL
   if (!is.null(kontrakt) && !isTRUE(kontrakt$kraever_afgoerelse))
     return(grepl(paste0("^", klasse, ":[0-9a-f]{64}$"), key))
@@ -174,6 +199,16 @@ reimport_operation_payload <- function(operation) {
 
 reimport_has_import <- function(manifest) "import" %in% names(manifest)
 
+# R1-metadata er manifestfelter og indgår i dets kanoniske hash. De transporteres uden for counts og elementmap.
+reimport_import_authorization_args <- function(manifest) {
+  metadata <- manifest[intersect(c("operationsklasse", "koersel"), names(manifest))]
+  manifest_text <- attr(manifest, "reimport_manifest_text", exact = TRUE)
+  if (!length(metadata) && is.null(manifest_text)) return(list())
+  list(manifest$import$id,
+       if (length(metadata)) jsonlite::toJSON(metadata, auto_unbox = TRUE) else NA_character_,
+       if (!is.null(manifest_text)) manifest_text else NA_character_)
+}
+
 # Aktøren, når DAA_REIMPORT_ACTOR_ID ikke er sat (kun importstien): den ene redaktør. Ingen eller flere giver
 # REIMPORT_ACTOR_TVETYDIG; runneren gætter aldrig.
 resolve_import_actor <- function(query) {
@@ -189,7 +224,7 @@ validate_reimport_manifest <- function(manifest) {
   # ledgerfilens og renditionens hashes. Den sendes aldrig til databasen; den gør det
   # muligt at se, hvilket artefakt et manifest er bygget af.
   # "import" (7b L0 Task 12) = {id, package_sha256} fra build_import_manifest.py: manifestet udføres under importen.
-  optional <- c("dispositions", "provenance", "import")
+  optional <- c("dispositions", "provenance", "import", "koersel", "operationsklasse")
   if (!is.list(manifest) || !all(required %in% names(manifest)) ||
       !all(names(manifest) %in% c(required, optional)) || anyDuplicated(names(manifest)) ||
       !reimport_hash(manifest$manifest_content_sha256) ||
@@ -200,6 +235,13 @@ validate_reimport_manifest <- function(manifest) {
       is.na(manifest$source$profile_id) || !nzchar(manifest$source$profile_id) ||
       !reimport_hash(manifest$source$profile_sha256))
     stop_reimport("REIMPORT_MANIFEST_PROFILE_INVALID")
+  r1_fields <- intersect(c("operationsklasse", "koersel"), names(manifest))
+  if (length(r1_fields) &&
+      (!reimport_has_import(manifest) ||
+       !(identical(manifest$operationsklasse, "skelet") && !"koersel" %in% r1_fields) &&
+       !(identical(manifest$operationsklasse, "slettes") && is.integer(manifest$koersel) &&
+         length(manifest$koersel) == 1L && !is.na(manifest$koersel) && manifest$koersel > 0L)))
+    stop_reimport("REIMPORT_MANIFEST_IMPORT_METADATA_INVALID")
   count_names <- names(manifest$expected_counts)
   base_counts <- c("source_evidence", "person_creates", "canonical_delta")
   if (!is.list(manifest$expected_counts) ||
@@ -212,7 +254,45 @@ validate_reimport_manifest <- function(manifest) {
         identical(sort(count_names), sort(c(base_counts, "structure_create"))) ||
         identical(sort(count_names), sort(c(base_counts, "record_persona_create"))) ||
         identical(sort(count_names), sort(c(base_counts, "header_evidence"))) ||
-        identical(sort(count_names), sort(c(base_counts, "record_placement")))) ||
+        identical(sort(count_names), sort(c(base_counts, "record_placement"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse"))) ||
+        identical(sort(count_names), sort(c(base_counts, "interpretation_accept"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept"))) ||
+        identical(sort(count_names), sort(c(base_counts, "person_from_persona"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona"))) ||
+        identical(sort(count_names), sort(c(base_counts, "identity_rule"))) ||
+        identical(sort(count_names), sort(c(base_counts, "person_from_persona", "identity_rule"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule"))) ||
+        identical(sort(count_names), sort(c(base_counts, "fact_create"))) ||
+        identical(sort(count_names), sort(c(base_counts, "person_from_persona", "fact_create"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "fact_create"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create"))) ||
+        identical(sort(count_names), sort(c(base_counts, "koen_rule"))) ||
+        identical(sort(count_names), sort(c(base_counts, "person_from_persona", "koen_rule"))) ||
+        identical(sort(count_names), sort(c(base_counts, "person_from_persona", "fact_create", "koen_rule"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "koen_rule"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule"))) ||
+        # 7b L1b Task 11 (S6): ægtefælleoperationerne alene og sammen med resten af rygraden.
+        identical(sort(count_names), sort(c(base_counts, "spouse_create"))) ||
+        identical(sort(count_names), sort(c(base_counts, "spouse_name"))) ||
+        identical(sort(count_names), sort(c(base_counts, "spouse_name", "spouse_create"))) ||
+        identical(sort(count_names), sort(c(base_counts, "person_from_persona", "spouse_name", "spouse_create"))) ||
+        identical(sort(count_names), sort(c(base_counts, "person_from_persona", "fact_create", "spouse_name", "spouse_create"))) ||
+        identical(sort(count_names), sort(c(base_counts, "person_from_persona", "fact_create", "koen_rule", "spouse_name", "spouse_create"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create"))) ||
+        # 7b L1b Task 12a (B37): familieelementet alene og sammen med resten af rygraden.
+        identical(sort(count_names), sort(c(base_counts, "family_create"))) ||
+        # 7b L1b Task 12b (B37h): ægteskabselementet (element 3) alene og sammen med resten af rygraden.
+        identical(sort(count_names), sort(c(base_counts, "family_marriage"))) ||
+        identical(sort(count_names), sort(c(base_counts, "family_create", "family_marriage"))) ||
+        identical(sort(count_names), sort(c(base_counts, "family_create", "interpretation_accept", "family_marriage"))) ||
+        identical(sort(count_names), sort(c(base_counts, "interpretation_accept", "family_marriage"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create", "family_marriage"))) ||
+        # 7b L1b Task 13 (B38): medlemskabselementet alene og sammen med resten af rygraden.
+        identical(sort(count_names), sort(c(base_counts, "membership_create"))) ||
+        identical(sort(count_names), sort(c(base_counts, "person_from_persona", "membership_create"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "membership_create", "spouse_name", "spouse_create", "family_create", "family_marriage"))) ||
+        identical(sort(count_names), sort(c(base_counts, "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create")))) ||
       any(!vapply(manifest$expected_counts, function(value) is.integer(value) && length(value) == 1L &&
         !is.na(value) && value >= 0L, logical(1))) || !is.list(manifest$operations))
     stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
@@ -222,7 +302,9 @@ validate_reimport_manifest <- function(manifest) {
       operation$dependency_class %in% c("source_evidence", "person_create", "legacy_migration",
                                         "clause_evidence", "interpretation_proposal", "clause_revision",
                                         "source_text_revision", "structure_create", "record_persona_create",
-                                        "header_evidence", "record_placement"),
+                                        "header_evidence", "record_placement", "import_godkendelse",
+                                        "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule",
+                                        "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create"),
     logical(1))) || anyDuplicated(vapply(manifest$operations, `[[`, "", "element_id")))
     stop_reimport("REIMPORT_MANIFEST_OPERATIONS_INVALID")
   counts <- c(
@@ -292,18 +374,20 @@ validate_reimport_manifest <- function(manifest) {
     stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
   }
   # 7b L1a Task 7: header_evidence og record_placement (S4; tællingerne hedder som basens, ental).
-  for (s4_klasse in c("header_evidence", "record_placement")) {
-    s4_antal <- sum(vapply(manifest$operations, function(operation)
-      identical(operation$dependency_class, s4_klasse), logical(1)))
-    if (s4_klasse %in% count_names) {
-      counts[[s4_klasse]] <- s4_antal
-    } else if (s4_antal > 0L) {
+  for (klasse in c("header_evidence", "record_placement", "import_godkendelse", "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create")) {
+    antal <- sum(vapply(manifest$operations, function(operation)
+      identical(operation$dependency_class, klasse), logical(1)))
+    if (klasse %in% count_names) {
+      counts[[klasse]] <- antal
+    } else if (antal > 0L) {
       stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
     }
   }
   if (!all(vapply(names(counts), function(name)
     identical(manifest$expected_counts[[name]], counts[[name]]), logical(1))))
     stop_reimport("REIMPORT_MANIFEST_COUNTS_INVALID")
+  if ("import_godkendelse" %in% count_names && !reimport_has_import(manifest))
+    stop_reimport("REIMPORT_MANIFEST_IMPORT_INVALID")
   if (!is.null(manifest$dispositions) && !is.list(manifest$dispositions))
     stop_reimport("REIMPORT_MANIFEST_DISPOSITIONS_INVALID")
   if (reimport_has_import(manifest)) {
@@ -401,7 +485,9 @@ reimport_writer_expected_counts <- function(manifest) {
   manifest$expected_counts[intersect(
     c("person_creates", "source_evidence", "legacy_migrations", "clause_evidence",
       "interpretation_proposals", "clause_revisions", "source_text_revision", "structure_create",
-      "record_persona_create", "header_evidence", "record_placement"),
+      "record_persona_create", "header_evidence", "record_placement", "import_godkendelse",
+      "interpretation_accept", "person_from_persona", "identity_rule", "fact_create", "koen_rule",
+      "spouse_name", "spouse_create", "family_create", "family_marriage", "membership_create"),
     names(manifest$expected_counts))]
 }
 
@@ -561,6 +647,65 @@ execute_reimport <- function(manifest, preview_sha256, mode = c("dry-run", "appl
         if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
             !receipt$status %in% c("oprettet", "genbrugt"))
           stop_reimport("REIMPORT_WRITER_RECORD_PLACEMENT_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "import_godkendelse")) {
+        call("import_godkendelse", batch_id, operation$element_id, payload)
+      } else if (identical(operation$dependency_class, "interpretation_accept")) {
+        # 7b L1b Task 6 (B27): importens accept af et kerneforslag; kvitteringen siger accepteret eller genbrugt.
+        receipt <- call("interpretation_accept", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+            !receipt$status %in% c("accepteret", "genbrugt"))
+          stop_reimport("REIMPORT_WRITER_INTERPRETATION_ACCEPT_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "identity_rule")) {
+        # 7b L1b Task 8: regelafgørelse for identitet (import_regel); writeren returnerer en kvittering (bundet/genbrugt).
+        receipt <- call("identity_rule", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+            !receipt$status %in% c("bundet", "genbrugt"))
+          stop_reimport("REIMPORT_WRITER_IDENTITY_RULE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "fact_create")) {
+        # 7b L1b Task 9: navn, fødsel eller død for en importeret person (S7a); writeren returnerer en kvittering (skrevet/genbrugt).
+        receipt <- call("fact_create", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+            !receipt$status %in% c("skrevet", "genbrugt"))
+          stop_reimport("REIMPORT_WRITER_FACT_CREATE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "koen_rule")) {
+        # 7b L1b Task 10: køn for en importeret person (B35); writeren returnerer en kvittering (sat/uaendret).
+        receipt <- call("koen_rule", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+            !receipt$status %in% c("sat", "uaendret"))
+          stop_reimport("REIMPORT_WRITER_KOEN_RULE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "spouse_name")) {
+        # 7b L1b Task 11 (B36c): ægtefællens navneforslag; kvittering accepteret/genbrugt.
+        receipt <- call("spouse_name", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+            !receipt$status %in% c("accepteret", "genbrugt"))
+          stop_reimport("REIMPORT_WRITER_SPOUSE_NAME_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "spouse_create")) {
+        # 7b L1b Task 11 (B36b): ægtefællens person; kvittering oprettet.
+        receipt <- call("spouse_create", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+            !identical(receipt$status, "oprettet"))
+          stop_reimport("REIMPORT_WRITER_SPOUSE_CREATE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "family_create")) {
+        # 7b L1b Task 12a (B37): familien med forælder, ægtefælle og børn; kvittering oprettet/genbrugt.
+        receipt <- call("family_create", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+            !receipt$status %in% c("oprettet", "genbrugt"))
+          stop_reimport("REIMPORT_WRITER_FAMILY_CREATE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "family_marriage")) {
+        # 7b L1b Task 12b (B37h): ægteskabets promotion og ægtefællens række; kvittering oprettet/genbrugt.
+        receipt <- call("family_marriage", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+            !receipt$status %in% c("oprettet", "genbrugt"))
+          stop_reimport("REIMPORT_WRITER_FAMILY_MARRIAGE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "membership_create")) {
+        # 7b L1b Task 13 (B38): slægts- og linjemedlemskab for en importeret person; kvittering oprettet/genbrugt.
+        receipt <- call("membership_create", batch_id, operation$element_id, payload)
+        if (!is.list(receipt) || !is.character(receipt$status) || length(receipt$status) != 1L ||
+            !receipt$status %in% c("oprettet", "genbrugt"))
+          stop_reimport("REIMPORT_WRITER_MEMBERSHIP_CREATE_RECEIPT_INVALID")
+      } else if (identical(operation$dependency_class, "person_from_persona")) {
+        # 7b L1b Task 7: personen fra en eksisterende persona (S5); writeren returnerer personens id.
+        person_id_map[[operation$source_record_key]] <- call("person_from_persona", batch_id, operation$element_id, payload)
       } else if (identical(operation$dependency_class, "person_create")) {
         person_id_map[[operation$source_record_key]] <- call("person_create", batch_id, operation$element_id, payload)
       } else {
@@ -630,11 +775,19 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
         supplied <- args[[4L]]
         if (identical(mode, "apply")) return(supplied)
         nonce <- query("SELECT gen_random_uuid() AS id")$id[[1L]]
-        id <- query("SELECT public.red_authorize_reimport($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,clock_timestamp()+interval '10 minutes') AS id",
-          list(manifest$manifest_content_sha256, preview_sha256, server_identity, manifest$source$id,
-            manifest$source$profile_id, manifest$source$profile_sha256,
-            jsonlite::toJSON(reimport_writer_expected_counts(manifest), auto_unbox = TRUE),
-            reimport_authorized_payloads_json(manifest), nonce))$id[[1L]]
+        params <- list(manifest$manifest_content_sha256, preview_sha256, server_identity, manifest$source$id,
+          manifest$source$profile_id, manifest$source$profile_sha256,
+          jsonlite::toJSON(reimport_writer_expected_counts(manifest), auto_unbox = TRUE),
+          reimport_authorized_payloads_json(manifest), nonce)
+        import_args <- reimport_import_authorization_args(manifest)
+        id <- if (length(import_args)) {
+          query(paste0("SELECT public.red_authorize_import_reimport($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,",
+            "clock_timestamp()+interval '10 minutes',$10::uuid,$11::jsonb,$12::text) AS id"),
+            c(params, import_args))$id[[1L]]
+        } else {
+          query("SELECT public.red_authorize_reimport($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,clock_timestamp()+interval '10 minutes') AS id",
+            params)$id[[1L]]
+        }
         list(id = id)
       },
       preflight_authorization = {
@@ -663,6 +816,56 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
         args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null"))); invisible(NULL) },
       person_create = {
         id <- query("SELECT public.red_apply_reimport_person_create($1,$2,$3::jsonb) AS id", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$id[[1L]]
+        query("SELECT set_config('app.change_set_id','',true)")
+        id
+      },
+      identity_rule = {
+        result <- query("SELECT public.red_apply_reimport_identity_rule($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      fact_create = {
+        result <- query("SELECT public.red_apply_reimport_fact_create($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      koen_rule = {
+        result <- query("SELECT public.red_apply_reimport_koen_rule($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      spouse_name = {
+        result <- query("SELECT public.red_apply_reimport_spouse_name($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      spouse_create = {
+        result <- query("SELECT public.red_apply_reimport_spouse_create($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        query("SELECT set_config('app.change_set_id','',true)")
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      family_create = {
+        result <- query("SELECT public.red_apply_reimport_family_create($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        query("SELECT set_config('app.change_set_id','',true)")
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      family_marriage = {
+        result <- query("SELECT public.red_apply_reimport_family_marriage($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        query("SELECT set_config('app.change_set_id','',true)")
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      membership_create = {
+        result <- query("SELECT public.red_apply_reimport_membership_create($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        query("SELECT set_config('app.change_set_id','',true)")
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      person_from_persona = {
+        id <- query("SELECT public.red_apply_reimport_person_from_persona($1,$2,$3::jsonb) AS id", list(
           args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$id[[1L]]
         query("SELECT set_config('app.change_set_id','',true)")
         id
@@ -714,6 +917,16 @@ new_reimport_dbi_gateway <- function(connection_factory, sql_observer = NULL, tr
       },
       record_placement = {
         result <- query("SELECT public.red_apply_reimport_record_placement($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      import_godkendelse = {
+        result <- query("SELECT public.red_apply_reimport_import_godkendelse($1,$2,$3::jsonb)::text AS value", list(
+          args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
+        jsonlite::fromJSON(result, simplifyVector = FALSE)
+      },
+      interpretation_accept = {
+        result <- query("SELECT public.red_apply_reimport_interpretation_accept($1,$2,$3::jsonb)::text AS value", list(
           args[[1L]], args[[2L]], jsonlite::toJSON(args[[3L]], auto_unbox = TRUE, null = "null")))$value[[1L]]
         jsonlite::fromJSON(result, simplifyVector = FALSE)
       },

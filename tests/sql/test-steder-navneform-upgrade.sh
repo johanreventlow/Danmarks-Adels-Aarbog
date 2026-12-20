@@ -22,7 +22,7 @@
 #    kobl og fortryd (tabellerne tomme, historikken står) → afvist uden flag (HISTORIK), med flag historikken slettet;
 #    med Supabase-standardrettigheder (service_role arver ALL) → fortryd = basens; en deaktiveret blok-trigger → DRIFT;
 #    en navneform med en detalje uden for ordlyden får blokken til at fejle (PLACE_DETALJE_UDENFOR_ORDLYD) uden ændring.
-# 6) Er 7b's blok import-rygrad-l1b i db-migrations.sql, giver begge rækkefølger (vores blok før/efter deres) samme katalog.
+# 6) Er 7b's blok import-rygrad-l1b i db-migrations.sql, kan den deployes efter vores blok, og enheden er stadig grøn.
 #    Findes den ikke, skrives SPRINGER OVER med begrundelsen.
 # Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de baser, scriptet selv oprettede (<præfiks>_f, _n, _p, _v, _r, _s
 # og evt. _x, _y); ved fejl står de tilbage.
@@ -451,20 +451,19 @@ q "$dbs" -c "DELETE FROM public.place_navneform WHERE id = -8501" -c "DELETE FRO
 out=$(deploy "$dbs") || { echo "$out" >&2; fail "blokken kunne ikke deployes, efter rækken var fjernet"; }
 echo "OK 5h en navneform med en detalje uden for ordlyden får blokken til at fejle uden ændring"
 
-# 6) 7b's import-rygrad-l1b: begge rækkefølger giver samme katalog (kun hvis blokken findes i db-migrations.sql).
+# 6) 7b's import-rygrad-l1b efter vores blok (kun hvis blokken findes i db-migrations.sql). Steder-navneform er i prod
+#    (§93), og L1b's flettede kopier af creation_import_tabelklasse/person_purge_* kender fact_stedform, så rækkefølgen
+#    »l1b før steder-navneform« findes ikke længere. Den fulde prod-kæde (65725957 → l1b) prøves i test-import-rygrad-upgrade.sh.
 if grep -q '^-- BEGIN import-rygrad-l1b$' db-migrations.sql; then
   skaer import-rygrad-l1b > "$tmp/l1b.sql"
   [ -s "$tmp/l1b.sql" ] && [ "$(tail -1 "$tmp/l1b.sql")" = '-- END import-rygrad-l1b' ] || fail "kunne ikke skære import-rygrad-l1b ud"
   build_base "$dbx"; out=$(deploy "$dbx") || { echo "$out" >&2; fail "vores blok (først) fejlede"; }
-  q "$dbx" -1 -f "$tmp/l1b.sql"; kat "$dbx" "$tmp/kat-x.txt"
-  build_base "$dby"; q "$dby" -1 -f "$tmp/l1b.sql"; out=$(deploy "$dby") || { echo "$out" >&2; fail "vores blok (efter) fejlede"; }
-  kat "$dby" "$tmp/kat-y.txt"
-  cmp -s "$tmp/kat-x.txt" "$tmp/kat-y.txt" || { diff "$tmp/kat-x.txt" "$tmp/kat-y.txt" | head -20 >&2; fail "blokkenes rækkefølge giver forskelligt katalog"; }
-  unit "$dbx" "vores blok før l1b"; unit "$dby" "vores blok efter l1b"
-  echo "OK 6 begge rækkefølger (steder-navneform ↔ import-rygrad-l1b) giver samme katalog"
-  drop_ekstra="$dbx $dby"
+  q "$dbx" -1 -f "$tmp/l1b.sql"
+  unit "$dbx" "vores blok før l1b"
+  echo "OK 6 import-rygrad-l1b kan deployes efter steder-navneform, og enheden er stadig grøn"
+  drop_ekstra="$dbx"
 else
-  echo "SPRINGER OVER: trin 6 (rækkefølge mod import-rygrad-l1b) — blokken import-rygrad-l1b findes ikke i db-migrations.sql i arbejdstræet (kun dette tjekket; origin/main er ikke undersøgt af scriptet), så der er intet at krydstjekke; tilføj trinnet, når 7b's blok lander"
+  echo "SPRINGER OVER: trin 6 (import-rygrad-l1b efter steder-navneform) — blokken import-rygrad-l1b findes ikke i db-migrations.sql i arbejdstræet"
   drop_ekstra=""
 fi
 

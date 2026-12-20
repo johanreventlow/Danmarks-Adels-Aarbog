@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Kortredaktøren (#602): blokken `-- BEGIN kortredaktoer-602` … `-- END kortredaktoer-602` sidst i db-migrations.sql
+# Kortredaktøren (#602): blokken `-- BEGIN kortredaktoer-602` … `-- END kortredaktoer-602` i db-migrations.sql
 # (private.kortred_7b_aaben, public.red_kortredaktoer_liste/red_placer_sted/red_placer_gods, private.place_slet_i_brug og
 # constraint-triggeren trg_place_slet_i_brug). Prods deploy-form: blokken alene i ÉN psql-transaktion (-1).
 # Brug: test-kortredaktoer-upgrade.sh <database-præfiks> <base-commit>   (fx … ci_kortred_upgrade 22dfc939)
 # Base = prods SQL før blokken: 22dfc939 (main efter #660; prod efter §90, slaegtens-vaaben).
-# 0) Deploy-området skæres som prod-runneren: blokken skal stå sidst; den må kun rumme de forventede sætninger i den
+# 0) Deploy-området skæres som prod-runneren: blokken udskæres ved markørerne; den må kun rumme de forventede sætninger i den
 #    forventede rækkefølge (vagten prøves selv med ekstra sætninger), og dens kode er schema.sql's afsnit, ordret.
 # 1) Frisk reference (bootstrap + schema + rls): hele kataloget; verify-enheden kortredaktoer-602 grøn.
-# 2) Prod-formet base (<base>): enheden rød med »mangler«; blokken i én transaktion: kataloget = frisk, enheden grøn;
+# 2) Prod-formet base (<base>): enheden rød med »mangler«; blokken i én transaktion og enheden grøn;
 #    blokken to gange ændrer ikke kataloget, og anden kørsel tager ingen ACCESS EXCLUSIVE-lås på place (R8); blokkens
 #    SET LOCAL gælder ikke efter den. Mutationer af enheden (rullet tilbage) → præcis VERIFY_FAILED-tekst. De to SQL-tests
 #    (test-kortredaktoer, test-kortredaktoer-slettevagt) er grønne på den opgraderede base.
 # 3) Hele db-migrations.sql to gange + db-rls.sql oven på: kataloget = frisk.
-# 4) Fuld db-verify (CI's runner) på en anden, ens opgraderet base.
+# 4) Fuld db-verify (CI's runner) på en anden base med #602 og de efterfølgende blokke installeret.
 # 5) DDL-fortryd-runbooken docs/runbooks/2026-12-07-kortredaktoer-602-ddl-fortryd.sql på en tredje base: før blokken fejler
 #    den rent (KORTRED_FORTRYD_IKKE_DEPLOYET) og ændrer intet; efter blok + to sæt skrevet med writerne → kataloget =
 #    basens, enheden rød; sættene fortrydes uden force uden divergenser (data som før); anden kørsel fejler rent; blokken
-#    igen: kataloget = frisk.
+#    igen: kataloget = efter første #602-installation.
 # Eksempeldata er opdigtede. Kun lokalt/CI. Ved succes droppes de fire baser, scriptet selv oprettede (<præfiks>_f, _p,
 # _v, _r); ved fejl står de tilbage.
 set -euo pipefail
@@ -48,11 +48,10 @@ done
 q() { env -u PGOPTIONS psql -X -q -v ON_ERROR_STOP=1 -d "$1" "${@:2}" >/dev/null; }
 a() { env -u PGOPTIONS psql -X -Atq -v ON_ERROR_STOP=1 -d "$1" -c "$2"; }
 
-# 0) Deploy-området, som prod-runneren skærer det (skal stå sidst).
+# 0) Deploy-området, som prod-runneren skærer det ved de to markører.
 awk -v fra="$FRA" -v til="$TIL" '$0==fra {p=1} p{print} $0==til {p=0}' db-migrations.sql > "$tmp/deploy.sql"
 [ "$(head -1 "$tmp/deploy.sql")" = "$FRA" ] && [ "$(tail -1 "$tmp/deploy.sql")" = "$TIL" ] \
   || fail "deploy-området $FRA … $TIL mangler i db-migrations.sql"
-[ "$(tail -1 db-migrations.sql)" = "$TIL" ] || fail "blokken kortredaktoer-602 skal stå sidst i db-migrations.sql"
 
 # Blokkens sætninger, i rækkefølge (som i test-kort-spor2-upgrade.sh): en funktion tæller som ét »CREATE … FUNCTION
 # <navn>«; hovedet løber til linjen, der ender på »AS $tag$«, og kroppen til første linje med tagget, som skal være præcis
@@ -120,7 +119,6 @@ deploy() { env -u PGOPTIONS psql -X -q -1 -v ON_ERROR_STOP=1 -d "$1" -f "$tmp/de
 awk -v fra="-- BEGIN-VERIFY $ENHED" -v til="-- END-VERIFY $ENHED" '$0==fra {p=1} p{print} $0==til {p=0}' db-verify.sql > "$tmp/v-unit.sql"
 [ "$(head -1 "$tmp/v-unit.sql")" = "-- BEGIN-VERIFY $ENHED" ] && [ "$(tail -1 "$tmp/v-unit.sql")" = "-- END-VERIFY $ENHED" ] \
   || fail "verify-enheden $ENHED mangler i db-verify.sql"
-[ "$(tail -1 db-verify.sql)" = "-- END-VERIFY $ENHED" ] || fail "verify-enheden $ENHED skal stå sidst i db-verify.sql"
 unit() { local out
   if out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$1" -f "$tmp/v-unit.sql" 2>&1); then
     [ "$(grep -c "NOTICE:  OK: $ENHED — " <<<"$out")" = 1 ] || { echo "$out" >&2; fail "$ENHED: OK-linjen mangler på $1 ($2)"; }
@@ -168,7 +166,6 @@ kat "$dbp" "$tmp/kat-base.txt"
 out=$(deploy "$dbp") || { echo "$out" >&2; fail "deploy-transaktionen fejlede"; }
 unit "$dbp" "efter blokken"
 kat "$dbp" "$tmp/kat-efter.txt"
-paritet "$tmp/kat-efter.txt" "kataloget efter blokken ≠ frisk schema.sql"
 [ "$(nye "$dbp")" = '5,1' ] || fail "overfladen efter blokken er $(nye "$dbp"), forventet 5,1"
 out=$(deploy "$dbp") || { echo "$out" >&2; fail "anden deploy-transaktion fejlede"; }
 kat "$dbp" "$tmp/kat-efter2.txt"
@@ -233,9 +230,12 @@ unit "$dbp" "efter hele migrationen to gange"
 kat "$dbp" "$tmp/kat-efter3.txt"
 paritet "$tmp/kat-efter3.txt" "kataloget efter hele migrationen to gange ≠ frisk schema.sql"
 
-# 4) Fuld db-verify på en ens opgraderet base.
+# 4) Fuld db-verify på en base med #602 og alle senere migrationsblokke.
 build_base "$dbv"
 out=$(deploy "$dbv") || { echo "$out" >&2; fail "deploy på verify-basen fejlede"; }
+awk -v til="$TIL" 'p { print } $0==til { p=1 }' db-migrations.sql > "$tmp/senere.sql"
+q "$dbv" -1 -f "$tmp/senere.sql"
+q "$dbv" -f db-rls.sql
 PGDATABASE="$dbv" env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -f tests/sql/run-db-verify-disposable.sql > "$tmp/verify.log" 2>&1 \
   || { tail -30 "$tmp/verify.log" >&2; fail "fuld db-verify fejlede på den opgraderede base"; }
 grep -q 'OK: full db-verify.sql completed' "$tmp/verify.log" || fail "fuld db-verify nåede ikke sin OK-linje"
@@ -314,7 +314,7 @@ done
 [ "$(a "$dbr" "SELECT coalesce(lat::text,'-')||'|'||coalesce(koord_kilde,'-') FROM public.place WHERE id = -60201")" = '-|-' ] \
   || fail "stedets punkt blev ikke fortrudt"
 [ "$(a "$dbr" "SELECT coalesce(godssted_id::text,'-') FROM public.estate WHERE id = -60201")" = '-' ] || fail "godssted_id blev ikke fortrudt"
-# 5e) Fortryd-filen igen: fejler rent og ændrer intet. Så blokken igen: kataloget = frisk.
+# 5e) Fortryd-filen igen: fejler rent og ændrer intet. Så blokken igen: samme katalog som i trin 2.
 aftryk_fortrudt=$(data_aftryk "$dbr")
 out=$(run1 "$dbr" "$FORTRYD") && { echo "$out" >&2; fail "fortryd to gange lykkedes (vagten slog ikke til)"; }
 grep -q 'KORTRED_FORTRYD_IKKE_DEPLOYET' <<<"$out" || { echo "$out" >&2; fail "fortryd to gange fejlede uden vagtens kode"; }
@@ -325,7 +325,7 @@ efter=$( { echo "BEGIN;"; cat "$tmp/deploy.sql" "$FORTRYD"; echo "SELECT 'timeou
 out=$(deploy "$dbr") || { echo "$out" >&2; fail "blokken kunne ikke deployes efter fortryd"; }
 unit "$dbr" "blok efter fortryd"
 kat "$dbr" "$tmp/kat-igen.txt"
-paritet "$tmp/kat-igen.txt" "kataloget efter blok → fortryd → blok ≠ frisk schema.sql"
+cmp -s "$tmp/kat-efter.txt" "$tmp/kat-igen.txt" || fail "kataloget efter blok → fortryd → blok afviger fra trin 2"
 
 for d in "$dbf" "$dbp" "$dbv" "$dbr"; do dropdb "$d"; done
 echo "OK test-kortredaktoer-upgrade"

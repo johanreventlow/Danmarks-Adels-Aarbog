@@ -425,7 +425,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.db == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 45 (fra 30): 7b L1b's opgraderingstest alene tager ~7-14 min, og PR 3 lægger flere trin i jobbet.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17
@@ -522,6 +523,16 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slaegt_tekst -f tests/sql/test-import-evidens.sql
           # 7b L1a Task 8: verify-enheden import-evidens-l1a bliver rød ved ACL-drift, en ikke-eksakt operations-CHECK og (PR 2 M1) drift i krop, SECURITY eller search_path (ruller tilbage).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=acl -f tests/sql/test-import-evidens.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=grundlag -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=udskudt -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=accept -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=person -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=identitet -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fakta -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=koen -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aegtefaelle -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=familie -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=medlemskab -f tests/sql/test-import-rygrad.sql
           # 7b L1a Task 13: planner-statistikken kender det nye snapshotnavn uden autoanalyze.
           PGHOST=localhost PGUSER=postgres bash tests/sql/import-kontrol/test-snapshot-statistik.sh
           # 7b L0 Task 8: tabeldækkende før/efter-sammenligning af en COMMITTET syntetisk import (egne baser importcmp_*).
@@ -815,17 +826,17 @@ jobs:
         # Personsletningens samtidighed med stedstrukturen dækkes af trinnet »Fuld personsletning · samtidighed« nedenfor.
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
-      # Upgrade-testen for steder-navneform-detalje er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
-      # Upgrade-testen for byejendom-ejerforhold er også pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
-      - name: Opgradering fra prods skema (biografi-forlaengelse · blok og fuld verify)
-        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # e17adaac = prods SQL efter 20/12 §97 (byejendom-ejerforhold)
-        run: bash tests/sql/test-biografi-forlaengelse-upgrade.sh ci_biografi_upgrade e17adaac
+      # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold og biografi-forlaengelse er pensioneret
+      # (tests/ikke-i-ci.txt): deres blokke står ikke længere sidst. 7b L1b's rygrad-test nedenfor bygger på prods SQL efter §99.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
         # efter A's commit; ingen 40P01. Basen droppes kun i CI og kun efter succes.
         run: bash tests/sql/test-steder-struktur-samtidig.sh ci_steder_struktur
+      - name: Opgradering fra prods skema (7b L1b · rygrad)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # 11aa55f3 = main efter PR #761 med prods SQL efter 20/12 §99 (biografi-forlaengelse).
+        run: bash tests/sql/test-import-rygrad-upgrade.sh ci_rygrad_upgrade 11aa55f3960b45be96a221e69bd21fabd50ab966
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt

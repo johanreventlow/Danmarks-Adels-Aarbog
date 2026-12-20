@@ -277,7 +277,8 @@ def test_gyldighedsreglen_er_ordret_funktionens_from_where(fil, last):
 
 def test_red_decide_interpretation_kopierer_method():
     sql = (ROOT / "schema.sql").read_text(encoding="utf-8")
-    i = sql.index("CREATE OR REPLACE FUNCTION red_decide_interpretation(")
+    # 7b L1b Task 6: beslutningen bor i den udskilte kerne, som red_decide_interpretation og accept-writeren deler.
+    i = sql.index("CREATE OR REPLACE FUNCTION private.decide_interpretation_core(")
     j = sql.index("CREATE OR REPLACE FUNCTION", i + 10)
     assert "p_decision_status,v_current.method" in _norm(sql[i:j]).replace(", ", ",")
 

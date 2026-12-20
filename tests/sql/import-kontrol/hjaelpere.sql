@@ -146,6 +146,20 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
      'UNIQUE (stream_ref, stream_version), men stream_ref er en uuid uden FK; strømmen kendes i stedet på narrativ og '
      'binding/legacy-publicering, og stream_version er versionen i strømmen (ikke indsættelsesorden på tværs)'),
     ('private.person_create_receipt', 'naturlig', ARRAY['person_id'], 'PK (person_id), en reference'),
+    ('private.creation_import', 'naturlig', ARRAY['import_key'], 'UNIQUE (import_key)'),
+    ('private.creation_import_godkendelse', 'naturlig', ARRAY['import_id','koersel'], 'PK (import_id, koersel)'),
+    ('private.creation_import_disposition', 'naturlig', ARRAY['import_id','art','noegle'],
+     'UNIQUE (import_id, koersel, art, noegle). Importreferencen går via godkendelsens sammensatte FK'),
+    ('private.creation_import_udskudt', 'naturlig', ARRAY['import_id','element_id','person_id'],
+     'UNIQUE (import_id, element_id, person_id): en vielse (element) udskyder en partner højst én gang. family_id er en '
+     'reference (familiens nøgleregel nedenfor, Task 12); promotion_id er ikke med (en uuid)'),
+    -- Familier (Task 12a, B37g): en familie har ingen id-frie egne kolonner, der skiller (type er foranderligt indhold); den kendes på sine
+    -- medlemmer (beregnet komponent =familie_medlemmer: personaens nøgle, rolle og ordinal, sorteret), så to familier med samme medlemmer og
+    -- type er tvetydige. Et medlem kendes på sin familie, sin persona (=medlem_persona) og sin rolle.
+    ('family', 'sortering', ARRAY['type','=familie_medlemmer'],
+     'ingen UNIQUE; en familie kendes på type og medlemmer (family_member: persona-nøgle, rolle, ordinal)'),
+    ('family_member', 'naturlig', ARRAY['family_id','=medlem_persona','rolle'],
+     'PK (family_id, person_id, rolle); person_id er id-holdig og er derfor erstattet af personens persona-nøgle (=medlem_persona)'),
     -- Kildeposter og deres evidens.
     ('private.extraction_run', 'sortering',
      ARRAY['source_id','run_key','schema_version','extractor_version','profile_version',
@@ -292,6 +306,11 @@ CREATE OR REPLACE FUNCTION import_kontrol.beregnede_komponenter()
 RETURNS TABLE(tabel text, navn text, begrundelse text)
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT * FROM (VALUES
+    ('family', 'familie_medlemmer',
+     'familiens medlemmer: for hver family_member-række medlemmets persona-nøgle (source_persona_identity, accepteret; ellers personens egen '
+     'stabile nøgle), rolle og ordinal, ordnet efter persona-nøgle og rolle. Personens id står ikke i værdien'),
+    ('family_member', 'medlem_persona',
+     'medlemmets persona-nøgle (source_persona_identity, accepteret, laveste persona_key); ellers personens stabile nøgle'),
     ('private.interpretation', 'fortolkning_citater',
      'de citerede klausuler (interpretation_observation: observationens stabile nøgle, evidence_role, ordinal, ordnet '
      'efter ordinal). Observationens nøgle bærer posten (forekomst, helpost) og klausulen (klausulsæt, ordinal, tekst), '
@@ -308,6 +327,19 @@ CREATE OR REPLACE FUNCTION import_kontrol.beregnet_komponent(p_navn text, p_tabe
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog AS $$
 DECLARE v_ud jsonb;
 BEGIN
+  IF p_navn='familie_medlemmer' AND p_tabel='family' THEN
+    SELECT coalesce(jsonb_agg(jsonb_build_object('medlem',m.noegle,'rolle',m.rolle,'ordinal',m.ordinal) ORDER BY m.noegle COLLATE "C",m.rolle),'[]'::jsonb)
+      INTO v_ud FROM (SELECT import_kontrol.beregnet_komponent('medlem_persona','family_member',to_jsonb(fm))#>>'{}' AS noegle,fm.rolle,fm.ordinal
+                        FROM public.family_member fm WHERE fm.family_id=(p_raekke->>'id')::bigint) m;
+    RETURN v_ud;
+  END IF;
+  IF p_navn='medlem_persona' AND p_tabel='family_member' THEN
+    SELECT to_jsonb(coalesce((SELECT min(sp.persona_key) FROM private.source_persona_identity i JOIN private.source_persona sp ON sp.id=i.source_persona_id
+                               WHERE i.canonical_person_id=(p_raekke->>'person_id')::bigint AND i.decision_status='accepted'),
+                             import_kontrol.stabil_noegle('person',jsonb_build_object('id',(p_raekke->>'person_id')::bigint))))
+      INTO v_ud;
+    RETURN v_ud;
+  END IF;
   IF p_navn='fortolkning_citater' AND p_tabel='private.interpretation' THEN
     SELECT coalesce(jsonb_agg(jsonb_build_object(
              'observation',import_kontrol.stabil_noegle('private.source_observation',jsonb_build_object('id',io.observation_id)),
@@ -583,6 +615,7 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     ('private.source_observation_text', 'evidence', 'actor_name', 'fjern', NULL, 'redaktørens navn (aktør)'),
     -- private.interpretation.decision_evidence: forældelsen ved en tekstrevision
     -- (private.supersede_for_text_revision, kaldt af write_source_text_revision trin 5, schema.sql ~5164-5167, ~24116).
+    -- interpretation_accept (7b L1b Task 6) skriver {rule, package_sha256, batch_id}; family_id og method skrives af familie-accept-v1 (B32).
     -- Importens øvrige writere skriver ikke decision_evidence (NULL); redaktionelle afgørelser ligger uden for importen.
     ('private.interpretation', 'decision_evidence', 'batch_id', 'fjern', NULL, 'uuid på reimport-batchen (pr. base)'),
     ('private.interpretation', 'decision_evidence', 'element_id', 'elementnoegle', NULL,
@@ -597,6 +630,11 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     ('private.interpretation', 'decision_evidence', 'before_text_sha256', 'behold', NULL, 'sha af teksten før'),
     ('private.interpretation', 'decision_evidence', 'after_text_sha256', 'behold', NULL, 'sha af teksten efter'),
     ('private.interpretation', 'decision_evidence', 'basis', 'behold', NULL, 'afgørelsens grundlag (source_text_revision)'),
+    ('private.interpretation', 'decision_evidence', 'rule', 'behold', NULL, 'importens acceptregel (pakke-accept-v1 m.fl.)'),
+    ('private.interpretation', 'decision_evidence', 'package_sha256', 'behold', NULL, 'S3-pakkens sha, accepten står på'),
+    ('private.interpretation', 'decision_evidence', 'family_id', 'fjern', NULL,
+     'familiens id (basens identity, familie-accept-v1, B32); familien hashes i sine egne rækker'),
+    ('private.interpretation', 'decision_evidence', 'method', 'behold', NULL, 'family-structure-v1: ægteskabets læsere kræver den'),
     -- private.source_record_placement_decision.evidence (L1a Task 7): importens v1-afgørelse fra
     -- private.write_record_placement_import ({rule_version, header_ids, element_id}; planen i
     -- private.record_placement_plan). Ceremoniens øvrige nøgler (basis, record_key, manifest_sha256 …) står kun i
@@ -703,6 +741,8 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
      'reimport_canonical_json_sha256 af den autoriserede payload med uuid''er (source_record_placement_id, '
      'source_persona_id); red_apply_reimport_person_create'),
     ('source_payload_sha256', 'fjern', 'en tidligere person_creates authorized_payload_sha256 (id-afledt, se ovenfor)'),
+    ('s3_pakke_sha256', 'behold', 'S3-pakkens indhold, bundet til de autoriserede S3-manifester af import_godkendelse'),
+    ('afgoerelse_sha256', 'behold', 'afgørelsesfilens hash, godkendt sammen med dispositionerne af import_godkendelse'),
     ('state_sha256', 'fjern', 'sha af narrativets publiceringstilstand med person-, narrativ- og bindings-id''er'),
     ('publication_state_sha256', 'fjern', 'som state_sha256 (narrative_publication_state, id-holdig)'),
     -- Fix-bølgen B3: klausul-writerne (clause_write_prepare's nøglesæt; build_source_text_revision_manifest.py,

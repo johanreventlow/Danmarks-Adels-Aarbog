@@ -939,6 +939,48 @@ BEGIN
             jsonb_build_object('source_persona_id',purge_test.u('X1'),'authorized_payload_sha256',repeat('e',64)),repeat('a3',32))
     RETURNING id INTO v_ev;
   PERFORM purge_test.fs('S41a','private.reimport_event',jsonb_build_object('id',v_ev));
+  -- 7b L1b Task 8 (I1): en regelafgørelse (identity_rule) bærer personen i kolonnen og slettes med den (S41a).
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,canonical_person_id,payload,after_sha256)
+    VALUES (v_nc_parent,'identity-rule:PURGE-P','identity_rule',v_p,
+            jsonb_build_object('grundlag','klynge','result_receipt',jsonb_build_object('status','bundet','person_id',v_p)),repeat('a4',32))
+    RETURNING id INTO v_ev;
+  PERFORM purge_test.fs('S41a','private.reimport_event',jsonb_build_object('id',v_ev));
+  -- 7b L1b Task 9 (B34f): et fact_create-event bærer personen i kolonnen og slettes med den (S41a).
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,canonical_person_id,payload,after_sha256)
+    VALUES (v_nc_parent,'fact-create:PURGE-P','fact_create',v_p,
+            jsonb_build_object('faktatype','navn','result_receipt',jsonb_build_object('status','skrevet','person_id',v_p)),repeat('a5',32))
+    RETURNING id INTO v_ev;
+  PERFORM purge_test.fs('S41a','private.reimport_event',jsonb_build_object('id',v_ev));
+  -- 7b L1b Task 10 (B35e): et koen_rule-event bærer personen i kolonnen og slettes med den (S41a).
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,canonical_person_id,payload,after_sha256)
+    VALUES (v_nc_parent,'koen-rule:PURGE-P','koen_rule',v_p,
+            jsonb_build_object('koen','kvinde','result_receipt',jsonb_build_object('status','sat','person_id',v_p)),repeat('a6',32))
+    RETURNING id INTO v_ev;
+  PERFORM purge_test.fs('S41a','private.reimport_event',jsonb_build_object('id',v_ev));
+  -- 7b L1b Task 11 (B36b): et spouse_create-event bærer ægtefællens person i kolonnen og slettes med den (S41a).
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,canonical_person_id,payload,after_sha256)
+    VALUES (v_nc_parent,'spouse-create:PURGE-P','spouse_create',v_p,
+            jsonb_build_object('doedsgrundlag',jsonb_build_object('basis','regel'),'result_receipt',jsonb_build_object('status','oprettet','person_id',v_p)),repeat('a7',32))
+    RETURNING id INTO v_ev;
+  PERFORM purge_test.fs('S41a','private.reimport_event',jsonb_build_object('id',v_ev));
+  -- 7b L1b Task 12a (B37e): et family_create-event bærer forælderens person i kolonnen og slettes med den (S41a).
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,canonical_person_id,payload,after_sha256)
+    VALUES (v_nc_parent,'family_create:'||repeat('ab',32),'family_create',v_p,
+            jsonb_build_object('result_receipt',jsonb_build_object('status','oprettet','family_id',1,'ordinal',0,'born','[]'::jsonb)),repeat('a8',32))
+    RETURNING id INTO v_ev;
+  PERFORM purge_test.fs('S41a','private.reimport_event',jsonb_build_object('id',v_ev));
+  -- 7b L1b Task 12b (B37h): et family_marriage-event bærer forælderens person i kolonnen og slettes med den (S41a); kvitteringen har intet person-id.
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,canonical_person_id,payload,after_sha256)
+    VALUES (v_nc_parent,'family_marriage:'||repeat('ab',32),'family_marriage',v_p,
+            jsonb_build_object('result_receipt',jsonb_build_object('status','oprettet','family_id',1,'ordinal',1,'promotion','skrevet')),repeat('a9',32))
+    RETURNING id INTO v_ev;
+  PERFORM purge_test.fs('S41a','private.reimport_event',jsonb_build_object('id',v_ev));
+  -- 7b L1b Task 13 (B38d): et membership_create-event bærer personen i kolonnen og slettes med den (S41a); kvitteringen har intet person-id.
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,canonical_person_id,payload,after_sha256)
+    VALUES (v_nc_parent,'membership-create:PURGE-P','membership_create',v_p,
+            jsonb_build_object('result_receipt',jsonb_build_object('status','oprettet','placering','stamtavle','slaegt_id',1,'lineage_id',1)),repeat('b1',32))
+    RETURNING id INTO v_ev;
+  PERFORM purge_test.fs('S41a','private.reimport_event',jsonb_build_object('id',v_ev));
   INSERT INTO private.reimport_authorization(operation,manifest_sha256,preview_sha256,database_identity,source_id,
     expected_counts,authorized_elements,principal_id,nonce,expires_at,status,consumed_at,profile_id,profile_sha256)
     VALUES ('name_completion',repeat('b1',32),repeat('a1',32),

@@ -3089,6 +3089,17 @@ DECLARE
     'public.red_apply_reimport_structure_create(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_record_persona_create(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_header_evidence(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_person_from_persona(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_identity_rule(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_fact_create(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_koen_rule(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_spouse_name(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_spouse_create(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_family_create(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_family_marriage(uuid,text,jsonb)'::regprocedure,
+    'public.red_apply_reimport_membership_create(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_record_placement(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_publication_identity(uuid,text,jsonb)'::regprocedure,
     'public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'::regprocedure,
@@ -3105,6 +3116,7 @@ DECLARE
     'public.red_create_import(text,bigint,jsonb)'::regprocedure,
     'public.red_begin_import_batch(uuid,uuid,text,text)'::regprocedure,
     'public.red_finalize_import_batch(uuid)'::regprocedure,
+    'public.red_import_daekning(uuid)'::regprocedure,
     'public.red_decide_interpretation(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_decide_relation_interpretations(bigint,text)'::regprocedure,
     'public.red_decide_source_persona_placement(uuid,integer,text,jsonb)'::regprocedure,
@@ -3260,6 +3272,7 @@ DECLARE
     'public.red_vaelg_foraeldre(bigint,text)'::regprocedure
   ];
   v_service_only regprocedure[] := ARRAY[
+    'public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)'::regprocedure,
     'public.red_authorize_1939_v50_reimport(text,text,text,bigint,jsonb,jsonb,uuid,timestamptz)'::regprocedure,
     'public.red_authorize_1939_v50_reversal(uuid,uuid,timestamptz)'::regprocedure,
     'public.red_authorize_1939_v50_cutover(uuid,uuid,timestamptz)'::regprocedure,
@@ -13447,7 +13460,8 @@ BEGIN
   -- visning-floruit (2026-11-19): S1 fik person.visning_floruit (ny afledt cachekolonne på P's egen række).
   -- Review 37 P1+P2 (2026-11-20): NY-E (media, skjul) — bevaret medie med ikke-offentlig P afbildet låses.
   -- Steder fase 3 (2026-12-10): NY-F (fact_stedform, slet) — koblingen fra F/F_fam til en navneform.
-  IF v_hash IS DISTINCT FROM 'dcc11c8a48905738224dc99b5ad0a7cd' THEN
+  -- 7b L1b (rygrad): importens nye rækker (udskudte familieled m.fl.) i inventaret, flettet med steder fase 3.
+  IF v_hash IS DISTINCT FROM '7b7a4fa439b84389550fe9f11b1f0691' THEN
     RAISE EXCEPTION 'PURGE_INVENTAR_HASH: person_purge_inventar';
   END IF;
 END $purge_verify_inventory_hash$;
@@ -15042,12 +15056,12 @@ DECLARE
     'private.validate_reimport_writer_config(jsonb)',
     'private.validate_reimport_authorization_payload(jsonb,jsonb)'];
   -- Operations-CHECK'ens eksakte lukkede mængde efter blokken (Task 8-review I2): de seksten fra før L1a og de fire nye,
-  -- sorteret bytevis (COLLATE "C"), som ensure_reimport_operations skriver dem.
+  -- samt L1b's godkendelse, accept af kerneforslag og personer fra persona, sorteret bytevis (COLLATE "C"), som ensure_reimport_operations skriver dem.
   v_ops_forventet text[] := ARRAY[
-    'activation','canonical_delta','clause_evidence','clause_revision','header_evidence','interpretation_proposal',
-    'legacy_migration','person_create','publication_identity','publication_persona','record_persona',
+    'activation','canonical_delta','clause_evidence','clause_revision','fact_create','family_create','family_marriage','header_evidence','identity_rule','import_godkendelse','interpretation_accept','interpretation_proposal',
+    'koen_rule','legacy_migration','membership_create','person_create','person_from_persona','publication_identity','publication_persona','record_persona',
     'record_persona_create','record_placement','relation_disposition','relation_person_create','relation_persona',
-    'reversal','source_evidence','source_text_revision','structure_create'];
+    'reversal','source_evidence','source_text_revision','spouse_create','spouse_name','structure_create'];
   v_ops text[];
   f text; r record; v_def text; v_n integer;
 BEGIN
@@ -15086,10 +15100,10 @@ BEGIN
     SELECT x.sig, x.md5, x.definer, x.config, md5(p.prosrc) AS md5_nu, p.prosecdef AS definer_nu,
            coalesce(array_to_string(p.proconfig,','),'') AS config_nu
       FROM (VALUES
-        ('private.validate_reimport_writer_config(jsonb)', '6932b297f0e0113be5047b75be254c67', true, 'search_path=pg_catalog'),
-        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', 'e44d78414f39ecf4db00557a8a5bde03', true, 'search_path=pg_catalog'),
-        ('public.red_finalize_reimport(uuid)', '1d73bc72dd370aa7305e03d469e78aad', true, 'search_path=pg_catalog, public, private'),
-        ('public.red_reimport_batch_result(uuid,uuid)', '478305e4a7244fad6b9bc801c8974e2c', true, 'search_path=pg_catalog, public, private'),
+        ('private.validate_reimport_writer_config(jsonb)', '3f55d47412a203c076812c7048a5ef9a', true, 'search_path=pg_catalog'),
+        ('private.validate_reimport_authorization_payload(jsonb,jsonb)', '1c32c313e4b10b75a696ff8548b999ca', true, 'search_path=pg_catalog'),
+        ('public.red_finalize_reimport(uuid)', '06653931b702b5ea65346d785606d63d', true, 'search_path=pg_catalog, public, private'),
+        ('public.red_reimport_batch_result(uuid,uuid)', '141d1d9298323c9f05af12da7cfb2639', true, 'search_path=pg_catalog, public, private'),
         ('private.write_structure_create(uuid,text,jsonb)', '86903fff797f573c51314f6c6dbc14ee', true, 'search_path=pg_catalog, public, private'),
         ('public.red_apply_reimport_structure_create(uuid,text,jsonb)', 'dfe8bf448f49fd4ee1dfd498c92338d7', true, 'search_path=pg_catalog, public, private'),
         ('private.write_record_persona_create(uuid,text,jsonb)', '84d4332ce1cee8abd4c7c9f12fe02773', true, 'search_path=pg_catalog, public, private, extensions'),
@@ -15180,7 +15194,7 @@ BEGIN
       RAISE EXCEPTION 'FEJL: import-evidens-l1a — L0 klassificerer ikke % som %', r.tabel,r.klasse;
     END IF;
   END LOOP;
-  RAISE NOTICE 'OK: import-evidens-l1a — fire red_* og to rammefunktioner kun for authenticated; private writere og valideringer lukkede; de 15 funktioners krop, SECURITY og search_path som blokken; slaegt_tekst og syv prædikater; CHECK''en er præcis de tyve operationer; L0-tabelliste dækker writerne';
+  RAISE NOTICE 'OK: import-evidens-l1a — fire red_* og to rammefunktioner kun for authenticated; private writere og valideringer lukkede; de 15 funktioners krop, SECURITY og search_path som blokken; slaegt_tekst og syv prædikater; CHECK''en er præcis de 21 operationer efter L1b 4a; L0-tabelliste dækker writerne';
 END $verify_import_evidens_l1a$;
 -- END-VERIFY import-evidens-l1a
 
@@ -15878,3 +15892,115 @@ BEGIN
   RAISE NOTICE 'OK: biografi-forlaengelse — en biografi med hændelser kan forlænges og føres tilbage, men ikke ændres';
 END $verify_biografi_forlaengelse$;
 -- END-VERIFY biografi-forlaengelse
+
+-- BEGIN-VERIFY import-rygrad-l1b
+DO $verify_import_rygrad_l1b$
+DECLARE r record; v_proc oid; v_acl text[]; v_rel regclass;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('private.kraev_egen_person(uuid,bigint)','271ff9e3319480f636322f59f27f335e','search_path=pg_catalog, private',NULL::text),
+    ('private.kraev_egen_persona(uuid,uuid)','da1686b1b44e9d32c7367f2941559159','search_path=pg_catalog, private',NULL),
+    ('private.validate_import_authorization_metadata(jsonb)','86abab180f1dee365b525c804c2ef9dd','search_path=pg_catalog',NULL),
+    ('public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)','2c03076d8acaf75aa258ec8d72696a8f','search_path=pg_catalog, private','service_role'),
+    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','fd22d042f0f36024fda1ed997eb9e263','search_path=pg_catalog, private','authenticated'),
+    ('public.red_begin_import_batch(uuid,uuid,text,text)','2a66c5c508e1fd2dce42e772c8958e8d','search_path=pg_catalog, public, private','authenticated'),
+    ('private.creation_import_tabelklasse()','15c6b8b387413ca23e3aa1cfbf09b3d3','search_path=pg_catalog, public, private',NULL),
+    ('private.creation_import_projektion()','355e9c07faf73674302df70e40e1bb17','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_inventar()','ed1725155c8f660944445583625a31af','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_undtagelser()','626e8dec8759a5f865eb8a6a25fa7a49','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_plan_fra_historik(bigint,jsonb)','b41aed75b8f097016ecc502049355772','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_preview_fra_plan(bigint,jsonb)','a63f8345e49815f2aaae53262547d933','search_path=pg_catalog, public, private',NULL),
+    ('private.udskyd_partner(bigint,bigint,integer,text,uuid)','01c3e872b7157faaa4956a8c5328cf6b','search_path=pg_catalog, public, private',NULL),
+    ('private.udskudte_skriv(uuid)','83adfd9b1d9b07e8f301c647659df1c6','search_path=pg_catalog, public, private',NULL),
+    ('private.decide_interpretation_core(uuid,integer,text,jsonb,uuid,text)','1d3b26c1ca702a5d8d2ef9888613f65b','search_path=pg_catalog, public, private',NULL),
+    ('public.red_decide_interpretation(uuid,integer,text,jsonb)','a2f3b5ad9fa647b5d0c320a6f83955c8','search_path=pg_catalog, public, private','authenticated'),
+    ('private.import_vielse_noegle(uuid)','36d37045b898101b016aa6bea6dd5a83','search_path=pg_catalog, private',NULL),
+    ('public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)','6b05deeba0252945f950a9503c638d3b','search_path=pg_catalog, private','authenticated'),
+    ('private.person_from_persona_grundlag(text,integer[],boolean,integer)','77a50df63336cd3682d0b6635513d814','search_path=pg_catalog, private',NULL),
+    ('private.person_from_persona_graense(jsonb)','19c829db05a7fdedace2b39f933b2263','search_path=pg_catalog',NULL),
+    ('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)','e4e405b0deb57a8f21a3e8ff03ae1e22','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','a89fec956ab3b5435245bfcbfdf6d4f0','search_path=pg_catalog, public, private',NULL),
+    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','31d01673e2964cb38e58a919f221a888','search_path=pg_catalog, public, private',NULL),
+    ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','9ff650fc9d2b31cf6d180996794f34c9','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('private.fact_create_har_sted(text)','53a2dd21c5696d1ce65ade188b342c58','search_path=pg_catalog',NULL),
+    ('public.red_apply_reimport_fact_create(uuid,text,jsonb)','50a2d2cf4371f70efa5a1ed843b33b4e','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('private.koen_titelord(text)','8b9255035b6451b193779649f2ecd339','search_path=pg_catalog',NULL),
+    ('public.red_apply_reimport_koen_rule(uuid,text,jsonb)','6297dc21adb7e456bf8b2c0363108612','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('public.red_set_koen(bigint,text)','580ef2582b4ff78394130236dd20e24d','search_path=public','authenticated'),
+    ('private.aegteskab_markoerer(text)','6b500b650a8d0692fcf5735efce6e20f','search_path=pg_catalog',NULL),
+    ('private.persona_aar_og_faktum(uuid)','714c6ba5dfb82bf62689aefc96163130','search_path=pg_catalog, public, private',NULL),
+    ('private.import_daekning(uuid)','7514b82217c79678dad288b9d39697d9','search_path=pg_catalog, public, private',NULL),
+    ('public.red_import_daekning(uuid)','ca6688ebcee6614e3bbddb9c3b149a14','search_path=pg_catalog, public, private','authenticated'),
+    ('public.red_apply_reimport_spouse_name(uuid,text,jsonb)','9d3f00a98c7953820bd5d60608a2cf11','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','f6690f47538cf201d092b351b7c96db9','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('private.foraeldre_par_vaerdi_ok(jsonb)','da787e01d95bb92451eac72c35e4de96','search_path=pg_catalog',NULL),
+    ('private.boerneklausul_binding_state(uuid)','71b33884187f6b0fd6c7ecea3f91563a','search_path=pg_catalog, public, private',NULL),
+    ('private.relation_binding_state(uuid)','bffdd6ff316da003c99022e03df3e83f','search_path=pg_catalog, public, private',NULL),
+    ('private.family_create_payload_ok(text,jsonb,bigint)','e19816713488ae8e9b5053846b48eb8d','search_path=pg_catalog',NULL),
+    ('private.family_barn_ordinal(jsonb)','bc266a98aa395b5468424f262dbf7b7e','search_path=pg_catalog',NULL),
+    ('public.red_apply_reimport_family_create(uuid,text,jsonb)','bd01808db61600428143732304aff3a6','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('private.family_marriage_payload_ok(text,jsonb,bigint)','4fc82d8725af4d27408fd7cc439d8e80','search_path=pg_catalog',NULL),
+    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)','fe6abe84cec3c620db1ada459eca0c1d','search_path=pg_catalog, public, private, extensions','authenticated'),
+    ('public.red_apply_reimport_membership_create(uuid,text,jsonb)','c3656d4a00519a7b8668fb5d257d7639','search_path=pg_catalog, public, private, extensions','authenticated')
+  ) AS p(sig,body_sha,config,klient)
+  LOOP
+    v_proc:=to_regprocedure(r.sig);
+    IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — % mangler',r.sig; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)=r.body_sha
+                   AND proconfig=ARRAY[r.config]) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — % har afvigende krop, SECURITY eller search_path',r.sig;
+    END IF;
+    SELECT ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol
+                  WHERE has_function_privilege(rol,v_proc,'EXECUTE')) INTO v_acl;
+    IF v_acl IS DISTINCT FROM array_remove(ARRAY[r.klient],NULL)
+       OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=v_proc AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — % har afvigende EXECUTE',r.sig;
+    END IF;
+  END LOOP;
+  FOR r IN SELECT * FROM (VALUES
+    ('private.creation_import','koersel','integer',true,'1'),
+    ('private.reimport_authorization','import_metadata','jsonb',false,NULL),
+    ('private.reimport_authorization','manifest_text_sha256','text',false,NULL)
+  ) AS k(tabel,kolonne,datatype,skal,standard)
+  LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+      WHERE a.attrelid=to_regclass(r.tabel) AND a.attname=r.kolonne AND a.attnum>0 AND NOT a.attisdropped
+        AND format_type(a.atttypid,a.atttypmod)=r.datatype AND a.attnotnull=r.skal
+        AND pg_get_expr(d.adbin,d.adrelid) IS NOT DISTINCT FROM r.standard) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — %.% mangler eller afviger',r.tabel,r.kolonne;
+    END IF;
+  END LOOP;
+  FOR r IN SELECT unnest(ARRAY['private.creation_import_godkendelse','private.creation_import_disposition']) AS tabel LOOP
+    v_rel:=to_regclass(r.tabel);
+    IF v_rel IS NULL OR NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=v_rel AND relrowsecurity)
+       OR NOT EXISTS (SELECT 1 FROM private.creation_import_tabelklasse() WHERE tabel=r.tabel AND klasse='skelet')
+       OR EXISTS (SELECT 1 FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+                   WHERE c.oid=v_rel AND a.grantee IN (0,'anon'::regrole,'authenticated'::regrole,'service_role'::regrole)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — % mangler eller har forkert RLS, klasse eller ACL',r.tabel;
+    END IF;
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM private.person_purge_inventar()
+                 WHERE tabel='private.creation_import_disposition' AND kolonner=ARRAY['person_id'] AND handling='blokér') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — disposition.person_id mangler i purge-inventaret';
+  END IF;
+  -- Task 4: køen af udskudte familieled (klasse slettes, RLS, ingen klientgrants, projektion egen, purge blokerer).
+  v_rel:=to_regclass('private.creation_import_udskudt');
+  IF v_rel IS NULL OR NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=v_rel AND relrowsecurity)
+     OR NOT EXISTS (SELECT 1 FROM private.creation_import_tabelklasse()
+                     WHERE tabel='private.creation_import_udskudt' AND klasse='slettes')
+     OR EXISTS (SELECT 1 FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+                 WHERE c.oid=v_rel AND a.grantee IN (0,'anon'::regrole,'authenticated'::regrole,'service_role'::regrole))
+     OR (SELECT count(*) FROM pg_trigger WHERE tgrelid=v_rel AND NOT tgisinternal AND tgenabled='O'
+          AND tgname IN ('trg_creation_import','trg_creation_import_truncate'))<>2
+     OR (SELECT array_agg(kolonne ORDER BY kolonne) FROM private.creation_import_projektion()
+          WHERE tabel='private.creation_import_udskudt' AND art='egen') IS DISTINCT FROM ARRAY['promotion_id','skrevet_at','status'] THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — creation_import_udskudt mangler eller har forkert RLS, klasse, ACL, trigger eller projektion';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM private.person_purge_inventar()
+                 WHERE tabel='private.creation_import_udskudt' AND kolonner=ARRAY['person_id','family_id'] AND handling='blokér') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-rygrad-l1b — udskudt.person_id/family_id mangler i purge-inventaret';
+  END IF;
+  RAISE NOTICE 'OK: import-rygrad-l1b — kørselsgeneration, importautorisation, godkendelse, disposition, udskudte familieled og purge-blokering';
+END $verify_import_rygrad_l1b$;
+-- END-VERIFY import-rygrad-l1b
