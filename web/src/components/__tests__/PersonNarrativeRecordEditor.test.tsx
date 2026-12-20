@@ -212,11 +212,11 @@ test('stale state beholder lokal tekst og henter ny servertilstand uden automati
   expect(screen.getByRole('alert').textContent).toContain('Min lokale tekst');
   expect(screen.getByText('Ny servertekst')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Kopiér lokal tekst' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Genindlæs' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Brug teksten fra serveren' })).toBeTruthy();
   expect(onChange).toHaveBeenCalledTimes(1);
   expect(fetch).toHaveBeenCalledTimes(2);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Genindlæs' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Brug teksten fra serveren' }));
   await waitFor(() => expect((screen.getByLabelText('Tekst for Kildepost 20') as HTMLTextAreaElement).value).toBe('Ny servertekst'));
   fireEvent.click(screen.getByRole('button', { name: 'Gem kladde' }));
 
@@ -545,13 +545,10 @@ test('publicér ændring: før/efter-visningen står ikke som ventende, når æn
 });
 
 // #552 Q2: konfliktens hentning henter også alle poster og rydder derfor andre posters fejlmarkering.
-test('forældet konflikt i B henter også A igen; B\'s lokale tekst bevares, til »Genindlæs« er lykkedes', async () => {
-  const genindlaes = udskudt<Laesning>();
+test('forældet konflikt i B henter også A igen; B\'s lokale tekst bevares, til »Brug teksten fra serveren« er valgt', async () => {
   const frisk = laesning(kladdepost('A', 'A fra serveren'), kladdepost('B', 'B fra en anden'));
   laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel'), kladdepost('B', 'B gammel')))
     .mockRejectedValueOnce(new Error('permission denied'))
-    .mockResolvedValueOnce(frisk)
-    .mockReturnValueOnce(genindlaes.loefte)
     .mockResolvedValueOnce(frisk);
   const onChange = vi.fn().mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('NARRATIVE_RECORD_STATE_STALE'));
   render(<PersonNarrativeRecordEditor personId={5} onChange={onChange} />);
@@ -569,15 +566,7 @@ test('forældet konflikt i B henter også A igen; B\'s lokale tekst bevares, til
   expect(felt('A').value).toBe('A fra serveren');
   expect(felt('B').value).toBe('B lokal');
 
-  // »Genindlæs« fejler: hverken teksten eller konflikten forsvinder, og intet påstår, at noget er gemt.
-  fireEvent.click(screen.getByRole('button', { name: 'Genindlæs' }));
-  expect(felt('B').readOnly).toBe(true);
-  expect(screen.queryByText('Gemt. Henter igen …')).toBeNull();
-  genindlaes.afvis(new Error('permission denied'));
-  await screen.findByText('permission denied');
-  expect(felt('B').value).toBe('B lokal');
-  expect(felt('B').readOnly).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: 'Genindlæs' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Brug teksten fra serveren' }));
   await waitFor(() => expect(felt('B').value).toBe('B fra en anden'));
   expect(screen.queryByRole('alert')).toBeNull();
 });
@@ -785,21 +774,96 @@ test('gem af A henter også B: er B ændret på serveren, mens den har en kladde
   expect(ugemte()).toEqual(['kildepost:2018:B']);
 });
 
-test('»Genindlæs« ved en konflikt kasserer den lokale tekst og spørger derfor først', async () => {
-  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel'))).mockResolvedValue(laesning(kladdepost('A', 'A fra serveren', { stateSha256: nySha })));
-  const ui = (revision: number) => <><PersonNarrativeRecordEditor personId={-5} revision={revision} onChange={vi.fn()} /><UgemtDialog /></>;
+// I1: efter en konflikt må den lokale tekst ikke overskrive serverens, før redaktøren har set den og valgt.
+const SENDER_TEKST = { allowedActions: ['create_draft', 'save_draft', 'publish_revision', 'publish'] };
+const TEKSTKNAPPER = ['Opret kladde', 'Gem kladde', 'Publicér ændring'];
+const spaerret = (key: string) => TEKSTKNAPPER.map((navn) => (knap(key, navn) as HTMLButtonElement).disabled);
+const iKonflikt = async (onChange: (...a: unknown[]) => Promise<boolean>) => {
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel', SENDER_TEKST), kladdepost('B', 'B gammel', SENDER_TEKST)))
+    .mockResolvedValue(laesning(kladdepost('A', 'A fra serveren', { ...SENDER_TEKST, stateSha256: nySha }), kladdepost('B', 'B gammel', SENDER_TEKST)));
+  const ui = (revision: number) => <><PersonNarrativeRecordEditor personId={-5} revision={revision} onChange={onChange} /><UgemtDialog /></>;
   const { rerender } = render(ui(0));
   await screen.findByLabelText('Tekst for Post A');
   skriv('A', 'A ugemt');
   rerender(ui(1));
-  fireEvent.click(await screen.findByRole('button', { name: 'Genindlæs' }));
-  await svarUgemt('Bliv');
+  await screen.findByRole('alert', { name: 'Stale konflikt' });
+  return (revision: number) => rerender(ui(revision));
+};
+
+test('konflikt: den vises i selve artiklen, og alle knapper, der sender postens tekst, er spærret', async () => {
+  const onChange = vi.fn().mockResolvedValue(true);
+  await iKonflikt(onChange);
+  const konflikt = within(felt('A').closest('article') as HTMLElement).getByRole('alert', { name: 'Stale konflikt' });
+  expect(konflikt.textContent).toContain('A fra serveren');
+  expect(spaerret('A')).toEqual([true, true, true]);
+  for (const navn of TEKSTKNAPPER) fireEvent.click(knap('A', navn));
+  expect(onChange).not.toHaveBeenCalled();
+  expect(spaerret('B')).toEqual([false, false, false]);
+});
+
+test('»Behold min tekst«: kladden sendes mod den viste nye hash, og en ny ændring på serveren kræver et nyt valg', async () => {
+  const onChange = vi.fn().mockResolvedValue(false);
+  const revision = await iKonflikt(onChange);
+  fireEvent.click(screen.getByRole('button', { name: 'Behold min tekst' }));
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(felt('A').value).toBe('A ugemt');
-  fireEvent.click(screen.getByRole('button', { name: 'Genindlæs' }));
-  await svarUgemt('Forlad uden at gemme');
-  await waitFor(() => expect(felt('A').value).toBe('A fra serveren'));
+  expect(ugemte()).toEqual(['kildepost:2018:A']);
+  fireEvent.click(knap('A', 'Gem kladde'));
+  await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+  expect(onChange.mock.calls[0][0].payload).toMatchObject({ action: 'save_draft', tekst: 'A ugemt', expectedStateSha256: nySha });
+  await waitFor(() => expect(spaerret('A')).toEqual([false, false, false]));
+
+  laesMock().mockResolvedValue(laesning(kladdepost('A', 'A ændret igen', { ...SENDER_TEKST, stateSha256: 'd'.repeat(64) }), kladdepost('B', 'B gammel', SENDER_TEKST)));
+  revision(2);
+  expect((await screen.findByRole('alert', { name: 'Stale konflikt' })).textContent).toContain('A ændret igen');
+  expect(spaerret('A')).toEqual([true, true, true]);
+  fireEvent.click(knap('A', 'Gem kladde'));
+  expect(onChange).toHaveBeenCalledTimes(1);
+});
+
+test('»Brug teksten fra serveren« kasserer kladden; valget er selv spørgsmålet', async () => {
+  const onChange = vi.fn().mockResolvedValue(true);
+  await iKonflikt(onChange);
+  fireEvent.click(screen.getByRole('button', { name: 'Brug teksten fra serveren' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(felt('A').value).toBe('A fra serveren');
   expect(screen.queryByRole('alert')).toBeNull();
   expect(ugemte()).toEqual([]);
+  expect(spaerret('A')).toEqual([false, false, false]);
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test('afviser serveren et gem, fordi posten er ændret, er knapperne spærret, til der er valgt, også anden gang', async () => {
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel', SENDER_TEKST)))
+    .mockResolvedValueOnce(laesning(kladdepost('A', 'A fra serveren', { ...SENDER_TEKST, stateSha256: nySha })))
+    .mockResolvedValue(laesning(kladdepost('A', 'A ændret igen', { ...SENDER_TEKST, stateSha256: 'd'.repeat(64) })));
+  const onChange = vi.fn().mockRejectedValue(new Error('NARRATIVE_RECORD_STATE_STALE'));
+  render(<PersonNarrativeRecordEditor personId={-5} onChange={onChange} />);
+  await screen.findByLabelText('Tekst for Post A');
+  skriv('A', 'A ugemt');
+  fireEvent.click(knap('A', 'Publicér ændring'));
+  await screen.findByRole('alert', { name: 'Stale konflikt' });
+  expect(spaerret('A')).toEqual([true, true, true]);
+  fireEvent.click(screen.getByRole('button', { name: 'Behold min tekst' }));
+  fireEvent.click(knap('A', 'Publicér ændring'));
+  await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+  expect(onChange.mock.calls[1][0].payload).toMatchObject({ tekst: 'A ugemt', expectedStateSha256: nySha });
+  expect((await screen.findByRole('alert', { name: 'Stale konflikt' })).textContent).toContain('A ændret igen');
+  expect(felt('A').value).toBe('A ugemt');
+  expect(spaerret('A')).toEqual([true, true, true]);
+});
+
+test('en afvist handling uden ugemt tekst: serverens tekst vises, og der er intet at vælge', async () => {
+  laesMock().mockResolvedValueOnce(laesning(kladdepost('A', 'A gammel', SENDER_TEKST)))
+    .mockResolvedValue(laesning(kladdepost('A', 'A fra serveren', { ...SENDER_TEKST, stateSha256: nySha })));
+  render(<PersonNarrativeRecordEditor personId={-5} onChange={vi.fn().mockRejectedValue(new Error('NARRATIVE_RECORD_STATE_STALE'))} />);
+  await screen.findByLabelText('Tekst for Post A');
+  fireEvent.click(knap('A', 'Publicér'));
+  expect((await screen.findByRole('alert')).textContent).toContain('ændret på serveren');
+  expect(felt('A').value).toBe('A fra serveren');
+  expect(screen.queryByText('Din lokale tekst')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Behold min tekst' })).toBeNull();
+  expect(spaerret('A')).toEqual([false, false, false]);
 });
 
 test('to samtidige hentninger: kun den nyeste vises, og gemmet venter på den', async () => {
