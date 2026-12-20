@@ -60,7 +60,8 @@ import { fetchExistingMediaBySha } from '../../../data/mediaDedup';
 import { cleanupUdrensStorage } from '../../../data/mediaUdrens';
 import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, foldePrognose, prognoseGrundlag, type SameAsEdge } from '@daa/core';
 import { eraAdvarsel } from '../../../data/eraAdvarsel';
-import { type Change } from '../../../data/redaktionWrite';
+import { MANGE_FELT, type Change } from '../../../data/redaktionWrite';
+import { EkstraOplysninger } from '../../../components/redaktion/EkstraOplysninger';
 import { useStore } from '../../../store/useStore';
 import { Border, Colors, Radius } from '../../../theme/tokens';
 
@@ -249,6 +250,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         felt: a.felt,
         vaerdi: a.vaerdi,
         kildeFritekst: a.kilde,
+        ...(a.dato !== undefined ? { payload: { dateRaw: a.dato } } : {}),
       });
     } else if (a.type === 'tilføj') {
       // Operation A: ny oplysning til DETTE fact (fact-målrettet).
@@ -260,6 +262,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
         felt: a.felt,
         vaerdi: a.vaerdi,
         kildeFritekst: a.kilde,
+        ...(a.dato !== undefined ? { payload: { dateRaw: a.dato } } : {}),
       });
     }
   }
@@ -273,6 +276,20 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
       felt,
       vaerdi,
       kildeFritekst: kilde || undefined,
+    });
+  }
+
+  // #558: ny sjælden oplysning. En ny dekoration er altid et nyt fakta (red_opret_fakta — red_upsert_fakta ville
+  // overskrive den viste orden); de andre fire tilbydes kun, når personen mangler dem, og følger web (upsert).
+  function opretEkstra(felt: string, vaerdi: string, dato: string, kilde: string) {
+    setPending({
+      art: MANGE_FELT.has(felt) ? 'opretFakta' : 'fakta',
+      subjektType: 'person',
+      subjektId: id!,
+      felt,
+      vaerdi,
+      kildeFritekst: kilde || undefined,
+      ...(dato ? { payload: { dateRaw: dato } } : {}),
     });
   }
 
@@ -451,6 +468,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
             </View>
           );
         })}
+
+        {/* #558: dekoration, tilnavn, adling, klosterindgang, dødsårsag — kun når personen har dem. */}
+        <EkstraOplysninger felter={ev?.felter ?? {}} onAction={onAction} onOpret={opretEkstra} />
 
         {/* Køn (redigerbart — arbejdsværdi, ikke et fact) */}
         <View style={{ marginBottom: 6 }}>
