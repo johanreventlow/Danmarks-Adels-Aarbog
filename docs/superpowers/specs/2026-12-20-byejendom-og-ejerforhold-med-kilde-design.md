@@ -127,9 +127,10 @@ Ny post: sjette art `byejendom` og udvidelsen af `hører_under` (i dag »to nive
    Frihus (121, Kiel).
 2. Palæet hører under Grevskabet Reventlow (163), periode »1685-1776«, kilde DAA 2018-20, citat fra Conrad (1644–1708):
    »til grevskabet Reventlow (3. okt. 1685‑†, oprettet af Sandbjerg (købt 1673) med Sottrup (købt 1674) og Snogbæk (købt
-   1674) (alle i Sottrup S., Nybøl H.)) og det Reventlowske palæ (1682-†)«. **Læsning (PE 20/12):** bogen samler grevskabet
-   og palæet i ét »til …«-led, mens alle andre besiddelser står med eget »til«; palæet var en del af grevskabet fra
-   oprettelsen. Slutåret 1776 står hos Conrad Georg (1749–1815): »fik 1776 tilladelse til at sælge palæet mod at købe
+   1674) (alle i Sottrup S., Nybøl H.)) og det Reventlowske palæ (1682-†)«. **Læsning (PE 20/12):** bogen siger, at grevskabet
+   blev oprettet af Sandbjerg (med Sottrup og Snogbæk) og det Reventlowske palæ — »oprettet af« gælder også palæet, og de
+   to står i samme »til …«-led, mens alle andre besiddelser har eget »til«. Palæet var en del af grevskabet fra
+   oprettelsen 1685. Slutåret 1776 står hos Conrad Georg (1749–1815): »fik 1776 tilladelse til at sælge palæet mod at købe
    jordegods tæt ved grevskabet Reventlow«. Begge kilder nævnes i ændringsnoten og i decisions-posten.
 3. Fire ejerforhold på palæet, kilde DAA 2018-20 med bogens ord, på 2018-20-udgavens personrækker: Christian Detlef
    (1671–1738) »1708-†«; Conrad Detlef (1704–1750) »1738-†«; Christian Detlef (1710–1775) »1759-†«; Conrad Georg
