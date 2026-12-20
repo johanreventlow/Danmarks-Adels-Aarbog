@@ -9,8 +9,10 @@
 #   zsh tools/7b-l1b-ddl/koer-blok.zsh rygrad --jeg-mener-det   PR 2's blok i prod
 #   zsh tools/7b-l1b-ddl/koer-blok.zsh fortryd --jeg-mener-det  PR 3's blok i prod (kun efter rygrad)
 #   zsh tools/7b-l1b-ddl/koer-blok.zsh --efter                  læsende efterkontrol: før-målingen + verify-enhederne
+#   zsh tools/7b-l1b-ddl/koer-blok.zsh fortryd-ddl              TØRLØB for den forberedte DDL-fortryd (begge blokke)
+#   zsh tools/7b-l1b-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det  DDL-fortryd i prod (kun i tilstand efter, uden importdata)
 #
-# --jeg-mener-det kører før-målingen (med -v forvent=foer eller mellem), blokken og låserapporten i ÉN transaktion
+# --jeg-mener-det kører før-målingen (med -v forvent=foer, mellem eller efter), blokken og låserapporten i ÉN transaktion
 # (psql -X -1 -v ON_ERROR_STOP=1). Afviger tilstanden, en md5 eller noget andet, stopper før-målingen, og intet er ændret. Efter
 # COMMIT sendes NOTIFY pgrst, 'reload schema' (blokkene gør det ikke selv), og den læsende efterkontrol køres.
 #
@@ -35,6 +37,7 @@ SHA_FORTRYD=569834e81ce6d7c8a63fee70c0998318f97417ac768af79da0d0aaa8a15ef5bd
 SHA_FOER=38819b259e3a13d1d0812dc0725aaa31c15bd1b209a58b10e9c669a4a79f97ec
 SHA_LAASE=6090a21789bf2769fc7c7f1b25e52f03449456d48a32dbcddafd75bfdf5cf467
 SHA_ENHEDER=3d37f81ec78648350f2e2f1e1bb8bd5cb3dab33b0952c65378ff03ec2ddcee17
+SHA_DDLF=fe52536144cb8cb9f8a5c8c878b8a1b6fca6a162d69c28197c9d6a39c5acac5a
 ENHEDER=(import-rygrad-l1b import-fortryd-l1b import-evidens-l1a creation-import-l0 kortredaktoer-602 steder-kontekst steder-navneform)
 
 COMMITTET=0; NABO_ROED=0
@@ -43,13 +46,13 @@ stop() {
   (( COMMITTET )) && print -u2 -- "BLOKKEN ER COMMITTET — kør den ikke igen; gå til runbookens efterkontrol"
   exit 1
 }
-brug() { print -u2 "Brug: zsh koer-blok.zsh rygrad|fortryd [--jeg-mener-det] | --foer | --efter | --backup"; exit 2; }
+brug() { print -u2 "Brug: zsh koer-blok.zsh rygrad|fortryd|fortryd-ddl [--jeg-mener-det] | --foer | --efter | --backup"; exit 2; }
 
 # --- argumenter (præcis én form; alt andet afvises) ----------------------------------------------------------------------
 BLOK=''; TILSTAND=''
 case "$#:${1:-}:${2:-}" in
-  1:rygrad:|1:fortryd:)                       BLOK=$1; TILSTAND=toerloeb ;;
-  2:rygrad:--jeg-mener-det|2:fortryd:--jeg-mener-det) BLOK=$1; TILSTAND=deploy ;;
+  1:rygrad:|1:fortryd:|1:fortryd-ddl:)        BLOK=$1; TILSTAND=toerloeb ;;
+  2:rygrad:--jeg-mener-det|2:fortryd:--jeg-mener-det|2:fortryd-ddl:--jeg-mener-det) BLOK=$1; TILSTAND=deploy ;;
   1:--foer:)   TILSTAND=foer ;;
   1:--efter:)  TILSTAND=efter ;;
   1:--backup:) TILSTAND=backup ;;
@@ -61,6 +64,7 @@ REPO=${0:A:h:h:h}
   || stop "scriptet ligger ikke i et checkout ($REPO)"
 F_FOER=$REPO/docs/runbooks/2026-12-20-7b-l1b-import-foer.sql
 F_LAASE=$REPO/docs/runbooks/2026-12-20-7b-l1b-laase-rapport.sql
+F_DDLF=$REPO/docs/runbooks/2026-12-20-7b-l1b-import-ddl-fortryd.sql
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
 # Testflaget skal være præcis 1 eller helt usat; alt andet (true, yes, 0, tom streng …) er en fejl, aldrig et fald til prod.
@@ -100,17 +104,28 @@ for e in $ENHEDER; do
 done
 [[ "$(sha $T/enheder.sql)" == $SHA_ENHEDER ]] || stop "verify-enhederne har sha256 $(sha $T/enheder.sql), godkendt $SHA_ENHEDER; intet kørt"
 # Kør præcis de kontrollerede bytes: kopiér til tempmappen og kontrollér kopien.
-cp $F_FOER $T/foer.sql; cp $F_LAASE $T/laase.sql
+cp $F_FOER $T/foer.sql; cp $F_LAASE $T/laase.sql; cp $F_DDLF $T/fortryd-ddl.sql
 F_FOER=$T/foer.sql; F_LAASE=$T/laase.sql
 [[ "$(sha $F_FOER)" == $SHA_FOER && "$(sha $F_LAASE)" == $SHA_LAASE ]] || stop "kopien af før-filen eller låserapporten afviger; intet kørt"
+[[ "$(sha $T/fortryd-ddl.sql)" == $SHA_DDLF ]] || stop "DDL-fortryd-filen har sha256 $(sha $T/fortryd-ddl.sql), godkendt $SHA_DDLF; intet kørt"
 HEAD=$(cd $REPO && git rev-parse HEAD)
-print "Checkout $HEAD · SHA-256 OK: import-rygrad-l1b ${SHA_RYGRAD[1,12]}…, import-fortryd-l1b ${SHA_FORTRYD[1,12]}…, før-fil, låserapport, ${#ENHEDER} verify-enheder"
+print "Checkout $HEAD · SHA-256 OK: import-rygrad-l1b ${SHA_RYGRAD[1,12]}…, import-fortryd-l1b ${SHA_FORTRYD[1,12]}…, før-fil, låserapport, DDL-fortryd, ${#ENHEDER} verify-enheder"
+
+# Hvilken tilstand før-filen skal finde, og hvad den efterlader.
+case $BLOK in
+  rygrad) forvent=foer; slut=mellem; navn=import-rygrad-l1b ;;
+  fortryd) forvent=mellem; slut=efter; navn=import-fortryd-l1b ;;
+  fortryd-ddl) forvent=efter; slut=foer; navn='DDL-fortryd af begge blokke' ;;
+esac
 
 if [[ $TILSTAND == toerloeb ]]; then
-  forvent=$([[ $BLOK == rygrad ]] && print foer || print mellem)
   print "TØRLØB ($BLOK): ingen forbindelse oprettet. Med --jeg-mener-det køres i ÉN transaktion:"
-  print -r -- "  psql -X -1 -v ON_ERROR_STOP=1 -v forvent=$forvent -f ${F_FOER:t} -c '\timing on' -f <blok import-$BLOK-l1b, $(wc -l < $T/$BLOK.sql | tr -d ' ') linjer> -f ${F_LAASE:t}"
-  print "  derefter NOTIFY pgrst, 'reload schema' og den læsende efterkontrol (--efter)."
+  print -r -- "  psql -X -1 -v ON_ERROR_STOP=1 -v forvent=$forvent -f ${F_FOER:t} -c '\timing on' -f <$navn, $(wc -l < $T/$BLOK.sql | tr -d ' ') linjer> -f ${F_LAASE:t}"
+  if [[ $BLOK == fortryd-ddl ]]; then
+    print "  derefter NOTIFY pgrst, 'reload schema' og før-målingen læsende (skal give tilstand foer og 65725957's md5'er)."
+  else
+    print "  derefter NOTIFY pgrst, 'reload schema' og den læsende efterkontrol (--efter)."
+  fi
   print "TOERLOEB_OK"
   exit 0
 fi
@@ -188,7 +203,6 @@ case $TILSTAND in
     print "BACKUP_OK: $f  $(stat -f %z "$f") B  sha256 $(sha "$f")"
     ;;
   deploy)
-    forvent=$([[ $BLOK == rygrad ]] && print foer || print mellem)
     ud=$UD/deploy-$BLOK-$STEMPEL.txt
     t=$EPOCHREALTIME
     rc=0
@@ -196,17 +210,21 @@ case $TILSTAND in
     if (( rc != 0 )); then
       grep -E 'ERROR|FATAL|L1B_|connection .*lost|server closed|could not' $ud | sed -E 's/^psql:[^ ]* //' >&2 || true
       if (( rc == 2 )) || grep -qE 'FATAL|connection to server was lost|server closed the connection|could not receive data|SSL SYSCALL' $ud; then
-        stop "forbindelsen til serveren gik tabt under import-$BLOK-l1b (psql exit $rc; udskrift $ud). UDFALD UKENDT — kør --foer for at se tilstanden (L1B_TILSTAND), før noget køres igen"
+        stop "forbindelsen til serveren gik tabt under $navn (psql exit $rc; udskrift $ud). UDFALD UKENDT — kør --foer for at se tilstanden (L1B_TILSTAND), før noget køres igen"
       fi
-      stop "import-$BLOK-l1b er IKKE kørt: transaktionen er rullet tilbage (psql exit $rc; udskrift $ud). 55P03/57014: find låseholderen (runbook afsnit 4) og prøv igen; andre fejl: stop og afklar"
+      stop "$navn er IKKE kørt: transaktionen er rullet tilbage (psql exit $rc; udskrift $ud). 55P03/57014: find låseholderen (runbook afsnit 4) og prøv igen; andre fejl: stop og afklar"
     fi
     grep -q L1B_LAASE_RAPPORT_OK $ud || stop "låserapporten mangler i udskriften $ud — tjek med --efter, om blokken er committet"
     COMMITTET=1
     grep -E 'L1B_' $ud | sed -E 's/^psql:[^ ]* //'
     awk '/Lock *\|/' $ud
-    print "DEPLOY: import-$BLOK-l1b committet på $(printf '%.0f' $(( (EPOCHREALTIME - t) * 1000 ))) ms; udskrift $ud"
+    print "DEPLOY: $navn committet på $(printf '%.0f' $(( (EPOCHREALTIME - t) * 1000 ))) ms; udskrift $ud"
     "${P[@]}" -q -c "NOTIFY pgrst, 'reload schema'" || print -u2 "ADVARSEL: NOTIFY pgrst fejlede — send den igen"
-    if [[ $BLOK == rygrad ]]; then
+    if [[ $BLOK == fortryd-ddl ]]; then
+      laes_foer $UD/efter-fortryd-ddl-$STEMPEL.txt || stop "før-målingen efter DDL-fortryd stoppede (udskrift $UD/efter-fortryd-ddl-$STEMPEL.txt)"
+      grep -q 'L1B_FOER_OK: tilstand foer' $UD/efter-fortryd-ddl-$STEMPEL.txt || stop "før-målingen giver ikke tilstand foer efter DDL-fortryd"
+      print "DEPLOY_OK: fortryd-ddl$([[ $TEST == 1 ]] && print ' (testtilstand)'): begge blokke er fortrudt; tilstand foer med 65725957's md5'er. Næste: get_advisors og runbookens afsnit 7.2"
+    elif [[ $BLOK == rygrad ]]; then
       e=import-rygrad-l1b
       if "${P[@]}" -1 -c 'SET TRANSACTION READ ONLY' -f $T/v-$e.sql > $UD/efter-$STEMPEL-$e.txt 2>&1 && grep -q "OK: $e" $UD/efter-$STEMPEL-$e.txt; then
         print "Verify $e: OK"; print "DEPLOY_OK: rygrad$([[ $TEST == 1 ]] && print ' (testtilstand)'). Næste: koer-blok.zsh fortryd (tørløb), derefter fortryd --jeg-mener-det"

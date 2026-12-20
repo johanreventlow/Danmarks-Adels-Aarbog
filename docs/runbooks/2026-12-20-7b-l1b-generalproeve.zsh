@@ -14,8 +14,10 @@
 #
 # Trin: (1) ANALYZE (en restore har ingen planner-statistik), (2) før-målingen læsende, (3) PR 2's blok i én transaktion med
 # før-målingen og låserapporten (som i prod), (4) verify-enheden import-rygrad-l1b, (5) PR 3's blok på samme måde, (6) før-
-# målingen igen (tilstand efter), (7) verify-enhederne, (8) målingen af overgangene og vinduesopslaget på en opdigtet import
-# (rulles tilbage). Resuméet har kun tider, tilstande, tællinger og OK-linjer.
+# målingen igen (tilstand efter), (7) verify-enhederne, (7b) DDL-fortryd på en NY kopi <database>_ddlfortryd (createdb -T):
+# fortryd-filen som i prod, før-målingen skal give tilstand foer, og katalogsnapshottet skal være identisk med det fra trin (2),
+# (8) målingen af overgangene og vinduesopslaget på en opdigtet import (rulles tilbage). Kopien bliver liggende (den rummer
+# prod-kopiens data; slet den selv med dropdb, når prøven er noteret). Resuméet har kun tider, tilstande, tællinger og OK-linjer.
 set -euo pipefail
 setopt NO_XTRACE
 umask 077
@@ -27,6 +29,8 @@ SHA_FORTRYD=569834e81ce6d7c8a63fee70c0998318f97417ac768af79da0d0aaa8a15ef5bd
 SHA_FOER=38819b259e3a13d1d0812dc0725aaa31c15bd1b209a58b10e9c669a4a79f97ec
 SHA_LAASE=6090a21789bf2769fc7c7f1b25e52f03449456d48a32dbcddafd75bfdf5cf467
 SHA_MAAL=13386cc61aedf578e03d48715475882ff237099c33b6a470495781cdd61640f9
+SHA_DDLF=fe52536144cb8cb9f8a5c8c878b8a1b6fca6a162d69c28197c9d6a39c5acac5a
+SHA_KAT=6df0f8bf7075ec73fe11ddb0d0f477912b69198f50961abfb406931e4895c689
 
 stop() { print -u2 -- "STOP: $1"; exit 1; }
 
@@ -49,6 +53,8 @@ F_FOER=$REPO/docs/runbooks/2026-12-20-7b-l1b-import-foer.sql
 F_LAASE=$REPO/docs/runbooks/2026-12-20-7b-l1b-laase-rapport.sql
 F_MAAL=$REPO/docs/runbooks/2026-12-20-7b-l1b-maaling.sql
 F_VINDUE=$REPO/tests/sql/import-kontrol/vindue-explain.sql
+F_DDLF=$REPO/docs/runbooks/2026-12-20-7b-l1b-import-ddl-fortryd.sql
+F_KAT=$REPO/docs/runbooks/2026-12-20-7b-l1b-katalog.sql
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
 mkdir -p "$UD" && chmod 700 "$UD"
@@ -67,6 +73,9 @@ udtraek $REPO/db-migrations.sql '-- BEGIN import-fortryd-l1b' '-- END import-for
 [[ "$(sha $F_FOER)" == $SHA_FOER ]] || stop "før-filen har sha256 $(sha $F_FOER), forventet $SHA_FOER"
 [[ "$(sha $F_LAASE)" == $SHA_LAASE ]] || stop "låserapporten har sha256 $(sha $F_LAASE), forventet $SHA_LAASE"
 [[ "$(sha $F_MAAL)" == $SHA_MAAL ]] || stop "målingen har sha256 $(sha $F_MAAL), forventet $SHA_MAAL"
+[[ "$(sha $F_DDLF)" == $SHA_DDLF ]] || stop "DDL-fortryd-filen har sha256 $(sha $F_DDLF), forventet $SHA_DDLF"
+[[ "$(sha $F_KAT)" == $SHA_KAT ]] || stop "katalogsnapshottet har sha256 $(sha $F_KAT), forventet $SHA_KAT"
+KOPI=${DB[1,50]}_ddlfortryd
 ENHEDER=(import-rygrad-l1b import-fortryd-l1b import-evidens-l1a creation-import-l0 kortredaktoer-602 steder-kontekst steder-navneform)
 for e in $ENHEDER; do udtraek $REPO/db-verify.sql "-- BEGIN-VERIFY $e" "-- END-VERIFY $e" $T/v-$e.sql; done
 
@@ -94,6 +103,8 @@ foer() {
   res "Før-måling: tilstand $2; $(grep -oE 'L1B_(GRAENSER|OPERATIONER|AABNE_BATCHES|IMPORTER|ANDRE_SESSIONER): .*' $1 | tr '\n' ' ')"
 }
 foer $UD/02-foer.txt foer
+"${P[@]}" -q -f $F_KAT -o $UD/02-katalog-foer.tsv || stop "katalogsnapshottet fejlede"
+res "Katalog før blokkene: $(wc -l < $UD/02-katalog-foer.tsv | tr -d " ") objekter"
 grep -E '^ (public|private)\.' $UD/02-foer.txt | sed 's/^/   /' || true
 
 # (3)/(5) en blok som i prod: før-måling (forvent) + \timing + blok + låserapport i ÉN transaktion
@@ -129,6 +140,37 @@ foer $UD/06-efter.txt efter
 # (7) verify-enhederne (hver i sin læsende transaktion)
 fejl=0
 for e in $ENHEDER; do enhed $e || fejl=1; done
+
+# (7b) DDL-fortryd på en ny kopi: som prod-scriptets fortryd-ddl --jeg-mener-det, derefter før-målingen og katalogpariteten
+createdb -T "$DB" "$KOPI" || stop "kan ikke lave kopien $KOPI (findes den allerede? slet den selv)"
+P2=(psql -X -v ON_ERROR_STOP=1 -d "$KOPI")
+t=$EPOCHREALTIME
+if "${P2[@]}" -1 -v forvent=efter -f $F_FOER -c '\timing on' -f $F_DDLF -f $F_LAASE > $UD/07b-ddl-fortryd.txt 2>&1 \
+   && grep -q L1B_DDL_FORTRYD_OK $UD/07b-ddl-fortryd.txt; then
+  res "DDL-fortryd på $KOPI: $(ms_siden $t) ms i alt; sætninger: $(timing $UD/07b-ddl-fortryd.txt)"
+  awk -F'|' '$1 ~ /Lock *$/ && $1 !~ /AccessShareLock/{gsub(/^ +| +$/,"",$1); gsub(/^ +| +$/,"",$3); print $1 " på: " $3}' $UD/07b-ddl-fortryd.txt \
+    | while read -r l; do res "DDL-fortryd $l"; done
+  if "${P2[@]}" -1 -c 'SET TRANSACTION READ ONLY' -f $F_FOER > $UD/07b-foer.txt 2>&1 && grep -q 'L1B_FOER_OK: tilstand foer' $UD/07b-foer.txt \
+     && grep -q L1B_MD5_OK $UD/07b-foer.txt; then
+    res "DDL-fortryd: før-målingen giver tilstand foer og 65725957's md5'er"
+  else
+    res "DDL-fortryd: før-målingen giver IKKE tilstand foer — $(grep -m1 -oE 'L1B_[A-Z_]+: .*|ERROR.*' $UD/07b-foer.txt | cut -c1-200)"; fejl=1
+  fi
+  "${P2[@]}" -q -f $F_KAT -o $UD/07b-katalog-fortrudt.tsv || stop "katalogsnapshottet af kopien fejlede"
+  if cmp -s $UD/02-katalog-foer.tsv $UD/07b-katalog-fortrudt.tsv; then
+    res "DDL-fortryd: kataloget er identisk med før blokkene ($(wc -l < $UD/07b-katalog-fortrudt.tsv | tr -d " ") objekter)"
+  else
+    res "DDL-fortryd: kataloget AFVIGER fra før blokkene ($(diff $UD/02-katalog-foer.tsv $UD/07b-katalog-fortrudt.tsv | grep -c '^[<>]') linjer; se diff af 02-katalog-foer.tsv og 07b-katalog-fortrudt.tsv)"; fejl=1
+  fi
+  if "${P2[@]}" -1 -v forvent=efter -f $F_FOER -f $F_DDLF > $UD/07b-igen.txt 2>&1; then
+    res "DDL-fortryd: anden kørsel blev IKKE afvist"; fejl=1
+  else
+    res "DDL-fortryd: anden kørsel afvist ($(grep -m1 -oE 'L1B_[A-Z_]+' $UD/07b-igen.txt))"
+  fi
+else
+  res "DDL-fortryd på $KOPI: FEJLEDE — $(grep -m1 -oE 'L1B_[A-Z_]+: .*|ERROR.*' $UD/07b-ddl-fortryd.txt | cut -c1-200)"; fejl=1
+fi
+res "Kopien $KOPI er efterladt (rummer prod-kopiens data): slet den selv med dropdb, når prøven er noteret"
 
 # (8) målinger på en opdigtet import (rulles tilbage)
 t=$EPOCHREALTIME
