@@ -26,6 +26,26 @@ teknisk-maalarkitektur, status). `status.md` er fra 7/12 og siger »næste L1b«
    afgøres med projektejeren (krydstjek, identitet A og B, dødsgrundlag ca. 29, køn). Stop ved hvert kortsæt.
    Kopibevis i `docs/superpowers/plans/7b-l1b/kopibevis.md`. Kan ikke laves i skyen.
 
+3. **Valgfri opgave 2 (kan laves i skyen, egen PR ved siden af PR 4):** L1b's tre rester i én lille PR, gren
+   `fix/7b-l1b-rester` fra `main`. PR 4 må ikke have DDL (planen), derfor en separat PR. Den giver en ny navngiven
+   DDL-blok (fx `import-l1b-rester`) sidst i `db-migrations.sql`, samme mønster som `import-fortryd-l1b`: ens krop i
+   `schema.sql`, verify-enhed i `db-verify.sql`, opgraderingstest fra prods commit (main efter #732, `a76db943`; se
+   `tests/sql/test-import-fortryd-upgrade.sh` for mønstret) og en DDL-fortryd. **Prod-DDL'en kører projektejeren på sin
+   Mac efter grøn CI og en generalprøve** (runbook-mønster: `docs/runbooks/2026-12-20-7b-l1b-import-ddl.md`,
+   `tools/7b-l1b-ddl/koer-blok.zsh`).
+   - **(a) Indeks på tre fremmednøgler:** `private.creation_import(source_id)`,
+     `private.creation_import_fortrydelse(batch_id)`, `private.creation_import_udskudt(interpretation_id)`. Tabellerne er
+     tomme i prod, så `CREATE INDEX` (ikke `CONCURRENTLY`) i blokken er billigt.
+   - **(b) Hurtigere `private.import_vindue_vurder(uuid, boolean)`** (`schema.sql` ~linje 35216). Værste fald er en
+     sekventiel gennemgang af `change_event` i intervallet; generalprøven målte 134 s ved 1,2 mio. syntetiske hændelser
+     (prods statement_timeout er 2 min). Find et indeks eller en omskrivning, der gør opslaget uafhængigt af
+     historikkens længde, og mål med testen i `tests/sql/` (vinduesmålingen i `docs/runbooks/2026-12-20-7b-l1b-maaling.sql`
+     og `docs/runbooks/2026-12-20-7b-l1b-generalproeve.zsh`). Funktionens adfærd må ikke ændres; kun tiden.
+   - **(c) Forældreløs børneklausul:** efter en fortrydelse står én `boerneklausul-v1`-fortolkning (v1, `proposed`)
+     tilbage pr. fortrudt kørsel (`pr3-afgoerelser.md` §15 rest a, og B50a). Analysér først, om fortrydelsen skal
+     fjerne den, eller om den skal markeres død, så den ikke vises i arket. Fremlæg valget for projektejeren før kode.
+     Skelet-invarianten i `tests/sql/import-kontrol/skelet.sql` skal følge med.
+
 ## Arbejdsform (projektejerens valg)
 
 - Plan-udførelse med subagenter: Sonnet koder, Opus (effort high) reviewer hver opgave, Fable til slutreview af hele
@@ -40,7 +60,7 @@ teknisk-maalarkitektur, status). `status.md` er fra 7/12 og siger »næste L1b«
 - Ret aldrig en tests forventning for at få den grøn uden at kunne pege på den kodeændring, der begrunder det.
 - Eksempeldata i tests og docs skal være opdigtede (repoet er offentligt).
 
-## Kendte rester fra L1b (kan tages med eller få eget issue)
+## Kendte rester fra L1b (detaljer i opgave 2 ovenfor; resten af listen i `pr3-afgoerelser.md` §15)
 
 - Tre fremmednøgler uden indeks: `creation_import.source_id`, `creation_import_fortrydelse.batch_id`,
   `creation_import_udskudt.interpretation_id` (Supabase performance-advisor, INFO).
