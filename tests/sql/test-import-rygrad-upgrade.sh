@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 7b L1b. Brug fra repo-roden på en lokal, disponibel PostgreSQL-server:
 #   bash tests/sql/test-import-rygrad-upgrade.sh <database-præfiks> <prod-base-commit>
-# Basen slutter med byejendom-ejerforhold (prod efter 20/12 §97). De to nyoprettede databaser bevares til inspektion.
+# Basen slutter med biografi-forlaengelse (prod efter 20/12 §99). De to nyoprettede databaser bevares til inspektion.
 set -euo pipefail
 
 name=${1:?database-praefiks}
@@ -23,8 +23,8 @@ enhed=import-rygrad-l1b
 for fil in schema.sql db-migrations.sql db-rls.sql; do
   git show "$base:$fil" > "$tmp/base-$fil" || fail "$fil mangler ved $base"
 done
-[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END byejendom-ejerforhold' ] ||
-  fail "basens db-migrations.sql slutter ikke med byejendom-ejerforhold"
+[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END biografi-forlaengelse' ] ||
+  fail "basens db-migrations.sql slutter ikke med biografi-forlaengelse"
 
 udsnit() {
   awk -v fra="$2" -v til="$3" '

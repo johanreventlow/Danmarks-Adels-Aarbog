@@ -827,7 +827,7 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold og biografi-forlaengelse er pensioneret
-      # (tests/ikke-i-ci.txt): deres blokke står ikke længere sidst. 7b L1b's rygrad-test nedenfor bygger på prods SQL efter §97.
+      # (tests/ikke-i-ci.txt): deres blokke står ikke længere sidst. 7b L1b's rygrad-test nedenfor bygger på prods SQL efter §99.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -835,8 +835,8 @@ jobs:
         run: bash tests/sql/test-steder-struktur-samtidig.sh ci_steder_struktur
       - name: Opgradering fra prods skema (7b L1b · rygrad)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # 65725957 = main efter PR #750 med prods SQL efter 20/12 §97 (byejendom-ejerforhold).
-        run: bash tests/sql/test-import-rygrad-upgrade.sh ci_rygrad_upgrade 65725957eb25298f3137b8af50da2771ca8e899b
+        # 11aa55f3 = main efter PR #761 med prods SQL efter 20/12 §99 (biografi-forlaengelse).
+        run: bash tests/sql/test-import-rygrad-upgrade.sh ci_rygrad_upgrade 11aa55f3960b45be96a221e69bd21fabd50ab966
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
