@@ -101,7 +101,7 @@ def test_kort_stopper_kaeden():
     st = kg.identitet_status(gate, pakke)
     assert st["status"] == "venter_paa_identitet"
     assert st["aabne_kort"] == [{"persona_key": "p3", "klynge_id": "k-p3", "aarsag": ["prod_kandidat"]}]
-    assert kg.EXIT_IDENTITET == 6 and kg.EXIT_IDENTITET not in rc.EXIT.values()
+    assert kg.EXIT_IDENTITET == 6 == rc.EXIT["venter_paa_identitet"]   # 20e: koden er flyttet ind i kædens EXIT
 
 
 def test_afgjort_kort_slipper_kaeden_igennem():

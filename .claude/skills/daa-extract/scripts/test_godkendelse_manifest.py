@@ -148,7 +148,7 @@ def _kort_valg(gate, persona, valg):
     return _afg(kg.persona_noegle(persona), kg.persona_input_sha256(gate, k), valg)
 
 
-DOEDS = bim.doedsgrundlag("rygrad:r-1", [1950, 2001], False)
+DOEDS = bim.doedsgrundlag("rygrad:r-1", [1950, 2001], False, 1906)
 SLAEGT = {"record_key": "rygrad:r-9", "struktur_noegler": ["testslaegt-a", "testslaegt-b"]}
 DOEDS_NOEGLE = {"record_key": "rygrad:r-1", "klasse": "person_from_persona"}
 SLAEGT_NOEGLE = {"record_key": "rygrad:r-9", "klasse": "disposition"}
@@ -180,7 +180,7 @@ def _pakke():
 
 
 def _disp(gate, pakke, **o):
-    kw = {"gate": gate, "oprettelsesposter": {KLYNGE_AB: "rygrad:p-2"}, "doedsgrundlag": [{"noegle": DOEDS_NOEGLE, "grundlag": DOEDS}],
+    kw = {"gate": gate, "doedsgraense": 1906, "oprettelsesposter": {KLYNGE_AB: "rygrad:p-2"}, "doedsgrundlag": [{"noegle": DOEDS_NOEGLE, "grundlag": DOEDS}],
           "slaegt": [SLAEGT], "elementer": [HOVEDPOST, AEGTESKAB, KLAUSUL], "par": [PAR]}
     kw.update(o)
     return bim.dispositioner_fra_pakke(pakke, **kw)
@@ -205,9 +205,19 @@ def test_dispositioner_alle_arter():
     assert len(d) == 11
 
 
+def test_doedskort_med_anden_graense_end_profilens_afvises():
+    gate, pakke = _pakke()
+    assert _kode(lambda: _disp(gate, pakke, doedsgraense=1900)).kode == "MANIFEST_DOEDSGRAENSE_AFVIGER"
+    ok = bim.doedsgrundlag("rygrad:r-3", [1800], False, 1900)
+    assert _kode(lambda: _disp(gate, pakke, doedsgrundlag=[{"noegle": {"record_key": "rygrad:r-3", "klasse": "person_from_persona"},
+                                                           "grundlag": ok}])).kode == "MANIFEST_DOEDSGRAENSE_AFVIGER"
+    assert _kode(lambda: bim.doedsgrundlag("p", [1800], True, 1907)).kode == "MANIFEST_GRUNDLAG_UGYLDIG"
+    assert _kode(lambda: _disp(gate, pakke, doedsgraense=True)).kode == "MANIFEST_PROFIL_UGYLDIG"
+
+
 def test_opfyldt_doedsregel_giver_ingen_raekke():
     gate, pakke = _pakke()
-    ok = bim.doedsgrundlag("rygrad:r-3", [1800], False)
+    ok = bim.doedsgrundlag("rygrad:r-3", [1800], False, 1906)
     d = _disp(gate, pakke, doedsgrundlag=[{"noegle": {"record_key": "rygrad:r-3", "klasse": "person_from_persona"}, "grundlag": ok}])
     assert not [r for r in d if r["art"] == "doedsgrundlag"]
 
@@ -272,7 +282,7 @@ def test_klyngevalg_paa_kort_kraever_oprettelsespost_i_samme_klynge():
     pakke["afgoerelser"] = [_kort_valg(gate, "rygrad:p-4", "klynge"), _kort_valg(gate, "rygrad:p-6", "ny_person"),
                             _kort_valg(gate, "rygrad:p-5", "ny_person")]
     # p-6 er oprettelsesposten, men har selv valgt ny_person: serveren ville afvise medlemmet.
-    e = _kode(lambda: bim.dispositioner_fra_pakke(pakke, gate=gate, oprettelsesposter={KLYNGE_AB: "rygrad:p-2", H("4"): "rygrad:p-6"}))
+    e = _kode(lambda: bim.dispositioner_fra_pakke(pakke, gate=gate, doedsgraense=1906, oprettelsesposter={KLYNGE_AB: "rygrad:p-2", H("4"): "rygrad:p-6"}))
     assert e.kode == "MANIFEST_OPRETTELSESPOST_MANGLER"
 
 
@@ -349,7 +359,7 @@ def _alt(gate, pakke, vend, valg_p4="kort_samme"):
     g["klynger"] = list(r(g["klynger"]))
     pk["afgoerelser"] = list(r(pk["afgoerelser"]))
     d = bim.dispositioner_fra_pakke(
-        pk, gate=g, oprettelsesposter={KLYNGE_AB: "rygrad:p-2"}, doedsgrundlag=[{"noegle": DOEDS_NOEGLE, "grundlag": DOEDS}],
+        pk, gate=g, doedsgraense=1906, oprettelsesposter={KLYNGE_AB: "rygrad:p-2"}, doedsgrundlag=[{"noegle": DOEDS_NOEGLE, "grundlag": DOEDS}],
         slaegt=[SLAEGT], elementer=list(r([HOVEDPOST, AEGTESKAB, KLAUSUL])), par=[PAR])
     s3 = list(r([{"batch_id": B1, "manifest_text": "{}"}, {"batch_id": B2, "manifest_text": "[]"}]))
     godk = bim.byg_import_godkendelse(H("1"), sha, s3, list(r(d)))

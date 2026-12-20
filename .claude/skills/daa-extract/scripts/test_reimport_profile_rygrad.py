@@ -167,3 +167,11 @@ def test_byggeren_afviser_profil_uden_gyldig_graense(graense):
     with pytest.raises(bim.ManifestFejl) as e:
         bim.doedsgrundlag_for_profil(profil, "p", [1850], False)
     assert e.value.kode == "MANIFEST_PROFIL_UGYLDIG"
+
+
+def test_kaedeprofilen_for_rygrad_bærer_doedsgraensen():
+    from reimport_profile import load_profile
+    kp = bim.kaedeprofil(load_profile(RYGRAD_FIL))
+    assert kp["doedsgraense"] == 1906
+    assert bim._valider_profil(kp)
+    assert "doedsgraense" not in bim.kaedeprofil(load_profile(PROFILER / "daa-2018-20-r2-persona-v1.json"))

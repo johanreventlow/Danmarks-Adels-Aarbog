@@ -183,7 +183,7 @@ def spring_valg(klasse: str) -> frozenset:
 #: større heltal som double, så runneren ville afvise manifestet (Codex MELLEM2). Byggeren afviser derfor selv over grænsen.
 SOURCE_ID_MAKS = 2_147_483_647
 PROFIL_NOEGLER = {"source_id", "profile_id", "profile_sha256"}
-PROFIL_VALGFRI = {"profiles", "klasser", "expected_counts", "fordeling"}
+PROFIL_VALGFRI = {"profiles", "klasser", "expected_counts", "fordeling", "doedsgraense"}
 #: De felter, en profil kan fordele elementer på (rettelsesrunde 1); se modulets docstring.
 FORDELINGSFELTER = ("observation_kind", "slug_sha256", "rule_version")
 #: schema.sql private.writer_config_helpost_kind: en profil uden helpost_observation_kind læser 'person_post'.
@@ -484,7 +484,7 @@ def byg_record_placement(element: dict, afgoerelse: dict, profil: dict) -> dict:
 # dødsgrundlaget og er autoriteten (schema.sql public.red_apply_reimport_person_from_persona).
 
 AAR_RE = re.compile(r"(?<![0-9])(1[0-9]{3}|20[0-9]{2})(?![0-9])")
-STANDARD_DOEDSGRAENSE = 1906
+DOEDSGRAENSE_MAKS = 1906  # som serveren (schema.sql: doedsgraense 1000-1906); ingen standardværdi, grænsen kommer fra profilen
 
 
 def aarstal_i_tekst(tekst: str) -> list[int]:
@@ -492,8 +492,7 @@ def aarstal_i_tekst(tekst: str) -> list[int]:
     return [int(m) for m in AAR_RE.findall(tekst)]
 
 
-def doedsgrundlag(persona_key: str, aarstal: list[int], doedsfaktum: bool,
-                  graense: int = STANDARD_DOEDSGRAENSE) -> dict:
+def doedsgrundlag(persona_key: str, aarstal: list[int], doedsfaktum: bool, graense: int) -> dict:
     """Dødsgrundlaget for en persona: sorterede, distinkte årstal, om et dødsfaktum findes og grænseåret.
 
     `regel_opfyldt`: mindst ét årstal eller et dødsfaktum, og alle årstal <= grænsen (fail-closed).
@@ -505,7 +504,7 @@ def doedsgrundlag(persona_key: str, aarstal: list[int], doedsfaktum: bool,
     _grundlag_krav(isinstance(aarstal, list) and all(_heltal(a) and 1000 <= a <= 2099 for a in aarstal),
                    "aarstal er ugyldige")
     _grundlag_krav(isinstance(doedsfaktum, bool), "doedsfaktum er ikke boolsk")
-    _grundlag_krav(_heltal(graense) and 1000 <= graense <= 2100, "graense er ugyldig")
+    _grundlag_krav(_heltal(graense) and 1000 <= graense <= DOEDSGRAENSE_MAKS, "graense er ugyldig")
     grund = {"persona_key": persona_key, "aarstal": sorted(set(aarstal)), "doedsfaktum": doedsfaktum,
              "graense": graense}
     opfyldt = (bool(grund["aarstal"]) or doedsfaktum) and all(a <= graense for a in grund["aarstal"])
@@ -1366,7 +1365,7 @@ def _afgjort_kort(pakke: dict, noegle: dict, grundlag: dict) -> dict | None:
     return _kortafgoerelse(pakke, noegle, input_sha256(kg.KORT_ART, grundlag))
 
 
-def dispositioner_fra_pakke(pakke: dict, *, gate: dict, oprettelsesposter: dict | None = None, doedsgrundlag: list[dict] = (),
+def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, oprettelsesposter: dict | None = None, doedsgrundlag: list[dict] = (),
                             slaegt: list[dict] = (), elementer: list[dict] = (), par: list[dict] = ()) -> list[dict]:
     """Én liste dispositionsrækker (art, noegle, vaerdi[, person_id]), sorteret på (art, noegle), til import_godkendelse.
 
@@ -1382,11 +1381,14 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, oprettelsesposter: dict 
     Et kort uden afgørelse i pakken (identitet, doedsgrundlag, slaegt) er MANIFEST_KORT_AABENT med arten; dublet (art, noegle)
     er MANIFEST_DISPOSITION_DUBLET. Ingen række bygges af et åbent kort."""
     validate_package(pakke)
+    _grundlag_krav(rp._doedsgraense_ok(doedsgraense), "doedsgraense (fra profilen) er ugyldig", kode="MANIFEST_PROFIL_UGYLDIG")
     rk = list(_identitetsraekker(gate, pakke, oprettelsesposter or {}))
     for d in doedsgrundlag:
         felt = "record_key" if "record_key" in d["noegle"] else "persona_key"
         _grundlag_krav(set(d) == {"noegle", "grundlag"} and set(d["noegle"]) == {felt, "klasse"} and d["noegle"]["klasse"] == "person_from_persona"
                        and _doedsgrundlag_ens(d["grundlag"]), "doedsgrundlag-input er ugyldigt")
+        _grundlag_krav(d["grundlag"]["graense"] == doedsgraense, "doedsgrundlagets graense er ikke profilens",
+                       kode="MANIFEST_DOEDSGRAENSE_AFVIGER")
         if d["grundlag"]["regel_opfyldt"]:
             continue
         a = _afgjort_kort(pakke, d["noegle"], d["grundlag"])
@@ -1884,6 +1886,8 @@ def kaedeprofil(profil: dict) -> dict:
         ud["fordeling"] = {"slug_sha256": hashlib.sha256(slug.encode("utf-8")).hexdigest()}
         return ud
     ud["expected_counts"] = dict(profil["expected_counts"])
+    if profil.get("profile_schema_version") == rp.RYGRAD_PROFILE_SCHEMA_VERSION:
+        ud["doedsgraense"] = profil["writer_config"]["doedsgraense"]   # dødsgrundlaget bindes til profilens grænse
     if klasse in OBSERVATIONSART_KLASSER:
         ud["fordeling"] = {"observation_kind": profil["writer_config"].get("helpost_observation_kind", STANDARD_HELPOST)}
     elif klasse == "header_evidence":

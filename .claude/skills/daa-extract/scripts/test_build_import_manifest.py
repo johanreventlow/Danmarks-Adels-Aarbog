@@ -1487,7 +1487,7 @@ def rigtige_kaedeprofilfiler():
     assert len(headere) == 1, "forventede præcis én headerprofil"
     rendition = headere[0]["writer_config"]["rendition_key"]
     filer = [f for f, p in alle.items() if p["profile_schema_version"] in bim.PROFILSKEMA_KLASSE
-             and p["profile_schema_version"] != "reimport-rygrad-profile-v1"  # L1b's batchprofil er ikke med i L1a-kæden
+             and isinstance(bim.PROFILSKEMA_KLASSE[p["profile_schema_version"]], str)  # L1b's batchprofil (flere klasser) er ikke med i L1a-kæden
              and (p["profile_schema_version"] == "ny-slaegt-struktur-profile-v1"
                   or p["writer_config"].get("rendition_key") == rendition)]
     return filer

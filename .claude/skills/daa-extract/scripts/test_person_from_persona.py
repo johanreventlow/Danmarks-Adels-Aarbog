@@ -18,25 +18,25 @@ VEKTOR_SHA = bim._sha(VEKTOR_GRUNDLAG)
 
 
 def test_doedsgrundlag_regel():
-    g = bim.doedsgrundlag("testpost-0001", [1840, 1790, 1840], True)
+    g = bim.doedsgrundlag("testpost-0001", [1840, 1790, 1840], True, 1906)
     assert g["aarstal"] == [1790, 1840] and g["graense"] == 1906
     assert g["regel_opfyldt"] is True
     assert g["sha256"] == VEKTOR_SHA
     # sent aar afviser reglen; intet aar og intet faktum afviser reglen
-    assert bim.doedsgrundlag("p", [1790, 1950], True)["regel_opfyldt"] is False
-    assert bim.doedsgrundlag("p", [], False)["regel_opfyldt"] is False
+    assert bim.doedsgrundlag("p", [1790, 1950], True, 1906)["regel_opfyldt"] is False
+    assert bim.doedsgrundlag("p", [], False, 1906)["regel_opfyldt"] is False
     # kun dødsfaktum, uden årstal, er nok
-    assert bim.doedsgrundlag("p", [], True)["regel_opfyldt"] is True
+    assert bim.doedsgrundlag("p", [], True, 1906)["regel_opfyldt"] is True
     # profilens grænse
     assert bim.doedsgrundlag("p", [1850], False, 1800)["regel_opfyldt"] is False
     assert bim.doedsgrundlag("p", [1800], False, 1800)["regel_opfyldt"] is True
 
 
 def test_doedsgrundlag_sha_afhaenger_af_alle_felter():
-    a = bim.doedsgrundlag("p", [1800], True)["sha256"]
-    assert a != bim.doedsgrundlag("q", [1800], True)["sha256"]
-    assert a != bim.doedsgrundlag("p", [1801], True)["sha256"]
-    assert a != bim.doedsgrundlag("p", [1800], False)["sha256"]
+    a = bim.doedsgrundlag("p", [1800], True, 1906)["sha256"]
+    assert a != bim.doedsgrundlag("q", [1800], True, 1906)["sha256"]
+    assert a != bim.doedsgrundlag("p", [1801], True, 1906)["sha256"]
+    assert a != bim.doedsgrundlag("p", [1800], False, 1906)["sha256"]
     assert a != bim.doedsgrundlag("p", [1800], True, 1900)["sha256"]
 
 
@@ -46,9 +46,9 @@ def test_aarstal_regex():
 
 def test_doedsgrundlag_ugyldigt_input():
     with pytest.raises(bim.ManifestFejl):
-        bim.doedsgrundlag("", [1800], True)
+        bim.doedsgrundlag("", [1800], True, 1906)
     with pytest.raises(bim.ManifestFejl):
-        bim.doedsgrundlag("p", [999], True)
+        bim.doedsgrundlag("p", [999], True, 1906)
 
 
 def _element(**g):

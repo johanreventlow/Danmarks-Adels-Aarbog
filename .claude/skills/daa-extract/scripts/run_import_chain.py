@@ -92,9 +92,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
@@ -108,6 +110,7 @@ from afgoerelsespakke import (  # noqa: E402
 from build_creation_preview import preview_bytes  # noqa: E402
 from build_source_evidence_manifest import er_unummereret_record_key  # noqa: E402
 from compare_interpretation_proposal_projection import strict_json_loads  # noqa: E402
+import kandidatgate as kg  # noqa: E402
 from krydstjek_placering import krydstjek_port  # noqa: E402
 from private_io import PrivateIOError, write_private_replace  # noqa: E402
 from reimport_profile import ProfileError, load_profile  # noqa: E402
@@ -131,7 +134,8 @@ OK_STATUS = ("finalized", "already_applied")
 PROEVE_STATUS = ("already_applied", "finalized")
 #: Exitkoderne pr. kørselsstatus. KaedeFejl (afvist før noget kører) giver også 2.
 EXIT = {"faerdig": 0, "klar_til_s3": 0, "stoppet": 2, "venter_paa_autorisation": 3, "venter_paa_manifest": 4,
-        "venter_paa_krydstjek": 5}
+        "venter_paa_krydstjek": 5, "venter_paa_identitet": 6, "venter_paa_doedsgrundlag": 7, "venter_paa_koen": 8,
+        "venter_paa_disposition": 9, "venter_paa_daekning": 10, "venter_paa_tillaeg": 11}
 PREVIEW_FIL = "preview.json"
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -417,6 +421,17 @@ def _fejllinje(kode: int, status: "str | None", stderr: str) -> str:
     return f"RUNNER_FEJL: exit {kode}, status {status}" + (f", {linje[:200]}" if linje else "")
 
 
+#: Serverens kode, når et skelet-manifest (L1a, S3, relationspersonaer) allerede er finaliseret i en tidligere kørsel.
+GAMMEL_KOERSEL = "IMPORT_REPLAY_GAMMEL_KOERSEL"
+SKELET_GAMMEL_STATUS = "skelet_fra_tidligere_koersel"
+
+
+def _gammel_koersel(kode: int, stderr: str) -> bool:
+    """Å6: prøven fejlede, og første stderr-linje bærer GAMMEL_KOERSEL (et skelet er så færdigt i en tidligere kørsel)."""
+    linje = next((l for l in stderr.splitlines() if l.strip()), "")
+    return kode != 0 and GAMMEL_KOERSEL in linje
+
+
 def _registrerede_s3_profiler(basis: Path, pakke: dict, filer: dict) -> dict:
     """Registreringen fra fase 1 bestemmer, om der er S3-batches."""
     kode = PROFILREGISTRERING_AFVIGER
@@ -473,7 +488,10 @@ def _s3_replay(kaede, profiler, manifester, s3_sha, s1_records, runner):
 
     batches = {}
     for art in S3_ARTER:
-        exitcode, stdout, _ = runner(probes[art])
+        exitcode, stdout, stderr = runner(probes[art])
+        if _gammel_koersel(exitcode, stderr):   # Å6: S3 er skelet; batchen er finaliseret i en tidligere kørsel
+            batches[art] = None
+            continue
         result = _runner_resultat(stdout)
         batch_id = result.get("batch_id")
         _krav(exitcode == 0 and result.get("status") == "already_applied"
@@ -858,6 +876,9 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
         proeve = _runner_status(stdout)
         post = {"navn": s["navn"], "klasse": s["klasse"], "proeve": proeve, "exit": kode, "status": proeve}
         rapport.append(post)
+        if _gammel_koersel(kode, stderr):   # Å6: L1a er skelet; trinnet er færdigt i en tidligere kørsel
+            post["status"] = SKELET_GAMMEL_STATUS
+            continue
         if kode != 0 or proeve not in PROEVE_STATUS:
             return stop("stoppet", s, _fejllinje(kode, proeve, stderr))
         if proeve == "already_applied" or modus == "dry-run":
@@ -879,6 +900,340 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
     return resultat
 
 
+# --- 7b L1b Task 20e: rygradsdriveren -----------------------------------------------------------------------------------
+# Kører L1b-trinnene efter L1a-kæden (kaldes efter koer_kaede). Hvert runner-trin: udvælger (psql) -> åbne kort -> manifest
+# (bim.build_manifest, ét pr. trin med trinnets klasser) -> prøve -> autorisation -> apply. Se delplanen §3 20e.
+
+RYGRAD_PROFIL = "profiler/rygrad.json"             #: rygradsprofilen, relativt til kædefilen; dens sha står i afgørelsespakken
+RYGRAD_AUTORISATIONER = "rygrad-autorisationer.json"   #: {"<trinnavn>": {"manifest_sha256": hex64, "authorization": {"id": uuid}}}
+RYGRAD_MAPPE = "rygrad"
+IMPORT_STATUS_TILLADT = ("forberedt", "delvist skrevet")
+KORT_ARTER = ("identitet", "doedsgrundlag", "koen", "disposition", "daekning")
+KANDIDAT_SKRIVER = HER.parents[3] / "packages" / "identity-candidates" / "sql" / "write-candidates.sql"
+#: Tillægsgodkendelsen (Å1) findes ikke på serveren endnu: driveren stopper ved trinnet, indtil den gør (tests sætter den til True).
+TILLAEG_UNDERSTOETTET = False
+#: Udvælgerens JSON pr. form: {import_id, koersel, kort} plus disse nøgler (STUB: den fulde, klassevise kontrakt hører til 20f).
+UDVAELG_EKSTRA = {"elementer": {"elementer"}, "manifest": {"manifest"},
+                  "godkendelse": {"doedsgrundlag", "slaegt", "disposition", "par", "oprettelsesposter", "s3_manifester"}}
+#: Trinrækkefølgen (Å3; dispositionerne samles i godkendelsen, så de har intet eget trin). `udvaelger` er en læse-kun SQL-fil fra 20g.
+RYGRAD_TRIN: tuple = (
+    {"navn": "klynge-a", "art": "gate", "led": "A"},
+    {"navn": "godkendelse", "art": "runner", "klasser": ("import_godkendelse",), "form": "godkendelse",
+     "udvaelger": "udvaelg_godkendelse.sql"},
+    {"navn": "accept", "art": "runner", "klasser": ("interpretation_accept",), "form": "elementer",
+     "udvaelger": "udvaelg_accept.sql"},
+    {"navn": "s5", "art": "runner", "klasser": ("person_from_persona",), "form": "elementer",
+     "udvaelger": "udvaelg_person_from_persona.sql"},
+    {"navn": "identitetsregel", "art": "runner", "klasser": ("identity_rule",), "form": "elementer",
+     "udvaelger": "udvaelg_identitetsregel.sql"},
+    {"navn": "s7a", "art": "runner", "klasser": ("fact_create",), "form": "elementer", "udvaelger": "udvaelg_fact_create.sql"},
+    {"navn": "koen", "art": "runner", "klasser": ("koen_rule",), "form": "elementer", "udvaelger": "udvaelg_koen_rule.sql"},
+    # Relationspersonaer har deres egen profil (20g); indtil da leverer udvælgeren det færdige skelet-manifest.
+    {"navn": "relationspersona", "art": "runner", "klasser": ("relation_persona",), "form": "manifest",
+     "udvaelger": "udvaelg_relationspersona.sql"},
+    {"navn": "aegtefaelle-navn", "art": "runner", "klasser": ("spouse_name",), "form": "elementer",
+     "udvaelger": "udvaelg_spouse_name.sql"},
+    {"navn": "aegtefaelle-accept", "art": "runner", "klasser": ("interpretation_accept",), "form": "elementer",
+     "udvaelger": "udvaelg_relationspersona_accept.sql"},
+    {"navn": "klynge-b", "art": "gate", "led": "B"},
+    {"navn": "tillaeg", "art": "runner", "klasser": ("import_godkendelse",), "form": "elementer",
+     "udvaelger": "udvaelg_tillaeg.sql", "tillaeg": True},
+    {"navn": "s6", "art": "runner", "klasser": ("spouse_create",), "form": "elementer", "udvaelger": "udvaelg_spouse_create.sql"},
+    {"navn": "s7a-aegtefaelle", "art": "runner", "klasser": ("fact_create",), "form": "elementer",
+     "udvaelger": "udvaelg_fact_create_aegtefaelle.sql"},
+    {"navn": "daekning", "art": "daekning"},
+    {"navn": "s8-familie", "art": "runner", "klasser": ("family_create", "interpretation_accept", "family_marriage"),
+     "form": "elementer", "udvaelger": "udvaelg_familie.sql"},
+    {"navn": "s8-medlemskab", "art": "runner", "klasser": ("membership_create",), "form": "elementer",
+     "udvaelger": "udvaelg_membership_create.sql"},
+    {"navn": "skrevet", "art": "skrevet"},
+)
+
+
+def standard_gate(eksport: dict, led: str) -> dict:
+    """import-gate (node) for en eksport. Eksporten rummer fornavne: den skrives privat i en midlertidig mappe, som slettes."""
+    with tempfile.TemporaryDirectory() as mappe:
+        inp, ud = Path(mappe) / "input.json", Path(mappe) / "gate.json"
+        write_private_replace(inp, json.dumps(eksport, ensure_ascii=False))
+        r = subprocess.run(["npm", "run", "cli", "-w", "@daa/identity-candidates", "--", "import-gate", "--input", str(inp),
+                            "--led", led, "--out", str(ud)], capture_output=True, text=True, cwd=HER.parents[3])
+        if r.returncode != 0:
+            linje = next((l for l in r.stderr.splitlines() if l.strip()), "")
+            raise KaedeFejl("KAEDE_GATE_FEJL", f"led {led}: exit {r.returncode}, {linje[:200]}")
+        return _laes_json(ud, "KAEDE_GATE_FEJL")
+
+
+def _psql_json(psql: PsqlKalder, fil: Path, variabler: dict, kode: str, hvad: str) -> Any:
+    """psql-uddata som JSON; kun første stderr-linje (højst 200 tegn) bringes videre, stdout aldrig (kan rumme navne)."""
+    try:
+        exitkode, stdout, stderr = psql(fil, variabler)
+    except (OSError, UnicodeError) as fejl:
+        raise KaedeFejl(kode, f"{hvad}: {type(fejl).__name__}") from None
+    if exitkode != 0:
+        linje = next((l for l in stderr.splitlines() if l.strip()), "")
+        raise KaedeFejl(kode, f"{hvad}: psql exit {exitkode}" + (f", {linje[:200]}" if linje else ""))
+    try:
+        strict_json_loads(stdout)
+        return json.loads(stdout)
+    except (ValueError, TypeError):
+        raise KaedeFejl(kode, f"{hvad}: psql-uddata er ikke JSON") from None
+
+
+def _skriv_rygrad(sti: Path, data: "str | bytes") -> None:
+    try:
+        write_private_replace(sti, data)
+    except (OSError, PrivateIOError) as fejl:
+        raise KaedeFejl("KAEDE_RYGRAD_SKRIV_FEJL", f"{sti.name}: {type(fejl).__name__}") from None
+
+
+class _Venter(Exception):
+    """Kæden stopper med denne status (venter_paa_<art>, venter_paa_autorisation, stoppet)."""
+
+    def __init__(self, status: str, **ekstra):
+        self.status, self.ekstra = status, ekstra
+        super().__init__(status)
+
+
+class _Rygrad:
+    def __init__(self, basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, koersel):
+        self.basis, self.import_id, self.modus, self.runner, self.psql, self.gate = basis, kaede["import_id"], modus, runner, psql, gate
+        self.actor, self.kp, self.pakke, self.s3_pakke_sha, self.koersel = actor, kp, pakke, s3_pakke_sha, koersel
+        self.pakke_a: "dict | None" = None
+        self.gates: dict = {}
+        self.rapport: list = []
+        self.frossen = basis / RYGRAD_MAPPE / f"k{koersel}"
+        # En tør kørsel skriver aldrig det frosne grundlag (et trin bygget uden de forrige anvendt må ikke genbruges), men læser det.
+        self.skriv = self.frossen if modus == "apply" else basis / RYGRAD_MAPPE / f"k{koersel}-proeve"
+        self.skriv.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.autor = self._laes_autorisationer()
+
+    def _laes_autorisationer(self) -> dict:
+        sti = self.basis / RYGRAD_AUTORISATIONER
+        if not sti.exists():
+            return {}
+        a = _laes_json(sti, "KAEDE_AUTORISATION_UGYLDIG")
+        _krav(isinstance(a, dict) and all(
+            isinstance(v, dict) and set(v) == {"manifest_sha256", "authorization"} and isinstance(v["manifest_sha256"], str)
+            and HEX64.fullmatch(v["manifest_sha256"]) and isinstance(v["authorization"], dict)
+            and set(v["authorization"]) == {"id"} and isinstance(v["authorization"]["id"], str)
+            and UUID_RE.fullmatch(v["authorization"]["id"]) for v in a.values()), "KAEDE_AUTORISATION_UGYLDIG")
+        return a
+
+    def vars(self, **ekstra) -> dict:
+        return {"import_id": self.import_id, "actor": self.actor, **ekstra}
+
+    def trin(self, nr: int, trin: dict) -> None:
+        art = trin["art"]
+        if art == "gate":
+            self.gate_trin(trin)
+        elif art == "daekning":
+            self.daekning(trin)
+        elif art == "skrevet":
+            self.skrevet(trin)
+        else:
+            self.runner_trin(nr, trin)
+
+    # -- kort --------------------------------------------------------------------------------------------------------
+    def tjek_kort(self, kort: list) -> None:
+        """Et kort er lukket af en afgørelse i pakken (art kort, samme nøgle og input_sha256); en forældet lukker det ikke."""
+        aabne = [k for k in kort if not any(a["art"] == kg.KORT_ART and a["noegle"] == k["noegle"]
+                                            and a["input_sha256"] == k["input_sha256"] for a in self.pakke["afgoerelser"])]
+        if aabne:
+            art = min((k["art"] for k in aabne), key=KORT_ARTER.index)
+            raise _Venter(f"venter_paa_{art}", aabne_kort=[
+                {"art": art, "noegle": k["noegle"], "grund": k["grund"]} for k in aabne if k["art"] == art])
+
+    # -- gate (klynge A/B) -------------------------------------------------------------------------------------------
+    def gate_trin(self, trin: dict) -> None:
+        led, fil = trin["led"], self.frossen / f"gate-{trin['led']}.json"
+        frys = self.modus == "apply"
+        if fil.exists():   # frosset: eksporten efter S5 ser importens egne personer og ville give et andet udfald
+            gate = _laes_json(fil, "KAEDE_FROSSEN_AFVIGER")
+        else:
+            _krav(self.gate is not None, "KAEDE_GATE_MANGLER", "angiv en gate-funktion")
+            eksport = _psql_json(self.psql, HER / "kandidatgate_eksport.sql", self.vars(), "KAEDE_GATE_EKSPORT_FEJL", f"led {led}")
+            gate = self.gate(eksport, led)
+        ny = kg.gate_til_pakke(gate, self.pakke)   # validerer gatens form
+        if frys and not fil.exists():
+            kandidater = gate.get("registrering")
+            if kandidater:   # egen transaktion uden for importbatchen; kun med --apply (den skriver til databasen)
+                _krav(isinstance(gate.get("registrering_run"), dict), "KAEDE_REGISTRERING_FEJL", "registrering_run mangler")
+                cand = self.frossen / f"kandidater-{led}.json"
+                _skriv_rygrad(cand, json.dumps({"run": gate["registrering_run"], "candidates": kandidater}, ensure_ascii=False))
+                kode, _, stderr = self.psql(KANDIDAT_SKRIVER, {"cand_file": str(cand), "actor": self.actor})
+                linje = next((l for l in stderr.splitlines() if l.strip()), "")
+                _krav(kode == 0, "KAEDE_REGISTRERING_FEJL", f"led {led}: psql exit {kode}" + (f", {linje[:200]}" if linje else ""))
+            _skriv_rygrad(fil, json.dumps(gate, ensure_ascii=False, sort_keys=True))
+        self.pakke, self.gates[led] = ny, gate
+        if led == "A":
+            self.pakke_a = ny
+        self.rapport.append({"navn": trin["navn"], "led": led, "status": "gate_klar"})
+        aabne = kg.aabne_kort(gate, ny)
+        if aabne:
+            raise _Venter("venter_paa_identitet", aabne_kort=aabne)
+
+    # -- runner-trin -------------------------------------------------------------------------------------------------
+    def valider_udvaelg(self, trin: dict, data: Any) -> list:
+        """STUB (20f erstatter den med klassevise former): udvælgerens JSON har præcis de lukkede nøgler og kørslens identitet."""
+        def krav(b: bool, hvorfor: str) -> None:
+            _krav(b, "KAEDE_UDVAELG_UGYLDIG", f"{trin['navn']}: {hvorfor}")
+        krav(isinstance(data, dict) and set(data) == {"import_id", "koersel", "kort"} | UDVAELG_EKSTRA[trin["form"]], "forkerte nøgler")
+        krav(data["import_id"] == self.import_id and data["koersel"] == self.koersel, "import_id eller koersel er ikke kørslens")
+        krav(isinstance(data["kort"], list), "kort skal være en liste")
+        for i, k in enumerate(data["kort"]):
+            krav(isinstance(k, dict) and set(k) == {"art", "noegle", "grund", "input_sha256"} and k["art"] in KORT_ARTER
+                 and isinstance(k["noegle"], dict) and k["noegle"] and isinstance(k["grund"], str)
+                 and isinstance(k["input_sha256"], str) and HEX64.fullmatch(k["input_sha256"]), f"kort[{i}] er ugyldigt")
+        if trin["form"] == "elementer":
+            krav(isinstance(data["elementer"], list), "elementer skal være en liste")
+            for i, e in enumerate(data["elementer"]):
+                krav(isinstance(e, dict) and e.get("dependency_class") in trin["klasser"], f"elementer[{i}]: klassen skal være trinnets")
+        return data["kort"]
+
+    def bygg(self, trin: dict) -> "tuple[bytes, dict] | None":
+        data = _psql_json(self.psql, HER / trin["udvaelger"], self.vars(koersel=str(self.koersel)), "KAEDE_UDVAELG_FEJL",
+                          trin["navn"])
+        self.tjek_kort(self.valider_udvaelg(trin, data))
+        if trin["form"] == "manifest":
+            m = data["manifest"]
+            _krav(isinstance(m, dict) and isinstance(m.get("operations"), list) and m.get("operationsklasse") == bim.SKELET
+                  and "koersel" not in m and isinstance(m.get("import"), dict) and m["import"].get("id") == self.import_id
+                  and isinstance(m.get("provenance"), dict) and isinstance(m["provenance"].get("database_preview_sha256"), str),
+                  "KAEDE_UDVAELG_UGYLDIG", f"{trin['navn']}: manifestet skal være et skelet for kørslens import")
+        else:
+            elementer = data["elementer"] if trin["form"] == "elementer" else [self.godkendelse_element(data)]
+            if not elementer:
+                return None
+            slettes = any(bim.OPERATIONSKLASSE.get(k) == bim.SLETTES for k in trin["klasser"])
+            preview = {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": elementer}
+            m = bim.build_manifest(self.pakke, {**self.kp, "klasser": list(trin["klasser"])}, preview, import_id=self.import_id,
+                                   kun_elementer=True, koersel=self.koersel if slettes else None)
+        if not m["operations"]:
+            return None
+        return bim.artifact_tekst(m).encode("utf-8"), m
+
+    def godkendelse_element(self, data: dict) -> dict:
+        """Godkendelsen som ét element: alle kendte dispositioner (identitet fra gate A, resten fra udvælgeren)."""
+        dispositioner = bim.dispositioner_fra_pakke(
+            self.pakke_a, gate=self.gates["A"], doedsgraense=self.kp["doedsgraense"], oprettelsesposter=data["oprettelsesposter"],
+            doedsgrundlag=data["doedsgrundlag"], slaegt=data["slaegt"], elementer=data["disposition"], par=data["par"])
+        sha = package_sha256(self.pakke_a)
+        return {"noegle": {"afgoerelse_sha256": sha}, "dependency_class": "import_godkendelse",
+                "grundlag": {"s3_pakke_sha256": self.s3_pakke_sha, "afgoerelse_sha256": sha,
+                             "s3_manifester": data["s3_manifester"], "dispositioner": dispositioner}}
+
+    def runner_trin(self, nr: int, trin: dict) -> None:
+        navn = trin["navn"]
+        if trin.get("tillaeg") and not TILLAEG_UNDERSTOETTET:
+            raise _Venter("venter_paa_tillaeg", fejl="KAEDE_TILLAEG_IKKE_UNDERSTOETTET: tillægsgodkendelsen findes ikke på serveren endnu")
+        slettes = any(bim.OPERATIONSKLASSE.get(k) == bim.SLETTES for k in trin["klasser"])
+        filnavn = f"{nr:02d}-{navn}.json"
+        frossen = self.frossen / filnavn
+        if frossen.exists():   # genkørsel: det frosne manifest bygges ikke igen (godkendelsen ville ellers drifte)
+            sti, raa = frossen, frossen.read_bytes()
+            try:
+                m = json.loads(raa.decode("utf-8"))
+                ok = m["import"]["id"] == self.import_id and (m.get("koersel") == self.koersel if slettes else "koersel" not in m)
+            except (ValueError, KeyError, TypeError):
+                ok = False
+            _krav(ok, "KAEDE_FROSSEN_AFVIGER", filnavn)
+        else:
+            bygget = self.bygg(trin)
+            if bygget is None:
+                self.rapport.append({"navn": navn, "status": "trin_tomt"})
+                return
+            raa, m = bygget
+            sti = self.skriv / filnavn
+            _skriv_rygrad(sti, raa)
+        filsha = hashlib.sha256(raa).hexdigest()
+        argv = ["--manifest", str(sti), "--manifest-sha256", filsha, "--preview-sha256", m["provenance"]["database_preview_sha256"]]
+        kode, stdout, stderr = self.runner([*argv, "--dry-run"])
+        proeve = _runner_status(stdout)
+        post = {"navn": navn, "manifest_sha256": filsha, "proeve": proeve, "exit": kode, "status": proeve}
+        self.rapport.append(post)
+        if not slettes and _gammel_koersel(kode, stderr):   # Å6: kun skelet; på et slettes-trin er koden en fejl
+            post["status"] = SKELET_GAMMEL_STATUS
+            return
+        if kode != 0 or proeve not in PROEVE_STATUS:
+            raise _Venter("stoppet", fejl=_fejllinje(kode, proeve, stderr))
+        if proeve == "already_applied" or self.modus == "dry-run":
+            return
+        a = self.autor.get(navn)
+        if a is None or a["manifest_sha256"] != filsha:
+            post["status"] = None
+            raise _Venter("venter_paa_autorisation")
+        kode, stdout, stderr = self.runner([*argv, "--apply", "--authorization", json.dumps(a["authorization"], separators=(",", ":"))])
+        status = _runner_status(stdout)
+        post.update(exit=kode, status=status)
+        if kode != 0 or status not in OK_STATUS:
+            raise _Venter("stoppet", fejl=_fejllinje(kode, status, stderr))
+
+    # -- dækning og skrevet ------------------------------------------------------------------------------------------
+    def daekning(self, trin: dict) -> None:
+        d = _psql_json(self.psql, HER / "rygrad_daekning.sql", self.vars(), "KAEDE_DAEKNING_FEJL", "dækning")
+        _krav(isinstance(d, dict) and _heltal(d.get("hul")) and d["hul"] >= 0 and isinstance(d.get("raekker"), list),
+              "KAEDE_DAEKNING_FEJL", "uddata har forkert form")
+        self.rapport.append({"navn": trin["navn"], "hul": d["hul"]})
+        if d["hul"] > 0:
+            raise _Venter("venter_paa_daekning", aabne_kort=d["raekker"])
+
+    def skrevet(self, trin: dict) -> None:
+        if self.modus != "apply":
+            return
+        res = _psql_json(self.psql, HER / "rygrad_skrevet.sql", self.vars(), "KAEDE_SKREVET_FEJL", "red_import_skrevet")
+        _krav(isinstance(res, dict) and res.get("status") == "skrevet", "KAEDE_SKREVET_FEJL", "importen blev ikke skrevet")
+        self.rapport.append({"navn": trin["navn"], "status": "skrevet"})
+
+
+def _rygrad_profil(basis: Path) -> dict:
+    """Rygradsprofilens kædeprofil; den ejer alle L1b-klasserne (trinnene får hver sin delmængde)."""
+    try:
+        kp = bim.kaedeprofil(load_profile(basis / RYGRAD_PROFIL))
+    except (ProfileError, bim.ManifestFejl) as fejl:
+        raise KaedeFejl("KAEDE_PROFIL_UGYLDIG", f"{RYGRAD_PROFIL}: {fejl}") from None
+    _krav("doedsgraense" in kp, "KAEDE_PROFIL_KLASSE_AFVIGER", f"{RYGRAD_PROFIL} er ikke en rygradsprofil")
+    return kp
+
+
+def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql: PsqlKalder = standard_psql,
+                s3_pakke_sha: str, afgoerelser: Path, afgoerelser_sha: str,
+                gate: "Callable[[dict, str], dict] | None" = None) -> dict:
+    """Kør L1b-trinnene (RYGRAD_TRIN) efter L1a-kæden (forudsætning: den er færdig; --rygrad i main sikrer det). Returnerer
+    {"status": "faerdig"|"stoppet"|"venter_paa_<art>"|"venter_paa_autorisation"|"venter_paa_tillaeg", "trin", "stoppet_ved"?,
+    "fejl"?, "aabne_kort"?}. KaedeFejl betyder, at intet er kørt. `afgoerelser` er L1b's afgørelsespakke (med rygradsprofilen og
+    kortenes afgørelser, bundet af `afgoerelser_sha` = filens sha256); `gate(eksport, led)` er import-gate."""
+    _krav(modus in ("dry-run", "apply"), "KAEDE_MODUS_UGYLDIG", modus)
+    _krav(isinstance(s3_pakke_sha, str) and HEX64.fullmatch(s3_pakke_sha), "KAEDE_S3_MANGLER", "angiv --s3-pakke-sha256")
+    sti = Path(sti)
+    basis = sti.parent
+    kaede = laes_kaede(sti)
+    actor = os.environ.get("DAA_REIMPORT_ACTOR_ID", "")
+    _krav(UUID_RE.fullmatch(actor) is not None, "KAEDE_AKTOER_MANGLER", "DAA_REIMPORT_ACTOR_ID skal være en uuid")
+    kp = _rygrad_profil(basis)
+    _krav(isinstance(afgoerelser_sha, str) and HEX64.fullmatch(afgoerelser_sha), "KAEDE_AFGOERELSER_UGYLDIG", "sha mangler")
+    pakke = _laes_json(Path(afgoerelser), "KAEDE_AFGOERELSER_UGYLDIG", sha=afgoerelser_sha)
+    try:
+        validate_package(pakke)
+    except PakkeFejl as fejl:
+        raise KaedeFejl("KAEDE_AFGOERELSER_UGYLDIG", str(fejl)) from None
+    _krav({"profile_id": kp["profile_id"], "profile_sha256": kp["profile_sha256"]} in pakke["profiles"],
+          "KAEDE_PROFIL_AFVIGER", "rygradsprofilen står ikke i afgørelsespakken med samme sha")
+    tilstand = _psql_json(psql, HER / "rygrad_tilstand.sql", {"import_id": kaede["import_id"]}, "KAEDE_TILSTAND_UGYLDIG", "tilstand")
+    _krav(isinstance(tilstand, dict) and set(tilstand) == {"import_id", "koersel", "status"}
+          and tilstand["import_id"] == kaede["import_id"] and _heltal(tilstand["koersel"]) and tilstand["koersel"] > 0
+          and isinstance(tilstand["status"], str), "KAEDE_TILSTAND_UGYLDIG")
+    _krav(tilstand["status"] in IMPORT_STATUS_TILLADT, "KAEDE_IMPORT_STATUS", f"importens status er {tilstand['status']!r}")
+    r = _Rygrad(basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, tilstand["koersel"])
+    for nr, trin in enumerate(RYGRAD_TRIN):
+        try:
+            r.trin(nr, trin)
+        except _Venter as v:
+            return {"status": v.status, "trin": r.rapport, "stoppet_ved": trin["navn"], **v.ekstra}
+        except (KaedeFejl, bim.ManifestFejl, kg.GateFejl, PakkeFejl) as fejl:
+            return {"status": "stoppet", "trin": r.rapport, "stoppet_ved": trin["navn"], "fejl": str(fejl)}
+    return {"status": "faerdig", "trin": r.rapport}
+
+
 def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql: PsqlKalder = standard_psql) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], epilog=(
         "Med registrerede S3-profiler tjekker --apply begge S3-manifester som replay før S4. "
@@ -893,16 +1248,25 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
     parser.add_argument("--krydstjek-afgoerelser", type=Path,
                         help="afgørelsespakke med krydstjekkets valg (hold_tilbage / par_forkert på record_placement)")
     parser.add_argument("--krydstjek-afgoerelser-sha256", help="godkendt SHA-256 for --krydstjek-afgoerelser")
+    parser.add_argument("--rygrad", action="store_true", help="kør L1b-trinnene (RYGRAD_TRIN) efter en færdig L1a-kæde")
+    parser.add_argument("--afgoerelser", type=Path, help="L1b's afgørelsespakke (med rygradsprofilen); kræves med --rygrad")
+    parser.add_argument("--afgoerelser-sha256", help="godkendt SHA-256 for --afgoerelser")
     gruppe = parser.add_mutually_exclusive_group(required=True)
     gruppe.add_argument("--dry-run", action="store_true")
     gruppe.add_argument("--apply", action="store_true")
     args = parser.parse_args(argv)
+    if args.rygrad and not (args.afgoerelser and args.afgoerelser_sha256 and args.s3_pakke_sha256):
+        parser.error("--rygrad kræver --afgoerelser, --afgoerelser-sha256 og --s3-pakke-sha256")
+    modus = "apply" if args.apply else "dry-run"
     try:
         resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=runner, psql=psql,
                               stop_foer_s4=args.stop_foer_s4, s3_manifester=args.s3_manifest,
                               s3_pakke_sha=args.s3_pakke_sha256, fase1_sha=args.fase1_sha256, fase2_sha=args.fase2_sha256,
                               krydstjek_afgoerelser=args.krydstjek_afgoerelser,
                               krydstjek_afgoerelser_sha=args.krydstjek_afgoerelser_sha256)
+        if args.rygrad and resultat["status"] == "faerdig":
+            resultat = koer_rygrad(Path(args.kaede), modus=modus, runner=runner, psql=psql, s3_pakke_sha=args.s3_pakke_sha256,
+                                   afgoerelser=args.afgoerelser, afgoerelser_sha=args.afgoerelser_sha256, gate=standard_gate)
     except KaedeFejl as fejl:
         print(json.dumps({"status": "afvist", "fejl": str(fejl)}, ensure_ascii=False, indent=2), file=sys.stderr)
         return EXIT["stoppet"]
