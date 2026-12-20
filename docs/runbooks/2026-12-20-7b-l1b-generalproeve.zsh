@@ -164,8 +164,10 @@ if "${P2[@]}" -1 -v forvent=efter -f $F_FOER -c '\timing on' -f $F_DDLF -f $F_LA
   fi
   if "${P2[@]}" -1 -v forvent=efter -f $F_FOER -f $F_DDLF > $UD/07b-igen.txt 2>&1; then
     res "DDL-fortryd: anden kørsel blev IKKE afvist"; fejl=1
+  elif grep -qE 'ERROR: +L1B_(FOER|DDL_FORTRYD)_TILSTAND' $UD/07b-igen.txt; then
+    res "DDL-fortryd: anden kørsel afvist ($(grep -m1 -oE 'ERROR: +L1B_[A-Z_]+' $UD/07b-igen.txt | sed -E 's/ERROR: +//'))"
   else
-    res "DDL-fortryd: anden kørsel afvist ($(grep -m1 -oE 'L1B_[A-Z_]+' $UD/07b-igen.txt))"
+    res "DDL-fortryd: anden kørsel afvist af en ANDEN grund — $(grep -m1 -oE 'ERROR.*' $UD/07b-igen.txt | cut -c1-200)"; fejl=1
   fi
 else
   res "DDL-fortryd på $KOPI: FEJLEDE — $(grep -m1 -oE 'L1B_[A-Z_]+: .*|ERROR.*' $UD/07b-ddl-fortryd.txt | cut -c1-200)"; fejl=1
