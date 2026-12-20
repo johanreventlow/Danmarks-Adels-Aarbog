@@ -22,7 +22,9 @@ export const erMajorat = (slags: string | null | undefined) => (MAJORAT_SLAGS as
 const erGaardEllerByejendom = (slags: string | null | undefined) => slags === 'gård' || slags === 'byejendom';
 
 type RunResultat = { dryRun: boolean } | undefined;
-export type GodsPerson = { id: string; navn: string; aar: string };
+export type GodsPerson = { id: string; navn: string; aar: string; levende?: boolean; privat?: boolean };
+// Skelnen mellem navnlige personer: id og et mærke for nulevende/private, så redaktøren ikke vælger forkert.
+const personMaerke = (p: GodsPerson): string => [p.levende ? 'nulevende' : '', p.privat ? 'privat' : ''].filter(Boolean).join(', ');
 
 export function GodsRedigering({ gods, side, godser, sources, personer, run, onAendret, onSammenlagt }: {
   gods: { id: string; navn: string; slags: string | null };
@@ -182,12 +184,12 @@ function TilfoejEjerForm({ gods, sources, personer, run, onAendret }: {
             {kandidater.map((p) => (
               <button key={p.id} type="button" onClick={() => { setPersonId(p.id); setSoeg(p.navn); }}
                 style={{ border: `1px solid ${T.lineStrong}`, background: '#fff', borderRadius: 7, padding: '5px 9px', fontSize: 13, cursor: 'pointer' }}>
-                {p.navn} <span style={{ color: T.inkMuted, fontSize: 11.5 }}>· {p.aar || '—'}</span>
+                {p.navn} <span style={{ color: T.inkMuted, fontSize: 11.5 }}>· {p.aar || '—'} · #{p.id}{personMaerke(p) ? ` · ${personMaerke(p)}` : ''}</span>
               </button>
             ))}
           </div>
         )}
-        {valgt && <div style={hjaelp}>Valgt: <b>{valgt.navn}</b>{valgt.aar ? ` (${valgt.aar})` : ''}</div>}
+        {valgt && <div style={hjaelp}>Valgt: <b>{valgt.navn}</b>{valgt.aar ? ` (${valgt.aar})` : ''} #{valgt.id}{personMaerke(valgt) ? ` · ${personMaerke(valgt)}` : ''}</div>}
         <label htmlFor={id('rolle')} style={{ ...lbl, marginTop: 10 }}>Rolle</label>
         <select id={id('rolle')} value={rolle} onChange={(e) => setRolle(e.target.value)} style={felt}>
           {EJER_ROLLER.map((r) => <option key={r.kode} value={r.kode}>{r.label}</option>)}

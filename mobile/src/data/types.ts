@@ -136,7 +136,7 @@ export type OfficeRef = { label: string; period: string; _y: number; rolle: stri
 export type OwnerRef = { relationId?: string; personId: string; period: string; periodeRaw: string; _y: number };
 export type EstateDetalje = {
   id: string; navn: string; slags: string; stedId: string | null;
-  art: string | null; // Gård/Grevskab/Baroni/Stamhus (estateArtEtiket), null hvis ukendt
+  art: string | null; // Gård/Byejendom/Grevskab/Baroni/Stamhus (estateArtEtiket), null hvis ukendt
   hoererUnder: { id: string; navn: string; periode: string }[]; // gård → majorat
   omfattede: { id: string; navn: string }[]; // majorat → gårde
 };

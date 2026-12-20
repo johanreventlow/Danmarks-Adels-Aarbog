@@ -146,6 +146,23 @@ describe('Tilføj ejer', () => {
     expect(screen.queryByRole('button', { name: /^Bo Eksempel/ })).toBeNull();
   });
 
+  it('viser #id og mærke for nulevende og private personer i forslag og i »Valgt«', () => {
+    const med = [
+      { id: '201', navn: 'Dorte Eksempelsen', aar: '1980-', levende: true, privat: false },
+      { id: '202', navn: 'Dorte Eksempelsen', aar: '1900-1960', levende: false, privat: true },
+      { id: '203', navn: 'Dorte Eksempelsen', aar: '1850-1910', levende: false, privat: false },
+    ];
+    render(<GodsRedigering gods={{ id: '1', navn: 'Prøvegård', slags: 'gård' }} side="estate" godser={godser} sources={sources}
+      personer={med} run={run} onAendret={onAendret} onSammenlagt={onSammenlagt} />);
+    fireEvent.change(screen.getByLabelText('Find person'), { target: { value: 'dorte' } });
+    expect(screen.getByRole('button', { name: /#201.*nulevende/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /#202.*privat/ })).toBeTruthy();
+    const ren = screen.getByRole('button', { name: /#203/ });
+    expect(ren.textContent).not.toMatch(/nulevende|privat/);
+    fireEvent.click(screen.getByRole('button', { name: /#201/ }));
+    expect(screen.getByText(/Valgt:/).textContent).toMatch(/#201.*nulevende/);
+  });
+
   it('begrænser forslagene til 12', () => {
     const mange = Array.from({ length: 20 }, (_, i) => ({ id: String(100 + i), navn: `Zacharias Nr${i}`, aar: '' }));
     render(<GodsRedigering gods={{ id: '1', navn: 'Prøvegård', slags: 'gård' }} side="estate" godser={godser} sources={sources}
