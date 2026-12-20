@@ -189,12 +189,16 @@ describe('doSignIn — generationsværn', () => {
   });
 });
 
-test('logout slipper også fold-prognosens rå personsæt (#763)', () => {
+test.each(['logout', 'genskabt session for en anden bruger'])('%s slipper også fold-prognosens rå personsæt (#763)', async (vej) => {
   let laest = 0;
   const db = { get persons() { laest++; return []; }, unions: [], parentChild: [] };
   const kald = () => { const foer = laest; previewSammeSom(db, [], { alias: '1', canonical: '1' }); return laest - foer; };
   kald();
   expect(kald()).toBe(0);
-  st().haandterAuthEvent('SIGNED_OUT', null);
+  if (vej === 'logout') st().haandterAuthEvent('SIGNED_OUT', null);
+  else {
+    mockGetSession.mockResolvedValue({ data: { session: sess('u2') } });
+    await st().hydrateAuth();
+  }
   expect(kald()).toBeGreaterThan(0);
 });

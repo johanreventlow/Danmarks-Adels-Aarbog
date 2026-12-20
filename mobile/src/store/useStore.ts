@@ -105,6 +105,7 @@ let redaktionGeneration = 0;
 // 'loading'), så redaktion/_layout's effekt kan starte en ny indlæsning for den aktuelle bruger.
 const nulstilRedaktion = () => {
   redaktionGeneration++;
+  rydPreviewSammeSomCache(); // fold-prognosen holder ellers fast i den forrige brugers rå personsæt (#763)
   return { redaktionModel: null, redaktionAux: null, redaktionStatus: 'idle' as const };
 };
 
@@ -117,10 +118,9 @@ let sessionGeneration = 0;
 let loginIgang = false;
 let loginEventBruger: string | null | undefined;
 // Udlogget tilstand: session, rolle og redaktions-slicen ryddes i ét skridt.
-const udlogget = () => {
-  rydPreviewSammeSomCache(); // fold-prognosen holder ellers fast i den forrige brugers rå personsæt (#763)
-  return { session: null, rolle: 'medlem' as const, reventlowPersonId: null, rolleFejl: null, ...nulstilRedaktion() };
-};
+const udlogget = () => ({
+  session: null, rolle: 'medlem' as const, reventlowPersonId: null, rolleFejl: null, ...nulstilRedaktion(),
+});
 
 // Læsermodellens indlæsningsgeneration (review 37 M5, spejl af web's loadGenRef): hver load() og hver nulstilling ved
 // identitetsskift tæller op, og et svar (live, genforsøg eller seed) lander kun, hvis tælleren er uændret. Ellers kan

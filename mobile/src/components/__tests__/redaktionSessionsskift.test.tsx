@@ -18,11 +18,13 @@ jest.mock('../../lib/supabase', () => ({
 }));
 const mockHistorik = jest.fn();
 const mockKonflikter = jest.fn();
+const mockEvidens = jest.fn();
 jest.mock('../../data/redaktionRead', () => ({
   ...jest.requireActual('../../data/redaktionRead'),
   fetchHistorik: () => mockHistorik(),
   fetchDoedeLinks: () => Promise.resolve([]),
   fetchKonflikter: () => mockKonflikter(),
+  fetchPersonEvidence: () => mockEvidens(),
 }));
 
 import HistorikSkaerm from '../../app/redaktion/historik/[id]';
@@ -35,6 +37,7 @@ const post = { id: '5', resume: 'Skjult ændring', hvem: 'Prøve', hvornaar: '1.
 
 beforeEach(() => {
   mockHistorik.mockReset().mockResolvedValue([post]);
+  mockEvidens.mockReset().mockReturnValue(new Promise(() => undefined));
   mockKonflikter.mockReset().mockResolvedValue([]);
   useStore.setState({
     session: sess('u1'), rolle: 'redaktion', model: null,
@@ -84,5 +87,22 @@ test('oversigten viser ikke den forrige brugers konflikter til den næste', asyn
   expect(await screen.findByText(/prøvefelt/)).toBeTruthy();
   mockKonflikter.mockReturnValue(new Promise(() => undefined));
   await act(async () => { useStore.setState({ session: sess('u2'), rolle: 'medlem' }); });
+  expect(screen.queryByText(/prøvefelt/)).toBeNull();
+});
+
+test('personredaktøren henter forfra for en anden bruger på samme person', async () => {
+  await render(<PersonEditor />);
+  expect(mockEvidens).toHaveBeenCalledTimes(1);
+  await act(async () => { useStore.setState({ session: sess('u2'), rolle: 'medlem' }); });
+  expect(mockEvidens).toHaveBeenCalledTimes(2);
+});
+
+test('oversigten: den forrige brugers sene svar fylder ikke den nyes kø', async () => {
+  let sen!: (k: unknown) => void;
+  mockKonflikter.mockReturnValueOnce(new Promise((r) => { sen = r; }));
+  await render(<Dashboard />);
+  await act(async () => { useStore.setState({ session: sess('u2'), rolle: 'medlem' }); });
+  await act(async () => { sen([{ personId: '1', factId: 9, felt: 'prøvefelt' }]); });
+  expect(mockKonflikter).toHaveBeenCalledTimes(2);
   expect(screen.queryByText(/prøvefelt/)).toBeNull();
 });
