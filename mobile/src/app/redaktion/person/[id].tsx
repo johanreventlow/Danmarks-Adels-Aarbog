@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
-import { Alert, InteractionManager, Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { InitialBadge } from '../../../components/InitialBadge';
 import { TopBar } from '../../../components/TopBar';
 import { CenterMsg } from '../../../components/CenterMsg';
@@ -148,6 +148,7 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
   const relationerH = useHentning<PersonRelation[]>(noegle, useCallback(() => fetchPersonRelationer(id!, redaktionAux), [id, redaktionAux]));
   const relationer = relationerH.data ?? INGEN_RELATIONER;
   const [pickerType, setPickerType] = useState<'organisation' | 'estate' | null>(null);
+  const valgtEntitet = useRef<{ objektType: string; objektId: string; navn: string } | null>(null);
   const [relScratch, setRelScratch] = useState<{ objektType: string; objektId: string; navn: string; rolle: string; periode: string } | null>(null);
 
   // Samme person (identitets-links, samme_som).
@@ -700,13 +701,16 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
       {pickerType ? (
         <EntitetPicker type={pickerType}
           onClose={() => setPickerType(null)}
-          onValg={(v) => {
-            // #749: et ejerforhold kræver kilde — gods går via godsets skærm med personen forvalgt.
-            // Vælgeren lukkes først, og navigationen venter til dens Modal er væk (iOS afviser en ny Modal under udtoning).
-            if (v.objektType === 'estate') {
-              setPickerType(null);
-              InteractionManager.runAfterInteractions(() => router.push(godsRuteMedForvalg(id!, v) as never));
-            } else setRelScratch({ ...v, rolle: '', periode: '' });
+          onValg={(v) => { valgtEntitet.current = v; }}
+          onLukket={() => {
+            // Vælgerens Modal er nu væk (iOS onDismiss / Android en frame efter), så den næste skærm eller det næste
+            // ark kan præsenteres. #749: et ejerforhold kræver kilde — gods går via godsets skærm med personen forvalgt.
+            const v = valgtEntitet.current;
+            valgtEntitet.current = null;
+            setPickerType(null);
+            if (!v) return;
+            if (v.objektType === 'estate') router.push(godsRuteMedForvalg(id!, v) as never);
+            else setRelScratch({ ...v, rolle: '', periode: '' });
           }} />
       ) : null}
       {relScratch ? (

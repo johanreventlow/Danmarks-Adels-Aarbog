@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { InteractionManager, Pressable, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Pressable, View } from 'react-native';
 import { EJERFORHOLD_ROLLER } from '@daa/core';
-import { Body, Mono } from '../Typography';
+import { Body, BtnLabel, Mono } from '../Typography';
 import { Colors } from '../../theme/tokens';
 import { useStore } from '../../store/useStore';
 import { fetchGodsEjerforhold, type GodsEjerforhold } from '../../data/redaktionRead';
@@ -17,17 +17,11 @@ export function EjereSektion({ godsId, forvalgtPersonId }: { godsId: string; for
   const navnFor = (id: string) => model?.byId?.[id]?.name ?? `#${id}`;
   const [ejere, setEjere] = useState<GodsEjerforhold[]>([]);
   const [fejl, setFejl] = useState(false);
-  const [aaben, setAaben] = useState(false);
+  // false = lukket; true = åbent uden forvalgt person; 'forvalgt' = åbent med personen fra personsiden.
+  // Arket åbner aldrig af sig selv (en Modal under skærmskift er upålidelig på iOS); redaktøren trykker.
+  const [aaben, setAaben] = useState<false | true | 'forvalgt'>(false);
   const [pending, setPending] = useState<Change | null>(null);
-  const autoAabnet = useRef(false);
-
-  // Auto-åbning (person valgt på personsiden): først når navigationen er færdig (iOS afviser en Modal, mens den
-  // forrige stadig animerer ud), én gang pr. visning, og kun når aux er indlæst og godset ikke er »ikke et gods«.
-  useEffect(() => {
-    if (!forvalgtPersonId || autoAabnet.current || slags === undefined || slags === 'ikke_gods') return;
-    const h = InteractionManager.runAfterInteractions(() => { autoAabnet.current = true; setAaben(true); });
-    return () => h.cancel();
-  }, [forvalgtPersonId, slags]);
+  const visForvalgt = !!forvalgtPersonId && slags !== undefined && slags !== 'ikke_gods';
 
   const hent = useCallback(() => {
     setFejl(false);
@@ -46,6 +40,11 @@ export function EjereSektion({ godsId, forvalgtPersonId }: { godsId: string; for
         <Mono size={9} color={Colors.inkMuted}>Udgave: {e.udgave ?? '—'}</Mono>
       </View>
     ))}
+    {visForvalgt ? (
+      <Pressable style={{ paddingVertical: 10 }} onPress={() => setAaben('forvalgt')}>
+        <BtnLabel color={Colors.bordeaux}>+ Tilføj {navnFor(forvalgtPersonId!)} som ejer</BtnLabel>
+      </Pressable>
+    ) : null}
     {slags !== 'ikke_gods' ? (
       <Pressable style={{ paddingVertical: 6 }} onPress={() => setAaben(true)}>
         <Mono size={9} color={Colors.bordeaux}>+ Tilføj ejer</Mono>
@@ -53,7 +52,8 @@ export function EjereSektion({ godsId, forvalgtPersonId }: { godsId: string; for
     ) : null}
     {aaben ? (
       <TilfoejEjerSheet
-        forvalgtPerson={forvalgtPersonId ? { personId: forvalgtPersonId, navn: navnFor(forvalgtPersonId) } : null}
+        forvalgtPerson={aaben === 'forvalgt' && forvalgtPersonId
+          ? { personId: forvalgtPersonId, navn: navnFor(forvalgtPersonId) } : null}
         onClose={() => setAaben(false)}
         onGem={(payload) => {
           setPending({ art: 'tilfoejEjerforhold', subjektType: 'estate', subjektId: godsId, payload });
