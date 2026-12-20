@@ -149,6 +149,9 @@ SELECT pg_temp.ren(900000);
     ('person', 960004, 1, 'Ottende Testesen nævnes uden nærmere oplysninger i et opdigtet skifte.'),
     ('person', 960005, 1, 'Niende HEMMELIGTEKST arbejder som fyrpasser på en opdigtet ø i havet.');
   INSERT INTO dataaudit_forventet SELECT 'K4-01', pg_temp.f(960004, 'titel', val => 'HEMMELIGTEKST-fyrpasser', cit => 'HEMMELIGTEKST arbejder som fyrpasser på en opdigtet ø')::text;
+  -- K5-06: et enestående navn, der ligner to hyppige, er ét fund med begge (nøglen må ikke gentages).
+  SELECT pg_temp.p(970000 + i, 'aaben', (ARRAY['Prarlen', 'Prarmen'])[1 + i % 2] || ' Testesen') FROM generate_series(1, 8) i;
+  SELECT pg_temp.p(970009, 'aaben', 'Prarsen Testesen');
   -- Privat narrativ på en åben person: ingen kontrol må vise teksten.
   SELECT pg_temp.p(960006, 'aaben');
   INSERT INTO public.narrative(subjekt_type, subjekt_id, source_id, tekst, privat) VALUES

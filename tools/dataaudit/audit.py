@@ -104,11 +104,17 @@ def koer(kontrol, port, timeout):
     foerste, _, resten = ud.stdout.partition("\n")
     if foerste != "RO=on":
         raise KontrolFejl(f"{kontrol['id']}: transaktionen er ikke skrivebeskyttet")
-    raekker = list(csv.DictReader(io.StringIO(resten)))
-    n = [r["noegle"] for r in raekker]
-    if any(not x for x in n) or len(n) != len(set(n)):
-        raise KontrolFejl(f"{kontrol['id']}: tom eller gentaget noegle")
-    return raekker
+    return saml(kontrol["id"], csv.DictReader(io.StringIO(resten)))
+
+
+def saml(kontrol_id, raekker):
+    """Én række pr. nøgle: træf med samme nøgle er samme fund, og deres forskellige værdier sættes sammen med » | «."""
+    samlet = {}
+    for r in raekker:
+        if not r["noegle"]:
+            raise KontrolFejl(f"{kontrol_id}: tom noegle")
+        samlet.setdefault(r["noegle"], []).append(r)
+    return [{k: " | ".join(dict.fromkeys(r[k] for r in rr if r[k])) for k in KOLONNER} for rr in samlet.values()]
 
 
 def main():
@@ -131,12 +137,17 @@ def main():
     a.ud.mkdir(parents=True, exist_ok=True, mode=0o700)
     port = (HER / "port.sql").read_text(encoding="utf-8")
     undtaget, kendt = noegler("undtagelser.json"), noegler("kendte-fund.json")
-    oversigt, nye_sikre = [], 0
+    oversigt, nye_sikre, fejl = [], 0, []
     print(f"{'kontrol':8} {'i alt':>6} {'undt.':>6} {'kendt':>6} {'set':>6} {'nye':>6}  titel")
     for k in kontroller:
         if kun and k["id"] not in kun:
             continue
-        raekker = koer(k, port, a.timeout)
+        try:
+            raekker = koer(k, port, a.timeout)
+        except KontrolFejl as e:  # de øvrige kontroller køres stadig; kørslen ender med exit 2
+            fejl.append(str(e))
+            print(f"{k['id']:8} FEJL  {k['titel']}")
+            continue
         gamle = set_foer(a.forrige, k)
         for r in raekker:
             n = (k["id"], r["noegle"])
@@ -153,6 +164,8 @@ def main():
         if k["paalidelig"] == "ja":
             nye_sikre += t["ny"]
     (a.ud / "oversigt.json").write_text(json.dumps(oversigt, ensure_ascii=False, indent=1), encoding="utf-8")
+    if fejl:
+        raise KontrolFejl(f"{len(fejl)} kontroller kunne ikke køre: " + "; ".join(fejl))
     print(f"DATAAUDIT_{'OK' if not nye_sikre else 'NYE_FUND'}: {len(oversigt)} kontroller, {nye_sikre} nye i de pålidelige")
     return 1 if nye_sikre else 0
 
