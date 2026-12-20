@@ -84,4 +84,14 @@ describe('EkstraOplysninger (#558)', () => {
     expect(getByText(/dato: 1801/)).toBeTruthy();
     expect(queryByText(/dato: 1802/)).toBeNull();
   });
+
+  it('tømt datofelt siger, at den gamle dato beholdes', () => {
+    const { getByText, queryByText, getByDisplayValue } = render(<EkstraOplysninger onAction={jest.fn()} onOpret={jest.fn()}
+      felter={{ adling: [fe('adling', 4, 'Opdigtet adling', '1801')] }} />);
+    fireEvent.press(getByText('Opdigtet adling'));
+    fireEvent.press(getByText('✎'));
+    expect(queryByText(/den gamle dato/)).toBeNull();
+    fireEvent.changeText(getByDisplayValue('1801'), '');
+    expect(getByText('Tomt datofelt: den gamle dato (1801) beholdes.')).toBeTruthy();
+  });
 });

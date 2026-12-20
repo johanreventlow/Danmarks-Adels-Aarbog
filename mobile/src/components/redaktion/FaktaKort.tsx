@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import type { FeltEvidens, Oplysning } from '../../data/redaktionRead';
 import { Border, Colors, Radius } from '../../theme/tokens';
-import { BtnLabel, Mono, Serif } from '../Typography';
+import { Body, BtnLabel, Mono, Serif } from '../Typography';
 
 export type FaktaAction =
   | { type: 'gørKonklusion'; assertionId: number }
@@ -92,6 +92,7 @@ export function FaktaKort({ felt, evidens, onAction, hideFeltLabel = false, labe
                     kilde={scratch.kilde}
                     label="Redigér oplysning"
                     dato={medDato ? scratch.dato : undefined}
+                    gammelDato={o.dato?.raw ?? undefined}
                     onDato={(v) => setScratch((s) => ({ ...s, dato: v }))}
                     onVaerdi={(v) => setScratch((s) => ({ ...s, vaerdi: v }))}
                     onKilde={(v) => setScratch((s) => ({ ...s, kilde: v }))}
@@ -168,9 +169,10 @@ function OplysningRad({ o, medDato, onGørKonklusion, onRedigér, onSlet }: {
   );
 }
 
-function InlineEditor({ vaerdi, kilde, label, dato, onDato, onVaerdi, onKilde, onGem, onAnnuller }: {
+function InlineEditor({ vaerdi, kilde, label, dato, gammelDato, onDato, onVaerdi, onKilde, onGem, onAnnuller }: {
   vaerdi: string; kilde: string; label: string;
   dato?: string; onDato?: (v: string) => void; // dato: kun for felter med tekst + valgfri dato
+  gammelDato?: string; // påstandens nuværende dato; databasen beholder den, når datofeltet tømmes
   onVaerdi: (v: string) => void; onKilde: (v: string) => void;
   onGem: () => void; onAnnuller: () => void;
 }) {
@@ -193,6 +195,9 @@ function InlineEditor({ vaerdi, kilde, label, dato, onDato, onVaerdi, onKilde, o
           placeholder="Dato, som kilden skriver den — valgfri"
           placeholderTextColor={Colors.inkMuted}
         />
+      ) : null}
+      {dato !== undefined && !dato.trim() && gammelDato ? (
+        <Body size={12} color={Colors.inkMuted} style={{ marginTop: 6 }}>{`Tomt datofelt: den gamle dato (${gammelDato}) beholdes.`}</Body>
       ) : null}
       <TextInput
         style={[styles.field, { marginTop: 6 }]}
