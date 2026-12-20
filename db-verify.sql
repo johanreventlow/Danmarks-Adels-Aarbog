@@ -15984,7 +15984,9 @@ BEGIN
     ('public.red_fortryd_change_set(bigint,boolean)','a0f403813c2c8899e98440b8f346e624','search_path=public','authenticated'),
     -- Task 15c (B57): importvagten (filter) i de to publiceringsfunktioner, web kalder (prodfunktioner, ACL uændret: kun authenticated).
     ('public.red_publicer_udgave(bigint)','2de336f90be9467dbc4eb4189afa389d','search_path=public','authenticated'),
-    ('public.red_publicer_personer(bigint[])','7157447061779f1f3990a181f5db4e71','search_path=public','authenticated')
+    ('public.red_publicer_personer(bigint[])','7157447061779f1f3990a181f5db4e71','search_path=public','authenticated'),
+    -- Slutreview fund 2(b): kortredaktørens prædikat (prodfunktion fra kortredaktoer-602/steder-navneform; her med 14-dages fristen).
+    ('private.kortred_7b_aaben(text,jsonb)','e385147e98a82a45ce09e0aed5490797','search_path=pg_catalog, public, private',NULL)
   ) AS p(sig,body_sha,config,klient)
   LOOP
     v_proc:=to_regprocedure(r.sig);
