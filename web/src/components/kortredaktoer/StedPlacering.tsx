@@ -445,6 +445,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
             <div style={{ display: 'flex', flexDirection: 'column', flex: '1 0 auto', minHeight: 0 }}>
               <StedDetalje key={valgtRaekke.noegle} role={role} onFejl={setFejl}
                 vistVed={liste && valgtRaekke.kind === 'sted' ? vistVedUdenPunkt(valgtRaekke.id, liste) : null}
+                godsstedFor={liste && valgtRaekke.kind === 'sted' ? liste.steder.find((s) => s.id === valgtRaekke.id)?.godssted_for.length ?? 0 : 0}
                 raekke={valgtRaekke} naboer={naboer} travl={travl} fejl={fejl} besked={besked} teknisk={dryRunVisning && besked === dryRunVisning.saetning ? dryRunVisning.teknisk : ''}
                 onGem={gem} onFjern={fjern} onFjernQid={fjernWikidataId}
                 brug={sted ? (

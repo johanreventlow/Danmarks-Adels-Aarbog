@@ -39,7 +39,7 @@ const sammePunkt = (a: string, b: string) => {
 const ensPlacering = (a: Placering, b: Placering) => sammePunkt(a.tekst, b.tekst) && a.sikkerhed === b.sikkerhed;
 const sikkerhedNavn = (s: GemInput['sikkerhed']) => (s === 'sikker' ? 'præcis' : 'omtrentlig');
 
-export function StedDetalje({ raekke, naboer, travl, role, vistVed = null, fejl, besked, teknisk = '', handlinger, brug, onGem, onFjern, onFejl, onFjernQid }: {
+export function StedDetalje({ raekke, naboer, travl, role, vistVed = null, godsstedFor = 0, fejl, besked, teknisk = '', handlinger, brug, onGem, onFjern, onFejl, onFjernQid }: {
   raekke: Raekke;
   naboer: Punkt[];
   travl: boolean;
@@ -47,6 +47,8 @@ export function StedDetalje({ raekke, naboer, travl, role, vistVed = null, fejl,
   role: string;
   /** Det overordnede sted, stedet vises ved, hvis punktet fjernes (vistVedUdenPunkt). */
   vistVed?: string | null;
+  /** Antal godser, der har stedet som godssted: de falder på læsernes kort tilbage til sognets eller herredets punkt. */
+  godsstedFor?: number;
   fejl: string;
   besked: string;
   /** Øvetilstandens tekniske kald (foldet sammen under »Teknisk«). */
@@ -108,8 +110,10 @@ export function StedDetalje({ raekke, naboer, travl, role, vistVed = null, fejl,
     titel: `Fjern punktet fra ${raekke.navn}?`,
     tekst: (
       <>
-        {vistVed === null ? 'Stedet vises ikke længere på kortet for læserne.'
+        {vistVed === null
+          ? (godsstedFor > 0 ? 'Stedet får ikke længere et eget punkt på kortet for læserne.' : 'Stedet vises ikke længere på kortet for læserne.')
           : `Stedet vises derefter ved ${vistVed || 'det overordnede sted'} på kortet for læserne.`}
+        {godsstedFor > 0 ? ' Godser, der har stedet som godssted, kan stadig blive vist ved sognets eller herredets punkt, hvis et af dem har et.' : ''}
         {bekraeftUgemt(ugemteLinjer(noegle))}
       </>
     ),

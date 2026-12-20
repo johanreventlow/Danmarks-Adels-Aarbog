@@ -197,6 +197,19 @@ describe('punktet på kortet', () => {
       fireEvent.click(d.getByRole('button', { name: 'Annullér' }));
     });
 
+    test('er stedet godssted for et gods, påstår »Fjern punkt« ikke, at stedet forsvinder fra kortet', async () => {
+      saetSteder([A, B, { ...P, godssted_for: ['-50'] }]);
+      vis();
+      klik('Alle');
+      await raekke('Eksempelrup');
+      klik('Fjern punkt');
+      const d = dialog('Fjern punktet fra Eksempelrup?');
+      expect(d.getByText(/Stedet får ikke længere et eget punkt på kortet for læserne/)).toBeTruthy();
+      expect(d.getByText(/Godser, der har stedet som godssted, kan stadig blive vist ved sognets eller herredets punkt, hvis et af dem har et/)).toBeTruthy();
+      expect(d.queryByText(/Stedet vises ikke længere/)).toBeNull();
+      fireEvent.click(d.getByRole('button', { name: 'Annullér' }));
+    });
+
     test('et medlem får ingen dialog ved »Fjern punkt«', async () => {
       saetSteder([A, B, P]);
       vis({ role: 'medlem' });
