@@ -88,6 +88,15 @@ vises kun for den; slettes ved log-ud og brugerskift; ryddes op efter hver frisk
 samtykke forsvinder); kortere frist end 30 dage; en egen skrivevej ved siden af gæstekopien; og en beslutning om
 persondata om nulevende på medlemmers telefoner. Bliver aktuelt, når medlemsadgangen med samtykke er bygget.
 
+## BESLUTTET: »afgik 1746« er ikke 948's dødsår (2026-12-20)
+
+> Erstatter afgørelsen af 2026-11-16, hvor 1746 skulle stå ved siden af 2018-20's † 1777. Projektejeren 20/12.
+
+DAA 1939 skriver om 948 (samme person som 202), at hun »afgik 1746 som Hofdame i Plön«. Det er et embede, hun forlod;
+DAA 2018-20 har † 23. okt. 1777. Importens »uklart om fratrædelse eller dødsfald« er udtrækkets egne ord, ikke bogens.
+Dødsfaktummet (9327) trækkes derfor tilbage. Påstanden slettes ikke, og biografien og hændelsen beholder bogens 1746.
+Udføres af `docs/runbooks/2026-12-20-dataaudit-runde2.sql`.
+
 ## BESLUTTET: kortet viser kun nyeste udgaves sted; uenigheden står på personsiden (#731, 2026-12-19)
 
 > Design: [steduenighed](superpowers/specs/2026-12-19-steduenighed-design.md). Projektejeren 19/12.
