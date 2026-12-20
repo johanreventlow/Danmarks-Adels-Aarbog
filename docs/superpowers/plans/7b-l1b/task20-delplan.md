@@ -1,0 +1,341 @@
+# Task 20 — delplan (7b L1b PR 4, gren `feat/7b-l1b-kaede`)
+
+Skrevet 2026-12-20 efter læsning af planen (linje 1-206, 1031-1071), `pr2-afgoerelser.md`, `pr3-afgoerelser.md`,
+`pr4-handoff.md` (ligger kun på grenen `origin/docs/7b-pr4-handoff`, ikke på `main`), `schema.sql` og scripts.
+Forkortelser: `ric` = `run_import_chain.py`, `bim` = `build_import_manifest.py`, `ap` = `afgoerelsespakke.py`,
+`rp` = `reimport_profile.py`, `R` = `apply_reimport_helpers.R`. Udgangspunkt: 318 tests grønne i de berørte filer.
+
+## 0. Konklusion
+
+Task 20 kan bygges som Python + pytest, så de 8 navngivne tests er grønne, og porten selv laver eksporten. Men
+**kørselsrækkefølgen i planen kan ikke køres mod databasen, som den står i prod**, og kæden kan derfor ikke nå
+`red_import_skrevet` i Task 21 uden tre ting, der ligger uden for »ren Python«:
+
+- **F1 (blokerer, kræver DDL eller en ny afgørelse).** Der er præcis én godkendelse pr. kørsel, og den bærer alle
+  dispositioner. En anden payload i samme kørsel giver `IMPORT_GODKENDELSE_DRIFT` (`schema.sql:31272-31279`), og
+  hver writer læser »den nuværende kørsels godkendelse« (`31923`, `33123`). Led B's identitetsvalg kan ikke stå i
+  den: `spouse_create` kræver rækken `art='identitet'`, `ny_person` for ægtefællens persona (`33166-33168`),
+  led B's eksport kræver, at relationspersonaerne findes (`kandidatgate_eksport.sql:17-19`), relationspersonaer
+  kræver hovedpersonens accepterede identitet (`22365-22367`), og S5 kræver godkendelsen (`31923-31924`). Ringen
+  kan ikke brydes i Python. Det samme gælder ægtefællernes dødsgrundlagskort.
+- **F2 (R, ikke DDL; uprøvet mod databasen).** R-runneren kender ikke klassen `relation_persona` eller tællingen
+  `relation_personas` (`R:306-311`, `R:262-303`). Den eneste vej i dag er `relation_persona_apply.sql`, som bruger
+  `red_begin_reimport` uden for importen (linje 50). Så kommer personaen ikke på skrivelisten, og
+  `kraev_egen_persona` afviser den (`schema.sql:31111-31120`). Ingen test har kørt `red_apply_reimport_relation_persona`
+  i en importbatch (rygrad-testen indsætter personas direkte, `test-import-rygrad.sql:50`).
+- **F3 (udvælgerne findes ikke).** Byggerne tager et færdigt `grundlag`, men intet læser databasen og laver det.
+  Der findes kun `foraeldre_par_eksport.sql` og `kandidatgate_eksport.sql`. Hvert L1b-trin kræver en læsning efter
+  det forrige trin (fx `interpretation_key` + `version` til accept, `schema.sql:31624-31628`;
+  `source_record_placement_id` til S5, `bim:527-531`). Det er ca. 10 SQL-udvælgere og er den største del af arbejdet.
+
+Derudover afviger koden fra planteksten fire steder (afsnit 5: Å3-Å6). Delplanen bygger det, der kan bygges nu,
+og lader F1-F3 stå som åbne spørgsmål med en anbefaling.
+
+## 1. Kørselsrækkefølgen trin for trin
+
+»Kæden« er i dag kun L1a: S0-S4 i en hash-bundet kædefil, S3 kontrolleret som replay (`ric:443-478`) og porten
+(`ric:632-665`). Ingen L1b-klasse er registreret (`bim:1131-1166`). Autorisationer udstedes af et menneske
+(service_role, `R:813-829` udsteder kun i `--dry-run`) og skrives i kørselskopien; det ændrer Task 20 ikke.
+
+| # | Trin | Klasse / kald | Element-id (server) | Findes | Mangler |
+|---|---|---|---|---|---|
+| 1 | S3 | `interpretation_proposal`, to batches uden for kæden; kæden kræver `already_applied` | `interpretation-proposal:` | ja (`ric:443`) | manifestet skal have `operationsklasse: skelet` (R1); ikke undersøgt i `build_import_proposal_manifest.py` |
+| 2 | Krydstjek | psql: `foraeldre_par_eksport.sql -v import_id` → `krydstjek_port` | – | porten, afgørelsesfil | frisk eksport ved porten (20a) |
+| 3 | S4 | `header_evidence`, `record_placement` | som i dag | ja | – |
+| 4 | Godkendelse (R2, B22) | `import_godkendelse`: `{s3_pakke_sha256, afgoerelse_sha256, s3_manifester:[{batch_id, manifest_text}], dispositioner}` (`schema.sql:31225-31233`) | `import-godkendelse:` | writer, R | bygger; **alle** kørslens dispositioner skal være kendt her (F1) |
+| 5 | Accept | `interpretation_accept`, `regel: pakke-accept-v1` (`31624-31635`) | `interpretation-accept:` | writer, R | bygger + udvælger |
+| 6 | Klynge A + gate | psql: `kandidatgate_eksport.sql` → `cli.ts import-gate --led A` → `kandidatgate.gate_til_pakke`; registrering: `red_record_identity_candidates(run, candidates)` i egen transaktion | – | eksport, gate, `kandidatgate.py` | kædens kald; **skal ligge før trin 4**, fordi valgene er dispositioner (Å3) |
+| 7 | Identitetsregel | `identity_rule` (`klynge`, `kort_samme`; `32220-32238`) | `identity-rule:` | writer, R | bygger + udvælger |
+| 8 | S5 | `person_from_persona` | `person-from-persona:` | writer, R, `byg_person_from_persona` | registrering, udvælger, dødsgrundlagskort |
+| 9 | S7a | `fact_create` | `fact-create:` | writer, R, `byg_fact_create` | registrering, udvælger (B34i) |
+| 10 | Køn | `koen_rule` | `koen-rule:<persona_key>` | writer, R, `byg_koen_rule` | registrering, udvælger (B35i), kortledning (B35f) |
+| 11 | Relationspersonas | `red_apply_reimport_relation_persona` + ny række i `private.relation_persona_profile` | `relation-persona:<interpretation_key>` | writer; `relation_persona_extract_v2.py` | F2; profilrækken er et seed på kopien (Task 21) |
+| 12 | Ægtefællenavn + accept | `spouse_name`; `interpretation_accept` med `relationspersona-accept-v1` | `spouse-name:` | writer, R, `byg_spouse_name` | registrering, udvælger |
+| 13 | Klynge B + gate | som 6 med `--led B` | – | som 6 | F1 |
+| 14 | S6 | `spouse_create` | `spouse-create:` | writer, R, `byg_spouse_create` | registrering, udvælger |
+| 15 | S7a (ægtefæller) | `fact_create` (B36i) | `fact-create:` | som 9 | som 9 |
+| 16 | Dispositioner | ingen writer (B36a): rækker i trin 4's payload | – | `byg_disposition`, `byg_klausul_disposition`, `foraeldre_par_dispositioner` | samling i godkendelsen (F1 for ægtefællerne) |
+| 17 | Dækningsgate | psql: `red_import_daekning(import_id)`; `hul>0` → `venter_paa_daekning` | – | funktion (`32934`) | kædens kald |
+| 18 | S8 | pr. vielse `family_create` → `interpretation_accept` (`familie-accept-v1`, `family_ref`) → `family_marriage` (B37h, B32); derefter `membership_create` | `family_create:<hex>`, `family_marriage:<hex>` (understreg), `membership-create:` | writere, R, byggere, id-funktioner (`bim:843, 974, 1029`) | registrering, udvælgere |
+| 19 | Skrevet | psql: `SELECT public.red_import_skrevet(import_id)` (`34222`) | – | funktion | kædens kald |
+
+Uden for kæden i dag og fremover: autorisationerne, S3's modelkørsler, `import-gate` (node), profilseeds på kopien
+og kortenes afgørelse. Trin 6, 13, 17 og 19 er nye psql-kald. Trin 4-5, 7-12, 14-15 og 18 er runner-kald med
+manifester, som først kan bygges, når det forrige trin er anvendt. De kan derfor ikke ligge i `import-chain-v2`
+med fase 1's hash-bundne grundlag (`ric:209-242`); se 20e.
+
+Tælleværdier, R tillader (`R:262-303`): hver L1b-klasse alene, og `family_create + interpretation_accept +
+family_marriage` sammen. Ét manifest pr. trin passer.
+
+## 2. Afgrænsning
+
+**I Task 20** (det mindste, der opfylder færdigbeviset):
+- porten laver selv eksporten, og kvitteringsvagt (b) fjernes;
+- `KLASSER_MED_AFGOERELSE` får de fire klasser; `venter_paa_<art>`;
+- L1b-klasserne registreres, og de tre manglende byggere skrives (`import_godkendelse`, `interpretation_accept`,
+  `identity_rule`);
+- `operationsklasse`/`koersel` i manifestet (R1);
+- profilfelterne og én L1b-profilfil;
+- rygradsdriveren med injiceret runner og psql-kalder, og trinrækkefølgen som data;
+- udvælgerkontrakterne som Python-validering med de pytests, B35i og B34i kræver.
+
+**Ikke i Task 20:**
+- SQL-udvælgerne (F3): egen opgave før Task 21, med psql-test mod `rygrad-fixture.sql` (anbefaling, Å2);
+- R-runnerens `relation_persona` (F2): R + testthat, samme opgave som udvælgerne;
+- F1's DDL: hører til `fix/7b-l1b-rester` (opgave 2 er allerede en DDL-PR), ikke PR 4;
+- `import_activate`/`hide`/`reverse` og `overgang_nr` (B41b): rundturen er Task 21;
+- seeds, målinger og kopibevis: Task 21;
+- ingen ændring i `apply_reimport*.R`, `schema.sql`, `packages/identity-candidates`, kortvisning eller CLI-pynt.
+
+## 3. Delopgaver
+
+Rækkefølgen holder suiten grøn efter hver. Verifikation hver gang:
+`python3 -m pytest .claude/skills/daa-extract/scripts tools/afgoerelsespakke -q`.
+
+### 20a — Frisk eksport ved porten (≈ +120 / −150 linjer)
+
+Filer: `ric`, `test_prepare_import_chain.py`, `prepare_import_chain.py` (kun modulteksten, linje 9-14).
+
+- Ny type og standard i `ric` (afsnit 4): `PsqlKalder`, `standard_psql`.
+- `_frisk_eksport(psql: PsqlKalder, kaede: dict) -> tuple[dict, str]`: kører `HER / "foraeldre_par_eksport.sql"` med
+  `{"import_id": kaede["import_id"]}`; returkode ≠ 0 eller ikke-streng JSON → `KAEDE_KRYDSTJEK_EKSPORT_FEJL` (ny
+  kode, første stderr-linje som `_fejllinje`); returnerer eksporten og sha256 af stdout (kun til rapporten).
+- `_krydstjek(basis, filer, kaede, pakke, placeringstrin, psql, afgoerelser_sti, afgoerelser_sha)`: `eksport_sti` og
+  `eksport_sha` udgår. `_tjek_eksport` og vagt (a) `KAEDE_KRYDSTJEK_ALLEREDE_PLACERET` er uændrede (`ric:658-660`).
+- Fjernes: vagt (b) (`ric:648-653`), `KVITTERINGER`, `KVITTERING_*`, `EKSPORT_FORAELDET`, `laes_kvitteringer`,
+  `_kvitter` (`ric:707-741`), kaldene i `koer_kaede` (`ric:881-903`), parametrene `krydstjek_eksport[_sha]` og
+  CLI-flagene `--krydstjek-eksport[-sha256]`. Modulteksten `ric:26-60` rettes. `koer_kaede` får `psql: PsqlKalder =
+  standard_psql`.
+- Tests: `_eksport(...)` (`test_prepare_import_chain.py:850`) laves om til en fake kalder, der returnerer eksportens
+  JSON; `_koer` sender `psql=`. `test_foraeldet_eksport_efter_s4_afvises` (1083) og
+  `test_kvittering_fra_anden_import_afvises` (1120) slettes, fordi koden, de tester, er væk.
+- **`test_krydstjek_eksport_frisk_ved_porten`**: `_s3_kaede` + kopi; kørsel 1 anvender S4 (FakeDB). Slet alt lokalt
+  spor af kørslen, læg en ældre eksportfil (uden `placerede`) i mappen, og giv en afgørelse `hold_tilbage` på en
+  placeret record. Den fake psql svarer med databasens aktuelle tilstand (`placerede` = S4's records). Forvent:
+  status `stoppet` med `KAEDE_KRYDSTJEK_ALLEREDE_PLACERET`, `krydstjek.uafklaret` findes ikke, psql kaldt én gang med
+  `foraeldre_par_eksport.sql` og kædens `import_id`, og den gamle fil er ikke læst (dens indhold er ugyldig JSON).
+  En negativ søster: psql med returkode 1 → `KAEDE_KRYDSTJEK_EKSPORT_FEJL`, ingen runnerkald for S4.
+
+### 20b — Pakkens kortklasser, registrering og R1 (≈ 300 linjer)
+
+Filer: `ap`, `bim`, `test_afgoerelsespakke.py`, `test_build_import_manifest.py`, `test_kandidatgate.py`,
+`test_{family_create,family_marriage,membership_create}_manifest.py`.
+
+- `ap`: `KLASSER_MED_AFGOERELSE += ("identity_rule", "person_from_persona", "koen_rule", "disposition")`. README
+  linje 43 rettes. `test_kandidatgate.py:76` (monkeypatch) fjernes.
+- `bim`: L1b-klasserne har R's element_key-form `<klasse>:<hex64>` (`R:140-163`), altså den deterministiske form.
+  De registreres derfor med `kraever_afgoerelse: False` i `NOEGLEKONTRAKT` med nøglefelter pr. klasse
+  (`persona_key`/`record_key`/`interpretation_key`/`ordinal`), og kortet lukkes af pakken, ikke af element_key.
+  `test_noeglekontrakten_og_pakkens_klasser_er_ens` (`:1526`) rettes til: pakkens klasser = L1a's tre + de fire
+  kortklasser (begrundelse: de fire er pakkeklasser uden egen JSON-nøgle i manifestet).
+- `bim`: `PAYLOAD_BYGGERE`, `KLASSE_RAEKKEFOELGE`, `TAELLING` (klassens navn), `ELEMENT_PRAEFIKS` (bindestreg,
+  undtagen `family_create:` og `family_marriage:`, `schema.sql:5221-5222`) og `_element_id` (de tre eksisterende
+  id-funktioner) udvides med `person_from_persona`, `fact_create`, `koen_rule`, `spouse_name`, `spouse_create`,
+  `family_create`, `family_marriage`, `membership_create`. `NYE_KLASSER`-reglen »højst én ny klasse« gælder ikke
+  S8-manifestet; tillad præcis R's kombination.
+- `bim.build_manifest`: en bygger må returnere `None` (allerede `byg_fact_create`, `byg_koen_rule`, `byg_spouse_*`,
+  `bim:606, 671, 772`); elementet tælles i `provenance.afgoerelser.sprunget_over`. Ny valgfri parameter
+  `koersel: int | None`: `OPERATIONSKLASSE[klasse] == "slettes"` → manifestet får `operationsklasse: "slettes"` og
+  `koersel`; `"skelet"` → `operationsklasse: "skelet"` og ingen `koersel`; L1a-klasser uden parameter er uændrede
+  (ingen af nøglerne, som i dag). Begge nøgler indgår i `manifest_content_sha256` (`R:199-207`).
+- `OPERATIONSKLASSE` (ny konstant): `skelet` = `relation_persona`; `slettes` = alle øvrige L1b-klasser, også
+  `import_godkendelse`, `interpretation_accept` og `spouse_name` (Å4).
+- De tre `assert "<klasse>" not in bim.PAYLOAD_BYGGERE` (`test_family_create_manifest.py:110`, `…marriage…:84`,
+  `…membership…:140`) vendes til `in`.
+- **`test_koersel_kun_for_slettes`**: parametriseret over alle klasser; `slettes` → begge nøgler, `koersel` = det
+  givne heltal > 0; `skelet` og L1a → ingen `koersel`; `slettes` uden `koersel` → `MANIFEST_KOERSEL_MANGLER`;
+  `skelet` med `koersel` → `MANIFEST_KOERSEL_UVENTET`. Formen er den, R kræver (`R:232-238`).
+- **`test_ukendt_klasse_afvist`**: (1) pakke med `noegle.klasse = "family_create"` → `PAKKE_KLASSE_UKENDT`; de fire
+  nye godtages; (2) previewelement med `dependency_class` uden for registret → `MANIFEST_KLASSE_UKENDT`;
+  (3) rygradstrin med ukendt klasse → `KAEDE_KLASSE_UKENDT` (den del flyttes til 20e, hvis driveren ikke findes endnu).
+
+### 20c — Godkendelse, accept og identitetsregel fra pakken (≈ 350 linjer)
+
+Filer: `bim`, ny testfil `test_godkendelse_manifest.py`.
+
+- `byg_interpretation_accept(element, afgoerelse, profil) -> dict`: grundlag `{interpretation_key, version,
+  predicate, value_sha256, regel, family_ref?}`; payload = grundlaget + `package_sha256` (S3-pakkens sha fra
+  profilargumentet). Formen er `schema.sql:31624-31638`.
+- `byg_identity_rule(element, afgoerelse, profil) -> dict | None`: `klynge` → `{grundlag, identitet_version, klynge,
+  rule, source_id, source_persona_id}`; `kort_samme` → med `noegle` og `person_id`; `ny_person` → `None`
+  (`schema.sql:32220-32238`).
+- `dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgrundlag: list[dict], par: list[dict], valg: list[dict])
+  -> list[dict]`: samler én sorteret liste (art, nøgle) af: identitet (gatens udfald + kortvalg; `klynge` med
+  `klynge` og `oprettelsespost`, `kort_samme` med `person_id`), `doedsgrundlag`, `slaegt` (R3), `hovedpost`,
+  `aegteskab` (`byg_disposition`, `byg_klausul_disposition`) og `foraeldre_par`
+  (`krydstjek_placering.foraeldre_par_dispositioner`). Et åbent kort i en af arterne giver
+  `ManifestFejl("MANIFEST_KORT_AABENT", art=…)`; dublet (art, nøgle) giver `MANIFEST_DISPOSITION_DUBLET`.
+  Formerne er dem, serveren validerer (`schema.sql:31290-31330`).
+- `byg_import_godkendelse(s3_pakke_sha256, afgoerelse_sha256, s3_manifester, dispositioner) -> dict`: payloaden;
+  `s3_manifester` sorteret på `batch_id`; `afgoerelse_sha256` = `package_sha256(pakken med afgørelser)`.
+- **`test_pakke_afspilles_to_gange_ens`**: samme pakke, gate og udvælgerdata to gange, anden gang med alle
+  inputlister i omvendt orden → byte-ens payload og samme `manifest_content_sha256` for godkendelse, accept og
+  identitetsregel. Modbevis: ét ændret kortvalg ændrer payloadens sha (det er den ændring, serveren ville melde
+  som `IMPORT_GODKENDELSE_DRIFT`).
+- Øvrige tests: lukkede former afvist (ukendt art, uuid som nøgle, `person_id` på forkert art), åbent kort stopper.
+
+### 20d — Profilfelter og L1b-profilen (≈ 200 linjer)
+
+Filer: `rp`, `bim` (`PROFILSKEMA_KLASSE`), ny `references/reimport-profiles/daa-2018-20-r2-rygrad-v1.json`,
+`test_reimport_profile_r2.py`.
+
+- `rp.WRITER_CONFIG_OPTIONAL_KEYS += {"doedsgraense"}` (heltal 1000-1906, som `schema.sql:4823-4826`); mangler i
+  dag (`rp:86`).
+- `rp.RENDITION_METADATA_OPTIONAL_KEYS += {"rygrad"}`: lukket objekt `{"klynge": {"kandidat": 0.5, "sikker": 0.7,
+  "gate_version": "import-gate-2"}, "relation_profile": "<rækkens navn>", "regler": {"accept": "pakke-accept-v1",
+  "relationspersona_accept": "relationspersona-accept-v1", "familie_accept": "familie-accept-v1", "koen": "koen-v1",
+  "dato": "datolaesning-v1", "boerneklausul": "boerneklausul-v1"}}`. Det ligger i `rendition_metadata`, fordi
+  `writer_config` er et lukket nøglesæt i SQL (`schema.sql:4806-4808`), og `profile_sha256` kun dækker
+  `writer_config` (`schema.sql:4844`); samme begrundelse som `tekstaar_regel` (`rp:95-97`).
+- Ny profilskemaversion `reimport-rygrad-profile-v1` og **én** L1b-profil med `persona_key_prefix: "r2:"`,
+  `helpost_observation_kind`, `doedsgraense: 1906`, `citation_label_template` (læses af S5, S7a og S6 fra batchens
+  egen profil: `schema.sql:31916-31921`, `32436-32437`, `33126-33128`). L1a's r2-profiler røres ikke, så L1a's
+  hashes står (Å5).
+- **`test_doedsgraense_i_profilhash`**: to profiler, kun `doedsgraense` forskellig → forskellig `profile_sha256`;
+  det samme for `rygrad.klynge.sikker` og en regelnøgle; `doedsgraense` 1907, tekst og bool afvises
+  (`PROFILE_WRITER_CONFIG_INVALID`); en v1-profil uden nøglerne har uændret sha (som
+  `test_v1_profil_uden_nye_noegler_har_uaendret_hash`); `byg_person_from_persona`/`doedsgrundlag` får grænsen fra
+  profilen og ikke fra `STANDARD_DOEDSGRAENSE` (`bim:486`).
+
+### 20e — Rygradsdriveren (≈ 400 linjer)
+
+Filer: `ric` (ny funktion og CLI-flag `--rygrad`), `test_run_import_chain.py` (eller ny `test_rygrad_kaede.py`).
+
+- `RYGRAD_TRIN: tuple[dict, ...]`, data i den rækkefølge, afsnit 1 viser (med Å3's flytning af klynge A). Hvert trin:
+  `{"navn", "art": "runner"|"psql"|"gate", "klasser": (…), "udvaelger": "<fil>.sql" | None, "kort": "<art>" | None}`.
+- `koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql: PsqlKalder = standard_psql,
+  s3_pakke_sha: str, afgoerelser: Path, afgoerelser_sha: str, gate: Callable[[dict, str], dict] | None = None) -> dict`.
+  Forudsætning: L1a-kæden er `faerdig` (kaldes efter `koer_kaede` i samme proces; ellers `KAEDE_RYGRAD_FOER_S4`).
+- Pr. `runner`-trin: (1) psql kører udvælgeren → `{elementer, kort}`; (2) åbne kort, som pakken ikke lukker →
+  `{"status": "venter_paa_<art>", "stoppet_ved", "aabne_kort"}`; (3) `bim.build_manifest(…, koersel=…)`, skrevet
+  privat og atomisk til `rygrad/<nn>-<navn>.json` (`write_private_replace`); et trin uden operationer springes
+  over (`trin_tomt`); (4) prøve `--dry-run`; `already_applied` → næste; (5) `finalized` → autorisation fra
+  `rygrad-autorisationer.json` (`{"<navn>": {"manifest_sha256", "authorization": {"id"}}}`); mangler den, eller er
+  sha'en en anden → `venter_paa_autorisation`; (6) `--apply`.
+- `koersel` og status læses én gang med psql (`rygrad_tilstand.sql`: `{import_id, koersel, status}`); status uden
+  for (`forberedt`, `delvist skrevet`) → `KAEDE_IMPORT_STATUS`.
+- Skelet efter genåbning: svarer prøven på et `skelet`-trin med fejl, hvis første stderr-linje indeholder
+  `IMPORT_REPLAY_GAMMEL_KOERSEL`, er trinnet færdigt i en tidligere kørsel (status `skelet_fra_tidligere_koersel`).
+  Serveren rejser kun den kode, når en finaliseret batch med samme kilde, profil, manifest- og preview-sha findes i
+  importen (`schema.sql:34183-34193`). Samme gren i `koer_kaede` for S0-S4 og i `_s3_replay` (Å6). For et
+  `slettes`-trin er koden en fejl (`stoppet`).
+- `EXIT` får `venter_paa_identitet: 6` (flyttes fra `kandidatgate.EXIT_IDENTITET`), `venter_paa_doedsgrundlag: 7`,
+  `venter_paa_koen: 8`, `venter_paa_disposition: 9`, `venter_paa_daekning: 10`.
+- Sidste trin: `psql` med `rygrad_skrevet.sql` (`SELECT public.red_import_skrevet(:'import_id'::uuid)`); kun i
+  `--apply`; fejl → `stoppet` med serverens kode (fx `IMPORT_SKREVET_DAEKNING_MANGLER`).
+- **`test_kaede_raekkefoelge`**: fake psql giver ét opdigtet element pr. udvælger, fake runner svarer `finalized`;
+  forvent runner- og psql-kaldene i præcis `RYGRAD_TRIN`'s orden, godkendelsen før første accept, `family_create`
+  før `familie-accept` før `family_marriage` i S8-manifestet (B32/B37h), `red_import_skrevet` sidst og kun én gang;
+  i `--dry-run` aldrig.
+- **`test_stop_ved_kort`**: parametriseret over de fem arter; udvælgeren giver ét kort uden afgørelse → status
+  `venter_paa_<art>`, rigtig exitkode, ingen runnerkald for trinnet eller senere trin; med afgørelsen i pakken
+  fortsætter kæden; en afgørelse med forældet `input_sha256` lukker ikke kortet.
+- **`test_skeletbatch_afspilles_efter_genaabning`**: tilstand `koersel=2`; fake runner svarer
+  `IMPORT_REPLAY_GAMMEL_KOERSEL` på L1a-trinnenes og S3's prøver og på relationspersona-trinnet, og `finalized` på
+  `slettes`-trinnene. Forvent: kæden går igennem, skelettrinnene får ingen autorisation og intet `--apply`,
+  `slettes`-manifesterne bærer `koersel: 2` og har en anden sha end kørsel 1's. Modbevis: samme kode på et
+  `slettes`-trin → `stoppet`.
+
+### 20f — Udvælgerkontrakterne (≈ 300 linjer)
+
+Filer: `bim` (eller ny `rygrad_udvaelg.py`), ny `test_rygrad_udvaelg.py`.
+
+- `valider_udvaelg(klasse: str, data: Any) -> list[dict]`: lukket form pr. klasse for udvælgerens JSON
+  (`{"import_id", "koersel", "elementer": [{noegle, grundlag}], "kort": [{art, noegle, grund, input_sha256}]}`);
+  alt ukendt afvises med `KAEDE_UDVAELG_UGYLDIG` og elementets indeks, som `_tjek_eksport` (`ric:530-559`).
+- B35i: en pytest pr. flag (`status`, `praedikat`, `vaerdi_form`, `skrevet_af_importen`, `er_oprettelsespersona`,
+  `kort_samme`); `unresolved` og ukendt status tæller som signal; objektform uden `raw` → kort; udvælgeren må
+  ikke selv frasortere (kontrakten afviser et grundlag uden de ikke-efterprøvelige kilder, når `antal_kilder`
+  ikke stemmer).
+- B34i: klyngemedlem (`klynge` med `oprettelsespost` ≠ egen nøgle) giver intet `fact_create`-element.
+- B37r/B37q: `kun_navnepar` og `aegteskaber` leveres uændret til `byg_family_create` (`bim:874-894`).
+- Køn-kortet (B35f): `byg_koen_rule`'s `None` med grund bliver et kort af arten `koen` i trinnets resultat.
+
+SQL-filerne selv er ikke med (Å2).
+
+## 4. Hvordan kæden kører psql
+
+```python
+#: (returkode, stdout, stderr) for et psql-kald med en SQL-fil og dens -v variabler; kan erstattes i tests.
+PsqlKalder = Callable[[Path, dict], "tuple[int, str, str]"]
+
+def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
+    argv = ["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1"]
+    for navn, vaerdi in sorted(variabler.items()):
+        argv += ["-v", f"{navn}={vaerdi}"]
+    r = subprocess.run([*argv, "-f", str(fil)], capture_output=True, text=True)
+    return r.returncode, r.stdout, r.stderr
+```
+
+- **Forbindelsen** kommer kun fra libpq's miljø (`PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` eller
+  `PGSERVICE`/`~/.pgpass`), præcis som runneren (`apply_reimport.R:23`). Ingen forbindelsesflag, ingen URL og ingen
+  hemmelighed i kode, kædefil eller rapport. psql og Rscript arver samme miljø og rammer derfor samme database.
+- Variablerne valideres, før de sendes (`import_id` mod `UUID_RE`, `actor` ligeså); kun faste filnavne under `HER`.
+- Aktøren: de skrivende psql-kald (`red_import_skrevet`, `red_record_identity_candidates`) sætter
+  `request.jwt.claim.sub` fra `DAA_REIMPORT_ACTOR_ID`, samme variabel som runneren (`R:796`); mangler den →
+  `KAEDE_AKTOER_MANGLER`.
+- stdout parses med `strict_json_loads`; stdout skrives aldrig i rapporten (eksporten rummer fornavne), kun dens
+  sha. Fejl giver `_fejllinje`'s form (første stderr-linje, højst 200 tegn).
+- Læsende filer kører `BEGIN READ ONLY` som `foraeldre_par_eksport.sql:35`. En test i stil med
+  `test_eksport_sql_er_laese_kun` (`test_model_gennemgang.py:17`) kræver det af hver ny udvælger.
+- Tests bruger en `FakePsql` ved siden af `FakeDB` (`test_run_import_chain.py:40`): registrerer `(filnavn,
+  variabler)` og svarer med opdigtet JSON pr. filnavn.
+
+## 5. Åbne spørgsmål til projektejeren
+
+- **Å1 (F1) — led B og den ene godkendelse pr. kørsel.** Planens rækkefølge (godkendelse efter S3, klynge B efter
+  S5) kan ikke køres mod serveren. Valg: (a) lille DDL i `fix/7b-l1b-rester`: en tillægsgodkendelse i samme kørsel,
+  som kun må tilføje `identitet`- og `doedsgrundlag`-rækker for relationspersonaer; (b) to kørsler med fortryd og
+  genåbning imellem; (c) forhåndserklære alle ægtefæller `ny_person` og droppe gate B. **Anbefaling: (a).** (b) er
+  tung og rammer Å6; (c) fjerner den kontrol, ⚑5 bestilte. Indtil svaret stopper 20e med `venter_paa_identitet`
+  før trin 13.
+- **Å2 (F2 + F3) — hører udvælgerne og relationspersona-klassen i R til Task 20?** Handoff'en kalder Task 20
+  »ren Python + tests«, men uden dem kan Task 21 ikke køre. **Anbefaling:** egen opgave »20g« i PR 4 efter 20f:
+  ca. 10 læse-kun SQL-filer med psql-test mod `rygrad-fixture.sql` i CI's PG-job, plus `relation_persona` i
+  `R` med testthat. Det er 3-4 sessioner og ændrer R, ikke DDL.
+- **Å3 — klynge A skal ligge før godkendelsen**, ikke efter accept som i planen: identitetsvalgene er
+  dispositioner i godkendelsen (`schema.sql:31969-31974`), og accepten kræver godkendelsen. **Anbefaling:** S4 →
+  klynge A + gate + dødsgrundlags- og slægtskort → godkendelse → accept → S5. Kræver, at led A's eksport ikke
+  afhænger af accepterede forslag; det skal prøves på kopien.
+- **Å4 — hvilke klasser er `skelet`?** Planen (R1) siger accept, `spouse_name` og regelfortolkninger. Men pr. §15
+  (»kørslen får sit eget skelet«) og serverens replay-vagt gør, at et manifest uden `koersel` ikke kan skrives igen
+  i kørsel 2 (samme sha → `IMPORT_REPLAY_GAMMEL_KOERSEL`). Det gælder også `import_godkendelse`. **Anbefaling:**
+  kun L1a, S3 og relationspersonaer er `skelet`; alt andet i L1b er `slettes` med `koersel`. Serveren sammenligner
+  i øvrigt ikke autorisationens `koersel` med importens; `koersel` virker kun gennem manifestets sha.
+- **Å5 — profilfelternes plads.** Kun `doedsgraense` kan stå i `writer_config` uden DDL. Klyngetærskler,
+  relationsprofil og regelnøgler kan kun komme i profil-sha'en via `rendition_metadata`. **Anbefaling:** det, og én
+  ny L1b-profil i stedet for at ændre L1a's r2-profiler (hvis hashes er godkendt i L1a's kopibevis). Alternativet er
+  at lægge `doedsgraense` i `…-r2-persona-v1.json`; så skifter S2b's profil-sha.
+- **Å6 — `skeletbatch_afspilles_efter_genaabning`.** Serveren afviser ethvert replay fra en tidligere kørsel, også
+  skelet (`test-import-fortryd.sql:3391-3406`). Planens ordlyd (»afspilles med sin gamle kvittering«) holder ikke.
+  **Anbefaling:** kæden læser `IMPORT_REPLAY_GAMMEL_KOERSEL` på et skelettrin som »færdigt i en tidligere kørsel«
+  (20e). Alternativet er DDL, der tillader skelet-replay.
+- **Å7 — køn-kortet.** Serveren har ingen disposition for køn (`schema.sql:31294`), og `koen_rule` tager kun
+  efterprøvelige kilder. Hvad er valgene på kortet? **Anbefaling:** ét valg, `lad_staa_tom` (køn sættes i L2 med
+  `red_set_koen`), så kortet er en kvittering for, at uenigheden er set; ægtefællers køn forbliver NULL (B36i).
+- **Å8 — de stående tilladelser fra 17/12** (ingen pause mellem opgaver, egne afgørelser): gælder de PR 4?
+  Handoff'en beder om, at der spørges.
+- **Å9 — antal autorisationer.** L1b giver ca. 12 manifester, hver med sin menneskelige autorisation i Task 21.
+  Er det ønsket, eller skal runbooken samle dem? Ingen kodeændring i Task 20 uanset svaret.
+
+## 6. Ikke efterprøvet
+
+- Om `red_apply_reimport_relation_persona` kan køre i en importbatch (F2); ingen test gør det i dag.
+- Om S3-manifesterne allerede bærer `operationsklasse: skelet`.
+- Element-id-formen for `interpretation-accept`, `identity-rule`, `fact-create`, `spouse-name`, `spouse-create` og
+  `membership-create` ud over præfikset: implementeren af 20b/20c læser hver writers kontrol i `schema.sql`.
+- Om én fælles L1b-profil går gennem alle writere (rygrad-fixturen bruger én, `rygrad-fixture.sql:9-16`, men den
+  er ikke prøvet med en rigtig rendition).
+- `docs/decisions.md` er kun læst i overskrifter for 7/12-20/12; `krydstjek-maaling.md` er ikke læst.
+
+## 7. Projektejerens svar (2026-12-20)
+
+- **Å1:** tillægsgodkendelse. Lille DDL i opgave 2's PR (`fix/7b-l1b-rester`): en tillægsgodkendelse i samme kørsel,
+  der kun må tilføje `identitet`- og `doedsgrundlag`-rækker for relationspersonaer. Kræver prod-DDL før Task 21.
+- **Å2:** ja, udvælgerne og R's `relation_persona` kommer som 20g i PR 4.
+- **Å4:** kun L1a, S3 og relationspersonaer er `skelet`. Resten af L1b får `koersel`.
+- **Å8:** de stående tilladelser fra 17/12 gælder PR 4. Derfor følges anbefalingerne på Å3 (klynge A før
+  godkendelsen), Å5 (`rendition_metadata` og en ny L1b-profil), Å6 (`IMPORT_REPLAY_GAMMEL_KOERSEL` på et skelettrin =
+  færdigt i en tidligere kørsel) og Å7 (køn-kortet har ét valg: `lad_staa_tom`). Å9 afgøres i Task 21's runbook.
+- **Opgave 2 (c):** fortrydelsen fjerner også børneklausulens v1 (med observation og part), når importen selv har
+  indsat den, og dens accept-version står i sættet.
