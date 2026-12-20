@@ -20,6 +20,20 @@ function ingenSkrivning(mock: RedMock): void {
   expect(mock.ukendte).toEqual([]);
 }
 
+// Annullér og Escape skal bevises MED skrivning slået til: i øvetilstand sendes intet kald alligevel, så en Annullér, der
+// ved en fejl udførte handlingen, ville ikke kunne ses. Her er øvetilstanden slået fra, så et udført kald ville ramme mocken.
+async function slaaOevetilstandFra(page: Page): Promise<void> {
+  const baand = page.getByRole('region', { name: 'Øvetilstand' });
+  await baand.getByRole('button', { name: 'Slå fra' }).click();
+  await expect(baand).toHaveCount(0);
+}
+// Det ventede skrivekald, når en relation fjernes. Skriveren afviser id'er, der ikke er positive bigint (parsePostgresBigintId),
+// så de opdigtede negative id'er falder igennem til red_suggest med art »sletRelation«; med et rigtigt id ville det være
+// red_slet_relation. Begge tæller som netop det ventede ene skrivekald.
+const RELATION_SLETTET = /^rpc red_(slet_relation \{"p_relation_id":-\d+\}|suggest .*"p_art":"sletRelation")/;
+// Ingen kvittering vises: intet er sket, hverken som øvelse eller som gemt.
+const ingenKvittering = (page: Page) => expect(kvittering(page)).toHaveText('');
+
 const doedeKort = (page: Page) => page.getByText('Død', { exact: true });
 // Oplysningsrækken (kortet med ✎ og 🗑) for en given værdi: den inderste div, der både har værdien og knapperne.
 const oplysningsraekke = (page: Page, vaerdi: string): Locator =>
@@ -41,8 +55,9 @@ test('ret dødsår i øvetilstand: formularen bliver stående, kvitteringen sige
   ingenSkrivning(mock);
 });
 
-test('slet egen oplysning: spørger først, »Annullér« skriver intet, og fokus vender tilbage til papirkurven', async ({ page }) => {
+test('slet egen oplysning (øvetilstand slået fra): spørger først, »Annullér« og Escape skriver intet, og fokus vender tilbage', async ({ page }) => {
   const mock = await aabnPerson(page);
+  await slaaOevetilstandFra(page);
   await doedeKort(page).click();
   const slet = page.getByRole('button', { name: 'Slet oplysningen 1761' });
   // Bogens egen oplysning (1760) er importeret og har ingen papirkurv; kun redaktørens egen kan slettes.
@@ -59,14 +74,25 @@ test('slet egen oplysning: spørger først, »Annullér« skriver intet, og foku
   await dialog.getByRole('button', { name: 'Annullér' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(slet).toBeFocused();
-  await expect(kvittering(page)).not.toContainText('slet');
+  await ingenKvittering(page);
   ingenSkrivning(mock);
   // Escape annullerer også.
   await slet.click();
   await expect(dialog).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+  await ingenKvittering(page);
   ingenSkrivning(mock);
+});
+
+test('positiv kontrol: bekræftes sletningen (øvetilstand slået fra), sendes netop det ventede skrivekald', async ({ page }) => {
+  const mock = await aabnPerson(page);
+  await slaaOevetilstandFra(page);
+  await doedeKort(page).click();
+  await page.getByRole('button', { name: 'Slet oplysningen 1761' }).click();
+  await page.getByRole('dialog', { name: 'Slet oplysningen?' }).getByRole('button', { name: 'Slet oplysning' }).click();
+  await expect.poll(() => mock.skrivekald).toEqual(['rpc red_slet_oplysning {"p_assertion_id":-112}']);
+  expect(mock.ukendte).toEqual([]);
 });
 
 test('slet egen oplysning og bekræft i øvetilstand: kvitteringen siger, at intet er slettet, og intet skrives', async ({ page }) => {
@@ -113,26 +139,32 @@ test('ugemt tekst: et klik på en anden person spørger, »Bliv« beholder tekst
   ingenSkrivning(mock);
 });
 
-test('bogens embede har ingen »Fjern«-knap og siger hvorfor; redaktørens eget embede har', async ({ page }) => {
+test('bogens embede har ingen »Fjern«-knap og siger hvorfor; redaktørens eget embede spørger, og »Annullér« skriver intet', async ({ page }) => {
   const mock = await aabnPerson(page);
+  await slaaOevetilstandFra(page);
   await expect(page.getByText('Eksempel-kancelliet', { exact: true })).toBeVisible();
   await expect(page.getByText('Fra bogen', { exact: true })).toBeVisible();
   await expect(page.getByText('Bogens udsagn slettes ikke. Er det læst forkert, rettes det.')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Fjern Eksempel-kancelliet/ })).toHaveCount(0);
   const eget = page.getByRole('button', { name: /^Fjern Eksempel-rådet/ });
   await expect(eget).toHaveCount(1);
-  // Det egne embede spørger først, og »Annullér« skriver intet.
   await eget.click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Navn: Eksempel-rådet');
   await expect(dialog).toContainText('Kan endnu ikke fortrydes herfra.');
   await dialog.getByRole('button', { name: 'Annullér' }).click();
   await expect(dialog).toHaveCount(0);
+  await ingenKvittering(page);
   ingenSkrivning(mock);
+  // Positiv kontrol: bekræftes det, sendes netop det ventede skrivekald.
+  await eget.click();
+  await page.getByRole('dialog', { name: 'Fjern embedet?' }).getByRole('button', { name: 'Fjern embedet' }).click();
+  await expect.poll(() => mock.skrivekald).toEqual([expect.stringMatching(RELATION_SLETTET)]);
 });
 
-test('billedvindue: »Fjern billedet herfra« ligger øverst og er ikke dækket, og »Annullér« lader billedvinduet stå åbent', async ({ page }) => {
+test('billedvindue (øvetilstand slået fra): »Fjern billedet herfra« ligger øverst, og »Annullér« skriver intet og lader vinduet stå', async ({ page }) => {
   const mock = await aabnPerson(page);
+  await slaaOevetilstandFra(page);
   await page.getByRole('img', { name: 'Eksempelportræt' }).first().click();
   await page.getByRole('button', { name: 'Fjern tilknytning' }).click();
   const dialog = page.getByRole('dialog', { name: 'Fjern billedet herfra?' });
@@ -140,19 +172,24 @@ test('billedvindue: »Fjern billedet herfra« ligger øverst og er ikke dækket,
   await expect(dialog).toContainText('Billede: Eksempelportræt');
   await expect(dialog).toContainText('Kan endnu ikke fortrydes herfra.');
   // Øverst: det, der ligger i midten af dialogen, hører til dialogen og er ikke dækket af billedvinduet.
-  const dækket = await dialog.evaluate((el) => {
+  const daekket = await dialog.evaluate((el) => {
     const r = el.getBoundingClientRect();
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return !(top && el.contains(top));
   });
-  expect(dækket).toBe(false);
+  expect(daekket).toBe(false);
   await expect(dialog.getByRole('button', { name: 'Annullér' })).toBeFocused();
   await dialog.getByRole('button', { name: 'Annullér' }).click();
   await expect(dialog).toHaveCount(0);
   // Billedvinduet er stadig åbent: dets egen knap er der endnu, og fokus er vendt tilbage til knappen, der åbnede dialogen.
   await expect(page.getByRole('button', { name: 'Fjern tilknytning' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Fjern tilknytning' })).toBeFocused();
+  await ingenKvittering(page);
   ingenSkrivning(mock);
+  // Positiv kontrol: bekræftes det, sendes netop det ventede skrivekald.
+  await page.getByRole('button', { name: 'Fjern tilknytning' }).click();
+  await page.getByRole('dialog', { name: 'Fjern billedet herfra?' }).getByRole('button', { name: 'Fjern billedet' }).click();
+  await expect.poll(() => mock.skrivekald).toEqual([expect.stringMatching(RELATION_SLETTET)]);
 });
 
 test('kontrol af mocken: en rigtig skrivning (øvetilstand slået fra) registreres som skrivekald', async ({ page }) => {
@@ -174,4 +211,8 @@ test('kontrol af mocken: en læsning, den ikke kender, registreres og afvises i 
   const status = await page.evaluate(async () => (await fetch('/rest/v1/eksempel_ukendt_tabel')).status);
   expect(status).toBe(500);
   expect(mock.ukendte).toEqual([expect.stringContaining('eksempel_ukendt_tabel')]);
+  // Et filter, mocken ikke forstår, og andre Supabase-stier afvises også, i stedet for at få et for bredt eller tomt svar.
+  expect(await page.evaluate(async () => (await fetch('/rest/v1/relation?and=(id.eq.1)')).status)).toBe(500);
+  expect(await page.evaluate(async () => (await fetch('/functions/v1/eksempel')).status)).toBe(500);
+  expect(mock.ukendte).toHaveLength(3);
 });

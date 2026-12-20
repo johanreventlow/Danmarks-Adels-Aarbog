@@ -128,20 +128,34 @@ export const RED_TABELLER: Record<string, Record<string, unknown>[]> = {
 // Et PNG på 1 × 1 punkt: billedet, signerede adresser peger på.
 const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==', 'base64');
 
-const SKJULTE_PARAMETRE = new Set(['select', 'order', 'limit', 'offset', 'or', 'and']);
-// De enkle PostgREST-filtre, redaktionens læsninger bruger: eq, neq, in og is. Et filter, mocken ikke forstår, afviser
-// læsningen i stedet for at svare for bredt.
-function filtrer(rows: Record<string, unknown>[], params: URLSearchParams): Record<string, unknown>[] | null {
+// Parametre, der ikke indskrænker rækkerne (kolonnevalg, rækkefølge, sidestørrelse; rækkerne er få nok til én side).
+const UBEROERTE_PARAMETRE = new Set(['select', 'order', 'limit', 'offset']);
+type Raekke = Record<string, unknown>;
+// Ét led af et filter: eq, neq, in eller is. null = et led, mocken ikke forstår.
+function led(noegle: string, op: string, arg: string): ((r: Raekke) => boolean) | null {
+  if (op === 'eq') return (r) => String(r[noegle]) === arg;
+  if (op === 'neq') return (r) => String(r[noegle]) !== arg;
+  if (op === 'in') { const m = new Set(arg.replace(/^\(|\)$/g, '').split(',').map((x) => x.replace(/^"|"$/g, ''))); return (r) => m.has(String(r[noegle])); }
+  if (op === 'is') return (r) => (arg === 'null' ? r[noegle] == null : String(r[noegle]) === arg);
+  return null;
+}
+// De PostgREST-filtre, redaktionens læsninger bruger: eq, neq, in, is og or=(kol.eq.x,kol.eq.y). Alt andet (and, filtre på
+// indlejrede kolonner, andre operatorer) afviser læsningen i stedet for at svare for bredt.
+function filtrer(rows: Raekke[], params: URLSearchParams): Raekke[] | null {
   let ud = rows;
   for (const [noegle, vaerdi] of params) {
-    if (SKJULTE_PARAMETRE.has(noegle) || noegle.includes('.')) continue;
-    const [op, ...rest] = vaerdi.split('.');
-    const arg = rest.join('.');
-    if (op === 'eq') ud = ud.filter((r) => String(r[noegle]) === arg);
-    else if (op === 'neq') ud = ud.filter((r) => String(r[noegle]) !== arg);
-    else if (op === 'in') { const m = new Set(arg.replace(/^\(|\)$/g, '').split(',').map((x) => x.replace(/^"|"$/g, ''))); ud = ud.filter((r) => m.has(String(r[noegle]))); }
-    else if (op === 'is') ud = ud.filter((r) => (arg === 'null' ? r[noegle] == null : String(r[noegle]) === arg));
-    else return null;
+    if (UBEROERTE_PARAMETRE.has(noegle)) continue;
+    if (noegle === 'or') {
+      const dele = vaerdi.replace(/^\(|\)$/g, '').split(',').map((d) => { const [k = '', op = '', ...rest] = d.split('.'); return led(k, op, rest.join('.')); });
+      if (dele.length === 0 || dele.some((d) => d === null)) return null;
+      ud = ud.filter((r) => dele.some((d) => d!(r)));
+      continue;
+    }
+    if (noegle === 'and' || noegle.includes('.')) return null;
+    const [op = '', ...rest] = vaerdi.split('.');
+    const f = led(noegle, op, rest.join('.'));
+    if (!f) return null;
+    ud = ud.filter(f);
   }
   return ud;
 }
@@ -149,17 +163,27 @@ function filtrer(rows: Record<string, unknown>[], params: URLSearchParams): Reco
 export type RedMock = { skrivekald: string[]; ukendte: string[]; kald: string[] };
 
 /** Mock for hele redaktionen: login, læsninger fra RED_TABELLER, signerede billedadresser. Se afsnittets forklaring. */
-export async function mockRedaktion(page: Page, opts: { rpc?: Record<string, unknown> } = {}): Promise<RedMock> {
+export async function mockRedaktion(page: Page): Promise<RedMock> {
   const mock: RedMock = { skrivekald: [], ukendte: [], kald: [] };
   // Læse-rpc'er med et kendt, tomt svar. Alt andet, der hedder red_*, er en skrivning (de eneste læsninger er disse).
   const rpcSvar: Record<string, unknown> = {
     narrative_record_contract_version: 2, public_person_source_coordinates_samlet: [], hist_for_subjekt: [], hist_for_subjekter: [],
     red_overview_mentions: [], red_person_purge_udbakke: [], red_person_narrative_publication_history: [],
     red_media_interne_felter: [{ id: '-51', original_filnavn: 'eksempelportraet.png', sha256: null }],
-    ...opts.rpc,
   };
   const svar = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   const afvis = (route: Route, liste: string[], tekst: string) => { liste.push(tekst); return svar(route, { message: `e2e: ${tekst}` }, 500); };
+
+  // Fang-alt (registreres først, og har derfor lavest prioritet): alt andet, der rammer Supabase-adressen eller en af
+  // Supabase' tjenestestier (functions, realtime, graphql …), registreres som ukendt og afvises. De tre ruter herunder
+  // tager sig af auth, storage og rest.
+  const supabaseVaert = new URL(process.env.VITE_SUPABASE_URL ?? 'https://e2e.invalid').hostname;
+  await page.route((url) => url.hostname === supabaseVaert || /^\/(rest|auth|storage|functions|realtime|graphql)\/v1\//.test(url.pathname), async (route) => {
+    const req = route.request();
+    const sti = new URL(req.url()).pathname;
+    mock.kald.push(`${req.method()} ${sti}`);
+    return afvis(route, mock.ukendte, `${req.method()} ${sti}`);
+  });
 
   await page.route('**/auth/v1/**', async (route) => {
     const req = route.request();

@@ -94,6 +94,29 @@ test('frem efter »Bliv«: spørger også frem, og »Forlad« lander på næste 
   await expect(spoergsmaal(page)).toHaveCount(0);
 });
 
+test('tilbage → »Bliv« → frem fra samme midterpost: begge hop spørger, og intet flytter sig', async ({ page }) => {
+  const mock = await treIndgange(page);
+  await page.goBack(); // midterposten (-2), intet ugemt endnu: ingen spørgsmål
+  await passer(page, mock, -2);
+  await skrivUgemt(page, 'ugemt tilnavn');
+  await page.goBack();
+  await expect(spoergsmaal(page)).toBeVisible();
+  await bliv(page).click();
+  await passer(page, mock, -2);
+  // Fra den samme midterpost frem: samme vagt, samme spørgsmål, og »Bliv« lader igen alt stå.
+  await page.goForward();
+  await expect(spoergsmaal(page)).toBeVisible();
+  await bliv(page).click();
+  await expect(spoergsmaal(page)).toHaveCount(0);
+  await passer(page, mock, -2);
+  await expect(ugemtFelt(page)).toHaveValue('ugemt tilnavn');
+  // Og et nyt tilbage spørger endnu en gang: »Forlad« lander på første post.
+  await page.goBack();
+  await expect(spoergsmaal(page)).toBeVisible();
+  await forlad(page).click();
+  await passer(page, mock, -3);
+});
+
 test('hurtig dobbelt-tilbage → »Bliv«: ét spørgsmål, og adresse, post og tekst er uændrede', async ({ page }) => {
   const mock = await treIndgange(page);
   await skrivUgemt(page, 'ugemt tilnavn');
