@@ -401,6 +401,11 @@ describe('GeoMap (kort spor 4)', () => {
     expect(stor.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ padding: 60, maxZoom: 15 }));
   });
 
+  it('explorer med tilpasMaxZoom 8 tilpasser sig højst til 8 (Livsrejse-fuldskærm, spec 2026-12-20)', async () => {
+    const stor = await monter(LIVSREJSE_KANTTILFAELDE.etSted.points, { ekstra: { tilpasMaxZoom: 8 } });
+    expect(stor.fitBounds).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ padding: 60, maxZoom: 8 }));
+  });
+
   it('minikortet starter højst på landsdelsniveau (projektejeren 20/12)', async () => {
     expect(MINI_MAX_ZOOM).toBe(8);
     const mini = await monter(LIVSREJSE_KANTTILFAELDE.etSted.points, { mode: 'mini' });
