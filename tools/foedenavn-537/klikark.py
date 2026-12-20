@@ -4,9 +4,11 @@
 Læser eksportens JSON (eksport.sql) og skriver i en mappe UDEN FOR repo'et:
 
 * ``537-regel.json``   person-id → fødenavn for reglens grupper (``partikel``, ``to_ord``) plus optælling pr. gruppe.
-* ``537-klikark.html`` ét lokalt ark (intet netværk): først en stikprøve af reglens resultater (forvalgt, kan rettes),
-  så tvivlstilfældene, hvor projektejeren klikker på det ord, efternavnet begynder med. »Gem svar« henter
-  ``537-svar.json`` (person-id → fødenavn eller null for »intet fødenavn«).
+* ``537-klikark.html`` ét lokalt ark (intet netværk): først en stikprøve af reglens resultater (forslaget er markeret;
+  »godkend« eller et klik på det rigtige ord afgør rækken), så tvivlstilfældene, hvor projektejeren klikker på det ord,
+  efternavnet begynder med. Fødenavnet slutter før »til« og efter et komma (``slut_for``). »Gem svar« henter
+  ``537-svar.json`` (person-id → fødenavn eller null for »intet fødenavn«; kun afgjorte rækker). Et svar går forud for
+  ``537-regel.json``.
 
 Ingen database, ingen model: arket rummer navne på levende personer og må aldrig ligge i repo'et eller sendes til en
 model (invariant 8). Skrivningen i prod (red_upsert_fakta, kilde »udskilt af bogens navn«) er et separat runbook-script.
@@ -24,7 +26,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from regel import KLIK_GRUPPER, REGEL_GRUPPER, fornavne_af, klassificer  # noqa: E402
+from regel import KLIK_GRUPPER, REGEL_GRUPPER, fornavne_af, klassificer, slut_for  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 STIKPROEVE = 40
@@ -42,7 +44,7 @@ def byg(data: dict, stikproeve: int = STIKPROEVE, seed: int = 537) -> tuple[dict
         u = klassificer(k["navn"], fornavne)
         optaelling[u.gruppe] += 1
         raekke = {"id": str(k["person_id"]), "ord": list(u.ord), "gruppe": u.gruppe, "start": u.start,
-                  "levende": bool(k.get("levende"))}
+                  "slut": slut_for(u.ord), "levende": bool(k.get("levende"))}
         if u.gruppe in REGEL_GRUPPER:
             regel[raekke["id"]] = u.foedenavn
             regel_raekker.append(raekke)
@@ -72,16 +74,16 @@ button.w.fn{background:#f3e1c8;border-color:#a0692b}button.ingen.valgt{backgroun
 </style></head><body>
 <div id="top"><b>#537 fødenavne</b> · <span id="frem"></span>
  <button id="gem">Gem svar</button> <button id="kopi">Kopiér svar</button>
- <p>Klik på det ord, efternavnet (fødenavnet) begynder med. Stikprøven er forvalgt efter reglen: ret den, hvis den er forkert.
+ <p>Klik på det ord, efternavnet (fødenavnet) begynder med. Stikprøven viser reglens forslag: »godkend« det, eller klik på det rigtige ord.
  Svarene gemmes i browseren.</p></div>
 <div id="liste"></div>
 <script>
 const R = __DATA__;
 const NOEGLE = '537-svar';
 const svar = JSON.parse(localStorage.getItem(NOEGLE) || '{}');
-for (const r of R) if (r.stikproeve && !(r.id in svar)) svar[r.id] = r.start;
 const gem = () => localStorage.setItem(NOEGLE, JSON.stringify(svar));
-const foedenavn = (r) => (svar[r.id] == null ? null : r.ord.slice(svar[r.id]).join(' '));
+const udsnit = (r, i) => r.ord.slice(i, i < r.slut ? r.slut : r.ord.length).join(' ').replace(/,$/, '');
+const foedenavn = (r) => (svar[r.id] == null ? null : udsnit(r, svar[r.id]));
 function vis() {
   const liste = document.getElementById('liste'); liste.textContent = '';
   let n = 0;
@@ -92,13 +94,19 @@ function vis() {
     g.textContent = (r.stikproeve ? 'stikprøve · ' : '') + r.gruppe + (r.levende ? ' · levende' : '');
     d.append(g);
     r.ord.forEach((w, i) => {
-      const b = document.createElement('button'); b.className = 'w' + (svar[r.id] != null && i >= svar[r.id] ? ' fn' : '');
+      const valgt = r.id in svar ? svar[r.id] : r.start; // forslaget vises, men tæller først som afgjort ved klik
+      const slut = valgt != null && valgt < r.slut ? r.slut : r.ord.length;
+      const b = document.createElement('button'); b.className = 'w' + (valgt != null && i >= valgt && i < slut ? ' fn' : '');
       b.textContent = w; b.onclick = () => { svar[r.id] = i; gem(); vis(); }; d.append(b);
     });
+    if (r.stikproeve) {
+      const ok = document.createElement('button'); ok.className = 'w'; ok.textContent = 'godkend';
+      ok.onclick = () => { svar[r.id] = r.start; gem(); vis(); }; d.append(ok);
+    }
     const ingen = document.createElement('button'); ingen.className = 'w ingen' + (r.id in svar && svar[r.id] == null ? ' valgt' : '');
     ingen.textContent = 'intet fødenavn'; ingen.onclick = () => { svar[r.id] = null; gem(); vis(); }; d.append(ingen);
     const res = document.createElement('span'); res.className = 'res';
-    res.textContent = r.id in svar ? '→ ' + (foedenavn(r) ?? '(intet)') : ''; d.append(res);
+    res.textContent = r.id in svar ? '→ ' + (foedenavn(r) ?? '(intet)') : r.start != null ? 'forslag: ' + udsnit(r, r.start) : ''; d.append(res);
     liste.append(d);
   }
   document.getElementById('frem').textContent = n + ' af ' + R.length + ' afgjort';

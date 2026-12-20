@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from klikark import byg, html_ark, main  # noqa: E402
-from regel import klassificer  # noqa: E402
+from regel import klassificer, slut_for  # noqa: E402
 
 FORNAVNE = frozenset({"anna", "marie", "karl", "peter"})
 
@@ -35,10 +35,23 @@ def test_klassificer(navn, gruppe, foedenavn):
 
 
 def test_foedenavn_er_altid_navnets_hale():
-    for navn in ("Anna  von   Hesse", "Karl Marie zu Altdorf", "Anna Hansen"):
+    for navn in ("Anna von Hesse", "Karl Marie zu Altdorf", "Anna Hansen"):
         u = klassificer(navn, FORNAVNE)
-        assert u.foedenavn and " ".join(navn.split()).endswith(u.foedenavn)
+        assert u.foedenavn and navn.endswith(" " + u.foedenavn)
         assert " ".join(u.ord[u.start:]) == u.foedenavn
+
+
+@pytest.mark.parametrize("navn", ["Anna  von Hesse", "Anna von\u00a0Hesse", "Anna\tHansen"])
+def test_usaedvanligt_mellemrum_gaar_til_klikarket(navn):
+    # personsidens deling (endsWith(' ' + fødenavn)) ville ikke ramme et fødenavn med normaliseret mellemrum
+    assert klassificer(navn, FORNAVNE).gruppe == "tegn"
+
+
+@pytest.mark.parametrize("navn,slut", [
+    ("Anna Hansen til Egelund", 2), ("Hansen, Anna", 1), ("Anna Hansen, f. Berg", 2), ("Anna Marie Hansen", 3),
+])
+def test_slut_for(navn, slut):
+    assert slut_for(tuple(navn.split())) == slut
 
 
 def test_versaler_i_partikel_og_fornavn():

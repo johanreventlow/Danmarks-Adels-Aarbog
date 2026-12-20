@@ -43,6 +43,17 @@ def ord_i(navn: str) -> tuple[str, ...]:
     return tuple(navn.split())
 
 
+def slut_for(ord_: tuple[str, ...]) -> int:
+    """Hvor et fødenavn valgt i klik-arket slutter (eksklusivt): før »til« (godset er aldrig en del af navnet) og
+    efter første ord med komma (»Hansen, Anna«); ellers navnets slutning."""
+    for i, w in enumerate(ord_):
+        if w.lower() == "til":
+            return i
+        if w.endswith(","):
+            return i + 1
+    return len(ord_)
+
+
 def fornavne_af(navne: list[str]) -> frozenset[str]:
     """Ordene (små bogstaver) i navne, der er rene fornavne (født i slægten)."""
     return frozenset(w.lower() for n in navne for w in ord_i(n))
@@ -54,6 +65,8 @@ def klassificer(navn: str, fornavne: frozenset[str]) -> Udfald:
     smaa = [w.lower() for w in ord_]
     if len(ord_) <= 1:
         return Udfald("et_ord", ord_)
+    if navn.strip() != " ".join(ord_):  # hårdt eller dobbelt mellemrum: visningens deling (endsWith) ville ikke ramme
+        return Udfald("tegn", ord_)
     if "," in navn:
         return Udfald("komma", ord_)
     if any(w.strip(".()[]") in TITELORD for w in smaa):

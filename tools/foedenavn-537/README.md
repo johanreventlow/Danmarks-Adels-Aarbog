@@ -16,9 +16,10 @@ PGOPTIONS='-c default_transaction_read_only=on' psql "$DSN" -At -f tools/foedena
 python3 -I tools/foedenavn-537/klikark.py --input ~/.private/537-kandidater.json --ud ~/.private/537
 ```
 
-1. Åbn `~/.private/537/537-klikark.html`. Stikprøven (40 af reglens resultater, forvalgt) står først; ret en forkert
-   ved at klikke på det rigtige ord. Derefter tvivlstilfældene. »Gem svar« henter `537-svar.json`.
-2. Er stikprøven godkendt, skrives `537-regel.json` + `537-svar.json` med et runbook-script (mønster
+1. Åbn `~/.private/537/537-klikark.html`. Stikprøven (40 af reglens resultater) står først med reglens forslag;
+   »godkend« det, eller klik på det rigtige ord. Derefter tvivlstilfældene. Fødenavnet slutter før »til« og efter et
+   komma. Kun afgjorte rækker tæller og eksporteres; »Gem svar« henter `537-svar.json`.
+2. Er stikprøven godkendt, skrives `537-regel.json` + `537-svar.json` (et svar går forud for reglen) med et runbook-script (mønster
    `docs/runbooks/2026-11-28-titel-ud-af-navn.sql`: `red_upsert_fakta`, kilde »udskilt af bogens navn«, ét
    ændringssæt). Scriptet er ikke skrevet endnu.
 
