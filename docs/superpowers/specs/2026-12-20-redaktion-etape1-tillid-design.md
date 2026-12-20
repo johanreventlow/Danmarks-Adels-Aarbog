@@ -36,7 +36,7 @@ andre poster uden varsel.
 
 ## Udgangspunkt (målt 20/12 i kode og prod)
 
-- 14 steder i `schema.sql` åbner ændringssæt uden subjekt (`begin_change_set(…, NULL, NULL)`); en fuld optælling på main efter #732 giver 22 kald uden subjekt og 3 med type men uden id. `red_historik` udleder posten for dem alle. `hist_for_subjekt` finder
+- 22 kald i `schema.sql` åbner ændringssæt uden subjekt (`begin_change_set(…, NULL, NULL)` eller uden subjektargumenter), og 3 med type men uden id (optalt på main efter #732; gennemgangen 20/12 fandt 14). `red_historik` udleder posten for dem alle. `hist_for_subjekt` finder
   kun sæt med subjekt. Af 132 sæt fra syv fakta- og relationsfunktioner mangler 105 subjekt.
 - Alle disse sæt har hændelser i `change_event` (21.501 rækker, 18 MB), så subjektet kan udledes.
 - Resuméerne er ulæselige: »Rettede oplysning 8498«.
@@ -145,7 +145,7 @@ direkte fra kvitteringen; den henviser til historikken.
 
 - relationen går fra en person til en organisation, et gods eller en historisk begivenhed, eller fra et gods til et gods,
   **og**
-- relationen har mindst én påstand, hvor `uforanderlig IS NOT FALSE`.
+- relationen har mindst én påstand, hvor `uforanderlig IS NOT FALSE`, som er bogens (afsnit 3b).
 
 Tjekket ligger efter begge de eksisterende `prelock`-grene og før `_delete_relation_evidence`; rolle, typer og påstande
 læses igen under låsen (`FOR UPDATE`, så en ny påstand ikke kan komme ind imens). Den nuværende låserækkefølge, som
@@ -196,6 +196,7 @@ Disse handlinger spørger, før de udføres, med en dialog, der siger, hvad der 
 |---|---|
 | Slet egen oplysning | Værdi og kilde vises |
 | Fjern embede eller gods uden bogens udsagn | Navn, rolle og periode vises |
+| Træk redaktionens eget ejerforhold tilbage (3b, PR 3) | Gods, rolle, periode og kilde; at det kan fortrydes under Historik |
 | Fjern barn fra familie | Barnet og forældrene vises |
 | Fjern samme-person-kobling | Begge poster vises |
 | Fjern billede fra en post, fjern billede | Om billedet bruges andre steder |
@@ -230,15 +231,20 @@ kildeudsagn og skal forblive uforanderlig (invariant 1), men databasen kan derfo
 den i dag som »Fra bogen« uden kryds.
 
 **Oprindelse udledes af loggen.** En uforanderlig påstand på en relation er **redaktionens**, når dens oprettelse står i
-`change_event` (`tabel = 'assertion'`, INSERT) i et sæt, hvis operation er på en fast liste:
-`red_tilfoej_ejerforhold`, `red_kopier_ejerforhold`, `red_hoerer_under`. Alt andet er **bogens**: importen logger intet,
-og 7b's skrivere logger under egne navne. En påstand uden fundet oprettelse regnes altid som bogens, så fejl går mod
+`change_event` (`tabel = 'assertion'`, INSERT) i et sæt med operationen `red_tilfoej_ejerforhold`, **og** relationens
+egen oprettelse (`tabel = 'relation'`, INSERT) står i samme sæt. Det andet krav lukker for, at en bogpåstand regnes for
+redaktionens, fordi en anden skriver genbruger et aktivt sæt i samme transaktion. Alt andet er **bogens**: importen
+logger intet, 7b's skrivere logger under egne navne, og `red_kopier_ejerforhold` og `red_hoerer_under` gengiver bogens
+udsagn (46 kopier og 12 »hører under« fra godsernes fase 1 bygger på bogens citat) og forbliver derfor spærret;
+en fejlagtig kopi fjernes som hidtil ved at fortryde dens oprettelse. Beslutningen gælder kun ejerforhold, redaktionen
+selv har tilføjet. En påstand uden fundet oprettelse regnes altid som bogens, så fejl går mod
 beskyttelse. En fortrydelse genindsætter uden nye hændelser; den oprindelige oprettelse består, så en genskabt
 relation bevarer sin oprindelse. Flaget `uforanderlig` og dets vagter ændres ikke.
 
-- `private.relation_oprindelse(p_relation_id bigint) RETURNS text`: `'bog'`, hvis mindst én uforanderlig påstand er
-  bogens; `'redaktion'`, hvis der er uforanderlige påstande, og alle er redaktionens; `'ingen'` uden uforanderlige
-  påstande.
+- `private.relation_oprindelse(p_relation_id bigint) RETURNS text`: `'bog'`, hvis mindst én påstand med
+  `uforanderlig IS NOT FALSE` er bogens; `'redaktion'`, hvis der er sådanne påstande, og alle er redaktionens; `'ingen'`
+  uden sådanne påstande. Spærrings-tjekket i `red_slet_relation` kalder hjælperen og nævner hverken `begin_change_set`
+  eller `prelock_identity_relation_delete` (regex-vagterne i `db-verify.sql` tæller dem).
 - `red_slet_relation` afviser `RELATION_BOGENS_UDSAGN` (afsnit 3) kun ved `'bog'`. Afgørelsen træffes under låsen.
 - Ny læsefunktion `public.red_relation_oprindelse(p_relation_ids bigint[]) RETURNS TABLE(relation_id bigint,
   oprindelse text)`: kun `redaktion`, `STABLE`, `SECURITY DEFINER`, fast `search_path`; afviser over 500 id'er med
@@ -247,16 +253,29 @@ relation bevarer sin oprindelse. Flaget `uforanderlig` og dets vagter ændres ik
   »Træk tilbage«, der spørger først (afsnit 5) og kan fortrydes under Historik. Bogens rækker er uændrede.
 - Kræver opslaget et indeks på `change_event`, tilføjes det; det måles på en prod-tro kopi.
 
-**Test.** Redaktionens ejerforhold (tilføjet og kopieret) og en `hører under`-kobling kan slettes og genskabes ved
-fortrydelse, og er stadig redaktionens bagefter; en importeret påstand på samme relation gør den til bogens; en påstand
+**Invariant 1.** Påstanden overskrives aldrig. At trække hele udsagnet tilbage sletter relationen med dens påstande i ét
+logget, fortrydeligt sæt; det er ikke en rettelse af en påstand. `red_slet_oplysning` afviser fortsat at fjerne en
+uforanderlig påstand under en relation, der bliver stående. Undtagelsen skrives i `docs/decisions.md` og i invariant 1 i
+`CLAUDE.md`.
+
+**Kendt rest.** Der er ingen unik-begrænsning på relationer: trækkes et ejerforhold tilbage, tilføjes igen og fortrydes
+tilbagetrækningen, står det to gange. Det testes; det rettes ved at trække det ene tilbage.
+
+**Test.** Et ejerforhold fra `red_tilfoej_ejerforhold` kan slettes, genskabes ved fortrydelse og er stadig redaktionens
+bagefter; kopier og `hører under` er bogens; en bogpåstand indsat i et genbrugt sæt gør relationen til bogens; en importeret påstand på samme relation gør den til bogens; en påstand
 uden logget oprettelse er bogens; en 7b-påstand er bogens; anon og medlemmer afvises af læsefunktionen; grænsen på 500.
 
 ### 3c. Mindre tilføjelser til PR 2 (besluttet 2026-12-20)
 
 - **Versionsvagt på sted og gods.** To redaktører kan i dag overskrive hinandens punkt eller godsnavn uden varsel
   (`red_placer_sted` og `red_saet_estate` har ingen vagt). Begge får en valgfri parameter for den forventede tilstand,
-  efter mønstret fra biografierne (`p_expected_state_sha256`), og afviser en forældet skrivning med en klar fejlkode.
-  Uden parameter virker de som i dag, så web og mobil ikke brydes; web sender den i PR 3.
+  bestående af de forventede gamle værdier: for sted `p_forventet_lat`, `p_forventet_lon`, `p_forventet_sikkerhed`,
+  `p_forventet_qid`; for gods `p_forventet_navn`, `p_forventet_slags`. Koordinater sammenlignes med tolerance 1e-9,
+  fordi prod udskriver double med `extra_float_digits = 0`. Afviger tilstanden, afvises med `STED_AENDRET_IMENS` eller
+  `GODS_AENDRET_IMENS` (`40001`). Parametrene har standardværdi NULL og betyder da »ingen kontrol«, så web og
+  ceremonier virker som i dag; web sender dem i PR 3. Den gamle signatur DROP'es i samme blok (ellers ser PostgREST to
+  kandidater), og alle pins opdateres (`db-rls.sql`, `db-verify.sql`, `test-godser-fase2-upgrade.sh`); mobilen kalder
+  ingen af dem.
 - **Fortrydelse af et fjernet kortpunkt** får en databasetest (i dag prøves kun flytning).
 - `handling_noegle` er ikke afledt og hører ikke til 7b's projektion (intet sammenligner `change_set`'s efterbillede);
   den står i personsletningens undtagelser.
@@ -276,8 +295,9 @@ uden logget oprettelse er bogens; en 7b-påstand er bogens; anon og medlemmer af
 PR 1 fjerner risikoen for at miste arbejde eller slette bogens ord på web straks, uden at vente på databasen.
 
 **Tilbagerulning:** PR 1 og 3 rulles tilbage ved at gendanne forrige webudgave. PR 2 tilføjer tre læsefunktioner, én
-kolonne, der kan stå tom, og én afvisning; de gamle kroppe af `red_slet_relation`, `red_publicer_udgave` og
-`begin_change_set` gemmes i tilbagerulningsfilen.
+privat hjælper, én kolonne, der kan stå tom, og én afvisning; de gamle kroppe af `red_slet_relation`,
+`red_publicer_udgave`, `begin_change_set`, `red_placer_sted` og `red_saet_estate` (med gamle signaturer og grants)
+gemmes i tilbagerulningsfilen.
 
 **Mobil:** følger i issue. Mobilen får spærringen via databasen og skal oversætte fejlkoden i PR 2. Nyt historikpanel
 og øvetilstand som på web følger senere; mobilens kontakt er uændret i etape 1.
@@ -290,8 +310,7 @@ og øvetilstand som på web følger senere; mobilens kontakt er uændret i etape
 - Sletter man en person helt, må `red_historik` ikke vise rester af personen via andres historik. Testen for fuld
   sletning udvides med det opslag, også for et blandet sæt med navnet i resuméet.
 - Ingen nye tabeller og ingen nye skrivninger til `change_event`. Den nye kolonne klassificeres i personsletningens
-  kolonneliste (en tilfældig nøgle uden persondata). Den udelades af 7b's efterbillede, så kontrollen af tidligere loggede
-  sæt ikke ændrer sig; det prøves med en kvittering fra før migrationen.
+  kolonneliste (en tilfældig nøgle uden persondata) og hører ikke til 7b's projektion (afsnit 3c).
 - At fuld personsletning ikke rydder navnet i andres gamle tekster i `change_event`, findes allerede i dag. Det rettes
   ikke her, men skrives i #397 som særskilt punkt.
 
