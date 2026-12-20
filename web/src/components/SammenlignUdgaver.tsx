@@ -4,7 +4,7 @@
 // eksisterende base = kanonisk (objekt/sink), ny udgaves person = alias (subjekt).
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-  buildMatchFrame, collapseSameAs, previewSammeSom, parseYear, defaultCfg,
+  buildMatchFrame, collapseSameAs, previewSammeSom, rydPreviewSammeSomCache, parseYear, defaultCfg,
   udledKilderForAegtefaeller, markerFoedtEfterAndreUdgaver,
   type MatchFrame, type RedMatchPerson, type ScoredPair, type Db, type SameAsEdge, type Union, type ParentChild,
 } from '@daa/core';
@@ -37,6 +37,14 @@ type SammenlignCache = {
 
 // Redaktionsfanen unmountes ved faneskift, så seneste komplette læsning holdes her til næste mount.
 let senesteDatasaet: SammenlignCache | null = null;
+let cacheEpoke = 0;
+
+/** Ved logout, brugerskift og fuld personsletning. Epoken hindrer, at en igangværende hentning fylder cachen igen. */
+export function rydSammenlignCache(): void {
+  cacheEpoke++;
+  senesteDatasaet = null;
+  rydPreviewSammeSomCache();
+}
 
 function senesteKildeId(sources: SourceRow[]): number | null {
   return [...sources].filter((x) => x.aar != null).sort((a, b) => (b.aar as number) - (a.aar as number))[0]?.id
@@ -103,6 +111,7 @@ export function SammenlignUdgaver({ role, dryRun = true }: { role?: string; dryR
 
   useEffect(() => {
     let alive = true;
+    const epoke = cacheEpoke;
     setLoading(true); setFejl(null);
     Promise.all([
       fetchSources(), fetchMatchPersoner(), fetchIkkeSammeSomPar(), fetchSammeSomPar(),
@@ -112,7 +121,7 @@ export function SammenlignUdgaver({ role, dryRun = true }: { role?: string; dryR
         s, p, afv, lnk, fam, audit: await fetchMatchAudit(lnk, afv),
       }))
       .then(({ s, p, afv, lnk, fam, audit }) => {
-        senesteDatasaet = { sources: s, personer: p, afviste: afv, linkede: lnk, familieGraf: fam, matchAudit: audit };
+        if (epoke === cacheEpoke) senesteDatasaet = { sources: s, personer: p, afviste: afv, linkede: lnk, familieGraf: fam, matchAudit: audit };
         if (!alive) return;
         setSources(s); setPersoner(p); setAfviste(afv); setLinkede(lnk); setFamilieGraf(fam); setMatchAudit(audit);
         setNyKildeId((prev) => prev ?? senesteKildeId(s));
