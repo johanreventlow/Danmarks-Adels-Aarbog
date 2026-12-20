@@ -2,8 +2,8 @@
 
 Efter denne runbook kan databasen i prod modtage en ny slægt gennem importvejen (rygraden: personer, fakta, ægtefæller,
 familier) og aktivere, skjule og fortryde den igen. Læserne mærker intet, før en import faktisk køres: prod har 0 importer,
-og ingen klient kalder de nye funktioner endnu. Men otte eksisterende prodfunktioner ændrer adfærd straks (afsnit 7), og
-fire ældre DDL-fortryd-filer kan ikke længere bruges (afsnit 7.3).
+og ingen klient kalder de nye funktioner endnu. Men flere eksisterende prodfunktioner ændrer adfærd straks (afsnit 6), og
+fem ældre DDL-fortryd-filer kan ikke længere bruges, eller må ikke (afsnit 7.3).
 
 Plan: `.superpowers/sdd/2026-12-07-7b-l1b-rygrad/task-19-brief.md`. Afgørelser: `docs/superpowers/plans/7b-l1b/pr3-afgoerelser.md`
 §7, §9, §15. Slutreview med måleliste: `.superpowers/sdd/2026-12-07-7b-l1b-rygrad/slutreview-fable.md`.
@@ -35,8 +35,8 @@ opdateres i samme commit, og generalprøven gentages.
 ## 1. Udgangspunkt og forudsætninger
 
 - **Prods SQL er `65725957`** (efter §97, byejendom-ejerforhold). Main har ingen ændringer i `schema.sql`,
-  `db-migrations.sql`, `db-rls.sql` eller `db-verify.sql` siden (tjekket 20/12). Opgraderingstesten
-  `tests/sql/test-import-fortryd-upgrade.sh` bygger fra samme commit.
+  `db-migrations.sql`, `db-rls.sql` eller `db-verify.sql` siden (tjekket 20/12). CI's to opgraderingstest
+  (`test-import-rygrad-upgrade.sh` og `test-import-fortryd-upgrade.sh`, `ci.yml` linje 948 og 951) bygger fra samme commit.
 - **CI på PR 3 er grøn** (alle jobs), og de lokale PG-jobs er kørt. Prod-DDL kører aldrig før grøn CI.
 - **Projektejerens ja til to foreløbige afgørelser**, før prod (pr3-afgoerelser §15 og slutreview fund 2a): kortredaktørens
   14-dagesregel i `private.kortred_7b_aaben(text,jsonb)`, og at den skrives i `docs/decisions.md`. B55/B55a/B55b, B62 og B63's
@@ -194,7 +194,10 @@ zsh tools/7b-l1b-ddl/koer-blok.zsh --efter          # EFTER_OK
 ```
 
 Kører før-filen læsende (skal give tilstand `efter`, 34 operationer, `L1B_ANON_OK` og samme `anon_synlige_personer` som
-før) og hver af de syv verify-enheder i sin egen `READ ONLY`-transaktion:
+før) og hver af de syv verify-enheder i sin egen `READ ONLY`-transaktion. **Kun før-filen og blokkenes to enheder afgør
+resultatet.** De fem naboenheder er information: blokkene er allerede committet, når de køres, og en af dem kan være rød i
+prod af en ældre grund. En rød naboenhed giver `EFTER_OK (men en naboenhed er rød …)` og skal afklares før merge.
+I generalprøven er alle syv afgørende.
 
 | Enhed | Hvorfor |
 |---|---|
@@ -276,11 +279,16 @@ Fra pr3-afgoerelser §7, §9, §15 og slutreviewet; ingen er blokerende:
   (§15 g, fund 4). Lokalt 39-353 ms for en lille import. Hver gem-knap i Redaktionen står stille imens.
 - **Låseinversion** personsletning ↔ importovergang (N3, fund 9): den ene får `40P01`/`55P03` og prøver igen. Må ikke køre
   samtidig; rettes før redaktør nummer to (sammen med #397 R37B-6).
-- Runneren tager sine låse før P1 (I3); importer startes kun gennem runneren.
+- Runneren tager sine låse før P1 (I3); importer startes kun gennem runneren. `person_from_persona` låser sin egen kildepost
+  (P6) efter change_set (P7) (I4); ingen redaktørvej når posten.
 - Ét bogmærke, én note eller ét forslag på en importperson spærrer fortrydelsen (B53, §15 f, fund 7).
 - `note`/`suggestion` uden fremmednøgle kan blive forældreløse under en fortrydelse (fund 10).
 - B62: anon kan se en ny slægts navn og tomme familierækker før aktivering.
 - Vinduesopslaget er lineært i antal hændelser efter importen (afsnit 3).
+- **Previewets kanoniske hash i prod (ICU-kollation) mod lokalt (libc)** (slutreview måleliste 6) kan ikke måles nu: prod har
+  ingen import at beregne den for. Funktionerne låser `TimeZone`, `extra_float_digits`, `IntervalStyle` og `bytea_output`
+  og sorterer med `COLLATE "C"`, så lighed forventes. Mål det ved den første rigtige import (preview på prod-kopien og i
+  prod for samme import, samme sha), før fortrydelsen bruges.
 - (a)-(j) i §15: forældreløs børneklausul pr. fortrudt kørsel, `INDHOLD_AENDRET` lukker ikke vinduet, `fjernet` har ingen
   writer, `red_genaabn_import` uden revisionsspor, `RAEKKE_VAEK`-grunden, afledte tabeller kontrolleres ikke efter fortryd,
   TOTAL uden filter, `=fortolkning_afloest` skelner kun én genåbning.
