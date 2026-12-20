@@ -5,7 +5,7 @@
 import { supabase } from '../supabase';
 import { GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview } from '@daa/core';
 import type { SletAarsag } from '@daa/core';
-import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, RawFamilyMember, Union, ParentChild } from '@daa/core';
+import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow, RawFamilyMember, Union, ParentChild } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
 import { resolveOrgEstateNames } from './public';
 import { orThrow } from './orThrow';
@@ -1713,9 +1713,11 @@ export type { RedMatchPerson };
  *  Ét batchet RPC-kald (`red_match_personer`, Fase 4.1) i stedet for 5 parallelle pagineret-i-1000
  *  `getAll()`-læsninger — undgik den akkumulerede net-roundtrip-latens ved 1758+ personer. */
 export async function fetchMatchPersoner(): Promise<RedMatchPerson[]> {
-  const [{ data, error }, lineages] = await Promise.all([
+  const [{ data, error }, lineages, livsdatoer] = await Promise.all([
     supabase.rpc('red_match_personer'),
     fetchLineages(),
+    // Bogens datotekst med forbehold (#476); RPC'en har kun date_min/date_max.
+    getAll<MatchLivsdatoRow>(() => supabase.from('person').select('id,visning_foedt,visning_doed').order('id')),
   ]);
   if (error) throw new Error(error.message);
   if (data == null) throw new Error('red_match_personer returnerede intet datasæt');
@@ -1726,7 +1728,7 @@ export async function fetchMatchPersoner(): Promise<RedMatchPerson[]> {
     assertions: MatchAssertRow[];
     extIds: MatchExtIdRow[];
   };
-  return buildMatchPersoner(persons, facts, concs, assertions, extIds, lineages);
+  return buildMatchPersoner(persons, facts, concs, assertions, extIds, lineages, livsdatoer);
 }
 
 export type MatchRelationPar = { relationId: string; aId: string; bId: string };
