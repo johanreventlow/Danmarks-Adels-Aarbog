@@ -3228,6 +3228,7 @@ DECLARE
     to_regprocedure('public.red_opret_sted(text,text,bigint)'),  -- steder-navneform, defineres sidst
     to_regprocedure('public.red_sammenlaeg_sted(bigint,bigint,text,boolean)'),  -- steder-navneform, defineres sidst
     to_regprocedure('public.red_flyt_fakta_sted(bigint[],bigint,text,text)'),  -- steder-navneform, defineres sidst
+    to_regprocedure('public.red_slet_sted(bigint)'),  -- steder-slet (#746), defineres sidst
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     'public.red_saet_vaaben(text,bigint,bigint)'::regprocedure,
     'public.red_saet_vaabenmaerke(bigint,bigint)'::regprocedure,
@@ -16201,3 +16202,43 @@ BEGIN
   RAISE NOTICE 'OK: import-fortryd-l1b — startkerne, overgangsstart, skrevet-port, kørselsvagt, importbundet start, låseorden (samme_som-advisory i begin_import_kerne og i family_create og family_marriage), slettetilladelse, DELETE-grene og udskudte_fjern';
 END $verify_import_fortryd_l1b$;
 -- END-VERIFY import-fortryd-l1b
+
+-- BEGIN-VERIFY steder-slet
+-- ===== Redaktøren sletter et ubrugt sted (#746, blok steder-slet) =====
+-- Adfærden (afvisninger, sletning, fortryd, 7b) bevises i tests/sql/test-steder-slet.sql. Læser kun.
+DO $verify_steder_slet$
+DECLARE f regprocedure := to_regprocedure('public.red_slet_sted(bigint)'); v_krop text; v_del text;
+BEGIN
+  IF f IS NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-slet — public.red_slet_sted(bigint) mangler';
+  END IF;
+  IF NOT (SELECT p.prosecdef AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=public'] FROM pg_proc p WHERE p.oid = f) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-slet — red_slet_sted skal være SECURITY DEFINER og have search_path=public';
+  END IF;
+  IF has_function_privilege('anon', f, 'EXECUTE') OR has_function_privilege('service_role', f, 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', f, 'EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                 WHERE p.oid = f AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-slet — red_slet_sted skal kun kunne kaldes af authenticated';
+  END IF;
+  -- Vagterne, som søskendefunktionerne har: redaktion, isolation, låserækkefølge, henvisninger, 7b og ét ændringssæt.
+  v_krop := (SELECT p.prosrc FROM pg_proc p WHERE p.oid = f);
+  FOREACH v_del IN ARRAY ARRAY[
+    'current_rolle() <> ''redaktion''',
+    'private.steder_isolation_vagt(''red_slet_sted'')',
+    'pg_advisory_xact_lock_shared(hashtextextended(''daa-fortryd-slet'',0))',
+    'private.steder_struktur_laas()',
+    'private.place_henvisninger(p_id)',
+    'private.kortred_7b_aaben(',
+    'begin_change_set(''steder''',
+    'DELETE FROM public.place WHERE id = p_id'] LOOP
+    IF strpos(v_krop, v_del) = 0 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-slet — red_slet_sted mangler »%«', v_del;
+    END IF;
+  END LOOP;
+  IF strpos(v_krop, 'private.steder_struktur_laas()') < strpos(v_krop, 'hashtextextended(''daa-fortryd-slet'',0)') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-slet — strukturlåsen skal tages efter fortryd/slet-låsen';
+  END IF;
+  RAISE NOTICE 'OK: steder-slet — red_slet_sted er lukket for anon og har stedwriternes vagter, låse og 7b-tjek';
+END $verify_steder_slet$;
+-- END-VERIFY steder-slet
