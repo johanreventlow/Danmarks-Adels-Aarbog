@@ -67769,6 +67769,11 @@ SET LOCAL statement_timeout TO DEFAULT;
 -- END import-rygrad-l1b
 
 -- BEGIN import-fortryd-l1b
+-- Timeouts som blokkens første sætninger (M3, slutreview fund 6): hele blokken, også den første CREATE OR REPLACE FUNCTION,
+-- kortredaktørens prædikat og DROP FUNCTION til sidst, ligger inden for grænserne; nulstillingen står lige før END.
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+
 CREATE OR REPLACE FUNCTION private.person_purge_spoegelsesfamilier(p_person_id bigint)
 RETURNS TABLE(id bigint) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $purge_spoegelse$
 BEGIN
@@ -67801,9 +67806,7 @@ REVOKE ALL ON FUNCTION private.person_purge_spoegelsesfamilier(bigint) FROM PUBL
 -- private.reject_narrative_publication_event_mutation), og to kataloger, der får slettetilladelsens række
 -- (private.creation_import_tabelklasse og private.person_purge_inventar; undtagelseslisten ovenfor får også en række), og
 -- opretter tabellen private.creation_import_slettetilladelse, dens funktioner og private.udskudte_fjern.
--- Timeouts før blokkens første statement (M3), så også den første CREATE OR REPLACE FUNCTION er dækket.
-SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '30s';
+-- Timeouts: se blokkens første sætninger øverst.
 
 -- 7B L1B: FORTRYD, GRUNDLAG (PR3, Task 15a)
 -- Fælles grundlag for importens overgange: aktivér, skjul og fortryd (operationerne import_activate, import_hide og
@@ -71646,9 +71649,6 @@ REVOKE ALL ON FUNCTION public.red_fortryd_change_set(bigint,boolean),private.per
   public.red_slet_person_helt(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_fortryd_change_set(bigint,boolean),public.red_slet_person_helt(bigint,text) TO authenticated;
 
-SET LOCAL lock_timeout TO DEFAULT;
-SET LOCAL statement_timeout TO DEFAULT;
-
 
 CREATE OR REPLACE FUNCTION private.person_purge_preview_fra_plan(p_person_id bigint,p_plan jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -72534,5 +72534,6 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalo
 $kortred_7b_aaben_pk$;
 REVOKE ALL ON FUNCTION private.kortred_7b_aaben(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
-
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
 -- END import-fortryd-l1b
