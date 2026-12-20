@@ -1,3 +1,4 @@
+import { Modal } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 
 jest.mock('../../../store/useStore', () => ({
@@ -5,12 +6,28 @@ jest.mock('../../../store/useStore', () => ({
     redaktionAux: { kildeListe: [{ id: '12', titel: 'Testbogen', slags: 'bog', udgave: 'DAA 1900' }] },
   }),
 }));
-jest.mock('../../PersonPicker', () => ({ PersonPicker: () => null }));
-jest.mock('../PersonPicker', () => ({ PersonPicker: () => null }));
+jest.mock('../PersonPicker', () => {
+  const { Text } = require('react-native');
+  return { PersonPicker: () => <Text>PICKER-ÅBEN</Text> };
+});
 
 import { TilfoejEjerSheet } from '../TilfoejEjerSheet';
 
 describe('TilfoejEjerSheet (#749)', () => {
+  it('arkets Modal er skjult, mens personvælgeren er åben (én native Modal ad gangen)', () => {
+    const view = render(<TilfoejEjerSheet onClose={jest.fn()} onGem={jest.fn()} />);
+    expect(view.UNSAFE_getByType(Modal).props.visible).toBe(true);
+    expect(view.queryByText('PICKER-ÅBEN')).toBeNull();
+    fireEvent.press(view.getByText('Vælg person'));
+    expect(view.UNSAFE_getByType(Modal).props.visible).toBe(false);
+    expect(view.getByText('PICKER-ÅBEN')).toBeTruthy();
+  });
+
+  it('Gem er synligt deaktiveret og viser hvad der mangler', () => {
+    const view = render(<TilfoejEjerSheet onClose={jest.fn()} onGem={jest.fn()} />);
+    expect(view.getByText(/Mangler: person, kilde, bogens ordlyd/)).toBeTruthy();
+  });
+
   it('Gem er deaktiveret til person, kilde og ordlyd er udfyldt, og gem sender payload', () => {
     const onGem = jest.fn();
     const view = render(

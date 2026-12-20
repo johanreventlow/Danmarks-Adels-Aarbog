@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 const mockFetch = jest.fn();
 const mockLoad = jest.fn(() => Promise.resolve());
 let mockSlags = 'gård';
+let mockAuxLaest = true;
 let mockPending: unknown = null;
 let mockOnApplied: (() => void) | null = null;
 
@@ -11,7 +12,7 @@ jest.mock('../../../data/redaktionRead', () => ({
 }));
 jest.mock('../../../store/useStore', () => ({
   useStore: (sel: (s: unknown) => unknown) => sel({
-    redaktionAux: {
+    redaktionAux: !mockAuxLaest ? null : {
       godsListe: [{ id: '3', navn: 'Testgård', slags: mockSlags, ownerCount: 0 }],
       kildeListe: [{ id: '12', titel: 'Testbogen', slags: 'bog', udgave: 'DAA 1900' }],
     },
@@ -29,7 +30,7 @@ jest.mock('../PersonPicker', () => ({ PersonPicker: () => null }));
 import { EjereSektion } from '../EjereSektion';
 
 beforeEach(() => {
-  mockFetch.mockReset(); mockLoad.mockClear(); mockSlags = 'gård'; mockPending = null; mockOnApplied = null;
+  mockFetch.mockReset(); mockLoad.mockClear(); mockSlags = 'gård'; mockAuxLaest = true; mockPending = null; mockOnApplied = null;
 });
 
 describe('EjereSektion (#749)', () => {
@@ -41,8 +42,10 @@ describe('EjereSektion (#749)', () => {
     const view = render(<EjereSektion godsId="3" />);
     await waitFor(() => expect(view.getByText(/Testperson/)).toBeTruthy());
     expect(view.getByText(/#8/)).toBeTruthy();
-    expect(view.getByText('DAA 1900')).toBeTruthy();
-    expect(view.getAllByText('—')).toHaveLength(2); // række 2: periode og udgave er null
+    expect(view.getByText('Udgave: DAA 1900')).toBeTruthy();
+    expect(view.getByText(/Testperson · Ejer/)).toBeTruthy(); // rollens label, ikke koden
+    expect(view.getByText('—')).toBeTruthy(); // række 2: periode null
+    expect(view.getByText('Udgave: —')).toBeTruthy();
     expect(view.getByText('+ Tilføj ejer')).toBeTruthy();
   });
 
@@ -58,6 +61,20 @@ describe('EjereSektion (#749)', () => {
     mockFetch.mockRejectedValue(new Error('x'));
     const view = render(<EjereSektion godsId="3" />);
     await waitFor(() => expect(view.getByText('Kunne ikke hente ejerne')).toBeTruthy());
+  });
+
+  it('åbner ikke automatisk, når aux ikke er indlæst eller godset er ikke_gods', async () => {
+    mockFetch.mockResolvedValue([]);
+    mockAuxLaest = false;
+    const a = render(<EjereSektion godsId="3" forvalgtPersonId="7" />);
+    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(a.queryByText('Tilføj ejer')).toBeNull();
+    a.unmount();
+    mockAuxLaest = true; mockSlags = 'ikke_gods';
+    const b = render(<EjereSektion godsId="3" forvalgtPersonId="7" />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(b.queryByText('Tilføj ejer')).toBeNull();
   });
 
   it('forvalgtPersonId åbner arket med personen valgt', async () => {

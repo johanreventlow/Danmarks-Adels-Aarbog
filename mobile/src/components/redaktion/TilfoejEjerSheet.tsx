@@ -13,7 +13,8 @@ export type EjerPayload = {
 };
 
 // #749: et ejerforhold kræver person, rolle, kilde og bogens ordlyd. PersonPicker er en Modal og renderes som
-// søskende til arket (ikke indlejret), ellers åbner den ikke på iOS.
+// søskende til arket (ikke indlejret). Kun én native Modal må være synlig ad gangen (jf. OpretSheet), så arkets
+// Modal skjules, mens vælgeren er åben; komponenten forbliver monteret, så tilstanden består.
 export function TilfoejEjerSheet({ forvalgtPerson, onClose, onGem }: {
   forvalgtPerson?: { personId: string; navn: string } | null;
   onClose: () => void;
@@ -31,7 +32,7 @@ export function TilfoejEjerSheet({ forvalgtPerson, onClose, onGem }: {
 
   return (
     <>
-      <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <Modal visible={!visPicker} transparent animationType="slide" onRequestClose={onClose}>
         <Pressable style={editorStyles.modalBackdrop} onPress={onClose} />
         <View style={[editorStyles.modalSheet, { maxHeight: '85%' }]}>
           <ScrollView keyboardShouldPersistTaps="handled">
@@ -68,7 +69,14 @@ export function TilfoejEjerSheet({ forvalgtPerson, onClose, onGem }: {
               placeholderTextColor={Colors.inkMuted} value={side} onChangeText={setSide} />
             <TextInput style={[editorStyles.addInput, { marginTop: 8 }]} placeholder="Periode (valgfri)"
               placeholderTextColor={Colors.inkMuted} value={periode} onChangeText={setPeriode} />
+            {!kanGemme ? (
+              <Mono size={9} color={Colors.inkMuted} style={{ marginTop: 8 }}>
+                Mangler: {[!person && 'person', !kilde && 'kilde', citat.trim() === '' && 'bogens ordlyd']
+                  .filter(Boolean).join(', ')}
+              </Mono>
+            ) : null}
             <SheetButtons
+              gemDisabled={!kanGemme}
               onClose={onClose}
               onGem={() => {
                 if (!kanGemme || !person || !kilde) return;

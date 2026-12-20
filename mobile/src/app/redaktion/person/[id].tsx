@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Alert, InteractionManager, Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { InitialBadge } from '../../../components/InitialBadge';
 import { TopBar } from '../../../components/TopBar';
 import { CenterMsg } from '../../../components/CenterMsg';
@@ -702,8 +702,11 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           onClose={() => setPickerType(null)}
           onValg={(v) => {
             // #749: et ejerforhold kræver kilde — gods går via godsets skærm med personen forvalgt.
-            if (v.objektType === 'estate') router.push(godsRuteMedForvalg(id!, v) as never);
-            else setRelScratch({ ...v, rolle: '', periode: '' });
+            // Vælgeren lukkes først, og navigationen venter til dens Modal er væk (iOS afviser en ny Modal under udtoning).
+            if (v.objektType === 'estate') {
+              setPickerType(null);
+              InteractionManager.runAfterInteractions(() => router.push(godsRuteMedForvalg(id!, v) as never));
+            } else setRelScratch({ ...v, rolle: '', periode: '' });
           }} />
       ) : null}
       {relScratch ? (
