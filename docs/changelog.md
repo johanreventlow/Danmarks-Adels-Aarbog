@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-20 — »Er vi i familie?« kender ægtefæller og forskellige linjer; forsidens datafil og låsetesten rettet
+
+Ingen databaseændring.
+
+- **»Er vi i familie?« (web, PR #768, #444):** har to personer ingen fælles ane, siger siden nu, hvis de er ægtefæller,
+  eller hvilken linje de hver især hører til, og at Aarbogen ikke viser, hvordan linjerne hænger sammen. Ellers er
+  teksten som før. Regel: `ingenForbindelseTekst` i `packages/core/src/slaegtskab.ts`; beslutning i `docs/decisions.md`.
+- **Forsidens datafil (PR #766, #462):** `/api/forside-data?x=…` gav et nyt byg (målt 9,5 s på preview) for hver ny
+  query, fordi Vercels cache-nøgle omfatter den. Kald med query får nu en 308 til adressen uden query før byg og
+  databasekald (0,2 s). Prøvet i prod.
+- **Låsetesten i writer-jobbet (PR #769, #752):** fejlede tilfældigt, fordi `pg_stat_activity` fryses ved første opslag
+  i en åben transaktion. Øjebliksbilledet ryddes nu før hvert opslag; en bevidst forsinkelse i testen er regressionsværn.
+- **Kendte rester:** mobilens »Er vi i familie?« har stadig den gamle tekst (#444). Den holstenske linje er stadig ikke
+  koblet til de øvrige linjer i data.
+
 ## 2026-12-20 — Livsrejse-kortet i fuld skærm på mobil; minikort starter på landsdelsniveau
 
 Kortene på person- og godssiderne starter nu højst på landsdelsniveau (zoom 7 frem for 10,5), så man kan se, hvor i
@@ -28,7 +43,7 @@ Ingen ændring for læserne. Udviklingsværktøj.
 - **`/phone-build`** tjekker gren, `mobile/.env` (uden at åbne den), iPhone, udviklerdiskbillede og certifikat; selve
   bygget kører projektejeren med sit eget script.
 - **`.githooks/pre-push`** (typetjek før push) er et forslag; slås til med `git config core.hooksPath .githooks`.
-- **Kendt rest:** writer-jobbets låsetest fejler tilfældigt; årsag og rettelse i #752.
+- **Kendt rest:** writer-jobbets låsetest fejler tilfældigt; rettet samme dag i PR #769 (#752).
 
 ## 2026-12-20 — Dataaudit runde 3: Detlefs biografi er hel, og Henning Pogwischs dødsår står i begge udgaver
 
