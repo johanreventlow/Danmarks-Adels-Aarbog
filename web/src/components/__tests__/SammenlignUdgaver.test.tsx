@@ -14,6 +14,8 @@ function person(overrides: Partial<RedMatchPerson> = {}): RedMatchPerson {
     koen: 'mand',
     foedsel: { date_min: '1660-01-01', date_max: '1660-12-31' },
     doed: { date_min: '1730-01-01', date_max: '1730-12-31' },
+    foedtTekst: '* 1660',
+    doedTekst: '† 1730',
     titel: null,
     bogReferencer: [],
     sourceIds: [3],
@@ -26,12 +28,21 @@ function person(overrides: Partial<RedMatchPerson> = {}): RedMatchPerson {
 describe('SammenlignUdgaver kandidat-overblik', () => {
   test('viser fuldt navn, titel og det eksisterende fødsel-død-span', () => {
     expect(formatPersonNavn(person({ titel: 'Amtmand' })))
-      .toBe('Detlev Reventlow · Amtmand (1660–1730)');
+      .toBe('Detlev Reventlow · Amtmand (* 1660 † 1730)');
   });
 
   test('falder tilbage til matcher-navnet når fuldt navn mangler', () => {
     expect(formatPersonNavn(person({ fuldtNavn: null })))
-      .toBe('Detlev (1660–1730)');
+      .toBe('Detlev (* 1660 † 1730)');
+  });
+
+  test('viser bogens forbehold og en dødstekst uden årstal (#476)', () => {
+    expect(formatPersonNavn(person({ foedtTekst: '* ca. 1660', doedTekst: '† efter 1730' })))
+      .toBe('Detlev Reventlow (* ca. 1660 † efter 1730)');
+    expect(formatPersonNavn(person({ foedsel: null, foedtTekst: null, doed: null, doedTekst: '† ung' })))
+      .toBe('Detlev Reventlow († ung)');
+    expect(formatPersonNavn(person({ foedsel: null, foedtTekst: null, doed: null, doedTekst: null })))
+      .toBe('Detlev Reventlow');
   });
 
   test('udleder unikke forældre-navne fra den allerede hentede parentChild-graf', () => {

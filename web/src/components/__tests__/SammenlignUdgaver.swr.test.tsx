@@ -32,7 +32,7 @@ function personer(navn: string) {
   return [{
     id: '1', navn: navn.toLocaleLowerCase('da-DK'), fuldtNavn: navn, koen: 'mand',
     foedsel: { date_min: '1660-01-01', date_max: '1660-12-31' },
-    doed: null, titel: null, bogReferencer: [], sourceIds: [3], staged: true,
+    doed: null, foedtTekst: '* 1660', doedTekst: null, titel: null, bogReferencer: [], sourceIds: [3], staged: true,
   }];
 }
 
