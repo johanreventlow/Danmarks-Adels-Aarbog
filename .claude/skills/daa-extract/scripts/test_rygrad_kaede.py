@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 import uuid
 from pathlib import Path
@@ -67,7 +68,7 @@ class Gate:
     def __init__(self, **a):
         self.a, self.kald = a, []
 
-    def __call__(self, eksport, led):
+    def __call__(self, eksport, led, taerskler):
         self.kald.append(led)
         return gate_dict(led, **self.a) if led == "A" else gate_dict("B", ("rygrad:p-9",))
 
@@ -258,7 +259,7 @@ class FastGate:
     def __init__(self, gd):
         self.gd = gd
 
-    def __call__(self, eksport, led):
+    def __call__(self, eksport, led, taerskler):
         return self.gd if led == "A" else gate_dict("B", ("rygrad:p-9",))
 
 
@@ -298,7 +299,11 @@ def test_stop_ved_kort(tmp_path, monkeypatch, art, trin):
         # en forældet afgørelse (forkert input_sha256) lukker ikke kortet
         m.pakke([m.kort_afg(noegle, H("6"))], "forældet.json")
         assert m.koer("dry-run", Runner(), psql_ny(), gate)["status"] == f"venter_paa_{art}"
-        m.pakke([m.kort_afg(noegle, sha, "ny_person" if art == "identitet" else "ja")], "lukket.json")
+        # tjek_kort kræver et gyldigt valg for kortets art (rc.KORT_VALG): et ugyldigt valg lukker ikke kortet, heller ikke med rigtig sha
+        m.pakke([m.kort_afg(noegle, sha, "ugyldigt_valg")], "ugyldigt.json")
+        assert m.koer("dry-run", Runner(), psql_ny(), gate)["status"] == f"venter_paa_{art}"
+        valg = {"identitet": "ny_person", "doedsgrundlag": "afdoed", "koen": "lad_staa_tom", "disposition": "ja"}[art]
+        m.pakke([m.kort_afg(noegle, sha, valg)], "lukket.json")
     fortsat = m.koer("dry-run", Runner(), psql_ny(), gate)
     assert fortsat["status"] in ("faerdig", "venter_paa_tillaeg"), fortsat
 
@@ -341,7 +346,7 @@ def test_aktoer_mangler(tmp_path, monkeypatch):
 
 def test_forkert_importstatus(tmp_path):
     m = Miljoe(tmp_path)
-    p, r = Psql(IMPORT_ID, status="skrevet"), Runner()
+    p, r = Psql(IMPORT_ID, status="fortrudt"), Runner()
     with pytest.raises(rc.KaedeFejl) as e:
         m.koer("apply", r, p)
     assert e.value.kode == "KAEDE_IMPORT_STATUS" and [k[0] for k in p.kald] == ["rygrad_tilstand.sql"] and r.kald == []
@@ -370,7 +375,7 @@ def test_skeletbatch_afspilles_efter_genaabning(tmp_path, inputs, monkeypatch):
     res = _koer(kopi, db, **options)
     assert res["status"] == "faerdig", res.get("fejl")
     assert {p["status"] for p in res["trin"]} == {rc.SKELET_GAMMEL_STATUS}
-    assert not any("--apply" in a for a in db.argv) and res["s3_batch_ids"] == {"person_post": None, "slaegt_tekst": None}
+    assert not any("--apply" in a for a in db.argv) and res["s3_batch_ids"] == {"person_post": rc.S3_TIDLIGERE_KOERSEL, "slaegt_tekst": rc.S3_TIDLIGERE_KOERSEL}
 
     # L1b: kørsel 2. Skelet (relationspersona) er færdigt; slettes-trinnene skrives og bærer koersel 2.
     monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
@@ -397,3 +402,250 @@ def test_skeletbatch_afspilles_efter_genaabning(tmp_path, inputs, monkeypatch):
     # Modbevis: samme kode på et slettes-trin er en fejl.
     ond = m.koer("dry-run", Runner(gammel=lambda man: True), Psql(IMPORT_ID, koersel=2))
     assert ond["status"] == "stoppet" and ond["stoppet_ved"] == "godkendelse" and rc.GAMMEL_KOERSEL in ond["fejl"]
+
+
+# --- review af 20e ---------------------------------------------------------------------------------------------------------
+
+def _frossen(tmp_path, koersel=1):
+    return tmp_path / "rygrad" / f"k{koersel}"
+
+
+def test_koen_kort_lukkes_kun_af_lad_staa_tom(tmp_path):
+    # Å7 (rc.KORT_VALG): et "ja" på køn lukker ikke kortet; "lad_staa_tom" gør.
+    m = Miljoe(tmp_path)
+    koen = _kort("koen", {"persona_key": "rygrad:k-1", "klasse": "koen_rule"})
+    over = {"udvaelg_koen_rule.sql": {**Psql(IMPORT_ID).svar("udvaelg_koen_rule.sql"), "kort": [koen]}}
+    m.pakke([m.kort_afg(koen["noegle"], H("7"), "ja")])
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID, **over))["status"] == "venter_paa_koen"
+    m.pakke([m.kort_afg(koen["noegle"], H("7"), "lad_staa_tom")])
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID, **over))["status"] == "venter_paa_tillaeg"
+
+
+def test_aabent_doedsgrundlag_og_slaegtkort_fra_godkendelsen_venter(tmp_path):
+    # Fund 1: ManifestFejl.art oversættes til venter_paa_<art> (exit 7 / 9), ikke stoppet (exit 2). Kortet er ikke i udvælgerens `kort`.
+    doeds = bim.doedsgrundlag("rygrad:r-1", [1950, 2001], False, 1906)
+    assert not doeds["regel_opfyldt"]
+    base = Psql(IMPORT_ID).svar("udvaelg_godkendelse.sql")
+    for felt, vaerdi, art, exitkode in (
+            ("doedsgrundlag", [{"noegle": {"record_key": "rygrad:r-1", "klasse": "person_from_persona"}, "grundlag": doeds}],
+             "doedsgrundlag", 7),
+            ("slaegt", [{"record_key": "rygrad:r-9", "struktur_noegler": ["testslaegt-a", "testslaegt-b"]}], "disposition", 9)):
+        m = Miljoe(tmp_path / art)
+        res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, **{"udvaelg_godkendelse.sql": {**base, felt: vaerdi}}))
+        assert res["status"] == f"venter_paa_{art}" and res["stoppet_ved"] == "godkendelse", res
+        assert rc.EXIT[res["status"]] == exitkode and res["fejl"].startswith("MANIFEST_KORT_AABENT")
+
+
+def test_manifestform_kraever_relationspersonaer(tmp_path):
+    m = Miljoe(tmp_path)
+    ond = skelet_manifest(IMPORT_ID)
+    ond["operations"][0]["dependency_class"] = "fact_create"
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, **{"udvaelg_relationspersona.sql": {
+        **Psql(IMPORT_ID).svar("udvaelg_relationspersona.sql"), "manifest": ond}}))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "relationspersona" and "KAEDE_UDVAELG_UGYLDIG" in res["fejl"]
+
+
+class _FejlendeProeve(Runner):
+    def __call__(self, argv):
+        if "--dry-run" in argv and "01-godkendelse" in argv[argv.index("--manifest") + 1]:
+            return 1, "", "FEJL: opdigtet\n"
+        return super().__call__(argv)
+
+
+def test_manifest_fryses_foerst_efter_en_proeve(tmp_path):
+    m = Miljoe(tmp_path)
+    res = m.koer("apply", _FejlendeProeve(), Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse"
+    assert not (_frossen(tmp_path) / "01-godkendelse.json").exists()
+    assert "01-godkendelse.json" not in read(_frossen(tmp_path) / rc.INDEKS)    # kun gate-A er frosset
+    assert (tmp_path / "rygrad" / "k1-proeve" / "01-godkendelse.json").exists()
+
+
+def test_indeks_har_fil_sha_og_pakke_sha_pr_frosset_trin(tmp_path, monkeypatch):
+    monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
+    m = Miljoe(tmp_path)
+    m.autoriser(m.koer("dry-run", Runner(), Psql(IMPORT_ID)))
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "faerdig"
+    indeks = read(_frossen(tmp_path) / rc.INDEKS)
+    assert {"gate-A.json", "gate-B.json", "01-godkendelse.json", "02-accept.json", "16-s8-medlemskab.json"} <= set(indeks), set(indeks)
+    for filnavn, post in indeks.items():
+        assert post["fil_sha256"] == hashlib.sha256((_frossen(tmp_path) / filnavn).read_bytes()).hexdigest()
+        assert ("pakke_sha256" in post) == (not filnavn.startswith("gate-"))
+
+
+def _med_aendret_pakke(m):
+    ekstra = m.kort_afg({"persona_key": "rygrad:u-1", "klasse": "koen_rule"}, H("5"), "lad_staa_tom")
+    m.pakke([ekstra], "aendret.json")
+
+
+def test_frosset_ikke_anvendt_trin_afvises_ved_aendret_pakke(tmp_path, monkeypatch):
+    monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
+    m = Miljoe(tmp_path)
+    tor = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    m.autoriser(tor)
+    a = read(tmp_path / rc.RYGRAD_AUTORISATIONER)
+    del a["accept"]
+    write(tmp_path / rc.RYGRAD_AUTORISATIONER, a)
+    runner = Runner()
+    res = m.koer("apply", runner, Psql(IMPORT_ID))
+    assert res["status"] == "venter_paa_autorisation" and res["stoppet_ved"] == "accept"
+    assert m.koer("apply", runner, Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"   # uændret pakke: samme stop
+    _med_aendret_pakke(m)
+    res = m.koer("apply", runner, Psql(IMPORT_ID))
+    # godkendelsen er frosset med vilje og anvendt (already_applied); accept er frosset, ikke anvendt, og pakken er en anden
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "accept" and res["fejl"].startswith("KAEDE_PAKKE_AENDRET")
+
+
+def test_frosne_filer_kontrolleres_mod_indekset(tmp_path, monkeypatch):
+    monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
+    m = Miljoe(tmp_path)
+    m.autoriser(m.koer("dry-run", Runner(), Psql(IMPORT_ID)))
+    runner = Runner()
+    assert m.koer("apply", runner, Psql(IMPORT_ID))["status"] == "faerdig"
+    k1 = _frossen(tmp_path)
+    godk = k1 / "01-godkendelse.json"
+    orig = godk.read_bytes()
+    godk.write_bytes(orig + b" ")                          # ændret efter frysningen
+    res = m.koer("apply", runner, Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_FROSSEN_AFVIGER")
+    godk.unlink()                                          # godkendelsen mangler, men senere trin er frosset
+    res = m.koer("apply", runner, Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_FROSSEN_MANGLER")
+    godk.mkdir()                                           # en frossen fil, der ikke kan læses (OSError) er en KaedeFejl
+    res = m.koer("apply", runner, Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_FROSSEN_AFVIGER")
+    godk.rmdir()
+    gate = k1 / "gate-A.json"
+    gate.write_bytes(gate.read_bytes() + b" ")
+    assert m.koer("apply", runner, Psql(IMPORT_ID))["fejl"].startswith("KAEDE_FROSSEN_AFVIGER")   # gatefilen har også sha
+
+
+def test_gaten_faar_profilens_taerskler_og_bindes_til_dem(tmp_path, monkeypatch):
+    assert KP["gate"] == {"kandidat": "0.5", "sikker": "0.7", "gate_version": "import-gate-2"}
+    # standard_gate sender tærsklerne til CLI'en og et miljø uden databaseforbindelsen
+    monkeypatch.setenv("PGPASSWORD", "opdigtet")
+    monkeypatch.setenv("PGHOST", "opdigtet")
+    set_: dict = {}
+
+    def falsk_run(argv, **kw):
+        set_["argv"], set_["env"] = argv, kw["env"]
+        Path(argv[argv.index("--out") + 1]).write_text(json.dumps({"led": "A"}), encoding="utf-8")
+        return type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()
+    monkeypatch.setattr(rc.subprocess, "run", falsk_run)
+    assert rc.standard_gate({"x": 1}, "A", KP["gate"]) == {"led": "A"}
+    a = set_["argv"]
+    assert a[a.index("--kandidat") + 1] == "0.5" and a[a.index("--sikker") + 1] == "0.7"
+    assert not any(k.startswith("PG") for k in set_["env"]) and "PATH" in set_["env"]
+    # en gate med andre tærskler eller version afvises (ny gate, og indlæst/frossen gate)
+    for ond in ({"cfg": {"kandidat": 0.4, "sikker": 0.7}}, {"cfg": {"kandidat": 0.5, "sikker": 0.8}},
+                {"gate_version": "import-gate-3"}):
+        class Ond(Gate):
+            def __call__(self, eksport, led, taerskler):
+                return {**super().__call__(eksport, led, taerskler), **ond}
+        res = Miljoe(tmp_path / json.dumps(ond, sort_keys=True).replace(" ", "").replace('"', "")[:40].replace("/", "")).koer("dry-run", Runner(), Psql(IMPORT_ID), Ond())
+        assert res["status"] == "stoppet" and res["stoppet_ved"] == "klynge-a" and res["fejl"].startswith("KAEDE_GATE_PROFIL_AFVIGER"), ond
+    m = Miljoe(tmp_path / "frossen")
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"
+    k1 = _frossen(tmp_path / "frossen")
+    gate = read(k1 / "gate-A.json")
+    gate["cfg"]["sikker"] = 0.8
+    raa = json.dumps(gate, sort_keys=True).encode()
+    (k1 / "gate-A.json").write_bytes(raa)
+    indeks = read(k1 / rc.INDEKS)
+    indeks["gate-A.json"]["fil_sha256"] = hashlib.sha256(raa).hexdigest()
+    write(k1 / rc.INDEKS, indeks)
+    res = m.koer("apply", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_GATE_PROFIL_AFVIGER")
+
+
+class _RegistreringFejler(Psql):
+    fejl = True
+
+    def __call__(self, fil, variabler):
+        if fil.name == "write-candidates.sql":
+            self.kald.append((fil.name, dict(variabler)))
+            assert (Path(variabler["cand_file"]).parent / "gate-A.json").exists()   # gaten er frosset, før den registreres
+            return (1, "", "FEJL: opdigtet\n") if self.fejl else (0, "1", "")
+        return super().__call__(fil, variabler)
+
+
+def test_gaten_fryses_foer_registreringen_og_registreringen_gentages_til_den_lykkes(tmp_path):
+    m = Miljoe(tmp_path)
+    p = _RegistreringFejler(IMPORT_ID)
+    res = m.koer("apply", Runner(), p)
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "klynge-a" and res["fejl"].startswith("KAEDE_REGISTRERING_FEJL")
+    k1 = _frossen(tmp_path)
+    assert (k1 / "gate-A.json").exists() and read(k1 / rc.INDEKS)["gate-A.json"]["registreret"] is False
+    p.fejl = False
+    res = m.koer("apply", Runner(), p)
+    assert res["status"] == "venter_paa_autorisation"
+    assert read(k1 / rc.INDEKS)["gate-A.json"]["registreret"] is True
+    antal = [n for n, _ in p.kald].count("write-candidates.sql")
+    m.koer("apply", Runner(), p)
+    assert [n for n, _ in p.kald].count("write-candidates.sql") == antal   # registreret: ikke igen
+    assert all(re.fullmatch(r"[^\x00-\x1f]+", v["cand_file"]) for n, v in p.kald if n == "write-candidates.sql")
+
+
+def test_write_candidates_citerer_cand_file():
+    sql = rc.KANDIDAT_SKRIVER.read_text(encoding="utf-8")
+    assert "`cat :'cand_file'`" in sql and ":cand_file" not in sql.replace(":'cand_file'", "")
+
+
+def test_registrering_med_apply_ved_aabne_kort_og_ikke_i_tor_koersel(tmp_path):
+    gd = gate_dict("A", ("rygrad:p-1",), "kort", [(7, 0.6)])
+    log: list = []
+    m = Miljoe(tmp_path)
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID, log=log), FastGate(gd))["status"] == "venter_paa_identitet"
+    assert "write-candidates.sql" not in [e[0] for e in log] and not (_frossen(tmp_path) / "gate-A.json").exists()
+    res = m.koer("apply", Runner(), Psql(IMPORT_ID, log=log), FastGate(gd))
+    assert res["status"] == "venter_paa_identitet" and res["aabne_kort"]
+    assert [e[0] for e in log].count("write-candidates.sql") == 1
+    assert read(_frossen(tmp_path) / rc.INDEKS)["gate-A.json"]["registreret"] is True
+    # genkørsel genbruger den frosne gate: hverken ny eksport eller ny registrering
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID, log=log), FastGate(gd))["status"] == "venter_paa_identitet"
+    assert [e[0] for e in log].count("write-candidates.sql") == 1 and [e[0] for e in log].count(GATE_FIL) == 2   # tør + første apply
+
+
+def test_koersel_2_genbruger_ikke_koersel_1s_frosne_filer(tmp_path):
+    m = Miljoe(tmp_path)
+    log1: list = []
+    assert m.koer_alle(Runner(), Psql(IMPORT_ID, koersel=1, log=log1))["status"] == "venter_paa_tillaeg"
+    k1 = {f.name: f.read_bytes() for f in _frossen(tmp_path).iterdir()}
+    log2: list = []
+    assert m.koer_alle(Runner(), Psql(IMPORT_ID, koersel=2, log=log2))["status"] == "venter_paa_tillaeg"
+    navne = [e[0] for e in log2]
+    assert GATE_FIL in navne and "udvaelg_godkendelse.sql" in navne          # eksport og udvælger er kørt igen i kørsel 2
+    assert {f.name: f.read_bytes() for f in _frossen(tmp_path).iterdir()} == k1   # k1 er urørt
+    k2 = _frossen(tmp_path, 2)
+    assert read(k2 / "01-godkendelse.json")["koersel"] == 2 and (k2 / "01-godkendelse.json").read_bytes() != k1["01-godkendelse.json"]
+
+
+def test_mapper_er_private(tmp_path):
+    m = Miljoe(tmp_path)
+    m.koer("apply", Runner(), Psql(IMPORT_ID))
+    for sti in (tmp_path / "rygrad", _frossen(tmp_path), tmp_path / "rygrad" / "k1-proeve"):
+        assert sti.stat().st_mode & 0o777 == 0o700, sti
+
+
+def test_genkoersel_efter_skrevet_er_faerdig(tmp_path):
+    m = Miljoe(tmp_path)
+    p, r = Psql(IMPORT_ID, status="skrevet"), Runner()
+    res = m.koer("apply", r, p)
+    assert res["status"] == "faerdig" and res["trin"] == [] and rc.EXIT[res["status"]] == 0
+    assert [k[0] for k in p.kald] == ["rygrad_tilstand.sql"] and r.kald == []
+
+
+def test_laesende_sql_er_laese_kun():
+    for fil in ("rygrad_tilstand.sql", "rygrad_daekning.sql"):
+        assert "BEGIN READ ONLY;" in (HER / fil).read_text(encoding="utf-8"), fil
+
+
+def test_rygrad_dry_run_via_main_kraever_ikke_s3_og_bevarer_l1a(tmp_path, monkeypatch, capsys):
+    from test_run_import_chain import _basis_sha
+    m = Miljoe(tmp_path)
+    monkeypatch.setattr(rc, "standard_gate", Gate())
+    kode = rc.main(["--kaede", str(m.kaede), "--fase1-sha256", _basis_sha(m.kaede), "--dry-run", "--rygrad", "--afgoerelser", str(m.afg),
+                    "--afgoerelser-sha256", m.sha, "--s3-pakke-sha256", H("8")], runner=Runner(), psql=Psql(IMPORT_ID))
+    ud = json.loads(capsys.readouterr().out)
+    assert kode == rc.EXIT["venter_paa_tillaeg"] and ud["status"] == "venter_paa_tillaeg", ud
+    assert ud["l1a"]["trin"] and all(p["status"] for p in ud["l1a"]["trin"])     # L1a-rapporten bevares ved siden af rygradens

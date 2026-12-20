@@ -183,7 +183,7 @@ def spring_valg(klasse: str) -> frozenset:
 #: større heltal som double, så runneren ville afvise manifestet (Codex MELLEM2). Byggeren afviser derfor selv over grænsen.
 SOURCE_ID_MAKS = 2_147_483_647
 PROFIL_NOEGLER = {"source_id", "profile_id", "profile_sha256"}
-PROFIL_VALGFRI = {"profiles", "klasser", "expected_counts", "fordeling", "doedsgraense"}
+PROFIL_VALGFRI = {"profiles", "klasser", "expected_counts", "fordeling", "doedsgraense", "gate"}
 #: De felter, en profil kan fordele elementer på (rettelsesrunde 1); se modulets docstring.
 FORDELINGSFELTER = ("observation_kind", "slug_sha256", "rule_version")
 #: schema.sql private.writer_config_helpost_kind: en profil uden helpost_observation_kind læser 'person_post'.
@@ -199,8 +199,9 @@ SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 class ManifestFejl(Exception):
     """Fejl i manifestbygningen; koden står i `kode` og forrest i beskeden."""
 
-    def __init__(self, kode: str, besked: str = "", *, foraeldede=(), profilafvigelser=()):
+    def __init__(self, kode: str, besked: str = "", *, foraeldede=(), profilafvigelser=(), art: "str | None" = None):
         self.kode = kode
+        self.art = art   # kun MANIFEST_KORT_AABENT: kortets art (identitet, doedsgrundlag, disposition); driveren melder venter_paa_<art>
         self.foraeldede = list(foraeldede)
         self.profilafvigelser = list(profilafvigelser)
         super().__init__(f"{kode}: {besked}" if besked else kode)
@@ -1318,7 +1319,8 @@ def _identitetsraekker(gate: dict, pakke: dict, oprettelsesposter: dict) -> list
                    kode="MANIFEST_GATE_LED")
     aabne = kg.aabne_kort(gate, pakke)  # tjekker også, at pakken bærer gatens poster uændret (GateFejl GATE_PAKKE_AFVIGER)
     if aabne:
-        raise ManifestFejl("MANIFEST_KORT_AABENT", f"identitet: {len(aabne)} åbne kort, første {aabne[0]['persona_key']}", )
+        raise ManifestFejl("MANIFEST_KORT_AABENT", f"identitet: {len(aabne)} åbne kort, første {aabne[0]['persona_key']}",
+                           art="identitet")
     valg: dict[str, tuple[str, dict]] = {}
     for m, k in kg.alle_personer(gate):
         if k["udfald"] == "samme_klynge":
@@ -1393,7 +1395,7 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
             continue
         a = _afgjort_kort(pakke, d["noegle"], d["grundlag"])
         if a is None:
-            raise ManifestFejl("MANIFEST_KORT_AABENT", f"doedsgrundlag: {d['noegle'][felt]}")
+            raise ManifestFejl("MANIFEST_KORT_AABENT", f"doedsgrundlag: {d['noegle'][felt]}", art="doedsgrundlag")
         if a["valg"] in spring_valg("person_from_persona"):
             continue
         _grundlag_krav(a["valg"] == "afdoed", f"dødskortets valg {a['valg']!r}", kode="MANIFEST_VALG_UKENDT")
@@ -1406,7 +1408,7 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
         grundlag = {"art": "slaegt", "record_key": s["record_key"], "struktur_noegler": sorted(set(s["struktur_noegler"]))}
         a = _afgjort_kort(pakke, {"record_key": s["record_key"], "klasse": "disposition"}, grundlag)
         if a is None:
-            raise ManifestFejl("MANIFEST_KORT_AABENT", f"disposition: slaegt {s['record_key']}")
+            raise ManifestFejl("MANIFEST_KORT_AABENT", f"disposition: slaegt {s['record_key']}", art="disposition")
         _grundlag_krav(a["valg"] in grundlag["struktur_noegler"], f"slægtskortets valg {a['valg']!r}", kode="MANIFEST_VALG_UKENDT")
         rk.append({"art": "slaegt", "noegle": s["record_key"], "vaerdi": {"struktur_noegle": a["valg"]}})
     for e in elementer:
@@ -1888,6 +1890,8 @@ def kaedeprofil(profil: dict) -> dict:
     ud["expected_counts"] = dict(profil["expected_counts"])
     if profil.get("profile_schema_version") == rp.RYGRAD_PROFILE_SCHEMA_VERSION:
         ud["doedsgraense"] = profil["writer_config"]["doedsgraense"]   # dødsgrundlaget bindes til profilens grænse
+        # Gatens tærskler og version (strenge, som profilen har dem): driveren sender dem til gate-CLI'en og kræver lighed.
+        ud["gate"] = dict(profil["writer_config"]["rendition_metadata"]["rygrad"]["klynge"])
     if klasse in OBSERVATIONSART_KLASSER:
         ud["fordeling"] = {"observation_kind": profil["writer_config"].get("helpost_observation_kind", STANDARD_HELPOST)}
     elif klasse == "header_evidence":

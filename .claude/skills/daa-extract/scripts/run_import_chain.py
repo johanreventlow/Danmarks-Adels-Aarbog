@@ -122,6 +122,8 @@ KAEDE_NOEGLER = {"schema_version", "import_id", "pakke", "steps"}
 S3_ARTER = ("person_post", "slaegt_tekst")
 S3_PROFILER = {art: f"profiler/s3-{art}.json" for art in S3_ARTER}
 S3_KLASSE = "interpretation_proposal"
+#: Å6: markøren i `s3_batch_ids` for en skelet-batch, der er finaliseret i en tidligere kørsel (ingen batch_id kan læses).
+S3_TIDLIGERE_KOERSEL = "tidligere_koersel"
 STEP_NOEGLER = {"navn", "klasse", "profil", "manifest"}
 STEP_VALGFRI = {"preview_sha256", "authorization"}
 IMPORT_PROFILER_FIL = "import-profiler.json"
@@ -490,7 +492,7 @@ def _s3_replay(kaede, profiler, manifester, s3_sha, s1_records, runner):
     for art in S3_ARTER:
         exitcode, stdout, stderr = runner(probes[art])
         if _gammel_koersel(exitcode, stderr):   # Å6: S3 er skelet; batchen er finaliseret i en tidligere kørsel
-            batches[art] = None
+            batches[art] = S3_TIDLIGERE_KOERSEL
             continue
         result = _runner_resultat(stdout)
         batch_id = result.get("batch_id")
@@ -782,7 +784,7 @@ def _forbered_placeringstrin(basis, kaede, placeringstrin, holdt, profiler, pakk
 
 def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql: PsqlKalder = standard_psql,
                stop_foer_s4: bool = False, s3_manifester=(), s3_pakke_sha=None, fase1_sha=None, fase2_sha=None,
-               krydstjek_afgoerelser=None, krydstjek_afgoerelser_sha=None) -> dict:
+               krydstjek_afgoerelser=None, krydstjek_afgoerelser_sha=None, s3_sha_valgfri: bool = False) -> dict:
     """Kør kæden. Returnerer {"status": "faerdig"|"klar_til_s3"|"stoppet"|"venter_paa_manifest"|"venter_paa_autorisation"
     |"venter_paa_krydstjek", "trin": [...], "stoppet_ved"?, "fejl"?, "krydstjek"?}. En KaedeFejl betyder, at intet er
     kørt. Med S3-kontrol (--apply til og med S4) kræves krydstjekket mellem S3 og S4; ``venter_paa_krydstjek`` stopper
@@ -797,7 +799,8 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
     pakke_sha = package_sha256(pakke)
     s3_profiler = _registrerede_s3_profiler(basis, pakke, filer)
     krav_s3 = modus == "apply" and bool(s3_profiler) and not stop_foer_s4
-    _krav(krav_s3 or not (s3_manifester or s3_pakke_sha
+    # --rygrad kræver --s3-pakke-sha256 (til godkendelsen) også i en tør kørsel; kæden bruger den kun ved S3-kontrol.
+    _krav(krav_s3 or not (s3_manifester or (s3_pakke_sha and not s3_sha_valgfri)
                           or krydstjek_afgoerelser or krydstjek_afgoerelser_sha), "KAEDE_MODUS_UGYLDIG",
           "S3-kontrol kræver registrerede S3-profiler, --apply og kørsel frem til S4")
     rapport: list[dict] = []
@@ -909,6 +912,12 @@ RYGRAD_AUTORISATIONER = "rygrad-autorisationer.json"   #: {"<trinnavn>": {"manif
 RYGRAD_MAPPE = "rygrad"
 IMPORT_STATUS_TILLADT = ("forberedt", "delvist skrevet")
 KORT_ARTER = ("identitet", "doedsgrundlag", "koen", "disposition", "daekning")
+#: Gyldige valg pr. kortart (som kandidatgate.aabne_kort kræver et gyldigt valg): et kort lukkes kun af et af dem.
+#: STUB (20f): identitetskortets `kort_samme:<rang>` (delplan §8) findes ikke endnu; kg.VALG har kun `kort_samme`.
+#: Å7: køn-kortet har ét valg. Slægtskortets valg er en struktur-slug (disposition, se tjek_kort). Dækning lukkes aldrig af et kort.
+KORT_VALG = {"identitet": tuple(kg.VALG), "doedsgrundlag": ("afdoed", *sorted(bim.SPRING_VALG)), "koen": ("lad_staa_tom",),
+             "disposition": (*sorted(bim.SKRIV_VALG), *sorted(bim.SPRING_VALG)), "daekning": ()}
+INDEKS = "index.json"                              #: i k<n>/: {filnavn: {fil_sha256, pakke_sha256?, registreret?}} for de frosne filer
 KANDIDAT_SKRIVER = HER.parents[3] / "packages" / "identity-candidates" / "sql" / "write-candidates.sql"
 #: Tillægsgodkendelsen (Å1) findes ikke på serveren endnu: driveren stopper ved trinnet, indtil den gør (tests sætter den til True).
 TILLAEG_UNDERSTOETTET = False
@@ -916,6 +925,8 @@ TILLAEG_UNDERSTOETTET = False
 UDVAELG_EKSTRA = {"elementer": {"elementer"}, "manifest": {"manifest"},
                   "godkendelse": {"doedsgrundlag", "slaegt", "disposition", "par", "oprettelsesposter", "s3_manifester"}}
 #: Trinrækkefølgen (Å3; dispositionerne samles i godkendelsen, så de har intet eget trin). `udvaelger` er en læse-kun SQL-fil fra 20g.
+#: STUB: RYGRAD_TRIN's klasser valideres ikke mod KAEDE_KLASSER (KAEDE_KLASSE_UKENDT gælder kun L1a-kædefilens trin, :290);
+#: de bindes af rygradsprofilen og bim.build_manifest (delplan §8).
 RYGRAD_TRIN: tuple = (
     {"navn": "klynge-a", "art": "gate", "led": "A"},
     {"navn": "godkendelse", "art": "runner", "klasser": ("import_godkendelse",), "form": "godkendelse",
@@ -950,13 +961,16 @@ RYGRAD_TRIN: tuple = (
 )
 
 
-def standard_gate(eksport: dict, led: str) -> dict:
-    """import-gate (node) for en eksport. Eksporten rummer fornavne: den skrives privat i en midlertidig mappe, som slettes."""
+def standard_gate(eksport: dict, led: str, taerskler: dict) -> dict:
+    """import-gate (node) for en eksport med profilens tærskler (`taerskler` = kaedeprofil["gate"]). Eksporten rummer fornavne:
+    den skrives privat i en midlertidig mappe, som slettes. npm får et miljø uden databaseforbindelsen (PG*, DATABASE_URL)."""
+    miljoe = {k: v for k, v in os.environ.items() if not k.startswith("PG") and k != "DATABASE_URL"}
     with tempfile.TemporaryDirectory() as mappe:
         inp, ud = Path(mappe) / "input.json", Path(mappe) / "gate.json"
         write_private_replace(inp, json.dumps(eksport, ensure_ascii=False))
         r = subprocess.run(["npm", "run", "cli", "-w", "@daa/identity-candidates", "--", "import-gate", "--input", str(inp),
-                            "--led", led, "--out", str(ud)], capture_output=True, text=True, cwd=HER.parents[3])
+                            "--led", led, "--kandidat", taerskler["kandidat"], "--sikker", taerskler["sikker"], "--out", str(ud)],
+                           capture_output=True, text=True, cwd=HER.parents[3], env=miljoe)
         if r.returncode != 0:
             linje = next((l for l in r.stderr.splitlines() if l.strip()), "")
             raise KaedeFejl("KAEDE_GATE_FEJL", f"led {led}: exit {r.returncode}, {linje[:200]}")
@@ -994,6 +1008,15 @@ class _Venter(Exception):
         super().__init__(status)
 
 
+def _mappe(sti: Path) -> None:
+    """Opret `sti` og alle manglende mellemmapper med 0o700 (Path.mkdir(parents=True, mode=…) sætter kun mappen yderst)."""
+    try:
+        for p in reversed([q for q in (sti, *sti.parents) if not q.exists()]):
+            p.mkdir(mode=0o700, exist_ok=True)
+    except OSError as fejl:
+        raise KaedeFejl("KAEDE_RYGRAD_SKRIV_FEJL", f"{sti.name}: {type(fejl).__name__}") from None
+
+
 class _Rygrad:
     def __init__(self, basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, koersel):
         self.basis, self.import_id, self.modus, self.runner, self.psql, self.gate = basis, kaede["import_id"], modus, runner, psql, gate
@@ -1002,10 +1025,42 @@ class _Rygrad:
         self.gates: dict = {}
         self.rapport: list = []
         self.frossen = basis / RYGRAD_MAPPE / f"k{koersel}"
-        # En tør kørsel skriver aldrig det frosne grundlag (et trin bygget uden de forrige anvendt må ikke genbruges), men læser det.
-        self.skriv = self.frossen if modus == "apply" else basis / RYGRAD_MAPPE / f"k{koersel}-proeve"
-        self.skriv.mkdir(parents=True, exist_ok=True, mode=0o700)
+        # Et manifest bygges altid i prøvemappen; først efter en prøve (finalized/already_applied) fryses det i `frossen` (kun
+        # --apply). En tør kørsel fryser aldrig (et trin bygget uden de forrige anvendt må ikke genbruges), men læser det frosne.
+        self.proeve = basis / RYGRAD_MAPPE / f"k{koersel}-proeve"
         self.autor = self._laes_autorisationer()
+        self.indeks = self._laes_indeks()
+
+    def _laes_indeks(self) -> dict:
+        sti = self.frossen / INDEKS
+        if not sti.exists():
+            return {}
+        i = _laes_json(sti, "KAEDE_FROSSEN_AFVIGER")
+        _krav(isinstance(i, dict) and all(
+            isinstance(v, dict) and set(v) <= {"fil_sha256", "pakke_sha256", "registreret"} and "fil_sha256" in v
+            and all(isinstance(v[k], str) and HEX64.fullmatch(v[k]) for k in ("fil_sha256", "pakke_sha256") if k in v)
+            and isinstance(v.get("registreret", True), bool) for v in i.values()), "KAEDE_FROSSEN_AFVIGER", f"{INDEKS} er ugyldig")
+        return i
+
+    def frys(self, filnavn: str, raa: bytes, **felter) -> Path:
+        """Fryser en fil i k<n>/ og dens indeksrække (sha'er). Indekset skrives først: en afbrudt frysning efterlader en
+        indeksrække uden fil (filen bygges så igen), aldrig en fil uden indeks."""
+        _mappe(self.frossen)
+        self.indeks[filnavn] = {"fil_sha256": hashlib.sha256(raa).hexdigest(), **felter}
+        _skriv_rygrad(self.frossen / INDEKS, json.dumps(self.indeks, sort_keys=True, ensure_ascii=False))
+        _skriv_rygrad(self.frossen / filnavn, raa)
+        return self.frossen / filnavn
+
+    def laes_frossen(self, filnavn: str) -> bytes:
+        """Frosne bytes; filens sha skal være den, indekset har fra frysningen."""
+        try:
+            raa = (self.frossen / filnavn).read_bytes()
+        except OSError:
+            raise KaedeFejl("KAEDE_FROSSEN_AFVIGER", f"{filnavn}: kan ikke læses") from None
+        post = self.indeks.get(filnavn)
+        _krav(post is not None and hashlib.sha256(raa).hexdigest() == post["fil_sha256"], "KAEDE_FROSSEN_AFVIGER",
+              f"{filnavn}: filen svarer ikke til indekset")
+        return raa
 
     def _laes_autorisationer(self) -> dict:
         sti = self.basis / RYGRAD_AUTORISATIONER
@@ -1035,35 +1090,66 @@ class _Rygrad:
 
     # -- kort --------------------------------------------------------------------------------------------------------
     def tjek_kort(self, kort: list) -> None:
-        """Et kort er lukket af en afgørelse i pakken (art kort, samme nøgle og input_sha256); en forældet lukker det ikke."""
+        """Et kort er lukket af en afgørelse i pakken (art kort, samme nøgle og input_sha256 og et gyldigt valg for kortets art);
+        en forældet eller en med ugyldigt valg lukker det ikke."""
+        def gyldigt(art: str, valg: Any) -> bool:
+            return isinstance(valg, str) and (valg in KORT_VALG[art] or (art == "disposition" and bool(bim.SLUG_RE.fullmatch(valg))))
         aabne = [k for k in kort if not any(a["art"] == kg.KORT_ART and a["noegle"] == k["noegle"]
-                                            and a["input_sha256"] == k["input_sha256"] for a in self.pakke["afgoerelser"])]
+                                            and a["input_sha256"] == k["input_sha256"] and gyldigt(k["art"], a.get("valg"))
+                                            for a in self.pakke["afgoerelser"])]
         if aabne:
             art = min((k["art"] for k in aabne), key=KORT_ARTER.index)
             raise _Venter(f"venter_paa_{art}", aabne_kort=[
                 {"art": art, "noegle": k["noegle"], "grund": k["grund"]} for k in aabne if k["art"] == art])
 
     # -- gate (klynge A/B) -------------------------------------------------------------------------------------------
+    def tjek_gate_profil(self, gate: dict, led: str) -> None:
+        """Gatens tærskler og version skal være rygradsprofilens (også for en frossen eller indlæst gate-fil)."""
+        g, cfg = self.kp["gate"], gate.get("cfg")
+        tal = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)   # noqa: E731
+        _krav(isinstance(cfg, dict) and set(cfg) == {"kandidat", "sikker"} and all(tal(cfg[k]) and cfg[k] == float(g[k])
+                                                                                  for k in ("kandidat", "sikker"))
+              and gate.get("gate_version") == g["gate_version"], "KAEDE_GATE_PROFIL_AFVIGER",
+              f"led {led}: gatens tærskler eller version er ikke rygradsprofilens")
+
+    def registrer(self, led: str, gate: dict, filnavn: str) -> None:
+        """Kandidatregistreringen (egen transaktion uden for importbatchen); kun med --apply. Gentages, til indekset siger registreret."""
+        _krav(isinstance(gate.get("registrering_run"), dict), "KAEDE_REGISTRERING_FEJL", "registrering_run mangler")
+        cand = self.frossen / f"kandidater-{led}.json"
+        _skriv_rygrad(cand, json.dumps({"run": gate["registrering_run"], "candidates": gate["registrering"]}, ensure_ascii=False))
+        sti = str(cand.resolve())
+        _krav(cand.is_file() and cand.resolve().parent == self.frossen.resolve() and not re.search(r"[\x00-\x1f]", sti),
+              "KAEDE_REGISTRERING_FEJL", "kandidatfilens sti er ugyldig")
+        kode, _, stderr = self.psql(KANDIDAT_SKRIVER, {"cand_file": sti, "actor": self.actor})
+        linje = next((l for l in stderr.splitlines() if l.strip()), "")
+        _krav(kode == 0, "KAEDE_REGISTRERING_FEJL", f"led {led}: psql exit {kode}" + (f", {linje[:200]}" if linje else ""))
+        self.indeks[filnavn] = {**self.indeks[filnavn], "registreret": True}
+        _skriv_rygrad(self.frossen / INDEKS, json.dumps(self.indeks, sort_keys=True, ensure_ascii=False))
+
     def gate_trin(self, trin: dict) -> None:
-        led, fil = trin["led"], self.frossen / f"gate-{trin['led']}.json"
+        led, filnavn = trin["led"], f"gate-{trin['led']}.json"
+        fil = self.frossen / filnavn
         frys = self.modus == "apply"
         if fil.exists():   # frosset: eksporten efter S5 ser importens egne personer og ville give et andet udfald
-            gate = _laes_json(fil, "KAEDE_FROSSEN_AFVIGER")
+            raa = self.laes_frossen(filnavn)
+            try:
+                strict_json_loads(raa.decode("utf-8"))
+                gate = json.loads(raa)
+            except (ValueError, TypeError):
+                raise KaedeFejl("KAEDE_FROSSEN_AFVIGER", f"{filnavn}: ikke gyldig JSON") from None
+            _krav(isinstance(gate, dict), "KAEDE_FROSSEN_AFVIGER", filnavn)
         else:
             _krav(self.gate is not None, "KAEDE_GATE_MANGLER", "angiv en gate-funktion")
             eksport = _psql_json(self.psql, HER / "kandidatgate_eksport.sql", self.vars(), "KAEDE_GATE_EKSPORT_FEJL", f"led {led}")
-            gate = self.gate(eksport, led)
+            gate = self.gate(eksport, led, self.kp["gate"])
+        self.tjek_gate_profil(gate, led)
         ny = kg.gate_til_pakke(gate, self.pakke)   # validerer gatens form
         if frys and not fil.exists():
-            kandidater = gate.get("registrering")
-            if kandidater:   # egen transaktion uden for importbatchen; kun med --apply (den skriver til databasen)
-                _krav(isinstance(gate.get("registrering_run"), dict), "KAEDE_REGISTRERING_FEJL", "registrering_run mangler")
-                cand = self.frossen / f"kandidater-{led}.json"
-                _skriv_rygrad(cand, json.dumps({"run": gate["registrering_run"], "candidates": kandidater}, ensure_ascii=False))
-                kode, _, stderr = self.psql(KANDIDAT_SKRIVER, {"cand_file": str(cand), "actor": self.actor})
-                linje = next((l for l in stderr.splitlines() if l.strip()), "")
-                _krav(kode == 0, "KAEDE_REGISTRERING_FEJL", f"led {led}: psql exit {kode}" + (f", {linje[:200]}" if linje else ""))
-            _skriv_rygrad(fil, json.dumps(gate, ensure_ascii=False, sort_keys=True))
+            # Filen fryses før registreringen: en registrering uden frosset gate kunne ikke gentages med samme gate.
+            self.frys(filnavn, json.dumps(gate, ensure_ascii=False, sort_keys=True).encode("utf-8"),
+                      registreret=not gate.get("registrering"))
+        if frys and self.indeks[filnavn].get("registreret") is False:
+            self.registrer(led, gate, filnavn)
         self.pakke, self.gates[led] = ny, gate
         if led == "A":
             self.pakke_a = ny
@@ -1097,6 +1183,7 @@ class _Rygrad:
         if trin["form"] == "manifest":
             m = data["manifest"]
             _krav(isinstance(m, dict) and isinstance(m.get("operations"), list) and m.get("operationsklasse") == bim.SKELET
+                  and all(isinstance(o, dict) and o.get("dependency_class") in trin["klasser"] for o in m["operations"])
                   and "koersel" not in m and isinstance(m.get("import"), dict) and m["import"].get("id") == self.import_id
                   and isinstance(m.get("provenance"), dict) and isinstance(m["provenance"].get("database_preview_sha256"), str),
                   "KAEDE_UDVAELG_UGYLDIG", f"{trin['navn']}: manifestet skal være et skelet for kørslens import")
@@ -1129,8 +1216,9 @@ class _Rygrad:
         slettes = any(bim.OPERATIONSKLASSE.get(k) == bim.SLETTES for k in trin["klasser"])
         filnavn = f"{nr:02d}-{navn}.json"
         frossen = self.frossen / filnavn
-        if frossen.exists():   # genkørsel: det frosne manifest bygges ikke igen (godkendelsen ville ellers drifte)
-            sti, raa = frossen, frossen.read_bytes()
+        frisk = not frossen.exists()
+        if not frisk:   # genkørsel: det frosne manifest bygges ikke igen (godkendelsen ville ellers drifte)
+            sti, raa = frossen, self.laes_frossen(filnavn)
             try:
                 m = json.loads(raa.decode("utf-8"))
                 ok = m["import"]["id"] == self.import_id and (m.get("koersel") == self.koersel if slettes else "koersel" not in m)
@@ -1138,13 +1226,19 @@ class _Rygrad:
                 ok = False
             _krav(ok, "KAEDE_FROSSEN_AFVIGER", filnavn)
         else:
+            # Godkendelsen er altid frosset, før noget senere kører: findes et senere frosset trin uden den, er grundlaget væk
+            # (serveren har den, og en ny eksport ville give en anden).
+            _krav(navn != "godkendelse" or not any(not k.startswith("gate-") and k != filnavn and (self.frossen / k).exists()
+                                                    for k in self.indeks), "KAEDE_FROSSEN_MANGLER", f"{filnavn} mangler, men senere trin er frosset")
             bygget = self.bygg(trin)
             if bygget is None:
                 self.rapport.append({"navn": navn, "status": "trin_tomt"})
                 return
             raa, m = bygget
-            sti = self.skriv / filnavn
+            _mappe(self.proeve)
+            sti = self.proeve / filnavn
             _skriv_rygrad(sti, raa)
+        pakke_sha = package_sha256(self.pakke)
         filsha = hashlib.sha256(raa).hexdigest()
         argv = ["--manifest", str(sti), "--manifest-sha256", filsha, "--preview-sha256", m["provenance"]["database_preview_sha256"]]
         kode, stdout, stderr = self.runner([*argv, "--dry-run"])
@@ -1156,6 +1250,13 @@ class _Rygrad:
             return
         if kode != 0 or proeve not in PROEVE_STATUS:
             raise _Venter("stoppet", fejl=_fejllinje(kode, proeve, stderr))
+        if not frisk and proeve == "finalized" and navn != "godkendelse":
+            # Et frosset, endnu ikke anvendt trin bygget af en anden pakke end den nuværende (godkendelsen er frosset med vilje).
+            _krav(self.indeks[filnavn].get("pakke_sha256") == pakke_sha, "KAEDE_PAKKE_AENDRET",
+                  f"{filnavn} er frosset ud fra en anden afgørelsespakke og er ikke anvendt")
+        if self.modus == "apply" and frisk:   # først nu, efter en prøve der kunne køre: det bygget fryses
+            sti = self.frys(filnavn, raa, pakke_sha256=pakke_sha)
+            argv[1] = str(sti)
         if proeve == "already_applied" or self.modus == "dry-run":
             return
         a = self.autor.get(navn)
@@ -1191,17 +1292,17 @@ def _rygrad_profil(basis: Path) -> dict:
         kp = bim.kaedeprofil(load_profile(basis / RYGRAD_PROFIL))
     except (ProfileError, bim.ManifestFejl) as fejl:
         raise KaedeFejl("KAEDE_PROFIL_UGYLDIG", f"{RYGRAD_PROFIL}: {fejl}") from None
-    _krav("doedsgraense" in kp, "KAEDE_PROFIL_KLASSE_AFVIGER", f"{RYGRAD_PROFIL} er ikke en rygradsprofil")
+    _krav("doedsgraense" in kp and "gate" in kp, "KAEDE_PROFIL_KLASSE_AFVIGER", f"{RYGRAD_PROFIL} er ikke en rygradsprofil")
     return kp
 
 
 def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql: PsqlKalder = standard_psql,
                 s3_pakke_sha: str, afgoerelser: Path, afgoerelser_sha: str,
-                gate: "Callable[[dict, str], dict] | None" = None) -> dict:
+                gate: "Callable[[dict, str, dict], dict] | None" = None) -> dict:
     """Kør L1b-trinnene (RYGRAD_TRIN) efter L1a-kæden (forudsætning: den er færdig; --rygrad i main sikrer det). Returnerer
     {"status": "faerdig"|"stoppet"|"venter_paa_<art>"|"venter_paa_autorisation"|"venter_paa_tillaeg", "trin", "stoppet_ved"?,
     "fejl"?, "aabne_kort"?}. KaedeFejl betyder, at intet er kørt. `afgoerelser` er L1b's afgørelsespakke (med rygradsprofilen og
-    kortenes afgørelser, bundet af `afgoerelser_sha` = filens sha256); `gate(eksport, led)` er import-gate."""
+    kortenes afgørelser, bundet af `afgoerelser_sha` = filens sha256); `gate(eksport, led, taerskler)` er import-gate med profilens tærskler."""
     _krav(modus in ("dry-run", "apply"), "KAEDE_MODUS_UGYLDIG", modus)
     _krav(isinstance(s3_pakke_sha, str) and HEX64.fullmatch(s3_pakke_sha), "KAEDE_S3_MANGLER", "angiv --s3-pakke-sha256")
     sti = Path(sti)
@@ -1222,6 +1323,8 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
     _krav(isinstance(tilstand, dict) and set(tilstand) == {"import_id", "koersel", "status"}
           and tilstand["import_id"] == kaede["import_id"] and _heltal(tilstand["koersel"]) and tilstand["koersel"] > 0
           and isinstance(tilstand["status"], str), "KAEDE_TILSTAND_UGYLDIG")
+    if tilstand["status"] == "skrevet":   # en genkørsel efter red_import_skrevet: intet at gøre
+        return {"status": "faerdig", "trin": [], "allerede_skrevet": True}
     _krav(tilstand["status"] in IMPORT_STATUS_TILLADT, "KAEDE_IMPORT_STATUS", f"importens status er {tilstand['status']!r}")
     r = _Rygrad(basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, tilstand["koersel"])
     for nr, trin in enumerate(RYGRAD_TRIN):
@@ -1229,7 +1332,11 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
             r.trin(nr, trin)
         except _Venter as v:
             return {"status": v.status, "trin": r.rapport, "stoppet_ved": trin["navn"], **v.ekstra}
-        except (KaedeFejl, bim.ManifestFejl, kg.GateFejl, PakkeFejl) as fejl:
+        except bim.ManifestFejl as fejl:
+            if fejl.kode == "MANIFEST_KORT_AABENT" and fejl.art in KORT_ARTER:   # et åbent kort er en ventende kæde, ikke en fejl
+                return {"status": f"venter_paa_{fejl.art}", "trin": r.rapport, "stoppet_ved": trin["navn"], "fejl": str(fejl)}
+            return {"status": "stoppet", "trin": r.rapport, "stoppet_ved": trin["navn"], "fejl": str(fejl)}
+        except (KaedeFejl, kg.GateFejl, PakkeFejl) as fejl:
             return {"status": "stoppet", "trin": r.rapport, "stoppet_ved": trin["navn"], "fejl": str(fejl)}
     return {"status": "faerdig", "trin": r.rapport}
 
@@ -1263,10 +1370,13 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
                               stop_foer_s4=args.stop_foer_s4, s3_manifester=args.s3_manifest,
                               s3_pakke_sha=args.s3_pakke_sha256, fase1_sha=args.fase1_sha256, fase2_sha=args.fase2_sha256,
                               krydstjek_afgoerelser=args.krydstjek_afgoerelser,
-                              krydstjek_afgoerelser_sha=args.krydstjek_afgoerelser_sha256)
+                              krydstjek_afgoerelser_sha=args.krydstjek_afgoerelser_sha256, s3_sha_valgfri=args.rygrad)
         if args.rygrad and resultat["status"] == "faerdig":
-            resultat = koer_rygrad(Path(args.kaede), modus=modus, runner=runner, psql=psql, s3_pakke_sha=args.s3_pakke_sha256,
-                                   afgoerelser=args.afgoerelser, afgoerelser_sha=args.afgoerelser_sha256, gate=standard_gate)
+            # STUB: at L1a er færdig (S4 kørt) sikres kun her; koer_rygrad kender ikke L1a-status (delplan §8, KAEDE_RYGRAD_FOER_S4).
+            l1a = {k: resultat[k] for k in ("trin", "s3_batch_ids", "krydstjek") if k in resultat}
+            resultat = {**koer_rygrad(Path(args.kaede), modus=modus, runner=runner, psql=psql, s3_pakke_sha=args.s3_pakke_sha256,
+                                      afgoerelser=args.afgoerelser, afgoerelser_sha=args.afgoerelser_sha256, gate=standard_gate),
+                        "l1a": l1a}
     except KaedeFejl as fejl:
         print(json.dumps({"status": "afvist", "fejl": str(fejl)}, ensure_ascii=False, indent=2), file=sys.stderr)
         return EXIT["stoppet"]

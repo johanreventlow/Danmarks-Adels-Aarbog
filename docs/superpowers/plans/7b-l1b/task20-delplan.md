@@ -354,3 +354,7 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   Godkendelsesmanifestet fryses i kørselsmappen, så en ny gate-eksport efter S5 ikke giver DRIFT. Dødsgrundlagets
   grænse skal være profilens. `relation_persona` (skelet) får sin egen profil i 20g. Værdien `relation_profile` i
   rygradsprofilen afgøres sammen med 20g's udvælger, før profilens sha bruges i et kopibevis.
+- **Stubs i 20e (rettelser efter review, 20/12):** `kort_samme:<rang>` er ikke bygget (`rc.KORT_VALG["identitet"]` har kun
+  `kort_samme`; kommer i 20f). `KAEDE_KLASSE_UKENDT` dækker kun L1a-kædefilens trin, ikke `RYGRAD_TRIN`. At L1a er færdig
+  (S4 kørt) før L1b sikres kun i `main` (`--rygrad` kører efter en `faerdig` L1a); `koer_rygrad` kender ikke L1a-status, og
+  `KAEDE_RYGRAD_FOER_S4` findes ikke som kode. Køn-kortet lukkes kun af `lad_staa_tom` (Å7); dækningskort af ingen valg.
