@@ -210,6 +210,18 @@ describe('punktet på kortet', () => {
       fireEvent.click(d.getByRole('button', { name: 'Annullér' }));
     });
 
+    test('er stedet godssted, men har et overordnet sted et punkt, nævnes forbeholdet ikke', async () => {
+      saetSteder([{ ...A, type: 'sogn', lat: 55, lon: 10, koord_sikkerhed: 'sikker' }, B, { ...P, parent_id: A.id, godssted_for: ['-50'] }]);
+      vis();
+      klik('Alle');
+      await raekke('Eksempelrup');
+      klik('Fjern punkt');
+      const d = dialog('Fjern punktet fra Eksempelrup?');
+      expect(d.getByText(/Stedet vises derefter ved Eksempelby på kortet for læserne/)).toBeTruthy();
+      expect(d.queryByText(/Godser, der har stedet som godssted/)).toBeNull();
+      fireEvent.click(d.getByRole('button', { name: 'Annullér' }));
+    });
+
     test('et medlem får ingen dialog ved »Fjern punkt«', async () => {
       saetSteder([A, B, P]);
       vis({ role: 'medlem' });

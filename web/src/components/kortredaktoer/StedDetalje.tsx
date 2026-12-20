@@ -113,7 +113,8 @@ export function StedDetalje({ raekke, naboer, travl, role, vistVed = null, godss
         {vistVed === null
           ? (godsstedFor > 0 ? 'Stedet får ikke længere et eget punkt på kortet for læserne.' : 'Stedet vises ikke længere på kortet for læserne.')
           : `Stedet vises derefter ved ${vistVed || 'det overordnede sted'} på kortet for læserne.`}
-        {godsstedFor > 0 ? ' Godser, der har stedet som godssted, kan stadig blive vist ved sognets eller herredets punkt, hvis et af dem har et.' : ''}
+        {/* Forbeholdet hører kun til, når stedets sogn er ukendt: ellers siger sætningen ovenfor allerede, hvor stedet vises. */}
+        {vistVed === null && godsstedFor > 0 ? ' Godser, der har stedet som godssted, kan stadig blive vist ved sognets eller herredets punkt, hvis et af dem har et.' : ''}
         {bekraeftUgemt(ugemteLinjer(noegle))}
       </>
     ),
