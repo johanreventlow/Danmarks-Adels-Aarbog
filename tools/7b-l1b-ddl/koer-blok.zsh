@@ -198,7 +198,16 @@ case $TILSTAND in
     ;;
   backup)
     f=$UD/daa-prod-$STEMPEL-foer-7b-l1b.dump
-    if (( TEST )); then print "testtilstand: ingen pg_dump" > $f; else pg_dump -Fc -f "$f"; fi
+    # pg_dump skal mindst have serverens hovedversion (prod: 17), ellers nægter den eller laver et ufuldstændigt dump.
+    srv_major=$("${P[@]}" -At -c "SELECT current_setting('server_version_num')::int / 10000") || stop "kan ikke læse serverens version"
+    dump_ver=$(pg_dump --version | awk '{print $3}'); dump_major=${dump_ver%%.*}
+    print "pg_dump $dump_ver · server hovedversion $srv_major · port ${PGPORT:-5432}"
+    (( dump_major >= srv_major )) || stop "pg_dump er version $dump_major, serveren $srv_major — installér PostgreSQL $srv_major's klient"
+    if (( TEST )); then print "testtilstand: ingen pg_dump" > $f; else
+      [[ "${PGPORT:-5432}" == 5432 ]] || stop "backup kræver Supabases session pooler (port 5432), ikke ${PGPORT}"
+      pg_dump -Fc -f "$f" || stop "pg_dump fejlede (se ovenfor); ingen backup"
+      pg_restore -l "$f" > /dev/null || stop "dumpet $f kan ikke læses af pg_restore -l"
+    fi
     chmod 600 "$f"
     print "BACKUP_OK: $f  $(stat -f %z "$f") B  sha256 $(sha "$f")"
     ;;
