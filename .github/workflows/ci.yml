@@ -948,7 +948,7 @@ jobs:
         run: bash tests/sql/test-import-rygrad-upgrade.sh ci_rygrad_upgrade 11aa55f3960b45be96a221e69bd21fabd50ab966
       - name: Opgradering fra prods skema (7b L1b · fortryd)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        run: bash tests/sql/test-import-fortryd-upgrade.sh ci_fortryd_upgrade 65725957eb25298f3137b8af50da2771ca8e899b
+        run: bash tests/sql/test-import-fortryd-upgrade.sh ci_fortryd_upgrade 11aa55f3960b45be96a221e69bd21fabd50ab966
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt

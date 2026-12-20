@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 7b L1b PR 3 (Task 15a). Brug fra repo-roden på en lokal, disponibel PostgreSQL-server:
 #   bash tests/sql/test-import-fortryd-upgrade.sh <database-præfiks> <prod-base-commit>
-# Basen er prod efter steder-navneform-detalje. Blokkene import-rygrad-l1b og import-fortryd-l1b lægges oven på i rækkefølge.
+# Basen er prod efter biografi-forlaengelse (20/12 §99). Blokkene import-rygrad-l1b og import-fortryd-l1b lægges oven på i rækkefølge.
 # De to nyoprettede databaser bevares til inspektion.
 set -euo pipefail
 
@@ -24,8 +24,8 @@ enhed=import-fortryd-l1b
 for fil in schema.sql db-migrations.sql db-rls.sql; do
   git show "$base:$fil" > "$tmp/base-$fil" || fail "$fil mangler ved $base"
 done
-[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END byejendom-ejerforhold' ] ||
-  fail "basens db-migrations.sql slutter ikke med byejendom-ejerforhold (prods SQL efter §97)"
+[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END biografi-forlaengelse' ] ||
+  fail "basens db-migrations.sql slutter ikke med biografi-forlaengelse (prods SQL efter §99)"
 
 udsnit() {
   awk -v fra="$2" -v til="$3" '
