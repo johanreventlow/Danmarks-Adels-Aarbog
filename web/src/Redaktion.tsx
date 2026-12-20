@@ -1820,7 +1820,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                   return { dryRun: kunDryRun };
                 }} />
               : entity === 'steder'
-              ? <StedPlacering role={role} dryRun={dryRun} fortryd={fortrydChangeSet} spaerre={stedSpaerre} onBegynd={begyndSkrivning} />
+              ? <StedPlacering role={role} dryRun={dryRun} send={submitChange} fortryd={fortrydChangeSet} spaerre={stedSpaerre} onBegynd={begyndSkrivning} />
               : <KildepersonaKo role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onKvittering={(slags, udfoert, villeGoere, teknisk) => visKvittering(slags, udfoert, villeGoere, teknisk)} />}
           </div>
         ) : visKvalitetsark ? (

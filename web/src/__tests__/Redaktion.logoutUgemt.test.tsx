@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   fetchForaeldreSlot: vi.fn(), fetchBarnFamilie: vi.fn(), loadModel: vi.fn(), submitChange: vi.fn(), fetchHistorik: vi.fn(),
   fetchEntityRecords: vi.fn(), fetchSletPreview: vi.fn(), fetchForaeldreKonfliktAntal: vi.fn(), fetchPersonNarrativeRecords: vi.fn(),
   fetchMatchPersoner: vi.fn(), fetchIkkeSammeSomPar: vi.fn(), fetchSammeSomPar: vi.fn(), fetchMatchAudit: vi.fn(), fetchFamilyGraph: vi.fn(),
+  kortListe: vi.fn(), kortRegister: vi.fn(),
 }));
 
 vi.mock('../data/personPurge', async (importOriginal) => ({
@@ -45,6 +46,14 @@ vi.mock('../router', async (importOriginal) => {
   return { ...org, saetNavigationsvagt: vi.fn(org.saetNavigationsvagt) };
 });
 vi.mock('../supabase', () => ({ supabase: { rpc: vi.fn(), from: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
+vi.mock('../data/kortredaktoer', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data/kortredaktoer')>()),
+  hentKortredaktoerListe: mocks.kortListe, hentStedRegister: mocks.kortRegister, hentNavneformer: vi.fn(async () => []),
+  hentStedTyper: vi.fn(async () => [{ code: 'by', label: 'By' }]), hentFaktaDetaljer: vi.fn(async () => new Map()),
+  hentStedBrug: vi.fn(async (id: string) => ({ sted: { id, navn: null, type: null, parent_id: null, parent_navn: null }, fakta: [], godser: [],
+    boern: [], antal: { fakta: 1, godser: 0, boern: 0 }, afkortet: false })),
+}));
+vi.mock('../components/kortredaktoer/PlaceringsKort', () => ({ PlaceringsKort: () => null }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/historik', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/historik')>()),
@@ -296,6 +305,37 @@ describe('et sent svar rører ikke den næste session', () => {
     await act(async () => { svar.resolve(gemt()); });
     await iRo();
     expect(mocks.submitChange).toHaveBeenCalledTimes(1);
+  });
+
+  // Sammenlægningen læser stedets historik, før den skriver; skiftet kan ske imens.
+  test('sammenlægning af steder sendes ikke i en andens navn', async () => {
+    const sted = (id: string, navn: string) => ({ id, navn, type: 'by', parent_id: null, lat: null, lon: null, koord_kilde: null,
+      koord_sikkerhed: null, wikidata_qid: null, fakta: 1, godser: 0, godssted_for: [], laast_7b: false });
+    const steder = [sted('-11', 'Eksempelby'), sted('-12', 'Eksempelrup')];
+    mocks.kortListe.mockResolvedValue({ steder, godser: [] });
+    mocks.kortRegister.mockResolvedValue(steder);
+    navigate('/redaktion/steder');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Eksempelby/ }));
+    live();
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen…' }).disabled).toBe(false));
+    klik('Læg sammen…');
+    const d = within(await screen.findByRole('dialog', { name: /^Læg ›/ }));
+    fireEvent.change(d.getByLabelText('Mål'), { target: { value: 'Eksempelrup' } });
+    fireEvent.click(await d.findByRole('option', { name: /^Eksempelrup/ }));
+    const historik = udsat<unknown[]>();
+    const knap = d.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen' });
+    await waitFor(() => expect(knap.disabled).toBe(false));
+    mocks.fetchHistorik.mockClear();
+    mocks.fetchHistorik.mockReturnValueOnce(historik.promise);
+    fireEvent.click(knap);
+    await waitFor(() => expect(mocks.fetchHistorik).toHaveBeenCalledTimes(1));
+    mocks.currentSession.mockResolvedValue(session('u2'));
+    await send('SIGNED_IN', 'u2');
+    await iRo();
+    await act(async () => { historik.resolve([]); });
+    await iRo();
+    expect(mocks.submitChange).not.toHaveBeenCalled();
   });
 
   test('brugerskift til en anden redaktør: den forriges ugemte tekst er væk, og formularen åbner ren', async () => {

@@ -75,8 +75,10 @@ const formularNoegle = (change: Change): string | null => {
 
 const fejlTekst = (e: unknown) => fjernKode(String((e as Error)?.message ?? e));
 
-export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, renderDialog, onBegynd }: {
+export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, renderDialog, send = submitChange, onBegynd }: {
   role: string;
+  /** Arbejdsbordets skrivevej: den afviser efter logout eller brugerskift (historikken læses før skrivningen). */
+  send?: typeof submitChange;
   /** En ny skrivning begynder: ejeren rydder sin gamle kvittering (#552). */
   onBegynd?: () => void;
   dryRun: boolean;
@@ -240,7 +242,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
       const foer = k && !dryRun ? await laesHistorik(k.maalId) : null;
       let res: Awaited<ReturnType<typeof submitChange>>;
       try {
-        res = await submitChange(change, { dryRun, role });
+        res = await send(change, { dryRun, role });
       } catch (e) {
         if (placering) await genindlaesEfterAendring();
         return { ok: false, fejl: strukturFejl(e) };
