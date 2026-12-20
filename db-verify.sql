@@ -15838,3 +15838,43 @@ EXCEPTION WHEN OTHERS THEN
   ELSE RAISE; END IF;
 END $verify_byejendom_ejerforhold$;
 -- END-VERIFY byejendom-ejerforhold
+
+-- BEGIN-VERIFY biografi-forlaengelse
+-- ===== En biografi med hændelser må forlænges, men aldrig ændres (decisions 2026-12-20) =====
+-- Adfærden (revise, fortrydelse, historik) bevises i test-narrative-record-contract.sql. Læser kun.
+DO $verify_biografi_forlaengelse$
+DECLARE v_f regprocedure := to_regprocedure('private.narrative_kun_forlaenget(bigint,text,text)'); v_rolle text; v_navn text;
+BEGIN
+  IF v_f IS NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: biografi-forlaengelse — private.narrative_kun_forlaenget mangler';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = v_f AND (p.provolatile <> 's' OR p.prosecdef
+                OR p.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog']::text[])) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: biografi-forlaengelse — hjælperen er ikke STABLE/INVOKER med search_path=pg_catalog';
+  END IF;
+  FOREACH v_rolle IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+    IF has_function_privilege(v_rolle, v_f, 'EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: biografi-forlaengelse — % kan kalde hjælperen', v_rolle;
+    END IF;
+  END LOOP;
+  -- Narrativ 0 findes ikke og har derfor ingen hændelser: kun tekstreglen prøves.
+  IF NOT private.narrative_kun_forlaenget(0, 'Gift 1700', 'Gift 1700 med N.N.')
+     OR private.narrative_kun_forlaenget(0, 'Gift 1700', 'Gift 1700')
+     OR private.narrative_kun_forlaenget(0, 'Gift 1700', 'Gift 1701 med N.N.')
+     OR private.narrative_kun_forlaenget(0, 'Gift 1700', 'Gift')
+     OR private.narrative_kun_forlaenget(0, 'Gift 1700', 'Gift 17009') OR NOT private.narrative_kun_forlaenget(0, 'Gift 1700', 'Gift 1700.')
+     OR private.narrative_kun_forlaenget(0, '', 'Gift 1700')
+     OR private.narrative_kun_forlaenget(0, NULL, 'Gift 1700') OR private.narrative_kun_forlaenget(0, 'Gift 1700', NULL) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: biografi-forlaengelse — tekstreglen tillader andet end en ren forlængelse';
+  END IF;
+  FOREACH v_navn IN ARRAY ARRAY[
+    'private.mutate_person_narrative_record(text,bigint,bigint,text,text,boolean,text)',
+    'private.reverse_narrative_publication_event(uuid,text)',
+    'public.red_person_narrative_publication_history(bigint)'] LOOP
+    IF strpos(pg_get_functiondef(v_navn::regprocedure), 'NOT private.narrative_kun_forlaenget(') = 0 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: biografi-forlaengelse — % bruger ikke hjælperen', v_navn;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'OK: biografi-forlaengelse — en biografi med hændelser kan forlænges og føres tilbage, men ikke ændres';
+END $verify_biografi_forlaengelse$;
+-- END-VERIFY biografi-forlaengelse

@@ -46,6 +46,11 @@ export function kortLivsdato(tekst: string): string {
   return forbehold + m[0] + tvivl;
 }
 
+// Som kortLivsdato, men med årstallet som reserve, når bogens tekst mangler. Null, når begge mangler.
+export function kortLivsdatoEllerAar(tekst: string | null | undefined, aar: number | null): string | null {
+  return tekst ? kortLivsdato(tekst) : aar == null ? null : String(aar);
+}
+
 // Ordret leveår-visning: "* 1640 † 1708", "* 1640", "† 1708" eller tom (Aarbogens tegn, ikke bindestreg:
 // »1688–lille« læses forkert, »* 1688 † lille« gør ikke).
 export function fmtYears(f: string | null | undefined, d: string | null | undefined): string {

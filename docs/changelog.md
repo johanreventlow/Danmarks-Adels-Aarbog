@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026-12-20 — Livsrejse-kortet i fuld skærm på mobil; minikort starter på landsdelsniveau
+
+Kortene på person- og godssiderne starter nu højst på landsdelsniveau (zoom 7 frem for 10,5), så man kan se, hvor i
+landet et sted ligger, også når der kun er ét punkt. Web og mobil; ingen databaseændring. Spec:
+`docs/superpowers/specs/2026-12-20-livsrejse-fuldskaerm-og-startzoom-design.md`.
+
+- **Mobil, personsiden:** et tryk på »Livsrejse«-kortet (mærket »⤢ Forstør«) åbner kortet i fuld skærm med knib-zoom,
+  træk, +/− og grupper af nære steder. Tryk på et sted viser stedets begivenheder som før; laget lukkes med ✕ eller
+  Androids tilbage. Minikortet selv er stadig låst, så siden ruller som før.
+- **Web:** det forstørrede kort (person- og godsside) åbner også på landsdelsniveau; man kan zoome ind derfra.
+- **Skygger** under usikre steder vises først fra zoom 10, så minikortet viser dem ikke længere; i fuld skærm kommer de
+  frem ved indzoom (projektejeren 20/12).
+- **Kendte rester:** Android ikke telefontestet.
+
+## 2026-12-20 — Hele CI lokalt, `/ship-issue` og `/phone-build` (PR #751)
+
+Ingen ændring for læserne. Udviklingsværktøj.
+
+- **`tools/ci-lokalt/ci_lokalt.py`** kører alle jobs fra `.github/workflows/ci.yml` lokalt, hvert i sin egen kopi af
+  grenen og med egen engangs-PostgreSQL-klynge (libc i `template0` som CI's container). `--typecheck` kører kun
+  typetjekkene og afviser en `node_modules`, der ikke passer til låsefilen. Kun én fuld kørsel ad gangen på maskinen;
+  et rødt job under overbelastning mærkes `OVERBELASTET` (kun tidsfejl → lad GitHub-CI afgøre, hæv aldrig en frist).
+- **`/ship-issue <N>`** fører et issue til en merge-klar draft-PR: worktree fra `origin/main`, plan og fejlende tests
+  først, lokal CI grøn, to uafhængige reviews (korrekthed via Codex, privatliv/GDPR via Opus), højst tre runder.
+  Merger, deployer og skriver aldrig i prod uden ja. Prøvet på #476 (PR #762).
+- **`/phone-build`** tjekker gren, `mobile/.env` (uden at åbne den), iPhone, udviklerdiskbillede og certifikat; selve
+  bygget kører projektejeren med sit eget script.
+- **`.githooks/pre-push`** (typetjek før push) er et forslag; slås til med `git config core.hooksPath .githooks`.
+- **Kendt rest:** writer-jobbets låsetest fejler tilfældigt; årsag og rettelse i #752.
+
+## 2026-12-20 — Dataaudit runde 3: Detlefs biografi er hel, og Henning Pogwischs dødsår står i begge udgaver
+
+- Biografien af Detlef til Lammershagen (person 6) stoppede midt i ægteskabet. Resten af bogens post er føjet til.
+- Henning Pogwisch (1526) har nu også 1939-udgavens eget »† 1660«.
+- **Databasen:** en biografi med hændelser må forlænges, men det, der allerede står, kan stadig ikke ændres (blokken
+  `biografi-forlaengelse`; beslutning i `docs/decisions.md` 2026-12-20). Redaktionsfladen viser stadig teksten som låst.
+
 ## 2026-12-20 — Mobil: Expo 56 → 58
 
 - Expo SDK 58, React Native 0.88 og React 19.3. `npm audit` går fra 7 høje sårbarheder til 0.
