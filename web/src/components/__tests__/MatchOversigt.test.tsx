@@ -54,14 +54,16 @@ const tomDetalje: KandidatDetalje = {
   familie: { somPartner: [], somBarn: [] }, relationer: [],
 };
 
+type FortrydMatch = (relationId: string, aId: string) => void;
+
 function MatchOversigtHarness({
   auditData = audit,
   onFortryd,
   onFortrydAfvisning,
 }: {
   auditData?: MatchAuditPost[];
-  onFortryd: ReturnType<typeof vi.fn>;
-  onFortrydAfvisning: ReturnType<typeof vi.fn>;
+  onFortryd: FortrydMatch;
+  onFortrydAfvisning: FortrydMatch;
 }) {
   const [detaljeCache, setDetaljeCache] = useState<Map<string, KandidatDetalje>>(() => new Map());
   const hentKandidatDetalje = (personId: string) => mocks.fetchKandidatDetalje(personId)
@@ -83,8 +85,8 @@ function MatchOversigtHarness({
 }
 
 function renderOversigt(
-  onFortryd = vi.fn(),
-  onFortrydAfvisning = vi.fn(),
+  onFortryd = vi.fn<FortrydMatch>(),
+  onFortrydAfvisning = vi.fn<FortrydMatch>(),
   auditData: MatchAuditPost[] = audit,
 ) {
   return {
