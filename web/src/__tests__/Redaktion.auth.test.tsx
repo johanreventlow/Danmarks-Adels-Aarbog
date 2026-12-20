@@ -206,6 +206,21 @@ describe('Redaktion — sessionsskift udefra', () => {
     expect((await screen.findAllByText(/Skjulte Anna/)).length).toBeGreaterThan(0);
   });
 
+  test('anden bruger under et afvist login, og den første igen, mens rollen slås op: det sene svar vinder ikke', async () => {
+    mocks.signOut.mockReturnValue(new Promise(() => undefined));
+    await aabn();
+    fireEvent.click(screen.getByText('Log ud'));
+    const sen = udsat<RedSession>();
+    mocks.currentSession.mockReturnValueOnce(sen.promise);
+    mocks.signIn.mockImplementation(async () => { mocks.authCb!('SIGNED_IN', 'u2'); throw new Error('Invalid login credentials'); });
+    logInd();
+    await waitFor(() => expect(mocks.currentSession).toHaveBeenCalledTimes(2));
+    await send('SIGNED_IN', 'u1');
+    await act(async () => { sen.resolve(session('u2', 'medlem')); });
+    expect((await screen.findAllByText(/Skjulte Anna/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/medlem · forslag/)).toBeNull();
+  });
+
   test('et planlagt opslag, der overhales af et logout, fjerner ikke forklaringen', async () => {
     await aabn();
     mocks.currentSession.mockResolvedValue(null);

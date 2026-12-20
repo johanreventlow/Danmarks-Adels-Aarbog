@@ -243,7 +243,7 @@ export default function Redaktion() {
     if (bruger !== brugerRef.current) rydSammenlignCache();
     brugerRef.current = bruger;
     if (s !== 'tjekker') varAabenRef.current = s !== null;
-    if (bruger) egetLogoutRef.current = null; // en session vises igen: det gamle logout er overstået
+    if (s !== null) egetLogoutRef.current = null; // login-skærmen forlades: det gamle logout må ikke skjule senere skift
     setSessionFejl(fejl);
     setSession(s);
   };
@@ -275,7 +275,6 @@ export default function Redaktion() {
         // session. Skærmen må ikke åbne sig selv igen; det kræver SIGNED_OUT eller et nyt login.
       } else if (userId !== brugerRef.current) {
         const gen = ++generationRef.current;
-        egetLogoutRef.current = null; // et rigtigt skift: et gammelt logout må ikke skjule det næste
         vis('tjekker');
         setTimeout(() => { if (gen === generationRef.current) hentSession(); }, 0); // intet Supabase-kald inde i auth-callbacken (deadlock)
       }
