@@ -529,6 +529,29 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 97. Byejendom og ejerforhold med kilde — blok `byejendom-ejerforhold` — LIVE i prod (2026-12-20)
+
+**Kørt 20/12** efter grøn CI på PR #750 og projektejerens ja, via `supabase-write` (MCP) med blokkens tekst fra
+`db-migrations.sql` på grenen `feat/byejendom-ejerforhold`. Prods SQL-grundlag før kørslen var `a5deb404` (§95); main
+havde ingen ændringer i `schema.sql`/`db-migrations.sql`/`db-rls.sql` siden. Nummer 96 er holdt fri til dataauditten
+(20/12, egen gren). Design `docs/superpowers/specs/2026-12-20-byejendom-og-ejerforhold-med-kilde-design.md`;
+beslutning `docs/decisions.md` 2026-12-20.
+
+- **Hvad:** ny `vocab`-række `estate_slags/byejendom` (»Byejendom«); `private.validate_estate_slags` og
+  `private.validate_estate_relation` accepterer gård eller byejendom som den underordnede i `hører_under`; ny writer
+  `red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)` (redaktionsvagt, EXECUTE kun `authenticated`).
+  Ingen tabel- eller trigger-DDL, ingen ny afledt kolonne (7b L0 uberørt).
+- **Deploy:** først en prøve med blokken + en afsluttende `RAISE`, der rullede alt tilbage (vocab=1, funktionen fandtes,
+  anon=f, authenticated=t); derefter blokken alene. Før: 5 arter, ingen funktion.
+- **Efterkontrol:** verify-enheden `byejendom-ejerforhold` nåede `ROLLBACK_TEST_OK` i prod (art, hører_under
+  byejendom → stamhus accepteres og bevares, signatur, DEFINER/search_path, grants, låse og uforanderlig påstand).
+  Security-advisors: kun det forventede `authenticated_security_definer_function_executable` for
+  `red_tilfoej_ejerforhold`; intet anon-fund.
+- **Backup:** der blev **ikke** taget et dump før kørslen. Blokken erstatter kun to triggerfunktioner, tilføjer én
+  ordlisterække og én ny funktion. Fortryd: genkør de to triggerfunktioners seneste definition i `a5deb404`'s `db-migrations.sql`,
+  `DROP FUNCTION public.red_tilfoej_ejerforhold(...)` og slet vocab-rækken — kun så længe ingen ejendom har arten
+  byejendom og funktionen ikke er brugt.
+
 ## 95. Steder: redaktøren retter og fjerner en navneforms detalje — blok `steder-navneform-detalje` — LIVE i prod (2026-12-12)
 
 **Kørt 12/12** efter grøn CI på PR #708 (`a5deb404`), generalprøve på frisk prod-kopi og projektejerens ja til
