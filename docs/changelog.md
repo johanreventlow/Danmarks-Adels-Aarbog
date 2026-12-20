@@ -9,24 +9,29 @@ databaseændring. Mobil: følger i issue, spærringen kommer til mobilen med dat
 - **Kvittering i almindeligt dansk** efter hver skrivning (»Død rettet«). I øvetilstand står der, hvad der ville ske, og
   at intet er gemt, og formularen med det skrevne bliver stående. RPC-navn og JSON ligger kun foldet sammen under
   »Teknisk«. Båndet øverst hedder »Øvetilstand: intet bliver gemt« med knappen »Slå fra«.
-- **Spørgsmål før sletning:** slet oplysning, fjern embede, gods, billede, barn eller part, permanent sletning, filskift,
-  kassering og publicering og skift af synlighed viser først, hvad det rammer. Fokus står på »Annullér«, og Escape
-  annullerer. Hvor handlingen ikke kan gøres om (slet oplysning, slet relation, fjern samme person), står der »Kan endnu
-  ikke fortrydes herfra«, ikke et løfte om historikken. »Fjern punkt« på kortet spørger også og tager forbehold for et
-  godssted: godset kan stadig blive vist ved sognets eller herredets punkt.
+- **Spørgsmål før sletning:** slet oplysning, fjern embede, gods, billede, barn eller part, permanent sletning af en
+  person eller et billede, erstat billede, kassér kladde og skift af synlighed (person og historie) viser først, hvad det
+  rammer. Fokus står på »Annullér«, og Escape annullerer. Hvor handlingen ikke kan gøres om (slet oplysning, slet
+  relation, fjern samme person), står der »Kan endnu ikke fortrydes herfra«, ikke et løfte om historikken. Biografiers
+  »Publicér« spørger kun, hvis der er ugemt tekst i posten. »Fjern punkt« på kortet spørger også; er stedet et godssted,
+  og er stedets sogn ukendt, siger dialogen, at godser på stedet stadig kan blive vist ved sognets eller herredets punkt.
 - **Bogens embeder og ejerforhold** har ingen fjern-knap i redaktionen. Rækken siger »Fra bogen« og »Bogens udsagn
-  slettes ikke. Er det læst forkert, rettes det.« Kan kilden ikke kontrolleres, står det.
+  slettes ikke. Er det læst forkert, rettes det.« Kan kilden ikke kontrolleres, står det. Et forkert embede fra bogen
+  kan derfor hverken slettes eller rettes på skærmen, før senere etaper. En ejer, der er tilføjet i redaktionen på godset,
+  gemmes også som bogens udsagn og kan ikke fjernes fra personsiden; en fejl må gøres om i godsets ændringshistorik.
 - **Advarsel før ugemt tekst går tabt:** et klik på en anden person, tilbage- eller frem-knappen og lukning af fanen
   spørger, om redaktøren vil blive eller forlade. »Bliv« lader adresse, person og tekst stå. Det gælder personsidens
-  formularer, biografier, historier, billedfelter, familie, gods, våbenejere, kortredaktøren (punkt, navn, flytning),
-  OCR-panelet og begrundelser i feed-styringen.
-- **Browserprøver (17, tre kørsler i træk):** `web/e2e/redaktion-tillid.spec.ts` og `web/e2e/router-historik.spec.ts`
-  trykker rigtigt på tilbage og frem, også hurtigt to gange og efter genindlæsning. De kører mod en mock, der registrerer
-  og afviser enhver skrivning, så »intet skrevet« er et bevis. Alle data er opdigtede.
-- **Kendte rester:** spærringerne er kun håndhævet i webappen, ikke i databasen (PR 2); mobil og scripts kan stadig
-  slette bogens udsagn. To redaktører, der retter samme sted eller gods samtidig, kan stadig overskrive hinanden;
-  det kræver en versionsvagt i databasen. Browserprøverne kører ikke mod en rigtig base, og ændringerne er endnu ikke
-  prøvet i preview sammen med projektejeren.
+  formularer, biografier, historier, billedfelter, familie, gods (også »Tilføj ejer« med en forvalgt person),
+  våbenejere, kortredaktøren (punkt, navn, flytning), OCR-panelet og begrundelser i feed-styringen.
+- **Browserprøver (19, tre kørsler i træk):** `web/e2e/redaktion-tillid.spec.ts` og `web/e2e/router-historik.spec.ts`
+  trykker rigtigt på tilbage og frem, også hurtigt to gange og efter genindlæsning. »Annullér« og Escape er prøvet med
+  øvetilstand slået fra, så et udført kald ville kunne ses. De kører mod en mock, der registrerer og afviser enhver
+  skrivning, så »intet skrevet« er et bevis. Alle data er opdigtede.
+- **Kendte rester:** øvetilstand er stadig slået til ved hver indlæsning. »Fortryd« i kvitteringen og et nyt
+  historikpanel kommer i PR 3. Spærringerne er kun håndhævet i webappen, ikke i databasen (PR 2); mobil og scripts kan
+  stadig slette bogens udsagn. To redaktører, der retter samme sted eller gods samtidig, kan stadig overskrive
+  hinanden; det kræver en versionsvagt i databasen. Browserprøverne kører ikke mod en rigtig base, og ændringerne er
+  endnu ikke prøvet i preview sammen med projektejeren.
 
 ## 2026-12-20 — Livsrejse-kortet i fuld skærm på mobil; minikort starter på landsdelsniveau
 
