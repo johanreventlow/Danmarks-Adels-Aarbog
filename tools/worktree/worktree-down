@@ -1,24 +1,22 @@
 #!/bin/bash
 # Fjerner en arbejdsmappe og dens lokale gren, men kun når intet går tabt, og kun efter en bekræftelse.
 #
-#   tools/worktree/worktree-down <mappe> <forventet gren>                     kontrol, liste og spørgsmål
-#   tools/worktree/worktree-down <mappe> <forventet gren> --bekraeft <kode>   uden terminal: koden fra listen
+#   tools/worktree/worktree-down <mappe> <forventet gren>
 #
-# Uden terminal (fx kørt af en agent) slettes intet i første kald: listen og en kode skrives, og scriptet stopper.
-# Koden er en hash af listen og må først bruges, når projektejeren har set den og sagt ja. Ændrer mappen sig
-# imellem, passer koden ikke længere.
+# Sletning kræver, at projektejeren selv taster grenens navn i en terminal. Uden terminal (fx kørt af en agent)
+# vises kun listen, og intet slettes; der er med vilje intet flag eller nogen kode, som kan erstatte svaret.
 #
 # Grenen på GitHub røres aldrig. Filindhold vises aldrig (env-filer kan rumme nøgler), kun navn og størrelse.
 #
-# Exit: 0 fjernet · 1 afvist eller fejl (intet slettet, medmindre teksten siger andet) · 2 forkert kald · 4 venter på ja
+# Exit: 0 fjernet · 1 afvist eller fejl (intet slettet, medmindre teksten siger andet) · 2 forkert kald · 4 kun liste (ingen terminal)
 set -euo pipefail
 
-brug() { echo "Brug: worktree-down <mappe> <forventet gren> [--bekraeft <kode>]" >&2; exit 2; }
+brug() { echo "Brug: worktree-down <mappe> <forventet gren>" >&2; exit 2; }
 fejl() { echo "FEJL: $*" >&2; exit 1; }
 
-{ [ $# -eq 2 ] || { [ $# -eq 4 ] && [ "$3" = "--bekraeft" ]; }; } || brug
+[ $# -eq 2 ] || brug
 [ -d "$1" ] || fejl "mappen findes ikke: $1"
-sti=$(cd "$1" && pwd -P); gren="$2"; kode="${4:-}"
+sti=$(cd "$1" && pwd -P); gren="$2"
 
 faelles=$(git -C "$sti" rev-parse --path-format=absolute --git-common-dir) || fejl "ikke en git-mappe: $sti"
 hoved=$(cd "$(dirname "$faelles")" && pwd -P)
@@ -94,17 +92,12 @@ ${genskabes:-   ingen
 }Røres ikke:
    origin/$gren på GitHub"
 echo; printf '%s\n\n' "$liste"
-facit=$(printf '%s' "$liste$oid" | shasum -a 256 | cut -c1-12)
-
-if [ -n "$kode" ]; then
-  [ "$kode" = "$facit" ] || fejl "koden passer ikke til listen ovenfor. Intet er slettet."
-elif [ -t 0 ]; then
-  read -r -p "Skriv grenens navn for at slette, alt andet afbryder: " svar
-  [ "$svar" = "$gren" ] || fejl "afbrudt. Intet er slettet."
-else
-  echo "Intet er slettet. Efter projektejerens ja: worktree-down $sti $gren --bekraeft $facit"
+if [ ! -t 0 ]; then
+  echo "Intet er slettet. Projektejeren sletter selv i en terminal med: $0 $sti $gren"
   exit 4
 fi
+read -r -p "Skriv grenens navn for at slette, alt andet afbryder: " svar
+[ "$svar" = "$gren" ] || fejl "afbrudt. Intet er slettet."
 
 # Aldrig --force eller -D. Upstream sættes til origin/main, fordi »branch -d« ellers sammenligner med hovedmappens
 # HEAD, som kan være en gammel gren.

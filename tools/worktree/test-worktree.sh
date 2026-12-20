@@ -8,6 +8,21 @@ echo "Testmappe: $t"
 export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.invalid
 fejl=0; ud=""; kode=0
 koer() { ud=$("$@" </dev/null 2>&1); kode=$?; }
+# Kører med en rigtig pseudoterminal og taster $1 som svar.
+tast() { ud=$(python3 - "$@" <<'PY' 2>&1
+import os, pty, sys
+pid, fd = pty.fork()
+if pid == 0: os.execv(sys.argv[2], sys.argv[2:])
+ud = b""; sendt = False
+while True:
+    try: d = os.read(fd, 4096)
+    except OSError: break
+    if not d: break
+    ud += d
+    if not sendt and b"alt andet afbryder" in ud: os.write(fd, sys.argv[1].encode() + b"\n"); sendt = True
+sys.stdout.write(ud.decode()); sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+PY
+); kode=$?; }
 tjek() { # navn, forventet exit, tekst der skal stå i output
   if [ "$kode" = "$2" ] && [[ "$ud" == *"$3"* ]]; then echo "ok    $1"
   else echo "FEJL  $1 (exit $kode, ventede $2 og »$3«)"; printf '%s\n' "$ud" | sed 's/^/      /'; fejl=1; fi
@@ -56,13 +71,12 @@ tjek "down ser unik fil" 4 "web/.env.local (4 KB) – FINDES KUN HER"
 tjek "down ser ignoreret mappe" 4 "work (4 KB) – mappe med 1 filer"
 sand "down viser ikke env-indhold" test "${ud/kunher/}" = "$ud"
 sand "mappen står endnu" test -d "$w"
-k=${ud##*--bekraeft }
-koer "$down" "$w" feat/x --bekraeft forkert; tjek "down afviser forkert kode" 1 "koden passer ikke"
-echo mere > "$w/.env.ny"
-koer "$down" "$w" feat/x --bekraeft "$k";    tjek "down afviser forældet kode" 1 "koden passer ikke"
-rm "$w/.env.ny"
+koer "$down" "$w" feat/x --bekraeft abc;     tjek "down har ingen kode-vej" 2 "Brug:"
+ud=$(echo feat/x | "$down" "$w" feat/x 2>&1); kode=$?; tjek "down tager ikke svar fra et rør" 4 "Intet er slettet"
+tast nej "$down" "$w" feat/x;                tjek "down afbryder ved andet svar" 1 "afbrudt. Intet er slettet"
+sand "mappen står stadig" test -d "$w"
 git push -q origin --delete feat/x; git fetch -q --prune   # upstream væk, som efter merge på GitHub
-koer "$down" "$w" feat/x --bekraeft "$k";    tjek "down sletter med rigtig kode" 0 "Mappen er fjernet"
+tast feat/x "$down" "$w" feat/x;             tjek "down sletter, når grenens navn tastes" 0 "Mappen er fjernet"
 sand "mappen er væk" test ! -e "$w"
 sand "grenen er væk" test -z "$(git branch --list feat/x)"
 sand "hovedmappens env er urørt" grep -q abc123 mobile/.env
