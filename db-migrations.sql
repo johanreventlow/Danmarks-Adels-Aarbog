@@ -72518,4 +72518,21 @@ REVOKE ALL ON FUNCTION private.import_vindue_persontabeller(),private.import_vin
 REVOKE ALL ON FUNCTION public.red_luk_import_vindue(uuid),public.red_genaabn_import(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_luk_import_vindue(uuid),public.red_genaabn_import(uuid) TO authenticated;
 
+-- #602 kortredaktørens prædikat (blok kortredaktoer-602/steder-navneform, i prod) genudsendes: efter de 14 dages frist er en import ikke
+-- længere åben, uanset om red_luk_import_vindue har registreret lukningen (spec §5.6). Samme signatur, SECURITY DEFINER, STABLE og ACL.
+CREATE OR REPLACE FUNCTION private.kortred_7b_aaben(p_tabel text, p_pk jsonb)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $kortred_7b_aaben_pk$
+  SELECT EXISTS (
+    SELECT 1
+      FROM private.creation_import_write w
+      JOIN private.creation_import i ON i.id = w.import_id
+     WHERE w.tabel = p_tabel
+       AND w.pk = p_pk
+       AND i.status <> 'fortrudt'
+       AND i.vindue_lukket_at IS NULL
+       AND (i.publiceret_at IS NULL OR i.publiceret_at + interval '14 days' > now()));
+$kortred_7b_aaben_pk$;
+REVOKE ALL ON FUNCTION private.kortred_7b_aaben(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+
 -- END import-fortryd-l1b

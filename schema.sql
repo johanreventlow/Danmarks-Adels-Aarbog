@@ -30548,8 +30548,11 @@ GRANT EXECUTE ON FUNCTION public.red_apply_reimport_record_placement(uuid,text,j
 
 -- Prædikat for »7b-importens fortrydelsesvindue er åbent for rækken«: 7b har skrevet rækken (private.creation_import_write),
 -- og importen er hverken fortrudt eller har lukket vinduet (spec 2026-12-01-7b-samlet-importvej-design.md §5.6: vinduet
--- lukker ved første redaktionelle ændring eller 14 dage efter publicering, og lukningen registreres på importen i
--- vindue_lukket_at). En placering på en sådan række ville blokere importens fortrydelse, så writerne afviser den.
+-- lukker ved første redaktionelle ændring eller 14 dage efter publicering). Lukningen registreres på importen i vindue_lukket_at
+-- (red_luk_import_vindue, 7b L1b Task 17); 14-dages-delen læses desuden direkte af publiceret_at, fordi ingen kalder
+-- red_luk_import_vindue automatisk: efter fristen er importen ikke åben, uanset registreringen. En fremmed ændring før de 14 dage
+-- låser stadig, indtil red_luk_import_vindue registrerer den (den sikre retning). En placering på en åben række ville blokere
+-- importens fortrydelse, så writerne afviser den.
 -- Steder, fase tre: nøglen kan være sammensat (fx fact_stedform: {"fact_id": …}), så prædikatet tager hele primærnøglen som
 -- jsonb. Den gamle form (tabel, id) kalder den med {"id": id}.
 CREATE OR REPLACE FUNCTION private.kortred_7b_aaben(p_tabel text, p_pk jsonb)
@@ -30561,7 +30564,8 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalo
      WHERE w.tabel = p_tabel
        AND w.pk = p_pk
        AND i.status <> 'fortrudt'
-       AND i.vindue_lukket_at IS NULL);
+       AND i.vindue_lukket_at IS NULL
+       AND (i.publiceret_at IS NULL OR i.publiceret_at + interval '14 days' > now()));
 $kortred_7b_aaben_pk$;
 REVOKE ALL ON FUNCTION private.kortred_7b_aaben(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
