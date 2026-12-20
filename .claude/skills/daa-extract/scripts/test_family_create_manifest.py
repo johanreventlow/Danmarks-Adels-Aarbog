@@ -106,8 +106,8 @@ def test_ukendte_grundlagsfelter_afvises():
         bim.byg_family_create(_element(foraelder_person_id=7), None, PROFIL)
 
 
-def test_ikke_registreret_i_payload_byggere():
-    assert "family_create" not in bim.PAYLOAD_BYGGERE
+def test_registreret_i_payload_byggere():
+    assert "family_create" in bim.PAYLOAD_BYGGERE
 
 
 # --- B14: eksporten af godkendte par (krydstjek_port -> foraeldre_par-dispositioner) ---------------------------------------

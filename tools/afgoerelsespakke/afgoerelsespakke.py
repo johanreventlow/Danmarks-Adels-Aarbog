@@ -22,7 +22,10 @@ IDENTIFICERENDE_FELTER = ("record_key", "persona_key", "indhold_sha256")
 #: Værdierne `klasse` kan have (rettelsesrunde 1, fund 6): de nye afgørelsesklasser. Klasserne uden afgørelse
 #: (designvalg 12) må aldrig stå i en afgørelse eller et runner-output; alt andet er ukendt. Samme to mængder som
 #: build_import_manifest.NOEGLEKONTRAKT (test_noeglekontrakten_og_pakkens_klasser_er_ens).
-KLASSER_MED_AFGOERELSE = ("clause_evidence", "record_persona_create", "record_placement")
+#: 7b L1b (Task 20b) føjer fire kortklasser til: de bærer kortets afgørelse (identitet, dødsgrundlag, køn, disposition
+#: inkl. slægtsvalget), men har ingen egen JSON-nøgle i manifestet; deres elementer har den deterministiske nøgleform.
+KLASSER_MED_AFGOERELSE = ("clause_evidence", "record_persona_create", "record_placement",
+                          "identity_rule", "person_from_persona", "koen_rule", "disposition")
 KLASSER_UDEN_AFGOERELSE = ("structure_create", "header_evidence")
 #: Krydstjekkets to valg på en record_placement (7b L1b): en post, der fejler krydstjekket, placeres ikke
 #: (`hold_tilbage`: elementet udelades fra S4-manifestet), eller parret afvises (`par_forkert`: placeringen skrives,

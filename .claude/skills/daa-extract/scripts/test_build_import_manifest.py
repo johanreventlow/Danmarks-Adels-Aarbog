@@ -919,12 +919,13 @@ def test_payload_kontrakt_record_placement_detaljer():
 
 def test_noeglekontrakt_pr_klasse():
     k = bim.NOEGLEKONTRAKT
-    assert set(k) == set(NYE_KLASSER) | {"source_evidence", "person_create"}
+    assert set(k) == set(NYE_KLASSER) | {"source_evidence", "person_create"} | set(bim.L1B_KLASSER)
     for klasse, c in k.items():
         assert set(c) == {"kraever_afgoerelse", "noegle_felter"}, klasse
         assert isinstance(c["kraever_afgoerelse"], bool) and c["noegle_felter"], klasse
         assert set(bim.PAYLOAD_BYGGERE) >= {klasse}
-    assert {klasse for klasse, c in k.items() if not c["kraever_afgoerelse"]} == {"structure_create", "header_evidence"}
+    assert {klasse for klasse, c in k.items() if not c["kraever_afgoerelse"]} == (
+        {"structure_create", "header_evidence"} | set(bim.L1B_KLASSER))
     # Afgørelsesklasser nøgles på pakkens felter; deterministiske klasser på navnefri nøglefelter.
     # L0's to klasser beholder nøglen uden klassefelt (golden); de nye afgørelsesklasser bærer `klasse`, så to klasser
     # på samme post ikke får samme pakkenøgle.
@@ -1527,8 +1528,14 @@ def test_noeglekontrakten_og_pakkens_klasser_er_ens():
     """Fund 6: pakken kender præcis de klasser, NOEGLEKONTRAKT siger bærer `klasse` (afgørelse) eller ingen afgørelse."""
     med_klasse = {k for k, v in bim.NOEGLEKONTRAKT.items() if v["kraever_afgoerelse"] and "klasse" in v["noegle_felter"]}
     uden = {k for k, v in bim.NOEGLEKONTRAKT.items() if not v["kraever_afgoerelse"]}
-    assert set(ap.KLASSER_MED_AFGOERELSE) == med_klasse
-    assert set(ap.KLASSER_UDEN_AFGOERELSE) == uden
+    # L1b (Task 20b): de fire kortklasser er pakkeklasser (de bærer kortets afgørelse: identitet, dødsgrundlag, køn og
+    # disposition), men har ingen egen JSON-nøgle i manifestet: deres elementer er L1b-klasser med deterministisk
+    # nøgle (`kraever_afgoerelse` falsk) eller, for `disposition`, slet ikke en manifestklasse (rækken står i godkendelsen).
+    # identity_rule hører først til manifestet med sin bygger i Task 20c.
+    kortklasser = {"identity_rule", "person_from_persona", "koen_rule", "disposition"}
+    assert set(ap.KLASSER_MED_AFGOERELSE) == med_klasse | kortklasser
+    assert set(ap.KLASSER_UDEN_AFGOERELSE) == uden - set(bim.L1B_KLASSER)
+    assert kortklasser - {"identity_rule", "disposition"} <= set(bim.L1B_KLASSER)
 
 
 # --- tværsprogsfixturer for de nye klasser (R genberegner sha og kontrollerer begge nøgleformer) ---------------------
@@ -1570,3 +1577,188 @@ def test_l1a_tvaersprogsfixturen_er_cli_ens_uddata(tmp_path, klasse):
     m = json.loads(bygget)
     assert m["expected_counts"][klasse] == len(m["operations"]) >= 1
     assert "æøå" in bygget.decode("utf-8") or klasse != "structure_create"
+
+
+# --- 7b L1b Task 20b: L1b-klasserne, R1 (operationsklasse/koersel) og tællingskombinationerne ----------------------------
+# Elementerne er de samme opdigtede som i byggernes egne tests; her prøves registreringen, ikke payloadkontrakterne.
+
+def _l1b_elementer(klasse):
+    import test_family_create_manifest as t_fc
+    import test_family_marriage_manifest as t_fm
+    import test_fact_create as t_f
+    import test_koen_regel as t_k
+    import test_membership_create_manifest as t_m
+    import test_person_from_persona as t_p
+    import test_spouse_manifest as t_s
+    e = {"person_from_persona": t_p._element, "fact_create": t_f._element, "koen_rule": t_k._element,
+         "spouse_name": t_s._name, "spouse_create": t_s._create, "family_create": t_fc._element,
+         "family_marriage": t_fm._element, "membership_create": t_m._element}[klasse]()
+    if klasse == "fact_create":  # id'et afledes af interpretation_key; én post kan have flere fakta
+        e["noegle"] = {"interpretation_key": e["grundlag"]["interpretation_key"], "record_key": e["grundlag"]["record_key"]}
+    return [e]
+
+
+def _alle_klasser_byg(klasse, **kw):
+    """(manifest) for en registreret klasse, uanset om den hører til L0, L1a eller L1b."""
+    if klasse in bim.L1B_KLASSER:
+        elementer = _l1b_elementer(klasse)
+    elif klasse in bim.NYE_KLASSER:
+        elementer = _l1a_elementer(klasse)
+    else:
+        p = _preview()
+        p = {**p, "elementer": [e for e in p["elementer"] if e["dependency_class"] == klasse]}
+        return bim.build_manifest(_pakke(p), _profil(), p, import_id=IMPORT_ID, **kw)
+    profil = _l1a_profil(klasse)
+    preview = {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": elementer}
+    return bim.build_manifest(_l1a_pakke(elementer, [profil]), profil, preview, import_id=IMPORT_ID, **kw)
+
+
+@pytest.mark.parametrize("klasse", sorted(bim.PAYLOAD_BYGGERE))
+def test_koersel_kun_for_slettes(klasse):
+    if bim.OPERATIONSKLASSE.get(klasse) == "slettes":
+        assert _kode(lambda: _alle_klasser_byg(klasse)).kode == "MANIFEST_KOERSEL_MANGLER"
+        assert _kode(lambda: _alle_klasser_byg(klasse, koersel=None)).kode == "MANIFEST_KOERSEL_MANGLER"
+        for ugyldig in (0, -1, True, "2", 2.0, bim.KOERSEL_MAKS + 1):
+            assert _kode(lambda: _alle_klasser_byg(klasse, koersel=ugyldig)).kode == "MANIFEST_KOERSEL_UGYLDIG", ugyldig
+        a, b = _alle_klasser_byg(klasse, koersel=2), _alle_klasser_byg(klasse, koersel=3)
+        assert a["operations"] and {o["dependency_class"] for o in a["operations"]} == {klasse}
+        assert (a["operationsklasse"], a["koersel"]) == ("slettes", 2) and b["koersel"] == 3
+        assert a["manifest_content_sha256"] != b["manifest_content_sha256"]
+        sans = {k: v for k, v in a.items() if k != "manifest_content_sha256"}
+        assert bim._sha(sans) == a["manifest_content_sha256"]            # begge nøgler er med i sha'en
+        assert a["operations"] == b["operations"]                          # koersel ændrer kun manifestet, ikke operationerne
+    else:
+        # L0 og L1a: ingen nye nøgler (byte-identisk med før, så L1a's hashes står), og koersel er uventet.
+        uden = _alle_klasser_byg(klasse)
+        assert uden["operations"] and {o["dependency_class"] for o in uden["operations"]} == {klasse}
+        assert set(uden) == {"source", "expected_counts", "operations", "import", "provenance", "manifest_content_sha256"}
+        assert bim._sha({k: v for k, v in uden.items() if k != "manifest_content_sha256"}) == uden["manifest_content_sha256"]
+        assert _alle_klasser_byg(klasse, koersel=None) == uden
+        assert _kode(lambda: _alle_klasser_byg(klasse, koersel=2)).kode == "MANIFEST_KOERSEL_UVENTET"
+
+
+@pytest.mark.parametrize("klasse", sorted(bim.PAYLOAD_BYGGERE))
+def test_koersel_skelet(klasse, monkeypatch):
+    # Ingen registreret klasse er skelet endnu (relation_persona bygges ikke her); formen prøves ved at gøre klassen til skelet.
+    monkeypatch.setitem(bim.OPERATIONSKLASSE, klasse, "skelet")
+    m = _alle_klasser_byg(klasse)
+    assert m["operationsklasse"] == "skelet" and "koersel" not in m
+    assert bim._sha({k: v for k, v in m.items() if k != "manifest_content_sha256"}) == m["manifest_content_sha256"]
+    assert _kode(lambda: _alle_klasser_byg(klasse, koersel=2)).kode == "MANIFEST_KOERSEL_UVENTET"
+
+
+def test_operationsklasserne_og_blandede_manifester():
+    assert bim.OPERATIONSKLASSE["relation_persona"] == "skelet"
+    assert {k for k in bim.L1B_KLASSER} <= {k for k, v in bim.OPERATIONSKLASSE.items() if v == "slettes"}
+    assert not set(bim.OPERATIONSKLASSE) & (set(bim.NYE_KLASSER) | {"source_evidence", "person_create"})
+    assert _kode(lambda: bim._operationsmetadata({"relation_persona", "family_create"}, 1)).kode \
+        == "MANIFEST_OPERATIONSKLASSE_BLANDET"
+
+
+def test_koersel_videresendes_af_build_manifests():
+    klasse = "family_create"
+    profil = {**_l1a_profil(klasse), "expected_counts": {"family_create": 1}}
+    elementer = _l1b_elementer(klasse)
+    preview = {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": elementer}
+    pkg = _l1a_pakke(elementer, [profil])
+    ((_, m),) = bim.build_manifests(pkg, [profil], preview, import_id=IMPORT_ID, koersel=2)
+    assert (m["operationsklasse"], m["koersel"]) == ("slettes", 2)
+    assert _kode(lambda: bim.build_manifests(pkg, [profil], preview, import_id=IMPORT_ID)).kode == "MANIFEST_KOERSEL_MANGLER"
+
+
+def _pakke_med_klasse(klasse, noegle=None):
+    return {"schema_version": ap.SCHEMA_VERSION, "import_key": "testimport-a",
+            "profiles": [{"profile_id": SKRIVER, "profile_sha256": "a" * 64}], "runner_output": [],
+            "afgoerelser": [{"noegle": noegle or {"klasse": klasse, "persona_key": "testslaegt-a:persona-1"}, "art": "kort",
+                             "valg": "ja", "input_sha256": "c" * 64, "profile_id": SKRIVER, "begrundelse": "opdigtet"}]}
+
+
+def test_ukendt_klasse_afvist():
+    # (1) Pakken: en afgørelse på en klasse uden afgørelse eller en ukendt klasse afvises; de fire kortklasser godtages.
+    for klasse in ("identity_rule", "person_from_persona", "koen_rule", "disposition"):
+        ap.validate_package(_pakke_med_klasse(klasse))
+    for klasse in ("family_create", "spouse_create", "import_godkendelse", "ukendt_klasse"):
+        with pytest.raises(ap.PakkeFejl) as e:
+            ap.validate_package(_pakke_med_klasse(klasse))
+        assert e.value.kode == "PAKKE_KLASSE_UKENDT", klasse
+    # (2) Previewet: en klasse uden bygger (også en, der først får den i Task 20c) er ukendt, selv om valget er »nej«.
+    for klasse in ("ukendt_klasse", "import_godkendelse", "interpretation_accept", "identity_rule"):
+        preview = _preview()
+        pkg = _pakke(preview)
+        preview["elementer"][0]["dependency_class"] = klasse
+        assert _kode(lambda: _byg(pkg, None, preview)).kode == "MANIFEST_KLASSE_UKENDT", klasse
+
+
+@pytest.mark.parametrize("klasse", bim.L1B_KLASSER)
+def test_l1b_element_id_og_element_key_har_serverens_form(klasse):
+    (e,) = _l1b_elementer(klasse)
+    m = _alle_klasser_byg(klasse, koersel=1)
+    (o,) = m["operations"]
+    assert o["element_key"] == bim.deterministisk_noegle_tekst(klasse, e["noegle"])
+    assert re.fullmatch(klasse + r":[0-9a-f]{64}", o["element_key"])
+    # Præfikset: klassenavnet med bindestreg (schema.sql validate_reimport_authorization_payload), men understreg for familien.
+    praefiks = klasse + ":" if klasse in ("family_create", "family_marriage") else klasse.replace("_", "-") + ":"
+    assert bim.element_praefiks(klasse) == praefiks and o["element_id"].startswith(praefiks)
+    g = e["grundlag"]
+    forventet = {"person_from_persona": g.get("record_key"), "fact_create": g.get("interpretation_key"),
+                 "koen_rule": g.get("persona_key"), "spouse_name": g.get("persona_key"), "spouse_create": g.get("persona_key"),
+                 "membership_create": g.get("persona_key")}
+    if klasse in forventet:
+        assert o["element_id"] == praefiks + forventet[klasse]
+    else:  # familien: sha256 af '<record_key>:<ordinal>', samme hex for element 1 og 3
+        assert o["element_id"] == praefiks + bim.family_create_element_id(g["record_key"], g["ordinal"]).split(":", 1)[1]
+
+
+def test_l1b_element_id_der_ikke_stemmer_med_payloaden_afvises():
+    (e,) = _l1b_elementer("fact_create")
+    e["noegle"]["interpretation_key"] = "33333333-3333-4333-8333-333333333333"   # serveren kræver payloadens
+    assert _kode(lambda: _alle_klasser_byg_med("fact_create", [e])).kode == "MANIFEST_NOEGLE_UGYLDIG"
+    (e,) = _l1b_elementer("fact_create")
+    del e["noegle"]["interpretation_key"]
+    assert _kode(lambda: _alle_klasser_byg_med("fact_create", [e])).kode == "MANIFEST_NOEGLE_UGYLDIG"
+
+
+def _alle_klasser_byg_med(klasse, elementer, koersel=1, profil=None):
+    profil = profil or _l1a_profil(klasse)
+    preview = {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": elementer}
+    return bim.build_manifest(_l1a_pakke(elementer, [profil]), profil, preview, import_id=IMPORT_ID, koersel=koersel)
+
+
+def test_bygger_der_springer_over_taelles_og_kort_er_ikke_en_payload():
+    (e,) = _l1b_elementer("koen_rule")
+    e["grundlag"]["kort_samme"] = True            # byg_koen_rule giver None
+    m = _alle_klasser_byg_med("koen_rule", [e])
+    assert m["operations"] == [] and m["provenance"]["afgoerelser"] == {"skrevet": 0, "sprunget_over": 1}
+    assert m["expected_counts"] == {"source_evidence": 0, "person_creates": 0, "canonical_delta": 0}
+    (e,) = _l1b_elementer("membership_create")
+    e["grundlag"]["placering_rolle"] = "co_principal"   # byg_membership_create giver kortet co_principal
+    assert _kode(lambda: _alle_klasser_byg_med("membership_create", [e])).kode == "MANIFEST_ELEMENT_KORT"
+
+
+def test_s8_kombinationen_og_intet_bredere():
+    # R tillader family_create + interpretation_accept + family_marriage (accepten får sin bygger i 20c) og de to alene.
+    assert frozenset({"family_create", "interpretation_accept", "family_marriage"}) in bim.TILLADTE_TAELLINGER
+    fc, fm = _l1b_elementer("family_create")[0], _l1b_elementer("family_marriage")[0]
+    profil = {**_l1a_profil("family_create"), "klasser": ["family_create", "family_marriage"],
+              "expected_counts": {"family_create": 1, "family_marriage": 1}}
+    m = _alle_klasser_byg_med("family_create", [fm, fc], profil=profil)
+    assert [o["dependency_class"] for o in m["operations"]] == ["family_create", "family_marriage"]   # B32/B37h
+    assert m["operations"][0]["element_id"].split(":")[1] == m["operations"][1]["element_id"].split(":")[1]
+    # Intet bredere: family_create sammen med person_from_persona eller en L1a-klasse er ikke en kombination, R tillader.
+    for andre in ("person_from_persona", "record_placement"):
+        profil = {**_l1a_profil("family_create"), "klasser": ["family_create", andre]}
+        assert _kode(lambda: bim._valider_profil(profil)).kode == "MANIFEST_EN_KLASSE_PR_PROFIL", andre
+
+
+def test_taellingskombinationer_spejler_r():
+    """TILLADTE_TAELLINGER er R's `identical(sort(count_names), …)`-liste, begrænset til de klasser, bim kender."""
+    r = (HER / "apply_reimport_helpers.R").read_text(encoding="utf-8")
+    kendte = set(bim.TAELLING.values()) | {"import_godkendelse", "interpretation_accept", "identity_rule"}
+    fra_r = set()
+    for m in re.finditer(r'identical\(sort\(count_names\), sort\(c\(base_counts((?:, "[a-z_]+")*)\)\)\)', r):
+        navne = frozenset(re.findall(r'"([a-z_]+)"', m.group(1)))
+        if navne <= kendte:
+            fra_r.add(navne)
+    assert fra_r == set(bim.TILLADTE_TAELLINGER) - {frozenset()}
+    # Basen alene (L0) er R's første kombination.
+    assert "identical(sort(count_names), sort(base_counts))" in r

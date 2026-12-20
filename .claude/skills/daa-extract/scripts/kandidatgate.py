@@ -13,8 +13,8 @@ kæden må fortsætte:
   ``VALG``). Et åbent kort stopper kæden med status ``venter_paa_identitet`` (exit 6), på samme måde som
   ``venter_paa_krydstjek`` (exit 5) stopper den i ``run_import_chain.py``.
 
-Klassen ``identity_rule`` føjes til ``afgoerelsespakke.KLASSER_MED_AFGOERELSE`` i Task 20 (kædens L1b-trin; så tager
-``run_import_chain.EXIT`` også ``venter_paa_identitet``). Indtil da står exitkoden her (``EXIT_IDENTITET``); ingen eksisterende
+Klassen ``identity_rule`` står i ``afgoerelsespakke.KLASSER_MED_AFGOERELSE`` (Task 20b); ``run_import_chain.EXIT`` tager
+``venter_paa_identitet`` med kædens L1b-trin (Task 20e). Indtil da står exitkoden her (``EXIT_IDENTITET``); ingen eksisterende
 kode ændres. Hvilken prod-person eller egen person et ``kort_samme``/``klynge``-valg binder til, hører til Task 8's
 afgørelsesrække (B2/B23); her er valget kun ``valg``.
 

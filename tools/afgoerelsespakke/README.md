@@ -40,7 +40,8 @@ elementnøglen `<klasse>:<sha256 af de navnefrie nøglefelter>` (`deterministisk
 En pakke, hvis `afgoerelser` eller `runner_output` har en nøgleværdi i den form, afvises med
 `PAKKE_AFGOERELSE_FOR_DETERMINISTISK`: en klasse uden afgørelse må ikke have en afgørelse i pakken, hverken med den
 deterministiske nøgleform eller som `klasse` (`structure_create`, `header_evidence`). `PAKKE_KLASSE_UKENDT`: `klasse` skal
-være en af `KLASSER_MED_AFGOERELSE` (`clause_evidence`, `record_persona_create`, `record_placement`).
+være en af `KLASSER_MED_AFGOERELSE` (`clause_evidence`, `record_persona_create`, `record_placement` og L1b's fire
+kortklasser `identity_rule`, `person_from_persona` (dødsgrundlag), `koen_rule` og `disposition`, også slægtsvalget).
 
 ## Fejlkoder (`PakkeFejl.kode`, også forrest i beskeden)
 

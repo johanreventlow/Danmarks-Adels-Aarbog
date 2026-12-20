@@ -479,7 +479,7 @@ def byg_record_placement(element: dict, afgoerelse: dict, profil: dict) -> dict:
 
 
 # --- 7b L1b Task 7: personer fra en eksisterende persona (S5) --------------------------------------------------------
-# Rene funktioner. Dispatch (PAYLOAD_BYGGERE, kæde, nøglekontrakt) er endnu ikke koblet på; serveren genberegner
+# Rene funktioner. Dispatch (PAYLOAD_BYGGERE, nøglekontrakt) er koblet på i Task 20b; serveren genberegner
 # dødsgrundlaget og er autoriteten (schema.sql public.red_apply_reimport_person_from_persona).
 
 AAR_RE = re.compile(r"(?<![0-9])(1[0-9]{3}|20[0-9]{2})(?![0-9])")
@@ -611,7 +611,7 @@ def byg_fact_create(element: dict, afgoerelse: dict | None, profil: dict) -> dic
     (regel datolaesning-v1, B28). Fødsel/død med stedangivelse (fact_create_har_sted, B34h) giver None: stedet hører til
     S7b, og serveren afviser den alligevel (FACT_CREATE_HAR_STED). Datoer uden grænse, med ugyldig ISO-dato eller min > max giver også None
     (I1, fact_create_dato_udsendbar). Klyngemedlemmer (B34i) udelades af opstrøms udvælgelse: kun oprettelsespersonaen får fact_create. vaerdi_sha256 er sha256 af den kanoniske JSON af
-    fortolkningens værdi som gemt (en streng). Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    fortolkningens værdi som gemt (en streng). Registreret i PAYLOAD_BYGGERE (Task 20b).
     """
     import validate  # sen import: validate henter clause_ledger
 
@@ -681,7 +681,7 @@ def byg_koen_rule(element: dict, afgoerelse: dict | None, profil: dict) -> dict 
     streng, skrevet af importen) udsendes. Uenighed, intet belæg eller ingen verificerbar kilde
     giver None (B35f: Pythons `{kort: grund}` bliver ikke en payload; ledningen til kortfilen er Task 20). Højst
     KOEN_RULE_MAKS_KILDER kilder udsendes, de første efter bytesortering på noegle (alle er enige, så udvalget er sikkert).
-    Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    Registreret i PAYLOAD_BYGGERE (Task 20b).
     """
     import koen_regel  # sen import: modulet er en ren hjælpefunktion
 
@@ -782,7 +782,7 @@ def byg_spouse_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
       - `har_identitet`: ægtefællen har allerede en identitet (bundet i led B eller oprettet før): SPOUSE_CREATE_IDENTITET_DRIFT;
       - `hovedperson_egen` falsk: hovedpersonen er ikke importens egen person; det dækker en offentlig person (kort_samme),
         en hovedperson uden accepteret identitet (HOVEDPERSON_MANGLER) og en fremmed (IMPORT_PERSON_FREMMED).
-    I stedet står en disposition (nn, uden_navn, ...) eller et kort. Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    I stedet står en disposition (nn, uden_navn, ...) eller et kort. Registreret i PAYLOAD_BYGGERE (Task 20b).
     """
     g = element["grundlag"]
     _ingen_database(element)
@@ -823,7 +823,7 @@ def byg_spouse_name(element: dict, afgoerelse: dict | None, profil: dict) -> dic
     bogtekst, B36c). Grundlaget bærer også `navn` (mentionens ordrette navn) til titeltjekket og `disposition_grund` (grunden i en
     aegteskabsdisposition for ægtefællens vielse, ellers None); de udsendes aldrig. Titel i navnet giver None (serveren afviser med
     SPOUSE_NAME_TITLE, B36e), og et ægteskab med disposition nn/uden_navn giver None (pladsholdernavnet »NN« er ikke et navn;
-    serveren afviser samme tilfælde med SPOUSE_NAME_DISPOSITION). Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    serveren afviser samme tilfælde med SPOUSE_NAME_DISPOSITION). Registreret i PAYLOAD_BYGGERE (Task 20b).
     """
     g = element["grundlag"]
     _ingen_database(element)
@@ -891,7 +891,7 @@ def byg_family_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
         `flere_klausuler` for hele familien, aldrig et delvist familieled (B37o).
     Børn der ikke hører til denne familie (B37l), uden identitetsbinding eller uden godkendt B14-par udelades. Børnene sorteres efter
     record_key. Dubletter af barnets nøgle, en ægtefælle der ikke er vielsens og en udeladt bundet ægtefælle er grundlagsfejl (serveren
-    afviser dem). Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    afviser dem). Registreret i PAYLOAD_BYGGERE (Task 20b).
     """
     g = element["grundlag"]
     _ingen_database(element)
@@ -994,7 +994,7 @@ def byg_family_marriage(element: dict, afgoerelse: dict | None, profil: dict) ->
       - hovedpersonen er en prod-person, eller ægtefællen en skjult prod-person (`aegtefaelle_fremmed`): kort `prod_person`.
     En offentlig ægtefælle er ikke fremmed: serveren sender den gennem `udskyd_partner` (promotionen skrives ved aktiveringen).
     Selektorkontrakten (Task 20): elementet står efter familie-elementet og vielsens accept (`familie-accept-v1`) i S8-rækkefølgen, og
-    `vielse_noegle` er B32's nøgle for netop denne vielse. Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    `vielse_noegle` er B32's nøgle for netop denne vielse. Registreret i PAYLOAD_BYGGERE (Task 20b).
     """
     g = element["grundlag"]
     _ingen_database(element)
@@ -1050,7 +1050,7 @@ def byg_membership_create(element: dict, afgoerelse: dict | None, profil: dict) 
     (`egen` falsk), eller ikke oprettelsespersonaen (ægtefælle eller klyngemedlem); en stamtavlepost uden præcis én gældende placering;
     en uden_koordinat-post, hvis record har en placering, eller uden slægtskort. En oprettelsespersona, hvis placering har rollen
     `co_principal` (S5 genbruger den, men membership_create kræver `principal_member`; I3), giver kortet `{"kort": "co_principal"}`,
-    aldrig en payload (MEMBERSHIP_CREATE_PLACERING ville vælte batchen). Ikke registreret i PAYLOAD_BYGGERE (Task 20).
+    aldrig en payload (MEMBERSHIP_CREATE_PLACERING ville vælte batchen). Registreret i PAYLOAD_BYGGERE (Task 20b).
     """
     g = element["grundlag"]
     _noegle_felter_lukket(g, _MEMBERSHIP_CREATE_FELTER, "grundlaget")
@@ -1128,7 +1128,7 @@ def byg_klausul_disposition(element: dict, afgoerelse: dict | None, profil: dict
             "vaerdi": {"valg": "klausul", "grund": g["grund"], "daekker": g["daekker"]}}
 
 
-PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict]] = {
+PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict | None]] = {
     "source_evidence": byg_source_evidence,
     "person_create": byg_person_create,
     "structure_create": byg_structure_create,
@@ -1136,12 +1136,59 @@ PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict]] = {
     "record_persona_create": byg_record_persona_create,
     "header_evidence": byg_header_evidence,
     "record_placement": byg_record_placement,
+    # 7b L1b (Task 20b). En bygger må returnere None (elementet springes over og tælles i `sprunget_over`).
+    "person_from_persona": byg_person_from_persona,
+    "fact_create": byg_fact_create,
+    "koen_rule": byg_koen_rule,
+    "spouse_name": byg_spouse_name,
+    "spouse_create": byg_spouse_create,
+    "family_create": byg_family_create,
+    "family_marriage": byg_family_marriage,
+    "membership_create": byg_membership_create,
 }
-#: Klassernes plads i kæden S0, S1, S2, S2b, S4-header, S4-placement; person_create hører til efter S4.
+#: Klassernes plads i kæden S0, S1, S2, S2b, S4-header, S4-placement; person_create hører til efter S4. L1b følger kædens
+#: rækkefølge (S5, S7a, køn, S6 med personen før navnet (S6_RAEKKEFOELGE), S8). `import_godkendelse`, `interpretation_accept` og
+#: `identity_rule` kommer med deres byggere (Task 20c); accepten står mellem family_create og family_marriage (B32, B37h).
 KLASSE_RAEKKEFOELGE = ("structure_create", "source_evidence", "clause_evidence", "record_persona_create",
-                       "header_evidence", "record_placement", "person_create")
-#: De klasser, en profil højst må eje én af (R's validate_reimport_manifest tillader basens tællinger plus én ny).
+                       "header_evidence", "record_placement", "person_create",
+                       "person_from_persona", "fact_create", "koen_rule", "spouse_create", "spouse_name",
+                       "family_create", "family_marriage", "membership_create")
+#: L1a's nye klasser: en L1a-profil ejer højst én af dem (R's validate_reimport_manifest: basens tællinger plus én ny).
 NYE_KLASSER = ("structure_create", "clause_evidence", "record_persona_create", "header_evidence", "record_placement")
+#: L1b's klasser med byggere (Task 20b). Deres elementer har ingen JSON-nøgle i pakken: nøglen er den deterministiske
+#: ``<klasse>:<sha256>`` (som R's reimport_element_key_valid kræver), og kortene lukkes af pakkens kortklasser.
+L1B_KLASSER = ("person_from_persona", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create",
+               "family_marriage", "membership_create")
+#: R1 (B22, Å4): `skelet` skrives igen uændret i en senere kørsel (L1a, S3 og relationspersonaer; et L1a-manifest bærer
+#: ingen R1-nøgler), `slettes` slettes af fortrydelsen og bærer kørselsnummeret `koersel` i sin sha. Alt i L1b er `slettes`,
+#: også de tre klasser, der først får byggere i Task 20c; `relation_persona` er skelet og bygges ikke her.
+OPERATIONSKLASSE = {
+    "relation_persona": "skelet",
+    **{k: "slettes" for k in L1B_KLASSER},
+    **{k: "slettes" for k in ("import_godkendelse", "interpretation_accept", "identity_rule")},
+}
+SKELET, SLETTES = "skelet", "slettes"
+KOERSEL_MAKS = 2_147_483_647  # R kræver et R-integer
+#: Tællinger, der altid står i expected_counts (R: base_counts); resten er klassens eget navn.
+BASIS_TAELLINGER = frozenset({"source_evidence", "person_creates", "canonical_delta"})
+_G, _A, _I = "import_godkendelse", "interpretation_accept", "identity_rule"
+_P, _F, _K, _SN, _SC, _FC, _FM = ("person_from_persona", "fact_create", "koen_rule", "spouse_name", "spouse_create",
+                                   "family_create", "family_marriage")
+#: De kombinationer af klassetællinger ud over basen, R's validate_reimport_manifest tillader for de klasser, bim kender
+#: (apply_reimport_helpers.R, `identical(sort(count_names), …)`; test_taellingskombinationer_spejler_r sammenligner dem).
+#: Intet bredere: serveren afviser alt andet med REIMPORT_MANIFEST_COUNTS_INVALID.
+TILLADTE_TAELLINGER = frozenset(frozenset(k) for k in (
+    (), *((n,) for n in NYE_KLASSER),
+    (_G,), (_A,), (_G, _A), (_P,), (_G, _A, _P), (_I,), (_P, _I), (_G, _A, _P, _I),
+    (_F,), (_P, _F), (_G, _A, _P, _F), (_G, _A, _P, _I, _F),
+    (_K,), (_P, _K), (_P, _F, _K), (_G, _A, _P, _K), (_G, _A, _P, _I, _F, _K),
+    (_SC,), (_SN,), (_SN, _SC), (_P, _SN, _SC), (_P, _F, _SN, _SC), (_P, _F, _K, _SN, _SC),
+    (_G, _A, _P, _I, _F, _K, _SN, _SC),
+    (_FC,), (_FM,), (_FC, _FM), (_FC, _A, _FM), (_A, _FM), (_G, _A, _P, _I, _F, _K, _SN, _SC, _FC, _FM),
+    ("membership_create",), (_P, "membership_create"),
+    (_G, _A, _P, _I, _F, _K, "membership_create", _SN, _SC, _FC, _FM),
+    (_G, _A, _P, _I, _F, _K, _SN, _SC, _FC),
+))
 #: Designvalg 12: nøglekontrakten pr. klasse. `noegle_felter` er felterne i elementets nøgle (sorteret); en klasse uden
 #: afgørelse har navnefrie felter og nøgleformen ``<klasse>:<sha256>``.
 NOEGLEKONTRAKT = {
@@ -1152,9 +1199,20 @@ NOEGLEKONTRAKT = {
     "record_placement": {"kraever_afgoerelse": True, "noegle_felter": ("klasse", "record_key")},
     "structure_create": {"kraever_afgoerelse": False, "noegle_felter": ("slug_sha256", "source_id")},
     "header_evidence": {"kraever_afgoerelse": False, "noegle_felter": ("char_from", "rule_version")},
+    # L1b (Task 20b): deterministisk nøgle; felterne er dem, element-id'et afledes af (R:140-163, schema.sql-writerne).
+    "person_from_persona": {"kraever_afgoerelse": False, "noegle_felter": ("record_key",)},
+    "fact_create": {"kraever_afgoerelse": False, "noegle_felter": ("interpretation_key", "record_key")},
+    "koen_rule": {"kraever_afgoerelse": False, "noegle_felter": ("persona_key",)},
+    "spouse_name": {"kraever_afgoerelse": False, "noegle_felter": ("persona_key",)},
+    "spouse_create": {"kraever_afgoerelse": False, "noegle_felter": ("persona_key",)},
+    "family_create": {"kraever_afgoerelse": False, "noegle_felter": ("ordinal", "record_key")},
+    "family_marriage": {"kraever_afgoerelse": False, "noegle_felter": ("ordinal", "record_key")},
+    "membership_create": {"kraever_afgoerelse": False, "noegle_felter": ("persona_key",)},
 }
-#: Præfikserne kræves af validate_reimport_authorization_payload i schema.sql: klassenavnet med bindestreger.
+#: Præfikserne kræves af validate_reimport_authorization_payload i schema.sql: klassenavnet med bindestreger; kun
+#: family_create og family_marriage har understreg (``^family_create:.+$``).
 ELEMENT_PRAEFIKS = {k: k.replace("_", "-") + ":" for k in KLASSE_RAEKKEFOELGE}
+ELEMENT_PRAEFIKS.update(family_create="family_create:", family_marriage="family_marriage:")
 
 
 def element_praefiks(klasse: str) -> str:
@@ -1163,7 +1221,7 @@ def element_praefiks(klasse: str) -> str:
 
 #: Tællingsnavnene i validate_reimport_manifest's expected_counts. L0's to har deres gamle navne; de nye bruger klassens.
 TAELLING = {"source_evidence": "source_evidence", "person_create": "person_creates",
-            **{k: k for k in NYE_KLASSER}}
+            **{k: k for k in NYE_KLASSER + L1B_KLASSER}}
 RESERVEREDE = {"element_id", "dependency_class", "element_key"}
 
 
@@ -1177,11 +1235,35 @@ def _element_key(e: dict) -> str:
 
 def _element_id(e: dict) -> str:
     klasse, n = e["dependency_class"], e["noegle"]
+    if klasse == "family_create":
+        return family_create_element_id(n["record_key"], n["ordinal"])
+    if klasse == "family_marriage":
+        return family_marriage_element_id(n["record_key"], n["ordinal"])
+    if klasse == "fact_create":
+        return element_praefiks(klasse) + n["interpretation_key"]
+    if klasse in ("koen_rule", "spouse_name", "spouse_create", "membership_create"):
+        return element_praefiks(klasse) + n["persona_key"]
     if klasse == "structure_create":
         return element_praefiks(klasse) + n["slug_sha256"]
     if klasse == "header_evidence":
         return f"{element_praefiks(klasse)}{n['rule_version']}:{n['char_from']}"
-    return element_praefiks(klasse) + n["record_key"]
+    return element_praefiks(klasse) + n["record_key"]  # også person_from_persona (`person-from-persona:<record_key>`)
+
+
+#: Klasser, hvis writer kræver element-id = præfiks + et felt i payloaden (schema.sql: `p_element_id<>'…:'||(p_payload->>'…')`).
+#: Byggeren ser kun nøglen; derfor kontrolleres id'et mod payloaden, så serveren aldrig afviser det, der blev bygget.
+PAYLOAD_ID_FELT = {"person_from_persona": "record_key", "fact_create": "interpretation_key", "koen_rule": "persona_key",
+                   "spouse_name": "persona_key", "membership_create": "persona_key"}
+
+
+def _id_stemmer_med_payload(klasse: str, element_id: str, payload: dict) -> bool:
+    if klasse in PAYLOAD_ID_FELT:
+        return element_id == element_praefiks(klasse) + payload[PAYLOAD_ID_FELT[klasse]]
+    if klasse == "family_create":
+        return element_id == family_create_element_id(payload["record_key"], payload["ordinal"])
+    if klasse == "family_marriage":
+        return element_id == family_marriage_element_id(payload["record_key"], payload["ordinal"])
+    return True  # spouse_create: serveren afleder id'et af source_persona_id, som byggeren selv har afledt af nøglens persona_key
 
 
 # --- validering af input ------------------------------------------------------------------------------------------
@@ -1204,9 +1286,9 @@ def _valider_profil(profil: Any) -> dict[str, str]:
         if not isinstance(k, list) or not k or not all(isinstance(x, str) and x in PAYLOAD_BYGGERE for x in k) \
                 or len(set(k)) != len(k):
             fejl("klasser skal være en ikke-tom liste af forskellige kendte klasser")
-        if len([x for x in k if x in NYE_KLASSER]) > 1:
+        if frozenset(TAELLING[x] for x in k) - BASIS_TAELLINGER not in TILLADTE_TAELLINGER:
             raise ManifestFejl("MANIFEST_EN_KLASSE_PR_PROFIL",
-                               "en profil må højst eje én af de nye klasser (runnerens tællinger)")
+                               "profilens klasser er ikke en kombination, runnerens tællinger tillader")
     if "expected_counts" in profil:
         ec = profil["expected_counts"]
         if not isinstance(ec, dict) or not ec \
@@ -1245,6 +1327,8 @@ def _valider_deterministisk_noegle(klasse: str, noegle: Any, hvor: str) -> None:
         ok = _heltal(noegle["source_id"]) and noegle["source_id"] > 0 and _hex(noegle["slug_sha256"])
     if ok and klasse == "header_evidence":
         ok = _tekst(noegle["rule_version"]) and _tal(noegle["char_from"])
+    if ok and klasse in L1B_KLASSER:
+        ok = all(_tal(v) if f == "ordinal" else _tekst(v) for f, v in noegle.items())
     if not ok:
         raise ManifestFejl("MANIFEST_NOEGLE_UGYLDIG", f"{hvor}: {klasse} har en ugyldig deterministisk nøgle")
 
@@ -1307,8 +1391,27 @@ def _delmaengde_af_pakken(pkg: dict, profil: dict, elementer: list[dict]) -> dic
             "profiles": [p for p in pkg["profiles"] if p["profile_id"] in egne]}
 
 
+def _operationsmetadata(klasser: set, koersel: Any) -> dict:
+    """R1 (B22): `operationsklasse` og `koersel` for manifestets klasser; {} for L1a, som intet har (hashene står).
+
+    `slettes` kræver `koersel` (heltal 1..R-integer), `skelet` og klasser uden R1-klasse tillader den ikke, og et manifest
+    må ikke blande de to (R's validate_reimport_manifest: ét `operationsklasse` pr. manifest)."""
+    r1 = {OPERATIONSKLASSE[k] for k in klasser if k in OPERATIONSKLASSE}
+    if len(r1) > 1:
+        raise ManifestFejl("MANIFEST_OPERATIONSKLASSE_BLANDET", "et manifest må ikke blande skelet- og slettes-klasser")
+    if r1 != {SLETTES}:
+        if koersel is not None:
+            raise ManifestFejl("MANIFEST_KOERSEL_UVENTET", "koersel hører kun til slettes-klasser")
+        return {"operationsklasse": SKELET} if r1 else {}
+    if koersel is None:
+        raise ManifestFejl("MANIFEST_KOERSEL_MANGLER", "et slettes-manifest skal have koersel")
+    if not _heltal(koersel) or not 0 < koersel <= KOERSEL_MAKS:
+        raise ManifestFejl("MANIFEST_KOERSEL_UGYLDIG", f"koersel skal være et heltal 1-{KOERSEL_MAKS}")
+    return {"operationsklasse": SLETTES, "koersel": koersel}
+
+
 def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id: str,
-                   kun_elementer: bool = False) -> dict:
+                   kun_elementer: bool = False, koersel: int | None = None) -> dict:
     if not _uuid(import_id):
         raise ManifestFejl("MANIFEST_IMPORT_ID_UGYLDIG", "import_id skal være en uuid med små bogstaver")
     aktuelle_profiler = _valider_profil(profil)
@@ -1331,6 +1434,7 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
     if kun_elementer:
         pkg = _delmaengde_af_pakken(pkg, profil, elementer)
         validate_package(pkg)
+    metadata = _operationsmetadata({e["dependency_class"] for e in elementer} | set(profil.get("klasser", ())), koersel)
     afspilning = replay(pkg, aktuelle_input, aktuelle_profiler)
     pakke_profiler = {p["profile_id"]: p["profile_sha256"] for p in pkg["profiles"]}
     afvigende = {pid for pid, sha in pakke_profiler.items() if aktuelle_profiler.get(pid) != sha}
@@ -1366,8 +1470,15 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
         else:
             a = None  # deterministisk klasse: ingen afgørelse, bygges direkte af profil og preview
         payload = PAYLOAD_BYGGERE[klasse](e, a, profil)
+        if payload is None:   # byggeren springer elementet over (serveren ville afvise det); tælles som sprunget over
+            sprunget += 1
+            continue
+        if "kort" in payload:   # et kort er ikke en payload; kortene lukkes af udvælgeren/kæden (Task 20c/20e), aldrig her
+            raise ManifestFejl("MANIFEST_ELEMENT_KORT", f"{element_key} giver kortet {payload['kort']!r}")
         if RESERVEREDE & set(payload):
             raise ManifestFejl("MANIFEST_GRUNDLAG_UGYLDIG", "payloaden bruger et reserveret feltnavn")
+        if not _id_stemmer_med_payload(klasse, _element_id(e), payload):
+            raise ManifestFejl("MANIFEST_NOEGLE_UGYLDIG", f"{element_key}: element-id'et stemmer ikke med payloaden")
         operationer.append({
             "element_id": _element_id(e),
             "dependency_class": klasse,
@@ -1384,9 +1495,8 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
     for o in operationer:
         navn = TAELLING[o["dependency_class"]]
         taelling[navn] = taelling.get(navn, 0) + 1
-    ny = {o["dependency_class"] for o in operationer} & set(NYE_KLASSER)
-    if len(ny) > 1:
-        raise ManifestFejl("MANIFEST_EN_KLASSE_PR_PROFIL", "et manifest må højst rumme én ny klasse")
+    if frozenset(taelling) - BASIS_TAELLINGER not in TILLADTE_TAELLINGER:
+        raise ManifestFejl("MANIFEST_EN_KLASSE_PR_PROFIL", "manifestets klasser er ikke en kombination, runnerens tællinger tillader")
     if "expected_counts" in profil:
         # Fund 3: profilens pinnede tælling er manifestets (som build_source_evidence_manifest's COUNT_MISMATCH).
         afvig = {k: {"manifest": taelling.get(k, 0), "profil": v}
@@ -1400,6 +1510,7 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
         "expected_counts": taelling,
         "operations": operationer,
         "import": {"id": import_id, "package_sha256": pakke_sha},
+        **metadata,
         "provenance": {
             "generator": GENERATOR,
             "profil_sha256": _sha(profil_normaliseret),
@@ -1493,7 +1604,7 @@ def matchende_profiler(element: dict, kandidater: list[dict], kategorier: dict) 
 
 
 def build_manifests(pkg: dict, profiler: list, database_preview: dict, *, import_id: str,
-                    kun_profiler: list | None = None) -> list[tuple[dict, dict]]:
+                    kun_profiler: list | None = None, koersel: int | None = None) -> list[tuple[dict, dict]]:
     """Ét manifest pr. skriverprofil (designvalg 11): [(profil, manifest), …] i kædens rækkefølge (klassens plads,
     derefter profile_id).
 
@@ -1567,7 +1678,8 @@ def build_manifests(pkg: dict, profiler: list, database_preview: dict, *, import
     resultat = []
     for p in sorted(valgte, key=lambda x: (min(KLASSE_RAEKKEFOELGE.index(k) for k in x["klasser"]), x["profile_id"])):
         preview = {"schema_version": database_preview["schema_version"], "elementer": fordelt[p["profile_id"]]}
-        resultat.append((p, build_manifest(pkg, p, preview, import_id=import_id, kun_elementer=True)))
+        resultat.append((p, build_manifest(pkg, p, preview, import_id=import_id, kun_elementer=True,
+                                                   koersel=koersel)))
     return resultat
 
 

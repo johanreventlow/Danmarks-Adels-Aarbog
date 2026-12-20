@@ -71,9 +71,8 @@ def test_gate_til_pakke_er_deterministisk_og_muterer_ikke():
     assert len(kg.gate_til_pakke(gate, a)["runner_output"]) == 4
 
 
-def test_gate_til_pakke_er_gyldig_naar_klassen_er_registreret(monkeypatch):
-    # identity_rule føjes til KLASSER_MED_AFGOERELSE i Task 20; formen skal passe til pakkens nøgleregler (id-fri nøgle).
-    monkeypatch.setattr(ap, "KLASSER_MED_AFGOERELSE", (*ap.KLASSER_MED_AFGOERELSE, kg.GATE_KLASSE))
+def test_gate_til_pakke_er_gyldig_naar_klassen_er_registreret():
+    # identity_rule står i KLASSER_MED_AFGOERELSE (Task 20b); formen skal passe til pakkens nøgleregler (id-fri nøgle).
     gate = _gate_med_kort()
     pakke = kg.gate_til_pakke(gate, _pakke())
     pakke["afgoerelser"].append(_afgoerelse(gate, pakke, "p3"))

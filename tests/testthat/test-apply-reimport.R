@@ -1188,8 +1188,16 @@ test_that("R's nøglekontrakt er Pythons NOEGLEKONTRAKT", {
                                  env = c("PYTHONDONTWRITEBYTECODE=1")))
   skip_if(!is.null(attr(ud, "status")), "python kunne ikke indlæse byggeren")
   facit <- jsonlite::fromJSON(paste(ud, collapse = ""), simplifyVector = FALSE)
-  expect_setequal(names(reimport_noegle_kontrakt), names(facit))
-  for (klasse in names(facit)) {
+  # 7b L1b Task 20b: L1b-klasserne står kun i Pythons kontrakt (deterministisk nøgle, ingen afgørelse). R genkender deres
+  # nøgle <klasse>:<hex64> direkte i reimport_element_key_valid, før den slår kontrakten op.
+  l1b <- c("person_from_persona", "fact_create", "koen_rule", "spouse_name", "spouse_create", "family_create",
+           "family_marriage", "membership_create")
+  expect_setequal(names(reimport_noegle_kontrakt), setdiff(names(facit), l1b))
+  for (klasse in l1b) {
+    expect_false(facit[[klasse]]$kraever_afgoerelse, info = klasse)
+    expect_true(reimport_element_key_valid(paste0(klasse, ":", hex_a), klasse), info = klasse)
+  }
+  for (klasse in names(reimport_noegle_kontrakt)) {
     expect_identical(reimport_noegle_kontrakt[[klasse]]$kraever_afgoerelse, facit[[klasse]]$kraever_afgoerelse, info = klasse)
     expect_setequal(reimport_noegle_kontrakt[[klasse]]$noegle_felter, unlist(facit[[klasse]]$noegle_felter))
   }
