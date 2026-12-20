@@ -24,8 +24,8 @@ enhed=import-fortryd-l1b
 for fil in schema.sql db-migrations.sql db-rls.sql; do
   git show "$base:$fil" > "$tmp/base-$fil" || fail "$fil mangler ved $base"
 done
-[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END steder-navneform-detalje' ] ||
-  fail "basens db-migrations.sql slutter ikke med steder-navneform-detalje"
+[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END byejendom-ejerforhold' ] ||
+  fail "basens db-migrations.sql slutter ikke med byejendom-ejerforhold (prods SQL efter §97)"
 
 udsnit() {
   awk -v fra="$2" -v til="$3" '

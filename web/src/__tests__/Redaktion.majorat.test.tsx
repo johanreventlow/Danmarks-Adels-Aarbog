@@ -32,6 +32,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchHoererUnder: mocks.fetchHoererUnder,
   fetchForaeldreKonfliktAntal: mocks.fetchForaeldreKonfliktAntal,
   fetchRedObjectMedia: mocks.fetchRedObjectMedia,
+  fetchGodsEjerforhold: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/historik', async (importOriginal) => ({
@@ -80,7 +81,7 @@ describe('Majorater i redaktionen', () => {
       kobling({ relationId: 2, gaardNavn: 'Hovedgården', periode: '1720-1900', kilder: [{ sourceId: 3, citat: null }] }),
     ]);
     render(<Redaktion />);
-    const afsnit = (await screen.findByText('Gårde under majoratet')).nextElementSibling as HTMLElement;
+    const afsnit = (await screen.findByText('Gårde og byejendomme under majoratet')).nextElementSibling as HTMLElement;
     const links = await within(afsnit).findAllByRole('link');
     expect(links.map((a) => a.textContent)).toEqual(['Hovedgården', 'Senere Gård']);
     expect(links[0].getAttribute('href')).toBe('/redaktion/estate/102');
@@ -95,7 +96,7 @@ describe('Majorater i redaktionen', () => {
     mocks.fetchHoererUnder.mockRejectedValue(new Error('permission denied'));
     render(<Redaktion />);
     expect(await screen.findByText(/Kunne ikke hente koblingerne/)).toBeTruthy();
-    expect(screen.queryByText(/Ingen gårde er registreret/)).toBeNull();
+    expect(screen.queryByText(/Ingen gårde eller byejendomme er registreret/)).toBeNull();
   });
 
   test('et gods viser de majorater, det har hørt under, og intet afsnit når der ingen er', async () => {

@@ -9,7 +9,7 @@
 // foldet person uden biografi i hver udgave ingen vælger, mens fakta hentes (eller offline), og hovedet viste
 // linjerne fra begge udgaver side om side.
 import {
-  b6Noter, byggUdgaveFakta, byggUdgaveVaelger, erTekniskLinje, foedtISlaegten, linjerForUdgave, linjeTitel, sorterKilder, udgaverMedFakta,
+  b6Noter, byggUdgaveFakta, byggUdgaveVaelger, erTekniskLinje, foedtISlaegten, linjerForUdgave, linjeTitel, sorterKilder, udgaverKunMedStedfakta, udgaverMedFakta,
   unikkeKildelinjer,
   type BioSourceVersion, type BioSourceVersionV2, type SourceRef, type UdgaveChip, type UdgaveFaktaInput,
   type UdgaveFaktaVisning, type UdgaveVaelger,
@@ -59,7 +59,7 @@ export function byggPersonUdgave(
   const bogKilder = model.sourcesBy?.[personId] ?? [];
   const udgaverMedPost = [...new Set(bogKilder.map((s) => s.sourceId).filter((id): id is string => id != null && kendt.has(id)))];
   const faktaInput = input.faktaInput ?? null;
-  const vaelger = byggUdgaveVaelger(input.bioVersions ?? [], udgaver, faktaInput ? udgaverMedFakta(faktaInput) : udgaverMedPost);
+  const vaelger = byggUdgaveVaelger(input.bioVersions ?? [], udgaver, faktaInput ? udgaverMedFakta(faktaInput) : udgaverMedPost, faktaInput ? udgaverKunMedStedfakta(faktaInput) : []);
   const fundet = input.valgtUdgaveId != null ? vaelger.chips.findIndex((c) => c.sourceId === input.valgtUdgaveId) : -1;
   const valgtIdx = fundet >= 0 ? fundet : vaelger.standard;
   const aktivChip = vaelger.chips[valgtIdx] ?? null;

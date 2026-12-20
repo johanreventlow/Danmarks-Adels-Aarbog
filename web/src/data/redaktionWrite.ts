@@ -3,7 +3,7 @@
 // Oversætter en UI-redigering ("change") til ét RPC-kald mod skrive-laget (Task 3–6).
 // Ren build-funktion (buildRpcCall) er netværksfri og unit-testes; submitChange udfører.
 import { supabase } from '../supabase';
-import { normaliserOcrDato, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
+import { datoGraenserFor, godsFejlTekst, normaliserOcrDato, sletKraeverSletHelt, sletKraeverSletHeltTekst } from '@daa/core';
 import { performUpload } from './mediaUpload';
 import type { ResizedVariant } from './mediaUpload';
 import { MEDIA_FAKTATYPER } from './media';
@@ -70,13 +70,9 @@ function datoGraenseArgs(raw: string, felt: string, medGraenser: boolean): Recor
   return { p_date_raw: raw, p_date_min: g.min, p_date_max: g.max, p_date_qualifier: g.qualifier };
 }
 
-// De grænser, en datotekst sendes med (null = læseren forstår den ikke, så den gemmes uden grænser). Delt med
-// redaktionens »Forstået som …«, så det, redaktøren ser, er præcis det, der sendes.
-export function datoGraenserFor(raw: string, felt: string): { min: string | null; max: string | null; qualifier: string | null } | null {
-  const d = normaliserOcrDato(raw.trim());
-  if (!d.understood) return null;
-  return { min: d.min, max: d.max, qualifier: felt === 'floruit' ? 'floruit' : d.qualifier };
-}
+// De grænser, en datotekst sendes med: core's datoGraenserFor (delt med mobilen). Gen-eksporteres her, fordi
+// redaktionens »Forstået som …« henter den fra skrivelaget, så det, redaktøren ser, er præcis det, der sendes.
+export { datoGraenserFor };
 
 // »Opret person« (#564): fødslens/dødens datotekst (p_foedt_raw/p_doed_raw) og, når læseren forstår den, grænserne
 // (p_foedt_date_min/_max/_qualifier hhv. p_doed_…) — samme læser som datoGraenseArgs. En tom tekst sender intet.
@@ -127,7 +123,7 @@ export type Change = ({
      | 'opretKilde' // opret ny source (DAA-udgave) — routes gennem submitChange (dry-run/staging)
      // Godsredigering (#555/#554 trin 2): funktionerne fra #471 (red_opret_estate, red_saet_estate,
      // red_sammenlaeg_estate, red_hoerer_under). Kan aldrig blive forslag (KRAEVER_GYLDIGT_KALD + IKKE_DEGRADERBAR).
-     | 'opretEstate' | 'saetEstate' | 'sammenlaegEstate' | 'hoererUnder'
+     | 'opretEstate' | 'saetEstate' | 'sammenlaegEstate' | 'hoererUnder' | 'tilfoejEjerforhold'
      | 'opretPerson' // #553: red_opret_person (personen oprettes privat); samme form som mobilens opretPerson
      // Kortredaktøren (#602): red_placer_sted / red_placer_gods. Kan aldrig blive forslag (KRAEVER_GYLDIGT_KALD + IKKE_DEGRADERBAR).
      | 'placerSted' | 'placerGods'
@@ -679,6 +675,20 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     const periode = typeof p.periodeRaw === 'string' ? p.periodeRaw.trim() : '';
     return { fn: 'red_hoerer_under', args: { p_gaard: gaard, p_majorat: majorat, p_periode_raw: periode || null, p_source_id: kilde, p_citat: citat } };
   }
+  if (c.art === 'tilfoejEjerforhold') {
+    // Person → gods med rolle, periode, kilde og bogens ord (red_tilfoej_ejerforhold). subjektId = godset.
+    const p = c.payload || {};
+    const person = parsePostgresBigintId(p.personId);
+    const gods = parsePostgresBigintId(c.subjektId);
+    const kilde = parsePostgresBigintId(p.sourceId);
+    const rolle = typeof p.rolle === 'string' ? p.rolle.trim() : '';
+    const citat = typeof p.citat === 'string' ? p.citat.trim() : '';
+    if (person == null || gods == null || kilde == null || !rolle || !citat) return null;
+    const periode = typeof p.periodeRaw === 'string' ? p.periodeRaw.trim() : '';
+    const side = typeof p.sideTrykt === 'string' ? p.sideTrykt.trim() : '';
+    return { fn: 'red_tilfoej_ejerforhold', args: { p_person_id: person, p_estate_id: gods, p_rolle: rolle,
+      p_periode_raw: periode || null, p_source_id: kilde, p_side_trykt: side || null, p_citat: citat } };
+  }
   if (c.art === 'opretKilde') {
     const p = c.payload || {};
     if (!p.titel) return null;
@@ -690,6 +700,8 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
   }
   if (c.art === 'relation' || c.art === 'gods' || c.art === 'hverv') {
     const p = c.payload || {};
+    // #749: et gods får kun ejere via red_tilfoej_ejerforhold (kilde + citat).
+    if (p.objektType === 'estate') return null;
     return { fn: 'red_relation', args: {
       p_subjekt_type: c.subjektType, p_subjekt_id: sid,
       p_objekt_type: p.objektType, p_objekt_id: p.objektId,
@@ -707,6 +719,7 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
   }
   if (c.art === 'tilfoejRelation') {
     const p = c.payload || {};
+    if (p.objektType === 'estate') return null; // #749: kun via tilfoejEjerforhold
     return { fn: 'red_tilfoej_relation', args: {
       p_subjekt_id: sid, p_objekt_type: p.objektType, p_objekt_id: Number(p.objektId),
       p_rolle: p.rolle, p_periode_raw: p.periodeRaw ?? null } };
@@ -998,7 +1011,7 @@ export function buildSuggestCall(c: Change): RpcCall {
 // struktur-operation på en konkret række, og et forslag uden mål er ikke en svagere udgave af
 // handlingen — det er en tom post der kvitteres som "sendt til staging" (Codex sol, 2026-08-01).
 const KRAEVER_GYLDIGT_KALD = new Set(['retLaesefejl', 'tilknytMedia', 'tilfoejPartner', 'narrativRecord', 'fortrydNarrativPublicering', 'sletPersonHelt', 'kvitterPersonPurgeFil', 'setLevende',
-  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
+  'opretEstate', 'saetEstate', 'sammenlaegEstate', 'hoererUnder', 'tilfoejEjerforhold', 'tilfoejRelation', 'relation', 'gods', 'hverv', 'opretPerson', 'saetVaaben', 'saetVaabenmaerke', 'placerSted', 'placerGods',
   'opretSted', 'retSted', 'sammenlaegSted', 'flytFaktaSted', 'retNavneformDetalje']);
 
 export function planCall(c: Change, role: string | undefined): RpcCall {
@@ -1040,7 +1053,7 @@ export async function submitChange(c: Change, opts: { dryRun: boolean; role?: st
     fortrydNarrativPublicering: 'Narrativ-publicering',
     retLaesefejl: 'Rettelse af læsefejl', // retter en kildepåstand på stedet; ikke et forslag
     // Godsredigering (#555): forslag er uden for POC (#128); en kø-post ville kvittere, mens intet ændres.
-    opretEstate: 'Godsredigering', saetEstate: 'Godsredigering', sammenlaegEstate: 'Godsredigering', hoererUnder: 'Godsredigering',
+    opretEstate: 'Godsredigering', saetEstate: 'Godsredigering', sammenlaegEstate: 'Godsredigering', hoererUnder: 'Godsredigering', tilfoejEjerforhold: 'Godsredigering',
     placerSted: 'Kortplacering', placerGods: 'Kortplacering', // #602: et forslag ville kvittere, mens intet placeres
     opretSted: 'Stedredigering', retSted: 'Stedredigering', sammenlaegSted: 'Stedredigering',
     flytFaktaSted: 'Stedredigering', retNavneformDetalje: 'Stedredigering',
@@ -1184,8 +1197,10 @@ export function oversaetFejl(message: string): string {
   const { kode, besked } = strukturFejl(message);
   if (kode?.startsWith('PLACE_') && kode !== 'PLACE_I_BRUG') {
     const forklaring = besked.trim();
-    return STED_FEJL[kode] ?? (forklaring.charAt(0).toUpperCase() + forklaring.slice(1)
-      + (forklaring && !/[.!?…)]$/.test(forklaring) ? '.' : ''));
+    if (STED_FEJL[kode]) return STED_FEJL[kode];
+    // En ukendt kode uden forklaring må aldrig give tom tekst.
+    if (!forklaring) return 'Handlingen på stedet kunne ikke gennemføres.';
+    return forklaring.charAt(0).toUpperCase() + forklaring.slice(1) + (/[.!?…)]$/.test(forklaring) ? '' : '.');
   }
   switch (narrativeRecordErrorState(message)) {
     case 'stale_state': return 'Narrativet er ændret siden indlæsning. Genindlæs før du fortsætter.';
@@ -1222,8 +1237,8 @@ export function oversaetFejl(message: string): string {
   if (message.includes('MEDIA_SLAGS_UKENDT')) return 'Ukendt billedtype — vælg portræt, våben, segl, medalje, gods eller dokument.';
   if (message.includes('FORSLAG_UKENDT_SUBJEKTTYPE')) return 'Forslaget gælder en ukendt slags ting og kan ikke gemmes.';
   // Godsfunktionerne (#471) kaster »KODE: forklaring på dansk« — vis forklaringen uden koden.
-  const gods = /\b(?:ESTATE_[A-Z_]+|KILDE_FINDES_IKKE): ([^\n]+)/.exec(message);
-  if (gods) return gods[1].charAt(0).toUpperCase() + gods[1].slice(1) + '.';
+  const gods = godsFejlTekst(message);
+  if (gods) return gods;
   // Kortredaktøren (#602): en fortrydelse, der ville slette et sted der stadig bruges, afvises ved commit
   // (PLACE_I_BRUG, 23503) — vis forklaringen uden koden.
   const kortFejl = /\b(?:PLACE_I_BRUG|KORTRED_[A-Z0-9_]+): ([^\n]+)/.exec(message);

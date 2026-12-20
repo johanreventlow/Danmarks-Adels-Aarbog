@@ -2,6 +2,112 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: personsiden viser vielsesstedet efter samme regel som kortet (#737, 2026-12-20)
+
+> Lukker undtagelsen for vielser i beslutningen om #731 (2026-12-19).
+
+**Stedet** er den nyeste udgaves; nævner den intet sted, bruges den næste udgaves. Er en anden udgave uenig, står det i
+en note med samme ordlyd som ved personens egne begivenheder. Ligger det ene sted under det andet, kommer der ingen note.
+
+**Datoen** vælges som før: den mest præcise vinder. Dato og sted kan derfor komme fra hver sin udgave.
+
+**Udgaven** udledes af kilderne på vielsens påstande. Kan den ikke afgøres entydigt, og er stederne uenige, vises
+hverken sted eller note frem for et gæt. Målt i prod 20/12: alle 292 vielser med sted har præcis én kilde.
+
+Reglen ligger i `packages/core/src/vielse.ts` og deles af web og mobil.
+
+## BESLUTTET: byejendom som sjette godsart, og ejerforhold med kilde (2026-12-20)
+
+> Ændrer »godserne ryddes op i to niveauer — majorat og gård« (#471, 2026-11-26/28) på ét punkt: hvad der må høre
+> under et majorat. Design: [byejendom og ejerforhold med kilde](superpowers/specs/2026-12-20-byejendom-og-ejerforhold-med-kilde-design.md).
+
+**Ny art `byejendom` (»Byejendom«).** Palæer, byhuse og frihuse (fx Det Reventlowske Palæ) er ikke gårde og ikke
+majorater. De får deres egen art som en ny række i `vocab` (invariant 2 og 9: ny adfærd er data, ikke en ny tabel).
+For læsere opfører en byejendom sig som en gård: den er synlig, og den tæller ikke som majorat.
+
+**`hører_under` tager gård eller byejendom.** Triggerne `private.validate_estate_slags` og
+`private.validate_estate_relation` accepterer nu begge arter som den underordnede. Fejlteksten er »skal forblive en
+gård eller byejendom«. Det afløser »to niveauer — majorat og gård«: niveauerne er stadig to, men det nederste niveau
+kan nu være en gård eller en byejendom.
+
+**Ejerforhold får en kildebundet vej: `red_tilfoej_ejerforhold`.** Den opretter relationen, en uforanderlig påstand
+(`uforanderlig = true`), en kildehenvisning via `private.red_kildecitation` (trykt side omregnes til PDF-side) og en
+konklusion `afklaret` — i ét ændringssæt, så det kan fortrydes. Den deler låsenøglen `daa-gods-kopi:<person>:<gods>`
+med `red_kopier_ejerforhold`, så de to ikke kan oprette det samme ejerforhold samtidig. Den er den kildebundne vej; den
+kildeløse vej via `red_tilfoej_relation` på personredigeringen findes stadig og er en opfølgning (issue oprettes).
+Webformularen »Tilføj ejer« står i godsredaktionen; mobilens redaktørformular
+følger i et eget issue.
+
+**Åbent punkt: 7b-vinduet.** Den nye writer har ingen 7b-vagt, i lighed med de øvrige godsrelations-writere. Det
+genbesøges mod 7b L1b (#732), så vinduets regler dækker den, når L1b lander.
+
+**Datalæsning, der indlæses efter deploy: Det Reventlowske Palæ.** Palæet var en del af Grevskabet Reventlow
+1685-1776. Begge kilder er DAA 2018-20. Conrad (1644–1708): »til grevskabet Reventlow (3. okt. 1685‑†, oprettet af
+Sandbjerg (købt 1673) med Sottrup (købt 1674) og Snogbæk (købt 1674) (alle i Sottrup S., Nybøl H.)) og det
+Reventlowske palæ (1682-†)«. Bogen nævner grevskab og palæ i samme »til«-klausul, og »oprettet af« dækker også
+palæet (projektejerens læsning 20/12). Conrad Georg (1749–1815): »fik 1776 tilladelse til at sælge palæet mod at købe
+jordegods tæt ved grevskabet Reventlow«, hvilket afslutter palæets tid under grevskabet i 1776. Ejerforholdene
+lægges ind med `red_tilfoej_ejerforhold` og `hører_under` med `red_hoerer_under` som data efter deploy, med projektejerens ja pr. trin.
+
+**Beslægtet datarettelse i prod samme dag (20/12).** »Grevskabet Sandberg« blev slået sammen med »Grevskabet
+Reventlow« (ændringssæt 9765), og grevskabets kortnål flyttet til Sandbjerg (9767).
+
+## BESLUTTET: mobilappen gemmer en lokal kopi af gæstedata (2026-12-19)
+
+> Projektejeren 19/12 valgte vej A (hele læsermodellen fra sidst, kun afdøde), »Henter dit træ …« og 30 dage.
+> Design: [mobil-lokal-kopi](superpowers/specs/2026-12-19-mobil-lokal-kopi-design.md); plan samme dato.
+
+**Hvad gemmes.** Efter en vellykket frisk hentning gemmer mobilappen en kopi af læsermodellen (personer, familier,
+biografier, hændelser, historier, godser, våben og kortdata, hvis kortet har været åbnet) i appens cache-mappe.
+Næste start viser kopien med det samme og skifter stille til friske data. Levende personer og kladder vises først,
+når den friske hentning er færdig.
+
+**Kun gæstens udsnit.** Kun en hentning, der kørte på en klient *uden session*, kan blive til en kopi (mærket
+`sessionsloes` på resultatet). Det er databasens RLS (`person_offentlig`), der sorterer, ikke appen. Appen tjekker
+bagefter fail-closed: et rå `levende`, der ikke er præcis `false`, et `privat = true` eller en person uden rå flag
+betyder, at der ikke skrives, og en eksisterende kopi slettes. Kopien er derfor den samme for gæst og redaktør.
+
+**Oprydning.** Efter hver frisk hentning — gæstens og redaktørens — slettes hele kopien, hvis noget i den ikke
+længere er offentligt eller er forsvundet: personer, familier, hændelser, historier og medier straks; en biografi,
+når personen (med alle sine alias-id'er) er hentet uden bio, også når biografierne kun kom delvist. Skærmen rydder
+den samme biografi. Et ældre svar må slette, aldrig skrive. Sletning koster kun én langsom start.
+
+**Frister.** Kopien udløber efter 30 dage. En kopi med huller (biografierne kom kun delvist inden gæstens 3 s-loft)
+gemmes, når der ingen bedre findes, og erstattes af den første komplette. Redaktører laver højst ét ekstra
+gæsteforsøg i døgnet, noteret før hentningen og startet, når redaktørens egne biografier er landet.
+
+**Persondata på enheden.** Telefonen rummer nu persondata om afdøde (offentlige) personer, ikke om nulevende.
+Ingen sletning ved log-ud, fordi kopien er gæstedata.
+
+**#622.** Kopien gør hver start efter den første hurtig, men løser ikke, at første hentning vokser med flere
+slægter. #622 punkt 1 (hver side henter kun sine egne data) er stadig skaleringsløsningen.
+
+**Senere: kopi pr. indlogget identitet.** Projektejeren 19/12: en kopi med levende personer for indloggede —
+redaktører *og* medlemmer med samtykke — bygges ikke nu, men skal kunne komme. Krav: kopien mærkes med brugeren og
+vises kun for den; slettes ved log-ud og brugerskift; ryddes op efter hver frisk hentning (et tilbagetrukket
+samtykke forsvinder); kortere frist end 30 dage; en egen skrivevej ved siden af gæstekopien; og en beslutning om
+persondata om nulevende på medlemmers telefoner. Bliver aktuelt, når medlemsadgangen med samtykke er bygget.
+
+## BESLUTTET: kortet viser kun nyeste udgaves sted; uenigheden står på personsiden (#731, 2026-12-19)
+
+> Design: [steduenighed](superpowers/specs/2026-12-19-steduenighed-design.md). Projektejeren 19/12.
+
+**B1: kortet og livsrejsen viser kun den nyeste udgaves sted.** Den nyere udgaves forfatter har kendt den ældre og
+rettet den. Nævner nyeste udgave intet sted, bruges den ældres. Har nyeste udgaves sted intet punkt, vises begivenheden
+ikke på kortet; den ældres punkt træder ikke i stedet, for så stod den et sted, nyeste udgave ikke nævner.
+
+**B2: den ældre udgaves sted slettes eller underkendes ikke.** Påstanden er uændret (invariant 1), og personsiden viser
+begge for personens egne begivenheder: linjen har den valgte udgaves sted, og en note siger, hvad den anden bog skriver. Vi ved ikke i det enkelte
+tilfælde, om ændringen er en rettelse eller en fejl, så noten dømmer ikke.
+
+**Undtagelse: vielser.** Personsidens familieblok viser kun vielsens dato, ikke stedet. Hvor udgaverne er uenige om
+vielsesstedet (40 par af vielser målt 19/12), ses den ældre udgaves sted derfor ikke længere nogen steder for læseren; før
+stod det på kortet, når det havde et punkt. Det er bevaret i databasen. **Ophævet 20/12 med #737:** personsiden
+viser nu også vielsesstedet og noten.
+
+**Tavshed ved tvivl.** Ligger det ene sted under det andet, står det ene navn i det andet, eller kan kæden af overordnede
+steder ikke hentes, meldes ingen uenighed. Prisen er, at enkelte ægte uenigheder kan mangle.
+
 ## BESLUTTET: kirken er stedet — navneformer, detalje pr. faktum og serielle stedændringer (#602 steder fase 3, 2026-12-10)
 
 > Projektejeren 10/12 godkendte 328/328 oprydningsforslag (fase 2) og valgte principperne nedenfor. Design:

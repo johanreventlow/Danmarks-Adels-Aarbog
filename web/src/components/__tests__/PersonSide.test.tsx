@@ -12,9 +12,16 @@ vi.mock('../../router', () => ({ navigate: vi.fn() }));
 const smal = vi.hoisted(() => ({ v: false }));
 vi.mock('../../useSmalSkaerm', () => ({ useSmalSkaerm: () => smal.v }));
 // Vielsesdatoerne hentes fra basen; testen styrer svaret pr. family-id.
-const vielser = vi.hoisted(() => ({ svar: {} as Record<string, string>, kald: [] as string[][] }));
+const vielser = vi.hoisted(() => ({
+  svar: {} as Record<string, string>, kald: [] as string[][],
+  steder: {} as Record<string, unknown>, stederFejl: false, stederKald: [] as string[][],
+  kilder: {} as Record<string, unknown>,
+}));
 vi.mock('../../data/vielser', () => ({
   hentVielsesDatoer: async (ids: string[]) => { vielser.kald.push(ids); return vielser.svar; },
+  // #737: tolerant som den rigtige — en fejl giver {} (datoen står alene)
+  hentVielsesSteder: async (ids: string[]) => { vielser.stederKald.push(ids); return vielser.stederFejl ? {} : vielser.steder; },
+  hentParKilder: async () => vielser.kilder,
 }));
 vi.mock('../lazyMaps', () => ({
   ExpandableMiniMap: ({ points }: { points: unknown[] }) => <div data-testid="livsrejse">{points.length} steder</div>,
@@ -99,7 +106,7 @@ const props = (o: Partial<Parameters<typeof PersonSide>[0]> = {}) => ({
 });
 
 describe('PersonSide', () => {
-  beforeEach(() => { vielser.svar = {}; vielser.kald = []; });
+  beforeEach(() => { vielser.svar = {}; vielser.kald = []; vielser.steder = {}; vielser.stederFejl = false; vielser.stederKald = []; vielser.kilder = {}; });
   it('statuslinjen: én linje under årene med titel og adelsnavn; »I Aarbogen« og den gamle titellinje er væk', () => {
     const kV = 'slaegt:1:lineage:5:scheme:canonical';
     const m = {
@@ -367,6 +374,71 @@ describe('PersonSide', () => {
       render(<PersonSide {...props({ model: m, focusId: '392' })} />);
       expect(await within(giftDd()).findByText('⚭ 21. juli 1667')).toBeTruthy();
       expect(within(giftDd()).queryByText('⚭ 1667')).toBeNull();
+    });
+
+    // #737: vielsesstedet og noten om en anden udgaves uenige sted. Opdigtede steder; kilder = source-id'er (D39 = '3').
+    describe('vielsessted', () => {
+      const sted = (stedId: number, navn: string, forfaedre?: number[]) => ({ stedId, navn, detalje: null, faktatype: 'vielse', ...(forfaedre ? { forfaedre } : {}) });
+      const parModel = () => ({ ...model, udgaver: [D39, D18], ...buildModel({ persons: [person('392', 'Conrad Reventlow', 1644), person('815', 'Anna Margrethe Gabel')],
+        unions: [{ id: 'f265', p1: '392', p2: '815', p2_name: null, year: null }, { id: 'f300', p1: '392', p2: '815', p2_name: null, year: null }],
+        parentChild: [] }) } as unknown as Model);
+
+      it('dato og sted: stedet står ved datoen', async () => {
+        vielser.svar = { '265': '⚭ 21. juli 1667' };
+        vielser.steder = { '265': { sted: sted(10, 'Nordby'), kilder: ['1'] } };
+        render(<PersonSide {...props({ model: parModel(), focusId: '392' })} />);
+        expect(await within(giftDd()).findByText('⚭ 21. juli 1667 · Nordby')).toBeTruthy();
+        expect(vielser.stederKald.at(-1)?.slice().sort()).toEqual(['265', '300']);
+      });
+
+      it('kun sted (ingen dato): stedet vises alligevel', async () => {
+        vielser.steder = { '265': { sted: sted(10, 'Nordby'), kilder: ['1'] } };
+        render(<PersonSide {...props({ model: parModel(), focusId: '392' })} />);
+        expect(await within(giftDd()).findByText('⚭ Nordby')).toBeTruthy();
+      });
+
+      it.each([
+        ['samme dato', { '265': '⚭ 21. juli 1667', '300': '⚭ 21. juli 1667' }, 'DAA 1939 har samme dato, men angiver stedet: Sydby'],
+        ['anden dato', { '265': '⚭ 21. juli 1667', '300': '⚭ 1667' }, 'DAA 1939 angiver stedet: Sydby'],
+      ])('uenige steder, %s: nyeste udgaves sted og en note om den ældres', async (_n, datoer, note) => {
+        vielser.svar = datoer;
+        vielser.steder = { '265': { sted: sted(10, 'Nordby'), kilder: ['1'] }, '300': { sted: sted(11, 'Sydby'), kilder: ['3'] } };
+        render(<PersonSide {...props({ model: parModel(), focusId: '392' })} />);
+        expect(await within(giftDd()).findByText(note)).toBeTruthy();
+        expect(within(giftDd()).getByText('⚭ 21. juli 1667 · Nordby')).toBeTruthy();
+      });
+
+      it('uenig vielses- og skilsmissedato: nyeste udgaves vises, og den ældres står som noter', async () => {
+        vielser.svar = { '265': '⚭ 1667', '300': '⚭ 1668' };
+        vielser.kilder = { '265': { vielse: ['1'], skilsmisse: ['1'] }, '300': { vielse: ['3'], skilsmisse: ['3'] } };
+        const aar = (a: string) => ({ dateMin: `${a}-01-01`, dateMax: `${a}-12-31` });
+        const m = { ...parModel(), skilsmisser: { '265': aar('1670'), '300': aar('1672') } } as Model;
+        render(<PersonSide {...props({ model: m, focusId: '392' })} />);
+        expect(await within(giftDd()).findByText('DAA 1939 skriver: ⚭ 1668')).toBeTruthy();
+        expect(within(giftDd()).getByText('DAA 1939 skriver: skilt 1672')).toBeTruthy();
+        expect(within(giftDd()).getByText(/⚭ 1667/)).toBeTruthy();
+      });
+
+      it('over-/underordnet sted giver ingen note', async () => {
+        vielser.steder = { '265': { sted: sted(10, 'Nordby', [11]), kilder: ['1'] }, '300': { sted: sted(11, 'Egnen'), kilder: ['3'] } };
+        render(<PersonSide {...props({ model: parModel(), focusId: '392' })} />);
+        expect(await within(giftDd()).findByText('⚭ Nordby')).toBeTruthy();
+        expect(within(giftDd()).queryByText(/angiver stedet/)).toBeNull();
+      });
+
+      it('nyeste udgave uden sted: den ældres sted bruges, uden note', async () => {
+        vielser.steder = { '300': { sted: sted(11, 'Sydby'), kilder: ['3'] } };
+        render(<PersonSide {...props({ model: parModel(), focusId: '392' })} />);
+        expect(await within(giftDd()).findByText('⚭ Sydby')).toBeTruthy();
+        expect(within(giftDd()).queryByText(/angiver stedet/)).toBeNull();
+      });
+
+      it('fejl i stedopslaget: datoen står alene', async () => {
+        vielser.stederFejl = true;
+        vielser.svar = { '265': '⚭ 21. juli 1667' };
+        render(<PersonSide {...props({ model: parModel(), focusId: '392' })} />);
+        expect(await within(giftDd()).findByText('⚭ 21. juli 1667')).toBeTruthy();
+      });
     });
 
     it('ægteskab uden vielsesfakta: ingen ⚭', async () => {

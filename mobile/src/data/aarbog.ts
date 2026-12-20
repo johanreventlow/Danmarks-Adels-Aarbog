@@ -19,6 +19,7 @@ export function useAarbogFeedgrundlag() {
   const feedPins = useStore((s) => s.feedPins);
   const biosStatus = useStore((s) => s.biosStatus);
   const loadEpoch = useStore((s) => s.loadEpoch);
+  const fornyetEpoch = useStore((s) => s.fornyetEpoch);
   const billedPersoner = useMemo(() => (aux ? personerMedBillede(aux) : undefined), [aux]);
 
   const bygFeed = useCallback((inputs: FeedInputs) => {
@@ -34,7 +35,7 @@ export function useAarbogFeedgrundlag() {
     rawMedia: (id ? aux?.mediaBy[id] : undefined) ?? INGEN_MEDIER,
   }), [model, aux]);
 
-  return { harModel: model !== null, biosStatus, loadEpoch, bygFeed, personTilKort };
+  return { harModel: model !== null, biosStatus, loadEpoch, fornyetEpoch, bygFeed, personTilKort };
 }
 
 // Projektejeren 6/12: forsiden har ikke længere Dagens blad. Mobilen bruger derfor samme drosling som web,

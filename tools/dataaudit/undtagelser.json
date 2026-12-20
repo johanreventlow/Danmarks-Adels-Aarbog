@@ -1,0 +1,746 @@
+[
+ {
+  "kontrol": "K1-05",
+  "noegle": "265:559:815:foedt_efter_moders_doed",
+  "grund": "Armgard Margrethe, f. 1679, moder død 1678 står sådan i begge bøger",
+  "reference": "docs/decisions.md"
+ },
+ {
+  "kontrol": "K1-11",
+  "noegle": "265:1203:815:foedt_efter_moders_doed",
+  "grund": "Armgard Margrethe (kendt)",
+  "reference": "docs/decisions.md"
+ },
+ {
+  "kontrol": "K1-11",
+  "noegle": "540:1203:815:foedt_efter_moders_doed",
+  "grund": "Armgard Margrethe (kendt)",
+  "reference": "docs/decisions.md"
+ },
+ {
+  "kontrol": "K1-11",
+  "noegle": "540:559:815:foedt_efter_moders_doed",
+  "grund": "Armgard Margrethe (kendt)",
+  "reference": "docs/decisions.md"
+ },
+ {
+  "kontrol": "K1-03",
+  "noegle": "451:over100",
+  "grund": "Levealder 101 år (29. sept. 1911 - 21. jan. 2013) er plausibel og står som sådan i 2018-20-teksten; ikke slået op i PDF",
+  "reference": "narrative 2018-20"
+ },
+ {
+  "kontrol": "K1-04",
+  "noegle": "451:1341:451:over100",
+  "grund": "Samme person som ovenfor (1939-rækken har kun fødsel, 2018-20-rækken død)",
+  "reference": "se K1-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f714",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f717",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f718",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f719",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f720",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f721",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f722",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f723",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f724",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f725",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f726",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f727",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f728",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f729",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f730",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f731",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f732",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f733",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f735",
+  "grund": "Tom/én-parts-familie: bevidst mål for importens forældrepåstande",
+  "reference": "brief; decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f548",
+  "grund": "Kendt trolovelse",
+  "reference": "#587"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f734",
+  "grund": "Bogen nævner ikke ægteskabet; børnene bliver hos faderen",
+  "reference": "decisions 2026-12-03 (#609)"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f39",
+  "grund": "Kilde-1-familie med én part og børn: anden forælder ukendt i bogen",
+  "reference": "decisions 2026-12-03 (#609)"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f51",
+  "grund": "Kilde-1-familie med én part og børn: anden forælder ukendt i bogen",
+  "reference": "decisions 2026-12-03 (#609)"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f61",
+  "grund": "Kilde-1-familie med én part og børn: anden forælder ukendt i bogen",
+  "reference": "decisions 2026-12-03 (#609)"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f74",
+  "grund": "Kilde-1-familie med én part og børn: anden forælder ukendt i bogen",
+  "reference": "decisions 2026-12-03 (#609)"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f9",
+  "grund": "Kilde-1-familie med én part og børn: anden forælder ukendt i bogen",
+  "reference": "decisions 2026-12-03 (#609)"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f123",
+  "grund": "Kilde-1-familie med én part og børn: anden forælder ukendt i bogen",
+  "reference": "decisions 2026-12-03 (#609)"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f132",
+  "grund": "Kilde-1-familie med én part og børn: anden forælder ukendt i bogen",
+  "reference": "decisions 2026-12-03 (#609)"
+ },
+ {
+  "kontrol": "K2-07",
+  "noegle": "f133",
+  "grund": "Kilde-1-familie med én part og børn: anden forælder ukendt i bogen",
+  "reference": "decisions 2026-12-03 (#609)"
+ },
+ {
+  "kontrol": "K2-11",
+  "noegle": "p42",
+  "grund": "Reymar kaldet Keye (2018-20 nr. 15b): »nævnes 1355«, ingen forældre i bogen",
+  "reference": "DAA 2018-20 s. 7/16 (work/raw_full.txt linje 357 og 700)"
+ },
+ {
+  "kontrol": "K2-11",
+  "noegle": "p73",
+  "grund": "Henneke (2018-20 nr. 41b): »til samme generation hørte formentlig«, ingen forældre i bogen",
+  "reference": "DAA 2018-20 s. 7/16 (work/raw_full.txt linje 357 og 700)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g1",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g40",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g41",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g51",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g52",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g53",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g54",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g72",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g91",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g172",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g246",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g257",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g268",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g279",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g290",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g1437",
+  "grund": "Middelalderlig stamfader/slægtens første led uden forældre i bogen",
+  "reference": "decisions 2026-12-03 (#536)"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g42",
+  "grund": "Reymar: se K2-11",
+  "reference": "DAA 2018-20 nr. 15b"
+ },
+ {
+  "kontrol": "K2-14",
+  "noegle": "g73",
+  "grund": "Henneke: se K2-11",
+  "reference": "DAA 2018-20 nr. 41b"
+ },
+ {
+  "kontrol": "K2-12",
+  "noegle": "g265:g272",
+  "grund": "Forskellige forældre (fader 245 hhv. 252), samme fødselsår 1666: to personer",
+  "reference": "databasen (family_member), ikke slået op i tekst"
+ },
+ {
+  "kontrol": "K2-12",
+  "noegle": "g112:g123",
+  "grund": "Forskellige forældre (familie 67 hhv. 78): to Anna Reventlow",
+  "reference": "databasen"
+ },
+ {
+  "kontrol": "K3-02",
+  "noegle": "11729-12375",
+  "grund": "1939-oplysningen »afgik 1746« skal stå ved siden af † 1777 (projektejerens afgørelse)",
+  "reference": "docs/reviews/match-1939-2018-20-2026-11-16.md l. 162-167"
+ },
+ {
+  "kontrol": "K3-10",
+  "noegle": "202-948:død",
+  "grund": "Samme sag som K3-02",
+  "reference": "docs/reviews/match-1939-2018-20-2026-11-16.md l. 162-167"
+ },
+ {
+  "kontrol": "K3-11",
+  "noegle": "9688",
+  "grund": "Stedet står før datoen: »boede 1754 ugift i Ekernförde, hvor hun † 10 Nov. 1764«",
+  "reference": "DAA 1939 s. 526"
+ },
+ {
+  "kontrol": "K4-04",
+  "noegle": "2552",
+  "grund": "Stavemåde: bogen »Holtenklinken«, databasen »Höltenklinken«.",
+  "reference": "DAA 1939, Calamari-linje 1713"
+ },
+ {
+  "kontrol": "K4-05",
+  "noegle": "989",
+  "grund": "Teksten til 929 er skåret forkert (begynder med slutningen af posten); godset er hans eget ifølge »IV B. Hr. Iven, solgte 1352 …«.",
+  "reference": "#587 (tekster, der begynder midt i en sætning)"
+ },
+ {
+  "kontrol": "K4-05",
+  "noegle": "990",
+  "grund": "Teksten til 929 er skåret forkert (begynder med slutningen af posten); godset er hans eget ifølge »IV B. Hr. Iven, solgte 1352 …«.",
+  "reference": "#587 (tekster, der begynder midt i en sætning)"
+ },
+ {
+  "kontrol": "K4-05",
+  "noegle": "991",
+  "grund": "Teksten til 929 er skåret forkert (begynder med slutningen af posten); godset er hans eget ifølge »IV B. Hr. Iven, solgte 1352 …«.",
+  "reference": "#587 (tekster, der begynder midt i en sætning)"
+ },
+ {
+  "kontrol": "K4-05",
+  "noegle": "992",
+  "grund": "Teksten til 929 er skåret forkert (begynder med slutningen af posten); godset er hans eget ifølge »IV B. Hr. Iven, solgte 1352 …«.",
+  "reference": "#587 (tekster, der begynder midt i en sætning)"
+ },
+ {
+  "kontrol": "K4-05",
+  "noegle": "993",
+  "grund": "Teksten til 929 er skåret forkert (begynder med slutningen af posten); godset er hans eget ifølge »IV B. Hr. Iven, solgte 1352 …«.",
+  "reference": "#587 (tekster, der begynder midt i en sætning)"
+ },
+ {
+  "kontrol": "K4-05",
+  "noegle": "994",
+  "grund": "Teksten til 929 er skåret forkert (begynder med slutningen af posten); godset er hans eget ifølge »IV B. Hr. Iven, solgte 1352 …«.",
+  "reference": "#587 (tekster, der begynder midt i en sætning)"
+ },
+ {
+  "kontrol": "K4-06",
+  "noegle": "1/floruit/61,62/7eb38208",
+  "grund": "Samme begivenhed, nævnt i begge poster.",
+  "reference": "narrativ, DAA 2018-20"
+ },
+ {
+  "kontrol": "K4-06",
+  "noegle": "1/floruit/81,84,85,86/9145c98a",
+  "grund": "Fire personer beseglede samme forbundsbrev.",
+  "reference": "citat i hver persons egen tekst"
+ },
+ {
+  "kontrol": "K4-06",
+  "noegle": "1/fødsel/373,374/7fa3c172",
+  "grund": "Samme fødselsdag og -sted; citatet står i begge personers egen tekst (formentlig tvillinger).",
+  "reference": "K4-01 uden træf"
+ },
+ {
+  "kontrol": "K4-06",
+  "noegle": "1/titel/375,522/31176df1",
+  "grund": "To personer med samme navn og titel.",
+  "reference": "K4-01 uden træf"
+ },
+ {
+  "kontrol": "K4-06",
+  "noegle": "1/titel/423,427,429,431,538,541,545,550,552,554,560,561/5ee054b0",
+  "grund": "Samme stilling hos 12 personer.",
+  "reference": "K4-01 uden træf"
+ },
+ {
+  "kontrol": "K4-06",
+  "noegle": "1/begravelse/514,516,523,524/3dfa0a8b",
+  "grund": "Fire bisat samme dag; citatet står i hver persons egen tekst.",
+  "reference": "K4-01 uden træf"
+ },
+ {
+  "kontrol": "K4-06",
+  "noegle": "3/død/956,987/8f900e20",
+  "grund": "Begge faldt 1500 i Ditmarsken ifølge egne poster.",
+  "reference": "narrativ 956 og 987, DAA 1939"
+ },
+ {
+  "kontrol": "K4-06",
+  "noegle": "3/fødsel/1155,1156/deaa53b1",
+  "grund": "Tvillinger (»Tvilling« i 1156).",
+  "reference": "narrativ 1156, DAA 1939"
+ },
+ {
+  "kontrol": "K4-06",
+  "noegle": "3/fødsel/1235,1236/9302a5e5",
+  "grund": "Samme fødselsdag; citatet står i begge personers egen tekst.",
+  "reference": "K4-01 uden træf"
+ },
+ {
+  "kontrol": "K4-06",
+  "noegle": "3/navn/1810,1811,1812/9e9fae95",
+  "grund": "Blokcitat over tre korte poster, som alle tre står i; navnene er rigtige.",
+  "reference": "DAA 1939, Calamari-linje 3877-3884"
+ },
+ {
+  "kontrol": "K4-07",
+  "noegle": "929/3",
+  "grund": "Kendt grænsefejl.",
+  "reference": "#587"
+ },
+ {
+  "kontrol": "K4-07",
+  "noegle": "977/3",
+  "grund": "Kendt grænsefejl (begynder midt i et ord).",
+  "reference": "#587"
+ },
+ {
+  "kontrol": "K4-07",
+  "noegle": "1013/3",
+  "grund": "Kendt grænsefejl (1013/1014).",
+  "reference": "#587"
+ },
+ {
+  "kontrol": "K4-07",
+  "noegle": "1802/3",
+  "grund": "Kendt brudstyk af 986/172.",
+  "reference": "#587"
+ },
+ {
+  "kontrol": "K4-07",
+  "noegle": "1122/3",
+  "grund": "Stavemåde: Cord/Cordt.",
+  "reference": "DAA 1939"
+ },
+ {
+  "kontrol": "K4-03",
+  "noegle": "4696",
+  "grund": "Hustruens data er rigtige; det er mandens tekst, der er afkortet.",
+  "reference": "fund K4-11/4/923; work/raw_full.txt linje 1464-1468"
+ },
+ {
+  "kontrol": "K4-03",
+  "noegle": "4697",
+  "grund": "Hustruens data er rigtige; det er mandens tekst, der er afkortet.",
+  "reference": "fund K4-11/4/923; work/raw_full.txt linje 1464-1468"
+ },
+ {
+  "kontrol": "K4-09",
+  "noegle": "689",
+  "grund": "Noten er rigtig; mandens tekst er afkortet.",
+  "reference": "fund K4-11/4/923"
+ },
+ {
+  "kontrol": "K4-11",
+  "noegle": "34/608",
+  "grund": "Ægteskabet står i børneoverskriften »med Beke von Pogwisch (se nr. 16)«.",
+  "reference": "work/raw_full.txt linje 503"
+ },
+ {
+  "kontrol": "K4-11",
+  "noegle": "40/610",
+  "grund": "Ægteskabet står i børneoverskriften »med Cecilie (Split?) (se nr. 28)«.",
+  "reference": "work/raw_full.txt linje 631"
+ },
+ {
+  "kontrol": "K4-11",
+  "noegle": "613/1684",
+  "grund": "Stavemåde: Wallenstierna/Wallenstjerna.",
+  "reference": "DAA 1939"
+ },
+ {
+  "kontrol": "K4-12",
+  "noegle": "1/102/1622-1629",
+  "grund": "Brødrene ejede sammen; bogen giver begge »(alle 1622-1629)«.",
+  "reference": "work/raw_full.txt linje 2628 og 2633"
+ },
+ {
+  "kontrol": "K4-12",
+  "noegle": "1/103/1622-1629",
+  "grund": "Brødrene ejede sammen; bogen giver begge »(alle 1622-1629)«.",
+  "reference": "work/raw_full.txt linje 2628 og 2633"
+ },
+ {
+  "kontrol": "K4-12",
+  "noegle": "1/104/1622-1629",
+  "grund": "Brødrene ejede sammen; bogen giver begge »(alle 1622-1629)«.",
+  "reference": "work/raw_full.txt linje 2628 og 2633"
+ },
+ {
+  "kontrol": "K4-12",
+  "noegle": "3/116/1692-97",
+  "grund": "Hemmelmark hos 1137 og 1148: bevidst, står i bogen hos begge.",
+  "reference": "decisions 2026-12-02/#587"
+ },
+ {
+  "kontrol": "K4-12",
+  "noegle": "1/116/1692-1697",
+  "grund": "Samme sag i 2018-20 (260 og 272).",
+  "reference": "decisions 2026-12-02/#587"
+ },
+ {
+  "kontrol": "K4-12",
+  "noegle": "1/5/1755-1764",
+  "grund": "Søskende arvede sammen 1755.",
+  "reference": "work/raw_full.txt linje 1608 og 1619"
+ },
+ {
+  "kontrol": "K5-04",
+  "noegle": "narr:738",
+  "grund": "1939-listeform: slutter på dødsår uden punktum (person 1069); kildeteksten er ikke afskåret",
+  "reference": "kildetekst 1939"
+ },
+ {
+  "kontrol": "K5-04",
+  "noegle": "narr:903",
+  "grund": "1939-listeform: slutter på dødsdato uden punktum (person 1234)",
+  "reference": "kildetekst 1939"
+ },
+ {
+  "kontrol": "K5-06",
+  "noegle": "ord:Zülow:683",
+  "grund": "Rigtigt stednavn/slægtsnavn (Wendisch Zülow, Catharina von Zülow), ikke Bülow",
+  "reference": "work/raw_full.txt 1839; 1939 raw.txt 1014"
+ },
+ {
+  "kontrol": "K5-06",
+  "noegle": "ord:Merte:1472",
+  "grund": "Bogen skriver »Merte Breide« (1939), 2018 skriver Mette: stavevariant",
+  "reference": "1939 raw.txt 644"
+ },
+ {
+  "kontrol": "K5-06",
+  "noegle": "ord:Ditlew:539",
+  "grund": "2018-20 trykker »Ludvig Ditlew«",
+  "reference": "work/raw_full.txt 6114"
+ },
+ {
+  "kontrol": "K5-06",
+  "noegle": "ord:Below:701",
+  "grund": "Slægten von Below er rigtig (ikke Bülow)",
+  "reference": "1939 raw.txt 1805; work/raw_full.txt 2426"
+ },
+ {
+  "kontrol": "K5-06",
+  "noegle": "ord:Ejnar:1317",
+  "grund": "Personnavn Ejnar er en gængs stavning",
+  "reference": "decisions: historiske stavemåder er ikke fejl"
+ },
+ {
+  "kontrol": "K5-06",
+  "noegle": "ord:Grove:938",
+  "grund": "Tilnavnet »(Grove)« står i bogen (Henrik Grove)",
+  "reference": "1939 s. 500"
+ },
+ {
+  "kontrol": "K5-07",
+  "noegle": "grp:*:Bartram/Bertram",
+  "grund": "1939 skriver Bertram, 2018-20 Bartram: forskellig udgavestavning, begge i bogen",
+  "reference": "decisions 2026-11-13 (SKRIVEMAADE)"
+ },
+ {
+  "kontrol": "K5-07",
+  "noegle": "grp:*:Eduard/Edvard",
+  "grund": "Ortografiforskel mellem udgaverne",
+  "reference": "decisions 2026-11-13"
+ },
+ {
+  "kontrol": "K5-07",
+  "noegle": "grp:*:Louise/Lovise",
+  "grund": "Ortografiforskel mellem udgaverne",
+  "reference": "decisions 2026-11-13"
+ },
+ {
+  "kontrol": "K5-07",
+  "noegle": "grp:*:Otte/Otto",
+  "grund": "Ortografiforskel mellem udgaverne",
+  "reference": "decisions 2026-11-13"
+ },
+ {
+  "kontrol": "K5-08",
+  "noegle": "alle",
+  "grund": "Titel/gods i navn er kendt og besluttet holdt ude af navnet; rettes ad redaktørliste",
+  "reference": "decisions 2026-10-03; database-current-state §60"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:10943",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:10945",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:11054",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:11075",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:12624",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:12628",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:12630",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:12631",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:12635",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:12639",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:12641",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:12644",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:12646",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:12672",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:12678",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-11",
+  "noegle": "cit:2462",
+  "grund": "Citater er uforanderlige og vises ikke som tekst",
+  "reference": "decisions 2026-12-03"
+ },
+ {
+  "kontrol": "K5-10",
+  "noegle": "person:1780",
+  "grund": "Vises bevidst som »Unavngivet barn«",
+  "reference": "#388, #390"
+ }
+]

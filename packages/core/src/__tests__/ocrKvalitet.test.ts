@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
+  datoGraenserFor,
   normaliserOcrDato,
   filterKvalitetsark,
   sortKvalitetsark,
@@ -281,5 +282,17 @@ describe('sortKvalitetsark', () => {
     const copy = [...rows];
     sortKvalitetsark(rows, 'navn', 'asc');
     expect(rows).toEqual(copy);
+  });
+});
+
+describe('datoGraenserFor (#564, fælles for web og mobil)', () => {
+  it('forstået dato giver grænser og kvalifikator', () => {
+    expect(datoGraenserFor(' ca. 1644 ', 'foedt')).toEqual({ min: '1644-01-01', max: '1644-12-31', qualifier: 'about' });
+  });
+  it('floruit får kvalifikatoren floruit', () => {
+    expect(datoGraenserFor('1680', 'floruit')).toEqual({ min: '1680-01-01', max: '1680-12-31', qualifier: 'floruit' });
+  });
+  it('uforstået tekst giver null (gemmes uden grænser)', () => {
+    expect(datoGraenserFor('s.å.', 'daab')).toBeNull();
   });
 });

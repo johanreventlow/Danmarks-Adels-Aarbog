@@ -6,6 +6,7 @@ import type { supabase } from '../lib/supabase';
 
 export async function fetchFeedPins(
   sb: NonNullable<typeof supabase>,
+  onDegraderet?: () => void,
 ): Promise<FeedPinInput[]> {
   try {
     const rows = await getAll<FeedPinRow>(() =>
@@ -15,6 +16,7 @@ export async function fetchFeedPins(
     return buildFeedPins(rows);
   } catch (error) {
     console.warn('[feedPins] utilgængelig — feed vises ukurateret:', error);
+    onDegraderet?.();
     return [];
   }
 }

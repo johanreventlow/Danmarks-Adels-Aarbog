@@ -86,7 +86,7 @@ async function aabnFlyt(kilde = KILDE) {
 async function vaelgMaal() {
   const felt = dialog().getByLabelText('Mål');
   fireEvent.change(felt, { target: { value: 'Testrup Kirke' } });
-  await userEvent.click(dialog().getByRole('button', { name: /Testrup Kirke .*#4$/ }));
+  await userEvent.click(dialog().getByRole('option', { name: /Testrup Kirke .*#4$/ }));
 }
 
 async function klarMedForventning() {
@@ -304,6 +304,16 @@ it('vælger målet når den relative kilde slettes, mens efteropslaget stadig ve
   expect(screen.getByRole('dialog')).toBeTruthy();
   await act(async () => { frigiv(SAMME_DETALJE); });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('vælger målet og bekræfter skrivningen, når flyttesvaret er uden for kontrakten', async () => {
+  monterSide();
+  await klarMedForventning();
+  vi.mocked(submitChange).mockResolvedValue({ ...SVAR, result: { uventet: true } });
+  await userEvent.click(flyt());
+  expect(await screen.findByText(/begivenheder har nu/)).toBeTruthy();
+  await waitFor(() => expect(vi.mocked(hentStedBrug).mock.lastCall).toEqual(['4']));
+  expect(await brugAf().findByText('Testvielse')).toBeTruthy();
 });
 
 it('rydder en ny afkrydsning ved et vellykket fortryd på samme sted', async () => {

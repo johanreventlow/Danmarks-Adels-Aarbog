@@ -39,3 +39,32 @@ export function mediaCaption(m: { titel?: string | null; kunstner?: string | nul
   const gentaget = !!datering && !!m.titel && !!normTekst(datering) && normTekst(m.titel).includes(normTekst(datering));
   return [m.titel, m.kunstner, gentaget ? null : datering].filter(Boolean).join(' · ');
 }
+
+// Vælg eksisterende billede til et subjekts materiale (web + mobil): kun færdige billeder, som
+// subjektet ikke allerede har. Søgning i titel, kunstner og motiv. Det motiv, der passer til målet
+// (fx våben på et våben), står først; ellers nyeste (højeste id) først.
+export type MedieTilValg = {
+  id: string; titel?: string | null; kunstner?: string | null; slags: string;
+  uploadStatus: string; mimeType?: string | null;
+};
+export function eksisterendeMedierTilValg<T extends MedieTilValg>(
+  alle: readonly T[], udelukkede: ReadonlySet<string>, soeg: string, foretrukketSlags?: string, max = 60,
+): T[] {
+  const q = normTekst(soeg);
+  const nr = (id: string) => Number(id) || 0;
+  return alle
+    .filter((x) => x.uploadStatus === 'klar' && x.mimeType?.startsWith('image/') === true && !udelukkede.has(x.id))
+    .filter((x) => !q || normTekst(`${x.titel ?? ''} ${x.kunstner ?? ''} ${mediaSlagsLabel(x.slags)}`).includes(q))
+    .sort((a, b) => {
+      const fa = a.slags === foretrukketSlags ? 0 : 1;
+      const fb = b.slags === foretrukketSlags ? 0 : 1;
+      return fa - fb || nr(b.id) - nr(a.id);
+    })
+    .slice(0, max);
+}
+
+// Motivet, der passer til et mål i materialet (objekt_type i basen eller 'person').
+const FORETRUKKET_SLAGS: Record<string, string> = { coat_of_arms: 'våben', lineage: 'våben', estate: 'gods', person: 'portræt' };
+export function foretrukketMedieSlags(maalType: string): string | undefined {
+  return FORETRUKKET_SLAGS[maalType];
+}

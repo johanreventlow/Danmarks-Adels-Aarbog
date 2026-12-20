@@ -10,7 +10,7 @@ DO $t1$
 DECLARE v_koder text; v_state text; v_msg text; v_antal bigint;
 BEGIN
   SELECT string_agg(v.code, ',' ORDER BY v.code COLLATE "C") INTO v_koder FROM public.vocab v WHERE v.scheme = 'estate_slags';
-  IF v_koder IS DISTINCT FROM 'baroni,grevskab,gård,ikke_gods,stamhus' THEN
+  IF v_koder IS DISTINCT FROM 'baroni,byejendom,grevskab,gård,ikke_gods,stamhus' THEN
     RAISE EXCEPTION 'GODSER_T1: vocab estate_slags er »%«', v_koder;
   END IF;
 
@@ -389,6 +389,45 @@ BEGIN
     'ESTATE_HOERER_UNDER_ART', 'majorat med gårde under sig mister sin art');
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, NULL)', eg, '__t3_gaard__'),
     '23514', 'ESTATE_HOERER_UNDER_ART', 'red_saet_estate fjerner arten fra en gård under et majorat');
+  -- Byejendom (spec 2026-12-20): en gård under et majorat må skifte gård ↔ byejendom, men ikke til andet.
+  UPDATE public.estate SET slags = 'byejendom' WHERE id = eg;
+  PERFORM pg_temp.g471_afvist(format('UPDATE public.estate SET slags = NULL WHERE id = %s', eg),
+    'ESTATE_HOERER_UNDER_ART', 'byejendom med hører_under mister sin art');
+  PERFORM pg_temp.g471_afvist(format('UPDATE public.estate SET slags = %L WHERE id = %s', 'ikke_gods', eg),
+    'ESTATE_HOERER_UNDER_ART', 'byejendom med hører_under bliver ikke_gods');
+  PERFORM pg_temp.g471_afvist(format('UPDATE public.estate SET slags = %L WHERE id = %s', 'grevskab', eg),
+    'ESTATE_HOERER_UNDER_ART', 'byejendom med hører_under bliver et grevskab');
+  UPDATE public.estate SET slags = 'gård' WHERE id = eg;
+  -- Et majorat, der har gårde under sig, kan ikke blive en byejendom (kun grevskab, baroni og stamhus).
+  PERFORM pg_temp.g471_afvist(format('UPDATE public.estate SET slags = %L WHERE id = %s', 'byejendom', em),
+    'ESTATE_HOERER_UNDER_ART', 'majorat med gårde under sig bliver en byejendom');
+  -- hører_under: byejendom → stamhus accepteres; NULL-art og ikke_gods som underliggende afvises.
+  DECLARE bj bigint; bn bigint; bi bigint; r_bj bigint;
+  BEGIN
+    INSERT INTO public.estate(navn, slags) VALUES ('__t3_byejendom__', 'byejendom') RETURNING id INTO bj;
+    INSERT INTO public.estate(navn, slags) VALUES ('__t3_uden_art__', NULL) RETURNING id INTO bn;
+    INSERT INTO public.estate(navn, slags) VALUES ('__t3_ikke__', 'ikke_gods') RETURNING id INTO bi;
+    UPDATE public.estate SET slags = 'stamhus' WHERE id = em;
+    INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
+      VALUES ('estate',bj,'estate',em,'hører_under') RETURNING id INTO r_bj;
+    PERFORM pg_temp.g471_afvist(format($s$INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
+      VALUES ('estate',%s,'estate',%s,'hører_under')$s$, bn, em), 'ESTATE_HOERER_UNDER_ART', 'gods uden art hører under stamhus');
+    PERFORM pg_temp.g471_afvist(format($s$INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
+      VALUES ('estate',%s,'estate',%s,'hører_under')$s$, bi, em), 'ESTATE_HOERER_UNDER_ART', 'ikke_gods hører under stamhus');
+    -- gård → byejendom → gård under et majorat, og en byejendom kan ikke blive NULL/ikke_gods/grevskab.
+    UPDATE public.estate SET slags = 'gård' WHERE id = bj;
+    UPDATE public.estate SET slags = 'byejendom' WHERE id = bj;
+    PERFORM pg_temp.g471_afvist(format('UPDATE public.estate SET slags = NULL WHERE id = %s', bj),
+      'ESTATE_HOERER_UNDER_ART', 'byejendom under stamhus mister sin art');
+    PERFORM pg_temp.g471_afvist(format('UPDATE public.estate SET slags = %L WHERE id = %s', 'ikke_gods', bj),
+      'ESTATE_HOERER_UNDER_ART', 'byejendom under stamhus bliver ikke_gods');
+    PERFORM pg_temp.g471_afvist(format('UPDATE public.estate SET slags = %L WHERE id = %s', 'grevskab', bj),
+      'ESTATE_HOERER_UNDER_ART', 'byejendom under stamhus bliver grevskab');
+    -- En byejendom kan ikke selv have gods under sig (objektet skal være et majorat).
+    PERFORM pg_temp.g471_afvist(format($s$INSERT INTO public.relation(subjekt_type,subjekt_id,objekt_type,objekt_id,rolle)
+      VALUES ('estate',%s,'estate',%s,'hører_under')$s$, eg, bj), 'ESTATE_HOERER_UNDER_ART', 'gård hører under byejendom');
+    DELETE FROM public.relation WHERE id = r_bj;
+  END;
   -- Lovligt: et majorat skifter mellem majoratsformer, en gård omdøbes, og en no-op-UPDATE af slags.
   UPDATE public.estate SET slags = 'baroni' WHERE id = em;
   UPDATE public.estate SET slags = slags WHERE id = eg;
@@ -1092,6 +1131,23 @@ BEGIN
     PERFORM pg_temp.g471_afvist_som(k, format('SELECT public.red_hoerer_under(%s, %s, NULL, %s, %L)', g1, m1, src, 'c'),
       'P0001', 'Kun redaktion', 'red_hoerer_under');
   END LOOP;
+
+  -- (0b) Byejendom (spec 2026-12-20) gennem redaktørens egne writere: red_saet_estate sætter arten, og red_hoerer_under
+  -- accepterer byejendommen som den underordnede under et majorat.
+  DECLARE bj bigint; r_bj bigint;
+  BEGIN
+    INSERT INTO public.estate(navn, slags) VALUES ('__t5_bye_før__', NULL) RETURNING id INTO bj;
+    PERFORM pg_temp.g471_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L)', bj, '__t5_byejendommen__', 'byejendom'));
+    IF NOT EXISTS (SELECT 1 FROM public.estate WHERE id = bj AND navn = '__t5_byejendommen__' AND slags = 'byejendom') THEN
+      RAISE EXCEPTION 'GODSER_T5: red_saet_estate satte ikke arten byejendom';
+    END IF;
+    SELECT id INTO r_bj FROM pg_temp.g471_kald(format('public.red_hoerer_under(%s, %s, %L, %s, %L)', bj, m1, '1700-1750', src, '__t5_byejendom under grevskabet__'));
+    IF NOT EXISTS (SELECT 1 FROM public.relation r WHERE r.id = r_bj AND r.subjekt_id = bj AND r.objekt_id = m1
+                      AND r.rolle = 'hører_under' AND r.periode_raw = '1700-1750') THEN
+      RAISE EXCEPTION 'GODSER_T5: red_hoerer_under gav ikke relationen byejendom → majorat';
+    END IF;
+    PERFORM pg_temp.g471_kraev_evidens(r_bj, 'hører_under', '1700-1750', src, 'primær', NULL, '__t5_byejendom under grevskabet__', 'byejendom hører under');
+  END;
 
   -- (a) gård → majorat med periode, påstand, afklaret konklusion og citation med kilde og citat.
   SELECT id, cs INTO v_h, v_cs_h FROM pg_temp.g471_kald(
