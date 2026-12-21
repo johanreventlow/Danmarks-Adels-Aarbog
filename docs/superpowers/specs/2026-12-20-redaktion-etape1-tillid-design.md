@@ -118,7 +118,7 @@ Tidskravet gælder hele den flettede første side.
 1. sættet er ikke selv en fortrydelse og ikke allerede fortrudt;
 2. operationen står på en fast liste i `packages/core` over handlinger, som redaktionen selv kan udføre på én post;
 3. hele sættets hændelser passer til handlingen. Operationsnavnet er ikke nok: `steder` dækker både en navnerettelse og
-   en sammenlægning. `red_historik` returnerer derfor `handling`, udledt af operation og samtlige hændelser i sættet, og
+   en sammenlægning. `red_historik` returnerer derfor `handling`, udledt af operation og samtlige hændelser i sættet, også hvor mange rækker det rører (en ceremoni, der kalder samme funktion for mange poster i ét sæt, får ingen handling), og
    listen i punkt 2 bruger den. Kan handlingen ikke udledes entydigt, vises ingen knap;
 4. tekstpubliceringer bruger deres egen vej.
 
