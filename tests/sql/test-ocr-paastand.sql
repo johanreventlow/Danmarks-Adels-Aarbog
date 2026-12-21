@@ -102,7 +102,7 @@ DECLARE
   v_p bigint:=-2871; v_s bigint:=-2871; m jsonb; v_post jsonb; v_run uuid;
   a_foed bigint; a_navn bigint; a_ufort bigint; a_egen bigint; a_fri bigint; a_delt bigint; a_ff bigint;
   a_anker bigint; a_bund bigint; i_bund uuid; a_titel bigint; a_valgt_egen bigint; a_egen_ovenpaa bigint;
-  r jsonb; a record; v_cs bigint; h record; v_ny jsonb;
+  r jsonb; a record; v_cs bigint; h record; v_ny jsonb; a_fem bigint; v_gl record;
 BEGIN
   PERFORM pg_temp.f5b_actor(v_actor);
   INSERT INTO auth.users(id,email) VALUES (v_medlem,'medlem@ocrp.invalid');
@@ -157,6 +157,7 @@ BEGIN
   PERFORM set_config('app.change_set_id','',true);
   SELECT * INTO a FROM assertion WHERE id=a_foed;
   IF a.date_raw<>'25 Marts 157' OR a.date_min IS NOT NULL OR a.date_max IS NOT NULL OR a.date_qualifier IS NOT NULL
+     OR a.date_certainty IS NOT NULL
      OR (SELECT count(*) FROM paastand_korrektion WHERE assertion_id=a_foed)<>1
      OR (SELECT visning_foedt FROM person WHERE id=v_p) IS DISTINCT FROM '25 Marts 157' THEN
     RAISE EXCEPTION 'OCRP_TEST_FORTRYD: %',to_jsonb(a);
@@ -271,6 +272,36 @@ BEGIN
 
   IF (SELECT count(*) FROM paastand_korrektion WHERE grund='ocr')<>5 THEN
     RAISE EXCEPTION 'OCRP_TEST_ANTAL: %',(SELECT count(*) FROM paastand_korrektion WHERE grund='ocr');
+  END IF;
+
+  -- (g) Fortrydelse, hvor alle fem datokolonner havde en værdi, og rettelsen ændrede dem alle (egen person, efter
+  -- tællingen, så de øvrige afsnit ikke berøres).
+  INSERT INTO person(id,levende,privat,status) VALUES (-2874,false,false,'ocrp');
+  a_fem:=pg_temp.op_fakta(-2874,'død','date_raw','2 Maj 17O1 (?)',ARRAY[v_s],'1701-05-02','1701-05-02','uncertain');
+  SELECT date_raw,date_min,date_max,date_qualifier,date_certainty INTO v_gl FROM assertion WHERE id=a_fem;
+  IF v_gl.date_raw IS NULL OR v_gl.date_min IS NULL OR v_gl.date_max IS NULL OR v_gl.date_qualifier IS NULL
+     OR v_gl.date_certainty IS NULL THEN
+    RAISE EXCEPTION 'OCRP_TEST_FEM_FIXTURE: %',to_jsonb(v_gl);
+  END IF;
+  r:=pg_temp.op_ret(v_actor,a_fem,pg_temp.op_forventet(a_fem),
+    '{"date_raw":"3 Maj 1710","date_min":"1710-01-01","date_max":"1710-12-31","date_qualifier":"about","date_certainty":"ambiguous"}');
+  SELECT * INTO a FROM assertion WHERE id=a_fem;
+  IF a.date_raw IS NOT DISTINCT FROM v_gl.date_raw OR a.date_min IS NOT DISTINCT FROM v_gl.date_min
+     OR a.date_max IS NOT DISTINCT FROM v_gl.date_max
+     OR a.date_qualifier IS NOT DISTINCT FROM v_gl.date_qualifier
+     OR a.date_certainty IS NOT DISTINCT FROM v_gl.date_certainty THEN
+    RAISE EXCEPTION 'OCRP_TEST_FEM_UAENDRET: %',to_jsonb(a);
+  END IF;
+  PERFORM set_config('app.change_set_id','',true);
+  SET LOCAL ROLE authenticated;
+  PERFORM public.red_fortryd_change_set((r->>'change_set_id')::bigint,false);
+  RESET ROLE;
+  PERFORM set_config('app.change_set_id','',true);
+  SELECT * INTO a FROM assertion WHERE id=a_fem;
+  IF a.date_raw IS DISTINCT FROM v_gl.date_raw OR a.date_min IS DISTINCT FROM v_gl.date_min
+     OR a.date_max IS DISTINCT FROM v_gl.date_max OR a.date_qualifier IS DISTINCT FROM v_gl.date_qualifier
+     OR a.date_certainty IS DISTINCT FROM v_gl.date_certainty THEN
+    RAISE EXCEPTION 'OCRP_TEST_FEM_FORTRYD: %',to_jsonb(a);
   END IF;
 END $ocr$;
 ROLLBACK;
