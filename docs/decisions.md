@@ -27,12 +27,16 @@ Alt andet er bogens, også en påstand uden fundet oprettelse. Fejl går altså 
 
 **Kopier og »hører under« forbliver spærret.** `red_kopier_ejerforhold` og `red_hoerer_under` gengiver bogens udsagn. En
 fejlagtig kopi fjernes ved at fortryde dens oprettelse, og teksten for `ESTATE_HOERER_UNDER_INDBYRDES` siger nu det.
+Undtagelse: en kopi af et forhold, som først er rettet med `red_ret_ejerforhold`, arver rettelsens foranderlige påstand og
+har ingen uforanderlig; den regnes som »ingen« og kan slettes (fortrydeligt). Ingen skærm laver kopier.
 
 **En oprettelse med en senere bogpåstand kan ikke fortrydes.** Fortrydelsen sletter kun sættets egne rækker, så
 `guard_relation_evidence_delete` afviser den, også med `force`. Det er meningen: bogens påstand må ikke miste sit forhold.
 
 **Kendt rest.** Trækkes et ejerforhold tilbage, tilføjes igen, og fortrydes tilbagetrækningen, står det to gange. Der er
 ingen unik-begrænsning på relationer. Det rettes ved at trække det ene tilbage.
+Sletter to sessioner samme forhold samtidig med `red_slet_relation` og `red_slet_oplysning`, kan den ene afvises med
+`40P01` (deadlock) uden tab af data. Ingen skærm kalder `red_slet_oplysning` på et forholds påstand; det hører til #397 R37B-6.
 
 ## BESLUTTET: fortryd af en hel import — vindue, personsletning og kortredaktøren (7b L1b PR 3, 2026-12-20)
 
