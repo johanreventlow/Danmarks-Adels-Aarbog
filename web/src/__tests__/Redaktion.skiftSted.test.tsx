@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   loadModel: vi.fn(),
   submitChange: vi.fn(),
   hentStedRegister: vi.fn(),
+  hentFaktaDetaljer: vi.fn(),
+  hentNavneformer: vi.fn(),
 }));
 
 vi.mock('../data/personPurge', async (importOriginal) => ({
@@ -52,6 +54,8 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
 vi.mock('../data/kortredaktoer', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/kortredaktoer')>()),
   hentStedRegister: mocks.hentStedRegister,
+  hentFaktaDetaljer: mocks.hentFaktaDetaljer,
+  hentNavneformer: mocks.hentNavneformer,
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
@@ -79,6 +83,15 @@ function evidens(...f: FeltEvidens[]) {
   const felter: Record<string, FeltEvidens[]> = {};
   for (const x of f) (felter[x.felt] ??= []).push(x);
   return { felter, koen: null };
+}
+
+const form = (id: string, navneform: string, detalje: string | null) =>
+  ({ id, navneform, detalje, oprindelse: 'import', opslag: true, antal_fakta: 1, detalje_redaktion: false });
+
+// Knappen er først aktiv, når faktummets præcisering (og et evt. måls navneformer) er læst.
+async function klikSkift(dialog: HTMLElement) {
+  await waitFor(() => expect((within(dialog).getByRole('button', { name: 'Skift sted' }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Skift sted' }));
 }
 
 async function aabnKort(titel: string) {
@@ -112,6 +125,8 @@ beforeEach(() => {
     sted('303', 'Fiktivland', 'land'), sted('404', 'Fiktivgaard s.st.', 'relativ_henvisning'),
   ]);
   mocks.submitChange.mockResolvedValue(svar(true));
+  mocks.hentFaktaDetaljer.mockResolvedValue(new Map());
+  mocks.hentNavneformer.mockResolvedValue([]);
 });
 
 describe('Redaktion — Skift sted (#775)', () => {
@@ -161,7 +176,7 @@ describe('Redaktion — Skift sted (#775)', () => {
     fireEvent.click(within(dialog).getByText(/Fiktivgaard Kapel/, { selector: '[role="option"]' }));
     expect((within(dialog).getByLabelText(/Navneform/) as HTMLInputElement).value).toBe('Opdigtby Kirke');
     fireEvent.change(within(dialog).getByLabelText(/Navneform/), { target: { value: 'Kapellet' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Skift sted' }));
+    await klikSkift(dialog);
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     expect(mocks.submitChange.mock.calls[0][0]).toEqual({
       art: 'flytFaktaSted', subjektType: 'place', subjektId: '202',
@@ -178,7 +193,7 @@ describe('Redaktion — Skift sted (#775)', () => {
     expect((within(dialog).getByLabelText(/Navneform/) as HTMLInputElement).value).toBe('');
     fireEvent.change(await within(dialog).findByPlaceholderText('Søg på navn'), { target: { value: 'fiktivgaard' } });
     fireEvent.click(within(dialog).getByText(/Fiktivgaard Kapel/, { selector: '[role="option"]' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Skift sted' }));
+    await klikSkift(dialog);
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({
       art: 'flytFaktaSted', subjektId: '202', payload: { factIds: ['90311'], tilId: '202', navneform: null, detalje: null },
@@ -199,7 +214,7 @@ describe('Redaktion — Skift sted (#775)', () => {
     const dialog =await screen.findByRole('dialog');
     fireEvent.change(await within(dialog).findByPlaceholderText('Søg på navn'), { target: { value: 'fiktivgaard' } });
     fireEvent.click(within(dialog).getByText(/Fiktivgaard Kapel/, { selector: '[role="option"]' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Skift sted' }));
+    await klikSkift(dialog);
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Øvetilstand: ville/));
     expect(screen.queryByRole('dialog')).not.toBeNull();
@@ -215,11 +230,59 @@ describe('Redaktion — Skift sted (#775)', () => {
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(await within(dialog).findByPlaceholderText('Søg på navn'), { target: { value: 'fiktivgaard' } });
     fireEvent.click(within(dialog).getByText(/Fiktivgaard Kapel/, { selector: '[role="option"]' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Skift sted' }));
+    await klikSkift(dialog);
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: false, role: 'redaktion' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(mocks.fetchPersonEvidence).toHaveBeenCalledTimes(2));
+  });
+
+  describe('eksisterende præcisering (detalje)', () => {
+    const DET = 'i slotskapellet';
+    const FORM = 'i slotskapellet på Opdigtby Kirke';
+    beforeEach(() => {
+      mocks.hentFaktaDetaljer.mockResolvedValue(new Map([['90311', DET]]));
+      mocks.hentNavneformer.mockImplementation(async (id: string) => (id === '101' ? [form('1', FORM, DET)] : []));
+    });
+    const aabnOgVaelg = async () => {
+      await aabnKort('1 oplysning');
+      fireEvent.click(await screen.findByRole('button', { name: 'Skift sted' }));
+      const dialog = await screen.findByRole('dialog');
+      await within(dialog).findByText(`Præcisering: ${DET}`);
+      fireEvent.change(await within(dialog).findByPlaceholderText('Søg på navn'), { target: { value: 'fiktivgaard' } });
+      fireEvent.click(within(dialog).getByText(/Fiktivgaard Kapel/, { selector: '[role="option"]' }));
+      return dialog;
+    };
+
+    test('viser præciseringen, og en uændret gem sender detalje sammen med navneformen', async () => {
+      const dialog = await aabnOgVaelg();
+      await waitFor(() => expect((within(dialog).getByLabelText(/Navneform/) as HTMLInputElement).value).toBe(FORM));
+      expect((within(dialog).getByLabelText(/Detalje|Præcisering/) as HTMLInputElement).value).toBe(DET);
+      expect(within(dialog).queryByText(/forsvinder|ændres/)).toBeNull();
+      await klikSkift(dialog);
+      await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+      expect(mocks.submitChange.mock.calls[0][0]).toEqual({
+        art: 'flytFaktaSted', subjektType: 'place', subjektId: '202',
+        payload: { factIds: ['90311'], tilId: '202', navneform: FORM, detalje: DET },
+      });
+    });
+
+    test('tom navneform: advarer om, at præciseringen forsvinder, og sender detalje null', async () => {
+      const dialog = await aabnOgVaelg();
+      await waitFor(() => expect((within(dialog).getByLabelText(/Navneform/) as HTMLInputElement).value).toBe(FORM));
+      fireEvent.change(within(dialog).getByLabelText(/Navneform/), { target: { value: '' } });
+      expect(within(dialog).getByText(/Præciseringen »i slotskapellet« forsvinder/)).toBeTruthy();
+      await klikSkift(dialog);
+      await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+      expect(mocks.submitChange.mock.calls[0][0].payload).toMatchObject({ navneform: null, detalje: null });
+    });
+
+    test('et mål, hvor navneformen allerede har en anden præcisering: advarer om ændringen', async () => {
+      mocks.hentNavneformer.mockImplementation(async (id: string) =>
+        (id === '101' ? [form('1', FORM, DET)] : [form('2', FORM, 'i krypten')]));
+      const dialog = await aabnOgVaelg();
+      expect(await within(dialog).findByText(/Præciseringen ændres fra »i slotskapellet« til »i krypten«/)).toBeTruthy();
+    });
   });
 
   test('PLACE_*-fejl vises på dansk, og dialogen står åben', async () => {
@@ -229,7 +292,7 @@ describe('Redaktion — Skift sted (#775)', () => {
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(await within(dialog).findByPlaceholderText('Søg på navn'), { target: { value: 'fiktivgaard' } });
     fireEvent.click(within(dialog).getByText(/Fiktivgaard Kapel/, { selector: '[role="option"]' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Skift sted' }));
+    await klikSkift(dialog);
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(/skrevet af en import, der stadig kan fortrydes/)).toBeTruthy();
   });
