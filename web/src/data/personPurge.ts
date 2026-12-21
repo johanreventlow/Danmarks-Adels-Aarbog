@@ -92,31 +92,35 @@ export function purgeFejl(e: unknown): { kind: 'retry' | 'blocked' | 'raw' | 'fi
 // Udbakken er autoritativ EFTER commit. Samme oprydning bruges ved sletning og ved genforsøg.
 // Fejl efter DB-sletning er advarsler, også når Storage, læsning eller kvittering kaster.
 export async function executePurgeOprydning(
-  opts: { dryRun: boolean; role?: string; erAktuel?: () => boolean }, deps: PurgeStorageDeps,
+  // `sendt`: et skrivekald i handlingen er allerede sendt (personsletningen forud for oprydningen).
+  opts: { dryRun: boolean; role?: string; erAktuel?: () => boolean; sendt?: boolean }, deps: PurgeStorageDeps,
 ): Promise<PurgeResult> {
   if (opts.role !== 'redaktion') throw new Error('Kun redaktion');
   if (opts.dryRun) return { kind: 'dry-run' };
   const fejl: string[] = [];
+  let sendt = opts.sendt ?? false;
+  const kraev = () => kraevAktuel(opts.erAktuel, sendt);
   try {
     const byBucket = new Map<string, Set<string>>();
-    kraevAktuel(opts.erAktuel);
+    kraev();
     for (const { bucket, sti } of await deps.listOutbox()) {
       if (!byBucket.has(bucket)) byBucket.set(bucket, new Set());
       byBucket.get(bucket)!.add(sti);
     }
     for (const [bucket, paths] of byBucket) {
       try {
-        kraevAktuel(opts.erAktuel);
+        kraev();
+        sendt = true;
         const { data, error } = await deps.removeObjects(bucket, [...paths]);
         if (error) { fejl.push(`${bucket}: ${error.message}`); continue; }
         const confirmed = new Set((data ?? []).map((f) => f.name));
         for (const sti of paths) {
           try {
             if (!confirmed.has(sti)) {
-              kraevAktuel(opts.erAktuel);
+              kraev();
               if (!await deps.objectAbsent(bucket, sti)) { fejl.push(`${bucket}/${sti}: sletning ikke bekræftet`); continue; }
             }
-            kraevAktuel(opts.erAktuel);
+            kraev();
             const ack = await deps.submit({ art: 'kvitterPersonPurgeFil', subjektType: 'storage', subjektId: '',
               payload: { bucket, sti } }, { dryRun: opts.dryRun, role: opts.role });
             if (ack.dryRun) fejl.push(`${bucket}/${sti}: kvittering ikke udført`);
@@ -149,5 +153,5 @@ export async function executeSletHelt(
   const res = await deps.submit({ art: 'sletPersonHelt', subjektType: 'person', subjektId: opts.personId,
     payload: { previewSha256: opts.previewSha256 } }, { dryRun: opts.dryRun, role: opts.role });
   if (res.dryRun) return { kind: 'dry-run' };
-  return executePurgeOprydning(opts, deps);
+  return executePurgeOprydning({ ...opts, sendt: true }, deps);
 }

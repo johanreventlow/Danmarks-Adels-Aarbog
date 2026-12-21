@@ -5,7 +5,7 @@ import {
 } from '../handling';
 import { submitChange, type Change } from '../redaktionWrite';
 import { executeUdrens } from '../mediaUdrens';
-import { executePurgeOprydning } from '../personPurge';
+import { executePurgeOprydning, executeSletHelt } from '../personPurge';
 import { supabase } from '../../supabase';
 import { performUpload } from '../mediaUpload';
 
@@ -20,6 +20,7 @@ const UAFKLARET = 'Vi fik intet svar, så vi ved ikke, om ændringen er gemt. He
 const GEMT = 'Ændringen er gemt, men svaret gik tabt. Hent siden igen, før du fortsætter, så den ikke bliver lavet to gange.';
 const FORRIGE = 'Din forrige ændring blev gemt, selv om svaret gik tabt. Hent igen, og ret derfra.';
 const LOGGET_UD = 'Du er logget ud. Ændringen er ikke gemt.';
+const SE_EFTER = 'Du er logget ud. Se efter, om ændringen er gemt.';
 
 // Modulet husker pr. nøgle og pr. mål på tværs af tests: hver test får sit eget mål.
 let nr = 900001;
@@ -242,15 +243,32 @@ describe('brugerskift', () => {
   it('skifter brugeren efter første RPC, registreres ingen varianter', async () => {
     let aktuel = true;
     rpc.mockImplementation(() => { aktuel = false; return rpcSvar({ data: 900001, error: null }); });
-    await expect(submitChange(upload(), { ...R, erAktuel: () => aktuel })).rejects.toThrow(LOGGET_UD);
+    await expect(submitChange(upload(), { ...R, erAktuel: () => aktuel })).rejects.toThrow(SE_EFTER);
     expect(kald()).toEqual(['red_upload_media']);
   });
 
   it('tabt svar efter brugerskift slås ikke op', async () => {
     let aktuel = true;
     rpc.mockImplementation(() => { aktuel = false; return rpcSvar(TABT); });
-    await expect(submitChange(konklusion(), { ...R, erAktuel: () => aktuel })).rejects.toThrow(LOGGET_UD);
+    await expect(submitChange(konklusion(), { ...R, erAktuel: () => aktuel })).rejects.toThrow(SE_EFTER);
     expect(kald()).toEqual(['red_set_konklusion']);
+  });
+
+  it('en delskrivning med samme nøgle efter et bekræftet kald siger, at der skal ses efter', async () => {
+    baner([OK]);
+    await submitChange(konklusion(), { ...R, noegle: 'delt' });
+    await expect(submitChange(konklusion(), { ...R, noegle: 'delt', erAktuel: () => false })).rejects.toThrow(SE_EFTER);
+  });
+
+  it('personsletningen er sendt: et skift før oprydningen siger, at der skal ses efter', async () => {
+    let aktuel = true;
+    const deps = {
+      submit: vi.fn(async () => { aktuel = false; return { dryRun: false }; }),
+      listOutbox: vi.fn(), removeObjects: vi.fn(), objectAbsent: vi.fn(),
+    };
+    await expect(executeSletHelt({ personId: '900001', previewSha256: 'a'.repeat(64), ...R, erAktuel: () => aktuel }, deps))
+      .rejects.toThrow(SE_EFTER);
+    expect(deps.listOutbox).not.toHaveBeenCalled();
   });
 
   it('udrensning fjerner ingen filer efter et brugerskift', async () => {
@@ -258,7 +276,7 @@ describe('brugerskift', () => {
     const removeObjects = vi.fn(async () => { aktuel = false; return { error: null }; });
     const submit = vi.fn(async () => ({ dryRun: false, result: { stier: [{ bucket: 'a', sti: '1' }, { bucket: 'b', sti: '2' }] } }));
     await expect(executeUdrens({ mediaId: '900001', ...R, erAktuel: () => aktuel }, { submit, removeObjects }))
-      .rejects.toThrow(LOGGET_UD);
+      .rejects.toThrow(SE_EFTER);
     expect(removeObjects).toHaveBeenCalledTimes(1);
   });
 
@@ -272,7 +290,7 @@ describe('brugerskift', () => {
         objectAbsent: skift('objectAbsent', true),
         submit: skift('submit', { dryRun: false }),
       };
-      await expect(executePurgeOprydning({ ...R, erAktuel: () => aktuel }, deps)).rejects.toThrow(LOGGET_UD);
+      await expect(executePurgeOprydning({ ...R, erAktuel: () => aktuel }, deps)).rejects.toThrow(trin === 'listOutbox' ? LOGGET_UD : SE_EFTER);
       const raekke = ['listOutbox', 'removeObjects', 'objectAbsent', 'submit'] as const;
       for (const senere of raekke.slice(raekke.indexOf(trin) + 1)) expect(deps[senere]).not.toHaveBeenCalled();
       if (trin === 'submit') expect(deps.submit).toHaveBeenCalledTimes(1);
@@ -280,15 +298,38 @@ describe('brugerskift', () => {
 });
 
 describe('sletning og øvetilstand', () => {
-  const uden = { subjektType: 'person', subjektId: '' };
-  it.each([
-    'sletOplysning', 'sletRelation', 'sletMediaRelationUdenEvidens', 'sletPerson', 'sletFamilieLink', 'sletStory',
-    'fjernMedia', 'fjernSammeSom', 'fjernIkkeSammeSom', 'fjernFeedPin', 'tilbagetraekFakta', 'fortryd',
-  ] as const)('slet_uden_gyldigt_id_kaster: %s', async (art) => {
+  // Hver slettearts egne id-felter. `v === undefined` er »mangler«.
+  const P = { subjektType: 'person', subjektId: '900001' };
+  const LINK = { art: 'sletFamilieLink', ...P, rolle: 'barn' };
+  const ID_FELTER: [string, (v: string | undefined) => object][] = [
+    ['sletOplysning', (v) => ({ art: 'sletOplysning', ...P, assertionId: v })],
+    ['sletRelation', (v) => ({ art: 'sletRelation', ...P, relationId: v })],
+    ['sletMediaRelationUdenEvidens', (v) => ({ art: 'sletMediaRelationUdenEvidens', ...P, relationId: v })],
+    ['sletPerson', (v) => ({ art: 'sletPerson', subjektType: 'person', subjektId: v ?? '' })],
+    ['sletFamilieLink familyId', (v) => ({ ...LINK, familyId: v, personId: '900002' })],
+    ['sletFamilieLink personId', (v) => ({ ...LINK, familyId: '900002', personId: v })],
+    // storyId er typet som tal; en tom eller manglende værdi prøves, som den er.
+    ['sletStory', (v) => ({ art: 'sletStory', ...P, storyId: v ? Number(v) : v })],
+    ['fjernMedia', (v) => ({ art: 'fjernMedia', ...P, mediaId: v })],
+    ['fjernSammeSom', (v) => ({ art: 'fjernSammeSom', ...P, relationId: v })],
+    ['fjernIkkeSammeSom', (v) => ({ art: 'fjernIkkeSammeSom', ...P, relationId: v })],
+    ['tilbagetraekFakta', (v) => ({ art: 'tilbagetraekFakta', ...P, factId: v })],
+    ['fortryd', (v) => ({ art: 'fortryd', ...P, payload: { changeSetId: v } })],
+  ];
+  const kaster = async (c: object) => {
     for (const role of ['redaktion', 'medlem']) {
-      await expect(submitChange({ art, ...uden }, { dryRun: false, role })).rejects.toThrow('Ufuldstændig ændring');
+      await expect(submitChange(c as Change, { dryRun: false, role })).rejects.toThrow('Ufuldstændig ændring');
     }
     expect(rpc).not.toHaveBeenCalled();
+  };
+
+  it.each(ID_FELTER)('slet_uden_gyldigt_id_kaster: %s', async (_navn, lav) => {
+    for (const v of [undefined, '', 'x', '-1', '0', '1.5']) await kaster(lav(v));
+  });
+
+  // Nøglen er en tekst, ikke et tal: kun en tom eller manglende nøgle er ugyldig.
+  it('slet_uden_gyldigt_id_kaster: fjernFeedPin', async () => {
+    for (const kortNoegle of [undefined, '', '  ']) await kaster({ art: 'fjernFeedPin', ...P, kortNoegle });
   });
 
   it.each([

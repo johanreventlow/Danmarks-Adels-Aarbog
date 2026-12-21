@@ -52,6 +52,7 @@ import {
 } from './data/mediaDedup';
 import { executeMediaMerge, fetchMediaMergeRelationEvidence, findMediaMergeCandidates, mediaMentionFingerprint, sortMediaForQueue } from './data/mediaMerge';
 import { executeUdrens } from './data/mediaUdrens';
+import { LoggetUdFejl } from './data/handling';
 import { executePurgeOprydning, executeSletHelt, purgeStorage } from './data/personPurge';
 import { SletPersonDialog } from './components/SletPersonDialog';
 import { SkiftStedDialog } from './components/SkiftStedDialog';
@@ -394,7 +395,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   erAktuelRef.current = erAktuel;
   const submitChange = useCallback<typeof sendAendring>((change, opts) => (erAktuelRef.current()
     ? sendAendring(change, { ...opts, erAktuel: () => erAktuelRef.current() })
-    : Promise.reject(new Error('Du er logget ud. Ændringen er ikke gemt.'))), []);
+    : Promise.reject(new LoggetUdFejl())), []);
   const stedSpaerre = useRef<Promise<void> | null>(null);
   const [dryRun, setDryRun] = useState(true);
   const [showAnno, setShowAnno] = useState(true);
@@ -1954,7 +1955,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             })}
           </nav>
         ))}
-        {role === 'redaktion' && <PersonPurgeUdbakke dryRun={dryRun} role={role} revision={purgeRevision} onBegynd={begyndSkrivning} />}
+        {role === 'redaktion' && <PersonPurgeUdbakke dryRun={dryRun} role={role} revision={purgeRevision} onBegynd={begyndSkrivning}
+          submitChange={submitChange} erAktuel={() => erAktuelRef.current()} />}
       </div>
     );
   }

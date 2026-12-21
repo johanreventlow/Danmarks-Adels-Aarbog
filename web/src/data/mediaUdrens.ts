@@ -21,7 +21,7 @@ export async function executeUdrens(
   for (const s of stier) byBucket.set(s.bucket, [...(byBucket.get(s.bucket) ?? []), s.sti]);
   const fejl: string[] = [];
   for (const [bucket, paths] of byBucket) {
-    kraevAktuel(opts.erAktuel); // uden for try: et brugerskift er ikke en Storage-advarsel
+    kraevAktuel(opts.erAktuel, true); // uden for try: et brugerskift er ikke en Storage-advarsel
     try {
       const { error } = await deps.removeObjects(bucket, paths);
       if (error) fejl.push(`${bucket}: ${error.message}`);

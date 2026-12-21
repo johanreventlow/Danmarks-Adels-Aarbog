@@ -413,10 +413,10 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     return { fn: 'red_set_haendelse_status', args: { p_haendelse_id: c.haendelseId, p_status: c.status } };
   }
   if (c.art === 'fortryd') {
-    const csId = c.payload?.changeSetId;
+    const csId = parsePostgresBigintId(c.payload?.changeSetId);
     if (csId == null) return null;
     return { fn: 'red_fortryd_change_set',
-             args: { p_change_set_id: Number(csId), p_force: Boolean(c.payload?.force) } };
+             args: { p_change_set_id: csId, p_force: Boolean(c.payload?.force) } };
   }
   if (c.art === 'opretStory') {
     const p = c.payload || {};
@@ -440,8 +440,9 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     return { fn: 'red_set_story_status', args: { p_story_id: c.storyId, p_status: c.storyStatus } };
   }
   if (c.art === 'sletStory') {
-    if (c.storyId == null || !Number.isFinite(c.storyId)) return null;
-    return { fn: 'red_slet_story', args: { p_story_id: c.storyId } };
+    const id = parsePostgresBigintId(c.storyId);
+    if (id == null) return null;
+    return { fn: 'red_slet_story', args: { p_story_id: id } };
   }
   if (c.art === 'setStoryKilder') {
     if (c.storyId == null || !Number.isFinite(c.storyId) || !Array.isArray(c.kilder)) return null;
@@ -570,9 +571,8 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
   // FJERN markering: tilbagetræk fakta-slottets konklusion (status → 'tilbagetrukket'). IKKE
   // sletOplysning — den re-peger til ældste påstand og genopliver markeringen efter Opdatér (HIGH 2).
   if (c.art === 'tilbagetraekFakta') {
-    const raw = (c.factId ?? '').trim();
-    const fid = raw === '' ? NaN : Number(raw); // Number('')===0 → afvis tom/blank eksplicit
-    if (!Number.isFinite(fid)) return null; // afvis "", "x", NaN — ikke kun null
+    const fid = parsePostgresBigintId(c.factId);
+    if (fid == null) return null;
     return { fn: 'red_tilbagetraek_fakta', args: { p_fact_id: fid } };
   }
   if (c.art === 'narrativ') {
@@ -753,8 +753,12 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
   }
   if (c.art === 'setFamilieKonfidens') { const b = famLinkBase(c); if (!b) return null;
     return { fn: 'red_set_familie_konfidens', args: { ...b, p_konfidens: c.konfidens ?? null } }; }
-  if (c.art === 'sletFamilieLink') { const b = famLinkBase(c); if (!b) return null;
-    return { fn: 'red_slet_familie_link', args: b }; }
+  if (c.art === 'sletFamilieLink') {
+    const familie = parsePostgresBigintId(c.familyId);
+    const person = parsePostgresBigintId(c.personId);
+    if (familie == null || person == null || !c.rolle) return null;
+    return { fn: 'red_slet_familie_link', args: { p_family_id: familie, p_person_id: person, p_rolle: c.rolle } };
+  }
   if (c.art === 'setFamilieOrdinal') { const b = famLinkBase(c); if (!b || c.ordinal == null) return null;
     return { fn: 'red_set_familie_ordinal', args: { ...b, p_ordinal: c.ordinal } }; }
   if (c.art === 'sammeSom') {
@@ -763,8 +767,9 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     return { fn: 'red_samme_som', args: { p_alias_id: Number(p.aliasId), p_objekt_id: Number(p.objektId) } };
   }
   if (c.art === 'fjernSammeSom') {
-    if (c.relationId == null) return null;
-    return { fn: 'red_fjern_samme_som', args: { p_relation_id: Number(c.relationId) } };
+    const rid = parsePostgresBigintId(c.relationId);
+    if (rid == null) return null;
+    return { fn: 'red_fjern_samme_som', args: { p_relation_id: rid } };
   }
   if (c.art === 'ikkeSammeSom') {
     const p = c.payload || {};
@@ -772,8 +777,9 @@ export function buildRpcCall(c: Change | VaabenKald): RpcCall | null {
     return { fn: 'red_ikke_samme_som', args: { p_a: Number(p.aId), p_b: Number(p.bId) } };
   }
   if (c.art === 'fjernIkkeSammeSom') {
-    if (c.relationId == null) return null;
-    return { fn: 'red_fjern_ikke_samme_som', args: { p_relation_id: Number(c.relationId) } };
+    const rid = parsePostgresBigintId(c.relationId);
+    if (rid == null) return null;
+    return { fn: 'red_fjern_ikke_samme_som', args: { p_relation_id: rid } };
   }
   if (c.art === 'publicerPersoner') {
     const p = c.payload || {};
@@ -1066,8 +1072,8 @@ function erTabt(error: { code?: string }, status: number | undefined): boolean {
  * Ét skrivekald med handlingens nøgle. `tabt` = vi ved ikke, om det nåede frem.
  * Kaldet bygges af kalderen, så paritetstesten stadig kan læse RPC-navnene.
  */
-async function skrivekald(byg: () => ReturnType<typeof supabase.rpc>, noegle: string, erAktuel?: () => boolean) {
-  kraevAktuel(erAktuel);
+async function skrivekald(byg: () => ReturnType<typeof supabase.rpc>, noegle: string, erAktuel?: () => boolean, sendt = false) {
+  kraevAktuel(erAktuel, sendt);
   const svar = await medFrist(medNoegle(byg(), noegle), SVAR_FRIST_MS);
   if (svar === INTET_SVAR || (svar.error && erTabt(svar.error, svar.status))) return { tabt: true as const };
   if (!svar.error) bekraeftede.set(noegle, (bekraeftede.get(noegle) ?? 0) + 1);
@@ -1076,7 +1082,7 @@ async function skrivekald(byg: () => ReturnType<typeof supabase.rpc>, noegle: st
 
 /** Sandt, når databasen har flere sæt med nøglen, end vi allerede har fået bekræftet. */
 async function fundetIDatabasen(noegle: string, erAktuel?: () => boolean): Promise<boolean> {
-  kraevAktuel(erAktuel);
+  kraevAktuel(erAktuel, true); // opslaget sker kun efter et sendt skrivekald
   const { antal } = await hentMinHandling(noegle);
   if (antal <= (bekraeftede.get(noegle) ?? 0)) return false;
   bekraeftede.set(noegle, antal);
@@ -1092,7 +1098,7 @@ function uafklaret(c: Change, noegle: string): UafklaretFejl {
 async function efterTabtSvar(c: Change, noegle: string, erAktuel?: () => boolean): Promise<void> {
   if (FLERE_TRIN.has(c.art)) throw uafklaret(c, noegle);
   const fundet = await fundetIDatabasen(noegle, erAktuel).catch((e) => {
-    kraevAktuel(erAktuel);
+    kraevAktuel(erAktuel, true);
     console.warn('[redaktion] opslag efter tabt svar fejlede:', e);
     return false;
   });
@@ -1115,7 +1121,9 @@ async function kontrollerForrige(c: Change, besked: string, erAktuel?: () => boo
 export type SubmitValg = {
   dryRun: boolean;
   role?: string;
-  noegle?: string; // én pr. brugerhandling; delskrivninger genbruger den
+  // Én pr. brugerhandling; delskrivninger genbruger den. Et genforsøg efter `UafklaretFejl` skal bruge en ny nøgle,
+  // ellers kan det første, sent landede kald få det andet til at ligne gemt.
+  noegle?: string;
   erAktuel?: () => boolean; // falsk, når brugeren er skiftet
 };
 export type SubmitSvar =
@@ -1159,8 +1167,10 @@ export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitS
   const noegle = opts.noegle ?? nyHandling();
   const { erAktuel } = opts;
   if (opts.dryRun) return { dryRun: true, call, direkte, noegle };
+  // Sand, når et skrivekald i handlingen er sendt: her eller tidligere med samme nøgle.
+  let sendt = bekraeftede.has(noegle);
   const upload = async (fil: Blob, sti: string) => {
-    kraevAktuel(erAktuel);
+    kraevAktuel(erAktuel, sendt);
     await performUpload(fil, sti);
   };
   if (c.art === 'erstatMediaFil') {
@@ -1181,13 +1191,14 @@ export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitS
     Object.assign(new Error(e.message), { code: e.code, details: e.details, hint: e.hint });
   // Forslag og personsletning har ingen tabt-svar-håndtering; alt andet, redaktøren skriver, slås op ved tabt svar.
   if (!direkte || RAA_FEJL.has(c.art)) {
-    kraevAktuel(erAktuel);
+    kraevAktuel(erAktuel, sendt);
     const kald = supabase.rpc(call.fn, call.args);
     const { data, error } = await (direkte ? medNoegle(kald, noegle) : kald);
     if (error) throw fejlFra(error);
     return { dryRun: false, call, direkte, noegle, result: data };
   }
-  const svar = await skrivekald(() => supabase.rpc(call.fn, call.args), noegle, erAktuel);
+  const svar = await skrivekald(() => supabase.rpc(call.fn, call.args), noegle, erAktuel, sendt);
+  sendt = true;
   if (svar.tabt) {
     await efterTabtSvar(c, noegle, erAktuel);
     uafklarede.delete(`${c.art}:${c.subjektId}`);
@@ -1204,7 +1215,7 @@ export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitS
     // ligger i Storage og er registreret; ellers kan en variantfejl efterlade en ufuldstændig
     // 'klar'-række, som kladde-resume-flowet ikke kan reparere.
     const trin = async (byg: () => ReturnType<typeof supabase.rpc>) => {
-      const s = await skrivekald(byg, noegle, erAktuel);
+      const s = await skrivekald(byg, noegle, erAktuel, sendt);
       if (s.tabt) throw uafklaret(c, noegle);
       if (s.error) throw new Error(s.error.message);
     };

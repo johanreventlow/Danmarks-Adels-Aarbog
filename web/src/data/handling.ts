@@ -25,12 +25,15 @@ export function medFrist<T>(kald: PromiseLike<T>, ms: number): Promise<T | typeo
 export class UafklaretFejl extends Error {} // svaret kom aldrig, og intet blev fundet
 export class GemtUdenSvarFejl extends Error {} // ændringen er fundet, men svaret, kalderen skal bruge, er tabt
 export class LoggetUdFejl extends Error {
-  constructor() { super('Du er logget ud. Ændringen er ikke gemt.'); }
+  /** `sendt`: mindst ét skrivekald i handlingen er sendt, så vi kan ikke love, at intet er gemt. */
+  constructor(sendt = false) {
+    super(sendt ? 'Du er logget ud. Se efter, om ændringen er gemt.' : 'Du er logget ud. Ændringen er ikke gemt.');
+  }
 }
 
 /** Spørges før hvert netværkstrin, så en handling ikke skriver videre under en anden bruger. */
-export function kraevAktuel(erAktuel?: () => boolean): void {
-  if (erAktuel && !erAktuel()) throw new LoggetUdFejl();
+export function kraevAktuel(erAktuel?: () => boolean, sendt = false): void {
+  if (erAktuel && !erAktuel()) throw new LoggetUdFejl(sendt);
 }
 
 const OPSLAG_FRIST_MS = 10_000;
