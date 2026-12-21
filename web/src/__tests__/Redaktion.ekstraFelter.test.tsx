@@ -25,6 +25,8 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchPersonFamilie: mocks.fetchPersonFamilie, fetchPersonRelationer: mocks.fetchPersonRelationer, fetchSammeSomLinks: mocks.fetchSammeSomLinks,
   fetchRedPersonMedia: mocks.fetchRedPersonMedia, fetchForaeldreUkendtMarkering: mocks.fetchForaeldreUkendtMarkering,
   fetchForaeldreSlot: mocks.fetchForaeldreSlot, fetchBarnFamilie: mocks.fetchBarnFamilie, fetchForaeldreKonfliktAntal: mocks.fetchForaeldreKonfliktAntal,
+  // Umocket ramte den netværket og loggede efter testens slutning (EnvironmentTeardownError i CI).
+  fetchOverviewMarks: vi.fn().mockResolvedValue({ bySource: new Map(), byNarrative: new Map() }),
 }));
 vi.mock('../data/model', () => ({ loadModel: mocks.loadModel }));
 vi.mock('../data/redaktionWrite', async (importOriginal) => ({
