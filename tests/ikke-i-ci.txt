@@ -74,3 +74,6 @@ tests/sql/test-import-fortryd-upgrade.sh | engangstest før deploy af 7b L1b (i 
 # Redaktion etape 1 (#552): historikkens svartid.
 tests/sql/maal-historik-syntetisk.sql | måling, ikke test; køres lokalt og i generalprøven. Lægger en syntetisk last på en ny lokal testbase og kører maal.sql
 tools/redaktion-etape1-ddl/maal.sql | måling, ikke test; køres lokalt og i generalprøven. Læser kun og udskriver kun tal
+
+# Redaktion etape 1 (#552): prod-scriptets lokale prøve.
+tools/redaktion-etape1-ddl/proev-lokalt.sh | prøver koer-blok.zsh fra ende til anden (argumenter, SHA, før-måling med ni afvigelser, backup, generalprøve, udrulning, efterkontrol, tilbagerulning) på syntetiske baser, der ejes af postgres med prods standardrettigheder. Kræver zsh, macOS (stat -f) og en lokal superbruger over unix-socket, og efterlader seks baser. Grøn lokalt 21/12 (OK proev-lokalt)
