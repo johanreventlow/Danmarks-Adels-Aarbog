@@ -79,12 +79,19 @@ function stedetsRaekker(indhold: StedIndhold, hoejde: ArkHoejde, andreSteder: Na
     .filter((linje) => linje.begivenheder.length > 0);
   if (personlinjer.length || indhold.vielser.length) {
     raekker.push({ art: 'overskrift', noegle: 'begivenheder', tekst: 'Begivenheder her' });
-    for (const linje of personlinjer) {
-      raekker.push({ art: 'begivenhed', noegle: `person:${linje.personId}`, linje });
-    }
-    for (const vielse of indhold.vielser) {
-      raekker.push({ art: 'vielse', noegle: vielse.noegle, vielse });
-    }
+    // Person- og vielsesrækker sorteres samlet efter første viste år (kun de begivenheder, der vises), så navn.
+    const aarAf = (aar: (number | null)[]) => Math.min(Infinity, ...aar.filter((a): a is number => a != null));
+    const sorteret = [
+      ...personlinjer.map((linje) => ({
+        aar: aarAf(linje.begivenheder.map((b) => b.aar)), navn: linje.navn,
+        raekke: { art: 'begivenhed', noegle: `person:${linje.personId}`, linje } as Raekke,
+      })),
+      ...indhold.vielser.map((vielse) => ({
+        aar: vielse.fra ?? Infinity, navn: vielse.partnere[0].navn,
+        raekke: { art: 'vielse', noegle: vielse.noegle, vielse } as Raekke,
+      })),
+    ].sort((a, b) => (a.aar === b.aar ? 0 : a.aar - b.aar) || a.navn.localeCompare(b.navn, 'da'));
+    for (const { raekke } of sorteret) raekker.push(raekke);
   }
 
   if (hoejde === 'hel') {
