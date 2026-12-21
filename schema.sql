@@ -8228,7 +8228,10 @@ CREATE OR REPLACE TRIGGER trg_estate_relation_vagt BEFORE INSERT OR UPDATE ON pu
 -- Fejl: ESTATE_FINDES_IKKE / RELATION_FINDES_IKKE (P0002), ESTATE_NAVN_TOMT (22023), ESTATE_ER_SAMMENLAGT og
 -- ESTATE_FLYT_ROLLE (23514); arten valideres af trg_estate_slags (ESTATE_SLAGS_UKENDT, ESTATE_HOERER_UNDER_ART).
 -- red_saet_estate sætter BÅDE navn og art: p_slags NULL (eller tom) betyder »art ukendt«, ikke »uændret«.
-CREATE OR REPLACE FUNCTION red_saet_estate(p_estate_id bigint, p_navn text, p_slags text)
+-- Versionsvagt (redaktion etape 1, #552): er p_forventet_navn givet, skal navn og art være de forventede (uden mellemrum i
+-- enderne; p_forventet_slags NULL eller tom = forventet uden art), ellers GODS_AENDRET_IMENS (40001). Uden: ingen kontrol.
+CREATE OR REPLACE FUNCTION red_saet_estate(p_estate_id bigint, p_navn text, p_slags text,
+  p_forventet_navn text DEFAULT NULL, p_forventet_slags text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $saet_estate$
 DECLARE v_navn text := btrim(p_navn); v_slags text := nullif(btrim(p_slags), ''); v_gammelt text; v_gammel_slags text;
 BEGIN
@@ -8240,6 +8243,12 @@ BEGIN
   SELECT e.navn, e.slags INTO v_gammelt, v_gammel_slags FROM estate e WHERE e.id = p_estate_id FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % findes ikke', p_estate_id USING ERRCODE = 'P0002';
+  END IF;
+  -- Versionsvagten læser den låste række, før noget andet afgøres (også før »intet at ændre«).
+  IF p_forventet_navn IS NOT NULL
+     AND (btrim(p_forventet_navn) IS DISTINCT FROM btrim(v_gammelt)
+          OR nullif(btrim(p_forventet_slags), '') IS DISTINCT FROM nullif(btrim(v_gammel_slags), '')) THEN
+    RAISE EXCEPTION 'GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det' USING ERRCODE = '40001';
   END IF;
   -- Sammenlign og citér uden mellemrum i enderne: et gammelt navn med mellemrum til sidst er ingen omdøbning.
   v_gammelt := btrim(v_gammelt);
@@ -8264,8 +8273,8 @@ BEGIN
   UPDATE estate SET navn = v_navn, slags = v_slags WHERE id = p_estate_id;
 END
 $saet_estate$;
-REVOKE ALL ON FUNCTION public.red_saet_estate(bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.red_saet_estate(bigint,text,text) TO authenticated;
+REVOKE ALL ON FUNCTION public.red_saet_estate(bigint,text,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_saet_estate(bigint,text,text,text,text) TO authenticated;
 
 -- Flyt et ejerforhold (person → gods) eller et billede (media → gods) til et andet gods. Relationens id ændres ikke, så
 -- påstande, konklusion, citationer og hændelser (haendelse.relation_id) følger med. For et ejerforhold lægges
@@ -30954,8 +30963,14 @@ GRANT EXECUTE ON FUNCTION public.red_sted_brug(bigint) TO authenticated;
 -- p_fjern_qid (redaktøren markerer, at Wikidata-ID'et er forkert). Intet at ændre: intet ændringssæt.
 -- Låse: fortryd/slet-låsen delt, så strukturlåsen (private.steder_struktur_laas), så rækken.
 -- Fejl: KORTRED_UGYLDIG (22023), KORTRED_STED_UKENDT (P0002), KORTRED_7B_AABEN (55000).
+-- Versionsvagt (redaktion etape 1, #552): er mindst én af p_forventet_lat/lon/sikkerhed/qid givet, skal alle fire svare til
+-- stedet (NULL = forventet tom; koordinater med tolerancen 1e-9°, fordi prod udskriver double med 15 cifre).
+-- p_forventet_tom = true: stedet forventes uden punkt, sikkerhed og QID (kilden tæller ikke). Ellers STED_AENDRET_IMENS
+-- (40001). Begge dele på én gang: STED_FORVENTNING_MODSTRIDENDE (22023). Uden forventning: ingen kontrol.
 CREATE OR REPLACE FUNCTION public.red_placer_sted(p_place_id bigint, p_lat double precision, p_lon double precision,
-  p_sikkerhed text, p_fjern_qid boolean DEFAULT false)
+  p_sikkerhed text, p_fjern_qid boolean DEFAULT false,
+  p_forventet_lat double precision DEFAULT NULL, p_forventet_lon double precision DEFAULT NULL,
+  p_forventet_sikkerhed text DEFAULT NULL, p_forventet_qid text DEFAULT NULL, p_forventet_tom boolean DEFAULT false)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_placer_sted$
 DECLARE v_navn text; v_type text; v_lat double precision; v_lon double precision; v_kilde text; v_sik text; v_qid text;
   v_ny_lat double precision; v_ny_lon double precision; v_ny_kilde text; v_ny_sik text; v_ny_qid text; v_flyttet boolean;
@@ -30969,6 +30984,19 @@ BEGIN
     FROM public.place p WHERE p.id = p_place_id FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'KORTRED_STED_UKENDT: sted % findes ikke', p_place_id USING ERRCODE = 'P0002';
+  END IF;
+  -- Versionsvagten læser den låste række, før noget andet afgøres (også før »intet at ændre«).
+  IF num_nonnulls(p_forventet_lat, p_forventet_lon, p_forventet_sikkerhed, p_forventet_qid) > 0 THEN
+    IF coalesce(p_forventet_tom, false) THEN
+      RAISE EXCEPTION 'STED_FORVENTNING_MODSTRIDENDE: p_forventet_tom udelukker p_forventet_lat/lon/sikkerhed/qid' USING ERRCODE = '22023';
+    END IF;
+    IF (p_forventet_lat IS NULL) <> (v_lat IS NULL) OR abs(p_forventet_lat - v_lat) > 1e-9
+       OR (p_forventet_lon IS NULL) <> (v_lon IS NULL) OR abs(p_forventet_lon - v_lon) > 1e-9
+       OR p_forventet_sikkerhed IS DISTINCT FROM v_sik OR p_forventet_qid IS DISTINCT FROM v_qid THEN
+      RAISE EXCEPTION 'STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det' USING ERRCODE = '40001';
+    END IF;
+  ELSIF coalesce(p_forventet_tom, false) AND num_nonnulls(v_lat, v_lon, v_sik, v_qid) > 0 THEN
+    RAISE EXCEPTION 'STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det' USING ERRCODE = '40001';
   END IF;
   IF v_type IN ('land','region') THEN
     RAISE EXCEPTION 'KORTRED_UGYLDIG: et %-sted får ikke et punkt', v_type USING ERRCODE = '22023';
@@ -31028,8 +31056,8 @@ BEGIN
   PERFORM private.saet_stedkoordinat(p_place_id, v_ny_lat, v_ny_lon, v_ny_kilde, v_ny_qid, v_ny_sik, NULL);
 END
 $red_placer_sted$;
-REVOKE ALL ON FUNCTION public.red_placer_sted(bigint,double precision,double precision,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.red_placer_sted(bigint,double precision,double precision,text,boolean) TO authenticated;
+REVOKE ALL ON FUNCTION public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean) TO authenticated;
 
 -- Opret et godssted til et gods uden godssted og sæt dets punkt i samme ændringssæt (subjekt estate). Returnerer det
 -- nye steds id. Et gods, der allerede har et godssted, placeres via sit sted (red_placer_sted).

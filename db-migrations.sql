@@ -18972,8 +18972,10 @@ DECLARE
     to_regprocedure('public.red_reverse_reimport_publication(uuid,uuid)'),
     'public.red_revider_publiceret_person_narrative_record(bigint,bigint,text,text,text)'::regprocedure,
     to_regprocedure('public.red_saet_estate(bigint,text,text)'),  -- #471 godser-fase1, defineres sidst
+    to_regprocedure('public.red_saet_estate(bigint,text,text,text,text)'),  -- redaktion-etape1 (afløser den ovenfor), defineres sidst
     to_regprocedure('public.red_kortredaktoer_liste()'),  -- #602 kortredaktør, defineres i blokken kortredaktoer-602 sidst i filen
     to_regprocedure('public.red_placer_sted(bigint,double precision,double precision,text,boolean)'),  -- #602, som ovenfor
+    to_regprocedure('public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)'),  -- redaktion-etape1 (afløser den ovenfor), defineres sidst
     to_regprocedure('public.red_placer_gods(bigint,double precision,double precision,text)'),  -- #602, som ovenfor
     to_regprocedure('public.red_sted_brug(bigint)'),  -- steder-kontekst, defineres i blokken steder-kontekst sidst i filen
     to_regprocedure('public.red_sted_navneformer(bigint)'),  -- steder-navneform, defineres i blokken steder-navneform sidst i filen
@@ -74225,6 +74227,156 @@ END
 $sammenlaeg_estate$;
 REVOKE ALL ON FUNCTION public.red_sammenlaeg_estate(bigint,bigint) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.red_sammenlaeg_estate(bigint,bigint) TO authenticated;
+
+-- Task 3 (spec afsnit 3c): versionsvagt på gods og sted. Valgfri forventede værdier; uden dem ingen kontrol, så gamle
+-- klienter og ceremonier virker som før. De gamle signaturer fjernes, ellers ser PostgREST to kandidater til samme kald
+-- (de ældre blokke genskaber dem, når hele filen køres igen).
+DROP FUNCTION IF EXISTS public.red_saet_estate(bigint,text,text);
+DROP FUNCTION IF EXISTS public.red_placer_sted(bigint,double precision,double precision,text,boolean);
+
+-- red_saet_estate: er p_forventet_navn givet, skal navn og art være de forventede (uden mellemrum i enderne;
+-- p_forventet_slags NULL eller tom = forventet uden art), ellers GODS_AENDRET_IMENS (40001).
+CREATE OR REPLACE FUNCTION red_saet_estate(p_estate_id bigint, p_navn text, p_slags text,
+  p_forventet_navn text DEFAULT NULL, p_forventet_slags text DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $saet_estate$
+DECLARE v_navn text := btrim(p_navn); v_slags text := nullif(btrim(p_slags), ''); v_gammelt text; v_gammel_slags text;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  IF nullif(v_navn, '') IS NULL THEN
+    RAISE EXCEPTION 'ESTATE_NAVN_TOMT: et gods skal have et navn' USING ERRCODE = '22023';
+  END IF;
+  SELECT e.navn, e.slags INTO v_gammelt, v_gammel_slags FROM estate e WHERE e.id = p_estate_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % findes ikke', p_estate_id USING ERRCODE = 'P0002';
+  END IF;
+  -- Versionsvagten læser den låste række, før noget andet afgøres (også før »intet at ændre«).
+  IF p_forventet_navn IS NOT NULL
+     AND (btrim(p_forventet_navn) IS DISTINCT FROM btrim(v_gammelt)
+          OR nullif(btrim(p_forventet_slags), '') IS DISTINCT FROM nullif(btrim(v_gammel_slags), '')) THEN
+    RAISE EXCEPTION 'GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det' USING ERRCODE = '40001';
+  END IF;
+  -- Sammenlign og citér uden mellemrum i enderne: et gammelt navn med mellemrum til sidst er ingen omdøbning.
+  v_gammelt := btrim(v_gammelt);
+  IF EXISTS (SELECT 1 FROM relation r WHERE r.subjekt_type = 'estate' AND r.subjekt_id = p_estate_id
+                AND r.rolle = 'sammenlagt_i') THEN
+    RAISE EXCEPTION 'ESTATE_ER_SAMMENLAGT: gods % er lagt sammen med et andet gods; ret det i stedet', p_estate_id
+      USING ERRCODE = '23514';
+  END IF;
+  IF v_navn IS NOT DISTINCT FROM v_gammelt AND v_slags IS NOT DISTINCT FROM v_gammel_slags THEN
+    RETURN;  -- intet at ændre: intet ændringssæt
+  END IF;
+  PERFORM begin_change_set('red_saet_estate',
+    format('Rettede gods %s: »%s« (%s) → »%s« (%s)', p_estate_id, v_gammelt, coalesce(v_gammel_slags,'art ukendt'),
+           v_navn, coalesce(v_slags,'art ukendt')), 'estate', p_estate_id);
+  IF v_navn IS DISTINCT FROM v_gammelt AND nullif(v_gammelt, '') IS NOT NULL THEN
+    UPDATE citation c SET citat_tekst = v_gammelt
+      FROM relation r, assertion a
+     WHERE r.objekt_type = 'estate' AND r.objekt_id = p_estate_id AND r.rolle IN ('ejer','medejer','panthaver','forpagter','lejer')
+       AND a.target_type = 'relation' AND a.target_id = r.id
+       AND c.assertion_id = a.id AND c.citat_tekst IS NULL;
+  END IF;
+  UPDATE estate SET navn = v_navn, slags = v_slags WHERE id = p_estate_id;
+END
+$saet_estate$;
+REVOKE ALL ON FUNCTION public.red_saet_estate(bigint,text,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_saet_estate(bigint,text,text,text,text) TO authenticated;
+
+-- red_placer_sted: er mindst én af p_forventet_lat/lon/sikkerhed/qid givet, skal alle fire svare til stedet (NULL =
+-- forventet tom; koordinater med tolerancen 1e-9°, fordi prod udskriver double med 15 cifre). p_forventet_tom = true:
+-- stedet forventes uden punkt, sikkerhed og QID (kilden tæller ikke). Ellers STED_AENDRET_IMENS (40001). Begge dele på én
+-- gang: STED_FORVENTNING_MODSTRIDENDE (22023).
+CREATE OR REPLACE FUNCTION public.red_placer_sted(p_place_id bigint, p_lat double precision, p_lon double precision,
+  p_sikkerhed text, p_fjern_qid boolean DEFAULT false,
+  p_forventet_lat double precision DEFAULT NULL, p_forventet_lon double precision DEFAULT NULL,
+  p_forventet_sikkerhed text DEFAULT NULL, p_forventet_qid text DEFAULT NULL, p_forventet_tom boolean DEFAULT false)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_placer_sted$
+DECLARE v_navn text; v_type text; v_lat double precision; v_lon double precision; v_kilde text; v_sik text; v_qid text;
+  v_ny_lat double precision; v_ny_lon double precision; v_ny_kilde text; v_ny_sik text; v_ny_qid text; v_flyttet boolean;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM private.steder_isolation_vagt('red_placer_sted');
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM private.steder_struktur_laas();
+  SELECT p.navn, p.type, p.lat, p.lon, p.koord_kilde, p.koord_sikkerhed, p.wikidata_qid
+    INTO v_navn, v_type, v_lat, v_lon, v_kilde, v_sik, v_qid
+    FROM public.place p WHERE p.id = p_place_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KORTRED_STED_UKENDT: sted % findes ikke', p_place_id USING ERRCODE = 'P0002';
+  END IF;
+  -- Versionsvagten læser den låste række, før noget andet afgøres (også før »intet at ændre«).
+  IF num_nonnulls(p_forventet_lat, p_forventet_lon, p_forventet_sikkerhed, p_forventet_qid) > 0 THEN
+    IF coalesce(p_forventet_tom, false) THEN
+      RAISE EXCEPTION 'STED_FORVENTNING_MODSTRIDENDE: p_forventet_tom udelukker p_forventet_lat/lon/sikkerhed/qid' USING ERRCODE = '22023';
+    END IF;
+    IF (p_forventet_lat IS NULL) <> (v_lat IS NULL) OR abs(p_forventet_lat - v_lat) > 1e-9
+       OR (p_forventet_lon IS NULL) <> (v_lon IS NULL) OR abs(p_forventet_lon - v_lon) > 1e-9
+       OR p_forventet_sikkerhed IS DISTINCT FROM v_sik OR p_forventet_qid IS DISTINCT FROM v_qid THEN
+      RAISE EXCEPTION 'STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det' USING ERRCODE = '40001';
+    END IF;
+  ELSIF coalesce(p_forventet_tom, false) AND num_nonnulls(v_lat, v_lon, v_sik, v_qid) > 0 THEN
+    RAISE EXCEPTION 'STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det' USING ERRCODE = '40001';
+  END IF;
+  IF v_type IN ('land','region') THEN
+    RAISE EXCEPTION 'KORTRED_UGYLDIG: et %-sted får ikke et punkt', v_type USING ERRCODE = '22023';
+  END IF;
+  IF (p_lat IS NULL) <> (p_lon IS NULL) THEN
+    RAISE EXCEPTION 'KORTRED_UGYLDIG: bredde og længde skal begge gives eller begge udelades' USING ERRCODE = '22023';
+  END IF;
+  IF p_lat IS NULL THEN
+    IF p_sikkerhed IS NOT NULL THEN
+      RAISE EXCEPTION 'KORTRED_UGYLDIG: sikkerhed kan ikke gives, når punktet fjernes' USING ERRCODE = '22023';
+    END IF;
+  ELSE
+    -- BETWEEN er falsk for NaN og for ±Infinity.
+    IF NOT (p_lat BETWEEN -90 AND 90) OR NOT (p_lon BETWEEN -180 AND 180) THEN
+      RAISE EXCEPTION 'KORTRED_UGYLDIG: bredde skal ligge i [-90, 90] og længde i [-180, 180]' USING ERRCODE = '22023';
+    END IF;
+    IF p_sikkerhed IS NULL OR p_sikkerhed NOT IN ('sikker','omtrentlig') THEN
+      RAISE EXCEPTION 'KORTRED_UGYLDIG: sikkerhed skal være sikker eller omtrentlig' USING ERRCODE = '22023';
+    END IF;
+  END IF;
+  IF private.kortred_7b_aaben('place', p_place_id) THEN
+    RAISE EXCEPTION 'KORTRED_7B_AABEN: sted % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', p_place_id
+      USING ERRCODE = '55000';
+  END IF;
+  IF p_lat IS NULL THEN
+    v_ny_lat := NULL; v_ny_lon := NULL; v_ny_sik := NULL; v_ny_kilde := 'redaktoer';
+  ELSE
+    v_flyttet := v_lat IS NULL OR v_lon IS NULL OR abs(p_lat - v_lat) > 1e-6 OR abs(p_lon - v_lon) > 1e-6;
+    IF v_flyttet THEN
+      v_ny_lat := p_lat; v_ny_lon := p_lon; v_ny_kilde := 'redaktoer';
+    ELSE
+      v_ny_lat := v_lat; v_ny_lon := v_lon; v_ny_kilde := v_kilde;
+    END IF;
+    v_ny_sik := p_sikkerhed;
+  END IF;
+  v_ny_qid := CASE WHEN coalesce(p_fjern_qid, false) THEN NULL ELSE v_qid END;
+  IF v_ny_lat IS NOT DISTINCT FROM v_lat AND v_ny_lon IS NOT DISTINCT FROM v_lon
+     AND v_ny_kilde IS NOT DISTINCT FROM v_kilde AND v_ny_sik IS NOT DISTINCT FROM v_sik
+     AND v_ny_qid IS NOT DISTINCT FROM v_qid THEN
+    RETURN;  -- intet at ændre: intet ændringssæt
+  END IF;
+  -- Teksten følger det, der faktisk ændres: punkt fjernet / sat / flyttet, sikkerhed ændret, Wikidata-ID fjernet.
+  PERFORM begin_change_set('kortredaktoer',
+    CASE WHEN p_lat IS NULL AND v_lat IS NOT NULL THEN format('Fjernede punktet for sted %s (%s)', p_place_id, v_navn)
+         WHEN p_lat IS NOT NULL AND (v_lat IS NULL OR v_lon IS NULL) THEN format('Satte punktet for sted %s (%s) på kortet (%s)', p_place_id, v_navn, p_sikkerhed)
+         WHEN p_lat IS NOT NULL AND v_flyttet THEN format('Flyttede punktet for sted %s (%s) på kortet (%s)', p_place_id, v_navn, p_sikkerhed)
+         WHEN p_lat IS NOT NULL AND v_ny_sik IS DISTINCT FROM v_sik THEN format('Ændrede sikkerheden for sted %s (%s) til %s', p_place_id, v_navn, p_sikkerhed)
+         WHEN v_ny_lat IS NOT DISTINCT FROM v_lat AND v_ny_lon IS NOT DISTINCT FROM v_lon
+              AND v_ny_sik IS NOT DISTINCT FROM v_sik AND v_ny_qid IS DISTINCT FROM v_qid
+           THEN format('Fjernede Wikidata-ID for sted %s (%s)', p_place_id, v_navn)  -- kun QID ændres
+         ELSE format('Rettede sted %s (%s)', p_place_id, v_navn) END
+    || CASE WHEN v_ny_qid IS DISTINCT FROM v_qid
+             AND NOT (v_ny_lat IS NOT DISTINCT FROM v_lat AND v_ny_lon IS NOT DISTINCT FROM v_lon
+                      AND v_ny_sik IS NOT DISTINCT FROM v_sik)
+         THEN '; Wikidata-ID fjernet' ELSE '' END,
+    'place', p_place_id);
+  PERFORM private.saet_stedkoordinat(p_place_id, v_ny_lat, v_ny_lon, v_ny_kilde, v_ny_qid, v_ny_sik, NULL);
+END
+$red_placer_sted$;
+REVOKE ALL ON FUNCTION public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean) TO authenticated;
 
 SET LOCAL search_path TO DEFAULT;
 SET LOCAL lock_timeout TO DEFAULT;

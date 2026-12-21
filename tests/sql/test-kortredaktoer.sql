@@ -96,7 +96,7 @@ DO $t0$
 DECLARE f regprocedure; v_rolle text; v_def text;
 BEGIN
   FOREACH f IN ARRAY ARRAY['public.red_kortredaktoer_liste()'::regprocedure,
-                           'public.red_placer_sted(bigint,double precision,double precision,text,boolean)'::regprocedure,
+                           'public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)'::regprocedure,
                            'public.red_placer_gods(bigint,double precision,double precision,text)'::regprocedure,
                            'private.kortred_7b_aaben(text,bigint)'::regprocedure] LOOP
     FOREACH v_rolle IN ARRAY ARRAY['public','anon','authenticated','service_role'] LOOP
@@ -121,7 +121,7 @@ BEGIN
     RAISE EXCEPTION 'FEJL: red_kortredaktoer_liste er ikke STABLE';
   END IF;
   -- Låserækkefølge: fortryd/slet-låsen delt FØR rækken låses (FOR NO KEY UPDATE) FØR begin_change_set.
-  FOREACH f IN ARRAY ARRAY['public.red_placer_sted(bigint,double precision,double precision,text,boolean)'::regprocedure,
+  FOREACH f IN ARRAY ARRAY['public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)'::regprocedure,
                            'public.red_placer_gods(bigint,double precision,double precision,text)'::regprocedure] LOOP
     v_def := pg_get_functiondef(f);
     IF strpos(v_def, 'pg_advisory_xact_lock_shared(hashtextextended(''daa-fortryd-slet'',0))') = 0
@@ -402,6 +402,141 @@ BEGIN
   END IF;
 END
 $t9$;
+
+-- ---------- 9c. fjernet_punkt_fortrydes (redaktion-etape1, #552) ----------
+-- Fjernelsen af et punkt fortrydes uden force, og punkt, sikkerhed, kilde og QID er som før: både et punkt, redaktøren selv
+-- satte, og et Wikidata-punkt (hvor fjernelsen også skiftede kilden).
+DO $t9c$
+DECLARE v_red bigint; v_wd bigint; v_p bigint; v_cs bigint; v_foer record; v_r record;
+BEGIN
+  INSERT INTO public.place(navn,type) VALUES ('Eksempelby (fjernet punkt)','by') RETURNING id INTO v_red;
+  PERFORM pg_temp.kr_koer_void(format('SELECT public.red_placer_sted(%s, 55.5, 10.5, ''sikker'')', v_red));
+  INSERT INTO public.place(navn,type,lat,lon,koord_kilde,koord_sikkerhed,wikidata_qid)
+    VALUES ('Eksempelby (fjernet Wikidata-punkt)','by',55.5,10.5,'wikidata','sikker','Q999004') RETURNING id INTO v_wd;
+  FOREACH v_p IN ARRAY ARRAY[v_red, v_wd] LOOP
+    SELECT lat, lon, koord_kilde, koord_sikkerhed, wikidata_qid INTO v_foer FROM public.place WHERE id = v_p;
+    IF v_foer.lat IS DISTINCT FROM 55.5 OR v_foer.lon IS DISTINCT FROM 10.5 THEN
+      RAISE EXCEPTION 'FEJL: fjernet_punkt_fortrydes: udgangspunktet er forkert: %', v_foer;
+    END IF;
+    PERFORM pg_temp.kr_koer_void(format('SELECT public.red_placer_sted(%s, NULL, NULL, NULL)', v_p));
+    IF (SELECT lat IS NOT NULL OR lon IS NOT NULL OR koord_sikkerhed IS NOT NULL OR koord_kilde IS DISTINCT FROM 'redaktoer'
+          FROM public.place WHERE id = v_p) THEN
+      RAISE EXCEPTION 'FEJL: fjernet_punkt_fortrydes: punktet blev ikke fjernet';
+    END IF;
+    SELECT id INTO v_cs FROM public.change_set WHERE operation = 'kortredaktoer' AND subjekt_type = 'place' AND subjekt_id = v_p
+     ORDER BY id DESC LIMIT 1;
+    IF pg_temp.kr_koer(format('SELECT (public.red_fortryd_change_set(%s, false)->>''divergenser'')::bigint', v_cs)) IS DISTINCT FROM 0 THEN
+      RAISE EXCEPTION 'FEJL: fjernet_punkt_fortrydes: fortryd gav divergenser';
+    END IF;
+    SELECT lat, lon, koord_kilde, koord_sikkerhed, wikidata_qid INTO v_r FROM public.place WHERE id = v_p;
+    IF v_r IS DISTINCT FROM v_foer THEN
+      RAISE EXCEPTION 'FEJL: fjernet_punkt_fortrydes gav %, ventede %', v_r, v_foer;
+    END IF;
+  END LOOP;
+END
+$t9c$;
+
+-- ---------- 9d. sted_aendret_imens (versionsvagten, redaktion-etape1, #552) ----------
+DO $t9d$
+DECLARE v_p bigint; v_q bigint; v_cs int; v_kald text;
+  v_imens CONSTANT text := 'STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det';
+BEGIN
+  INSERT INTO public.place(navn,type,lat,lon,koord_kilde,koord_sikkerhed)
+    VALUES ('Eksempelby (ændret imens)','by',55.6,10.5,'redaktoer','sikker') RETURNING id INTO v_p;
+  INSERT INTO public.place(navn,type,wikidata_qid) VALUES ('Eksempelby (kun QID)','by','Q999005') RETURNING id INTO v_q;
+  v_cs := pg_temp.kr_antal_saet();
+  -- Kaldet har altid en forventning: %1$s sted, %2$s–%5$s forventet lat, lon, sikkerhed og QID.
+  v_kald := 'SELECT public.red_placer_sted(%1$s, 56.1, 11.1, ''omtrentlig'', p_forventet_lat => %2$L, p_forventet_lon => %3$L,'
+         || ' p_forventet_sikkerhed => %4$L, p_forventet_qid => %5$L)';
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: bredden', format(v_kald, v_p, 55.5, 10.5, 'sikker', NULL), '40001', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: længden', format(v_kald, v_p, 55.6, 10.4, 'sikker', NULL), '40001', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: over tolerancen', format(v_kald, v_p, 55.6 + 1e-8, 10.5, 'sikker', NULL), '40001', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: NaN', format(v_kald, v_p, 'NaN', 10.5, 'sikker', NULL), '40001', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: sikkerheden', format(v_kald, v_p, 55.6, 10.5, 'omtrentlig', NULL), '40001', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: sikkerheden ikke forventet', format(v_kald, v_p, 55.6, 10.5, NULL, NULL), '40001', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: QID mod intet', format(v_kald, v_p, 55.6, 10.5, 'sikker', 'Q1'), '40001', v_imens);
+  -- Netop én side er NULL: punktet er sat imens, fjernet imens, eller kun den ene koordinat er forventet.
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: kun bredden forventet', format(v_kald, v_p, 55.6, NULL, 'sikker', NULL), '40001', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: kun længden forventet', format(v_kald, v_p, NULL, 10.5, 'sikker', NULL), '40001', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: punktet er fjernet', format(v_kald, v_q, 55.6, 10.5, NULL, 'Q999005'), '40001', v_imens);
+  -- Også et kald, der intet ville ændre, afvises, når forventningen er forældet.
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: uden ændring',
+    format('SELECT public.red_placer_sted(%s, 55.6, 10.5, ''sikker'', p_forventet_lat => 55.5, p_forventet_lon => 10.5, p_forventet_sikkerhed => ''sikker'')', v_p),
+    '40001', v_imens);
+  IF pg_temp.kr_antal_saet() <> v_cs
+     OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_p AND lat = 55.6 AND lon = 10.5 AND koord_sikkerhed = 'sikker')
+     OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_q AND lat IS NULL AND wikidata_qid = 'Q999005') THEN
+    RAISE EXCEPTION 'FEJL: sted_aendret_imens: et afvist kald ændrede stedet eller efterlod et sæt';
+  END IF;
+  -- Inden for tolerancen (prod udskriver double med 15 cifre): lykkes og gemmer den nye værdi.
+  UPDATE public.place SET lat = 55.5 WHERE id = v_p;
+  PERFORM pg_temp.kr_koer_void(format(v_kald, v_p, (55.5::float8 + 1e-10::float8)::text, 10.5, 'sikker', NULL));
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_p AND lat = 56.1 AND lon = 11.1 AND koord_sikkerhed = 'omtrentlig')
+     OR pg_temp.kr_antal_saet() <> v_cs + 1 THEN
+    RAISE EXCEPTION 'FEJL: sted_aendret_imens: en forventning inden for tolerancen blev ikke gennemført i ét sæt';
+  END IF;
+  -- Et sted uden punkt, men med QID: forventningen er QID'et alene.
+  PERFORM pg_temp.kr_koer_void(format(v_kald, v_q, NULL, NULL, NULL, 'Q999005'));
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_q AND lat = 56.1 AND lon = 11.1 AND wikidata_qid = 'Q999005') THEN
+    RAISE EXCEPTION 'FEJL: sted_aendret_imens: et sted med kun QID kunne ikke placeres med den rette forventning';
+  END IF;
+END
+$t9d$;
+
+-- ---------- 9e. forventet_tom og gammelt_kald_virker (redaktion-etape1, #552) ----------
+DO $t9e$
+DECLARE v_p bigint; v_q bigint; v_tom bigint; v_fj bigint; v_cs int; k text;
+  v_imens CONSTANT text := 'STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det';
+  v_modstrid CONSTANT text := 'STED_FORVENTNING_MODSTRIDENDE: p_forventet_tom udelukker p_forventet_lat/lon/sikkerhed/qid';
+BEGIN
+  INSERT INTO public.place(navn,type,lat,lon,koord_kilde,koord_sikkerhed)
+    VALUES ('Eksempelby (med punkt)','by',55.5,10.5,'redaktoer','sikker') RETURNING id INTO v_p;
+  INSERT INTO public.place(navn,type,wikidata_qid) VALUES ('Eksempelby (QID uden punkt)','by','Q1') RETURNING id INTO v_q;
+  INSERT INTO public.place(navn,type) VALUES ('Eksempelby (tom)','by') RETURNING id INTO v_tom;
+  -- Et sted, hvis punkt redaktøren har fjernet, er også tomt (kilden »redaktoer« tæller ikke).
+  INSERT INTO public.place(navn,type,koord_kilde) VALUES ('Eksempelby (fjernet)','by','redaktoer') RETURNING id INTO v_fj;
+  v_cs := pg_temp.kr_antal_saet();
+  PERFORM pg_temp.kr_afvist('forventet_tom: stedet har et punkt',
+    format('SELECT public.red_placer_sted(%s, 56.1, 11.1, ''sikker'', p_forventet_tom => true)', v_p), '40001', v_imens);
+  PERFORM pg_temp.kr_afvist('forventet_tom: stedet har kun et QID',
+    format('SELECT public.red_placer_sted(%s, 56.1, 11.1, ''sikker'', p_forventet_tom => true)', v_q), '40001', v_imens);
+  FOREACH k IN ARRAY ARRAY['p_forventet_lat => 55.5', 'p_forventet_lon => 10.5', 'p_forventet_sikkerhed => ''sikker''',
+                           'p_forventet_qid => ''Q1'''] LOOP
+    PERFORM pg_temp.kr_afvist('forventet_tom: modstridende med ' || k,
+      format('SELECT public.red_placer_sted(%s, 56.1, 11.1, ''sikker'', %s, p_forventet_tom => true)', v_tom, k), '22023', v_modstrid);
+  END LOOP;
+  IF pg_temp.kr_antal_saet() <> v_cs
+     OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_p AND lat = 55.5 AND lon = 10.5)
+     OR EXISTS (SELECT 1 FROM public.place WHERE id IN (v_q, v_tom) AND lat IS NOT NULL) THEN
+    RAISE EXCEPTION 'FEJL: forventet_tom: et afvist kald ændrede et sted eller efterlod et sæt';
+  END IF;
+  PERFORM pg_temp.kr_koer_void(format('SELECT public.red_placer_sted(%s, 55.5, 10.5, ''sikker'', p_forventet_tom => true)', v_tom));
+  PERFORM pg_temp.kr_koer_void(format('SELECT public.red_placer_sted(%s, 55.5, 10.5, ''sikker'', p_forventet_tom => true)', v_fj));
+  IF (SELECT count(*) FROM public.place WHERE id IN (v_tom, v_fj) AND lat = 55.5 AND lon = 10.5 AND koord_sikkerhed = 'sikker') <> 2
+     OR pg_temp.kr_antal_saet() <> v_cs + 2 THEN
+    RAISE EXCEPTION 'FEJL: forventet_tom: et tomt sted blev ikke placeret i ét sæt';
+  END IF;
+  -- NULL læses som false: ingen kontrol.
+  PERFORM pg_temp.kr_koer_void(format('SELECT public.red_placer_sted(%s, 56.1, 11.1, ''sikker'', p_forventet_tom => NULL)', v_p));
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_p AND lat = 56.1 AND lon = 11.1) THEN
+    RAISE EXCEPTION 'FEJL: forventet_tom => NULL gennemførte ikke placeringen';
+  END IF;
+
+  -- gammelt_kald_virker: den gamle signatur findes ikke, og et kald uden forventning lykkes som før.
+  IF to_regprocedure('public.red_placer_sted(bigint,double precision,double precision,text,boolean)') IS NOT NULL
+     OR (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'red_placer_sted') <> 1 THEN
+    RAISE EXCEPTION 'FEJL: gammelt_kald_virker: red_placer_sted findes i mere end én udgave (PostgREST kan ikke vælge)';
+  END IF;
+  PERFORM pg_temp.kr_koer_void(format('SELECT public.red_placer_sted(%s, 55.5, 10.5, ''sikker'')', v_q));
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_q AND lat = 55.5 AND lon = 10.5 AND koord_sikkerhed = 'sikker' AND wikidata_qid = 'Q1') THEN
+    RAISE EXCEPTION 'FEJL: gammelt_kald_virker: kaldet med fire argumenter satte ikke punktet';
+  END IF;
+  PERFORM pg_temp.kr_koer_void(format('SELECT public.red_placer_sted(%s, NULL, NULL, NULL, true)', v_q));
+  IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_q AND lat IS NULL AND lon IS NULL AND koord_sikkerhed IS NULL AND wikidata_qid IS NULL) THEN
+    RAISE EXCEPTION 'FEJL: gammelt_kald_virker: kaldet med fem argumenter fjernede ikke punkt og QID';
+  END IF;
+END
+$t9e$;
 
 -- ---------- 10. 7b: åbent vindue låser, lukket vindue tillader ----------
 -- Den mindste lovlige fixtur: en creation_import og en creation_import_write for Testgård (place) og gods D (estate).

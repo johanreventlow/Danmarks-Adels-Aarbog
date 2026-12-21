@@ -3218,9 +3218,9 @@ DECLARE
     'public.red_reverse_reimport(uuid,uuid)'::regprocedure,
     'public.red_reverse_reimport_publication(uuid,uuid)'::regprocedure,
     'public.red_revider_publiceret_person_narrative_record(bigint,bigint,text,text,text)'::regprocedure,
-    'public.red_saet_estate(bigint,text,text)'::regprocedure,
+    'public.red_saet_estate(bigint,text,text,text,text)'::regprocedure,
     'public.red_kortredaktoer_liste()'::regprocedure,
-    'public.red_placer_sted(bigint,double precision,double precision,text,boolean)'::regprocedure,
+    'public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)'::regprocedure,
     'public.red_placer_gods(bigint,double precision,double precision,text)'::regprocedure,
     'public.red_sted_brug(bigint)'::regprocedure,
     to_regprocedure('public.red_sted_navneformer(bigint)'),  -- steder-navneform, defineres sidst
@@ -14025,13 +14025,13 @@ END $verify_godser_fase1_relation$;
 DO $verify_godser_fase1_rpc$
 DECLARE f regprocedure;
 BEGIN
-  FOREACH f IN ARRAY ARRAY[to_regprocedure('public.red_saet_estate(bigint,text,text)'),
+  FOREACH f IN ARRAY ARRAY[to_regprocedure('public.red_saet_estate(bigint,text,text,text,text)'),
                            to_regprocedure('public.red_flyt_estate_relation(bigint,bigint)'),
                            to_regprocedure('public.red_sammenlaeg_estate(bigint,bigint)'),
                            to_regprocedure('public.red_kopier_ejerforhold(bigint,bigint,text)'),
                            to_regprocedure('public.red_hoerer_under(bigint,bigint,text,bigint,text)')] LOOP
     IF f IS NULL THEN
-      RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — red_saet_estate(bigint,text,text), red_flyt_estate_relation(bigint,bigint), red_sammenlaeg_estate(bigint,bigint), red_kopier_ejerforhold(bigint,bigint,text) eller red_hoerer_under(bigint,bigint,text,bigint,text) mangler';
+      RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — red_saet_estate(bigint,text,text,text,text), red_flyt_estate_relation(bigint,bigint), red_sammenlaeg_estate(bigint,bigint), red_kopier_ejerforhold(bigint,bigint,text) eller red_hoerer_under(bigint,bigint,text,bigint,text) mangler';
     END IF;
     IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = f)
        OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid = f) IS DISTINCT FROM ARRAY['search_path=public']
@@ -15437,7 +15437,7 @@ DECLARE
   f regprocedure; v_def text;
 BEGIN
   FOREACH v_def IN ARRAY ARRAY['public.red_kortredaktoer_liste()',
-                               'public.red_placer_sted(bigint,double precision,double precision,text,boolean)',
+                               'public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)',
                                'public.red_placer_gods(bigint,double precision,double precision,text)'] LOOP
     f := to_regprocedure(v_def);
     IF f IS NULL THEN
@@ -16207,8 +16207,10 @@ END $verify_import_fortryd_l1b$;
 -- Redaktion etape 1, PR 2 (#552, spec 2026-12-20). Task 1: ændringssættets handlingsnøgle. Kolonnen er en nullable uuid
 -- med et delvist indeks, begin_change_set læser headeren x-daa-handling og forbliver lukket for klienterne, og nøglen står
 -- i personsletningens undtagelser, men ikke som afledt kolonne i 7b-projektionen. Task 2: bogens udsagn kan ikke slettes,
--- redaktionens egne ejerforhold kan (private.relation_oprindelse, red_slet_relation, red_relation_oprindelse).
+-- redaktionens egne ejerforhold kan (private.relation_oprindelse, red_slet_relation, red_relation_oprindelse). Task 3:
+-- versionsvagten på red_saet_estate og red_placer_sted (nye signaturer, de gamle findes ikke).
 DO $verify_redaktion_etape1$
+DECLARE v_r record;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_attribute a
       WHERE a.attrelid=to_regclass('public.change_set') AND a.attname='handling_noegle' AND a.attnum>0 AND NOT a.attisdropped
@@ -16264,6 +16266,33 @@ BEGIN
         AND strpos(p.prosrc,'fortryd dens oprettelse under Historik')>0 AND strpos(p.prosrc,'fjern den relation')=0) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — red_sammenlaeg_estate har den gamle tekst for ESTATE_HOERER_UNDER_INDBYRDES';
   END IF;
-  RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse); spærringen af bogens udsagn (oprindelse, red_slet_relation, red_relation_oprindelse, sammenlægningens tekst)';
+  -- Task 3: versionsvagten. Kun den nye signatur findes (to kandidater ville give PostgREST et tvetydigt kald); den er
+  -- DEFINER med search_path=public og kun for authenticated, og vagten står mellem rækkelåsen og ændringssættet.
+  FOR v_r IN SELECT * FROM (VALUES
+      ('red_saet_estate','public.red_saet_estate(bigint,text,text)','public.red_saet_estate(bigint,text,text,text,text)',
+       ARRAY['p_estate_id','p_navn','p_slags','p_forventet_navn','p_forventet_slags'],2,'GODS_AENDRET_IMENS'),
+      ('red_placer_sted','public.red_placer_sted(bigint,double precision,double precision,text,boolean)',
+       'public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)',
+       ARRAY['p_place_id','p_lat','p_lon','p_sikkerhed','p_fjern_qid','p_forventet_lat','p_forventet_lon','p_forventet_sikkerhed','p_forventet_qid','p_forventet_tom'],6,'STED_AENDRET_IMENS')
+      ) AS t(navn,gammel,ny,parametre,standarder,kode) LOOP
+    IF to_regprocedure(v_r.gammel) IS NOT NULL
+       OR (SELECT count(*) FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname=v_r.navn)<>1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % findes ikke i præcis én udgave, eller den gamle signatur står tilbage', v_r.navn;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure(v_r.ny)
+          AND p.prosecdef AND p.proconfig=ARRAY['search_path=public'] AND p.proargnames=v_r.parametre AND p.pronargdefaults=v_r.standarder
+          AND strpos(p.prosrc,'FOR NO KEY UPDATE')>0
+          AND strpos(p.prosrc,v_r.kode)>strpos(p.prosrc,'FOR NO KEY UPDATE')
+          AND strpos(p.prosrc,'begin_change_set(')>strpos(p.prosrc,v_r.kode)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % mangler, afviger eller har ikke versionsvagten mellem rækkelåsen og ændringssættet', v_r.ny;
+    END IF;
+    IF NOT has_function_privilege('authenticated',v_r.ny,'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                   WHERE p.oid=to_regprocedure(v_r.ny) AND x.privilege_type='EXECUTE'
+                     AND x.grantee IN (0,'anon'::regrole,'service_role'::regrole)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % skal kun kunne kaldes af authenticated', v_r.ny;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse); spærringen af bogens udsagn (oprindelse, red_slet_relation, red_relation_oprindelse, sammenlægningens tekst); versionsvagten på sted og gods (nye signaturer, de gamle væk)';
 END $verify_redaktion_etape1$;
 -- END-VERIFY redaktion-etape1

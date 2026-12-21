@@ -1489,6 +1489,62 @@ BEGIN
 END
 $t8$;
 
+-- ---------- 9. Versionsvagten på red_saet_estate: gods_aendret_imens og gammelt_kald_virker (redaktion-etape1, #552) ----------
+DO $t9$
+DECLARE g bigint; u bigint; v_cs bigint; v_antal bigint;
+  v_imens CONSTANT text := 'GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det';
+BEGIN
+  INSERT INTO public.estate(navn, slags) VALUES ('Eksempelgård ', 'gård') RETURNING id INTO g;
+  INSERT INTO public.estate(navn, slags) VALUES ('Eksempelgods', NULL) RETURNING id INTO u;
+
+  -- Mellemrum i enderne tæller ikke som en ændring (heller ikke i forventningen).
+  v_cs := pg_temp.g471_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L, %L)', g, 'Eksempelgård Nord', 'gård', 'Eksempelgård', 'gård'));
+  IF v_cs IS NULL OR (SELECT navn FROM public.estate WHERE id = g) IS DISTINCT FROM 'Eksempelgård Nord' THEN
+    RAISE EXCEPTION 'GODSER_T9: en rigtig forventning (gammelt navn med mellemrum til sidst) blev ikke gennemført';
+  END IF;
+  v_cs := pg_temp.g471_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L, %L)', g, 'Nyt navn', 'gård', ' Eksempelgård Nord ', ' gård '));
+  IF v_cs IS NULL OR (SELECT navn FROM public.estate WHERE id = g) IS DISTINCT FROM 'Nyt navn' THEN
+    RAISE EXCEPTION 'GODSER_T9: en forventning med mellemrum i enderne blev ikke gennemført';
+  END IF;
+
+  SELECT count(*) INTO v_antal FROM public.change_set;
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L, %L)', g, 'Eksempelgård Syd', 'gård', 'Eksempelgård', 'gård'),
+    '40001', v_imens, 'gods_aendret_imens: navnet er ændret');
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L, NULL)', g, 'Eksempelgård Syd', 'gård', 'Nyt navn'),
+    '40001', v_imens, 'gods_aendret_imens: forventet uden art, men godset har en');
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L)', g, 'Eksempelgård Syd', 'gård', 'Nyt navn'),
+    '40001', v_imens, 'gods_aendret_imens: forventet art udeladt, men godset har en');
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L, %L)', g, 'Eksempelgård Syd', 'gård', 'Nyt navn', 'stamhus'),
+    '40001', v_imens, 'gods_aendret_imens: arten er ændret');
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L, %L)', u, 'Eksempelgods Syd', NULL, 'Eksempelgods', 'gård'),
+    '40001', v_imens, 'gods_aendret_imens: arten er fjernet');
+  -- Også et kald, der intet ville ændre, afvises, når forventningen er forældet.
+  PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L, %L)', g, 'Nyt navn', 'gård', 'Eksempelgård', 'gård'),
+    '40001', v_imens, 'gods_aendret_imens: uden ændring');
+  IF (SELECT count(*) FROM public.change_set) <> v_antal
+     OR NOT EXISTS (SELECT 1 FROM public.estate WHERE id = g AND navn = 'Nyt navn' AND slags = 'gård')
+     OR NOT EXISTS (SELECT 1 FROM public.estate WHERE id = u AND navn = 'Eksempelgods' AND slags IS NULL) THEN
+    RAISE EXCEPTION 'GODSER_T9: et afvist kald ændrede et gods eller efterlod et ændringssæt';
+  END IF;
+  -- Forventet uden art (NULL eller tom) mod et gods uden art lykkes.
+  v_cs := pg_temp.g471_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, NULL, %L, NULL)', u, 'Eksempelgods Nord', 'Eksempelgods'));
+  v_cs := pg_temp.g471_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L, %L)', u, 'Eksempelgods Nord', 'gård', 'Eksempelgods Nord', ' '));
+  IF v_cs IS NULL OR NOT EXISTS (SELECT 1 FROM public.estate WHERE id = u AND navn = 'Eksempelgods Nord' AND slags = 'gård') THEN
+    RAISE EXCEPTION 'GODSER_T9: forventningen »uden art« blev ikke gennemført';
+  END IF;
+
+  -- gammelt_kald_virker: den gamle signatur findes ikke, og et kald uden forventning lykkes som før.
+  IF to_regprocedure('public.red_saet_estate(bigint,text,text)') IS NOT NULL
+     OR (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'red_saet_estate') <> 1 THEN
+    RAISE EXCEPTION 'GODSER_T9: gammelt_kald_virker: red_saet_estate findes i mere end én udgave (PostgREST kan ikke vælge)';
+  END IF;
+  v_cs := pg_temp.g471_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L)', g, 'Eksempelgård', 'gård'));
+  IF v_cs IS NULL OR (SELECT navn FROM public.estate WHERE id = g) IS DISTINCT FROM 'Eksempelgård' THEN
+    RAISE EXCEPTION 'GODSER_T9: gammelt_kald_virker: kaldet med tre argumenter ændrede ikke godset';
+  END IF;
+END
+$t9$;
+
 -- NY AFSNIT TILFØJES HER (før OK-linjen).
 ROLLBACK;
 \echo OK test-godser-fase1
