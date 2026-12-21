@@ -223,7 +223,7 @@ case $TILSTAND in
     enhed '' || stop E1_EFTER "verify-enheden er ikke grøn i $MILJOE (udskrift $UD/verify-$STEMPEL.fejl.txt)"
     maal '' $GRAENSE_PROD || stop E1_EFTER "målingen stoppede; verify-enheden ovenfor er grøn, og intet er ændret (udskrift $UD/maal-$STEMPEL.fejl.txt)"
     [[ -z $LANGSOM ]] || print "BEMÆRK E1_LANGSOM: over $GRAENSE_PROD ms: ${LANGSOM}— PR 2 bliver stående, men PR 3 merges ikke, før det er rettet"
-    [[ -z $SKAEV ]] || print "BEMÆRK E1_TAL: ikke 0: ${SKAEV}— PR 2 bliver stående, men tallene afgøres før PR 3 (runbookens afsnit 4)"
+    [[ -z $SKAEV ]] || print "BEMÆRK E1_TAL: ikke 0: ${SKAEV}— PR 2 bliver stående, men tallene afgøres før PR 3 (runbookens afsnit 3)"
     print "OK efter: blokken er på plads i $MILJOE"
     ;;
 
@@ -254,7 +254,7 @@ case $TILSTAND in
     [[ $DUMP != $REPO/* ]] || stop E1_GP_DUMP "dumpfilen ligger i repoet; dumps må kun ligge uden for det"
     pg_restore -l "$DUMP" > /dev/null 2> $UD/gp-dump-$STEMPEL.fejl.txt || stop E1_GP_DUMP "filen kan ikke læses som et dump (pg_dump -Fc)"
     [[ "$("${P[@]}" -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role', 'postgres')")" == 4 ]] \
-      || stop E1_GP_ROLLER "rollerne anon, authenticated, service_role og postgres skal findes lokalt (runbookens afsnit 3)"
+      || stop E1_GP_ROLLER "rollerne anon, authenticated, service_role og postgres skal findes lokalt (runbookens afsnit »Hvis noget går galt«)"
     fri=$(df -m "$("${P[@]}" -c 'SHOW data_directory')" | awk 'NR==2 {print $4}')
     print "ANTAL fri_disk_mb $fri"
     (( fri >= FRI_MB )) || stop E1_GP_PLADS "generalprøven kræver mindst $FRI_MB MB fri disk; intet kørt"
@@ -295,7 +295,7 @@ case $TILSTAND in
     laeg_paa gp-blok-igen
     enhed -gp2 || stop E1_GP "verify-enheden er ikke grøn efter blok, tilbagerulning og blok"
     print "ANTAL kopi_mb_efter $("${P[@]}" -c "SELECT pg_database_size(current_database()) / 1048576")"
-    [[ -z $SKAEV ]] || print "BEMÆRK E1_TAL: ikke 0: ${SKAEV}— PR 2 kan godt udrulles, men tallene afgøres før PR 3 (runbookens afsnit 4)"
+    [[ -z $SKAEV ]] || print "BEMÆRK E1_TAL: ikke 0: ${SKAEV}— det hindrer ikke PR 2, men tallene afgøres før PR 3 (runbookens afsnit 3)"
     [[ -z $LANGSOM ]] || stop E1_LANGSOM "over $GRAENSE_KOPI ms på kopien: ${LANGSOM}— udrul IKKE; historikken skal gøres hurtigere først"
     print "OK generalproeve: alle trin er grønne, og historikken er under $GRAENSE_KOPI ms"
     ;;

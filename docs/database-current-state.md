@@ -529,6 +529,26 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 101. Redaktionens etape 1: blokken `redaktion-etape1` — kodeklar, ikke i prod (2026-12-21)
+
+**Intet af dette ligger i prod endnu.** Projektejeren kører blokken efter `docs/runbooks/2026-12-21-redaktion-etape1-ddl.md` med
+`tools/redaktion-etape1-ddl/koer-blok.zsh`, efter grøn CI og en generalprøve og før merge af PR 2 (#552). Når den er kørt, skrives
+commit, backup, tal og `get_advisors` ind her, og overskriften ændres.
+
+- **Nyt:** kolonnen `change_set.handling_noegle` med indeks; `red_historik`, `red_min_handling` og `red_relation_oprindelse` (kun
+  `authenticated`, kun for redaktionen; ingen anon-adgang) og deres private hjælpere.
+- **Erstattet (syv):** `begin_change_set`, `red_slet_relation`, `red_sammenlaeg_estate`, `red_publicer_udgave`,
+  `private.person_purge_undtagelser` og, med nye signaturer, `red_placer_sted` og `red_saet_estate`.
+- **Mærkes med det samme:** bogens udsagn om en persons godser, embeder og begivenheder og om, at et gods hører under et andet, kan ikke
+  slettes (`RELATION_BOGENS_UDSAGN`). Resten er usynligt, til PR 3 er på web.
+- **Prod før blokken (læst 21/12):** de syv funktioner er som i `a76db943`, kolonnen og de nye funktioner findes ikke, databasen er
+  147 MB.
+- **Prøvet lokalt** på syntetiske baser: udrulning, efterkontrol, tilbagerulning og generalprøve (`proev-lokalt.sh`). Historikkens
+  svartid på rigtige data er ikke målt endnu; det sker i generalprøven.
+- **Efter blokken** må `tools/7b-l1b-ddl/koer-blok.zsh` og dens `fortryd-ddl` ikke køres mere: de kender ikke de ændrede
+  `red_publicer_udgave` og `person_purge_undtagelser`.
+- **Fortryd:** `koer-blok.zsh fortryd-ddl --jeg-mener-det`, og først når web er rullet tilbage til før PR 3.
+
 ## 100. Import af nye slægter, L1b: blokkene `import-rygrad-l1b` og `import-fortryd-l1b` — LIVE i prod (2026-12-20)
 
 Projektejeren kørte begge blokke i egen shell med `tools/7b-l1b-ddl/koer-blok.zsh` fra checkout `1ba79f67` (PR #725 og
