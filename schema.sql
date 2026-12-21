@@ -11390,6 +11390,21 @@ BEGIN
   RETURN v_fam;
 END $$;
 
+-- Opret en forældrefamilie med netop ÉN kendt forælder (en union med ét partner-medlem), så barnet kan knyttes
+-- med red_tilfoej_foraeldre_paastand + red_vaelg_foraeldre og den anden forælder tilføjes senere med red_tilfoej_partner.
+-- Tager bevidst IKKE fortryd/slet-låsen (R37B-6: kun slette-RPC'er gør); den indsætter kun, som red_opret_union.
+CREATE OR REPLACE FUNCTION red_opret_foraeldrefamilie(p_foraelder bigint)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+DECLARE v_fam bigint;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM begin_change_set('red_opret_foraeldrefamilie', format('Oprettede forældrefamilie med %s som eneste kendte forælder', p_foraelder), 'person', p_foraelder);
+  IF NOT EXISTS(SELECT 1 FROM person WHERE id=p_foraelder) THEN RAISE EXCEPTION 'Person % findes ikke', p_foraelder; END IF;
+  INSERT INTO family(type) VALUES ('union') RETURNING id INTO v_fam;
+  INSERT INTO family_member(family_id, person_id, rolle, ordinal, konfidens) VALUES (v_fam, p_foraelder, 'partner', NULL, NULL);
+  RETURN v_fam;
+END $$;
+
 -- Ret konfidens på et eksisterende familie-link.
 CREATE OR REPLACE FUNCTION red_set_familie_konfidens(p_family_id bigint, p_person_id bigint, p_rolle text, p_konfidens text)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$

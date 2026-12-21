@@ -3184,6 +3184,7 @@ DECLARE
     'public.red_opret_organisation(text,text)'::regprocedure,
     'public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)'::regprocedure,
     'public.red_opret_story(text,bigint,text,text,bigint,bigint,bigint,bigint,date,date,text,text,boolean)'::regprocedure,
+    'public.red_opret_foraeldrefamilie(bigint)'::regprocedure,
     'public.red_opret_union(bigint,bigint,text,integer)'::regprocedure,
     'public.red_paastand_historik(bigint)'::regprocedure,
     'public.red_person_grid()'::regprocedure,
@@ -12013,6 +12014,100 @@ EXCEPTION WHEN others THEN
   IF SQLERRM = 'ROLLBACK_TESTDATA' THEN RAISE NOTICE 'OK: testdata rullet tilbage'; ELSE RAISE; END IF;
 END $$;
 
+
+-- ===== red-opret-foraeldrefamilie: forældrefamilie med netop én kendt forælder =====
+-- Kører som redaktion via transaktions-lokal jwt-claim (som union-redigering ovenfor) og ruller sine rækker tilbage.
+-- app.change_set_id nulstilles før hver oprettelse, fordi begin_change_set genbruger et aktivt sæt.
+DO $$
+DECLARE
+  v_uid uuid; v_mor bigint; v_far bigint; v_barn bigint; v_fam bigint; v_res jsonb; v_fejl text;
+  v_antal_foer bigint; v_cs bigint;
+BEGIN
+  SELECT id INTO v_uid FROM profiles WHERE rolle='redaktion' LIMIT 1;
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie — ingen redaktion-profil'; END IF;
+  PERFORM set_config('request.jwt.claim.sub', v_uid::text, true);
+
+  v_mor  := red_opret_person('Testmor Eksempel');
+  v_far  := red_opret_person('Testfar Eksempel');
+  v_barn := red_opret_person('Testbarn Eksempel');
+
+  -- (a) familien er en union med præcis én partner: moren
+  PERFORM set_config('app.change_set_id','',true);
+  v_fam := red_opret_foraeldrefamilie(v_mor);
+  IF v_fam IS NULL OR (SELECT type FROM family WHERE id=v_fam) IS DISTINCT FROM 'union' THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (a) familien er ikke en union (id=%)', v_fam;
+  END IF;
+  IF (SELECT count(*) FROM family_member WHERE family_id=v_fam) <> 1
+     OR (SELECT count(*) FROM family_member WHERE family_id=v_fam AND rolle='partner' AND person_id=v_mor) <> 1 THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (a) forventede præcis ét partner-medlem (moren)';
+  END IF;
+
+  -- (b) forældrepåstand + valg giver præcis ét barn-medlem i familien
+  v_res := red_tilfoej_foraeldre_paastand(p_barn_id=>v_barn, p_family_id=>v_fam, p_kilde_fritekst=>'test');
+  PERFORM red_vaelg_foraeldre((v_res->>'assertion_id')::bigint);
+  IF (SELECT count(*) FROM family_member WHERE family_id=v_fam AND person_id=v_barn AND rolle='barn') <> 1 THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (b) barnet fik ikke præcis én barn-række i familien (%)',
+      (SELECT count(*) FROM family_member WHERE family_id=v_fam AND person_id=v_barn AND rolle='barn');
+  END IF;
+
+  -- (c) anden forælder kan tilføjes; en tredje afvises
+  PERFORM red_tilfoej_partner(v_fam, v_far);
+  IF (SELECT count(*) FROM family_member WHERE family_id=v_fam AND rolle='partner') <> 2 THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (c) red_tilfoej_partner gav ikke 2 partnere';
+  END IF;
+  v_fejl := NULL;
+  BEGIN PERFORM red_tilfoej_partner(v_fam, red_opret_person('Testtredje Eksempel'));
+  EXCEPTION WHEN others THEN v_fejl := SQLERRM; END;
+  IF v_fejl IS NULL OR v_fejl NOT LIKE '%to parter%' THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (c) tredje partner ikke afvist som forventet (fejl: %)', v_fejl;
+  END IF;
+
+  -- (d) ukendt person afvises uden at oprette en familie
+  SELECT count(*) INTO v_antal_foer FROM family;
+  PERFORM set_config('app.change_set_id','',true);
+  v_fejl := NULL;
+  BEGIN PERFORM red_opret_foraeldrefamilie(-1);
+  EXCEPTION WHEN others THEN v_fejl := SQLERRM; END;
+  IF v_fejl IS DISTINCT FROM 'Person -1 findes ikke' THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (d) forventede ''Person -1 findes ikke'', fik %', v_fejl;
+  END IF;
+  IF (SELECT count(*) FROM family) <> v_antal_foer THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (d) antallet af families ændrede sig ved afvisning';
+  END IF;
+
+  -- (e) uden redaktionsrolle afvises kaldet (uid uden profil → current_rolle() = medlem)
+  SELECT count(*) INTO v_antal_foer FROM family;
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca01',true);
+  v_fejl := NULL;
+  BEGIN PERFORM red_opret_foraeldrefamilie(v_mor);
+  EXCEPTION WHEN others THEN v_fejl := SQLERRM; END;
+  PERFORM set_config('request.jwt.claim.sub', v_uid::text, true);
+  IF v_fejl IS DISTINCT FROM 'Kun redaktion' THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (e) forventede ''Kun redaktion'', fik %', v_fejl;
+  END IF;
+  IF (SELECT count(*) FROM family) <> v_antal_foer THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (e) antallet af families ændrede sig ved afvisning';
+  END IF;
+
+  -- (f) fortryd på en frisk familie fjerner familien og dens medlemmer
+  PERFORM set_config('app.change_set_id','',true);
+  v_fam := red_opret_foraeldrefamilie(v_mor);
+  v_cs := nullif(current_setting('app.change_set_id', true),'')::bigint;
+  PERFORM set_config('app.change_set_id','',true);
+  IF v_cs IS NULL THEN RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (f) intet change_set oprettet'; END IF;
+  PERFORM red_fortryd_change_set(v_cs);
+  PERFORM set_config('app.change_set_id','',true);
+  IF (SELECT count(*) FROM family WHERE id=v_fam) <> 0
+     OR (SELECT count(*) FROM family_member WHERE family_id=v_fam) <> 0 THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (f) fortryd fjernede ikke familien og dens medlemmer';
+  END IF;
+
+  RAISE NOTICE 'OK: red-opret-foraeldrefamilie (a-f)';
+  RAISE EXCEPTION 'ROLLBACK_TESTDATA';
+EXCEPTION WHEN others THEN
+  IF SQLERRM = 'ROLLBACK_TESTDATA' THEN RAISE NOTICE 'OK: testdata rullet tilbage'; ELSE RAISE; END IF;
+END $$;
 
 -- ===== 2026-08-20: red_slet_person for en NARRATIV-BUNDET person =====
 -- Lukker den åbne fejl fra 2026-08-20: funktionen er ældre end

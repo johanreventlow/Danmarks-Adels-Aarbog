@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Slet et ubrugt sted (#746): blokken steder-slet alene på prods SQL (to installationer af blokken, katalogparitet mod frisk
 # schema, sletningens test og historikkens handlingsgruppe) og fuld verify på en base opgraderet med blokken alene.
-# Brug: test-steder-slet-upgrade.sh <database-præfiks> 1f9f03e2cdd19512ef90c1f87d2334fb417fb2e0
+# Brug: test-steder-slet-upgrade.sh <database-præfiks> 686f65c158feb98fe31d1c6c58135a06403343b6
 # Brug --blokvagt til den statiske prøve alene. Kør fra repo-roden.
 # Eksempeldata er opdigtede. Kun lokalt/CI. Ved fejl står de oprettede testbaser tilbage; en ny kørsel med samme
 # præfiks fjerner først netop de fire baser, scriptet selv opretter (<præfiks>_f/_b/_p/_v).
@@ -11,7 +11,7 @@ fail() { echo "STEDER_SLET_UPGRADE_FAIL: $1" >&2; exit 1; }
 BLOK=steder-slet
 ENHED=steder-slet
 FRA="-- BEGIN $BLOK"; TIL="-- END $BLOK"
-BASE_SIDSTE_BLOK='-- END redaktion-etape1'
+BASE_SIDSTE_BLOK='-- END red-opret-foraeldrefamilie'
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -68,7 +68,7 @@ fi
 name=${1:?database-praefiks}
 base=${2:?base-commit}
 [[ "$name" =~ ^[a-z][a-z0-9_]*$ && ${#name} -le 61 ]] || fail "ugyldigt databasepræfiks: $name"
-[ "$base" = 1f9f03e2cdd19512ef90c1f87d2334fb417fb2e0 ] || fail "basen skal være prods SQL 1f9f03e2 (checkouten bag redaktion-etape1, §101)"
+[ "$base" = 686f65c158feb98fe31d1c6c58135a06403343b6 ] || fail "basen skal være prods SQL 686f65c1 (main efter PR #780, §102)"
 dbf="${name}_f"; dbb="${name}_b"; dbp="${name}_p"; dbv="${name}_v"
 
 . tests/sql/import-kontrol/lokal-forbindelse.sh
@@ -79,7 +79,7 @@ for f in schema.sql db-rls.sql db-migrations.sql; do
   git show "$base:$f" > "$tmp/base-$f" || fail "$f findes ikke ved $base"
 done
 [ "$(tail -1 "$tmp/base-db-migrations.sql")" = "$BASE_SIDSTE_BLOK" ] \
-  || fail "basens db-migrations.sql slutter ikke med redaktion-etape1"
+  || fail "basens db-migrations.sql slutter ikke med red-opret-foraeldrefamilie"
 
 fra="-- BEGIN-VERIFY $ENHED"; til="-- END-VERIFY $ENHED"
 awk -v fra="$fra" -v til="$til" '$0==fra {p=1} p{print} $0==til {p=0}' db-verify.sql > "$tmp/v-unit.sql"
