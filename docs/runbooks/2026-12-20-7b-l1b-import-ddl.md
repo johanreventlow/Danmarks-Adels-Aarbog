@@ -407,9 +407,9 @@ Prøvet 20/12: hver fil kørt i én transaktion mod en lokal base med begge L1b-
 
 ## 8. Kendte rester
 
-- **Rækkefølge ved tilbagerulning:** er blokken `import-l1b-rester` kørt (indeks, børneklausulens v1, tillægsgodkendelsen og vinduets kandidatindeks),
-  skal `2026-12-20-7b-l1b-rester-ddl-fortryd.sql` køres FØRST. `2026-12-20-7b-l1b-import-ddl-fortryd.sql` pinner de gamle `import_fortryd_saet`,
-  `import_vindue_vurder`, `red_apply_reimport_import_godkendelse`, `check_import_regel` og `red_apply_reimport_identity_rule` og stopper ellers med `L1B_DDL_FORTRYD_DRIFT` (fail-closed, korrekt).
+- **Rækkefølge ved tilbagerulning:** er blokken `import-l1b-rester` kørt (indeks, børneklausulens v1, tillægsgodkendelsen, vinduets kandidatindeks og den gældende kandidatkørsel),
+  skal `2026-12-20-7b-l1b-rester-ddl-fortryd.sql` køres FØRST (blokken rummer også `private.gaeldende_kandidatkoersel` og ti funktioner, der bruger den). `2026-12-20-7b-l1b-import-ddl-fortryd.sql` pinner de gamle `import_fortryd_saet`,
+  `import_vindue_vurder`, `red_apply_reimport_import_godkendelse`, `check_import_regel`, `red_apply_reimport_identity_rule` og `person_purge_preview_fra_plan` og stopper ellers med `L1B_DDL_FORTRYD_DRIFT` (fail-closed, korrekt).
 
 Fra pr3-afgoerelser §7, §9, §15 og slutreviewet; ingen er blokerende:
 - **Låse:** overgangene (aktivér, skjul, fortryd, vinduesluk) tager `change_set` ACCESS EXCLUSIVE uden egen `lock_timeout`

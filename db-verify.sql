@@ -16066,7 +16066,7 @@ BEGIN
     ('private.import_fortryd_slet_tabel(text)','74458b6079fa5be92c4ad74ab6e5f46f','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_plan_fra_historik(bigint,jsonb)','0da1de9fb7588ce78fa4ec6ea021787c','search_path=pg_catalog, public, private',NULL),
     -- Fix-runde 1 (B63, B52b, I1): personsletningens gate og preview, personsletningens krop og fortrydelsen af et change_set pinnes (B52 krævede det).
-    ('private.person_purge_preview_fra_plan(bigint,jsonb)','05a106617f8f97eff44b2c08f5d8bd00','search_path=pg_catalog, public, private',NULL),
+    -- person_purge_preview_fra_plan erstattes i blokken import-l1b-rester (gældende kandidatkørsel via hjælperen) og pinnes i den enhed.
     ('private.person_purge_historik(bigint)','e3697e3f09915541a2674c564674047a','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_spoegelsesfamilier(bigint)','302ecee8caf6aca2eef621cd6f46ceed','search_path=pg_catalog, public, private',NULL),
     -- Fix-runde 4 (N3): manifestvagten undtager DELETE på uforanderlige evidenstabeller og ændres i prod (B55a, B55b); pinnes som de øvrige.
@@ -16203,7 +16203,8 @@ END $verify_import_fortryd_l1b$;
 
 -- BEGIN-VERIFY import-l1b-rester
 -- 7b L1b-rester: (a) de tre fremmednøgleindeks, (c) fortrydelsessættet, der også tager børneklausulens foreslåede v1 med, (d) tillægsgodkendelsen
--- (grenen i red_apply_reimport_import_godkendelse, private.import_godkendelse_tillaeg og K2 i check_import_regel og identity_rule) og (b) vinduets kandidatindeks og hurtigere vurdering.
+-- (grenen i red_apply_reimport_import_godkendelse, private.import_godkendelse_tillaeg og K2 i check_import_regel og identity_rule), (b) vinduets kandidatindeks og hurtigere vurdering og
+-- (e) private.gaeldende_kandidatkoersel (gatekørsler er aldrig gældende) med de ti funktioner, der bruger den.
 DO $verify_import_l1b_rester$
 DECLARE r record; v_proc oid; v_acl text[];
 BEGIN
@@ -16247,7 +16248,19 @@ BEGIN
     ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','7e481d77820ef6d59fb57f313998eb93','search_path=pg_catalog, public, private',false),
     ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','d0556f09e636792b61c706f3c0cb1fab','search_path=pg_catalog, private',true),
     ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','e40d1abb20c63baf95996bcc5dff78bb','search_path=pg_catalog, public, private',false),
-    ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','4fae6949eafd987069a6f15efde4a42c','search_path=pg_catalog, public, private, extensions',true)
+    ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','4fae6949eafd987069a6f15efde4a42c','search_path=pg_catalog, public, private, extensions',true),
+      -- (e) hjælperen og de ti funktioner, der bruger den i stedet for ORDER BY run_seq DESC LIMIT 1.
+    ('private.gaeldende_kandidatkoersel(bigint)','62ee4e173b710aa08d3b63109bdca2bf','search_path=pg_catalog, public, private',false),
+    ('public.red_source_persona_queue(text,bigint,uuid,integer,text)','61d7f9e2119ad7fda519696798825b43','search_path=pg_catalog, public, private',true),
+    ('public.red_source_persona_detail(uuid)','1411bb81debcf55acb25a058811c3d43','search_path=pg_catalog, public, private',true),
+    ('public.red_afgoer_source_persona(uuid,integer,text,bigint,text,jsonb)','3c5d8240505e5e142b820f3010a2e26f','search_path=pg_catalog, public, private',true),
+    ('private.write_publication_identity(uuid,text,jsonb)','568cae5e23eb835553a84fb33ac14a52','search_path=pg_catalog, public, private, extensions',false),
+    ('private.verify_publication_identity_input(uuid)','4323be347e7b6270cf614991f457ff32','search_path=pg_catalog, public, private',false),
+    ('private.control_run_status(uuid)','2aa78dd21ef8f440b7645b61dd2f140e','search_path=pg_catalog, public, private',false),
+    ('public.red_register_identity_control_run(uuid,text)','6b2f9913e3c426133f960064cdb47732','search_path=pg_catalog, public, private, extensions',true),
+    ('private.check_family_corroboration(uuid,bigint,integer,text,jsonb)','98638c51794c5bc2a82b18bead81ea3b','search_path=pg_catalog, public, private',false),
+    ('private.spouse_exception_projection(bigint)','b4c88e7fc2511c661e32bf63fd1122eb','search_path=pg_catalog, public, private',false),
+    ('private.person_purge_preview_fra_plan(bigint,jsonb)','431c2db46d46f77c40b4f8362768feae','search_path=pg_catalog, public, private',false)
   ) AS x(sig,md5,cfg,klient) LOOP
     v_proc:=to_regprocedure(r.sig);
     IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — % mangler',r.sig; END IF;
@@ -16262,6 +16275,15 @@ BEGIN
       RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — % har afvigende EXECUTE',r.sig;
     END IF;
   END LOOP;
-  RAISE NOTICE 'OK: import-l1b-rester — tre fremmednøgleindeks, fortrydelsessættet med børneklausulens v1, tillægsgodkendelsen og vinduets kandidatindeks';
+  -- Katalogvagt: kun hjælperen vælger kildens »seneste« kandidatkørsel (højeste run_seq). En anden funktion, der gør det, ville gøre en importgate-kørsel gældende.
+  IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname IN ('public','private') AND p.prokind='f' AND p.oid<>to_regprocedure('private.gaeldende_kandidatkoersel(bigint)')
+                AND p.prosrc ~* '(run_seq\s+DESC|max\(\s*([a-z_]+\.)?run_seq\s*\))') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — en funktion vælger seneste kandidatkørsel uden om private.gaeldende_kandidatkoersel: %',
+      (SELECT string_agg(p.oid::regprocedure::text,', ') FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname IN ('public','private') AND p.prokind='f' AND p.oid<>to_regprocedure('private.gaeldende_kandidatkoersel(bigint)')
+          AND p.prosrc ~* '(run_seq\s+DESC|max\(\s*([a-z_]+\.)?run_seq\s*\))');
+  END IF;
+  RAISE NOTICE 'OK: import-l1b-rester — tre fremmednøgleindeks, fortrydelsessættet med børneklausulens v1, tillægsgodkendelsen, vinduets kandidatindeks og gældende kandidatkørsel';
 END $verify_import_l1b_rester$;
 -- END-VERIFY import-l1b-rester

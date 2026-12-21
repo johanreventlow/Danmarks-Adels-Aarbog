@@ -1761,7 +1761,7 @@ CREATE TABLE private.source_persona_identity_event (
 -- source_persona_identity forbliver uden mål for 'proposed'; kandidaterne bor her.
 CREATE TABLE private.source_persona_identity_candidate_run (
   id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  -- Gældende kørsel = højeste run_seq pr. kilde (tidsstempler kan være ens).
+  -- Gældende kørsel = højeste run_seq blandt kildens rank-kørsler, dvs. ikke import-gate-* (private.gaeldende_kandidatkoersel; tidsstempler kan være ens).
   run_seq            bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
   source_id          bigint NOT NULL REFERENCES public.source(id),
   generator_version  text NOT NULL CHECK (btrim(generator_version)<>''),
@@ -1808,6 +1808,16 @@ BEGIN
     EXECUTE format('REVOKE ALL ON TABLE private.%I FROM PUBLIC,anon,authenticated',v_table);
   END LOOP;
 END $$;
+
+-- import-l1b-rester (e): kildens gældende kandidatkørsel = den nyeste (højeste run_seq) kørsel, som ikke er en importgate-kørsel. Importkæden registrerer
+-- sine gatekørsler (generator_version import-gate-*, config {kandidat,sikker,led}) som evidens; de må aldrig blive »gældende« for kilden, for de dækker kun
+-- importens egne uafgjorte personaer og har ikke rank-kørslens config. Alle serverstier, der skal vælge den gældende kørsel, bruger denne funktion.
+CREATE OR REPLACE FUNCTION private.gaeldende_kandidatkoersel(p_source_id bigint)
+RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+  SELECT r.id FROM private.source_persona_identity_candidate_run r
+   WHERE r.source_id=p_source_id AND r.generator_version NOT LIKE 'import-gate-%'
+   ORDER BY r.run_seq DESC LIMIT 1 $$;
+REVOKE ALL ON FUNCTION private.gaeldende_kandidatkoersel(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE VIEW private.interpretation_current
 WITH (security_invoker=true) AS
@@ -15154,8 +15164,7 @@ BEGIN
          (SELECT count(*) FROM private.source_persona_mention pm WHERE pm.persona_id=persona.id),
          (SELECT c.tier FROM private.source_persona_identity_candidate c
            WHERE c.source_persona_id=persona.id AND c.rank=1
-             AND c.run_id=(SELECT r.id FROM private.source_persona_identity_candidate_run r
-                            WHERE r.source_id=persona.source_id ORDER BY r.run_seq DESC LIMIT 1)),
+             AND c.run_id=private.gaeldende_kandidatkoersel(persona.source_id)),
          coalesce(identity_state.evidence->>'reason',
                   CASE WHEN identity_state.evidence->>'duplicate_binding'='rank' THEN 'duplicate_unresolved' END),
          (SELECT spm.mention_role FROM private.source_persona_mention spm WHERE spm.persona_id=persona.id ORDER BY spm.ordinal LIMIT 1)
@@ -15238,8 +15247,7 @@ BEGIN
       FROM private.source_persona_identity_candidate c
       JOIN public.person p ON p.id=c.candidate_person_id
       WHERE c.source_persona_id=persona.id
-        AND c.run_id=(SELECT r.id FROM private.source_persona_identity_candidate_run r
-                       WHERE r.source_id=persona.source_id ORDER BY r.run_seq DESC LIMIT 1)),'[]'::jsonb),
+        AND c.run_id=private.gaeldende_kandidatkoersel(persona.source_id)),'[]'::jsonb),
     -- Trin 5b: hvor ægtefællen står (hovedpersonens post og ægteskabets nummer).
     'family_context',(SELECT jsonb_build_object('principal_record_key',
         (SELECT sr.record_key FROM private.source_persona_mention spm JOIN private.source_mention sm ON sm.id=spm.mention_id
@@ -15264,8 +15272,7 @@ BEGIN
       WHEN EXISTS (SELECT 1 FROM private.source_persona_identity_candidate c
                     CROSS JOIN LATERAL jsonb_array_elements(private.persona_family_context(persona.id)->'families') f
                     WHERE c.source_persona_id=persona.id AND c.rank=1
-                      AND c.run_id=(SELECT r.id FROM private.source_persona_identity_candidate_run r
-                                     WHERE r.source_id=persona.source_id ORDER BY r.run_seq DESC LIMIT 1)
+                      AND c.run_id=private.gaeldende_kandidatkoersel(persona.source_id)
                       AND f->'partners' @> to_jsonb(c.candidate_person_id)) THEN 'partner_is_candidate'
       ELSE 'partner_not_candidate' END,
     -- Synlig, ikke blokerende: målarkitekturen kræver, at kollisioner vises.
@@ -15275,8 +15282,7 @@ BEGIN
       WHERE other.decision_status='accepted' AND op.source_id=persona.source_id AND op.id<>persona.id
         AND other.canonical_person_id IN (SELECT c.candidate_person_id FROM private.source_persona_identity_candidate c
                                            WHERE c.source_persona_id=persona.id
-                                             AND c.run_id=(SELECT r.id FROM private.source_persona_identity_candidate_run r
-                                                            WHERE r.source_id=persona.source_id ORDER BY r.run_seq DESC LIMIT 1))),'[]'::jsonb)
+                                             AND c.run_id=private.gaeldende_kandidatkoersel(persona.source_id))),'[]'::jsonb)
   ) INTO v_result
   FROM private.source_persona persona
   LEFT JOIN private.source_persona_identity identity_state ON identity_state.source_persona_id=persona.id
@@ -15361,8 +15367,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM private.identity_control_sample s JOIN private.identity_control_run r ON r.id=s.control_run_id
               WHERE s.source_persona_id=p_source_persona_id
                 AND NOT EXISTS (SELECT 1 FROM private.identity_control_event e WHERE e.control_run_id=r.id)
-                AND r.candidate_run_id=(SELECT cr.id FROM private.source_persona_identity_candidate_run cr
-                                         WHERE cr.source_id=r.source_id ORDER BY cr.run_seq DESC LIMIT 1)) THEN
+                AND r.candidate_run_id=private.gaeldende_kandidatkoersel(r.source_id)) THEN
     RAISE EXCEPTION 'IDENTITY_CONTROL_SAMPLE_NOT_SEALED';
   END IF;
   -- En sag i en forseglet, aktiv kontrolkørsel afgøres kun fra arket.
@@ -15451,8 +15456,7 @@ BEGIN
        OR p_action<>'same' OR v_cand.candidate_person_id<>p_canonical_person_id THEN
       RAISE EXCEPTION 'EVIDENCE_IDENTITY_CANDIDATE_MISMATCH';
     END IF;
-    SELECT r.id INTO v_current_run FROM private.source_persona_identity_candidate_run r
-     WHERE r.source_id=v_source ORDER BY r.run_seq DESC LIMIT 1;
+    SELECT private.gaeldende_kandidatkoersel(v_source) INTO v_current_run;
     IF v_current_run IS DISTINCT FROM v_cand.run_id THEN RAISE EXCEPTION 'EVIDENCE_IDENTITY_CANDIDATE_RUN_STALE'; END IF;
     v_evidence:=v_evidence||jsonb_build_object('candidate_id',v_cand.id,'run_id',v_cand.run_id,'candidate_rank',v_cand.rank);
   END IF;
@@ -22896,8 +22900,7 @@ BEGIN
 
   -- (2) Kandidatkørslen er kildens seneste med de kandidater, arket blev bygget af; én kørsel pr. batch.
   SELECT * INTO v_run FROM private.source_persona_identity_candidate_run WHERE id=(p_payload->>'candidate_run_id')::uuid;
-  SELECT r.id INTO v_latest FROM private.source_persona_identity_candidate_run r
-   WHERE r.source_id=v_batch.source_id ORDER BY r.run_seq DESC LIMIT 1;
+  SELECT private.gaeldende_kandidatkoersel(v_batch.source_id) INTO v_latest;
   IF v_run.id IS NULL OR v_run.source_id<>v_batch.source_id OR v_latest IS DISTINCT FROM v_run.id
      OR v_run.candidates_sha256<>p_payload->>'candidates_sha256'
      OR EXISTS (SELECT 1 FROM private.reimport_event e WHERE e.batch_id=p_batch_id AND e.operation='publication_identity'
@@ -23028,8 +23031,7 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('daa-identity-candidates:'||v_source::text,0));
   IF cardinality(v_runs)<>1 THEN RAISE EXCEPTION 'PUBLICATION_IDENTITY_RUN_STALE'; END IF;
   SELECT * INTO v_run FROM private.source_persona_identity_candidate_run r WHERE r.id::text=v_runs[1];
-  SELECT r.id INTO v_latest FROM private.source_persona_identity_candidate_run r
-   WHERE r.source_id=v_source ORDER BY r.run_seq DESC LIMIT 1;
+  SELECT private.gaeldende_kandidatkoersel(v_source) INTO v_latest;
   IF v_run.id IS NULL OR v_run.source_id<>v_source OR v_latest IS DISTINCT FROM v_run.id THEN
     RAISE EXCEPTION 'PUBLICATION_IDENTITY_RUN_STALE';
   END IF;
@@ -24023,8 +24025,7 @@ BEGIN
   IF v_last.status='failed' THEN RETURN QUERY SELECT 'failed'::text,v_last.reason; RETURN; END IF;
   SELECT * INTO v_seal FROM private.identity_control_event e WHERE e.control_run_id=r.id AND e.status='sealed';
   IF NOT FOUND THEN RETURN QUERY SELECT 'not_ready'::text,'ikke_forseglet'::text; RETURN; END IF;
-  SELECT cr.id INTO v_cur FROM private.source_persona_identity_candidate_run cr
-   WHERE cr.source_id=r.source_id ORDER BY cr.run_seq DESC LIMIT 1;
+  SELECT private.gaeldende_kandidatkoersel(r.source_id) INTO v_cur;
   IF v_cur IS DISTINCT FROM r.candidate_run_id THEN RETURN QUERY SELECT 'failed'::text,'kandidatkoersel_foraeldet'::text; RETURN; END IF;
   IF private.control_input_list_sha256(r.candidate_run_id) IS DISTINCT FROM r.input_list_sha256 THEN
     RETURN QUERY SELECT 'failed'::text,'kandidatinput_aendret'::text; RETURN;
@@ -24078,7 +24079,7 @@ BEGIN
   SELECT source_id INTO v_source FROM private.source_persona_identity_candidate_run WHERE id=p_candidate_run_id;
   IF v_source IS NULL THEN RAISE EXCEPTION 'IDENTITY_CONTROL_RUN_INVALID'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('daa-identity-candidates:'||v_source::text,0));
-  SELECT id INTO v_cur FROM private.source_persona_identity_candidate_run WHERE source_id=v_source ORDER BY run_seq DESC LIMIT 1;
+  SELECT private.gaeldende_kandidatkoersel(v_source) INTO v_cur;
   IF v_cur IS DISTINCT FROM p_candidate_run_id THEN RAISE EXCEPTION 'IDENTITY_CANDIDATE_RUN_STALE'; END IF;
   -- Idempotent (UNIQUE candidate_run_id): et gentaget kald returnerer den eksisterende kørsel, uanset
   -- dens status. Senere inputdrift fanges af statussen (kandidatinput_aendret), ikke her.
@@ -24354,7 +24355,7 @@ BEGIN
   END IF;
   -- (c) kandidat i den gældende kørsel + uændret familiekontekst
   SELECT source_id INTO v_source FROM private.source_persona WHERE id=p_persona;
-  SELECT r.id INTO v_cur FROM private.source_persona_identity_candidate_run r WHERE r.source_id=v_source ORDER BY r.run_seq DESC LIMIT 1;
+  SELECT private.gaeldende_kandidatkoersel(v_source) INTO v_cur;
   SELECT * INTO v_cand FROM private.source_persona_identity_candidate WHERE id=(p_evidence->>'candidate_id')::uuid;
   IF v_cand.id IS NULL OR v_cand.source_persona_id<>p_persona OR v_cand.rank<>1 OR v_cand.run_id IS DISTINCT FROM v_cur
      OR v_cand.candidate_person_id<>p_person OR p_evidence->>'run_id' IS DISTINCT FROM v_cur::text
@@ -24973,8 +24974,7 @@ BEGIN
   IF p_source_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.source WHERE id=p_source_id) THEN
     RAISE EXCEPTION 'SPOUSE_SHEET_INVALID';
   END IF;
-  SELECT r.id INTO v_run FROM private.source_persona_identity_candidate_run r
-   WHERE r.source_id=p_source_id ORDER BY r.run_seq DESC LIMIT 1;
+  SELECT private.gaeldende_kandidatkoersel(p_source_id) INTO v_run;
   WITH sp AS (
     SELECT persona.id AS persona_id,coalesce(i.version,0) AS identity_version,private.persona_family_context(persona.id) AS fc
       FROM private.source_persona persona
@@ -28174,8 +28174,7 @@ BEGIN
   control AS MATERIALIZED (
     SELECT r.id,r.source_id,r.candidate_run_id,
       (SELECT e.status FROM private.identity_control_event e WHERE e.control_run_id=r.id ORDER BY e.seq DESC LIMIT 1) AS status,
-      r.candidate_run_id=(SELECT cr.id FROM private.source_persona_identity_candidate_run cr
-        WHERE cr.source_id=r.source_id ORDER BY cr.run_seq DESC LIMIT 1) AS gaeldende
+      r.candidate_run_id=private.gaeldende_kandidatkoersel(r.source_id) AS gaeldende
     FROM private.identity_control_run r WHERE r.id IN (SELECT id FROM affected_control)),
   sources AS MATERIALIZED (
     SELECT source_id AS id FROM public.person_external_id WHERE person_id=p_person_id

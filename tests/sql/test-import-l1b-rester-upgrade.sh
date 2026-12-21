@@ -114,6 +114,13 @@ for db in "$dbf" "$dbp"; do
   q "$db" -v gruppe=tillaeg -f tests/sql/test-import-rygrad.sql
   q "$db" -f tests/sql/test-import-vindue-hurtig.sql
 done
+# (e) Gatekørsler (import-gate-*) er aldrig kildens gældende kandidatkørsel: hjælperen og de serverstier, der kan prøves uden de særlige bootstraps (kø/detalje,
+# kontrolkørsel og stikprøvevagt, arkets projektion), på frisk og opgraderet base. De øvrige stier (afgørelse, publikationsidentitet, personsletning) har egne CI-trin.
+for db in "$dbf" "$dbp"; do
+  for t in test-gaeldende-kandidatkoersel test-identity-detail test-identity-control-run test-spouse-exception-projection; do
+    q "$db" -f "tests/sql/$t.sql" > /dev/null
+  done
+done
 for gruppe in register acl; do q "$dbp" -v gruppe="$gruppe" -f tests/sql/test-import-evidens.sql; done
 if ! q "$dbp" -f tests/sql/run-db-verify-disposable.sql > "$tmp/verify.log" 2>&1; then
   tail -35 "$tmp/verify.log" >&2

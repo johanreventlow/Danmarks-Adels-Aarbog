@@ -594,6 +594,35 @@ BEGIN
   RAISE NOTICE 'OK: RUN_STALE (ny kørsel efter manifestet; to kørsler i én batch)';
 END $stale$;
 
+-- 4b) import-l1b-rester (e): en importgate-kørsel (import-gate-*) registreret efter rank-kørslen er aldrig kildens seneste kørsel. Writeren (C) og finalize
+--     afviser ikke med RUN_STALE for en batch mod rank-kørslen, selv om gatekørslen er registreret mellem begin og apply og mellem apply og finalize.
+DO $gate$
+DECLARE
+  w jsonb:=pg_temp.pi_world(-6616,'11000000-0000-0000-0000-00000006b616',2);
+  v_cfg jsonb:=(SELECT v FROM t6 WHERE k='cfg'); v_c jsonb; v_run uuid; v_p1 jsonb; v_p2 jsonb; v_batch uuid; v_res text; v_gate uuid;
+BEGIN
+  v_c:=jsonb_build_array(
+         pg_temp.pi_cand(pg_temp.pi_persona(w,1),-6616001,1,jsonb_build_array(pg_temp.pi_ms(-6616001,0.95,ARRAY['name']))),
+         pg_temp.pi_cand(pg_temp.pi_persona(w,2),-6616002,1,jsonb_build_array(pg_temp.pi_ms(-6616002,0.95,ARRAY['name']))));
+  v_run:=pg_temp.pi_run(w,v_cfg,v_c);
+  v_p1:=pg_temp.pi_payload(w,1,v_run,'svag','S');
+  v_p2:=pg_temp.pi_payload(w,2,v_run,'svag','S');
+  v_batch:=pg_temp.pi_begin(w,'gt-1',pg_temp.pi_elements(jsonb_build_array(v_p1,v_p2)));
+  INSERT INTO private.source_persona_identity_candidate_run(source_id,generator_version,config,config_sha256,input_spec,input_sha256,candidates_sha256,
+    persona_count,candidate_count,created_by,created_by_name)
+    VALUES (-6616,'import-gate-2','{"kandidat":0.6,"sikker":0.9,"led":"A"}',repeat('7',64),'{"mode":"list"}',repeat('6',64),repeat('5',64),0,0,
+            '11000000-0000-0000-0000-00000006b616','gate') RETURNING id INTO v_gate;
+  BEGIN PERFORM pg_temp.pi_apply(w,v_batch,pg_temp.pi_el(v_p1),v_p1); v_res:='OK'; EXCEPTION WHEN OTHERS THEN v_res:=SQLERRM; END;
+  PERFORM pg_temp.expect('apply efter gatekørsel',v_res,'OK');
+  BEGIN PERFORM pg_temp.pi_apply(w,v_batch,pg_temp.pi_el(v_p2),v_p2); v_res:='OK'; EXCEPTION WHEN OTHERS THEN v_res:=SQLERRM; END;
+  PERFORM pg_temp.expect('apply 2 efter gatekørsel',v_res,'OK');
+  BEGIN PERFORM pg_temp.pi_finalize(w,v_batch); v_res:='OK'; EXCEPTION WHEN OTHERS THEN v_res:=SQLERRM; END;
+  IF v_res LIKE 'PUBLICATION_IDENTITY_RUN_STALE%' THEN
+    RAISE EXCEPTION 'PUBLICATION_IDENTITY_TEST_FAILED: finalize afviste med RUN_STALE efter en gatekørsel';
+  END IF;
+  RAISE NOTICE 'OK: gatekørsel er ikke »seneste« for publikationsidentitet (apply og finalize; finalize gav %)',v_res;
+END $gate$;
+
 -- 5) Inputdrift: en proposed person.name-fortolkning ændres efter kandidatkørslen. Alle apply-kald og finalize i én
 --    (under)transaktion som runneren: finalize afviser, og intet er skrevet efter tilbagerulningen.
 DO $drift$

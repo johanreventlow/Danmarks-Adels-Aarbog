@@ -320,6 +320,8 @@ jobs:
           bash tests/sql/test-control-model-v2.sh
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-interpretation-predicate.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-identity-candidates.sql
+          # 7b L1b-rester (e): gatekørsler er aldrig kildens gældende kandidatkørsel.
+          psql -v ON_ERROR_STOP=1 -f tests/sql/test-gaeldende-kandidatkoersel.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-identity-decision.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-identity-detail.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-spouse-review-context.sql

@@ -6,7 +6,7 @@ DECLARE
   v_obs uuid := '66000000-0000-0000-0000-000000005a04';
   v_p1 uuid := '88000000-0000-0000-0000-000000005a41';
   v_p2 uuid := '88000000-0000-0000-0000-000000005a42';
-  v_old uuid; v_new uuid; v_detail jsonb; v_n int; v_tier text;
+  v_old uuid; v_new uuid; v_gate uuid; v_detail jsonb; v_n int; v_tier text;
 BEGIN
   BEGIN
     INSERT INTO auth.users(id,email) VALUES (v_actor,'5a-detail@test.invalid');
@@ -46,6 +46,12 @@ BEGIN
       VALUES (-987655041,'t','{}',repeat('a',64),'{"mode":"undecided"}',repeat('2',64),repeat('c',64),1,1,v_actor,'t') RETURNING id INTO v_new;
     INSERT INTO private.source_persona_identity_candidate(run_id,source_persona_id,candidate_person_id,rank,score,tier,basis)
       VALUES (v_new,v_p1,-987655041,1,0.95,'auto','{"signals":["name","birth"]}');
+    -- import-l1b-rester (e): en importgate-kørsel (import-gate-*) efter rank-kørslen er aldrig kildens gældende kørsel; dens kandidat (en anden person
+    -- end rank-kørslens) må hverken vises i detaljen eller i køens best_tier, og kollisionen følger stadig rank-kørslen.
+    INSERT INTO private.source_persona_identity_candidate_run(source_id,generator_version,config,config_sha256,input_spec,input_sha256,candidates_sha256,persona_count,candidate_count,created_by,created_by_name)
+      VALUES (-987655041,'import-gate-2','{"kandidat":0.6,"sikker":0.9,"led":"A"}',repeat('7',64),'{"mode":"list"}',repeat('6',64),repeat('5',64),1,1,v_actor,'gate') RETURNING id INTO v_gate;
+    INSERT INTO private.source_persona_identity_candidate(run_id,source_persona_id,candidate_person_id,rank,score,tier,basis)
+      VALUES (v_gate,v_p1,-987655042,1,0.99,'review','{"signals":["name"]}');
 
     PERFORM set_config('request.jwt.claim.sub',v_actor::text,true);
     SET LOCAL ROLE authenticated;
@@ -73,7 +79,7 @@ BEGIN
     RESET ROLE;
     RAISE EXCEPTION 'ROLLBACK_5A_DETAIL';
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM='ROLLBACK_5A_DETAIL' THEN RAISE NOTICE 'OK: detalje viser seneste kørsels kandidater og kollisioner; kø har best_tier og ny-person-filter';
+    IF SQLERRM='ROLLBACK_5A_DETAIL' THEN RAISE NOTICE 'OK: detalje viser seneste rank-kørsels kandidater og kollisioner (ikke gatekørslens); kø har best_tier og ny-person-filter';
     ELSE RAISE; END IF;
   END;
 END $identity_detail$;
