@@ -27,7 +27,7 @@ t AS (SELECT k.persona_key, k.kort_samme,
              count(*) FILTER (WHERE c.status <> 'rejected') AS antal
         FROM k JOIN private.interpretation_current c ON c.source_persona_id = k.persona_id AND c.predicate = 'person.title'
        GROUP BY k.persona_key, k.kort_samme)
-SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', :koersel::integer, 'kort', '[]'::jsonb,
+SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci.koersel FROM private.creation_import ci WHERE ci.id = :'import_id'::uuid), 'kort', '[]'::jsonb,
   'elementer', coalesce(jsonb_agg(jsonb_build_object('noegle', jsonb_build_object('persona_key', t.persona_key), 'dependency_class', 'koen_rule',
     'grundlag', jsonb_build_object('persona_key', t.persona_key, 'er_oprettelsespersona', true, 'kort_samme', t.kort_samme, 'kilder', t.kilder)) ORDER BY t.persona_key COLLATE "C"), '[]'::jsonb),
   'antal_kilder', coalesce((SELECT jsonb_object_agg(t.persona_key, t.antal) FROM t), '{}'::jsonb))::text

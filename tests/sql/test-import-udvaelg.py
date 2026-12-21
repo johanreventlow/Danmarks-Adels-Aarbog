@@ -57,6 +57,9 @@ def main() -> None:
         ru.valider_udvaelg(klasse, data, form=form)
         assert json.loads(psql(str(SCRIPTS / fil), "-v", f"import_id={importer[navn]}", "-v", f"actor={ACTOR}", "-v", "koersel=1")) == data, \
             f"{fil}: output er ikke deterministisk"
+        # Codex-review af #786, fund 3: `koersel` i svaret er importrækkens, ikke et ekko af -v koersel (driveren sammenligner det med sin)
+        anden = json.loads(psql(str(SCRIPTS / fil), "-v", f"import_id={importer[navn]}", "-v", f"actor={ACTOR}", "-v", "koersel=7"))
+        assert anden["koersel"] == 1, f"{fil}: koersel er et ekko af variablen, ikke importens"
         if fil == "udvaelg_person_from_persona.sql":   # V4: antallet af udeladte poster (uden navne); valider_udvaelg har kontrolleret typen
             print(f"   udeladt: {data['udeladt']}")
         if form == "elementer":

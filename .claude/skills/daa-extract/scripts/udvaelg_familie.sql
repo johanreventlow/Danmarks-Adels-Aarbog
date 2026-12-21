@@ -118,7 +118,7 @@ e AS (SELECT fam.record_key, fam.ordinal, 'family_create' AS klasse, fam.vielse_
                  'vielse_noegle', fam.vielse_noegle,
                  'familie_element', fam.bundet AND fam.egen AND coalesce(fam.spouse_bundet, true) AND NOT fam.spouse_fremmed))
         FROM fam WHERE fam.ordinal > 0)
-SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', :koersel::integer, 'kort', '[]'::jsonb,
+SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci.koersel FROM private.creation_import ci WHERE ci.id = :'import_id'::uuid), 'kort', '[]'::jsonb,
   'elementer', coalesce(jsonb_agg(e.el ORDER BY e.record_key COLLATE "C", e.ordinal, CASE e.klasse WHEN 'family_create' THEN 1 WHEN 'interpretation_accept' THEN 2 ELSE 3 END), '[]'::jsonb))::text
   FROM e;
 ROLLBACK;

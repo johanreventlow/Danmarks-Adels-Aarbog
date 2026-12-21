@@ -32,7 +32,7 @@ m AS (SELECT sp.id AS persona_id, sp.persona_key, r.id AS record_id, r.record_ke
                         AND e.payload->>'source_persona_id' = sp.id::text)
          AND NOT EXISTS (SELECT 1 FROM private.reimport_event e JOIN private.creation_import_batch cb ON cb.batch_id = e.batch_id AND cb.import_id = i.id
                           WHERE e.operation = 'membership_create' AND e.element_id = 'membership-create:' || sp.persona_key))
-SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', :koersel::integer, 'kort', '[]'::jsonb,
+SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci.koersel FROM private.creation_import ci WHERE ci.id = :'import_id'::uuid), 'kort', '[]'::jsonb,
   'elementer', coalesce(jsonb_agg(jsonb_build_object('noegle', jsonb_build_object('persona_key', m.persona_key), 'dependency_class', 'membership_create',
     'database', jsonb_build_object('source_record_placements', to_jsonb(m.placeringer)),
     'grundlag', jsonb_build_object('record_key', m.record_key, 'persona_key', m.persona_key, 'bundet', true, 'egen', true,

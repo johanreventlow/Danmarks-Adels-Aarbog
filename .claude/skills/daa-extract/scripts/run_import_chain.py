@@ -1534,6 +1534,16 @@ class _Rygrad:
                 "grundlag": {"s3_pakke_sha256": self.s3_pakke_sha, "afgoerelse_sha256": sha,
                              "s3_manifester": s3, "dispositioner": dispositioner}}
 
+    def tjek_tilstand_uaendret(self, navn: str) -> None:
+        """Codex-review af #786, fund 3: kørselsnummeret blev kun læst ved start. Er importen fortrudt og genåbnet siden, ville en stadig gyldig
+        autorisation til et kørsel <n>-manifest åbne en batch i den nye kørsel (serveren binder batchen til importrækkens kørsel). Tilstanden
+        læses derfor igen lige før hvert --apply. Vinduet mellem denne læsning og runnerens transaktion lukkes først af en kontrol i
+        serveren (begin_import_kerne mod den låste importrække), som kræver DDL og ikke hører til denne gren."""
+        t = _psql_json(self.psql, HER / "rygrad_tilstand.sql", {"import_id": self.import_id}, "KAEDE_TILSTAND_UGYLDIG", "tilstand")
+        _krav(isinstance(t, dict) and t.get("import_id") == self.import_id and t.get("koersel") == self.koersel
+              and t.get("status") in IMPORT_STATUS_TILLADT, "KAEDE_KOERSEL_AENDRET",
+              f"{navn}: importen er ikke længere i kørsel {self.koersel} med en skrivbar status; autorisationen er ikke brugt, kør kæden igen")
+
     def tjek_kandidatgrundlag(self) -> None:
         """Codex-review af #786, fund 4: en gate A, der er frosset i en tidligere kørsel, er kun hovedgodkendelsens grundlag, hvis den stadig er
         gatens udfald: før godkendelsen anvendes, eksporteres og gates der igen (samme profil), og gatens poster i pakken (udfald, klynger,
@@ -1645,6 +1655,7 @@ class _Rygrad:
         if a is None or a["manifest_sha256"] != filsha:
             post["status"] = None
             raise _Venter("venter_paa_autorisation")
+        self.tjek_tilstand_uaendret(navn)
         kode, stdout, stderr = self.runner([*argv, "--apply", "--authorization", json.dumps(a["authorization"], separators=(",", ":"))])
         status = _runner_status(stdout)
         post.update(exit=kode, status=status)

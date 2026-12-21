@@ -22,7 +22,7 @@ k AS (SELECT sp.id AS persona_id, sp.persona_key, d.vaerdi, d.person_id
                AND EXISTS (SELECT 1 FROM private.source_persona op JOIN private.source_persona_identity oi ON oi.source_persona_id = op.id
                             WHERE op.source_id = sp.source_id AND op.persona_key = d.vaerdi->>'oprettelsespost' AND oi.decision_status = 'accepted'))
               OR (d.vaerdi->>'grundlag' = 'kort_samme' AND d.person_id IS NOT NULL)))
-SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', :koersel::integer, 'kort', '[]'::jsonb,
+SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci.koersel FROM private.creation_import ci WHERE ci.id = :'import_id'::uuid), 'kort', '[]'::jsonb,
   'elementer', coalesce(jsonb_agg(jsonb_build_object('noegle', jsonb_build_object('persona_key', k.persona_key), 'dependency_class', 'identity_rule',
     'grundlag', jsonb_build_object('persona_key', k.persona_key, 'grundlag', k.vaerdi->>'grundlag', 'identitet_version', 0)
       || CASE WHEN k.vaerdi->>'grundlag' = 'klynge' THEN jsonb_build_object('klynge', k.vaerdi->>'klynge', 'oprettelsespost', k.vaerdi->>'oprettelsespost')

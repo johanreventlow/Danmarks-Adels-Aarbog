@@ -40,7 +40,7 @@ u AS (SELECT n.*, CASE WHEN (n.grund->>'regel_opfyldt')::boolean THEN jsonb_buil
                                       AND dk.vaerdi->>'grundlag_sha256' = n.grund->>'sha256')
                        THEN jsonb_build_object('basis', 'kort', 'noegle', n.persona_key, 'valg', 'afdoed') END AS doeds
         FROM n)
-SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', :koersel::integer, 'kort', '[]'::jsonb,
+SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci.koersel FROM private.creation_import ci WHERE ci.id = :'import_id'::uuid), 'kort', '[]'::jsonb,
   'elementer', coalesce(jsonb_agg(jsonb_build_object('noegle', jsonb_build_object('persona_key', u.persona_key), 'dependency_class', 'spouse_create',
     'grundlag', jsonb_build_object('persona_key', u.persona_key, 'principal_persona_key', u.principal_key, 'navn', u.navn,
       'identitet_grundlag', u.identitet_grundlag, 'har_identitet', false, 'hovedperson_egen', u.hovedperson_egen, 'doedsgrundlag', u.doeds)) ORDER BY u.persona_key COLLATE "C"), '[]'::jsonb))::text

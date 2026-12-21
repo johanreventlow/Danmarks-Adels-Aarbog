@@ -25,7 +25,7 @@ n AS (SELECT a.*, (SELECT d.vaerdi->>'grund' FROM private.creation_import_dispos
                     WHERE d.import_id = :'import_id'::uuid AND d.koersel = :koersel::integer AND d.art = 'aegteskab'
                       AND d.noegle = private.import_vielse_noegle(a.vielse_id)) AS disposition_grund
         FROM a WHERE NOT EXISTS (SELECT 1 FROM private.interpretation_current x WHERE x.source_persona_id = a.persona_id AND x.predicate = 'person.name'))
-SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', :koersel::integer, 'kort', '[]'::jsonb,
+SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci.koersel FROM private.creation_import ci WHERE ci.id = :'import_id'::uuid), 'kort', '[]'::jsonb,
   'elementer', coalesce(jsonb_agg(jsonb_build_object('noegle', jsonb_build_object('persona_key', n.persona_key), 'dependency_class', 'spouse_name',
     'grundlag', jsonb_build_object('persona_key', n.persona_key, 'observation_id', n.observation_id, 'name_from', n.char_from, 'name_to', n.char_to,
                                    'navn', n.navn, 'disposition_grund', n.disposition_grund)) ORDER BY n.persona_key COLLATE "C"), '[]'::jsonb))::text

@@ -242,6 +242,7 @@ def forventet_forloeb(til=None, *, tillaeg=True, skrevet=True):
                 ud.append(("psql", "rygrad_skrevet.sql"))
         else:
             ud += ([("psql", t["udvaelger"])] if "udvaelger" in t else []) + [("runner", f"{nr:02d}-{t['navn']}", "dry"),
+                                                                              ("psql", "rygrad_tilstand.sql"),   # Codex #786 fund 3
                                                                               ("runner", f"{nr:02d}-{t['navn']}", "apply")]
     return ud
 
@@ -1322,3 +1323,21 @@ def test_codex4_tom_kandidatliste_kontrolleres_ogsaa(tmp_path):
     gd, _, _ = _kort_gate(303)
     res = m.koer("apply", Runner(), Psql(IMPORT_ID), FastGate(gd))
     assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KANDIDATGRUNDLAG_AENDRET"), res
+
+
+def test_codex3_koersel_aendret_foer_apply_stopper_uden_at_forbruge_autorisationen(tmp_path):
+    # Fund 3: driveren læser kørselsnummeret ved start. Fortrydes og genåbnes importen, inden en kørsel 1-autorisation forbruges, ville
+    # serveren binde batchen til kørsel 2. Tilstanden læses igen lige før hvert --apply.
+    m = Miljoe(tmp_path)
+    m.autoriser(m.koer("dry-run", Runner(), Psql(IMPORT_ID)))
+    svar = iter([1])
+    p = Psql(IMPORT_ID, **{"rygrad_tilstand.sql": lambda: {"import_id": IMPORT_ID, "koersel": next(svar, 2), "status": "forberedt"}})
+    runner = Runner()
+    res = m.koer("apply", runner, p)
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse", res
+    assert res["fejl"].startswith("KAEDE_KOERSEL_AENDRET") and runner.anvendte() == []
+    # Fortrudt (status) mellem prøve og apply stopper også.
+    status = iter(["forberedt"])
+    p = Psql(IMPORT_ID, **{"rygrad_tilstand.sql": lambda: {"import_id": IMPORT_ID, "koersel": 1, "status": next(status, "fortrudt")}})
+    res = m.koer("apply", runner, p)
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KOERSEL_AENDRET") and runner.anvendte() == []

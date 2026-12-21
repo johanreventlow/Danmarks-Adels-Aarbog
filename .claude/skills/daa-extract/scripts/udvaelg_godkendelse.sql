@@ -60,7 +60,7 @@ s AS (SELECT p.noegle AS record_key,
                WHERE ls.source_id = (SELECT source_id FROM i)) AS slugs
         FROM p JOIN private.source_record r ON r.source_id = (SELECT source_id FROM i) AND r.record_key = p.noegle
        WHERE p.felt = 'record_key' AND NOT EXISTS (SELECT 1 FROM private.source_record_placement_current c WHERE c.source_record_id = r.id AND c.decision_status = 'accepted'))
-SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', :koersel::integer, 'kort', '[]'::jsonb,
+SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci.koersel FROM private.creation_import ci WHERE ci.id = :'import_id'::uuid), 'kort', '[]'::jsonb,
   'doedsgrundlag', coalesce((SELECT jsonb_agg(jsonb_build_object('noegle', jsonb_build_object(d.felt, d.noegle, 'klasse', 'person_from_persona'), 'grundlag', d.grund)
                                                ORDER BY d.noegle COLLATE "C") FROM d), '[]'::jsonb),
   'slaegt', coalesce((SELECT jsonb_agg(jsonb_build_object('record_key', s.record_key, 'struktur_noegler', to_jsonb(s.slugs)) ORDER BY s.record_key COLLATE "C")

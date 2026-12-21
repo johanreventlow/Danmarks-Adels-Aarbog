@@ -33,7 +33,7 @@ f AS (SELECT DISTINCT ON (c.interpretation_key) c.interpretation_key, c.predicat
                       WHERE e.operation = 'person_from_persona' AND e.canonical_person_id = pi.canonical_person_id
                         AND e.payload->>'source_persona_id' = sp.id::text)
        ORDER BY c.interpretation_key, r.record_key)
-SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', :koersel::integer, 'kort', '[]'::jsonb,
+SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci.koersel FROM private.creation_import ci WHERE ci.id = :'import_id'::uuid), 'kort', '[]'::jsonb,
   'elementer', coalesce(jsonb_agg(jsonb_build_object('noegle', jsonb_build_object('interpretation_key', f.interpretation_key, 'record_key', f.record_key),
     'dependency_class', 'fact_create',
     'grundlag', jsonb_build_object('record_key', f.record_key, 'faktatype', CASE f.predicate WHEN 'person.name' THEN 'navn' WHEN 'person.birth' THEN 'fødsel' ELSE 'død' END,
