@@ -237,51 +237,57 @@ describe('Redaktion — Skift sted (#775)', () => {
     await waitFor(() => expect(mocks.fetchPersonEvidence).toHaveBeenCalledTimes(2));
   });
 
-  describe('eksisterende præcisering (detalje)', () => {
+  describe('oplysning med præcisering (detalje): kun Steder-redaktionen', () => {
     const DET = 'i slotskapellet';
-    const FORM = 'i slotskapellet på Opdigtby Kirke';
-    beforeEach(() => {
+    test('viser beskeden og et link til Steder; ingen vælger, ingen gem, intet sendes', async () => {
       mocks.hentFaktaDetaljer.mockResolvedValue(new Map([['90311', DET]]));
-      mocks.hentNavneformer.mockImplementation(async (id: string) => (id === '101' ? [form('1', FORM, DET)] : []));
-    });
-    const aabnOgVaelg = async () => {
       await aabnKort('1 oplysning');
       fireEvent.click(await screen.findByRole('button', { name: 'Skift sted' }));
       const dialog = await screen.findByRole('dialog');
-      await within(dialog).findByText(`Præcisering: ${DET}`);
+      expect(await within(dialog).findByText(/Denne oplysning har præciseringen ›i slotskapellet‹\. Skift sted i Steder-redaktionen, så præciseringen følger med\./)).toBeTruthy();
+      expect(within(dialog).getByRole('link', { name: /Steder-redaktionen/ }).getAttribute('href')).toBe('/redaktion/steder');
+      expect(within(dialog).queryByPlaceholderText('Søg på navn')).toBeNull();
+      expect(within(dialog).queryByRole('button', { name: 'Skift sted' })).toBeNull();
+      expect(within(dialog).queryByLabelText(/Navneform|Præcisering/)).toBeNull();
+      expect(mocks.submitChange).not.toHaveBeenCalled();
+    });
+
+    test('læsefejl på præciseringen: fejl vises, og gem er slået fra', async () => {
+      mocks.hentFaktaDetaljer.mockRejectedValue(new Error('netværk'));
+      await aabnKort('1 oplysning');
+      fireEvent.click(await screen.findByRole('button', { name: 'Skift sted' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(await within(dialog).findByText(/Præciseringen kunne ikke læses/)).toBeTruthy();
+      expect((within(dialog).getByRole('button', { name: 'Skift sted' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+  });
+
+  describe('oplysning uden præcisering, men målet har navneformen med præcisering', () => {
+    const vaelgMaal = async () => {
+      await aabnKort('1 oplysning');
+      fireEvent.click(await screen.findByRole('button', { name: 'Skift sted' }));
+      const dialog = await screen.findByRole('dialog');
       fireEvent.change(await within(dialog).findByPlaceholderText('Søg på navn'), { target: { value: 'fiktivgaard' } });
       fireEvent.click(within(dialog).getByText(/Fiktivgaard Kapel/, { selector: '[role="option"]' }));
       return dialog;
     };
 
-    test('viser præciseringen, og en uændret gem sender detalje sammen med navneformen', async () => {
-      const dialog = await aabnOgVaelg();
-      await waitFor(() => expect((within(dialog).getByLabelText(/Navneform/) as HTMLInputElement).value).toBe(FORM));
-      expect((within(dialog).getByLabelText(/Detalje|Præcisering/) as HTMLInputElement).value).toBe(DET);
-      expect(within(dialog).queryByText(/forsvinder|ændres/)).toBeNull();
+    test('én linje om, at præciseringen følger med; payload har stadig detalje null', async () => {
+      mocks.hentNavneformer.mockResolvedValue([form('2', 'Kapellet', 'i krypten')]);
+      const dialog = await vaelgMaal();
+      fireEvent.change(within(dialog).getByLabelText(/Navneform/), { target: { value: 'Kapellet' } });
+      expect(await within(dialog).findByText('Stedet har allerede navneformen med præciseringen ›i krypten‹; den følger med.')).toBeTruthy();
       await klikSkift(dialog);
       await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
-      expect(mocks.submitChange.mock.calls[0][0]).toEqual({
-        art: 'flytFaktaSted', subjektType: 'place', subjektId: '202',
-        payload: { factIds: ['90311'], tilId: '202', navneform: FORM, detalje: DET },
-      });
+      expect(mocks.submitChange.mock.calls[0][0].payload).toEqual({ factIds: ['90311'], tilId: '202', navneform: 'Kapellet', detalje: null });
     });
 
-    test('tom navneform: advarer om, at præciseringen forsvinder, og sender detalje null', async () => {
-      const dialog = await aabnOgVaelg();
-      await waitFor(() => expect((within(dialog).getByLabelText(/Navneform/) as HTMLInputElement).value).toBe(FORM));
-      fireEvent.change(within(dialog).getByLabelText(/Navneform/), { target: { value: '' } });
-      expect(within(dialog).getByText(/Præciseringen »i slotskapellet« forsvinder/)).toBeTruthy();
-      await klikSkift(dialog);
-      await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
-      expect(mocks.submitChange.mock.calls[0][0].payload).toMatchObject({ navneform: null, detalje: null });
-    });
-
-    test('et mål, hvor navneformen allerede har en anden præcisering: advarer om ændringen', async () => {
-      mocks.hentNavneformer.mockImplementation(async (id: string) =>
-        (id === '101' ? [form('1', FORM, DET)] : [form('2', FORM, 'i krypten')]));
-      const dialog = await aabnOgVaelg();
-      expect(await within(dialog).findByText(/Præciseringen ændres fra »i slotskapellet« til »i krypten«/)).toBeTruthy();
+    test('opslag af målets navneformer fejler: synlig fejl, og gem er slået fra, når der er en navneform', async () => {
+      mocks.hentNavneformer.mockRejectedValue(new Error('netværk'));
+      const dialog = await vaelgMaal();
+      fireEvent.change(within(dialog).getByLabelText(/Navneform/), { target: { value: 'Kapellet' } });
+      expect(await within(dialog).findByText(/Stedets navneformer kunne ikke læses/)).toBeTruthy();
+      expect((within(dialog).getByRole('button', { name: 'Skift sted' }) as HTMLButtonElement).disabled).toBe(true);
     });
   });
 

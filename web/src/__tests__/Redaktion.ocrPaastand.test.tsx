@@ -126,7 +126,7 @@ describe('Redaktion — Ret læsefejl', () => {
   test('titel med både tekst og dato åbner med teksten, og Gem kræver en ændring', async () => {
     const o = kildepaastand({ assertionId: 501, vaerdi: 'Kammerjunker', vaerdiTekst: 'Kammerjunker', dateRaw: '1750' });
     mocks.fetchPersonEvidence.mockResolvedValue({
-      felter: { titel: [{ felt: 'titel', faktatype: 'titel', factId: 77, konklusionAssertionId: 501, oplysninger: [o], uenig: false }] },
+      felter: { titel: [{ felt: 'titel', faktatype: 'titel', factId: 77, konklusionAssertionId: 501, oplysninger: [o], uenig: false, stedId: null, stedNavn: null }] },
       koen: null,
     });
     render(<Redaktion />);
