@@ -944,8 +944,9 @@ jobs:
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
       # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
-      # fortryd) og redaktion-etape1 er pensioneret (tests/ikke-i-ci.txt): deres blokke står ikke længere sidst. L1b-resternes
-      # test nedenfor bygger på prods SQL efter §101.
+      # fortryd) og redaktion-etape1 er pensioneret (tests/ikke-i-ci.txt): deres blokke står ikke længere sidst. Blokken
+      # red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen upgrade-test. L1b-resternes
+      # test nedenfor bygger på prods SQL efter §102.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
@@ -953,8 +954,8 @@ jobs:
         run: bash tests/sql/test-steder-struktur-samtidig.sh ci_steder_struktur
       - name: Opgradering fra prods skema (7b L1b · rester)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # e8c5f7f4 = main efter PR #782 (prods SQL efter 21/12 §101; db-migrations.sql slutter med redaktion-etape1).
-        run: bash tests/sql/test-import-l1b-rester-upgrade.sh ci_l1b_rester_upgrade e8c5f7f44c1fed1f4912a1abb38da3de3b6acbce
+        # 686f65c1 = main efter PR #780 (prods SQL efter 21/12 §102; db-migrations.sql slutter med red-opret-foraeldrefamilie).
+        run: bash tests/sql/test-import-l1b-rester-upgrade.sh ci_l1b_rester_upgrade 686f65c158feb98fe31d1c6c58135a06403343b6
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt

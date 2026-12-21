@@ -2,6 +2,14 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: forældrefamilie med én kendt forælder får sin egen redaktørfunktion (2026-12-21)
+
+`red_opret_foraeldrefamilie(p_foraelder)` opretter en `union` med én partner. Vi lod `red_opret_union` være (to
+forskellige parter krævet), fordi en valgfri anden part ville svække reglen for ægteskaber og ændre signaturen for
+web og mobil. Typen `union` er den neutrale »ukendt slags forhold«, som importen allerede bruger. Funktionen tager
+ikke fortryd/slet-låsen (den indsætter kun). Ingen anon-grant. Kendt rest: afbrydes redaktøren mellem oprettelse og
+kobling af barnet, ligger en tom familie med én forælder tilbage; den fjernes med fortryd.
+
 ## BESLUTTET: fortrydelsen fjerner børneklausulens foreslåede version 1 (7b L1b-rester, 2026-12-20)
 
 > Projektejerens valg »fjern v1« (20/12) på rest (a) i [PR 3's afgørelser](superpowers/plans/7b-l1b/pr3-afgoerelser.md) §15.

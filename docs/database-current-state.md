@@ -529,6 +529,17 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 102. Forældrefamilie med én kendt forælder: blokken `red-opret-foraeldrefamilie` — LIVE i prod (2026-12-21)
+
+Kørt via `supabase-write` efter grøn CI på PR #780 og projektejerens ja; main var uændret siden grenen blev lavet.
+Kun den navngivne blok (25 linjer, SHA-256 `2b9301c5…292d`) i én transaktion. Spec:
+`docs/superpowers/specs/2026-12-20-red-opret-foraeldrefamilie-design.md`.
+
+- **Ny funktion** `red_opret_foraeldrefamilie(bigint) RETURNS bigint`: SECURITY DEFINER, `search_path=public`, ejer
+  `postgres`. Opretter `family(type='union')` med én partner i et nyt ændringssæt. Ingen eksisterende funktion ændret.
+- **Efterkontrol:** ACL `{postgres=X/postgres,authenticated=X/postgres}`; anon har ikke EXECUTE. Ingen nye ændringssæt
+  (seneste stadig 9898). Security advisors: kun +1 `authenticated_security_definer_function_executable` (den nye funktion,
+  som alle `red_*`); øvrige uændrede (77 INFO, 13 anon-WARN, 1 auth-WARN).
 ## 101. Redaktionens etape 1: blokken `redaktion-etape1` — LIVE i prod (2026-12-21)
 
 Projektejeren kørte blokken i egen shell med `tools/redaktion-etape1-ddl/koer-blok.zsh` fra checkout `1f9f03e2` (PR #782, #552) efter

@@ -6,7 +6,7 @@ import { EkstraOplysninger } from '../EkstraOplysninger';
 import type { FeltEvidens } from '../../../data/redaktionRead';
 
 const fe = (felt: string, factId: number, vaerdi: string, dato?: string): FeltEvidens => ({
-  felt, faktatype: felt, factId, konklusionAssertionId: factId * 10, uenig: false,
+  felt, faktatype: felt, factId, konklusionAssertionId: factId * 10, uenig: false, stedId: null, stedNavn: null,
   oplysninger: [{ assertionId: factId * 10, vaerdi, erKonklusion: true, kilder: [],
     dato: dato ? { min: null, max: null, qualifier: null, raw: dato } : undefined }],
 });
