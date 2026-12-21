@@ -875,6 +875,17 @@ BEGIN
   INSERT INTO public.family_member(family_id, person_id, rolle) VALUES (-55712, -55702, 'partner'), (-55712, -55703, 'partner');
   PERFORM pg_temp.th_linjer(pg_temp.th_som('SELECT public.red_set_familie_konfidens(-55712, -55702, ''partner'', ''sikker'')'), 'person', -55702,
     'familie UPDATE konfidens: ∅ → sikker', 'fortrudt_partner (uden hændelser)', 'partner/C Eksempel');
+  -- Fortrudt med tvang: B's plads er rettet efter tilføjelsen, men fortrydelsen af tilføjelsen fjernede den alligevel.
+  INSERT INTO public.family(id, type) VALUES (-55713, 'vielse');
+  INSERT INTO public.family_member(family_id, person_id, rolle) VALUES (-55713, -55701, 'partner');
+  v_b := pg_temp.th_som('SELECT public.red_tilfoej_partner(-55713, -55702)');
+  v_b2 := pg_temp.th_som('SELECT public.red_set_familie_konfidens(-55713, -55702, ''partner'', ''formodet'')');
+  v_a0 := pg_temp.th_som('SELECT public.red_set_familie_konfidens(-55713, -55701, ''partner'', ''formodet'')');
+  PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s, true)', v_b));
+  v_a1 := pg_temp.th_som('SELECT public.red_set_familie_konfidens(-55713, -55701, ''partner'', ''sikker'')');
+  PERFORM pg_temp.th_linjer(v_a0, 'person', -55701, 'familie UPDATE konfidens: ∅ → formodet', 'fortrudt_partner (før tvangen)', 'partner/B Eksempel');
+  PERFORM pg_temp.th_linjer(v_b2, 'person', -55702, 'familie UPDATE konfidens: ∅ → formodet', 'fortrudt_partner (B rettet)', 'partner/A Eksempel');
+  PERFORM pg_temp.th_linjer(v_a1, 'person', -55701, 'familie UPDATE konfidens: formodet → sikker', 'fortrudt_partner (efter tvangen)', 'partner/∅');
 END
 $fortrudt_partner$;
 
