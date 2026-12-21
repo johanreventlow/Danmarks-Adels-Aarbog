@@ -3516,8 +3516,18 @@ BEGIN
   PERFORM pg_temp.tl_koer(v_imp,'tl-form-person-id',pg_temp.tl_payload(s,jsonb_build_array(v_a||'{"person_id":-990061}')),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
   PERFORM pg_temp.tl_koer(v_imp,'tl-form-kort-uden-person',pg_temp.tl_payload(s,jsonb_build_array(jsonb_set(v_a,'{vaerdi}','{"grundlag":"kort_samme"}'))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
   PERFORM pg_temp.tl_koer(v_imp,'tl-form-kort-ukendt-person',pg_temp.tl_payload(s,jsonb_build_array(jsonb_set(v_a,'{vaerdi}','{"grundlag":"kort_samme"}')||'{"person_id":-777}')),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
-  PERFORM pg_temp.tl_koer(v_imp,'tl-form-kort-egen-person',pg_temp.tl_payload(s,jsonb_build_array(jsonb_set(v_a,'{vaerdi}','{"grundlag":"kort_samme"}')
-    ||jsonb_build_object('person_id',((SELECT v FROM tl_ctx WHERE navn='pers')->>'tl-a')::bigint))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
+  -- Importens egen person afvises, også når den er offentlig: personen gøres midlertidigt offentlig (staged=false), så kun skrivelistekontrollen
+  -- kan afvise (Codex-fund 6); ændringen rulles tilbage.
+  BEGIN
+    UPDATE public.person SET staged=false,levende=false,privat=false WHERE id=((SELECT v FROM tl_ctx WHERE navn='pers')->>'tl-a')::bigint;
+    PERFORM pg_temp.rygrad_tjek('tillaeg_egen_person_er_offentlig',public.person_offentlig(((SELECT v FROM tl_ctx WHERE navn='pers')->>'tl-a')::bigint));
+    PERFORM pg_temp.tl_koer(v_imp,'tl-form-kort-egen-person',pg_temp.tl_payload(s,jsonb_build_array(jsonb_set(v_a,'{vaerdi}','{"grundlag":"kort_samme"}')
+      ||jsonb_build_object('person_id',((SELECT v FROM tl_ctx WHERE navn='pers')->>'tl-a')::bigint))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
+    RAISE EXCEPTION 'F6_RULLET_TILBAGE';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'F6_RULLET_TILBAGE' THEN RAISE; END IF;
+  END;
+  PERFORM pg_temp.rygrad_tjek('tillaeg_egen_person_staged_igen',NOT public.person_offentlig(((SELECT v FROM tl_ctx WHERE navn='pers')->>'tl-a')::bigint));
   PERFORM pg_temp.tl_koer(v_imp,'tl-form-ukendt-grundlag',pg_temp.tl_payload(s,jsonb_build_array(jsonb_set(v_a,'{vaerdi}','{"grundlag":"anden"}'))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
   PERFORM pg_temp.tl_koer(v_imp,'tl-form-kort-valg',pg_temp.tl_payload(s,jsonb_build_array(jsonb_set(pg_temp.tl_kort(s,'tl-b#1'),'{vaerdi,valg}','"levende"'))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
   PERFORM pg_temp.tl_koer(v_imp,'tl-form-kort-sha',pg_temp.tl_payload(s,jsonb_build_array(jsonb_set(pg_temp.tl_kort(s,'tl-b#1'),'{vaerdi,grundlag_sha256}','"abc"'))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
