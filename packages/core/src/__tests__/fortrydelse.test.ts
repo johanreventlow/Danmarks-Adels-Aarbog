@@ -85,6 +85,7 @@ describe('kanFortrydesTekst', () => {
   });
   it('fortælling med kilder kan ikke fortrydes', () => expect(kanFortrydesTekst('red_slet_story', { historieMedKilder: true })).toBe('Kan ikke fortrydes.'));
   it('uden fortryd vinder', () => expect(kanFortrydesTekst('red_upload_media')).toBe('Kan ikke fortrydes.'));
+  it('ukendt handling lover ikke fortrydelse', () => expect(kanFortrydesTekst('red_ny_ting')).toBe('Kan ikke fortrydes herfra.'));
   it('øvrige', () => expect(kanFortrydesTekst('red_edit_oplysning')).toBe('Kan fortrydes i kvitteringen og under Historik.'));
 });
 

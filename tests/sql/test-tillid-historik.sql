@@ -1711,7 +1711,8 @@ BEGIN
   END LOOP;
   SELECT coalesce(array_agg(t.handling ORDER BY t.handling COLLATE "C"), ARRAY[]::text[]) INTO v_maalt
     FROM (SELECT p.handling FROM th_proeve p GROUP BY p.handling HAVING bool_and(p.fortrydelse = 'ok')) t WHERE NOT t.handling = ANY (v_filer);
-  PERFORM pg_temp.th_lig(array_to_string(v_kan, ' '), array_to_string(v_maalt, ' '), 'alle_handlinger (fortrydelsesbeviset: v_kan er de målte ok minus v_filer)');
+  PERFORM pg_temp.th_lig((SELECT string_agg(x, ' ' ORDER BY x COLLATE "C") FROM unnest(v_kan) x),
+    (SELECT string_agg(x, ' ' ORDER BY x COLLATE "C") FROM unnest(v_maalt) x), 'alle_handlinger (fortrydelsesbeviset: v_kan er de målte ok minus v_filer)');
   -- Én hændelse i en tabel uden for reglen gør hvert af sættene til ingen handling.
   FOR v_cs IN SELECT p.cs FROM th_proeve p LOOP
     INSERT INTO public.change_event(change_set_id, seq, tabel, row_pk, op, foer, efter)

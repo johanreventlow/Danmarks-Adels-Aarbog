@@ -164,6 +164,7 @@ export function kanFortrydesTekst(handling: string, o?: { historieMedKilder?: bo
   if (HANDLINGER_UDEN_FORTRYD.has(handling)) return 'Kan ikke fortrydes.';
   // En fortælling med kilder slettes med kaskade, som fortrydelsen ikke kan genskabe (test-tillid-historik, kaskade_uden_handling).
   if (handling === 'red_slet_story' && o?.historieMedKilder) return 'Kan ikke fortrydes.';
+  if (!HANDLINGER_MED_FORTRYD.has(handling)) return IKKE_HERFRA;
   if (SLETNING_MED_HISTORIE.has(handling)) return 'Kan normalt fortrydes under Historik.';
   return 'Kan fortrydes i kvitteringen og under Historik.';
 }
