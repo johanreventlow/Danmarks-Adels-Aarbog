@@ -390,8 +390,7 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   - Kontraktændring: `rygrad_udvaelg._element` tillader nøglen `database` på `membership_create` (byg_membership_create kræver
     `database.source_record_placements`).
   - `koen_rule` udvælger kun `titelord`; børneklausul/modpart kræver klausulanalyse. `antal_kilder` = antal ikke-afviste titler.
-  - `familie`: `kun_navnepar` er altid falsk (navneparrene står ikke i databasen; kun godkendte klausulpar er `foraeldre_par`-rækker) og
-    `familie_element` approksimeres (forælder og ægtefælle bundet, egne, ikke fremmede); driveren bør rette dem efter byggerens udfald.
+  - `familie`: `kun_navnepar` og `familie_element` er rettet i 20h (se nedenfor: navneparrene fra inputfilen, `familie_efter_udfald`).
   - `identitetsregel`: `kort_samme` er skrevet, men ikke dækket af fixturen (godkendelsesskriveren kan ikke give den en prod-person dér).
 - **20g, `relation_persona` i R og egen profil (R-delen):** R-runneren kender klassen `relation_persona` (nøgle `relation_persona:<hex64>`,
   element-id `relation-persona:<interpretation_key>`, writer `red_apply_reimport_relation_persona`, kvittering `{result_receipt_sha256}`
@@ -427,9 +426,8 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
     afgørelser, og forældreparrene kræver `foraeldre_par_dispositioner`, som skal bruge krydstjekkets eksport, S4-placeringerne og en
     `occurrence_noegler` (occurrence_id -> occurrence_key), som ingen eksport giver i dag. Driveren tager dem derfor fra en sha-pinnet fil,
     `--godkendelse-input` (`{"disposition": [...previewelementer af klassen disposition...], "par": [...foraeldre_par-rækker...]}`),
-    og stopper uden den (`KAEDE_GODKENDELSE_INPUT_MANGLER`; to tomme lister er et eksplicit »ingen«). **Tilbage til Task 21:** et lille
-    værktøj, der skriver filen (en CLI om `foraeldre_par_dispositioner` + et occurrence_key-opslag i eksporten, og redaktørens
-    dispositioner); uden det må filen skrives i hånden. En manglende disposition viser sig ellers først som et dækningshul efter
+    og stopper uden den (`KAEDE_GODKENDELSE_INPUT_MANGLER`; to tomme lister er et eksplicit »ingen«). Værktøjet,
+    der skriver filen, er `byg_godkendelse_input.py` (20h, nedenfor). En manglende disposition viser sig ellers først som et dækningshul efter
     godkendelsen, derfor stoppet.
   - Kort: køn-kortet (`ru.koen_kort`), identitetskortene (gaten, nu med `input_sha256` og `prod_kandidater`) og godkendelsens kort (dødsgrundlag,
     slægt; `bim.dispositioner_fra_pakke` samler alle åbne kort med `input_sha256` i `ManifestFejl.aabne_kort`) er alle supplerede af
@@ -441,10 +439,28 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
     `profile_id`/sha skal stå i afgørelsespakken, ellers `KAEDE_PROFIL_AFVIGER`) og `expected_counts` = profilens to basistællinger +
     `relation_personas` = antallet af operationer (`KAEDE_TAELLING_AFVIGER`). Pakke-sha'en i manifestets `import` kontrolleres ikke (den er
     udtrækkets). `--rygrad` kræver nu også `--godkendelse-input(-sha256)` og `--relationspersona-manifest(-sha256)`.
-  - `familie`: udvælgerens `kun_navnepar=false` og approksimerede `familie_element` kan ikke rettes i driveren: navneparrene afledes af
-    S3-navnene (`foraeldre_par.udled_par`) og kræver den samme eksport/placeringsgrundlag som `par` ovenfor. **Kendt begrænsning, som
-    blokerer Task 21 for børn, der kun har et navnepar** (de udelades uden kort i stedet for kortet `navnepar`, B37r) og for en forælder eller
-    ægtefælle, hvis `familie_element` er forkert approksimeret. Løses sammen med værktøjet til `par`.
+  - `familie` (lukket i 20h): `kun_navnepar` og `familie_element` følger nu byggerens udfald. `udvaelg_familie.sql` tager navneparrene fra
+    psql-variablen `navnepar` (`[{barn, foraelder}]`, standard `[]`; et barn uden en `foraeldre_par`-disposition for samme par og med et
+    navnepar får `kun_navnepar=true`, ingen klausuler og `par_godkendt=false`). Navneparrene står som tredje liste, `navnepar`, i
+    `--godkendelse-input` (`krydstjek_placering.foraeldre_navnepar`: parrene uden børneklausul, med de samme udelukkelser som `par`); driveren
+    sender dem til `s8-familie` (loft `NAVNEPAR_MAKS` = 100 kB, ellers `KAEDE_GODKENDELSE_INPUT_UGYLDIG`; `s8-familie` indgår i `input_shas`).
+    Byggerens eget udfald `kort: navnepar` er den eksisterende stopmekanisme (`MANIFEST_ELEMENT_KORT`): barnet udelades ikke længere stille.
+    `familie_element` på `family_marriage` sættes af `_Rygrad.familie_efter_udfald` ud fra `PAYLOAD_BYGGERE["family_create"]` (en payload,
+    ikke None og ikke et kort), og en `familie-accept-v1` for en familie, der ikke skrives, tages ud (ellers `INTERPRETATION_ACCEPT_FAMILIE_FREMMED`).
+    Ingen ny kortart. Filen skal nu have præcis nøglerne `disposition`, `par` og `navnepar`.
+  - **Task 20h, værktøjet til godkendelsens inputfil: `byg_godkendelse_input.py`** (`--kaede --fase1-sha256 [--fase2-sha256]
+    [--krydstjek-afgoerelser(-sha256)] --afgoerelser --afgoerelser-sha256 --ud`). Det bruger kædens egne kontroller (fase-hashes, S4-manifester,
+    krydstjekkets eksport via psql og afgørelsesfil) og skriver filen privat, deterministisk og atomisk; stdout er kun antal og sha256.
+    `foraeldre_par_eksport.sql` giver nu `occurrence_key` pr. record (læse-kun, uændret ellers). Stopkoder (exit 2, intet skrevet):
+    `BYG_INPUT_EKSPORT_UDEN_OCCURRENCE_KEY`, `BYG_INPUT_KRYDSTJEK_AABEN` (en åben afvigelse: parrene er ikke godkendt),
+    `BYG_INPUT_PAR_UDEN_OCCURRENCE_KEY`, `BYG_INPUT_PLACERINGSTRIN_MANGLER` og kædens egne koder. Dispositionerne er redaktørens kort-
+    afgørelser af klassen `disposition` i L1b's afgørelsespakke (sha-pinnet som kæden læser den) med nøglen
+    `{record_key: K, praedikat: hovedpost|aegteskab|klausul, klasse: "disposition"}` og `input_sha256 = input_sha256("kort", {"art": P, "noegle": K})`.
+    K er record_key, vielse_noegle (`uuid#hex64`) eller occurrence_key; valgene står i modulets doc. Forældet sha, ukendt nøgle, ukendt valg,
+    anden profil eller art end `kort` stopper med `BYG_INPUT_DISPOSITION_FORAELDET` / `_UKENDT_NOEGLE` / `_UGYLDIG`; slægtskortene (uden
+    `praedikat`) springes over. **Begrænsning:** værktøjet kan ikke vide, hvilke dispositioner der mangler (det afhænger af byggerens
+    dækning); en manglende disposition viser sig som et dækningshul (`red_import_daekning`), ikke som et værktøjsstop. Redaktøren skal skrive
+    disposition-kortene i afgørelsespakken med sha'en ovenfor; der er intet værktøj til at skrive dem endnu.
   - Tillægstrinnet er uændret bag `TILLAEG_UNDERSTOETTET=False`; DDL'en kommer i en anden PR.
 - **Rettelser efter review af a3eed07..e4895a7 (20g, del C).** V-a: indekset gemmer `input_sha256` for de pinnede input pr. frosset trin
   (`godkendelse`: `{godkendelse_input, s3_filer}`, sha'erne af filernes bytes, S3-filerne sorteret; `relationspersona`: `{relationspersona}`).

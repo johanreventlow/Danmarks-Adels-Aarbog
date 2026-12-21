@@ -22,10 +22,12 @@ import build_import_manifest as bim  # noqa: E402
 import kandidatgate as kg  # noqa: E402
 import run_import_chain as rc  # noqa: E402
 from reimport_profile import load_profile  # noqa: E402
+from test_family_create_manifest import _barn, _element as _familie_element  # noqa: E402
 from test_godkendelse_manifest import _klynge  # noqa: E402
 from test_prepare_import_chain import (S3Runner, _eksport, _gate, _koer, inputs, read, write)  # noqa: E402,F401
 from test_run_import_chain import IMPORT_ID, _byg_kaede  # noqa: E402
 
+REEL_FAMILIE_BYGGER = bim.PAYLOAD_BYGGERE["family_create"]   # før autouse-fixturen erstatter den med den trivielle
 RYGRAD_FIL = HER.parent / "references" / "reimport-profiles" / "daa-2018-20-r2-rygrad-v1.json"
 H = lambda c: c * 64  # noqa: E731
 ACTOR = "55555555-5555-4555-8555-555555555555"
@@ -170,7 +172,7 @@ class Miljoe:
         (tmp_path / "profiler" / "relationspersona.json").write_bytes(RELATION_FIL.read_bytes())
         self.pakke(afg)
         self.s3 = []
-        self.godkendelse_input = self.fil("godkendelse-input.json", {"disposition": [], "par": []})     # eksplicit »ingen«
+        self.godkendelse_input = self.fil("godkendelse-input.json", {"disposition": [], "par": [], "navnepar": []})     # eksplicit »ingen«
         self.relationspersona = self.fil("relationspersona.json", skelet_manifest(IMPORT_ID))
 
     def fil(self, navn, data):
@@ -540,7 +542,7 @@ def test_godkendelsen_kraever_input_fil_og_bruger_den(tmp_path):
                                                                   "input_sha256": H("4"), "konfidens": "sikker", "kuld": None}}
     hoved = {"dependency_class": "disposition", "noegle": {"art": "hovedpost", "noegle": "h-1"},
              "grundlag": {"art": "hovedpost", "noegle": "h-1", "valg": None, "grund": "ikke_oprettet"}}
-    m.godkendelse_input = m.fil("g3.json", {"disposition": [hoved], "par": [par]})
+    m.godkendelse_input = m.fil("g3.json", {"disposition": [hoved], "par": [par], "navnepar": []})
     res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
     assert res["status"] == "venter_paa_tillaeg", res
     proeve = read(tmp_path / "rygrad" / "k1-proeve" / "01-godkendelse.json")
@@ -894,9 +896,9 @@ def test_va_aendret_godkendelse_input_afvises_og_kan_bygges_igen(tmp_path):
     assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"
     foer = read(_frossen(tmp_path) / rc.INDEKS)["01-godkendelse.json"]["input_sha256"]
     assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"      # uændret: samme stop
-    m.godkendelse_input = m.fil("g-ny.json", {"disposition": [], "par": []})
+    m.godkendelse_input = m.fil("g-ny.json", {"disposition": [], "par": [], "navnepar": []})
     assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"      # samme indhold, samme sha
-    m.godkendelse_input = m.fil("g-ny2.json", {"par": [], "disposition": [{"dependency_class": "disposition", "noegle": {"art": "hovedpost", "noegle": "h-1"},
+    m.godkendelse_input = m.fil("g-ny2.json", {"par": [], "navnepar": [], "disposition": [{"dependency_class": "disposition", "noegle": {"art": "hovedpost", "noegle": "h-1"},
                                                                         "grundlag": {"art": "hovedpost", "noegle": "h-1", "valg": None, "grund": "ikke_oprettet"}}]})
     res = m.koer("apply", Runner(), Psql(IMPORT_ID))
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_INPUT_AENDRET")
@@ -924,7 +926,7 @@ def test_va_anvendt_godkendelse_tjekker_ikke_inputtet(tmp_path):
     m.autoriser(m.koer("dry-run", Runner(), Psql(IMPORT_ID)))
     runner = Runner()
     assert m.koer("apply", runner, Psql(IMPORT_ID))["status"] == "venter_paa_tillaeg"
-    m.godkendelse_input = m.fil("g-andet.json", {"par": [], "disposition": [
+    m.godkendelse_input = m.fil("g-andet.json", {"par": [], "navnepar": [], "disposition": [
         {"dependency_class": "disposition", "noegle": {"art": "hovedpost", "noegle": "h-1"},
          "grundlag": {"art": "hovedpost", "noegle": "h-1", "valg": None, "grund": "ikke_oprettet"}}]})
     (tmp_path / "s3.json").write_text("{}", encoding="utf-8")
@@ -978,3 +980,62 @@ def test_mindre7_relationsprofilens_source_id_skal_vaere_importens(tmp_path, mon
     res = Miljoe(tmp_path).koer("dry-run", Runner(), Psql(IMPORT_ID))
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "relationspersona" and res["fejl"].startswith("KAEDE_PROFIL_AFVIGER")
     assert "source_id" in res["fejl"]
+
+
+# --- Task 20h: navnepar og byggerens udfald i S8 -----------------------------------------------------------------------------
+
+def _familie_svar(elementer):
+    return {"udvaelg_familie.sql": {**Psql(IMPORT_ID).svar("udvaelg_familie.sql"), "elementer": elementer}}
+
+
+def test_20h_navneparrene_fra_inputfilen_gives_kun_s8_som_psql_variabel(tmp_path, monkeypatch):
+    monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
+    m = Miljoe(tmp_path)
+    m.godkendelse_input = m.fil("g-np.json", {"disposition": [], "par": [], "navnepar": [{"foraelder": "a/1", "barn": "b/1"}]})
+    log: list = []
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID, log=log))["status"] == "faerdig"
+    ved_fil = {n: v for n, v in log if n.endswith(".sql") and n.startswith("udvaelg_")}
+    assert ved_fil["udvaelg_familie.sql"]["navnepar"] == '[{"barn":"b/1","foraelder":"a/1"}]'      # kanonisk, deterministisk
+    assert not any("navnepar" in v for n, v in log if n != "udvaelg_familie.sql")
+
+
+def test_20h_inputfilen_kraever_navnepar_som_eksplicit_liste(tmp_path):
+    m = Miljoe(tmp_path)
+    for navn, indhold in (("to.json", {"disposition": [], "par": []}),
+                          ("form.json", {"disposition": [], "par": [], "navnepar": [{"barn": "b"}]}),
+                          ("tom.json", {"disposition": [], "par": [], "navnepar": [{"barn": "", "foraelder": "a"}]})):
+        m.godkendelse_input = m.fil(navn, indhold)
+        assert m.koer("dry-run", Runner(), Psql(IMPORT_ID))["fejl"].startswith("KAEDE_GODKENDELSE_INPUT_UGYLDIG"), navn
+
+
+def test_20h_barn_med_kun_et_navnepar_giver_kortet_navnepar_i_stedet_for_at_blive_udeladt(tmp_path, monkeypatch):
+    monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
+    monkeypatch.setitem(bim.PAYLOAD_BYGGERE, "family_create", REEL_FAMILIE_BYGGER)
+    navnepar_barn = _barn("rygrad:n-1/1", "rygrad:n-1", par=False, klausuler=[], kun_navnepar=True)
+    res = Miljoe(tmp_path).koer("dry-run", Runner(), Psql(IMPORT_ID, **_familie_svar([_familie_element(born=[navnepar_barn])])))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "s8-familie"
+    assert res["fejl"].startswith("MANIFEST_ELEMENT_KORT") and "'navnepar'" in res["fejl"]
+    # uden navneparret (som før 20h) blev barnet udeladt og familien skrevet uden det: der var intet kort
+    res = Miljoe(tmp_path / "uden").koer("dry-run", Runner(), Psql(IMPORT_ID, **_familie_svar([_familie_element(born=[_barn()])])))
+    assert res["status"] == "faerdig", res
+
+
+def test_20h_familie_element_og_accept_foelger_family_create_byggerens_udfald(monkeypatch):
+    monkeypatch.setitem(bim.PAYLOAD_BYGGERE, "family_create", REEL_FAMILIE_BYGGER)
+    r = rc._Rygrad.__new__(rc._Rygrad)
+    r.kp = {"source_id": -990061}
+
+    def familie(rk, born):
+        g = {"record_key": rk, "ordinal": 1}
+        return [_familie_element(record_key=rk, foraelder_persona_key="rygrad:" + rk, born=born),
+                {"dependency_class": "interpretation_accept", "noegle": {"interpretation_key": "k-" + rk},
+                 "grundlag": {"regel": "familie-accept-v1", "family_ref": bim.family_create_element_id(rk, 1)}},
+                {"dependency_class": "family_marriage", "noegle": g, "grundlag": {**g, "familie_element": rk == "rygrad:ikke/1"}}]
+    ok, navn = familie("rygrad:ok/1", [_barn()]), familie("rygrad:ikke/1", [_barn(par=False, klausuler=[], kun_navnepar=True)])
+    ud = r.familie_efter_udfald([*ok, *navn])
+    marriage = {e["grundlag"]["record_key"]: e["grundlag"]["familie_element"] for e in ud if e["dependency_class"] == "family_marriage"}
+    assert marriage == {"rygrad:ok/1": True, "rygrad:ikke/1": False}          # SQL sagde det modsatte; byggeren afgør
+    assert [e["noegle"]["interpretation_key"] for e in ud if e["dependency_class"] == "interpretation_accept"] == ["k-rygrad:ok/1"]
+    # en familie, hvis family_create ikke findes (eller byggeren giver None), har heller ingen accept eller familie_element
+    kun_rest = r.familie_efter_udfald(familie("rygrad:ok/1", [_barn()])[1:])
+    assert [e["dependency_class"] for e in kun_rest] == ["family_marriage"] and kun_rest[0]["grundlag"]["familie_element"] is False

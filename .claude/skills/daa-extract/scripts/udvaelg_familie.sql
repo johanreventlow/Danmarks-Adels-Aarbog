@@ -1,12 +1,19 @@
 -- KUN LÆSNING (7b L1b, Task 20g). Udvælger til rygradsdriveren: S8 familie: family_create, interpretation_accept (familie-accept-v1) og family_marriage
--- Brug: psql -q -X -A -t -v ON_ERROR_STOP=1 -v import_id=<uuid> -v actor=<uuid> -v koersel=<n> -f <fil>
+-- Brug: psql -q -X -A -t -v ON_ERROR_STOP=1 -v import_id=<uuid> -v actor=<uuid> -v koersel=<n> [-v navnepar=<json>] -f <fil>
 -- Output: ÉN JSON-linje i kontraktens form (rygrad_udvaelg.valider_udvaelg). Rækkefølgen er deterministisk.
 -- SQL kan ikke give kortenes input_sha256 (Python-kanonisk JSON); `kort` er derfor tom, og driveren supplerer dem.
 -- Valgt: importens egne hovedpost-personaer. Pr. forælder: eneforælderfamilien (ordinal 0, når børn med godkendt B14-par findes) og hver
 -- vielsesfamilie, hvis ægteskab har B2-rækken `familie` (ordinal fra private.relation_marriage_ordinals). Børn: foraeldre_par-rækker
--- `<barn>:<forælder>` (godkendte klausulpar). Begrænsninger: `kun_navnepar` er altid falsk (navneparrene står ikke i databasen) og
--- `familie_element` approksimeres (forælder og ægtefælle bundet og egne); driveren retter dem efter byggerens udfald.
+-- `<barn>:<forælder>` (godkendte klausulpar) og børn, hvis eneste par er et navnepar. Navneparrene står ikke i databasen (S3-navnene
+-- afledes i Python, krydstjek_placering.foraeldre_navnepar); driveren giver dem som `-v navnepar='[{"barn":<record_key>,
+-- "foraelder":<record_key>}, ...]'` (default `[]`), og de bliver børn med `kun_navnepar=true`, `par_godkendt=false` og ingen klausuler.
+-- `familie_element` på family_marriage approksimeres her (forælder og ægtefælle bundet og egne); driveren sætter det efter family_create's
+-- udfald (byggerens payload).
 \set QUIET on
+\if :{?navnepar}
+\else
+  \set navnepar '[]'
+\endif
 BEGIN READ ONLY;
 SELECT set_config('request.jwt.claim.sub', :'actor', true) IS NOT NULL AS ok \g /dev/null
 WITH i AS (SELECT * FROM private.creation_import WHERE id = :'import_id'::uuid),
@@ -47,18 +54,32 @@ b AS (SELECT f.persona_key AS foraelder, cr.record_key, cp.persona_key,
              (ci.decision_status = 'accepted') AS bundet,
              coalesce(EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id = (SELECT id FROM i) AND w.tabel = 'person'
                                 AND w.op = 'INSERT' AND w.pk = jsonb_build_object('id', ci.canonical_person_id)), false) AS egen,
-             d.vaerdi->'klausuler' AS klausuler
+             d.vaerdi->'klausuler' AS klausuler, false AS kun_navnepar
         FROM f JOIN g ON true JOIN private.creation_import_disposition d ON d.import_id = g.import_id AND d.koersel = g.koersel AND d.art = 'foraeldre_par'
          AND d.noegle LIKE '%:' || f.record_key
         CROSS JOIN pr
         JOIN private.source_record cr ON cr.source_id = (SELECT source_id FROM i) AND cr.record_key || ':' || f.record_key = d.noegle
         JOIN private.source_persona cp ON cp.source_id = cr.source_id AND cp.persona_key = pr.praefiks || cr.record_key
         LEFT JOIN private.source_persona_identity ci ON ci.source_persona_id = cp.id AND ci.decision_status = 'accepted'
-       WHERE jsonb_array_length(d.vaerdi->'klausuler') > 0),
+       WHERE jsonb_array_length(d.vaerdi->'klausuler') > 0
+      UNION ALL
+      -- Børn, hvis eneste par er et navnepar (driverens `navnepar`): intet godkendt klausulpar for samme barn og forælder.
+      SELECT f.persona_key, cr.record_key, cp.persona_key, (ci.decision_status = 'accepted'),
+             coalesce(EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id = (SELECT id FROM i) AND w.tabel = 'person'
+                                AND w.op = 'INSERT' AND w.pk = jsonb_build_object('id', ci.canonical_person_id)), false),
+             '[]'::jsonb, true
+        FROM f CROSS JOIN pr
+        JOIN jsonb_to_recordset(:'navnepar'::jsonb) AS np(barn text, foraelder text) ON np.foraelder = f.record_key
+        JOIN private.source_record cr ON cr.source_id = (SELECT source_id FROM i) AND cr.record_key = np.barn
+        JOIN private.source_persona cp ON cp.source_id = cr.source_id AND cp.persona_key = pr.praefiks || cr.record_key
+        LEFT JOIN private.source_persona_identity ci ON ci.source_persona_id = cp.id AND ci.decision_status = 'accepted'
+       WHERE NOT EXISTS (SELECT 1 FROM g JOIN private.creation_import_disposition d ON d.import_id = g.import_id AND d.koersel = g.koersel
+                          AND d.art = 'foraeldre_par' AND d.noegle = cr.record_key || ':' || f.record_key)),
 bs AS (SELECT b.foraelder,
               jsonb_agg(jsonb_build_object('record_key', b.record_key, 'persona_key', b.persona_key, 'bundet', coalesce(b.bundet, false), 'egen', b.egen,
-                                           'par_godkendt', true, 'kun_navnepar', false, 'par_klausuler', b.klausuler) ORDER BY b.record_key COLLATE "C") AS born,
-              (array_agg((b.klausuler->0) - 'ref' ORDER BY b.record_key COLLATE "C"))[1] AS boerneklausul
+                                           'par_godkendt', NOT b.kun_navnepar, 'kun_navnepar', b.kun_navnepar, 'par_klausuler', b.klausuler)
+                        ORDER BY b.record_key COLLATE "C") AS born,
+              (array_agg((b.klausuler->0) - 'ref' ORDER BY b.record_key COLLATE "C") FILTER (WHERE NOT b.kun_navnepar))[1] AS boerneklausul
          FROM b GROUP BY b.foraelder),
 fam AS (SELECT f.record_key, 0 AS ordinal, f.persona_key AS foraelder, f.bundet, f.egen, NULL::text AS spouse_key, NULL::boolean AS spouse_bundet, false AS spouse_fremmed,
                NULL::text AS vielse_noegle, false AS har_valg, NULL::uuid AS vielse_id, NULL::uuid AS vielse_key, NULL::integer AS vielse_version, NULL::jsonb AS vielse_value, NULL::text AS vielse_status

@@ -67,6 +67,39 @@ def main() -> None:
             assert data["s3_manifester"] and data["stamtavle_personas"], f"{fil}: ingen S3-batches eller stamtavlepersonaer"
             assert data["disposition"] == [] and data["par"] == [] and data["oprettelsesposter"] == {}, f"{fil}: driverens felter er ikke tomme"
         print(f"OK {fil}: {len(data.get('elementer', data.get('doedsgrundlag')))}")
+    # Task 20h: navneparrene. `-v navnepar` (driveren, fra godkendelsens inputfil) gør børn, hvis eneste par er et navnepar, til børn med
+    # kun_navnepar (uden klausuler og uden at røre boerneklausul); byggeren giver så kortet `navnepar` for hele familien (B37r).
+    kaede = importer["kaede"]
+    skema = json.loads(psql("SELECT scenarie->'records' FROM public.udvaelg_test WHERE navn = 'kaede'"))
+    noegle = lambda k: skema[k]["key"]   # noqa: E731
+    familie = str(SCRIPTS / "udvaelg_familie.sql")
+    ramme = ["-v", f"import_id={kaede}", "-v", f"actor={ACTOR}", "-v", "koersel=1"]
+    uden = json.loads(psql(familie, *ramme))
+    assert json.loads(psql(familie, *ramme, "-v", "navnepar=[]")) == uden, "navnepar=[] skal være som uden variablen"
+    par = [{"barn": noegle("fm-c4"), "foraelder": noegle("fm-a")}, {"barn": noegle("fm-c6"), "foraelder": noegle("fm-a")},
+           {"barn": noegle("fm-c1"), "foraelder": noegle("fm-a")}]   # fm-c1 har et klausulpar med fm-a: ikke et navnepar
+    med = json.loads(psql(familie, *ramme, "-v", "navnepar=" + json.dumps(par)))
+    ru.valider_udvaelg(("family_create", "interpretation_accept", "family_marriage"), med, form="elementer")
+    assert psql(familie, *ramme, "-v", "navnepar=" + json.dumps(par)) == psql(familie, *ramme, "-v", "navnepar=" + json.dumps(par)), "ikke deterministisk"
+    fam = {(e["grundlag"]["record_key"], e["grundlag"]["ordinal"]): e for e in med["elementer"] if e["dependency_class"] == "family_create"}
+    foer = {(e["grundlag"]["record_key"], e["grundlag"]["ordinal"]): e for e in uden["elementer"] if e["dependency_class"] == "family_create"}
+    for ordinal in (0, 1):
+        born = {b["record_key"]: b for b in fam[(noegle("fm-a"), ordinal)]["grundlag"]["born"]}
+        assert born[noegle("fm-c4")] == {**born[noegle("fm-c4")], "kun_navnepar": True, "par_godkendt": False, "par_klausuler": [],
+                                         "bundet": True, "egen": True}
+        assert born[noegle("fm-c6")]["kun_navnepar"] and born[noegle("fm-c6")]["bundet"] is False
+        assert not born[noegle("fm-c1")]["kun_navnepar"] and born[noegle("fm-c1")]["par_godkendt"]
+        assert fam[(noegle("fm-a"), ordinal)]["grundlag"]["boerneklausul"] == foer[(noegle("fm-a"), ordinal)]["grundlag"]["boerneklausul"]
+    assert bim.byg_family_create(fam[(noegle("fm-a"), 1)], None, PROFIL) == {"kort": "navnepar"}      # børnene hører til vielsesfamilien
+    assert bim.byg_family_create(foer[(noegle("fm-a"), 1)], None, PROFIL)["ordinal"] == 1            # uden navnepar: payload som før
+    # Eksporten bærer occurrence_key (Task 20h: godkendelsens par bygges af den); occurrence_id -> occurrence_key er en funktion.
+    eksport = json.loads(psql(str(SCRIPTS / "foraeldre_par_eksport.sql"), "-v", f"import_id={kaede}"))
+    assert eksport["records"] and all(isinstance(r["occurrence_key"], str) and r["occurrence_key"] for r in eksport["records"])
+    ved_id = {}
+    for r in eksport["records"]:
+        assert ved_id.setdefault(r["occurrence_id"], r["occurrence_key"]) == r["occurrence_key"]
+    assert all(k["occurrence_id"] in ved_id for k in eksport["klausuler"])
+    print("OK navnepar og occurrence_key")
     # fakta-formens ekstra nøgler er validerede ovenfor; en tom import giver tomme lister, ikke fejl
     tom = json.loads(psql(str(SCRIPTS / "udvaelg_accept.sql"), "-v", f"import_id={importer['godkendelse']}", "-v", f"actor={ACTOR}", "-v", "koersel=1"))
     assert tom["elementer"] == []

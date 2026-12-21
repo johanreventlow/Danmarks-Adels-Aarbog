@@ -930,6 +930,7 @@ KORT_ARTER = ru.KORT_ARTER
 #: Å7: køn-kortet har ét valg. Slægtskortets valg er en struktur-slug (disposition, se tjek_kort). Dækning lukkes aldrig af et kort.
 KORT_VALG = {"identitet": tuple(kg.VALG), "doedsgrundlag": ("afdoed", *sorted(bim.SPRING_VALG)), "koen": ("lad_staa_tom",),
              "disposition": (*sorted(bim.SKRIV_VALG), *sorted(bim.SPRING_VALG)), "daekning": ()}
+NAVNEPAR_MAKS = 100_000   #: bytes: navneparrene gives udvælgeren som ét `psql -v` (en enkelt argv-streng har et loft på 128 KiB)
 INDEKS = "index.json"                              #: i k<n>/: {filnavn: {fil_sha256, pakke_sha256?, registreret?, input_sha256?}} for de frosne filer
 #: `red_record_identity_candidates`' `p_run` har præcis disse nøgler (schema.sql, IDENTITY_CANDIDATE_RUN_INVALID); import-gate udsender dem.
 REGISTRERING_RUN_NOEGLER = frozenset({"config", "generator_version", "input_sha256", "input_spec", "source_id"})
@@ -1245,8 +1246,12 @@ class _Rygrad:
         if trin.get("fil") == "relationspersona":
             raa, m = self.relationspersona_manifest(trin)
             return (raa, m) if m["operations"] else None   # 0 operationer: intet skrives (trin_tomt)
-        data = _psql_json(self.psql, HER / trin["udvaelger"], self.vars(koersel=str(self.koersel)), "KAEDE_UDVAELG_FEJL",
-                          trin["navn"])
+        variabler = self.vars(koersel=str(self.koersel))
+        if trin["navn"] == "s8-familie":   # navneparrene står ikke i databasen: de kommer i godkendelsens inputfil (krydstjek_placering.foraeldre_navnepar)
+            navnepar = json.dumps(self.godkendelse_input()["navnepar"], sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            _krav(len(navnepar.encode("utf-8")) <= NAVNEPAR_MAKS, "KAEDE_GODKENDELSE_INPUT_UGYLDIG", "navnepar er for stor til psql -v")
+            variabler["navnepar"] = navnepar
+        data = _psql_json(self.psql, HER / trin["udvaelger"], variabler, "KAEDE_UDVAELG_FEJL", trin["navn"])
         kort = self.valider_udvaelg(trin, data)
         if trin["form"] == "elementer":
             kort = [*kort, *ru.koen_kort(data["elementer"])]   # B35f: byggerens None med kortgrund bliver et kort af arten koen
@@ -1254,6 +1259,8 @@ class _Rygrad:
         if trin["form"] == "manifest":
             raise KaedeFejl("KAEDE_UDVAELG_UGYLDIG", f"{trin['navn']}: manifestformen kommer fra en fil, ikke en udvælger")
         else:
+            if trin["navn"] == "s8-familie":
+                data = {**data, "elementer": self.familie_efter_udfald(data["elementer"])}
             elementer = data["elementer"] if trin["form"] == "elementer" else [self.godkendelse_element(data)]
             if not elementer:
                 return None
@@ -1272,10 +1279,32 @@ class _Rygrad:
         _krav(isinstance(sha, str) and HEX64.fullmatch(sha), "KAEDE_GODKENDELSE_INPUT_UGYLDIG", "--godkendelse-input-sha256 mangler")
         return _laes_bytes(Path(sti), sha, "KAEDE_GODKENDELSE_INPUT_UGYLDIG")
 
+    def familie_efter_udfald(self, elementer: list) -> list:
+        """S8's elementer med byggerens egne udfald (Task 20h): `familie_element` på family_marriage er sand, når family_create-byggeren giver en
+        payload (ikke None og ikke et kort; SQL kan kun approksimere det), og en vielses `familie-accept-v1` hører kun til en familie, der
+        skrives (serveren: INTERPRETATION_ACCEPT_FAMILIE_FREMMED ellers). `kun_navnepar` kommer af selektoren (navneparrene fra inputfilen)."""
+        bygger = bim.PAYLOAD_BYGGERE["family_create"]
+        skrives = {}
+        for e in elementer:
+            if e["dependency_class"] == "family_create":
+                g = e["grundlag"]
+                ud = bygger(e, None, self.kp)
+                skrives[(g["record_key"], g["ordinal"])] = ud is not None and "kort" not in ud
+        ref = {bim.family_create_element_id(rk, o): ok for (rk, o), ok in skrives.items()}
+        ud_elementer = []
+        for e in elementer:
+            g = e["grundlag"]
+            if e["dependency_class"] == "family_marriage":
+                e = {**e, "grundlag": {**g, "familie_element": skrives.get((g["record_key"], g["ordinal"]), False)}}
+            elif e["dependency_class"] == "interpretation_accept" and g.get("regel") == "familie-accept-v1" and not ref.get(g.get("family_ref"), False):
+                continue
+            ud_elementer.append(e)
+        return ud_elementer
+
     def godkendelse_input(self) -> dict:
         """Redaktørens dispositioner (hovedpost, ægteskab, klausul) og forældreparrene (krydstjek_placering.foraeldre_par_dispositioner) står
-        ikke i databasen: de kommer i en pinnet fil {"disposition": [...], "par": [...]} (skrevet af byg_godkendelse_input.py). To tomme lister
-        er et eksplicit »ingen«; uden fil stopper kæden (en manglende disposition ville først vise sig som et dækningshul, når godkendelsen
+        ikke i databasen: de kommer i en pinnet fil {"disposition": [...], "par": [...], "navnepar": [...]} (skrevet af byg_godkendelse_input.py). Tomme lister
+        er et eksplicit »ingen«; `navnepar` ({barn, foraelder} i record_keys) bruges kun af S8; uden fil stopper kæden (en manglende disposition ville først vise sig som et dækningshul, når godkendelsen
         er anvendt)."""
         raa = self._godkendelse_input_bytes()
         try:
@@ -1284,8 +1313,10 @@ class _Rygrad:
             d = json.loads(raw)
         except (ValueError, UnicodeError):
             raise KaedeFejl("KAEDE_GODKENDELSE_INPUT_UGYLDIG", "filen er ikke JSON") from None
-        _krav(isinstance(d, dict) and set(d) == {"disposition", "par"} and isinstance(d["disposition"], list) and isinstance(d["par"], list),
-              "KAEDE_GODKENDELSE_INPUT_UGYLDIG", "filen skal være {disposition: [...], par: [...]}")
+        _krav(isinstance(d, dict) and set(d) == {"disposition", "par", "navnepar"} and all(isinstance(d[k], list) for k in d)
+              and all(isinstance(n, dict) and set(n) == {"barn", "foraelder"} and all(isinstance(v, str) and v for v in n.values())
+                      for n in d["navnepar"]),
+              "KAEDE_GODKENDELSE_INPUT_UGYLDIG", "filen skal være {disposition: [...], par: [...], navnepar: [{barn, foraelder}]}")
         return d
 
     def input_shas(self, trin: dict) -> "dict | None":
@@ -1296,6 +1327,8 @@ class _Rygrad:
         if trin["navn"] == "godkendelse":
             return {"godkendelse_input": sha(self._godkendelse_input_bytes()),
                     "s3_filer": sorted(sha(_laes_bytes(Path(x), None, "KAEDE_S3_MANIFEST_MANGLER")) for x in self.filer["s3_manifester"])}
+        if trin["navn"] == "s8-familie":   # navneparrene i filen former familie-elementerne
+            return {"godkendelse_input": sha(self._godkendelse_input_bytes())}
         if trin.get("fil") == "relationspersona":
             return {"relationspersona": sha(self._relationspersona_bytes())}
         return None
