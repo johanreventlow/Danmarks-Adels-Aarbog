@@ -59,25 +59,46 @@ const model = {
 } as unknown as Model;
 const LINJE = 'DAA 1939: med Ingeborg Prøvesen · DAA 2018-20: med Sidsel Testrup';
 
+const formodetFar = { ...model, indexes: { ...model.indexes, konfByEdge: { ...model.indexes.konfByEdge, '22|20': 'formodet' } } } as Model;
+const visGruppe = (m: Model, foraelderId: string, gruppe: number) => render(
+  <BoerneRaekke boern={byggFokusRaekker(m, foraelderId)!.boerneGrupper[gruppe].boern} foraelderId={foraelderId} model={m} onFocus={jest.fn()} />);
+
 describe('udgaverne er uenige om moderen', () => {
-  it('stamtræet: barnets kort har mærket, og VoiceOver læser udgavernes udsagn; søsterens har det ikke', async () => {
-    const boern = byggFokusRaekker(model, '20')!.boerneGrupper.flatMap((g) => g.boern);
-    await render(<BoerneRaekke boern={boern.filter((b, i) => boern.findIndex((x) => x.person.id === b.person.id) === i)} model={model} onFocus={jest.fn()} />);
+  it.each([0, 1])('stamtræet, ægteskab %i: barnets kort har mærket, og VoiceOver læser udgavernes udsagn', async (gruppe) => {
+    await visGruppe(model, '20', gruppe);
     const barn = screen.getByRole('button', { name: `Margrethe Opdigt, * 1630, Udgaverne er uenige, ${LINJE}` });
     expect(within(barn).getByText('Udgaverne er uenige')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Karen Opdigt, 1640' })).toBeTruthy();
+    // Søsteren (ingen uenighed) står kun under sin mor, uden mærke.
+    expect(screen.queryAllByRole('button', { name: 'Karen Opdigt, 1640' })).toHaveLength(gruppe);
   });
 
   it('stamtræet, en udgave-uenig mor i fokus: mærket står i stedet for »omstridt«', async () => {
-    await render(<BoerneRaekke boern={byggFokusRaekker(model, '11')!.boerneGrupper[0].boern} model={model} onFocus={jest.fn()} />);
+    await visGruppe(model, '11', 0);
     expect(screen.getByText('Udgaverne er uenige')).toBeTruthy();
     expect(screen.queryByText('omstridt')).toBeNull();
+  });
+
+  it('stamtræet, formodet far, som udgaverne er enige om: »formodet« bliver stående', async () => {
+    await visGruppe(formodetFar, '20', 0);
+    expect(screen.getByRole('button', { name: `Margrethe Opdigt, * 1630, formodet, Udgaverne er uenige, ${LINJE}` })).toBeTruthy();
+    expect(screen.getByText('formodet')).toBeTruthy();
   });
 
   it('personskærmen: barnet har mærket og udgavernes udsagn under begge ægteskaber', async () => {
     useStore.setState({ model });
     await render(<PersonSkaerm />);
-    expect(screen.getAllByText('Udgaverne er uenige')).toHaveLength(2);
-    expect(screen.getAllByText(LINJE)).toHaveLength(2);
+    const raekker = screen.getAllByRole('link', { name: /Margrethe Opdigt/ });
+    expect(raekker).toHaveLength(2);
+    for (const r of raekker) {
+      expect(within(r).getByText('Udgaverne er uenige')).toBeTruthy();
+      expect(within(r).getByText(LINJE)).toBeTruthy();
+    }
+    expect(within(screen.getByRole('link', { name: /Karen Opdigt/ })).queryByText(/uenige/)).toBeNull();
+  });
+
+  it('personskærmen, formodet far, som udgaverne er enige om: »formodet« bliver stående', async () => {
+    useStore.setState({ model: formodetFar });
+    await render(<PersonSkaerm />);
+    for (const r of screen.getAllByRole('link', { name: /Margrethe Opdigt/ })) expect(within(r).getByText('formodet')).toBeTruthy();
   });
 });

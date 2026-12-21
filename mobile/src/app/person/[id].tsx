@@ -21,7 +21,7 @@ import { StripedPlaceholder } from '../../components/StripedPlaceholder';
 import { TopBar } from '../../components/TopBar';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
-  bogensNavnTekst, byggFokusRaekker, byggStatuslinje, familieIderForPerson, faktaLinjeVaerdi, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, skilsmisseNoterPrAegtefaelle, grupperKunI, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, ogsaaSomTekst, slaegtskabsKontekst, udgaveNoteTekst, vaerdierMedSted, vielseVisningPrAegtefaelle, visningForFoedtISlaegten,
+  bogensNavnTekst, byggFokusRaekker, byggStatuslinje, familieIderForPerson, faktaLinjeVaerdi, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, skilsmisseNoterPrAegtefaelle, grupperKunI, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, ogsaaSomTekst, slaegtskabsKontekst, udgaveNoteTekst, vaerdierMedSted, vielseVisningPrAegtefaelle, visningForFoedtISlaegten, uenigOmForaelder,
 } from '@daa/core';
 import type { BioSourceVersion, ParKilder, UdgaveFaktaVisning, VielsesSted } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
@@ -373,7 +373,7 @@ export default function PersonScreen() {
                   const barnKunI = kunIAeldreTekst(model, c.id);
                   const aktiv = barnErAktivt(barnKunI, v.aktivChip, v.vaelger.chips);
                   return (
-                    <PersonRaekke key={c.id} navn={c.name} aar={c.years} konf={udgaveUenig ? undefined : konfTekst(model.indexes.konfByEdge?.[`${c.id}|${person.id}`])}
+                    <PersonRaekke key={c.id} navn={c.name} aar={c.years} konf={uenigOmForaelder(udgaveUenig, person.id) ? undefined : konfTekst(model.indexes.konfByEdge?.[`${c.id}|${person.id}`])}
                       uenig={udgaveUenig} kunI={barnKunI?.maerke} kunIFejl={barnKunI?.fejl} onPress={aktiv ? () => router.push(`/person/${c.id}`) : undefined} />
                   );
                 })}

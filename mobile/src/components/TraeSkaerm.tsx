@@ -21,7 +21,7 @@ import { RaekkePil } from '@/components/stamtrae/RaekkePil';
 import { SammenlignArk } from '@/components/stamtrae/SammenlignArk';
 import { Soegefelt } from '@/components/stamtrae/Soegefelt';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
-import { buildBidirectionalColumns, byggFokusRaekker, erHalvSoeskende, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
+import { buildBidirectionalColumns, byggFokusRaekker, erHalvSoeskende, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, uenigOmForaelder, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
 import { PersonPicker } from '@/components/PersonPicker';
 import { fokusRulY, naboSoeskende } from '@/data/fokusRul';
 import { hjemForslag, traeSlot } from '@/data/hjem';
@@ -452,7 +452,7 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
               {!g.aegteskab && fam.boerneNote ? (
                 <Mono size={10} color={Colors.inkMuted} style={{ marginBottom: 6, paddingHorizontal: 2 }}>{fam.boerneNote}</Mono>
               ) : null}
-              <BoerneRaekke boern={g.boern} model={model} onFocus={(id) => setFocus(id, trae)} />
+              <BoerneRaekke boern={g.boern} foraelderId={fokusId} model={model} onFocus={(id) => setFocus(id, trae)} />
             </View>
           ))}
         </>
@@ -462,8 +462,8 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
 }
 
 // Eksporteret, så børnekortene kan prøves uden hele skærmen.
-export function BoerneRaekke({ boern, model, onFocus }: {
-  boern: readonly FokusRelation[]; model: Model; onFocus: (id: string) => void;
+export function BoerneRaekke({ boern, foraelderId, model, onFocus }: {
+  boern: readonly FokusRelation[]; foraelderId: string; model: Model; onFocus: (id: string) => void;
 }) {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const foersteKort = useRef<ViewInstance>(null);
@@ -512,8 +512,8 @@ export function BoerneRaekke({ boern, model, onFocus }: {
         onScroll={(e) => setX(e.nativeEvent.contentOffset.x)} scrollEventThrottle={16}>
         {boern.map(({ person, konf, udgaveUenig }, i) => {
           const kunI = kunIAeldreTekst(model, person.id);
-          // Udgaverne er uenige om barnets anden forælder: mærket siger hvorfor, så »omstridt« udelades (som på web).
-          const konfOrd = udgaveUenig ? null : konf;
+          // Er udgaverne uenige om netop personen i fokus, forklarer mærket det, og »omstridt« udelades (som på web).
+          const konfOrd = uenigOmForaelder(udgaveUenig, foraelderId) ? null : konf;
           return (
             <Pressable key={person.id} ref={i === 0 ? foersteKort : i === boern.length - 1 ? sidsteKort : undefined}
               style={[styles.childCard, konf ? styles.kortUsikker : null]} onPress={() => onFocus(person.id)}

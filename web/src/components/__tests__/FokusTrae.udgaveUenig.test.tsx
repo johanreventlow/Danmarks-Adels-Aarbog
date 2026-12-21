@@ -36,8 +36,8 @@ const model = {
   udgaver: [{ sourceId: '1', label: 'DAA 2018-20', aar: 2018 }, { sourceId: '3', label: 'DAA 1939', aar: 1939 }],
 } as unknown as Model;
 const LINJE = 'DAA 1939: med Ingeborg Prøvesen · DAA 2018-20: med Sidsel Testrup';
-const vis = (focusId: string, smal: boolean) => render(
-  <FokusTrae model={model} focusId={focusId} onPick={vi.fn()} onFocus={vi.fn()} hasBookmark={() => false} onToggleBookmark={vi.fn()} smal={smal} />);
+const vis = (focusId: string, smal: boolean, m: Model = model) => render(
+  <FokusTrae model={m} focusId={focusId} onPick={vi.fn()} onFocus={vi.fn()} hasBookmark={() => false} onToggleBookmark={vi.fn()} smal={smal} />);
 
 describe.each([false, true])('FokusTrae: udgaverne er uenige om moderen (smal: %s)', (smal) => {
   it('faren i fokus: begge barnets kort bærer mærket med udgavernes udsagn; søsterens gør ikke', () => {
@@ -46,6 +46,14 @@ describe.each([false, true])('FokusTrae: udgaverne er uenige om moderen (smal: %
     expect(kort).toHaveLength(2);
     for (const k of kort) expect(within(k).getByText('Udgaverne er uenige').getAttribute('title')).toBe(LINJE);
     expect(within(screen.getByText('Karen Opdigt').closest('a')!).queryByText(/uenige/)).toBeNull();
+  });
+
+  it('formodet far, som udgaverne er enige om: »formodet« bliver stående ved siden af mærket', () => {
+    vis('20', smal, { ...model, indexes: { ...model.indexes, konfByEdge: { ...model.indexes.konfByEdge, '22|20': 'formodet' } } });
+    for (const t of screen.getAllByText('Margrethe Opdigt')) {
+      expect(within(t.closest('a')!).getByText('formodet')).toBeTruthy();
+      expect(within(t.closest('a')!).getByText('Udgaverne er uenige')).toBeTruthy();
+    }
   });
 
   it('en udgave-uenig mor i fokus: mærket står i stedet for »omstridt«', () => {
