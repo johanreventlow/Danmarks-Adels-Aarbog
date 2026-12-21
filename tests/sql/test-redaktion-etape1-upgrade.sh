@@ -167,22 +167,33 @@ echo "OK 4 de ${#tests[@]} testkørsler er grønne på den opgraderede base"
 #    rulles tilbage. Enheden skal pege på netop den. En planner-indstilling uden for search_path er også pinnet.
 LC_ALL=C comm -13 <(LC_ALL=C sort "$tmp/base.fn") <(LC_ALL=C sort "$tmp/blok.fn") | cut -d'|' -f1 > "$tmp/signaturer"
 [ "$(wc -l < "$tmp/signaturer" | tr -d ' ')" = 24 ] || { cat "$tmp/signaturer" >&2; fail "blokken ændrer ikke præcis 24 funktioner"; }
-roed_ved() {  # <signatur> <SQL, der ændrer den>
+roed_ved() {  # <signatur> <SQL, der ændrer den> [<det, enheden skal sige om den>]
   local out
   printf '%s\n' 'BEGIN;' "$2" > "$tmp/aendret.sql"
   cat "$tmp/unit.sql" >> "$tmp/aendret.sql"
   printf '\nROLLBACK;\n' >> "$tmp/aendret.sql"
   if out=$(q "$dbp" -f "$tmp/aendret.sql" 2>&1); then fail "verify-enheden er grøn med en ændret $1"; fi
-  grep -qF "VERIFY_FAILED: $blok — $1 har afvigende krop, SECURITY, volatilitet eller indstillinger" <<<"$out" \
+  grep -qF "VERIFY_FAILED: $blok — $1 ${3:-har afvigende krop, SECURITY, volatilitet eller indstillinger}" <<<"$out" \
     || { echo "$out" >&2; fail "verify-enheden fejler ikke på $1"; }
 }
 while IFS= read -r sig; do
   roed_ved "$sig" "DO \$m\$ BEGIN EXECUTE regexp_replace(pg_get_functiondef('$sig'::regprocedure), '\\\$function\\\$\\s*\$', E'\\n-- ændret\\n\$function\$'); END \$m\$;"
 done < "$tmp/signaturer"
 roed_ved 'private.historik_saet_for_post(text,bigint)' 'ALTER FUNCTION private.historik_saet_for_post(text,bigint) RESET enable_memoize;'
+# Rettighederne: mister authenticated EXECUTE på en af de fem erstattede red_*, kan redaktøren ikke længere kalde den. De to med ny
+# signatur fanges af enhedens tidligere kontrol af versionsvagten, de tre andre af pinnen.
+while IFS='|' read -r sig besked; do
+  roed_ved "$sig" "REVOKE EXECUTE ON FUNCTION $sig FROM authenticated;" "$besked"
+done <<'FEM'
+public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)|skal kun kunne kaldes af authenticated
+public.red_saet_estate(bigint,text,text,text,text)|skal kun kunne kaldes af authenticated
+public.red_publicer_udgave(bigint)|har afvigende EXECUTE
+public.red_sammenlaeg_estate(bigint,bigint)|har afvigende EXECUTE
+public.red_slet_relation(bigint)|har afvigende EXECUTE
+FEM
 uaendret "$dbp" "$tmp/blok" "efter pin-prøverne"
 groen "$dbp"
-echo "OK 5 enheden er rød for hver af de 24 funktioner, når den ændres"
+echo "OK 5 enheden er rød for hver af de 24 funktioner, når den ændres, og når authenticated mister EXECUTE på en af de fem erstattede red_*"
 
 # 6) Tilbagerulningen er generatorens egen; den giver præcis basens katalog og funktioner, og blokken kan lægges på igen.
 bash tools/redaktion-etape1-ddl/gen-fortryd.sh "$dbb" "$dbp" > "$tmp/fortryd.sql" || fail "gen-fortryd.sh fejlede"
