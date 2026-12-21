@@ -18903,6 +18903,7 @@ DECLARE
     to_regprocedure('public.red_relation_child_sheet_input(bigint)'),
     to_regprocedure('public.red_relation_oprindelse(bigint[])'),  -- redaktion-etape1, defineres sidst
     to_regprocedure('public.red_historik(text,bigint,bigint,integer)'),  -- redaktion-etape1, defineres sidst
+    to_regprocedure('public.red_min_handling(uuid)'),  -- redaktion-etape1, defineres sidst
     to_regprocedure('public.red_marriage_ordinal_correction_input(bigint)'),
     to_regprocedure('public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'),
     to_regprocedure('public.red_ret_ejerforhold(bigint,text,text)'),  -- #471 godser-fase2, defineres sidst
@@ -75260,6 +75261,26 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.red_historik(text,bigint,bigint,integer) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.red_historik(text,bigint,bigint,integer) TO authenticated;
+
+-- Kalderens egne ændringssæt med klientens handlingsnøgle, nyeste først: {saet: [...], antal} med samme sætobjekter som
+-- red_historik (linjer dækker alle sættets poster). saet rummer højst 20; antal tæller alle. »Fortryd« i kvitteringen rammer
+-- dermed netop det, der lige er gemt, og ikke en anden fanes eller redaktørs ændring. En ukendt nøgle eller NULL giver
+-- ingen sæt. Kun redaktion (42501).
+CREATE OR REPLACE FUNCTION public.red_min_handling(p_noegle uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+DECLARE v_ids bigint[]; v_antal bigint; v_saet jsonb;
+BEGIN
+  IF auth.uid() IS NULL OR public.current_rolle() IS DISTINCT FROM 'redaktion' THEN
+    RAISE EXCEPTION 'Kun redaktion' USING ERRCODE = '42501';
+  END IF;
+  SELECT coalesce((array_agg(cs.id ORDER BY cs.id DESC))[1:20], '{}'), count(*) INTO v_ids, v_antal
+    FROM public.change_set cs WHERE cs.handling_noegle = p_noegle AND cs.actor_id = auth.uid();
+  SELECT coalesce(jsonb_agg(j.saet ORDER BY j.change_set_id DESC), '[]'::jsonb) INTO v_saet
+    FROM private.historik_side_json(v_ids, NULL, NULL) j;
+  RETURN jsonb_build_object('saet', v_saet, 'antal', v_antal);
+END $$;
+REVOKE ALL ON FUNCTION public.red_min_handling(uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.red_min_handling(uuid) TO authenticated;
 
 -- Publicér en udgave: ryd staged for dens egne poster (person_external_id→source)
 -- + dens partner-stubs (staged personer i en familie m. et source-scopet medlem;

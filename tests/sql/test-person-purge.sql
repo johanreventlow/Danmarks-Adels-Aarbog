@@ -5249,7 +5249,8 @@ END $t$;
 \endif
 
 -- =====================================================================================================================
--- Gruppe ingen_rester (#552, redaktionens historik): efter en fuld sletning viser red_historik intet om P. Slettegrafens
+-- Gruppe ingen_rester (#552, redaktionens historik): efter en fuld sletning viser red_historik og red_min_handling intet
+-- om P. Slettegrafens
 -- S52b lader et blandet ændringssæts overskrift stå, når sættet også har andres hændelser: resuméet kan bære P's navn og
 -- subjektet P's id, og en historie om en anden person kan nævne P. Hverken resumé, id eller historiens tekst må nå svaret.
 -- P får navnet »Eksempel Slettesen« i gruppens egen kopi; A er fixturens »tredje«.
@@ -5289,7 +5290,7 @@ BEGIN
 END $t$;
 COMMIT;
 DO $t$
-DECLARE v_p bigint:=purge_test.id('P'); v_a bigint:=purge_test.id('tredje'); v_s bigint:=purge_test.id('ir_saet'); v jsonb;
+DECLARE v_p bigint:=purge_test.id('P'); v_a bigint:=purge_test.id('tredje'); v_s bigint:=purge_test.id('ir_saet'); v jsonb; v_min jsonb;
 BEGIN
   PERFORM pg_temp.ir_assert(EXISTS (SELECT 1 FROM public.change_set WHERE id=v_s AND strpos(summary,'Slettesen')>0
     AND handling_noegle='00000000-0000-4000-8000-0000000000e9' AND subjekt_type='person' AND subjekt_id=v_p),'forudsætning (resumé, nøgle og subjekt)');
@@ -5299,6 +5300,9 @@ BEGIN
   SELECT x INTO v FROM jsonb_array_elements(pg_temp.ir_saet('person',v_a)) x WHERE (x->>'id')::bigint=v_s;
   -- Før sletningen står begge personer på sættet, P med sit navn.
   PERFORM pg_temp.ir_assert(v->>'antal_poster'='2' AND strpos(v->>'poster','Eksempel Slettesen')>0 AND strpos(v->>'poster',v_p::text)>0,'forudsætning (poster før)');
+  v_min:=public.red_min_handling('00000000-0000-4000-8000-0000000000e9');
+  PERFORM pg_temp.ir_assert(v_min->>'antal'='1' AND (v_min->'saet'->0->>'id')::bigint=v_s AND v_min->'saet'->0->'poster'=v->'poster',
+    'forudsætning (red_min_handling viser begge før)');
   PERFORM pg_temp.ir_assert(jsonb_array_length(pg_temp.ir_saet('person',v_p))>0,'forudsætning (P har historik)');
   PERFORM pg_temp.ir_assert((SELECT count(*) FROM jsonb_array_elements(pg_temp.ir_saet('person',v_a)) x, jsonb_array_elements(x->'linjer') l
     WHERE (x->>'id')::bigint IN (purge_test.id('ir_union_saet'),purge_test.id('ir_relation_saet')) AND l->>'modpart'='Eksempel Slettesen')=2,
@@ -5306,7 +5310,7 @@ BEGIN
 END $t$;
 SELECT public.red_slet_person_helt(purge_test.id('P'),public.red_slet_person_helt_preview(purge_test.id('P'))->>'sha256') \g /dev/null
 DO $t$
-DECLARE v_p bigint:=purge_test.id('P'); v_a bigint:=purge_test.id('tredje'); v_s bigint:=purge_test.id('ir_saet'); v jsonb; v_saet jsonb; r record;
+DECLARE v_p bigint:=purge_test.id('P'); v_a bigint:=purge_test.id('tredje'); v_s bigint:=purge_test.id('ir_saet'); v jsonb; v_saet jsonb; v_min jsonb; r record;
 BEGIN
   PERFORM pg_temp.ir_assert(NOT EXISTS (SELECT 1 FROM public.person WHERE id=v_p),'P er slettet');
   -- S52b: overskriften står, også med P's id og navn. Ellers prøver resten ingenting.
@@ -5331,6 +5335,12 @@ BEGIN
   END LOOP;
   PERFORM pg_temp.ir_assert(strpos(v::text,'Slettesen')=0,'navnet i historikken for A');
   PERFORM pg_temp.ir_assert(public.red_historik('person',v_p)->'saet'='[]','historikken for P er tom');
+  -- Samme redaktør slår handlingen op på nøglen: S er der stadig, uden P og uden navnet.
+  v_min:=public.red_min_handling('00000000-0000-4000-8000-0000000000e9');
+  PERFORM pg_temp.ir_assert(v_min->>'antal'='1' AND (v_min->'saet'->0->>'id')::bigint=v_s,'red_min_handling finder S');
+  PERFORM pg_temp.ir_assert(v_min->'saet'->0->>'antal_poster'='1' AND jsonb_array_length(v_min->'saet'->0->'poster')=1
+    AND (v_min->'saet'->0->'poster'->0->>'id')::bigint=v_a,'red_min_handling har kun A i poster');
+  PERFORM pg_temp.ir_assert(strpos(v_min::text,'Slettesen')=0,'navnet i red_min_handling');
 END $t$;
 \echo OK purge_ingen_rester
 \endif

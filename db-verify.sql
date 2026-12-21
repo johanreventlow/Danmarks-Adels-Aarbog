@@ -3156,6 +3156,7 @@ DECLARE
     'public.red_relation_child_sheet_input(bigint)'::regprocedure,
     to_regprocedure('public.red_relation_oprindelse(bigint[])'),  -- redaktion-etape1, defineres sidst
     to_regprocedure('public.red_historik(text,bigint,bigint,integer)'),  -- redaktion-etape1, defineres sidst
+    to_regprocedure('public.red_min_handling(uuid)'),  -- redaktion-etape1, defineres sidst
     'public.red_marriage_ordinal_correction_input(bigint)'::regprocedure,
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
@@ -16215,7 +16216,7 @@ END $verify_import_fortryd_l1b$;
 -- versionsvagten på red_saet_estate og red_placer_sted (nye signaturer, de gamle findes ikke). Task 5: red_historik og dens
 -- private hjælpere (historikken rummer oplysninger om levende; kun red_historik kan kaldes, og kun af authenticated).
 -- Task 6: linjerne (historik_dato, historik_navn, historik_linjer_for, historik_linjer); resuméet må ikke nævnes i nogen af
--- historikkens funktioner (det kan bære en slettet persons navn).
+-- historikkens funktioner (det kan bære en slettet persons navn). Task 8: red_min_handling giver kun kalderens egne sæt.
 DO $verify_redaktion_etape1$
 DECLARE v_r record;
 BEGIN
@@ -16338,6 +16339,19 @@ BEGIN
                    AND x.grantee IN (0,'anon'::regrole,'service_role'::regrole)) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — red_historik mangler, afviger eller har forkerte rettigheder';
   END IF;
-  RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse); spærringen af bogens udsagn (oprindelse, red_slet_relation, red_relation_oprindelse, sammenlægningens tekst); versionsvagten på sted og gods (nye signaturer, de gamle væk); historikken (red_historik og de lukkede hjælpere, også handlingen, uden resuméet)';
+  -- Task 8: opslaget på handlingsnøglen; rollegaten først, og kun kalderens egne sæt.
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.red_min_handling(uuid)')
+        AND p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public, private']
+        AND p.proargnames=ARRAY['p_noegle'] AND p.pronargdefaults=0 AND pg_get_function_result(p.oid)='jsonb'
+        AND strpos(p.prosrc,'auth.uid() IS NULL')>0 AND strpos(p.prosrc,'42501')>0
+        AND strpos(p.prosrc,'cs.handling_noegle = p_noegle AND cs.actor_id = auth.uid()')>strpos(p.prosrc,'42501')
+        AND strpos(p.prosrc,'summary')=0)
+     OR NOT has_function_privilege('authenticated','public.red_min_handling(uuid)','EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                 WHERE p.oid=to_regprocedure('public.red_min_handling(uuid)') AND x.privilege_type='EXECUTE'
+                   AND x.grantee IN (0,'anon'::regrole,'service_role'::regrole)) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — red_min_handling mangler, afviger eller har forkerte rettigheder';
+  END IF;
+  RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse); spærringen af bogens udsagn (oprindelse, red_slet_relation, red_relation_oprindelse, sammenlægningens tekst); versionsvagten på sted og gods (nye signaturer, de gamle væk); historikken (red_historik og de lukkede hjælpere, også handlingen, uden resuméet); opslaget på handlingsnøglen (red_min_handling, kun egne sæt)';
 END $verify_redaktion_etape1$;
 -- END-VERIFY redaktion-etape1
