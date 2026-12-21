@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-21 — Mobil: redaktøren ser også private personer i læseren
+
+En redaktør kunne på mobilen åbne en person, men ikke personens forældre og aner, hvis de var markeret private. Læserens
+indlæsning sorterede private personer fra i selve appen, også når databasen havde sendt dem. Nu viser læseren dem, som på
+web og som besluttet 2026-11-13 (»Redaktionen ser alt«). Gæster og medlemmer får dem stadig ikke, for det afgør databasens
+adgangsregler, og offline-kopien hentes fortsat som gæst. Kun mobil, ingen databaseændring.
+
 ## 2026-12-20 — Import af nye slægter kan nu fortrydes som helhed (7b L1b i prod)
 
 Databaseændring: blokkene `import-rygrad-l1b` (PR #725) og `import-fortryd-l1b` (PR #732), `docs/database-current-state.md`
