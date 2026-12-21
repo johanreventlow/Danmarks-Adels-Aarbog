@@ -543,9 +543,19 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   klasser med byggere plus `relation_persona` via V3's værktøj) til `tests/testthat/fixtures/l1b-manifest-<klasse>.json`; `test_l1b_kontrakt_fixtures.py` kræver, at de committede
   filer er byte-ens med det, byggerne giver nu. `tests/testthat/test-l1b-manifest-kontrakt.R` læser dem som runneren (`reimport_manifest_from_json`) og kræver, at R genberegner
   `manifest_content_sha256`, at `validate_reimport_manifest` accepterer dem, at tællingsnavnet og `canonical_delta` er R's, at nøgleformerne er gyldige og at operationsklassen/`koersel`
-  er den rigtige (K1 ville have fanget af den sidste). **R-testen er ikke kørt** (ingen Rscript i skyen): den er skrevet efter en omhyggelig læsning af
+  er den rigtige (K1 var blevet fanget af tællingskontrollen på `relation_persona`-fixturen). **R-testen er ikke kørt** (ingen Rscript i skyen): den er skrevet efter en omhyggelig læsning af
   `apply_reimport_helpers.R` og skal køre i CI's r-job. Fixturerne indeholder ingen tomme objekter eller decimaltal (R's kanonisering af `{}` og decimaler er en kendt forskel).
 - **Slutreview, MINDRE (21/12).** `PrivateIOError`/`OSError` i `standard_gate` og `OSError` fra psql i `registrer` er `KaedeFejl` (`KAEDE_GATE_FEJL` / `KAEDE_REGISTRERING_FEJL`),
   ikke traceback. En test holder profilens `rygrad.regler` (accept, relationspersona_accept, familie_accept, koen, dato, klynge) lig `bim`'s konstanter og
   `rygrad.relation_profile` lig relationsprofilens; `boerneklausul` har ingen konstant i byggerne. `bim.doedsgrundlag_for_profil` er fjernet (kun brugt af tests; testene med).
   Øvrige YAGNI-punkter er ikke rørt.
+- **Før Task 21 (slutreview, 21/12):**
+  1. **V4, målekørsel:** alle dispositioner står i den ene godkendelse, og en ny payload giver `IMPORT_GODKENDELSE_DRIFT`; dækningsgaten kommer først ved trin 14, og
+     et hul kræver fortryd, genåbning og kørsel 2. Kæden køres derfor **først på en engangskopi** for at høste dækningshullerne (og `udeladt` fra S5) og skrive de manglende
+     dispositionskort, før den rigtige kørsel. `byg_godkendelse_input.py` kan ikke se, hvilke dispositioner der mangler.
+  2. **V5, mål alle fem hårde stop** på kopien før kørslen: `navnepar` (bundne børn, der kun har et navnepar), `flere_klausuler`, `prod_person`, `co_principal`
+     (alle `MANIFEST_ELEMENT_KORT`, hårdt `stoppet`; ingen kortart lukker dem) og `MANIFEST_OPRETTELSESPOST_MANGLER` (en sikker klynge med nul eller flere
+     stamtavleplacerede medlemmer, `run_import_chain.py`, `godkendelse_element`). Er et antal over 0, sidder kørslen fast, til de poster får en klausul/disposition eller udelades af et nyt valg.
+  3. **Slå begge vagter til** (`GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET`), når DDL'en fra `fix/7b-l1b-rester` er i prod; `--rygrad --apply` må ikke køres uden den.
+  4. **Profilerne:** fase 1 med `--rygrad-profil` og `--relationspersona-profil`, og begge registreret i `private.reimport_writer_profile` (ceremoni, ingen DDL) før `red_create_import`.
+  5. **Relationspersonaernes manifest** bygges med `byg_relationspersona_manifest.py`; `red_apply_reimport_relation_persona` i en importbatch er stadig ikke prøvet mod en database (F2).
