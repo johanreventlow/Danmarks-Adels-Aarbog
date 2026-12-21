@@ -4,8 +4,12 @@
 -- SQL kan ikke give kortenes input_sha256 (Python-kanonisk JSON); `kort` er derfor tom, og driveren supplerer dem.
 -- Leverer det, databasen kan give: `doedsgrundlag` for importens egne personaer uden identitet (hovedposter med record_key, ægtefæller med
 -- persona_key) og `slaegt` for poster uden accepteret record-placering (kandidater: slægter med et slægtskema i kildens navn).
--- Resten er ikke i databasen og leveres af driveren: `disposition` (redaktørens afgørelser), `par` (krydstjek_placering),
--- `oprettelsesposter` (kræver gatens klynge_id) og `s3_manifester` (manifesttekst gemmes kun som sha på serveren). De er tomme her.
+-- `s3_manifester` er importens finaliserede S3-batches som [{batch_id, manifest_text_sha256}] (serverens egen S3-mængde, som
+-- import_godkendelse kræver; manifestteksten gemmes kun som sha, så driveren parrer batchene med de S3-manifester, den får som filer).
+-- `stamtavle_personas` er importens egne hovedpost-personaer (persona_key uden '#') hvis record har en accepteret placering: driveren vælger
+-- med dem klyngens oprettelsespost (B7: medlemmet med stamtavleplacering); gaten kender ikke placeringer.
+-- Resten er ikke i databasen og leveres af driveren fra en pinnet fil: `disposition` (redaktørens afgørelser) og `par`
+-- (krydstjek_placering); `oprettelsesposter` afledes af driveren af gatens klynge_id og `stamtavle_personas`. De er tomme her.
 \set QUIET on
 BEGIN READ ONLY;
 SELECT set_config('request.jwt.claim.sub', :'actor', true) IS NOT NULL AS ok \g /dev/null
@@ -39,6 +43,18 @@ p AS (SELECT sp.id AS persona_id, sp.persona_key,
          AND (position('#' IN sp.persona_key) = 0 OR sp.id IN (SELECT persona_id FROM a))),
 d AS (SELECT p.felt, p.noegle, private.person_from_persona_grundlag(p.persona_key, af.aar, af.faktum, pr.graense) AS grund
         FROM p CROSS JOIN pr CROSS JOIN LATERAL private.persona_aar_og_faktum(p.persona_id) af),
+s3 AS (SELECT b.id AS batch_id, a.manifest_text_sha256
+         FROM i JOIN private.creation_import_batch c ON c.import_id = i.id AND c.import_finaliseret
+         JOIN private.reimport_batch b ON b.id = c.batch_id AND b.status = 'finalized' AND b.expected_counts ? 'interpretation_proposals'
+         JOIN private.reimport_authorization a ON a.id = b.authorization_id AND a.status = 'consumed' AND a.manifest_sha256 = b.manifest_sha256
+          AND a.import_metadata->>'import_id' = i.id::text),
+pl AS (SELECT sp.persona_key
+         FROM private.source_persona sp CROSS JOIN pr
+         JOIN private.source_record r ON r.source_id = (SELECT source_id FROM i) AND r.record_key = substr(sp.persona_key, length(pr.praefiks) + 1)
+        WHERE sp.source_id = (SELECT source_id FROM i) AND left(sp.persona_key, length(pr.praefiks)) = pr.praefiks AND position('#' IN sp.persona_key) = 0
+          AND EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id = (SELECT id FROM i) AND w.tabel = 'private.source_persona'
+                         AND w.op = 'INSERT' AND w.pk = jsonb_build_object('id', sp.id))
+          AND EXISTS (SELECT 1 FROM private.source_record_placement_current c WHERE c.source_record_id = r.id AND c.decision_status = 'accepted')),
 s AS (SELECT p.noegle AS record_key,
              (SELECT array_agg(DISTINCT sl.slug ORDER BY sl.slug) FROM public.lineage_scheme ls JOIN public.slaegt sl ON sl.id = ls.slaegt_id
                WHERE ls.source_id = (SELECT source_id FROM i)) AS slugs
@@ -49,5 +65,8 @@ SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', :koersel::
                                                ORDER BY d.noegle COLLATE "C") FROM d), '[]'::jsonb),
   'slaegt', coalesce((SELECT jsonb_agg(jsonb_build_object('record_key', s.record_key, 'struktur_noegler', to_jsonb(s.slugs)) ORDER BY s.record_key COLLATE "C")
                         FROM s WHERE s.slugs IS NOT NULL), '[]'::jsonb),
-  'disposition', '[]'::jsonb, 'par', '[]'::jsonb, 'oprettelsesposter', '{}'::jsonb, 's3_manifester', '[]'::jsonb)::text;
+  'disposition', '[]'::jsonb, 'par', '[]'::jsonb, 'oprettelsesposter', '{}'::jsonb,
+  's3_manifester', coalesce((SELECT jsonb_agg(jsonb_build_object('batch_id', s3.batch_id, 'manifest_text_sha256', s3.manifest_text_sha256)
+                                               ORDER BY s3.batch_id) FROM s3), '[]'::jsonb),
+  'stamtavle_personas', coalesce((SELECT jsonb_agg(pl.persona_key ORDER BY pl.persona_key COLLATE "C") FROM pl), '[]'::jsonb))::text;
 ROLLBACK;

@@ -61,9 +61,16 @@ def klasse_ekstra(klasse, elementer):
     return {}
 
 
+RELATION_FIL = HER.parent / "references" / "reimport-profiles" / "daa-2018-20-r2-relation-persona-v1.json"
+RELATION_PROFIL = load_profile(RELATION_FIL)
+
+
 def skelet_manifest(import_id, tal=1):
-    return {"source": {"id": 1, "profile_id": "relation-persona-test", "profile_sha256": H("e")},
-            "expected_counts": {"relation_persona": tal}, "import": {"id": import_id, "package_sha256": H("f")},
+    """Relationspersonaernes skelet-manifest, som udtrækket giver det: relationsprofilens kilde og tællingen `relation_personas`."""
+    return {"source": {"id": RELATION_PROFIL["source_id"], "profile_id": RELATION_PROFIL["profile_id"],
+                       "profile_sha256": RELATION_PROFIL["profile_sha256"]},
+            "expected_counts": {**RELATION_PROFIL["expected_counts"], "relation_personas": tal},
+            "import": {"id": import_id, "package_sha256": H("f")},
             "operations": [{"element_id": f"relation-persona:k{i}", "dependency_class": "relation_persona",
                             "element_key": "relation_persona:" + H(str(i))} for i in range(tal)],
             "operationsklasse": "skelet", "provenance": {"database_preview_sha256": H("d")}, "manifest_content_sha256": H("c")}
@@ -115,9 +122,7 @@ class Psql:
         base = {"import_id": self.import_id, "koersel": self.koersel, "kort": []}
         if navn == "udvaelg_godkendelse.sql":
             return {**base, "doedsgrundlag": [], "slaegt": [], "disposition": [], "par": [], "oprettelsesposter": {},
-                    "s3_manifester": []}
-        if navn == "udvaelg_relationspersona.sql":
-            return {**base, "manifest": skelet_manifest(self.import_id)}
+                    "s3_manifester": [], "stamtavle_personas": []}
         if navn == "udvaelg_tillaeg.sql":
             return {**base, "elementer": [{"noegle": {"afgoerelse_sha256": H("9")}, "dependency_class": "import_godkendelse",
                                            "grundlag": {"s3_pakke_sha256": H("8"), "afgoerelse_sha256": H("9"),
@@ -162,11 +167,21 @@ class Miljoe:
         self.kaede = _byg_kaede(tmp_path)
         (tmp_path / "profiler").mkdir(exist_ok=True)
         (tmp_path / "profiler" / "rygrad.json").write_bytes(RYGRAD_FIL.read_bytes())
+        (tmp_path / "profiler" / "relationspersona.json").write_bytes(RELATION_FIL.read_bytes())
         self.pakke(afg)
+        self.s3 = []
+        self.godkendelse_input = self.fil("godkendelse-input.json", {"disposition": [], "par": []})     # eksplicit »ingen«
+        self.relationspersona = self.fil("relationspersona.json", skelet_manifest(IMPORT_ID))
+
+    def fil(self, navn, data):
+        """En pinnet inputfil: (sti, sha256)."""
+        sti = write(self.mappe / navn, data)
+        return sti, hashlib.sha256(sti.read_bytes()).hexdigest()
 
     def pakke(self, afg=(), navn="l1b-pakke.json"):
         pkg = {"schema_version": ap.SCHEMA_VERSION, "import_key": "test-l1b", "runner_output": [], "afgoerelser": list(afg),
-               "profiles": [{"profile_id": KP["profile_id"], "profile_sha256": KP["profile_sha256"]}]}
+               "profiles": [{"profile_id": KP["profile_id"], "profile_sha256": KP["profile_sha256"]},
+                            {"profile_id": RELATION_PROFIL["profile_id"], "profile_sha256": RELATION_PROFIL["profile_sha256"]}]}
         self.afg = write(self.mappe / navn, pkg)
         self.sha = hashlib.sha256(self.afg.read_bytes()).hexdigest()
 
@@ -175,8 +190,10 @@ class Miljoe:
                 "begrundelse": "opdigtet"}
 
     def koer(self, modus, runner, psql, gate=None, **kw):
+        filer = {"s3_manifester": self.s3, "godkendelse_input": self.godkendelse_input[0], "godkendelse_input_sha": self.godkendelse_input[1],
+                 "relationspersona_manifest": self.relationspersona[0], "relationspersona_manifest_sha": self.relationspersona[1]}
         return rc.koer_rygrad(self.kaede, modus=modus, runner=runner, psql=psql, s3_pakke_sha=H("8"), afgoerelser=self.afg,
-                              afgoerelser_sha=self.sha, gate=gate or Gate(), **kw)
+                              afgoerelser_sha=self.sha, gate=gate or Gate(), **{**filer, **kw})
 
     def autoriser(self, res):
         """Autorisationer til alle trin i en tør kørsels rapport (manifestets filsha)."""
@@ -211,7 +228,8 @@ def forventet_forloeb(til=None, *, tillaeg=True, skrevet=True):
             if skrevet:
                 ud.append(("psql", "rygrad_skrevet.sql"))
         else:
-            ud += [("psql", t["udvaelger"]), ("runner", f"{nr:02d}-{t['navn']}", "dry"), ("runner", f"{nr:02d}-{t['navn']}", "apply")]
+            ud += ([("psql", t["udvaelger"])] if "udvaelger" in t else []) + [("runner", f"{nr:02d}-{t['navn']}", "dry"),
+                                                                              ("runner", f"{nr:02d}-{t['navn']}", "apply")]
     return ud
 
 
@@ -341,8 +359,12 @@ def test_godkendelsen_fryses_og_bygges_ikke_igen(tmp_path):
     assert runner.anvendte().count("01-godkendelse") == 1
     # Databasen ser nu anderledes ud (importens egne personer): en ny eksport ville give en anden godkendelse.
     m.pakke([m.kort_afg(koen["noegle"], H("7"))], "efter.json")
+    s3 = m.mappe / "s3-ny.json"
+    s3.write_text("{}", encoding="utf-8")
+    m.s3 = [s3]
     ændret = {"udvaelg_godkendelse.sql": {**Psql(IMPORT_ID).svar("udvaelg_godkendelse.sql"),
-                                          "s3_manifester": [{"batch_id": str(uuid.uuid4()), "manifest_text": "{}"}]}}
+                                          "s3_manifester": [{"batch_id": str(uuid.uuid4()),
+                                                             "manifest_text_sha256": hashlib.sha256(b"{}").hexdigest()}]}}
     g2, p2 = Gate(), Psql(IMPORT_ID, **ændret)
     res = m.koer_alle(runner, p2, g2)
     assert res["status"] == "venter_paa_tillaeg", res
@@ -454,13 +476,109 @@ def test_aabent_doedsgrundlag_og_slaegtkort_fra_godkendelsen_venter(tmp_path):
         assert rc.EXIT[res["status"]] == exitkode and res["fejl"].startswith("MANIFEST_KORT_AABENT")
 
 
-def test_manifestform_kraever_relationspersonaer(tmp_path):
+def test_relationspersona_manifestet_valideres_mod_form_profil_og_taelling(tmp_path):
     m = Miljoe(tmp_path)
+
+    def stopper(ond, kode):
+        m.relationspersona = m.fil(f"rp-{kode}-{len(list(tmp_path.iterdir()))}.json", ond)
+        res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+        assert res["status"] == "stoppet" and res["stoppet_ved"] == "relationspersona" and res["fejl"].startswith(kode), res
     ond = skelet_manifest(IMPORT_ID)
     ond["operations"][0]["dependency_class"] = "fact_create"
-    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, **{"udvaelg_relationspersona.sql": {
-        **Psql(IMPORT_ID).svar("udvaelg_relationspersona.sql"), "manifest": ond}}))
-    assert res["status"] == "stoppet" and res["stoppet_ved"] == "relationspersona" and "KAEDE_UDVAELG_UGYLDIG" in res["fejl"]
+    stopper(ond, "KAEDE_UDVAELG_UGYLDIG")                                       # formen (manifest-kontrollen): klassen
+    ond = skelet_manifest(IMPORT_ID)
+    ond["source"]["profile_sha256"] = H("1")
+    stopper(ond, "KAEDE_PROFIL_AFVIGER")                                          # profilen er ikke relationsprofilen
+    ond = skelet_manifest(IMPORT_ID, 2)
+    ond["expected_counts"]["relation_personas"] = 1
+    stopper(ond, "KAEDE_TAELLING_AFVIGER")                                        # tællingen er antallet af operationer
+    ond = skelet_manifest(IMPORT_ID)
+    ond["expected_counts"] = {**ond["expected_counts"], "relation_persona": 1}
+    del ond["expected_counts"]["relation_personas"]
+    stopper(ond, "KAEDE_TAELLING_AFVIGER")                                        # R-noten: tællingen hedder relation_personas
+    ond = skelet_manifest("99999999-9999-4999-8999-999999999999")
+    stopper(ond, "KAEDE_UDVAELG_UGYLDIG")                                         # en anden import
+    # uden fil og med forkert sha
+    m.relationspersona = (None, None)
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_RELATIONSPERSONA_MANGLER")
+    # relationsprofilen skal stå i afgørelsespakken med samme sha
+    m.relationspersona = m.fil("rp-ok.json", skelet_manifest(IMPORT_ID))
+    m.pakke([], "uden-relationsprofil.json")
+    pkg = read(m.afg)
+    pkg["profiles"] = pkg["profiles"][:1]
+    m.afg = write(tmp_path / "uden.json", pkg)
+    m.sha = hashlib.sha256(m.afg.read_bytes()).hexdigest()
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID))["fejl"].startswith("KAEDE_PROFIL_AFVIGER")
+    m.pakke([])
+    m.relationspersona = (tmp_path / "relationspersona.json", H("3"))
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID))["fejl"].startswith("KAEDE_RELATIONSPERSONA_UGYLDIG")
+
+
+def test_relationspersona_har_ingen_sql_udvaelger_og_bruger_filens_sha(tmp_path):
+    t = next(t for t in rc.RYGRAD_TRIN if t["navn"] == "relationspersona")
+    assert "udvaelger" not in t and t["klasser"] == ("relation_persona",)
+    m = Miljoe(tmp_path)
+    log: list = []
+    res = m.koer("dry-run", Runner(log=log), Psql(IMPORT_ID, log=log))
+    post = next(p for p in res["trin"] if p["navn"] == "relationspersona")
+    assert post["manifest_sha256"] == m.relationspersona[1]                       # filens bytes er manifestet (sha-pinnet)
+    assert not (HER / "udvaelg_relationspersona.sql").exists()
+
+
+def test_godkendelsen_kraever_input_fil_og_bruger_den(tmp_path):
+    m = Miljoe(tmp_path)
+    m.godkendelse_input = (None, None)
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_GODKENDELSE_INPUT_MANGLER")
+    m.godkendelse_input = (tmp_path / "godkendelse-input.json", H("3"))
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID))["fejl"].startswith("KAEDE_GODKENDELSE_INPUT_UGYLDIG")
+    m.godkendelse_input = m.fil("g2.json", {"disposition": []})
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID))["fejl"].startswith("KAEDE_GODKENDELSE_INPUT_UGYLDIG")
+    # dispositioner og forældrepar fra filen havner i godkendelsens dispositioner
+    par = {"art": "foraeldre_par", "noegle": "b-1:f-1", "vaerdi": {"klausuler": [{"occurrence_key": "o", "char_from": 0, "char_to": 5, "ref": None}],
+                                                                  "input_sha256": H("4"), "konfidens": "sikker", "kuld": None}}
+    hoved = {"dependency_class": "disposition", "noegle": {"art": "hovedpost", "noegle": "h-1"},
+             "grundlag": {"art": "hovedpost", "noegle": "h-1", "valg": None, "grund": "ikke_oprettet"}}
+    m.godkendelse_input = m.fil("g3.json", {"disposition": [hoved], "par": [par]})
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "venter_paa_tillaeg", res
+    proeve = read(tmp_path / "rygrad" / "k1-proeve" / "01-godkendelse.json")
+    tekst = json.dumps(proeve)
+    assert "foraeldre_par" in tekst and "ikke_oprettet" in tekst
+
+
+def test_godkendelsens_s3_manifester_parres_med_filerne_efter_tekst_sha(tmp_path):
+    batch = str(uuid.uuid4())
+    tekst = '{"opdigtet": "s3"}'
+    sha = hashlib.sha256(tekst.encode("utf-8")).hexdigest()
+    over = {"udvaelg_godkendelse.sql": {**Psql(IMPORT_ID).svar("udvaelg_godkendelse.sql"),
+                                        "s3_manifester": [{"batch_id": batch, "manifest_text_sha256": sha}]}}
+    m = Miljoe(tmp_path)
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, **over))                    # ingen --s3-manifest
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_S3_MANIFEST_MANGLER")
+    for navn, indhold in (("forkert.json", "{}"), ("s3.json", tekst)):
+        (tmp_path / navn).write_text(indhold, encoding="utf-8")
+    m.s3 = [tmp_path / "forkert.json"]
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID, **over))["fejl"].startswith("KAEDE_S3_MANIFEST_MANGLER")
+    m.s3 = [tmp_path / "forkert.json", tmp_path / "s3.json"]
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID, **over))["status"] == "venter_paa_tillaeg"
+    g = read(tmp_path / "rygrad" / "k1-proeve" / "01-godkendelse.json")
+    assert {"batch_id": batch, "manifest_text": tekst} in next(iter(g["operations"]))["s3_manifester"]
+
+
+def test_oprettelsespost_er_klyngens_medlem_med_stamtavleplacering(tmp_path):
+    # En klynge med to medlemmer (sikker, ny_person); oprettelsesposten er det medlem, databasen har en stamtavleplacering for.
+    gd = gate_dict("A", ("rygrad:p-1", "rygrad:p-2"), "ny_person")
+    for placerede, ok in ((["rygrad:p-2"], True), (["rygrad:p-1", "rygrad:p-2"], False), ([], False)):
+        over = {"udvaelg_godkendelse.sql": {**Psql(IMPORT_ID).svar("udvaelg_godkendelse.sql"), "stamtavle_personas": placerede}}
+        res = Miljoe(tmp_path / f"o{len(placerede)}").koer("dry-run", Runner(), Psql(IMPORT_ID, **over), FastGate(gd))
+        if ok:
+            assert res["status"] == "venter_paa_tillaeg", res
+            tekst = json.dumps(read(tmp_path / "o1" / "rygrad" / "k1-proeve" / "01-godkendelse.json"))
+            assert '"oprettelsespost": "rygrad:p-2"' in tekst
+        else:   # to eller ingen kandidater: der gættes ikke, byggeren stopper
+            assert res["status"] == "stoppet" and res["fejl"].startswith("MANIFEST_OPRETTELSESPOST_MANGLER"), res
 
 
 class _FejlendeProeve(Runner):
@@ -658,12 +776,17 @@ def test_laesende_sql_er_laese_kun():
         assert "BEGIN READ ONLY;" in (HER / fil).read_text(encoding="utf-8"), fil
 
 
+def RYGRAD_FILFLAG(m):
+    return ["--godkendelse-input", str(m.godkendelse_input[0]), "--godkendelse-input-sha256", m.godkendelse_input[1],
+            "--relationspersona-manifest", str(m.relationspersona[0]), "--relationspersona-manifest-sha256", m.relationspersona[1]]
+
+
 def test_rygrad_dry_run_via_main_kraever_ikke_s3_og_bevarer_l1a(tmp_path, monkeypatch, capsys):
     from test_run_import_chain import _basis_sha
     m = Miljoe(tmp_path)
     monkeypatch.setattr(rc, "standard_gate", Gate())
     kode = rc.main(["--kaede", str(m.kaede), "--fase1-sha256", _basis_sha(m.kaede), "--dry-run", "--rygrad", "--afgoerelser", str(m.afg),
-                    "--afgoerelser-sha256", m.sha, "--s3-pakke-sha256", H("8")], runner=Runner(), psql=Psql(IMPORT_ID))
+                    "--afgoerelser-sha256", m.sha, "--s3-pakke-sha256", H("8"), *RYGRAD_FILFLAG(m)], runner=Runner(), psql=Psql(IMPORT_ID))
     ud = json.loads(capsys.readouterr().out)
     assert kode == rc.EXIT["venter_paa_tillaeg"] and ud["status"] == "venter_paa_tillaeg", ud
     assert ud["l1a"]["trin"] and all(p["status"] for p in ud["l1a"]["trin"])     # L1a-rapporten bevares ved siden af rygradens
@@ -735,6 +858,6 @@ def test_m4_rygrad_med_stop_foer_s4_afviser_s3_pakke_sha(tmp_path, capsys):
     from test_run_import_chain import _basis_sha
     m = Miljoe(tmp_path)
     kode = rc.main(["--kaede", str(m.kaede), "--fase1-sha256", _basis_sha(m.kaede), "--apply", "--rygrad", "--stop-foer-s4",
-                    "--afgoerelser", str(m.afg), "--afgoerelser-sha256", m.sha, "--s3-pakke-sha256", H("8")],
+                    "--afgoerelser", str(m.afg), "--afgoerelser-sha256", m.sha, "--s3-pakke-sha256", H("8"), *RYGRAD_FILFLAG(m)],
                    runner=Runner(), psql=Psql(IMPORT_ID))
     assert kode == rc.EXIT["stoppet"] and "KAEDE_MODUS_UGYLDIG" in capsys.readouterr().err

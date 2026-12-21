@@ -415,3 +415,34 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   `--apply`, så en gate, der skal eksporteres igen, kræver samme sletning. M2: godkendelsens åbne kort samles (`ManifestFejl.aabne_kort`,
   alle af den første art, med `input_sha256`), og `tjek_kort` og `kandidatgate.aabne_kort` tager `input_sha256` med. M4: `--stop-foer-s4`
   sammen med `--rygrad` afviser `--s3-pakke-sha256`.
+- **20g, integrationen i driveren (del B).** Godkendelsen udfyldes af driveren (`_Rygrad.godkendelse_element`):
+  - `s3_manifester`: SQL leverer serverens egne S3-batches som `[{batch_id, manifest_text_sha256}]` (de finaliserede batches med
+    `interpretation_proposals` og deres forbrugte autorisations tekst-sha); driveren parrer dem med de S3-manifester, kæden får som filer
+    (`--s3-manifest`, de samme som L1a's replay; også i tør kørsel med `--rygrad`) og sender `[{batch_id, manifest_text}]`. Mangler en fil:
+    `KAEDE_S3_MANIFEST_MANGLER`. Virker også i kørsel 2, hvor S3-batchene er finaliseret i en tidligere kørsel (batch_id kommer af databasen).
+  - `oprettelsesposter`: SQL leverer `stamtavle_personas` (importens hovedpost-personaer med en accepteret record-placering); en klynge
+    med flere medlemmer og netop ét sådant medlem får det som oprettelsespost (B7). Ellers står klyngen ikke i dicten, og byggeren stopper med
+    `MANIFEST_OPRETTELSESPOST_MANGLER`, hvis valget `klynge` kræver den (der gættes ikke).
+  - `disposition` og `par` kan ikke fås af databasen eller af eksisterende kode: redaktørens dispositioner (hovedpost, ægteskab, klausul) er
+    afgørelser, og forældreparrene kræver `foraeldre_par_dispositioner`, som skal bruge krydstjekkets eksport, S4-placeringerne og en
+    `occurrence_noegler` (occurrence_id -> occurrence_key), som ingen eksport giver i dag. Driveren tager dem derfor fra en sha-pinnet fil,
+    `--godkendelse-input` (`{"disposition": [...previewelementer af klassen disposition...], "par": [...foraeldre_par-rækker...]}`),
+    og stopper uden den (`KAEDE_GODKENDELSE_INPUT_MANGLER`; to tomme lister er et eksplicit »ingen«). **Tilbage til Task 21:** et lille
+    værktøj, der skriver filen (en CLI om `foraeldre_par_dispositioner` + et occurrence_key-opslag i eksporten, og redaktørens
+    dispositioner); uden det må filen skrives i hånden. En manglende disposition viser sig ellers først som et dækningshul efter
+    godkendelsen, derfor stoppet.
+  - Kort: køn-kortet (`ru.koen_kort`), identitetskortene (gaten, nu med `input_sha256` og `prod_kandidater`) og godkendelsens kort (dødsgrundlag,
+    slægt; `bim.dispositioner_fra_pakke` samler alle åbne kort med `input_sha256` i `ManifestFejl.aabne_kort`) er alle supplerede af
+    driveren. Udvælgerne leverer stadig `kort: []`. Dækningen har ingen kort.
+  - `relationspersona`: ingen SQL-udvælger (`udvaelg_relationspersona.sql` findes ikke og forventes ikke); manifestet kommer fra udtrækket som
+    fil (`--relationspersona-manifest` + `--relationspersona-manifest-sha256`; filens bytes er manifestet, og sha'en er pinnet som de andre
+    frosne input). Kontrol: manifestformen (`valider_udvaelg(..., form="manifest")`: skelet, kørslens import, kun `relation_persona`,
+    intet `koersel`), `source` = relationsprofilen (`profiler/relationspersona.json` ved siden af kædefilen, som rygradsprofilen; dens
+    `profile_id`/sha skal stå i afgørelsespakken, ellers `KAEDE_PROFIL_AFVIGER`) og `expected_counts` = profilens to basistællinger +
+    `relation_personas` = antallet af operationer (`KAEDE_TAELLING_AFVIGER`). Pakke-sha'en i manifestets `import` kontrolleres ikke (den er
+    udtrækkets). `--rygrad` kræver nu også `--godkendelse-input(-sha256)` og `--relationspersona-manifest(-sha256)`.
+  - `familie`: udvælgerens `kun_navnepar=false` og approksimerede `familie_element` kan ikke rettes i driveren: navneparrene afledes af
+    S3-navnene (`foraeldre_par.udled_par`) og kræver den samme eksport/placeringsgrundlag som `par` ovenfor. **Kendt begrænsning, som
+    blokerer Task 21 for børn, der kun har et navnepar** (de udelades uden kort i stedet for kortet `navnepar`, B37r) og for en forælder eller
+    ægtefælle, hvis `familie_element` er forkert approksimeret. Løses sammen med værktøjet til `par`.
+  - Tillægstrinnet er uændret bag `TILLAEG_UNDERSTOETTET=False`; DDL'en kommer i en anden PR.

@@ -28,7 +28,7 @@ KORT_ARTER = ("identitet", "doedsgrundlag", "koen", "disposition", "daekning")
 RAMME = {"import_id", "koersel", "kort"}
 #: Nøgler ud over rammen pr. form.
 FORM_NOEGLER = {"elementer": {"elementer"}, "manifest": {"manifest"},
-                "godkendelse": {"doedsgrundlag", "slaegt", "disposition", "par", "oprettelsesposter", "s3_manifester"}}
+                "godkendelse": {"doedsgrundlag", "slaegt", "disposition", "par", "oprettelsesposter", "s3_manifester", "stamtavle_personas"}}
 #: Nøgler ud over rammen, som kun hører til en klasse i elementformen.
 KLASSE_NOEGLER = {"fact_create": {"personer"}, "koen_rule": {"antal_kilder"}}
 
@@ -131,8 +131,12 @@ def valider_udvaelg(klasse: "str | tuple[str, ...]", data: Any, *, form: str = "
     elif form == "manifest":
         _krav(isinstance(data["manifest"], dict), "manifest skal være et objekt")
     else:
-        _krav(all(isinstance(data[f], list) for f in ("doedsgrundlag", "slaegt", "disposition", "par", "s3_manifester"))
+        _krav(all(isinstance(data[f], list) for f in ("doedsgrundlag", "slaegt", "disposition", "par", "s3_manifester", "stamtavle_personas"))
               and isinstance(data["oprettelsesposter"], dict), "godkendelsens inputlister er ugyldige")
+        # SQL giver S3-batchene som {batch_id, manifest_text_sha256} (teksten har serveren kun som sha); driveren parrer dem med filer.
+        _krav(all(isinstance(b, dict) and set(b) == {"batch_id", "manifest_text_sha256"} and bim._uuid(b["batch_id"])
+                  and bim._hex(b["manifest_text_sha256"]) for b in data["s3_manifester"]), "s3_manifester er ugyldig")
+        _krav(all(_tekst(p) for p in data["stamtavle_personas"]), "stamtavle_personas er ugyldig")
     return data["kort"]
 
 

@@ -63,6 +63,9 @@ def main() -> None:
                 assert bim._doedsgrundlag_ens(g), f"{fil}: dødsgrundlaget er ikke Pythons"
                 assert bim.doedsgrundlag(g["persona_key"], g["aarstal"], g["doedsfaktum"], g["graense"]) == g, f"{fil}: sha afviger fra Pythons"
             assert data["doedsgrundlag"] and data["slaegt"], f"{fil}: tomme inputlister"
+            # S3-batchene (serverens mængde) og stamtavlepersonaerne (oprettelsespost-valget) kommer fra databasen; driveren supplerer resten
+            assert data["s3_manifester"] and data["stamtavle_personas"], f"{fil}: ingen S3-batches eller stamtavlepersonaer"
+            assert data["disposition"] == [] and data["par"] == [] and data["oprettelsesposter"] == {}, f"{fil}: driverens felter er ikke tomme"
         print(f"OK {fil}: {len(data.get('elementer', data.get('doedsgrundlag')))}")
     # fakta-formens ekstra nøgler er validerede ovenfor; en tom import giver tomme lister, ikke fejl
     tom = json.loads(psql(str(SCRIPTS / "udvaelg_accept.sql"), "-v", f"import_id={importer['godkendelse']}", "-v", f"actor={ACTOR}", "-v", "koersel=1"))

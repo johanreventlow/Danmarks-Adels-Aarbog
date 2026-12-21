@@ -107,11 +107,17 @@ def test_dublet_afvises_og_flere_klasser_tillades_i_samme_trin():
 def test_manifestform_og_godkendelsesform():
     assert ru.valider_udvaelg("relation_persona", _ramme(manifest={"operations": []}), form="manifest") == []
     _fejl("relation_persona", _ramme(manifest=[]), form="manifest")
-    god = _ramme(doedsgrundlag=[], slaegt=[], disposition=[], par=[], oprettelsesposter={}, s3_manifester=[])
+    god = _ramme(doedsgrundlag=[], slaegt=[], disposition=[], par=[], oprettelsesposter={}, s3_manifester=[], stamtavle_personas=[])
     assert ru.valider_udvaelg("import_godkendelse", god, form="godkendelse") == []
     for felt, v in (("par", {}), ("oprettelsesposter", []), ("s3_manifester", None)):
         _fejl("import_godkendelse", {**god, felt: v}, form="godkendelse")
     _fejl("import_godkendelse", {k: v for k, v in god.items() if k != "par"}, form="godkendelse")
+    # S3-batchene kommer fra SQL som {batch_id, manifest_text_sha256}; stamtavle_personas er tekster
+    batch = {"batch_id": "11111111-1111-4111-8111-111111111111", "manifest_text_sha256": H("a")}
+    assert ru.valider_udvaelg("import_godkendelse", {**god, "s3_manifester": [batch], "stamtavle_personas": ["rygrad:a"]}, form="godkendelse") == []
+    for ond in ({"s3_manifester": [{"batch_id": batch["batch_id"]}]}, {"s3_manifester": [{**batch, "manifest_text": "{}"}]},
+                {"s3_manifester": [{**batch, "batch_id": "x"}]}, {"stamtavle_personas": [1]}, {"stamtavle_personas": [""]}):
+        _fejl("import_godkendelse", {**god, **ond}, form="godkendelse")
 
 
 def test_driveren_bruger_kontrakten(tmp_path):
@@ -386,14 +392,14 @@ def test_identitetskortet_i_driveren_lukkes_af_kort_samme_person():
 # ---------------------------------------------------------------------------------------------------------------------
 # Task 20g: SQL-udvælgerne findes og er læse-kun (psql-testen mod fixturen: tests/sql/test-import-udvaelg.py).
 
-#: Trin uden SQL-udvælger i 20g: tillæg (tillægsgodkendelsens DDL findes ikke, Å1) og relationspersona (manifestformen kræver et
-#: skelet-manifest fra udtrækket, som ikke kan vælges i SQL; delplan §8).
-UDEN_SQL = {"udvaelg_tillaeg.sql", "udvaelg_relationspersona.sql"}
+#: Trin uden SQL-udvælger i 20g: tillæg (tillægsgodkendelsens DDL findes ikke, Å1). Relationspersona har ingen udvælger overhovedet:
+#: manifestet kommer fra udtrækket som en pinnet fil (--relationspersona-manifest; delplan §8).
+UDEN_SQL = {"udvaelg_tillaeg.sql"}
 
 
 def test_hver_udvaelger_findes_og_er_laese_kun():
     filer = [t["udvaelger"] for t in rc.RYGRAD_TRIN if "udvaelger" in t]
-    assert len(filer) == 14
+    assert len(filer) == 13 and "udvaelg_relationspersona.sql" not in filer
     for f in filer:
         if f in UDEN_SQL:
             assert not (HER / f).exists(), f"{f}: undtagelsen er ikke længere nødvendig"
