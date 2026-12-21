@@ -632,7 +632,8 @@ const STED_FEJL: Record<string, string> = {
   PLACE_RELATIV: 'Stedet er en relativ henvisning. Vælg et konkret sted.',
   PLACE_NAVNEFORM_RELATIV: 'Navneformen er en relativ henvisning. Angiv en konkret navneform, eller lad feltet stå tomt.',
   PLACE_FAKTA_UKENDT: 'Oplysningen findes ikke længere. Genindlæs personen.',
-  PLACE_DETALJE_KONFLIKT: 'Navneformen kan ikke forenes med en eksisterende navneform på stedet.',
+  PLACE_DETALJE_KONFLIKT: 'Detaljen kan ikke forenes med en eksisterende navneform.',
+  PLACE_DETALJE_UDENFOR_ORDLYD: 'Detaljen skal stå i navneformen. Vælg et udsnit af ordlyden.',
   PLACE_FOR_MANGE_FAKTA: 'For mange oplysninger ad gangen.',
 };
 

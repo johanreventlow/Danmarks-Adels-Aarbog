@@ -9,8 +9,8 @@ import { pickerSheetStyles } from './pickerSheetStyles';
 import { SheetButtons } from './SheetButtons';
 
 // #775: skift ét faktums sted. Søg i stedregistret (land/region/relative henvisninger og det nuværende sted tilbydes ikke),
-// vælg, og skriv evt. en navneform og en præcisering. Faktummets nuværende præcisering læses og sendes med, når der er en
-// navneform (en detalje kræver en navneform; uden den forsvinder præciseringen, og det advares om). Ingen kilde kræves.
+// vælg, og skriv evt. en navneform. Kun oplysninger UDEN præcisering (detalje) kan skiftes her: har faktummet en, vises en
+// besked om Steder-redaktionen på web i stedet for vælgeren. Ingen kilde kræves.
 // Ét native Modal: arket lukker sig selv, når kalderen tager over med forhåndsvisningen (som RelTilfoejSheet).
 export function SkiftStedSheet({ factId, stedId, stedNavn, label, onClose, onGem }: {
   factId: number;
@@ -18,14 +18,13 @@ export function SkiftStedSheet({ factId, stedId, stedNavn, label, onClose, onGem
   stedNavn: string | null;
   label: string;
   onClose: () => void;
-  onGem: (tilId: string, navneform: string | null, detalje: string | null) => void;
+  onGem: (tilId: string, navneform: string | null) => void;
 }) {
   const [soeg, setSoeg] = useState('');
   const [hits, setHits] = useState<StedHit[]>([]);
   const [fejl, setFejl] = useState(false);
   const [valgt, setValgt] = useState<StedHit | null>(null);
   const [navneform, setNavneform] = useState(stedNavn && !erRelativOrdlyd(stedNavn) ? stedNavn : '');
-  const [detalje, setDetalje] = useState('');
   // undefined = læses, null = ingen præcisering, string = præciseringen, 'fejl' = kunne ikke læses
   const [nu, setNu] = useState<string | null | undefined | 'fejl'>(undefined);
   const soegNr = useRef(0);
@@ -33,7 +32,7 @@ export function SkiftStedSheet({ factId, stedId, stedNavn, label, onClose, onGem
   useEffect(() => {
     let aktuel = true;
     hentFaktaDetalje(String(factId)).then(
-      (d) => { if (aktuel) { setNu(d); setDetalje(d ?? ''); } },
+      (d) => { if (aktuel) setNu(d); },
       () => { if (aktuel) setNu('fejl'); },
     );
     return () => { aktuel = false; };
@@ -53,12 +52,24 @@ export function SkiftStedSheet({ factId, stedId, stedNavn, label, onClose, onGem
     return () => clearTimeout(timer);
   }, [soeg, stedId]);
 
-  const nuLaest = nu !== undefined && nu !== 'fejl';
   const feltNavneform = navneform.trim() || null;
-  const feltDetalje = feltNavneform ? detalje.trim() || null : null;
-  const aendring = nuLaest && nu !== null && feltDetalje !== nu
-    ? (feltDetalje === null ? `Præciseringen »${nu}« forsvinder.` : `Præciseringen ændres fra »${nu}« til »${feltDetalje}«.`)
-    : null;
+
+  if (typeof nu === 'string' && nu !== 'fejl') {
+    return (
+      <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+        <TastaturRamme>
+          <Pressable style={pickerSheetStyles.backdrop} onPress={onClose} />
+          <View style={pickerSheetStyles.sheet}>
+            <Serif size={20} style={{ marginBottom: 4 }}>Kan ikke skiftes her</Serif>
+            <Body size={14} style={{ marginBottom: 12 }}>
+              {`Denne oplysning har præciseringen ›${nu}‹. Skift sted i Steder-redaktionen på web, så præciseringen følger med.`}
+            </Body>
+            <Pressable onPress={onClose}><Mono size={10} color={Colors.bordeaux}>Luk</Mono></Pressable>
+          </View>
+        </TastaturRamme>
+      </Modal>
+    );
+  }
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -69,7 +80,6 @@ export function SkiftStedSheet({ factId, stedId, stedNavn, label, onClose, onGem
           <Body size={13} color={Colors.inkMuted} style={{ marginBottom: 10 }}>
             {`${label}: ${stedNavn ? `nu ${stedNavn}` : 'intet sted nu'}. Ingen kilde kræves.`}
           </Body>
-          {nuLaest && nu !== null ? <Body size={13} style={{ marginBottom: 6 }}>{`Præcisering: ${nu}`}</Body> : null}
           {nu === 'fejl' ? <Body size={13} color={Colors.danger} style={{ marginBottom: 6 }}>Præciseringen kunne ikke læses.</Body> : null}
           {valgt ? (
             <Pressable onPress={() => setValgt(null)} style={{ marginBottom: 8 }}>
@@ -94,12 +104,8 @@ export function SkiftStedSheet({ factId, stedId, stedNavn, label, onClose, onGem
           <Body size={12} color={Colors.inkMuted}>
             Navneformen er stedtekst og kan blive vist offentligt — skriv aldrig noget om en person her.
           </Body>
-          <TextInput style={[pickerSheetStyles.input, { marginTop: 8 }]} placeholder="Præcisering (valgfri)"
-            placeholderTextColor={Colors.inkMuted} value={feltNavneform ? detalje : ''} editable={!!feltNavneform}
-            onChangeText={setDetalje} />
-          {aendring ? <Body size={13} color={Colors.danger} style={{ marginTop: 4 }}>{aendring}</Body> : null}
-          <SheetButtons gemLabel="Skift sted" gemDisabled={!valgt || !nuLaest}
-            onGem={() => { if (valgt && nuLaest) onGem(valgt.id, feltNavneform, feltDetalje); }} onClose={onClose} />
+          <SheetButtons gemLabel="Skift sted" gemDisabled={!valgt || nu !== null}
+            onGem={() => { if (valgt && nu === null) onGem(valgt.id, feltNavneform); }} onClose={onClose} />
         </View>
       </TastaturRamme>
     </Modal>

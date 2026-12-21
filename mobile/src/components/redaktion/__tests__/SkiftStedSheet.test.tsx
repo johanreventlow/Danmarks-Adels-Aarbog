@@ -44,7 +44,7 @@ describe('SkiftStedSheet (#775)', () => {
     fireEvent.press(view.getByText('Fiktivgaard Kapel · kirke · #202'));
     fireEvent.changeText(view.getByPlaceholderText('Navneform (valgfri)'), 'Kapellet');
     fireEvent.press(view.getByText('Skift sted'));
-    expect(onGem).toHaveBeenCalledWith('202', 'Kapellet', null);
+    expect(onGem).toHaveBeenCalledWith('202', 'Kapellet');
   });
 
   it('faktum uden sted: navneformen er tom, og tom navneform sendes som null', async () => {
@@ -55,7 +55,7 @@ describe('SkiftStedSheet (#775)', () => {
     expect(mocks.soegSteder).toHaveBeenCalledWith('fiktiv', null);
     fireEvent.press(view.getByText('Fiktivgaard Mølle · gaard · #203'));
     fireEvent.press(view.getByText('Skift sted'));
-    expect(onGem).toHaveBeenCalledWith('203', null, null);
+    expect(onGem).toHaveBeenCalledWith('203', null);
   });
 
   it('nuværende sted er en relativ henvisning: navneformen starter tom og sendes som null', async () => {
@@ -65,7 +65,7 @@ describe('SkiftStedSheet (#775)', () => {
     await skriv(view, 'fiktiv');
     fireEvent.press(view.getByText('Fiktivgaard Kapel · kirke · #202'));
     fireEvent.press(view.getByText('Skift sted'));
-    expect(onGem).toHaveBeenCalledWith('202', null, null);
+    expect(onGem).toHaveBeenCalledWith('202', null);
   });
 
   it('viser privatlivshinten ved navneformen', () => {
@@ -85,44 +85,22 @@ describe('SkiftStedSheet (#775)', () => {
     fireEvent.press(view.getByText('Slotskirken · kirke · Fiktivstrup · #302'));
     expect(view.getByText('Valgt: Slotskirken · kirke · Fiktivstrup · #302')).toBeTruthy();
     fireEvent.press(view.getByText('Skift sted'));
-    expect(onGem).toHaveBeenCalledWith('302', null, null);
+    expect(onGem).toHaveBeenCalledWith('302', null);
   });
 
   describe('eksisterende præcisering (#775)', () => {
     const DET = 'i slotskapellet';
     beforeEach(() => mocks.hentFaktaDetalje.mockResolvedValue(DET));
 
-    it('viser præciseringen, forudfylder den, og en uændret gem sender detalje sammen med navneformen', async () => {
+    it('viser beskeden i stedet for vælgeren; ingen gem, onGem kaldes aldrig', async () => {
       const onGem = jest.fn();
       const view = render(<SkiftStedSheet factId={90311} stedId={101} stedNavn="Opdigtby Kirke" label="Født" onClose={jest.fn()} onGem={onGem} />);
-      expect(await view.findByText(`Præcisering: ${DET}`)).toBeTruthy();
-      expect(mocks.hentFaktaDetalje).toHaveBeenCalledWith('90311');
-      await waitFor(() => expect(view.getByPlaceholderText('Præcisering (valgfri)').props.value).toBe(DET));
-      await skriv(view, 'fiktiv');
-      fireEvent.press(view.getByText('Fiktivgaard Kapel · kirke · #202'));
-      expect(view.queryByText(/forsvinder|ændres/)).toBeNull();
-      fireEvent.press(view.getByText('Skift sted'));
-      expect(onGem).toHaveBeenCalledWith('202', 'Opdigtby Kirke', DET);
-    });
-
-    it('tom navneform: advarer om, at præciseringen forsvinder, og sender detalje null', async () => {
-      const onGem = jest.fn();
-      const view = render(<SkiftStedSheet factId={90311} stedId={101} stedNavn="Opdigtby Kirke" label="Født" onClose={jest.fn()} onGem={onGem} />);
-      await view.findByText(`Præcisering: ${DET}`);
-      fireEvent.changeText(view.getByPlaceholderText('Navneform (valgfri)'), '');
-      expect(view.getByText(`Præciseringen »${DET}« forsvinder.`)).toBeTruthy();
-      await skriv(view, 'fiktiv');
-      fireEvent.press(view.getByText('Fiktivgaard Kapel · kirke · #202'));
-      fireEvent.press(view.getByText('Skift sted'));
-      expect(onGem).toHaveBeenCalledWith('202', null, null);
-    });
-
-    it('ændret præcisering advarer om ændringen', async () => {
-      const view = render(<SkiftStedSheet factId={90311} stedId={101} stedNavn="Opdigtby Kirke" label="Født" onClose={jest.fn()} onGem={jest.fn()} />);
-      await view.findByText(`Præcisering: ${DET}`);
-      await waitFor(() => expect(view.getByPlaceholderText('Præcisering (valgfri)').props.value).toBe(DET));
-      fireEvent.changeText(view.getByPlaceholderText('Præcisering (valgfri)'), 'i krypten');
-      expect(view.getByText(`Præciseringen ændres fra »${DET}« til »i krypten«.`)).toBeTruthy();
+      expect(await view.findByText('Denne oplysning har præciseringen ›i slotskapellet‹. Skift sted i Steder-redaktionen på web, så præciseringen følger med.')).toBeTruthy();
+      expect(view.queryByPlaceholderText('Søg på stednavn')).toBeNull();
+      expect(view.queryByPlaceholderText('Præcisering (valgfri)')).toBeNull();
+      expect(view.queryByText('Skift sted')).toBeNull();
+      expect(onGem).not.toHaveBeenCalled();
+      expect(mocks.soegSteder).not.toHaveBeenCalled();
     });
 
     it('Gem er slået fra, til præciseringen er læst; en læsefejl blokerer', async () => {

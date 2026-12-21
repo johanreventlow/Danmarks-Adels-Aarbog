@@ -724,9 +724,9 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
       {skiftSted ? (
         <SkiftStedSheet factId={skiftSted.factId} stedId={skiftSted.stedId} stedNavn={skiftSted.stedNavn} label={skiftSted.label}
           onClose={() => setSkiftSted(null)}
-          onGem={(tilId, navneform, detalje) => {
+          onGem={(tilId, navneform) => {
             setPending({ art: 'flytFaktaSted', subjektType: 'place', subjektId: tilId,
-              payload: { factIds: [String(skiftSted.factId)], tilId, navneform, detalje } });
+              payload: { factIds: [String(skiftSted.factId)], tilId, navneform, detalje: null } });
             setSkiftSted(null);
           }} />
       ) : null}

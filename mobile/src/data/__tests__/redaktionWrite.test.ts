@@ -856,4 +856,8 @@ describe('buildRpcCall — flytFaktaSted (#775)', () => {
     expect(oversaetFejl('PLACE_7B_LAAST: noget')).toMatch(/import/);
     expect(oversaetFejl('PLACE_RELATIV: x')).toMatch(/relativ henvisning/);
   });
+  it('PLACE_DETALJE_KONFLIKT og PLACE_DETALJE_UDENFOR_ORDLYD oversættes som på web', () => {
+    expect(oversaetFejl('PLACE_DETALJE_KONFLIKT: x')).toBe('Detaljen kan ikke forenes med en eksisterende navneform.');
+    expect(oversaetFejl('PLACE_DETALJE_UDENFOR_ORDLYD: x')).toBe('Detaljen skal stå i navneformen. Vælg et udsnit af ordlyden.');
+  });
 });
