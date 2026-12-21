@@ -140,6 +140,26 @@ gate
 out=$(q "$dbb" -1 -f "$fortryd" 2>&1) && fail "DDL-fortryd med gatekørsel skulle afvises"
 grep -q 'L1B_RESTER_FORTRYD_DATA' <<<"$out" || { echo "$out" >&2; fail "forkert afvisning af fortryd med gatekørsel"; }
 ugate
+# Codex-fund 4: et udestående K2-tillæg (en ægtefælle med klynge, hvis oprettelsespost står som ny_person, endnu uden identitet). Den genskabte
+# writer uden K2 ville afvise bindingen (IDENTITY_RULE_OPRETTELSESPOST), så DDL-fortrydelsen afviser. Opdigtede rækker (import -987655998), lagt og
+# fjernet med triggerne slået fra (fremmednøglerne til godkendelsen og kilden er ikke en del af prøven).
+k2() { q "$dbb" -c "SET session_replication_role=replica;
+  INSERT INTO public.source(id,titel,import_key) VALUES (-987655998,'k2 A','verify:k2:a');
+  INSERT INTO private.creation_import(id,import_key,source_id,profiles,profiles_sha256,status,principal_id)
+  SELECT '11000000-0000-0000-0000-00000000c2a1','verify:k2:import',-987655998,pr,private.reimport_canonical_json_sha256(pr),'delvist skrevet',
+          '11000000-0000-0000-0000-000000005a09'::uuid
+    FROM (SELECT jsonb_build_array(jsonb_build_object('profile_id','verify-k2','profile_sha256',repeat('f',64))) AS pr) x;
+  INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,pakke_sha256,afgjort_af) VALUES
+   ('11000000-0000-0000-0000-00000000c2a1',1,'identitet','k2-hovedpost','{\"grundlag\":\"ny_person\"}',repeat('d',64),'11000000-0000-0000-0000-000000005a09'),
+   ('11000000-0000-0000-0000-00000000c2a1',1,'identitet','k2-aegtefaelle',
+    jsonb_build_object('grundlag','klynge','klynge',repeat('e',64),'oprettelsespost','k2-hovedpost'),repeat('d',64),'11000000-0000-0000-0000-000000005a09')"; }
+uk2() { q "$dbb" -c "SET session_replication_role=replica;
+  DELETE FROM private.creation_import_disposition WHERE import_id='11000000-0000-0000-0000-00000000c2a1';
+  DELETE FROM private.creation_import WHERE id='11000000-0000-0000-0000-00000000c2a1'; DELETE FROM public.source WHERE id=-987655998"; }
+k2
+out=$(q "$dbb" -1 -f "$fortryd" 2>&1) && fail "DDL-fortryd med et udestående K2-tillæg skulle afvises"
+grep -q 'L1B_RESTER_FORTRYD_DATA' <<<"$out" || { echo "$out" >&2; fail "forkert afvisning af fortryd med et udestående K2-tillæg"; }
+uk2
 q "$dbb" -1 -f "$fortryd"
 katalog "$dbb" "$tmp/efter-fortryd"
 cmp -s "$tmp/base-katalog" "$tmp/efter-fortryd" || fail "DDL-fortryd bragte ikke kataloget tilbage til basens"

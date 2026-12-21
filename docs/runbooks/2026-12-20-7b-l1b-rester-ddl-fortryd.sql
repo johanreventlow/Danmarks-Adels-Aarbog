@@ -24,6 +24,7 @@
 --   L1B_RESTER_FORTRYD_TRANSAKTION  filen køres ikke i én transaktion (psql -1)
 --   L1B_RESTER_FORTRYD_TILSTAND     blokken er ikke i basen (et indeks mangler, eller en funktionskrop er ikke blokkens), eller fortryd er kørt
 --   L1B_RESTER_FORTRYD_DATA         private.source_persona_identity_candidate_run har kørsler med generator_version LIKE 'import-gate-%' (gatekørsler skal fjernes først)
+--                                   eller en import har et udestående K2-tillæg (klynge-medlem med ny_person-oprettelsespost, endnu ubundet), som den gamle writer afviser
 --   L1B_RESTER_FORTRYD_SLUT         slutkontrollen finder ikke basens funktionskroppe
 SET LOCAL l1b_rester.ddl_fortryd = 'i_transaktion';
 DO $l1b_rester_fortryd_transaktion$
@@ -90,6 +91,18 @@ DO $l1b_rester_fortryd_data$
 BEGIN
   IF EXISTS (SELECT 1 FROM private.source_persona_identity_candidate_run WHERE generator_version LIKE 'import-gate-%') THEN
     RAISE EXCEPTION 'L1B_RESTER_FORTRYD_DATA: der findes gatekørsler (generator_version import-gate-%%) — uden blokken bliver de kildens nyeste kandidatkørsel; fjern dem først — intet fortrudt' USING ERRCODE = '55000';
+  END IF;
+  -- Et udestående K2-tillæg: et medlem med grundlag klynge, hvis oprettelsespost står som ny_person i samme kørsel og pakke, og som endnu ikke er bundet.
+  -- Den genskabte identity_rule uden K2 ville afvise bindingen (IDENTITY_RULE_OPRETTELSESPOST) og standse importen midt i.
+  IF EXISTS (SELECT 1 FROM private.creation_import ci
+               JOIN private.creation_import_disposition m ON m.import_id=ci.id AND m.koersel=ci.koersel AND m.art='identitet'
+                                                         AND m.vaerdi->>'grundlag'='klynge'
+               JOIN private.creation_import_disposition o ON o.import_id=ci.id AND o.koersel=ci.koersel AND o.art='identitet'
+                                                         AND o.noegle=m.vaerdi->>'oprettelsespost' AND o.pakke_sha256=m.pakke_sha256
+              WHERE o.vaerdi='{"grundlag":"ny_person"}'::jsonb
+                AND NOT EXISTS (SELECT 1 FROM private.source_persona sp JOIN private.source_persona_identity spi ON spi.source_persona_id=sp.id
+                                 WHERE sp.source_id=ci.source_id AND sp.persona_key=m.noegle)) THEN
+    RAISE EXCEPTION 'L1B_RESTER_FORTRYD_DATA: et udestående K2-tillæg (klynge med en ny_person-oprettelsespost, endnu ubundet) ville afvises af den gamle identity_rule; bind eller fortryd importen først — intet fortrudt' USING ERRCODE = '55000';
   END IF;
 END
 $l1b_rester_fortryd_data$;
