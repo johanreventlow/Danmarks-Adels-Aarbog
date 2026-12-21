@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -347,3 +348,32 @@ def test_identitetskortet_i_driveren_lukkes_af_kort_samme_rang():
     assert kg.valg_gyldigt("kort_samme:3") and not kg.valg_gyldigt("kort_samme:") and kg.valg_gyldigt("klynge")
     assert not kg.valg_gyldigt("kort_samme:3", {"prod_kandidater": [{}, {}]}) and kg.valg_gyldigt("kort_samme:1", {"prod_kandidater": [{}, {}]})
     assert json.dumps(rc.KORT_VALG["identitet"]) == json.dumps(list(kg.VALG))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Task 20g: SQL-udvælgerne findes og er læse-kun (psql-testen mod fixturen: tests/sql/test-import-udvaelg.py).
+
+#: Trin uden SQL-udvælger i 20g: tillæg (tillægsgodkendelsens DDL findes ikke, Å1) og relationspersona (manifestformen kræver et
+#: skelet-manifest fra udtrækket, som ikke kan vælges i SQL; delplan §8).
+UDEN_SQL = {"udvaelg_tillaeg.sql", "udvaelg_relationspersona.sql"}
+
+
+def test_hver_udvaelger_findes_og_er_laese_kun():
+    filer = [t["udvaelger"] for t in rc.RYGRAD_TRIN if "udvaelger" in t]
+    assert len(filer) == 14
+    for f in filer:
+        if f in UDEN_SQL:
+            assert not (HER / f).exists(), f"{f}: undtagelsen er ikke længere nødvendig"
+            continue
+        tekst = (HER / f).read_text(encoding="utf-8")
+        assert "BEGIN READ ONLY;" in tekst and "ROLLBACK;" in tekst, f"{f}: skal være en læse-kun transaktion"
+        assert not re.search(r"^\s*(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\b", tekst, re.M | re.I), f"{f}: skriver"
+        assert set(re.findall(r":'?(\w+)'?::?", tekst.replace("::", " ::"))) <= {"import_id", "actor", "koersel"}, f"{f}: ukendte psql-variabler"
+
+
+def test_membership_element_maa_bære_database_men_ingen_andre():
+    el = {"noegle": {"persona_key": "p"}, "dependency_class": "membership_create", "grundlag": {},
+          "database": {"source_record_placements": []}}
+    ru._element(0, el, ("membership_create",))
+    with pytest.raises(ru.UdvaelgFejl):
+        ru._element(0, {**el, "dependency_class": "koen_rule", "noegle": {"persona_key": "p"}}, ("koen_rule",))

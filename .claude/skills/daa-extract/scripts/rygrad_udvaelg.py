@@ -64,7 +64,10 @@ def _kort(kort: Any) -> None:
 
 def _element(i: int, e: Any, klasser: tuple) -> None:
     hvor = f"elementer[{i}]"
-    _krav(isinstance(e, dict) and set(e) == {"noegle", "dependency_class", "grundlag"}, f"{hvor}: nøglerne skal være noegle, dependency_class, grundlag")
+    # `database` hører kun til membership_create (placeringerne læses fra databasen, byg_membership_create); byggeren kontrollerer dens form.
+    _krav(isinstance(e, dict) and set(e) in ({"noegle", "dependency_class", "grundlag"}, {"noegle", "dependency_class", "grundlag", "database"})
+          and ("database" not in e or e["dependency_class"] == "membership_create"),
+          f"{hvor}: nøglerne skal være noegle, dependency_class, grundlag (membership_create også database)")
     _krav(e["dependency_class"] in klasser, f"{hvor}: klassen skal være en af {', '.join(klasser)}")
     felter = set(bim.NOEGLEKONTRAKT[e["dependency_class"]]["noegle_felter"])
     n = e["noegle"]

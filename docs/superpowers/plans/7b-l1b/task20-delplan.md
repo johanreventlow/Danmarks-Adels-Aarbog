@@ -373,3 +373,20 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   ulæselig værdi (objektform uden `raw`-streng) giver `ugyldig_kilde` (kort) i stedet for at blive sprunget lydløst over.
 - **20f, ikke bygget:** `family_create`'s `{kort: navnepar|flere_klausuler|prod_person}` bliver stadig `MANIFEST_ELEMENT_KORT`
   (stoppet), ikke et kort i trinnets resultat; `KAEDE_KLASSE_UKENDT` og `KAEDE_RYGRAD_FOER_S4` (se stubs ovenfor).
+- **20g, SQL-udvælgerne (`udvaelg_*.sql`, læse-kun, ingen DDL).** Bygget: godkendelse, accept, person_from_persona, identitetsregel, fact_create,
+  koen_rule, spouse_name, relationspersona_accept, spouse_create, fact_create_aegtefaelle, familie, membership_create. Testet af
+  `tests/sql/test-import-udvaelg.py` mod `import-kontrol/udvaelg-opsaet.sql` (committet fixture i en databasekopi; CI-trin ved siden af
+  rygrad-grupperne): `valider_udvaelg`, byggerne på hvert element og Pythons dødsgrundlag-sha mod serverens. Huller:
+  - `udvaelg_tillaeg.sql` er ikke skrevet (tillægsgodkendelsens DDL findes ikke, Å1). `udvaelg_relationspersona.sql` er ikke skrevet: manifestformen
+    kræver et færdigt skelet-manifest med `relation_personas` i expected_counts fra udtrækket (R-klassen), som ikke kan vælges i SQL.
+    Begge er undtaget i `test_rygrad_udvaelg.test_hver_udvaelger_findes_og_er_laese_kun`.
+  - `kort` er altid `[]` (kortenes `input_sha256` er Pythons kanoniske JSON; driveren supplerer, som med `ru.koen_kort`).
+  - Godkendelsens SQL leverer kun `doedsgrundlag` og `slaegt` (kandidater: alle slægter med et slægtskema i kilden). `disposition`, `par`,
+    `oprettelsesposter` (kræver gatens klynge_id) og `s3_manifester` (manifestteksten gemmes kun som sha på serveren) er tomme og skal
+    leveres af driveren.
+  - Kontraktændring: `rygrad_udvaelg._element` tillader nøglen `database` på `membership_create` (byg_membership_create kræver
+    `database.source_record_placements`).
+  - `koen_rule` udvælger kun `titelord`; børneklausul/modpart kræver klausulanalyse. `antal_kilder` = antal ikke-afviste titler.
+  - `familie`: `kun_navnepar` er altid falsk (navneparrene står ikke i databasen; kun godkendte klausulpar er `foraeldre_par`-rækker) og
+    `familie_element` approksimeres (forælder og ægtefælle bundet, egne, ikke fremmede); driveren bør rette dem efter byggerens udfald.
+  - `identitetsregel`: `kort_samme` er skrevet, men ikke dækket af fixturen (godkendelsesskriveren kan ikke give den en prod-person dér).
