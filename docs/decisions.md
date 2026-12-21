@@ -38,7 +38,7 @@ ingen unik-begrænsning på relationer. Det rettes ved at trække det ene tilbag
 Sletter to sessioner samme forhold samtidig med `red_slet_relation` og `red_slet_oplysning`, kan den ene afvises med
 `40P01` (deadlock) uden tab af data. Ingen skærm kalder `red_slet_oplysning` på et forholds påstand; det hører til #397 R37B-6.
 
-**Kendt rest: syv af bogens forbindelser er uden for spærringen.** Målt i prod 21/12: person til person `henviser_til` (4) og
+**Kendt rest: syv forbindelser med uforanderlig påstand er uden for spærringen.** Målt i prod 21/12: person til person `henviser_til` (4) og
 `fejlpost_af` (2) og linje til linje `gren_af` (1). Ingen skærm på web eller mobil kan slette dem i dag, og ingen må tilbyde
 det; det afgøres i PR 3's plan. `samme_som` og `ikke_samme_som` har egne funktioner og er med vilje uden for.
 
