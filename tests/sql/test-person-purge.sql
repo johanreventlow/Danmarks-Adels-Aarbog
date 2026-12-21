@@ -5277,7 +5277,7 @@ BEGIN
   PERFORM purge_test.nyt();
   PERFORM set_config('request.headers','{"x-daa-handling":"00000000-0000-4000-8000-0000000000e9"}',true);
   PERFORM purge_test.gem('ir_saet',public.begin_change_set('red_set_koen','Rettede køn for Eksempel Slettesen','person',v_p));
-  PERFORM public.red_set_koen(v_p,'ukendt');
+  PERFORM public.red_set_koen(v_p,'mand');
   PERFORM public.red_set_koen(v_a,'ukendt');
   PERFORM pg_temp.ir_assert(purge_test.saet()=purge_test.id('ir_saet'),'fixtur (sættet er genbrugt)');
   PERFORM purge_test.nyt();
@@ -5288,6 +5288,9 @@ DECLARE v_p bigint:=purge_test.id('P'); v_a bigint:=purge_test.id('tredje'); v_s
 BEGIN
   PERFORM pg_temp.ir_assert(EXISTS (SELECT 1 FROM public.change_set WHERE id=v_s AND strpos(summary,'Slettesen')>0
     AND handling_noegle='00000000-0000-4000-8000-0000000000e9' AND subjekt_type='person' AND subjekt_id=v_p),'forudsætning (resumé, nøgle og subjekt)');
+  -- S er blandet: en hændelse på hver af de to (et uændret køn ville ikke logge noget).
+  PERFORM pg_temp.ir_assert((SELECT array_agg((ce.row_pk->>'id')::bigint ORDER BY ce.seq) FROM public.change_event ce
+    WHERE ce.change_set_id=v_s AND ce.tabel='person' AND ce.op='UPDATE')=ARRAY[v_p,v_a],'forudsætning (en hændelse på P og på A)');
   SELECT x INTO v FROM jsonb_array_elements(pg_temp.ir_saet('person',v_a)) x WHERE (x->>'id')::bigint=v_s;
   -- Før sletningen står begge personer på sættet, P med sit navn.
   PERFORM pg_temp.ir_assert(v->>'antal_poster'='2' AND strpos(v->>'poster','Eksempel Slettesen')>0 AND strpos(v->>'poster',v_p::text)>0,'forudsætning (poster før)');
@@ -5301,6 +5304,8 @@ BEGIN
   -- S52b: overskriften står, også med P's id og navn. Ellers prøver resten ingenting.
   PERFORM pg_temp.ir_assert(EXISTS (SELECT 1 FROM public.change_set WHERE id=v_s AND subjekt_type='person' AND subjekt_id=v_p
     AND strpos(summary,'Slettesen')>0),'forudsætning (S står efter sletningen)');
+  PERFORM pg_temp.ir_assert((SELECT array_agg((ce.row_pk->>'id')::bigint) FROM public.change_event ce WHERE ce.change_set_id=v_s)=ARRAY[v_a],
+    'S har kun A''s hændelse tilbage');
   PERFORM pg_temp.ir_assert(EXISTS (SELECT 1 FROM public.story WHERE subjekt_id=v_a AND titel='Om Eksempel Slettesen'),'forudsætning (historien står)');
   v:=pg_temp.ir_saet('person',v_a);
   SELECT x INTO v_saet FROM jsonb_array_elements(v) x WHERE (x->>'id')::bigint=v_s;
