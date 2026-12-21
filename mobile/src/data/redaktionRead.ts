@@ -824,7 +824,9 @@ export async function fetchPersonFamilie(id: string, model: import('./types').Mo
 // #775: faktatyper, hvor et sted giver mening (»Skift sted« på faktakortet). Spejler web's FAKTATYPER_MED_STED.
 export const FAKTATYPER_MED_STED: ReadonlySet<string> = new Set(['fødsel', 'dåb', 'død', 'begravelse', 'vielse', 'ægteskab', 'bopæl']);
 
-export type StedHit = { id: string; navn: string; type: string | null };
+// foraelder: forældrestedets navn, så to steder med samme navn og type kan skelnes (som web's stedEtiket).
+export type StedHit = { id: string; navn: string; type: string | null; foraelder: string | null };
+export const stedHitEtiket = (h: StedHit): string => [h.navn, h.type, h.foraelder, `#${h.id}`].filter(Boolean).join(' · ');
 // Stedtyper, der ikke kan være et faktums sted (som i Steder-redaktionen på web).
 const UDELAD_STEDTYPER = ['land', 'region', 'relativ_henvisning'];
 
@@ -832,11 +834,15 @@ const UDELAD_STEDTYPER = ['land', 'region', 'relativ_henvisning'];
 export async function soegSteder(soeg: string, udeladId: string | null): Promise<StedHit[]> {
   const q = soeg.replace(/[%_,()*\\]/g, ' ').trim();
   if (!supabase || !q) return [];
-  let query = supabase.from('place').select('id,navn,type')
+  let query = supabase.from('place').select('id,navn,type,foraelder:parent_id(navn)')
     .ilike('navn', `%${q}%`).or(`type.is.null,type.not.in.(${UDELAD_STEDTYPER.join(',')})`).order('navn').limit(20);
   if (udeladId) query = query.neq('id', Number(udeladId));
-  const rows = orThrow(await query, 'soegSteder') as { id: number; navn: string | null; type: string | null }[] | null;
-  return (rows ?? []).map((r) => ({ id: String(r.id), navn: r.navn || 'Uden navn', type: r.type }));
+  type Raa = { id: number; navn: string | null; type: string | null; foraelder?: { navn: string | null } | { navn: string | null }[] | null };
+  const rows = orThrow(await query, 'soegSteder') as unknown as Raa[] | null;
+  return (rows ?? []).map((r) => ({
+    id: String(r.id), navn: r.navn || 'Uden navn', type: r.type,
+    foraelder: (Array.isArray(r.foraelder) ? r.foraelder[0]?.navn : r.foraelder?.navn) ?? null,
+  }));
 }
 
 export async function fetchPersonEvidence(personId: string): Promise<PersonEvidence> {

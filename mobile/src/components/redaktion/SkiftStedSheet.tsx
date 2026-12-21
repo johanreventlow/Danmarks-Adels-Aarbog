@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
-import { soegSteder, type StedHit } from '../../data/redaktionRead';
+import { erRelativOrdlyd } from '@daa/core';
+import { soegSteder, stedHitEtiket, type StedHit } from '../../data/redaktionRead';
 import { Colors } from '../../theme/tokens';
 import { TastaturRamme } from '../TastaturRamme';
 import { Body, Mono, Serif } from '../Typography';
@@ -21,7 +22,7 @@ export function SkiftStedSheet({ stedId, stedNavn, label, onClose, onGem }: {
   const [hits, setHits] = useState<StedHit[]>([]);
   const [fejl, setFejl] = useState(false);
   const [valgt, setValgt] = useState<StedHit | null>(null);
-  const [navneform, setNavneform] = useState(stedNavn ?? '');
+  const [navneform, setNavneform] = useState(stedNavn && !erRelativOrdlyd(stedNavn) ? stedNavn : '');
 
   useEffect(() => {
     const q = soeg.trim();
@@ -47,7 +48,7 @@ export function SkiftStedSheet({ stedId, stedNavn, label, onClose, onGem }: {
           </Body>
           {valgt ? (
             <Pressable onPress={() => setValgt(null)} style={{ marginBottom: 8 }}>
-              <Body size={14}>{`Valgt: ${valgt.navn}`}</Body>
+              <Body size={14}>{`Valgt: ${stedHitEtiket(valgt)}`}</Body>
               <Mono size={9} color={Colors.bordeaux}>Ryd valg</Mono>
             </Pressable>
           ) : null}
@@ -58,14 +59,16 @@ export function SkiftStedSheet({ stedId, stedNavn, label, onClose, onGem }: {
             <ScrollView style={{ maxHeight: 220 }} keyboardShouldPersistTaps="handled">
               {hits.map((h) => (
                 <Pressable key={h.id} style={pickerSheetStyles.row} onPress={() => setValgt(h)}>
-                  <Body size={14}>{h.navn}</Body>
-                  {h.type ? <Mono size={8} color={Colors.inkMuted}>{h.type}</Mono> : null}
+                  <Body size={14}>{stedHitEtiket(h)}</Body>
                 </Pressable>
               ))}
             </ScrollView>
           ) : null}
           <TextInput style={[pickerSheetStyles.input, { marginTop: 8 }]} placeholder="Navneform (valgfri)"
             placeholderTextColor={Colors.inkMuted} value={navneform} onChangeText={setNavneform} />
+          <Body size={12} color={Colors.inkMuted}>
+            Navneformen er stedtekst og kan blive vist offentligt — skriv aldrig noget om en person her.
+          </Body>
           <SheetButtons gemLabel="Skift sted" gemDisabled={!valgt}
             onGem={() => { if (valgt) onGem(valgt.id, navneform.trim() || null); }} onClose={onClose} />
         </View>
