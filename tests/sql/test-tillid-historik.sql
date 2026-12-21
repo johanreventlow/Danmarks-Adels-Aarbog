@@ -1,15 +1,15 @@
 -- Redaktionens tillid, etape 1 (#552, spec 2026-12-20 afsnit 1): red_historik. Kør fra repo-roden på en base bygget af
 -- schema.sql, db-migrations.sql og db-rls.sql:
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=<navn> -f tests/sql/test-tillid-historik.sql
--- Grupper: find (hvilke ændringssæt der hører til en post, side og cursor, roller og grænser). Hver gruppe kører i sin egen
--- transaktion, som rulles tilbage. Opdigtede data (negative id'er, »Eksempel«-navne). Kun lokalt/CI.
+-- Grupper: find (hvilke ændringssæt der hører til en post, side og cursor, roller og grænser) og linjer (hvad der blev
+-- ændret, som strukturerede værdier og aldrig som fritekst). Hver gruppe kører i sin egen transaktion, som rulles tilbage. Opdigtede data (negative id'er, »Eksempel«-navne). Kun lokalt/CI.
 \set ON_ERROR_STOP on
 \if :{?gruppe}
 \else
   \echo 'TILLID_HISTORIK_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('find') AS gruppe_kendt, :'gruppe' = 'find' AS g_find \gset
+SELECT :'gruppe' IN ('find','linjer') AS gruppe_kendt, :'gruppe' = 'find' AS g_find, :'gruppe' = 'linjer' AS g_linjer \gset
 \if :gruppe_kendt
 \else
   \echo 'TILLID_HISTORIK_TEST_FEJL: ukendt gruppe'
@@ -471,13 +471,18 @@ BEGIN
 END
 $slettet_post$;
 
--- ---------- side_og_cursor: 7 sæt, 3 ad gangen ----------
+-- ---------- side_og_cursor: 7 sæt, 3 ad gangen; det næstældste er en fortrydelse og cursoren til sidste side ----------
 DO $side_og_cursor$
 DECLARE v_alle bigint[] := '{}'; v_set bigint[] := '{}'; v_foer bigint; h jsonb; v_antal int[] := '{}'; i int;
 BEGIN
   INSERT INTO public.person(id, levende, koen) VALUES (-55410, false, 'ukendt');
   FOR i IN 1..7 LOOP
-    v_alle := pg_temp.th_som(format('SELECT public.red_set_koen(-55410, %L)', CASE WHEN i % 2 = 1 THEN 'mand' ELSE 'kvinde' END)) || v_alle;
+    IF i = 2 THEN
+      PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_alle[1]));
+      v_alle := (SELECT cs.id FROM public.change_set cs WHERE cs.reverterer_id = v_alle[1]) || v_alle;
+    ELSE
+      v_alle := pg_temp.th_som(format('SELECT public.red_set_koen(-55410, %L)', CASE WHEN i % 2 = 1 THEN 'mand' ELSE 'kvinde' END)) || v_alle;
+    END IF;
   END LOOP;
   LOOP
     h := pg_temp.th_hist('person', -55410, v_foer, 3);
@@ -547,6 +552,349 @@ BEGIN
   PERFORM pg_temp.th_lig(pg_temp.th_tilstand(), v_foer, 'ingen_dataaendring');
 END
 $ingen_dataaendring$;
+
+\endif
+
+\if :g_linjer
+
+-- Linjerne som tekst: »slags OP felt: foer → efter«, adskilt af » | «; ∅ er null.
+CREATE FUNCTION pg_temp.th_tekst(p_linjer jsonb) RETURNS text LANGUAGE sql AS $f$
+  SELECT coalesce(string_agg(format('%s %s %s: %s → %s', x.l->>'slags', x.l->>'op', x.l->>'felt', coalesce(x.l->>'foer', '∅'), coalesce(x.l->>'efter', '∅')),
+                             ' | ' ORDER BY x.nr), '')
+    FROM jsonb_array_elements(p_linjer) WITH ORDINALITY x(l, nr);
+$f$;
+
+-- Et sæts linjer, som posten viser dem i red_historik; antal_linjer skal passe, og private.historik_linjer skal svare det samme.
+CREATE FUNCTION pg_temp.th_linjer(p_cs bigint, p_type text, p_id bigint, p_forventet text, p_hvad text) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v jsonb := pg_temp.th_saet(p_cs, p_type, p_id, p_hvad);
+BEGIN
+  PERFORM pg_temp.th_lig(pg_temp.th_tekst(v->'linjer'), p_forventet, p_hvad);
+  PERFORM pg_temp.th_lig(v->>'antal_linjer', jsonb_array_length(v->'linjer')::text, p_hvad || ' (antal)');
+  PERFORM pg_temp.th_lig(private.historik_linjer(p_cs, p_type, p_id)::text,
+    jsonb_build_object('linjer', v->'linjer', 'antal_linjer', v->'antal_linjer')::text, p_hvad || ' (historik_linjer)');
+END
+$f$;
+
+INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype) VALUES (-55601, 'person', -55403, 'død'), (-55602, 'person', -55403, 'erhverv'),
+  (-55603, 'person', -55403, 'titel');
+INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst, date_min, date_max, date_raw, uforanderlig) VALUES
+  (-55611, 'fact', -55601, '1760', '1760-01-01', '1760-12-31', '1760', true), (-55612, 'fact', -55602, 'eksempelerhverv', NULL, NULL, NULL, true),
+  (-55613, 'fact', -55603, 'eksempeltitel', NULL, NULL, NULL, true);
+INSERT INTO public.conclusion(id, target_type, target_id, valgt_assertion_id, status) VALUES (-55621, 'fact', -55601, -55611, 'afklaret'),
+  (-55622, 'fact', -55602, -55612, 'afklaret'), (-55623, 'fact', -55603, -55613, 'afklaret');
+
+-- ---------- historik_dato ----------
+DO $historik_dato$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+      ('1760-01-01'::date, '1760-12-31'::date, NULL::text, '1760'), ('1761-03-04', '1761-03-04', NULL, '1761-03-04'),
+      ('1761-03-04', '1761-05-06', NULL, '1761-03-04–1761-05-06'), ('1761-03-04', '1761-05-06', 'between', '1761-03-04–1761-05-06'),
+      ('1760-01-01', '1760-12-31', 'about', 'ca. 1760'), ('1760-01-01', '1760-12-31', 'before', 'før 1760'),
+      ('1760-01-01', '1760-12-31', 'after', 'efter 1760'), ('1760-01-01', '1760-12-31', 'floruit', 'fl. 1760'),
+      ('1760-01-01', '1760-12-31', 'exact', '1760'), (NULL, NULL, 'about', NULL), (NULL, NULL, NULL, NULL),
+      -- Flere hele år, og åbne sider (»før 1261« har ingen nedre grænse).
+      ('1760-01-01', '1762-12-31', NULL, '1760–1762'), ('1760-01-01', '1762-11-30', NULL, '1760-01-01–1762-11-30'),
+      (NULL, '1261-12-31', 'before', 'før 1261'), (NULL, '1261-07-26', 'before', 'før 1261-07-26'), ('1261-01-01', NULL, 'after', 'efter 1261'),
+      ('1700-01-01', NULL, 'open_end', '1700–'), (NULL, '1710-12-31', 'open_start', '–1710'), ('0900-01-01', '0900-12-31', NULL, '900')
+    ) t(mi, ma, q, forventet) LOOP
+    PERFORM pg_temp.th_lig(private.historik_dato(r.mi, r.ma, r.q), r.forventet, format('historik_dato(%s, %s, %s)', r.mi, r.ma, r.q));
+  END LOOP;
+END
+$historik_dato$;
+
+-- ---------- doedsaar: ny påstand, citation og flyttet konklusion giver præcis én linje ----------
+DO $doedsaar$
+DECLARE v_cs bigint; v_slet bigint; v_ny bigint; r record;
+BEGIN
+  SELECT * INTO r FROM pg_temp.th_kald($q$public.red_edit_oplysning(-55611, '1761', p_date_raw => '1761', p_date_min => '1761-01-01', p_date_max => '1761-12-31')->>'ny_assertion_id'$q$);
+  v_cs := r.cs; v_ny := r.svar::bigint;
+  PERFORM pg_temp.th_lig((pg_temp.th_saet(v_cs, 'person', -55403, 'doedsaar')->'linjer')::text,
+    '[{"op": "UPDATE", "felt": "død", "foer": "1760", "efter": "1761", "slags": "oplysning"}]', 'doedsaar');
+  PERFORM pg_temp.th_linjer(v_cs, 'person', -55403, 'oplysning UPDATE død: 1760 → 1761', 'doedsaar');
+  -- Rettes påstanden siden på stedet, siger det gamle sæt stadig, hvad der stod dengang.
+  PERFORM pg_temp.th_linjer(pg_temp.th_syntetisk('eksempel', format($q$UPDATE public.assertion SET date_min = '1762-01-01', date_max = '1762-12-31', date_raw = '1762' WHERE id = %s$q$, v_ny)),
+    'person', -55403, 'oplysning UPDATE dato: 1761 → 1762', 'doedsaar (rettet på stedet)');
+  PERFORM pg_temp.th_linjer(v_cs, 'person', -55403, 'oplysning UPDATE død: 1760 → 1761', 'doedsaar (bagefter)');
+  -- Slettes den valgte, viser sættet både, hvad der nu gælder, og hvad der blev slettet.
+  v_slet := pg_temp.th_som(format('SELECT public.red_slet_oplysning(%s)', v_ny));
+  PERFORM pg_temp.th_linjer(v_slet, 'person', -55403, 'oplysning UPDATE død: 1762 → 1760 | oplysning DELETE død: 1762 → ∅', 'doedsaar (slettet)');
+  PERFORM pg_temp.th_linjer(v_cs, 'person', -55403, 'oplysning UPDATE død: 1760 → 1761', 'doedsaar (påstanden er slettet)');
+  -- En fortrydelse logger ingen hændelser og har ingen linjer selv.
+  PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_slet));
+  PERFORM pg_temp.th_linjer((SELECT id FROM public.change_set WHERE reverterer_id = v_slet), 'person', -55403, '', 'doedsaar (fortrydelsen)');
+END
+$doedsaar$;
+
+-- ---------- oplysninger: hele skrivere og de typer, hvis tekst må vises ----------
+DO $oplysninger$
+DECLARE r record; v_type text;
+BEGIN
+  -- Et nyt faktum er én linje, ikke tre.
+  FOREACH v_type IN ARRAY ARRAY['navn','tilnavn','titel','fødenavn','adelsnavn'] LOOP
+    PERFORM pg_temp.th_linjer(pg_temp.th_som(format('SELECT public.red_opret_fakta(%L, -55407, %L, %L)', 'person', v_type, 'Eksempelværdi')),
+      'person', -55407, format('oplysning INSERT %s: ∅ → Eksempelværdi', v_type), 'oplysninger ' || v_type);
+  END LOOP;
+  PERFORM pg_temp.th_linjer(pg_temp.th_som($q$SELECT public.red_opret_fakta('person', -55407, 'erhverv', 'eksempelerhverv')$q$),
+    'person', -55407, 'oplysning INSERT erhverv: ∅ → ∅', 'oplysninger (erhverv er fritekst)');
+  -- En oplysning, der ikke vælges.
+  SELECT * INTO r FROM pg_temp.th_kald($q$public.red_tilfoej_oplysning(-55603, 'anden eksempeltitel')->>'assertion_id'$q$);
+  PERFORM pg_temp.th_linjer(r.cs, 'person', -55403, 'oplysning INSERT titel: ∅ → anden eksempeltitel', 'oplysninger (kandidat)');
+  PERFORM pg_temp.th_linjer(pg_temp.th_som(format('SELECT public.red_set_konklusion(%s)', r.svar)),
+    'person', -55403, 'oplysning UPDATE titel: eksempeltitel → anden eksempeltitel', 'oplysninger (valgt)');
+  PERFORM pg_temp.th_linjer(pg_temp.th_som('SELECT public.red_tilbagetraek_fakta(-55603)'),
+    'person', -55403, 'oplysning UPDATE status: afklaret → tilbagetrukket', 'oplysninger (tilbagetrukket)');
+  -- OCR-rettelser på stedet: titlen vises, erhvervet gør ikke; kun den rå dato er »tekst ændret«.
+  PERFORM pg_temp.th_linjer(pg_temp.th_syntetisk('eksempel', $q$UPDATE public.assertion SET vaerdi_tekst = 'rettet titel' WHERE id = -55613;
+      UPDATE public.assertion SET vaerdi_tekst = 'rettet erhverv' WHERE id = -55612; UPDATE public.assertion SET date_raw = 'aar 1760' WHERE id = -55611$q$),
+    'person', -55403, 'oplysning UPDATE titel: eksempeltitel → rettet titel | oplysning UPDATE tekst: ∅ → ∅ | oplysning UPDATE tekst: ∅ → ∅', 'oplysninger (på stedet)');
+  -- Faktaets sted, og en faktatype, der ændres: erhvervets gamle tekst bliver ikke synlig af, at typen siden hedder titel.
+  PERFORM pg_temp.th_linjer(pg_temp.th_syntetisk('eksempel', $q$UPDATE public.fact SET sted_id = -55431 WHERE id = -55601$q$),
+    'person', -55403, 'oplysning UPDATE død: ∅ → Eksempelby', 'oplysninger (sted)');
+  PERFORM pg_temp.th_linjer(pg_temp.th_syntetisk('eksempel', $q$UPDATE public.fact SET sted_id = -55432 WHERE id = -55601$q$),
+    'place', -55432, 'oplysning UPDATE død: Eksempelby → Eksempelstrand', 'oplysninger (set fra stedet)');
+  r.cs := pg_temp.th_syntetisk('eksempel', $q$UPDATE public.conclusion SET valgt_assertion_id = NULL WHERE id = -55622$q$);
+  PERFORM pg_temp.th_linjer(pg_temp.th_syntetisk('eksempel', $q$UPDATE public.fact SET faktatype = 'titel' WHERE id = -55602$q$),
+    'person', -55403, 'oplysning UPDATE faktatype: erhverv → titel', 'oplysninger (faktatype)');
+  PERFORM pg_temp.th_linjer(r.cs, 'person', -55403, 'oplysning UPDATE erhverv: ∅ → ∅', 'oplysninger (typen dengang)');
+  -- Faktaet er slettet, før dets påstand slettes: typen læses i faktaets sidste hændelse. En vagt forbyder rækkefølgen nu, men
+  -- historikken kan rumme den, så hændelserne skrives i hånden.
+  INSERT INTO public.change_set(operation, actor_navn) VALUES ('eksempel', 'Eksempel') RETURNING id INTO r.cs;
+  INSERT INTO public.change_event(change_set_id, seq, tabel, row_pk, op, foer, efter) VALUES
+    (r.cs, 1, 'fact', '{"id": -55604}', 'DELETE', '{"id": -55604, "subjekt_type": "person", "subjekt_id": -55403, "faktatype": "tilnavn"}', NULL);
+  INSERT INTO public.change_set(operation, actor_navn) VALUES ('eksempel', 'Eksempel') RETURNING id INTO r.cs;
+  INSERT INTO public.change_event(change_set_id, seq, tabel, row_pk, op, foer, efter) VALUES
+    (r.cs, 1, 'assertion', '{"id": -55614}', 'DELETE', '{"id": -55614, "target_type": "fact", "target_id": -55604, "vaerdi_tekst": "den Eksemplariske"}', NULL);
+  PERFORM pg_temp.th_linjer(r.cs, 'person', -55403, 'oplysning DELETE tilnavn: den Eksemplariske → ∅', 'oplysninger (faktaet slettet først)');
+END
+$oplysninger$;
+
+-- ---------- slettet_ejerforhold og modpart_slettet ----------
+DO $slettet_ejerforhold$
+DECLARE r record; v_opret bigint; v_slet bigint;
+BEGIN
+  SELECT * INTO r FROM pg_temp.th_kald(format('public.red_tilfoej_ejerforhold(-55408, -55454, %L, %L, -55441, NULL, %L)', 'ejer', '1700-1710', 'Eksempeldal, købt 1700'));
+  v_opret := r.cs;
+  v_slet := pg_temp.th_som(format('SELECT public.red_slet_relation(%s)', r.svar));
+  PERFORM pg_temp.th_linjer(v_opret, 'person', -55408, 'relation INSERT ejer: ∅ → Eksempeldal', 'slettet_ejerforhold (oprettet)');
+  PERFORM pg_temp.th_lig((pg_temp.th_saet(v_slet, 'person', -55408, 'slettet_ejerforhold')->'linjer')::text,
+    '[{"op": "DELETE", "felt": "ejer", "foer": "Eksempeldal", "efter": null, "slags": "relation"}]', 'slettet_ejerforhold');
+  -- Fra godset er modparten personen, som ikke har noget navn: null, ikke »en slettet post«.
+  PERFORM pg_temp.th_linjer(v_slet, 'estate', -55454, 'relation DELETE ejer: ∅ → ∅', 'slettet_ejerforhold (fra godset, uden navn)');
+  UPDATE public.person SET visning_navn = 'Dan Eksempel', visning_fuldt_navn = NULL WHERE id = -55408;
+  PERFORM pg_temp.th_linjer(v_slet, 'estate', -55454, 'relation DELETE ejer: Dan Eksempel → ∅', 'slettet_ejerforhold (fra godset)');
+  PERFORM pg_temp.th_lig(pg_temp.th_tekst(private.historik_linjer(v_slet, NULL, NULL)->'linjer'), 'relation DELETE ejer: Eksempeldal → ∅', 'slettet_ejerforhold (alle poster)');
+
+  DELETE FROM public.estate WHERE id = -55454;
+  PERFORM pg_temp.th_linjer(v_slet, 'person', -55408, 'relation DELETE ejer: en slettet post → ∅', 'modpart_slettet');
+  PERFORM pg_temp.th_linjer(v_opret, 'person', -55408, 'relation INSERT ejer: ∅ → en slettet post', 'modpart_slettet (oprettelsen)');
+  -- En ukendt posttype er ikke en slettet post; en historisk begivenhed slås op.
+  INSERT INTO public.historical_event(id, navn) VALUES (-55631, 'Eksempelslaget');
+  v_opret := pg_temp.th_syntetisk('eksempel', $q$
+    INSERT INTO public.relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES ('person', -55408, 'historical_event', -55631, 'deltager'),
+      ('person', -55408, 'historical_event', -55632, 'deltager'), ('person', -55408, 'eksempeltype', -1, 'eksempel')$q$);
+  PERFORM pg_temp.th_linjer(v_opret, 'person', -55408,
+    'relation INSERT deltager: ∅ → Eksempelslaget | relation INSERT deltager: ∅ → en slettet post | relation INSERT eksempel: ∅ → ∅', 'modpart_slettet (typer)');
+END
+$slettet_ejerforhold$;
+
+-- ---------- flyttet_forhold: hver ende ser sin egen side af flytningen ----------
+DO $flyttet_forhold$
+DECLARE v_cs bigint;
+BEGIN
+  UPDATE public.person SET visning_navn = 'Eva Eksempel' WHERE id = -55406;
+  INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES (-55641, 'person', -55406, 'estate', -55451, 'ejer');
+  v_cs := pg_temp.th_syntetisk('eksempel', 'UPDATE public.relation SET objekt_id = -55452 WHERE id = -55641');
+  PERFORM pg_temp.th_linjer(v_cs, 'person', -55406, 'relation UPDATE ejer: Eksempelgård → Eksempelholm', 'flyttet_forhold (personen)');
+  PERFORM pg_temp.th_linjer(v_cs, 'estate', -55451, 'relation UPDATE ejer: Eva Eksempel → ∅', 'flyttet_forhold (det gamle gods)');
+  PERFORM pg_temp.th_linjer(v_cs, 'estate', -55452, 'relation UPDATE ejer: ∅ → Eva Eksempel', 'flyttet_forhold (det nye gods)');
+  -- Godset -55452 står på stedet -55431: stedet viser godsets linjer, som det viser dets sæt.
+  PERFORM pg_temp.th_linjer(v_cs, 'place', -55431, 'relation UPDATE ejer: Eksempelgård → Eksempelholm', 'flyttet_forhold (godsets sted)');
+  PERFORM pg_temp.th_linjer(pg_temp.th_syntetisk('eksempel', 'UPDATE public.relation SET subjekt_id = -55401 WHERE id = -55641'), 'place', -55431,
+    'relation UPDATE ejer: Eva Eksempel → Anna Eksempel', 'flyttet_forhold (kun subjektet, set udefra)');
+  -- Rolle, periode, sikkerhed og erhvervelse; periodens råtekst er kun »tekst ændret«.
+  PERFORM pg_temp.th_linjer(pg_temp.th_syntetisk('eksempel', $q$UPDATE public.relation SET rolle = 'medejer', start_min = '1700-01-01', start_max = '1700-12-31',
+      end_min = '1710-01-01', end_max = '1710-12-31', period_type = 'closed', konfidens = 'sikker', erhvervelsesmaade = 'tildelt', periode_raw = '1700-10' WHERE id = -55641$q$),
+    'estate', -55452, 'relation UPDATE rolle: ejer → medejer | relation UPDATE periode: ∅ → 1700–1710 | relation UPDATE konfidens: ∅ → sikker | '
+    || 'relation UPDATE erhvervelsesmaade: ∅ → tildelt | relation UPDATE tekst: ∅ → ∅', 'flyttet_forhold (felterne)');
+  PERFORM pg_temp.th_linjer(pg_temp.th_syntetisk('eksempel', $q$UPDATE public.relation SET end_min = NULL, end_max = NULL, period_type = 'ongoing' WHERE id = -55641$q$),
+    'estate', -55452, 'relation UPDATE periode: 1700–1710 → 1700–', 'flyttet_forhold (åben periode)');
+END
+$flyttet_forhold$;
+
+-- ---------- feltliste: hver tabel på listen, præcis de linjer, den må give ----------
+DO $feltliste$
+DECLARE r record;
+BEGIN
+  INSERT INTO public.coat_of_arms(id, blasonering) VALUES (-55651, 'Eksempelskjold');
+  INSERT INTO public.organisation(id, navn) VALUES (-55652, 'Eksempelhof');
+  INSERT INTO public.narrative(id, subjekt_type, subjekt_id, source_id, tekst) VALUES (-55653, 'person', -55402, -55441, 'Eksempeltekst');
+  INSERT INTO public.haendelse(id, subjekt_type, subjekt_id, narrative_id, noegle, klausul) VALUES (-55654, 'person', -55402, -55653, 'eks', 'Eksempelklausul');
+  FOR r IN SELECT * FROM (VALUES
+    (1, 'person', -55405::bigint, $q$UPDATE public.person SET levende = true, privat = true, staged = false, koen = 'kvinde', status = 'eksempelstatus' WHERE id = -55405$q$,
+      'person UPDATE levende: false → true | person UPDATE privat: false → true | person UPDATE staged: true → false | person UPDATE koen: ∅ → kvinde | person UPDATE tekst: ∅ → ∅'),
+    (2, 'person', -55660, $q$INSERT INTO public.person(id, levende, privat, staged, koen) VALUES (-55660, false, true, false, 'mand')$q$,
+      'person INSERT privat: ∅ → true | person INSERT koen: ∅ → mand'),
+    (3, 'person', -55402, $q$INSERT INTO public.person_external_id(person_id, source_id, linje, nr, slaegtled_lokal) VALUES (-55402, -55441, 'I', 7, 3)$q$,
+      'person INSERT linje: ∅ → I | person INSERT nr: ∅ → 7'),
+    (4, 'person', -55402, $q$UPDATE public.person_external_id SET linje = 'II', nr = 8, slaegtled_lokal = 4, slaegtled_gennem = 9, kuld = 'II', record_key = 'eksempel' WHERE person_id = -55402 AND source_id = -55441$q$,
+      'person UPDATE linje: I → II | person UPDATE nr: 7 → 8 | person UPDATE slaegtled_lokal: 3 → 4 | person UPDATE slaegtled_gennem: ∅ → 9'),
+    (5, 'person', -55402, $q$INSERT INTO public.person_slaegt_membership(person_id, slaegt_id, membership_kind) VALUES (-55402, -55471, 'agnatic');
+      INSERT INTO public.person_lineage_membership(person_id, lineage_id, role) VALUES (-55402, -55472, 'member')$q$,
+      'person INSERT slaegt_id: ∅ → Eksempelslægt | person INSERT lineage_id: ∅ → Eksempellinjen'),
+    (6, 'family', -55411, $q$UPDATE public.family SET type = 'partnerskab' WHERE id = -55411$q$, 'familie UPDATE type: vielse → partnerskab'),
+    (7, 'family', -55411, $q$INSERT INTO public.family_member(family_id, person_id, rolle, ordinal) VALUES (-55411, -55402, 'partner', 1)$q$,
+      'familie INSERT partner: ∅ → Bo Eksempel'),
+    (8, 'family', -55411, $q$UPDATE public.family_member SET ordinal = 2, konfidens = 'formodet' WHERE family_id = -55411 AND person_id = -55402$q$,
+      'familie UPDATE ordinal: 1 → 2 | familie UPDATE konfidens: ∅ → formodet'),
+    (9, 'person', -55402, $q$DELETE FROM public.family_member WHERE family_id = -55411 AND person_id = -55402$q$, 'familie DELETE partner: ∅ → ∅'),
+    (10, 'place', -55432, $q$UPDATE public.place SET navn = 'Eksempelstranden', type = 'by', lat = 55.5, lon = 10.25, koord_kilde = 'redaktoer', koord_sikkerhed = 'sikker',
+      wikidata_qid = 'Q1', parent_id = -55431 WHERE id = -55432$q$, NULL),
+    (11, 'place', -55432, $q$INSERT INTO public.place_navneform(id, place_id, navneform, detalje, detalje_redaktion, oprindelse) VALUES (-55661, -55432, 'Ved Eksempelstrand', 'eksempeldetalje', true, 'redaktion')$q$,
+      'sted INSERT navneform: ∅ → Ved Eksempelstrand'),
+    (12, 'place', -55432, $q$UPDATE public.place_navneform SET navneform = 'Eksempelstrand', detalje = 'anden' WHERE id = -55661$q$,
+      'sted UPDATE navneform: Ved Eksempelstrand → Eksempelstrand | sted UPDATE tekst: ∅ → ∅'),
+    (13, 'estate', -55453, $q$UPDATE public.estate SET navn = 'Eksempellunden', slags = 'stamhus', sted_id = -55433, godssted_id = -55434 WHERE id = -55453$q$,
+      'gods UPDATE navn: Eksempellund → Eksempellunden | gods UPDATE slags: gård → stamhus | gods UPDATE sted_id: ∅ → Eksempelskov | gods UPDATE godssted_id: Eksempelby → Eksempelmose'),
+    (14, 'organisation', -55652, $q$UPDATE public.organisation SET navn = 'Eksempelhoffet', slags = 'hof' WHERE id = -55652$q$, 'organisation UPDATE navn: Eksempelhof → Eksempelhoffet'),
+    (15, 'lineage', -55472, $q$UPDATE public.lineage SET navn = 'Eksempellinjen II', status = 'eksempel' WHERE id = -55472$q$, 'linje UPDATE navn: Eksempellinjen → Eksempellinjen II'),
+    (16, 'slaegt', -55471, $q$UPDATE public.slaegt SET navn = 'Eksempelslægten', status = 'inactive' WHERE id = -55471$q$, 'slaegt UPDATE navn: Eksempelslægt → Eksempelslægten'),
+    (17, 'source', -55441, $q$UPDATE public.source SET titel = 'Eksempelkilden II', udgave = 'eksempel' WHERE id = -55441$q$,
+      'kilde UPDATE titel: Eksempelkilden → Eksempelkilden II | kilde UPDATE tekst: ∅ → ∅'),
+    (18, 'media', -55461, $q$UPDATE public.media SET slags = 'segl', titel = 'Nyt eksempelportræt', kunstner = 'Eksempel' WHERE id = -55461$q$, NULL),
+    (19, 'coat_of_arms', -55651, $q$UPDATE public.coat_of_arms SET blasonering = 'Andet eksempelskjold', note = 'eksempel' WHERE id = -55651$q$, 'vaaben UPDATE tekst: ∅ → ∅'),
+    (20, 'person', -55402, $q$UPDATE public.haendelse SET feed_status = 'skjult' WHERE id = -55654$q$, 'tekst UPDATE status: kandidat → skjult'),
+    (21, 'person', -55402, $q$UPDATE public.narrative SET tekst = 'Ny eksempeltekst' WHERE id = -55653$q$, 'tekst UPDATE tekst: ∅ → ∅'),
+    (22, 'person', -55402, $q$UPDATE public.narrative SET privat = true WHERE id = -55653$q$, ''),
+    (23, 'person', -55402, $q$INSERT INTO public.story(id, subjekt_type, subjekt_id, titel, tekst, skabt_af) VALUES (-55662, 'person', -55402, 'Eksempel', 'Eksempelhistorie', '11000000-0000-0000-0000-00000000ca03')$q$,
+      'tekst INSERT tekst: ∅ → ∅'),
+    -- Tæller med til at finde sættet, men giver ingen linje.
+    (24, 'person', -55402, $q$INSERT INTO public.note(target_type, target_id, indhold) VALUES ('person', -55402, 'Eksempelnote');
+      INSERT INTO public.citation(assertion_id, source_id, citat_tekst) VALUES (-55493, -55441, 'Eksempelcitat')$q$, ''),
+    (25, 'place', -55432, $q$INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id) VALUES (-55663, 'person', -55402, 'fødsel', -55432);
+      INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (-55663, -55661)$q$, 'oplysning INSERT fødsel: ∅ → Eksempelstranden'),
+    (26, 'person', -55402, $q$UPDATE public.story SET tekst = 'Ny eksempelhistorie' WHERE id = -55662$q$, 'tekst UPDATE tekst: ∅ → ∅'),
+    (27, 'person', -55402, $q$UPDATE public.story SET titel = 'Nyt eksempel' WHERE id = -55662$q$, 'tekst UPDATE tekst: ∅ → ∅'),
+    (28, 'person', -55402, $q$UPDATE public.story SET date_raw = '1700' WHERE id = -55662$q$, 'tekst UPDATE tekst: ∅ → ∅'),
+    (29, 'person', -55402, $q$DELETE FROM public.story WHERE id = -55662$q$, 'tekst DELETE tekst: ∅ → ∅')
+    ) t(nr, ty, id, dml, forventet) ORDER BY nr LOOP
+    IF r.nr = 10 THEN
+      r.forventet := 'sted UPDATE navn: Eksempelstrand → Eksempelstranden | sted UPDATE type: ∅ → by | sted UPDATE lat: ∅ → 55.5 | sted UPDATE lon: ∅ → 10.25 | '
+        || 'sted UPDATE koord_sikkerhed: ∅ → sikker | sted UPDATE wikidata_qid: ∅ → Q1 | sted UPDATE parent_id: ∅ → Eksempelby';
+    ELSIF r.nr = 18 THEN
+      r.forventet := 'billede UPDATE slags: portræt → segl | billede UPDATE tekst: ∅ → ∅';
+    END IF;
+    PERFORM pg_temp.th_linjer(pg_temp.th_syntetisk('eksempel', r.dml), r.ty, r.id, r.forventet, 'feltliste ' || r.nr);
+  END LOOP;
+END
+$feltliste$;
+
+-- ---------- hoejst_ti: 14 linjer for posten i seq-orden; andres hændelser i sættet tæller ikke med ----------
+DO $hoejst_ti$
+DECLARE v_cs bigint; v jsonb;
+BEGIN
+  v_cs := pg_temp.th_syntetisk('eksempel', $q$
+    INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype) SELECT 'person', CASE WHEN g % 2 = 0 THEN -55402 ELSE -55401 END, 'eksempel' || lpad(g::text, 2, '0')
+      FROM generate_series(1, 28) g ORDER BY g$q$);
+  v := pg_temp.th_saet(v_cs, 'person', -55402, 'hoejst_ti');
+  PERFORM pg_temp.th_lig(v->>'antal_linjer', '14', 'hoejst_ti (antal)');
+  PERFORM pg_temp.th_lig((SELECT string_agg(x.l->>'felt', ',' ORDER BY x.nr) FROM jsonb_array_elements(v->'linjer') WITH ORDINALITY x(l, nr)),
+    (SELECT string_agg('eksempel' || lpad((2 * g)::text, 2, '0'), ',' ORDER BY g) FROM generate_series(1, 10) g), 'hoejst_ti (de første ti)');
+  PERFORM pg_temp.th_lig(private.historik_linjer(v_cs, NULL, NULL)->>'antal_linjer', '28', 'hoejst_ti (alle poster)');
+  PERFORM pg_temp.th_lig(private.historik_linjer(-999999, 'person', -55402)::text, NULL, 'hoejst_ti (ukendt sæt)');
+END
+$hoejst_ti$;
+
+-- ---------- kanarie: fritekst fra foer/efter og resuméet når aldrig svaret ----------
+DO $kanarie$
+DECLARE v_svar text; v_tekst int; v_antal int; v_sql text; v_cs bigint; K constant text := '§KANARIE§';
+BEGIN
+  INSERT INTO public.person(id, levende) VALUES (-55670, false);
+  INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype) VALUES (-55671, 'person', -55670, 'erhverv'), (-55672, 'person', -55670, 'fødsel');
+  INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst) VALUES (-55673, 'fact', -55671, 'eksempelerhverv');
+  INSERT INTO public.conclusion(id, target_type, target_id, valgt_assertion_id, status) VALUES (-55674, 'fact', -55671, -55673, 'afklaret');
+  INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES (-55675, 'person', -55670, 'estate', -55451, 'ejer'),
+    (-55676, 'person', -55670, 'place', -55433, 'eksempel');
+  FOREACH v_sql IN ARRAY ARRAY[
+      format($q$INSERT INTO public.narrative(id, subjekt_type, subjekt_id, source_id, tekst) VALUES (-55677, 'person', -55670, -55441, %L)$q$, K),
+      $q$UPDATE public.narrative SET tekst = 'Eksempel' WHERE id = -55677$q$,
+      format($q$INSERT INTO public.story(id, subjekt_type, subjekt_id, titel, tekst, date_raw, skabt_af) VALUES (-55678, 'person', -55670, %1$L, %1$L, %1$L, '11000000-0000-0000-0000-00000000ca03')$q$, K),
+      format($q$INSERT INTO public.note(target_type, target_id, indhold) VALUES ('person', -55670, %L)$q$, K),
+      format($q$INSERT INTO public.citation(assertion_id, source_id, citat_tekst) VALUES (-55673, -55441, %L)$q$, K),
+      -- Datoens råtekst uden grænser, erhvervets tekst som ny kandidat, som valgt og rettet på stedet.
+      format($q$INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst, date_raw) VALUES (-55679, 'fact', -55672, %1$L, %1$L)$q$, K),
+      format($q$UPDATE public.assertion SET date_raw = %L, date_min = '1700-01-01', date_max = '1700-12-31' WHERE id = -55679$q$, K || '2'),
+      format($q$INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst) VALUES (-55680, 'fact', -55671, %L)$q$, K),
+      $q$UPDATE public.conclusion SET valgt_assertion_id = -55680 WHERE id = -55674$q$,
+      format($q$UPDATE public.assertion SET vaerdi_tekst = %L WHERE id = -55680$q$, K || '2'),
+      format($q$UPDATE public.relation SET periode_raw = %L WHERE id = -55675$q$, K),
+      format($q$INSERT INTO public.assertion(target_type, target_id, vaerdi_tekst) VALUES ('relation', -55675, %L)$q$, K),
+      format($q$UPDATE public.person SET status = %L WHERE id = -55670$q$, K)] LOOP
+    PERFORM set_config('app.change_set_id', '', true);
+    v_cs := public.begin_change_set('eksempel', K || ' i resuméet');
+    EXECUTE v_sql;
+    PERFORM set_config('app.change_set_id', '', true);
+    PERFORM pg_temp.th_saet(v_cs, 'person', -55670, 'kanarie (sættet er på personen)');
+  END LOOP;
+  -- Alt på én gang, også navneformens detalje, i ét blandet sæt.
+  v_cs := pg_temp.th_syntetisk('eksempel', format($q$
+    INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', -55670, 'note', -55433);
+    INSERT INTO public.place_navneform(id, place_id, navneform, detalje, detalje_redaktion, oprindelse) VALUES (-55681, -55433, 'Eksempelskoven', %1$L, true, 'redaktion');
+    UPDATE public.place_navneform SET detalje = %2$L WHERE id = -55681;
+    UPDATE public.person SET status = %2$L WHERE id = -55670$q$, K, K || '3'));
+
+  SELECT count(*) INTO v_antal FROM public.change_event ce WHERE concat(ce.foer, ce.efter) LIKE '%' || K || '%';
+  IF v_antal < 15 OR (SELECT count(*) FROM public.change_set cs WHERE cs.summary LIKE K || '%') <> 13 THEN
+    RAISE EXCEPTION 'TILLID_HISTORIK kanarie (præmis): kun % hændelser bærer kanarien', v_antal;
+  END IF;
+  FOREACH v_svar IN ARRAY ARRAY[pg_temp.th_hist('person', -55670)::text, pg_temp.th_hist('place', -55433)::text, pg_temp.th_hist('estate', -55451)::text,
+      private.historik_saet_json(v_cs, NULL, NULL)::text] LOOP
+    IF v_svar LIKE '%KANARIE%' THEN RAISE EXCEPTION 'TILLID_HISTORIK kanarie: fritekst i svaret: %', substring(v_svar FROM '.{0,120}KANARIE.{0,60}'); END IF;
+  END LOOP;
+  SELECT count(*) INTO v_tekst FROM jsonb_array_elements(pg_temp.th_hist('person', -55670)->'saet') s, jsonb_array_elements(s->'linjer') l
+   WHERE l->>'felt' = 'tekst' AND l->'foer' = 'null'::jsonb AND l->'efter' = 'null'::jsonb;
+  IF v_tekst < 5 THEN RAISE EXCEPTION 'TILLID_HISTORIK kanarie: kun % linjer med felt = tekst', v_tekst; END IF;
+END
+$kanarie$;
+
+-- ---------- lukket_liste: hver tekstkolonne i hver logget tabel, og en kolonne, der ikke findes endnu ----------
+-- Kun kolonnerne i v_vist må give en værdi. En ny kolonne eller en ny logget tabel får kanarien, uden at testen ændres.
+DO $lukket_liste$
+DECLARE r record; v_cs bigint; v_foer jsonb; v_efter jsonb; v_ids bigint[]; v_svar text; v_tabeller int := 0;
+  v_vist constant text[] := ARRAY['person.koen','person_external_id.linje','fact.faktatype','conclusion.status','relation.rolle','relation.konfidens',
+    'relation.erhvervelsesmaade','family.type','family_member.rolle','family_member.konfidens','place.navn','place.type','place.koord_sikkerhed',
+    'place.wikidata_qid','place_navneform.navneform','estate.navn','estate.slags','organisation.navn','lineage.navn','slaegt.navn','source.titel',
+    'media.slags','haendelse.feed_status'];
+BEGIN
+  INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype) VALUES (-55691, 'person', -55402, 'erhverv');
+  FOR r IN SELECT DISTINCT c.oid, c.relname::text AS tab FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid
+            WHERE p.proname = 'log_change' AND c.relnamespace = 'public'::regnamespace ORDER BY 2 LOOP
+    v_tabeller := v_tabeller + 1;
+    SELECT jsonb_object_agg(a.attname, CASE
+             WHEN r.tab || '.' || a.attname = ANY (v_vist) THEN 'vist'
+             WHEN a.attname IN ('subjekt_type','objekt_type') THEN 'person'
+             WHEN a.attname = 'target_type' THEN 'fact'
+             ELSE '§KANARIE§' END) INTO v_foer
+      FROM pg_attribute a WHERE a.attrelid = r.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.atttypid IN ('text'::regtype, 'varchar'::regtype, 'jsonb'::regtype);
+    v_foer := coalesce(v_foer, '{}') || '{"id": -55691, "target_id": -55691, "ny_kolonne": "§KANARIE§", "ny_liste": ["§KANARIE§"]}';
+    SELECT jsonb_object_agg(e.key, CASE WHEN e.value = '"§KANARIE§"' THEN '"§KANARIE§2"'::jsonb WHEN e.value = '"vist"' THEN '"vist2"'::jsonb ELSE e.value END)
+      INTO v_efter FROM jsonb_each(v_foer) e;
+    INSERT INTO public.change_set(operation, actor_navn) VALUES ('eksempel', 'Eksempel') RETURNING id INTO v_cs;
+    WITH ny AS (INSERT INTO public.change_event(change_set_id, seq, tabel, row_pk, op, foer, efter) VALUES
+      (v_cs, 1, r.tab, '{"id": -55691}', 'INSERT', NULL, v_foer), (v_cs, 2, r.tab, '{"id": -55691}', 'UPDATE', v_foer, v_efter),
+      (v_cs, 3, r.tab, '{"id": -55691}', 'DELETE', v_efter, NULL) RETURNING id)
+    SELECT array_agg(id) INTO v_ids FROM ny;
+    v_svar := (SELECT string_agg(l.linjer::text, ' ') FROM private.historik_linjer_for(v_ids, NULL, NULL) l);
+    IF v_svar LIKE '%KANARIE%' THEN RAISE EXCEPTION 'TILLID_HISTORIK lukket_liste: % viser en kolonne uden for listen: %', r.tab, v_svar; END IF;
+  END LOOP;
+  IF v_tabeller < 25 THEN RAISE EXCEPTION 'TILLID_HISTORIK lukket_liste: kun % loggede tabeller', v_tabeller; END IF;
+  -- En tabel, der ikke står på listen, giver ingen linje.
+  INSERT INTO public.change_set(operation, actor_navn) VALUES ('eksempel', 'Eksempel') RETURNING id INTO v_cs;
+  INSERT INTO public.change_event(change_set_id, seq, tabel, row_pk, op, foer, efter)
+    VALUES (v_cs, 1, 'ny_tabel', '{"id": -1}', 'INSERT', NULL, '{"id": -1, "navn": "§KANARIE§"}') RETURNING ARRAY[id] INTO v_ids;
+  IF EXISTS (SELECT 1 FROM private.historik_linjer_for(v_ids, NULL, NULL)) THEN RAISE EXCEPTION 'TILLID_HISTORIK lukket_liste: ny_tabel giver linjer'; END IF;
+END
+$lukket_liste$;
 
 \endif
 

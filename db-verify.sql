@@ -16211,6 +16211,8 @@ END $verify_import_fortryd_l1b$;
 -- redaktionens egne ejerforhold kan (private.relation_oprindelse, red_slet_relation, red_relation_oprindelse). Task 3:
 -- versionsvagten på red_saet_estate og red_placer_sted (nye signaturer, de gamle findes ikke). Task 5: red_historik og dens
 -- private hjælpere (historikken rummer oplysninger om levende; kun red_historik kan kaldes, og kun af authenticated).
+-- Task 6: linjerne (historik_dato, historik_navn, historik_linjer_for, historik_linjer); resuméet må ikke nævnes i nogen af
+-- historikkens funktioner (det kan bære en slettet persons navn).
 DO $verify_redaktion_etape1$
 DECLARE v_r record;
 BEGIN
@@ -16301,20 +16303,25 @@ BEGIN
       RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % skal kun kunne kaldes af authenticated', v_r.ny;
     END IF;
   END LOOP;
-  -- Task 5: historikken. Hjælperne er DEFINER, STABLE, har fast search_path og er lukket for alle klientroller; den
-  -- offentlige funktion har rollegaten og er kun for authenticated.
+  -- Task 5-6: historikken. Hjælperne er DEFINER, STABLE, har fast search_path, læser ikke resuméet og er lukket for alle
+  -- klientroller; den offentlige funktion har rollegaten og er kun for authenticated.
   FOR v_r IN SELECT * FROM (VALUES
       ('private.historik_post_findes(text,bigint)'), ('private.historik_event_poster(bigint[])'),
       ('private.historik_saet_for_post(text,bigint)'), ('private.historik_side_json(bigint[],text,bigint)'),
-      ('private.historik_saet_json(bigint,text,bigint)')) AS t(f) LOOP
+      ('private.historik_saet_json(bigint,text,bigint)'), ('private.historik_dato(date,date,text)'), ('private.historik_navn(text,bigint)'),
+      ('private.historik_linjer_for(bigint[],text,bigint)'), ('private.historik_linjer(bigint,text,bigint)')) AS t(f) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure(v_r.f) AND p.prosecdef AND p.provolatile='s'
-          AND 'search_path=pg_catalog, public, private'=ANY(p.proconfig))
+          AND 'search_path=pg_catalog, public, private'=ANY(p.proconfig) AND strpos(p.prosrc,'summary')=0)
        OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
                    WHERE p.oid=to_regprocedure(v_r.f) AND x.privilege_type='EXECUTE'
                      AND x.grantee IN (0,'anon'::regrole,'authenticated'::regrole,'service_role'::regrole)) THEN
-      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % mangler, afviger eller kan kaldes af klienterne', v_r.f;
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % mangler, afviger, læser resuméet eller kan kaldes af klienterne', v_r.f;
     END IF;
   END LOOP;
+  -- En ny historikhjælper skal på listen ovenfor, så kravene også gælder den.
+  IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace='private'::regnamespace AND p.proname LIKE 'historik\_%')<>9 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — private.historik_* er ikke de 9 funktioner, enheden kontrollerer';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.red_historik(text,bigint,bigint,integer)')
         AND p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public, private']
         AND p.proargnames=ARRAY['p_type','p_id','p_foer_id','p_limit'] AND p.pronargdefaults=2
@@ -16327,6 +16334,6 @@ BEGIN
                    AND x.grantee IN (0,'anon'::regrole,'service_role'::regrole)) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — red_historik mangler, afviger eller har forkerte rettigheder';
   END IF;
-  RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse); spærringen af bogens udsagn (oprindelse, red_slet_relation, red_relation_oprindelse, sammenlægningens tekst); versionsvagten på sted og gods (nye signaturer, de gamle væk); historikken (red_historik og de lukkede hjælpere)';
+  RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse); spærringen af bogens udsagn (oprindelse, red_slet_relation, red_relation_oprindelse, sammenlægningens tekst); versionsvagten på sted og gods (nye signaturer, de gamle væk); historikken (red_historik og de lukkede hjælpere, uden resuméet)';
 END $verify_redaktion_etape1$;
 -- END-VERIFY redaktion-etape1

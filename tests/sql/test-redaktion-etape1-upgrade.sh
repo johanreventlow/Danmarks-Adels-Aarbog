@@ -25,7 +25,7 @@ blok=redaktion-etape1
 
 # Testene, der skal være grønne på den opgraderede base (hver fil slutter med »OK <filnavn uden .sql>«). Task 2-9 føjer
 # deres nye testfiler til listen i samme commit. »fil:gruppe« kører filen med -v gruppe=<gruppe> og kræver »OK <fil> <gruppe>«.
-tests=(test-tillid-noegle test-tillid-spaerring test-kortredaktoer test-godser-fase1 test-tillid-historik:find)
+tests=(test-tillid-noegle test-tillid-spaerring test-kortredaktoer test-godser-fase1 test-tillid-historik:find test-tillid-historik:linjer)
 
 # 0) Blokvagt: præcis ét BEGIN/END-par, blokken står sidst i db-migrations.sql uden egen transaktionsstyring, præcis én
 #    verify-enhed, og hver funktion i blokken står byte for byte ens i schema.sql.

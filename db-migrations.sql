@@ -74575,11 +74575,317 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION private.historik_saet_for_post(text,bigint) FROM PUBLIC, anon, authenticated, service_role;
 
+-- En fuzzy dato som visningstekst, kun ud fra de strukturerede grænser (den rå datotekst bruges aldrig). Hele år vises som
+-- årstal (1760, 1760–1762), samme dag som ISO-dato, ellers »min–max«. before og after viser den ene grænse, de har; en
+-- anden åben side vises tom (1700–). Præfiks: about »ca. «, before »før «, after »efter «, floruit »fl. «. Uden grænser NULL.
+CREATE OR REPLACE FUNCTION private.historik_dato(p_min date, p_max date, p_qualifier text)
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+DECLARE v_format text; v_min text; v_max text;
+BEGIN
+  IF p_min IS NULL AND p_max IS NULL THEN RETURN NULL; END IF;
+  v_format := CASE WHEN coalesce(to_char(p_min, 'MM-DD'), '01-01') = '01-01' AND coalesce(to_char(p_max, 'MM-DD'), '12-31') = '12-31'
+                   THEN 'FMYYYY' ELSE 'YYYY-MM-DD' END;
+  v_min := to_char(p_min, v_format);
+  v_max := to_char(p_max, v_format);
+  RETURN CASE p_qualifier WHEN 'about' THEN 'ca. ' WHEN 'before' THEN 'før ' WHEN 'after' THEN 'efter ' WHEN 'floruit' THEN 'fl. ' ELSE '' END
+      || CASE WHEN v_min = v_max THEN v_min
+              WHEN p_qualifier = 'before' AND v_min IS NULL THEN v_max
+              WHEN p_qualifier = 'after' AND v_max IS NULL THEN v_min
+              ELSE coalesce(v_min, '') || '–' || coalesce(v_max, '') END;
+END $$;
+REVOKE ALL ON FUNCTION private.historik_dato(date,date,text) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Postens navn, som det er nu (aldrig et navn fra change_event). NULL, når posten ikke findes, ikke har noget navn (familie,
+-- våben) eller er af en ukendt type; kalderen afgør, om den er slettet.
+CREATE OR REPLACE FUNCTION private.historik_navn(p_type text, p_id bigint)
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+BEGIN
+  RETURN CASE p_type
+    WHEN 'person'           THEN (SELECT coalesce(t.visning_fuldt_navn, t.visning_navn) FROM public.person t WHERE t.id = p_id)
+    WHEN 'estate'           THEN (SELECT t.navn FROM public.estate t WHERE t.id = p_id)
+    WHEN 'organisation'     THEN (SELECT t.navn FROM public.organisation t WHERE t.id = p_id)
+    WHEN 'place'            THEN (SELECT t.navn FROM public.place t WHERE t.id = p_id)
+    WHEN 'source'           THEN (SELECT t.titel FROM public.source t WHERE t.id = p_id)
+    WHEN 'media'            THEN (SELECT t.titel FROM public.media t WHERE t.id = p_id)
+    WHEN 'lineage'          THEN (SELECT t.navn FROM public.lineage t WHERE t.id = p_id)
+    WHEN 'slaegt'           THEN (SELECT t.navn FROM public.slaegt t WHERE t.id = p_id)
+    WHEN 'historical_event' THEN (SELECT t.navn FROM public.historical_event t WHERE t.id = p_id)
+    ELSE NULL END;
+END $$;
+REVOKE ALL ON FUNCTION private.historik_navn(text,bigint) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Linjerne for en mængde hændelser, pr. ændringssæt: højst 10 i seq-orden og det samlede antal. Hver linje er
+-- {slags, op, felt, foer, efter}. Feltlisten er LUKKET: kun kolonnerne i felter og grenene nedenfor kan give en værdi, og
+-- kun kolonnerne i tekster giver »tekst ændret« (felt = 'tekst', foer = efter = null). En kolonne eller tabel, der ikke
+-- står her, giver ingen linje, også når den kommer til senere. Listerne udvides kun med strukturerede felter, aldrig med
+-- fritekst: gamle udgaver kan nævne en person, der siden er slettet helt.
+--   INSERT/DELETE  én linje pr. række (person og person_external_id: én pr. udfyldt felt). Hører flere rækker sammen,
+--                  skrives de som én: relationens påstande og konklusion under relationen, et faktum uden sted under sin
+--                  påstand eller konklusion, og en påstand, sættet selv vælger, under konklusionen.
+--   UPDATE         én linje pr. ændret felt på listen.
+--   Påstand        værdien er datoen (strukturerede grænser), ellers vaerdi_tekst for de fem navne- og titeltyper, ellers
+--                  navnet på objektet, ellers null. felt er faktatypen eller rollen.
+--   Modpart        relationens anden ende set fra p_type/p_id; objektet, når posten ikke selv er en ende (alle poster, eller
+--                  et sted, der viser sine godsers historik). Navnet slås op i den levende post, ellers 'en slettet post'.
+--   Ingen linje    citation, note, fact_stedform, story_kilde og feed_pin (de tæller stadig til at finde sættet).
+-- Påstande, fakta og relationer læses, som de var ved hændelsen: foer i rækkens næste hændelse, ellers den levende række,
+-- ellers dens sidste hændelse. Kun de viste linjer slås op, så udgiften følger antallet af sæt og ikke sættenes størrelse.
+-- enable_nestloop og jit er slået fra af samme grund som i historik_event_poster.
+CREATE OR REPLACE FUNCTION private.historik_linjer_for(p_event_ids bigint[], p_type text, p_id bigint)
+RETURNS TABLE(change_set_id bigint, linjer jsonb, antal_linjer bigint)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private
+SET enable_nestloop = off SET jit = off AS $$
+BEGIN
+  RETURN QUERY
+  WITH felter(tab, slags, kol, felt, nr, vis, post) AS (VALUES
+    -- vis: 'raekke' = linjen for rækken ved INSERT/DELETE, 'udfyldt' = ved INSERT/DELETE, når feltet er sat (et falsk flag
+    -- er ikke sat), 'ret' = kun ved UPDATE. post: kolonnen er et id, der vises som postens navn.
+    ('person',                    'person',       'levende',           'levende',           1, 'udfyldt', NULL),
+    ('person',                    'person',       'privat',            'privat',            2, 'udfyldt', NULL),
+    ('person',                    'person',       'staged',            'staged',            3, 'udfyldt', NULL),
+    ('person',                    'person',       'koen',              'koen',              4, 'udfyldt', NULL),
+    ('person_external_id',        'person',       'linje',             'linje',             1, 'udfyldt', NULL),
+    ('person_external_id',        'person',       'nr',                'nr',                2, 'udfyldt', NULL),
+    ('person_external_id',        'person',       'slaegtled_lokal',   'slaegtled_lokal',   3, 'ret',     NULL),
+    ('person_external_id',        'person',       'slaegtled_gennem',  'slaegtled_gennem',  4, 'ret',     NULL),
+    ('person_slaegt_membership',  'person',       'slaegt_id',         'slaegt_id',         1, 'raekke',  'slaegt'),
+    ('person_lineage_membership', 'person',       'lineage_id',        'lineage_id',        1, 'raekke',  'lineage'),
+    ('fact',                      'oplysning',    'faktatype',         'faktatype',         1, 'ret',     NULL),
+    ('conclusion',                NULL,           'status',            'status',            2, 'ret',     NULL),
+    ('relation',                  'relation',     'rolle',             'rolle',             1, 'ret',     NULL),
+    ('relation',                  'relation',     'konfidens',         'konfidens',         4, 'ret',     NULL),
+    ('relation',                  'relation',     'erhvervelsesmaade', 'erhvervelsesmaade', 5, 'ret',     NULL),
+    ('family',                    'familie',      'type',              'type',              1, 'raekke',  NULL),
+    ('family_member',             'familie',      'rolle',             'rolle',             2, 'ret',     NULL),
+    ('family_member',             'familie',      'ordinal',           'ordinal',           3, 'ret',     NULL),
+    ('family_member',             'familie',      'konfidens',         'konfidens',         4, 'ret',     NULL),
+    ('place',                     'sted',         'navn',              'navn',              1, 'raekke',  NULL),
+    ('place',                     'sted',         'type',              'type',              2, 'ret',     NULL),
+    ('place',                     'sted',         'lat',               'lat',               3, 'ret',     NULL),
+    ('place',                     'sted',         'lon',               'lon',               4, 'ret',     NULL),
+    ('place',                     'sted',         'koord_sikkerhed',   'koord_sikkerhed',   5, 'ret',     NULL),
+    ('place',                     'sted',         'wikidata_qid',      'wikidata_qid',      6, 'ret',     NULL),
+    ('place',                     'sted',         'parent_id',         'parent_id',         7, 'ret',     'place'),
+    ('place_navneform',           'sted',         'navneform',         'navneform',         1, 'raekke',  NULL),
+    ('estate',                    'gods',         'navn',              'navn',              1, 'raekke',  NULL),
+    ('estate',                    'gods',         'slags',             'slags',             2, 'ret',     NULL),
+    ('estate',                    'gods',         'sted_id',           'sted_id',           3, 'ret',     'place'),
+    ('estate',                    'gods',         'godssted_id',       'godssted_id',       4, 'ret',     'place'),
+    ('organisation',              'organisation', 'navn',              'navn',              1, 'raekke',  NULL),
+    ('lineage',                   'linje',        'navn',              'navn',              1, 'raekke',  NULL),
+    ('slaegt',                    'slaegt',       'navn',              'navn',              1, 'raekke',  NULL),
+    ('source',                    'kilde',        'titel',             'titel',             1, 'raekke',  NULL),
+    ('media',                     'billede',      'slags',             'slags',             1, 'raekke',  NULL),
+    ('haendelse',                 'tekst',        'feed_status',       'status',            1, 'raekke',  NULL)
+  ), tekster(tab, slags, kol, raekke) AS (VALUES
+    -- raekke: teksten er rækkens indhold, så INSERT/DELETE giver også linjen.
+    ('narrative',       'tekst',    'tekst',       true),
+    ('story',           'tekst',    'titel',       true),
+    ('story',           'tekst',    'tekst',       true),
+    ('story',           'tekst',    'date_raw',    true),
+    ('coat_of_arms',    'vaaben',   'blasonering', true),
+    ('coat_of_arms',    'vaaben',   'note',        true),
+    ('person',          'person',   'status',      false),
+    ('relation',        'relation', 'periode_raw', false),
+    ('place_navneform', 'sted',     'detalje',     false),
+    ('media',           'billede',  'titel',       false),
+    ('media',           'billede',  'kunstner',    false),
+    ('media',           'billede',  'datering',    false),
+    ('source',          'kilde',    'udgave',      false)
+  ), h AS MATERIALIZED (
+    -- f = før, e = efter, r = den nyeste af dem; mt/mi er påstandens eller konklusionens mål.
+    SELECT ce.change_set_id AS cs, ce.seq, ce.id AS ev, ce.tabel AS tab, ce.op, ce.foer AS f, ce.efter AS e, coalesce(ce.efter, ce.foer) AS r,
+           CASE WHEN ce.tabel IN ('fact','relation','assertion') THEN (ce.row_pk->>'id')::bigint END AS id,
+           CASE WHEN ce.tabel IN ('assertion','conclusion') THEN lower(coalesce(ce.efter, ce.foer)->>'target_type') END AS mt,
+           CASE WHEN ce.tabel IN ('assertion','conclusion') THEN (coalesce(ce.efter, ce.foer)->>'target_id')::bigint END AS mi,
+           CASE WHEN ce.tabel IN ('assertion','conclusion')
+             THEN CASE lower(coalesce(ce.efter, ce.foer)->>'target_type') WHEN 'fact' THEN 'oplysning' ELSE 'relation' END END AS maalslags
+      FROM unnest(p_event_ids) AS u(id) JOIN public.change_event ce ON ce.id = u.id
+     WHERE ce.tabel IN ('person','person_external_id','person_slaegt_membership','person_lineage_membership','fact','assertion','conclusion',
+                        'relation','family','family_member','place','place_navneform','estate','organisation','lineage','slaegt','source',
+                        'media','haendelse','narrative','story','coat_of_arms')
+  ), samme_relation AS (
+    SELECT DISTINCT h.cs, h.id, h.op FROM h WHERE h.tab = 'relation' AND h.op <> 'UPDATE'
+  ), samme_evidens AS (
+    SELECT DISTINCT h.cs, h.mi AS id, h.op FROM h WHERE h.tab IN ('assertion','conclusion') AND h.mt = 'fact' AND h.op <> 'UPDATE'
+  ), valgt AS (
+    -- Påstande, sættet selv vælger (INSERT) eller sletter sammen med konklusionen (DELETE).
+    SELECT DISTINCT h.cs, (h.e->>'valgt_assertion_id')::bigint AS id, 'INSERT' AS op FROM h WHERE h.tab = 'conclusion' AND h.op <> 'DELETE'
+    UNION
+    SELECT h.cs, (h.f->>'valgt_assertion_id')::bigint, 'DELETE' FROM h WHERE h.tab = 'conclusion' AND h.op = 'DELETE'
+  ), ender AS (
+    SELECT h.cs, h.seq, h.ev, h.op, h.r->>'rolle' AS rolle,
+           lower(h.f->>'subjekt_type') AS fst, (h.f->>'subjekt_id')::bigint AS fsi, lower(h.f->>'objekt_type') AS fot, (h.f->>'objekt_id')::bigint AS foi,
+           lower(h.e->>'subjekt_type') AS est, (h.e->>'subjekt_id')::bigint AS esi, lower(h.e->>'objekt_type') AS eot, (h.e->>'objekt_id')::bigint AS eoi
+      FROM h WHERE h.tab = 'relation'
+  ), sete AS (
+    SELECT x.*, coalesce(x.fst = p_type AND x.fsi = p_id, false) AS f_subj, coalesce(x.fot = p_type AND x.foi = p_id, false) AS f_obj,
+           coalesce(x.est = p_type AND x.esi = p_id, false) AS e_subj, coalesce(x.eot = p_type AND x.eoi = p_id, false) AS e_obj,
+           -- Kun subjektet er flyttet: set udefra er det dét, der er ændret.
+           x.op = 'UPDATE' AND ROW(x.fot, x.foi) IS NOT DISTINCT FROM ROW(x.eot, x.eoi) AS subj_flyttet
+      FROM ender x
+  ), modpart AS (
+    -- Er posten kun en ende i det ene billede (forholdet er flyttet til eller fra den), er den anden side tom.
+    SELECT s.cs, s.seq, s.ev, s.op, s.rolle,
+           CASE WHEN s.f_subj THEN s.fot WHEN s.f_obj THEN s.fst WHEN s.e_subj OR s.e_obj THEN NULL WHEN s.subj_flyttet THEN s.fst ELSE s.fot END AS ft,
+           CASE WHEN s.f_subj THEN s.foi WHEN s.f_obj THEN s.fsi WHEN s.e_subj OR s.e_obj THEN NULL WHEN s.subj_flyttet THEN s.fsi ELSE s.foi END AS fi,
+           CASE WHEN s.e_subj THEN s.eot WHEN s.e_obj THEN s.est WHEN s.f_subj OR s.f_obj THEN NULL WHEN s.subj_flyttet THEN s.est ELSE s.eot END AS et,
+           CASE WHEN s.e_subj THEN s.eoi WHEN s.e_obj THEN s.esi WHEN s.f_subj OR s.f_obj THEN NULL WHEN s.subj_flyttet THEN s.esi ELSE s.eoi END AS ei
+      FROM sete s
+  ), datoer AS (
+    -- Rettede datogrænser som tekst: påstandens dato og relationens periode (start til slut).
+    SELECT h.cs, h.seq, h.ev, h.tab, h.maalslags,
+           private.historik_dato((h.f->>'date_min')::date, (h.f->>'date_max')::date, h.f->>'date_qualifier') AS f,
+           private.historik_dato((h.e->>'date_min')::date, (h.e->>'date_max')::date, h.e->>'date_qualifier') AS e
+      FROM h
+     WHERE h.tab = 'assertion' AND h.op = 'UPDATE'
+       AND ROW(h.f->>'date_min', h.f->>'date_max', h.f->>'date_qualifier') IS DISTINCT FROM ROW(h.e->>'date_min', h.e->>'date_max', h.e->>'date_qualifier')
+    UNION ALL
+    SELECT h.cs, h.seq, h.ev, h.tab, NULL,
+           private.historik_dato(coalesce(h.f->>'start_min', h.f->>'start_max')::date, coalesce(h.f->>'end_max', h.f->>'end_min')::date, h.f->>'period_type'),
+           private.historik_dato(coalesce(h.e->>'start_min', h.e->>'start_max')::date, coalesce(h.e->>'end_max', h.e->>'end_min')::date, h.e->>'period_type')
+      FROM h
+     WHERE h.tab = 'relation' AND h.op = 'UPDATE'
+       AND ROW(h.f->>'start_min', h.f->>'start_max', h.f->>'end_min', h.f->>'end_max', h.f->>'period_type')
+           IS DISTINCT FROM ROW(h.e->>'start_min', h.e->>'start_max', h.e->>'end_min', h.e->>'end_max', h.e->>'period_type')
+  ), linje(cs, seq, ev, nr, slags, op, felt, mt, mi, art, fx, ex, ft, fi, et, ei, fs, es) AS (
+    -- art: 'vaerdi' (fx/ex er teksten), 'post' (ft/fi og et/ei er posten), 'paastand' (fi/ei er påstandens id, eller fs/es er
+    -- dens billede), 'paastandstekst' (kun vaerdi_tekst). felt NULL = målets faktatype eller rolle (mt/mi).
+    SELECT h.cs, h.seq, h.ev, k.nr, coalesce(k.slags, h.maalslags), h.op, k.felt, NULL::text, NULL::bigint,
+           CASE WHEN k.post IS NULL THEN 'vaerdi' ELSE 'post' END,
+           CASE WHEN k.post IS NULL THEN h.f->>k.kol END, CASE WHEN k.post IS NULL THEN h.e->>k.kol END,
+           k.post, CASE WHEN k.post IS NOT NULL THEN (h.f->>k.kol)::bigint END, k.post, CASE WHEN k.post IS NOT NULL THEN (h.e->>k.kol)::bigint END,
+           NULL::jsonb, NULL::jsonb
+      FROM h JOIN felter k ON k.tab = h.tab
+     WHERE CASE WHEN h.op = 'UPDATE' THEN h.f->>k.kol IS DISTINCT FROM h.e->>k.kol
+                WHEN k.vis = 'udfyldt' THEN h.r->>k.kol IS NOT NULL AND h.r->k.kol <> 'false'::jsonb
+                ELSE k.vis = 'raekke' END
+    UNION ALL
+    SELECT DISTINCT h.cs, h.seq, h.ev, 9, t.slags, h.op, 'tekst', NULL::text, NULL::bigint, 'vaerdi', NULL::text, NULL::text,
+           NULL::text, NULL::bigint, NULL::text, NULL::bigint, NULL::jsonb, NULL::jsonb
+      FROM h JOIN tekster t ON t.tab = h.tab
+     WHERE CASE WHEN h.op = 'UPDATE' THEN h.f->>t.kol IS DISTINCT FROM h.e->>t.kol ELSE t.raekke END
+    UNION ALL
+    SELECT m.cs, m.seq, m.ev, 2, 'relation', m.op, m.rolle, NULL, NULL, 'post', NULL, NULL, m.ft, m.fi, m.et, m.ei, NULL, NULL
+      FROM modpart m WHERE m.op <> 'UPDATE' OR ROW(m.ft, m.fi) IS DISTINCT FROM ROW(m.et, m.ei)
+    UNION ALL
+    SELECT d.cs, d.seq, d.ev, 3, coalesce(d.maalslags, 'relation'), 'UPDATE', CASE d.tab WHEN 'relation' THEN 'periode' ELSE 'dato' END, NULL, NULL,
+           'vaerdi', d.f, d.e, NULL, NULL, NULL, NULL, NULL, NULL
+      FROM datoer d WHERE d.f IS DISTINCT FROM d.e
+    UNION ALL
+    -- Familiemedlemmet: navnet, når posten er familien (eller alle poster); er posten personen selv, er rollen nok.
+    SELECT h.cs, h.seq, h.ev, 1, 'familie', h.op, h.r->>'rolle', NULL, NULL, 'post', NULL, NULL,
+           CASE WHEN p_type IS DISTINCT FROM 'person' THEN 'person' END, (h.f->>'person_id')::bigint,
+           CASE WHEN p_type IS DISTINCT FROM 'person' THEN 'person' END, (h.e->>'person_id')::bigint, NULL, NULL
+      FROM h
+     WHERE h.tab = 'family_member'
+       AND (h.op <> 'UPDATE' OR (p_type IS DISTINCT FROM 'person' AND h.f->>'person_id' IS DISTINCT FROM h.e->>'person_id'))
+    UNION ALL
+    SELECT h.cs, h.seq, h.ev, 2, 'oplysning', h.op, h.r->>'faktatype', NULL, NULL, 'post', NULL, NULL,
+           'place', (h.f->>'sted_id')::bigint, 'place', (h.e->>'sted_id')::bigint, NULL, NULL
+      FROM h LEFT JOIN samme_evidens s ON s.cs = h.cs AND s.id = h.id AND s.op = h.op
+     WHERE h.tab = 'fact'
+       AND CASE WHEN h.op = 'UPDATE' THEN h.f->>'sted_id' IS DISTINCT FROM h.e->>'sted_id' ELSE h.r->>'sted_id' IS NOT NULL OR s.id IS NULL END
+    UNION ALL
+    SELECT h.cs, h.seq, h.ev, 1, h.maalslags, h.op, NULL, h.mt, h.mi, 'paastand', NULL, NULL,
+           NULL, (h.f->>'valgt_assertion_id')::bigint, NULL, (h.e->>'valgt_assertion_id')::bigint, NULL, NULL
+      FROM h LEFT JOIN samme_relation s ON h.mt = 'relation' AND s.cs = h.cs AND s.id = h.mi AND s.op = h.op
+     WHERE h.tab = 'conclusion' AND s.id IS NULL
+       AND (h.op <> 'UPDATE' OR h.f->>'valgt_assertion_id' IS DISTINCT FROM h.e->>'valgt_assertion_id')
+    UNION ALL
+    SELECT h.cs, h.seq, h.ev, 1, h.maalslags, h.op, NULL, h.mt, h.mi, 'paastand', NULL, NULL, NULL, NULL, NULL, NULL, h.f, h.e
+      FROM h LEFT JOIN samme_relation s ON h.mt = 'relation' AND s.cs = h.cs AND s.id = h.mi AND s.op = h.op
+             LEFT JOIN valgt v ON v.cs = h.cs AND v.id = h.id AND v.op = h.op
+     WHERE h.tab = 'assertion' AND h.op <> 'UPDATE' AND s.id IS NULL AND v.id IS NULL
+    UNION ALL
+    SELECT h.cs, h.seq, h.ev, 1, h.maalslags, 'UPDATE', NULL, h.mt, h.mi, 'paastandstekst', NULL, NULL, NULL, NULL, NULL, NULL, h.f, h.e
+      FROM h WHERE h.tab = 'assertion' AND h.op = 'UPDATE' AND h.f->>'vaerdi_tekst' IS DISTINCT FROM h.e->>'vaerdi_tekst'
+    UNION ALL
+    SELECT h.cs, h.seq, h.ev, 4, h.maalslags, 'UPDATE', NULL, h.mt, h.mi, 'post', NULL, NULL,
+           lower(h.f->>'objekt_type'), (h.f->>'objekt_id')::bigint, lower(h.e->>'objekt_type'), (h.e->>'objekt_id')::bigint, NULL, NULL
+      FROM h
+     WHERE h.tab = 'assertion' AND h.op = 'UPDATE'
+       AND ROW(h.f->>'objekt_type', h.f->>'objekt_id') IS DISTINCT FROM ROW(h.e->>'objekt_type', h.e->>'objekt_id')
+    UNION ALL
+    -- Kun datoens rå tekst er rettet: hverken grænserne eller værdien siger det.
+    SELECT h.cs, h.seq, h.ev, 9, h.maalslags, 'UPDATE', 'tekst', NULL, NULL, 'vaerdi', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+      FROM h LEFT JOIN datoer d ON d.ev = h.ev AND d.f IS DISTINCT FROM d.e
+     WHERE h.tab = 'assertion' AND h.op = 'UPDATE' AND d.ev IS NULL
+       AND h.f->>'date_raw' IS DISTINCT FROM h.e->>'date_raw' AND h.f->>'vaerdi_tekst' IS NOT DISTINCT FROM h.e->>'vaerdi_tekst'
+  ), nummereret AS (
+    SELECT l.*, row_number() OVER (PARTITION BY l.cs ORDER BY l.seq, l.ev, l.nr) AS rn, count(*) OVER (PARTITION BY l.cs) AS antal FROM linje l
+  ), vist AS MATERIALIZED (
+    SELECT n.* FROM nummereret n WHERE n.rn <= 10
+  ), opslag_id AS MATERIALIZED (
+    SELECT DISTINCT q.t, q.i, v.ev
+      FROM vist v CROSS JOIN LATERAL (VALUES (v.mt, v.mi), ('assertion', CASE v.art WHEN 'paastand' THEN v.fi END),
+                                             ('assertion', CASE v.art WHEN 'paastand' THEN v.ei END)) AS q(t, i)
+     WHERE q.t IN ('fact','relation','assertion') AND q.i IS NOT NULL
+  ), naboer AS (
+    -- Rækkens første hændelse efter ev; findes den ikke, dens sidste.
+    SELECT DISTINCT ON (o.t, o.i, o.ev) o.t, o.i, o.ev, ce.id > o.ev AS senere,
+           CASE WHEN ce.id > o.ev THEN coalesce(ce.foer, ce.efter) ELSE coalesce(ce.efter, ce.foer) END AS s
+      FROM opslag_id o JOIN public.change_event ce ON ce.tabel = o.t AND (ce.row_pk->>'id')::bigint = o.i
+     WHERE ce.tabel IN ('fact','relation','assertion')
+     ORDER BY o.t, o.i, o.ev, (ce.id > o.ev) DESC, CASE WHEN ce.id > o.ev THEN ce.id ELSE -ce.id END
+  ), opslag AS MATERIALIZED (
+    SELECT o.t, o.i, o.ev, CASE WHEN n.senere THEN n.s ELSE coalesce(to_jsonb(a), to_jsonb(fa), to_jsonb(re), n.s) END AS s
+      FROM opslag_id o
+      LEFT JOIN naboer n ON n.t = o.t AND n.i = o.i AND n.ev = o.ev
+      LEFT JOIN public.assertion a ON o.t = 'assertion' AND a.id = o.i
+      LEFT JOIN public.fact fa ON o.t = 'fact' AND fa.id = o.i
+      LEFT JOIN public.relation re ON o.t = 'relation' AND re.id = o.i
+  ), laest AS MATERIALIZED (
+    SELECT v.*, coalesce(v.fs, pf.s) AS fp, coalesce(v.es, pe.s) AS ep,
+           CASE v.mt WHEN 'fact' THEN m.s->>'faktatype' ELSE m.s->>'rolle' END AS maalfelt,
+           coalesce(v.mt = 'fact' AND m.s->>'faktatype' IN ('navn','tilnavn','titel','fødenavn','adelsnavn'), false) AS tekst_ok
+      FROM vist v
+      LEFT JOIN opslag m ON m.t = v.mt AND m.i = v.mi AND m.ev = v.ev
+      LEFT JOIN opslag pf ON pf.t = 'assertion' AND v.art = 'paastand' AND pf.i = v.fi AND pf.ev = v.ev
+      LEFT JOIN opslag pe ON pe.t = 'assertion' AND v.art = 'paastand' AND pe.i = v.ei AND pe.ev = v.ev
+  ), vaerdi AS MATERIALIZED (
+    SELECT l.cs, l.rn, l.antal, l.slags, l.op,
+           coalesce(l.felt, CASE WHEN l.art = 'paastandstekst' AND NOT l.tekst_ok THEN 'tekst' ELSE l.maalfelt END) AS felt,
+           CASE l.art WHEN 'vaerdi' THEN l.fx
+             WHEN 'paastand' THEN coalesce(private.historik_dato((l.fp->>'date_min')::date, (l.fp->>'date_max')::date, l.fp->>'date_qualifier'),
+                                           CASE WHEN l.tekst_ok THEN l.fp->>'vaerdi_tekst' END)
+             WHEN 'paastandstekst' THEN CASE WHEN l.tekst_ok THEN l.fp->>'vaerdi_tekst' END END AS f,
+           CASE l.art WHEN 'vaerdi' THEN l.ex
+             WHEN 'paastand' THEN coalesce(private.historik_dato((l.ep->>'date_min')::date, (l.ep->>'date_max')::date, l.ep->>'date_qualifier'),
+                                           CASE WHEN l.tekst_ok THEN l.ep->>'vaerdi_tekst' END)
+             WHEN 'paastandstekst' THEN CASE WHEN l.tekst_ok THEN l.ep->>'vaerdi_tekst' END END AS e,
+           CASE l.art WHEN 'post' THEN l.ft WHEN 'paastand' THEN lower(l.fp->>'objekt_type') END AS ft,
+           CASE l.art WHEN 'post' THEN l.fi WHEN 'paastand' THEN (l.fp->>'objekt_id')::bigint END AS fi,
+           CASE l.art WHEN 'post' THEN l.et WHEN 'paastand' THEN lower(l.ep->>'objekt_type') END AS et,
+           CASE l.art WHEN 'post' THEN l.ei WHEN 'paastand' THEN (l.ep->>'objekt_id')::bigint END AS ei
+      FROM laest l
+  ), post_id AS (
+    SELECT v.ft AS t, v.fi AS i FROM vaerdi v WHERE v.ft IS NOT NULL AND v.fi IS NOT NULL
+    UNION
+    SELECT v.et, v.ei FROM vaerdi v WHERE v.et IS NOT NULL AND v.ei IS NOT NULL
+  ), post_navn AS MATERIALIZED (
+    -- En ukendt type er ikke bevis for, at posten er slettet: den giver intet navn.
+    SELECT p.t, p.i, coalesce(private.historik_navn(p.t, p.i), CASE
+             WHEN p.t IN ('person','estate','family','organisation','place','source','coat_of_arms','media','lineage','slaegt')
+               THEN CASE WHEN NOT private.historik_post_findes(p.t, p.i) THEN 'en slettet post' END
+             WHEN p.t = 'historical_event' AND NOT EXISTS (SELECT 1 FROM public.historical_event x WHERE x.id = p.i) THEN 'en slettet post' END) AS navn
+      FROM post_id p
+  )
+  SELECT v.cs, jsonb_agg(jsonb_build_object('slags', v.slags, 'op', v.op, 'felt', v.felt,
+                                            'foer', coalesce(v.f, nf.navn), 'efter', coalesce(v.e, ne.navn)) ORDER BY v.rn), max(v.antal)
+    FROM vaerdi v
+    LEFT JOIN post_navn nf ON nf.t = v.ft AND nf.i = v.fi
+    LEFT JOIN post_navn ne ON ne.t = v.et AND ne.i = v.ei
+   GROUP BY v.cs;
+END $$;
+REVOKE ALL ON FUNCTION private.historik_linjer_for(bigint[],text,bigint) FROM PUBLIC, anon, authenticated, service_role;
+
 -- Sætobjekterne (PR 2-planens »Kontrakten«) for en hel side på én gang, så change_event ikke læses én gang pr. sæt.
 -- poster er de poster af typerne person, estate, place, organisation og media, som sættet vedrører, og som findes nu:
 -- sættets eget subjekt, hændelsernes poster og personer med en publicering i sættet. En fortrydelse logger ingen hændelser
--- og viser det fortrudte sæts poster. change_set.summary returneres aldrig (den kan bære en slettet persons navn).
--- p_type/p_id er den valgte post, som linjer gælder (NULL, NULL = alle poster).
+-- og viser det fortrudte sæts poster; dens egne linjer er tomme. change_set.summary returneres aldrig (den kan bære en
+-- slettet persons navn). p_type/p_id er den valgte post, som linjer gælder (NULL, NULL = alle poster); et sted viser også
+-- linjer fra de godser, der står på stedet nu, ligesom det viser deres sæt.
 CREATE OR REPLACE FUNCTION private.historik_side_json(p_change_set_ids bigint[], p_type text, p_id bigint)
 RETURNS TABLE(change_set_id bigint, saet jsonb)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
@@ -74592,8 +74898,21 @@ BEGIN
     SELECT k.sid, cs.reverterer_id FROM k JOIN public.change_set cs ON cs.id = k.kilde WHERE cs.reverterer_id IS NOT NULL
   ), kilder(ids) AS MATERIALIZED (
     SELECT coalesce(array_agg(DISTINCT k.kilde), '{}') FROM k  -- aldrig NULL: det betyder alle sæt
+  ), haendelse_post AS MATERIALIZED (
+    SELECT h.change_set_id AS kilde, h.event_id AS ev, h.post_type AS t, h.post_id AS i
+      FROM kilder CROSS JOIN LATERAL private.historik_event_poster(kilder.ids) h
+  ), valgt AS MATERIALIZED (
+    SELECT p_type AS t, p_id AS i
+    UNION ALL
+    SELECT 'estate', e.id FROM public.estate e WHERE p_type = 'place' AND (e.sted_id = p_id OR e.godssted_id = p_id)
+  ), linje AS MATERIALIZED (
+    SELECT l.change_set_id AS sid, l.linjer, l.antal_linjer
+      FROM (SELECT array_agg(DISTINCT h.ev) AS ids FROM haendelse_post h
+             WHERE h.kilde = ANY (p_change_set_ids)
+               AND (p_type IS NULL OR EXISTS (SELECT 1 FROM valgt WHERE valgt.t = h.t AND valgt.i = h.i))) hv
+     CROSS JOIN LATERAL private.historik_linjer_for(hv.ids, p_type, p_id) l
   ), post AS MATERIALIZED (
-    SELECT h.change_set_id AS kilde, h.post_type AS t, h.post_id AS i FROM kilder CROSS JOIN LATERAL private.historik_event_poster(kilder.ids) h
+    SELECT h.kilde, h.t, h.i FROM haendelse_post h
     UNION
     SELECT cs.id, cs.subjekt_type, cs.subjekt_id FROM kilder JOIN public.change_set cs ON cs.id = ANY (kilder.ids)
      WHERE cs.subjekt_id IS NOT NULL
@@ -74626,9 +74945,10 @@ BEGIN
            'id', cs.id, 'tidspunkt', cs.created_at, 'aktoer', cs.actor_navn, 'operation', cs.operation, 'handling', NULL::text,
            'reverteret_af', fortrudt.af, 'reverterer_id', cs.reverterer_id,
            'antal_poster', coalesce(samlet.antal, 0), 'poster', coalesce(samlet.poster, '[]'::jsonb),
-           'linjer', '[]'::jsonb, 'antal_linjer', 0, 'tekstpublicering', '[]'::jsonb)
+           'linjer', coalesce(linje.linjer, '[]'::jsonb), 'antal_linjer', coalesce(linje.antal_linjer, 0), 'tekstpublicering', '[]'::jsonb)
     FROM public.change_set cs
     LEFT JOIN samlet ON samlet.sid = cs.id
+    LEFT JOIN linje ON linje.sid = cs.id
     LEFT JOIN fortrudt ON fortrudt.sid = cs.id
    WHERE cs.id = ANY (p_change_set_ids);
 END $$;
@@ -74641,6 +74961,15 @@ BEGIN
   RETURN (SELECT j.saet FROM private.historik_side_json(ARRAY[p_change_set_id], p_type, p_id) j);
 END $$;
 REVOKE ALL ON FUNCTION private.historik_saet_json(bigint,text,bigint) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Ét sæts linjer for posten: {linjer, antal_linjer} (NULL, NULL = alle poster); et ukendt sæt giver NULL.
+CREATE OR REPLACE FUNCTION private.historik_linjer(p_change_set_id bigint, p_type text, p_id bigint)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+BEGIN
+  RETURN (SELECT jsonb_build_object('linjer', j.saet->'linjer', 'antal_linjer', j.saet->'antal_linjer')
+            FROM private.historik_side_json(ARRAY[p_change_set_id], p_type, p_id) j);
+END $$;
+REVOKE ALL ON FUNCTION private.historik_linjer(bigint,text,bigint) FROM PUBLIC, anon, authenticated, service_role;
 
 -- Postens historik, nyeste sæt først: {saet: [...], naeste_foer_id}. p_foer_id henter de næste (sæt med mindre id);
 -- naeste_foer_id er sidens sidste id, når der er flere, ellers null. Kun sidens sæt får bygget JSON. Kun redaktion (42501).

@@ -10,7 +10,7 @@
   \echo 'PURGE_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('inventar','binding','plan','historik','fortrydelse','manifest','oprindelse','preview','preview_q3','vagt','purge','purge_ekstra','purge_binding','fortryd_link','db_verify','udbakke','purge_gdpr','purge_familiefoto','p11_blindgyde','review37_c2','stedform') AS gruppe_kendt,
+SELECT :'gruppe' IN ('inventar','binding','plan','historik','fortrydelse','manifest','oprindelse','preview','preview_q3','vagt','purge','purge_ekstra','purge_binding','fortryd_link','db_verify','udbakke','purge_gdpr','purge_familiefoto','p11_blindgyde','review37_c2','stedform','ingen_rester') AS gruppe_kendt,
        :'gruppe'='udbakke' AS g_udbakke, :'gruppe'='inventar' AS g_inventar, :'gruppe'='binding' AS g_binding,
        :'gruppe'='plan' AS g_plan, :'gruppe'='historik' AS g_historik, :'gruppe'='fortrydelse' AS g_fortrydelse,
        :'gruppe'='manifest' AS g_manifest, :'gruppe'='oprindelse' AS g_oprindelse,
@@ -19,7 +19,7 @@ SELECT :'gruppe' IN ('inventar','binding','plan','historik','fortrydelse','manif
        :'gruppe'='purge_binding' AS g_purge_binding, :'gruppe'='purge' AS g_purge, :'gruppe'='purge_ekstra' AS g_purge_ekstra,
        :'gruppe'='purge_gdpr' AS g_purge_gdpr, :'gruppe'='purge_familiefoto' AS g_purge_familiefoto,
        :'gruppe'='p11_blindgyde' AS g_p11_blindgyde, :'gruppe'='review37_c2' AS g_review37_c2,
-       :'gruppe'='stedform' AS g_stedform,
+       :'gruppe'='stedform' AS g_stedform, :'gruppe'='ingen_rester' AS g_ingen_rester,
        :'gruppe' IN ('preview','preview_q3') AS g_preview_helpers \gset
 \if :gruppe_kendt
 \else
@@ -5246,4 +5246,78 @@ END $t$;
 \echo OK sf_tidligere_slettet_faktum
 \echo OK sf_anden_persons_kobling_bevares
 \echo OK sf_navneformer_bevares
+\endif
+
+-- =====================================================================================================================
+-- Gruppe ingen_rester (#552, redaktionens historik): efter en fuld sletning viser red_historik intet om P. Slettegrafens
+-- S52b lader et blandet ændringssæts overskrift stå, når sættet også har andres hændelser: resuméet kan bære P's navn og
+-- subjektet P's id, og en historie om en anden person kan nævne P. Hverken resumé, id eller historiens tekst må nå svaret.
+-- P får navnet »Eksempel Slettesen« i gruppens egen kopi; A er fixturens »tredje«.
+-- =====================================================================================================================
+\if :g_ingen_rester
+SET request.jwt.claim.sub='a2a00000-0000-4000-8000-00000000a001';
+CREATE FUNCTION pg_temp.ir_assert(p_ok boolean,p_test text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN IF p_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'TEST_FAILED purge_ingen_rester: %',p_test; END IF; END $$;
+-- Sættene i historikken for (p_type, p_id); en person, der er slettet, kan kun slås op med sit gamle id.
+CREATE FUNCTION pg_temp.ir_saet(p_type text,p_id bigint) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT public.red_historik(p_type,p_id,NULL,200)->'saet' $$;
+
+BEGIN;
+DO $t$
+DECLARE v_p bigint:=purge_test.id('P'); v_a bigint:=purge_test.id('tredje'); v_navn bigint;
+BEGIN
+  SELECT c.valgt_assertion_id INTO STRICT v_navn FROM public.fact f JOIN public.conclusion c ON c.target_type='fact' AND c.target_id=f.id
+   WHERE f.subjekt_type='person' AND f.subjekt_id=v_p AND f.faktatype='navn';
+  PERFORM purge_test.nyt(); PERFORM public.red_edit_oplysning(v_navn,'Eksempel Slettesen');
+  PERFORM pg_temp.ir_assert((SELECT visning_navn FROM public.person WHERE id=v_p)='Eksempel Slettesen','fixtur (navnet)');
+  PERFORM purge_test.nyt();
+  PERFORM public.red_opret_story('person',v_a,'Eksempel Slettesen var nabo.',p_titel=>'Om Eksempel Slettesen');
+  PERFORM purge_test.gem('ir_story_saet',purge_test.saet());
+  -- Det blandede sæt S: begge writere genbruger det åbne sæt.
+  PERFORM purge_test.nyt();
+  PERFORM set_config('request.headers','{"x-daa-handling":"00000000-0000-4000-8000-0000000000e9"}',true);
+  PERFORM purge_test.gem('ir_saet',public.begin_change_set('red_set_koen','Rettede køn for Eksempel Slettesen','person',v_p));
+  PERFORM public.red_set_koen(v_p,'ukendt');
+  PERFORM public.red_set_koen(v_a,'ukendt');
+  PERFORM pg_temp.ir_assert(purge_test.saet()=purge_test.id('ir_saet'),'fixtur (sættet er genbrugt)');
+  PERFORM purge_test.nyt();
+END $t$;
+COMMIT;
+DO $t$
+DECLARE v_p bigint:=purge_test.id('P'); v_a bigint:=purge_test.id('tredje'); v_s bigint:=purge_test.id('ir_saet'); v jsonb;
+BEGIN
+  PERFORM pg_temp.ir_assert(EXISTS (SELECT 1 FROM public.change_set WHERE id=v_s AND strpos(summary,'Slettesen')>0
+    AND handling_noegle='00000000-0000-4000-8000-0000000000e9' AND subjekt_type='person' AND subjekt_id=v_p),'forudsætning (resumé, nøgle og subjekt)');
+  SELECT x INTO v FROM jsonb_array_elements(pg_temp.ir_saet('person',v_a)) x WHERE (x->>'id')::bigint=v_s;
+  -- Før sletningen står begge personer på sættet, P med sit navn.
+  PERFORM pg_temp.ir_assert(v->>'antal_poster'='2' AND strpos(v->>'poster','Eksempel Slettesen')>0 AND strpos(v->>'poster',v_p::text)>0,'forudsætning (poster før)');
+  PERFORM pg_temp.ir_assert(jsonb_array_length(pg_temp.ir_saet('person',v_p))>0,'forudsætning (P har historik)');
+END $t$;
+SELECT public.red_slet_person_helt(purge_test.id('P'),public.red_slet_person_helt_preview(purge_test.id('P'))->>'sha256') \g /dev/null
+DO $t$
+DECLARE v_p bigint:=purge_test.id('P'); v_a bigint:=purge_test.id('tredje'); v_s bigint:=purge_test.id('ir_saet'); v jsonb; v_saet jsonb; r record;
+BEGIN
+  PERFORM pg_temp.ir_assert(NOT EXISTS (SELECT 1 FROM public.person WHERE id=v_p),'P er slettet');
+  -- S52b: overskriften står, også med P's id og navn. Ellers prøver resten ingenting.
+  PERFORM pg_temp.ir_assert(EXISTS (SELECT 1 FROM public.change_set WHERE id=v_s AND subjekt_type='person' AND subjekt_id=v_p
+    AND strpos(summary,'Slettesen')>0),'forudsætning (S står efter sletningen)');
+  PERFORM pg_temp.ir_assert(EXISTS (SELECT 1 FROM public.story WHERE subjekt_id=v_a AND titel='Om Eksempel Slettesen'),'forudsætning (historien står)');
+  v:=pg_temp.ir_saet('person',v_a);
+  SELECT x INTO v_saet FROM jsonb_array_elements(v) x WHERE (x->>'id')::bigint=v_s;
+  PERFORM pg_temp.ir_assert(v_saet IS NOT NULL,'S findes fra A');
+  PERFORM pg_temp.ir_assert(v_saet->>'antal_poster'='1' AND (v_saet->'poster'->0->>'id')::bigint=v_a,'S har kun A i poster');
+  PERFORM pg_temp.ir_assert(v_saet->>'antal_linjer'='1' AND v_saet->'linjer'->0->>'felt'='koen','S har A''s linje');
+  -- Historiens sæt siger, at teksten er ændret, og ikke hvad der stod.
+  SELECT x INTO v_saet FROM jsonb_array_elements(v) x WHERE (x->>'id')::bigint=purge_test.id('ir_story_saet');
+  PERFORM pg_temp.ir_assert(v_saet->'linjer'='[{"op": "INSERT", "felt": "tekst", "foer": null, "efter": null, "slags": "tekst"}]','historiens linje');
+  -- Ingen posts historik viser navnet eller P's id i poster: alle sæt, der er tilbage, set fra alle deres poster.
+  FOR r IN SELECT cs.id, private.historik_saet_json(cs.id,NULL,NULL) AS s FROM public.change_set cs LOOP
+    PERFORM pg_temp.ir_assert(strpos(r.s::text,'Slettesen')=0,'navnet i et sæt');
+    PERFORM pg_temp.ir_assert(NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r.s->'poster') q
+      WHERE q->>'type'='person' AND (q->>'id')::bigint=v_p),'P''s id i poster');
+  END LOOP;
+  PERFORM pg_temp.ir_assert(strpos(v::text,'Slettesen')=0,'navnet i historikken for A');
+  PERFORM pg_temp.ir_assert(public.red_historik('person',v_p)->'saet'='[]','historikken for P er tom');
+END $t$;
+\echo OK purge_ingen_rester
 \endif
