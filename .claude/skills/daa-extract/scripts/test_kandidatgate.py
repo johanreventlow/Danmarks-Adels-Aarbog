@@ -166,3 +166,12 @@ def test_forældet_afgoerelse_lukkes_ikke_af_anden_art_paa_samme_noegle():
     assert kg.identitet_status(gate, pakke)["status"] == "venter_paa_identitet"
     pakke["afgoerelser"].append(aktuel)
     assert kg.identitet_status(gate, pakke)["status"] == "identitet_klar"
+
+
+def test_kort_samme_person_tillader_negative_id_som_fixturerne_bruger():
+    # MINDRE 6: `-?` i KORT_SAMME_PERSON_RE; id'et skal stadig stå i kandidatlisten, og 0, `-0` og foranstillet nul er ikke id'er.
+    assert kg.kort_samme_person("kort_samme:-990061") == -990061 and kg.kort_samme_person("kort_samme:7") == 7
+    klynge = _klynge(["p3"], "kort", prod=[(-990061, 0.9), (7, 0.5)])
+    assert kg.valg_gyldigt("kort_samme:-990061", klynge) and not kg.valg_gyldigt("kort_samme:-5", klynge)
+    for ugyldig in ("kort_samme:-0", "kort_samme:0", "kort_samme:-", "kort_samme:--5", "kort_samme:-05", "kort_samme:+7"):
+        assert kg.kort_samme_person(ugyldig) is None, ugyldig

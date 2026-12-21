@@ -44,7 +44,7 @@ VALG = ("ny_person", "kort_samme", "klynge")
 #: `kort_samme:<person_id>` (delplan §8, V2): kort_samme med flere prod-kandidater bærer prod-personens id, som skal stå i gatens
 #: `prod_kandidater`. Listen indgår i kortets input_sha256, så en ændret kandidatliste gør valget forældet. Uden id kræver kort_samme præcis
 #: én kandidat (manifestbyggeren, og her: `valg_gyldigt` regner det ellers ikke for et valg, der lukker kortet).
-KORT_SAMME_PERSON_RE = re.compile(r"kort_samme:([1-9][0-9]{0,15})")
+KORT_SAMME_PERSON_RE = re.compile(r"kort_samme:(-?[1-9][0-9]{0,15})")
 UDFALD = ("ny_person", "kort", "samme_klynge")
 STATUS_VENTER = "venter_paa_identitet"
 STATUS_KLAR = "identitet_klar"

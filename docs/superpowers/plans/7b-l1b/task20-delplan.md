@@ -446,3 +446,19 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
     blokerer Task 21 for børn, der kun har et navnepar** (de udelades uden kort i stedet for kortet `navnepar`, B37r) og for en forælder eller
     ægtefælle, hvis `familie_element` er forkert approksimeret. Løses sammen med værktøjet til `par`.
   - Tillægstrinnet er uændret bag `TILLAEG_UNDERSTOETTET=False`; DDL'en kommer i en anden PR.
+- **Rettelser efter review af a3eed07..e4895a7 (20g, del C).** V-a: indekset gemmer `input_sha256` for de pinnede input pr. frosset trin
+  (`godkendelse`: `{godkendelse_input, s3_filer}`, sha'erne af filernes bytes, S3-filerne sorteret; `relationspersona`: `{relationspersona}`).
+  Ved en genkørsel af et frosset, ikke anvendt trin (`not frisk and proeve == "finalized"`) beregnes sha'erne igen af de filer, kørslen får;
+  en afvigelse (også en fil, der ikke kan læses eller mangler) er `KAEDE_INPUT_AENDRET` med samme vej ud som `KAEDE_PAKKE_AENDRET` (slet
+  `rygrad/k<n>/<fil>`). Et anvendt trin (`already_applied`) tjekkes ikke, som for pakken. Et indeks uden `input_sha256` (frosset før
+  denne rettelse) springes over. Godkendelsens manifest har desuden `provenance.input_sha256` (`bim.build_manifest(..., inputfiler=)`): R
+  tillader en vilkårlig `provenance`-blok (`validate_reimport_manifest`, »ikke-autoriserende«, sendes aldrig til databasen) og serveren
+  læser den ikke (`IMPORT_AUTORISATION_MANIFEST_UGYLDIG` trækker `provenance` fra), men `manifest_content_sha256` binder den, så en autorisation
+  er bundet til inputfilerne. Relationspersona-manifestet er selv filen, så dets provenance er udtrækkets; filens sha står i indekset.
+  MINDRE 1: sti uden sha er `KAEDE_RELATIONSPERSONA_UGYLDIG` også i API'et. MINDRE 2: et skelet-manifest uden operationer (og
+  `relation_personas: 0`) er gyldigt og giver `trin_tomt` (intet sendes til runneren; R tæller 0 og tillader en tom liste i
+  `validate_reimport_manifest`, men serverens svar på en tom skelet-batch er ikke prøvet, så den sendes ikke). MINDRE 3: godkendelsens
+  rækker og kort bygges før filerne kræves (en manglende fil giver først fejlen, når ingen kort står åbne). MINDRE 4: identitetskort fra
+  godkendelsen har formen `{art, noegle, grund, input_sha256}`; gatens rigere kort (kandidater) vises af gate-trinnet. MINDRE 5:
+  `--rygrad --stop-foer-s4` er en `parser.error`. MINDRE 6: `KORT_SAMME_PERSON_RE` tillader `-`. MINDRE 7: relationsprofilens `source_id`
+  skal være rygradsprofilens (`KAEDE_PROFIL_AFVIGER`). **V-b er ikke rørt** (analyseres særskilt).

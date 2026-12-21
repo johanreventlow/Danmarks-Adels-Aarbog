@@ -854,10 +854,127 @@ def test_m2_godkendelsens_aabne_kort_nævnes_alle_med_input_sha256(tmp_path):
                                                                            "struktur_noegler": ["testslaegt-a", "testslaegt-b"]})}]
 
 
-def test_m4_rygrad_med_stop_foer_s4_afviser_s3_pakke_sha(tmp_path, capsys):
+def test_m4_rygrad_med_stop_foer_s4_afvises_med_en_tydelig_parserfejl(tmp_path, capsys):
+    # MINDRE 5: main afviser kombinationen med parser.error (exit 2) i stedet for den indirekte KAEDE_MODUS_UGYLDIG.
     from test_run_import_chain import _basis_sha
     m = Miljoe(tmp_path)
-    kode = rc.main(["--kaede", str(m.kaede), "--fase1-sha256", _basis_sha(m.kaede), "--apply", "--rygrad", "--stop-foer-s4",
-                    "--afgoerelser", str(m.afg), "--afgoerelser-sha256", m.sha, "--s3-pakke-sha256", H("8"), *RYGRAD_FILFLAG(m)],
-                   runner=Runner(), psql=Psql(IMPORT_ID))
-    assert kode == rc.EXIT["stoppet"] and "KAEDE_MODUS_UGYLDIG" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as ud:
+        rc.main(["--kaede", str(m.kaede), "--fase1-sha256", _basis_sha(m.kaede), "--apply", "--rygrad", "--stop-foer-s4",
+                 "--afgoerelser", str(m.afg), "--afgoerelser-sha256", m.sha, "--s3-pakke-sha256", H("8"), *RYGRAD_FILFLAG(m)],
+                runner=Runner(), psql=Psql(IMPORT_ID))
+    assert ud.value.code == 2 and "--rygrad og --stop-foer-s4 udelukker hinanden" in capsys.readouterr().err
+
+
+# --- review af a3eed07..e4895a7: V-a og MINDRE 1-3, 7 -----------------------------------------------------------------------
+
+def _frosset_men_ikke_anvendt(m, tmp_path, fra, monkeypatch=None):
+    """Dry-run for autorisationerne; `fra` (et trinnavn) får ingen, så apply fryser trinnet og stopper der."""
+    m.autoriser(m.koer("dry-run", Runner(), Psql(IMPORT_ID)))
+    a = read(tmp_path / rc.RYGRAD_AUTORISATIONER)
+    del a[fra]
+    write(tmp_path / rc.RYGRAD_AUTORISATIONER, a)
+    res = m.koer("apply", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "venter_paa_autorisation" and res["stoppet_ved"] == fra, res
+    return res
+
+
+def test_va_godkendelsens_input_sha_staar_i_indekset_og_i_provenance(tmp_path):
+    m = Miljoe(tmp_path)
+    (tmp_path / "s3.json").write_text("{}", encoding="utf-8")
+    m.s3 = [tmp_path / "s3.json"]
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"
+    forventet = {"godkendelse_input": m.godkendelse_input[1], "s3_filer": [hashlib.sha256(b"{}").hexdigest()]}
+    assert read(_frossen(tmp_path) / rc.INDEKS)["01-godkendelse.json"]["input_sha256"] == forventet
+    assert read(_frossen(tmp_path) / "01-godkendelse.json")["provenance"]["input_sha256"] == forventet
+    assert "input_sha256" not in read(_frossen(tmp_path) / rc.INDEKS)["gate-A.json"]
+
+
+def test_va_aendret_godkendelse_input_afvises_og_kan_bygges_igen(tmp_path):
+    m = Miljoe(tmp_path)
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"
+    foer = read(_frossen(tmp_path) / rc.INDEKS)["01-godkendelse.json"]["input_sha256"]
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"      # uændret: samme stop
+    m.godkendelse_input = m.fil("g-ny.json", {"disposition": [], "par": []})
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"      # samme indhold, samme sha
+    m.godkendelse_input = m.fil("g-ny2.json", {"par": [], "disposition": [{"dependency_class": "disposition", "noegle": {"art": "hovedpost", "noegle": "h-1"},
+                                                                        "grundlag": {"art": "hovedpost", "noegle": "h-1", "valg": None, "grund": "ikke_oprettet"}}]})
+    res = m.koer("apply", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_INPUT_AENDRET")
+    assert "slet rygrad/k1/01-godkendelse.json" in res["fejl"]
+    (_frossen(tmp_path) / "01-godkendelse.json").unlink()
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"
+    assert read(_frossen(tmp_path) / rc.INDEKS)["01-godkendelse.json"]["input_sha256"]["godkendelse_input"] != foer["godkendelse_input"]
+
+
+def test_va_ekstra_s3_fil_og_manglende_inputfil_er_aendret_input(tmp_path):
+    m = Miljoe(tmp_path)
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"
+    (tmp_path / "s3.json").write_text("{}", encoding="utf-8")
+    m.s3 = [tmp_path / "s3.json"]
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID))["fejl"].startswith("KAEDE_INPUT_AENDRET")
+    m.s3 = []
+    m.godkendelse_input = (None, None)                     # filen kan ikke bekræftes: samme vej ud
+    res = m.koer("apply", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_INPUT_AENDRET")
+
+
+def test_va_anvendt_godkendelse_tjekker_ikke_inputtet(tmp_path):
+    # Er godkendelsen anvendt, er prøven already_applied: den frosne fil er sandheden, og nye inputfiler ændrer intet.
+    m = Miljoe(tmp_path)
+    m.autoriser(m.koer("dry-run", Runner(), Psql(IMPORT_ID)))
+    runner = Runner()
+    assert m.koer("apply", runner, Psql(IMPORT_ID))["status"] == "venter_paa_tillaeg"
+    m.godkendelse_input = m.fil("g-andet.json", {"par": [], "disposition": [
+        {"dependency_class": "disposition", "noegle": {"art": "hovedpost", "noegle": "h-1"},
+         "grundlag": {"art": "hovedpost", "noegle": "h-1", "valg": None, "grund": "ikke_oprettet"}}]})
+    (tmp_path / "s3.json").write_text("{}", encoding="utf-8")
+    m.s3 = [tmp_path / "s3.json"]
+    assert m.koer("apply", runner, Psql(IMPORT_ID))["status"] == "venter_paa_tillaeg"
+
+
+def test_va_aendret_relationspersona_manifest_afvises(tmp_path):
+    m = Miljoe(tmp_path)
+    _frosset_men_ikke_anvendt(m, tmp_path, "relationspersona")
+    assert read(_frossen(tmp_path) / rc.INDEKS)["07-relationspersona.json"]["input_sha256"] == {"relationspersona": m.relationspersona[1]}
+    m.relationspersona = m.fil("rp-ny.json", {**skelet_manifest(IMPORT_ID), "manifest_content_sha256": H("e")})
+    res = m.koer("apply", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "relationspersona" and res["fejl"].startswith("KAEDE_INPUT_AENDRET")
+    assert "slet rygrad/k1/07-relationspersona.json" in res["fejl"]
+
+
+def test_mindre1_relationspersona_sti_uden_sha_er_ikke_pinnet(tmp_path):
+    m = Miljoe(tmp_path)
+    m.relationspersona = (m.relationspersona[0], None)
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "relationspersona" and res["fejl"].startswith("KAEDE_RELATIONSPERSONA_UGYLDIG")
+
+
+def test_mindre2_relationspersona_manifest_uden_operationer_er_trin_tomt(tmp_path):
+    m = Miljoe(tmp_path)
+    m.relationspersona = m.fil("rp-tom.json", skelet_manifest(IMPORT_ID, 0))
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "venter_paa_tillaeg", res
+    assert {"navn": "relationspersona", "status": "trin_tomt"} in res["trin"]
+    assert not any(p["navn"] == "relationspersona" and "manifest_sha256" in p for p in res["trin"])      # intet blev sendt til runneren
+
+
+def test_mindre3_aabne_kort_vises_foer_en_manglende_inputfil(tmp_path):
+    doeds = bim.doedsgrundlag("rygrad:r-1", [1950, 2001], False, 1906)
+    base = Psql(IMPORT_ID).svar("udvaelg_godkendelse.sql")
+    over = {"udvaelg_godkendelse.sql": {**base, "doedsgrundlag": [
+        {"noegle": {"record_key": "rygrad:r-1", "klasse": "person_from_persona"}, "grundlag": doeds}]}}
+    m = Miljoe(tmp_path)
+    m.godkendelse_input = (None, None)
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, **over))
+    assert res["status"] == "venter_paa_doedsgrundlag" and res["aabne_kort"][0]["noegle"]["record_key"] == "rygrad:r-1", res
+    # uden åbne kort er filen stadig et krav (og S3-filen, når serveren har en batch)
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_GODKENDELSE_INPUT_MANGLER")
+
+
+def test_mindre7_relationsprofilens_source_id_skal_vaere_importens(tmp_path, monkeypatch):
+    rigtig = rc._rygrad_profil
+    monkeypatch.setattr(rc, "_rygrad_profil", lambda basis: {**rigtig(basis), "source_id": 2})
+    res = Miljoe(tmp_path).koer("dry-run", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "relationspersona" and res["fejl"].startswith("KAEDE_PROFIL_AFVIGER")
+    assert "source_id" in res["fejl"]

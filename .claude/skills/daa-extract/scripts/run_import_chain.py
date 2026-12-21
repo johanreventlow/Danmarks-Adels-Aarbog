@@ -930,7 +930,7 @@ KORT_ARTER = ru.KORT_ARTER
 #: Å7: køn-kortet har ét valg. Slægtskortets valg er en struktur-slug (disposition, se tjek_kort). Dækning lukkes aldrig af et kort.
 KORT_VALG = {"identitet": tuple(kg.VALG), "doedsgrundlag": ("afdoed", *sorted(bim.SPRING_VALG)), "koen": ("lad_staa_tom",),
              "disposition": (*sorted(bim.SKRIV_VALG), *sorted(bim.SPRING_VALG)), "daekning": ()}
-INDEKS = "index.json"                              #: i k<n>/: {filnavn: {fil_sha256, pakke_sha256?, registreret?}} for de frosne filer
+INDEKS = "index.json"                              #: i k<n>/: {filnavn: {fil_sha256, pakke_sha256?, registreret?, input_sha256?}} for de frosne filer
 #: `red_record_identity_candidates`' `p_run` har præcis disse nøgler (schema.sql, IDENTITY_CANDIDATE_RUN_INVALID); import-gate udsender dem.
 REGISTRERING_RUN_NOEGLER = frozenset({"config", "generator_version", "input_sha256", "input_spec", "source_id"})
 #: Relationspersonaernes batchprofil (skelet, egen profil; bim.PROFILSKEMA_KLASSE kender den ikke, driveren bærer den selv til trinnet),
@@ -1032,6 +1032,13 @@ def _mappe(sti: Path) -> None:
         raise KaedeFejl("KAEDE_RYGRAD_SKRIV_FEJL", f"{sti.name}: {type(fejl).__name__}") from None
 
 
+def _input_sha_gyldig(d: Any) -> bool:
+    """Indeksets `input_sha256`: {navn: hex64 | [hex64, ...]} (V-a)."""
+    ok = lambda v: isinstance(v, str) and HEX64.fullmatch(v) is not None   # noqa: E731
+    return isinstance(d, dict) and all(isinstance(k, str) and (ok(v) or (isinstance(v, list) and all(ok(x) for x in v)))
+                                       for k, v in d.items())
+
+
 class _Rygrad:
     def __init__(self, basis, kaede, modus, runner, psql, gate, actor, kp, pakke, s3_pakke_sha, koersel, filer=None):
         self.basis, self.import_id, self.modus, self.runner, self.psql, self.gate = basis, kaede["import_id"], modus, runner, psql, gate
@@ -1054,9 +1061,10 @@ class _Rygrad:
             return {}
         i = _laes_json(sti, "KAEDE_FROSSEN_AFVIGER")
         _krav(isinstance(i, dict) and all(
-            isinstance(v, dict) and set(v) <= {"fil_sha256", "pakke_sha256", "registreret"} and "fil_sha256" in v
+            isinstance(v, dict) and set(v) <= {"fil_sha256", "pakke_sha256", "registreret", "input_sha256"} and "fil_sha256" in v
             and all(isinstance(v[k], str) and HEX64.fullmatch(v[k]) for k in ("fil_sha256", "pakke_sha256") if k in v)
-            and isinstance(v.get("registreret", True), bool) for v in i.values()), "KAEDE_FROSSEN_AFVIGER", f"{INDEKS} er ugyldig")
+            and isinstance(v.get("registreret", True), bool) and _input_sha_gyldig(v.get("input_sha256", {})) for v in i.values()),
+          "KAEDE_FROSSEN_AFVIGER", f"{INDEKS} er ugyldig")
         return i
 
     def frys(self, filnavn: str, raa: bytes, **felter) -> Path:
@@ -1193,20 +1201,25 @@ class _Rygrad:
               f"{trin['navn']}: import_id eller koersel er ikke kørslens")
         return kort
 
-    def relationspersona_manifest(self, trin: dict) -> "tuple[bytes, dict]":
-        """Relationspersonaernes skelet-manifest fra udtrækket (--relationspersona-manifest, sha-pinnet): formen er manifestformens
-        (rygrad_udvaelg), kørslens import og klasse skelet; profilen er relationsprofilen (kilde, profil-sha) og tællingen `relation_personas`
-        er antallet af operationer (profilens to basistællinger er 0)."""
+    def _relationspersona_bytes(self) -> bytes:
+        """Manifestfilens bytes; sha'en er et krav (en sti uden sha er ikke pinnet), også når driveren kaldes som API."""
         sti, sha = self.filer["relationspersona"]
         _krav(sti is not None, "KAEDE_RELATIONSPERSONA_MANGLER",
               "angiv --relationspersona-manifest og --relationspersona-manifest-sha256: manifestet kommer fra udtrækket, ikke fra databasen")
-        raa = _laes_bytes(sti, sha, "KAEDE_RELATIONSPERSONA_UGYLDIG")
+        _krav(isinstance(sha, str) and HEX64.fullmatch(sha), "KAEDE_RELATIONSPERSONA_UGYLDIG", "--relationspersona-manifest-sha256 mangler")
+        return _laes_bytes(Path(sti), sha, "KAEDE_RELATIONSPERSONA_UGYLDIG")
+
+    def relationspersona_manifest(self, trin: dict) -> "tuple[bytes, dict]":
+        """Relationspersonaernes skelet-manifest fra udtrækket (--relationspersona-manifest, sha-pinnet): formen er manifestformens
+        (rygrad_udvaelg), kørslens import og klasse skelet; profilen er relationsprofilen (kilde, profil-sha) og tællingen `relation_personas`
+        er antallet af operationer (profilens to basistællinger er 0). Et manifest uden operationer er gyldigt; `bygg` giver så trin_tomt."""
+        raa = self._relationspersona_bytes()
         try:
             m = strict_json_loads(raa.decode("utf-8"))
         except (ValueError, UnicodeError):
             raise KaedeFejl("KAEDE_RELATIONSPERSONA_UGYLDIG", f"{trin['navn']}: ikke JSON") from None
         self.valider_udvaelg(trin, {"import_id": self.import_id, "koersel": self.koersel, "kort": [], "manifest": m})
-        ok = (isinstance(m.get("operations"), list) and m["operations"] and m.get("operationsklasse") == bim.SKELET
+        ok = (isinstance(m.get("operations"), list) and m.get("operationsklasse") == bim.SKELET
               and all(isinstance(o, dict) and o.get("dependency_class") in trin["klasser"] for o in m["operations"])
               and "koersel" not in m and isinstance(m.get("import"), dict) and m["import"].get("id") == self.import_id
               and isinstance(m.get("provenance"), dict) and isinstance(m["provenance"].get("database_preview_sha256"), str))
@@ -1217,6 +1230,8 @@ class _Rygrad:
             raise KaedeFejl("KAEDE_PROFIL_UGYLDIG", f"{RELATIONSPERSONA_PROFIL}: {fejl}") from None
         _krav({"profile_id": profil["profile_id"], "profile_sha256": profil["profile_sha256"]} in self.pakke["profiles"],
               "KAEDE_PROFIL_AFVIGER", f"{RELATIONSPERSONA_PROFIL} står ikke i afgørelsespakken med samme sha")
+        _krav(profil["source_id"] == self.kp["source_id"], "KAEDE_PROFIL_AFVIGER",
+              f"{RELATIONSPERSONA_PROFIL}: relationsprofilens source_id er ikke importens")
         src = m.get("source")
         _krav(isinstance(src, dict) and src.get("id") == profil["source_id"] and src.get("profile_id") == profil["profile_id"]
               and src.get("profile_sha256") == profil["profile_sha256"], "KAEDE_PROFIL_AFVIGER",
@@ -1228,7 +1243,8 @@ class _Rygrad:
 
     def bygg(self, trin: dict) -> "tuple[bytes, dict] | None":
         if trin.get("fil") == "relationspersona":
-            return self.relationspersona_manifest(trin)
+            raa, m = self.relationspersona_manifest(trin)
+            return (raa, m) if m["operations"] else None   # 0 operationer: intet skrives (trin_tomt)
         data = _psql_json(self.psql, HER / trin["udvaelger"], self.vars(koersel=str(self.koersel)), "KAEDE_UDVAELG_FEJL",
                           trin["navn"])
         kort = self.valider_udvaelg(trin, data)
@@ -1244,23 +1260,45 @@ class _Rygrad:
             slettes = any(bim.OPERATIONSKLASSE.get(k) == bim.SLETTES for k in trin["klasser"])
             preview = {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": elementer}
             m = bim.build_manifest(self.pakke, {**self.kp, "klasser": list(trin["klasser"])}, preview, import_id=self.import_id,
-                                   kun_elementer=True, koersel=self.koersel if slettes else None)
+                                   kun_elementer=True, koersel=self.koersel if slettes else None, inputfiler=self.input_shas(trin))
         if not m["operations"]:
             return None
         return bim.artifact_tekst(m).encode("utf-8"), m
 
-    def godkendelse_input(self) -> dict:
-        """Redaktørens dispositioner (hovedpost, ægteskab, klausul) og forældreparrene (krydstjek_placering.foraeldre_par_dispositioner) står
-        ikke i databasen: de kommer i en pinnet fil {"disposition": [...], "par": [...]}. To tomme lister er et eksplicit »ingen«; uden fil
-        stopper kæden (en manglende disposition ville først vise sig som et dækningshul, når godkendelsen er anvendt)."""
+    def _godkendelse_input_bytes(self) -> bytes:
         sti, sha = self.filer["godkendelse_input"]
         _krav(sti is not None, "KAEDE_GODKENDELSE_INPUT_MANGLER",
               "angiv --godkendelse-input og --godkendelse-input-sha256: dispositionerne og forældreparrene står ikke i databasen")
         _krav(isinstance(sha, str) and HEX64.fullmatch(sha), "KAEDE_GODKENDELSE_INPUT_UGYLDIG", "--godkendelse-input-sha256 mangler")
-        d = _laes_json(Path(sti), "KAEDE_GODKENDELSE_INPUT_UGYLDIG", sha=sha)
+        return _laes_bytes(Path(sti), sha, "KAEDE_GODKENDELSE_INPUT_UGYLDIG")
+
+    def godkendelse_input(self) -> dict:
+        """Redaktørens dispositioner (hovedpost, ægteskab, klausul) og forældreparrene (krydstjek_placering.foraeldre_par_dispositioner) står
+        ikke i databasen: de kommer i en pinnet fil {"disposition": [...], "par": [...]} (skrevet af byg_godkendelse_input.py). To tomme lister
+        er et eksplicit »ingen«; uden fil stopper kæden (en manglende disposition ville først vise sig som et dækningshul, når godkendelsen
+        er anvendt)."""
+        raa = self._godkendelse_input_bytes()
+        try:
+            raw = raa.decode("utf-8")
+            strict_json_loads(raw)
+            d = json.loads(raw)
+        except (ValueError, UnicodeError):
+            raise KaedeFejl("KAEDE_GODKENDELSE_INPUT_UGYLDIG", "filen er ikke JSON") from None
         _krav(isinstance(d, dict) and set(d) == {"disposition", "par"} and isinstance(d["disposition"], list) and isinstance(d["par"], list),
               "KAEDE_GODKENDELSE_INPUT_UGYLDIG", "filen skal være {disposition: [...], par: [...]}")
         return d
+
+    def input_shas(self, trin: dict) -> "dict | None":
+        """sha256 af de pinnede inputfiler, et trin bygges af (V-a): godkendelsen {godkendelse_input, s3_filer}, relationspersonaerne
+        {relationspersona}; ellers None (databasen er trinnets eneste input). Gemmes i indekset ved frysningen og i godkendelsens
+        `provenance`, og sammenlignes ved en genkørsel af et frosset, ikke anvendt trin."""
+        sha = lambda b: hashlib.sha256(b).hexdigest()   # noqa: E731
+        if trin["navn"] == "godkendelse":
+            return {"godkendelse_input": sha(self._godkendelse_input_bytes()),
+                    "s3_filer": sorted(sha(_laes_bytes(Path(x), None, "KAEDE_S3_MANIFEST_MANGLER")) for x in self.filer["s3_manifester"])}
+        if trin.get("fil") == "relationspersona":
+            return {"relationspersona": sha(self._relationspersona_bytes())}
+        return None
 
     def oprettelsesposter(self, stamtavle_personas: list) -> dict:
         """{klynge_id: persona_key} for led A's klynger med flere medlemmer: oprettelsesposten er medlemmet med stamtavleplacering (B7).
@@ -1295,13 +1333,20 @@ class _Rygrad:
     def godkendelse_element(self, data: dict) -> dict:
         """Godkendelsen som ét element: alle kendte dispositioner (identitet fra gate A, dødsgrundlag og slægt fra udvælgeren, resten fra
         --godkendelse-input); S3-manifesterne fra filerne og oprettelsesposterne fra gaten og databasens stamtavleplaceringer."""
-        inp = self.godkendelse_input()
-        s3 = self.s3_manifester(data["s3_manifester"])
+        # Rækkerne og kortene bygges før filerne kræves, så et menneske ser de åbne kort, selv om en inputfil mangler (MINDRE 3):
+        # kortene opstår af gaten, dødsgrundlaget og slægten, ikke af filens dispositioner og par.
+        try:
+            inp, fil_fejl = self.godkendelse_input(), None
+        except KaedeFejl as fejl:
+            inp, fil_fejl = {"disposition": [], "par": []}, fejl
         dispositioner = bim.dispositioner_fra_pakke(
             self.pakke_a, gate=self.gates["A"], doedsgraense=self.kp["doedsgraense"],
             oprettelsesposter={**self.oprettelsesposter(data["stamtavle_personas"]), **data["oprettelsesposter"]},
             doedsgrundlag=data["doedsgrundlag"], slaegt=data["slaegt"], elementer=[*data["disposition"], *inp["disposition"]],
             par=[*data["par"], *inp["par"]])
+        if fil_fejl is not None:
+            raise fil_fejl
+        s3 = self.s3_manifester(data["s3_manifester"])
         sha = package_sha256(self.pakke_a)
         return {"noegle": {"afgoerelse_sha256": sha}, "dependency_class": "import_godkendelse",
                 "grundlag": {"s3_pakke_sha256": self.s3_pakke_sha, "afgoerelse_sha256": sha,
@@ -1354,8 +1399,18 @@ class _Rygrad:
             _krav(self.indeks[filnavn].get("pakke_sha256") == pakke_sha, "KAEDE_PAKKE_AENDRET",
                   f"{filnavn} er frosset ud fra en anden afgørelsespakke og er ikke anvendt; slet "
                   f"{self.frossen.relative_to(self.basis)}/{filnavn} for at bygge trinnet igen")
+            bundet = self.indeks[filnavn].get("input_sha256")
+            if bundet is not None:   # V-a: de pinnede inputfiler (godkendelse, S3-filer, relationspersonaer) er de frosnes
+                try:
+                    nu = self.input_shas(trin)
+                except KaedeFejl as fejl:
+                    nu = f"kan ikke bekræftes ({fejl.kode})"
+                _krav(nu == bundet, "KAEDE_INPUT_AENDRET",
+                      f"{filnavn} er frosset ud fra andre inputfiler end de nuværende og er ikke anvendt; slet "
+                      f"{self.frossen.relative_to(self.basis)}/{filnavn} for at bygge trinnet igen")
         if self.modus == "apply" and frisk:   # først nu, efter en prøve der kunne køre: det bygget fryses
-            sti = self.frys(filnavn, raa, pakke_sha256=pakke_sha)
+            ins = self.input_shas(trin)
+            sti = self.frys(filnavn, raa, pakke_sha256=pakke_sha, **({"input_sha256": ins} if ins is not None else {}))
             argv[1] = str(sti)
         if proeve == "already_applied" or self.modus == "dry-run":
             return
@@ -1479,6 +1534,8 @@ def main(argv: "list[str] | None" = None, runner: Runner = standard_runner, psql
                             and args.godkendelse_input_sha256 and args.relationspersona_manifest and args.relationspersona_manifest_sha256):
         parser.error("--rygrad kræver --afgoerelser, --afgoerelser-sha256, --s3-pakke-sha256, --godkendelse-input, --godkendelse-input-sha256, "
                      "--relationspersona-manifest og --relationspersona-manifest-sha256")
+    if args.rygrad and args.stop_foer_s4:
+        parser.error("--rygrad og --stop-foer-s4 udelukker hinanden (L1b kører først, når S4 er kørt)")
     modus = "apply" if args.apply else "dry-run"
     try:
         resultat = koer_kaede(Path(args.kaede), modus="apply" if args.apply else "dry-run", runner=runner, psql=psql,

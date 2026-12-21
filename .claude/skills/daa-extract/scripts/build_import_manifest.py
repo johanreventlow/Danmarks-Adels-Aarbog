@@ -1341,8 +1341,11 @@ def _identitetsraekker(gate: dict, pakke: dict, oprettelsesposter: dict) -> list
                    kode="MANIFEST_GATE_LED")
     aabne = kg.aabne_kort(gate, pakke)  # tjekker også, at pakken bærer gatens poster uændret (GateFejl GATE_PAKKE_AFVIGER)
     if aabne:
+        # Samme form som de andre arters kort ({art, noegle, grund, input_sha256}); gatens rigere kort (kandidater) står i gate-trinnet.
+        kort = [{"art": "identitet", "noegle": kg.persona_noegle(k["persona_key"]), "grund": f"identitet: {k['persona_key']}",
+                 "input_sha256": k["input_sha256"]} for k in aabne]
         raise ManifestFejl("MANIFEST_KORT_AABENT", f"identitet: {len(aabne)} åbne kort, første {aabne[0]['persona_key']}",
-                           art="identitet", aabne_kort=aabne)
+                           art="identitet", aabne_kort=kort)
     valg: dict[str, tuple[str, dict]] = {}
     for m, k in kg.alle_personer(gate):
         if k["udfald"] == "samme_klynge":
@@ -1777,7 +1780,9 @@ def _operationsmetadata(klasser: set, koersel: Any) -> dict:
 
 
 def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id: str,
-                   kun_elementer: bool = False, koersel: int | None = None) -> dict:
+                   kun_elementer: bool = False, koersel: int | None = None, inputfiler: dict | None = None) -> dict:
+    """`inputfiler` ({navn: hex64 | [hex64]}) er sha'erne af de pinnede inputfiler, manifestet er bygget af; de står i `provenance`
+    (R sender den aldrig til serveren), så manifestets sha binder dem (kædedriverens V-a)."""
     if not _uuid(import_id):
         raise ManifestFejl("MANIFEST_IMPORT_ID_UGYLDIG", "import_id skal være en uuid med små bogstaver")
     aktuelle_profiler = _valider_profil(profil)
@@ -1886,6 +1891,7 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
             "profil_sha256": _sha(profil_normaliseret),
             "database_preview_sha256": _sha(preview_normaliseret),
             "afgoerelser": {"skrevet": len(operationer), "sprunget_over": sprunget},
+            **({"input_sha256": inputfiler} if inputfiler is not None else {}),
         },
     }
     manifest["manifest_content_sha256"] = _sha(manifest)

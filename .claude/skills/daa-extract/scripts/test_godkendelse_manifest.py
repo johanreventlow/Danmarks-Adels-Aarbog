@@ -243,6 +243,15 @@ def test_aabent_kort_stopper_med_arten():
         assert e.kode == "MANIFEST_KORT_AABENT" and e.args[0].split(": ")[1].startswith(art), art
 
 
+def test_aabent_identitetskort_har_de_andre_arters_form():
+    # MINDRE 4: {art, noegle, grund, input_sha256} som doedsgrundlag og disposition (ikke gatens kort med klynge_id og kandidater).
+    gate, pakke = _pakke()
+    e = _kode(lambda: _disp(gate, _afg_uden(pakke, 0)))
+    assert e.kode == "MANIFEST_KORT_AABENT" and e.art == "identitet"
+    assert e.aabne_kort == [{"art": "identitet", "noegle": kg.persona_noegle("rygrad:p-4"), "grund": "identitet: rygrad:p-4",
+                             "input_sha256": kg.aabne_kort(gate, _afg_uden(pakke, 0))[0]["input_sha256"]}]
+
+
 def test_forældet_kort_lukker_ikke():
     gate, pakke = _pakke()
     pakke["afgoerelser"][2]["input_sha256"] = H("9")
