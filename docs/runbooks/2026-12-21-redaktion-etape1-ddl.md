@@ -84,6 +84,9 @@ Det kontrollerer scriptet:
 | `MAAL historik_…_median` | Højst **700 ms**, ellers `STOP E1_LANGSOM` |
 | `ANTAL uden_subjekt_ufundet`, `ANTAL handling_flere_poster`, `ANTAL handling_faa_poster_…` | 0, ellers `BEMÆRK E1_TAL`; se nedenfor |
 
+**Se selv efter ét tal:** `ANTAL bogens_uden_for_spaerring` skal være **7** (4 `henviser_til`, 2 `fejlpost_af`, 1 `gren_af`). Det er
+bogens forbindelser, som spærringen ikke dækker. Er tallet et andet, så vis det; det stopper ikke udrulningen, men skal afgøres før PR 3.
+
 **De 700 ms** er et groft skøn, fordi din maskine ikke er prods. Det rigtige krav er 1 sekund og måles i prod bagefter. Kommer
 `E1_LANGSOM`, går opgaven tilbage til udvikling (Task 9: måske et indeks). Så kommer der en ny version med nye kontroltal og en ny
 CI-kørsel, og du begynder forfra.
@@ -232,7 +235,7 @@ zsh tools/redaktion-etape1-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det
 | blokken `redaktion-etape1` i `db-migrations.sql` | `4848e03e9913490d97711696f46fb0c2e4baa95497f8920fd7f92d0eba049d97` |
 | verify-enheden `redaktion-etape1` i `db-verify.sql` | `db025cc4c72ce341831f4b14118d6ea2b2c65bbab9cc6af608e5b19c3d79c946` |
 | `tools/redaktion-etape1-ddl/foer.sql` | `793c4129b160798c2f07395e9fc88ec58f5adcf8f32203f4955e125e033e36d7` |
-| `tools/redaktion-etape1-ddl/maal.sql` | `6ae0c1d344efb2ce01aec3b6f07909840a91dc04146009dc9e36f2c85e2541c7` |
+| `tools/redaktion-etape1-ddl/maal.sql` | `b9be60905c8518152076c673321448e1ef4ff629f7b2b5a7a03800a8a38d0191` |
 | `docs/runbooks/2026-12-21-redaktion-etape1-ddl-fortryd.sql` | `e4f8dba4c5372713b25d068e0426b22d16b0fc1b0b6cce4780877c09ee741fae` |
 
 - Ændres en af dem, opdateres værdien her og i scriptet i samme commit, og `tools/redaktion-etape1-ddl/proev-lokalt.sh` køres igen.

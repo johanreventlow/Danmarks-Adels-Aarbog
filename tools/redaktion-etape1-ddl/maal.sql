@@ -177,7 +177,14 @@ SELECT 'ANTAL ' || a.navn || ' ' || a.n::bigint FROM (VALUES
   (12, 'oprindelse_bog', (SELECT count(*) FROM public.red_relation_oprindelse(:'maal_rel') o WHERE o.oprindelse = 'bog')),
   -- Hver af bogens relationer holdes op mod disse sæt; er der ingen, siger målingen af relation_oprindelse intet.
   (13, 'saet_tilfoej_ejerforhold', (SELECT count(*) FROM public.change_set cs WHERE cs.operation = 'red_tilfoej_ejerforhold')),
-  (14, 'min_handling_med_noegle', (:'maal_noegle' <> '')::int::bigint)
+  (14, 'min_handling_med_noegle', (:'maal_noegle' <> '')::int::bigint),
+  -- Bogens relationer (en uforanderlig påstand), som spærringen i red_slet_relation ikke dækker: andre typepar end dens fire.
+  -- samme_som og ikke_samme_som har egne funktioner. Ventet i prod: 7 (runbookens afsnit 3).
+  (15, 'bogens_uden_for_spaerring', (SELECT count(*) FROM public.relation r
+     WHERE ((r.subjekt_type = 'person' AND r.objekt_type IN ('organisation','estate','historical_event'))
+            OR (r.subjekt_type = 'estate' AND r.objekt_type = 'estate')) IS NOT TRUE
+       AND (r.rolle IN ('samme_som','ikke_samme_som')) IS NOT TRUE
+       AND EXISTS (SELECT 1 FROM public.assertion a WHERE a.target_type = 'relation' AND a.target_id = r.id AND a.uforanderlig IS NOT FALSE)))
 ) a(nr, navn, n) ORDER BY a.nr;
 
 -- Sæt uden subjekt fra de 25 kaldesteder (24 operationer), der åbner et sæt uden id. uden_subjekt_ufundet: sættet har en hændelse
