@@ -1288,3 +1288,37 @@ def test_codex1_aendret_identitetsvalg_efter_frosset_godkendelse_stopper(tmp_pat
     m.pakke([m.kort_afg(noegle, sha, "kort_samme:101"), koen], "tilfoejet.json")
     res = m.koer("apply", runner, Psql(IMPORT_ID), FastGate(gd))
     assert res["stoppet_ved"] != "godkendelse" and res["status"] == "venter_paa_autorisation", res
+
+
+def test_codex4_kandidatdrift_efter_frosset_gate_stopper_foer_hovedgodkendelsen(tmp_path):
+    # Fund 4: første --apply finder ingen kandidater og fryser gate A (registreret: true); godkendelsen venter på autorisation. Inden
+    # genkørslen er en prod-person oprettet, som nu ville være kandidat: den frosne gate må ikke godkende ny_person uden at blive kontrolleret.
+    m = Miljoe(tmp_path)
+    res = m.koer("apply", Runner(), Psql(IMPORT_ID), Gate())
+    assert res["status"] == "venter_paa_autorisation" and res["stoppet_ved"] == "godkendelse", res
+    assert read(_frossen(tmp_path) / rc.INDEKS)["gate-A.json"]["registreret"] is True    # frosset og registreret
+    write(tmp_path / rc.RYGRAD_AUTORISATIONER, {"godkendelse": {"manifest_sha256": res["trin"][-1]["manifest_sha256"],
+                                                                "authorization": {"id": str(uuid.uuid4())}}})
+    gd, _, _ = _kort_gate(303)
+    runner, log = Runner(), []
+    res = m.koer("apply", runner, Psql(IMPORT_ID, log=log), FastGate(gd))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse", res
+    assert res["fejl"].startswith("KAEDE_KANDIDATGRUNDLAG_AENDRET") and "slet rygrad/k1/gate-A.json" in res["fejl"]
+    assert "01-godkendelse" not in runner.anvendte() and GATE_FIL in [e[0] for e in log]
+    # Uændret kandidatgrundlag: godkendelsen anvendes.
+    runner = Runner()
+    res = m.koer("apply", runner, Psql(IMPORT_ID), Gate())
+    assert runner.anvendte() == ["01-godkendelse"] and res["stoppet_ved"] == "accept", res
+
+
+def test_codex4_tom_kandidatliste_kontrolleres_ogsaa(tmp_path):
+    # Også en gate uden registrering (ingen kandidater, registreret: true fra start) kontrolleres før hovedgodkendelsen.
+    m = Miljoe(tmp_path)
+    uden = {**gate_dict("A"), "registrering": []}
+    res = m.koer("apply", Runner(), Psql(IMPORT_ID), FastGate(uden))
+    assert res["stoppet_ved"] == "godkendelse" and read(_frossen(tmp_path) / rc.INDEKS)["gate-A.json"]["registreret"] is True
+    write(tmp_path / rc.RYGRAD_AUTORISATIONER, {"godkendelse": {"manifest_sha256": res["trin"][-1]["manifest_sha256"],
+                                                                "authorization": {"id": str(uuid.uuid4())}}})
+    gd, _, _ = _kort_gate(303)
+    res = m.koer("apply", Runner(), Psql(IMPORT_ID), FastGate(gd))
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_KANDIDATGRUNDLAG_AENDRET"), res

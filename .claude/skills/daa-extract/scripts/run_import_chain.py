@@ -1156,6 +1156,7 @@ class _Rygrad:
         self.filer = {"s3_manifester": [], "godkendelse_input": (None, None), "relationspersona": (None, None), **(filer or {})}
         self.pakke_a: "dict | None" = None
         self.gates: dict = {}
+        self.gate_frossen: dict = {}   #: led -> gaten er læst fra en frossen fil (en tidligere kørsel), ikke eksporteret nu
         self.rapport: list = []
         self.udeladt: dict = {}   #: trinnets navn -> antal poster, udvælgeren udelod (V4; kun et antal, aldrig navne)
         self.frossen = basis / RYGRAD_MAPPE / f"k{koersel}"
@@ -1275,6 +1276,7 @@ class _Rygrad:
         led, filnavn = trin["led"], f"gate-{trin['led']}.json"
         fil = self.frossen / filnavn
         frys = self.modus == "apply"
+        self.gate_frossen[led] = fil.exists()
         if fil.exists():   # frosset: eksporten efter S5 ser importens egne personer og ville give et andet udfald
             raa = self.laes_frossen(filnavn)
             try:
@@ -1532,6 +1534,22 @@ class _Rygrad:
                 "grundlag": {"s3_pakke_sha256": self.s3_pakke_sha, "afgoerelse_sha256": sha,
                              "s3_manifester": s3, "dispositioner": dispositioner}}
 
+    def tjek_kandidatgrundlag(self) -> None:
+        """Codex-review af #786, fund 4: en gate A, der er frosset i en tidligere kørsel, er kun hovedgodkendelsens grundlag, hvis den stadig er
+        gatens udfald: før godkendelsen anvendes, eksporteres og gates der igen (samme profil), og gatens poster i pakken (udfald, klynger,
+        kandidater og kortets input-sha pr. persona) skal være de frosnes. Også en gate uden kandidater kontrolleres: en ny eller rettet
+        prod-person kan være blevet kandidat, og S5 ville ellers oprette en dublet. Designvalg: hele gate-udfaldet sammenlignes (ikke kun
+        eksportens hash), så en ændring uden betydning for importens klynger ikke stopper kæden."""
+        _krav(self.gate is not None, "KAEDE_GATE_MANGLER", "angiv en gate-funktion")
+        eksport = _psql_json(self.psql, HER / "kandidatgate_eksport.sql", self.vars(), "KAEDE_GATE_EKSPORT_FEJL", "led A (aktualitet)")
+        frisk = self.gate(eksport, "A", self.kp["gate"])
+        self.tjek_gate_profil(frisk, "A")
+        tom = {**self.pakke, "runner_output": []}
+        _krav(kg.gate_til_pakke(frisk, tom)["runner_output"] == kg.gate_til_pakke(self.gates["A"], tom)["runner_output"],
+              "KAEDE_KANDIDATGRUNDLAG_AENDRET",
+              "kandidatgrundlaget har ændret sig, siden gate A blev frosset, og hovedgodkendelsen er ikke anvendt; slet "
+              f"{self.frossen.relative_to(self.basis)}/gate-A.json og {self.frossen.relative_to(self.basis)}/01-godkendelse.json og kør igen")
+
     def tjek_identitet_uaendret(self, m: dict) -> None:
         """Codex-review af #786, fund 1: identitetsrækkerne i den frosne (måske anvendte) godkendelse skal være dem, den nuværende pakke giver
         med den frosne gate A. Er godkendelsen anvendt, springer prøven (already_applied) pakketjekket over, og identitetsudvælgeren læser
@@ -1621,6 +1639,8 @@ class _Rygrad:
             argv[1] = str(sti)
         if proeve == "already_applied" or self.modus == "dry-run":
             return
+        if navn == "godkendelse" and self.gate_frossen.get("A"):
+            self.tjek_kandidatgrundlag()
         a = self.autor.get(navn)
         if a is None or a["manifest_sha256"] != filsha:
             post["status"] = None
