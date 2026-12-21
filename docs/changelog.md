@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-21 — Redaktionen kan oprette en forældrefamilie med kun én kendt forælder
+
+Databaseændring: blokken `red-opret-foraeldrefamilie` (venter på prod-DDL). Spec:
+`docs/superpowers/specs/2026-12-20-red-opret-foraeldrefamilie-design.md`.
+
+- **Ny redaktørfunktion `red_opret_foraeldrefamilie(p_foraelder)`:** opretter en familie af typen `union` med én
+  partner og returnerer dens id. Barnet knyttes bagefter med `red_tilfoej_foraeldre_paastand`, og den anden forælder
+  kan tilføjes senere med `red_tilfoej_partner`. Ændringen kan fortrydes som andre ændringssæt.
+- Kun redaktionen kan kalde den (EXECUTE til `authenticated`, ingen anon-grant). `red_opret_union` er uændret og
+  kræver stadig to parter. Ingen klient kalder funktionen endnu.
+
 ## 2026-12-20 — Import af nye slægter kan nu fortrydes som helhed (7b L1b i prod)
 
 Databaseændring: blokkene `import-rygrad-l1b` (PR #725) og `import-fortryd-l1b` (PR #732), `docs/database-current-state.md`
