@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
-import type { FeltEvidens, Oplysning } from '../../data/redaktionRead';
+import { FAKTATYPER_MED_STED, type FeltEvidens, type Oplysning } from '../../data/redaktionRead';
 import { Border, Colors, Radius } from '../../theme/tokens';
 import { Body, BtnLabel, Mono, Serif } from '../Typography';
 
@@ -10,7 +10,9 @@ export type FaktaAction =
   | { type: 'redigér'; assertionId: number; felt: string; vaerdi: string; kilde?: string; dato?: string }
   | { type: 'slet'; assertionId: number }
   // tilføj = operation A: ny oplysning til DETTE fact (fact-målrettet, fact-kardinalitet).
-  | { type: 'tilføj'; factId: number; felt: string; vaerdi: string; kilde?: string; dato?: string };
+  | { type: 'tilføj'; factId: number; felt: string; vaerdi: string; kilde?: string; dato?: string }
+  // skiftSted (#775): åbner stedarket for DETTE faktum; ingen kilde kræves.
+  | { type: 'skiftSted'; factId: number; stedId: number | null; stedNavn: string | null; label: string };
 
 // Inline-editor tilstand: hvilken oplysning redigeres (assertionId) eller 'ny'
 type EditState = { mode: 'redigér'; assertionId: number } | { mode: 'tilføj' } | null;
@@ -75,6 +77,18 @@ export function FaktaKort({ felt, evidens, onAction, hideFeltLabel = false, labe
       </Pressable>
       {open ? (
         <View>
+          {evidens && evidens.factId > 0 && FAKTATYPER_MED_STED.has(evidens.faktatype) ? (
+            <View style={styles.stedRad}>
+              <Body size={13} color={Colors.inkMuted} style={{ flex: 1 }}>
+                {evidens.stedId != null ? `Sted: ${evidens.stedNavn ?? `#${evidens.stedId}`}` : 'Sted: intet'}
+              </Body>
+              <Pressable accessibilityRole="button" onPress={() => onAction({
+                type: 'skiftSted', factId: evidens.factId, stedId: evidens.stedId ?? null, stedNavn: evidens.stedNavn ?? null,
+                label: label ?? felt })}>
+                <Mono size={10} color={Colors.bordeaux}>Skift sted</Mono>
+              </Pressable>
+            </View>
+          ) : null}
           {(evidens?.oplysninger ?? []).map((o) => {
             const isEditing = editState?.mode === 'redigér' && editState.assertionId === o.assertionId;
             return (
@@ -226,6 +240,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: Border.light, borderRadius: Radius.badge + 1, padding: 10, marginTop: 8 },
   oplKonkl: { backgroundColor: Colors.successTint, borderColor: 'rgba(31,91,58,0.32)' },
   addBtn: { paddingVertical: 10, marginTop: 4 },
+  stedRad: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
   inlineEditor: {
     backgroundColor: Colors.surfaceGround,
     borderWidth: 1,

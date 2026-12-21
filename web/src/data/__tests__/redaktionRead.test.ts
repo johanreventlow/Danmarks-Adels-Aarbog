@@ -128,6 +128,26 @@ describe('joinEvidence: ukendte slags oplysninger', () => {
   });
 });
 
+describe('joinEvidence: sted på faktum (#775)', () => {
+  it('fører sted_id og stedets navn med; faktum uden sted får null/null (også ukendte slags)', () => {
+    const ev = joinEvidence({
+      facts: [
+        { id: 7, faktatype: 'fødsel', sted_id: 41, place: { navn: 'Opdigtby Kirke' } },
+        { id: 8, faktatype: 'død' },
+        { id: 9, faktatype: 'titel', sted_id: null, place: null },
+        { id: 10, faktatype: 'opdigtet_slags', sted_id: 42, place: { navn: 'Fiktivgaard' } },
+      ],
+      assertions: [], conclusions: [], citations: [], koen: null,
+    });
+    const alle = Object.values(ev.felter).flat();
+    const pr = (id: number) => alle.find((f) => f.factId === id);
+    expect(pr(7)).toMatchObject({ stedId: 41, stedNavn: 'Opdigtby Kirke' });
+    expect(pr(8)).toMatchObject({ stedId: null, stedNavn: null });
+    expect(pr(9)).toMatchObject({ stedId: null, stedNavn: null });
+    expect(ev.ukendte?.[0]).toMatchObject({ stedId: 42, stedNavn: 'Fiktivgaard' });
+  });
+});
+
 describe('hændelses-tidslinje', () => {
   it('mapper også skjulte og fletter fact-kobling uden dublet, NULL sidst', () => {
     const hs = mapHaendelser([
@@ -137,7 +157,7 @@ describe('hændelses-tidslinje', () => {
     ] as never);
     expect(hs[0]).toMatchObject({ feedStatus: 'skjult', sourceId: 5, sourceTitel: 'DAA', side: '2' });
     const evidence = { koen: null, felter: { foedt: [{ felt: 'foedt', faktatype: 'fødsel', factId: 7,
-      konklusionAssertionId: 70, uenig: false, oplysninger: [{ assertionId: 70, vaerdi: '1600', erKonklusion: true,
+      konklusionAssertionId: 70, uenig: false, stedId: null, stedNavn: null, oplysninger: [{ assertionId: 70, vaerdi: '1600', erKonklusion: true,
         dato: { min: '1600-01-01', max: '1600-12-31', qualifier: null, raw: '1600' }, kilder: [] }] }] } };
     const out = buildTidslinje(hs, evidence);
     expect(out.map((p) => p.id)).toEqual(['h:1', 'f:7', 'h:3']);

@@ -83,7 +83,7 @@ function oplysning(over: Partial<Oplysning> = {}): Oplysning {
 }
 const foedt = (o: Oplysning): FeltEvidens => ({
   felt: 'foedt', faktatype: 'fødsel', factId: 90311, // positiv: factId <= 0 er Redaktions pladsholder for »intet fakta endnu«
-  konklusionAssertionId: o.assertionId, oplysninger: [o], uenig: false,
+  konklusionAssertionId: o.assertionId, oplysninger: [o], uenig: false, stedId: null, stedNavn: null,
 });
 const medFoedt = (o: Oplysning) => mocks.fetchPersonEvidence.mockResolvedValue({ felter: { foedt: [foedt(o)] }, koen: null });
 
