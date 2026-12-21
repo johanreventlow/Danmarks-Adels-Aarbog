@@ -5250,9 +5250,9 @@ END $t$;
 
 -- =====================================================================================================================
 -- Gruppe ingen_rester (#552, redaktionens historik): efter en fuld sletning viser red_historik og red_min_handling intet
--- om P. Slettegrafens
--- S52b lader et blandet ændringssæts overskrift stå, når sættet også har andres hændelser: resuméet kan bære P's navn og
--- subjektet P's id, og en historie om en anden person kan nævne P. Hverken resumé, id eller historiens tekst må nå svaret.
+-- om P. Slettegrafens S52b lader et blandet ændringssæts overskrift stå, når sættet også har andres hændelser: resuméet
+-- kan bære P's navn og subjektet P's id, og en historie om en anden person kan nævne P. Hverken resumé, id eller
+-- historiens tekst må nå svaret.
 -- P får navnet »Eksempel Slettesen« i gruppens egen kopi; A er fixturens »tredje«.
 -- =====================================================================================================================
 \if :g_ingen_rester

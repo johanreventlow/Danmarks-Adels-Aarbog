@@ -3,7 +3,8 @@
 -- Redaktionens tillid, etape 1 (#552, spec 2026-12-20 afsnit 4): ændringssættet husker klientens handlingsnøgle.
 -- begin_change_set gemmer headeren x-daa-handling (en uuid) i change_set.handling_noegle, når sættet oprettes; et genbrugt
 -- sæt beholder sin nøgle, og en tom, ugyldig eller manglende værdi bliver NULL uden at stoppe skrivningen.
--- red_min_handling slår redaktørens egne sæt op på nøglen (sidste halvdel). Kør på en base bygget af schema.sql, db-migrations.sql og db-rls.sql. Alt rulles tilbage. Opdigtede data (negative id'er).
+-- red_min_handling slår redaktørens egne sæt op på nøglen (sidste halvdel). Kør på en base bygget af schema.sql,
+-- db-migrations.sql og db-rls.sql. Alt rulles tilbage. Opdigtede data (negative id'er).
 
 BEGIN;
 
@@ -297,6 +298,7 @@ BEGIN
   PERFORM pg_temp.tn_lig(v->'saet'->0->>'id', v_cs::text, 'slettet_post_udelades id');
   PERFORM pg_temp.tn_lig(v->'saet'->0->>'poster', '[{"id": -55202, "navn": "Anna Eksempel", "type": "person"}]', 'slettet_post_udelades poster');
   PERFORM pg_temp.tn_lig(v->'saet'->0->>'antal_poster', '1', 'slettet_post_udelades antal_poster');
+  PERFORM pg_temp.tn_lig(v->'saet'->0->>'antal_linjer', '1', 'slettet_post_udelades antal_linjer');
 END
 $slettet_post_udelades$;
 
