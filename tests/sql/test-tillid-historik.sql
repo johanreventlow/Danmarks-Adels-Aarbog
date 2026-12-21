@@ -1334,6 +1334,8 @@ BEGIN
   PERFORM pg_temp.th_h('red_rediger_story', 'tekst', format('public.red_rediger_story(%s, %L, %L)', v_s, 'Rettet eksempelfortælling', 'Eksempel'));
   PERFORM pg_temp.th_h('red_set_story_kilder', 'nye', format('public.red_set_story_kilder(%s, %L)', v_s, '[{"source_id": -55441, "side": "1"}]'));
   PERFORM pg_temp.th_h('red_set_story_kilder', 'erstat', format('public.red_set_story_kilder(%s, %L)', v_s, '[{"source_id": -55442, "side": "2"}]'));
+  PERFORM pg_temp.th_h('red_set_story_kilder', 'mange', format('public.red_set_story_kilder(%s, %L)', v_s,
+    '[{"source_id": -55441, "side": "1"}, {"source_id": -55441, "side": "2"}, {"source_id": -55442, "side": "3"}, {"source_id": -55442, "side": "4"}]'));
   PERFORM pg_temp.th_h('red_set_story_status', 'publiceret', format('public.red_set_story_status(%s, %L)', v_s, 'publiceret'));
   -- Kun en kladde, der aldrig har været publiceret, kan slettes (her uden kilder; med kilder: kaskade_uden_handling).
   v_s := pg_temp.th_h('red_opret_story', 'kladde', format('public.red_opret_story(%L, -55618, %L)', 'person', 'Anden eksempelfortælling'));
@@ -1377,6 +1379,11 @@ BEGIN
     '[{"tier": "thumb", "storage_path": "eksempel/55602-t.jpg", "mime": "image/jpeg"}]'));
   PERFORM pg_temp.th_h('red_set_media_rettigheder', 'med licens', format('public.red_set_media_rettigheder(%s, %L, true, %L)', v_m, 'fri', 'Eksempellicens'));
   PERFORM pg_temp.th_h('red_saet_portraet', 'sæt', format('public.red_saet_portraet(-55622, %s)', v_m));
+  -- Status og flag er uændrede, så mediets række logges ikke: kun de tre oplysninger.
+  PERFORM pg_temp.th_h('red_set_media_rettigheder', 'kun oplysninger', format('public.red_set_media_rettigheder(%s, %L, true, %L, %L, %L)', v_m, 'fri', 'Anden eksempellicens', 'Eksempelhenvisning', 'Eksempeltilladelse'));
+  -- Et skift rører begge portrætters relationer, men kun én person.
+  INSERT INTO public.relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES ('person', -55622, 'media', -55461, 'afbildet');
+  PERFORM pg_temp.th_h('red_saet_portraet', 'skift', 'public.red_saet_portraet(-55622, -55461)');
   PERFORM pg_temp.th_h('red_saet_portraet', 'ryd', 'public.red_saet_portraet(-55622)');
   SELECT r.id INTO v_r FROM public.relation r WHERE r.subjekt_type = 'person' AND r.subjekt_id = -55622 AND r.objekt_type = 'media' AND r.objekt_id = v_m::bigint;
   PERFORM pg_temp.th_h('red_slet_medierelation_uden_evidens', 'afbildet', format('public.red_slet_medierelation_uden_evidens(%s)', v_r));
@@ -1384,6 +1391,8 @@ BEGIN
   v_m2 := pg_temp.th_h('red_upload_media', 'med våben', format('public.red_upload_media(%L, %L, %L, %L, p_objekt_type => %L, p_objekt_id => -55601, p_sha256 => %L)',
     'våben', 'Eksempelvåben', 'eksempel/55603.jpg', 'image/jpeg', 'coat_of_arms', repeat('c', 64)));
   PERFORM pg_temp.th_h('red_saet_vaabenmaerke', 'sæt', format('public.red_saet_vaabenmaerke(-55601, %s)', v_m2));
+  INSERT INTO public.relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES ('media', -55461, 'coat_of_arms', -55601, 'afbildet');
+  PERFORM pg_temp.th_h('red_saet_vaabenmaerke', 'skift', 'public.red_saet_vaabenmaerke(-55601, -55461)');
   PERFORM pg_temp.th_h('red_saet_vaaben', 'sæt', format('public.red_saet_vaaben(%L, -55471, -55601)', 'slaegt'));
   PERFORM pg_temp.th_h('red_saet_vaaben', 'skift', format('public.red_saet_vaaben(%L, -55471, -55602)', 'slaegt'));
 
@@ -1418,12 +1427,20 @@ BEGIN
   v_s1 := pg_temp.th_h('kort_placer_gods', 'nyt godssted', format('public.red_placer_gods(-55605, 55.5, 10.5, %L)', 'sikker'));
   PERFORM pg_temp.th_h('kort_placer_sted', 'flyt', format('public.red_placer_sted(%s, 55.6, 10.6, %L)', v_s1, 'omtrentlig'));
 
-  -- Flyttes de sidste fakta fra en relativ henvisning (»sammesteds«), slettes den, og sættet ligner en sammenlægning: hændelsernes
-  -- former er de samme. Kendt rest (#552): handlingen er stadig en, der kan fortrydes, kun navnet er upræcist.
-  INSERT INTO public.place(id, navn, type) VALUES (-55603, 'sammesteds', 'relativ_henvisning');
-  INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id) VALUES (-55613, 'person', -55623, 'død', -55603);
-  v_cs := pg_temp.th_som(format('SELECT public.red_flyt_fakta_sted(ARRAY[-55613]::bigint[], %s)', v_s2));
-  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), 'sted_sammenlaeg', 'flyt_fra_relativ_henvisning');
+  -- Flyttes de sidste fakta fra relative henvisninger (»sammesteds«), slettes de. Det er en flytning og ikke en sammenlægning,
+  -- også når flere slettes i samme kald, og den kan fortrydes.
+  INSERT INTO public.place(id, navn, type) VALUES (-55603, 'sammesteds', 'relativ_henvisning'), (-55604, 'samme kirke', 'relativ_henvisning');
+  INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id) VALUES (-55613, 'person', -55623, 'død', -55603), (-55615, 'person', -55624, 'død', -55604);
+  PERFORM pg_temp.th_h('sted_flyt_fakta', 'fra relative henvisninger', format('public.red_flyt_fakta_sted(ARRAY[-55613, -55615]::bigint[], %s)', v_s2));
+  SELECT p.cs INTO v_cs FROM th_proeve p WHERE p.handling = 'sted_flyt_fakta' AND p.gren = 'fra relative henvisninger';
+  PERFORM pg_temp.th_lig((SELECT count(*)::text FROM public.change_event ce WHERE ce.change_set_id = v_cs AND ce.tabel = 'place' AND ce.op = 'DELETE'), '2', 'flyt_fra_relativ_henvisning (slettede)');
+  PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_cs));
+  PERFORM pg_temp.th_lig((SELECT string_agg(f.sted_id::text, ' ' ORDER BY f.id DESC) FROM public.fact f WHERE f.id IN (-55613, -55615)), '-55603 -55604', 'flyt_fra_relativ_henvisning (fortrudt)');
+
+  -- Står faktaene allerede på stedet, kobles de kun til en navneform: først en ny, så en, der findes.
+  INSERT INTO public.place_navneform(id, place_id, navneform, oprindelse, opslag) VALUES (-55601, v_s2::bigint, 'Eksempelhaverne', 'redaktion', true);
+  PERFORM pg_temp.th_h('sted_flyt_fakta', 'kun ny navneform', format('public.red_flyt_fakta_sted(ARRAY[-55611, -55612]::bigint[], %s, %L)', v_s2, 'Eksempelhavens Kirke'));
+  PERFORM pg_temp.th_h('sted_flyt_fakta', 'skift af navneform', format('public.red_flyt_fakta_sted(ARRAY[-55611, -55612]::bigint[], %s, %L)', v_s2, 'Eksempelhaverne'));
 END
 $steder$;
 
@@ -1496,10 +1513,12 @@ BEGIN
   PERFORM pg_temp.th_lig(
     (SELECT string_agg(DISTINCT p.handling, ' ' ORDER BY p.handling) FROM th_proeve p),
     (SELECT string_agg(DISTINCT h.handling, ' ' ORDER BY h.handling) FROM private.historik_handling_regel() h), 'alle_handlinger (prøvede og regel)');
-  FOR r IN SELECT h.handling, h.kraever, (SELECT string_agg(t, ' ' ORDER BY t COLLATE "C") FROM unnest(h.tabeller) t) AS regel,
-                  (SELECT string_agg(DISTINCT ce.tabel COLLATE "C", ' ' ORDER BY ce.tabel COLLATE "C") FROM th_proeve p JOIN public.change_event ce ON ce.change_set_id = p.cs
+  -- En handling med flere rækker dækker de tabeller, rækkerne har tilsammen. En slettet relativ henvisning har sit eget navn i reglen.
+  FOR r IN SELECT h.handling, (SELECT string_agg(DISTINCT t COLLATE "C", ' ' ORDER BY t COLLATE "C") FROM private.historik_handling_regel() x CROSS JOIN unnest(x.tabeller) t WHERE x.handling = h.handling) AS regel,
+                  (SELECT string_agg(DISTINCT m.tabel COLLATE "C", ' ' ORDER BY m.tabel COLLATE "C") FROM th_proeve p JOIN public.change_event ce ON ce.change_set_id = p.cs
+                     CROSS JOIN LATERAL (SELECT CASE WHEN ce.tabel = 'place' AND ce.op = 'DELETE' AND ce.foer->>'type' = 'relativ_henvisning' THEN 'relativ_henvisning' ELSE ce.tabel END AS tabel) m
                     WHERE p.handling = h.handling) AS maalt
-             FROM private.historik_handling_regel() h ORDER BY h.prioritet, h.handling LOOP
+             FROM (SELECT DISTINCT x.handling FROM private.historik_handling_regel() x) h ORDER BY h.handling LOOP
     PERFORM pg_temp.th_lig(r.maalt, r.regel, format('alle_handlinger (tabellerne for %s)', r.handling));
   END LOOP;
   -- Siden giver det samme som opslaget pr. sæt.
@@ -1516,6 +1535,186 @@ BEGIN
   END LOOP;
 END
 $opgoerelse$;
+
+-- ---------- ceremoni_uden_handling: samme skriver på to forskellige mål i én transaktion er ikke én brugerhandling ----------
+-- begin_change_set genbruger transaktionens sæt, så en ceremoni med mange kald giver ét sæt med skriverens operation og tabeller.
+-- Hver handling med et loft har mindst én række: først fixturerne (opsaet, uden ændringssæt), så de to kald. Hvert kald alene
+-- skal give handlingen, begge i ét sæt ingen. Alt rulles tilbage efter hver række.
+CREATE FUNCTION pg_temp.th_loft(p_handling text, p_gren text, p_opsaet text, p_kald1 text, p_kald2 text) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_kald text; v_cs bigint;
+BEGIN
+  IF p_opsaet IS NOT NULL THEN EXECUTE p_opsaet; END IF;
+  FOREACH v_kald IN ARRAY ARRAY[p_kald1, p_kald2] LOOP
+    BEGIN
+      v_cs := pg_temp.th_som('SELECT public.' || v_kald);
+      PERFORM pg_temp.th_lig(private.historik_handling(v_cs), p_handling, format('ceremoni_uden_handling %s (%s), alene: %s', p_handling, p_gren, v_kald));
+      RAISE EXCEPTION 'rul tilbage' USING ERRCODE = 'TH001';
+    EXCEPTION WHEN SQLSTATE 'TH001' THEN NULL;
+    END;
+  END LOOP;
+  v_cs := pg_temp.th_som('SELECT public.' || p_kald1 || '; SELECT public.' || p_kald2);
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, format('ceremoni_uden_handling %s (%s), to mål i ét sæt', p_handling, p_gren));
+  RAISE EXCEPTION 'rul tilbage' USING ERRCODE = 'TH001';
+EXCEPTION WHEN SQLSTATE 'TH001' THEN NULL;
+END
+$f$;
+
+INSERT INTO public.person(id, levende, staged) SELECT -g, false, false FROM generate_series(55801, 55840) g;
+INSERT INTO public.person_external_id(person_id, source_id, record_key) VALUES (-55807, -55641, 'P7'), (-55808, -55641, 'P8');
+INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype) VALUES (-55801, 'person', -55801, 'titel'), (-55802, 'person', -55802, 'titel'),
+  (-55803, 'person', -55805, 'erhverv'), (-55804, 'person', -55806, 'erhverv'), (-55805, 'person', -55813, 'forældrefamilie'), (-55806, 'person', -55814, 'forældrefamilie');
+INSERT INTO public.family(id, type) SELECT -g, 'vielse' FROM generate_series(55801, 55804) g;
+INSERT INTO public.family_member(family_id, person_id, rolle) VALUES (-55801, -55823, 'partner'), (-55802, -55824, 'partner'), (-55801, -55813, 'barn'), (-55801, -55814, 'barn');
+INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst, objekt_type, objekt_id, uforanderlig) VALUES
+  (-55801, 'fact', -55801, 'eksempeltitel', NULL, NULL, false), (-55802, 'fact', -55802, 'eksempeltitel', NULL, NULL, false),
+  (-55811, 'fact', -55801, 'anden eksempeltitel', NULL, NULL, false), (-55812, 'fact', -55802, 'anden eksempeltitel', NULL, NULL, false),
+  (-55803, 'fact', -55803, 'exempel', NULL, NULL, true), (-55804, 'fact', -55804, 'exempel', NULL, NULL, true),
+  (-55805, 'fact', -55805, 'barn', 'family', -55801, true), (-55806, 'fact', -55806, 'barn', 'family', -55801, true),
+  (-55815, 'fact', -55805, 'barn', 'family', -55802, true), (-55816, 'fact', -55806, 'barn', 'family', -55802, true);
+INSERT INTO public.citation(assertion_id, source_id, citat_tekst) VALUES (-55803, -55441, 'Eksempelcitat'), (-55804, -55441, 'Eksempelcitat');
+INSERT INTO public.conclusion(target_type, target_id, valgt_assertion_id, status) SELECT 'fact', -g, -g, 'afklaret' FROM generate_series(55801, 55806) g;
+INSERT INTO public.narrative(id, subjekt_type, subjekt_id, tekst, privat) VALUES (-55801, 'person', -55801, 'Eksempeltekst', false);
+INSERT INTO public.haendelse(id, subjekt_type, subjekt_id, narrative_id, noegle, klausul) VALUES (-55801, 'person', -55801, -55801, 'a', 'Eksempelklausul'), (-55802, 'person', -55801, -55801, 'b', 'Eksempelklausul');
+INSERT INTO public.story(id, subjekt_type, subjekt_id, tekst, skabt_af) SELECT -g, 'person', -55801, 'Eksempelhistorie', '11000000-0000-0000-0000-00000000ca03' FROM generate_series(55801, 55802) g;
+INSERT INTO public.estate(id, navn, slags) VALUES (-55801, 'Eksempelå', 'gård'), (-55802, 'Eksempelås', 'gård'), (-55803, 'Eksempelbjerg', 'gård'), (-55804, 'Eksempelkrog', 'gård'), (-55805, 'Eksempelbaroniet', 'baroni');
+INSERT INTO public.coat_of_arms(id, blasonering) VALUES (-55801, 'Eksempelskjold'), (-55802, 'Andet eksempelskjold');
+-- En slægt og en linje med samme id: loftet for våben tæller ejerens type og id.
+INSERT INTO public.slaegt(id, navn, sorteringsnavn, slug) VALUES (-55801, 'Eksempelslægten', 'Eksempelslægten', 'eksempelslaegt-55801');
+INSERT INTO public.lineage(id, source_id, kode, navn) VALUES (-55801, -55441, 'II', 'Anden eksempellinje');
+INSERT INTO public.media(id, slags, titel, upload_status) SELECT -g, 'portræt', 'Eksempelfoto', 'klar' FROM generate_series(55801, 55804) g;
+INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle, periode_raw) VALUES
+  (-55801, 'person', -55801, 'estate', -55801, 'ejer', '1700'), (-55802, 'person', -55802, 'estate', -55802, 'ejer', '1710'),
+  (-55803, 'person', -55801, 'organisation', -55601, 'medlem', NULL), (-55804, 'person', -55802, 'organisation', -55601, 'medlem', NULL),
+  (-55805, 'person', -55801, 'media', -55801, 'afbildet', NULL), (-55806, 'person', -55802, 'media', -55802, 'afbildet', NULL),
+  (-55807, 'person', -55801, 'media', -55803, 'afbildet', NULL),
+  (-55808, 'media', -55801, 'coat_of_arms', -55801, 'afbildet', NULL), (-55809, 'media', -55802, 'coat_of_arms', -55802, 'afbildet', NULL),
+  (-55810, 'media', -55803, 'coat_of_arms', -55801, 'afbildet', NULL);
+INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst, date_raw) VALUES (-55821, 'relation', -55801, 'ejer', '1700'), (-55822, 'relation', -55802, 'ejer', '1710');
+INSERT INTO public.citation(assertion_id, source_id, citat_tekst) VALUES (-55821, -55441, 'til Eksempelå'), (-55822, -55441, 'til Eksempelås');
+INSERT INTO public.conclusion(target_type, target_id, valgt_assertion_id, status) VALUES ('relation', -55801, -55821, 'afklaret'), ('relation', -55802, -55822, 'afklaret');
+INSERT INTO public.place(id, navn, type) VALUES (-55801, 'Eksempelvad', 'by'), (-55802, 'Eksempelvang', 'by'), (-55803, 'Eksempelhøj', 'by'), (-55804, 'Eksempelmark', 'by');
+INSERT INTO public.place(id, navn, type) SELECT -g, 'sammesteds ' || g, 'relativ_henvisning' FROM generate_series(55811, 55813) g;
+INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id) VALUES (-55831, 'person', -55801, 'fødsel', -55801), (-55832, 'person', -55802, 'fødsel', -55802),
+  (-55841, 'person', -55803, 'død', -55811), (-55842, 'person', -55804, 'død', -55812), (-55843, 'person', -55805, 'død', -55813);
+INSERT INTO public.place_navneform(id, place_id, navneform, detalje, oprindelse, opslag) VALUES (-55801, -55801, 'Eksempelvadet ved åen', 'ved åen', 'redaktion', true), (-55802, -55802, 'Eksempelvangen ved åen', 'ved åen', 'redaktion', true);
+
+CREATE TEMP TABLE th_loft_proeve(nr int GENERATED ALWAYS AS IDENTITY, handling text, gren text, opsaet text, kald1 text, kald2 text);
+INSERT INTO th_loft_proeve(handling, gren, opsaet, kald1, kald2) VALUES
+  ('red_edit_oplysning', 'to fakta', NULL, $q$red_edit_oplysning(-55801, 'rettet')$q$, $q$red_edit_oplysning(-55802, 'rettet')$q$),
+  ('red_tilfoej_oplysning', 'to fakta', NULL, $q$red_tilfoej_oplysning(-55801, 'tredje')$q$, $q$red_tilfoej_oplysning(-55802, 'tredje')$q$),
+  ('red_set_konklusion', 'to fakta', NULL, 'red_set_konklusion(-55811)', 'red_set_konklusion(-55812)'),
+  ('red_slet_oplysning', 'to fakta', NULL, 'red_slet_oplysning(-55811)', 'red_slet_oplysning(-55812)'),
+  ('red_tilbagetraek_fakta', 'to fakta', NULL, 'red_tilbagetraek_fakta(-55801)', 'red_tilbagetraek_fakta(-55802)'),
+  ('red_upsert_fakta', 'to personer', NULL, $q$red_upsert_fakta('person', -55801, 'titel', 'ny')$q$, $q$red_upsert_fakta('person', -55802, 'titel', 'ny')$q$),
+  ('red_opret_fakta', 'to personer', NULL, $q$red_opret_fakta('person', -55803, 'erhverv', 'ny')$q$, $q$red_opret_fakta('person', -55804, 'erhverv', 'ny')$q$),
+  ('red_ret_ocr_paastand', 'to fakta', NULL,
+    $q$red_ret_ocr_paastand(-55803, '{"fact_id": -55803, "faktatype": "erhverv", "vaerdi_tekst": "exempel", "date_raw": null, "valgt_assertion_id": -55803, "citation_sources": [-55441]}', '{"vaerdi_tekst": "eksempel"}')$q$,
+    $q$red_ret_ocr_paastand(-55804, '{"fact_id": -55804, "faktatype": "erhverv", "vaerdi_tekst": "exempel", "date_raw": null, "valgt_assertion_id": -55804, "citation_sources": [-55441]}', '{"vaerdi_tekst": "eksempel"}')$q$),
+  ('red_ret_ocr_felt', 'to personer', NULL,
+    format($q$red_ret_ocr_felt(-55807, 'eksempel:55641', 'P7', 'koen', %L, '{"value": "kvinde"}')$q$, public.ocr_input_fingerprint('eksempel:55641', 'P7', 'koen', '{"value": null}', NULL)),
+    format($q$red_ret_ocr_felt(-55808, 'eksempel:55641', 'P8', 'koen', %L, '{"value": "kvinde"}')$q$, public.ocr_input_fingerprint('eksempel:55641', 'P8', 'koen', '{"value": null}', NULL))),
+  ('red_set_koen', 'to personer', NULL, $q$red_set_koen(-55801, 'mand')$q$, $q$red_set_koen(-55802, 'mand')$q$),
+  ('red_set_levende', 'to personer', NULL, 'red_set_levende(-55801, true)', 'red_set_levende(-55802, true)'),
+  ('red_set_privat', 'to personer', NULL, 'red_set_privat(-55801, true)', 'red_set_privat(-55802, true)'),
+  ('red_set_feed_pin', 'to kort', NULL, $q$red_set_feed_pin('portrait:-55801', 'pin')$q$, $q$red_set_feed_pin('portrait:-55802', 'pin')$q$),
+  ('red_fjern_feed_pin', 'to kort', $q$INSERT INTO public.feed_pin(kort_noegle, handling, oprettet_af) SELECT 'portrait:' || -g, 'pin', '11000000-0000-0000-0000-00000000ca03' FROM generate_series(55801, 55802) g$q$,
+    $q$red_fjern_feed_pin('portrait:-55801')$q$, $q$red_fjern_feed_pin('portrait:-55802')$q$),
+  ('red_set_haendelse_status', 'to hændelser', NULL, $q$red_set_haendelse_status(-55801, 'skjult')$q$, $q$red_set_haendelse_status(-55802, 'skjult')$q$),
+  ('red_relation', 'to personer', NULL, $q$red_relation('person', -55803, 'organisation', -55601, 'medlem')$q$, $q$red_relation('person', -55804, 'organisation', -55601, 'medlem')$q$),
+  ('red_tilfoej_relation', 'to personer', NULL, $q$red_tilfoej_relation(-55803, 'organisation', -55601, 'medlem')$q$, $q$red_tilfoej_relation(-55804, 'organisation', -55601, 'medlem')$q$),
+  ('red_slet_relation', 'to relationer', NULL, 'red_slet_relation(-55803)', 'red_slet_relation(-55804)'),
+  ('red_tilfoej_ejerforhold', 'to personer', NULL, $q$red_tilfoej_ejerforhold(-55803, -55801, 'ejer', '1720', -55441, NULL, 'til Eksempelå')$q$, $q$red_tilfoej_ejerforhold(-55804, -55802, 'ejer', '1720', -55441, NULL, 'til Eksempelås')$q$),
+  ('red_kopier_ejerforhold', 'to ejerforhold', NULL, $q$red_kopier_ejerforhold(-55801, -55803, 'med Eksempelbjerg')$q$, $q$red_kopier_ejerforhold(-55802, -55803, 'med Eksempelbjerg')$q$),
+  ('red_ret_ejerforhold', 'to ejerforhold', NULL, $q$red_ret_ejerforhold(-55801, 'medejer', '1700')$q$, $q$red_ret_ejerforhold(-55802, 'medejer', '1710')$q$),
+  ('red_hoerer_under', 'to gårde', NULL, $q$red_hoerer_under(-55801, -55805, NULL, -55441, 'under Eksempelbaroniet')$q$, $q$red_hoerer_under(-55802, -55805, NULL, -55441, 'under Eksempelbaroniet')$q$),
+  ('red_saet_estate', 'to godser', NULL, $q$red_saet_estate(-55803, 'Eksempelbjerget', 'gård')$q$, $q$red_saet_estate(-55804, 'Eksempelkrogen', 'gård')$q$),
+  ('red_sammenlaeg_estate', 'to par', NULL, 'red_sammenlaeg_estate(-55801, -55803)', 'red_sammenlaeg_estate(-55802, -55804)'),
+  ('red_sammenlaeg_estate', 'to godser ind i samme', NULL, 'red_sammenlaeg_estate(-55801, -55803)', 'red_sammenlaeg_estate(-55802, -55803)'),
+  ('red_opret_estate', 'to godser', NULL, $q$red_opret_estate('Eksempelsø')$q$, $q$red_opret_estate('Eksempelsøen')$q$),
+  ('red_opret_kilde', 'to kilder', NULL, $q$red_opret_kilde('Eksempelkilde nummer tre')$q$, $q$red_opret_kilde('Eksempelkilde nummer fire')$q$),
+  ('red_opret_person', 'to personer', NULL, $q$red_opret_person('Hans Eksempel', 'mand', false)$q$, $q$red_opret_person('Grete Eksempel', 'kvinde', false)$q$),
+  ('red_opret_union', 'to par', NULL, $q$red_opret_union(-55803, -55804, 'vielse')$q$, $q$red_opret_union(-55805, -55806, 'vielse')$q$),
+  ('red_tilfoej_barn', 'to børn', NULL, 'red_tilfoej_barn(-55801, -55809)', 'red_tilfoej_barn(-55801, -55810)'),
+  ('red_tilfoej_partner', 'to familier', NULL, 'red_tilfoej_partner(-55803, -55811)', 'red_tilfoej_partner(-55804, -55812)'),
+  ('red_flyt_barn', 'to børn', NULL, 'red_flyt_barn(-55801, -55802, -55813)', 'red_flyt_barn(-55801, -55802, -55814)'),
+  ('red_slet_familie_link', 'to børn', NULL, $q$red_slet_familie_link(-55801, -55813, 'barn')$q$, $q$red_slet_familie_link(-55801, -55814, 'barn')$q$),
+  ('red_set_familie_ordinal', 'to børn', NULL, $q$red_set_familie_ordinal(-55801, -55813, 'barn', 1)$q$, $q$red_set_familie_ordinal(-55801, -55814, 'barn', 2)$q$),
+  ('red_set_familie_konfidens', 'to børn', NULL, $q$red_set_familie_konfidens(-55801, -55813, 'barn', 'formodet')$q$, $q$red_set_familie_konfidens(-55801, -55814, 'barn', 'formodet')$q$),
+  ('red_vaelg_foraeldre', 'to børn', NULL, 'red_vaelg_foraeldre(-55815)', 'red_vaelg_foraeldre(-55816)'),
+  ('red_tilfoej_foraeldre_paastand', 'to børn', NULL, 'red_tilfoej_foraeldre_paastand(-55815, -55801, -55441)', 'red_tilfoej_foraeldre_paastand(-55816, -55801, -55441)'),
+  ('red_samme_som', 'to par', NULL, 'red_samme_som(-55817, -55818)', 'red_samme_som(-55819, -55820)'),
+  ('red_ikke_samme_som', 'to par', NULL, 'red_ikke_samme_som(-55817, -55818)', 'red_ikke_samme_som(-55819, -55820)'),
+  ('red_fjern_samme_som', 'to par', $q$INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES (-55821, 'person', -55817, 'person', -55818, 'samme_som'), (-55822, 'person', -55819, 'person', -55820, 'samme_som')$q$,
+    'red_fjern_samme_som(-55821)', 'red_fjern_samme_som(-55822)'),
+  ('red_fjern_ikke_samme_som', 'to par', $q$INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES (-55821, 'person', -55818, 'person', -55817, 'ikke_samme_som'), (-55822, 'person', -55820, 'person', -55819, 'ikke_samme_som')$q$,
+    'red_fjern_ikke_samme_som(-55821)', 'red_fjern_ikke_samme_som(-55822)'),
+  ('red_opret_story', 'to personer', NULL, $q$red_opret_story('person', -55801, 'Eksempel')$q$, $q$red_opret_story('person', -55802, 'Eksempel')$q$),
+  ('red_rediger_story', 'to fortællinger', NULL, $q$red_rediger_story(-55801, 'Rettet')$q$, $q$red_rediger_story(-55802, 'Rettet')$q$),
+  ('red_slet_story', 'to fortællinger', NULL, 'red_slet_story(-55801)', 'red_slet_story(-55802)'),
+  ('red_set_story_status', 'to fortællinger', 'INSERT INTO public.story_kilde(story_id, source_id) VALUES (-55801, -55441), (-55802, -55441)', $q$red_set_story_status(-55801, 'publiceret')$q$, $q$red_set_story_status(-55802, 'publiceret')$q$),
+  ('red_set_story_kilder', 'to fortællinger', NULL, $q$red_set_story_kilder(-55801, '[{"source_id": -55441}]')$q$, $q$red_set_story_kilder(-55802, '[{"source_id": -55441}]')$q$),
+  ('red_upsert_narrativ', 'to personer', NULL, $q$red_upsert_narrativ('person', -55821, 'Eksempel', false, -55441)$q$, $q$red_upsert_narrativ('person', -55822, 'Eksempel', false, -55441)$q$),
+  ('red_saet_portraet', 'to personers første portræt', NULL, 'red_saet_portraet(-55801, -55801)', 'red_saet_portraet(-55802, -55802)'),
+  ('red_saet_vaaben', 'en slægt og en linje', NULL, $q$red_saet_vaaben('slaegt', -55801, -55801)$q$, $q$red_saet_vaaben('lineage', -55801, -55801)$q$),
+  ('red_saet_vaabenmaerke', 'to våbens første mærke', NULL, 'red_saet_vaabenmaerke(-55801, -55801)', 'red_saet_vaabenmaerke(-55802, -55802)'),
+  ('red_opdater_media', 'to billeder', NULL, $q$red_opdater_media(-55801, 'Rettet')$q$, $q$red_opdater_media(-55802, 'Rettet')$q$),
+  ('red_fjern_media', 'to billeder', NULL, 'red_fjern_media(-55801)', 'red_fjern_media(-55802)'),
+  ('red_genopret_media', 'to billeder', $q$UPDATE public.media SET upload_status = 'fjernet' WHERE id IN (-55801, -55802)$q$, 'red_genopret_media(-55801)', 'red_genopret_media(-55802)'),
+  ('red_set_media_rettigheder', 'to billeder', NULL, $q$red_set_media_rettigheder(-55801, 'fri', true, 'Eksempellicens')$q$, $q$red_set_media_rettigheder(-55802, 'fri', true, 'Eksempellicens')$q$),
+  ('red_set_media_rettigheder', 'to billeder, kun oplysninger', NULL, $q$red_set_media_rettigheder(-55801, NULL, NULL, 'a', 'b', 'c')$q$, $q$red_set_media_rettigheder(-55802, NULL, NULL, 'a', 'b', 'c')$q$),
+  ('red_erstat_media_fil', 'to billeder', NULL, $q$red_erstat_media_fil(-55801, 'eksempel/55801.jpg', 'image/jpeg', 11, 10, 10, repeat('d', 64), NULL, '[{"tier": "thumb", "storage_path": "eksempel/55801-t.jpg", "mime": "image/jpeg"}]')$q$,
+    $q$red_erstat_media_fil(-55802, 'eksempel/55802b.jpg', 'image/jpeg', 11, 10, 10, repeat('e', 64), NULL, '[{"tier": "thumb", "storage_path": "eksempel/55802b-t.jpg", "mime": "image/jpeg"}]')$q$),
+  ('red_upload_media', 'to billeder', NULL, $q$red_upload_media('portræt', 'Eksempelfoto', 'eksempel/55811.jpg', 'image/jpeg', p_sha256 => repeat('f', 64))$q$,
+    $q$red_upload_media('portræt', 'Eksempelfoto', 'eksempel/55812.jpg', 'image/jpeg', p_sha256 => repeat('0', 64))$q$),
+  ('red_bekraeft_media_upload', 'to billeder', $q$UPDATE public.media SET upload_status = 'kladde' WHERE id IN (-55801, -55802)$q$,
+    $q$red_bekraeft_media_upload(-55801, 10, repeat('d', 64))$q$, $q$red_bekraeft_media_upload(-55802, 10, repeat('e', 64))$q$),
+  ('red_udrens_media', 'to billeder', $q$INSERT INTO public.media(id, slags, titel, upload_status) VALUES (-55811, 'portræt', 'Eksempelfoto', 'fjernet'), (-55812, 'portræt', 'Eksempelfoto', 'fjernet')$q$,
+    'red_udrens_media(-55811)', 'red_udrens_media(-55812)'),
+  ('red_slet_medierelation_uden_evidens', 'to relationer', NULL, 'red_slet_medierelation_uden_evidens(-55805)', 'red_slet_medierelation_uden_evidens(-55806)'),
+  ('sted_sammenlaeg', 'to par', NULL, 'red_sammenlaeg_sted(-55801, -55803)', 'red_sammenlaeg_sted(-55802, -55804)'),
+  ('sted_sammenlaeg', 'to steder ind i samme', NULL, 'red_sammenlaeg_sted(-55801, -55803)', 'red_sammenlaeg_sted(-55802, -55803)'),
+  ('sted_opret', 'to steder', NULL, $q$red_opret_sted('Eksempelkilen', 'by')$q$, $q$red_opret_sted('Eksempelkjærene', 'by')$q$),
+  ('sted_flyt_fakta', 'til to steder', NULL, 'red_flyt_fakta_sted(ARRAY[-55831]::bigint[], -55803)', 'red_flyt_fakta_sted(ARRAY[-55832]::bigint[], -55804)'),
+  ('sted_flyt_fakta', 'fra to relative henvisninger til to steder', NULL, 'red_flyt_fakta_sted(ARRAY[-55841]::bigint[], -55803)', 'red_flyt_fakta_sted(ARRAY[-55842]::bigint[], -55804)'),
+  ('sted_flyt_fakta', 'kun navneform, to steder', NULL, $q$red_flyt_fakta_sted(ARRAY[-55831]::bigint[], -55801, 'Eksempelvadestedet')$q$, $q$red_flyt_fakta_sted(ARRAY[-55832]::bigint[], -55802, 'Eksempelvangene')$q$),
+  ('sted_flyt_fakta', 'skift af navneform, to steder', 'INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (-55831, -55801), (-55832, -55802)',
+    $q$red_flyt_fakta_sted(ARRAY[-55831]::bigint[], -55801, 'Eksempelvadestedet')$q$, $q$red_flyt_fakta_sted(ARRAY[-55832]::bigint[], -55802, 'Eksempelvangene')$q$),
+  ('sted_navneform_detalje', 'to navneformer', NULL, 'red_ret_navneform_detalje(-55801, NULL)', 'red_ret_navneform_detalje(-55802, NULL)'),
+  ('sted_ret', 'to steder', NULL, $q$red_ret_sted(-55801, 'Eksempelvadet', 'by', NULL)$q$, $q$red_ret_sted(-55802, 'Eksempelvangen', 'by', NULL)$q$),
+  ('kort_placer_gods', 'to godser', NULL, $q$red_placer_gods(-55803, 55.5, 10.5, 'sikker')$q$, $q$red_placer_gods(-55804, 55.6, 10.6, 'sikker')$q$),
+  ('kort_placer_sted', 'to steder', NULL, $q$red_placer_sted(-55801, 55.5, 10.5, 'sikker')$q$, $q$red_placer_sted(-55802, 55.6, 10.6, 'sikker')$q$);
+
+DO $loft$
+DECLARE r record; v_cs bigint; v_saet jsonb;
+BEGIN
+  -- Hver handling med et loft er prøvet, og kun publicering af personer og udgaver har intet.
+  PERFORM pg_temp.th_lig((SELECT string_agg(DISTINCT p.handling, ' ' ORDER BY p.handling) FROM th_loft_proeve p),
+    (SELECT string_agg(DISTINCT h.handling, ' ' ORDER BY h.handling) FROM private.historik_handling_regel() h WHERE h.maks IS NOT NULL), 'ceremoni_uden_handling (prøvede og regel)');
+  PERFORM pg_temp.th_lig((SELECT string_agg(h.handling || '=' || coalesce(h.hovedtabel || ':' || h.maks, 'intet'), ' ' ORDER BY h.handling) FROM private.historik_handling_regel() h WHERE h.maks IS DISTINCT FROM 1 OR h.hovedtabel IS NULL),
+    'red_flyt_barn=family_member:2 red_publicer_personer=intet red_publicer_udgave=intet red_set_media_rettigheder=assertion:3', 'ceremoni_uden_handling (lofterne)');
+  FOR r IN SELECT * FROM th_loft_proeve ORDER BY nr LOOP
+    PERFORM pg_temp.th_loft(r.handling, r.gren, r.opsaet, r.kald1, r.kald2);
+  END LOOP;
+
+  -- To af formerne fra prod: 30 personers køn og 7 familiers skilsmisse i ét sæt.
+  v_cs := pg_temp.th_som($q$SELECT public.red_set_koen(-g, 'mand') FROM generate_series(55801, 55830) g$q$);
+  v_saet := pg_temp.th_saet(v_cs, 'person', -55801, 'ceremoni_uden_handling (30 personers køn)');
+  PERFORM pg_temp.th_lig(concat_ws('/', coalesce(v_saet->>'handling', 'ingen'), v_saet->>'antal_poster', jsonb_array_length(v_saet->'poster')), 'ingen/30/10', 'ceremoni_uden_handling (30 personers køn)');
+  INSERT INTO public.family(id, type) SELECT -g, 'vielse' FROM generate_series(55811, 55817) g;
+  v_cs := pg_temp.th_som($q$SELECT public.red_upsert_fakta('family', -g, 'skilsmisse', 'eksempel') FROM generate_series(55811, 55817) g$q$);
+  PERFORM pg_temp.th_lig((SELECT count(*)::text FROM public.change_event ce WHERE ce.change_set_id = v_cs AND ce.tabel = 'fact'), '7', 'ceremoni_uden_handling (7 familier, fakta)');
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, 'ceremoni_uden_handling (7 familier)');
+
+  -- Falder et sæt på loftet i én række, må det ikke gribes af en anden række med samme operation.
+  FOR r IN SELECT * FROM (VALUES
+      ('sted_opret + sted_ret', $q$SELECT public.red_opret_sted('Eksempelkilen', 'by'); SELECT public.red_ret_sted(-55804, 'Eksempelmarken', 'by', NULL)$q$),
+      ('sted_opret + sted_flyt_fakta', $q$SELECT public.red_opret_sted('Eksempelkjærene', 'by'); SELECT public.red_flyt_fakta_sted(ARRAY[-55841]::bigint[], -55803)$q$),
+      ('sted_sammenlaeg + sted_flyt_fakta', $q$SELECT public.red_sammenlaeg_sted(-55802, -55803); SELECT public.red_flyt_fakta_sted(ARRAY[-55842]::bigint[], -55803)$q$),
+      ('kort_placer_gods + kort_placer_sted', $q$SELECT public.red_placer_gods(-55804, 55.5, 10.5, 'sikker'); SELECT public.red_placer_sted(-55801, 55.6, 10.6, 'sikker')$q$)) v(gren, kald) LOOP
+    PERFORM pg_temp.th_lig(private.historik_handling(pg_temp.th_som(r.kald)), NULL, format('ceremoni_uden_handling (%s)', r.gren));
+  END LOOP;
+END
+$loft$;
 
 -- ---------- ingen handling: fremmede tabeller, blandede sæt, fortrydelser, tomme sæt og ukendte operationer ----------
 DO $ingen$
@@ -1620,7 +1819,7 @@ BEGIN
   PERFORM pg_temp.th_mere(v_cs, $q$UPDATE public.person SET koen = 'kvinde' WHERE id = -55630$q$);
   PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, 'tekstpublicering (blandet sæt)');
 
-  -- En baseline kan ikke fortrydes, og grunden følger med.
+  -- En publicering, der allerede er fortrudt, kan ikke fortrydes igen, og grunden følger med.
   PERFORM pg_temp.th_som(format('SELECT public.red_set_privat(-55630, %L)', true));
   PERFORM pg_temp.th_som(format('SELECT public.red_set_privat(-55630, %L)', false));
   v_cs2 := pg_temp.th_som(format('SELECT public.red_tilbagetraek_legacy_narrative(%L, %L, %L)', v_ref2, private.narrative_legacy_state(v_ref2, false)->>'state_sha256', 'Eksempelbegrundelse'));
@@ -1628,7 +1827,20 @@ BEGIN
     private.narrative_legacy_state(v_ref2, false)->>'state_sha256'));
   v_saet := pg_temp.th_saet(v_cs2, 'person', -55630, 'tekstpublicering (fortrudt)');
   PERFORM pg_temp.th_lig(concat_ws('/', v_saet#>>'{tekstpublicering,0,kan_fortrydes}', v_saet#>>'{tekstpublicering,0,blokering}'),
-    'false/NARRATIVE_PUBLICATION_EVENT_ALREADY_REVERSED', 'tekstpublicering (blokeringen)');
+    'false/NARRATIVE_PUBLICATION_EVENT_ALREADY_REVERSED', 'tekstpublicering (allerede fortrudt)');
+  -- En baseline (teksten, som den stod, da udgivelsesreglerne blev slået til) kan aldrig fortrydes.
+  v_cs2 := pg_temp.th_syntetisk('narrative_record_baseline', 'SELECT 1');
+  PERFORM pg_temp.th_udgivet_tekst(-55605, -55630, md5('eksempel-55605')::uuid);
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO private.narrative_publication_event(id, change_set_id, stream_ref, stream_version, event_type, narrative_id, source_id, legacy_publication_ref,
+    decision_basis, before_state, after_state, before_state_sha256, after_state_sha256, decided_by_name)
+    SELECT p.legacy_publication_ref, v_cs2, p.legacy_publication_ref, 1, 'baseline', p.narrative_id, p.source_id, p.legacy_publication_ref, 'eksempel', '{}', '{}', repeat('a', 64), repeat('b', 64), 'Eksempel'
+      FROM private.narrative_legacy_publication p WHERE p.narrative_id = -55605;
+  UPDATE private.narrative_legacy_publication SET latest_event_id = legacy_publication_ref WHERE narrative_id = -55605;
+  SET LOCAL session_replication_role = origin;
+  v_saet := pg_temp.th_saet(v_cs2, 'person', -55630, 'tekstpublicering (baseline)');
+  PERFORM pg_temp.th_lig(concat_ws('/', v_saet#>>'{tekstpublicering,0,event_type}', v_saet#>>'{tekstpublicering,0,kan_fortrydes}', v_saet#>>'{tekstpublicering,0,blokering}'),
+    'baseline/false/NARRATIVE_PUBLICATION_EVENT_BASELINE_NOT_REVERSIBLE', 'tekstpublicering (baseline)');
 
   -- faelles_cursor: på en anden person 3 almindelige sæt og 2 publiceringssæt, to ad gangen, i faldende id-orden.
   PERFORM pg_temp.th_udgivet_tekst(-55603, -55631, md5('eksempel-55603')::uuid);

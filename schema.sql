@@ -14048,122 +14048,148 @@ END $$;
 REVOKE ALL ON FUNCTION private.historik_linjer_for(bigint[],text,bigint) FROM PUBLIC, anon, authenticated, service_role;
 
 -- Hvilken handling et ændringssæt er: reglen som data (PR 2-planens »handling«-regel). Et sæt er handlingen på den første
--- række (lavest prioritet) med sættets operation, hvor alle sættets hændelser ligger i tabeller, og hvor kraever
--- (»tabel:OP«) er blandt dem. tabeller er præcis de loggede tabeller, skriveren kan røre (testen måler dem med rigtige
--- kald), så et sæt, der også rummer andet, ikke er en handling og ikke kan tilbydes som én fortrydelse. Undtagelsen er
--- story og story_kilde ved sletning af en relation eller en fortælling: databasens kaskade (ON DELETE SET NULL/CASCADE) logges
--- efter rækken, der udløste den, og sådan et sæt kan red_fortryd_change_set ikke genskabe (23503). Det er derfor ikke en handling.
+-- række (lavest prioritet) med sættets operation, hvor alle sættets hændelser ligger i tabeller, hvor kraever (»tabel:OP«) er
+-- blandt dem, og hvor hovedtabel højst er rørt maks gange (NULL = intet loft, kun publicering af personer og udgaver).
+-- tabeller er præcis de loggede tabeller, skriveren kan røre (testen måler dem med rigtige kald), så et sæt, der også rummer
+-- andet, ikke er en handling og ikke kan tilbydes som én fortrydelse. Undtagelsen er story og story_kilde ved sletning af en
+-- relation eller en fortælling: databasens kaskade (ON DELETE SET NULL/CASCADE) logges efter rækken, der udløste den, og sådan
+-- et sæt kan red_fortryd_change_set ikke genskabe (23503). Det er derfor ikke en handling. En slettet relativ henvisning
+-- (»sammesteds«) står som relativ_henvisning og ikke som place: kun flytning af fakta sletter dem.
+-- Loftet skiller én brugerhandling fra en ceremoni, der kalder samme skriver mange gange i ét sæt (begin_change_set genbruger
+-- transaktionens sæt; prod har 614 personers køn i ét sæt). maks er det, ét kald højst kan røre. hovedtabel er en tabel (dens
+-- forskellige rækker tælles). Kan rækkerne ikke skille ét kald fra to, er den i stedet »tabel:OP« (kun rækkerne med den
+-- operation: hver sammenlægning sletter ét sted hhv. opretter én sammenlagt_i) eller »tabel.ende« (forskellige værdier af
+-- ende_type/ende_id: et portrætskift rører to relationer, men én person).
 -- Personsletning, importer, ceremonier og narrative_record_* står ikke på listen.
 CREATE OR REPLACE FUNCTION private.historik_handling_regel()
-RETURNS TABLE(prioritet int, handling text, operation text, tabeller text[], kraever text)
+RETURNS TABLE(prioritet int, handling text, operation text, tabeller text[], kraever text, hovedtabel text, maks int)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
 BEGIN
   RETURN QUERY
-  -- Delte operationer: hændelserne afgør, hvilken handling det var.
-  SELECT v.p, v.h, v.o, v.t, v.k FROM (VALUES
-    (1, 'sted_sammenlaeg', 'steder', ARRAY['place','place_navneform','fact','fact_stedform','estate'], 'place:DELETE'),
-    (2, 'sted_opret', 'steder', ARRAY['place'], 'place:INSERT'),
-    (3, 'sted_flyt_fakta', 'steder', ARRAY['fact','fact_stedform','place_navneform'], 'fact:UPDATE'),
-    (4, 'sted_navneform_detalje', 'steder', ARRAY['place_navneform'], NULL),
-    (5, 'sted_ret', 'steder', ARRAY['place','place_navneform'], 'place:UPDATE'),
-    (1, 'kort_placer_gods', 'kortredaktoer', ARRAY['place','estate'], 'place:INSERT'),
-    (2, 'kort_placer_sted', 'kortredaktoer', ARRAY['place'], 'place:UPDATE')
-  ) v(p, h, o, t, k)
+  -- Delte operationer (hændelserne afgør, hvilken handling det var) og handlinger med mere end én række.
+  SELECT v.p, v.h, v.o, v.t, v.k, v.ht, v.m FROM (VALUES
+    (1, 'sted_sammenlaeg', 'steder', ARRAY['place','place_navneform','fact','fact_stedform','estate'], 'place:DELETE', 'place:DELETE', 1),
+    (2, 'sted_opret', 'steder', ARRAY['place'], 'place:INSERT', 'place', 1),
+    -- Ét kald flytter op til 200 fakta til ét sted. Står de der allerede, kobles de kun til én navneform på det.
+    (3, 'sted_flyt_fakta', 'steder', ARRAY['fact','fact_stedform','place_navneform','relativ_henvisning'], 'fact:UPDATE', 'fact.sted', 1),
+    (3, 'sted_flyt_fakta', 'steder', ARRAY['fact_stedform','place_navneform'], 'fact_stedform:INSERT', 'fact_stedform.navneform', 1),
+    (3, 'sted_flyt_fakta', 'steder', ARRAY['fact_stedform','place_navneform'], 'fact_stedform:UPDATE', 'fact_stedform.navneform', 1),
+    (4, 'sted_navneform_detalje', 'steder', ARRAY['place_navneform'], NULL, 'place_navneform', 1),
+    (5, 'sted_ret', 'steder', ARRAY['place','place_navneform'], 'place:UPDATE', 'place', 1),
+    (1, 'kort_placer_gods', 'kortredaktoer', ARRAY['place','estate'], 'place:INSERT', 'place', 1),
+    (2, 'kort_placer_sted', 'kortredaktoer', ARRAY['place'], 'place:UPDATE', 'place', 1),
+    -- Mediets egen række logges kun, når status eller flag ændres; ellers er sættet op til tre oplysninger (licens,
+    -- kildehenvisning og gengivelsestilladelse).
+    (1, 'red_set_media_rettigheder', 'red_set_media_rettigheder', ARRAY['media','fact','assertion','citation','conclusion'], 'media:UPDATE', 'media', 1),
+    (2, 'red_set_media_rettigheder', 'red_set_media_rettigheder', ARRAY['fact','assertion','citation','conclusion'], NULL, 'assertion', 3)
+  ) v(p, h, o, t, k, ht, m)
   UNION ALL
   -- Resten har hver sin operation, og handlingen hedder det samme.
-  SELECT 1, v.o, v.o, v.t, NULL FROM (VALUES
+  SELECT 1, v.o, v.o, v.t, NULL, v.ht, v.m FROM (VALUES
     -- oplysninger
-    ('red_edit_oplysning', ARRAY['assertion','citation','conclusion']),
-    ('red_tilfoej_oplysning', ARRAY['assertion','citation']),
-    ('red_set_konklusion', ARRAY['conclusion']),
-    ('red_slet_oplysning', ARRAY['assertion','citation','conclusion']),
-    ('red_tilbagetraek_fakta', ARRAY['conclusion']),
-    ('red_upsert_fakta', ARRAY['fact','assertion','citation','conclusion']),
-    ('red_opret_fakta', ARRAY['fact','assertion','citation','conclusion']),
-    ('red_ret_ocr_paastand', ARRAY['assertion']),
-    ('red_ret_ocr_felt', ARRAY['import_korrektion','assertion','person']),
+    ('red_edit_oplysning', ARRAY['assertion','citation','conclusion'], 'assertion', 1),
+    ('red_tilfoej_oplysning', ARRAY['assertion','citation'], 'assertion', 1),
+    ('red_set_konklusion', ARRAY['conclusion'], 'conclusion', 1),
+    ('red_slet_oplysning', ARRAY['assertion','citation','conclusion'], 'assertion', 1),
+    ('red_tilbagetraek_fakta', ARRAY['conclusion'], 'conclusion', 1),
+    ('red_upsert_fakta', ARRAY['fact','assertion','citation','conclusion'], 'assertion', 1),
+    ('red_opret_fakta', ARRAY['fact','assertion','citation','conclusion'], 'assertion', 1),
+    ('red_ret_ocr_paastand', ARRAY['assertion'], 'assertion', 1),
+    ('red_ret_ocr_felt', ARRAY['import_korrektion','assertion','person'], 'import_korrektion', 1),
     -- personen selv, feedet og hændelserne
-    ('red_set_koen', ARRAY['person']),
-    ('red_set_levende', ARRAY['person']),
-    ('red_set_privat', ARRAY['person']),
-    ('red_set_feed_pin', ARRAY['feed_pin']),
-    ('red_fjern_feed_pin', ARRAY['feed_pin']),
-    ('red_set_haendelse_status', ARRAY['haendelse']),
+    ('red_set_koen', ARRAY['person'], 'person', 1),
+    ('red_set_levende', ARRAY['person'], 'person', 1),
+    ('red_set_privat', ARRAY['person'], 'person', 1),
+    ('red_set_feed_pin', ARRAY['feed_pin'], 'feed_pin', 1),
+    ('red_fjern_feed_pin', ARRAY['feed_pin'], 'feed_pin', 1),
+    ('red_set_haendelse_status', ARRAY['haendelse'], 'haendelse', 1),
     -- relationer og ejerforhold
-    ('red_relation', ARRAY['relation']),
-    ('red_tilfoej_relation', ARRAY['relation']),
-    ('red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note']),
-    ('red_tilfoej_ejerforhold', ARRAY['relation','assertion','citation','conclusion']),
-    ('red_kopier_ejerforhold', ARRAY['relation','assertion','citation','conclusion']),
-    ('red_ret_ejerforhold', ARRAY['relation','assertion','citation','conclusion']),
-    ('red_hoerer_under', ARRAY['relation','assertion','citation','conclusion']),
+    ('red_relation', ARRAY['relation'], 'relation', 1),
+    ('red_tilfoej_relation', ARRAY['relation'], 'relation', 1),
+    ('red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
+    ('red_tilfoej_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_kopier_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_ret_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_hoerer_under', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     -- godser, kilder og nye personer
-    ('red_saet_estate', ARRAY['estate','citation']),
-    ('red_sammenlaeg_estate', ARRAY['relation','citation','estate']),
-    ('red_opret_estate', ARRAY['estate']),
-    ('red_opret_kilde', ARRAY['source']),
-    ('red_opret_person', ARRAY['person','fact','assertion','citation','conclusion']),
+    ('red_saet_estate', ARRAY['estate','citation'], 'estate', 1),
+    ('red_sammenlaeg_estate', ARRAY['relation','citation','estate'], 'relation:INSERT', 1),
+    ('red_opret_estate', ARRAY['estate'], 'estate', 1),
+    ('red_opret_kilde', ARRAY['source'], 'source', 1),
+    ('red_opret_person', ARRAY['person','fact','assertion','citation','conclusion'], 'person', 1),
     -- familier
-    ('red_opret_union', ARRAY['family','family_member']),
-    ('red_tilfoej_barn', ARRAY['family_member','fact','assertion','citation','conclusion']),
-    ('red_tilfoej_partner', ARRAY['family_member']),
-    ('red_flyt_barn', ARRAY['family_member','fact','assertion','citation','conclusion']),
-    ('red_slet_familie_link', ARRAY['family_member','conclusion']),
-    ('red_set_familie_ordinal', ARRAY['family_member']),
-    ('red_set_familie_konfidens', ARRAY['family_member']),
-    ('red_vaelg_foraeldre', ARRAY['family_member','conclusion']),
-    ('red_tilfoej_foraeldre_paastand', ARRAY['family_member','fact','assertion','citation','conclusion']),
+    ('red_opret_union', ARRAY['family','family_member'], 'family', 1),
+    ('red_tilfoej_barn', ARRAY['family_member','fact','assertion','citation','conclusion'], 'family_member', 1),
+    ('red_tilfoej_partner', ARRAY['family_member'], 'family_member', 1),
+    -- Ét kald sletter barnets gamle link og opretter det nye.
+    ('red_flyt_barn', ARRAY['family_member','fact','assertion','citation','conclusion'], 'family_member', 2),
+    ('red_slet_familie_link', ARRAY['family_member','conclusion'], 'family_member', 1),
+    ('red_set_familie_ordinal', ARRAY['family_member'], 'family_member', 1),
+    ('red_set_familie_konfidens', ARRAY['family_member'], 'family_member', 1),
+    ('red_vaelg_foraeldre', ARRAY['family_member','conclusion'], 'conclusion', 1),
+    ('red_tilfoej_foraeldre_paastand', ARRAY['family_member','fact','assertion','citation','conclusion'], 'assertion', 1),
     -- samme person
-    ('red_samme_som', ARRAY['relation','assertion','conclusion']),
-    ('red_ikke_samme_som', ARRAY['relation','assertion','conclusion']),
-    ('red_fjern_samme_som', ARRAY['relation','assertion','citation','conclusion','note']),
-    ('red_fjern_ikke_samme_som', ARRAY['relation','assertion','citation','conclusion','note']),
+    ('red_samme_som', ARRAY['relation','assertion','conclusion'], 'relation', 1),
+    ('red_ikke_samme_som', ARRAY['relation','assertion','conclusion'], 'relation', 1),
+    ('red_fjern_samme_som', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
+    ('red_fjern_ikke_samme_som', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
     -- fortællinger og tekst
-    ('red_opret_story', ARRAY['story']),
-    ('red_rediger_story', ARRAY['story']),
-    ('red_slet_story', ARRAY['story']),
-    ('red_set_story_status', ARRAY['story']),
-    ('red_set_story_kilder', ARRAY['story_kilde']),
-    ('red_upsert_narrativ', ARRAY['narrative']),
+    ('red_opret_story', ARRAY['story'], 'story', 1),
+    ('red_rediger_story', ARRAY['story'], 'story', 1),
+    ('red_slet_story', ARRAY['story'], 'story', 1),
+    ('red_set_story_status', ARRAY['story'], 'story', 1),
+    ('red_set_story_kilder', ARRAY['story_kilde'], 'story_kilde.story', 1),
+    ('red_upsert_narrativ', ARRAY['narrative'], 'narrative', 1),
     -- billeder og våben
-    ('red_saet_portraet', ARRAY['relation']),
-    ('red_saet_vaaben', ARRAY['relation']),
-    ('red_saet_vaabenmaerke', ARRAY['relation']),
-    ('red_opdater_media', ARRAY['media']),
-    ('red_fjern_media', ARRAY['media']),
-    ('red_genopret_media', ARRAY['media']),
-    ('red_set_media_rettigheder', ARRAY['media','fact','assertion','citation','conclusion']),
-    ('red_erstat_media_fil', ARRAY['media']),
-    ('red_upload_media', ARRAY['media','relation']),
-    ('red_bekraeft_media_upload', ARRAY['media']),
-    ('red_udrens_media', ARRAY['media']),
-    ('red_slet_medierelation_uden_evidens', ARRAY['relation']),
+    ('red_saet_portraet', ARRAY['relation'], 'relation.subjekt', 1),
+    ('red_saet_vaaben', ARRAY['relation'], 'relation.subjekt', 1),
+    ('red_saet_vaabenmaerke', ARRAY['relation'], 'relation.objekt', 1),
+    ('red_opdater_media', ARRAY['media'], 'media', 1),
+    ('red_fjern_media', ARRAY['media'], 'media', 1),
+    ('red_genopret_media', ARRAY['media'], 'media', 1),
+    ('red_erstat_media_fil', ARRAY['media'], 'media', 1),
+    ('red_upload_media', ARRAY['media','relation'], 'media', 1),
+    ('red_bekraeft_media_upload', ARRAY['media'], 'media', 1),
+    ('red_udrens_media', ARRAY['media'], 'media', 1),
+    ('red_slet_medierelation_uden_evidens', ARRAY['relation'], 'relation', 1),
     -- publicering af personer
-    ('red_publicer_personer', ARRAY['person']),
-    ('red_publicer_udgave', ARRAY['person'])
-  ) v(o, t);
+    ('red_publicer_personer', ARRAY['person'], NULL, NULL),
+    ('red_publicer_udgave', ARRAY['person'], NULL, NULL)
+  ) v(o, t, ht, m);
 END $$;
 REVOKE ALL ON FUNCTION private.historik_handling_regel() FROM PUBLIC, anon, authenticated, service_role;
 
--- Handlingen for flere sæt på én gang (change_event læses én gang). Sæt uden handling er ikke med i svaret: fortrydelser, sæt
--- uden hændelser, sæt med en publiceringshændelse (den har sin egen fortrydelse) og sæt, ingen række i reglen dækker.
+-- Handlingen for flere sæt på én gang. Sæt uden handling er ikke med i svaret: fortrydelser, sæt uden hændelser, sæt med en
+-- publiceringshændelse (den har sin egen fortrydelse) og sæt, ingen række i reglen dækker. Loftet tælles kun for de rækker, der
+-- passer på operation, tabeller og kraever.
 CREATE OR REPLACE FUNCTION private.historik_handling_for(p_change_set_ids bigint[])
 RETURNS TABLE(change_set_id bigint, handling text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
 BEGIN
   RETURN QUERY
   WITH haendelse AS MATERIALIZED (
-    SELECT ce.change_set_id AS sid, array_agg(DISTINCT ce.tabel) AS tabeller, array_agg(DISTINCT ce.tabel || ':' || ce.op) AS former
-      FROM public.change_event ce WHERE ce.change_set_id = ANY (p_change_set_ids) GROUP BY ce.change_set_id
+    SELECT ce.change_set_id AS sid, array_agg(DISTINCT t.tabel) AS tabeller, array_agg(DISTINCT t.tabel || ':' || ce.op) AS former
+      FROM public.change_event ce
+     CROSS JOIN LATERAL (SELECT CASE WHEN ce.tabel = 'place' AND ce.op = 'DELETE' AND ce.foer->>'type' = 'relativ_henvisning'
+                                     THEN 'relativ_henvisning' ELSE ce.tabel END AS tabel) t
+     WHERE ce.change_set_id = ANY (p_change_set_ids) GROUP BY ce.change_set_id
+  ), kandidat AS MATERIALIZED (
+    SELECT cs.id AS sid, r.prioritet, r.handling, r.maks, split_part(r.hovedtabel, '.', 1) AS hvad, split_part(r.hovedtabel, '.', 2) AS ende
+      FROM public.change_set cs
+      JOIN haendelse h ON h.sid = cs.id
+      JOIN private.historik_handling_regel() r ON r.operation = cs.operation AND h.tabeller <@ r.tabeller
+                                              AND (r.kraever IS NULL OR r.kraever = ANY (h.former))
+     WHERE cs.reverterer_id IS NULL AND cs.operation <> 'fortryd'
+       AND NOT EXISTS (SELECT 1 FROM private.narrative_publication_event ev WHERE ev.change_set_id = cs.id)
   )
-  SELECT DISTINCT ON (cs.id) cs.id, r.handling
-    FROM public.change_set cs
-    JOIN haendelse h ON h.sid = cs.id
-    JOIN private.historik_handling_regel() r ON r.operation = cs.operation AND h.tabeller <@ r.tabeller
-                                            AND (r.kraever IS NULL OR r.kraever = ANY (h.former))
-   WHERE cs.reverterer_id IS NULL AND cs.operation <> 'fortryd'
-     AND NOT EXISTS (SELECT 1 FROM private.narrative_publication_event ev WHERE ev.change_set_id = cs.id)
-   ORDER BY cs.id, r.prioritet;
+  SELECT DISTINCT ON (k.sid) k.sid, k.handling
+    FROM kandidat k
+   WHERE k.maks IS NULL
+      OR (SELECT count(DISTINCT CASE WHEN k.ende = '' THEN ce.row_pk::text
+                                     ELSE concat_ws(':', coalesce(ce.efter, ce.foer)->>(k.ende || '_type'), coalesce(ce.efter, ce.foer)->>(k.ende || '_id')) END)
+            FROM public.change_event ce
+           WHERE ce.change_set_id = k.sid AND k.hvad IN (ce.tabel, ce.tabel || ':' || ce.op)) <= k.maks
+   ORDER BY k.sid, k.prioritet;
 END $$;
 REVOKE ALL ON FUNCTION private.historik_handling_for(bigint[]) FROM PUBLIC, anon, authenticated, service_role;
 
