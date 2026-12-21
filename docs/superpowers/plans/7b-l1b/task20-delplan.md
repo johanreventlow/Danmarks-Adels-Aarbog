@@ -390,3 +390,14 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   - `familie`: `kun_navnepar` er altid falsk (navneparrene står ikke i databasen; kun godkendte klausulpar er `foraeldre_par`-rækker) og
     `familie_element` approksimeres (forælder og ægtefælle bundet, egne, ikke fremmede); driveren bør rette dem efter byggerens udfald.
   - `identitetsregel`: `kort_samme` er skrevet, men ikke dækket af fixturen (godkendelsesskriveren kan ikke give den en prod-person dér).
+- **20g, `relation_persona` i R og egen profil (R-delen):** R-runneren kender klassen `relation_persona` (nøgle `relation_persona:<hex64>`,
+  element-id `relation-persona:<interpretation_key>`, writer `red_apply_reimport_relation_persona`, kvittering `{result_receipt_sha256}`
+  uden `status`; tællingen hedder `relation_personas` som serverens, og den står alene i sit manifest, som Python's
+  `TILLADTE_TAELLINGER`). Skelet kræver ingen R-særregel: `operationsklasse: skelet` uden `koersel` er den eksisterende R1-kontrol.
+  Egen profil: `references/reimport-profiles/daa-2018-20-r2-relation-persona-v1.json` (skema `reimport-relation-persona-profile-v1`,
+  to basistællinger, `rendition_metadata.relation_profile` påkrævet og bundet i profil-sha'en; ingen `rygrad`, ingen dødsgrænse).
+  **`relation_profile`-valget: `relation-persona-2018-20-v3`** (den profilrække, `relation_marriage_sheet_v3` og
+  `profiles/relation-persona-2018-20.json` bruger, og som db-verify seeder), i både den nye profil og rygradsprofilen (var `-v1`, som
+  ikke var den række, nogen kæde bruger). Rygradsprofilens sha ændres derfor; ingen test pinner den, og den er ikke brugt i et kopibevis.
+  Udvælgeren (`udvaelg_relationspersona.sql`) skal levere `expected_counts.relation_personas`, ikke `relation_persona`.
+  `PROFILSKEMA_KLASSE` i `bim` er ikke udvidet (klassen har ingen bygger); driveren må selv bære den nye profil til trinnet.

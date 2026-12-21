@@ -33,6 +33,9 @@ RECORD_PLACEMENT_PROFILE_SCHEMA_VERSION = "reimport-record-placement-profile-v1"
 STRUCTURE_PROFILE_SCHEMA_VERSION = "ny-slaegt-struktur-profile-v1"
 #: 7b L1b Task 20d: batchprofilen for rygradens writere (S5, S7a, S6 m.fl.); bærer dødsgrænsen og `rendition_metadata.rygrad`.
 RYGRAD_PROFILE_SCHEMA_VERSION = "reimport-rygrad-profile-v1"
+#: 7b L1b Task 20g: batchprofilen for relationspersonaerne (`relation_persona`, skelet). Egen profil, fordi klassen kører i sit
+#: eget manifest uden `koersel`; den bærer navnet på relationsprofilrækken (`rendition_metadata.relation_profile`).
+RELATION_PERSONA_PROFILE_SCHEMA_VERSION = "reimport-relation-persona-profile-v1"
 
 PROFILE_KEYS = {
     "profile_schema_version", "source_id", "profile_id", "profile_version",
@@ -96,12 +99,13 @@ WRITER_CONFIG_TEXT_KEYS = (
 )
 RENDITION_METADATA_KEYS = {"edition", "pdf_sha256", "pdftotext_version"}
 #: Valgfri (7b L1a Task 10): de absolutte PDF-sider, renditionen består af (r2 er ikke sammenhængende).
-RENDITION_METADATA_OPTIONAL_KEYS = {"pages", "tekstaar_regel", "rygrad"}
+RENDITION_METADATA_OPTIONAL_KEYS = {"pages", "tekstaar_regel", "rygrad", "relation_profile"}
 #: `rygrad` (7b L1b Task 20d, kun i rygradsprofilen): klyngetærskler, relationsprofil og regelversioner. Står i
 #: rendition_metadata, fordi writer_config er et lukket nøglesæt i SQL; profile_sha256 er hashen af HELE writer_config
 #: (også rendition_metadata), så hver værdi er bundet af profil-sha'en. Tærsklerne er decimaltekst, fordi den kanoniske
 #: JSON forbyder flydende tal.
 RYGRAD_KEYS = {"klynge", "relation_profile", "regler"}
+RELATION_PROFILE_RE = re.compile(r"relation-persona-[0-9a-z]+(-[0-9a-z]+)*")
 RYGRAD_KLYNGE_KEYS = {"kandidat", "sikker", "gate_version"}
 #: Regelnøgle -> grundnavnet på den regel, serveren kræver (schema.sql: red_apply_reimport_interpretation_accept, koen_rule,
 #: import-klynge-v1, boerneklausul-v1, datolaesning-v1); versionen er et tal efter `-v`.
@@ -228,8 +232,7 @@ def _validate_rygrad(rygrad: Any) -> None:
             or not 0 < float(klynge["kandidat"]) <= float(klynge["sikker"]) \
             or not isinstance(klynge["gate_version"], str) or not re.fullmatch(r"import-gate-[1-9][0-9]*", klynge["gate_version"]):
         _fail("PROFILE_WRITER_CONFIG_INVALID")
-    if not isinstance(rygrad["relation_profile"], str) \
-            or not re.fullmatch(r"relation-persona-[0-9a-z]+(-[0-9a-z]+)*", rygrad["relation_profile"]):
+    if not isinstance(rygrad["relation_profile"], str) or not RELATION_PROFILE_RE.fullmatch(rygrad["relation_profile"]):
         _fail("PROFILE_WRITER_CONFIG_INVALID")
     regler = rygrad["regler"]
     if not isinstance(regler, dict) or set(regler) != set(RYGRAD_REGLER) \
@@ -239,7 +242,7 @@ def _validate_rygrad(rygrad: Any) -> None:
 
 
 def _validate_writer_config(config: Any, pdf_sha256: str | None, *, proposal: bool = False,
-                            rygrad_tilladt: bool = False) -> None:
+                            rygrad_tilladt: bool = False, relation_profile_tilladt: bool = False) -> None:
     if not isinstance(config, dict) or not WRITER_CONFIG_KEYS <= set(config) \
             or set(config) - WRITER_CONFIG_KEYS - WRITER_CONFIG_OPTIONAL_KEYS:
         _fail("PROFILE_WRITER_CONFIG_INVALID")
@@ -275,6 +278,9 @@ def _validate_writer_config(config: Any, pdf_sha256: str | None, *, proposal: bo
         if not rygrad_tilladt:
             _fail("PROFILE_WRITER_CONFIG_INVALID")
         _validate_rygrad(metadata["rygrad"])
+    if "relation_profile" in metadata and not (relation_profile_tilladt and isinstance(metadata["relation_profile"], str)
+                                               and RELATION_PROFILE_RE.fullmatch(metadata["relation_profile"])):
+        _fail("PROFILE_WRITER_CONFIG_INVALID")
     if proposal and set(metadata) - {"tekstaar_regel"} == {"edition"}:
         # Forslagsprofilen bruger en allerede forankret rendition og behøver kun udgaven.
         return
@@ -494,6 +500,34 @@ def _validate_rygrad_profile(profile: dict[str, Any]) -> None:
         _fail("PROFILE_WRITER_CONFIG_INVALID")
 
 
+def _validate_relation_persona_profile(profile: dict[str, Any]) -> None:
+    """7b L1b Task 20g: batchprofilen for relation_persona (skelet). Som rygradsprofilen (to basistællinger; antallet
+    kommer af kørslen), men uden persona-/dødsgrænsefelter og uden `rygrad`: den bærer kun relationsprofilens navn
+    (`rendition_metadata.relation_profile`, bundet i profil-sha'en). Writeren læser profilen fra elementets payload."""
+    if set(profile) != CLASS_PROFILE_KEYS:
+        _fail("PROFILE_KEYS_INVALID")
+    if not _positive_int(profile["source_id"]) or not _text(profile["profile_id"]) \
+            or not _text(profile["profile_version"]):
+        _fail("PROFILE_FIELD_SET_INVALID")
+    if not isinstance(profile["raw_text_sha256"], str) or not HASH_RE.match(profile["raw_text_sha256"]):
+        _fail("PROFILE_MEASURED_HASH_INVALID")
+    if profile["expected_counts"] != {"person_creates": 0, "source_evidence": 0}:
+        _fail("PROFILE_EXPECTED_COUNTS_INVALID")
+    config = profile["writer_config"]
+    _assert_collation_stable(config)
+    metadata = config.get("rendition_metadata") if isinstance(config, dict) else None
+    if not isinstance(metadata, dict):
+        _fail("PROFILE_WRITER_CONFIG_INVALID")
+    pdf_hash = None
+    if config.get("rendition_kind") == "pdf_text_layer":
+        pdf_hash = metadata.get("pdf_sha256")
+        if not isinstance(pdf_hash, str) or not HASH_RE.match(pdf_hash):
+            _fail("PROFILE_MEASURED_HASH_INVALID")
+    _validate_writer_config(config, pdf_hash, relation_profile_tilladt=True)
+    if "relation_profile" not in metadata or "persona_key_prefix" in config or "doedsgraense" in config:
+        _fail("PROFILE_WRITER_CONFIG_INVALID")
+
+
 def _validate_structure_profile(profile: dict[str, Any]) -> None:
     """7b L1a Task 11: strukturprofilen (S0) er data: slægt, rod, linjer og skema, plus skriverprofilen
     (`writer_config` = {writer_kind: structure, structure_profile_version}, uden rendition-nøgler).
@@ -599,6 +633,8 @@ def load_profile(path: Path, *, allow_proposal: bool = False) -> dict[str, Any]:
         _validate_structure_profile(profile)
     elif profile.get("profile_schema_version") == RYGRAD_PROFILE_SCHEMA_VERSION:
         _validate_rygrad_profile(profile)
+    elif profile.get("profile_schema_version") == RELATION_PERSONA_PROFILE_SCHEMA_VERSION:
+        _validate_relation_persona_profile(profile)
     elif allow_proposal and "profile_schema_version" not in profile \
             and profile.get("operation") == "interpretation_proposal":
         _validate_proposal_profile(profile)

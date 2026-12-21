@@ -1756,7 +1756,8 @@ def test_s8_kombinationen_og_intet_bredere():
 def test_taellingskombinationer_spejler_r():
     """TILLADTE_TAELLINGER er R's `identical(sort(count_names), …)`-liste, begrænset til de klasser, bim kender."""
     r = (HER / "apply_reimport_helpers.R").read_text(encoding="utf-8")
-    kendte = set(bim.TAELLING.values()) | {"import_godkendelse", "interpretation_accept", "identity_rule"}
+    kendte = set(bim.TAELLING.values()) | {"import_godkendelse", "interpretation_accept", "identity_rule",
+                                           bim.RELATION_PERSONA_TAELLING}
     fra_r = set()
     for m in re.finditer(r'identical\(sort\(count_names\), sort\(c\(base_counts((?:, "[a-z_]+")*)\)\)\)', r):
         navne = frozenset(re.findall(r'"([a-z_]+)"', m.group(1)))
