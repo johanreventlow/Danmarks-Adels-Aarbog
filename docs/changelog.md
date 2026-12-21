@@ -2,7 +2,7 @@
 
 ## 2026-12-21 — Redaktionen kan oprette en forældrefamilie med kun én kendt forælder
 
-Databaseændring: blokken `red-opret-foraeldrefamilie` (venter på prod-DDL). Spec:
+Databaseændring: blokken `red-opret-foraeldrefamilie`, i prod 2026-12-21 (`docs/database-current-state.md` §101). Spec:
 `docs/superpowers/specs/2026-12-20-red-opret-foraeldrefamilie-design.md`.
 
 - **Ny redaktørfunktion `red_opret_foraeldrefamilie(p_foraelder)`:** opretter en familie af typen `union` med én
