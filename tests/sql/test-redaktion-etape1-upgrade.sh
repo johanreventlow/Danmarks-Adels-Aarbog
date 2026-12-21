@@ -246,6 +246,27 @@ q "$dbr" -c "ALTER FUNCTION private.historik_navn(text,bigint) SET work_mem = '8
 afvist "$dbr" 'REDAKTION_ETAPE1_FORTRYD_DRIFT: afviger fra blokken: private.historik_navn(text,bigint)'
 q "$dbr" -c 'ALTER FUNCTION private.historik_navn(text,bigint) RESET work_mem'
 uaendret "$dbr" "$tmp/r1" "tilbagerulning med en ændret funktion"
+# Slutkontrollen kræver også rettighederne. En ret, service_role har fået efter udrulningen, følger med i CREATE OR REPLACE; den
+# stopper filen. Det samme gør standardrettighederne på de to genskabte signaturer og en ret til en af klientrollerne, når filens
+# egne REVOKE eller GRANT mangler (prøvet på en ændret kopi af filen).
+slut_afviser() {  # <signatur>: kopien $tmp/aendret-fortryd.sql stopper på den
+  local out
+  ! cmp -s "$fortryd" "$tmp/aendret-fortryd.sql" || fail "slutkontrolprøven ændrede intet i filen ($1)"
+  if out=$(psql -X -1 -q -v ON_ERROR_STOP=1 -d "$dbr" -f "$tmp/aendret-fortryd.sql" 2>&1); then fail "slutkontrollen lod forkerte rettigheder på $1 passere"; fi
+  grep -qF "REDAKTION_ETAPE1_FORTRYD_SLUT: funktionerne eller deres rettigheder er ikke basens: $1" <<<"$out" || { echo "$out" >&2; fail "slutkontrollen stoppede ikke på $1"; }
+}
+q "$dbr" -c 'GRANT EXECUTE ON FUNCTION public.red_slet_relation(bigint) TO service_role'
+afvist "$dbr" 'REDAKTION_ETAPE1_FORTRYD_SLUT: funktionerne eller deres rettigheder er ikke basens: public.red_slet_relation(bigint)'
+q "$dbr" -c 'REVOKE EXECUTE ON FUNCTION public.red_slet_relation(bigint) FROM service_role'
+sed '/^REVOKE ALL ON FUNCTION public\.red_saet_estate(bigint,text,text) FROM /s/, service_role;/;/' "$fortryd" > "$tmp/aendret-fortryd.sql"
+slut_afviser 'public.red_saet_estate(bigint,text,text)'
+sed '/^REVOKE ALL ON FUNCTION public\.red_placer_sted(.*) FROM /s/ anon,//' "$fortryd" > "$tmp/aendret-fortryd.sql"
+slut_afviser 'public.red_placer_sted(bigint,double precision,double precision,text,boolean)'
+sed '/^GRANT EXECUTE ON FUNCTION public\.red_publicer_udgave(bigint) TO authenticated;$/d' "$fortryd" > "$tmp/aendret-fortryd.sql"
+slut_afviser 'public.red_publicer_udgave(bigint)'
+sed 's/^\(REVOKE ALL ON FUNCTION public\.begin_change_set(.*) FROM \).*;$/\1anon; GRANT EXECUTE ON FUNCTION public.begin_change_set(text,text,text,bigint) TO PUBLIC;/' "$fortryd" > "$tmp/aendret-fortryd.sql"
+slut_afviser 'public.begin_change_set(text,text,text,bigint)'
+uaendret "$dbr" "$tmp/r1" "tilbagerulning med forkerte rettigheder"
 # Så den rigtige: basens katalog og rettigheder, også service_role's; ændringssættet står endnu, og indstillingerne gælder
 # ikke efter filen.
 indstillinger="SELECT concat_ws('|', current_setting('lock_timeout'), current_setting('statement_timeout'), current_setting('search_path'))"
@@ -257,7 +278,7 @@ uaendret "$dbr" "$tmp/r0" "tilbagerulning med prods rettigheder"
 [ "$(q "$dbr" -At -c "SELECT count(*) FROM public.change_set WHERE operation = 'eksempel'")" = 1 ] || fail "tilbagerulningen slettede et ændringssæt"
 afvist "$dbr" REDAKTION_ETAPE1_FORTRYD_DRIFT
 uaendret "$dbr" "$tmp/r0" "tilbagerulning to gange"
-echo "OK 7 tilbagerulning med prods rettigheder; afvist uden blok, uden transaktion, ved drift og to gange; fejl midtvejs ændrer intet"
+echo "OK 7 tilbagerulning med prods rettigheder; afvist uden blok, uden transaktion, ved drift, ved forkerte rettigheder og to gange; fejl midtvejs ændrer intet"
 
 # 8) Hele db-verify på en kopi af den opgraderede base: kørslen ændrer rettigheder og efterlader sine egne prøvefunktioner, og _p
 #    skal forblive gyldig inddata til generatoren.

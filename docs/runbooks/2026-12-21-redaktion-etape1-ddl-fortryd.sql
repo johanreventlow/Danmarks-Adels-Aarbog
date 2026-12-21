@@ -18,7 +18,7 @@
 --   REDAKTION_ETAPE1_FORTRYD_TRANSAKTION  filen køres ikke i én transaktion
 --   REDAKTION_ETAPE1_FORTRYD_DRIFT        en af blokkens funktioner mangler, er ændret siden eller ejes af en anden rolle (også når
 --                                         blokken ikke er kørt, eller filen allerede er)
---   REDAKTION_ETAPE1_FORTRYD_SLUT         slutkontrollen finder ikke basens funktioner
+--   REDAKTION_ETAPE1_FORTRYD_SLUT         slutkontrollen finder ikke basens funktioner og rettigheder
 SET LOCAL redaktion_etape1.fortryd = 'i_transaktion';
 DO $fortryd_transaktion$
 BEGIN
@@ -786,21 +786,28 @@ DROP FUNCTION public.red_historik(text,bigint,bigint,integer);
 DROP FUNCTION public.red_min_handling(uuid);
 DROP FUNCTION public.red_relation_oprindelse(bigint[]);
 
--- 4. Slutkontrol af funktionerne, før kolonnen fjernes: basens 7 kroppe og search_path, og ingen af blokkens 19 signaturer.
+-- 4. Slutkontrol af funktionerne, før kolonnen fjernes: basens 7 kroppe, search_path og rettigheder, og ingen af blokkens
+--    19 signaturer. PUBLIC og anon må ikke kalde nogen af de 7, authenticated kun dem med 'authenticated' i listen, og
+--    service_role kun begin_change_set (en standardret i prod, som blokken ikke rører; den kræves ikke).
 DO $fortryd_slut$
 DECLARE v_afvig text;
 BEGIN
   SELECT string_agg(b.sig, ', ') INTO v_afvig FROM (VALUES
-    ('private.person_purge_undtagelser()', '6af894f57100e5bb098025bbc4d7154c', 'search_path=pg_catalog, public, private'),
-    ('public.begin_change_set(text,text,text,bigint)', 'af6740b5c13705b95bf8b5d9c60a0832', 'search_path=public'),
-    ('public.red_placer_sted(bigint,double precision,double precision,text,boolean)', '99f1da694e9dffe3529921fe8b6cd114', 'search_path=public'),
-    ('public.red_publicer_udgave(bigint)', '2de336f90be9467dbc4eb4189afa389d', 'search_path=public'),
-    ('public.red_saet_estate(bigint,text,text)', '68941b988fa09be01c9730764b45ca2d', 'search_path=public'),
-    ('public.red_sammenlaeg_estate(bigint,bigint)', '114d0cc25ce15e9a20f2f7e83a4e5555', 'search_path=public'),
-    ('public.red_slet_relation(bigint)', '7f76f5108d7d8ebd79121ada902930e6', 'search_path=public')
-    ) AS b(sig, body, config)
+    ('private.person_purge_undtagelser()', '6af894f57100e5bb098025bbc4d7154c', 'search_path=pg_catalog, public, private', ''),
+    ('public.begin_change_set(text,text,text,bigint)', 'af6740b5c13705b95bf8b5d9c60a0832', 'search_path=public', ''),
+    ('public.red_placer_sted(bigint,double precision,double precision,text,boolean)', '99f1da694e9dffe3529921fe8b6cd114', 'search_path=public', 'authenticated'),
+    ('public.red_publicer_udgave(bigint)', '2de336f90be9467dbc4eb4189afa389d', 'search_path=public', 'authenticated'),
+    ('public.red_saet_estate(bigint,text,text)', '68941b988fa09be01c9730764b45ca2d', 'search_path=public', 'authenticated'),
+    ('public.red_sammenlaeg_estate(bigint,bigint)', '114d0cc25ce15e9a20f2f7e83a4e5555', 'search_path=public', 'authenticated'),
+    ('public.red_slet_relation(bigint)', '7f76f5108d7d8ebd79121ada902930e6', 'search_path=public', 'authenticated')
+    ) AS b(sig, body, config, klient)
     LEFT JOIN pg_proc p ON p.oid = to_regprocedure(b.sig)
-   WHERE p.oid IS NULL OR md5(p.prosrc) <> b.body OR array_to_string(p.proconfig, ', ') IS DISTINCT FROM b.config;
+   WHERE p.oid IS NULL OR md5(p.prosrc) <> b.body OR array_to_string(p.proconfig, ', ') IS DISTINCT FROM b.config
+      OR b.klient IS DISTINCT FROM (SELECT coalesce(string_agg(r.navn, ',' ORDER BY r.navn COLLATE "C"), '') FROM (
+           SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END AS navn
+             FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+            WHERE x.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole, 'service_role'::regrole)) r
+           WHERE NOT (r.navn = 'service_role' AND b.sig = 'public.begin_change_set(text,text,text,bigint)'));
   SELECT concat_ws(', ', v_afvig, string_agg(n.sig, ', ')) INTO v_afvig FROM unnest(ARRAY[
     'private.historik_dato(date,date,text)',
     'private.historik_event_poster(bigint[])',
@@ -823,7 +830,7 @@ BEGIN
     'public.red_saet_estate(bigint,text,text,text,text)'
     ]) AS n(sig) WHERE to_regprocedure(n.sig) IS NOT NULL;
   IF v_afvig <> '' THEN
-    RAISE EXCEPTION 'REDAKTION_ETAPE1_FORTRYD_SLUT: funktionerne er ikke basens: %', v_afvig USING ERRCODE = '55000';
+    RAISE EXCEPTION 'REDAKTION_ETAPE1_FORTRYD_SLUT: funktionerne eller deres rettigheder er ikke basens: %', v_afvig USING ERRCODE = '55000';
   END IF;
 END
 $fortryd_slut$;

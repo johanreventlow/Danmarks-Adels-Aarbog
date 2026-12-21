@@ -83,9 +83,14 @@ kommentar=$(for b in "$foer" "$efter"; do
   comm -12 "$tmp/kommentar" "$tmp/base"
 done | sort -u)
 [ -z "$kommentar" ] || fail "har en kommentar, som tilbagerulningen ikke kan genskabe: $kommentar"
-vaerdier() {  # <signaturliste> <måling>: rækkerne (signatur, md5, proconfig) til en VALUES-liste
-  local k=''
-  while IFS= read -r s; do printf "%s('%s', '%s', '%s')" "$k" "$s" "$(felt "$s" 3 "$2")" "$(felt "$s" 4 "$2")"; k=$',\n    '; done < "$1"
+vaerdier() {  # <signaturliste> <måling> [klient]: rækkerne (signatur, md5, proconfig[, EXECUTE uden ejeren]) til en VALUES-liste
+  local k='' r
+  while IFS= read -r s; do
+    r=''
+    [ -z "${3:-}" ] || r=", '$(felt "$s" 5 "$2")'"
+    printf "%s('%s', '%s', '%s'%s)" "$k" "$s" "$(felt "$s" 3 "$2")" "$(felt "$s" 4 "$2")" "$r"
+    k=$',\n    '
+  done < "$1"
 }
 definition() {  # basens definition og rettigheder for én signatur; $2 = rollerne, der først lukkes ude
   local r
@@ -102,7 +107,7 @@ definition() {  # basens definition og rettigheder for én signatur; $2 = roller
 }
 
 raekker_blok=$(vaerdier "$tmp/blok" efter)
-raekker_base=$(vaerdier "$tmp/base" foer)
+raekker_base=$(vaerdier "$tmp/base" foer klient)
 nye_liste=$(awk '{printf "%s\047%s\047", (NR>1 ? ",\n    " : ""), $0}' "$tmp/nye")
 
 {
@@ -127,7 +132,7 @@ cat <<SQL
 --   REDAKTION_ETAPE1_FORTRYD_TRANSAKTION  filen køres ikke i én transaktion
 --   REDAKTION_ETAPE1_FORTRYD_DRIFT        en af blokkens funktioner mangler, er ændret siden eller ejes af en anden rolle (også når
 --                                         blokken ikke er kørt, eller filen allerede er)
---   REDAKTION_ETAPE1_FORTRYD_SLUT         slutkontrollen finder ikke basens funktioner
+--   REDAKTION_ETAPE1_FORTRYD_SLUT         slutkontrollen finder ikke basens funktioner og rettigheder
 SET LOCAL redaktion_etape1.fortryd = 'i_transaktion';
 DO \$fortryd_transaktion\$
 BEGIN
@@ -174,20 +179,27 @@ echo "-- 3. De $(antal "$tmp/helt_nye") nye funktioner (uden CASCADE)."
 while IFS= read -r s; do printf 'DROP FUNCTION %s;\n' "$s"; done < "$tmp/helt_nye"
 cat <<SQL
 
--- 4. Slutkontrol af funktionerne, før kolonnen fjernes: basens $n_gen kroppe og search_path, og ingen af blokkens $(antal "$tmp/nye") signaturer.
+-- 4. Slutkontrol af funktionerne, før kolonnen fjernes: basens $n_gen kroppe, search_path og rettigheder, og ingen af blokkens
+--    $(antal "$tmp/nye") signaturer. PUBLIC og anon må ikke kalde nogen af de $n_gen, authenticated kun dem med 'authenticated' i listen, og
+--    service_role kun begin_change_set (en standardret i prod, som blokken ikke rører; den kræves ikke).
 DO \$fortryd_slut\$
 DECLARE v_afvig text;
 BEGIN
   SELECT string_agg(b.sig, ', ') INTO v_afvig FROM (VALUES
     $raekker_base
-    ) AS b(sig, body, config)
+    ) AS b(sig, body, config, klient)
     LEFT JOIN pg_proc p ON p.oid = to_regprocedure(b.sig)
-   WHERE p.oid IS NULL OR md5(p.prosrc) <> b.body OR array_to_string(p.proconfig, ', ') IS DISTINCT FROM b.config;
+   WHERE p.oid IS NULL OR md5(p.prosrc) <> b.body OR array_to_string(p.proconfig, ', ') IS DISTINCT FROM b.config
+      OR b.klient IS DISTINCT FROM (SELECT coalesce(string_agg(r.navn, ',' ORDER BY r.navn COLLATE "C"), '') FROM (
+           SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END AS navn
+             FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+            WHERE x.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole, 'service_role'::regrole)) r
+           WHERE NOT (r.navn = 'service_role' AND b.sig = 'public.begin_change_set(text,text,text,bigint)'));
   SELECT concat_ws(', ', v_afvig, string_agg(n.sig, ', ')) INTO v_afvig FROM unnest(ARRAY[
     $nye_liste
     ]) AS n(sig) WHERE to_regprocedure(n.sig) IS NOT NULL;
   IF v_afvig <> '' THEN
-    RAISE EXCEPTION 'REDAKTION_ETAPE1_FORTRYD_SLUT: funktionerne er ikke basens: %', v_afvig USING ERRCODE = '55000';
+    RAISE EXCEPTION 'REDAKTION_ETAPE1_FORTRYD_SLUT: funktionerne eller deres rettigheder er ikke basens: %', v_afvig USING ERRCODE = '55000';
   END IF;
 END
 \$fortryd_slut\$;
