@@ -74513,6 +74513,18 @@ BEGIN
       JOIN public.change_event ce ON ce.tabel = s.t AND (ce.row_pk->>'id')::bigint = s.i
      CROSS JOIN LATERAL (VALUES (ce.foer),(ce.efter)) AS b(r)
      WHERE ce.tabel IN ('fact','relation','place_navneform') AND b.r IS NOT NULL
+  ), haend AS MATERIALIZED (
+    SELECT henv.cs, henv.ev, h.id IS NOT NULL AS levende,
+           lower(CASE WHEN h.id IS NULL THEN cs.subjekt_type ELSE h.subjekt_type END) AS t,
+           CASE WHEN h.id IS NULL THEN cs.subjekt_id ELSE h.subjekt_id END AS i
+      FROM henv JOIN public.change_set cs ON cs.id = henv.cs
+      LEFT JOIN public.haendelse h ON h.id = henv.i
+     WHERE henv.tab = 'haendelse'
+  ), eget_id AS MATERIALIZED (
+    SELECT DISTINCT haend.t, haend.i FROM haend WHERE NOT haend.levende
+  ), eget AS MATERIALIZED (
+    -- Ét opslag pr. post, ikke pr. hændelse.
+    SELECT q.t, q.i FROM eget_id q WHERE private.historik_post_findes(q.t, q.i)
   ), fundet AS (
     -- Direkte henvisninger; henvisninger til et mål (fakta, relation …) falder i typefilteret nedenfor.
     SELECT henv.cs, henv.ev, henv.t, henv.i FROM henv WHERE henv.tab NOT IN ('citation','haendelse','fact_stedform')
@@ -74522,11 +74534,9 @@ BEGIN
     SELECT maal.cs, maal.ev, lower(e.pt2), e.pi2 FROM maal JOIN ender e ON e.t = maal.t AND e.i = maal.i WHERE e.pi2 IS NOT NULL
     UNION ALL
     -- Uden levende hændelse er kun sættets eget subjekt kendt; det knytter kun sættet til en post, der findes.
-    SELECT henv.cs, henv.ev, lower(CASE WHEN h.id IS NULL THEN cs.subjekt_type ELSE h.subjekt_type END),
-           CASE WHEN h.id IS NULL THEN cs.subjekt_id ELSE h.subjekt_id END
-      FROM henv JOIN public.change_set cs ON cs.id = henv.cs
-      LEFT JOIN public.haendelse h ON h.id = henv.i
-     WHERE henv.tab = 'haendelse' AND (h.id IS NOT NULL OR private.historik_post_findes(cs.subjekt_type, cs.subjekt_id))
+    SELECT haend.cs, haend.ev, haend.t, haend.i FROM haend WHERE haend.levende
+    UNION ALL
+    SELECT haend.cs, haend.ev, haend.t, haend.i FROM haend JOIN eget ON eget.t = haend.t AND eget.i = haend.i WHERE NOT haend.levende
     UNION ALL
     SELECT raa.cs, raa.ev, m.typ, m.id FROM raa CROSS JOIN LATERAL private.feed_pin_maal(raa.noegle) m
      WHERE raa.noegle IS NOT NULL AND m.typ IN ('person','family')
@@ -74546,13 +74556,13 @@ RETURNS TABLE(change_set_id bigint)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
 BEGIN
   RETURN QUERY
-  WITH RECURSIVE post(t, i) AS MATERIALIZED (
-    SELECT p_type, p_id
+  WITH RECURSIVE post(t, i, findes) AS MATERIALIZED (
+    SELECT p_type, p_id, private.historik_post_findes(p_type, p_id)
     UNION ALL
-    SELECT 'estate', e.id FROM public.estate e WHERE p_type = 'place' AND (e.sted_id = p_id OR e.godssted_id = p_id)
+    SELECT 'estate', e.id, true FROM public.estate e WHERE p_type = 'place' AND (e.sted_id = p_id OR e.godssted_id = p_id)
   ), saet(id) AS (
     (SELECT cs.id FROM post JOIN public.change_set cs ON cs.subjekt_type = post.t AND cs.subjekt_id = post.i
-      WHERE private.historik_post_findes(post.t, post.i)
+      WHERE post.findes
      UNION
      SELECT h.change_set_id FROM private.historik_event_poster(NULL) h JOIN post ON post.t = h.post_type AND post.i = h.post_id
      UNION
