@@ -71,7 +71,7 @@ def skelet_manifest(import_id, tal=1):
     """Relationspersonaernes skelet-manifest, som udtrækket giver det: relationsprofilens kilde og tællingen `relation_personas`."""
     return {"source": {"id": RELATION_PROFIL["source_id"], "profile_id": RELATION_PROFIL["profile_id"],
                        "profile_sha256": RELATION_PROFIL["profile_sha256"]},
-            "expected_counts": {**RELATION_PROFIL["expected_counts"], "relation_personas": tal},
+            "expected_counts": {**RELATION_PROFIL["expected_counts"], "canonical_delta": 0, "relation_personas": tal},
             "import": {"id": import_id, "package_sha256": H("f")},
             "operations": [{"element_id": f"relation-persona:k{i}", "dependency_class": "relation_persona",
                             "element_key": "relation_persona:" + H(str(i))} for i in range(tal)],
@@ -506,6 +506,9 @@ def test_relationspersona_manifestet_valideres_mod_form_profil_og_taelling(tmp_p
     ond["expected_counts"] = {**ond["expected_counts"], "relation_persona": 1}
     del ond["expected_counts"]["relation_personas"]
     stopper(ond, "KAEDE_TAELLING_AFVIGER")                                        # R-noten: tællingen hedder relation_personas
+    ond = skelet_manifest(IMPORT_ID)
+    del ond["expected_counts"]["canonical_delta"]
+    stopper(ond, "KAEDE_TAELLING_AFVIGER")                                        # K1: R kræver canonical_delta (0) også her
     ond = skelet_manifest("99999999-9999-4999-8999-999999999999")
     stopper(ond, "KAEDE_UDVAELG_UGYLDIG")                                         # en anden import
     # uden fil og med forkert sha
@@ -523,6 +526,12 @@ def test_relationspersona_manifestet_valideres_mod_form_profil_og_taelling(tmp_p
     m.pakke([])
     m.relationspersona = (tmp_path / "relationspersona.json", H("3"))
     assert m.koer("dry-run", Runner(), Psql(IMPORT_ID))["fejl"].startswith("KAEDE_RELATIONSPERSONA_UGYLDIG")
+
+
+def test_relationspersona_manifestets_taellingsnavne_er_rs():
+    """K1: R's relation_persona-manifest har tællingsnavnene base + relation_personas (apply_reimport_helpers.R), som Python kræver."""
+    assert frozenset(skelet_manifest(IMPORT_ID)["expected_counts"]) == bim.BASIS_TAELLINGER | {bim.RELATION_PERSONA_TAELLING}
+    assert skelet_manifest(IMPORT_ID)["expected_counts"]["canonical_delta"] == 0
 
 
 def test_relationspersona_har_ingen_sql_udvaelger_og_bruger_filens_sha(tmp_path):

@@ -1330,9 +1330,9 @@ class _Rygrad:
         _krav(isinstance(src, dict) and src.get("id") == profil["source_id"] and src.get("profile_id") == profil["profile_id"]
               and src.get("profile_sha256") == profil["profile_sha256"], "KAEDE_PROFIL_AFVIGER",
               f"{trin['navn']}: manifestets source er ikke relationsprofilen {profil['profile_id']}")
-        forventet = {**profil["expected_counts"], bim.RELATION_PERSONA_TAELLING: len(m["operations"])}
+        forventet = {**profil["expected_counts"], "canonical_delta": 0, bim.RELATION_PERSONA_TAELLING: len(m["operations"])}
         _krav(m.get("expected_counts") == forventet, "KAEDE_TAELLING_AFVIGER",
-              f"{trin['navn']}: expected_counts skal være profilens to basistællinger og {bim.RELATION_PERSONA_TAELLING} = {len(m['operations'])}")
+              f"{trin['navn']}: expected_counts skal være profilens to basistællinger, canonical_delta = 0 og {bim.RELATION_PERSONA_TAELLING} = {len(m['operations'])}")
         return raa, m
 
     def bygg(self, trin: dict) -> "tuple[bytes, dict] | None":
