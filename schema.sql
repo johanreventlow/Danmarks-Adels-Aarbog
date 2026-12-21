@@ -36374,7 +36374,15 @@ BEGIN
     WHEN 'private.interpretation_promotion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
     WHEN 'fact_stedform' THEN private.import_fortryd_entitet('fact',(p_row->>'fact_id')::bigint)
     WHEN 'estate' THEN '{}'::bigint[] WHEN 'organisation' THEN '{}'::bigint[] WHEN 'place' THEN '{}'::bigint[]
-    WHEN 'place_navneform' THEN '{}'::bigint[] WHEN 'private.interpretation' THEN '{}'::bigint[]
+    WHEN 'place_navneform' THEN '{}'::bigint[]
+    -- import-l1b-rester (Codex-fund 2): børneklausulens rækker (v1 og v2, samme nøgle) og vielsens accept bærer en afledt familiekobling (v1's
+    -- boern, v2's family_id). Kopien får familiens medlemmer, beregnet før familien og identiteterne slettes (kopierne indsættes før første DELETE),
+    -- så personsletningen af et medlem også fjerner dem. Andre fortolkninger er personfri.
+    WHEN 'private.interpretation' THEN coalesce((SELECT array_agg(y) FROM (SELECT unnest(private.import_fortryd_entitet('family',f.fid)) y
+      FROM (SELECT DISTINCT (i.decision_evidence->>'family_id')::bigint AS fid FROM private.interpretation i
+             WHERE i.interpretation_key=(p_row->>'interpretation_key')::uuid
+               AND i.decision_evidence->>'rule' IN ('familie-accept-v1','boerneklausul-v1')
+               AND i.decision_evidence->>'family_id' ~ '^[0-9]+$') f) q),'{}')
     WHEN 'private.interpretation_observation' THEN '{}'::bigint[] WHEN 'private.interpretation_party' THEN '{}'::bigint[]
     WHEN 'assertion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
     WHEN 'conclusion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)

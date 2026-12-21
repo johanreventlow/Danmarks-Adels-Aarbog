@@ -75576,6 +75576,63 @@ BEGIN
   )
   SELECT k.t, k.k, private.creation_import_raekke(k.t,k.k), k.kilde FROM kandidat k ORDER BY k.t COLLATE "C", k.k::text COLLATE "C";
 END $$;
+-- (c) Samme signatur og ACL (CREATE OR REPLACE bevarer dem); kopierne af børneklausulens og vielsens accept-fortolkninger bærer familiens
+-- medlemmer i person_ids, så personsletningen finder dem (Codex-fund 2). Kun grenen for private.interpretation er ændret.
+CREATE OR REPLACE FUNCTION private.import_fortryd_personer(p_tabel text, p_row jsonb)
+RETURNS bigint[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+BEGIN
+  IF p_tabel NOT IN ('person','person_external_id','family_member','person_slaegt_membership','person_lineage_membership',
+      'slaegtsnavn_karantaene','private.creation_import_udskudt','private.source_persona_identity','private.source_persona_identity_event',
+      'family','fact','narrative','text_mention','private.interpretation_promotion','fact_stedform','assertion','conclusion','relation',
+      'citation','private.narrative_record_publication','private.narrative_publication_event',
+      'estate','organisation','place','place_navneform','private.interpretation','private.interpretation_observation',
+      'private.interpretation_party') THEN
+    RAISE EXCEPTION 'IMPORT_FORTRYD_PERSONER_UKENDT_TABEL' USING DETAIL=p_tabel;
+  END IF;
+  RETURN coalesce((SELECT array_agg(DISTINCT x ORDER BY x) FROM unnest(CASE p_tabel
+    WHEN 'person' THEN ARRAY[(p_row->>'id')::bigint]
+    WHEN 'person_external_id' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'family_member' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'person_slaegt_membership' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'person_lineage_membership' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'slaegtsnavn_karantaene' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'private.creation_import_udskudt' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'private.source_persona_identity' THEN ARRAY[(p_row->>'canonical_person_id')::bigint]
+    WHEN 'private.source_persona_identity_event' THEN ARRAY[(p_row->>'canonical_person_id')::bigint]
+    WHEN 'family' THEN private.import_fortryd_entitet('family',(p_row->>'id')::bigint)
+    WHEN 'fact' THEN private.import_fortryd_entitet(p_row->>'subjekt_type',(p_row->>'subjekt_id')::bigint)
+    WHEN 'narrative' THEN private.import_fortryd_entitet(p_row->>'subjekt_type',(p_row->>'subjekt_id')::bigint)
+      || coalesce((SELECT array_agg(y) FROM (SELECT unnest(private.import_fortryd_entitet(tm.maal_type,tm.maal_id)) y
+                      FROM public.text_mention tm WHERE tm.kilde_type='narrative' AND tm.kilde_id=(p_row->>'id')::bigint) q),'{}')
+    WHEN 'text_mention' THEN private.import_fortryd_entitet(p_row->>'kilde_type',(p_row->>'kilde_id')::bigint)
+      || private.import_fortryd_entitet(p_row->>'maal_type',(p_row->>'maal_id')::bigint)
+    WHEN 'private.interpretation_promotion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
+    WHEN 'fact_stedform' THEN private.import_fortryd_entitet('fact',(p_row->>'fact_id')::bigint)
+    WHEN 'estate' THEN '{}'::bigint[] WHEN 'organisation' THEN '{}'::bigint[] WHEN 'place' THEN '{}'::bigint[]
+    WHEN 'place_navneform' THEN '{}'::bigint[]
+    -- import-l1b-rester (Codex-fund 2): børneklausulens rækker (v1 og v2, samme nøgle) og vielsens accept bærer en afledt familiekobling (v1's
+    -- boern, v2's family_id). Kopien får familiens medlemmer, beregnet før familien og identiteterne slettes (kopierne indsættes før første DELETE),
+    -- så personsletningen af et medlem også fjerner dem. Andre fortolkninger er personfri.
+    WHEN 'private.interpretation' THEN coalesce((SELECT array_agg(y) FROM (SELECT unnest(private.import_fortryd_entitet('family',f.fid)) y
+      FROM (SELECT DISTINCT (i.decision_evidence->>'family_id')::bigint AS fid FROM private.interpretation i
+             WHERE i.interpretation_key=(p_row->>'interpretation_key')::uuid
+               AND i.decision_evidence->>'rule' IN ('familie-accept-v1','boerneklausul-v1')
+               AND i.decision_evidence->>'family_id' ~ '^[0-9]+$') f) q),'{}')
+    WHEN 'private.interpretation_observation' THEN '{}'::bigint[] WHEN 'private.interpretation_party' THEN '{}'::bigint[]
+    WHEN 'assertion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
+    WHEN 'conclusion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
+    WHEN 'relation' THEN private.import_fortryd_entitet(p_row->>'subjekt_type',(p_row->>'subjekt_id')::bigint)
+                         || private.import_fortryd_entitet(p_row->>'objekt_type',(p_row->>'objekt_id')::bigint)
+    WHEN 'citation' THEN coalesce((SELECT private.import_fortryd_entitet(a.target_type,a.target_id)
+                                     FROM public.assertion a WHERE a.id=(p_row->>'assertion_id')::bigint),'{}')
+    WHEN 'private.narrative_record_publication' THEN coalesce((SELECT private.import_fortryd_entitet(n.subjekt_type,n.subjekt_id)
+                                     FROM public.narrative n WHERE n.id=(p_row->>'narrative_id')::bigint),'{}')
+    WHEN 'private.narrative_publication_event' THEN coalesce((SELECT private.import_fortryd_entitet(n.subjekt_type,n.subjekt_id)
+                                     FROM public.narrative n WHERE n.id=(p_row->>'narrative_id')::bigint),'{}')
+    ELSE NULL END) x WHERE x IS NOT NULL),'{}')
+    -- S1: lukket liste (fail closed). En tabel uden for listen over personbærende og personfri tabeller afviser kopieringen.
+    ;
+END $$;
 
 -- (b) Fortrydelsesvinduets kandidatopslag. CREATE INDEX uden CONCURRENTLY tager en SHARE-lås på change_event; med prods ca. 21.500 rækker er det
 -- millisekunder. Indeksudtrykket står tegn for tegn ens i funktionen nedenfor. fastupdate=off: med ventelisten kostede hvert opslag ca. 5 ms mod ca. 7 µs.

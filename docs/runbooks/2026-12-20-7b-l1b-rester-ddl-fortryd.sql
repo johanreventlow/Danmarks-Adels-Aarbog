@@ -1,8 +1,9 @@
 -- 7b L1b-rester: FORTRYD DDL-blokken `import-l1b-rester` (db-migrations.sql). Bringer kataloget tilbage til prods stand efter
 -- blokken red-opret-foraeldrefamilie (686f65c1, PR #780; den og redaktion-etape1 rører intet af det følgende, så kroppene er stadig import-fortryd-l1b's, a76db943) for alt, blokken rører: de tre fremmednøgleindeks og vinduets kandidatindeks
--- (ix_change_event_vindue) droppes, private.import_godkendelse_tillaeg droppes, og private.import_fortryd_saet(uuid),
+-- (ix_change_event_vindue) droppes, private.import_godkendelse_tillaeg droppes, og private.import_fortryd_saet(uuid), private.import_fortryd_personer(text,jsonb),
 -- private.import_vindue_vurder(uuid,boolean), public.red_apply_reimport_import_godkendelse(uuid,text,jsonb), private.check_import_regel(...) og
--- public.red_apply_reimport_identity_rule(uuid,text,jsonb) genskabes med basens kroppe (kun v2 af børneklausulen i fortrydelsessættet; det gamle
+-- public.red_apply_reimport_identity_rule(uuid,text,jsonb) genskabes med basens kroppe (kun v2 af børneklausulen i fortrydelsessættet; personfri
+-- fortolkningskopier; det gamle
 -- vindueopslag; godkendelsen uden tillægsgrenen; de to identitetswritere uden K2). Desuden genskabes de ti funktioner, der bruger
 -- private.gaeldende_kandidatkoersel (red_source_persona_queue/_detail, red_afgoer_source_persona, write_publication_identity,
 -- verify_publication_identity_input, control_run_status, red_register_identity_control_run, check_family_corroboration, spouse_exception_projection,
@@ -11,7 +12,7 @@
 -- Afprøvet af tests/sql/test-import-l1b-rester-upgrade.sh (base + blok + fortryd = basens katalog; anden fortryd afvist; blokken igen = frisk).
 --
 -- RÆKKEFØLGE: denne fil køres FØR 2026-12-20-7b-l1b-import-ddl-fortryd.sql (L1b-tilbagerulningen). Den pinner de gamle kroppe af
--- import_fortryd_saet, import_vindue_vurder, red_apply_reimport_import_godkendelse, check_import_regel, red_apply_reimport_identity_rule og person_purge_preview_fra_plan og kender ikke det nye indeks og den nye funktion, så efter
+-- import_fortryd_saet, import_fortryd_personer, import_vindue_vurder, red_apply_reimport_import_godkendelse, check_import_regel, red_apply_reimport_identity_rule og person_purge_preview_fra_plan og kender ikke det nye indeks og den nye funktion, så efter
 -- rester-blokken stopper den med L1B_DDL_FORTRYD_DRIFT, indtil denne fil er kørt.
 --
 -- Kørsel: ÉN transaktion, kun efter projektejerens ja: psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-20-7b-l1b-rester-ddl-fortryd.sql
@@ -48,6 +49,8 @@ BEGIN
                      AND md5(prosrc) = 'd3997b291117550b44d1aeb9a6eaa4c4')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.import_vindue_vurder(uuid,boolean)')
                      AND md5(prosrc) = '3fee692973ce92cd6bea1ebbd280289d')
+     OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.import_fortryd_personer(text,jsonb)')
+                     AND md5(prosrc) = '6b9b1c4d6934e74a7f4b3c4732cbd9d3')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)')
                      AND md5(prosrc) = 'd0556f09e636792b61c706f3c0cb1fab')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.check_import_regel(uuid,bigint,integer,text,jsonb)')
@@ -598,6 +601,55 @@ BEGIN
        AND EXISTS (SELECT 1 FROM acc a WHERE a.interpretation_key=(l.k->>'interpretation_key')::uuid AND a.version=(l.k->>'version')::integer)
   )
   SELECT k.t, k.k, private.creation_import_raekke(k.t,k.k), k.kilde FROM kandidat k ORDER BY k.t COLLATE "C", k.k::text COLLATE "C";
+END $$;
+
+-- Basens personopslag for fortrydelsens kopier (a76db943): fortolkningskopier er personfri.
+CREATE OR REPLACE FUNCTION private.import_fortryd_personer(p_tabel text, p_row jsonb)
+RETURNS bigint[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+BEGIN
+  IF p_tabel NOT IN ('person','person_external_id','family_member','person_slaegt_membership','person_lineage_membership',
+      'slaegtsnavn_karantaene','private.creation_import_udskudt','private.source_persona_identity','private.source_persona_identity_event',
+      'family','fact','narrative','text_mention','private.interpretation_promotion','fact_stedform','assertion','conclusion','relation',
+      'citation','private.narrative_record_publication','private.narrative_publication_event',
+      'estate','organisation','place','place_navneform','private.interpretation','private.interpretation_observation',
+      'private.interpretation_party') THEN
+    RAISE EXCEPTION 'IMPORT_FORTRYD_PERSONER_UKENDT_TABEL' USING DETAIL=p_tabel;
+  END IF;
+  RETURN coalesce((SELECT array_agg(DISTINCT x ORDER BY x) FROM unnest(CASE p_tabel
+    WHEN 'person' THEN ARRAY[(p_row->>'id')::bigint]
+    WHEN 'person_external_id' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'family_member' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'person_slaegt_membership' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'person_lineage_membership' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'slaegtsnavn_karantaene' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'private.creation_import_udskudt' THEN ARRAY[(p_row->>'person_id')::bigint]
+    WHEN 'private.source_persona_identity' THEN ARRAY[(p_row->>'canonical_person_id')::bigint]
+    WHEN 'private.source_persona_identity_event' THEN ARRAY[(p_row->>'canonical_person_id')::bigint]
+    WHEN 'family' THEN private.import_fortryd_entitet('family',(p_row->>'id')::bigint)
+    WHEN 'fact' THEN private.import_fortryd_entitet(p_row->>'subjekt_type',(p_row->>'subjekt_id')::bigint)
+    WHEN 'narrative' THEN private.import_fortryd_entitet(p_row->>'subjekt_type',(p_row->>'subjekt_id')::bigint)
+      || coalesce((SELECT array_agg(y) FROM (SELECT unnest(private.import_fortryd_entitet(tm.maal_type,tm.maal_id)) y
+                      FROM public.text_mention tm WHERE tm.kilde_type='narrative' AND tm.kilde_id=(p_row->>'id')::bigint) q),'{}')
+    WHEN 'text_mention' THEN private.import_fortryd_entitet(p_row->>'kilde_type',(p_row->>'kilde_id')::bigint)
+      || private.import_fortryd_entitet(p_row->>'maal_type',(p_row->>'maal_id')::bigint)
+    WHEN 'private.interpretation_promotion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
+    WHEN 'fact_stedform' THEN private.import_fortryd_entitet('fact',(p_row->>'fact_id')::bigint)
+    WHEN 'estate' THEN '{}'::bigint[] WHEN 'organisation' THEN '{}'::bigint[] WHEN 'place' THEN '{}'::bigint[]
+    WHEN 'place_navneform' THEN '{}'::bigint[] WHEN 'private.interpretation' THEN '{}'::bigint[]
+    WHEN 'private.interpretation_observation' THEN '{}'::bigint[] WHEN 'private.interpretation_party' THEN '{}'::bigint[]
+    WHEN 'assertion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
+    WHEN 'conclusion' THEN private.import_fortryd_entitet(p_row->>'target_type',(p_row->>'target_id')::bigint)
+    WHEN 'relation' THEN private.import_fortryd_entitet(p_row->>'subjekt_type',(p_row->>'subjekt_id')::bigint)
+                         || private.import_fortryd_entitet(p_row->>'objekt_type',(p_row->>'objekt_id')::bigint)
+    WHEN 'citation' THEN coalesce((SELECT private.import_fortryd_entitet(a.target_type,a.target_id)
+                                     FROM public.assertion a WHERE a.id=(p_row->>'assertion_id')::bigint),'{}')
+    WHEN 'private.narrative_record_publication' THEN coalesce((SELECT private.import_fortryd_entitet(n.subjekt_type,n.subjekt_id)
+                                     FROM public.narrative n WHERE n.id=(p_row->>'narrative_id')::bigint),'{}')
+    WHEN 'private.narrative_publication_event' THEN coalesce((SELECT private.import_fortryd_entitet(n.subjekt_type,n.subjekt_id)
+                                     FROM public.narrative n WHERE n.id=(p_row->>'narrative_id')::bigint),'{}')
+    ELSE NULL END) x WHERE x IS NOT NULL),'{}')
+    -- S1: lukket liste (fail closed). En tabel uden for listen over personbærende og personfri tabeller afviser kopieringen.
+    ;
 END $$;
 
 -- Basens ti funktioner, der slår kildens seneste kandidatkørsel op med ORDER BY run_seq DESC LIMIT 1 (a76db943); hjælperen droppes bagefter.
@@ -1751,6 +1803,8 @@ BEGIN
                   AND md5(prosrc) = '4e30a201709dad162a007fb873b7cf84')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.import_vindue_vurder(uuid,boolean)')
                      AND md5(prosrc) = '13fe4e1d598e592dca449d5984b803b2')
+     OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.import_fortryd_personer(text,jsonb)')
+                     AND md5(prosrc) = '9833e8e220c35725cb8f9fd720a7b0be')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)')
                      AND md5(prosrc) = 'fd22d042f0f36024fda1ed997eb9e263')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.check_import_regel(uuid,bigint,integer,text,jsonb)')

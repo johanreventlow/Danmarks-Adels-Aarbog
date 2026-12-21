@@ -1,12 +1,12 @@
 -- 7b L1b-rester: LÆSENDE FØR-KONTROL før blokken `import-l1b-rester` (db-migrations.sql). Rører ingenting: kører i en READ ONLY-transaktion og
--- ruller tilbage. Blokken overskriver 15 eksisterende funktioner uden selv at kontrollere deres krop; denne fil kræver, at de har præcis basens krop
+-- ruller tilbage. Blokken overskriver 16 eksisterende funktioner uden selv at kontrollere deres krop; denne fil kræver, at de har præcis basens krop
 -- (prod efter PR #780, 686f65c1; kroppene er uændrede siden PR #732, a76db943; samme md5'er som slutkontrollen i 2026-12-20-7b-l1b-rester-ddl-fortryd.sql), at ingen af de fire indeks og ingen af de
 -- to nye funktioner findes, og at kæden ikke har registreret gatekørsler (generator_version LIKE 'import-gate-%').
 --
 -- Kørsel (generalprøve og prod, lige før blokken): psql -X -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-21-7b-l1b-rester-foer.sql
 -- Grøn: sidste linje er L1B_RESTER_FOER_OK. Rød: psql stopper med en af koderne (ERRCODE 55000) og et exit-kode forskellig fra 0:
 --   L1B_RESTER_FOER_TRANSAKTION  filen kører ikke i en READ ONLY-transaktion (pooleren ignorerer PGOPTIONS; filen åbner selv BEGIN READ ONLY)
---   L1B_RESTER_FOER_KROP         en af de 15 funktioner har ikke basens krop (prods krop er ændret, eller blokken ligger allerede i basen)
+--   L1B_RESTER_FOER_KROP         en af de 16 funktioner har ikke basens krop (prods krop er ændret, eller blokken ligger allerede i basen)
 --   L1B_RESTER_FOER_FINDES       et indeks eller en af de to nye funktioner findes allerede (blokken er (delvist) kørt)
 --   L1B_RESTER_FOER_GATE         der findes gatekørsler; uden blokken ville de være kildens nyeste kandidatkørsel
 BEGIN READ ONLY;
@@ -22,6 +22,7 @@ BEGIN
   SELECT string_agg(x.sig, ', ' ORDER BY x.sig) INTO v_fejl
     FROM (VALUES
     ('private.import_fortryd_saet(uuid)','4e30a201709dad162a007fb873b7cf84'),
+    ('private.import_fortryd_personer(text,jsonb)','9833e8e220c35725cb8f9fd720a7b0be'),
     ('private.import_vindue_vurder(uuid,boolean)','13fe4e1d598e592dca449d5984b803b2'),
     ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','fd22d042f0f36024fda1ed997eb9e263'),
     ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','31d01673e2964cb38e58a919f221a888'),

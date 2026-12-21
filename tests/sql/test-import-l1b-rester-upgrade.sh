@@ -77,7 +77,7 @@ grep -qF 'VERIFY_FAILED: import-l1b-rester — indekset private.creation_import_
 
 foer_forvent "$dbp" L1B_RESTER_FOER_OK "basen er grøn"
 q "$dbp" -1 -f "$tmp/deploy.sql"
-foer_forvent "$dbp" L1B_RESTER_FOER_KROP "efter blokken er de 15 kroppe ikke basens"
+foer_forvent "$dbp" L1B_RESTER_FOER_KROP "efter blokken er de 16 kroppe ikke basens"
 groen "$dbp"
 katalog "$dbp" "$tmp/foerste"
 q "$dbp" -1 -f "$tmp/deploy.sql"

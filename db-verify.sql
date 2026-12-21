@@ -16162,7 +16162,7 @@ BEGIN
     ('public.red_genaabn_import(uuid)','d1adf875a0013e129e11e8522ff8e0e1','search_path=pg_catalog, public, private','authenticated'),
     ('private.creation_import_raekke(text,jsonb)','3ee5f4f925d554b62cac9b520ed591e3','search_path=pg_catalog, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
     ('private.import_fortryd_entitet(text,bigint,integer)','f540ca03590a0c2072a0fb9c4ed0cf15','search_path=pg_catalog, public, private',NULL),
-    ('private.import_fortryd_personer(text,jsonb)','9833e8e220c35725cb8f9fd720a7b0be','search_path=pg_catalog, public, private',NULL),
+    -- import_fortryd_personer erstattes i blokken import-l1b-rester (kopier af fortolkninger med familiekobling får familiens medlemmer) og pinnes i den enhed.
     ('private.import_fortryd_raekkefoelge()','d831c9895a0a34b1d3f12e40e04a74f8','search_path=pg_catalog',NULL),
     ('private.import_fortryd_slet_tabel(text)','74458b6079fa5be92c4ad74ab6e5f46f','search_path=pg_catalog, public, private',NULL),
     ('private.person_purge_plan_fra_historik(bigint,jsonb)','0da1de9fb7588ce78fa4ec6ea021787c','search_path=pg_catalog, public, private',NULL),
@@ -16538,7 +16538,8 @@ BEGIN
   -- (b) Vinduets kandidatindeks (GIN, fastupdate=off, udtrykket pinnet) og de fem funktioner, der hører til (d) tillægget (med K2) og (b) vinduet.
   -- Koblingen (designrisiko 2.7.1): indekset og import_vindue_vurder er kun en overmængde-sikker genvej, hvis kandidaterne dækker alle de hændelser, som
   -- betingelsen kan ramme, og den dækning hviler på, at import_fortryd_personer og import_fortryd_entitet slår op via de nøgler, indeksudtrykket
-  -- indeholder. De to pinnes i enheden import-fortryd-l1b (ikke her); ændres en af dem, skal indeksudtrykket og import_vindue_vurder gennemgås med.
+  -- indeholder. import_fortryd_entitet pinnes i enheden import-fortryd-l1b, import_fortryd_personer her (kun grenen private.interpretation er ændret; den
+  -- tabel har ingen change_event, så vinduet er uberørt); ændres en af dem, skal indeksudtrykket og import_vindue_vurder gennemgås med.
   -- Udtrykket sammenlignes med et midlertidigt indeks med samme udtryk (deparset af den kørende server), så pinnen ikke afhænger af PostgreSQL-versionens tekstform.
   DROP TABLE IF EXISTS pg_temp.verify_vindue_ref;
   CREATE TEMP TABLE verify_vindue_ref (LIKE public.change_event);
@@ -16561,6 +16562,7 @@ BEGIN
   DROP TABLE pg_temp.verify_vindue_ref;
   FOR r IN SELECT * FROM (VALUES
     ('private.import_vindue_vurder(uuid,boolean)','3fee692973ce92cd6bea1ebbd280289d','search_path=pg_catalog, public, private, TimeZone=UTC',false),
+    ('private.import_fortryd_personer(text,jsonb)','6b9b1c4d6934e74a7f4b3c4732cbd9d3','search_path=pg_catalog, public, private',false),
     ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','1a28fd95faf48bce2472cf6bf1aaafd9','search_path=pg_catalog, public, private',false),
     ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','d0556f09e636792b61c706f3c0cb1fab','search_path=pg_catalog, private',true),
     ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','e40d1abb20c63baf95996bcc5dff78bb','search_path=pg_catalog, public, private',false),

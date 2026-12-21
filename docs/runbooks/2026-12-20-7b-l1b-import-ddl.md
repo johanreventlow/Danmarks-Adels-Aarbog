@@ -412,7 +412,7 @@ Prøvet 20/12: hver fil kørt i én transaktion mod en lokal base med begge L1b-
   `import_vindue_vurder`, `red_apply_reimport_import_godkendelse`, `check_import_regel`, `red_apply_reimport_identity_rule` og `person_purge_preview_fra_plan` og stopper ellers med `L1B_DDL_FORTRYD_DRIFT` (fail-closed, korrekt).
 - **Før-kontrol til blokken `import-l1b-rester`:** [`2026-12-21-7b-l1b-rester-foer.sql`](2026-12-21-7b-l1b-rester-foer.sql) (læsende, `BEGIN READ ONLY` og `ROLLBACK`)
   køres lige før blokken, både i generalprøven og i prod: `psql -X -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-21-7b-l1b-rester-foer.sql`. Grøn betyder sidste linje
-  `L1B_RESTER_FOER_OK`: de 15 funktioner, blokken overskriver, har prods basens md5 (686f65c1, efter red-opret-foraeldrefamilie §102; kroppene er uændrede siden a76db943), ingen af de fire indeks og ingen af de to nye funktioner findes, og der
+  `L1B_RESTER_FOER_OK`: de 16 funktioner, blokken overskriver, har prods basens md5 (686f65c1, efter red-opret-foraeldrefamilie §102; kroppene er uændrede siden a76db943), ingen af de fire indeks og ingen af de to nye funktioner findes, og der
   er 0 gatekørsler. Ellers stopper den med `L1B_RESTER_FOER_KROP`, `_FINDES` eller `_GATE` (`_TRANSAKTION`, hvis den ikke kører i en READ ONLY-transaktion). Blokkens
   udtræk (præcis ét par `-- BEGIN import-l1b-rester` / `-- END import-l1b-rester` i `db-migrations.sql`, 1.895 linjer) har SHA-256
   `2f20234a77ad07ded7c5f8b996994df4a68f89e42b58ca2240115f37fd27d971`; kontrollér den på udtrækket før `psql`. Blokken har ikke sin egen tilstand i

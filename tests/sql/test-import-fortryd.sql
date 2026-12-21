@@ -2542,7 +2542,7 @@ ROLLBACK;
 BEGIN;
 \ir import-kontrol/fortryd-alt.sql
 DO $test$
-DECLARE s jsonb; v_imp uuid; v_fam bigint; v_s3 uuid; v_bk uuid[]; v_pk integer;
+DECLARE s jsonb; v_imp uuid; v_fam bigint; v_s3 uuid; v_bk uuid[]; v_pk integer; v_barn bigint; v_pv jsonb;
 BEGIN
   s:=pg_temp.ak_alt(94); v_imp:=(s->>'import')::uuid; v_fam:=(s->>'familie')::bigint;
   PERFORM pg_temp.ft_tjek('xb_boerneklausul_findes_foer',EXISTS (SELECT 1 FROM private.interpretation i
@@ -2567,6 +2567,18 @@ BEGIN
   -- familie-accept-v1's v1 er et S3-forslag og overlever: præcis den række, som v2 afløste.
   PERFORM pg_temp.ft_tjek('xb_s3_forslag_overlever',EXISTS (SELECT 1 FROM private.interpretation i
     WHERE i.id=v_s3 AND i.version=1 AND i.status='proposed'));
+  -- Codex-fund 2: kopierne af børneklausulens v1 og v2 bærer familiens medlemmer i person_ids (beregnet før familien slettes), så en fuld
+  -- sletning af et barn fjerner dem; ellers stod den afledte familiekobling (v1's boern, v2's family_id) tilbage i revisionskopien.
+  SELECT (m.raekke->>'person_id')::bigint INTO v_barn FROM private.creation_import_fortrydelse_raekke m
+   WHERE m.tabel='family_member' AND m.raekke->>'family_id'=v_fam::text AND m.raekke->>'rolle'='barn' ORDER BY 1 LIMIT 1;
+  PERFORM pg_temp.ft_tjek('xb_boerneklausul_kopier_findes_foer_purge',v_barn IS NOT NULL
+    AND (SELECT count(*) FROM private.creation_import_fortrydelse_raekke m WHERE m.tabel='private.interpretation' AND (m.raekke->>'id')::uuid=ANY(v_bk))=2);
+  v_pv:=public.red_slet_person_helt_preview(v_barn);
+  PERFORM public.red_slet_person_helt(v_barn,v_pv->>'sha256');
+  PERFORM pg_temp.ft_tjek('xb_boerneklausul_v1_kopi_vaek_efter_purge',NOT EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke m
+    WHERE m.tabel='private.interpretation' AND ((m.raekke->>'id')::uuid=ANY(v_bk) OR m.raekke->>'method'='boerneklausul-v1')));
+  PERFORM pg_temp.ft_tjek('xb_barnets_kopier_vaek_efter_purge',NOT EXISTS (SELECT 1 FROM private.creation_import_fortrydelse_raekke m
+    WHERE v_barn=ANY(m.person_ids)));
 END $test$;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
