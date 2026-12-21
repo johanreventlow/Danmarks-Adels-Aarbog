@@ -101,7 +101,7 @@ beforeEach(() => {
   vi.mocked(hentKortredaktoerListe).mockReset().mockResolvedValue({ steder: STEDER, godser: [] });
   vi.mocked(hentStedRegister).mockReset().mockResolvedValue(STEDER);
   vi.mocked(submitChange).mockReset().mockResolvedValue({
-    dryRun: false, direkte: true, call: { fn: 'red_sammenlaeg_sted', args: {} }, result: SVAR,
+    noegle: 'n', dryRun: false, direkte: true, call: { fn: 'red_sammenlaeg_sted', args: {} }, result: SVAR,
   });
   let opslag = 0;
   rpc.mockReset().mockImplementation(async (fn: string, args: { p_id: number }) => ({
@@ -517,7 +517,7 @@ describe('Læg sammen gennem StedPlacering', () => {
     const side = monterSide();
     side.dryRun();
     vi.mocked(submitChange).mockResolvedValueOnce({
-      dryRun: true, direkte: true, call: { fn: 'red_sammenlaeg_sted', args: { p_fra: 3, p_til: 4, p_detalje: 'koret', p_opslag: true } },
+      noegle: 'n', dryRun: true, direkte: true, call: { fn: 'red_sammenlaeg_sted', args: { p_fra: 3, p_til: 4, p_detalje: 'koret', p_opslag: true } },
     });
     await aabnFraListe();
     await dialog().findByText(/\(forventet\): ›koret‹/);

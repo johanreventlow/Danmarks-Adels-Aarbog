@@ -1,13 +1,14 @@
 // Fase 4 (M11): klient-orkestrering af udrensning — DB-først, Storage bagefter (spec §4.2).
 // Ren funktion med injicerede deps, så dryRun-gaten OG "advarsel, ikke fejl"-kontrakten er
 // vitest-dækket (dryRun-threading-regressionstesten er obligatorisk pr. ny skrivevej, PR #72).
+import { kraevAktuel } from './handling';
 import type { Change } from './redaktionWrite';
 
 type SubmitFn = (c: Change, o: { dryRun: boolean; role?: string }) => Promise<{ dryRun: boolean; result?: unknown }>;
 type RemoveFn = (bucket: string, stier: string[]) => Promise<{ error: { message: string } | null }>;
 
 export async function executeUdrens(
-  opts: { mediaId: string; dryRun: boolean; role?: string },
+  opts: { mediaId: string; dryRun: boolean; role?: string; erAktuel?: () => boolean },
   deps: { submit: SubmitFn; removeObjects: RemoveFn },
 ): Promise<{ kind: 'dry-run' | 'completed'; storageAdvarsel?: string }> {
   const res = await deps.submit(
@@ -20,6 +21,7 @@ export async function executeUdrens(
   for (const s of stier) byBucket.set(s.bucket, [...(byBucket.get(s.bucket) ?? []), s.sti]);
   const fejl: string[] = [];
   for (const [bucket, paths] of byBucket) {
+    kraevAktuel(opts.erAktuel); // uden for try: et brugerskift er ikke en Storage-advarsel
     try {
       const { error } = await deps.removeObjects(bucket, paths);
       if (error) fejl.push(`${bucket}: ${error.message}`);

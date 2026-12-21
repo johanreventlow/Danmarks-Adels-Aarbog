@@ -56,7 +56,7 @@ const FORM: Navneform = {
 const FOER = { id: 8, actor_navn: 'Testredaktør', created_at: '2026-01-01T09:00:00Z', operation: 'kortredaktoer', summary: 'Placerede teststed', reverterer_id: null };
 const EFTER = { ...FOER, id: 9, created_at: '2026-01-02T09:00:00Z', operation: 'steder', summary: 'Flyttede testbegivenheder' };
 const RESULTAT = { flyttet: 2, navneform_id: 9, slettet_relativt: [] };
-const SVAR = { direkte: true, dryRun: false, call: { fn: 'red_flyt_fakta_sted', args: {} }, result: RESULTAT } as const;
+const SVAR = { noegle: 'n', direkte: true, dryRun: false, call: { fn: 'red_flyt_fakta_sted', args: {} }, result: RESULTAT } as const;
 const SAMME_DETALJE = new Map([['11', 'kor'], ['12', 'kor']]);
 const dialog = () => within(screen.getByRole('dialog'));
 const navneform = () => dialog().getByLabelText<HTMLInputElement>('Navneform (bogens ordlyd)');
@@ -357,7 +357,7 @@ it.each([
 it('bevarer dialog og afkrydsning i dry-run uden at genlæse detaljer', async () => {
   monterSide(true);
   await klarMedForventning();
-  vi.mocked(submitChange).mockResolvedValue({ direkte: false, dryRun: true, call: SVAR.call });
+  vi.mocked(submitChange).mockResolvedValue({ noegle: 'n', direkte: false, dryRun: true, call: SVAR.call });
   await userEvent.click(flyt());
   expect(await dialog().findByText('Øvetilstand · dette ville blive sendt')).toBeTruthy();
   expect(afkrydsninger().map((række) => række.checked)).toEqual([true, true]);

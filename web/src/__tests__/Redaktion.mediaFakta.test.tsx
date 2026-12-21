@@ -123,7 +123,7 @@ describe('Redaktion — medie-fakta wiring: dryRun følger den globale state (MM
     const [change1, opts1] = mocks.submitChange.mock.calls[0];
     expect(change1.art).toBe('mediaFakta');
     expect(change1.payload.faktatype).toBe('fotograf');
-    expect(opts1).toEqual({ dryRun: true, role: 'redaktion' });
+    expect(opts1).toEqual({ dryRun: true, role: 'redaktion', erAktuel: expect.any(Function) });
     // dry-run: ingen refetch af fakta (kun det ene indledende kald fra åbningen af overlayet).
     expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(1);
 
@@ -134,7 +134,7 @@ describe('Redaktion — medie-fakta wiring: dryRun følger den globale state (MM
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
     const [change2, opts2] = mocks.submitChange.mock.calls[1];
     expect(change2.art).toBe('mediaFakta');
-    expect(opts2).toEqual({ dryRun: false, role: 'redaktion' });
+    expect(opts2).toEqual({ dryRun: false, role: 'redaktion', erAktuel: expect.any(Function) });
     // LIVE-gem: overlayet skal vise de netop gemte værdier → eksplicit refetch (brief-step 2).
     await waitFor(() => expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(2));
     await waitFor(() => expect((screen.getByLabelText('Fotograf') as HTMLInputElement).value).toBe('Sönke Ehlert'));
@@ -146,7 +146,7 @@ describe('Redaktion — medie-fakta wiring: dryRun følger den globale state (MM
     fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand fra' }));
     fireEvent.click(screen.getByRole('button', { name: 'Gem kilde & beskrivelse' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(3));
-    expect(mocks.submitChange.mock.calls[2][1]).toEqual({ dryRun: true, role: 'redaktion' });
+    expect(mocks.submitChange.mock.calls[2][1]).toEqual({ dryRun: true, role: 'redaktion', erAktuel: expect.any(Function) });
     expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(2); // stadig ingen refetch ved dry-run
   });
 });
@@ -199,7 +199,7 @@ describe('Redaktion — medie-fakta wiring: Fjern → tilbagetraekFakta + refetc
     const [change1, opts1] = mocks.submitChange.mock.calls[0];
     expect(change1.art).toBe('tilbagetraekFakta');
     expect(change1.factId).toBe('77');
-    expect(opts1).toEqual({ dryRun: true, role: 'redaktion' });
+    expect(opts1).toEqual({ dryRun: true, role: 'redaktion', erAktuel: expect.any(Function) });
     expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(1); // kun det indledende hent-kald
 
     // LIVE: samme knap, nu skal en refetch følge.
@@ -207,7 +207,7 @@ describe('Redaktion — medie-fakta wiring: Fjern → tilbagetraekFakta + refetc
     fireEvent.click(screen.getByRole('button', { name: 'Fjern Fotograf' }));
     await bekraeftFjernOplysning();
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
-    expect(mocks.submitChange.mock.calls[1][1]).toEqual({ dryRun: false, role: 'redaktion' });
+    expect(mocks.submitChange.mock.calls[1][1]).toEqual({ dryRun: false, role: 'redaktion', erAktuel: expect.any(Function) });
     await waitFor(() => expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(2));
   });
 });

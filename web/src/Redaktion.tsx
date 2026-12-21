@@ -392,7 +392,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const meldGemt = useMeldGemt();
   const erAktuelRef = useRef(erAktuel);
   erAktuelRef.current = erAktuel;
-  const submitChange = useCallback<typeof sendAendring>((change, opts) => (erAktuelRef.current() ? sendAendring(change, opts)
+  const submitChange = useCallback<typeof sendAendring>((change, opts) => (erAktuelRef.current()
+    ? sendAendring(change, { ...opts, erAktuel: () => erAktuelRef.current() })
     : Promise.reject(new Error('Du er logget ud. Ændringen er ikke gemt.'))), []);
   const stedSpaerre = useRef<Promise<void> | null>(null);
   const [dryRun, setDryRun] = useState(true);
@@ -1864,8 +1865,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           return res;
         }}
         // Også ved fejl: går svaret tabt, kan personen være slettet i basen.
-        executeHelt={(opts) => { begyndSkrivning(); return executeSletHelt({ ...opts, role }, { ...purgeStorage, submit: submitChange }).finally(rydSammenlignCache); }}
-        oprydningHelt={() => { begyndSkrivning(); return executePurgeOprydning({ dryRun, role }, { ...purgeStorage, submit: submitChange }); }}
+        executeHelt={(opts) => { begyndSkrivning(); return executeSletHelt({ ...opts, role, erAktuel: () => erAktuelRef.current() }, { ...purgeStorage, submit: submitChange }).finally(rydSammenlignCache); }}
+        oprydningHelt={() => { begyndSkrivning(); return executePurgeOprydning({ dryRun, role, erAktuel: () => erAktuelRef.current() }, { ...purgeStorage, submit: submitChange }); }}
         onClose={() => setSletPerson(null)} onHeltSlettet={() => {
           setPersons((ps) => ps.filter((p) => p.id !== sletPerson.id));
           setKvRows((rs) => rs.filter((r) => r.personId !== sletPerson.id));
@@ -2740,7 +2741,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const udrens = async () => {
       begyndSkrivning();
       try {
-        const res = await executeUdrens({ mediaId: m.id, dryRun, role }, {
+        const res = await executeUdrens({ mediaId: m.id, dryRun, role, erAktuel: () => erAktuelRef.current() }, {
           submit: (change, options) => submitChange(change, options),
           removeObjects: async (bucket, stier) => supabase.storage.from(bucket).remove(stier),
         });

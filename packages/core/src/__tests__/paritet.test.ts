@@ -52,6 +52,7 @@ const RPCER: Record<string, Post> = {
   red_ocr_historik: web(IKKE_OCR),
   red_person_grid_udsnit: web(IKKE_OCR),
   red_ret_ocr_felt: web(IKKE_OCR),
+  red_min_handling: web('mobilen følger i #781'),
   red_overview_mentions: web('mobilen læser text_mention direkte i stedet for oversigts-RPC\'en'),
   red_person_narrative_publication_history: web(IKKE_RECORDFANER),
   red_person_purge_udbakke: web(IKKE_SLET_HELT),

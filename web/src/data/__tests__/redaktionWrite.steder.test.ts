@@ -6,6 +6,7 @@ import {
 import type { Change, RpcCall } from '../redaktionWrite';
 import { supabase } from '../../supabase';
 
+import { rpcSvar } from '../../test/rpcSvar';
 vi.mock('../../supabase', () => ({
   supabase: { rpc: vi.fn(), auth: { onAuthStateChange: vi.fn() } },
 }));
@@ -42,21 +43,21 @@ const kald: { change: Change; call: RpcCall; svar: unknown }[] = [
 ];
 
 beforeEach(() => {
-  vi.mocked(supabase.rpc).mockReset().mockResolvedValue({ data: null, error: null } as never);
+  vi.mocked(supabase.rpc).mockReset().mockReturnValue(rpcSvar({ data: null, error: null }) as never);
 });
 
 describe.each(kald)('$call.fn', ({ change, call, svar }) => {
   it('bygger de præcise argumenter og viser kaldet i dry-run uden at skrive', async () => {
     expect(buildRpcCall(change)).toEqual(call);
     await expect(submitChange(change, { dryRun: true, role: 'redaktion' }))
-      .resolves.toEqual({ dryRun: true, call, direkte: true });
+      .resolves.toEqual({ dryRun: true, call, direkte: true, noegle: expect.any(String) });
     expect(supabase.rpc).not.toHaveBeenCalled();
   });
 
   it('udfører kaldet én gang og returnerer writerens svar', async () => {
-    vi.mocked(supabase.rpc).mockResolvedValue({ data: svar, error: null } as never);
+    vi.mocked(supabase.rpc).mockReturnValue(rpcSvar({ data: svar, error: null }) as never);
     await expect(submitChange(change, { dryRun: false, role: 'redaktion' }))
-      .resolves.toEqual({ dryRun: false, call, direkte: true, result: svar });
+      .resolves.toEqual({ dryRun: false, call, direkte: true, noegle: expect.any(String), result: svar });
     expect(supabase.rpc).toHaveBeenCalledExactlyOnceWith(call.fn, call.args);
   });
 
@@ -88,7 +89,7 @@ it('bevarer store bigint-id’er uden afrunding', () => {
 
 it('bevarer SQLSTATE, DETAIL og HINT på den kastede fejl', async () => {
   const error = { message: 'PLACE_DUBLET: sted findes', code: '23505', details: 'place_id=42', hint: null };
-  vi.mocked(supabase.rpc).mockResolvedValue({ data: null, error } as never);
+  vi.mocked(supabase.rpc).mockReturnValue(rpcSvar({ data: null, error }) as never);
   const fejl = await submitChange(opret, { dryRun: false, role: 'redaktion' }).catch((e: unknown) => e);
   expect(fejl).toBeInstanceOf(Error);
   expect(fejl).toMatchObject(error);
