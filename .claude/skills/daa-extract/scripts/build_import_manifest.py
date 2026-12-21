@@ -688,10 +688,17 @@ def byg_koen_rule(element: dict, afgoerelse: dict | None, profil: dict) -> dict 
     øvrige kilder med et læsbart ord (også objektform via `raw`, og kilder importen ikke har skrevet, og status unresolved), så
     en uenig kilde, serveren ikke kan efterprøve, giver None og ikke skjules; kun de efterprøvelige (proposed/accepted,
     streng, skrevet af importen) udsendes. Uenighed, intet belæg eller ingen verificerbar kilde
-    giver None (B35f: Pythons `{kort: grund}` bliver ikke en payload; ledningen til kortfilen er Task 20). Højst
+    giver None (B35f: Pythons `{kort: grund}` bliver ikke en payload; grunden er `koen_rule_udfald`, og kæden gør den til et kort
+    af arten `koen`, se `koen_kort_grund`). En kilde med ulæselig værdi (objektform uden `raw`-streng, B35i) giver `ugyldig_kilde`. Højst
     KOEN_RULE_MAKS_KILDER kilder udsendes, de første efter bytesortering på noegle (alle er enige, så udvalget er sikkert).
     Registreret i PAYLOAD_BYGGERE (Task 20b).
     """
+    return koen_rule_udfald(element)[0]
+
+
+def koen_rule_udfald(element: dict) -> "tuple[dict | None, str | None]":
+    """(payload, kortgrund) for et koen_rule-element: reglen i byg_koen_rule, med grunden fra `koen_regel`, når den giver
+    `{kort: grund}`. Payload og grund er aldrig begge sat."""
     import koen_regel  # sen import: modulet er en ren hjælpefunktion
 
     g = element["grundlag"]
@@ -721,24 +728,38 @@ def byg_koen_rule(element: dict, afgoerelse: dict | None, profil: dict) -> dict 
         # B35h: kønnet regnes af ALLE ikke-afviste kilder med et læsbart ord, også dem serveren ikke kan efterprøve
         # (ikke skrevet af importen, objektform med raw), så en uenig titel giver kort 'uenig' og ikke skjules. Kun de
         # efterprøvelige (proposed/accepted, person.title, strengform, skrevet af importen) sendes.
-        if k["status"] == "rejected" or not isinstance(ord_, str):
+        if k["status"] == "rejected":
             continue
         if k["art"] == "titelord" and k["praedikat"] != "person.title":
+            continue
+        if not isinstance(ord_, str):   # B35i: ulæselig værdi er ugyldig_kilde (kort), ikke en lydløs udeladelse
+            signal.append({"art": k["art"], "noegle": k["noegle"], "vaerdi": None})
             continue
         signal.append({"art": k["art"], "noegle": k["noegle"], "vaerdi": ord_})
         if k["status"] in ("proposed", "accepted") and (
                 k["art"] != "titelord" or (k["vaerdi_form"] == "streng" and k["skrevet_af_importen"])):
             efterproevelige.add((k["art"], k["noegle"]))
     if not g["er_oprettelsespersona"] or g["kort_samme"]:
-        return None
+        return None, None
     r = koen_regel.koen(signal)
     if "kort" in r:
-        return None
+        return None, r["kort"]
     udsendt = [k for k in r["kilder"] if k["art"] in KOEN_RULE_ARTER_UDSENDT
                and (k["art"], k["noegle"]) in efterproevelige][:KOEN_RULE_MAKS_KILDER]
     if not udsendt:
-        return None
-    return {"persona_key": g["persona_key"], "koen": r["koen"], "rule": KOEN_RULE_REGEL, "kilder": udsendt}
+        return None, None
+    return {"persona_key": g["persona_key"], "koen": r["koen"], "rule": KOEN_RULE_REGEL, "kilder": udsendt}, None
+
+
+#: Kortgrunde, der bliver et kort af arten `koen` (B35f, Å7): uenighed og en ulæselig eller ukendt kilde. `ingen_kilde` (ingen titelord)
+#: er det normale for de fleste personer og er ikke et kort; køn forbliver NULL til L2.
+KOEN_KORT_GRUNDE = ("uenig", "ugyldig_kilde", "ukendt_art")
+
+
+def koen_kort_grund(element: dict) -> str | None:
+    """Grunden til et kort af arten `koen` for et koen_rule-element (B35f), ellers None."""
+    grund = koen_rule_udfald(element)[1]
+    return grund if grund in KOEN_KORT_GRUNDE else None
 
 
 #: 7b L1b Task 11 (B36f): Python-tvillingen af private.aegteskab_markoerer, den ene definition af en ægteskabsmarkør. Den tæller
@@ -1313,8 +1334,8 @@ def _identitetsraekker(gate: dict, pakke: dict, oprettelsesposter: dict) -> list
 
     ny_person-udfald: en singleton er `ny_person`, en sikker klynge med flere medlemmer er `klynge` med den oprettelsespost,
     udvælgeren har valgt (medlemmet med stamtavleplacering, B7; gaten kender ikke placeringer). kort: pakkens valg pr. persona
-    (kandidatgate.VALG). `kort_samme` binder til prod-kandidaten og kræver, at der er præcis én (valget bærer intet person-id;
-    flere kandidater er uentydige). samme_klynge (led B) hører til tillægsgodkendelsen og afvises her."""
+    (kandidatgate.VALG). `kort_samme` binder til prod-kandidaten: uden rang kræves præcis én kandidat; `kort_samme:<rang>` vælger kandidaten med den
+    rang i gatens liste. samme_klynge (led B) hører til tillægsgodkendelsen og afvises her."""
     _grundlag_krav(isinstance(gate, dict) and gate.get("led") == "A", "hovedgodkendelsen kræver en gate for led A",
                    kode="MANIFEST_GATE_LED")
     aabne = kg.aabne_kort(gate, pakke)  # tjekker også, at pakken bærer gatens poster uændret (GateFejl GATE_PAKKE_AFVIGER)
@@ -1341,10 +1362,13 @@ def _identitetsraekker(gate: dict, pakke: dict, oprettelsesposter: dict) -> list
             raekker.append({"art": "identitet", "noegle": m,
                             "vaerdi": {"grundlag": "klynge", "klynge": k["klynge_id"], "oprettelsespost": op}})
         else:
-            if len(k["prod_kandidater"]) != 1:
-                raise ManifestFejl("MANIFEST_KORT_PERSON_UENTYDIG", f"{m}: kort_samme kræver præcis én prod-kandidat")
+            rang = kg.kort_samme_rang(v)   # kort_samme:<rang>: kandidatens plads i gatens liste (delplan §8); uden rang præcis én kandidat
+            if rang is None and len(k["prod_kandidater"]) != 1:
+                raise ManifestFejl("MANIFEST_KORT_PERSON_UENTYDIG", f"{m}: kort_samme uden rang kræver præcis én prod-kandidat")
+            if rang is not None and rang >= len(k["prod_kandidater"]):
+                raise ManifestFejl("MANIFEST_KORT_PERSON_UENTYDIG", f"{m}: kort_samme:{rang} peger uden for kandidatlisten")
             raekker.append({"art": "identitet", "noegle": m, "vaerdi": {"grundlag": "kort_samme"},
-                            "person_id": k["prod_kandidater"][0]["person_id"]})
+                            "person_id": k["prod_kandidater"][rang or 0]["person_id"]})
     # Et klyngemedlem og dets oprettelsespost skal begge være klynge med samme klynge og oprettelsespost (serveren: IDENTITY_RULE_OPRETTELSESPOST).
     ved_nogle = {r["noegle"]: r for r in raekker}
     for r in raekker:
@@ -1446,6 +1470,8 @@ PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict | None]] = {
     "interpretation_accept": byg_interpretation_accept,
     "identity_rule": byg_identity_rule,
 }
+#: Klasser, hvis element kan blive et kort i stedet for en payload (B35f): element -> kortgrund eller None.
+KORT_BYGGERE: dict[str, Callable[[dict], str | None]] = {"koen_rule": koen_kort_grund}
 #: Klassernes plads i kæden S0, S1, S2, S2b, S4-header, S4-placement; person_create hører til efter S4. L1b følger kædens
 #: rækkefølge (S5, S7a, køn, S6 med personen før navnet (S6_RAEKKEFOELGE), S8). `import_godkendelse`, `interpretation_accept` og
 #: `identity_rule` kommer med deres byggere (Task 20c); accepten står mellem family_create og family_marriage (B32, B37h), og

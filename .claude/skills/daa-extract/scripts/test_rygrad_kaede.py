@@ -41,13 +41,24 @@ def _miljoe(monkeypatch):
         return dict(e["grundlag"])
     for klasse in bim.L1B_KLASSER + ("interpretation_accept", "identity_rule"):
         monkeypatch.setitem(bim.PAYLOAD_BYGGERE, klasse, fake)
+    monkeypatch.setitem(bim.KORT_BYGGERE, "koen_rule", lambda e: None)   # trivielle grundlag har ingen kilder at regne kønnet af
 
 
 # --- opdigtede data ---------------------------------------------------------------------------------------------------
 
 def element(klasse, n=1, tag=""):
     noegle = {f: (n if f == "ordinal" else f"{klasse}-{f}-{tag}{n}") for f in bim.NOEGLEKONTRAKT[klasse]["noegle_felter"]}
-    return {"noegle": noegle, "dependency_class": klasse, "grundlag": dict(noegle)}
+    return {"noegle": noegle, "dependency_class": klasse, "grundlag": {**noegle, **({"kilder": []} if klasse == "koen_rule" else {})}}
+
+
+def klasse_ekstra(klasse, elementer):
+    """Klassens ekstra udvælgernøgler (rygrad_udvaelg.KLASSE_NOEGLER): ingen klyngemedlemmer og ingen frasorterede kilder."""
+    if klasse == "koen_rule":
+        return {"antal_kilder": {e["noegle"]["persona_key"]: 0 for e in elementer}}
+    if klasse == "fact_create":
+        return {"personer": [{"record_key": e["noegle"]["record_key"], "persona_key": "p-" + e["noegle"]["record_key"],
+                              "oprettelsespost": None} for e in elementer]}
+    return {}
 
 
 def skelet_manifest(import_id, tal=1):
@@ -106,7 +117,8 @@ class Psql:
                                            "grundlag": {"s3_pakke_sha256": H("8"), "afgoerelse_sha256": H("9"),
                                                         "s3_manifester": [], "dispositioner": []}}]}
         klasser = self.klasser[navn]
-        return {**base, "elementer": [element(k, n, navn) for k in klasser for n in (1, 2)]}
+        elementer = [element(k, n, navn) for k in klasser for n in (1, 2)]
+        return {**base, "elementer": elementer, **{k: v for c in klasser for k, v in klasse_ekstra(c, elementer).items()}}
 
     def __call__(self, fil, variabler):
         self.kald.append((fil.name, dict(variabler)))

@@ -111,6 +111,7 @@ from build_creation_preview import preview_bytes  # noqa: E402
 from build_source_evidence_manifest import er_unummereret_record_key  # noqa: E402
 from compare_interpretation_proposal_projection import strict_json_loads  # noqa: E402
 import kandidatgate as kg  # noqa: E402
+import rygrad_udvaelg as ru  # noqa: E402
 from krydstjek_placering import krydstjek_port  # noqa: E402
 from private_io import PrivateIOError, write_private_replace  # noqa: E402
 from reimport_profile import ProfileError, load_profile  # noqa: E402
@@ -911,9 +912,9 @@ RYGRAD_PROFIL = "profiler/rygrad.json"             #: rygradsprofilen, relativt 
 RYGRAD_AUTORISATIONER = "rygrad-autorisationer.json"   #: {"<trinnavn>": {"manifest_sha256": hex64, "authorization": {"id": uuid}}}
 RYGRAD_MAPPE = "rygrad"
 IMPORT_STATUS_TILLADT = ("forberedt", "delvist skrevet")
-KORT_ARTER = ("identitet", "doedsgrundlag", "koen", "disposition", "daekning")
+KORT_ARTER = ru.KORT_ARTER
 #: Gyldige valg pr. kortart (som kandidatgate.aabne_kort kræver et gyldigt valg): et kort lukkes kun af et af dem.
-#: STUB (20f): identitetskortets `kort_samme:<rang>` (delplan §8) findes ikke endnu; kg.VALG har kun `kort_samme`.
+#: Identitetskortets valg er kg.VALG eller `kort_samme:<rang>` (kg.valg_gyldigt, delplan §8).
 #: Å7: køn-kortet har ét valg. Slægtskortets valg er en struktur-slug (disposition, se tjek_kort). Dækning lukkes aldrig af et kort.
 KORT_VALG = {"identitet": tuple(kg.VALG), "doedsgrundlag": ("afdoed", *sorted(bim.SPRING_VALG)), "koen": ("lad_staa_tom",),
              "disposition": (*sorted(bim.SKRIV_VALG), *sorted(bim.SPRING_VALG)), "daekning": ()}
@@ -921,9 +922,6 @@ INDEKS = "index.json"                              #: i k<n>/: {filnavn: {fil_sh
 KANDIDAT_SKRIVER = HER.parents[3] / "packages" / "identity-candidates" / "sql" / "write-candidates.sql"
 #: Tillægsgodkendelsen (Å1) findes ikke på serveren endnu: driveren stopper ved trinnet, indtil den gør (tests sætter den til True).
 TILLAEG_UNDERSTOETTET = False
-#: Udvælgerens JSON pr. form: {import_id, koersel, kort} plus disse nøgler (STUB: den fulde, klassevise kontrakt hører til 20f).
-UDVAELG_EKSTRA = {"elementer": {"elementer"}, "manifest": {"manifest"},
-                  "godkendelse": {"doedsgrundlag", "slaegt", "disposition", "par", "oprettelsesposter", "s3_manifester"}}
 #: Trinrækkefølgen (Å3; dispositionerne samles i godkendelsen, så de har intet eget trin). `udvaelger` er en læse-kun SQL-fil fra 20g.
 #: STUB: RYGRAD_TRIN's klasser valideres ikke mod KAEDE_KLASSER (KAEDE_KLASSE_UKENDT gælder kun L1a-kædefilens trin, :290);
 #: de bindes af rygradsprofilen og bim.build_manifest (delplan §8).
@@ -1093,7 +1091,8 @@ class _Rygrad:
         """Et kort er lukket af en afgørelse i pakken (art kort, samme nøgle og input_sha256 og et gyldigt valg for kortets art);
         en forældet eller en med ugyldigt valg lukker det ikke."""
         def gyldigt(art: str, valg: Any) -> bool:
-            return isinstance(valg, str) and (valg in KORT_VALG[art] or (art == "disposition" and bool(bim.SLUG_RE.fullmatch(valg))))
+            return isinstance(valg, str) and (valg in KORT_VALG[art] or (art == "disposition" and bool(bim.SLUG_RE.fullmatch(valg)))
+                                           or (art == "identitet" and kg.valg_gyldigt(valg)))
         aabne = [k for k in kort if not any(a["art"] == kg.KORT_ART and a["noegle"] == k["noegle"]
                                             and a["input_sha256"] == k["input_sha256"] and gyldigt(k["art"], a.get("valg"))
                                             for a in self.pakke["afgoerelser"])]
@@ -1160,26 +1159,22 @@ class _Rygrad:
 
     # -- runner-trin -------------------------------------------------------------------------------------------------
     def valider_udvaelg(self, trin: dict, data: Any) -> list:
-        """STUB (20f erstatter den med klassevise former): udvælgerens JSON har præcis de lukkede nøgler og kørslens identitet."""
-        def krav(b: bool, hvorfor: str) -> None:
-            _krav(b, "KAEDE_UDVAELG_UGYLDIG", f"{trin['navn']}: {hvorfor}")
-        krav(isinstance(data, dict) and set(data) == {"import_id", "koersel", "kort"} | UDVAELG_EKSTRA[trin["form"]], "forkerte nøgler")
-        krav(data["import_id"] == self.import_id and data["koersel"] == self.koersel, "import_id eller koersel er ikke kørslens")
-        krav(isinstance(data["kort"], list), "kort skal være en liste")
-        for i, k in enumerate(data["kort"]):
-            krav(isinstance(k, dict) and set(k) == {"art", "noegle", "grund", "input_sha256"} and k["art"] in KORT_ARTER
-                 and isinstance(k["noegle"], dict) and k["noegle"] and isinstance(k["grund"], str)
-                 and isinstance(k["input_sha256"], str) and HEX64.fullmatch(k["input_sha256"]), f"kort[{i}] er ugyldigt")
-        if trin["form"] == "elementer":
-            krav(isinstance(data["elementer"], list), "elementer skal være en liste")
-            for i, e in enumerate(data["elementer"]):
-                krav(isinstance(e, dict) and e.get("dependency_class") in trin["klasser"], f"elementer[{i}]: klassen skal være trinnets")
-        return data["kort"]
+        """Udvælgerens JSON efter rygrad_udvaelg's kontrakt (lukket form pr. klasse) og kørslens identitet; giver kortene."""
+        try:
+            kort = ru.valider_udvaelg(trin["klasser"], data, form=trin["form"])
+        except ru.UdvaelgFejl as fejl:
+            raise KaedeFejl(fejl.kode, f"{trin['navn']}: {str(fejl).split(': ', 1)[1]}") from None
+        _krav(data["import_id"] == self.import_id and data["koersel"] == self.koersel, "KAEDE_UDVAELG_UGYLDIG",
+              f"{trin['navn']}: import_id eller koersel er ikke kørslens")
+        return kort
 
     def bygg(self, trin: dict) -> "tuple[bytes, dict] | None":
         data = _psql_json(self.psql, HER / trin["udvaelger"], self.vars(koersel=str(self.koersel)), "KAEDE_UDVAELG_FEJL",
                           trin["navn"])
-        self.tjek_kort(self.valider_udvaelg(trin, data))
+        kort = self.valider_udvaelg(trin, data)
+        if trin["form"] == "elementer":
+            kort = [*kort, *ru.koen_kort(data["elementer"])]   # B35f: byggerens None med kortgrund bliver et kort af arten koen
+        self.tjek_kort(kort)
         if trin["form"] == "manifest":
             m = data["manifest"]
             _krav(isinstance(m, dict) and isinstance(m.get("operations"), list) and m.get("operationsklasse") == bim.SKELET

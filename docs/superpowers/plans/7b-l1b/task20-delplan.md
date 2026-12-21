@@ -343,8 +343,9 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
 ## 8. Controllerens afgørelser under de stående tilladelser (20/12)
 
 - **`kort_samme` med flere prod-kandidater:** valget bærer kandidatens rang i gatens sorterede liste
-  (`kort_samme:<rang>`). Listen indgår i kortets `input_sha256`, så en ændret kandidatliste gør valget forældet. Bygges
-  i 20e/20f; indtil da stopper 20c med `MANIFEST_KORT_PERSON_UENTYDIG`.
+  (`kort_samme:<rang>`). Listen indgår i kortets `input_sha256`, så en ændret kandidatliste gør valget forældet. Bygget i 20f
+  (`kandidatgate.valg_gyldigt`/`kort_samme_rang`; `prod_kandidater` indgår nu i `persona_input_sha256`). `kort_samme` uden rang
+  kræver stadig præcis én kandidat (`MANIFEST_KORT_PERSON_UENTYDIG`); en rang uden for listen lukker ikke kortet.
 - **Slægtskortets værdi er `struktur_noegle` (slug)**, ikke `slaegt_id`: serveren afviser `*_id`-nøgler i `vaerdi`
   (`schema.sql`, `import_godkendelse`). Delplanens R3-ordlyd er forældet.
 - **Accept, identitetsregel og godkendelse er manifestklasser** (`slettes`), fordi R kører dem som operationer, og S8
@@ -354,7 +355,21 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   Godkendelsesmanifestet fryses i kørselsmappen, så en ny gate-eksport efter S5 ikke giver DRIFT. Dødsgrundlagets
   grænse skal være profilens. `relation_persona` (skelet) får sin egen profil i 20g. Værdien `relation_profile` i
   rygradsprofilen afgøres sammen med 20g's udvælger, før profilens sha bruges i et kopibevis.
-- **Stubs i 20e (rettelser efter review, 20/12):** `kort_samme:<rang>` er ikke bygget (`rc.KORT_VALG["identitet"]` har kun
-  `kort_samme`; kommer i 20f). `KAEDE_KLASSE_UKENDT` dækker kun L1a-kædefilens trin, ikke `RYGRAD_TRIN`. At L1a er færdig
+- **Stubs i 20e (rettelser efter review, 20/12):** `KAEDE_KLASSE_UKENDT` dækker kun L1a-kædefilens trin, ikke `RYGRAD_TRIN`. At L1a er færdig
   (S4 kørt) før L1b sikres kun i `main` (`--rygrad` kører efter en `faerdig` L1a); `koer_rygrad` kender ikke L1a-status, og
   `KAEDE_RYGRAD_FOER_S4` findes ikke som kode. Køn-kortet lukkes kun af `lad_staa_tom` (Å7); dækningskort af ingen valg.
+- **20f, udvælgerkontrakterne (`rygrad_udvaelg.py`, `test_rygrad_udvaelg.py`):** `valider_udvaelg(klasse, data, *, form)` erstatter stubben
+  (`klasse` kan være en tuple, som S8; `form` er `elementer`/`manifest`/`godkendelse`). Elementet er som koden har det, `{noegle,
+  dependency_class, grundlag}` (ikke delplanens `{noegle, grundlag}`), og funktionen returnerer kortene. `UdvaelgFejl` (kode
+  `KAEDE_UDVAELG_UGYLDIG`) oversættes i driveren til `KaedeFejl` med trinnets navn og elementets indeks. Grundlagets egne felter lukkes
+  stadig af byggerne; kontrakten lukker rammen, elementet og noeglefelterne (`NOEGLEKONTRAKT`) samt to ekstra udvælgernøgler, som 20g's
+  SQL skal levere: `koen_rule` har `antal_kilder` ({persona_key: antal ikke-afviste `person.title`-fortolkninger i databasen}; grundlagets
+  `kilder` med status ≠ rejected skal være lige så mange, B35i), og `fact_create` har `personer` ([{record_key, persona_key,
+  oprettelsespost}]; et klyngemedlem, dvs. `oprettelsespost` sat og ≠ persona_key, afvises, B34i).
+- **20f, køn-kortet (B35f):** `bim.koen_rule_udfald` giver (payload, kortgrund); `bim.koen_kort_grund` giver kort for `uenig`,
+  `ugyldig_kilde` og `ukendt_art`, ikke for `ingen_kilde` (de fleste personer har ingen titel; køn bliver NULL til L2) og ikke for en
+  kun-uverificerbar kilde. Kortet er `{art: koen, noegle: {persona_key, klasse: koen_rule}, grund, input_sha256 = sha(grundlaget)}`;
+  driveren lægger det til udvælgerens egne kort (`bim.KORT_BYGGERE`, `ru.koen_kort`). B35i-ændring i byggeren: en kilde med
+  ulæselig værdi (objektform uden `raw`-streng) giver `ugyldig_kilde` (kort) i stedet for at blive sprunget lydløst over.
+- **20f, ikke bygget:** `family_create`'s `{kort: navnepar|flere_klausuler|prod_person}` bliver stadig `MANIFEST_ELEMENT_KORT`
+  (stoppet), ikke et kort i trinnets resultat; `KAEDE_KLASSE_UKENDT` og `KAEDE_RYGRAD_FOER_S4` (se stubs ovenfor).

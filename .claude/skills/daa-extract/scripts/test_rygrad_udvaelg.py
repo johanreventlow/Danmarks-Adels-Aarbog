@@ -1,0 +1,349 @@
+"""Tests for 7b L1b Task 20f: udvælgerkontrakterne (rygrad_udvaelg), B35i, B34i, B37r/B37q, B35f og kort_samme:<rang>.
+
+Alle data er opdigtede. Byggerne er de rigtige (test_koen_regel/test_family_create_manifest-fixtures); driverens fakes kommer fra
+test_rygrad_kaede.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+HER = Path(__file__).resolve().parent
+sys.path.insert(0, str(HER))
+sys.path.insert(0, str(HER.parents[3] / "tools" / "afgoerelsespakke"))
+
+import afgoerelsespakke as ap  # noqa: E402
+import build_import_manifest as bim  # noqa: E402
+import kandidatgate as kg  # noqa: E402
+import rygrad_udvaelg as ru  # noqa: E402
+import run_import_chain as rc  # noqa: E402
+from test_family_create_manifest import _barn, _element as _familie_element  # noqa: E402
+from test_godkendelse_manifest import _disp, _kode, _kort_valg, _pakke  # noqa: E402
+from test_koen_regel import K1, K2, K3, PROFIL, _kilde  # noqa: E402
+from test_rygrad_kaede import (H, IMPORT_ID, Gate, Miljoe, Psql, Runner, _miljoe, element, klasse_ekstra)  # noqa: E402,F401
+
+KOERSEL = 1
+
+
+def _ramme(**ekstra):
+    return {"import_id": IMPORT_ID, "koersel": KOERSEL, "kort": [], **ekstra}
+
+
+def _koen_element(kilder, persona_key="pk-1", opretter=True, kort_samme=False):
+    return {"dependency_class": "koen_rule", "noegle": {"persona_key": persona_key},
+            "grundlag": {"persona_key": persona_key, "er_oprettelsespersona": opretter, "kort_samme": kort_samme, "kilder": kilder}}
+
+
+def _koen_data(elementer, antal=None):
+    antal = antal if antal is not None else {e["noegle"]["persona_key"]: sum(1 for k in e["grundlag"]["kilder"] if k["status"] != "rejected")
+                                              for e in elementer}
+    return _ramme(elementer=elementer, antal_kilder=antal)
+
+
+def _fejl(klasse, data, **kw):
+    with pytest.raises(ru.UdvaelgFejl) as e:
+        ru.valider_udvaelg(klasse, data, **kw)
+    assert e.value.kode == "KAEDE_UDVAELG_UGYLDIG" and str(e.value).startswith("KAEDE_UDVAELG_UGYLDIG: ")
+    return str(e.value)
+
+
+# --- rammen og elementformen -------------------------------------------------------------------------------------------------
+
+def test_gyldig_udvaelger_giver_kortene():
+    kort = {"art": "koen", "noegle": {"persona_key": "pk-1", "klasse": "koen_rule"}, "grund": "uenig", "input_sha256": H("a")}
+    data = {**_koen_data([_koen_element([_kilde("titelord", K1, "greve")])]), "kort": [kort]}
+    assert ru.valider_udvaelg("koen_rule", data) == [kort]
+
+
+@pytest.mark.parametrize("aendring", [
+    {"ekstra": 1}, {"koersel": 0}, {"koersel": True}, {"koersel": "1"}, {"import_id": "ikke-et-uuid"}, {"kort": {}},
+    {"kort": [{"art": "ukendt", "noegle": {"x": 1}, "grund": "g", "input_sha256": "a" * 64}]},
+    {"kort": [{"art": "koen", "noegle": {}, "grund": "g", "input_sha256": "a" * 64}]},
+    {"kort": [{"art": "koen", "noegle": {"x": 1}, "grund": "g", "input_sha256": "A" * 64}]},
+    {"kort": [{"art": "koen", "noegle": {"x": 1}, "grund": "g", "input_sha256": "a" * 64, "ekstra": 1}]},
+])
+def test_rammen_er_lukket(aendring):
+    _fejl("structure_create", {**_ramme(elementer=[]), **aendring})
+
+
+def test_manglende_nøgle_og_ukendt_klasse_og_form():
+    data = _ramme(elementer=[])
+    del data["koersel"]
+    _fejl("structure_create", data)
+    _fejl("ukendt_klasse", _ramme(elementer=[]))
+    _fejl("structure_create", _ramme(elementer=[]), form="ukendt")
+
+
+@pytest.mark.parametrize("aendring,hvor", [
+    (lambda e: e.update(ekstra=1), "elementer[1]"),
+    (lambda e: e.update(dependency_class="koen_rule"), "elementer[1]"),                     # ikke trinnets klasse
+    (lambda e: e["noegle"].update(ekstra="x"), "elementer[1]"),
+    (lambda e: e["noegle"].pop("record_key"), "elementer[1]"),
+    (lambda e: e["noegle"].update(record_key=""), "elementer[1]"),
+    (lambda e: e["noegle"].update(record_key=True), "elementer[1]"),
+    (lambda e: e.update(grundlag=[]), "elementer[1]"),
+    (lambda e: e.pop("grundlag"), "elementer[1]"),
+])
+def test_elementformen_er_lukket_og_fejlen_nævner_indekset(aendring, hvor):
+    elementer = [element("person_from_persona", 1), element("person_from_persona", 2)]
+    aendring(elementer[1])
+    assert hvor in _fejl("person_from_persona", _ramme(elementer=elementer))
+
+
+def test_dublet_afvises_og_flere_klasser_tillades_i_samme_trin():
+    e = element("person_from_persona", 1)
+    assert "samme klasse og nøgle" in _fejl("person_from_persona", _ramme(elementer=[e, copy.deepcopy(e)]))
+    s8 = ("family_create", "interpretation_accept", "family_marriage")
+    elementer = [element(k, 1) for k in s8]
+    assert ru.valider_udvaelg(s8, _ramme(elementer=elementer)) == []
+    assert "klassen skal være" in _fejl(s8, _ramme(elementer=[element("membership_create", 1)]))
+
+
+def test_manifestform_og_godkendelsesform():
+    assert ru.valider_udvaelg("relation_persona", _ramme(manifest={"operations": []}), form="manifest") == []
+    _fejl("relation_persona", _ramme(manifest=[]), form="manifest")
+    god = _ramme(doedsgrundlag=[], slaegt=[], disposition=[], par=[], oprettelsesposter={}, s3_manifester=[])
+    assert ru.valider_udvaelg("import_godkendelse", god, form="godkendelse") == []
+    for felt, v in (("par", {}), ("oprettelsesposter", []), ("s3_manifester", None)):
+        _fejl("import_godkendelse", {**god, felt: v}, form="godkendelse")
+    _fejl("import_godkendelse", {k: v for k, v in god.items() if k != "par"}, form="godkendelse")
+
+
+def test_driveren_bruger_kontrakten(tmp_path):
+    # Stubben er erstattet: en udvælger med ekstra nøgle i et element stopper kæden med KAEDE_UDVAELG_UGYLDIG og trinnets navn.
+    m = Miljoe(tmp_path)
+
+    def daarlig():
+        d = Psql(IMPORT_ID).svar("udvaelg_person_from_persona.sql")
+        d["elementer"][0]["ekstra"] = 1
+        return d
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, **{"udvaelg_person_from_persona.sql": daarlig}))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "s5"
+    assert res["fejl"].startswith("KAEDE_UDVAELG_UGYLDIG: s5: elementer[0]")
+    # kørslens identitet kontrolleres stadig af kæden
+    forkert = {**Psql(IMPORT_ID).svar("udvaelg_person_from_persona.sql"), "koersel": 2}
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, **{"udvaelg_person_from_persona.sql": forkert}))
+    assert res["status"] == "stoppet" and "ikke kørslens" in res["fejl"]
+
+
+# --- B35i: køn, en pytest pr. flag -----------------------------------------------------------------------------------------
+
+def _udfald(kilder, **kw):
+    return bim.koen_rule_udfald(_koen_element(kilder, **kw))
+
+
+def test_b35i_status_afvist_er_intet_signal_men_uafgjort_og_ukendt_status_er():
+    greve, fru = _kilde("titelord", K1, "greve"), _kilde("titelord", K2, "fru")
+    assert _udfald([greve, dict(fru, status="rejected")])[0]["koen"] == "mand"                        # rejected: intet signal
+    for status in ("unresolved", "ny_ukendt_status"):                                               # fail-safe: tæller som signal
+        assert _udfald([greve, dict(fru, status=status)]) == (None, "uenig")
+
+
+def test_b35i_praedikat_andet_end_person_title_er_intet_signal():
+    greve, fru = _kilde("titelord", K1, "greve"), _kilde("titelord", K2, "fru", praedikat="person.name")
+    assert _udfald([greve, fru])[0]["koen"] == "mand"
+
+
+def test_b35i_vaerdi_form_objekt_med_raw_tæller_uden_raw_giver_kort():
+    greve = _kilde("titelord", K1, "greve")
+    assert _udfald([greve, _kilde("titelord", K2, {"raw": "Komtesse"}, vaerdi_form="objekt")]) == (None, "uenig")
+    # Uden raw-streng er værdien ulæselig: kort i stedet for en lydløs udeladelse (også ved siden af en enig kilde).
+    for v in ({}, {"raw": 5}, {"anden": "greve"}, None):
+        assert _udfald([greve, _kilde("titelord", K2, v, vaerdi_form="objekt")]) == (None, "ugyldig_kilde")
+    assert _udfald([_kilde("titelord", K2, {}, vaerdi_form="objekt")]) == (None, "ugyldig_kilde")
+    # En afvist, ulæselig kilde er stadig intet signal.
+    assert _udfald([greve, _kilde("titelord", K2, {}, vaerdi_form="objekt", status="rejected")])[0]["koen"] == "mand"
+
+
+def test_b35i_skrevet_af_importen_falsk_tæller_men_udsendes_ikke():
+    greve = _kilde("titelord", K1, "greve")
+    assert _udfald([greve, _kilde("titelord", K2, "fru", skrevet_af_importen=False)]) == (None, "uenig")
+    p, grund = _udfald([greve, _kilde("titelord", K2, "baron", skrevet_af_importen=False)])
+    assert grund is None and p["kilder"] == [{"art": "titelord", "noegle": K1}]
+
+
+@pytest.mark.parametrize("flag", ["er_oprettelsespersona", "kort_samme"])
+def test_b35i_oprettelsespersona_og_kort_samme_giver_hverken_payload_eller_kort(flag):
+    uenige = [_kilde("titelord", K1, "greve"), _kilde("titelord", K2, "fru")]
+    kw = {"opretter": False} if flag == "er_oprettelsespersona" else {"kort_samme": True}
+    assert _udfald(uenige, **kw) == (None, None)
+    assert ru.koen_kort([_koen_element(uenige, **kw)]) == []
+
+
+def test_b35i_kontrakten_afviser_frasorterede_kilder():
+    kilder = [_kilde("titelord", K1, "greve"), _kilde("titelord", K2, "fru", skrevet_af_importen=False)]
+    elementer = [_koen_element(kilder)]
+    assert ru.valider_udvaelg("koen_rule", _koen_data(elementer)) == []
+    # Udvælgeren har selv sorteret den ikke-efterprøvelige kilde fra: antal_kilder (databasen) siger 2, grundlaget har 1.
+    frasorteret = [_koen_element(kilder[:1])]
+    assert "frasortere" in _fejl("koen_rule", _koen_data(frasorteret, {"pk-1": 2}))
+    # En afvist kilde i grundlaget tæller ikke med i antallet.
+    med_afvist = [_koen_element([*kilder, _kilde("titelord", K3, "baron", status="rejected")])]
+    assert ru.valider_udvaelg("koen_rule", _koen_data(med_afvist, {"pk-1": 2})) == []
+    for antal in ({}, {"pk-1": -1}, {"pk-1": True}, {"pk-1": 2, "pk-2": 0}, []):
+        _fejl("koen_rule", _koen_data(elementer, antal))
+    _fejl("koen_rule", _ramme(elementer=elementer))                                                 # antal_kilder mangler
+
+
+# --- B35f: køn-kortet --------------------------------------------------------------------------------------------------------
+
+def test_b35f_none_med_grund_bliver_et_koen_kort(monkeypatch):
+    monkeypatch.setitem(bim.KORT_BYGGERE, "koen_rule", bim.koen_kort_grund)   # fixturen _miljoe erstatter den med en triviel
+    uenig = _koen_element([_kilde("titelord", K1, "greve"), _kilde("titelord", K2, "fru")], persona_key="pk-2")
+    ulaeselig = _koen_element([_kilde("titelord", K1, {}, vaerdi_form="objekt")], persona_key="pk-1")
+    ingen = _koen_element([], persona_key="pk-3")                                                   # ingen titel: normalt, intet kort
+    enig = _koen_element([_kilde("titelord", K1, "greve")], persona_key="pk-4")
+    kort = ru.koen_kort([uenig, ulaeselig, ingen, enig])
+    assert [(k["art"], k["noegle"], k["grund"]) for k in kort] == [
+        ("koen", {"persona_key": "pk-1", "klasse": "koen_rule"}, "ugyldig_kilde"),
+        ("koen", {"persona_key": "pk-2", "klasse": "koen_rule"}, "uenig")]
+    assert kort[1]["input_sha256"] == ap.input_sha256("kort", uenig["grundlag"])
+    # byggeren selv er uændret: stadig None (ingen payload), og ingen payload for en enig, uverificerbar kilde
+    assert bim.byg_koen_rule(uenig, None, PROFIL) is None and bim.byg_koen_rule(enig, None, PROFIL) is not None
+
+
+def _koen_miljoe(tmp_path, monkeypatch, afg=()):
+    monkeypatch.setitem(bim.KORT_BYGGERE, "koen_rule", bim.koen_kort_grund)   # den rigtige regel i stedet for fixturens trivielle
+    m = Miljoe(tmp_path, afg)
+    uenig = _koen_element([_kilde("titelord", K1, "greve"), _kilde("titelord", K2, "fru")], persona_key="rygrad:k-1")
+    svar = {**Psql(IMPORT_ID).svar("udvaelg_koen_rule.sql"), "elementer": [uenig], "antal_kilder": {"rygrad:k-1": 2}}
+    return m, uenig, Psql(IMPORT_ID, **{"udvaelg_koen_rule.sql": svar})
+
+
+def test_b35f_driveren_stopper_ved_koen_kortet_og_lukkes_kun_af_lad_staa_tom(tmp_path, monkeypatch):
+    m, uenig, psql = _koen_miljoe(tmp_path, monkeypatch)
+    res = m.koer("dry-run", Runner(), psql)
+    assert res["status"] == "venter_paa_koen" and res["stoppet_ved"] == "koen" and rc.EXIT[res["status"]] == 8
+    assert res["aabne_kort"] == [{"art": "koen", "noegle": {"persona_key": "rygrad:k-1", "klasse": "koen_rule"}, "grund": "uenig"}]
+    sha = ru.koen_kort([uenig])[0]["input_sha256"]
+    noegle = {"persona_key": "rygrad:k-1", "klasse": "koen_rule"}
+    for valg, sha_, status in (("ja", sha, "venter_paa_koen"), ("lad_staa_tom", H("6"), "venter_paa_koen"),
+                               ("lad_staa_tom", sha, "venter_paa_tillaeg")):
+        m.pakke([m.kort_afg(noegle, sha_, valg)], f"{valg}-{sha_[:2]}.json")
+        assert m.koer("dry-run", Runner(), psql)["status"] == status, (valg, sha_[:2])
+
+
+# --- B34i: klyngemedlemmer får intet fact_create-element ---------------------------------------------------------------------
+
+def _fakta(personer):
+    elementer = [element("fact_create", 1), element("fact_create", 2)]
+    return elementer, _ramme(elementer=elementer, personer=personer)
+
+
+def _p(e, **kw):
+    return {"record_key": e["noegle"]["record_key"], "persona_key": "rygrad:p-1", "oprettelsespost": None, **kw}
+
+
+def test_b34i_oprettelsespersonaen_og_enkeltpersonen_faar_fact_create():
+    e, _ = _fakta([])
+    elementer, data = _fakta([_p(e[0]), _p(e[1], oprettelsespost="rygrad:p-1")])    # oprettelsesposten er persona'ens egen nøgle
+    assert ru.valider_udvaelg("fact_create", data) == []
+
+
+def test_b34i_klyngemedlem_afvises():
+    e, _ = _fakta([])
+    elementer, data = _fakta([_p(e[0]), _p(e[1], oprettelsespost="rygrad:p-0")])    # klyngens oprettelsespost er en anden persona
+    assert "elementer[1]" in _fejl("fact_create", data) and "klyngemedlem" in _fejl("fact_create", data)
+    # Samme kontrakt for ægtefællernes fact_create (samme klasse, andet trin).
+    _fejl("fact_create", data)
+
+
+@pytest.mark.parametrize("personer", [[], "ikke en liste", [{"record_key": "x"}]])
+def test_b34i_personer_skal_dække_hvert_element(personer):
+    _, data = _fakta(personer)
+    _fejl("fact_create", data)
+
+
+def test_b34i_personer_afviser_dublet_og_manglende_nøgle():
+    e, _ = _fakta([])
+    _, data = _fakta([_p(e[0]), _p(e[0]), _p(e[1])])
+    assert "to rækker" in _fejl("fact_create", data)
+    _, data = _fakta([_p(e[0])])                                                         # elementer[1] har ingen række
+    assert "elementer[1]" in _fejl("fact_create", data)
+    _fejl("fact_create", _ramme(elementer=[]))                                           # personer mangler
+
+
+# --- B37r/B37q: kun_navnepar og aegteskaber leveres uændret til byg_family_create -------------------------------------------
+
+def test_b37_kontrakten_ændrer_ikke_familiegrundlaget_og_byggeren_ser_signalerne():
+    kun_navnepar = _barn(rk="rygrad:b-2/1", pk="rygrad:b-2", par=False, klausuler=[], kun_navnepar=True)
+    e = _familie_element(born=[_barn(), kun_navnepar])
+    original = copy.deepcopy(e)
+    data = _ramme(elementer=[e])
+    assert ru.valider_udvaelg("family_create", data) == []
+    assert data["elementer"][0] == original                                       # intet er fjernet, tilføjet eller omskrevet
+    # B37r: signalet kun_navnepar (før filteret, uafhængigt af par_godkendt) giver kortet for hele familien
+    assert bim.byg_family_create(data["elementer"][0], None, PROFIL) == {"kort": "navnepar"}
+    # B37q: aegteskaber afgør, om børnene hører til familien: to ægteskaber -> børnene i eneforælderfamilien (ordinal 0)
+    to = _familie_element(aegteskaber=[{"ordinal": 1, "valg": "familie"}, {"ordinal": 2, "valg": None}])
+    assert ru.valider_udvaelg("family_create", _ramme(elementer=[to])) == []
+    assert bim.byg_family_create(to, None, PROFIL)["born"] == []
+    en = _familie_element()
+    assert [b["record_key"] for b in bim.byg_family_create(en, None, PROFIL)["born"]] == ["rygrad:b-1/1"]
+
+
+def test_b37_driveren_sender_familieelementerne_uændret_til_manifestbyggeren(tmp_path, monkeypatch):
+    monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
+    m = Miljoe(tmp_path)
+    fam = _familie_element(born=[_barn(), _barn(rk="rygrad:b-2/1", pk="rygrad:b-2", par=False, klausuler=[], kun_navnepar=True)])
+    svar = {**Psql(IMPORT_ID).svar("udvaelg_familie.sql"), "elementer": [copy.deepcopy(fam)]}
+    set_ = []
+    ægte = bim.build_manifest
+
+    def optag(pkg, profil, preview, **kw):
+        set_.append(copy.deepcopy(preview["elementer"]))
+        return ægte(pkg, profil, preview, **kw)
+    monkeypatch.setattr(bim, "build_manifest", optag)
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, **{"udvaelg_familie.sql": svar}))
+    assert res.get("fejl") is None or "udvaelg_familie" not in res["fejl"]
+    familie = [els for els in set_ if any(e["dependency_class"] == "family_create" for e in els)]
+    assert familie and familie[0] == [fam]
+
+
+# --- kort_samme:<rang> (delplan §8) -----------------------------------------------------------------------------------------
+
+def test_kort_samme_rang_vælger_kandidaten_i_gatens_liste():
+    gate, pakke = _pakke()
+    for valg, forventet in (("kort_samme:0", 8), ("kort_samme:1", 9)):
+        pakke["afgoerelser"][1] = _kort_valg(gate, "rygrad:p-5", valg)
+        ved = {(r["art"], r["noegle"]): r for r in _disp(gate, pakke)}
+        assert ved[("identitet", "rygrad:p-5")] == {"art": "identitet", "noegle": "rygrad:p-5",
+                                                    "vaerdi": {"grundlag": "kort_samme"}, "person_id": forventet}
+    # kort_samme uden rang er stadig uentydigt, når der er flere kandidater (erstatter ikke stoppet for den form)
+    pakke["afgoerelser"][1] = _kort_valg(gate, "rygrad:p-5", "kort_samme")
+    assert _kode(lambda: _disp(gate, pakke)).kode == "MANIFEST_KORT_PERSON_UENTYDIG"
+
+
+@pytest.mark.parametrize("valg", ["kort_samme:2", "kort_samme:-1", "kort_samme:01", "kort_samme:x", "kort_samme:", "kort_samme:0 ", "Kort_samme:0"])
+def test_kort_samme_rang_uden_for_listen_eller_ugyldig_lukker_ikke_kortet(valg):
+    gate, pakke = _pakke()
+    pakke["afgoerelser"][1] = _kort_valg(gate, "rygrad:p-5", valg)
+    e = _kode(lambda: _disp(gate, pakke))
+    assert e.kode == "MANIFEST_KORT_AABENT"
+    assert [k["persona_key"] for k in kg.aabne_kort(gate, pakke)] == ["rygrad:p-5"]
+
+
+def test_kandidatlisten_indgår_i_kortets_input_sha256():
+    gate, pakke = _pakke()
+    k = next(k for k in gate["klynger"] if "rygrad:p-5" in k["medlemmer"])
+    foer = kg.persona_input_sha256(gate, k)
+    for aendring in (lambda c: c.reverse(), lambda c: c.pop(), lambda c: c.append({"person_id": 10, "score": 0.5})):
+        ny = copy.deepcopy(gate)
+        aendring(next(x for x in ny["klynger"] if "rygrad:p-5" in x["medlemmer"])["prod_kandidater"])
+        assert kg.persona_input_sha256(ny, next(x for x in ny["klynger"] if "rygrad:p-5" in x["medlemmer"])) != foer
+    # Et valg truffet på den gamle liste er forældet mod en ændret liste.
+    pakke["afgoerelser"][1] = _kort_valg(gate, "rygrad:p-5", "kort_samme:1")
+    ny = copy.deepcopy(gate)
+    next(x for x in ny["klynger"] if "rygrad:p-5" in x["medlemmer"])["prod_kandidater"].reverse()
+    assert [x["persona_key"] for x in kg.aabne_kort(ny, kg.gate_til_pakke(ny, {**pakke, "runner_output": []}))] == ["rygrad:p-5"]
+
+
+def test_identitetskortet_i_driveren_lukkes_af_kort_samme_rang():
+    # tjek_kort: et identitetskort fra en udvælger lukkes af kort_samme:<rang>, ikke af en ugyldig rang
+    assert kg.valg_gyldigt("kort_samme:3") and not kg.valg_gyldigt("kort_samme:") and kg.valg_gyldigt("klynge")
+    assert not kg.valg_gyldigt("kort_samme:3", {"prod_kandidater": [{}, {}]}) and kg.valg_gyldigt("kort_samme:1", {"prod_kandidater": [{}, {}]})
+    assert json.dumps(rc.KORT_VALG["identitet"]) == json.dumps(list(kg.VALG))

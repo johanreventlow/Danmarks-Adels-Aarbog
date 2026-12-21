@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,9 @@ GATE_KLASSE = "identity_rule"
 MODEL = "import-gate-v1"
 #: Menneskets valg på et kort (Task 8's grundlag: klynge, kort_samme, ny_person).
 VALG = ("ny_person", "kort_samme", "klynge")
+#: `kort_samme:<rang>` (delplan §8): kort_samme med flere prod-kandidater bærer kandidatens rang (fra 0) i gatens liste. Listen indgår i
+#: kortets input_sha256, så en ændret kandidatliste gør valget forældet. Uden rang kræver kort_samme præcis én kandidat (manifestbyggeren).
+KORT_SAMME_RANG_RE = re.compile(r"kort_samme:(0|[1-9][0-9]{0,5})")
 UDFALD = ("ny_person", "kort", "samme_klynge")
 STATUS_VENTER = "venter_paa_identitet"
 STATUS_KLAR = "identitet_klar"
@@ -60,17 +64,31 @@ def _krav(betingelse: bool, kode: str, besked: str = "") -> None:
         raise GateFejl(kode, besked)
 
 
+def kort_samme_rang(valg: Any) -> "int | None":
+    """Rangen i `kort_samme:<rang>`, ellers None (også for det rangløse `kort_samme`)."""
+    m = KORT_SAMME_RANG_RE.fullmatch(valg) if isinstance(valg, str) else None
+    return int(m.group(1)) if m else None
+
+
+def valg_gyldigt(valg: Any, klynge: "dict | None" = None) -> bool:
+    """Et gyldigt identitetsvalg: et i VALG, eller `kort_samme:<rang>`; med `klynge` skal rangen pege på en prod-kandidat."""
+    if isinstance(valg, str) and valg in VALG:
+        return True
+    rang = kort_samme_rang(valg)
+    return rang is not None and (klynge is None or rang < len(klynge["prod_kandidater"]))
+
+
 def persona_noegle(persona_key: str) -> dict:
     return {"persona_key": persona_key, "klasse": GATE_KLASSE}
 
 
 def persona_input_sha256(gate: dict, klynge: dict) -> str:
     """Input-sha for en persona i klyngen. Binder LOKALT (I3): klyngens ``kort_hash`` (medlemmernes og kandidaternes frames og
-    scores, tærskler, led, gate-version, udfald), ikke eksportens globale hash; en urelateret ændring i basen gør derfor ikke
+    scores, tærskler, led, gate-version, udfald) og prod-kandidaternes liste (rangen i `kort_samme:<rang>`), ikke eksportens globale hash; en urelateret ændring i basen gør derfor ikke
     afgørelser forældede."""
     grundlag = {"gate_version": gate["gate_version"], "led": gate["led"], "cfg": gate["cfg"],
                 "kort_hash": klynge["kort_hash"], "klynge_id": klynge["klynge_id"], "medlemmer": klynge["medlemmer"],
-                "udfald": klynge["udfald"]}
+                "udfald": klynge["udfald"], "prod_kandidater": klynge["prod_kandidater"]}
     return ap.input_sha256(KORT_ART, grundlag)
 
 
@@ -134,7 +152,7 @@ def aabne_kort(gate: dict, pakke: dict) -> list[dict]:
             continue
         # I5: kun en afgørelse med art kort, gyldigt valg og SAMME nøgle og sha som kortets nuværende lukker det; en
         # forældet afgørelse lukker aldrig, uanset hvilke andre rækker nøglen har.
-        lukket = any(a.get("art") == KORT_ART and a.get("valg") in VALG and a.get("noegle") == forventet["noegle"]
+        lukket = any(a.get("art") == KORT_ART and valg_gyldigt(a.get("valg"), k) and a.get("noegle") == forventet["noegle"]
                      and a.get("input_sha256") == forventet["input_sha256"] for a in pakke["afgoerelser"])
         if not lukket:
             aabne.append({"persona_key": m, "klynge_id": k["klynge_id"], "aarsag": k.get("aarsag", [])})
