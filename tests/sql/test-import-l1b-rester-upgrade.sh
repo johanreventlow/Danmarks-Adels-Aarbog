@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 7b L1b-rester (indeks på tre fremmednøgler; fortrydelsen fjerner børneklausulens v1). Brug fra repo-roden på en lokal, disponibel
+# 7b L1b-rester (indeks på tre fremmednøgler; fortrydelsen fjerner børneklausulens v1; tillægsgodkendelse med K2; hurtigere importvindue). Brug fra repo-roden på en lokal, disponibel
 # PostgreSQL-server:
 #   bash tests/sql/test-import-l1b-rester-upgrade.sh <database-præfiks> <prod-base-commit>
 # Basen er prod efter PR #732 (a76db943), hvis db-migrations.sql slutter med blokken import-fortryd-l1b. Blokken import-l1b-rester lægges oven på
@@ -105,9 +105,14 @@ for db in "$dbf" "$dbp"; do
       fremmed_change_set_lukker aendring_og_tilbagefoering_lukker vindue_foer_foerste_egne_change_set egne_change_sets_lukker_ikke \
       fjorten_dage_lukker frist_efter_skjul_lukker frist_afgraenser_opslaget kortred_praedikat_foelger_kolonnen kortred_aaben_lukker_efter_14_dage genaabn_kun_fra_fortrudt \
       ny_koersel_afspiller_ikke_gammel_batch purge_change_set_lukker_vindue narrativ_fortryd_lukker_vindue \
-      s8_genkoersel_efter_genaabn fjernet_koepost_og_genaabn; do
+      s8_genkoersel_efter_genaabn fjernet_koepost_og_genaabn tillaeg_fortryd; do
     q "$db" -v gruppe="$gruppe" -f tests/sql/test-import-fortryd.sql
   done
+done
+# Tillægsgodkendelsen (a) og K2 (identity_rule/check_import_regel) samt det hurtige vindue (b): på både frisk og opgraderet base.
+for db in "$dbf" "$dbp"; do
+  q "$db" -v gruppe=tillaeg -f tests/sql/test-import-rygrad.sql
+  q "$db" -f tests/sql/test-import-vindue-hurtig.sql
 done
 for gruppe in register acl; do q "$dbp" -v gruppe="$gruppe" -f tests/sql/test-import-evidens.sql; done
 if ! q "$dbp" -f tests/sql/run-db-verify-disposable.sql > "$tmp/verify.log" 2>&1; then

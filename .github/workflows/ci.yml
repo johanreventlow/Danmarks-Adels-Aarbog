@@ -533,6 +533,8 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aegtefaelle -f tests/sql/test-import-rygrad.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=familie -f tests/sql/test-import-rygrad.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=medlemskab -f tests/sql/test-import-rygrad.sql
+          # 7b L1b-rester: tillægsgodkendelsen (a) og K2 (ægtefælle med egen hovedpost i led A).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=tillaeg -f tests/sql/test-import-rygrad.sql
           # 7b L1b PR 3 Task 15a: grundlaget for importens overgange (start, skrevet-port, kørselsvagt, låseorden).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=begin_uaendret -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=overgang_startstatus -f tests/sql/test-import-fortryd.sql
@@ -632,6 +634,10 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=narrativ_fortryd_lukker_vindue -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=s8_genkoersel_efter_genaabn -f tests/sql/test-import-fortryd.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fjernet_koepost_og_genaabn -f tests/sql/test-import-fortryd.sql
+          # 7b L1b-rester: tillægsrækkerne overlever fortrydelsen; en ny kørsel kræver sit eget tillæg.
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=tillaeg_fortryd -f tests/sql/test-import-fortryd.sql
+          # 7b L1b-rester (b): det hurtige vindue mod den gamle krop som reference, og tidsgrænsen på stor skala.
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-import-vindue-hurtig.sql
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner-fortryd.sh ci_fortryd_sessioner
           # 7b L1b PR 3 Task 15b fix 1 (N4): to-sessionstest med rigtige redaktørwritere mod en committet aktivering og skjul (egne baser ci_to_sessioner_*).
           PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner.sh ci_to_sessioner

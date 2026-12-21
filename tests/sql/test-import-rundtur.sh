@@ -135,11 +135,12 @@ groen skelet_s1_lig_s4_minus_accept "$rc" "$tmp/sk1.log" SKELET_OK "$ACC" '^SKEL
 rc=$(tool "$tmp/sk1b.log" skelet.sql -v foer=S5 -v efter=S6 -v import_id="$IMP" -v nyt=0)
 groen skelet_s5_lig_s6_minus_accept "$rc" "$tmp/sk1b.log" SKELET_OK "$ACC" '^SKELET\|ACCEPT_SLETTET\|private.interpretation\|3$' \
   '^SKELET\|ACCEPT_SLETTET\|private.interpretation_observation\|3$' '^SKELET\|ACCEPT_SLETTET\|private.interpretation_party\|1$'
+# Kørsel 2's tillæg (rundtur.sql) lægger én dispositionsrække til de 99 (nye 100 -> 101).
 rc=$(tool "$tmp/sk2.log" skelet.sql -v foer=S4 -v efter=S6 -v import_id="$IMP" -v nyt=1)
-groen skelet_s4_lig_s6_bortset_fra_genkoersel "$rc" "$tmp/sk2.log" SKELET_OK ' fund=0$' ' nye=100 ' 'uaendret=[1-9]' \
-  '^SKELET\|NY\|private.creation_import_disposition\|99$' '^SKELET\|NY\|private.creation_import_godkendelse\|1$'
+groen skelet_s4_lig_s6_bortset_fra_genkoersel "$rc" "$tmp/sk2.log" SKELET_OK ' fund=0$' ' nye=101 ' 'uaendret=[1-9]' \
+  '^SKELET\|NY\|private.creation_import_disposition\|100$' '^SKELET\|NY\|private.creation_import_godkendelse\|1$'
 rc=$(tool "$tmp/sk3.log" skelet.sql -v foer=S1 -v efter=S6 -v import_id="$IMP" -v nyt=1)
-groen skelet_s1_lig_s6 "$rc" "$tmp/sk3.log" SKELET_OK ' accept_slettet=7 nye=100 fund=0$'
+groen skelet_s1_lig_s6 "$rc" "$tmp/sk3.log" SKELET_OK ' accept_slettet=7 nye=101 fund=0$'
 rc=$(tool "$tmp/sk4.log" skelet.sql -v foer=S1 -v efter=S2 -v import_id="$IMP" -v nyt=0)
 groen skelet_slaegt_status_undtaget "$rc" "$tmp/sk4.log" SKELET_OK '^SKELET\|STATUS\|slaegt\|1$' ' status=1 ' ' fund=0$'
 rc=$(tool "$tmp/sk5.log" skelet.sql -v foer=S4 -v efter=S6 -v import_id="$IMP" -v nyt=0)

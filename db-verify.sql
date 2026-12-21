@@ -15913,7 +15913,7 @@ BEGIN
     ('private.kraev_egen_persona(uuid,uuid)','da1686b1b44e9d32c7367f2941559159','search_path=pg_catalog, private',NULL),
     ('private.validate_import_authorization_metadata(jsonb)','86abab180f1dee365b525c804c2ef9dd','search_path=pg_catalog',NULL),
     ('public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text)','2c03076d8acaf75aa258ec8d72696a8f','search_path=pg_catalog, private','service_role'),
-    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','fd22d042f0f36024fda1ed997eb9e263','search_path=pg_catalog, private','authenticated'),
+    -- red_apply_reimport_import_godkendelse (tillægsgrenen) pinnes i enheden import-l1b-rester.
     -- red_begin_import_batch er flyttet til enheden import-fortryd-l1b (Task 15a), som erstatter dens krop.
     -- creation_import_tabelklasse og person_purge_inventar pinnes i enheden import-fortryd-l1b (Task 16a føjede slettetilladelsen).
     ('private.creation_import_projektion()','355e9c07faf73674302df70e40e1bb17','search_path=pg_catalog, public, private',NULL),
@@ -15929,8 +15929,7 @@ BEGIN
     ('private.person_from_persona_graense(jsonb)','19c829db05a7fdedace2b39f933b2263','search_path=pg_catalog',NULL),
     ('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)','e4e405b0deb57a8f21a3e8ff03ae1e22','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('private.decide_source_persona_identity(uuid,bigint,integer,text,jsonb,text)','a89fec956ab3b5435245bfcbfdf6d4f0','search_path=pg_catalog, public, private',NULL),
-    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','31d01673e2964cb38e58a919f221a888','search_path=pg_catalog, public, private',NULL),
-    ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','9ff650fc9d2b31cf6d180996794f34c9','search_path=pg_catalog, public, private, extensions','authenticated'),
+    -- check_import_regel og red_apply_reimport_identity_rule (K2) pinnes i enheden import-l1b-rester.
     ('private.fact_create_har_sted(text)','53a2dd21c5696d1ce65ade188b342c58','search_path=pg_catalog',NULL),
     ('public.red_apply_reimport_fact_create(uuid,text,jsonb)','50a2d2cf4371f70efa5a1ed843b33b4e','search_path=pg_catalog, public, private, extensions','authenticated'),
     ('private.koen_titelord(text)','8b9255035b6451b193779649f2ecd339','search_path=pg_catalog',NULL),
@@ -16056,7 +16055,7 @@ BEGIN
     -- import_fortryd_saet erstattes i blokken import-l1b-rester (v1 af børneklausulen) og pinnes i den enhed.
     ('private.import_fortryd_beregn(uuid)','2b8c5a3392ef383bf4fe6b93d4afe855','search_path=pg_catalog, public, private, TimeZone=UTC, extra_float_digits=1, IntervalStyle=postgres, bytea_output=hex',NULL),
     -- Task 17 (B60, B41): fortrydelsesvinduet og genåbning af en fortrudt import.
-    ('private.import_vindue_vurder(uuid,boolean)','13fe4e1d598e592dca449d5984b803b2','search_path=pg_catalog, public, private, TimeZone=UTC',NULL),
+    -- import_vindue_vurder erstattes i blokken import-l1b-rester (kandidatopslag via indekset) og pinnes i den enhed.
     ('private.import_vindue_persontabeller()','b8a1c453b5aeea9ef0a85230cad25194','search_path=pg_catalog',NULL),
     ('public.red_luk_import_vindue(uuid)','9b2d0d3f97d13d47345276f8207d227c','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_genaabn_import(uuid)','d1adf875a0013e129e11e8522ff8e0e1','search_path=pg_catalog, public, private','authenticated'),
@@ -16203,7 +16202,8 @@ END $verify_import_fortryd_l1b$;
 -- END-VERIFY import-fortryd-l1b
 
 -- BEGIN-VERIFY import-l1b-rester
--- 7b L1b-rester: (a) de tre fremmednøgleindeks og (c) fortrydelsessættet, der også tager børneklausulens foreslåede v1 med.
+-- 7b L1b-rester: (a) de tre fremmednøgleindeks, (c) fortrydelsessættet, der også tager børneklausulens foreslåede v1 med, (d) tillægsgodkendelsen
+-- (grenen i red_apply_reimport_import_godkendelse, private.import_godkendelse_tillaeg og K2 i check_import_regel og identity_rule) og (b) vinduets kandidatindeks og hurtigere vurdering.
 DO $verify_import_l1b_rester$
 DECLARE r record; v_proc oid; v_acl text[];
 BEGIN
@@ -16231,6 +16231,34 @@ BEGIN
                  WHERE p.oid=v_proc AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — private.import_fortryd_saet(uuid) har afvigende EXECUTE';
   END IF;
-  RAISE NOTICE 'OK: import-l1b-rester — tre fremmednøgleindeks og fortrydelsessættet med børneklausulens v1';
+  -- (b) Vinduets kandidatindeks (GIN, fastupdate=off, udtrykket pinnet) og de fem funktioner, der hører til (d) tillægget (med K2) og (b) vinduet.
+  IF NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_am am ON am.oid=c.relam
+                  WHERE i.indexrelid=to_regclass('public.ix_change_event_vindue') AND i.indrelid=to_regclass('public.change_event')
+                    AND i.indnatts=1 AND NOT i.indisunique AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NOT NULL
+                    AND am.amname='gin' AND c.reloptions=ARRAY['fastupdate=off']
+                    AND md5(pg_get_expr(i.indexprs,i.indrelid))='61cb5bf61318b0b2cef00f8452ab6b74') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — indekset public.ix_change_event_vindue mangler eller afviger';
+  END IF;
+  FOR r IN SELECT * FROM (VALUES
+    ('private.import_vindue_vurder(uuid,boolean)','3fee692973ce92cd6bea1ebbd280289d','search_path=pg_catalog, public, private, TimeZone=UTC',false),
+    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','5db6d95616720da817a3ee106281fecc','search_path=pg_catalog, public, private',false),
+    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','a00a9d7ac052a831fb3463476ee33877','search_path=pg_catalog, private',true),
+    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','e40d1abb20c63baf95996bcc5dff78bb','search_path=pg_catalog, public, private',false),
+    ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','4fae6949eafd987069a6f15efde4a42c','search_path=pg_catalog, public, private, extensions',true)
+  ) AS x(sig,md5,cfg,klient) LOOP
+    v_proc:=to_regprocedure(r.sig);
+    IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — % mangler',r.sig; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)=r.md5 AND array_to_string(proconfig,', ')=r.cfg) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — % har afvigende krop, SECURITY eller search_path',r.sig;
+    END IF;
+    SELECT ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol
+                  WHERE has_function_privilege(rol,v_proc,'EXECUTE')) INTO v_acl;
+    IF v_acl IS DISTINCT FROM (CASE WHEN r.klient THEN ARRAY['authenticated'] ELSE ARRAY[]::text[] END)
+       OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=v_proc AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — % har afvigende EXECUTE',r.sig;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'OK: import-l1b-rester — tre fremmednøgleindeks, fortrydelsessættet med børneklausulens v1, tillægsgodkendelsen og vinduets kandidatindeks';
 END $verify_import_l1b_rester$;
 -- END-VERIFY import-l1b-rester

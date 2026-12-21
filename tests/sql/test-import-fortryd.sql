@@ -54,7 +54,7 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
          'fremmed_change_set_lukker','aendring_og_tilbagefoering_lukker','vindue_foer_foerste_egne_change_set',
          'egne_change_sets_lukker_ikke','fjorten_dage_lukker','frist_efter_skjul_lukker','frist_afgraenser_opslaget','kortred_praedikat_foelger_kolonnen','kortred_aaben_lukker_efter_14_dage',
          'genaabn_kun_fra_fortrudt','ny_koersel_afspiller_ikke_gammel_batch','purge_change_set_lukker_vindue',
-         'narrativ_fortryd_lukker_vindue','s8_genkoersel_efter_genaabn','fjernet_koepost_og_genaabn') AS gruppe_kendt,
+         'narrativ_fortryd_lukker_vindue','s8_genkoersel_efter_genaabn','fjernet_koepost_og_genaabn','tillaeg_fortryd') AS gruppe_kendt,
        :'gruppe'='fremmed_change_set_lukker' AS g_v_fremmed, :'gruppe'='aendring_og_tilbagefoering_lukker' AS g_v_tilbage,
        :'gruppe'='vindue_foer_foerste_egne_change_set' AS g_v_foer, :'gruppe'='egne_change_sets_lukker_ikke' AS g_v_egne,
        :'gruppe'='fjorten_dage_lukker' AS g_v_frist, :'gruppe'='frist_efter_skjul_lukker' AS g_v_frist_skjul,
@@ -63,7 +63,7 @@ SELECT :'gruppe' IN ('begin_uaendret','overgang_startstatus','overgang_kun_et_el
        :'gruppe'='kortred_praedikat_foelger_kolonnen' AS g_v_kortred, :'gruppe'='genaabn_kun_fra_fortrudt' AS g_v_genaabn,
        :'gruppe'='ny_koersel_afspiller_ikke_gammel_batch' AS g_v_replay, :'gruppe'='purge_change_set_lukker_vindue' AS g_v_purge,
        :'gruppe'='narrativ_fortryd_lukker_vindue' AS g_v_narrativ, :'gruppe'='s8_genkoersel_efter_genaabn' AS g_v_s8,
-       :'gruppe'='fjernet_koepost_og_genaabn' AS g_v_fjernet,
+       :'gruppe'='fjernet_koepost_og_genaabn' AS g_v_fjernet, :'gruppe'='tillaeg_fortryd' AS g_v_tillaeg,
        :'gruppe'='purge_fremmed_familie_ikke_spoegelse' AS g_z_b63c,
        :'gruppe'='purge_redaktoer_slettet_familie' AS g_z_n1,
        :'gruppe'='purge_spoegelsesfamilie_alle_medlemmer' AS g_z_n2, :'gruppe'='purge_barnloes_importaegtefaelle' AS g_z_b55b,
@@ -3515,6 +3515,53 @@ BEGIN
   PERFORM pg_temp.fo_fortryd(v_imp,'vi-s8-r2');
   PERFORM pg_temp.ft_tjek('s8_anden_fortryd',(SELECT status FROM private.creation_import WHERE id=v_imp)='fortrudt'
     AND (SELECT count(*) FROM private.creation_import_fortrydelse WHERE import_id=v_imp)=2);
+END $test$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+\endif
+
+-- ===== tillaeg_fortryd (import-l1b-rester a): tillægsgodkendelsens rækker overlever fortrydelsen, og en ny kørsel kræver sit eget tillæg =====
+-- Rækkerne er skelet (som basens): fortrydelsen lader dem stå, og writerne læser kun den nuværende kørsels rækker. Kørsel 2 kræver sin egen base
+-- og sit eget tillæg; kørsel 1's tillægsmanifest afvises som replay (IMPORT_REPLAY_GAMMEL_KOERSEL).
+\if :g_v_tillaeg
+BEGIN;
+\ir import-kontrol/fortryd-alt.sql
+\ir import-kontrol/tillaeg-hjaelpere.sql
+DO $test$
+DECLARE s jsonb; v_imp uuid; v_noegle text; v_res jsonb; v_rows jsonb; v_fejl text; v_auth uuid; v_batch uuid; v_pers jsonb;
+BEGIN
+  s:=pg_temp.pf_scenarie(97,0,true,'[{"key":"tx-a","text":"Ane Alm, f. 1700. g. m. Tea Te, f. 1703.","klausuler":["Ane Alm, f. 1700.","g. m. Tea Te, f. 1703."],
+    "interps":[["person.birth","f. 1700"]],"gate":"ny_person","aeg":[{"klausul":1,"raw":"g. m. Tea Te, f. 1703.","navn":"Tea Te","aar":"f. 1703"}]}]'::jsonb);
+  v_imp:=(s->>'import')::uuid; v_noegle:=s#>>'{records,tx-a#1,persona_key}';
+  v_pers:=pg_temp.fk_personer(s,'tx-s5-1',ARRAY['tx-a']);
+  v_res:=pg_temp.tx_tillaeg(s,'tx-1',1,pg_temp.tx_ny(v_noegle));
+  PERFORM pg_temp.ft_tjek('tillaeg_oprettet_foer_fortryd',v_res->>'status'='tillaeg_oprettet');
+  SELECT jsonb_agg(to_jsonb(d)-'afgjort_at' ORDER BY d.art,d.noegle) INTO v_rows FROM private.creation_import_disposition d WHERE d.import_id=v_imp;
+  UPDATE private.creation_import SET status='skrevet' WHERE id=v_imp;   -- som ak_alt: fixturen har ikke dækningsgrundlaget til red_import_skrevet
+  PERFORM pg_temp.fo_fortryd(v_imp,'tx-r1');
+  PERFORM pg_temp.ft_tjek('tillaeg_overlever_fortrydelse',(SELECT status FROM private.creation_import WHERE id=v_imp)='fortrudt'
+    AND NOT EXISTS (SELECT 1 FROM public.person WHERE id=(v_pers->>'tx-a')::bigint)
+    AND (SELECT jsonb_agg(to_jsonb(d)-'afgjort_at' ORDER BY d.art,d.noegle) FROM private.creation_import_disposition d WHERE d.import_id=v_imp)=v_rows);
+  -- Genåbning: kørsel 2 har ingen rækker for ægtefællen, selv om kørsel 1's tillæg står. Ny base, S5 igen, og spouse_create afvises uden tillæg.
+  PERFORM public.red_genaabn_import(v_imp);
+  PERFORM pg_temp.rygrad_godkend(v_imp,'tx-godkend2',s->'payload');
+  v_pers:=pg_temp.fk_personer(s,'tx-s5-2',ARRAY['tx-a']);
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','tx-opret-uden',jsonb_build_array(pg_temp.ag_create(s,'tx-a#1')),'SPOUSE_CREATE_OPRETTELSESGATE');
+  -- Kørsel 1's tillægsmanifest afspilles ikke i kørsel 2 (nyt udstedt, samme hash, preview og elementer).
+  BEGIN
+    v_auth:=pg_temp.rygrad_autoriser(v_res->>'manifest',v_res->>'preview',v_res->'counts',jsonb_build_object(v_res->>'element',v_res->'payload'),v_imp,v_res->'metadata');
+    v_batch:=public.red_begin_import_batch(v_imp,v_auth,v_res->>'manifest',v_res->>'preview');
+    v_fejl:='INGEN_FEJL';
+  EXCEPTION WHEN OTHERS THEN v_fejl:=SQLERRM; END;
+  PERFORM pg_temp.ft_tjek('tillaeg_gammel_koersel_afspilles_ikke',v_fejl='IMPORT_REPLAY_GAMMEL_KOERSEL');
+  -- Kørsel 2's eget tillæg (tillaeg_til er kørsel 2's afgørelse; kørselsnummeret i autorisationen er 2) åbner spouse_create igen.
+  v_res:=pg_temp.tx_tillaeg(s,'tx-2',2,pg_temp.tx_ny(v_noegle));
+  PERFORM pg_temp.ft_tjek('tillaeg_ny_koersel_kraever_nyt',v_res->>'status'='tillaeg_oprettet' AND (v_res->>'koersel')::integer=2
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp AND koersel=2 AND noegle=v_noegle)=1
+    AND (SELECT count(*) FROM private.creation_import_disposition WHERE import_id=v_imp AND koersel=1 AND noegle=v_noegle)=1);
+  PERFORM pg_temp.ag_koer(v_imp,'spouse_create','tx-opret-med',jsonb_build_array(pg_temp.ag_create(s,'tx-a#1')));
+  PERFORM pg_temp.ft_tjek('tillaeg_kørsel_2_aabner_spouse_create',EXISTS (SELECT 1 FROM private.source_persona_identity i
+    WHERE i.source_persona_id=(s#>>'{records,tx-a#1,persona}')::uuid AND i.decision_status='accepted'));
 END $test$;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;

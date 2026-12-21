@@ -9,8 +9,18 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 Familiewriteren opretter børneklausulens v1 (`proposed`, method `boerneklausul-v1`) og accepterer den straks som v2; fortrydelsen slettede kun v2 og
 efterlod én forældreløs v1 pr. fortrudt kørsel. `private.import_fortryd_saet` tager nu også v1 af samme `interpretation_key` med (og dens
 observation og part), når importen selv har indsat den, og v2 er i sættet. `familie-accept-v1`'s v1 er et S3-forslag og overlever. Samme
-blok `import-l1b-rester` (kun DDL) lægger indeks på de tre fremmednøgler `creation_import(source_id)`, `creation_import_fortrydelse(batch_id)` og
+blok `import-l1b-rester` lægger indeks på de tre fremmednøgler `creation_import(source_id)`, `creation_import_fortrydelse(batch_id)` og
 `creation_import_udskudt(interpretation_id)`. Skeletinvarianten (`skelet.sql`) kræver nu, at v1 er væk efter en fortrydelse.
+
+Samme blok får to ting mere (20/12, opgave 2; ingen ny tabel, ingen ny anon/authenticated-grant). (a) **Tillægsgodkendelse:** `red_apply_reimport_import_godkendelse`
+har en gren, når payload har `tillaeg_til` (afgørelsens sha), og delegerer til `private.import_godkendelse_tillaeg`. Et tillæg tilføjer kun dispositionsrækker af art
+`identitet`/`doedsgrundlag` for ubundne ægtefælle-personaer af importens egen pakke, som skeletrækker under kørslens egen autorisation (`koersel` skal være
+importens nuværende); en række, der er lig en eksisterende, genbruges (`tillaeg_genbruger`), en afvigende er `IMPORT_GODKENDELSE_DRIFT`.
+(b) **Hurtigere fortrydelsesvindue:** `private.import_vindue_vurder` finder kandidater med GIN-indekset `ix_change_event_vindue` (udtrykket over de nøgler, betingelsen kan
+ramme) og kører den uændrede betingelse kun på dem; `WHERE`/`ORDER BY`/`LIMIT` er ordret. Differenstest (`test-import-vindue-hurtig.sql`) mod den gamle krop og en skalatest.
+**F1b er afgjort med K2:** en ægtefælle med egen hovedpost, der står alene i led A (`ny_person`), kan bindes til en klynge via tillægget; `red_apply_reimport_identity_rule`
+og `private.check_import_regel` tillader nu, at oprettelsesposten er `ny_person`, når medlemmet er en relationspersona (ægtefælle uden egen hovedmention); for andre medlemmer kræves
+stadig klynge på oprettelsesposten. md5-pins for de fem funktioner og indeksudtrykket står i verify-enheden `import-l1b-rester`; DDL-fortryd-runbooken ruller alt tilbage.
 
 Kommentaren i `red_apply_reimport_family_create` (»v1 … overlever fortrydelsen«) er nu forældet; den rettes ved næste redeploy af writeren (en ændring nu flytter writerens md5-pin).
 
