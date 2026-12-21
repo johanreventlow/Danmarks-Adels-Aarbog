@@ -32511,7 +32511,12 @@ BEGIN
                       AND v_op.vaerdi->>'oprettelsespost' IS NOT DISTINCT FROM v_op.noegle))) IS NOT TRUE
              OR NOT EXISTS (SELECT 1 FROM private.source_persona_identity oi JOIN private.creation_import_write w
                               ON w.import_id=p_import_id AND w.tabel='person' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',oi.canonical_person_id)
-                             WHERE oi.source_persona_id=v_op_persona.id AND oi.decision_status='accepted') THEN
+                             WHERE oi.source_persona_id=v_op_persona.id AND oi.decision_status='accepted'
+                               -- Samme oprindelsesbevis som check_import_regel: S5 oprettede netop denne person til netop oprettelsesposten.
+                               AND EXISTS (SELECT 1 FROM private.reimport_event e JOIN private.creation_import_batch cb
+                                             ON cb.batch_id=e.batch_id AND cb.import_id=p_import_id
+                                            WHERE e.operation='person_from_persona' AND e.canonical_person_id=oi.canonical_person_id
+                                              AND e.payload->>'source_persona_id'=v_op_persona.id::text)) THEN
             RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
           END IF;
         ELSE

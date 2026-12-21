@@ -3630,6 +3630,24 @@ BEGIN
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM<>'K2_RULLET_TILBAGE' THEN RAISE; END IF;
   END;
+  -- Codex-fund 3: oprettelsesposten tl-d står som ny_person, men redaktionen har knyttet tl-d til den person, S5 oprettede for en ANDEN hovedpost
+  -- (tl-a). Personen er importens egen (INSERT på skrivelisten), men der er ingen person_from_persona-hændelse for tl-d med den person, så kernen
+  -- (check_import_regel) ville afvise bindingen. Tillægget skal afvise med det samme oprindelsesbevis. Rulles tilbage.
+  BEGIN
+    PERFORM set_config('app.creation_import_batch','',true);
+    PERFORM private.decide_source_persona_identity((s#>>'{records,tl-d,persona}')::uuid,(v_pers->>'tl-a')::bigint,
+      (SELECT version FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,tl-d,persona}')::uuid),
+      'accepted','{"basis":"web_detail","note":"knyttet til en anden hovedposts person"}','human');
+    PERFORM pg_temp.rygrad_tjek('k2_anden_hovedposts_person_forudsaetning',
+      (SELECT canonical_person_id FROM private.source_persona_identity WHERE source_persona_id=(s#>>'{records,tl-d,persona}')::uuid)=(v_pers->>'tl-a')::bigint
+      AND (SELECT vaerdi FROM private.creation_import_disposition WHERE import_id=v_imp AND art='identitet' AND noegle=s#>>'{records,tl-d,persona_key}')='{"grundlag":"ny_person"}');
+    PERFORM pg_temp.tl_koer(v_imp,'tl-klynge-anden-hovedposts-person',pg_temp.tl_payload(s,jsonb_build_array(jsonb_build_object('art','identitet',
+      'noegle',s#>>'{records,tl-l#1,persona_key}','vaerdi',jsonb_build_object('grundlag','klynge','klynge',v_klynge,
+      'oprettelsespost',s#>>'{records,tl-d,persona_key}'))),'t8'),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
+    RAISE EXCEPTION 'F3_RULLET_TILBAGE';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'F3_RULLET_TILBAGE' THEN RAISE; END IF;
+  END;
   v_res:=pg_temp.tl_koer(v_imp,'tl-klynge',pg_temp.tl_payload(s,jsonb_build_array(jsonb_build_object('art','identitet','noegle',s#>>'{records,tl-l#1,persona_key}',
     'vaerdi',jsonb_build_object('grundlag','klynge','klynge',v_klynge,'oprettelsespost',s#>>'{records,tl-k,persona_key}'))),'t7'));
   PERFORM pg_temp.rygrad_tjek('tillaeg_klynge_for_aegtefaelle_oprettes',v_res->>'status'='tillaeg_oprettet');

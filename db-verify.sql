@@ -16561,7 +16561,7 @@ BEGIN
   DROP TABLE pg_temp.verify_vindue_ref;
   FOR r IN SELECT * FROM (VALUES
     ('private.import_vindue_vurder(uuid,boolean)','3fee692973ce92cd6bea1ebbd280289d','search_path=pg_catalog, public, private, TimeZone=UTC',false),
-    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','e2a1474f8ed41bf838b90c3739ab0c46','search_path=pg_catalog, public, private',false),
+    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','1a28fd95faf48bce2472cf6bf1aaafd9','search_path=pg_catalog, public, private',false),
     ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','d0556f09e636792b61c706f3c0cb1fab','search_path=pg_catalog, private',true),
     ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','e40d1abb20c63baf95996bcc5dff78bb','search_path=pg_catalog, public, private',false),
     ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','4fae6949eafd987069a6f15efde4a42c','search_path=pg_catalog, public, private, extensions',true),
