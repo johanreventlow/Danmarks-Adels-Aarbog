@@ -35534,6 +35534,13 @@ BEGIN
   -- Et forældet elementmærke fra før begin må ikke mærke begins audit-rækker (Ruling 11).
   PERFORM set_config('app.creation_import_element','',true);
   IF v_status='open' THEN
+    -- import-l1b-rester (Codex-fund #786): en autorisation med kørsel (operationsklasse slettes) åbner kun en batch i netop den kørsel. Ellers kunne en
+    -- uforbrugt autorisation til kørsel 1 åbne en batch i kørsel 2 efter fortryd og genåbning og skrive dér. Fejlen ruller forbruget tilbage.
+    -- Skelet-autorisationer har ingen kørsel og rammes ikke; replay af en finaliseret batch afvises nedenfor (IMPORT_REPLAY_GAMMEL_KOERSEL).
+    IF coalesce((v_foer->'import_metadata') ? 'koersel',false)
+       AND v_foer#>>'{import_metadata,koersel}' IS DISTINCT FROM v_import.koersel::text THEN
+      RAISE EXCEPTION 'IMPORT_BATCH_KOERSEL_AFVIGER';
+    END IF;
     IF (v_foer->'expected_counts') ? 'interpretation_proposals' THEN
       IF current_setting('transaction_isolation')<>'read committed' THEN
         RAISE EXCEPTION 'IMPORT_GODKENDELSE_ISOLATION';

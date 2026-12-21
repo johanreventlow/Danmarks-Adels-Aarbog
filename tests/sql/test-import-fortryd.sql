@@ -3419,8 +3419,14 @@ ROLLBACK;
 BEGIN;
 \ir import-kontrol/fortryd-alt.sql
 DO $test$
-DECLARE v_imp uuid:=pg_temp.rygrad_import('vi-replay'); v_s jsonb; v_r jsonb; v_batch uuid;
+DECLARE v_imp uuid:=pg_temp.rygrad_import('vi-replay'); v_s jsonb; v_r jsonb; v_batch uuid; v_k1 uuid; v_k2 uuid;
 BEGIN
+  -- Codex-fund (#786): en uforbrugt slettes-autorisation til kørsel 1 må ikke åbne en batch i kørsel 2 efter fortryd og genåbning. Prøven ruller
+  -- tilbage, så samme autorisation kan bruges igen efter genåbningen.
+  v_k1:=pg_temp.rygrad_autoriser(pg_temp.rygrad_sha('vi-k1-m'),pg_temp.rygrad_sha('vi-k1-p'),'{"person_creates":0,"source_evidence":0,"import_godkendelse":1}',
+    jsonb_build_object('import-godkendelse:vi-k1','{}'::jsonb),v_imp,'{"operationsklasse":"slettes","koersel":1}');
+  PERFORM pg_temp.ft_tjek('koersel_1_autorisation_i_koersel_1',
+    pg_temp.ft_forsoeg_h(v_imp,v_k1,pg_temp.rygrad_sha('vi-k1-m'),pg_temp.rygrad_sha('vi-k1-p'),false)='OK');
   v_s:=pg_temp.ft_s3_auth(v_imp,'vi-replay-s3',pg_temp.rygrad_sha('vi-replay-pakke'));
   v_batch:=public.red_begin_import_batch(v_imp,(v_s->>'auth')::uuid,v_s->>'hash',v_s->>'preview');
   PERFORM public.red_finalize_import_batch(v_batch);
@@ -3432,6 +3438,16 @@ BEGIN
   v_r:=pg_temp.ft_s3_auth(v_imp,'vi-replay-s3',pg_temp.rygrad_sha('vi-replay-pakke'));
   PERFORM pg_temp.ft_tjek('ny_koersel_afspiller_ikke_gammel_batch',
     pg_temp.ft_forsoeg_h(v_imp,(v_r->>'auth')::uuid,v_r->>'hash',v_r->>'preview',false)='IMPORT_REPLAY_GAMMEL_KOERSEL');
+  PERFORM pg_temp.ft_tjek('koersel_1_autorisation_afvist_i_koersel_2',(SELECT koersel FROM private.creation_import WHERE id=v_imp)=2
+    AND pg_temp.ft_forsoeg_h(v_imp,v_k1,pg_temp.rygrad_sha('vi-k1-m'),pg_temp.rygrad_sha('vi-k1-p'),false)='IMPORT_BATCH_KOERSEL_AFVIGER');
+  -- Kørsel 2's egen slettes-autorisation og en skelet-autorisation (uden koersel) virker.
+  v_k2:=pg_temp.rygrad_autoriser(pg_temp.rygrad_sha('vi-k2-m'),pg_temp.rygrad_sha('vi-k2-p'),'{"person_creates":0,"source_evidence":0,"import_godkendelse":1}',
+    jsonb_build_object('import-godkendelse:vi-k2','{}'::jsonb),v_imp,'{"operationsklasse":"slettes","koersel":2}');
+  PERFORM pg_temp.ft_tjek('koersel_2_autorisation_i_koersel_2',
+    pg_temp.ft_forsoeg_h(v_imp,v_k2,pg_temp.rygrad_sha('vi-k2-m'),pg_temp.rygrad_sha('vi-k2-p'),false)='OK');
+  v_r:=pg_temp.ft_s3_auth(v_imp,'vi-replay-s3-k2',pg_temp.rygrad_sha('vi-replay-pakke-k2'));
+  PERFORM pg_temp.ft_tjek('skelet_autorisation_i_koersel_2',
+    pg_temp.ft_forsoeg_h(v_imp,(v_r->>'auth')::uuid,v_r->>'hash',v_r->>'preview',false)='OK');
 END $test$;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;

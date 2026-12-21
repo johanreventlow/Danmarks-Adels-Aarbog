@@ -3493,8 +3493,9 @@ BEGIN
   PERFORM pg_temp.tl_koer(((pg_temp.pf_scenarie(3,0,false))->>'import')::uuid,'tl-uden-godkendelse',v_ok,'IMPORT_GODKENDELSE_TILLAEG_GRUNDLAG');
   PERFORM pg_temp.tl_koer(v_imp,'tl-forkert-til',v_ok||jsonb_build_object('tillaeg_til',pg_temp.rygrad_sha('anden')),'IMPORT_GODKENDELSE_TILLAEG_GRUNDLAG');
   PERFORM pg_temp.tl_koer(v_imp,'tl-forkert-pakke',v_ok||jsonb_build_object('s3_pakke_sha256',pg_temp.rygrad_sha('anden')),'IMPORT_GODKENDELSE_TILLAEG_GRUNDLAG');
-  -- Autorisationen hører til en anden kørsel (eller har ingen kørsel).
-  PERFORM pg_temp.tl_koer(v_imp,'tl-gammel-koersel',v_ok,'IMPORT_GODKENDELSE_TILLAEG_KOERSEL',p_metadata=>'{"operationsklasse":"slettes","koersel":2}');
+  -- Autorisationen hører til en anden kørsel (eller har ingen kørsel). En anden kørsel afvises nu allerede af begin_import_kerne (kørselsvagten,
+  -- import-l1b-rester); tillæggets egen vagt fanger autorisationen uden kørsel.
+  PERFORM pg_temp.tl_koer(v_imp,'tl-gammel-koersel',v_ok,'IMPORT_BATCH_KOERSEL_AFVIGER',p_metadata=>'{"operationsklasse":"slettes","koersel":2}');
   PERFORM pg_temp.tl_koer(v_imp,'tl-uden-koersel',v_ok,'IMPORT_GODKENDELSE_TILLAEG_KOERSEL',p_metadata=>'{"operationsklasse":"skelet"}');
   -- Autorisationen nævner kørslen, men ikke importen (import_id): begin_import_kerne tjekker kun import_id, når nøglen findes, så tillægget kræver den selv.
   PERFORM pg_temp.tl_koer(v_imp,'tl-uden-import-id',v_ok,'IMPORT_GODKENDELSE_TILLAEG_KOERSEL',
