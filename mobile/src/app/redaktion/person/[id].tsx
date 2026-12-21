@@ -722,11 +722,11 @@ function PersonEditorVisning({ id }: { id: string | undefined }) {
           }} />
       ) : null}
       {skiftSted ? (
-        <SkiftStedSheet stedId={skiftSted.stedId} stedNavn={skiftSted.stedNavn} label={skiftSted.label}
+        <SkiftStedSheet factId={skiftSted.factId} stedId={skiftSted.stedId} stedNavn={skiftSted.stedNavn} label={skiftSted.label}
           onClose={() => setSkiftSted(null)}
-          onGem={(tilId, navneform) => {
+          onGem={(tilId, navneform, detalje) => {
             setPending({ art: 'flytFaktaSted', subjektType: 'place', subjektId: tilId,
-              payload: { factIds: [String(skiftSted.factId)], tilId, navneform, detalje: null } });
+              payload: { factIds: [String(skiftSted.factId)], tilId, navneform, detalje } });
             setSkiftSted(null);
           }} />
       ) : null}

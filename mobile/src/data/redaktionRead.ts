@@ -854,6 +854,13 @@ export async function soegSteder(soeg: string, udeladId: string | null): Promise
   }));
 }
 
+// Faktummets nuværende præcisering (detalje på den navneform, det er koblet til) via viewet fact_steddetalje; null = ingen.
+export async function hentFaktaDetalje(factId: string): Promise<string | null> {
+  if (!supabase) return null;
+  const rows = orThrow(await supabase.from('fact_steddetalje').select('fact_id,detalje').eq('fact_id', Number(factId)), 'hentFaktaDetalje');
+  return ((rows ?? []) as { detalje: string | null }[])[0]?.detalje ?? null;
+}
+
 export async function fetchPersonEvidence(personId: string): Promise<PersonEvidence> {
   const empty: PersonEvidence = { felter: {}, koen: null };
   if (!supabase) return empty;
