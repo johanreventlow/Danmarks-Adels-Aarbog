@@ -1532,6 +1532,25 @@ class _Rygrad:
                 "grundlag": {"s3_pakke_sha256": self.s3_pakke_sha, "afgoerelse_sha256": sha,
                              "s3_manifester": s3, "dispositioner": dispositioner}}
 
+    def tjek_identitet_uaendret(self, m: dict) -> None:
+        """Codex-review af #786, fund 1: identitetsrækkerne i den frosne (måske anvendte) godkendelse skal være dem, den nuværende pakke giver
+        med den frosne gate A. Er godkendelsen anvendt, springer prøven (already_applied) pakketjekket over, og identitetsudvælgeren læser
+        databasens dispositioner; et rettet kortvalg ville ellers give et frisk manifest med den nye pakkes sha og den gamle binding. Nye
+        kortafgørelser (andre kort) ændrer ikke rækkerne. Klyngernes oprettelsesposter kommer fra databasen, ikke pakken: de tages fra rækkerne."""
+        try:
+            frosne = [d for d in m["operations"][0]["dispositioner"] if d["art"] == "identitet"]
+            op = {d["vaerdi"]["klynge"]: d["vaerdi"]["oprettelsespost"] for d in frosne if d["vaerdi"]["grundlag"] == "klynge"}
+        except (KeyError, IndexError, TypeError):
+            raise KaedeFejl("KAEDE_FROSSEN_AFVIGER", "godkendelsen har ingen dispositioner") from None
+        try:
+            nu = bim._identitetsraekker(self.gates["A"], self.pakke_a, op)
+        except bim.ManifestFejl:
+            nu = []
+        aendret = sorted({d["noegle"] for d in frosne if d not in nu} | {d["noegle"] for d in nu if d not in frosne})
+        _krav(not aendret, "KAEDE_IDENTITET_AENDRET",
+              f"afgørelsespakken giver andre identitetsvalg end den frosne godkendelse for {len(aendret)} personaer, fx {', '.join(aendret[:3])}; "
+              "sæt valgene tilbage (en anvendt godkendelse kan ikke ændres; fortryd importen for at vælge om)")
+
     def runner_trin(self, nr: int, trin: dict) -> None:
         navn = trin["navn"]
         if trin.get("tillaeg") and not TILLAEG_UNDERSTOETTET:
@@ -1548,6 +1567,8 @@ class _Rygrad:
             except (ValueError, KeyError, TypeError):
                 ok = False
             _krav(ok, "KAEDE_FROSSEN_AFVIGER", filnavn)
+            if navn == "godkendelse":
+                self.tjek_identitet_uaendret(m)
         else:
             # Godkendelsen er altid frosset, før noget senere kører: findes et senere frosset trin uden den, er grundlaget væk
             # (serveren har den, og en ny eksport ville give en anden).

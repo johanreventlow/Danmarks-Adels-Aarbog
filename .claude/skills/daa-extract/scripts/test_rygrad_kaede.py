@@ -1260,3 +1260,31 @@ def test_codex2_kortafgoerelse_under_en_anden_profil_stopper_kaeden(tmp_path):
     # Samme afgørelse under rygradsprofilen lukker kortet.
     m.pakke([m.kort_afg(noegle, sha, "kort_samme:202")], "rygrad.json")
     assert m.koer("dry-run", Runner(), Psql(IMPORT_ID), FastGate(gd))["status"] in ("faerdig", "venter_paa_tillaeg")
+
+
+def test_codex1_aendret_identitetsvalg_efter_frosset_godkendelse_stopper(tmp_path):
+    # Fund 1: godkendelsen er anvendt med kort_samme:101; redaktøren retter valget til 202 (ny pakke). Identitetsudvælgeren læser databasens
+    # disposition (101), så et frisk identitetsmanifest ville bære den nye pakkes sha og binde til 101. Kæden stopper ved godkendelsen.
+    gd, noegle, sha = _kort_gate(101, 202)
+    m = Miljoe(tmp_path)
+    m.pakke([m.kort_afg(noegle, sha, "kort_samme:101")])
+    m.autoriser(m.koer("dry-run", Runner(), Psql(IMPORT_ID), FastGate(gd)))
+    a = read(tmp_path / rc.RYGRAD_AUTORISATIONER)
+    del a["identitetsregel"]
+    write(tmp_path / rc.RYGRAD_AUTORISATIONER, a)
+    runner = Runner()
+    res = m.koer("apply", runner, Psql(IMPORT_ID), FastGate(gd))
+    assert res["status"] == "venter_paa_autorisation" and res["stoppet_ved"] == "identitetsregel", res
+    godk = read(_frossen(tmp_path) / "01-godkendelse.json")["operations"][0]["dispositioner"]
+    assert [d.get("person_id") for d in godk if d["art"] == "identitet"] == [101]
+    m.pakke([m.kort_afg(noegle, sha, "kort_samme:202")], "rettet.json")
+    for _ in range(2):   # også efter, at det frosne identitetsmanifest er slettet (vejen ud for KAEDE_PAKKE_AENDRET)
+        res = m.koer("apply", runner, Psql(IMPORT_ID), FastGate(gd))
+        assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse", res
+        assert res["fejl"].startswith("KAEDE_IDENTITET_AENDRET") and "rygrad:p-1" in res["fejl"]
+        (_frossen(tmp_path) / "04-identitetsregel.json").unlink(missing_ok=True)
+    # Nye kortafgørelser må stadig komme til (her et kønskort); de allerede anvendte valg er uændrede.
+    koen = m.kort_afg({"persona_key": "rygrad:k-1", "klasse": "koen_rule"}, H("7"), "lad_staa_tom")
+    m.pakke([m.kort_afg(noegle, sha, "kort_samme:101"), koen], "tilfoejet.json")
+    res = m.koer("apply", runner, Psql(IMPORT_ID), FastGate(gd))
+    assert res["stoppet_ved"] != "godkendelse" and res["status"] == "venter_paa_autorisation", res
