@@ -1539,7 +1539,7 @@ relation_persona_manifest <- function(antal = 1L, counts = NULL) {
                                                  relation_personas = antal) else counts
   m$operations <- lapply(seq_len(antal), function(i) list(
     element_id = paste0("relation-persona:testfortolkning-", i), dependency_class = "relation_persona",
-    element_key = paste0("relation_persona:", sha(letters[i])), predicate = "relation.marriage",
+    element_key = reimport_relation_persona_key(paste0("testfortolkning-", i)), predicate = "relation.marriage",
     profile = "relation-persona-2018-20-v3", interpretation_key = paste0("testfortolkning-", i)))
   m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
   m
@@ -1561,6 +1561,29 @@ test_that("R1 validerer relation_persona (skelet): nøgle, tælling og writertæ
   bad$operations[[2L]]$element_key <- bad$operations[[1L]]$element_key
   bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
   expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
+})
+
+test_that("relation_persona: element_key genberegnes fra payloadens interpretation_key (Codex #786, fund 7)", {
+  m <- relation_persona_manifest(2L)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_identical(m$operations[[1L]]$element_key, paste0("relation_persona:", digest::digest(
+    charToRaw('{"interpretation_key":"testfortolkning-1"}'), algo = "sha256", serialize = FALSE)))
+  # En velformet nøgle (64 nuller) med genberegnet manifest-sha afvises.
+  nuller <- m
+  nuller$operations[[1L]]$element_key <- paste0("relation_persona:", strrep("0", 64L))
+  nuller$manifest_content_sha256 <- reimport_manifest_content_sha256(nuller)
+  expect_error(validate_reimport_manifest(nuller), "REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
+  # Byttede nøgler: hver er gyldig i formen og unik, men hører til den anden payload.
+  byttet <- m
+  byttet$operations[[1L]]$element_key <- m$operations[[2L]]$element_key
+  byttet$operations[[2L]]$element_key <- m$operations[[1L]]$element_key
+  byttet$manifest_content_sha256 <- reimport_manifest_content_sha256(byttet)
+  expect_error(validate_reimport_manifest(byttet), "REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
+  # Uden interpretation_key kan nøglen ikke genberegnes.
+  uden <- m
+  uden$operations[[1L]]$interpretation_key <- NULL
+  uden$manifest_content_sha256 <- reimport_manifest_content_sha256(uden)
+  expect_error(validate_reimport_manifest(uden), "REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
 })
 
 test_that("relation_persona-tællingen hedder relation_personas; ental, forkert antal og manglende tælling afvises", {

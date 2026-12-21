@@ -51,6 +51,19 @@ for (klasse in l1b_klasser) {
   })
 }
 
+test_that("R genberegner relationspersonaens element_key fra interpretation_key (Codex #786, fund 7)", {
+  m <- l1b_fixtur("relation_persona")
+  # Rs nøgle er Pythons (deterministisk_noegle_tekst) for fixturens fortolkningsnøgle.
+  expect_identical(reimport_relation_persona_key("opdigtet-fortolkning-1"),
+                   "relation_persona:9f1c118040bfa82924d16eea5ff446ab9bf19b9cef0ba2f8796276a64684b3b5")
+  for (op in m$operations) expect_identical(op$element_key, reimport_relation_persona_key(op$interpretation_key))
+  # Codex' gengivelse: nøglen erstattet med 64 nuller og manifestets sha genberegnet blev accepteret.
+  nuller <- m
+  nuller$operations[[1L]]$element_key <- paste0("relation_persona:", strrep("0", 64L))
+  nuller$manifest_content_sha256 <- reimport_manifest_content_sha256(nuller)
+  expect_error(validate_reimport_manifest(nuller), "REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
+})
+
 test_that("et L1b-manifest med forkert tællingsnavn eller manglende canonical_delta afvises af R", {
   m <- l1b_fixtur("relation_persona")
   uden <- m

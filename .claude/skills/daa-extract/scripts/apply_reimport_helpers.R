@@ -197,6 +197,21 @@ reimport_element_key_valid <- function(key, klasse = NULL) {
   identical(reimport_element_key_text(art, noegle), enc2utf8(key))
 }
 
+# Codex-review af #786, fund 7: en relationspersonas element_key er afledt af payloadens interpretation_key, som
+# byg_relationspersona_manifest.py gør det (deterministisk_noegle_tekst("relation_persona", {"interpretation_key": ...}):
+# "relation_persona:" + sha256 af den kanoniske JSON). Formen alene er ikke nok: runneren mærker skrivelisten med nøglen.
+reimport_relation_persona_key <- function(interpretation_key) {
+  paste0("relation_persona:", digest::digest(charToRaw(enc2utf8(reimport_python_canonical_json(
+    list(interpretation_key = interpretation_key)))), algo = "sha256", serialize = FALSE))
+}
+
+reimport_relation_persona_key_ok <- function(operation) {
+  if (!identical(operation[["dependency_class"]], "relation_persona")) return(TRUE)
+  ik <- operation[["interpretation_key"]]
+  is.character(ik) && length(ik) == 1L && !is.na(ik) && nzchar(ik) &&
+    identical(operation[["element_key"]], reimport_relation_persona_key(ik))
+}
+
 # Writerens payload og den autoriserede payload: operationen uden runnerens felter. Begge steder bruger DENNE funktion,
 # så de altid er ens (ellers REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED).
 reimport_operation_payload <- function(operation) {
@@ -429,6 +444,8 @@ validate_reimport_manifest <- function(manifest) {
     keys <- lapply(manifest$operations, `[[`, "element_key")
     if (!all(vapply(manifest$operations, function(op) reimport_element_key_valid(op[["element_key"]], op[["dependency_class"]]),
                     logical(1))) || anyDuplicated(unlist(keys)))
+      stop_reimport("REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
+    if (!all(vapply(manifest$operations, reimport_relation_persona_key_ok, logical(1))))
       stop_reimport("REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
     # Det indre felt genberegnes (Codex HØJ1): autorisationen og batchen binder manifest_content_sha256, så et manifest,
     # hvor import.id, package_sha256, provenance eller en operation er ændret uden at feltet er fulgt med, må ikke
