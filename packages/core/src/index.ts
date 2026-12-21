@@ -136,3 +136,4 @@ export * from './koordinat';
 export * from './effektivKoordinat';
 export * from './skygge';
 export * from './fortrydelse';
+export * from './historikTekst';

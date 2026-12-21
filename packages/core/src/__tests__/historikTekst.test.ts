@@ -1,0 +1,97 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { HISTORIK_FELTNAVN, historikLinje, historikTekst } from '../historikTekst';
+import type { HistorikLinje, HistorikSaet } from '../fortrydelse';
+
+const ROD = fileURLToPath(new URL('../../../../', import.meta.url));
+
+const l = (
+  slags: string, op: HistorikLinje['op'], om: string | null, modpart: string | null, felt: string, foer: string | null, efter: string | null,
+): HistorikLinje => ({ slags, op: op, om, modpart, felt, foer, efter });
+
+const TABEL: Array<[HistorikLinje, string]> = [
+  [l('oplysning', 'UPDATE', 'død', null, 'død', '1760', '1761'), 'Rettede død: 1760 → 1761'],
+  [l('oplysning', 'INSERT', 'titel', null, 'titel', null, 'kammerherre (1760)'), 'Tilføjede titel: kammerherre (1760)'],
+  [l('oplysning', 'DELETE', 'død', null, 'død', '1760', null), 'Slettede død: 1760'],
+  [l('oplysning', 'UPDATE', 'død', null, 'død', '1760', '1760'), 'Rettede kilden til død'],
+  [l('oplysning', 'UPDATE', 'død', null, 'død', '1760', null), 'Rettede død (var 1760)'],
+  [l('oplysning', 'UPDATE', 'død', null, 'tekst', null, null), 'Rettede død: tekst ændret'],
+  [l('oplysning', 'UPDATE', null, null, 'tekst', null, null), 'Rettede en oplysning: tekst ændret'],
+  [l('oplysning', 'UPDATE', 'død', null, 'status', 'åben', 'afklaret'), 'Rettede død, status: åben → afklaret'],
+  [l('relation', 'DELETE', 'ejer', 'Eksempelgård', 'ejer', null, null), 'Slettede forbindelse: Eksempelgård, ejer'],
+  [l('relation', 'INSERT', 'ejer', 'en slettet post', 'ejer', null, null), 'Tilføjede forbindelse: en slettet post, ejer'],
+  [l('relation', 'UPDATE', null, null, 'konfidens', 'sikker', 'formodet'), 'Rettede forbindelse, sikkerhed: sikker → formodet'],
+  [
+    l('familie', 'INSERT', 'barn', 'Anna Eksempel og Bent Eksempel', 'barn', null, null),
+    'Tilføjede familieforbindelse: Anna Eksempel og Bent Eksempel, barn',
+  ],
+  [l('person', 'UPDATE', null, null, 'privat', 'false', 'true'), 'Rettede privat: nej → ja'],
+  [l('person', 'UPDATE', null, null, 'staged', 'true', 'false'), 'Publicerede personen'],
+  [l('oplysning', 'UPDATE', 'død', null, 'dato', '1760', '1761'), 'Rettede død, dato: 1760 → 1761'],
+  [l('sted', 'UPDATE', null, null, 'lat', '55.1', '55.2'), 'Flyttede punktet på kortet'],
+  [l('tekst', 'UPDATE', null, null, 'tekst', null, null), 'Tekst ændret'],
+  [l('noget_nyt', 'UPDATE', null, null, 'et_felt', 'a', 'b'), 'Ændring'],
+  [l('gods', 'UPDATE', null, null, 'et_felt', 'a', 'b'), 'Ændring af gods'],
+];
+
+describe('historikLinje', () => {
+  for (const [linje, tekst] of TABEL) it(tekst, () => expect(historikLinje(linje)).toBe(tekst));
+
+  it('en værdi afkortes aldrig', () => {
+    const lang = 'x'.repeat(500);
+    expect(historikLinje(l('oplysning', 'INSERT', 'titel', null, 'titel', null, lang))).toBe(`Tilføjede titel: ${lang}`);
+  });
+  it('ukendt faktatype giver ingen fejl', () => {
+    expect(historikLinje(l('oplysning', 'INSERT', 'nyfundet', null, 'nyfundet', null, 'x'))).toBe('Tilføjede nyfundet: x');
+  });
+});
+
+const saet = (p: Partial<HistorikSaet>): HistorikSaet => ({
+  id: -1, tidspunkt: '2020-01-01T00:00:00Z', aktoer: 'Eksempel', operation: 'red_edit_oplysning', handling: 'red_edit_oplysning',
+  reverteret_af: null, reverterer_id: null, antal_poster: 1, poster: [], linjer: [], antal_linjer: 0, tekstpublicering: [], ...p,
+});
+const pub = (event_type: string) => ({
+  event_id: 'e', event_type, source_record_ref: null, legacy_publication_ref: null, kan_fortrydes: true, blokering: null,
+});
+
+describe('historikTekst', () => {
+  it('første linje er overskrift, resten linjer', () => {
+    const ls = [l('oplysning', 'UPDATE', 'død', null, 'død', '1760', '1761'), l('oplysning', 'UPDATE', 'død', null, 'status', 'åben', 'afklaret')];
+    expect(historikTekst(saet({ linjer: ls, antal_linjer: 2 }))).toEqual({
+      overskrift: 'Rettede død: 1760 → 1761', linjer: ['Rettede død, status: åben → afklaret'], flere: 0,
+    });
+  });
+  it('lat og lon i samme sæt giver én linje', () => {
+    const ls = [l('sted', 'UPDATE', null, null, 'lat', '1', '2'), l('sted', 'UPDATE', null, null, 'lon', '3', '4')];
+    expect(historikTekst(saet({ linjer: ls, antal_linjer: 2 }))).toEqual({ overskrift: 'Flyttede punktet på kortet', linjer: [], flere: 0 });
+  });
+  it('flere = antal_linjer minus de viste', () => {
+    const ls = Array.from({ length: 10 }, () => l('tekst', 'UPDATE', null, null, 'tekst', null, null));
+    expect(historikTekst(saet({ linjer: ls, antal_linjer: 14 })).flere).toBe(4);
+  });
+  it('uden linjer: sætningen for sættet', () => {
+    expect(historikTekst(saet({ handling: null })).overskrift).toBe('Samlet ændring');
+    expect(historikTekst(saet({ handling: null, reverterer_id: -2 })).overskrift).toBe('Fortrydelse af en tidligere ændring');
+    expect(historikTekst(saet({ handling: null, tekstpublicering: [pub('publish')] })).overskrift).toBe('Tekst publiceret');
+    expect(historikTekst(saet({ handling: null, tekstpublicering: [pub('reversal')] })).overskrift).toBe('Publicering af tekst fortrudt');
+    expect(historikTekst(saet({ handling: null, tekstpublicering: [pub('withdraw_x')] })).overskrift).toBe('Tekst taget ned');
+    expect(historikTekst(saet({})).linjer).toEqual([]);
+  });
+});
+
+describe('drift mod databasen', () => {
+  const schema = readFileSync(path.join(ROD, 'schema.sql'), 'utf-8');
+  const start = schema.indexOf('CREATE OR REPLACE FUNCTION private.historik_linjer_for(');
+  const fra = schema.indexOf('WITH felter(', start);
+  const til = schema.indexOf('), tekster(', fra);
+  const felter = new Set([...schema.slice(fra, til).matchAll(/^\s*\('\w+',\s+(?:'\w+'|NULL),\s+'\w+',\s+'(\w+)',\s+\d+,/gm)].map((m) => m[1]));
+  it('læser feltlisten', () => {
+    expect(start).toBeGreaterThan(0);
+    expect(felter.size).toBeGreaterThan(20);
+  });
+  it('hvert felt har et dansk navn', () => {
+    for (const f of [...felter, 'dato', 'periode', 'tekst']) expect(HISTORIK_FELTNAVN[f], f).toBeTruthy();
+  });
+});
