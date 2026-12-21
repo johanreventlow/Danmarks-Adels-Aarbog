@@ -12,7 +12,15 @@ const MAANEDER: Record<string, string> = {
   jan: '1', januar: '1', feb: '2', febr: '2', februar: '2', mar: '3', marts: '3', apr: '4', april: '4',
   maj: '5', jun: '6', juni: '6', jul: '7', juli: '7', aug: '8', august: '8', sep: '9', sept: '9',
   september: '9', okt: '10', oktober: '10', nov: '11', november: '11', dec: '12', december: '12',
+  // Engelske former (TNG-importens GEDCOM-datoer) og bogens ældre forkortelser.
+  january: '1', february: '2', march: '3', may: '5', june: '6', july: '7', oct: '10', october: '10',
+  septbr: '9', oktbr: '10', octbr: '10', novbr: '11', decbr: '12',
 };
+
+// Månederne, som de vises (indeks 0 = januar); fælles for vielser og faktafelter, så de skrives ens.
+export const MAANED_KORT: readonly string[] = [
+  'jan.', 'feb.', 'marts', 'april', 'maj', 'juni', 'juli', 'aug.', 'sept.', 'okt.', 'nov.', 'dec.',
+];
 
 // Månedens nummer (1-12) for et dansk månedsnavn eller en forkortelse (»febr.«, »Maj«), ellers null.
 export function maanedNummer(ord: string): number | null {
