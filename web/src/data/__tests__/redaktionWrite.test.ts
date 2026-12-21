@@ -26,11 +26,12 @@ test('fakta-art med felt overhoved mapper til red_upsert_fakta med faktatype ove
 describe('buildRpcCall — udvidede rygrad-felter (dåb/begravelse/floruit/naturalisering)', () => {
   it.each([
     ['daab', 'dåb'], ['begravelse', 'begravelse'], ['floruit', 'floruit'], ['naturalisering', 'naturalisering'],
-  ])('%s → red_upsert_fakta m. faktatype %s + p_date_raw', (felt, faktatype) => {
+  ])('%s → red_upsert_fakta m. faktatype %s + p_date_raw og grænser (#564)', (felt, faktatype) => {
     const c = { art: 'fakta', subjektType: 'person', subjektId: '7', felt, vaerdi: '1680' } as const;
     expect(buildRpcCall(c)).toEqual({
       fn: 'red_upsert_fakta',
-      args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: faktatype, p_vaerdi: '1680', p_date_raw: '1680' },
+      args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: faktatype, p_vaerdi: '1680', p_date_raw: '1680',
+        p_date_min: '1680-01-01', p_date_max: '1680-12-31', p_date_qualifier: felt === 'floruit' ? 'floruit' : null },
     });
   });
   it('FELT_FAKTATYPE dækker de fire nye felter', () => {
@@ -836,5 +837,27 @@ test('opretFakta med felt foedenavn mapper til red_opret_fakta med faktatype fø
   expect(buildRpcCall(c)).toEqual({
     fn: 'red_opret_fakta',
     args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: 'fødenavn', p_vaerdi: 'Hansen' },
+  });
+});
+
+describe('våbnets ejere og mærke', () => {
+  it.each([['9', 9], [undefined, null], [null, null]] as const)('sætter linjens våben til %s', (vaabenId, forventet) => {
+    expect(buildRpcCall({ art: 'saetVaaben', ejerType: 'lineage', ejerId: '4', vaabenId })).toEqual({
+      fn: 'red_saet_vaaben', args: { p_ejer_type: 'lineage', p_ejer_id: 4, p_vaaben_id: forventet },
+    });
+  });
+
+  it.each([['7', 7], [undefined, null], [null, null]] as const)('sætter våbnets mærke til %s', (mediaId, forventet) => {
+    expect(buildRpcCall({ art: 'saetVaabenmaerke', vaabenId: '9', mediaId })).toEqual({
+      fn: 'red_saet_vaabenmaerke', args: { p_vaaben_id: 9, p_media_id: forventet },
+    });
+  });
+
+  it.each([
+    ['VAABEN_EJER_UGYLDIG', 'Et våben kan kun høre til slægten eller en linje.'],
+    ['VAABEN_UKENDT', 'Våbnet eller ejeren findes ikke.'],
+    ['VAABENMAERKE_IKKE_KOBLET', 'Billedet er ikke tilknyttet våbnet — tilknyt det først.'],
+  ])('oversætter %s', (kode, tekst) => {
+    expect(oversaetFejl(kode)).toBe(tekst);
   });
 });

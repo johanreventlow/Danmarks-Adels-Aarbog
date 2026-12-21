@@ -35,6 +35,8 @@ export function byggUdgaveVaelger(
   versioner: BioSourceVersion[],
   udgaver: Udgave[],
   udgaverMedFakta: string[],
+  // #687: udgaver, hvis eneste fakta er stedet som værdi — chippen vises, men de tæller ikke ved valget af standard
+  kunStedfakta: string[] = [],
 ): UdgaveVaelger {
   const aarFor = new Map<string, number | null>();
   for (const u of udgaver) aarFor.set(u.sourceId, u.aar);
@@ -86,6 +88,7 @@ export function byggUdgaveVaelger(
   const form = chips.length <= 1 ? 'ingen' : chips.some((c) => c.art === 'post') ? 'chips' : 'skift';
   // Standard: første chip i nyeste udgave med en post; ellers første chip (udgave-chip).
   const foersteMedPost = chips.findIndex((c) => c.art === 'post');
-  const standard = foersteMedPost >= 0 ? foersteMedPost : 0;
+  const foersteOrdinaere = chips.findIndex((c) => !kunStedfakta.includes(c.sourceId));
+  const standard = foersteMedPost >= 0 ? foersteMedPost : Math.max(foersteOrdinaere, 0);
   return { chips, standard, form };
 }

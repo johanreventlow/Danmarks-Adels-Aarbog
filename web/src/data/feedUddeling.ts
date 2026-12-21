@@ -1,7 +1,7 @@
-// Uddeling af feedet i partier på seks blade (»Vend seks blade mere«), ingen uendelig rulning.
+// Uddeling af feedet i partier på tolv blade.
 import { NAEVNT_VINDUE, type FeedCard, type FeedStream } from '@daa/feed';
 
-export const BLADE_PR_UDDELING = 6;
+export const BLADE_PR_UDDELING = 12;
 
 // Trækker op til `n` kort fra strømmen. Motoren holder selv loftet over 'naevnt' (højst ét pr.
 // NAEVNT_VINDUE kort) inden for én ordning, men efter en genopbygning (resumeStream) mødes to
@@ -23,11 +23,4 @@ export function delUd(
     ud.push(card);
   }
   return ud;
-}
-
-// Visningens blokke: hver uddeling på seks er sin egen blok.
-export function iBlokke(shown: readonly FeedCard[], n: number = BLADE_PR_UDDELING): FeedCard[][] {
-  const blokke: FeedCard[][] = [];
-  for (let i = 0; i < shown.length; i += n) blokke.push(shown.slice(i, i + n));
-  return blokke;
 }

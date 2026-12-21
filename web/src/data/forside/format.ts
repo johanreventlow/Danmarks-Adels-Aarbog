@@ -14,6 +14,8 @@ export type ForsideData = {
   version: typeof FORSIDE_DATA_VERSION;
   genereret: string; // ISO-tidspunkt
   personIder: string[]; // de person-rækker, gæsten kunne se, da filen blev bygget
+  // Biografier og livsdatoer kun for forside-kandidaterne (kandidater.ts, #607 pkt 1c); `komplet` gælder dem. Feedet
+  // bygger kun kort om forsideværdige personer, som altid er kandidater.
   bios: Del<BioRaekker>;
   haendelser: Del<HaendelseRowsResult>;
   livsdato: Del<LivsdatoRows>;

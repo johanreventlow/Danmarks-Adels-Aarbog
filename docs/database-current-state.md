@@ -529,7 +529,1443 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
-## 61. Køn for de 22 levende ingifte — DATA i prod (2026-11-29)
+## 102. Forældrefamilie med én kendt forælder: blokken `red-opret-foraeldrefamilie` — LIVE i prod (2026-12-21)
+
+Kørt via `supabase-write` efter grøn CI på PR #780 og projektejerens ja; main var uændret siden grenen blev lavet.
+Kun den navngivne blok (25 linjer, SHA-256 `2b9301c5…292d`) i én transaktion. Spec:
+`docs/superpowers/specs/2026-12-20-red-opret-foraeldrefamilie-design.md`.
+
+- **Ny funktion** `red_opret_foraeldrefamilie(bigint) RETURNS bigint`: SECURITY DEFINER, `search_path=public`, ejer
+  `postgres`. Opretter `family(type='union')` med én partner i et nyt ændringssæt. Ingen eksisterende funktion ændret.
+- **Efterkontrol:** ACL `{postgres=X/postgres,authenticated=X/postgres}`; anon har ikke EXECUTE. Ingen nye ændringssæt
+  (seneste stadig 9898). Security advisors: kun +1 `authenticated_security_definer_function_executable` (den nye funktion,
+  som alle `red_*`); øvrige uændrede (77 INFO, 13 anon-WARN, 1 auth-WARN).
+## 101. Redaktionens etape 1: blokken `redaktion-etape1` — LIVE i prod (2026-12-21)
+
+Projektejeren kørte blokken i egen shell med `tools/redaktion-etape1-ddl/koer-blok.zsh` fra checkout `1f9f03e2` (PR #782, #552) efter
+grøn CI og en generalprøve, efter `docs/runbooks/2026-12-21-redaktion-etape1-ddl.md`.
+
+- **Nyt:** kolonnen `change_set.handling_noegle` med indeks; `red_historik`, `red_min_handling` og `red_relation_oprindelse` (kun
+  `authenticated`, kun for redaktionen; ingen anon-adgang) og deres private hjælpere.
+- **Erstattet (syv):** `begin_change_set`, `red_slet_relation`, `red_sammenlaeg_estate`, `red_publicer_udgave`,
+  `private.person_purge_undtagelser` og, med nye signaturer, `red_placer_sted` og `red_saet_estate`.
+- **Mærkes med det samme:** bogens udsagn om en persons godser, embeder og begivenheder og om, at et gods hører under et andet, kan ikke
+  slettes (`RELATION_BOGENS_UDSAGN`). Resten er usynligt, til PR 3 er på web.
+- **Kontroltal (SHA-256):** blok `4848e03e…`, før-fil `793c4129…`, DDL-fortryd `e4f8dba4…`, verify-enhed `db025cc4…`, måling `b9be6090…`.
+- **Backup:** `~/.private/redaktion-etape1/daa-prod-20261221084014-foer-redaktion-etape1.dump` (22 522 167 B, sha `af0bd4ea…063f68d`).
+- **Generalprøve** på en lokal kopi af backuppen (restore: 8 fejl, ingen i `public` eller `private`): blokken 17 ms, hele turen 66 ms,
+  `AccessExclusiveLock` og `ShareLock` kun på `change_set`; tilbagerulning 48 ms og kopien som før. Højeste historikmedian 292 ms.
+  Kopien er slettet.
+- **Efterkontrol i prod (`--efter`):** verify-enheden grøn. Medianer for `red_historik`: person 509 ms (højeste enkeltkald 646 ms), gods
+  419 ms, sted 370 ms; første kald 591 ms. Kravet er 1000 ms. `red_relation_oprindelse` 5 ms for 500 forhold, `red_min_handling` højst
+  23 ms. De fire søgeindstillinger på `private.historik_saet_for_post` bliver derfor stående.
+- **Læst i prod bagefter:** alle 24 funktioner har den ventede md5 og er lukket for anon; 6766 ændringssæt og 26 324 hændelser, som i
+  backuppen.
+- **Advisors (security):** de tre nye funktioner står i `authenticated_security_definer_function_executable` som ventet; ingen af
+  blokkens funktioner står i anon-listen (13 kendte).
+- **Afgøres før PR 3:** `handling_flere_poster` 16 (gamle sæt, der ligner én handling, men rører mere end fem poster) og
+  `handling_faa_poster_sted_flyt_fakta` 19 (to til fem poster) må ikke uden videre få en »Fortryd«-knap. `bogens_uden_for_spaerring` er 7
+  som ventet (`docs/decisions.md` 2026-12-20).
+- **Efter blokken** må `tools/7b-l1b-ddl/koer-blok.zsh` og dens `fortryd-ddl` ikke køres mere: de kender ikke de ændrede
+  `red_publicer_udgave` og `person_purge_undtagelser`.
+- **Fortryd:** `koer-blok.zsh fortryd-ddl --jeg-mener-det`, og først når web er rullet tilbage til før PR 3.
+
+## 100. Import af nye slægter, L1b: blokkene `import-rygrad-l1b` og `import-fortryd-l1b` — LIVE i prod (2026-12-20)
+
+Projektejeren kørte begge blokke i egen shell med `tools/7b-l1b-ddl/koer-blok.zsh` fra checkout `1ba79f67` (PR #725 og
+#732), efter grøn CI og to generalprøver på en restore af prod. Runbook: `docs/runbooks/2026-12-20-7b-l1b-import-ddl.md`;
+afgørelser: `docs/decisions.md` 2026-12-20 og `docs/superpowers/plans/7b-l1b/pr3-afgoerelser.md`. Prod lå på main efter §99
+(`biografi-forlaengelse` var allerede kørt); L1b-blokkene rører ingen af dens funktioner.
+
+- **Blokke (SHA-256):** `import-rygrad-l1b` `7cec394a…e1f3`, `import-fortryd-l1b` `569834e8…f5bd`. Før-fil `afca4866…`,
+  låserapport `6090a217…`, DDL-fortryd `1bc66259…`, de 7 verify-enheder `3d37f81e…`.
+- **Generalprøve** på dump `daa-prod-20261220163707Z` (restore: 9 fejl, alle i Supabases egne skemaer). Første kørsel var
+  grøn, men tiderne ubrugelige (load ~95). Anden kørsel (load 3-5): PR 2 165 ms (største sætning 6 ms), PR 3 155 ms
+  (7 ms), DDL-fortryd 272 ms med læsere i kø 79 ms og kataloget identisk med før (3757 objekter). Overgange på prod-kopien:
+  skriv 2,2 s (5 personer), aktivér 76 ms, skjul 55 ms, vinduesopslag 33 ms, preview 585 ms, fortryd 929 ms.
+- **Før-måling (`--foer`)**: `FOER_OK`, rolle `postgres` (ser andre sessioner), `L1B_MD5_OK` for de 25 erstattede
+  funktioner + `family_create`/`family_marriage`, 20 operationer, 0 batches, 0 importer, `L1B_ANON_OK`. change_event 21538,
+  change_set 6720, narrative_publication_event 4708.
+- **Backup lige før:** `~/.private/7b-l1b/daa-prod-20261220192039Z-foer-7b-l1b.dump` (21 980 206 B, sha `48d22f44…a5407d`).
+- **PR 2:** committet på 12,6 s inkl. før-måling og netværk. Låse til COMMIT: AccessExclusive kun på 7 private-tabeller,
+  ShareRowExclusive på `person`/`family` (læsere ikke blokeret). Verify `import-rygrad-l1b` OK.
+- **PR 3:** committet på 6,1 s; AccessExclusive kun på 7 private-tabeller. `NOTIFY pgrst` sendt.
+- **Efterkontrol (`--efter`)**: tilstand `efter` (33/33 + 31/31 funktioner), MD5 OK, 34 operationer, `L1B_ANON_OK`, alle
+  nye importtabeller tomme, 7/7 verify-enheder OK.
+- **Advisors:** security kun kendte kategorier: anon-fundene er de gamle public-funktioner (ingen L1b), de nye
+  private-tabeller står i `rls_enabled_no_policy` (med vilje: RLS uden politikker, ingen klientgrants), de nye `red_*` i
+  `authenticated_security_definer_function_executable`. Performance: tre nye INFO-fund for fremmednøgler uden indeks
+  (`creation_import.source_id`, `creation_import_fortrydelse.batch_id`, `creation_import_udskudt.interpretation_id`) og
+  ubrugte indeks på de tomme tabeller — kendt rest, relevant først ved mange importer.
+- **Repo vs. prod:** blokken `import-evidens-l1a` i repoet afviger nu fra den, der blev kørt i prod (driftvagten og
+  ACL-listen fik L1b-linjer); ingen genkørsel nødvendig. Opgraderingstestene starter fra `11aa55f3` (main efter §99).
+- **Fortryd:** `koer-blok.zsh fortryd-ddl --jeg-mener-det` (`docs/runbooks/2026-12-20-7b-l1b-import-ddl-fortryd.sql`)
+  fjerner begge blokke, så længe ingen import findes; prøvet på prod-kopien.
+- **For brugerne nu:** ingen import findes, så de nye writere står stille. Ændret adfærd med det samme: se runbookens
+  afsnit 6 (bl.a. venter »Slet helt« på en igangværende fortrydelse og afvises med `55P03` efter 5 s).
+
+## 99. Dataaudit runde 3 og blokken `biografi-forlaengelse` — LIVE i prod (2026-12-20)
+
+Projektejeren kørte `tools/dataaudit/rettelser/runde3.zsh` efter grøn CI på PR #761: backup, prøve (`PROEVE_OK` med
+fortryd-test) og kørsel (`KOERSEL_OK`), DDL og data i samme transaktion. Ændringssæt **9849-9850** (9845-9848 blev brugt af
+prøven og findes ikke). Runbook: `docs/runbooks/2026-12-20-dataaudit-runde3.sql`; beslutning: `docs/decisions.md` 2026-12-20.
+
+- **DDL:** ny `private.narrative_kun_forlaenget(bigint,text,text)`; `private.mutate_person_narrative_record`,
+  `private.reverse_narrative_publication_event` og `public.red_person_narrative_publication_history` bruger den. En biografi
+  med hændelser kan forlænges, men ikke ændres. Ingen tabel-DDL, ingen nye klient-grants.
+- **6 (Detlef):** narrativ 6 er hel, 386 → 665 tegn. Den gamle del er uændret, og alle syv hændelser passer.
+- **1526 (Henning Pogwisch):** dødsfaktum 12908 »† 1660« med citation til DAA 1939, PDF-s. 517.
+
+Efterkontrolleret med læsninger 20/12, herunder funktionernes md5, ejere og grants. Security-advisors: kun det kendte
+`authenticated_security_definer_function_executable` for historik-funktionen. Fortryd: wrapperens `--fortryd` (kun data).
+Backup: `~/.private/dataaudit-runde3/`.
+
+## 98. Dataaudit runde 2: fem rettelser og seks nye oplysninger — LIVE i prod (2026-12-20)
+
+Kun data, ingen DDL. Projektejeren kørte `tools/dataaudit/rettelser/runde2.zsh` efter grøn CI på PR #757: backup, prøve
+(`PROEVE_OK` med fortryd-test) og kørsel (`KOERSEL_OK`). Ændringssæt **9834-9844**. Runbook:
+`docs/runbooks/2026-12-20-dataaudit-runde2.sql`; beslutning: `docs/decisions.md` 2026-12-20.
+
+- 948: dødsfaktum 9327 (»afgik 1746«) er trukket tilbage; biografien og hændelse 2541 er uændrede.
+- 1116 og 1129: linjeskiftet i titlen er et mellemrum. 1047: citation 11104 citerer hendes egen post.
+- Familie 659's vielse (faktum 11985) har intet sted.
+- Nye oplysninger: 637 † ca. 1620 og »levede 1564«, 1492 † o. 1625, 645 bisat i Neustadt Kirke, 1518 begravet i
+  Neustadt, 1526 begravet 11. april 1661 i Egernførde. De stod før §96 på 108, 116 og 1045.
+- Kendt rest: 1939's eget »† 1660« manglede på 1526; lagt på i §99.
+
+Efterkontrolleret med læsninger 20/12. Fortryd: wrapperens `--fortryd`. Backup: `~/.private/dataaudit-runde2/`.
+
+## 97. Byejendom og ejerforhold med kilde — blok `byejendom-ejerforhold` — LIVE i prod (2026-12-20)
+
+**Kørt 20/12** efter grøn CI på PR #750 og projektejerens ja, via `supabase-write` (MCP) med blokkens tekst fra
+`db-migrations.sql` på grenen `feat/byejendom-ejerforhold`. Prods SQL-grundlag før kørslen var `a5deb404` (§95); main
+havde ingen ændringer i `schema.sql`/`db-migrations.sql`/`db-rls.sql` siden. Nummer 96 er dataauditten
+(20/12, samme dag). Design `docs/superpowers/specs/2026-12-20-byejendom-og-ejerforhold-med-kilde-design.md`;
+beslutning `docs/decisions.md` 2026-12-20.
+
+- **Hvad:** ny `vocab`-række `estate_slags/byejendom` (»Byejendom«); `private.validate_estate_slags` og
+  `private.validate_estate_relation` accepterer gård eller byejendom som den underordnede i `hører_under`; ny writer
+  `red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)` (redaktionsvagt, EXECUTE kun `authenticated`).
+  Ingen tabel- eller trigger-DDL, ingen ny afledt kolonne (7b L0 uberørt).
+- **Deploy:** først en prøve med blokken + en afsluttende `RAISE`, der rullede alt tilbage (vocab=1, funktionen fandtes,
+  anon=f, authenticated=t); derefter blokken alene. Før: 5 arter, ingen funktion.
+- **Efterkontrol:** verify-enheden `byejendom-ejerforhold` nåede `ROLLBACK_TEST_OK` i prod (art, hører_under
+  byejendom → stamhus accepteres og bevares, signatur, DEFINER/search_path, grants, låse og uforanderlig påstand).
+  Security-advisors: kun det forventede `authenticated_security_definer_function_executable` for
+  `red_tilfoej_ejerforhold`; intet anon-fund.
+- **Backup:** der blev **ikke** taget et dump før kørslen. Blokken erstatter kun to triggerfunktioner, tilføjer én
+  ordlisterække og én ny funktion. Fortryd: genkør de to triggerfunktioners seneste definition i `a5deb404`'s `db-migrations.sql`,
+  `DROP FUNCTION public.red_tilfoej_ejerforhold(...)` og slet vocab-rækken — kun så længe ingen ejendom har arten
+  byejendom og funktionen ikke er brugt.
+
+## 96. Ti datarettelser fra dataauditten — LIVE i prod (2026-12-20)
+
+Kun data, ingen DDL. Projektejeren kørte `tools/dataaudit/rettelser/ti-rettelser.zsh`: backup, prøve (`PROEVE_OK` med
+fortryd-test) og kørsel (`KOERSEL_OK`). Ændringssæt **9789-9798**, ét pr. rettelse; rækkeantallene passede med øvelsen.
+Runbook: `docs/runbooks/2026-12-20-dataaudit-ti-rettelser.sql`; rapport: `docs/reviews/2026-12-20-dataaudit.md`.
+
+- 321 står i familie 212 (før 211). 679 viser † 1783 (DAA 1939); 2018-20's 1738 er bevaret som ikke-valgt påstand.
+- 753 og 1599 er koblet `samme_som` til 731 (relation 3985 og 3986 afløser 2702).
+- Faktum 9774 har sted 5 (Kiel); sted 871 bruges ikke længere af det.
+- Trukket tilbage: fakta 329, 330, 353, 9460 og 11167. Hændelse 443 er skjult.
+- Gods 256 og sted 1237 hedder »Quals«.
+
+Efterkontrolleret med læsninger 20/12. Fortryd: wrapperens `--fortryd`. Backup: `~/.private/dataaudit-ti-rettelser/`.
+
+## 95. Steder: redaktøren retter og fjerner en navneforms detalje — blok `steder-navneform-detalje` — LIVE i prod (2026-12-12)
+
+**Kørt 12/12** efter grøn CI på PR #708 (`a5deb404`), generalprøve på frisk prod-kopi og projektejerens ja til
+`937c119b` (SQL-filer = `a5deb404`), med `~/.private/steder-navneform-detalje/prod.zsh --jeg-mener-det` i
+projektejerens shell. Opgave 13's databasedel (#602); design
+`docs/superpowers/specs/2026-12-12-steder-navneform-detalje-design.md`, runbook
+`docs/runbooks/2026-12-12-steder-navneform-detalje.md`. »Ret« og »Fjern« i web følger i opgave 13's web-PR.
+
+- **Hvad:** kolonnen `place_navneform.detalje_redaktion` (boolean NOT NULL DEFAULT false; ikke læsbar for
+  anon/authenticated), writeren `red_ret_navneform_detalje(bigint,text)` (redaktionsvagt, EXECUTE kun `authenticated`;
+  NULL/tom = fjern), ordlydsreglen gælder kun umarkerede former, `PLACE_DETALJE_KONFLIKT` i sammenlægning og flytning,
+  og fortryd fjerner kun en markering uden force, når ingen nyere, ufortrudt ændring rører formen.
+- **Deploy:** runbookens fire filer i én transaktion (låsefil → før-fil → `ACCESS EXCLUSIVE NOWAIT` → blok).
+  Før-vagterne: 0 ugyldige detaljer i begge snapshotsider, 0 7b-efterhashes, 0 åbne 7b-vinduer.
+- **Katalog:** funktioner 544 → 545, kolonner 1191 → 1192, triggere og politikker uændrede; prods katalog før kørslen
+  var lig generalprøvens grundlag.
+- **Efterkontrol (`VERIFY_OK`):** verify-enheden `steder-navneform` grøn; 32 detaljer med uændret md5 (`9f82234c…`);
+  0 markerede former; anon ser stadig 53 rækker i `fact_steddetalje`; anon og authenticated får `42501` på markøren.
+  Security-advisors: kun det forventede `authenticated_security_definer_function_executable` for
+  `red_ret_navneform_detalje`; ingen nye anon- eller performance-fund.
+- **Backup:** `~/.private/steder-navneform-detalje/daa-prod-20261212T214708Z-foer-navneform-detalje-ddl.dump`
+  (22,0 MB, sha `9e8e9766…`, 0600). DDL-fortryd: `docs/runbooks/2026-12-12-steder-navneform-detalje-ddl-fortryd.sql`
+  — kun brugbar, indtil den første navneform er ændret efter deploy.
+- **Generalprøve (12/12, frisk kopi, 1802 personer/73 levende):** låsetid ~32 ms; data og detaljer uændrede; DDL-fortryd
+  gav fase 3-kataloget og data tilbage; ret, fjern og fortryd på opdigtede rækker; DDL-fortryd afviser bagefter.
+  Samtidighed: med en åben stedwriter opgav deployen efter 2,1 s med `55P03` (ingen `40P01`) og lykkedes efter
+  writerens COMMIT (~22 ms); en anon-læser fik 107 svar uden fejl (max 40 ms).
+- **Fund:** hele `db-verify.sql` kan ikke blive grøn på prod eller en prod-kopi — den stopper på kendte afvigelser, der
+  ikke kommer fra repo'et (`service_role` på `red_ret_ocr_paastand`, prods standardrettigheder for funktioner).
+  Runbooken kører derfor kun verify-enheden; hele verify dækkes af CI.
+
+## 94. Steder fase 4: de 328 godkendte stedafgørelser — data, ingen DDL — LIVE i prod (2026-12-12)
+
+**Kørt 12/12** efter grøn CI på PR #698 (merge `6974a55b`), generalprøve på frisk prod-kopi og projektejerens
+godkendelse (`godkendelse.json`: commit + otte shaer), med `~/.private/steder-fase4/prod.zsh --jeg-mener-det` i
+projektejerens shell. Runbook `docs/runbooks/2026-12-11-steder-fase4.md`; design
+`docs/superpowers/specs/2026-12-11-steder-fase4-koersel-design.md`.
+
+- **Hvad:** fase 2's afgørelser (omdøb, sammenlægning, flytning af fakta, nye steder — bl.a. Surrey, Krain og
+  Møgeltønder — navneformer og bogens detaljer) ført ind gennem de eksisterende writere i ÉN transaktion. Ingen DDL;
+  katalog uændret.
+- **Bevis:** `tilstand=sammenlign kald=405 saet=364 foerste=9348 sidste=9711 detaljer=53 offentlige=53`; plan
+  `52827c3a…`, før-billede `dc0c00aa…` (taget samme morgen; den tørre kørsel i prod gav samme tal).
+- **Efter (MCP, læs):** 364 sæt med `operation='steder'` (id 9348-9711), 53 rækker i `fact_steddetalje`, 53
+  koblinger, 243 navneformer, 1015 steder. Blokken kørte selv GDPR- og anon-kontrollen (53 synlige, 0 ved levende eller
+  private personer).
+- **Backup:** `~/.private/steder-fase4/daa-prod-20261212T071605Z-72291-foer-steder-fase4.dump` (21,9 MB, sha
+  `7d44f542…`, 0600). Fortryd: runbookens »Fortryd efter prod« med `koersel-20261212T071605Z-72291-prod.out`.
+- **Generalprøve (12/12, frisk kopi, 1802 personer/73 levende):** skriv ~2 s; sammenligning med forskudte id'er grøn;
+  fortryd af alle 364 sæt gav stedtabellerne lig prods før-billede; anon-REST (PostgREST 16.6) 53 = 53,
+  `place_navneform` 401; prod-skabelonen øvet med de rigtige filer (tør, `DEPLOY_OK`, gentagelse afvist).
+- **Fund:** prods server har `extra_float_digits = 0` og `TimeZone = UTC` (konfigurationsfil); en lokal kopi har 1 og
+  Europe/Copenhagen. Med 1 stopper sammenligningen (`EFTER: kald 69 facit`), fordi `change_event`-snapshots af
+  koordinater skrives med flere cifre. Generalprøven blev derfor kørt med prods værdier; opfølger: blokken skal selv
+  låse indstillingen (#699).
+
+## 93. Steder: navneformer og detalje pr. faktum — blok `steder-navneform` — LIVE i prod (2026-12-11)
+
+**Kørt 11/12** efter grøn CI på PR #693 (`7dec19d4`), generalprøve og projektejerens ja, med prod-scriptet
+`~/.private/steder-navneform/prod.zsh --jeg-mener-det` i projektejerens shell. Fase 3, PR 1 af stednavne-oprydningen
+(#602; design `docs/superpowers/specs/2026-12-10-steder-navneform-design.md`). Tabellerne er tomme, så læserne ser
+intet nyt, før fase 4 fører de godkendte afgørelser ind.
+
+- **Hvad:** tabellerne `place_navneform` (stedets navneformer, hver med en valgfri detalje som »koret«) og
+  `fact_stedform` (faktum → den navneform, bogen brugte), viewet `fact_steddetalje` (security_invoker; anon/medlem ser
+  kun detaljer ved afdøde, ikke-private personers fakta), writerne `red_flyt_fakta_sted` og `red_sted_navneformer`
+  (redaktionsvagt, EXECUTE kun `authenticated`) samt private hjælpere til omdøb, sammenlægning, fortryd og
+  personsletning. Strukturlåsen `daa-steder-struktur`. Detaljereglen: detaljen skal stå i navneformens ordlyd, og en
+  koblet forms tekst er låst (`PLACE_DETALJE_UDENFOR_ORDLYD`, `PLACE_DETALJE_TOM`, `PLACE_NAVNEFORM_LAAST`); fri
+  redaktørdetalje pr. faktum følger i #695. Begge tabeller er klassificeret til 7b-importens kontrol.
+- **Katalog:** funktioner 530 → 544, kolonner 1181 → 1191, triggere 396 → 407, politikker 87 → 89; prods katalog før
+  kørslen var lig grundlaget bygget fra `a2ce435c` (kendt afvigelse: `narrative.fts`).
+- **Backup:** `daa-prod-20261211164043Z-foer-navneform-ddl.dump` (21,9 MB, sha `3ffac454…`, 0600 uden for Git).
+  Fortrydelse: `docs/runbooks/2026-12-10-steder-navneform-ddl-fortryd.sql` (læs headeren først).
+- **Generalprøve (11/12) på frisk prod-kopi** (1802 personer, 73 levende): blok 0,12 s, verify-enheden rød → grøn,
+  gentagelse uændret katalog, data-md5 uændret, fortryd giver prods katalog tilbage. REST via PostgREST 16.6 på
+  kopien: anon/medlem får detaljer ved 200+196 rækker på 0,02 s; levende, private, tomme og blandede familier skjult;
+  `place_navneform` giver 401/403. `tests/sql/test-steder-navneform-upgrade.sh` fra prods commit.
+- **Kørslen:** prøve i transaktion (`PRØVE_OK`, katalog = generalprøvens), backup, blok i én transaktion (`APPLY_OK`),
+  efterkontrol (`VERIFY_OK`; blokken sendte selv `NOTIFY pgrst`).
+- **Efterkontrol (MCP, læs):** tabeller og view findes, 0 rækker, RLS på begge tabeller; anon kan ikke læse
+  `place_navneform`. Security-advisors: kun de forventede `authenticated_security_definer_function_executable` for
+  `red_flyt_fakta_sted` og `red_sted_navneformer`; ingen nye anon-fund.
+
+## 92. Steder: »Brugt af« med bogens tekst — blok `steder-kontekst` — LIVE i prod (2026-12-09)
+
+**Kørt 9/12** efter projektejerens ja, via MCP-serveren `supabase-write` (ikke et prod-script): først en prøve
+(`BEGIN` + blok + md5-tjek af funktionskroppene + verify-enheden `steder-kontekst` + `ROLLBACK`), derefter det samme med
+`COMMIT` og `NOTIFY pgrst, 'reload schema'`. Gren `feat/steder-kontekst` (PR #683, merget efter prod-kørslen).
+Fase 1 af stednavne-oprydningen; kun læsning.
+
+- **Hvad:** `red_sted_brug(bigint)` (jsonb: stedets fakta med person, faktatype, dato og konklusionsstatus, for vielser
+  parret med navn og levende-flag; kilder med side og citat, ellers et biografiuddrag på ±300 tegn; godser med ejere og
+  underordnede steder). SECURITY DEFINER, redaktionsvagt, EXECUTE kun til `authenticated`. Hjælperen
+  `private.sted_kerneord(text)` (IMMUTABLE, lukket for klientroller). Ingen tabeller, kolonner, data eller anon-grants.
+- **Binding:** md5 af `prosrc` i prod er lig repoet: `red_sted_brug` `8a929382…`, `sted_kerneord` `a7ae6ec8…`.
+- **Backup:** ingen, fordi blokken kun opretter funktioner og ikke ændrer data. Fortrydelse:
+  `docs/runbooks/2026-12-08-steder-kontekst-ddl-fortryd.sql`.
+- **Generalprøve:** `tests/sql/test-steder-kontekst-upgrade.sh` fra prods SQL (`7d7e8519`), inkl.
+  `test-steder-kontekst.sql` og `test-kortredaktoer.sql`; e2e lokalt 9 passed.
+- **Efterkontrol (MCP, læs):** anon kan ikke kalde funktionen; authenticated kan kun kalde `red_sted_brug`.
+  Security-advisors: kun den forventede `authenticated_security_definer_function_executable` for `red_sted_brug`.
+- **Rækkefølgefejl:** blokken blev kørt, før PR'ens CI var færdig. R-suiten fandt bagefter literalen `< 3` i
+  `sted_kerneord` i L1a-literalinventaret; rettelsen (`5ca5b82b`) klassificerede den i testen, så funktionen og prod er
+  uændrede. Fremover kører prod-DDL først efter grøn CI.
+- **Synligt:** Redaktion → Steder: »Brugt af« i stedets detalje og filteret »Kun mistænkelige navne«. Mobil følger i #664.
+
+## 91. Kortredaktøren, del A — blok `kortredaktoer-602` — LIVE i prod (2026-12-07)
+
+**Kørt 7/12** efter projektejerens ja, fra projektejerens shell med engangsscriptet
+`~/.private/kortredaktoer-602/prod.zsh` (tør kørsel, derefter `--jeg-mener-det`; forbindelsen fra `~/.Renviron`'s
+`SUPABASE_*`-dele, `sslmode=require`). Scriptet hash-binder blok og verify-enhed, stopper hvis main har en DB-ændring
+efter prods SQL (`22dfc939`, §90) eller blokken ikke står sidst, tjekker forudsætninger (spor 2-kernen,
+`private.place_henvisninger`, §90) og kører prøve (`BEGIN` + blok + verify-enhed + `ROLLBACK`), backup, blokken i én
+transaktion, verify-enheden og `NOTIFY pgrst, 'reload schema'`. Gren `feat/kortredaktoer-602` (PR #667); blok sha256
+`35f585e803c98e5333c22d7ec53dc8655e8ed0c8e9512299dacebe22007b966e`, verify-enhed sha256 `b09cc737…`.
+
+- **Hvad:** `red_kortredaktoer_liste()` (jsonb-arbejdsliste: steder med brug, `godssted_for` og `laast_7b`; godser uden
+  godssted), `red_placer_sted(bigint,double precision,double precision,text,boolean)` og
+  `red_placer_gods(bigint,double precision,double precision,text)` (SECURITY DEFINER, redaktionsvagt, `authenticated`
+  alene; skriver kun gennem spor 2's `saet_stedkoordinat`/`opret_godssted`, ét ændringssæt med operation
+  `kortredaktoer`); `private.kortred_7b_aaben(text,bigint)` (afviser rækker fra en 7b-import, hvis vindue ikke er
+  registreret lukket — `vindue_lukket_at` sættes endnu ikke af 7b, så sådanne rækker er låst indtil da); udskudt
+  constraint-trigger `trg_place_slet_i_brug` på `place` (`private.place_slet_i_brug()`: et sted med henvisninger ved
+  commit kan ikke slettes, `PLACE_I_BRUG` 23503 — gælder alle sletninger). Ingen nye tabeller, kolonner eller anon-grants.
+- **Backup:** `~/.private/kortredaktoer-602/daa-prod-20261207123236Z-foer-kortredaktoer-ddl.dump` (pg_dump -Fc, 21 MB,
+  mode 600, sha256 `70fc95e2dd359c7bbb68b158607896b7a42662ec4051192523600dbbb4ba3c47`).
+- **Generalprøve:** CI-opgraderingstesten `test-kortredaktoer-upgrade.sh` fra `22dfc939` (blok 2×, fuld db-rls og
+  db-verify, katalogparitet, fortryd-runbook, ingen ACCESS EXCLUSIVE ved genkørsel). Lokal prod-kopi (dump 7/12 + §90):
+  blokken 0,02 s; `place_henvisninger` 1,8–3,0 ms/kald, 400 sletninger 0,81 s, fortryd af godsplacering inkl. vagt
+  28 ms; gennem PostgREST 16.6 giver fortryd med henvisning `409 23503 PLACE_I_BRUG …`, uden henvisning `200`.
+  Scriptet øvet på en frisk kopi: forudsætningsstop, tør, anvend, gentaget stop og DDL-fortryd (`docs/runbooks/
+  2026-12-07-kortredaktoer-602-ddl-fortryd.sql`) grønne.
+- **Kørsel:** tilstand før `0,0` (nye funktioner, slettevagt); prøve OK; `APPLY_OK`; `VERIFY_OK`.
+- **Efterkontrol (MCP, læs):** de tre `red_*` kan kun kaldes af `authenticated`, de to private af ingen klientrolle;
+  triggeren er `DEFERRABLE INITIALLY DEFERRED`. Security-advisors: de tre writere står kun under
+  `authenticated_security_definer_function_executable`, intet under anon.
+- **Synligt:** når PR #667 er merget: Redaktion → Steder. Mobil følger i #664.
+
+## 90. Slægtens og linjernes våben som koblinger — blok `slaegtens-vaaben` — LIVE i prod (2026-12-07)
+
+**Kørt 7/12** efter projektejerens ja, fra projektejerens shell med engangsscriptet `prod-slaegtens-vaaben.zsh`
+(`--proeve`, derefter `--jeg-mener-det`; forbindelsen fra `~/.Renviron`'s `SUPABASE_*`-dele, `sslmode=require`).
+Scriptet hash-binder blok og verify-enhed, stopper hvis main har en DB-ændring efter prods SQL (`31dd18fd`) eller
+blokken ikke står sidst, og kører `BEGIN` + blok + verify-enhed + `ROLLBACK`/`COMMIT`; derefter
+`NOTIFY pgrst, 'reload schema'`. Gren `feat/vaaben-koblinger-db` (PR #660), commit `22dfc939`; blok sha256
+`7ffd168b19a0ae94265048b4a9d442647268972b232b1cbba4fc7195324acb7e`, verify-enhed sha256 `b00342c7…`.
+
+- **Hvad:** vocab-rollen `maerke`; to `DEFERRABLE INITIALLY DEFERRED` exclusion constraints på `relation`
+  (`relation_hoejst_et_vaaben_pr_ejer`: højst ét `vaaben` pr. slægt/linje; `relation_hoejst_et_vaabenmaerke`: højst ét
+  mærke pr. våben); writerne `red_saet_vaaben(text,bigint,bigint)` og `red_saet_vaabenmaerke(bigint,bigint)`
+  (SECURITY DEFINER, redaktionsvagt, `authenticated` alene). Data: coat_of_arms-sekvensen sat forbi højeste id, ny tom
+  våbenpost id 3 (blasonering/note NULL), kobling `slaegt reventlow →[vaaben]→ 3` (relation 3956). Ingen nye tabeller.
+- **Backup:** `~/.private/slaegtens-vaaben/daa-prod-…-foer.dump` (pg_dump -Fc --no-owner, 21 MB, mode 600, sha256
+  `79cde7a7e9286641289e9eaac4182874b1264176c162fd1f6afa453701ac3860`).
+- **Generalprøve:** CI-opgraderingstesten `test-slaegtens-vaaben-upgrade.sh` fra `31dd18fd` (prod-formet base med
+  våben 1 og 2): +1 våben, +1 relation, andre tabeller urørte, katalog og funktions-ACL = frisk; anden kørsel ændrer
+  intet; fuld db-rls og db-verify grønne.
+- **Prod-prøve:** verify-enheden OK, ROLLBACK, tallene uændrede.
+- **Kørsel:** før `våben=2 slægtskoblinger=0 linjekoblinger=2 constraints=0 writere=0`; verify-enheden OK; `COMMIT`;
+  efter `våben=3 slægtskoblinger=1 linjekoblinger=2 constraints=2 writere=2`.
+- **Efterkontrol (MCP, læs):** slægten har netop én våbenkobling (→ 3); linjerne uændrede (lineage 4 → 1, 5 → 2).
+  Security-advisors: de to nye writere står kun under `authenticated_security_definer_function_executable`, intet under
+  anon; performance uden fund om de nye objekter.
+- **Synligt (7/12):** redaktionen (#662) og læserne (#663) er merget. Projektejeren har lagt ét billede (media 217) på
+  våben 3 og sat det som mærke; det er både farvebillede og mærke (web tegner mærket gennem årbogsfiltret). Linje 1, 2,
+  3 og 7 er koblet til våben 3; linje 4 → 1 og 5 → 2 uændret.
+
+## 89. Writere til en ny slægts evidens (7b L1a) — blok `import-evidens-l1a` — LIVE i prod (2026-12-04)
+
+**Kørt 4/12** efter projektejerens ja, fra projektejerens shell med engangsscriptet `prod-l1a.zsh` (`--proeve`, derefter
+`--jeg-mener-det`; scriptet hash-binder blok og verify-enhed, stopper hvis main har en DB-ændring efter `7ab5f377`, og
+kører `BEGIN` + blok + verify + `ROLLBACK`/`COMMIT`). Derefter `NOTIFY pgrst, 'reload schema'`. Gren
+`feat/7b-l1a-writere` (PR #633), base `7ab5f377`; blok sha256
+`c74c595be9c0fbd3f0a91d69db5c4289c7584e25111e41d7e39899f2e2ce4988`, verify-enhed sha256 `7758d104…`. Runbook
+`docs/runbooks/2026-12-04-import-evidens-l1a.md`; fortryd `docs/runbooks/2026-12-04-import-evidens-l1a-fortryd.sql`.
+
+- **Hvad:** fire nye writere til en creation-import (`red_apply_reimport_structure_create`, `…_record_persona_create`,
+  `…_header_evidence`, `…_record_placement` med private kerner `write_structure_create`, `write_record_persona_create`,
+  `write_header_evidence_import`, `write_record_placement_import` og `record_placement_semantik/plan/preview`). Alle
+  kræver en aktiv import og skriver kun i importens egne rækker. Fire rammefunktioner udvidet additivt
+  (`validate_reimport_writer_config`, `validate_reimport_authorization_payload`, `red_finalize_reimport`,
+  `red_reimport_batch_result`); `reimport_event_operation_check` fra 16 til 20 operationer. Data: vocab
+  `observation_kind/slaegt_tekst` og syv fortolkningsprædikater (`introduced_in = 'trin7b-l1a'`). Ingen nye tabeller.
+- **Backup:** `~/.private/import-evidens-l1a/daa-prod-20261204T195439Z-foer.dump` (pg_dump -Fc --no-owner, 21.758.071
+  bytes, mode 600, sha256 `f939e1db61408d4dd72cdd11b194a30185d667cf20805b4fa10b82c3ff9680d3`; ingen age-kopi).
+- **Generalprøve** (lokal restore, 1802 personer): verify rød før med forventet FEJL; blok 2× grøn; alle seks testgrupper;
+  fortryd → katalog byte-identisk med før; fortryd igen afvist (`IMPORT_EVIDENS_FORTRYD_IKKE_DEPLOYET`); blok igen →
+  katalog = efter; ændringen er præcis de 15 funktioner + CHECK'en. Fuld db-verify grøn (0 FEJL) med de to kendte
+  prod-forhold efterlignet (service_role på `red_ret_ocr_paastand`; prods standardrettigheder for funktioner).
+- **Låsemåling** (frisk restore): `bestaaet = t` — én tildelt `AccessExclusiveLock` på `private.reimport_event`, kun
+  proben ventede; lokalt 76 ms for hele blokken, operations-DO 21 ms.
+- **Prod-prøve:** OK inde i transaktionen, 4,1 s (operations-DO 0,87 s), ROLLBACK; verify rød bagefter; intet ændret.
+- **Kørsel:** `COMMIT` på 2,6 s (operations-DO 0,08 s), verify-enheden alene OK, `DEPLOY_OK`.
+- **Efterkontrol (MCP, læs):** ACL præcis som runbookens §7.2 (seks `public` kun `authenticated`; ni `private` lukket
+  for alle; ingen `service_role` trods prods standardret i `public`); CHECK = de 20; vocab + syv prædikater aktive; 13
+  importtriggere på L0-tabellerne; tællingerne før = efter (person 1802, reimport_event 5932, creation_import_write 0,
+  slaegt 1 …). Security-advisors: præcis fire nye `authenticated_security_definer_function_executable` (de fire nye
+  `red_apply_reimport_*`), intet andet; performance uændret.
+- **Synligt:** intet for læserne. Writerne bruges først af 7b's import på en kopi (L1a Task 13) og i prod (L5).
+
+**Kørt 4/12** efter projektejerens ja: datablokken med projektejerens `psql -1` (filen er 2,3 MB, over MCP-grænsen),
+derefter tre manuelt placerede steder gennem `supabase-write`. Ingen DDL. Værktøj `tools/kort-wikidata/` på grenen
+`feat/kort-spor2-genland` (commit `d871794d`); runbook `docs/runbooks/2026-12-03-kort-spor2-datablok.md`; fortryd
+`docs/runbooks/2026-12-03-kort-spor2-fortryd.sql` (finder alle sæt, også de manuelle).
+
+- **Gennemgang:** stikprøve-runde 1 (30 kort) udløste stopreglen (Saxtorp). Matcherreglerne blev rettet efter to
+  uafhængige gennemgange (Opus, GO), og projektejeren valgte, at `wikidata_qid` kun skrives, når emnet *er* stedet
+  (`docs/decisions.md`). Runde 2 (ark v3, 30 stikprøvekort + 40 valgkort, html `4b464b6a…`, svar `64df36cd…`): 29 ok,
+  1 forkert identitet (Ruhleben, sikkert sted); projektejeren tilsidesatte stopreglen for netop det kort (smal regel,
+  kendt rest ca. 1 ud af 18 sikre steder), begrundelsen står i godkendelsesmærket. 27 valg, 13 sprunget over.
+- **Datablok:** `datablok-kort-spor2.sql`, sha256 `3ec651ffeb8cabf3d31422f14d0fa9aaeb7493f14d5d6f1511db8ab509553ea5`,
+  input `a6c9e384…`, match `49daf9d9…`. Prøve med ROLLBACK og kørsel: `skrevet=526 sprunget=0`, som generalprøven
+  på en lokal kopi (fortryd fuld, `place`/`estate` som før).
+- **Manuelt (3 sæt, `kort-spor2: sted <id> · manuel …`):** Wittenberg (Gut Wittenberg ved Selent; `redaktoer`, uden
+  QID), Garnisons Kirke (Q3428195) og Sandbjerg (Sandbjerg Gods, Q2243326), der ikke kunne vælges i arket.
+- **Backup før datablokken:** `~/.private/kort-spor2-wikidata/daa-prod-20261204T142501Z-foer-kort-spor2-data.dump`
+  (`place` + `estate`, 27.880 bytes, sha256 `64b73b9b44412d4095b56ac2f3c2c2ba3b67c76bb4897dd7dde90c4bee25b7e7`).
+- **Efter (læs):** 529 sæt med `operation = 'kort_spor2'`; steder med koordinat: 277 sikre med QID, 39 omtrentlige med
+  QID (groft punkt af stedet selv), 69 omtrentlige uden QID (lånt punkt; långiveren står i sættets beskrivelse),
+  1 redaktør, 1 `ukendt`; 3 områder med QID uden koordinat; 255 godser med godssted (254 efter Tønder-rettelsen). Verify-enhedens datadel OK.
+- **Rettet bagefter (PE-ja, `supabase-write`):** gods 23 »Tønder Slot, Herreder og Fogderi« (en administrativ enhed)
+  havde genbrugt byen Tønders sted (209, 11 fakta) som godssted, så byen stod som gods/omtrentlig uden QID. Sæt 8359
+  fortrudt (`red_fortryd_change_set`, sæt 8868), og byen skrevet som by/sikker/Q3223979 (sæt 8869). Gods 23 har intet
+  godssted; 254 godser har godssted. Efter rettelsen: 278 sikre med QID, 68 lånte uden QID. Den samlede fortryd-runbook er prøvet lokalt bagefter (fuld).
+- **Rester:** 13 valgkort sprunget over og Ruhleben uden punkt (placeres i kortredaktøren, #602); fire fakta på
+  »Husum« hører til »Husum Slot« (redaktionel rettelse); matcherforbedringer (»X Gods«/»Schloss X« som kandidat for
+  »X«, Wikidata-klassen Q1494386) efter importen.
+- **Synligt:** først når genlandings-PR'en merges (webben læser kolonnerne).
+- **Pensioneret (steder fase 3, blok `steder-navneform`):** den gemte datablok er kørt og hører til skemaet *før*
+  `steder-navneform`; den må ikke genkøres. Efter blokken asserter hjælperne `saet_stedkoordinat`/`opret_godssted`
+  strukturlåsen, som den gamle fil ikke tager. Allerede anvendte klynger springes over (ingen hjælperkald), så kun en
+  ikke-anvendt klynge fejler med `STEDER_STRUKTUR_MANGLER` — der er ingen garanti for, at en genkørsel fejler.
+  Generatoren (`tools/kort-wikidata/runbook.py`) og fortryd-runbooken tager nu advisory-låsene (fortryd/slet-låsen,
+  så `private.steder_struktur_laas()`) før enhver `LOCK TABLE`.
+
+## 87. Stedernes koordinat-proveniens og godssted (kortvisning spor 2) — blok `kort-spor2-koordinater` — LIVE i prod (2026-12-04)
+
+**Kørt 4/12** efter projektejerens ja, gennem MCP-serveren `supabase-write` (`execute_sql`, blokken alene som én
+transaktion), derefter `NOTIFY pgrst, 'reload schema'`. Blok fra commit `7ab5f377` (gren `feat/kort-spor2-wikidata`;
+PR #626 blev merget ved en fejl før DDL'en og tilbagerullet med `c1f4ad90` på main), 300 linjer, sha256
+`c2bf79031c80cecb1970cd801e5389c2151ca1c893463f9ba35cdd801171c88d`; verify-enhed sha256 `14cd9254…`. Spec
+`docs/superpowers/specs/2026-12-03-kort-spor2-wikidata-design.md`; DDL-fortryd
+`docs/runbooks/2026-12-03-kort-spor2-ddl-fortryd.sql`.
+
+- **Hvad:** `place.koord_kilde`, `place.wikidata_qid`, `place.koord_sikkerhed` (text) og `estate.godssted_id` (bigint,
+  FK → `place`, indeks `estate_godssted_id_idx`); alle NULL-bare uden default og versioneret (ikke i `skip_cols`).
+  Vokabular `place_type` (12 koder), `koord_kilde` (wikidata/redaktoer/tng/ukendt), `koord_sikkerhed`
+  (sikker/omtrentlig). Fem CHECK'er på `place` (lat/lon-par, koordinat ⇒ proveniens, land/region uden koordinat,
+  QID-form, ikke egen forælder). Triggerne `trg_place_domaene` (koder mod vocab, ingen parent-cyklus, et godssted kan
+  ikke blive et område) og `trg_estate_godssted` (godssted er et punktsted). Kernefunktionerne
+  `private.saet_stedkoordinat` og `private.opret_godssted` (kun i et aktivt ændringssæt, fortryd/slet-låsen delt) og
+  inventaret `private.place_henvisning_par()`/`place_henvisninger(bigint)`. Alle private, SECURITY DEFINER, uden
+  klient-EXECUTE; ingen nye grants. Backfill: de 3 eksisterende koordinater fik `ukendt`/`sikker`.
+- **Forhåndstjek (MCP, læs) før og efter:** `KORT_SPOR2_FORUDSAETNING brud=0 koordinatændringer=0 live_brud=0
+  7b_finaliseret=0` — 7b må nu finalisere (rækkefølgen var spor 2-DDL før 7b-finalisering).
+- **Backup:** `~/.private/kort-spor2-wikidata/daa-prod-20261203T231307Z-foer-kort-spor2-ddl.dump` (pg_dump -Fc
+  --no-owner, 21,7 MB, mode 600, sha256 `4cfd7293eae01e88e23623bec71b0a8efea9a70a00fd8566b8b192bad144a0ee`).
+- **Generalprøve:** lokal restore af dumpet: verify rød før, blok 0,06 s, verify OK, blok igen 0,05 s (idempotent),
+  forhåndstjek 0/0/0/0 før og efter.
+- **Efterkontrol:** verify-enheden OK (kørt som ejer i en læse-transaktion; read-only-rollen må ikke kalde
+  `place_henvisning_par()`, som tilsigtet): 886 steder, 3 med koordinat (`ukendt/sikker`), 450 godser, 0 med
+  godssted. Security-advisors: intet om de nye objekter; performance: kun `estate_godssted_id_idx` ubrugt (forventet).
+- **Synligt:** intet endnu — webben i prod læser ikke kolonnerne, før PR'en med genlandingen merges efter datablokken
+  (rækkefølge DDL → data → merge).
+
+## 86. Små redaktionelle dataretter: ubrugte påstande slettet, ægtefælledata trukket tilbage (#388, #424, #476) — LIVE i prod (2026-12-02/03)
+
+**Kørt** via MCP-serveren `supabase-write` efter projektejerens ja pr. kald, som redaktør (den eneste
+`redaktion`-profil, sat med `set_config('request.jwt.claim.sub', …, true)` i samme transaktion) med de almindelige
+skrivere `red_slet_oplysning` og `red_tilbagetraek_fakta`. Ingen DDL. Backup (JSON af fakta, konklusioner og påstande)
+og log i `~/.private/smaating-388-424/` og `~/.private/abel-476/` (chmod 600). Prøve før hver kørsel: en `DO`-blok,
+der rullede sig selv tilbage med `RAISE EXCEPTION`.
+
+- **Ændringssæt 7717 (2/12, `red_slet_oplysning`, 4 hændelser):** to ubrugte redaktørpåstande slettet, som ingen
+  konklusion valgte: 15481 (dublet af titlen »Greve« på 1794; den importerede 13426 fra DAA 1939 er den valgte, #388)
+  og 8477 (testrest fra præsenslistens v1-test; den valgte 8481 har samme værdi med kilde DAA 2018-20, #424). Sættets
+  beskrivelse nævner kun 15481. Læserne ser det samme som før.
+- **Ændringssæt 7792 (3/12, `red_tilbagetraek_fakta`):** 1939-fakta 9392 (død »3 Febr. 1605« på Abel, 1004) trukket
+  tilbage; datoen er hendes første mands (#476 pkt. 2). Påstanden 11794 står urørt.
+- **Ændringssæt 7794 (3/12, `red_tilbagetraek_fakta`, 8 hændelser):** otte fakta, hvor udtrækket gav hustruen
+  mandens data, fordi de står efter ægtefællens »(F.: …)« (2018-20) eller »g. m. X,« (1939): 15 (4), 335 og 336 (110),
+  388 og 389 (130), 645 (212), 664 (220) og 9458 (1044). Sættets beskrivelse nævner kun fakta 15. Efter kørslen
+  (målt): 4 viser stadig »* 1643, † 1703«, 110 »nævnes 1574« (eget bryllup), 130, 212, 220 og 1044 ingen datoer.
+- **Fortryd:** som redaktør `red_fortryd_change_set(<sæt>)`, eller »Vælg« på påstanden for den enkelte dato.
+- **Udtræksregel til genimporten:** efter »(F.: …)«/»g. m. X,« følger ægtefællens egne data (noteret i #476).
+
+## 85. Seks 1939-børn flyttet fra en familie med kun faderen til bogens ægteskab (#609) — dataceremoni — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** fra projektejerens shell (`!`) med `tools/609-boern-rette-aegteskab/609.zsh` (præcis ét flag; pinner
+kørslens sha256 `4936ffb5…4ae8` og fortryd-testens `65b2c1a6…40d9`). Kørsel:
+`docs/runbooks/2026-12-03-boern-rette-aegteskab-609.sql`; beslutning `docs/decisions.md` 2026-12-03 (#609,
+kontrolleret afbrydelse af 7b). Ingen DDL.
+
+- **Grundlag:** `load_daa.R` parkerede børn på en union med kun forælderen, når forælderen havde 2+ ægteskaber og
+  barnets ægteskabskontekst ikke kunne matches. Det ramte 732-735 i 1939; bogen nævner ægteskabet for 732, 733 og
+  735 (PDF-side 594-595).
+- **Skrivevej:** pr. barn `red_tilfoej_foraeldre_paastand` (kilde 3, side, bogens ordlyd, `primær`; konflikt med
+  importens påstand), `red_vaelg_foraeldre` (vælger den nye påstand og flytter barnet med `red_flyt_barn`) og
+  `red_set_familie_konfidens(…, NULL)` (nulstiller den »omstridt«, som flytningen tager med). Importens påstand står
+  som ikke-valgt; ingen »(kilde mangler)«-påstand. Ét ændringssæt pr. barn med summary `609: …`.
+- **De seks:** 1441 Henrik og 1442 Ove Tagesen 732 → 673, 1443 Knud Joachimsen 733 → 676, 1444 Ingeborg 733 → 677,
+  1453 Anders Jakobsen og 1454 Agathe 735 → 686. 734 (Ove Tagesens børn, ægteskab ikke nævnt) er urørt; 732, 733 og
+  735 står tilbage med kun faderen (ikke synlige for læseren).
+- **Backup:** `~/.private/609-boern-rette-aegteskab/daa-prod-20261203174624Z-foer-609.dump` (21,7 MB, sha256
+  `e1e4ce1f…`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle 6 sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; slutkontrollen kørte også
+  som anon.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7807–7812**; udskrift i `~/.private/609-boern-rette-aegteskab/`.
+- **Læserbevis (anon, 3/12):** `tools/maal-609/maal.ts` (læserens `loadModel` med collapse): før havde de seks børn
+  kun faderen, og fædrene havde tre børnegrupper uden mor; efter har hvert barn to forældre (moderen fra bogen),
+  mødrene har deres børn, og der er ingen børnegruppe uden mor.
+- **Ikke med (#604):** børnerækkefølgen. Læseren bruger legacy-koordinater for hele kilde 3, fordi 934 og 935 deler
+  placement-nøgle og vælter kildegaten i `public_person_source_coordinates`.
+- **Fortryd:** i personens historik, eller `609.zsh --fortryd` (fortryder alle `609:`-sæt baglæns). En genkørsel
+  bagefter kræver et nyt summary-præfiks.
+
+## 84. Oversigtsreglen følger kun de nåede samme_som-kanter (#422) — blok `oversigt-sti-422` — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** efter projektejerens ja, fra projektejerens shell (`!`) med et engangsscript (scratchpad, ikke i repo):
+udtrækker blokken fra commit `61719a09` (PR #619), kræver blok-sha
+`23e51bba85a966896c376b3e87dcf46c52dd07018103b79b86b31279a9b0780a` før enhver forbindelse; tre tilstande (`tjek`,
+`proeve`, `udfoer --jeg-mener-det`); forbindelse fra `~/.Renviron` (vises aldrig). PR #619 blev merget før DDL'en
+(kun en funktionskrop, ingen klientændring, så læserne var ikke ramt).
+
+- **Hvad:** ny krop for `private.overview_mention_narratives(bigint[])` (oversigtsomtaler, 6d-2a; kaldt af
+  `public_person_bio_source_versions_v2`, v1 og `red_overview_mentions`). Det rekursive trin beregner
+  `person_offentlig` i SELECT-listen (`ok`) for de nåede kanter og følger kun `ok`-rækker; som `WHERE` skubbede
+  planneren kaldet ned på alle 1.634 samme_som-kanter pr. rekursionstrin. Samme signatur, `STABLE SECURITY DEFINER`,
+  `search_path=pg_catalog`, ACL `{postgres=X/postgres}` (REVOKE gentaget). Ingen data, grants eller RLS.
+- **Diagnose (skrivebeskyttet, 3/12):** bio_v2 for én person ~215 ms i databasen, heraf ~150 ms i oversigtsreglen
+  (2 × 71 ms `person_offentlig` over hele kantmængden, 56.674 bufferopslag).
+- **Bevis før DDL (skrivebeskyttet, ny krop som forespørgsel mod den gamle funktion):** alle personer 14 rækker, md5
+  `3c9d27ab967c8b79d5899836cfb50b69` begge; bidder à 100 14 rækker, md5 `ea3063451bbf85a09294cbd063819e27` begge.
+  Én person (generisk plan) ~170–245 → ~16–24 ms inkl. netværk; 1.243 bufferopslag.
+- **Generalprøve:** `tests/sql/test-oversigt-sti-422-upgrade.sh <db> 0b937376` (`OVERSIGT_STI_422_UPGRADE_OK`; mutant uden
+  stiens filter rød på den nye case »staget mellemled« i `test-overview-mention.sql`); fuld db-verify på frisk base;
+  CI grøn. Kort spor 3's upgrade-test er pensioneret (`tests/ikke-i-ci.txt`), og dens fortryd-runbook prøves ikke
+  længere i CI.
+- **Prøve i prod:** krop, search_path, definer, stable og ACL som forventet i transaktionen; samme svar for alle
+  personer og i bidder; efter `ROLLBACK` uændret.
+- **DDL:** `psql -1`; efterkontrol: md5(prosrc) `a5f071fe…` → `e16a1446…`, øvrige egenskaber og ACL uændrede, samme
+  svar (begge hashes). Security-advisors 275 → 275 (samme fund).
+- **Fortryd:** den gamle krop er `CREATE OR REPLACE FUNCTION private.overview_mention_narratives` fra `0b937376`'s
+  `db-migrations.sql` (blokken trin 6d-2a), kørt med `-1` og efterfulgt af samme REVOKE.
+- **Målt som gæst over REST efter deploy:** bio_v2 for 1 person ~400 → ~90 ms; 10 personer ~500 → ~150–250 ms;
+  100 personer ~700 → ~400–600 ms. Forside-filen bygget (MISS) 7,4 s mod 14,2 s efter #618.
+
+## 83. Seks 1939-døtre koblet til forældrefamilien + »Hoick« → »Holck« (#536) — dataceremoni — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** fra projektejerens shell (`!`) med `tools/536-barn-koblinger/536.zsh` (præcis ét flag; pinner kørslens
+sha256 `5f701b6c…e355` og fortryd-testens `478c52e0…4a4a`). Kørsel: `docs/runbooks/2026-12-03-barn-koblinger-536.sql`;
+beslutning `docs/decisions.md` 2026-12-03 (#536, kontrolleret afbrydelse af 7b). Ingen DDL. 7b-sessionen varslet.
+
+- **Grundlag:** gifte døtre i 1939, som importen havde oprettet som hustruer uden barn-række i forældrenes familie,
+  mens deres søstre havde den (fx 682: nr. 1-3, 5 og 7 koblet, nr. 4 Kirsten og 6 Margrethe ikke). Bogen nævner hver
+  af dem som datter. De fynske døtre havde allerede placement og linjemedlemskab (linje 7).
+- **Skrivevej:** pr. datter `red_tilfoej_foraeldre_paastand` (kilde 3, PDF-siden hvor bogens linje står, bogens ordlyd
+  som citat, `primær`) og `red_vaelg_foraeldre` (vælger påstanden og lægger barnet i familien). Ingen
+  »(kilde mangler)«-påstand. 1828's navnepåstand 14787 rettet med `red_ret_ocr_paastand` (intet importanker);
+  originalen står i `paastand_korrektion` (grund `ocr`). Ét ændringssæt pr. person med summary `536: …`.
+- **De seks:** 1797 Anna → 672 (s. 593), 1798 Kirsten og 1799 Margrethe → 682 (s. 595), 1800 Mette → 687 (2.
+  ægteskab, s. 596), 1801 Magdalene → 692 (s. 596), 947 Hedevig Maria → 385 (s. 598; bogens »kan ikke anvises Plads«,
+  så ingen linje).
+- **Backup:** `~/.private/536-barn-koblinger/daa-prod-20261203114524Z-foer-536.dump` (21,7 MB, sha256 `839fb28e…`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle 7 sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; slutkontrollen kørte også
+  som anon (barn-rækkerne synlige, »Henrik Holck« vist).
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7784–7790**; udskrift i `~/.private/536-barn-koblinger/`.
+- **Læserbevis (anon, 3/12):** `tools/maal-536/maal.ts` (læserens `loadModel` med collapse): før havde alle seks 0
+  forældre og 0 søskende; efter har hver to forældre og forældrenes børneflok, og 1828 vises som »Henrik Holck«.
+- **Kendt rest:** døtrene har legacy-koordinater (`person_external_id.linje = '1939'`, nr 578-582), søstrene `VI`, så de
+  står sidst i forælderens børneliste i stedet for på bogens plads. Noteret i #609.
+- **Fortryd:** i personens historik, eller `536.zsh --fortryd` (fortryder alle `536:`-sæt baglæns). En genkørsel
+  bagefter kræver et nyt summary-præfiks.
+
+## 82. Bløde orddelinger fjernet i 4 tekster og ét navn (#600 del 2, delvis) — dataceremoni — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** fra projektejerens shell (`!`) med `tools/600d2-2026-12-03/600d2.zsh` (præcis ét flag: `--backup`,
+`--krydstjek`, `--maal`, `--anonfoer`, `--proeve`, `--jeg-mener-det`, `--anon`). Ceremonien er
+`docs/runbooks/2026-12-03-600-del2-orddeling.sql` (sha256 `b900d9d8…3405`, bundet i wrapperen), som redaktør (den
+eneste `redaktion`-profil, sat i SQL) med de almindelige skrivere. Beslutning `docs/decisions.md` 2026-12-03 (#600).
+Ingen DDL.
+
+- **Grundlag (målt 3/12):** 19 narrativer med 39 U+00AD (29 med luft efter), alle kilde 1; 14 af dem har 265 hændelser
+  og er låst (review 37 A2). Desuden påstand 14764 → `person.visning_fuldt_navn` »Hans Pog¦ wisch (¦ = U+00AD)« (1819), 16 citater
+  (alle med kilde, vises ikke som tekst) og note 464 (uden luft).
+- **Rettet:** tekst 247 (`III-50`) og 571 (`V-80`) med `red_revider_publiceret_person_narrative_record`
+  (`published_revision`), kladderne 384 (`IV-88`) og 478 (`V-177`) med `red_upsert_person_narrative_record`
+  (`draft_updated`, `privat` uændret), påstand 14764 med `red_ret_ocr_paastand` (grund `ocr`) → »Hans Pogwisch«. Ny
+  tekst = `rensOrddeling(gammel)` (`packages/core/src/orddeling.ts`); SQL-reglen gav samme md5 som TS-funktionen
+  (`--krydstjek`, kun md5 vist).
+- **Backup:** `~/.private/600d2-2026-12-03/daa-prod-20261203115855Z-foer-600d2.dump` (21,7 MB, sha256 `dbc454ef…`).
+- **Prøve:** `PRØVE OK` med alle fem rettelser, kontrol (md5, status, seneste hændelse, navnecache, 15 narrativer
+  tilbage) og **fortryd af alle fem** i omvendt rækkefølge, hvorefter alt var som før (19). Prøvens sæt 7755–7764
+  blev brugt og rullet tilbage.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7765–7769** (7765 247, 7766 571, 7767 384, 7768 478, 7769 påstand 14764).
+  Efterkontrol (MCP, læs): md5'erne som fastlåst, bindinger uændrede, 15 narrativer med U+00AD, 1819 »Hans Pogwisch«.
+- **Læserbevis (anon):** `--anonfoer` før kørslen (247 og 571: 1 række med U+00AD hver; kladder 0; navn med U+00AD)
+  og `--anon` efter (0 med U+00AD; kladder 0; navn renset).
+- **Fortryd:** som redaktør `red_fortryd_change_set(7769)` for navnet og
+  `red_fortryd_person_narrative_publication_event(<hændelse>, <aktuel state_sha256>)` for teksterne i omvendt
+  rækkefølge (hændelses-id'erne står i udskriften i `~/.private/600d2-2026-12-03/`); ellers restore af backuppen.
+- **Tilbage (#600):** de 14 tekster med hændelser, slægtsintroen 592 og foldning ved import.
+
+## 81. Claus (935) får sin egen 1939-tekst med record_persona (#587 runde 2) — dataceremoni — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** fra projektejerens shell (`!`) med `tools/587r2-2026-12-03/587r2.zsh` (præcis ét flag: `--manifest`,
+`--backup`, `--proeve`, `--jeg-mener-det`). Ceremonien er §32's `record_persona_ceremoni.sql`, uændret (sha256
+`c4cb4fdf…a947`), med én post; manifestet bygges af `docs/runbooks/2026-12-03-587-runde2-manifest.sql` (læsende, som
+ejer; sha256 `a3db1833…a82ee`). Beslutning `docs/decisions.md` 2026-12-02 (#587, punktet »Runde 2«). Ingen DDL.
+
+- **Grundlag:** Claus' post på DAA 1939 s. 499 (`record-c0e8f5ad…`) havde ingen tekstbinding og ingen placering; 935
+  havde ingen 1939-tekst (fragment 604 er ubundet og usynligt og røres ikke). Situationen var Henriks og Ivens før §32.
+- **Kortark:** ét kort, lokal HTML uden forvalg (sha256 `ee85d61d…73b4`, bundet i wrapperen): identitet 935 (2018-20:
+  Nicolaus 13 med bogens fire sønner) og placering som Henrik 934 (entry 57, »Den holstenske Linje.« + »III.«,
+  generation 3, intet kuld). Projektejeren svarede J/J; manifest sha256 `9f2b275e…a4af`, svar `19fc6541…ca21`.
+- **Tab, kendt før kortet:** kildens post slutter »… og var da Vidner Hr. Henrik«; bogens »Reventlow og Otto Reventlow. —
+  Sønner: IV C.« ligger i ingen post. Projektejeren tilføjer halen i kladden sammen med OCR-rettelserne.
+- **Backup:** `~/.private/587r2-2026-12-03/daa-prod-20261203072739Z-foer-587r2.dump` (21,7 MB, sha256 `01f7de48…`),
+  taget efter §80 og lige før kørslen; intet andet ændringssæt ligger imellem.
+- **Prøve** (ceremonien med `ROLLBACK` i stedet for `COMMIT`): `T_RP_OK personas=1 identiteter=1 placements=1
+  medlemskab=1 kladder=1`, inkl. ceremoniens egen POST (FAKTA, BIO, synlige tekster og de andre kilders koordinater
+  uændrede, også som anon) og medlemskabsvagten (kun 935 eligible). Bagefter 0 personas og 0 placements på posten.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7746–7748** (kvittering 7748). Efterkontrol (MCP, læs): persona
+  `8cbfb7fd…`, identitet `accepted` → 935, medlemskab 1, kladde narrativ **1199** (`draft`). Udskrift i
+  `~/.private/587r2-2026-12-03/`.
+- **Fortryd:** kun ved restore af backuppen (evidensrækkerne er append-only), og kun indtil projektejeren publicerer
+  kladden eller andet skrives i prod. Derefter rettes i Redaktion.
+- **Publiceret 3/12 af projektejeren:** kladden rettet mod bogen (OCR-fejlene og den manglende hale; 7749, 7752).
+  935 var `staged` siden importen (ingen `change_event` på personen; holdt skjult 17/11 »til de forkerte tekster er
+  væk«, decisions), så editoren tilbød ikke »Publicér« (`publication_allowed` kræver ikke-staged). Projektejeren
+  publicerede personen fra Sammenlign udgaver → Bekræftede (`red_publicer_personer`, 7753) og derefter teksten (7754).
+  Fragment 604 forbliver ubundet og afvist af biografigaten. Emeke 933, Ditlev 967 og Bertram 1014 er stadig staged.
+- **Læserbevis (anon, 3/12):** `public_person_bio_source_versions_v2([13,935])` giver 2018-20's I-11 og 1939-teksten
+  »Hr. Claus, var 1320 Foged hos Grev Johan III …« med »DAA 1939, s. 10«; koordinaterne for 935 (1939, nr. 12, s. 10,
+  `legacy_external_id`) følger samme mønster som 929, 932 og 934.
+
+## 80. OCR-læsefejlen »Dillev« rettet til »Ditlev« i tre 1939-navne (#541 rest) — dataceremoni — LIVE i prod (2026-12-03)
+
+**Kørt 3/12** fra projektejerens shell (`!`) med `tools/ocr-541/ocr541.zsh` (præcis ét flag; pinner kørslens sha256
+`5096f333…5092` og fortryd-testens `2df14bf5…387f`). Kørsel: `docs/runbooks/2026-12-02-ocr-ditlev-541.sql`. Ingen DDL.
+
+- **Grundlag:** restmålingen af #541 (`tools/maal-541-rest/maal.ts`, personsidens kode som anon) fandt 8 af 772
+  sammenlagte personer med to navnelinjer i 1939-visningen. Hos 27, 232 og 242 skyldtes det, at bogens navnepåstand var
+  OCR-læst som »Dillev« (udtrækket så »D i 1 1 e v«), mens et ældre redaktørfaktum uden kilde skriver »Ditlev«.
+  Projektejeren bekræftede 3/12, at »Ditlev« er det korrekte navn.
+- **Skrivevej:** `red_ret_ocr_felt` (kvalitetsarkets OCR-rettelse; personerne har ét stabilt anker i `daa:1939`, så
+  `red_ret_ocr_paastand` henviser hertil). Samme påstand rettes (B12's OCR-undtagelse); originalen står i
+  `import_korrektion` (status `rettet`) og `change_event`. Ét ændringssæt pr. person med summary `ocr-541: …`.
+- **Backup:** `~/.private/ocr-541/daa-prod-20261203064314Z-foer-ocr-541.dump` (sha256 `3418cafd…3ae5`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle 3 sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; bagefter 0 sæt, 0
+  journalrækker og påstandene uændrede i prod.
+- **Kørsel:** `DEPLOY_OK`, påstand 11951 (person 1073), 12130 (1117) og 12142 (1123), ændringssæt **7740–7742**; udskrift
+  i `~/.private/ocr-541/`. Efterkontrol (MCP, læs): de tre påstande er rettede, stadig importerede og valgte; journalen
+  har original og rettelse. Ny måling som anon: 27, 232 og 242 har én navnelinje.
+- **Fortryd:** i personens historik, eller `ocr541.zsh --fortryd` (fortryder alle `ocr-541:`-sæt baglæns).
+
+## 79. 1939-importfejl, runde 1: Kain → Kalø, Kaltenhof-dublet, omtaleåret 1456, note 1454 (#587) — dataceremoni — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** fra projektejerens shell (`!`) med `tools/587r1-2026-12-02/587r1.zsh` (præcis ét flag; pinner kørslens
+sha256 `3c60525c…6367` og fortryd-testens `6c556f1a…da6a`). Kørsel: `docs/runbooks/2026-12-02-587-runde1.sql`;
+beslutning `docs/decisions.md` 2026-12-02 (#587 runde 1, kontrolleret afbrydelse af 7b). Ingen DDL. Ingen åben
+7b-import i prod (`private.creation_import*` 0 rækker).
+
+- **Rettet (ét ændringssæt pr. emne, redaktionens skriveveje):**
+  - Gods 360 »Kain« (Conrad 1198, 1690) er bogens »Kalø (1690)«: lagt sammen i 167 »Kalø« (`red_sammenlaeg_estate`);
+    relation 2586 peger på 167, citatet »Kain (1690)« er bevaret.
+  - Heinrich 1183: Kaltenhof to gange; relation 2576 (importeret, uden periode og citat) fjernet med `red_slet_relation`;
+    2577 »til 1780« bliver.
+  - Familie 398 (Ghese 988 ⚭ Peter von Ahlefeldt 1479): bogens »der nævnes 1456« var blevet vielse (faktum 11079) og
+    Peters fødsel (11077). Konklusionerne er `tilbagetrukket` (`red_tilbagetraek_fakta`); påstandene står.
+  - Note 1454 »gift efter en Anetavle (kilde-usikker)« flyttet fra familie 395 (Henning 960) til 752 (Henning 1849 ⚭
+    Ilsabe von Axekow), som bogens sætning handler om (s. 507-508).
+- **Backup:** `~/.private/587r1-2026-12-02/daa-prod-20261202215152Z-foer-587r1.dump` (21,7 MB, sha256 `93e38840…`).
+- **Første prøve stoppede** (`R587_FORUDSAETNING: Kain/Kalø`): vagten krævede `estate.slags IS NULL`, men #471 har sat
+  360 til `gård`. Målt samtidig: 284 »o.s.v.« og 230 (skænkningssætning) var allerede `ikke_gods`, så de udgik. Prod
+  uændret.
+- **Prøve** (rullet tilbage, inkl. fortryd af alle fem sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7728–7732**. Efterkontrol (MCP, læs): 2586 → 167, `sammenlagt_i` 360 → 167,
+  2576 væk, 2577 står, 11077/11079 `tilbagetrukket`, 1479 `visning_foedt` NULL og død 1483, note 1454 på 752. Som anon
+  (`public_person_facts` for 1479, 988, 1183, 1198): ingen 1456-fakta; Peter har navn og død.
+- **Kendt rest:** Redaktionens familieark (`web/src/data/familieArk.ts`) ignorerer `conclusion.status` og viser fortsat
+  vielsen »nævnes 1456«.
+- **Fortryd:** i historikken eller `587r1.zsh --fortryd`.
+- **Ikke rettet (målt, bevidst):** tomme familier 714/717-731 (717-731 er mål for importens uforanderlige
+  forældrepåstande; 714 er 927's eneste familie, og »Sønner: VI« mangler), 1013's og 1802's fragmenter (allerede
+  skjult af oversigtsreglen), Hemmelmark på 1137 og 1148 og Armgard 1203 (står sådan i bogen). Resten står i #587.
+
+## 78. Ejerperioder som årstal (kortvisning spor 3) — blok `kort-spor3-perioder` — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** efter projektejerens ja, fra projektejerens shell (`!`) med et engangsscript (scratchpad, ikke i repo) som
+§76: udtrækker blok og verify-enhed fra commit `e7b555ad` (gren `feat/kort-spor3-perioder`, PR #580), kræver blok-sha
+`01a38c9e6bad6147ff8192d0f52024b1d45cc4ef76c3e4521d0034b2e0d99e5f` (660 linjer) og enhed-sha `b98d2fe1…` før enhver
+forbindelse og præcis ét flag (`--backup` / `--proeve` / `--jeg-mener-det`); forbindelse fra `~/.Renviron` (vises aldrig).
+Prøve og kørsel i ÉN session (`BEGIN;` + blok + verify-enhed + tal + `ROLLBACK;`/`COMMIT;`, derefter `NOTIFY pgrst,
+'reload schema'`). Spec `docs/superpowers/specs/2026-12-02-kort-spor3-perioder-design.md`; fortryd
+`docs/runbooks/2026-12-02-kort-spor3-perioder-fortryd.sql` (kun med `-1`).
+
+- **Hvad:** fem nye kolonner `relation.ejerperiode_start_min/_start_max/_end_min/_end_max/_type` — en afledt projektion
+  af `periode_raw` på ejerforhold (invariant 4), skrevet af triggeren `trg_relation_periode` og `skip_cols` for
+  `relation`. Læseren `private.laes_periode(text)`. `red_ret_ejerforhold` validerer med læseren. CHECK'erne
+  `relation_period_type_chk`, `relation_ejerperiode_type_chk`, `relation_ejerperiode_orden`. 7b L0:
+  `relation.ejerperiode_type` i `private.person_purge_undtagelser()`, de fem som `cache` i
+  `private.creation_import_projektion()`. `start_*/end_*/period_type` er uændrede (redaktionelle; #530 bruger
+  `period_type`). Ingen ny tabel, ingen nye grants.
+- **Forhåndstjek (MCP, læs):** md5(prosrc) `person_purge_undtagelser` `4a04003a…`, `creation_import_projektion`
+  `268693e2…`, `red_ret_ejerforhold` `b2dd62e7…` (= fd944934, blokkens `KORT_PERIODER_DRIFT`-vagt); `period_type` i
+  `change_event` for relation: 4.310 NULL / 27 floruit; ingen kolonner, trigger eller læser i forvejen.
+- **Backup:** `~/.private/kort-spor3-perioder/daa-prod-20261202T195748Z-foer-kort-spor3-perioder.dump` (pg_dump -Fc
+  --no-owner, 21 MB, mode 600, sha256 `0a61e4c24a4fd284ef2b284cbf932f04147196f1a2a52e8e6d959f2c00400cb6`).
+- **Generalprøve:** lokalt — `tests/sql/test-kort-perioder-upgrade.sh <db> fd944934` (`KORT_PERIODER_UPGRADE_OK`; fortryd
+  uden force med 0 divergenser, også et #530-formet sæt; fortryd-runbook → katalog = fd944934) og fuld db-verify på
+  frisk base, migrationssti og legacy-sti; CI grøn (run 46948582920).
+- **Prøve i prod:** `PROEVE_OK`, 2 s til `ROLLBACK`; enheden OK i transaktionen; tal 503 / 27 / skip = de fem. Efter
+  rollback: ingen kolonner, ingen trigger, skip `{}`, `red_ret_ejerforhold` uændret.
+- **DDL:** `DEPLOY_OK`, 3 s (`COMMIT` + `NOTIFY pgrst`); enheden OK; `UPDATE 795` (engangsberegning over ejerforhold).
+- **Efterkontrol (MCP, læs):** md5 `person_purge_undtagelser` `ce7453c5…`, `creation_import_projektion` `ee151c39…`,
+  `red_ret_ejerforhold` `ac31b0ac…` (= blokkens), ACL uændret; `laes_periode` kun `postgres` (INVOKER),
+  `relation_periode_laes` kun `postgres` (DEFINER); 503 af 795 ejerforhold læst (closed 125, floruit 110, open_end 29,
+  open_start 47, until_event 192), 32 med ulæst tekst, 0 andre relationer med `ejerperiode_*`, 27 `period_type`
+  floruit urørte. Security-advisors 275 → 275 (samme fund).
+- **Synligt:** intet før spor 4 (web/mobil læser ikke kolonnerne endnu).
+
+## 77. Godser og børn hos den forkerte person eller i det forkerte ægteskab (#409) — dataceremoni — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** efter 7b-vinduet (§76) fra projektejerens shell (`!`) med `tools/importfejl2-2026-12-02/importfejl2.zsh`
+(præcis ét flag; pinner kørslens sha256 `f7a3d75c…64f3` og fortryd-testens `6510daf8…d656`). Kørsel:
+`docs/runbooks/2026-12-02-importfejl2-godser-boern.sql`; beslutning `docs/decisions.md` 2026-12-02 (importeret påstand
+hæftet på forkert person). Ingen DDL.
+
+- **Fund:** uafhængig gennemgang (Fable, kun læsning) af ægteskaber, børn og godser i 1939, efterprøvet mod databasen og
+  begge udgavers tekst. Ændringssæt 858 (1/8, `flyt_boern_moerloes_familie`) er holdt op mod 1939-bogens overskrifter for
+  alle 64 afdøde børn (`tools/importfejl2-2026-12-02/tjek858.py`): 58 rigtige, 3 allerede rettet senere, 3 forkerte.
+- **Rettet:**
+  - Relation 2402-2406 og 3885 (Tønder Slot, Holm, Schmoel, Bentfeld, Honnigsee, Barkau) flyttet fra 925 Hr. Hartvig
+    (ridder 1257) til 1766 Hartvig (nævnt 1410); alle seks navne står i 1766's tekst og ingen i 925's. Påstande og
+    citater uændrede.
+  - Med `red_flyt_barn` (flytter også forældrefamilie-slottet): 1939 1005 Magdalene 411 → 410 (1939: »af første
+    Ægteskab m. Anna Rantzau«; 2018-20-personen 120 står fortsat under andet ægteskab, som 2018-20 siger — hver udgave
+    sin egen mor); 1939 1047 Margrethe og 1048 Bertram 444 → 443 og 2018-20 133 og 134 99 → 98 (begge udgaver: Ivens
+    børn med Anna Pogwisch; Dorothea Pogwisch er født 1609 og gift 1625).
+- **Backup:** `~/.private/importfejl2-2026-12-02/daa-prod-20261202175853Z-foer-importfejl2.dump` (sha256 `71763510…`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle seks sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; prod uændret bagefter.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7710–7715**. Efterkontrol (MCP, læs): de seks relationer på 1766; børnene i
+  familie 410, 443, 443, 98, 98 med forældreslot på samme familie.
+- **Fortryd:** i personens historik, eller `importfejl2.zsh --fortryd`.
+- **Ikke rettet (#587):** dobbeltpersonen 986/1802, tomme familieskaller, mistanker om fejllæste årstal og godsnavne.
+
+## 76. Importen som enhed og skrivelisten (7b L0) — blok `creation-import-l0` — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** efter projektejerens ja, fra projektejerens shell (`!`) med et engangsscript (scratchpad, ikke i repo):
+udtrækker blok og verify-enhed fra grenen `feat/7b-l0-fundament`, kræver blok-sha
+`bd4f93dddaa94e170e0a5471ebd3b9b780cb771f37d233f9d843e855776284c0` (1.111 linjer) før enhver forbindelse og præcis ét
+flag (`--backup` / `--restore` / `--proeve` / `--jeg-mener-det`); forbindelse fra `~/.Renviron` (vises aldrig). Prøve
+og kørsel er samme form i ÉN session (`BEGIN;` + blok + verify-enhed + `ROLLBACK;`/`COMMIT;`). Scriptet blev øvet mod
+lokale kopier af restoren, også at en låsekonflikt giver `lock timeout`, fuld tilbagerulning og intet efterladt.
+Runbook: `docs/runbooks/2026-12-02-creation-import-l0.md`. PR #585. Plan `docs/superpowers/plans/2026-12-02-7b-l0-fundament.md`.
+
+- **Forhåndstjek (MCP, læs):** 104 tabeller i public/private; `private.creation_import` fandtes ikke;
+  `private.reimport_batch`' kolonnesæt = verify-enhedens 13 kolonner; `private.person_purge_undtagelser()` md5
+  `e693db9a…` ACL `{postgres=X/postgres}`; `origin/main` uden DB-commits siden prods SQL-base `5219475e`.
+- **Backup:** `~/.private/creation-import-l0/daa-prod-20261202T153045Z-foer-creation-import-l0.dump` (pg_dump -Fc
+  --no-owner, 21,5 MB, mode 600, sha256 `55fd6d339a144dfc2c9c257aa664d1ea687c856e34f1a27d20ca6d389cbb44cc`). Ingen
+  `age`-kopi (som §71-§72).
+- **Generalprøve** på kopier af en lokal restore af dumpet (katalogtal, funktionskroppe og -ACL og rækketal = prod;
+  tabel-ACL kun NULL lokalt mod `{postgres=arwdDxtm/postgres}` i prod, semantisk ens): verify-enheden rød før
+  blokken (`tabellen private.creation_import mangler`); blokken 2× + enheden grøn; testgrupperne enhed, katalog,
+  fangst, finalize og syntetisk og personsletningens `inventar` grønne; fuld db-verify grøn (200 OK) efter at to kendte
+  miljøforhold er efterlignet i kopien (prods `service_role`-ret på `red_ret_ocr_paastand` og `postgres`' globale
+  `REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`, jf. 6e-2's stand-in-artefakt). Med prods default privileges for
+  funktionsskaberen får de tre nye `red_*` kun `postgres` + `authenticated`.
+  - **Låse:** `1 | 104 | 0 | t` (ét backend, 104 `ShareRowExclusiveLock`, 0 `AccessExclusiveLock` på eksisterende
+    tabeller); observatør på anden base og efter commit `f`. N = 104 (+ 104 TRUNCATE-vagter).
+  - **Køretid lokalt:** 98 ms i alt, største sætning 33 ms.
+  - **Skrive-overhead:** `UPDATE public.fact SET faktatype = faktatype` (7.655 rækker, `UPDATE 7655` i alle seks)
+    før 110/96/162 ms, efter 96/96/112 ms: ingen målbar forskel uden import.
+- **Prøve i prod:** `PROEVE_OK`, 3,81 s til `ROLLBACK`; enheden OK i transaktionen og rød igen bagefter;
+  personsletningens md5/ACL uændret, 0 triggere, intet nyt ændringssæt.
+- **DDL:** `DEPLOY_OK`, 2,70 s til `COMMIT`; `NOTIFY pgrst`; `NOTICE:  OK: creation-import-l0`.
+- **Efter (MCP, læs):** 107 tabeller (de tre nye); `trg_creation_import` og `trg_creation_import_truncate` på hver af de
+  104 katalogtabeller; den udskudte vagt `trg_creation_import_batch_finaliseret` DEFERRABLE INITIALLY DEFERRED;
+  `begin_xid xid8` og `import_finaliseret boolean` NOT NULL; 0/0/0 rækker i de tre kontroltabeller; de tre `red_*`
+  `{postgres=X/postgres,authenticated=X/postgres}`, ingen anon-EXECUTE, ingen klienttabelret på skrivelisten;
+  `person_purge_undtagelser()` md5 `e4dc6889…` (= lokal efter blokken), ACL uændret; 87 RLS-politikker i public
+  som før.
+- **Advisors:** ingen nye fundtyper. Security: `rls_enabled_no_policy` (INFO) på de tre nye private tabeller (med
+  vilje) og `authenticated_security_definer_function_executable` på de tre `red_*` (redaktørvagten står i
+  funktionerne, som de øvrige `red_*`). Performance: `creation_import_source_id_fkey` uden indeks (INFO) og to
+  ubrugte nye indeks (tomme tabeller).
+
+**Hvad:** en import bliver en enhed i databasen. `private.creation_import` (importen), `private.creation_import_batch`
+(kobling batch → import, bundet til begin-transaktionen; `private.reimport_batch` er uændret) og
+`private.creation_import_write` (skrivelisten). Klassekatalog for alle 104 tabeller med katalogvagt. Én AFTER
+ROW-trigger og én BEFORE TRUNCATE-vagt pr. katalogtabel, begge med en WHEN-betingelse på `app.creation_import_batch`:
+uden for en import lægges ingen trigger-hændelse i kø, og dagens skrivninger er uændrede. `red_create_import`,
+`red_begin_import_batch` og `red_finalize_import_batch` (kun `authenticated`, redaktørvagt). Skrivelisten gemmer
+værdier kun for skelet-projektioner (i dag `slaegt.status`), ellers kun kolonnenavne. Ingen web-ændring.
+
+**Ny regel for alt DB-arbejde efter L0:** en ny tabel i public/private skal klassificeres i
+`private.creation_import_tabelklasse()` og have begge triggere (samme loop som blokken), og en ny afledt kolonne skal
+stå som `cache` i `private.creation_import_projektion()`. Ellers bliver katalogvagten og verify-enheden
+`creation-import-l0` røde. Opgraderingstests bygger fra prods SQL efter denne blok.
+
+**Fortryd:** runbookens afsnit »Fortryd« (bemærk: DROP af triggerne tager ACCESS EXCLUSIVE på hver tabel).
+
+## 75. Oplysninger, som 1939-importen hæftede på en forkert person, er fjernet (#409) — dataceremoni — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** fra projektejerens shell (`!`) med `tools/importfejl-2026-12-02/importfejl.zsh` (præcis ét flag; pinner
+kørslens sha256 `d20de9e3…c6bf` og fortryd-testens `d65577c3…8646`). Kørsel:
+`docs/runbooks/2026-12-02-importfejl-forkert-person.sql`; beslutning `docs/decisions.md` 2026-12-02. Ingen DDL.
+
+- **Fund:** 1939-efterudtrækket udtrak fakta af en forkert posts tekst (se beslutningen). Kontrolscript:
+  `tools/importfejl-2026-12-02/forkert_tekst.py` (udtrækstekst mod postens egen tekst i arbejdsfilerne).
+- **Rettet:**
+  - 6 datopåstande med faktum, konklusion og citation: 1070 Christian Albrecht (fødsel 1745, død »s. A.«, begravelse
+    24 Dec., fra 1079), 1808 Hr. Otto (død 12 Nov. 1587, begravelse 17 Dec., fra 1462), 1813 Carl von Carlstein
+    (død »kort før 1761«, fra 951).
+  - Familie 722 (kun 1109 Ditlev som part, fra Henning 960's tekst) fjernet; dens note 1557 (Dorothea von Lehstens
+    forældre) flyttet til familie 395 (Henning ⚭ Dorothea).
+  - Navnecitaterne 11174, 12679, 12686 sat til personens egen tekst.
+- **Backup:** `~/.private/importfejl-2026-12-02/daa-prod-20261202150854Z-foer-importfejl.dump` (sha256 `71bf0a22…`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle fire sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; prod uændret bagefter.
+  Første prøve stoppede ved en for streng forudsætning (familie 395 har note 1454); rettet til at kræve netop den.
+- **Kørsel:** `DEPLOY_OK`, ændringssæt **7693–7696** (1070, 1808, 1813, 1109). Efterkontrol (MCP, læs): påstande,
+  fakta og familie 722 væk; note 1557 på familie 395; citaterne rettet; `visning_foedt/doed` tomme for 1070, 1808 og
+  1813, Ditlevs `visning_doed` stadig 1547.
+- **Fortryd:** i personens historik, eller `importfejl.zsh --fortryd`. Fortrydes §68 i sin helhed, giver sæt 7119,
+  7562 og 7563 divergens (påstandene findes ikke): fortryd denne kørsel først.
+- **Samme dag i redaktionen:** 1300's fødsel (»186l« → 1861) og 1271's død (»3 Febr. 1873« → 8 Febr. 1878) rettet af
+  projektejeren i kvalitetsarket. Emekes og Claus' manglende 1939-tekster: #587.
+
+## 74. 27 dødsdatoer uden eget år får en rettet læsning (#409) — dataceremoni — LIVE i prod (2026-12-02)
+
+**Kørt 2/12** fra projektejerens shell (`!`) med `tools/dato-409/haandrettelse/haand409.zsh` (præcis ét flag; pinner
+kørslens sha256 `31c392a9…d9e2` og fortryd-testens `f4058f9b…8403`). Kørsel: `docs/runbooks/2026-12-02-haandrettelse-409.sql`,
+genereret af `tools/dato-409/haandrettelse/runbook.py`. Ingen DDL.
+
+- **Grundlag:** projektejerens gennemgang i et lokalt HTML-ark (`ark.tpl.html` + `rows.json`, sha `c35662d2…`; 30 fødsels-
+  og dødsdatoer på afdøde, ikke-private personer, hvor bogen skriver »s. A.«, »s.m.«, »s.d.« o.l.). Svar (`svar.json`,
+  sha `37c8d6e9…`): 28 »brug buddet«, 2 »ret ikke« (77 »147(5?)«, 1070 uden ankerdato). Buddene er læst af bogens
+  tekst; kæden fødsel → dåb → død gav forkerte bud hos voksne (»s. A.« henviser til seneste dato i teksten).
+  1300 (»25 April 186l«, læsefejl) er taget ud og rettes med »Ret læsefejl«. Tre 2018-20-værdier med sted fik dato +
+  sted (projektejeren: »dato + sted«), fx »† s.d. på Pederstrup« → »† 29. juni 1869 på Pederstrup«.
+- **Hvorfor kun fødsel/død:** ingen læser bruger grænser for dåb og begravelse (feed, »på denne dag« og jubilæer læser
+  kun fødsel/død), så de ~290 relative dåbs-/begravelsesdatoer er parkeret i #409.
+- **Skrivevej:** `red_edit_oplysning` som redaktionen (ny egen påstand med bogens ord, samme kilde og side; konklusionen
+  flyttes), ét ændringssæt pr. person med summary `haandrettelse-409: …`. Bogens påstand er uændret.
+- **Backup:** `~/.private/haand-409/daa-prod-20261202141251Z-foer-haand-409.dump` (sha256 `af7614b0…`).
+- **Prøve** (rullet tilbage, inkl. fortryd af alle 27 sæt): `PROEVE_OK`, `FORTRYD_TEST_OK`; bagefter 0 sæt og 0 nye påstande i prod.
+- **Kørsel:** `DEPLOY_OK`, nye påstande **16916–16942**, ændringssæt **7656–7682**; udskrift i `~/.private/haand-409/`.
+  Efterkontrol (MCP, læs): 27/27 valgt og `afklaret` med grænser (18 dagpræcise, 9 kun år: »maj 1813« og »febr. 1643«
+  kan ikke gemmes med måned); de 27 gamle påstande uændrede.
+- **Fortryd:** i personens historik, eller `haand409.zsh --fortryd` (fortryder alle `haandrettelse-409:`-sæt baglæns).
+
+## 73. Embeder, der kun er belagt på datoen, er markeret »nævnt som« (#530) — dataceremoni — LIVE i prod (2026-12-02)
+
+**Kørt 2/12 (13:30 UTC)** efter projektejerens ja, fra projektejerens shell (`!`) med et job-script, der pinner
+runbookens sha256 (`f4981373…cc84`) og har præcis ét flag (`--proeve` / `--jeg-mener-det`). Runbook:
+`docs/runbooks/2026-12-02-embede-naevnt-som-530.sql`, beslutning `docs/decisions.md` 2026-12-02 (#530). Ingen DDL.
+
+- **Grundlag:** projektejerens afgørelsesark over 67 af 452 embeder med periode (kun afdøde og ikke-private), data-sha
+  `07a51c36…0398`. Svaret blev rettet i seks rækker efter gennemgang med projektejerens ja (svar-sha `e7624e41…e88b`,
+  oprindelig `74f1eda1…36d9`). Udfald: 27 »nævnt som«, 38 tiltrædelse, 2 »andet«.
+- **Forhåndstjek (MCP læsning, lige før prøven, efter frisk `git fetch`):** 27/27 mål passer på relation, valgt påstand,
+  rolle og `periode_raw`; ingen kvalifikator på de valgte påstande, præcis én citation hver; 0 relationer med
+  `period_type`; ingen DB-ændringer i `origin/main` siden grenen.
+- **Prøve (13:29 UTC):** rapport 27 mål, ROLLBACK; bagefter 0 `period_type`, 0 floruit-påstande, intet nyt ændringssæt.
+- **Backup:** `~/.private/embede-530/daa-prod-20261202133003Z-foer-embede-530.dump` (21,5 MB, mode 600, sha256
+  `e7ae0c41820b7eb8bf3bbb3ae0dee387b38fcea96da0d67cf3aa0fb2ed20741b`).
+- **Kørsel (13:30 UTC):** COMMIT i ændringssæt **7598** (`embede_naevnt_som_530`, 108 hændelser = 27 × påstand,
+  citation, konklusion og relation).
+- **Efter:** 27 relationer med `period_type = 'floruit'` og ingen andre typer; 27 valgte påstande med `floruit` og
+  `uforanderlig = false`; de 27 gamle påstande uændrede; relation 54 (person 41) `1333 (7. aug.) | floruit`. Som anon:
+  alle 27 rækker læsbare, inkl. person 41.
+- **Fortrydelse:** `SELECT red_fortryd_change_set(7598);` som redaktør (gendanner konklusioner og `period_type`, fjerner de
+  nye påstande og citationer; afprøvet i `tests/sql/test-embede-530-runbook.sh`).
+- **Visning:** web og mobil viser »nævnt som …«, når PR'en for #530 er merget (`embedeEtiket` i `@daa/core`).
+
+## 72. Sidekortet tjekker hele det trykte interval (#424, rest fra #389) — blok `sidekort-424` — LIVE i prod (2026-12-02)
+
+**Kørt 2/12 (09:28 UTC)** efter projektejerens ja, fra projektejerens shell (`!`) med job-scripts som ved §70
+(forbindelse fra `~/.Renviron`, blok-sha pinnet, præcis ét flag `--proeve` / `--jeg-mener-det`).
+
+- **CI:** grøn i alle 8 jobs på `01a58cf0` (PR #572).
+- **Forhåndstjek (MCP læsning):** `source_pdf_side` md5 `476dd66599c40593dba525193101037a` = lokal base fra `65c97c27`,
+  ACL `{postgres=X/postgres}`; verify-enheden rød (»tjekker kun intervallets ender«). **Afvigelse:** tjekket af
+  `origin/main` byggede på en fetch fra før #571, så det overså, at `datograenser-564` (§71) var kørt i prod ca. 07:05
+  UTC. Uden betydning for resultatet: #564's blok rører ikke `source_pdf_side` (md5 målt i prod lige før), og
+  opgraderingstesten er bagefter kørt grøn fra prods SQL efter §71 (`2512f048`). Lærdom: fetch `origin/main` igen
+  umiddelbart før prøven.
+- **Backup:** `~/.private/sidekort-424/daa-prod-20261202092547Z-foer-sidekort-424.dump` (pg_dump -Fc, 21,5 MB, mode 600,
+  sha256 `3e67c38098fe4cfba59373af7b40e04840b177f41eda4d6fab73d51460db84de`).
+- **Prøve (09:27 UTC):** `BEGIN;` + blok + enhed + `ROLLBACK;` → `OK: sidekort-424` i transaktionen; enheden alene
+  bagefter rød igen; md5/ACL uændret.
+- **DDL (09:28 UTC):** blokken alene med `psql -1` → `DDL OK`; enheden grøn; md5 `7946280bee1b1cc4f9e51a156e166792`
+  (= lokal base efter blokken), ACL `{postgres=X/postgres}` uændret.
+- **Efter (MCP læsning):** 1939-kortet (kilde 3) omregner 1, 55, 55-58, 50-70, 56-60, 1-92, 64-65 og 92 præcis som
+  før (`490 544 544-548 539-576 545-551 490-598 555-571 598`). Security-advisors: kun de kendte fundtyper, ingen om
+  `source_pdf_side`.
+
+**Hvad:** `private.source_pdf_side` omregner redaktørens trykte side til PDF-siden i kildevælgeren. For et interval
+(fx »55-60«) brugte den kun enderne. I et gyldigt sidekort, hvis `trykt_fra` ikke stiger, kan midten ligge et andet
+sted i PDF'en, eller PDF-intervallet kan rumme andre trykte sider, og så gemtes en forkert PDF-side. Nu afvises det som
+`KILDE_SIDE_FLERTYDIG`. Prods eneste sidekort (DAA 1939) er strengt stigende, så ingen af de nye betingelser kan slå
+til, og omregningen er den samme før og efter for alle input (målt i opgraderingstesten for 1, 55, 55-58, 50-70,
+56-60, 1-92, 64-65 og 92). Kun funktionens krop skifter; samme signatur og ACL (kun `postgres`), ingen data, ingen
+web-ændring. Web og DDL kan derfor tages i vilkårlig rækkefølge. Verify-enheden er et deploy-fingeraftryk (den læser
+fejlteksten i kroppen); opførslen dækkes af `tests/sql/test-kildevaelger.sql` i CI.
+
+**Runbook:** blokken står sidst i `db-migrations.sql` mellem `-- BEGIN sidekort-424` og `-- END sidekort-424`
+(100 linjer, sha256 `8edfd08986d4bd65cbec532004a90933ab44af2e9779a8a61b2dbebebcc7cb3a` målt 2/12; mål igen på den
+merge-klare gren). Opgraderingstest fra prods SQL-base før blokken, `2512f048` (main efter #571, prod efter §71):
+`bash tests/sql/test-sidekort-424-upgrade.sh <ny-lokal-base> 2512f048`. Blokken står efter `datograenser-564`, som i
+prod.
+
+- **Forhåndstjek (read-only):** verify-enheden `sidekort-424` (`db-verify.sql`) alene i prod skal være rød med
+  `VERIFY_FAILED: sidekort-424: private.source_pdf_side(bigint,text) tjekker kun intervallets ender, …`. Mål
+  `md5(pg_get_functiondef(…))` og `proacl` for `private.source_pdf_side(bigint,text)`; tjek `origin/main` for
+  parallelle DB-ændringer.
+- **Backup** (pg_dump -Fc til `~/.private/`, mode 600, sha256), derefter **prøve:** `BEGIN;` + blok + enhed + `ROLLBACK;`.
+- **DDL:** blokken alene med `psql -1 -v ON_ERROR_STOP=1`; ingen `NOTIFY pgrst` nødvendig (privat funktion, samme
+  signatur). Efterkontrol: enheden grøn (`NOTICE:  OK: sidekort-424 — …`), ACL uændret, `get_advisors` uden nye fund.
+- **Fortrydelse:** `docs/runbooks/2026-12-02-sidekort-424-fortryd.sql` (sha256 `111f57f9…6fc6`) genskaber prods krop
+  fra `65c97c27` (uændret i `2512f048`); afprøvet i opgraderingstesten (blok → fortryd = prods katalog, og blokken
+  igen = frisk). Den er uafhængig af de andre blokke.
+  **De tidligere blokke:** fortryd i omvendt prod-rækkefølge, `datograenser-564` (§71) før `kildevaelger-389` (§70);
+  #389's vagt afviser prod, så længe #564 er i. Sidekort-424 skal IKKE fortrydes først: #389's fil dropper
+  `source_pdf_side` uanset krop. Opgraderingstesten viser, at kæden #564 → #389 giver præcis samme katalog med og uden
+  blokken (rullede-tilbage transaktioner).
+
+## 71. Datogrænser ved redigering og »Opret person« (#564) — blok `datograenser-564` — LIVE i prod (2026-12-02)
+
+**Kørt 2/12 (ca. 07:05 UTC)** efter projektejerens ja, fra projektejerens shell (`!`) med et job-script (scratchpad, ikke i
+repo): udtrækker blok og verify-enhed fra grenen `feat/564-datograenser-ddl`, kræver blok-sha `6232d9da…5944` og præcis ét
+flag (`--forhaand` / `--backup` / `--proeve` / `--jeg-mener-det`); forbindelse fra `~/.Renviron` (vises aldrig). Scriptet
+blev øvet mod en lokal prod-formet base (`65c97c27`) før brug, også at et nyt forhåndstjek efter DDL stopper. Læsninger via
+den read-only `supabase`-MCP.
+
+- **CI:** grøn i alle 8 jobs på `80de62cf` (writer-jobbet: `DATOGRAENSER_UPGRADE_OK`, `DATOGRAENSER_FORTRYD_OK`; første
+  kørsel fejlede i `changes`-jobbet på en GitHub-API-timeout og blev genkørt). Ingen DB-ændringer i `origin/main` siden
+  `65c97c27` (kun #570 og 7b-docs).
+- **Forhåndstjek:** md5/ACL = tabellen nedenfor præcis; verify-enheden rød med den forventede `… mangler`-tekst
+  (`FORHAAND_OK`).
+- **Backup:** `~/.private/datograenser-564/daa-prod-20261202065835Z-foer-datograenser-564.dump` (pg_dump -Fc, 21,5 MB,
+  mode 600, sha256 `429d3c8187e12af32b13512998a0bc56dba94c49d2ca44380476a4df951dd5ea`).
+- **Prøve:** `BEGIN;` + blok + verify-enhed + `ROLLBACK;` → `OK: datograenser-564` inde i transaktionen; md5/ACL uændret
+  bagefter (`PROEVE_OK`).
+- **DDL:** blokken alene med `psql -1` → `DDL OK`; `NOTIFY pgrst, 'reload schema'`; verify-enheden grøn (`DEPLOY_OK`).
+  Efter: `red_edit_oplysning(…,date,date,text)` md5 `ed55a4a4b709e426d5969813c6f327af`,
+  `red_opret_person(…,date,date,text,date,date,text)` md5 `5def1b235db527ded58f0351e9f80a6b` (= den lokale øvelse), begge
+  ACL `postgres=X/postgres,authenticated=X/postgres`; anon og service_role uden EXECUTE (målt med `has_function_privilege`).
+- **`get_advisors` (security):** ingen nye fundtyper; de to funktioner står kun i den kendte kategori
+  `authenticated_security_definer_function_executable` (som alle `red_*`), ikke i anon-kategorien.
+- **Web:** PR #571 må merges nu (DDL'en er i prod; den gamle web virker også mod de nye signaturer).
+
+**Hvad det retter:** retter redaktøren en dato i Redaktion, beholder den nye påstand i dag den gamle datos
+grænser (`date_min`/`date_max`/`date_qualifier`) — fx bliver »1777« rettet til »1778« stående med 1777's grænser og
+tæller forkert i »på denne dag« og sortering. »Opret person« gemmer fødsel og død helt uden grænser. Efter blokken
+bruger `red_edit_oplysning` de grænser, web sender (afledt af teksten med samme læser som importen,
+`normaliserOcrDato`), når datoteksten ændres; `red_opret_person` sender fødslens og dødens grænser videre.
+
+**Grundlag:** issue #564; web-delen af grænserne for opret/tilføj er i main (#568), datofeltet ved redigering i PR #570.
+Blokken står sidst i `db-migrations.sql` mellem `-- BEGIN datograenser-564` og `-- END datograenser-564`;
+opgraderingstest `tests/sql/test-datograenser-upgrade.sh`, fortrydelsestest `tests/sql/test-datograenser-fortryd.sh`
+(begge i CI, writer-jobbet, base `65c97c27`).
+
+- **Grænsereglen i `red_edit_oplysning`** (10 argumenter; `p_date_min`, `p_date_max`, `p_date_qualifier` sidst med
+  standardværdi, så gamle kald virker uændret):
+  1. datoteksten er ændret (`p_date_raw` sat og forskellig fra den gamle): de medsendte grænser bruges, også NULL (web
+     forstod ikke teksten); de gamle kopieres aldrig;
+  2. datoteksten er uændret (eller `p_date_raw` NULL), den gamle påstand har hverken `date_min` eller `date_max`, og der
+     er medsendt mindst én grænse: de medsendte udfylder (fx en redaktørdato uden grænser, der gemmes igen);
+  3. ellers beholdes de gamle grænser og kvalifikator — det beskytter importens grænser udledt af konteksten (fx
+     »22. febr. s.å.«), som web ikke kan genskabe.
+  De medsendte grænser valideres altid før ændringssættet med `private.kraev_gyldig_datering` (omvendt interval og ukendt
+  kvalifikator afvises med SQLSTATE 22023, som `red_upsert_fakta`/`red_opret_fakta`). `date_certainty` arves som før kun
+  ved uændret datotekst.
+- **`red_opret_person`** (12 argumenter; `p_foedt_date_min/_max/_qualifier`, `p_doed_date_min/_max/_qualifier` sidst):
+  sender grænserne videre til `red_upsert_fakta`, som validerer dem. Ellers uændret.
+- **Ingen data ændres.** Eksisterende påstande uden grænser (13 redaktør-datopåstande i prod, målt 2/12, heraf 1 læsbar:
+  assertion 8498) får først grænser, når de gemmes igen (regel 2).
+- **Mobil:** mobilen sender stadig kun `p_date_raw` ved redigering. Efter blokken får en ændret dato fra mobilen derfor
+  NULL-grænser i stedet for den gamle datos grænser (regel 1) — tilsigtet: forkerte grænser er værre end ingen.
+
+**Runbook:**
+
+- **Rækkefølge:** DDL i prod FØR web-PR'en merges (Vercel deployer main ~3 min efter merge; den nye web sender de nye
+  parametre, som PostgREST ellers ikke kender, så gem af en dato og »Opret person« med en dato ville fejle). Den gamle
+  web virker også mod de nye signaturer. Prod-ceremoni fra main tager alt i main med: tjek `origin/main` for parallelle
+  DB-ændringer før deploy.
+- **Udgangspunkt:** prods SQL-base er `65c97c27` (prod efter §70). Opgraderingstesten køres mod den:
+  `bash tests/sql/test-datograenser-upgrade.sh <ny-lokal-base> 65c97c27`.
+- **Blokken:** sha256 `6232d9daed34173d76701e74ec89c682571069c752c81968eb6b7848d8bd5944` (116 linjer), målt som
+  `awk '$0=="-- BEGIN datograenser-564"{p=1} p{print} $0=="-- END datograenser-564"{p=0}' db-migrations.sql | shasum -a 256`.
+  Mål igen på den merge-klare gren; afviger hashen, er blokken ændret siden prøven. Kør KUN blokken, aldrig hele
+  `db-migrations.sql` eller `db-rls.sql`.
+- **Verify-enheden** `datograenser-564` (`db-verify.sql`, `-- BEGIN-VERIFY datograenser-564` … `-- END-VERIFY
+  datograenser-564`) er prøvens og efterkontrollens tjek. Den læser kun kataloget og kaster
+  `VERIFY_FAILED: datograenser-564: …` ved første afvigelse; grøn giver den præcis én linje
+  `NOTICE:  OK: datograenser-564 — …`. Udtræk:
+  `awk '$0=="-- BEGIN-VERIFY datograenser-564"{p=1} p{print} $0=="-- END-VERIFY datograenser-564"{p=0}' db-verify.sql`.
+  Den tjekker: de to nye signaturer findes, og de ældre (`red_edit_oplysning` med 4 og 7 argumenter, `red_opret_person`
+  med 6) er væk (præcis én overload pr. navn); kun `authenticated` (og ejeren) har EXECUTE; kroppene har reglen
+  (`private.kraev_gyldig_datering` på de medsendte grænser, valg via `v_graenser_fra_kald`, ingen ubetinget kopi af
+  `v_old.date_min`, og `red_opret_person` sender begge sæt grænser videre). Opgraderingstesten viser, at enheden er rød
+  på 65c97c27-basen, grøn på frisk base, efter blokken (én og to gange) og efter hele migrationen, og at den fanger
+  prods kroppe lagt under de nye signaturer.
+  Enheden `kildevaelger-389` (§70's efterkontrol) godtager nu både den 7- og den 10-argument-form af
+  `red_edit_oplysning`, så den er grøn i prod både før og efter blokken.
+- **Forhåndstjek:** kør enheden alene i prod FØR blokken. Den skal være rød med
+  `VERIFY_FAILED: datograenser-564: public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text) mangler`.
+  **Mål desuden ACL og funktions-md5 read-only i prod, FØR backup og prøve** (fortrydelsen sammenlignes med det):
+  ```sql
+  SELECT p.oid::regprocedure AS sig, p.proacl, md5(pg_get_functiondef(p.oid)) AS md5
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname IN ('red_edit_oplysning','red_opret_person')
+   ORDER BY 1;
+  ```
+  **Målt i prod før blokken (2/12)** (read-only; kun én overload pr. navn). Samme md5 er målt på en lokal base bygget
+  som prod fra `65c97c27`, og fortrydelsestesten kræver dem:
+
+  | Funktion | md5 af `pg_get_functiondef` | ACL |
+  |---|---|---|
+  | `red_edit_oplysning(bigint,text,text,text,bigint,text,boolean)` | `c34f54d8833afe93301d637eaeef4f45` | postgres, authenticated |
+  | `red_opret_person(text,text,boolean,text,text,text)` | `066a949ace252dcb7ff86d5cd015d5a4` | postgres, authenticated |
+
+  **Gentag målingen lige før DDL'en** (efter prøven). Enhver forskel fra tabellen betyder: stop.
+- **Backup:** `pg_dump -Fc` til `~/.private/…` (chmod 600, uden for repo) FØR DDL; noter sha256 her.
+- **Prøve:** `BEGIN;` + blokken + enheden + `ROLLBACK;` i én forbindelse i prod. Enheden skal give sin OK-linje inde i
+  transaktionen; alene bagefter skal den være rød igen. Via Supabase-MCP (`supabase-write` `apply_migration`, fx navn
+  `datograenser_564_proeve`): blokken ordret, verify-enheden, derefter `DO $$ BEGIN RAISE EXCEPTION
+  'DATOGRAENSER_PROEVE_OK'; END $$;` — forventet udfald er netop den fejl; bagefter `list_migrations` (ingen ny post) og
+  md5/ACL uændret.
+- **DDL:** blokken alene med `psql -1` (`lock_timeout` 2 s, `statement_timeout` 30 s sættes og nulstilles af blokken),
+  eller `apply_migration` (navn `datograenser_564`) med blokken byte-identisk med sha256'en. Prod-skrivning køres af
+  projektejerens shell (klassifikatoren blokerer psql-writes fra agenten).
+- **Efter:** `NOTIFY pgrst, 'reload schema'` (signaturerne er ændret, så PostgREST skal genindlæse skemacachen);
+  enheden igen (uden rollback) med OK-linjen; md5/ACL-forespørgslen: kun de nye signaturer, kun `authenticated` +
+  `postgres`; `get_advisors` (security og performance) uden nye fundtyper (blokken opretter ingen tabeller; de nye
+  signaturer står i den kendte kategori SECURITY DEFINER-RPC'er kaldbare af authenticated, som før).
+- **Fortrydelse:** `docs/runbooks/2026-12-02-datograenser-564-fortryd.sql`, sha256
+  `f9bb0414921da29081c845dda3b7cc170a257d143912a0d7c6e7728a9f5e70c2` (135 linjer; mål igen med `shasum -a 256`).
+  Afprøvet af `tests/sql/test-datograenser-fortryd.sh <base> 65c97c27` (CI, writer-jobbet, efter opgraderingstesten).
+  - **Hvad den gør:** en vagt (`DATOGRAENSER_FORTRYD_IKKE_DEPLOYET`, SQLSTATE 55000, når blokken ikke er i basen);
+    DROP af de to nye signaturer; genskaber `red_edit_oplysning` (7 argumenter) og `red_opret_person` (6) med kroppe
+    trukket med `pg_get_functiondef` fra en base bygget som prod, og ACL som i 65c97c27 (kun `authenticated`).
+  - **Testen viser:** kataloget efter blok + fortryd er lig kataloget før blokken (`check-catalog-parity.sh`, ingen
+    undtagelser); md5 og ACL er de målte prod-værdier i tabellen ovenfor; enheden rød igen med `… mangler`; gamle kald
+    virker (`GAMLE_KALD_OK: 4`); den gamle writer håndterer en rettelse med grænser skrevet efter blokken; en anden
+    kørsel fejler rent; blok → fortryd → blok giver samme katalog som første blok.
+  - **Rækkefølge med §70:** begge blokke ændrer `red_edit_oplysning`. Efter denne blok stopper kildevælgerens
+    fortrydelse (`docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql`) sig selv med
+    `KILDEVAELGER_FORTRYD_IKKE_DEPLOYET`, fordi prod ikke længere har §70's 7-argument-form. Skal kildevælgeren rulles
+    tilbage, fortrydes **først denne blok, derefter §70** (omvendt rækkefølge af deploy).
+  - **Data efter blokken bliver stående** (påstande med grænser fra web). Efter fortrydelsen kopierer
+    `red_edit_oplysning` igen de gamle grænser ved ændret tekst, og »Opret person« gemmer igen uden grænser.
+  - **Web:** den nye web sender de nye parametre. Fortryd derfor kun før web-PR'en er merget, eller sammen med en
+    tilbagerulning af web på Vercel; ellers fejler gem af en dato og »Opret person« med en dato.
+  - **Kørsel (kun på projektejerens ja):** backup-dump først; `psql -X -1 -v ON_ERROR_STOP=1 -f
+    docs/runbooks/2026-12-02-datograenser-564-fortryd.sql`, eller `apply_migration` med filens indhold (ikke
+    `execute_sql`, der er read-only). Bagefter `NOTIFY pgrst, 'reload schema'`, og enheden alene skal være rød med
+    `… mangler`.
+  - **Prøve først (rulles tilbage), ad samme vej:** filens indhold efterfulgt af sentinel-blokken nedenfor i ÉT
+    `apply_migration` (eller `psql -1`). Den skal fejle med `DATOGRAENSER_FORTRYD_PROEVE_OK`; alt rulles tilbage, og
+    verify-enheden alene er bagefter stadig grøn. Testen skærer blokken ud herfra og kører præcis den form:
+    ```sql
+DO $proeve_564$
+BEGIN
+  IF to_regprocedure('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean)') IS NULL
+     OR to_regprocedure('public.red_opret_person(text,text,boolean,text,text,text)') IS NULL
+     OR to_regprocedure('public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)') IS NOT NULL
+     OR to_regprocedure('public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'DATOGRAENSER_FORTRYD_PROEVE_FEJL: fortrydelsen gav ikke de gamle funktioner';
+  END IF;
+  RAISE EXCEPTION 'DATOGRAENSER_FORTRYD_PROEVE_OK: de gamle funktioner er tilbage (rulles tilbage)';
+END $proeve_564$;
+    ```
+  - Gamle klienter virker fortsat efter blokken (de nye parametre står sidst med standardværdi), så fortrydelse er kun
+    nødvendig ved en fejl i selve blokken. Sikkerhedsnettet ud over filen er backup-dumpet.
+
+## 70. Kildevælgeren i Redaktion (#389) — blok `kildevaelger-389` — LIVE i prod (2026-12-02)
+
+**Kørt 2/12 (00:05 UTC)** efter projektejerens ja, fra projektejerens shell (`!`): Supabase-MCP-skrivning var ikke
+tilgængelig i sessionen (`supabase-write` ikke indlæst; claude.ai-connectoren hører til en anden organisation). Læsninger
+via den read-only `supabase`-MCP. Script (job-tmp, ikke i repo): udtrækker blok og verify-enhed fra grenen, kræver
+blok-sha `571972a9…0015` og præcis ét flag (`--proeve` / `--jeg-mener-det`); forbindelse fra `~/.Renviron`.
+
+- **CI:** grøn i alle 8 jobs på `1cfdebff` (inkl. opgraderings- og fortrydelsestesten fra `e1f642ce`).
+- **Forhåndstjek (2/12, MCP læsning):** ingen DB-drift i `origin/main`; md5/ACL for de ni funktioner = tabellen nedenfor
+  præcis; ingen hjælpere; verify-enheden rød med `… red_upsert_fakta(…,bigint,text,boolean) mangler`.
+- **Backup:** `~/.private/kildevaelger-389/daa-prod-20261201230455Z-foer-kildevaelger-389.dump` (pg_dump -Fc, 21,5 MB,
+  mode 600, sha256 `89b1a05a9f155f66cf231f116d45bff6c9850b202e0dcaaea1457f3dbd65fc43`).
+- **Prøve (00:04 UTC):** `BEGIN;` + blok + verify-enhed + `ROLLBACK;` → `OK: kildevaelger-389` inde i transaktionen;
+  enheden alene bagefter rød igen; md5/ACL uændret efter prøven.
+- **DDL (00:05 UTC):** blokken alene med `psql -1` → `DDL OK`; `NOTIFY pgrst, 'reload schema'`; verify-enheden grøn
+  (`OK: kildevaelger-389 — …`).
+- **Efter (MCP læsning):** de fire writers har kun de nye signaturer (kun `authenticated` + `postgres`);
+  `public_person_facts` anon+authenticated; `private.source_pdf_side` og `private.red_kildecitation` kun `postgres`;
+  `red_ret_ocr_paastand` beholder prods `service_role`-ret. `get_advisors`: ingen nye fundtyper — de nye signaturer står
+  i de kendte kategorier (SECURITY DEFINER-RPC'er kaldbare af anon/authenticated, som før blokken); hjælperne giver ingen
+  fund; performance uændret.
+- **Målt som anon** (`public_person_facts`, 50 afdøde personer, 3 gentagelser): før 1310 (koldt) / 129 / 128 ms, 215
+  rækker; efter 237 / 139 / 134 ms, 215 rækker, 0 uden `udgavens_ord` (ingen redaktør-vurderinger endnu). 20 levende
+  id'er som anon: 0 rækker.
+- **Web:** PR #566 må merges nu (DDL'en er i prod; den gamle web virker også mod de nye signaturer).
+
+**Runbook (som brugt):** **Grundlag:** beslutning
+`docs/decisions.md` 2026-12-01 (#389), spec `docs/superpowers/specs/2026-12-01-kildevaelger-redaktion-design.md`, plan
+`docs/superpowers/plans/2026-12-01-kildevaelger-redaktion.md`. Blokken står sidst i `db-migrations.sql` mellem
+`-- BEGIN kildevaelger-389` og `-- END kildevaelger-389`; opgraderingstest `tests/sql/test-kildevaelger-upgrade.sh`.
+
+- **Rækkefølge:** DDL i prod FØR web-PR'en merges (Vercel deployer main ~3 min efter merge; den nye web kalder de nye
+  signaturer). Prod-ceremoni fra main tager alt i main med: tjek `origin/main` for parallelle DB-ændringer før deploy.
+- **Udgangspunkt:** prods SQL-base er `e1f642ce` (prod efter §69). Opgraderingstesten køres mod den:
+  `bash tests/sql/test-kildevaelger-upgrade.sh <ny-lokal-base> e1f642ce`.
+- **Blokken:** sha256 `571972a9a6dddca135fddc21bcd54b1d0609ffbfa095ad5e743dd2cc3aaf0015` (1.173 linjer), målt som
+  `awk '$0=="-- BEGIN kildevaelger-389"{p=1} p{print} $0=="-- END kildevaelger-389"{p=0}' db-migrations.sql | shasum -a 256`.
+  Mål igen på den merge-klare gren; afviger hashen, er blokken ændret siden prøven. Kør KUN blokken, aldrig hele
+  `db-migrations.sql` eller `db-rls.sql`.
+- **Verify-enheden** `kildevaelger-389` (`db-verify.sql`, `-- BEGIN-VERIFY kildevaelger-389` … `-- END-VERIFY
+  kildevaelger-389`) er prøvens og efterkontrollens tjek. Den læser kun kataloget og kaster
+  `VERIFY_FAILED: kildevaelger-389: …` ved første afvigelse; grøn giver den præcis én linje
+  `NOTICE:  OK: kildevaelger-389 — …`. Udtræk:
+  `awk '$0=="-- BEGIN-VERIFY kildevaelger-389"{p=1} p{print} $0=="-- END-VERIFY kildevaelger-389"{p=0}' db-verify.sql`.
+  Den tjekker:
+  - de fire writers' nye signaturer findes, og de gamle 9-/7-/9-/4-argument-former er væk (præcis én overload pr. navn,
+    også af `public_person_facts`);
+  - writerne kan kun kaldes af `authenticated` (ikke PUBLIC, anon eller service_role) og bygger citationen med
+    `private.red_kildecitation`;
+  - `uforanderlig IS NOT FALSE` i `red_person_grid_udsnit`, `red_ret_ocr_felt`, `red_ret_ocr_paastand` og
+    `public_person_facts`, og vagten `PAASTAND_IKKE_KILDEPAASTAND` i `red_ret_paastand`;
+  - `udgavens_ord` er sidste OUT-kolonne i `public_person_facts`, som anon og authenticated kan kalde;
+  - hjælperne `private.source_pdf_side` og `private.red_kildecitation` findes uden klient-EXECUTE.
+  Opgraderingstesten viser, at enheden er rød på e1f642ce-basen og grøn på frisk base, efter blokken (én og to gange) og
+  efter hele migrationen. Den fanger også prods `red_ret_paastand` uden vagten, når alt andet er på plads. CI kører
+  enheden som en del af hele `db-verify.sql`.
+- **Forhåndstjek:** kør enheden alene i prod FØR blokken. Den skal være rød med
+  `VERIFY_FAILED: kildevaelger-389: public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean) mangler`.
+  På e1f642ce-basen er hvert af enhedens tjek rødt før blokken, undtagen anon/authenticated på `public_person_facts`:
+  0 af 4 nye signaturer, 4 af 4 gamle, ingen writer kalder `red_kildecitation`, ingen af de fem kroppe har
+  import-reglen, `public_person_facts` slutter med `citation_label`, og ingen hjælpere. Tjekket af læserens grants er
+  en regressionsvagt (sand før og efter). Tjek også, at intet nyt ændringssæt er kommet siden §69.
+  **Mål desuden ACL og funktions-md5 read-only i prod, FØR backup og prøve** — blokken ødelægger beviset (fortrydelsens
+  ACL og kroppe sammenlignes med det):
+  ```sql
+  SELECT p.oid::regprocedure AS sig, p.proacl, md5(pg_get_functiondef(p.oid)) AS md5
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE (n.nspname = 'public' AND p.proname IN ('red_upsert_fakta','red_tilfoej_oplysning','red_opret_fakta',
+          'red_edit_oplysning','public_person_facts','red_person_grid_udsnit','red_ret_ocr_felt',
+          'red_ret_ocr_paastand','red_ret_paastand'))
+      OR (n.nspname = 'private' AND p.proname = 'red_kildecitation')
+   ORDER BY 1;
+  ```
+  **Målt i prod før blokken (1/12)** (read-only, koordinatoren; ingen `private.red_kildecitation`):
+
+  | Funktion | md5 af `pg_get_functiondef` | ACL |
+  |---|---|---|
+  | `public_person_facts(bigint[])` | `3b5e01943ac20b149c68d4582157f2f6` | postgres, anon, authenticated |
+  | `red_edit_oplysning(bigint,text,text,text)` | `2a629b5925258b3e4e7ad8017e06bfed` | postgres, authenticated |
+  | `red_opret_fakta(text,bigint,text,text,date,date,text,text,text)` | `7e1c00c667334c3d26a5ef148cf048d4` | postgres, authenticated |
+  | `red_person_grid_udsnit(bigint,integer,bigint)` | `2c5a6f151484353cd82f98c1031d28f3` | postgres, authenticated |
+  | `red_ret_ocr_felt(bigint,text,text,text,text,jsonb,text,text)` | `4c8f50f968a4ad72fcccbea988c645e7` | postgres, authenticated |
+  | `red_ret_ocr_paastand(bigint,jsonb,jsonb)` | `e4f44567d2cf3868edab8dbc7b315404` | postgres, **service_role**, authenticated |
+  | `red_ret_paastand(bigint,jsonb,text,uuid,jsonb)` | `174a4310386166e1c9c77f11a978d0c4` | postgres, authenticated |
+  | `red_tilfoej_oplysning(bigint,text,date,date,text,text,text)` | `f477c713af75efc73c6c29219249bfe6` | postgres, authenticated |
+  | `red_upsert_fakta(text,bigint,text,text,date,date,text,text,text)` | `2a008e493379fba52a6d7a4915651fe8` | postgres, authenticated |
+
+  `service_role`-retten på `red_ret_ocr_paastand` kommer ikke fra repo'et; blokken og fortrydelsen bevarer den via
+  CREATE OR REPLACE. **Gentag målingen lige før DDL'en** (efter prøven, se MCP-vejen). Enhver forskel fra tabellen, eller
+  mellem målingen før og efter prøven, betyder: stop.
+- **Backup:** `pg_dump -Fc` til `~/.private/…` (chmod 600, uden for repo) FØR DDL; noter sha256 her.
+- **Prøve:** `BEGIN;` + blokken + enheden + `ROLLBACK;` i én forbindelse i prod. Enheden skal give sin OK-linje inde i
+  transaktionen. Kør enheden alene bagefter: den skal være rød igen (prøven er rullet tilbage). Øvet lokalt på en
+  e1f642ce-base: OK-linjen inde i transaktionen, rød igen efter `ROLLBACK`.
+- **Måling før:** `public_person_facts` som anon, `EXPLAIN ANALYZE`, 3 gentagelser (som #546), for fx 50 personer og for
+  alle synlige personer. Gem log under `~/.private/…`.
+- **DDL:** blokken alene med `psql -1` (`lock_timeout` 2 s, `statement_timeout` 30 s sættes og nulstilles af blokken).
+  Prod-skrivning køres af projektejerens shell (klassifikatoren blokerer psql-writes fra agenten).
+- **Efter:** `NOTIFY pgrst, 'reload schema'` (returtypen på en anon-RPC er ændret, så PostgREST skal genindlæse
+  skemacachen); enheden igen (uden rollback) med OK-linjen; `get_advisors` (security og performance) uden nye fund
+  (blokken opretter ingen tabeller).
+- **Vej via Supabase-MCP (projektejeren har godkendt):** læsning går gennem den read-only `supabase`-server
+  (`execute_sql`, `list_migrations`, `get_advisors`), skrivning gennem `supabase-write` (ber om tilladelse pr. kald).
+  `execute_sql` er read-only og kan derfor ikke køre prøven eller DDL'en. Rækkefølge:
+  1. `git fetch` og tjek for parallelle DB-ændringer i `origin/main` (diff af `db-migrations.sql`, `schema.sql`,
+     `db-rls.sql`) og for nye ændringssæt i prod siden §69. Mål blokkens sha256 (se ovenfor).
+  2. Forhåndstjek: md5/ACL-forespørgslen (tabellen ovenfor) og verify-enheden `kildevaelger-389` alene. Enheden SKAL
+     være rød (`… red_upsert_fakta(…) mangler`). Enheden kan læses via `execute_sql` (den kun læser kataloget og
+     kaster).
+  3. Backup: `pg_dump -Fc` fra projektejerens shell eller sessionens shell til `~/.private/kildevaelger-389/`
+     (chmod 600; noter sha256 her). MCP kan ikke tage et dump. Er ingen shell tilgængelig, er Supabases egen daglige
+     backup eneste net; det er svagere (op til et døgn gammel, ikke dateret til kørslen), og projektejeren skal vide det,
+     før DDL'en køres.
+  4. Prøve via `supabase-write` `apply_migration` (fx navn `kildevaelger_389_proeve`): blokken ordret, derefter
+     verify-enheden, derefter `RAISE EXCEPTION 'KILDEVAELGER_PROEVE_OK'` (fx `DO $$ BEGIN RAISE EXCEPTION
+     'KILDEVAELGER_PROEVE_OK'; END $$;`). Forventet udfald er netop den fejl; intet commit'es. Enhedens OK-linje
+     (NOTICE) ses ikke nødvendigvis gennem MCP; at sentinelen nås betyder, at enheden ikke kastede før den.
+  5. Efter prøven: `list_migrations` (ingen ny post) og md5/ACL-forespørgslen skal være uændrede i forhold til
+     forhåndstjekket; det beviser, at intet blev efterladt. Forskel = stop.
+  6. DDL: `supabase-write` `apply_migration` (navn `kildevaelger_389`) med blokken alene, byte-identisk med sha256'en.
+  7. `NOTIFY pgrst, 'reload schema'` (kan køres som `apply_migration` med kun den sætning).
+  8. Verify-enheden alene skal være grøn. `execute_sql` er read-only, men enheden kun læser kataloget, så den kan køres
+     dér; virker det ikke, køres den som `apply_migration`-DO-blok (som ikke ændrer noget). OK-linjen er en NOTICE, så
+     intet kast = grøn.
+  9. md5/ACL-forespørgslen igen: de ni funktioner skal have nye md5-værdier, og kun `authenticated` (plus
+     `postgres`, og `service_role` på `red_ret_ocr_paastand`) må have EXECUTE på writerne, anon+authenticated på
+     `public_person_facts`.
+  10. `get_advisors` security og performance: ingen nye fund ud over det tilsigtede (nye `private`-hjælpere uden
+      klient-EXECUTE giver ingen). Samme efter en eventuel fortrydelse.
+  11. Anon-måling af `public_person_facts` (se Måling efter) og stikprøve, at ingen levende lækkes.
+- **Måling efter:** samme `EXPLAIN ANALYZE` som før, 3 gentagelser; sammenlign. Tjek som anon, at ingen levende lækkes.
+- **Fortrydelse:** `docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql`, sha256
+  `b30cafb60454fa766d7cfc6f3d836fb72e4c16070283b2999bee26e97f9a0ff5` (1.043 linjer; mål igen med `shasum -a 256`).
+  Afprøvet af `tests/sql/test-kildevaelger-fortryd.sh <base> e1f642ce` (CI, writer-jobbet, efter opgraderingstesten).
+  - **Hvad den gør:** dropper de fire nye writer-signaturer og `public_person_facts(bigint[])` (returtypen er ændret),
+    genskaber de gamle 9-/7-/9-/4-argument-writers og den gamle `public_person_facts` med deres ACL fra e1f642ce,
+    lægger de gamle kroppe på `red_person_grid_udsnit`, `red_ret_ocr_felt`, `red_ret_ocr_paastand` og `red_ret_paastand`
+    (CREATE OR REPLACE, så prods egne rettigheder bevares — fx `service_role`'s EXECUTE på `red_ret_ocr_paastand`)
+    og dropper til sidst hjælperne. Kroppene er trukket med `pg_get_functiondef` fra en base bygget som prod.
+  - **Testen viser:** kataloget efter blok + fortryd er lig kataloget før blokken (`check-catalog-parity.sh`, ingen
+    undtagelser; prods `service_role`-ret på `red_ret_ocr_paastand` efterlignes og bevares); verify-enheden er rød igen
+    med `… public.red_upsert_fakta(…,bigint,text,boolean) mangler`; gamle kald virker (`GAMLE_KALD_OK: 7`); den gamle
+    læser og en gammel writer håndterer en »min vurdering« skrevet efter blokken; blok → fortryd → blok giver samme
+    katalog som første blok.
+  - **Anden kørsel fejler rent:** en vagt øverst kaster `KILDEVAELGER_FORTRYD_IKKE_DEPLOYET` (SQLSTATE 55000), når
+    blokken ikke (helt) er i basen; transaktionen rulles tilbage, og kataloget er uændret (afprøvet).
+  - **Data efter blokken bliver stående** (citationer med `source_id`, `side` og `kvalitet`; redaktørens påstande med
+    `uforanderlig = false`). De gamle funktioner ignorerer `kvalitet` og mangler reglen `uforanderlig IS NOT FALSE`:
+    efter fortrydelsen læses en redaktørbundet »min vurdering« som bogens ord, og en redaktørpåstand kan igen vælges og
+    rettes som importens i OCR-arket, OCR-rettelserne og `red_ret_paastand`.
+  - **Web:** den nye web kalder de nye signaturer. Fortryd derfor kun før web-PR'en er merget, eller sammen med en
+    tilbagerulning af web på Vercel; ellers fejler Redaktions gem.
+  - **Kørsel (kun på projektejerens ja):** backup-dump først. Filen har ingen BEGIN/COMMIT og skal køre i én
+    transaktion: `psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-01-kildevaelger-389-fortryd.sql`, eller via
+    Supabase-MCP (`supabase-write`) som `apply_migration` med filens indhold. Ikke `execute_sql`, der kører i en
+    read-only transaktion. **Atomicitet:** at et fejlet `apply_migration` ruller alt tilbage, er set, ikke
+    dokumenteret: rollback-sentinel-prøverne i prod ved §64 og §68, og `docs/changelog.md`, entry »Mediehåndtering fase
+    1+2 + levende feed fase 2-3 + K2 selektiv publicering — LIVE i prod (2026-07-20)«, sidste afsnit (MCP-forbindelsen
+    faldt midt i et `apply_migration`; hele kaldet rullede tilbage). `apply_migration` er lukket kildekode, så en
+    ikke-atomisk worst case kan ikke udelukkes; værnet er `list_migrations` + md5/ACL før og efter prøven.
+  - **Prøve først (rulles tilbage), ad samme vej:** filens indhold efterfulgt af sentinel-blokken nedenfor i ÉT
+    `apply_migration` (eller `psql -1`). Den skal fejle med `KILDEVAELGER_FORTRYD_PROEVE_OK`; alt rulles tilbage, og
+    verify-enheden alene er bagefter stadig grøn. Samme værn som ved blokkens prøve: `list_migrations` og md5/ACL
+    (tabellen under Forhåndstjek) uændrede før og efter prøven; efter en rigtig fortrydelse også `get_advisors`. Testen skærer blokken ud herfra og kører præcis den form:
+    ```sql
+DO $proeve_389$
+BEGIN
+  IF to_regprocedure('public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text)') IS NULL
+     OR to_regprocedure('public.red_edit_oplysning(bigint,text,text,text)') IS NULL
+     OR to_regprocedure('public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean)') IS NOT NULL
+     OR to_regprocedure('private.red_kildecitation(bigint,text,boolean,text)') IS NOT NULL
+     OR (SELECT p.proargnames[array_upper(p.proargnames,1)] FROM pg_proc p
+          WHERE p.oid = to_regprocedure('public.public_person_facts(bigint[])')) IS DISTINCT FROM 'citation_label' THEN
+    RAISE EXCEPTION 'KILDEVAELGER_FORTRYD_PROEVE_FEJL: fortrydelsen gav ikke de gamle funktioner';
+  END IF;
+  RAISE EXCEPTION 'KILDEVAELGER_FORTRYD_PROEVE_OK: de gamle funktioner er tilbage (rulles tilbage)';
+END $proeve_389$;
+    ```
+  - **Efter:** `NOTIFY pgrst, 'reload schema'`, og enheden alene skal være rød med `… mangler`.
+  - **Sammenligning med prod:** fortrydelsens ACL og kroppe sammenlignes med tabellen under Forhåndstjek (målt før
+    blokken); samme forespørgsel på en e1f642ce-base. Kendt forskel: prod giver `service_role` EXECUTE på
+    `red_ret_ocr_paastand`; den bevares af blok og fortryd.
+  - Gamle klienter virker fortsat efter blokken (de nye parametre står sidst med standardværdi; `GAMLE_KALD_OK: 7`), så
+    fortrydelse er kun nødvendig ved en fejl i selve blokken. Sikkerhedsnettet ud over filen er backup-dumpet.
+
+## 69. Henvisnings- og fejlposter markeres som data (#541) — LIVE i prod (2026-12-01)
+
+**Grundlag:** PR #563, beslutning `docs/decisions.md` 2026-12-01 (#541 rest), spec
+`docs/superpowers/specs/2026-12-01-henvisningsposter-design.md`, plan `docs/superpowers/plans/2026-12-01-henvisningsposter.md`,
+runbook `docs/runbooks/2026-12-01-henvisningsposter.{sql,md}`. Projektejeren godkendte oversigtsfoldningen i preview før DDL.
+
+- **DDL (via MCP, efter projektejerens udtrykkelige ja):** blokken `henvisningsposter` alene i én transaktion
+  (`lock_timeout` 2 s; 178 linjer, sha256 `f4deca95…`).
+  - Ny: vocab-rollerne `henviser_til` og `fejlpost_af`; `red_marker_post(bigint,bigint,text,bigint,text)` (EXECUTE kun
+    `authenticated`); trigger `trg_postmarkering_vagt` (BEFORE: rolle, dublet, kæde) og constraint-trigger
+    `trg_postmarkering_udskudt` (DEFERRABLE INITIALLY DEFERRED: komponent, koordinat, kilde); `private.postmarkering_tjek`.
+  - Efter: verify-enheden `henvisningsposter` grøn; `get_advisors`: kun det tilsigtede
+    `authenticated_security_definer_function_executable` for `red_marker_post`, intet nyt i performance.
+- **MÅL:** alle forudsætninger grønne. Oversigtsmængden set som redaktør er 14 (de 12 offentlige + 967 og 1014, som er
+  staged), og klientreglen = `private.overview_mention_narratives`; runbookens forventning rettet (e5ec74ab).
+- **Data:** PRØVE (rullet tilbage) og SKRIV (COMMIT) via MCP efter projektejerens ja.
+  - Ændringssæt **7577** `red_samme_som(58, 137)` (relation 3937; Gottschalk I-29 → II-1, 137 får forældre) og
+    **7578–7583** `red_marker_post`: `henviser_til` 178→298, 255→392, 1772→1035, 58→137 (relationer 3938–3941, kilde =
+    udgaven + postens ordlyd) og `fejlpost_af` 1355→1359, 1235→1237 (3942–3943, redaktionens begrundelse).
+  - Efter: hver markering med én påstand, én afklaret konklusion og én citation (md5 = postteksten); 0 regelbrud, 0 uden
+    kilde; anon ser 6; oversigtsmængden uændret.
+- **Fortryd:** `red_fortryd_change_set(7583)` … `(7577)`, nyeste først (fortrydes samme_som 7577 før 7581, bliver
+  markeringen 58→137 stående uden komponent; klienten ignorerer den, men verify-reglen for komponent tjekkes kun ved
+  skrivning).
+
+## 68. 1939's datoer får læste grænser (#409) — LIVE i prod (2026-12-01)
+
+**Grundlag:** PR #560 (merget `79a79c3d`), beslutning `docs/decisions.md` 2026-12-01 (#409), spec
+`docs/superpowers/specs/2026-12-01-dato-409-design.md`, plan `docs/superpowers/plans/2026-12-01-dato-409.md`, hash-bundet
+`tools/dato-409/plan.json` (1.055 påstande, 683 personer/familier, `kilde_hash` `b4e40ba5…`).
+
+- **Læsekopi:** `~/.private/dato-409/daa-prod-20261201115412-laes-409-maaling.dump` (sha256 `15504a89…`); prod var
+  uændret (sidste ændringssæt 6203) til kørslen, så dumpet er også backup.
+- **DDL (via MCP):** rollback-prøve af den ordrette blok `dato-409` sammen med verify-enheden (md5 for funktion
+  `518da276…` og CHECK `ea11fc58…` = generalprøvens), derefter `apply_migration dato_409`.
+  - Ny: `red_ret_datolaesning(bigint,jsonb,jsonb)`, EXECUTE kun `authenticated`; `paastand_korrektion_grund_check` +
+    `datolaesning-v1`.
+  - Efter: verify-enheden `dato-409` grøn; `get_advisors(security)`: kun det tilsigtede nye
+    `authenticated_security_definer_function_executable` (185 → 186).
+- **Data:** projektejeren kørte `docs/runbooks/2026-12-01-dato-409-proeve.sql` (rullet tilbage, alle kontroller grønne)
+  og `…-dato-409.sql` (én transaktion, COMMIT) med `psql-prod.zsh` (`!`).
+  - Ændringssæt **6887–7569** (683, ét pr. person eller familie); 1.055 `datolaesning-v1`-journalrækker.
+  - Efter: 0 påstande afviger fra journalens `efter`; `date_raw` uændret; 0 levende/private personer berørt.
+    Eksempel: assertion 13833 »25 Marts 1578« → 1578-03-25.
+  - Generalprøven (samme plan) viste 536 gyldige bindinger før = efter og kun `visning_floruit` ændret (8 personer).
+- **Ikke rørt (valg B):** 18 usikre læsninger og 138 relative eller årsløse datoer (»9 s. M.«, »29 Juni«); i #409.
+- **Fortryd:** `docs/runbooks/2026-12-01-dato-409-fortryd-proeve.sql`, så `…-fortryd.sql` (finder selv de ufortrudte
+  sæt; idempotent). Journalrækkerne står som fortrudt.
+
+## 67. Godsernes fase 2b (#471): 2018-20's tabte perioder og en udledt periode — DATA i prod (2026-12-01)
+
+**Grundlag:** spec `docs/superpowers/specs/2026-12-01-godser-471-fase2b-design.md`, projektejerens svar i forslagsarket
+(`tools/godser-471/svar_fase2b.json`), plan `tools/godser-471/plan_fase2b.json` (sha256 `e4e50c0a…7f85`), genereret
+runbook `docs/runbooks/2026-12-01-godser-fase2b.sql`. Ingen DDL (skrivevejen `red_ret_ejerforhold` er fra §64).
+
+- **Læsekopi:** dump `~/.private/godser-471/daa-prod-20261201071631-laes-fase2b-ark.dump` (sha256 `df337d8a…`); samme
+  tilstand som prod før kørslen (intet ændringssæt efter 6139), så dumpet er også backup.
+- **Prøve** i prod (`…-fase2b-proeve.sql`, ender med en forventet fejl og ruller tilbage): alle 32 forudsætninger og
+  slutkontrollen bestod. Kørt af projektejeren fra Claude Code (`!`), da klassifikatoren afviser psql-skrivning fra
+  agentens shell.
+- **Kørsel** (`…-fase2b.sql`, én transaktion, COMMIT): ændringssæt **6172–6203**, ét pr. række.
+  - 31 rækker fra bogens overskrift (DAA 2018-20 som kilde): bl.a. Wittenberg og Tresdorf »1667-†« (Otto),
+    Gaarz »1496-†«, Ziesendorf »-1428-«, »-1419-1428-« og »-1494-1534-«; brødtekstperioder (»Solgte 1414«) erstattet
+    af overskriftens (»-1414«).
+  - 1 udledt periode (relation 800, Wittenbergs nulevende ejer): »2002– (udledt af forgængerens død)« med
+    fritekstkilden »Udledt af redaktionen: forgængerens død (†2002)« (ingen udgave). Ikke synlig for gæster.
+- **Efter:** 0 relationer, hvor rolle/periode afviger fra den valgte påstand.
+- **Fortryd:** `docs/runbooks/2026-12-01-godser-fase2b-fortryd.md`: 6203 ned til 6172; fase 2b før fase 2 (§64).
+
+## 66. Publiceringsgatens opslag (#422 vej 1) — LIVE i prod (2026-12-01)
+
+**Grundlag:** PR #546, spec `docs/superpowers/specs/2026-11-30-publiceringsgate-opslag-design.md`, runbook
+`docs/runbooks/2026-11-30-publiceringsgate-opslag-prod.md`. Kørt efter projektejerens ja fra Mac'en med
+`~/.private/422-gate/prod.zsh` (Session pooler). Kun DDL på to views i `private`; ingen data, grants eller RLS.
+(§64 er godsernes fase 2, #544, og §65 #542/#545; begge kom i prod før denne blok.)
+
+- **Målt før (30/11, læsning):** 70 kald ramte gæsteloftet på 24 t (50 `public_person_bio_source_versions_v2`, 20
+  `public_haendelse_feed`); gaten ~5,9 ms pr. narrativ, heraf ~5,4 ms i `private.narrative_publication_state`.
+- **Forhåndstjek:** viewene havde DISTINCT ON-formen, de forventede kolonner og `security_invoker`.
+- **Prøve:** blokken og verify-enheden i én transaktion i prod, rullet tilbage. Verify-enheden var grøn.
+- **Backup:** `~/.private/422-gate/daa-prod-20261201064449Z-foer-gate-ddl.dump` (pg_dump -Fc, 21 MB).
+- **DDL:** kun blokken `publiceringsgate-opslag` (sha256 `62c10ae1…9dd263`), i én transaktion (`lock_timeout` 2 s,
+  `statement_timeout` 30 s, begge nulstillet til sidst i blokken). `private.source_record_placement_current` og
+  `private.source_persona_placement_current` slår nu den seneste beslutning op med `JOIN LATERAL … ORDER BY version
+  DESC LIMIT 1` (samme kolonner og rækker).
+- **Efter:** LATERAL-formen på begge, kolonner og `security_invoker` uændrede, verify-enheden `publiceringsgate-opslag`
+  OK. `get_advisors`: ingen fund om viewene og ingen nye typer fund (security og performance).
+- **Målt i prod efter (EXPLAIN ANALYZE, 3 gentagelser, læsning):** gaten over 1.094 publicerede narrativer 1,21 s
+  (før ~6,5 s); anon `bio_v2` med alle synlige personer 1,55-1,74 s (før 7,7 s); 50 personer med narrativ 0,36 s (før
+  0,7-1,2 s); hændelsesfeedets første side 0,30-0,33 s; koordinater 0,35-0,38 s (uændret); `person_facts` for 50
+  personer 0,13 s. Log: `~/.private/422-gate/prod-anvend-20261201064449Z.log`.
+- **Fortrydelse:** `~/.private/422-gate/fortryd.sql` (de to gamle views ordret; står også i runbooken). Ingen data.
+- **Opfølgning:** tæl `57014` på biografi- og hændelseskald efter en uge og afgør vej 2 (spec'ens tærskler).
+
+## 65. Samme person koblet til sin egen post (#542) og fødenavn rettet for 178 — DATA i prod (2026-11-30)
+
+**Grundlag:** projektejerens ja 30/11 efter prøve (DO-blok, der slutter med RAISE → rollback). Kørt via Supabase-MCP
+som redaktør: aktør = projektejerens redaktør-id fra ændringssæt 5893, `begin_change_set` med dækkende tekst. Ingen
+DDL, ingen backup (fortrydbart).
+
+- **Ændringssæt 5897** »Samlede Ludwig Ernst Adolph Detlev (V-121): 824 og 1673 koblet til egen post 417 (#542)«, 9
+  hændelser: `red_fjern_samme_som(1981)` (1673 → 824), `red_samme_som(824, 417)` og `red_samme_som(1673, 417)`.
+  Direkte kobling 824 → 417 afvises af invariant-triggeren (824 var kanonisk for 1673). Efter: 824, 1310 og 1673 →
+  417, én klynge med hans egen post som kanonisk. »Gift med« står én gang på prod-siden.
+- **Ændringssæt 5899** »Fødenavn rettet for 178: Reventlow …«, 3 hændelser: fact 12662 har nu valgt »Reventlow«. #521
+  havde givet ham »de Reventlou«, som er navnet, han blev adlet med (#537 variant A).
+- **Fortryd:** `red_fortryd_change_set(5897)` hhv. `red_fortryd_change_set(5899)`.
+- **Følge:** 417 har som 409 egen post og omtale i samme udgave. Visningen lægger omtalen ind under egen post (#541).
+
+## 64. Godsernes fase 2 (#471): årstal og ejerform fra parentesen — LIVE i prod (2026-11-30/12-01)
+
+**Grundlag:** PR #544 (merget `9ec2082f`), spec `docs/superpowers/specs/2026-11-30-godser-471-fase2-design.md`, plan
+`docs/superpowers/plans/2026-11-30-godser-471-fase2.md`, `docs/decisions.md` (#471, 2026-11-30). Godkendt plan
+`tools/godser-471/plan_fase2.json` (sha256 `c81695ac…23af`), bygget af projektejerens svar i forslagsarket.
+
+- **Generalprøve** på en læsekopi af prod (dump 2026-11-30, `kilde_hash` = prods): blokken alene i én transaktion,
+  verify grøn; planen 120 ændringssæt med grønne kontroller; hel fortryd baglæns gav alle tre hashes tilbage.
+- **DDL (2026-11-30):** blokken `godser-fase2` (sha256 `f7090a97…4423`) prøvet i prod i to dele med en
+  rollback-sentinel (funktions-md5 = generalprøvens), derefter `apply_migration godser_fase2`.
+  - Ordlisten `rolle` +4: `medejer`, `panthaver`, `forpagter`, `lejer`.
+  - Nye: `red_ret_ejerforhold(bigint,text,text)`, `red_nulstil_erhvervelsesmaade(bigint[])`.
+  - Genudstedt med de fem gods-roller oven på #533 (§62): `red_saet_estate`, `red_flyt_estate_relation`,
+    `red_sammenlaeg_estate`, `red_kopier_ejerforhold`.
+  - Efter: fingeraftryk af de seks funktioner + ordlisten `6a4c0a17…a75d` = generalprøvens; EXECUTE kun
+    `authenticated`; verify-enheden `godser-fase2` grøn; `get_advisors(security)`: kun den tilsigtede
+    `authenticated_security_definer_function_executable`.
+- **Merge** af #544 efter DDL'en (appens besiddelsesfilter er bagudkompatibelt).
+- **Backup før data:** `~/.private/godser-471/daa-prod-20261130230925-foer-fase2-data.dump` (sha256 `ca3d74b5…e378`).
+- **Data (2026-12-01):** `R/godser-fase2.R --proev-binding` (rullet tilbage) og `--jeg-mener-det`; 33,8 s.
+  - Ændringssæt **6020** (nulstilling af erhvervelsesmåden på 795 ejerforhold) og **6021–6139** (119 rettelser:
+    110 med periode, 9 kun rolle).
+  - Roller efter: ejer 782, medejer 6, panthaver 5, forpagter 2. Ejerforhold uden årstal 392 → 283.
+  - Kontroller grønne: 0 afvigelser mellem rolle/periode og valgt påstand, 0 hændelser på forpagter/lejer, +119
+    påstande, +119 citationer. Dobbeltlinjer (måling): 11 nye linjepar, hvor udgaverne er uenige (vises begge).
+  - Ny `kilde_hash`: estate `256608c9…`, relation `11297441…`, fase2 `aa8ba7d0…`.
+  - Log: `~/.private/godser-471/fase2-skriv-20261201T001235.json` (id'er og tal, mode 600).
+- **Fortryd:** `docs/runbooks/2026-11-30-godser-fase2-fortryd.md` med loggens id'er: 6139 ned til 6021, derefter 6020.
+  Fase 2 fortrydes før fase 1 (§61).
+
+## 63. Titel ud af navnet for én efternøler (person 852) — DATA i prod (2026-11-30)
+
+**Grundlag:** samme regel og skrivevej som afsnit 60 (`docs/runbooks/2026-11-28-titel-ud-af-navn.sql`). Person 852 var
+ikke kandidat 29/11, fordi projektejerens manuelle rettelser fra 20/11 allerede havde fjernet titlen fra navnet. Efter
+projektejerens tilbagerulning 30/11 (ændringssæt 5883-5891; bogens påstand 4213 igen valgt, OCR-rettet bindestreg i
+5888, titel-faktum fortrudt i 5891) stod titlen igen i navnet, nu som den eneste entydige af de 29 tilbageværende.
+Kørt via Supabase-MCP efter projektejerens ja: prøve (DO-blok, der slutter med RAISE → rollback), derefter skrivning
+med vagt på, at intet nyt ændringssæt var kommet til siden prøven. Aktør = projektejerens redaktør-id fra ændringssæt
+5891. Ingen backup (én person, fortrydbar).
+
+- **Ændringssæt 5893** »Titel ud af navnet (1 person: 852)«, 11 hændelser, via `red_upsert_fakta` med fritekst-kilden
+  »Udskilt af navnet i bogen (titel ≠ navn, decisions 2026-10-03 og 2026-11-28)«: navn »Beke Ahlefeldt-Laurvig« (ny
+  påstand; bogens 4213 bevaret), titel »Komtesse«, fødenavn »Ahlefeldt-Laurvig«. 5892 blev brugt af prøven.
+- **Efter:** `visning_navn` uden titelord, `visning_titel` = Komtesse; alle tre fakta afklarede.
+- **Tilbage med titel i navnet:** 28 afdøde + 1 levende, alle på afsnit 60's redaktørliste (16 »til <gods>«, 7 komma,
+  5 titel først/sidst).
+- **Fortryd:** `red_fortryd_change_set(5893)`.
+
+## 62. Godsernes fase 1, reviewets rester (#529) — LIVE i prod (2026-11-30)
+
+**Grundlag:** PR #533, `docs/decisions.md` (#471, linjen »Koblingsvagt uden for `relation`«). Kørt efter
+projektejerens ja fra Mac'en med `~/.private/godser-529/prod.zsh` (Session pooler; Supabase-MCP's `apply_migration` blev
+afvist af klassifikatoren). Kun DDL, ingen data.
+
+- **Målt før (læsning, 30/11):**
+  - 0 rækker i de syv tabeller peger på en af de 179 sammenlagte godser (måling a).
+  - 0 links i narrativ- og notetekst til en sammenlagt række (måling b).
+  - Prods tre RPC'er havde præcis fase 1-kroppene (md5 = `946be96f`).
+- **Prøve:** blokken og verify-enheden i én transaktion i prod, rullet tilbage. Verify-enheden var grøn.
+- **Backup:** `~/.private/godser-529/daa-prod-20261130074734Z-foer-rester-ddl.dump` (pg_dump -Fc, 21 MB), taget før DDL'en.
+- **DDL:** kun blokken `godser-fase1-rester` (sha256 `ccb62e2a…28ed38`), i én transaktion med `lock_timeout` 10 s.
+  - `red_sammenlaeg_estate` låser målet `FOR NO KEY UPDATE` og har det nye forhåndstjek `ESTATE_HOERER_UNDER_INDBYRDES`.
+  - `red_kopier_ejerforhold` og `red_hoerer_under` tager en transaktionslås pr. kombination.
+  - `private.validate_estate_kobling()` med `trg_estate_kobling_vagt` på narrative, fact, note, entity_description,
+    text_mention, story og haendelse. En tekstomtale af en sammenlagt række flyttes til den overlevende.
+- **Efter:**
+  - md5 af de fire funktioner = grenens `schema.sql`.
+  - 7 aktive triggere.
+  - RPC'ernes ACL er uændret; triggerfunktionen har ingen klientret.
+  - Verify-enheden `godser-fase1-rester` er OK.
+  - `get_advisors(security)`: ingen nye fund. De tre RPC'er står som før under de tilsigtede
+    `authenticated_security_definer_function_executable`.
+  - Log: `~/.private/godser-529/anvend-20261130074734Z.log`.
+- **Rollback:** `~/.private/godser-529/rollback-godser-fase1-rester.sql` (prods kroppe fra 946be96f, fjerner triggerne
+  og funktionen; én transaktion). Ingen data at fortryde.
+
+## 61. Godsernes oprydning, fase 1 (#471) — LIVE i prod (2026-11-29)
+
+**Grundlag:** PR #525 (merget `946be96f`), plan `docs/superpowers/plans/2026-11-26-godser-471-fase1.md`,
+`docs/decisions.md` #471 (2026-11-26 ff.). Kørt efter projektejerens ja pr. trin. DDL via Supabase-MCP, data via
+`R/godser-fase1.R` fra Mac'en (Session pooler 5432).
+
+- **Målt før (læsning):** 0 `change_event` for `estate`, `estate.slags` NULL på alle 430, relationer til godser kun
+  `ejer` 749 og `afbildet` 12, ingen relationer fra godser.
+- **Backup:** `~/.private/godser-471/daa-prod-20261129211839-foer-godser-ddl.dump` (pg_dump -Fc, 21 MB, 145 tabeller med
+  data). Taget før DDL'en. Prod var uændret til datakørslen (seneste ændringssæt 4867 begge gange).
+- **DDL:** blokken `godser-fase1` (sha256 `1f056f40…c5dbff`), først som prøve der rullede tilbage, så som
+  `apply_migration` `godser_fase1`.
+  - Ordlisten `estate_slags` (gård, grevskab, baroni, stamhus, ikke_gods) og triggerne `trg_estate_slags` og
+    `trg_estate_relation_vagt`.
+  - Fem `red_*`-RPC'er for authenticated: `red_saet_estate`, `red_flyt_estate_relation`, `red_sammenlaeg_estate`,
+    `red_kopier_ejerforhold` og `red_hoerer_under`.
+  - Fingeraftryk over de 7 funktioner og 2 triggere `4d62a12f…` = lokal reference fra prods SQL (`77eb01b9`).
+  - Rettigheder: anon og service_role ingen, triggerfunktionerne ingen klientrolle. Verify-enheden OK.
+  - `get_advisors`: 0 ERROR; 5 nye WARN `authenticated_security_definer_function_executable` er de tilsigtede RPC'er.
+- **Prøve:** `Rscript R/godser-fase1.R --proev-binding` mod prod: 157,6 s, ROLLBACK.
+- **Data:** `--jeg-mener-det` 2026-11-29: 151,5 s, **507 ændringssæt** (id 5375–5881), plan sha256 `725cb75a…de419a`.
+  - Ny kilde_hash: estate `256608c9…`, relation `e261c6bd…`.
+  - Godser 430 → 450 (20 nye gårde). Art: gård 242, grevskab 4, stamhus 2, baroni 1, ikke et gods 15, ukendt 186.
+  - Relationer: `ejer` 749 → 795 (46 kopier med bogens citat), `afbildet` 12 uændret, `sammenlagt_i` 179,
+    `hører_under` 12 (hver med påstand, konklusion og citation).
+  - 316 berørte ejerforhold, alle med citat; citationer med citat 5494 → 5822.
+  - Flyttede billeder: 3433 → 189 (Brahetrolleborg), 3434 → 171 (Christianssæde), 3439 → **476 (ny gård Vallø)**.
+    Ejerforhold 487 → 334 (Gottesgabe ved Egernførde).
+  - Steder ved sammenlægning: ingen 54, beholdt 120, overtaget 3, konflikt 2 (140 → 147 og 91 → 183 beholdt deres eget).
+  - Kaldlog (kun id'er): `~/.private/godser-471/jeg-mener-det-prod-20261129221312.log`.
+- **Efter (ny forbindelse):** 0 relationer på sammenlagte rækker, 0 kæder, 0 dobbelt sammenlagt, 0 »hører under« med
+  forkert art, 0 ejerforhold uden påstand. Som anon: 450 godser, 179 `sammenlagt_i` og 12 `hører_under` synlige.
+- **Browsertjek som anon:**
+  - `/besiddelse/5` (Wittenberg) viser hele ejerrækken (36 ejerforhold, 22 personer efter `samme_som`).
+  - `/besiddelse/405` omdirigerer til `/besiddelse/5`.
+  - `/besiddelse/171` viser »Hørte under Grevskabet Christianssæde (1729-1924)«, og `/besiddelse/170` viser »Omfattede:
+    Christianssæde, Lungholm, Pederstrup, Aalstrup«.
+  - `/besiddelse/476` (Vallø) viser sit billede.
+- **Fortryd:** ét sæt ad gangen med `red_fortryd_change_set`. Hele kørslen fortrydes ved at køre sættene **5375–5881**
+  baglæns som redaktør efter `docs/runbooks/2026-11-29-godser-fase1-fortryd.md`. Prøvet lokalt 29/11: alle 507 gav
+  0 divergenser, og alle berørte tabeller var bagefter række for række som før kørslen. Restore fra backup'en er sidste
+  udvej (den ligger før DDL'en og fjerner alt redigeret siden).
+
+## 60a. Køn for de 22 levende ingifte — DATA i prod (2026-11-29)
 
 **Grundlag:** §59's redaktørliste (levende blev bevidst udeladt af ægteskabsreglen). Udløst af en levende ingift kvinde,
 hvis statuslinje manglede »gift …«, fordi gift-delen kræver `koen = 'kvinde'` (`packages/core/src/statuslinje.ts`).

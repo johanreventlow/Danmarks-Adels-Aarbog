@@ -17,8 +17,9 @@ der siger personens stand og titel, og samme regel i web, mobil og stamtræ.
 4. **Algoritmens hof-/rangtitel** står forrest i statuslinjen: »Kammerherre, greve af Reventlow«. Den kaldes ikke
    »bogens titulatur«.
 5. **Titel gennem ægteskab er en regel** og kræver ingen kilde: hustruen får mandens adelstitel i feminin form. Mand
-   uden adelstitel → ingen titel (en komtesse gift med en mand uden titel er »Komtesse«). Flere ægteskaber → højeste
-   titel opnået gennem ægteskab. Et ægteskab med en skilsmisse tæller ikke. Kun kvinder.
+   uden adelstitel → ingen titel (en komtesse gift med en mand uden titel er »Komtesse«). Flere ægteskaber → *ændret 29/11
+   (projektejeren, telefontest):* alle titler opnået gennem ægteskab, med bogens ordenstal: »gift 1° grevinde Friis,
+   2° grevinde Holstein« (tidligere: kun den højeste). Et ægteskab med en skilsmisse tæller ikke. Kun kvinder.
 6. **»gift«**, ikke »ved ægteskab«, og intet »·«: »Komtesse, gift lensgrevinde af Reventlow«.
 7. **Titlen følger navnet:** et sted, der viser fødenavnet, viser fødselstitlen. Bekes kort i stamtræet er
    »Beke Ahlefeldt-Laurvig · Komtesse«, ikke lensgrevinde. Ægteskabets titel står kun sammen med »gift … af …«.
@@ -77,8 +78,13 @@ Første bogstav i linjen er stort; resten står med lille som i bogen.
   præcis `formelNavneform` uden fornavnene.
 - **Gift-delen** (kun `koen = 'kvinde'`): for hver ægtefælle i `spousesBy`, hvis ægteskabet ikke står i
   skilsmisse-indekset (se Skilsmisse) og mandens `title` er en adelstitel med en feminin form (`feminiserTitel`, i dag i
-  `web/src/data/presens.ts` — flyttes til `packages/core`). Højeste rang vinder ved flere (lensgrevinde > grevinde >
-  friherreinde/baronesse). Mandens adelsnavn = `personensAdelsnavn(mandens id, …)`; uden det bruges mandens
+  `web/src/data/presens.ts` — flyttes til `packages/core`). Ved flere: *ændret 29/11* — alle vises med ordenstal efter
+  ægteskabets plads blandt alle hendes ægteskaber (unionernes orden = family_id, som målt 29/11 følger
+  `family_member.ordinal` hos alle med ordinal). Et ægteskab uden
+  titel eller med skilsmisse vises ikke, men beholder sit nummer; står kun ét tilbage, vises det uden ordenstal.
+  To ægtefæller med samme fødsels- og dødsår regnes som samme mand (samme person fra to udgaver uden
+  samme_som-kobling, målt 29/11: person 409) — ét ægteskab, ét ordenstal.
+  (Tidligere: højeste rang vinder.) Mandens adelsnavn = `personensAdelsnavn(mandens id, …)`; uden det bruges mandens
   **slægtsnavn uden partikel** (»gift grevinde Ahlefeldt-Laurvig«) — projektejeren 27/11. Slægtsnavnet er slægtens
   navn (`model.slaegtsnavn`), når manden har en linje i slægten; ellers udelades hele gift-delen i denne leverance.
   (Mænd uden linje har i dag ingen adelstitel som faktum, så intet går tabt; deres slægtsnavn — fx via

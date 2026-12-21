@@ -1,14 +1,14 @@
 // ---- Besiddelser (gods, gård, len, stamhus …; hed »Godser« før fase 7a) ----
 // Listen over slægtens besiddelser og den enkelte besiddelses side med ejerrækken (fase 7b, tegningen »Gods · Clausholm«).
-import { Suspense, useState, type CSSProperties } from 'react';
+import { Suspense, useMemo, useState, type CSSProperties } from 'react';
 import { T } from '../theme';
 import { Link } from '../Link';
 import { personPath, estatePath, slaegtPath } from '../data/nav';
 import { withUrl } from '../data/media';
-import type { EstateInfo, EstateItem } from '../data/public';
+import type { EstateInfo, EstateItem, HoererUnder } from '../data/public';
 import type { Ejerraekke, EjerRaekke } from '../data/ejerraekke';
 import type { Geo } from '../data/types';
-import { estatePoints } from '@daa/core';
+import { estatePoints, periodeVisning, estateArtEtiket, MAJORAT_SLAGS, type EstateSlags } from '@daa/core';
 import { NarrativRenderer } from './NarrativRenderer';
 import { Lightbox } from './Lightbox';
 import { ViewHeader, MediaThumb } from './primitives';
@@ -20,8 +20,8 @@ export type EjereTilstand = { status: 'henter' } | { status: 'fejl' } | { status
 
 const etiket: CSSProperties = { margin: 0, fontFamily: T.mono, fontSize: 11, lineHeight: '14px', fontWeight: 500, letterSpacing: '0.16em', textTransform: 'uppercase' };
 
-export function EstatesView({ estates, estatesFejl, onRetryEstates, estateId, estate, info, ejere, onRetryEjere, slaegt, geo, geoLoading, onOpen, onPickOwner, besiddelserHref, onBesiddelser, slaegtensKortHref, onSlaegtensKort }: {
-  estates: EstateItem[] | null; estatesFejl: boolean; onRetryEstates: () => void;
+export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEstates, estateId, estate, info, ejere, onRetryEjere, slaegt, geo, geoLoading, onOpen, onPickOwner, besiddelserHref, onBesiddelser, slaegtensKortHref, onSlaegtensKort }: {
+  estates: EstateItem[] | null; hoererUnder?: HoererUnder[]; estatesFejl: boolean; onRetryEstates: () => void;
   estateId: string | null; estate: EstateItem | null; info: EstateInfo | null;
   ejere: EjereTilstand; onRetryEjere: () => void;
   slaegt: { slug: string; navn: string };
@@ -31,6 +31,8 @@ export function EstatesView({ estates, estatesFejl, onRetryEstates, estateId, es
   slaegtensKortHref?: string; onSlaegtensKort?: () => void;
 }) {
   const [viewMode, setViewMode] = useState<'liste' | 'kort'>('liste');
+  // Stabil reference: et nyt array pr. gengivelse ville få kortet til at bygge samlingen igen, lukke boksen og zoome ud.
+  const points = useMemo(() => (geo ? estatePoints(geo) : []), [geo]);
   if (estateId) {
     if (estatesFejl) return <HentFejl onRetry={onRetryEstates} />;
     if (!estates) return <p style={{ padding: 40, margin: 0, fontFamily: T.sans, color: T.inkMuted }}>Henter besiddelsen …</p>;
@@ -44,10 +46,9 @@ export function EstatesView({ estates, estatesFejl, onRetryEstates, estateId, es
         </div>
       );
     }
-    return <BesiddelseSide estate={estate} info={info} ejere={ejere} onRetryEjere={onRetryEjere} slaegt={slaegt} geo={geo} geoLoading={geoLoading}
+    return <BesiddelseSide estate={estate} estates={estates} hoererUnder={hoererUnder} onOpen={onOpen} info={info} ejere={ejere} onRetryEjere={onRetryEjere} slaegt={slaegt} geo={geo} geoLoading={geoLoading}
       onPickOwner={onPickOwner} besiddelserHref={besiddelserHref} onBesiddelser={onBesiddelser} slaegtensKortHref={slaegtensKortHref} onSlaegtensKort={onSlaegtensKort} />;
   }
-  const points = geo ? estatePoints(geo) : [];
   return (
     <div style={{ padding: '30px 40px 50px', height: viewMode === 'kort' ? 'calc(100vh - 60px)' : undefined, display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
@@ -71,7 +72,7 @@ export function EstatesView({ estates, estatesFejl, onRetryEstates, estateId, es
         ) : points.length ? (
           <div style={{ flex: 1, minHeight: 0 }}>
             <Suspense fallback={<MapFallback height="100%" />}>
-              <GeoMap points={points} mode="explorer" onPointPress={(p) => p.estateId && onOpen(p.estateId)} />
+              <GeoMap points={points} mode="explorer" onVaelgGods={onOpen} />
             </Suspense>
           </div>
         ) : <div style={{ color: T.inkMuted }}>Ingen besiddelser er kortlagt endnu.</div>
@@ -81,6 +82,7 @@ export function EstatesView({ estates, estatesFejl, onRetryEstates, estateId, es
             <Link key={e.id} href={estatePath(e.id)} onNavigate={() => onOpen(e.id)} style={{ background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 13, padding: 15, boxShadow: '0 1px 2px rgba(34,31,26,.03)', display: 'block' }}>
               <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 8, background: T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 17, color: T.bordeaux }}>⌂</span>
               <div style={{ fontFamily: T.serif, fontSize: 20, fontWeight: 600, lineHeight: 1.05, marginTop: 11 }}>{e.navn}</div>
+              {estateArtEtiket(e.slags) && <div style={{ fontFamily: T.mono, fontSize: 10.5, letterSpacing: '0.12em', textTransform: 'uppercase', color: T.goldInk, marginTop: 4 }}>{estateArtEtiket(e.slags)}</div>}
               <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 3 }}>{e.ownerCount ? `${e.ownerCount} ${e.ownerCount === 1 ? 'ejer' : 'ejere'} i Aarbogen` : 'Ingen ejere registreret'}</div>
             </Link>
           ))}
@@ -101,8 +103,9 @@ function HentFejl({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-function BesiddelseSide({ estate, info, ejere, onRetryEjere, slaegt, geo, geoLoading, onPickOwner, besiddelserHref, onBesiddelser, slaegtensKortHref, onSlaegtensKort }: {
-  estate: EstateItem; info: EstateInfo | null; ejere: EjereTilstand; onRetryEjere: () => void;
+function BesiddelseSide({ estate, estates, hoererUnder, onOpen, info, ejere, onRetryEjere, slaegt, geo, geoLoading, onPickOwner, besiddelserHref, onBesiddelser, slaegtensKortHref, onSlaegtensKort }: {
+  estate: EstateItem; estates: EstateItem[]; hoererUnder: HoererUnder[]; onOpen: (id: string) => void;
+  info: EstateInfo | null; ejere: EjereTilstand; onRetryEjere: () => void;
   slaegt: { slug: string; navn: string }; geo?: Geo; geoLoading: boolean; onPickOwner: (id: string) => void;
   besiddelserHref: string; onBesiddelser: () => void; slaegtensKortHref?: string; onSlaegtensKort?: () => void;
 }) {
@@ -121,8 +124,9 @@ function BesiddelseSide({ estate, info, ejere, onRetryEjere, slaegt, geo, geoLoa
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: smal ? 28 : 40, alignItems: 'flex-start' }}>
         <article style={{ flex: '999 1 600px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 28 }}>
           <header style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <p style={{ ...etiket, color: T.goldInk }}>{['Besiddelse', info?.sted].filter(Boolean).join(' · ')}</p>
+            <p style={{ ...etiket, color: T.goldInk }}>{[estateArtEtiket(estate.slags) ?? 'Besiddelse', info?.sted].filter(Boolean).join(' · ')}</p>
             <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: smal ? 40 : 56, fontWeight: 500, lineHeight: 1 }}>{estate.navn}</h1>
+            <TilhoererLinje estate={estate} estates={estates} hoererUnder={hoererUnder} onOpen={onOpen} />
             {info?.narrativ && (
               <div style={{ maxWidth: '36em', fontFamily: T.serif, fontSize: 17, lineHeight: 1.6, color: T.inkSecondary }}>
                 <NarrativRenderer tekst={info.narrativ} onPickPerson={onPickOwner} linkColor={T.bordeaux} inactiveColor={T.inkMuted} />
@@ -139,19 +143,13 @@ function BesiddelseSide({ estate, info, ejere, onRetryEjere, slaegt, geo, geoLoa
                   <p style={{ margin: 0, fontSize: 14, color: T.inkSecondary }}>Forbindelsen til arkivet svigtede et øjeblik.</p>
                   <button type="button" onClick={onRetryEjere} style={tilstandSekundaer}>Prøv igen</button>
                 </div>
-              ) : ejere.raekke.raekker.length + ejere.raekke.udenAar.length === 0 ? (
+              ) : ejere.raekke.raekker.length === 0 ? (
                 <p style={{ margin: 0, fontSize: 15, color: T.inkSecondary }}>Aarbogen nævner ingen ejere af {estate.navn}.</p>
               ) : (
                 <>
-                  {ejere.raekke.raekker.length > 0 && <EjerListe raekker={ejere.raekke.raekker} smal={smal} onPickOwner={onPickOwner} />}
-                  {ejere.raekke.udenAar.length > 0 && (
-                    <>
-                      <h3 style={{ ...etiket, color: T.inkMuted, marginTop: 10 }}>Uden årstal i bogen</h3>
-                      <EjerListe raekker={ejere.raekke.udenAar} smal={smal} onPickOwner={onPickOwner} />
-                    </>
-                  )}
+                  <EjerListe raekker={ejere.raekke.raekker} smal={smal} onPickOwner={onPickOwner} />
                   <p style={{ margin: 0, fontSize: 13, lineHeight: '19px', color: T.inkMuted, maxWidth: '52em' }}>
-                    Ejerne er slægtens medlemmer, som Aarbogen nævner som ejere, i rækkefølge efter periodens første årstal.
+                    Ejerne er slægtens medlemmer, som Aarbogen nævner som ejere, i rækkefølge efter periodens første årstal; ejere uden årstal står efter dødsåret eller det seneste år, de nævnes, og sidst hvis ingen af dem kendes.
                     Perioderne står, som bogen skriver dem.
                   </p>
                 </>
@@ -188,12 +186,29 @@ function BesiddelseSide({ estate, info, ejere, onRetryEjere, slaegt, geo, geoLoa
   );
 }
 
+// »Hørte under <majorat> (<periode>)« på en gård og »Omfattede: <gårde>« på et majorat; linjen udelades, når der intet er.
+function TilhoererLinje({ estate, estates, hoererUnder, onOpen }: { estate: EstateItem; estates: EstateItem[]; hoererUnder: HoererUnder[]; onOpen: (id: string) => void }) {
+  const navnFor = (id: string) => estates.find((e) => e.id === id)?.navn ?? null;
+  const link = (id: string, navn: string) => <Link key={id} href={estatePath(id)} onNavigate={() => onOpen(id)} style={{ color: T.bordeaux, fontWeight: 600 }}>{navn}</Link>;
+  const stil: CSSProperties = { margin: 0, fontSize: 15, lineHeight: '22px', color: T.inkSecondary };
+  const erMajorat = MAJORAT_SLAGS.has(estate.slags as EstateSlags);
+  if (erMajorat) {
+    const gaarde = hoererUnder.filter((h) => h.majorat === estate.id).map((h) => ({ id: h.gaard, navn: navnFor(h.gaard) })).filter((g): g is { id: string; navn: string } => g.navn !== null);
+    const unikke = gaarde.filter((g, i) => gaarde.findIndex((x) => x.id === g.id) === i);
+    if (!unikke.length) return null;
+    return <p style={stil}>Omfattede: {unikke.map((g, i) => <span key={g.id}>{i > 0 && ', '}{link(g.id, g.navn)}</span>)}</p>;
+  }
+  const under = hoererUnder.filter((h) => h.gaard === estate.id).map((h) => ({ ...h, navn: navnFor(h.majorat) })).filter((h) => h.navn !== null);
+  if (!under.length) return null;
+  return <p style={stil}>{under.map((h, i) => <span key={`${h.majorat}|${h.periode}`}>{i > 0 && ' · '}Hørte under {link(h.majorat, h.navn as string)}{h.periode ? ` ${h.periode.startsWith('(') ? h.periode : `(${h.periode})`}` : ''}</span>)}</p>;
+}
+
 function EjerListe({ raekker, smal, onPickOwner }: { raekker: EjerRaekke[]; smal: boolean; onPickOwner: (id: string) => void }) {
   return (
     <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', borderBottom: `1px solid ${T.line}` }}>
       {raekker.map((r, i) => (
         <li key={`${r.personId}|${r.periode}|${i}`} style={{ display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : '170px minmax(0, 1fr)', gap: smal ? 2 : 20, padding: '14px 0', borderTop: `1px solid ${T.line}` }}>
-          <span style={{ fontFamily: T.mono, fontSize: 13, lineHeight: '22px', color: r.periode ? T.inkSecondary : T.inkMuted }}>{r.periode || 'ingen periode'}</span>
+          <span style={{ fontFamily: T.mono, fontSize: 13, lineHeight: '22px', color: r.periode ? T.inkSecondary : T.inkMuted }}>{periodeVisning(r)}</span>
           <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
             <Link href={personPath(r.personId)} onNavigate={() => onPickOwner(r.personId)} style={{ fontFamily: T.serif, fontSize: 21, fontWeight: 600, lineHeight: '26px', color: T.bordeaux }}>{r.navn}</Link>
             {(r.years || r.linje) && <span style={{ fontSize: 13.5, color: T.inkMuted }}>{[r.years, r.linje].filter(Boolean).join(' · ')}</span>}

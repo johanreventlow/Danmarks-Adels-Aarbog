@@ -32,6 +32,8 @@ describe('parseFolgesvendPath — ny grammatik', () => {
     expect(parseFolgesvendPath('/soeg', '?q=Conrad')).toEqual({ ...tom, mode: 'soeg', q: 'Conrad' });
     expect(parseFolgesvendPath('/soeg').q).toBe('');
     expect(parseFolgesvendPath('/min-side/bogmaerker').mode).toBe('bookmarks');
+    expect(parseFolgesvendPath('/min-side')).toEqual({ ...tom, mode: 'minSide' });
+    expect(parseFolgesvendPath('/min-side/').omdiriger).toBeNull();
   });
   it('ødelagt kodning i stien kaster ikke', () => {
     expect(parseFolgesvendPath('/slaegt/reventlow%').mode).toBe('ukendtSlaegt');
@@ -67,7 +69,10 @@ describe('gamle stier omdirigeres', () => {
 });
 
 describe('pathForMode + rundtur', () => {
-  const modes: Mode[] = ['home', 'tree', 'estates', 'relate', 'arms', 'about', 'bookmarks', 'kort', 'praesens', 'soeg'];
+  const modes: Mode[] = ['home', 'tree', 'estates', 'relate', 'arms', 'about', 'bookmarks', 'minSide', 'kort', 'praesens', 'soeg'];
+  it('pathForMode(minSide) er /min-side', () => {
+    expect(pathForMode('minSide')).toBe('/min-side');
+  });
   it('parse(pathForMode(m)).mode === m, uden omdirigering', () => {
     for (const m of modes) {
       const [sti, q = ''] = pathForMode(m).split('?');

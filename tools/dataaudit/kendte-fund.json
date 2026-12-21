@@ -1,0 +1,170 @@
+[
+ {
+  "kontrol": "K1-05",
+  "noegle": "166:270:718:foedt_efter_moders_doed",
+  "grund": "Står sådan i begge bøger",
+  "reference": "docs/reviews/2026-12-20-dataaudit.md"
+ },
+ {
+  "kontrol": "K1-05",
+  "noegle": "429:1146:1507:foedt_efter_moders_doed",
+  "grund": "Samme barn som 270, rækken fra 1939; står sådan i bogen",
+  "reference": "docs/reviews/2026-12-20-dataaudit.md"
+ },
+ {
+  "kontrol": "K1-05",
+  "noegle": "176:291:728:moder_over_55",
+  "grund": "Står sådan i bogen",
+  "reference": "docs/reviews/2026-12-20-dataaudit.md"
+ },
+ {
+  "kontrol": "K5-01",
+  "noegle": "narr:221",
+  "grund": "Låst af hændelser (A2)",
+  "reference": "#600"
+ },
+ {
+  "kontrol": "K5-01",
+  "noegle": "narr:252",
+  "grund": "Låst af hændelser (A2)",
+  "reference": "#600"
+ },
+ {
+  "kontrol": "K5-01",
+  "noegle": "narr:284",
+  "grund": "Låst af hændelser (A2)",
+  "reference": "#600"
+ },
+ {
+  "kontrol": "K5-01",
+  "noegle": "narr:344",
+  "grund": "Låst af hændelser (A2)",
+  "reference": "#600"
+ },
+ {
+  "kontrol": "K5-01",
+  "noegle": "narr:395",
+  "grund": "Låst af hændelser (A2)",
+  "reference": "#600"
+ },
+ {
+  "kontrol": "K5-01",
+  "noegle": "narr:432",
+  "grund": "Låst af hændelser (A2)",
+  "reference": "#600"
+ },
+ {
+  "kontrol": "K5-01",
+  "noegle": "narr:463",
+  "grund": "Låst af hændelser (A2)",
+  "reference": "#600"
+ },
+ {
+  "kontrol": "K5-01",
+  "noegle": "narr:470",
+  "grund": "Låst af hændelser (A2)",
+  "reference": "#600"
+ },
+ {
+  "kontrol": "K5-01",
+  "noegle": "narr:515",
+  "grund": "Låst af hændelser (A2)",
+  "reference": "#600"
+ },
+ {
+  "kontrol": "K5-01",
+  "noegle": "narr:518",
+  "grund": "Låst af hændelser (A2)",
+  "reference": "#600"
+ },
+ {
+  "kontrol": "K5-01",
+  "noegle": "narr:521",
+  "grund": "Låst af hændelser (A2)",
+  "reference": "#600"
+ },
+ {
+  "kontrol": "K5-01",
+  "noegle": "narr:529",
+  "grund": "Låst af hændelser (A2)",
+  "reference": "#600"
+ },
+ {
+  "kontrol": "K5-01",
+  "noegle": "narr:531",
+  "grund": "Låst af hændelser (A2)",
+  "reference": "#600"
+ },
+ {
+  "kontrol": "K5-01",
+  "noegle": "narr:558",
+  "grund": "Låst af hændelser (A2)",
+  "reference": "#600"
+ },
+ {
+  "kontrol": "K5-02",
+  "noegle": "narr:104:1",
+  "grund": "Mellemrum efter bindestreg; låst af hændelser (A2)",
+  "reference": "docs/reviews/2026-12-20-dataaudit.md"
+ },
+ {
+  "kontrol": "K5-02",
+  "noegle": "narr:126:1",
+  "grund": "Mellemrum efter bindestreg; låst af hændelser (A2)",
+  "reference": "docs/reviews/2026-12-20-dataaudit.md"
+ },
+ {
+  "kontrol": "K5-02",
+  "noegle": "narr:13:1",
+  "grund": "Mellemrum efter bindestreg; låst af hændelser (A2)",
+  "reference": "docs/reviews/2026-12-20-dataaudit.md"
+ },
+ {
+  "kontrol": "K5-02",
+  "noegle": "narr:143:1",
+  "grund": "Mellemrum efter bindestreg; låst af hændelser (A2)",
+  "reference": "docs/reviews/2026-12-20-dataaudit.md"
+ },
+ {
+  "kontrol": "K5-02",
+  "noegle": "narr:282:1",
+  "grund": "Mellemrum efter bindestreg; låst af hændelser (A2)",
+  "reference": "docs/reviews/2026-12-20-dataaudit.md"
+ },
+ {
+  "kontrol": "K5-02",
+  "noegle": "narr:515:1",
+  "grund": "Mellemrum efter bindestreg; låst af hændelser (A2)",
+  "reference": "docs/reviews/2026-12-20-dataaudit.md"
+ },
+ {
+  "kontrol": "K5-02",
+  "noegle": "narr:1176:1",
+  "grund": "Kendt fragment, vises ikke for læsere",
+  "reference": "#587"
+ },
+ {
+  "kontrol": "K5-02",
+  "noegle": "narr:1176:2",
+  "grund": "Kendt fragment, vises ikke for læsere",
+  "reference": "#587"
+ },
+ {
+  "kontrol": "K5-02",
+  "noegle": "narr:1176:3",
+  "grund": "Kendt fragment, vises ikke for læsere",
+  "reference": "#587"
+ },
+ {
+  "kontrol": "K5-02",
+  "noegle": "narr:598:1",
+  "grund": "Tilbagetrukken tekst, vises ikke",
+  "reference": "docs/reviews/2026-12-20-dataaudit.md"
+ },
+ {
+  "kontrol": "K5-02",
+  "noegle": "narr:643:1",
+  "grund": "Oversigtsfragment, vises ikke",
+  "reference": "docs/reviews/2026-12-20-dataaudit.md"
+ }
+]

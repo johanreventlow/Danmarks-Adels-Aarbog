@@ -14,7 +14,7 @@ import { fetchHistorik, type HistPost } from '../../data/historik';
 vi.mock('../../data/historik', () => ({ fetchHistorik: vi.fn() }));
 
 const post = (over: Partial<HistPost> = {}): HistPost => ({
-  id: '42', hvem: 'Johan', hvornaar: '6.8.2026, 10.00.00',
+  id: '42', hvem: 'Testredaktør', hvornaar: '6.8.2026, 10.00.00',
   resume: 'Rettede fødselsdato', reverteret: false, erFortryd: false, ...over,
 });
 
@@ -26,8 +26,8 @@ beforeEach(() => {
 test('viser historik-poster med resume, aktør og tidspunkt', async () => {
   render(<HistorikPanel personId="7" onFortryd={vi.fn()} />);
   expect(await screen.findByText('Rettede fødselsdato')).toBeTruthy();
-  expect(screen.getByText(/Johan/)).toBeTruthy();
-  expect(fetchHistorik).toHaveBeenCalledWith('7');
+  expect(screen.getByText('Testredaktør · 6.8.2026, 10.00.00')).toBeTruthy();
+  expect(fetchHistorik).toHaveBeenCalledWith('7', 'person');
 });
 
 test('tom historik viser ærlig tom-tilstand', async () => {
@@ -48,6 +48,36 @@ test('Fortryd-klik delegerer til onFortryd uden force og genindlæser ved ok', a
   fireEvent.click(await screen.findByRole('button', { name: 'Fortryd' }));
   await waitFor(() => expect(onFortryd).toHaveBeenCalledWith(expect.objectContaining({ id: '42' }), false));
   expect(fetchHistorik).toHaveBeenCalledTimes(2); // init + refetch efter ok
+});
+
+test('fælles travlhed spærrer Fortryd uden at kalde handleren', async () => {
+  const onFortryd = vi.fn();
+  render(<HistorikPanel personId="7" subjektType="place" travl onFortryd={onFortryd} />);
+  const knap = await screen.findByRole<HTMLButtonElement>('button', { name: 'Fortryd' });
+  expect(knap.disabled).toBe(true);
+  fireEvent.click(knap);
+  expect(onFortryd).not.toHaveBeenCalled();
+});
+
+test('et åbent konfliktvalg bliver stående og kan først bruges efter fælles travlhed', async () => {
+  const onFortryd = vi.fn().mockResolvedValue('konflikt');
+  const panel = (travl: boolean) => <HistorikPanel personId="7" subjektType="place" travl={travl} onFortryd={onFortryd} />;
+  const { rerender } = render(panel(false));
+  fireEvent.click(await screen.findByRole('button', { name: 'Fortryd' }));
+  await screen.findByText(/Nyere ændring rører samme data/);
+  const tving = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Fortryd alligevel' });
+  const annuller = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Annullér' });
+  rerender(panel(true));
+  expect(tving().disabled).toBe(true);
+  expect(annuller().disabled).toBe(true);
+  fireEvent.click(tving());
+  fireEvent.click(annuller());
+  expect(screen.getByText(/Nyere ændring rører samme data/)).toBeTruthy();
+  expect(onFortryd).toHaveBeenCalledTimes(1);
+
+  rerender(panel(false));
+  expect(tving().disabled).toBe(false);
+  expect(annuller().disabled).toBe(false);
 });
 
 test('reverteret post viser "Fortrudt" og har ingen Fortryd-knap', async () => {
@@ -110,4 +140,14 @@ test('konflikt-valget kan annulleres uden nyt kald', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Annullér' }));
   expect(screen.queryByText(/Nyere ændring rører samme data/)).toBeNull();
   expect(onFortryd).toHaveBeenCalledTimes(1);
+});
+
+test('vellykket dry-run bevarer Fortryd uden at genindlæse historikken', async () => {
+  const onFortryd = vi.fn().mockResolvedValue('ok');
+  render(<HistorikPanel personId="7" dryRun onFortryd={onFortryd} />);
+  const knap = await screen.findByRole<HTMLButtonElement>('button', { name: 'Fortryd' });
+  fireEvent.click(knap);
+  await waitFor(() => expect(knap.disabled).toBe(false));
+  expect(onFortryd).toHaveBeenCalledWith(expect.objectContaining({ id: '42' }), false);
+  expect(fetchHistorik).toHaveBeenCalledTimes(1);
 });

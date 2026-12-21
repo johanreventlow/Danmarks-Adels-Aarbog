@@ -3,18 +3,23 @@
 import { FORSIDE_DATA_VERSION, type Del, type ForsideData } from './format';
 import { hentBioKontrakt, hentBioRaekker } from '../feedAux';
 import { bladrHaendelser } from '../haendelser';
-import { hentHistorieRaekker, hentLivsdatoRaekker, hentNaevntSubjekter, hentPersonerMedBilledeRaa, hentPersonIder, type Sb } from './kilder';
+import { hentForsideKandidater } from './kandidater';
+import { hentHistorieRaekker, hentLivsdatoRaekker, hentNaevntSubjekter, hentPersonerMedBilledeRaa, type Sb } from './kilder';
 
 const del = <T>(r: PromiseSettledResult<T>, komplet: (v: T) => boolean = () => true): Del<T> =>
   r.status === 'fulfilled' ? { komplet: komplet(r.value), data: r.value } : { komplet: false, data: null };
 
 export async function byggForsideData(sb: Sb, nu: Date): Promise<ForsideData> {
-  const personIder = await hentPersonIder(sb);
+  // Hændelserne afhænger ikke af personlisten og starter straks. Kaster personlisten nedenfor, når allSettled aldrig at
+  // tage imod hændelsernes udfald; den tomme handler forhindrer da en ubehandlet afvisning (allSettled ser stadig fejlen).
   const haendelserLoefte = bladrHaendelser(sb);
+  haendelserLoefte.catch(() => {});
+  // Biografier og livsdatoer kun for personer, der kan komme på forsiden (kandidater.ts; et års margen for nytår).
+  const { personIder, kandidater } = await hentForsideKandidater(sb, nu.getUTCFullYear() + 1);
   const [bios, haendelser, livsdato, historier, naevnt, billeder] = await Promise.allSettled([
-    hentBioKontrakt(sb).then((k) => hentBioRaekker(sb, k, personIder)),
+    hentBioKontrakt(sb).then((k) => hentBioRaekker(sb, k, kandidater)),
     haendelserLoefte,
-    hentLivsdatoRaekker(sb),
+    hentLivsdatoRaekker(sb, new Set(kandidater.map(String))),
     hentHistorieRaekker(sb),
     // Nævnt-grundlaget behøver kun subjekt-id'et; hændelsernes fulde rækker står allerede i `haendelser`.
     hentNaevntSubjekter(sb, haendelserLoefte)

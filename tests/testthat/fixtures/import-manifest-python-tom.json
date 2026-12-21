@@ -1,0 +1,27 @@
+{
+  "source": {
+    "id": 2147483647,
+    "profile_id": "testslaegt-a-skriver-v1",
+    "profile_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "expected_counts": {
+    "source_evidence": 0,
+    "person_creates": 0,
+    "canonical_delta": 0
+  },
+  "operations": [],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "dbe7b4c9c3ecf68b8ce691cb27ba627ff38b059047f2dedc0ab9e9d1a454278b"
+  },
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "482283a5bb498ad67a81e9b725938eb49fada0eda6e9c7a47bf829bef23e6747",
+    "database_preview_sha256": "9b3f5dc7019535755d311e287dd3f13443ec5386ff23249f810538b80558ffbf",
+    "afgoerelser": {
+      "skrevet": 0,
+      "sprunget_over": 4
+    }
+  },
+  "manifest_content_sha256": "161efb6ced035a6131d710e2d42bfa0d6f1103ded93fd85abeefb6f4a3a8d977"
+}

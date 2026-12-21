@@ -21,5 +21,5 @@ raw <- readBin(manifest_path, "raw", n = size)
 if (!identical(digest::digest(raw, algo = "sha256", serialize = FALSE), value("--manifest-sha256"))) stop("REIMPORT_MANIFEST_HASH_INVALID", call. = FALSE)
 authorization <- if (identical(mode, "apply")) jsonlite::fromJSON(value("--authorization"), simplifyVector = FALSE) else NULL
 connection_factory <- function() DBI::dbConnect(RPostgres::Postgres(), dbname = Sys.getenv("PGDATABASE"), host = Sys.getenv("PGHOST"), port = Sys.getenv("PGPORT"), user = Sys.getenv("PGUSER"), password = Sys.getenv("PGPASSWORD"))
-result <- execute_reimport(jsonlite::fromJSON(rawToChar(raw), simplifyVector = FALSE), value("--preview-sha256"), mode, new_reimport_dbi_gateway(connection_factory), authorization)
+result <- execute_reimport(reimport_manifest_from_json(rawToChar(raw)), value("--preview-sha256"), mode, new_reimport_dbi_gateway(connection_factory), authorization)
 cat(jsonlite::toJSON(result, auto_unbox = TRUE, pretty = TRUE), "\n")

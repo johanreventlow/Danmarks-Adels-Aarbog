@@ -20,7 +20,7 @@ describe('saveStoryWithSources', () => {
     expect(run).toHaveBeenNthCalledWith(1, createChange, 'Opret historie', { refresh: false });
     expect(run).toHaveBeenNthCalledWith(2, {
       art: 'setStoryKilder', subjektType: 'person', subjektId: '7', storyId: 41, kilder,
-    }, 'Gem historiekilder', { refresh: false });
+    }, 'Gem historiekilder', { refresh: false, kvittering: false });
   });
 
   it('melder komplet gemning først efter både story og kilder er gemt', async () => {

@@ -16,7 +16,7 @@ const purgePreview: PurgePreview = {
   person_id: 1791, navn: 'Rå profil', sha256: 'a'.repeat(64), steder: {}, familier_slettes: [], familier_bevares: [],
   blokeringer: [], advarsler: [], til_kontrol: [], levende_bruger: false,
 };
-function setup(p: SletPreview | Error = preview(), o: { role?: string; slet?: () => Promise<void> } = {}) {
+function setup(p: SletPreview | Error = preview(), o: { role?: string; slet?: () => Promise<{ dryRun: boolean } | void> } = {}) {
   const props = {
     personId: '1791', navn: 'Testperson', dryRun: false, role: o.role ?? 'redaktion',
     loadPreview: p instanceof Error ? vi.fn().mockRejectedValue(p) : vi.fn().mockResolvedValue(p),
@@ -116,4 +116,33 @@ it('uden redaktørrolle: intet preview, sletningen sendes som forslag', async ()
   fireEvent.click(screen.getByLabelText('Jeg forstår, at relationerne brydes'));
   fireEvent.click(screen.getByRole('button', { name: 'Send forslag om sletning' }));
   await waitFor(() => expect(p.sletFortrydeligt).toHaveBeenCalledTimes(1));
+});
+
+// #552: i øvetilstand er intet slettet, så dialogen bliver åben; kun et LIVE-svar (eller intet svar) lukker den.
+it('i øvetilstand (dryRun-svar) bliver dialogen åben', async () => {
+  const p = setup(preview(), { slet: () => Promise.resolve({ dryRun: true }) });
+  await screen.findByRole('heading', { name: 'Slet person — kan fortrydes' });
+  fireEvent.click(screen.getByLabelText('Jeg forstår, at relationerne brydes'));
+  fireEvent.click(primaer());
+  await waitFor(() => expect(p.sletFortrydeligt).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(primaer().disabled).toBe(false));
+  expect(p.onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole('heading', { name: 'Slet person — kan fortrydes' })).toBeTruthy();
+});
+
+it('et LIVE-svar lukker dialogen', async () => {
+  const p = setup(preview(), { slet: () => Promise.resolve({ dryRun: false }) });
+  await screen.findByRole('heading', { name: 'Slet person — kan fortrydes' });
+  fireEvent.click(screen.getByLabelText('Jeg forstår, at relationerne brydes'));
+  fireEvent.click(primaer());
+  await waitFor(() => expect(p.onClose).toHaveBeenCalledTimes(1));
+});
+
+it('en fejl lader dialogen stå med fejlteksten', async () => {
+  const p = setup(preview(), { slet: () => Promise.reject(new Error('LEVENDE_UAENDRET')) });
+  await screen.findByRole('heading', { name: 'Slet person — kan fortrydes' });
+  fireEvent.click(screen.getByLabelText('Jeg forstår, at relationerne brydes'));
+  fireEvent.click(primaer());
+  await screen.findByRole('alert');
+  expect(p.onClose).not.toHaveBeenCalled();
 });

@@ -1,0 +1,2335 @@
+{
+ "version": 1,
+ "fase": "2b",
+ "kilde_db": "g471f2b_prodkopi_20261201071631",
+ "kilde_hash": {
+  "estate": "256608c921a3a6ca69aa8797aa0445c4",
+  "relation": "11297441b4e0ea6dd3904c17b341e336",
+  "fase2b": "b6b44d7e623b4f3f7953752515ee1f4d"
+ },
+ "optaelling": {
+  "gods_relationer": 778,
+  "synlige": 762,
+  "udelukket_andet": 4,
+  "synlige_uden_entydig_kilde": 0,
+  "synlige_anden_kilde": 327,
+  "a_univers": 435,
+  "a_allerede_bogens": 334,
+  "a_uden_overskrift": {},
+  "a_raekker": 101,
+  "a_pr_kategori": {
+   "enkle": 70,
+   "forslag": 10,
+   "skal": 21
+  },
+  "a_pr_grund": {
+   "enkle: bogens periode »‑†« kan ikke skrives (intet årstal eller slutter før start)": 1,
+   "enkle: godset står ikke i overskriften": 29,
+   "enkle: overskriften har intet »til«": 19,
+   "enkle: står i overskriften uden periode": 21,
+   "forslag: »X (P)«: X får P: den nuværende periode er en afkortning af bogens": 2,
+   "forslag: »X (P)«: X får P: ingen periode nu": 7,
+   "forslag: »X med Y (P)«: samme besiddelse: ingen periode nu": 1,
+   "skal: »X (P)«: X får P: den nuværende periode er en anden": 9,
+   "skal: »X (P)«: X får P: den nuværende periode er en anden (afviger kun ved parentes)": 6,
+   "skal: »X (P)«: X får P: erstatter en periodetekst uden årstal": 1,
+   "skal: »X og Y (P)«: perioden står ved Y": 5
+  },
+  "levende": 12,
+  "levende_med_periode": 11,
+  "b_univers": 1,
+  "b_raekker": 1,
+  "b_pr_grund": {
+   "kort": 1
+  }
+ },
+ "poster": {
+  "R13": {
+   "art": "A",
+   "relation": 13,
+   "estate_id": 45,
+   "estate": "Tørning",
+   "rolle": "ejer",
+   "valgt": 2603,
+   "nuvaerende_periode": "1331 (24. febr.)",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 13,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "5c7753bba8228a8c81c717c7a6511e3d2241a1395297e7b4b01eeaca9be52685"
+   }
+  },
+  "R28": {
+   "art": "A",
+   "relation": 28,
+   "estate_id": 7,
+   "estate": "Brunsholm",
+   "rolle": "ejer",
+   "valgt": 2627,
+   "nuvaerende_periode": "1729",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 23,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "005bb07f858574a62f2cf86bae2f601cfa9275d055c99efde79c5696709e1e48"
+   }
+  },
+  "R29": {
+   "art": "A",
+   "relation": 29,
+   "estate_id": 8,
+   "estate": "Grünholz",
+   "rolle": "ejer",
+   "valgt": 2628,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 23,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "005bb07f858574a62f2cf86bae2f601cfa9275d055c99efde79c5696709e1e48"
+   }
+  },
+  "R62": {
+   "art": "A",
+   "relation": 62,
+   "estate_id": 18,
+   "estate": "Dunkelstorf",
+   "rolle": "ejer",
+   "valgt": 2678,
+   "nuvaerende_periode": "Solgte 1353 (23. april)",
+   "forslag_periode": "-1353",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden — vælg selv",
+   "overskrift": {
+    "narrative_id": 46,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "2c3434d1954e3b8d2316fefb353007f3e4df7c73d95506cab6995634595c4376"
+   }
+  },
+  "R63": {
+   "art": "A",
+   "relation": 63,
+   "estate_id": 18,
+   "estate": "Dunkelstorf",
+   "rolle": "ejer",
+   "valgt": 2679,
+   "nuvaerende_periode": "(-1353)",
+   "forslag_periode": "-1353",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden (afviger kun ved parentes) — vælg selv",
+   "overskrift": {
+    "narrative_id": 47,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "daa136683dc1e5f69a4e0553ff28930f17856e1d11763582af2146359991172a"
+   }
+  },
+  "R64": {
+   "art": "A",
+   "relation": 64,
+   "estate_id": 18,
+   "estate": "Dunkelstorf",
+   "rolle": "ejer",
+   "valgt": 2680,
+   "nuvaerende_periode": "Solgte 1353 (23. april)",
+   "forslag_periode": "-1353",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden — vælg selv",
+   "overskrift": {
+    "narrative_id": 49,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "e930013774c9fa6de8fc715bdd1a3d16942a60b97f595c432af8d140d43da699"
+   }
+  },
+  "R65": {
+   "art": "A",
+   "relation": 65,
+   "estate_id": 18,
+   "estate": "Dunkelstorf",
+   "rolle": "ejer",
+   "valgt": 2681,
+   "nuvaerende_periode": null,
+   "forslag_periode": "-1353",
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "-1353",
+    "rolle": "uændret"
+   },
+   "grund": "»X (P)«: X får P; ingen periode nu",
+   "overskrift": {
+    "narrative_id": 50,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "598319c9f94fc68c28f4dc9643bd5c3cbf4a7541cc16089a002ec76c15ef2b5b"
+   }
+  },
+  "R70": {
+   "art": "A",
+   "relation": 70,
+   "estate_id": 19,
+   "estate": "Schmoel",
+   "rolle": "ejer",
+   "valgt": 2688,
+   "nuvaerende_periode": null,
+   "forslag_periode": "-ca. 1400-",
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "-ca. 1400-",
+    "rolle": "uændret"
+   },
+   "grund": "»X (P)«: X får P; ingen periode nu",
+   "overskrift": {
+    "narrative_id": 57,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "cbdbd0555a2a6db88cf69390caf9de844a622d8038e4b8b3123ffcd11e1438d6"
+   }
+  },
+  "R71": {
+   "art": "A",
+   "relation": 71,
+   "estate_id": 20,
+   "estate": "Wellsee",
+   "rolle": "ejer",
+   "valgt": 2689,
+   "nuvaerende_periode": "1399 (23. marts)",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 57,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "cbdbd0555a2a6db88cf69390caf9de844a622d8038e4b8b3123ffcd11e1438d6"
+   }
+  },
+  "R73": {
+   "art": "A",
+   "relation": 73,
+   "estate_id": 19,
+   "estate": "Schmoel",
+   "rolle": "ejer",
+   "valgt": 2693,
+   "nuvaerende_periode": "1433",
+   "forslag_periode": "-1433-1447/1448-",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden — vælg selv",
+   "overskrift": {
+    "narrative_id": 66,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "b71dcd86a0b4a36f93394d3fe87a32f598b3532cd8a0d80ae8e4b334c01aaa57"
+   }
+  },
+  "R74": {
+   "art": "A",
+   "relation": 74,
+   "estate_id": 21,
+   "estate": "Holm",
+   "rolle": "ejer",
+   "valgt": 2694,
+   "nuvaerende_periode": "1421",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 66,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "b71dcd86a0b4a36f93394d3fe87a32f598b3532cd8a0d80ae8e4b334c01aaa57"
+   }
+  },
+  "R76": {
+   "art": "A",
+   "relation": 76,
+   "estate_id": 23,
+   "estate": "Tønder Slot, Herreder og Fogderi",
+   "rolle": "ejer",
+   "valgt": 2696,
+   "nuvaerende_periode": "1440",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 66,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "b71dcd86a0b4a36f93394d3fe87a32f598b3532cd8a0d80ae8e4b334c01aaa57"
+   }
+  },
+  "R77": {
+   "art": "A",
+   "relation": 77,
+   "estate_id": 24,
+   "estate": "Schalkendorf",
+   "rolle": "ejer",
+   "valgt": 2697,
+   "nuvaerende_periode": "1470",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 66,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "b71dcd86a0b4a36f93394d3fe87a32f598b3532cd8a0d80ae8e4b334c01aaa57"
+   }
+  },
+  "R78": {
+   "art": "A",
+   "relation": 78,
+   "estate_id": 25,
+   "estate": "Bentfeld",
+   "rolle": "ejer",
+   "valgt": 2698,
+   "nuvaerende_periode": "solgte 1421",
+   "forslag_periode": "-1421",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden — vælg selv",
+   "overskrift": {
+    "narrative_id": 67,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "75fa6a53d7e913f95266195ee37feee5d5e192bddd7ff4a58d84c2923b44f421"
+   }
+  },
+  "R79": {
+   "art": "A",
+   "relation": 79,
+   "estate_id": 25,
+   "estate": "Bentfeld",
+   "rolle": "ejer",
+   "valgt": 2700,
+   "nuvaerende_periode": null,
+   "forslag_periode": "-1421",
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "-1421",
+    "rolle": "uændret"
+   },
+   "grund": "»X (P)«: X får P; ingen periode nu",
+   "overskrift": {
+    "narrative_id": 68,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "6d5b359d25f46d65d641176d3940574e200cd1eec1c174ae22d9fe1597de7a82"
+   }
+  },
+  "R80": {
+   "art": "A",
+   "relation": 80,
+   "estate_id": 25,
+   "estate": "Bentfeld",
+   "rolle": "ejer",
+   "valgt": 2701,
+   "nuvaerende_periode": "solgte 1421",
+   "forslag_periode": "-1421",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden — vælg selv",
+   "overskrift": {
+    "narrative_id": 69,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "f68cc43f923e63b1e7e3e787166da27d2b8b013ded2dcb09e81222ea42633891"
+   }
+  },
+  "R81": {
+   "art": "A",
+   "relation": 81,
+   "estate_id": 26,
+   "estate": "Stenfelt",
+   "rolle": "ejer",
+   "valgt": 2703,
+   "nuvaerende_periode": "1451 (6. okt.)",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 74,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "20b5e4a5e2baf793d190d96bf99f906aa1461e78b6e4bb311b20052157f6eae7"
+   }
+  },
+  "R87": {
+   "art": "A",
+   "relation": 87,
+   "estate_id": 27,
+   "estate": "Gaarz",
+   "rolle": "ejer",
+   "valgt": 2712,
+   "nuvaerende_periode": "1496",
+   "forslag_periode": "1496-†",
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1496-†",
+    "rolle": "uændret"
+   },
+   "grund": "»X (P)«: X får P; den nuværende periode er en afkortning af bogens",
+   "overskrift": {
+    "narrative_id": 76,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "a8b6821b47a8d7a02e91c53f2ef8c3e5b3c6d7c196a25921cbd8d3895bc1775e"
+   }
+  },
+  "R92": {
+   "art": "A",
+   "relation": 92,
+   "estate_id": 30,
+   "estate": "Steensgaard",
+   "rolle": "ejer",
+   "valgt": 2718,
+   "nuvaerende_periode": null,
+   "forslag_periode": "mellem 1468 og 1476-†",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X og Y (P)«: perioden står ved Y — vælg selv",
+   "overskrift": {
+    "narrative_id": 77,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "80fb42cb0bb81fd02b00d4ac2bf14333ba9e4ba2b8cc1b365b75f3ea7402cda4"
+   }
+  },
+  "R97": {
+   "art": "A",
+   "relation": 97,
+   "estate_id": 24,
+   "estate": "Schalkendorf",
+   "rolle": "ejer",
+   "valgt": 2725,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 81,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "2002a3f9fb0e0eb7734d437a1c164da18b7d4c55d9bf133e32ba27df974c77dc"
+   }
+  },
+  "R98": {
+   "art": "A",
+   "relation": 98,
+   "estate_id": 29,
+   "estate": "Gram",
+   "rolle": "ejer",
+   "valgt": 2729,
+   "nuvaerende_periode": "(-1490-†)",
+   "forslag_periode": "-1490-†",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden (afviger kun ved parentes) — vælg selv",
+   "overskrift": {
+    "narrative_id": 87,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "10d912f1e78f716d0cdacbe481fb69d16d7eda8c4e0048255373ce368557167b"
+   }
+  },
+  "R99": {
+   "art": "A",
+   "relation": 99,
+   "estate_id": 32,
+   "estate": "Glibstrup",
+   "rolle": "ejer",
+   "valgt": 2730,
+   "nuvaerende_periode": "1490 (25. nov.)",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 87,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "10d912f1e78f716d0cdacbe481fb69d16d7eda8c4e0048255373ce368557167b"
+   }
+  },
+  "R100": {
+   "art": "A",
+   "relation": 100,
+   "estate_id": 33,
+   "estate": "Askov",
+   "rolle": "ejer",
+   "valgt": 2731,
+   "nuvaerende_periode": "s.å. (6. okt.)",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 87,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "10d912f1e78f716d0cdacbe481fb69d16d7eda8c4e0048255373ce368557167b"
+   }
+  },
+  "R129": {
+   "art": "A",
+   "relation": 129,
+   "estate_id": 41,
+   "estate": "Dristorf",
+   "rolle": "ejer",
+   "valgt": 2775,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 94,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "392fdc498672202a4d488afab390670739b686b873af24bbf64e6a1e868d86e4"
+   }
+  },
+  "R131": {
+   "art": "A",
+   "relation": 131,
+   "estate_id": 42,
+   "estate": "Lindved",
+   "rolle": "ejer",
+   "valgt": 2777,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 94,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "392fdc498672202a4d488afab390670739b686b873af24bbf64e6a1e868d86e4"
+   }
+  },
+  "R148": {
+   "art": "A",
+   "relation": 148,
+   "estate_id": 44,
+   "estate": "Gneningen",
+   "rolle": "ejer",
+   "valgt": 2799,
+   "nuvaerende_periode": "arvede Gneningen efter faderen",
+   "forslag_periode": "-1523-1569-",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; erstatter en periodetekst uden årstal — vælg selv",
+   "overskrift": {
+    "narrative_id": 97,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "8550e0034945b9998b594f32fc10bd8dc5812e914b4c0777cdf52dc712b4d44c"
+   }
+  },
+  "R153": {
+   "art": "A",
+   "relation": 153,
+   "estate_id": 45,
+   "estate": "Tørning",
+   "rolle": "ejer",
+   "valgt": 2812,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 104,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "5d4cb716c0881325bff38a9a652a8ced1dc8cffce14dce60f448038e3c8fbd06"
+   }
+  },
+  "R154": {
+   "art": "A",
+   "relation": 154,
+   "estate_id": 46,
+   "estate": "Luderstorpe",
+   "rolle": "ejer",
+   "valgt": 2813,
+   "nuvaerende_periode": "1331 (25. marts)",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 104,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "5d4cb716c0881325bff38a9a652a8ced1dc8cffce14dce60f448038e3c8fbd06"
+   }
+  },
+  "R155": {
+   "art": "A",
+   "relation": 155,
+   "estate_id": 47,
+   "estate": "Brügge",
+   "rolle": "ejer",
+   "valgt": 2814,
+   "nuvaerende_periode": "1331 (25. marts)",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 104,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "5d4cb716c0881325bff38a9a652a8ced1dc8cffce14dce60f448038e3c8fbd06"
+   }
+  },
+  "R156": {
+   "art": "A",
+   "relation": 156,
+   "estate_id": 48,
+   "estate": "Reesdorf",
+   "rolle": "ejer",
+   "valgt": 2815,
+   "nuvaerende_periode": "1331 (25. marts)",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 104,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "5d4cb716c0881325bff38a9a652a8ced1dc8cffce14dce60f448038e3c8fbd06"
+   }
+  },
+  "R158": {
+   "art": "A",
+   "relation": 158,
+   "estate_id": 49,
+   "estate": "Drage",
+   "rolle": "ejer",
+   "valgt": 2823,
+   "nuvaerende_periode": "(-1576-)",
+   "forslag_periode": "-1576-",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden (afviger kun ved parentes) — vælg selv",
+   "overskrift": {
+    "narrative_id": 106,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "ff05ef611f846c36a07f66f1d804466b11a26239c136a597703ceaa19214f21a"
+   }
+  },
+  "R159": {
+   "art": "A",
+   "relation": 159,
+   "estate_id": 50,
+   "estate": "Wulfsborstel",
+   "rolle": "ejer",
+   "valgt": 2824,
+   "nuvaerende_periode": "(-1579-)",
+   "forslag_periode": "-1579-",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden (afviger kun ved parentes) — vælg selv",
+   "overskrift": {
+    "narrative_id": 106,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "ff05ef611f846c36a07f66f1d804466b11a26239c136a597703ceaa19214f21a"
+   }
+  },
+  "R175": {
+   "art": "A",
+   "relation": 175,
+   "estate_id": 58,
+   "estate": "Nybøl",
+   "rolle": "ejer",
+   "valgt": 2857,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 112,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "dbe8bae8f5b04d1f7b82b59049b6717c382495cd1372a17dbcfcfe9fb48c87d6"
+   }
+  },
+  "R177": {
+   "art": "A",
+   "relation": 177,
+   "estate_id": 44,
+   "estate": "Gneningen",
+   "rolle": "ejer",
+   "valgt": 2865,
+   "nuvaerende_periode": "(-1577-1580-)",
+   "forslag_periode": "-1577-1580-",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden (afviger kun ved parentes) — vælg selv",
+   "overskrift": {
+    "narrative_id": 114,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "e0c54952dd8489d3b00d5ddec9625353f4aac10ffa42ba22931d7d3a29a5d8d7"
+   }
+  },
+  "R178": {
+   "art": "A",
+   "relation": 178,
+   "estate_id": 59,
+   "estate": "Waschbuk",
+   "rolle": "ejer",
+   "valgt": 2866,
+   "nuvaerende_periode": "(-1587-)",
+   "forslag_periode": "-1587-",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden (afviger kun ved parentes) — vælg selv",
+   "overskrift": {
+    "narrative_id": 114,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "e0c54952dd8489d3b00d5ddec9625353f4aac10ffa42ba22931d7d3a29a5d8d7"
+   }
+  },
+  "R191": {
+   "art": "A",
+   "relation": 191,
+   "estate_id": 61,
+   "estate": "Kiesby",
+   "rolle": "ejer",
+   "valgt": 2918,
+   "nuvaerende_periode": "købte 1622",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 127,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "607d46f3a70222b697faa54306277239da8f96ba5a9e59f47330a1e17f6d9117"
+   }
+  },
+  "R193": {
+   "art": "A",
+   "relation": 193,
+   "estate_id": 63,
+   "estate": "Ehlerstorf",
+   "rolle": "ejer",
+   "valgt": 2927,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 131,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "49975e5c67c6e5125ca29c0c5a1bd79078cb847ef513265b2f804b5ea7a80c57"
+   }
+  },
+  "R204": {
+   "art": "A",
+   "relation": 204,
+   "estate_id": 5,
+   "estate": "Wittenberg",
+   "rolle": "ejer",
+   "valgt": 2952,
+   "nuvaerende_periode": null,
+   "forslag_periode": "1667-†",
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1667-†",
+    "rolle": "uændret"
+   },
+   "grund": "»X med Y (P)«: samme besiddelse; ingen periode nu",
+   "overskrift": {
+    "narrative_id": 135,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "832dc4a6de94f9eb6795e0341a92826739f95b04c752d1a57bb9f0ba3ed57c33"
+   }
+  },
+  "R205": {
+   "art": "A",
+   "relation": 205,
+   "estate_id": 6,
+   "estate": "Tresdorf",
+   "rolle": "ejer",
+   "valgt": 2953,
+   "nuvaerende_periode": "1667",
+   "forslag_periode": "1667-†",
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1667-†",
+    "rolle": "uændret"
+   },
+   "grund": "»X (P)«: X får P; den nuværende periode er en afkortning af bogens",
+   "overskrift": {
+    "narrative_id": 135,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "832dc4a6de94f9eb6795e0341a92826739f95b04c752d1a57bb9f0ba3ed57c33"
+   }
+  },
+  "R209": {
+   "art": "A",
+   "relation": 209,
+   "estate_id": 68,
+   "estate": "Belau",
+   "rolle": "ejer",
+   "valgt": 2958,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 137,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "caeb37ffdf613ac572a1381c318e1d3d131a226310fe6abfd85eca5dea4b9693"
+   }
+  },
+  "R212": {
+   "art": "A",
+   "relation": 212,
+   "estate_id": 71,
+   "estate": "Gnissow",
+   "rolle": "ejer",
+   "valgt": 2961,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 137,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "caeb37ffdf613ac572a1381c318e1d3d131a226310fe6abfd85eca5dea4b9693"
+   }
+  },
+  "R213": {
+   "art": "A",
+   "relation": 213,
+   "estate_id": 72,
+   "estate": "Katskrog",
+   "rolle": "ejer",
+   "valgt": 2962,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 137,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "caeb37ffdf613ac572a1381c318e1d3d131a226310fe6abfd85eca5dea4b9693"
+   }
+  },
+  "R215": {
+   "art": "A",
+   "relation": 215,
+   "estate_id": 73,
+   "estate": "Fahren",
+   "rolle": "ejer",
+   "valgt": 2966,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 138,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "a4b36c7a93ebd145832f8adade0fe1824f3f98b790e10bb8186aefd2b42dcb64"
+   }
+  },
+  "R216": {
+   "art": "A",
+   "relation": 216,
+   "estate_id": 74,
+   "estate": "Jesendorf",
+   "rolle": "ejer",
+   "valgt": 2967,
+   "nuvaerende_periode": "1668",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 138,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "a4b36c7a93ebd145832f8adade0fe1824f3f98b790e10bb8186aefd2b42dcb64"
+   }
+  },
+  "R217": {
+   "art": "A",
+   "relation": 217,
+   "estate_id": 73,
+   "estate": "Fahren",
+   "rolle": "ejer",
+   "valgt": 2972,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 139,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "78a05f628ad6e3cee9fa852d223b98006c52ef51cc3e73ff6d43ff28bfd0a94b"
+   }
+  },
+  "R229": {
+   "art": "A",
+   "relation": 229,
+   "estate_id": 75,
+   "estate": "Lundsgaard",
+   "rolle": "ejer",
+   "valgt": 2996,
+   "nuvaerende_periode": "1700 (1. maj)-†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 144,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "27a56120eafa92b689e8455a1772c361f45a7fb987d99f89dcaedf3d5e0f6ef5"
+   }
+  },
+  "R262": {
+   "art": "A",
+   "relation": 262,
+   "estate_id": 69,
+   "estate": "Gallentin",
+   "rolle": "ejer",
+   "valgt": 3033,
+   "nuvaerende_periode": null,
+   "forslag_periode": "-1414",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X og Y (P)«: perioden står ved Y — vælg selv",
+   "overskrift": {
+    "narrative_id": 148,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "57262f9adecbdf6b1c66efc6951304d737c3bb952669c3bc118d6d796b4e6acb"
+   }
+  },
+  "R263": {
+   "art": "A",
+   "relation": 263,
+   "estate_id": 70,
+   "estate": "Wendisch Rambow",
+   "rolle": "ejer",
+   "valgt": 3034,
+   "nuvaerende_periode": "Solgte 1414",
+   "forslag_periode": "-1414",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden — vælg selv",
+   "overskrift": {
+    "narrative_id": 148,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "57262f9adecbdf6b1c66efc6951304d737c3bb952669c3bc118d6d796b4e6acb"
+   }
+  },
+  "R279": {
+   "art": "A",
+   "relation": 279,
+   "estate_id": 69,
+   "estate": "Gallentin",
+   "rolle": "ejer",
+   "valgt": 3063,
+   "nuvaerende_periode": null,
+   "forslag_periode": "-1490-",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X og Y (P)«: perioden står ved Y — vælg selv",
+   "overskrift": {
+    "narrative_id": 159,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "6c5f7049299a3c48989824502e8e49b520a191a04b0002ca2c5b67fd6a35223d"
+   }
+  },
+  "R280": {
+   "art": "A",
+   "relation": 280,
+   "estate_id": 76,
+   "estate": "Wendisch Zülow",
+   "rolle": "ejer",
+   "valgt": 3064,
+   "nuvaerende_periode": "Pantsatte 1490 landsbyen Wendisch Zülow med mark, skov og ager for seks år",
+   "forslag_periode": "-1490-",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden — vælg selv",
+   "overskrift": {
+    "narrative_id": 159,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "6c5f7049299a3c48989824502e8e49b520a191a04b0002ca2c5b67fd6a35223d"
+   }
+  },
+  "R291": {
+   "art": "A",
+   "relation": 291,
+   "estate_id": 69,
+   "estate": "Gallentin",
+   "rolle": "ejer",
+   "valgt": 3086,
+   "nuvaerende_periode": null,
+   "forslag_periode": "-1520",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X og Y (P)«: perioden står ved Y — vælg selv",
+   "overskrift": {
+    "narrative_id": 166,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "3060f283605ef9f6923ed5b6b744dc198b15ca12b5e3d4f47e9cb2eccf4cb0b3"
+   }
+  },
+  "R293": {
+   "art": "A",
+   "relation": 293,
+   "estate_id": 69,
+   "estate": "Gallentin",
+   "rolle": "ejer",
+   "valgt": 3089,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 167,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "87bab05ae6a9b81eb8c28b3d5dd9abb98d2a35c2f12e397cd5027e352e49b419"
+   }
+  },
+  "R294": {
+   "art": "A",
+   "relation": 294,
+   "estate_id": 69,
+   "estate": "Gallentin",
+   "rolle": "ejer",
+   "valgt": 3091,
+   "nuvaerende_periode": "solgte 1579 sin andel af Gallentin",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 168,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "8d55c30e31fc4470f0a8ad379f0f44412e98369e0d857d55a2dd8ede8b5f85dc"
+   }
+  },
+  "R296": {
+   "art": "A",
+   "relation": 296,
+   "estate_id": 73,
+   "estate": "Fahren",
+   "rolle": "ejer",
+   "valgt": 3097,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 171,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "54cc4dd46c4524cdf76750c463258d9979e6ee8457a7520deaf80b37136f72d4"
+   }
+  },
+  "R299": {
+   "art": "A",
+   "relation": 299,
+   "estate_id": 79,
+   "estate": "Elmenhorst",
+   "rolle": "ejer",
+   "valgt": 3100,
+   "nuvaerende_periode": "Overtog 1615 det Bülowske gods Elmenhorst ved Klütz for otte år",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 171,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "54cc4dd46c4524cdf76750c463258d9979e6ee8457a7520deaf80b37136f72d4"
+   }
+  },
+  "R323": {
+   "art": "A",
+   "relation": 323,
+   "estate_id": 83,
+   "estate": "Harmstorf",
+   "rolle": "ejer",
+   "valgt": 3150,
+   "nuvaerende_periode": "Solgte 1378 (23. april)",
+   "forslag_periode": "-1378",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden — vælg selv",
+   "overskrift": {
+    "narrative_id": 195,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "23f0060063869b992de26a42c3aa205ad9f91c8868cc77f1cdd39b1e65511bcb"
+   }
+  },
+  "R333": {
+   "art": "A",
+   "relation": 333,
+   "estate_id": 81,
+   "estate": "Langen Jarchow",
+   "rolle": "ejer",
+   "valgt": 3167,
+   "nuvaerende_periode": "solgte 1398 (20. febr.)",
+   "forslag_periode": "-1398",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X (P)«: X får P; den nuværende periode er en anden — vælg selv",
+   "overskrift": {
+    "narrative_id": 206,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "934f990ee59db272dd3ccc9b4d4695f93a3b9071b6c23e26aec6a4e4479caa21"
+   }
+  },
+  "R334": {
+   "art": "A",
+   "relation": 334,
+   "estate_id": 81,
+   "estate": "Langen Jarchow",
+   "rolle": "ejer",
+   "valgt": 3168,
+   "nuvaerende_periode": null,
+   "forslag_periode": "-1398",
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "-1398",
+    "rolle": "uændret"
+   },
+   "grund": "»X (P)«: X får P; ingen periode nu",
+   "overskrift": {
+    "narrative_id": 207,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "760c53a16bb99a3e00b49452340329f7ae1424610d362d06072eb4c4ef9581ef"
+   }
+  },
+  "R335": {
+   "art": "A",
+   "relation": 335,
+   "estate_id": 84,
+   "estate": "Ziesendorf",
+   "rolle": "ejer",
+   "valgt": 3169,
+   "nuvaerende_periode": null,
+   "forslag_periode": "-1428-",
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "-1428-",
+    "rolle": "uændret"
+   },
+   "grund": "»X (P)«: X får P; ingen periode nu",
+   "overskrift": {
+    "narrative_id": 208,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "43a6cb6fe9691f07c0b52a2735fc53c1451aa13d4ab15bd87510edc57d8de814"
+   }
+  },
+  "R339": {
+   "art": "A",
+   "relation": 339,
+   "estate_id": 84,
+   "estate": "Ziesendorf",
+   "rolle": "ejer",
+   "valgt": 3174,
+   "nuvaerende_periode": null,
+   "forslag_periode": "-1419-1428-",
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "-1419-1428-",
+    "rolle": "uændret"
+   },
+   "grund": "»X (P)«: X får P; ingen periode nu",
+   "overskrift": {
+    "narrative_id": 209,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "956ce8915daec72f2c9041deffc15c5861407a95a794a4050ab6863cd6eff937"
+   }
+  },
+  "R340": {
+   "art": "A",
+   "relation": 340,
+   "estate_id": 84,
+   "estate": "Ziesendorf",
+   "rolle": "ejer",
+   "valgt": 3176,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 210,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "e0226b57e38a9a3522db11e80122f68acb3f9d53ba3db81745aa6e6bd554ab93"
+   }
+  },
+  "R341": {
+   "art": "A",
+   "relation": 341,
+   "estate_id": 84,
+   "estate": "Ziesendorf",
+   "rolle": "ejer",
+   "valgt": 3178,
+   "nuvaerende_periode": null,
+   "forslag_periode": "-1494-1534-",
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "-1494-1534-",
+    "rolle": "uændret"
+   },
+   "grund": "»X (P)«: X får P; ingen periode nu",
+   "overskrift": {
+    "narrative_id": 211,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "b77b91818f1006dd417e245e5b64c76bdd1d17c29375336b5fa5cb15f9dcbeb5"
+   }
+  },
+  "R346": {
+   "art": "A",
+   "relation": 346,
+   "estate_id": 94,
+   "estate": "Reetz",
+   "rolle": "ejer",
+   "valgt": 3186,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 217,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "c948534b22b6b0a431899af255dd1dcc9c95342803f8254fa484ef822de17395"
+   }
+  },
+  "R347": {
+   "art": "A",
+   "relation": 347,
+   "estate_id": 95,
+   "estate": "Brockhusen",
+   "rolle": "ejer",
+   "valgt": 3187,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 217,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "c948534b22b6b0a431899af255dd1dcc9c95342803f8254fa484ef822de17395"
+   }
+  },
+  "R352": {
+   "art": "A",
+   "relation": 352,
+   "estate_id": 98,
+   "estate": "Käselin",
+   "rolle": "ejer",
+   "valgt": 3193,
+   "nuvaerende_periode": "1550",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 218,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "d32a188982092fd7655454bf53ef1082ae745929eeb501a6cab3ca3417f92d51"
+   }
+  },
+  "R353": {
+   "art": "A",
+   "relation": 353,
+   "estate_id": 99,
+   "estate": "Lelkendorf",
+   "rolle": "ejer",
+   "valgt": 3194,
+   "nuvaerende_periode": "1555 (25. april)",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 218,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "d32a188982092fd7655454bf53ef1082ae745929eeb501a6cab3ca3417f92d51"
+   }
+  },
+  "R357": {
+   "art": "A",
+   "relation": 357,
+   "estate_id": 95,
+   "estate": "Brockhusen",
+   "rolle": "ejer",
+   "valgt": 3207,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 221,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "54cb20fd3e3048e3465d42fb16b0050168d2839953069cb77f7581f6ec427e52"
+   }
+  },
+  "R359": {
+   "art": "A",
+   "relation": 359,
+   "estate_id": 101,
+   "estate": "Dueholm Len",
+   "rolle": "ejer",
+   "valgt": 3209,
+   "nuvaerende_periode": "1587 (13. febr.)-1600",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 221,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "54cb20fd3e3048e3465d42fb16b0050168d2839953069cb77f7581f6ec427e52"
+   }
+  },
+  "R376": {
+   "art": "A",
+   "relation": 376,
+   "estate_id": 102,
+   "estate": "Gischow",
+   "rolle": "ejer",
+   "valgt": 3230,
+   "nuvaerende_periode": "1621",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 230,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "41e579abcf01fdecc9b3696cf527103a4853ecd5526b82f5fcad426608fc6005"
+   }
+  },
+  "R400": {
+   "art": "A",
+   "relation": 400,
+   "estate_id": 111,
+   "estate": "Gorow",
+   "rolle": "ejer",
+   "valgt": 3272,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 236,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "535f19fab1ab34cb5ef60e8d3c590647f3b77d43f15acae75a2d98ac054dd181"
+   }
+  },
+  "R402": {
+   "art": "A",
+   "relation": 402,
+   "estate_id": 112,
+   "estate": "Scharstorf",
+   "rolle": "ejer",
+   "valgt": 3278,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 237,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "4279c12371f3bc19d3a8b4f21811e0eecd4737a223ed2939434d5288cadeaf40"
+   }
+  },
+  "R411": {
+   "art": "A",
+   "relation": 411,
+   "estate_id": 113,
+   "estate": "Cammin",
+   "rolle": "ejer",
+   "valgt": 3298,
+   "nuvaerende_periode": "1681",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 245,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "cb35c88b63baf8d22bff7ad4d8312364a796e24b682c9bb5a90c58142682611d"
+   }
+  },
+  "R412": {
+   "art": "A",
+   "relation": 412,
+   "estate_id": 114,
+   "estate": "Bibow",
+   "rolle": "ejer",
+   "valgt": 3299,
+   "nuvaerende_periode": "1685",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 245,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "cb35c88b63baf8d22bff7ad4d8312364a796e24b682c9bb5a90c58142682611d"
+   }
+  },
+  "R432": {
+   "art": "A",
+   "relation": 432,
+   "estate_id": 121,
+   "estate": "det Blomeske Frihus",
+   "rolle": "ejer",
+   "valgt": 3338,
+   "nuvaerende_periode": "1688- †",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 256,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "190cb372d3ac9c48cccdadf46458aa0e6c4526f221ef9921d54260f360d10733"
+   }
+  },
+  "R438": {
+   "art": "A",
+   "relation": 438,
+   "estate_id": 263,
+   "estate": "Colmar",
+   "rolle": "ejer",
+   "valgt": 3357,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 259,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "f8a9799330ec6148fda70b7b42692624987091f0b9008627059694fcb04ef148"
+   }
+  },
+  "R455": {
+   "art": "A",
+   "relation": 455,
+   "estate_id": 263,
+   "estate": "Colmar",
+   "rolle": "ejer",
+   "valgt": 3378,
+   "nuvaerende_periode": "1694-†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 260,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "03ed6367d9ccfb60aa6574e2baeea1c754a8b0fc3065c7afabef934e295801af"
+   }
+  },
+  "R474": {
+   "art": "A",
+   "relation": 474,
+   "estate_id": 132,
+   "estate": "Borghorst",
+   "rolle": "ejer",
+   "valgt": 3420,
+   "nuvaerende_periode": null,
+   "forslag_periode": "1716-",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "»X og Y (P)«: perioden står ved Y — vælg selv",
+   "overskrift": {
+    "narrative_id": 271,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "eaa41da75c0ce52c34362c0167f037bdaf2908dcdecd21c9d3607b341383e262"
+   }
+  },
+  "R476": {
+   "art": "A",
+   "relation": 476,
+   "estate_id": 134,
+   "estate": "Holtenklinken",
+   "rolle": "ejer",
+   "valgt": 3429,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 272,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "4af5fca90a2418539d305bcca085d227d480de04a317dd9b25d2462bd56b034e"
+   }
+  },
+  "R514": {
+   "art": "A",
+   "relation": 514,
+   "estate_id": 263,
+   "estate": "Colmar",
+   "rolle": "ejer",
+   "valgt": 3516,
+   "nuvaerende_periode": "1701-†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 292,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "de02e4360326ae85f0724bf52eeb02793aab5b1077ce3ca85ea03483984ac311"
+   }
+  },
+  "R529": {
+   "art": "A",
+   "relation": 529,
+   "estate_id": 263,
+   "estate": "Colmar",
+   "rolle": "ejer",
+   "valgt": 3535,
+   "nuvaerende_periode": "1732-1737",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 293,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "eaf4383d4d265668321eadb84486c78c5bb9a68e0a530a75624e45f976716834"
+   }
+  },
+  "R661": {
+   "art": "A",
+   "relation": 661,
+   "estate_id": 158,
+   "estate": "Ober‑Ellguth",
+   "rolle": "ejer",
+   "valgt": 3844,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 349,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "49f40d62ff7e080b03dfa41612247f388ef0569636e2efec85f31bb95dc3aab9"
+   }
+  },
+  "R742": {
+   "art": "A",
+   "relation": 742,
+   "estate_id": 184,
+   "estate": "Vindeholme",
+   "rolle": "ejer",
+   "valgt": 4037,
+   "nuvaerende_periode": "1911 (1. april)-†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 405,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "ad9f37db4c6f265c693a78a186bf763a64eed696da12e1facfabfe7777fab002"
+   }
+  },
+  "R760": {
+   "art": "A",
+   "relation": 760,
+   "estate_id": 211,
+   "estate": "Ditlevslyst",
+   "rolle": "ejer",
+   "valgt": 4116,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 433,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "e100bb054ada18bc5088262eb4b4cfcc41b0aca2e0a42b52d7e8b831ef5b539e"
+   }
+  },
+  "R765": {
+   "art": "A",
+   "relation": 765,
+   "estate_id": 190,
+   "estate": "Polle I",
+   "rolle": "ejer",
+   "valgt": 4131,
+   "nuvaerende_periode": "1922‑†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 439,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "454081d1de05936e7451343b15e6bccd9cddf2ae30e7123b3eb8fdd3dbf71cc6"
+   }
+  },
+  "R766": {
+   "art": "A",
+   "relation": 766,
+   "estate_id": 191,
+   "estate": "Bielawe",
+   "rolle": "ejer",
+   "valgt": 4132,
+   "nuvaerende_periode": "1922‑†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 439,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "454081d1de05936e7451343b15e6bccd9cddf2ae30e7123b3eb8fdd3dbf71cc6"
+   }
+  },
+  "R767": {
+   "art": "A",
+   "relation": 767,
+   "estate_id": 192,
+   "estate": "Lippe",
+   "rolle": "ejer",
+   "valgt": 4133,
+   "nuvaerende_periode": "1922‑†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 439,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "454081d1de05936e7451343b15e6bccd9cddf2ae30e7123b3eb8fdd3dbf71cc6"
+   }
+  },
+  "R776": {
+   "art": "A",
+   "relation": 776,
+   "estate_id": 184,
+   "estate": "Vindeholme",
+   "rolle": "ejer",
+   "valgt": 4147,
+   "nuvaerende_periode": "1929-†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 444,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "8370c05309133ceb01b1e8d2254f90516d7c1a850b0c8e4a4d88ad8469291bc1"
+   }
+  },
+  "R778": {
+   "art": "A",
+   "relation": 778,
+   "estate_id": 183,
+   "estate": "Rudbjerggaard",
+   "rolle": "ejer",
+   "valgt": 4159,
+   "nuvaerende_periode": "s.å.-†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 446,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "83eb962d81eac371444b8d398003aa23a6e9098365611e8a3ef3daf0f37ae297"
+   }
+  },
+  "R781": {
+   "art": "A",
+   "relation": 781,
+   "estate_id": 184,
+   "estate": "Vindeholme",
+   "rolle": "ejer",
+   "valgt": 4162,
+   "nuvaerende_periode": "1929-1946",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 447,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "e47750a3b65d435e9dd94078783b35166ebab0ecdc941efdd50c79396a7d1e2c"
+   }
+  },
+  "R782": {
+   "art": "A",
+   "relation": 782,
+   "estate_id": 184,
+   "estate": "Vindeholme",
+   "rolle": "ejer",
+   "valgt": 4163,
+   "nuvaerende_periode": "1946-†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 447,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "e47750a3b65d435e9dd94078783b35166ebab0ecdc941efdd50c79396a7d1e2c"
+   }
+  },
+  "R795": {
+   "art": "A",
+   "relation": 795,
+   "estate_id": 184,
+   "estate": "Vindeholme",
+   "rolle": "ejer",
+   "valgt": 4233,
+   "nuvaerende_periode": "1967-1972 (24. sept.)",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 460,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "39d4557adc7f11b31d36fb535c8c65fb32280e02f523e8e3e2987f4ff7b5b3f0"
+   }
+  },
+  "R797": {
+   "art": "A",
+   "relation": 797,
+   "estate_id": 195,
+   "estate": "Damgaard",
+   "rolle": "ejer",
+   "valgt": 4240,
+   "nuvaerende_periode": "1952-†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 462,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "c9569bd8e7ef9ab421a554d28d067b1205461013b49877343fb0383d4c7780ed"
+   }
+  },
+  "R800": {
+   "art": "B",
+   "relation": 800,
+   "estate_id": 5,
+   "estate": "Wittenberg",
+   "rolle": "ejer",
+   "valgt": 4257,
+   "nuvaerende_periode": null,
+   "forslag_periode": "2002– (udledt af forgængerens død)",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "udledt af forgængerens død — ejeren kan have overtaget før dødsfaldet; vælg selv",
+   "doedsaar": 2002,
+   "forgaenger": {
+    "relation": 693,
+    "navn": "Friedrich Reventlow",
+    "periode": "1939‑†",
+    "doedsdato": "13. juli 2002",
+    "overskrift": {
+     "narrative_id": 377,
+     "udgave": "DAA 2018-20",
+     "side": null,
+     "sha256": "3459fa4c9f5482715bff78726f755fcd680123363387c568df9a1f30d43e85fe"
+    }
+   }
+  },
+  "R827": {
+   "art": "A",
+   "relation": 827,
+   "estate_id": 170,
+   "estate": "Grevskabet Christianssæde",
+   "rolle": "ejer",
+   "valgt": 4376,
+   "nuvaerende_periode": "1736‑†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 510,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "7b71bf0be8a9b1ba8ebe428bb51d1b155aa78682e8f967923570188eb8d74cb2"
+   }
+  },
+  "R837": {
+   "art": "A",
+   "relation": 837,
+   "estate_id": 170,
+   "estate": "Grevskabet Christianssæde",
+   "rolle": "ejer",
+   "valgt": 4394,
+   "nuvaerende_periode": "25. juli 1729‑†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 515,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "67911738ac54b85733f85588f4dd747294380c6bb64514549b3e499f870a911c"
+   }
+  },
+  "R857": {
+   "art": "A",
+   "relation": 857,
+   "estate_id": 211,
+   "estate": "Ditlevslyst",
+   "rolle": "ejer",
+   "valgt": 4422,
+   "nuvaerende_periode": "1757",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 518,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "dbd69a140d05f6e9b2c32fb6e60f28ea3b5b8dd3500b3f908859d2cb7497b206"
+   }
+  },
+  "R862": {
+   "art": "A",
+   "relation": 862,
+   "estate_id": 212,
+   "estate": "det Reventlowske hus i Amaliegade",
+   "rolle": "ejer",
+   "valgt": 4463,
+   "nuvaerende_periode": "1786- 1815",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 529,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "a35ee7631106864d2966246c8b96fe5a8caeb86f65cad3bfaf4dccff090f6691"
+   }
+  },
+  "R921": {
+   "art": "A",
+   "relation": 921,
+   "estate_id": 222,
+   "estate": "Skarhult",
+   "rolle": "medejer",
+   "valgt": 16630,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "bogens periode »‑†« kan ikke skrives (intet årstal eller slutter før start) — ingen ændring",
+   "overskrift": {
+    "narrative_id": 544,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "90e37c48e5d9f83c42efcd6c7c3d6b0702941042fe6bcc4bf1689108737b90f2"
+   }
+  },
+  "R955": {
+   "art": "A",
+   "relation": 955,
+   "estate_id": 226,
+   "estate": "gård i Bistingsmåla",
+   "rolle": "ejer",
+   "valgt": 4648,
+   "nuvaerende_periode": null,
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 579,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "ed56c67e33234c6c7a5a0f24a05b69645a73fbd538490ac7b7d08e0d2c1a2c74"
+   }
+  },
+  "R3887": {
+   "art": "A",
+   "relation": 3887,
+   "estate_id": 466,
+   "estate": "Gross-Koppel",
+   "rolle": "ejer",
+   "valgt": 16461,
+   "nuvaerende_periode": "1895-†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "godset står ikke i overskriften — ingen ændring",
+   "overskrift": {
+    "narrative_id": 400,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "d795d2ae2ca8f5ee993de231d7e010b494a5bc67a410c0534c2b354ced7218fd"
+   }
+  },
+  "R3893": {
+   "art": "A",
+   "relation": 3893,
+   "estate_id": 316,
+   "estate": "Philipsburg",
+   "rolle": "ejer",
+   "valgt": 16467,
+   "nuvaerende_periode": "1700 (1. maj)-†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "overskriften har intet »til« — ingen ændring",
+   "overskrift": {
+    "narrative_id": 144,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "27a56120eafa92b689e8455a1772c361f45a7fb987d99f89dcaedf3d5e0f6ef5"
+   }
+  },
+  "R3897": {
+   "art": "A",
+   "relation": 3897,
+   "estate_id": 474,
+   "estate": "Polle II",
+   "rolle": "ejer",
+   "valgt": 16471,
+   "nuvaerende_periode": "1922‑†",
+   "forslag_periode": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "står i overskriften uden periode — ingen ændring",
+   "overskrift": {
+    "narrative_id": 439,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "454081d1de05936e7451343b15e6bccd9cddf2ae30e7123b3eb8fdd3dbf71cc6"
+   }
+  }
+ }
+}

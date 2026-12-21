@@ -1,0 +1,39 @@
+{
+  "profile_schema_version": "ny-slaegt-struktur-profile-v1",
+  "source_id": 1,
+  "profile_id": "ny-slaegt-struktur-walstorp-v1",
+  "profile_version": "structure-v1",
+  "writer_config": {
+    "structure_profile_version": "structure-v1",
+    "writer_kind": "structure"
+  },
+  "struktur": {
+    "slaegt": {
+      "navn": "Walstorp",
+      "sorteringsnavn": "Walstorp",
+      "slug": "walstorp"
+    },
+    "rod": {
+      "navn": "Walstorp",
+      "slaegtsnavn": "Walstorp"
+    },
+    "linjer": [
+      {
+        "kode": "VI",
+        "navn": "Den holstenske linje",
+        "canonical_label": "VI. Den holstenske linje.",
+        "sort_order": 1
+      },
+      {
+        "kode": "VII",
+        "navn": "Den danske linje",
+        "canonical_label": "VII. Den danske linje.",
+        "sort_order": 2
+      }
+    ],
+    "skema": {
+      "kind": "stamtavle",
+      "label": "Stamtavle, DAA 2018-20"
+    }
+  }
+}

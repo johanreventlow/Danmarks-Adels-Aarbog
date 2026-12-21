@@ -5,15 +5,20 @@
 // web re-eksporterer fra den gamle sti.
 import { compareDanish } from './collation';
 import { foldToken } from './navnevarianter';
-import { computeRelationship, slaegtskabTilMig, type RelationLine } from './relationship';
+import { aneKoen, computeRelationship, naermereLinje, slaegtskabTilMig, type RelationLine } from './relationship';
 import { erTekniskLinje } from './lineage';
 import type { Koen, Konfidens, Model } from './types';
 
 export type PersonForslag = { id: string; name: string; years: string; linje: string | null };
 
-// Linjens navn til at skelne personer med samme navn. Tekniske nøgler vises aldrig.
+// Linjens navn til at skelne personer med samme navn. Tekniske nøgler vises aldrig. Er personen stamfader til en
+// linje, vises dén (Conrad Reventlow: grevelige linje af 1673, ikke den mecklenborgske, han er født i; telefontest
+// 29/11) — samme stifterskab som personensAdelsnavn. Ellers personens første linje.
 export function linjeNavnFor(model: Model, id: string): string | null {
-  return (model.lineage?.byPerson[id] ?? []).filter((k) => !erTekniskLinje(k)).map((k) => model.lineage?.navn[k]).find(Boolean) ?? null;
+  const lin = model.lineage;
+  if (!lin) return null;
+  const stifter = lin.list.filter((l) => l.headId === id && !erTekniskLinje(l.linje)).map((l) => l.navn ?? lin.navn[l.linje]).find(Boolean);
+  return stifter ?? (lin.byPerson[id] ?? []).filter((k) => !erTekniskLinje(k)).map((k) => lin.navn[k]).find(Boolean) ?? null;
 }
 
 const ord = (s: string) => s.toLowerCase().split(/[\s,.()-]+/).filter(Boolean);
@@ -47,9 +52,26 @@ export type VejTrin = {
   foerste: boolean; anden: boolean; faellesAne: boolean;
   // Leddet op til dette trin, når bogen kalder det sandsynligt, formodet eller omstridt.
   usikkertLed: 'sandsynlig' | 'formodet' | 'omstridt' | null;
+  // Forbindelsen til forrige trin i ord, fx »far til Otto« eller »datter af Conrad« (null på første trin).
+  led: string | null;
 };
 
 const usikker = (k: Konfidens | undefined): VejTrin['usikkertLed'] => (k === 'sandsynlig' || k === 'formodet' || k === 'omstridt' ? k : null);
+
+type LedTrin = { name: string; isLca: boolean; koen?: Koen };
+
+// Uden ord mellem trinene kunne kæden læses, som om første person var stamfar til resten (#444 §2). Stien går fra
+// første person op til den fælles ane og ned til den anden, så retningen følger af pladsen: til og med den fælles
+// ane er hvert trin forælder til det forrige, efter den er det barn af det forrige.
+export function trinLed(steps: readonly LedTrin[], i: number): string | null {
+  if (i <= 0 || i >= steps.length) return null;
+  const lca = steps.findIndex((s) => s.isLca);
+  const forrige = steps[i - 1].name;
+  const k = steps[i].koen;
+  return i <= lca
+    ? `${k === 'mand' ? 'far' : k === 'kvinde' ? 'mor' : 'forælder'} til ${forrige}`
+    : `${k === 'mand' ? 'søn' : k === 'kvinde' ? 'datter' : 'barn'} af ${forrige}`;
+}
 
 export function vejTrin(line: RelationLine): VejTrin[] {
   const sidste = line.steps.length - 1;
@@ -57,16 +79,24 @@ export function vejTrin(line: RelationLine): VejTrin[] {
     id: s.id, name: s.name, years: s.years,
     foerste: i === 0, anden: i === sidste, faellesAne: s.isLca,
     usikkertLed: i > 0 ? usikker(s.edgeKonfidens) : null,
+    led: trinLed(line.steps, i),
   }));
 }
 
 const TAL = ['nul', 'ét', 'to', 'tre', 'fire', 'fem', 'seks', 'syv', 'otte', 'ni', 'ti', 'elleve', 'tolv'];
 
-// Antal slægtled mellem de to = trin op til den fælles ane plus trin ned.
-export function slaegtledTekst(line: RelationLine): string {
+// Antal slægtled mellem de to = trin op til den fælles ane plus trin ned. Tallet alene forklarede intet for en gæst
+// (#444), så teksten siger hvordan: »Fem slægtled: to op fra A til den fælles ane og tre ned til B«. Er den ene selv
+// den fælles ane, er der kun én retning (»Tre slægtled ned fra A til B«). Navnene er valgfri.
+export function slaegtledTekst(line: RelationLine, aNavn?: string, bNavn?: string): string {
+  const ord = (n: number) => TAL[n] ?? String(n);
   const n = line.d1 + line.d2;
-  const tal = TAL[n] ?? String(n);
-  return `${tal.charAt(0).toUpperCase()}${tal.slice(1)} slægtled`;
+  const total = `${ord(n).charAt(0).toUpperCase()}${ord(n).slice(1)} slægtled`;
+  const fra = aNavn ? ` fra ${aNavn}` : '';
+  const til = bNavn ? ` til ${bNavn}` : '';
+  if (line.d1 === 0) return `${total} ned${fra}${til}`;
+  if (line.d2 === 0) return `${total} op${fra}${til}`;
+  return `${total}: ${ord(line.d1)} op${fra} til den fælles ane og ${ord(line.d2)} ned${til}`;
 }
 
 // Fælles ane eller anepar; ved dobbelt slægtskab alle anerne.
@@ -93,8 +123,10 @@ export type SlaegtskabsKontekst =
 function forbindelse(lines: RelationLine[], koen: Koen | undefined): Forbindelse {
   const l = lines[0];
   const sikkerhed: Sikkerhed = l.weakestKonfidens === 'omstridt' ? 'omstridt' : l.usikker ? 'sandsynligvis' : 'sikker';
+  // computeRelationship(model, mig, fokus): A-siden er min, B-siden fokuspersonens.
+  const { koenAneA, koenAneB } = aneKoen(l.steps);
   return {
-    ord: slaegtskabTilMig(l.d1, l.d2, { koen, half: l.half }),
+    ord: slaegtskabTilMig(l.d1, l.d2, { koen, half: l.half, koenMinAne: koenAneA, koenFokusAne: koenAneB }),
     sikkerhed,
     // Samme regel som »Er vi i familie?«: en usikker vej bekræftes af en anden, sikker vej.
     bekraeftetAndenVej: l.usikker && lines.some((x) => x.uafhaengige > 0),
@@ -113,17 +145,66 @@ export function slaegtskabsKontekst(model: Model, meId: string | null, focusId: 
   const blod = computeRelationship(model, meId, focusId);
   if (blod.found && blod.lines.length) return { art: 'blod', ...forbindelse(blod.lines, model.byId[focusId].koen) };
 
-  // Gift med en af mine blodslægtninge: den nærmeste (mindst d1+d2) vinder; ordet bruger ægtefællens køn.
+  // Gift med en af mine blodslægtninge: den nærmeste vinder efter finderens regel (afstand, balance, stærkeste led;
+  // #356); ved helt lige vinder det første ægteskab. Ordet bruger ægtefællens køn, navnet ægtefællens egen side
+  // (model.byId), ikke ægteskabspostens navn.
   let bedst: { id: string; navn: string; lines: RelationLine[] } | null = null;
   for (const s of model.indexes.spousesBy[focusId] ?? []) {
-    if (!s.id || s.id === focusId || !model.byId[s.id]) continue;
-    const r = computeRelationship(model, meId, s.id);
+    const person = s.id && s.id !== focusId ? model.byId[s.id] : undefined;
+    if (!person) continue;
+    const r = computeRelationship(model, meId, person.id);
     if (!r.found || !r.lines.length) continue;
-    const afst = r.lines[0].d1 + r.lines[0].d2;
-    if (!bedst || afst < bedst.lines[0].d1 + bedst.lines[0].d2) bedst = { id: s.id, navn: s.name, lines: r.lines };
+    if (!bedst || naermereLinje(r.lines[0], bedst.lines[0]) < 0) bedst = { id: person.id, navn: person.name, lines: r.lines };
   }
   if (bedst) {
     return { art: 'gift', aegtefaelleId: bedst.id, aegtefaelleNavn: bedst.navn, ...forbindelse(bedst.lines, model.byId[bedst.id].koen) };
   }
   return { art: 'ingen' };
+}
+
+// ── Når to personer ingen fælles ane har (#444 §2) ─────────────────────────
+
+export type IngenForbindelse = { art: 'aegtefaeller' | 'linjer' | 'ingen'; overskrift: string; tekst: string };
+
+// Linjenavne står i bogen med stort begyndelsesbogstav (»Den holstenske linje«, »Linjen Gallentin«); midt i en
+// sætning skal de med småt. Andre former bevares ordret.
+const linjeILoebendeTekst = (navn: string): string => (/^(Den|Linjen) /.test(navn) ? `${navn.charAt(0).toLowerCase()}${navn.slice(1)}` : navn);
+
+// Alle synlige linjenøgler, personen hører til: medlemskab plus de linjer, han er stamfader til (også når byPerson
+// ikke nævner dem), så en stamfader og et medlem af hans linje aldrig regnes for to forskellige linjer. Nøglerne er
+// kanoniske: byPerson bruger udgavens nøgle, og samme linje i to udgaver må ikke tælle som to.
+function linjeNoegler(model: Model, id: string): Set<string> {
+  const lin = model.lineage;
+  const out = new Set<string>();
+  if (!lin) return out;
+  for (const k of lin.byPerson[id] ?? []) if (!erTekniskLinje(k)) out.add(lin.kanonisk?.[k] ?? k);
+  for (const l of lin.list) if (l.headId === id && !erTekniskLinje(l.linje)) out.add(l.linje);
+  return out;
+}
+
+// Teksten, når computeRelationship ikke finder nogen fælles ane. Kaldes kun med found = false; ændrer intet ved
+// resultatet, når der ER en fælles ane. Prioritet: ægtefæller → to forskellige linjer → den gamle tekst.
+export function ingenForbindelseTekst(model: Model, aId: string, bId: string): IngenForbindelse {
+  const a = model.byId[aId]?.name ?? aId;
+  const b = model.byId[bId]?.name ?? bId;
+  const erGift = (model.indexes.spousesBy[aId] ?? []).some((s) => s.id === bId) || (model.indexes.spousesBy[bId] ?? []).some((s) => s.id === aId);
+  if (erGift) return { art: 'aegtefaeller', overskrift: 'Ægtefæller', tekst: `Aarbogen viser ingen fælles ane for ${a} og ${b}.` };
+
+  const overskrift = 'Aarbogen viser ingen forbindelse';
+  const la = linjeNavnFor(model, aId);
+  const lb = linjeNavnFor(model, bId);
+  if (la && lb && la !== lb) {
+    const nb = linjeNoegler(model, bId);
+    const delt = [...linjeNoegler(model, aId)].some((k) => nb.has(k));
+    if (!delt) {
+      return {
+        art: 'linjer', overskrift,
+        tekst: `${a} hører til ${linjeILoebendeTekst(la)} og ${b} til ${linjeILoebendeTekst(lb)}. Aarbogen viser ikke, hvordan linjerne hænger sammen.`,
+      };
+    }
+  }
+  return {
+    art: 'ingen', overskrift,
+    tekst: `Aarbogen viser ingen fælles ane for ${a} og ${b}. Forbindelsen regnes kun gennem forældre og børn, som bogen angiver dem; ægteskab tæller ikke.`,
+  };
 }

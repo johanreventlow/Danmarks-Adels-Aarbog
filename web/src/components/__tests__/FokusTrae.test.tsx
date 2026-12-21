@@ -49,6 +49,27 @@ it.each([false, true])('barnekort viser udgavemærket efter konfidensordet (smal
   expect(within(screen.getByText('Barn2').closest('a')!).queryByText(/Kun i/)).toBeNull();
 });
 
+it('en fejlpost-barn viser »Formentlig fejl i …« i danger-farve og ikke »Kun i …«', () => {
+  const nr = (sourceId: string) => ({ sourceId, linje: 'V', nr: 1, nrLabel: null, stamtavle: true });
+  const m: Model = {
+    ...model,
+    bogNrBy: { I: [nr('20')], K1: [nr('10')], K2: [nr('10')] },
+    udgaver: [{ sourceId: '20', label: 'DAA 2018-20', aar: 2018 }, { sourceId: '10', label: 'DAA 1939', aar: 1939 }],
+    canonicalIdById: { K1: 'K1', K2: 'K2' },
+    koordinatForPersonRaekke: {
+      K1: { sourceId: '10', nr: null, side: '57', provenance: 'placement' },
+      K2: { sourceId: '10', nr: null, side: '58', provenance: 'placement' },
+    },
+    postMarkeringer: [{ fra: 'K1', til: 'K2', rolle: 'fejlpost_af' }],
+  };
+  vis({ model: m });
+  const barn = screen.getByText('Barn1').closest('a')!;
+  const maerke = within(barn).getByText('Formentlig fejl i DAA 1939');
+  expect(within(barn).queryByText(/Kun i/)).toBeNull();
+  expect(maerke.style.color).not.toBe('');
+  expect(maerke.style.color).toBe(within(screen.getByText('Barn8').closest('a')!).getByText('formodet').style.color);
+});
+
 describe('FokusTrae (bred)', () => {
   it('hele søskendeflokken i én række; piletaster skifter person uden historik', () => {
     const { p } = vis();
@@ -140,4 +161,13 @@ describe('FokusTrae: egen titel og skilsmisse', () => {
     render(<FokusTrae model={m} focusId="G" onPick={vi.fn()} onFocus={vi.fn()} hasBookmark={() => false} onToggleBookmark={vi.fn()} smal={false} />);
     expect(screen.getByText('Grevinde')).toBeTruthy();
   });
+});
+
+test('fokuskortet linker til personsiden; bogmærket navigerer ikke', () => {
+  const { p, container } = vis();
+  const kortLink = container.querySelector('a[data-fokuskort]') as HTMLAnchorElement;
+  expect(kortLink.getAttribute('href')).toBe('/person/I');
+  fireEvent.click(screen.getByRole('button', { name: 'Bogmærk denne person' }));
+  expect(p.onToggleBookmark).toHaveBeenCalledWith('I');
+  expect(p.onPick).not.toHaveBeenCalled();
 });

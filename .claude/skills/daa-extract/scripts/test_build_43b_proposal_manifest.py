@@ -394,3 +394,317 @@ def test_historical_manifest_without_source_keeps_default_1(tmp_path, monkeypatc
     """Manifester til og med 1.3 har ingen kilde og får standarden 1 som før."""
     assert _enkel_byg(tmp_path, monkeypatch) == 0
     assert json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))["source"]["id"] == 1
+
+
+# --- 7b L1a Task 12: r2-profilerne, stop ved afvisning og valgreglen to-terra-sol -------------
+
+PROFIL_R2 = PROFIL.with_name("daa-2018-20-r2-interpretation-proposal-v3.json")
+PROFIL_R2_SLAEGT = PROFIL.with_name("daa-2018-20-r2-slaegt-tekst-interpretation-proposal-v3.json")
+WRITER_CONFIG_NOEGLER = {"citation_label_template", "extractor_version", "observation_extraction_method",
+                         "rendition_key", "rendition_kind", "rendition_metadata", "run_key_prefix",
+                         "schema_version", "text_form", "helpost_observation_kind", "persona_key_prefix"}
+
+
+def _laes(sti):
+    return json.loads(sti.read_text(encoding="utf-8"))
+
+
+def _profil_med_afvisningsregel(tmp_path, tilstand, **regel):
+    data = _laes(PROFIL_R2)
+    data["afvisningsregel"] = {"tilstand": tilstand, **regel}
+    sti = tmp_path / "forslagsprofil.json"
+    sti.write_text(json.dumps(data), encoding="utf-8")
+    return sti
+
+
+def test_r2_profilerne_har_egen_helpost_og_stopper_ved_afvisning(profil):
+    from build_43b_proposal_manifest import afvisning_stopper
+    from reimport_profile import load_profile
+
+    p, s = (load_profile(sti, allow_proposal=True) for sti in (PROFIL_R2, PROFIL_R2_SLAEGT))
+    assert p["source_id"] == s["source_id"] == 1
+    assert p["writer_config"]["helpost_observation_kind"] == "person_post"
+    assert s["writer_config"]["helpost_observation_kind"] == "slaegt_tekst"
+    for x in (p, s):
+        assert x["operation"] == "interpretation_proposal" and x["requires_human_go_for_change"] is True
+        assert set(x["writer_config"]) <= WRITER_CONFIG_NOEGLER
+        assert x["writer_config"]["rendition_key"] == "daa-2018-20-pdftotext-r2-7b"
+        assert x["profile_id"].endswith("-v3")
+        assert x["afvisningsregel"]["version"] == "afvisning-stop-v3"
+        assert x["afvisningsregel"]["tilstand"] == "stop-omskriv-stavevarianter"
+        assert x["afvisningsregel"]["praedikat_stavevarianter"] == {
+            "mention.organization": "mention.organisation",
+        }
+        assert afvisning_stopper(x) is True
+        assert x["operation_settings"] == profil["operation_settings"]
+    # De gamle profiler frasorterer som før (ingen afvisningsregel).
+    assert "afvisningsregel" not in profil and "afvisningsregel" not in _laes(PROFIL_1939)
+
+
+def test_slaegt_tekst_profilen_mapper_lineage_til_other():
+    s, p = _laes(PROFIL_R2_SLAEGT)["persona_role_map"], _laes(PROFIL_R2)["persona_role_map"]
+    assert persona_rolle("lineage.adelsnavn", s) == "other"
+    assert persona_rolle("lineage.introduction", s) == "other"
+    assert persona_rolle("person.name", s) == "principal"
+    assert persona_rolle("event.marriage", s) == "principal"
+    assert persona_rolle("lineage.adelsnavn", p) == "principal"
+    for predicate in ("mention.place", "relation.marriage", "reference.cross_reference"):
+        assert persona_rolle(predicate, s) is None
+
+
+def _byg_valg(tmp_path, monkeypatch, records, svar, *, profil=PROFIL_R2, bundet=None):
+    """CLI'en over et runner-manifest med valgreglen. `svar[key]` = {koersel: claims}; mangler en
+    kørsel, findes dens cachefil ikke (den fejlede eller kørte aldrig)."""
+    import build_43b_proposal_manifest as b
+    import evidence_extract
+    import run_evidence_43b as r
+    from build_43b_manifest import manifest_sha256, valgregel_binding
+    from evidence_runner import canonical_clause_set, canonical_record_input
+    ekstraktion = evidence_extract.load_profile("daa-2018-20-r2-v1")
+    kontrakt = "evidence-runner-1.4"
+    m = {"records": list(records), "bundter": {"bundt_01": list(records)},
+         "profile_id": "p", "profile_version": "1", "model": ekstraktion["model_id"], "prompt_sha256": "a" * 64,
+         "claims_schema_sha256": "b" * 64, "runner_contract_version": kontrakt,
+         "eligibility_ledger_sha256": "c" * 64, "source_id": 1,
+         "valgregel": valgregel_binding(r.VALGREGEL, ekstraktion, _laes(bundet or profil))}
+    m["manifest_sha256"] = manifest_sha256(m)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    for key, rec in records.items():
+        for koersel, claims in svar[key].items():
+            ident = {"profile_id": "p", "profile_version": "1", "model": m["valgregel"]["modeller"][koersel],
+                     "prompt_sha256": "a" * 64, "record_key": key,
+                     "record_input_sha256": canonical_record_input(rec),
+                     "clause_set_sha256": canonical_clause_set(rec), "claims_schema_sha256": "b" * 64,
+                     "runner_contract_version": kontrakt}
+            (cache / f"{r.valgregel_cache_key(ident, koersel)}.json").write_text(json.dumps(
+                {"raw": json.dumps({"claims": claims}), "usage": {"input_tokens": 1}}), encoding="utf-8")
+    (tmp_path / "m.json").write_text(json.dumps(m), encoding="utf-8")
+    (tmp_path / "ri.json").write_text(json.dumps({"records": records}), encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["b", "--runner-manifest", str(tmp_path / "m.json"),
+                                     "--runner-input", str(tmp_path / "ri.json"),
+                                     "--cache-dir", str(cache), "--profile", str(profil),
+                                     "--out", str(tmp_path / "out.json"), "--cache-key", "current",
+                                     "--expect-runner-manifest-sha256", m["manifest_sha256"]])
+    return b.main(), m
+
+
+def _vc(predicate, value, persona="p-A", confidence=0.9):
+    return {"clause_ordinals": [1], "predicate": predicate, "value": value, "confidence": confidence,
+            "source_persona_id": persona}
+
+
+TEKST_R2 = "Henrik Prøvesen, f. 3. maj 1390 i Fiktivby, væbner."
+
+
+def test_valgregel_byggeren_bruger_det_foerste_ved_enighed(tmp_path, monkeypatch):
+    svar = {"A": {"terra-1": [_vc("person.birth", "f. 3. maj 1390", confidence=0.9)],
+                  "terra-2": [_vc("person.birth", "3. maj 1390", confidence=0.5)]}}
+    rc, m = _byg_valg(tmp_path, monkeypatch, {"A": _rec("A", "p-A", TEKST_R2)}, svar)
+    assert rc == 0
+    out = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    [op] = out["operations"]
+    assert [c["value"] for c in op["claims"]] == ["f. 3. maj 1390"]
+    assert op["model_version"] == m["model"]
+    assert out["provenance"]["valg"] == {"A": "foerste"} and out["provenance"]["valgregel"] == "to-terra-sol"
+
+
+def test_valgregel_byggeren_bruger_sol_ved_uenighed(tmp_path, monkeypatch):
+    svar = {"A": {"terra-1": [_vc("person.birth", "f. 3. maj 1390")],
+                  "terra-2": [_vc("person.title", "væbner")],
+                  "sol": [_vc("person.title", "væbner"), _vc("person.birth", "f. 3. maj 1390")]}}
+    rc, m = _byg_valg(tmp_path, monkeypatch, {"A": _rec("A", "p-A", TEKST_R2)}, svar)
+    assert rc == 0
+    out = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    [op] = out["operations"]
+    assert sorted(c["predicate"] for c in op["claims"]) == ["person.birth", "person.title"]
+    sol = m["valgregel"]["modeller"]["sol"]
+    assert op["model_version"] == sol
+    assert op["runner_manifest_sha256"] != m["manifest_sha256"]
+    sol_run = out["provenance"]["model_runs"][sol]
+    assert sol_run["manifest_sha256"] == op["runner_manifest_sha256"]
+    assert sol_run["manifest"]["parent_runner_manifest_sha256"] == m["manifest_sha256"]
+    assert sol_run["manifest"]["model_version"] == sol
+    assert out["provenance"]["valg"] == {"A": "sol"}
+
+
+def test_valgregel_byggeren_kraever_sol_svaret_ved_uenighed(tmp_path, monkeypatch, capsys):
+    # Sol-cachen må ikke forvandle en manglende Terra-2-kørsel til uenighed.
+    svar = {"A": {"terra-1": [_vc("person.birth", "f. 3. maj 1390")],
+                  "sol": [_vc("person.title", "væbner")]}}
+    rc, _ = _byg_valg(tmp_path, monkeypatch, {"A": _rec("A", "p-A", TEKST_R2)}, svar)
+    assert rc == 1 and "CACHE_MISS A terra-2" in capsys.readouterr().out
+    assert not (tmp_path / "out.json").exists()
+
+
+def test_valgregel_byggeren_afviser_en_anden_forslagsprofil_end_den_bundne(tmp_path, monkeypatch, capsys):
+    svar = {"A": {"terra-1": [], "terra-2": []}}
+    rc, _ = _byg_valg(tmp_path, monkeypatch, {"A": _rec("A", "p-A", TEKST_R2)}, svar, bundet=PROFIL_R2_SLAEGT)
+    assert rc == 1 and "FORSLAGSPROFIL_DRIFT" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("claim", [
+    _vc("person.name", "Henrik", persona=None),
+    _vc("event.marriage", {"raw": "Gift 1° m. Mette"}, persona=None),
+])
+def test_slaegt_tekst_principal_afvist_i_byggeren(tmp_path, monkeypatch, capsys, claim):
+    """Review focus 5: writeren ville afvise posten (REIMPORT_WRITER_PRINCIPAL_WITHOUT_PERSONA); byggeren
+    stopper før, med posten nævnt, i stedet for at frasortere claimet stille."""
+    key = "slaegt-tekst:testslaegt-a"
+    tekst = "Slægten fører navnet von Prøvesen. Gift 1° m. Mette. Henrik."
+    adelsnavn = _vc("lineage.adelsnavn", {"raw": "von Prøvesen"}, persona=None)
+    svar = {key: {"terra-1": [adelsnavn, claim], "terra-2": [adelsnavn, claim]}}
+    rc, _ = _byg_valg(tmp_path, monkeypatch, {key: _rec(key, None, tekst)}, svar, profil=PROFIL_R2_SLAEGT)
+    assert rc == 1
+    assert f"PROPOSAL_PRINCIPAL_UDEN_PERSONA record={key}" in capsys.readouterr().out
+    assert not (tmp_path / "out.json").exists()
+
+
+def test_slaegt_tekst_adelsnavn_bliver_other(tmp_path, monkeypatch):
+    key = "slaegt-tekst:testslaegt-a"
+    tekst = "Slægten fører navnet von Prøvesen."
+    adelsnavn = _vc("lineage.adelsnavn", {"raw": "von Prøvesen"}, persona=None)
+    svar = {key: {"terra-1": [adelsnavn], "terra-2": [adelsnavn]}}
+    rc, _ = _byg_valg(tmp_path, monkeypatch, {key: _rec(key, None, tekst)}, svar, profil=PROFIL_R2_SLAEGT)
+    assert rc == 0
+    [op] = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))["operations"]
+    assert [(c["predicate"], c["persona_role"]) for c in op["claims"]] == [("lineage.adelsnavn", "other")]
+
+
+def test_slaegt_tekst_relation_stopper_i_byggeren(tmp_path, monkeypatch, capsys):
+    key = "slaegt-tekst:testslaegt-a"
+    tekst = "Gift med Testdatter."
+    relation = _vc("relation.marriage", {"raw": "Testdatter", "normalized": None}, persona=None)
+    svar = {key: {"terra-1": [relation], "terra-2": [relation]}}
+    rc, _ = _byg_valg(tmp_path, monkeypatch, {key: _rec(key, None, tekst)}, svar,
+                      profil=PROFIL_R2_SLAEGT)
+    assert rc == 1
+    assert f"PROPOSAL_ROLE_UNKNOWN record={key}" in capsys.readouterr().out
+    assert not (tmp_path / "out.json").exists()
+
+
+def test_ukendt_praedikat_stopper_i_byggeren(tmp_path, monkeypatch, capsys):
+    svar = {"A": {"terra-1": [_vc("person.opfundet", "x"), _vc("person.title", "væbner")],
+                  "terra-2": [_vc("person.title", "væbner")]}}
+    profil = _profil_med_afvisningsregel(tmp_path, "stop")
+    rc, _ = _byg_valg(tmp_path, monkeypatch, {"A": _rec("A", "p-A", TEKST_R2)}, svar, profil=profil)
+    assert rc == 1
+    assert "PROPOSAL_PREDICATE_UNKNOWN record=A" in capsys.readouterr().out
+    assert not (tmp_path / "out.json").exists()
+
+
+def test_v2_genberegner_valget_fra_gyldige_claims_i_cachen(tmp_path, monkeypatch):
+    profil = _profil_med_afvisningsregel(tmp_path, "stop-frasorter-ukendt-praedikat")
+    records = {key: _rec(key, "p-A", "Prøvefigur, arkivar.") for key in ("A", "B")}
+    titel = _vc("person.title", "arkivar")
+    ukendt = _vc("mention.organization", "Fiktiv prøveværdi")
+    svar = {"A": {"terra-1": [titel, ukendt], "terra-2": [titel]},
+            "B": {"terra-1": [ukendt], "terra-2": [ukendt, ukendt]}}
+
+    rc, _ = _byg_valg(tmp_path, monkeypatch, records, svar, profil=profil)
+
+    assert rc == 0
+    ud = _laes(tmp_path / "out.json")
+    assert ud["provenance"]["valg"] == {"A": "foerste", "B": "foerste"}
+    [op] = ud["operations"]
+    assert [(c["predicate"], c["value"]) for c in op["claims"]] == [("person.title", "arkivar")]
+
+
+def test_ukendt_afvisningstilstand_rejser():
+    from build_43b_proposal_manifest import afvisning_stopper
+
+    with pytest.raises(ValueError, match="AFVISNINGSREGEL_UKENDT"):
+        afvisning_stopper({"afvisningsregel": {"tilstand": "opfundet"}})
+
+
+@pytest.mark.parametrize("tabel", [
+    None,
+    {"mention.organisation": "mention.place"},
+    {"mention.organization": "mention.opfundet"},
+    {"mention.organization": "mention.opfundet", "mention.opfundet": "mention.organisation"},
+    {"mention.organization": ["mention.organisation"]},
+])
+def test_v3_profil_afviser_ugyldig_stavevarianttabel(tmp_path, tabel):
+    from reimport_profile import load_profile
+
+    profil = _profil_med_afvisningsregel(tmp_path, "stop-omskriv-stavevarianter",
+                                        praedikat_stavevarianter=tabel)
+    with pytest.raises(ValueError, match="^AFVISNINGSREGEL_STAVEVARIANTER_UGYLDIGE$"):
+        load_profile(profil, allow_proposal=True)
+
+
+def test_v3_byggeren_validerer_og_vaelger_med_omskrevet_praedikat(tmp_path, monkeypatch):
+    variant = _vc("mention.organization", {"raw": "Prøveforeningen"}, persona=None)
+    gyldig = dict(variant, predicate="mention.organisation")
+    svar = {"A": {"terra-1": [variant], "terra-2": [gyldig]}}
+    rc, _ = _byg_valg(tmp_path, monkeypatch, {"A": _rec("A", "p-A", "Prøveforeningen.")}, svar)
+
+    assert rc == 0
+    ud = _laes(tmp_path / "out.json")
+    assert ud["provenance"]["valg"] == {"A": "foerste"}
+    [op] = ud["operations"]
+    [claim] = op["claims"]
+    assert (claim["predicate"], claim["persona_role"]) == ("mention.organisation", "other")
+
+
+@pytest.mark.parametrize("tilstand", ["stop", "stop-frasorter-ukendt-praedikat", "stop-omskriv-stavevarianter"])
+def test_import_bruger_frosset_svar_uden_cache(tmp_path, monkeypatch, tilstand):
+    import hashlib
+    import re
+
+    import build_import_proposal_manifest as b
+    from afgoerelsespakke import SCHEMA_VERSION, input_sha256, package_sha256
+    from evidence_runner import canonical_clause_set, canonical_record_input
+    from reimport_profile import load_profile
+
+    v3 = tilstand == "stop-omskriv-stavevarianter"
+    profil = PROFIL_R2 if v3 else _profil_med_afvisningsregel(tmp_path, tilstand)
+    rec = _rec("A", "p-A", "Opdigtet post.")
+    result, m = _byg_valg(tmp_path, monkeypatch, {"A": rec}, {
+        "A": {"terra-1": [_vc("person.name", "X")], "terra-2": [_vc("person.name", "X")]},
+    }, profil=profil)
+    assert result == 0
+    outpath = tmp_path / "out.json"
+    runner_input = tmp_path / "ri.json"
+    runner_input.write_text(json.dumps({"source_id": 1, "records": {"A": rec}}), encoding="utf-8")
+    profile = load_profile(profil, allow_proposal=True)
+    ground = {"record_key": "A", "record_input_sha256": canonical_record_input(rec),
+              "clause_set_sha256": canonical_clause_set(rec), "prompt_sha256": m["prompt_sha256"],
+              "profile_id": m["profile_id"], "profile_version": m["profile_version"], "valgregel": "to-terra-sol"}
+    claim = (_vc("mention.organization", {"raw": "Prøveforeningen"}, persona=None, confidence=1.0e-5)
+             if v3 else _vc("person.name", "Y", confidence=1.0e-5))
+    frozen = {"noegle": {"record_key": "A"}, "model": m["valgregel"]["modeller"]["terra-1"],
+              "valgregel": "to-terra-sol", "valg": "foerste", "forslag": [claim],
+              "profile_id": profile["profile_id"], "runner_manifest_sha256": m["manifest_sha256"],
+              "svar_sha256": {"terra-1": "a" * 64}, "input_sha256": input_sha256("runner_output", ground)}
+    if tilstand != "stop":
+        frozen["antal_ukendte_praedikater"] = 2
+    if v3:
+        frozen["antal_omskrevne_praedikater"] = 1
+    package = {"schema_version": SCHEMA_VERSION, "import_key": "fixture",
+               "profiles": [{k: profile[k] for k in ("profile_id", "profile_sha256")}],
+               "afgoerelser": [], "runner_output": [frozen]}
+    package_path = tmp_path / "package.json"
+    package_path.write_text(json.dumps(package), encoding="utf-8")
+    import_id = "00000000-0000-4000-8000-000000000011"
+    argv = ["--import-id", import_id, "--pakke", str(package_path), "--expect-package-sha256", package_sha256(package),
+            "--runner-manifest", str(tmp_path / "m.json"), "--runner-input", str(runner_input),
+            "--expect-runner-manifest-sha256", m["manifest_sha256"], "--profile", str(profil), "--out", str(outpath)]
+    for cache in (tmp_path / "cache").glob("*.json"):
+        cache.unlink()
+    assert b.main(argv) == 0
+    manifest = _laes(outpath)
+    assert manifest["import"] == {"id": import_id, "package_sha256": package_sha256(package)}
+    op, = manifest["operations"]
+    assert re.fullmatch(r"interpretation_proposal:[0-9a-f]{64}", op["element_key"])
+    assert op["claims"][0]["predicate"] == ("mention.organisation" if v3 else "person.name")
+    assert op["claims"][0]["value"] == claim["value"]
+    assert op["claims"][0]["confidence"] == 1.0e-5
+    content_sha = manifest.pop("manifest_content_sha256")
+    assert hashlib.sha256(json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                          .encode()).hexdigest() == content_sha
+    before = outpath.read_bytes()
+    frozen["forslag"][0]["confidence"] = 0.8
+    package_path.write_text(json.dumps(package), encoding="utf-8")
+    assert b.main(argv) == 1
+    assert outpath.read_bytes() == before

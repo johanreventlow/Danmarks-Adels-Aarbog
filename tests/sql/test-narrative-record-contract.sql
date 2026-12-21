@@ -3062,6 +3062,63 @@ BEGIN
     RAISE EXCEPTION 'A2_REVERSAL_REJECTION_CHANGED_WRITE_SET';
   END IF;
 
+  -- Biografi-forlaengelse (decisions 2026-12-20): en låst tekst må forlænges og føres tilbage, men aldrig ændres.
+  -- Hændelsen uden placering låser fortsat alt.
+  PERFORM pg_temp.task3_expect_error(
+    'revise',-91521001,'active-draft',E'Published revision\nnew bytes and more',NULL,
+    v_state->>'state_sha256','NARRATIVE_RECORD_DERIVED_EVENTS_PRESENT'
+  );
+  UPDATE public.haendelse SET span_start=19,span_laengde=9 WHERE id=-91522001;  -- 'new bytes', helt til slutningen
+  -- Ændret begyndelse, kortere tekst og uændret tekst afvises.
+  FOREACH v_error IN ARRAY ARRAY[E'Rewritten revision\nnew bytes and more',E'Published revision\nnew',E'Published revision\nnew bytes'] LOOP
+    PERFORM pg_temp.task3_expect_error(
+      'revise',-91521001,'active-draft',v_error,NULL,
+      v_state->>'state_sha256','NARRATIVE_RECORD_DERIVED_EVENTS_PRESENT'
+    );
+  END LOOP;
+  FOR v_runde IN 1..2 LOOP
+    PERFORM set_config('app.change_set_id','',true);
+    v_pre_state:=private.narrative_publication_state(-91521001,-91521001,'active-draft');
+    v_state:=private.narrative_record_state(-91521001,-91521001,'active-draft',false);
+    v_before:=pg_temp.task3_write_snapshot();
+    v_result:=pg_temp.task3_call(
+      'revise',-91521001,'active-draft',E'Published revision\nnew bytes and more',NULL,v_state->>'state_sha256'
+    );
+    PERFORM pg_temp.task3_assert_success(
+      v_before,v_result,-91521001,'active-draft',v_pre_state,'published','published_revision',0,0,'UPDATE'
+    );
+    v_state:=private.narrative_record_state(-91521001,-91521001,'active-draft',false);
+    -- Peger en hændelse ind i den tilføjede del, kan forlængelsen ikke fortrydes, og historikken tilbyder det ikke.
+    INSERT INTO public.haendelse(id,subjekt_type,subjekt_id,narrative_id,noegle,klausul,span_start,span_laengde)
+      VALUES (-91522003,'person',-91521001,-91521170,'task3-derived-tail','and more',29,8);
+    IF (SELECT row.can_reverse FROM public.red_person_narrative_publication_history(-91521001) row
+         WHERE row.event_id=(v_result->>'event_id')::uuid) IS DISTINCT FROM false THEN
+      RAISE EXCEPTION 'FORLAENGELSE_HISTORY_OFFERS_REVERSAL_UNDER_TAIL_EVENT';
+    END IF;
+    PERFORM set_config('app.change_set_id','',true);
+    v_error:=NULL;
+    BEGIN
+      PERFORM public.red_fortryd_person_narrative_publication_event((v_result->>'event_id')::uuid,v_state->>'state_sha256');
+    EXCEPTION WHEN OTHERS THEN
+      v_error:=SQLERRM;
+    END;
+    IF v_error IS DISTINCT FROM 'NARRATIVE_RECORD_DERIVED_EVENTS_PRESENT' THEN
+      RAISE EXCEPTION 'FORLAENGELSE_REVERSAL_UNDER_TAIL_EVENT: %',v_error;
+    END IF;
+    DELETE FROM public.haendelse WHERE id=-91522003;
+    -- Uden den hændelse tilbydes og lykkes fortrydelsen, og teksten er som før.
+    IF (SELECT row.can_reverse FROM public.red_person_narrative_publication_history(-91521001) row
+         WHERE row.event_id=(v_result->>'event_id')::uuid) IS DISTINCT FROM true THEN
+      RAISE EXCEPTION 'FORLAENGELSE_HISTORY_HIDES_REVERSAL';
+    END IF;
+    PERFORM set_config('app.change_set_id','',true);
+    PERFORM public.red_fortryd_person_narrative_publication_event((v_result->>'event_id')::uuid,v_state->>'state_sha256');
+    IF (SELECT tekst FROM public.narrative WHERE id=-91521170) IS DISTINCT FROM E'Published revision\nnew bytes'
+       OR (SELECT status FROM private.narrative_record_publication WHERE narrative_id=-91521170 AND status='published') IS NULL THEN
+      RAISE EXCEPTION 'FORLAENGELSE_REVERSAL_MISMATCH';
+    END IF;
+  END LOOP;
+
   PERFORM set_config('app.change_set_id','',true);
   v_pre_state:=private.narrative_publication_state(
     -91521001,-91521001,'active-draft'

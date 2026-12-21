@@ -3,8 +3,12 @@ import ReactDOM from "react-dom/client";
 import Folgesvend from "./Folgesvend";
 import { navigate, usePath } from "./router";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { forhaandsHentForsideData } from "./data/forside/klient";
 import "./fonts";
 import "./base.css";
+
+// Forsidens færdigpakkede fil hentes fra første øjeblik på sider med feedet, ikke først efter hele modellen (#607 pkt 2).
+forhaandsHentForsideData(window.location.pathname, window.location.search);
 
 // Redaktørbordet lazy-loades: det hentes kun på /redaktion og ligger ikke i læsernes hoved-bundle.
 const Redaktion = React.lazy(() => import("./Redaktion"));

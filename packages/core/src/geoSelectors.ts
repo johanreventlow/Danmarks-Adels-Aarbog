@@ -1,6 +1,6 @@
 // Rene selektorer over Geo (kort), i @daa/core. Samme kontrakt som selectors.ts: rene,
 // testbare funktioner som kort-fladerne kalder frem for at grave i geo-indekserne direkte.
-import type { Geo, GeoKind, GeoPoint } from './types';
+import type { Geo, GeoKind, GeoPoint, Periode } from './types';
 
 // Rækkefølge for et livskort: fakta ordnes kronologisk-tematisk (fødsel → … → begravelse).
 // Alle GeoKind SKAL være med (estate optræder aldrig i byPerson, men holder typen udtømmende).
@@ -56,30 +56,33 @@ export function filterByKind(points: GeoPoint[], kinds: GeoKind[]): GeoPoint[] {
   return points.filter((p) => set.has(p.kind));
 }
 
-// Filtrér på linje (I–V): behold punkter hvis person hører til `code`. Gods/vielse har
-// personId=null → kan ikke linje-filtreres pr. person; udelades med mindre includeNonPerson.
+// Filtrér på linje (I–V): behold punkter hvis person hører til `code`. En vielse med `partnere`
+// beholdes, når mindst én partner har linjen. Gods (og vielse uden `partnere`) har ingen person →
+// udelades med mindre includeNonPerson.
 export function filterByLineage(
   points: GeoPoint[],
   linjeByPerson: Record<string, string[]>,
   code: string,
   opts?: { includeNonPerson?: boolean },
 ): GeoPoint[] {
-  return points.filter((p) =>
-    p.personId ? (linjeByPerson[p.personId] ?? []).includes(code) : Boolean(opts?.includeNonPerson),
-  );
+  return points.filter((p) => {
+    if (p.personId) return (linjeByPerson[p.personId] ?? []).includes(code);
+    if (p.kind === 'vielse' && p.partnere) return p.partnere.some((id) => linjeByPerson[id]?.includes(code));
+    return Boolean(opts?.includeNonPerson);
+  });
 }
 
-// Tids-slider: behold punkter hvis år ligger i [from, to] (åbne grænser = null). Punkter uden
-// år udelades når mindst én grænse er sat; med begge grænser null returneres alt uændret.
-export function filterByYearRange(
-  points: GeoPoint[],
-  from: number | null,
-  to: number | null,
-): GeoPoint[] {
-  if (from == null && to == null) return points;
-  return points.filter(
-    (p) => p.year != null && (from == null || p.year >= from) && (to == null || p.year <= to),
-  );
+export function periodeStatus(
+  p: Pick<GeoPoint, 'aar' | 'aarUfuldstaendig'>,
+  periode: Periode,
+): 'inde' | 'ude' | 'uden-aar' {
+  let harSpaend = false;
+  for (const { fra, til } of p.aar) {
+    if (fra == null && til == null) continue;
+    harSpaend = true;
+    if ((fra == null || fra <= periode.til) && (til == null || til >= periode.fra)) return 'inde';
+  }
+  return !harSpaend || p.aarUfuldstaendig ? 'uden-aar' : 'ude';
 }
 
 // Bounding-box til at tilpasse kort-viewport. null hvis ingen punkter.

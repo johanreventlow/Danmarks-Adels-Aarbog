@@ -86,11 +86,11 @@ test('feminiserTitel bøjer mandlige adelstitler og afviser andre værdier', () 
   expect(feminiserTitel('Komtesse')).toBeNull();
 });
 
-test('mapPresensNavneDele: gift-ind kvinde overtager ægtefællens rang og efternavn', () => {
+test('mapPresensNavneDele: ingift enke overtager den afdøde ægtefælles rang og efternavn', () => {
   const r = mapPresensNavneDele(
     [
       { id: 911, visning_navn: 'Ingrid', visning_efternavn: 'Mortensen', koen: 'kvinde' },
-      { id: 912, visning_navn: 'Erik Frederik', visning_efternavn: 'Reventlow', koen: 'mand' },
+      { id: 912, visning_navn: 'Erik Frederik', visning_efternavn: 'Reventlow', koen: 'mand', levende: false },
     ],
     [{ subjekt_id: 912, vaerdi_tekst: 'Lensgreve' }],
     new Map([['911', '912'], ['912', '911']]),
@@ -111,7 +111,7 @@ test('mapPresensNavneDele: egen fødetitel bevares i født-klausulen', () => {
   const r = mapPresensNavneDele(
     [
       { id: 852, visning_navn: 'Beke', visning_efternavn: 'Ahlefeldt-Laurvig', koen: 'kvinde' },
-      { id: 900, visning_navn: 'En Lensgreve', visning_efternavn: 'Reventlow', koen: 'mand' },
+      { id: 900, visning_navn: 'En Lensgreve', visning_efternavn: 'Reventlow', koen: 'mand', levende: false },
     ],
     [
       { subjekt_id: 852, vaerdi_tekst: 'Komtesse' },
@@ -124,25 +124,48 @@ test('mapPresensNavneDele: egen fødetitel bevares i født-klausulen', () => {
     .toBe('Lensgrevinde Beke Reventlow, født komtesse Ahlefeldt-Laurvig');
 });
 
-test('tilgiftet og født holdes adskilt: gift-ind kvinde uden pigenavn beholder efternavnet', () => {
+test('ingift enke uden registreret fødeidentitet: ingen enkeform (fail-closed)', () => {
   const r = mapPresensNavneDele(
     [
-      { id: 911, visning_navn: 'Ingrid', visning_efternavn: null, koen: 'kvinde' },
-      { id: 912, visning_navn: 'Erik Frederik', visning_efternavn: 'Reventlow', koen: 'mand' },
+      { id: 911, visning_navn: 'Ingrid Mortensen', visning_efternavn: null, koen: 'kvinde' },
+      { id: 912, visning_navn: 'Erik Frederik', visning_efternavn: 'Reventlow', koen: 'mand', levende: false },
     ],
     [{ subjekt_id: 912, vaerdi_tekst: 'Lensgreve' }],
     new Map([['911', '912'], ['912', '911']]),
   );
 
-  expect(r['911']).toEqual({
-    navn: 'Ingrid',
-    titel: 'Lensgrevinde',
-    efternavn: 'Reventlow',
-    tilgiftet: true,
-  });
-  expect(r['911'].fodt).toBeUndefined();
-  expect(formatAnkerNavn(r['911'], 'fallback')).toBe('Ingrid lensgrevinde Reventlow');
-  expect(formatAndetNavn(r['911'], 'fallback')).toBe('Lensgrevinde Ingrid Reventlow');
+  expect(r['911']).toEqual({ navn: 'Ingrid Mortensen', titel: '', efternavn: '' });
+  expect(formatAndetNavn(r['911'], 'fallback')).toBe('Ingrid Mortensen');
+});
+
+// Projektejeren 30/11: lever manden, står den ingifte under eget navn efter »g. m.« (som stamtavlen).
+test('ingift kvinde med levende ægtefælle står under eget navn', () => {
+  const r = mapPresensNavneDele(
+    [
+      { id: 911, visning_navn: 'Ingrid Mortensen', visning_efternavn: null, koen: 'kvinde' },
+      { id: 912, visning_navn: 'Erik Frederik', visning_efternavn: 'Reventlow', koen: 'mand', levende: true },
+    ],
+    [{ subjekt_id: 912, vaerdi_tekst: 'Lensgreve' }],
+    new Map([['911', '912'], ['912', '911']]),
+    [{ subjekt_id: 911, vaerdi_tekst: 'Mortensen' }],
+  );
+
+  expect(r['911']).toEqual({ navn: 'Ingrid Mortensen', titel: '', efternavn: '' });
+  expect(formatAndetNavn(r['911'], 'fallback')).toBe('Ingrid Mortensen');
+});
+
+test('ukendt om ægtefællen lever: eget navn (fail-closed)', () => {
+  for (const levende of [null, undefined]) {
+    const r = mapPresensNavneDele(
+      [
+        { id: 911, visning_navn: 'Ingrid', visning_efternavn: 'Mortensen', koen: 'kvinde' },
+        { id: 912, visning_navn: 'Erik Frederik', visning_efternavn: 'Reventlow', koen: 'mand', levende },
+      ],
+      [{ subjekt_id: 912, vaerdi_tekst: 'Lensgreve' }],
+      new Map([['911', '912']]),
+    );
+    expect(r['911'].tilgiftet).toBeUndefined();
+  }
 });
 
 test('gift-ind override kræver både bøjelig titel og ægtefællens efternavn', () => {
@@ -160,7 +183,7 @@ test('gift-ind override kræver både bøjelig titel og ægtefællens efternavn'
 });
 // #401: født-klausulen læser faktatypen fødenavn (kildebundet) frem for den cachede visning_efternavn.
 describe('mapPresensNavneDele: fødenavn-faktum (#401)', () => {
-  const mand = { id: 1, visning_navn: 'Manden', visning_efternavn: 'Reventlow', koen: 'mand' };
+  const mand = { id: 1, visning_navn: 'Manden', visning_efternavn: 'Reventlow', koen: 'mand', levende: false };
   const adel = [{ subjekt_id: 1, vaerdi_tekst: 'Greve' }];
   const par = new Map([['2', '1'], ['1', '2']]);
 

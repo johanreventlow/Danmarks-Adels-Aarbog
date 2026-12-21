@@ -1,19 +1,21 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 
 const mocks = vi.hoisted(() => ({
   loadModel: vi.fn(),
   fetchPersonDetail: vi.fn(),
   fetchEstates: vi.fn(),
-  fetchArms: vi.fn(),
+  fetchVaabenGrundlag: vi.fn(),
+  fetchVaabenGalleri: vi.fn(),
   fetchAbout: vi.fn(),
   fetchEstateInfo: vi.fn(),
   fetchEstateOwners: vi.fn(),
   treeSearch: null as null | { linjeList: { linje: string; navn: string | null }[] },
   detailProps: null as null | { onVisPraesens?: () => void },
   signIn: vi.fn(),
+  onMidte: undefined as undefined | ((id: string) => void),
 }));
 
 const smal = vi.hoisted(() => ({ v: false }));
@@ -35,7 +37,8 @@ vi.mock('../data/public', async (importOriginal) => ({
   ...await importOriginal<typeof import('../data/public')>(),
   fetchPersonDetail: mocks.fetchPersonDetail,
   fetchEstates: mocks.fetchEstates,
-  fetchArms: mocks.fetchArms,
+  fetchVaabenGrundlag: mocks.fetchVaabenGrundlag,
+  fetchVaabenGalleri: mocks.fetchVaabenGalleri,
   fetchAbout: mocks.fetchAbout,
   fetchEstateInfo: mocks.fetchEstateInfo,
   fetchEstateOwners: mocks.fetchEstateOwners,
@@ -57,9 +60,10 @@ vi.mock('../data/bookmarks', () => ({
   }),
 }));
 vi.mock('../components/TreeView', () => ({
-  TreeView: ({ search }: { search: { linjeList: { linje: string; navn: string | null }[] } }) => {
+  TreeView: ({ search, focusId, onMidte }: { search: { linjeList: { linje: string; navn: string | null }[] }; focusId: string | null; onMidte?: (id: string) => void }) => {
     mocks.treeSearch = search;
-    return <div>Stamtræ</div>;
+    mocks.onMidte = onMidte;
+    return <div data-fokus={focusId ?? ''}>Stamtræ</div>;
   },
 }));
 vi.mock('../components/PersonSide', () => ({
@@ -85,11 +89,28 @@ beforeEach(() => {
     parentChild: [],
   });
   mocks.loadModel.mockResolvedValue({ ...base, loadGeo: () => new Promise(() => {}) });
-  mocks.fetchEstates.mockResolvedValue([]);
-  mocks.fetchArms.mockResolvedValue([]);
+  mocks.fetchEstates.mockResolvedValue({ estates: [], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
+  mocks.fetchVaabenGrundlag.mockResolvedValue({ vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {} });
+  mocks.fetchVaabenGalleri.mockResolvedValue([]);
   mocks.fetchAbout.mockResolvedValue([]);
   mocks.fetchEstateInfo.mockResolvedValue({ narrativ: '', sted: '', media: [] });
   mocks.fetchEstateOwners.mockResolvedValue([]);
+});
+
+test('Våben kan åbnes direkte, mens fællesgrundlaget stadig hentes', async () => {
+  window.history.replaceState({}, '', '/slaegt/reventlow/vaaben');
+  const tomt = { vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {} };
+  let aflever!: (data: typeof tomt) => void;
+  mocks.fetchVaabenGrundlag.mockImplementationOnce(() => new Promise((resolve) => { aflever = resolve; }));
+
+  render(<Folgesvend />);
+  expect(screen.getByText('Henter…', { exact: true })).toBeTruthy();
+  expect(mocks.fetchVaabenGalleri).not.toHaveBeenCalled();
+  await act(async () => aflever(tomt));
+
+  expect(await screen.findByText('våbenskjold')).toBeTruthy();
+  expect(mocks.fetchVaabenGrundlag).toHaveBeenCalledTimes(1);
+  expect(mocks.fetchVaabenGalleri).toHaveBeenCalledTimes(1);
 });
 
 test('viser personens biografi-fejl eksplicit i stedet for en gyldig tom detalje', async () => {
@@ -196,7 +217,7 @@ test('/slaegtskab?a=<alias> erstattes med det kanoniske id; et ukendt id bliver 
 });
 
 test('/besiddelse/<id>: en fejlet ejer-hentning er en fejl med »Prøv igen«; et ukendt id bliver stående og siges', async () => {
-  mocks.fetchEstates.mockResolvedValue([{ id: '1', navn: 'Wittenberg', slags: 'gods', ownerCount: 1 }]);
+  mocks.fetchEstates.mockResolvedValue({ estates: [{ id: '1', navn: 'Wittenberg', slags: 'gods', ownerCount: 1 }], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] });
   mocks.fetchEstateOwners.mockRejectedValue(new Error('netværk'));
   window.history.replaceState({}, '', '/besiddelse/1');
   const { unmount } = render(<Folgesvend />);
@@ -295,6 +316,15 @@ test('fanens titel bærer personens navn på personsiden', async () => {
   await waitFor(() => expect(document.title).toBe('Testperson · Danmarks Adels Aarbog'));
 });
 
+test('forlades læsersiden (fx til /redaktion, som ikke sætter titel), viser fanen kun værkets navn (#356)', async () => {
+  mocks.fetchPersonDetail.mockResolvedValue({ bio: '', bioVersions: [], offices: [], estates: [], media: [], sources: [], facts: [], factsError: false, faktaInput: null });
+  window.history.replaceState({}, '', '/person/1');
+  const { unmount } = render(<Folgesvend />);
+  await waitFor(() => expect(document.title).toBe('Testperson · Danmarks Adels Aarbog'));
+  unmount();
+  expect(document.title).toBe('Danmarks Adels Aarbog');
+});
+
 test('fejler en ny hentning (fx efter login/logout), viser fanen kun værkets navn — ikke navnet fra den gamle model', async () => {
   // Den gamle model beholdes ved fejl (Folgesvend loadData), så titlen må ikke bygges af den, mens fejlskærmen vises.
   mocks.fetchPersonDetail.mockResolvedValue({ bio: '', bioVersions: [], offices: [], estates: [], media: [], sources: [], facts: [], factsError: false, faktaInput: null });
@@ -309,4 +339,170 @@ test('fejler en ny hentning (fx efter login/logout), viser fanen kun værkets na
   fireEvent.submit(screen.getByRole('dialog'));
   await waitFor(() => expect(mocks.loadModel).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(document.title).toBe('Danmarks Adels Aarbog'));
+});
+
+// ── Stamtræets fokus (plan 2026-11-29-stamtrae-fokus, Task 4) ──────────────────────────────────────────────────────
+describe('stamtræets fokus', () => {
+  // 1 → 2 → 3, 2 → 4: det gamle gæt (»flest børn med forælder«) var 2; slægtens stamfader er 1.
+  const P = (id: string) => ({ id, name: `Person ${id}`, born: null, died: 1900, years: '', title: '', bio: '', privat: false });
+  const fire = (canon: Record<string, string> = {}) => ({
+    ...buildModel({
+      persons: ['1', '2', '3', '4'].map(P),
+      unions: [{ id: 'u1', p1: '1', p2: null, p2_name: null, year: null }, { id: 'u2', p1: '2', p2: null, p2_name: null, year: null }],
+      parentChild: [{ child: '2', parent: '1', union: 'u1' }, { child: '3', parent: '2', union: 'u2' }, { child: '4', parent: '2', union: 'u2' }],
+    }),
+    canonicalIdById: canon,
+    loadGeo: () => new Promise(() => {}),
+  });
+  const traeFokus = (c: HTMLElement) => c.querySelector('[data-fokus]')?.getAttribute('data-fokus');
+  beforeEach(() => {
+    window.localStorage.clear();
+    mocks.fetchPersonDetail.mockResolvedValue({ bio: 'B', bioVersions: [], offices: [], estates: [], media: [], sources: [], facts: [], factsError: false, faktaInput: null });
+    mocks.loadModel.mockResolvedValue(fire());
+  });
+
+  test('personsiden flytter ikke stamtræets fokus', async () => {
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');
+    const { container, rerender } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('3'));
+    window.history.replaceState({}, '', '/person/4');
+    rerender(<Folgesvend />);
+    await screen.findByText(/Personside 4/);
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae');
+    rerender(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('3'));
+  });
+
+  test('kold start uden noget gemt: mig, ellers slægtens stamfader', async () => {
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae');
+    const r1 = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(r1.container)).toBe('1'));
+    r1.unmount();
+    window.localStorage.clear();
+    window.localStorage.setItem('daa_me_id', '4');
+    const r2 = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(r2.container)).toBe('4'));
+  });
+
+  test('startkædens nødløsning overskriver ikke det gemte fokus (#532)', async () => {
+    // Fx en levende person, der er skjult efter log-ud: træet starter på stamfaderen, men personen huskes til næste login.
+    window.localStorage.setItem('daa_trae_fokus', 'skjult');
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('1'));
+    expect(window.localStorage.getItem('daa_trae_fokus')).toBe('skjult');
+  });
+
+  test('ukendt id i adressen overskriver heller ikke det gemte fokus (#532)', async () => {
+    window.localStorage.setItem('daa_trae_fokus', 'skjult');
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=999');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('1'));
+    expect(window.localStorage.getItem('daa_trae_fokus')).toBe('skjult');
+  });
+
+  test('fokus i adressen vinder over det gemte', async () => {
+    window.localStorage.setItem('daa_trae_fokus', '4');
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('3'));
+  });
+
+  test('ukendt id i adressen: startkæden (ikke det gamle gæt) og adressen uden fokus', async () => {
+    window.localStorage.setItem('daa_trae_fokus', '4');
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=999');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('4'));
+    expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae', { replace: true });
+  });
+
+  test('gemt alias-id giver kanonisk fokus', async () => {
+    mocks.loadModel.mockResolvedValue(fire({ a4: '4' }));
+    window.localStorage.setItem('daa_trae_fokus', 'a4');
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('4'));
+  });
+
+  test('»Skift« til en anden person bliver i stamtræet (push til træet), åbner ikke personsiden', async () => {
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('3'));
+    vi.mocked(navigate).mockClear();
+    mocks.onMidte!('4');
+    expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae?fokus=4', expect.anything());
+    expect(navigate).not.toHaveBeenCalledWith('/person/4', expect.anything());
+  });
+
+  test('»Skift«/»Centrér« til personen, der allerede er i fokus, giver ingen ny historikpost, men noteres (#532)', async () => {
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('3'));
+    vi.mocked(navigate).mockClear();
+    act(() => { mocks.onMidte!('3'); });
+    // Kun replace (ingen ny historikpost); »Tilbage til …« (prevFocusId) bevares i tilstanden.
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae?fokus=3', expect.objectContaining({ replace: true }));
+    expect(traeFokus(container)).toBe('3');
+    expect(JSON.parse(window.localStorage.getItem('daa_senest_set') ?? '[]')).toContain('3');
+  });
+
+  test('kold start uden ?fokus=: »Skift« til startpersonen giver adressen fokus uden ny historikpost (#532)', async () => {
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae');
+    const { container } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('1'));
+    vi.mocked(navigate).mockClear();
+    act(() => { mocks.onMidte!('1'); });
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/slaegt/reventlow/stamtrae?fokus=1', expect.objectContaining({ replace: true }));
+  });
+
+  test('fokus i adressen alene (fx søskendepilene) noteres ikke i »Senest set«', async () => {
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=3');
+    const { container, rerender } = render(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('3'));
+    window.history.replaceState({}, '', '/slaegt/reventlow/stamtrae?fokus=4');
+    rerender(<Folgesvend />);
+    await waitFor(() => expect(traeFokus(container)).toBe('4'));
+    expect(JSON.parse(window.localStorage.getItem('daa_senest_set') ?? '[]')).toEqual([]);
+  });
+
+  test('en vist personside noteres i »Senest set«', async () => {
+    window.history.replaceState({}, '', '/person/4');
+    render(<Folgesvend />);
+    await screen.findByText(/Personside 4/);
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('daa_senest_set') ?? '[]')).toContain('4'));
+  });
+});
+
+test('/besiddelse/<sammenlagt id> omdirigeres med replace til det gods, det blev lagt ind i (#471)', async () => {
+  mocks.fetchEstates.mockResolvedValue({
+    estates: [{ id: '5', navn: 'Christianssæde', slags: 'grevskab', ownerCount: 0 }],
+    sammenlagt: new Map([['405', '5']]), hoererUnder: [], ikkeGods: [],
+  });
+  window.history.replaceState({}, '', '/besiddelse/405');
+  render(<Folgesvend />);
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/besiddelse/5', expect.objectContaining({ replace: true })));
+});
+
+test('cyklus i sammenlagt (a→b, b→a) giver ingen omdirigerings-pingpong (#471)', async () => {
+  mocks.fetchEstates.mockResolvedValue({ estates: [], sammenlagt: new Map([['1', '2'], ['2', '1']]), hoererUnder: [], ikkeGods: [] });
+  window.history.replaceState({}, '', '/besiddelse/1');
+  render(<Folgesvend />);
+  await waitFor(() => expect(mocks.fetchEstates).toHaveBeenCalled());
+  await new Promise((r) => setTimeout(r, 100));
+  expect(navigate).not.toHaveBeenCalledWith(expect.stringMatching(/^\/besiddelse\/\d+$/), expect.objectContaining({ replace: true }));
+});
+
+test('/besiddelse/<id> på en række markeret »ikke et gods« vises med artsetiketten, ikke som »findes ikke« (#471)', async () => {
+  mocks.fetchEstates.mockResolvedValue({
+    estates: [{ id: '5', navn: 'Christianssæde', slags: 'grevskab', ownerCount: 0 }],
+    sammenlagt: new Map(), hoererUnder: [],
+    ikkeGods: [{ id: '9', navn: 'Forlening af Preetz Kloster (1399)', slags: 'ikke_gods', ownerCount: 0 }],
+  });
+  window.history.replaceState({}, '', '/besiddelse/9');
+  render(<Folgesvend />);
+  expect(await screen.findByRole('heading', { name: 'Forlening af Preetz Kloster (1399)' })).toBeTruthy();
+  expect(screen.getByText('Ikke et gods')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Besiddelsen findes ikke i Aarbogen' })).toBeNull();
 });

@@ -11,12 +11,14 @@ function initial(name: string): string {
 
 export function InitialBadge({
   name,
+  initials,
   size = 44,
   bg = Colors.surfaceSunken,
   color = Colors.bordeaux,
   borderColor,
 }: {
   name: string;
+  initials?: string;
   size?: number;
   bg?: string;
   color?: string;
@@ -30,7 +32,7 @@ export function InitialBadge({
         borderColor ? { borderWidth: 1, borderColor } : null,
       ]}>
       <Serif size={size * 0.42} color={color} style={{ fontFamily: Fonts.serifSemi }}>
-        {initial(name)}
+        {initials ?? initial(name)}
       </Serif>
     </View>
   );

@@ -9,13 +9,20 @@ import { navigate, useLocation } from './router';
 import { Link } from './Link';
 import { loadModel } from './data/model';
 import { gemMigId, laesMigId } from './data/migLager';
+import { gemSenestSet, gemTraeFokus, laesSenestSet, laesTraeFokus } from './data/traeFokusLager';
+import { noterSenestSet, slaegtensStamfader, vaelgStartFokus } from '@daa/core';
 import { useModalFokus } from './components/useModalFokus';
 import { initials } from './data/format';
 import type { MediaItem } from './data/media';
-import { fetchArms, fetchVaabenGalleri, fetchAbout, fetchEstates, fetchEstateInfo, fetchEstateOwners, fetchPersonDetail, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type PersonDetailData } from './data/public';
+import { estateKanonisk } from '@daa/core';
+import { fetchVaabenGalleri, fetchAbout, fetchEstates, fetchEstateInfo, fetchEstateOwners, type AboutSection, type ArmsItem, type EstateInfo, type EstateItem, type HoererUnder, type PersonDetailData, type VaabenGrundlag, TOMT_VAABENGRUNDLAG } from './data/public';
+import { useVaabenData } from './data/useSlaegtsVaaben';
 import { antalEjere, byggEjerraekke, type EjerRelation } from './data/ejerraekke';
 import type { EjereTilstand } from './components/EstatesView';
 import { personMemberIds } from './data/personMembers';
+import { lavPersonDetaljeCache } from './data/personDetaljeCache';
+import { hentSammeSomNaboer } from './data/sammeSomKanter';
+import { supabase } from './supabase';
 import type { AppModel, Model } from './data/types';
 import { buildBrowse, showSearchResults } from './data/browse';
 import { useBookmarks, type BookmarkSort } from './data/bookmarks';
@@ -26,14 +33,16 @@ import { Slaegtsbjaelke } from './components/Slaegtsbjaelke';
 import { PersonSide } from './components/PersonSide';
 import { HomeView } from './components/HomeView';
 import { TreeView } from './components/TreeView';
+import { StartFra } from './components/StartFra';
 import { RelateView } from './components/RelateView';
+import { MinSide } from './components/MinSide';
 import { SoegView } from './components/SoegView';
 import { soegFiltre } from './data/soeg';
 import { DetailPanel } from './components/DetailPanel';
 import { EstatesView } from './components/EstatesView';
 import { OverviewMapView } from './components/OverviewMapView';
 import PresensView from './components/PresensView';
-import { ArmsView } from './components/ArmsView';
+import { SlaegtensArmsView } from './components/ArmsView';
 import { AboutView } from './components/AboutView';
 import { useSmalSkaerm } from './useSmalSkaerm';
 import { type TreeSearchBundle } from './components/TreeSearch';
@@ -60,6 +69,18 @@ export default function Folgesvend() {
   const initialPath = parseFolgesvendPath(window.location.pathname, window.location.search);
   const [mode, setMode] = useState<Mode>(() => initialPath.mode);
   const [focusId, setFocusId] = useState<string | null>(() => initialPath.personId ?? initialPath.fokusId);
+  // Stamtræets eget fokus (spec 2026-11-29-stamtrae-fokus): personsiden rører det ikke; gemmes lokalt. Ref'en lader
+  // path-syncen læse den seneste værdi uden at køre igen, når den ændres.
+  const traeFokusRef = useRef<string | null>(laesTraeFokus());
+  const saetTraeFokus = (id: string) => { traeFokusRef.current = id; gemTraeFokus(id); };
+  const [senestSet, setSenestSet] = useState<string[]>(() => laesSenestSet());
+  const [nulstilToken, setNulstilToken] = useState(0); // øges ved hvert aktivt valg: Kolonner bygges om personen
+  const noterSet = (id: string) => setSenestSet((cur) => {
+    if (cur[0] === id) return cur;
+    const ny = noterSenestSet(cur, id);
+    gemSenestSet(ny);
+    return ny;
+  });
   const [query, setQuery] = useState('');
   const [browseSort, setBrowseSort] = useState<'navn' | 'aar'>('navn'); // sidebar-sortering (§9.1)
   const [activeLetter, setActiveLetter] = useState<string | null>(null); // alfabet-filter (null = Alle)
@@ -195,8 +216,17 @@ export default function Folgesvend() {
   };
   const doLogout = async () => { sessGenRef.current++; await signOut(); setSession(null); };
   const [estates, setEstates] = useState<EstateItem[] | null>(null);
-  const [arms, setArms] = useState<ArmsItem[] | null>(null);
-  const [vaabenGalleri, setVaabenGalleri] = useState<MediaItem[] | null>(null);
+  // Rækker markeret »ikke et gods«: skjult fra alle lister, men direkte link til /besiddelse/<id> viser dem (#471).
+  const [ikkeGods, setIkkeGods] = useState<EstateItem[]>([]);
+  // Sammenlagte godser (id → overlevende) og »hører under« (#471); tomme, til de er hentet eller hvis der ingen er.
+  const [sammenlagt, setSammenlagt] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [hoererUnder, setHoererUnder] = useState<HoererUnder[]>([]);
+  const vaabenData = useVaabenData(mode === 'home' || mode === 'about' || mode === 'arms');
+  const vaabenGrundlag = vaabenData?.grundlag;
+  const arms = useMemo<ArmsItem[] | null>(() => vaabenData?.vaaben.map((v) => ({
+    ...v, media: vaabenData.grundlag.medierPrVaaben[v.id] ?? [],
+  })) ?? null, [vaabenData]);
+  const [vaabenGalleri, setVaabenGalleri] = useState<{ grundlag: VaabenGrundlag; billeder: MediaItem[] } | null>(null);
   const [about, setAbout] = useState<AboutSection[] | null>(null);
   const [estateId, setEstateId] = useState<string | null>(() => initialPath.estateId);
   // Ejer-relationerne for den åbne besiddelse; fejl er en tilstand, ikke en tom liste (fase 7b).
@@ -209,7 +239,9 @@ export default function Folgesvend() {
   const [detailFor, setDetailFor] = useState<{ personId: string; data: PersonDetailData } | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailForsoeg, setDetailForsoeg] = useState(0); // »Prøv igen« i personpanelets fejl
-  const detail = detailFor && detailFor.personId === focusId ? detailFor.data : null;
+  // Personens detaljer gemmes kort (#607 pkt 3c/3d): tilbage til en person viser dem straks, og en forhåndshentning
+  // mens modellen hentes, genbruges. Én cache pr. visning; den glemmer alt, når modellen hentes forfra (log ind/ud).
+  const [detaljeCache] = useState(() => lavPersonDetaljeCache());
 
   // review 27 R2: udtrukket til en genkaldelig funktion, så fejlskærmens "Prøv igen"-knap
   // kan forsøge indlæsningen igen uden hard-reload (Supabase free-tier pauser efter 7 dages
@@ -234,6 +266,14 @@ export default function Folgesvend() {
   // useBookmarks' re-normaliserings-useEffect til at genkøre unødigt ved hvert tastetryk.
   const canon = useCallback((id: string) => model?.canonicalIdById?.[id] ?? id, [model?.canonicalIdById]);
   const meCanon = meId ? canon(meId) : null;
+  // Startkæden: stamtræets seneste fokus → mig → slægtens stamfader; kanoniske id'er, kun personer i modellen.
+  const traeStart = (m: Model): string | null => {
+    const tf = traeFokusRef.current;
+    return vaelgStartFokus([tf ? canon(tf) : null, meCanon, slaegtensStamfader(m)], (id) => !!m.byId[id]);
+  };
+  // Path-syncen kører kun ved ny adresse/model; den seneste startkæde (mig kan skifte) læses via ref.
+  const traeStartRef = useRef(traeStart);
+  traeStartRef.current = traeStart;
   // Bogmærker (web v3 Slice 1) — localStorage, kanonisk via canon(). bmSort default 'linje'
   // (designets første segment, spec §4). slaegtOpen = slægt-vælger-modal på header-chippen.
   const bookmarks = useBookmarks(session?.userId ?? null, model?.canonicalIdById ?? EMPTY_CANONICAL_IDS);
@@ -268,13 +308,26 @@ export default function Folgesvend() {
   // ikke ved et tavst skift til listen.
   useEffect(() => {
     if (estates || estatesFejl) return;
-    fetchEstates().then(setEstates).catch(() => { setEstates([]); setEstatesFejl(true); });
+    fetchEstates().then((d) => { setSammenlagt(d.sammenlagt); setHoererUnder(d.hoererUnder); setIkkeGods(d.ikkeGods); setEstates(d.estates); })
+      .catch(() => { setEstates([]); setEstatesFejl(true); });
   }, [estates, estatesFejl]);
-  // 'home' og 'about' udløser samme hentning som 'arms' (ikke kun mode==='arms'): forsidernes feed
-  // (fase1-design.md §7) viser våben-kort og skal have data uden at brugeren først har
-  // besøgt Våben-siden.
-  useEffect(() => { if ((mode === 'arms' || mode === 'home' || mode === 'about') && !arms) fetchArms().then(setArms).catch(() => setArms([])); }, [mode, arms]);
-  useEffect(() => { if (mode === 'arms' && !vaabenGalleri) fetchVaabenGalleri().then(setVaabenGalleri).catch(() => setVaabenGalleri([])); }, [mode, vaabenGalleri]);
+  // Et link til et sammenlagt gods (/besiddelse/405) ender på det gods, det blev lagt ind i — som alias-personer (replace).
+  useEffect(() => {
+    if (mode !== 'estates' || !estateId) return;
+    const kanonisk = estateKanonisk(estateId, sammenlagt);
+    if (kanonisk === estateId) return; // også ved en kreds: ingen pingpong (estateKanonisk)
+    setEstateId(kanonisk);
+    navigate(estatePath(kanonisk), { replace: true, state: window.history.state });
+  }, [mode, estateId, sammenlagt]);
+  useEffect(() => {
+    if (mode !== 'arms' || !vaabenGrundlag || vaabenGrundlag === TOMT_VAABENGRUNDLAG || vaabenGalleri?.grundlag === vaabenGrundlag) return;
+    let aktiv = true;
+    const tilknyttede = new Set(Object.values(vaabenGrundlag.medierPrVaaben).flat().map((m) => m.id));
+    void fetchVaabenGalleri().then((billeder) => {
+      if (aktiv) setVaabenGalleri({ grundlag: vaabenGrundlag, billeder: billeder.filter((m) => !tilknyttede.has(m.id)) });
+    });
+    return () => { aktiv = false; };
+  }, [mode, vaabenGrundlag, vaabenGalleri]);
   useEffect(() => { if (mode === 'about' && !about) fetchAbout().then(setAbout).catch(() => setAbout([])); }, [mode, about]);
   // Gods-detalje-fetches (review 15 M3): cancelled-guard så en sen resolver for gods A ikke
   // permanent overskriver gods B's data, når man skifter gods hurtigt.
@@ -311,23 +364,62 @@ export default function Folgesvend() {
   const fokusKilder = focusId ? model?.sourcesBy?.[focusId] : undefined;
   const modelUdgaver = model?.udgaver;
   const modelUdgaveForPersonRaekke = model?.udgaveForPersonRaekke;
+  // Foldet person: hent detalje for ALLE medlems-id'er (narrativ/relationer unioneres — spec §8).
+  const fokusMedlemmer = useMemo(() => (focusId && fokusPerson ? personMemberIds(focusId, fokusPerson) : null), [focusId, fokusPerson]);
+  // Ingen bog-nummer (typisk en ægtefælle) → hent proveniens fra citationerne i stedet.
+  const manglerBogNummer = !(fokusKilder?.length);
+  const udgaveKontekst = useMemo(() => ({ udgaver: modelUdgaver ?? [], udgaveForPersonRaekke: modelUdgaveForPersonRaekke ?? {} }), [modelUdgaver, modelUdgaveForPersonRaekke]);
+  // En gemt detalje vises allerede i første render efter personskiftet, ikke først efter effekten (ellers ét »Henter …«).
+  const detail = detailFor && detailFor.personId === focusId ? detailFor.data
+    : focusId && fokusMedlemmer && sessionKlar ? detaljeCache.slaaOp(focusId, fokusMedlemmer, manglerBogNummer, erRedaktoer, udgaveKontekst) : null;
+  // Modellen ryddet eller hentet forfra (log ind/ud: RLS kan ændre medlemmer og tekster) → glem de gemte detaljer. Ikke
+  // ved den første model: forhåndshentningen fra før modellen skal bruges.
+  const forrigePersoner = useRef(model?.persons);
+  useEffect(() => {
+    if (forrigePersoner.current && model?.persons !== forrigePersoner.current) detaljeCache.ryd();
+    forrigePersoner.current = model?.persons;
+  }, [model?.persons, detaljeCache]);
+  // Ny bruger (også en genskabt session): en detalje hentet, mens siden endnu ikke kendte brugeren, kan være hentet med et
+  // andet login, end nøglen (redaktør/gæst) siger. Derfor glemmes alt, og cachen bruges først, når sessionen er slået op.
+  const cacheBruger = session?.userId ?? null;
+  const forrigeBruger = useRef(cacheBruger);
+  useEffect(() => {
+    if (cacheBruger !== forrigeBruger.current) detaljeCache.ryd();
+    forrigeBruger.current = cacheBruger;
+  }, [cacheBruger, detaljeCache]);
+  // #607 pkt 3c: mens modellen hentes, begyndes der på personens detalje med et gæt på medlemmerne (personens egne
+  // samme_som-naboer). Modellens hentning nedenfor genbruger den, når medlemmerne passer.
+  useEffect(() => {
+    if (!focusId || modelKlar || !sessionKlar) return;
+    let aktiv = true;
+    hentSammeSomNaboer(supabase, focusId).then(
+      (naboer) => { if (aktiv) detaljeCache.forhaandsHent(focusId, [focusId, ...naboer], erRedaktoer); },
+      () => {}, // kun et forsprang; modellens hentning prøver selv
+    );
+    return () => { aktiv = false; };
+  }, [focusId, modelKlar, sessionKlar, erRedaktoer, detaljeCache]);
   useEffect(() => {
     if (!focusId) { setDetailFor(null); setDetailError(null); return; }
-    setDetailFor(null);
     setDetailError(null);
-    if (!modelKlar) return;
+    if (!modelKlar || !fokusMedlemmer || !sessionKlar) { setDetailFor(null); return; }
+    const gemt = detaljeCache.slaaOp(focusId, fokusMedlemmer, manglerBogNummer, erRedaktoer, udgaveKontekst);
+    // Redaktøren kan have rettet personen i en anden fane: en gemt detalje over 10 s vises, mens en frisk hentes.
+    const forny = !!gemt && detaljeCache.skalFornyes(focusId, fokusMedlemmer, erRedaktoer);
+    setDetailFor(gemt ? { personId: focusId, data: gemt } : null);
+    if (gemt && !forny) return;
     let current = true;
-    // Foldet person: hent detalje for ALLE medlems-id'er (narrativ/relationer unioneres — spec §8).
-    const members = personMemberIds(focusId, fokusPerson);
-    // Ingen bog-nummer (typisk en ægtefælle) → hent proveniens fra citationerne i stedet.
-    const manglerBogNummer = !(fokusKilder?.length);
     // Redaktøren får også kladder for medlemmer, gæster ikke kan se (decisions 2026-11-13); et rolleskift henter igen.
-    fetchPersonDetail(focusId, members, manglerBogNummer, { udgaver: modelUdgaver ?? [], udgaveForPersonRaekke: modelUdgaveForPersonRaekke ?? {} }, erRedaktoer).then(
+    detaljeCache.hent(focusId, fokusMedlemmer, manglerBogNummer, udgaveKontekst, erRedaktoer, { forny }).then(
       (next) => { if (current) setDetailFor({ personId: focusId, data: next }); },
-      (e) => { if (current) { console.warn('[Folgesvend] persondetalje fejlede:', e); setDetailError(String((e as Error)?.message ?? e)); } },
+      (e) => {
+        if (!current) return;
+        console.warn('[Folgesvend] persondetalje fejlede:', e);
+        // Fejler fornyelsen, står den gemte detalje; kun uden en vist detalje er det en fejl for læseren.
+        if (!forny) setDetailError(String((e as Error)?.message ?? e));
+      },
     );
     return () => { current = false; };
-  }, [focusId, modelKlar, fokusPerson, fokusKilder, modelUdgaver, modelUdgaveForPersonRaekke, detailForsoeg, erRedaktoer]);
+  }, [focusId, modelKlar, fokusMedlemmer, manglerBogNummer, udgaveKontekst, detailForsoeg, erRedaktoer, sessionKlar, detaljeCache]);
 
   const persons = model?.persons ?? [];
   const linjeList = useMemo(() => synligeLinjer(model?.lineage?.list ?? []), [model]);
@@ -378,9 +470,21 @@ export default function Folgesvend() {
   };
   const navigateTree = (id: string) => {
     const cid = canon(id);
+    if (mode === 'tree' && cid === focusId) {
+      // Allerede i træet med personen i fokus (»Skift« eller »Centrér« på fokus): ingen ny historikpost og ingen
+      // nulstilling af »Tilbage til …«. Træet bygges stadig om personen, og valget noteres (#532). Replace, så
+      // adressen får fokus med, hvis den mangler (kold start på /stamtrae uden ?fokus=), og forbliver delbar.
+      noterSet(cid);
+      setNulstilToken((t) => t + 1);
+      clearSearch();
+      navigate(traePath(cid), { replace: true, state: { prevFocusId } });
+      return;
+    }
     const prev = focusId && focusId !== cid ? focusId : null;
     setPrevFocusId(prev);
     setFocusId(cid);
+    noterSet(cid); // et aktivt valg (kort, søgning, »Skift«); søskendepile og drift noteres ikke
+    setNulstilToken((t) => t + 1);
     setMode('tree');
     clearSearch(); // en "rigtig" navigation lader personen blive centrum i træet; resultat-grid'et viger (§4.1)
     navigate(traePath(cid), { state: { prevFocusId: prev } });
@@ -420,7 +524,10 @@ export default function Folgesvend() {
     setMenuAabenState(false);
     setMode(m);
     if (m === 'estates') setEstateId(null);
-    navigate(m === 'tree' && focusId ? stamtraePath(tilSlaegt, focusId) : pathForMode(m, tilSlaegt));
+    // Det gemte fokus kan være en person, man ikke kan se lige nu (#532); så /stamtrae uden fokus, og startkæden vælger.
+    const tf = traeFokusRef.current;
+    const synligt = tf && model?.byId[canon(tf)] ? tf : null;
+    navigate(m === 'tree' && synligt ? stamtraePath(tilSlaegt, synligt) : pathForMode(m, tilSlaegt));
   };
   const backName = prevFocusId && model ? (model.byId[prevFocusId]?.name ?? null) : null;
 
@@ -455,6 +562,7 @@ export default function Folgesvend() {
       const cid = canon(p.personId!);
       if (model.byId[cid]) {
         setFocusId(cid);
+        noterSet(cid);
         if (cid !== p.personId) navigate(personPath(cid), { replace: true, state: window.history.state });
       } else setFocusId(null);
       return;
@@ -468,19 +576,21 @@ export default function Folgesvend() {
     if (p.mode !== 'tree') return;
     const urlId = p.fokusId;
     if (!urlId) {
-      // /stamtrae bærer ikke selv et fokus-id. Split-skærm (§5): når man LUKKER detaljen navigeres
-      // hertil, og træet skal blive stående på samme centrum — så bevar et allerede sat focusId og
-      // fald kun tilbage til det deterministiske startFokus ved kold start (matcher altid samme
-      // person for samme model).
-      setFocusId((cur) => cur ?? startFokus(model));
+      // /stamtrae bærer ikke selv et fokus-id. Split-skærm (§5): når man LUKKER detaljen navigeres hertil, og træet skal
+      // blive stående på samme centrum. Startkæden (traeStart) begynder derfor med stamtræets eget seneste fokus — ikke
+      // personsidens person — og falder til mig og slægtens stamfader (spec 2026-11-29-stamtrae-fokus).
+      // Startkædens valg gemmes ikke (#532): er det gemte fokus fx en levende person, der er skjult efter log-ud, falder
+      // kæden til mig/stamfaderen, og personen skal stadig huskes til næste login. Kun aktive valg (adresse med fokus) gemmes.
+      setFocusId(traeStartRef.current(model));
       return;
     }
     const cid = canon(urlId);
     if (model.byId[cid]) {
       setFocusId(cid);
+      saetTraeFokus(cid);
       if (cid !== urlId) navigate(stamtraePath(p.slaegt ?? STANDARD_SLAEGT, cid), { replace: true, state: window.history.state }); // alias → kanonisk
     } else {
-      setFocusId(startFokus(model));
+      setFocusId(traeStartRef.current(model)); // nødløsning: gemmes ikke (#532, se ovenfor)
       navigate(stamtraePath(p.slaegt ?? STANDARD_SLAEGT), { replace: true }); // ugyldigt/slettet id — forkast til træet uden fokus frem for at foregive et gæt
     }
   }, [parsed, model, canon]);
@@ -489,8 +599,9 @@ export default function Folgesvend() {
   // bevares (se path-sync ovenfor), kun detaljen viger. Escape lukker også.
   const detailOpen = detailOpenFor(mode, parsed.fokusId);
   const closeDetail = () => navigate(stamtraePath(slug), { replace: true });
-  // Klik på den allerede-valgte person i træet lukker detaljen igen (brief §5.2); ellers navigér.
-  const treePick = (id: string) => { if (detailOpen && canon(id) === focusId) closeDetail(); else navigateTree(id); };
+  // Én tryk-regel (spec 2026-11-29-stamtrae-fokus): klik på personen i fokus åbner personsiden; ellers navigér i træet.
+  // (Før lukkede det detaljepanelet; det gør Luk og Esc stadig.)
+  const treePick = (id: string) => { if (canon(id) === focusId) visPerson(id); else navigateTree(id); };
   // Escape lukker KUN tree-detaljen (relate har ingen luk-til-tree — dual-review M6), og kun når
   // Escape ikke allerede "ejes" af et tekstfelt (dual-review M5-sekundær) eller et overliggende
   // overlay som billede-lightboxen, der har sin egen Escape (dual-review M5-primær).
@@ -543,11 +654,9 @@ export default function Folgesvend() {
     loadData();
   }, [brugerId, sessionKlar, loadData]);
 
-  // "Det er mig"-markering (localStorage) — samme person igen = fjern markering. Gemmer kanonisk id,
-  // og sammenligner kanonisk (et gemt alias-meId matcher stadig den kanoniske person).
-  const toggleMe = (id: string) => {
-    const cid = canon(id);
-    const next = meId && canon(meId) === cid ? null : cid;
+  // "Det er mig"-markering (localStorage), valgt på Min side. Gemmer kanonisk id (null = fjern markeringen).
+  const saetMig = (id: string | null) => {
+    const next = id ? canon(id) : null;
     setMeId(next);
     gemMigId(next);
   };
@@ -572,10 +681,13 @@ export default function Folgesvend() {
   const titelPerson = mode === 'person' && focusId ? model?.byId[focusId]?.name ?? null : null;
   const titelA = relA ? model?.byId[relA]?.name ?? null : null;
   const titelB = relB ? model?.byId[relB]?.name ?? null : null;
-  const titelBesiddelse = estateId ? estatesVist?.find((e) => e.id === estateId)?.navn ?? null : null;
+  const titelBesiddelse = estateId ? (estatesVist?.find((e) => e.id === estateId) ?? ikkeGods.find((e) => e.id === estateId))?.navn ?? null : null;
   useEffect(() => {
     document.title = err ? VAERK : sidetitel({ mode, slaegtNavn: titelSlaegt, personNavn: titelPerson, aNavn: titelA, bNavn: titelB,
       q: soegFiltreNu.q, besiddelseNavn: titelBesiddelse });
+    // Ryd op, når læsersiden forlades (fx til /redaktion, der ikke sætter sin egen titel), så fanen ikke beholder
+    // læsersidens personnavn (#356). Ved et skift inden for siden sætter næste effekt straks den nye titel.
+    return () => { document.title = VAERK; };
   }, [err, mode, titelSlaegt, titelPerson, titelA, titelB, soegFiltreNu.q, titelBesiddelse]);
 
   if (sessionFejl) {
@@ -605,7 +717,8 @@ export default function Folgesvend() {
   }
   // En besiddelse (/besiddelse/<id>) hører til en slægt, selv om adressen ligger over slægterne.
   const hovedpunkt: HovedpunktAktiv = mode === 'soeg' || mode === 'person' ? 'personer'
-    : parsed.slaegt || mode === 'estates' ? 'slaegter' : mode === 'relate' ? 'slaegtskab' : null;
+    : parsed.slaegt || mode === 'estates' ? 'slaegter' : mode === 'relate' ? 'slaegtskab'
+    : mode === 'minSide' || mode === 'bookmarks' ? 'minSide' : null;
 
   // Søgning-i-træet (§4): bundtet der driver TreeSearch. showResults afgør resultat-grid vs. træ;
   // valg af et resultat rydder søgningen og centrerer træet på personen (brief §4.1).
@@ -632,7 +745,7 @@ export default function Folgesvend() {
         slaegter={SLAEGTER} senestSlaegt={senestSlaegt} aktivSlaegt={parsed.slaegt}
         onVaelgSlaegt={(s) => goToMode('about', s)}
         onPersoner={() => goToMode('soeg')}
-        onSlaegtskab={() => goToMode('relate')} onForside={() => goToMode('home')}
+        onSlaegtskab={() => goToMode('relate')} onMinSide={() => goToMode('minSide')} onForside={() => goToMode('home')}
         loggetInd={!!session} onLogin={() => setLoginOpen(true)} onLogout={() => { void doLogout(); }}
         visRedaktion={session?.role === 'redaktion'} sti={loc.path + loc.search}
         ekstra={meCanon && model?.byId[meCanon] ? (
@@ -663,8 +776,9 @@ export default function Folgesvend() {
                   onSlaegt={(s) => goToMode('about', s)}
                   loggetInd={bookmarks.canSave} onLogin={() => setLoginOpen(true)}
                   erBogmaerket={bookmarks.has(focusId)} onToggleBogmaerke={() => saveOrPrompt(focusId)}
-                  geoLoading={geoLoading} erMig={focusId === meCanon} meId={meCanon} onToggleMig={() => toggleMe(focusId)}
-                  onVisPraesens={session?.role === 'redaktion' ? () => navigate(pathForMode('praesens', slug), { state: { fokusId: focusId } }) : undefined} />
+                  geoLoading={geoLoading} meId={meCanon}
+                  onVisPraesens={erRedaktoer ? () => navigate(pathForMode('praesens', slug), { state: { fokusId: focusId } }) : undefined}
+                  redaktionHref={erRedaktoer ? `/redaktion/person/${focusId}` : undefined} />
               ) : !model ? <div style={{ padding: 40, color: T.inkMuted }}>Henter …</div> : (
                 <div style={{ padding: 40 }}>
                   <Tilstand etiket="Kan ikke vises" titel="Personen kan ikke vises"
@@ -674,14 +788,15 @@ export default function Folgesvend() {
                 </div>
               )
             )
-            : mode === 'tree' ? <TreeView model={model} focusId={focusId} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} hasBookmark={bookmarks.has} onToggleBookmark={saveOrPrompt} search={treeSearch} />
+            : mode === 'tree' ? <TreeView model={model} focusId={focusId} personHref={visPersonPath} onPick={treePick} onFocus={driftFocus} onNoter={noterSet} onOpen={visPerson} onMidte={navigateTree} nulstilToken={nulstilToken}
+              startFra={model ? <StartFra model={model} focusId={focusId} meId={meCanon} senestSet={senestSet} onVaelg={navigateTree} onSoeg={() => setSearchFocusToken((t) => t + 1)} /> : null} hasBookmark={bookmarks.has} onToggleBookmark={saveOrPrompt} search={treeSearch} />
             : mode === 'relate' ? <RelateView model={model} relA={relA} relB={relB} meId={meCanon} slug={slug} onVaelg={findSlaegtskab} />
-            : mode === 'estates' ? <EstatesView estates={estatesVist} estatesFejl={estatesFejl} onRetryEstates={() => { setEstatesFejl(false); setEstates(null); }}
-              estateId={estateId} estate={estatesVist?.find((e) => e.id === estateId) ?? null} info={estateInfo} ejere={ejere} onRetryEjere={() => setEjereForsoeg((n) => n + 1)}
+            : mode === 'estates' ? <EstatesView estates={estatesVist} hoererUnder={hoererUnder} estatesFejl={estatesFejl} onRetryEstates={() => { setEstatesFejl(false); setEstates(null); }}
+              estateId={estateId} estate={estatesVist?.find((e) => e.id === estateId) ?? ikkeGods.find((e) => e.id === estateId) ?? null} info={estateInfo} ejere={ejere} onRetryEjere={() => setEjereForsoeg((n) => n + 1)}
               slaegt={findSlaegt(slug) ?? SLAEGTER[0]} geo={model?.geo} geoLoading={geoLoading} onOpen={(id) => { setEstateId(id); navigate(estatePath(id)); }} onPickOwner={visPerson}
               besiddelserHref={pathForMode('estates', slug)} onBesiddelser={() => { setEstateId(null); navigate(pathForMode('estates', slug)); }}
               slaegtensKortHref={pathForMode('kort', slug)} onSlaegtensKort={() => goToMode('kort')} />
-            : mode === 'arms' ? <ArmsView arms={arms} galleri={vaabenGalleri} />
+            : mode === 'arms' ? <SlaegtensArmsView slug={slug} galleri={vaabenGalleri && vaabenGalleri.grundlag === vaabenGrundlag ? vaabenGalleri.billeder : null} />
             : mode === 'about' ? <AboutView slaegt={findSlaegt(slug) ?? SLAEGTER[0]} model={model} about={about} personCount={persons.length} estateCount={estates?.length ?? null} onPick={visPerson}
                 feed={{ estates: estatesVist, arms, meId: meCanon, focusId, bookmarkedIds: bookmarkIds,
                   bookmarksReady: bookmarks.ready, bookmarkHydrationVersion: bookmarks.hydrationVersion,
@@ -691,11 +806,12 @@ export default function Folgesvend() {
                   onOpenSlaegt: (aId, bId) => findSlaegtskab(aId, bId),
                   onBrowseAll: () => goToMode('soeg') }} />
             : mode === 'bookmarks' ? (model ? <BookmarksView model={model} ids={bookmarkIds} sort={bmSort} setSort={setBmSort} onPick={pickBookmark} onRemove={saveOrPrompt} loggedIn={bookmarks.canSave} onRequireLogin={() => setLoginOpen(true)} fejl={bookmarks.fejl} onRetry={bookmarks.genindlaes} /> : <div style={{ padding: 40, color: T.inkMuted }}>Henter…</div>)
-            : mode === 'kort' ? <OverviewMapView model={model} geoLoading={geoLoading} onPickPerson={visPerson} onPickEstate={(id) => navigate(estatePath(id))} />
+            : mode === 'minSide' ? <MinSide model={model} meId={meCanon} onSaetMig={saetMig} />
+            : mode === 'kort' ? <OverviewMapView key={slug} model={model} geoLoading={geoLoading} onPickPerson={visPerson} onPickEstate={(id) => navigate(estatePath(id))} />
             : mode === 'praesens' ? <PresensView model={model} onPickPerson={visPerson} session={sessionKlar ? session : 'henter'} onLogin={() => setLoginOpen(true)} onGoTree={() => goToMode('tree')} />
             : mode === 'soeg' ? (
               <SoegView model={model} estates={estatesVist} filtre={soegFiltreNu} linjer={linjeList} bogmaerker={bogmaerkeSaet}
-                onFiltre={(sti) => navigate(sti, { replace: true, state: window.history.state })} />
+                visLevende={erRedaktoer} onFiltre={(sti) => navigate(sti, { replace: true, state: window.history.state })} />
             )
             : mode === 'ukendtSlaegt' ? (
               <div style={{ padding: 40 }}>
@@ -777,16 +893,6 @@ function Placeholder({ label, onHome }: { label: string; onHome: () => void }) {
 
 // Start-fokus midt i træet: en person med BÅDE børn og forælder, flest børn (som mobil).
 // Fallback: flest børn generelt; ellers første person.
-function startFokus(m: Model): string | null {
-  let best: string | null = null; let max = -1;
-  for (const p of m.persons) {
-    const n = m.indexes.childIdx[p.id]?.size ?? 0;
-    if (n > 0 && p.parentId && n > max) { max = n; best = p.id; }
-  }
-  if (!best) for (const p of m.persons) { const n = m.indexes.childIdx[p.id]?.size ?? 0; if (n > max) { max = n; best = p.id; } }
-  return best ?? m.persons[0]?.id ?? null;
-}
-
 function describeErr(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }

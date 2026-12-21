@@ -3,12 +3,13 @@
 // FK), så vi henter N flade queries og joiner i klienten. citation→source HAR FK og nestes.
 // joinEvidence er ren/testbar uden net.
 import { supabase } from '../supabase';
-import { fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview } from '@daa/core';
+import { GODS_ROLLER, fmtYears, parseYear, getAll, buildMatchPersoner, buildFamilyGraph, sletVejFraPreview } from '@daa/core';
 import type { SletAarsag } from '@daa/core';
-import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, RawFamilyMember, Union, ParentChild } from '@daa/core';
+import type { RedMatchPerson, MatchPersonRow, MatchFactRow, MatchConcRow, MatchAssertRow, MatchExtIdRow, MatchLineageRow, MatchLivsdatoRow, RawFamilyMember, Union, ParentChild } from '@daa/core';
 import { FELT_FAKTATYPE } from './redaktionWrite';
 import { resolveOrgEstateNames } from './public';
 import { orThrow } from './orThrow';
+import { fetchInChunks } from './forside/kilder';
 import { signPaths, fetchThumbPathByMediaId } from './media';
 import { MEDIA_AFBILDET_OBJEKT_TYPER, MEDIA_INTERNE_FELTER_BID } from './mediaKontrakt';
 import type { Model } from './types';
@@ -55,6 +56,9 @@ const FAKTATYPE_FELT: Record<string, string> = Object.fromEntries(
 export type Kilde = {
   sourceId: number | null;
   sourceTitel?: string;
+  sourceUdgave?: string;
+  sourceSlags?: string; // source.slags ('DAA-udgave' for en trykt udgave)
+  kvalitet?: string;    // citation.kvalitet: 'primær' (bogens ord) · 'sekundær' (vurdering/ikke-DAA-kilde) · mangler (ubundet)
   side?: string;       // citation.side: PDF-siden for importerede udgaver (rå; vis aldrig til redaktøren)
   sideTrykt?: string;  // side_trykt (sidekortet): bogens trykte side; mangler når siden ikke kan omregnes
   citatTekst?: string;
@@ -81,12 +85,22 @@ export type FeltEvidens = {
   konklusionAssertionId: number | null;
   oplysninger: Oplysning[];
   uenig: boolean;
+  // Faktummets sted (fact.sted_id + stedets navn); null når faktummet intet sted har (#775).
+  stedId: number | null;
+  stedNavn: string | null;
 };
 // felter: en LISTE af facts pr. felt — en person kan have flere facts af samme type (fx 6 titler
 // gennem livet). uenig er PR. FACT (kilde-uenighed om samme forhold), ikke på tværs af distinkte facts.
-export type PersonEvidence = { felter: Record<string, FeltEvidens[]>; koen: string | null };
+// ukendte: fakta af en slags, redaktionen endnu ikke har et felt til (fx en ny slags fra en import). De vises som
+// læse-kort i stedet for at forsvinde, som de fem slags gjorde før #558. Forældre-slottene har deres egne flader.
+export type PersonEvidence = { felter: Record<string, FeltEvidens[]>; koen: string | null; ukendte?: FeltEvidens[] };
+// Faktatyper, der vises andre steder i redaktionen (familien og »Forældre ukendt«), og derfor ikke er »ukendte«.
+const EGEN_FLADE_FAKTATYPER = new Set(['forældrefamilie', 'forældre_ukendt']);
 
-type RawFact = { id: number; faktatype: string };
+// place: PostgREST-indlejringen af fact.sted_id (typet som liste uden genererede typer; kører som ét objekt eller null).
+type RawPlace = { navn: string | null };
+type RawFact = { id: number; faktatype: string; sted_id?: number | null; place?: RawPlace | RawPlace[] | null };
+const stedNavnFra = (p: RawFact['place']): string | null => (Array.isArray(p) ? p[0]?.navn : p?.navn) ?? null;
 type RawAssert = { id: number; target_id: number; vaerdi_tekst: string | null;
   date_min: string | null; date_max: string | null; date_qualifier: string | null; date_raw: string | null;
   uforanderlig?: boolean | null };
@@ -96,7 +110,8 @@ type RawConc = { target_id: number; valgt_assertion_id: number | null; status?: 
 const GAELDENDE_KONKLUSION = new Set(['afklaret', 'omstridt']);
 const erGaeldende = (c: RawConc) => c.status == null || GAELDENDE_KONKLUSION.has(c.status);
 type RawCit = { assertion_id: number; source_id: number | null; side: string | null; side_trykt?: string | null;
-  citat_tekst: string | null; citat_dato: string | null; source?: { titel?: string } | null };
+  citat_tekst: string | null; citat_dato: string | null; kvalitet?: string | null;
+  source?: { titel?: string | null; udgave?: string | null; slags?: string | null } | null };
 
 export function joinEvidence(rows: {
   facts: RawFact[]; assertions: RawAssert[]; conclusions: RawConc[]; citations: RawCit[]; koen: string | null;
@@ -107,15 +122,19 @@ export function joinEvidence(rows: {
     const list = citByAssert.get(c.assertion_id) ?? [];
     list.push({
       sourceId: c.source_id, sourceTitel: c.source?.titel ?? undefined,
+      sourceUdgave: c.source?.udgave ?? undefined, sourceSlags: c.source?.slags ?? undefined, kvalitet: c.kvalitet ?? undefined,
       side: c.side ?? undefined, sideTrykt: c.side_trykt ?? undefined, citatTekst: c.citat_tekst ?? undefined, citatDato: c.citat_dato ?? undefined,
     });
     citByAssert.set(c.assertion_id, list);
   }
   const felter: Record<string, FeltEvidens[]> = {};
+  const ukendte: FeltEvidens[] = [];
   const sortedFacts = [...rows.facts].sort((a, b) => a.id - b.id);
   for (const f of sortedFacts) {
-    const felt = FAKTATYPE_FELT[f.faktatype];
-    if (!felt) continue; // kun kerne-fakta (navn/foedt/doed/titel)
+    const kendt = FAKTATYPE_FELT[f.faktatype];
+    if (!kendt && EGEN_FLADE_FAKTATYPER.has(f.faktatype)) continue;
+    // Ukendt slags: feltnøglen er faktatypen selv; den bruges kun til visning (kortene er læse-kort).
+    const felt = kendt ?? f.faktatype;
     const valgt = concByFact.get(f.id) ?? null;
     const opl = rows.assertions
       .filter((a) => a.target_id === f.id)
@@ -133,12 +152,14 @@ export function joinEvidence(rows: {
     // uenig = >1 DISTINKT NON-TOM værdi inden for DETTE fact. Tomme værdier ekskluderes
     // (ellers ville en rigtig værdi + en tom assertion give falsk "uenig").
     const distinkte = new Set(opl.map((o) => o.vaerdi.trim()).filter(Boolean));
-    (felter[felt] ??= []).push({
+    const ev: FeltEvidens = {
       felt, faktatype: f.faktatype, factId: f.id,
       konklusionAssertionId: valgt, oplysninger: opl, uenig: distinkte.size > 1,
-    });
+      stedId: f.sted_id ?? null, stedNavn: f.sted_id != null ? stedNavnFra(f.place) : null,
+    };
+    if (kendt) (felter[felt] ??= []).push(ev); else ukendte.push(ev);
   }
-  return { felter, koen: rows.koen };
+  return ukendte.length ? { felter, koen: rows.koen, ukendte } : { felter, koen: rows.koen };
 }
 
 export async function fetchPersonEvidence(personId: string): Promise<PersonEvidence> {
@@ -146,8 +167,8 @@ export async function fetchPersonEvidence(personId: string): Promise<PersonEvide
   if (!personId) return empty;
   const pid = Number(personId);
   const facts = orThrow(await supabase
-    .from('fact').select('id,faktatype').eq('subjekt_type', 'person').eq('subjekt_id', pid), 'fetchPersonEvidence/fact');
-  const factIds = (facts ?? []).map((f: RawFact) => f.id);
+    .from('fact').select('id,faktatype,sted_id,place:sted_id(navn)').eq('subjekt_type', 'person').eq('subjekt_id', pid), 'fetchPersonEvidence/fact');
+  const factIds = (facts ?? []).map((f: { id: number }) => f.id);
   if (!factIds.length) {
     const p0 = orThrow(await supabase.from('person').select('koen').eq('id', pid).maybeSingle(), 'fetchPersonEvidence/person');
     return { felter: {}, koen: p0?.koen ?? null };
@@ -165,11 +186,11 @@ export async function fetchPersonEvidence(personId: string): Promise<PersonEvide
   const assertIds = (assertions ?? []).map((a: RawAssert) => a.id);
   const citations = assertIds.length
     ? orThrow(await supabase.from('citation')
-        .select('assertion_id,source_id,side,side_trykt,citat_tekst,citat_dato,source(titel)')
+        .select('assertion_id,source_id,side,side_trykt,citat_tekst,citat_dato,kvalitet,source(titel,udgave,slags)')
         .in('assertion_id', assertIds), 'fetchPersonEvidence/citation')
     : [];
   return joinEvidence({
-    facts: (facts ?? []) as RawFact[],
+    facts: (facts ?? []) as unknown as RawFact[],
     assertions: (assertions ?? []) as RawAssert[],
     conclusions: (conclusions ?? []) as RawConc[],
     citations: (citations ?? []) as RawCit[],
@@ -179,7 +200,8 @@ export async function fetchPersonEvidence(personId: string): Promise<PersonEvide
 
 // --- "Forældre ukendt"-markering (docs/reviews/25): den aktuelle afklarede markering på en person ---
 // Returnerer null hvis personen IKKE er markeret. factId bruges til fjern (tilbagetræk hele fakta-slottet).
-export type ForaeldreUkendtMarkering = { factId: number; assertionId: number; grade: string; kilde: string | null };
+export type ForaeldreUkendtMarkering = { factId: number; assertionId: number; grade: string; kilde: string | null;
+  kildeSourceId?: number | null; kildeSideTrykt?: string | null; kildeKvalitet?: string | null };
 
 export async function fetchForaeldreUkendtMarkering(personId: string): Promise<ForaeldreUkendtMarkering | null> {
   if (!personId) return null;
@@ -198,9 +220,10 @@ export async function fetchForaeldreUkendtMarkering(personId: string): Promise<F
   if (aid == null || fid == null) return null;
   const [{ data: a }, { data: cit }] = await Promise.all([
     supabase.from('assertion').select('vaerdi_tekst').eq('id', aid).maybeSingle(),
-    supabase.from('citation').select('citat_tekst').eq('assertion_id', aid).limit(1).maybeSingle(),
+    supabase.from('citation').select('citat_tekst,source_id,side_trykt,kvalitet').eq('assertion_id', aid).limit(1).maybeSingle(),
   ]);
-  return { factId: Number(fid), assertionId: Number(aid), grade: a?.vaerdi_tekst ?? '', kilde: cit?.citat_tekst ?? null };
+  return { factId: Number(fid), assertionId: Number(aid), grade: a?.vaerdi_tekst ?? '', kilde: cit?.citat_tekst ?? null,
+    kildeSourceId: cit?.source_id ?? null, kildeSideTrykt: cit?.side_trykt ?? null, kildeKvalitet: cit?.kvalitet ?? null };
 }
 
 // --- Forældrefamilie-slot (Problem 2): konkurrerende forældre-påstande pr. barn ---
@@ -293,6 +316,13 @@ export async function fetchBarnFamilie(personId: string): Promise<BarnFamilie | 
 }
 
 export type ForaeldreKonflikt = { personId: number; factId: number; antalFamilier: number; antalPaastande: number; status: string | null; navn: string | null };
+
+// Antal til menuens arbejdskø-tal (#552): kun en optælling (head), ingen rækker eller navne.
+export async function fetchForaeldreKonfliktAntal(): Promise<number> {
+  const { count, error } = await supabase.from('red_foraeldre_konflikt').select('person_id', { count: 'exact', head: true });
+  if (error) throw error;
+  return count ?? 0;
+}
 
 export async function fetchForaeldreKonflikter(): Promise<ForaeldreKonflikt[]> {
   // Kast fejl frem for tavst [] (review 30): dette er discovery-fladen — en brudt view/RLS må
@@ -739,16 +769,95 @@ export async function fetchLineages(): Promise<LineageRow[]> {
 
 // --- Generiske entitets-lister (simple tabeller) til midter-panelet ---
 
-export type EntityRecord = { id: string; label: string; sub: string; badge: string };
+// slags: kun for godser/majorater (vocab 'estate_slags'); bruges af godsredigeringen (#555).
+export type EntityRecord = { id: string; label: string; sub: string; badge: string; slags?: string | null };
 
 // Trivielt læsbare entiteter (én tabel). Family/majorat/hverv/medie har ikke en simpel
 // liste-kilde og returnerer tom (UI viser "kommer"-tilstand) — dedikerede reads er follow-up.
+// --- Majorater (#554 trin 1): gårde under et majorat over tid ---
+// Majorat-arterne i vocab 'estate_slags' (schema.sql). »gård«, »byejendom« og »ikke_gods« er ikke majorater.
+export const MAJORAT_SLAGS = ['grevskab', 'baroni', 'stamhus'] as const;
+
+export type HoererUnder = {
+  relationId: number;
+  gaardId: string; gaardNavn: string;
+  majoratId: string; majoratNavn: string;
+  periode: string;            // relation.periode_raw, ordret (fx »1729-1924«, »1731-«)
+  fraAar: number | null;      // første årstal i perioden — kun til sortering
+  kilder: { sourceId: number | null; citat: string | null }[];
+};
+
+const foersteAar = (periode: string): number | null => {
+  const m = /\d{4}/.exec(periode);
+  return m ? Number(m[0]) : null;
+};
+
+// Sorteret kronologisk (ukendt periode sidst), derefter efter navn — så et majorats udvikling læses oppefra.
+export function sorterHoererUnder(rows: HoererUnder[], navn: (r: HoererUnder) => string): HoererUnder[] {
+  return [...rows].sort((a, b) => (a.fraAar ?? Infinity) - (b.fraAar ?? Infinity)
+    || navn(a).localeCompare(navn(b), 'da'));
+}
+
+// Henter hører_under-koblinger for et majorat (gårdene under det) eller for en gård (majoraterne over den).
+// Kilden står på påstanden bag koblingen (red_hoerer_under: assertion → citation).
+export async function fetchHoererUnder(side: 'majorat' | 'gaard', estateId: string): Promise<HoererUnder[]> {
+  const id = Number(estateId);
+  const rels = orThrow(await supabase.from('relation').select('id,subjekt_id,objekt_id,periode_raw')
+    .eq('rolle', 'hører_under').eq('subjekt_type', 'estate').eq('objekt_type', 'estate')
+    .eq(side === 'majorat' ? 'objekt_id' : 'subjekt_id', id), 'fetchHoererUnder/relation') as
+    { id: number; subjekt_id: number; objekt_id: number; periode_raw: string | null }[];
+  if (!rels.length) return [];
+  const estIds = [...new Set(rels.flatMap((r) => [r.subjekt_id, r.objekt_id]))];
+  const relIds = rels.map((r) => r.id);
+  const [ests, asserts] = await Promise.all([
+    supabase.from('estate').select('id,navn').in('id', estIds),
+    supabase.from('assertion').select('id,target_id').eq('target_type', 'relation').in('target_id', relIds),
+  ]);
+  const navnById = new Map((orThrow(ests, 'fetchHoererUnder/estate') as { id: number; navn: string | null }[])
+    .map((e) => [e.id, e.navn ?? `#${e.id}`]));
+  const assertRows = orThrow(asserts, 'fetchHoererUnder/assertion') as { id: number; target_id: number }[];
+  const cits = assertRows.length
+    ? orThrow(await supabase.from('citation').select('assertion_id,source_id,citat_tekst').in('assertion_id', assertRows.map((a) => a.id)),
+      'fetchHoererUnder/citation') as { assertion_id: number; source_id: number | null; citat_tekst: string | null }[]
+    : [];
+  const relByAssert = new Map(assertRows.map((a) => [a.id, a.target_id]));
+  const kilderByRel = new Map<number, HoererUnder['kilder']>();
+  for (const c of cits) {
+    const rid = relByAssert.get(c.assertion_id);
+    if (rid == null) continue;
+    kilderByRel.set(rid, [...(kilderByRel.get(rid) ?? []), { sourceId: c.source_id, citat: c.citat_tekst }]);
+  }
+  return rels.map((r) => {
+    const periode = r.periode_raw ?? '';
+    return {
+      relationId: r.id,
+      gaardId: String(r.subjekt_id), gaardNavn: navnById.get(r.subjekt_id) ?? `#${r.subjekt_id}`,
+      majoratId: String(r.objekt_id), majoratNavn: navnById.get(r.objekt_id) ?? `#${r.objekt_id}`,
+      periode, fraAar: foersteAar(periode), kilder: kilderByRel.get(r.id) ?? [],
+    };
+  });
+}
+
+// Sammenlagte godser: gods-id → id på det gods, det er lagt ind i (relation sammenlagt_i).
+export async function fetchSammenlagteGodser(): Promise<Map<string, string>> {
+  const rows = await getAll<{ subjekt_id: number; objekt_id: number }>(() =>
+    supabase.from('relation').select('subjekt_id,objekt_id').eq('rolle', 'sammenlagt_i')
+      .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').order('id') as never);
+  return new Map(rows.map((r) => [String(r.subjekt_id), String(r.objekt_id)]));
+}
+
 export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]> {
   const sel = async <T>(table: string, cols: string): Promise<T[]> =>
     getAll<T>(() => supabase.from(table).select(cols).order('id') as never);
   if (entity === 'estate') {
-    const rows = await sel<{ id: number; navn: string | null; slags: string | null }>('estate', 'id,navn,slags');
-    return rows.map((r) => ({ id: String(r.id), label: r.navn ?? '(uden navn)', sub: r.slags ?? 'gods', badge: '⌂' }));
+    // Sammenlagte dublet-skaller (relation sammenlagt_i, #471) står ikke i listen — som på læsersiden. Et dybt
+    // link til et sammenlagt gods virker stadig (Redaktion viser, hvor det er lagt ind).
+    const [rows, sammenlagt] = await Promise.all([
+      sel<{ id: number; navn: string | null; slags: string | null }>('estate', 'id,navn,slags'),
+      fetchSammenlagteGodser(),
+    ]);
+    return rows.filter((r) => !sammenlagt.has(String(r.id)))
+      .map((r) => ({ id: String(r.id), label: r.navn ?? '(uden navn)', sub: r.slags ?? 'gods', badge: '⌂', slags: r.slags }));
   }
   if (entity === 'source') {
     const rows = await sel<{ id: number; titel: string | null; slags: string | null }>('source', 'id,titel,slags');
@@ -761,6 +870,15 @@ export async function fetchEntityRecords(entity: string): Promise<EntityRecord[]
   if (entity === 'arms') {
     const rows = await sel<{ id: number; blasonering: string | null }>('coat_of_arms', 'id,blasonering');
     return rows.map((r) => ({ id: String(r.id), label: (r.blasonering ?? '(uden blasonering)').slice(0, 48), sub: 'våben', badge: '⛨' }));
+  }
+  if (entity === 'majorat') {
+    // #554: et majorat er en ejerskabsform, der samler gårde (decisions 2026-11-26, #471). Lagret som
+    // estate-rækker med en majorat-art; gårdene hører under det via relationen hører_under.
+    const rows = await getAll<{ id: number; navn: string | null; slags: string | null }>(() =>
+      supabase.from('estate').select('id,navn,slags').in('slags', [...MAJORAT_SLAGS]).order('navn') as never);
+    const sammenlagt = await fetchSammenlagteGodser();
+    return rows.filter((r) => !sammenlagt.has(String(r.id)))
+      .map((r) => ({ id: String(r.id), label: r.navn ?? '(uden navn)', sub: r.slags ?? 'majorat', badge: '⚜', slags: r.slags }));
   }
   if (entity === 'narrative') {
     const rows = await sel<{ id: number; subjekt_type: string | null; tekst: string | null; privat: boolean | null }>(
@@ -789,6 +907,62 @@ export type SletPreview = {
   // Narrativ-publiceringshistorik: den simple sletning afvises (PERSON_HAR_NARRATIVE_PUBLICATION_HISTORY).
   sletningBlokeret: boolean;
 };
+
+// Redaktørlæsning af ét godses ejerforhold med udgave (#749). Kun til redaktionsskærme.
+export type GodsEjerforhold = { relationId: string; personId: string; rolle: string; periode: string | null; udgave: string | null };
+type RawRel = { id: number; subjekt_type: string; subjekt_id: number; objekt_type: string; objekt_id: number; rolle: string; periode_raw: string | null };
+type RawAssertion = { id: number; target_type: string; target_id: number };
+type RawCitation = { assertion_id: number; source_id: number | null };
+type RawSource = { id: number; titel: string | null; udgave: string | null; aar: number | null };
+
+export function mapGodsEjerforhold(rels: RawRel[], assertions: RawAssertion[], citations: RawCitation[], sources: RawSource[]): GodsEjerforhold[] {
+  const roller: readonly string[] = GODS_ROLLER;
+  const sourceById = new Map(sources.map((s) => [s.id, s]));
+  const relByAssertion = new Map<number, number>();
+  for (const a of assertions) if (a.target_type === 'relation') relByAssertion.set(a.id, a.target_id);
+  const kilderByRel = new Map<number, RawSource[]>();
+  for (const c of citations) {
+    const relId = relByAssertion.get(c.assertion_id);
+    const s = c.source_id == null ? undefined : sourceById.get(c.source_id);
+    if (relId == null || !s) continue;
+    kilderByRel.set(relId, [...(kilderByRel.get(relId) ?? []), s]);
+  }
+  const udgaveFor = (relId: number): string | null => {
+    const kilder = [...(kilderByRel.get(relId) ?? [])]
+      .sort((a, b) => (a.aar ?? Infinity) - (b.aar ?? Infinity) || a.id - b.id);
+    const navne = [...new Set(kilder.map((s) => s.udgave ?? s.titel).filter((n): n is string => !!n))];
+    return navne.length ? navne.join(', ') : null;
+  };
+  const aar = (p: string | null): number => {
+    const m = p ? /\d{3,4}/.exec(p) : null;
+    return m ? Number(m[0]) : Infinity;
+  };
+  return rels
+    .filter((r) => r.subjekt_type === 'person' && r.objekt_type === 'estate' && roller.includes(r.rolle))
+    .map((r) => ({ r, y: aar(r.periode_raw) }))
+    .sort((a, b) => (a.y === b.y ? 0 : a.y < b.y ? -1 : 1) || a.r.id - b.r.id)
+    .map(({ r }) => ({ relationId: String(r.id), personId: String(r.subjekt_id), rolle: r.rolle, periode: r.periode_raw, udgave: udgaveFor(r.id) }));
+}
+
+// Kaster ved fejl: en fejlet hentning må ikke ligne »ingen ejere«.
+export async function fetchGodsEjerforhold(estateId: string): Promise<GodsEjerforhold[]> {
+  const rels = orThrow(await supabase.from('relation').select('id,subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw')
+    .eq('objekt_type', 'estate').eq('objekt_id', Number(estateId)).eq('subjekt_type', 'person').in('rolle', [...GODS_ROLLER])
+    .order('id'), 'fetchGodsEjerforhold/relation') as RawRel[];
+  if (!rels.length) return [];
+  const assertions = orThrow(await supabase.from('assertion').select('id,target_type,target_id')
+    .eq('target_type', 'relation').in('target_id', rels.map((r) => r.id)), 'fetchGodsEjerforhold/assertion') as RawAssertion[];
+  const citations = assertions.length
+    ? orThrow(await supabase.from('citation').select('assertion_id,source_id').in('assertion_id', assertions.map((a) => a.id)),
+      'fetchGodsEjerforhold/citation') as RawCitation[]
+    : [];
+  const sourceIds = [...new Set(citations.map((c) => c.source_id).filter((x): x is number => x != null))];
+  const sources = sourceIds.length
+    ? orThrow(await supabase.from('source').select('id,titel,udgave,aar').in('id', sourceIds),
+      'fetchGodsEjerforhold/source') as RawSource[]
+    : [];
+  return mapGodsEjerforhold(rels, assertions, citations, sources);
+}
 
 // Kaster ved fejl (P11): et tomt overblik må ikke se ud som »intet at slette« eller vælge en vej.
 export async function fetchSletPreview(personId: string): Promise<SletPreview> {
@@ -903,8 +1077,27 @@ export async function fetchPersonFamilie(id: string, model: Model | null): Promi
 
 // --- Relationer pr. person (hverv/godser) — navne slås op direkte (ingen Aux i web) ---
 
-export type PersonRelation = { relationId: number; art: 'hverv' | 'gods' | 'event'; objektType: string; objektId: string; navn: string; rolle: string; periode: string };
+// fraBogen: relationen har mindst én påstand, der ikke er redaktørens egen (uforanderlig er ikke false) — den er læst
+// ud af bogen og må ikke slettes med ét klik. Kan det ikke afgøres (opslaget fejler helt eller delvist, eller en bid
+// mangler), er svaret true: hellere et skjult kryds end en slettet kildepåstand. kildeUkendt er da også true, så rækken
+// kan sige det ærligt (»Kilden kunne ikke kontrolleres«) frem for at påstå, at den er fra bogen. fraBogen er stadig den
+// værdi, der spærrer fjernelsen.
+export type PersonRelation = { relationId: number; art: 'hverv' | 'gods' | 'event'; objektType: string; objektId: string; navn: string; rolle: string; periode: string; fraBogen: boolean; kildeUkendt?: boolean };
 type RawRelRow = { id: number; objekt_type: string; objekt_id: number; rolle: string | null; periode_raw: string | null };
+
+// Mængden af relationer, der har en påstand fra bogen. Kaster ved enhver fejl; kalderen vælger den sikre standard.
+async function fetchBogRelationer(relationIds: number[]): Promise<Set<number>> {
+  const rows = await fetchInChunks(relationIds, async (idsChunk) => {
+    const svar = await supabase.from('assertion').select('target_id,uforanderlig')
+      .eq('target_type', 'relation').in('target_id', idsChunk);
+    // Et svar uden rækkeliste og uden fejl kan ikke afgøres: det må ikke ligne »ingen påstande«.
+    if (!svar.error && svar.data == null) return { data: null, error: new Error('assertion-opslaget gav intet svar') };
+    // PostgREST afkorter lydløst ved 1000 rækker (getAll.PAGE); en fuld side kan have mistet påstande.
+    if (!svar.error && svar.data && svar.data.length >= 1000) return { data: null, error: new Error('assertion-opslaget kan være afkortet') };
+    return svar as { data: { target_id: number; uforanderlig: boolean | null }[] | null; error: unknown };
+  });
+  return new Set(rows.filter((a) => a.uforanderlig !== false).map((a) => Number(a.target_id)));
+}
 
 export async function fetchPersonRelationer(id: string): Promise<PersonRelation[]> {
   const rows = await getAll<RawRelRow>(() =>
@@ -913,14 +1106,21 @@ export async function fetchPersonRelationer(id: string): Promise<PersonRelation[
       .in('objekt_type', ['organisation', 'estate', 'historical_event']).order('id'));
   const orgIds = rows.filter((r) => r.objekt_type === 'organisation').map((r) => r.objekt_id);
   const estIds = rows.filter((r) => r.objekt_type === 'estate').map((r) => r.objekt_id);
-  const { org: orgNavn, estate: estNavn } = await resolveOrgEstateNames(orgIds, estIds);
+  const [{ org: orgNavn, estate: estNavn }, bogRelationer] = await Promise.all([
+    resolveOrgEstateNames(orgIds, estIds),
+    fetchBogRelationer(rows.map((r) => r.id)).catch((e) => {
+      console.warn('[fetchPersonRelationer] opslag af bogens påstande fejlede — alle relationer behandles som fra bogen:',
+        e instanceof Error ? e.message : (e as { message?: string } | null)?.message ?? e);
+      return null; // null = kan ikke afgøres → fraBogen true for alle
+    }),
+  ]);
   return rows.map((r) => {
     const objektId = String(r.objekt_id);
     let art: PersonRelation['art'] = 'event';
     let navn = `Begivenhed #${objektId}`;
     if (r.objekt_type === 'organisation') { art = 'hverv'; navn = orgNavn.get(objektId) || `#${objektId}`; }
     else if (r.objekt_type === 'estate') { art = 'gods'; navn = estNavn.get(objektId) || `#${objektId}`; }
-    return { relationId: r.id, art, objektType: r.objekt_type, objektId, navn, rolle: r.rolle ?? '', periode: r.periode_raw ?? '' };
+    return { relationId: r.id, art, objektType: r.objekt_type, objektId, navn, rolle: r.rolle ?? '', periode: r.periode_raw ?? '', fraBogen: bogRelationer === null || bogRelationer.has(r.id), kildeUkendt: bogRelationer === null };
   });
 }
 
@@ -1306,21 +1506,43 @@ export async function fetchMediaBibliotek(): Promise<MediaBibliotekPost[]> {
   return mapMediaBibliotekRows(mediaRows, personRelationer, objektRelationer, mentions, signed, thumbPathByMediaId);
 }
 
+export async function fetchVaabenEjere(): Promise<{
+  slaegter: { id: string; navn: string }[];
+  linjer: { id: string; navn: string; kode: string | null; slaegtId: string | null }[];
+  koblinger: { ejerType: 'slaegt' | 'lineage'; ejerId: string; vaabenId: string }[];
+}> {
+  const [slaegter, linjer, koblinger] = await Promise.all([
+    getAll<{ id: string; navn: string }>(() =>
+      supabase.from('slaegt').select('id::text,navn').eq('status', 'active').order('id')),
+    getAll<{ id: string; navn: string; kode: string | null; slaegt_id: string | null }>(() =>
+      supabase.from('lineage').select('id::text,navn,kode,slaegt_id::text').not('kode', 'is', null).order('kode').order('id')),
+    getAll<{ subjekt_type: 'slaegt' | 'lineage'; subjekt_id: string; objekt_id: string }>(() =>
+      supabase.from('relation').select('subjekt_type,subjekt_id::text,objekt_id::text')
+        .eq('rolle', 'vaaben').eq('objekt_type', 'coat_of_arms').in('subjekt_type', ['slaegt', 'lineage']).order('id')),
+  ]);
+  return {
+    slaegter: slaegter.map((r) => ({ id: String(r.id), navn: r.navn })),
+    linjer: linjer.map((r) => ({ id: String(r.id), navn: r.navn, kode: r.kode, slaegtId: r.slaegt_id == null ? null : String(r.slaegt_id) })),
+    koblinger: koblinger.map((r) => ({ ejerType: r.subjekt_type, ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id) })),
+  };
+}
+
 export type MediaAnvendelse = {
-  afbildet: { type: string; id: string; navn: string; relationId: string; primaer: boolean }[];
+  afbildet: { type: string; id: string; navn: string; relationId: string; primaer: boolean; maerke: boolean }[];
   mentions: { kildeType: string; kildeId: string; subjektNavn: string }[];
 };
 
 type RawMediaPersonAnvendelse = { id: number | string; subjekt_id: number | string;
   kvalifikator?: { primaer?: boolean } | null };
-type RawMediaObjektAnvendelse = { id: number | string; objekt_type: string; objekt_id: number | string };
+type RawMediaObjektAnvendelse = { id: number | string; objekt_type: string; objekt_id: number | string;
+  kvalifikator?: { maerke?: boolean } | null };
 type RawMediaMention = { kilde_type: string; kilde_id: number | string };
 type RawNarrativeSubject = { id: number | string; subjekt_type: string; subjekt_id: number | string };
 
 export function mediaAnvendelseQuerySpecs() {
   return {
     personRelationer: { table: 'relation', select: 'id::text,subjekt_id::text,kvalifikator' },
-    objektRelationer: { table: 'relation', select: 'id::text,objekt_type,objekt_id::text' },
+    objektRelationer: { table: 'relation', select: 'id::text,objekt_type,objekt_id::text,kvalifikator' },
     mentions: { table: 'text_mention', select: 'kilde_type,kilde_id::text' },
     narrativer: { table: 'narrative', select: 'id::text,subjekt_type,subjekt_id::text' },
   } as const;
@@ -1345,6 +1567,7 @@ export function mapMediaAnvendelse(rows: {
         navn: rows.navneBySubjekt.get(subjectKey('person', r.subjekt_id)) ?? fallbackSubjectName('person', r.subjekt_id),
         relationId: String(r.id),
         primaer: r.kvalifikator?.primaer === true,
+        maerke: false,
       })),
       ...rows.objektRelationer.map((r) => ({
         type: r.objekt_type,
@@ -1352,6 +1575,7 @@ export function mapMediaAnvendelse(rows: {
         navn: rows.navneBySubjekt.get(subjectKey(r.objekt_type, r.objekt_id)) ?? fallbackSubjectName(r.objekt_type, r.objekt_id),
         relationId: String(r.id),
         primaer: false,
+        maerke: r.kvalifikator?.maerke === true,
       })),
     ],
     mentions: rows.mentions.map((m) => {
@@ -1523,9 +1747,11 @@ export type { RedMatchPerson };
  *  Ét batchet RPC-kald (`red_match_personer`, Fase 4.1) i stedet for 5 parallelle pagineret-i-1000
  *  `getAll()`-læsninger — undgik den akkumulerede net-roundtrip-latens ved 1758+ personer. */
 export async function fetchMatchPersoner(): Promise<RedMatchPerson[]> {
-  const [{ data, error }, lineages] = await Promise.all([
+  const [{ data, error }, lineages, livsdatoer] = await Promise.all([
     supabase.rpc('red_match_personer'),
     fetchLineages(),
+    // Bogens datotekst med forbehold (#476); RPC'en har kun date_min/date_max.
+    getAll<MatchLivsdatoRow>(() => supabase.from('person').select('id,visning_foedt,visning_doed').order('id')),
   ]);
   if (error) throw new Error(error.message);
   if (data == null) throw new Error('red_match_personer returnerede intet datasæt');
@@ -1536,7 +1762,7 @@ export async function fetchMatchPersoner(): Promise<RedMatchPerson[]> {
     assertions: MatchAssertRow[];
     extIds: MatchExtIdRow[];
   };
-  return buildMatchPersoner(persons, facts, concs, assertions, extIds, lineages);
+  return buildMatchPersoner(persons, facts, concs, assertions, extIds, lineages, livsdatoer);
 }
 
 export type MatchRelationPar = { relationId: string; aId: string; bId: string };

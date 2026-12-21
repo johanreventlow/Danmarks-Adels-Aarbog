@@ -278,6 +278,25 @@ BEGIN
   PERFORM pg_temp.ov_expect('offentligt mellemled',ARRAY[-621102],'-621102:'||np||':-6211:-621101');
 END $skjult_mellemled$;
 
+-- #422: en staget mellemperson er ikke offentlig, men skjuler ikke sin samme_som-gruppe (person_offentlig: »staged
+-- smitter ikke«). Kun stiens eget filter forhindrer, at P når Q gennem R. (En levende R skjuler hele gruppen, så den
+-- dækker ikke filteret.) P og Q er begge alias for R, så stien P→R→Q går én gang med og én gang mod kantens retning.
+DO $staget_mellemled$
+DECLARE f jsonb:=pg_temp.f6d_src(-6212); np bigint;
+BEGIN
+  PERFORM pg_temp.ov_member(f,'I-1',-621201,1);
+  np:=pg_temp.ov_mention(-621202,-6212);
+  INSERT INTO public.person(id,levende,staged) VALUES (-621203,false,true);  -- R: staget, ikke offentlig
+  PERFORM pg_temp.f6d_same(-621202,-621203,'afklaret');
+  PERFORM pg_temp.f6d_same(-621201,-621203,'afklaret');
+  IF public.person_offentlig(-621203) OR NOT public.person_offentlig(-621201) THEN
+    RAISE EXCEPTION 'OVERVIEW_MENTION_TEST_FAILED: staget mellemled opsætning';
+  END IF;
+  PERFORM pg_temp.ov_expect('staget mellemled',ARRAY[-621202],'');
+  UPDATE public.person SET staged=false WHERE id=-621203;
+  PERFORM pg_temp.ov_expect('ikke længere staget',ARRAY[-621202],'-621202:'||np||':-6212:-621201');
+END $staget_mellemled$;
+
 DO $kun_forespurgte$
 DECLARE f jsonb:=pg_temp.f6d_src(-6221); np bigint;
 BEGIN

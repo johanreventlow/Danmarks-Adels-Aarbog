@@ -42,7 +42,7 @@ export function buildSources(
         kort: [linjeKodeOgNavn(e).kode, ...hale].join(', '),
       };
     } else {
-      // Legacy-kode (»1939«, ingen kode): hverken linje eller nr.
+      // MIDLERTIDIG (#604): legacy-kode (»1939«, ingen kode): hverken linje eller nr.
       const t = side ? 's. ' + side : '';
       entry = { ...base, ref: t, kort: t };
     }

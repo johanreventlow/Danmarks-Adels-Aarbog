@@ -65,4 +65,59 @@ describe('useModalFokus (review 37 W8)', () => {
     expect(ev.defaultPrevented).toBe(false);
     document.removeEventListener('keydown', spy);
   });
+
+  it('to lag: Escape lukker kun det øverste, og fokus vender tilbage til laget under', () => {
+    const nede = vi.fn();
+    const oppe = vi.fn();
+    function Lag({ navn, onEscape }: { navn: string; onEscape: () => void }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useModalFokus(ref, { onEscape });
+      return <div ref={ref} role="dialog" aria-label={navn}><button type="button">{navn}-knap</button></div>;
+    }
+    function To() {
+      const [oevre, setOevre] = useState(false);
+      return (
+        <>
+          <Lag navn="nede" onEscape={nede} />
+          {oevre ? <Lag navn="oppe" onEscape={() => { oppe(); setOevre(false); }} /> : null}
+          <button type="button" onClick={() => setOevre(true)}>Åbn øverste</button>
+        </>
+      );
+    }
+    render(<To />);
+    const nedeKnap = screen.getByRole('button', { name: 'nede-knap' });
+    nedeKnap.focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Åbn øverste' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'oppe-knap' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(oppe).toHaveBeenCalledTimes(1);
+    expect(nede).toHaveBeenCalledTimes(0);
+    expect(document.activeElement).toBe(nedeKnap);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(nede).toHaveBeenCalledTimes(1);
+  });
+
+  it('to lag: Tab når alle knapper i det øverste og forlader det ikke', () => {
+    function Lag({ navn }: { navn: string }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useModalFokus(ref);
+      return (
+        <div ref={ref} role="dialog" aria-label={navn}>
+          <button type="button">{navn}-1</button><button type="button">{navn}-2</button>
+        </div>
+      );
+    }
+    render(<><Lag navn="nede" /><Lag navn="oppe" /></>);
+    const o1 = screen.getByRole('button', { name: 'oppe-1' });
+    const o2 = screen.getByRole('button', { name: 'oppe-2' });
+    expect(document.activeElement).toBe(o1);
+    const nedeFokus = vi.fn();
+    for (const k of screen.getAllByRole('button', { name: /^nede-/ })) k.addEventListener('focus', nedeFokus);
+    o2.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(o1);
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(o2);
+    expect(nedeFokus).not.toHaveBeenCalled();
+  });
 });

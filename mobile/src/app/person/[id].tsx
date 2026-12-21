@@ -11,29 +11,34 @@
 import { SignedImage } from '../../components/SignedImage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { GeoMap } from '../../components/GeoMap';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { FaktaKilde } from '../../components/FaktaKilde';
+import { LivsrejseKort } from '../../components/LivsrejseKort';
+import { begivenhedsTekst } from '../../components/kort/StedIndholdVisning';
 import { Lightbox } from '../../components/Lightbox';
 import { NarrativRenderer } from '../../components/NarrativRenderer';
 import { StripedPlaceholder } from '../../components/StripedPlaceholder';
 import { TopBar } from '../../components/TopBar';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
-  byggFokusRaekker, byggStatuslinje, faktaTypeNavn, fmtSkilt, parSkilsmisse, grupperKunI, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, udgaveNoteTekst,
+  bogensNavnTekst, byggFokusRaekker, byggStatuslinje, familieIderForPerson, faktaLinjeVaerdi, faktaTypeNavn, fmtSkilt, foedtISlaegten, parSkilsmisse, skilsmisseNoterPrAegtefaelle, grupperKunI, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, ogsaaSomTekst, slaegtskabsKontekst, udgaveNoteTekst, vaerdierMedSted, vielseVisningPrAegtefaelle, visningForFoedtISlaegten,
 } from '@daa/core';
-import type { BioSourceVersion, UdgaveFaktaVisning } from '@daa/core';
+import type { BioSourceVersion, ParKilder, UdgaveFaktaVisning, VielsesSted } from '@daa/core';
 import { barnErAktivt } from '../../data/familieBlok';
+import { livsrejseBegivenheder } from '../../data/kort';
 import { godserTilVisning } from '../../data/personGodser';
 import { hentPersonFakta, type PersonFaktaResultat } from '../../data/personFakta';
 import { byggPersonUdgave } from '../../data/personUdgave';
 import { linjeTekst, slaegtskabsLinje } from '../../data/slaegtskabsLinje';
 import { fetchPublicBioVersionsForPerson } from '../../data/publicBioVersions';
 import { parentsOf, spousesOf } from '../../data/selectors';
-import { hentVielsesDatoer, vielseForAegtefaeller, vielsesFamilier } from '../../data/vielser';
+import { hentParKilder, hentVielsesDatoer, hentVielsesSteder, vielsesFamilier } from '../../data/vielser';
 import { erPortraetSlags, usePersonMedia } from '../../lib/media';
 import { supabase } from '../../lib/supabase';
 import { selectMeId, useStore } from '../../store/useStore';
-import { Border, Colors, Fonts, Radius } from '../../theme/tokens';
+import { useLinjeMaerker } from '../../data/vaaben';
+import { STANDARD_SLAEGT } from '../../data/slaegter';
+import { Border, Colors, Fonts, NavigationSize, Radius } from '../../theme/tokens';
 
 const BIO_CLAMP_CHARS = 320;
 const BIO_CLAMP_LINES = 7;
@@ -45,8 +50,8 @@ export default function PersonScreen() {
   const aux = useStore((s) => s.aux);
   const geo = useStore((s) => s.geo);
   const meId = useStore(selectMeId);
+  const meRolle = useStore((s) => s.meRolle);
   const setMe = useStore((s) => s.setMe);
-  const setFocus = useStore((s) => s.setFocus);
   const canonicalId = useStore((s) => s.canonicalId);
   const status = useStore((s) => s.status);
   const [bioExpanded, setBioExpanded] = useState(false);
@@ -62,14 +67,20 @@ export default function PersonScreen() {
   // genforsøges når data ankommer (dual-review-fund, se kort.tsx). Ingen loading-placeholder
   // her (bevidst, spejler web): de FLESTE personer ender uden geo-punkter, så en midlertidig
   // boks ville flimre op og forsvinde for langt de fleste besøg.
+  // fornyetEpoch: den stille overgang fra lokal kopi nulstiller geo; en åben profil henter minikortet igen.
+  const fornyetEpoch = useStore((s) => s.fornyetEpoch);
   useEffect(() => {
     if (status === 'ready') useStore.getState().loadGeo();
-  }, [status]);
+  }, [status, fornyetEpoch]);
 
   // Resolv rute-id til kanonisk: et link til enten et alias (fx III-58) eller den kanoniske (V-1)
   // lander på den samme, samlede person (samme_som-collapse).
   const personId = id ? canonicalId(String(id)) : null;
   const person = personId && model ? model.byId[personId] : null;
+  // »Senest set« (spec 2026-11-29-stamtrae-fokus): en vist profil tæller med; noterSet ignorerer ukendte personer.
+  const noterSet = useStore((s) => s.noterSet);
+  const vistId = person?.id ?? null;
+  useEffect(() => { if (vistId) noterSet(vistId, 'dit'); }, [vistId, noterSet]);
 
   useEffect(() => {
     let current = true;
@@ -99,19 +110,30 @@ export default function PersonScreen() {
   // hos den næste.
   const familieNoegle = personId && model ? vielsesFamilier(model.indexes, personId).join(',') : '';
   const [vielser, setVielser] = useState<{ personId: string; byFam: Record<string, string> } | null>(null);
+  // #737: vielsesstedet hentes for sig (tolerant: fejl giver ingen sted, datoen står alene), bundet til personen.
+  const [vielseSteder, setVielseSteder] = useState<{ personId: string; steder: Record<string, VielsesSted> } | null>(null);
+  // Datoernes udgaver (tolerant: fejl giver ingen noter), så en anden udgaves uenige dato nævnes.
+  const [parKilder, setParKilder] = useState<{ personId: string; kilder: Record<string, ParKilder> } | null>(null);
   useEffect(() => {
     let current = true;
     if (!personId || !familieNoegle) return () => { current = false; };
-    void hentVielsesDatoer(supabase, familieNoegle.split(',')).then((byFam) => {
+    const ider = familieNoegle.split(',');
+    void hentVielsesDatoer(supabase, ider).then((byFam) => {
       if (current) setVielser({ personId, byFam });
+    });
+    void hentVielsesSteder(supabase, ider).then((steder) => {
+      if (current) setVielseSteder({ personId, steder });
+    });
+    void hentParKilder(supabase, ider).then((kilder) => {
+      if (current) setParKilder({ personId, kilder });
     });
     return () => { current = false; };
   }, [personId, familieNoegle]);
   const fam = useMemo(() => (personId && model ? byggFokusRaekker(model, personId) : null), [model, personId]);
-  // Slægtskab til »mig« over navnet (beregnet ud fra »Det er mig«, ikke login) — som web's personside.
+  // Linjen bruger »dig« og »din« og kræver derfor, at den valgte person er læseren selv.
   const slaegtskab = useMemo(
-    () => (personId && model ? slaegtskabsLinje(slaegtskabsKontekst(model, meId, personId), meId, personId) : null),
-    [model, meId, personId],
+    () => (personId && model && meRolle === 'mig' ? slaegtskabsLinje(slaegtskabsKontekst(model, meId, personId), meId, personId) : null),
+    [model, meId, meRolle, personId],
   );
 
   // Medier (mediehåndtering Slice 0): model-hook FØR early-return så hook-kaldet er ubetinget.
@@ -132,10 +154,19 @@ export default function PersonScreen() {
 
   // meId er allerede kanoniseret ved læsning (selectMeId, review 27 M-K3) — robust uanset
   // hydrate/load-rækkefølge, så sammenligningen kan ske direkte.
-  const isMe = meId != null && meId === person.id;
+  const erValgtPerson = meId === person.id;
   const parents = parentsOf(model, person.id);
   const spouses = spousesOf(model, person.id);
-  const vielseBySpouse = vielser?.personId === person.id ? vielseForAegtefaeller(model.indexes, person.id, vielser.byFam) : {};
+  // Dato og sted pr. ægtefælle; core vælger nyeste udgaves sted og skriver noter om andre udgavers uenige sted (#737) og dato.
+  const aegteskaber = familieIderForPerson(model.indexes, person.id).aegteskaber;
+  const kilderNu = parKilder?.personId === person.id ? parKilder.kilder : {};
+  const vielseVisning = vielseVisningPrAegtefaelle(
+    aegteskaber,
+    vielser?.personId === person.id ? vielser.byFam : {},
+    vielseSteder?.personId === person.id ? vielseSteder.steder : {},
+    model.udgaver ?? [],
+    kilderNu);
+  const skiltNoter = skilsmisseNoterPrAegtefaelle(model, person.id, aegteskaber, model.udgaver ?? [], kilderNu);
   const kunI = kunIAeldreTekst(model, person.id);
   // Statuslinjen under årene (spec 2026-11-27): ét sted for titel, adelsnavn og ægteskabstitel. Hof-/rangtitler kommer
   // fra afklarede titel-fakta og embedsroller, så de er først med, når personens fakta er hentet (null før).
@@ -147,6 +178,7 @@ export default function PersonScreen() {
       ].filter((x): x is string => !!x)
     : null;
   const statuslinje = byggStatuslinje(model, person.id, hofKilder);
+  const foedt = foedtISlaegten(model, person.id); // »Fornavne« kun for født i slægten, ellers »Navn«
   const skiltTekst = (spId: string) => { const sk = parSkilsmisse(model, person.id, spId); return sk ? fmtSkilt(sk, 'dag') : undefined; };
   const journey = lifeJourney(geo, person.id);
   const offices = aux?.officesBy[person.id] ?? [];
@@ -194,21 +226,24 @@ export default function PersonScreen() {
                 style={{ fontFamily: slaegtskab.daempet ? Fonts.serif : Fonts.serifItalic, lineHeight: 15 * 1.35, marginBottom: 6 }}>
                 {slaegtskab.dele.map((d, i) => d.art === 'tvivl' ? <Serif key={i} size={15} italic color={Colors.danger} style={{ fontFamily: Fonts.serifItalic }}>{d.tekst}</Serif>
                   : d.art === 'person' ? <Serif key={i} size={15} italic color={Colors.bordeaux} style={styles.linjeLink} onPress={() => router.push(`/person/${d.personId}`)}>{d.tekst}</Serif>
-                  : d.art === 'vej' ? <Serif key={i} size={15} italic color={Colors.bordeaux} style={styles.linjeLink} onPress={() => { useStore.setState({ relA: d.fra, relB: d.til }); router.push('/relate'); }}>{d.tekst}</Serif>
+                  : d.art === 'vej' ? <Serif key={i} size={15} italic color={Colors.bordeaux} style={styles.linjeLink} onPress={() => router.push({ pathname: '/slaegtskab', params: { a: d.fra, b: d.til } })}>{d.tekst}</Serif>
                   : d.tekst)}
               </Serif>
             ) : null}
             <Serif size={30} style={{ lineHeight: 30 }}>{person.name}</Serif>
             {person.years ? <Mono size={11} color={Colors.inkMuted} style={{ marginTop: 7 }}>{person.years}</Mono> : null}
             <View style={styles.badgeRow}>
-              {isMe ? (
+              {erValgtPerson ? (
                 <View style={[styles.badge, { backgroundColor: Colors.bordeaux }]}>
-                  <BtnLabel size={11} color={Colors.inkOnInverse} style={{ fontFamily: Fonts.sansBold }}>★ Dig</BtnLabel>
+                  <BtnLabel size={11} color={Colors.inkOnInverse} style={{ fontFamily: Fonts.sansBold }}>
+                    {meRolle === 'forfar' ? '★ Din forfar' : '★ Dig'}
+                  </BtnLabel>
                 </View>
               ) : null}
-              {v.hovedLinjer.map((navn) => (
-                <View key={navn} style={[styles.badge, styles.badgeBordered, { backgroundColor: Colors.surfaceSunken }]}>
-                  <Mono size={10} color={Colors.inkMuted} style={{ letterSpacing: 0 }}>{navn}</Mono>
+              {v.hovedLinjer.map((navn, i) => (
+                <View key={navn} style={[styles.badge, styles.badgeBordered, styles.linjeBadge, { backgroundColor: Colors.surfaceSunken }]}>
+                  <LinjeMaerke linjeId={v.hovedLinjeIder[i] ?? null} />
+                  <Mono size={10} color={Colors.inkMuted} style={{ letterSpacing: 0, flexShrink: 1 }}>{navn}</Mono>
                 </View>
               ))}
             </View>
@@ -225,8 +260,24 @@ export default function PersonScreen() {
               </View>
             ) : null}
             {kunI ? (
-              <Body size={11} color={Colors.inkMuted} style={styles.udgaveNote}>{kunI.linje}</Body>
+              // #541: en fejlpost står i danger-farve med link til den rigtige post
+              <Body size={11} color={kunI.fejl ? Colors.danger : Colors.inkMuted} style={styles.udgaveNote}>
+                {kunI.linje}
+                {kunI.fejl && kunI.rigtigId ? (
+                  <Body size={11} color={Colors.danger} accessibilityRole="link" onPress={() => router.push(`/person/${kunI.rigtigId}`)} style={{ textDecorationLine: 'underline' }}>
+                    {` ${model.byId[kunI.rigtigId]?.name ?? 'Se den rigtige post'}`}
+                  </Body>
+                ) : null}
+              </Body>
             ) : null}
+            {fejlpostSpejl(model, person.id).map((sp) => (
+              <Body key={sp.fejlId} size={11} color={Colors.inkMuted} style={styles.udgaveNote}>
+                {sp.tekst}
+                <Body size={11} color={Colors.inkMuted} accessibilityRole="link" onPress={() => router.push(`/person/${sp.fejlId}`)} style={{ textDecorationLine: 'underline' }}>
+                  {` ${model.byId[sp.fejlId]?.name ?? 'Se fejlposten'}`}
+                </Body>
+              </Body>
+            ))}
             {v.tidligereUdgave ? (
               <Body size={11} color={Colors.inkMuted} style={styles.udgaveNote}>Du ser en tidligere udgave.</Body>
             ) : null}
@@ -252,7 +303,7 @@ export default function PersonScreen() {
         {/* Fakta med kilde for den valgte udgave (6e-1/B11, som web's PersonFakta); en fejl siges med ord. */}
         {faktaFejl || (v.faktaVisning && (v.faktaVisning.linjer.length > 0 || v.faktaVisning.kunI.length > 0)) ? (
           <Section title="Fakta">
-            {faktaFejl ? <Body size={13} color={Colors.inkMuted}>Fakta kunne ikke hentes</Body> : <FaktaListe visning={v.faktaVisning!} />}
+            {faktaFejl ? <Body size={13} color={Colors.inkMuted}>Fakta kunne ikke hentes</Body> : <FaktaListe visning={v.faktaVisning!} foedt={foedt} koen={person.koen ?? null} />}
           </Section>
         ) : null}
 
@@ -281,10 +332,16 @@ export default function PersonScreen() {
         {journey.length > 0 ? (
           <View style={styles.block}>
             <Kicker size={9.5} style={{ marginBottom: 8, letterSpacing: 9.5 * 0.14 }}>Livsrejse</Kicker>
-            <GeoMap
+            {/* Tryk åbner kortet i fuld skærm (spec 2026-12-20); punkt-tryk sker dér, ikke i minikortet. */}
+            <LivsrejseKort
               points={journey}
-              mode="mini"
-              onPointPress={(p) => p.personId && p.personId !== person.id && router.push(`/person/${p.personId}`)}
+              personId={person.id}
+              onAabnPerson={(id) => router.push(`/person/${id}`)}
+              onVisSted={(punkt) => {
+                if (!aux) return;
+                const begivenheder = livsrejseBegivenheder(punkt, journey, person.id, model, aux);
+                if (begivenheder) Alert.alert(punkt.navn, begivenheder.map(begivenhedsTekst).join('\n'));
+              }}
             />
           </View>
         ) : null}
@@ -295,7 +352,7 @@ export default function PersonScreen() {
           <Section title="Gift med">
             {spouses.map((sp, i) => (
               <PersonRaekke key={(sp.id ?? sp.name) + i} navn={sp.name}
-                aar={sp.id ? model.byId[sp.id]?.years : undefined} vielse={sp.id ? vielseBySpouse[sp.id] : undefined} skilt={sp.id ? skiltTekst(sp.id) : undefined}
+                aar={sp.id ? model.byId[sp.id]?.years : undefined} vielse={sp.id ? vielseVisning[sp.id]?.tekst : undefined} noter={sp.id ? [...(vielseVisning[sp.id]?.noter ?? []), ...(skiltNoter[sp.id] ?? [])] : undefined} skilt={sp.id ? skiltTekst(sp.id) : undefined}
                 onPress={sp.id ? () => router.push(`/person/${sp.id}`) : undefined} />
             ))}
           </Section>
@@ -317,7 +374,7 @@ export default function PersonScreen() {
                   const aktiv = barnErAktivt(barnKunI, v.aktivChip, v.vaelger.chips);
                   return (
                     <PersonRaekke key={c.id} navn={c.name} aar={c.years} konf={konfTekst(model.indexes.konfByEdge?.[`${c.id}|${person.id}`])}
-                      kunI={barnKunI?.maerke} onPress={aktiv ? () => router.push(`/person/${c.id}`) : undefined} />
+                      kunI={barnKunI?.maerke} kunIFejl={barnKunI?.fejl} onPress={aktiv ? () => router.push(`/person/${c.id}`) : undefined} />
                   );
                 })}
               </View>
@@ -347,10 +404,12 @@ export default function PersonScreen() {
           <Section title="Besiddelser">
             <View style={styles.tagWrap}>
               {estates.map((e) => (
-                <View key={e.id} style={styles.tag}>
-                  <Serif size={16}>{e.navn}</Serif>
+                // Godset åbner sin side, som på web (telefontest 29/11: etiketten kunne ikke trykkes).
+                <Pressable key={e.id} style={styles.tag} onPress={() => router.push(`/besiddelse/${e.id}`)}
+                  accessibilityRole="link" accessibilityLabel={`Åbn ${e.navn}`}>
+                  <Serif size={16} color={Colors.bordeaux}>{e.navn}</Serif>
                   {e.perioder ? <Mono size={9.5} color={Colors.inkMuted} style={{ marginLeft: 6 }}>{e.perioder}</Mono> : null}
-                </View>
+                </Pressable>
               ))}
             </View>
           </Section>
@@ -392,18 +451,33 @@ export default function PersonScreen() {
 
         {/* Handlinger */}
         <View style={{ marginTop: 24, paddingHorizontal: 22, flexDirection: 'row', gap: 10 }}>
-          <Pressable style={[styles.action, styles.actionSecondary]} onPress={() => { setFocus(person.id); router.push('/tree'); }}>
+          <Pressable accessibilityRole="button" style={[styles.action, styles.actionSecondary]} onPress={() => {
+            const state = useStore.getState();
+            state.rydDitSammenlignPause();
+            state.setVisning('familie', 'dit');
+            state.setFocus(person.id, 'dit', { nulstilValg: true });
+            state.setDitSammenlignAaben(false);
+            state.markerDitVistUdefra();
+            router.dismissTo('/dit-stamtrae');
+          }}>
             <BtnLabel size={13} color={Colors.ink}>Vis i stamtræ</BtnLabel>
           </Pressable>
-          <Pressable style={[styles.action, styles.actionPrimary]} onPress={() => { useStore.setState({ relA: person.id }); router.push('/relate'); }}>
+          <Pressable accessibilityRole="button" style={[styles.action, styles.actionPrimary]} onPress={() => {
+            useStore.getState().rydDitSammenlignPause();
+            if (meId) {
+              router.dismissTo({ pathname: '/dit-stamtrae', params: { til: person.id } });
+            } else router.push({ pathname: '/slaegtskab', params: { a: person.id } });
+          }}>
             <BtnLabel size={13} color={Colors.inkOnInverse}>Slægtskab</BtnLabel>
           </Pressable>
         </View>
-        {meId == null || isMe ? (
+        {meId == null || erValgtPerson ? (
           <View style={{ marginTop: 10, paddingHorizontal: 22 }}>
-            <Pressable style={[styles.meToggle, isMe && styles.meToggleActive]} onPress={() => setMe(isMe ? null : person.id)}>
-              <BtnLabel size={13} color={isMe ? Colors.bordeaux : Colors.inkSecondary}>
-                {isMe ? '★ Dette er dig — fjern markering' : 'Det er mig i slægten'}
+            <Pressable accessibilityRole="button" style={[styles.meToggle, erValgtPerson && styles.meToggleActive]} onPress={() => setMe(erValgtPerson ? null : person.id)}>
+              <BtnLabel size={13} color={erValgtPerson ? Colors.bordeaux : Colors.inkSecondary}>
+                {erValgtPerson
+                  ? (meRolle === 'forfar' ? '★ Din forfar — fjern markering' : '★ Dette er dig — fjern markering')
+                  : 'Det er mig i slægten'}
               </BtnLabel>
             </Pressable>
           </View>
@@ -428,17 +502,26 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 // Fakta for den valgte udgave — port af web's PersonFakta (web/src/components/PersonFakta.tsx): faktanavn og værdi;
 // kun uenighed med en anden udgave vises (»… skriver: …«), enighed er støj; kilden står kun under »Andre udsagn«
 // (omstridte fakta), ellers nederst under »Kilde i Aarbogen«; det, kun en anden udgave har, samles under »Kun i …«.
-function FaktaListe({ visning }: { visning: UdgaveFaktaVisning }) {
+// `foedt`: navne-rækken hedder »Fornavne« for født i slægten og for en ingift med udskilte fornavne (#537,
+// `l.fornavne`; fødenavnet står da i egen række), ellers »Navn« (core faktaTypeNavn).
+function FaktaListe({ visning: raa, foedt = false, koen = null }: { visning: UdgaveFaktaVisning; foedt?: boolean; koen?: string | null }) {
+  // født i slægten: ingen Fødenavn-række og ingen deling (projektejeren 30/11, #537 variant A)
+  const visning = foedt ? visningForFoedtISlaegten(raa) : raa;
   return (
     <View>
       {visning.linjer.map((l) => (
         <View key={l.noegle} style={styles.faktaRaekke}>
-          <Mono size={9.5} color={Colors.inkMuted} style={styles.faktaNavn}>{faktaTypeNavn(l.faktatype)}</Mono>
+          <Mono size={9.5} color={Colors.inkMuted} style={styles.faktaNavn}>{faktaTypeNavn(l.faktatype, { foedtISlaegten: foedt, fornavne: l.fornavne != null, medSlaegtsnavn: l.valgtNavn?.medSlaegtsnavn === true })}</Mono>
           <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
             {l.omstridt ? <Mono size={9.5} color={Colors.bordeaux} style={styles.omstridt}>omstridt</Mono> : null}
-            {l.vaerdi !== '' ? <Body size={13.5} color={Colors.inkSecondary} style={{ lineHeight: 13.5 * 1.3 }}>{l.vaerdi}</Body> : null}
+            {/* #541: hele linjen er en dæmpet note (hovedopslaget mangler typen) */}
+            {l.daempet ? <Body size={12} color={Colors.inkMuted}>{ogsaaSomTekst(l.daempet, koen)}</Body> : null}
+            {!l.daempet && l.vaerdi !== '' ? <Body size={13.5} color={Colors.inkSecondary} style={{ lineHeight: 13.5 * 1.3 }}>{faktaLinjeVaerdi(l)}{l.sted ? <Body size={12} color={Colors.inkMuted} style={{ lineHeight: 13.5 * 1.3 }}>{` · ${l.sted}`}</Body> : null}</Body> : null}
+            {/* #537/#521/#543: navnet er taget fra det rensede navn — bogens egen tekst står under (som web) */}
+            {!l.daempet && l.vaerdi !== '' && bogensNavnTekst(l) ? <Body size={12} color={Colors.inkMuted}>{bogensNavnTekst(l)}</Body> : null}
+            {l.ogsaaSom?.map((o) => <Body key={`${o.udgave.sourceId}:${o.frase}:${o.vaerdi}`} size={12} color={Colors.inkMuted}>{ogsaaSomTekst(o, koen)}</Body>)}
             {l.vaerdi !== '' ? l.noter.filter((n) => n.art !== 'enig').map((n) => (
-              <Body key={`${n.art}:${n.udgave.sourceId}`} size={12} color={Colors.bordeaux}>{udgaveNoteTekst(n)}</Body>
+              <Body key={`${n.art}:${n.udgave.sourceId}`} size={12} color={Colors.bordeaux}>{udgaveNoteTekst(n, l)}</Body>
             )) : null}
             {l.andre.length ? (
               <View style={{ gap: 4 }}>
@@ -446,7 +529,7 @@ function FaktaListe({ visning }: { visning: UdgaveFaktaVisning }) {
                 {l.andre.map((o, i) => (
                   <View key={`${o.assertionId}:${i}`}>
                     <Body size={13.5} color={Colors.inkSecondary}>{o.value}</Body>
-                    <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 2 }}>{o.source.label}</Mono>
+                    <FaktaKilde source={o.source} />
                   </View>
                 ))}
               </View>
@@ -458,7 +541,7 @@ function FaktaListe({ visning }: { visning: UdgaveFaktaVisning }) {
         <View key={g.udgave.sourceId} style={{ paddingTop: 10, gap: 3 }}>
           <Mono size={9.5} color={Colors.inkMuted} style={{ textTransform: 'uppercase', letterSpacing: 0.6 }}>{`Kun i ${g.udgave.label}`}</Mono>
           {g.raekker.map((k) => (
-            <Body key={k.faktatype} size={13} color={Colors.inkSecondary}>{`${faktaTypeNavn(k.faktatype)}: ${k.vaerdier.join('; ')}`}</Body>
+            <Body key={k.faktatype} size={13} color={Colors.inkSecondary}>{`${faktaTypeNavn(k.faktatype, { foedtISlaegten: foedt })}: ${vaerdierMedSted(k.vaerdier, k.steder).join('; ')}`}</Body>
           ))}
         </View>
       ))}
@@ -469,8 +552,8 @@ function FaktaListe({ visning }: { visning: UdgaveFaktaVisning }) {
 // Én person i familieblokken (som web's PersonLink): navnet som link (grå tekst uden link, når barnet kun står i en
 // anden udgave end den valgte), så år og ⚭-dato adskilt med komma — så vielsen ikke læses som ægtefællens livsdato —
 // og usikkert slægtskab med ordet (invariant 7) og »Kun i …«-mærket.
-function PersonRaekke({ navn, aar, vielse, skilt, konf, kunI, onPress }: {
-  navn: string; aar?: string; vielse?: string; skilt?: string; konf?: string; kunI?: string; onPress?: () => void;
+function PersonRaekke({ navn, aar, vielse, noter, skilt, konf, kunI, kunIFejl, onPress }: {
+  navn: string; aar?: string; vielse?: string; noter?: string[]; skilt?: string; konf?: string; kunI?: string; kunIFejl?: boolean; onPress?: () => void;
 }) {
   const detaljer = [aar, vielse, skilt].filter(Boolean).join(', ');
   return (
@@ -478,9 +561,21 @@ function PersonRaekke({ navn, aar, vielse, skilt, konf, kunI, onPress }: {
       <Serif size={17} color={onPress ? Colors.bordeaux : Colors.inkMuted}>{navn}{onPress ? ' ›' : ''}</Serif>
       {detaljer ? <Mono size={10.5} color={Colors.inkMuted}>{detaljer}</Mono> : null}
       {konf ? <Mono size={9.5} color={Colors.danger} style={styles.maerke}>{konf}</Mono> : null}
-      {kunI ? <Mono size={9.5} color={Colors.goldInk} style={styles.maerke}>{kunI}</Mono> : null}
+      {kunI ? <Mono size={9.5} color={kunIFejl ? Colors.danger : Colors.goldInk} style={styles.maerke}>{kunI}</Mono> : null}
+      {/* #737: en anden udgaves uenige vielsessted, med samme ordlyd som noterne under personens fakta. */}
+      {noter?.map((n) => <View key={n} style={{ width: '100%' }}><Body size={12} color={Colors.bordeaux}>{n}</Body></View>)}
     </Pressable>
   );
+}
+
+// Linjemærkets lille våben (linjens eget, ellers slægtens; data/vaaben.ts), i egne farver som web's mærker.
+// Dekorativt: linjenavnet står ved siden af. Egen komponent, fordi skærmen beregner linjerne efter sin tidlige return.
+function LinjeMaerke({ linjeId }: { linjeId: string | null }) {
+  const aux = useStore((s) => s.aux);
+  const [maerke] = useLinjeMaerker(aux, STANDARD_SLAEGT, [linjeId]);
+  return maerke ? (
+    <SignedImage uri={maerke.thumbUri || maerke.uri} style={styles.linjeMaerke} contentFit="contain" accessible={false} />
+  ) : null;
 }
 
 const styles = StyleSheet.create({
@@ -488,6 +583,8 @@ const styles = StyleSheet.create({
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10, alignItems: 'center' },
   badge: { borderRadius: 7, paddingHorizontal: 10, paddingVertical: 5 },
   badgeBordered: { borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light },
+  linjeBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%' },
+  linjeMaerke: { width: 16, height: 16, flexShrink: 0 },
   udgaveRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 2, marginTop: 10, alignSelf: 'flex-start', backgroundColor: Colors.surfaceSunken, borderRadius: Radius.field, padding: 3 },
   udgaveChip: { borderRadius: 8, paddingHorizontal: 11, paddingVertical: 6 },
   udgaveChipActive: { backgroundColor: Colors.surfaceRaised },
@@ -550,9 +647,12 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: Border.faint,
   },
-  action: { flex: 1, borderRadius: Radius.field, paddingVertical: 13, alignItems: 'center' },
+  action: { flex: 1, minHeight: NavigationSize.pressTarget, borderRadius: Radius.field, paddingVertical: 13, alignItems: 'center', justifyContent: 'center' },
   actionPrimary: { backgroundColor: Colors.bordeaux },
   actionSecondary: { backgroundColor: Colors.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light },
-  meToggle: { borderWidth: 1.5, borderColor: Border.medium, borderRadius: Radius.field, paddingVertical: 12, alignItems: 'center' },
+  meToggle: {
+    minHeight: NavigationSize.pressTarget, borderWidth: 1.5, borderColor: Border.medium,
+    borderRadius: Radius.field, paddingVertical: 12, alignItems: 'center', justifyContent: 'center',
+  },
   meToggleActive: { borderColor: Colors.bordeaux, backgroundColor: Colors.bordeauxTint },
 });

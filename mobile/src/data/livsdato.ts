@@ -41,7 +41,10 @@ export type LivsdatoRows = {
   assertions: LivsdatoAssertionRow[];
 };
 
-export async function fetchLivsdatoRows(sb: NonNullable<typeof supabase>): Promise<LivsdatoRows> {
+export async function fetchLivsdatoRows(
+  sb: NonNullable<typeof supabase>,
+  onDegraderet?: () => void,
+): Promise<LivsdatoRows> {
   const empty: LivsdatoRows = { facts: [], conclusions: [], assertions: [] };
   try {
     const facts = await getAll<LivsdatoFactRow>(() =>
@@ -62,6 +65,7 @@ export async function fetchLivsdatoRows(sb: NonNullable<typeof supabase>): Promi
     return { facts, conclusions, assertions };
   } catch (e) {
     console.warn('[livsdato] utilgængelig — tidslige feed-kort degraderer til års-niveau:', e);
+    onDegraderet?.();
     return empty;
   }
 }

@@ -3,15 +3,17 @@ export * from './getAll';
 export * from './collation';
 export * from './mentions';
 export * from './fields';
+export * from './embedeOrden';
+export * from './livsdatoFelter';
 export * from './pickPreferredBio';
 export * from './bioVersions';
 export * from './relationship';
 export * from './collapseSameAs';
 export * from './placementCoordinates';
-export { FAKTA_UDELADT, buildPersonFacts } from './personFacts';
+export { FAKTA_UDELADT, VURDERING_FORKLARING, buildPersonFacts } from './personFacts';
 export type { PublicPersonFactRow, PersonFactSource, PersonFactStatement, PersonFactView } from './personFacts';
-export { byggUdgaveFakta, udgaveForRaekker, udgaverMedFakta } from './editionFacts';
-export type { KunIUdgave, Udgave, UdgaveFaktaInput, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
+export { byggUdgaveFakta, ogsaaSomTekst, stedForFaktaFraRaekker, udgaveForRaekker, udgaverKunMedStedfakta, udgaverMedFakta } from './editionFacts';
+export type { KunIUdgave, OgsaaSom, StedForFakta, StedForFaktum, StedRaekke, Udgave, UdgaveFaktaInput, UdgaveFaktaLinje, UdgaveFaktaVisning, UdgaveNote } from './editionFacts';
 export * from './editionSelector';
 export * from './factEquality';
 export { erRelativDato, oploesRelativDato } from './relativeDates';
@@ -19,9 +21,15 @@ export type { OploesValg } from './relativeDates';
 export * from './sammeSomPreflight';
 export * from './buildFamilyGraph';
 export * from './buildGeo';
+export * from './stedEtiket';
+export * from './stedRelativ';
+export * from './stedForenelighed';
+export * from './aarSpaend';
 export * from './geoSelectors';
+export * from './kortSteder';
 export * from './buildModel';
 export * from './tree';
+export * from './slaegtledVisning';
 export * from './navnevarianter';
 export * from './matchUdgaver';
 export * from './kildeProveniens';
@@ -57,6 +65,7 @@ export type {
   RawFact,
   Union,
   ParentChild,
+  UdgaveUenig,
   Koen,
   Konfidens,
   AppPerson,
@@ -74,22 +83,28 @@ export type {
   GeoKind,
   GeoPoint,
   Geo,
+  AarSpaend,
+  Periode,
+  GeoDato,
+  GeoEjerskab,
 } from './types';
 export * from './b6Note';
 export * from './bogensOrden';
 export * from './kunIAeldreUdgave';
 export * from './personNavn';
-export { slutterPaaSlaegtsnavn, udenSlaegtsnavnTilSidst } from './slaegtsnavn';
+export { fornavneFoerFoedenavn, sammeSlaegtsnavn, slutterPaaSlaegtsnavn, udenSlaegtsnavnTilSidst } from './slaegtsnavn';
 export { ADELS_TITLER, ADELS_RANG, adelsRang, erAdelsTitel, feminiserTitel } from './adelsTitler';
 export { adelsnavnForLinjer, byggLinjeAdelsnavne, formelNavneform, lineageIdAfNoegle, personensAdelsnavn } from './adelsnavn';
 export type { LinjeAdelsnavne } from './adelsnavn';
 export { byggFoedenavne, kanoniskeFoedenavne } from './foedenavn';
 export * from './sletVej';
 export * from './mediaVisning';
+export * from './embedeEtiket';
 // 6e-projektionen (linjer, udgaver, kilder) — flyttet fra web/src/data (mobil-paritet, batch 3).
 export * from './lineage';
 export * from './linjeRaekker';
 export * from './udgaver';
+export * from './postMarkeringer';
 export * from './stamtavleKilder';
 export * from './sources';
 export * from './kunIAeldre';
@@ -97,14 +112,26 @@ export * from './kunIAeldre';
 export * from './modelTraversering';
 export * from './konfTekst';
 export * from './fokusTrae';
+export * from './udgaveUenig';
 export * from './faktaVisning';
 // Slægtskab som kontekst over navnet og »Er vi i familie?«-teksterne — flyttet fra web/src/data (mobil-paritet, batch 7).
 export * from './slaegtskab';
+export * from './estates';
+export * from './ejerforhold';
 export * from './omSlaegten';
 export * from './godserIUdgave';
 export * from './statuslinje';
 export { hofTitel } from './titelAlgoritme';
 // Besiddelsens ejerrække og ejertal — flyttet fra web/src/data (mobil-paritet, bid 9).
 export * from './ejerraekke';
+export * from './personGodser';
 // Søgningens match, levetid, filtre og stavemåder — flyttet fra web/src/data/soeg.ts (mobil-paritet, bid 9).
 export * from './soeg';
+export * from './stamtraeFokus';
+// #600: blød bindestreg + mellemrum fra PDF'ens orddeling samles i visningen.
+export * from './orddeling';
+export * from './vaabenOversigt';
+// Kortredaktøren (#602): koordinat-tekst og effektivt punkt (eget eller lånt fra forælderen).
+export * from './koordinat';
+export * from './effektivKoordinat';
+export * from './skygge';

@@ -1,0 +1,7017 @@
+{
+ "version": 1,
+ "kilde_db": "g471f2_prodkopi_20261130155525",
+ "kilde_hash": {
+  "estate": "256608c921a3a6ca69aa8797aa0445c4",
+  "relation": "e261c6bd030ac6b3bcfae049ed141580",
+  "fase2": "c048842a098276081655bb69518ae707"
+ },
+ "optaelling": {
+  "gods_relationer": 780,
+  "ikke_gods": 15,
+  "udelukket_personfilter": 16,
+  "uden_entydig_kilde": 449,
+  "uden_parentes": 120,
+  "raekker": 195,
+  "pr_kategori": {
+   "enkle": 48,
+   "forslag": 88,
+   "skal": 59
+  },
+  "pr_grund_periode": {
+   "andre årstal — ingen periode": 27,
+   "flere parenteser": 7,
+   "har allerede periode": 7,
+   "intet årstal": 50,
+   "købt → solgt": 1,
+   "købt → solgt, men modpart — vælg selv": 1,
+   "købt/fra → startår": 6,
+   "købt/fra → startår, men ejerformsord — vælg selv": 4,
+   "købt/fra → startår, men modpart — vælg selv": 2,
+   "projektejerens afgørelse 2026-11-30": 2,
+   "rent årstal": 75,
+   "solgt → slutår": 4,
+   "solgt → slutår, men modpart — vælg selv": 9
+  },
+  "pr_forslag_rolle": {
+   "ejer": 4,
+   "forpagter": 3,
+   "lejer": 1,
+   "medejer": 6,
+   "panthaver": 6,
+   "—": 175
+  },
+  "med_biografi": 176,
+  "med_haendelse": 1,
+  "nulstil_erhverv": 795
+ },
+ "nulstil_erhverv": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  8,
+  9,
+  13,
+  15,
+  16,
+  20,
+  21,
+  28,
+  29,
+  31,
+  32,
+  33,
+  45,
+  47,
+  48,
+  55,
+  56,
+  57,
+  58,
+  59,
+  60,
+  62,
+  63,
+  64,
+  65,
+  70,
+  71,
+  73,
+  74,
+  75,
+  76,
+  77,
+  78,
+  79,
+  80,
+  81,
+  84,
+  87,
+  90,
+  91,
+  92,
+  93,
+  97,
+  98,
+  99,
+  100,
+  102,
+  103,
+  104,
+  105,
+  106,
+  108,
+  109,
+  117,
+  125,
+  126,
+  127,
+  128,
+  129,
+  130,
+  131,
+  132,
+  146,
+  147,
+  148,
+  153,
+  154,
+  155,
+  156,
+  158,
+  159,
+  160,
+  161,
+  162,
+  163,
+  164,
+  165,
+  167,
+  168,
+  169,
+  170,
+  171,
+  172,
+  174,
+  175,
+  176,
+  177,
+  178,
+  179,
+  180,
+  181,
+  182,
+  183,
+  184,
+  185,
+  186,
+  187,
+  188,
+  189,
+  190,
+  191,
+  192,
+  193,
+  194,
+  195,
+  196,
+  197,
+  198,
+  199,
+  200,
+  201,
+  202,
+  204,
+  205,
+  209,
+  210,
+  211,
+  212,
+  213,
+  215,
+  216,
+  217,
+  229,
+  262,
+  263,
+  279,
+  280,
+  291,
+  292,
+  293,
+  294,
+  296,
+  297,
+  298,
+  299,
+  300,
+  301,
+  302,
+  303,
+  304,
+  305,
+  308,
+  309,
+  310,
+  311,
+  312,
+  313,
+  314,
+  315,
+  316,
+  318,
+  323,
+  333,
+  334,
+  335,
+  339,
+  340,
+  341,
+  345,
+  346,
+  347,
+  349,
+  350,
+  351,
+  352,
+  353,
+  355,
+  356,
+  357,
+  358,
+  359,
+  366,
+  367,
+  368,
+  369,
+  370,
+  371,
+  374,
+  375,
+  376,
+  378,
+  379,
+  380,
+  381,
+  382,
+  395,
+  396,
+  397,
+  398,
+  399,
+  400,
+  401,
+  402,
+  403,
+  404,
+  405,
+  406,
+  407,
+  408,
+  409,
+  410,
+  411,
+  412,
+  415,
+  418,
+  419,
+  420,
+  421,
+  422,
+  432,
+  433,
+  434,
+  435,
+  436,
+  437,
+  438,
+  452,
+  453,
+  454,
+  455,
+  456,
+  457,
+  458,
+  459,
+  460,
+  461,
+  468,
+  473,
+  474,
+  475,
+  476,
+  477,
+  478,
+  487,
+  488,
+  497,
+  498,
+  499,
+  502,
+  503,
+  504,
+  505,
+  506,
+  512,
+  514,
+  515,
+  516,
+  524,
+  525,
+  526,
+  527,
+  528,
+  529,
+  534,
+  535,
+  536,
+  537,
+  538,
+  539,
+  552,
+  553,
+  554,
+  555,
+  569,
+  570,
+  571,
+  589,
+  590,
+  591,
+  592,
+  598,
+  599,
+  607,
+  608,
+  609,
+  610,
+  630,
+  638,
+  649,
+  657,
+  660,
+  661,
+  663,
+  664,
+  665,
+  666,
+  672,
+  678,
+  679,
+  680,
+  681,
+  682,
+  687,
+  688,
+  689,
+  692,
+  693,
+  704,
+  705,
+  706,
+  707,
+  708,
+  709,
+  710,
+  721,
+  722,
+  723,
+  724,
+  725,
+  726,
+  727,
+  728,
+  729,
+  730,
+  733,
+  734,
+  735,
+  736,
+  737,
+  739,
+  742,
+  754,
+  756,
+  757,
+  758,
+  760,
+  761,
+  764,
+  765,
+  766,
+  767,
+  776,
+  777,
+  778,
+  781,
+  782,
+  790,
+  791,
+  792,
+  793,
+  794,
+  795,
+  797,
+  798,
+  799,
+  800,
+  801,
+  802,
+  803,
+  804,
+  805,
+  806,
+  807,
+  809,
+  810,
+  811,
+  812,
+  813,
+  814,
+  815,
+  816,
+  817,
+  818,
+  819,
+  820,
+  821,
+  827,
+  828,
+  829,
+  830,
+  831,
+  836,
+  837,
+  838,
+  839,
+  840,
+  841,
+  842,
+  851,
+  852,
+  853,
+  854,
+  855,
+  856,
+  857,
+  860,
+  861,
+  862,
+  870,
+  871,
+  872,
+  881,
+  888,
+  889,
+  890,
+  891,
+  911,
+  912,
+  913,
+  914,
+  915,
+  916,
+  917,
+  918,
+  919,
+  920,
+  921,
+  922,
+  930,
+  931,
+  932,
+  933,
+  934,
+  935,
+  947,
+  954,
+  955,
+  956,
+  957,
+  958,
+  959,
+  960,
+  965,
+  966,
+  970,
+  989,
+  990,
+  991,
+  992,
+  993,
+  994,
+  995,
+  998,
+  999,
+  1035,
+  1036,
+  1039,
+  1040,
+  1050,
+  1051,
+  1075,
+  1076,
+  1077,
+  1078,
+  1079,
+  1080,
+  1081,
+  1082,
+  1268,
+  1269,
+  2401,
+  2402,
+  2403,
+  2404,
+  2405,
+  2406,
+  2407,
+  2408,
+  2409,
+  2410,
+  2411,
+  2412,
+  2413,
+  2414,
+  2415,
+  2416,
+  2417,
+  2418,
+  2419,
+  2420,
+  2421,
+  2422,
+  2423,
+  2424,
+  2425,
+  2426,
+  2427,
+  2429,
+  2430,
+  2431,
+  2432,
+  2433,
+  2434,
+  2435,
+  2436,
+  2437,
+  2438,
+  2439,
+  2440,
+  2441,
+  2442,
+  2443,
+  2444,
+  2445,
+  2446,
+  2447,
+  2448,
+  2449,
+  2450,
+  2451,
+  2452,
+  2453,
+  2454,
+  2455,
+  2456,
+  2457,
+  2458,
+  2459,
+  2460,
+  2461,
+  2462,
+  2463,
+  2464,
+  2465,
+  2466,
+  2467,
+  2468,
+  2469,
+  2470,
+  2471,
+  2472,
+  2473,
+  2474,
+  2475,
+  2476,
+  2477,
+  2478,
+  2479,
+  2480,
+  2481,
+  2482,
+  2483,
+  2484,
+  2485,
+  2486,
+  2487,
+  2488,
+  2489,
+  2490,
+  2491,
+  2492,
+  2493,
+  2494,
+  2495,
+  2496,
+  2497,
+  2498,
+  2499,
+  2500,
+  2501,
+  2502,
+  2503,
+  2504,
+  2505,
+  2506,
+  2507,
+  2508,
+  2509,
+  2510,
+  2511,
+  2512,
+  2513,
+  2514,
+  2515,
+  2516,
+  2517,
+  2518,
+  2519,
+  2520,
+  2521,
+  2522,
+  2523,
+  2524,
+  2525,
+  2526,
+  2527,
+  2528,
+  2529,
+  2530,
+  2531,
+  2532,
+  2533,
+  2534,
+  2535,
+  2536,
+  2537,
+  2538,
+  2539,
+  2540,
+  2541,
+  2542,
+  2543,
+  2544,
+  2545,
+  2546,
+  2547,
+  2548,
+  2549,
+  2550,
+  2551,
+  2552,
+  2553,
+  2554,
+  2555,
+  2556,
+  2557,
+  2558,
+  2559,
+  2560,
+  2561,
+  2562,
+  2563,
+  2564,
+  2565,
+  2566,
+  2567,
+  2568,
+  2569,
+  2570,
+  2571,
+  2572,
+  2573,
+  2574,
+  2575,
+  2576,
+  2577,
+  2578,
+  2579,
+  2580,
+  2581,
+  2582,
+  2583,
+  2584,
+  2585,
+  2586,
+  2587,
+  2588,
+  2589,
+  2590,
+  2591,
+  2592,
+  2593,
+  2594,
+  2595,
+  2596,
+  2597,
+  2598,
+  2599,
+  2600,
+  2601,
+  2602,
+  2603,
+  2604,
+  2605,
+  2606,
+  2607,
+  2608,
+  2609,
+  2610,
+  2611,
+  2612,
+  2613,
+  2614,
+  2615,
+  2616,
+  2617,
+  2618,
+  2619,
+  2620,
+  2621,
+  2622,
+  2623,
+  2624,
+  2625,
+  2626,
+  2627,
+  2628,
+  2629,
+  2630,
+  2631,
+  2632,
+  2633,
+  2634,
+  2635,
+  2636,
+  2637,
+  2638,
+  2639,
+  2640,
+  2641,
+  2642,
+  2643,
+  2644,
+  2645,
+  2646,
+  2647,
+  2648,
+  2649,
+  2650,
+  2651,
+  2652,
+  2653,
+  2654,
+  2655,
+  2656,
+  2657,
+  2658,
+  2659,
+  2660,
+  2661,
+  2662,
+  2663,
+  2664,
+  2665,
+  2666,
+  2667,
+  2668,
+  2669,
+  2670,
+  2671,
+  2672,
+  2673,
+  2674,
+  2675,
+  2676,
+  2677,
+  2678,
+  2679,
+  2680,
+  2681,
+  2682,
+  2683,
+  2684,
+  2685,
+  2686,
+  2687,
+  2688,
+  2689,
+  2690,
+  2691,
+  2692,
+  2693,
+  2694,
+  3862,
+  3863,
+  3864,
+  3865,
+  3866,
+  3867,
+  3868,
+  3869,
+  3870,
+  3871,
+  3872,
+  3873,
+  3874,
+  3875,
+  3876,
+  3877,
+  3878,
+  3879,
+  3880,
+  3881,
+  3882,
+  3883,
+  3884,
+  3885,
+  3886,
+  3887,
+  3888,
+  3889,
+  3890,
+  3891,
+  3892,
+  3893,
+  3894,
+  3895,
+  3896,
+  3897,
+  3898,
+  3899,
+  3900,
+  3901,
+  3902,
+  3903,
+  3904,
+  3905,
+  3906,
+  3907
+ ],
+ "poster": {
+  "R419": {
+   "relation": 419,
+   "estate_id": 117,
+   "estate": "Möhlhorst",
+   "citat": "Möhlhorst (Mølskov)",
+   "udgave": "DAA 2018-20",
+   "side": null,
+   "parenteser": [
+    "Mølskov"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": "-1684-"
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: har allerede periode; rolle: ingen ejerformsord",
+   "grund_periode": "har allerede periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 252,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "4e80454caf35ad283ff34c904eed0448d91f9676cba2ef564cbcce2bc32d8aed"
+   },
+   "haendelser": 0
+  },
+  "R422": {
+   "relation": 422,
+   "estate_id": 322,
+   "estate": "Gottesgabe (Nordfrisland)",
+   "citat": "Gottesgabe (Sterdebølgaard)",
+   "udgave": "DAA 2018-20",
+   "side": null,
+   "parenteser": [
+    "Sterdebølgaard"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": "-1687-"
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: har allerede periode; rolle: ingen ejerformsord",
+   "grund_periode": "har allerede periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 252,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "55dc27078b86a8d559b611516b0a9394aed17f5d881d2eb5944a0143069d677f"
+   },
+   "haendelser": 0
+  },
+  "R498": {
+   "relation": 498,
+   "estate_id": 136,
+   "estate": "Dörphof",
+   "citat": "Dörphof (Torp)",
+   "udgave": "DAA 2018-20",
+   "side": null,
+   "parenteser": [
+    "Torp"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": "1723-†"
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: har allerede periode; rolle: ingen ejerformsord",
+   "grund_periode": "har allerede periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 284,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "8b53fad4358b297f2e8b72355a54c28f1ea6c8abfc7ebdd672221b80d2172108"
+   },
+   "haendelser": 0
+  },
+  "R827": {
+   "relation": 827,
+   "estate_id": 170,
+   "estate": "Grevskabet Christianssæde",
+   "citat": "grevskabet Christiansborg (fra 1741 Christianssæde)",
+   "udgave": "DAA 2018-20",
+   "side": null,
+   "parenteser": [
+    "fra 1741 Christianssæde"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": "1736‑†"
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: har allerede periode; rolle: ingen ejerformsord",
+   "grund_periode": "har allerede periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 510,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "e1615df75fcf5076f832dc9d8a11ede286432c6b2f50ccd02e6845a4254b5632"
+   },
+   "haendelser": 0
+  },
+  "R837": {
+   "relation": 837,
+   "estate_id": 170,
+   "estate": "Grevskabet Christianssæde",
+   "citat": "grevskabet Christiansborg (senere Christianssæde)",
+   "udgave": "DAA 2018-20",
+   "side": null,
+   "parenteser": [
+    "senere Christianssæde"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": "25. juli 1729‑†"
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: har allerede periode; rolle: ingen ejerformsord",
+   "grund_periode": "har allerede periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 870,
+    "udgave": "DAA 1939",
+    "side": "542",
+    "sha256": "af1ff3cec3354af2c42c74605be7a619e822cc4b4a83195befcd1a579a2737a1"
+   },
+   "haendelser": 0
+  },
+  "R857": {
+   "relation": 857,
+   "estate_id": 211,
+   "estate": "Ditlevslyst",
+   "citat": "Gjællebrede (senere Ditlevslyst)",
+   "udgave": "DAA 2018-20",
+   "side": null,
+   "parenteser": [
+    "senere Ditlevslyst"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": "1757"
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: har allerede periode; rolle: ingen ejerformsord",
+   "grund_periode": "har allerede periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 518,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "26bbfaf10d58d56d3522d37c0de789dbb9ee1ef5262102e739f2319c306350b4"
+   },
+   "haendelser": 1
+  },
+  "R921": {
+   "relation": 921,
+   "estate_id": 222,
+   "estate": "Skarhult",
+   "citat": "Skarhult (halvpart)",
+   "udgave": "DAA 2018-20",
+   "side": null,
+   "parenteser": [
+    "halvpart"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": "medejer",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: intet årstal; rolle: medejer/halvpart/andel/sammen med — vælg selv",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "medejer/halvpart/andel/sammen med — vælg selv",
+   "biografi": {
+    "narrative_id": 544,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "c3d84edde86ed5e7750edc2ffc02a5e40a216b5d7afd03b01d29bc37f2b125df"
+   },
+   "haendelser": 0
+  },
+  "R935": {
+   "relation": 935,
+   "estate_id": 225,
+   "estate": "Lyngdalsgaard",
+   "citat": "Lyngdalsgaard (medejer)",
+   "udgave": "DAA 2018-20",
+   "side": null,
+   "parenteser": [
+    "medejer"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": "‑1872"
+   },
+   "forslag_periode": null,
+   "forslag_rolle": "medejer",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: har allerede periode; rolle: medejer/halvpart/andel/sammen med — vælg selv",
+   "grund_periode": "har allerede periode",
+   "grund_rolle": "medejer/halvpart/andel/sammen med — vælg selv",
+   "biografi": {
+    "narrative_id": 558,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "d588d8c48b718903764033027b690531785013650581f403d3c58ddf6e3d5de9"
+   },
+   "haendelser": 0
+  },
+  "R989": {
+   "relation": 989,
+   "estate_id": 12,
+   "estate": "Techelsdorf",
+   "citat": "Techelsdorf (halve landsby, solgt 1352 til Itzehoe Kloster)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "halve landsby, solgt 1352 til Itzehoe Kloster"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "–1352",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: solgt → slutår, men modpart — vælg selv; rolle: ingen ejerformsord",
+   "grund_periode": "solgt → slutår, men modpart — vælg selv",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1197,
+    "udgave": "DAA 1939",
+    "side": "499",
+    "sha256": "2bfb26fd553b752b1534e0c081136e9b5ef9b843a677e2e66f84b6e9c3c60bde"
+   },
+   "haendelser": 0
+  },
+  "R990": {
+   "relation": 990,
+   "estate_id": 13,
+   "estate": "Bülk",
+   "citat": "Bülk (solgt 1353 til svogeren Wulf Pogwisch)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "solgt 1353 til svogeren Wulf Pogwisch"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "–1353",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: solgt → slutår, men modpart — vælg selv; rolle: ingen ejerformsord",
+   "grund_periode": "solgt → slutår, men modpart — vælg selv",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1197,
+    "udgave": "DAA 1939",
+    "side": "499",
+    "sha256": "1bdb56dffbdf8ffe6076f8d8d46dbeb976fa79d0e5eeca915beda052e7a45c33"
+   },
+   "haendelser": 0
+  },
+  "R991": {
+   "relation": 991,
+   "estate_id": 15,
+   "estate": "Gowens",
+   "citat": "Gowens (Neukirchen Sogn, ved Plön)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Neukirchen Sogn, ved Plön"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1197,
+    "udgave": "DAA 1939",
+    "side": "499",
+    "sha256": "9dc03ee6032d2f7ddba6a9fc41c90b6cfcadaa8af4a89d49a25bc83ed5d3639b"
+   },
+   "haendelser": 0
+  },
+  "R992": {
+   "relation": 992,
+   "estate_id": 16,
+   "estate": "Birkenmoor",
+   "citat": "Birkenmoor (Dänischen Hagen Sogn)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Dänischen Hagen Sogn"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1197,
+    "udgave": "DAA 1939",
+    "side": "499",
+    "sha256": "d39650560708a17fcf652993cda62e49a7de2aa1b68e85d2d04e5d567ad86e6e"
+   },
+   "haendelser": 0
+  },
+  "R993": {
+   "relation": 993,
+   "estate_id": 17,
+   "estate": "Langwedel",
+   "citat": "Langwedel (købt 1357 af Otto Schinkel, skænket 1376 til Itzehoe Kloster)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "købt 1357 af Otto Schinkel, skænket 1376 til Itzehoe Kloster"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1197,
+    "udgave": "DAA 1939",
+    "side": "499",
+    "sha256": "f730c9e615e6ff195217e1503d5bd1df2ef78b1ef3bb3075360356cc543f2751"
+   },
+   "haendelser": 0
+  },
+  "R994": {
+   "relation": 994,
+   "estate_id": 14,
+   "estate": "Schönkirchen",
+   "citat": "Schönkirchen (solgt 1356 til Greverne Johan og Adolf)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "solgt 1356 til Greverne Johan og Adolf"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "–1356",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: solgt → slutår, men modpart — vælg selv; rolle: ingen ejerformsord",
+   "grund_periode": "solgt → slutår, men modpart — vælg selv",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1197,
+    "udgave": "DAA 1939",
+    "side": "499",
+    "sha256": "3351928affdbbcd22b943f945050ac15f4efd8c768cfca1a4cf9f3bb2fa1d46b"
+   },
+   "haendelser": 0
+  },
+  "R995": {
+   "relation": 995,
+   "estate_id": 12,
+   "estate": "Techelsdorf",
+   "citat": "Techelsdorf (sin halvdel skænket til Itzehoe Kloster)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "sin halvdel skænket til Itzehoe Kloster"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 599,
+    "udgave": "DAA 1939",
+    "side": "499",
+    "sha256": "fcbe0abb7081ec31bad92f39a2a405f34e09cf387e1517868817649ded0063fe"
+   },
+   "haendelser": 0
+  },
+  "R998": {
+   "relation": 998,
+   "estate_id": 247,
+   "estate": "Tielenburg",
+   "citat": "Tielenburg (havde i Pant)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "havde i Pant"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": "panthaver",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: intet årstal; rolle: pant — vælg selv",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "pant — vælg selv",
+   "biografi": {
+    "narrative_id": 1196,
+    "udgave": "DAA 1939",
+    "side": "498-499",
+    "sha256": "826c231f282b4d92540c100d5f8c3e22cc52f9cb9861709881e7489faa38e9f6"
+   },
+   "haendelser": 0
+  },
+  "R1268": {
+   "relation": 1268,
+   "estate_id": 183,
+   "estate": "Rudbjerggaard",
+   "citat": "til Rudbjerggaard, Maribo Amt (1891)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1891"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1891",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1891",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 966,
+    "udgave": "DAA 1939",
+    "side": "574",
+    "sha256": "848511fdce023e42db53cc457c98bdb6f0f977f493ed2a3b1910afb719593e72"
+   },
+   "haendelser": 0
+  },
+  "R1269": {
+   "relation": 1269,
+   "estate_id": 184,
+   "estate": "Vindeholme",
+   "citat": "til Vindeholme (udskilt 1909 af Rudbjerggaard)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "udskilt 1909 af Rudbjerggaard"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 968,
+    "udgave": "DAA 1939",
+    "side": "574",
+    "sha256": "aaa3323a0d7e370a49fe291c6e7e7e318719b8834a3615d9e0fa86997b6d5aef"
+   },
+   "haendelser": 0
+  },
+  "R2402": {
+   "relation": 2402,
+   "estate_id": 23,
+   "estate": "Tønder Slot, Herreder og Fogderi",
+   "citat": "Tønder Slot, Herreder og Fogderi (i Pant fra 1431)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "i Pant fra 1431"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1431–",
+   "forslag_rolle": "panthaver",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: købt/fra → startår, men ejerformsord — vælg selv; rolle: pant — vælg selv",
+   "grund_periode": "købt/fra → startår, men ejerformsord — vælg selv",
+   "grund_rolle": "pant — vælg selv",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2403": {
+   "relation": 2403,
+   "estate_id": 21,
+   "estate": "Holm",
+   "citat": "Holm (Schöneberg Sogn, forpagtet 1421)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Schöneberg Sogn, forpagtet 1421"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": "forpagter",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: forpagtet — kan være ejeren, der forpagtede ud",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "forpagtet — kan være ejeren, der forpagtede ud",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2404": {
+   "relation": 2404,
+   "estate_id": 19,
+   "estate": "Schmoel",
+   "citat": "Schmoel/Smolde (boede der 1443, Giekow Sogn)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "boede der 1443, Giekow Sogn"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2405": {
+   "relation": 2405,
+   "estate_id": 25,
+   "estate": "Bentfeld",
+   "citat": "Bentvelde (Giekow Sogn)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Giekow Sogn"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2406": {
+   "relation": 2406,
+   "estate_id": 235,
+   "estate": "Honnigsee",
+   "citat": "Honnigsee og Barkau (Barkau Sogn, holdt til tro Haand for Preetz Kloster fra 1445)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Barkau Sogn, holdt til tro Haand for Preetz Kloster fra 1445"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1445–",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1445–",
+    "rolle": "uændret"
+   },
+   "grund": "periode: købt/fra → startår; rolle: ingen ejerformsord",
+   "grund_periode": "købt/fra → startår",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2407": {
+   "relation": 2407,
+   "estate_id": 236,
+   "estate": "Hermenstorf",
+   "citat": "Hermenstorf (solgt 1378)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "solgt 1378"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "–1378",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "–1378",
+    "rolle": "uændret"
+   },
+   "grund": "periode: solgt → slutår; rolle: ingen ejerformsord",
+   "grund_periode": "solgt → slutår",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 596,
+    "udgave": "DAA 1939",
+    "side": "507",
+    "sha256": "c7f98592b5db2079c2b0e60c259c4ba428df5710cca54d27e07021971df888ae"
+   },
+   "haendelser": 0
+  },
+  "R2408": {
+   "relation": 2408,
+   "estate_id": 84,
+   "estate": "Ziesendorf",
+   "citat": "andel af Ziesendorf (forlenet 1397)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "forlenet 1397"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": "ejer",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: forlenet — ejer eller ingen ændring",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "forlenet — ejer eller ingen ændring",
+   "biografi": {
+    "narrative_id": 596,
+    "udgave": "DAA 1939",
+    "side": "507",
+    "sha256": "26251ca0716de376c7d8cedfac26d8add1a25f518fddacb2fd2d302cf59cf829"
+   },
+   "haendelser": 0
+  },
+  "R2410": {
+   "relation": 2410,
+   "estate_id": 45,
+   "estate": "Tørning",
+   "citat": "Fogderiet Tørning (i Pant, sammen med Hr. Claus)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "i Pant, sammen med Hr. Claus"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": "panthaver",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: intet årstal; rolle: pant — vælg selv",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "pant — vælg selv",
+   "biografi": {
+    "narrative_id": 600,
+    "udgave": "DAA 1939",
+    "side": "497",
+    "sha256": "e09465e72a2f6a404fb34bd32341b769c580b6987f952670d291e6ab67efc49e"
+   },
+   "haendelser": 0
+  },
+  "R2411": {
+   "relation": 2411,
+   "estate_id": 249,
+   "estate": "Below",
+   "citat": "Below (Bälau ved Mölln), fik 1376 til Len af Greve Henrik",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Bälau ved Mölln"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 606,
+    "udgave": "DAA 1939",
+    "side": "500",
+    "sha256": "a79a9f3ec1d5ebc1716f0d6cd86c5babe44fb535c83c3e855a97c630fb0e46b5"
+   },
+   "haendelser": 0
+  },
+  "R2414": {
+   "relation": 2414,
+   "estate_id": 250,
+   "estate": "Koden",
+   "citat": "Koden (to der Koden/Köhn), indløst 1384 sammen med broderen Gotskalk",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "to der Koden/Köhn"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": "medejer",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: intet årstal; rolle: medejer/halvpart/andel/sammen med — vælg selv (uden for parentesen)",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "medejer/halvpart/andel/sammen med — vælg selv (uden for parentesen)",
+   "biografi": {
+    "narrative_id": 607,
+    "udgave": "DAA 1939",
+    "side": "500",
+    "sha256": "3a55b2249bc4e6c78a46a78d6137e0a6b3b064fbddd91527ec3f77c32a06b03a"
+   },
+   "haendelser": 0
+  },
+  "R2419": {
+   "relation": 2419,
+   "estate_id": 27,
+   "estate": "Gaarz",
+   "citat": "Gaarz (Oldenburg Sogn, nævnt 1472)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Oldenburg Sogn, nævnt 1472"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 624,
+    "udgave": "DAA 1939",
+    "side": "501",
+    "sha256": "5bb689f713087daf6fd9e1b9841a624564fd5afec6fc0486bead8cf1728cfe00"
+   },
+   "haendelser": 0
+  },
+  "R2422": {
+   "relation": 2422,
+   "estate_id": 27,
+   "estate": "Gaarz",
+   "citat": "Gaarz (genkøbt af Cismar Kloster)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "genkøbt af Cismar Kloster"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 625,
+    "udgave": "DAA 1939",
+    "side": "502",
+    "sha256": "1a804b4dac069225aaf914442f173fbb4817adcb76338a5ee2b79a285d66e46f"
+   },
+   "haendelser": 0
+  },
+  "R2423": {
+   "relation": 2423,
+   "estate_id": 29,
+   "estate": "Gram",
+   "citat": "Gram (ejede 1472)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "ejede 1472"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 626,
+    "udgave": "DAA 1939",
+    "side": "502",
+    "sha256": "c4f23367744d7eedb76b3e7fed5635abe7b1c256c57c60ca255434c0f01887e1"
+   },
+   "haendelser": 0
+  },
+  "R2424": {
+   "relation": 2424,
+   "estate_id": 30,
+   "estate": "Steensgaard",
+   "citat": "Steensgaard i Fyen (ejede 1472)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "ejede 1472"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 626,
+    "udgave": "DAA 1939",
+    "side": "502",
+    "sha256": "178f1e26423525f5a3fe972036190b415ca2f48837f53631a2d758b52f366176"
+   },
+   "haendelser": 0
+  },
+  "R2425": {
+   "relation": 2425,
+   "estate_id": 31,
+   "estate": "Tovskov",
+   "citat": "Tovskov i Sommersted Sogn (købt før 1476 sammen med svogeren Anders Jochimsen (Bjørn))",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "købt før 1476 sammen med svogeren Anders Jochimsen (Bjørn)"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1476–",
+   "forslag_rolle": "medejer",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: købt/fra → startår, men ejerformsord — vælg selv; rolle: medejer/halvpart/andel/sammen med — vælg selv",
+   "grund_periode": "købt/fra → startår, men ejerformsord — vælg selv",
+   "grund_rolle": "medejer/halvpart/andel/sammen med — vælg selv",
+   "biografi": {
+    "narrative_id": 626,
+    "udgave": "DAA 1939",
+    "side": "502",
+    "sha256": "c80624064ef697cf479a00386461636f6e0ea8d95f8b8a43f294b1ebca359bd6"
+   },
+   "haendelser": 0
+  },
+  "R2430": {
+   "relation": 2430,
+   "estate_id": 29,
+   "estate": "Gram",
+   "citat": "Gram (arv fra søster Ghese 1496)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "arv fra søster Ghese 1496"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 656,
+    "udgave": "DAA 1939",
+    "side": "503",
+    "sha256": "0e9bcc9f6e7174cbe4a3aef53dc9abad0d9b383574e4f9540aa29e2e3a38791f"
+   },
+   "haendelser": 0
+  },
+  "R2432": {
+   "relation": 2432,
+   "estate_id": 27,
+   "estate": "Gaarz",
+   "citat": "Gaarz og Kaden (arvekrav 1528, trætte med Hr. Iven Reventlow)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "arvekrav 1528, trætte med Hr. Iven Reventlow"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 658,
+    "udgave": "DAA 1939",
+    "side": "503",
+    "sha256": "ab93ff4aec8fac103799a8d5379025e91a0e6c792debc85cf5abd76a6609a660"
+   },
+   "haendelser": 0
+  },
+  "R2434": {
+   "relation": 2434,
+   "estate_id": 29,
+   "estate": "Gram",
+   "citat": "Gram (udskilt af Gram af Detlev Buchwald)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "udskilt af Gram af Detlev Buchwald"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 662,
+    "udgave": "DAA 1939",
+    "side": "512",
+    "sha256": "e866bd004a1b019dd9d817d8dff730a4516ecd7045fcefe3e81a82d0a058888e"
+   },
+   "haendelser": 0
+  },
+  "R2436": {
+   "relation": 2436,
+   "estate_id": 34,
+   "estate": "Rixdorf",
+   "citat": "Rixdorf (erhvervet af Broderen)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "erhvervet af Broderen"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 660,
+    "udgave": "DAA 1939",
+    "side": "504",
+    "sha256": "51e556130aae4e165595ffbaf251055e7c1d56a5db928af3fc036261ab69903f"
+   },
+   "haendelser": 0
+  },
+  "R2437": {
+   "relation": 2437,
+   "estate_id": 38,
+   "estate": "Schönweide",
+   "citat": "Schöneweide (købt af Hr. Johan Rantzau)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "købt af Hr. Johan Rantzau"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 664,
+    "udgave": "DAA 1939",
+    "side": "512",
+    "sha256": "25022837a4979eb40e9e4bcfe4e13f9098a8a40478cf830b604e40db9a939aea"
+   },
+   "haendelser": 0
+  },
+  "R2439": {
+   "relation": 2439,
+   "estate_id": 41,
+   "estate": "Dristorf",
+   "citat": "Dristorf (købt af Bertram v. Ahlefeldt)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "købt af Bertram v. Ahlefeldt"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 664,
+    "udgave": "DAA 1939",
+    "side": "512",
+    "sha256": "0e5a01b8b44c5070e03d4517d35ca263091a7bf889e9ef68e09109296287a4a9"
+   },
+   "haendelser": 0
+  },
+  "R2442": {
+   "relation": 2442,
+   "estate_id": 44,
+   "estate": "Gneningen",
+   "citat": "Gneningen (Hansiihn S., arvet med hustru)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Hansiihn S., arvet med hustru"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 661,
+    "udgave": "DAA 1939",
+    "side": "504",
+    "sha256": "465198f9f1cd88584843b28bdc1877be334e35cf265f243af90d8aac5d344328"
+   },
+   "haendelser": 0
+  },
+  "R2443": {
+   "relation": 2443,
+   "estate_id": 34,
+   "estate": "Rixdorf",
+   "citat": "Rixdorf (1561)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1561"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1561",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1561",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 667,
+    "udgave": "DAA 1939",
+    "side": "514",
+    "sha256": "2c724d57972c588199c90a34598b1d90dd51122c5d1cf6a15dfab139f0b6b484"
+   },
+   "haendelser": 0
+  },
+  "R2448": {
+   "relation": 2448,
+   "estate_id": 55,
+   "estate": "Tramm",
+   "citat": "Tramm (ved lodtrækning)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "ved lodtrækning"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 667,
+    "udgave": "DAA 1939",
+    "side": "514",
+    "sha256": "84e7299b551af8d60ddaa2e9b05518ff38c62bbf45d5815f7012b4f027b1005b"
+   },
+   "haendelser": 0
+  },
+  "R2449": {
+   "relation": 2449,
+   "estate_id": 34,
+   "estate": "Rixdorf",
+   "citat": "Rixdorf (solgt til Ditlev Brockdorff)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "solgt til Ditlev Brockdorff"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 672,
+    "udgave": "DAA 1939",
+    "side": "515",
+    "sha256": "dad0841d584f94acd061497a7e742a13d339c958a4cc60fb392d202ad81e31be"
+   },
+   "haendelser": 0
+  },
+  "R2450": {
+   "relation": 2450,
+   "estate_id": 55,
+   "estate": "Tramm",
+   "citat": "Tramm (under Rixdorf, 1597)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "under Rixdorf, 1597"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 672,
+    "udgave": "DAA 1939",
+    "side": "515",
+    "sha256": "dad0841d584f94acd061497a7e742a13d339c958a4cc60fb392d202ad81e31be"
+   },
+   "haendelser": 0
+  },
+  "R2451": {
+   "relation": 2451,
+   "estate_id": 38,
+   "estate": "Schönweide",
+   "citat": "Schöneweide (1561 ved Lodtrækning)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1561 ved Lodtrækning"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 676,
+    "udgave": "DAA 1939",
+    "side": "514",
+    "sha256": "49185cb3e6dfded14015998b227585832ac91246cde97653af213aecf19e23b6"
+   },
+   "haendelser": 0
+  },
+  "R2453": {
+   "relation": 2453,
+   "estate_id": 56,
+   "estate": "Waterneverstorf",
+   "citat": "Waterneverstorf ved Lütjenburg (1592 købt af Henneke Rantzau)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1592 købt af Henneke Rantzau"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 676,
+    "udgave": "DAA 1939",
+    "side": "514",
+    "sha256": "245f5c3c5a83362d5b3c03171e356ceed7e260a6460f60621edcf403641c607f"
+   },
+   "haendelser": 0
+  },
+  "R2454": {
+   "relation": 2454,
+   "estate_id": 1,
+   "estate": "Lammershagen",
+   "citat": "Lammershagen (1592 købt af Svogeren Henrik Rantzaus Kreditorer)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1592 købt af Svogeren Henrik Rantzaus Kreditorer"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 676,
+    "udgave": "DAA 1939",
+    "side": "514",
+    "sha256": "a4aaa8c60d03c624ef533c09ae7cce6a5076d77731f84d9c3bc15c94feb27c37"
+   },
+   "haendelser": 0
+  },
+  "R2455": {
+   "relation": 2455,
+   "estate_id": 5,
+   "estate": "Wittenberg",
+   "citat": "Wittenberg (1592 købt af Christopher Rantzau og Ditlev Brockdorff)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1592 købt af Christopher Rantzau og Ditlev Brockdorff"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 676,
+    "udgave": "DAA 1939",
+    "side": "514",
+    "sha256": "0d217196934f782ed0a9be6b216eac6e4529fa605f3f756fea00667922ade7aa"
+   },
+   "haendelser": 0
+  },
+  "R2456": {
+   "relation": 2456,
+   "estate_id": 57,
+   "estate": "Futterkamp",
+   "citat": "Futterkamp (1602 købt af Jesper Rantzau)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1602 købt af Jesper Rantzau"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 676,
+    "udgave": "DAA 1939",
+    "side": "514",
+    "sha256": "2a0323428b34c4297e6ff0ee7132657794e22b54a885eba2c5dca97166cb39b5"
+   },
+   "haendelser": 0
+  },
+  "R2459": {
+   "relation": 2459,
+   "estate_id": 285,
+   "estate": "Carnin",
+   "citat": "Carnin (til leje)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "til leje"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": "lejer",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: intet årstal; rolle: til leje — vælg selv",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "til leje — vælg selv",
+   "biografi": {
+    "narrative_id": 694,
+    "udgave": "DAA 1939",
+    "side": "531",
+    "sha256": "432722576e9962e60564921ff1e35e9996887b4369908aba8e296e3122897e89"
+   },
+   "haendelser": 0
+  },
+  "R2460": {
+   "relation": 2460,
+   "estate_id": 114,
+   "estate": "Bibow",
+   "citat": "Bibow (pantegods)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "pantegods"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": "panthaver",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: intet årstal; rolle: pant — vælg selv",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "pant — vælg selv",
+   "biografi": {
+    "narrative_id": 694,
+    "udgave": "DAA 1939",
+    "side": "531",
+    "sha256": "432722576e9962e60564921ff1e35e9996887b4369908aba8e296e3122897e89"
+   },
+   "haendelser": 0
+  },
+  "R2462": {
+   "relation": 2462,
+   "estate_id": 76,
+   "estate": "Wendisch Zülow",
+   "citat": "Wendischen Zülow (bortpantet 1490)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "bortpantet 1490"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": "ejer",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: personen pantsatte godset — ikke panthaver",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "personen pantsatte godset — ikke panthaver",
+   "biografi": {
+    "narrative_id": 698,
+    "udgave": "DAA 1939",
+    "side": "523",
+    "sha256": "14797c58003f85f5d602ae91dfcbe24b70126dcad4f58bf8cf9efd57d72b7662"
+   },
+   "haendelser": 0
+  },
+  "R2464": {
+   "relation": 2464,
+   "estate_id": 77,
+   "estate": "Goldebeck",
+   "citat": "Goldebeck (–1635)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "–1635"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "–1635",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "–1635",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 699,
+    "udgave": "DAA 1939",
+    "side": "524",
+    "sha256": "fbd3fc7f9e6ba5146e726fc111a9a29109c4d6c84cf9c6940079828fa8e6a2bc"
+   },
+   "haendelser": 0
+  },
+  "R2465": {
+   "relation": 2465,
+   "estate_id": 78,
+   "estate": "Maslow",
+   "citat": "Maslow (pant fra 1645)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "pant fra 1645"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1645–",
+   "forslag_rolle": "panthaver",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: købt/fra → startår, men ejerformsord — vælg selv; rolle: pant — vælg selv",
+   "grund_periode": "købt/fra → startår, men ejerformsord — vælg selv",
+   "grund_rolle": "pant — vælg selv",
+   "biografi": {
+    "narrative_id": 699,
+    "udgave": "DAA 1939",
+    "side": "524",
+    "sha256": "fbd3fc7f9e6ba5146e726fc111a9a29109c4d6c84cf9c6940079828fa8e6a2bc"
+   },
+   "haendelser": 0
+  },
+  "R2467": {
+   "relation": 2467,
+   "estate_id": 34,
+   "estate": "Rixdorf",
+   "citat": "Rixdorf med landsbyerne Sellin, Küssow, Rastorf, Tramm og Rixdorf (købt af Ditlev v. Ahlefeldt, Heinrich og Schack Rantzau)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "købt af Ditlev v. Ahlefeldt, Heinrich og Schack Rantzau"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 704,
+    "udgave": "DAA 1939",
+    "side": "511",
+    "sha256": "35c5c9a96be36030c452e7ce2bc7476bdb048c3988e909beb7e740c72b1668a9"
+   },
+   "haendelser": 0
+  },
+  "R2468": {
+   "relation": 2468,
+   "estate_id": 29,
+   "estate": "Gram",
+   "citat": "Gram og Steensgaard (Steensgaard solgt 1493 til Otto Emmiksen; Gram forskrevet 1511 til hustruen)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Steensgaard solgt 1493 til Otto Emmiksen; Gram forskrevet 1511 til hustruen"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 704,
+    "udgave": "DAA 1939",
+    "side": "511",
+    "sha256": "f06728483065bc36a1227dc2db72477722018cbd228762b3e00facc2bf91ac41"
+   },
+   "haendelser": 0
+  },
+  "R2473": {
+   "relation": 2473,
+   "estate_id": 39,
+   "estate": "Stocksee",
+   "citat": "Stocksee (1606)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1606"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1606",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1606",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 709,
+    "udgave": "DAA 1939",
+    "side": "516",
+    "sha256": "a7c93a676b7255cdc5e103916ca27a2d383d6e42a33aa510eaa85ddc69b3fd57"
+   },
+   "haendelser": 0
+  },
+  "R2474": {
+   "relation": 2474,
+   "estate_id": 56,
+   "estate": "Waterneverstorf",
+   "citat": "Waterneverstorf (1608)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1608"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1608",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1608",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 709,
+    "udgave": "DAA 1939",
+    "side": "516",
+    "sha256": "a29305162830cb66ede60846d4f8d4be4915965c1419ed207cf8e40ac4a97c97"
+   },
+   "haendelser": 0
+  },
+  "R2482": {
+   "relation": 2482,
+   "estate_id": 61,
+   "estate": "Kiesby",
+   "citat": "Kiesby (avlsgaard i Boren Sogn, købt 1622)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "avlsgaard i Boren Sogn, købt 1622"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1622–",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1622–",
+    "rolle": "uændret"
+   },
+   "grund": "periode: købt/fra → startår; rolle: ingen ejerformsord",
+   "grund_periode": "købt/fra → startår",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 711,
+    "udgave": "DAA 1939",
+    "side": "517",
+    "sha256": "7dbe0cab0aa088f7cab9ef96f1d5f6a2b7f9862980500ea55b7f3ecda44623e2"
+   },
+   "haendelser": 0
+  },
+  "R2483": {
+   "relation": 2483,
+   "estate_id": 62,
+   "estate": "Bankendorf",
+   "citat": "Bankendorf (Oldenburg Sogn i Holsten)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Oldenburg Sogn i Holsten"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 712,
+    "udgave": "DAA 1939",
+    "side": "517",
+    "sha256": "8547aa1628d0ee5d143de7af4599943c438112d5f1c9a40caa0b54f0b1ca5a75"
+   },
+   "haendelser": 0
+  },
+  "R2485": {
+   "relation": 2485,
+   "estate_id": 1,
+   "estate": "Lammershagen",
+   "citat": "Lammershagen (solgt 1668)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "solgt 1668"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "–1668",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "–1668",
+    "rolle": "uændret"
+   },
+   "grund": "periode: solgt → slutår; rolle: ingen ejerformsord",
+   "grund_periode": "solgt → slutår",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2486": {
+   "relation": 2486,
+   "estate_id": 39,
+   "estate": "Stocksee",
+   "citat": "Stocksee (solgt 1643)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "solgt 1643"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "–1643",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "–1643",
+    "rolle": "uændret"
+   },
+   "grund": "periode: solgt → slutår; rolle: ingen ejerformsord",
+   "grund_periode": "solgt → slutår",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2487": {
+   "relation": 2487,
+   "estate_id": 57,
+   "estate": "Futterkamp",
+   "citat": "Futterkamp (solgt 1648 til Ditlev Reventlow)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "solgt 1648 til Ditlev Reventlow"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "–1648",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: solgt → slutår, men modpart — vælg selv; rolle: ingen ejerformsord",
+   "grund_periode": "solgt → slutår, men modpart — vælg selv",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2488": {
+   "relation": 2488,
+   "estate_id": 56,
+   "estate": "Waterneverstorf",
+   "citat": "Waterneverstorf (solgt til H. Blome)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "solgt til H. Blome"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2490": {
+   "relation": 2490,
+   "estate_id": 60,
+   "estate": "Dänisch Lindau",
+   "citat": "Lindau (arvet 1652 efter fasteren Dorothea)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "arvet 1652 efter fasteren Dorothea"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1652–",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1652–",
+    "rolle": "uændret"
+   },
+   "grund": "periode: købt/fra → startår; rolle: ingen ejerformsord",
+   "grund_periode": "købt/fra → startår",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2492": {
+   "relation": 2492,
+   "estate_id": 67,
+   "estate": "Klamp",
+   "citat": "Klampe (købt 1641 af svigermoderen Dorothea v. Ahlefeldt, solgt 1663 til Hans Rantzau)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "købt 1641 af svigermoderen Dorothea v. Ahlefeldt, solgt 1663 til Hans Rantzau"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1641–1663",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: købt → solgt, men modpart — vælg selv; rolle: ingen ejerformsord",
+   "grund_periode": "købt → solgt, men modpart — vælg selv",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2495": {
+   "relation": 2495,
+   "estate_id": 125,
+   "estate": "Tesdorf",
+   "citat": "Testorf (afhændet 1667 til broderen Ditlev)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "afhændet 1667 til broderen Ditlev"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "–1667",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: solgt → slutår, men modpart — vælg selv; rolle: ingen ejerformsord",
+   "grund_periode": "solgt → slutår, men modpart — vælg selv",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 718,
+    "udgave": "DAA 1939",
+    "side": "518",
+    "sha256": "c88d84a494d4eb35ce151a3494df0cb8f79700342c1244adca7fd5d99bafdb8c"
+   },
+   "haendelser": 0
+  },
+  "R2499": {
+   "relation": 2499,
+   "estate_id": 1,
+   "estate": "Lammershagen",
+   "citat": "Lammershagen (med Selent, Bäslin og Bauersdorf) — solgt 1668 (Kiel, 8 Maj) til Oberst Bertram Rantzau til Ascheberg for 43.000 Rdl.",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "med Selent, Bäslin og Bauersdorf",
+    "Kiel, 8 Maj"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "flere parenteser (2) — vælg selv: (med Selent, Bäslin og Bauersdorf) periode: intet årstal, rolle: ingen ejerformsord; (Kiel, 8 Maj) periode: intet årstal, rolle: ingen ejerformsord",
+   "grund_periode": "flere parenteser",
+   "grund_rolle": "flere parenteser",
+   "biografi": {
+    "narrative_id": 723,
+    "udgave": "DAA 1939",
+    "side": "518",
+    "sha256": "50c0c3ec5cb55e5acf331035a8e03209e6b3d034c3e7801597229422fa7d052c"
+   },
+   "haendelser": 0
+  },
+  "R2500": {
+   "relation": 2500,
+   "estate_id": 7,
+   "estate": "Brunsholm",
+   "citat": "Brunsholm (købt 1698 af Joachim v. Ahlefeldt)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "købt 1698 af Joachim v. Ahlefeldt"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1698–",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: købt/fra → startår, men modpart — vælg selv; rolle: ingen ejerformsord",
+   "grund_periode": "købt/fra → startår, men modpart — vælg selv",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 726,
+    "udgave": "DAA 1939",
+    "side": "519",
+    "sha256": "cab58c8ec484b026e679dd30212e3fcfcffd4f7aaae6ef71995557b688f1aea3"
+   },
+   "haendelser": 0
+  },
+  "R2502": {
+   "relation": 2502,
+   "estate_id": 5,
+   "estate": "Wittenberg",
+   "citat": "Wittenberg (afstaaet til Broderen)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "afstaaet til Broderen"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 735,
+    "udgave": "DAA 1939",
+    "side": "520",
+    "sha256": "5518f58e76938cc98a4215c164c438960e13061bf51a1c13ab793559c13d01a1"
+   },
+   "haendelser": 0
+  },
+  "R2503": {
+   "relation": 2503,
+   "estate_id": 5,
+   "estate": "Wittenberg",
+   "citat": "Wittenberg (1712–38)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1712–38"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1712–38",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1712–38",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 738,
+    "udgave": "DAA 1939",
+    "side": "520",
+    "sha256": "23bad8fa42573bec12abb24dff02ee8b3340bf18ebc985cc2370d6827ec1c0d1"
+   },
+   "haendelser": 0
+  },
+  "R2506": {
+   "relation": 2506,
+   "estate_id": 8,
+   "estate": "Grünholz",
+   "citat": "Grünholz (tiltraadt 1731)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "tiltraadt 1731"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1731–",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1731–",
+    "rolle": "uændret"
+   },
+   "grund": "periode: købt/fra → startår; rolle: ingen ejerformsord",
+   "grund_periode": "købt/fra → startår",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 740,
+    "udgave": "DAA 1939",
+    "side": "520",
+    "sha256": "659c5425fc3a6ddae524bed62c812dab34361f568ad7355b756a1bb84a5db0db"
+   },
+   "haendelser": 0
+  },
+  "R2507": {
+   "relation": 2507,
+   "estate_id": 10,
+   "estate": "Farenstedgaard",
+   "citat": "Farenstedgaard ved Slesvig (1754–63)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1754–63"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1754–63",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1754–63",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 740,
+    "udgave": "DAA 1939",
+    "side": "520",
+    "sha256": "659c5425fc3a6ddae524bed62c812dab34361f568ad7355b756a1bb84a5db0db"
+   },
+   "haendelser": 0
+  },
+  "R2509": {
+   "relation": 2509,
+   "estate_id": 74,
+   "estate": "Jesendorf",
+   "citat": "Jesendorf (panthaver)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "panthaver"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": "panthaver",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: intet årstal; rolle: pant — vælg selv",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "pant — vælg selv",
+   "biografi": {
+    "narrative_id": 752,
+    "udgave": "DAA 1939",
+    "side": "524",
+    "sha256": "e1f135c63ee9fc45914bd0cc2a4dc1e3740eed52c4954c5efa5fb20dc3244dec"
+   },
+   "haendelser": 0
+  },
+  "R2512": {
+   "relation": 2512,
+   "estate_id": 75,
+   "estate": "Lundsgaard",
+   "citat": "Lundsgaard (forpagtet 1700)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "forpagtet 1700"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": "forpagter",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: forpagtet — kan være ejeren, der forpagtede ud",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "forpagtet — kan være ejeren, der forpagtede ud",
+   "biografi": {
+    "narrative_id": 758,
+    "udgave": "DAA 1939",
+    "side": "525",
+    "sha256": "86880fe31d0a3808b72549fd44fb12450cafcc289324acdaa3e7f160d00ba566"
+   },
+   "haendelser": 0
+  },
+  "R2513": {
+   "relation": 2513,
+   "estate_id": 316,
+   "estate": "Philipsburg",
+   "citat": "Philipsburg i Angel (forpagtet 1700)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "forpagtet 1700"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": "forpagter",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: forpagtet — kan være ejeren, der forpagtede ud",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "forpagtet — kan være ejeren, der forpagtede ud",
+   "biografi": {
+    "narrative_id": 758,
+    "udgave": "DAA 1939",
+    "side": "525",
+    "sha256": "86880fe31d0a3808b72549fd44fb12450cafcc289324acdaa3e7f160d00ba566"
+   },
+   "haendelser": 0
+  },
+  "R2538": {
+   "relation": 2538,
+   "estate_id": 116,
+   "estate": "Hemmelmark",
+   "citat": "Hemmelmark ved Ekernförde (1675-92)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1675-92"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1675-92",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1675-92",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 800,
+    "udgave": "DAA 1939",
+    "side": "532",
+    "sha256": "ef801ee44903540b9b4fdf5dc989f0aec3768e6d46753a5ce4bd6ab96a154096"
+   },
+   "haendelser": 0
+  },
+  "R2539": {
+   "relation": 2539,
+   "estate_id": 118,
+   "estate": "Glasau",
+   "citat": "Glasau (1689)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1689"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1689",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1689",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 800,
+    "udgave": "DAA 1939",
+    "side": "532",
+    "sha256": "ea3f0580d06ab28ad21b9f735af24ce4b586b7c629b7b91321d4872baef16b6e"
+   },
+   "haendelser": 0
+  },
+  "R2540": {
+   "relation": 2540,
+   "estate_id": 119,
+   "estate": "Altenhof",
+   "citat": "Altenhof (1692)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1692"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1692",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1692",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 800,
+    "udgave": "DAA 1939",
+    "side": "532",
+    "sha256": "615660ff3929e1e198633b95262c5ee0feb70fe97ae736cd37fec729cfdab0f2"
+   },
+   "haendelser": 0
+  },
+  "R2541": {
+   "relation": 2541,
+   "estate_id": 322,
+   "estate": "Gottesgabe (Nordfrisland)",
+   "citat": "Gottesgabe ved Bredsted (bygget af ham 1688)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "bygget af ham 1688"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 800,
+    "udgave": "DAA 1939",
+    "side": "532",
+    "sha256": "71574e4676ae9fbe0b87a3892918443dbed56ff913c24e4cbc5fc2a397ea76c1"
+   },
+   "haendelser": 0
+  },
+  "R2542": {
+   "relation": 2542,
+   "estate_id": 106,
+   "estate": "Neudorff",
+   "citat": "Neudorf (arvet efter Faderen, solgt 1719)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "arvet efter Faderen, solgt 1719"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "–1719",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "–1719",
+    "rolle": "uændret"
+   },
+   "grund": "periode: solgt → slutår; rolle: ingen ejerformsord",
+   "grund_periode": "solgt → slutår",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 805,
+    "udgave": "DAA 1939",
+    "side": "532",
+    "sha256": "5d3f382a8fe6589f9af45b4a53d4e04421f8fa4431bbdef139cf18bbcb6600b7"
+   },
+   "haendelser": 0
+  },
+  "R2543": {
+   "relation": 2543,
+   "estate_id": 94,
+   "estate": "Reetz",
+   "citat": "Reetz (solgt 1684 til Oberst v. Vietinghof)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "solgt 1684 til Oberst v. Vietinghof"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "–1684",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: solgt → slutår, men modpart — vælg selv; rolle: ingen ejerformsord",
+   "grund_periode": "solgt → slutår, men modpart — vælg selv",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 806,
+    "udgave": "DAA 1939",
+    "side": "533",
+    "sha256": "71d0d55c4d46939aa24ba1a2a294df727bb2cc400ad133defc7ed2e0abff1102"
+   },
+   "haendelser": 0
+  },
+  "R2544": {
+   "relation": 2544,
+   "estate_id": 116,
+   "estate": "Hemmelmark",
+   "citat": "Hemmelmark (1692-97)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1692-97"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1692-97",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1692-97",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 806,
+    "udgave": "DAA 1939",
+    "side": "533",
+    "sha256": "128376d7b6ffc38831b4adb4113583aff60096eb8b7d5f11c44dad657ab0308b"
+   },
+   "haendelser": 0
+  },
+  "R2546": {
+   "relation": 2546,
+   "estate_id": 127,
+   "estate": "Quarnbek",
+   "citat": "Quarnbek (-1705)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "-1705"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "-1705",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "-1705",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 806,
+    "udgave": "DAA 1939",
+    "side": "533",
+    "sha256": "ea96183aed4e784bf7a683ef9807d70ba54fe80f7ef54d326233f493e8a34230"
+   },
+   "haendelser": 0
+  },
+  "R2547": {
+   "relation": 2547,
+   "estate_id": 19,
+   "estate": "Schmoel",
+   "citat": "Schmoel (1695)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1695"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1695",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1695",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 806,
+    "udgave": "DAA 1939",
+    "side": "533",
+    "sha256": "3179b9ecebdf71e72bd88d868cb67af2def30c7c18299868c97fde093ac96626"
+   },
+   "haendelser": 0
+  },
+  "R2548": {
+   "relation": 2548,
+   "estate_id": 128,
+   "estate": "Hohenfelde",
+   "citat": "Hohenfelde og Oregaard (Skovby H.)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Skovby H."
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 806,
+    "udgave": "DAA 1939",
+    "side": "533",
+    "sha256": "c94d3f7593e415be9859bfea977758e2d91dcbd32bd94a062083146a5ca274a5"
+   },
+   "haendelser": 0
+  },
+  "R2549": {
+   "relation": 2549,
+   "estate_id": 131,
+   "estate": "Fresenburg",
+   "citat": "Fresenburg (-1699)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "-1699"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "-1699",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "-1699",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 808,
+    "udgave": "DAA 1939",
+    "side": "533",
+    "sha256": "6628ada3665e141b7236003c68886d2c9e369d402b4ab7e01fa0d760b5a174d9"
+   },
+   "haendelser": 0
+  },
+  "R2550": {
+   "relation": 2550,
+   "estate_id": 115,
+   "estate": "Bienebek",
+   "citat": "Binebek (1684-1707)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1684-1707"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1684-1707",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1684-1707",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 816,
+    "udgave": "DAA 1939",
+    "side": "534",
+    "sha256": "101761ab5a65862331f78f01f63b8b54004eeeeb4f94c5d252d19557f02f2ace"
+   },
+   "haendelser": 0
+  },
+  "R2551": {
+   "relation": 2551,
+   "estate_id": 132,
+   "estate": "Borghorst",
+   "citat": "Borghorst og Wittmold (1716)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1716"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1716",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1716",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 816,
+    "udgave": "DAA 1939",
+    "side": "534",
+    "sha256": "101761ab5a65862331f78f01f63b8b54004eeeeb4f94c5d252d19557f02f2ace"
+   },
+   "haendelser": 0
+  },
+  "R2552": {
+   "relation": 2552,
+   "estate_id": 130,
+   "estate": "Höltenklinken",
+   "citat": "Höltenklinken (boede her 1697-1709)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "boede her 1697-1709"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2553": {
+   "relation": 2553,
+   "estate_id": 116,
+   "estate": "Hemmelmark",
+   "citat": "Hemmelmark (1692-97)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1692-97"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1692-97",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1692-97",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 817,
+    "udgave": "DAA 1939",
+    "side": "534",
+    "sha256": "b6d09e5158a6a9cebcbb2dd674a7093a865c46984abd5a98aa0641aab8fde5a2"
+   },
+   "haendelser": 0
+  },
+  "R2554": {
+   "relation": 2554,
+   "estate_id": 135,
+   "estate": "Stubbe",
+   "citat": "Stubbe i Riseby S. (1722)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1722"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1722",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1722",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 817,
+    "udgave": "DAA 1939",
+    "side": "534",
+    "sha256": "b6d09e5158a6a9cebcbb2dd674a7093a865c46984abd5a98aa0641aab8fde5a2"
+   },
+   "haendelser": 0
+  },
+  "R2555": {
+   "relation": 2555,
+   "estate_id": 334,
+   "estate": "Gottesgabe (Egernførde)",
+   "citat": "Gottesgabe (solgt 1708 paa hans vegne af Broderen Cai Frederik for 11.333 Rdlr.)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "solgt 1708 paa hans vegne af Broderen Cai Frederik for 11.333 Rdlr."
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "–1708",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: solgt → slutår, men modpart — vælg selv; rolle: ingen ejerformsord",
+   "grund_periode": "solgt → slutår, men modpart — vælg selv",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 822,
+    "udgave": "DAA 1939",
+    "side": "535",
+    "sha256": "973c5ab079b63ecd52790f4d20372aeda0d520aad521a19afc6d11f7524be641"
+   },
+   "haendelser": 0
+  },
+  "R2556": {
+   "relation": 2556,
+   "estate_id": 118,
+   "estate": "Glasau",
+   "citat": "Glasau (solgt 1728 ved hans konkurs af kreditorerne til Broderen Cay Friederich)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "solgt 1728 ved hans konkurs af kreditorerne til Broderen Cay Friederich"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "–1728",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: solgt → slutår, men modpart — vælg selv; rolle: ingen ejerformsord",
+   "grund_periode": "solgt → slutår, men modpart — vælg selv",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 822,
+    "udgave": "DAA 1939",
+    "side": "535",
+    "sha256": "973c5ab079b63ecd52790f4d20372aeda0d520aad521a19afc6d11f7524be641"
+   },
+   "haendelser": 0
+  },
+  "R2558": {
+   "relation": 2558,
+   "estate_id": 136,
+   "estate": "Dörphof",
+   "citat": "Dörphof (Torp) ved Ekernförde (1723)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Torp",
+    "1723"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1723",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "flere parenteser (2) — vælg selv: (Torp) periode: intet årstal, rolle: ingen ejerformsord; (1723) periode: rent årstal, rolle: ingen ejerformsord",
+   "grund_periode": "flere parenteser",
+   "grund_rolle": "flere parenteser",
+   "biografi": {
+    "narrative_id": 827,
+    "udgave": "DAA 1939",
+    "side": "536",
+    "sha256": "3ae8a9fe9d4566f35d3678a1b7cd3fb9522e3cf4d9dd3416313ac48b41984880"
+   },
+   "haendelser": 0
+  },
+  "R2559": {
+   "relation": 2559,
+   "estate_id": 118,
+   "estate": "Glasau",
+   "citat": "Glasau (1728)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1728"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1728",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1728",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 827,
+    "udgave": "DAA 1939",
+    "side": "536",
+    "sha256": "3ae8a9fe9d4566f35d3678a1b7cd3fb9522e3cf4d9dd3416313ac48b41984880"
+   },
+   "haendelser": 0
+  },
+  "R2560": {
+   "relation": 2560,
+   "estate_id": 137,
+   "estate": "Eskær",
+   "citat": "Eskær, Astrup og Skivehus i Nørre H. (1735-50)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1735-50"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1735-50",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1735-50",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 832,
+    "udgave": "DAA 1939",
+    "side": "536",
+    "sha256": "c07b2ebe60dae2da5fb25ede1dcbf0783e67397ba547f0927f30a1384e128498"
+   },
+   "haendelser": 0
+  },
+  "R2561": {
+   "relation": 2561,
+   "estate_id": 147,
+   "estate": "Osterrade",
+   "citat": "Osterrade og Kluvensiek (1753)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1753"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1753",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1753",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 832,
+    "udgave": "DAA 1939",
+    "side": "536",
+    "sha256": "ab51130d5331cbd7b5493fc28f7e50b7df9db3dee0595b632dda553440b05906"
+   },
+   "haendelser": 0
+  },
+  "R2562": {
+   "relation": 2562,
+   "estate_id": 263,
+   "estate": "Colmar",
+   "citat": "Colmar (Arv efter Faderen)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Arv efter Faderen"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 834,
+    "udgave": "DAA 1939",
+    "side": "537",
+    "sha256": "611fa9d2b7187f6731b9f7a3bcd3b825bfe6d51bd2865372898a3daa4f15a09e"
+   },
+   "haendelser": 0
+  },
+  "R2563": {
+   "relation": 2563,
+   "estate_id": 142,
+   "estate": "Lehmkulen",
+   "citat": "Lehmkulen (1704, købt af H. B. v. Ahlefeldt for 80.000 Rdlr.; udskilte Avlsgaardene Rethwisch og Bredeneck, solgt 1707 til Bertram Rantzau til Ascheberg)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1704, købt af H. B. v. Ahlefeldt for 80.000 Rdlr.; udskilte Avlsgaardene Rethwisch og Bredeneck, solgt 1707 til Bertram Rantzau til Ascheberg"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 834,
+    "udgave": "DAA 1939",
+    "side": "537",
+    "sha256": "f6ff9363ad4d4f7b8f85e8c36cd3f3eb2cd8a308faa1d9012960017615413490"
+   },
+   "haendelser": 0
+  },
+  "R2564": {
+   "relation": 2564,
+   "estate_id": 19,
+   "estate": "Schmoel",
+   "citat": "Schmoel og Hohenfelde (1701)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1701"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1701",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1701",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 835,
+    "udgave": "DAA 1939",
+    "side": "537",
+    "sha256": "8219039db0fca1562578266402eed3266a23ab92a45a89d8b9828a2b916abc11"
+   },
+   "haendelser": 0
+  },
+  "R2567": {
+   "relation": 2567,
+   "estate_id": 143,
+   "estate": "Rantzau",
+   "citat": "Rantzau og Colmar (1732)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1732"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1732",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1732",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 835,
+    "udgave": "DAA 1939",
+    "side": "537",
+    "sha256": "8219039db0fca1562578266402eed3266a23ab92a45a89d8b9828a2b916abc11"
+   },
+   "haendelser": 0
+  },
+  "R2568": {
+   "relation": 2568,
+   "estate_id": 85,
+   "estate": "Sørup",
+   "citat": "Sørup (1736)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1736"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1736",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1736",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 840,
+    "udgave": "DAA 1939",
+    "side": "538",
+    "sha256": "5cbd0f9260a74452b44aa26a25074d5312796c9a6ed6573f0285f9127407503b"
+   },
+   "haendelser": 0
+  },
+  "R2569": {
+   "relation": 2569,
+   "estate_id": 88,
+   "estate": "Lundegaard",
+   "citat": "Lundsgaard (1736)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1736"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1736",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1736",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 840,
+    "udgave": "DAA 1939",
+    "side": "538",
+    "sha256": "5cbd0f9260a74452b44aa26a25074d5312796c9a6ed6573f0285f9127407503b"
+   },
+   "haendelser": 0
+  },
+  "R2573": {
+   "relation": 2573,
+   "estate_id": 90,
+   "estate": "Gottesgabe (Lolland)",
+   "citat": "Gottesgabe (Kappel Herred)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Kappel Herred"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 840,
+    "udgave": "DAA 1939",
+    "side": "538",
+    "sha256": "5cbd0f9260a74452b44aa26a25074d5312796c9a6ed6573f0285f9127407503b"
+   },
+   "haendelser": 0
+  },
+  "R2574": {
+   "relation": 2574,
+   "estate_id": 349,
+   "estate": "Fredsholm",
+   "citat": "Fredsholm (Vestenskov Sogn, købt 1755)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Vestenskov Sogn, købt 1755"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1755–",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1755–",
+    "rolle": "uændret"
+   },
+   "grund": "periode: købt/fra → startår; rolle: ingen ejerformsord",
+   "grund_periode": "købt/fra → startår",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 840,
+    "udgave": "DAA 1939",
+    "side": "538",
+    "sha256": "5cbd0f9260a74452b44aa26a25074d5312796c9a6ed6573f0285f9127407503b"
+   },
+   "haendelser": 0
+  },
+  "R2575": {
+   "relation": 2575,
+   "estate_id": 92,
+   "estate": "Søllestedgaard",
+   "citat": "Søllestedgaard (1757)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1757"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1757",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1757",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 840,
+    "udgave": "DAA 1939",
+    "side": "538",
+    "sha256": "5cbd0f9260a74452b44aa26a25074d5312796c9a6ed6573f0285f9127407503b"
+   },
+   "haendelser": 0
+  },
+  "R2577": {
+   "relation": 2577,
+   "estate_id": 157,
+   "estate": "Kaltenhof",
+   "citat": "Dänischenhagen Sogn (til 1780)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "til 1780"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "til 1780",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "til 1780",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 852,
+    "udgave": "DAA 1939",
+    "side": "539",
+    "sha256": "79a1fbbe212ea269e515e2786183996e31b2c6b5713c73d9c6e2325b4dbfcf33"
+   },
+   "haendelser": 0
+  },
+  "R2578": {
+   "relation": 2578,
+   "estate_id": 136,
+   "estate": "Dörphof",
+   "citat": "Dörphof (—1771)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "—1771"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "—1771",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "—1771",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 852,
+    "udgave": "DAA 1939",
+    "side": "539",
+    "sha256": "79a1fbbe212ea269e515e2786183996e31b2c6b5713c73d9c6e2325b4dbfcf33"
+   },
+   "haendelser": 0
+  },
+  "R2579": {
+   "relation": 2579,
+   "estate_id": 57,
+   "estate": "Futterkamp",
+   "citat": "Futterkamp (tilskødet 1660, solgt 1672 til Henning Buchwald)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "tilskødet 1660, solgt 1672 til Henning Buchwald"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1660–1672",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1660–1672",
+    "rolle": "uændret"
+   },
+   "grund": "periode: købt → solgt; rolle: ingen ejerformsord",
+   "grund_periode": "købt → solgt",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 867,
+    "udgave": "DAA 1939",
+    "side": "541",
+    "sha256": "559b48874cdcf6678d0302c3b196077015e79ed87afb3e4091f4d5bab25564a3"
+   },
+   "haendelser": 0
+  },
+  "R2580": {
+   "relation": 2580,
+   "estate_id": 354,
+   "estate": "Segeberg Kalkbjerg",
+   "citat": "Segeberg Kalkbjerg med Gieschenhagen (1673–84)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1673–84"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1673–84",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1673–84",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 867,
+    "udgave": "DAA 1939",
+    "side": "541",
+    "sha256": "b718109e5ea8927ac01a537a991d4ccdd600e262dfae115a4ed4f13637942fa0"
+   },
+   "haendelser": 0
+  },
+  "R2581": {
+   "relation": 2581,
+   "estate_id": 169,
+   "estate": "Sandbjerg",
+   "citat": "Sandberg i Sundeved (1673)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1673"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1673",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1673",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 867,
+    "udgave": "DAA 1939",
+    "side": "541",
+    "sha256": "294ead8d46ff8fa281daf97797698c578234793c81e114b16dc05773cd1fa03a"
+   },
+   "haendelser": 0
+  },
+  "R2582": {
+   "relation": 2582,
+   "estate_id": 356,
+   "estate": "Turø",
+   "citat": "Turø, Sunds Herred (—1674)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "—1674"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "—1674",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "—1674",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 867,
+    "udgave": "DAA 1939",
+    "side": "541",
+    "sha256": "17cef160c172a1e2645d441da2fb00fe470af6dca33c4e8f0d157faa4a761611"
+   },
+   "haendelser": 0
+  },
+  "R2583": {
+   "relation": 2583,
+   "estate_id": 165,
+   "estate": "Clausholm",
+   "citat": "Clausholm (1683)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1683"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1683",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1683",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 867,
+    "udgave": "DAA 1939",
+    "side": "541",
+    "sha256": "037088bc1f2e07147c608dce953020d4dbc6a105284a525b8cf2602221117a9b"
+   },
+   "haendelser": 0
+  },
+  "R2586": {
+   "relation": 2586,
+   "estate_id": 360,
+   "estate": "Kain",
+   "citat": "Kain (1690)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1690"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1690",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1690",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2587": {
+   "relation": 2587,
+   "estate_id": 168,
+   "estate": "Kollerup",
+   "citat": "Kollerup, Galten Herred (1692)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1692"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1692",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1692",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 867,
+    "udgave": "DAA 1939",
+    "side": "541",
+    "sha256": "77eabdd0c2e807bcfc839019712ca507b5d1d4588efedc96dd2a841f3b6abe4f"
+   },
+   "haendelser": 0
+  },
+  "R2588": {
+   "relation": 2588,
+   "estate_id": 163,
+   "estate": "Grevskabet Reventlow",
+   "citat": "Grevskabet Reventlow (1708)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1708"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1708",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1708",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 515,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "9b55e55375294a2dd89cfd584bf128952b74dec9a9a76d43f3444c4f1bb709a0"
+   },
+   "haendelser": 0
+  },
+  "R2589": {
+   "relation": 2589,
+   "estate_id": 170,
+   "estate": "Grevskabet Christianssæde",
+   "citat": "Grevskabet Christiansborg (1729)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1729"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1729",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1729",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 870,
+    "udgave": "DAA 1939",
+    "side": "542",
+    "sha256": "436c5ec9b0b72ae86794342f7f9f23ee5fd789c223b052d5abb07130fe731895"
+   },
+   "haendelser": 0
+  },
+  "R2590": {
+   "relation": 2590,
+   "estate_id": 261,
+   "estate": "Baroniet Brahetrolleborg",
+   "citat": "Baroniet Brahe-Trolleborg (1722)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1722"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1722",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1722",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 870,
+    "udgave": "DAA 1939",
+    "side": "542",
+    "sha256": "72a37208cbd1d002f17e2d0fdceea3dc786215fae67dbfa9e96136708cbd20aa"
+   },
+   "haendelser": 0
+  },
+  "R2591": {
+   "relation": 2591,
+   "estate_id": 201,
+   "estate": "Stamhuset Frisenvold",
+   "citat": "Stamhuset Frisenvold (1731)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1731"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1731",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1731",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 515,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "ba5de6e842ce70381ea1b8fa13a586ebd0a6244be7561af569f324f73a4e9fa1"
+   },
+   "haendelser": 0
+  },
+  "R2592": {
+   "relation": 2592,
+   "estate_id": 202,
+   "estate": "Stamhuset Krenkerup",
+   "citat": "Stamhuset Krenkerup (1736)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1736"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1736",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1736",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 515,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "0e0c4acf29cc5421b2b0cc7573fe3a0e0d92e1330ea655951fe59344d447bf93"
+   },
+   "haendelser": 0
+  },
+  "R2593": {
+   "relation": 2593,
+   "estate_id": 367,
+   "estate": "Pederstrup",
+   "citat": "Pederstrup med Skjelstofte (1725)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1725"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1725",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1725",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 870,
+    "udgave": "DAA 1939",
+    "side": "542",
+    "sha256": "c4922f4eed44f6d10a91681e6431d4ac3757112315b15ad0e3c627f4301ba666"
+   },
+   "haendelser": 0
+  },
+  "R2594": {
+   "relation": 2594,
+   "estate_id": 368,
+   "estate": "Lungholm",
+   "citat": "Lungholm (1727)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1727"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1727",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1727",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 870,
+    "udgave": "DAA 1939",
+    "side": "542",
+    "sha256": "3d321ba39d440eb3fc754832321269b435201832341306130ef02d7b9d88fd98"
+   },
+   "haendelser": 0
+  },
+  "R2595": {
+   "relation": 2595,
+   "estate_id": 171,
+   "estate": "Christianssæde",
+   "citat": "Taastrup og Aalstrup (1728)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1728"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1728",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1728",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 870,
+    "udgave": "DAA 1939",
+    "side": "542",
+    "sha256": "8c13392c5020a4bf5f9ebd07dad212982befad43896c8e0d5d9fb062bc99ca56"
+   },
+   "haendelser": 0
+  },
+  "R2596": {
+   "relation": 2596,
+   "estate_id": 203,
+   "estate": "Tølløsegaard",
+   "citat": "Tølløse (1728)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1728"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1728",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1728",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 870,
+    "udgave": "DAA 1939",
+    "side": "542",
+    "sha256": "184b8be70123da83a5ec16762799fa28795b7bad4ffa0efc84d59da613b33cb1"
+   },
+   "haendelser": 0
+  },
+  "R2609": {
+   "relation": 2609,
+   "estate_id": 170,
+   "estate": "Grevskabet Christianssæde",
+   "citat": "Grevskabet Christianssæde (1775)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1775"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1775",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1775",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 529,
+    "udgave": "DAA 2018-20",
+    "side": null,
+    "sha256": "b094ecbc372c479c1c7c0e572684ed9d3294d847e7d838e4af589d4b860d0891"
+   },
+   "haendelser": 0
+  },
+  "R2610": {
+   "relation": 2610,
+   "estate_id": 163,
+   "estate": "Grevskabet Reventlow",
+   "citat": "Grevskabet Reventlow (1815)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1815"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1815",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1815",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2611": {
+   "relation": 2611,
+   "estate_id": 374,
+   "estate": "Grevskabet Sandberg",
+   "citat": "Grevskabet Sandberg (1775)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1775"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1775",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1775",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 909,
+    "udgave": "DAA 1939",
+    "side": "550",
+    "sha256": "e4d376dda4b0926df810a4b5799259d075a7a45a97d975fd826455f27b26d76e"
+   },
+   "haendelser": 0
+  },
+  "R2612": {
+   "relation": 2612,
+   "estate_id": 261,
+   "estate": "Baroniet Brahetrolleborg",
+   "citat": "Baroniet Brahe-Trolleborg (1775)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1775"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1775",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1775",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 910,
+    "udgave": "DAA 1939",
+    "side": "551",
+    "sha256": "5b9780a74e535b245b8075ae23775dd081edb168155af1467be3a6176fed469e"
+   },
+   "haendelser": 0
+  },
+  "R2613": {
+   "relation": 2613,
+   "estate_id": 201,
+   "estate": "Stamhuset Frisenvold",
+   "citat": "Stamhusene Frisenvold (vundet 1762 ved Højesteretsdom) og Krenkerup",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "vundet 1762 ved Højesteretsdom"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 911,
+    "udgave": "DAA 1939",
+    "side": "551",
+    "sha256": "2f21bd12f5600ed91bb2079c9b696a2e14203bfbaa3c954d8567897e6d44eee1"
+   },
+   "haendelser": 0
+  },
+  "R2614": {
+   "relation": 2614,
+   "estate_id": 170,
+   "estate": "Grevskabet Christianssæde",
+   "citat": "Grevskaberne Christianssæde og Reventlow (1827)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1827"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1827",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1827",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 912,
+    "udgave": "DAA 1939",
+    "side": "551",
+    "sha256": "29521e581bbe3dbaa350c1822d240b4b214a61132b1c5d01226910d0bfbf4f4c"
+   },
+   "haendelser": 0
+  },
+  "R2615": {
+   "relation": 2615,
+   "estate_id": 174,
+   "estate": "Pugerup",
+   "citat": "Pugerup (Gudmunstorp S.) (1845)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Gudmunstorp S.",
+    "1845"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1845",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "flere parenteser (2) — vælg selv: (Gudmunstorp S.) periode: intet årstal, rolle: ingen ejerformsord; (1845) periode: rent årstal, rolle: ingen ejerformsord",
+   "grund_periode": "flere parenteser",
+   "grund_rolle": "flere parenteser",
+   "biografi": {
+    "narrative_id": 921,
+    "udgave": "DAA 1939",
+    "side": "552",
+    "sha256": "1eda6b4533f35064b6f1f8fb90560dc99d6b38ea09a9549c6935b0a7f2d075e6"
+   },
+   "haendelser": 0
+  },
+  "R2616": {
+   "relation": 2616,
+   "estate_id": 218,
+   "estate": "Trulstorp",
+   "citat": "Trulstorp og Ugerup (Köpinge S.) (1865)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Köpinge S.",
+    "1865"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1865",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "flere parenteser (2) — vælg selv: (Köpinge S.) periode: intet årstal, rolle: ingen ejerformsord; (1865) periode: rent årstal, rolle: ingen ejerformsord",
+   "grund_periode": "flere parenteser",
+   "grund_rolle": "flere parenteser",
+   "biografi": {
+    "narrative_id": 921,
+    "udgave": "DAA 1939",
+    "side": "552",
+    "sha256": "5792070347612e1ab9de1addffe07643147ed7555173af228eb8da72460bbe5d"
+   },
+   "haendelser": 0
+  },
+  "R2617": {
+   "relation": 2617,
+   "estate_id": 217,
+   "estate": "Ilnestorp",
+   "citat": "Ilrestorp (1856) [OCR-usikker stednavn]",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1856"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1856",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1856",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 921,
+    "udgave": "DAA 1939",
+    "side": "552",
+    "sha256": "47123a2fe33b6490e5ba854c3d20511d662ce21d36e1fff10ff5246ee3ab5955"
+   },
+   "haendelser": 0
+  },
+  "R2618": {
+   "relation": 2618,
+   "estate_id": 215,
+   "estate": "Frugården",
+   "citat": "Frugården og Vänersnäs (V. Vrams S.) (1845)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "V. Vrams S.",
+    "1845"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1845",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "flere parenteser (2) — vælg selv: (V. Vrams S.) periode: intet årstal, rolle: ingen ejerformsord; (1845) periode: rent årstal, rolle: ingen ejerformsord",
+   "grund_periode": "flere parenteser",
+   "grund_rolle": "flere parenteser",
+   "biografi": {
+    "narrative_id": 921,
+    "udgave": "DAA 1939",
+    "side": "552",
+    "sha256": "b200630afbbbf141a2ac751c029a2b4846873f06cdece80e024f8037f2109397"
+   },
+   "haendelser": 0
+  },
+  "R2620": {
+   "relation": 2620,
+   "estate_id": 163,
+   "estate": "Grevskabet Reventlow",
+   "citat": "Grevskaberne Reventlow og Christianssæde (1851)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1851"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1851",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1851",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 934,
+    "udgave": "DAA 1939",
+    "side": "554",
+    "sha256": "4c346311481ee0c08917fb04c0db1ac46db36e37e854a100ef49e7d3001a4203"
+   },
+   "haendelser": 0
+  },
+  "R2621": {
+   "relation": 2621,
+   "estate_id": 261,
+   "estate": "Baroniet Brahetrolleborg",
+   "citat": "Baroniet Brahe-Trolleborg (1854)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1854"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1854",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1854",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 934,
+    "udgave": "DAA 1939",
+    "side": "554",
+    "sha256": "4c346311481ee0c08917fb04c0db1ac46db36e37e854a100ef49e7d3001a4203"
+   },
+   "haendelser": 0
+  },
+  "R2625": {
+   "relation": 2625,
+   "estate_id": 227,
+   "estate": "Getå",
+   "citat": "Getå (Krokels S.)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Krokels S."
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 950,
+    "udgave": "DAA 1939",
+    "side": "572",
+    "sha256": "d1d1ab98030fe37a65604ead731754b36841b6f7ee97c2e3fc5b198d106200d3"
+   },
+   "haendelser": 0
+  },
+  "R2626": {
+   "relation": 2626,
+   "estate_id": 228,
+   "estate": "Kyleberg",
+   "citat": "Kyleberg (Svanhals S.)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Svanhals S."
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 950,
+    "udgave": "DAA 1939",
+    "side": "572",
+    "sha256": "d1d1ab98030fe37a65604ead731754b36841b6f7ee97c2e3fc5b198d106200d3"
+   },
+   "haendelser": 0
+  },
+  "R2627": {
+   "relation": 2627,
+   "estate_id": 220,
+   "estate": "Finnhult",
+   "citat": "til Finnhult (Gudmundtorp S.)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Gudmundtorp S."
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 951,
+    "udgave": "DAA 1939",
+    "side": "572",
+    "sha256": "70ce4a59ae74cfd71e1da21fcaf849602583c6395b6376642e7f6c5468afaaa6"
+   },
+   "haendelser": 0
+  },
+  "R2628": {
+   "relation": 2628,
+   "estate_id": 223,
+   "estate": "Jeppstorp",
+   "citat": "Jeppstorp (Strø S.)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Strø S."
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 951,
+    "udgave": "DAA 1939",
+    "side": "572",
+    "sha256": "70ce4a59ae74cfd71e1da21fcaf849602583c6395b6376642e7f6c5468afaaa6"
+   },
+   "haendelser": 0
+  },
+  "R2637": {
+   "relation": 2637,
+   "estate_id": 185,
+   "estate": "Wulfshagen",
+   "citat": "Wulfshagen (til)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "til"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 979,
+    "udgave": "DAA 1939",
+    "side": "576",
+    "sha256": "d75cb5971fc1cdeffe02beb7527f812d0fa0a45aaeec9d6bfcaf50a7d9a62eba"
+   },
+   "haendelser": 0
+  },
+  "R2638": {
+   "relation": 2638,
+   "estate_id": 186,
+   "estate": "Damp",
+   "citat": "Damp (til)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "til"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 982,
+    "udgave": "DAA 1939",
+    "side": "576",
+    "sha256": "1e1e10edbb004153849bc631eb0fdbe4c93ec915439f6938e5d7b1c6f78178ec"
+   },
+   "haendelser": 0
+  },
+  "R2639": {
+   "relation": 2639,
+   "estate_id": 185,
+   "estate": "Wulfshagen",
+   "citat": "Wulfshagen (til)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "til"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 987,
+    "udgave": "DAA 1939",
+    "side": "576",
+    "sha256": "97c80f4be54d1c00ad3f3f7b25dc428f316ea0f21bd570482ef633c2fad77fe0"
+   },
+   "haendelser": 0
+  },
+  "R2640": {
+   "relation": 2640,
+   "estate_id": 179,
+   "estate": "Agerup",
+   "citat": "Aggerupgaard (til)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "til"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 999,
+    "udgave": "DAA 1939",
+    "side": "577",
+    "sha256": "806e305c5d44f6917cf4675c29c580c6a1f65ca576bdda15968acc287396ed99"
+   },
+   "haendelser": 0
+  },
+  "R2641": {
+   "relation": 2641,
+   "estate_id": 193,
+   "estate": "Nørre Gyldenbjerg",
+   "citat": "Nørre-Gyldenbjerg ved Nakskov (til)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "til"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1005,
+    "udgave": "DAA 1939",
+    "side": "578",
+    "sha256": "01cd1a59fda62afc8d59a07d29422beffa67d9e4839a6ebfc24c99d1ae7ad18b"
+   },
+   "haendelser": 0
+  },
+  "R2642": {
+   "relation": 2642,
+   "estate_id": 184,
+   "estate": "Vindeholme",
+   "citat": "Vindeholme (medejer fra 1929)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "medejer fra 1929"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1929–",
+   "forslag_rolle": "medejer",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: købt/fra → startår, men ejerformsord — vælg selv; rolle: medejer/halvpart/andel/sammen med — vælg selv",
+   "grund_periode": "købt/fra → startår, men ejerformsord — vælg selv",
+   "grund_rolle": "medejer/halvpart/andel/sammen med — vælg selv",
+   "biografi": {
+    "narrative_id": 1007,
+    "udgave": "DAA 1939",
+    "side": "578",
+    "sha256": "7f8048254bf3f4e0dfee0bd8cd767003125785f481e43830038b0adcc3f0915a"
+   },
+   "haendelser": 0
+  },
+  "R2644": {
+   "relation": 2644,
+   "estate_id": 118,
+   "estate": "Glasau",
+   "citat": "Glasau (1762)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1762"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1762",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1762",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2645": {
+   "relation": 2645,
+   "estate_id": 145,
+   "estate": "Emkendorf",
+   "citat": "Emkendorf (købt 1764 af Geheimeraad Desmercières)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "købt 1764 af Geheimeraad Desmercières"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1764–",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: købt/fra → startår, men modpart — vælg selv; rolle: ingen ejerformsord",
+   "grund_periode": "købt/fra → startår, men modpart — vælg selv",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2646": {
+   "relation": 2646,
+   "estate_id": 5,
+   "estate": "Wittenberg",
+   "citat": "Wittenberg (1779)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1779"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1779",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1779",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2647": {
+   "relation": 2647,
+   "estate_id": 146,
+   "estate": "Aschau",
+   "citat": "Aschau ved Altenhof (1782)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1782"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1782",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1782",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R2651": {
+   "relation": 2651,
+   "estate_id": 145,
+   "estate": "Emkendorf",
+   "citat": "Emkendorf (1783)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1783"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1783",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1783",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1026,
+    "udgave": "DAA 1939",
+    "side": "582",
+    "sha256": "ad0b4d3558723de5da96494552230e9dfcc40baab91eef49bf47397e700a23a6"
+   },
+   "haendelser": 0
+  },
+  "R2655": {
+   "relation": 2655,
+   "estate_id": 161,
+   "estate": "Aakær",
+   "citat": "Aakær og Dybvad (1802 Medejer, 1816-1836 Eneejer)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1802 Medejer, 1816-1836 Eneejer"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1802–1836",
+   "forslag_rolle": "ejer",
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1802–1836",
+    "rolle": "ejer"
+   },
+   "grund": "periode: projektejerens afgørelse 2026-11-30; rolle: projektejerens afgørelse 2026-11-30",
+   "grund_periode": "projektejerens afgørelse 2026-11-30",
+   "grund_rolle": "projektejerens afgørelse 2026-11-30",
+   "biografi": {
+    "narrative_id": 1030,
+    "udgave": "DAA 1939",
+    "side": "583",
+    "sha256": "03167f768ffc370b23181b8a23302828a0f5c32a35c3997d36ba030c6a068b2e"
+   },
+   "haendelser": 0
+  },
+  "R2661": {
+   "relation": 2661,
+   "estate_id": 149,
+   "estate": "Jersbek",
+   "citat": "Jersbek og Stegen ved Oldesloe (1840)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1840"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1840",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1840",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1036,
+    "udgave": "DAA 1939",
+    "side": "584",
+    "sha256": "eaa065303891d4eac76a3e91cba5385b0e1c96fe85c6cfa98e25cb0b0332b717"
+   },
+   "haendelser": 0
+  },
+  "R2662": {
+   "relation": 2662,
+   "estate_id": 151,
+   "estate": "Neuendorf",
+   "citat": "Neuendorf ved Glückstadt (1835)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1835"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1835",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1835",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1036,
+    "udgave": "DAA 1939",
+    "side": "584",
+    "sha256": "01cc8521f6aab152089f2e5832d30f2c1e8a4cae860882dfc236d564b207ab52"
+   },
+   "haendelser": 0
+  },
+  "R2663": {
+   "relation": 2663,
+   "estate_id": 5,
+   "estate": "Wittenberg",
+   "citat": "Wittenberg (1816)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1816"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1816",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1816",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1039,
+    "udgave": "DAA 1939",
+    "side": "585",
+    "sha256": "e4dab7f04415caf7875dd417658ba6530ab3d91f6b136f37d387b2c963391e11"
+   },
+   "haendelser": 0
+  },
+  "R2664": {
+   "relation": 2664,
+   "estate_id": 5,
+   "estate": "Wittenberg",
+   "citat": "Wittenberg (1842-51)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1842-51"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1842-51",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1842-51",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1040,
+    "udgave": "DAA 1939",
+    "side": "585",
+    "sha256": "fee94b03f79028d279f24f02f3bd41ffcd0124b73c8268abd6815de81143b467"
+   },
+   "haendelser": 0
+  },
+  "R2665": {
+   "relation": 2665,
+   "estate_id": 152,
+   "estate": "Raubart",
+   "citat": "Raubart, Starzeddel og Vettersfelde (1853-75)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1853-75"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1853-75",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1853-75",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1040,
+    "udgave": "DAA 1939",
+    "side": "585",
+    "sha256": "9304e8c65bff0ddfff947c42416e5d369a6f7499acfe3d84304769b694d0e896"
+   },
+   "haendelser": 0
+  },
+  "R2675": {
+   "relation": 2675,
+   "estate_id": 5,
+   "estate": "Wittenberg",
+   "citat": "Wittenberg (til)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "til"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1098,
+    "udgave": "DAA 1939",
+    "side": "592",
+    "sha256": "88ccdc6e13a64c8e9213d212e154f3981bc29905b1385fd270e6c005c5b1274d"
+   },
+   "haendelser": 0
+  },
+  "R2676": {
+   "relation": 2676,
+   "estate_id": 419,
+   "estate": "Søbo",
+   "citat": "Søbo (siges at have ejet)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "siges at have ejet"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1106,
+    "udgave": "DAA 1939",
+    "side": "593",
+    "sha256": "94ea5dec938afc294c7b570c1ec20b6bf44c90fef50f7402a4509c1017f04742"
+   },
+   "haendelser": 0
+  },
+  "R2678": {
+   "relation": 2678,
+   "estate_id": 420,
+   "estate": "Krengerup",
+   "citat": "Krengerup (Baag H.)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Baag H."
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1109,
+    "udgave": "DAA 1939",
+    "side": "593",
+    "sha256": "35d8c0f9e5014da74aeec256e455ef40d0ad7502f93900dc5b269f8cf860ea93"
+   },
+   "haendelser": 0
+  },
+  "R2679": {
+   "relation": 2679,
+   "estate_id": 421,
+   "estate": "Bjørnholm",
+   "citat": "Bjørnholm (Sønder Dyrs H.), sammen med broderen Ove",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Sønder Dyrs H."
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": "medejer",
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: intet årstal; rolle: medejer/halvpart/andel/sammen med — vælg selv (uden for parentesen)",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "medejer/halvpart/andel/sammen med — vælg selv (uden for parentesen)",
+   "biografi": {
+    "narrative_id": 1110,
+    "udgave": "DAA 1939",
+    "side": "594",
+    "sha256": "85b4973bdc4fdf234ad0b175c81c2114307d977ab8da8be44b31bda534e28c4d"
+   },
+   "haendelser": 0
+  },
+  "R2680": {
+   "relation": 2680,
+   "estate_id": 426,
+   "estate": "Vingegaard",
+   "citat": "Vingegaard (Sønder Dyrs H.)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Sønder Dyrs H."
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1111,
+    "udgave": "DAA 1939",
+    "side": "594",
+    "sha256": "f3878175b1e33583d80fa41e616adcb7b99f12e51f7240c9eb8d5d424645ce57"
+   },
+   "haendelser": 0
+  },
+  "R2681": {
+   "relation": 2681,
+   "estate_id": 421,
+   "estate": "Bjørnholm",
+   "citat": "Bjørnsholm (solgt 1441 til Hr. Otto Nielsen Rosenkrantz)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "solgt 1441 til Hr. Otto Nielsen Rosenkrantz"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "–1441",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: solgt → slutår, men modpart — vælg selv; rolle: ingen ejerformsord",
+   "grund_periode": "solgt → slutår, men modpart — vælg selv",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1111,
+    "udgave": "DAA 1939",
+    "side": "594",
+    "sha256": "f3878175b1e33583d80fa41e616adcb7b99f12e51f7240c9eb8d5d424645ce57"
+   },
+   "haendelser": 0
+  },
+  "R2682": {
+   "relation": 2682,
+   "estate_id": 419,
+   "estate": "Søbo",
+   "citat": "Søbo (1468)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1468"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1468",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1468",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1112,
+    "udgave": "DAA 1939",
+    "side": "594",
+    "sha256": "643145c280ea2fb310fc5a3977a4de49b6216f76064558bd1327508f80a0686f"
+   },
+   "haendelser": 0
+  },
+  "R2684": {
+   "relation": 2684,
+   "estate_id": 426,
+   "estate": "Vingegaard",
+   "citat": "Vingegaard (til)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "til"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1114,
+    "udgave": "DAA 1939",
+    "side": "594",
+    "sha256": "950e15b262dbb56c6b12b33803cd9a2961d01b59e7c75a9f359a5b31ba3293cd"
+   },
+   "haendelser": 0
+  },
+  "R2685": {
+   "relation": 2685,
+   "estate_id": 426,
+   "estate": "Vingegaard",
+   "citat": "Vingegaard (til)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "til"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1115,
+    "udgave": "DAA 1939",
+    "side": "595",
+    "sha256": "315df93d4a7fbe7515ea4d6e9c4640fcaa76293b3f390949332e7a3981096948"
+   },
+   "haendelser": 0
+  },
+  "R2688": {
+   "relation": 2688,
+   "estate_id": 428,
+   "estate": "Brangstrup",
+   "citat": "Brangstrup (Aasum H.)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Aasum H."
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1121,
+    "udgave": "DAA 1939",
+    "side": "595",
+    "sha256": "d0550aaf896990ed93c250068fff1e417cd9758a63984321ebd89be4c9952b8e"
+   },
+   "haendelser": 0
+  },
+  "R2689": {
+   "relation": 2689,
+   "estate_id": 429,
+   "estate": "Damsbo",
+   "citat": "Damsbo (Salling H.)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Salling H."
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1121,
+    "udgave": "DAA 1939",
+    "side": "595",
+    "sha256": "d0550aaf896990ed93c250068fff1e417cd9758a63984321ebd89be4c9952b8e"
+   },
+   "haendelser": 0
+  },
+  "R2691": {
+   "relation": 2691,
+   "estate_id": 419,
+   "estate": "Søbo",
+   "citat": "Søbo (til)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "til"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1123,
+    "udgave": "DAA 1939",
+    "side": "595",
+    "sha256": "3e76293cf89e491e1ea2ddd353fbd5ed1cd2c7d30a37b9272fb2e8bfcb3443c4"
+   },
+   "haendelser": 0
+  },
+  "R2692": {
+   "relation": 2692,
+   "estate_id": 419,
+   "estate": "Søbo",
+   "citat": "Søbo (til)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "til"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1124,
+    "udgave": "DAA 1939",
+    "side": "596",
+    "sha256": "e443116736c57583ab818454b8e0c2d68fb801fe5e2b40c67dbe91dbd932f27f"
+   },
+   "haendelser": 0
+  },
+  "R2693": {
+   "relation": 2693,
+   "estate_id": 419,
+   "estate": "Søbo",
+   "citat": "Søbo (til)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "til"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1127,
+    "udgave": "DAA 1939",
+    "side": "596",
+    "sha256": "84662b77c3ef5163b403033c7fb418ddb9ca3d0bcbe4703b9a26646721729b17"
+   },
+   "haendelser": 0
+  },
+  "R2694": {
+   "relation": 2694,
+   "estate_id": 419,
+   "estate": "Søbo",
+   "citat": "Søbo (til)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "til"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1131,
+    "udgave": "DAA 1939",
+    "side": "596",
+    "sha256": "424932b97682d4a9d339cdeedc55b3194888597ff445e9a6a39797370c35c86b"
+   },
+   "haendelser": 0
+  },
+  "R3862": {
+   "relation": 3862,
+   "estate_id": 162,
+   "estate": "Dybvad",
+   "citat": "Aakær og Dybvad (1802 Medejer, 1816-1836 Eneejer)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1802 Medejer, 1816-1836 Eneejer"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1802–1836",
+   "forslag_rolle": "ejer",
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1802–1836",
+    "rolle": "ejer"
+   },
+   "grund": "periode: projektejerens afgørelse 2026-11-30; rolle: projektejerens afgørelse 2026-11-30",
+   "grund_periode": "projektejerens afgørelse 2026-11-30",
+   "grund_rolle": "projektejerens afgørelse 2026-11-30",
+   "biografi": {
+    "narrative_id": 1030,
+    "udgave": "DAA 1939",
+    "side": "583",
+    "sha256": "03167f768ffc370b23181b8a23302828a0f5c32a35c3997d36ba030c6a068b2e"
+   },
+   "haendelser": 0
+  },
+  "R3867": {
+   "relation": 3867,
+   "estate_id": 133,
+   "estate": "Wittmold",
+   "citat": "Borghorst og Wittmold (1716)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1716"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1716",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1716",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 816,
+    "udgave": "DAA 1939",
+    "side": "534",
+    "sha256": "101761ab5a65862331f78f01f63b8b54004eeeeb4f94c5d252d19557f02f2ace"
+   },
+   "haendelser": 0
+  },
+  "R3875": {
+   "relation": 3875,
+   "estate_id": 139,
+   "estate": "Astrup",
+   "citat": "Eskær, Astrup og Skivehus i Nørre H. (1735-50)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1735-50"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1735-50",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1735-50",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 832,
+    "udgave": "DAA 1939",
+    "side": "536",
+    "sha256": "c07b2ebe60dae2da5fb25ede1dcbf0783e67397ba547f0927f30a1384e128498"
+   },
+   "haendelser": 0
+  },
+  "R3876": {
+   "relation": 3876,
+   "estate_id": 138,
+   "estate": "Skivehus",
+   "citat": "Eskær, Astrup og Skivehus i Nørre H. (1735-50)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1735-50"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1735-50",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1735-50",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 832,
+    "udgave": "DAA 1939",
+    "side": "536",
+    "sha256": "c07b2ebe60dae2da5fb25ede1dcbf0783e67397ba547f0927f30a1384e128498"
+   },
+   "haendelser": 0
+  },
+  "R3878": {
+   "relation": 3878,
+   "estate_id": 216,
+   "estate": "Vänersnäs",
+   "citat": "Frugården og Vänersnäs (V. Vrams S.) (1845)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "V. Vrams S.",
+    "1845"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1845",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "flere parenteser (2) — vælg selv: (V. Vrams S.) periode: intet årstal, rolle: ingen ejerformsord; (1845) periode: rent årstal, rolle: ingen ejerformsord",
+   "grund_periode": "flere parenteser",
+   "grund_rolle": "flere parenteser",
+   "biografi": {
+    "narrative_id": 921,
+    "udgave": "DAA 1939",
+    "side": "552",
+    "sha256": "b200630afbbbf141a2ac751c029a2b4846873f06cdece80e024f8037f2109397"
+   },
+   "haendelser": 0
+  },
+  "R3879": {
+   "relation": 3879,
+   "estate_id": 464,
+   "estate": "Kaden",
+   "citat": "Gaarz og Kaden (arvekrav 1528, trætte med Hr. Iven Reventlow)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "arvekrav 1528, trætte med Hr. Iven Reventlow"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 658,
+    "udgave": "DAA 1939",
+    "side": "503",
+    "sha256": "70bd67b46b98ab892d6bced13c0994cbf5834e7335e7a9a1c45cf46bfb399fab"
+   },
+   "haendelser": 0
+  },
+  "R3880": {
+   "relation": 3880,
+   "estate_id": 30,
+   "estate": "Steensgaard",
+   "citat": "Gram og Steensgaard (Steensgaard solgt 1493 til Otto Emmiksen; Gram forskrevet 1511 til hustruen)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Steensgaard solgt 1493 til Otto Emmiksen; Gram forskrevet 1511 til hustruen"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 704,
+    "udgave": "DAA 1939",
+    "side": "511",
+    "sha256": "f06728483065bc36a1227dc2db72477722018cbd228762b3e00facc2bf91ac41"
+   },
+   "haendelser": 0
+  },
+  "R3881": {
+   "relation": 3881,
+   "estate_id": 163,
+   "estate": "Grevskabet Reventlow",
+   "citat": "Grevskaberne Christianssæde og Reventlow (1827)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1827"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1827",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1827",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 912,
+    "udgave": "DAA 1939",
+    "side": "551",
+    "sha256": "29521e581bbe3dbaa350c1822d240b4b214a61132b1c5d01226910d0bfbf4f4c"
+   },
+   "haendelser": 0
+  },
+  "R3882": {
+   "relation": 3882,
+   "estate_id": 170,
+   "estate": "Grevskabet Christianssæde",
+   "citat": "Grevskaberne Reventlow og Christianssæde (1851)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1851"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1851",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1851",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 934,
+    "udgave": "DAA 1939",
+    "side": "554",
+    "sha256": "4c346311481ee0c08917fb04c0db1ac46db36e37e854a100ef49e7d3001a4203"
+   },
+   "haendelser": 0
+  },
+  "R3884": {
+   "relation": 3884,
+   "estate_id": 126,
+   "estate": "Oregaard",
+   "citat": "Hohenfelde og Oregaard (Skovby H.)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Skovby H."
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "enkle",
+   "standard": {
+    "periode": "uændret",
+    "rolle": "uændret"
+   },
+   "grund": "periode: intet årstal; rolle: ingen ejerformsord",
+   "grund_periode": "intet årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 806,
+    "udgave": "DAA 1939",
+    "side": "533",
+    "sha256": "c94d3f7593e415be9859bfea977758e2d91dcbd32bd94a062083146a5ca274a5"
+   },
+   "haendelser": 0
+  },
+  "R3885": {
+   "relation": 3885,
+   "estate_id": 465,
+   "estate": "Barkau",
+   "citat": "Honnigsee og Barkau (Barkau Sogn, holdt til tro Haand for Preetz Kloster fra 1445)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Barkau Sogn, holdt til tro Haand for Preetz Kloster fra 1445"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1445–",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1445–",
+    "rolle": "uændret"
+   },
+   "grund": "periode: købt/fra → startår; rolle: ingen ejerformsord",
+   "grund_periode": "købt/fra → startår",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": null,
+   "haendelser": 0
+  },
+  "R3886": {
+   "relation": 3886,
+   "estate_id": 150,
+   "estate": "Stegen",
+   "citat": "Jersbek og Stegen ved Oldesloe (1840)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1840"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1840",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1840",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1036,
+    "udgave": "DAA 1939",
+    "side": "584",
+    "sha256": "eaa065303891d4eac76a3e91cba5385b0e1c96fe85c6cfa98e25cb0b0332b717"
+   },
+   "haendelser": 0
+  },
+  "R3895": {
+   "relation": 3895,
+   "estate_id": 141,
+   "estate": "Kluvensieck",
+   "citat": "Osterrade og Kluvensiek (1753)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1753"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1753",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1753",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 832,
+    "udgave": "DAA 1939",
+    "side": "536",
+    "sha256": "ab51130d5331cbd7b5493fc28f7e50b7df9db3dee0595b632dda553440b05906"
+   },
+   "haendelser": 0
+  },
+  "R3896": {
+   "relation": 3896,
+   "estate_id": 473,
+   "estate": "Skjelstofte",
+   "citat": "Pederstrup med Skjelstofte (1725)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1725"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1725",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1725",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 870,
+    "udgave": "DAA 1939",
+    "side": "542",
+    "sha256": "c4922f4eed44f6d10a91681e6431d4ac3757112315b15ad0e3c627f4301ba666"
+   },
+   "haendelser": 0
+  },
+  "R3898": {
+   "relation": 3898,
+   "estate_id": 263,
+   "estate": "Colmar",
+   "citat": "Rantzau og Colmar (1732)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1732"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1732",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1732",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 835,
+    "udgave": "DAA 1939",
+    "side": "537",
+    "sha256": "8219039db0fca1562578266402eed3266a23ab92a45a89d8b9828a2b916abc11"
+   },
+   "haendelser": 0
+  },
+  "R3899": {
+   "relation": 3899,
+   "estate_id": 153,
+   "estate": "Starzeddel",
+   "citat": "Raubart, Starzeddel og Vettersfelde (1853-75)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1853-75"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1853-75",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1853-75",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1040,
+    "udgave": "DAA 1939",
+    "side": "585",
+    "sha256": "9304e8c65bff0ddfff947c42416e5d369a6f7499acfe3d84304769b694d0e896"
+   },
+   "haendelser": 0
+  },
+  "R3900": {
+   "relation": 3900,
+   "estate_id": 154,
+   "estate": "Vettersfelde",
+   "citat": "Raubart, Starzeddel og Vettersfelde (1853-75)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1853-75"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1853-75",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1853-75",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 1040,
+    "udgave": "DAA 1939",
+    "side": "585",
+    "sha256": "9304e8c65bff0ddfff947c42416e5d369a6f7499acfe3d84304769b694d0e896"
+   },
+   "haendelser": 0
+  },
+  "R3902": {
+   "relation": 3902,
+   "estate_id": 128,
+   "estate": "Hohenfelde",
+   "citat": "Schmoel og Hohenfelde (1701)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1701"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1701",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1701",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 835,
+    "udgave": "DAA 1939",
+    "side": "537",
+    "sha256": "8219039db0fca1562578266402eed3266a23ab92a45a89d8b9828a2b916abc11"
+   },
+   "haendelser": 0
+  },
+  "R3903": {
+   "relation": 3903,
+   "estate_id": 475,
+   "estate": "Gieschenhagen",
+   "citat": "Segeberg Kalkbjerg med Gieschenhagen (1673–84)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1673–84"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1673–84",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1673–84",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 867,
+    "udgave": "DAA 1939",
+    "side": "541",
+    "sha256": "b718109e5ea8927ac01a537a991d4ccdd600e262dfae115a4ed4f13637942fa0"
+   },
+   "haendelser": 0
+  },
+  "R3904": {
+   "relation": 3904,
+   "estate_id": 202,
+   "estate": "Stamhuset Krenkerup",
+   "citat": "Stamhusene Frisenvold (vundet 1762 ved Højesteretsdom) og Krenkerup",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "vundet 1762 ved Højesteretsdom"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": null,
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "periode: andre årstal — ingen periode; rolle: ingen ejerformsord",
+   "grund_periode": "andre årstal — ingen periode",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 911,
+    "udgave": "DAA 1939",
+    "side": "551",
+    "sha256": "2f21bd12f5600ed91bb2079c9b696a2e14203bfbaa3c954d8567897e6d44eee1"
+   },
+   "haendelser": 0
+  },
+  "R3905": {
+   "relation": 3905,
+   "estate_id": 462,
+   "estate": "Aalstrup",
+   "citat": "Taastrup og Aalstrup (1728)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "1728"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1728",
+   "forslag_rolle": null,
+   "forvalg": true,
+   "kategori": "forslag",
+   "standard": {
+    "periode": "1728",
+    "rolle": "uændret"
+   },
+   "grund": "periode: rent årstal; rolle: ingen ejerformsord",
+   "grund_periode": "rent årstal",
+   "grund_rolle": "ingen ejerformsord",
+   "biografi": {
+    "narrative_id": 870,
+    "udgave": "DAA 1939",
+    "side": "542",
+    "sha256": "8c13392c5020a4bf5f9ebd07dad212982befad43896c8e0d5d9fb062bc99ca56"
+   },
+   "haendelser": 0
+  },
+  "R3906": {
+   "relation": 3906,
+   "estate_id": 219,
+   "estate": "Ugerup",
+   "citat": "Trulstorp og Ugerup (Köpinge S.) (1865)",
+   "udgave": "DAA 1939",
+   "side": null,
+   "parenteser": [
+    "Köpinge S.",
+    "1865"
+   ],
+   "nuvaerende": {
+    "rolle": "ejer",
+    "periode": null
+   },
+   "forslag_periode": "1865",
+   "forslag_rolle": null,
+   "forvalg": false,
+   "kategori": "skal",
+   "standard": null,
+   "grund": "flere parenteser (2) — vælg selv: (Köpinge S.) periode: intet årstal, rolle: ingen ejerformsord; (1865) periode: rent årstal, rolle: ingen ejerformsord",
+   "grund_periode": "flere parenteser",
+   "grund_rolle": "flere parenteser",
+   "biografi": {
+    "narrative_id": 921,
+    "udgave": "DAA 1939",
+    "side": "552",
+    "sha256": "5792070347612e1ab9de1addffe07643147ed7555173af228eb8da72460bbe5d"
+   },
+   "haendelser": 0
+  }
+ }
+}

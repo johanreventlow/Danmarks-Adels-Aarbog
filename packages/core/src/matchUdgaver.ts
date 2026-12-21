@@ -3,7 +3,7 @@
 // oven på foldnings-kernen (navnevarianter.ts). Ren funktion, klient-side, RÅDGIVENDE:
 // intet tier udløser en skrivning — hvert samme_som-link kræver et redaktør-klik (spec §3.4).
 import { matchKey } from './navnevarianter';
-import { parseYear } from './fields';
+import { fmtYears, kortLivsdatoEllerAar, parseYear } from './fields';
 import type { Union } from './types';
 
 export type Sex = 'mand' | 'kvinde' | 'ukendt';
@@ -342,6 +342,10 @@ export type RedMatchPerson = {
   koen: string | null;
   foedsel: { date_min: string | null; date_max: string | null } | null;
   doed: { date_min: string | null; date_max: string | null } | null;
+  // Bogens datotekst med forbehold (person.visning_foedt/visning_doed). KUN visning (matchLivsdato); matcheren og
+  // fold-prognosen regner på foedsel/doed.
+  foedtTekst: string | null;
+  doedTekst: string | null;
   titel: string | null;
   bogReferencer: MatchBogReference[];
   sourceIds: number[]; // kilde-medlemskab (person_external_id) → disjunkt-kilde-afgrænsning
@@ -369,6 +373,7 @@ export type MatchPersonRow = {
   koen: string | null;
   staged?: boolean | null;
 };
+export type MatchLivsdatoRow = { id: number; visning_foedt: string | null; visning_doed: string | null };
 export type MatchFactRow = { id: number; subjekt_id: number; faktatype: string };
 export type MatchConcRow = { target_id: number; valgt_assertion_id: number | null };
 export type MatchAssertRow = {
@@ -404,7 +409,9 @@ export function buildMatchPersoner(
   assertions: MatchAssertRow[],
   extIds: MatchExtIdRow[],
   lineages: MatchLineageRow[] = [],
+  livsdatoer: MatchLivsdatoRow[] = [],
 ): RedMatchPerson[] {
+  const livsdatoById = new Map(livsdatoer.map((l) => [l.id, l]));
   const assertById = new Map(assertions.map((a) => [a.id, a]));
   const chosenByFact = new Map(concs.map((c) => [c.target_id, c.valgt_assertion_id]));
   const birth = new Map<number, { date_min: string | null; date_max: string | null }>();
@@ -460,12 +467,23 @@ export function buildMatchPersoner(
     koen: p.koen,
     foedsel: birth.get(p.id) ?? null,
     doed: death.get(p.id) ?? null,
+    foedtTekst: livsdatoById.get(p.id)?.visning_foedt ?? null,
+    doedTekst: livsdatoById.get(p.id)?.visning_doed ?? null,
     titel: titles.get(p.id)?.join(' · ') ?? null,
     bogReferencer: refsByPerson.get(p.id) ?? [],
     sourceIds: srcByPerson.get(p.id) ?? [],
     staged: Boolean(p.staged),
     udenforMatchning: udenfor.has(p.id),
   }));
+}
+
+/** Livsdatoerne ved navnet i »Sammenlign udgaver« (web+mobil): årstal med bogens forbehold, i samme form som den
+ *  offentlige overskrift (»* ca. 1501 † efter 1561«). Mangler teksten, bruges date_min's årstal. Tom uden datoer. */
+export function matchLivsdato(p: Pick<RedMatchPerson, 'foedsel' | 'doed' | 'foedtTekst' | 'doedTekst'>): string {
+  return fmtYears(
+    kortLivsdatoEllerAar(p.foedtTekst, parseYear(p.foedsel?.date_min)),
+    kortLivsdatoEllerAar(p.doedTekst, parseYear(p.doed?.date_min)),
+  );
 }
 
 /** Eksklusiv for en nyere udgave (projektejerens regel 2026-11-16): en person, der er født

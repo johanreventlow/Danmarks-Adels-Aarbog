@@ -9,8 +9,11 @@ import { useStore } from '../store/useStore';
 // (dual-review-fund). loadGeo() selv no-op'er hvis allerede loading/loaded.
 export function useGeoOnMount(): void {
   const status = useStore((s) => s.status);
+  // Genudløses også ved den stille overgang fra lokal kopi (fornyetEpoch): kopiens geo er nulstillet, og loadGeo()
+  // er idempotent (geoLoaded/geoLoading-vagterne), så et ekstra kald er harmløst.
+  const fornyetEpoch = useStore((s) => s.fornyetEpoch);
 
   useEffect(() => {
     if (status === 'ready') useStore.getState().loadGeo();
-  }, [status]);
+  }, [status, fornyetEpoch]);
 }

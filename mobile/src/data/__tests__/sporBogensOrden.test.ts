@@ -13,9 +13,10 @@ jest.mock('../../lib/supabase', () => ({ supabase: {
 
 import { buildModel, type Db, type RawLineageContext } from '@daa/core';
 import { useStore } from '../../store/useStore';
-import { boernIBogensOrden, buildSnapPath, childrenOf, routeToMe, sporLinje, wayToMe } from '../selectors';
+import { boernIBogensOrden, buildSnapPath, childrenOf } from '../selectors';
 import type { AppPerson, Model, RawExtId, RawSource } from '../types';
 import { byggUdgaveLag } from '../udgaveLag';
+import { findVej, vejTilMig } from '../vejviser';
 
 const mk = (id: string, name: string, born: number): AppPerson =>
   ({ id, name, born, died: null, years: `* ${born}`, title: '', bio: '', privat: false });
@@ -49,8 +50,11 @@ describe('Spor (variant C) i Aarbogens rækkefølge', () => {
 
   test('vej til mig tæller søskendeskift i bogens rækkefølge', () => {
     const p = buildSnapPath(model, '22', '10'); // ['10','22','30'], depth 1 på Zc
-    expect(routeToMe(model, p.path, p.depth, '21')).toEqual(['right', 'right']); // Zc → Xa → Yb
-    expect(wayToMe(model, p.path, p.depth, '31')).toEqual({ step: 'right', remaining: 2 }); // Xa, så ned til Xa-barn
+    const t = { snapPath: p.path, snapDepth: p.depth, foraeldreValg: {} };
+    expect(findVej(model, t, '21')!.trin.map((x) => x.handling.type)).toEqual(['right', 'right']); // Zc → Xa → Yb
+    const mod31 = vejTilMig(model, t, '31'); // Xa, så ned til Xa-barn
+    expect(mod31).toMatchObject({ status: 'vej', pil: '▸' });
+    expect(mod31.status === 'vej' && mod31.vej.trin).toHaveLength(2);
   });
 
   test('søskendeskift i storen går til næste barn i bogen og genopbygger halen', () => {
@@ -63,15 +67,3 @@ describe('Spor (variant C) i Aarbogens rækkefølge', () => {
   });
 });
 
-describe('Spors linjenavn (sporLinje)', () => {
-  test('den valgte linje vinder, når personen står i den', () => {
-    expect(sporLinje(['IV', 'V'], 'V')).toBe('V');
-  });
-  test('personen står ikke i den valgte linje: personens egen første linje', () => {
-    expect(sporLinje(['IV'], 'V')).toBe('IV');
-  });
-  test('ingen linjer på personen: den valgte (eller ingen)', () => {
-    expect(sporLinje(undefined, 'V')).toBe('V');
-    expect(sporLinje([], null)).toBeNull();
-  });
-});

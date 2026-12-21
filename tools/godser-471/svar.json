@@ -1,0 +1,255 @@
+{
+ "version": 1,
+ "kilde_hash": {
+  "estate": "651d85e059de4e1ca756cab267b85abe",
+  "relation": "c68d86e1c54c5dc8d25c543cf542a3e0"
+ },
+ "plan_forslag_sha256": "44bb1a0a6e8e5eb66eeb1bfda4e5c2eb199a0cfff0fdef6b9f63b23f461f702f",
+ "svar": {
+  "G2": "A",
+  "S1": "ja",
+  "S2": "ja",
+  "S3": "ja",
+  "S4": "ja",
+  "N2": "ja",
+  "G11": "A",
+  "G12": "A",
+  "G18": "A",
+  "S5": "ja",
+  "S6": "ja",
+  "S7": "ja",
+  "S8": "ja",
+  "G31": "A",
+  "S9": "ja",
+  "N1": "ja",
+  "G48": "A",
+  "S10": "ja",
+  "S11": "ja",
+  "G57": "A",
+  "G58": "A",
+  "G59": "A",
+  "G65": "A",
+  "S12": "ja",
+  "G69": {
+   "svar": "samme",
+   "maal": "G154"
+  },
+  "S13": "ja",
+  "S14": "ja",
+  "G78": "A",
+  "S15": "ja",
+  "S16": "ja",
+  "G86": {
+   "svar": "del",
+   "dele": [
+    {
+     "navn": "Varste-Polle",
+     "slags": "gård",
+     "maal": "ny"
+    },
+    {
+     "navn": "Koppel",
+     "slags": "gård",
+     "maal": "G167"
+    }
+   ]
+  },
+  "S17": "ja",
+  "G90": "ikke",
+  "G91": "ikke",
+  "S18": "ja",
+  "G97": "A",
+  "G99": "A",
+  "G100": "A",
+  "G105": "ikke",
+  "S19": "ja",
+  "G109": "ikke",
+  "G111": "A",
+  "S20": "nej",
+  "G115": {
+   "svar": "fordel",
+   "raekker": {
+    "90": {
+     "maal": "her"
+    },
+    "120": {
+     "maal": "G116"
+    },
+    "334": {
+     "maal": "ny",
+     "navn": "Gottesgabe (Egernførde)",
+     "slags": "gård"
+    },
+    "348": {
+     "maal": "her"
+    }
+   },
+   "navn": "Gottesgabe (Lolland)"
+  },
+  "G116": {
+   "svar": "A",
+   "navn": "Gottesgabe (Nordfrisland)"
+  },
+  "G119": "A",
+  "S21": "ja",
+  "S22": "ja",
+  "S23": "ja",
+  "G137": "A",
+  "S24": "nej",
+  "G141": "A",
+  "S25": "nej",
+  "G144": "ikke",
+  "G145": "ikke",
+  "S26": "ja",
+  "G151": "A",
+  "S27": "ja",
+  "S28": "ja",
+  "S29": "nej",
+  "G165": "ikke",
+  "G166": "ikke",
+  "G167": "A",
+  "S30": "nej",
+  "S31": "ja",
+  "G182": "ikke",
+  "G186": "ikke",
+  "S32": "nej",
+  "G189": {
+   "svar": "fordel",
+   "raekker": {
+    "75": {
+     "maal": "her"
+    },
+    "315": {
+     "maal": "her"
+    },
+    "346": {
+     "maal": "G188"
+    }
+   },
+   "kopier": [
+    {
+     "maal": "G215"
+    }
+   ]
+  },
+  "S33": "ja",
+  "S34": {
+   "svar": "delvis",
+   "grupper": [
+    "G199",
+    "G198"
+   ]
+  },
+  "G201": {
+   "svar": "samme",
+   "maal": "G200"
+  },
+  "S35": "ja",
+  "G206": "ikke",
+  "G209": "A",
+  "G210": "A",
+  "G214": "ikke",
+  "G217": {
+   "svar": "del",
+   "dele": [
+    {
+     "navn": "Polle I",
+     "slags": "gård",
+     "maal": "ny"
+    },
+    {
+     "navn": "Polle II",
+     "slags": "gård",
+     "maal": "ny"
+    }
+   ]
+  },
+  "G222": "A",
+  "G225": "A",
+  "S36": "ja",
+  "S37": "ja",
+  "S38": {
+   "svar": "delvis",
+   "grupper": [
+    "G241",
+    "G242"
+   ]
+  },
+  "S39": "ja",
+  "G238": "A",
+  "S40": "ja",
+  "G247": "A",
+  "G251": "ikke",
+  "G254": "ikke",
+  "S41": "ja",
+  "S42": "ja",
+  "S43": "ja",
+  "G271": {
+   "svar": "samme",
+   "maal": "G48",
+   "kopier": [
+    {
+     "maal": "ny"
+    }
+   ]
+  },
+  "S44": {
+   "svar": "delvis",
+   "grupper": [
+    "G273",
+    "G274"
+   ]
+  },
+  "S45": "ja",
+  "S46": "ja",
+  "G282": "A",
+  "S47": "ja",
+  "G286": "A",
+  "S48": "ja",
+  "S49": "ja",
+  "S50": "ja",
+  "S51": "ja",
+  "H1": {
+   "svar": "ja",
+   "periode": "1722-1924",
+   "citat": "til baroniet Brahetrolleborg (1875‑afløst 26. marts 1924), herefter til Brahetrolleborg med Sølyst, Egneborg, Høbbet og Brændegaard (1924‑†)",
+   "kilde": 1
+  },
+  "H2": {
+   "svar": "ja",
+   "periode": "1729-1924",
+   "citat": "grevskabet Christiansborg (senere Christianssæde) (25. juli 1729‑†, oprettet af Lungholm (købt 1723), Pederstrup med Skelstofte (købt 1725), Taastrup (købt 1728) og Aalstrup (købt 1728))",
+   "kilde": 1
+  },
+  "H3": {
+   "svar": "ja",
+   "periode": "1685-1924",
+   "citat": "grevskabet Reventlow (3. okt. 1685‑†, oprettet af Sandbjerg (købt 1673) med Sottrup (købt 1674) og Snogbæk (købt 1674) (alle i Sottrup S., Nybøl H.))",
+   "kilde": 1
+  },
+  "H4": {
+   "svar": "ja",
+   "periode": "1713-1730",
+   "citat": "Vallø (Valløby Sogn, Bjæverskov Herred) 1713-1730 hovedsæde i grevskabet Vallø",
+   "kilde": 1
+  },
+  "H5": {
+   "svar": "ja",
+   "periode": "1731-",
+   "citat": "stamhuset Frisenvold (1731‑†, oprettet af Frisenvold (Ørum S., Galten H.), Kalø (Bregnet S., Øster Lisbjerg H.) og Løjstrup (Laurbjerg S., Galten H.))",
+   "kilde": 1
+  },
+  "H6": {
+   "svar": "ja",
+   "periode": "1731-",
+   "citat": "stamhuset Frisenvold (1731‑†, oprettet af Frisenvold (Ørum S., Galten H.), Kalø (Bregnet S., Øster Lisbjerg H.) og Løjstrup (Laurbjerg S., Galten H.))",
+   "kilde": 1
+  },
+  "H7": {
+   "svar": "ja",
+   "periode": "1736-",
+   "citat": "stamhuset Krenkerup (1736‑†, oprettet af Krenkerup (Radsted S., Musse H.), Rosenlund (Toreby S., Musse H.) og Nørregaard (Slemminge S., Musse H.))",
+   "kilde": 1
+  }
+ }
+}

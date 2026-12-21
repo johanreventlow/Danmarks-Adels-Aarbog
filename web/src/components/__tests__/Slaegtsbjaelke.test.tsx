@@ -1,52 +1,60 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Slaegtsbjaelke } from '../Slaegtsbjaelke';
 
 vi.mock('../../router', () => ({ navigate: vi.fn() }));
-const REVENTLOW = { slug: 'reventlow', navn: 'Reventlow' };
+const brugSlaegtsVaaben = vi.hoisted(() => vi.fn());
+vi.mock('../../data/useSlaegtsVaaben', () => ({ useSlaegtsVaaben: brugSlaegtsVaaben }));
+const SLAEGT = { slug: 'skovstjerne', navn: 'Skovstjerne' };
+beforeEach(() => brugSlaegtsVaaben.mockReturnValue(null));
 
 describe('Slaegtsbjaelke', () => {
   it('slægtens sider med adresser og aria-current', () => {
-    render(<Slaegtsbjaelke slaegt={REVENTLOW} aktivMode="tree" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
-    const nav = screen.getByRole('navigation', { name: 'Slægten Reventlow' });
+    render(<Slaegtsbjaelke slaegt={SLAEGT} aktivMode="tree" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
+    const nav = screen.getByRole('navigation', { name: 'Slægten Skovstjerne' });
     const href = (navn: string) => within(nav).getByRole('link', { name: navn }).getAttribute('href');
-    expect(href('Forside')).toBe('/slaegt/reventlow');
-    expect(href('Stamtræ')).toBe('/slaegt/reventlow/stamtrae');
-    expect(href('Besiddelser')).toBe('/slaegt/reventlow/besiddelser');
-    expect(href('Våben')).toBe('/slaegt/reventlow/vaaben');
+    expect(href('Forside')).toBe('/slaegt/skovstjerne');
+    expect(href('Stamtræ')).toBe('/slaegt/skovstjerne/stamtrae');
+    expect(href('Besiddelser')).toBe('/slaegt/skovstjerne/besiddelser');
+    expect(href('Våben')).toBe('/slaegt/skovstjerne/vaaben');
     expect(within(nav).getByRole('link', { name: 'Stamtræ' }).getAttribute('aria-current')).toBe('page');
     expect(within(nav).getByRole('link', { name: 'Forside' }).getAttribute('aria-current')).toBeNull();
     expect(within(nav).queryByText('Artikler')).toBeNull(); // findes ikke endnu
   });
 
-  it('mærket er våbnets sepia-gengivelse, når slægten har en, ellers monogrammet', () => {
-    const { container, unmount } = render(<Slaegtsbjaelke slaegt={{ ...REVENTLOW, vaaben: { src: '/v.png', maerke: '/v-sepia.png', note: 'n' } }} aktivMode="about" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
+  it('viser slægtens koblede mærke og falder tilbage til monogrammet', () => {
+    brugSlaegtsVaaben.mockReturnValue({ slaegt: { maerke: { url: 'https://img.invalid/maerke.png' } }, linjer: [] });
+    const { container, unmount } = render(<Slaegtsbjaelke slaegt={SLAEGT} aktivMode="about" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
     const img = container.querySelector('img');
-    expect(img?.getAttribute('src')).toBe('/v-sepia.png');
+    expect(img?.getAttribute('src')).toBe('https://img.invalid/maerke.png');
     expect(img?.getAttribute('alt')).toBe(''); // dekorativt: navnet står ved siden af
+    // årbogstone: billedet tegnes gennem et filter, der findes i siden
+    const filterId = /#([\w-]+)/.exec(img?.style.filter ?? '')?.[1];
+    expect(filterId && container.querySelector(`filter[id="${filterId}"]`)).toBeTruthy();
     unmount();
-    const uden = render(<Slaegtsbjaelke slaegt={REVENTLOW} aktivMode="about" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
+    brugSlaegtsVaaben.mockReturnValue(null);
+    const uden = render(<Slaegtsbjaelke slaegt={SLAEGT} aktivMode="about" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
     expect(uden.container.querySelector('img')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Reventlow' }).querySelector('span[aria-hidden="true"]')?.textContent).toBe('R');
+    expect(screen.getByRole('link', { name: 'Skovstjerne' }).querySelector('span[aria-hidden="true"]')?.textContent).toBe('S');
   });
 
   it('Besiddelser er aktiv også på oversigtskortet', () => {
-    render(<Slaegtsbjaelke slaegt={REVENTLOW} aktivMode="kort" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
+    render(<Slaegtsbjaelke slaegt={SLAEGT} aktivMode="kort" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
     expect(screen.getByRole('link', { name: 'Besiddelser' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('præsenslisten kun for redaktionen', () => {
-    const { unmount } = render(<Slaegtsbjaelke slaegt={REVENTLOW} aktivMode="about" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
+    const { unmount } = render(<Slaegtsbjaelke slaegt={SLAEGT} aktivMode="about" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
     expect(screen.queryByRole('link', { name: 'Præsensliste' })).toBeNull();
     unmount();
-    render(<Slaegtsbjaelke slaegt={REVENTLOW} aktivMode="about" visPraesens onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
-    expect(screen.getByRole('link', { name: 'Præsensliste' }).getAttribute('href')).toBe('/slaegt/reventlow/praesens');
+    render(<Slaegtsbjaelke slaegt={SLAEGT} aktivMode="about" visPraesens onGaaTil={vi.fn()} onSkiftSlaegt={vi.fn()} />);
+    expect(screen.getByRole('link', { name: 'Præsensliste' }).getAttribute('href')).toBe('/slaegt/skovstjerne/praesens');
   });
 
   it('»Skift slægt« er en knap, der åbner vælgeren', () => {
     const onSkift = vi.fn();
-    render(<Slaegtsbjaelke slaegt={REVENTLOW} aktivMode="about" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={onSkift} />);
+    render(<Slaegtsbjaelke slaegt={SLAEGT} aktivMode="about" visPraesens={false} onGaaTil={vi.fn()} onSkiftSlaegt={onSkift} />);
     fireEvent.click(screen.getByRole('button', { name: 'Skift slægt' }));
     expect(onSkift).toHaveBeenCalledWith(screen.getByRole('button', { name: 'Skift slægt' }));
   });

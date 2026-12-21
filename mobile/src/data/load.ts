@@ -1,17 +1,19 @@
 // Port af loadFromSupabase() fra design-HTML (linje 881-960), via supabase-js.
 // Producerer mellem-formen db = {persons, unions, parentChild} + aux. buildModel kaldes
 // SEPARAT bagefter (i storen) for at udlede parentId/spouse + indekser.
-import { supabase, supabaseEnabled } from '../lib/supabase';
+import { supabase, supabaseEnabled, sessionsloesKlient } from '../lib/supabase';
+import { hentGeoDatoer, hentGeoDetaljer, hentGeoEjerskaber } from './geoDatoer';
 import { buildAux } from './buildAux';
+import type { VaabenLag } from './vaabenGenhent';
 import { fetchFoedenavne } from './foedenavne';
 import { fetchSkilsmisser } from './skilsmisser';
 import { byggUdgaveLag, type UdgaveLag } from './udgaveLag';
 import {
-  boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, buildGeo, collapseSameAs, buildBioSourceVersions,
-  mapPublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, fmtVisningsAar, parseYear, aarSpaend, oploesRelativDato, getAll, EMPTY_GEO,
+  boernIder, personVisningsnavn, buildGenCoords, buildParentsUnknown, buildGeo, estateKanonisk, collapseSameAs, buildBioSourceVersions,
+  mapPublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, fmtVisningsAar, parseYear, aarSpaend, oploesRelativDato, getAll, godserPaaKortet, EMPTY_GEO,
   citationRowsTilProveniens, coordinateRowToExtId, COORDINATES_RPC_RAEKKER, COORDINATES_RPC_SAMLET, fetchPublicCoordinates,
-  byggLinjeAdelsnavne, slaegtsrodensNavn, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow, type LinjeAdelsnavne,
-  type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage,
+  byggLinjeAdelsnavne, byggPostMarkeringer, byggUdgaveModel, slaegtsrodensNavn, kanoniskeFoedenavne, type GenCoord, type ParentsUnknown, type CitationProvenanceRow, type RaaCitationRow, type LinjeAdelsnavne,
+  type RawPostMarkering, type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage,
 } from '@daa/core';
 import {
   buildHaendelserBy,
@@ -54,6 +56,8 @@ import type {
 const PR = ['partner']; // parentRoles — README §8
 const CR = ['barn']; //     childRoles (kun 'barn' er blodslægtskab)
 
+const DATERBARE_PERSONFAKTA = new Set(['dåb', 'begravelse', 'bisættelse']);
+
 export type LoadResult = {
   db: Db;
   aux: Aux;
@@ -93,6 +97,12 @@ export type LoadResult = {
   storieBy: StorieBy;
   // Redaktionel pin/skjul-kurering; [] betyder almindeligt, ukurateret fase 2-feed.
   feedPins: FeedPinInput[];
+  // Lokal kopi: var indlæsningen på den sessionsløse gæsteklient (sb === sessionsloesKlient())?
+  sessionsloes: boolean;
+  // Rå levende-/privat-flag pr. hentet personrække (rå id), uden Boolean-tvang — null bevares.
+  raaPersonFlag: { id: string; levende: boolean | null; privat: boolean | null }[];
+  // Sand, når den tolerante hentning faldt tilbage til tomt pga. fejl (ikke blot var tom).
+  degraderet: { haendelser: boolean; historier: boolean; livsdatoer: boolean; pins: boolean };
 };
 
 export function mapAppPersons(
@@ -183,8 +193,8 @@ function mapPublicBioVersionsByPersonV1(
 // ---------- biografier i bidder (spejl af web/src/data/feedAux.ts) ----------
 
 // `komplet: false` = mindst én bid blev ved med at ramme gæsternes 3 s-loft; de andre bidders biografier er med.
-// En tom bio i et ufuldstændigt resultat er derfor ikke bevis for, at personen ingen tekst har.
-export type LoadedBios = { bioBy: Record<string, string>; komplet: boolean };
+// `hentede` er de rå person-id'er i de lykkede bidder, også når RPC'en ikke gav en række for id'et.
+export type LoadedBios = { bioBy: Record<string, string>; komplet: boolean; hentede: string[] };
 
 type Sb = NonNullable<typeof supabase>;
 type BioSvar = { data: unknown; error: unknown };
@@ -221,7 +231,7 @@ export async function hentBios(
   personIds: number[],
   canonicalIdById: Record<string, string>,
 ): Promise<LoadedBios> {
-  if (!personIds.length) return { bioBy: {}, komplet: true };
+  if (!personIds.length) return { bioBy: {}, komplet: true, hentede: [] };
   const contract = await sb.rpc('narrative_record_contract_version', {});
   if (contract.error || typeof contract.data !== 'number' || !Number.isInteger(contract.data)) {
     throw new Error('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
@@ -229,14 +239,15 @@ export async function hentBios(
   const v2 = contract.data >= 2;
   const rpcName = v2 ? 'public_person_bio_source_versions_v2' : 'public_person_bio_source_versions';
   const svar = await mapLimited(chunks(personIds, BIO_IN_CHUNK), BIO_PARALLEL, (ids) => hentBioBid(sb, rpcName, ids));
-  const fejlede = svar.flatMap((r) => r.fejlede);
-  if (fejlede.length === personIds.length) throw new Error('PUBLIC_BIO_SOURCE_VERSIONS_UNAVAILABLE');
-  if (fejlede.length) console.warn(`[loadBios] ${fejlede.length} bio-id'er kunne ikke hentes — resten vises`);
+  const fejlede = new Set(svar.flatMap((r) => r.fejlede));
+  const hentede = personIds.filter((id) => !fejlede.has(id)).map(String);
+  if (!hentede.length) throw new Error('PUBLIC_BIO_SOURCE_VERSIONS_UNAVAILABLE');
+  if (fejlede.size) console.warn(`[loadBios] ${fejlede.size} bio-id'er kunne ikke hentes — resten vises`);
   const rows = svar.flatMap((r) => r.rows);
   const bioBy = v2
     ? mapPublicBioVersionsByPersonV2(rows, canonicalIdById)
     : mapPublicBioVersionsByPersonV1(rows, canonicalIdById);
-  return { bioBy, komplet: fejlede.length === 0 };
+  return { bioBy, komplet: fejlede.size === 0, hentede };
 }
 
 // Sorterer forældre (partner-rolle-medlemmer af en familie) så far kommer før mor —
@@ -257,24 +268,100 @@ export function compareParentOrder(
 
 // Henter alt fra Supabase og bygger mellem-formen. Kaster ved fejl — kalderen falder tilbage
 // til offline-seed.
+// Let genhentning af våbenlaget (data/vaabenGenhent.ts): samme tabeller og samme opbygning som opstarten nedenfor.
+export type Klient = NonNullable<typeof supabase>;
+
+// Deler ét løfte mellem alle kaldere (igangværende og lykkede). Afvises løftet, glemmes det, så et nyt kald
+// (fx genhentGeo efter geoFejl) kan prøve forfra.
+function delLoeftet<T>(hent: () => Promise<T>): () => Promise<T> {
+  let loefte: Promise<T> | null = null;
+  return () => {
+    if (!loefte) {
+      const p = hent();
+      loefte = p;
+      p.catch(() => { if (loefte === p) loefte = null; });
+    }
+    return loefte;
+  };
+}
+const VAABEN_PREFIX = 'coat_of_arms:';
+
+// null = kunne ikke hentes; kalderen beholder så det hidtidige våbenlag (ingen tom forside efter et netværksudfald).
+export async function hentVaabenLag(klient: Klient | null = supabase): Promise<VaabenLag | null> {
+  if (!klient) return null; // ingen Supabase-konfiguration (seed)
+  const sb = klient;
+  try {
+    const [arms, vaabenRelationer, slaegter, mediaRelations] = await Promise.all([
+      getAll<RawArms>(() => sb.from('coat_of_arms').select('id,blasonering,note').order('id')),
+      getAll<Pick<RawRelation, 'subjekt_type' | 'subjekt_id' | 'objekt_type' | 'objekt_id' | 'rolle'>>(() =>
+        sb.from('relation').select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle')
+          .in('subjekt_type', ['slaegt', 'lineage']).eq('objekt_type', 'coat_of_arms').eq('rolle', 'vaaben').order('id')),
+      getAll<{ id: number; slug: string }>(() => sb.from('slaegt').select('id,slug').order('id')),
+      getAll<RawRelation>(() => sb.from('relation')
+        .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator')
+        .eq('subjekt_type', 'media').eq('rolle', 'afbildet').eq('objekt_type', 'coat_of_arms').order('id')),
+    ]);
+    const ids = [...new Set(mediaRelations.map((r) => Number(r.subjekt_id)).filter(Number.isFinite))];
+    const [media, varianter] = ids.length ? await Promise.all([
+      getAll<RawMedia>(() => sb.from('media')
+        .select('id,slags,titel,kunstner,datering,storage_path,mime_type,upload_status,maa_publiceres,rettigheder_status,byte_size,bredde,hoejde,created_at')
+        .in('id', ids).order('id')),
+      getAll<{ media_id: number; tier: string; storage_path: string }>(() =>
+        sb.from('media_variant').select('media_id,tier,storage_path').in('media_id', ids).in('tier', ['thumb', 'medium']).order('id'))
+        .catch(() => [] as { media_id: number; tier: string; storage_path: string }[]),
+    ]) : [[] as RawMedia[], [] as { media_id: number; tier: string; storage_path: string }[]];
+    // Samme berigelse med billedstørrelser som load.ts.
+    const sti = (tier: string) => new Map(varianter.filter((v) => v.tier === tier).map((v) => [String(v.media_id), v.storage_path]));
+    const thumb = sti('thumb');
+    const medium = sti('medium');
+    const beriget = media.map((m) => {
+      const t = thumb.get(String(m.id));
+      const md = medium.get(String(m.id));
+      return t || md ? { ...m, thumb_storage_path: t, medium_storage_path: md } : m;
+    });
+    const aux = buildAux({ sources: [], relations: [], estates: [], orgs: [], media: beriget, mediaRelations, arms, vaabenRelationer, slaegter });
+    return {
+      vaaben: aux.vaaben,
+      vaabenKoblinger: aux.vaabenKoblinger,
+      slaegtIdBySlug: aux.slaegtIdBySlug,
+      vaabenMedier: Object.fromEntries(Object.entries(aux.mediaByObjekt).filter(([k]) => k.startsWith(VAABEN_PREFIX))),
+      mediaById: aux.mediaById,
+    };
+  } catch (e) {
+    console.warn('[hentVaabenLag] våben kunne ikke genhentes — beholder de hidtidige:', e);
+    return null;
+  }
+}
+
 export async function loadFromSupabase(opts?: {
   includePrivat?: boolean;
   collapse?: boolean; // default true; redaktion slår FRA for at se de separate DB-poster (spec §8)
+  klient?: Klient; // default den delte klient; den sessionsløse gæsteklient giver gæstevisningen
 }): Promise<LoadResult> {
-  if (!supabaseEnabled || !supabase) throw new Error('Supabase ikke konfigureret');
-  const sb = supabase;
+  const sb = opts?.klient ?? supabase;
+  if (!supabaseEnabled || !sb) throw new Error('Supabase ikke konfigureret');
 
   // Start "forældre ukendt"-markerings-hentningen NU, så den overlapper hoved-batchen (ingen
   // data-afhængighed af canonicalIdById — buildParentsUnknown kanoniserer bagefter). Spejler web.
   const puRowsP = fetchParentsUnknownRows(sb);
+  // Hvilke tolerante hentninger der faldt tilbage til tomt pga. fejl (en tom samling alene er ikke bevis for fejl).
+  const degraderet = { haendelser: false, historier: false, livsdatoer: false, pins: false };
   // Samme mønster for livsdato (fase1-design.md §6.1): starter parallelt med hoved-batchen,
   // kanoniseres først når collapsed.canonicalIdById findes.
-  const livsdatoRowsP = fetchLivsdatoRows(sb);
+  const livsdatoRowsP = fetchLivsdatoRows(sb, () => { degraderet.livsdatoer = true; });
   // Hændelsesprojektionen følger samme tolerante parallel-load og kanoniseres efter collapse.
-  const haendelseRowsP = fetchHaendelseRows(sb);
+  const haendelseRowsP = fetchHaendelseRows(sb, () => { degraderet.haendelser = true; });
   // Stories og pins starter parallelt; story-person-id'er kanoniseres først efter collapse.
-  const storyRowsP = fetchStoryRows(sb);
-  const feedPinsP = fetchFeedPins(sb);
+  const storyRowsP = fetchStoryRows(sb, () => { degraderet.historier = true; });
+  const feedPinsP = fetchFeedPins(sb, () => { degraderet.pins = true; });
+  // Gods→gods-relationer (sammenlagt_i, hører_under) i ÉT filtreret opslag. En fejl fælder indlæsningen (som selve
+  // godsopslaget; LoadGate viser fejlen med »Prøv igen«): uden relationerne stod de sammenlagte dublet-skaller som
+  // ekstra godser uden ejere (#471, projektejerens afgørelse 29/11). Den tomme .catch forhindrer kun en advarsel om
+  // et ubehandlet afslag, før løftet afventes nedenfor; afslaget når stadig frem dér.
+  const godsRelP = Promise.resolve()
+    .then(() => getAll<RawRelation>(() => sb.from('relation').select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw')
+      .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').in('rolle', ['sammenlagt_i', 'hører_under']).order('id')));
+  godsRelP.catch(() => undefined);
 
   const [
     persons,
@@ -293,7 +380,10 @@ export async function loadFromSupabase(opts?: {
     schemeEntries,
     schemeMappings,
     arms,
+    vaabenRelationer,
+    slaegter,
     sameAsEdges,
+    postRows,
   ] = await Promise.all([
       // Alle tabel-læsninger her sorteres på en ENTYDIG nøgle (PK / alle PK-kolonner): getAll
       // offset-paginerer, og uden fast rækkefølge kan rækker springes over/gentages mellem sider.
@@ -316,7 +406,7 @@ export async function loadFromSupabase(opts?: {
       getAll<RawRelation>(() =>
         sb
           .from('relation')
-          .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator')
+          .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator,period_type,id')
           .eq('subjekt_type', 'person')
           .order('id'),
       ).catch((e) => {
@@ -328,7 +418,7 @@ export async function loadFromSupabase(opts?: {
       getAll<RawRelation>(() =>
         sb
           .from('relation')
-          .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw')
+          .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator')
           .eq('subjekt_type', 'media')
           .eq('rolle', 'afbildet')
           .order('id'),
@@ -340,7 +430,8 @@ export async function loadFromSupabase(opts?: {
           .eq('maal_type', 'media')
           .order('kilde_type').order('kilde_id').order('maal_type').order('maal_id'),
       ),
-      getAll<RawEstate>(() => sb.from('estate').select('id,navn,slags,sted_id').order('id')),
+      // godssted_id (kort spor 2): stedet, hvis koordinat godsets nål står på; ellers sognet (sted_id). Som web.
+      getAll<RawEstate>(() => sb.from('estate').select('id,navn,slags,sted_id,godssted_id').order('id')),
       getAll<RawOrg>(() => sb.from('organisation').select('id,navn,slags').order('id')),
       // Faste kolonner, ikke '*': gæster har kun kolonneret på media (review 37 S8, db-rls.sql), så
       // select('*') giver »permission denied« som anon. Skal svare til RawMedia (data/types.ts).
@@ -367,9 +458,19 @@ export async function loadFromSupabase(opts?: {
         .catch((e) => { console.warn('[loadFromSupabase] lineage_scheme_entry_lineage utilgængelig — linjer vises med trykte koder:', e); return [] as RawLineageSchemeEntryLineage[]; }),
       // Tolerant: coat_of_arms-tabellen findes måske ikke endnu.
       getAll<RawArms>(() => sb.from('coat_of_arms').select('id,blasonering,note').order('id')).catch(() => [] as RawArms[]),
+      getAll<Pick<RawRelation, 'subjekt_type' | 'subjekt_id' | 'objekt_type' | 'objekt_id' | 'rolle'>>(() =>
+        sb.from('relation').select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle')
+          .in('subjekt_type', ['slaegt', 'lineage']).eq('objekt_type', 'coat_of_arms').eq('rolle', 'vaaben').order('id'),
+      ).catch((e) => { console.warn('[loadFromSupabase] våbenkoblinger utilgængelige:', e); return null; }),
+      getAll<{ id: number; slug: string }>(() => sb.from('slaegt').select('id,slug').order('id'))
+        .catch((e) => { console.warn('[loadFromSupabase] slægter utilgængelige — viser monogram:', e); return []; }),
       // samme_som-kanter (relation + afklaret konklusion) i bidder med genforsøg; en fejl afviser hele load'en
       // (review 37 Y2, spejl af web). Redaktionen (collapse:false) henter dem slet ikke.
       opts?.collapse === false ? Promise.resolve([] as SammeSomKant[]) : hentSammeSomKanter(sb),
+      // #541: henvisnings- og fejlpost-markeringer (poster med anden post som mål) til foldning/noter, som web. Hentes også
+      // i redaktionens rå id-rum (collapse:false); tolerant — fejler opslaget, vises personerne uden markeringer.
+      getAll<RawPostMarkering>(() => sb.from('relation').select('subjekt_id,objekt_id,rolle').eq('subjekt_type', 'person').eq('objekt_type', 'person').in('rolle', ['henviser_til', 'fejlpost_af']).order('id'))
+        .catch((e) => { console.warn('[loadFromSupabase] postmarkeringer utilgængelige — ingen foldning:', e); return [] as RawPostMarkering[]; }),
       // place+fact (den tunge geo-kæde) er UDSKUDT (review 27 P3): de hentes først af loadGeo()
       // nedenfor, ved første kort-brug, ikke ved cold-start. Se loadGeo-closuren for de faktiske
       // queries (uændrede) + degradering.
@@ -378,6 +479,10 @@ export async function loadFromSupabase(opts?: {
   // Biografierne hentes ikke her, men af loadBios() nedenfor (se LoadResult.loadBios). Personerne bygges med
   // bio:''; storen stempler biografierne ind efter identitets-collapse, så v2-tekst ikke klistres sammen på tværs
   // af aliaser.
+  // Rå levende-/privat-flag uden Boolean-tvang (null bevares), før mapAppPersons og privat-filteret.
+  const raaPersonFlag = (persons || []).map((p) => ({
+    id: String(p.id), levende: p.levende ?? null, privat: p.privat ?? null,
+  }));
   const appPersons = mapAppPersons(persons || [], {}, opts?.includePrivat ?? false, boernIder(members || []));
 
   // koen pr. person — bruges KUN til at afgøre forælder-rækkefølge nedenfor (ordinal er
@@ -433,14 +538,15 @@ export async function loadFromSupabase(opts?: {
   // ÉN kanonisk post (spec 2026-07-02). Kun afklarede identiteter foldes; konflikter karantæneres.
   const edges = sameAsEdges;
   const extMap = new Map((extIds || []).map((x) => [String(x.person_id), { linje: x.linje, nr: x.nr, nr_label: x.nr_label ?? null }]));
-  const collapsed = collapseSameAs(rawDb, edges, extMap);
+  // Udgaven pr. person-række (som web), så sammenfoldningen kan sige, hvilken udgave der nævner hvilken forælder.
+  const collapsed = collapseSameAs(rawDb, edges, extMap, byggUdgaveModel(sources, extIds).udgaveForPersonRaekke);
   if (collapsed.quarantined.length) {
     console.warn('[samme_som] karantæne (foldes ikke):', collapsed.quarantined);
   }
   const db = collapsed.db;
   // Alle rå person-id'er (også aliaser), som før; rækkerne nøgles på kanonisk id ved mapningen.
   const bioPersonIds = (persons || []).map((person) => Number(person.id)).filter(Number.isFinite);
-  const loadBios = () => hentBios(sb, bioPersonIds, collapsed.canonicalIdById);
+  const loadBios = delLoeftet(() => hentBios(sb, bioPersonIds, collapsed.canonicalIdById));
 
   // Billedstørrelser (Slice B3 'thumb' + Slice C 'medium'): berig hver media-række med sine
   // variant-stier (hvis nogen) — downstream (buildAux/lib/media.ts) forbruger dermed bare to
@@ -463,33 +569,72 @@ export async function loadFromSupabase(opts?: {
   const [citationKilder, adelsnavne, skilsmisser, foedenavne] = await Promise.all([
     fetchNavnProveniens(sb), fetchLinjeAdelsnavne(sb), fetchSkilsmisser(sb), fetchFoedenavne(sb),
   ]);
+  const godsRelationer = await godsRelP;
   const aux = buildAux(
-    { bogKilder: udgaveLag.sourcesBy, sources, relations, mediaRelations, mediaMentions, estates, orgs, media: mediaEnriched, arms, citationKilder },
+    {
+      bogKilder: udgaveLag.sourcesBy, sources, relations, mediaRelations, mediaMentions, estates, godsRelationer,
+      orgs, media: mediaEnriched, arms, vaabenRelationer, slaegter, lineage, citationKilder,
+    },
     collapsed.canonicalIdById,
   );
 
   // Geo-lag: starter TOMT (review 27 P3, "lazy geo-kæde") — place+fact hentes ikke ved cold-start.
   // loadGeo() nedenfor henter dem + bygger den rigtige Geo, kaldt af storen ved første kort-brug.
   const geo = EMPTY_GEO;
-  const loadGeo = async (): Promise<Geo> => {
-    // Geo-lag: godser m. sted (allerede hentet ovenfor), steder m. koordinater, geo-bærende
-    // fakta. Alt tolerant (tomt = ingen kortpunkter). place.not('lat',...) → 0 rækker/ét
-    // round-trip før berigelse; .order('id') giver stabil paginering når place >1000 rækker
-    // (tng_places ~6.788) efter berigelse.
-    const [places, facts] = await Promise.all([
+  const loadGeo = delLoeftet(async (): Promise<Geo> => {
+    // Geo-lag: godser m. sted (allerede hentet ovenfor), ALLE steder, geo-bærende fakta. En fejl i place/fact
+    // kastes videre: storen sætter geoFejl, og kortet viser »Kunne ikke hente steder« + »Prøv igen«
+    // (mobilkortets design 5/12) i stedet for et tavst tomt kort. Kort spor 2: også steder uden koordinat hentes (med parent_id, type og
+    // koord_sikkerhed), så et sted kan låne sit overordnede steds punkt (effektivKoordinat i @daa/core);
+    // .order('id') giver stabil paginering, når place har over 1000 rækker. Samme kald som web.
+    const [places, facts, ejerskaber] = await Promise.all([
       getAll<RawPlace>(() =>
-        sb.from('place').select('id,navn,lat,lon').not('lat', 'is', null).order('id'),
-      ).catch((e) => { console.warn('[loadFromSupabase] place utilgængelig — intet geo:', e); return [] as RawPlace[]; }),
+        sb.from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed,wikidata_qid,koord_kilde').order('id'),
+      ),
       getAll<RawFact>(() =>
-        sb.from('fact').select('subjekt_type,subjekt_id,faktatype,sted_id').not('sted_id', 'is', null).order('id'),
-      ).catch((e) => { console.warn('[loadFromSupabase] fact utilgængelig — intet geo:', e); return [] as RawFact[]; }),
+        sb.from('fact').select('id,subjekt_type,subjekt_id,faktatype,sted_id').not('sted_id', 'is', null).order('id'),
+      ),
+      hentGeoEjerskaber(sb),
     ]);
+    const { persons, unions } = db;
+    const synligePersoner = new Set(persons.map((p) => p.id));
+    const synligeFamilier = new Set(unions
+      .filter((u) => synligePersoner.has(u.p1) || (u.p2 != null && synligePersoner.has(u.p2)))
+      .map((u) => u.id.replace(/^f/, '')));
+    const datoFactIds: (number | string)[] = [];
+    const detaljeFactIds: (number | string)[] = [];
+    for (const f of facts) {
+      if (f.id == null) continue;
+      const type = f.faktatype?.toLowerCase() ?? '';
+      const subjekt = String(f.subjekt_id);
+      if (f.subjekt_type === 'person' && synligePersoner.has(collapsed.canonicalIdById[subjekt] ?? subjekt)) {
+        if (DATERBARE_PERSONFAKTA.has(type)) {
+          datoFactIds.push(f.id);
+          detaljeFactIds.push(f.id);
+        } else if (type === 'fødsel' || type === 'død') {
+          detaljeFactIds.push(f.id);
+        }
+      } else if (f.subjekt_type === 'family' && type === 'vielse' && synligeFamilier.has(subjekt)) {
+        datoFactIds.push(f.id);
+        detaljeFactIds.push(f.id);
+      }
+    }
+    const [datoer, detaljer] = await Promise.all([
+      hentGeoDatoer(sb, datoFactIds),
+      hentGeoDetaljer(sb, detaljeFactIds),
+    ]);
+    const sammenlagt = new Map(godsRelationer.filter((r) => r.rolle === 'sammenlagt_i').map((r) => [String(r.subjekt_id), String(r.objekt_id)]));
     // Geo-lag bygget på den COLLAPSED + (RLS-)privat-filtrerede db.persons — samme mønster som web.
     return buildGeo(
-      { facts, estates, places, persons: db.persons, unions: db.unions },
+      // Ingen nål for »ikke et gods« eller en sammenlagt række (#471; godserPaaKortet i @daa/core, som web).
+      {
+        facts, estates: godserPaaKortet(estates, godsRelationer), places, persons, unions,
+        datoer, detaljer, ejerskaber, estateIdKanonisk: (id) => estateKanonisk(id, sammenlagt),
+        aeldreFamilier: collapsed.aeldreFamilier, // kortet viser kun nyeste udgaves vielsessted (#731)
+      },
       collapsed.canonicalIdById,
     );
-  };
+  });
 
   const genCoordsByPerson = buildGenCoords(extIds, lineage, collapsed.canonicalIdById);
   const puRows = await puRowsP;
@@ -535,7 +680,7 @@ export async function loadFromSupabase(opts?: {
     canonicalIdById: collapsed.canonicalIdById,
     mergedFrom: collapsed.mergedFrom,
     // Linjernes adelsnavn + slægtsrodens navn til bogens formelle navneform (plan 2026-11-26), lagt på modellen som web.
-    udgaveLag: { ...udgaveLag, adelsnavne, skilsmisser, foedenavne: kanoniskeFoedenavne(foedenavne, collapsed.canonicalIdById), slaegtsnavn: slaegtsrodensNavn(lineage) },
+    udgaveLag: { ...udgaveLag, adelsnavne, skilsmisser, foedenavne: kanoniskeFoedenavne(foedenavne, collapsed.canonicalIdById), slaegtsnavn: slaegtsrodensNavn(lineage), postMarkeringer: byggPostMarkeringer(postRows) },
     geo,
     loadGeo,
     loadBios,
@@ -545,6 +690,9 @@ export async function loadFromSupabase(opts?: {
     haendelserBy,
     storieBy,
     feedPins,
+    sessionsloes: sb === sessionsloesKlient(),
+    raaPersonFlag,
+    degraderet,
   };
 }
 
@@ -557,7 +705,7 @@ type ParentsUnknownRows = {
   facts: { id: number | string; subjekt_id: number | string }[];
   conclusions: { target_id: number | string; valgt_assertion_id: number | string | null }[];
   assertions: { id: number | string; vaerdi_tekst: string | null }[];
-  citations: { assertion_id: number | string; citat_tekst: string | null }[];
+  citations: Parameters<typeof buildParentsUnknown>[3];
 };
 
 // Proveniens til "Kilde i Aarbogen" for personer UDEN bog-nummer (de 627 ægtefæller). Kun
@@ -630,7 +778,7 @@ async function fetchParentsUnknownRows(sb: NonNullable<typeof supabase>): Promis
       getAll<ParentsUnknownRows['assertions'][number]>(() =>
         sb.from('assertion').select('id,vaerdi_tekst').in('id', assertionIds).order('id')),
       getAll<ParentsUnknownRows['citations'][number]>(() =>
-        sb.from('citation').select('assertion_id,citat_tekst').in('assertion_id', assertionIds).order('id')),
+        sb.from('citation').select('assertion_id,citat_tekst,source_id,side_trykt,source:source_id(udgave,titel)').in('assertion_id', assertionIds).order('id')),
     ]);
     return { facts, conclusions, assertions, citations };
   } catch (e) {

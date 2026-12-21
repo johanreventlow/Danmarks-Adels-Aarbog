@@ -11,8 +11,16 @@ vi.mock('maplibre-gl', () => {
     off() {}
     addSource() {}
     addLayer() {}
+    getLayer() {
+      return undefined;
+    }
+    setLayoutProperty() {}
     addControl() {}
     removeControl() {}
+    addImage() {}
+    hasImage() {
+      return false;
+    }
     getSource() {
       return { setData() {}, getClusterExpansionZoom: () => Promise.resolve(0) };
     }
@@ -22,8 +30,14 @@ vi.mock('maplibre-gl', () => {
     isStyleLoaded() {
       return false;
     }
+    project() {
+      return { x: 0, y: 0 };
+    }
     easeTo() {}
     fitBounds() {}
+    queryRenderedFeatures() {
+      return [];
+    }
     remove() {}
     scrollZoom = { disable() {} };
     dragPan = { disable() {} };
@@ -32,5 +46,31 @@ vi.mock('maplibre-gl', () => {
     touchZoomRotate = { disable() {} };
   }
   class FakeNavigationControl {}
-  return { default: { Map: FakeMap, NavigationControl: FakeNavigationControl } };
+  class FakeScaleControl {}
+  // Fuld skærm (kort spor 2): tests læser den senest oprettede for at se, hvilken container den fik.
+  class FakeFullscreenControl {
+    static sidste: FakeFullscreenControl | null = null;
+    constructor(public options?: { container?: HTMLElement }) {
+      FakeFullscreenControl.sidste = this;
+    }
+    on() {
+      return this;
+    }
+  }
+  // Hover-teksten på kortpunkter (kort spor 2).
+  class FakePopup {
+    setLngLat() {
+      return this;
+    }
+    setText() {
+      return this;
+    }
+    addTo() {
+      return this;
+    }
+    remove() {
+      return this;
+    }
+  }
+  return { default: { Map: FakeMap, NavigationControl: FakeNavigationControl, ScaleControl: FakeScaleControl, FullscreenControl: FakeFullscreenControl, Popup: FakePopup } };
 });

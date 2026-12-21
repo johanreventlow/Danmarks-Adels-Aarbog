@@ -152,6 +152,23 @@ def test_rettelse_maal_som_control_rows(db):
     assert eb == {"promotion_id": _u(615), "gyldig": True, "target_id": -69602}
 
 
+def test_redaktionens_paastand_er_aldrig_maal(db):
+    # #389: en påstand med uforanderlig=false er redaktionens egen; selv citeret af forslagets kilde er den aldrig
+    # rettelse_maal (red_ret_paastand afviser den med PAASTAND_IKKE_KILDEPAASTAND), hverken her eller i control_rows.
+    t6._sql(db, "UPDATE public.assertion SET uforanderlig=false WHERE id=-69601;")
+    try:
+        assert _maal(db, [_u(401)])["forslag"][0]["rettelse_maal"] is None
+        assert _control(db)[_u(401)]["rettelse_maal"] is None
+    finally:
+        t6._sql(db, "UPDATE public.assertion SET uforanderlig=true WHERE id=-69601;")
+    assert _maal(db, [_u(401)])["forslag"][0]["rettelse_maal"]["assertion_id"] == -69601
+
+
+def test_sql_a_drift_afviser_redaktionens_paastand():
+    d = _blok(_sql5(), "PAASTAND_DRIFT")
+    assert "a.uforanderlig IS FALSE" in d
+
+
 def test_afgjort_forslag_har_stadig_maal(db):
     # P1's forslag afgøres rejected (version 2): mål-SQL'en giver stadig målet, og gaeldende peger på version 2.
     t6._sql(db, f"INSERT INTO private.interpretation(id,interpretation_key,version,source_id,source_persona_id,"

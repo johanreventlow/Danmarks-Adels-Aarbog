@@ -19,6 +19,37 @@ function direktiver(v: string): Map<string, string[]> {
   );
 }
 
+// Virker kun for robotter, der henter siden. Robotter, der følger robots.txt (Disallow: /), ser den aldrig;
+// den dækker dem, der ignorerer robots.txt, og er klar, hvis Disallow ophæves (review 37 C10).
+describe('noindex for robotter, der henter siden trods robots.txt (#462 A2)', () => {
+  it('alle svar har X-Robots-Tag: noindex, nofollow', () => {
+    expect(alle.find((h) => h.key === 'X-Robots-Tag')?.value).toBe('noindex, nofollow');
+  });
+
+  it('index.html har meta robots noindex, nofollow', () => {
+    const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+    expect(html).toMatch(/<meta name="robots" content="noindex, nofollow"\s*\/?>/);
+  });
+});
+
+// /kortfiler/ rummer kortets statiske filer (glyphs m.m.). Vercel serverer eksisterende filer før rewrites;
+// udelukkelsen gør, at en manglende fil giver 404 i stedet for index.html (som MapLibre ikke kan læse).
+describe('vercel.json: /kortfiler', () => {
+  const rewrite = (cfg as unknown as { rewrites: { source: string }[] }).rewrites[0];
+  const rammer = (sti: string) => new RegExp(`^${rewrite.source}$`).test(sti);
+
+  it('rewrite til index.html rammer ikke /kortfiler/, men stadig app-ruter', () => {
+    expect(rammer('/kortfiler/glyphs-v1/eb_garamond_regular/0-255.pbf')).toBe(false);
+    expect(rammer('/person/42')).toBe(true);
+  });
+
+  it('header-blokken for /kortfiler/(.*) tillader CORS og cacher uforanderligt', () => {
+    const blok = cfg.headers.find((h) => h.source === '/kortfiler/(.*)')?.headers ?? [];
+    expect(blok.find((h) => h.key === 'Access-Control-Allow-Origin')?.value).toBe('*');
+    expect(blok.find((h) => h.key === 'Cache-Control')?.value).toBe('public, max-age=31536000, immutable');
+  });
+});
+
 describe('vercel.json: CSP', () => {
   it('har præcis én CSP-header, og den håndhæves', () => {
     expect(csp.map((h) => h.key)).toEqual(['Content-Security-Policy']);
@@ -42,5 +73,18 @@ describe('vercel.json: CSP', () => {
     const d = direktiver(csp[0].value);
     expect(d.get('connect-src')).toEqual(expect.arrayContaining(['https://*.supabase.co']));
     expect(d.get('img-src')).toEqual(expect.arrayContaining(['https://*.supabase.co', 'blob:', 'data:']));
+  });
+
+  it('tillader Nominatim til kortredaktørens stedsøgning', () => {
+    const d = direktiver(csp[0].value);
+    expect(d.get('connect-src')).toContain('https://nominatim.openstreetmap.org');
+    expect(d.get('img-src')).not.toContain('https://nominatim.openstreetmap.org');
+  });
+
+  it('tillader Protomaps-fliser og har droppet demotiles', () => {
+    const d = direktiver(csp[0].value);
+    expect(d.get('connect-src')).toEqual(expect.arrayContaining(['https://api.protomaps.com']));
+    expect(d.get('img-src')).not.toContain('https://demotiles.maplibre.org');
+    expect(d.get('connect-src')).not.toContain('https://demotiles.maplibre.org');
   });
 });

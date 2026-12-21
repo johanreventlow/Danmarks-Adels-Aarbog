@@ -4,9 +4,9 @@ import {
   estatePoints,
   filterByKind,
   filterByLineage,
-  filterByYearRange,
   lifeJourney,
   nearbyPoints,
+  periodeStatus,
 } from '../geoSelectors';
 import type { Geo, GeoKind, GeoPoint } from '../types';
 
@@ -18,6 +18,11 @@ const pt = (over: Partial<GeoPoint> & { kind: GeoKind; lat: number; lon: number 
   estateId: null,
   unionId: null,
   year: null,
+  aar: [],
+  aarUfuldstaendig: false,
+  stedType: null,
+  omtrentlig: false,
+  laantFra: null,
   ...over,
 });
 const geoOf = (points: GeoPoint[], byPerson: Record<string, GeoPoint[]> = {}, byEstate = {}): Geo => ({
@@ -72,15 +77,43 @@ test('filterByLineage: person-punkter filtreres; gods/vielse (personId null) ude
   expect(filterByLineage([a, b, estate], linjeByPerson, 'I', { includeNonPerson: true })).toEqual([a, estate]);
 });
 
-test('filterByYearRange: åbne grænser + udeladelse af år-løse punkter', () => {
-  const y1644 = pt({ kind: 'fødsel', lat: 1, lon: 1, year: 1644 });
-  const y1708 = pt({ kind: 'død', lat: 2, lon: 2, year: 1708 });
-  const noYear = pt({ kind: 'begravelse', lat: 3, lon: 3, year: null });
-  const all = [y1644, y1708, noYear];
-  expect(filterByYearRange(all, null, null)).toEqual(all); // begge åbne → uændret (inkl. år-løse)
-  expect(filterByYearRange(all, 1700, null)).toEqual([y1708]); // ≥1700; år-løs udeladt
-  expect(filterByYearRange(all, null, 1700)).toEqual([y1644]); // ≤1700
-  expect(filterByYearRange(all, 1600, 1650)).toEqual([y1644]);
+test('linjefiltret beholder en vielse, når én partner har linjen', () => {
+  const v = pt({ kind: 'vielse', lat: 1, lon: 1, partnere: ['a', 'b'] });
+  expect(filterByLineage([v], { a: ['II'] }, 'II')).toEqual([v]);
+});
+
+test('linjefiltret dropper en vielse uden partnere i linjen', () => {
+  const v = pt({ kind: 'vielse', lat: 1, lon: 1, partnere: ['a', 'b'] });
+  const estate = pt({ kind: 'estate', lat: 2, lon: 2 });
+  expect(filterByLineage([v, estate], { a: ['I'] }, 'II', { includeNonPerson: true })).toEqual([estate]);
+});
+
+const periode = { fra: 1700, til: 1750 };
+const spaend = (fra: number | null, til: number | null) => ({ fra, til, omtrentlig: false, relationId: null });
+
+test.each([
+  [spaend(1680, 1700), 'inde'],
+  [spaend(1750, 1780), 'inde'],
+  [spaend(null, 1710), 'inde'],
+  [spaend(1730, null), 'inde'],
+  [spaend(null, 1699), 'ude'],
+  [spaend(1751, null), 'ude'],
+  [spaend(null, null), 'uden-aar'],
+] as const)('periodeStatus for spænd %j er %s', (aarsSpaend, status) => {
+  expect(periodeStatus({ aar: [aarsSpaend], aarUfuldstaendig: false }, periode)).toBe(status);
+});
+
+test('periodeStatus giver uden-aar for tomme spænd', () => {
+  expect(periodeStatus({ aar: [], aarUfuldstaendig: false }, periode)).toBe('uden-aar');
+});
+
+test('periodeStatus bevarer et udateret ejerskab, når det daterede ligger uden for perioden', () => {
+  expect(periodeStatus({ aar: [spaend(1640, 1660)], aarUfuldstaendig: true }, periode)).toBe('uden-aar');
+  expect(periodeStatus({ aar: [spaend(1640, 1660)], aarUfuldstaendig: false }, periode)).toBe('ude');
+});
+
+test('periodeStatus prioriterer et overlappende ejerskab over et udateret', () => {
+  expect(periodeStatus({ aar: [spaend(1640, 1660), spaend(1710, 1720)], aarUfuldstaendig: true }, periode)).toBe('inde');
 });
 
 test('boundsOf: null ved tom; korrekt bbox ellers', () => {

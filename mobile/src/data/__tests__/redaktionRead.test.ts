@@ -261,7 +261,7 @@ test('buildTidslinje fletter fact-kobling, sorterer NULL sidst og undgår dublet
     { id: 3, klausul: 'Udateret', kategori: null, date_min: null, date_max: null, date_qualifier: null, date_raw: null, feed_status: 'kandidat', narrative_id: 1, span_start: null, span_laengde: null, fact_id: null, relation_id: null, narrative: null },
   ] as never);
   const evidence = { koen: null, felter: { foedt: [{ felt: 'foedt', faktatype: 'fødsel', factId: 7,
-    konklusionAssertionId: 70, uenig: false, oplysninger: [{ assertionId: 70, vaerdi: '1600', erKonklusion: true,
+    konklusionAssertionId: 70, uenig: false, stedId: null, stedNavn: null, oplysninger: [{ assertionId: 70, vaerdi: '1600', erKonklusion: true,
       dato: { min: '1600-01-01', max: '1600-12-31', qualifier: null, raw: '1600' }, kilder: [] }] }] } };
   const out = buildTidslinje(hs, evidence);
   expect(out.map((p) => p.id)).toEqual(['h:1', 'f:7', 'h:3']);
@@ -732,4 +732,84 @@ describe('mapUdrensPreview (mediehåndtering fase 4)', () => {
       tilknytninger: [], mentions: [], fakta: [], stories: [], narrativer: [], noter: [], forslag: [], stier: [],
     });
   });
+});
+
+// #558: de fem oplysningstyper kasseres ikke længere af evidens-læsningen.
+test('joinEvidence: dekoration, dødsårsag, klosterindgang, tilnavn og adling kommer med som felter', () => {
+  const typer = ['dekoration', 'dødsårsag', 'klosterindgang', 'tilnavn', 'adling'];
+  const facts = typer.map((faktatype, i) => ({ id: 300 + i, faktatype }));
+  const assertions = facts.map((f, i) => ({ id: 3000 + i, target_id: f.id, vaerdi_tekst: 'Opdigtet ' + i,
+    date_min: i === 0 ? '1801-01-01' : null, date_max: i === 0 ? '1801-12-31' : null, date_qualifier: null, date_raw: i === 0 ? '1801' : null }));
+  const ev = joinEvidence({ facts, assertions, conclusions: [{ target_id: 300, valgt_assertion_id: 3000 }], citations: [], koen: null });
+  expect(Object.keys(ev.felter).sort()).toEqual(['adling', 'dekoration', 'doedsaarsag', 'klosterindgang', 'tilnavn']);
+  expect(ev.felter.dekoration[0].oplysninger[0]).toMatchObject({ vaerdi: 'Opdigtet 0', erKonklusion: true, dato: { raw: '1801' } });
+  expect(ev.felter.doedsaarsag[0].faktatype).toBe('dødsårsag');
+});
+
+import { mapGodsEjerforhold } from '../redaktionRead';
+
+describe('mapGodsEjerforhold (#749)', () => {
+  const rel = (id: number, person: number, rolle: string, periode: string | null, extra: Record<string, unknown> = {}) =>
+    ({ id, subjekt_type: 'person', subjekt_id: person, objekt_type: 'estate', objekt_id: 9, rolle, periode_raw: periode, ...extra });
+
+  it('tager kun person→estate med ejerrolle; forpagter og lejer med', () => {
+    const rels = [
+      rel(1, 10, 'ejer', '1800-1810'),
+      rel(2, 11, 'forpagter', '1811-1820'),
+      rel(3, 12, 'lejer', '1821-'),
+      rel(4, 13, 'hører_under', '1800'),
+      rel(5, 14, 'medlem', '1800'),
+      rel(6, 15, 'ejer', '1800', { subjekt_type: 'organisation' }),
+      rel(7, 16, 'ejer', '1800', { objekt_type: 'place' }),
+    ];
+    const out = mapGodsEjerforhold(rels, [], [], []);
+    expect(out.map((o) => o.relationId)).toEqual(['1', '2', '3']);
+    expect(out[1]).toEqual({ relationId: '2', personId: '11', rolle: 'forpagter', periode: '1811-1820', udgave: null });
+  });
+
+  it('udgave via assertion → citation → source, distinkte, sorteret efter aar', () => {
+    const rels = [rel(1, 10, 'ejer', '1800')];
+    const asserts = [{ id: 100, target_type: 'relation', target_id: 1 }];
+    const cits = [
+      { assertion_id: 100, source_id: 3 }, { assertion_id: 100, source_id: 1 },
+      { assertion_id: 100, source_id: 2 }, { assertion_id: 100, source_id: 4 },
+    ];
+    const sources = [
+      { id: 1, titel: 'Opdigtet A', udgave: 'Udg. 1939', aar: 1939 },
+      { id: 2, titel: 'Opdigtet B', udgave: null, aar: 1900 },
+      { id: 3, titel: 'Opdigtet C', udgave: 'Udg. 1939', aar: 1939 },
+      { id: 4, titel: 'Opdigtet D', udgave: 'Udg. 2020', aar: 2020 },
+    ];
+    expect(mapGodsEjerforhold(rels, asserts, cits, sources)[0].udgave).toBe('Opdigtet B, Udg. 1939, Udg. 2020');
+  });
+
+  it('uden assertion/citation → udgave null', () => {
+    expect(mapGodsEjerforhold([rel(1, 10, 'ejer', '1800')], [], [], [])[0].udgave).toBeNull();
+    expect(mapGodsEjerforhold([rel(1, 10, 'ejer', '1800')],
+      [{ id: 100, target_type: 'relation', target_id: 1 }], [], [])[0].udgave).toBeNull();
+  });
+
+  it('sorterer på første årstal; uden årstal sidst; tie-break relationId', () => {
+    const rels = [
+      rel(5, 1, 'ejer', null), rel(4, 1, 'ejer', 'ukendt'), rel(3, 1, 'ejer', '1850-1860'),
+      rel(2, 1, 'ejer', 'fra 1700'), rel(1, 1, 'ejer', '1850'),
+    ];
+    expect(mapGodsEjerforhold(rels, [], [], []).map((o) => o.relationId)).toEqual(['2', '1', '3', '4', '5']);
+  });
+});
+
+test('joinEvidence: fører sted_id og stednavn med; faktum uden sted får null/null (#775)', () => {
+  const ev = joinEvidence({
+    facts: [
+      { id: 7, faktatype: 'fødsel', sted_id: 41, place: { navn: 'Opdigtby Kirke' } },
+      { id: 8, faktatype: 'død' },
+      { id: 9, faktatype: 'begravelse', sted_id: 42, place: [{ navn: 'Fiktivgaard Kapel' }] },
+    ],
+    assertions: [], conclusions: [], citations: [], koen: null,
+  });
+  const alle = Object.values(ev.felter).flat();
+  const pr = (id: number) => alle.find((f) => f.factId === id);
+  expect(pr(7)).toMatchObject({ stedId: 41, stedNavn: 'Opdigtby Kirke' });
+  expect(pr(8)).toMatchObject({ stedId: null, stedNavn: null });
+  expect(pr(9)).toMatchObject({ stedId: 42, stedNavn: 'Fiktivgaard Kapel' });
 });

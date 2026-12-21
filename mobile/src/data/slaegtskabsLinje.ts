@@ -25,19 +25,20 @@ const vej = (f: Forbindelse, fra: string, til: string): LinjeDel[] => [
   { art: 'vej', tekst: f.veje > 1 ? `Se alle ${f.veje} veje` : 'Se vejen', fra, til },
 ];
 
-export function slaegtskabsLinje(k: SlaegtskabsKontekst, meId: string | null, focusId: string): SlaegtskabsLinjeVisning | null {
+export function slaegtskabsLinje(k: SlaegtskabsKontekst, meId: string | null, focusId: string, visVej = true): SlaegtskabsLinjeVisning | null {
   if (k.art === 'skjult' || !meId) return null;
   if (k.art === 'ingen') return { dele: [{ art: 'tekst', tekst: 'Aarbogen viser ingen fælles ane med dig' }], daempet: true };
   if (k.art === 'dig') return { dele: [{ art: 'tekst', tekst: 'Det er dig' }], daempet: false };
   if (k.art === 'min-aegtefaelle') return { dele: [{ art: 'tekst', tekst: 'Din ægtefælle' }], daempet: false };
   const bekraeftet: LinjeDel[] = k.bekraeftetAndenVej ? [{ art: 'tekst', tekst: ' · bekræftet ad en anden linje' }] : [];
-  if (k.art === 'blod') return { dele: [...ordMedSikkerhed(k, true), ...bekraeftet, ...vej(k, meId, focusId)], daempet: false };
+  if (k.art === 'blod') return { dele: [...ordMedSikkerhed(k, true), ...bekraeftet, ...(visVej ? vej(k, meId, focusId) : [])], daempet: false };
   return {
     dele: [
       { art: 'tekst', tekst: 'Gift med ' },
       { art: 'person', tekst: k.aegtefaelleNavn, personId: k.aegtefaelleId },
       { art: 'tekst', tekst: ', ' },
-      ...ordMedSikkerhed(k, false), ...bekraeftet, ...vej(k, meId, k.aegtefaelleId),
+      ...ordMedSikkerhed(k, false), ...bekraeftet,
+      ...(visVej ? vej(k, meId, k.aegtefaelleId) : []),
     ],
     daempet: false,
   };

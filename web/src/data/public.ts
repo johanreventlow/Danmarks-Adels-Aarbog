@@ -5,9 +5,11 @@
 import { supabase } from '../supabase';
 import type { Model } from './types';
 import type { EjerRelation } from './ejerraekke';
-import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput } from '@daa/core';
+import { byggAboutSections, type AboutSection, type RawAboutRow, type RawAboutLineage, buildBioSourceVersions, mapPublicBioSourceVersionsV2 as mapCorePublicBioSourceVersionsV2, selectDefaultPublicBioSourceVersionV2, buildBioVersions, getAll, buildProvenanceSources, citationRowsTilProveniens, buildPersonFacts, FAKTA_UDELADT, estateKanonisk, estateErSammenlagt, erIkkeGods, erBesiddelse, periodeTekst, embedeAarTaeller, embedeEtiket, BESIDDELSE_ROLLER, type BioSourceVersion, type BioSourceVersionV2, type NarrativeCand, type PersonFactView, type PublicPersonFactRow, type RaaCitationRow, type SourceRef, type Udgave, type UdgaveFaktaInput, stedForFaktaFraRaekker, medForfaedre, type ForaeldreRaekke, type StedForFakta, type StedRaekke } from '@daa/core';
+import type { VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 import { laesCitationer } from './citationLaes';
 import { SLUKKET_ENIGHED } from './udgaver';
+import { hentGeoDetaljer } from './geoDatoer';
 import { fetchPersonMedia, fetchObjectMedia, fetchMediaAfSlags, type MediaItem } from './media';
 
 // Rå narrativ-række med source-join (PostgREST embedded resource).
@@ -21,7 +23,7 @@ class PublicNarrativeFetchError extends Error {
 }
 
 // Tolerant fallback — en dokumenteret undtagelse fra fejlreglen øverst (review 36 K4). Kun for hentninger, hvis
-// kaldere IKKE har en fejl-tilstand, og hvor en tom visning er acceptabel: fetchArms (Våben-siden + feedets våbenkort),
+// kaldere IKKE har en fejl-tilstand, og hvor en tom visning er acceptabel: fetchVaabenGrundlag (slægtens våben + feedets våbenkort),
 // fetchAbout (»Om slægten«) og fetchEstateInfo (besiddelsens historik/beliggenhed/billeder; ejerrækken har sin egen
 // fejl). Kalderne sætter også selv tom ved .catch. Får en af dem en fejl-UI, skal den ud af safe() og kaste.
 async function safe<T>(fn: () => Promise<T>, fallback: T, label: string): Promise<T> {
@@ -82,27 +84,61 @@ function dedupBy<T>(arr: T[], key: (t: T) => string): T[] {
   });
 }
 
-// ejerIds: rå person-id'er med rollen »ejer« (før samme_som-fletning); ownerCount tælles om mod modellen i Folgesvend.
+// ejerIds: rå person-id'er med en besiddelsesrolle (ejer, medejer, panthaver; før samme_som-fletning); ownerCount tælles om mod modellen i Folgesvend.
 export type EstateItem = { id: string; navn: string; slags: string; ownerCount: number; ejerIds?: string[] };
-export type ArmsItem = { id: string; blasonering: string; note: string; media: MediaItem[] };
+export type ArmsItem = VaabenRaekke & { media: MediaItem[] };
 export type EstateInfo = { narrativ: string; sted: string; media: MediaItem[] };
 
 type RawEstate = { id: number; navn: string | null; slags: string | null };
 type RawEstateRel = { subjekt_id: number; objekt_id: number; rolle: string | null; periode_raw: string | null };
 
+// »Hører under«: en gård hørte under et majorat (grevskab/baroni/stamhus) i en periode (#471).
+export type HoererUnder = { gaard: string; majorat: string; periode: string };
+export type EstatesData = {
+  estates: EstateItem[];
+  // sammenlagt gods → det gods, det blev lagt ind i (alle id'er som tekst). Sammenlagte rækker står ikke i `estates`;
+  // en kreds er ingen sammenlægning (estateKanonisk i @daa/core, samme regel som mobilen).
+  sammenlagt: Map<string, string>;
+  hoererUnder: HoererUnder[];
+  // Rækker markeret »ikke et gods« (bogen nævner intet gods): skjult fra lister, søgning, feed og kort, men direkte
+  // link til /besiddelse/<id> viser dem (#471).
+  ikkeGods: EstateItem[];
+};
+
+type RawEstateGodsRel = { subjekt_id: number; objekt_id: number; rolle: string | null; periode_raw: string | null };
+
 // Kaster ved fejl (fase 7b): en fejlet hentning må ikke ligne »ingen besiddelser«. ownerCount er antal forskellige
 // ejere (personer), ikke ejer-relationer — samme person med to perioder er én ejer.
-export async function fetchEstates(): Promise<EstateItem[]> {
-  const [estates, rels] = await Promise.all([
+// Gods→gods-relationerne (sammenlagt_i, hører_under) hentes i ÉT filtreret opslag (ikke pr. gods). En fejl dér kaster
+// som de andre opslag: uden dem stod de sammenlagte dublet-skaller som ekstra godser uden ejere (#471, projektejerens
+// afgørelse 29/11), så besiddelsessiderne siger fejlen og kan prøve igen.
+export async function fetchEstates(): Promise<EstatesData> {
+  const [estates, rels, godsRels] = await Promise.all([
     getAll<RawEstate>(() => supabase.from('estate').select('id,navn,slags')),
     getAll<{ subjekt_id: number; objekt_id: number }>(() => supabase.from('relation').select('subjekt_id,objekt_id')
-      .eq('objekt_type', 'estate').eq('subjekt_type', 'person').eq('rolle', 'ejer')),
+      .eq('objekt_type', 'estate').eq('subjekt_type', 'person').in('rolle', [...BESIDDELSE_ROLLER])),
+    getAll<RawEstateGodsRel>(() => supabase.from('relation').select('subjekt_id,objekt_id,rolle,periode_raw')
+      .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').in('rolle', ['sammenlagt_i', 'hører_under'])),
   ]);
   const ejere: Record<string, Set<string>> = {};
   rels.forEach((r) => { (ejere[String(r.objekt_id)] ??= new Set()).add(String(r.subjekt_id)); });
-  return estates
+  const sammenlagt = new Map<string, string>();
+  godsRels.filter((r) => r.rolle === 'sammenlagt_i').forEach((r) => sammenlagt.set(String(r.subjekt_id), String(r.objekt_id)));
+  const kendt = new Set(estates.map((e) => String(e.id)));
+  const hoererUnder: HoererUnder[] = [];
+  const set = new Set<string>();
+  godsRels.filter((r) => r.rolle === 'hører_under').forEach((r) => {
+    const gaard = estateKanonisk(String(r.subjekt_id), sammenlagt), majorat = estateKanonisk(String(r.objekt_id), sammenlagt);
+    const nøgle = `${gaard}|${majorat}|${r.periode_raw ?? ''}`;
+    if (gaard === majorat || !kendt.has(gaard) || !kendt.has(majorat) || set.has(nøgle)) return;
+    set.add(nøgle);
+    hoererUnder.push({ gaard, majorat, periode: r.periode_raw ?? '' });
+  });
+  const alle = estates
+    .filter((e) => !estateErSammenlagt(String(e.id), sammenlagt))
     .map((e) => ({ id: String(e.id), navn: e.navn ?? '(uden navn)', slags: e.slags ?? '', ownerCount: ejere[String(e.id)]?.size ?? 0, ejerIds: [...(ejere[String(e.id)] ?? [])] }))
     .sort((a, b) => b.ownerCount - a.ownerCount || a.navn.localeCompare(b.navn, 'da'));
+  return { estates: alle.filter((e) => !erIkkeGods(e.slags)), sammenlagt, hoererUnder, ikkeGods: alle.filter((e) => erIkkeGods(e.slags)) };
 }
 
 // Ejer-relationerne for én besiddelse. En relation kan være registreret under et foldet alias-person-id → kanonisér
@@ -112,23 +148,59 @@ export async function fetchEstateOwners(estateId: string, model: Model | null): 
   const canon = (id: string) => model?.canonicalIdById?.[id] ?? id;
   const rows = await getAll<RawEstateRel>(() =>
     supabase.from('relation').select('subjekt_id,objekt_id,rolle,periode_raw')
-      .eq('objekt_type', 'estate').eq('objekt_id', Number(estateId)).eq('subjekt_type', 'person').eq('rolle', 'ejer'));
+      .eq('objekt_type', 'estate').eq('objekt_id', Number(estateId)).eq('subjekt_type', 'person').in('rolle', [...BESIDDELSE_ROLLER]));
   return rows.map((r) => ({ personId: canon(String(r.subjekt_id)), periode: r.periode_raw ?? '' }));
 }
 
-export function fetchArms(): Promise<ArmsItem[]> {
+export type VaabenGrundlag = {
+  vaaben: VaabenRaekke[];
+  koblinger: VaabenKobling[];
+  medierPrVaaben: Record<string, MediaItem[]>;
+  linjer: (VaabenLinje & { kode: string | null })[];
+  slaegtIdBySlug: Record<string, string>;
+};
+
+export const TOMT_VAABENGRUNDLAG: VaabenGrundlag = {
+  vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {},
+};
+
+async function laesVaabenRaekker(): Promise<VaabenRaekke[]> {
+  const rows = await getAll<{ id: number; blasonering: string | null; note: string | null }>(() =>
+    supabase.from('coat_of_arms').select('id,blasonering,note').order('id'));
+  return rows.map((r) => ({ id: String(r.id), blasonering: r.blasonering ?? '', note: r.note ?? '' }));
+}
+
+// Feedet kan stadig vise sine kort efter en fejl i våbensidens ekstra opslag.
+export function fetchVaabenRaekker(): Promise<VaabenRaekke[]> {
+  return safe(laesVaabenRaekker, [], 'fetchVaabenRaekker');
+}
+
+export function fetchVaabenGrundlag(): Promise<VaabenGrundlag> {
   return safe(async () => {
-    const rows = await getAll<{ id: number; blasonering: string | null; note: string | null }>(() =>
-      supabase.from('coat_of_arms').select('id,blasonering,note'));
-    // Objekt-billeder pr. våben (afbildet media→coat_of_arms) i ÉN batch (ikke N×3 rundture).
-    const mediaByArm = await fetchObjectMedia('coat_of_arms', rows.map((r) => r.id));
-    return rows.map((r) => ({ id: String(r.id), blasonering: r.blasonering ?? '', note: r.note ?? '', media: mediaByArm.get(String(r.id)) ?? [] }));
-  }, [], 'fetchArms');
+    const [vaaben, relationer, linjer, slaegter] = await Promise.all([
+      laesVaabenRaekker(),
+      getAll<{ subjekt_type: VaabenKobling['ejerType']; subjekt_id: number; objekt_id: number }>(() =>
+        supabase.from('relation').select('subjekt_type,subjekt_id,objekt_id')
+          .in('subjekt_type', ['slaegt', 'lineage']).eq('objekt_type', 'coat_of_arms').eq('rolle', 'vaaben').order('id')),
+      getAll<{ id: number; navn: string | null; kode: string | null }>(() =>
+        supabase.from('lineage').select('id,navn,kode').order('kode', { ascending: true }).order('id')),
+      getAll<{ id: number; slug: string }>(() => supabase.from('slaegt').select('id,slug').order('id')),
+    ]);
+    // Galleriet må kun vises, når mærkekoblingerne kunne læses.
+    const medier = await fetchObjectMedia('coat_of_arms', vaaben.map((v) => Number(v.id)), { kastVedFejl: true });
+    return {
+      vaaben,
+      koblinger: relationer.map((r) => ({ ejerType: r.subjekt_type, ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id) })),
+      medierPrVaaben: Object.fromEntries(medier),
+      linjer: linjer.map((l) => ({ id: String(l.id), navn: l.navn ?? 'Linje uden navn', kode: l.kode })),
+      slaegtIdBySlug: Object.fromEntries(slaegter.map((s) => [s.slug, String(s.id)])),
+    };
+  }, TOMT_VAABENGRUNDLAG, 'fetchVaabenGrundlag');
 }
 
 // Bogens våbenbilleder til våbensidens galleri (runde 3). Ren pynt: en fejl giver et tomt galleri, ikke en fejlside.
 export function fetchVaabenGalleri(): Promise<MediaItem[]> {
-  return safe(() => fetchMediaAfSlags('våben'), [], 'fetchVaabenGalleri');
+  return safe(() => fetchMediaAfSlags('våben', { udeladVaabenAfbildninger: true }), [], 'fetchVaabenGalleri');
 }
 
 // Gods-detalje: historik-narrativ (offentlig) + beliggenhed (place via sted_id). Tolerant.
@@ -157,20 +229,24 @@ export function fetchEstateInfo(estateId: string): Promise<EstateInfo> {
 // --- Person-detalje (bio + embeder + godser) til højre-panelet ---
 
 // Slå organisation/estate-navne op i ét hug (delt af person-detalje + relations-læsning).
-export async function resolveOrgEstateNames(orgIds: number[], estIds: number[]): Promise<{ org: Map<string, string>; estate: Map<string, string> }> {
+export async function resolveOrgEstateNames(orgIds: number[], estIds: number[]): Promise<{ org: Map<string, string>; estate: Map<string, string>; estateIkkeGods: Set<string> }> {
   const [orgs, ests] = await Promise.all([
     orgIds.length ? supabase.from('organisation').select('id,navn').in('id', orgIds) : Promise.resolve({ data: [] as { id: number; navn: string | null }[], error: null }),
-    estIds.length ? supabase.from('estate').select('id,navn').in('id', estIds) : Promise.resolve({ data: [] as { id: number; navn: string | null }[], error: null }),
+    estIds.length ? supabase.from('estate').select('id,navn,slags').in('id', estIds) : Promise.resolve({ data: [] as { id: number; navn: string | null; slags?: string | null }[], error: null }),
   ]);
+  const estRows = orThrow(ests, 'resolveOrgEstateNames/estate') ?? [];
   return {
     org: new Map((orThrow(orgs, 'resolveOrgEstateNames/organisation') ?? []).map((o) => [String(o.id), o.navn ?? ''])),
-    estate: new Map((orThrow(ests, 'resolveOrgEstateNames/estate') ?? []).map((e) => [String(e.id), e.navn ?? ''])),
+    estate: new Map(estRows.map((e) => [String(e.id), e.navn ?? ''])),
+    // Rækker markeret »ikke et gods«: navnet kan slås op, men personsiden viser dem ikke som besiddelser (#471).
+    estateIkkeGods: new Set(estRows.filter((e) => erIkkeGods(e.slags ?? null)).map((e) => String(e.id))),
   };
 }
 
 // rolle: rå relation.rolle (titelalgoritmen læser den; label er kun visning)
 export type PersonOffice = { label: string; period: string; rolle: string | null };
-export type PersonEstate = { id: string; navn: string; personId: string };
+// period: bogens periodetekst for besiddelsen (tom, når bogen ingen angiver).
+export type PersonEstate = { id: string; navn: string; personId: string; period: string };
 // bioVersions: alle offentlige DAA-udgave-versioner af biografien, nyeste først (§7.18
 // versionsvælger). bio er altid = bioVersions[0]?.tekst (bagudkompatibel — mobile og øvrige
 // kaldere der kun læser .bio er upåvirkede).
@@ -181,7 +257,30 @@ export type PersonEstate = { id: string; navn: string; personId: string };
 // facts: forældet i web — brug faktaInput/byggUdgaveFakta (bevares for planens kompatibilitet).
 export type PersonDetailData = { bio: string; bioVersions: BioSourceVersion[]; offices: PersonOffice[]; estates: PersonEstate[]; media: MediaItem[]; sources: SourceRef[]; facts: PersonFactView[]; factsError: boolean; faktaInput: UdgaveFaktaInput | null };
 
-type RawPersonRel = { subjekt_id: number | string; objekt_type: string; objekt_id: number; rolle: string | null; periode_raw: string | null };
+type RawPersonRel = {
+  subjekt_id: number | string; objekt_type: string; objekt_id: number; rolle: string | null; periode_raw: string | null;
+  period_type?: string | null; // #530: 'floruit' = embedet er kun belagt på datoen (»nævnt som …«)
+};
+
+// #687: personens faktums steder (fact.sted_id → place) og detaljer (fact_steddetalje) til faktumlinjen. Tolerant: enhver
+// fejl — også en synkron — giver {}, så linjerne står uden sted og aldrig med en fejlbesked (ingen orThrow). Samme
+// select-streng som mobilens personFakta.ts (paritetstesten).
+async function fetchStedForFakta(numIds: number[]): Promise<StedForFakta> {
+  try {
+    const res = await supabase.from('fact').select('id,sted_id,faktatype,place:sted_id(navn,type,parent_id)')
+      .eq('subjekt_type', 'person').in('subjekt_id', numIds).not('sted_id', 'is', null);
+    if (!res || res.error || !Array.isArray(res.data)) return {};
+    const raekker = res.data as unknown as StedRaekke[];
+    const kort = stedForFaktaFraRaekker(raekker, await hentGeoDetaljer(supabase, raekker.map((r) => r.id)));
+    // #731: forælderkæden til uenighedsnoterne; fejl giver kaedeUkendt, aldrig {}
+    return await medForfaedre(kort, async (ids) => {
+      const r = await supabase.from('place').select('id,parent_id').in('id', ids);
+      return !r || r.error || !Array.isArray(r.data) ? null : (r.data as ForaeldreRaekke[]);
+    });
+  } catch {
+    return {};
+  }
+}
 
 // Proveniens for personer UDEN bog-nummer (de 627 ægtefæller): fact → assertion → citation →
 // source. Tre flade opslag, fordi assertion.target_id er polymorf og derfor uden FK at neste på.
@@ -285,6 +384,38 @@ async function fetchRedaktionKladder(numIds: number[]): Promise<BioSourceVersion
   }
 }
 
+// »Kilde i Aarbogen« for en person uden bogens nummer, hentet for sig (#607 pkt 3c: personsidens cache henter detaljen,
+// før modellen afgør, om kilderne behøves, og lægger dem til bagefter). Samme opslag som fetchPersonDetail(…, true).
+export function hentPersonKilder(memberIds: string[]): Promise<SourceRef[]> {
+  return fetchProveniens(memberIds.map(Number).filter((n) => !Number.isNaN(n)));
+}
+
+// Narrativ-kontraktens version (#607 pkt 3b): én gang pr. side-indlæsning, ikke én ekstra rundtur før hver persons
+// biografi. Versionen skifter kun ved en deploy af databasen, og så indlæses siden alligevel igen ved næste besøg.
+// Kun et gyldigt svar gemmes; en fejl prøves igen ved næste person.
+let kontraktVersion: Promise<number> | null = null;
+function hentKontraktVersion(rpc: (name: string, args: unknown) => Promise<{ data: unknown; error: unknown }>): Promise<number> {
+  if (!kontraktVersion) {
+    const loefte = (async () => {
+      let svar: { data: unknown; error: unknown };
+      try {
+        svar = await rpc('narrative_record_contract_version', {});
+      } catch {
+        throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
+      }
+      if (svar.error || typeof svar.data !== 'number' || !Number.isInteger(svar.data)) {
+        throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
+      }
+      return svar.data;
+    })();
+    kontraktVersion = loefte;
+    loefte.catch(() => { if (kontraktVersion === loefte) kontraktVersion = null; });
+  }
+  return kontraktVersion;
+}
+// Kun til tests: hver test styrer selv kontraktens svar.
+export function nulstilKontraktVersion(): void { kontraktVersion = null; }
+
 // memberIds: for en samme_som-foldet person, alle medlems-id'er i gruppen — narrativ + relationer
 // unioneres over dem (spec §8). Uden memberIds (ikke-foldet) = kun personens eget id.
 // hentKilder: kun sandt når personen mangler bog-nummer, så de ~1129 hovedposter ikke betaler for
@@ -302,18 +433,9 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
     if (!hasRpc) {
       throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
     }
-    let versionResult: { data: unknown; error: unknown };
-    try {
-      versionResult = await rpcClient.rpc!('narrative_record_contract_version', {});
-    } catch {
-      throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
-    }
-    if (versionResult.error || typeof versionResult.data !== 'number' || !Number.isInteger(versionResult.data)) {
-      throw new PublicNarrativeFetchError('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
-    }
-    const contractVersion = versionResult.data;
+    const contractVersion = await hentKontraktVersion(rpcClient.rpc!.bind(rpcClient));
     const usesV2 = contractVersion >= 2;
-    const [narr, rels, media, rpcVersions, factRows, kladder] = await Promise.all([
+    const [narr, rels, media, rpcVersions, factRows, kladder, stedForFakta] = await Promise.all([
       // V1 keeps its existing fallback query.  At contract v2 this query is
       // never issued: event text is available only through the v2 RPC.
       usesV2
@@ -321,8 +443,8 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
         : supabase.from('narrative').select('id,subjekt_id,tekst,source_id,source:source_id(slags,aar,udgave)')
           .eq('subjekt_type', 'person').in('subjekt_id', numIds)
           .eq('privat', false).order('id', { ascending: true }),
-      getAll<RawPersonRel>(() => supabase.from('relation').select('subjekt_id,objekt_type,objekt_id,rolle,periode_raw')
-        .eq('subjekt_type', 'person').in('subjekt_id', numIds).in('objekt_type', ['organisation', 'estate'])),
+      getAll<RawPersonRel>(() => supabase.from('relation').select('subjekt_id,objekt_type,objekt_id,rolle,periode_raw,period_type')
+        .eq('subjekt_type', 'person').in('subjekt_id', numIds).in('objekt_type', ['organisation', 'estate']).order('id')),
       // Portræt/materiale: union over foldede medlems-id'er (afbildet person→media). RLS-gatet.
       fetchPersonMedia(numIds),
       // The contract version, not an RPC error, selects the reader.  A v2
@@ -353,6 +475,8 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
         // .catch, ikke then(_, fejl): også et kast i selve svarbehandlingen må kun ramme fakta-sektionen.
         .catch(() => null),
       usesV2 && redaktoer ? fetchRedaktionKladder(numIds) : Promise.resolve([] as BioSourceVersionV2[]),
+      // #687: stedet på faktumlinjen, parallelt med fakta-RPC'en (tolerant, giver {} ved fejl).
+      fetchStedForFakta(numIds),
     ]);
     // Udgave-versioner (§7.18): ÉN version pr. DAA-udgave, nyeste først. Kandidater ordnet
     // kanonisk (id) FØRST, så en samme_som-foldet person med narrativ i samme udgave fra
@@ -384,26 +508,38 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
         ?? selectDefaultPublicBioSourceVersionV2(kladder))?.narrativeText ?? ''
       : bioVersions[0]?.narrativeText ?? '';
     const orgIds = rels.filter((r) => r.objekt_type === 'organisation').map((r) => r.objekt_id);
+    // Databasevagterne (ESTATE_SAMMENLAGT_HAR_KOBLINGER/ESTATE_ER_SAMMENLAGT) sikrer, at en besiddelse aldrig peger på et
+    // sammenlagt gods, så personsiden bruger id'erne direkte (ingen ekstra rundtur).
     const estIds = rels.filter((r) => r.objekt_type === 'estate').map((r) => r.objekt_id);
     // Navne og redaktørens kildetekster i samme bølge (ingen ekstra seriel rundtur for personsiden).
-    const [{ org: orgNavn, estate: estNavn }, fritekstKilde] = await Promise.all([
+    const [{ org: orgNavn, estate: estNavn, estateIkkeGods }, fritekstKilde] = await Promise.all([
       resolveOrgEstateNames(orgIds, estIds),
       factRows ? fetchFritekstKilde(factRows) : Promise.resolve({} as Record<string, string[]>),
     ]);
     // Dedup ved union over foldede medlemmer: samme embede/gods fra to medlems-poster → én.
+    // Kronologisk (#444): med to medlemsposter (1939 og 2018-20) kom rækkerne i blandet orden, så kammerherre 1774 stod
+    // før kammerjunker 1766. Sorteringsåret er periodens startår; »s.å. …« og tom periode arver fra embedet lige før i
+    // samme post (rels er i id-orden = bogens orden). Ukendt år til sidst; sorteringen er stabil. Samme regel som mobilen.
+    const UDEN_AAR = 99999;
+    const embedeAar = embedeAarTaeller();
     const offices = dedupBy(
       rels.filter((r) => r.objekt_type === 'organisation').map((r) => ({
-        label: embedeLabel(r.rolle, orgNavn.get(String(r.objekt_id))) || `#${r.objekt_id}`,
-        period: r.periode_raw ?? '',
-        rolle: r.rolle ?? null,
+        aar: embedeAar(String(r.subjekt_id), r.periode_raw),
+        office: {
+          label: embedeEtiket(embedeLabel(r.rolle, orgNavn.get(String(r.objekt_id))), r.period_type) || `#${r.objekt_id}`,
+          period: r.periode_raw ?? '',
+          rolle: r.rolle ?? null,
+        },
       })),
-      (o) => `${o.label}|${o.period}`,
-    );
+      (x) => `${x.office.label}|${x.office.period}`,
+    ).sort((a, b) => (a.aar ?? UDEN_AAR) - (b.aar ?? UDEN_AAR)).map((x) => x.office);
     const estates = dedupBy(
-      rels.filter((r) => r.objekt_type === 'estate').map((r) => ({
-        id: String(r.objekt_id), navn: estNavn.get(String(r.objekt_id)) || `#${r.objekt_id}`, personId: String(r.subjekt_id),
+      // Kun besiddelser (ejer, medejer, panthaver); en forpagter eller lejer er ikke en besiddelse. Perioden bæres med, og
+      // samme person + gods + periode er én række, men to perioder på samme gods bevares begge.
+      rels.filter((r) => r.objekt_type === 'estate' && erBesiddelse(r.rolle) && !estateIkkeGods.has(String(r.objekt_id))).map((r) => ({
+        id: String(r.objekt_id), navn: estNavn.get(String(r.objekt_id)) || `#${r.objekt_id}`, personId: String(r.subjekt_id), period: periodeTekst(r.periode_raw ?? ''),
       })),
-      (e) => `${e.personId}|${e.id}`,
+      (e) => `${e.personId}|${e.id}|${e.period}`,
     );
     const sources = hentKilder ? await fetchProveniens(numIds) : [];
     const facts = factRows ? buildPersonFacts(factRows) : []; // forældet i web — brug faktaInput/byggUdgaveFakta
@@ -414,6 +550,7 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
         udgaveForPersonRaekke: udgaveKontekst?.udgaveForPersonRaekke ?? {},
         fritekstKilde,
         slukketEnighed: SLUKKET_ENIGHED,
+        stedForFakta,
       }
       : null;
     return { bio, bioVersions, offices, estates, media, sources, facts, factsError: factRows === null, faktaInput };

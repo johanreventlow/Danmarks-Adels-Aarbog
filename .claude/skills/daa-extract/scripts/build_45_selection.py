@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from private_io import write_private_replace  # noqa: E402
 
 from evidence_runner import (EligibilityError, canonical_record_input, check_eligibility,
-                             load_ledger, sha256_text)
+                             kontroller_ledger, sha256_text)
 
 STRATA_VERSION = "45-strata-v3"
 LAENGDE_GRAENSER = (200, 800)
@@ -114,19 +114,27 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runner-input", required=True)
     ap.add_argument("--ledger", required=True)
+    ap.add_argument("--edition", default="2018-20", help="Udgaven for runner-inputtet")
+    ap.add_argument("--writer-profile", help="Writerprofilen, som en v2-ledger er bygget efter")
     ap.add_argument("--exclude-selection", required=True, help="4.3b's udvalgsfil")
     ap.add_argument("--out", required=True)
     ap.add_argument("--count", type=int, default=24)
     args = ap.parse_args()
 
     records = json.loads(Path(args.runner_input).read_text(encoding="utf-8"))["records"]
-    ledger = load_ledger(json.loads(Path(args.ledger).read_text(encoding="utf-8")))
+    ledger = json.loads(Path(args.ledger).read_text(encoding="utf-8"))
+    try:
+        kontroller_ledger(ledger, args.edition, args.writer_profile)
+    except EligibilityError as exc:
+        print(str(exc))
+        return 1
     exclude = set(json.loads(Path(args.exclude_selection).read_text(encoding="utf-8"))["records"])
 
     eligible = []
     for key, rec in records.items():
         try:
-            check_eligibility(ledger, key, canonical_record_input(rec))
+            check_eligibility(ledger, key, canonical_record_input(rec),
+                              text=rec.get("post_verbatim_text"))
         except EligibilityError:
             continue
         eligible.append(key)

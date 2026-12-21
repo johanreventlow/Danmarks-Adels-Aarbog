@@ -50,3 +50,21 @@ export async function hentSammeSomKanter(sb: Sb, ventMs = 500): Promise<SammeSom
     .filter((r) => afklaret.has(String(r.id)))
     .map((r) => ({ alias: String(r.subjekt_id), canonical: String(r.objekt_id) }));
 }
+
+// #607 pkt 3c: én persons afklarede samme_som-naboer (begge retninger), så personsiden kan begynde på personens
+// detalje, mens modellen stadig hentes. Kun et gæt på medlemslisten: siden bruger resultatet, når modellens
+// sammenfoldning (collapseSameAs, med karantæne og flere led) giver præcis de samme medlemmer. Kaster ved fejl.
+export async function hentSammeSomNaboer(sb: Sb, id: string): Promise<string[]> {
+  if (!/^\d+$/.test(id)) return [];
+  const relationer = orThrow(await sb.from('relation').select('id,subjekt_id,objekt_id')
+    .eq('rolle', 'samme_som').eq('subjekt_type', 'person').eq('objekt_type', 'person')
+    .or(`subjekt_id.eq.${id},objekt_id.eq.${id}`), 'samme_som-naboer') as RelationRaekke[] | null ?? [];
+  if (!relationer.length) return [];
+  const konklusioner = orThrow(await sb.from('conclusion').select('target_id')
+    .eq('target_type', 'relation').eq('status', 'afklaret').in('target_id', relationer.map((r) => String(r.id))),
+  'samme_som-naboer') as { target_id: number | string }[] | null ?? [];
+  const afklaret = new Set(konklusioner.map((c) => String(c.target_id)));
+  const naboer = relationer.filter((r) => afklaret.has(String(r.id)))
+    .map((r) => (String(r.subjekt_id) === id ? String(r.objekt_id) : String(r.subjekt_id)));
+  return [...new Set(naboer)].filter((n) => n !== id).sort();
+}

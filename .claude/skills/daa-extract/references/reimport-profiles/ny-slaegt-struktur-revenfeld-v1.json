@@ -1,0 +1,33 @@
+{
+  "profile_schema_version": "ny-slaegt-struktur-profile-v1",
+  "source_id": 1,
+  "profile_id": "ny-slaegt-struktur-revenfeld-v1",
+  "profile_version": "structure-v1",
+  "writer_config": {
+    "structure_profile_version": "structure-v1",
+    "writer_kind": "structure"
+  },
+  "struktur": {
+    "slaegt": {
+      "navn": "Revenfeld",
+      "sorteringsnavn": "Revenfeld",
+      "slug": "revenfeld"
+    },
+    "rod": {
+      "navn": "Revenfeld",
+      "slaegtsnavn": "Revenfeld"
+    },
+    "linjer": [
+      {
+        "kode": "S404",
+        "navn": "Revenfeld",
+        "canonical_label": "Revenfeld",
+        "sort_order": 1
+      }
+    ],
+    "skema": {
+      "kind": "stamtavle",
+      "label": "Stamtavle, DAA 2018-20"
+    }
+  }
+}

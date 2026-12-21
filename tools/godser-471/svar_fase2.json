@@ -1,0 +1,791 @@
+{
+ "version": 1,
+ "kilde_hash": {
+  "estate": "256608c921a3a6ca69aa8797aa0445c4",
+  "relation": "e261c6bd030ac6b3bcfae049ed141580",
+  "fase2": "c048842a098276081655bb69518ae707"
+ },
+ "plan_forslag_sha256": "c290e989cdf98446e692bd0e8e99d7a48a70afb82e072aa4401f89ca9731dd11",
+ "svar": {
+  "R921": {
+   "periode": "uændret",
+   "rolle": "medejer"
+  },
+  "R935": {
+   "periode": "uændret",
+   "rolle": "medejer"
+  },
+  "R989": {
+   "periode": "–1352",
+   "rolle": "uændret"
+  },
+  "R990": {
+   "periode": "–1353",
+   "rolle": "uændret"
+  },
+  "R993": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R994": {
+   "periode": "–1356",
+   "rolle": "uændret"
+  },
+  "R998": {
+   "periode": "uændret",
+   "rolle": "panthaver"
+  },
+  "R1269": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2402": {
+   "periode": "1431–",
+   "rolle": "panthaver"
+  },
+  "R2403": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2404": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2408": {
+   "periode": "uændret",
+   "rolle": "ejer"
+  },
+  "R2410": {
+   "periode": "uændret",
+   "rolle": "panthaver"
+  },
+  "R2414": {
+   "periode": "uændret",
+   "rolle": "medejer"
+  },
+  "R2419": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2423": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2424": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2425": {
+   "periode": "uændret",
+   "rolle": "medejer"
+  },
+  "R2430": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2432": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2450": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2451": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2453": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2454": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2455": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2456": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2459": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2460": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2462": {
+   "periode": "uændret",
+   "rolle": "ejer"
+  },
+  "R2465": {
+   "periode": "1645–",
+   "rolle": "panthaver"
+  },
+  "R2468": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2487": {
+   "periode": "–1648",
+   "rolle": "uændret"
+  },
+  "R2492": {
+   "periode": "1641–1663",
+   "rolle": "uændret"
+  },
+  "R2495": {
+   "periode": "–1667",
+   "rolle": "uændret"
+  },
+  "R2499": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2500": {
+   "periode": "1698–",
+   "rolle": "uændret"
+  },
+  "R2509": {
+   "periode": "uændret",
+   "rolle": "panthaver"
+  },
+  "R2512": {
+   "periode": "uændret",
+   "rolle": "forpagter"
+  },
+  "R2513": {
+   "periode": "uændret",
+   "rolle": "forpagter"
+  },
+  "R2541": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2543": {
+   "periode": "–1684",
+   "rolle": "uændret"
+  },
+  "R2552": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2555": {
+   "periode": "–1708",
+   "rolle": "uændret"
+  },
+  "R2556": {
+   "periode": "–1728",
+   "rolle": "uændret"
+  },
+  "R2558": {
+   "periode": "1723",
+   "rolle": "uændret"
+  },
+  "R2563": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2613": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2615": {
+   "periode": "1845",
+   "rolle": "uændret"
+  },
+  "R2616": {
+   "periode": "1865",
+   "rolle": "uændret"
+  },
+  "R2618": {
+   "periode": "1845",
+   "rolle": "uændret"
+  },
+  "R2642": {
+   "periode": "1929–",
+   "rolle": "medejer"
+  },
+  "R2645": {
+   "periode": "1764–",
+   "rolle": "uændret"
+  },
+  "R2679": {
+   "periode": "uændret",
+   "rolle": "medejer"
+  },
+  "R2681": {
+   "periode": "–1441",
+   "rolle": "uændret"
+  },
+  "R3878": {
+   "periode": "1845",
+   "rolle": "uændret"
+  },
+  "R3879": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R3880": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R3904": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R3906": {
+   "periode": "1865",
+   "rolle": "uændret"
+  },
+  "R1268": {
+   "periode": "1891",
+   "rolle": "uændret"
+  },
+  "R2406": {
+   "periode": "1445–",
+   "rolle": "uændret"
+  },
+  "R2407": {
+   "periode": "–1378",
+   "rolle": "uændret"
+  },
+  "R2443": {
+   "periode": "1561",
+   "rolle": "uændret"
+  },
+  "R2464": {
+   "periode": "–1635",
+   "rolle": "uændret"
+  },
+  "R2473": {
+   "periode": "1606",
+   "rolle": "uændret"
+  },
+  "R2474": {
+   "periode": "1608",
+   "rolle": "uændret"
+  },
+  "R2482": {
+   "periode": "1622–",
+   "rolle": "uændret"
+  },
+  "R2485": {
+   "periode": "–1668",
+   "rolle": "uændret"
+  },
+  "R2486": {
+   "periode": "–1643",
+   "rolle": "uændret"
+  },
+  "R2490": {
+   "periode": "1652–",
+   "rolle": "uændret"
+  },
+  "R2503": {
+   "periode": "1712–38",
+   "rolle": "uændret"
+  },
+  "R2506": {
+   "periode": "1731–",
+   "rolle": "uændret"
+  },
+  "R2507": {
+   "periode": "1754–63",
+   "rolle": "uændret"
+  },
+  "R2538": {
+   "periode": "1675-92",
+   "rolle": "uændret"
+  },
+  "R2539": {
+   "periode": "1689",
+   "rolle": "uændret"
+  },
+  "R2540": {
+   "periode": "1692",
+   "rolle": "uændret"
+  },
+  "R2542": {
+   "periode": "–1719",
+   "rolle": "uændret"
+  },
+  "R2544": {
+   "periode": "1692-97",
+   "rolle": "uændret"
+  },
+  "R2546": {
+   "periode": "-1705",
+   "rolle": "uændret"
+  },
+  "R2547": {
+   "periode": "1695",
+   "rolle": "uændret"
+  },
+  "R2549": {
+   "periode": "-1699",
+   "rolle": "uændret"
+  },
+  "R2550": {
+   "periode": "1684-1707",
+   "rolle": "uændret"
+  },
+  "R2551": {
+   "periode": "1716",
+   "rolle": "uændret"
+  },
+  "R2553": {
+   "periode": "1692-97",
+   "rolle": "uændret"
+  },
+  "R2554": {
+   "periode": "1722",
+   "rolle": "uændret"
+  },
+  "R2559": {
+   "periode": "1728",
+   "rolle": "uændret"
+  },
+  "R2560": {
+   "periode": "1735-50",
+   "rolle": "uændret"
+  },
+  "R2561": {
+   "periode": "1753",
+   "rolle": "uændret"
+  },
+  "R2564": {
+   "periode": "1701",
+   "rolle": "uændret"
+  },
+  "R2567": {
+   "periode": "1732",
+   "rolle": "uændret"
+  },
+  "R2568": {
+   "periode": "1736",
+   "rolle": "uændret"
+  },
+  "R2569": {
+   "periode": "1736",
+   "rolle": "uændret"
+  },
+  "R2574": {
+   "periode": "1755–",
+   "rolle": "uændret"
+  },
+  "R2575": {
+   "periode": "1757",
+   "rolle": "uændret"
+  },
+  "R2577": {
+   "periode": "til 1780",
+   "rolle": "uændret"
+  },
+  "R2578": {
+   "periode": "—1771",
+   "rolle": "uændret"
+  },
+  "R2579": {
+   "periode": "1660–1672",
+   "rolle": "uændret"
+  },
+  "R2580": {
+   "periode": "1673–84",
+   "rolle": "uændret"
+  },
+  "R2581": {
+   "periode": "1673",
+   "rolle": "uændret"
+  },
+  "R2582": {
+   "periode": "—1674",
+   "rolle": "uændret"
+  },
+  "R2583": {
+   "periode": "1683",
+   "rolle": "uændret"
+  },
+  "R2586": {
+   "periode": "1690",
+   "rolle": "uændret"
+  },
+  "R2587": {
+   "periode": "1692",
+   "rolle": "uændret"
+  },
+  "R2588": {
+   "periode": "1708",
+   "rolle": "uændret"
+  },
+  "R2589": {
+   "periode": "1729",
+   "rolle": "uændret"
+  },
+  "R2590": {
+   "periode": "1722",
+   "rolle": "uændret"
+  },
+  "R2591": {
+   "periode": "1731",
+   "rolle": "uændret"
+  },
+  "R2592": {
+   "periode": "1736",
+   "rolle": "uændret"
+  },
+  "R2593": {
+   "periode": "1725",
+   "rolle": "uændret"
+  },
+  "R2594": {
+   "periode": "1727",
+   "rolle": "uændret"
+  },
+  "R2595": {
+   "periode": "1728",
+   "rolle": "uændret"
+  },
+  "R2596": {
+   "periode": "1728",
+   "rolle": "uændret"
+  },
+  "R2609": {
+   "periode": "1775",
+   "rolle": "uændret"
+  },
+  "R2610": {
+   "periode": "1815",
+   "rolle": "uændret"
+  },
+  "R2611": {
+   "periode": "1775",
+   "rolle": "uændret"
+  },
+  "R2612": {
+   "periode": "1775",
+   "rolle": "uændret"
+  },
+  "R2614": {
+   "periode": "1827",
+   "rolle": "uændret"
+  },
+  "R2617": {
+   "periode": "1856",
+   "rolle": "uændret"
+  },
+  "R2620": {
+   "periode": "1851",
+   "rolle": "uændret"
+  },
+  "R2621": {
+   "periode": "1854",
+   "rolle": "uændret"
+  },
+  "R2644": {
+   "periode": "1762",
+   "rolle": "uændret"
+  },
+  "R2646": {
+   "periode": "1779",
+   "rolle": "uændret"
+  },
+  "R2647": {
+   "periode": "1782",
+   "rolle": "uændret"
+  },
+  "R2651": {
+   "periode": "1783",
+   "rolle": "uændret"
+  },
+  "R2655": {
+   "periode": "1802–1836",
+   "rolle": "ejer"
+  },
+  "R2661": {
+   "periode": "1840",
+   "rolle": "uændret"
+  },
+  "R2662": {
+   "periode": "1835",
+   "rolle": "uændret"
+  },
+  "R2663": {
+   "periode": "1816",
+   "rolle": "uændret"
+  },
+  "R2664": {
+   "periode": "1842-51",
+   "rolle": "uændret"
+  },
+  "R2665": {
+   "periode": "1853-75",
+   "rolle": "uændret"
+  },
+  "R2682": {
+   "periode": "1468",
+   "rolle": "uændret"
+  },
+  "R3862": {
+   "periode": "1802–1836",
+   "rolle": "ejer"
+  },
+  "R3867": {
+   "periode": "1716",
+   "rolle": "uændret"
+  },
+  "R3875": {
+   "periode": "1735-50",
+   "rolle": "uændret"
+  },
+  "R3876": {
+   "periode": "1735-50",
+   "rolle": "uændret"
+  },
+  "R3881": {
+   "periode": "1827",
+   "rolle": "uændret"
+  },
+  "R3882": {
+   "periode": "1851",
+   "rolle": "uændret"
+  },
+  "R3885": {
+   "periode": "1445–",
+   "rolle": "uændret"
+  },
+  "R3886": {
+   "periode": "1840",
+   "rolle": "uændret"
+  },
+  "R3895": {
+   "periode": "1753",
+   "rolle": "uændret"
+  },
+  "R3896": {
+   "periode": "1725",
+   "rolle": "uændret"
+  },
+  "R3898": {
+   "periode": "1732",
+   "rolle": "uændret"
+  },
+  "R3899": {
+   "periode": "1853-75",
+   "rolle": "uændret"
+  },
+  "R3900": {
+   "periode": "1853-75",
+   "rolle": "uændret"
+  },
+  "R3902": {
+   "periode": "1701",
+   "rolle": "uændret"
+  },
+  "R3903": {
+   "periode": "1673–84",
+   "rolle": "uændret"
+  },
+  "R3905": {
+   "periode": "1728",
+   "rolle": "uændret"
+  },
+  "R419": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R422": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R498": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R827": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R837": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R857": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R991": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R992": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R995": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2405": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2411": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2422": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2434": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2436": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2437": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2439": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2442": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2448": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2449": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2467": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2483": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2488": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2502": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2548": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2562": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2573": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2625": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2626": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2627": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2628": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2637": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2638": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2639": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2640": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2641": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2675": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2676": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2678": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2680": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2684": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2685": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2688": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2689": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2691": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2692": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2693": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R2694": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  },
+  "R3884": {
+   "periode": "uændret",
+   "rolle": "uændret"
+  }
+ }
+}

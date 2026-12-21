@@ -11,8 +11,8 @@ const smal = vi.hoisted(() => ({ v: false }));
 vi.mock('../../useSmalSkaerm', () => ({ useSmalSkaerm: () => smal.v }));
 
 type OpsatProps = { aktiv?: HovedpunktAktiv; visRedaktion?: boolean; onVaelg?: (s: string) => void; sti?: string;
-  onPersoner?: () => void; onSlaegtskab?: () => void; spion?: (a: boolean, retur?: boolean, aabner?: HTMLElement | null) => void; ekstra?: ReactNode };
-function Opsat({ aktiv = null, visRedaktion = false, onVaelg = vi.fn(), sti = '/', onPersoner = vi.fn(), onSlaegtskab = vi.fn(), spion, ekstra }: OpsatProps) {
+  onPersoner?: () => void; onSlaegtskab?: () => void; onMinSide?: () => void; spion?: (a: boolean, retur?: boolean, aabner?: HTMLElement | null) => void; ekstra?: ReactNode };
+function Opsat({ aktiv = null, visRedaktion = false, onVaelg = vi.fn(), sti = '/', onPersoner = vi.fn(), onSlaegtskab = vi.fn(), onMinSide = vi.fn(), spion, ekstra }: OpsatProps) {
   const [aaben, setAaben] = useState(false);
   const knap = useRef<HTMLButtonElement>(null);
   return (
@@ -20,7 +20,7 @@ function Opsat({ aktiv = null, visRedaktion = false, onVaelg = vi.fn(), sti = '/
       <Sidehoved aktiv={aktiv} menuAaben={aaben} menuKnap={knap} sti={sti} ekstra={ekstra}
         setMenuAaben={(a, retur, aabner) => { spion?.(a, retur, aabner); setAaben(a); if (!a && retur) knap.current?.focus(); }}
         slaegter={SLAEGTER} senestSlaegt={null} aktivSlaegt={null} onVaelgSlaegt={onVaelg}
-        onPersoner={onPersoner} onSlaegtskab={onSlaegtskab} onForside={vi.fn()}
+        onPersoner={onPersoner} onSlaegtskab={onSlaegtskab} onMinSide={onMinSide} onForside={vi.fn()}
         loggetInd={false} onLogin={vi.fn()} onLogout={vi.fn()} visRedaktion={visRedaktion} />
       <p>Udenfor</p>
     </>
@@ -35,6 +35,34 @@ describe('Sidehoved', () => {
     expect(screen.getByRole('link', { name: 'Slægtskab' }).getAttribute('href')).toBe('/slaegtskab');
     expect(screen.queryByText(/Historie/)).toBeNull();
     expect(screen.queryByText(/kommer/i)).toBeNull();
+  });
+
+  it('»Min side« er et link for alle (også ikke-loggede) og markeres aktivt', () => {
+    const onMinSide = vi.fn();
+    const { unmount } = render(<Opsat onMinSide={onMinSide} />);
+    const link = screen.getByRole('link', { name: 'Min side' });
+    expect(link.getAttribute('href')).toBe('/min-side');
+    expect(link.getAttribute('aria-current')).toBeNull();
+    fireEvent.click(link);
+    expect(onMinSide).toHaveBeenCalled();
+    unmount();
+    render(<Opsat aktiv="minSide" />);
+    expect(screen.getByRole('link', { name: 'Min side' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('smal skærm: »Min side« står i mobilmenuen og lukker den ved klik', () => {
+    smal.v = true;
+    try {
+      const onMinSide = vi.fn();
+      render(<Opsat onMinSide={onMinSide} />);
+      expect(screen.queryByRole('link', { name: 'Min side' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+      const link = screen.getByRole('link', { name: 'Min side' });
+      expect(link.getAttribute('href')).toBe('/min-side');
+      fireEvent.click(link);
+      expect(onMinSide).toHaveBeenCalled();
+      expect(screen.queryByRole('link', { name: 'Min side' })).toBeNull();
+    } finally { smal.v = false; }
   });
 
   it('»Redaktion ↗« kun for redaktionen', () => {
@@ -99,6 +127,8 @@ describe('Sidehoved på smal skærm (fase 9)', () => {
   beforeEach(() => { smal.v = true; vi.mocked(navigate).mockClear(); });
   afterEach(() => { smal.v = false; });
   const menu = () => screen.getByRole('button', { name: 'Menu' });
+  const KRYDS = 'M5 5l10 10M15 5 5 15'; const STREGER = 'M3 6h14M3 10h14M3 14h14';
+  const ikon = () => menu().querySelector('path')?.getAttribute('d');
 
   it('én række: forsiden, »Din plads« og menuknappen — hovedmenu og søgefelt først, når menuen åbnes', () => {
     render(<Opsat ekstra={<span>LC</span>} />);
@@ -153,10 +183,12 @@ describe('Sidehoved på smal skærm (fase 9)', () => {
     expect(screen.getByLabelText('Find slægt')).toBeTruthy();
     expect(menu().getAttribute('aria-expanded')).toBe('true');
     expect(menu().getAttribute('aria-controls')).toBe('slaegter-menu');
+    expect(ikon()).toBe(KRYDS); // knappen lukker vælgeren, så den viser et kryds (#356)
     fireEvent.click(menu()); // lukker slægtsvælgeren, åbner ikke menuen
     expect(screen.queryByLabelText('Find slægt')).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'Hovedmenu' })).toBeNull();
     expect(menu().getAttribute('aria-expanded')).toBe('false');
+    expect(ikon()).toBe(STREGER);
   });
 
   it('åbning af menuen lukker en åben slægtsvælger (fx fra »Skift slægt«)', () => {
@@ -167,7 +199,7 @@ describe('Sidehoved på smal skærm (fase 9)', () => {
       return <Sidehoved aktiv={null} menuAaben={aaben} menuKnap={knap} sti="/"
         setMenuAaben={(a, r, o) => { spion(a, r, o); setAaben(a); }}
         slaegter={SLAEGTER} senestSlaegt={null} aktivSlaegt={null} onVaelgSlaegt={vi.fn()}
-        onPersoner={vi.fn()} onSlaegtskab={vi.fn()} onForside={vi.fn()}
+        onPersoner={vi.fn()} onSlaegtskab={vi.fn()} onMinSide={vi.fn()} onForside={vi.fn()}
         loggetInd={false} onLogin={vi.fn()} onLogout={vi.fn()} visRedaktion={false} />;
     }
     render(<MedAabenVaelger />);

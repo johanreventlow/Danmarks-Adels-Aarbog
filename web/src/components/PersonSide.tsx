@@ -4,7 +4,7 @@
 // slægten og handlingerne.
 //
 // Fra stamtræets panel (fase 5b, projektejeren 12/11): livsrejsen (minikort, kun når personen har steder),
-// »Det er mig« (lokalt i browseren, intet login) og »Vis i præsensliste« (kun redaktionen).
+// og »Vis i præsensliste« + »Åbn i redaktionen« (kun redaktionen). »Det er mig« vælges nu på Min side.
 //
 // Medlemslaget (fase 8, tegningen »… lag for indloggede medlemmer«) får faste pladser i samme layout:
 // slægtskab som kontekst over navnet (SlaegtskabsLinje, beregnet ud fra »Det er mig« og ikke ud fra login),
@@ -22,10 +22,10 @@ import { kunIAeldreTekst, type KunIAeldreTekst } from '../data/kunIAeldre';
 import { mediaCaption, portraetTilpasning, type MediaItem } from '../data/media';
 import type { PersonDetailData } from '../data/public';
 import type { Model } from '../data/types';
-import { bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, lifeJourney, parSkilsmisse, vielsePraecision, type UdgaveChip } from '@daa/core';
-import { hentVielsesDatoer } from '../data/vielser';
+import { fejlpostSpejl, bogensNummer, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, lifeJourney, parSkilsmisse, skilsmisseNoterPrAegtefaelle, udgaveUenighed, vielseVisningPrAegtefaelle, type ParKilder, type UdgaveChip, type VielsesSted } from '@daa/core';
+import { hentParKilder, hentVielsesDatoer, hentVielsesSteder } from '../data/vielser';
 import { NarrativRenderer } from './NarrativRenderer';
-import { PersonFakta } from './PersonFakta';
+import { FaktaPladsholder, PersonFakta } from './PersonFakta';
 import { SlaegtskabsLinje } from './SlaegtskabsLinje';
 import { slaegtskabsKontekst } from '../data/slaegtskab';
 import { byggFokusRaekker } from '../data/fokusTrae';
@@ -43,16 +43,16 @@ const FOERSTE_EMBEDER = 7;
 const FOERSTE_GODSER = 6;
 
 export function PersonSide({ model, focusId, detail, detailError, onRetry, onVisPerson, onFindSlaegtskab, onSlaegt,
-  loggetInd, onLogin, erBogmaerket, onToggleBogmaerke, geoLoading = false, erMig = false, onToggleMig, onVisPraesens, meId = null }: {
+  loggetInd, onLogin, erBogmaerket, onToggleBogmaerke, geoLoading = false, onVisPraesens, redaktionHref, meId = null }: {
   model: Model; focusId: string; detail: PersonDetailData | null; detailError: string | null; onRetry: () => void;
   onVisPerson: (id: string) => void; // familie og biografiens personlinks (→ /person/<id>)
   onFindSlaegtskab: () => void;
   onSlaegt: (slug: string) => void;
   loggetInd: boolean; onLogin: () => void; erBogmaerket: boolean; onToggleBogmaerke: () => void;
   geoLoading?: boolean; // geo hentes dovent; minikortet vises først, når hentningen er færdig (intet flimmer)
-  erMig?: boolean; onToggleMig?: () => void;
   onVisPraesens?: () => void; // kun redaktionen (præsenslisten kræver i dag rollen)
-  meId?: string | null; // »Det er mig« (kanonisk); null → ingen slægtskabslinje over navnet
+  redaktionHref?: string; // kun redaktionen: adressen på personen i redaktionen; gæster får aldrig linket
+  meId?: string | null; // »Det er mig« (kanonisk, vælges på Min side); null → ingen slægtskabslinje over navnet
 }) {
   const v = usePersonVisning(model, focusId, detail);
   const [visAlleEmbeder, setVisAlleEmbeder] = useState(false);
@@ -69,24 +69,30 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   // venter på den; mangler den (ingen vielse, fejl), står der bare ingen ⚭.
   const aegteskaber = useMemo(() => familieIderForPerson(model.indexes, focusId).aegteskaber, [model, focusId]);
   const familieNoegle = aegteskaber.map((a) => a.familyId).sort().join(',');
-  const [vielseBySpouse, setVielseBySpouse] = useState<Record<string, string>>({});
+  // #737: vielsesstedet hentes for sig (tolerant: fejl giver ingen sted, datoen står alene); core vælger nyeste udgaves
+  // sted og skriver noter om andre udgavers uenige sted. Begge svar nulstilles ved ny person, og sene svar droppes.
+  const [vielseByFam, setVielseByFam] = useState<Record<string, string>>({});
+  const [vielseSteder, setVielseSteder] = useState<Record<string, VielsesSted>>({});
+  // Datoernes udgaver (tolerant: fejl giver ingen noter), så en anden udgaves uenige vielses- eller skilsmissedato nævnes.
+  const [parKilder, setParKilder] = useState<Record<string, ParKilder>>({});
   useEffect(() => {
     let aktuel = true;
-    setVielseBySpouse({});
+    setVielseByFam({});
+    setVielseSteder({});
+    setParKilder({});
     if (!familieNoegle) return;
-    void hentVielsesDatoer(familieNoegle.split(',')).then((byFam) => {
-      if (!aktuel) return;
-      const ud: Record<string, string> = {};
-      // Står parret i flere familier (sammenfoldet på tværs af udgaver), vinder den mest præcise dato.
-      for (const a of aegteskaber) {
-        const t = byFam[a.familyId];
-        if (a.spouseId && t && vielsePraecision(t) > vielsePraecision(ud[a.spouseId] ?? '')) ud[a.spouseId] = t;
-      }
-      setVielseBySpouse(ud);
-    });
+    const ider = familieNoegle.split(',');
+    void hentVielsesDatoer(ider).then((byFam) => { if (aktuel) setVielseByFam(byFam); });
+    void hentVielsesSteder(ider).then((steder) => { if (aktuel) setVielseSteder(steder); });
+    void hentParKilder(ider).then((kilder) => { if (aktuel) setParKilder(kilder); });
     return () => { aktuel = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- familieNoegle bærer aegteskaber's familie-id'er
   }, [familieNoegle]);
+  const vielseVisning = useMemo(
+    () => vielseVisningPrAegtefaelle(aegteskaber, vielseByFam, vielseSteder, model.udgaver ?? [], parKilder),
+    [aegteskaber, vielseByFam, vielseSteder, model.udgaver, parKilder]);
+  const skiltNoter = useMemo(
+    () => skilsmisseNoterPrAegtefaelle(model, focusId, aegteskaber, model.udgaver ?? [], parKilder),
+    [model, focusId, aegteskaber, parKilder]);
   // Statuslinjen under årene (spec 2026-11-27): ét sted for titel, adelsnavn og ægteskabstitel. Hof-/rangtitler kommer
   // fra titel-fakta og embedsroller, så de er først med, når detaljerne er hentet (null før). Folgesvend
   // giver kun detaljen videre, når den er hentet for netop focusId. Før det tidlige return (hooks i fast rækkefølge).
@@ -99,6 +105,8 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
   const p = v.p;
   if (!p) return null;
   const kunI = kunIAeldreTekst(model, focusId);
+  // Udgaverne er uenige om en af forældrene (fx moderen): begge nævnes, hver med sin udgave, og mærket står én gang.
+  const foraeldreUenighed = udgaveUenighed(model, focusId);
   // Et barn, der kun står i en anden udgave, er et link, når den udgave er valgt i udgavevælgeren (projektejeren
   // 2026-11-23, valg A); ellers grå tekst med mærket. Kan siden slet ikke vælge barnets udgave (ingen vælger, eller
   // vælgeren har ikke den udgave), forbliver det et link, så barnet aldrig bliver uden adgang.
@@ -139,30 +147,29 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
     </>
   );
   // Handlingerne: højre spalte på bred skærm, lige under navnet på telefonen (fase 9, tegningen »Mobil – personside«).
-  // Samme knapper begge steder, aldrig to gange — DOM-rækkefølgen er tab-rækkefølgen.
+  // Samme knapper begge steder, aldrig to gange — DOM-rækkefølgen er tab-rækkefølgen. Telefonen sætter den primære
+  // handling først (fase 9-planen): Vis i stamtræet, Find slægtskab + Del, så bogmærket (#356).
+  const bogmaerke = loggetInd && (
+    <button type="button" aria-pressed={erBogmaerket} onClick={onToggleBogmaerke}
+      style={{ ...knap, border: `1px solid ${erBogmaerket ? T.bordeaux : T.lineStrong}`, background: erBogmaerket ? T.bordeauxTint : T.surfaceRaised, color: erBogmaerket ? T.bordeaux : T.ink }}>
+      {erBogmaerket ? 'Gemt i bogmærker' : 'Gem i bogmærker'}
+    </button>
+  );
   const handlinger = (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {loggetInd && (
-        <button type="button" aria-pressed={erBogmaerket} onClick={onToggleBogmaerke}
-          style={{ ...knap, border: `1px solid ${erBogmaerket ? T.bordeaux : T.lineStrong}`, background: erBogmaerket ? T.bordeauxTint : T.surfaceRaised, color: erBogmaerket ? T.bordeaux : T.ink }}>
-          {erBogmaerket ? 'Gemt i bogmærker' : 'Gem i bogmærker'}
-        </button>
-      )}
+      {!smal && bogmaerke}
       <Link href={stamtraePath(slaegt?.slug ?? STANDARD_SLAEGT, focusId)} style={{ ...knap, background: T.bordeaux, color: T.onBordeaux, border: 0, textDecoration: 'none' }}>Vis i stamtræet</Link>
       <div style={{ display: 'flex', gap: 10 }}>
         {/* Knap, ikke link: personen kommer først i slægtskabets adresse i fase 6. */}
         <Link href={slaegtskabPath(focusId)} onNavigate={onFindSlaegtskab} style={{ ...knap, flex: 1, textDecoration: 'none' }}>Find slægtskab</Link>
         <button type="button" onClick={() => { void kopier(); }} style={{ ...knap, flex: 1 }}>{smal ? 'Del' : 'Kopiér link'}</button>
       </div>
-      {onToggleMig && (
-        <button type="button" aria-pressed={erMig} onClick={onToggleMig}
-          title={erMig ? 'Fjern markeringen af dig' : 'Markér denne person som dig (gemmes kun i denne browser)'}
-          style={{ ...knap, border: `1px solid ${erMig ? T.bordeaux : T.lineStrong}`, background: erMig ? T.bordeauxTint : T.surfaceRaised, color: erMig ? T.bordeaux : T.ink }}>
-          {erMig ? 'Det er dig' : 'Det er mig'}
-        </button>
-      )}
+      {smal && bogmaerke}
       {onVisPraesens && (
         <button type="button" onClick={onVisPraesens} style={{ ...tekstKnap, alignSelf: 'flex-start', ...(smal ? { minHeight: 44 } : null) }}>Vis i præsensliste</button>
+      )}
+      {redaktionHref && (
+        <Link href={redaktionHref} style={{ ...tekstKnap, alignSelf: 'flex-start', textDecoration: 'none', ...(smal ? { minHeight: 44, display: 'inline-flex', alignItems: 'center' } : null) }}>Åbn i redaktionen</Link>
       )}
       <p role="status" aria-live="polite" style={{ margin: 0, minHeight: 20, fontSize: 13, color: kopieret === 'fejl' ? T.danger : T.inkMuted }}>
         {kopieret === 'kopieret' ? 'Linket er kopieret.' : kopieret === 'fejl' ? 'Linket kunne ikke kopieres. Kopiér adressen fra browserens adresselinje.' : ''}
@@ -201,7 +208,20 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                 </div>
               </div>
             ) : navneblok}
-            {kunI && <p style={{ margin: 0, fontSize: 13.5, color: T.inkMuted }}>{kunI.linje}</p>}
+            {kunI && (kunI.fejl && kunI.rigtigId
+              ? (
+                <p style={{ margin: 0, fontSize: 13.5, color: T.danger }}>
+                  {kunI.linje}{' '}
+                  <Link href={personPath(kunI.rigtigId)} onNavigate={() => onVisPerson(kunI.rigtigId!)} style={{ color: T.danger, textDecoration: 'underline' }}>{model.byId[kunI.rigtigId]?.name ?? 'Se den rigtige post'}</Link>
+                </p>
+              )
+              : <p style={{ margin: 0, fontSize: 13.5, color: T.inkMuted }}>{kunI.linje}</p>)}
+            {fejlpostSpejl(model, focusId).map((s) => (
+              <p key={s.fejlId} style={{ margin: 0, fontSize: 13.5, color: T.inkMuted }}>
+                {s.tekst}{' '}
+                <Link href={personPath(s.fejlId)} onNavigate={() => onVisPerson(s.fejlId)} style={{ color: T.inkMuted, textDecoration: 'underline' }}>{model.byId[s.fejlId]?.name ?? 'Se fejlposten'}</Link>
+              </p>
+            ))}
             {v.tidligereUdgave && <p style={{ margin: 0, fontSize: 13, color: T.inkMuted }}>Du ser en tidligere udgave.</p>}
             {v.linjeNoter.map((n) => <p key={n} style={{ margin: 0, fontSize: 13, color: T.inkMuted }}>{n}</p>)}
           </header>
@@ -214,9 +234,11 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
             </Tilstand>
           ) : (
             <>
-              {/* Fakta med kilde (6e-1) på medlemslagets fakta-plads. */}
+              {/* Fakta med kilde (6e-1) på medlemslagets fakta-plads. Under hentning holdes pladsen (#607 pkt 3a); rækkerne
+                  anslås ud fra modellen: navnet, og fødsel, død og titel, når modellen kender dem. */}
+              {henter && <div><FaktaPladsholder raekker={Math.max(2, 1 + [p.foedtTekst, p.doedTekst, p.title].filter(Boolean).length)} /></div>}
               {detail && (detail.factsError || (v.faktaVisning && (v.faktaVisning.linjer.length > 0 || v.faktaVisning.kunI.length > 0))) && (
-                <div><PersonFakta visning={v.faktaVisning} error={detail.factsError} /></div>
+                <div><PersonFakta visning={v.faktaVisning} error={detail.factsError} foedtISlaegten={foedtISlaegten(model, focusId)} koen={p.koen ?? null} /></div>
               )}
               <Sektion titel="Biografi" vis={henter || v.vaelger.form !== 'skift' && (!!v.bioText || v.vaelger.form === 'chips')}>
                 {henter ? <Henter /> : v.bioText ? (
@@ -239,11 +261,16 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
             <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: smal ? 'minmax(0, 1fr)' : 'minmax(0, 140px) minmax(0, 1fr)', gap: smal ? '4px 0' : '10px 20px', fontSize: 15, lineHeight: '22px' }}>
               <dt style={dtStil}>Forældre</dt>
               <dd style={{ margin: 0 }}>
-                {v.parents.length ? v.parents.map((pa) => (
-                  <div key={pa.id}>
-                    <PersonLink id={pa.id} navn={pa.name} aar={pa.years} konf={konfOrd(focusId, pa.id)} onVis={onVisPerson} />
-                  </div>
-                )) : <Mangel>Ikke angivet i Aarbogen.</Mangel>}
+                {v.parents.length ? v.parents.map((pa) => {
+                  const uenig = foraeldreUenighed?.foraeldre.find((f) => f.id === pa.id);
+                  return (
+                    <div key={pa.id}>
+                      {/* En udgave-uenig forælder får udgaven i stedet for »omstridt«: mærket nedenfor siger hvorfor. */}
+                      <PersonLink id={pa.id} navn={pa.name} aar={pa.years} udgave={uenig ? `ifølge ${uenig.udgaver || 'én udgave'}` : undefined} konf={uenig ? undefined : konfOrd(focusId, pa.id)} onVis={onVisPerson} />
+                    </div>
+                  );
+                }) : <Mangel>Ikke angivet i Aarbogen.</Mangel>}
+                {foraeldreUenighed && <div><Maerke tekst={foraeldreUenighed.maerke} titel={foraeldreUenighed.linje} /></div>}
               </dd>
               {/* »Gift med« og »Børn« kun, når de har indhold (projektejeren 19/11): et barn, der døde ungt, skal ikke have
                   »Intet ægteskab angivet« eller »Ingen børn angivet«. En gift person uden børn får stadig »Ingen børn«.
@@ -253,7 +280,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
               <dd style={{ margin: 0 }}>
                 {v.spouses.map((sp, i) => (
                   <div key={(sp.id ?? sp.name) + i}>
-                    {sp.id ? <PersonLink id={sp.id} navn={sp.name} aar={model.byId[sp.id]?.years} vielse={vielseBySpouse[sp.id]} skilt={skiltTekst(sp.id)} onVis={onVisPerson} /> : <span style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 600 }}>{sp.name}</span>}
+                    {sp.id ? <PersonLink id={sp.id} navn={sp.name} aar={model.byId[sp.id]?.years} vielse={vielseVisning[sp.id]?.tekst} noter={[...(vielseVisning[sp.id]?.noter ?? []), ...(skiltNoter[sp.id] ?? [])]} skilt={skiltTekst(sp.id)} onVis={onVisPerson} /> : <span style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 600 }}>{sp.name}</span>}
                   </div>
                 ))}
               </dd>
@@ -272,9 +299,21 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                         )}
                         {!g.aegteskab && fam?.boerneNote && <Mangel>{fam.boerneNote}</Mangel>}
                         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                          {g.boern.map(({ person: c }) => {
+                          {g.boern.map(({ person: c, udgaveUenig }) => {
                             const barnKunI = kunIAeldreTekst(model, c.id);
-                            return <li key={c.id}><PersonLink id={c.id} navn={c.name} aar={c.years} konf={konfOrd(c.id, focusId)} kunI={barnKunI} aktiv={barnErAktivt(barnKunI)} onVis={onVisPerson} /></li>;
+                            return (
+                              <li key={c.id}>
+                                {/* På en udgave-uenig mors egen side er kanten omstridt; mærket nedenfor siger hvorfor, så ordet udelades. */}
+                                <PersonLink id={c.id} navn={c.name} aar={c.years} konf={udgaveUenig ? undefined : konfOrd(c.id, focusId)} kunI={barnKunI} aktiv={barnErAktivt(barnKunI)} onVis={onVisPerson} />
+                                {/* Udgaverne knytter barnet til hvert sit ægteskab: det står under begge, med hvad hver udgave siger. */}
+                                {udgaveUenig && (
+                                  <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 10px', marginLeft: 10 }}>
+                                    <Maerke tekst={udgaveUenig.kortMaerke} titel={udgaveUenig.linje} />
+                                    <span style={{ fontSize: 13, color: T.inkMuted }}>{udgaveUenig.linje}</span>
+                                  </span>
+                                )}
+                              </li>
+                            );
                           })}
                         </ul>
                       </div>
@@ -314,6 +353,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                     {visteGodser.map((e) => (
                       <li key={e.id} style={{ padding: '9px 0', borderTop: `1px solid ${T.line}` }}>
                         <Link href={estatePath(e.id)} style={{ color: T.bordeaux }}>{e.navn}</Link>
+                        {e.perioder && <span style={{ color: T.inkMuted }}>{' '}{e.perioder}</span>}
                       </li>
                     ))}
                     {v.godser.length > FOERSTE_GODSER && (
@@ -382,7 +422,7 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
 
           {slaegt && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: radius.card, padding: 20 }}>
-              <SlaegtsMaerke slaegt={slaegt} size={56} monogram={
+              <SlaegtsMaerke slaegt={slaegt} linjeIder={v.hovedLinjeIder} size={56} monogram={
                 <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: '50%', border: '1px solid rgba(136,26,51,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 20, fontWeight: 600, color: T.bordeaux }}>{slaegt.navn[0]}</span>
               } />
               <p style={{ margin: 0, fontSize: 13.5, lineHeight: '20px', color: T.inkSecondary }}>Slægten {slaegt.navn}{linjeNavne.length ? ` · ${linjeNavne.join(', ')}` : ''}</p>
@@ -428,7 +468,12 @@ function Henter() {
   return <p style={{ margin: 0, fontSize: 14, color: T.inkMuted }}>Henter …</p>;
 }
 
-function PersonLink({ id, navn, aar, vielse, skilt, konf, kunI, aktiv = true, onVis }: { id: string; navn: string; aar?: string; vielse?: string; skilt?: string; konf?: string; kunI?: KunIAeldreTekst | null; aktiv?: boolean; onVis: (id: string) => void }) {
+// Mærke i samme stil som konf/kunI i PersonLink (fx »Udgaverne er uenige«); titlen forklarer.
+function Maerke({ tekst, titel }: { tekst: string; titel?: string }) {
+  return <span title={titel} style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: T.goldInk }}>{tekst}</span>;
+}
+
+function PersonLink({ id, navn, aar, vielse, noter, skilt, udgave, konf, kunI, aktiv = true, onVis }: { id: string; navn: string; aar?: string; vielse?: string; noter?: string[]; skilt?: string; udgave?: string; konf?: string; kunI?: KunIAeldreTekst | null; aktiv?: boolean; onVis: (id: string) => void }) {
   return (
     <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 10px' }}>
       {aktiv
@@ -436,10 +481,12 @@ function PersonLink({ id, navn, aar, vielse, skilt, konf, kunI, aktiv = true, on
         : <span style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 600, color: T.inkMuted }}>{navn}</span>}
       {/* Vielsen efter ægtefællens livsdatoer, adskilt med komma, så den ikke læses som hendes livsdato, og navnene
           holder linje (projektejeren 2026-11-24; »foran navnet« forskød navnene). */}
-      {(aar || vielse || skilt) && <span style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{[aar, vielse, skilt].filter(Boolean).join(', ')}</span>}
+      {(aar || vielse || skilt || udgave) && <span style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{[aar, vielse, skilt, udgave].filter(Boolean).join(', ')}</span>}
       {/* Usikkert slægtskab vises med ordet, aldrig skjult (invariant 7). */}
       {konf && <span style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: T.danger }}>{konf}</span>}
-      {kunI && <span title={kunI.forklaring} style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: T.goldInk }}>{kunI.maerke}</span>}
+      {kunI && <span title={kunI.forklaring} style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: kunI.fejl ? T.danger : T.goldInk }}>{kunI.maerke}</span>}
+      {/* #737: en anden udgaves uenige vielsessted, vielsesdato eller skilsmissedato, med samme ordlyd som noterne under personens fakta. */}
+      {noter?.map((n) => <span key={n} style={{ flexBasis: '100%', fontFamily: T.sans, fontSize: 12, color: T.bordeaux, lineHeight: 1.35 }}>{n}</span>)}
     </span>
   );
 }

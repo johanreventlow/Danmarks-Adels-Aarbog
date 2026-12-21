@@ -1,8 +1,8 @@
 // Linje-metadata (titel/navn/våben) + dedikeret præsens-intro til Præsenslisten-visningen.
 // Sideordnet presens.ts (som holder levende-flag + overhoved-ankre) — eget ansvar, egen fil.
 import { supabase } from '../supabase';
-import { getAll, effektivtSlaegtsnavn } from '@daa/core';
-import { fetchObjectMedia, firstSignable, type MediaItem } from './media';
+import { getAll, effektivtSlaegtsnavn, vaabenFarve } from '@daa/core';
+import { fetchObjectMedia, fetchVaabenAfbildninger, type MediaItem } from './media';
 
 export type PresensLinjeInfo = { titel: string; slaegtsnavn: string | null; vaaben: MediaItem | null };
 
@@ -26,15 +26,20 @@ export function mapPresensLinjer(
   lineageRows: RawLineage[],
   vaabenRel: RawRelation[],
   mediaByArm: Map<string, MediaItem[]>,
+  andreMaerker: ReadonlySet<string> = new Set(),
 ): Record<string, PresensLinjeInfo> {
   const armIdByLineageId = new Map(vaabenRel.map((r) => [r.subjekt_id, r.objekt_id]));
+  const maerkeIder = new Set(andreMaerker);
+  for (const medier of mediaByArm.values()) {
+    for (const m of medier) if (m.maerke === true) maerkeIder.add(m.id);
+  }
   const out: Record<string, PresensLinjeInfo> = {};
   for (const l of lineageRows) {
     if (l.presens_kode == null) continue;
     const armId = armIdByLineageId.get(l.id);
     const media = armId != null ? mediaByArm.get(String(armId)) ?? [] : [];
     // Arvet, ikke råt: efter slægts-rod-migrationen er grenens egen slaegtsnavn NULL.
-    out[l.presens_kode] = { titel: l.navn, slaegtsnavn: effektivtSlaegtsnavn(lineageRows, l.id), vaaben: firstSignable(media) };
+    out[l.presens_kode] = { titel: l.navn, slaegtsnavn: effektivtSlaegtsnavn(lineageRows, l.id), vaaben: vaabenFarve(media, (m) => !!m.url, (m) => maerkeIder.has(m.id)) };
   }
   return out;
 }
@@ -51,7 +56,10 @@ export async function fetchPresensLinjer(): Promise<Record<string, PresensLinjeI
     : [];
   const armIds = vaabenRel.map((r) => r.objekt_id);
   const mediaByArm = await fetchObjectMedia('coat_of_arms', armIds);
-  return mapPresensLinjer(lineageRows, vaabenRel, mediaByArm);
+  const mediaIds = [...new Set([...mediaByArm.values()].flat().map((m) => Number(m.id)))];
+  const afbildninger = await fetchVaabenAfbildninger(mediaIds);
+  const maerkeIder = new Set(afbildninger.filter((r) => r.kvalifikator?.maerke === true).map((r) => String(r.subjekt_id)));
+  return mapPresensLinjer(lineageRows, vaabenRel, mediaByArm, maerkeIder);
 }
 
 type RawIntroNarr = { id: number; tekst: string | null; source: { slags: string | null } | null };

@@ -17,7 +17,7 @@ const klient = (tabeller: Record<string, Svar>, rpc: (navn: string, args: Record
 afterEach(() => { vi.unstubAllEnvs(); vi.resetModules(); });
 
 describe('forside/kilder', () => {
-  it.each(['../kilder', '../../feedAux', '../../haendelser'])('%s importerer ikke den env-bundne klient', async (modul) => {
+  it.each(['../kilder', '../kandidater', '../../feedAux', '../../haendelser'])('%s importerer ikke den env-bundne klient', async (modul) => {
     vi.stubEnv('VITE_SUPABASE_URL', '');
     vi.stubEnv('VITE_SUPABASE_ANON_KEY', '');
     await expect(import(/* @vite-ignore */ modul)).resolves.toBeTruthy();
@@ -49,12 +49,6 @@ describe('forside/kilder', () => {
     expect(await fetchInChunks([], run)).toEqual([]);
   });
 
-  it('hentPersonIder giver sorterede tal', async () => {
-    const { hentPersonIder } = await import('../kilder');
-    const sb = klient({ person: { data: [{ id: 12 }, { id: '3' }, { id: 7 }], error: null } });
-    expect(await hentPersonIder(sb as never)).toEqual([3, 7, 12]);
-  });
-
   it('hentPersonerMedBilledeRaa: kun personer bag billeder, gæsten kan se', async () => {
     const { hentPersonerMedBilledeRaa } = await import('../kilder');
     const sb = klient({
@@ -69,6 +63,26 @@ describe('forside/kilder', () => {
     const { hentPersonerMedBilledeRaa } = await import('../kilder');
     const sb = klient({ relation: { data: [{ subjekt_id: 1, objekt_id: 1 }], error: null }, media: { data: null, error: { message: 'timeout' } } });
     await expect(hentPersonerMedBilledeRaa(sb as never)).rejects.toBeTruthy();
+  });
+
+  it('hentNaevntSubjekter: et gods tæller kun som besiddelse; embeder tæller som før (#471)', async () => {
+    const { hentNaevntSubjekter } = await import('../kilder');
+    const sb = klient({
+      relation: { data: [
+        { subjekt_id: 1, objekt_type: 'estate', rolle: 'forpagter' }, // kun forpagter: ikke nævnt
+        { subjekt_id: 2, objekt_type: 'estate', rolle: 'ejer' },
+        { subjekt_id: 3, objekt_type: 'organisation', rolle: 'Kammerherre' },
+        { subjekt_id: 4, objekt_type: 'estate', rolle: 'lejer' },
+        { subjekt_id: 5, objekt_type: 'estate', rolle: 'Panthaver' },
+        { subjekt_id: 6, objekt_type: 'estate', rolle: null },
+      ], error: null },
+      story: { data: [{ subjekt_id: 4 }], error: null },
+    });
+    const [rel, haend, story] = await hentNaevntSubjekter(sb as never, { rows: [{ subjekt_id: 1 }] } as never);
+    expect(rel.map((r) => r.subjekt_id)).toEqual([2, 3, 5]);
+    // en forpagter/lejer med andre spor (hændelse, historie) er stadig nævnt gennem dem
+    expect(haend.map((r) => r.subjekt_id)).toEqual([1]);
+    expect(story.map((r) => r.subjekt_id)).toEqual([4]);
   });
 
   it('vaelgFeedBios udelader en kanonisk person med et fejlet alias', async () => {

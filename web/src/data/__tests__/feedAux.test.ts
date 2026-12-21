@@ -93,9 +93,10 @@ describe('fetchFeedBios', () => {
     expect(maks).toBeGreaterThan(1);
   });
   it('bidstørrelsen holder hvert kald langt under gæsteloftet', () => {
-    // Prod 2026-11-21: ~10 ms pr. id; 50 id'er à 3 parallelt gav maks 1,4 s (loft 3 s).
-    expect(FEED_BIO_IN_CHUNK).toBeLessThanOrEqual(50);
-    expect(FEED_BIO_PARALLEL).toBeLessThanOrEqual(3);
+    // Prod 2026-12-03: ~0,4 s fast + ~3 ms pr. id; 100 id'er à 2 parallelt gav maks 0,9 s (loft 3 s). Mål igen mod prod
+    // som gæst, før loftet her hæves (bid × samtidige bestemmer databasens samtidige arbejde).
+    expect(FEED_BIO_IN_CHUNK).toBeLessThanOrEqual(100);
+    expect(FEED_BIO_PARALLEL).toBeLessThanOrEqual(2);
   });
   it('vælger én v2-default på tværs af aliaser i forskellige bidder', async () => {
     const modelIds = Array.from({ length: FEED_BIO_IN_CHUNK + 1 }, (_, i) => String(i + 1));
@@ -140,11 +141,17 @@ describe('fetchFeedBios', () => {
 
     it('en bid, der bliver ved med at fejle: de andre bidders biografier beholdes, resultatet er ufuldstændigt', async () => {
       const spy = warn();
-      svarMed((ids) => ids.includes(FEED_BIO_IN_CHUNK + 1));
+      // Den første bid uden id 1 bliver ved med at fejle (også dens halvdele); uafhængigt af, hvordan id'erne sorteres i bidder.
+      let fejlBid: Set<number> | null = null;
+      svarMed((ids) => {
+        if (ids.includes(1)) return false;
+        fejlBid ??= new Set(ids);
+        return ids.every((id) => fejlBid!.has(id));
+      });
       const r = await hentFeedBios({}, modelIds);
       expect(r.komplet).toBe(false);
       expect(r.bioBy['1']).toBe('Tekst 1');
-      expect(r.bioBy[String(FEED_BIO_IN_CHUNK + 1)]).toBeUndefined();
+      expect(r.bioBy[String([...fejlBid!][0])]).toBeUndefined();
       expect(Object.keys(r.bioBy).length).toBeGreaterThan(FEED_BIO_IN_CHUNK);
       spy.mockRestore();
     });

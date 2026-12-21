@@ -1,0 +1,45 @@
+{
+  "source": {
+    "id": 2147483647,
+    "profile_id": "testslaegt-a-record_persona_create-v1",
+    "profile_sha256": "d3e94b236c68581b16e76c0b05d2741ffd6b7cbfddb4a106b2836686b693b381"
+  },
+  "expected_counts": {
+    "source_evidence": 0,
+    "person_creates": 0,
+    "canonical_delta": 0,
+    "record_persona_create": 2
+  },
+  "operations": [
+    {
+      "element_id": "record-persona-create:testslaegt-a:post-1",
+      "dependency_class": "record_persona_create",
+      "element_key": "{\"art\":\"gennemsyn\",\"noegle\":{\"klasse\":\"record_persona_create\",\"record_key\":\"testslaegt-a:post-1\"}}",
+      "source_record_key": "testslaegt-a:post-1",
+      "mention_id": "00000000-0000-4000-8000-000000000101",
+      "mention_text_sha256": "df22549e2007358e693e4001c0274dd6991991c16b9b71bb5f3e79faf7157488"
+    },
+    {
+      "element_id": "record-persona-create:testslaegt-a:post-2",
+      "dependency_class": "record_persona_create",
+      "element_key": "{\"art\":\"gennemsyn\",\"noegle\":{\"klasse\":\"record_persona_create\",\"record_key\":\"testslaegt-a:post-2\"}}",
+      "source_record_key": "testslaegt-a:post-2",
+      "mention_id": "00000000-0000-4000-8000-000000000102",
+      "mention_text_sha256": "19e88a6decb99c4b41fb0ef19f48356bf44114ad0c0ccd5e75efe9a9576d40c7"
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "7b75bbea053d1f5bdb67616b9d7b338f811ca5ecc50372a3f5acc3a212df134c"
+  },
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "ba2b53ee9bf74d80ff5c1b6aacf6d7ca1d82e7b50a79d0f0a246c6d9743fa2bf",
+    "database_preview_sha256": "5240fe757613c81dd99301fa5c2b7ad81c711e123f465505baf25cd5ec225276",
+    "afgoerelser": {
+      "skrevet": 2,
+      "sprunget_over": 0
+    }
+  },
+  "manifest_content_sha256": "ce5cfaf4cb3201b25ebee180232dd68c96be5a56078566ebbb0b6f6936d650cf"
+}

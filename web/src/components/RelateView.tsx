@@ -1,12 +1,14 @@
 // ---- Er vi i familie? (webredesign fase 6a, tegningen »Er vi i familie? (web)«) ----
 // De to valgte personer ligger i adressen (/slaegtskab?a=&b=), så resultatet kan deles og åbnes direkte.
 // Hver plads har sin egen personvælger (combobox); vejen er en liste af links til personsiderne.
-import { useId, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { computeRelationship, type RelationLine } from '@daa/core';
 import { T } from '../theme';
 import { Link } from '../Link';
 import { personPath, slaegtskabPath, stamtraePath } from '../data/nav';
-import { faellesAneTekst, personForslag, slaegtledTekst, vejTrin, type PersonForslag } from '../data/slaegtskab';
+import { faellesAneTekst, ingenForbindelseTekst, slaegtledTekst, vejTrin } from '../data/slaegtskab';
+import type { IngenForbindelse } from '../data/slaegtskab';
+import { PersonVaelger } from './PersonVaelger';
 import type { Model } from '../data/types';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 import { delLink, type DelUdfald } from '../data/delLink';
@@ -59,82 +61,26 @@ export function RelateView({ model, relA: relAUrl, relB, meId, slug, onVaelg }: 
       {!model ? <p style={{ margin: 0, fontSize: 15, color: T.inkMuted }}>Henter Aarbogen …</p>
         : !a || !b ? <p style={{ margin: 0, fontSize: 15, lineHeight: '24px', color: T.inkSecondary, maxWidth: '52em' }}>Vælg to personer for at se, om og hvordan Aarbogen forbinder dem.</p>
         : rel && <Resultat key={`${a.id}|${b.id}`} lines={rel.lines} found={rel.found}
-          aNavn={a.name} bNavn={b.name} delSti={slaegtskabPath(a.id, b.id)} slug={slug} smal={smal} />}
+          ingen={rel.found ? null : ingenForbindelseTekst(model, a.id, b.id)} aNavn={a.name} bNavn={b.name} delSti={slaegtskabPath(a.id, b.id)} slug={slug} smal={smal} />}
     </main>
   );
 }
 
-// Personvælger: et søgefelt med forslag (ARIA combobox). Feltet viser den valgte person, til man skriver.
-// Smal skærm (fase 9): feltet viser kun navnet, og leveårene står under det — ellers skæres de af midt i datoen.
-function PersonVaelger({ label, smal, model, valgtId, valgt, onVaelg }: {
-  label: string; smal: boolean; model: Model | null; valgtId: string | null; valgt: Model['persons'][number] | null;
-  onVaelg: (id: string) => void;
-}) {
-  const id = useId();
-  const [tekst, setTekst] = useState<string | null>(null); // null = vis den valgte person
-  const [aktiv, setAktiv] = useState(0);
-  const forslag = useMemo(() => (model && tekst ? personForslag(model, tekst) : []), [model, tekst]);
-  const aaben = tekst !== null && tekst.trim() !== '';
-  const vist = tekst ?? (valgt ? `${valgt.name}${valgt.years && !smal ? ` (${valgt.years})` : ''}` : '');
-  const aarUnder = smal && tekst === null && valgt?.years ? valgt.years : null;
-  const vaelg = (f: PersonForslag) => { onVaelg(f.id); setTekst(null); setAktiv(0); };
-  const tast = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown' && forslag.length) { e.preventDefault(); setAktiv((i) => (i + 1) % forslag.length); }
-    else if (e.key === 'ArrowUp' && forslag.length) { e.preventDefault(); setAktiv((i) => (i - 1 + forslag.length) % forslag.length); }
-    else if (e.key === 'Enter' && aaben && forslag[aktiv]) { e.preventDefault(); vaelg(forslag[aktiv]); }
-    else if (e.key === 'Escape' && tekst !== null) { e.preventDefault(); setTekst(null); }
-  };
-  return (
-    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
-      <label htmlFor={`${id}-felt`} style={{ ...etiket, color: T.inkMuted }}>{label}</label>
-      <input id={`${id}-felt`} type="text" role="combobox" autoComplete="off" aria-autocomplete="list"
-        aria-expanded={aaben} aria-controls={`${id}-liste`}
-        aria-activedescendant={aaben && forslag[aktiv] ? `${id}-f${aktiv}` : undefined}
-        aria-describedby={aarUnder ? `${id}-aar` : undefined}
-        value={vist} placeholder="Skriv et navn" disabled={!model}
-        // Feltet viser »Navn (leveår)«, til man skriver. Fokus markerer teksten, så det første tegn erstatter den;
-        // står markøren alligevel efter navnet, tæller kun det nye.
-        onFocus={(e) => e.currentTarget.select()}
-        onChange={(e) => { const v = e.target.value; setTekst(tekst === null && vist && v.startsWith(vist) ? v.slice(vist.length) : v); setAktiv(0); }}
-        onKeyDown={tast} onBlur={() => setTekst(null)}
-        style={{ fontFamily: T.sans, fontSize: 16, lineHeight: '22px', padding: '12px 16px', borderRadius: 11, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink, minWidth: 0 }} />
-      {aarUnder && <span id={`${id}-aar`} style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{aarUnder}</span>}
-      {valgtId && model && !valgt && tekst === null && (
-        <p role="note" style={{ margin: 0, fontSize: 13, color: T.danger }}>Personen i linket findes ikke i Aarbogen. Vælg en anden.</p>
-      )}
-      <ul id={`${id}-liste`} role="listbox" aria-label={`Forslag til ${label.toLowerCase()}`} hidden={!aaben}
-        style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 20, margin: '4px 0 0', padding: 4, listStyle: 'none', background: T.surfaceRaised, border: `1px solid ${T.lineStrong}`, borderRadius: 11, boxShadow: '0 12px 30px rgba(20,17,13,.14)', maxHeight: 360, overflowY: 'auto' }}>
-        {forslag.map((f, i) => (
-          <li key={f.id} id={`${id}-f${i}`} role="option" aria-selected={i === aktiv}
-            onMouseDown={(e) => e.preventDefault()} onClick={() => vaelg(f)} onMouseEnter={() => setAktiv(i)}
-            style={{ padding: '9px 12px', borderRadius: 8, cursor: 'pointer', background: i === aktiv ? T.bordeauxTint : 'transparent', display: 'flex', flexDirection: 'column' }}>
-            <span style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 600, lineHeight: '22px' }}>{f.name}</span>
-            <span style={{ fontFamily: T.mono, fontSize: 12, lineHeight: '16px', color: T.inkMuted }}>{[f.years, f.linje].filter(Boolean).join(' · ')}</span>
-          </li>
-        ))}
-        {aaben && forslag.length === 0 && (
-          <li role="option" aria-disabled="true" aria-selected={false} style={{ padding: '9px 12px', fontSize: 14, color: T.inkMuted }}>Ingen i Aarbogen hedder »{tekst!.trim()}«</li>
-        )}
-      </ul>
-    </div>
-  );
-}
-
-function Resultat({ lines, found, aNavn, bNavn, delSti, slug, smal }: {
-  lines: RelationLine[]; found: boolean;
+function Resultat({ lines, found, ingen, aNavn, bNavn, delSti, slug, smal }: {
+  lines: RelationLine[]; found: boolean; ingen: IngenForbindelse | null;
   aNavn: string; bNavn: string; delSti: string; slug: string; smal: boolean;
 }) {
   const [vej, setVej] = useState(0);
   const [kopieret, setKopieret] = useState<DelUdfald | null>(null);
   // Telefonen deler med sin egen delemenu; bred skærm kopierer (fase 9).
   const kopier = async () => { setKopieret(await delLink(`${window.location.origin}${delSti}`, document.title, smal)); };
-  if (!found) {
+  if (!found && ingen) {
     return (
       <section aria-label="Resultat" style={{ background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 22, padding: smal ? 22 : 32, maxWidth: 720 }}>
         <p style={{ ...etiket, color: T.inkMuted }}>Slægtskab</p>
-        <h2 style={{ margin: '10px 0 0', fontFamily: T.serif, fontSize: smal ? 28 : 34, lineHeight: 1.1, fontWeight: 500 }}>Aarbogen viser ingen forbindelse</h2>
+        <h2 style={{ margin: '10px 0 0', fontFamily: T.serif, fontSize: smal ? 28 : 34, lineHeight: 1.1, fontWeight: 500 }}>{ingen.overskrift}</h2>
         <p style={{ margin: '10px 0 0', fontSize: 15, lineHeight: '24px', color: T.inkSecondary }}>
-          Aarbogen viser ingen fælles ane for {aNavn} og {bNavn}. Forbindelsen regnes kun gennem forældre og børn, som bogen angiver dem; ægteskab tæller ikke.
+          {ingen.tekst}
         </p>
       </section>
     );
@@ -157,7 +103,7 @@ function Resultat({ lines, found, aNavn, bNavn, delSti, slug, smal }: {
           {line.label}
         </h2>
         <p style={{ margin: 0, fontSize: 15, lineHeight: '23px', color: T.inkMutedOnInverse }}>
-          {samme ? 'Den samme person er valgt to gange.' : `${aNavn} og ${bNavn}. ${faellesAneTekst(line)}. ${slaegtledTekst(line)}.`}
+          {samme ? 'Den samme person er valgt to gange.' : `${aNavn} og ${bNavn}. ${faellesAneTekst(line)}. ${slaegtledTekst(line, aNavn, bNavn)}.`}
         </p>
         {line.usikker && (
           <p style={{ margin: 0, fontSize: 14, lineHeight: '21px', color: T.goldOnInverse }}>
@@ -194,7 +140,10 @@ function Resultat({ lines, found, aNavn, bNavn, delSti, slug, smal }: {
                   {i > 0 && (
                     <div style={{ display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr)', gap: 16, alignItems: 'center' }}>
                       <span aria-hidden="true" style={{ justifySelf: 'center', height: 22, borderLeft: `2px ${t.usikkertLed ? 'dashed' : 'solid'} ${t.usikkertLed ? T.danger : T.lineStrong}` }} />
-                      {t.usikkertLed && <span style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase', color: T.danger }}>{t.usikkertLed === 'sandsynlig' ? 'sandsynligt' : t.usikkertLed} led</span>}
+                      <span style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', alignItems: 'baseline' }}>
+                        {t.led && <span style={{ fontSize: 13, lineHeight: '18px', color: T.inkSecondary }}>{t.led}</span>}
+                        {t.usikkertLed && <span style={{ fontFamily: T.mono, fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase', color: T.danger }}>{t.usikkertLed === 'sandsynlig' ? 'sandsynligt' : t.usikkertLed} led</span>}
+                      </span>
                     </div>
                   )}
                   <div style={{ display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr)', gap: 16, alignItems: 'center' }}>

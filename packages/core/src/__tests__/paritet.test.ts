@@ -19,6 +19,7 @@ const mobil = (grund: string): Post => ({ side: 'mobil', grund });
 const IKKE_RECORDFANER = 'bevidst udeladt på mobil: ingen narrativ-recordfaner (#152, paritetsrapport 2.6)';
 const IKKE_SLET_HELT = 'bevidst udeladt på mobil: ingen »Slet helt« (decisions.md:304, paritetsrapport 2.6)';
 const IKKE_OCR = 'ikke planlagt på mobil: OCR-ark er skrivebordsarbejde (paritetsrapport 2.6)';
+const IKKE_KORTREDAKTOER = 'kortredaktøren på mobil følger i issue #664';
 const IKKE_PERSONA = 'ikke planlagt på mobil: source-persona-køen er kun til webkøen (paritetsrapport 2.6)';
 
 // Tabeller og views (.from('…')).
@@ -28,6 +29,9 @@ const TABELLER: Record<string, Post> = {
   lineage_scheme_entry_lineage: B, media: B, media_variant: B, narrative: B,
   organisation: B, person: B, person_external_id: B, place: B, profiles: B, red_foraeldre_konflikt: B,
   relation: B, source: B, story: B, story_kilde: B,
+  slaegt: B,
+  fact_steddetalje: B,
+  vocab: web(IKKE_KORTREDAKTOER),
   note: web('ikke planlagt på mobil: medie-fletning (mediaMerge) findes kun på web; mobilen har kun dublet-tjek (paritetsrapport 2.6)'),
   red_doede_links: mobil('mobil-only: død-link-visning i redaktørfladen; web bruger den ikke (paritetsrapport 2.6)'),
   red_konflikt: mobil('mobil-only: konfliktvisning i redaktørfladen; web har den ikke (paritetsrapport 2.6)'),
@@ -42,6 +46,9 @@ const RPCER: Record<string, Post> = {
   red_registrer_media_variant: B, red_slet_person_preview: B, red_udrens_media_preview: B,
   public_person_facts: B,
   hist_for_subjekter: web('mobilen viser kun historik for ét subjekt ad gangen; samlet historik er ikke planlagt (paritetsrapport 2.6)'),
+  red_kortredaktoer_liste: web(IKKE_KORTREDAKTOER),
+  red_sted_brug: web(IKKE_KORTREDAKTOER),
+  red_sted_navneformer: web(IKKE_KORTREDAKTOER),
   red_ocr_historik: web(IKKE_OCR),
   red_person_grid_udsnit: web(IKKE_OCR),
   red_ret_ocr_felt: web(IKKE_OCR),
@@ -153,6 +160,82 @@ describe('paritet: databasekald i web og mobil', () => {
     for (const [navn, p] of Object.entries({ ...TABELLER, ...RPCER })) {
       if (p.side !== 'begge') expect(p.grund.trim(), `${navn} mangler grund`).not.toBe('');
     }
+  });
+});
+
+// Kort spor 2 (spec F): begge apps henter ALLE steder (også uden koordinat, så et sted kan låne sit overordnede
+// steds punkt) og godsernes godssted — med samme kolonner, som alle findes i schema.sql.
+describe('paritet: kortets steder og godser hentes ens (kort spor 2)', () => {
+  const STED = "from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed,wikidata_qid,koord_kilde')";
+  const GODS = "from('estate').select('id,navn,slags,sted_id,godssted_id')";
+  const loadere = { web: 'web/src/data/model.ts', mobil: 'mobile/src/data/load.ts' } as const;
+  const schema = readFileSync(path.join(ROD, 'schema.sql'), 'utf-8');
+  const tabelKolonner = (tabel: string) => {
+    const m = new RegExp(`CREATE TABLE ${tabel} \\(([\\s\\S]*?)\\n\\);`).exec(schema);
+    return new Set((m?.[1] ?? '').split('\n').flatMap((l) => l.trim().replace(/--.*$/, '').split(',')).map((d) => d.trim().split(/\s+/)[0]).filter(Boolean));
+  };
+
+  for (const [app, fil] of Object.entries(loadere)) {
+    it(`${app}: place uden lat-filter og estate med godssted_id`, () => {
+      const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '').replace(/sb\.|supabase\./g, '');
+      expect(t.includes(STED), `${fil} skal hente ${STED}`).toBe(true);
+      expect(t.includes(GODS), `${fil} skal hente ${GODS}`).toBe(true);
+      expect(t.includes(".not('lat'"), `${fil} må ikke filtrere steder på lat`).toBe(false);
+    });
+  }
+
+  it('kolonnerne findes i schema.sql', () => {
+    const sted = tabelKolonner('place');
+    const gods = tabelKolonner('estate');
+    for (const k of ['id', 'navn', 'lat', 'lon', 'parent_id', 'type', 'koord_sikkerhed']) expect(sted.has(k), `place.${k}`).toBe(true);
+    for (const k of ['id', 'navn', 'slags', 'sted_id', 'godssted_id']) expect(gods.has(k), `estate.${k}`).toBe(true);
+  });
+});
+
+// #731: kortet viser kun nyeste udgaves vielsessted; en glemt valgfri parameter ville fejle tavst.
+describe('paritet: buildGeo får aeldreFamilier i begge apps (#731)', () => {
+  const loadere = { web: 'web/src/data/model.ts', mobil: 'mobile/src/data/load.ts' } as const;
+  for (const [app, fil] of Object.entries(loadere)) {
+    it(`${app}: aeldreFamilier: collapsed.aeldreFamilier`, () => {
+      const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '');
+      expect(t.includes('aeldreFamilier:collapsed.aeldreFamilier'), `${fil} skal give aeldreFamilier til buildGeo`).toBe(true);
+    });
+  }
+});
+
+// #731: »Kun i …« viser stedet ved hver værdi i begge apps (en glemt visning ville tabe det tavst).
+describe('paritet: »Kun i …« viser steder i begge apps (#731)', () => {
+  const visninger = { web: 'web/src/components/PersonFakta.tsx', mobil: 'mobile/src/app/person/[id].tsx' } as const;
+  for (const [app, fil] of Object.entries(visninger)) {
+    it(`${app}: vaerdierMedSted(k.vaerdier, k.steder)`, () => {
+      const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '');
+      expect(t.includes('vaerdierMedSted(k.vaerdier,k.steder)'), `${fil} skal vise stedet i »Kun i …«`).toBe(true);
+    });
+  }
+});
+
+// #687: personsidens faktumlinje får stedet fra samme select-streng i begge apps (fact.sted_id → place).
+describe('paritet: faktums sted hentes ens (#687)', () => {
+  const STED_PA_FAKTA = "from('fact').select('id,sted_id,faktatype,place:sted_id(navn,type,parent_id)')";
+  const KAEDE_OPSLAG = "from('place').select('id,parent_id').in('id',ids)";
+  const hentere = { web: 'web/src/data/public.ts', mobil: 'mobile/src/data/personFakta.ts' } as const;
+  const schema = readFileSync(path.join(ROD, 'schema.sql'), 'utf-8');
+  for (const [app, fil] of Object.entries(hentere)) {
+    it(`${app}: fact med sted_id, faktatype og place:sted_id(navn,type,parent_id)`, () => {
+      const t = readFileSync(path.join(ROD, fil), 'utf-8').replace(/\s+/g, '').replace(/sb\.|supabase\./g, '');
+      expect(t.includes(STED_PA_FAKTA.replace(/\s+/g, '')), `${fil} skal hente ${STED_PA_FAKTA}`).toBe(true);
+      expect(t.includes(".not('sted_id','is',null)"), `${fil} skal kun hente fakta med sted`).toBe(true);
+      expect(t.includes(KAEDE_OPSLAG), `${fil} skal hente forælderkæden med ${KAEDE_OPSLAG}`).toBe(true);
+      expect(t.includes('medForfaedre('), `${fil} skal bruge medForfaedre`).toBe(true);
+    });
+  }
+  it('kolonnerne findes i schema.sql', () => {
+    const kolonner = (tabel: string) => {
+      const m = new RegExp(`CREATE TABLE ${tabel} \\(([\\s\\S]*?)\\n\\);`).exec(schema);
+      return new Set((m?.[1] ?? '').split('\n').flatMap((l) => l.trim().replace(/--.*$/, '').split(',')).map((d) => d.trim().split(/\s+/)[0]).filter(Boolean));
+    };
+    for (const k of ['sted_id', 'faktatype']) expect(kolonner('fact').has(k), `fact.${k}`).toBe(true);
+    for (const k of ['navn', 'type', 'parent_id']) expect(kolonner('place').has(k), `place.${k}`).toBe(true);
   });
 });
 

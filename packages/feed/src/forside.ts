@@ -2,14 +2,15 @@
 // projektejeren 24/11). Gælder kun forsiden — personsiden viser stadig alle offentlige personer. Anvendes oven på
 // GDPR-gaten i levende.ts (kun sikkert døde) og kun når FeedInputs.forsideKrav er sat.
 import { UDEN_NAVN, UNAVNGIVET_BARN } from '@daa/core';
-import { LEVENDE_ALDERSGRAENSE } from './levende';
+import { forsideLivsdatoOk } from './forsideLivsdato';
 import type { FeedAux, HaendelserBy, Model } from './types';
+
+// Krav 2 og 3 bor i forsideLivsdato.ts (uden @daa-værdi-importer), så forside-filens Vercel-funktion kan bruge dem.
+export * from './forsideLivsdato';
 
 type ModelPerson = Model['persons'][number];
 
 export const FORSIDE_MIN_BIO = 200;
-export const FORSIDE_MIN_ALDER = 15;
-export const FORSIDE_MIN_AAR_DOED = 25;
 
 export type ForsideKontekst = {
   dagsAar: number;
@@ -30,27 +31,6 @@ export function harRigtigtNavn(name: string): boolean {
   return !ROLLENAVN.test(n) && !NN.test(n);
 }
 
-// Bogens »† ung«/»† lille«/»spæd« betyder død som barn. Ukendt alder udelukker ikke (mange ældre mangler fødselsår).
-const DOED_SOM_BARN = /(^|[^\p{L}])(ung|lille|spæd)([^\p{L}]|$)/iu;
-
-export function blevVoksen(p: ModelPerson): boolean {
-  if (p.doedTekst && DOED_SOM_BARN.test(p.doedTekst)) return false;
-  // Spændene: web opløser »† s.d.«/»† s.å.« mod fødslen i doedSpaend, mens died forbliver null. Øvre dødsår mod nedre
-  // fødselsår, så en usikker dato tæller i hele sin bredde (»† 1706/1720« for en født 1700 er voksen).
-  const doed = p.doedSpaend?.[1] ?? p.died;
-  const foedt = p.foedtSpaend?.[0] ?? p.born;
-  if (foedt != null && doed != null) return doed - foedt >= FORSIDE_MIN_ALDER;
-  return true;
-}
-
-// Død for mindst 25 år siden. Et dødsspænd (»† 1999/2003«) tæller med sit øvre år. Uden dødsår kræves fødsel så
-// længe siden, at personen også var død for 25 år siden (levende-grænsen + 25).
-export function doedForLaengeSiden(p: ModelPerson, dagsAar: number): boolean {
-  const doedsaar = p.doedSpaend?.[1] ?? p.died;
-  if (doedsaar != null) return dagsAar - doedsaar >= FORSIDE_MIN_AAR_DOED;
-  return p.born != null && dagsAar - p.born >= LEVENDE_ALDERSGRAENSE + FORSIDE_MIN_AAR_DOED;
-}
-
 // Noget at fortælle: biografi, titel, embede, en hændelse der kan blive et kort (ikke rygrad), eller et billede.
 export function harIndhold(p: ModelPerson, k: ForsideKontekst): boolean {
   if (p.bio.trim().length >= FORSIDE_MIN_BIO) return true;
@@ -60,8 +40,14 @@ export function harIndhold(p: ModelPerson, k: ForsideKontekst): boolean {
   return k.personerMedBillede?.has(p.id) ?? false;
 }
 
+// Krav 1-3: alt, der kan afgøres uden personens biografi, livsdatoer og øvrige indhold. Feedets direkte hentning henter
+// kun biografier og livsdatoer for dem, der består (#607 pkt 1c); harIndhold afgøres bagefter.
+export function kanBliveForsideVaerdig(p: ModelPerson, dagsAar: number): boolean {
+  return harRigtigtNavn(p.name) && forsideLivsdatoOk(p, dagsAar);
+}
+
 export function erForsideVaerdig(p: ModelPerson, k: ForsideKontekst): boolean {
-  return harRigtigtNavn(p.name) && blevVoksen(p) && doedForLaengeSiden(p, k.dagsAar) && harIndhold(p, k);
+  return kanBliveForsideVaerdig(p, k.dagsAar) && harIndhold(p, k);
 }
 
 // Som kunSikkertDoede: udtynder persons/byId; indexes røres ikke (slægtskabsstien skal kunne gå gennem alle).

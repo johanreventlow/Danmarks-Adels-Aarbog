@@ -149,6 +149,6 @@ describe('PersonFeedCardView', () => {
     expect(screen.getByText('Nævnt i Aarbogen')).toBeTruthy();
     expect(screen.getByText('Barn af Conrad Reventlow og Anna Margrethe Gabel')).toBeTruthy();
     expect(screen.queryByText(/§/)).toBeNull();
-    expect(screen.getByRole('article').textContent).not.toMatch(/kun et navn|siger ikke mere/i);
+    expect(screen.getByRole('link', { name: 'Åbn profil for Sophie Reventlow' }).textContent).not.toMatch(/kun et navn|siger ikke mere/i);
   });
 });

@@ -42,9 +42,17 @@ describe('vejen trin for trin', () => {
     expect(line.usikker).toBe(true);
   });
   it('slægtled og fælles ane i ord', () => {
-    expect(slaegtledTekst(line)).toBe('Tre slægtled');
+    // Person 1 er selv den fælles ane (d1 = 0): kun vejen ned.
+    expect(slaegtledTekst(line, 'Otto', 'Ida')).toBe('Tre slægtled ned fra Otto til Ida');
+    expect(slaegtledTekst(line)).toBe('Tre slægtled ned');
     expect(faellesAneTekst(line)).toBe('Fælles ane: Otto Reventlow');
     expect(faellesAneTekst({ ...line, aner: ['A & B', 'C & D'] })).toBe('Fælles aner: A & B · C & D');
+  });
+  it('slægtled forklaret: trin op til den fælles ane og trin ned (#444)', () => {
+    expect(slaegtledTekst({ ...line, d1: 2, d2: 3 }, 'Otto', 'Ida')).toBe('Fem slægtled: to op fra Otto til den fælles ane og tre ned til Ida');
+    expect(slaegtledTekst({ ...line, d1: 2, d2: 3 })).toBe('Fem slægtled: to op til den fælles ane og tre ned');
+    expect(slaegtledTekst({ ...line, d1: 1, d2: 1 }, 'Otto', 'Ida')).toBe('To slægtled: ét op fra Otto til den fælles ane og ét ned til Ida');
+    expect(slaegtledTekst({ ...line, d1: 2, d2: 0 }, 'Otto', 'Ida')).toBe('To slægtled op fra Otto til Ida');
   });
 });
 
@@ -90,7 +98,7 @@ describe('slaegtskabsKontekst — linjen over navnet set fra »Det er mig«', ()
   });
 
   it('blodslægtning: ordet fra den nærmeste linje, sikker', () => {
-    expect(slaegtskabsKontekst(m, 'A2', 'B')).toEqual({ art: 'blod', ord: 'din 1. grads fætter', sikkerhed: 'sikker', veje: 1, bekraeftetAndenVej: false });
+    expect(slaegtskabsKontekst(m, 'A2', 'B')).toEqual({ art: 'blod', ord: 'din fætter', sikkerhed: 'sikker', veje: 1, bekraeftetAndenVej: false });
   });
 
   it.each(['sandsynlig', 'formodet'] as const)('%s led → sandsynligvis; omstridt led → omstridt', (k) => {
@@ -123,7 +131,7 @@ describe('slaegtskabsKontekst — linjen over navnet set fra »Det er mig«', ()
           { child: 'Rb', parent: 'K', union: 'uRb', konfidens: 'sikker' },
         ],
       } as Db) as unknown as Model;
-    expect(slaegtskabsKontekst(byg7('omstridt'), 'A', 'B')).toEqual({ art: 'blod', ord: 'din 1. grads fætter/kusine', sikkerhed: 'omstridt', veje: 2, bekraeftetAndenVej: true });
+    expect(slaegtskabsKontekst(byg7('omstridt'), 'A', 'B')).toEqual({ art: 'blod', ord: 'din fætter/kusine', sikkerhed: 'omstridt', veje: 2, bekraeftetAndenVej: true });
     expect(slaegtskabsKontekst(byg7(null), 'A', 'B')).toMatchObject({ art: 'blod', sikkerhed: 'sikker', veje: 2, bekraeftetAndenVej: false });
   });
 
@@ -166,6 +174,44 @@ describe('slaegtskabsKontekst — linjen over navnet set fra »Det er mig«', ()
     expect(slaegtskabsKontekst(ms, 'A', 'S')).toMatchObject({ art: 'gift', aegtefaelleId: 'A2' });
     ms.indexes.spousesBy.S = [{ id: null, name: 'Ukendt' }, { id: 'S', name: 'S' }];
     expect(slaegtskabsKontekst(ms, 'A', 'S')).toEqual({ art: 'ingen' });
+  });
+
+  // #356 fase 8: to ægtefæller i samme samlede afstand afgøres som i finderen (balance, så stærkeste led), ikke af
+  // ægteskabernes rækkefølge.
+  const byg2 = (gifte: string[], konfA2: Konfidens = null) =>
+    buildModel({
+      persons: [P('G', 'G'), P('P1', 'P1'), P('A', 'A'), P('A2', 'A2', '', 'mand'), P('A3', 'A3', '', 'mand'), P('S', 'S')],
+      unions: [
+        { id: 'fG', p1: 'G', p2: null, p2_name: null, year: null },
+        { id: 'fP1', p1: 'P1', p2: null, p2_name: null, year: null },
+        ...gifte.map((g) => ({ id: `uS${g}`, p1: 'S', p2: g, p2_name: null, year: null })),
+      ],
+      parentChild: [
+        { child: 'P1', parent: 'G', union: 'fG' },
+        { child: 'A', parent: 'P1', union: 'fP1' },
+        { child: 'A2', parent: 'P1', union: 'fP1', konfidens: konfA2 },
+        { child: 'A3', parent: 'P1', union: 'fP1' },
+      ],
+    } as Db) as unknown as Model;
+
+  it('ægtefæller i samme afstand: stærkeste led vinder, også når det svage ægteskab står først (#356)', () => {
+    expect(slaegtskabsKontekst(byg2(['A2', 'A3'], 'formodet'), 'A', 'S')).toMatchObject({ art: 'gift', aegtefaelleId: 'A3', sikkerhed: 'sikker' });
+  });
+
+  it('ægtefæller i samme afstand: den mest balancerede vinder (bror før bedstefar) (#356)', () => {
+    // G er A's bedstefar (2 led op, 0 ned), A2 er A's bror (1 op, 1 ned): begge 2 led, broderen er nærmest i finderen.
+    expect(slaegtskabsKontekst(byg2(['G', 'A2']), 'A', 'S')).toMatchObject({ art: 'gift', aegtefaelleId: 'A2', ord: 'din bror' });
+  });
+
+  it('helt lige ægtefæller: ægteskabernes rækkefølge afgør', () => {
+    expect(slaegtskabsKontekst(byg2(['A3', 'A2']), 'A', 'S')).toMatchObject({ aegtefaelleId: 'A3' });
+    expect(slaegtskabsKontekst(byg2(['A2', 'A3']), 'A', 'S')).toMatchObject({ aegtefaelleId: 'A2' });
+  });
+
+  it('ægtefællens navn kommer fra personen selv, ikke fra ægteskabsposten (#356)', () => {
+    const ms = byg();
+    ms.indexes.spousesBy.S = ms.indexes.spousesBy.S.map((s) => (s.id === 'A2' ? { ...s, name: 'Navn fra ægteskabet' } : s));
+    expect(slaegtskabsKontekst(ms, 'A', 'S')).toMatchObject({ art: 'gift', aegtefaelleId: 'A2', aegtefaelleNavn: 'A2' });
   });
 
   it('indgiftet med usikkert led → sandsynligvis', () => {

@@ -15,7 +15,8 @@
 --                     navnepåstand; false for andre prædikater.
 --   rettelse_maal     målet for »bogen har ret« (red_ret_paastand, trin 6c-2 Task 7): den identificerede persons påstand
 --                     af regelens faktatype, som er citeret af præcis én kilde, og det er forslagets egen kilde
---                     (RPC'ens PAASTAND_KILDE_DELT-regel). Præcis én sådan påstand → {"assertion_id", "forventet",
+--                     (RPC'ens PAASTAND_KILDE_DELT-regel), og som er importeret (uforanderlig ikke falsk; RPC'ens
+--                     PAASTAND_IKKE_KILDEPAASTAND, #389). Præcis én sådan påstand → {"assertion_id", "forventet",
 --                     "graenser"}, hvor forventet er p_forventet, som kortet viser målet ({fact_id, faktatype,
 --                     vaerdi_tekst, date_raw, valgt_assertion_id, citation_sources}), og graenser er påstandens
 --                     {date_min, date_max, date_qualifier} (kontrolværktøjet tæller rettelser, der ændrer dem);
@@ -82,7 +83,7 @@ maal0 AS (
     CROSS JOIN LATERAL (SELECT ARRAY(SELECT DISTINCT c.source_id FROM public.citation c
                                       WHERE c.assertion_id = a.id ORDER BY 1) AS src) cs
     LEFT JOIN public.conclusion co ON co.target_type = 'fact' AND co.target_id = f.id
-   WHERE (SELECT src FROM ctl) IS NOT NULL AND cs.src = ARRAY[ic.source_id]),
+   WHERE (SELECT src FROM ctl) IS NOT NULL AND cs.src = ARRAY[ic.source_id] AND a.uforanderlig IS NOT FALSE),
 maal AS MATERIALIZED (
   SELECT interpretation_id,
          CASE WHEN count(*) = 1

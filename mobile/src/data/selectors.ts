@@ -4,6 +4,7 @@
 // ekstraheret til @daa/core/tree — kun de app-specifikke traverseringer (childrenOf/parentsOf,
 // der læser mobilens childrenByUnion/parentsByChild-indekser) og øvrige mobil-selektorer bor her.
 import { compareDanish, initialOf, sorterBoernEfterBogen, synligeLinjer } from '@daa/core';
+import { debiter, type Tael } from './budget';
 import type { Aux, Model, ModelPerson } from './types';
 
 // Forside-tællere: personer / linjer / godser.
@@ -42,17 +43,39 @@ export function childrenOf(model: Model, id: string): ModelPerson[] {
 // Børn i Aarbogens rækkefølge (sorterBoernEfterBogen) — Spor-variantens eneste rækkefølge. Rækkerne, førstefødt-halen
 // i buildSnapPath, søskende-indekset i vej-til-mig og storens moveSnapSib SKAL bruge samme rækkefølge, ellers lander et
 // stryg på et andet barn end det, ruten/badgen regnede med. childrenOf selv forbliver usorteret (tællinger, kolonner).
-export function boernIBogensOrden(model: Model, id: string): ModelPerson[] {
-  return sorterBoernEfterBogen(childrenOf(model, id), id, model.bogNrBy, model.udgaver);
+// Med tæller (vejviseren, #715) gemmes rækkefølgen pr. model.indexes. Den er rutens uafhængige forberedelse og tæller
+// ikke i søgningens budget, så budgetforbruget er det samme med kold og varm cache.
+export function boernIBogensOrden(model: Model, id: string, tael?: Tael): ModelPerson[] {
+  if (!tael) return sorterBoernEfterBogen(childrenOf(model, id), id, model.bogNrBy, model.udgaver);
+  const cache = soegeCache(model);
+  const kendt = cache.boern.get(id);
+  if (kendt) return kendt.map((cid) => model.byId[cid]).filter((c): c is ModelPerson => Boolean(c));
+  const boern = childrenOf(model, id);
+  const sorteret = sorterBoernEfterBogen(boern, id, model.bogNrBy, model.udgaver);
+  cache.boern.set(id, sorteret.map((p) => p.id));
+  return sorteret;
 }
 
-// Linjen i Spors »Gen N · linje«: den valgte linje (linjechippen), når fokus-personen står i den; ellers personens
-// første kanoniske linje; uden linjer den valgte. Står en person i to linjer (fx én pr. udgave), viser sporet således
-// den linje, man filtrerer på, frem for den, koordinat-RPC'en tilfældigvis leverer først (ORDER BY person_id, source_id).
-export function sporLinje(personLinjer: readonly string[] | undefined, aktivLinje: string | null): string | null {
-  const mine = personLinjer ?? [];
-  if (aktivLinje && mine.includes(aktivLinje)) return aktivLinje;
-  return mine[0] ?? aktivLinje;
+// Vejviserens cache (kun med tæller): børnenes rækkefølge og haler afhænger af kanterne og bogens orden, ikke af
+// biografierne, så den hænger på model.indexes og overlever withBios (useStore.ts), der kun udskifter persons/byId.
+// Kun fuldstændige resultater gemmes; et kast fra tælleren efterlader intet.
+type SoegeCache = { bogNrBy: Model['bogNrBy']; udgaver: Model['udgaver']; boern: Map<string, string[]>; hale: Map<string, string[]> };
+const soegeCaches = new WeakMap<object, SoegeCache>();
+function soegeCache(model: Model): SoegeCache {
+  let c = soegeCaches.get(model.indexes);
+  if (!c || c.bogNrBy !== model.bogNrBy || c.udgaver !== model.udgaver) {
+    c = { bogNrBy: model.bogNrBy, udgaver: model.udgaver, boern: new Map(), hale: new Map() };
+    soegeCaches.set(model.indexes, c);
+  }
+  return c;
+}
+
+// Generationers kort viser kun fødsels- og dødsår (»* 1830 † 1837«), så navnet har plads; de fulde datoer står på
+// profilen. Uden årstal vises personens årstekst uændret.
+export function kunAarstal(p: { born: number | null; died: number | null; years: string }): string {
+  const foedt = p.born == null ? '' : `* ${p.born}`;
+  const doed = p.died == null ? '' : `† ${p.died}`;
+  return [foedt, doed].filter(Boolean).join(' ') || p.years;
 }
 
 // Søskende = den primære forælders børn (inkl. personen selv). Hvis ingen forælder: kun personen.
@@ -66,31 +89,100 @@ export function siblingsOf(model: Model, id: string): ModelPerson[] {
 
 // Variant C · slægtsspor: byg en lodret linje [rod … fokus … første-barn-efterkommere]; »første« = først i bogen.
 // depth = indeks for fokus-personen i path. Port af buildSnapPath fra v2-designet (linje 997).
+// barn → valgt forælder (#715). Opstigning følger valget, når det er en gyldig forælder, ellers parentId.
+export type ForaeldreValg = Record<string, string>;
+
 export function buildSnapPath(
   model: Model,
   fid: string,
   fallbackRootId: string | null,
+  valg?: ForaeldreValg,
 ): { path: string[]; depth: number } {
+  const up = opstigning(model, fid, valg);
+  if (!up.length && fallbackRootId) up.push(fallbackRootId);
+  const path = up.concat(sporHale(model, up[up.length - 1]));
+  return { path, depth: Math.max(0, up.length - 1) };
+}
+
+// Opstigningen alene (rod … fid), som buildSnapPath klatrer den: valget, når det er en gyldig forælder, ellers parentId.
+export function opstigning(model: Model, fid: string, valg?: ForaeldreValg, tael?: Tael): string[] {
   const up: string[] = [];
   let c: ModelPerson | undefined = model.byId[fid];
   let g = 0;
   while (c && g < 40) {
+    debiter(tael);
     up.unshift(c.id);
-    c = c.parentId ? model.byId[c.parentId] : undefined;
+    const valgt: string | undefined = valg?.[c.id];
+    const naeste: string | null | undefined = valgt && parentsOf(model, c.id).some((p) => p.id === valgt) ? valgt : c.parentId;
+    c = naeste ? model.byId[naeste] : undefined;
     g++;
   }
-  if (!up.length && fallbackRootId) up.push(fallbackRootId);
-  const path = up.slice();
-  let cur = path[path.length - 1];
-  let h = 0;
-  while (cur && h < 40) {
-    const kids = boernIBogensOrden(model, cur);
-    if (!kids.length) break;
-    cur = kids[0].id;
-    path.push(cur);
-    h++;
+  return up;
+}
+
+// Hvilket barn »ned« lander på i Spor: barnet, der fører slægten videre (spec 2026-11-29-spor-linjen). Kun børn med egne
+// børn; sønner før døtre; længst efterkommerkæde; lighed → først i bogen. Fører intet barn videre: først i bogen. Intet
+// linjefilter, så sporet fortsætter ind i en ny linje. Én regel for buildSnapPath, storens moveSnapSib og vejviseren, så
+// stryg, badge og rød streg ikke divergerer.
+// Nøglen er model.indexes (afhænger kun af childrenByUnion og hvilke id'er der findes), så memoet overlever withBios.
+const dybdeMemo = new WeakMap<object, Map<string, number>>();
+// Længste efterkommerkæde inkl. personen selv (1 = ingen børn). Cyklus-sikker; kun fuldstændige resultater gemmes.
+// Rutens uafhængige forberedelse (O(N) én gang pr. indeks): tæller ikke i vejviserens budget.
+function efterkommerDybde(model: Model, id: string): number {
+  let memo = dybdeMemo.get(model.indexes);
+  if (!memo) { memo = new Map(); dybdeMemo.set(model.indexes, memo); }
+  const paaStien = new Set<string>();
+  const visit = (pid: string): { d: number; helt: boolean } => {
+    const kendt = memo!.get(pid);
+    if (kendt != null) return { d: kendt, helt: true };
+    if (paaStien.has(pid) || paaStien.size > 60) return { d: 0, helt: false };
+    paaStien.add(pid);
+    let best = 0;
+    let helt = true;
+    for (const k of childrenOf(model, pid)) {
+      const r = visit(k.id);
+      if (r.d > best) best = r.d;
+      if (!r.helt) helt = false;
+    }
+    paaStien.delete(pid);
+    if (helt) memo!.set(pid, best + 1);
+    return { d: best + 1, helt };
+  };
+  return visit(id).d;
+}
+
+// tael: kun søgecachen (vejviseren); ned-reglen debiterer intet.
+export function nedBarn(model: Model, parentId: string, tael?: Tael): string | null {
+  const kids = boernIBogensOrden(model, parentId, tael);
+  if (!kids.length) return null;
+  const fortsaetter = kids.map((k) => ({ k, d: efterkommerDybde(model, k.id) })).filter((x) => x.d >= 2);
+  if (!fortsaetter.length) return kids[0].id;
+  const soenner = fortsaetter.filter((x) => x.k.koen === 'mand');
+  const pulje = soenner.length ? soenner : fortsaetter;
+  let best = pulje[0];
+  for (const x of pulje) if (x.d > best.d) best = x;
+  return best.k.id;
+}
+
+// Halen under `fra` (eksklusiv) efter ned-reglen; stopper ved gentagelse eller 40 led. Med tæller (vejviseren) gemmes
+// halen pr. model.indexes; den er rutens uafhængige forberedelse og tæller ikke i budgettet (samme forbrug kold og varm).
+export function sporHale(model: Model, fra: string | undefined, tael?: Tael): string[] {
+  const ud: string[] = [];
+  if (!fra) return ud;
+  const cache = tael ? soegeCache(model) : null;
+  const kendt = cache?.hale.get(fra);
+  if (kendt) return kendt.slice();
+  const set = new Set([fra]);
+  let cur: string | null = fra;
+  while (cur && ud.length < 40) {
+    const n = nedBarn(model, cur, tael);
+    if (!n || set.has(n)) break;
+    ud.push(n);
+    set.add(n);
+    cur = n;
   }
-  return { path, depth: Math.max(0, up.length - 1) };
+  cache?.hale.set(fra, ud.slice());
+  return ud;
 }
 
 // Variant A "kort-fokus": bedsteforælder, forælder og denne generations søskende. Søskende står i Aarbogens
@@ -104,103 +196,6 @@ export function treeFocusA(model: Model, focusId: string) {
     ? sorterBoernEfterBogen(siblingsOf(model, focusId), focus.parentId, model.bogNrBy, model.udgaver)
     : siblingsOf(model, focusId);
   return { focus, parent, grandparent, siblings };
-}
-
-export type WayStep = 'up' | 'down' | 'left' | 'right' | 'arrived';
-
-// Anekæde inkl. personen selv, ældste først (samme klatre-mønster som buildSnapPath).
-function ancestorsOf(model: Model, id: string): string[] {
-  const out: string[] = [];
-  let c: ModelPerson | undefined = model.byId[id];
-  let g = 0;
-  while (c && g < 40) {
-    out.unshift(c.id);
-    c = c.parentId ? model.byId[c.parentId] : undefined;
-    g++;
-  }
-  return out;
-}
-
-// Bygger HELE gestus-planen fra fokus til mig (op til fælles ane → søskendeskift → ned),
-// konstruktivt så der ikke opstår op/ned-bounce ved gren-kryds.
-// null = ingen fælles ane (ingen vej); [] = fokus ER mig (du er der).
-function planToMe(model: Model, snapPath: string[], snapDepth: number, meId: string): WayStep[] | null {
-  const focus = snapPath[snapDepth];
-  if (!focus) return null;
-  if (focus === meId) return [];
-
-  const M = ancestorsOf(model, meId); // mig's anekæde (rod → mig)
-  if (!M.length || snapPath[0] !== M[0]) return null; // ingen fælles ane → ingen vej
-
-  // Fælles præfiks af HELE snapPath og M — fanger at mig kan ligge på snapPath UNDER fokus
-  // (fx når man scrollede op fra mig), så ruten bliver ren lodret uden falske søskendeskift.
-  let commonLen = 0;
-  while (commonLen < snapPath.length && commonLen < M.length && snapPath[commonLen] === M[commonLen]) commonLen++;
-
-  const plan: WayStep[] = [];
-
-  // Søskende-indeks (førstefødt = 0). -1 hvis ikke fundet (defensivt).
-  const childIndex = (parentId: string, childId: string): number =>
-    boernIBogensOrden(model, parentId).findIndex((p) => p.id === childId);
-
-  // Lodret fra fokus til toDepth (op eller ned langs snapPath).
-  const vertical = (toDepth: number) => {
-    const delta = toDepth - snapDepth;
-    for (let s = 0; s < Math.abs(delta); s++) plan.push(delta < 0 ? 'up' : 'down');
-  };
-
-  // Firstborn-nedstigning fra node M[d] ned til mig: per niveau ned + søskende-trin til rette barn.
-  const descendFrom = (d: number) => {
-    for (let i = d; i < M.length - 1; i++) {
-      plan.push('down');
-      const idx = childIndex(M[i], M[i + 1]);
-      for (let s = 0; s < idx; s++) plan.push('right');
-    }
-  };
-
-  if (commonLen === M.length) {
-    // Mig ligger PÅ snapPath (ane eller efterkommer på linjen) → ren lodret.
-    vertical(M.length - 1);
-  } else if (commonLen >= snapPath.length) {
-    // snapPath er præfiks af M; mig ligger dybere end snapPath-enden → ned til enden, så firstborn-nedstigning.
-    vertical(snapPath.length - 1);
-    descendFrom(snapPath.length - 1);
-  } else {
-    // Sidelæns divergens ved commonLen: naviger til den dybde, skift søskende fra
-    // snapPath[commonLen] til M[commonLen] (samme forælder), stig så ned (firstborn).
-    vertical(commonLen);
-    const fromIdx = childIndex(M[commonLen - 1], snapPath[commonLen]);
-    const toIdx = childIndex(M[commonLen - 1], M[commonLen]);
-    const sib = toIdx - fromIdx;
-    for (let s = 0; s < Math.abs(sib); s++) plan.push(sib > 0 ? 'right' : 'left');
-    descendFrom(commonLen);
-  }
-  return plan;
-}
-
-// Næste gestus + antal resterende spring fra fokus til mig i Spor-navigationen.
-// null = ingen fælles ane (ingen vej).
-export function wayToMe(
-  model: Model,
-  snapPath: string[],
-  snapDepth: number,
-  meId: string,
-): { step: WayStep; remaining: number } | null {
-  const plan = planToMe(model, snapPath, snapDepth, meId);
-  if (plan === null) return null;
-  if (plan.length === 0) return { step: 'arrived', remaining: 0 };
-  return { step: plan[0], remaining: plan.length };
-}
-
-// Hele gestus-planen fra fokus til mig — til rute-tegning i Spor.
-// null = ingen vej; [] = du er der; ellers sekvensen af gestusser (up/down/left/right).
-export function routeToMe(
-  model: Model,
-  snapPath: string[],
-  snapDepth: number,
-  meId: string,
-): WayStep[] | null {
-  return planToMe(model, snapPath, snapDepth, meId);
 }
 
 export type SearchItem = { id: string; name: string; years: string; born: number | null };

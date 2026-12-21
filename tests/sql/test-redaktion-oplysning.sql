@@ -164,3 +164,149 @@ BEGIN
   RAISE NOTICE 'OK: regen_person_visning bruger kun afklarede konklusioner';
 END $cache_status$;
 ROLLBACK;
+
+-- ---------- #564: datogrænser ved redigering (red_edit_oplysning) og »Opret person« (red_opret_person) ----------
+-- Reglen: ændret datotekst → de medsendte grænser (også NULL); uændret tekst og ingen gamle grænser → de medsendte
+-- udfylder; ellers beholdes de gamle. Opdigtede datoer.
+BEGIN;
+DO $datograenser_564$
+DECLARE v_actor uuid:='11000000-0000-0000-0000-000000005641'; v_fact bigint; a_imp bigint; a_tom bigint; a_ny bigint;
+  v_pid bigint; v_err text; v_state text; n_cs bigint; r record;
+BEGIN
+  INSERT INTO auth.users(id,email) VALUES (v_actor,'dg564@example.invalid');
+  INSERT INTO profiles(id,rolle,navn,email) VALUES (v_actor,'redaktion','dg564','dg564@example.invalid');
+  INSERT INTO person(id,levende,privat) VALUES (-41005,false,false);
+  INSERT INTO fact(subjekt_type,subjekt_id,faktatype) VALUES ('person',-41005,'fødsel') RETURNING id INTO v_fact;
+  -- importeret påstand med grænser udledt af konteksten (teksten alene kan ikke give dem)
+  INSERT INTO assertion(target_type,target_id,vaerdi_tekst,date_min,date_max,date_qualifier,date_raw,date_certainty,uforanderlig)
+    VALUES ('fact',v_fact,'3. marts s.å.','1777-03-03','1777-03-03','exact','3. marts s.å.','uncertain',true) RETURNING id INTO a_imp;
+  -- påstand uden grænser (som redaktørens datoer før #564)
+  INSERT INTO assertion(target_type,target_id,vaerdi_tekst,date_raw,uforanderlig)
+    VALUES ('fact',v_fact,'9. juni 1777.','9. juni 1777.',false) RETURNING id INTO a_tom;
+  INSERT INTO conclusion(target_type,target_id,valgt_assertion_id,status) VALUES ('fact',v_fact,a_imp,'afklaret');
+  PERFORM set_config('request.jwt.claim.sub',v_actor::text,true);
+  SET LOCAL ROLE authenticated;
+
+  -- (a) ændret datotekst med grænser: de medsendte bruges; date_certainty arves ikke
+  PERFORM set_config('app.change_set_id','',true);
+  a_ny:=(red_edit_oplysning(a_imp,'4. marts 1777','4. marts 1777',NULL,
+          p_date_min=>'1777-03-04',p_date_max=>'1777-03-04',p_date_qualifier=>'exact')->>'ny_assertion_id')::bigint;
+  SELECT date_min,date_max,date_qualifier,date_raw,date_certainty INTO r FROM assertion WHERE id=a_ny;
+  IF (r.date_min,r.date_max,r.date_qualifier,r.date_raw) IS DISTINCT FROM ('1777-03-04'::date,'1777-03-04'::date,'exact','4. marts 1777')
+     OR r.date_certainty IS NOT NULL THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: (a) ændret tekst med grænser gav (%,%,%,%,%)',
+      r.date_min,r.date_max,r.date_qualifier,r.date_raw,r.date_certainty;
+  END IF;
+
+  -- (b) ændret datotekst uden grænser (web forstod den ikke): NULL, de gamle kopieres ikke (regressionen i #564)
+  PERFORM set_config('app.change_set_id','',true);
+  a_ny:=(red_edit_oplysning(a_imp,'omkr. foråret','omkr. foråret',NULL)->>'ny_assertion_id')::bigint;
+  SELECT date_min,date_max,date_qualifier INTO r FROM assertion WHERE id=a_ny;
+  IF r.date_min IS NOT NULL OR r.date_max IS NOT NULL OR r.date_qualifier IS NOT NULL THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: (b) ændret tekst uden grænser arvede (%,%,%)',
+      r.date_min,r.date_max,r.date_qualifier;
+  END IF;
+
+  -- (c) uændret datotekst, de gamle grænser findes, de medsendte afviger: de gamle (og date_certainty) beholdes
+  PERFORM set_config('app.change_set_id','',true);
+  a_ny:=(red_edit_oplysning(a_imp,'3. marts s.å.','3. marts s.å.',NULL,
+          p_date_min=>'1700-01-01',p_date_max=>'1700-12-31',p_date_qualifier=>'about')->>'ny_assertion_id')::bigint;
+  SELECT date_min,date_max,date_qualifier,date_certainty INTO r FROM assertion WHERE id=a_ny;
+  IF (r.date_min,r.date_max,r.date_qualifier,r.date_certainty)
+       IS DISTINCT FROM ('1777-03-03'::date,'1777-03-03'::date,'exact','uncertain') THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: (c) uændret tekst overskrev de gamle grænser (%,%,%,%)',
+      r.date_min,r.date_max,r.date_qualifier,r.date_certainty;
+  END IF;
+  -- … også uden datotekst (p_date_raw NULL tæller som uændret)
+  PERFORM set_config('app.change_set_id','',true);
+  a_ny:=(red_edit_oplysning(a_imp,'note',NULL,NULL,p_date_min=>'1700-01-01',p_date_max=>'1700-12-31')->>'ny_assertion_id')::bigint;
+  IF (SELECT (date_min,date_max,date_raw) FROM assertion WHERE id=a_ny)
+       IS DISTINCT FROM ('1777-03-03'::date,'1777-03-03'::date,'3. marts s.å.'::text) THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: (c) p_date_raw NULL overskrev de gamle grænser';
+  END IF;
+
+  -- (d) uændret datotekst, ingen gamle grænser, medsendte grænser: de udfyldes (fx en dato gemt igen med samme tekst)
+  PERFORM set_config('app.change_set_id','',true);
+  a_ny:=(red_edit_oplysning(a_tom,'9. juni 1777.','9. juni 1777.',NULL,
+          p_date_min=>'1777-06-09',p_date_max=>'1777-06-09',p_date_qualifier=>'exact')->>'ny_assertion_id')::bigint;
+  IF (SELECT (date_min,date_max,date_qualifier) FROM assertion WHERE id=a_ny)
+       IS DISTINCT FROM ('1777-06-09'::date,'1777-06-09'::date,'exact'::text) THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: (d) manglende grænser blev ikke udfyldt';
+  END IF;
+  -- … og uden grænser forbliver de NULL
+  PERFORM set_config('app.change_set_id','',true);
+  a_ny:=(red_edit_oplysning(a_tom,'9. juni 1777.','9. juni 1777.',NULL)->>'ny_assertion_id')::bigint;
+  IF (SELECT date_min IS NOT NULL OR date_max IS NOT NULL FROM assertion WHERE id=a_ny) THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: (d) grænser opstod uden at være sendt';
+  END IF;
+
+  -- (e) et omvendt interval og en ukendt kvalifikator afvises med 22023 og efterlader intet ændringssæt (tællingen
+  --     beviser ikke, at afvisningen sker før begin_change_set — undtagelsen ruller også et åbnet sæt tilbage; jf. T3)
+  RESET ROLE;
+  SELECT count(*) INTO n_cs FROM change_set;
+  SET LOCAL ROLE authenticated;
+  FOR r IN SELECT * FROM (VALUES ('1777-06-10'::date,'1777-06-09'::date,NULL::text,'DATO_INTERVAL_OMVENDT'),
+                                 (NULL,NULL,'cirka','DATO_KVALIFIKATOR_UGYLDIG')) t(dmin,dmax,q,kode) LOOP
+    PERFORM set_config('app.change_set_id','',true);
+    BEGIN
+      PERFORM red_edit_oplysning(a_tom,'10. juni 1777','10. juni 1777',NULL,
+                                 p_date_min=>r.dmin,p_date_max=>r.dmax,p_date_qualifier=>r.q);
+      RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: (e) % blev ikke afvist', r.kode;
+    EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_err=MESSAGE_TEXT, v_state=RETURNED_SQLSTATE;
+      IF v_state<>'22023' OR v_err<>r.kode THEN RAISE; END IF;
+    END;
+  END LOOP;
+  RESET ROLE;
+  IF (SELECT count(*) FROM change_set)<>n_cs THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: (e) afvisningen efterlod et ændringssæt';
+  END IF;
+  SET LOCAL ROLE authenticated;
+
+  -- (f) det gamle 4-positionelle kald virker uændret (uændret tekst: de gamle grænser beholdes)
+  PERFORM set_config('app.change_set_id','',true);
+  a_ny:=(red_edit_oplysning(a_imp,'v',NULL,NULL)->>'ny_assertion_id')::bigint;
+  IF (SELECT (vaerdi_tekst,date_min,date_raw) FROM assertion WHERE id=a_ny)
+       IS DISTINCT FROM ('v'::text,'1777-03-03'::date,'3. marts s.å.'::text) THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: (f) gammelt positionelt kald ændrede adfærd';
+  END IF;
+
+  -- (g) red_opret_person: fødslens grænser gemmes på fødselspåstanden; en død uden grænser får ingen
+  PERFORM set_config('app.change_set_id','',true);
+  v_pid:=red_opret_person('Testperson Datogrænse','mand',false,'12. maj 1790','1850',NULL,
+           p_foedt_date_min=>'1790-05-12',p_foedt_date_max=>'1790-05-12',p_foedt_date_qualifier=>'exact');
+  SELECT a.date_min,a.date_max,a.date_qualifier,a.date_raw INTO r
+    FROM fact f JOIN conclusion c ON c.target_type='fact' AND c.target_id=f.id
+    JOIN assertion a ON a.id=c.valgt_assertion_id
+   WHERE f.subjekt_type='person' AND f.subjekt_id=v_pid AND f.faktatype='fødsel';
+  IF (r.date_min,r.date_max,r.date_qualifier,r.date_raw)
+       IS DISTINCT FROM ('1790-05-12'::date,'1790-05-12'::date,'exact','12. maj 1790') THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: (g) fødslen fik (%,%,%,%)',r.date_min,r.date_max,r.date_qualifier,r.date_raw;
+  END IF;
+  IF (SELECT a.date_min IS NOT NULL OR a.date_max IS NOT NULL
+        FROM fact f JOIN conclusion c ON c.target_type='fact' AND c.target_id=f.id
+        JOIN assertion a ON a.id=c.valgt_assertion_id
+       WHERE f.subjekt_type='person' AND f.subjekt_id=v_pid AND f.faktatype='død') THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: (g) døden fik grænser uden at de blev sendt';
+  END IF;
+  -- … dødens grænser følger med, og et omvendt interval afvises med 22023
+  PERFORM set_config('app.change_set_id','',true);
+  v_pid:=red_opret_person('Testperson Datogrænse To',NULL,false,NULL,'1851',NULL,
+           p_doed_date_min=>'1851-01-01',p_doed_date_max=>'1851-12-31');
+  IF (SELECT (a.date_min,a.date_max) FROM fact f JOIN conclusion c ON c.target_type='fact' AND c.target_id=f.id
+        JOIN assertion a ON a.id=c.valgt_assertion_id
+       WHERE f.subjekt_type='person' AND f.subjekt_id=v_pid AND f.faktatype='død')
+       IS DISTINCT FROM ('1851-01-01'::date,'1851-12-31'::date) THEN
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: (g) dødens grænser fulgte ikke med';
+  END IF;
+  PERFORM set_config('app.change_set_id','',true);
+  BEGIN
+    PERFORM red_opret_person('Testperson Datogrænse Tre',NULL,false,'1790',NULL,NULL,
+              p_foedt_date_min=>'1791-01-01',p_foedt_date_max=>'1790-01-01');
+    RAISE EXCEPTION 'REDAKTION_OPLYSNING_TEST_FAILED: (g) omvendt fødselsinterval blev ikke afvist';
+  EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v_err=MESSAGE_TEXT, v_state=RETURNED_SQLSTATE;
+    IF v_state<>'22023' OR v_err<>'DATO_INTERVAL_OMVENDT' THEN RAISE; END IF;
+  END;
+  RESET ROLE;
+  RAISE NOTICE 'OK: #564 red_edit_oplysning bruger medsendte grænser ved ændret tekst, udfylder manglende og beholder ellers de gamle; red_opret_person gemmer fødslens og dødens grænser';
+END $datograenser_564$;
+ROLLBACK;

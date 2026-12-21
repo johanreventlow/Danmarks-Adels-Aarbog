@@ -22,7 +22,7 @@ målet foreningens samlede data.
 | `mobile/` | `npm start` · `npm run ios` / `npm run android` (expo) · `npm test` (jest) |
 | Data | Indgange: `/daa-extract` (stamtavle) · `/daa-presens` (præsensliste) · `/daa-haendelser`. Genimport og nye udgaver går gennem evidenskæden (`docs/evidensbaseret-genimport/`). **`load_daa.R`, `post_load_fixup.R` og `backfill_slaegtled.R` er frosset** (lukket ved kontrakt v2; `docs/decisions.md` 2026-10-27, B5), og **`supabase_load.R` i roden er historisk, brug den aldrig mod prod.** `Rscript run-tests.R` = R-suiten. |
 | DB | `schema.sql` = **source of truth** · `db-migrations.sql` (idempotent → prod) · `db-verify.sql` (asserts) · `db-rls.sql` (politikker) |
-| CI | `.github/workflows/ci.yml` — kører kun på PR'er (ikke docs/`.md`-rene) + manuelt (`workflow_dispatch`), **ikke** ved push til main: Actions-minutter er begrænsede. 7 jobs: node (core · feed · theme · web · mobil m. `tsc --noEmit`) · r · python · 4 PostgreSQL-jobs. node, R og python kører ved enhver ikke-docs-PR; jobbet `changes` springer de fire PostgreSQL-jobs over, når PR'en kun rører `web/`/`mobile/`/`packages/`/`package*.json` (~11 min mod ~30); manuel start kører alt. Saml rettelser i få PR'er, push først når en PR er færdig, og brug `[skip ci]` i mellemliggende push |
+| CI | `.github/workflows/ci.yml` — kører kun på PR'er (ikke docs/`.md`-rene) + manuelt (`workflow_dispatch`), **ikke** ved push til main: Actions-minutter er begrænsede. 7 jobs: node (core · feed · theme · web · mobil m. `tsc --noEmit`) · r · python · 4 PostgreSQL-jobs. node, R og python kører ved enhver ikke-docs-PR; jobbet `changes` springer de fire PostgreSQL-jobs over, når PR'en kun rører `web/`/`mobile/`/`packages/`/`package*.json` (~11 min mod ~30); manuel start kører alt. Saml rettelser i få PR'er, push først når en PR er færdig, og brug `[skip ci]` i mellemliggende push. Lokalt: `python3 tools/ci-lokalt/ci_lokalt.py` (alle jobs, én kørsel ad gangen) eller `--typecheck`; `/ship-issue <N>` bruger det |
 
 **PR'er** følger `docs/pull_request_template.md` — også når beskrivelsen skrives med `gh pr create --body` (som springer skabelonen over). Rører PR'en `web/`, `packages/` eller databasen, skal den have en **»mobil:«-linje**: følger med her / følger i issue #… / ikke relevant, fordi …. Paritetstesten (`packages/core/src/__tests__/paritet.test.ts`, fra #493) fanger kun nye databasekald i én app, ikke ny visningslogik.
 
@@ -30,10 +30,10 @@ Hemmeligheder ligger i `~/.Renviron` / env-variabler — aldrig i kode eller git
 
 ## Datamodellens invarianter (SKAL respekteres)
 
-1. **Evidensbaseret.** Et forhold = uforanderlige **påstande** (én kildes udsagn, kildebundne) + én foranderlig **konklusion** ovenpå. Gælder fakta *og* relationer. Påstande overskrives aldrig — rettelse = ny påstand + ny konklusion. *Undtagelser:* OCR-rettelse (`red_ret_ocr_felt`) retter transskriptionen i stedet for at skabe en ny påstand; originalen bevares i `import_korrektion` og `change_event` (`docs/decisions.md` 2026-10-27, B12). Tilsvarende retter `red_ret_ocr_paastand` en importeret kildepåstand uden importanker; originalen står i `paastand_korrektion` (grund `ocr`) og `change_event` (decisions 2026-11-20). `red_slet_oplysning` kan slette en påstand; importerede (`uforanderlig`) påstande spærres i reviewets trin B (1d.1-02).
+1. **Evidensbaseret.** Et forhold = uforanderlige **påstande** (én kildes udsagn, kildebundne) + én foranderlig **konklusion** ovenpå. Gælder fakta *og* relationer. Påstande overskrives aldrig — rettelse = ny påstand + ny konklusion. *Undtagelser:* OCR-rettelse (`red_ret_ocr_felt`) retter transskriptionen i stedet for at skabe en ny påstand; originalen bevares i `import_korrektion` og `change_event` (`docs/decisions.md` 2026-10-27, B12). Tilsvarende retter `red_ret_ocr_paastand` en importeret kildepåstand uden importanker; originalen står i `paastand_korrektion` (grund `ocr`) og `change_event` (decisions 2026-11-20). `red_ret_datolaesning` sætter de læste datogrænser på en importeret påstand ud fra dens uændrede `date_raw` (grund `datolaesning-v1`, decisions 2026-12-01, #409). `red_slet_oplysning` kan slette en påstand; importerede (`uforanderlig`) påstande spærres i reviewets trin B (1d.1-02). `red_slet_relation` kan slette et ejerforhold, hvis uforanderlige påstande alle er redaktionens egne (`private.relation_oprindelse`, decisions 2026-12-20); påstanden overskrives ikke, hele udsagnet slettes i ét fortrydeligt sæt.
 2. **Lille fast entitetssæt + én generisk, polymorf relation** (rolle + periode + kilde + konfidens; enhver entitet → enhver entitet). Nye behov bliver nye *rolle-/faktatyper* (data), ikke nye tabeller.
 3. **Alt er et faktum.** Events/attributter = `fact` på enhver entitet (også sted, ejendom, våben har egne tidslinjer).
-4. **Cache er en envejs-projektion.** `person.visning_*` afledes af konklusioner — **redigér aldrig direkte**; regenereres når en konklusion ændres. (`person.koen` er en arbejdsværdi direkte på personen, jf. `datamodel-oversigt.md`, og skrives af `red_set_koen` — review 1b-12.)
+4. **Cache er en envejs-projektion.** `person.visning_*` afledes af konklusioner — **redigér aldrig direkte**; regenereres når en konklusion ændres. Ligeså er `relation.ejerperiode_*` (start_min/start_max/end_min/end_max/type) en afledt projektion af `periode_raw` på ejerforhold og NULL på andre relationer (trigger `trg_relation_periode`, skip_cols) — skriv aldrig kolonnerne direkte; `relation.start_*/end_*/period_type` forbliver redaktionelle og versionerede (#530). (`person.koen` er en arbejdsværdi direkte på personen, jf. `datamodel-oversigt.md`, og skrives af `red_set_koen` — review 1b-12.)
 5. **Fuzzy datoer** = `(date_min, date_max)` + kvalifikator + rå tekst (gem altid originalen). Floruit (dokumenteret-aktiv span) ≠ levetid.
 6. **Narrativ vs. struktureret.** Lang biografisk prosa bevares ordret i `narrative` (fuldtekstsøgbar); strukturerede fakta udtrækkes *selektivt* — kun hvor de bærer rygrad, forbindelse eller funktion.
 7. **Konfidens på links.** `family_member.konfidens` (sikker/sandsynlig/formodet/omstridt) flager usikre slægtskaber; finderen skal *vise* usikkerhed, ikke skjule den.
@@ -60,6 +60,7 @@ der kan være ændret siden statussnapshotet.
 
 - **Supabase:** brug *Session pooler* (IPv4), `sslmode=require`, EU-region. Free-tier pauser efter 7 dages inaktivitet (hold varm før live-demo) og har ingen backup — hold et dump **uden for** repo'et (`~/.private`, chmod 600; dumps rummer levende-persondata og er gitignoreret).
 - **Hver trykt DAA-udgave er en selvstændig `source`** — så modstridende udgaver håndteres indfødt.
+- **Ny tabel eller afledt kolonne efter 7b L0** (i prod 2/12, `docs/database-current-state.md` §76): en ny tabel i public/private skal klassificeres i `private.creation_import_tabelklasse()` og have importtriggeren `trg_creation_import` + TRUNCATE-vagten (samme loop som blokken `creation-import-l0`); en ny afledt kolonne skal stå som `cache` i `private.creation_import_projektion()`. Ellers bliver katalogvagten og verify-enheden `creation-import-l0` røde, og importen fanger ikke skrivninger i tabellen.
 - **Arbejdsmapper (gitignoreret) — commit dem aldrig:** `work/` (2018-20), `work_2018_saerudgave/` og `work_1939_stamtavle/` er udtræk af trykte, publicerede udgaver og **må læses af en model** (projektejerens beslutning 2026-11-21/22). `work_presens*/` (præsenslister over nulevende) må **aldrig** sendes til en model (invariant 8); det håndhæves af `.claude/settings.json`.
 
 ## Robotter og misbrug (anon-fladen)
@@ -72,6 +73,7 @@ Web og mobil taler **direkte** med Supabase med den offentlige anon-nøgle, så 
 - **RLS-ændringer verificeres som anon** før deploy (som i `db-rls.sql`: 0 levende lækket).
 - **`service_role` og hemmeligheder aldrig i `web/` eller `mobile/`** — alt i klient-bundtet er offentligt, også i mobil-appen.
 - **Web håndhæver en CSP** (`web/vercel.json`, review 37 C3): en ny ekstern kilde (kortfliser, billeder, scripts, API) skal på den relevante liste (`img-src`, `connect-src` …), ellers blokerer browseren den lydløst i prod — dev-serveren bruger ikke `vercel.json`, så lokale tests og e2e fanger det ikke. Gælder fx C12's egen kortkilde. Links (`<a href>`) er ikke berørt.
+- **Kortets grundkort er Protomaps' hostede tjeneste i POC'en** (`docs/decisions.md` 2026-12-02): nøglen (`VITE_PROTOMAPS_KEY` i Vercel, `EXPO_PUBLIC_PROTOMAPS_KEY` i `mobile/.env`; `.env`-eksempelfilerne er ikke opdateret) er offentlig og beskyttes kun af domænelisten (aldrig `*.vercel.app`); gratis kun ikke-kommercielt, så fliserne skal selvhostes før lancering (#397 C12). Skrifter: ny glyphbygning = ny mappe `glyphs-vN`.
 - **Ingen crawlbare uendelige URL-rum** i web (filtre/søgning som query-parametre); `web/public/robots.txt` forbliver `Disallow: /`, indtil review 37 C10 er genbesøgt.
 - **Før offentlig tilmelding åbnes:** Supabase Auth's captcha (Turnstile) på oprettelse, login og nulstilling af adgangskode.
 - **Før en redaktør nummer to får adgang:** ret #397 R37B-6 (projektejeren 27/11). Fortryd og almindelige writere (fx `red_set_konklusion`) kan deadlocke (40P01, reproduceret lokalt); rettelsesvejen er, at writerne tager fortryd/slet-låsen delt som slette-RPC'erne (D9). Med én redaktør kan det ikke ske.
@@ -88,12 +90,22 @@ Web og mobil taler **direkte** med Supabase med den offentlige anon-nøgle, så 
 
 ---
 
-use fable subagents when you need more intelligence
+## Subagent-modeller (projektundtagelse for Fable)
+
+Stående ja fra projektejeren (2026-10-20): `fable` som subagentmodel uden at spørge først — en undtagelse fra den globale spørg-først-regel. Gælder spec-, plan- og slutreview af en hel gren samt vigtige opgaver, hvor en fejl er dyr (fx risikokortlægning, der bestemmer et design). Review af enkelte opgaver undervejs tager `opus` (effort high). Stadig aldrig `fable` inde i en Workflow. Almindelig kodning `sonnet`, mekanisk arbejde `haiku`.
 
 ## Codex til udvikling og review
 
-`codex:codex-rescue` kan bruges til afgrænsede udviklingsopgaver — ikke kun fejlretning — samt til review og adversarial review (Codex er stærk til at finde problemer i eget eller andres arbejde). Vælg model efter opgavens sværhedsgrad:
+`codex:codex-rescue` kan bruges til afgrænsede udviklingsopgaver — ikke kun fejlretning — samt til review og adversarial review (Codex er stærk til at finde problemer i eget eller andres arbejde). Brug **`gpt-6.2-sol`** (projektejeren 2026-12-04) og vælg effort efter opgaven:
 
-- `gpt-5.6-sol` — høj intelligens: arkitektur/refactors på tværs af flere filer, DB-migrationer, alt der kræver dømmekraft
-- `gpt-5.6-terra` — almindelig: afgrænsede, veldefinerede opgaver (én komponent, én testfil)
-- `gpt-5.6-luna` — lavest intelligens: rene rutineopgaver (mekaniske omdøbninger, oprydning, ensartede gentagne rettelser)
+- `low` — lille, præcis ændring i én fil
+- `medium` — almindelig kodning (standard til daglig)
+- `high` — svær fejl med uklar årsag, ændring på tværs af flere dele af koden, eller opgaver der kræver mere analyse (fx review af DB-migrationer og GDPR-vagter)
+- `xhigh`/`max` — kun hvis en særlig svær opgave stadig sidder fast efter et forsøg med `high`
+
+**Brug aldrig `gpt-6.2-astra` uden aftale med projektejeren** (2026-12-04). OpenAI's guide
+(<https://developers.openai.com/api/docs/guides/model-selection>) beskriver Sol · Medium som udgangspunkt til fejlrettelse og
+features i en eksisterende kodebase, Luna til små, gentagelige redigeringer, Terra til fokuserede rettelser, der kan verificeres,
+og til visuel input (screenshots), og Astra til komplekse, åbne opgaver. Guiden råder til at beholde den letteste indstilling, der
+opfylder kvalitetskravet, målt på tid til brugbart resultat inklusive kontrol. Projektejerens tabel ovenfor går forud for guiden.
+Tilgængelige modeller står i `~/.codex/models_cache.json`; 5.6-familien (`gpt-5.6-sol/-terra/-luna`) er forældet som førstevalg.

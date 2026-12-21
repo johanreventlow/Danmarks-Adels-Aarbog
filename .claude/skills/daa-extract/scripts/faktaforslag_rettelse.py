@@ -601,6 +601,7 @@ def sql_a(anvendt: dict, *, source_id: int, manifest_a: str, ark_sha256: str, k1
                 "LEFT JOIN public.assertion a ON a.id = (x->>'assertion_id')::bigint AND a.target_type = 'fact' "
                 "LEFT JOIN public.fact ft ON ft.id = a.target_id AND ft.subjekt_type = 'person' "
                 "WHERE ft.id IS NULL "
+                "OR a.uforanderlig IS FALSE "  # #389: redaktionens egen påstand (PAASTAND_IKKE_KILDEPAASTAND)
                 "OR (x->'forventet'->>'fact_id')::bigint IS DISTINCT FROM ft.id "
                 "OR (x->'forventet'->>'faktatype') IS DISTINCT FROM ft.faktatype "
                 "OR (x->'forventet'->>'vaerdi_tekst') IS DISTINCT FROM a.vaerdi_tekst "

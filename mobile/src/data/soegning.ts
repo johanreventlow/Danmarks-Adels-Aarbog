@@ -46,12 +46,8 @@ export function statusTekst(f: SoegFiltre, res: SoegResultat): string {
   return dele + (res.udenAar > 0 ? ` · ${res.udenAar} uden årstal er ikke med` : '');
 }
 
-// Overskriften, når intet findes, som web.
-export function ingenTitel(f: SoegFiltre): string {
-  const q = f.q.trim();
-  if (!q) return 'Ingen passer til afgrænsningen';
-  return `${f.type === 'besiddelser' ? 'Ingen besiddelse' : f.type === 'personer' ? 'Ingen person' : 'Ingen'} hedder »${q}«`;
-}
+// Overskriften ved intet fundet bor i core (#444: årstal i søgeordet), så web og mobil siger det samme.
+export { ingenTitel, LEVENDE_SKJULT_TEKST } from '@daa/core';
 
 // Årstal fra et tekstfelt: kun cifre, højst fire; først et helt år (mindst tre cifre) tæller, tomt felt = intet filter.
 export function aarFraTekst(v: string): { tekst: string; aar: number | null | undefined } {

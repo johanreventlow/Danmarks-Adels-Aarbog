@@ -1,13 +1,15 @@
 // Port af buildAux() fra design-HTML (linje 808-868). Bygger hjælpe-indekser pr. person:
 // kilder (bogreference + citations-faldback), embeder/godser (relation), medier. Linjerne bor siden 6e (batch 4) på
 // modellen (model.lineage, data/udgaveLag.ts): nøglet på den kanoniske linje, ikke på den trykte kode.
-import { buildProvenanceSources, compareDanish, flettKilder, parseYear, stripParen, type CitationProvenanceRow, type SourceRef } from '@daa/core';
+import { buildProvenanceSources, compareDanish, embedeAarTaeller, embedeEtiket, erBesiddelse, erIkkeGods, estateArtEtiket, estateKanonisk, flettKilder, MAJORAT_SLAGS, parseYear, periodeTekst, stripParen, type CitationProvenanceRow, type EstateSlags, type SourceRef } from '@daa/core';
 import { findMedieDubletKandidatIds, klassificerMedie, type MedieKoe } from './redaktionRead';
 import { dedupPreferPrimaer } from '../lib/media';
 import type {
   Aux,
+  EstateDetalje,
   RawArms,
   RawEstate,
+  RawLineage,
   RawMedia,
   RawOrg,
   RawRelation,
@@ -23,9 +25,14 @@ type BuildAuxInput = {
   mediaRelations?: RawRelation[];
   mediaMentions?: RawTextMention[];
   estates: RawEstate[];
+  // estate→estate-relationer (sammenlagt_i, hører_under); udeladt/tom = som før #471.
+  godsRelationer?: RawRelation[];
   orgs: RawOrg[];
   media: RawMedia[];
   arms?: RawArms[];
+  vaabenRelationer?: Pick<RawRelation, 'subjekt_type' | 'subjekt_id' | 'objekt_type' | 'objekt_id' | 'rolle'>[] | null;
+  slaegter?: { id: string | number; slug: string }[];
+  lineage?: Pick<RawLineage, 'id' | 'navn' | 'kode'>[];
   // Proveniens fra evidenslaget (citation→source). Bruges KUN for personer uden bog-nummer —
   // se flettKilder. Mirror af web/src/data/public.ts's fetchProveniens.
   citationKilder?: CitationProvenanceRow[];
@@ -42,9 +49,13 @@ export function buildAux(
     mediaRelations,
     mediaMentions,
     estates,
+    godsRelationer,
     orgs,
     media,
     arms,
+    vaabenRelationer,
+    slaegter,
+    lineage,
     citationKilder,
   }: BuildAuxInput,
   // samme_som-collapse: alle person-id-bærende strukturer kanoniseres, så hjælpedata for en foldet
@@ -76,22 +87,31 @@ export function buildAux(
     estById2[String(e.id)] = e;
   });
   const ownersByEstate: Aux['ownersByEstate'] = {};
+  // Embedernes sorteringsår (#444): »s.å. …« og tom periode arver fra embedet lige før i samme udgavepost (rå
+  // subjekt_id, ikke det foldede pid); relationerne kommer i id-orden = bogens orden. Samme regel som web.
+  const embedeAar = embedeAarTaeller();
 
   (relations || []).forEach((r) => {
     const pid = cid(String(r.subjekt_id));
     const per = stripParen(r.periode_raw);
     if (r.objekt_type === 'estate') {
-      (estatesBy[pid] = estatesBy[pid] || []).push({
-        id: String(r.objekt_id),
-        navn: estById[String(r.objekt_id)] || 'Gods #' + r.objekt_id,
-        period: per,
-        personId: String(r.subjekt_id),
-      });
-      if ((r.rolle || '').toLowerCase() === 'ejer') {
+      // »Ikke et gods« (#471): rækken og ejerforholdet bevares, men personen får ikke en besiddelse at vise.
+      // Kun ejer, medejer og panthaver er besiddelser (erBesiddelse); en forpagter eller lejer er ikke.
+      if (erBesiddelse(r.rolle) && !erIkkeGods(estById2[String(r.objekt_id)]?.slags)) {
+        (estatesBy[pid] = estatesBy[pid] || []).push({
+          id: String(r.objekt_id),
+          navn: estById[String(r.objekt_id)] || 'Gods #' + r.objekt_id,
+          // Som godssiden og web: kun de ydre parenteser fjernes, så »1783-† (Strø S.)« står hel.
+          period: periodeTekst(r.periode_raw ?? ''),
+          personId: String(r.subjekt_id),
+        });
+      }
+      if (erBesiddelse(r.rolle)) {
         (ownersByEstate[String(r.objekt_id)] = ownersByEstate[String(r.objekt_id)] || []).push({
           personId: pid,
           period: per,
           // Bogens periodetekst urørt: ejerrækken (byggEjerraekke i @daa/core) fjerner selv kun de ydre parenteser.
+          ...(r.id == null ? {} : { relationId: String(r.id) }),
           periodeRaw: r.periode_raw ?? '',
           _y: parseYear(r.periode_raw) || 9999,
         });
@@ -106,28 +126,65 @@ export function buildAux(
             : org
           : role;
       (officesBy[pid] = officesBy[pid] || []).push({
-        label,
+        label: embedeEtiket(label, r.period_type),
         period: per,
-        _y: parseYear(r.periode_raw) || 9999,
+        _y: embedeAar(String(r.subjekt_id), r.periode_raw) ?? 9999,
         rolle: r.rolle ?? null,
       });
     }
   });
   Object.values(officesBy).forEach((arr) => arr.sort((a, b) => a._y - b._y));
 
+  // Gods→gods (#471): sammenlagte rækker følger den overlevende; gård → majorat vises som »hører under«.
+  const sammenlagt = new Map<string, string>();
+  (godsRelationer || []).forEach((r) => {
+    if (r.rolle === 'sammenlagt_i' && r.subjekt_type === 'estate' && r.objekt_type === 'estate') sammenlagt.set(String(r.subjekt_id), String(r.objekt_id));
+  });
+  // En sammenlægning, der danner kreds, er ingen sammenlægning — rækken forbliver sig selv (estateKanonisk, som web).
+  const kanon = (id: string): string => estateKanonisk(id, sammenlagt);
+  const erSammenlagt = (id: string) => kanon(id) !== id;
+  const hoererUnderRaa: { gaard: string; majorat: string; periode: string }[] = [];
+  const set = new Set<string>();
+  (godsRelationer || []).forEach((r) => {
+    if (r.rolle !== 'hører_under' || r.subjekt_type !== 'estate' || r.objekt_type !== 'estate') return;
+    const gaard = kanon(String(r.subjekt_id)), majorat = kanon(String(r.objekt_id));
+    const nøgle = `${gaard}|${majorat}|${r.periode_raw ?? ''}`;
+    if (gaard === majorat || !estById2[gaard] || !estById2[majorat] || set.has(nøgle)) return;
+    set.add(nøgle);
+    hoererUnderRaa.push({ gaard, majorat, periode: r.periode_raw ?? '' });
+  });
+  const navnFor = (id: string) => estById2[id]?.navn || 'Gods #' + id;
+  const detalje = (eid: string): EstateDetalje => {
+    const e: Partial<RawEstate> = estById2[eid] || { id: eid, navn: 'Gods #' + eid, slags: '' };
+    const slags = e.slags || '';
+    const erMajorat = MAJORAT_SLAGS.has(slags as EstateSlags);
+    const omfattede = erMajorat
+      ? hoererUnderRaa.filter((h) => h.majorat === eid).map((h) => ({ id: h.gaard, navn: navnFor(h.gaard) }))
+        .filter((g, i, arr) => arr.findIndex((x) => x.id === g.id) === i)
+      : [];
+    const hoererUnder = erMajorat ? [] : hoererUnderRaa.filter((h) => h.gaard === eid).map((h) => ({ id: h.majorat, navn: navnFor(h.majorat), periode: h.periode }));
+    return { id: eid, navn: e.navn || 'Gods #' + eid, slags, stedId: e.sted_id != null ? String(e.sted_id) : null, art: estateArtEtiket(e.slags ?? null), hoererUnder, omfattede };
+  };
+
   // Besiddelser: ALLE godser (som web's fetchEstates), også dem uden registrerede ejere. ejerIds er de kanoniske
   // ejer-id'er; skærmen tæller dem om mod modellen (antalEjere i @daa/core), så ejere læseren ikke kan se, ikke tælles.
+  // Sammenlagte rækker er ikke selvstændige godser (#471): de står ikke i listen, men deres id slås op som den
+  // overlevende (nedenfor). Rækker markeret »ikke et gods« står heller ikke i listen, men kan åbnes direkte.
   const estateById: Aux['estateById'] = {};
   Object.values(ownersByEstate).forEach((arr) => arr.sort((a, b) => a._y - b._y));
   const estateList: Aux['estateList'] = (estates || [])
-    .map((e) => {
+    .filter((e) => !erSammenlagt(String(e.id)))
+    .flatMap((e) => {
       const eid = String(e.id);
-      const navn = e.navn || 'Gods #' + eid;
-      estateById[eid] = { id: eid, navn, slags: e.slags || '', stedId: e.sted_id != null ? String(e.sted_id) : null };
+      const d = detalje(eid);
+      estateById[eid] = d;
+      if (erIkkeGods(d.slags)) return [];
       const ejere = ownersByEstate[eid] || [];
-      return { id: eid, navn, slags: e.slags || '', ownerCount: antalEjere(ejere), ejerIds: [...new Set(ejere.map((o) => o.personId))] };
+      return [{ id: eid, navn: d.navn, slags: d.slags, ownerCount: antalEjere(ejere), ejerIds: [...new Set(ejere.map((o) => o.personId))] }];
     })
     .sort((a, b) => compareDanish(a.navn, b.navn));
+  // Gamle (sammenlagte) id'er viser den overlevende; ejere hentes på det kanoniske id (estate.id).
+  Object.keys(estById2).filter(erSammenlagt).forEach((eid) => { estateById[eid] = estateById[kanon(eid)] ?? detalje(kanon(eid)); });
 
   // Medier pr. person: relation person(subjekt) → media(objekt), rolle 'afbildet' (samme retning
   // som DB'ens afbildet-gating). media-rækken slås op på id. RLS har allerede skjult ikke-offentlige
@@ -161,7 +218,10 @@ export function buildAux(
     if (!m) return;
     const k = `${r.objekt_type}:${r.objekt_id}`;
     const arr = (mediaByObjekt[k] = mediaByObjekt[k] || []);
-    if (!arr.some((x) => String(x.id) === String(m.id))) arr.push(m);
+    const maerke = r.objekt_type === 'coat_of_arms' && r.kvalifikator?.maerke === true;
+    const i = arr.findIndex((x) => String(x.id) === String(m.id));
+    if (i < 0) arr.push(maerke ? { ...m, maerke: true } : m);
+    else if (maerke) arr[i] = { ...m, maerke: true };
   });
 
   // Flade entitets-lister (2C-1, read-only browse). Rene mappings, dansk-sorteret.
@@ -220,18 +280,33 @@ export function buildAux(
     dubletter: 0,
   };
   medieListe.forEach((m) => m.koeer.forEach((koe) => { medieKoeTaellere[koe] += 1; }));
-  // godsListe: KOMPLET (alle estates, ikke kun ejede); ownerCount fra ownersByEstate (0 hvis ingen).
-  const godsListe = (estates || []).map((e) => ({
+  // godsListe: KOMPLET (alle estates, ikke kun ejede; også »ikke et gods« — redaktionen skal kunne finde rækken; læser-feedet
+  // filtrerer dem fra i buildGods); ownerCount fra ownersByEstate (0 hvis ingen).
+  const godsListe = (estates || []).filter((e) => !erSammenlagt(String(e.id))).map((e) => ({
     id: String(e.id), navn: e.navn ?? '(uden navn)', slags: e.slags ?? '',
     ownerCount: antalEjere(ownersByEstate[String(e.id)] || []),
   })).sort((a, b) => compareDanish(a.navn, b.navn));
   const vaabenListe = (arms || []).map((a) => ({
     id: String(a.id), blasonering: a.blasonering ?? '', note: a.note ?? '',
   })).sort((a, b) => compareDanish(a.blasonering, b.blasonering));
-  // Våbensiden: samme rækker i id-orden (som web's fetchArms) — det første er slægtens hovedvåben.
-  const vaaben = (arms || []).map((a) => ({
-    id: String(a.id), blasonering: a.blasonering ?? '', note: a.note ?? '',
-  })).sort((a, b) => Number(a.id) - Number(b.id));
+  // Våbenrækkernes orden bruges kun til de ukoblede våben. Ved læsefejl i koblingerne
+  // udelades våbenlisten fra siden, men feedets våbenkort har stadig deres rækker.
+  const vaaben = vaabenRelationer === null ? [] : [...vaabenListe].sort((a, b) => Number(a.id) - Number(b.id));
+  const vaabenKoblinger: Aux['vaabenKoblinger'] = [];
+  for (const r of vaabenRelationer ?? []) {
+    if (r.rolle !== 'vaaben' || r.objekt_type !== 'coat_of_arms') continue;
+    if (r.subjekt_type === 'slaegt' || r.subjekt_type === 'lineage') {
+      vaabenKoblinger.push({ ejerType: r.subjekt_type, ejerId: String(r.subjekt_id), vaabenId: String(r.objekt_id) });
+    }
+  }
+  const vaabenLinjer = (lineage ?? []).filter((l) => l.id != null)
+    .sort((a, b) => {
+      if (a.kode == null) return b.kode == null ? 0 : 1;
+      if (b.kode == null) return -1;
+      return compareDanish(a.kode, b.kode);
+    })
+    .map((l) => ({ id: String(l.id), navn: l.navn ?? 'Linje uden navn' }));
+  const slaegtIdBySlug = Object.fromEntries((slaegter ?? []).map((s) => [s.slug, String(s.id)]));
 
   return {
     sourcesBy,
@@ -250,5 +325,8 @@ export function buildAux(
     godsListe,
     vaabenListe,
     vaaben,
+    vaabenKoblinger,
+    vaabenLinjer,
+    slaegtIdBySlug,
   };
 }

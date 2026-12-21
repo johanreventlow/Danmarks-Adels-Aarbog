@@ -23,7 +23,9 @@ class ExtractionError(ValueError):
 
 ROOT = Path(__file__).resolve().parents[4]
 PROFILES = ROOT / ".claude/skills/daa-extract/references/extraction-profiles.json"
-ALLOWED_MODELS = {"gpt-5.6-terra", "gpt-5.6-sol"}
+MODEL_PAIRS = (("gpt-5.6-terra", "gpt-5.6-sol"), ("gpt-6.1-terra", "gpt-6.2-sol"))
+ALLOWED_MODELS = tuple(model for pair in MODEL_PAIRS for model in pair)
+PRIMARY_MODELS, ESCALATION_MODELS = zip(*MODEL_PAIRS)
 # Kategorierne er editionsneutrale: de beskriver hvad en bog kan hævde, ikke
 # hvordan én bestemt slægt eller OCR-profil skal repareres.
 # Det er med vilje en lukket, editionsneutral vokabularliste. En profil må ændre
@@ -167,7 +169,7 @@ def load_profile(profile_id: str, path: Path = PROFILES) -> Mapping[str, Any]:
     required = {"edition", "version", "model_id", "escalation_model_id", "prompt_version", "layout", "record_identity"}
     if payload.get("schema_version") != "1.0" or not isinstance(profile, dict) or required - set(profile):
         raise ExtractionError("EXTRACTION_PROFILE_INVALID")
-    if profile["model_id"] != "gpt-5.6-terra" or profile["escalation_model_id"] != "gpt-5.6-sol":
+    if (profile["model_id"], profile["escalation_model_id"]) not in MODEL_PAIRS:
         raise ExtractionError("EXTRACTION_MODEL_POLICY_INVALID")
     if not all(isinstance(profile[key], str) and profile[key].strip() for key in required):
         raise ExtractionError("EXTRACTION_PROFILE_INVALID")
@@ -219,9 +221,9 @@ class BatchManifest:
             raise ExtractionError("EXTRACTION_RECORD_KEYS_INVALID")
         if self.effective_model_id not in ALLOWED_MODELS or not self.prompt_version:
             raise ExtractionError("EXTRACTION_MODEL_OR_PROMPT_REQUIRED")
-        if self.effective_model_id == "gpt-5.6-sol" and not self.escalation_reason:
+        if self.effective_model_id in ESCALATION_MODELS and not self.escalation_reason:
             raise ExtractionError("EXTRACTION_ESCALATION_GATE_REQUIRED")
-        if self.effective_model_id == "gpt-5.6-terra" and self.escalation_reason:
+        if self.effective_model_id in PRIMARY_MODELS and self.escalation_reason:
             raise ExtractionError("EXTRACTION_ESCALATION_REASON_INVALID")
         if self.validation_status not in {"pending", "green", "rejected"}:
             raise ExtractionError("EXTRACTION_VALIDATION_STATUS_INVALID")

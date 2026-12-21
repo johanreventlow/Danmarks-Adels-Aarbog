@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 const rpc = vi.hoisted(() => vi.fn());
 
@@ -25,7 +25,7 @@ vi.mock('../../supabase', () => ({
 }));
 
 import { supabase } from '../../supabase';
-import { fetchPersonDetail, mapPublicBioSourceVersions, mapPublicBioSourceVersionsV2, orThrow } from '../public';
+import { fetchPersonDetail, mapPublicBioSourceVersions, mapPublicBioSourceVersionsV2, nulstilKontraktVersion, orThrow } from '../public';
 
 describe('orThrow', () => {
   it('returnerer data når error er null', () => {
@@ -82,6 +82,24 @@ describe('mapPublicBioSourceVersionsV2', () => {
 });
 
 describe('fetchPersonDetail v2 RPC', () => {
+  // Kontraktversionen gemmes for hele side-indlæsningen (#607 pkt 3b); hver test styrer selv svaret.
+  beforeEach(() => nulstilKontraktVersion());
+
+  it('#607 pkt 3b: kontraktversionen hentes én gang for flere personer; en fejl gemmes ikke', async () => {
+    rpc.mockReset();
+    let kontraktSvar: { data: unknown; error: unknown } = { data: null, error: { message: 'utilgængelig' } };
+    rpc.mockImplementation(async (navn: string) => {
+      if (navn === 'narrative_record_contract_version') return kontraktSvar;
+      return { data: [], error: null };
+    });
+    await expect(fetchPersonDetail('1')).rejects.toThrow('NARRATIVE_RECORD_CONTRACT_VERSION_UNAVAILABLE');
+    kontraktSvar = { data: 2, error: null };
+    await fetchPersonDetail('1');
+    await fetchPersonDetail('2');
+    await Promise.all([fetchPersonDetail('3'), fetchPersonDetail('4')]);
+    expect(rpc.mock.calls.filter(([navn]) => navn === 'narrative_record_contract_version')).toHaveLength(2);
+  });
+
   it('kalder RPCen med Supabase-klienten som receiver og falder ikke tilbage til narrative', async () => {
     rpc.mockReset();
     rpc.mockImplementation(function (this: unknown, name: string) {

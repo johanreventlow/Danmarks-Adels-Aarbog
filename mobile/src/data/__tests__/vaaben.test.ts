@@ -1,34 +1,86 @@
-import { vaabenSide, variantTitel } from '../vaaben';
+import { linjeMaerkeMedier, linjeMaerker, vaabenSide, variantTitel } from '../vaaben';
 
-const m = (id: number, slags: string) => ({ id, slags, titel: `m${id}` });
+const m = (id: number, maerke = false) => ({ id, slags: 'våben', titel: `prøveskjold ${id}`, maerke });
+const linjeVaaben = m(11);
+const oevrigtVaaben = m(21);
+const oevrigtMaerke = m(22, true);
+const slaegtsVaaben = m(31);
+const slaegtsMaerke = m(32, true);
+const usignerbar = m(33);
+const bogvaaben = m(41);
 
-test('vaabenSide: hovedvåben = første i id-orden, varianter resten, hver med sine billeder', () => {
-  const r = vaabenSide({
-    vaaben: [{ id: '5', blasonering: 'Ørn', note: '' }, { id: '7', blasonering: 'Bjørn', note: 'linje V' }],
-    mediaByObjekt: { 'coat_of_arms:5': [m(1, 'våben')], 'coat_of_arms:7': [m(2, 'segl')] },
-    mediaById: { 1: m(1, 'våben'), 2: m(2, 'segl') },
+const grundlag = {
+  vaaben: [
+    { id: '1', blasonering: 'Nordlinjens blasonering', note: '' },
+    { id: '2', blasonering: '', note: 'Sølvvariant' },
+    { id: '3', blasonering: 'Slægtens blasonering', note: '' },
+  ],
+  vaabenKoblinger: [
+    { ejerType: 'lineage' as const, ejerId: '4', vaabenId: '1' },
+    { ejerType: 'slaegt' as const, ejerId: '9', vaabenId: '3' },
+  ],
+  vaabenLinjer: [{ id: '4', navn: 'Nordlinjen' }],
+  slaegtIdBySlug: { skovstjerne: '9' },
+  mediaByObjekt: {
+    'coat_of_arms:1': [linjeVaaben],
+    'coat_of_arms:2': [oevrigtMaerke, oevrigtVaaben],
+    'coat_of_arms:3': [usignerbar, slaegtsMaerke, slaegtsVaaben],
+  },
+  mediaById: Object.fromEntries(
+    [linjeVaaben, oevrigtVaaben, oevrigtMaerke, slaegtsVaaben, slaegtsMaerke, usignerbar, bogvaaben]
+      .map((medie) => [medie.id, { ...medie, maerke: false }]),
+  ),
+};
+const signerede = Object.values(grundlag.mediaById).filter((medie) => medie.id !== usignerbar.id).map((media) => ({
+  media, uri: `https://img.invalid/${media.id}.jpg`, thumbUri: `https://img.invalid/${media.id}-t.jpg`,
+}));
+
+test('vaabenSide: koblinger vælger slægtens og linjens våben, og kun ukoblede våben står under øvrige', () => {
+  const r = vaabenSide(grundlag, 'skovstjerne', signerede);
+  expect(r.slaegt).toMatchObject({
+    vaaben: { id: '3' },
+    farve: { id: '31', uri: 'https://img.invalid/31.jpg' },
+    maerke: { id: '32', uri: 'https://img.invalid/32.jpg' },
   });
-  expect(r.hoved?.id).toBe('5');
-  expect(r.hoved?.media.map((x) => x.id)).toEqual([1]);
-  expect(r.varianter.map((v) => [v.id, v.media.map((x) => x.id)])).toEqual([['7', [2]]]);
+  expect(r.linjer).toMatchObject([{ linje: { navn: 'Nordlinjen' }, vaaben: { vaaben: { id: '1' }, farve: { id: '11' } } }]);
+  expect(r.oevrige).toMatchObject([{ vaaben: { id: '2' }, farve: { id: '21' } }]);
+  expect(r.galleri.map((m) => m.media.id)).toEqual([41]);
 });
 
-test('vaabenSide: galleriet er bogens våben i id-orden uden billeder, der allerede står som våben', () => {
-  const r = vaabenSide({
-    vaaben: [{ id: '5', blasonering: '', note: '' }],
-    mediaByObjekt: { 'coat_of_arms:5': [m(3, 'våben')] },
-    mediaById: { 9: m(9, 'våben'), 3: m(3, 'våben'), 4: m(4, 'portræt'), 6: m(6, 'våben') },
-  });
-  expect(r.galleri.map((x) => x.id)).toEqual([6, 9]);
+test('vaabenSide: uden kobling til slægten er hovedvåbnet tomt', () => {
+  const r = vaabenSide({ ...grundlag, vaabenKoblinger: grundlag.vaabenKoblinger.slice(0, 1) }, 'skovstjerne', signerede);
+  expect(r.slaegt).toBeNull();
+  expect(r.linjer[0].vaaben.vaaben.id).toBe('1');
 });
 
-test('vaabenSide: ingen våben registreret', () => {
-  const r = vaabenSide({ vaaben: [], mediaByObjekt: {}, mediaById: {} });
-  expect(r).toEqual({ hoved: null, varianter: [], galleri: [] });
+test('vaabenSide: et våben kan vises både øverst og under linjerne', () => {
+  const r = vaabenSide({
+    ...grundlag,
+    vaabenKoblinger: [{ ...grundlag.vaabenKoblinger[0], vaabenId: '3' }, grundlag.vaabenKoblinger[1]],
+  }, 'skovstjerne', signerede);
+  expect(r.linjer[0].vaaben).toBe(r.slaegt);
+  expect(r.oevrige.map((v) => v.vaaben.id)).toEqual(['1', '2']);
+});
+
+test('vaabenSide: før signering er der ingen brugbare billeder', () => {
+  const r = vaabenSide(grundlag, 'skovstjerne', []);
+  expect(r.slaegt).toMatchObject({ farve: null, maerke: null });
+  expect(r.galleri).toEqual([]);
 });
 
 test('variantTitel som web', () => {
-  expect(variantTitel({ note: 'Linje V', blasonering: 'x' })).toBe('Linje V');
+  expect(variantTitel({ note: 'Nordlinjen', blasonering: 'x' })).toBe('Nordlinjen');
   expect(variantTitel({ note: '', blasonering: 'a'.repeat(50) })).toBe('a'.repeat(40));
   expect(variantTitel({ note: '', blasonering: '' })).toBe('variant');
+});
+
+test('linjeMaerker: linjens eget mærke, ellers slægtens; kun de valgte våbens billeder signeres', () => {
+  expect(linjeMaerkeMedier(grundlag, 'skovstjerne', ['4']).map((m) => m.id)).toEqual([11]);
+  expect(linjeMaerkeMedier(grundlag, 'skovstjerne', ['4', '7', null]).map((m) => m.id)).toEqual([11, 33, 32, 31]);
+  expect(linjeMaerker(grundlag, 'skovstjerne', ['4', '7', null], signerede).map((m) => m?.id ?? null))
+    .toEqual(['11', '32', '32']);
+});
+
+test('linjeMaerker: før signering er der intet mærke', () => {
+  expect(linjeMaerker(grundlag, 'skovstjerne', ['4'], [])).toEqual([null]);
 });

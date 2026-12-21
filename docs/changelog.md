@@ -1,5 +1,776 @@
 # Changelog
 
+## 2026-12-21 — Redaktionen kan oprette en forældrefamilie med kun én kendt forælder
+
+Databaseændring: blokken `red-opret-foraeldrefamilie`, i prod 2026-12-21 (`docs/database-current-state.md` §102). Spec:
+`docs/superpowers/specs/2026-12-20-red-opret-foraeldrefamilie-design.md`.
+
+- **Ny redaktørfunktion `red_opret_foraeldrefamilie(p_foraelder)`:** opretter en familie af typen `union` med én
+  partner og returnerer dens id. Barnet knyttes bagefter med `red_tilfoej_foraeldre_paastand`, og den anden forælder
+  kan tilføjes senere med `red_tilfoej_partner`. Ændringen kan fortrydes som andre ændringssæt.
+- Kun redaktionen kan kalde den (EXECUTE til `authenticated`, ingen anon-grant). `red_opret_union` er uændret og
+  kræver stadig to parter. Ingen klient kalder funktionen endnu.
+## 2026-12-21 — Bogens udsagn kan ikke længere slettes fra Redaktionen (#552, i prod)
+
+Databaseændring: blokken `redaktion-etape1` (PR #782), `docs/database-current-state.md` §101. Anden del af etape 1.
+
+- **Ændret med det samme:** bogens udsagn om en persons godser, embeder og begivenheder og om, at et gods hører under et andet, kan
+  ikke slettes, hverken på web eller mobil. Ejerforhold, redaktionen selv har tilføjet, kan stadig slettes.
+- **Klar til næste del på web:** databasen kan vise en posts historik i almindelige ord, genkende en handling, hvis svar gik tabt, og
+  sige fra, når en anden har ændret et gods eller et sted imens. Det ses først, når PR 3 er på web.
+- Kendt rest: et slettet navn kan stå tilbage i ændringsloggens gamle tekster om andre (#783).
+
+## 2026-12-21 — Mobil: redaktøren ser også private personer i læseren
+
+En redaktør kunne på mobilen åbne en person, men ikke personens forældre og aner, hvis de var markeret private. Læserens
+indlæsning sorterede private personer fra i selve appen, også når databasen havde sendt dem. Nu viser læseren dem, som på
+web og som besluttet 2026-11-13 (»Redaktionen ser alt«). Gæster og medlemmer får dem stadig ikke, for det afgør databasens
+adgangsregler, og offline-kopien hentes fortsat som gæst. Kun mobil, ingen databaseændring.
+
+## 2026-12-20 — Import af nye slægter kan nu fortrydes som helhed (7b L1b i prod)
+
+Databaseændring: blokkene `import-rygrad-l1b` (PR #725) og `import-fortryd-l1b` (PR #732), `docs/database-current-state.md`
+§100.
+
+- **Rygraden for import af en ny slægt:** en import skrives i batches, godkendes og aktiveres som én helhed, og
+  hver række, importen skriver, står på dens skriveliste.
+- **Fortryd af en hel import** inden for 14 dage efter publicering: preview først, så fortrydelse i én transaktion.
+  En fortrudt import kan genåbnes som en ny kørsel. Kortredaktørens spærring af importens steder ophører efter 14 dage.
+- **Ændret med det samme:** »Slet helt« venter på en igangværende fortrydelse (afvises med `55P03` efter 5 s), og
+  publicering springer en imports personer over, til importen er aktiveret. Uden importer er alt som før.
+- Ingen import er kørt endnu. Afgørelser: `docs/decisions.md` 2026-12-20.
+
+## 2026-12-20 — Redaktionen på web: kvittering, spørgsmål før sletning og advarsel før ugemt tekst går tabt (#552)
+
+Redaktøren på web kan nu se, hvad »Gem« gjorde, bliver spurgt, før noget slettes, og mister ikke skrevet tekst ved et
+uheld. Første del af etape 1 (`docs/superpowers/specs/2026-12-20-redaktion-etape1-tillid-design.md`); kun web, ingen
+databaseændring. Mobil: følger i issue, spærringen kommer til mobilen med databasen i PR 2.
+
+- **Kvittering i almindeligt dansk** efter hver skrivning (»Død rettet«). I øvetilstand står der, hvad der ville ske, og
+  at intet er gemt, og formularen med det skrevne bliver stående. RPC-navn og JSON ligger kun foldet sammen under
+  »Teknisk«. Båndet øverst hedder »Øvetilstand: intet bliver gemt« med knappen »Slå fra«.
+- **Spørgsmål før sletning:** slet oplysning, fjern embede, gods, billede, barn eller part, permanent sletning af en
+  person eller et billede, erstat billede, kassér kladde og skift af synlighed (person og historie) viser først, hvad det
+  rammer. Fokus står på »Annullér«, og Escape annullerer. Hvor handlingen ikke kan gøres om (slet oplysning, slet
+  relation, fjern samme person), står der »Kan endnu ikke fortrydes herfra«, ikke et løfte om historikken. Biografiers
+  »Publicér« spørger kun, hvis der er ugemt tekst i posten. »Publicér valgte« og »Publicér hele udgaven« i Sammenlign
+  udgaver spørger redaktøren og siger, hvor mange det gælder. »Fjern punkt« på kortet spørger også; er stedet et godssted, og
+  har stedet intet overordnet sted med punkt, siger dialogen, at godser på stedet stadig kan blive vist ved sognets eller
+  herredets punkt.
+- **Bogens embeder og ejerforhold** har ingen fjern-knap i redaktionen. Rækken siger »Fra bogen« og »Bogens udsagn
+  slettes ikke. Er det læst forkert, rettes det.« Kan kilden ikke kontrolleres, står det. Et forkert embede fra bogen
+  kan derfor hverken slettes eller rettes på skærmen, før senere etaper. En ejer, der er tilføjet i redaktionen på godset,
+  gemmes også som bogens udsagn og kan ikke fjernes fra personsiden; en fejl må gøres om i godsets ændringshistorik.
+- **Advarsel før ugemt tekst går tabt:** et klik på en anden person, tilbage- eller frem-knappen og lukning af fanen
+  spørger, om redaktøren vil blive eller forlade. »Bliv« lader adresse, person og tekst stå. Det gælder personsidens
+  formularer, biografier, historier, billedfelter, familie, gods (også »Tilføj ejer« med en forvalgt person),
+  våbenejere, kortredaktøren (punkt, navn, flytning), OCR-panelet og begrundelser i feed-styringen.
+- **Logout lukker altid:** bliver redaktøren logget ud, eller skifter brugeren, i en anden fane, lukkes arbejdsbordet
+  straks, også med ugemt tekst og åbne dialoger, for siden viser oplysninger om nulevende. Et svar, der kommer bagefter,
+  åbner intet. »Opret person«, afvisning af flere kandidater og sammenlægning af steder fortsætter ikke i den næste
+  brugers navn. Kun redaktørens eget »Log ud« spørger først.
+- **Browserprøver (19, tre kørsler i træk):** `web/e2e/redaktion-tillid.spec.ts` og `web/e2e/router-historik.spec.ts`
+  trykker rigtigt på tilbage og frem, også hurtigt to gange og efter genindlæsning. »Annullér« og Escape er prøvet med
+  øvetilstand slået fra, så et udført kald ville kunne ses. De kører mod en mock, der registrerer og afviser enhver
+  skrivning, så »intet skrevet« er et bevis. Alle data er opdigtede.
+- **Kendte rester:** øvetilstand er stadig slået til ved hver indlæsning. »Fortryd« i kvitteringen og et nyt
+  historikpanel kommer i PR 3. Spærringerne er kun håndhævet i webappen, ikke i databasen (PR 2); mobil og scripts kan
+  stadig slette bogens udsagn. To redaktører, der retter samme sted eller gods samtidig, kan stadig overskrive
+  hinanden; det kræver en versionsvagt i databasen. Skifter brugeren i en anden fane, mens et billede sendes eller
+  erstattes, eller mens »Prøv oprydning igen« kører, kan resten stadig blive sendt i den næste brugers navn (PR 3).
+  Svarer databasen aldrig, bliver en bekræftelsesdialog stående til genindlæsning (PR 3). Browserprøverne kører ikke mod en rigtig base, og ændringerne er
+  endnu ikke prøvet i preview sammen med projektejeren.
+
+## 2026-12-20 — Redaktionen lukker ved logout i en anden fane; »Sammenlign udgaver« viser bogens forbehold
+
+Ingen ændring for læserne og ingen databaseændring.
+
+- **Logout og brugerskift (PR #770, #763):** stod redaktionen åben i én fane, mens man loggede ud eller skiftede bruger
+  i en anden, blev redaktørens data stående, også om levende. Nu lukker arbejdsbordet straks, og login-skærmen forklarer
+  hvorfor. Ugemt tekst tabes (beslutning i `docs/decisions.md`). Fornyet login for samme bruger ændrer intet.
+- **Data i hukommelsen:** datasættet bag »Sammenlign udgaver« og fold-prognosen ryddes ved logout, ved brugerskift, når
+  redaktionen forlades, og efter et forsøg på fuld sletning.
+- **Mobil:** personredaktøren og ændringshistorikken lukker ved logout og starter forfra ved brugerskift.
+- **»Sammenlign udgaver« (PR #762, #476):** årstal vises med bogens forbehold (»ca.«, »efter«, »ung«) på web og mobil.
+  Matchscore og fold-prognose er uændrede. Listen vises kun til redaktører, også når den ligger i hukommelsen.
+- **Kendte rester:** er login udløbet, og er man offline ved »Log ud«, kan en genindlæsning logge ind igen. Fejler
+  rolleopslaget ved login, netop som en anden logger ind i en anden fane, kan den anden blive logget ud. En person, der
+  slettes helt, mens »Sammenlign udgaver« åbnes, kan stå på skærmen, til siden åbnes igen. Mobilens oversigt kan nå at
+  tegne én gang med den forrige brugers konflikter. Ikke prøvet med rigtige faner og rigtigt login.
+
+## 2026-12-20 — »Er vi i familie?« kender ægtefæller og forskellige linjer; forsidens datafil og låsetesten rettet
+
+Ingen databaseændring.
+
+- **»Er vi i familie?« (web, PR #768, #444):** har to personer ingen fælles ane, siger siden nu, hvis de er ægtefæller,
+  eller hvilken linje de hver især hører til, og at Aarbogen ikke viser, hvordan linjerne hænger sammen. Ellers er
+  teksten som før. Regel: `ingenForbindelseTekst` i `packages/core/src/slaegtskab.ts`; beslutning i `docs/decisions.md`.
+- **Forsidens datafil (PR #766, #462):** `/api/forside-data?x=…` gav et nyt byg (målt 9,5 s på preview) for hver ny
+  query, fordi Vercels cache-nøgle omfatter den. Kald med query får nu en 308 til adressen uden query før byg og
+  databasekald (0,2 s). Prøvet i prod.
+- **Låsetesten i writer-jobbet (PR #769, #752):** fejlede tilfældigt, fordi `pg_stat_activity` fryses ved første opslag
+  i en åben transaktion. Øjebliksbilledet ryddes nu før hvert opslag; en bevidst forsinkelse i testen er regressionsværn.
+- **Kendte rester:** mobilens »Er vi i familie?« har stadig den gamle tekst (#444). Den holstenske linje er stadig ikke
+  koblet til de øvrige linjer i data.
+
+## 2026-12-20 — Livsrejse-kortet i fuld skærm på mobil; minikort starter på landsdelsniveau
+
+Kortene på person- og godssiderne starter nu højst på landsdelsniveau (zoom 7 frem for 10,5), så man kan se, hvor i
+landet et sted ligger, også når der kun er ét punkt. Web og mobil; ingen databaseændring. Spec:
+`docs/superpowers/specs/2026-12-20-livsrejse-fuldskaerm-og-startzoom-design.md`.
+
+- **Mobil, personsiden:** et tryk på »Livsrejse«-kortet (mærket »⤢ Forstør«) åbner kortet i fuld skærm med knib-zoom,
+  træk, +/− og grupper af nære steder. Tryk på et sted viser stedets begivenheder som før; laget lukkes med ✕ eller
+  Androids tilbage. Minikortet selv er stadig låst, så siden ruller som før.
+- **Web:** det forstørrede kort (person- og godsside) åbner også på landsdelsniveau; man kan zoome ind derfra.
+- **Skygger** under usikre steder vises først fra zoom 10, så minikortet viser dem ikke længere; i fuld skærm kommer de
+  frem ved indzoom (projektejeren 20/12).
+- **Kendte rester:** Android ikke telefontestet.
+
+## 2026-12-20 — Hele CI lokalt, `/ship-issue` og `/phone-build` (PR #751)
+
+Ingen ændring for læserne. Udviklingsværktøj.
+
+- **`tools/ci-lokalt/ci_lokalt.py`** kører alle jobs fra `.github/workflows/ci.yml` lokalt, hvert i sin egen kopi af
+  grenen og med egen engangs-PostgreSQL-klynge (libc i `template0` som CI's container). `--typecheck` kører kun
+  typetjekkene og afviser en `node_modules`, der ikke passer til låsefilen. Kun én fuld kørsel ad gangen på maskinen;
+  et rødt job under overbelastning mærkes `OVERBELASTET` (kun tidsfejl → lad GitHub-CI afgøre, hæv aldrig en frist).
+- **`/ship-issue <N>`** fører et issue til en merge-klar draft-PR: worktree fra `origin/main`, plan og fejlende tests
+  først, lokal CI grøn, to uafhængige reviews (korrekthed via Codex, privatliv/GDPR via Opus), højst tre runder.
+  Merger, deployer og skriver aldrig i prod uden ja. Prøvet på #476 (PR #762).
+- **`/phone-build`** tjekker gren, `mobile/.env` (uden at åbne den), iPhone, udviklerdiskbillede og certifikat; selve
+  bygget kører projektejeren med sit eget script.
+- **`.githooks/pre-push`** (typetjek før push) er et forslag; slås til med `git config core.hooksPath .githooks`.
+- **Kendt rest:** writer-jobbets låsetest fejler tilfældigt; rettet samme dag i PR #769 (#752).
+
+## 2026-12-20 — Dataaudit runde 3: Detlefs biografi er hel, og Henning Pogwischs dødsår står i begge udgaver
+
+- Biografien af Detlef til Lammershagen (person 6) stoppede midt i ægteskabet. Resten af bogens post er føjet til.
+- Henning Pogwisch (1526) har nu også 1939-udgavens eget »† 1660«.
+- **Databasen:** en biografi med hændelser må forlænges, men det, der allerede står, kan stadig ikke ændres (blokken
+  `biografi-forlaengelse`; beslutning i `docs/decisions.md` 2026-12-20). Redaktionsfladen viser stadig teksten som låst.
+
+## 2026-12-20 — Mobil: Expo 56 → 58
+
+- Expo SDK 58, React Native 0.88 og React 19.3. `npm audit` går fra 7 høje sårbarheder til 0.
+- **Offline-kopien:** filskrivning er blevet asynkron i SDK 58; koden venter nu på den, og testens mock fejler, hvis det glemmes.
+- **Slægtens træ:** »Senest set« noteres nu på hændelsen `removed`, fordi `beforeRemove` er fjernet. Dækket af en navigationstest.
+- `react-native-svg` holdes på 15.15.4, til årbogsfotoets tone er set efter på en telefon. Testbiblioteket holdes på 13.3.3.
+- Intet er afprøvet på en telefon endnu; tjeklisten står i PR'en.
+
+## 2026-12-20 — Vite 6 og vitest 4 lukker de kritiske sårbarheder i udviklingsværktøjerne
+
+Ingen ændring for læserne. `npm audit` på låsefilen: 3 → 0 kritiske pakker; 7 høje er tilbage.
+
+- `vite` 5.4.21 → 6.4.6, `vitest` 3.2.7 → 4.1.12 i alle workspaces og `zod` 4.4.3 → 4.6.7 (bruges af web's kodetjek).
+  React, Expo og mobilens byggeværktøj er urørt.
+- npm 10 går ned (`edgesOut`), når den skal beregne låsefilen for vitest 4. Den er derfor beregnet med
+  `npx npm@11 install --package-lock-only`; `npm ci` med npm 10 virker uændret.
+- **Kendt rest til næste Expo-løft:** `decode-uri-component`, `image-size` og Expo-værktøjets `zod`. En målrettet
+  opdatering af `@expo/metro` gav to kopier af metro og fjernede ikke `image-size`. Løftet skal ske senest før
+  mobilappen udgives, fordi `decode-uri-component` indgår i appens håndtering af links.
+
+## 2026-12-20 — Ejerforhold kun med kilde; personsiden henviser til godset (PR #758, #749)
+
+En ejer kan nu kun tilføjes med kilde og bogens ord, på godsets side. Web og mobil; ingen databaseændring.
+
+- **Personsiden** (kun redaktion): »+ Tilføj gods (med kilde)« gemmer intet selv, men åbner godsets side med personen
+  valgt i »Tilføj ejer«. Godser markeret »Ikke et gods« vises ikke i vælgeren.
+- **Godssiden** viser ejerne (navn, år, #id, rolle, periode, udgave) i begge apps. Mobilen får »Tilføj ejer« og, når
+  man kommer fra en person, knappen »+ Tilføj <navn> som ejer« (ingen automatisk åbning). Web får feltnavne, som
+  skærmlæsere kan skelne.
+- **Skrivelaget** i begge apps afviser godsrelationer uden kilde; hverv er uændret.
+- **Kendte rester:** databasen tager stadig imod en kildeløs ejer ved direkte kald uden om appen; sletning af et
+  ejerforhold efterlader intet spor i godsets historik (#756); mobilflowet er ikke prøvet på en iPhone.
+
+## 2026-12-20 — Dataaudit runde 2: ægtefællerne har fået deres oplysninger
+
+Kørt i prod (`docs/database-current-state.md` §98).
+
+- Joachim von Brockdorff, Anna von Rantzau og Henning Pogwisch har nu selv de døds- og begravelsesoplysninger, som
+  første runde fjernede fra deres ægtefæller. Udgavernes uenighed om Joachims dødsår (ca. 1620 mod o. 1625) er med.
+- 948 vises ikke længere som død 1746: det år forlod hun et embede som hofdame.
+- To titler er uden linjeskift, et forkert vielsessted er fjernet, og et forkert kildecitat er rettet.
+
+## 2026-12-20 — Byejendom og ejerforhold med kilde (PR #750)
+
+Palæer og byhuse får deres egen art, »Byejendom«, i stedet for at blive skjult som »Ikke et gods«, og redaktionen kan
+tilføje en ejer med kilde og bogens ord. Databasedelen kom i prod før merge (`docs/database-current-state.md` §97);
+beslutning: `docs/decisions.md` 2026-12-20.
+
+- **Byejendom** er synlig for læserne som en gård og kan høre under et grevskab, baroni eller stamhus.
+- **»Tilføj ejer«** på godsets side i web-redaktionen: person (med #id og markering af nulevende/private), rolle,
+  periode, kilde, trykt side og bogens ordlyd. Ét ændringssæt pr. ejer, som kan fortrydes. Mobilen følger i #749.
+- **Data i prod (20/12):** huset i Amaliegade, Det Reventlowske Palæ og det Blomeske Frihus er byejendomme; palæet
+  hører under Grevskabet Reventlow 1685–1776; palæet har fået fire ejere efter 2018-20-udgaven (1708, 1738, 1759 og
+  1775–1776). Samme dag blev »Grevskabet Sandberg« lagt sammen med Grevskabet Reventlow, og grevskabets kortnål står
+  nu på Sandbjerg.
+
+## 2026-12-20 — Uenige vielses- og skilsmissedatoer får en note
+
+Er de to udgaver uenige om, hvornår et par blev gift eller skilt, står den anden udgaves dato nu under ægteskabet:
+»DAA 1939 skriver: ⚭ 24. okt. 1708«. Før vandt én dato uden besked. Web og mobil; ingen databaseændring. Fundet af
+dataauditten (seks par: 237, 282, 294, 306, 407 og 526).
+
+- Den mest præcise dato vises stadig; er to lige præcise, vinder nyeste udgave.
+- Et år og en dag i samme år er ikke uenige, og »ca.« tillader to års afstand.
+- Kan datoens udgave ikke afgøres, skrives ingen note. Er stedet også uenigt, står begge dele i samme note.
+
+## 2026-12-20 — Vielsessted på personsiden, flere oplysninger i mobilredaktionen og »Ret læsefejl«
+
+Tre mindre opgaver og et værktøj. Ingen databaseændring.
+
+- **Vielsessted (#737, PR #745), web og mobil:** under »Gift med« står stedet ved vielsens dato. Er to udgaver uenige,
+  vises den nyestes sted og en note om den andens. Beslutning: `docs/decisions.md` 2026-12-20.
+- **Mobilredaktionen (#558, PR #743)** viser, tilføjer og retter nu ordener, dødsårsag, klosterindgang, tilnavn og
+  adling, som web har gjort siden #565. En ny orden lægges ved siden af de andre. Et tømt datofelt beholder den gamle
+  dato, og det står under feltet.
+- **»Ret læsefejl« (#397, PR #744), kun web:** formularen lukker først, når rettelsen er gemt, så teksten ikke går tabt
+  ved en afvisning. Den lukker ved personskift, og en ændret tekst kræver en ny bekræftelse af en ulæselig dato.
+- **`tools/worktree/` (PR #742):** `worktree-up` opretter en arbejdsmappe fra `origin/main` og melder manglende
+  env-filer. `worktree-down` viser, hvad der slettes, og sletter kun, når grenens navn tastes i en terminal.
+- **Kendte rester:** mobildelene er ikke meldt afprøvet på telefon. En dato på en oplysning kan rettes, men ikke fjernes, hverken på web
+  eller mobil.
+
+## 2026-12-20 — Dataaudit og ti rettelser
+
+Ny skrivebeskyttet kvalitetskontrol af hele basen, som køres efter hver import (`tools/dataaudit/README.md`): 59
+kontroller, heraf 24 pålidelige med en plantet fejl i testen. Første kørsel gav 82 fund. Ti klare fejl er rettet i prod
+(`docs/database-current-state.md` §96), bl.a. et barn i forkert ægteskab, en person, der stod to gange, og fire
+oplysninger, som tilhørte ægtefællen. Rapport: `docs/reviews/2026-12-20-dataaudit.md`.
+
+## 2026-12-19 — Slægtens kort: filtrene på kortet og fuld skærm (#652, PR #728)
+
+Vælgerne over slægtens kort (linje, periode, lag) ligger nu inde på kortet som tre knapper, der folder ud og lukker
+igen, og kortet kan vises i fuld skærm. Kun web; ingen databaseændring. Mobilen havde allerede filtrene som knapper.
+
+- **Knapperne** viser det valgte: »Hele slægten«/linjenavn, »Periode«/»1700–1750«, »Lag«/»Lag · 4 af 5«; ✕ fjerner
+  linje- eller periodefilter (periode-✕ slår også »uden årstal« til igen). Én vælger åben ad gangen; Escape eller et
+  tryk udenfor lukker, og fokus vender tilbage til knappen. Et tryk på kortet med åben vælger lukker kun vælgeren.
+- **Tomt filterresultat** beholder kortet og knapperne; teksten står inde på kortet.
+- **Fuld skærm** på slægtens kort og i kortets lysboks; filtre, stedboks og forklaring følger med. iPhone bruger
+  kortbibliotekets CSS-fuldskærm.
+- **Titelskiltet** står nederst til venstre, og kompasset under zoomknapperne, når kortet har filtre. Filtrene nulstilles
+  ved skift af slægt.
+- **Kendte rester:** skærmlæser-mønster på udfoldningerne; stedboksen lukker ved iPad-rotation; kortindstillinger: #733.
+
+## 2026-12-19 — Mobilappen starter fra en lokal kopi af gæstedata
+
+Mobilappen gemmer nu en kopi af det, en gæst kan se (kun afdøde), og viser den straks ved næste start. Friske data
+hentes i baggrunden og lægges stille ind; levende personer kommer, når hentningen er færdig. Kun mobil; ingen
+databaseændring, intet nyt i web. Beslutning: `docs/decisions.md` 2026-12-19.
+
+- **Forsiden** blandes på ny fra kopien og beholder de kort, læseren ser, når de friske data kommer, så længe de
+  stadig gælder.
+- **Banner** »Viser data fra 3. marts · kunne ikke hente nyt« med »Prøv igen«, når nettet svigter.
+- **Dit stamtræ** viser »Henter dit træ …«, når »Dig« er en levende person, der ikke står i kopien.
+- **Oprydning:** kopien slettes, så snart noget i den ikke længere er offentligt, og udløber efter 30 dage.
+
+## 2026-12-19 — Uenighed om sted mellem udgaver (#731)
+
+Skrev to udgaver samme dato, men hver sit sted, udelod personsiden stedet, og kortet viste begge. Nu står den valgte
+udgaves sted på linjen med en note under: »DAA 1939 har samme dato, men angiver stedet: …«. Kortet og livsrejsen viser kun
+nyeste udgaves sted. Web og mobil; ingen databaseændring.
+
+- **Også udgaver, der kun nævner et sted,** uden dato, sammenlignes nu. Før var de usynlige, når en anden udgave havde en dato.
+- **Målt på gæsternes data 19/12:** 1.410 personpunkter bliver til 1.133. De 277, der udgår, er præcis dem, en uafhængig
+  optælling forventede; de fleste lå oven i nyeste udgaves punkt. Ingen begivenhed har mistet sit årstal.
+- **Vielser:** er udgaverne uenige om vielsesstedet (40 par), ses den ældre udgaves sted ikke længere nogen steder, for
+  personsiden viser kun vielsens dato. (Ændret 20/12 med #737: personsiden viser nu begge.)
+- **Kendte rester:** seks begivenheder er ude af kortet, fordi nyeste udgaves sted intet punkt har. Steder med to
+  stavemåder giver en note, indtil de lægges sammen; listen er i `docs/reviews/2026-12-19-dobbelte-steder.md`.
+
+## 2026-12-19 — Kortet viser usikre steder med hult segl og blødt slør (#627, PR #720)
+
+Før så »født i København« ud som en fødsel på Rådhuspladsen, og et gods i sognets punkt så lige så præcist ud som en
+kirke. Nu viser web-kortene og begge mobilkort usikkerheden. Ingen databaseændring; i prod kun web.
+
+- **Hvem er usikre:** områder (bydel, by, sogn, herred, amt) får altid hult segl og slør, også med sikkert punkt
+  (»et sted i byen«). Lånte punkter og egne omtrentlige punkter uden Wikidata-ID får slør. Sikre godser, kirker og
+  steder uden type står skarpt.
+- **Sløret** er bordeaux og blødt under seglet og følger skærmen, ikke landskabet: 80 px ved zoom 13, voksende til
+  120 px ved zoom 17, tydelighed 0,25, fra zoom 10. Klyngerne opløses efter zoom 11 med 30 px radius (før 14/50).
+  Værdierne valgte projektejeren med midlertidige skydere på preview 18.–19/12; skyderne er fjernet, men ligger i
+  git-historikken.
+- **Forklaringen** hedder »Hult punkt = omtrentlig placering · skygge = et sted i området«.
+- **Kendte rester:** værdierne er ikke prøvet på telefon (mobil er dev-only); fem byer uden type får ikke
+  områdereglen (rettes i Steder-redaktionen); brugerindstillinger for klynger og usikkerhed: #733.
+
+## 2026-12-15 — Far/Mor over fokus i mobilens Generationer (#715, PR #717)
+
+Generationer viste kun fædrelinjen over fokuspersonen. Nu skifter et vandret stryg på rækken lige over fokus mellem
+far og mor, og hele kolonnen over følger den valgte forælder. Kun mobil og et additivt indeks i den delte kerne;
+ingen databaseændring, intet nyt i web. Bygger på PR #716; telefontestet på iPhone 15/12.
+
+- **Forælderrækken** bladrer mellem far, mor og ekstra sider, når udgaverne er uenige, med prikker, position
+  (»Mor, Else Brun, 3 af 3«) og VoiceOver-handlinger. Kortet har samme linjer som søskendekortene, »FAR«/»MOR«
+  står lige over det, og det falmer til 45 % i ro og træder frem under stryget.
+- **Valget huskes** pr. træ ved visningsskift og Familie/Slægtled, og glemmes ved søgning, link, »Vis i stamtræ«
+  og koldstart.
+- **Vejbeskrivelsen og den røde streg** kan gå gennem mor: »▸ Vælg mor · …« peger mod, hvor forælderen står, og
+  stregen stiples over usikre kanter, også ved skiftet. Vejbeskrivelsen står nu i båndet under træet i stedet for
+  som pille mellem rækkerne.
+- **Fokus står lavere** efter en fast regel, så der er plads til forælderrækken.
+
+## 2026-12-12 — Redaktøren kan rette og fjerne en navneforms detalje i databasen (#602 opgave 13, PR #708)
+
+Databasen kan nu huske, at en redaktør har rettet eller fjernet en detalje som »Kor« på en navneform, og den rettelse
+holder mod import og sammenlægning. Prod-blok `steder-navneform-detalje` (`docs/database-current-state.md` §95).
+Læserne ser intet nyt, før knapperne »Ret« og »Fjern« kommer i opgave 13's web-PR; første brug er at ensrette
+Slesvig- og Selent-parrene fra fase 4.
+
+- Rettelsen gælder alle begivenheder på navneformen og er offentlig stedtekst, ligesom stednavnet.
+- Fortryd kan ikke fjerne en rettelse, hvis der er en nyere ændring på formen, uden force.
+
+## 2026-12-12 — Tegn og lag på mobilens kort (#688)
+
+Mobilens kort viste ens prikker og talte som før webbens ændring. Nu følger det webbens tegn og lag (#652, PR #689).
+Kun mobil og delt kode; ingen databaseændring. Telefontest afventer.
+
+- **Samme tælling som web:** mobilen tæller fra kernen; samme begivenhed fra to udgaver tælles én gang, og »uden
+  årstal« tælles pr. person.
+- **Det store kort:** segl pr. sted, grå steder, små tegn for steder med flere slags og summer på klyngerne.
+- **»Lag«-pille** med ark, tal og forklaring afløser pillerne Besiddelser/Personer. Forklaringen på kortet følger
+  arkets højde.
+- **Lister:** rækkerne viser personer og godser som seglet; i fokus på en person står der ingen tal, og den tomme tekst
+  skelner mellem skjulte lag og skjulte filtre.
+- **Minikortet** på person- og godssider viser segl uden tal.
+- **Livsrejsen:** trykket på et segl viser alle stedets begivenheder, også dem under en fælles koordinat.
+- **Delt kernefunktion** `kortStedEgenskaber` bruges nu også af web (ingen synlig ændring på web).
+
+## 2026-12-12 — De 328 godkendte stedafgørelser er ført ind i prod (#602 fase 4, PR #698)
+
+Stednavnelisten er ryddet op efter projektejerens afgørelser fra fase 2: dubletter er lagt sammen, navne er rettet,
+nye forældresteder er oprettet, og 53 begivenheder viser nu bogens detalje ved stedet i Livsrejse og på kortet (fx
+»Slesvig Domkirke (Kor)«). Ingen DDL (`docs/database-current-state.md` §94).
+
+- Kørt i én transaktion med før-billede, facit fra generalprøven, efterkontrol og GDPR/anon-kontrol; kan fortrydes helt
+  eller afgørelse for afgørelse fra kørslens kvittering.
+- Generalprøven afslørede, at prod skriver tal med færre cifre end en lokal kopi; blokken skal låse indstillingen selv
+  (#699).
+
+## 2026-12-11 — Steder kan få navneformer og en detalje pr. begivenhed (#602, PR #693)
+
+Fase 3, del 1 af stednavne-oprydningen: databasen kan nu huske, hvilken navneform bogen brugte for et sted, og en
+detalje som »koret« eller »Det Kielmannseckske Gravkapel«, når kapellet lægges sammen med kirken (»kirken er stedet«).
+Prod-blok `steder-navneform` (`docs/database-current-state.md` §93). Tabellerne er tomme; intet ændrer sig for
+læserne, før fase 4 fører de 328 godkendte afgørelser ind, og visningen i Livsrejse og på kortet kommer med PR 2.
+
+- Omdøb, sammenlægning og flytning af fakta mellem steder går gennem én strukturlås og kan fortrydes; en sammenlægning
+  bevarer hver kildes detalje.
+- Personsletning sletter også personens koblinger til navneformer; navneformerne bliver ved stedet.
+- Detaljer ved levende og private personers fakta vises ikke for gæster og medlemmer.
+- Opfølgere: fri redaktørdetalje pr. faktum (#695), langsom fortryd af meget store ændringer (#694), sted i
+  faktumlinjen (#687).
+
+## 2026-12-10 — Tegn og lag på Slægtens kort (#652, PR #689)
+
+Slægtens kort viste ens bordeaux prikker, så man ikke kunne se, hvad der skete hvor, og samme begivenhed fra to udgaver
+blev talt to gange. Kort spor 4, del 1 (design `docs/superpowers/specs/2026-12-10-kort-spor4-tegn-og-lag-design.md`).
+Kun web; mobilen følger i #688. Ingen databaseændring.
+
+- **Segl pr. sted:** ✱ fødsel/dåb, ⚭ vielse, † død, † over gravhøj for begravelse/bisættelse, gods som prik med
+  guldvimpel. Tallet er antal personer + godser; steder med flere slags får et samlet segl med små tegn, og klynger viser
+  summen. Usikre steder er hule, steder uden årstal i den valgte periode grå.
+- **Lagvælger** ved periodevælgeren med begivenhedstal pr. slags; slukkede chips beholder deres tal. Overskriften tæller
+  steder, og »Vis også dem uden årstal« tæller personer + godser på de grå steder.
+- **Boks ved klik** med stedets personer (år og tegn) og godser som links; ét sted med én person eller ét gods åbner
+  direkte. Gælder også godslisten, når flere godser deler sted.
+- **Dubletter:** samme person, slags og sted fra to udgaver tæller én gang (`samlKortSteder` i `@daa/core`).
+- **Linjefiltret** viser nu kun vielser, hvor en af parterne hører til linjen.
+- Minikort og det forstørrede kort viser ingen tal og ingen boks. Seglene ligger i `@daa/map-style/tegn`, som ikke
+  trækker grundkortet ind i startbundtet.
+
+## 2026-12-09 — Steder viser, hvem stedet handler om, og hvad bogen skriver (#602, PR #683)
+
+Første skridt i oprydningen af de snavsede stednavne (»ved Slesvig By«, »Adelgade s.st.«, »Kiel, 86 Aar«). Før kunne
+redaktøren placere et sted på kortet uden at se, hvem det handlede om.
+
+- **»Brugt af«** i Redaktion → Steder viser stedets fakta med person-link, faktatype og dato, mærkerne »levende« og
+  »tilbagetrukket«, og »Vis tekst« med bogens citat eller et biografiuddrag, hvor stednavnet er fremhævet. Vielser viser
+  parret. Godser viser ejere og underordnede steder.
+- **Filteret »Kun mistænkelige navne«** viser steder, hvis navn ligner fejl (præposition forrest, tal, forkortelse, »s.st.« m.fl.), med
+  årsagen pr. række.
+- **Database:** ny læsefunktion `red_sted_brug` kun for redaktionen; ingen data ændret (database-current-state §92).
+- Mobil følger i #664.
+
+## 2026-12-07 — Mobilfeedets billeder får årbogsfotoets tone (#665, PR #677)
+
+Webfeedets billeder blev vist som trykte årbogsfotos i #666. Nu gør mobilappens feed det samme.
+
+- **Mobilens billedstribe** viser alle billeder i årbogstonen. Lightboxen viser originalfarverne, som på web. Mobilen har
+  intet trykkorn, fordi telefonens SVG-filtre ikke kan lave det.
+- **Udviklerskærm** (`/dev/aarbogsfoto`, kun i udviklerbygninger): original, telefonens filter og webfacit side om side.
+  Målt i iPhone-simulatoren afviger maleriet 1,8 trin i gennemsnit fra webfacit (skala 0–255). Afprøvet med prod-data på
+  en rigtig iPhone; Android er ikke afprøvet på en enhed endnu.
+- **Rettet under afprøvningen:** billederne sad i en for smal ramme med beige kant, fordi filtret ikke blev tegnet om,
+  når rammen fik billedets bredde.
+- **Versionsreserve:** tonens tal passer kun til react-native-svg 15.15.4. Med en anden version viser appen
+  originalbillederne, og en test fejler, indtil tonen er afprøvet på telefonerne.
+
+## 2026-12-07 — Uploadede billeder med gennemsigtig baggrund beholder den (#670)
+
+Et våbenskjold i PNG mistede sin gennemsigtige baggrund ved upload i redaktionen: alle tre størrelser blev gemt som JPEG,
+som ikke kan være gennemsigtig, så hjørnerne blev fyldt ud.
+
+- **Web og mobil:** billeder fra PNG, WebP og GIF gemmes nu som WebP (gennemsigtig og stadig lille); fotos og HEIC
+  forbliver JPEG. Lagerstiens filendelse følger formatet. En browser, der ikke kan lave WebP, gemmer PNG.
+- **Ingen databaseændring:** `mime_type` er fri tekst, og lagerspanden har ingen typeliste.
+- Slægtens våben er uploadet igen som WebP (media 220, gennemsigtigt; den lille størrelse 25 KB mod 37 KB før).
+  Allerede uploadede billeder ændres ikke af sig selv.
+
+## 2026-12-07 — Slægtens og linjernes våben indstilles i redaktionen (#660, #662, #663)
+
+Siden gættede før på slægtens våben: Våben-siden tog databasens første våben (den lensgrevelige linjes), og forsiden og
+de små brune mærker brugte faste filer i koden. Nu bestemmer en kobling i databasen det.
+
+- **Data (#660, i prod 7/12, `database-current-state.md` §90):** højst ét våben pr. slægt og pr. linje og højst ét mærke pr. våben. Slægten Reventlow har fået sin egen
+  våbenpost uden blasonering; projektejeren lægger farvebillede og mærke på i redaktionen.
+- **Redaktion (#662):** våbensiden har »Våben for« med slægten og linjerne (navn + kode), og et våbens billede kan
+  sættes som mærke. Mobil-redaktion følger i #661.
+- **Visning (web og mobil, #663):** forsiden viser slægtens farvetegning, slægtsbjælken, registret og personsiden det brune
+  mærke, og Våben-siden har slægtens våben øverst, så »Linjernes våben«, »Øvrige gengivelser« og bogens galleri. Uden
+  kobling vises monogrammet. Billedfilerne fra #654 og #657 er fjernet.
+- **Ét billede er nok (web):** de små mærker tegnes gennem årbogsfiltret fra #666 (brun tone, uden korn), så ét
+  farvebillede kan være både våben og mærke. Har et våben kun sit mærke, viser Våben-siden og præsenslisten det i
+  farver. Mobilen viser mærket i farver, til filtret kommer dér (#665).
+
+## 2026-12-07 — Kortets periodefilter på web og mobil (#653, #656, #658)
+
+Alle kortpunkter har nu årstal, og kortet kan vises for en periode. Resten af kortets spor 4 (bl.a. lagvælgeren) er i #652.
+
+- **Årstal på punkterne (`@daa/core`):** fødsel og død fra personens livsdatoer; dåb, begravelse, bisættelse og vielse
+  fra den valgte påstands dato (»s.å.« opløses mod fødsel eller død, ellers intet år). Godser får ét spænd pr. synligt
+  ejerskab ud fra ejerperioden; ukendt start/slutning bliver ejerens fødsels-/dødsår, ingen periode ejerens levetid
+  (omtrentlig). Personsiden opløser nu også »bisat … s.å.«.
+- **Web, Slægtens kort (#656):** periodevælger med fra/til i årtier, århundreder og »Hele perioden«. Punkter uden årstal
+  tegnes dæmpet og kan slås fra; svæveteksten siger »uden årstal« eller »periode omtrentlig«.
+- **Mobil (#658):** pillen »Periode ▾« med et periodeark, dæmpede steder på kortet og samme etiketter i stedets ark.
+  Søgningen følger perioden.
+- **Ventetid** (målt som gæst mod prod): kortet er 0,4–0,9 s længere om at tegne; intet opslag over 0,63 s
+  (loftet er 3 s). Appens opstart er uændret.
+
+## 2026-12-07 — Feedets billeder vises som trykte årbogsfotos (#666)
+
+Billederne i webforsidens feed vises nu i én samlet tone, som et trykt foto i årbogen: mørk blæk mod papiret med et
+strejf af sepia og et let trykkorn. Det gælder alle slags billeder, også våben. Klikker man på et billede, vises
+originalen i fuld størrelse og farve. Personside, våbenside og biografiens billeder er uændrede. Mobilappen følger
+senere (#665).
+
+Tonen er fundet i et nyt billedlaboratorium (`labs/historisk-billede`, gren `feat/billedlab-historisk`, ikke i main),
+hvor ti metoder til historisk billedgengivelse kan sammenlignes på adelsårbogens egne billeder i temaets farver.
+
+## 2026-12-07 — Kortredaktøren: placér steder og godser på kortet (#602 del A)
+
+Redaktører kan nu selv sætte, flytte og fjerne punkter for steder og godser under Redaktion → Steder (PR #667;
+databasedelen i prod som §91).
+
+- **Arbejdsliste og kort på én side:** filtrene Mangler på kortet, Lånt punkt, Omtrentlige og Alle; klik på kortet,
+  træk nålen eller indsæt en koordinat; præcis eller omtrentlig.
+- **Proveniens bevares:** et punkt bliver kun redaktørens, når det flyttes; ændres kun præcis/omtrentlig, beholder et
+  Wikidata-punkt sin kilde. Et forkert Wikidata-ID kan fjernes.
+- **Godser uden godssted** får et nyt godssted ved første placering; alt kan fortrydes fra historikken på siden.
+- **Slettevagt:** et sted, som andre poster stadig henviser til, kan ikke slettes (heller ikke ved fortryd).
+- **Kendte rester:** kortet zoomer ud efter Gem; et forkert Wikidata-ID på et sted uden punkt kan ikke fjernes;
+  steder fra en 7b-import er låst, indtil 7b registrerer importvinduet lukket. Mobil følger i #664; del B
+  (sammenlægning af steder) i næste PR.
+
+## 2026-12-05/06 — Mobilappens nye navigation og kort (fase 2-6)
+
+Mobilappen har fået ny opbygning efter designet fra 4/12. Kun mobilappen er ændret; web får de voksende træer på kortet.
+
+- **Fem faner (#636):** Hjem (borg) · Slægterne (skjold) · Dit stamtræ · Kort · Søg. Slægterne åbner altid et ark
+  nedefra; slægtens side samler stamtræ, kort, besiddelser, våben og om slægten. Adresserne er de samme som på web, og
+  de gamle sender videre. Topbjælke på alle faner; Min side ligger i venstremenuen.
+- **Forsiden (#637, #645):** DAA's hoved, der folder sig sammen til topbjælken, Dine slægter og strømmen af kort.
+  Dagens blad er fjernet igen 6/12 efter projektejerens ønske.
+- **Dit stamtræ (#638):** starter i dig eller din forfar; »Er vi i familie med …?« tegner stien ind i træet.
+- **Kortet (#640, #641, #642):** skovens træer vokser med zoom (også web). Kortet fylder skærmen med et ark i tre
+  højder: tryk på et sted viser alle personer og ejere der, »I nærheden« med afstand og retning, »Min placering« og
+  »Vis vej« til Apple eller Google Maps. Søgning efter personer, steder og godser og piller for linje, besiddelser og
+  personer. Placeringen bruges kun på telefonen.
+
+## 2026-12-06 — Forsidens søgning står i en rosenbrun boks (#647)
+
+Titel og søgning øverst på webforsiden står nu i en boks i en dæmpet rosenbrun med tynd bordeaux-kant, så søgningen
+skiller sig ud fra slægtsregistret og feedet. Farven er foreløbig.
+
+## 2026-12-06 — Uendelig rulning og murværk på webforsiden
+
+På hovedsiden og slægtens forside kommer der automatisk op til 12 nye blade nær bunden. Bladene står i op til to spalter, og nye blade lægges i den korteste
+spalte, så der er ens afstand mellem bladene i hver spalte. Med »Vis flere blade« kan man også hente næste uddeling
+fra tastaturet og fortsætte fra det første nye blad.
+
+## 2026-12-04 — Importen kan skrive en ny slægts struktur, personas, overskrifter og placering (7b L1a, DDL)
+
+Databasen har nu fire nye skrivefunktioner, så en import kan oprette en helt ny slægt: slægtens linjer, en persona til
+hver post, bogens overskrifter og hver posts plads i stamtavlen. De virker kun under en aktiv import og kun på importens
+egne rækker, så de ikke kan bruges til at ændre eksisterende data. Der er også et nyt vokabular for slægtsindledninger og
+syv nye slags oplysninger, som fortolkningen må foreslå (bl.a. fødenavn). Intet ændrer sig for læserne. Walstorp og
+Muggele importeres først på en kopi. Se `docs/database-current-state.md` §89.
+
+## 2026-12-04 — Stederne får koordinater fra Wikidata (kort spor 2, data)
+
+387 steder har nu en koordinat, og 254 godser peger på deres herregård (godssted). De fleste koordinater kommer fra
+Wikidata. 278 er sikre: stedet selv, med Wikidata-ID. 107 er omtrentlige. Af dem er 39 stedet selv med et groft punkt,
+og 68 har lånt punktet fra et større sted, fx en kirke ved kirkebyen eller et gods ved landsbyen. De lånte står uden
+Wikidata-ID, og hvor punktet kommer fra, står i ændringssættet. Projektejeren gennemgik to stikprøver og et valgark og
+placerede selv tre steder. Hvert sted har sit eget ændringssæt, og alt kan fortrydes. Kortet viser det først, når
+genlandingen af kort spor 2 er merget. Se `docs/database-current-state.md` §88.
+
+## 2026-12-04 — Kortet forberedes til stedernes koordinater fra Wikidata (kort spor 2, DDL)
+
+Databasen kan nu gemme, hvor et steds koordinat kommer fra (Wikidata, redaktør, TNG eller ukendt), om placeringen er
+sikker eller omtrentlig, og hvilket sted et gods' herregård er (`estate.godssted_id`, mens `sted_id` forbliver
+sognet). Stedtyper (by, sogn, gods, kirke, bygning …) er nu et lukket vokabular. Intet ændrer sig for læserne endnu:
+koordinaterne skrives først, når projektejeren har gennemgået stikprøven og valgarket, og kortets nye visning (hule
+punkter for omtrentlige placeringer, fast forklaring under kortet, »Koordinater: Wikidata«) kommer med samme PR
+bagefter. Se `docs/database-current-state.md` §87.
+
+## 2026-12-03 — Gæstegennemgangens småting: søgning med årstal, slægtskabsord, embeder i rækkefølge (#444 m.fl.)
+
+En række små rettelser fra gæstegennemgangen (#444) og de samlede tjeklister, alle uden databaseændringer:
+
+- **Søgning med årstal (#595):** »reventlow 1748« finder dem, der er født eller døde i 1748; usikre datoer tæller i
+  hele deres bredde. Søgefelterne nævner nu årstal, og et tomt resultat siger til gæster, at nulevende ikke vises (#596).
+- **Slægtskabsord efter en vedtagen konvention (#616, #617; `docs/decisions.md` 2026-12-03):** hvert trin i »Er vi i
+  familie?« står i ord (»far til …«, »datter af …«), og »fem slægtled« forklares (»to op … tre ned«). Korte ord så
+  langt de er almindelige (tiptipoldefar, derefter »3×tipoldefar«; grandonkel; halvfætter for næstsøskendebarn),
+  derefter en beskrivelse gennem den fælles ane (»søster til din 4×tipoldefar«); »forskudt« og »1. grads« er væk.
+- **Embeder i kronologisk rækkefølge (#621, rettet i #625):** med to udgaveposter stod kammerherre 1774 før
+  kammerjunker 1766. Web og mobil sorterer nu på periodens startår; »s.å. …« og en tom periode arver året fra embedet
+  lige før i bogen, så de bliver stående ved det embede, de henviser til.
+- **Forsiden og stamtræet (#592):** samlekortet siger »919 personer i registeret uden eget blad« i stedet for »919
+  flere«; stamtræet husker kun det fokus, man selv vælger, så en levende person ikke glemmes ved log-ud (#532).
+- **Redaktionen (#605):** familiearket viser en tilbagetrukket vielse som »TRUKKET TILBAGE« (#587).
+- **Værktøj (#610):** `relation_persona_input.sql` giver ren JSON uden psql-flag, og skill-vejledningen siger, at
+  `run_evidence_43b.py --out` er en fil (#424).
+- **Data (§86):** to ubrugte redaktørpåstande slettet (#388, #424), og ni datoer trukket tilbage, som udtrækket havde
+  givet hustruer, selv om de var mændenes (#476: Abel, og fem kvinder i 2018-20 og 1939).
+
+## 2026-12-03 — Forsiden og personsiden vises hurtigere og uden ryk (#607)
+
+Forsiden kunne tage 18–28 s lige efter en deploy, og på personsiden dukkede fakta-boksen op over biografien og skubbede
+teksten ned. Fire PR'er (#608, #613, #615, #618) har rettet det; målt som gæst i prod:
+
+- **Forsidens samlede fil bliver nu gemt** hos Vercel, også når browseren går videre efter 2 s (før blev hentningen
+  afbrudt, og filen blev aldrig gemt efter en deploy). Filen hentes fra første øjeblik, og kommer den sent, overtager
+  den browserens egen hentning. Den indeholder kun biografier og livsdatoer for personer, der kan komme på forsiden.
+  Fra cachen ~0,5–0,9 s; den første besøgende efter en deploy venter nu ~7 s (sammen med #422) mod 18–28 s.
+- **Personsiden:** navn, fakta og biografi kommer samtidig (~1,5 s), fakta-boksen holder plads, mens der hentes, og
+  tilbage-knappen viser en person, man lige har set, med det samme. En redaktør, der har rettet i en anden fane, får
+  den friske udgave hentet i baggrunden.
+- **Ikke rettet:** linjen under navnet, vielsesdatoer (⚭) og billeder i biografien kan stadig komme lidt efter; telefonen
+  er ikke målt. Hastighedsarbejdet i POC'en stopper her; planen før produktion står i #622.
+
+## 2026-12-03 — Seks børn i den fynske linje har fået deres mor (#609)
+
+Seks børn i DAA 1939's fynske linje stod hos faderen alene, så moderen ikke blev vist, selv om bogen siger, hvilket
+ægteskab de er fra. Importen havde parkeret dem, fordi faderen var gift to gange. Nu står de i det rette ægteskab
+med bogen som kilde (§85): Henrik og Ove Tagesen (Tage Henriksen og Elsif Kerkendorp), Knud Joachimsen (Joachim
+Henriksen og Alhed Moltke), Ingeborg (Joachim Henriksen og Cathrine Frille) samt Anders Jakobsen og Agathe (Jakob
+Knudsen og Anne Flemming).
+
+- **Ladt stå:** Ove Tagesens tre børn, fordi bogen ikke nævner, hvilket af hans ægteskaber de er fra.
+- **Tilbage (#604):** børnene i hele 1939 sorteres efter importens gamle numre, så de seks døtre fra #536 står sidst
+  i børnelisten. Årsagen er ét par (Henrik og Claus), der deler plads i stamtavlen.
+
+## 2026-12-03 — Biografier hentes op til fire gange hurtigere (#422)
+
+Hver gang en personside eller forsidens kort hentede biografier, brugte databasen en fast tid på at tjekke alle
+samme_som-koblinger i hele basen, også dem, personen ikke har. Nu tjekkes kun de koblinger, den pågældende person
+faktisk har (§84). Svarene er de samme. Målt som gæst: biografien for én person ~0,4 s → ~0,09 s, og forsidens samlede
+fil bygges på ~7 s i stedet for ~14 s efter en deploy.
+
+## 2026-12-03 — Seks døtre fra DAA 1939 har fået deres forældre (#536)
+
+Seks kvinder, som bogen nævner som døtre, stod uden forældre, fordi importen kun havde oprettet dem som hustruer. Nu
+står de i forældrenes familie med bogen som kilde (side og ordlyd), og de vises i forældrenes børneflok (§83):
+Anna (Henrik Jensen og Ingeborg), Kirsten og Margrethe (Knud Joachimsen og Margrethe Urne), Mette (Jakob Knudsen og
+Elsebe Ulfeldt), Magdalene (Anders Jakobsen og Sidsel) og Hedevig Maria (Bertram og Anna Margarethe von der Lieth).
+Magdalenes mand hedder nu »Henrik Holck« som i bogen (OCR havde læst »Hoick«).
+
+- **Målt og ladt stå:** Anna Sophie (faderen »Wolf R.« er ingen person i bogen), Engelke (ingen forældre nævnt),
+  Anna Catharine Reventlow (bogen skriver netop det), Henrik Jensen og Ingeborg (stamfar) og Hartvig ⚭ Abel (korrekt).
+- **Tilbage (#609):** i den fynske linje står seks børn i en familie med kun faderen, så moderen vises ikke. De seks
+  døtre står desuden sidst i børnelisten i stedet for på bogens plads.
+
+## 2026-12-03 — »Hans Pog wisch« hedder nu »Hans Pogwisch«, og fire tekster kan findes ved søgning (#600, del 2)
+
+Orddelinger fra PDF'en står i nogle tekster som en usynlig blød bindestreg og et mellemrum. Visningen samler allerede
+ordene (del 1), men data havde stadig tegnene, så en søgning på fx »Christianssæde« fandt ikke teksten, og navnet på
+person 1819 stod som »Hans Pog wisch«. Navnet og fire tekster (247, 571 og to kladder) er nu rettet i prod med
+redaktionens almindelige skriveveje (§82). De 14 tekster med hændelser og slægtsintroen kan ikke rettes ad den vej
+endnu og venter i #600.
+
+## 2026-12-03 — Claus (935) får sin egen tekst fra DAA 1939 (#587, runde 2)
+
+Claus' post på s. 499 var ikke knyttet til ham, så han havde ingen 1939-tekst. Med `record_persona`, samme ceremoni
+som Henrik og Iven fik i november, er posten nu bundet til ham, og han står i stamtavlen under slægtled III (§81).
+Projektejeren rettede OCR-fejlene, tilføjede bogens sidste linje (som manglede i kilden), gjorde Claus synlig (han
+havde været skjult siden importen) og publicerede teksten. Læserne ser den nu ved 2018-20's Nicolaus med
+»DAA 1939, s. 10«.
+
+## 2026-12-03 — Navnet står kun én gang i 1939-visningen hos syv personer (#541, rest)
+
+En måling med personsidens egen kode fandt 8 af 772 sammenlagte personer, hvis navn stod to gange i samme udgave
+(alle i 1939-visningen). Syv af dem er rettet.
+
+- **I prod (§80):** hos 27, 232 og 242 havde OCR læst bogens »Ditlev« som »Dillev«. Bogens påstand er rettet med
+  OCR-rettelsen; originalen er gemt i historikken.
+- **I koden:** et kaldenavn i parentes i personens egen post (»Marie (Mimi) Sophie«) dækker nu omtalens navn uden
+  parentesen, så 575 og 544 får én navnelinje. En omtale, der skriver noget nyt, vises stadig.
+- **Omtalens navn som note:** når en omtale skriver navnet anderledes end personens egen post (373: »Adelheid (Lilli)
+  Margarethe …«, 558: »Geheimekonferensraad …«), står omtalen nu som en grå note under navnet: »DAA 1939 nævner hende
+  også på s. 70: …«. Intet forsvinder, og 2018-20-visningen er uændret.
+- **Tilbage:** 785 har ingen egen post i 1939, kun tre omtaler. Det løses, når genimporten følger bogens henvisninger.
+
+## 2026-12-02 — Fem 1939-importfejl rettet (#587, runde 1)
+
+Fund fra gennemgangen af 1939-dataene, rettet med redaktionens egne skriveveje; intet af bogens tekst er slettet.
+
+- **I prod (§79):** godset »Kain« hos Conrad (1690) er lagt sammen med Kalø, som bogen skriver; Kaltenhof står kun én
+  gang hos Heinrich; »Peter von Ahlefeldt, der nævnes 1456« giver ikke længere en vielse og en fødsel i 1456; noten
+  »gift efter en Anetavle« står nu på det ægteskab, bogen taler om (den ældre Henning og Ilsabe von Axekow).
+- **Målt og ladt stå:** tomme familier, som importens forældrepåstande peger på; to tekstfragmenter, læserne allerede
+  ikke ser; Hemmelmark og Armgards årstal, der står sådan i bogen.
+- **Rest i #587:** Claus' og Emekes egne tekster, Redaktionens familieark viser stadig vielsen fra 1456, »Billow« →
+  »Bülow« i kvalitetsarket.
+
+## 2026-12-02 — Ejerperioderne læses til årstal (kortvisning spor 3)
+
+Godsernes ejerperioder stod kun som bogens tekst (»1676-†«, »-1353-«). Databasen læser dem nu selv til årstal, så
+kortets periodevælger (spor 4) kan spørge »ejede slægten godset i 1700–1750?«.
+
+- **I prod (§78):** 503 af 535 ejerperioder er læst; de 32 andre (fx to perioder i én tekst, »ca.«) vises senere som
+  »uden årstal«.
+- **Altid i takt:** årstallene står i fem egne kolonner, som databasen regner ud ved hver gemning. Fortryd virker som
+  før.
+- **#530 urørt:** embedernes »nævnt som«-markering (`period_type`) er stadig redaktionel og versioneret. Første udgave
+  ville have gjort den uversioneret; det blev fanget før prod og løst med egne kolonner.
+- **Redaktøren** kan ikke længere gemme en baglæns periode (»1745-1712«), men kan gemme »-†«.
+- **Ingen synlig ændring** før spor 4 (PR #580).
+
+## 2026-12-02 — Scannede sider læses af tre vidner (OCR-øvelse, DAA 1948)
+
+De fleste kommende udgaver findes kun som scanninger med et OCR-lag. Hvor godt teksten kan komme korrekt ud, er nu
+målt på én stamtavle i DAA 1948 (PDF 516-542, 27 sider).
+
+- **Tre vidner:** PDF'ens eget OCR-lag, Opus og Sonnet. Modellerne ser kun sidebilledet.
+- **Afgørelsesark:** et menneske afgør kun de steder, hvor læsningerne er uenige eller tvivlsomme, i et ark med udsnit
+  af scanningen.
+- **Målte fejlrater pr. tegn:**
+
+  | Vidne | Fejlrate |
+  |---|---|
+  | OCR-laget | 0,78 % |
+  | Sonnet | 0,066 % |
+  | Opus | 0,026 % |
+
+- **Fælles modelfejl:** tre steder tog begge modeller fejl på samme måde. Det blev kun fanget af OCR-laget.
+- **Stikprøve:** ingen fejl i en tilfældig stikprøve på 100 af de automatisk accepterede linjer, dvs. under ca. 3 %.
+- **Leverance:**
+  - scripts i `.claude/skills/daa-extract/scripts/ocr_*.py`
+  - beslutningen om modellæsning i `decisions.md`, 2026-12-02
+  - erfaringsnote i `ny-udgave-erfaringer.md`
+- **Ikke leveret:**
+  - Den verificerede tekst ligger kun lokalt (gitignoreret). Import til Supabase kommer senere.
+  - Ingen ændring i database, web eller mobil (PR #579).
+
+## 2026-12-02 — Kortene i kobberstikstil (spor 1)
+
+Kortene på personsiden, godssiden og »Slægtens kort« har fået en gammel landkort-tegning som udseende: papirfarve,
+EB Garamond som skrift, skov og vand i kobberstikkens streger. Kartouche, kompas og målestok vises kun på »Slægtens
+kort« og i det store billede. Stilen ligger i den nye pakke `@daa/map-style` og bruges af både web og mobil.
+Grundkortet kommer fra Protomaps' hostede tjeneste (beslutning 2/12; selvhosting er #397 C12). Nøglen hedder
+`VITE_PROTOMAPS_KEY` (web, Vercel) og `EXPO_PUBLIC_PROTOMAPS_KEY` (mobil); uden den vises papirbaggrund med
+punkterne. Mobilkortet tegnede desuden aldrig sine punkter, fordi farvenavne røg ind i WebView'en som rå tekst. Det er rettet.
+Skrifterne ligger under `/kortfiler/glyphs-v1/` (`docs/kort-glyphs.md`). Web og mobil.
+
+## 2026-12-02 — Renset navn for født i slægten: titlen står ikke længere i navnelinjen
+
+Når redaktøren har renset et navn (fx fjernet titlen), viste personsidens faktaliste for født i slægten stadig bogens egen
+tekst, så titlen blev stående (»Fornavne: Hildeborg Sophie Comtesse Reventlow«). Nu står redaktørens navn i linjen, og
+bogens tekst står under (»DAA 1939 skriver: …«). Rummer navnet slægtsnavnet, hedder rækken »Navn«, ellers »Fornavne«.
+Sammenligningen mellem udgaverne bruger stadig bogens tekst. Ni navnerækker berøres i dag. Web og mobil, kun visning
+(#543).
+
+## 2026-12-01 — Samme person to gange i én udgave: hver oplysning står nu én gang
+
+Bogen har nogle gange samme person i to poster i samme udgave: en henvisning (»Detlef lensgreve de Reventlou, se IV.«), en
+kort omtale i 1939's nedstigningsoversigt eller, i 1939, et barn opført to gange. Personsiden viste så hver oplysning to
+gange. Nu markeres henvisninger og bogens fejlposter som data (med kilde), og oversigtsomtaler udledes. Det, hovedopslaget
+siger, vises ikke igen; det, det ikke siger, står som en dæmpet note med side eller postnummer (»DAA 1939 nævner hende også
+på s. 76: 1750 (formentlig fejl i bogen)«). Gottschalk (I-29/II-1) er koblet sammen og har fået sine forældre. Et barn, som
+1939 har to gange, står i træet med det røde mærke »Formentlig fejl i DAA 1939«. Web og mobil (#563, #541; prod §69).
+
+## 2026-12-01 — 1939's datoer kan bruges som datoer
+
+1939-importen gemte kun bogens tekst for de fleste datoer (»17 Nov. 1773«) og læste dem aldrig som datoer. Derfor kom
+1939-personer aldrig med på forsidens »på denne dag«, og vielsesdatoerne kunne ikke sorteres. Nu har 1.055 datoer fra
+1939 fået deres læste dag, måned eller år; bogens tekst er uændret, og hver rettelse er journalført og kan fortrydes.
+Datoer, som ikke kan læses sikkert (fx »12-13 Jan. 1732«, »6 (5) Jan. 1885«), og relative datoer (»9 s. M.«) er ikke
+rørt. Kun databasen (#560, #409; prod `database-current-state.md` §68).
+
+## 2026-12-01 — 2018-20's tabte ejerperioder og ejere uden periode i kronologien
+
+2018-20-importen havde mistet perioder i postens overskrift: »Otto til Wittenberg med Tresdorf (1667-†)« gav kun
+Tresdorf et årstal, »(1496-†)« blev til »1496«, og perioder som »(-1419-1428-)« kom aldrig med. Projektejeren har
+godkendt 31 rettelser fra bogens overskrifter. Wittenbergs nuværende ejer har fået perioden »2002– (udledt af
+forgængerens død)« med redaktionen som kilde (kun synlig for redaktører). På godssiden står ejere uden periode nu i
+kronologien efter dødsår med »Periode ikke angivet«; blokken »Uden årstal i bogen« er væk. Web og mobil (#471 fase 2b;
+prod §67). Importfejlene er samlet som tjekliste i `docs/evidensbaseret-genimport/ny-udgave-erfaringer.md`.
+
+## 2026-12-01 — Godsernes ejere fra 1939 får deres årstal
+
+1939-udgavens ejere havde årstal og ejerform gemt i en parentes i godsets navn (»Wittenberg (1712–38)«), så godssiden
+lagde dem under »Uden årstal i bogen«. Projektejeren har gennemgået 195 ejerforhold i et ark: 110 har fået deres periode,
+og 13 har fået deres ejerform (medejer 6, panthaver 5, forpagter 2). »Besiddelser« viser nu kun godser, personen har
+ejet, været medejer af eller haft i pant; forpagtning og leje bevares i data, men vises ikke. Web's personside viser
+perioderne som mobilen, og forsidens »nævnt« følger samme regel. Samme ejerperiode fra to udgaver vises én gang, indtil
+udgavemærket kommer; uenige år vises begge. Den hardkodede erhvervelsesmåde »født/arvet« er nulstillet. Web og mobil
+(#544, #471 fase 2; prod §64).
+
+## 2026-12-01 — Biografier og hændelser hentes hurtigere
+
+Gæster mistede biografier og hændelser uden fejlbesked, fordi kaldene ramte gæsteloftet på 3 sekunder (70 gange på et
+døgn, målt 30/11). Kontrollen af, om en biografi må vises, slog op i to oversigter over placeringer, som hver gang
+sorterede alle beslutninger. Nu slås den seneste beslutning op direkte. Svarene er de samme (kontrolleret for alle 1.166
+narrativer), men kontrollen er ca. fem gange hurtigere: biografierne for alle personer tager 1,6 s i stedet for 7,7 s,
+og hændelsesfeedet og fakta hentes også hurtigere. Kun databasen; ingen ændring i web eller mobil (PR #546, i prod
+2026-12-01, `database-current-state.md` §66).
+
+## 2026-11-30 — En person, der også omtales i ægtefællens post, står én gang
+
+Når to fra slægten gifter sig, gentager bogen hver ægtefælles data i den andens post med en henvisning (»(se nr. 114)«).
+Personsiden viste derfor fx navn, fødsel og død to gange. Nu lægges omtalens oplysninger ind under personens egen post,
+når egen post siger det samme. For navne gælder det, når forskellen kun er ægtefælle-formens titel, slægtsnavn eller
+»til <gods>«. En afvigende dato, en anden stavemåde eller et ekstra fornavn vises stadig. Ingen dataændring. Web og
+mobil (#541).
+
+Samme dag i data: Ludwig Ernst Adolph Detlev (V-121) blev koblet til sin egen post, så »Gift med« står én gang, og
+fødenavnet for person 178 blev rettet til »Reventlow« (`database-current-state.md` §65; #542).
+
+## 2026-11-30 — En ingifts pigenavn står for sig
+
+På personsiden stod en ingift kvindes navn som »Navn: Anna Hansen«, og pigenavnet blev skjult, fordi det allerede stod
+i navnet. Når bogen eller redaktøren har registreret fødenavnet, står der nu »Fornavne: Anna« og »Fødenavn: Hansen«.
+Står bogens navn med titel (»Anna komtesse Hansen«), tages fornavnene fra redaktørens rensede navn, og bogens tekst
+står lige under (»DAA 2018-20 skriver: Anna komtesse Hansen«).
+Navnet deles kun i den udgave, der selv har fødenavnet, og udgaverne sammenlignes stadig på hele navnet, så noterne
+»✓ også i …« og »… skriver: …« er uændrede. Uden registreret fødenavn er visningen som før. Ingen dataændring. Web og
+mobil (#537).
+
+## 2026-11-29 — Godserne er ryddet op (fase 1)
+
+Slægtens besiddelser stod i 430 rækker, mange som dubletter af samme gods under forskellige stavemåder og med årstal i
+navnet (9 forskellige »Wittenberg«). Nu er 179 dubletter lagt sammen med det gods, de hører til. Ejerforhold og
+billeder følger med, og bogens oprindelige formulering står som citat ved hvert ejerforhold. Gamle adresser sender
+videre. Godserne har fået en art (gård, grevskab, baroni, stamhus). En gård viser »Hørte under Grevskabet
+Christianssæde (1729-1924)«, og majoratet viser, hvilke gårde det omfattede. »X med Y, Z« har givet et ejerforhold til
+hver gård (46 nye, 20 nye gårde). 15 rækker, som bogen ikke kalder et gods (fx forleninger), er skjult for læserne.
+Kortet viser ikke dubletterne. Web og mobil (PR #525); i prod 2026-11-29 (`database-current-state.md` §61).
+
 ## 2026-11-29 — Titlen er taget ud af navnet
 
 104 personer havde en adelstitel inde i navnet (»Anna grevinde Holck«). Nu står navnet uden titel, og titlen og

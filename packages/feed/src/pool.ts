@@ -2,7 +2,7 @@
 // UÆNDREDE i logik, men UDEN caps (FEED_CAPS/cap() udgår; poolen er alle kandidater).
 // Model importeres fra @daa/core; builders er derfor kun afhængige af Model-felter,
 // ikke af nogen app-specifik type.
-import { bogensNummer, computeRelationship } from '@daa/core';
+import { bogensNummer, computeRelationship, erIkkeGods, kortLivsdato, rensOrddeling } from '@daa/core';
 import { stableHash } from './prng';
 import { isExactDay } from './types';
 import type {
@@ -64,7 +64,7 @@ export function buildPortraitAndCitat(
       const valgt = kandidater.length > 0
         ? kandidater[stableHash(p.id) % kandidater.length]
         : null;
-      const quote = valgt?.klausul ?? firstQuotableSentence(p.bio);
+      const quote = valgt?.klausul ?? firstQuotableSentence(rensOrddeling(p.bio)); // #600
       if (quote == null) continue; // ingen portræt-fallback → partitionerne forbliver disjunkte
       if (valgt) usedCitatHaendelseIds.add(valgt.id);
       citater.push({
@@ -76,7 +76,7 @@ export function buildPortraitAndCitat(
       portraits.push({
         kind: 'portrait', id: 'portrait:' + p.id, personId: p.id, name: p.name,
         years: p.years, initials: initialsOf(p.name), title: p.title !== '' ? p.title : null,
-        bio: p.bio, kicker: 'Portræt',
+        bio: rensOrddeling(p.bio), kicker: 'Portræt', // #600
       });
     }
   }
@@ -115,6 +115,18 @@ export function buildArkivKort(
 // matcher dagens MM-DD (todayISO), opgraderes teksten ("… — på dagen") og paaDagen sættes —
 // scoringen (task 4) bruger paaDagen til et timeliness-boost. livsdatoBy/todayISO er valgfrie
 // (bagudkompatibelt: uden dem er adfærden identisk med den oprindelige års-regel).
+// #476: et jubilæum kræver et sikkert år. Bogens forbehold (»efter«, »ca.«, »o.«, »var †«, »(?)«), et spænd
+// (»1576/80«, »mellem … og …«) eller et årsspænd i data gør året til et skøn, og så regnes der ikke »450 år siden«.
+// Uden bogens tekst (ældre fixtures) gælder årstallet, medmindre spændet siger andet.
+function sikkertAar(
+  aar: number,
+  tekst: string | null | undefined,
+  spaend: readonly [number, number] | null | undefined,
+): boolean {
+  if (spaend && spaend[0] !== spaend[1]) return false;
+  return !tekst || kortLivsdato(tekst) === String(aar);
+}
+
 export function buildJubilaeer(
   model: Model,
   today: number,
@@ -124,20 +136,25 @@ export function buildJubilaeer(
   const todayMMDD = todayISO ? todayISO.slice(5, 10) : null;
   const out: FeedCard[] = [];
   for (const p of model.persons) {
-    for (const [year, hvad] of [[p.born, 'født'], [p.died, 'død']] as const) {
-      if (year == null) continue;
+    const sider = [
+      [p.born, 'født', p.foedtTekst, p.foedtSpaend],
+      [p.died, 'død', p.doedTekst, p.doedSpaend],
+    ] as const;
+    for (const [year, hvad, tekst, spaend] of sider) {
+      if (year == null || !sikkertAar(year, tekst, spaend)) continue;
       const num = today - year;
       if (num >= 100 && num % 50 === 0) {
         const dato = hvad === 'født' ? livsdatoBy[p.id]?.foedt : livsdatoBy[p.id]?.doed;
         const paaDagen = Boolean(
           todayMMDD && isExactDay(dato) && dato?.min && dato.min.slice(5, 10) === todayMMDD,
         );
+        const verbum = hvad === 'født' ? 'blev født' : 'døde';
         out.push({
           kind: 'jubilaeum', id: `jubilaeum:${p.id}:${hvad}:${num}`, personId: p.id, num,
           name: p.name,
           sub: paaDagen
-            ? `${num} år siden ${p.name} blev ${hvad} — på dagen`
-            : `${num} år siden ${p.name} blev ${hvad}`,
+            ? `${num} år siden ${p.name} ${verbum} — på dagen`
+            : `${num} år siden ${p.name} ${verbum}`,
           kicker: 'Jubilæum',
           ...(paaDagen ? { paaDagen: true as const } : {}),
         });
@@ -149,6 +166,8 @@ export function buildJubilaeer(
 
 export function buildGods(aux: FeedAux): FeedCard[] {
   return aux.godsListe
+    // Rækker markeret »ikke et gods« vises ikke for læserne (#471).
+    .filter((g) => !erIkkeGods(g.slags))
     .map((g): FeedCard => ({
       kind: 'gods', id: 'gods:' + g.id, estateId: String(g.id), navn: g.navn,
       // Ingen »slags« i teksten: alle hedder i dag »gods«, også stamhuse og grevskaber (decisions.md 2026-11-13).

@@ -6,7 +6,7 @@ CREATE OR REPLACE FUNCTION pg_temp.public_person_facts_ref(p_person_ids bigint[]
 RETURNS TABLE(person_id bigint, fact_id bigint, faktatype text, conclusion_status text, assertion_id bigint,
   chosen boolean, vaerdi_tekst text, date_raw text, date_min date, date_max date, date_qualifier text,
   date_certainty text, source_id bigint, source_label text, side text, record_ref uuid, record_label text,
-  citation_label text)
+  citation_label text, udgavens_ord boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 #variable_conflict use_column
 BEGIN
@@ -54,7 +54,8 @@ BEGIN
          coalesce(a.id=f.valgt_assertion_id,false),
          a.vaerdi_tekst,a.date_raw,a.date_min,a.date_max,a.date_qualifier,a.date_certainty,
          s.id,coalesce(s.udgave,s.titel),c.side,
-         lab.public_ref,lab.record_label,lab.citation_label
+         lab.public_ref,lab.record_label,lab.citation_label,
+         (a.uforanderlig IS NOT FALSE OR c.kvalitet IS DISTINCT FROM 'sekundær')
     FROM f
     JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
     JOIN bn ON bn.assertion_id=a.id

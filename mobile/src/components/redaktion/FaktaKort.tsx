@@ -1,35 +1,40 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
-import type { FeltEvidens, Oplysning } from '../../data/redaktionRead';
+import { FAKTATYPER_MED_STED, type FeltEvidens, type Oplysning } from '../../data/redaktionRead';
 import { Border, Colors, Radius } from '../../theme/tokens';
-import { BtnLabel, Mono, Serif } from '../Typography';
+import { Body, BtnLabel, Mono, Serif } from '../Typography';
 
 export type FaktaAction =
   | { type: 'gørKonklusion'; assertionId: number }
-  | { type: 'redigér'; assertionId: number; felt: string; vaerdi: string; kilde?: string }
+  // dato: kun for felter med tekst + valgfri dato (#558, medDato); '' = tomt datofelt (databasen beholder den gamle dato).
+  | { type: 'redigér'; assertionId: number; felt: string; vaerdi: string; kilde?: string; dato?: string }
   | { type: 'slet'; assertionId: number }
   // tilføj = operation A: ny oplysning til DETTE fact (fact-målrettet, fact-kardinalitet).
-  | { type: 'tilføj'; factId: number; felt: string; vaerdi: string; kilde?: string };
+  | { type: 'tilføj'; factId: number; felt: string; vaerdi: string; kilde?: string; dato?: string }
+  // skiftSted (#775): åbner stedarket for DETTE faktum; ingen kilde kræves.
+  | { type: 'skiftSted'; factId: number; stedId: number | null; stedNavn: string | null; label: string };
 
 // Inline-editor tilstand: hvilken oplysning redigeres (assertionId) eller 'ny'
 type EditState = { mode: 'redigér'; assertionId: number } | { mode: 'tilføj' } | null;
 
-export function FaktaKort({ felt, evidens, onAction, hideFeltLabel = false }: {
+export function FaktaKort({ felt, evidens, onAction, hideFeltLabel = false, label, medDato = false }: {
   felt: string; evidens?: FeltEvidens; onAction: (a: FaktaAction) => void; hideFeltLabel?: boolean;
+  // label: visningsnavn i stedet for feltnøglen. medDato: feltet har tekst + en valgfri dato ved siden af (#558).
+  label?: string; medDato?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [editState, setEditState] = useState<EditState>(null);
-  const [scratch, setScratch] = useState({ vaerdi: '', kilde: '' });
+  const [scratch, setScratch] = useState({ vaerdi: '', kilde: '', dato: '' });
   const konkl = evidens?.oplysninger.find((o) => o.erKonklusion);
 
   function startRedigér(o: Oplysning) {
     setEditState({ mode: 'redigér', assertionId: o.assertionId });
-    setScratch({ vaerdi: o.vaerdi, kilde: '' });
+    setScratch({ vaerdi: o.vaerdi, kilde: '', dato: o.dato?.raw ?? '' });
   }
 
   function startTilføj() {
     setEditState({ mode: 'tilføj' });
-    setScratch({ vaerdi: '', kilde: '' });
+    setScratch({ vaerdi: '', kilde: '', dato: '' });
   }
 
   function annuller() { setEditState(null); }
@@ -43,6 +48,7 @@ export function FaktaKort({ felt, evidens, onAction, hideFeltLabel = false }: {
         felt,
         vaerdi: scratch.vaerdi,
         kilde: scratch.kilde || undefined,
+        ...(medDato ? { dato: scratch.dato.trim() } : {}),
       });
     } else if (evidens) {
       onAction({
@@ -51,6 +57,7 @@ export function FaktaKort({ felt, evidens, onAction, hideFeltLabel = false }: {
         felt,
         vaerdi: scratch.vaerdi,
         kilde: scratch.kilde || undefined,
+        ...(medDato ? { dato: scratch.dato.trim() } : {}),
       });
     }
     setEditState(null);
@@ -62,7 +69,7 @@ export function FaktaKort({ felt, evidens, onAction, hideFeltLabel = false }: {
     <View style={styles.card}>
       <Pressable style={styles.head} onPress={() => setOpen((v) => !v)}>
         <View style={{ flex: 1 }}>
-          {hideFeltLabel ? null : <Mono size={9} color={Colors.inkMuted}>{felt.toUpperCase()}</Mono>}
+          {hideFeltLabel ? null : <Mono size={9} color={Colors.inkMuted}>{(label ?? felt).toUpperCase()}</Mono>}
           <Serif size={19}>{konkl?.vaerdi ?? '—'}</Serif>
         </View>
         {evidens?.uenig ? <Mono size={8} color={Colors.bordeaux}>UENIGE</Mono> : null}
@@ -70,12 +77,25 @@ export function FaktaKort({ felt, evidens, onAction, hideFeltLabel = false }: {
       </Pressable>
       {open ? (
         <View>
+          {evidens && evidens.factId > 0 && FAKTATYPER_MED_STED.has(evidens.faktatype) ? (
+            <View style={styles.stedRad}>
+              <Body size={13} color={Colors.inkMuted} style={{ flex: 1 }}>
+                {evidens.stedId != null ? `Sted: ${evidens.stedNavn ?? `#${evidens.stedId}`}` : 'Sted: intet'}
+              </Body>
+              <Pressable accessibilityRole="button" onPress={() => onAction({
+                type: 'skiftSted', factId: evidens.factId, stedId: evidens.stedId ?? null, stedNavn: evidens.stedNavn ?? null,
+                label: label ?? felt })}>
+                <Mono size={10} color={Colors.bordeaux}>Skift sted</Mono>
+              </Pressable>
+            </View>
+          ) : null}
           {(evidens?.oplysninger ?? []).map((o) => {
             const isEditing = editState?.mode === 'redigér' && editState.assertionId === o.assertionId;
             return (
               <View key={o.assertionId}>
                 <OplysningRad
                   o={o}
+                  medDato={medDato}
                   onGørKonklusion={() => onAction({ type: 'gørKonklusion', assertionId: o.assertionId })}
                   onRedigér={() => startRedigér(o)}
                   onSlet={() => onAction({ type: 'slet', assertionId: o.assertionId })}
@@ -85,6 +105,9 @@ export function FaktaKort({ felt, evidens, onAction, hideFeltLabel = false }: {
                     vaerdi={scratch.vaerdi}
                     kilde={scratch.kilde}
                     label="Redigér oplysning"
+                    dato={medDato ? scratch.dato : undefined}
+                    gammelDato={o.dato?.raw ?? undefined}
+                    onDato={(v) => setScratch((s) => ({ ...s, dato: v }))}
                     onVaerdi={(v) => setScratch((s) => ({ ...s, vaerdi: v }))}
                     onKilde={(v) => setScratch((s) => ({ ...s, kilde: v }))}
                     onGem={gem}
@@ -99,6 +122,8 @@ export function FaktaKort({ felt, evidens, onAction, hideFeltLabel = false }: {
               vaerdi={scratch.vaerdi}
               kilde={scratch.kilde}
               label="Ny oplysning"
+              dato={medDato ? scratch.dato : undefined}
+              onDato={(v) => setScratch((s) => ({ ...s, dato: v }))}
               onVaerdi={(v) => setScratch((s) => ({ ...s, vaerdi: v }))}
               onKilde={(v) => setScratch((s) => ({ ...s, kilde: v }))}
               onGem={gem}
@@ -126,8 +151,9 @@ export function kildeAf(o: Oplysning): string {
   return [k.sourceTitel, k.side].filter(Boolean).join(', ') || k.citatTekst || '(kilde mangler)';
 }
 
-function OplysningRad({ o, onGørKonklusion, onRedigér, onSlet }: {
+function OplysningRad({ o, medDato, onGørKonklusion, onRedigér, onSlet }: {
   o: Oplysning;
+  medDato: boolean;
   onGørKonklusion: () => void;
   onRedigér: () => void;
   onSlet: () => void;
@@ -137,7 +163,7 @@ function OplysningRad({ o, onGørKonklusion, onRedigér, onSlet }: {
       <View style={{ flex: 1 }}>
         <Serif size={17}>{o.vaerdi}</Serif>
         <Mono size={8} color={Colors.inkMuted}>
-          {o.erKonklusion ? 'konklusion' : 'oplysning'} · {kildeAf(o)}
+          {o.erKonklusion ? 'konklusion' : 'oplysning'} · {kildeAf(o)}{medDato && o.dato?.raw && o.dato.raw !== o.vaerdi ? ` · dato: ${o.dato.raw}` : ''}
         </Mono>
       </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -157,8 +183,10 @@ function OplysningRad({ o, onGørKonklusion, onRedigér, onSlet }: {
   );
 }
 
-function InlineEditor({ vaerdi, kilde, label, onVaerdi, onKilde, onGem, onAnnuller }: {
+function InlineEditor({ vaerdi, kilde, label, dato, gammelDato, onDato, onVaerdi, onKilde, onGem, onAnnuller }: {
   vaerdi: string; kilde: string; label: string;
+  dato?: string; onDato?: (v: string) => void; // dato: kun for felter med tekst + valgfri dato
+  gammelDato?: string; // påstandens nuværende dato; databasen beholder den, når datofeltet tømmes
   onVaerdi: (v: string) => void; onKilde: (v: string) => void;
   onGem: () => void; onAnnuller: () => void;
 }) {
@@ -173,6 +201,18 @@ function InlineEditor({ vaerdi, kilde, label, onVaerdi, onKilde, onGem, onAnnull
         placeholderTextColor={Colors.inkMuted}
         autoFocus
       />
+      {dato !== undefined ? (
+        <TextInput
+          style={[styles.field, { marginTop: 6 }]}
+          value={dato}
+          onChangeText={onDato}
+          placeholder="Dato, som kilden skriver den — valgfri"
+          placeholderTextColor={Colors.inkMuted}
+        />
+      ) : null}
+      {dato !== undefined && !dato.trim() && gammelDato ? (
+        <Body size={12} color={Colors.inkMuted} style={{ marginTop: 6 }}>{`Tomt datofelt: den gamle dato (${gammelDato}) beholdes.`}</Body>
+      ) : null}
       <TextInput
         style={[styles.field, { marginTop: 6 }]}
         value={kilde}
@@ -200,6 +240,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: Border.light, borderRadius: Radius.badge + 1, padding: 10, marginTop: 8 },
   oplKonkl: { backgroundColor: Colors.successTint, borderColor: 'rgba(31,91,58,0.32)' },
   addBtn: { paddingVertical: 10, marginTop: 4 },
+  stedRad: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
   inlineEditor: {
     backgroundColor: Colors.surfaceGround,
     borderWidth: 1,

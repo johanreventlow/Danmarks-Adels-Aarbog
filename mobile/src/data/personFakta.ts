@@ -7,11 +7,12 @@
 // id'er pr. kald (FAKTA_BID), så et kald aldrig nærmer sig gæsternes 3 s-loft. En person har typisk 1-3 medlemmer.
 // En fejl i RPC'en giver fejl = true (skærmen siger »Fakta kunne ikke hentes«); fritekstkilderne er tolerante.
 import {
-  FAKTA_UDELADT, physicalPersonIds, SLUKKET_ENIGHED,
-  type Model, type Provenance, type PublicPersonFactRow, type UdgaveFaktaInput,
+  FAKTA_UDELADT, physicalPersonIds, SLUKKET_ENIGHED, stedForFaktaFraRaekker, medForfaedre,
+  type ForaeldreRaekke, type Model, type Provenance, type PublicPersonFactRow, type StedForFakta, type StedRaekke, type UdgaveFaktaInput,
 } from '@daa/core';
 import type { supabase } from '../lib/supabase';
 import { chunks } from './bidder';
+import { hentGeoDetaljer } from './geoDatoer';
 
 export const FAKTA_BID = 20;
 const CITATION_BID = 200;
@@ -58,12 +59,33 @@ export async function hentFritekstKilde(sb: Sb, rows: readonly PublicPersonFactR
   }
 }
 
+// #687: personens faktums steder (fact.sted_id → place) og detaljer (fact_steddetalje) til faktumlinjen — port af web's
+// fetchStedForFakta (samme select-streng, paritetstesten). Tolerant: enhver fejl, også en synkron, giver {}.
+export async function hentStedForFakta(sb: Sb, personIds: readonly string[]): Promise<StedForFakta> {
+  try {
+    const numIds = [...new Set(personIds)].map(Number).filter((n) => !Number.isNaN(n));
+    const res = await sb.from('fact').select('id,sted_id,faktatype,place:sted_id(navn,type,parent_id)')
+      .eq('subjekt_type', 'person').in('subjekt_id', numIds).not('sted_id', 'is', null);
+    if (!res || res.error || !Array.isArray(res.data)) return {};
+    const raekker = res.data as unknown as StedRaekke[];
+    const kort = stedForFaktaFraRaekker(raekker, await hentGeoDetaljer(sb, raekker.map((r) => r.id)));
+    // #731: forælderkæden til uenighedsnoterne; fejl giver kaedeUkendt, aldrig {}
+    return await medForfaedre(kort, async (ids) => {
+      const r = await sb.from('place').select('id,parent_id').in('id', ids);
+      return !r || r.error || !Array.isArray(r.data) ? null : (r.data as ForaeldreRaekke[]);
+    });
+  } catch {
+    return {};
+  }
+}
+
 // Input til byggUdgaveFakta — samme felter som web (public.ts: rows, udgaver, udgaveForPersonRaekke, fritekstKilde,
-// SLUKKET_ENIGHED).
+// SLUKKET_ENIGHED, stedForFakta).
 export function byggFaktaInput(
   rows: PublicPersonFactRow[],
   model: Pick<Model, 'udgaver' | 'udgaveForPersonRaekke'>,
   fritekstKilde: Record<string, string[]>,
+  stedForFakta?: StedForFakta,
 ): UdgaveFaktaInput {
   return {
     rows,
@@ -71,6 +93,7 @@ export function byggFaktaInput(
     udgaveForPersonRaekke: model.udgaveForPersonRaekke ?? {},
     fritekstKilde,
     slukketEnighed: SLUKKET_ENIGHED,
+    ...(stedForFakta ? { stedForFakta } : {}),
   };
 }
 
@@ -81,8 +104,10 @@ export async function hentPersonFakta(
   model: Pick<Model, 'udgaver' | 'udgaveForPersonRaekke'>,
 ): Promise<PersonFaktaResultat> {
   if (!sb) return { input: null, fejl: true };
-  const rows = await hentFaktaRaekker(sb, physicalPersonIds(canonicalId, mergedFrom));
+  const ids = physicalPersonIds(canonicalId, mergedFrom);
+  // #687: stedene hentes parallelt med fakta-RPC'en (tolerant, giver {} ved fejl)
+  const [rows, steder] = await Promise.all([hentFaktaRaekker(sb, ids), hentStedForFakta(sb, ids)]);
   if (rows === null) return { input: null, fejl: true };
   const fritekst = await hentFritekstKilde(sb, rows);
-  return { input: byggFaktaInput(rows, model, fritekst), fejl: false };
+  return { input: byggFaktaInput(rows, model, fritekst, steder), fejl: false };
 }

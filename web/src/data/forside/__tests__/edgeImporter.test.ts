@@ -12,6 +12,10 @@ const vaerdiImportAfKlient = /^import\s+(?!type\b)[^;]*from\s+'(\.\.?\/)+supabas
 describe('forside-data-funktionens importgraf (Edge)', () => {
   it.each([
     '../../../../api/forside-data.ts', '../byg.ts', '../format.ts', '../kilder.ts', '../../feedAux.ts', '../../haendelser.ts',
+    // #607 pkt 1c: kandidat-filtret og de kerne- og feed-filer, det tager med relativ sti (også deres egne importer).
+    '../kandidater.ts', '../../../../../packages/core/src/livsdatoFelter.ts', '../../../../../packages/core/src/fields.ts',
+    '../../../../../packages/core/src/relativeDates.ts', '../../../../../packages/core/src/factEquality.ts',
+    '../../../../../packages/feed/src/forsideLivsdato.ts', '../../../../../packages/feed/src/levende.ts',
   ])('%s importerer ikke værdier fra @daa/* eller den env-bundne klient', (rel) => {
     expect(fil(rel)).not.toMatch(vaerdiImportFraDaa);
     expect(fil(rel)).not.toMatch(vaerdiImportAfKlient);

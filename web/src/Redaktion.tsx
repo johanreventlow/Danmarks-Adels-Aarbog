@@ -1,31 +1,42 @@
 // Redaktør-arbejdsbord (web) — port af design/project/Reventlow-redaktion.dc.html.
 // Tre paneler: entitets-nav · record-liste · editor. Person-editoren redigerer evidens-laget
 // (konklusion ← oplysninger) via de rigtige red_*-RPC'er; generiske entiteter foreslås til
-// staging (red_suggest). Dry-run viser hvad der sendes; live skriver. Pixel-tro mod designet,
+// staging (red_suggest). Øvetilstand viser, hvad der ville ske; ellers skriver den. Pixel-tro mod designet,
 // men struktur er ren React (ikke prototypens DCLogic).
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { navigate, usePath } from './router';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { navigate, saetNavigationsvagt, usePath } from './router';
+import { forladSikkert as forladUgemt, ugemteLinjer, ugemtVagt, useMeldGemt, useUgemt } from './data/ugemt';
 import { Link } from './Link';
+import { personPath, redaktionPersonPath } from './data/nav';
 import { sammeSomEtiket } from './data/sammeSom';
-import { SammenlignUdgaver } from './components/SammenlignUdgaver';
+import { SammenlignUdgaver, rydSammenlignCache } from './components/SammenlignUdgaver';
 import { FeedStyring } from './components/FeedStyring';
-import { signIn, signOut, currentSession, loginFejlTekst, type RedSession } from './data/auth';
+import { signIn, signOut, currentSession, onAuthChange, loginFejlTekst, type RedSession } from './data/auth';
 import {
   buildTidslinje, fetchHaendelserForPerson, fetchStoriesForPerson, storyPrefillFraPost, fetchRedaktionPersoner, fetchPersonEvidence, fetchNarrativer, fetchSources, fetchLineages,
   fetchEntityRecords, fetchPersonFamilie, fetchPersonRelationer, fetchSammeSomLinks, fetchSammeSomPar, fetchRedPersonMedia, fetchRedObjectMedia, nudgeOrdinal, fetchForaeldreUkendtMarkering, type RedPerson, type PersonEvidence,
   type FeltEvidens, type Oplysning, type EntityRecord, type PersonFamilie, type PersonRelation, type SammeSomLink,
   type HaendelsePost, type StoryPost, type TidslinjePost, type PersonNarrativ, type SourceRow, type LineageRow, type PersonMedia, type ForaeldreUkendtMarkering, SLAEGT_SUBJEKT_ID,
-  fetchForaeldreSlot, fetchForaeldreKonflikter, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
+  fetchVaabenEjere, fetchHoererUnder, sorterHoererUnder, type HoererUnder,
+  fetchForaeldreSlot, fetchForaeldreKonflikter, fetchForaeldreKonfliktAntal, fetchBarnFamilie, type ForaeldreSlot, type ForaeldreKonflikt, type BarnFamilie,
   fetchMediaBibliotek, fetchMediaAnvendelse, fetchUdrensPreview, formatMedieAlder, fetchPersonNarrativeRecords, type MediaBibliotekPost, type MediaAnvendelse, type MedieKoe, type UdrensPreview,
 } from './data/redaktionRead';
-import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, foldePrognose, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
+import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
-import { submitChange, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, type Change } from './data/redaktionWrite';
+import { submitChange as sendAendring, describeCall, erFortrydKonflikt, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, type Change, type RpcCall } from './data/redaktionWrite';
+import { SkriveKvittering, byggKvittering, kvitteringFraSvar, type Kvittering } from './components/SkriveKvittering';
+import { Dialog } from './components/kortredaktoer/Dialog';
 import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data/ocrPaastand';
 import { HistorikPanel, type FortrydUdfald } from './components/HistorikPanel';
+import { GodsRedigering } from './components/GodsRedigering';
+import { VaabenEjere } from './components/VaabenEjere';
+import { StedPlacering } from './components/kortredaktoer/StedPlacering';
+import { OPRET_PERSON_NOEGLE, OpretPersonDialog, type OpretPersonInput } from './components/OpretPersonDialog';
+import { FamilieArkVisning, familieTitel } from './components/FamilieArkVisning';
+import { fetchFamilieArk, tvillinger as findTvillinger, vielsesDato, aarAf, type FamilieArk } from './data/familieArk';
 import { LevendeKnap } from './components/LevendeKnap';
-import { PersonNarrativeRecordEditor } from './components/PersonNarrativeRecordEditor';
+import { PersonNarrativeRecordEditor, kildepostNoegle, recordId as kildepostId, type NarrativFokus } from './components/PersonNarrativeRecordEditor';
 import type { HistPost } from './data/historik';
 import {
   fetchPersonKvalitetsark, fetchPersonKvalitetsarkRaekke, fetchOcrHistorik, retOcrFelt, oversaetOcrFejl, type OcrHistorikEntry,
@@ -43,6 +54,7 @@ import { executeMediaMerge, fetchMediaMergeRelationEvidence, findMediaMergeCandi
 import { executeUdrens } from './data/mediaUdrens';
 import { executePurgeOprydning, executeSletHelt, purgeStorage } from './data/personPurge';
 import { SletPersonDialog } from './components/SletPersonDialog';
+import { SkiftStedDialog } from './components/SkiftStedDialog';
 import { SlettedePersoner } from './components/SlettedePersoner';
 import { PersonPurgeUdbakke } from './components/PersonPurgeUdbakke';
 import { withUrl, fetchMediaFakta, type MediaFakta } from './data/media';
@@ -52,8 +64,12 @@ import { kanoniskeLinjerPrPerson } from './data/lineage';
 import { initials } from './data/format';
 import { NarrativRenderer } from './components/NarrativRenderer';
 import { Lightbox } from './components/Lightbox';
-import { MediaDetaljeOverlay } from './components/MediaDetaljeOverlay';
+import { MediaDetaljeOverlay, MEDIA_FAKTA_ETIKET } from './components/MediaDetaljeOverlay';
+import { UgemtDialog } from './components/UgemtDialog';
+import { bekraeftLinje, bekraeftUgemt, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './components/BekraeftDialog';
 import { KildepersonaKo } from './components/KildepersonaKo';
+import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, sammeKilde, type KildeValg } from './components/KildeFelt';
+import { FELT_DEFS, EKSTRA_FELT_DEFS, FAKTATYPER_MED_STED } from './data/redaktionFelter';
 import { T } from './theme';
 import { SignedImg } from './components/SignedImg';
 import { STORY_DATO_KVALIFIKATORER } from './data/datoKvalifikatorer';
@@ -65,40 +81,80 @@ type StoryDraft = {
   dateQualifier: string; dateRaw: string;
   kilder: { sourceId: number; side: string }[];
 };
+const storyUdkastFra = (story: StoryPost): StoryDraft => ({
+  storyId: story.id, titel: story.titel ?? '', tekst: story.tekst, privat: story.privat,
+  haendelseId: story.haendelseId, dateMin: story.dato.min ?? '', dateMax: story.dato.max ?? '',
+  dateQualifier: story.dato.qualifier ?? '', dateRaw: story.dato.raw ?? '',
+  kilder: story.kilder.map((k) => ({ sourceId: k.sourceId, side: k.side ?? '' })),
+});
+// Det, en åben historie sammenlignes med. kilder: null = historien er gemt, men ikke kilderne: de er ugemte, uanset om
+// redaktøren har rørt dem (en forudfyldt kilde er netop ikke rørt), og uanset hvad serveren har.
+type StoryStart = Omit<StoryDraft, 'kilder'> & { kilder: StoryDraft['kilder'] | null };
+// Nye data til en åben historie: de felter, redaktøren har ændret siden start, bliver stående; resten følger serveren.
+const medNyeStoryData = (udkast: StoryDraft, start: StoryStart, ny: StoryDraft): StoryDraft => Object.fromEntries(
+  (Object.keys(ny) as (keyof StoryDraft)[]).map((k) => [k, JSON.stringify(udkast[k]) === JSON.stringify(start[k]) ? ny[k] : udkast[k]])) as StoryDraft;
+type NarrativUdkast = { tekst: string; privat: boolean; side: string };
+const TOMT_NARRATIV: NarrativUdkast = { tekst: '', privat: false, side: '' };
+const narrativUdkastFra = (n: PersonNarrativ | null | undefined): NarrativUdkast =>
+  ({ tekst: n?.tekst ?? '', privat: n?.privat ?? false, side: n?.side ?? '' });
+const TOM_MEDIAFORM = { slags: MEDIA_SLAGS_STANDARD as string, titel: '', kunstner: '', datering: '', rettighederStatus: 'ukendt', maaPubliceres: false };
 type MediaDedupState = {
   existing: MediaDedupHit; built: BuiltVariants; target: MediaDedupTarget; alreadyLinked: boolean;
 };
+// Forklaringen ved en række, der er læst ud af bogen (hverv/godser): ingen fjern-handling, kun rettelse.
+const BOGENS_UDSAGN = { chip: 'Fra bogen', tekst: 'Bogens udsagn slettes ikke. Er det læst forkert, rettes det.' };
+// Kunne bogens påstande ikke slås op, kan rækken hverken påstås fra bogen eller fjernes (sikker standard).
+const KILDE_UKENDT = { chip: 'Kilden kunne ikke kontrolleres', tekst: 'Rækken kan ikke fjernes, før kilden er kontrolleret.' };
+// Fortrydelsesløfter i bekræftelserne (#552): kun det, der faktisk kan fortrydes, må siges at kunne det.
+const KAN_IKKE_FORTRYDES = 'Kan endnu ikke fortrydes herfra.';
+const feltEtiket = (felt: string) => [...FELT_DEFS, ...EKSTRA_FELT_DEFS].find(([k]) => k === felt)?.[1] ?? felt;
+// Nøgler i registret over ugemte formularer (data/ugemt.ts).
+const oplysningNoegle = (assertionId: number) => `oplysning:${assertionId}`;
+const tilfoejNoegle = (factId: number) => `oplysning:tilfoej:${factId}`;
+const nyOplysningNoegle = (pid: string, felt: string) => `oplysning:ny:${pid}:${felt}`;
+const laesefejlNoegle = (assertionId: number) => `oplysning:laesefejl:${assertionId}`;
+const historieNoegle = (storyId: number | null) => `historie:${storyId ?? 'ny'}`;
+const uploadNoegle = (nr: number) => `upload:${nr}`;
+type Godsliste = 'estate' | 'majorat';
+const NY_UDGAVE_NOEGLE = 'narrativ:ny-udgave';
+// Et fieldset uden eget udseende: låser alle felter i én formular, mens den gemmes.
+const FELTGRUPPE = { border: 0, padding: 0, margin: 0, minWidth: 0 } as const;
+const foraeldetBjaelke: React.CSSProperties = { position: 'sticky', top: 0, zIndex: 5, display: 'flex', alignItems: 'center', gap: 12, padding: '9px 18px', background: T.surfaceGround, borderBottom: `1px solid ${T.danger}`, color: T.danger, fontSize: 13 };
+const beskyttelse = (r: PersonRelation) => (r.fraBogen ? (r.kildeUkendt ? KILDE_UKENDT : BOGENS_UDSAGN) : undefined);
 // Change-arter der kan ændre et materiale-galleri (Slice 0h) — bruges til at afgøre om
 // person-editorens/objekt-editorens medieliste skal genhentes efter et gemt kald.
-const MEDIA_ARTER = new Set(['uploadMedia', 'opdaterMedia', 'genopretMedia', 'mediaRettigheder', 'mediaFakta', 'fjernMedia', 'sletRelation', 'sletMediaRelationUdenEvidens', 'tilknytMedia', 'erstatMediaFil', 'udrensMedia', 'saetPortraet']);
+const MEDIA_ARTER = new Set(['uploadMedia', 'opdaterMedia', 'genopretMedia', 'mediaRettigheder', 'mediaFakta', 'fjernMedia', 'sletRelation', 'sletMediaRelationUdenEvidens', 'tilknytMedia', 'erstatMediaFil', 'udrensMedia', 'saetPortraet', 'saetVaabenmaerke']);
 // Generiske entiteter med et materiale-galleri (Slice 0h) — spejler mobiles HAR_MATERIALE.
 const HAR_OBJEKT_MATERIALE = new Set(['estate', 'arms']);
 // --- Tokens (fra designet) ---
 
-const ENTITIES = [
-  { key: 'person', label: 'Personer', icon: '☗' },
-  { key: 'family', label: 'Familier & relationer', icon: '⚭' },
-  { key: 'slaegt', label: 'Slægten', icon: '⚘' },
-  { key: 'narrative', label: 'Narrativer', icon: '¶' },
-  { key: 'office', label: 'Embeder & hverv', icon: '❦' },
-  { key: 'estate', label: 'Godser', icon: '⌂' },
-  { key: 'majorat', label: 'Majorater', icon: '⚜' },
-  { key: 'org', label: 'Organisationer', icon: '◈' },
-  { key: 'source', label: 'Kilder', icon: '§' },
-  { key: 'arms', label: 'Våben', icon: '⛨' },
-  { key: 'media', label: 'Medier', icon: '▦' },
-  { key: 'feed', label: 'Feed-styring', icon: '⚑' },
-  { key: 'sammenlign', label: 'Sammenlign udgaver', icon: '⇄' },
-  { key: 'foraeldre-konflikter', label: 'Forældre-konflikter', icon: '⚠' },
-  { key: 'kildepersonaer', label: 'Kildepersonaer', icon: '⌕' },
+// #552 (projektejeren 1/12): »Embeder & hverv« er fjernet — embeder rettes på personen. »Narrativer«
+// er ude af menuen (rå bogtekst-rækker uden navn; teksterne redigeres på deres subjekt, #557), men
+// nøglen bevares, så dybe links som /redaktion/narrative/:id (fx fra SletHeltDialog) stadig virker.
+// Menuen grupperes efter redaktørens opgave (#552): Indhold (det man retter), Arbejdskøer (tvivl
+// maskinen har rejst) og Styring (synlighed og fortryd). Rækkefølgen her er menuens rækkefølge.
+type MenuGruppe = 'Indhold' | 'Arbejdskøer' | 'Styring';
+const MENU_GRUPPER: MenuGruppe[] = ['Indhold', 'Arbejdskøer', 'Styring'];
+const ENTITIES: { key: string; label: string; icon: string; gruppe: MenuGruppe; iMenu?: false }[] = [
+  { key: 'person', label: 'Personer', icon: '☗', gruppe: 'Indhold' },
+  { key: 'family', label: 'Familier', icon: '⚭', gruppe: 'Indhold' },
+  { key: 'slaegt', label: 'Slægten', icon: '⚘', gruppe: 'Indhold' },
+  { key: 'narrative', label: 'Narrativer', icon: '¶', gruppe: 'Indhold', iMenu: false },
+  { key: 'estate', label: 'Godser', icon: '⌂', gruppe: 'Indhold' },
+  { key: 'steder', label: 'Steder', icon: '⌖', gruppe: 'Indhold' },
+  { key: 'majorat', label: 'Majorater', icon: '⚜', gruppe: 'Indhold' },
+  { key: 'org', label: 'Organisationer', icon: '◈', gruppe: 'Indhold' },
+  { key: 'arms', label: 'Våben', icon: '⛨', gruppe: 'Indhold' },
+  { key: 'source', label: 'Kilder', icon: '§', gruppe: 'Indhold' },
+  { key: 'media', label: 'Medier', icon: '▦', gruppe: 'Indhold' },
+  { key: 'foraeldre-konflikter', label: 'Forældre-konflikter', icon: '⚠', gruppe: 'Arbejdskøer' },
+  { key: 'kildepersonaer', label: 'Kildepersonaer', icon: '⌕', gruppe: 'Arbejdskøer' },
+  { key: 'sammenlign', label: 'Sammenlign udgaver', icon: '⇄', gruppe: 'Arbejdskøer' },
+  { key: 'feed', label: 'Feed-styring', icon: '⚑', gruppe: 'Styring' },
   // Review 37 P11: fortrydelige sletninger, også efter genindlæsning.
-  { key: 'slettede-personer', label: 'Slettede personer', icon: '↺' },
+  { key: 'slettede-personer', label: 'Slettede personer', icon: '↺', gruppe: 'Styring' },
 ];
-const FELT_DEFS: [string, string][] = [
-  ['navn', 'Navn'], ['foedenavn', 'Fødenavn'], ['foedt', 'Født'], ['doed', 'Død'], ['titel', 'Titel/rang'],
-  ['daab', 'Dåb'], ['begravelse', 'Begravelse'], ['floruit', 'Floruit'], ['naturalisering', 'Naturalisation'],
-  ['overhoved', 'Overhoved (linje/gren)'],
-];
+const MANGE_FELT = new Set(['dekoration']);
 // UI-entitetsnøgle → DB subjekt_type + primær-felt (til forslag via red_suggest). Eksplicit
 // map, så UI-nøgler ('org','arms') ikke lækker rå til basen, der bruger fulde navne.
 const ENTITY_DB: Record<string, { type: string; felt: string }> = {
@@ -108,7 +164,6 @@ const ENTITY_DB: Record<string, { type: string; felt: string }> = {
   arms: { type: 'coat_of_arms', felt: 'blasonering' },
   narrative: { type: 'narrative', felt: 'tekst' },
   family: { type: 'family', felt: 'type' },
-  office: { type: 'relation', felt: 'rolle' },
   majorat: { type: 'majorat', felt: 'navn' },
   media: { type: 'media', felt: 'titel' },
 };
@@ -121,9 +176,53 @@ const konklusionAf = (f: FeltEvidens): Oplysning | undefined => f.oplysninger.fi
 export const kildeAf = (o: Oplysning): string => {
   const k = o.kilder[0];
   if (!k) return 'ingen kilde';
+  // #389: samme regel som databasens udgavens_ord — en citation er kun »vurdering«, når den er sekundær, påstanden
+  // er redaktørens egen (uforanderlig === false; mangler feltet, regnes den som importeret) og kilden er en DAA-udgave.
+  const vurdering = k.kvalitet === 'sekundær' && o.uforanderlig === false && k.sourceSlags === 'DAA-udgave';
   // #388: citation.side er PDF-siden; vis kun bogens trykte side (side_trykt), ellers kun værket — som læserfladen.
-  return [k.sourceTitel, k.sideTrykt ? `s. ${k.sideTrykt}` : null].filter(Boolean).join(', ') || k.citatTekst || 'ingen kilde';
+  const kilde = [k.sourceUdgave ?? k.sourceTitel, k.sideTrykt ? `s. ${k.sideTrykt}` : null].filter(Boolean).join(', ');
+  // Noten (citat_tekst) vises kun på redaktørens egen påstand (uforanderlig === false) med en citation, der har kvalitet,
+  // dvs. bundet gennem kildevælgeren. En importeret citations citat_tekst er bogens ordlyd, og #388's 22 scriptbundne
+  // rettelser (kvalitet NULL) har en citat_tekst, der gentager hele kildeangivelsen — den ville stå dobbelt (valg A 1/12).
+  const note = o.uforanderlig === false && k.kvalitet != null && k.citatTekst ? ` · ${k.citatTekst}` : '';
+  return (kilde ? `${kilde}${note}${vurdering ? ' (vurdering)' : ''}` : '') || k.citatTekst || 'ingen kilde';
 };
+
+// #389: databasens kildefejl (ERRCODE 22023) har formen »KILDE_<KODE>: <dansk tekst>«. Teksten (uden koden) vises ved
+// kildefeltet; null = ikke en kildefejl (den går som før til det fælles panel).
+
+// #389: KildeFelt-valget → ændringens kildefelter. Noten går altid som p_kilde_fritekst (citat_tekst); bog, trykt side og
+// bogens ord / min vurdering kun med en valgt bog (data-laget udelader en tom side). Uden bog: fritekst som i dag.
+
+// #389: »Ret« forudfylder bog og trykt side fra påstandens første citation med source_id, men aldrig valget bogens ord /
+// min vurdering. Noten fra en fritekst-kilde (ingen bundet citation) eller fra redaktørens egen bundne citation (samme
+// prøve som kildeAf: uforanderlig === false og kvalitet sat). En importeret citations citat_tekst er bogens ordlyd, og
+// #388's scriptbundne rettelser (kvalitet NULL) gentager hele kildeangivelsen i citat_tekst — noten bliver tom (valg A).
+function retKildeStart(o: Oplysning): KildeValg {
+  const bundet = o.kilder.find((k) => k.sourceId != null);
+  if (bundet) {
+    const egen = o.uforanderlig === false && bundet.kvalitet != null;
+    return { ...TOM_KILDE, sourceId: bundet.sourceId, sideTrykt: bundet.sideTrykt ?? '', note: egen ? bundet.citatTekst ?? '' : '' };
+  }
+  return { ...TOM_KILDE, note: o.kilder[0]?.citatTekst ?? '' };
+}
+// Medlemmer (ikke-redaktør) sender forslag via red_suggest, som kun bærer fritekst (spec: forslagskøen røres ikke). De
+// beholder derfor fritekstfeltet fra før #389, og »Ret« forudfylder det med visningsstrengen som før.
+const retFritekstStart = (o: Oplysning): KildeValg => ({ ...TOM_KILDE, note: kildeAf(o) === 'ingen kilde' ? '' : kildeAf(o) });
+
+// Fritekst-kildefeltet fra før #389 (til medlemmer): kun noten bruges; uden bog sendes den som p_kilde_fritekst.
+function FritekstKilde({ vaerdi, onChange, placeholder, style }: {
+  vaerdi: KildeValg; onChange: (v: KildeValg) => void; placeholder: string; style: React.CSSProperties;
+}) {
+  return <input value={vaerdi.note} onChange={(e) => onChange({ ...vaerdi, note: e.target.value })} placeholder={placeholder} aria-label="Kildeangivelse" style={style} />;
+}
+// Kunne den gemte side ikke omregnes (side_trykt mangler, PDF-siden findes), siges det ved feltet, så længe redaktøren
+// står på samme bog uden at have skrevet en trykt side — aldrig lydløst tab.
+function sideAdvarsel(k: { sourceId: number | null; sideTrykt?: string | null; side?: string | null } | undefined, v: KildeValg): string | null {
+  if (!k || k.sourceId == null || k.sideTrykt || !k.side) return null;
+  if (v.sourceId !== k.sourceId || v.sideTrykt.trim() !== '') return null;
+  return `Den gemte side (PDF ${k.side}) kunne ikke omregnes. Skriv den trykte side.`;
+}
 
 // URL-grammatik (matcher web/vercel.json's SPA-fallback + allerede etableret navngivning i
 // mobile/src/app/redaktion/): /redaktion → entity 'person', intet recordId · /redaktion/:entity
@@ -160,27 +259,96 @@ function laesGemtPersonVisning(): PersonVisning {
 export default function Redaktion() {
   const [session, setSession] = useState<RedSession | null | 'tjekker'>('tjekker');
   const [sessionFejl, setSessionFejl] = useState('');
-  useEffect(() => {
-    currentSession().then(setSession).catch((e) => {
+  // Den viste brugers id: null på login-skærmen, undefined mens sessionen tjekkes.
+  const brugerRef = useRef<string | null | undefined>(undefined);
+  // Den viste session som objekt: et logout og nyt login er en ny session, også for samme bruger.
+  const vistRef = useRef<RedSession | null>(null);
+  // Kun det nyeste opslag må sætte sessionen; et sessionsskift gør tidligere opslag forældede.
+  const generationRef = useRef(0);
+  // Har der stået et arbejdsbord, siden login-skærmen sidst blev vist? Så skal et logout udefra forklares.
+  const varAabenRef = useRef(false);
+  // Den, der selv trykkede »Log ud«, til Supabase melder SIGNED_OUT, eller et nyt login lykkes.
+  const egetLogoutRef = useRef<string | null>(null);
+  const loginIgangRef = useRef(false);
+  // Bruger-id fra det seneste auth-event under eget login (undefined = ingen).
+  const loginEventRef = useRef<string | null | undefined>(undefined);
+
+  const vis = (s: RedSession | null | 'tjekker', fejl = '') => {
+    const bruger = s === 'tjekker' ? undefined : s?.userId ?? null;
+    if (bruger !== brugerRef.current) rydSammenlignCache();
+    brugerRef.current = bruger;
+    vistRef.current = s === 'tjekker' ? null : s;
+    if (s !== 'tjekker') varAabenRef.current = s !== null;
+    if (s !== null) egetLogoutRef.current = null; // login-skærmen forlades: det gamle logout må ikke skjule senere skift
+    setSessionFejl(fejl);
+    setSession(s);
+  };
+  const hentSession = () => {
+    const gen = ++generationRef.current;
+    currentSession().then((s) => { if (gen === generationRef.current) vis(s); }).catch((e) => {
+      if (gen !== generationRef.current) return;
       console.warn('[redaktion] session-load fejlede:', e);
-      setSessionFejl(oversaetFejl(String(e?.message ?? e)));
-      setSession(null);
+      vis(null, oversaetFejl(String(e?.message ?? e)));
     });
+  };
+  // Sessionsskift uden for redaktionens eget login/logout: logout i en anden fane, udløb og brugerskift (#763).
+  // Arbejdsbordet lukkes straks, også med ugemt tekst (projektejeren 20/12). Supabase sender også SIGNED_IN og
+  // TOKEN_REFRESHED for SAMME bruger, bl.a. når fanen får fokus; de må intet ændre.
+  useEffect(() => {
+    hentSession();
+    const afmeld = onAuthChange((event, userId) => {
+      if (event === 'INITIAL_SESSION') return; // hentSession tager opstarten
+      if (event === 'SIGNED_OUT') egetLogoutRef.current = null;
+      if (loginIgangRef.current) { loginEventRef.current = userId; return; } // logInd afgør selv sit svar
+      if (event === 'SIGNED_OUT' || userId === null) {
+        generationRef.current++;
+        // Efter eget »Log ud« står login-skærmen allerede; så er der intet at forklare.
+        if (brugerRef.current !== null) {
+          vis(null, varAabenRef.current ? 'Du er blevet logget ud, fx i en anden fane eller fordi dit login er udløbet. Ugemte rettelser er ikke gemt.' : '');
+        }
+      } else if (userId === egetLogoutRef.current) {
+        // Logout er undervejs eller mislykkedes (fx offline med udløbet login): Supabase kan stadig melde den gamle
+        // session. Skærmen må ikke åbne sig selv igen; det kræver SIGNED_OUT eller et nyt login.
+      } else if (userId !== brugerRef.current) {
+        const gen = ++generationRef.current;
+        vis('tjekker');
+        setTimeout(() => { if (gen === generationRef.current) hentSession(); }, 0); // intet Supabase-kald inde i auth-callbacken (deadlock)
+      }
+    });
+    // Uden for redaktionen lytter ingen, der kan rydde cachen ved logout; den må derfor ikke overleve /redaktion.
+    return () => { afmeld(); rydSammenlignCache(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const logInd = async (email: string, pw: string) => {
+    generationRef.current++;
+    loginIgangRef.current = true;
+    loginEventRef.current = undefined;
+    let taget = false;
+    try {
+      const s = await signIn(email, pw);
+      // Loggede en anden ind, eller blev der logget ud, i en anden fane undervejs, er svaret forældet.
+      taget = loginEventRef.current === undefined || loginEventRef.current === s.userId;
+      if (taget) vis(s);
+    } finally {
+      loginIgangRef.current = false;
+      // Et afvist login ophæver ikke eget logout: den gamle session må stadig ikke åbne skærmen.
+      if (!taget && loginEventRef.current && loginEventRef.current !== egetLogoutRef.current) { vis('tjekker'); hentSession(); }
+    }
+  };
   if (session === 'tjekker') return <div aria-busy="true" style={{ minHeight: '100vh', background: T.surfaceGround }} />;
-  if (!session) return <RedaktionLogin fejl={sessionFejl} onLoggedIn={setSession} />;
+  if (!session) return <RedaktionLogin key={sessionFejl} fejl={sessionFejl} logInd={logInd} />;
   // key: et skift af bruger giver et frisk arbejdsbord uden den forrige brugers data.
-  return <Arbejdsbord key={session.userId} session={session} onLogout={() => setSession(null)} />;
+  return <Arbejdsbord key={session.userId} session={session} erAktuel={() => vistRef.current === session} onLogout={() => { egetLogoutRef.current = session.userId; vis(null); }} />;
 }
 
 // Login-skærmen for /redaktion: samme formular som før lå i en modal over arbejdsbordet.
-function RedaktionLogin({ fejl, onLoggedIn }: { fejl: string; onLoggedIn: (s: RedSession) => void }) {
+function RedaktionLogin({ fejl, logInd }: { fejl: string; logInd: (email: string, pw: string) => Promise<void> }) {
   const [login, setLogin] = useState({ email: '', pw: '', err: fejl, busy: false });
   const doLogin = async () => {
     if (login.busy) return;
     if (!login.email.trim() || !login.pw) { setLogin((l) => ({ ...l, err: 'Udfyld e-mail og adgangskode' })); return; }
     setLogin((l) => ({ ...l, busy: true, err: '' }));
-    try { onLoggedIn(await signIn(login.email, login.pw)); }
+    try { await logInd(login.email, login.pw); setLogin((l) => ({ ...l, busy: false })); }
     catch (e) { setLogin((l) => ({ ...l, busy: false, err: loginFejlTekst(e) })); }
   };
   return (
@@ -211,8 +379,22 @@ function RedaktionLogin({ fejl, onLoggedIn }: { fejl: string; onLoggedIn: (s: Re
   );
 }
 
-function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () => void }) {
+function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erAktuel: () => boolean; onLogout: () => void }) {
   const path = usePath();
+  // --- Sene svar (#552, #763) --- Et svar kan komme, efter at arbejdsbordet er lukket (logout, brugerskift, væk fra siden). Så må
+  // det hverken åbne noget, melde den næste brugers formular gemt eller skrive videre i dennes navn. De tre herunder afløser
+  // derfor modulernes egne overalt i arbejdsbordet. En flertrins-skrivning må gerne gøres færdig, når kun siden er forladt.
+  const monteretRef = useRef(true);
+  useEffect(() => { monteretRef.current = true; return () => { monteretRef.current = false; }; }, []);
+  const forladSikkert = useCallback((fortsaet: () => void, praefiks?: string) => {
+    if (monteretRef.current) forladUgemt(fortsaet, praefiks);
+  }, []);
+  const meldGemt = useMeldGemt();
+  const erAktuelRef = useRef(erAktuel);
+  erAktuelRef.current = erAktuel;
+  const submitChange = useCallback<typeof sendAendring>((change, opts) => (erAktuelRef.current() ? sendAendring(change, opts)
+    : Promise.reject(new Error('Du er logget ud. Ændringen er ikke gemt.'))), []);
+  const stedSpaerre = useRef<Promise<void> | null>(null);
   const [dryRun, setDryRun] = useState(true);
   const [showAnno, setShowAnno] = useState(true);
   // Personers OCR-kvalitetsark (Task 9b) — kun for entity==='person' && role==='redaktion'
@@ -233,6 +415,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const initialPath = parseRedaktionPath(window.location.pathname);
   const [entity, setEntity] = useState(() => initialPath.entity);
   const [recordId, setRecordId] = useState<string | null>(() => initialPath.recordId);
+  // Bekræftelser før sletning og synlighedsskift (#552). Nøglen følger det åbne emne: et skift af person eller entitet
+  // lukker en åben bekræftelse, så den aldrig kan udføres mod et andet emne end det, der blev spurgt om.
+  const { spoerg: spoergRedaktion, dialog: bekraeftDialog } = useBekraeft(`${entity}:${recordId}`);
   const [query, setQuery] = useState('');
   // Person-browse (spejler Følgesvend §9.1/§9.2): sortér (navn/fødeår), alfabet-hop, linje-filter.
   const [browseSort, setBrowseSort] = useState<'navn' | 'aar'>('navn');
@@ -245,14 +430,22 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const [haendelser, setHaendelser] = useState<HaendelsePost[]>([]);
   const [stories, setStories] = useState<StoryPost[]>([]);
   const [storyEditor, setStoryEditor] = useState<StoryDraft | null>(null);
+  const [storyStart, setStoryStart] = useState<StoryStart | null>(null); // det, formularen åbnede med (#552)
   const [storySaving, setStorySaving] = useState(false);
   const storySaveGuardRef = useRef(createStorySaveGuard());
   const [haendelseNotice, setHaendelseNotice] = useState('');
+  // »Ret i kilden« (decisions 2026-12-02, #558): hvilken hændelse viser lige nu tilbuddet om at skjule den.
+  const [retKildeHaendelse, setRetKildeHaendelse] = useState<number | null>(null);
+  const [narrativFokus, setNarrativFokus] = useState<NarrativFokus | null>(null);
   // Narrativ pr. udgave: liste (faner) + aktiv kilde + redigerbart udkast for den aktive fane.
   const [narrativer, setNarrativer] = useState<PersonNarrativ[]>([]);
   const [personNarrativeRefresh, setPersonNarrativeRefresh] = useState(0);
   const [aktivSourceId, setAktivSourceId] = useState<number | null>(null);
-  const [narrativUdkast, setNarrativUdkast] = useState<{ tekst: string; privat: boolean; side: string }>({ tekst: '', privat: false, side: '' });
+  const [narrativUdkast, setNarrativUdkast] = useState<NarrativUdkast>(TOMT_NARRATIV);
+  const [narrativStart, setNarrativStart] = useState<NarrativUdkast>(TOMT_NARRATIV); // den valgte udgaves gemte tekst
+  const [narrativGemmer, setNarrativGemmer] = useState(false); // gælder både teksten og »Ny udgave«
+  const narrativGemmerRef = useRef(false);
+  const visNarrativ = useCallback((n: NarrativUdkast) => { setNarrativUdkast(n); setNarrativStart(n); }, []);
   // Cursor-position i narrativ-textarea'en (billeder-i-narrativer 2026-07-05, Slice C2) — ref, ikke
   // state: påvirker aldrig render-output, kun læst ved billed-indsættelse (samme mønster som
   // mobile's narrativSelPos).
@@ -260,6 +453,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const narrativSelPos = useRef(0);
   const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   const [sources, setSources] = useState<SourceRow[]>([]);
+  // #389: kunne kildelisten ikke hentes, siger kildefeltet det (ellers ser en forudfyldt bog ud til at mangle).
+  const [kildelisteFejl, setKildelisteFejl] = useState(false);
   const [lineages, setLineages] = useState<LineageRow[]>([]);
   const [nyUdgave, setNyUdgave] = useState<{ titel: string; udgave: string; aar: string } | null>(null);
   const [model, setModel] = useState<Model | null>(null);
@@ -276,18 +471,27 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // Medie-fakta (medie-metadata Task 5): kilde/beskrivelse-felter til "Kilde og beskrivelse"-
   // sektionen i overlayet. undefined = henter stadig eller intet valgt medie (overlayet viser
   // en loader, jf. MediaDetaljeOverlay's fakta-prop-kontrakt).
-  const [mediaFakta, setMediaFakta] = useState<MediaFakta | undefined>();
+  // Svaret husker sit billede, så et nyt billedvindue aldrig åbner med det forriges felter.
+  const [mediaFaktaSvar, setMediaFaktaSvar] = useState<{ id: string; fakta: MediaFakta } | undefined>();
   const [udrensPreview, setUdrensPreview] = useState<UdrensPreview | undefined>();
   const [mediaLightbox, setMediaLightbox] = useState<number | null>(null); // Slice A
   const [mediaDetalje, setMediaDetalje] = useState<{ id: string; subjektType: string; subjektId: string } | null>(null);
   const mediaDetaljeRef = useRef(mediaDetalje);
+  const mediaFakta = mediaDetalje && mediaFaktaSvar?.id === mediaDetalje.id ? mediaFaktaSvar.fakta : undefined;
   const [mediaTilknytPicker, setMediaTilknytPicker] = useState<{ mediaId: string; maalType: 'person' | 'estate' | 'coat_of_arms' | 'lineage' } | null>(null);
   const [mediaTilknytQuery, setMediaTilknytQuery] = useState('');
-  const [mediaPick, setMediaPick] = useState<{ file: File; previewUrl: string } | null>(null);
+  // Materialets »Vælg eksisterende«: målet, som et allerede uploadet billede knyttes til (tilknytMedia).
+  const [vaelgEksisterende, setVaelgEksisterende] = useState<MediaDedupTarget | null>(null);
+  const [vaelgEksisterendeQuery, setVaelgEksisterendeQuery] = useState('');
+  // nr skelner to valgte filer, så et sent svar på den ene upload aldrig rører den anden.
+  const [mediaPick, setMediaPick] = useState<{ file: File; previewUrl: string; nr: number } | null>(null);
+  const mediaPickNr = useRef(0);
+  const mediaPickRef = useRef(mediaPick);
+  mediaPickRef.current = mediaPick;
   const [mediaDedup, setMediaDedup] = useState<MediaDedupState | null>(null);
-  const [mediaForm, setMediaForm] = useState<{ slags: string; titel: string; kunstner: string; datering: string; rettighederStatus: string; maaPubliceres: boolean }>(
-    { slags: MEDIA_SLAGS_STANDARD, titel: '', kunstner: '', datering: '', rettighederStatus: 'ukendt', maaPubliceres: false });
+  const [mediaForm, setMediaForm] = useState(TOM_MEDIAFORM);
   const [mediaBusy, setMediaBusy] = useState(false); // Slice B2: klient-genkodning tager et øjeblik
+  const [mediaGemmerNr, setMediaGemmerNr] = useState<number | null>(null); // den fil, hvis felter er låst, mens den gemmes
   // Retningsbekræftelse for et nyt samme_som-link: den valgte person + hvem der er kanonisk.
   const [ssConfirm, setSsConfirm] = useState<{ personId: string; navn: string; kanoniskId: string } | null>(null);
   // Alle eksisterende samme_som-kanter til dialogens fold-prognose (null = hentes, 'fejl' = kunne ikke hentes).
@@ -306,16 +510,18 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // 'partner' opretter en NY union; 'unionPartner' tilføjer til en eksisterende (reparerer fx
   // 1939-loaderens mor-løse børne-familier uden at flytte børnene).
   const [picker, setPicker] = useState<{ kind: 'barn' | 'partner' | 'unionPartner' | 'hverv' | 'gods' | 'sammeSom'; familyId?: string } | null>(null);
+  // #553: opret person. kobling/derefter er sat, når oprettelsen starter fra »Vælg barn/partner«: den nye person kobles straks.
+  const [opretPerson, setOpretPerson] = useState<{ navn: string; kobling?: string; derefter?: (id: string) => void } | null>(null);
+  const opretPersonRef = useRef(opretPerson);
+  opretPersonRef.current = opretPerson;
   const [pickQuery, setPickQuery] = useState('');
   // Flyt et barn til et af PERSONENS EGNE andre forhold (brugerfund 2026-07-02: forkert
   // mor/far-par). Ikke en fri søgning som `picker` ovenfor — bevidst begrænset til de forhold
   // der allerede vises på denne side, så et barn ikke kan flyttes til en urelateret persons familie.
   const [flytBarn, setFlytBarn] = useState<{ fraFamilyId: string; personId: string; rolle: string; navn: string } | null>(null);
-  // Bekræftelse før en part fjernes fra et forhold. GEMMER KUN IDS — hverken tekst eller closure:
-  // en funktion lagt i state fanger den render den blev lavet i, så et "dovent" beregnet barnetal
-  // stadig ville være det gamle efter en genhentning. renderBekraeft slår op i aktuel state.
-  const [bekraeft, setBekraeft] = useState<{ familyId: string; personId: string; navn: string } | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
+  // En skrivning er gemt, men personen kunne ikke hentes igen: det viste kan være ældre end databasen (#552).
+  const [foraeldet, setForaeldet] = useState<string | null>(null);
   // Slægts/linje-narrativ kunne ikke hentes (review 37 W3): vises som fejl, ikke som »ingen tekst endnu«.
   const [narrativFejl, setNarrativFejl] = useState<string | null>(null);
   // Review 37 W1: hvad redaktøren har valgt LIGE NU (det faktiske valg i state, også når /redaktion
@@ -325,12 +531,29 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   valgtRef.current = { entity, recordId };
   const erValgt = useCallback((ent: string, id: string | null | undefined) =>
     valgtRef.current.entity === ent && valgtRef.current.recordId === (id ?? null), []);
+  // #749: personsidens »Tilføj gods« skriver intet; den husker, hvilken person der skal stå valgt i godsets »Tilføj ejer«.
+  const [forvalg, setForvalg] = useState<{ estateId: string; personId: string } | null>(null);
+  // Åbn en bestemt record (record-liste-klik + "Åbn person"-links i familie/relations-visningen). Er den allerede åben,
+  // er der intet at forlade og derfor heller intet at spørge om. Selve valget skifter, når adressen gør.
+  // behold: godsvælgeren på personsiden åbner godset med personen forvalgt (#749); alle andre åbninger rydder forvalget.
+  const openRecord = useCallback((e: string, id: string, behold = false) => {
+    if (!monteretRef.current) return;
+    if (!behold) setForvalg(null);
+    const maal = redaktionPath(e, id);
+    if (!erValgt(e, id)) navigate(maal);
+    // Den automatisk valgte person står ikke i adressen: skriv id'et, så et link eller en genindlæsning rammer samme person.
+    else if (window.location.pathname !== maal) navigate(maal, { replace: true, forbiVagt: true });
+  }, [erValgt]);
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [editingAssert, setEditingAssert] = useState<number | null>(null);
+  // Det, »Redigér oplysning« åbnede med: afviger felterne herfra, er der ugemt tekst (#552).
+  const [retStart, setRetStart] = useState<{ assertionId: number; felt: string; vaerdi: string; dato: string; kilde: KildeValg } | null>(null);
   // »Ret læsefejl« (decisions 2026-11-20): OCR-rettelse af en kildepåstand på stedet.
   const [laesefejlAssert, setLaesefejlAssert] = useState<number | null>(null);
   const [addingFact, setAddingFact] = useState<number | null>(null);
+  // #775: »Skift sted« på et faktakort (kun rolle redaktion). Hører til personen, den blev åbnet på.
+  const [skiftSted, setSkiftSted] = useState<{ pid: string; factId: number; stedId: number | null; stedNavn: string | null; label: string } | null>(null);
   // Opret-FØRSTE-oplysning for et felt uden noget fact endnu (factId er den syntetiske -1-
   // placeholder, se renderFactCard) — nøglet på (person, felt), IKKE kun felt-navn: flere tomme
   // felter (fx overhoved + naturalisering) deler ellers samme -1-sentinel og ville åbne samtidigt,
@@ -344,14 +567,170 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // Efter en fortrydelig sletning hentes ændringshistorikken igen, så »Slettede person …« straks kan fortrydes.
   const [historikRevision, setHistorikRevision] = useState(0);
   const [purgeRevision, setPurgeRevision] = useState(0);
-  const [writeView, setWriteView] = useState<{ title: string; lines: string[]; error: string; done: boolean; dryRun: boolean; direkte: boolean } | null>(null);
+  // Kvittering nederst efter en skrivning (#552). Kun fejl bruger et vindue (fejlVindue); den afløser det gamle RPC-panel.
+  const [kvittering, setKvittering] = useState<Kvittering | null>(null);
+  const [fejlVindue, setFejlVindue] = useState<{ titel: string; tekst: string; linjer: string[] } | null>(null);
+  // En ny skrivning fjerner den forrige kvittering og fejl; en fejl fjerner kvitteringen (den hørte til en tidligere skrivning).
+  const begyndSkrivning = useCallback(() => { setKvittering(null); setFejlVindue(null); }, []);
+  const visFejl = useCallback((titel: string, tekst: string, linjer: string[] = []) => {
+    setKvittering(null);
+    setFejlVindue({ titel, tekst, linjer });
+  }, []);
+  // Filteret gives videre til komponenter, der spørger (se spoergKunForRedaktionen).
+  const spoerg = useCallback(
+    (valg: BekraeftValg) => spoergKunForRedaktionen(session.role, spoergRedaktion, visFejl)(valg),
+    [session.role, spoergRedaktion, visFejl],
+  );
+  const visKvittering = useCallback((slags: Kvittering['slags'], udfoert: string, villeGoere: string, teknisk: string) => {
+    setFejlVindue(null);
+    setKvittering(byggKvittering(slags, { udfoert, villeGoere }, teknisk));
+  }, []);
+  // Svar fra submitChange: dansk tekst ud fra ændringen; RPC-navn og JSON ligger under »Teknisk«.
+  const visSvar = useCallback((change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown }) => {
+    setFejlVindue(null);
+    setKvittering(kvitteringFraSvar(change, res));
+  }, []);
 
   const role = session?.role;
+  // Arbejdskø-tal i menuen (#552). Genhentes ved hvert faneskift, så tallet falder, når redaktøren
+  // har afgjort en konflikt. En fejl viser intet tal (aldrig »0«, som ville ligne en tom kø).
+  const [konfliktAntal, setKonfliktAntal] = useState<number | null>(null);
+  useEffect(() => {
+    if (role !== 'redaktion') { setKonfliktAntal(null); return; }
+    let alive = true;
+    fetchForaeldreKonfliktAntal().then((n) => { if (alive) setKonfliktAntal(n); }).catch(() => { if (alive) setKonfliktAntal(null); });
+    return () => { alive = false; };
+  }, [role, entity]);
+  // #554 trin 1: hører_under-koblinger for det valgte majorat (gårdene) eller den valgte gård (majoraterne).
+  // undefined = henter, 'fejl' = kunne ikke hentes (vises som fejl, ikke som »ingen«).
+  const [hoererUnder, setHoererUnder] = useState<HoererUnder[] | 'fejl' | undefined>(undefined);
+  const [godsRevision, setGodsRevision] = useState(0);
+  // #556: familiearket. Alle familier hentes samlet, første gang »Familier« åbnes (kun for redaktører), og
+  // genhentes efter en LIVE-ændring (familieRevision). 'fejl' vises som fejl, aldrig som »ingen familier«.
+  const [familieArk, setFamilieArk] = useState<FamilieArk[] | 'fejl' | undefined>(undefined);
+  const [familieTvillinger, setFamilieTvillinger] = useState<Map<string, string[]>>(new Map());
+  const [familieRevision, setFamilieRevision] = useState(0);
+  // Er listen ikke frisk ('henter' eller 'fejl'), kan en påstand ikke åbnes til rettelse med sin gamle værdi (#552).
+  const [familieHentning, setFamilieHentning] = useState<'henter' | 'ok' | 'fejl'>('henter');
+  const genhentFamilier = useCallback(() => { setFamilieHentning('henter'); setFamilieRevision((v) => v + 1); }, []);
+  useEffect(() => {
+    if (entity !== 'family' || role !== 'redaktion') return;
+    let alive = true;
+    setFamilieHentning('henter');
+    Promise.all([fetchFamilieArk(), fetchSammeSomPar()])
+      .then(([ark, par]) => {
+        if (!alive) return;
+        const id = valgtRef.current.recordId;
+        const tabt = ugemteLinjer(`familie:${id}`);
+        if (tabt.length && !ark.some((a) => a.familyId === id)) visFejl('En formular er lukket', 'Familien findes ikke længere. Det, du havde skrevet, er ikke gemt:', tabt);
+        setFamilieArk(ark); setFamilieTvillinger(findTvillinger(ark, par)); setFamilieHentning('ok');
+      })
+      // Fejler en genhentning, bliver den viste familie (og en åben formular) stående med en besked.
+      .catch(() => { if (alive) { setFamilieArk((foer) => (Array.isArray(foer) ? foer : 'fejl')); setFamilieHentning('fejl'); } });
+    return () => { alive = false; };
+  }, [entity, role, familieRevision, visFejl]);
+  useEffect(() => {
+    setHoererUnder(undefined);
+    if ((entity !== 'majorat' && entity !== 'estate') || !recordId) return;
+    let alive = true;
+    fetchHoererUnder(entity === 'majorat' ? 'majorat' : 'gaard', recordId)
+      .then((rows) => { if (alive) setHoererUnder(rows); })
+      .catch(() => { if (alive) setHoererUnder('fejl'); });
+    return () => { alive = false; };
+  }, [entity, recordId, godsRevision]);
   const sc = (k: string, fb = '') => (scratch[k] !== undefined ? scratch[k] : fb);
   const setSc = (k: string, v: string) => setScratch((s) => ({ ...s, [k]: v }));
+  // #389: kildefelternes valg, fejl og igangværende gem pr. formular (nøgler som scratch: 'add:<factId>',
+  // 'ny:<pid>:<felt>', 'ed:<assertionId>'). Tom fejltekst = ingen fejl.
+  const [kildeValg, setKildeValg] = useState<Record<string, KildeValg>>({});
+  const [kildeFejl, setKildeFejl] = useState<Record<string, string>>({});
+  const [gemmerKilde, setGemmerKilde] = useState<Record<string, boolean>>({});
+  const gemmerKildeRef = useRef<Set<string>>(new Set());
+  const kv = (k: string) => kildeValg[k] ?? TOM_KILDE;
+  const setKv = (k: string, v: KildeValg) => setKildeValg((s) => ({ ...s, [k]: v }));
+  const aabnKilde = (k: string, v: KildeValg = TOM_KILDE) => { setKv(k, v); setKildeFejl((s) => ({ ...s, [k]: '' })); };
+
+  // --- Ugemte ændringer (#552) --- Kun redaktionen: for et medlem er adfærden uændret.
+  // Vagten og dialogen findes kun, mens arbejdsbordet er vist; log ud (eller et brugerskifte) fjerner begge.
+  useEffect(() => { saetNavigationsvagt(ugemtVagt); return () => saetNavigationsvagt(null); }, []);
+  const retNoegle = 'ed:' + editingAssert;
+  const retAendret = editingAssert !== null && retStart?.assertionId === editingAssert
+    && (sc(retNoegle + ':v', retStart.vaerdi) !== retStart.vaerdi || sc(retNoegle + ':d', retStart.dato) !== retStart.dato
+      || !sammeKilde(kv(retNoegle), retStart.kilde));
+  useUgemt({
+    noegle: oplysningNoegle(editingAssert ?? 0), navn: `Oplysning: ${retStart ? feltEtiket(retStart.felt) : ''}`,
+    aendret: role === 'redaktion' && retAendret,
+    // Indtastningen ryddes ikke her: aabnRet skriver startværdierne igen, hver gang formularen åbnes.
+    nulstil: () => setEditingAssert(null),
+  });
+  // Tilføj/ny oplysning åbner altid tomme (aabnTilfoej/aabnNyOplysning), så alt indtastet er ugemt.
+  const harIndtastning = (n: string) => sc(n + ':v') !== '' || sc(n + ':d') !== '' || !sammeKilde(kv(n), TOM_KILDE);
+  const [tilfoejFelt, setTilfoejFelt] = useState('');
+  useUgemt({
+    noegle: tilfoejNoegle(addingFact ?? 0), navn: `Ny oplysning: ${feltEtiket(tilfoejFelt)}`,
+    aendret: role === 'redaktion' && addingFact !== null && harIndtastning('add:' + addingFact),
+    nulstil: () => setAddingFact(null),
+  });
+  const nyFormNoegle = addingNyFelt ? `ny:${addingNyFelt.pid}:${addingNyFelt.felt}` : '';
+  useUgemt({
+    noegle: nyOplysningNoegle(addingNyFelt?.pid ?? '', addingNyFelt?.felt ?? ''), navn: `Ny oplysning: ${feltEtiket(addingNyFelt?.felt ?? '')}`,
+    aendret: role === 'redaktion' && addingNyFelt !== null && harIndtastning(nyFormNoegle),
+    nulstil: () => setAddingNyFelt(null),
+  });
+  const [lfStart, setLfStart] = useState<{ assertionId: number; felt: string; vaerdi: string } | null>(null);
+  const lfAendret = laesefejlAssert !== null && lfStart?.assertionId === laesefejlAssert
+    && (sc(`ocr:${laesefejlAssert}:v`) !== lfStart.vaerdi || sc(`ocr:${laesefejlAssert}:ok`) === '1');
+  useUgemt({
+    noegle: laesefejlNoegle(laesefejlAssert ?? 0), navn: `Læsefejl: ${lfStart ? feltEtiket(lfStart.felt) : ''}`,
+    aendret: role === 'redaktion' && lfAendret,
+    nulstil: () => setLaesefejlAssert(null),
+  });
+  const storyAendret = storyEditor !== null && JSON.stringify(storyEditor) !== JSON.stringify(storyStart);
+  useUgemt({
+    noegle: historieNoegle(storyEditor?.storyId ?? null), navn: storyEditor?.storyId == null ? 'Ny minihistorie' : `Minihistorie: ${storyStart?.titel || 'uden titel'}`,
+    aendret: role === 'redaktion' && storyAendret,
+    nulstil: () => { storySaveGuardRef.current.invalidate(); setStoryEditor(null); },
+  });
+  useUgemt({
+    noegle: uploadNoegle(mediaPick?.nr ?? 0), navn: `Valgt billede: ${mediaPick?.file.name ?? ''}`,
+    aendret: role === 'redaktion' && mediaPick !== null,
+    nulstil: () => { setMediaDedup(null); setMediaPick(null); setMediaForm(TOM_MEDIAFORM); },
+  });
+  // Startværdierne skrives, hver gang en formular åbnes, så en kasseret indtastning ikke hænger ved. Er en anden oplysnings-
+  // formular ændret, spørges der først.
+  const udfyldRet = (felt: string, o: Oplysning) => {
+    const n = 'ed:' + o.assertionId;
+    const start = { assertionId: o.assertionId, felt, vaerdi: o.vaerdi, dato: o.dateRaw ?? '',
+      kilde: role === 'redaktion' ? retKildeStart(o) : retFritekstStart(o) };
+    setEditingAssert(o.assertionId); setRetStart(start);
+    setSc(n + ':v', start.vaerdi); setSc(n + ':d', start.dato); aabnKilde(n, start.kilde);
+  };
+  const udfyldLaesefejl = (f: FeltEvidens, o: Oplysning) => {
+    const vaerdi = laesefejlStartvaerdi(f, o);
+    setLaesefejlAssert(o.assertionId); setLfStart({ assertionId: o.assertionId, felt: f.felt, vaerdi });
+    setSc(`ocr:${o.assertionId}:v`, vaerdi); setSc(`ocr:${o.assertionId}:ok`, '');
+  };
+  const toemIndtastning = (n: string) => { setSc(n + ':v', ''); setSc(n + ':d', ''); aabnKilde(n); };
+  const aabnOplysning = (aabn: () => void) => forladSikkert(aabn, 'oplysning');
+  const aabnRet = (felt: string, o: Oplysning) => aabnOplysning(() => { setLaesefejlAssert(null); setAddingFact(null); udfyldRet(felt, o); });
+  const aabnLaesefejl = (f: FeltEvidens, o: Oplysning) => aabnOplysning(() => { setEditingAssert(null); setAddingFact(null); udfyldLaesefejl(f, o); });
+  const aabnTilfoej = (f: FeltEvidens) => aabnOplysning(() => { setAddingFact(f.factId); setTilfoejFelt(f.felt); toemIndtastning('add:' + f.factId); });
+  const aabnNyOplysning = (pid: string, felt: string) => aabnOplysning(() => { setAddingNyFelt({ pid, felt }); toemIndtastning(`ny:${pid}:${felt}`); });
+  // Er det åbne billede ikke længere på den netop hentede liste, lukkes dets vindue; ugemte felter i det nævnes.
+  // Har redaktøren selv bekræftet, at billedet (og den ugemte tekst, som bekræftelsen nævnte) skal væk, siges det ikke igen.
+  const bekraeftetVaekRef = useRef<string | null>(null);
+  const lukBilledeHvisVaek = useCallback((liste: { id: string }[], fraBiblioteket: boolean) => {
+    const aaben = mediaDetaljeRef.current;
+    if (!aaben || (aaben.subjektType === 'media') !== fraBiblioteket) return;
+    if (liste.some((m) => m.id === aaben.id)) { bekraeftetVaekRef.current = null; return; } // fx også knyttet til på anden vis
+    const tabt = bekraeftetVaekRef.current === aaben.id ? [] : ugemteLinjer(`billede:${aaben.id}`);
+    bekraeftetVaekRef.current = null;
+    setMediaDetalje(null);
+    if (tabt.length) visFejl('Billedvinduet er lukket', 'Billedet findes ikke længere her. Det, du havde skrevet i disse felter, er ikke gemt:', tabt);
+  }, [visFejl]);
   const refreshMediaBibliotek = useCallback(() => {
-    fetchMediaBibliotek().then(setMediaBibliotek).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
-  }, []);
+    fetchMediaBibliotek().then((v) => { lukBilledeHvisVaek(v, true); setMediaBibliotek(v); }).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
+  }, [lukBilledeHvisVaek]);
   // Eksplicit genhentning af medie-fakta efter et LIVE gem/fjern (medie-metadata Task 5). Bruges af
   // onGemFakta/onFjernFakta i renderMediaDetalje — 'tilbagetraekFakta' er en generisk art og udløser
   // derfor IKKE run()'s automatiske MEDIA_ARTER-refetch (MM-08). mediaDetaljeRef-tjekket (samme
@@ -364,9 +743,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       // ?? {}: et medie UDEN fakta har ingen kort i map'et — uden fallback ville "intet fundet"
       // forblive umuligt at skelne fra "henter stadig" (begge er undefined), og overlayets loader
       // ville aldrig forsvinde for et medie der reelt bare ikke har kilde-felter endnu.
-      if (mediaDetaljeRef.current?.id === id) setMediaFakta(m.get(id) ?? {});
-    }).catch(() => {
-      if (mediaDetaljeRef.current?.id === id) setMediaFakta(undefined);
+      if (mediaDetaljeRef.current?.id === id) setMediaFaktaSvar({ id, fakta: m.get(id) ?? {} });
+    }).catch((e) => {
+      // De viste felter bliver stående: undefined ville skjule sektionen og dermed ugemt tekst i den (#552).
+      if (mediaDetaljeRef.current?.id === id) setLoadErr(`Billedets felter kunne ikke hentes igen, så visningen kan være forældet: ${oversaetFejl(String((e as Error)?.message ?? e))}`);
     });
   }, []);
 
@@ -375,13 +755,22 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     setPersonVisningState(v);
     try { window.localStorage.setItem(PERSON_VISNING_STORAGE_KEY, v); } catch { /* localStorage utilgængelig — visningen huskes blot ikke */ }
   }, []);
+  const kvSelectedRef = useRef(kvSelected);
+  kvSelectedRef.current = kvSelected;
   // Henter hele grid'et — kaldes ved første indgang i kvalitetsark-tilstand (nedenfor, ref-gated
   // så et tilstands-skift frem og tilbage ikke genhenter) OG eksplicit fra "Genindlæs"-knappen.
   const loadKvalitetsark = useCallback(() => {
     setKvLoading(true); setKvError(null);
-    fetchPersonKvalitetsark().then((rows) => { setKvRows(rows); setKvLoading(false); })
+    fetchPersonKvalitetsark().then((rows) => {
+      // Er den valgte række væk, forsvinder kildepanelet; en ugemt rettelse i det må ikke gå tabt uden besked (#552).
+      const tabt = ugemteLinjer('ocr');
+      if (tabt.length && !rows.some((x) => x.personId === kvSelectedRef.current?.personId)) {
+        visFejl('Kildepanelet er lukket', 'Personen findes ikke længere i kvalitetsarket. Denne rettelse er ikke gemt:', tabt);
+      }
+      setKvRows(rows); setKvLoading(false);
+    })
       .catch((e) => { setKvError(oversaetOcrFejl(e)); setKvLoading(false); });
-  }, []);
+  }, [visFejl]);
   useEffect(() => {
     if (entity !== 'person' || personVisning !== 'kvalitetsark' || role !== 'redaktion') return;
     if (kvGridFetchedRef.current) return;
@@ -403,34 +792,47 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       .finally(() => { if (alive) setKvHistorikLoading(false); });
     return () => { alive = false; };
   }, [kvSelected, kvRows]);
+  // Skift mellem liste og ark afmonterer det, der vises: fra listen kan alt være ugemt, fra arket kun panelets rettelse.
+  const skiftPersonVisning = (v: PersonVisning) => {
+    if (v !== personVisning) forladSikkert(() => setPersonVisning(v), v === 'liste' ? 'ocr' : undefined);
+  };
   const handleKvSelect = useCallback((sel: { personId: string; felt: OcrFelt }) => {
-    setKvSaveError(null);
-    setKvSelected(sel);
-  }, []);
+    const nu = kvSelectedRef.current;
+    if (nu?.personId === sel.personId && nu.felt === sel.felt) return;
+    forladSikkert(() => { setKvSaveError(null); setKvSelected(sel); }, 'ocr');
+  }, [forladSikkert]);
   const handleKvClosePanel = useCallback(() => { setKvSelected(null); setKvSaveError(null); }, []);
   // "Åbn person" (grid-tælle-kolonner + panelets blokerings-link) skal reelt vise personens
   // editor — uden at skifte til liste-visning ville URL'en pege på personen, men brugeren ville
   // stadig se griddet, ikke editoren linket lover.
   const handleKvOpenPerson = useCallback((id: string) => {
-    setPersonVisning('liste');
-    openRecord('person', id);
-  }, [setPersonVisning]);
+    const aabn = () => { setPersonVisning('liste'); openRecord('person', id); };
+    forladSikkert(aabn, erValgt('person', id) ? 'ocr' : undefined); // samme person: kun panelets rettelse forlades
+  }, [setPersonVisning, erValgt, openRecord, forladSikkert]);
   // Gemning erstatter KUN den returnerede række (matchet på personId) — griddet genhentes
   // aldrig i sin helhed efter et gemt kald (Global Constraints). Kaster videre ved fejl, så
   // OcrKildepanel's `await onSave(...)` afvises (panelet nulstiller intet af sig selv ved fejl —
   // det er `error`-proppen, sat her, der viser fejlen ved næste render).
   const handleKvSave = useCallback(async (input: RetOcrFeltInput) => {
+    const celle = kvSelectedRef.current;
     setKvBusy(true); setKvSaveError(null);
+    begyndSkrivning(); // en gammel kvittering må ikke stå ved siden af denne skrivning (#552)
     try {
       const updated = await retOcrFelt(input);
       setKvRows((rows) => rows.map((r) => (r.personId === updated.personId ? updated : r)));
+      const tekst = input.status === 'godkendt' ? ['OCR-læsningen er godkendt', 'godkende OCR-læsningen']
+        : input.status === 'udskudt' ? ['OCR-læsningen er udskudt', 'udskyde OCR-læsningen']
+          : ['OCR-læsningen er rettet', 'rette OCR-læsningen'];
+      visKvittering('gemt', tekst[0], tekst[1], '');
     } catch (e) {
-      setKvSaveError(oversaetOcrFejl(e));
+      // Er en anden celle åbnet imens, hører fejlen ikke til ved den: så siges den i fejlvinduet.
+      if (kvSelectedRef.current === celle) setKvSaveError(oversaetOcrFejl(e));
+      else visFejl('OCR-rettelsen fejlede', oversaetOcrFejl(e));
       throw e;
     } finally {
       setKvBusy(false);
     }
-  }, []);
+  }, [begyndSkrivning, visKvittering, visFejl]);
   // Stale-fingerprint-genindlæsning af ÉN kilderække (klik på "Genindlæs kilderække" i panelet ved
   // OCR_FINGERPRINT_STALE). Review 37 Y1: henter kun den persons række og erstatter den, som ved gemning.
   const handleKvRefreshRow = useCallback(async (personId: string): Promise<PersonKvalitetsarkRow> => {
@@ -455,7 +857,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     }).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
   }, []);
   // Kilde-liste (udgave-picker) er person-uafhængig → hentes én gang. opretUdgave refresher selv.
-  useEffect(() => { fetchSources().then(setSources).catch(() => setSources([])); }, []);
+  useEffect(() => {
+    fetchSources().then((s) => { setSources(s); setKildelisteFejl(false); })
+      .catch(() => { setSources([]); setKildelisteFejl(true); });
+  }, []);
   // Linje-listen bruges KUN af 'slaegt'-entiteten — dovent hentet ved første besøg der (ikke ved
   // hver person-visning), refetches ikke når man forlader/genbesøger fanen (lineages.length>0).
   useEffect(() => {
@@ -463,16 +868,14 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     fetchLineages().then(setLineages).catch(() => setLineages([]));
   }, [entity, lineages.length]);
 
-  // Skift entitets-fane (sidebar-nav) — rydder valgt record + søgefelt, matcher original adfærd.
-  const goToEntity = (e: string) => {
-    setEntity(e); setRecordId(null); setQuery('');
+  // Navigationen kan holdes af vagten (ugemt tekst, #552): valget skifter derfor først, når adressen gør (effekten på path
+  // nedenfor), og alt andet, der skal ske sammen med den, ligger i forladSikkert.
+  // Skift entitets-fane (sidebar-nav) — rydder valgt record + søgefelt, matcher original adfærd. recordId ryddes her, fordi
+  // den automatisk valgte person ikke står i adressen: et klik på »Personer« ændrer så ikke path.
+  const goToEntity = (e: string) => forladSikkert(() => {
+    setRecordId(null); setQuery('');
     navigate(redaktionPath(e, null));
-  };
-  // Åbn en bestemt record (record-liste-klik + "Åbn person"-links i familie/relations-visningen).
-  const openRecord = (e: string, id: string) => {
-    setEntity(e); setRecordId(id);
-    navigate(redaktionPath(e, id));
-  };
+  });
   // Synkroniserer entity/recordId med den AKTUELLE URL (usePath() reagerer BÅDE på egne
   // navigate()-kald OG på browserens back/forward — /simplify-fund: erstatter en hånd-rullet
   // window.addEventListener('popstate', …) med den delte hook router.ts allerede eksponerer).
@@ -481,7 +884,16 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     setEntity(p.entity);
     setRecordId(p.recordId);
   }, [path]);
-  useEffect(() => { setMediaDedup(null); }, [entity, recordId]);
+  // Skift af emne nulstiller alle formularer (de ville ellers stå som ugemte uden at kunne ses, eller følge med til det næste
+  // emne). En genindlæsning af samme emne rører dem ikke (hentPerson).
+  useEffect(() => {
+    setEditingAssert(null); setLaesefejlAssert(null); setAddingFact(null); setAddingNyFelt(null);
+    setScratch({}); setKildeValg({}); setKildeFejl({});
+    setStoryEditor(null); setRetKildeHaendelse(null);
+    setNyUdgave(null); setOpretPerson(null);
+    setMediaDedup(null); setMediaPick(null); setMediaForm(TOM_MEDIAFORM);
+    if (entity !== 'media') setMediaDetalje(null); // mediebiblioteket åbner selv det valgte billede
+  }, [entity, recordId]);
   // Navigation kan ikke annullere et allerede sendt RPC-kald, men invaliderer dets UI-resultat,
   // så en sen completion aldrig lukker eller overskriver editoren for en anden person.
   useEffect(() => { storySaveGuardRef.current.invalidate(); }, [entity, recordId]);
@@ -491,11 +903,29 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     if (entity === 'person') {
       return persons.map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—', badge: initials(p.navn) }));
     }
+    if (entity === 'family') {
+      // #556: »A ⚭ B« med vielsesår og udgave, så samme par i to udgaver kan skelnes i listen.
+      if (!Array.isArray(familieArk)) return [];
+      const navnAf = (id: string) => persons.find((p) => p.id === id)?.navn ?? `#${id}`;
+      const kilde = (id: number) => { const s = sources.find((x) => x.id === id); return s ? (s.udgave || s.titel || `kilde ${id}`) : `kilde ${id}`; };
+      return familieArk.map((a) => {
+        const aar = aarAf(vielsesDato(a));
+        return { id: a.familyId, label: familieTitel(a, navnAf), badge: '⚭',
+          sub: [aar ? `⚭ ${aar}` : null, `${a.boern.length} børn`, a.sourceIds.map(kilde).join(', ') || null].filter(Boolean).join(' · ') };
+      }).sort((x, y) => x.label.localeCompare(y.label, 'da'));
+    }
     return recCache[entity] ?? [];
-  }, [entity, persons, recCache]);
+  }, [entity, persons, recCache, familieArk, sources]);
 
   // Lazy entitets-liste pr. type, kun ÉN gang (ref-dedup → effekten genkører ikke når cachen fyldes).
   const fetchedRef = useRef<Set<string>>(new Set());
+  // De lister, der ikke kunne hentes igen efter en ændring. Hver liste rydder kun sin egen fejl.
+  const [godsHentefejl, setGodsHentefejl] = useState<Godsliste[]>([]);
+  const visGodsliste = useCallback((e: Godsliste, rs: EntityRecord[]) => {
+    setRecCache((c) => ({ ...c, [e]: rs }));
+    setGodsHentefejl((f) => f.filter((x) => x !== e));
+  }, []);
+  const godsGenRef = useRef(0); // et ældre svar må ikke vise godslisten fra før den seneste ændring
   const mediaInputRef = useRef<HTMLInputElement>(null);
   // Ryd den midlertidige preview-blob-URL når valget skiftes/annulleres/gemmes (undgår at ophobe
   // objectURL'er en session igennem).
@@ -507,24 +937,35 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     if (entity === 'media') { refreshMediaBibliotek(); return; }
     if (entity === 'person' || fetchedRef.current.has(entity)) return;
     fetchedRef.current.add(entity);
-    fetchEntityRecords(entity).then((rs) => setRecCache((c) => ({ ...c, [entity]: rs }))).catch(() => fetchedRef.current.delete(entity));
-  }, [entity, refreshMediaBibliotek]);
+    const gen = godsGenRef.current;
+    fetchEntityRecords(entity).then((rs) => {
+      if (entity !== 'estate' && entity !== 'majorat') setRecCache((c) => ({ ...c, [entity]: rs }));
+      else if (gen === godsGenRef.current) visGodsliste(entity, rs);
+    }).catch(() => fetchedRef.current.delete(entity));
+  }, [entity, refreshMediaBibliotek, visGodsliste]);
+  // #555: godsredigeringens vælgere (gård, majorat, sammenlægning) bruger hele godslisten — også på en majoratside.
+  useEffect(() => {
+    if ((entity !== 'majorat' && entity !== 'estate') || role !== 'redaktion' || fetchedRef.current.has('estate')) return;
+    fetchedRef.current.add('estate');
+    const gen = godsGenRef.current;
+    fetchEntityRecords('estate').then((rs) => { if (gen === godsGenRef.current) visGodsliste('estate', rs); }).catch(() => fetchedRef.current.delete('estate'));
+  }, [entity, role, visGodsliste]);
 
   useEffect(() => {
     mediaDetaljeRef.current = mediaDetalje;
-    if (!mediaDetalje) { setMediaAnvendelse(undefined); setMediaAnvendelseFejl(''); setMediaFakta(undefined); return; }
+    if (!mediaDetalje) { setMediaAnvendelse(undefined); setMediaAnvendelseFejl(''); setMediaFaktaSvar(undefined); return; }
     let aktiv = true;
     setMediaAnvendelse(undefined);
     setMediaAnvendelseFejl('');
-    setMediaFakta(undefined);
+    setMediaFaktaSvar(undefined);
     fetchMediaAnvendelse(mediaDetalje.id)
       .then((a) => { if (aktiv) setMediaAnvendelse(a); })
       .catch(() => { if (aktiv) setMediaAnvendelseFejl('Kunne ikke kontrollere anvendelser. Sletning er derfor blokeret.'); });
     // MM-08: samme aktiv-guard som anvendelse-hentningen ovenfor — et hurtigt medie-skift må
     // ikke lade en sen .then() skrive stale fakta ind for det NYE (nu åbne) medie.
     fetchMediaFakta([Number(mediaDetalje.id)])
-      .then((m) => { if (aktiv) setMediaFakta(m.get(mediaDetalje.id) ?? {}); })
-      .catch(() => { if (aktiv) setMediaFakta(undefined); });
+      .then((m) => { if (aktiv) setMediaFaktaSvar({ id: mediaDetalje.id, fakta: m.get(mediaDetalje.id) ?? {} }); })
+      .catch(() => { if (aktiv) setMediaFaktaSvar(undefined); });
     return () => { aktiv = false; };
   }, [mediaDetalje?.id]);
   useEffect(() => {
@@ -562,19 +1003,19 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   const loadNarrativer = useCallback((subjektType: string, subjektId: number) => {
     const gen = ++narrativGenRef.current;
     setNarrativer([]); setAktivSourceId(null); setNyUdgave(null); setNarrativFejl(null);
-    setNarrativUdkast({ tekst: '', privat: false, side: '' });
+    visNarrativ(TOMT_NARRATIV);
     fetchNarrativer(subjektType, subjektId).then((ns) => {
       if (gen !== narrativGenRef.current) return;
       setNarrativer(ns);
       const first = ns[0];
       setAktivSourceId(first?.sourceId ?? 1);
-      setNarrativUdkast({ tekst: first?.tekst ?? '', privat: first?.privat ?? false, side: first?.side ?? '' });
+      visNarrativ(narrativUdkastFra(first));
     }).catch((e) => {
       if (gen !== narrativGenRef.current) return;
-      setNarrativer([]); setAktivSourceId(null); setNarrativUdkast({ tekst: '', privat: false, side: '' });
+      setNarrativer([]); setAktivSourceId(null); visNarrativ(TOMT_NARRATIV);
       setNarrativFejl(oversaetFejl(String((e as Error)?.message ?? e)));
     });
-  }, []);
+  }, [visNarrativ]);
 
   // Request-generation: øges ved hvert loadPerson-kald. Hver .then/.catch nedenfor sætter kun state,
   // hvis generationen stadig er den aktuelle — ellers kan et sent svar for person A (valgt før B,
@@ -589,34 +1030,108 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // Hvilken model familie sidst blev mappet med (null = navne mangler endnu, vises som '#id').
   const familieModelRef = useRef<Model | null>(null);
 
-  const loadPerson = useCallback((id: string, opts?: { skipMedia?: boolean }) => {
-    storySaveGuardRef.current.invalidate();
+  // Materialet har sin egen generation: en genindlæsning uden medier må ikke kassere et mediesvar, der er undervejs.
+  const mediaGenRef = useRef(0);
+  const visMedia = useCallback((v: PersonMedia[]) => { lukBilledeHvisVaek(v, false); setMedia(v); }, [lukBilledeHvisVaek]);
+
+  // Historielisten rettes på stedet efter et bekræftet gem, så »Redigér« og spørgsmålet om synlighed aldrig bygger på den gamle
+  // udgave, mens der hentes, eller hvis hentningen fejler (#552). En hentning, der er begyndt før, må ikke sætte den gamle tilbage.
+  const historieHentningRef = useRef(0);
+  const retHistorier = useCallback((ret: (alle: StoryPost[]) => StoryPost[]) => { historieHentningRef.current++; setStories(ret); }, []);
+
+  // Henter personens data og lader både visning og formularer stå, til svarene kommer. Bruges efter en skrivning på samme
+  // person: kun den formular, der blev gemt, lukker (det gør kalderen selv), og fejler hentningen, bliver det viste stående.
+  const hentPerson = useCallback((id: string, opts?: { skipMedia?: boolean; nyPerson?: boolean }) => {
     const gen = ++personGenRef.current;
-    narrativGenRef.current++; // et igangværende slægts/linje-narrativsvar må ikke lande i person-state
     const aktuel = () => gen === personGenRef.current;
-    const meld = (e: unknown) => { if (aktuel()) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); };
-    setEvidence(null); setHaendelser([]); setStories([]); setStoryEditor(null); setHaendelseNotice(''); setFamilie(null); setRelationer(null); setSammeSom([]); setEditingAssert(null); setAddingFact(null); setAddingNyFelt(null); setBekraeft(null);
+    const meldFejl = opts?.nyPerson ? setLoadErr : setForaeldet;
+    const meld = (e: unknown) => { if (aktuel()) meldFejl(oversaetFejl(String((e as Error)?.message ?? e))); };
+    setForaeldet(null);
+    setHaendelseNotice('');
     fetchPersonEvidence(id).then((v) => { if (aktuel()) setEvidence(v); }).catch(meld);
     fetchHaendelserForPerson(id).then((v) => { if (aktuel()) setHaendelser(v); }).catch(meld);
-    fetchStoriesForPerson(id).then((v) => { if (aktuel()) setStories(v); }).catch(meld);
-    // Person/DAA-narrativer læses kun af den record-bundne editor. Den generiske
-    // source-nøglede læser er fortsat kun til slægt/linje-editoren nedenfor.
-    setNarrativer([]); setAktivSourceId(null); setNyUdgave(null);
-    setNarrativUdkast({ tekst: '', privat: false, side: '' });
-    // Fejl meldes via loadErr (tidligere blev de til tom state og lignede "ingen data"); tom state bevares.
+    const historieNr = ++historieHentningRef.current;
+    fetchStoriesForPerson(id).then((v) => { if (aktuel() && historieNr === historieHentningRef.current) setStories(v); }).catch(meld);
+    // Fejl meldes via loadErr (tidligere blev de til tom state og lignede "ingen data"); tom state sættes kun, når intet er hentet.
     familieModelRef.current = modelRef.current;
     fetchPersonFamilie(id, modelRef.current).then((v) => { if (aktuel()) setFamilie(v); })
-      .catch((e) => { if (aktuel()) setFamilie({ somPartner: [], somBarn: [] }); meld(e); });
+      .catch((e) => { if (aktuel()) setFamilie((cur) => cur ?? { somPartner: [], somBarn: [] }); meld(e); });
     fetchPersonRelationer(id).then((v) => { if (aktuel()) setRelationer(v); })
-      .catch((e) => { if (aktuel()) setRelationer([]); meld(e); });
-    fetchSammeSomLinks(id).then((v) => { if (aktuel()) setSammeSom(v); })
-      .catch((e) => { if (aktuel()) setSammeSom([]); meld(e); });
+      .catch((e) => { if (aktuel()) setRelationer((cur) => cur ?? []); meld(e); });
+    fetchSammeSomLinks(id).then((v) => { if (aktuel()) setSammeSom(v); }).catch(meld);
     if (!opts?.skipMedia) {
-      setMedia([]); setMediaPick(null); setMediaForm({ slags: MEDIA_SLAGS_STANDARD, titel: '', kunstner: '', datering: '', rettighederStatus: 'ukendt', maaPubliceres: false }); setMediaDetalje(null);
-      fetchRedPersonMedia(id).then((v) => { if (aktuel()) setMedia(v); })
-        .catch((e) => { if (aktuel()) setMedia([]); meld(e); });
+      const mediaGen = ++mediaGenRef.current;
+      fetchRedPersonMedia(id).then((v) => { if (mediaGen === mediaGenRef.current) visMedia(v); })
+        .catch((e) => { if (mediaGen === mediaGenRef.current) meldFejl(oversaetFejl(String((e as Error)?.message ?? e))); });
     }
-  }, []);
+  }, [visMedia]);
+  // En ny person: den forriges data væk først, så de aldrig står under det nye navn. Formularerne nulstiller postskiftet.
+  const loadPerson = useCallback((id: string) => {
+    setEvidence(null); setHaendelser([]); setStories([]); setNarrativFokus(null); setFamilie(null); setRelationer(null); setSammeSom([]); setMedia([]);
+    // Person/DAA-narrativer læses kun af den record-bundne editor. Den generiske
+    // source-nøglede læser er fortsat kun til slægt/linje-editoren nedenfor.
+    setNarrativer([]); setAktivSourceId(null); visNarrativ(TOMT_NARRATIV);
+    hentPerson(id, { nyPerson: true });
+  }, [hentPerson, visNarrativ]);
+
+  // En åben formular må ikke pege på noget, der er væk efter en genindlæsning: den lukkes, og var den ændret, vises teksten. En
+  // urørt rettelse får i stedet den nye værdi. Er formularen selv ved at blive gemt, afgør dens eget svar det.
+  const visteFoer = useRef<{ evidence: PersonEvidence | null; stories: StoryPost[] }>({ evidence: null, stories: [] });
+  useEffect(() => {
+    const foer = visteFoer.current.evidence;
+    if (!evidence || foer === evidence) { visteFoer.current.evidence = evidence; return; }
+    const gemmesNu = [retNoegle, 'ocr:' + laesefejlAssert, 'add:' + addingFact, nyFormNoegle].some((n) => gemmerKilde[n]);
+    if (gemmesNu) return; // effekten kører igen, når svaret er kommet
+    visteFoer.current.evidence = evidence;
+    if (!foer) return; // en ny person: formularerne er netop nulstillet
+    const fakta = Object.values(evidence.felter).flat();
+    const find = (assertionId: number | null) => {
+      for (const f of fakta) { const o = f.oplysninger.find((x) => x.assertionId === assertionId); if (o) return { f, o }; }
+      return null;
+    };
+    const tabt: string[] = [];
+    const indtastet = (n: string) => [sc(n + ':v'), sc(n + ':d'), kv(n).sideTrykt, kv(n).note].filter((x) => x.trim()).join(' · ');
+    if (editingAssert !== null) {
+      const nu = find(editingAssert);
+      if (!nu) { if (retAendret) tabt.push(`${feltEtiket(retStart!.felt)}: ${indtastet(retNoegle)}`); setEditingAssert(null); }
+      else if (!retAendret) udfyldRet(nu.f.felt, nu.o);
+    }
+    if (laesefejlAssert !== null) {
+      const nu = find(laesefejlAssert);
+      if (!nu) { if (lfAendret) tabt.push(`${feltEtiket(lfStart!.felt)}: ${sc(`ocr:${laesefejlAssert}:v`)}`); setLaesefejlAssert(null); }
+      else if (!lfAendret) udfyldLaesefejl(nu.f, nu.o);
+    }
+    if (addingFact !== null && !fakta.some((f) => f.factId === addingFact)) {
+      if (harIndtastning('add:' + addingFact)) tabt.push(`${feltEtiket(tilfoejFelt)}: ${indtastet('add:' + addingFact)}`);
+      setAddingFact(null);
+    }
+    // Feltet har fået sin første oplysning: formularen »opret den første« har ikke længere et kort at stå i.
+    if (addingNyFelt && !MANGE_FELT.has(addingNyFelt.felt) && evidence.felter[addingNyFelt.felt]?.length) {
+      if (harIndtastning(nyFormNoegle)) tabt.push(`${feltEtiket(addingNyFelt.felt)}: ${indtastet(nyFormNoegle)}`);
+      setAddingNyFelt(null);
+    }
+    if (tabt.length && role === 'redaktion') visFejl('En formular er lukket', 'Oplysningen er ændret eller slettet imens. Det, du havde skrevet, er ikke gemt:', tabt);
+    // Kun nye data (eller et afsluttet gem) udløser kontrollen; resten læses, som det er nu.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [evidence, gemmerKilde]);
+  useEffect(() => {
+    const foer = visteFoer.current.stories;
+    visteFoer.current.stories = stories;
+    const id = storyEditor?.storyId;
+    const nu = stories.find((x) => x.id === id);
+    if (nu && storyEditor && storyStart) {
+      const ny = storyUdkastFra(nu);
+      setStoryEditor(medNyeStoryData(storyEditor, storyStart, ny));
+      setStoryStart(storyStart.kilder === null ? { ...ny, kilder: null } : ny);
+      return;
+    }
+    // Kun en historie, der var på listen og nu er væk: en nyoprettet kan mangle på den, til listen er hentet.
+    if (id == null || !foer.some((x) => x.id === id)) return;
+    storySaveGuardRef.current.invalidate();
+    if (storyAendret && role === 'redaktion') visFejl('Historien er lukket', 'Historien findes ikke længere. Det, du havde skrevet, er ikke gemt:', [storyEditor!.titel, storyEditor!.tekst].filter(Boolean));
+    setStoryEditor(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stories]);
 
   // Når model lander efter personen: kun familie-navnene (mappet med model) genhentes — ingen
   // nulstilling af redigeringstilstand. Samme generation som det igangværende loadPerson, så et
@@ -630,13 +1145,15 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       .catch((e) => { if (gen === personGenRef.current) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); });
   }, [model, entity, recordId]);
 
-  // Skift aktiv udgave-fane; nulstil udkast fra den fanes gemte narrativ (ugemte edits kasseres,
-  // som ved record-skift). sourceId==null når en ny udgave er valgt men endnu ikke gemt.
-  const vaelgUdgave = useCallback((sourceId: number | null) => {
-    setAktivSourceId(sourceId); setNyUdgave(null);
-    const n = narrativer.find((x) => x.sourceId === sourceId) ?? null;
-    setNarrativUdkast({ tekst: n?.tekst ?? '', privat: n?.privat ?? false, side: n?.side ?? '' });
-  }, [narrativer]);
+  // Skift aktiv udgave-fane; udkastet bliver den fanes gemte narrativ. Er teksten eller »Ny udgave« ændret, spørges der først.
+  const vaelgUdgave = (sourceId: number | null) => {
+    if (narrativGemmerRef.current) return;
+    if (sourceId === aktivSourceId) { forladSikkert(() => setNyUdgave(null), NY_UDGAVE_NOEGLE); return; }
+    forladSikkert(() => {
+      setAktivSourceId(sourceId); setNyUdgave(null);
+      visNarrativ(narrativUdkastFra(narrativer.find((x) => x.sourceId === sourceId)));
+    }, 'narrativ');
+  };
 
   // Indsæt et token ved cursor-position i narrativ-textarea'en (billeder-i-narrativer 2026-07-05,
   // Slice C2). setSelectionRange kræver at elementet har fokus igen — refocus FØR det, ellers
@@ -655,7 +1172,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // routing honoreres som for al anden skrivning. På LIVE bruges det nye source-id straks (skift
   // aktiv fane, tomt udkast); på dry-run vises kun previewet (intet oprettet).
   const opretUdgave = useCallback(async () => {
-    if (!nyUdgave || !nyUdgave.titel.trim()) return;
+    if (!nyUdgave || !nyUdgave.titel.trim() || narrativGemmerRef.current) return;
+    narrativGemmerRef.current = true; setNarrativGemmer(true);
     const change: Change = { art: 'opretKilde', subjektType: 'source', subjektId: '', payload: {
       titel: nyUdgave.titel.trim(), slags: 'DAA-udgave',
       udgave: nyUdgave.udgave.trim() || null, aar: nyUdgave.aar.trim() ? Number(nyUdgave.aar) : null } };
@@ -663,22 +1181,25 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     // svaret ikke sætte fane og udkast i den nu viste editor (review 37).
     const gen = narrativGenRef.current;
     try {
+      begyndSkrivning();
       const res = await submitChange(change, { dryRun, role });
-      setWriteView({ title: dryRun ? 'Dry-run · dette ville blive sendt' : (res.direkte ? 'Sendt til basen' : 'Forslag sendt til staging'),
-        lines: [describeCall(res.call)], error: '', done: !dryRun, dryRun, direkte: res.direkte });
+      visSvar(change, res);
       if (!res.dryRun && res.direkte && res.result != null) {
         const nyeSources = await fetchSources();
         setSources(nyeSources); // udgave-listen er global
+        setKildelisteFejl(false);
         if (gen !== narrativGenRef.current) return;
-        setNyUdgave(null); setAktivSourceId(Number(res.result));
-        setNarrativUdkast({ tekst: '', privat: false, side: '' });
+        setNyUdgave(null); meldGemt(NY_UDGAVE_NOEGLE);
+        // En ugemt tekst i den viste udgave må ikke forsvinde, fordi den nye bliver valgt.
+        forladSikkert(() => { setAktivSourceId(Number(res.result)); visNarrativ(TOMT_NARRATIV); }, 'narrativ');
       }
-    } catch (e) { setWriteView({ title: 'Ny udgave fejlede', lines: [], error: oversaetFejl(String((e as Error)?.message ?? e)), done: false, dryRun, direkte: false }); }
-  }, [nyUdgave, dryRun, role]);
+    } catch (e) { visFejl('Ny udgave fejlede', oversaetFejl(String((e as Error)?.message ?? e))); }
+    finally { narrativGemmerRef.current = false; setNarrativGemmer(false); }
+  }, [nyUdgave, dryRun, role, begyndSkrivning, visSvar, visFejl, visNarrativ, forladSikkert, meldGemt, submitChange]);
   // Et valg-skift (også person → linje/objekt) gør alle igangværende person- og narrativsvar forældede.
   // Deklareret FØR indlæsnings-effekten, så loadPerson's egen generation efterfølgende er den nyeste.
   useEffect(() => {
-    personGenRef.current++; narrativGenRef.current++;
+    personGenRef.current++; narrativGenRef.current++; mediaGenRef.current++;
   }, [entity, recordId]);
   useEffect(() => {
     if (entity === 'person' && recordId) loadPerson(recordId);
@@ -698,7 +1219,32 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   }, [mediaTilknytPicker, recCache, lineages.length]);
 
   const curPerson = persons.find((p) => p.id === recordId) ?? null;
-  const curRecord = records.find((r) => r.id === recordId) ?? null;
+  // Skifter det viste majorat art, forsvinder det af majoratlisten. Siden bliver stående til næste valg: de andre formularer på den
+  // kan have ugemt tekst (#552).
+  const vistMajoratRef = useRef<string | null>(null);
+  const iListen = records.find((r) => r.id === recordId) ?? null;
+  if (entity !== 'majorat') vistMajoratRef.current = null;
+  else if (iListen) vistMajoratRef.current = recordId;
+  const curRecord = iListen
+    ?? (entity === 'majorat' && recordId && vistMajoratRef.current === recordId ? (recCache.estate ?? []).find((r) => r.id === recordId) : null) ?? null;
+
+  const vaabenId = entity === 'arms' && role === 'redaktion' ? curRecord?.id : undefined;
+  const [vaabenRevision, setVaabenRevision] = useState(0);
+  const vaabenNoegle = vaabenId == null ? undefined : `${vaabenId}:${vaabenRevision}`;
+  const [vaabenEjere, setVaabenEjere] = useState<{
+    noegle: string; data?: Awaited<ReturnType<typeof fetchVaabenEjere>>; fejl?: string;
+  }>();
+  useEffect(() => {
+    setVaabenEjere(undefined);
+    if (vaabenNoegle == null) return;
+    let aktiv = true;
+    fetchVaabenEjere().then((data) => {
+      if (aktiv) setVaabenEjere({ noegle: vaabenNoegle, data });
+    }).catch((e) => {
+      if (aktiv) setVaabenEjere({ noegle: vaabenNoegle, fejl: oversaetFejl(String(e?.message ?? e)) });
+    });
+    return () => { aktiv = false; };
+  }, [vaabenNoegle]);
 
   // Slægts/linje-narrativ-editor (billeder-i-narrativer 2026-07-05, Slice C3): recordId 'generelt'
   // → den faste sentinel (SLAEGT_SUBJEKT_ID, ikke en fremmednøgle); ethvert andet recordId → et
@@ -709,16 +1255,29 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const l = lineages.find((x) => String(x.id) === recordId);
     return l ? { type: 'lineage' as const, id: l.id, label: l.navn ?? `Linje ${l.kode}` } : null;
   }, [entity, recordId, lineages]);
+  useUgemt({
+    noegle: `narrativ:tekst:${slaegtSubjekt?.type}:${slaegtSubjekt?.id}:${aktivSourceId}`, navn: `Slægtstekst: ${slaegtSubjekt?.label ?? ''}`,
+    aendret: role === 'redaktion' && slaegtSubjekt !== null && (narrativUdkast.tekst !== narrativStart.tekst
+      || narrativUdkast.privat !== narrativStart.privat || narrativUdkast.side !== narrativStart.side),
+    nulstil: () => setNarrativUdkast(narrativStart),
+  });
+  useUgemt({
+    noegle: NY_UDGAVE_NOEGLE, navn: 'Ny udgave',
+    aendret: role === 'redaktion' && slaegtSubjekt !== null && nyUdgave !== null && Object.values(nyUdgave).some((x) => x !== ''),
+    nulstil: () => setNyUdgave(null),
+  });
   useEffect(() => {
     if (!slaegtSubjekt) return;
     loadNarrativer(slaegtSubjekt.type, slaegtSubjekt.id);
-    setMedia([]); setMediaPick(null); setMediaForm({ slags: MEDIA_SLAGS_STANDARD, titel: '', kunstner: '', datering: '', rettighederStatus: 'ukendt', maaPubliceres: false }); setMediaDetalje(null);
+    setMedia([]);
     if (slaegtSubjekt.type !== 'lineage') return;
     let aktiv = true;
     fetchRedObjectMedia('lineage', String(slaegtSubjekt.id))
       .then((v) => { if (aktiv) setMedia(v); }).catch(() => { if (aktiv) setMedia([]); });
     return () => { aktiv = false; };
-  }, [slaegtSubjekt, loadNarrativer]);
+    // Kun et nyt emne: linjelisten giver et nyt objekt for samme emne, og en genhentning ville overskrive det skrevne.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slaegtSubjekt?.type, slaegtSubjekt?.id, loadNarrativer]);
 
   // Objekt-foto (Slice 0h): estate/arms er de eneste generiske entiteter med et materiale-galleri
   // (jf. renderGenericEditor). Genbruger person-editorens media/mediaPick/mediaForm-state — de to
@@ -727,13 +1286,14 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     if (!HAR_OBJEKT_MATERIALE.has(entity) || !curRecord) return;
     const db = ENTITY_DB[entity];
     const ent = entity, id = curRecord.id;
+    // Fejler en genhentning, bliver det viste materiale (og et åbent billedvindue) stående.
     fetchRedObjectMedia(db.type, id)
-      .then((v) => { if (erValgt(ent, id)) setMedia(v); })
-      .catch(() => { if (erValgt(ent, id)) setMedia([]); });
-  }, [entity, curRecord, erValgt]);
+      .then((v) => { if (erValgt(ent, id)) visMedia(v); })
+      .catch((e) => { if (erValgt(ent, id)) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); });
+  }, [entity, curRecord, erValgt, visMedia]);
   useEffect(() => {
     if (!HAR_OBJEKT_MATERIALE.has(entity)) return;
-    setMedia([]); setMediaPick(null); setMediaForm({ slags: MEDIA_SLAGS_STANDARD, titel: '', kunstner: '', datering: '', rettighederStatus: 'ukendt', maaPubliceres: false }); setMediaDetalje(null);
+    setMedia([]);
     refreshObjMedia();
     // refreshObjMedia afhænger kun af entity+curRecord.id reelt (curRecord-objektet skifter
     // reference oftere end det); undgår gen-fetch-loop på uændret post.
@@ -769,36 +1329,26 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     [haendelser, evidence],
   );
 
+  // Hop fra en hændelse til den tekst, den er bygget af. Personens biografi redigeres i kildepost-editoren
+  // (PersonNarrativeRecordEditor), ikke i slægtens tekstfelt, så hoppet sendes dertil som et fokus.
   const hopTilHaendelse = useCallback((post: (typeof tidslinje)[number]) => {
     if (post.narrativeId == null) return;
-    const n = narrativer.find((x) => x.id === post.narrativeId);
-    if (!n) { setHaendelseNotice('Kildenarrativet er ikke længere tilgængeligt.'); return; }
-    const tekst = n.sourceId === aktivSourceId ? narrativUdkast.tekst : n.tekst;
-    let start = post.spanStart ?? -1;
-    const length = post.spanLaengde ?? post.klausul.length;
-    if (start < 0 || tekst.slice(start, start + length) !== post.klausul) start = tekst.indexOf(post.klausul);
-    if (start < 0) {
-      setHaendelseNotice('Klausul ikke længere i narrativet — gen-kør hændelses-passet.');
-      return;
-    }
-    setHaendelseNotice(''); setAktivSourceId(n.sourceId); setNyUdgave(null);
-    setNarrativUdkast({ tekst, privat: n.privat, side: n.side ?? '' });
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const el = narrativTextareaRef.current;
-      if (!el) return;
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      el.focus(); el.setSelectionRange(start, start + post.klausul.length);
-    }));
-  }, [tidslinje, narrativer, aktivSourceId, narrativUdkast.tekst]);
+    const narrativeId = post.narrativeId;
+    setHaendelseNotice('');
+    setNarrativFokus((f) => ({ sourceId: post.sourceId ?? null, narrativeId, klausul: post.klausul, noegle: (f?.noegle ?? 0) + 1 }));
+  }, []);
+  const vedNarrativFokus = useCallback((fundet: boolean) => {
+    if (!fundet) setHaendelseNotice('Klausulen står ikke længere i teksten. Er den allerede rettet, retter hændelsen sig, når hændelserne bygges igen.');
+  }, []);
 
   // --- Skrivning ---
-  const run = useCallback(async (change: Change, titel: string, options?: { refresh?: boolean; kastFejl?: boolean }) => {
+  const run = useCallback(async (change: Change, titel: string, options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean }) => {
+    // kvittering: false = delskrivning i en samlet handling (fx historiens kilder): hovedhandlingens kvittering bliver stående.
+    const medKvittering = options?.kvittering !== false;
+    if (medKvittering) begyndSkrivning();
     try {
       const res = await submitChange(change, { dryRun, role });
-      setWriteView({
-        title: dryRun ? 'Dry-run · dette ville blive sendt' : (res.direkte ? 'Sendt til basen' : 'Forslag sendt til staging'),
-        lines: [describeCall(res.call)], error: '', done: !dryRun, dryRun, direkte: res.direkte,
-      });
+      if (medKvittering) visSvar(change, res);
       // Review 37 R37P11-2 (review-fund): personlisten hentes kun én gang, så privat/levende opdateres her efter en
       // direkte ændring. Ellers viser knapperne den gamle tilstand og tilbyder samme retning igen.
       if (!dryRun && res.direkte && (change.art === 'setPrivat' || change.art === 'setLevende')) {
@@ -812,13 +1362,13 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       // Review 37 W1: genindlæs kun, hvis redaktøren stadig står på samme record. Er der skiftet
       // til B undervejs, har B's egen indlæsning allerede kørt, og den skal stå urørt.
       const stadigValgt = erValgt(entity, recordId);
-      if (!dryRun && stadigValgt && options?.refresh !== false && entity === 'person' && recordId) loadPerson(recordId, { skipMedia: !mediaChanged });
+      if (!dryRun && stadigValgt && options?.refresh !== false && entity === 'person' && recordId) hentPerson(recordId, { skipMedia: !mediaChanged });
       if (!dryRun && stadigValgt && HAR_OBJEKT_MATERIALE.has(entity) && mediaChanged) refreshObjMedia();
       // Linje-materiale (Slice C3) — "Generelt" (recordId 'generelt') har ingen billed-samling.
       if (!dryRun && stadigValgt && entity === 'slaegt' && recordId && recordId !== 'generelt' && mediaChanged) {
         fetchRedObjectMedia('lineage', recordId)
-          .then((v) => { if (erValgt('slaegt', recordId)) setMedia(v); })
-          .catch(() => { if (erValgt('slaegt', recordId)) setMedia([]); });
+          .then((v) => { if (erValgt('slaegt', recordId)) visMedia(v); })
+          .catch((e) => { if (erValgt('slaegt', recordId)) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); });
       }
       if (!dryRun && mediaChanged && entity === 'media') refreshMediaBibliotek();
       if (!dryRun && mediaChanged && mediaDetalje) {
@@ -836,83 +1386,334 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     } catch (e) {
       // kastFejl: kalderen (fx sletdialogen, review 37 P11) viser selv fejlen og kan skifte vej.
       if (options?.kastFejl) throw e;
-      setWriteView({ title: titel + ' fejlede', lines: [], error: oversaetFejl(String((e as Error)?.message ?? e)), done: false, dryRun, direkte: false });
+      // #389: en kildefejl vises ved kildefeltet af formularen selv; alle andre fejl går til panelet som før.
+      if (options?.kastKildeFejl && kildeFejlTekst(String((e as Error)?.message ?? e)) != null) throw e;
+      visFejl(titel + ' fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
       return undefined;
     }
-  }, [dryRun, role, entity, recordId, loadPerson, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt]);
+  }, [dryRun, role, entity, recordId, hentPerson, refreshObjMedia, refreshMediaBibliotek, mediaDetalje, erValgt, visMedia, begyndSkrivning, visSvar, visFejl, submitChange]);
+
+  // Slægtens/linjens tekst. Felterne er låst imens, så det sendte er det, der står i dem; det bliver den nye startværdi.
+  const narrativHentningRef = useRef(0); // et ældre svar må ikke vise teksten fra før det seneste gem
+  const gemNarrativ = async (subjekt: { type: string; id: number | string }) => {
+    if (narrativGemmerRef.current) return;
+    const gen = narrativGenRef.current;
+    const sendt = narrativUdkast;
+    const noegle = `narrativ:tekst:${subjekt.type}:${subjekt.id}:${aktivSourceId}`;
+    narrativGemmerRef.current = true; setNarrativGemmer(true);
+    try {
+      const res = await run({ art: 'narrativ', subjektType: subjekt.type, subjektId: String(subjekt.id), vaerdi: sendt.tekst,
+        payload: { privat: sendt.privat, sourceId: aktivSourceId, side: sendt.side.trim() || null } }, 'Narrativ');
+      if (!res || res.dryRun || !res.direkte || gen !== narrativGenRef.current) return;
+      setNarrativStart(sendt);
+      // Fanen viser straks det gemte; hentningen giver en ny udgave sin fane. Udkastet røres ikke.
+      setNarrativer((alle) => alle.map((n) => (n.sourceId === aktivSourceId ? { ...n, ...sendt } : n)));
+      const hentning = ++narrativHentningRef.current;
+      fetchNarrativer(subjekt.type, Number(subjekt.id)).then((ns) => { if (gen === narrativGenRef.current && hentning === narrativHentningRef.current) setNarrativer(ns); })
+        .catch((e) => { if (gen === narrativGenRef.current) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); });
+      meldGemt(noegle);
+    } finally { narrativGemmerRef.current = false; setNarrativGemmer(false); }
+  };
+
+  // #389: de tre oplysningsformularer venter på run(). Lykkes en LIVE-skrivning, lukkes formularen (luk); afviser databasen
+  // kilden (KILDE_…), står fejlen ved kildefeltet, og formularen og indtastningen bliver stående. Andre fejl viser run()
+  // i panelet som før, og formularen bliver også stående. Et klik under en igangværende skrivning sender ikke igen.
+  const gemOplysning = useCallback(async (noegle: string, change: Change, titel: string, luk: () => void) => {
+    if (gemmerKildeRef.current.has(noegle)) return;
+    gemmerKildeRef.current.add(noegle);
+    setGemmerKilde((s) => ({ ...s, [noegle]: true }));
+    setKildeFejl((s) => ({ ...s, [noegle]: '' }));
+    try {
+      const res = await run(change, titel, { kastKildeFejl: true });
+      // I øvetilstand (og ved en fejlet skrivning) bliver formularen åben med det indtastede.
+      if (res !== undefined && !res.dryRun) luk();
+    } catch (e) {
+      setKildeFejl((s) => ({ ...s, [noegle]: kildeFejlTekst(String((e as Error)?.message ?? e)) ?? '' }));
+    } finally {
+      gemmerKildeRef.current.delete(noegle);
+      setGemmerKilde((s) => ({ ...s, [noegle]: false }));
+    }
+  }, [run]);
+
+  // #552: vælgere og dialoger, der lukkes eller nulstilles, når en skrivning er lykkedes. I øvetilstand og ved en fejl
+  // bliver de åbne (intet er gemt, og valget går ikke tabt); en ny skrivning kan ikke startes, mens én kører.
+  const lukkerRef = useRef(false);
+  const runOgLuk = useCallback(async (change: Change, titel: string, naarGemt: () => void) => {
+    if (lukkerRef.current) return;
+    lukkerRef.current = true;
+    try {
+      const res = await run(change, titel);
+      if (res && !res.dryRun) naarGemt();
+    } finally {
+      lukkerRef.current = false;
+    }
+  }, [run]);
+
+  // Vælgeren eller dialogen kan ikke lukkes, mens dens skrivning er i gang: svaret ville ellers lukke en ny, der er åbnet imens.
+  const lukVaelger = (luk: () => void) => { if (!lukkerRef.current) luk(); };
+
+  // Hvor mange andre steder et billede bruges, til bekræftelsen før »Fjern billedet«. Tallet må kun komme fra en kontrol af
+  // NETOP dette billede: den hentede anvendelse hører til det åbne billede (mediaDetalje), og er den ikke hentet (endnu),
+  // forældet eller fejlet, siger bekræftelsen det ærligt i stedet for at gætte. relationId er den, der er ved at blive fjernet.
+  const andreAnvendelser = (medieId: string, relationId: string | undefined): string => {
+    if (mediaDetalje?.id !== medieId || !mediaAnvendelse || mediaAnvendelseFejl) return 'Andre anvendelser er ikke kontrolleret.';
+    // Tilknytninger (afbildninger) og omtaler (i tekster) er forskellige ting: kun tilknytninger kan fjernes herfra.
+    const tilknytninger = mediaAnvendelse.afbildet.filter((a) => a.relationId !== relationId).length;
+    const omtaler = mediaAnvendelse.mentions.length;
+    if (tilknytninger === 0 && omtaler === 0) return 'Billedet bruges ikke andre steder.';
+    const dele = [
+      tilknytninger > 0 ? (tilknytninger === 1 ? '1 anden tilknytning' : `${tilknytninger} andre tilknytninger`) : null,
+      omtaler > 0 ? (omtaler === 1 ? '1 omtale' : `${omtaler} omtaler`) : null,
+    ].filter(Boolean).join(' og ');
+    return `Billedet har også ${dele}.${omtaler > 0 ? ' Omtaler fjernes ikke.' : ''}`;
+  };
+  const medieTitel = (m: { titel: string | null; slags: string }) => m.titel || mediaSlagsLabel(m.slags) || 'Billede uden titel';
+  // Spørg før et billede fjernes fra det sted, der er åbent. Værdierne er dem, der er vist nu; udfoer rammer præcis den relation.
+  const spoergFjernBillede = (m: { id: string; titel: string | null; slags: string }, relationId: string, subjekt: { subjektType: string; subjektId: string }, fra?: string, ugemt: string[] = []) => {
+    spoerg({
+      titel: 'Fjern billedet herfra?',
+      tekst: <>
+        {bekraeftLinje('Billede', medieTitel(m))}
+        {fra ? bekraeftLinje('Fjernes fra', fra) : null}
+        <div style={{ marginTop: 6 }}>{andreAnvendelser(m.id, relationId)}</div>
+        {bekraeftUgemt(ugemt)}
+      </>,
+      knap: 'Fjern billedet', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+      udfoer: async () => {
+        // Teksten bliver stående, til billedet er fjernet: ved øvelse og fejl er intet tabt.
+        if (ugemt.length) bekraeftetVaekRef.current = m.id;
+        const res = await run({ art: 'sletRelation', subjektType: subjekt.subjektType, subjektId: subjekt.subjektId, relationId }, 'Fjern billede');
+        if (!res || res.dryRun) bekraeftetVaekRef.current = null;
+      },
+    });
+  };
+
+  // Fjern en part fra et forhold. Handlingen rammer forældremængden for alle børn i forholdet, så dialogen siger hvor mange. Barnetallet
+  // er det aktuelle ved åbning (u er den aktuelle union, ikke en gemt kopi); udfoer rammer præcis denne part i dette forhold.
+  // Ændringen registreres på partnerens side (red_slet_familie_link: begin_change_set på p_person_id), så fortrydelsen står dér.
+  const spoergFjernPart = (u: PersonFamilie['somPartner'][number], personId: string, navn: string, subjektId: string) => {
+    const familyId = u.familyId;
+    const antalBoern = u.boern.length;
+    spoerg({
+      titel: `Fjern ${navn} fra forholdet?`,
+      tekst: <>{antalBoern > 0
+        ? `${antalBoern} barn/børn i dette forhold mister ${navn} som forælder. Personen slettes ikke — kun tilknytningen.`
+        : 'Personen slettes ikke — kun tilknytningen til dette forhold.'}</>,
+      knap: 'Fjern parten', fortrydelse: 'Kan fortrydes i historikken på partnerens side.', farlig: true,
+      udfoer: () => run({ art: 'sletFamilieLink', subjektType: 'person', subjektId, familyId, personId, rolle: 'partner' }, 'Fjern part'),
+    });
+  };
+  // »Privat« skifter synlighed for læserne. Retningen (til/fra) er den, der blev vist, da der blev spurgt; udfoer sender præcis den.
+  // Ved »fra« forklares det, at levende personer fortsat kan være skjult (samme indhold som LevendeKnap).
+  const spoergPrivat = (p: RedPerson) => {
+    const ny = !p.privat;
+    const change: Change = { art: 'setPrivat', subjektType: 'person', subjektId: p.id, payload: { privat: ny } };
+    const udfoer = () => run(change, 'Privat');
+    if (ny) {
+      spoerg({
+        titel: 'Skjul personen for læserne?',
+        tekst: <>{bekraeftLinje('Person', p.navn)}<div style={{ marginTop: 6 }}>Personen skjules for læserne, indtil »Privat« slås fra.</div></>,
+        knap: 'Skjul personen', fortrydelse: 'Kan fortrydes i historikken.', udfoer,
+      });
+      return;
+    }
+    spoerg({
+      titel: 'Kan læserne se personen?',
+      tekst: <>{bekraeftLinje('Person', p.navn)}<div style={{ marginTop: 6 }}>{p.levende
+        ? 'Personen er markeret som levende og kan fortsat være skjult for læserne, selv om »Privat« slås fra.'
+        : 'Personen og dens oplysninger kan blive synlige for læserne på siden (biografier følger deres egen publicering). Levende personer kan fortsat være skjult for læserne.'}</div></>,
+      knap: 'Vis personen', fortrydelse: 'Kan fortrydes i historikken.', udfoer,
+    });
+  };
+  // Spørgsmålet, når en historie bliver synlig eller skjult for læserne — samme ord, hvad enten det sker ved
+  // statusskift eller ved »Privat« i redigeringen af en publiceret historie.
+  const spoergHistorieSynlighed = (personId: string, navn: string, bliverSynlig: boolean, aendring: { etiket: string; vaerdi: string },
+    historiePrivatEfter: boolean, udfoer: () => Promise<unknown>) => {
+    if (bliverSynlig) {
+      // Publiceret er ikke nok: en privat historie eller en privat/levende person forbliver skjult for læserne.
+      const person = persons.find((x) => x.id === personId);
+      spoerg({
+        titel: 'Vis historien for læserne?',
+        tekst: <>{bekraeftLinje('Historie', navn)}{bekraeftLinje(aendring.etiket, aendring.vaerdi)}
+          <div style={{ marginTop: 6 }}>Er historien eller personen skjult (privat, levende eller ikke publiceret), forbliver historien skjult for læserne.</div>
+          {historiePrivatEfter ? <div style={{ marginTop: 3 }}>Historien er markeret privat og forbliver skjult for læserne.</div> : null}
+          {person?.privat ? <div style={{ marginTop: 3 }}>Personen er markeret privat, så historien forbliver skjult for læserne.</div> : null}
+          {person?.levende ? <div style={{ marginTop: 3 }}>Personen er markeret som levende, så historien kan fortsat være skjult for læserne.</div> : null}</>,
+        knap: 'Vis historien', fortrydelse: 'Kan fortrydes i personens historik.', udfoer,
+      });
+    } else {
+      spoerg({
+        titel: 'Skjul historien for læserne?',
+        tekst: <>{bekraeftLinje('Historie', navn)}{bekraeftLinje(aendring.etiket, aendring.vaerdi)}<div style={{ marginTop: 6 }}>Historien er publiceret og skjules for læserne.</div></>,
+        knap: 'Skjul historien', fortrydelse: 'Kan fortrydes i personens historik.', udfoer,
+      });
+    }
+  };
+  // Historiens status: kun skift til eller fra »publiceret« ændrer, hvad læserne ser, og kun dem spørges der om.
+  const skiftStoryStatus = (personId: string, story: StoryPost, status: StoryPost['status']) => {
+    const change: Change = { art: 'setStoryStatus', subjektType: 'person', subjektId: personId, storyId: story.id, storyStatus: status };
+    const udfoer = async () => {
+      const res = await run(change, 'Story-status', { refresh: false });
+      if (!res || res.dryRun || !erValgt('person', personId)) return;
+      if (res.direkte) retHistorier((alle) => alle.map((x) => (x.id === story.id ? { ...x, status } : x)));
+      hentPerson(personId, { skipMedia: true });
+    };
+    if (status === story.status || (status !== 'publiceret' && story.status !== 'publiceret')) { void udfoer(); return; }
+    spoergHistorieSynlighed(personId, story.titel || 'Historie uden titel', status === 'publiceret',
+      { etiket: 'Ny status', vaerdi: status }, story.privat, udfoer);
+  };
+
+  // #555: godsredigering. Efter en LIVE-ændring genindlæses gods- og majoratlisterne (et nyt navn, en ny art eller en
+  // sammenlægning flytter poster mellem dem) og koblingerne (godsRevision).
+  const refreshGodser = useCallback(() => {
+    const gen = ++godsGenRef.current;
+    for (const e of ['estate', 'majorat'] as const) {
+      fetchedRef.current.add(e);
+      fetchEntityRecords(e).then((rs) => {
+        if (gen !== godsGenRef.current) return;
+        if (e === 'estate') {
+          // Er det viste gods væk, forsvinder dets formularer; ugemt tekst i dem nævnes.
+          const { entity: ent, recordId: id } = valgtRef.current;
+          const tabt = (ent === 'estate' || ent === 'majorat') && !rs.some((r) => r.id === id) ? ugemteLinjer(`gods:${id}`) : [];
+          if (tabt.length) visFejl('En formular er lukket', 'Godset findes ikke længere i listen. Det, du havde skrevet, er ikke gemt:', tabt);
+        }
+        visGodsliste(e, rs);
+      }).catch(() => {
+        if (gen !== godsGenRef.current) return;
+        fetchedRef.current.delete(e);
+        setGodsHentefejl((f) => (f.includes(e) ? f : [...f, e]));
+      });
+    }
+    setGodsRevision((v) => v + 1);
+  }, [visFejl, visGodsliste]);
+  // Et gemt navn og en gemt art står i listerne med det samme, så de gamle værdier ikke vises igen ved en langsom eller fejlet hentning.
+  const godsAendret = (id: string, rettet?: { navn: string; slags: string }) => {
+    if (rettet) {
+      const ret = (rs: EntityRecord[] | undefined, uden: string) => rs?.map((r) => (r.id !== id ? r
+        : { ...r, label: rettet.navn, slags: rettet.slags || null, sub: rettet.slags || uden }));
+      setRecCache((c) => ({ ...c, ...(c.estate && { estate: ret(c.estate, 'gods')! }), ...(c.majorat && { majorat: ret(c.majorat, 'majorat')! }) }));
+    }
+    refreshGodser();
+  };
+  const opretGods = async (navn: string) => {
+    const res = await run({ art: 'opretEstate', subjektType: 'estate', subjektId: '', payload: { navn: navn.trim() } }, 'Opret gods');
+    if (!res || res.dryRun) return;
+    refreshGodser();
+    const nyId = 'result' in res ? res.result : null;
+    if (nyId != null) forladSikkert(() => { setQuery(''); openRecord('estate', String(nyId)); });
+  };
+
+  // #553: opret personen; ved LIVE genindlæses personlisten og modellen, og personen åbnes — eller kobles straks, når
+  // oprettelsen startede fra en vælger. I dry-run oprettes intet, så der er heller intet at koble.
+  const opretPersonFlow = async (input: OpretPersonInput) => {
+    const ctx = opretPerson;
+    const fra = valgtRef.current;
+    const res = await run({ art: 'opretPerson', subjektType: 'person', subjektId: '', payload: {
+      navn: input.navn, koen: input.koen, levende: input.levende, foedtRaw: input.foedtRaw,
+      doedRaw: input.levende ? '' : input.doedRaw, titelRaw: input.titelRaw } }, 'Opret person');
+    if (!res || res.dryRun) return; // fejlen står i fejlvinduet, og øvetilstand intet oprettes; dialogen bliver stående
+    // Kun dialogen, der sendte: er redaktøren gået videre, kan en ny være åbnet imens.
+    // Sand: gemmet svarede på et åbent spørgsmål, og redaktøren er allerede på vej et andet sted hen.
+    let gaaet = false;
+    if (opretPersonRef.current === ctx) { setOpretPerson(null); gaaet = meldGemt(OPRET_PERSON_NOEGLE); }
+    const nyId = !res.dryRun && 'result' in res && res.result != null ? String(res.result) : null;
+    if (!nyId) return;
+    try { setPersons(await fetchRedaktionPersoner()); } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
+    loadModel({ collapse: false }).then(setModel).catch(() => {});
+    if (ctx?.derefter) ctx.derefter(nyId);
+    // Er redaktøren gået et andet sted hen imens, åbnes den nye person ikke oveni.
+    else if (!gaaet && erValgt(fra.entity, fra.recordId)) forladSikkert(() => { setQuery(''); openRecord('person', nyId); });
+  };
 
   // Fortryd fra historik-panelet (issue #144): samme submitChange-flow som run(), men med
   // rå-fejl-klassifikation FØR oversaetFejl — B9-konflikten ("nyere ændring rører samme data")
-  // skal tilbage til panelet som et eksplicit force-valg, ikke ende som død fejltekst i writeView.
+  // skal tilbage til panelet som et eksplicit force-valg, ikke ende som død fejltekst i fejlvinduet.
   const fortrydChangeSet = useCallback(async (post: HistPost, force: boolean): Promise<FortrydUdfald> => {
-    let change: Change;
+    const udfoer = async (change: Change): Promise<FortrydUdfald> => {
+      try {
+        const res = await submitChange(change, { dryRun, role });
+        visSvar(change, res);
+        if (!dryRun && recordId && erValgt('person', recordId)) {
+          hentPerson(recordId, { skipMedia: true });
+          if (post.undoKind === 'publication_event') setPersonNarrativeRefresh((version) => version + 1);
+        }
+        // #555: en fortrudt godsændring (navn, art, sammenlægning, hører under) flytter poster mellem listerne.
+        if (!dryRun && (entity === 'estate' || entity === 'majorat')) refreshGodser();
+        return 'ok';
+      } catch (e) {
+        const raw = String((e as Error)?.message ?? e);
+        if (!force && erFortrydKonflikt(raw)) return 'konflikt';
+        visFejl('Fortryd fejlede', oversaetFejl(raw));
+        return 'fejl';
+      }
+    };
+    begyndSkrivning();
+    if (post.undoKind !== 'publication_event') {
+      return udfoer({ art: 'fortryd', subjektType: entity === 'person' ? 'person' : 'estate', subjektId: recordId ?? '',
+        payload: { changeSetId: post.id, force } });
+    }
+    let kildepost: { noegle: string; expectedStateSha256: string };
     try {
-      if (post.undoKind === 'publication_event') {
-        const current = await fetchPersonNarrativeRecords(Number(recordId));
-        const expectedStateSha256 = post.sourceRecordRef
-          ? current.records.find((record) => record.sourceRecordRef === post.sourceRecordRef)?.stateSha256
-          : current.legacyPublications.find((legacy) => legacy.legacyPublicationRef === post.legacyPublicationRef)?.stateSha256;
-        if (!expectedStateSha256) throw new Error('NARRATIVE_RECORD_REVERSAL_STATE_UNAVAILABLE');
-        change = { art: 'fortrydNarrativPublicering', subjektType: 'person', subjektId: recordId ?? '', payload: {
-          eventId: post.id, expectedStateSha256,
-        } };
-      } else {
-        change = { art: 'fortryd', subjektType: 'person', subjektId: recordId ?? '',
-          payload: { changeSetId: post.id, force } };
-      }
-      const res = await submitChange(change, { dryRun, role });
-      setWriteView({ title: dryRun ? 'Dry-run · dette ville blive sendt' : 'Ændring fortrudt',
-        lines: [describeCall(res.call)], error: '', done: !dryRun, dryRun, direkte: res.direkte });
-      if (!dryRun && recordId && erValgt('person', recordId)) {
-        loadPerson(recordId, { skipMedia: true });
-        if (post.undoKind === 'publication_event') setPersonNarrativeRefresh((version) => version + 1);
-      }
-      return 'ok';
+      const current = await fetchPersonNarrativeRecords(Number(recordId));
+      const record = post.sourceRecordRef ? current.records.find((x) => x.sourceRecordRef === post.sourceRecordRef) : undefined;
+      const legacy = post.sourceRecordRef ? undefined : current.legacyPublications.find((x) => x.legacyPublicationRef === post.legacyPublicationRef);
+      const expectedStateSha256 = (record ?? legacy)?.stateSha256;
+      if (!expectedStateSha256) throw new Error('NARRATIVE_RECORD_REVERSAL_STATE_UNAVAILABLE');
+      kildepost = { expectedStateSha256, noegle: kildepostNoegle(record ? kildepostId(record) : `overgang:${post.legacyPublicationRef}`) };
     } catch (e) {
-      const raw = String((e as Error)?.message ?? e);
-      if (!force && erFortrydKonflikt(raw)) return 'konflikt';
-      setWriteView({ title: 'Fortryd fejlede', lines: [], error: oversaetFejl(raw), done: false, dryRun, direkte: false });
+      visFejl('Fortryd fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
       return 'fejl';
     }
-  }, [dryRun, role, recordId, loadPerson, erValgt]);
+    const change: Change = { art: 'fortrydNarrativPublicering', subjektType: 'person', subjektId: recordId ?? '', payload: {
+      eventId: post.id, expectedStateSha256: kildepost.expectedStateSha256,
+    } };
+    // Fortrydelsen ændrer kildeposten: har netop den en ugemt rettelse, spørges der først. Panelet får straks sin knap igen, og
+    // historikken hentes på ny, når den udsatte fortrydelse er lykkedes.
+    let svar: Promise<FortrydUdfald> | undefined;
+    let udsat = false;
+    forladSikkert(() => {
+      svar = udfoer(change);
+      if (udsat) void svar.then((udfald) => { if (udfald === 'ok' && !dryRun) setHistorikRevision((n) => n + 1); });
+    }, kildepost.noegle);
+    udsat = true;
+    return svar ?? 'afbrudt';
+  }, [dryRun, role, recordId, hentPerson, erValgt, entity, refreshGodser, begyndSkrivning, visSvar, visFejl, forladSikkert, submitChange]);
 
   const submitNarrativeRecordChange = useCallback(async (change: Change, title: string): Promise<boolean> => {
+    begyndSkrivning();
     try {
       const res = await submitChange(change, { dryRun, role });
-      setWriteView({ title: dryRun ? 'Dry-run · dette ville blive sendt' : title,
-        lines: [describeCall(res.call)], error: '', done: !dryRun, dryRun, direkte: res.direkte });
+      visSvar(change, res);
       return !res.dryRun;
     } catch (e) {
       const raw = String((e as Error)?.message ?? e);
-      setWriteView({ title: `${title} fejlede`, lines: [], error: oversaetFejl(raw), done: false, dryRun, direkte: false });
+      visFejl(`${title} fejlede`, oversaetFejl(raw));
       throw e;
     }
-  }, [dryRun, role]);
+  }, [dryRun, role, begyndSkrivning, visSvar, visFejl, submitChange]);
 
-  const nyStoryFraPost = useCallback((post: TidslinjePost) => {
+  const aabnStory = useCallback((udkast: StoryDraft) => {
     if (storySaveGuardRef.current.busy) return;
-    storySaveGuardRef.current.invalidate();
+    forladSikkert(() => {
+      storySaveGuardRef.current.invalidate();
+      setStoryEditor(udkast); setStoryStart(udkast);
+    }, 'historie');
+  }, [forladSikkert]);
+  const nyStoryFraPost = useCallback((post: TidslinjePost) => {
     const p = storyPrefillFraPost(post);
-    setStoryEditor({
+    aabnStory({
       storyId: null, titel: '', tekst: p.tekst, privat: false,
       haendelseId: p.haendelseId, dateMin: p.dateMin ?? '', dateMax: p.dateMax ?? '',
       dateQualifier: p.dateQualifier ?? '', dateRaw: p.dateRaw ?? '',
       kilder: p.kilder.map((k) => ({ sourceId: k.sourceId, side: k.side ?? '' })),
     });
-  }, []);
+  }, [aabnStory]);
 
   const redigerStory = useCallback((story: StoryPost) => {
-    if (storySaveGuardRef.current.busy) return;
-    storySaveGuardRef.current.invalidate();
-    setStoryEditor({
-      storyId: story.id, titel: story.titel ?? '', tekst: story.tekst, privat: story.privat,
-      haendelseId: story.haendelseId, dateMin: story.dato.min ?? '', dateMax: story.dato.max ?? '',
-      dateQualifier: story.dato.qualifier ?? '', dateRaw: story.dato.raw ?? '',
-      kilder: story.kilder.map((k) => ({ sourceId: k.sourceId, side: k.side ?? '' })),
-    });
-  }, []);
+    aabnStory(storyUdkastFra(story));
+  }, [aabnStory]);
 
-  const gemStory = useCallback(async (personId: string) => {
+  const gemStoryNu = useCallback(async (personId: string) => {
     if (!storyEditor?.tekst.trim()) return;
     const saveToken = storySaveGuardRef.current.start();
     if (saveToken == null) return;
@@ -932,27 +1733,57 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           storyId: storyEditor.storyId, payload, kilder };
     try {
       const outcome = await saveStoryWithSources(change, kilder, run);
+      // Historien er gemt, også når redaktøren har forladt editoren imens (fx til kvalitetsarket): personens data skal følge med,
+      // så længe det er den samme person. Er kun kilderne fejlet, beholder listen historiens gamle kilder. En eksisterende historie,
+      // der mangler på listen (personen er netop åbnet igen), tilføjes ikke her: dens status kendes først, når der er hentet.
+      if ((outcome.status === 'saved' || outcome.status === 'sources-failed') && erValgt('person', personId)) {
+        const { storyId } = outcome;
+        const felter = {
+          titel: payload.titel, tekst: payload.tekst, privat: payload.privat, haendelseId: payload.haendelseId,
+          dato: { min: payload.dateMin, max: payload.dateMax, qualifier: payload.dateQualifier, raw: payload.dateRaw },
+          ...(outcome.status === 'saved' ? { kilder: kilder.map((k) => {
+            const kilde = sources.find((x) => x.id === k.sourceId);
+            return { sourceId: k.sourceId, side: k.side ?? null, sourceTitel: kilde?.titel ?? kilde?.udgave ?? undefined };
+          }) } : {}),
+        };
+        retHistorier((alle) => (alle.some((x) => x.id === storyId) ? alle.map((x) => (x.id === storyId ? { ...x, ...felter } : x))
+          : storyEditor.storyId != null ? alle : [...alle, { id: storyId, status: 'kladde', publiceretDato: null, factId: null, relationId: null, historicalEventId: null, kilder: [], ...felter }]));
+        hentPerson(personId, { skipMedia: true });
+      }
       if (!storySaveGuardRef.current.isCurrent(saveToken)) return;
+      if (outcome.status === 'sources-failed' || outcome.status === 'invalid-story-id') setStoryStart((start) => start && { ...start, kilder: null });
       if (outcome.status === 'sources-failed') {
         setStoryEditor((draft) => draft ? { ...draft, storyId: outcome.storyId } : draft);
         return;
       }
       if (outcome.status === 'invalid-story-id') {
-        setWriteView({ title: 'Opret historie fejlede', lines: [],
-          error: 'Basen returnerede ikke et gyldigt historie-id.', done: false, dryRun, direkte: false });
+        visFejl('Opret historie fejlede', 'Basen returnerede ikke et gyldigt historie-id.');
         return;
       }
       if (storySaveClosesEditor(outcome)) {
-        if (outcome.status === 'saved') loadPerson(personId);
         setStoryEditor(null);
+        if (outcome.status === 'saved') meldGemt(historieNoegle(storyEditor.storyId));
       }
     } finally {
       storySaveGuardRef.current.finish(saveToken);
       setStorySaving(false);
     }
-  }, [storyEditor, run, dryRun, loadPerson]);
+  }, [storyEditor, sources, run, hentPerson, retHistorier, erValgt, visFejl, meldGemt]);
 
-  const doLogout = () => { signOut().catch(() => {}); onLogout(); };
+  // »Privat« på en publiceret historie ændrer, hvad læserne ser, i det øjeblik der gemmes — så spørges der.
+  // Ændres kun tekst eller kilder, gemmes der uden spørgsmål. Annullér lader formularen stå.
+  const gemStory = (personId: string) => {
+    if (!storyEditor?.tekst.trim() || storySaving) return;
+    const gammel = storyEditor.storyId == null ? undefined : stories.find((x) => x.id === storyEditor.storyId);
+    if (gammel?.status === 'publiceret' && gammel.privat !== storyEditor.privat) {
+      spoergHistorieSynlighed(personId, storyEditor.titel.trim() || gammel.titel || 'Historie uden titel', !storyEditor.privat,
+        { etiket: 'Privat', vaerdi: storyEditor.privat ? 'slås til' : 'slås fra' }, storyEditor.privat, () => gemStoryNu(personId));
+      return;
+    }
+    void gemStoryNu(personId);
+  };
+
+  const doLogout = () => forladSikkert(() => { signOut().catch(() => {}); onLogout(); });
 
   // Kvalitetsark-tilstand er kun reelt aktiv når rollen faktisk er redaktion — falder tilbage
   // til den almindelige liste/editor hvis session udløber eller entiteten skiftes væk, uden at
@@ -963,14 +1794,20 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: T.surfaceGround, fontFamily: T.sans, color: T.ink, overflow: 'hidden' }}>
       {renderTopBar()}
+      {dryRun && (
+        <div role="region" aria-label="Øvetilstand" style={{ flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, padding: '7px 26px', background: '#f6e6bd', borderBottom: '1px solid #e0c98a', fontSize: 13.5, color: T.ink }}>
+          <span>Øvetilstand: intet bliver gemt</span>
+          <button type="button" onClick={() => setDryRun(false)} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, background: 'transparent', border: `1px solid ${T.bordeaux}`, borderRadius: 7, padding: '3px 10px', cursor: 'pointer' }}>Slå fra</button>
+        </div>
+      )}
       <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
         {renderSidebar()}
-        {entity === 'feed' || entity === 'sammenlign' || entity === 'foraeldre-konflikter' || entity === 'kildepersonaer' || entity === 'slettede-personer' ? (
+        {entity === 'feed' || entity === 'sammenlign' || entity === 'foraeldre-konflikter' || entity === 'kildepersonaer' || entity === 'slettede-personer' || entity === 'steder' ? (
           <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
             {entity === 'feed'
-              ? <FeedStyring role={role} model={model} run={run} />
+              ? <FeedStyring role={role} model={model} run={run} spoerg={spoerg} />
               : entity === 'sammenlign'
-              ? <SammenlignUdgaver role={role} dryRun={dryRun} />
+              ? <SammenlignUdgaver role={role} dryRun={dryRun} send={submitChange} onBegynd={begyndSkrivning} onSvar={visSvar} />
               : entity === 'foraeldre-konflikter'
               ? <ForaeldreKonflikterListe onOpen={(id) => openRecord('person', id)} />
               : entity === 'slettede-personer'
@@ -985,7 +1822,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                   }
                   return { dryRun: kunDryRun };
                 }} />
-              : <KildepersonaKo role={role} />}
+              : entity === 'steder'
+              ? <StedPlacering role={role} dryRun={dryRun} send={submitChange} fortryd={fortrydChangeSet} spaerre={stedSpaerre} onBegynd={begyndSkrivning} />
+              : <KildepersonaKo role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onKvittering={(slags, udfoert, villeGoere, teknisk) => visKvittering(slags, udfoert, villeGoere, teknisk)} />}
           </div>
         ) : visKvalitetsark ? (
           renderKvalitetsark()
@@ -993,37 +1832,63 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           <>
             {renderList()}
             <div data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', background: T.surfaceRaised }}>
+              {entity === 'person' && recordId && foraeldet && (
+                <div role="alert" style={foraeldetBjaelke}>
+                  <span style={{ flex: 1 }}>Ændringen er gemt, men siden kunne ikke hentes igen. Det, du ser, kan være forældet: {foraeldet}</span>
+                  <button type="button" onClick={() => hentPerson(recordId)}>Hent igen</button>
+                </div>
+              )}
+              {(entity === 'estate' || entity === 'majorat') && godsHentefejl.length > 0 && (
+                <div role="alert" style={foraeldetBjaelke}>
+                  <span style={{ flex: 1 }}>
+                    {godsHentefejl.map((e) => `${e === 'estate' ? 'Godslisten' : 'Majoratlisten'} kunne ikke hentes igen. `)}Det, du ser, kan være forældet, så navn og art kan først gemmes, når det er hentet.
+                  </span>
+                  <button type="button" onClick={refreshGodser}>Hent igen</button>
+                </div>
+              )}
               {loadErr && <pre style={{ margin: 18, color: T.danger, fontSize: 13, whiteSpace: 'pre-wrap' }}>{loadErr}</pre>}
               {entity === 'person' ? renderPersonEditor() : entity === 'slaegt' ? renderSlaegtEditor() : entity === 'media' ? renderMediaBibliotekEditor() : renderGenericEditor()}
             </div>
           </>
         )}
       </div>
+      {skiftSted && skiftSted.pid === recordId && role === 'redaktion' && <SkiftStedDialog key={skiftSted.factId}
+        factId={skiftSted.factId} stedId={skiftSted.stedId} stedNavn={skiftSted.stedNavn} label={skiftSted.label}
+        send={(change) => runOgLuk(change, 'Skift sted', () => setSkiftSted(null))}
+        onLuk={() => setSkiftSted(null)} />}
       {sletPerson && <SletPersonDialog key={sletPerson.id}
         personId={sletPerson.id} navn={sletPerson.navn} dryRun={dryRun} role={role}
         sletFortrydeligt={async () => {
-          await run({ art: 'sletPerson', subjektType: 'person', subjektId: sletPerson.id }, 'Sletning', { kastFejl: true });
-          setHistorikRevision((n) => n + 1);
+          const res = await run({ art: 'sletPerson', subjektType: 'person', subjektId: sletPerson.id }, 'Sletning', { kastFejl: true });
+          if (res && !res.dryRun) setHistorikRevision((n) => n + 1);
+          return res;
         }}
-        executeHelt={(opts) => executeSletHelt({ ...opts, role }, { ...purgeStorage, submit: submitChange })}
-        oprydningHelt={() => executePurgeOprydning({ dryRun, role }, { ...purgeStorage, submit: submitChange })}
+        // Også ved fejl: går svaret tabt, kan personen være slettet i basen.
+        executeHelt={(opts) => { begyndSkrivning(); return executeSletHelt({ ...opts, role }, { ...purgeStorage, submit: submitChange }).finally(rydSammenlignCache); }}
+        oprydningHelt={() => { begyndSkrivning(); return executePurgeOprydning({ dryRun, role }, { ...purgeStorage, submit: submitChange }); }}
         onClose={() => setSletPerson(null)} onHeltSlettet={() => {
           setPersons((ps) => ps.filter((p) => p.id !== sletPerson.id));
           setKvRows((rs) => rs.filter((r) => r.personId !== sletPerson.id));
           setRecordId((id) => id === sletPerson.id ? null : id);
           // Tøm også »hentet«-markeringen, ellers genhentes tidligere besøgte entitetslister aldrig (Codex-review P2).
           setRecCache({}); fetchedRef.current.clear(); setPurgeRevision((n) => n + 1);
+          rydSammenlignCache();
           loadModel({ collapse: false }).then(setModel).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
         }} />}
-      {renderWriteModal()}
+      {renderFejlVindue()}
+      <SkriveKvittering kvittering={kvittering} onLuk={() => setKvittering(null)} />
       {renderPicker()}
+      {opretPerson && <OpretPersonDialog startNavn={opretPerson.navn} kobling={opretPerson.kobling}
+        onOpret={opretPersonFlow} onLuk={() => setOpretPerson(null)} />}
       {renderSammeSomConfirm()}
       {renderFlytBarnPicker()}
-      {renderBekraeft()}
       {renderMediaPicker()}
       {renderMediaTilknytPicker()}
+      {renderVaelgEksisterendeMedie()}
       {renderMediaDetalje()}
       {renderMediaDedupDialog()}
+      {bekraeftDialog}
+      <UgemtDialog />
     </div>
   );
 
@@ -1048,15 +1913,15 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           <span style={{ width: 9, height: 9, borderRadius: '50%', background: showAnno ? '#1f8a5b' : T.inkMuted }} />
           <span style={{ fontSize: 12.5, color: T.inkMuted }}>Forklaringer</span>
         </div>
-        <div onClick={() => setDryRun((v) => !v)} style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', background: dryRun ? T.surfaceSunken : '#7a2230', border: `1px solid ${dryRun ? 'rgba(34,31,26,.2)' : '#a83246'}`, borderRadius: 8, padding: '6px 11px' }}>
-          <span style={{ width: 9, height: 9, borderRadius: '50%', background: dryRun ? '#e7c98f' : '#ff6b6b' }} />
-          <span style={{ fontSize: 12.5, fontWeight: 600, color: dryRun ? T.ink : '#fff' }}>{dryRun ? 'Dry-run · skriver ikke' : 'LIVE · skriver til basen'}</span>
-        </div>
+        <button type="button" aria-pressed={dryRun} onClick={() => setDryRun((v) => !v)} style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', font: 'inherit', background: dryRun ? T.surfaceSunken : '#7a2230', border: `1px solid ${dryRun ? 'rgba(34,31,26,.2)' : '#a83246'}`, borderRadius: 8, padding: '6px 11px' }}>
+          <span aria-hidden style={{ width: 9, height: 9, borderRadius: '50%', background: dryRun ? '#e7c98f' : '#ff6b6b' }} />
+          <span style={{ fontSize: 12.5, fontWeight: 600, color: dryRun ? T.ink : '#fff' }}>{dryRun ? 'Øvetilstand til' : 'Øvetilstand fra'}</span>
+        </button>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: T.bordeauxTint, border: `1px solid ${T.bordeaux}`, borderRadius: 9, padding: '5px 10px' }}>
           <span style={{ width: 26, height: 26, borderRadius: '50%', background: T.bordeaux, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: 12, fontWeight: 600, color: T.onBordeaux }}>{(session.email || '?').slice(0, 2).toUpperCase()}</span>
           <div>
             <div style={{ fontSize: 12.5, fontWeight: 600, color: T.ink, lineHeight: 1, maxWidth: 150, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{session.email}</div>
-            <div style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted, marginTop: 1 }}>{session.role === 'redaktion' ? 'redaktion · skriver direkte' : `${session.role} · forslag til staging`}</div>
+            <div style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted, marginTop: 1 }}>{session.role === 'redaktion' ? 'redaktion · skriver direkte' : `${session.role} · forslag (behandles ikke endnu)`}</div>
           </div>
           <span onClick={doLogout} style={{ fontSize: 11.5, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', marginLeft: 4 }}>Log ud</span>
         </div>
@@ -1068,18 +1933,27 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   function renderSidebar() {
     return (
       <div data-scroll style={{ flex: 'none', width: 226, borderRight: `1px solid ${T.line}`, background: T.surfaceGround, overflowY: 'auto', padding: '14px 12px' }}>
-        <div style={{ padding: '0 8px 8px', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted }}>Entiteter</div>
-        {ENTITIES.map((e) => {
-          const active = e.key === entity;
-          return (
-            <div key={e.key} onClick={() => goToEntity(e.key)} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '9px 10px', borderRadius: 9, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', marginBottom: 2 }}>
-              <span style={{ width: 24, height: 24, borderRadius: 6, background: active ? T.bordeaux : T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: active ? T.onBordeaux : '#8a8170' }}>{e.icon}</span>
-              <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: active ? T.ink : T.inkSecondary }}>{e.label}</span>
-              <span style={{ fontFamily: T.mono, fontSize: 10.5, color: active ? T.bordeaux : T.inkMuted }}>{e.key === 'person' ? persons.length || '' : (recCache[e.key]?.length ?? '')}</span>
-            </div>
-          );
-        })}
-        {role === 'redaktion' && <PersonPurgeUdbakke dryRun={dryRun} role={role} revision={purgeRevision} />}
+        {MENU_GRUPPER.map((gruppe, gi) => (
+          <nav key={gruppe} aria-label={gruppe} style={{ marginTop: gi === 0 ? 0 : 14 }}>
+            <div style={{ padding: '0 8px 8px', fontFamily: T.mono, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: T.inkMuted }}>{gruppe}</div>
+            {ENTITIES.filter((e) => e.gruppe === gruppe && e.iMenu !== false).map((e) => {
+              const active = e.key === entity;
+              // Arbejdskøer viser antal ventende som et markeret tal; indholdspunkter viser antal poster.
+              const koeAntal = e.key === 'foraeldre-konflikter' ? konfliktAntal : null;
+              const antal = e.key === 'person' ? persons.length || '' : (recCache[e.key]?.length ?? '');
+              return (
+                <div key={e.key} onClick={() => goToEntity(e.key)} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '9px 10px', borderRadius: 9, cursor: 'pointer', background: active ? T.surfaceRaised : 'transparent', marginBottom: 2 }}>
+                  <span style={{ width: 24, height: 24, borderRadius: 6, background: active ? T.bordeaux : T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: active ? T.onBordeaux : '#8a8170' }}>{e.icon}</span>
+                  <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: active ? T.ink : T.inkSecondary }}>{e.label}</span>
+                  {koeAntal != null && koeAntal > 0
+                    ? <span aria-label={`${koeAntal} venter`} style={{ fontFamily: T.mono, fontSize: 10.5, fontWeight: 600, color: T.onBordeaux, background: T.bordeaux, borderRadius: 9, padding: '1px 7px' }}>{koeAntal}</span>
+                    : <span style={{ fontFamily: T.mono, fontSize: 10.5, color: active ? T.bordeaux : T.inkMuted }}>{antal}</span>}
+                </div>
+              );
+            })}
+          </nav>
+        ))}
+        {role === 'redaktion' && <PersonPurgeUdbakke dryRun={dryRun} role={role} revision={purgeRevision} onBegynd={begyndSkrivning} />}
       </div>
     );
   }
@@ -1093,7 +1967,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     return (
       <div role="group" aria-label="Personvisning" style={{ display: 'flex', background: T.surfaceSunken, borderRadius: 7, padding: 2, gap: 2, flex: 'none' }}>
         {([['liste', 'Liste'], ['kvalitetsark', 'Kvalitetsark']] as const).map(([v, label]) => (
-          <button key={v} type="button" aria-pressed={personVisning === v} onClick={() => setPersonVisning(v)}
+          <button key={v} type="button" aria-pressed={personVisning === v} onClick={() => skiftPersonVisning(v)}
             style={{ border: 0, fontFamily: T.sans, fontSize: 11.5, fontWeight: 600, padding: '4px 9px', borderRadius: 5, cursor: 'pointer', background: personVisning === v ? T.bordeaux : 'transparent', color: personVisning === v ? T.onBordeaux : T.inkSecondary }}>
             {label}
           </button>
@@ -1123,7 +1997,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           </div>
         </div>
         {kvSelected && selectedRow && (
-          <OcrKildepanel
+          <OcrKildepanel key={`${kvSelected.personId}:${kvSelected.felt}`}
             row={selectedRow} felt={kvSelected.felt} historik={kvHistorik} historikLoading={kvHistorikLoading}
             busy={kvBusy} error={kvSaveError} proevekoersel={dryRun}
             onSave={handleKvSave} onClose={handleKvClosePanel}
@@ -1171,6 +2045,20 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             {renderPersonVisningToggle()}
           </div>
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Søg…" style={{ width: '100%', fontSize: 14, color: T.ink, background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.14)', borderRadius: 8, padding: '9px 11px', outline: 'none' }} />
+          {/* #553: opret en ny person. Navnet tages fra søgefeltet og kan rettes i dialogen. */}
+          {entity === 'person' && role === 'redaktion' && !visKvalitetsark && (
+            <button type="button" onClick={() => setOpretPerson({ navn: query.trim() })}
+              style={{ marginTop: 8, border: 0, background: 'transparent', padding: 0, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>
+              {query.trim() ? `+ Opret person »${query.trim()}«` : '+ Opret person'}
+            </button>
+          )}
+          {/* #555: opret et nyt gods (red_opret_estate). Navnet tages fra søgefeltet, så »findes ikke → opret« er ét skridt. */}
+          {entity === 'estate' && role === 'redaktion' && (
+            <button type="button" disabled={!query.trim()} onClick={() => void opretGods(query)}
+              style={{ marginTop: 8, border: 0, background: 'transparent', padding: 0, fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: query.trim() ? 'pointer' : 'default', opacity: query.trim() ? 1 : 0.5 }}>
+              {query.trim() ? `+ Opret gods »${query.trim()}«` : '+ Nyt gods (skriv navnet i søgefeltet)'}
+            </button>
+          )}
         </div>
 
         {entity === 'media' ? (
@@ -1191,7 +2079,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 const antalBrug = m.antalAfbildet + m.antalMentions;
                 const alder = m.koeer.includes('strandede') ? formatMedieAlder(m.createdAt) : null;
                 return (
-                  <div key={m.id} onClick={() => { openRecord('media', m.id); setMediaDetalje({ id: m.id, subjektType: 'media', subjektId: m.id }); }}
+                  <div key={m.id} onClick={() => forladSikkert(() => { openRecord('media', m.id); setMediaDetalje({ id: m.id, subjektType: 'media', subjektId: m.id }); })}
                     style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px', borderRadius: 9, cursor: 'pointer', background: m.id === recordId ? T.surfaceSunken : 'transparent', opacity: m.uploadStatus === 'fjernet' ? .55 : 1 }}>
                     {erBillede ? <SignedImg src={m.thumbUrl!} alt={m.titel ?? m.slags} style={{ width: 42, height: 42, borderRadius: 7, objectFit: 'cover', background: T.surfaceSunken, flex: 'none' }} />
                       : <span style={{ width: 42, height: 42, borderRadius: 7, background: T.surfaceSunken, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: T.inkMuted, flex: 'none', fontSize: 17 }}>▤<small style={{ fontSize: 8 }}>{mediaSlagsLabel(m.slags)}</small></span>}
@@ -1317,14 +2205,15 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               <span style={{ fontFamily: T.mono, fontSize: 11, color: T.inkMuted }}>{p.aar || '—'}</span>
               <span style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, background: T.surfaceSunken, borderRadius: 5, padding: '3px 7px' }}>id {p.id}</span>
               <span style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, background: T.surfaceSunken, borderRadius: 5, padding: '3px 7px' }}>{evidence?.koen ?? 'køn ?'}</span>
+              <Link href={personPath(p.id)} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux }}>Vis på websiden ↗</Link>
               {p.efternavnAfledt && <span title="Efternavnet er afledt af linje-medlemskab, ikke en del af bogens rå navn" style={{ fontFamily: T.mono, fontSize: 10, color: T.bordeaux, background: '#f4e2e6', border: '1px solid rgba(136,26,51,.16)', borderRadius: 5, padding: '3px 7px' }}>efternavn afledt af linje</span>}
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 7, alignItems: 'flex-end' }}>
-            <div onClick={() => run({ art: 'setPrivat', subjektType: 'person', subjektId: p.id, payload: { privat: !p.privat } }, 'Privat')} style={{ display: 'flex', alignItems: 'center', gap: 8, background: p.privat ? T.bordeauxTint : T.surfaceGround, border: `1.5px solid ${p.privat ? T.bordeaux : 'rgba(34,31,26,.16)'}`, borderRadius: 8, padding: '6px 11px', cursor: 'pointer' }}>
-              <span style={{ width: 26, height: 15, borderRadius: 8, background: p.privat ? T.bordeaux : '#cfc6b5', position: 'relative' }}><span style={{ position: 'absolute', top: 1.5, left: p.privat ? 12.5 : 1.5, width: 11, height: 11, borderRadius: '50%', background: '#fff' }} /></span>
+            <button type="button" aria-pressed={p.privat} onClick={() => spoergPrivat(p)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: p.privat ? T.bordeauxTint : T.surfaceGround, border: `1.5px solid ${p.privat ? T.bordeaux : 'rgba(34,31,26,.16)'}`, borderRadius: 8, padding: '6px 11px', cursor: 'pointer', fontFamily: 'inherit' }}>
+              <span aria-hidden="true" style={{ width: 26, height: 15, borderRadius: 8, background: p.privat ? T.bordeaux : '#cfc6b5', position: 'relative' }}><span style={{ position: 'absolute', top: 1.5, left: p.privat ? 12.5 : 1.5, width: 11, height: 11, borderRadius: '50%', background: '#fff' }} /></span>
               <span style={{ fontSize: 13, fontWeight: 600, color: p.privat ? T.bordeaux : T.inkMuted }}>Privat</span>
-            </div>
+            </button>
             {/* Review 37 R37P11-2: levende kan rettes efter oprettelsen; afdød-retningen kræver bekræftelse. */}
             <LevendeKnap personId={p.id} levende={p.levende} privat={p.privat} run={run} />
             {/* Review 37 P11: én knap; dialogen afgør, om sletningen kan fortrydes, eller om personen skal slettes helt. */}
@@ -1334,7 +2223,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           </div>
         </div>
 
-        <ForaeldreUkendtControl personId={p.id} run={run} />
+        {/* key: ny person = nyt kildefelt — bog, side og bogens ord må aldrig følge med til den næste person (#389). */}
+        <ForaeldreUkendtControl key={p.id} personId={p.id} run={run} spoerg={spoerg} sources={sources} kildelisteFejl={kildelisteFejl} dryRun={dryRun} binder={role === 'redaktion'} />
         <ForaeldrePaastandeControl personId={p.id} run={run} sammeSom={sammeSom} />
 
         {showAnno && (
@@ -1346,7 +2236,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 
         <div style={sectionHeader(22)}>Kerne-fakta · konklusion ← oplysninger</div>
         {!evidence && <div style={{ color: T.inkMuted, fontSize: 13.5 }}>Henter evidens…</div>}
-        {evidence && FELT_DEFS.flatMap(([felt, label]) => (evidence.felter[felt] ?? [{ felt, faktatype: felt, factId: -1, konklusionAssertionId: null, oplysninger: [], uenig: false } as FeltEvidens]).map((f) => renderFactCard(p.id, label, f)))}
+        {evidence && FELT_DEFS.flatMap(([felt, label]) => (evidence.felter[felt] ?? [{ felt, faktatype: felt, factId: -1, konklusionAssertionId: null, oplysninger: [], uenig: false, stedId: null, stedNavn: null } as FeltEvidens]).map((f) => renderFactCard(p.id, label, f)))}
+        {evidence && renderEkstraFelter(p.id, evidence)}
+        {evidence?.ukendte?.length ? renderUkendteFelter(evidence.ukendte) : null}
 
         <div style={sectionHeader(22)}>Hændelser · tidslinje fra prosaen</div>
         {haendelseNotice && <div style={{ ...annoBox, color: T.bordeaux, fontSize: 12.5, marginBottom: 8 }}>{haendelseNotice}</div>}
@@ -1373,7 +2265,35 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 </span>}
               </div>
               <div onClick={() => hopTilHaendelse(post)} style={{ fontFamily: T.serif, fontSize: 17, fontStyle: 'italic', lineHeight: 1.35, cursor: post.narrativeId != null ? 'pointer' : 'default' }}>“{post.klausul}”</div>
-              <div style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted, marginTop: 4 }}>{[post.sourceTitel, post.side ? `s. ${post.side}` : null].filter(Boolean).join(', ') || 'kilde mangler'}</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                <span style={{ flex: 1, fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted }}>{[post.sourceTitel, post.side ? `s. ${post.side}` : null].filter(Boolean).join(', ') || 'kilde mangler'}</span>
+                {post.art === 'haendelse' && post.haendelseId != null && post.narrativeId != null && retKildeHaendelse !== post.haendelseId && (
+                  <button type="button" onClick={() => {
+                    // Allerede skjult: intet at tilbyde — gå direkte til teksten.
+                    if (post.feedStatus === 'skjult') hopTilHaendelse(post); else setRetKildeHaendelse(post.haendelseId ?? null);
+                  }}
+                    style={{ border: 0, background: 'none', padding: 0, color: T.bordeaux, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                    Ret i kilden
+                  </button>
+                )}
+              </div>
+              {post.art === 'haendelse' && post.haendelseId != null && retKildeHaendelse === post.haendelseId && (
+                <div role="group" aria-label="Ret i kilden" style={{ ...annoBox, marginTop: 8, fontSize: 12.5, lineHeight: 1.45 }}>
+                  Hændelsen er bygget af bogteksten og retter sig først, når hændelserne bygges igen. Ret fejlen i teksten,
+                  og skjul hændelsen imens, så læserne ikke ser den forkerte. Når hændelserne er bygget igen, kan du vise den nye.
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                    <button type="button" onClick={async () => {
+                      setRetKildeHaendelse(null);
+                      // Skjul først (run afventes, så en fejl vises, før teksten overtager skærmen), og gå så til teksten.
+                      await run({ art: 'haendelseStatus', subjektType: 'person', subjektId: p.id, haendelseId: post.haendelseId, status: 'skjult' }, 'Feed-status');
+                      hopTilHaendelse(post);
+                    }} style={{ ...btnGreen, border: 0 }}>Skjul og gå til teksten</button>
+                    <button type="button" onClick={() => { setRetKildeHaendelse(null); hopTilHaendelse(post); }}
+                      style={{ ...btnGhost, border: 0, background: 'none' }}>Gå til teksten uden at skjule</button>
+                    <button type="button" onClick={() => setRetKildeHaendelse(null)} style={{ ...btnGhost, border: 0, background: 'none' }}>Annullér</button>
+                  </div>
+                </div>
+              )}
             </div>;
           })}
           {!tidslinje.length && <div style={{ color: T.inkMuted, fontSize: 13 }}>Ingen daterede poster endnu.</div>}
@@ -1388,8 +2308,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 <span style={{ flex: 1 }} />
                 {(['kladde', 'klar', 'publiceret', 'arkiveret'] as const).map((status) => (
                   <button key={status} type="button"
-                    onClick={() => run({ art: 'setStoryStatus', subjektType: 'person', subjektId: p.id,
-                      storyId: story.id, storyStatus: status }, 'Story-status')}
+                    onClick={() => skiftStoryStatus(p.id, story, status)}
                     style={{ border: 0, borderRadius: 5, padding: '3px 6px', cursor: 'pointer', fontFamily: T.mono,
                       fontSize: 9, fontWeight: 600, background: story.status === status ? T.bordeaux : T.surfaceSunken,
                       color: story.status === status ? T.inkOnInverse : T.inkMuted }}>
@@ -1418,8 +2337,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               <span style={{ flex: 1 }} />
               <button type="button" disabled={storySaving} onClick={() => {
                 if (storySaveGuardRef.current.busy) return;
-                storySaveGuardRef.current.invalidate();
-                setStoryEditor(null);
+                forladSikkert(() => { storySaveGuardRef.current.invalidate(); setStoryEditor(null); }, 'historie');
               }} style={{ border: 0, background: 'transparent', color: T.inkMuted, cursor: storySaving ? 'default' : 'pointer' }}>Luk</button>
             </div>
             <fieldset disabled={storySaving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
@@ -1483,7 +2401,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
 
         {renderFamilieRelationer(p.id)}
 
-        <PersonNarrativeRecordEditor key={`${p.id}:${personNarrativeRefresh}`} personId={Number(p.id)} onChange={submitNarrativeRecordChange} />
+        <PersonNarrativeRecordEditor key={`kildeposter:${p.id}`} personId={Number(p.id)} revision={personNarrativeRefresh} advar={role === 'redaktion'} onChange={submitNarrativeRecordChange}
+          fokus={narrativFokus} onFokus={vedNarrativFokus} spoerg={spoerg} />
 
         {renderMateriale({ subjektType: 'person', subjektId: p.id, uploadTarget: { afbildetPersonId: p.id } })}
 
@@ -1505,7 +2424,6 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   // ÉN implementering i stedet for en parallel kopi. Læser stadig den fælles narrativer/
   // aktivSourceId/narrativUdkast/nyUdgave-state (sat af loadNarrativer for det aktuelle subjekt).
   function renderNarrativEditor(subjekt: { type: string; id: number | string }) {
-    const subjektId = String(subjekt.id);
     return (
       <>
         <div style={sectionHeader(24)}>Narrativ · biografi</div>
@@ -1524,7 +2442,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 {sources.find((s) => s.id === aktivSourceId)?.udgave ?? `Kilde ${aktivSourceId}`} · ny
               </div>
             )}
-            <div onClick={() => setNyUdgave({ titel: '', udgave: '', aar: '' })} style={{ fontSize: 12.5, padding: '4px 10px', borderRadius: 7, cursor: 'pointer', border: '1px dashed rgba(34,31,26,.3)', color: T.inkMuted }}>+ Ny udgave</div>
+            <div onClick={() => setNyUdgave((u) => u ?? { titel: '', udgave: '', aar: '' })} style={{ fontSize: 12.5, padding: '4px 10px', borderRadius: 7, cursor: 'pointer', border: '1px dashed rgba(34,31,26,.3)', color: T.inkMuted }}>+ Ny udgave</div>
           </div>
 
           {/* Ny udgave: vælg eksisterende kilde subjektet ikke har endnu, ELLER opret en ny DAA-udgave */}
@@ -1540,17 +2458,18 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                 {ledigeSources.length === 0 && <span style={{ fontSize: 12, color: T.inkMuted }}>(ingen ledige)</span>}
               </div>
               <div style={{ fontSize: 11.5, color: T.inkMuted, marginTop: 2 }}>… eller opret en ny DAA-udgave:</div>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <fieldset disabled={narrativGemmer} style={{ ...FELTGRUPPE, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                 <input placeholder="Titel" value={nyUdgave.titel} onChange={(e) => setNyUdgave((u) => ({ ...u!, titel: e.target.value }))} style={{ fontSize: 12.5, padding: '5px 8px', border: '1px solid rgba(34,31,26,.16)', borderRadius: 6, background: '#fff', color: T.inkSecondary, outline: 'none', flex: 1, minWidth: 120 }} />
                 <input placeholder="Udgave (DAA 1982-84)" value={nyUdgave.udgave} onChange={(e) => setNyUdgave((u) => ({ ...u!, udgave: e.target.value }))} style={{ fontSize: 12.5, padding: '5px 8px', border: '1px solid rgba(34,31,26,.16)', borderRadius: 6, background: '#fff', color: T.inkSecondary, outline: 'none', width: 150 }} />
                 <input placeholder="År" value={nyUdgave.aar} onChange={(e) => setNyUdgave((u) => ({ ...u!, aar: e.target.value }))} style={{ fontSize: 12.5, padding: '5px 8px', border: '1px solid rgba(34,31,26,.16)', borderRadius: 6, background: '#fff', color: T.inkSecondary, outline: 'none', width: 64 }} />
-                <div onClick={opretUdgave} style={{ fontSize: 12.5, fontWeight: 600, color: T.inkOnInverse, background: T.success, borderRadius: 6, padding: '6px 11px', cursor: 'pointer' }}>Opret</div>
-              </div>
+                <div onClick={opretUdgave} style={{ fontSize: 12.5, fontWeight: 600, color: T.inkOnInverse, background: T.success, borderRadius: 6, padding: '6px 11px', cursor: narrativGemmer ? 'default' : 'pointer', opacity: narrativGemmer ? 0.45 : 1 }}>Opret</div>
+              </fieldset>
             </div>
           )}
 
+          <fieldset disabled={narrativGemmer} style={FELTGRUPPE}>
           <div style={{ marginBottom: 6 }}>
-            <span onClick={() => setMediaPickerOpen(true)} style={{ fontSize: 12.5, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>🖼 Indsæt billede</span>
+            <span onClick={() => { if (!narrativGemmer) setMediaPickerOpen(true); }} style={{ fontSize: 12.5, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>🖼 Indsæt billede</span>
           </div>
           <textarea ref={narrativTextareaRef} value={narrativUdkast.tekst}
             onChange={(e) => setNarrativUdkast((u) => ({ ...u, tekst: e.target.value }))}
@@ -1575,8 +2494,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               side <input value={narrativUdkast.side} onChange={(e) => setNarrativUdkast((u) => ({ ...u, side: e.target.value }))} placeholder="fx 209-211" style={{ fontSize: 12, padding: '4px 7px', border: '1px solid rgba(34,31,26,.16)', borderRadius: 6, background: '#fff', color: T.inkSecondary, outline: 'none', width: 78 }} />
             </label>
             <div style={{ flex: 1 }} />
-            <div onClick={() => run({ art: 'narrativ', subjektType: subjekt.type, subjektId, vaerdi: narrativUdkast.tekst, payload: { privat: narrativUdkast.privat, sourceId: aktivSourceId, side: narrativUdkast.side.trim() || null } }, 'Narrativ')} style={{ fontSize: 13, fontWeight: 600, color: T.inkOnInverse, background: T.success, borderRadius: 7, padding: '8px 13px', cursor: 'pointer' }}>Gem narrativ</div>
+            <div onClick={() => { void gemNarrativ(subjekt); }} aria-disabled={narrativGemmer} style={{ fontSize: 13, fontWeight: 600, color: T.inkOnInverse, background: T.success, borderRadius: 7, padding: '8px 13px', cursor: narrativGemmer ? 'default' : 'pointer', opacity: narrativGemmer ? 0.45 : 1 }}>Gem narrativ</div>
           </div>
+          </fieldset>
         </div>
       </>
     );
@@ -1613,6 +2533,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     subjektType: string; subjektId: string; uploadTarget: Record<string, unknown>;
   }) {
     const mayUpload = role === 'redaktion';
+    const uploadLaast = mediaPick !== null && mediaPick.nr === mediaGemmerNr; // skrives der efter »Gem«, går det tabt
     // Lightbox (Slice A): kun url-bærende rækker er navigerbare (nogle kan mangle url, fx
     // 'kladde' eller mislykket signering) — filtrér FØR indeksering, ellers kan pil-navigation
     // lande på en url-løs post og lukke lightboxen uventet.
@@ -1654,8 +2575,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                         <span onClick={() => run({ art: 'genopretMedia', subjektType, subjektId, mediaId: m.id }, 'Genopret billede')}
                           style={{ fontFamily: T.mono, fontSize: 10, color: T.success, cursor: 'pointer' }}>Genopret</span>
                       ) : <>
-                        <span onClick={() => m.relationId && run({ art: 'sletRelation', subjektType, subjektId, relationId: m.relationId }, 'Fjern billede')}
-                          style={{ fontFamily: T.mono, fontSize: 10, color: m.relationId ? T.inkMuted : T.inkMuted, cursor: m.relationId ? 'pointer' : 'default' }}>Fjern</span>
+                        <button type="button" disabled={!m.relationId} aria-label={`Fjern billedet ${medieTitel(m)}`}
+                          onClick={() => m.relationId && spoergFjernBillede(m, m.relationId, { subjektType, subjektId })}
+                          style={{ background: 'none', border: 0, padding: 0, fontFamily: T.mono, fontSize: 10, color: T.inkMuted, cursor: m.relationId ? 'pointer' : 'default' }}>Fjern</button>
                       </>}
                     </div>
                   ) : null}
@@ -1674,21 +2596,33 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                   e.target.value = '';
                   if (!file) return;
                   setMediaDedup(null);
-                  setMediaPick({ file, previewUrl: URL.createObjectURL(file) });
+                  setMediaPick({ file, previewUrl: URL.createObjectURL(file), nr: ++mediaPickNr.current });
                   if (!mediaForm.titel) setMediaForm((f) => ({ ...f, titel: file.name.replace(/\.[^.]+$/, '') }));
                 }} />
 
               {!mediaPick ? (
-                <div onClick={() => mediaInputRef.current?.click()} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, border: '1px solid rgba(136,26,51,.3)', borderRadius: 7, padding: '8px 13px', display: 'inline-block', cursor: 'pointer' }}>
-                  + Vælg billede
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <div onClick={() => mediaInputRef.current?.click()} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, border: '1px solid rgba(136,26,51,.3)', borderRadius: 7, padding: '8px 13px', display: 'inline-block', cursor: 'pointer' }}>
+                    + Vælg billede
+                  </div>
+                  {deriveMediaDedupTarget(uploadTarget) ? (
+                    <div onClick={() => {
+                      setVaelgEksisterende(deriveMediaDedupTarget(uploadTarget));
+                      setVaelgEksisterendeQuery('');
+                      refreshMediaBibliotek();
+                    }} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, border: '1px solid rgba(136,26,51,.3)', borderRadius: 7, padding: '8px 13px', display: 'inline-block', cursor: 'pointer' }}>
+                      Vælg eksisterende billede
+                    </div>
+                  ) : null}
                 </div>
               ) : (
                 <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
                   <img src={mediaPick.previewUrl} alt="" style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 10, flex: 'none' }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
+                    <fieldset disabled={uploadLaast} style={{ ...FELTGRUPPE, opacity: uploadLaast ? 0.6 : 1 }}>
                     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
                       {MEDIA_SLAGS.map(({ code, label }) => (
-                        <span key={code} onClick={() => setMediaForm((f) => ({ ...f, slags: code }))}
+                        <span key={code} onClick={uploadLaast ? undefined : () => setMediaForm((f) => ({ ...f, slags: code }))}
                           style={{ fontFamily: T.mono, fontSize: 11, fontWeight: 600, padding: '4px 8px', borderRadius: 6, cursor: 'pointer', background: mediaForm.slags === code ? T.bordeaux : T.surfaceSunken, color: mediaForm.slags === code ? T.onBordeaux : T.inkMuted }}>
                           {label}
                         </span>
@@ -1702,7 +2636,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                     </div>
                     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 8 }}>
                       {MEDIA_RETTIGHED_STATUS.map((s) => (
-                        <span key={s} onClick={() => setMediaForm((f) => ({ ...f, rettighederStatus: s }))}
+                        <span key={s} onClick={uploadLaast ? undefined : () => setMediaForm((f) => ({ ...f, rettighederStatus: s }))}
                           style={{ fontFamily: T.mono, fontSize: 10, padding: '4px 7px', borderRadius: 6, cursor: 'pointer', background: mediaForm.rettighederStatus === s ? T.bordeaux : T.surfaceSunken, color: mediaForm.rettighederStatus === s ? T.onBordeaux : T.inkMuted }}>
                           {s}
                         </span>
@@ -1712,38 +2646,41 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                       <input type="checkbox" checked={mediaForm.maaPubliceres} onChange={(e) => setMediaForm((f) => ({ ...f, maaPubliceres: e.target.checked }))} />
                       Må publiceres (rettigheder afklaret)
                     </label>
+                    </fieldset>
                     <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                       <div onClick={mediaBusy ? undefined : async () => {
                         if (!mediaForm.titel.trim()) return;
-                        setMediaBusy(true);
+                        const pick = mediaPick; // denne fil og dette emne; et sent svar må ikke røre det, der er åbent til den tid
+                        setMediaBusy(true); setMediaGemmerNr(pick.nr);
                         try {
-                          const built = await buildVariants(mediaPick.file);
+                          const built = await buildVariants(pick.file);
                           const { thumb, medium, large, sha256 } = built;
                           const existing = await fetchExistingMediaBySha(sha256);
                           if (existing) {
                             const target = deriveMediaDedupTarget(uploadTarget);
                             if (!target) throw new Error('Uploadmålet kan ikke tilknyttes.');
                             const alreadyLinked = await fetchMediaLinked(existing.id, target);
-                            setMediaDedup({ existing, built, target, alreadyLinked });
+                            if (mediaPickRef.current === pick && erValgt(entity, recordId)) setMediaDedup({ existing, built, target, alreadyLinked });
                             return;
                           }
-                          await run({ art: 'uploadMedia', subjektType, subjektId, payload: {
+                          const res = await run({ art: 'uploadMedia', subjektType, subjektId, payload: {
                             ...uploadTarget, slags: mediaForm.slags, titel: mediaForm.titel.trim(),
                             kunstner: mediaForm.kunstner.trim() || null, datering: mediaForm.datering.trim() || null,
                             rettighederStatus: mediaForm.rettighederStatus, maaPubliceres: mediaForm.maaPubliceres,
                             file: large.file, mimeType: large.mimeType,
                             byteSize: large.byteSize, bredde: large.bredde, hoejde: large.hoejde,
-                            originalFilnavn: mediaPick.file.name, storagePath: large.storagePath, sha256,
+                            originalFilnavn: pick.file.name, storagePath: large.storagePath, sha256,
                             varianter: [thumb, medium],
                           } }, 'Materiale');
-                          setMediaPick(null);
+                          // Den valgte fil og indtastningen bliver stående i øvetilstand og ved en fejl.
+                          if (res && !res.dryRun && mediaPickRef.current === pick) { setMediaPick(null); setMediaForm(TOM_MEDIAFORM); meldGemt(uploadNoegle(pick.nr)); }
                         } catch (e) {
-                          setWriteView({ title: 'Materiale fejlede', lines: [], error: oversaetFejl(String((e as Error)?.message ?? e)), done: false, dryRun, direkte: false });
+                          visFejl('Materiale fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
                         } finally {
-                          setMediaBusy(false);
+                          setMediaBusy(false); setMediaGemmerNr(null);
                         }
                       }} style={btnGreen}>{mediaBusy ? 'Behandler…' : 'Gem'}</div>
-                      <div onClick={() => { setMediaDedup(null); setMediaPick(null); }} style={btnGhost}>Annullér</div>
+                      {annullerKnap(uploadLaast, () => { setMediaDedup(null); setMediaPick(null); setMediaForm(TOM_MEDIAFORM); })}
                     </div>
                   </div>
                 </div>
@@ -1779,12 +2716,12 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       try {
         const built = await buildVariants(file);
         if (m.sha256 != null && built.sha256 === m.sha256) {
-          setWriteView({ title: 'Erstat stoppet', lines: [], error: 'Filen er identisk med den nuværende — ingen ændring.', done: false, dryRun, direkte: true });
+          visFejl('Erstat stoppet', 'Filen er identisk med den nuværende — ingen ændring.');
           return;
         }
         const existing = await fetchExistingMediaBySha(built.sha256);
         if (existing && existing.id !== m.id) {
-          setWriteView({ title: 'Erstat stoppet', lines: [`Billedet findes allerede som medie ${existing.id}.`], error: "Brug 'Tilknyt eksisterende' i stedet for at erstatte.", done: false, dryRun, direkte: true });
+          visFejl('Erstat stoppet', "Brug 'Tilknyt eksisterende' i stedet for at erstatte.", [`Billedet findes allerede som medie ${existing.id}.`]);
           return;
         }
         await run({
@@ -1797,26 +2734,26 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           },
         }, 'Erstat fil');
       } catch (e) {
-        setWriteView({ title: 'Erstat fil fejlede', lines: [], error: oversaetFejl(String((e as Error)?.message ?? e)), done: false, dryRun, direkte: false });
+        visFejl('Erstat fil fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
       }
     };
     const udrens = async () => {
+      begyndSkrivning();
       try {
         const res = await executeUdrens({ mediaId: m.id, dryRun, role }, {
           submit: (change, options) => submitChange(change, options),
           removeObjects: async (bucket, stier) => supabase.storage.from(bucket).remove(stier),
         });
-        setWriteView({
-          title: res.kind === 'dry-run' ? 'Dry-run · udrensning' : 'Mediet er udrenset permanent',
-          lines: res.storageAdvarsel ? [res.storageAdvarsel] : [],
-          error: '', done: res.kind === 'completed', dryRun: res.kind === 'dry-run', direkte: true,
-        });
-        if (res.kind === 'completed') { setMediaDetalje(null); refreshMediaBibliotek(); }
+        // I6: en advarsel om filer, der ikke kunne ryddes op, står i selve kvitteringen, ikke under »Teknisk«.
+        visKvittering(res.kind === 'dry-run' ? 'oevelse' : 'gemt',
+          `Billedet er slettet permanent${res.storageAdvarsel ? `. ${res.storageAdvarsel}` : ''}`, 'slette billedet permanent', '');
+        if (res.kind === 'completed') { bekraeftetVaekRef.current = m.id; setMediaDetalje(null); refreshMediaBibliotek(); }
       } catch (e) {
-        setWriteView({ title: 'Udrensning fejlede', lines: [], error: oversaetFejl(String((e as Error)?.message ?? e)), done: false, dryRun, direkte: false });
+        visFejl('Udrensning fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
       }
     };
     const fletMedia = async (originalId: string, confirmedMentions: MediaAnvendelse['mentions']) => {
+      begyndSkrivning();
       const result = await executeMediaMerge({
         copyId: m.id, originalId, dryRun,
         confirmedMentionFingerprint: mediaMentionFingerprint(confirmedMentions),
@@ -1858,12 +2795,11 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         setMediaAnvendelse(result.state.copyAnvendelse); setMediaAnvendelseFejl('');
         return { kind: 'mentions-changed' as const, mentions: result.state.copyAnvendelse.mentions };
       }
-      const preview = result.plan.steps.map((step) => `${step.description}: ${describeCall(planCall(step.change, role)).split('\n')[0]}`);
-      setWriteView({
-        title: result.kind === 'dry-run' ? 'Dry-run · blød medieflet' : 'Blød medieflet gennemført',
-        lines: result.plan.steps.map((step) => `${step.description}\n${describeCall(planCall(step.change, role))}`),
-        error: '', done: result.kind === 'completed', dryRun: result.kind === 'dry-run', direkte: true,
-      });
+      const preview = result.plan.steps.map((step) => step.description);
+      const tekniskeLinjer = result.plan.steps.map((step) => `${step.description}: ${describeCall(planCall(step.change, role)).split('\n')[0]}`);
+      visKvittering(result.kind === 'dry-run' ? 'oevelse' : 'gemt', 'Kopien er lagt sammen med originalen. Den ligger i papirkurven.',
+        'lægge kopien sammen med originalen',
+        result.plan.steps.map((step) => `${step.description}\n${describeCall(planCall(step.change, role))}`).join('\n\n'));
       if (result.kind === 'completed') {
         // En refresh-fejl må ikke omskrive en allerede fuldført fletning til en falsk skrivefejl.
         try {
@@ -1875,50 +2811,77 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           setLoadErr(`Fletningen er gennemført, men visningen kunne ikke opdateres: ${oversaetFejl(String((error as Error)?.message ?? error))}`);
         }
       }
-      return { kind: result.kind, lines: preview };
+      return { kind: result.kind, lines: preview, teknisk: tekniskeLinjer };
     };
+    const vinduetsFelter = `billede:${m.id}`;
+    const gemt = async (svar: ReturnType<typeof run>) => { const res = await svar; return !!res && !res.dryRun; };
     return <>
-      <MediaDetaljeOverlay
+      <MediaDetaljeOverlay key={m.id}
+        spoerg={spoerg}
         media={m}
         anvendelse={mediaAnvendelse}
         anvendelseFejl={mediaAnvendelseFejl}
         fletKandidater={fletKandidater}
         fakta={mediaFakta}
         onClose={() => {
-          setMediaDetalje(null); setMediaLightbox(null);
-          if (entity === 'media') { setRecordId(null); navigate(redaktionPath('media', null)); }
+          const luk = () => { setMediaDetalje(null); setMediaLightbox(null); };
+          if (entity !== 'media') { forladSikkert(luk, vinduetsFelter); return; } // vinduet ligger oven på emnet, som ikke forlades
+          forladSikkert(() => { luk(); setRecordId(null); navigate(redaktionPath('media', null)); });
         }}
         onPreview={() => {
           const i = lightboxItems.findIndex((x) => x.id === m.id);
           if (i >= 0) setMediaLightbox(i);
         }}
-        onGemMetadata={(payload) => run({ art: 'opdaterMedia', subjektType: mediaDetalje.subjektType,
-          subjektId: mediaDetalje.subjektId, mediaId: m.id, payload }, 'Opdater medie')}
-        onGemRettigheder={(payload) => run({ art: 'mediaRettigheder', subjektType: mediaDetalje.subjektType,
-          subjektId: mediaDetalje.subjektId, mediaId: m.id, payload }, 'Gem rettigheder')}
+        onGemMetadata={(payload) => gemt(run({ art: 'opdaterMedia', subjektType: mediaDetalje.subjektType,
+          subjektId: mediaDetalje.subjektId, mediaId: m.id, payload }, 'Opdater medie'))}
+        onGemRettigheder={(payload) => gemt(run({ art: 'mediaRettigheder', subjektType: mediaDetalje.subjektType,
+          subjektId: mediaDetalje.subjektId, mediaId: m.id, payload }, 'Gem rettigheder'))}
         onGemFakta={async (changes, kildeFritekst) => {
           // Sekventielt awaited (MM-08): parallelle run()-kald ville give delvise opdateringer +
-          // race om det fælles resultatpanel (writeView). Ét gemt fakta ad gangen, i rækkefølge.
-          // run() sluger fejl internt og returnerer undefined (viser den i writeView) — uden break
+          // race om den fælles kvittering. Ét gemt fakta ad gangen, i rækkefølge.
+          // run() sluger fejl internt og returnerer undefined (viser den i fejlvinduet) — uden break
           // her ville et fejlet felt midt i loopet blive tavst overskrevet af et SENERE felts
           // succes-visning, og brugeren ville tro alle felter blev gemt.
+          const gemte: string[] = [];
           for (const ch of changes) {
             const res = await run({ art: 'mediaFakta', subjektType: mediaDetalje.subjektType,
               subjektId: mediaDetalje.subjektId, mediaId: m.id,
               payload: { ...ch, kildeFritekst: kildeFritekst || null } }, `Gem ${ch.faktatype}`);
             if (!res) break;
+            if (!res.dryRun) gemte.push(ch.faktatype);
           }
-          if (!dryRun) await refetchMediaFakta(); // overlayet skal vise de netop gemte værdier
+          // Er noget gemt, hentes felterne igen; vinduet opdaterer kun dem, der ikke er ændret (#552). Svaret fortæller det, hvilke
+          // felter der er gemt, så et nyt Gem efter en fejl kun sender resten.
+          if (gemte.length) await refetchMediaFakta();
+          return gemte;
         }}
-        onFjernFakta={async (factId) => {
-          await run({ art: 'tilbagetraekFakta', subjektType: mediaDetalje.subjektType,
-            subjektId: mediaDetalje.subjektId, factId }, 'Fjern medie-fakt');
-          // tilbagetraekFakta er en generisk art (ikke i MEDIA_ARTER) → run() genhenter den ikke selv.
-          if (!dryRun) await refetchMediaFakta();
+        onFjernFakta={(factId) => {
+          // Feltet og værdien slås op i de viste fakta nu; udfoer rammer præcis dette fakta.
+          const [faktatype, vist] = Object.entries(mediaFakta ?? {}).find(([, v]) => v?.factId === factId) ?? [];
+          const subjekt = { subjektType: mediaDetalje.subjektType, subjektId: mediaDetalje.subjektId };
+          const mediaId = m.id;
+          spoerg({
+            titel: 'Fjern oplysningen fra siden?',
+            tekst: <>{bekraeftLinje('Oplysning', faktatype ? (MEDIA_FAKTA_ETIKET[faktatype] ?? faktatype) : 'billedoplysning')}
+              {bekraeftLinje('Nuværende værdi', vist?.vaerdi || '—')}</>,
+            knap: 'Fjern oplysningen', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+            udfoer: async () => {
+              // mediaId fortæller kvitteringen, at det er en billedoplysning (subjektType er personen, når vinduet er åbnet derfra).
+              // Det indgår ikke i RPC-kaldet.
+              const res = await run({ art: 'tilbagetraekFakta', ...subjekt, mediaId, factId }, 'Fjern medie-fakt');
+              // tilbagetraekFakta er en generisk art (ikke i MEDIA_ARTER) → run() genhenter den ikke selv.
+              if (res && !res.dryRun) await refetchMediaFakta();
+            },
+          });
         }}
-        onFjern={() => relationId && run({ art: 'sletRelation', subjektType: mediaDetalje.subjektType,
-          subjektId: mediaDetalje.subjektId, relationId }, 'Fjern billede')}
-        onFjernTilknytning={(id) => run({ art: 'sletRelation', subjektType: 'media', subjektId: m.id, relationId: id }, 'Fjern tilknytning')}
+        onFjern={() => {
+          // Uden tilknytningen er billedet væk herfra, og vinduet lukker: ugemte felter nævnes i bekræftelsen.
+          if (relationId) spoergFjernBillede(m, relationId, { subjektType: mediaDetalje.subjektType, subjektId: mediaDetalje.subjektId }, undefined, ugemteLinjer(vinduetsFelter));
+        }}
+        onFjernTilknytning={(id) => {
+          const sted = mediaAnvendelse?.afbildet.find((a) => a.relationId === id)?.navn;
+          spoergFjernBillede(m, id, { subjektType: 'media', subjektId: m.id }, sted, id === relationId ? ugemteLinjer(vinduetsFelter) : []);
+        }}
         onTilknyt={() => setMediaTilknytPicker({ mediaId: m.id, maalType: 'person' })}
         onFlet={entity === 'media' && fletKandidater.length > 0 ? fletMedia : undefined}
         onErstatFil={erstatFil}
@@ -1926,6 +2889,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         udrensPreview={udrensPreview}
         onSaetPortraet={(personId, mediaId) => run({ art: 'saetPortraet', subjektType: 'person', subjektId: personId,
           personId, mediaId: mediaId ?? undefined }, mediaId ? 'Sæt portræt' : 'Fjern portræt-valg')}
+        onSaetVaabenmaerke={role === 'redaktion' ? async (vaabenId, mediaId) => {
+          await run({ art: 'saetVaabenmaerke', subjektType: 'coat_of_arms', subjektId: vaabenId,
+            vaabenId, mediaId }, mediaId ? 'Sæt som mærke' : 'Fjern mærke-valg');
+        } : undefined}
         onSlet={() => run({ art: 'fjernMedia', subjektType: mediaDetalje.subjektType,
           subjektId: mediaDetalje.subjektId, mediaId: m.id }, 'Slet billede')}
         onGenopret={() => run({ art: 'genopretMedia', subjektType: mediaDetalje.subjektType,
@@ -1935,16 +2902,129 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     </>;
   }
 
+  // #558: ekstra-felterne. Et felt vises, når personen har det, eller når redaktøren er ved at tilføje det (så
+  // formularen har et kort at stå i). For MANGE_FELT (dekoration) kan der tilføjes endnu en ved siden af de eksisterende.
+  function renderEkstraFelter(pid: string, evidence: PersonEvidence) {
+    const tom = (felt: string) => ({ felt, faktatype: felt, factId: -1, konklusionAssertionId: null, oplysninger: [], uenig: false, stedId: null, stedNavn: null } as FeltEvidens);
+    const tilfoejer = (felt: string) => addingNyFelt?.pid === pid && addingNyFelt.felt === felt;
+    const mangler = EKSTRA_FELT_DEFS.filter(([felt]) => !(evidence.felter[felt]?.length) && !tilfoejer(felt));
+    const start = (felt: string, label: string) => {
+      aabnNyOplysning(pid, felt);
+      setExpanded((s) => ({ ...s, [pid + ':-1:' + label]: true }));
+    };
+    return (
+      <>
+        {EKSTRA_FELT_DEFS.flatMap(([felt, label]) => {
+          const findes = evidence.felter[felt] ?? [];
+          const kort = findes.map((f) => renderFactCard(pid, label, f));
+          if (tilfoejer(felt) && (findes.length === 0 || MANGE_FELT.has(felt))) kort.push(renderFactCard(pid, label, tom(felt)));
+          return kort;
+        })}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, margin: '4px 2px 0' }}>
+          {(mangler.length > 0 || EKSTRA_FELT_DEFS.some(([felt]) => MANGE_FELT.has(felt))) && (
+            <span style={{ fontSize: 12.5, color: T.inkMuted }}>+ Tilføj anden oplysning:</span>
+          )}
+          {mangler.map(([felt, label]) => (
+            <button key={felt} type="button" onClick={() => start(felt, label)}
+              style={{ border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, borderRadius: 6, padding: '3px 8px', fontSize: 12.5, color: T.bordeaux, cursor: 'pointer' }}>{label}</button>
+          ))}
+          {EKSTRA_FELT_DEFS.filter(([felt]) => MANGE_FELT.has(felt) && (evidence.felter[felt]?.length ?? 0) > 0 && !tilfoejer(felt)).map(([felt, label]) => (
+            <button key={'ny:' + felt} type="button" onClick={() => start(felt, label)}
+              style={{ border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, borderRadius: 6, padding: '3px 8px', fontSize: 12.5, color: T.bordeaux, cursor: 'pointer' }}>Endnu en {label.toLowerCase()}</button>
+          ))}
+        </div>
+      </>
+    );
+  }
+
+  // Ukendte slags oplysninger (fx en ny slags fra en import): vises som læse-kort med alle påstande og kilder, så de
+  // ikke forsvinder, som de fem slags gjorde før #558. De kan ikke redigeres her, før de får et rigtigt felt.
+  function renderUkendteFelter(ukendte: FeltEvidens[]) {
+    return (
+      <div role="group" aria-label="Andre oplysninger" style={{ marginTop: 12 }}>
+        <div style={{ fontFamily: T.mono, fontSize: 10.5, textTransform: 'uppercase', color: T.inkMuted, margin: '0 2px 6px' }}>Andre oplysninger · kan endnu ikke rettes her</div>
+        {ukendte.map((f) => (
+          <div key={f.factId} style={{ background: T.surfaceGround, border: `1px dashed ${T.lineStrong}`, borderRadius: 12, marginBottom: 9, padding: '10px 15px' }}>
+            <div style={{ fontFamily: T.mono, fontSize: 10.5, color: T.inkMuted, marginBottom: 4 }}>{f.faktatype}</div>
+            {f.oplysninger.map((o) => (
+              <div key={o.assertionId} style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 14, padding: '2px 0' }}>
+                <span style={{ width: 8, height: 8, borderRadius: '50%', flex: 'none', background: o.erKonklusion ? T.success : '#bcae93' }} title={o.erKonklusion ? 'Konklusion' : 'Påstand'} />
+                <span style={{ fontFamily: T.serif, fontSize: 16 }}>{[o.vaerdiTekst, o.dateRaw].filter(Boolean).join(' · ') || o.vaerdi || '—'}</span>
+                <span style={{ fontSize: 12, color: T.inkMuted }}>{o.kilder.map((k) => k.sourceUdgave || k.sourceTitel || k.citatTekst).filter(Boolean).join(' · ') || 'Kilde ikke registreret'}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  // #558: tekst-dato-felter viser datoen ved siden af teksten (fx ordenens navn · tildelingsår).
+  // Funktionsdeklarationer (ikke const): de står efter komponentens return og skal være hoistede.
+  function visVaerdi(felt: string, o: Oplysning | undefined) {
+    return !o ? '' : (TEKST_DATO_FELT.has(felt) && o.dateRaw && o.vaerdiTekst ? `${o.vaerdi} · ${o.dateRaw}` : o.vaerdi);
+  }
+  // skilt (#564): et rent datofelt (fødsel, død …), hvis viste værdi er mere end datoen (»21. nov. 1943 i Tegernsee«,
+  // »Altenhof«), får ved redigering et eget datofelt, så værdien ikke bliver til datoteksten.
+  function harEgetDatofelt(felt: string, skilt: boolean) {
+    return TEKST_DATO_FELT.has(felt) || (skilt && DATE_FELT.has(felt));
+  }
+  function datoFelt(key: string, felt: string, fallback = '', skilt = false) {
+    return harEgetDatofelt(felt, skilt) ? (
+      <input value={sc(key, fallback)} onChange={(e) => setSc(key, e.target.value)}
+        placeholder={TEKST_DATO_FELT.has(felt) ? 'Dato, som kilden skriver den (fx 1801 (3. maj)) — valgfri' : 'Dato, som kilden skriver den (fx 1801 (3. maj))'}
+        aria-label="Dato" style={{ ...inp, marginTop: 7 }} />
+    ) : null;
+  }
+  function datoPayload(key: string, felt: string, fallback = '', skilt = false) {
+    return harEgetDatofelt(felt, skilt) ? { payload: { dateRaw: sc(key, fallback) } } : {};
+  }
+  // »Forstået som …« under datoen i tilføj/ny/redigér: viser de grænser, der faktisk gemmes (samme datoGraenserFor som
+  // skrivningen). Datoteksten står i det separate datofelt, når formularen har et, ellers i værdifeltet.
+  // Ved redigering (gammel) beholder databasen de gamle grænser, når datoteksten er uændret og de findes (fx importens
+  // udledte grænser for »s.å.«), og et tomt datofelt beholder den gamle dato — så det vises i stedet for læserens bud.
+  function datoHint(vKey: string, dKey: string, felt: string, opt: { vFallback?: string; dFallback?: string; skilt?: boolean; gammel?: Oplysning } = {}) {
+    if (!DATE_FELT.has(felt) && !TEKST_DATO_FELT.has(felt)) return null;
+    const egetFelt = harEgetDatofelt(felt, !!opt.skilt);
+    const sendt = egetFelt ? sc(dKey, opt.dFallback ?? '').trim() : sc(vKey, opt.vFallback ?? '');
+    const raw = sendt.trim();
+    const g = opt.gammel;
+    const stil = { fontSize: 12.5, color: T.inkMuted, marginTop: 6 } as const;
+    if (!raw) {
+      return g?.dateRaw && egetFelt ? <div style={stil}>Tomt datofelt: den gamle dato ({g.dateRaw}) beholdes.</div> : null;
+    }
+    const gd = g?.dato;
+    if (g && gd && sendt === g.dateRaw && (gd.min || gd.max)) {
+      return <div style={stil}>Forstået som {datoForstaaet(gd.min, gd.max)} (uændret)</div>;
+    }
+    const nye = datoGraenserFor(raw, felt);
+    return nye
+      ? <div style={stil}>Forstået som {datoForstaaet(nye.min, nye.max)}</div>
+      : <div style={{ ...stil, color: T.danger }}>Kan ikke læses som dato. Den gemmes uden datogrænser og tæller derfor ikke med i fx »på denne dag«.</div>;
+  }
+
+  // »Annullér« er låst under gemmet: ellers ser oplysningen kasseret ud, selv om den bliver gemt, og svaret rammer formularen,
+  // hvis den er åbnet igen imens.
+  function annullerKnap(gemmer: boolean, luk: () => void) {
+    return <div onClick={gemmer ? undefined : luk} aria-disabled={gemmer} style={{ ...btnGhost, opacity: gemmer ? 0.45 : 1, cursor: gemmer ? 'not-allowed' : 'pointer' }}>Annullér</div>;
+  }
+
   function renderFactCard(pid: string, label: string, f: FeltEvidens) {
     const konk = konklusionAf(f);
     const ek = pid + ':' + f.factId + ':' + label;
     const open = !!expanded[ek];
+    const addKey = 'add:' + f.factId;
+    const nyKey = 'ny:' + pid + ':' + f.felt;
+    // Kun redaktionen binder kilder (KildeFelt); medlemmer sender fritekst-forslag, som ikke spærres af kildeValgKlar.
+    const binder = role === 'redaktion';
+    const addKlar = (!binder || kildeValgKlar(kv(addKey), sources)) && !gemmerKilde[addKey];
+    const nyKlar = (!binder || kildeValgKlar(kv(nyKey), sources)) && !gemmerKilde[nyKey];
     return (
       <div key={ek} style={{ background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, marginBottom: 9, overflow: 'hidden' }}>
         <div onClick={() => setExpanded((s) => ({ ...s, [ek]: !s[ek] }))} style={{ display: 'flex', alignItems: 'center', gap: 13, padding: '12px 15px', cursor: 'pointer' }}>
           <span style={{ flex: 'none', width: 78, fontFamily: T.mono, fontSize: 10.5, textTransform: 'uppercase', color: T.inkMuted }}>{label}</span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, lineHeight: 1.1 }}>{konk?.vaerdi || '—'}</div>
+            <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, lineHeight: 1.1 }}>{visVaerdi(f.felt, konk) || '—'}</div>
             <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>⮡ {konk ? kildeAf(konk) : 'ingen oplysninger'}</div>
           </div>
           {f.uenig && <span style={{ fontFamily: T.mono, fontSize: 9, textTransform: 'uppercase', color: T.danger, background: T.dangerTint, borderRadius: 5, padding: '3px 7px' }}>uenige kilder</span>}
@@ -1954,33 +3034,61 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         {open && (
           <div style={{ padding: '2px 15px 14px' }}>
             {f.oplysninger.map((o) => renderOplysning(pid, f, o))}
+            {role === 'redaktion' && f.factId > 0 && FAKTATYPER_MED_STED.has(f.faktatype) && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '2px 2px 8px', fontSize: 13, color: T.inkMuted }}>
+                <span>{f.stedId != null ? `Sted: ${f.stedNavn ?? `#${f.stedId}`}` : 'Sted: intet'}</span>
+                <button type="button" onClick={() => setSkiftSted({ pid, factId: f.factId, stedId: f.stedId ?? null, stedNavn: f.stedNavn ?? null, label })}
+                  style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux, background: 'none', border: `1px solid ${T.line}`, borderRadius: 7, padding: '3px 9px', cursor: 'pointer' }}>Skift sted</button>
+              </div>
+            )}
             {f.factId > 0 && (addingFact === f.factId ? (
-              <div style={{ background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.16)', borderRadius: 10, padding: 12, marginTop: 3 }}>
+              <div role="group" aria-label="Ny oplysning" style={{ background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.16)', borderRadius: 10, padding: 12, marginTop: 3 }}>
                 <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 8 }}>Ny oplysning</div>
+                <fieldset disabled={!!gemmerKilde[addKey]} style={FELTGRUPPE}>
                 <input value={sc('add:' + f.factId + ':v')} onChange={(e) => setSc('add:' + f.factId + ':v', e.target.value)} placeholder="Værdi" style={inp} />
-                <input value={sc('add:' + f.factId + ':src')} onChange={(e) => setSc('add:' + f.factId + ':src', e.target.value)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />
+                {datoFelt('add:' + f.factId + ':d', f.felt)}
+                {datoHint('add:' + f.factId + ':v', 'add:' + f.factId + ':d', f.felt)}
+                {binder
+                  ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} fejl={kildeFejl[addKey] || null} dryRun={dryRun} />
+                  : <FritekstKilde vaerdi={kv(addKey)} onChange={(v) => setKv(addKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
+                </fieldset>
                 <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
-                  <div onClick={() => { run({ art: 'tilfoejOplysning', subjektType: 'person', subjektId: pid, factId: String(f.factId), felt: f.felt, vaerdi: sc('add:' + f.factId + ':v'), kildeFritekst: sc('add:' + f.factId + ':src') || undefined }, 'Tilføj oplysning'); setAddingFact(null); }} style={btnGreen}>Registrér oplysning</div>
-                  <div onClick={() => setAddingFact(null)} style={btnGhost}>Annullér</div>
+                  <div onClick={() => {
+                    if (!addKlar) return;
+                    void gemOplysning(addKey, { art: 'tilfoejOplysning', subjektType: 'person', subjektId: pid, factId: String(f.factId), felt: f.felt, vaerdi: sc('add:' + f.factId + ':v'), ...kildeTilAendring(kv(addKey)), ...datoPayload('add:' + f.factId + ':d', f.felt) },
+                      'Tilføj oplysning', () => { setAddingFact((cur) => (cur === f.factId ? null : cur)); meldGemt(tilfoejNoegle(f.factId)); });
+                  }} aria-disabled={!addKlar} style={{ ...btnGreen, opacity: addKlar ? 1 : 0.45, cursor: addKlar ? 'pointer' : 'not-allowed' }}>Registrér oplysning</div>
+                  {annullerKnap(!!gemmerKilde[addKey], () => setAddingFact(null))}
                 </div>
               </div>
             ) : (
-              <div onClick={() => setAddingFact(f.factId)} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', padding: '4px 2px' }}>+ Tilføj oplysning</div>
+              <div onClick={() => aabnTilfoej(f)} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', padding: '4px 2px' }}>+ Tilføj oplysning</div>
             ))}
             {/* Feltet har INTET fact endnu (factId er -1-placeholderen) — "+ Tilføj oplysning"
                 ovenfor kræver en eksisterende factId, så her opretter vi det allerførste fact. */}
             {f.factId <= 0 && (addingNyFelt?.pid === pid && addingNyFelt?.felt === f.felt ? (
-              <div style={{ background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.16)', borderRadius: 10, padding: 12, marginTop: 3 }}>
+              <div role="group" aria-label="Ny oplysning" style={{ background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.16)', borderRadius: 10, padding: 12, marginTop: 3 }}>
                 <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 8 }}>Ny oplysning</div>
+                <fieldset disabled={!!gemmerKilde[nyKey]} style={FELTGRUPPE}>
                 <input value={sc('ny:' + pid + ':' + f.felt + ':v')} onChange={(e) => setSc('ny:' + pid + ':' + f.felt + ':v', e.target.value)} placeholder="Værdi" style={inp} />
-                <input value={sc('ny:' + pid + ':' + f.felt + ':src')} onChange={(e) => setSc('ny:' + pid + ':' + f.felt + ':src', e.target.value)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />
+                {datoFelt('ny:' + pid + ':' + f.felt + ':d', f.felt)}
+                {datoHint('ny:' + pid + ':' + f.felt + ':v', 'ny:' + pid + ':' + f.felt + ':d', f.felt)}
+                {binder
+                  ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} fejl={kildeFejl[nyKey] || null} dryRun={dryRun} />
+                  : <FritekstKilde vaerdi={kv(nyKey)} onChange={(v) => setKv(nyKey, v)} placeholder="Kildeangivelse — kilde, side/linje/nr" style={{ ...inp, marginTop: 7 }} />}
+                </fieldset>
                 <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
-                  <div onClick={() => { run({ art: 'fakta', subjektType: 'person', subjektId: pid, felt: f.felt, vaerdi: sc('ny:' + pid + ':' + f.felt + ':v'), kildeFritekst: sc('ny:' + pid + ':' + f.felt + ':src') || undefined }, 'Opret fakta'); setAddingNyFelt(null); }} style={btnGreen}>Registrér oplysning</div>
-                  <div onClick={() => setAddingNyFelt(null)} style={btnGhost}>Annullér</div>
+                  {/* MANGE_FELT (dekoration): altid et nyt faktum (red_opret_fakta) — red_upsert_fakta ville overskrive den viste orden. */}
+                  <div onClick={() => {
+                    if (!nyKlar) return;
+                    void gemOplysning(nyKey, { art: MANGE_FELT.has(f.felt) ? 'opretFakta' : 'fakta', subjektType: 'person', subjektId: pid, felt: f.felt, vaerdi: sc('ny:' + pid + ':' + f.felt + ':v'), ...kildeTilAendring(kv(nyKey)), ...datoPayload('ny:' + pid + ':' + f.felt + ':d', f.felt) },
+                      'Opret fakta', () => { setAddingNyFelt((cur) => (cur?.pid === pid && cur.felt === f.felt ? null : cur)); meldGemt(nyOplysningNoegle(pid, f.felt)); });
+                  }} aria-disabled={!nyKlar} style={{ ...btnGreen, opacity: nyKlar ? 1 : 0.45, cursor: nyKlar ? 'pointer' : 'not-allowed' }}>Registrér oplysning</div>
+                  {annullerKnap(!!gemmerKilde[nyKey], () => setAddingNyFelt(null))}
                 </div>
               </div>
             ) : (
-              <div onClick={() => setAddingNyFelt({ pid, felt: f.felt })} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', padding: '4px 2px' }}>+ Tilføj oplysning</div>
+              <div onClick={() => aabnNyOplysning(pid, f.felt)} style={{ fontSize: 13, fontWeight: 600, color: T.bordeaux, cursor: 'pointer', padding: '4px 2px' }}>+ Tilføj oplysning</div>
             ))}
           </div>
         )}
@@ -1995,7 +3103,11 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const lfVaerdi = sc(lfKey + ':v', laesefejlStartvaerdi(f, o));
     const lfBekraeft = sc(lfKey + ':ok') === '1';
     const lfDato = DATE_FELT.has(f.felt) && lfVaerdi.trim() !== '' ? normaliserOcrDato(lfVaerdi.trim()) : null;
+    const lfGemmer = !!gemmerKilde[lfKey];
     const lfKald = laesefejl ? byggOcrPaastand(f, o, lfVaerdi, lfBekraeft) : null;
+    const edKey = 'ed:' + o.assertionId;
+    const binder = role === 'redaktion'; // kun redaktionen binder kilder; medlemmer sender fritekst-forslag
+    const edKlar = (!binder || kildeValgKlar(kv(edKey), sources)) && !gemmerKilde[edKey];
     return (
       <div key={o.assertionId} style={{ display: 'flex', alignItems: 'flex-start', gap: 11, background: o.erKonklusion ? T.successTint : T.surfaceRaised, border: `1px solid ${o.erKonklusion ? 'rgba(31,91,58,.32)' : T.line}`, borderRadius: 10, padding: '10px 12px', marginBottom: 7 }}>
         <span style={{ width: 11, height: 11, borderRadius: '50%', background: o.erKonklusion ? T.success : '#bcae93', marginTop: 4 }} />
@@ -2003,7 +3115,8 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 5 }}>Ret læsefejl</div>
             <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 7 }}>Retter bogens tekst, som den står trykt — ingen ny påstand. Originalen gemmes i påstandens historik.</div>
-            <input value={lfVaerdi} onChange={(e) => setSc(lfKey + ':v', e.target.value)} placeholder="Teksten som den står i bogen" style={inp} />
+            <fieldset disabled={lfGemmer} style={FELTGRUPPE}>
+            <input value={lfVaerdi} onChange={(e) => { setSc(lfKey + ':v', e.target.value); setSc(lfKey + ':ok', ''); }} placeholder="Teksten som den står i bogen" style={inp} />
             {lfDato && (lfDato.understood
               ? <div style={{ fontSize: 12.5, color: T.inkMuted, marginTop: 6 }}>Forstået som {datoForstaaet(lfDato.min, lfDato.max)}</div>
               : <div style={{ fontSize: 12.5, color: T.danger, marginTop: 6 }}>
@@ -2013,21 +3126,24 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                     Gem alligevel uden fortolket dato
                   </label>
                 </div>)}
+            </fieldset>
+            {kildeFejl[lfKey] && <div style={{ fontSize: 12.5, color: T.danger, marginTop: 6 }}>{kildeFejl[lfKey]}</div>}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 9 }}>
               <div onClick={() => {
-                if (!lfKald) return;
-                run({ art: 'retLaesefejl', subjektType: 'person', subjektId: pid, assertionId: String(lfKald.p_assertion_id),
-                  payload: { forventet: lfKald.p_forventet, ny: lfKald.p_ny } }, 'Ret læsefejl');
-                setLaesefejlAssert(null);
-              }} aria-disabled={!lfKald} style={{ ...btnGreen, opacity: lfKald ? 1 : 0.45, cursor: lfKald ? 'pointer' : 'not-allowed' }}>Gem rettelse</div>
-              <div onClick={() => setLaesefejlAssert(null)} style={btnGhost}>Annullér</div>
+                if (!lfKald || lfGemmer) return;
+                // Formen lukkes først, når kaldet er lykkedes, og kun hvis det er den, der er åben (påstanden hører til én person).
+                void gemOplysning(lfKey, { art: 'retLaesefejl', subjektType: 'person', subjektId: pid, felt: f.felt, assertionId: String(lfKald.p_assertion_id),
+                  payload: { forventet: lfKald.p_forventet, ny: lfKald.p_ny } }, 'Ret læsefejl',
+                  () => { setLaesefejlAssert((cur) => (cur === o.assertionId ? null : cur)); meldGemt(laesefejlNoegle(o.assertionId)); });
+              }} aria-disabled={!lfKald || lfGemmer} style={{ ...btnGreen, opacity: lfKald && !lfGemmer ? 1 : 0.45, cursor: lfKald && !lfGemmer ? 'pointer' : 'not-allowed' }}>Gem rettelse</div>
+              {annullerKnap(lfGemmer, () => setLaesefejlAssert(null))}
             </div>
           </div>
         ) : !editing ? (
           <>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                <span style={{ fontFamily: T.serif, fontSize: 17, fontWeight: 600 }}>{o.vaerdi || '—'}</span>
+                <span style={{ fontFamily: T.serif, fontSize: 17, fontWeight: 600 }}>{visVaerdi(f.felt, o) || '—'}</span>
                 <span style={{ fontFamily: T.mono, fontSize: 9, textTransform: 'uppercase', color: o.erKonklusion ? T.success : T.inkMuted }}>{o.erKonklusion ? 'konklusion' : 'oplysning'}</span>
               </div>
               <div style={{ fontSize: 13, color: T.inkMuted, marginTop: 3 }}>§ {kildeAf(o)}</div>
@@ -2035,21 +3151,47 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
               {!o.erKonklusion && <div onClick={() => run({ art: 'setKonklusion', subjektType: 'person', subjektId: pid, assertionId: String(o.assertionId) }, 'Konklusion')} style={{ fontSize: 12, fontWeight: 600, color: T.success, border: '1px solid rgba(31,91,58,.4)', borderRadius: 7, padding: '6px 9px', cursor: 'pointer', whiteSpace: 'nowrap' }}>Gør til konklusion</div>}
               <div style={{ display: 'flex', gap: 4 }}>
-                {role === 'redaktion' && kanRetteLaesefejl(f, o) && <span onClick={() => { setLaesefejlAssert(o.assertionId); setEditingAssert(null); setAddingFact(null); setSc(lfKey + ':v', laesefejlStartvaerdi(f, o)); setSc(lfKey + ':ok', ''); }} title="Ret læsefejl" style={iconBtn}>Aa</span>}
-                <span onClick={() => { setLaesefejlAssert(null); setEditingAssert(o.assertionId); setAddingFact(null); setSc('ed:' + o.assertionId + ':v', o.vaerdi); setSc('ed:' + o.assertionId + ':src', kildeAf(o) === 'ingen kilde' ? '' : kildeAf(o)); }} title="Redigér" style={iconBtn}>✎</span>
+                {role === 'redaktion' && kanRetteLaesefejl(f, o) && <span onClick={() => aabnLaesefejl(f, o)} title="Ret læsefejl" style={iconBtn}>Aa</span>}
+                <span onClick={() => aabnRet(f.felt, o)} title="Redigér" style={iconBtn}>✎</span>
                 {/* Kun redaktørens egne oplysninger (uforanderlig eksplicit false) kan slettes; importerede kildepåstande er uforanderlige (review trin B, 1d.1-02). Fail-closed: mangler feltet, vises knappen ikke. */}
-                {o.uforanderlig === false && <span onClick={() => run({ art: 'sletOplysning', subjektType: 'person', subjektId: pid, assertionId: String(o.assertionId) }, 'Slet oplysning')} title="Slet" style={{ ...iconBtn, border: '1px solid rgba(138,43,43,.3)', color: T.danger }}>🗑</span>}
+                {o.uforanderlig === false && <button type="button" aria-label={`Slet oplysningen ${visVaerdi(f.felt, o) || '—'}`} title="Slet"
+                  onClick={() => {
+                    // Værdierne er dem, der står på skærmen nu; udfoer rammer præcis denne oplysning.
+                    const vist = visVaerdi(f.felt, o) || '—';
+                    const felt = feltEtiket(f.felt);
+                    const kilde = kildeAf(o);
+                    const assertionId = String(o.assertionId);
+                    spoerg({
+                      titel: 'Slet oplysningen?',
+                      tekst: <>{bekraeftLinje('Felt', felt)}{bekraeftLinje('Værdi', vist)}{bekraeftLinje('Kilde', kilde)}</>,
+                      knap: 'Slet oplysning', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+                      udfoer: () => run({ art: 'sletOplysning', subjektType: 'person', subjektId: pid, assertionId }, 'Slet oplysning'),
+                    });
+                  }}
+                  style={{ ...iconBtn, background: 'transparent', padding: 0, fontFamily: 'inherit', border: '1px solid rgba(138,43,43,.3)', color: T.danger }}>🗑</button>}
               </div>
             </div>
           </>
         ) : (
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div role="group" aria-label="Redigér oplysning" style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 7 }}>Redigér oplysning</div>
+            <fieldset disabled={!!gemmerKilde[edKey]} style={FELTGRUPPE}>
             <input value={sc('ed:' + o.assertionId + ':v', o.vaerdi)} onChange={(e) => setSc('ed:' + o.assertionId + ':v', e.target.value)} placeholder="Værdi" style={inp} />
-            <input value={sc('ed:' + o.assertionId + ':src')} onChange={(e) => setSc('ed:' + o.assertionId + ':src', e.target.value)} placeholder="Kildeangivelse" style={{ ...inp, marginTop: 7 }} />
+            {datoFelt('ed:' + o.assertionId + ':d', f.felt, o.dateRaw ?? '', o.vaerdi !== (o.dateRaw ?? ''))}
+            {datoHint('ed:' + o.assertionId + ':v', 'ed:' + o.assertionId + ':d', f.felt,
+              { vFallback: o.vaerdi, dFallback: o.dateRaw ?? '', skilt: o.vaerdi !== (o.dateRaw ?? ''), gammel: o })}
+            {binder
+              ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} fejl={kildeFejl[edKey] || null}
+                  advarsel={sideAdvarsel(o.kilder.find((k) => k.sourceId != null), kv(edKey))} dryRun={dryRun} />
+              : <FritekstKilde vaerdi={kv(edKey)} onChange={(v) => setKv(edKey, v)} placeholder="Kildeangivelse" style={{ ...inp, marginTop: 7 }} />}
+            </fieldset>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 9 }}>
-              <div onClick={() => { run({ art: 'redigerOplysning', subjektType: 'person', subjektId: pid, assertionId: String(o.assertionId), felt: f.felt, vaerdi: sc('ed:' + o.assertionId + ':v', o.vaerdi), kildeFritekst: sc('ed:' + o.assertionId + ':src') || undefined }, 'Redigér'); setEditingAssert(null); }} style={btnGreen}>Gem ændring</div>
-              <div onClick={() => setEditingAssert(null)} style={btnGhost}>Annullér</div>
+              <div onClick={() => {
+                if (!edKlar) return;
+                void gemOplysning(edKey, { art: 'redigerOplysning', subjektType: 'person', subjektId: pid, assertionId: String(o.assertionId), felt: f.felt, vaerdi: sc('ed:' + o.assertionId + ':v', o.vaerdi), ...kildeTilAendring(kv(edKey)), ...datoPayload('ed:' + o.assertionId + ':d', f.felt, o.dateRaw ?? '', o.vaerdi !== (o.dateRaw ?? '')) },
+                  'Redigér', () => { setEditingAssert((cur) => (cur === o.assertionId ? null : cur)); meldGemt(oplysningNoegle(o.assertionId)); });
+              }} aria-disabled={!edKlar} style={{ ...btnGreen, opacity: edKlar ? 1 : 0.45, cursor: edKlar ? 'pointer' : 'not-allowed' }}>Gem ændring</div>
+              {annullerKnap(!!gemmerKilde[edKey], () => setEditingAssert(null))}
             </div>
           </div>
         )}
@@ -2063,10 +3205,10 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const KONF = ['sikker', 'sandsynlig', 'formodet', 'omstridt'] as const;
     const hverv = (relationer ?? []).filter((r) => r.art === 'hverv');
     const godser = (relationer ?? []).filter((r) => r.art === 'gods');
-    const subHeader = (label: string, onAdd: () => void, addLabel: string, mt = 0) => (
+    const subHeader = (label: string, onAdd: () => void, addLabel: string, mt = 0, titel?: string, visTilfoej = true) => (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7, marginTop: mt }}>
         <span style={{ fontSize: 13, fontWeight: 600, color: T.inkMuted }}>{label}</span>
-        <span onClick={onAdd} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>{addLabel}</span>
+        {visTilfoej && <span onClick={onAdd} title={titel} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>{addLabel}</span>}
       </div>
     );
     const konfidensChips = (current: string | null, onChange: (k: string) => void) => (
@@ -2076,11 +3218,25 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         ))}
       </div>
     );
+    // Spørg før et embede eller gods fjernes. Navn, rolle og periode er dem, rækken viser nu; udfoer rammer præcis denne relation.
+    const spoergFjernRelation = (titel: string, knap: string, r: PersonRelation, subjektId: string, label: string) => {
+      const relationId = String(r.relationId);
+      spoerg({
+        titel,
+        tekst: <>{bekraeftLinje('Navn', r.navn)}{r.rolle ? bekraeftLinje('Rolle', r.rolle) : null}{r.periode ? bekraeftLinje('Periode', r.periode) : null}</>,
+        knap, fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+        udfoer: () => run({ art: 'sletRelation', subjektType: 'person', subjektId, relationId }, label),
+      });
+    };
     // aabn (valgfri): gør navnet til et ægte link til den person (kun for person-rækker, ikke
     // hverv/godser). Sti og handler ligger i ÉT objekt, så et kaldested ikke kan give det ene
     // uden det andet og tavst miste sin klik-handler. Skifter recordId som browse-listen gør;
     // ugemte narrativ-edits kasseres stille — samme adfærd som person-listen (bevidst konsistent).
-    const linkRow = (navn: string, meta: string, onRemove: () => void, extra?: React.ReactNode, aabn?: { href: string; onNavigate: () => void }) => (
+    // beskyttet (valgfri): chip og forklaring til en række, der ikke må fjernes (læst ud af bogen, eller kilden kunne ikke
+    // kontrolleres). Er den sat, står chippen i stedet for krydset, og forklaringen er synlig tekst (ikke kun en title),
+    // så den kan læses uden mus. Krydset er en ægte knap med navn (»Fjern <navn> · <rolle/periode>«), så det kan nås og
+    // læses op med tastatur og skærmlæser, og to rækker med samme navn kan skelnes.
+    const linkRow = (navn: string, meta: string, onRemove: () => void, extra?: React.ReactNode, aabn?: { href: string; onNavigate: () => void }, beskyttet?: { chip: string; tekst: string }) => (
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 10, padding: '8px 11px', marginBottom: 6 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           {aabn ? (
@@ -2092,9 +3248,15 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <div style={{ fontFamily: T.serif, fontSize: 16, fontWeight: 600, lineHeight: 1.05, cursor: 'default', display: 'inline-flex', alignItems: 'center', gap: 5 }}>{navn}</div>
           )}
           {meta && <div style={{ fontFamily: T.mono, fontSize: 9.5, color: T.inkMuted, marginTop: 1 }}>{meta}</div>}
+          {beskyttet && <div style={{ fontSize: 11.5, color: T.inkMuted, marginTop: 2 }}>{beskyttet.tekst}</div>}
         </div>
         {extra}
-        <span onClick={onRemove} title="Fjern" style={{ color: '#bcae93', fontSize: 14, cursor: 'pointer', flex: 'none' }}>✕</span>
+        {beskyttet ? (
+          <span style={{ fontFamily: T.mono, fontSize: 9.5, letterSpacing: '.08em', textTransform: 'uppercase', color: T.goldInk, flex: 'none' }}>{beskyttet.chip}</span>
+        ) : (
+          <button type="button" onClick={onRemove} aria-label={`Fjern ${navn}${meta ? ` · ${meta}` : ''}`} title="Fjern"
+            style={{ background: 'none', border: 'none', padding: '2px 4px', color: '#bcae93', fontSize: 14, cursor: 'pointer', flex: 'none' }}>✕</button>
+        )}
       </div>
     );
     return (
@@ -2114,13 +3276,15 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                           {p.aar ? <span style={{ color: T.inkMuted, fontWeight: 500 }}> ({p.aar})</span> : null}
                           {/* Fjern part: RPC'en fandtes hele tiden, kun rækken manglede. Rammer forældre-
                               mængden for alle børn i unionen, derfor bekræftelse frem for ét klik. */}
-                          <span onClick={() => setBekraeft({ familyId: u.familyId, personId: p.personId, navn: p.navn })}
-                            title="Fjern part fra forholdet" style={{ color: '#bcae93', fontSize: 12, cursor: 'pointer', padding: '0 3px' }}>✕</span>
+                          <button type="button" onClick={() => spoergFjernPart(u, p.personId, p.navn, pid)} aria-label={`Fjern ${p.navn} fra forholdet`}
+                            title="Fjern part fra forholdet" style={{ background: 'none', border: 0, fontFamily: 'inherit', color: '#bcae93', fontSize: 12, cursor: 'pointer', padding: '0 3px' }}>✕</button>
                           {idx < u.partnere.length - 1 ? ', ' : ''}
                         </span>
                       )) : '(ukendt partner)'}
                     </span>
                     <span style={{ display: 'flex', gap: 12, flex: 'none' }}>
+                      {/* #556: familien som helhed — begge parter, vielse, alle børn og samme par i andre udgaver. */}
+                      <Link href={redaktionPath('family', u.familyId)} onNavigate={() => openRecord('family', u.familyId)} style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux }}>Familieark →</Link>
                       {/* En union har to parter; læselaget projicerer kun p1/p2, så en tredje ville blive
                           forælder til børnene uden at kunne ses. DB'en afviser den — UI'et tilbyder den ikke. */}
                       {u.partnere.length < 2 && (
@@ -2136,7 +3300,18 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
                       <span key={retning} onClick={ordinal == null ? undefined : () => run({ art: 'setFamilieOrdinal', subjektType: 'person', subjektId: pid, familyId: u.familyId, personId: b.personId, rolle: b.rolle, ordinal }, titel)}
                         style={{ fontSize: 13, cursor: ordinal == null ? 'default' : 'pointer', color: ordinal == null ? T.inkMuted : T.inkMuted, padding: '0 2px' }}>{retning}</span>
                     );
-                    return linkRow(b.navn, [b.rolle, b.aar].filter(Boolean).join(' · '), () => run({ art: 'sletFamilieLink', subjektType: 'person', subjektId: pid, familyId: u.familyId, personId: b.personId, rolle: b.rolle }, 'Fjern barn'),
+                    return linkRow(b.navn, [b.rolle, b.aar].filter(Boolean).join(' · '), () => {
+                      // Barnets og forældrenes navne er dem, der står på skærmen nu; udfoer rammer præcis dette barn i dette forhold.
+                      // Den viste person står ikke blandt partnerne (mapFamilieRows udelader den), så hendes navn lægges foran.
+                      const foraeldre = [persons.find((x) => x.id === pid)?.navn, ...u.partnere.map((x) => x.navn)].filter(Boolean).join(' og ') || '(ukendte forældre)';
+                      const familyId = u.familyId;
+                      spoerg({
+                        titel: 'Fjern barnet fra familien?',
+                        tekst: <>{bekraeftLinje('Barn', b.navn)}{bekraeftLinje('Forældre', foraeldre)}<div style={{ marginTop: 6 }}>Personen slettes ikke. Kun tilknytningen til familien fjernes.</div></>,
+                        knap: 'Fjern barnet', fortrydelse: 'Kan fortrydes i historikken på barnets side.', farlig: true,
+                        udfoer: () => run({ art: 'sletFamilieLink', subjektType: 'person', subjektId: pid, familyId, personId: b.personId, rolle: b.rolle }, 'Fjern barn'),
+                      });
+                    },
                       <>
                         {pil('↑', opOrdinal, 'Flyt op')}
                         {pil('↓', nedOrdinal, 'Flyt ned')}
@@ -2172,19 +3347,32 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           {!relationer ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter relationer…</div> : (
             <>
               {subHeader('Embeder, rang & hverv', () => setPicker({ kind: 'hverv' }), '+ Tilføj hverv')}
-              {hverv.length ? hverv.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => run({ art: 'sletRelation', subjektType: 'person', subjektId: pid, relationId: String(r.relationId) }, 'Fjern hverv'))) : <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 8 }}>Ingen hverv.</div>}
-              {subHeader('Godser & besiddelser', () => setPicker({ kind: 'gods' }), '+ Tilføj gods', 10)}
-              {godser.length ? godser.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => run({ art: 'sletRelation', subjektType: 'person', subjektId: pid, relationId: String(r.relationId) }, 'Fjern gods'))) : <div style={{ fontSize: 12.5, color: T.inkMuted }}>Ingen godser.</div>}
+              {hverv.length ? hverv.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => spoergFjernRelation('Fjern embedet?', 'Fjern embedet', r, pid, 'Fjern hverv'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted, marginBottom: 8 }}>Ingen hverv.</div>}
+              {subHeader('Godser & besiddelser', () => setPicker({ kind: 'gods' }), '+ Tilføj gods (med kilde)', 10,
+                'Vælg gods — kilden udfyldes på godsets side', role === 'redaktion')}
+              {godser.length ? godser.map((r) => linkRow(r.navn, [r.rolle, r.periode].filter(Boolean).join(' · '), () => spoergFjernRelation('Fjern godset?', 'Fjern godset', r, pid, 'Fjern gods'), undefined, undefined, beskyttelse(r))) : <div style={{ fontSize: 12.5, color: T.inkMuted }}>Ingen godser.</div>}
               {subHeader('Samme person', () => setPicker({ kind: 'sammeSom' }), '+ Marker som samme person', 10)}
               {sammeSom.length ? sammeSom.map((l) => {
                 const modpart = persons.find((p) => p.id === l.modpartId);
                 const { rolle, forklaring } = sammeSomEtiket(l.retning);
                 // Rå modpart-id i stien: redaktøren arbejder i skrive-id-rummet (loadModel({ collapse: false })),
                 // så en kanonisering her ville åbne en anden post end den rækken navngiver.
+                const modNavn = modpart?.navn ?? `#${l.modpartId}`;
                 return linkRow(
-                  [modpart?.navn ?? `#${l.modpartId}`, modpart?.aar ? `(${modpart.aar})` : ''].filter(Boolean).join(' '),
+                  [modNavn, modpart?.aar ? `(${modpart.aar})` : ''].filter(Boolean).join(' '),
                   `${rolle} · ${forklaring}`,
-                  () => run({ art: 'fjernSammeSom', subjektType: 'person', subjektId: pid, relationId: l.relationId }, 'Fjern samme-person-link'),
+                  () => {
+                    // Årstal (eller id, når årstal mangler) skelner to personer med samme navn.
+                    const denne = `${curPerson?.navn ?? `#${pid}`} (${curPerson?.aar || `id ${pid}`})`;
+                    const modNavnMedAar = `${modNavn} (${modpart?.aar || `id ${l.modpartId}`})`;
+                    const relationId = l.relationId;
+                    spoerg({
+                      titel: 'Er det ikke samme person?',
+                      tekst: <>{bekraeftLinje('Person', denne)}{bekraeftLinje('Markeret som samme som', modNavnMedAar)}<div style={{ marginTop: 6 }}>Linket fjernes. De to personer slettes ikke.</div></>,
+                      knap: 'Fjern linket', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+                      udfoer: () => run({ art: 'fjernSammeSom', subjektType: 'person', subjektId: pid, relationId }, 'Fjern samme-person-link'),
+                    });
+                  },
                   undefined,
                   { href: redaktionPath('person', l.modpartId), onNavigate: () => openRecord('person', l.modpartId) },
                 );
@@ -2196,14 +3384,27 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     );
   }
 
+  // Ændringen, der kobler en valgt (eller netop oprettet, #553) person/organisation/gods til den åbne person.
+  // type 'vielse' matcher mobilens UNION_TYPER (ikke 'ægteskab'); roller medlem/ejer er DB-fritekst.
+  // Godser er ikke med her: et ejerforhold kræver kilde og skrives kun fra godsets side (#749).
+  function koblingsAendring(kind: 'barn' | 'partner' | 'unionPartner' | 'hverv', sid: string, familyId: string | undefined, id: string): Change {
+    const changes: Record<typeof kind, Change> = {
+      barn: { art: 'tilfoejBarn', subjektType: 'person', subjektId: sid, payload: { familyId, barnId: id, rolle: 'barn', konfidens: null } },
+      partner: { art: 'opretUnion', subjektType: 'person', subjektId: sid, payload: { partnerA: sid, partnerB: id, type: 'vielse', ordinal: null } },
+      unionPartner: { art: 'tilfoejPartner', subjektType: 'person', subjektId: sid, payload: { familyId, personId: id, ordinal: null } },
+      hverv: { art: 'tilfoejRelation', subjektType: 'person', subjektId: sid, payload: { objektType: 'organisation', objektId: id, rolle: 'medlem', periodeRaw: null } },
+    };
+    return changes[kind];
+  }
+
   function renderPicker() {
     if (!picker) return null;
     const isPerson = picker.kind === 'barn' || picker.kind === 'partner' || picker.kind === 'unionPartner' || picker.kind === 'sammeSom';
     const q = pickQuery.trim().toLowerCase();
     const items: { id: string; label: string; sub: string }[] = isPerson
-      ? persons.filter((p) => p.id !== recordId && p.navn.toLowerCase().includes(q)).slice(0, 40).map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—' }))
-      : (recCache[picker.kind === 'hverv' ? 'org' : 'estate'] ?? []).filter((r) => (r.label + ' ' + r.sub).toLowerCase().includes(q)).slice(0, 40).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
-    const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Vælg partner' : picker.kind === 'unionPartner' ? 'Tilføj part til dette forhold' : picker.kind === 'sammeSom' ? 'Vælg samme person' : picker.kind === 'hverv' ? 'Vælg organisation' : 'Vælg gods';
+      ? persons.filter((p) => (entity !== 'person' || p.id !== recordId) && p.navn.toLowerCase().includes(q)).slice(0, 40).map((p) => ({ id: p.id, label: p.navn, sub: p.aar || '—' }))
+      : (recCache[picker.kind === 'hverv' ? 'org' : 'estate'] ?? []).filter((r) => r.slags !== 'ikke_gods' && (r.label + ' ' + r.sub).toLowerCase().includes(q)).slice(0, 40).map((r) => ({ id: r.id, label: r.label, sub: r.sub }));
+    const titel = picker.kind === 'barn' ? 'Vælg barn' : picker.kind === 'partner' ? 'Vælg partner' : picker.kind === 'unionPartner' ? 'Tilføj part til dette forhold' : picker.kind === 'sammeSom' ? 'Vælg samme person' : picker.kind === 'hverv' ? 'Vælg organisation' : 'Vælg gods — kilden udfyldes på godsets side';
     const onPick = (id: string) => {
       const sid = recordId!;
       if (picker.kind === 'sammeSom') {
@@ -2211,25 +3412,48 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
         setPicker(null); setPickQuery('');
         return;
       }
-      // type 'vielse' matcher mobilens UNION_TYPER (ikke 'ægteskab'); roller medlem/ejer er DB-fritekst.
-      const changes: Record<Exclude<typeof picker.kind, 'sammeSom'>, Change> = {
-        barn: { art: 'tilfoejBarn', subjektType: 'person', subjektId: sid, payload: { familyId: picker.familyId, barnId: id, rolle: 'barn', konfidens: null } },
-        partner: { art: 'opretUnion', subjektType: 'person', subjektId: sid, payload: { partnerA: sid, partnerB: id, type: 'vielse', ordinal: null } },
-        unionPartner: { art: 'tilfoejPartner', subjektType: 'person', subjektId: sid, payload: { familyId: picker.familyId, personId: id, ordinal: null } },
-        hverv: { art: 'tilfoejRelation', subjektType: 'person', subjektId: sid, payload: { objektType: 'organisation', objektId: id, rolle: 'medlem', periodeRaw: null } },
-        gods: { art: 'tilfoejRelation', subjektType: 'person', subjektId: sid, payload: { objektType: 'estate', objektId: id, rolle: 'ejer', periodeRaw: null } },
-      };
-      run(changes[picker.kind], 'Tilføj');
+      if (picker.kind === 'gods') {
+        // #749: intet skrives (hverken LIVE eller i øvetilstand); kilden udfyldes i godsets »Tilføj ejer«. Forvalget sættes først,
+        // når siden forlades: ellers ville det stå der efter »Bliv« og vælge personen, næste gang godset åbnes (#552).
+        setPicker(null); setPickQuery('');
+        forladSikkert(() => {
+          setForvalg({ estateId: id, personId: sid });
+          openRecord('estate', id, true);
+        });
+        return;
+      }
+      void runOgLuk(koblingsAendring(picker.kind, sid, picker.familyId, id), 'Tilføj', () => {
+        if (entity === 'family') genhentFamilier(); // #556: familiearket genhentes
+        setPicker(null); setPickQuery('');
+      });
+    };
+    // #553: findes personen ikke, kan den oprettes herfra og kobles straks (barn, partner, part i forholdet).
+    const kanOpretteHer = role === 'redaktion' && (picker.kind === 'barn' || picker.kind === 'partner' || picker.kind === 'unionPartner');
+    const opretHer = () => {
+      const kind = picker.kind as 'barn' | 'partner' | 'unionPartner';
+      const sid = recordId!; const familyId = picker.familyId;
+      const kobling = kind === 'barn' ? 'som barn i familien' : kind === 'partner' ? 'som partner' : 'som part i forholdet';
+      const fraFamilie = entity === 'family';
+      setOpretPerson({ navn: pickQuery.trim(), kobling, derefter: (id) => {
+        void run(koblingsAendring(kind, sid, familyId, id), 'Tilføj').then((r) => {
+          if (r && !r.dryRun && fraFamilie) genhentFamilier();
+        });
+      } });
       setPicker(null); setPickQuery('');
     };
     return (
-      <div onClick={() => { setPicker(null); setPickQuery(''); }} style={overlay(96)}>
+      <div onClick={() => lukVaelger(() => { setPicker(null); setPickQuery(''); })} style={overlay(96)}>
         <div onClick={(e) => e.stopPropagation()} style={{ width: 420, maxWidth: '100%', maxHeight: '70vh', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <div style={{ padding: '16px 18px 12px' }}>
             <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, marginBottom: 9 }}>{titel}</div>
             <input autoFocus value={pickQuery} onChange={(e) => setPickQuery(e.target.value)} placeholder="Søg…" style={{ ...inp, background: '#fff' }} />
           </div>
           <div data-scroll style={{ flex: 1, overflowY: 'auto', padding: '0 10px 12px' }}>
+            {kanOpretteHer && (
+              <button type="button" onClick={opretHer} style={{ display: 'block', width: '100%', textAlign: 'left', border: 0, background: 'transparent', padding: '8px 9px', fontSize: 13.5, fontWeight: 600, color: T.bordeaux, cursor: 'pointer' }}>
+                {pickQuery.trim() ? `+ Findes ikke? Opret »${pickQuery.trim()}«` : '+ Findes ikke? Opret ny person'}
+              </button>
+            )}
             {items.map((it) => (
               <div key={it.id} onClick={() => onPick(it.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 9px', borderRadius: 9, cursor: 'pointer' }}>
                 <span style={{ width: 28, height: 28, borderRadius: isPerson ? '50%' : 7, background: T.surfaceSunken, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', fontFamily: T.serif, fontSize: 12, fontWeight: 600, color: T.bordeaux }}>{isPerson ? initials(it.label) : '⌂'}</span>
@@ -2265,7 +3489,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       .filter((it) => !q || `${it.label} ${it.sub}`.toLowerCase().includes(q)).slice(0, 50);
     const luk = () => { setMediaTilknytPicker(null); setMediaTilknytQuery(''); };
     return (
-      <div onClick={luk} style={overlay(130)}>
+      <div onClick={() => lukVaelger(luk)} style={overlay(130)}>
         <div onClick={(e) => e.stopPropagation()} style={{ width: 460, maxWidth: '100%', maxHeight: '75vh', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <div style={{ padding: '16px 18px 12px' }}>
             <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, marginBottom: 9 }}>Tilknyt medie</div>
@@ -2277,13 +3501,44 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           </div>
           <div data-scroll style={{ flex: 1, overflowY: 'auto', padding: '0 10px 12px' }}>
             {synlige.map((it) => <div key={it.id} onClick={() => {
-              run({ art: 'tilknytMedia', subjektType: 'media', subjektId: mediaTilknytPicker.mediaId, mediaId: mediaTilknytPicker.mediaId, payload: { maalType, maalId: it.id } }, 'Tilknyt medie');
-              luk();
+              void runOgLuk({ art: 'tilknytMedia', subjektType: 'media', subjektId: mediaTilknytPicker.mediaId, mediaId: mediaTilknytPicker.mediaId, payload: { maalType, maalId: it.id } }, 'Tilknyt medie', luk);
             }} style={{ padding: '9px 10px', borderRadius: 8, cursor: 'pointer' }}>
               <div style={{ fontFamily: T.serif, fontSize: 16, fontWeight: 600 }}>{it.label}</div>
               <div style={{ fontFamily: T.mono, fontSize: 10, color: T.inkMuted }}>{it.sub}</div>
             </div>)}
             {!synlige.length && <div style={{ padding: '18px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted }}>Ingen træffere.</div>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // »Vælg eksisterende billede« i materialet: knyt et allerede uploadet billede til subjektet i
+  // stedet for at uploade det igen. Samme skrivning (tilknytMedia) som »Tilknyt« fra billedets side.
+  function renderVaelgEksisterendeMedie() {
+    if (!vaelgEksisterende) return null;
+    const maal = vaelgEksisterende;
+    const harAllerede = new Set(media.map((m) => m.id));
+    const synlige = eksisterendeMedierTilValg(mediaBibliotek, harAllerede, vaelgEksisterendeQuery, foretrukketMedieSlags(maal.maalType));
+    const luk = () => { setVaelgEksisterende(null); setVaelgEksisterendeQuery(''); };
+    return (
+      <div onClick={() => lukVaelger(luk)} style={overlay(130)}>
+        <div role="dialog" aria-label="Vælg eksisterende billede" onClick={(e) => e.stopPropagation()} style={{ width: 560, maxWidth: '100%', maxHeight: '80vh', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          <div style={{ padding: '16px 18px 12px' }}>
+            <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, marginBottom: 9 }}>Vælg eksisterende billede</div>
+            <input autoFocus value={vaelgEksisterendeQuery} onChange={(e) => setVaelgEksisterendeQuery(e.target.value)} placeholder="Søg i titel, kunstner eller motiv…" style={{ ...inp, background: '#fff' }} />
+          </div>
+          <div data-scroll style={{ flex: 1, overflowY: 'auto', padding: '0 14px 14px', display: 'flex', flexWrap: 'wrap', gap: 10, alignContent: 'flex-start' }}>
+            {synlige.map((m) => <div key={m.id} data-testid={`vaelg-eksisterende-${m.id}`} onClick={() => {
+              void runOgLuk({ art: 'tilknytMedia', subjektType: 'media', subjektId: m.id, mediaId: m.id, payload: { maalType: maal.maalType, maalId: maal.maalId } }, 'Tilknyt eksisterende billede', luk);
+            }} style={{ width: 120, cursor: 'pointer' }}>
+              {m.thumbUrl
+                ? <SignedImg src={m.thumbUrl} alt={m.titel ?? m.slags} style={{ width: 120, height: 120, objectFit: 'cover', borderRadius: 10, background: T.surfaceSunken }} />
+                : <div style={{ width: 120, height: 120, borderRadius: 10, background: T.surfaceSunken }} />}
+              <div style={{ fontSize: 12, marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.titel || '(uden titel)'}</div>
+              <div style={{ fontFamily: T.mono, fontSize: 9, color: T.inkMuted }}>{mediaSlagsLabel(m.slags)}{m.maaPubliceres ? '' : ' · ej publiceret'}</div>
+            </div>)}
+            {!synlige.length && <div style={{ width: '100%', padding: '18px 10px', textAlign: 'center', fontSize: 13.5, color: T.inkMuted }}>{mediaBibliotek.length ? 'Ingen træffere.' : 'Henter billeder…'}</div>}
           </div>
         </div>
       </div>
@@ -2308,31 +3563,41 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
       }, { dryRun: false, role });
     };
     const refreshAktueltMateriale = async () => {
-      if (target.maalType === 'person') setMedia(await fetchRedPersonMedia(target.maalId));
-      else setMedia(await fetchRedObjectMedia(target.maalType, target.maalId));
+      const v = target.maalType === 'person' ? await fetchRedPersonMedia(target.maalId) : await fetchRedObjectMedia(target.maalType, target.maalId);
+      if (erValgt(entity, recordId)) setMedia(v);
     };
-    const afslut = () => { setMediaDedup(null); setMediaPick(null); };
+    // Kun denne fil og denne dialog: er emnet skiftet imens, står en anden fils formular måske åben.
+    const pick = mediaPick;
+    const afslut = () => {
+      setMediaDedup((cur) => (cur === mediaDedup ? null : cur));
+      setMediaPick((cur) => (cur === pick ? null : cur));
+    };
+    const afslutGemt = () => {
+      const samme = mediaPickRef.current === pick;
+      afslut();
+      if (pick && samme) { setMediaForm(TOM_MEDIAFORM); meldGemt(uploadNoegle(pick.nr)); }
+    };
 
     const tilknyt = async () => {
+      begyndSkrivning();
       if (dryRun) {
-        setWriteView({ title: 'Dry-run · eksisterende medie ville blive tilknyttet', lines: [`Medie ${existing.id} → ${target.maalType} ${target.maalId}`], error: '', done: false, dryRun: true, direkte: true });
-        setMediaDedup(null);
-        return;
+        visKvittering('oevelse', 'Det eksisterende billede er tilknyttet', 'tilknytte det eksisterende billede', `Medie ${existing.id} → ${target.maalType} ${target.maalId}`);
+        return; // dialogen bliver åben: intet er gemt
       }
-      setMediaBusy(true);
+      setMediaBusy(true); setMediaGemmerNr(pick?.nr ?? null);
       try {
         await ensureExistingMediaLinked({ mediaId: existing.id, target, alreadyLinked }, {
           link: tilknytEksisterende, refresh: refreshAktueltMateriale,
         });
-        setWriteView({ title: 'Eksisterende medie tilknyttet', lines: [`Medie ${existing.id} er tilknyttet det aktuelle subjekt.`], error: '', done: true, dryRun: false, direkte: true });
-        afslut();
+        visKvittering('gemt', 'Det eksisterende billede er tilknyttet', 'tilknytte det eksisterende billede', `Medie ${existing.id} er tilknyttet det aktuelle subjekt.`);
+        afslutGemt();
       } catch (e) {
-        setWriteView({ title: 'Tilknytning fejlede', lines: [], error: oversaetFejl(String((e as Error)?.message ?? e)), done: false, dryRun, direkte: false });
-        setMediaDedup(null);
-      } finally { setMediaBusy(false); }
+        visFejl('Tilknytning fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
+      } finally { setMediaBusy(false); setMediaGemmerNr(null); }
     };
     const genoptag = async () => {
-      setMediaBusy(true);
+      begyndSkrivning();
+      setMediaBusy(true); setMediaGemmerNr(pick?.nr ?? null);
       try {
         const result = await executeMediaDedupResume({
           dryRun, mediaId: existing.id, alreadyLinked, target,
@@ -2341,20 +3606,16 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
           resume: resumeMediaUpload, link: tilknytEksisterende, refresh: refreshAktueltMateriale,
         });
         if (result.kind === 'dry-run') {
-          setWriteView({
-            title: 'Dry-run · afbrudt upload ville blive færdiggjort',
-            lines: [`Eksisterende medie ${existing.id}: upload large + 2 varianter, bekræft og tilknyt om nødvendigt.`],
-            error: '', done: false, dryRun: true, direkte: true,
-          });
-          setMediaDedup(null);
-          return;
+          visKvittering('oevelse', 'Den afbrudte upload er gjort færdig', 'gøre den afbrudte upload færdig',
+            `Eksisterende medie ${existing.id}: upload large + 2 varianter, bekræft og tilknyt om nødvendigt.`);
+          return; // dialogen bliver åben: intet er gemt
         }
-        setWriteView({ title: 'Afbrudt upload færdiggjort', lines: [`Eksisterende medie ${existing.id} er bekræftet, varianterne registreret og tilknytningen kontrolleret.`], error: '', done: true, dryRun: false, direkte: true });
-        afslut();
+        visKvittering('gemt', 'Den afbrudte upload er gjort færdig', 'gøre den afbrudte upload færdig',
+          `Eksisterende medie ${existing.id} er bekræftet, varianterne registreret og tilknytningen kontrolleret.`);
+        afslutGemt();
       } catch (e) {
-        setWriteView({ title: 'Færdiggørelse fejlede', lines: [], error: oversaetFejl(String((e as Error)?.message ?? e)), done: false, dryRun: false, direkte: false });
-        setMediaDedup(null);
-      } finally { setMediaBusy(false); }
+        visFejl('Færdiggørelse fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
+      } finally { setMediaBusy(false); setMediaGemmerNr(null); }
     };
 
     return (
@@ -2386,7 +3647,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
               <div style={{ fontSize: 13.5, color: T.inkMuted, lineHeight: 1.5, marginBottom: 11 }}>
                 Mediet skal genoprettes fra filsiden. Upload-arket genopretter det ikke automatisk.
               </div>
-              <Link href={decision.route} onNavigate={() => { afslut(); navigate(decision.route); }}
+              <Link href={decision.route} onNavigate={() => forladSikkert(() => { afslut(); navigate(decision.route); })}
                 style={{ ...btnGreen, display: 'inline-block' }}>Åbn filsiden</Link>
             </>
           ) : decision.kind === 'kladde' ? (
@@ -2441,7 +3702,7 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const rawDb = model ? prognoseGrundlag(model) : { persons: [], unions: [], parentChild: [] };
     const prognose = foldePrognose(rawDb, ssKanter, { alias: alias.id, canonical: kanonisk.id });
     return (
-      <div onClick={() => setSsConfirm(null)} style={overlay(96)}>
+      <div onClick={() => lukVaelger(() => setSsConfirm(null))} style={overlay(96)}>
         <div onClick={(e) => e.stopPropagation()} style={{ width: 420, maxWidth: '100%', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', padding: 20 }}>
           <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, marginBottom: 14 }}>Samme person</div>
           <div style={{ fontFamily: T.mono, fontSize: 10, color: T.goldInk, marginBottom: 3 }}>KANONISK (beholdes)</div>
@@ -2462,40 +3723,9 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             </div>
           ) : null}
           <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <div onClick={() => setSsConfirm(null)} style={{ padding: '9px 16px', borderRadius: 9, background: T.surfaceSunken, cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>Annullér</div>
-            <div onClick={() => { run({ art: 'sammeSom', subjektType: 'person', subjektId: sid, payload: { aliasId: alias.id, objektId: kanonisk.id } }, 'Marker som samme person'); setSsConfirm(null); }}
+            <div onClick={() => lukVaelger(() => setSsConfirm(null))} style={{ padding: '9px 16px', borderRadius: 9, background: T.surfaceSunken, cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>Annullér</div>
+            <div onClick={() => { void runOgLuk({ art: 'sammeSom', subjektType: 'person', subjektId: sid, payload: { aliasId: alias.id, objektId: kanonisk.id } }, 'Marker som samme person', () => setSsConfirm(null)); }}
               style={{ padding: '9px 16px', borderRadius: 9, background: T.bordeaux, color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>Gem</div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Bekræftelse før en part fjernes. Handlingen rammer noget der ikke er synligt fra selve
-  // knappen — hvor mange børn der mister en forælder — så dialogen siger det højt. Teksten bygges
-  // HER, af aktuel familie-state, så den følger med hvis data genhentes mens dialogen står åben.
-  function renderBekraeft() {
-    if (!bekraeft) return null;
-    const pid = recordId!;
-    const u = (familie?.somPartner ?? []).find((x) => x.familyId === bekraeft.familyId);
-    if (!u) return null; // forholdet forsvandt under dialogen — ryddes af effekten nedenfor
-    const udfoer = () => {
-      run({ art: 'sletFamilieLink', subjektType: 'person', subjektId: pid,
-        familyId: bekraeft.familyId, personId: bekraeft.personId, rolle: 'partner' }, 'Fjern part');
-      setBekraeft(null);
-    };
-    return (
-      <div onClick={() => setBekraeft(null)} style={overlay(96)}>
-        <div onClick={(e) => e.stopPropagation()} style={{ width: 420, maxWidth: '100%', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', padding: '18px 20px' }}>
-          <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, marginBottom: 6 }}>Fjern {bekraeft.navn} fra forholdet?</div>
-          <div style={{ fontSize: 13.5, color: T.inkMuted, lineHeight: 1.5, marginBottom: 14 }}>
-            {u.boern.length > 0
-              ? `${u.boern.length} barn/børn i dette forhold mister ${bekraeft.navn} som forælder. Personen slettes ikke — kun tilknytningen.`
-              : 'Personen slettes ikke — kun tilknytningen til dette forhold.'}
-          </div>
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <div onClick={() => setBekraeft(null)} style={btnGhost}>Annullér</div>
-            <div onClick={udfoer} style={{ padding: '9px 16px', borderRadius: 9, background: T.bordeaux, color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>Fjern</div>
           </div>
         </div>
       </div>
@@ -2507,12 +3737,11 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     const pid = recordId!;
     const andre = (familie?.somPartner ?? []).filter((u) => u.familyId !== flytBarn.fraFamilyId);
     const onVael = (tilFamilyId: string) => {
-      run({ art: 'flytBarn', subjektType: 'person', subjektId: pid,
-        familyId: flytBarn.fraFamilyId, tilFamilyId, personId: flytBarn.personId, rolle: flytBarn.rolle }, 'Flyt barn');
-      setFlytBarn(null);
+      void runOgLuk({ art: 'flytBarn', subjektType: 'person', subjektId: pid,
+        familyId: flytBarn.fraFamilyId, tilFamilyId, personId: flytBarn.personId, rolle: flytBarn.rolle }, 'Flyt barn', () => setFlytBarn(null));
     };
     return (
-      <div onClick={() => setFlytBarn(null)} style={overlay(96)}>
+      <div onClick={() => lukVaelger(() => setFlytBarn(null))} style={overlay(96)}>
         <div onClick={(e) => e.stopPropagation()} style={{ width: 420, maxWidth: '100%', maxHeight: '70vh', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <div style={{ padding: '16px 18px 12px' }}>
             <div style={{ fontFamily: T.serif, fontSize: 19, fontWeight: 600, marginBottom: 4 }}>Flyt {flytBarn.navn} til…</div>
@@ -2534,9 +3763,94 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
     );
   }
 
+  // #554 trin 1: et majorats gårde over tid — eller, på et gods, de majorater det har hørt under.
+  // Kun visning; koblingerne rettes endnu uden for redaktionen (trin 2).
+  function renderHoererUnder(side: 'majorat' | 'gaard') {
+    const rows = hoererUnder;
+    // På et gods vises afsnittet kun, når der er noget at vise (et gods uden majorat er det normale).
+    if (side === 'gaard' && Array.isArray(rows) && rows.length === 0) return null;
+    const modpart = (r: HoererUnder) => (side === 'majorat'
+      ? { id: r.gaardId, navn: r.gaardNavn, entity: 'estate' } : { id: r.majoratId, navn: r.majoratNavn, entity: 'majorat' });
+    const kildeTekst = (r: HoererUnder) => r.kilder.map((k) => {
+      const s = sources.find((x) => x.id === k.sourceId);
+      return s ? (s.udgave || s.titel || `Kilde ${s.id}`) : (k.citat || null);
+    }).filter(Boolean).join(' · ');
+    return (
+      <>
+        <div style={sectionHeader(24)}>{side === 'majorat' ? 'Gårde og byejendomme under majoratet' : 'Hører under majorat'}</div>
+        <div style={{ background: T.surfaceGround, border: `1px solid ${T.line}`, borderRadius: 12, padding: '10px 15px' }}>
+          {rows === undefined ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Henter…</div>
+            : rows === 'fejl' ? <div style={{ fontSize: 13.5, color: T.danger }}>Kunne ikke hente koblingerne. (Det betyder ikke, at der ingen er.)</div>
+            : rows.length === 0 ? <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen gårde eller byejendomme er registreret under dette majorat.</div>
+            : sorterHoererUnder(rows, (r) => modpart(r).navn).map((r) => {
+              const m = modpart(r);
+              const kilde = kildeTekst(r);
+              return (
+                <div key={r.relationId} style={{ display: 'flex', alignItems: 'baseline', gap: 12, padding: '7px 0', borderTop: `1px solid ${T.line}` }}>
+                  <span style={{ fontFamily: T.mono, fontSize: 12, color: T.inkSecondary, minWidth: 82 }}>{r.periode || 'periode ukendt'}</span>
+                  <Link href={redaktionPath(m.entity, m.id)} onNavigate={() => openRecord(m.entity, m.id)} style={{ flex: 1, fontSize: 14.5, fontWeight: 600, color: T.bordeaux }}>{m.navn}</Link>
+                  {kilde && <span style={{ fontSize: 12, color: T.inkMuted }}>{kilde}</span>}
+                </div>
+              );
+            })}
+        </div>
+      </>
+    );
+  }
+
   function renderGenericEditor() {
     const ent = ENTITIES.find((e) => e.key === entity);
+    // Et majorat er også en estate-række, så begge sider får godsredigeringen (#555, #554 trin 2).
+    const erGodsSide = entity === 'estate' || entity === 'majorat';
     const db = ENTITY_DB[entity] ?? { type: entity, felt: 'navn' };
+    // #552: familier har (endnu) ingen liste her — familiearket er #556. Indtil da forklarer siden,
+    // hvor familier redigeres, i stedet for at vise en tom liste uden forklaring.
+    if (entity === 'family' && role === 'redaktion') {
+      if (familieArk === 'fejl') return <div style={{ padding: 30, color: T.danger }}>Kunne ikke hente familierne. (Det betyder ikke, at der ingen er.)</div>;
+      if (familieArk === undefined) return <div style={{ padding: 30, color: T.inkMuted }}>Henter familier…</div>;
+      if (!recordId) return <div style={{ padding: 30, color: T.inkMuted }}>Vælg en familie i listen. Søg på en af parternes navne.</div>;
+      const ark = familieArk.find((a) => a.familyId === recordId);
+      if (!ark) return <div style={{ padding: 30, color: T.inkMuted }}>Familie #{recordId} findes ikke.</div>;
+      const info = (id: string) => { const p = persons.find((x) => x.id === id); return { navn: p?.navn ?? `#${id}`, aar: p?.aar ?? '' }; };
+      return (
+        <>
+        {familieHentning === 'fejl' && (
+          <div role="alert" style={foraeldetBjaelke}>
+            <span style={{ flex: 1 }}>Familierne kunne ikke hentes igen. Det, du ser, kan være forældet.</span>
+            <button type="button" onClick={genhentFamilier}>Hent igen</button>
+          </div>
+        )}
+        <FamilieArkVisning
+          key={ark.familyId}
+          ark={ark}
+          tvillinger={(familieTvillinger.get(ark.familyId) ?? []).map((id) => familieArk.find((a) => a.familyId === id)).filter((a): a is FamilieArk => !!a)}
+          personInfo={info}
+          kildeNavn={(id) => { const s = sources.find((x) => x.id === id); return s ? (s.udgave || s.titel || `Kilde ${id}`) : `Kilde ${id}`; }}
+          link={(ent, id, tekst) => <Link href={redaktionPath(ent, id)} onNavigate={() => openRecord(ent, id)} style={{ color: T.bordeaux }}>{tekst}</Link>}
+          kanRedigere
+          run={run}
+          spoerg={spoerg}
+          onTilfoejBarn={(familyId) => setPicker({ kind: 'barn', familyId })}
+          onAendret={genhentFamilier}
+          hentning={familieHentning}
+          onTabt={(linjer) => visFejl('En formular er lukket', 'Oplysningen er ændret eller slettet imens. Det, du havde skrevet, er ikke gemt:', linjer)}
+          sources={sources}
+          kildelisteFejl={kildelisteFejl}
+          dryRun={dryRun}
+        />
+        </>
+      );
+    }
+    if (entity === 'family') return (
+      <div style={{ padding: '24px 30px', maxWidth: 620, fontSize: 14.5, lineHeight: 1.55, color: T.inkSecondary }}>
+        <div style={{ fontFamily: T.serif, fontSize: 22, fontWeight: 600, color: T.ink, marginBottom: 8 }}>Familier</div>
+        Familier redigeres indtil videre inde på personen, under <b>Familie</b>: tilføj barn eller partner, flyt et barn,
+        ret rækkefølge og tillid. Et samlet familieark med begge parter, vielse og alle børn er på vej.
+        <div style={{ marginTop: 14 }}>
+          <Link href={redaktionPath('person', null)} onNavigate={() => goToEntity('person')} style={{ fontWeight: 600, color: T.bordeaux }}>Gå til Personer →</Link>
+        </div>
+      </div>
+    );
     if (!curRecord) return <div style={{ padding: 30, color: T.inkMuted }}>{records.length ? 'Vælg en post.' : 'Ingen liste-kilde for denne entitet endnu.'}</div>;
     return (
       <div style={{ padding: '24px 30px 60px', maxWidth: 760 }}>
@@ -2547,18 +3861,54 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
             <div style={{ fontFamily: T.serif, fontSize: 28, fontWeight: 600, lineHeight: 1.05, marginTop: 2 }}>{curRecord.label}</div>
           </div>
         </div>
-        {showAnno && (
-          <div style={{ marginTop: 16, ...annoBox, fontSize: 13.5, lineHeight: 1.5, color: T.inkSecondary }}>
-            Generiske entiteter har endnu ingen direkte skrive-RPC. Ændringer sendes som <b>forslag til staging</b> (red_suggest) og afventer redaktionel godkendelse. Dedikerede red_*-RPC'er er en follow-up.
-          </div>
-        )}
-        <div style={{ marginTop: 18 }}>
-          <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 5 }}>Primær værdi · {db.felt}</label>
-          <input value={sc('gen:' + entity + ':' + curRecord.id, curRecord.label)} onChange={(e) => setSc('gen:' + entity + ':' + curRecord.id, e.target.value)} style={{ ...inp, background: '#fff' }} />
-          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-            <div onClick={() => run({ art: 'forslag', subjektType: db.type, subjektId: curRecord.id, felt: db.felt, vaerdi: sc('gen:' + entity + ':' + curRecord.id, curRecord.label) }, 'Forslag')} style={{ ...btnGreen, background: T.bordeaux }}>Foreslå ændring</div>
-          </div>
+        {/* #552: før stod her et felt + »Foreslå ændring«, der lovede »afventer redaktionel godkendelse«. Forslaget
+            endte i tabellen suggestion, som ingen skærm læser (forslag er uden for POC; #128). Siden siger nu ærligt,
+            at posten ikke kan rettes her endnu (#555), i stedet for at kvittere for en ændring, der aldrig sker. */}
+        {erGodsSide && role === 'redaktion' ? null : (
+        <div style={{ marginTop: 16, ...annoBox, fontSize: 13.5, lineHeight: 1.5, color: T.inkSecondary }}>
+          {ent?.label ?? 'Posten'} kan endnu ikke rettes her. Indtil videre rettes navne og sammenlægninger uden for
+          redaktionen{HAR_OBJEKT_MATERIALE.has(entity) ? '; billeder kan dog tilføjes og fjernes nedenfor' : ''}.
         </div>
+        )}
+        {erGodsSide && renderHoererUnder(entity === 'majorat' ? 'majorat' : 'gaard')}
+        {erGodsSide && role === 'redaktion' && (
+          <GodsRedigering
+            gods={{ id: curRecord.id, navn: curRecord.label, slags: curRecord.slags ?? null }}
+            side={entity === 'majorat' ? 'majorat' : 'estate'}
+            godser={recCache.estate}
+            foraeldet={godsHentefejl.length > 0}
+            sources={sources}
+            personer={persons}
+            forvalgtPersonId={forvalg && forvalg.estateId === curRecord.id ? forvalg.personId : undefined}
+            revision={godsRevision}
+            run={run}
+            onAendret={(rettet) => godsAendret(curRecord.id, rettet)}
+            onEjerTilfoejet={() => setForvalg(null)}
+            onOpenPerson={(id) => openRecord('person', id)}
+            onSammenlagt={(tilId) => openRecord('estate', tilId)}
+          />
+        )}
+        {erGodsSide && role === 'redaktion' && (
+          <>
+            <div style={sectionHeader(24)}>Ændringshistorik</div>
+            <HistorikPanel key={`estate:${curRecord.id}:${godsRevision}`} personId={curRecord.id} subjektType="estate" onFortryd={fortrydChangeSet} />
+          </>
+        )}
+        {vaabenId != null && (
+          vaabenEjere?.noegle === vaabenNoegle && vaabenEjere?.data
+            ? <VaabenEjere key={vaabenNoegle} vaabenId={vaabenId} data={vaabenEjere.data}
+                onSaet={async (ejerType, ejerId, valgtVaabenId) => {
+                  const res = await run({ art: 'saetVaaben', subjektType: ejerType, subjektId: ejerId,
+                    ejerType, ejerId, vaabenId: valgtVaabenId }, valgtVaabenId ? 'Sæt våben' : 'Fjern våben');
+                  const gemt = !!res?.direkte && !res.dryRun;
+                  if (gemt) setVaabenRevision((v) => v + 1);
+                  return gemt;
+                }} />
+            : <p style={{ fontSize: 13, color: T.inkMuted }}>
+                {vaabenEjere?.noegle === vaabenNoegle && vaabenEjere?.fejl
+                  ? `Kunne ikke hente våbnets ejere. ${vaabenEjere.fejl}` : 'Henter våbnets ejere…'}
+              </p>
+        )}
         {/* Objekt-foto (Slice 0h): kun estate/arms har et materiale-galleri — øvrige generiske
             entiteter (kilder, organisationer, …) har endnu intet naturligt sted at hænge det op. */}
         {HAR_OBJEKT_MATERIALE.has(entity)
@@ -2569,48 +3919,31 @@ function Arbejdsbord({ session, onLogout }: { session: RedSession; onLogout: () 
   }
 
   // ---- Modaler ----
-  function renderWriteModal() {
-    if (!writeView) return null;
-    const w = writeView;
-    return (
-      <div onClick={() => setWriteView(null)} style={overlay(92)}>
-        <div onClick={(e) => e.stopPropagation()} style={{ width: 600, maxWidth: '100%', maxHeight: '80vh', background: T.surfaceRaised, borderRadius: 16, border: '1px solid rgba(34,31,26,.14)', boxShadow: '0 24px 60px rgba(0,0,0,.3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <div style={{ padding: '18px 22px 14px', borderBottom: `1px solid ${T.line}` }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-              <span style={{ width: 9, height: 9, borderRadius: '50%', background: w.error ? '#ff6b6b' : (w.dryRun ? '#e7c98f' : '#1f8a5b') }} />
-              <span style={{ fontFamily: T.serif, fontSize: 21, fontWeight: 600 }}>{w.title}</span>
-            </div>
-            <div style={{ fontSize: 13, color: T.inkMuted, marginTop: 5 }}>{w.direkte ? 'Direkte til evidens-/data-tabellerne (red_*-RPC).' : 'Forslag i staging (red_suggest) — afventer redaktionel godkendelse.'}</div>
-          </div>
-          <div data-scroll style={{ flex: 1, overflowY: 'auto', padding: '14px 22px' }}>
-            {w.error && <div style={{ fontFamily: T.mono, fontSize: 13, lineHeight: 1.5, color: T.danger, whiteSpace: 'pre-wrap' }}>{w.error}</div>}
-            {w.lines.map((ln, i) => (
-              <div key={i} style={{ background: '#2a211c', borderRadius: 9, padding: '11px 13px', marginBottom: 9 }}>
-                <pre style={{ margin: 0, fontFamily: T.mono, fontSize: 12, lineHeight: 1.5, color: '#e7e0d2', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{ln}</pre>
-              </div>
-            ))}
-            {w.done && <div style={{ fontSize: 13.5, color: T.success, fontWeight: 600 }}>✓ Udført.</div>}
-          </div>
-          <div style={{ padding: '14px 22px', borderTop: `1px solid ${T.line}`, display: 'flex', justifyContent: 'flex-end' }}>
-            <div onClick={() => setWriteView(null)} style={{ ...btnGreen, background: T.bordeaux }}>Luk</div>
-          </div>
-        </div>
-      </div>
-    );
+  function renderFejlVindue() {
+    if (!fejlVindue) return null;
+    const w = fejlVindue;
+    return <FejlVindue titel={w.titel} tekst={w.tekst} linjer={w.linjer} onLuk={() => setFejlVindue(null)} />;
   }
 }
 
-// --- delte små stilarter ---
-// »Forstået som …« under Ret læsefejl: én dag som d.m.åååå, et helt år som »år åååå«, ellers et interval.
-function datoForstaaet(min: string | null, max: string | null): string {
-  const kort = (iso: string) => { const [y, m, d] = iso.split('-'); return `${Number(d)}.${Number(m)}.${y}`; };
-  if (min && max && min === max) return kort(min);
-  if (min && max && min.slice(0, 4) === max.slice(0, 4) && min.endsWith('-01-01') && max.endsWith('-12-31')) return `år ${min.slice(0, 4)}`;
-  if (min && max) return `${kort(min)} – ${kort(max)}`;
-  if (min) return `efter ${kort(min)}`;
-  if (max) return `før ${kort(max)}`;
-  return 'uden datogrænser';
+// Fejlvindue (#552): over alle andre overlays (også billedvinduet). Fokus starter på »Luk«; formularen under bliver stående.
+function FejlVindue({ titel, tekst, linjer, onLuk }: { titel: string; tekst: string; linjer: string[]; onLuk: () => void }) {
+  const lukRef = useRef<HTMLButtonElement>(null);
+  const tekstId = useId();
+  return (
+    <Dialog titel={titel} onLuk={onLuk} startFokus={lukRef} oeverst beskrevetAf={tekstId}>
+      <div id={tekstId}>
+        <p style={{ fontSize: 14, margin: '10px 0 0', color: T.danger, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{tekst}</p>
+        {linjer.map((ln, i) => <p key={i} style={{ fontSize: 13, margin: '8px 0 0', color: T.inkMuted }}>{ln}</p>)}
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
+        <button ref={lukRef} type="button" onClick={onLuk}>Luk</button>
+      </div>
+    </Dialog>
+  );
 }
+
+// --- delte små stilarter ---
 
 const inp: React.CSSProperties = { width: '100%', fontSize: 14, color: T.ink, background: '#fff', border: `1px solid ${T.lineStrong}`, borderRadius: 7, padding: '8px 10px', outline: 'none' };
 const lbl: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: T.inkMuted, marginBottom: 4 };
@@ -2625,33 +3958,91 @@ const annoBox: React.CSSProperties = { border: '1px dashed rgba(136,26,51,.4)', 
 // angiver en forbindelse opad. Skriver via red_upsert_fakta (grad) / red_tilbagetraek_fakta (fjern —
 // retract af konklusionen, review 26 HIGH 2) gennem det almindelige `run`/submitChange-flow (dry-run/
 // LIVE respekteres). Selvstændig fetch af nuværende markering (undgår at tråde state gennem editoren).
-function ForaeldreUkendtControl({ personId, run }: { personId: string; run: (c: Change, label: string) => Promise<unknown> }) {
+function ForaeldreUkendtControl({ personId, run, spoerg, sources, kildelisteFejl, dryRun, binder }: {
+  personId: string;
+  run: (c: Change, label: string, options?: { kastKildeFejl?: boolean }) => Promise<{ dryRun: boolean } | undefined>;
+  spoerg: (valg: BekraeftValg) => void;
+  sources: SourceRow[]; kildelisteFejl: boolean; dryRun: boolean;
+  binder: boolean; // redaktionen binder kilden (KildeFelt); medlemmer sender fritekst-forslag som før #389
+}) {
   const [mk, setMk] = useState<ForaeldreUkendtMarkering | null | undefined>(undefined);
   const [grade, setGrade] = useState<string>(GRADE_FORAELDER_UKENDT);
-  const [kilde, setKilde] = useState('');
+  // #389: kildefeltet. Ved genmarkering forudfyldes bog, trykt side og noten fra markeringens citation (aldrig bogens
+  // ord / min vurdering). En markering er altid redaktørens egen citation, så citat_tekst ER noten — bundet eller ej
+  // (aldrig lydløst tab). Anderledes end »Ret oplysning«, hvor en importeret citations citat_tekst er bogens ordlyd.
+  const [kilde, setKilde] = useState<KildeValg>(TOM_KILDE);
+  const [kildeFejl, setKildeFejl] = useState('');
+  const [gemmer, setGemmer] = useState(false);
+  const gemmerRef = useRef(false);
+  // Det, felterne sammenlignes med: den hentede markering, eller det senest gemte (#552).
+  const [start, setStart] = useState<{ grade: string; kilde: KildeValg }>({ grade: GRADE_FORAELDER_UKENDT, kilde: TOM_KILDE });
+  const aendret = binder && (grade !== start.grade || !sammeKilde(kilde, start.kilde));
+  const aendretRef = useRef(aendret);
+  aendretRef.current = aendret;
+  const noegle = `foraeldre-ukendt:${personId}`;
+  const meldGemtHer = useMeldGemt();
+  useUgemt({ noegle, navn: 'Forældre ukendt', aendret, nulstil: () => { setGrade(start.grade); setKilde(start.kilde); } });
   const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
     let alive = true;
     setMk(undefined);
     fetchForaeldreUkendtMarkering(personId)
-      .then((m) => { if (!alive) return; setMk(m); if (m) { setGrade(m.grade || GRADE_FORAELDER_UKENDT); setKilde(m.kilde ?? ''); } })
+      .then((m) => {
+        if (!alive) return;
+        setMk(m); setKildeFejl('');
+        if (!m && !binder) return; // medlemmets felter bliver stående efter en fjernelse, som før
+        const ny = {
+          grade: m?.grade || GRADE_FORAELDER_UKENDT,
+          kilde: binder
+            ? { ...TOM_KILDE, sourceId: m?.kildeSourceId ?? null, sideTrykt: m?.kildeSideTrykt ?? '', note: m?.kilde ?? '' }
+            : { ...TOM_KILDE, note: m?.kilde ?? '' },
+        };
+        if (!aendretRef.current) { setGrade(ny.grade); setKilde(ny.kilde); } // ugemt tekst bliver stående
+        setStart(ny);
+      })
       .catch(() => { if (alive) setMk(null); });
     return () => { alive = false; };
-  }, [personId, reloadKey]);
+  }, [personId, reloadKey, binder]);
   // Genindlæs først når skrivningen er afsluttet (run afventes) — ingen gæt-timer på skrive-latens.
   const genindlaes = () => setReloadKey((k) => k + 1);
+  const klar = (!binder || kildeValgKlar(kilde, sources)) && !gemmer;
   const marker = async () => {
-    await run({ art: 'markerForaeldreUkendt', subjektType: 'person', subjektId: personId, vaerdi: grade, kildeFritekst: kilde.trim() || undefined }, 'Forældre ukendt');
-    genindlaes();
+    if (!klar || gemmerRef.current) return;
+    gemmerRef.current = true; setGemmer(true); setKildeFejl('');
+    try {
+      const res = await run({ art: 'markerForaeldreUkendt', subjektType: 'person', subjektId: personId, vaerdi: grade, ...kildeTilAendring(kilde) },
+        'Forældre ukendt', { kastKildeFejl: true });
+      // En fejlet skrivning og øvetilstand genindlæser ikke: genindlæsningen ville overskrive det, redaktøren har valgt.
+      if (res !== undefined && !res.dryRun) { setStart({ grade, kilde }); genindlaes(); meldGemtHer(noegle); }
+    } catch (e) {
+      setKildeFejl(kildeFejlTekst(String((e as Error)?.message ?? e)) ?? '');
+    } finally {
+      gemmerRef.current = false; setGemmer(false);
+    }
   };
-  const fjern = async () => {
-    if (!mk) return;
-    await run({ art: 'tilbagetraekFakta', subjektType: 'person', subjektId: personId, factId: String(mk.factId) }, 'Fjern forældre-ukendt');
-    genindlaes();
-  };
+  // Den gemte markerings kilde: en bundet citation vises som bog + trykt side (+ note), ellers friteksten som før.
+  const mkBog = mk?.kildeSourceId != null ? sources.find((s) => s.id === mk.kildeSourceId) : undefined;
+  const markeretKilde = mk?.kildeSourceId != null
+    ? [mkBog?.udgave ?? mkBog?.titel ?? `Kilde #${mk.kildeSourceId}`, mk.kildeSideTrykt ? `s. ${mk.kildeSideTrykt}` : null]
+        .filter(Boolean).join(', ') + (mk.kilde ? ` · ${mk.kilde}` : '')
+    : mk?.kilde ?? null;
   const gradeLabel = (g: string) => g === GRADE_FORAELDER_UKENDT ? 'Forælder findes, men er ukendt for os' : 'Bogen forbinder ikke personen opad';
+  // Spørg først. Markeringen og dens kilde er dem, der står på skærmen nu; udfoer rammer præcis dette fakta.
+  const fjern = () => {
+    if (!mk) return;
+    const factId = String(mk.factId);
+    spoerg({
+      titel: 'Fjern oplysningen fra siden?',
+      tekst: <>{bekraeftLinje('Oplysning', 'Forældre ukendt')}{bekraeftLinje('Nuværende værdi', gradeLabel(mk.grade))}{markeretKilde ? bekraeftLinje('Kilde', markeretKilde) : null}</>,
+      knap: 'Fjern oplysningen', fortrydelse: KAN_IKKE_FORTRYDES, farlig: true,
+      udfoer: async () => {
+        const res = await run({ art: 'tilbagetraekFakta', subjektType: 'person', subjektId: personId, factId }, 'Fjern forældre-ukendt');
+        if (res && !res.dryRun) genindlaes();
+      },
+    });
+  };
   return (
-    <div style={{ marginTop: 14, border: `1px solid ${mk ? 'rgba(136,26,51,.25)' : 'rgba(34,31,26,.14)'}`, borderRadius: 11, padding: '12px 14px', background: mk ? '#faf1dc' : T.surfaceGround }}>
+    <div role="group" aria-label="Forældre ukendt" style={{ marginTop: 14, border: `1px solid ${mk ? 'rgba(136,26,51,.25)' : 'rgba(34,31,26,.14)'}`, borderRadius: 11, padding: '12px 14px', background: mk ? '#faf1dc' : T.surfaceGround }}>
       <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.12em', textTransform: 'uppercase', color: T.goldInk, marginBottom: 8 }}>
         Forældre ukendt — kilden forbinder ikke opad
       </div>
@@ -2661,18 +4052,25 @@ function ForaeldreUkendtControl({ personId, run }: { personId: string; run: (c: 
         <>
           {mk && (
             <div style={{ fontSize: 13.5, color: T.inkSecondary, marginBottom: 9, lineHeight: 1.45 }}>
-              Markeret: <b>{gradeLabel(mk.grade)}</b>{mk.kilde ? <> · kilde: <i>{mk.kilde}</i></> : ''}.
+              Markeret: <b>{gradeLabel(mk.grade)}</b>{markeretKilde ? <> · kilde: <i>{markeretKilde}</i></> : ''}.
               Personen viser en kandidat-kolonne (forrige slægtled) i stamtræet.
             </div>
           )}
+          <fieldset disabled={gemmer} style={FELTGRUPPE}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
             <select value={grade} onChange={(e) => setGrade(e.target.value)} style={{ fontFamily: T.sans, fontSize: 13, padding: '6px 8px', borderRadius: 7, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink }}>
               <option value={GRADE_FORAELDER_UKENDT}>Forælder ukendt (findes, men ukendt)</option>
               <option value={GRADE_INGEN_FORBINDELSE}>Ingen forbindelse angivet</option>
             </select>
-            <input value={kilde} onChange={(e) => setKilde(e.target.value)} placeholder="Kilde (fx DAA 1939 s.97)" style={{ flex: 1, minWidth: 160, fontFamily: T.sans, fontSize: 13, padding: '6px 9px', borderRadius: 7, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink }} />
-            <div onClick={marker} style={{ fontSize: 13, fontWeight: 600, color: '#fff', background: T.bordeaux, borderRadius: 7, padding: '7px 13px', cursor: 'pointer' }}>{mk ? 'Opdatér' : 'Markér'}</div>
-            {mk && <div onClick={fjern} style={{ fontSize: 13, fontWeight: 600, color: T.danger, border: '1px solid rgba(138,43,43,.3)', borderRadius: 7, padding: '6px 12px', cursor: 'pointer' }}>Fjern</div>}
+          </div>
+          {binder
+            ? <KildeFelt sources={sources} kildelisteFejl={kildelisteFejl} vaerdi={kilde} onChange={setKilde} fejl={kildeFejl || null} dryRun={dryRun} />
+            : <FritekstKilde vaerdi={kilde} onChange={setKilde} placeholder="Kilde (fx DAA 1939 s.97)"
+                style={{ marginTop: 8, width: '100%', fontFamily: T.sans, fontSize: 13, padding: '6px 9px', borderRadius: 7, border: `1px solid ${T.lineStrong}`, background: T.surfaceRaised, color: T.ink }} />}
+          </fieldset>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 9 }}>
+            <div onClick={() => { void marker(); }} aria-disabled={!klar} style={{ fontSize: 13, fontWeight: 600, color: '#fff', background: T.bordeaux, borderRadius: 7, padding: '7px 13px', cursor: klar ? 'pointer' : 'not-allowed', opacity: klar ? 1 : 0.45 }}>{mk ? 'Opdatér' : 'Markér'}</div>
+            {mk && <button type="button" onClick={fjern} aria-label="Fjern markeringen af forældre ukendt" style={{ fontSize: 13, fontWeight: 600, color: T.danger, background: 'transparent', fontFamily: 'inherit', border: '1px solid rgba(138,43,43,.3)', borderRadius: 7, padding: '6px 12px', cursor: 'pointer' }}>Fjern</button>}
           </div>
         </>
       )}
@@ -2683,7 +4081,7 @@ function ForaeldreUkendtControl({ personId, run }: { personId: string; run: (c: 
 // Forældrefamilie-slot (Problem 2): konkurrerende forældre-påstande for DENNE person. Renderes kun
 // når der findes påstande (typisk efter en tværudgave-konflikt); mirrorer fact-card-oplysnings-listen
 // (kilde-badge + valgt-markering + "vælg denne"). Adjudikation = red_vaelg_foraeldre via run().
-function ForaeldrePaastandeControl({ personId, run, sammeSom }: { personId: string; run: (c: Change, label: string) => Promise<unknown>; sammeSom: SammeSomLink[] }) {
+function ForaeldrePaastandeControl({ personId, run, sammeSom }: { personId: string; run: (c: Change, label: string) => Promise<{ dryRun: boolean } | undefined>; sammeSom: SammeSomLink[] }) {
   const [slot, setSlot] = useState<ForaeldreSlot | null | undefined>(undefined);
   const [egen, setEgen] = useState<BarnFamilie | null>(null); // personens EGEN fødselsfamilie + udgave
   const [rivaler, setRivaler] = useState<{ fraId: string; fam: BarnFamilie }[]>([]);
@@ -2702,13 +4100,13 @@ function ForaeldrePaastandeControl({ personId, run, sammeSom }: { personId: stri
   // Genindlæs først når skrivningen er afsluttet (run afventes) — ingen gæt-timer på skrive-latens.
   const genindlaes = () => setReloadKey((k) => k + 1);
   const vaelg = async (assertionId: number) => {
-    await run({ art: 'vaelgForaeldre', subjektType: 'person', subjektId: personId, payload: { assertionId, konfidens } }, 'Vælg forældrefamilie');
-    genindlaes();
+    const res = await run({ art: 'vaelgForaeldre', subjektType: 'person', subjektId: personId, payload: { assertionId, konfidens } }, 'Vælg forældrefamilie');
+    if (res && !res.dryRun) genindlaes();
   };
   const importer = async (fam: BarnFamilie) => {
-    await run({ art: 'foraeldrePaastand', subjektType: 'person', subjektId: personId,
+    const res = await run({ art: 'foraeldrePaastand', subjektType: 'person', subjektId: personId,
       payload: { barnId: personId, familyId: fam.familyId, sourceId: fam.sourceId ?? undefined, citat: fam.udgave ? `Importeret fra ${fam.udgave} (samme_som)` : undefined } }, 'Importér forældre-påstand');
-    genindlaes();
+    if (res && !res.dryRun) genindlaes();
   };
   const kendteFams = new Set((slot?.paastande ?? []).map((p) => p.familyId));
   // Kun ægte tværudgave-rivaler: anden familie end personens egen, ikke allerede på slottet, OG en
@@ -2780,7 +4178,7 @@ function ForaeldreKonflikterListe({ onOpen }: { onOpen: (personId: string) => vo
         <div style={{ fontSize: 13.5, color: T.inkMuted }}>Ingen forældre-konflikter — alle personer har én afklaret forældrefamilie.</div>
       ) : (
         rows.map((r) => (
-          <Link key={r.factId} href={`/redaktion/person/${r.personId}`} onNavigate={() => onOpen(String(r.personId))}
+          <Link key={r.factId} href={redaktionPersonPath(String(r.personId))} onNavigate={() => onOpen(String(r.personId))}
             style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 13px', marginBottom: 8,
               border: '1px solid rgba(136,26,51,.25)', borderRadius: 10, background: '#faf1dc' }}>
             <span style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux }}>{r.status ?? 'omstridt'}</span>

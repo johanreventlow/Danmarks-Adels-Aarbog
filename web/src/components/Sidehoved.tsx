@@ -1,4 +1,4 @@
-// Sidehovedet (navigation model 2): Personer · Slægter ▾ · Slægtskab, søgefelt på tværs af
+// Sidehovedet (navigation model 2): Personer · Slægter ▾ · Slægtskab · Min side, søgefelt på tværs af
 // slægterne, login og »Redaktion ↗« kun for redaktionen. Menuen åbnes ved klik, Enter eller pil
 // ned — aldrig ved hover. »Historie« vises ikke, før dens sider findes (overdragelsen: kun sider,
 // der findes; ingen »kommer«-punkter).
@@ -16,13 +16,13 @@ import { SlaegterMenu } from './SlaegterMenu';
 import { T } from '../theme';
 import { shadow } from '@daa/theme';
 
-export type HovedpunktAktiv = 'personer' | 'slaegter' | 'slaegtskab' | null;
+export type HovedpunktAktiv = 'personer' | 'slaegter' | 'slaegtskab' | 'minSide' | null;
 
 const MENU_ID = 'slaegter-menu';
 const MOBILMENU_ID = 'mobilmenu';
 
 export function Sidehoved({ aktiv, menuAaben, setMenuAaben, menuKnap, slaegter, senestSlaegt, aktivSlaegt, onVaelgSlaegt,
-  onPersoner, onSlaegtskab, onForside, loggetInd, onLogin, onLogout, visRedaktion, ekstra, sti }: {
+  onPersoner, onSlaegtskab, onMinSide, onForside, loggetInd, onLogin, onLogout, visRedaktion, ekstra, sti }: {
   aktiv: HovedpunktAktiv;
   menuAaben: boolean;
   setMenuAaben: (aaben: boolean, returFokus?: boolean, aabner?: HTMLElement | null) => void;
@@ -33,6 +33,7 @@ export function Sidehoved({ aktiv, menuAaben, setMenuAaben, menuKnap, slaegter, 
   onVaelgSlaegt: (slug: string) => void;
   onPersoner: () => void;
   onSlaegtskab: () => void;
+  onMinSide: () => void;
   onForside: () => void;
   loggetInd: boolean;
   onLogin: () => void;
@@ -69,7 +70,7 @@ export function Sidehoved({ aktiv, menuAaben, setMenuAaben, menuKnap, slaegter, 
   const soegeform = (
     <form role="search" onSubmit={(e) => { e.preventDefault(); navigate(soegPath(q.trim())); setQ(''); setMobilAaben(false); }} style={{ display: 'flex' }}>
       <label htmlFor="sidehoved-soeg" style={{ position: 'absolute', left: -9999 }}>Søg i Aarbogen</label>
-      <input id="sidehoved-soeg" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Søg person i Aarbogen"
+      <input id="sidehoved-soeg" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Søg navn eller årstal"
         style={{ width: smal ? '100%' : 240, maxWidth: '100%', fontFamily: T.sans, fontSize: 14, lineHeight: '20px', padding: smal ? '12px 14px' : '10px 14px', borderRadius: 11, border: `1px solid ${T.lineStrong}`, background: T.surfaceGround, color: T.ink }} />
     </form>
   );
@@ -100,7 +101,7 @@ export function Sidehoved({ aktiv, menuAaben, setMenuAaben, menuKnap, slaegter, 
             onClick={() => { if (menuAaben) setMenuAaben(false); else setMobilAaben((a) => !a); }}
             style={{ flex: 'none', width: 44, height: 44, borderRadius: 11, border: `1px solid ${T.lineStrong}`, background: (mobilAaben || menuAaben) ? T.bordeauxTint : T.surfaceRaised, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
             <svg width={20} height={20} viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke={T.ink} strokeWidth={1.6} strokeLinecap="round">
-              <path d={mobilAaben ? 'M5 5l10 10M15 5 5 15' : 'M3 6h14M3 10h14M3 14h14'} />
+              <path d={(mobilAaben || menuAaben) ? 'M5 5l10 10M15 5 5 15' : 'M3 6h14M3 10h14M3 14h14'} />
             </svg>
           </button>
         </div>
@@ -117,6 +118,7 @@ export function Sidehoved({ aktiv, menuAaben, setMenuAaben, menuKnap, slaegter, 
                 <svg width={12} height={12} viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"><path d="M5 7.5 10 13l5-5.5" /></svg>
               </button>
               <Link href="/slaegtskab" onNavigate={lukOg(onSlaegtskab)} aria-current={aktiv === 'slaegtskab' ? 'page' : undefined} style={mobilPunkt(aktiv === 'slaegtskab')}>Slægtskab</Link>
+              <Link href="/min-side" onNavigate={lukOg(onMinSide)} aria-current={aktiv === 'minSide' ? 'page' : undefined} style={mobilPunkt(aktiv === 'minSide')}>Min side</Link>
             </nav>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, borderTop: `1px solid ${T.line}`, paddingTop: 14 }}>
               {logind}
@@ -148,6 +150,7 @@ export function Sidehoved({ aktiv, menuAaben, setMenuAaben, menuKnap, slaegter, 
             </svg>
           </button>
           <Link href="/slaegtskab" onNavigate={onSlaegtskab} aria-current={aktiv === 'slaegtskab' ? 'page' : undefined} style={punkt(aktiv === 'slaegtskab')}>Slægtskab</Link>
+          <Link href="/min-side" onNavigate={onMinSide} aria-current={aktiv === 'minSide' ? 'page' : undefined} style={punkt(aktiv === 'minSide')}>Min side</Link>
         </nav>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
           {soegeform}

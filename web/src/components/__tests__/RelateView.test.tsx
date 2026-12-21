@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { buildModel, type AppPerson } from '@daa/core';
 import { describe, expect, it, vi } from 'vitest';
@@ -55,6 +55,20 @@ describe('RelateView', () => {
     expect(screen.queryByText(/Livsdatoer ikke angivet/)).toBeNull();
   });
 
+  it('resultat: forbindelsen mellem trinene står i ord, begge veje (#444 §2)', () => {
+    vis({ relA: '1', relB: '4' });
+    const vej = within(screen.getByRole('list', { name: 'Vejen, trin for trin' }));
+    // Fællesanen Otto og sønnen Otto d.y. hedder det samme, så »søn af Otto Reventlow« står to gange.
+    expect(vej.getAllByText('søn af Otto Reventlow')).toHaveLength(2);
+    expect(vej.getByText('datter af Friedrich Reventlow')).toBeTruthy();
+    cleanup();
+    vis({ relA: '4', relB: '1' });
+    const op = within(screen.getByRole('list', { name: 'Vejen, trin for trin' }));
+    expect(op.getByText('far til Magdalena Sophia Reventlow')).toBeTruthy();
+    expect(op.getByText('far til Friedrich Reventlow')).toBeTruthy();
+    expect(op.getByText('far til Otto Reventlow')).toBeTruthy();
+  });
+
   it('personvælgeren: skriv, piletast, Enter vælger og bevarer den anden plads', () => {
     const { p } = vis({ relB: '4' });
     const felt = screen.getByRole('combobox', { name: 'Første person' });
@@ -99,14 +113,14 @@ describe('RelateView', () => {
     vis({ relA: '1', relB: '4' });
     const res = screen.getByRole('region', { name: 'Resultat' });
     expect(within(res).getByRole('heading', { level: 2 }).textContent).toBe('SandsynligvisOldefar & oldebarn');
-    expect(within(res).getByText(/Fælles ane: Otto Reventlow\. Tre slægtled\./)).toBeTruthy();
+    expect(within(res).getByText(/Fælles ane: Otto Reventlow\. Tre slægtled ned fra Otto Reventlow til \S.*\./)).toBeTruthy();
     const vej = within(res).getByRole('list', { name: 'Vejen, trin for trin' });
     const trin = within(vej).getAllByRole('link');
     expect(trin.map((a) => a.getAttribute('href'))).toEqual(['/person/1', '/person/2', '/person/3', '/person/4']);
     expect(trin[0].textContent).toContain('Fælles ane · Første person');
     expect(trin[3].textContent).toContain('Anden person');
     const led = within(vej).getByText('formodet led');
-    expect((led.previousElementSibling as HTMLElement).style.borderLeft).toContain('dashed');
+    expect((led.parentElement!.previousElementSibling as HTMLElement).style.borderLeft).toContain('dashed');
     expect(within(res).getByRole('link', { name: 'Vis fælles ane i stamtræet' }).getAttribute('href')).toBe('/slaegt/reventlow/stamtrae?fokus=1');
   });
 
@@ -155,6 +169,47 @@ describe('RelateView', () => {
   it('ingen fælles ane: »Aarbogen viser ingen forbindelse«, ikke »ikke i familie«', () => {
     vis({ relA: '1', relB: '9' });
     expect(screen.getByRole('heading', { name: 'Aarbogen viser ingen forbindelse' })).toBeTruthy();
+  });
+
+  describe('ingen fælles ane: tre visninger (#444 §2)', () => {
+    const FALD = 'Aarbogen viser ingen fælles ane for Otto Reventlow og Hans Holck. Forbindelsen regnes kun gennem forældre og børn, som bogen angiver dem; ægteskab tæller ikke.';
+    const medLinjer = (byPerson: Record<string, string[]>): Model => ({
+      ...model,
+      lineage: { byPerson, list: [], navn: { n: 'Den nordlige linje', s: 'Den sydlige linje' } },
+    }) as Model;
+
+    it('ægtefæller: overskriften »Ægtefæller« og kort tekst uden »ægteskab tæller ikke«', () => {
+      const m = { ...model, indexes: { ...model.indexes, spousesBy: { ...model.indexes.spousesBy, '9': [{ id: '1', name: 'Otto Reventlow' }] } } } as Model;
+      vis({ model: m, relA: '1', relB: '9' });
+      expect(screen.getByRole('heading', { name: 'Ægtefæller' })).toBeTruthy();
+      expect(screen.getByText('Aarbogen viser ingen fælles ane for Otto Reventlow og Hans Holck.')).toBeTruthy();
+      expect(screen.queryByText(/ægteskab tæller ikke/)).toBeNull();
+    });
+
+    it('forskellige linjer: samme overskrift som før og linjerne nævnt', () => {
+      vis({ model: medLinjer({ '1': ['n'], '9': ['s'] }), relA: '1', relB: '9' });
+      expect(screen.getByRole('heading', { name: 'Aarbogen viser ingen forbindelse' })).toBeTruthy();
+      expect(screen.getByText('Otto Reventlow hører til den nordlige linje og Hans Holck til den sydlige linje. Aarbogen viser ikke, hvordan linjerne hænger sammen.')).toBeTruthy();
+      expect(screen.queryByText(/ægteskab tæller ikke/)).toBeNull();
+    });
+
+    it('samme linje: uændret tekst som før', () => {
+      vis({ model: medLinjer({ '1': ['n'], '9': ['n'] }), relA: '1', relB: '9' });
+      expect(screen.getByRole('heading', { name: 'Aarbogen viser ingen forbindelse' })).toBeTruthy();
+      expect(screen.getByText(FALD)).toBeTruthy();
+    });
+
+    it('uden linjer: uændret tekst som før', () => {
+      vis({ relA: '1', relB: '9' });
+      expect(screen.getByText(FALD)).toBeTruthy();
+    });
+
+    it('beslægtede ægtefæller: resultatet er uændret (fælles ane vises, ingen »Ægtefæller«)', () => {
+      const m = { ...model, indexes: { ...model.indexes, spousesBy: { ...model.indexes.spousesBy, '4': [{ id: '1', name: 'Otto Reventlow' }] } } } as Model;
+      vis({ model: m, relA: '1', relB: '4' });
+      expect(screen.queryByRole('heading', { name: 'Ægtefæller' })).toBeNull();
+      expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Sandsynligvis' + 'Oldefar & oldebarn');
+    });
   });
 
   it('ukendt id i linket: siges ved feltet, intet resultat', () => {

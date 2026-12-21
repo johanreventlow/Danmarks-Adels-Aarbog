@@ -93,6 +93,11 @@ Verificér altid: antal poster ≈ forventet, og at `nr` er sammenhængende per 
 > (`scripts/evidence_runner.py`; `docs/evidensbaseret-genimport/`). 1939-udgaven
 > (`work_1939_stamtavle/`) har ingen levende og må læses. Er du i tvivl, så stop og spørg.
 
+Kørselsscriptet `scripts/run_evidence_43b.py`: `--out` er stien til **én resultatfil** (JSON, skrives
+atomisk med 0600), ikke en mappe (#424). Det står her og ikke i scriptets hjælpetekst, fordi scriptet
+indgår i `runner_code_sha256` (`build_43b_manifest.py`): en ændring af filen giver `RUNNER_CODE_DRIFT`
+for godkendte manifester.
+
 For **hver** post i `posts.json`, udtræk **kun struktureret rygrad** til JSON
 efter skemaet i `references/extraction-schema.json`. Kør ét nummer ad gangen
 (lille kontekst = mindre drift). Default-model **Sonnet**; dispatch i batches

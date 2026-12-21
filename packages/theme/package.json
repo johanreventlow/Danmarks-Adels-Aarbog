@@ -5,5 +5,5 @@
   "type": "module",
   "exports": { ".": "./src/index.ts" },
   "scripts": { "test": "vitest run", "typecheck": "tsc --noEmit" },
-  "devDependencies": { "vitest": "^3.0.0", "typescript": "^5.5.3" }
+  "devDependencies": { "vitest": "^4.1.11", "typescript": "^5.5.3" }
 }

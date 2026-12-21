@@ -966,7 +966,9 @@ REASONS_1939 = {"no_published_persona", "principal_living", "same_as_partner_liv
 def test_the_reason_sets_are_per_policy():
     """Trin 6c-1 Task 5: årsagerne er politikkens egne (spec 6c-1 §4.3, Codex fund 5)."""
     assert {k: set(v) for k, v in evidence_runner.EXCLUSION_REASONS.items()} == {
-        "exclusion-2018-20-v1": REASONS_2018_20, "exclusion-1939-v1": REASONS_1939}
+        "exclusion-2018-20-v1": REASONS_2018_20, "exclusion-1939-v1": REASONS_1939,
+        # 7b L1a Task 10: v2 = v1 + årstalsreglen (nærmere i test_eligibility_politik_v2.py).
+        "exclusion-2018-20-v2": REASONS_2018_20 | {"tekstaar_over_doedsgraense"}}
 
 
 def ledger_1939(**rows):

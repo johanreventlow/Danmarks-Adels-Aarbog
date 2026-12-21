@@ -58,21 +58,26 @@ export async function fetchPresensGrundlag(): Promise<PresensGrundlag> {
 // (= visning_fuldt_navn, som allerede har efternavnet indbagt og derfor ikke kan bruges til
 // "øvrige rækker"-formatet uden det).
 //
-// `tilgiftet` (valgfri): sand for en gift-ind kvinde hvis titel/efternavn er OVERSKREVET med
-// ægtefællens (uafhængigt af om hun selv har en registreret fødeidentitet at vise) — styrer ALENE
-// om "øvrige rækker"-formatet skal medtage efternavnet (ellers udelades det format normalt). Var
-// tidligere overloadet på `fodt`s tilstedeværelse, hvilket lod de to formater komme i uoverens-
-// stemmelse for en gift-ind kvinde UDEN registreret pigenavn (formatAnkerNavn viste stadig
-// efternavnet, formatAndetNavn tabte det — reviewfund 2026-07-24). Se mapPresensNavneDele.
+// `tilgiftet` (valgfri): sand for en ingift enke, hvis titel/efternavn er OVERSKREVET med den afdøde
+// ægtefælles — styrer ALENE om "øvrige rækker"-formatet skal medtage efternavnet (ellers udelades
+// det normalt). Holdes adskilt fra `fodt` i formaterne (reviewfund 2026-07-24), selv om enkeformen
+// i dag kræver fødeidentitet, så tilgiftet aldrig sættes uden fodt. Se mapPresensNavneDele.
 //
-// `fodt` (valgfri): gift-ind kvinder tager ægtefællens køns-bøjede titel + efternavn i BEGGE
-// formater (inkl. efternavn i det ellers efternavn-løse "øvrige rækker"-format), med egen
-// fødeidentitet i en født-klausul — "Lensgrevinde Ingrid Reventlow, født Mortensen" (fundet ved
-// bruger-verifikation 2026-07-24). Tom/manglende eget efternavn giver INGEN født-klausul (intet at
-// vise), men `tilgiftet` forbliver sand — efternavnet skal stadig med. Se mapPresensNavneDele.
+// `fodt` (valgfri): KUN en ingift ENKE (ægtefællen død) tager hans køns-bøjede titel + efternavn i
+// BEGGE formater, med egen fødeidentitet i en født-klausul — "Lensgrevinde Ingrid Reventlow, født
+// Mortensen" (bruger-verifikation 2026-07-24). Lever manden, står hun under sit eget navn, som
+// stamtavlen skriver det: "g. m. Anna Hansen" (projektejeren 30/11 — reglen var vågnet for alle
+// ingifte, da køn blev udfyldt 27-29/11). Uden registreret fødeidentitet ingen enkeform (fail-
+// closed: ellers "Lensgrevinde Anna Hansen Reventlow" uden »født«). Se mapPresensNavneDele.
 export type PresensNavneDele = { navn: string; titel: string; efternavn: string; fodt?: string; tilgiftet?: boolean };
 
-type RawNavneDele = { id: number | string; visning_navn: string | null; visning_efternavn: string | null; koen?: string | null };
+type RawNavneDele = {
+  id: number | string;
+  visning_navn: string | null;
+  visning_efternavn: string | null;
+  koen?: string | null;
+  levende?: boolean | null;
+};
 
 // BEVIDST IKKE person.visning_titel (den cachede visnings-kolonne): faktatypen 'titel' er i praksis
 // et bredt "titler og hverv"-felt (militærgrad, hofembede, akademisk grad, ordensbånd, gods-
@@ -130,20 +135,22 @@ export function mapPresensNavneDele(
     const egetEfternavn = p.visning_efternavn ?? '';
     const dele: PresensNavneDele = { navn: p.visning_navn ?? '', titel: egenTitel, efternavn: egetEfternavn };
 
-    // Gift-ind kvinde: ægtefællens køns-bøjede rang + efternavn overtages som visnings-titel,
-    // egen fødeidentitet flyttes til en "født"-klausul (bruger-verifikation 2026-07-24, se øverst).
+    // Ingift enke: den afdøde ægtefælles køns-bøjede rang + efternavn overtages som visnings-titel,
+    // egen fødeidentitet flyttes til en "født"-klausul (se øverst). Lever manden (eller er det ukendt,
+    // levende = null), står hun under eget navn — fail-closed. Uden fødeidentitet ingen enkeform.
     if (p.koen === 'kvinde') {
       const aegtefaelleId = aegtefaelleIdById.get(id);
       const aegtefaelle = aegtefaelleId != null ? personById.get(aegtefaelleId) : undefined;
       const aegtefaelleTitel = aegtefaelleId != null ? titelById.get(aegtefaelleId) : undefined;
       const feminiseret = aegtefaelleTitel ? feminiserTitel(aegtefaelleTitel) : null;
-      if (feminiseret && aegtefaelle?.visning_efternavn) {
+      const foede = foedenavnById.get(id) ?? egetEfternavn;
+      const fodt = fodtKlausul(egenTitel, foede);
+      if (feminiseret && aegtefaelle?.visning_efternavn && aegtefaelle.levende === false && fodt) {
         dele.titel = feminiseret;
         dele.efternavn = aegtefaelle.visning_efternavn;
         dele.tilgiftet = true;
-        const foede = foedenavnById.get(id) ?? egetEfternavn;
-        dele.fodt = fodtKlausul(egenTitel, foede);
-        if (dele.fodt) dele.navn = udenSlaegtsnavnTilSidst(dele.navn, foede);
+        dele.fodt = fodt;
+        dele.navn = udenSlaegtsnavnTilSidst(dele.navn, foede);
       }
     }
     out[id] = dele;
@@ -227,7 +234,7 @@ export async function fetchPresensNavneDele(ids: string[], erSkiltPar: ErSkiltPa
   const aegtefaelleIds = [...new Set([...aegtefaelleIdById.values()].map(Number))];
   const alleIds = [...new Set([...numIds, ...aegtefaelleIds])];
   const [personer, adelsTitelFakta, foedenavnFakta] = await Promise.all([
-    getAll<RawNavneDele>(() => supabase.from('person').select('id,visning_navn,visning_efternavn,koen').in('id', alleIds).order('id')),
+    getAll<RawNavneDele>(() => supabase.from('person').select('id,visning_navn,visning_efternavn,koen,levende').in('id', alleIds).order('id')),
     fetchAdelsTitelFakta(alleIds),
     fetchFaktaVaerdier('fødenavn', alleIds),
   ]);

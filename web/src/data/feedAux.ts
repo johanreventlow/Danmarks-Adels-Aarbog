@@ -25,9 +25,12 @@ export function buildWebFeedAux(estates: EstateItem[] | null, arms: ArmsItem[] |
 export { buildFeedBioSubjectIds } from './forside/kilder';
 
 // Prod 2026-11-21: bio-RPC'en koster ~10 ms pr. id som gæst (loft 3 s). 200 id'er à 9 parallelt → 7/9 afbrudt;
-// 50 id'er à 3 parallelt → maks 1,4 s pr. kald, ~10 s samlet. Server-side optimering følger separat.
-export const FEED_BIO_IN_CHUNK = 50;
-export const FEED_BIO_PARALLEL = 3;
+// 50 id'er à 3 parallelt → maks 1,4 s pr. kald, ~10 s samlet.
+// Prod 2026-12-03 (efter #422 vej 1): ~0,4 s fast pr. kald + ~3 ms pr. id (1 id 0,4 s, 100 id'er 0,7 s). Med en høj fast
+// pris er få, større kald billigst: 1.255 id'er à 100 × 2 → 13 kald, ~3,7 s, langsomste 0,9 s (50 × 3: 26 kald, 4,3-5,9 s).
+// Færre samtidige kald skåner også databasen, når forside-filen bygges, mens browsere henter (#607 pkt 1c, #422).
+export const FEED_BIO_IN_CHUNK = 100;
+export const FEED_BIO_PARALLEL = 2;
 
 // Biografierne til feedet og om de er hentet komplet. `komplet: false` betyder, at mindst én bid blev ved med at
 // ramme gæsternes 3 s-loft (prod 24/11: 7 af 456 bid-kald); de andre bidders biografier er med. Et ufuldstændigt

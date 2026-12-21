@@ -1,4 +1,4 @@
-import os, sys, io, tempfile, contextlib, unittest
+import os, sys, io, json, collections, subprocess, tempfile, contextlib, unittest, hashlib
 sys.path.insert(0, os.path.dirname(__file__))
 import segment
 
@@ -383,6 +383,561 @@ class TestStoejregel(unittest.TestCase):
     def test_ukendt_stoejregel_afvises(self):
         with self.assertRaises(ValueError):
             segment.is_noise(["x"], 0, "overalt")
+
+
+# ---------------------------------------------------------------------------------------------
+# Generel stamtavleprofil (2018-20-r2): opdigtet tekst, der kun efterligner strukturen i bogens
+# nyere slægtsafsnit (små linjeoverskrifter, en linje kendt fra sidehovedet, kuld i én-linjes-
+# overskrift, sidehoveder, efterskrift med unummererede poster og billedtekst). Ingen bogtekst.
+# ---------------------------------------------------------------------------------------------
+R2_OPDIGTET = "\n".join([
+    "### PAGE 10 ###",
+    "                                    von PRØVESTED",
+    "",
+    "                                          IV",
+    "                                  Den prøvende linje",
+    "",
+    "                                    Første slægtled",
+    "           1.        Anna von Prøvested – Nævnt 1300 som vidne.",
+    "",
+    "                                    Andet slægtled",
+    "",
+    "                     Til denne generation hørte formentlig:",
+    "",
+    "           2.        Bent – Nævnt 1320. – 2 sønner: Tredje slægtled,",
+    "                     I, nr. 4-5.",
+    "           3.        Carl – Nævnt 1322.",
+    "",
+    "                                Tredje slægtled, I, nr. 4-5",
+    "                          Bent von Prøvesteds sønner med NN (se nr. 2):",
+    "",
+    "           4.        Dorte – Nævnt 1350, var",
+    "",
+    "",
+    "### PAGE 11 ###",
+    "           von Remtest – von Prøvested – iv linje",
+    "",
+    "                     vidne ved et opdigtet salg,",
+    "                     von Remtest nævnes også her.",
+    "           5.        Erik – Nævnt 1352.",
+    "",
+    "                                          II",
+    "                     af første ægteskab med Gerda Opdigt:",
+    "",
+    "           6.        Frida – Nævnt 1360.",
+    "           7.        Gorm – Nævnt 1362.",
+    "",
+    "                     Endvidere forekommer følgende medlemmer af slægten:",
+    "",
+    "                     Ulla von Prøvested – Nævnt 1400 som opdigtet vidne.",
+    "",
+    "                     Vagn von Prøvested – Nævnt 1410, fik et opdigtet",
+    "                     len.",
+    "",
+    "",
+    "                                   Opdigtet segl",
+    "                                      (IV, 2)",
+    "",
+    "### PAGE 12 ###",
+    "                                          V",
+    "                                  Den afprøvede linje",
+    "",
+    "                                    Første slægtled",
+    "           1.        Hans – Nævnt 1450.",
+    "           2.        Inge – Nævnt 1452.",
+    "",
+    "### PAGE 13 ###",
+    "                                          VI",
+    "                                   von EKSEMPELSTED",
+    "",
+    "                                    Første slægtled",
+    "           1.        Jens von Eksempelsted – Nævnt 1500.",
+    "",
+    "                                    Andet slægtled",
+    "                     Jens von Eksempelsteds børn med NN (se nr. 1):",
+    "           2.        Karen – Nævnt 1530.",
+    "           ? 3.      Lars – Nævnt 1532, var",
+    "",
+    "### PAGE 14 ###",
+    "           von Remtest – von Eksempelsted – VI linje",
+    "",
+    "                     endnu væbner.",
+    "           4.        Mette – Nævnt 1534.",
+])
+R2_FACIT = {"poster": 13, "unummererede": 2, "IV": 7, "V": 2, "VI": 4}
+
+
+SYNTETISKE_KLASSIFIKATIONER = {
+    "034d9e4d1904ada296882529e83725b64cb30cd7df84f2d4a23a2d7825020342": "slaegtled",
+    "03853af96fe613928e1e0a7c488363eef013c9f1ba44fd668abd2951e228dbb5": "efterskrift",
+    "28e4547575f7eaa85e5b40a0e5bafc12618c34d2328ae7c718154b3a6df638e0": "tekst",
+    "39617d25777f3ab56a0db3f1088d48d5b97d489b1894d8be3154256ccd1651cd": "aegteskab",
+    "4845a8734d7ea009ceb7915972abef590dc0525d097dc1b4547c3a0a309c5684": "tekst",
+    "5166d71308524b17ad5daa9c97b13502bba305cce50c646015d66f97277035bf": "tekst",
+    "5adb48b0e720ca7f71acb0ed27f29a9c7eafee99fb64795e0058ea58b5cdcefd": "tekst",
+    "5c506b074e4a1715f7fdc5ca030e1945cbdc64340978bcb07cf572682f011206": "aegteskab",
+    "6e488683d7b199033ffc29333e31c50b80b9e3d2e5cb8fdce1524c8fd6f6c4d8": "tekst",
+    "7b9219c82d4a4dcbfdb24cf607153013c631c07a02d3adbf1bddf6654cd4c6b2": "gruppeindledning",
+    "8a7f2a35a5ae2b90cf4dced3e75adedb5b548f04ad00d9dfe5551bb426bf6c28": "gruppeindledning",
+    "a7bcb29ffd805a386a98550db91b7b41df084a5d9fb4212e0c15dbfd90e36d72": "gruppebeskrivelse",
+    "cdc38feba18f999cd6eb437c47572df6e02ad8e1d426747a97ab47d9c21eb0d1": "gruppebeskrivelse",
+    "d0d476e53c6ec585e179b611fa69a5394f317ca287c3161041f62a35bbc991d5": "slaegtled_kuld",
+    "d34860df15f51009197d3844948172bf56615b8ff2a16c2b792ee9ce44974d7a": "gruppebeskrivelse",
+    "f21fcfacdc40778eaf6e2ab8aa5f322482e5a813a1c91a3d7d875dce78310dc0": "tekst",
+    "f57019e1b0ddfbaa0dc2e24808868ce5d7892bc3556ce4a8bb92eb7b1afd9c9b": "slaegtled",
+}
+
+
+def sha_af(linje):
+    return hashlib.sha256(segment.norm(linje).encode("utf-8")).hexdigest()
+
+
+# Fixturets billedtekster efter efterskriften (kandidatlågen gælder også efterskriften).
+SYNTETISKE_KLASSIFIKATIONER[sha_af("Opdigtet segl")] = "billedtekst"
+SYNTETISKE_KLASSIFIKATIONER[sha_af("(IV, 2)")] = "billedtekst"
+
+
+def profil_r2(klassifikationer=None):
+    """Produktionsprofilen + de syntetiske fixture-klassifikationer (aldrig i produktionsfilen)."""
+    profile = segment.UDGAVE_PROFILER["2018-20-r2"]
+    return {
+        **profile,
+        "strukturklassifikationer": {
+            **profile["strukturklassifikationer"],
+            **SYNTETISKE_KLASSIFIKATIONER,
+            **(klassifikationer or {}),
+        },
+    }
+
+
+def segment_r2(text, klassifikationer=None):
+    profile = profil_r2(klassifikationer)
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        return segment.segmenter_stamtavle_generel(
+            text.split("\n"), profile)
+
+
+def efter_linje(text, anker, *nye):
+    lines = text.split("\n")
+    i = next(k for k, l in enumerate(lines) if anker in l)
+    return "\n".join(lines[:i + 1] + list(nye) + lines[i + 1:])
+
+
+class TestStamtavleGenerel(unittest.TestCase):
+    """Task 9 (7b L1a): generel segmenteringsprofil. Linjens romertal kendes fra overskriften
+    eller sidehovedet, aldrig fra et løst romertal; en ulæst overskrift stopper kørslen."""
+
+    def test_profil_r2_taeller_opdigtet(self):
+        posts, rapport = segment_r2(R2_OPDIGTET)
+        self.assertEqual(segment.afvigelser_fra_facit(rapport, R2_FACIT), [])
+        self.assertEqual((rapport["poster"], rapport["unummererede"]), (13, 2))
+        self.assertEqual(rapport["pr_linje"], {"IV": 7, "V": 2, "VI": 4})
+        self.assertEqual(rapport["linje_via"], {"IV": "overskrift", "V": "overskrift", "VI": "sidehoved"})
+        self.assertEqual((rapport["kontekstlinjer"], rapport["uplacerede_linjer"]), (2, 2))
+        nummererede = [p for p in posts if p["postklasse"] == "nummereret"]
+        self.assertEqual([p["lokal_id"] for p in nummererede],
+                         [f"IV.{n}" for n in range(1, 8)] + ["V.1", "V.2"]
+                         + [f"VI.{n}" for n in range(1, 5)])
+        by = {p["lokal_id"]: p for p in nummererede}
+        # Sidehovedet er støj, men en støjlignende linje midt på siden er prosa (noise_rule page_header).
+        self.assertEqual(by["IV.4"]["raw_text"],
+                         "Dorte – Nævnt 1350, var vidne ved et opdigtet salg, von Remtest nævnes også her.")
+        self.assertEqual(by["IV.4"]["sider"], "10-11")
+        # En henvisning i prosaen (»Tredje slægtled, / I, nr. 4-5.«) er ingen overskrift.
+        self.assertIn("Tredje slægtled, I, nr. 4-5.", by["IV.2"]["raw_text"])
+        self.assertEqual(by["IV.3"]["raw_text"], "Carl – Nævnt 1322.")
+        self.assertEqual(by["IV.7"]["aegteskab_kontekst"], "af første ægteskab med Gerda Opdigt")
+        self.assertEqual(by["VI.3"]["raw_text"], "Lars – Nævnt 1532, var endnu væbner.")
+        self.assertTrue(by["VI.3"]["usikker"])
+        self.assertEqual((by["VI.4"]["slaegtled"], by["VI.4"]["slaegtled_lokal"]), ("Andet", 2))
+        # Efterskriften afgrænser IV.7; de unummererede er hvert sit afsnit uden billedteksten.
+        self.assertEqual(by["IV.7"]["raw_text"], "Gorm – Nævnt 1362.")
+        unum = [p for p in posts if p["postklasse"] == "unummereret"]
+        self.assertEqual([(p["linje"], p["efter_lokal_id"], p["unummereret_nr"], p["lokal_id"], p["nr"])
+                          for p in unum], [("IV", "IV.7", 1, None, None), ("IV", "IV.7", 2, None, None)])
+        self.assertEqual(unum[1]["raw_text"], "Vagn von Prøvested – Nævnt 1410, fik et opdigtet len.")
+        self.assertNotIn("segl", " ".join(p["raw_text"] for p in posts))
+
+    def test_kuld_ikke_linje(self):
+        posts, rapport = segment_r2(R2_OPDIGTET)
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        # Romertallet i én-linjes-overskriften og det løse »II« er kuld, ikke linjer.
+        self.assertEqual([(by[k]["linje"], by[k]["slaegtled"], by[k]["kuld"]) for k in ("IV.4", "IV.5", "IV.6")],
+                         [("IV", "Tredje", "I"), ("IV", "Tredje", "I"), ("IV", "Tredje", "II")])
+        self.assertNotIn("I", rapport["pr_linje"])
+        self.assertNotIn("II", rapport["pr_linje"])
+        # Et højere niveau annullerer de lavere: nyt slægtled nulstiller kuld og ægteskab.
+        self.assertEqual((by["VI.2"]["kuld"], by["VI.2"]["aegteskab_kontekst"]), (None, None))
+        self.assertIsNone(by["IV.4"]["aegteskab_kontekst"])
+        # Et romertal lig den aktive linje er aldrig en ny linje, heller ikke via sidehovedet.
+        lines = R2_OPDIGTET.split("\n")
+        i = next(k for k, l in enumerate(lines) if l.strip() == "VI")
+        tekst = "\n".join(lines[:i + 4] + ["                                          VI"] + lines[i + 4:])
+        posts2, rapport2 = segment_r2(tekst)
+        self.assertEqual(rapport2["pr_linje"], {"IV": 7, "V": 2, "VI": 4})
+        self.assertEqual(next(p for p in posts2 if p["lokal_id"] == "VI.1")["kuld"], "VI")
+
+    def test_sidehovedmatcher_er_profilejet(self):
+        tekst = R2_OPDIGTET.replace(
+            "von Remtest – von Eksempelsted – VI linje",
+            "PRØVESTED – EKSEMPEL – VI linje",
+        )
+        posts, rapport = segment_r2(tekst)
+        self.assertEqual(rapport["pr_linje"], {"IV": 7, "V": 2, "VI": 4})
+        self.assertEqual(rapport["linje_via"]["VI"], "sidehoved")
+        self.assertEqual(next(p for p in posts if p["lokal_id"] == "VI.1")["linje"], "VI")
+
+    def test_klassificeret_overskrift_bruger_type_og_nulstiller_kontekst(self):
+        tekst = efter_linje(
+            R2_OPDIGTET,
+            "6.        Frida",
+            "                          Prøvegruppens børn med NN",
+        )
+        posts, rapport = segment_r2(tekst)
+        events = {i: art for i, art, _ in segment.stamtavle_forloeb(
+            tekst.split("\n"), profil_r2()
+        )}
+        kandidat_i = next(i for i, line in enumerate(tekst.split("\n"))
+                          if line.strip() == "Prøvegruppens børn med NN")
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        self.assertEqual(rapport["ulaeste_overskrifter"], [])
+        self.assertEqual(events[kandidat_i], "gruppebeskrivelse")
+        self.assertEqual(by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
+        self.assertEqual((by["IV.7"]["kuld"], by["IV.7"]["aegteskab_kontekst"]), (None, None))
+
+    def test_prosalinje_med_punktum_klassificeret_som_tekst(self):
+        tekst = efter_linje(
+            R2_OPDIGTET,
+            "6.        Frida",
+            "                     Til sidst fortalte hun om næste generation uden ophold.",
+        )
+        posts, rapport = segment_r2(tekst)
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        self.assertEqual(rapport["ulaeste_overskrifter"], [])
+        self.assertEqual(
+            by["IV.6"]["raw_text"],
+            "Frida – Nævnt 1360. Til sidst fortalte hun om næste generation uden ophold.",
+        )
+        self.assertEqual(
+            (by["IV.7"]["kuld"], by["IV.7"]["aegteskab_kontekst"]),
+            ("II", "af første ægteskab med Gerda Opdigt"),
+        )
+
+    def test_nummereret_post_prioriteres_over_gruppebeskrivelse(self):
+        tekst = R2_OPDIGTET.replace(
+            "           7.        Gorm – Nævnt 1362.",
+            "           7.        Prøvegruppens børn med NN:",
+        )
+        posts, rapport = segment_r2(tekst)
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        self.assertEqual(rapport["poster"], 13)
+        self.assertEqual(rapport["ulaeste_overskrifter"], [])
+        self.assertEqual(by["IV.7"]["raw_text"], "Prøvegruppens børn med NN:")
+        self.assertEqual(
+            (by["IV.7"]["kuld"], by["IV.7"]["aegteskab_kontekst"]),
+            ("II", "af første ægteskab med Gerda Opdigt"),
+        )
+
+    def test_ukendt_kolonloes_gruppeform_med_21_og_26_mellemrum_bliver_ulaest(self):
+        for indrykning in (21, 26):
+            with self.subTest(indrykning=indrykning):
+                tekst = efter_linje(
+                    R2_OPDIGTET,
+                    "6.        Frida",
+                    " " * indrykning + "Prøvegruppens arvinger med NN",
+                )
+                posts, rapport = segment_r2(tekst)
+                by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+                self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
+                self.assertEqual(by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
+                self.assertEqual(
+                    (by["IV.7"]["kuld"], by["IV.7"]["aegteskab_kontekst"]),
+                    (None, None),
+                )
+                self.assertIn(
+                    "ulaeste_overskrifter",
+                    [a["felt"] for a in segment.afvigelser_fra_facit(rapport, R2_FACIT)],
+                )
+
+    def test_strukturkandidat_bruger_profilens_broedtekstindrykning_og_ordgraense(self):
+        profile = segment.UDGAVE_PROFILER["2018-20-r2"]
+        lang_prosa = " " * 21 + "Denne syntetiske linje har netop ti ord men intet sluttegn"
+        kort_form = " " * 21 + "Ukendt gruppeform med NN"
+        kendt_ordforraad = (
+            " " * 21
+            + "Prøvegruppens børn med NN omtales her i en syntetisk gruppe"
+        )
+
+        self.assertIsNone(segment._strukturkandidat(lang_prosa, profile))
+        self.assertIsNotNone(segment._strukturkandidat(kort_form, profile))
+        self.assertIsNotNone(segment._strukturkandidat(kendt_ordforraad, profile))
+
+    def test_tegnsaetningsloes_prosa_er_ulaest_eller_eksplicit_tekst(self):
+        linje = "Hans børn boede siden i Holsten"
+        tekst = efter_linje(R2_OPDIGTET, "6.        Frida", " " * 24 + linje)
+
+        posts, rapport = segment_r2(tekst)
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
+        self.assertEqual(by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
+        self.assertEqual(
+            (by["IV.7"]["kuld"], by["IV.7"]["aegteskab_kontekst"]),
+            (None, None),
+        )
+
+        tekst_sha = "4e2e92dc5b65f8df80daf1a4fa5c2d3b7f38dd6de89a5d66cc48be2443e474cd"
+        posts, rapport = segment_r2(tekst, {tekst_sha: "tekst"})
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        self.assertEqual(rapport["ulaeste_overskrifter"], [])
+        self.assertEqual(
+            by["IV.6"]["raw_text"],
+            "Frida – Nævnt 1360. Hans børn boede siden i Holsten",
+        )
+        self.assertEqual(
+            (by["IV.7"]["kuld"], by["IV.7"]["aegteskab_kontekst"]),
+            ("II", "af første ægteskab med Gerda Opdigt"),
+        )
+
+    def test_profilform_gruppeindledning(self):
+        gruppe_tekst = efter_linje(
+            R2_OPDIGTET,
+            "6.        Frida",
+            "                     Til den opdigtede generation hørte prøvegruppen:",
+        )
+        gruppe_posts, gruppe_rapport = segment_r2(gruppe_tekst)
+        gruppe_by = {p["lokal_id"]: p for p in gruppe_posts if p["lokal_id"]}
+        self.assertEqual(gruppe_rapport["ulaeste_overskrifter"], [])
+        self.assertEqual(gruppe_by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
+        self.assertEqual(
+            (gruppe_by["IV.7"]["kuld"], gruppe_by["IV.7"]["aegteskab_kontekst"]),
+            (None, None),
+        )
+
+    def test_profilform_aegteskab_uden_aegtefaelle(self):
+        aegteskab_tekst = efter_linje(
+            R2_OPDIGTET,
+            "6.        Frida",
+            "                     af første eller andet ægteskab:",
+        )
+        aegteskab_posts, aegteskab_rapport = segment_r2(aegteskab_tekst)
+        aegteskab_by = {p["lokal_id"]: p for p in aegteskab_posts if p["lokal_id"]}
+        self.assertEqual(aegteskab_rapport["ulaeste_overskrifter"], [])
+        self.assertEqual(
+            aegteskab_by["IV.7"]["aegteskab_kontekst"],
+            "af første eller andet ægteskab",
+        )
+
+    def test_klassificer_kandidater_udskriver_kun_sha_indrykning_og_ordantal(self):
+        tekst = efter_linje(
+            R2_OPDIGTET,
+            "6.        Frida",
+            "                     Prøvegruppens arvinger med NN",
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as fh:
+            fh.write(tekst)
+            sti = fh.name
+        script = os.path.join(
+            os.path.dirname(__file__), "..", "..", "..", "..", "tools", "ny-slaegt",
+            "klassificer_kandidater.py",
+        )
+        try:
+            result = subprocess.run(
+                [sys.executable, script, sti],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+        finally:
+            os.unlink(sti)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        kandidater = json.loads(result.stdout)
+        self.assertTrue(kandidater)
+        self.assertTrue(all(set(k) == {"sha256", "indrykning", "ordantal"} for k in kandidater))
+        self.assertIn(
+            {
+                "sha256": "164ffe659544ca170673db0a49eae4a1cf76362d9225ca06537ce15c83e31ecc",
+                "indrykning": 21,
+                "ordantal": 4,
+            },
+            kandidater,
+        )
+        self.assertNotIn("Prøvegruppens", result.stdout)
+
+    def test_r2_bogklassifikationer_er_adskilt_og_laaset_uden_bogtekst(self):
+        sti = os.path.join(
+            os.path.dirname(__file__), "..", "references", "segment-profiles",
+            "strukturklassifikationer-2018-20-r2.json",
+        )
+        with open(sti, encoding="utf-8") as fh:
+            data = json.load(fh)
+
+        self.assertEqual(set(data), {"bog"})
+        self.assertEqual(len(data["bog"]), 109)
+        self.assertEqual(
+            collections.Counter(data["bog"].values()),
+            {
+                "tekst": 48,
+                "gruppebeskrivelse": 24,
+                "slaegtled": 9,
+                "aegteskab": 3,
+                "gruppeindledning": 2,
+                "efterskrift": 1,
+                "billedtekst": 12,
+                "overskriftsfortsaettelse": 10,
+            },
+        )
+        # Fixtures ligger aldrig i produktionsprofilen.
+        self.assertEqual(
+            set(segment.UDGAVE_PROFILER["2018-20-r2"]["strukturklassifikationer"]),
+            set(data["bog"]),
+        )
+        self.assertEqual(len(SYNTETISKE_KLASSIFIKATIONER), 19)
+
+    def _forloeb(self, tekst, klassifikationer=None):
+        return [(i, art) for i, art, _ in segment.stamtavle_forloeb(
+            tekst.split("\n"), profil_r2(klassifikationer))]
+
+    def test_efterskrift_gaar_gennem_kandidatlaagen(self):
+        # C1: efter efterskriften må en overskrift hverken klæbe stille til afsnittet eller
+        # lade næste post arve forrige kontekst.
+        anker = "(IV, 2)"
+        slgt = "                                    Andet slægtled"
+        post = "           8.        Hugo – Nævnt 1420."
+        tekst = efter_linje(R2_OPDIGTET, anker, "", slgt, post)
+        i = next(k for k, l in enumerate(tekst.split("\n")) if l == slgt)
+        self.assertEqual(dict(self._forloeb(tekst))[i], "slaegtled")
+        for ukendt in ("                     Prøvegruppens arvinger med NN:",
+                       "                     Prøvegruppens arvinger med NN"):
+            with self.subTest(ukendt=ukendt):
+                tekst = efter_linje(R2_OPDIGTET, anker, "", ukendt, post)
+                posts, rapport = segment_r2(tekst)
+                self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
+                by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+                self.assertEqual((by["IV.8"]["kuld"], by["IV.8"]["aegteskab_kontekst"]), (None, None))
+        # En ukendt billedtekst er ulæst; klassificeret som billedtekst er den uplaceret.
+        billede = "                                          Ukendt prøvebillede"
+        tekst = efter_linje(R2_OPDIGTET, anker, "", billede, post)
+        _, rapport = segment_r2(tekst)
+        self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
+        _, rapport = segment_r2(tekst, {sha_af(billede): "billedtekst"})
+        self.assertEqual(rapport["ulaeste_overskrifter"], [])
+        # billedtekst uden for en efterskrift (åben post) er ulæst
+        tekst = efter_linje(R2_OPDIGTET, "6.        Frida", billede)
+        _, rapport = segment_r2(tekst, {sha_af(billede): "billedtekst"})
+        self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
+
+    def test_heuristisk_match_paa_ikke_kandidat_er_ulaest(self):
+        # M1: en lang linje uden tegn/ordforråd, som aegteskab_re alligevel kan læse (»: –«).
+        linje = " " * 21 + "med Ida Opdigt og hendes syntetiske kære mand Ole Prøve her: –"
+        profile = profil_r2()
+        self.assertIsNone(segment._strukturkandidat(linje, profile))
+        tekst = efter_linje(R2_OPDIGTET, "6.        Frida", linje)
+        posts, rapport = segment_r2(tekst)
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
+        self.assertEqual(by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
+        self.assertEqual(by["IV.7"]["aegteskab_kontekst"], None)
+
+    def test_overskriftsfortsaettelse_kraever_lukket_post(self):
+        fortsaet = " " * 36 + "fortsat med Ida (se nr. 2):"
+        gruppe = " " * 26 + "Prøvegruppens børn med NN"
+        kl = {sha_af(fortsaet): "overskriftsfortsaettelse", sha_af(gruppe): "gruppebeskrivelse"}
+        # lukket post (efter gruppebeskrivelse): læst som kontekst
+        tekst = efter_linje(R2_OPDIGTET, "6.        Frida", "", gruppe, fortsaet, "")
+        posts, rapport = segment_r2(tekst, kl)
+        self.assertEqual(rapport["ulaeste_overskrifter"], [])
+        # åben post: ulæst
+        tekst = efter_linje(R2_OPDIGTET, "6.        Frida", fortsaet)
+        posts, rapport = segment_r2(tekst, kl)
+        self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        self.assertEqual(by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
+
+    def test_klassifikationsfil_er_doven_og_afviser_dubletter(self):
+        with tempfile.TemporaryDirectory() as mappe:
+            defekt = os.path.join(mappe, "defekt.json")
+            with open(defekt, "w", encoding="utf-8") as fh:
+                fh.write("{ikke json")
+            lazy = segment._LazyKlassifikationer(defekt)   # opretter uden at læse
+            with self.assertRaises(ValueError):
+                len(lazy)
+            dubl = os.path.join(mappe, "dubl.json")
+            sha = "0" * 64
+            with open(dubl, "w", encoding="utf-8") as fh:
+                fh.write('{"bog": {"%s": "tekst", "%s": "slaegtled"}}' % (sha, sha))
+            with self.assertRaises(ValueError):
+                segment._load_strukturklassifikationer(dubl)
+        # en defekt profilfil vælter ikke import eller de øvrige profiler
+        self.assertIn("2018-20", segment.UDGAVE_PROFILER)
+
+    def test_eksisterende_profiler_uaendret(self):
+        # sha'erne er målt på c13cd4e9 FØR den generelle profil kom til (byte-identisk output).
+        import hashlib
+        import warnings
+        stoej = TestStoejregel
+        koersler = {
+            ("2018-20", "r2"): (R2_OPDIGTET, "6d771a67cbaeb422f470b4bf88c1dc4219f8cd972e140c8dd8a88622c8c0b32e"),
+            ("2018-20-v2", "r2"): (R2_OPDIGTET, "3364da4fd11b34061d5c016be895de182a5b8a504b5fde2c84cfe04f4232f6be"),
+            ("2018-20", "sidehoved"):
+                (stoej.SIDEHOVED, "7e41f092f5509f8f235610ac0a693db02aaa4e6a3edd6f18be12a3c8717b6e9e"),
+            ("2018-20-v2", "midtside"):
+                (stoej.MIDTSIDE, "99d368b8169935e02b986b1549579810ad8aa8bad34a2805f5e8f4e733d2a86e"),
+            ("1939", "lokal"): (TestLokalId.RAW, "c48e6b1e87befaa55c0476b188a8f4245838415be5fe3d74f1ca991b896df845"),
+            ("1939-v2", "lokal"): (TestLokalId.RAW, "0a672d8f3783680163fb9fa964a9852e42875d6f3e8c6b542756e599a6209c69"),
+        }
+        for (udgave, navn), (tekst, forventet) in koersler.items():
+            with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as fh:
+                fh.write(tekst); sti = fh.name
+            try:
+                ud, fejl = io.StringIO(), io.StringIO()
+                # segment.main lukker ikke sin fil; under unittest ville ResourceWarning (med den
+                # tilfældige tmp-sti) ellers havne i stderr og gøre sha'en ikke-deterministisk.
+                with warnings.catch_warnings(), contextlib.redirect_stdout(ud), \
+                        contextlib.redirect_stderr(fejl):
+                    warnings.simplefilter("ignore", ResourceWarning)
+                    segment.main(sti, udgave=udgave)
+            finally:
+                os.unlink(sti)
+            faktisk = hashlib.sha256((ud.getvalue() + "\x00" + fejl.getvalue()).encode("utf-8")).hexdigest()
+            self.assertEqual(faktisk, forventet, (udgave, navn))
+        p = segment.UDGAVE_PROFILER
+        self.assertIs(p["2018-20"]["segmenter"], segment._segment_2018_20)
+        self.assertIs(p["1939"]["segmenter"], segment._segment_1939)
+        self.assertIs(p["1939-v2"]["segmenter"], segment._segment_1939_v2)
+        self.assertEqual(segment.LINJE_NAME.pattern, r'^[A-ZÆØÅ0-9 .]*\bLINJEN?\b[A-ZÆØÅ0-9 .]*$')
+        self.assertEqual(p["2018-20-r2"]["noise_rule"], "page_header")
+
+    def test_ukendt_overskrift_stopper(self):
+        # (a) En overskrift, grammatikken ikke kan læse, efter en post: den må hverken klæbe
+        # til posten eller lade næste post arve den forrige kontekst — og kørslen afviger.
+        tekst = efter_linje(R2_OPDIGTET, "6.        Frida", "",
+                            "                     uklassificeret prøveforløb:", "")
+        posts, rapport = segment_r2(tekst)
+        by = {p["lokal_id"]: p for p in posts if p["lokal_id"]}
+        self.assertEqual(rapport["pr_linje"], {"IV": 7, "V": 2, "VI": 4})       # tallene alene ser intet
+        self.assertEqual(len(rapport["ulaeste_overskrifter"]), 1)
+        self.assertEqual(by["IV.6"]["raw_text"], "Frida – Nævnt 1360.")
+        self.assertEqual((by["IV.7"]["kuld"], by["IV.7"]["aegteskab_kontekst"]), (None, None))
+        self.assertIn("ulaeste_overskrifter", [a["felt"] for a in segment.afvigelser_fra_facit(rapport, R2_FACIT)])
+        # (b) En ukendt gruppeform midt mellem poster er også en ulæst overskrift.
+        _, rapport_b = segment_r2(efter_linje(
+            R2_OPDIGTET, "5.        Erik", "", "                     Prøvegruppens efterkommere:", ""))
+        self.assertEqual(len(rapport_b["ulaeste_overskrifter"]), 1)
+        # (c) En linje uden overskrift og uden sidehoved: romertallet bliver kuld, og linjens poster
+        # lander i den forrige linje -> tal, dubletter og afvigelse; aldrig en stille placering.
+        uden = "\n".join(l for l in R2_OPDIGTET.split("\n") if "VI linje" not in l)
+        posts_c, rapport_c = segment_r2(uden)
+        afv = segment.afvigelser_fra_facit(rapport_c, R2_FACIT)
+        felter = {a["felt"] for a in afv}
+        self.assertEqual(rapport_c["pr_linje"], {"IV": 7, "V": 6})
+        self.assertTrue({"VI", "V", "dubletter"} <= felter, afv)
+        # (d) En linjeoverskrift uden romertal kan ikke give linjen et nummer: ulæst.
+        _, rapport_d = segment_r2(efter_linje(R2_OPDIGTET, "2.        Inge", "",
+                                              "                                  Den tredje linje", ""))
+        self.assertEqual(len(rapport_d["ulaeste_overskrifter"]), 1)
+        # Rapporten har kun tal og romertal, aldrig tekst.
+        self.assertNotIn("ægteskab", repr(rapport))
+        self.assertNotIn("Frida", repr(rapport))
 
 
 if __name__ == "__main__":

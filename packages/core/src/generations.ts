@@ -30,7 +30,14 @@ export function buildParentsUnknown(
   facts: { id: string | number; subjekt_id: string | number }[],
   conclusions: { target_id: string | number; valgt_assertion_id: string | number | null }[],
   assertions: { id: string | number; vaerdi_tekst: string | null }[],
-  citations: { assertion_id: string | number; citat_tekst: string | null }[],
+  citations: {
+    assertion_id: string | number;
+    citat_tekst: string | null;
+    source_id?: number | string | null;
+    side_trykt?: string | null;
+    // PostgREST giver et objekt for til-én, men supabase-js' typer siger array: begge former accepteres.
+    source?: { udgave: string | null; titel: string | null } | { udgave: string | null; titel: string | null }[] | null;
+  }[],
   canonicalIdById: Record<string, string>,
 ): Record<string, ParentsUnknown> {
   const chosenByFact = new Map<string, string>();
@@ -41,7 +48,12 @@ export function buildParentsUnknown(
   for (const a of assertions) gradeByAssertion.set(String(a.id), a.vaerdi_tekst);
   const kildeByAssertion = new Map<string, string | null>();
   for (const ct of citations) {
-    if (!kildeByAssertion.has(String(ct.assertion_id))) kildeByAssertion.set(String(ct.assertion_id), ct.citat_tekst);
+    if (kildeByAssertion.has(String(ct.assertion_id))) continue;
+    // #389: redaktørbundet citation → »udgave, s. side« fra den bundne kilde; ellers den gamle fritekst.
+    const src = Array.isArray(ct.source) ? ct.source[0] ?? null : ct.source;
+    const navn = ct.source_id != null ? (src?.udgave ?? src?.titel ?? null) : null;
+    const kilde = navn != null ? (ct.side_trykt ? `${navn}, s. ${ct.side_trykt}` : navn) : ct.citat_tekst;
+    kildeByAssertion.set(String(ct.assertion_id), kilde);
   }
   const out: Record<string, ParentsUnknown> = {};
   for (const f of facts) {

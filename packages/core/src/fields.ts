@@ -25,10 +25,10 @@ export function aarSpaend(s: string | null | undefined): [number, number] | null
 // årstallet, gælder dagen (»† 1496, før 10. okt.«) og falder bort med den (projektejeren 2026-11-24).
 // Forbeholdet er det sidste forbeholdsord foran årstallet (»kort før 1761« → »før 1761«, »† efter 17. jan. 1670« →
 // »efter 1670«). »var † 1616« betyder død senest 1616 og vises som bogens eget »senest«.
-const FORBEHOLD = /(?:^|[\s(])(o\.|ca\.|omkr\.|eft\.|efter|før|senest|tidligst|formentlig|vist ?nok|var †|var død)(?=\s|$)/gi;
+export const FORBEHOLD = /(?:^|[\s(])(o\.|ca\.|omkr\.|eft\.|efter|før|senest|tidligst|formentlig|vist ?nok|var †|var død)(?=\s|$)/gi;
 const FORBEHOLD_SOM: Record<string, string> = { 'eft.': 'efter', 'var †': 'senest', 'var død': 'senest' };
 export function kortLivsdato(tekst: string): string {
-  // »+« er 1939-OCR'ens † (»+ ung«).
+  // »+« er 1939-OCR'ens † (»+ ung«). MIDLERTIDIG (#604): fjernes, når datoerne er OCR-rettet.
   const t = tekst.replace(/^[*†+\s]+/, '').replace(/\s+/g, ' ').trim();
   const mellem = /mellem\s+(\d{3,4})\b.*?\bog\s+(\d{3,4})\b/i.exec(t);
   if (mellem) return `${mellem[1]}/${mellem[2]}`;
@@ -44,6 +44,11 @@ export function kortLivsdato(tekst: string): string {
   const forbehold = ord ? (FORBEHOLD_SOM[ord] ?? ord) + ' ' : '';
   const tvivl = /^\s*\(\?\)/.test(t.slice(m.index + m[0].length)) ? '?' : '';
   return forbehold + m[0] + tvivl;
+}
+
+// Som kortLivsdato, men med årstallet som reserve, når bogens tekst mangler. Null, når begge mangler.
+export function kortLivsdatoEllerAar(tekst: string | null | undefined, aar: number | null): string | null {
+  return tekst ? kortLivsdato(tekst) : aar == null ? null : String(aar);
 }
 
 // Ordret leveår-visning: "* 1640 † 1708", "* 1640", "† 1708" eller tom (Aarbogens tegn, ikke bindestreg:

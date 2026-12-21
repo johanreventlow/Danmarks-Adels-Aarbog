@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { estateArtEtiket } from '@daa/core';
 import { SignedImage } from '../../../components/SignedImage';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
@@ -9,6 +10,7 @@ import { useStore } from '../../../store/useStore';
 import { Border, Colors, Radius } from '../../../theme/tokens';
 import type { MedieKoe } from '../../../data/redaktionRead';
 import { useMediaAndThumbUris } from '../../../lib/media';
+import { listeBundMargen, useTastaturHoejde } from '../../../hooks/useTastaturHoejde';
 
 type Row = { id: string; titel: string; under: string; koeer?: MedieKoe[]; uploadStatus?: string; mimeType?: string };
 const TITLER: Record<string, string> = {
@@ -19,6 +21,7 @@ const TITLER: Record<string, string> = {
 const HAR_MATERIALE = new Set(['gods', 'vaaben']);
 
 export default function EntitetListe() {
+  const bundMargen = listeBundMargen(16, useTastaturHoejde());
   const { type } = useLocalSearchParams<{ type: string }>();
   const router = useRouter();
   const rolle = useStore((s) => s.rolle);
@@ -35,7 +38,7 @@ export default function EntitetListe() {
   // type → rækker fra redaktionAux (read-only).
   const rows = useMemo<Row[]>(() => {
     if (!aux) return [];
-    if (type === 'gods') return aux.godsListe.map((g) => ({ id: g.id, titel: g.navn, under: `${g.slags || 'gods'} · ${g.ownerCount} ejere` }));
+    if (type === 'gods') return aux.godsListe.map((g) => ({ id: g.id, titel: g.navn, under: [estateArtEtiket(g.slags || null), `${g.ownerCount} ejere`].filter(Boolean).join(' · ') }));
     if (type === 'kilde') return aux.kildeListe.map((k) => ({ id: k.id, titel: k.titel, under: [k.slags, k.udgave].filter(Boolean).join(' · ') }));
     if (type === 'organisation') return aux.orgListe.map((o) => ({ id: o.id, titel: o.navn, under: o.slags }));
     if (type === 'medie') return aux.medieListe.map((m) => ({
@@ -75,7 +78,7 @@ export default function EntitetListe() {
           </Pressable>;
         })}
       </ScrollView> : null}
-      <ScrollView contentContainerStyle={{ padding: 16 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: bundMargen }} keyboardShouldPersistTaps="handled">
         {/* gods/vaaben: tappbar → minimal materiale-skærm (Slice 0h). Øvrige typer har stadig
             ingen detail-editor (D1). Konstant for hele listen — beregnes én gang, ikke pr. række. */}
         {filtered.length === 0 ? (

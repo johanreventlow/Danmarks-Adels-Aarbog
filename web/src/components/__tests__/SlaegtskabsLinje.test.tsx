@@ -14,7 +14,7 @@ const vis = (kontekst: SlaegtskabsKontekst, onVisPerson = vi.fn()) =>
 const linje = () => screen.getByTestId('slaegtskab-kontekst');
 
 const blod = (o: Partial<Extract<SlaegtskabsKontekst, { art: 'blod' }>> = {}): SlaegtskabsKontekst =>
-  ({ art: 'blod', ord: 'din 1. grads fætter', sikkerhed: 'sikker', veje: 1, bekraeftetAndenVej: false, ...o });
+  ({ art: 'blod', ord: 'din fætter', sikkerhed: 'sikker', veje: 1, bekraeftetAndenVej: false, ...o });
 const gift = (o: Partial<Extract<SlaegtskabsKontekst, { art: 'gift' }>> = {}): SlaegtskabsKontekst =>
   ({ art: 'gift', ord: 'din onkel', aegtefaelleId: 'aegtef', aegtefaelleNavn: 'Christian Reventlow', sikkerhed: 'sikker', veje: 1, bekraeftetAndenVej: false, ...o });
 
@@ -37,7 +37,7 @@ describe('SlaegtskabsLinje', () => {
 
   it('blodslægtning: ordet med stort begyndelsesbogstav og »Se vejen« til »Er vi i familie?«', () => {
     vis(blod());
-    expect(linje().textContent).toMatch(/^Din 1\. grads fætter/);
+    expect(linje().textContent).toMatch(/^Din fætter/);
     const vej = within(linje()).getByRole('link', { name: 'Se vejen' });
     expect(vej.getAttribute('href')).toBe(slaegtskabPath('mig', 'fokus'));
   });
@@ -49,13 +49,13 @@ describe('SlaegtskabsLinje', () => {
 
   it('usikkerhed med ord: sandsynligvis, omstridt og bekræftet ad en anden linje', () => {
     const r1 = vis(blod({ sikkerhed: 'sandsynligvis' }));
-    expect(linje().textContent).toMatch(/^Sandsynligvis din 1\. grads fætter/);
+    expect(linje().textContent).toMatch(/^Sandsynligvis din fætter/);
     r1.unmount();
     const r2 = vis(blod({ sikkerhed: 'omstridt' }));
-    expect(linje().textContent).toMatch(/^Omstridt: din 1\. grads fætter/);
+    expect(linje().textContent).toMatch(/^Omstridt: din fætter/);
     r2.unmount();
     vis(blod({ sikkerhed: 'omstridt', bekraeftetAndenVej: true, veje: 2 }));
-    expect(linje().textContent).toMatch(/^Omstridt: din 1\. grads fætter · bekræftet ad en anden linje/);
+    expect(linje().textContent).toMatch(/^Omstridt: din fætter · bekræftet ad en anden linje/);
   });
 
   it('indgiftet: ægtefællen som link, og vejen går til ægtefællen', () => {

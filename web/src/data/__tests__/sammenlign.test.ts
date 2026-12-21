@@ -213,6 +213,7 @@ describe('A1: Find modpart', () => {
     id: 'b', navn: 'Frederik Christian', fuldtNavn: 'Frederik Christian Reventlow', koen: 'mand',
     foedsel: { date_min: '1741-03-02', date_max: '1741-03-02' },
     doed: { date_min: '1801-01-01', date_max: '1801-12-31' },
+    foedtTekst: '* 2. marts 1741', doedTekst: '† 1801',
     titel: null, sourceIds: [7], staged: false, udenforMatchning: false,
     bogReferencer: [{ sourceId: 7, linje: 'III', nr: 58, slaegtledLokal: null, slaegtledGennem: null, kuld: null, grenNavn: 'Holstenske linje' }],
     ...o,

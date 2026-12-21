@@ -34,7 +34,7 @@ def setup(*keys):
 
 def test_alle_eligible_i_kodepunkt_orden():
     records, rows = setup("V-2", "I-10", "I-9", "IV-1")
-    assert eligible_keys(records, ledger(rows)) == ["I-10", "I-9", "IV-1", "V-2"]
+    assert eligible_keys(records, ledger(rows), edition="2018-20") == ["I-10", "I-9", "IV-1", "V-2"]
 
 
 def test_en_1939_ledger_laeses():
@@ -42,7 +42,7 @@ def test_en_1939_ledger_laeses():
     records, rows = setup("I-1", "I-2", "I-3")
     rows["I-2"] = dict(row(records["I-2"], "excluded"), reasons=["no_published_persona"])
     rows["I-3"] = dict(row(records["I-3"], "excluded"), reasons=["relative_living", "text_year_ge_1915"])
-    assert eligible_keys(records, ledger(rows, "exclusion-1939-v1")) == ["I-1"]
+    assert eligible_keys(records, ledger(rows, "exclusion-1939-v1"), edition="1939") == ["I-1"]
 
 
 def test_en_2018_20_aarsag_i_en_1939_ledger_afvises():
@@ -50,47 +50,47 @@ def test_en_2018_20_aarsag_i_en_1939_ledger_afvises():
     records, rows = setup("I-1", "I-2")
     rows["I-2"] = dict(row(records["I-2"], "excluded"), reasons=["spouse_undated_marriage"])
     with pytest.raises(EligibilityError, match="LEDGER_REASON_UNKNOWN"):
-        eligible_keys(records, ledger(rows, "exclusion-1939-v1"))
+        eligible_keys(records, ledger(rows, "exclusion-1939-v1"), edition="1939")
 
 
 def test_excluded_kommer_ikke_med():
     records, rows = setup("I-1", "I-2")
     rows["I-2"] = row(records["I-2"], "excluded")
-    assert eligible_keys(records, ledger(rows)) == ["I-1"]
+    assert eligible_keys(records, ledger(rows), edition="2018-20") == ["I-1"]
 
 
 def test_runner_input_uden_ledger_raekke_kommer_ikke_med():
     records, rows = setup("I-1")
     records["I-2"] = rec("I-2")
-    assert eligible_keys(records, ledger(rows)) == ["I-1"]
+    assert eligible_keys(records, ledger(rows), edition="2018-20") == ["I-1"]
 
 
 def test_eligible_med_anden_inputhash_er_fejl_ikke_spring():
     records, rows = setup("I-1", "I-2")
     records["I-2"] = rec("I-2", "Født 1801.")
     with pytest.raises(SelectionLedgerMismatch, match="I-2:RECORD_INPUT_DRIFT"):
-        eligible_keys(records, ledger(rows))
+        eligible_keys(records, ledger(rows), edition="2018-20")
 
 
 def test_eligible_uden_runner_input_er_fejl():
     records, rows = setup("I-1")
     rows["I-2"] = row(rec("I-2"))
     with pytest.raises(SelectionLedgerMismatch, match="I-2:RUNNER_INPUT_MISSING"):
-        eligible_keys(records, ledger(rows))
+        eligible_keys(records, ledger(rows), edition="2018-20")
 
 
 def test_ordinalhul_er_fejl():
     records, rows = setup("I-1")
     records["I-1"]["clauses"][0]["ordinal"] = 2
     with pytest.raises(SelectionLedgerMismatch, match="I-1:ORDINAL_GAP"):
-        eligible_keys(records, ledger(rows))
+        eligible_keys(records, ledger(rows), edition="2018-20")
 
 
 def test_forkert_klausulhash_er_fejl():
     records, rows = setup("I-1")
     records["I-1"]["clauses"][0]["verbatim_sha256"] = H
     with pytest.raises(SelectionLedgerMismatch, match="I-1:RUNNER_EXPORT_HASH_MISMATCH"):
-        eligible_keys(records, ledger(rows))
+        eligible_keys(records, ledger(rows), edition="2018-20")
 
 
 def test_klausul_uden_for_helposten_er_fejl():
@@ -98,21 +98,21 @@ def test_klausul_uden_for_helposten_er_fejl():
     fremmed = "Død 1900."
     records["I-1"]["clauses"][0].update(verbatim_text=fremmed, verbatim_sha256=sha256_text(fremmed))
     with pytest.raises(SelectionLedgerMismatch, match="I-1:CLAUSE_OUTSIDE_POST"):
-        eligible_keys(records, ledger(rows))
+        eligible_keys(records, ledger(rows), edition="2018-20")
 
 
 def test_post_uden_klausuler_er_fejl():
     records, rows = setup("I-1")
     records["I-1"]["clauses"] = []
     with pytest.raises(SelectionLedgerMismatch, match="I-1:NO_CLAUSES"):
-        eligible_keys(records, ledger(rows))
+        eligible_keys(records, ledger(rows), edition="2018-20")
 
 
 def test_record_key_feltet_skal_matche_noeglen():
     records, rows = setup("I-1")
     records["I-1"]["record_key"] = "I-2"
     with pytest.raises(SelectionLedgerMismatch, match="I-1:RECORD_KEY_MISMATCH"):
-        eligible_keys(records, ledger(rows))
+        eligible_keys(records, ledger(rows), edition="2018-20")
 
 
 def test_manglende_persona_felt_er_fejl_men_tom_streng_er_ikke():
@@ -120,7 +120,7 @@ def test_manglende_persona_felt_er_fejl_men_tom_streng_er_ikke():
     del records["I-1"]["persona_id"]
     records["I-2"]["persona_id"] = ""
     with pytest.raises(SelectionLedgerMismatch) as exc:
-        eligible_keys(records, ledger(rows))
+        eligible_keys(records, ledger(rows), edition="2018-20")
     assert "I-1:PERSONA_FIELD_MISSING" in str(exc.value)
     assert "I-2:" not in str(exc.value)
 
@@ -129,7 +129,7 @@ def test_manglende_posttekst_er_fejl():
     records, rows = setup("I-1")
     records["I-1"]["post_verbatim_text"] = ""
     with pytest.raises(SelectionLedgerMismatch, match="I-1:RECORD_INPUT_TEXT_MISSING"):
-        eligible_keys(records, ledger(rows))
+        eligible_keys(records, ledger(rows), edition="2018-20")
 
 
 def test_flere_fejl_samles_i_een_besked():
@@ -137,7 +137,7 @@ def test_flere_fejl_samles_i_een_besked():
     records["I-1"]["clauses"][0]["ordinal"] = 2
     del records["I-3"]
     with pytest.raises(SelectionLedgerMismatch) as exc:
-        eligible_keys(records, ledger(rows))
+        eligible_keys(records, ledger(rows), edition="2018-20")
     assert str(exc.value) == "SELECTION_LEDGER_MISMATCH I-1:ORDINAL_GAP I-3:RUNNER_INPUT_MISSING"
 
 
@@ -145,7 +145,7 @@ def test_nul_eligible_er_fejl():
     records, rows = setup("I-1")
     rows["I-1"] = row(records["I-1"], "excluded")
     with pytest.raises(SelectionLedgerMismatch, match="NO_ELIGIBLE"):
-        eligible_keys(records, ledger(rows))
+        eligible_keys(records, ledger(rows), edition="2018-20")
 
 
 def test_bundter_nulpolstret_og_sidste_kort():
@@ -169,7 +169,7 @@ def test_udvalget_har_manifestets_felter_og_taeller_uden_persona():
     records, rows = setup("I-1", "I-2", "I-3")
     records["I-3"] = rec("I-3", persona=False)
     rows["I-3"] = row(records["I-3"])
-    u = build_selection(records, ledger(rows), "f" * 64, 2)
+    u = build_selection(records, ledger(rows), "f" * 64, 2, edition="2018-20")
     assert u["records"] == ["I-1", "I-2", "I-3"]
     assert u["bundter"] == {"bundt_01": ["I-1", "I-2"], "bundt_02": ["I-3"]}
     assert u["record_input_sha256"] == {k: canonical_record_input(r) for k, r in records.items()}
@@ -183,12 +183,12 @@ def test_udvalget_har_manifestets_felter_og_taeller_uden_persona():
 def test_udvalget_taeller_runner_input_uden_ledger_raekke():
     records, rows = setup("I-1")
     records["I-9"] = rec("I-9")
-    assert build_selection(records, ledger(rows), "f" * 64, 25)["ikke_i_ledger"] == ["I-9"]
+    assert build_selection(records, ledger(rows), "f" * 64, 25, edition="2018-20")["ikke_i_ledger"] == ["I-9"]
 
 
 def test_udvalget_kan_bygges_til_et_gyldigt_runner_manifest():
     records, rows = setup(*[f"I-{i:02d}" for i in range(60)])
-    u = build_selection(records, ledger(rows), "f" * 64, 25)
+    u = build_selection(records, ledger(rows), "f" * 64, 25, edition="2018-20")
     profil = {"profile_id": "p", "version": "1", "prompt_file": "x.md", "prompt_sha256": H,
               "model_id": "m"}
     m = build_manifest(u, dagsvaerk="test", restore_identity="r", ledger_sha256="f" * 64,
@@ -210,7 +210,7 @@ def test_cli_skriver_0600_og_ok_linje(tmp_path, monkeypatch, capsys):
     records, rows = setup("I-1", "I-2")
     ri, lg = _skriv(tmp_path, records, rows)
     out = tmp_path / "udvalg.json"
-    monkeypatch.setattr("sys.argv", ["x", "--runner-input", str(ri), "--ledger", str(lg),
+    monkeypatch.setattr("sys.argv", ["x", "--edition", "2018-20", "--runner-input", str(ri), "--ledger", str(lg),
                                      "--out", str(out)])
     assert main() == 0
     assert stat.S_IMODE(out.stat().st_mode) == 0o600
@@ -223,7 +223,7 @@ def test_cli_fejl_skriver_ingen_fil(tmp_path, monkeypatch, capsys):
     records["I-1"]["clauses"] = []
     ri, lg = _skriv(tmp_path, records, rows)
     out = tmp_path / "udvalg.json"
-    monkeypatch.setattr("sys.argv", ["x", "--runner-input", str(ri), "--ledger", str(lg),
+    monkeypatch.setattr("sys.argv", ["x", "--edition", "2018-20", "--runner-input", str(ri), "--ledger", str(lg),
                                      "--out", str(out)])
     assert main() == 1
     assert not out.exists()
@@ -247,7 +247,7 @@ def pilot_setup(n=30):
 
 def test_uden_limit_har_det_gamle_noeglesaet_og_version():
     records, rows = setup("I-1", "I-2")
-    u = build_selection(records, ledger(rows), "f" * 64, 25)
+    u = build_selection(records, ledger(rows), "f" * 64, 25, edition="2018-20")
     assert sorted(u) == ["bundter", "ikke_i_ledger", "ledger_sha256", "note", "record_input_sha256", "records",
                          "strata_sha256", "strata_version", "uden_persona"]
     assert u["strata_version"] == "eligible-all-v1" and u["strata_sha256"] == definition_sha256(25)
@@ -255,7 +255,7 @@ def test_uden_limit_har_det_gamle_noeglesaet_og_version():
 
 def test_pilot_alle_valgte_i_praecis_et_bundt():
     records, rows = pilot_setup(30)
-    u = build_selection(records, ledger(rows), "f" * 64, 4, limit=10, seed=7)
+    u = build_selection(records, ledger(rows), "f" * 64, 4, edition="2018-20", limit=10, seed=7)
     assert len(u["records"]) == 10 and u["records"] == sorted(u["records"])
     flat = sum(u["bundter"].values(), [])
     assert sorted(flat) == u["records"] and len(set(flat)) == 10
@@ -265,16 +265,16 @@ def test_pilot_alle_valgte_i_praecis_et_bundt():
 
 def test_pilot_samme_seed_samme_udvalg_og_andet_seed_kan_afvige():
     records, rows = pilot_setup(30)
-    a = build_selection(records, ledger(rows), "f" * 64, 25, limit=8, seed=1)
-    b = build_selection(records, ledger(rows), "f" * 64, 25, limit=8, seed=1)
-    c = build_selection(records, ledger(rows), "f" * 64, 25, limit=8, seed=2)
+    a = build_selection(records, ledger(rows), "f" * 64, 25, edition="2018-20", limit=8, seed=1)
+    b = build_selection(records, ledger(rows), "f" * 64, 25, edition="2018-20", limit=8, seed=1)
+    c = build_selection(records, ledger(rows), "f" * 64, 25, edition="2018-20", limit=8, seed=2)
     assert a == b
     assert a["records"] != c["records"] and a["strata_sha256"] != c["strata_sha256"]
 
 
 def test_pilot_repraesenterer_alle_ikke_tomme_strata():
     records, rows = pilot_setup(30)
-    u = build_selection(records, ledger(rows), "f" * 64, 25, limit=4, seed=3)
+    u = build_selection(records, ledger(rows), "f" * 64, 25, edition="2018-20", limit=4, seed=3)
     assert len(u["eligible_pr_stratum"]) == 4
     assert sorted(u["valgt_pr_stratum"]) == sorted(u["eligible_pr_stratum"])
     assert sum(u["valgt_pr_stratum"].values()) == 4
@@ -282,16 +282,16 @@ def test_pilot_repraesenterer_alle_ikke_tomme_strata():
 
 def test_pilot_med_alle_er_hele_mængden_og_ugyldig_limit_er_fejl():
     records, rows = pilot_setup(12)
-    u = build_selection(records, ledger(rows), "f" * 64, 25, limit=12, seed=0)
+    u = build_selection(records, ledger(rows), "f" * 64, 25, edition="2018-20", limit=12, seed=0)
     assert u["records"] == sorted(records)
     for bad in (0, 13, -1):
         with pytest.raises(SelectionLedgerMismatch, match="SELECTION_LIMIT_INVALID"):
-            build_selection(records, ledger(rows), "f" * 64, 25, limit=bad, seed=0)
+            build_selection(records, ledger(rows), "f" * 64, 25, edition="2018-20", limit=bad, seed=0)
 
 
 def test_pilot_udvalget_kan_bygges_til_et_gyldigt_runner_manifest():
     records, rows = pilot_setup(30)
-    u = build_selection(records, ledger(rows), "f" * 64, 4, limit=10, seed=7)
+    u = build_selection(records, ledger(rows), "f" * 64, 4, edition="2018-20", limit=10, seed=7)
     profil = {"profile_id": "p", "version": "1", "prompt_file": "x.md", "prompt_sha256": H,
               "model_id": "m"}
     m = build_manifest(u, dagsvaerk="test", restore_identity="r", ledger_sha256="f" * 64,
@@ -308,15 +308,15 @@ def test_main_uden_limit_er_byte_ens_med_foer_og_med_limit_skriver_pilot(tmp_pat
     import sys
     from unittest import mock
     out1, out2 = tmp_path / "a.json", tmp_path / "b.json"
-    with mock.patch.object(sys, "argv", ["x", "--runner-input", str(ri), "--ledger", str(lg), "--out", str(out1)]):
+    with mock.patch.object(sys, "argv", ["x", "--edition", "2018-20", "--runner-input", str(ri), "--ledger", str(lg), "--out", str(out1)]):
         assert main() == 0
-    with mock.patch.object(sys, "argv", ["x", "--runner-input", str(ri), "--ledger", str(lg), "--out", str(out2),
+    with mock.patch.object(sys, "argv", ["x", "--edition", "2018-20", "--runner-input", str(ri), "--ledger", str(lg), "--out", str(out2),
                                          "--limit", "5", "--seed", "9"]):
         assert main() == 0
     gammel = json.loads(out1.read_text(encoding="utf-8"))
     assert gammel["strata_version"] == "eligible-all-v1" and len(gammel["records"]) == 12
     assert out1.read_text(encoding="utf-8") == json.dumps(
-        build_selection(records, ledger(rows), hashlib_sha(lg), 25), ensure_ascii=False, indent=2)
+        build_selection(records, ledger(rows), hashlib_sha(lg), 25, edition="2018-20"), ensure_ascii=False, indent=2)
     ny = json.loads(out2.read_text(encoding="utf-8"))
     assert len(ny["records"]) == 5 and ny["seed"] == "9"
     assert stat.S_IMODE(out2.stat().st_mode) == 0o600
@@ -338,7 +338,7 @@ def _cli(tmp_path, *extra):
     ri.write_text(json.dumps({"records": records}), encoding="utf-8")
     lg.write_text(json.dumps(ledger(rows)), encoding="utf-8")
     out = tmp_path / "u.json"
-    with mock.patch.object(sys, "argv", ["x", "--runner-input", str(ri), "--ledger", str(lg),
+    with mock.patch.object(sys, "argv", ["x", "--edition", "2018-20", "--runner-input", str(ri), "--ledger", str(lg),
                                          "--out", str(out), *extra]):
         return main(), out, records, rows, lg
 
@@ -348,7 +348,7 @@ def test_cli_seed_er_en_streng_som_i_planen(tmp_path):
     assert rc == 0
     u = json.loads(out.read_text(encoding="utf-8"))
     assert u["seed"] == "6c1-pilot-v1" and len(u["records"]) == 5
-    assert u == build_selection(records, ledger(rows), hashlib_sha(lg), 25, limit=5, seed="6c1-pilot-v1")
+    assert u == build_selection(records, ledger(rows), hashlib_sha(lg), 25, edition="2018-20", limit=5, seed="6c1-pilot-v1")
 
 
 def test_cli_seed_uden_limit_er_fejl(tmp_path, capsys):
@@ -361,16 +361,16 @@ def test_cli_uden_limit_og_seed_er_byte_ens_med_main(tmp_path):
     rc, out, records, rows, lg = _cli(tmp_path)
     assert rc == 0
     assert out.read_text(encoding="utf-8") == json.dumps(
-        build_selection(records, ledger(rows), hashlib_sha(lg), 25), ensure_ascii=False, indent=2)
+        build_selection(records, ledger(rows), hashlib_sha(lg), 25, edition="2018-20"), ensure_ascii=False, indent=2)
     assert json.loads(out.read_text(encoding="utf-8"))["strata_version"] == "eligible-all-v1"
 
 
 def test_records_afgraenser_til_valgte_eligible():
     records, rows = setup("I-1", "I-2", "I-3")
-    u = build_selection(records, ledger(rows), "f" * 64, 25, only=["I-3", "I-1"])
+    u = build_selection(records, ledger(rows), "f" * 64, 25, edition="2018-20", only=["I-3", "I-1"])
     assert u["records"] == ["I-1", "I-3"] and list(u["record_input_sha256"]) == ["I-1", "I-3"]
     assert len(u["records_filter_sha256"]) == 64
-    assert "records_filter_sha256" not in build_selection(records, ledger(rows), "f" * 64, 25)
+    assert "records_filter_sha256" not in build_selection(records, ledger(rows), "f" * 64, 25, edition="2018-20")
 
 
 def test_records_med_excluded_eller_ukendt_record_afvises():
@@ -379,7 +379,7 @@ def test_records_med_excluded_eller_ukendt_record_afvises():
     rows["I-3"] = row(records["I-3"], status="excluded")
     for only in (["I-1", "I-3"], ["I-1", "I-9"]):
         with pytest.raises(SelectionLedgerMismatch, match="SELECTION_RECORD_NOT_ELIGIBLE"):
-            build_selection(records, ledger(rows), "f" * 64, 25, only=only)
+            build_selection(records, ledger(rows), "f" * 64, 25, edition="2018-20", only=only)
 
 
 def test_cli_records_fil(tmp_path, capsys):
@@ -392,7 +392,7 @@ def test_cli_records_fil(tmp_path, capsys):
     lg.write_text(json.dumps(ledger(rows_ex)), encoding="utf-8")
     import sys
     from unittest import mock
-    with mock.patch.object(sys, "argv", ["x", "--runner-input", str(tmp_path / "ri.json"), "--ledger", str(lg),
+    with mock.patch.object(sys, "argv", ["x", "--edition", "2018-20", "--runner-input", str(tmp_path / "ri.json"), "--ledger", str(lg),
                                          "--out", str(tmp_path / "u2.json"), "--records", str(rf)]):
         assert main() == 1
     assert "SELECTION_RECORD_NOT_ELIGIBLE" in capsys.readouterr().out and not (tmp_path / "u2.json").exists()

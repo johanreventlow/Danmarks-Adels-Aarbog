@@ -92,9 +92,11 @@ export function FeedCardView({ card, href, onOpen, onSave, bookmarked, person, m
         <KlikbarFlade href={href} onClick={() => onOpen(card)} style={{ border: '1px dashed rgba(34,31,26,.22)', borderRadius: 14, padding: 16 }}>
           <span style={{ ...kicker, color: T.inkMuted }}>{card.kicker}</span>
           <div style={{ fontFamily: T.serif, fontSize: 17, color: '#5a5246', marginTop: 6 }}>
-            …og <span style={{ color: T.bordeaux }}>{card.count} flere</span> {card.tail}
+            {/* Ikke »…og N flere«: har forsiden ikke vist nogen personkort (fx når biografierne ikke kunne hentes), er N
+                hele registeret, og »flere« lyver (#444). »uden eget blad« er sandt i begge tilfælde. */}
+            <span style={{ color: T.bordeaux }}>{card.count}</span> {card.tail} uden eget blad
           </div>
-          <div style={{ fontFamily: T.sans, fontSize: 12.5, color: T.inkMuted, marginTop: 6 }}>For sparsomme til et eget blad — se dem samlet i registeret ›</div>
+          <div style={{ fontFamily: T.sans, fontSize: 12.5, color: T.inkMuted, marginTop: 6 }}>Se dem samlet ›</div>
         </KlikbarFlade>
       );
   }

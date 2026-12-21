@@ -4,12 +4,12 @@
 // 'home' = hovedsiden. 'person' = personsiden /person/<id>. 'bookmarks' = min side/bogmærker. 'soeg' = søgesiden (/soeg?q=);
 // 'ukendtSlaegt' = /slaegt/<slug> med et slug eller en side, der ikke findes. Mode-typen gør
 // center-switchen i Folgesvend exhaustive-tjekket af tsc.
-export type Mode = 'home' | 'person' | 'tree' | 'relate' | 'estates' | 'arms' | 'about' | 'bookmarks' | 'kort' | 'praesens' | 'soeg' | 'ukendtSlaegt';
+export type Mode = 'home' | 'person' | 'tree' | 'relate' | 'estates' | 'arms' | 'about' | 'bookmarks' | 'minSide' | 'kort' | 'praesens' | 'soeg' | 'ukendtSlaegt';
 
 // Sidens navn (overskrifter, slægtsbjælken og pladsholderen for ubyggede sider).
 const MODE_LABEL: Partial<Record<Mode, string>> = {
   tree: 'Stamtræ', relate: 'Slægtskab', estates: 'Besiddelser', kort: 'Kort over godser', arms: 'Våben',
-  about: 'Forside', bookmarks: 'Bogmærker', praesens: 'Præsensliste', soeg: 'Søgning',
+  about: 'Forside', bookmarks: 'Bogmærker', minSide: 'Min side', praesens: 'Præsensliste', soeg: 'Søgning',
 };
 export function labelOfMode(mode: Mode): string {
   return MODE_LABEL[mode] ?? '';
@@ -29,25 +29,15 @@ export function labelOfMode(mode: Mode): string {
 //   /besiddelse/<id>                    besiddelsen (gods, gård, len, stamhus …)
 //   /slaegtskab[?a=&b=]                 Er vi i familie?
 //   /soeg[?q=]                          søgning (uden q: gennemse alle)
+//   /min-side                           Min side (»Det er mig«, link til bogmærker)
 //   /min-side/bogmaerker                bogmærker
 //
 // Gamle stier (/stamtrae, /about, /estates, /estate/<id>, /kort, /arms, /relate, /bookmarks,
 // /praesens, og fra før fase 7a /slaegt/<slug>/godser og /gods/<id>) forstås stadig, så første render er rigtig, og parseren giver den nye sti som
 // `omdiriger`; Folgesvend erstatter dem med replace, så eksisterende links virker.
 
-// Slægterne i Aarbogen. Kun Reventlow i dag; slug er stabilt og bruges i URL'en.
-//
-// vaaben: slægtens våben. src er tegningen på slægtens forside, maerke den lille gengivelse i
-// slægtsbjælken, slægtsregistret og på personsiden. Aarbogen vælger selv sin tegning; der findes
-// ingen dansk instans, der autoriserer adelsvåben (projektejeren 13/11, docs/decisions.md).
-// Skift = nye filer i web/public/vaaben/. note er valgfri og vises under den store tegning, når
-// der er grund til at skrive noget.
-export type SlaegtsVaaben = { src: string; maerke?: string; note?: string };
-export type Slaegt = { slug: string; navn: string; vaaben?: SlaegtsVaaben };
-export const SLAEGTER: readonly Slaegt[] = [{
-  slug: 'reventlow', navn: 'Reventlow',
-  vaaben: { src: '/vaaben/reventlow.png', maerke: '/vaaben/reventlow-sepia.png' },
-}];
+export type Slaegt = { slug: string; navn: string };
+export const SLAEGTER: readonly Slaegt[] = [{ slug: 'reventlow', navn: 'Reventlow' }];
 export const STANDARD_SLAEGT = 'reventlow';
 export function findSlaegt(slug: string | null | undefined): Slaegt | null {
   return SLAEGTER.find((s) => s.slug === slug) ?? null;
@@ -60,7 +50,7 @@ const SLAEGT_SIDE: Partial<Record<Mode, string>> = {
 // »Besiddelser« (fase 7a, decisions.md 2026-11-13) hed før »godser«; den gamle understi omdirigeres.
 const SIDE_MODE: Record<string, Mode> = { '': 'about', stamtrae: 'tree', praesens: 'praesens', besiddelser: 'estates', godser: 'estates', vaaben: 'arms' };
 // Sider over slægterne.
-const TOP_PATH: Partial<Record<Mode, string>> = { relate: '/slaegtskab', soeg: '/soeg', bookmarks: '/min-side/bogmaerker' };
+const TOP_PATH: Partial<Record<Mode, string>> = { relate: '/slaegtskab', soeg: '/soeg', bookmarks: '/min-side/bogmaerker', minSide: '/min-side' };
 // Gamle stier → mode (kun til omdirigering).
 const GAMMEL_MODE: Record<string, Mode> = {
   stamtrae: 'tree', about: 'about', estates: 'estates', kort: 'kort', arms: 'arms', relate: 'relate', bookmarks: 'bookmarks', praesens: 'praesens',
@@ -106,6 +96,7 @@ export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
   if (s0 === 'slaegtskab') return ud('relate', { relA: qs.get('a') || null, relB: qs.get('b') || null });
   if (s0 === 'soeg') return ud('soeg', { q: qs.get('q') ?? '' });
   if (s0 === 'min-side' && s1 === 'bogmaerker') return ud('bookmarks');
+  if (s0 === 'min-side' && !s1) return ud('minSide');
   if (s0 === 'slaegt' && s1) {
     if (!findSlaegt(s1)) return ud('ukendtSlaegt', { slaegt: s1 });
     let mode = SIDE_MODE[s2 ?? ''];
@@ -128,6 +119,10 @@ export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
 // Folgesvends sti-effekt kanoniserer et alias-id ved indlæsning (replace).
 export function personPath(id: string): string {
   return `/person/${encodeURIComponent(id)}`;
+}
+// Redaktionens personside (delt mellem Redaktion og GodsRedigering).
+export function redaktionPersonPath(id: string): string {
+  return `/redaktion/person/${encodeURIComponent(id)}`;
 }
 export function estatePath(id: string): string {
   return `/besiddelse/${encodeURIComponent(id)}`;

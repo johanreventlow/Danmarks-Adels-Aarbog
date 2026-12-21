@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // OCR-rettelse af kildepåstand (decisions 2026-11-20): »Ret læsefejl« i personeditoren retter en importeret
 // kildepåstand på stedet (red_ret_ocr_paastand) i stedet for at lægge en ny påstand ved siden af.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import type { FeltEvidens, Oplysning } from '../data/redaktionRead';
@@ -30,7 +30,7 @@ vi.mock('../data/personPurge', async (importOriginal) => ({
   fetchPurgeUdbakke: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../data/auth', () => ({
-  currentSession: mocks.currentSession, signIn: vi.fn(), signOut: vi.fn(),
+  currentSession: mocks.currentSession, onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn(),
 }));
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),
@@ -55,6 +55,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
 }));
 
 import Redaktion from '../Redaktion';
+import { navigate } from '../router';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
 
@@ -67,7 +68,7 @@ function kildepaastand(over: Partial<Oplysning> = {}): Oplysning {
 
 function foedt(o: Oplysning): FeltEvidens {
   return { felt: 'foedt', faktatype: 'fødsel', factId: 11315, konklusionAssertionId: o.assertionId,
-    oplysninger: [o], uenig: false };
+    oplysninger: [o], uenig: false, stedId: null, stedNavn: null };
 }
 
 async function aabnFoedt() {
@@ -125,7 +126,7 @@ describe('Redaktion — Ret læsefejl', () => {
   test('titel med både tekst og dato åbner med teksten, og Gem kræver en ændring', async () => {
     const o = kildepaastand({ assertionId: 501, vaerdi: 'Kammerjunker', vaerdiTekst: 'Kammerjunker', dateRaw: '1750' });
     mocks.fetchPersonEvidence.mockResolvedValue({
-      felter: { titel: [{ felt: 'titel', faktatype: 'titel', factId: 77, konklusionAssertionId: 501, oplysninger: [o], uenig: false }] },
+      felter: { titel: [{ felt: 'titel', faktatype: 'titel', factId: 77, konklusionAssertionId: 501, oplysninger: [o], uenig: false, stedId: null, stedNavn: null }] },
       koen: null,
     });
     render(<Redaktion />);
@@ -175,5 +176,80 @@ describe('Redaktion — Ret læsefejl', () => {
     expect(mocks.submitChange.mock.calls[0][0].payload.ny).toEqual({
       date_raw: '25 Marts 15', date_min: null, date_max: null, date_qualifier: null, date_certainty: null,
     });
+  });
+
+  // #397 (»Fra #409«): formen lukker først, når kaldet er lykkedes.
+  async function aabnOgRet(ny: string) {
+    await aabnFoedt();
+    fireEvent.click(await screen.findByTitle('Ret læsefejl'));
+    fireEvent.change(screen.getByDisplayValue('25 Marts 157'), { target: { value: ny } });
+  }
+
+  test('afvist kald: formen bliver åben, teksten bevaret og fejlen vises', async () => {
+    mocks.submitChange.mockRejectedValue(new Error('boom-afvist'));
+    await aabnOgRet('25 Marts 1578');
+    fireEvent.click(screen.getByText('Gem rettelse'));
+    expect(await screen.findByText('Ret læsefejl fejlede')).toBeTruthy();
+    expect(screen.getByText(/boom-afvist/)).toBeTruthy();
+    expect(screen.getByDisplayValue('25 Marts 1578')).toBeTruthy();
+    expect(screen.getByText('Gem rettelse')).toBeTruthy();
+  });
+
+  // Øvetilstand (#552): intet er gemt, så formen og teksten bliver stående; kun en LIVE-skrivning lukker den.
+  test('vellykket kald i øvetilstand lukker ikke formen og bevarer teksten', async () => {
+    await aabnOgRet('25 Marts 1578');
+    fireEvent.click(screen.getByText('Gem rettelse'));
+    expect((await screen.findByRole('status')).textContent).toContain('Øvetilstand: ville rette læsefejlen i født. Intet er gemt.');
+    expect(screen.getByText('Gem rettelse')).toBeTruthy();
+    expect(screen.getByDisplayValue('25 Marts 1578')).toBeTruthy();
+  });
+
+  test('vellykket LIVE-kald lukker formen', async () => {
+    mocks.submitChange.mockResolvedValue({ dryRun: false, call: { fn: 'red_ret_ocr_paastand', args: {} }, direkte: true, result: null });
+    await aabnOgRet('25 Marts 1578');
+    fireEvent.click(screen.getByText('Gem rettelse'));
+    await waitFor(() => expect(screen.queryByText('Gem rettelse')).toBeNull());
+    expect(screen.queryByDisplayValue('25 Marts 1578')).toBeNull();
+    expect((await screen.findByRole('status')).textContent).toContain('Læsefejl i født rettet');
+  });
+
+  test('kaldet hænger: formen er åben, og andet klik giver ikke kald nr. 2', async () => {
+    let afslut!: (v: unknown) => void;
+    mocks.submitChange.mockReturnValue(new Promise((r) => { afslut = r; }));
+    await aabnOgRet('25 Marts 1578');
+    fireEvent.click(screen.getByText('Gem rettelse'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('Gem rettelse')).toBeTruthy();
+    fireEvent.click(screen.getByText('Gem rettelse'));
+    await act(async () => { await Promise.resolve(); });
+    expect(mocks.submitChange).toHaveBeenCalledTimes(1);
+    await act(async () => { afslut({ dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: null }); });
+    await waitFor(() => expect(screen.queryByText('Gem rettelse')).toBeNull());
+  });
+
+  test('personskift og tilbage: formen er lukket', async () => {
+    mocks.fetchRedaktionPersoner.mockResolvedValue([
+      { id: '1559', navn: 'Sophie von Sperling', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false },
+      { id: '1560', navn: 'Bent Bjerregaard', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false },
+    ]);
+    await aabnFoedt();
+    fireEvent.click(await screen.findByTitle('Ret læsefejl'));
+    expect(screen.getByText('Gem rettelse')).toBeTruthy();
+    act(() => navigate('/redaktion/person/1560'));
+    await waitFor(() => expect(mocks.fetchPersonEvidence).toHaveBeenCalledWith('1560'));
+    act(() => navigate('/redaktion/person/1559'));
+    await waitFor(() => expect(mocks.fetchPersonEvidence.mock.calls.filter((c) => c[0] === '1559').length).toBeGreaterThanOrEqual(2));
+    await screen.findByText('1 oplysning');
+    expect(screen.queryByText('Gem rettelse')).toBeNull();
+  });
+
+  test('tekstændring fjerner bekræftelsen, så en ny ulæselig tekst ikke kan gemmes uden ny bekræftelse', async () => {
+    await aabnOgRet('25 Marts 15');
+    fireEvent.click(screen.getByLabelText('Gem alligevel uden fortolket dato'));
+    fireEvent.change(screen.getByDisplayValue('25 Marts 15'), { target: { value: '25 Marts 16' } });
+    expect((screen.getByLabelText('Gem alligevel uden fortolket dato') as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByText('Gem rettelse'));
+    await act(async () => { await Promise.resolve(); });
+    expect(mocks.submitChange).not.toHaveBeenCalled();
   });
 });

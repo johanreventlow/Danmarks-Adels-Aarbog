@@ -9,8 +9,8 @@ import type { PersonDetailData } from '../data/public';
 import type { Model } from '../data/types';
 import { erTekniskLinje } from '../data/lineage';
 import {
-  byggUdgaveFakta, byggUdgaveVaelger, godserIUdgave,
-  udgaverMedFakta, type BioSourceVersionV2, type UdgaveChip,
+  byggUdgaveFakta, byggUdgaveVaelger, foedtISlaegten, godserTilVisning,
+  udgaverKunMedStedfakta, udgaverMedFakta, type BioSourceVersionV2, type UdgaveChip,
   sorterKilder, unikkeKildelinjer, linjerForUdgave, b6Noter,
 } from '@daa/core';
 
@@ -28,7 +28,7 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
   }
   const faktaInput = detail?.faktaInput ?? null;
   const udgaver = model.udgaver ?? [];
-  const vaelger = byggUdgaveVaelger(detail?.bioVersions ?? [], udgaver, faktaInput ? udgaverMedFakta(faktaInput) : []);
+  const vaelger = byggUdgaveVaelger(detail?.bioVersions ?? [], udgaver, faktaInput ? udgaverMedFakta(faktaInput) : [], faktaInput ? udgaverKunMedStedfakta(faktaInput) : []);
   const valgtFundet = valg && valg.focusId === focusId ? vaelger.chips.findIndex((c) => chipNoegle(c) === valg.noegle) : -1;
   const valgtIdx = valgtFundet >= 0 ? valgtFundet : vaelger.standard;
   const vaelgChip = (idx: number) => {
@@ -38,8 +38,17 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
   const aktivChip: UdgaveChip | null = vaelger.chips[valgtIdx] ?? null;
   // En chip fra en ukendt udgave (fx »label:…« uden udgaveoplysninger) filtrerer intet: alt vises som i dag.
   const valgtUdgave = aktivChip && udgaver.some((u) => u.sourceId === aktivChip.sourceId) ? aktivChip.sourceId : null;
-  const faktaVisning = faktaInput ? byggUdgaveFakta(faktaInput, valgtUdgave) : null;
+  // slægtens navn med til #541's navneregel (en omtale i ægtefællens post lægges ind under egen post)
+  // #541: markeringer mellem poster, postens koordinat og personens køn (pronomen i de dæmpede noter)
   const p = model.byId[focusId] ?? null;
+  const faktaVisning = faktaInput
+    ? byggUdgaveFakta({
+      ...faktaInput, slaegtsnavn: model.slaegtsnavn ?? null,
+      postMarkeringer: model.postMarkeringer, koordinatForPersonRaekke: model.koordinatForPersonRaekke, koen: p?.koen ?? null,
+      // #543: født i slægten → redaktørens rensede navn på navnelinjen
+      foedtISlaegten: foedtISlaegten(model, focusId),
+    }, valgtUdgave)
+    : null;
   const parents = p ? parentsOf(model, focusId) : [];
   const spouses = p ? (model.indexes.spousesBy[focusId] ?? []) : [];
   const children = p ? childrenOf(model, focusId) : [];
@@ -55,6 +64,10 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
     ? linjer.map((lk) => model.lineage?.navn[lk] ?? `Linje ${lk}`)
     : [...new Set((hovedKilde ? [hovedKilde] : raekkeKilder).flatMap((sid) => linjerForUdgave(linjeRaekker, sid)))];
   const linjeNoter = hovedKilde ? b6Noter(linjeRaekker, hovedKilde) : [];
+  // De viste linjers kanoniske lineage-id'er (samme udgavevalg som hovedLinjer) — slægtskortets mærke følger dem.
+  const hovedLinjeIder = [...new Set(linjeRaekker
+    .filter((r) => r.lineageId != null && (hovedKilde ? r.sourceId === hovedKilde : true))
+    .map((r) => r.lineageId as string))];
   // Bog-nummeret ("Linje II, nr. 4") vinder; citation-proveniensen udfylder kun for personer bogen
   // ikke gav et opslag — typisk ægtefæller, der ellers stod helt uden kilde.
   // Eksakte dubletter (samme værk + ref, fx to 1939-legacy-poster for én foldet person) vises én gang (M-6).
@@ -65,9 +78,8 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
   const gallery = media.filter((m) => m.url && m.id !== portrait?.id);
   const lightboxItems = withUrl([portrait, ...gallery]);
   // Godser (spec §5.8) i den valgte udgave — reglen bor i @daa/core (godserIUdgave), som mobilens personskærm også bruger.
-  // Samme gods i flere rækker vises én gang.
-  const godser = godserIUdgave(detail?.estates ?? [], faktaInput, udgaver, valgtUdgave)
-    .filter((e, i, alle) => alle.findIndex((x) => x.id === e.id) === i);
+  // Samme gods i flere rækker (flere perioder, flere udgaver) vises én gang med alle perioder (godserTilVisning).
+  const godser = godserTilVisning(detail?.estates ?? [], faktaInput, udgaver, valgtUdgave);
   // »Tidligere udgave« kun når den aktive chips udgave er ældre end standardens (årstal); ukendt år → ingen etiket.
   const standardChip = vaelger.chips[vaelger.standard] ?? null;
   const chipAar = (c: UdgaveChip): number | null => udgaver.find((u) => u.sourceId === c.sourceId)?.aar
@@ -81,7 +93,7 @@ export function usePersonVisning(model: Model, focusId: string, detail: PersonDe
     : (detail?.bio ?? '');
   return {
     p, vaelger, valgtIdx, vaelgChip, aktivChip, valgtUdgave, faktaVisning, bioText, tidligereUdgave,
-    parents, spouses, children, linjer, hovedLinjer, linjeNoter, sources, portrait, gallery, lightboxItems, godser,
+    parents, spouses, children, linjer, hovedLinjer, hovedLinjeIder, linjeNoter, sources, portrait, gallery, lightboxItems, godser,
   };
 }
 

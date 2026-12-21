@@ -282,6 +282,7 @@ ce_hits AS MATERIALIZED (
       OR (ce.tabel='profiles'
           AND (ce.foer->>'reventlow_person_id'=p.pidt OR ce.efter->>'reventlow_person_id'=p.pidt))
       OR (ce.tabel='fact'      AND ce.row_pk->>'id' IN (SELECT idt FROM hist_facts))
+      OR (ce.tabel='fact_stedform' AND ce.row_pk->>'fact_id' IN (SELECT idt FROM hist_facts))
       OR (ce.tabel='relation'  AND ce.row_pk->>'id' IN (SELECT idt FROM hist_rels))
       OR (ce.tabel='assertion' AND ce.row_pk->>'id' IN (SELECT idt FROM hist_asrt))
       OR (ce.tabel='conclusion'
@@ -374,6 +375,8 @@ counts(nr, sted, antal) AS (
   UNION ALL SELECT 'S19','public.relation med fact-ende i P''s fakta', (SELECT count(*) FROM public.relation r
        WHERE (r.subjekt_type='fact' AND r.subjekt_id IN (SELECT id FROM facts))
           OR (r.objekt_type='fact' AND r.objekt_id IN (SELECT id FROM facts)))
+  UNION ALL SELECT 'NY-F','public.fact_stedform på F/F_fam', (SELECT count(*) FROM public.fact_stedform s
+       WHERE s.fact_id IN (SELECT id FROM facts) OR s.fact_id IN (SELECT id FROM fact_fam))
   UNION ALL SELECT 'S20','public.assertion.objekt person', (SELECT count(*) FROM public.assertion a, params p WHERE a.objekt_type='person' AND a.objekt_id=p.pid)
   -- Punkt 2b: narrativ/publikation/formidling
   UNION ALL SELECT 'S21','public.narrative (subjekt person)', (SELECT count(*) FROM narr)

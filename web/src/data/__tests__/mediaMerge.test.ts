@@ -61,8 +61,8 @@ describe('mediaMerge — køsortering og kandidater', () => {
 });
 
 describe('mediaMerge — autoritativ, genoptagelig orkestrering', () => {
-  const person = { type: 'person', id: '9007199254740992', navn: 'Person', relationId: '9223372036854775806', primaer: false };
-  const estate = { type: 'estate', id: '7', navn: 'Gods', relationId: '81', primaer: false };
+  const person = { type: 'person', id: '9007199254740992', navn: 'Person', relationId: '9223372036854775806', primaer: false, maerke: false };
+  const estate = { type: 'estate', id: '7', navn: 'Gods', relationId: '81', primaer: false, maerke: false };
   const mention = { kildeType: 'narrative', kildeId: '22', subjektNavn: 'Fortællingens person' };
   const noRelationEvidence = async () => [];
 
@@ -94,8 +94,8 @@ describe('mediaMerge — autoritativ, genoptagelig orkestrering', () => {
   });
 
   it('flytter familie- og stedbilleder (R37B-3): link-original-trinnet har en gyldig tilknytMedia-change', () => {
-    const familie = { type: 'family', id: '9007199254740995', navn: 'Familie #9007199254740995', relationId: '301', primaer: false };
-    const sted = { type: 'place', id: '12', navn: 'Vemmetofte', relationId: '302', primaer: false };
+    const familie = { type: 'family', id: '9007199254740995', navn: 'Familie #9007199254740995', relationId: '301', primaer: false, maerke: false };
+    const sted = { type: 'place', id: '12', navn: 'Vemmetofte', relationId: '302', primaer: false, maerke: false };
     const plan = buildMediaMergePlan({
       copyId: '91', copyStatus: 'fjernet', originalId: '92',
       copyAnvendelse: anvendelse([familie, sted]),
@@ -123,7 +123,7 @@ describe('mediaMerge — autoritativ, genoptagelig orkestrering', () => {
   it('afviser stadig en ukendt måltype i kopiens relationer', () => {
     expect(() => buildMediaMergePlan({
       copyId: '91', copyStatus: 'fjernet', originalId: '92',
-      copyAnvendelse: anvendelse([{ type: 'organisation', id: '5', navn: 'Org', relationId: '303', primaer: false }]),
+      copyAnvendelse: anvendelse([{ type: 'organisation', id: '5', navn: 'Org', relationId: '303', primaer: false, maerke: false }]),
       originalAnvendelse: anvendelse(),
     })).toThrow('Ukendt mediemåltype i relation 303: organisation');
   });

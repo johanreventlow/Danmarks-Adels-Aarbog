@@ -70,10 +70,10 @@ const detalje = (o: Partial<PersonDetailData> = {}): PersonDetailData => ({
   bio: BIO_V1.narrativeText, offices: [], media: [], sources: [], facts: [], factsError: false,
   bioVersions: [BIO_III58, BIO_V1, BIO_1939],
   estates: [
-    { id: 'e1', navn: 'Clausholm', personId: '392' },
-    { id: 'e1', navn: 'Clausholm', personId: '255' },
-    { id: 'e2', navn: 'Frijsenborg', personId: '1198' },
-    { id: 'e3', navn: 'Uden fakta-række', personId: '777' },
+    { id: 'e1', navn: 'Clausholm', personId: '392', period: '1712–38' },
+    { id: 'e1', navn: 'Clausholm', personId: '255', period: '1755–' },
+    { id: 'e2', navn: 'Frijsenborg', personId: '1198', period: '' },
+    { id: 'e3', navn: 'Uden fakta-række', personId: '777', period: '' },
   ],
   faktaInput: faktaInput([...ROWS_18, ...ROWS_39]),
   ...o,
@@ -94,7 +94,11 @@ describe('PersonSide — udgaver', () => {
       .toEqual(['DAA 2018-20', 'DAA 1939']);
     expect(screen.getByText(BIO_V1.narrativeText)).toBeTruthy();
     expect(screen.queryByText('Du ser en tidligere udgave.')).toBeNull();
-    expect(screen.getByText('Conrad de Reventlow')).toBeTruthy();
+    // #543: født i slægten — redaktørens rensede navn (»Conrad«) på linjen, bogens tekst under; noterne sammenligner
+    // stadig bogens tekst
+    expect(screen.getByText('Fornavne')).toBeTruthy();
+    expect(screen.getByText('Conrad')).toBeTruthy();
+    expect(screen.getByText('DAA 2018-20 skriver: Conrad de Reventlow')).toBeTruthy();
     expect(screen.getByText('DAA 1939 skriver: Conrad Reventlow')).toBeTruthy();
     expect(screen.queryByText(/✓ også i/)).toBeNull(); // enighed vises ikke (2026-11-19)
     expect(screen.getByText('Kun i DAA 1939')).toBeTruthy();
@@ -143,8 +147,13 @@ describe('PersonSide — udgaver', () => {
     expect(screen.queryByText('Du ser en tidligere udgave.')).toBeNull();
     // udgaveskiftet står over fakta
     expect(chip('DAA 2018-20').compareDocumentPosition(screen.getByText('Fakta')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText('Conrad de Reventlow')).toBeTruthy();
+    // #543: 2018-20 viser det rensede »Conrad« med bogens tekst under
+    expect(screen.getByText('Conrad')).toBeTruthy();
+    expect(screen.getByText('DAA 2018-20 skriver: Conrad de Reventlow')).toBeTruthy();
     fireEvent.click(chip('DAA 1939'));
+    // efter skiftet: 1939's egen navnelinje (ikke det rensede navn); 2018-20's tekst står nu som den anden udgaves note
+    expect(screen.queryByText('Conrad')).toBeNull();
+    expect(screen.getAllByText('Conrad Reventlow').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('DAA 2018-20 skriver: Conrad de Reventlow')).toBeTruthy();
     expect(screen.queryByText('Ingen biografi fra denne udgave.')).toBeNull();
   });
@@ -268,6 +277,18 @@ describe('PersonSide — udgaver', () => {
     const kladde: BioSourceVersionV2 = { ...BIO_V1, kunRedaktion: true, narrativeText: 'Kladde uden side.', citationLabel: '' };
     vis(detalje({ bio: '', bioVersions: [kladde], faktaInput: null }));
     expect(screen.getByRole('note').textContent).toBe('Ikke udgivet — kun synlig for redaktionen. Kilde: DAA 2018-20.');
+  });
+
+  // #541: omtalen i ægtefællens post (»Anna Lund«, person 900 uden koordinat) lægges ind under egen post (»Anna«), når
+  // slægtens navn (model.slaegtsnavn) gives med til faktavisningen. Opdigtede navne.
+  it('#541: omtale med slægtsnavnet lægges ind under egen post', () => {
+    const rows = [row({ faktatype: 'navn', vaerdi_tekst: 'Anna' }), row({ person_id: 900, faktatype: 'navn', vaerdi_tekst: 'Anna Lund' })];
+    const fi: UdgaveFaktaInput = { ...faktaInput(rows), udgaveForPersonRaekke: { '392': '1' } };
+    render(<PersonSide model={{ ...model, slaegtsnavn: 'Lund' } as Model} focusId="392" detail={detalje({ faktaInput: fi })}
+      detailError={null} onRetry={vi.fn()} onVisPerson={vi.fn()} onFindSlaegtskab={vi.fn()} onSlaegt={vi.fn()} loggetInd={false}
+      onLogin={vi.fn()} erBogmaerket={false} onToggleBogmaerke={vi.fn()} />);
+    expect(screen.getAllByText('Anna').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Anna Lund')).toBeNull();
   });
 
 });

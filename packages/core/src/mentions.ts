@@ -1,3 +1,5 @@
+import { rensOrddeling } from './orddeling';
+
 // Token-grammatik (spec §5.1): [[<type>:<id>|<visningstekst>]]
 //   type ∈ fast vokabular; id heltal uden foranstillet nul; |[] escapes som \|\[\].
 //   Malformet/uafsluttet/ukendt type → renderes som rå tekst (indekseres ikke, fejler ikke).
@@ -19,9 +21,11 @@ function unescape(s: string): string {
   return s.replace(/\\([\\|[\]])/g, '$1');
 }
 
+// #600: orddelinger med blød bindestreg samles, før teksten deles i segmenter (web og mobil viser al narrativtekst
+// herigennem). Token-grammatikken bruger ikke U+00AD, så rensningen kan ikke ændre et token.
 export function parseNarrativ(text: string): Segment[] {
   const out: Segment[] = [];
-  let rest = text ?? '';
+  let rest = rensOrddeling(text ?? '');
   let buf = '';
   while (rest.length > 0) {
     const m = HEAD.exec(rest);
@@ -79,13 +83,14 @@ export function insertAt(text: string, pos: number, insert: string): { text: str
 // på mobile — RN tillader ikke <Image> som barn af <Text>); andre mention-typer (fx person) forbliver
 // inline i det løbende afsnit, uændret adfærd.
 export type Block =
-  | { kind: 'heading'; level: 2 | 3; text: string }
+  | { kind: 'heading'; level: 1 | 2 | 3; text: string }
   | { kind: 'paragraph'; segs: Segment[] }
   | { kind: 'media'; maalId: number; label: string };
 
 // Overskrift SKAL stå alene på sin linje uden foranstillet whitespace (ingen indrykning-tolerance
-// — holder reglen simpel og entydig, jf. "minimal, ikke fuld markdown").
-const HEADING = /^(#{2,3})\s+(.+?)\s*$/;
+// — holder reglen simpel og entydig, jf. "minimal, ikke fuld markdown"). Enkelt-# (level 1) bruges af
+// slægtsindledningens navneblok (»# von REVENTLOW«), som ellers stod med rå »#« (#444 §6).
+const HEADING = /^(#{1,3})\s+(.+?)\s*$/;
 
 // Slår en ny tekst-linje sammen med bufferens sidste segment hvis det allerede er tekst (undgår at
 // et flerlinjet afsnit bliver til N separate tekst-segmenter — bevarer i stedet ÉT segment med
@@ -120,7 +125,7 @@ export function groupBlocks(segments: Segment[]): Block[] {
       const heading = HEADING.exec(line);
       if (heading) {
         flush();
-        blocks.push({ kind: 'heading', level: heading[1].length as 2 | 3, text: heading[2] });
+        blocks.push({ kind: 'heading', level: heading[1].length as 1 | 2 | 3, text: heading[2] });
         return;
       }
       if (line.trim() === '') { flush(); return; }
@@ -132,4 +137,15 @@ export function groupBlocks(segments: Segment[]): Block[] {
   }
   flush();
   return blocks;
+}
+
+// Hvilken blok er en teksts uddrag (slægtssidens »Læs hele indledningen«)? Første afsnit med en hel sætning (slutter
+// en sætning med . ! ? eller …), så navneblok, forfatterlinje (»af …«) og løse titler springes over (projektejeren
+// 1/12, #444 §6). Uden et sådant: første afsnit; uden afsnit: første blok; tom tekst: -1.
+export function uddragsIndeks(blocks: readonly Block[]): number {
+  const tekst = (b: Block) => (b.kind === 'paragraph' ? b.segs.map((s) => (s.kind === 'text' ? s.text : s.label)).join('') : '');
+  const medSaetning = blocks.findIndex((b) => b.kind === 'paragraph' && /[.!?…](\s|$)/.test(tekst(b)));
+  if (medSaetning >= 0) return medSaetning;
+  const afsnit = blocks.findIndex((b) => b.kind === 'paragraph');
+  return afsnit >= 0 ? afsnit : blocks.length ? 0 : -1;
 }

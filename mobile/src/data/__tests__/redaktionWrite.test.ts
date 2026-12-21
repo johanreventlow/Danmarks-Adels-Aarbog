@@ -95,7 +95,8 @@ describe('buildRpcCall', () => {
     expect(buildRpcCall(c)).toEqual({
       fn: 'red_upsert_fakta',
       args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: 'fødsel',
-              p_vaerdi: '1671', p_date_raw: '1671', p_kilde_fritekst: 'DAA' },
+              p_vaerdi: '1671', p_date_raw: '1671', p_date_min: '1671-01-01', p_date_max: '1671-12-31',
+              p_date_qualifier: null, p_kilde_fritekst: 'DAA' },
     });
   });
   it('koen → red_set_koen (ikke et fact)', () => {
@@ -116,7 +117,9 @@ describe('buildRpcCall', () => {
     const c = { art: 'fakta', subjektType: 'person', subjektId: '7', felt, vaerdi: '1680' } as const;
     expect(buildRpcCall(c)).toEqual({
       fn: 'red_upsert_fakta',
-      args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: faktatype, p_vaerdi: '1680', p_date_raw: '1680' },
+      // #564: grænser fra core's datoGraenserFor; floruit får kvalifikatoren 'floruit' (invariant 5).
+      args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: faktatype, p_vaerdi: '1680', p_date_raw: '1680',
+              p_date_min: '1680-01-01', p_date_max: '1680-12-31', p_date_qualifier: felt === 'floruit' ? 'floruit' : null },
     });
   });
 });
@@ -181,7 +184,8 @@ test('sletOplysning → red_slet_oplysning', () => {
 test('redigerOplysning med dato-felt → inkluderer p_date_raw', () => {
   expect(buildRpcCall({ art: 'redigerOplysning', subjektType: 'person', subjektId: '1',
     assertionId: '100', felt: 'foedt', vaerdi: 'ca. 1644' }))
-    .toEqual({ fn: 'red_edit_oplysning', args: { p_assertion_id: 100, p_vaerdi: 'ca. 1644', p_date_raw: 'ca. 1644' } });
+    .toEqual({ fn: 'red_edit_oplysning', args: { p_assertion_id: 100, p_vaerdi: 'ca. 1644', p_date_raw: 'ca. 1644',
+      p_date_min: '1644-01-01', p_date_max: '1644-12-31', p_date_qualifier: 'about' } });
 });
 
 test('sletOplysning uden assertionId → null', () => {
@@ -222,7 +226,14 @@ test('tilfoejOplysning uden factId → null', () => {
 test('tilfoejOplysning dato-felt → inkluderer p_date_raw', () => {
   expect(buildRpcCall({ art: 'tilfoejOplysning', subjektType: 'person', subjektId: '1',
     factId: '11', felt: 'foedt', vaerdi: 'ca. 1644' }))
-    .toEqual({ fn: 'red_tilfoej_oplysning', args: { p_fact_id: 11, p_vaerdi: 'ca. 1644', p_date_raw: 'ca. 1644' } });
+    .toEqual({ fn: 'red_tilfoej_oplysning', args: { p_fact_id: 11, p_vaerdi: 'ca. 1644', p_date_raw: 'ca. 1644',
+      p_date_min: '1644-01-01', p_date_max: '1644-12-31', p_date_qualifier: 'about' } });
+});
+
+test('dato læseren ikke forstår (»s.å.«) → kun p_date_raw, ingen grænser (#564)', () => {
+  expect(buildRpcCall({ art: 'redigerOplysning', subjektType: 'person', subjektId: '1',
+    assertionId: '100', felt: 'daab', vaerdi: 's.å.' }))
+    .toEqual({ fn: 'red_edit_oplysning', args: { p_assertion_id: 100, p_vaerdi: 's.å.', p_date_raw: 's.å.' } });
 });
 
 // Operation B: opret nyt distinkt fact (fx ny titel).
@@ -246,11 +257,55 @@ test('sletRelation → red_slet_relation', () => {
     .toEqual({ fn: 'red_slet_relation', args: { p_relation_id: 100 } });
 });
 
-test('tilfoejRelation → red_tilfoej_relation fra payload', () => {
+test('tilfoejRelation → red_tilfoej_relation fra payload (organisation)', () => {
   expect(buildRpcCall({ art: 'tilfoejRelation', subjektType: 'person', subjektId: '7',
-    payload: { objektType: 'estate', objektId: '5', rolle: 'ejer', periodeRaw: '1700' } }))
+    payload: { objektType: 'organisation', objektId: '5', rolle: 'medlem', periodeRaw: '1700' } }))
     .toEqual({ fn: 'red_tilfoej_relation',
-      args: { p_subjekt_id: 7, p_objekt_type: 'estate', p_objekt_id: 5, p_rolle: 'ejer', p_periode_raw: '1700' } });
+      args: { p_subjekt_id: 7, p_objekt_type: 'organisation', p_objekt_id: 5, p_rolle: 'medlem', p_periode_raw: '1700' } });
+});
+
+test.each(['tilfoejRelation', 'gods', 'relation', 'hverv'] as const)('%s med objektType estate afvises (#749)', (art) => {
+  expect(buildRpcCall({ art, subjektType: 'person', subjektId: '7',
+    payload: { objektType: 'estate', objektId: '3', rolle: 'ejer', periodeRaw: null } })).toBeNull();
+});
+
+test('hverv med organisation er uændret (#749)', () => {
+  expect(buildRpcCall({ art: 'hverv', subjektType: 'person', subjektId: '7',
+    payload: { objektType: 'organisation', objektId: '3', rolle: 'medlem', periodeRaw: null } }))
+    .toMatchObject({ fn: 'red_relation' });
+});
+
+describe('tilfoejEjerforhold (#749)', () => {
+  const payload = { personId: '7', rolle: 'medejer', periodeRaw: ' 1750-1790 ', sourceId: 3, sideTrykt: ' 55 ', citat: ' ejer af gården ' };
+  const ch = (subjektId: string, p: Record<string, unknown>) =>
+    ({ art: 'tilfoejEjerforhold', subjektType: 'estate', subjektId, payload: p }) as never;
+  test('bygger red_tilfoej_ejerforhold med trimmede felter', () => {
+    expect(buildRpcCall(ch('12', payload))).toEqual({ fn: 'red_tilfoej_ejerforhold', args: {
+      p_person_id: 7, p_estate_id: 12, p_rolle: 'medejer', p_periode_raw: '1750-1790', p_source_id: 3,
+      p_side_trykt: '55', p_citat: 'ejer af gården' } });
+  });
+  test('tom periode og side → null', () => {
+    expect(buildRpcCall(ch('12', { ...payload, periodeRaw: ' ', sideTrykt: '' }))?.args)
+      .toMatchObject({ p_periode_raw: null, p_side_trykt: null });
+  });
+  test('tomt citat, id, kilde eller rolle → null', () => {
+    expect(buildRpcCall(ch('12', { ...payload, citat: '  ' }))).toBeNull();
+    expect(buildRpcCall(ch('12', { ...payload, personId: '' }))).toBeNull();
+    expect(buildRpcCall(ch('', payload))).toBeNull();
+    expect(buildRpcCall(ch('12', { ...payload, sourceId: null }))).toBeNull();
+    expect(buildRpcCall(ch('12', { ...payload, rolle: '' }))).toBeNull();
+  });
+  test('oversaetFejl bruger godsFejlTekst', () => {
+    expect(oversaetFejl('EJERFORHOLD_CITAT_TOMT: bogens ordlyd mangler')).toBe('Bogens ordlyd mangler.');
+  });
+  test('oversaetFejl: bogens udsagn og ændret-imens, fuld PostgREST-besked (#552)', () => {
+    expect(oversaetFejl('RELATION_BOGENS_UDSAGN: Bogens udsagn slettes ikke. Er det læst forkert, rettes det.'))
+      .toBe('Bogens udsagn slettes ikke. Er det læst forkert, rettes det.');
+    expect(oversaetFejl('STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det'))
+      .toBe('Stedet er ændret af en anden, siden du åbnede det.');
+    expect(oversaetFejl('GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det'))
+      .toBe('Godset er ændret af en anden, siden du åbnede det.');
+  });
 });
 
 test('sletRelation uden relationId → null', () => {
@@ -309,7 +364,8 @@ describe('buildRpcCall opret-arter', () => {
                  foedtRaw: '1700', doedRaw: '', titelRaw: 'greve' } } as const;
     expect(buildRpcCall(c)).toEqual({ fn: 'red_opret_person', args: {
       p_navn: 'Conrad', p_koen: 'mand', p_levende: false,
-      p_foedt_raw: '1700', p_titel_raw: 'greve' } });   // doedRaw='' udeladt; p_privat fjernet
+      p_foedt_raw: '1700', p_foedt_date_min: '1700-01-01', p_foedt_date_max: '1700-12-31',
+      p_foedt_date_qualifier: null, p_titel_raw: 'greve' } });   // doedRaw='' udeladt; p_privat fjernet
   });
   it('opretPerson uden navn → null', () => {
     expect(buildRpcCall({ art: 'opretPerson', subjektType: 'person', subjektId: '',
@@ -317,8 +373,8 @@ describe('buildRpcCall opret-arter', () => {
   });
   it('opretEstate → red_opret_estate', () => {
     expect(buildRpcCall({ art: 'opretEstate', subjektType: 'estate', subjektId: '',
-      payload: { navn: 'Brahetrolleborg', slags: 'gods' } } as const))
-      .toEqual({ fn: 'red_opret_estate', args: { p_navn: 'Brahetrolleborg', p_slags: 'gods' } });
+      payload: { navn: 'Brahetrolleborg', slags: 'gård' } } as const))
+      .toEqual({ fn: 'red_opret_estate', args: { p_navn: 'Brahetrolleborg', p_slags: 'gård' } });
   });
   it('opretKilde → red_opret_kilde', () => {
     expect(buildRpcCall({ art: 'opretKilde', subjektType: 'source', subjektId: '',
@@ -707,5 +763,109 @@ describe('review 37 M10: id-parsing og fejlkode (paritet med web)', () => {
     supabase.rpc.mockResolvedValueOnce({ data: null, error: { message: 'nej', code: '42501' } });
     await expect(submitChange({ art: 'sletRelation', subjektType: 'person', subjektId: '1', relationId: '5' } as never,
       { dryRun: false })).rejects.toMatchObject({ message: 'nej', code: '42501' });
+  });
+});
+
+// #558: dekoration, dødsårsag, klosterindgang, tilnavn og adling (spejl af web). Tekst og dato er to ting: teksten går i
+// p_vaerdi, en valgfri dato i p_date_raw med grænser fra core's datoGraenserFor. Teksten sendes aldrig som p_date_raw.
+describe('buildRpcCall — #558 de fem ekstra oplysningstyper', () => {
+  const { datoGraenserFor } = jest.requireActual('@daa/core');
+  const g = datoGraenserFor('1801', 'dekoration');
+  const grGraenser = { p_date_raw: '1801', p_date_min: g.min, p_date_max: g.max, p_date_qualifier: g.qualifier };
+
+  it('FELT_FAKTATYPE kender de fem', () => {
+    expect(g).not.toBeNull();
+    expect(FELT_FAKTATYPE).toMatchObject({
+      dekoration: 'dekoration', doedsaarsag: 'dødsårsag', klosterindgang: 'klosterindgang', tilnavn: 'tilnavn', adling: 'adling',
+    });
+  });
+
+  it('dekoration bruger red_opret_fakta (aldrig upsert), tekst i p_vaerdi, dato med grænser', () => {
+    expect(buildRpcCall({ art: 'opretFakta', subjektType: 'person', subjektId: '7', felt: 'dekoration',
+      vaerdi: 'Elefantordenen (opdigtet)', payload: { dateRaw: '1801' }, kildeFritekst: 'kilde' })).toEqual({
+      fn: 'red_opret_fakta', args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: 'dekoration',
+        p_vaerdi: 'Elefantordenen (opdigtet)', ...grGraenser, p_kilde_fritekst: 'kilde' },
+    });
+  });
+
+  it('uden dato sendes ingen p_date_*', () => {
+    const c = buildRpcCall({ art: 'opretFakta', subjektType: 'person', subjektId: '7', felt: 'dekoration',
+      vaerdi: 'Opdigtet orden', payload: { dateRaw: '  ' } });
+    expect(c!.args).toEqual({ p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: 'dekoration', p_vaerdi: 'Opdigtet orden' });
+    expect(Object.keys(c!.args).some((k) => k.startsWith('p_date'))).toBe(false);
+  });
+
+  it.each([['doedsaarsag', 'dødsårsag'], ['klosterindgang', 'klosterindgang'], ['adling', 'adling']])(
+    '%s: red_upsert_fakta med tekst + dato adskilt', (felt, faktatype) => {
+      expect(buildRpcCall({ art: 'fakta', subjektType: 'person', subjektId: '7', felt,
+        vaerdi: 'Opdigtet tekst', payload: { dateRaw: '1801' } })).toEqual({
+        fn: 'red_upsert_fakta', args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: faktatype,
+          p_vaerdi: 'Opdigtet tekst', ...grGraenser },
+      });
+    });
+
+  it('tilnavn har ingen dato, selv om en payload-dato følger med', () => {
+    expect(buildRpcCall({ art: 'fakta', subjektType: 'person', subjektId: '7', felt: 'tilnavn',
+      vaerdi: 'den Lange', payload: { dateRaw: '1801' } })).toEqual({
+      fn: 'red_upsert_fakta', args: { p_subjekt_type: 'person', p_subjekt_id: 7, p_faktatype: 'tilnavn', p_vaerdi: 'den Lange' },
+    });
+  });
+
+  it('tilføj til eksisterende fact: tekst i p_vaerdi, dato med grænser', () => {
+    expect(buildRpcCall({ art: 'tilfoejOplysning', subjektType: 'person', subjektId: '7', factId: '55', felt: 'dekoration',
+      vaerdi: 'Opdigtet orden', payload: { dateRaw: '1801' } })).toEqual({
+      fn: 'red_tilfoej_oplysning', args: { p_fact_id: 55, p_vaerdi: 'Opdigtet orden', ...grGraenser },
+    });
+  });
+
+  it('redigér: kun tekst ændres, den uændrede dato sendes med (tabes ikke)', () => {
+    expect(buildRpcCall({ art: 'redigerOplysning', subjektType: 'person', subjektId: '7', assertionId: '9', felt: 'adling',
+      vaerdi: 'Ny tekst', payload: { dateRaw: '1801' } })).toEqual({
+      fn: 'red_edit_oplysning', args: { p_assertion_id: 9, p_vaerdi: 'Ny tekst', ...grGraenser },
+    });
+  });
+
+  it('redigér med tomt datofelt sender ingen dato (databasen beholder den gamle)', () => {
+    const c = buildRpcCall({ art: 'redigerOplysning', subjektType: 'person', subjektId: '7', assertionId: '9', felt: 'adling',
+      vaerdi: 'Ny tekst', payload: { dateRaw: '' } });
+    expect(c).toEqual({ fn: 'red_edit_oplysning', args: { p_assertion_id: 9, p_vaerdi: 'Ny tekst' } });
+  });
+
+  it('teksten bliver aldrig til p_date_raw, heller ikke for et felt uden datoformular', () => {
+    const c = buildRpcCall({ art: 'redigerOplysning', subjektType: 'person', subjektId: '7', assertionId: '9', felt: 'doedsaarsag',
+      vaerdi: 'Opdigtet sygdom' });
+    expect(c!.args).toEqual({ p_assertion_id: 9, p_vaerdi: 'Opdigtet sygdom' });
+  });
+
+  it('en dato, læseren ikke forstår, sendes uden grænser', () => {
+    const c = buildRpcCall({ art: 'opretFakta', subjektType: 'person', subjektId: '7', felt: 'adling',
+      vaerdi: 'Opdigtet', payload: { dateRaw: 's.å.' } });
+    expect(c!.args.p_date_raw).toBe('s.å.');
+    expect(c!.args.p_date_min).toBeUndefined();
+  });
+});
+
+describe('buildRpcCall — flytFaktaSted (#775)', () => {
+  it('bygger red_flyt_fakta_sted med literal args', () => {
+    expect(buildRpcCall({ art: 'flytFaktaSted', subjektType: 'place', subjektId: '202',
+      payload: { factIds: ['90311'], tilId: '202', navneform: 'Kapellet', detalje: null } } as never)).toEqual({
+      fn: 'red_flyt_fakta_sted',
+      args: { p_fact_ids: [90311], p_til: 202, p_navneform: 'Kapellet', p_detalje: null },
+    });
+  });
+  it('ugyldigt id, tom liste eller over 200 fakta → null', () => {
+    const base = { art: 'flytFaktaSted', subjektType: 'place', subjektId: '202' };
+    expect(buildRpcCall({ ...base, payload: { factIds: ['x'], tilId: '202', navneform: null, detalje: null } } as never)).toBeNull();
+    expect(buildRpcCall({ ...base, payload: { factIds: [], tilId: '202', navneform: null, detalje: null } } as never)).toBeNull();
+    expect(buildRpcCall({ ...base, payload: { factIds: ['1'], tilId: '0', navneform: null, detalje: null } } as never)).toBeNull();
+    expect(buildRpcCall({ ...base, payload: { factIds: Array.from({ length: 201 }, (_, i) => String(i + 1)), tilId: '2', navneform: null, detalje: null } } as never)).toBeNull();
+  });
+  it('PLACE-fejl oversættes til dansk', () => {
+    expect(oversaetFejl('PLACE_7B_LAAST: noget')).toMatch(/import/);
+    expect(oversaetFejl('PLACE_RELATIV: x')).toMatch(/relativ henvisning/);
+  });
+  it('PLACE_DETALJE_KONFLIKT og PLACE_DETALJE_UDENFOR_ORDLYD oversættes som på web', () => {
+    expect(oversaetFejl('PLACE_DETALJE_KONFLIKT: x')).toBe('Detaljen kan ikke forenes med en eksisterende navneform.');
+    expect(oversaetFejl('PLACE_DETALJE_UDENFOR_ORDLYD: x')).toBe('Detaljen skal stå i navneformen. Vælg et udsnit af ordlyden.');
   });
 });

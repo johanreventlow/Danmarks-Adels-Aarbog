@@ -10,9 +10,9 @@ const estates = [{ id: '6', navn: 'Wittenberg', slags: 'gods', ownerCount: 3 }];
 const raekke = {
   raekker: [
     { personId: 'b', navn: 'Bartram Reventlow', years: '1590–1640', linje: 'I. linje', periode: '1606-†', aar: 1606 },
+    { personId: 'd', navn: 'Detlef Reventlow', years: '', linje: null, periode: '', aar: null },
     { personId: 'o', navn: 'Otto Reventlow', years: '', linje: null, periode: '1690-1712 og 1744-†', aar: 1690 },
   ],
-  udenAar: [{ personId: 'd', navn: 'Detlef Reventlow', years: '', linje: null, periode: '', aar: null }],
 };
 const vis = (o: Partial<Parameters<typeof EstatesView>[0]> = {}) => {
   const p = {
@@ -32,20 +32,21 @@ describe('besiddelsens side', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Wittenberg');
     expect(screen.getByText('Besiddelse · Holsten')).toBeTruthy();
     const lister = screen.getAllByRole('list');
-    expect(within(lister[0]).getAllByRole('link').map((a) => a.textContent)).toEqual(['Bartram Reventlow', 'Otto Reventlow']);
+    expect(within(lister[0]).getAllByRole('link').map((a) => a.textContent)).toEqual(['Bartram Reventlow', 'Detlef Reventlow', 'Otto Reventlow']);
     expect(within(lister[0]).getByText('1690-1712 og 1744-†')).toBeTruthy();
     expect(within(lister[0]).getByText('1590–1640 · I. linje')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Bartram Reventlow' }).getAttribute('href')).toBe('/person/b');
   });
 
-  it('ejere uden årstal står for sig', () => {
+  it('ejere uden periode står i kronologien med »Periode ikke angivet«, uden særskilt overskrift', () => {
     vis();
-    expect(screen.getByRole('heading', { name: 'Uden årstal i bogen' })).toBeTruthy();
-    expect(within(screen.getAllByRole('list')[1]).getByText('ingen periode')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Uden årstal i bogen' })).toBeNull();
+    expect(screen.getAllByRole('list')).toHaveLength(1);
+    expect(within(screen.getAllByRole('list')[0]).getByText('Periode ikke angivet')).toBeTruthy();
   });
 
   it('ingen ejere siges med ord; fejl er en fejl med »Prøv igen«', () => {
-    const { unmount } = vis({ ejere: { status: 'ok', raekke: { raekker: [], udenAar: [] } } });
+    const { unmount } = vis({ ejere: { status: 'ok', raekke: { raekker: [] } } });
     expect(screen.getByText('Aarbogen nævner ingen ejere af Wittenberg.')).toBeTruthy();
     unmount();
     const { p } = vis({ ejere: { status: 'fejl' } });

@@ -13,7 +13,7 @@ import { traeTitel } from '@daa/core';
 import { personPath } from '../data/nav';
 import type { Model } from '../data/types';
 import { byggFokusRaekker, type FokusRelation, type FokusSoeskende } from '../data/fokusTrae';
-import { Avatar, BookmarkFlag } from './primitives';
+import { BookmarkFlag } from './primitives';
 import { erTekniskLinje } from '../data/lineage';
 import { kunIAeldreTekst } from '../data/kunIAeldre';
 
@@ -56,7 +56,7 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
 
   const fokusKort = (
     <div ref={fokusRef} tabIndex={-1} aria-current="true"
-      style={{ flex: 'none', width: smal ? 'auto' : 220, background: T.bordeauxTint, border: `1.5px solid ${T.bordeaux}`, borderRadius: radius.card, padding: 14, boxShadow: '0 4px 14px rgba(136,26,51,.14)', display: 'flex', gap: 12, alignItems: smal ? 'center' : 'flex-start' }}>
+      style={{ position: 'relative', flex: 'none', width: smal ? 'auto' : 220, background: T.bordeauxTint, border: `1.5px solid ${T.bordeaux}`, borderRadius: radius.card, padding: 14, boxShadow: '0 4px 14px rgba(136,26,51,.14)', display: 'flex', gap: 12, alignItems: smal ? 'center' : 'flex-start' }}>
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
         <span style={{ ...etiketStil, color: T.bordeaux }}>I fokus{smal && linje ? ` · ${linje}` : ''}</span>
         <span style={{ fontFamily: T.serif, fontSize: smal ? 23 : 22, fontWeight: 600, lineHeight: 1.1, color: T.ink }}>{f.name}</span>
@@ -64,7 +64,10 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
         {egenTitel && <span style={{ fontSize: 13, color: T.bordeaux }}>{egenTitel}</span>}
         {!smal && <Link href={personPath(focusId)} style={{ marginTop: 4, fontFamily: T.sans, fontSize: 13, fontWeight: 600, color: T.bordeaux }}>Åbn personsiden</Link>}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
+      {/* Én tryk-regel (spec 2026-11-29-stamtrae-fokus): hele kortet i fokus åbner personsiden — et link over kortfladen;
+          bogmærket ligger over linket, så det kan betjenes uden at åbne profilen. */}
+      <Link data-fokuskort href={personPath(focusId)} aria-label={`Åbn personsiden for ${f.name}`} style={{ position: 'absolute', inset: 0, zIndex: 1, borderRadius: radius.card }}>{null}</Link>
+      <div style={{ position: 'relative', zIndex: 2, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
         <BookmarkFlag active={hasBookmark(focusId)} onClick={() => onToggleBookmark(focusId)} />
         {smal && (
           <Link href={personPath(focusId)} aria-label="Åbn personsiden"
@@ -84,7 +87,7 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
       <span style={{ fontFamily: T.serif, fontSize: 17, fontWeight: 600, lineHeight: 1.15 }}>{rel.person.name}</span>
       {(ekstra || rel.person.years) && <span style={aarStil}>{[ekstra, rel.person.years].filter(Boolean).join(' · ')}</span>}
       {rel.konf && <span style={{ ...etiketStil, color: T.danger }}>{rel.konf}</span>}
-      {kunI && <span title={kunI.forklaring} style={{ ...etiketStil, color: T.goldInk }}>{kunI.maerke}</span>}
+      {kunI && <span title={kunI.forklaring} style={{ ...etiketStil, color: kunI.fejl ? T.danger : T.goldInk }}>{kunI.maerke}</span>}
     </Link>
     );
   };
@@ -112,8 +115,7 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'center' }}>
             {r.foraeldre.map((p) => (
               <Link key={p.person.id} href={personHref(p.person.id)} onNavigate={() => onPick(p.person.id)}
-                style={{ display: 'flex', alignItems: 'center', gap: 10, background: T.surfaceGround, border: p.konf ? `1.5px dashed ${T.danger}` : `1px solid ${T.line}`, borderRadius: radius.card, padding: '10px 16px 10px 10px', textDecoration: 'none', color: T.ink }}>
-                <Avatar n={p.person.name} size={36} />
+                style={{ display: 'flex', alignItems: 'center', gap: 10, background: T.surfaceGround, border: p.konf ? `1.5px dashed ${T.danger}` : `1px solid ${T.line}`, borderRadius: radius.card, padding: '10px 16px', textDecoration: 'none', color: T.ink }}>
                 <span style={{ display: 'flex', flexDirection: 'column' }}>
                   <span style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 600 }}>{p.person.name}</span>
                   <span style={aarStil}>{[p.rolle, p.person.years].filter(Boolean).join(' · ')}</span>

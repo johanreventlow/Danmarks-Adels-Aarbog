@@ -112,6 +112,12 @@ jobs:
       - name: theme · typecheck
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run typecheck -w @daa/theme
+      - name: map-style · vitest
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test -w @daa/map-style
+      - name: map-style · typecheck
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run typecheck -w @daa/map-style
       - name: identity-candidates · vitest
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test -w @daa/identity-candidates
@@ -200,6 +206,8 @@ jobs:
           python-version: '3.11'
       - id: install
         run: python3 -m pip install --disable-pip-version-check -r .claude/skills/daa-extract/requirements-test.txt
+      - name: dataaudit · plantede fejl på syntetisk base
+        run: bash tests/sql/test-dataaudit.sh
       # Review 36, D3: hele mapperne, ikke en håndskrevet liste (den udelod 69 af 134 filer).
       # pytest kører også daa-haendelser's unittest-tests, så det tidligere unittest-trin og
       # det separate kontrakt-trin er foldet ind her. Udelukkelser står i `udeluk` med årsag;
@@ -215,7 +223,9 @@ jobs:
             --deselect=.claude/skills/daa-extract/scripts/test_convert_c3_decisions_1939_v50.py::test_c3_preview_scripts_only_writer_hit_is_the_read_only_preview_rpc
           )
           set -o pipefail
-          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
+          # tools/godser-471: godsernes regel-, ark- og flettests (#471), kun stdlib + node, ingen database.
+          # tools/kort-wikidata: kort spor 2's Wikidata-matcher, kun stdlib, intet netværk (injiceret SPARQL-lag).
+          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 tools/dato-409 tools/afgoerelsespakke tools/kort-wikidata tools/steder-fase4 -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
           # Skip-loft (review 37 C7): skips er tavse huller. Loftet er det målte antal (CI 45, lokalt 44; de fleste
           # kommer fra de gitignorerede 1939-artefakter, bl.a. hele test_build_name_completion_manifest_1939_v50.py).
           # Stiger tallet, skal den nye skip enten fjernes eller loftet hæves bevidst her (og i test_ci_python_coverage.py).
@@ -266,12 +276,18 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db-migrations.sql
           psql -v ON_ERROR_STOP=1 -f db-migrations.sql
           psql -v ON_ERROR_STOP=1 -f db-rls.sql
+          # 7b L0: import-enhed og skriveliste (grupperne indlæser selv v2-bootstrap og ruller tilbage).
+          psql -v ON_ERROR_STOP=1 -v gruppe=enhed -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=katalog -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=fangst -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=finalize -f tests/sql/test-creation-import.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-family-id-identity.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-evidence-promotion.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-interpretation-predicate.sql
           python3 .claude/skills/daa-extract/scripts/check_interpretation_predicates.py
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-paastand-rettelse.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-ocr-paastand.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/test-kildevaelger.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-person-offentlig-gruppe.sql
           bash tests/sql/test-6c2b-kraever-6c2a.sh "$PGDATABASE"
           psql -v ON_ERROR_STOP=1 -f tests/sql/run-db-verify-disposable.sql
@@ -290,6 +306,11 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f db-migrations.sql
           psql -v ON_ERROR_STOP=1 -f db-migrations.sql
           psql -v ON_ERROR_STOP=1 -f db-rls.sql
+          # 7b L0: import-enhed og skriveliste (grupperne indlæser selv v2-bootstrap og ruller tilbage).
+          psql -v ON_ERROR_STOP=1 -v gruppe=enhed -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=katalog -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=fangst -f tests/sql/test-creation-import.sql
+          psql -v ON_ERROR_STOP=1 -v gruppe=finalize -f tests/sql/test-creation-import.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-evidence-promotion.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-interpretation-promotion-targets.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-interpretation-control-classification.sql
@@ -322,8 +343,11 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-review37-c5-kaldere.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-review37-y1-udsnit.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-person-source-coordinates.sql
+          # #422: placement-viewenes semantik og plan-form med testdata (verify-enheden ser kun en tom base her).
+          psql -v ON_ERROR_STOP=1 -f tests/sql/test-publiceringsgate-opslag.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-paastand-rettelse.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/test-ocr-paastand.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/test-kildevaelger.sql
           bash tests/sql/test-150-ceremoni.sh ci150_ceremoni
           bash tests/sql/test-placement-ceremoni.sh ci6d1_ceremoni
           bash tests/sql/test-identitet-ceremoni.sh ci6d2a_ceremoni
@@ -401,7 +425,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.db == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 45 (fra 30): 7b L1b's opgraderingstest alene tager ~7-14 min, og PR 3 lægger flere trin i jobbet.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17
@@ -485,6 +510,144 @@ jobs:
           # Katalogparitet (review 36 D1): udtræk FØR testene, som ændrer grants og tilføjer hjælpefunktioner.
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -Atq -v ON_ERROR_STOP=1 -f tests/sql/inspect-catalog-parity.sql > catalog-upgraded.txt
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-reimport-writer.sql
+          # 7b L0: syntetisk import med de rigtige writere gennem skrivelisten (indlæser selv v2-bootstrap; ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=syntetisk -f tests/sql/test-creation-import.sql
+          # 7b L1a Task 5: operationsregistret (læser filer i repoet; kør fra roden) og structure_create (ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=register -f tests/sql/test-import-evidens.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=struktur -f tests/sql/test-import-evidens.sql
+          # 7b L1a Task 6: record_persona_create, slaegt_tekst og de syv prædikater (læser blokken i db-migrations.sql; ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=persona -f tests/sql/test-import-evidens.sql
+          # 7b L1a Task 7: header_evidence, record_placement og placeringsplanlæggeren (ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=placering -f tests/sql/test-import-evidens.sql
+          # 7b L1a PR 2-slutkontrol M8: røgtest af S2 (clause_evidence) og S3 (fortolkningsforslag) på en slaegt_tekst-record under en import (ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slaegt_tekst -f tests/sql/test-import-evidens.sql
+          # 7b L1a Task 8: verify-enheden import-evidens-l1a bliver rød ved ACL-drift, en ikke-eksakt operations-CHECK og (PR 2 M1) drift i krop, SECURITY eller search_path (ruller tilbage).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=acl -f tests/sql/test-import-evidens.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=grundlag -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=udskudt -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=accept -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=person -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=identitet -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fakta -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=koen -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aegtefaelle -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=familie -f tests/sql/test-import-rygrad.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=medlemskab -f tests/sql/test-import-rygrad.sql
+          # 7b L1b PR 3 Task 15a: grundlaget for importens overgange (start, skrevet-port, kørselsvagt, låseorden).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=begin_uaendret -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=overgang_startstatus -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=overgang_kun_et_element -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=replay_gammel_koersel_afvist -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=s3_autorisation_uden_for_import_afvist -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skrevet_kraever_daekning -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skrevet_kraever_lukkede_batches -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skrevet_kraever_godkendelse_nuvaerende_koersel -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skrevet_kraever_udskudt_forberedt -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=stub_writere_afviser -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=laaseorden_family_create -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=overgang_replay_afvist_foer_forbrug -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=anden_aktivering_ny_autorisation -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=laase_samme_som_to_sessioner -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skriv_og_fjern_rundtur -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skriv_fjern_skriv -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slettetilladelse_kraeves -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slettetilladelse_lukket_liste -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slettetilladelse_lever_kun_i_transaktion -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fjern_bevarer_fremmede -f tests/sql/test-import-fortryd.sql
+          # 7b L1b PR 3 Task 15b: aktivér og skjul igen gennem de rigtige writere (B41b, B42-B46, B61).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aktiver_skjul_aktiver -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aktivering_kun_importens_personer -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aktivering_atomisk -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=udskudte_skrives_ved_aktivering -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skjul_fjerner_udskudte -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=to_narrativer_skjules -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=udskudte_skriv_tager_selv_advisory -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=status_overgange -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=anon_rest_og_rpc_foer_under_og_efter -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=b11_label_for_hovedperson -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=boernekilde_vises_efter_aktivering -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=uden_koordinat_synlig_paa_slaegtssiden -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aktivering_roerer_ikke_kort_samme -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=overgang_forældet_autorisation_afvist -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=overgang_forkert_nr_afvist -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slettetilladelse_kun_i_batch -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fjern_rydder_kun_egne_tilladelser -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aktivering_afviser_fremmede_narrativer -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aktivering_ingen_change_set -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=start_null_hash_afvist -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aktivering_ingen_change_set_udskudt -f tests/sql/test-import-fortryd.sql
+          # 7b L1b PR 3 Task 16b: fortrydelse af en hel import + purge-inventar.
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fortryd_sletter_nettosaettet -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skelet_bliver -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fuld_kopi_foer_sletning -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=ingen_tombstone -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fremmed_rettelse_stopper_fortryd -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fremmed_note_polymorf_stopper -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=efter_skjul_fortryd -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=publiceret_kraever_skjul_foerst -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=antal_afvigelse_ruller_tilbage -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slettetilladelse_kun_egen_transaktion -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=historik_viser_fortrydelsen -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=redaktion_kan_ikke_fortryde_fortrydelsen -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fortryd_change_set_afviser_importens_saet -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=genkoersel_efter_fortryd -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fortryd_efter_afbrudt_import -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slettetilladelse_efter_finalize_afvist -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=slettetilladelse_anden_batch_afvist -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_fjernet_udskudt_blokerer_ikke -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_forberedt_udskudt_blokerer -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_disposition_nulstilles -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_barn_udefra_lukker_vindue -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_sletter_kopi_bevarer_anden -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=place_i_brug_stopper -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fact_stedform_cascade_stopper -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=family_marriage_afviger_efter_aktivering -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_efter_fortryd_importperson -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=kopi_personbaerende_har_person -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_kopi_bevarer_anden_rigtig -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skelet_boerneklausul_slettet -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=feed_pin_stopper_fortryd -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=b53_bookmark_suggestion_haendelse_stopper -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=laaseorden_fortryd_struktur_og_p8 -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=import_fortryd_personer_fan_out -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_historik_slettet_familie -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=skjul_efter_partner_purge -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_redaktoer_slettet_familie -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_spoegelsesfamilie_alle_medlemmer -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_barnloes_importaegtefaelle -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_fremmed_familie_ikke_spoegelse -f tests/sql/test-import-fortryd.sql
+          # 7b L1b PR 3 Task 17: fortrydelsesvinduet (§5.6, B60) og genåbning af en fortrudt import (B41).
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fremmed_change_set_lukker -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aendring_og_tilbagefoering_lukker -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=vindue_foer_foerste_egne_change_set -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=egne_change_sets_lukker_ikke -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fjorten_dage_lukker -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=frist_efter_skjul_lukker -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=frist_afgraenser_opslaget -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=kortred_praedikat_foelger_kolonnen -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=kortred_aaben_lukker_efter_14_dage -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=genaabn_kun_fra_fortrudt -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=ny_koersel_afspiller_ikke_gammel_batch -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=purge_change_set_lukker_vindue -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=narrativ_fortryd_lukker_vindue -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=s8_genkoersel_efter_genaabn -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=fjernet_koepost_og_genaabn -f tests/sql/test-import-fortryd.sql
+          PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner-fortryd.sh ci_fortryd_sessioner
+          # 7b L1b PR 3 Task 15b fix 1 (N4): to-sessionstest med rigtige redaktørwritere mod en committet aktivering og skjul (egne baser ci_to_sessioner_*).
+          PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-fortryd-to-sessioner.sh ci_to_sessioner
+          # 7b L1b PR 3 Task 15c (B57): publicering af udgave og personer springer importens uaktiverede personer over.
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=publicer_udgave_springer_import_over -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=publicer_personer_springer_import_over -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=publicer_efter_aktivering_uaendret -f tests/sql/test-import-fortryd.sql
+          psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=publicer_uden_import_bitidentisk -f tests/sql/test-import-fortryd.sql
+          # 7b L1a Task 13: planner-statistikken kender det nye snapshotnavn uden autoanalyze.
+          PGHOST=localhost PGUSER=postgres bash tests/sql/import-kontrol/test-snapshot-statistik.sh
+          # 7b L0 Task 8: tabeldækkende før/efter-sammenligning af en COMMITTET syntetisk import (egne baser importcmp_*).
+          PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-sammenligning.sh importcmp
+          # 7b L0 Task 12: ende-til-ende (pakke → manifest → apply_reimport.R → sammenligning → samme TOTAL på to baser → replay; egne baser e2e_*).
+          PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-ende-til-ende.sh e2e
+          # 7b L1b PR 3 Task 18: tilstands-sha og den syntetiske rundtur S0..S6 (skrevet, aktiveret, skjult, fortrudt, genåbnet, fortrudt igen; egen base rundtur_a).
+          PGHOST=localhost PGUSER=postgres bash tests/sql/test-import-rundtur.sh rundtur
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f db-rls.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-reimport-name-completion.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -f tests/sql/test-1939-v50-production-writer.sql
@@ -519,8 +682,9 @@ jobs:
           # Trin 6a: views med SELECT t.* låser kolonnelisten ved oprettelsen; en ny kolonne skal give samme view i frisk og migreret base.
           psql -h localhost -U postgres -d reimport_schema_only_5ab -Atq -v ON_ERROR_STOP=1 -f tests/sql/inspect-6a-view-parity.sql > parity-6a-view-schema.txt
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -Atq -v ON_ERROR_STOP=1 -f tests/sql/inspect-6a-view-parity.sql > parity-6a-view-upgraded.txt
-          test "$(wc -l < parity-6a-view-schema.txt)" -eq 20 || { echo "6a viewparitet: forventede 20 views" >&2; exit 1; }
-          test "$(wc -l < parity-6a-view-upgraded.txt)" -eq 20 || { echo "6a viewparitet: forventede 20 views (migreret)" >&2; exit 1; }
+          # 21: steder fase 3 (#602) tilføjede public.fact_steddetalje.
+          test "$(wc -l < parity-6a-view-schema.txt)" -eq 21 || { echo "6a viewparitet: forventede 21 views" >&2; exit 1; }
+          test "$(wc -l < parity-6a-view-upgraded.txt)" -eq 21 || { echo "6a viewparitet: forventede 21 views (migreret)" >&2; exit 1; }
           cmp parity-6a-view-schema.txt parity-6a-view-upgraded.txt
           psql -h localhost -U postgres -d reimport_fresh_153 -v ON_ERROR_STOP=1 -c "ALTER TABLE private.reimport_batch ALTER COLUMN expected_counts DROP NOT NULL"
           psql -h localhost -U postgres -d reimport_fresh_153 -At -f tests/sql/inspect-reimport-writer-catalog.sql > reimport-writer-column-drift-catalog.json
@@ -651,6 +815,14 @@ jobs:
           PGPASSWORD: postgres
           PGDATABASE: writer_1939
         run: Rscript tests/integration/test-export-model-eligibility-1939.R
+      - name: Eligibility v2 mod base (7b L1a · Task 10)
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: writer_1939
+        run: Rscript tests/integration/test-export-model-eligibility-v2.R
       - name: Legacy migration writer SQL (149b)
         env: {PGPASSWORD: postgres}
         run: psql -h localhost -U postgres -d writer_1939 -v ON_ERROR_STOP=1 -f tests/sql/test-reimport-legacy-migration.sql
@@ -751,11 +923,46 @@ jobs:
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # f37b294a = #363, prods installerede SQL; origin/main har fuld personsletning, som ikke er i prod.
         run: bash tests/sql/test-record-persona-upgrade.sh cirecord_persona_upgrade f37b294a
-      - name: Opgradering fra prods skema (review 37 ceremoni 5 · interne mediefelter via RPC + familie-/stedbilleder, blok A og B)
+      - name: Opgradering fra prods skema (steder-kontekst)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # b9d2c508 = main efter merge af #502 (ceremoni 4 i prod 26/11) — prods SQL. Ceremoni 4's test er pensioneret
-        # (tests/ikke-i-ci.txt).
-        run: bash tests/sql/test-review37-c5-upgrade.sh ci_r37c5_upgrade b9d2c508
+        # 7d7e8519 = grenen feat/kortredaktoer-602's merge af main (#667); dens DB-filer er prods SQL efter 7/12 §91 (kortredaktoer-602).
+        # Kortredaktørens upgrade-test er pensioneret (tests/ikke-i-ci.txt): dens blok står ikke længere sidst.
+        run: bash tests/sql/test-steder-kontekst-upgrade.sh ci_steder_upgrade 7d7e8519
+      - name: Opgradering fra prods skema (steder-navneform · blok, DDL-fortryd og fuld verify)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # a2ce435c = prods SQL efter 10/12 §92 (steder-kontekst). Enkeltblok, verify og DDL-fortryd bruger fase 3's 7e712234.
+        # Hel genkørsel to gange sammenlignes med nutidens schema og verify.
+        # Personsletningens samtidighed med stedstrukturen dækkes af trinnet »Fuld personsletning · samtidighed« nedenfor.
+        # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
+        run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
+      # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
+      # fortryd) og redaktion-etape1 er pensioneret (tests/ikke-i-ci.txt): deres blokke står ikke længere sidst. Blokken
+      # red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen upgrade-test.
+      - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
+        # efter A's commit; ingen 40P01. Basen droppes kun i CI og kun efter succes.
+        run: bash tests/sql/test-steder-struktur-samtidig.sh ci_steder_struktur
+      - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
+        # inputfil og kører den på en frisk base: ét sæt pr. klynge, KORT_SPOR2_SPRUNGET ved ændret førtilstand, 7b og
+        # sammenlagt_i, genkørsel uden dobbeltskrivning, KORT_SPOR2_ESTATE_SAET_EFTER_DDL og KORT_SPOR2_DDL_MANGLER;
+        # docs/runbooks/2026-12-03-kort-spor2-fortryd.sql: fuld, AFVIST ved henvisning, DIVERGENS, AKTIV_REDAKTOER.
+        run: bash tests/sql/test-kort-spor2-datablok.sh ci_kortsp2_datablok
+      - name: Steder fase 4 · datablokken, facit og fortryd
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, STEDER_FASE4_CI_TCP: "1"}
+        # Genererer plan.json og datablok.sql med tools/steder-fase4/generer.py (python3 -I, kun stdlib) af en opdigtet
+        # fixtur (tests/sql/fixtures/steder-fase4/) og kører blokken på en frisk base: skrive-tilstand med efterkontrol,
+        # facit uafhængig af sekvenserne, STEDER_FASE4_TILSTAND, _IKKE_EN_TRANSAKTION, _STANDARD_STRINGS og _AKTOER.
+        # Scenarie P kører prod-skabelonen (tools/steder-fase4/prod.zsh.skabelon) og kræver zsh.
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y zsh
+          bash tests/sql/test-steder-fase4.sh ci_steder_fase4
+      - name: Fortryd af datogrænserne (#564 · blok → fortryd = prods katalog og md5 før blokken, og blokken igen)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # 65c97c27 = prods SQL før #564; prøver docs/runbooks/2026-12-02-datograenser-564-fortryd.sql.
+        run: bash tests/sql/test-datograenser-fortryd.sh ci_dg564_fortryd 65c97c27
       - name: Review 37 R37S8-2 · verify-enheden rød med Supabase-retter, grøn efter blokken (frisk base)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-review37-r37s8-2-seeded.sh ci_r37s8_2_seeded
@@ -930,6 +1137,90 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f tests/sql/run-db-verify-disposable.sql
       - name: 1939 editions-katalog
         run: psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-reimport-edition-catalog.sql
+      - name: Godsernes oprydning fase 1 (#471)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-fase1.sql)
+          grep -qx 'OK test-godser-fase1' <<<"$out"
+      - name: Godsernes oprydning fase 2 (#471)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-fase2.sql)
+          grep -qx 'OK test-godser-fase2' <<<"$out"
+      - name: Byejendom og ejerforhold med kilde
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-byejendom-ejerforhold.sql)
+          grep -qx 'OK test-byejendom-ejerforhold' <<<"$out"
+      - name: "Redaktionens tillid: nøgle"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-tillid-noegle.sql)
+          grep -qx 'OK test-tillid-noegle' <<<"$out"
+      - name: "Redaktionens tillid: spærring"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-tillid-spaerring.sql)
+          grep -qx 'OK test-tillid-spaerring' <<<"$out"
+      - name: "Redaktionens tillid: historik (find)"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -v gruppe=find -f tests/sql/test-tillid-historik.sql)
+          grep -qx 'OK test-tillid-historik find' <<<"$out"
+      - name: "Redaktionens tillid: historik (linjer)"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -v gruppe=linjer -f tests/sql/test-tillid-historik.sql)
+          grep -qx 'OK test-tillid-historik linjer' <<<"$out"
+      - name: "Redaktionens tillid: historik (handling)"
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -v gruppe=handling -f tests/sql/test-tillid-historik.sql)
+          grep -qx 'OK test-tillid-historik handling' <<<"$out"
+      - name: Datolæsning af 1939 (#409)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-dato-409.sql)
+          grep -qx 'OK test-dato-409' <<<"$out"
+      - name: Kortets ejerperioder · læseren (spor 3)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kort-perioder-laeser.sql)
+          grep -qx 'OK test-kort-perioder-laeser' <<<"$out"
+      - name: Kortets ejerperioder · trigger og writers (spor 3)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kort-perioder.sql)
+          grep -qx 'OK test-kort-perioder' <<<"$out"
+      - name: Kortets koordinater · domæne (spor 2)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kort-spor2-domaene.sql)
+          grep -qx 'OK test-kort-spor2-domaene' <<<"$out"
+      - name: Kortets koordinater · kernen (spor 2)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kort-spor2-kerne.sql)
+          grep -qx 'OK test-kort-spor2-kerne' <<<"$out"
+      - name: Kortets koordinater · henvisningsinventaret (spor 2)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kort-spor2-henvisninger.sql)
+          grep -qx 'OK test-kort-spor2-henvisninger' <<<"$out"
+      - name: Kortredaktør · writere og læsefunktion (#602)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kortredaktoer.sql)
+          grep -qx 'OK test-kortredaktoer' <<<"$out"
+      - name: Kortredaktør · slettevagt på place (#602)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-kortredaktoer-slettevagt.sql)
+          grep -qx 'OK test-kortredaktoer-slettevagt' <<<"$out"
+      - name: Steder · hvad bruger stedet (red_sted_brug)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-kontekst.sql)
+          grep -qx 'OK test-steder-kontekst' <<<"$out"
+      - name: Steder · navneformer, koblinger og vagter (#602 fase 3)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-navneform.sql)
+          grep -qx 'OK test-steder-navneform' <<<"$out"
+      - name: Steder · redaktørens detalje (#602)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-navneform-detalje.sql)
+          grep -qx 'OK test-steder-navneform-detalje' <<<"$out"
+      - name: Henvisnings- og fejlposter (#541)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-henvisningsposter.sql)
+          grep -qx 'OK test-henvisningsposter' <<<"$out"
+      - name: Godsernes samtidighed (dblink, #529)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-godser-samtidighed.sql)
+          grep -qx 'OK test-godser-samtidighed' <<<"$out"
       - name: Nulstil til frisk DBI-racedatabase
         run: |
           dropdb --force narrative_record_152_ci

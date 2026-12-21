@@ -727,11 +727,20 @@ BEGIN
     'public.red_bekraeft_media_upload(bigint,bigint,text)',
     'public.red_classify_parent_card(uuid,uuid,integer,text,text,jsonb)',
     'public.red_corroborate_family_identities(uuid,text)',
+    'public.red_create_import(text,bigint,jsonb)',
+    'public.red_begin_import_batch(uuid,uuid,text,text)',
+    'public.red_finalize_import_batch(uuid)',
+    'public.red_import_daekning(uuid)',
+    'public.red_begin_import_overgang(uuid,uuid,text,text)',
+    'public.red_import_skrevet(uuid)',
+    'public.red_fortryd_import_preview(uuid)',
+    'public.red_luk_import_vindue(uuid)',
+    'public.red_genaabn_import(uuid)',
     'public.red_decide_interpretation(uuid,integer,text,jsonb)',
     'public.red_decide_relation_interpretations(bigint,text)',
     'public.red_decide_source_persona_placement(uuid,integer,text,jsonb)',
     'public.red_decide_source_record_placement(uuid,integer,text,jsonb)',
-    'public.red_edit_oplysning(bigint,text,text,text)',
+    'public.red_edit_oplysning(bigint,text,text,text,bigint,text,boolean,date,date,text)',
     'public.red_erstat_media_fil(bigint,text,text,bigint,integer,integer,text,text,jsonb)',
     'public.red_evaluate_identity_control_run(uuid)',
     'public.red_fjern_feed_pin(text)',
@@ -739,8 +748,10 @@ BEGIN
     'public.red_fjern_media(bigint)',
     'public.red_fjern_samme_som(bigint)',
     'public.red_flyt_barn(bigint,bigint,bigint,text)',
+    'public.red_flyt_estate_relation(bigint,bigint)',
     'public.red_fortryd_change_set(bigint,boolean)',
     'public.red_genopret_media(bigint)',
+    'public.red_hoerer_under(bigint,bigint,text,bigint,text)',
     'public.red_identity_candidate_input(bigint,jsonb)',
     'public.red_identity_control_sample(uuid)',
     'public.red_register_identity_control_run(uuid,text)',
@@ -749,25 +760,34 @@ BEGIN
     'public.red_relation_persona_v2_input(bigint)',
     'public.red_relation_persona_v3_input(bigint)',
     'public.red_relation_child_sheet_input(bigint)',
+    'public.red_relation_oprindelse(bigint[])',  -- redaktion-etape1 (#552)
+    'public.red_historik(text,bigint,bigint,integer)',  -- redaktion-etape1 (#552)
+    'public.red_min_handling(uuid)',  -- redaktion-etape1 (#552)
     'public.red_marriage_ordinal_correction_input(bigint)',
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)',
+    'public.red_ret_ejerforhold(bigint,text,text)',
+    'public.red_tilfoej_ejerforhold(bigint,bigint,text,text,bigint,text,text)',
+    'public.red_nulstil_erhvervelsesmaade(bigint[])',
+    'public.red_marker_post(bigint,bigint,text,bigint,text)',
     'public.red_genaabn_relation_interpretation(uuid,integer,text,jsonb)',
     'public.red_preview_placement_memberships(bigint)',
     'public.red_promote_placement_memberships(bigint,text)',
     'public.red_reverse_placement_membership(bigint,bigint,text)',
     'public.red_relation_disposition_input(bigint)',
     'public.red_ikke_samme_som(bigint,bigint)',
+    'public.red_kopier_ejerforhold(bigint,bigint,text)',
     'public.red_match_personer()',
     'public.red_normaliser_forslag(uuid,integer,text)',
     'public.red_ocr_historik(text,text,text)',
     'public.red_opdater_media(bigint,text,text,text,text)',
     'public.red_opret_estate(text,text,bigint)',
-    'public.red_opret_fakta(text,bigint,text,text,date,date,text,text,text)',
+    'public.red_opret_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean)',
     'public.red_opret_kilde(text,text,text,boolean,smallint)',
     'public.red_opret_media(text,text,text,text,text,text,text,bigint,integer,integer,text,text,text,boolean)',
     'public.red_opret_organisation(text,text)',
-    'public.red_opret_person(text,text,boolean,text,text,text)',
+    'public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)',
     'public.red_opret_story(text,bigint,text,text,bigint,bigint,bigint,bigint,date,date,text,text,boolean)',
+    'public.red_opret_foraeldrefamilie(bigint)',
     'public.red_opret_union(bigint,bigint,text,integer)',
     'public.red_paastand_historik(bigint)',
     'public.red_person_grid()',
@@ -792,9 +812,24 @@ BEGIN
     'public.red_ret_ocr_felt(bigint,text,text,text,text,jsonb,text,text)',
     'public.red_ret_forslag(uuid,integer,text,jsonb)',
     'public.red_ret_ocr_paastand(bigint,jsonb,jsonb)',
+    'public.red_ret_datolaesning(bigint,jsonb,jsonb)',
     'public.red_ret_paastand(bigint,jsonb,text,uuid,jsonb)',
+    'public.red_saet_estate(bigint,text,text,text,text)',
+    'public.red_kortredaktoer_liste()',
+    'public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)',
+    'public.red_placer_gods(bigint,double precision,double precision,text)',
+    'public.red_sted_brug(bigint)',
+    'public.red_sted_navneformer(bigint)',
+    'public.red_ret_navneform_detalje(bigint,text)',
+    'public.red_ret_sted(bigint,text,text,bigint)',
+    'public.red_opret_sted(text,text,bigint)',
+    'public.red_sammenlaeg_sted(bigint,bigint,text,boolean)',
+    'public.red_flyt_fakta_sted(bigint[],bigint,text,text)',
     'public.red_saet_portraet(bigint,bigint)',
+    'public.red_saet_vaaben(text,bigint,bigint)',
+    'public.red_saet_vaabenmaerke(bigint,bigint)',
     'public.red_samme_som(bigint,bigint)',
+    'public.red_sammenlaeg_estate(bigint,bigint)',
     'public.red_seal_identity_control_run(uuid,text,text)',
     'public.red_set_familie_konfidens(bigint,bigint,text,text)',
     'public.red_set_familie_ordinal(bigint,bigint,text,integer)',
@@ -828,13 +863,13 @@ BEGIN
     'public.red_tilbagetraek_fakta(bigint)',
     'public.red_tilfoej_barn(bigint,bigint,text,text)',
     'public.red_tilfoej_foraeldre_paastand(bigint,bigint,bigint,text,text,text)',
-    'public.red_tilfoej_oplysning(bigint,text,date,date,text,text,text)',
+    'public.red_tilfoej_oplysning(bigint,text,date,date,text,text,text,bigint,text,boolean)',
     'public.red_tilfoej_partner(bigint,bigint,integer)',
     'public.red_tilfoej_relation(bigint,text,bigint,text,text)',
     'public.red_udrens_media(bigint)',
     'public.red_udrens_media_preview(bigint)',
     'public.red_upload_media(text,text,text,text,text,text,bigint,text,bigint,bigint,integer,integer,text,text,text,boolean)',
-    'public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text)',
+    'public.red_upsert_fakta(text,bigint,text,text,date,date,text,text,text,bigint,text,boolean)',
     'public.red_upsert_narrativ(text,bigint,text,boolean,bigint,text)',
     'public.red_vaelg_foraeldre(bigint,text)'
   ] LOOP
@@ -998,12 +1033,14 @@ CREATE POLICY redaktion_read ON public.import_korrektion FOR SELECT TO authentic
   USING ((select public.current_rolle()) = 'redaktion');
 
 -- Trin 6c-2b: den påstandsnøglede rettelsesjournal. RLS på og ingen klientadgang overhovedet (heller ikke læsning):
--- red_ret_paastand og red_ret_ocr_paastand (grund 'ocr', decisions 2026-11-20) er eneste skriveveje og
--- red_paastand_historik eneste læsevej, alle rolle-gated.
+-- red_ret_paastand, red_ret_ocr_paastand (grund 'ocr', decisions 2026-11-20) og red_ret_datolaesning (grund
+-- 'datolaesning-v1', #409) er eneste skriveveje og red_paastand_historik eneste læsevej, alle rolle-gated.
 ALTER TABLE public.paastand_korrektion ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.paastand_korrektion FROM PUBLIC, anon, authenticated, service_role;
 REVOKE EXECUTE ON FUNCTION public.red_ret_ocr_paastand(bigint,jsonb,jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.red_ret_ocr_paastand(bigint,jsonb,jsonb) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.red_ret_datolaesning(bigint,jsonb,jsonb) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.red_ret_datolaesning(bigint,jsonb,jsonb) TO authenticated;
 
 -- Grid-RPC'en er den eneste læseoverflade for kvalitetsarket. Den læser som ejer,
 -- men dens interne rolle-gate er stadig autoritativ; den delte fingerprint-helper er intern.
@@ -1091,6 +1128,25 @@ GRANT EXECUTE ON FUNCTION red_publicer_udgave(bigint) TO authenticated;
 -- =====================================================================
 ALTER TABLE version_pk_registry ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON version_pk_registry FROM anon, authenticated;
+
+-- Steder fase 3 (#602): navneformer og faktummenes koblinger til dem. Deny-all for skrivning (RLS slået til, ingen
+-- tabelrettigheder); læsning kun via kolonne-grants og politikker nedenfor, skrivning via SECURITY DEFINER-writere.
+ALTER TABLE public.place_navneform ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.fact_stedform ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.place_navneform, public.fact_stedform FROM anon, authenticated;
+-- Læsning (Task 2): kun kolonne-SELECT på id/detalje og fact_id/navneform_id (tabelretten er tilbagekaldt ovenfor), og
+-- politikker, der gør en kobling og dens form synlige, KUN når læseren kan se faktummet under fact's egen RLS. Alle
+-- kolonner kvalificeres med tabelnavnet: en ukvalificeret »id« i delforespørgslen ville binde til fact.id og gøre
+-- politikken sand for alle rækker, når et faktums id tilfældigvis er lig formens id. Skrivning går kun via writerne.
+GRANT SELECT (id, detalje) ON public.place_navneform TO anon, authenticated;
+GRANT SELECT (fact_id, navneform_id) ON public.fact_stedform TO anon, authenticated;
+DROP POLICY IF EXISTS fact_stedform_laes ON public.fact_stedform;
+CREATE POLICY fact_stedform_laes ON public.fact_stedform FOR SELECT TO anon, authenticated
+  USING (EXISTS (SELECT 1 FROM public.fact f WHERE f.id = fact_stedform.fact_id));
+DROP POLICY IF EXISTS place_navneform_laes ON public.place_navneform;
+CREATE POLICY place_navneform_laes ON public.place_navneform FOR SELECT TO anon, authenticated
+  USING (EXISTS (SELECT 1 FROM public.fact_stedform s JOIN public.fact f ON f.id = s.fact_id
+                  WHERE s.navneform_id = place_navneform.id));
 REVOKE EXECUTE ON FUNCTION _subjekt_synlighed(text, bigint),
                            begin_change_set(text, text, text, bigint)
   FROM PUBLIC, anon, authenticated;
@@ -1377,6 +1433,53 @@ $narrative_contract_acl_if_complete$;
 ALTER TABLE private.reimport_writer_profile ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.reimport_authorization ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.reimport_batch ENABLE ROW LEVEL SECURITY;
+-- 7b L0: importenheden (tabellerne oprettes i schema.sql/db-migrations.sql; er de der ikke endnu, springes over).
+DO $creation_import_acl$
+BEGIN
+  IF to_regclass('private.creation_import') IS NOT NULL AND to_regclass('private.creation_import_batch') IS NOT NULL THEN
+    ALTER TABLE private.creation_import ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE private.creation_import_batch ENABLE ROW LEVEL SECURITY;
+    REVOKE ALL ON private.creation_import,private.creation_import_batch FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  -- Task 1: profilnormaliseringen (tabellens CHECK og red_create_import) er lukket for alle klientroller.
+  IF to_regprocedure('private.creation_import_profiler_norm(jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_profiler_norm(jsonb) FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  -- Task 2: klassekataloget og katalogvagten er lukkede for alle klientroller.
+  IF to_regprocedure('private.creation_import_tabelklasse()') IS NOT NULL
+     AND to_regprocedure('private.creation_import_projektion()') IS NOT NULL
+     AND to_regprocedure('private.creation_import_polymorf()') IS NOT NULL
+     AND to_regprocedure('private.creation_import_katalog_vagt()') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_tabelklasse(), private.creation_import_projektion(),
+      private.creation_import_polymorf(), private.creation_import_katalog_vagt() FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  -- Task 3: skrivelisten og fangstens hjælpere er lukkede for alle klientroller (red_begin_import_batch står på
+  -- red_*-listen ovenfor).
+  IF to_regclass('private.creation_import_write') IS NOT NULL THEN
+    ALTER TABLE private.creation_import_write ENABLE ROW LEVEL SECURITY;
+    REVOKE ALL ON private.creation_import_write FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  IF to_regprocedure('private.creation_import_pk(text,jsonb)') IS NOT NULL
+     AND to_regprocedure('private.creation_import_log(uuid,text,jsonb,text,text,text[],jsonb,jsonb)') IS NOT NULL
+     AND to_regprocedure('private.creation_import_capture()') IS NOT NULL
+     AND to_regprocedure('private.creation_import_after_sha(text,jsonb)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_pk(text,jsonb),
+      private.creation_import_log(uuid,text,jsonb,text,text,text[],jsonb,jsonb), private.creation_import_capture(),
+      private.creation_import_after_sha(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  -- Task 4: kontrollen, den afledte-tabel-test og den udskudte finalize-vagts triggerfunktion (Ruling 17) er lukkede for
+  -- alle klientroller (red_finalize_import_batch står på red_*-listen ovenfor).
+  IF to_regprocedure('private.creation_import_afledt_tabel(text)') IS NOT NULL
+     AND to_regprocedure('private.creation_import_kontroller(uuid)') IS NOT NULL
+     AND to_regprocedure('private.creation_import_batch_finaliseret()') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_afledt_tabel(text), private.creation_import_kontroller(uuid),
+      private.creation_import_batch_finaliseret() FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+  -- Slutreview I2: TRUNCATE-afvisningens triggerfunktion er lukket for alle klientroller.
+  IF to_regprocedure('private.creation_import_truncate_afvis()') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION private.creation_import_truncate_afvis() FROM PUBLIC,anon,authenticated,service_role;
+  END IF;
+END $creation_import_acl$;
 ALTER TABLE private.reimport_event ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.reimport_name_completion_result ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON private.reimport_writer_profile,private.reimport_authorization,
@@ -1437,6 +1540,25 @@ REVOKE ALL ON FUNCTION public.red_authorize_reimport(text,text,text,bigint,text,
   public.red_apply_reimport_relation_persona(uuid,text,jsonb),
   public.red_apply_reimport_publication_persona(uuid,text,jsonb),
   public.red_apply_reimport_record_persona(uuid,text,jsonb),
+  public.red_apply_reimport_structure_create(uuid,text,jsonb),
+  public.red_apply_reimport_record_persona_create(uuid,text,jsonb),
+  public.red_apply_reimport_header_evidence(uuid,text,jsonb),
+  public.red_apply_reimport_import_godkendelse(uuid,text,jsonb),
+  public.red_apply_reimport_interpretation_accept(uuid,text,jsonb),
+  public.red_apply_reimport_person_from_persona(uuid,text,jsonb),
+  public.red_apply_reimport_identity_rule(uuid,text,jsonb),
+  public.red_apply_reimport_fact_create(uuid,text,jsonb),
+  public.red_apply_reimport_koen_rule(uuid,text,jsonb),
+  public.red_apply_reimport_spouse_name(uuid,text,jsonb),
+  public.red_apply_reimport_spouse_create(uuid,text,jsonb),
+  public.red_apply_reimport_family_create(uuid,text,jsonb),
+  public.red_apply_reimport_family_marriage(uuid,text,jsonb),
+  public.red_apply_reimport_membership_create(uuid,text,jsonb),
+  public.red_apply_reimport_import_activate(uuid,text,jsonb),
+  public.red_apply_reimport_import_hide(uuid,text,jsonb),
+  public.red_apply_reimport_import_reverse(uuid,text,jsonb),
+  public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text),
+  public.red_apply_reimport_record_placement(uuid,text,jsonb),
   public.red_apply_reimport_publication_identity(uuid,text,jsonb),
   public.red_apply_reimport_relation_person_create(uuid,text,jsonb),
   public.red_apply_reimport_relation_disposition(uuid,text,jsonb),
@@ -1448,7 +1570,8 @@ REVOKE ALL ON FUNCTION public.red_authorize_reimport(text,text,text,bigint,text,
   public.red_preflight_reimport_name_completion(uuid,uuid,text,jsonb),public.red_begin_reimport_name_completion(uuid,text,uuid),
   public.red_apply_reimport_name_completion(uuid,text,jsonb),public.red_finalize_reimport_name_completion(uuid)
   FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.red_authorize_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz),
+GRANT EXECUTE ON FUNCTION public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz,uuid,jsonb,text),
+  public.red_authorize_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamptz),
   public.red_authorize_reimport_reversal(uuid,uuid,timestamptz),public.red_authorize_reimport_cutover(uuid,uuid,timestamptz),
   public.red_authorize_reimport_name_completion(text,uuid,text,text,bigint,text,text,jsonb,jsonb)
   TO service_role;
@@ -1461,6 +1584,24 @@ GRANT EXECUTE ON FUNCTION public.red_preflight_reimport_authorization(uuid,text,
   public.red_apply_reimport_relation_persona(uuid,text,jsonb),
   public.red_apply_reimport_publication_persona(uuid,text,jsonb),
   public.red_apply_reimport_record_persona(uuid,text,jsonb),
+  public.red_apply_reimport_structure_create(uuid,text,jsonb),
+  public.red_apply_reimport_record_persona_create(uuid,text,jsonb),
+  public.red_apply_reimport_header_evidence(uuid,text,jsonb),
+  public.red_apply_reimport_import_godkendelse(uuid,text,jsonb),
+  public.red_apply_reimport_interpretation_accept(uuid,text,jsonb),
+  public.red_apply_reimport_person_from_persona(uuid,text,jsonb),
+  public.red_apply_reimport_identity_rule(uuid,text,jsonb),
+  public.red_apply_reimport_fact_create(uuid,text,jsonb),
+  public.red_apply_reimport_koen_rule(uuid,text,jsonb),
+  public.red_apply_reimport_spouse_name(uuid,text,jsonb),
+  public.red_apply_reimport_spouse_create(uuid,text,jsonb),
+  public.red_apply_reimport_family_create(uuid,text,jsonb),
+  public.red_apply_reimport_family_marriage(uuid,text,jsonb),
+  public.red_apply_reimport_membership_create(uuid,text,jsonb),
+  public.red_apply_reimport_import_activate(uuid,text,jsonb),
+  public.red_apply_reimport_import_hide(uuid,text,jsonb),
+  public.red_apply_reimport_import_reverse(uuid,text,jsonb),
+  public.red_apply_reimport_record_placement(uuid,text,jsonb),
   public.red_apply_reimport_publication_identity(uuid,text,jsonb),
   public.red_apply_reimport_relation_person_create(uuid,text,jsonb),
   public.red_apply_reimport_relation_disposition(uuid,text,jsonb),
@@ -1746,6 +1887,24 @@ BEGIN
     ('public.red_apply_reimport_relation_persona(uuid,text,jsonb)'),
     ('public.red_apply_reimport_publication_persona(uuid,text,jsonb)'),
     ('public.red_apply_reimport_record_persona(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_structure_create(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_record_persona_create(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_header_evidence(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_interpretation_accept(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_person_from_persona(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_fact_create(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_koen_rule(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_spouse_name(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_family_create(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_family_marriage(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_membership_create(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_import_activate(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_import_hide(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_import_reverse(uuid,text,jsonb)'),
+    ('public.red_apply_reimport_record_placement(uuid,text,jsonb)'),
     ('public.red_apply_reimport_publication_identity(uuid,text,jsonb)'),
     ('public.red_apply_reimport_relation_person_create(uuid,text,jsonb)'),
     ('public.red_apply_reimport_relation_disposition(uuid,text,jsonb)'),
@@ -1839,6 +1998,7 @@ BEGIN
        'public.red_authorize_1939_v50_name_completion(text,uuid,text,text,jsonb,jsonb)',
        'public.red_authorize_1939_v50_reimport(text,text,text,bigint,jsonb,jsonb,uuid,timestamp with time zone)',
        'public.red_authorize_1939_v50_reversal(uuid,uuid,timestamp with time zone)',
+       'public.red_authorize_import_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamp with time zone,uuid,jsonb,text)',
        'public.red_authorize_reimport(text,text,text,bigint,text,text,jsonb,jsonb,uuid,timestamp with time zone)',
        'public.red_authorize_reimport_case_reversal(uuid,text,uuid,timestamp with time zone)',
        'public.red_authorize_reimport_cases(bigint,text,text,text,text,text,text,text,text,text,text,jsonb,jsonb,uuid,timestamp with time zone)',
@@ -1985,3 +2145,18 @@ BEGIN
   END IF;
 END
 $review37_r37s8_2_skriveret$;
+
+-- 7b L1b: godkendelser og dispositioner skrives under den autoriserede importbatch.
+REVOKE ALL ON private.creation_import_godkendelse,private.creation_import_disposition,private.creation_import_udskudt
+  FROM PUBLIC,anon,authenticated,service_role;
+-- 7b L1b PR 3 (Task 16a, B48): slettetilladelsen og dens funktioner er lukket for klienterne.
+REVOKE ALL ON private.creation_import_slettetilladelse FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.creation_import_slettetilladte_tabeller(),private.slettetilladelse_tilladt(text,jsonb),
+  private.slettetilladelse_giv(text,jsonb),private.slettetilladelse_ryd(),private.udskudte_fjern(uuid)
+  FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.kraev_egen_person(uuid,bigint),private.kraev_egen_persona(uuid,uuid),
+  private.validate_import_authorization_metadata(jsonb),private.udskyd_partner(bigint,bigint,integer,text,uuid),private.udskudte_skriv(uuid),
+  private.import_vielse_noegle(uuid),private.decide_interpretation_core(uuid,integer,text,jsonb,uuid,text),
+  private.person_from_persona_grundlag(text,integer[],boolean,integer),private.person_from_persona_graense(jsonb),
+  private.check_import_regel(uuid,bigint,integer,text,jsonb),private.fact_create_har_sted(text),private.koen_titelord(text),private.aegteskab_markoerer(text),private.persona_aar_og_faktum(uuid),private.import_daekning(uuid),private.foraeldre_par_vaerdi_ok(jsonb),private.boerneklausul_binding_state(uuid),private.family_create_payload_ok(text,jsonb,bigint),private.family_barn_ordinal(jsonb),private.family_marriage_payload_ok(text,jsonb,bigint)
+  FROM PUBLIC,anon,authenticated,service_role;

@@ -7,7 +7,7 @@
 // defineres lokalt. Core's Model er et SUPERSET (valgfrie lag som lineage/geo); mobilen sætter 6e-lagene
 // (lineage, sourcesBy, udgaver, linjeRaekkerBy, bogNrBy) via data/udgaveLag.ts.
 import { KONFIDENS_VALUES } from '@daa/core';
-import type { Koen, Konfidens, SourceRef } from '@daa/core';
+import type { Koen, Konfidens, SourceRef, VaabenKobling, VaabenLinje, VaabenRaekke } from '@daa/core';
 
 export { KONFIDENS_VALUES, KONFIDENS_RANK } from '@daa/core';
 export type {
@@ -75,13 +75,16 @@ export type RawSource = {
   ekstern: string | null;
 };
 export type RawRelation = {
+  id?: number | string;
   subjekt_type: string;
   subjekt_id: number | string;
   objekt_type: string;
   objekt_id: number | string;
   rolle: string | null;
   periode_raw: string | null;
-  kvalifikator?: { primaer?: boolean } | null;
+  kvalifikator?: { primaer?: boolean; maerke?: boolean } | null;
+  // #530: 'floruit' = embedet er kun belagt på datoen (»nævnt som …«, embedeEtiket i @daa/core).
+  period_type?: string | null;
 };
 export type RawTextMention = {
   kilde_type: string;
@@ -110,6 +113,7 @@ export type RawMedia = {
   hoejde?: number | null;
   created_at?: string | null;
   primaer?: boolean;
+  maerke?: boolean;
   [k: string]: unknown;
 };
 export type RawArms = { id: number | string; blasonering: string | null; note: string | null };
@@ -129,7 +133,13 @@ export type EstateRef = { id: string; navn: string; period: string; personId: st
 // rolle: rå relation.rolle (statuslinjens hof-/rangtitel-algoritme læser den; label er kun visning)
 export type OfficeRef = { label: string; period: string; _y: number; rolle: string | null };
 // period: perioden uden parenteser (stripParen); periodeRaw: bogens tekst, som ejerrækken (byggEjerraekke) tager.
-export type OwnerRef = { personId: string; period: string; periodeRaw: string; _y: number };
+export type OwnerRef = { relationId?: string; personId: string; period: string; periodeRaw: string; _y: number };
+export type EstateDetalje = {
+  id: string; navn: string; slags: string; stedId: string | null;
+  art: string | null; // Gård/Byejendom/Grevskab/Baroni/Stamhus (estateArtEtiket), null hvis ukendt
+  hoererUnder: { id: string; navn: string; periode: string }[]; // gård → majorat
+  omfattede: { id: string; navn: string }[]; // majorat → gårde
+};
 // ejerIds: kanoniske ejer-id'er; ownerCount: antal forskellige af dem (før skærmens omtælling mod modellen).
 export type EstateListEntry = { id: string; navn: string; slags: string; ownerCount: number; ejerIds: string[] };
 
@@ -144,7 +154,8 @@ export type Aux = {
   mediaByObjekt: Record<string, RawMedia[]>; // »estate:12« / »coat_of_arms:3« → billeder (media→objekt, 'afbildet')
   ownersByEstate: Record<string, OwnerRef[]>;
   estateList: EstateListEntry[];
-  estateById: Record<string, { id: string; navn: string; slags: string; stedId: string | null }>;
+  // Nøglet også på sammenlagte id'er (alias til den overlevende, hvis id står i `id`) — #471.
+  estateById: Record<string, EstateDetalje>;
   kildeListe: { id: string; titel: string; slags: string; udgave: string }[];
   orgListe: { id: string; navn: string; slags: string }[];
   medieListe: {
@@ -157,5 +168,8 @@ export type Aux = {
   medieKoeTaellere: Record<import('./redaktionRead').MedieKoe, number>;
   godsListe: { id: string; navn: string; slags: string; ownerCount: number }[];
   vaabenListe: { id: string; blasonering: string; note: string }[]; // dansk-sorteret (redaktionen)
-  vaaben: { id: string; blasonering: string; note: string }[]; // id-orden (våbensiden; første = hovedvåbnet)
+  vaaben: VaabenRaekke[];
+  vaabenKoblinger: VaabenKobling[];
+  vaabenLinjer: VaabenLinje[];
+  slaegtIdBySlug: Record<string, string>;
 };

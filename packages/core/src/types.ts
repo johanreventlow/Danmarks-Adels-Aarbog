@@ -71,6 +71,7 @@ export type RawEstate = {
   navn: string | null;
   slags: string | null;
   sted_id?: number | string | null; // → place(id); base for gods-kortmarkør
+  godssted_id?: number | string | null; // → place(id); godsets eget sted (kort spor 2); sted_id er sognet
 };
 // Sted med koordinater. lat/lon udfyldes af berigelses-passet (tng_places + geokodning) —
 // indtil da filtrerer buildGeo koordinatløse steder fra.
@@ -79,10 +80,16 @@ export type RawPlace = {
   navn: string | null;
   lat: number | null;
   lon: number | null;
+  parent_id?: number | string | null; // → place(id); overordnet sted (lån af koordinat, ét led)
+  type?: string | null; // vocab: gods, kirke, bygning, gade, bydel, by, sogn, herred, amt, land, region, andet
+  koord_sikkerhed?: string | null; // 'sikker' | 'omtrentlig' | null
+  koord_kilde?: string | null; // fx 'wikidata' | 'redaktoer'; et omtrentligt redaktørpunkt får en lille skygge (#627)
+  wikidata_qid?: string | null; // et omtrentligt punkt med QID er verificeret og får ingen skygge (#627)
 };
 // Geografisk-bærende fakta (fødsel/dåb/død/begravelse/bisættelse på person; vielse på family).
-// fact har ingen dato-kolonne (datoer bor i evidenslaget) → år udledes af personens born/died.
+// Id bruges til at slå den valgte påstands dato op i evidenslaget.
 export type RawFact = {
+  id?: number | string;
   subjekt_type: string;
   subjekt_id: number | string;
   faktatype: string | null;
@@ -97,7 +104,11 @@ export type Union = {
   p2_name: string | null;
   year: number | null;
 };
-export type ParentChild = { child: string; parent: string; union: string; konfidens?: Konfidens };
+// Udgaverne er uenige om en forælder (sat af collapseSameAs): to udgavers poster for barnet deler mindst én forælder,
+// men nævner hver en anden forælder ved siden af (fx samme far, to forskellige mødre). Kun kanterne til de forældre,
+// der IKKE er fælles, bærer mærket; sourceIds = de udgaver (source-id), hvis post gav kanten.
+export type UdgaveUenig = { sourceIds: string[] };
+export type ParentChild = { child: string; parent: string; union: string; konfidens?: Konfidens; udgaveUenig?: UdgaveUenig };
 
 // Køn — normaliseret fra rådata ('mand'/'kvinde'/'ukendt'/null) til det slægtskabs-
 // finderen bruger til kønsbestemte etiketter. null = ukendt → kønsneutral fallback.
@@ -159,6 +170,8 @@ export type CollapseResult = {
   canonicalIdById: Record<string, string>; // ETHVERT medlems-id → kanonisk id
   mergedFrom: Record<string, Provenance[]>; // kanonisk id → alle kilde-poster
   quarantined: QuarantineNote[];
+  // Union-id'er (»f«+family_id) for ældre udgavers familier, når samme kanoniske par også har en ren kanonisk familie (#731).
+  aeldreFamilier: Set<string>;
 };
 
 // Person beriget af buildModel (parentId + spouse afledt).
@@ -179,6 +192,12 @@ export type ModelIndexes = {
   // Konfidens pr. forælder→barn-kant, nøgle `${child}|${parent}`. Bruges af slægtskabs-
   // finderen til at finde det svageste led på en sti. Mangler kant = uangivet.
   konfByEdge: Record<string, Konfidens>;
+  // Barnets første fødselsfamilies unionsnøgle (`union || '__none'`), som buildModel altid sætter. Valgfri, fordi
+  // håndbyggede modeller kan mangle den.
+  foersteFamilieByChild?: Record<string, string>;
+  // Udgave-uenige forælder→barn-kanter (ParentChild.udgaveUenig), nøgle `${child}|${parent}`: familierne (union-id)
+  // kanten står i, og udgaverne der hævder den. Valgfri: ældre/håndbyggede modeller mangler den = ingen uenighed.
+  udgaveUenigByEdge?: Record<string, { unions: string[]; sourceIds: string[] }>;
 };
 
 // Kanonisk Model = SUPERSET: kernen (persons/byId/indexes) som begge apps sætter,
@@ -226,6 +245,10 @@ export type Model = {
   // (fra koordinatrækkerne). Valgfrit: mobilen sætter dem ikke.
   udgaver?: Udgave[];
   udgaveForPersonRaekke?: Record<string, string>;
+  // #541: personrækkens koordinat (trykt nr. + side) i dens udgave, til henvisnings-/fejlpostens sted.
+  koordinatForPersonRaekke?: Record<string, import('./postMarkeringer').Koordinat>;
+  // #541: henvisnings- og fejlposter (relationsrollerne henviser_til/fejlpost_af), id som strenge.
+  postMarkeringer?: import('./postMarkeringer').PostMarkering[];
   // 6e-2: personens linjerækker pr. kilde (hovedets linjer pr. udgave, B6-note); kun web sætter dem.
   linjeRaekkerBy?: Record<string, import('./b6Note').LinjeRaekke[]>;
   // Stamtavlenumre pr. kanonisk person (ét pr. udgave) til bogens rækkefølge af børn (bogensOrden.ts); kun web.
@@ -237,16 +260,59 @@ export type Model = {
 // (kirke, slagmark, …) tilføjes her uden at røre kort-fladerne. Se buildGeo.ts.
 export type GeoKind = 'estate' | 'fødsel' | 'dåb' | 'død' | 'begravelse' | 'bisættelse' | 'vielse';
 
+export type AarSpaend = {
+  fra: number | null;
+  til: number | null;
+  omtrentlig: boolean;
+  relationId: string | null;
+};
+
+export type Periode = { fra: number; til: number }; // Helår, inklusive.
+
+export type GeoDato = {
+  date_min: string | null;
+  date_max: string | null;
+  date_qualifier: string | null;
+  date_certainty: string | null;
+  date_raw: string | null;
+  omstridt: boolean;
+};
+
+export type GeoEjerskab = {
+  relationId: string;
+  personId: string;
+  estateId: string;
+  ejerperiode_start_min: string | null;
+  ejerperiode_start_max: string | null;
+  ejerperiode_end_min: string | null;
+  ejerperiode_end_max: string | null;
+  ejerperiode_type: string | null;
+};
+
 export type GeoPoint = {
   placeId: string;
   navn: string; // stednavn (place.navn)
+  factId?: string | null; // begivenhedens faktum-id
+  detalje?: string | null; // bogens præcisering af stedet for begivenheden
   lat: number;
   lon: number;
   kind: GeoKind;
   personId: string | null; // kanonisk person-id (fødsel/dåb/død/begravelse/bisættelse); null for gods/vielse
   estateId: string | null; // sat når kind === 'estate'
   unionId: string | null; // union-id ('f' + family_id, jf. buildModel.unionById) når kind === 'vielse'
-  year: number | null; // udledt af person.born/died for fødsel/død; ellers null
+  year: number | null; // Fra person.born/died ved fødsel/død eller union.year ved vielse.
+  aar: AarSpaend[];
+  aarUfuldstaendig: boolean; // Mindst ét synligt ejerskab uden spænd.
+  // Kort spor 2. For begivenheder: navn/placeId/stedType er det oprindelige steds (ikke långiverens),
+  // laantFra er långiverens navn. For gods: navn = godsets navn, placeId/stedType = stedet punktet
+  // stammer fra (godssted, ellers sognet), laantFra = det sted koordinaten er lånt fra.
+  stedType: string | null;
+  omtrentlig: boolean; // koord_sikkerhed 'omtrentlig', lånt punkt, eller gods placeret via sognet
+  laantFra: string | null;
+  skyggeM?: number | null; // radius i meter for skyggen under et usikkert punkt; null/udeladt = ingen skygge (#627)
+  // Kun på kind === 'vielse': de synlige, kanoniske partner-id'er (sorteret). Sat af buildGeo, så
+  // linjefiltret og tællerne aldrig ser en usynlig partner. Valgfrit, så eksisterende literaler består.
+  partnere?: string[];
 };
 
 export type Geo = {

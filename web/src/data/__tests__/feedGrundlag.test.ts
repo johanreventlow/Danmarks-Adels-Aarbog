@@ -60,8 +60,11 @@ beforeEach(() => {
   byTable = {
     relation: [
       { subjekt_type: 'person', subjekt_id: 1, objekt_type: 'organisation' },
-      { subjekt_type: 'person', subjekt_id: 2, objekt_type: 'estate' },
+      { subjekt_type: 'person', subjekt_id: 2, objekt_type: 'estate', rolle: 'ejer' },
       { subjekt_type: 'person', subjekt_id: 3, objekt_type: 'person' },
+      // Kun forpagter/lejer: ingen besiddelse, så ikke nævnt gennem godset (#471)
+      { subjekt_type: 'person', subjekt_id: 8, objekt_type: 'estate', rolle: 'forpagter' },
+      { subjekt_type: 'person', subjekt_id: 9, objekt_type: 'estate', rolle: 'lejer' },
     ],
     story: [
       { subjekt_type: 'person', subjekt_id: 5, status: 'publiceret' },
@@ -76,7 +79,7 @@ beforeEach(() => {
 });
 
 describe('fetchNaevntGrundlag', () => {
-  it('samler personer med embede, gods, hændelse og publiceret historie — kanoniseret', async () => {
+  it('samler personer med embede, besiddet gods, hændelse og publiceret historie — kanoniseret', async () => {
     const grundlag = await fetchNaevntGrundlag({ '4': '40' });
     expect([...grundlag.personerMedMereEndNavn].sort()).toEqual(['1', '2', '40', '5', '7']);
     expect(fromKald).not.toContain('haendelse');
