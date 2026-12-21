@@ -16217,8 +16217,9 @@ END $verify_import_fortryd_l1b$;
 -- private hjælpere (historikken rummer oplysninger om levende; kun red_historik kan kaldes, og kun af authenticated).
 -- Task 6: linjerne (historik_dato, historik_navn, historik_linjer_for, historik_linjer); resuméet må ikke nævnes i nogen af
 -- historikkens funktioner (det kan bære en slettet persons navn). Task 8: red_min_handling giver kun kalderens egne sæt.
+-- Task 10: alle 24 funktioner i blokken er pinnet på md5 af kroppen, SECURITY DEFINER, volatilitet, hele proconfig og klient-ACL.
 DO $verify_redaktion_etape1$
-DECLARE v_r record;
+DECLARE v_r record; v_oid oid;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_attribute a
       WHERE a.attrelid=to_regclass('public.change_set') AND a.attname='handling_noegle' AND a.attnum>0 AND NOT a.attisdropped
@@ -16358,6 +16359,53 @@ BEGIN
                    AND x.grantee IN (0,'anon'::regrole,'service_role'::regrole)) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — red_min_handling mangler, afviger eller har forkerte rettigheder';
   END IF;
-  RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse); spærringen af bogens udsagn (oprindelse, red_slet_relation, red_relation_oprindelse, sammenlægningens tekst); versionsvagten på sted og gods (nye signaturer, de gamle væk); historikken (red_historik og de lukkede hjælpere, også handlingen, uden resuméet); opslaget på handlingsnøglen (red_min_handling, kun egne sæt)';
+  -- Task 10: pins. Hele proconfig er med, også planner-indstillingerne på historikkens tre opslag (uden dem er svaret det samme,
+  -- men langsomt). De to, som enheden import-fortryd-l1b også pinner (person_purge_undtagelser, red_publicer_udgave), ændres
+  -- begge steder. En ny eller ændret funktion i blokken skal have sin række her; opgraderingstesten prøver hver enkelt.
+  FOR v_r IN SELECT * FROM (VALUES
+    ('private.historik_dato(date,date,text)','b5d4292f8c10b368e43df3233e648b05','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_event_poster(bigint[])','fb482782cbe2de9cf75b8c69cdf6cefc','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
+    ('private.historik_handling(bigint)','f34c2c3c82b5504cdc94b9530eb311ca','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_handling_for(bigint[])','7b9b1d3a872ef4ded5b52184839d8ce4','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_handling_regel()','dfc235cb2e4f8ffbefd06a49967b2229','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_linjer(bigint,text,bigint)','fea15c58580558db7709dbe5f45c9beb','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_linjer_for(bigint[],text,bigint)','a623ec0692331675af2ae1ec1133b8ba','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
+    ('private.historik_navn(text,bigint)','c1c168b32d0804aafcaf5c5ad0a0fefa','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_post_findes(text,bigint)','a4102077d5c9fc0575b66def0a1ba8af','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_saet_for_post(text,bigint)','3ba1221c079db203de3e9e4b793c5a0f','search_path=pg_catalog, public, private, enable_nestloop=off, enable_mergejoin=off, enable_memoize=off, jit=off','s',NULL),
+    ('private.historik_saet_json(bigint,text,bigint)','fa69a35b5b5ee77a0694d6134e1b728f','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_side_json(bigint[],text,bigint)','2c76741af3c98e8a4f4eeeab597ae174','search_path=pg_catalog, public, private','s',NULL),
+    ('private.person_purge_undtagelser()','a7373f543fb6ec53d40b3d14e24ee1cb','search_path=pg_catalog, public, private','i',NULL),
+    ('private.relation_oprindelse(bigint)','1a2c0ccb4011a196837ccb07b4d7caf7','search_path=pg_catalog, public, private','s',NULL),
+    ('private.relationers_oprindelse(bigint[])','c7b824ebea9a0b4c2089b6560a6e5260','search_path=pg_catalog, public, private','s',NULL),
+    ('public.begin_change_set(text,text,text,bigint)','b8f80fbd23bbc7baa8f0138873a157f4','search_path=public','v',NULL),
+    ('public.red_historik(text,bigint,bigint,integer)','e5bbe11eaea7952556832f8b1f1c4687','search_path=pg_catalog, public, private','s','authenticated'),
+    ('public.red_min_handling(uuid)','f3e559f1eca9a67b84b963d9026b20ee','search_path=pg_catalog, public, private','s','authenticated'),
+    ('public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)','b245d8bb7e902b97b7b8416cbf3b21d1','search_path=public','v','authenticated'),
+    ('public.red_publicer_udgave(bigint)','14a6d2e301ab0a50b2617997d5fee51a','search_path=public','v','authenticated'),
+    ('public.red_relation_oprindelse(bigint[])','4c98a53f668668c582cf01e8a4769643','search_path=pg_catalog, public, private','s','authenticated'),
+    ('public.red_saet_estate(bigint,text,text,text,text)','9e12941c9682b41dfbf6ab8810629735','search_path=public','v','authenticated'),
+    ('public.red_sammenlaeg_estate(bigint,bigint)','524132220962ba79402ebe10f70f2009','search_path=public','v','authenticated'),
+    ('public.red_slet_relation(bigint)','163e5ea7aad625e822d485f1919737a2','search_path=public','v','authenticated')
+  ) AS p(sig,body_sha,config,volatil,klient)
+  LOOP
+    v_oid := to_regprocedure(v_r.sig);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % mangler', v_r.sig; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_oid AND p.prosecdef AND md5(p.prosrc)=v_r.body_sha
+          AND p.provolatile::text=v_r.volatil AND array_to_string(p.proconfig,', ')=v_r.config) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % har afvigende krop, SECURITY, volatilitet eller indstillinger', v_r.sig;
+    END IF;
+    -- begin_change_set: service_role er ikke med. Repoet lukker den kun for PUBLIC, anon og authenticated (db-rls), så prods
+    -- standardret til service_role kan stå der; blokken rører den ikke.
+    IF ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol
+              WHERE has_function_privilege(rol,v_oid,'EXECUTE')
+                AND NOT (rol='service_role' AND v_r.sig='public.begin_change_set(text,text,text,bigint)'))
+         IS DISTINCT FROM array_remove(ARRAY[v_r.klient],NULL)
+       OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=v_oid AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % har afvigende EXECUTE', v_r.sig;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse); spærringen af bogens udsagn (oprindelse, red_slet_relation, red_relation_oprindelse, sammenlægningens tekst); versionsvagten på sted og gods (nye signaturer, de gamle væk); historikken (red_historik og de lukkede hjælpere, også handlingen, uden resuméet); opslaget på handlingsnøglen (red_min_handling, kun egne sæt); 24 funktioner pinnet';
 END $verify_redaktion_etape1$;
 -- END-VERIFY redaktion-etape1
