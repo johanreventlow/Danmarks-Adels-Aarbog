@@ -86,7 +86,9 @@ andre poster uden varsel.
 - **Fritekst vises ikke.** Biografier, minihistorier (også titlen), noter, kildecitater og datoers rå tekst (`date_raw`,
   `periode_raw`) gives kun som »tekst ændret«. Datoer vises ud fra de strukturerede grænser og kvalifikatoren.
   Gamle udgaver kan nævne en person, der siden er slettet helt, og den fulde sletning rydder ikke andres gamle tekster i
-  `change_event`. `foer`/`efter` gives kun for en fast feltliste pr. tabel: strukturerede datoer, navn, titel, køn, synlighed, status, rolle, periode,
+  `change_event`. Derfor vises en navne- eller titeltekst kun, når netop den tekst stadig står i en levende række (og en
+  faktatype eller rolle kun, når ordet er kendt); prisen er, at den gamle ordlyd af en slettet eller stavefejlsrettet
+  titel, og det gamle navn på en omdøbt eller slettet post, ikke vises i historikken. `foer`/`efter` gives kun for en fast feltliste pr. tabel: strukturerede datoer, navn, titel, køn, synlighed, status, rolle, periode,
   sikkerhed, rækkefølge, sted og koordinater. Navnet på en modpart slås op i den levende post; findes den ikke, står der
   »en slettet post«.
 - En fortrydelse (`reverterer_id`) følger det sæt, den fortrød, også når den selv mangler subjekt.
@@ -298,10 +300,12 @@ uden logget oprettelse er bogens; en 7b-påstand er bogens; anon og medlemmer af
 
 PR 1 fjerner risikoen for at miste arbejde eller slette bogens ord på web straks, uden at vente på databasen.
 
-**Tilbagerulning:** PR 1 og 3 rulles tilbage ved at gendanne forrige webudgave. PR 2 tilføjer tre læsefunktioner, én
-privat hjælper, én kolonne, der kan stå tom, og én afvisning; de gamle kroppe af `red_slet_relation`,
-`red_publicer_udgave`, `begin_change_set`, `red_placer_sted`, `red_saet_estate`, `red_sammenlaeg_estate` og `private.person_purge_undtagelser` (med gamle signaturer og grants)
-gemmes i tilbagerulningsfilen.
+**Tilbagerulning:** PR 1 og 3 rulles tilbage ved at gendanne forrige webudgave. PR 2 tilføjer 17 nye
+funktioner (3 læsefunktioner for klienterne og 14 private hjælpere), én kolonne, der kan stå tom, og én afvisning, og
+erstatter syv: `red_slet_relation`, `red_publicer_udgave`, `begin_change_set`, `red_placer_sted`, `red_saet_estate`,
+`red_sammenlaeg_estate` og `private.person_purge_undtagelser`. Tilbagerulningsfilen
+[`2026-12-21-redaktion-etape1-ddl-fortryd.sql`](../../runbooks/2026-12-21-redaktion-etape1-ddl-fortryd.sql) fjerner de nye
+og gendanner de gamle kroppe med gamle signaturer og grants.
 
 **Mobil:** følger i issue. Mobilen får spærringen via databasen og skal oversætte fejlkoden i PR 2. Nyt historikpanel
 og øvetilstand som på web følger senere; mobilens kontakt er uændret i etape 1.
