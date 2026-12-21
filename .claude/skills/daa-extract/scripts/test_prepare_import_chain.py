@@ -489,6 +489,56 @@ def test_driver_afviser_flyttet_profilregistrering(inputs, tmp_path):
     assert not calls
 
 
+def l1b_profiler(tmp_path):
+    """L1b-profilerne (kopier af de rigtige med den opdigtede kilde 77) som kommandolinjeflag."""
+    ud = []
+    for slot, navn in (("rygrad", "rygrad"), ("relationspersona", "relation-persona")):
+        profil = read(ric.HER.parent / "references" / "reimport-profiles" / f"daa-2018-20-r2-{navn}-v1.json")
+        ud += [f"--{slot}-profil", str(write(tmp_path / f"l1b-{slot}.json", {**profil, "source_id": 77}))]
+    return ud
+
+
+def test_v1_l1b_profilerne_kommer_med_i_importens_profilsaet(inputs, tmp_path, capsys):
+    from prepare_import_chain import main
+    rendition, texts, files = inputs
+    flag = l1b_profiler(tmp_path)
+    args = ["--rendition", str(rendition), "--slaegt-tekster", str(texts), "--stamtavle-sider", "2",
+            "--import-id", IMPORT_ID, "--import-key", "test-import",
+            *[a for slot, paths in files.items() for path in paths for a in (f"--{slot}-profil", str(path))]]
+    # kun den ene af de to: afvist
+    assert main([*args, *flag[:2], "--ud-mappe", str(tmp_path / "en")]) == 2
+    assert capsys.readouterr().err.strip() == "FORBEREDELSE_L1B_PROFIL_AFVIGER" and not (tmp_path / "en").exists()
+    first, second = tmp_path / "first", tmp_path / "second"
+    assert main([*args, *flag, "--ud-mappe", str(first)]) == 0
+    ider = {p["profile_id"] for p in read(first / "import-profiler.json")}
+    assert len(ider) == 13 and {"daa-2018-20-r2-rygrad-v1", "daa-2018-20-r2-relation-persona-v1"} <= ider
+    assert (first / ric.RYGRAD_PROFIL).is_file() and (first / ric.RELATIONSPERSONA_PROFIL).is_file()
+    assert ric.RYGRAD_PROFIL in read(first / ric.FASE1_GRUNDLAG)   # pinnet i fase 1
+    # fase 2 bærer dem videre uændret, og driveren (L1a-kæden) tillader de ekstra profiler
+    mentions = write(tmp_path / "mentions.json", mention_export(read(first / "preview.json")))
+    assert resume(first, mentions, second) == 0
+    assert (first / "import-profiler.json").read_bytes() == (second / "import-profiler.json").read_bytes()
+    assert (second / ric.RYGRAD_PROFIL).read_bytes() == (first / ric.RYGRAD_PROFIL).read_bytes()
+    report = run_chain(second / "kaede.json", modus="apply", stop_foer_s4=True, fase2_sha=basis_sha(second, ric.FASE2_GRUNDLAG),
+                       runner=lambda _: (0, '{"status":"already_applied"}', ""))
+    assert report["status"] == "klar_til_s3"
+    # --kun-profiler giver samme registrering
+    profile_args = [a for slot, paths in files.items() for path in paths for a in (f"--{slot}-profil", str(path))]
+    assert main(["--kun-profiler", *profile_args, *flag, "--ud-mappe", str(tmp_path / "reg")]) == 0
+    assert (tmp_path / "reg" / "import-profiler.json").read_bytes() == (first / "import-profiler.json").read_bytes()
+    # en rygradsprofil til en anden kilde afvises
+    anden = read(Path(flag[1])); anden["source_id"] = 78
+    write(Path(flag[1]), anden)
+    assert main([*args, *flag, "--ud-mappe", str(tmp_path / "anden")]) == 2
+    assert capsys.readouterr().err.strip() == "FORBEREDELSE_L1B_PROFIL_AFVIGER"
+
+
+def test_v1_uden_l1b_flag_er_profilsaettet_uaendret(inputs, tmp_path):
+    first = tmp_path / "first"
+    assert prepare(inputs, first) == 0
+    assert len(read(first / "import-profiler.json")) == 11 and not (first / "profiler" / "rygrad.json").exists()
+
+
 @pytest.mark.parametrize("count", [0, 1])
 def test_fase_et_kraever_begge_s3_profiler(inputs, tmp_path, capsys, count):
     inputs[2]["forslag"] = inputs[2]["forslag"][:count]

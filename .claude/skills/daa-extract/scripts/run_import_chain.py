@@ -458,6 +458,13 @@ def _registrerede_s3_profiler(basis: Path, pakke: dict, filer: dict) -> dict:
     _krav(len(alle) == len(registreret), kode)
     for p in pakke["profiles"]:
         _krav(alle.pop(p["profile_id"], None) == p["profile_sha256"], kode)
+    for navn in (RYGRAD_PROFIL, RELATIONSPERSONA_PROFIL):   # V1: L1b-profilerne må stå i sættet (fase 1 --rygrad-profil/--relationspersona-profil)
+        if navn in filer:
+            try:
+                p = load_profile(basis / navn)
+            except ProfileError:
+                raise KaedeFejl(kode) from None
+            _krav(alle.pop(p["profile_id"], None) == p["profile_sha256"], kode)
     if not alle:
         return {}
     profiler = {}

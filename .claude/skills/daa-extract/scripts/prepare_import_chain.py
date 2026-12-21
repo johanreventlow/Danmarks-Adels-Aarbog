@@ -50,6 +50,10 @@ SLOTS = {
 PERSON = sem.KATEGORI_PERSON_POST
 SLAEGT = sem.KATEGORI_SLAEGT_TEKST
 S3_PROFILER = ric.S3_PROFILER
+#: 7b L1b (slutreview V1): rygrads- og relationsprofilen skal stå i importens profilsæt (red_authorize_import_reimport kræver det).
+#: Filnavnene er kædens egne (profiler/rygrad.json, profiler/relationspersona.json); kommandolinjens slot er nøglen.
+L1B_PROFILER = {"rygrad": (ric.RYGRAD_PROFIL, rp.RYGRAD_PROFILE_SCHEMA_VERSION),
+                "relationspersona": (ric.RELATIONSPERSONA_PROFIL, rp.RELATION_PERSONA_PROFILE_SCHEMA_VERSION)}
 
 
 class PreparationError(ValueError):
@@ -105,8 +109,8 @@ def by_observation_kind(profiles):
     return by_kind
 
 
-def s3_profile_files(paths, package, source_profiles):
-    """Profilsættet til red_create_import omfatter også de særskilte S3-batches."""
+def s3_profile_files(paths, package, source_profiles, l1b=None):
+    """Profilsættet til red_create_import omfatter også de særskilte S3-batches og, hvis `l1b` ({slot: sti}) er givet, L1b-profilerne."""
     code = "FORBEREDELSE_S3_PROFIL_AFVIGER"
     require(len(paths) == len(S3_PROFILER), code)
     profiles = [rp.load_profile(path, allow_proposal=True) for path in paths]
@@ -125,8 +129,22 @@ def s3_profile_files(paths, package, source_profiles):
                 == s1_writer["rendition_metadata"].get("tekstaar_regel"), code)
         registered.append({k: p[k] for k in ("profile_id", "profile_sha256")})
         files[path] = s4.preview_bytes({k: v for k, v in p.items() if k != "profile_sha256"})
+    for slot, path in (l1b or {}).items():
+        navn, skema = L1B_PROFILER[slot]
+        p = rp.load_profile(path)
+        require(p["profile_schema_version"] == skema and p["source_id"] == source[PERSON]["source_id"]
+                and all(b["profile_id"] != p["profile_id"] for b in registered), "FORBEREDELSE_L1B_PROFIL_AFVIGER")
+        registered.append({k: p[k] for k in ("profile_id", "profile_sha256")})
+        files[navn] = s4.preview_bytes({k: v for k, v in p.items() if k != "profile_sha256"})
     files[ric.IMPORT_PROFILER_FIL] = s4.preview_bytes(registered)
     return files
+
+
+def l1b_paths(args):
+    """De to L1b-profiler (begge eller ingen) fra kommandolinjen."""
+    given = {slot: getattr(args, slot + "_profil") for slot in L1B_PROFILER}
+    require(all(given.values()) or not any(given.values()), "FORBEREDELSE_L1B_PROFIL_AFVIGER")
+    return given if all(given.values()) else None
 
 
 def s3_record_kinds(elements):
@@ -357,10 +375,10 @@ def prepare(args):
         preview = build_preview(groups, args)
         package = build_package(preview, profiles, args.import_key)
         files = build_files(preview, package, raw, profiles, args.import_id, bound=False)
-        files.update(s3_profile_files(args.forslag_profil, package, groups["source_evidence"]))
+        files.update(s3_profile_files(args.forslag_profil, package, groups["source_evidence"], l1b_paths(args)))
         files[ric.FASE1_GRUNDLAG] = ric.grundlag_bytes(files)
     else:
-        require(not any(initial) and not any(paths.values()) and not args.forslag_profil
+        require(not any(initial) and not any(paths.values()) and not args.forslag_profil and l1b_paths(args) is None
                 and args.mentions is not None,
                 "FORBEREDELSE_ARGUMENT_UGYLDIG")
         preview, files = resume(args.fra, args.mentions, args.fase1_sha256)
@@ -374,7 +392,7 @@ def prepare_profile_set(args):
             "FORBEREDELSE_ARGUMENT_UGYLDIG")
     groups, raw = load_profiles({slot: getattr(args, slot + "_profil") for slot in SLOTS})
     base = {"profiles": [{k: p[k] for k in ("profile_id", "profile_sha256")} for p in raw]}
-    return s3_profile_files(args.forslag_profil, base, groups["source_evidence"])
+    return s3_profile_files(args.forslag_profil, base, groups["source_evidence"], l1b_paths(args))
 
 
 def resume(previous, mentions, fase1_sha):
@@ -399,7 +417,9 @@ def resume(previous, mentions, fase1_sha):
     before = build_files(preview, package, raw, profiles, import_id, bound=False)
     s3_paths = [previous / path for path in S3_PROFILER.values()]
     require(all(path.is_file() for path in s3_paths), code)
-    proposal_files = s3_profile_files(s3_paths, package, groups["source_evidence"])
+    l1b = {slot: previous / navn for slot, (navn, _) in L1B_PROFILER.items() if (previous / navn).is_file()}
+    require(len(l1b) in (0, len(L1B_PROFILER)), code)
+    proposal_files = s3_profile_files(s3_paths, package, groups["source_evidence"], l1b or None)
     before.update(proposal_files)
     require(ric.grundlag_bytes(before) == fase1_raw, code)
     bind_mentions(preview, mentions, import_id=import_id, source_id=profiles[0]["source_id"])
@@ -448,6 +468,8 @@ def main(argv=None):
     parser.add_argument("--ud-mappe", type=Path, required=True, help="Ny mappe under en eksisterende forælder")
     for slot in SLOTS:
         parser.add_argument(f"--{slot}-profil", type=Path, action="append", default=[])
+    for slot in L1B_PROFILER:
+        parser.add_argument(f"--{slot}-profil", type=Path, help="L1b-profil (begge eller ingen), med i importens profilsæt i fase 1")
     args = parser.parse_args(argv)
     try:
         require(args.s3_output or args.fase2_sha256 is None, "FORBEREDELSE_ARGUMENT_UGYLDIG")
@@ -456,7 +478,7 @@ def main(argv=None):
         elif args.s3_output:
             require(args.fra is not None and not any((args.rendition, args.slaegt_tekster, args.stamtavle_sider,
                     args.import_key, args.import_id, args.mentions, args.forslag_profil, args.fase1_sha256,
-                    *(getattr(args, slot + "_profil") for slot in SLOTS))), "FORBEREDELSE_ARGUMENT_UGYLDIG")
+                    *(getattr(args, slot + "_profil") for slot in (*SLOTS, *L1B_PROFILER)))), "FORBEREDELSE_ARGUMENT_UGYLDIG")
             package = freeze_s3(args.fra, args.s3_output, args.fase2_sha256)
             write_outputs(args.ud_mappe, {"s3-pakke.json": s4.preview_bytes(package)})
             print(json.dumps({"antal": len(package["runner_output"]), "package_sha256": package_sha256(package)}))

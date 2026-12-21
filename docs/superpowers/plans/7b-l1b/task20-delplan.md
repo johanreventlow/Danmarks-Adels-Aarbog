@@ -509,3 +509,16 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   K2: `GATE_REGISTRERING_UNDERSTOETTET = False` stopper kæden med `venter_paa_ddl` (exit 12) før `registrer` kalder serveren (gaten er da frosset og
   `registreret: false`; en genkørsel efter DDL'en registrerer den). **Forudsætning for Task 21:** DDL'en fra `fix/7b-l1b-rester` skal være i prod, og
   **begge vagter, `GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET`, skal slås til i `run_import_chain.py`** (en kommentar ved konstanten siger det).
+- **Slutreview, V1 (21/12): L1b-profilerne i importens profilsæt.** `prepare_import_chain.py` fase 1 (og `--kun-profiler`) tager `--rygrad-profil` og
+  `--relationspersona-profil` (begge eller ingen; `FORBEREDELSE_L1B_PROFIL_AFVIGER`): filerne skrives som `profiler/rygrad.json` og
+  `profiler/relationspersona.json` (de navne, kæden læser), indgår i `import-profiler.json` og i fase 1's grundlag, og fase 2 bærer dem uændret.
+  `_registrerede_s3_profiler` tillader dem. **Seed:** de øvrige r2-profiler (persona, header, placering m.fl.) er data, der skrives i
+  `private.reimport_writer_profile` ved ceremonien på kopien (Task 21) og i prod med L5, og `test-reimport-writer-source-inventory.R` kræver,
+  at ingen DDL seeder dem. L1b-profilerne følger samme vej og er føjet til den test; der er hverken seed i `db-verify.sql`, `schema.sql` eller
+  `db-migrations.sql`. **Forudsætning for Task 21:** rygrads- og relationsprofilen skal være registreret i `private.reimport_writer_profile`
+  (samme ceremoni som de øvrige profiler), før `red_create_import` kaldes med det samlede sæt, og fase 1 skal køres med de to flag.
+- **Tillægsautorisationen og `import_id` (koordinatorens bemærkning):** rester-DDL'en kræver `import_metadata->>'import_id' = p_import_id` for tillægsgodkendelsen
+  (ellers `IMPORT_GODKENDELSE_TILLAEG_KOERSEL`). Kædens autorisationer bærer allerede `import_id`: `red_authorize_import_reimport` sætter
+  det selv (`schema.sql:31195`, `import_metadata || {import_id: p_import_id}`), og R sender `manifest$import$id` som `p_import_id` (`reimport_import_authorization_args`). Der er ingen
+  tillægsautorisation endnu (trinnet står bag `TILLAEG_UNDERSTOETTET=False`); når den slås til, skal den udstedes med `p_import_id` (samme vej), ingen
+  kodeændring forventes.
