@@ -536,3 +536,6 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   funktion). Udtrækkets egen fil-sha står i `provenance.udtraek_sha256`. Afvises med `RELPERS_*`-koder (exit 2). Testen sender manifestet gennem driverens
   `relationspersona_manifest`; at R's `validate_reimport_manifest` tager det, dækker V6. **Stadig ikke prøvet** (delplanens F2): at
   `red_apply_reimport_relation_persona` kan køre i en importbatch mod en database.
+- **Slutreview, V4 (del, 21/12): `udeladt`.** `udvaelg_person_from_persona.sql` leverer `udeladt` (antal poster uden gyldig placering eller dødsgrundlag, kun et tal),
+  kontrakten (`rygrad_udvaelg.KLASSE_NOEGLER["person_from_persona"]`) kræver et heltal ≥ 0, og driveren lægger tallet i trinnets rapportpost (`udeladt`). Tallet vises
+  kun, når trinnet bygges (et frosset trin bygges ikke igen). Resten af V4 (hullerne selv) er en målekørsel, se »Før Task 21«.

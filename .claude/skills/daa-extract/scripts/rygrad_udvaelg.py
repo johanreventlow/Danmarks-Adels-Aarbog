@@ -30,7 +30,8 @@ RAMME = {"import_id", "koersel", "kort"}
 FORM_NOEGLER = {"elementer": {"elementer"}, "manifest": {"manifest"},
                 "godkendelse": {"doedsgrundlag", "slaegt", "disposition", "par", "oprettelsesposter", "s3_manifester", "stamtavle_personas"}}
 #: Nøgler ud over rammen, som kun hører til en klasse i elementformen.
-KLASSE_NOEGLER = {"fact_create": {"personer"}, "koen_rule": {"antal_kilder"}}
+#: `udeladt` (person_from_persona, V4): antallet af poster uden gyldig placering eller dødsgrundlag, som udvælgeren ikke tager med (kun et antal).
+KLASSE_NOEGLER = {"fact_create": {"personer"}, "koen_rule": {"antal_kilder"}, "person_from_persona": {"udeladt"}}
 
 
 class UdvaelgFejl(Exception):
@@ -124,6 +125,8 @@ def valider_udvaelg(klasse: "str | tuple[str, ...]", data: Any, *, form: str = "
         _krav(len(set(noegler)) == len(noegler), "to elementer har samme klasse og nøgle")
         for k in klasser:
             egne = [e for e in data["elementer"] if e["dependency_class"] == k]
+            if k == "person_from_persona":
+                _krav(_heltal(data["udeladt"]) and data["udeladt"] >= 0, "udeladt skal være et heltal fra 0")
             if k == "koen_rule":
                 _koen(egne, data["antal_kilder"])
             elif k == "fact_create":

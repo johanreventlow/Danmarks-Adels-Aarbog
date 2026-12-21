@@ -4,7 +4,8 @@
 -- SQL kan ikke give kortenes input_sha256 (Python-kanonisk JSON); `kort` er derfor tom, og driveren supplerer dem.
 -- Valgt: importens egne hovedpost-personaer (persona_key = præfiks + record_key) uden identitet endnu, hvis godkendelsens identitetsrække
 -- er ny_person eller en klynge med personaen selv som oprettelsespost. Placering: den ene accepterede record-placering, ellers
--- slægtskortets slægt; dødsgrundlag: reglen, ellers et dødskort med passende sha. Poster uden gyldig placering eller dødsgrundlag udelades.
+-- slægtskortets slægt; dødsgrundlag: reglen, ellers et dødskort med passende sha. Poster uden gyldig placering eller dødsgrundlag udelades;
+-- `udeladt` er deres antal (uden navne), som driveren viser i rapporten, så et dækningshul kan ses før kørslen.
 \set QUIET on
 BEGIN READ ONLY;
 SELECT set_config('request.jwt.claim.sub', :'actor', true) IS NOT NULL AS ok \g /dev/null
@@ -50,6 +51,7 @@ u AS (SELECT b.*,
 SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', :koersel::integer, 'kort', '[]'::jsonb,
   'elementer', coalesce(jsonb_agg(jsonb_build_object('noegle', jsonb_build_object('record_key', u.record_key), 'dependency_class', 'person_from_persona',
     'grundlag', jsonb_build_object('record_key', u.record_key, 'persona_key', u.persona_key, 'identitet_version', 0,
-                                   'placering', u.placering, 'doedsgrundlag', u.doeds)) ORDER BY u.record_key COLLATE "C"), '[]'::jsonb))::text
+                                   'placering', u.placering, 'doedsgrundlag', u.doeds)) ORDER BY u.record_key COLLATE "C"), '[]'::jsonb),
+  'udeladt', (SELECT count(*) FROM u u2 WHERE u2.placering IS NULL OR u2.doeds IS NULL))::text
   FROM u WHERE u.placering IS NOT NULL AND u.doeds IS NOT NULL;
 ROLLBACK;

@@ -1154,6 +1154,7 @@ class _Rygrad:
         self.pakke_a: "dict | None" = None
         self.gates: dict = {}
         self.rapport: list = []
+        self.udeladt: dict = {}   #: trinnets navn -> antal poster, udvælgeren udelod (V4; kun et antal, aldrig navne)
         self.frossen = basis / RYGRAD_MAPPE / f"k{koersel}"
         # Et manifest bygges altid i prøvemappen; først efter en prøve (finalized/already_applied) fryses det i `frossen` (kun
         # --apply). En tør kørsel fryser aldrig (et trin bygget uden de forrige anvendt må ikke genbruges), men læser det frosne.
@@ -1367,6 +1368,8 @@ class _Rygrad:
                       f"{len(kontrol['ukendte'])} record_keys i navnepar er ikke records i importen, fx {', '.join(kontrol['ukendte'][:3])}")
         data = _psql_json(self.psql, HER / trin["udvaelger"], variabler, "KAEDE_UDVAELG_FEJL", trin["navn"])
         kort = self.valider_udvaelg(trin, data)
+        if "udeladt" in data:
+            self.udeladt[trin["navn"]] = data["udeladt"]
         if trin["form"] == "elementer":
             kort = [*kort, *ru.koen_kort(data["elementer"])]   # B35f: byggerens None med kortgrund bliver et kort af arten koen
         self.tjek_kort(kort)   # godkendelsens kort (dødsgrundlag, slægt) opstår i bim.dispositioner_fra_pakke som ManifestFejl.aabne_kort
@@ -1546,7 +1549,7 @@ class _Rygrad:
                                                     for k in self.indeks), "KAEDE_FROSSEN_MANGLER", f"{filnavn} mangler, men senere trin er frosset")
             bygget = self.bygg(trin)
             if bygget is None:
-                self.rapport.append({"navn": navn, "status": "trin_tomt"})
+                self.rapport.append({"navn": navn, "status": "trin_tomt", **({"udeladt": self.udeladt[navn]} if navn in self.udeladt else {})})
                 return
             raa, m = bygget
             _mappe(self.proeve)
@@ -1557,7 +1560,8 @@ class _Rygrad:
         argv = ["--manifest", str(sti), "--manifest-sha256", filsha, "--preview-sha256", m["provenance"]["database_preview_sha256"]]
         kode, stdout, stderr = self.runner([*argv, "--dry-run"])
         proeve = _runner_status(stdout)
-        post = {"navn": navn, "manifest_sha256": filsha, "proeve": proeve, "exit": kode, "status": proeve}
+        post = {"navn": navn, "manifest_sha256": filsha, "proeve": proeve, "exit": kode, "status": proeve,
+                **({"udeladt": self.udeladt[navn]} if navn in self.udeladt else {})}
         self.rapport.append(post)
         if not slettes and _gammel_koersel(kode, stderr):   # Å6: kun skelet; på et slettes-trin er koden en fejl
             post["status"] = SKELET_GAMMEL_STATUS

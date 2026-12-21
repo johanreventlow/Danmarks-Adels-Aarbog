@@ -92,12 +92,31 @@ def test_manglende_nøgle_og_ukendt_klasse_og_form():
 def test_elementformen_er_lukket_og_fejlen_nævner_indekset(aendring, hvor):
     elementer = [element("person_from_persona", 1), element("person_from_persona", 2)]
     aendring(elementer[1])
-    assert hvor in _fejl("person_from_persona", _ramme(elementer=elementer))
+    assert hvor in _fejl("person_from_persona", _ramme(elementer=elementer, udeladt=0))
+
+
+@pytest.mark.parametrize("udeladt", [None, -1, True, "3", 1.5])
+def test_v4_person_from_persona_kraever_antallet_udeladt(udeladt):
+    elementer = [element("person_from_persona", 1)]
+    ok = _ramme(elementer=elementer, udeladt=2)
+    assert ru.valider_udvaelg("person_from_persona", ok) == []
+    data = {**ok, "udeladt": udeladt}
+    if udeladt is None:
+        del data["udeladt"]
+    assert "udeladt" in _fejl("person_from_persona", data) or "forkerte nøgler" in _fejl("person_from_persona", data)
+
+
+def test_v4_driveren_viser_antallet_udeladt_uden_navne(tmp_path):
+    m = Miljoe(tmp_path)
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    s5 = next(t for t in res["trin"] if t["navn"] == "s5")
+    assert s5["udeladt"] == 3                                      # klasse_ekstra giver 3
+    assert all("udeladt" not in t for t in res["trin"] if t["navn"] not in ("s5",)), res["trin"]
 
 
 def test_dublet_afvises_og_flere_klasser_tillades_i_samme_trin():
     e = element("person_from_persona", 1)
-    assert "samme klasse og nøgle" in _fejl("person_from_persona", _ramme(elementer=[e, copy.deepcopy(e)]))
+    assert "samme klasse og nøgle" in _fejl("person_from_persona", _ramme(elementer=[e, copy.deepcopy(e)], udeladt=0))
     s8 = ("family_create", "interpretation_accept", "family_marriage")
     elementer = [element(k, 1) for k in s8]
     assert ru.valider_udvaelg(s8, _ramme(elementer=elementer)) == []

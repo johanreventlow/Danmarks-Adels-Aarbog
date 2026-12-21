@@ -57,6 +57,8 @@ def main() -> None:
         ru.valider_udvaelg(klasse, data, form=form)
         assert json.loads(psql(str(SCRIPTS / fil), "-v", f"import_id={importer[navn]}", "-v", f"actor={ACTOR}", "-v", "koersel=1")) == data, \
             f"{fil}: output er ikke deterministisk"
+        if fil == "udvaelg_person_from_persona.sql":   # V4: antallet af udeladte poster (uden navne); valider_udvaelg har kontrolleret typen
+            print(f"   udeladt: {data['udeladt']}")
         if form == "elementer":
             assert len(data["elementer"]) >= mindst, f"{fil}: {len(data['elementer'])} elementer, forventede mindst {mindst}"
             for e in data["elementer"]:   # byggeren lukker grundlaget; en grundlagsfejl her er en udvælgerfejl

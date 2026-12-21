@@ -56,6 +56,8 @@ def element(klasse, n=1, tag=""):
 
 def klasse_ekstra(klasse, elementer):
     """Klassens ekstra udvælgernøgler (rygrad_udvaelg.KLASSE_NOEGLER): ingen klyngemedlemmer og ingen frasorterede kilder."""
+    if klasse == "person_from_persona":
+        return {"udeladt": 3}
     if klasse == "koen_rule":
         return {"antal_kilder": {e["noegle"]["persona_key"]: 0 for e in elementer}}
     if klasse == "fact_create":
