@@ -1,5 +1,5 @@
 -- 7b L1b-rester: FORTRYD DDL-blokken `import-l1b-rester` (db-migrations.sql). Bringer kataloget tilbage til prods stand efter
--- blokken redaktion-etape1 (e8c5f7f4, PR #782; den rører intet af det følgende, så kroppene er stadig import-fortryd-l1b's, a76db943) for alt, blokken rører: de tre fremmednøgleindeks og vinduets kandidatindeks
+-- blokken red-opret-foraeldrefamilie (686f65c1, PR #780; den og redaktion-etape1 rører intet af det følgende, så kroppene er stadig import-fortryd-l1b's, a76db943) for alt, blokken rører: de tre fremmednøgleindeks og vinduets kandidatindeks
 -- (ix_change_event_vindue) droppes, private.import_godkendelse_tillaeg droppes, og private.import_fortryd_saet(uuid),
 -- private.import_vindue_vurder(uuid,boolean), public.red_apply_reimport_import_godkendelse(uuid,text,jsonb), private.check_import_regel(...) og
 -- public.red_apply_reimport_identity_rule(uuid,text,jsonb) genskabes med basens kroppe (kun v2 af børneklausulen i fortrydelsessættet; det gamle

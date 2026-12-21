@@ -1,6 +1,6 @@
 -- 7b L1b-rester: LÆSENDE FØR-KONTROL før blokken `import-l1b-rester` (db-migrations.sql). Rører ingenting: kører i en READ ONLY-transaktion og
 -- ruller tilbage. Blokken overskriver 15 eksisterende funktioner uden selv at kontrollere deres krop; denne fil kræver, at de har præcis basens krop
--- (prod efter PR #782, e8c5f7f4; kroppene er uændrede siden PR #732, a76db943; samme md5'er som slutkontrollen i 2026-12-20-7b-l1b-rester-ddl-fortryd.sql), at ingen af de fire indeks og ingen af de
+-- (prod efter PR #780, 686f65c1; kroppene er uændrede siden PR #732, a76db943; samme md5'er som slutkontrollen i 2026-12-20-7b-l1b-rester-ddl-fortryd.sql), at ingen af de fire indeks og ingen af de
 -- to nye funktioner findes, og at kæden ikke har registreret gatekørsler (generator_version LIKE 'import-gate-%').
 --
 -- Kørsel (generalprøve og prod, lige før blokken): psql -X -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-21-7b-l1b-rester-foer.sql

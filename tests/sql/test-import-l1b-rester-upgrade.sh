@@ -2,7 +2,7 @@
 # 7b L1b-rester (indeks på tre fremmednøgler; fortrydelsen fjerner børneklausulens v1; tillægsgodkendelse med K2; hurtigere importvindue). Brug fra repo-roden på en lokal, disponibel
 # PostgreSQL-server:
 #   bash tests/sql/test-import-l1b-rester-upgrade.sh <database-præfiks> <prod-base-commit>
-# Basen er prod efter PR #782 (e8c5f7f4, §101), hvis db-migrations.sql slutter med blokken redaktion-etape1. Blokken import-l1b-rester lægges oven på
+# Basen er prod efter PR #780 (686f65c1, §102), hvis db-migrations.sql slutter med blokken red-opret-foraeldrefamilie. Blokken import-l1b-rester lægges oven på
 # to gange (idempotens), kataloget sammenlignes med en frisk schema.sql+db-rls.sql, og verify-enheden skal være grøn. Det forrige DDL-fortrydscript
 # (docs/runbooks/2026-12-20-7b-l1b-rester-ddl-fortryd.sql) afprøves også: det bringer kataloget tilbage til basens.
 # De to nyoprettede databaser bevares til inspektion.
@@ -27,8 +27,8 @@ enhed=import-l1b-rester
 for fil in schema.sql db-migrations.sql db-rls.sql; do
   git show "$base:$fil" > "$tmp/base-$fil" || fail "$fil mangler ved $base"
 done
-[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END redaktion-etape1' ] ||
-  fail "basens db-migrations.sql slutter ikke med redaktion-etape1 (prods SQL efter PR #782)"
+[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END red-opret-foraeldrefamilie' ] ||
+  fail "basens db-migrations.sql slutter ikke med red-opret-foraeldrefamilie (prods SQL efter PR #780)"
 
 udsnit() {
   awk -v fra="$2" -v til="$3" '
