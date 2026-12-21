@@ -160,7 +160,30 @@ k2
 out=$(q "$dbb" -1 -f "$fortryd" 2>&1) && fail "DDL-fortryd med et udestående K2-tillæg skulle afvises"
 grep -q 'L1B_RESTER_FORTRYD_DATA' <<<"$out" || { echo "$out" >&2; fail "forkert afvisning af fortryd med et udestående K2-tillæg"; }
 uk2
-q "$dbb" -1 -f "$fortryd"
+# Codex-fund 1: en gatekørsel, der registreres, mens DDL-fortrydelsen har bestået sit datatjek, men ikke har committet, skal blokeres (indsættelsen
+# i kandidatkørslerne venter på fortrydelsens tabellås og får lock_timeout), så fortrydelsen aldrig committer med en gældende gatekørsel. To sessioner:
+# fortrydelsen holdes åben med pg_sleep efter sidste sætning; registreringen prøves, mens den sover.
+{ echo 'BEGIN;'; cat "$fortryd"; echo 'SELECT pg_sleep(4);'; echo 'COMMIT;'; } |
+  PGAPPNAME=l1b-rester-fortryd-race psql -X -q -v ON_ERROR_STOP=1 -d "$dbb" > "$tmp/race-fortryd.log" 2>&1 &
+fpid=$!
+sover=0
+for _ in $(seq 1 150); do
+  if [ "$(q "$dbb" -At -c "SELECT count(*) FROM pg_stat_activity WHERE application_name='l1b-rester-fortryd-race' AND state='active' AND query LIKE 'SELECT pg_sleep(4)%'")" = 1 ]; then
+    sover=1; break
+  fi
+  sleep 0.1
+done
+[ "$sover" = 1 ] || { wait "$fpid" || true; cat "$tmp/race-fortryd.log" >&2; fail "DDL-fortrydelsen nåede ikke sin pause"; }
+if out=$(q "$dbb" -c "SET lock_timeout='500ms'" -c "INSERT INTO public.source(id,titel,import_key) VALUES (-987655999,'gate A','verify:gate:a');
+  INSERT INTO private.source_persona_identity_candidate_run(source_id,generator_version,config,config_sha256,input_spec,input_sha256,candidates_sha256,persona_count,candidate_count,created_by,created_by_name)
+  VALUES (-987655999,'import-gate-2','{}',repeat('a',64),'{\"mode\":\"undecided\"}',repeat('b',64),repeat('c',64),0,0,'11000000-0000-0000-0000-000000005a09','gate')" 2>&1); then
+  wait "$fpid" || true
+  fail "en gatekørsel kunne registreres mellem DDL-fortrydelsens datatjek og commit"
+fi
+grep -q 'lock timeout' <<<"$out" || { echo "$out" >&2; wait "$fpid" || true; fail "gatekørslen blev afvist af en anden grund end fortrydelsens lås"; }
+wait "$fpid" || { cat "$tmp/race-fortryd.log" >&2; fail "DDL-fortrydelsen fejlede under samtidig registrering"; }
+[ "$(q "$dbb" -At -c "SELECT count(*) FROM private.source_persona_identity_candidate_run WHERE generator_version LIKE 'import-gate-%'")" = 0 ] ||
+  fail "en gatekørsel står efter DDL-fortrydelsen"
 katalog "$dbb" "$tmp/efter-fortryd"
 cmp -s "$tmp/base-katalog" "$tmp/efter-fortryd" || fail "DDL-fortryd bragte ikke kataloget tilbage til basens"
 out=$(q "$dbb" -1 -f "$fortryd" 2>&1) && fail "DDL-fortryd uden blok skulle afvises"

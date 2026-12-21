@@ -39,6 +39,10 @@ SET LOCAL statement_timeout = '30s';
 
 -- Fortryd/slet-låsen eksklusivt (fortrydelser og sletninger tager den delt), så ingen fortrydelse kører med den gamle eller nye krop midt i.
 SELECT pg_advisory_xact_lock(hashtextextended('daa-fortryd-slet', 0));
+-- Codex-fund 1: red_record_identity_candidates indsætter kørslen i private.source_persona_identity_candidate_run (ROW EXCLUSIVE, efter sin kildelås
+-- daa-identity-candidates:<kilde>). SHARE konflikter med den og holdes til commit, så ingen gatekørsel kan registreres mellem datatjekket nedenfor og
+-- commit (registreringen venter, eller fortrydelsen får 55P03 og ruller tilbage). Det samme gælder dispositionerne (et K2-tillæg skrives i en importbatch).
+LOCK TABLE private.source_persona_identity_candidate_run, private.creation_import_disposition IN SHARE MODE;
 
 DO $l1b_rester_fortryd_vagt$
 BEGIN
