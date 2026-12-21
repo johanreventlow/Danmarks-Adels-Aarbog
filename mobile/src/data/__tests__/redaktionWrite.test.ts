@@ -840,9 +840,9 @@ describe('buildRpcCall — #558 de fem ekstra oplysningstyper', () => {
 describe('buildRpcCall — flytFaktaSted (#775)', () => {
   it('bygger red_flyt_fakta_sted med literal args', () => {
     expect(buildRpcCall({ art: 'flytFaktaSted', subjektType: 'place', subjektId: '202',
-      payload: { factIds: ['11315'], tilId: '202', navneform: 'Kapellet', detalje: null } } as never)).toEqual({
+      payload: { factIds: ['90311'], tilId: '202', navneform: 'Kapellet', detalje: null } } as never)).toEqual({
       fn: 'red_flyt_fakta_sted',
-      args: { p_fact_ids: [11315], p_til: 202, p_navneform: 'Kapellet', p_detalje: null },
+      args: { p_fact_ids: [90311], p_til: 202, p_navneform: 'Kapellet', p_detalje: null },
     });
   });
   it('ugyldigt id, tom liste eller over 200 fakta → null', () => {

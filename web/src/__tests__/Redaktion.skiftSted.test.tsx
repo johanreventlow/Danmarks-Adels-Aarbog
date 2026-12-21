@@ -67,7 +67,7 @@ const oplysning = (over: Partial<Oplysning> = {}): Oplysning => ({
   assertionId: 501, vaerdi: '1700', kilder: [{ sourceId: 3, sourceTitel: 'Opdigtet Udgave' }], erKonklusion: true, uforanderlig: true, ...over,
 });
 const fakta = (over: Partial<FeltEvidens>): FeltEvidens => ({
-  felt: 'foedt', faktatype: 'fødsel', factId: 11315, konklusionAssertionId: 501, oplysninger: [oplysning()], uenig: false,
+  felt: 'foedt', faktatype: 'fødsel', factId: 90311, konklusionAssertionId: 501, oplysninger: [oplysning()], uenig: false,
   stedId: null, stedNavn: null, ...over,
 });
 const sted = (id: string, navn: string, type: string) =>
@@ -89,10 +89,10 @@ async function aabnKort(titel: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
-  window.history.pushState(null, '', '/redaktion/person/1559');
+  window.history.pushState(null, '', '/redaktion/person/9001');
   mocks.currentSession.mockResolvedValue(session('redaktion'));
   mocks.fetchRedaktionPersoner.mockResolvedValue([
-    { id: '1559', navn: 'Sophie von Sperling', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false },
+    { id: '9001', navn: 'Opdigtet Testperson', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false },
   ]);
   mocks.fetchSources.mockResolvedValue([]);
   mocks.fetchPersonEvidence.mockResolvedValue(evidens(fakta({ stedId: 101, stedNavn: 'Opdigtby Kirke' })));
@@ -165,7 +165,7 @@ describe('Redaktion — Skift sted (#775)', () => {
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     expect(mocks.submitChange.mock.calls[0][0]).toEqual({
       art: 'flytFaktaSted', subjektType: 'place', subjektId: '202',
-      payload: { factIds: ['11315'], tilId: '202', navneform: 'Kapellet', detalje: null },
+      payload: { factIds: ['90311'], tilId: '202', navneform: 'Kapellet', detalje: null },
     });
   });
 
@@ -181,7 +181,7 @@ describe('Redaktion — Skift sted (#775)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Skift sted' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({
-      art: 'flytFaktaSted', subjektId: '202', payload: { factIds: ['11315'], tilId: '202', navneform: null, detalje: null },
+      art: 'flytFaktaSted', subjektId: '202', payload: { factIds: ['90311'], tilId: '202', navneform: null, detalje: null },
     });
   });
 
@@ -223,7 +223,7 @@ describe('Redaktion — Skift sted (#775)', () => {
   });
 
   test('PLACE_*-fejl vises på dansk, og dialogen står åben', async () => {
-    mocks.submitChange.mockRejectedValue(new Error('PLACE_7B_LAAST: Faktum 11315 er skrevet af en 7b-import'));
+    mocks.submitChange.mockRejectedValue(new Error('PLACE_7B_LAAST: Faktum 90311 er skrevet af en 7b-import'));
     await aabnKort('1 oplysning');
     fireEvent.click(await screen.findByRole('button', { name: 'Skift sted' }));
     const dialog = await screen.findByRole('dialog');

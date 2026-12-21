@@ -5,7 +5,7 @@ import { FaktaKort } from '../FaktaKort';
 import type { FeltEvidens } from '../../../data/redaktionRead';
 
 const fe = (over: Partial<FeltEvidens> = {}): FeltEvidens => ({
-  felt: 'foedt', faktatype: 'fødsel', factId: 11315, konklusionAssertionId: 501, uenig: false,
+  felt: 'foedt', faktatype: 'fødsel', factId: 90311, konklusionAssertionId: 501, uenig: false,
   stedId: 101, stedNavn: 'Opdigtby Kirke',
   oplysninger: [{ assertionId: 501, vaerdi: '1700', erKonklusion: true, kilder: [] }],
   ...over,
@@ -19,7 +19,7 @@ describe('FaktaKort — sted (#775)', () => {
     aabn(view);
     expect(view.getByText('Sted: Opdigtby Kirke')).toBeTruthy();
     fireEvent.press(view.getByText('Skift sted'));
-    expect(onAction).toHaveBeenCalledWith({ type: 'skiftSted', factId: 11315, stedId: 101, stedNavn: 'Opdigtby Kirke', label: 'Født' });
+    expect(onAction).toHaveBeenCalledWith({ type: 'skiftSted', factId: 90311, stedId: 101, stedNavn: 'Opdigtby Kirke', label: 'Født' });
   });
 
   it('faktum uden sted viser »Sted: intet«', () => {
