@@ -135,3 +135,4 @@ export * from './vaabenOversigt';
 export * from './koordinat';
 export * from './effektivKoordinat';
 export * from './skygge';
+export * from './fortrydelse';
