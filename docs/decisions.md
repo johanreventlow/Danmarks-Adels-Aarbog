@@ -31,6 +31,51 @@ seneste kørsel med `run_seq DESC`. md5-pins for hjælperen, de ti funktioner og
 
 Kommentaren i `red_apply_reimport_family_create` (»v1 … overlever fortrydelsen«) er nu forældet; den rettes ved næste redeploy af writeren (en ændring nu flytter writerens md5-pin).
 
+## BESLUTTET: bogens udsagn kan ikke slettes, men redaktionens egne ejerforhold kan trækkes tilbage (#552, 2026-12-20)
+
+> Projektejerens beslutning 20/12. Design: [redaktionens etape 1](superpowers/specs/2026-12-20-redaktion-etape1-tillid-design.md),
+> afsnit 3 og 3b.
+
+**Reglen.** `red_slet_relation` afviser med `RELATION_BOGENS_UDSAGN`, når forholdet går fra en person til en
+organisation, et gods eller en historisk begivenhed, eller fra et gods til et gods, og mindst én uforanderlig påstand er
+bogens. Er bogen læst forkert, rettes det; det slettes ikke. Billeder, samme-person-koblinger og tilføjelser uden påstand
+slettes som før. Et ejerforhold, som redaktionen selv har tilføjet med `red_tilfoej_ejerforhold`, kan trækkes tilbage.
+
+**Undtagelsen fra invariant 1.** Påstanden overskrives ikke: hele udsagnet slettes i ét logget sæt, som kan fortrydes.
+`red_slet_oplysning` afviser stadig at fjerne en uforanderlig påstand fra et forhold, der bliver stående.
+
+**Oprindelsen læses af loggen (`private.relation_oprindelse`), ikke af et nyt flag.** Påstanden er `uforanderlig = true`
+i begge tilfælde. Den er redaktionens, når ét ændringssæt med operationen `red_tilfoej_ejerforhold` opfylder tre krav:
+
+1. Sættet indsætter påstanden.
+2. Sættet indsætter også selve relationen. Ellers kunne en bogpåstand, der logges i et genbrugt sæt, ligne redaktionens.
+3. Sættet indsætter relationens konklusion med `blaastemplet_af = 'Redaktør (ejerforhold)'`, som kun
+   `red_tilfoej_ejerforhold` skriver. Ellers kunne en kopi, der genbruger sættet i samme transaktion, ligne redaktionens.
+
+Alt andet er bogens, også en påstand uden fundet oprettelse. Fejl går altså mod beskyttelse.
+
+**Kopier og »hører under« forbliver spærret.** `red_kopier_ejerforhold` og `red_hoerer_under` gengiver bogens udsagn. En
+fejlagtig kopi fjernes ved at fortryde dens oprettelse, og teksten for `ESTATE_HOERER_UNDER_INDBYRDES` siger nu det.
+Undtagelse: en kopi af et forhold, som først er rettet med `red_ret_ejerforhold`, arver rettelsens foranderlige påstand og
+har ingen uforanderlig; den regnes som »ingen« og kan slettes (fortrydeligt). Ingen skærm laver kopier.
+
+**En oprettelse med en senere bogpåstand kan ikke fortrydes.** Fortrydelsen sletter kun sættets egne rækker, så
+`guard_relation_evidence_delete` afviser den, også med `force`. Det er meningen: bogens påstand må ikke miste sit forhold.
+
+**Kendt rest.** Trækkes et ejerforhold tilbage, tilføjes igen, og fortrydes tilbagetrækningen, står det to gange. Der er
+ingen unik-begrænsning på relationer. Det rettes ved at trække det ene tilbage.
+Sletter to sessioner samme forhold samtidig med `red_slet_relation` og `red_slet_oplysning`, kan den ene afvises med
+`40P01` (deadlock) uden tab af data. Ingen skærm kalder `red_slet_oplysning` på et forholds påstand; det hører til #397 R37B-6.
+
+**Kendt rest: syv forbindelser med uforanderlig påstand er uden for spærringen.** Målt i prod 21/12: person til person `henviser_til` (4) og
+`fejlpost_af` (2) og linje til linje `gren_af` (1). Ingen skærm på web eller mobil kan slette dem i dag, og ingen må tilbyde
+det; det afgøres i PR 3's plan. `samme_som` og `ikke_samme_som` har egne funktioner og er med vilje uden for.
+
+**Historikken viser kun tekst, der stadig findes.** `red_historik` og `red_min_handling` viser en navne- eller titeltekst kun, når
+netop den tekst stadig står i en levende række (og en faktatype eller rolle kun, når ordet er kendt), fordi personsletningens
+forhåndsvisning ikke ser teksten i `change_event`; prisen er, at den gamle ordlyd af en slettet eller stavefejlsrettet titel, og det
+gamle navn på en omdøbt eller slettet post, ikke vises i historikken.
+
 ## BESLUTTET: fortryd af en hel import — vindue, personsletning og kortredaktøren (7b L1b PR 3, 2026-12-20)
 
 > Projektejeren godkendte 20/12 de foreløbige afgørelser fra PR 3 (#732). Detaljer og begrundelser:

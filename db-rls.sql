@@ -760,6 +760,9 @@ BEGIN
     'public.red_relation_persona_v2_input(bigint)',
     'public.red_relation_persona_v3_input(bigint)',
     'public.red_relation_child_sheet_input(bigint)',
+    'public.red_relation_oprindelse(bigint[])',  -- redaktion-etape1 (#552)
+    'public.red_historik(text,bigint,bigint,integer)',  -- redaktion-etape1 (#552)
+    'public.red_min_handling(uuid)',  -- redaktion-etape1 (#552)
     'public.red_marriage_ordinal_correction_input(bigint)',
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)',
     'public.red_ret_ejerforhold(bigint,text,text)',
@@ -810,9 +813,9 @@ BEGIN
     'public.red_ret_ocr_paastand(bigint,jsonb,jsonb)',
     'public.red_ret_datolaesning(bigint,jsonb,jsonb)',
     'public.red_ret_paastand(bigint,jsonb,text,uuid,jsonb)',
-    'public.red_saet_estate(bigint,text,text)',
+    'public.red_saet_estate(bigint,text,text,text,text)',
     'public.red_kortredaktoer_liste()',
-    'public.red_placer_sted(bigint,double precision,double precision,text,boolean)',
+    'public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)',
     'public.red_placer_gods(bigint,double precision,double precision,text)',
     'public.red_sted_brug(bigint)',
     'public.red_sted_navneformer(bigint)',

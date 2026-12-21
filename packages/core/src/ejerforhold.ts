@@ -19,7 +19,7 @@ export function ejerforholdKanGemmes(f: {
 
 // Godsfunktionerne (#471) kaster »KODE: forklaring på dansk« — returnér forklaringen uden koden, ellers null.
 export function godsFejlTekst(message: string): string | null {
-  const m = /\b(?:ESTATE_[A-Z_]+|EJERFORHOLD_[A-Z_]+|KILDE_[A-Z_]+|PERSON_FINDES_IKKE): ([^\n]+)/.exec(message);
+  const m = /\b(?:ESTATE_[A-Z_]+|EJERFORHOLD_[A-Z_]+|KILDE_[A-Z_]+|PERSON_FINDES_IKKE|RELATION_BOGENS_UDSAGN|STED_AENDRET_IMENS|GODS_AENDRET_IMENS): ([^\n]+)/.exec(message);
   if (!m) return null;
   return m[1].charAt(0).toUpperCase() + m[1].slice(1) + (/[.)]$/.test(m[1]) ? '' : '.');
 }
