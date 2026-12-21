@@ -93,7 +93,7 @@ export function SkiftStedDialog({ factId, stedId, stedNavn, label, send, onLuk }
           <p>Denne oplysning har præciseringen ›{nu}‹. Skift sted i Steder-redaktionen, så præciseringen følger med.</p>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
             <button type="button" onClick={luk}>Luk</button>
-            <a href={STEDER_HREF}>Åbn Steder-redaktionen</a>
+            <a href={STEDER_HREF} target="_blank" rel="noopener noreferrer">Åbn Steder-redaktionen</a>
           </div>
         </div>
       </Dialog>
