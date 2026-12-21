@@ -111,12 +111,13 @@ it.each(['ABT 1767', 'AFT 1767', 'BEF 1767', 'eft. 1767'])('usikker reference %s
 ### Task 2: Fakta på personsiden
 
 **Files:**
-- Modify: `packages/core/src/personFacts.ts:98-108`, `packages/core/src/editionFacts.ts` (`VaerdiFor`, `raaVaerdi`, `Paastand`, `FaktumVisning`, `daekker`, `daekkerMarkeret`, `oploser`)
+- Modify: `packages/core/src/personFacts.ts:98-108`, `packages/core/src/editionFacts.ts` (`VaerdiFor`, `raaVaerdi`, `Paastand`, `FaktumVisning`, `distinkte`, `referencer`, `daekker`, `daekkerMarkeret`, `oploser`, `linjerFor`, `puljer`, `byggUdgaveFakta`)
 - Test: `packages/core/src/__tests__/personFacts.test.ts`, `packages/core/src/__tests__/editionFacts.test.ts`
 
 **Interfaces:**
 - Consumes: `visDato(raw: string): string`.
-- Produces: `factValue(r: PublicPersonFactRow, del?: (v: string) => string, form?: 'vist' | 'kilde'): string` med `'vist'` som standard. `'kilde'` giver nøjagtigt dagens resultat. `FaktumVisning.kildeVaerdi: string` er intern og må ikke komme med i `UdgaveFaktaLinje`.
+- Produces: `factValue(r: PublicPersonFactRow, del?: (v: string) => string, form?: 'vist' | 'kilde'): string` med `'vist'` som standard. `'kilde'` giver nøjagtigt dagens resultat. `kildeVaerdi: string` på `FaktumVisning`, `Pulje`-poster og `Linje` er intern og må ikke komme med i `UdgaveFaktaLinje`.
+- Produces (intern i editionFacts.ts): `type Dobbeltform = { vaerdi: string; kildeVaerdi: string }` og `ensFakta(t: string, a: Dobbeltform, b: Dobbeltform): boolean`, sand når `faktaVaerdierEns` er sand for de to `vaerdi` **eller** for de to `kildeVaerdi`. Den sidste del er dagens regel, så ingen enighed går tabt.
 
 - [ ] **Step 1: Skriv test i `personFacts.test.ts`** (brug filens `row`)
 
@@ -145,18 +146,30 @@ describe('factValue skriver datoer ens', () => {
 ```
 
 - [ ] **Step 2: Skriv test i `editionFacts.test.ts`** med filens egne hjælpere til to udgaver:
-  - Fødsel `3 Juni 1977` i 1939 og `3. juni 1977` i 2018-20 → linjen er »3. juni 1977« med `art: 'enig'` og ingen »skriver«.
+  - Fødsel `3 Juni 1977` i 1939 og `3. juni 1977` i 2018-20, **1939 valgt** → linjen er »3. juni 1977« med `art: 'enig'` og ingen »skriver«.
+  - Fødsel `03 JUN 1977` mod `3. juni 1977` → `art: 'enig'` (i dag »skriver«).
+  - Titel »Kammerherre 1712 (25. marts)« i den ene udgave mod »Kammerherre« + `1712 (25. marts)` i den anden → `enig`, og intet under »Kun i …«. Samme test med `JUN 1977` og `o. 1767`.
+  - De samme to titelrækker i samme udgave → én linje. Står de begge i den anden udgave, vises værdien kun én gang i »Kun i …«.
+  - Dåb »døbt 1712 (25. marts)« mod »døbt« + `1712 (25. marts)` → `enig`, ingen »skriver«.
+  - Fødsel `1712 (25. marts)` mod `1712, 25. marts` → `enig`.
   - Fødsel `1767` i 2018-20 og `ABT 1767` i 1939 → note »skriver« med værdien `ca. 1767`.
   - Død `12 Aug. 1708` + begravelse `29. s.m.` → begravelsen er »29. aug. 1708«.
   - Død `ABT 1767` + begravelse `s.å.` → begravelsen er »s.å.«.
+  - Død `1712 (25. marts)` + begravelse `s.d.` → begravelsen er »25. marts 1712«.
   - #541: egen post med dåb »døbt omkr. 1767 i X Kirke« og omtale med dåb `omkr. 1767`, ens grænser → ingen ekstra linje for omtalen.
   - Samme #541-tilfælde for en markeret post (`daekkerMarkeret`), hvor omtalen mangler grænser og begge skriver datoen ens.
 
-- [ ] **Step 3: Kør, og se dem fejle.** `npm run test -w @daa/core -- personFacts editionFacts` → de nye tests FAIL.
+- [ ] **Step 3: Kør, og se dem fejle.** `npm run test -w @daa/core -- personFacts editionFacts` → FAIL for de ændrede datoer. #541-testene og titel- og dåbstestene er regressionstests: de er grønne i dag og skal forblive det. Titel- og dåbstestene bliver røde, hvis `ensFakta` udelades i Step 5.
 
 - [ ] **Step 4: Implementér `factValue`.** Anvend `del` først. Datofeltet udelades, hvis `datoVisesIForvejen` er sand for kildeformen eller for den viste form af begge dele. I `'vist'` køres `visDato` på begge dele, undtagen for de fire navnetyper.
 
-- [ ] **Step 5: Implementér `editionFacts`.** `VaerdiFor` får `form` som andet argument, også alle tre kald i `oploser`. `kildeVaerdi` sættes, hvor `vaerdi` sættes fra en påstand; for steder og tomme værdier er den lig `vaerdi`. `daekker` og `daekkerMarkeret` godtager dækning på `vaerdi` **eller** `kildeVaerdi`; kravene til grænser, kvalifikator og sikkerhed er uændrede. Øvrige sammenligninger bruger fortsat `vaerdi`.
+- [ ] **Step 5: Implementér `editionFacts`.** `VaerdiFor` får `form` som andet argument, som sendes videre i **alle fire** `factValue`-kald i `oploser`. `kildeVaerdi` sættes, hvor `vaerdi` sættes fra en påstand; for steder og tomme værdier er den lig `vaerdi`. Alle sammenligninger mellem to faktaværdier i filen går gennem `ensFakta`:
+  - `ens` i `byggUdgaveFakta`, både for ✓ og for det, der er dækket under »Kun i …«
+  - sammenlægningen i `linjerFor`: samme type og ens `norm` **eller** ens norm af `kildeVaerdi`. Tomme og uopløste relative værdier lægges fortsat aldrig sammen.
+  - `distinkte`, `laegKunI`, `stedForVaerdi` og `referencer`, som derfor skal arbejde på poster med begge former; det, der vises, er altid `vaerdi`
+  - `daekker` og `daekkerMarkeret`. For `daekker` gælder enten/eller også `staarITeksten`. Kravene til grænser, kvalifikator og sikkerhed er uændrede.
+
+  Sammenligninger af navne bruger fortsat deres nuværende regler.
 
 - [ ] **Step 6: Opdatér gamle forventninger.** Kør hele core-suiten. Ret kun en forventning, når forskellen alene er skrivemåden efter specens tabel. Enhver ændring i antal linjer, ✓ eller noter skal kunne forklares med specens afsnit om følger; ellers er det en fejl i koden.
 
@@ -211,23 +224,37 @@ I `aarSpaend.test.ts`: `begivenhedsSpaend('fødsel', …)` for en person med `fo
 ### Task 4: Måling på prod-data, e2e og beslutning
 
 **Files:**
-- Create: `tools/maal-ensartede-datoer/maal.ts`
+- Create: `tools/maal-ensartede-datoer/maal.ts` (efter mønster fra `tools/maal-541-rest/maal.ts`), `tools/maal-ensartede-datoer/tjek.ts`, `tools/maal-ensartede-datoer/tjek.test.ts`
 - Modify: `web/e2e/person-facts.spec.ts` (forventninger), `docs/decisions.md`, `docs/changelog.md`
 
 **Interfaces:**
 - Consumes: `factValue(r, del, 'kilde' | 'vist')`, `byggUdgaveFakta`, `fmtVisningsAar`, `fmtYears`.
-- Produces: `npx tsx tools/maal-ensartede-datoer/maal.ts --hent <fil>` og `… --data <fil> --ud <fil>`.
+- Produces: fra `web/` med `VITE_SUPABASE_URL` og `VITE_SUPABASE_ANON_KEY` i miljøet: `npx vite-node ../tools/maal-ensartede-datoer/maal.ts -- --hent <fil>` og `… -- --data <fil> --foer <mappe med gammel core> --ud <mappe>`; `tjekVist(kilde: string, vist: string): string[]` (tjek.ts, tom liste = i orden).
 
 Den lokale prod-kopi har ingen `ABT`/`AFT`-datoer (målt 2026-12-21) og dækker derfor ikke TNG. Målingen læser i stedet prod som anon, altså de samme offentlige data som webben. RLS holder nulevende ude.
 
-- [ ] **Step 1: `--hent`.** Hent personer, `samme_som`-kanter, familier, kilder, koordinater og `public_person_facts` (højst 20 id'er pr. kald, 6 kald ad gangen) via `SUPABASE_URL` og `SUPABASE_ANON_KEY` fra miljøet. Stands, hvis en hentet person har `levende` forskellig fra `false`. Kun GET og læse-RPC'er. Hent data én gang; alle senere kørsler bruger filen. `--hent`, `--data` og `--ud` afviser stier i repoet, som `tools/maal-6e1/maal.ts` gør. Genbrug dens opbygning af input til `byggUdgaveFakta`.
+- [ ] **Step 1: `--hent`.** Brug `loadModel` og `fetchPersonDetail` som i `tools/maal-541-rest/maal.ts`, så sideinddeling, citater, steder og postmarkeringer kommer med præcis som på personsiden. Tag **alle** afdøde, ikke kun sammenlagte, med 6 opslag ad gangen. Gem pr. person hele input til `byggUdgaveFakta` (som i `web/src/components/personVisning.tsx`), `years`, `foedtTekst`, `doedTekst`, `floruit`, og om personen er sammenlagt. Stands, hvis en person har `levende` forskellig fra `false`, eller et opslag fejler. Data hentes én gang; senere kørsler læser filen. Kun læsning. Alle stier i repoet afvises.
 
-- [ ] **Step 2: Før/efter.** »Efter« er grenens kode. »Før« er core fra `git merge-base origin/main HEAD`, udpakket med `git archive` til scratchpad og angivet med `--foer <mappe>`. Kør begge over samme datafil, og skriv alle forskelle til `--ud`.
+- [ ] **Step 2: Før/efter.** »Efter« er grenens kode. »Før« er `packages/core` fra `git merge-base origin/main HEAD`, udpakket med `git archive` i scratchpad. Kør `byggUdgaveFakta` for hver udgave og uden valgt udgave samt leveårslinjen med begge versioner over samme datafil. Skriv alle forskelle til `--ud`.
 
-- [ ] **Step 3: Uafhængigt tjek.** Scriptet har sin egen datolæsning og importerer hverken `visDato`, `maanedNummer` eller `ocrKvalitet`. For hver ændret værdi sammenlignes mængden af årstal, måneder, dage, forbehold (ca./efter/før/senest/tidligst) og antal `?`. En værdi må heller ikke få flere datoer eller årstal end før. En afvigelse giver exit 1.
-  Prøv tjekket mod bevidst forkerte par: »ABT 1767« → »1767«, »3 Juni 1977« → »4. juni 1977« og »X 1712 (25. marts)« → »X 1712 (25. marts), 25. marts 1712« skal alle fejle.
+- [ ] **Step 3: Uafhængigt tjek, `tjekVist`.** Tjekket har sin egen datolæsning og importerer hverken `visDato`, `maanedNummer` eller `ocrKvalitet`. Det sammenligner **kilde → vist for hver påstand**, `factValue(r, undefined, 'kilde')` mod `factValue(r)`, altså uden opløsning af relative datoer. Mængden af årstal, måneder, dage, forbehold (ca./efter/før/senest/tidligst) og antallet af `?` skal være ens, og der må ikke komme flere datoer eller årstal. Leveårslinjen tjekkes mod `foedtTekst`/`doedTekst`; for sammenlagte personer kun årstal og forbehold. En afvigelse giver exit 1.
 
-- [ ] **Step 4: Kør målingen.** Stdout viser kun tal: ændrede værdier, linjer, ✓, »skriver«, »Kun i«, opløste og uopløste relative datoer samt datoer, der stadig vises ordret trods en genkendelig måned. Forventet: 0 afvigelser. Gennemgå hele listen »kilde → vist« i `--ud`, og forklar hver ændring i antal linjer og noter. Ret koden ved fejl, med en opdigtet test først.
+```ts
+it.each([
+  ['ABT 1767', '1767'], ['3 Juni 1977', '4. juni 1977'], ['1475?', '1475'],
+  ['X 1712 (25. marts)', 'X 1712 (25. marts), 25. marts 1712'],
+])('fanger %j → %j', (kilde, vist) => expect(tjekVist(kilde, vist)).not.toEqual([]));
+it.each([['ABT 1767', 'ca. 1767'], ['03 JUN 1977', '3. juni 1977'], ['1712 (25. marts)', '25. marts 1712']])(
+  'godtager %j → %j', (kilde, vist) => expect(tjekVist(kilde, vist)).toEqual([]));
+```
+
+- [ ] **Step 4: Kør målingen.** Stdout viser kun tal og id'er:
+  - Påstande tjekket, ændret og afvigende. Krav: 0 afvigende.
+  - Linjer, ✓, »skriver« og »Kun i …« før og efter. Krav: ingen tabte ✓ og ingen nye linjer, »skriver« eller »Kun i …«, bortset fra følger af relative datoer.
+  - Relative datoer for sig: nye opløste og ikke længere opløste. Hver af dem gennemgås; de er tilsigtede, når referencen er henholdsvis en parentesdato eller `ABT`/`AFT`/`BEF`.
+  - Datoer med en genkendelig måned, der stadig vises ordret.
+
+  Gennemgå listen »kilde → vist« i `--ud`. Ret koden ved fejl, med en opdigtet test først.
 
 - [ ] **Step 5: e2e.** Opdatér forventningerne i `person-facts.spec.ts` (fx »4 Maj 1730« → »4. maj 1730«), og kør fra `web/`: `PLAYWRIGHT_PORT=5293 VITE_SUPABASE_URL=https://e2e.invalid VITE_SUPABASE_ANON_KEY=e2e-dummy npx playwright test`. Notér resultatet til PR'en.
 
