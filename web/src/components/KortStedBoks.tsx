@@ -50,7 +50,7 @@ export function KortStedBoks({ sted, maxHoejde, personNavn, fokusPersonId, onVae
   } as const;
   const navneknap = {
     border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, minHeight: 28, textAlign: 'left',
-    fontFamily: T.serif, fontSize: 15, color: T.ink, display: 'block',
+    fontFamily: T.serif, fontSize: 15, color: T.ink, display: 'inline',
   } as const;
   const stedLinjer = (steder: string[]) => steder.map((etiket) => (
     <span key={etiket} style={{ display: 'block', fontSize: 12.5, color: T.inkMuted }}>{etiket}</span>
@@ -121,21 +121,26 @@ export function KortStedBoks({ sted, maxHoejde, personNavn, fokusPersonId, onVae
           const etiket = r.fokus
             ? `Vielse${aar ? ` ${aar}` : ''}${navne.length ? `: gift med ${navne.join(' og ')}` : ''}`
             : `Vielse${aar ? ` ${aar}` : ''}${navne.length ? `: ${navne.join(' og ')}` : ''}`;
-          return (
-            <div key={r.noegle} role="group" aria-label={etiket} style={{ ...raekke, cursor: 'default' }}>
+          const indhold = (
+            <>
               <span style={{ display: 'flex' }}>{lille('vielse')}</span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 {r.fokus && <span style={{ display: 'block' }}>{r.partnere.length ? 'Viet med' : 'Viet'}</span>}
                 {r.partnere.map((p, i) => (
-                  <button key={p.id} type="button" style={navneknap} onClick={() => onVaelgPerson?.(p.id)}>
-                    {!r.fokus && i > 0 ? `og ${p.navn}` : p.navn}
-                  </button>
+                  <div key={p.id}>
+                    {!r.fokus && i > 0 && <span>og </span>}
+                    <button type="button" style={navneknap} onClick={() => onVaelgPerson?.(p.id)}>{p.navn}</button>
+                  </div>
                 ))}
                 {stedLinjer(r.steder)}
               </span>
               <span style={{ fontSize: 12.5, color: T.inkMuted }}>{aar}</span>
-            </div>
+            </>
           );
+          // Uden synlige ægtefæller (skjult) er der intet at gruppere: almindelig række som begivenhedsrækkerne.
+          return r.partnere.length === 0
+            ? <div key={r.noegle} style={{ ...raekke, cursor: 'default' }}>{indhold}</div>
+            : <div key={r.noegle} role="group" aria-label={etiket} style={{ ...raekke, cursor: 'default' }}>{indhold}</div>;
         })}
       </div>
     </div>

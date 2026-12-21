@@ -15,7 +15,7 @@ const punkt = (o: Partial<GeoPoint>): GeoPoint => ({
 function sted(punkter: GeoPoint[], o: Partial<KortStedSamlet> = {}): KortStedSamlet {
   return {
     noegle: '56.10000,10.10000', lat: 56.1, lon: 10.1, navn: 'Købstad', ogsaa: [], lag: ['foedsel'],
-    antal: punkter.length, omtrentlig: 'ingen', punkter, ...o,
+    antal: punkter.length, omtrentlig: 'ingen', punkter, originaler: punkter, ...o,
   } as KortStedSamlet;
 }
 
@@ -60,8 +60,9 @@ describe('KortStedBoks', () => {
     render(<KortStedBoks sted={s} personNavn={personNavn} onVaelgPerson={onVaelgPerson} onLuk={() => {}} />);
     const gruppe = screen.getByRole('group', { name: 'Vielse 1783: Anna Test og Carl Test' });
     const knapper = within(gruppe).getAllByRole('button');
-    expect(knapper.map((b) => b.textContent)).toEqual(['Anna Test', 'og Carl Test']);
+    expect(knapper.map((b) => b.textContent)).toEqual(['Anna Test', 'Carl Test']);
     expect(gruppe.textContent).toContain('1783');
+    expect(gruppe.textContent).toContain('og Carl Test');
     fireEvent.click(knapper[1]);
     expect(onVaelgPerson).toHaveBeenCalledWith('p3');
     // Ingen indlejrede knapper: kun de to inde i gruppen (plus ×).
@@ -116,13 +117,20 @@ describe('KortStedBoks', () => {
       expect(screen.queryByRole('button', { name: /Anna Test/ })).toBeNull();
     });
 
-    it('privatliv: er ægtefællen ikke synlig, står der »Viet« og årstal uden navn og link', () => {
+    it('privatliv: er ægtefællen ikke synlig, står der »Viet« og årstal uden navn, link og gruppe', () => {
       const s = sted([punkt({ kind: 'vielse', unionId: 'f1', partnere: ['p1'], aar: aar(1783) })], { lag: ['vielse'] });
       render(<KortStedBoks sted={s} personNavn={personNavn} fokusPersonId="p1" onLuk={() => {}} />);
-      const gruppe = screen.getByRole('group', { name: 'Vielse 1783' });
-      expect(gruppe.textContent).toContain('Viet');
-      expect(gruppe.textContent).toContain('1783');
-      expect(within(gruppe).queryAllByRole('button')).toHaveLength(0);
+      expect(screen.queryByRole('group')).toBeNull();
+      const raekke = screen.getByText('Viet').parentElement!.parentElement!;
+      expect(raekke.textContent).toContain('1783');
+      expect(within(raekke).queryAllByRole('button')).toHaveLength(0);
+    });
+
+    it('fødsel og dåb på samme sted er to rækker', () => {
+      const s = sted([punkt({ personId: 'p1', kind: 'fødsel', aar: aar(1700) }), punkt({ personId: 'p1', kind: 'dåb', aar: aar(1701) })]);
+      render(<KortStedBoks sted={s} personNavn={personNavn} fokusPersonId="p1" onLuk={() => {}} />);
+      expect(screen.getByText('Født 1700')).toBeTruthy();
+      expect(screen.getByText('Døbt')).toBeTruthy();
     });
   });
 
