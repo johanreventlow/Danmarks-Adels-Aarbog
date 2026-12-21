@@ -351,7 +351,7 @@ export function GeoMap({
         border: fuld ? 'none' : `1px solid ${T.line}`,
       }}
     >
-      <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
+      <div ref={containerRef} data-testid="kort-flade" style={{ position: 'absolute', inset: 0 }} />
       {pynt && <KortPynt kartouche={pynt.kartouche} underFiltre={filtre != null} />}
       {tomTekst && (
         <div

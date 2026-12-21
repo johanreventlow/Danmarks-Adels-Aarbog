@@ -275,7 +275,7 @@ describe('GeoMap (kort spor 4)', () => {
     const { udloes, } = await monter([SIKKER, SIKKER_DOED]);
     act(() => udloes('click', 'kort-steder', klik(SIKKER)));
     expect(screen.getByRole('dialog')).toBeTruthy();
-    const container = screen.getByRole('dialog').parentElement!.parentElement!.firstElementChild as HTMLElement;
+    const container = screen.getByTestId('kort-flade');
     fireEvent.keyDown(container, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -339,6 +339,16 @@ describe('GeoMap (kort spor 4)', () => {
     expect(screen.getByRole('group', { name: 'Vielse 1783: Navn per1 og Navn per2' })).toBeTruthy();
   });
 
+  it('M4: klik på en udateret (grå) vielse med periodefilter viser én vielsesgruppe med begge navne', async () => {
+    const udateret: GeoPoint = { ...SIKKER, kind: 'vielse', personId: null, unionId: 'f1', partnere: ['per1', 'per2'], aar: [], year: null };
+    const dateret: GeoPoint = { ...SIKKER, placeId: 'p7', lat: 57, lon: 9, aar: [{ fra: 1720, til: 1720, omtrentlig: false, relationId: null }] };
+    const { udloes } = await monter([udateret, dateret], { periode: { fra: 1700, til: 1750 } });
+    act(() => udloes('click', 'kort-graa', klik(udateret)));
+    const grupper = screen.getAllByRole('group');
+    expect(grupper).toHaveLength(1);
+    expect(grupper[0].getAttribute('aria-label')).toBe('Vielse: Navn per1 og Navn per2');
+  });
+
   it('med fokusPersonId åbner et klik altid boksen (aldrig genvejen til siden, man står på)', async () => {
     const { udloes, onVaelgPerson } = await monter([SIKKER], { ekstra: { fokusPersonId: 'per1' } });
     act(() => udloes('click', 'kort-steder', klik(SIKKER)));
@@ -352,7 +362,7 @@ describe('GeoMap (kort spor 4)', () => {
     act(() => udloes('click', 'kort-steder', klik(SIKKER)));
     expect(fireEvent.keyDown(document.activeElement!, { key: 'Escape' })).toBe(false);
     act(() => udloes('click', 'kort-steder', klik(SIKKER)));
-    const container = screen.getByRole('dialog').parentElement!.parentElement!.firstElementChild as HTMLElement;
+    const container = screen.getByTestId('kort-flade');
     expect(fireEvent.keyDown(container, { key: 'Escape' })).toBe(false);
     // Uden åben boks røres hændelsen ikke (lightboxen må selv lukke).
     expect(fireEvent.keyDown(container, { key: 'Escape' })).toBe(true);
@@ -501,7 +511,7 @@ describe('GeoMap (kort spor 4)', () => {
       const { udloes, udloesKort, onVaelgPerson } = await monter([SIKKER], { styret: true });
       fireEvent.click(screen.getByRole('button', { name: 'Lag' }));
       expect(screen.getByRole('dialog', { name: 'Lag' })).toBeTruthy();
-      const kortflade = screen.getByTestId('kort-filtre').parentElement!.firstElementChild as HTMLElement;
+      const kortflade = screen.getByTestId('kort-flade');
       // Tryk (pointerdown) lukker filteret via dokument-lytteren; først derefter kommer MapLibres click.
       fireEvent.pointerDown(kortflade);
       vi.spyOn(mapProto, 'queryRenderedFeatures').mockReturnValue([]);

@@ -165,6 +165,11 @@ describe('MapLightbox — klik på livsrejsens punkter (fokus)', () => {
     expect(geoMap.mock.lastCall![0].fokusPersonId).toBeUndefined();
   });
 
+  it('M2: kun callback uden fokusPersonId giver ingen klikhandler', () => {
+    render(<MapLightbox points={POINTS} onClose={vi.fn()} onVaelgPerson={vi.fn()} />);
+    expect(geoMap.mock.lastCall![0].onVaelgPerson).toBeUndefined();
+  });
+
   it('Escape, som boksen allerede har brugt (defaultPrevented), lukker ikke lightboxen', () => {
     const onClose = vi.fn();
     render(<MapLightbox points={POINTS} onClose={onClose} />);

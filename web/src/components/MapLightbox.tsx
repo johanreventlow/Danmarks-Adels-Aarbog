@@ -84,7 +84,8 @@ export function MapLightbox({ points, onClose, fokusPersonId, personNavn, onVael
         <GeoMap
           points={points} mode="explorer" height="100%" pynt={{}} visTal={false} fuldSkaerm tilpasMaxZoom={MINI_MAX_ZOOM}
           personNavn={personNavn} fokusPersonId={fokusPersonId}
-          onVaelgPerson={onVaelgPerson && ((id) => { onClose(); onVaelgPerson(id); })}
+          // Klik kræver både fokus og callback (uden fokus ville boksen vise personerne som links til sig selv).
+          onVaelgPerson={fokusPersonId && onVaelgPerson ? (id) => { onClose(); onVaelgPerson(id); } : undefined}
         />
       </div>
       {begivenheder.size > 0 && (
