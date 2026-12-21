@@ -105,7 +105,7 @@ sys.path.insert(0, str(HER))
 
 import build_import_manifest as bim  # noqa: E402
 from afgoerelsespakke import (  # noqa: E402
-    KRYDSTJEK_VALG, SCHEMA_VERSION as SCHEMA_VERSION_PAKKE, PakkeFejl, afgoerelse_noegle_tekst, package_sha256,
+    KRYDSTJEK_VALG, SCHEMA_VERSION as SCHEMA_VERSION_PAKKE, PakkeFejl, afgoerelse_noegle_tekst, input_sha256, package_sha256,
     validate_package)
 from build_creation_preview import preview_bytes  # noqa: E402
 from build_source_evidence_manifest import er_unummereret_record_key  # noqa: E402
@@ -716,6 +716,31 @@ def _krydstjek(basis: Path, filer: dict, kaede: dict, pakke: dict, placeringstri
     return resultat
 
 
+KRYDSTJEK_BUNDET = "krydstjek-bundet.json"   #: ved kædefilen: {"afgoerelser_sha256": hex64 | null}, den afgørelsesfil porten før S4 brugte
+
+
+def _bind_krydstjek(basis: Path, sha: "str | None") -> None:
+    """MINDRE 3: gem sha'en af krydstjekkets afgørelsesfil (None = ingen fil), når porten før S4 er passeret, så byg_godkendelse_input.py kan
+    kræve den samme fil. Skrives én gang; en anden fil i en senere kørsel stopper (S4 kan være anvendt med den første)."""
+    sti = basis / KRYDSTJEK_BUNDET
+    if sti.exists():
+        _krav(laes_krydstjek_bundet(basis) == sha, "KAEDE_KRYDSTJEK_AFGOERELSER_AENDRET",
+              f"krydstjekkets afgørelsesfil er ikke den, porten før S4 først brugte; slet {KRYDSTJEK_BUNDET}, hvis S4 ikke er anvendt")
+        return
+    _skriv_afledt(sti, json.dumps({"afgoerelser_sha256": sha}, sort_keys=True).encode("utf-8"))
+
+
+def laes_krydstjek_bundet(basis: Path) -> "str | None":
+    """Den bundne sha (None = kæden brugte ingen afgørelsesfil). KaedeFejl, hvis kæden ikke har passeret porten før S4 eller filen er ugyldig."""
+    sti = basis / KRYDSTJEK_BUNDET
+    _krav(sti.exists(), "KAEDE_KRYDSTJEK_UBUNDET", "kæden har ikke passeret porten mellem S3 og S4 (ingen " + KRYDSTJEK_BUNDET + ")")
+    d = _laes_json(sti, "KAEDE_KRYDSTJEK_UBUNDET")
+    _krav(isinstance(d, dict) and set(d) == {"afgoerelser_sha256"}
+          and (d["afgoerelser_sha256"] is None or (isinstance(d["afgoerelser_sha256"], str) and HEX64.fullmatch(d["afgoerelser_sha256"]))),
+          "KAEDE_KRYDSTJEK_UBUNDET", f"{KRYDSTJEK_BUNDET} er ugyldig")
+    return d["afgoerelser_sha256"]
+
+
 def afled_placeringsmanifest(manifest: dict, holdt: list, navn: str) -> "dict | None":
     """Et verificeret S4-placeringsmanifest uden trinnets tilbageholdte records (7b L1b). Kun ``navn``-tællingen
     justeres, og indholdshashen beregnes igen. ``None``, hvis ingen operation er tilbage (trinnet springes over)."""
@@ -857,6 +882,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
                                        krydstjek_afgoerelser, krydstjek_afgoerelser_sha)
                 if krydstjek["afviger"]:
                     return stop("venter_paa_krydstjek", s)
+                _bind_krydstjek(basis, krydstjek_afgoerelser_sha)
                 s4_placering = _forbered_placeringstrin(
                     basis, kaede, placeringstrin, krydstjek["hold_tilbage"], profiler, pakke_sha, pakke,
                     None if krydstjek_afgoerelser is None else Path(krydstjek_afgoerelser).parent, krydstjek)
@@ -916,6 +942,72 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
     return resultat
 
 
+# --- 7b L1b Task 20h: dispositionerne, afledt af L1b's afgørelsespakke (delt af kæden og byg_godkendelse_input.py) -----------------------
+DISP_KORT = "kort"
+PRAEDIKATER = ("hovedpost", "aegteskab", "klausul")
+VIELSE_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#[0-9a-f]{64}")
+KLAUSUL_VALG_RE = re.compile(r"(ikke_aegteskab|overset_godkendt)-([1-9][0-9]{0,5})")
+
+
+def _kanonisk(obj) -> str:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def disposition_element(praedikat: str, noegle: str, valg: str) -> dict:
+    """Previewelementet (klasse disposition) for en redaktørafgørelse; ValueError med en tekst, hvis valget ikke passer til arten."""
+    if praedikat == "hovedpost":
+        g = {"art": "hovedpost", "noegle": noegle, "valg": None, "grund": valg}
+        n = {"art": "hovedpost", "noegle": noegle}
+    elif praedikat == "aegteskab":
+        g = {"art": "aegteskab", "noegle": noegle, **({"valg": "familie", "grund": None} if valg == "familie"
+                                                      else {"valg": "disposition", "grund": valg})}
+        n = {"art": "aegteskab", "noegle": noegle}
+    else:
+        m = KLAUSUL_VALG_RE.fullmatch(valg)
+        if m is None:
+            raise ValueError(f"klausulvalget {valg!r} er ikke ikke_aegteskab-<n> eller overset_godkendt-<n>")
+        g = {"occurrence_key": noegle, "grund": m.group(1), "daekker": int(m.group(2))}
+        n = {"art": "aegteskab", "noegle": "klausul:" + noegle}
+    element = {"dependency_class": "disposition", "noegle": n, "grundlag": g}
+    try:   # byggerne er autoriteten på, hvad et gyldigt grundlag er (valg, grund, nøgleform)
+        (bim.byg_klausul_disposition if praedikat == "klausul" else bim.byg_disposition)(element, None, {})
+    except bim.ManifestFejl as fejl:
+        raise ValueError(str(fejl)) from None
+    return element
+
+
+def dispositioner_fra_afgoerelser(pakke: dict, kp: dict, eksport: "dict | None") -> list:
+    """Redaktørens dispositionselementer fra L1b's afgørelsespakke (se byg_godkendelse_input's doc). Sorteret på (art, nøgle). Med en
+    krydstjek-`eksport` tjekkes også, at nøglerne findes i den (værktøjet); kæden har ingen eksport og tjekker kun valg, profil og sha (V1)."""
+    _krav({"profile_id": kp["profile_id"], "profile_sha256": kp["profile_sha256"]} in pakke["profiles"], "KAEDE_PROFIL_AFVIGER",
+          "rygradsprofilen står ikke i afgørelsespakken med samme sha")
+    records = None if eksport is None else {r["record_key"] for r in eksport["records"]}
+    occurrences = None if eksport is None else {r["occurrence_key"] for r in eksport["records"]}
+    ud = []
+    for a in pakke["afgoerelser"]:
+        noegle = a["noegle"]
+        if noegle.get("klasse") != "disposition" or "praedikat" not in noegle:
+            continue   # slægtskortene (uden praedikat) og andre klasser hører til kæden
+        hvor = f"{noegle.get('record_key')!r}/{noegle['praedikat']}"
+        _krav(a["art"] == DISP_KORT and set(noegle) == {"record_key", "praedikat", "klasse"} and noegle["praedikat"] in PRAEDIKATER,
+              "BYG_INPUT_DISPOSITION_UGYLDIG", f"{hvor}: en disposition er et kort med nøglen {{record_key, praedikat, klasse}}")
+        _krav(a["profile_id"] == kp["profile_id"], "BYG_INPUT_DISPOSITION_UGYLDIG", f"{hvor}: afgørelsen hører til en anden profil")
+        p, k = noegle["praedikat"], noegle["record_key"]
+        _krav(a["input_sha256"] == input_sha256(DISP_KORT, {"art": p, "noegle": k}), "BYG_INPUT_DISPOSITION_FORAELDET",
+              f"{hvor}: input_sha256 er ikke kortets")
+        _krav(eksport is None or {"hovedpost": k in records, "klausul": k in occurrences,
+                                  "aegteskab": VIELSE_RE.fullmatch(k) is not None}[p],
+              "BYG_INPUT_DISPOSITION_UKENDT_NOEGLE",
+              f"{hvor}: " + ("nøglen har ikke formen <uuid>#<hex64> (om en vielse med nøglen findes, tjekkes ikke)" if p == "aegteskab"
+                             else "nøglen findes ikke i krydstjekkets eksport"))
+        try:
+            ud.append(disposition_element(p, k, a["valg"]))
+        except ValueError as fejl:
+            raise KaedeFejl("BYG_INPUT_DISPOSITION_UGYLDIG", f"{hvor}: {fejl}") from None
+    return sorted(ud, key=lambda e: (_kanonisk(e["noegle"]), _kanonisk(e["grundlag"])))
+
+
+
 # --- 7b L1b Task 20e: rygradsdriveren -----------------------------------------------------------------------------------
 # Kører L1b-trinnene efter L1a-kæden (kaldes efter koer_kaede). Hvert runner-trin: udvælger (psql) -> åbne kort -> manifest
 # (bim.build_manifest, ét pr. trin med trinnets klasser) -> prøve -> autorisation -> apply. Se delplanen §3 20e.
@@ -930,6 +1022,7 @@ KORT_ARTER = ru.KORT_ARTER
 #: Å7: køn-kortet har ét valg. Slægtskortets valg er en struktur-slug (disposition, se tjek_kort). Dækning lukkes aldrig af et kort.
 KORT_VALG = {"identitet": tuple(kg.VALG), "doedsgrundlag": ("afdoed", *sorted(bim.SPRING_VALG)), "koen": ("lad_staa_tom",),
              "disposition": (*sorted(bim.SKRIV_VALG), *sorted(bim.SPRING_VALG)), "daekning": ()}
+NAVNEPAR_KONTROL = "navnepar_kontrol.sql"   #: læse-kun: navneparrenes record_keys, som ikke er records i importen
 NAVNEPAR_MAKS = 100_000   #: bytes: navneparrene gives udvælgeren som ét `psql -v` (en enkelt argv-streng har et loft på 128 KiB)
 INDEKS = "index.json"                              #: i k<n>/: {filnavn: {fil_sha256, pakke_sha256?, registreret?, input_sha256?}} for de frosne filer
 #: `red_record_identity_candidates`' `p_run` har præcis disse nøgler (schema.sql, IDENTITY_CANDIDATE_RUN_INVALID); import-gate udsender dem.
@@ -1248,9 +1341,16 @@ class _Rygrad:
             return (raa, m) if m["operations"] else None   # 0 operationer: intet skrives (trin_tomt)
         variabler = self.vars(koersel=str(self.koersel))
         if trin["navn"] == "s8-familie":   # navneparrene står ikke i databasen: de kommer i godkendelsens inputfil (krydstjek_placering.foraeldre_navnepar)
+            self.tjek_godkendelse_input_som_godkendelsen()
             navnepar = json.dumps(self.godkendelse_input()["navnepar"], sort_keys=True, separators=(",", ":"), ensure_ascii=False)
             _krav(len(navnepar.encode("utf-8")) <= NAVNEPAR_MAKS, "KAEDE_GODKENDELSE_INPUT_UGYLDIG", "navnepar er for stor til psql -v")
             variabler["navnepar"] = navnepar
+            if json.loads(navnepar):   # MINDRE 6: udvaelg_familie.sql dropper lydløst et par med et ukendt barn eller en ukendt forælder
+                kontrol = _psql_json(self.psql, HER / NAVNEPAR_KONTROL, variabler, "KAEDE_UDVAELG_FEJL", "navnepar-kontrol")
+                _krav(isinstance(kontrol, dict) and set(kontrol) == {"ukendte"} and isinstance(kontrol["ukendte"], list)
+                      and all(isinstance(x, str) for x in kontrol["ukendte"]), "KAEDE_UDVAELG_FEJL", "navnepar-kontrol: uddata har forkert form")
+                _krav(not kontrol["ukendte"], "KAEDE_GODKENDELSE_INPUT_NAVNEPAR_UKENDT",
+                      f"{len(kontrol['ukendte'])} record_keys i navnepar er ikke records i importen, fx {', '.join(kontrol['ukendte'][:3])}")
         data = _psql_json(self.psql, HER / trin["udvaelger"], variabler, "KAEDE_UDVAELG_FEJL", trin["navn"])
         kort = self.valider_udvaelg(trin, data)
         if trin["form"] == "elementer":
@@ -1317,7 +1417,31 @@ class _Rygrad:
               and all(isinstance(n, dict) and set(n) == {"barn", "foraelder"} and all(isinstance(v, str) and v for v in n.values())
                       for n in d["navnepar"]),
               "KAEDE_GODKENDELSE_INPUT_UGYLDIG", "filen skal være {disposition: [...], par: [...], navnepar: [{barn, foraelder}]}")
+        # V1: dispositionerne skal være dem, den L1b-pakke kæden kører med, giver (samme afledning som værktøjet; uden eksport-opslaget,
+        # som kun værktøjet kan). En håndskrevet eller forældet fil (pakken er ændret efter filen blev skrevet) stopper her.
+        afledt = dispositioner_fra_afgoerelser(self.pakke, self.kp, None)
+        _krav(sorted(map(_kanonisk, d["disposition"])) == sorted(map(_kanonisk, afledt)), "KAEDE_GODKENDELSE_INPUT_FORAELDET",
+              f"filens dispositioner ({len(d['disposition'])}) er ikke dem, afgørelsespakken giver ({len(afledt)}); skriv filen igen med "
+              "byg_godkendelse_input.py")
         return d
+
+    def tjek_godkendelse_input_som_godkendelsen(self) -> None:
+        """MINDRE 1: et frisk `s8-familie` bygges af samme inputfil som godkendelsen, hvis indeksrække findes (frosset eller anvendt):
+        navneparrene skal høre til de krydstjekvalg, `foraeldre_par` i databasen er bygget af."""
+        nr = next(i for i, t in enumerate(RYGRAD_TRIN) if t["navn"] == "godkendelse")
+        post = self.indeks.get(f"{nr:02d}-godkendelse.json")
+        if post is None:
+            return
+        bundet = (post.get("input_sha256") or {}).get("godkendelse_input")
+        nu = hashlib.sha256(self._godkendelse_input_bytes()).hexdigest()
+        _krav(bundet == nu, "KAEDE_INPUT_AENDRET",
+              "s8-familie: --godkendelse-input er ikke den, godkendelsen er frosset eller anvendt med"
+              + (" (indeksrækken har ingen input_sha256)" if bundet is None else "; navneparrene ville ikke høre til databasens foraeldre_par"))
+
+    @staticmethod
+    def har_pinnede_input(trin: dict) -> bool:
+        """Om `input_shas(trin)` giver noget (godkendelsen, S8's familie og relationspersonaerne)."""
+        return trin["navn"] in ("godkendelse", "s8-familie") or trin.get("fil") == "relationspersona"
 
     def input_shas(self, trin: dict) -> "dict | None":
         """sha256 af de pinnede inputfiler, et trin bygges af (V-a): godkendelsen {godkendelse_input, s3_filer}, relationspersonaerne
@@ -1433,16 +1557,21 @@ class _Rygrad:
                   f"{filnavn} er frosset ud fra en anden afgørelsespakke og er ikke anvendt; slet "
                   f"{self.frossen.relative_to(self.basis)}/{filnavn} for at bygge trinnet igen")
             bundet = self.indeks[filnavn].get("input_sha256")
-            if bundet is not None:   # V-a: de pinnede inputfiler (godkendelse, S3-filer, relationspersonaer) er de frosnes
+            # V-a: de pinnede inputfiler (godkendelse, S3-filer, relationspersonaer) er de frosnes. Har trinnet pinnede input, kræves
+            # indeksrækkens `input_sha256` (MINDRE 2): en række uden den kan ikke bekræftes og springes ikke over.
+            if bundet is not None or self.har_pinnede_input(trin):
+                hvorfor = ""
                 try:
                     nu = self.input_shas(trin)
                 except KaedeFejl as fejl:
-                    nu = f"kan ikke bekræftes ({fejl.kode})"
-                _krav(nu == bundet, "KAEDE_INPUT_AENDRET",
-                      f"{filnavn} er frosset ud fra andre inputfiler end de nuværende og er ikke anvendt; slet "
+                    nu, hvorfor = None, f" (kan ikke bekræftes: {fejl.kode})"
+                _krav(nu is not None and nu == bundet, "KAEDE_INPUT_AENDRET",
+                      f"{filnavn} er frosset ud fra andre inputfiler end de nuværende{hvorfor}"
+                      f"{' (indeksrækken har ingen input_sha256)' if bundet is None else ''} og er ikke anvendt; slet "
                       f"{self.frossen.relative_to(self.basis)}/{filnavn} for at bygge trinnet igen")
         if self.modus == "apply" and frisk:   # først nu, efter en prøve der kunne køre: det bygget fryses
-            ins = self.input_shas(trin)
+            # MINDRE 2: de sha'er, manifestet er bygget af (`provenance`), ikke læst igen; relationspersonaernes manifest er selv filen.
+            ins = self.input_shas(trin) if trin.get("fil") == "relationspersona" else m["provenance"].get("input_sha256")
             sti = self.frys(filnavn, raa, pakke_sha256=pakke_sha, **({"input_sha256": ins} if ins is not None else {}))
             argv[1] = str(sti)
         if proeve == "already_applied" or self.modus == "dry-run":

@@ -372,4 +372,9 @@ describe('registreringRun (K1)', () => {
     expect(run.config).toEqual({ kandidat: 0.5, sikker: 0.7, led: 'B' });
     expect(run.source_id).toBe(3);
   });
+
+  // Kontrakt: serveren sorterer gatekørsler fra på præfikset `import-gate-` (generator_version); en ændret konstant må ikke miste det.
+  test('GATE_VERSION begynder med import-gate-', () => {
+    expect(GATE_VERSION.startsWith('import-gate-')).toBe(true);
+  });
 });

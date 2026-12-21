@@ -100,6 +100,18 @@ def main() -> None:
         assert ved_id.setdefault(r["occurrence_id"], r["occurrence_key"]) == r["occurrence_key"]
     assert all(k["occurrence_id"] in ved_id for k in eksport["klausuler"])
     print("OK navnepar og occurrence_key")
+    # MINDRE 6: navnepar_kontrol.sql giver de record_keys i navnepar, som ikke er records importen selv har indsat (sorteret, uden gentagelser).
+    kontrol = str(SCRIPTS / "navnepar_kontrol.sql")
+    gyldig = [{"barn": noegle("fm-c4"), "foraelder": noegle("fm-a")}]
+    assert json.loads(psql(kontrol, "-v", f"import_id={kaede}", "-v", "navnepar=" + json.dumps(gyldig))) == {"ukendte": []}
+    assert json.loads(psql(kontrol, "-v", f"import_id={kaede}", "-v", "navnepar=[]")) == {"ukendte": []}
+    ukendt = [{"barn": "findes-ikke-b", "foraelder": noegle("fm-a")}, {"barn": noegle("fm-c4"), "foraelder": "findes-ikke-a"},
+              {"barn": "findes-ikke-b", "foraelder": "findes-ikke-a"}]
+    assert json.loads(psql(kontrol, "-v", f"import_id={kaede}", "-v", "navnepar=" + json.dumps(ukendt))) == {"ukendte": ["findes-ikke-a", "findes-ikke-b"]}
+    # en record fra en anden import er ikke en record i denne
+    assert json.loads(psql(kontrol, "-v", f"import_id={importer['accept']}", "-v", "navnepar=" + json.dumps(gyldig)))["ukendte"] == \
+        sorted({noegle("fm-c4"), noegle("fm-a")})
+    print("OK navnepar_kontrol")
     # fakta-formens ekstra nøgler er validerede ovenfor; en tom import giver tomme lister, ikke fejl
     tom = json.loads(psql(str(SCRIPTS / "udvaelg_accept.sql"), "-v", f"import_id={importer['godkendelse']}", "-v", f"actor={ACTOR}", "-v", "koersel=1"))
     assert tom["elementer"] == []

@@ -121,6 +121,8 @@ class Psql:
             return {"eksport": 1}
         if navn == "write-candidates.sql":
             return 1
+        if navn == rc.NAVNEPAR_KONTROL:
+            return {"ukendte": []}
         base = {"import_id": self.import_id, "koersel": self.koersel, "kort": []}
         if navn == "udvaelg_godkendelse.sql":
             return {**base, "doedsgrundlag": [], "slaegt": [], "disposition": [], "par": [], "oprettelsesposter": {},
@@ -214,6 +216,12 @@ class Miljoe:
             a[res["stoppet_ved"]] = {"manifest_sha256": post["manifest_sha256"], "authorization": {"id": str(uuid.uuid4())}}
             write(self.mappe / rc.RYGRAD_AUTORISATIONER, a)
         raise AssertionError("kæden stopper ikke")
+
+
+def _disp_afg(m, record_key, valg, praedikat="hovedpost"):
+    """L1b-pakkens disposition-kort, som byg_godkendelse_input.py læser det (nøgle {record_key, praedikat, klasse})."""
+    return m.kort_afg({"record_key": record_key, "praedikat": praedikat, "klasse": "disposition"},
+                      ap.input_sha256("kort", {"art": praedikat, "noegle": record_key}), valg)
 
 
 def forventet_forloeb(til=None, *, tillaeg=True, skrevet=True):
@@ -543,6 +551,10 @@ def test_godkendelsen_kraever_input_fil_og_bruger_den(tmp_path):
     hoved = {"dependency_class": "disposition", "noegle": {"art": "hovedpost", "noegle": "h-1"},
              "grundlag": {"art": "hovedpost", "noegle": "h-1", "valg": None, "grund": "ikke_oprettet"}}
     m.godkendelse_input = m.fil("g3.json", {"disposition": [hoved], "par": [par], "navnepar": []})
+    # V1: en håndskrevet disposition, som afgørelsespakken ikke giver, afvises (par er ikke afledt af pakken og kontrolleres ikke her)
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_GODKENDELSE_INPUT_FORAELDET"), res
+    m.pakke([_disp_afg(m, "h-1", "ikke_oprettet")])
     res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
     assert res["status"] == "venter_paa_tillaeg", res
     proeve = read(tmp_path / "rygrad" / "k1-proeve" / "01-godkendelse.json")
@@ -898,8 +910,7 @@ def test_va_aendret_godkendelse_input_afvises_og_kan_bygges_igen(tmp_path):
     assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"      # uændret: samme stop
     m.godkendelse_input = m.fil("g-ny.json", {"disposition": [], "par": [], "navnepar": []})
     assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"      # samme indhold, samme sha
-    m.godkendelse_input = m.fil("g-ny2.json", {"par": [], "navnepar": [], "disposition": [{"dependency_class": "disposition", "noegle": {"art": "hovedpost", "noegle": "h-1"},
-                                                                        "grundlag": {"art": "hovedpost", "noegle": "h-1", "valg": None, "grund": "ikke_oprettet"}}]})
+    m.godkendelse_input = m.fil("g-ny2.json", {"par": [], "navnepar": [{"barn": "b-1", "foraelder": "a-1"}], "disposition": []})
     res = m.koer("apply", Runner(), Psql(IMPORT_ID))
     assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_INPUT_AENDRET")
     assert "slet rygrad/k1/01-godkendelse.json" in res["fejl"]
@@ -918,6 +929,7 @@ def test_va_ekstra_s3_fil_og_manglende_inputfil_er_aendret_input(tmp_path):
     m.godkendelse_input = (None, None)                     # filen kan ikke bekræftes: samme vej ud
     res = m.koer("apply", Runner(), Psql(IMPORT_ID))
     assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_INPUT_AENDRET")
+    assert "KAEDE_GODKENDELSE_INPUT_MANGLER" in res["fejl"]      # MINDRE 2: koden står i beskeden
 
 
 def test_va_anvendt_godkendelse_tjekker_ikke_inputtet(tmp_path):
@@ -996,7 +1008,33 @@ def test_20h_navneparrene_fra_inputfilen_gives_kun_s8_som_psql_variabel(tmp_path
     assert m.koer("dry-run", Runner(), Psql(IMPORT_ID, log=log))["status"] == "faerdig"
     ved_fil = {n: v for n, v in log if n.endswith(".sql") and n.startswith("udvaelg_")}
     assert ved_fil["udvaelg_familie.sql"]["navnepar"] == '[{"barn":"b/1","foraelder":"a/1"}]'      # kanonisk, deterministisk
-    assert not any("navnepar" in v for n, v in log if n != "udvaelg_familie.sql")
+    assert not any("navnepar" in v for n, v in log if n not in ("udvaelg_familie.sql", rc.NAVNEPAR_KONTROL))
+    navne = [n for n, _ in log]
+    assert navne.index(rc.NAVNEPAR_KONTROL) < navne.index("udvaelg_familie.sql")      # MINDRE 6: kontrollen før udvælgeren
+    assert dict(log)[rc.NAVNEPAR_KONTROL]["navnepar"] == ved_fil["udvaelg_familie.sql"]["navnepar"]
+    assert rc.NAVNEPAR_KONTROL not in [n for n, _ in _kald_uden_navnepar(tmp_path / "u")]     # ingen navnepar, ingen kontrol
+
+
+def _kald_uden_navnepar(tmp_path):
+    log: list = []
+    assert Miljoe(tmp_path).koer("dry-run", Runner(), Psql(IMPORT_ID, log=log))["status"] == "faerdig"
+    return log
+
+
+def test_mindre6_navnepar_med_ukendt_record_stopper_foer_udvaelgeren(tmp_path, monkeypatch):
+    monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
+    m = Miljoe(tmp_path)
+    m.godkendelse_input = m.fil("g-np.json", {"disposition": [], "par": [], "navnepar": [{"foraelder": "a/1", "barn": "b/findes-ikke"}]})
+    log: list = []
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, log=log, **{rc.NAVNEPAR_KONTROL: {"ukendte": ["b/findes-ikke"]}}))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "s8-familie", res
+    assert res["fejl"].startswith("KAEDE_GODKENDELSE_INPUT_NAVNEPAR_UKENDT") and "b/findes-ikke" in res["fejl"]
+    assert "udvaelg_familie.sql" not in [n for n, _ in log]
+    # en kontrol med forkert form er en udvælgerfejl, ikke en stille accept
+    n = Miljoe(tmp_path / "x")
+    n.godkendelse_input = n.fil("g-np.json", {"disposition": [], "par": [], "navnepar": [{"foraelder": "a/1", "barn": "b/1"}]})
+    res = n.koer("dry-run", Runner(), Psql(IMPORT_ID, **{rc.NAVNEPAR_KONTROL: {"andet": []}}))
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_UDVAELG_FEJL")
 
 
 def test_20h_inputfilen_kraever_navnepar_som_eksplicit_liste(tmp_path):
@@ -1039,3 +1077,89 @@ def test_20h_familie_element_og_accept_foelger_family_create_byggerens_udfald(mo
     # en familie, hvis family_create ikke findes (eller byggeren giver None), har heller ingen accept eller familie_element
     kun_rest = r.familie_efter_udfald(familie("rygrad:ok/1", [_barn()])[1:])
     assert [e["dependency_class"] for e in kun_rest] == ["family_marriage"] and kun_rest[0]["grundlag"]["familie_element"] is False
+
+
+# --- review af 72b1247..3af64e5: V1 og MINDRE 1-3 ------------------------------------------------------------------------------
+
+def _hoved_element(rk):
+    return {"dependency_class": "disposition", "noegle": {"art": "hovedpost", "noegle": rk},
+            "grundlag": {"art": "hovedpost", "noegle": rk, "valg": None, "grund": "ikke_oprettet"}}
+
+
+def test_v1_inputfil_skrevet_til_en_ældre_pakke_er_foraeldet(tmp_path):
+    # Filen er skrevet af værktøjet, da pakken sagde ikke_oprettet; redaktøren har siden ændret valget (ny pakke, ny sha).
+    m = Miljoe(tmp_path, [_disp_afg(Miljoe(tmp_path / "x"), "h-1", "prod_person")])
+    m.godkendelse_input = m.fil("g-gammel.json", {"disposition": [_hoved_element("h-1")], "par": [], "navnepar": []})
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_GODKENDELSE_INPUT_FORAELDET"), res
+    # en fil uden den disposition, pakken har, er lige så forældet
+    m.godkendelse_input = m.fil("g-uden.json", {"disposition": [], "par": [], "navnepar": []})
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID))["fejl"].startswith("KAEDE_GODKENDELSE_INPUT_FORAELDET")
+    # filen, værktøjet skriver af den nuværende pakke, accepteres
+    afledt = rc.dispositioner_fra_afgoerelser(read(m.afg), KP, None)
+    m.godkendelse_input = m.fil("g-ny.json", {"disposition": afledt, "par": [], "navnepar": []})
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_tillaeg"
+
+
+def _kør_til_s8_frisk_med(m, monkeypatch):
+    """Anvend alle trin til og med godkendelsen og de følgende; returnér efter at s8-families frosne fil og indeksrække er fjernet."""
+    monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
+    runner = Runner()
+    assert m.koer_alle(runner, Psql(IMPORT_ID))["status"] == "faerdig"
+    nr = next(i for i, t in enumerate(rc.RYGRAD_TRIN) if t["navn"] == "s8-familie")
+    fil = f"{nr:02d}-s8-familie.json"
+    (_frossen(m.mappe) / fil).unlink()
+    indeks = read(_frossen(m.mappe) / rc.INDEKS)
+    del indeks[fil]
+    write(_frossen(m.mappe) / rc.INDEKS, indeks)
+    return runner
+
+
+def test_mindre1_frisk_s8_kraever_samme_inputfil_som_godkendelsen(tmp_path, monkeypatch):
+    m = Miljoe(tmp_path)
+    runner = _kør_til_s8_frisk_med(m, monkeypatch)
+    m.godkendelse_input = m.fil("g-andre-navnepar.json", {"disposition": [], "par": [], "navnepar": [{"barn": "b-1", "foraelder": "a-1"}]})
+    res = m.koer("apply", runner, Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "s8-familie" and res["fejl"].startswith("KAEDE_INPUT_AENDRET"), res
+    assert "godkendelse" in res["fejl"]
+    # den oprindelige fil bygger s8 igen
+    m.godkendelse_input = m.fil("g-som-foer.json", {"disposition": [], "par": [], "navnepar": []})
+    assert m.koer("apply", runner, Psql(IMPORT_ID))["status"] in ("venter_paa_autorisation", "faerdig")
+
+
+def test_mindre2_frosset_godkendelse_uden_input_sha_i_indekset_kan_ikke_bekraeftes(tmp_path):
+    m = Miljoe(tmp_path)
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"
+    indeks = read(_frossen(tmp_path) / rc.INDEKS)
+    del indeks["01-godkendelse.json"]["input_sha256"]
+    write(_frossen(tmp_path) / rc.INDEKS, indeks)
+    res = m.koer("apply", Runner(), Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_INPUT_AENDRET"), res
+    assert "input_sha256" in res["fejl"] and "slet rygrad/k1/01-godkendelse.json" in res["fejl"]
+
+
+def test_mindre2_indekset_bruger_manifestets_provenance_ikke_en_ny_laesning(tmp_path, monkeypatch):
+    kald = []
+    ægte = rc._Rygrad.input_shas
+
+    def uens(self, trin):
+        ud = ægte(self, trin)
+        if trin["navn"] == "godkendelse":
+            kald.append(1)
+            if len(kald) > 1:   # en senere læsning (S3-filerne er ikke pinnet) ville give noget andet
+                return {**ud, "godkendelse_input": H("0")}
+        return ud
+    monkeypatch.setattr(rc._Rygrad, "input_shas", uens)
+    m = Miljoe(tmp_path)
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"
+    raekke = read(_frossen(tmp_path) / rc.INDEKS)["01-godkendelse.json"]["input_sha256"]
+    assert raekke == read(_frossen(tmp_path) / "01-godkendelse.json")["provenance"]["input_sha256"]
+    assert raekke["godkendelse_input"] == m.godkendelse_input[1]
+
+
+def test_gate_version_i_klynge_ts_begynder_med_import_gate():
+    """Kontrakt: serveren sorterer gatekørsler fra på præfikset `import-gate-` (generator_version = GATE_VERSION); konstanten må ikke miste det."""
+    kilde = (HER.parents[3] / "packages" / "identity-candidates" / "src" / "klynge.ts").read_text(encoding="utf-8")
+    m = re.search(r"export const GATE_VERSION = '([^']+)';", kilde)
+    assert m is not None and m.group(1).startswith("import-gate-")
+    assert KP["gate"]["gate_version"].startswith("import-gate-")      # profilens version er den, gaten udsender

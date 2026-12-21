@@ -16,6 +16,12 @@ Filen er `--godkendelse-input` til run_import_chain.py --rygrad; kæden læser d
     (aldrig et gæt). Kort uden `praedikat` (slægtskortene) hører til kæden og springes over.
 
 Værktøjet kan ikke vide, hvilke dispositioner der mangler: en manglende afgørelse viser sig i kæden som et dækningshul (red_import_daekning).
+Nøgler: en hovedpost- eller klausulnøgle slås op i krydstjekkets eksport; en vielsesnøgle (`aegteskab`) tjekkes kun på formen `<uuid>#<hex64>`
+(`VIELSE_RE`), ikke mod databasen (serveren tjekker heller kun formen, schema.sql, import_vielse_noegle): en forkert, men velformet nøgle
+viser sig først som et dækningshul. `input_sha256` for et dispositionskort binder kun nøglen (`{art, noegle}`), ikke data; `…_FORAELDET` fanger
+derfor en tastefejl i sha'en, aldrig ændrede data (record_key, occurrence_key og vielsesnøglen står fast inden for en import).
+Kæden kræver desuden, at filens `disposition` er præcis dem, den afledes af afgørelsespakken, kæden kører med (`KAEDE_GODKENDELSE_INPUT_FORAELDET`),
+og at krydstjekkets afgørelsesfil er den, kæden brugte ved porten før S4 (`krydstjek-bundet.json`; `BYG_INPUT_KRYDSTJEK_AFVIGER`).
 Uddata skrives privat (0600), deterministisk (sorteret, kanonisk JSON); stdout er kun antal og sha256 (rækkerne rummer record_keys).
 Exit 0 = skrevet, 2 = stoppet med en kode (stderr).
 """
@@ -24,7 +30,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -34,73 +39,14 @@ sys.path.insert(0, str(HER.parents[3] / "tools" / "afgoerelsespakke"))
 
 import build_import_manifest as bim  # noqa: E402
 import run_import_chain as ric  # noqa: E402
-from afgoerelsespakke import PakkeFejl, input_sha256, validate_package  # noqa: E402
+from afgoerelsespakke import PakkeFejl, validate_package  # noqa: E402
 from krydstjek_placering import ParEksportFejl, foraeldre_navnepar, foraeldre_par_dispositioner, krydstjek_port  # noqa: E402
 from private_io import PrivateIOError, write_private_replace  # noqa: E402
 
-KORT = "kort"
-PRAEDIKATER = ("hovedpost", "aegteskab", "klausul")
-VIELSE_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#[0-9a-f]{64}")
-KLAUSUL_VALG_RE = re.compile(r"(ikke_aegteskab|overset_godkendt)-([1-9][0-9]{0,5})")
-
-
-def _krav(betingelse: bool, kode: str, besked: str = "") -> None:
-    if not betingelse:
-        raise ric.KaedeFejl(kode, besked)
-
-
-def _kanonisk(obj) -> str:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-
-
-def disposition_element(praedikat: str, noegle: str, valg: str) -> dict:
-    """Previewelementet (klasse disposition) for en redaktørafgørelse; ValueError med en tekst, hvis valget ikke passer til arten."""
-    if praedikat == "hovedpost":
-        g = {"art": "hovedpost", "noegle": noegle, "valg": None, "grund": valg}
-        n = {"art": "hovedpost", "noegle": noegle}
-    elif praedikat == "aegteskab":
-        g = {"art": "aegteskab", "noegle": noegle, **({"valg": "familie", "grund": None} if valg == "familie"
-                                                      else {"valg": "disposition", "grund": valg})}
-        n = {"art": "aegteskab", "noegle": noegle}
-    else:
-        m = KLAUSUL_VALG_RE.fullmatch(valg)
-        if m is None:
-            raise ValueError(f"klausulvalget {valg!r} er ikke ikke_aegteskab-<n> eller overset_godkendt-<n>")
-        g = {"occurrence_key": noegle, "grund": m.group(1), "daekker": int(m.group(2))}
-        n = {"art": "aegteskab", "noegle": "klausul:" + noegle}
-    element = {"dependency_class": "disposition", "noegle": n, "grundlag": g}
-    try:   # byggerne er autoriteten på, hvad et gyldigt grundlag er (valg, grund, nøgleform)
-        (bim.byg_klausul_disposition if praedikat == "klausul" else bim.byg_disposition)(element, None, {})
-    except bim.ManifestFejl as fejl:
-        raise ValueError(str(fejl)) from None
-    return element
-
-
-def dispositioner_fra_afgoerelser(pakke: dict, kp: dict, eksport: dict) -> list:
-    """Redaktørens dispositionselementer fra L1b's afgørelsespakke (se modulets doc). Sorteret på (art, nøgle)."""
-    _krav({"profile_id": kp["profile_id"], "profile_sha256": kp["profile_sha256"]} in pakke["profiles"], "KAEDE_PROFIL_AFVIGER",
-          "rygradsprofilen står ikke i afgørelsespakken med samme sha")
-    records = {r["record_key"] for r in eksport["records"]}
-    occurrences = {r["occurrence_key"] for r in eksport["records"]}
-    ud = []
-    for a in pakke["afgoerelser"]:
-        noegle = a["noegle"]
-        if noegle.get("klasse") != "disposition" or "praedikat" not in noegle:
-            continue   # slægtskortene (uden praedikat) og andre klasser hører til kæden
-        hvor = f"{noegle.get('record_key')!r}/{noegle['praedikat']}"
-        _krav(a["art"] == KORT and set(noegle) == {"record_key", "praedikat", "klasse"} and noegle["praedikat"] in PRAEDIKATER,
-              "BYG_INPUT_DISPOSITION_UGYLDIG", f"{hvor}: en disposition er et kort med nøglen {{record_key, praedikat, klasse}}")
-        _krav(a["profile_id"] == kp["profile_id"], "BYG_INPUT_DISPOSITION_UGYLDIG", f"{hvor}: afgørelsen hører til en anden profil")
-        p, k = noegle["praedikat"], noegle["record_key"]
-        _krav(a["input_sha256"] == input_sha256(KORT, {"art": p, "noegle": k}), "BYG_INPUT_DISPOSITION_FORAELDET",
-              f"{hvor}: input_sha256 er ikke kortets")
-        _krav({"hovedpost": k in records, "klausul": k in occurrences, "aegteskab": VIELSE_RE.fullmatch(k) is not None}[p],
-              "BYG_INPUT_DISPOSITION_UKENDT_NOEGLE", f"{hvor}: nøglen findes ikke i krydstjekkets eksport")
-        try:
-            ud.append(disposition_element(p, k, a["valg"]))
-        except ValueError as fejl:
-            raise ric.KaedeFejl("BYG_INPUT_DISPOSITION_UGYLDIG", f"{hvor}: {fejl}") from None
-    return sorted(ud, key=lambda e: (_kanonisk(e["noegle"]), _kanonisk(e["grundlag"])))
+_krav = ric._krav
+_kanonisk = ric._kanonisk
+disposition_element = ric.disposition_element
+dispositioner_fra_afgoerelser = ric.dispositioner_fra_afgoerelser
 
 
 def byg_input(kaede_sti: Path, *, fase1_sha: str, fase2_sha: "str | None", krydstjek_afgoerelser, krydstjek_afgoerelser_sha,
@@ -134,6 +80,9 @@ def byg_input(kaede_sti: Path, *, fase1_sha: str, fase2_sha: "str | None", kryds
     for i, r in enumerate(eksport["records"]):
         _krav(isinstance(r.get("occurrence_key"), str) and r["occurrence_key"], "BYG_INPUT_EKSPORT_UDEN_OCCURRENCE_KEY",
               f"records[{i}]: foraeldre_par_eksport.sql giver ikke occurrence_key")
+    # MINDRE 3: krydstjekkets afgørelsesfil skal være den, kæden brugte ved porten før S4 (en anden fil giver andre `par`)
+    _krav(ric.laes_krydstjek_bundet(basis) == (krydstjek_afgoerelser_sha if krydstjek_afgoerelser is not None else None),
+          "BYG_INPUT_KRYDSTJEK_AFVIGER", "krydstjekkets afgørelsesfil er ikke den, kæden brugte ved S4 (eller kæden brugte ingen)")
     krydstjek_pakke = ric._laes_afgoerelser(krydstjek_afgoerelser, krydstjek_afgoerelser_sha, pakke)
     placeringer, oevrige = ric._placeringer_i_s4(placeringstrin, elementer)
     data = {"klausuler": eksport["klausuler"], "s3_navne": eksport["s3_navne"]}

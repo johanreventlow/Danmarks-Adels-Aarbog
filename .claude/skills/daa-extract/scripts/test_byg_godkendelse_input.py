@@ -122,11 +122,14 @@ def _med_noegler(ind):
         r["occurrence_key"] = "ok-" + r["record_key"]
 
 
-def _vaerktoej(inputs, tmp_path, *, preview_gen=1, aendr=_med_noegler, kaede_afg=(), **kw):
+def _vaerktoej(inputs, tmp_path, *, preview_gen=1, aendr=_med_noegler, kaede_afg=(), bundet="ingen", **kw):
+    """`bundet`: krydstjekfilens sha, som kæden har gemt ved S4 (None = ingen fil; "ingen" = kæden har ikke passeret porten, ingen fil skrevet)."""
     kopi, f_key, b_key, options = _gate(inputs, tmp_path, preview_gen=preview_gen, manifest_gen=preview_gen)
     psql = _eksport(tmp_path, kopi, f_key, aendr=aendr)["psql"]
     (kopi / "profiler").mkdir(exist_ok=True)
     (kopi / "profiler" / "rygrad.json").write_bytes(RYGRAD_FIL.read_bytes())
+    if bundet != "ingen":
+        rc._bind_krydstjek(kopi, bundet)
     afgfil = write(tmp_path / "l1b-pakke.json", pakke(*kaede_afg))
     args = ["--kaede", str(kopi / rc.ORIGINAL), "--fase1-sha256", hashlib.sha256((kopi / rc.FASE1_GRUNDLAG).read_bytes()).hexdigest(),
             "--fase2-sha256", options["fase2_sha"], "--afgoerelser", str(afgfil),
@@ -135,7 +138,7 @@ def _vaerktoej(inputs, tmp_path, *, preview_gen=1, aendr=_med_noegler, kaede_afg
 
 
 def test_vaerktoejet_skriver_par_og_dispositioner_i_driverens_form(inputs, tmp_path, capsys):
-    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path)
+    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path, bundet=None)
     capsys.readouterr()   # fixturen skriver sine egne rapporter
     assert bgi.main(args, psql=psql) == 0
     ud = tmp_path / "ud.json"
@@ -149,12 +152,12 @@ def test_vaerktoejet_skriver_par_og_dispositioner_i_driverens_form(inputs, tmp_p
     assert (ud.stat().st_mode & 0o777) == 0o600
     # driveren accepterer filen uændret (samme form og sha-pin)
     r = rc._Rygrad.__new__(rc._Rygrad)
-    r.filer = {"godkendelse_input": (ud, rapport["sha256"])}
+    r.filer, r.pakke, r.kp = {"godkendelse_input": (ud, rapport["sha256"])}, pakke(), KP
     assert r.godkendelse_input() == d
 
 
 def test_vaerktoejet_er_deterministisk(inputs, tmp_path):
-    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path)
+    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path, bundet=None)
     assert bgi.main(args, psql=psql) == 0
     foerste = (tmp_path / "ud.json").read_bytes()
     assert bgi.main(args, psql=psql) == 0
@@ -162,7 +165,7 @@ def test_vaerktoejet_er_deterministisk(inputs, tmp_path):
 
 
 def test_vaerktoejet_tager_dispositioner_fra_afgoerelsespakken(inputs, tmp_path):
-    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path)
+    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path, bundet=None)
     afgfil = write(tmp_path / "l1b-pakke.json", pakke(afg("hovedpost", f_key, "prod_person"), afg("klausul", "ok-" + f_key, "ikke_aegteskab-1")))
     args[args.index("--afgoerelser") + 1] = str(afgfil)
     args[args.index("--afgoerelser-sha256") + 1] = hashlib.sha256(afgfil.read_bytes()).hexdigest()
@@ -173,7 +176,7 @@ def test_vaerktoejet_tager_dispositioner_fra_afgoerelsespakken(inputs, tmp_path)
 
 
 def test_aaben_afvigelse_stopper_og_skriver_intet(inputs, tmp_path, capsys):
-    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path, preview_gen=0)   # barnet står i forælderens led: afviger
+    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path, preview_gen=0, bundet=None)   # barnet står i forælderens led: afviger
     assert bgi.main(args, psql=psql) == 2
     assert "BYG_INPUT_KRYDSTJEK_AABEN" in capsys.readouterr().err
     assert not (tmp_path / "ud.json").exists()
@@ -183,7 +186,7 @@ def test_eksport_uden_occurrence_key_stopper(inputs, tmp_path, capsys):
     def uden(ind):
         _med_noegler(ind)
         del ind["records"][0]["occurrence_key"]
-    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path, aendr=uden)
+    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path, aendr=uden, bundet=None)
     assert bgi.main(args, psql=psql) == 2
     assert "BYG_INPUT_EKSPORT_UDEN_OCCURRENCE_KEY" in capsys.readouterr().err
     assert not (tmp_path / "ud.json").exists()
@@ -193,20 +196,73 @@ def test_klausul_med_ukendt_occurrence_id_stopper(inputs, tmp_path, capsys):
     def ukendt(ind):
         _med_noegler(ind)
         ind["klausuler"][0]["occurrence_id"] = "o-findes-ikke"
-    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path, aendr=ukendt)
+    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path, aendr=ukendt, bundet=None)
     assert bgi.main(args, psql=psql) == 2
     assert "BYG_INPUT_PAR_UDEN_OCCURRENCE_KEY" in capsys.readouterr().err
 
 
 def test_forkert_afgoerelses_sha_stopper(inputs, tmp_path, capsys):
-    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path)
+    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path, bundet=None)
     args[args.index("--afgoerelser-sha256") + 1] = "0" * 64
     assert bgi.main(args, psql=psql) == 2
     assert "KAEDE_AFGOERELSER_UGYLDIG" in capsys.readouterr().err
 
 
 def test_forkert_fase1_sha_stopper(inputs, tmp_path, capsys):
-    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path)
+    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path, bundet=None)
     args[args.index("--fase1-sha256") + 1] = "0" * 64
     assert bgi.main(args, psql=psql) == 2
     assert "KAEDE_FASE1_AFVIGER" in capsys.readouterr().err
+
+
+# --- MINDRE 3: krydstjekkets afgørelsesfil er den, kæden brugte ved S4 -----------------------------------------------------
+
+def test_vaerktoejet_kraever_at_kaeden_har_passeret_porten_for_s4(inputs, tmp_path, capsys):
+    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path)   # ingen krydstjek-bundet.json
+    assert bgi.main(args, psql=psql) == 2
+    assert "KAEDE_KRYDSTJEK_UBUNDET" in capsys.readouterr().err
+    assert not (tmp_path / "ud.json").exists()
+
+
+def test_vaerktoejet_afviser_en_anden_krydstjekfil_end_kaedens(inputs, tmp_path, capsys):
+    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path, bundet="a" * 64)   # kæden brugte en fil; værktøjet får ingen
+    assert bgi.main(args, psql=psql) == 2
+    assert "BYG_INPUT_KRYDSTJEK_AFVIGER" in capsys.readouterr().err
+    fil = write(tmp_path / "krydstjek.json", pakke())
+    sha = hashlib.sha256(fil.read_bytes()).hexdigest()
+    assert sha != "a" * 64
+    assert bgi.main([*args, "--krydstjek-afgoerelser", str(fil), "--krydstjek-afgoerelser-sha256", sha], psql=psql) == 2
+    assert "BYG_INPUT_KRYDSTJEK_AFVIGER" in capsys.readouterr().err
+    assert not (tmp_path / "ud.json").exists()
+
+
+def test_vaerktoejet_accepterer_krydstjekfilen_kaeden_brugte(inputs, tmp_path):
+    fil = write(tmp_path / "krydstjek.json", {**pakke(), "profiles": []})
+    sha = hashlib.sha256(fil.read_bytes()).hexdigest()
+    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path, bundet=sha)
+    assert bgi.main([*args, "--krydstjek-afgoerelser", str(fil), "--krydstjek-afgoerelser-sha256", sha], psql=psql) == 0
+
+
+def test_kaeden_binder_krydstjekfilen_en_gang(tmp_path):
+    rc._bind_krydstjek(tmp_path, "b" * 64)
+    assert rc.laes_krydstjek_bundet(tmp_path) == "b" * 64
+    rc._bind_krydstjek(tmp_path, "b" * 64)   # samme fil: i orden
+    with pytest.raises(rc.KaedeFejl) as fejl:
+        rc._bind_krydstjek(tmp_path, None)
+    assert kode(fejl) == "KAEDE_KRYDSTJEK_AFGOERELSER_AENDRET"
+    assert rc.laes_krydstjek_bundet(tmp_path) == "b" * 64
+
+
+# --- MINDRE 4/5: vielsesnøglen tjekkes kun på formen ----------------------------------------------------------------------
+
+def test_vielsesnoeglen_tjekkes_kun_paa_formen_og_fejlteksten_siger_det():
+    with pytest.raises(rc.KaedeFejl) as fejl:
+        bgi.dispositioner_fra_afgoerelser(pakke(afg("aegteskab", "ikke-en-vielse", "familie")), KP, EKSPORT)
+    assert kode(fejl) == "BYG_INPUT_DISPOSITION_UKENDT_NOEGLE" and "formen" in str(fejl.value) and "eksport" not in str(fejl.value)
+    assert bgi.dispositioner_fra_afgoerelser(pakke(afg("aegteskab", VIELSE, "familie")), KP, EKSPORT)   # velformet nøgle accepteres
+
+
+def test_dispositionskortets_sha_binder_kun_noeglen():
+    """MINDRE 5: sha'en afhænger kun af {art, noegle}; to afgørelser med samme nøgle har samme sha uanset valg."""
+    assert afg("hovedpost", "test:r1", "ikke_oprettet")["input_sha256"] == afg("hovedpost", "test:r1", "prod_person")["input_sha256"]
+    assert "binder kun nøglen" in bgi.__doc__

@@ -478,3 +478,29 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   godkendelsen har formen `{art, noegle, grund, input_sha256}`; gatens rigere kort (kandidater) vises af gate-trinnet. MINDRE 5:
   `--rygrad --stop-foer-s4` er en `parser.error`. MINDRE 6: `KORT_SAMME_PERSON_RE` tillader `-`. MINDRE 7: relationsprofilens `source_id`
   skal være rygradsprofilens (`KAEDE_PROFIL_AFVIGER`). **V-b er ikke rørt** (analyseres særskilt).
+- **Rettelser efter review af 72b1247..3af64e5 (20h).**
+  - **V1:** kæden afleder selv dispositionerne af den L1b-pakke, den kører med (`run_import_chain.dispositioner_fra_afgoerelser(pakke, kp, None)`,
+    flyttet fra `byg_godkendelse_input.py`, som kalder samme funktion med krydstjekkets eksport), og kræver, at filens `disposition` er præcis dem
+    (som mængde); ellers `KAEDE_GODKENDELSE_INPUT_FORAELDET`. Det rammer både en håndskrevet fil og en fil skrevet til en ældre pakke. Kæden
+    har ingen eksport og tjekker derfor ikke, at nøglerne findes; det gør kun værktøjet. `par` og `navnepar` kan ikke afledes af pakken og
+    bindes kun af filens sha (og, for `par`, af serverens dækning).
+  - **MINDRE 1:** et frisk `s8-familie` kræver samme `godkendelse_input`-sha som godkendelsens indeksrække (frosset eller anvendt), ellers `KAEDE_INPUT_AENDRET`.
+  - **MINDRE 2:** har et trin pinnede input (`har_pinnede_input`: godkendelse, `s8-familie`, relationspersona), kræves indeksrækkens `input_sha256`
+    ved en genkørsel af et frosset, ikke anvendt trin (en række uden den er `KAEDE_INPUT_AENDRET`, ikke sprunget over); fejlteksten bærer koden fra
+    `input_shas`; indekset gemmer `m["provenance"]["input_sha256"]` (relationspersona: filens sha, manifestet er selv filen).
+  - **MINDRE 3:** kæden gemmer sha'en af krydstjekkets afgørelsesfil i `krydstjek-bundet.json` ved kædefilen, når porten før S4 er passeret
+    (`--apply`; `null` = ingen fil). Den skrives én gang: en anden fil i en senere kørsel stopper med `KAEDE_KRYDSTJEK_AFGOERELSER_AENDRET`
+    (slet filen, hvis S4 ikke er anvendt). `byg_godkendelse_input.py` kræver den samme sha: `KAEDE_KRYDSTJEK_UBUNDET` (kæden har ikke
+    passeret porten) og `BYG_INPUT_KRYDSTJEK_AFVIGER`.
+  - **MINDRE 4:** vielsesnøglen tjekkes fortsat kun på formen `<uuid>#<hex64>` (et opslag kræver en ny SQL mod S3-fortolkningerne, og serveren
+    tjekker heller kun formen). Fejlteksten og modulets docstring siger det nu; en forkert, men velformet nøgle viser sig som et dækningshul.
+  - **MINDRE 5:** dispositionskortets `input_sha256` (`input_sha256("kort", {art, noegle})`) binder kun nøglen, ikke data. `BYG_INPUT_DISPOSITION_FORAELDET`
+    fanger derfor kun en tastefejl i sha'en, aldrig ændrede data; det er acceptabelt, fordi record_key, occurrence_key og vielsesnøglen (`uuid#hex64`)
+    står fast inden for en import, og serveren afkorter `daekker` (B36j). Det er V1's afledning, der binder filen til pakkens valg.
+  - **MINDRE 6:** før `udvaelg_familie.sql` kører med et ikke-tomt `navnepar`, kører kæden `navnepar_kontrol.sql` (læse-kun), der giver de
+    `barn`/`foraelder`, som ikke er records importen selv har indsat; ellers `KAEDE_GODKENDELSE_INPUT_NAVNEPAR_UKENDT`.
+  - **Gatens version:** `GATE_VERSION` i `packages/identity-candidates/src/klynge.ts` er `import-gate-2` og begynder med `import-gate-`
+    (serveren sorterer gatekørsler fra på præfikset; DDL på en anden gren). Kontrakttest i `klynge.test.ts` og i `test_rygrad_kaede.py`.
+  - **Før Task 21 (MINDRE 7):** `kort: navnepar` giver `MANIFEST_ELEMENT_KORT`, et hårdt `stoppet`, og der er ingen kortart, redaktøren kan lukke det
+    med (B37o/B37r). **Antallet af bundne børn, der kun har et navnepar, skal måles (B37o) før kørslen**; er det over 0, sidder Reventlow-kørslen
+    fast i `s8-familie`, til de børn får en klausul eller udelades af et nyt valg. Ingen kode ændret.
