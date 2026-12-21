@@ -114,8 +114,11 @@ BEGIN
   IF NOT pg_input_is_valid('{"x-daa-handling":"\u0000"}', 'json') OR pg_input_is_valid('{"x-daa-handling":"\u0000"}', 'jsonb') THEN
     RAISE EXCEPTION 'TILLID_NOEGLE ugyldig_noegle_stopper_ikke: \u0000-prøven er ikke gyldig json og ugyldig jsonb';
   END IF;
+  -- De sidste seks: den tomme streng (PostgREST uden headere, og en sat GUC efter transaktionen) og gyldig jsonb, der ikke er
+  -- et objekt; ->> på en matrix eller en skalar skal give NULL og ikke fejle.
   FOREACH v_h IN ARRAY ARRAY['{"x-daa-handling":"abc"}', '{"x-daa-handling":""}', '{"x-daa-handling":"\u0000"}',
-                             '{"x-daa-handling":5}', '{}', '{"x-daa-handling":null}', 'ikke json'] LOOP
+                             '{"x-daa-handling":5}', '{}', '{"x-daa-handling":null}', 'ikke json',
+                             '', '[]', '["x-daa-handling"]', '5', '"x-daa-handling"', 'null'] LOOP
     v_koen := CASE WHEN v_n % 2 = 0 THEN 'ukendt' ELSE 'mand' END;
     v_cs := pg_temp.tn_skriv(v_h, format('SELECT public.red_set_koen(-55201, %L)', v_koen), v_forrige);
     IF pg_temp.tn_noegle(v_cs) IS NOT NULL THEN
@@ -127,9 +130,30 @@ BEGIN
     v_forrige := v_cs;
     v_n := v_n + 1;
   END LOOP;
-  IF v_n <> 7 THEN RAISE EXCEPTION 'TILLID_NOEGLE ugyldig_noegle_stopper_ikke: % headere prøvet, forventede 7', v_n; END IF;
+  IF v_n <> 13 THEN RAISE EXCEPTION 'TILLID_NOEGLE ugyldig_noegle_stopper_ikke: % headere prøvet, forventede 13', v_n; END IF;
+  PERFORM set_config('tn.antal_ugyldige', v_n::text, true);
 END
 $ugyldig_noegle_stopper_ikke$;
+
+-- ---------- uuid_i_andre_former: store bogstaver, krøllede parenteser og ingen bindestreger er samme nøgle, gemt kanonisk ----------
+DO $uuid_i_andre_former$
+DECLARE v_form text; v_cs bigint; v_n int := 0; v_noegle constant uuid := '00000000-0000-4000-8000-0000000000ea';
+BEGIN
+  FOREACH v_form IN ARRAY ARRAY['00000000-0000-4000-8000-0000000000EA', '{00000000-0000-4000-8000-0000000000ea}',
+                                '000000000000400080000000000000ea'] LOOP
+    v_n := v_n + 1;
+    v_cs := pg_temp.tn_skriv(jsonb_build_object('x-daa-handling', v_form)::text,
+                             format('SELECT public.red_set_koen(-55201, %L)', (ARRAY['kvinde', 'ukendt', 'mand'])[v_n]), NULL);
+    IF pg_temp.tn_noegle(v_cs) IS DISTINCT FROM v_noegle THEN
+      RAISE EXCEPTION 'TILLID_NOEGLE uuid_i_andre_former: % gav nøglen %', v_form, pg_temp.tn_noegle(v_cs);
+    END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM public.change_set WHERE handling_noegle = v_noegle) <> v_n OR v_n <> 3 THEN
+    RAISE EXCEPTION 'TILLID_NOEGLE uuid_i_andre_former: opslaget på den kanoniske nøgle finder ikke de % sæt', v_n;
+  END IF;
+  PERFORM set_config('tn.antal_former', v_n::text, true);
+END
+$uuid_i_andre_former$;
 
 -- ---------- fortrydelse_uden_noegle: fortrydelsen opretter sit sæt uden om begin_change_set → NULL ----------
 DO $fortrydelse_uden_noegle$
@@ -152,6 +176,9 @@ $fortrydelse_uden_noegle$;
 -- ---------- hist_for_subjekt_uaendret: redaktørens historik giver stadig sættet, og kolonnen følger med ----------
 DO $hist_for_subjekt_uaendret$
 DECLARE v_cs bigint := current_setting('tn.cs_e1')::bigint; v_noegle uuid; v_fundet boolean; v_antal bigint; v_forvent bigint;
+        -- Sættene, afsnittene ovenfor mindst har skrevet på personen: uden_header_null, noegle_gemmes, hver ugyldig header, hver
+        -- uuid-form og det fortrudte sæt. Uden grænsen kunne to tomme svar være ens.
+        v_mindst constant bigint := 3 + current_setting('tn.antal_ugyldige')::bigint + current_setting('tn.antal_former')::bigint;
 BEGIN
   SELECT count(*) INTO v_forvent FROM public.change_set WHERE subjekt_type = 'person' AND subjekt_id = -55201;
   PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
@@ -164,8 +191,8 @@ BEGIN
   IF NOT v_fundet OR v_noegle IS DISTINCT FROM '00000000-0000-4000-8000-0000000000e1'::uuid THEN
     RAISE EXCEPTION 'TILLID_NOEGLE hist_for_subjekt_uaendret: sæt % mangler eller har nøglen %', v_cs, v_noegle;
   END IF;
-  IF v_antal <> v_forvent OR v_antal < 10 THEN
-    RAISE EXCEPTION 'TILLID_NOEGLE hist_for_subjekt_uaendret: % sæt i historikken, forventede %', v_antal, v_forvent;
+  IF v_antal <> v_forvent OR v_antal < v_mindst THEN
+    RAISE EXCEPTION 'TILLID_NOEGLE hist_for_subjekt_uaendret: % sæt i historikken, forventede % (mindst %)', v_antal, v_forvent, v_mindst;
   END IF;
 END
 $hist_for_subjekt_uaendret$;

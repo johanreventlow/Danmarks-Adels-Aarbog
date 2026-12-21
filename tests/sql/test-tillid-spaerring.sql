@@ -129,6 +129,7 @@ INSERT INTO public.organisation(id, navn, slags) VALUES (-55321, 'Eksempelorden'
 INSERT INTO public.historical_event(id, navn) VALUES (-55331, 'Eksempelslaget');
 INSERT INTO public.estate(id, navn, slags)
   SELECT -55310 - g, 'Eksempelgård ' || g, 'gård' FROM generate_series(1, 30) g;
+INSERT INTO public.estate(id, navn, slags) VALUES (-55363, 'Eksempeltoft', 'gård'), (-55364, 'Eksempelkær', 'gård');
 INSERT INTO public.estate(id, navn, slags) VALUES (-55361, 'Eksempelgrevskabet', 'grevskab'), (-55362, 'Eksempelbaroniet', 'baroni');
 
 -- ---------- bog_afvises: importerede udsagn i de fire retninger kan ikke slettes ----------
@@ -338,6 +339,34 @@ BEGIN
   PERFORM pg_temp.ts_oprindelse(ra, 'redaktion', 'foranderlig_paastand_taeller_ikke (efter red_ret_ejerforhold)');
 END
 $foranderlig_paastand_taeller_ikke$;
+
+-- ---------- kopi_af_rettet_er_ingen: kopien arver rettelsens foranderlige påstand og har ingen uforanderlig (decisions
+-- 2026-12-20): 'ingen', så den kan slettes og sletningen fortrydes; bogens eget forhold er stadig spærret ----------
+DO $kopi_af_rettet_er_ingen$
+DECLARE rb bigint; rk bigint; v_slet bigint;
+BEGIN
+  rb := pg_temp.ts_bog('person', -55301, 'estate', -55363, 'ejer');
+  PERFORM pg_temp.ts_kald(format('public.red_ret_ejerforhold(%s, %L, %L)', rb, 'medejer', '1765-1775'));
+  PERFORM pg_temp.ts_oprindelse(rb, 'bog', 'kopi_af_rettet_er_ingen (det rettede)');
+  SELECT k.id INTO rk FROM pg_temp.ts_kald(format('public.red_kopier_ejerforhold(%s, %s, %L)', rb, -55364,
+    'Eksempeltoft og Eksempelkær')) k;
+  IF rk IS NULL OR rk = rb OR pg_temp.ts_evidens(rk) <> '1/1/1/1'
+     OR (SELECT uforanderlig FROM public.assertion WHERE target_type = 'relation' AND target_id = rk) IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'TILLID_SPAERRING kopi_af_rettet_er_ingen: kopien % har evidensen % eller en uforanderlig påstand', rk, pg_temp.ts_evidens(rk);
+  END IF;
+  PERFORM pg_temp.ts_oprindelse(rk, 'ingen', 'kopi_af_rettet_er_ingen (kopien)');
+  v_slet := pg_temp.ts_som(format('SELECT public.red_slet_relation(%s)', rk));
+  IF v_slet IS NULL OR pg_temp.ts_evidens(rk) <> '0/0/0/0' THEN
+    RAISE EXCEPTION 'TILLID_SPAERRING kopi_af_rettet_er_ingen: sletningen gav sæt % og evidensen %', v_slet, pg_temp.ts_evidens(rk);
+  END IF;
+  PERFORM pg_temp.ts_kald(format('(public.red_fortryd_change_set(%s)->>%L)::bigint', v_slet, 'divergenser'));
+  IF current_setting('ts.id') <> '0' OR pg_temp.ts_evidens(rk) <> '1/1/1/1' THEN
+    RAISE EXCEPTION 'TILLID_SPAERRING kopi_af_rettet_er_ingen: fortryd gav % divergenser og evidensen %', current_setting('ts.id'), pg_temp.ts_evidens(rk);
+  END IF;
+  PERFORM pg_temp.ts_oprindelse(rk, 'ingen', 'kopi_af_rettet_er_ingen (efter fortryd)');
+  PERFORM pg_temp.ts_spaerret(rb, 'kopi_af_rettet_er_ingen (det rettede)');
+END
+$kopi_af_rettet_er_ingen$;
 
 -- ---------- ikke_ramt: billeder, samme person, tilføjelser uden påstand og ukendte id'er slettes som før ----------
 DO $ikke_ramt$

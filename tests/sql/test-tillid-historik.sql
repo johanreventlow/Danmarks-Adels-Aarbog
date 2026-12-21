@@ -544,8 +544,27 @@ $graenser_og_roller$;
 -- Opslaget går fra posten til dens hændelser og har derfor sin egen udgave af reglerne. Her holdes det for hver post i
 -- loggen og i tabellerne op mod reglerne læst den anden vej: alle hændelsers poster.
 DO $saet_for_post_facit$
-DECLARE v_forskel text; v_antal int;
+DECLARE v_forskel text; v_antal int; v_cs bigint;
 BEGIN
+  -- To opslag, der ellers kun prøves på slettede rækker: en levende hændelse i et sæt uden subjekt, og feedkort, hvis person
+  -- eller familie først kendes gennem historien (story:) eller hændelsen (arkiv:).
+  INSERT INTO public.haendelse(id, subjekt_type, subjekt_id, narrative_id, noegle, klausul) VALUES (-55552, 'person', -55402, -55513, 'eks2', 'Eksempelklausul');
+  INSERT INTO public.story(id, subjekt_type, subjekt_id, tekst, skabt_af)
+    VALUES (-55542, 'family', -55411, 'Eksempelhistorie', '11000000-0000-0000-0000-00000000ca03');
+  v_cs := pg_temp.th_syntetisk('eksempel', $q$UPDATE public.haendelse SET feed_status = 'skjult' WHERE id = -55552$q$);
+  PERFORM pg_temp.th_lig(pg_temp.th_poster(v_cs), 'person:-55402', 'saet_for_post_facit (levende hændelse, sæt uden subjekt)');
+  v_cs := pg_temp.th_som(format('SELECT public.red_set_feed_pin(%L, %L)', 'story:-55542', 'pin'));
+  PERFORM pg_temp.th_lig(pg_temp.th_poster(v_cs), 'family:-55411', 'saet_for_post_facit (story:-kort)');
+  v_cs := pg_temp.th_som(format('SELECT public.red_set_feed_pin(%L, %L)', 'arkiv:-55552', 'pin'));
+  PERFORM pg_temp.th_lig(pg_temp.th_poster(v_cs), 'person:-55402', 'saet_for_post_facit (arkiv:-kort)');
+  -- Familien og hændelsen mangler ellers i loggen.
+  PERFORM pg_temp.th_syntetisk('eksempel', $q$UPDATE public.family SET type = 'forbindelse' WHERE id = -55411$q$);
+  -- Mindst én hændelse i hver af de 26 kortlagte tabeller, ellers siger ligheden nedenfor intet om tabellen.
+  PERFORM pg_temp.th_lig((SELECT string_agg(t.x, ' ' ORDER BY t.x) FROM unnest(ARRAY['person','estate','family','organisation','place',
+      'source','coat_of_arms','media','lineage','slaegt','haendelse','fact','narrative','story','relation','assertion','conclusion','note',
+      'citation','fact_stedform','place_navneform','family_member','person_external_id','person_slaegt_membership',
+      'person_lineage_membership','feed_pin']) t(x) WHERE NOT EXISTS (SELECT 1 FROM public.change_event ce WHERE ce.tabel = t.x)),
+    NULL, 'saet_for_post_facit (tabeller uden hændelser)');
   -- Uden de slettede mål ville sammenligningen ikke prøve den svære del.
   PERFORM pg_temp.th_lig((SELECT string_agg(DISTINCT ce.tabel, ' ' ORDER BY ce.tabel) FROM public.change_event ce
     WHERE ce.op = 'DELETE' AND ce.tabel IN ('fact','relation','place_navneform','assertion','haendelse','citation')),
