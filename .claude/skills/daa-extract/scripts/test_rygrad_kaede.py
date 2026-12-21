@@ -1238,3 +1238,25 @@ def test_gate_version_i_klynge_ts_begynder_med_import_gate():
     m = re.search(r"export const GATE_VERSION = '([^']+)';", kilde)
     assert m is not None and m.group(1).startswith("import-gate-")
     assert KP["gate"]["gate_version"].startswith("import-gate-")      # profilens version er den, gaten udsender
+
+
+# --- Codex-review af #786 (NO-GO ved 322f30e0) ---------------------------------------------------------------------------
+
+def _kort_gate(*prod):
+    """Gate A med én persona på et identitetskort (prod-kandidaterne `prod` = person_id'er) og kortets nøgle og input-sha."""
+    gd = gate_dict("A", ("rygrad:p-1",), "kort", [(p, 0.6) for p in prod])
+    return gd, kg.persona_noegle("rygrad:p-1"), kg.persona_input_sha256(gd, gd["klynger"][0])
+
+
+def test_codex2_kortafgoerelse_under_en_anden_profil_stopper_kaeden(tmp_path):
+    # Fund 2: et kort_samme med rigtig nøgle og sha, men under relationsprofilen, lukkede kortet (pakken kræver kun, at profilen er listet).
+    gd, noegle, sha = _kort_gate(101, 202)
+    m = Miljoe(tmp_path)
+    m.pakke([{**m.kort_afg(noegle, sha, "kort_samme:202"), "profile_id": RELATION_PROFIL["profile_id"]}])
+    p = Psql(IMPORT_ID)
+    with pytest.raises(rc.KaedeFejl) as e:
+        m.koer("dry-run", Runner(), p, FastGate(gd))
+    assert e.value.kode == "KAEDE_KORT_PROFIL_AFVIGER" and p.kald == []      # før noget kald til databasen
+    # Samme afgørelse under rygradsprofilen lukker kortet.
+    m.pakke([m.kort_afg(noegle, sha, "kort_samme:202")], "rygrad.json")
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID), FastGate(gd))["status"] in ("faerdig", "venter_paa_tillaeg")

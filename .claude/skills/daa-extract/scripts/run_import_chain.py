@@ -1664,6 +1664,12 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
         raise KaedeFejl("KAEDE_AFGOERELSER_UGYLDIG", str(fejl)) from None
     _krav({"profile_id": kp["profile_id"], "profile_sha256": kp["profile_sha256"]} in pakke["profiles"],
           "KAEDE_PROFIL_AFVIGER", "rygradsprofilen står ikke i afgørelsespakken med samme sha")
+    # Codex-review af #786, fund 2: kortene (identitet, dødsgrundlag, køn, disposition) afgøres under rygradsprofilen. Opslagene i gaten og
+    # byggeren ser kun nøgle og sha, så en kortafgørelse under en anden listet profil ville ellers lukke kortet.
+    fremmed = [a for a in pakke["afgoerelser"] if a["art"] == kg.KORT_ART and a["noegle"].get("klasse") in bim.KORTKLASSER
+               and a["profile_id"] != kp["profile_id"]]
+    _krav(not fremmed, "KAEDE_KORT_PROFIL_AFVIGER",
+          f"{len(fremmed)} kortafgørelser står under en anden profil end rygradsprofilen {kp['profile_id']}")
     tilstand = _psql_json(psql, HER / "rygrad_tilstand.sql", {"import_id": kaede["import_id"]}, "KAEDE_TILSTAND_UGYLDIG", "tilstand")
     _krav(isinstance(tilstand, dict) and set(tilstand) == {"import_id", "koersel", "status"}
           and tilstand["import_id"] == kaede["import_id"] and _heltal(tilstand["koersel"]) and tilstand["koersel"] > 0
