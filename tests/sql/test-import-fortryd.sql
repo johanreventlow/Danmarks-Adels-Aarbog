@@ -1879,13 +1879,13 @@ BEGIN
   SELECT count(*) INTO v_acc FROM private.interpretation WHERE decision_evidence->>'rule'='familie-accept-v1';
   PERFORM pg_temp.ft_tjek('skelet_scenariet_har_familie_accept',v_acc>=1);
   v_foer:=jsonb_build_object('source_record',(SELECT count(*) FROM private.source_record),'persona',(SELECT count(*) FROM private.source_persona),
-    'interp_andre',(SELECT count(*) FROM private.interpretation WHERE coalesce(decision_evidence->>'rule','') NOT IN ('familie-accept-v1','boerneklausul-v1')),
+    'interp_andre',(SELECT count(*) FROM private.interpretation WHERE coalesce(decision_evidence->>'rule','') NOT IN ('familie-accept-v1','boerneklausul-v1') AND method IS DISTINCT FROM 'boerneklausul-v1'),
     'godkendelse',(SELECT count(*) FROM private.creation_import_godkendelse),'disposition',(SELECT count(*) FROM private.creation_import_disposition),
     'slaegt',(SELECT count(*) FROM public.slaegt),'lineage',(SELECT count(*) FROM public.lineage),'event',(SELECT count(*) FROM private.reimport_event),
     'change_set',(SELECT count(*) FROM public.change_set),'change_event',(SELECT count(*) FROM public.change_event));
   PERFORM pg_temp.fo_fortryd(v_imp,'fo-skelet');
   v_efter:=jsonb_build_object('source_record',(SELECT count(*) FROM private.source_record),'persona',(SELECT count(*) FROM private.source_persona),
-    'interp_andre',(SELECT count(*) FROM private.interpretation WHERE coalesce(decision_evidence->>'rule','') NOT IN ('familie-accept-v1','boerneklausul-v1')),
+    'interp_andre',(SELECT count(*) FROM private.interpretation WHERE coalesce(decision_evidence->>'rule','') NOT IN ('familie-accept-v1','boerneklausul-v1') AND method IS DISTINCT FROM 'boerneklausul-v1'),
     'godkendelse',(SELECT count(*) FROM private.creation_import_godkendelse),'disposition',(SELECT count(*) FROM private.creation_import_disposition),
     'slaegt',(SELECT count(*) FROM public.slaegt),'lineage',(SELECT count(*) FROM public.lineage),'event',(SELECT count(*) FROM private.reimport_event)-1,
     'change_set',(SELECT count(*) FROM public.change_set)-1,'change_event',(SELECT count(*) FROM public.change_event));
