@@ -73818,7 +73818,7 @@ BEGIN
 END $$;
 
 -- (d) Tillægsgodkendelsen: den nye private funktion (lukket for alle klientroller) og den offentlige writers gren (samme signatur og ACL).
--- import-l1b-rester (a): tillægsgodkendelse. Et tillæg udvider kørslens godkendelse (private.creation_import_godkendelse) med dispositioner, der
+-- import-l1b-rester (d): tillægsgodkendelse. Et tillæg udvider kørslens godkendelse (private.creation_import_godkendelse) med dispositioner, der
 -- først kan afgøres efter led A (S5) og gate B: identiteten og dødskortet for en ÆGTEFÆLLE-persona, som ingen hovedpost bærer. Det er en gren af
 -- red_apply_reimport_import_godkendelse (samme operation, samme elementpræfiks, samme tælling), valgt af payloadens nøgle tillaeg_til = den
 -- godkendte basis' afgoerelse_sha256. Ingen UPDATE og ingen ON CONFLICT: en række kan aldrig ændres eller overskrives, kun tilføjes; UNIQUE
@@ -73830,7 +73830,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,publi
 DECLARE v_import private.creation_import%ROWTYPE; v_godkendelse private.creation_import_godkendelse%ROWTYPE; v_d jsonb; v_vaerdi jsonb;
   v_persona private.source_persona%ROWTYPE; v_person_id bigint; v_payload_sha text; v_findes integer; v_ens integer; v_antal integer;
   v_status text:='tillaeg_oprettet'; v_receipt jsonb; v_event record; v_koersel text;
-  v_op_persona private.source_persona%ROWTYPE; v_op private.creation_import_disposition%ROWTYPE;
+  v_op_persona private.source_persona%ROWTYPE; v_op private.creation_import_disposition%ROWTYPE; v_aut_import text;
 BEGIN
   SELECT * INTO v_import FROM private.creation_import WHERE id=p_import_id;
   -- Formen er lukket: præcis fire nøgler, tre sha-værdier og mindst én disposition.
@@ -73853,11 +73853,23 @@ BEGIN
      OR v_godkendelse.afgoerelse_sha256 IS DISTINCT FROM p_payload->>'tillaeg_til' THEN
     RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_GRUNDLAG';
   END IF;
-  SELECT a.import_metadata->>'koersel' INTO v_koersel FROM private.reimport_batch b JOIN private.reimport_authorization a ON a.id=b.authorization_id
+  -- Autorisationens metadata skal nævne både kørslen og importen (import_id): begin_import_kerne tjekker kun import_id, når nøglen findes.
+  SELECT a.import_metadata->>'koersel',a.import_metadata->>'import_id' INTO v_koersel,v_aut_import
+    FROM private.reimport_batch b JOIN private.reimport_authorization a ON a.id=b.authorization_id
    WHERE b.id=p_batch_id;
-  IF v_koersel IS DISTINCT FROM v_import.koersel::text THEN RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_KOERSEL'; END IF;
+  IF v_koersel IS DISTINCT FROM v_import.koersel::text OR v_aut_import IS DISTINCT FROM p_import_id::text THEN
+    RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_KOERSEL';
+  END IF;
   v_payload_sha:=encode(sha256(convert_to(p_payload::text,'UTF8')),'hex');
-  -- Genkørsel eller drift, før rækkekontrollerne: ingen af rækkerne står der (skrivevejen), alle står der uændret (genbrug), eller det er drift.
+  -- Elementernes form og art, før genbrugsvejen: også en genkørsel med uændrede rækker skal have lukket form (kun identitet og doedsgrundlag).
+  FOR v_d IN SELECT value FROM jsonb_array_elements(p_payload->'dispositioner') LOOP
+    IF jsonb_typeof(v_d) IS DISTINCT FROM 'object' OR v_d-ARRAY['art','noegle','vaerdi','person_id']<>'{}'::jsonb
+       OR jsonb_typeof(v_d->'noegle') IS DISTINCT FROM 'string' OR jsonb_typeof(v_d->'vaerdi') IS DISTINCT FROM 'object' THEN
+      RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
+    END IF;
+    IF coalesce(v_d->>'art','') NOT IN ('identitet','doedsgrundlag') THEN RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_ART'; END IF;
+  END LOOP;
+  -- Genkørsel eller drift, før persona- og værdikontrollerne (formen er tjekket ovenfor): ingen af rækkerne står der (skrivevejen), alle står der uændret (genbrug), eller det er drift.
   SELECT count(x.id),count(x.id) FILTER (WHERE x.vaerdi=d->'vaerdi' AND x.person_id::text IS NOT DISTINCT FROM d->>'person_id'
                                             AND x.pakke_sha256=v_godkendelse.s3_pakke_sha256),count(*)
     INTO v_findes,v_ens,v_antal
@@ -73869,11 +73881,6 @@ BEGIN
     v_status:='tillaeg_genbruger';
   ELSE
     FOR v_d IN SELECT value FROM jsonb_array_elements(p_payload->'dispositioner') LOOP
-      IF jsonb_typeof(v_d) IS DISTINCT FROM 'object' OR v_d-ARRAY['art','noegle','vaerdi','person_id']<>'{}'::jsonb
-         OR jsonb_typeof(v_d->'noegle') IS DISTINCT FROM 'string' OR jsonb_typeof(v_d->'vaerdi') IS DISTINCT FROM 'object' THEN
-        RAISE EXCEPTION 'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG';
-      END IF;
-      IF coalesce(v_d->>'art','') NOT IN ('identitet','doedsgrundlag') THEN RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_ART'; END IF;
       -- Personaen: i importens kilde, importens egen, en ægtefælle (spouse-mention nr. 1, ingen primary) i et gældende ægteskabsforslag
       -- (som spouse_create) og endnu uden identitet. En hovedpersona kan ikke få en række ad denne vej.
       SELECT * INTO v_persona FROM private.source_persona WHERE source_id=v_import.source_id AND persona_key=v_d->>'noegle' FOR SHARE;
@@ -73980,7 +73987,7 @@ BEGIN
      OR v_auth.authorized_elements->p_element_id IS DISTINCT FROM p_payload THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED';
   END IF;
-  -- import-l1b-rester (a): tillægsgodkendelsen (nøglen tillaeg_til) er sin egen vej; basens vej nedenfor er uændret.
+  -- import-l1b-rester (d): tillægsgodkendelsen (nøglen tillaeg_til) er sin egen vej; basens vej nedenfor er uændret.
   IF jsonb_typeof(p_payload)='object' AND p_payload ? 'tillaeg_til' THEN
     RETURN private.import_godkendelse_tillaeg(p_batch_id,p_element_id,p_payload,v_import.id,v_actor);
   END IF;

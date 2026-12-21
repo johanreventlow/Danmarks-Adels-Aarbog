@@ -44,7 +44,7 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.import_vindue_vurder(uuid,boolean)')
                      AND md5(prosrc) = '3fee692973ce92cd6bea1ebbd280289d')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)')
-                     AND md5(prosrc) = 'a00a9d7ac052a831fb3463476ee33877')
+                     AND md5(prosrc) = 'd0556f09e636792b61c706f3c0cb1fab')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.check_import_regel(uuid,bigint,integer,text,jsonb)')
                      AND md5(prosrc) = 'e40d1abb20c63baf95996bcc5dff78bb')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_apply_reimport_identity_rule(uuid,text,jsonb)')

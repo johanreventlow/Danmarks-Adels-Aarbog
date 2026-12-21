@@ -55,8 +55,10 @@ END $$;
 \ir :ir/tillaeg-hjaelpere.sql
 BEGIN;
 SELECT pg_temp.ak_alt(1)::text AS s_json \gset
--- import-l1b-rester (a): et tillæg i kørsel 1 (dødskort for en ubunden ægtefælle-persona), så skelet.sql har set det.
--- ak_alt har allerede sat status skrevet (statusgenvej, jf. nedenfor); tillægget kræver en åben import, så statussen sættes midlertidigt tilbage.
+-- import-l1b-rester (d): et tillæg i kørsel 1 (dødskort for en ubunden ægtefælle-persona), så skelet.sql har set det.
+-- Kæden kører tillægget FØR red_import_skrevet, mens importen er åben. Fixturen ak_alt sætter derimod status skrevet direkte (den har ikke
+-- dækningsgrundlaget til red_import_skrevet), så testen sætter statussen tilbage til delvist skrevet omkring tillægget og derefter frem igen:
+-- samme tilstand som kæden har ved tillægget, ikke en anden vej gennem writeren.
 UPDATE private.creation_import SET status='delvist skrevet' WHERE id=(:'s_json'::jsonb->>'import')::uuid;
 SELECT pg_temp.tx_tillaeg(:'s_json'::jsonb,'rt-t1',1,jsonb_build_array(jsonb_build_object('art','doedsgrundlag',
   'noegle',(:'s_json'::jsonb)#>>'{records,fm-v#1,persona_key}','vaerdi',jsonb_build_object('valg','afdoed','grundlag_sha256',pg_temp.rygrad_sha('rt-kort'))))) IS NOT NULL AS tillaeg1 \gset

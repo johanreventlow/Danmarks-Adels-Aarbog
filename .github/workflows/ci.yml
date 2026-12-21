@@ -533,7 +533,7 @@ jobs:
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=aegtefaelle -f tests/sql/test-import-rygrad.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=familie -f tests/sql/test-import-rygrad.sql
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=medlemskab -f tests/sql/test-import-rygrad.sql
-          # 7b L1b-rester: tillægsgodkendelsen (a) og K2 (ægtefælle med egen hovedpost i led A).
+          # 7b L1b-rester: tillægsgodkendelsen (d) og K2 (ægtefælle med egen hovedpost i led A).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=tillaeg -f tests/sql/test-import-rygrad.sql
           # 7b L1b PR 3 Task 15a: grundlaget for importens overgange (start, skrevet-port, kørselsvagt, låseorden).
           psql -h localhost -U postgres -d reimport_legacy_empty_153 -v ON_ERROR_STOP=1 -v gruppe=begin_uaendret -f tests/sql/test-import-fortryd.sql

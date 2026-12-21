@@ -1,4 +1,4 @@
--- Opdigtet hjælper til import-l1b-rester (a): ét tillæg til kørslens godkendelse (som kæden: manifestklasse slettes med kørselsnummeret).
+-- Opdigtet hjælper til import-l1b-rester (d): ét tillæg til kørslens godkendelse (som kæden: manifestklasse slettes med kørselsnummeret).
 -- Kræver rygrad-fixturen (rygrad_autoriser, rygrad_sha) og et scenarie fra pf_scenarie (s->payload og s->pakke). p_rows er tillæggets dispositioner.
 -- Giver kvitteringen og det, et replay skal bruge (manifest, preview, element, payload, metadata, counts).
 CREATE FUNCTION pg_temp.tx_tillaeg(p_s jsonb,p_tryk text,p_koersel integer,p_rows jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$

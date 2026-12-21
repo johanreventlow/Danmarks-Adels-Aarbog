@@ -12,10 +12,10 @@ observation og part), når importen selv har indsat den, og v2 er i sættet. `fa
 blok `import-l1b-rester` lægger indeks på de tre fremmednøgler `creation_import(source_id)`, `creation_import_fortrydelse(batch_id)` og
 `creation_import_udskudt(interpretation_id)`. Skeletinvarianten (`skelet.sql`) kræver nu, at v1 er væk efter en fortrydelse.
 
-Samme blok får to ting mere (20/12, opgave 2; ingen ny tabel, ingen ny anon/authenticated-grant). (a) **Tillægsgodkendelse:** `red_apply_reimport_import_godkendelse`
+Samme blok får to ting mere (20/12, opgave 2; ingen ny tabel, ingen ny anon/authenticated-grant). (d) **Tillægsgodkendelse:** `red_apply_reimport_import_godkendelse`
 har en gren, når payload har `tillaeg_til` (afgørelsens sha), og delegerer til `private.import_godkendelse_tillaeg`. Et tillæg tilføjer kun dispositionsrækker af art
 `identitet`/`doedsgrundlag` for ubundne ægtefælle-personaer af importens egen pakke, som skeletrækker under kørslens egen autorisation (`koersel` skal være
-importens nuværende); en række, der er lig en eksisterende, genbruges (`tillaeg_genbruger`), en afvigende er `IMPORT_GODKENDELSE_DRIFT`.
+importens nuværende, og autorisationens metadata skal nævne importens `import_id`); en række, der er lig en eksisterende, genbruges (`tillaeg_genbruger`), en afvigende er `IMPORT_GODKENDELSE_DRIFT`.
 (b) **Hurtigere fortrydelsesvindue:** `private.import_vindue_vurder` finder kandidater med GIN-indekset `ix_change_event_vindue` (udtrykket over de nøgler, betingelsen kan
 ramme) og kører den uændrede betingelse kun på dem; `WHERE`/`ORDER BY`/`LIMIT` er ordret. Differenstest (`test-import-vindue-hurtig.sql`) mod den gamle krop og en skalatest.
 **F1b er afgjort med K2:** en ægtefælle med egen hovedpost, der står alene i led A (`ny_person`), kan bindes til en klynge via tillægget; `red_apply_reimport_identity_rule`

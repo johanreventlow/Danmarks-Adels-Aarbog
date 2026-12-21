@@ -3430,13 +3430,18 @@ CREATE FUNCTION pg_temp.tl_payload(p_s jsonb,p_rows jsonb,p_tryk text DEFAULT 'a
     'afgoerelse_sha256',pg_temp.rygrad_sha('tillaeg-'||p_tryk),'dispositioner',p_rows)
 $$;
 CREATE FUNCTION pg_temp.tl_koer(p_import uuid,p_tryk text,p_payload jsonb,p_forventet_fejl text DEFAULT NULL,
-  p_metadata jsonb DEFAULT '{"operationsklasse":"slettes","koersel":1}',p_gange integer DEFAULT 1) RETURNS jsonb LANGUAGE plpgsql AS $$
+  p_metadata jsonb DEFAULT '{"operationsklasse":"slettes","koersel":1}',p_gange integer DEFAULT 1,p_uden_import_id boolean DEFAULT false)
+RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE v_element text:='import-godkendelse:tillaeg-'||left(pg_temp.rygrad_sha(p_tryk),8); v_manifest text:=pg_temp.rygrad_sha('tl-koer:'||p_tryk);
   v_preview text:=pg_temp.rygrad_sha('tl-preview:'||p_tryk); v_batch uuid; v_auth uuid; v_res jsonb; v_fejl text; v_g integer;
 BEGIN
   BEGIN
+    -- p_uden_import_id: autorisationen oprettes uden import (red_authorize_reimport), og dens metadata sættes til p_metadata uden import_id.
     v_auth:=pg_temp.rygrad_autoriser(v_manifest,v_preview,'{"person_creates":0,"source_evidence":0,"import_godkendelse":1}',
-      jsonb_build_object(v_element,p_payload),p_import,p_metadata);
+      jsonb_build_object(v_element,p_payload),CASE WHEN p_uden_import_id THEN NULL ELSE p_import END,p_metadata);
+    IF p_uden_import_id THEN
+      UPDATE private.reimport_authorization SET import_metadata=p_metadata WHERE id=v_auth;
+    END IF;
     v_batch:=public.red_begin_import_batch(p_import,v_auth,v_manifest,v_preview);
     PERFORM set_config('app.creation_import_element','import_godkendelse:'||pg_temp.rygrad_sha(p_tryk),true);
     FOR v_g IN 1..p_gange LOOP
@@ -3469,7 +3474,7 @@ DO $test$
 DECLARE s jsonb; v_pers jsonb;
 BEGIN
   s:=pg_temp.pf_scenarie(1,0,true,pg_temp.tl_extra());
-  v_pers:=pg_temp.fk_personer(s,'tl1-s5',ARRAY['tl-a','tl-b','tl-c','tl-d','tl-e','tl-f','tl-k','tl-l']);
+  v_pers:=pg_temp.fk_personer(s,'tl1-s5',ARRAY['a','tl-a','tl-b','tl-c','tl-d','tl-e','tl-f','tl-k','tl-l']);
   PERFORM set_config('app.creation_import_batch','',true);
   PERFORM private.decide_source_persona_identity((s#>>'{records,tl-e#1,persona}')::uuid,-990061,0,'accepted','{"basis":"web_detail","note":"før importen"}','human');
   INSERT INTO tl_ctx VALUES ('s',s),('pers',v_pers);
@@ -3488,6 +3493,9 @@ BEGIN
   -- Autorisationen hører til en anden kørsel (eller har ingen kørsel).
   PERFORM pg_temp.tl_koer(v_imp,'tl-gammel-koersel',v_ok,'IMPORT_GODKENDELSE_TILLAEG_KOERSEL',p_metadata=>'{"operationsklasse":"slettes","koersel":2}');
   PERFORM pg_temp.tl_koer(v_imp,'tl-uden-koersel',v_ok,'IMPORT_GODKENDELSE_TILLAEG_KOERSEL',p_metadata=>'{"operationsklasse":"skelet"}');
+  -- Autorisationen nævner kørslen, men ikke importen (import_id): begin_import_kerne tjekker kun import_id, når nøglen findes, så tillægget kræver den selv.
+  PERFORM pg_temp.tl_koer(v_imp,'tl-uden-import-id',v_ok,'IMPORT_GODKENDELSE_TILLAEG_KOERSEL',
+    p_metadata=>'{"operationsklasse":"slettes","koersel":1}',p_uden_import_id=>true);
   -- Lukket form: tom, ekstra nøgle, s3_manifester, dublet.
   PERFORM pg_temp.tl_koer(v_imp,'tl-tom',pg_temp.tl_payload(s,'[]'),'IMPORT_GODKENDELSE_PAYLOAD_UGYLDIG');
   PERFORM pg_temp.tl_koer(v_imp,'tl-med-s3',v_ok||'{"s3_manifester":[]}','IMPORT_GODKENDELSE_PAYLOAD_UGYLDIG');
@@ -3516,8 +3524,6 @@ BEGIN
   -- K2: en klynge for en ægtefælle kræver en oprettelsespost, der er en anden hovedpost med en afgørelse og en person (ikke sig selv, ikke en ægtefælle).
   PERFORM pg_temp.tl_koer(v_imp,'tl-klynge-selv',pg_temp.tl_payload(s,jsonb_build_array(jsonb_build_object('art','identitet','noegle',s#>>'{records,tl-l#1,persona_key}',
     'vaerdi',jsonb_build_object('grundlag','klynge','klynge',pg_temp.rygrad_sha('k'),'oprettelsespost',s#>>'{records,tl-l#1,persona_key}')))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
-  PERFORM pg_temp.tl_koer(v_imp,'tl-klynge-oprettelsespost-aegtefaelle',pg_temp.tl_payload(s,jsonb_build_array(jsonb_build_object('art','identitet','noegle',s#>>'{records,tl-l#1,persona_key}',
-    'vaerdi',jsonb_build_object('grundlag','klynge','klynge',pg_temp.rygrad_sha('k'),'oprettelsespost',s#>>'{records,tl-a#1,persona_key}')))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
   PERFORM pg_temp.tl_koer(v_imp,'tl-klynge-ukendt-oprettelsespost',pg_temp.tl_payload(s,jsonb_build_array(jsonb_build_object('art','identitet','noegle',s#>>'{records,tl-l#1,persona_key}',
     'vaerdi',jsonb_build_object('grundlag','klynge','klynge',pg_temp.rygrad_sha('k'),'oprettelsespost','findes-ikke')))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
   PERFORM pg_temp.rygrad_tjek('tillaeg_afvisninger_skriver_intet',pg_temp.tl_antal(v_imp)=v_n);
@@ -3545,6 +3551,10 @@ BEGIN
   -- spouse_create ser rækkerne uden ændring: ny person, og dødskortet bruges (forkert sha ville give KORT_FORAELDET, se nedenfor).
   v_res:=pg_temp.ag_koer(v_imp,'spouse_create','tl-a-opret',jsonb_build_array(pg_temp.ag_create(s,'tl-a#1')));
   PERFORM pg_temp.rygrad_tjek('tillaeg_aabner_spouse_create',v_res#>>'{kvitteringer,0,status}'='oprettet');
+  -- K2: oprettelsesposten må ikke være en ægtefælle-persona. tl-a#1 har nu en ny_person-række, en person og en accepteret identitet, så det eneste, der
+  -- afviser, er kravet om en primary-mention (en hovedpost).
+  PERFORM pg_temp.tl_koer(v_imp,'tl-klynge-oprettelsespost-aegtefaelle',pg_temp.tl_payload(s,jsonb_build_array(jsonb_build_object('art','identitet','noegle',s#>>'{records,tl-l#1,persona_key}',
+    'vaerdi',jsonb_build_object('grundlag','klynge','klynge',pg_temp.rygrad_sha('k'),'oprettelsespost',s#>>'{records,tl-a#1,persona_key}')))),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
   v_res:=pg_temp.ag_koer(v_imp,'spouse_create','tl-b-opret',jsonb_build_array(pg_temp.ag_create(s,'tl-b#1',
     jsonb_build_object('basis','kort','noegle',v_b,'valg','afdoed'))));
   PERFORM pg_temp.rygrad_tjek('tillaeg_doedskort_bruges',v_res#>>'{kvitteringer,0,doedsgrundlag,basis}'='kort');
@@ -3557,6 +3567,9 @@ BEGIN
   v_n:=pg_temp.tl_antal(v_imp);
   v_res:=pg_temp.tl_koer(v_imp,'tl-genkoersel',v_p);
   PERFORM pg_temp.rygrad_tjek('tillaeg_genkoersel_genbruger',v_res->>'status'='tillaeg_genbruger' AND pg_temp.tl_antal(v_imp)=v_n);
+  -- Formen tjekkes også på genbrugsvejen: en genkørsel, hvor alle rækker findes uændret, men én har en ekstra nøgle (eller en anden art), afvises.
+  PERFORM pg_temp.tl_koer(v_imp,'tl-genbrug-ekstra-noegle',jsonb_set(v_p,'{dispositioner,0}',(v_p#>'{dispositioner,0}')||'{"x":1}'),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
+  PERFORM pg_temp.tl_koer(v_imp,'tl-genbrug-anden-art',jsonb_set(v_p,'{dispositioner,0,art}','"slaegt"'),'IMPORT_GODKENDELSE_TILLAEG_ART');
   v_res:=pg_temp.tl_koer(v_imp,'tl-samme-batch',pg_temp.tl_payload(s,jsonb_build_array(pg_temp.tl_ny(s,'tl-d#1')),'t2'),NULL,p_gange=>2);
   PERFORM pg_temp.rygrad_tjek('tillaeg_samme_batch_to_gange',v_res->>'status'='tillaeg_genbruger' AND pg_temp.tl_antal(v_imp)=v_n+1);
   -- Overskriver aldrig: samme nøgle med anden værdi mod et tidligere tillæg og mod en basisrække; kun en del af rækkerne står der.
@@ -3586,6 +3599,19 @@ BEGIN
   v_payload:=jsonb_build_object('source_id',-990061,'source_persona_id',s#>>'{records,tl-l#1,persona}','identitet_version',0,'grundlag','klynge',
     'klynge',v_klynge,'rule','import-klynge-v1');
   PERFORM pg_temp.idf_koer(v_imp,'k2-uden-tillaeg',jsonb_build_array(v_payload),'IDENTITY_RULE_DISPOSITION');
+  -- Basisvejen (writeren identity_rule): en klyngerække (lagt direkte, som en base kunne have den) for ægtefællen tl-l#1 med oprettelsespost = en ANDEN
+  -- ægtefælle-persona (tl-a#1: ny_person, oprettet af spouse_create). Writerens egne kontroller består efter K2; kernen afviser, fordi tl-a#1's person ikke
+  -- er skabt af S5 (ingen person_from_persona-hændelse). Den direkte række rulles tilbage.
+  BEGIN
+    INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,person_id,pakke_sha256,afgjort_af)
+    SELECT d.import_id,d.koersel,'identitet',s#>>'{records,tl-l#1,persona_key}',
+           jsonb_build_object('grundlag','klynge','klynge',v_klynge,'oprettelsespost',s#>>'{records,tl-a#1,persona_key}'),NULL,d.pakke_sha256,d.afgjort_af
+      FROM private.creation_import_disposition d WHERE d.import_id=v_imp AND d.art='identitet' AND d.noegle=s#>>'{records,tl-a#1,persona_key}';
+    PERFORM pg_temp.idf_koer(v_imp,'k2-oprettelsespost-er-aegtefaelle',jsonb_build_array(v_payload),'IMPORT_REGEL_ORIGIN_INVALID');
+    RAISE EXCEPTION 'K2_RULLET_TILBAGE';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'K2_RULLET_TILBAGE' THEN RAISE; END IF;
+  END;
   v_res:=pg_temp.tl_koer(v_imp,'tl-klynge',pg_temp.tl_payload(s,jsonb_build_array(jsonb_build_object('art','identitet','noegle',s#>>'{records,tl-l#1,persona_key}',
     'vaerdi',jsonb_build_object('grundlag','klynge','klynge',v_klynge,'oprettelsespost',s#>>'{records,tl-k,persona_key}'))),'t7'));
   PERFORM pg_temp.rygrad_tjek('tillaeg_klynge_for_aegtefaelle_oprettes',v_res->>'status'='tillaeg_oprettet');
@@ -3599,7 +3625,8 @@ BEGIN
   PERFORM pg_temp.idf_koer(v_imp,'k2-hovedpost-kraever-klynge',jsonb_build_array(jsonb_build_object('source_id',-990061,
     'source_persona_id',s#>>'{records,k2,persona}','identitet_version',0,'grundlag','klynge','klynge',pg_temp.rygrad_sha('klynge-1'),'rule','import-klynge-v1')),
     'IDENTITY_RULE_OPRETTELSESPOST');
-  PERFORM pg_temp.idf_kerne(v_imp,'k2-kerne-hovedpost-kraever-klynge',(s#>>'{records,k2,persona}')::uuid,(v_pers->>'tl-a')::bigint,
+  -- Kernen alene (sidste instans): oprettelsesposten a er kørt gennem S5 og står som ny_person; k2's person er a's, så kun K2-kravet (a skal selv stå som klynge) afviser.
+  PERFORM pg_temp.idf_kerne(v_imp,'k2-kerne-hovedpost-kraever-klynge',(s#>>'{records,k2,persona}')::uuid,(v_pers->>'a')::bigint,
     jsonb_build_object('rule','import-klynge-v1','rule_version',1,'grundlag','klynge','klynge',pg_temp.rygrad_sha('klynge-1')),'IMPORT_REGEL_ORIGIN_INVALID');
 END $test$;
 ROLLBACK;

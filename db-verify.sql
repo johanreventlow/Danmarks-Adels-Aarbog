@@ -16232,6 +16232,9 @@ BEGIN
     RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — private.import_fortryd_saet(uuid) har afvigende EXECUTE';
   END IF;
   -- (b) Vinduets kandidatindeks (GIN, fastupdate=off, udtrykket pinnet) og de fem funktioner, der hører til (d) tillægget (med K2) og (b) vinduet.
+  -- Koblingen (designrisiko 2.7.1): indekset og import_vindue_vurder er kun en overmængde-sikker genvej, hvis kandidaterne dækker alle de hændelser, som
+  -- betingelsen kan ramme, og den dækning hviler på, at import_fortryd_personer og import_fortryd_entitet slår op via de nøgler, indeksudtrykket
+  -- indeholder. De to pinnes i enheden import-fortryd-l1b (ikke her); ændres en af dem, skal indeksudtrykket og import_vindue_vurder gennemgås med.
   IF NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_am am ON am.oid=c.relam
                   WHERE i.indexrelid=to_regclass('public.ix_change_event_vindue') AND i.indrelid=to_regclass('public.change_event')
                     AND i.indnatts=1 AND NOT i.indisunique AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NOT NULL
@@ -16241,8 +16244,8 @@ BEGIN
   END IF;
   FOR r IN SELECT * FROM (VALUES
     ('private.import_vindue_vurder(uuid,boolean)','3fee692973ce92cd6bea1ebbd280289d','search_path=pg_catalog, public, private, TimeZone=UTC',false),
-    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','5db6d95616720da817a3ee106281fecc','search_path=pg_catalog, public, private',false),
-    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','a00a9d7ac052a831fb3463476ee33877','search_path=pg_catalog, private',true),
+    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','7e481d77820ef6d59fb57f313998eb93','search_path=pg_catalog, public, private',false),
+    ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','d0556f09e636792b61c706f3c0cb1fab','search_path=pg_catalog, private',true),
     ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','e40d1abb20c63baf95996bcc5dff78bb','search_path=pg_catalog, public, private',false),
     ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','4fae6949eafd987069a6f15efde4a42c','search_path=pg_catalog, public, private, extensions',true)
   ) AS x(sig,md5,cfg,klient) LOOP
