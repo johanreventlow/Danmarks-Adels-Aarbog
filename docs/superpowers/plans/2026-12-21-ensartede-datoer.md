@@ -116,7 +116,7 @@ it.each(['ABT 1767', 'AFT 1767', 'BEF 1767', 'eft. 1767'])('usikker reference %s
 
 **Interfaces:**
 - Consumes: `visDato(raw: string): string`.
-- Produces: `factValue(r: PublicPersonFactRow, del?: (v: string) => string, form?: 'vist' | 'kilde'): string` med `'vist'` som standard. `'kilde'` giver nøjagtigt dagens resultat. `kildeVaerdi: string` på `FaktumVisning`, `Pulje`-poster og `Linje` er intern og må ikke komme med i `UdgaveFaktaLinje`.
+- Produces: `factValue(r: PublicPersonFactRow, del?: (v: string) => string, form?: 'vist' | 'kilde'): string` med `'vist'` som standard. `'kilde'` giver nøjagtigt dagens resultat. `kildeVaerdi: string` på `FaktumVisning` og `Pulje`-poster samt `kildeVaerdier: string[]` på `Linje` (kildeformen af **alle** sammenlagte fakta) er interne og må ikke komme med i `UdgaveFaktaLinje`.
 - Produces (intern i editionFacts.ts): `type Dobbeltform = { vaerdi: string; kildeVaerdi: string }` og `ensFakta(t: string, a: Dobbeltform, b: Dobbeltform): boolean`, sand når `faktaVaerdierEns` er sand for de to `vaerdi` **eller** for de to `kildeVaerdi`. Den sidste del er dagens regel, så ingen enighed går tabt.
 
 - [ ] **Step 1: Skriv test i `personFacts.test.ts`** (brug filens `row`)
@@ -150,6 +150,7 @@ describe('factValue skriver datoer ens', () => {
   - Fødsel `03 JUN 1977` mod `3. juni 1977` → `art: 'enig'` (i dag »skriver«).
   - Titel »Kammerherre 1712 (25. marts)« i den ene udgave mod »Kammerherre« + `1712 (25. marts)` i den anden → `enig`, og intet under »Kun i …«. Samme test med `JUN 1977` og `o. 1767`.
   - De samme to titelrækker i samme udgave → én linje. Står de begge i den anden udgave, vises værdien kun én gang i »Kun i …«.
+  - Titlerne »Kammerherre« + `ABT 1767` og »Kammerherre« + `o. 1767` i samme udgave → én linje. Den anden udgaves »Kammerherre o. 1767« giver `enig` og står ikke under »Kun i …«.
   - Dåb »døbt 1712 (25. marts)« mod »døbt« + `1712 (25. marts)` → `enig`, ingen »skriver«.
   - Fødsel `1712 (25. marts)` mod `1712, 25. marts` → `enig`.
   - Fødsel `1767` i 2018-20 og `ABT 1767` i 1939 → note »skriver« med værdien `ca. 1767`.
@@ -164,8 +165,8 @@ describe('factValue skriver datoer ens', () => {
 - [ ] **Step 4: Implementér `factValue`.** Anvend `del` først. Datofeltet udelades, hvis `datoVisesIForvejen` er sand for kildeformen eller for den viste form af begge dele. I `'vist'` køres `visDato` på begge dele, undtagen for de fire navnetyper.
 
 - [ ] **Step 5: Implementér `editionFacts`.** `VaerdiFor` får `form` som andet argument, som sendes videre i **alle fire** `factValue`-kald i `oploser`. `kildeVaerdi` sættes, hvor `vaerdi` sættes fra en påstand; for steder og tomme værdier er den lig `vaerdi`. Alle sammenligninger mellem to faktaværdier i filen går gennem `ensFakta`:
-  - `ens` i `byggUdgaveFakta`, både for ✓ og for det, der er dækket under »Kun i …«
-  - sammenlægningen i `linjerFor`: samme type og ens `norm` **eller** ens norm af `kildeVaerdi`. Tomme og uopløste relative værdier lægges fortsat aldrig sammen.
+  - `ens` i `byggUdgaveFakta`, både for ✓ og for det, der er dækket under »Kun i …«. Linjen er ens, når en hvilken som helst af dens `kildeVaerdier` passer.
+  - sammenlægningen i `linjerFor`: samme type og ens `norm` **eller** ens norm af en af linjens `kildeVaerdier`; faktummets kildeform føjes til listen. Tomme og uopløste relative værdier lægges fortsat aldrig sammen.
   - `distinkte`, `laegKunI`, `stedForVaerdi` og `referencer`, som derfor skal arbejde på poster med begge former; det, der vises, er altid `vaerdi`
   - `daekker` og `daekkerMarkeret`. For `daekker` gælder enten/eller også `staarITeksten`. Kravene til grænser, kvalifikator og sikkerhed er uændrede.
 
@@ -237,7 +238,7 @@ Den lokale prod-kopi har ingen `ABT`/`AFT`-datoer (målt 2026-12-21) og dækker 
 
 - [ ] **Step 2: Før/efter.** »Efter« er grenens kode. »Før« er `packages/core` fra `git merge-base origin/main HEAD`, udpakket med `git archive` i scratchpad. Kør `byggUdgaveFakta` for hver udgave og uden valgt udgave samt leveårslinjen med begge versioner over samme datafil. Skriv alle forskelle til `--ud`.
 
-- [ ] **Step 3: Uafhængigt tjek, `tjekVist`.** Tjekket har sin egen datolæsning og importerer hverken `visDato`, `maanedNummer` eller `ocrKvalitet`. Det sammenligner **kilde → vist for hver påstand**, `factValue(r, undefined, 'kilde')` mod `factValue(r)`, altså uden opløsning af relative datoer. Mængden af årstal, måneder, dage, forbehold (ca./efter/før/senest/tidligst) og antallet af `?` skal være ens, og der må ikke komme flere datoer eller årstal. Leveårslinjen tjekkes mod `foedtTekst`/`doedTekst`; for sammenlagte personer kun årstal og forbehold. En afvigelse giver exit 1.
+- [ ] **Step 3: Uafhængigt tjek, `tjekVist`.** Tjekket har sin egen datolæsning og importerer hverken `visDato`, `maanedNummer` eller `ocrKvalitet`. Det sammenligner **kilde → vist for hver påstand**, `factValue(r, undefined, 'kilde')` mod `factValue(r)`, altså uden opløsning af relative datoer. Mængden af årstal, måneder, dage, forbehold (ca./efter/før/senest/tidligst) og antallet af `?` skal være ens, og der må ikke komme flere datoer eller årstal. Leveårslinjen tjekkes kun, når den er ændret fra før til efter, og kilden er `foedtTekst`, `doedTekst` og `floruit`; for sammenlagte personer sammenlignes kun årstal og forbehold. En afvigelse giver exit 1.
 
 ```ts
 it.each([
@@ -248,9 +249,11 @@ it.each([['ABT 1767', 'ca. 1767'], ['03 JUN 1977', '3. juni 1977'], ['1712 (25. 
   'godtager %j → %j', (kilde, vist) => expect(tjekVist(kilde, vist)).toEqual([]));
 ```
 
+  Kør fra roden: `npx vitest run --root tools/maal-ensartede-datoer`. Forventet: grøn.
+
 - [ ] **Step 4: Kør målingen.** Stdout viser kun tal og id'er:
   - Påstande tjekket, ændret og afvigende. Krav: 0 afvigende.
-  - Linjer, ✓, »skriver« og »Kun i …« før og efter. Krav: ingen tabte ✓ og ingen nye linjer, »skriver« eller »Kun i …«, bortset fra følger af relative datoer.
+  - Linjer, ✓, »skriver« og »Kun i …« før og efter. Sammenlign pr. fact-id via linjens `noegle`, ikke kun antal, for to linjer med ✓ kan blive til én. Krav: intet faktum mister sit ✓, og der kommer ingen nye linjer, »skriver« eller »Kun i …«, bortset fra følger af relative datoer.
   - Relative datoer for sig: nye opløste og ikke længere opløste. Hver af dem gennemgås; de er tilsigtede, når referencen er henholdsvis en parentesdato eller `ABT`/`AFT`/`BEF`.
   - Datoer med en genkendelig måned, der stadig vises ordret.
 
