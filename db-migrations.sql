@@ -74235,7 +74235,9 @@ DROP FUNCTION IF EXISTS public.red_saet_estate(bigint,text,text);
 DROP FUNCTION IF EXISTS public.red_placer_sted(bigint,double precision,double precision,text,boolean);
 
 -- red_saet_estate: er p_forventet_navn givet, skal navn og art være de forventede (uden mellemrum i enderne;
--- p_forventet_slags NULL eller tom = forventet uden art), ellers GODS_AENDRET_IMENS (40001).
+-- p_forventet_slags NULL eller tom = forventet uden art), ellers GODS_AENDRET_IMENS. Kun p_forventet_slags:
+-- GODS_FORVENTNING_MODSTRIDENDE (22023). Koden er PT409 (HTTP 409); serialiseringsfejlens kode genkører PostgREST før
+-- 16.0 selv, så en forældet forventning kunne give et hængende kald.
 CREATE OR REPLACE FUNCTION red_saet_estate(p_estate_id bigint, p_navn text, p_slags text,
   p_forventet_navn text DEFAULT NULL, p_forventet_slags text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $saet_estate$
@@ -74251,10 +74253,13 @@ BEGIN
     RAISE EXCEPTION 'ESTATE_FINDES_IKKE: gods % findes ikke', p_estate_id USING ERRCODE = 'P0002';
   END IF;
   -- Versionsvagten læser den låste række, før noget andet afgøres (også før »intet at ændre«).
+  IF p_forventet_navn IS NULL AND p_forventet_slags IS NOT NULL THEN
+    RAISE EXCEPTION 'GODS_FORVENTNING_MODSTRIDENDE: forventet slags kræver forventet navn' USING ERRCODE = '22023';
+  END IF;
   IF p_forventet_navn IS NOT NULL
      AND (btrim(p_forventet_navn) IS DISTINCT FROM btrim(v_gammelt)
           OR nullif(btrim(p_forventet_slags), '') IS DISTINCT FROM nullif(btrim(v_gammel_slags), '')) THEN
-    RAISE EXCEPTION 'GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det' USING ERRCODE = '40001';
+    RAISE EXCEPTION 'GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det' USING ERRCODE = 'PT409';
   END IF;
   -- Sammenlign og citér uden mellemrum i enderne: et gammelt navn med mellemrum til sidst er ingen omdøbning.
   v_gammelt := btrim(v_gammelt);
@@ -74284,7 +74289,7 @@ GRANT EXECUTE ON FUNCTION public.red_saet_estate(bigint,text,text,text,text) TO 
 
 -- red_placer_sted: er mindst én af p_forventet_lat/lon/sikkerhed/qid givet, skal alle fire svare til stedet (NULL =
 -- forventet tom; koordinater med tolerancen 1e-9°, fordi prod udskriver double med 15 cifre). p_forventet_tom = true:
--- stedet forventes uden punkt, sikkerhed og QID (kilden tæller ikke). Ellers STED_AENDRET_IMENS (40001). Begge dele på én
+-- stedet forventes uden punkt, sikkerhed og QID (kilden tæller ikke). Ellers STED_AENDRET_IMENS (PT409). Begge dele på én
 -- gang: STED_FORVENTNING_MODSTRIDENDE (22023).
 CREATE OR REPLACE FUNCTION public.red_placer_sted(p_place_id bigint, p_lat double precision, p_lon double precision,
   p_sikkerhed text, p_fjern_qid boolean DEFAULT false,
@@ -74312,10 +74317,10 @@ BEGIN
     IF (p_forventet_lat IS NULL) <> (v_lat IS NULL) OR abs(p_forventet_lat - v_lat) > 1e-9
        OR (p_forventet_lon IS NULL) <> (v_lon IS NULL) OR abs(p_forventet_lon - v_lon) > 1e-9
        OR p_forventet_sikkerhed IS DISTINCT FROM v_sik OR p_forventet_qid IS DISTINCT FROM v_qid THEN
-      RAISE EXCEPTION 'STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det' USING ERRCODE = '40001';
+      RAISE EXCEPTION 'STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det' USING ERRCODE = 'PT409';
     END IF;
   ELSIF coalesce(p_forventet_tom, false) AND num_nonnulls(v_lat, v_lon, v_sik, v_qid) > 0 THEN
-    RAISE EXCEPTION 'STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det' USING ERRCODE = '40001';
+    RAISE EXCEPTION 'STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det' USING ERRCODE = 'PT409';
   END IF;
   IF v_type IN ('land','region') THEN
     RAISE EXCEPTION 'KORTRED_UGYLDIG: et %-sted får ikke et punkt', v_type USING ERRCODE = '22023';

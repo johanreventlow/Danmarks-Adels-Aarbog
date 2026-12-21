@@ -1491,7 +1491,7 @@ $t8$;
 
 -- ---------- 9. Versionsvagten på red_saet_estate: gods_aendret_imens og gammelt_kald_virker (redaktion-etape1, #552) ----------
 DO $t9$
-DECLARE g bigint; u bigint; v_cs bigint; v_antal bigint;
+DECLARE g bigint; u bigint; v_cs bigint; v_antal bigint; v_art text;
   v_imens CONSTANT text := 'GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det';
 BEGIN
   INSERT INTO public.estate(navn, slags) VALUES ('Eksempelgård ', 'gård') RETURNING id INTO g;
@@ -1509,18 +1509,23 @@ BEGIN
 
   SELECT count(*) INTO v_antal FROM public.change_set;
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L, %L)', g, 'Eksempelgård Syd', 'gård', 'Eksempelgård', 'gård'),
-    '40001', v_imens, 'gods_aendret_imens: navnet er ændret');
+    'PT409', v_imens, 'gods_aendret_imens: navnet er ændret');
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L, NULL)', g, 'Eksempelgård Syd', 'gård', 'Nyt navn'),
-    '40001', v_imens, 'gods_aendret_imens: forventet uden art, men godset har en');
+    'PT409', v_imens, 'gods_aendret_imens: forventet uden art, men godset har en');
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L)', g, 'Eksempelgård Syd', 'gård', 'Nyt navn'),
-    '40001', v_imens, 'gods_aendret_imens: forventet art udeladt, men godset har en');
+    'PT409', v_imens, 'gods_aendret_imens: forventet art udeladt, men godset har en');
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L, %L)', g, 'Eksempelgård Syd', 'gård', 'Nyt navn', 'stamhus'),
-    '40001', v_imens, 'gods_aendret_imens: arten er ændret');
+    'PT409', v_imens, 'gods_aendret_imens: arten er ændret');
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L, %L)', u, 'Eksempelgods Syd', NULL, 'Eksempelgods', 'gård'),
-    '40001', v_imens, 'gods_aendret_imens: arten er fjernet');
+    'PT409', v_imens, 'gods_aendret_imens: arten er fjernet');
   -- Også et kald, der intet ville ændre, afvises, når forventningen er forældet.
   PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, %L, %L)', g, 'Nyt navn', 'gård', 'Eksempelgård', 'gård'),
-    '40001', v_imens, 'gods_aendret_imens: uden ændring');
+    'PT409', v_imens, 'gods_aendret_imens: uden ændring');
+  -- En halv forventning (art uden navn) afvises i stedet for at blive overset; også en rigtig eller tom art.
+  FOREACH v_art IN ARRAY ARRAY['gård', 'stamhus', ''] LOOP
+    PERFORM pg_temp.g471_afvist_som('redaktion', format('SELECT public.red_saet_estate(%s, %L, %L, p_forventet_slags => %L)', g, 'Eksempelgård Syd', 'gård', v_art),
+      '22023', 'GODS_FORVENTNING_MODSTRIDENDE: forventet slags kræver forventet navn', format('gods_halv_forventning: art »%s« uden navn', v_art));
+  END LOOP;
   IF (SELECT count(*) FROM public.change_set) <> v_antal
      OR NOT EXISTS (SELECT 1 FROM public.estate WHERE id = g AND navn = 'Nyt navn' AND slags = 'gård')
      OR NOT EXISTS (SELECT 1 FROM public.estate WHERE id = u AND navn = 'Eksempelgods' AND slags IS NULL) THEN

@@ -16270,11 +16270,11 @@ BEGIN
   -- DEFINER med search_path=public og kun for authenticated, og vagten står mellem rækkelåsen og ændringssættet.
   FOR v_r IN SELECT * FROM (VALUES
       ('red_saet_estate','public.red_saet_estate(bigint,text,text)','public.red_saet_estate(bigint,text,text,text,text)',
-       ARRAY['p_estate_id','p_navn','p_slags','p_forventet_navn','p_forventet_slags'],2,'GODS_AENDRET_IMENS'),
+       ARRAY['p_estate_id','p_navn','p_slags','p_forventet_navn','p_forventet_slags'],2,'GODS_AENDRET_IMENS','GODS_FORVENTNING_MODSTRIDENDE'),
       ('red_placer_sted','public.red_placer_sted(bigint,double precision,double precision,text,boolean)',
        'public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)',
-       ARRAY['p_place_id','p_lat','p_lon','p_sikkerhed','p_fjern_qid','p_forventet_lat','p_forventet_lon','p_forventet_sikkerhed','p_forventet_qid','p_forventet_tom'],6,'STED_AENDRET_IMENS')
-      ) AS t(navn,gammel,ny,parametre,standarder,kode) LOOP
+       ARRAY['p_place_id','p_lat','p_lon','p_sikkerhed','p_fjern_qid','p_forventet_lat','p_forventet_lon','p_forventet_sikkerhed','p_forventet_qid','p_forventet_tom'],6,'STED_AENDRET_IMENS','STED_FORVENTNING_MODSTRIDENDE')
+      ) AS t(navn,gammel,ny,parametre,standarder,kode,modstrid) LOOP
     IF to_regprocedure(v_r.gammel) IS NOT NULL
        OR (SELECT count(*) FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname=v_r.navn)<>1 THEN
       RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % findes ikke i præcis én udgave, eller den gamle signatur står tilbage', v_r.navn;
@@ -16283,8 +16283,14 @@ BEGIN
           AND p.prosecdef AND p.proconfig=ARRAY['search_path=public'] AND p.proargnames=v_r.parametre AND p.pronargdefaults=v_r.standarder
           AND strpos(p.prosrc,'FOR NO KEY UPDATE')>0
           AND strpos(p.prosrc,v_r.kode)>strpos(p.prosrc,'FOR NO KEY UPDATE')
-          AND strpos(p.prosrc,'begin_change_set(')>strpos(p.prosrc,v_r.kode)) THEN
+          AND strpos(p.prosrc,v_r.modstrid)>strpos(p.prosrc,'FOR NO KEY UPDATE')
+          AND strpos(p.prosrc,'begin_change_set(')>greatest(strpos(p.prosrc,v_r.kode),strpos(p.prosrc,v_r.modstrid))) THEN
       RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % mangler, afviger eller har ikke versionsvagten mellem rækkelåsen og ændringssættet', v_r.ny;
+    END IF;
+    -- PT409 giver HTTP 409; en serialiseringsfejl (40001) genkører PostgREST før 16.0 selv, så kaldet kunne hænge.
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure(v_r.ny)
+          AND strpos(p.prosrc,'PT409')>0 AND strpos(p.prosrc,'40001')=0) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % skal afvise en forældet forventning med PT409, ikke 40001', v_r.ny;
     END IF;
     IF NOT has_function_privilege('authenticated',v_r.ny,'EXECUTE')
        OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x

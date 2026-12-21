@@ -448,21 +448,21 @@ BEGIN
   -- Kaldet har altid en forventning: %1$s sted, %2$s–%5$s forventet lat, lon, sikkerhed og QID.
   v_kald := 'SELECT public.red_placer_sted(%1$s, 56.1, 11.1, ''omtrentlig'', p_forventet_lat => %2$L, p_forventet_lon => %3$L,'
          || ' p_forventet_sikkerhed => %4$L, p_forventet_qid => %5$L)';
-  PERFORM pg_temp.kr_afvist('sted_aendret_imens: bredden', format(v_kald, v_p, 55.5, 10.5, 'sikker', NULL), '40001', v_imens);
-  PERFORM pg_temp.kr_afvist('sted_aendret_imens: længden', format(v_kald, v_p, 55.6, 10.4, 'sikker', NULL), '40001', v_imens);
-  PERFORM pg_temp.kr_afvist('sted_aendret_imens: over tolerancen', format(v_kald, v_p, 55.6 + 1e-8, 10.5, 'sikker', NULL), '40001', v_imens);
-  PERFORM pg_temp.kr_afvist('sted_aendret_imens: NaN', format(v_kald, v_p, 'NaN', 10.5, 'sikker', NULL), '40001', v_imens);
-  PERFORM pg_temp.kr_afvist('sted_aendret_imens: sikkerheden', format(v_kald, v_p, 55.6, 10.5, 'omtrentlig', NULL), '40001', v_imens);
-  PERFORM pg_temp.kr_afvist('sted_aendret_imens: sikkerheden ikke forventet', format(v_kald, v_p, 55.6, 10.5, NULL, NULL), '40001', v_imens);
-  PERFORM pg_temp.kr_afvist('sted_aendret_imens: QID mod intet', format(v_kald, v_p, 55.6, 10.5, 'sikker', 'Q1'), '40001', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: bredden', format(v_kald, v_p, 55.5, 10.5, 'sikker', NULL), 'PT409', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: længden', format(v_kald, v_p, 55.6, 10.4, 'sikker', NULL), 'PT409', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: over tolerancen', format(v_kald, v_p, 55.6 + 1e-8, 10.5, 'sikker', NULL), 'PT409', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: NaN', format(v_kald, v_p, 'NaN', 10.5, 'sikker', NULL), 'PT409', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: sikkerheden', format(v_kald, v_p, 55.6, 10.5, 'omtrentlig', NULL), 'PT409', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: sikkerheden ikke forventet', format(v_kald, v_p, 55.6, 10.5, NULL, NULL), 'PT409', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: QID mod intet', format(v_kald, v_p, 55.6, 10.5, 'sikker', 'Q1'), 'PT409', v_imens);
   -- Netop én side er NULL: punktet er sat imens, fjernet imens, eller kun den ene koordinat er forventet.
-  PERFORM pg_temp.kr_afvist('sted_aendret_imens: kun bredden forventet', format(v_kald, v_p, 55.6, NULL, 'sikker', NULL), '40001', v_imens);
-  PERFORM pg_temp.kr_afvist('sted_aendret_imens: kun længden forventet', format(v_kald, v_p, NULL, 10.5, 'sikker', NULL), '40001', v_imens);
-  PERFORM pg_temp.kr_afvist('sted_aendret_imens: punktet er fjernet', format(v_kald, v_q, 55.6, 10.5, NULL, 'Q999005'), '40001', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: kun bredden forventet', format(v_kald, v_p, 55.6, NULL, 'sikker', NULL), 'PT409', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: kun længden forventet', format(v_kald, v_p, NULL, 10.5, 'sikker', NULL), 'PT409', v_imens);
+  PERFORM pg_temp.kr_afvist('sted_aendret_imens: punktet er fjernet', format(v_kald, v_q, 55.6, 10.5, NULL, 'Q999005'), 'PT409', v_imens);
   -- Også et kald, der intet ville ændre, afvises, når forventningen er forældet.
   PERFORM pg_temp.kr_afvist('sted_aendret_imens: uden ændring',
     format('SELECT public.red_placer_sted(%s, 55.6, 10.5, ''sikker'', p_forventet_lat => 55.5, p_forventet_lon => 10.5, p_forventet_sikkerhed => ''sikker'')', v_p),
-    '40001', v_imens);
+    'PT409', v_imens);
   IF pg_temp.kr_antal_saet() <> v_cs
      OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_p AND lat = 55.6 AND lon = 10.5 AND koord_sikkerhed = 'sikker')
      OR NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_q AND lat IS NULL AND wikidata_qid = 'Q999005') THEN
@@ -497,9 +497,9 @@ BEGIN
   INSERT INTO public.place(navn,type,koord_kilde) VALUES ('Eksempelby (fjernet)','by','redaktoer') RETURNING id INTO v_fj;
   v_cs := pg_temp.kr_antal_saet();
   PERFORM pg_temp.kr_afvist('forventet_tom: stedet har et punkt',
-    format('SELECT public.red_placer_sted(%s, 56.1, 11.1, ''sikker'', p_forventet_tom => true)', v_p), '40001', v_imens);
+    format('SELECT public.red_placer_sted(%s, 56.1, 11.1, ''sikker'', p_forventet_tom => true)', v_p), 'PT409', v_imens);
   PERFORM pg_temp.kr_afvist('forventet_tom: stedet har kun et QID',
-    format('SELECT public.red_placer_sted(%s, 56.1, 11.1, ''sikker'', p_forventet_tom => true)', v_q), '40001', v_imens);
+    format('SELECT public.red_placer_sted(%s, 56.1, 11.1, ''sikker'', p_forventet_tom => true)', v_q), 'PT409', v_imens);
   FOREACH k IN ARRAY ARRAY['p_forventet_lat => 55.5', 'p_forventet_lon => 10.5', 'p_forventet_sikkerhed => ''sikker''',
                            'p_forventet_qid => ''Q1'''] LOOP
     PERFORM pg_temp.kr_afvist('forventet_tom: modstridende med ' || k,
