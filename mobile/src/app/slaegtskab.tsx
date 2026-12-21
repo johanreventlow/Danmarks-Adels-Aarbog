@@ -9,7 +9,7 @@ import { LoadGate } from '@/components/LoadGate';
 import { PersonPicker } from '@/components/PersonPicker';
 import { TopBar } from '@/components/TopBar';
 import { Body, Kicker, Mono, Serif } from '@/components/Typography';
-import { computeRelationship, trinLed, type RelationResult } from '@daa/core';
+import { computeRelationship, ingenForbindelseTekst, trinLed, type RelationResult } from '@daa/core';
 import type { Konfidens } from '@/data/types';
 import { chooseMeSlot } from '@/lib/relateSlot';
 import { selectMeId, useStore } from '@/store/useStore';
@@ -63,6 +63,8 @@ export default function RelateScreen() {
   const me = meId && model ? model.byId[meId] : null;
   const meSlot = me && meId ? chooseMeSlot(relA, relB, meId) : null;
   const korrob = rel && rel.found ? korroborationsTekst(rel) : '';
+  // Kun når begge findes i modellen: ellers ville teksten vise rå id'er som navne.
+  const ingen = model && rel && !rel.found && a && b ? ingenForbindelseTekst(model, a.id, b.id) : null;
 
   return (
     <LoadGate header={<TopBar title="Er vi i familie?" />}>
@@ -89,7 +91,12 @@ export default function RelateScreen() {
         {rel ? (
           <View style={styles.result}>
             <Mono size={9.5} color={Colors.goldOnInverse} style={{ letterSpacing: 9.5 * 0.16, textTransform: 'uppercase' }}>Slægtskab</Mono>
-            <Serif size={25} color={Colors.inkOnInverse} style={{ marginTop: 7, lineHeight: 27, textAlign: 'center' }}>{rel.label}</Serif>
+            <Serif size={25} color={Colors.inkOnInverse} style={{ marginTop: 7, lineHeight: 27, textAlign: 'center' }}>{ingen ? ingen.overskrift : rel.label}</Serif>
+            {ingen ? (
+              <Body size={12.5} color={Colors.inkMutedOnInverse} style={{ marginTop: 8, textAlign: 'center' }}>
+                {ingen.tekst}
+              </Body>
+            ) : null}
             {rel.found && rel.lines[0]?.aner.length ? (
               <Body size={12.5} color={Colors.inkMutedOnInverse} style={{ marginTop: 8 }}>
                 {rel.lines[0].multiplicitet > 1 ? 'Fælles aner' : 'Fælles ane'}: {rel.lines[0].aner.join(' · ')}
