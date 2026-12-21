@@ -97,7 +97,7 @@ beforeEach(() => {
   mocks.fetchRedaktionPersoner.mockResolvedValue([pers('-1', 'Anna Eksempel'), pers('-2', 'Bent Eksempel')]);
   mocks.fetchSources.mockResolvedValue([]);
   mocks.fetchPersonEvidence.mockImplementation(async (id: string) => (id !== '-1' ? { felter: {}, koen: null } : { koen: null, felter: { foedt: [{
-    felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, oplysninger: [oplysning] }] } }));
+    felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, stedId: null, stedNavn: null, oplysninger: [oplysning] }] } }));
   for (const f of [mocks.fetchHaendelserForPerson, mocks.fetchStoriesForPerson, mocks.fetchNarrativer, mocks.fetchPersonRelationer,
     mocks.fetchSammeSomLinks, mocks.fetchRedPersonMedia, mocks.fetchEntityRecords, mocks.fetchHistorik,
     mocks.fetchMatchPersoner, mocks.fetchIkkeSammeSomPar, mocks.fetchSammeSomPar, mocks.fetchMatchAudit]) f.mockResolvedValue([]);
@@ -182,7 +182,7 @@ describe('logout udefra lukker straks', () => {
 
   test('åben bekræftelse (»Slet oplysning«) oven på ugemt tekst', async () => {
     mocks.fetchPersonEvidence.mockResolvedValue({ koen: null, felter: { foedt: [{ felt: 'foedt', faktatype: 'foedt', factId: -5,
-      konklusionAssertionId: -31, uenig: false, oplysninger: [oplysning, { ...oplysning, assertionId: -32, erKonklusion: false, vaerdi: '1705 i Eksempelby' }] }] } });
+      konklusionAssertionId: -31, uenig: false, stedId: null, stedNavn: null, oplysninger: [oplysning, { ...oplysning, assertionId: -32, erKonklusion: false, vaerdi: '1705 i Eksempelby' }] }] } });
     render(<App />);
     fireEvent.click(await screen.findByText('2 oplysninger'));
     fireEvent.click((await screen.findAllByTitle('Redigér'))[0]);

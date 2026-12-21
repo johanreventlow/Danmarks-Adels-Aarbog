@@ -1,0 +1,345 @@
+#!/usr/bin/env zsh
+# Redaktion etape 1, PR 2 (#552): prod-scriptet for den navngivne blok redaktion-etape1. Køres KUN af projektejeren i eget shell,
+# fra et rent checkout af det godkendte commit. Runbook: docs/runbooks/2026-12-21-redaktion-etape1-ddl.md.
+#
+#   zsh tools/redaktion-etape1-ddl/koer-blok.zsh                                TØRLØB: udtræk + SHA-256-kontrol; ingen forbindelse
+#   zsh tools/redaktion-etape1-ddl/koer-blok.zsh --backup                       pg_dump -Fc af prod til ~/.private/redaktion-etape1/ (0600)
+#   zsh tools/redaktion-etape1-ddl/koer-blok.zsh --generalproeve <dumpfil>      hele forløbet på en LOKAL kopi; rører ikke prod
+#   zsh tools/redaktion-etape1-ddl/koer-blok.zsh --foer                         læsende før-måling mod prod (READ ONLY-transaktion)
+#   zsh tools/redaktion-etape1-ddl/koer-blok.zsh --jeg-mener-det                blokken i prod
+#   zsh tools/redaktion-etape1-ddl/koer-blok.zsh --efter                        læsende efterkontrol og måling mod prod
+#   zsh tools/redaktion-etape1-ddl/koer-blok.zsh fortryd-ddl                    TØRLØB for tilbagerulningen
+#   zsh tools/redaktion-etape1-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det    tilbagerulning i prod (først når web er rullet tilbage)
+#
+# --jeg-mener-det kører foer.sql, blokken og verify-enheden i ÉN transaktion (psql -X -1). Stopper en af dem, er intet ændret.
+# fortryd-ddl kører tilbagerulningen og foer.sql på samme måde. Tidsgrænserne sættes med SET LOCAL i transaktionen, ikke med
+# PGOPTIONS (pooleren ignorerer den). Blokken og tilbagerulningen beder selv PostgREST om at genindlæse skemaet (NOTIFY).
+#
+# Før enhver forbindelse: blokken og verify-enheden udtrækkes fra checkoutet, som scriptet ligger i (præcis ét BEGIN/END-par), og
+# de fem SHA-256 nedenfor skal passe. Ukendte eller ekstra argumenter afvises med exit 2.
+#
+# Udskrift: kun OK-linjer, MAAL- og ANTAL-tal og koder. Alt andet, psql siger, skrives til filer i ~/.private/redaktion-etape1/
+# (0600), fordi en fejltekst fra databasen kan bære data om nulevende.
+#
+# Forbindelsen til prod: SUPABASE_HOST/PORT/USER/PASSWORD/DB/SSLMODE i ~/.Renviron (udskrives aldrig); brugeren eller værten skal
+# nævne prods projekt-id. Test: E1_DDL_TEST=1 bruger PG*-miljøet mod en LOKAL unix-socket og skriver under E1_DDL_PRIVAT_ROD.
+# E1_DDL_TEST skal være præcis 1 eller usat. Lokal prøve af det hele: tools/redaktion-etape1-ddl/proev-lokalt.sh.
+set -euo pipefail
+setopt NO_XTRACE
+umask 077
+zmodload zsh/datetime
+
+PROD_ID=xjnvdhajfyrcytatnzos
+SHA_BLOK=4848e03e9913490d97711696f46fb0c2e4baa95497f8920fd7f92d0eba049d97
+SHA_FOER=793c4129b160798c2f07395e9fc88ec58f5adcf8f32203f4955e125e033e36d7
+SHA_FORTRYD=e4f8dba4c5372713b25d068e0426b22d16b0fc1b0b6cce4780877c09ee741fae
+SHA_ENHED=db025cc4c72ce341831f4b14118d6ea2b2c65bbab9cc6af608e5b19c3d79c946
+SHA_MAAL=b9be60905c8518152076c673321448e1ef4ff629f7b2b5a7a03800a8a38d0191
+GRAENSE_KOPI=700     # ms, median: over det på prod-kopien stopper generalprøven før prod (grov sigte, maskinen er ikke prods)
+GRAENSE_BLOK=1000    # ms, selve blokken i generalprøven: over det stopper den; i prod kan netværket gøre tallet større
+GRAENSE_PROD=1000    # ms, median i --efter: over det merges PR 3 ikke, før det er rettet
+FRI_MB=2048          # mindste fri plads til generalprøven (målt behov: runbookens afsnit 3)
+
+KALD="zsh tools/redaktion-etape1-ddl/koer-blok.zsh"
+GPDB=''; GP_OK=0; HALV=''; RYDDET=0
+stop() { print -u2 -- "STOP $1: $2"; exit 1; }
+brug() { print -u2 "Brug: $KALD [--backup | --generalproeve <dumpfil> | --foer | --jeg-mener-det | --efter | fortryd-ddl [--jeg-mener-det]]"; exit 2; }
+
+# --- argumenter (præcis én form; alt andet afvises) ----------------------------------------------------------------------
+TILSTAND=''; DUMP=''
+if (( $# == 0 )); then TILSTAND=toerloeb
+elif (( $# == 1 )); then
+  case $1 in
+    --backup) TILSTAND=backup ;; --foer) TILSTAND=foer ;; --jeg-mener-det) TILSTAND=deploy ;; --efter) TILSTAND=efter ;;
+    fortryd-ddl) TILSTAND=fortryd-toerloeb ;;
+    *) brug ;;
+  esac
+elif (( $# == 2 )); then
+  if [[ $1 == fortryd-ddl && $2 == --jeg-mener-det ]]; then TILSTAND=fortryd
+  elif [[ $1 == --generalproeve && -n $2 && $2 != -* ]]; then TILSTAND=generalproeve; DUMP=$2
+  else brug; fi
+else brug; fi
+
+# Testflaget skal være præcis 1 eller helt usat; alt andet (true, yes, 0, tom streng …) er en fejl, aldrig et fald til prod.
+TEST=0
+if [[ -n ${E1_DDL_TEST+x} ]]; then
+  [[ $E1_DDL_TEST == 1 ]] || { print -u2 "STOP E1_TESTFLAG: E1_DDL_TEST skal være 1 eller usat; intet kørt"; exit 2; }
+  [[ -n ${E1_DDL_PRIVAT_ROD:-} ]] || { print -u2 "STOP E1_TESTFLAG: testtilstand kræver E1_DDL_PRIVAT_ROD"; exit 2; }
+  TEST=1; UD=$E1_DDL_PRIVAT_ROD/redaktion-etape1
+else
+  [[ -z ${E1_DDL_PRIVAT_ROD+x} ]] || { print -u2 "STOP E1_TESTFLAG: E1_DDL_PRIVAT_ROD er sat uden E1_DDL_TEST=1 — test eller prod?"; exit 2; }
+  UD=$HOME/.private/redaktion-etape1
+fi
+
+REPO=${0:A:h:h:h}
+[[ -f $REPO/db-migrations.sql && -f $REPO/db-verify.sql && -f $REPO/tools/redaktion-etape1-ddl/koer-blok.zsh ]] \
+  || stop E1_CHECKOUT "scriptet ligger ikke i et checkout af repoet"
+T=$(mktemp -d)
+ryd_op() {
+  (( ! RYDDET )) || return 0
+  RYDDET=1
+  trap '' INT TERM HUP
+  rm -rf "$T"
+  if [[ -n $HALV && -e $HALV ]]; then
+    mv -f "$HALV" "$HALV.ufuldstaendig"
+    print -- "HUSK: backuppen blev ikke færdig. Den halve fil hedder nu $HALV.ufuldstaendig og kan rumme oplysninger om nulevende. Brug den ikke"
+  fi
+  [[ $TILSTAND != generalproeve ]] || (( GP_OK )) || print -u2 -- "STOP generalproeve: prod er ikke rørt. Udrul IKKE. Vis linjerne${GPDB:+, og slet kopien}"
+  [[ -z $GPDB ]] || print -- "HUSK: kopien $GPDB ligger stadig på maskinen og rummer oplysninger om nulevende. Slet den, når tallene er noteret:
+dropdb $GPDB"
+}
+# zsh kører ikke EXIT-fælden ved et signal, og heller ikke altid ved exit inde i en signalfælde; derfor kaldes ryd_op direkte.
+afbrudt() { ryd_op; trap - EXIT; exit $1; }
+faelder() { trap 'afbrudt 130' INT; trap 'afbrudt 143' TERM; trap 'afbrudt 129' HUP; }
+trap ryd_op EXIT
+faelder
+
+# --- 1. udtræk og SHA-256 (før enhver forbindelse); der køres kun de kontrollerede kopier -----------------------------------
+sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+udtraek() {
+  awk -v b="$2" -v e="$3" '$0==b{n++; if(n==1)p=1} p{print} $0==e&&p{p=0; m++} END{if(n!=1||m!=1) exit 1}' "$1" > "$4" \
+    || stop E1_UDTRAEK "»${2#-- }« findes ikke præcis én gang i ${1:t}; intet kørt"
+}
+udtraek $REPO/db-migrations.sql '-- BEGIN redaktion-etape1' '-- END redaktion-etape1' $T/blok.sql
+udtraek $REPO/db-verify.sql '-- BEGIN-VERIFY redaktion-etape1' '-- END-VERIFY redaktion-etape1' $T/enhed.sql
+cp $REPO/tools/redaktion-etape1-ddl/foer.sql $T/foer.sql
+cp $REPO/tools/redaktion-etape1-ddl/maal.sql $T/maal.sql
+cp $REPO/docs/runbooks/2026-12-21-redaktion-etape1-ddl-fortryd.sql $T/fortryd.sql
+for par in blok:$SHA_BLOK foer:$SHA_FOER fortryd:$SHA_FORTRYD enhed:$SHA_ENHED maal:$SHA_MAAL; do
+  [[ "$(sha $T/${par%%:*}.sql)" == ${par#*:} ]] || stop E1_SHA "${par%%:*} har sha256 $(sha $T/${par%%:*}.sql), godkendt ${par#*:}; intet kørt"
+done
+print "OK sha: blok ${SHA_BLOK[1,12]}, foer ${SHA_FOER[1,12]}, fortryd ${SHA_FORTRYD[1,12]}, enhed ${SHA_ENHED[1,12]}, maal ${SHA_MAAL[1,12]}; checkout $(cd $REPO && git rev-parse HEAD 2> /dev/null || print ukendt)"
+
+if [[ $TILSTAND == toerloeb ]]; then
+  print "OK toerloeb: ingen forbindelse oprettet. --jeg-mener-det kører i ÉN transaktion foer.sql, blokken ($(wc -l < $T/blok.sql | tr -d ' ') linjer) og verify-enheden"
+  exit 0
+elif [[ $TILSTAND == fortryd-toerloeb ]]; then
+  print "OK toerloeb fortryd-ddl: ingen forbindelse oprettet. Web skal være rullet tilbage til før PR 3, FØR fortryd-ddl --jeg-mener-det køres"
+  exit 0
+fi
+
+# --- 2. forbindelsen -----------------------------------------------------------------------------------------------------
+kun_lokalt() {
+  local v
+  for v in ${(k)parameters[(I)PG*]}; do [[ "${(P)v}" != *$PROD_ID* ]] || stop E1_IKKE_LOKAL "$v nævner prods projekt-id; denne tilstand er kun lokal"; done
+  for v in PGSERVICE PGSERVICEFILE PGHOSTADDR; do [[ -z "${(P)v:-}" ]] || stop E1_IKKE_LOKAL "$v er sat; kun en lokal socket er tilladt"; done
+  [[ -z "${PGHOST:-}" || ( "$PGHOST" == /* && "$PGHOST" != *,* ) ]] || stop E1_IKKE_LOKAL "PGHOST skal være tom eller en socket-mappe"
+}
+if (( TEST )) || [[ $TILSTAND == generalproeve ]]; then
+  kun_lokalt
+  if [[ $TILSTAND == generalproeve ]]; then export PGDATABASE=postgres; else [[ -n "${PGDATABASE:-}" ]] || stop E1_IKKE_LOKAL "testtilstand kræver PGDATABASE"; fi
+else
+  for v in PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE PGSSLMODE PGSSLROOTCERT PGPASSFILE; do unset $v; done
+  while IFS='=' read -r k v; do
+    v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}
+    case $k in
+      SUPABASE_HOST) export PGHOST=$v;; SUPABASE_PORT) export PGPORT=$v;; SUPABASE_USER) export PGUSER=$v;;
+      SUPABASE_PASSWORD) export PGPASSWORD=$v;; SUPABASE_DB) export PGDATABASE=$v;; SUPABASE_SSLMODE) export PGSSLMODE=$v;;
+    esac
+  done < <(grep -E '^SUPABASE_(HOST|PORT|USER|PASSWORD|DB|SSLMODE)=' ~/.Renviron)
+  : ${PGDATABASE:=postgres}; : ${PGSSLMODE:=require}; export PGDATABASE PGSSLMODE
+  [[ -n "${PGHOST:-}" && -n "${PGUSER:-}" && -n "${PGPASSWORD:-}" ]] || stop E1_FORBINDELSE "SUPABASE_HOST/USER/PASSWORD mangler i ~/.Renviron"
+  [[ "$PGUSER" == *$PROD_ID* || "$PGHOST" == *$PROD_ID* ]] || stop E1_FORBINDELSE "forbindelsen nævner ikke prods projekt-id"
+fi
+unset PGOPTIONS PGHOSTADDR PGSERVICE PGSERVICEFILE
+export PGAPPNAME=redaktion-etape1-ddl PGCLIENTENCODING=UTF8 PGCONNECT_TIMEOUT=20
+mkdir -p "$UD"
+chmod 700 "$UD"
+STEMPEL=$(date -u +%Y%m%d%H%M%S)
+P=(psql -X -q -At -v ON_ERROR_STOP=1 -v VERBOSITY=verbose)
+MILJOE=prod; (( TEST )) && MILJOE=testbase; [[ $TILSTAND != generalproeve ]] || MILJOE='lokal kopi'
+PRAEFIKS=daa-prod; (( TEST )) && PRAEFIKS=daa-test
+# Hvad der gælder efter et ukendt udfald. I generalprøven må teksten ikke sende nogen videre til en kommando mod prod.
+if [[ $TILSTAND == generalproeve ]]; then UKENDT='Det gælder kun kopien'; SE_EFTER='Det gælder kun kopien'
+else
+  UKENDT='UDFALD UKENDT — kør --foer, før noget køres igen (runbookens afsnit »Hvis noget går galt«)'
+  SE_EFTER='Blokken ER lagt på; kør den ikke igen, kør --efter'
+fi
+
+# Kun kendte linjeformer når terminalen: tal, OK-linjer, egne koder (deres tekst nævner kun funktioner og roller) og SQLSTATE.
+tal() { grep -E '^((MAAL|ANTAL) [A-Za-z0-9_.]+ -?[0-9]+([.][0-9]+)?( ms)?|OK .*)$' "$1" || true; }
+koder() {
+  grep -oE '(E1_FOER_|REDAKTION_ETAPE1_FORTRYD_|VERIFY_FAILED: redaktion-etape1).*' "$1" | sort -u | sed 's/^/FEJL /' >&2 \
+    || sed -nE 's/^.*(ERROR|FATAL|PANIC): +([0-9A-Z]{5})(:.*)?$/FEJL SQLSTATE \2/p' "$1" | sort -u >&2
+  ! grep -q 'no rows returned for' "$1" || print -u2 "FEJL E1_MAAL_TOM: målingen fandt ingen redaktør i databasen"
+}
+tabt() { (( $1 == 2 || $1 > 128 )) || grep -qE 'FATAL|connection to server|server closed the connection|could not receive data|SSL SYSCALL|SSL connection' "$2"; }
+
+srv=$(psql -X -At -c "SELECT coalesce(host(inet_server_addr()),'') || '|' || current_setting('server_version_num')::int / 10000 || '|' || current_user" 2> $UD/forbindelse-$STEMPEL.fejl.txt) \
+  || stop E1_FORBINDELSE "kan ikke forbinde til databasen (udskrift $UD/forbindelse-$STEMPEL.fejl.txt)"
+rm -f $UD/forbindelse-$STEMPEL.fejl.txt
+SRV_MAJOR=${${srv#*|}%%|*}
+if [[ $MILJOE != prod ]]; then [[ -z "${srv%%|*}" ]] || stop E1_IKKE_LOKAL "serveren svarer over TCP, ikke en lokal socket"; fi
+print "OK forbindelse: $MILJOE, rolle ${srv##*|}, PostgreSQL $SRV_MAJOR"
+
+# --- 3. byggestenene -----------------------------------------------------------------------------------------------------
+GRAENSER=(-c "SET LOCAL lock_timeout = '2s'" -c "SET LOCAL statement_timeout = '30s'")
+START_TID=(-c "SELECT set_config('e1ddl.start', clock_timestamp()::text, true)")
+slut_tid() {  # <navn>: tiden siden START_TID og de låse ud over læsning, der holdes til COMMIT
+  SLUT_TID=(-c "SELECT 'MAAL $1 ' || round(1000 * extract(epoch FROM clock_timestamp() - current_setting('e1ddl.start')::timestamptz), 1) || ' ms'"
+    -c "SELECT 'ANTAL laas_' || l.mode || '_' || c.relname || ' 1' FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+         WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND l.granted AND l.mode NOT IN ('AccessShareLock', 'RowExclusiveLock', 'RowShareLock')
+           AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace) AND c.relkind IN ('r', 'p', 'v', 'm') ORDER BY 1")
+}
+laes() {  # <navn> <sql-fil> <OK-linjens begyndelse>: én fil i en READ ONLY-transaktion
+  local ud=$UD/$1-$STEMPEL
+  if ! "${P[@]}" -1 -c 'SET TRANSACTION READ ONLY' "${GRAENSER[@]}" -c "SELECT 'ro ' || current_setting('transaction_read_only')" -f $2 > $ud.txt 2> $ud.fejl.txt; then
+    tal $ud.txt; koder $ud.fejl.txt; return 1
+  fi
+  grep -qx 'ro on' $ud.txt || { print -u2 "FEJL E1_IKKE_READ_ONLY: transaktionen var ikke skrivebeskyttet"; return 1; }
+  grep -qhF -- "$3" $ud.txt $ud.fejl.txt || { print -u2 "FEJL E1_OK_MANGLER: $1 nåede ikke sin OK-linje"; return 1; }
+  tal $ud.txt
+}
+enhed() { laes verify$1 $T/enhed.sql 'OK: redaktion-etape1 — ' && print "OK verify: enheden redaktion-etape1 er grøn"; }
+maal() {  # <mærke> <grænse i ms>: maal.sql (sine egne to READ ONLY-transaktioner); sætter LANGSOM og SKAEV
+  local ud=$UD/maal$1-$STEMPEL
+  if ! psql -X -f $T/maal.sql > $ud.txt 2> $ud.fejl.txt; then tal $ud.txt; koder $ud.fejl.txt; return 1; fi
+  tal $ud.txt
+  grep -q '^MAAL historik_person_side1_median ' $ud.txt && grep -q '^ANTAL handling_faa_poster_' $ud.txt || { print -u2 "FEJL E1_OK_MANGLER: målingen er ikke hel"; return 1; }
+  LANGSOM=$(LC_ALL=C awk -v g=$2 '$1=="MAAL" && $2 ~ /^historik_.*_median$/ && $3+0 > g {printf "%s %s ms  ", $2, $3}' $ud.txt)
+  SKAEV=$(awk '$1=="ANTAL" && ($2=="uden_subjekt_ufundet" || $2=="handling_flere_poster" || $2 ~ /^handling_faa_poster_/) && $3 != 0 {printf "%s %s  ", $2, $3}' $ud.txt)
+}
+transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
+  local navn=$1 ud=$UD/$1-$STEMPEL rc=0 t=$EPOCHREALTIME
+  shift
+  trap "print -u2 'STOP E1_UDFALD_UKENDT: afbrudt under $navn. $UKENDT'; afbrudt 1" INT TERM HUP
+  "${P[@]}" -1 "${GRAENSER[@]}" "$@" -c "SELECT 'e1 sidste linje'" > $ud.txt 2> $ud.fejl.txt || rc=$?
+  faelder
+  if (( rc )); then
+    koder $ud.fejl.txt
+    if tabt $rc $ud.fejl.txt; then
+      stop E1_UDFALD_UKENDT "forbindelsen gik tabt under $navn. $UKENDT"
+    fi
+    stop E1_RULLET_TILBAGE "$navn er IKKE gennemført; hele transaktionen er rullet tilbage, og intet er ændret (udskrift $ud.fejl.txt)"
+  fi
+  grep -qx 'e1 sidste linje' $ud.txt || stop E1_UDFALD_UKENDT "$navn nåede ikke sin sidste linje. $UKENDT"
+  tal $ud.txt
+  print "MAAL ${navn//-/_}_hele_turen $(printf '%.0f' $(( (EPOCHREALTIME - t) * 1000 ))) ms"
+}
+laeg_paa() {  # <navn>: foer.sql, blokken og verify-enheden i én transaktion
+  slut_tid blok
+  transaktion $1 -f $T/foer.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/enhed.sql
+  grep -qF 'OK: redaktion-etape1 — ' $UD/$1-$STEMPEL.fejl.txt || stop E1_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
+}
+rul_tilbage() {  # <navn>: tilbagerulningen og foer.sql i én transaktion
+  slut_tid fortryd
+  transaktion $1 "${START_TID[@]}" -f $T/fortryd.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/foer.sql
+  grep -oE 'REDAKTION_ETAPE1_FORTRYD: [0-9]+' $UD/$1-$STEMPEL.fejl.txt | sed 's/REDAKTION_ETAPE1_FORTRYD: /ANTAL tabte_handlingsnoegler /'
+}
+
+# --- 4. tilstandene ------------------------------------------------------------------------------------------------------
+case $TILSTAND in
+  foer)
+    laes foer $T/foer.sql 'OK foer: ' || stop E1_FOER "før-målingen er ikke grøn; intet er ændret (udskrift $UD/foer-$STEMPEL.fejl.txt)"
+    # Er der gemt noget siden den nyeste backup? Tallene fra --backup står i <dumpfil>.antal.
+    a=($UD/$PRAEFIKS-*-foer-redaktion-etape1.dump.antal(NOn))
+    if (( ! $#a )) || [[ ! -f ${a[1]%.antal} ]]; then print "BEMÆRK E1_INGEN_BACKUP: der er ingen backup fra --backup; tag en, før blokken lægges på"
+    elif cmp -s $a[1] <(grep '^ANTAL change_' $UD/foer-$STEMPEL.txt); then print "OK backup_passer: der er ikke gemt noget siden ${${a[1]:t}%.antal}"
+    else print "BEMÆRK E1_NYE_DATA: der er gemt noget siden ${${a[1]:t}%.antal}; tag en ny backup, før blokken lægges på"; fi
+    ;;
+
+  deploy)
+    laeg_paa udrulning
+    print "OK udrulning: blokken redaktion-etape1 er i $MILJOE, og verify-enheden er grøn. Næste:"
+    print -r -- "$KALD --efter"
+    ;;
+
+  efter)
+    enhed '' || stop E1_EFTER "verify-enheden er ikke grøn i $MILJOE (udskrift $UD/verify-$STEMPEL.fejl.txt)"
+    maal '' $GRAENSE_PROD || stop E1_EFTER "målingen stoppede; verify-enheden ovenfor er grøn, og intet er ændret (udskrift $UD/maal-$STEMPEL.fejl.txt)"
+    [[ -z $LANGSOM ]] || print "BEMÆRK E1_LANGSOM: over $GRAENSE_PROD ms: ${LANGSOM}— PR 2 bliver stående, men PR 3 merges ikke, før det er rettet"
+    [[ -z $SKAEV ]] || print "BEMÆRK E1_TAL: ikke 0: ${SKAEV}— PR 2 bliver stående, men tallene afgøres før PR 3 (runbookens afsnit 3)"
+    print "OK efter: blokken er på plads i $MILJOE"
+    ;;
+
+  fortryd)
+    rul_tilbage fortryd-ddl
+    print "OK fortryd-ddl: blokken er fjernet fra $MILJOE; foer.sql er grøn igen (a76db943)"
+    ;;
+
+  backup)
+    f=$UD/$PRAEFIKS-$STEMPEL-foer-redaktion-etape1.dump
+    dump_major=$(pg_dump --version | awk '{split($3, v, "."); print v[1]}')
+    (( dump_major >= SRV_MAJOR )) || stop E1_BACKUP "pg_dump er version $dump_major, serveren $SRV_MAJOR — installér PostgreSQL $SRV_MAJOR's klient"
+    [[ $MILJOE != prod || "${PGPORT:-5432}" == 5432 ]] || stop E1_BACKUP "backup kræver Supabases session pooler (port 5432)"
+    antal=$("${P[@]}" -1 -c 'SET TRANSACTION READ ONLY' -c "SELECT 'ANTAL change_set ' || count(*) FROM public.change_set" \
+      -c "SELECT 'ANTAL change_event ' || count(*) FROM public.change_event" 2> $UD/backup-$STEMPEL.fejl.txt) || stop E1_BACKUP "kan ikke tælle ændringssæt; der er ingen backup (udskrift $UD/backup-$STEMPEL.fejl.txt)"
+    HALV=$f
+    pg_dump -Fc -f "$f" 2>> $UD/backup-$STEMPEL.fejl.txt || stop E1_BACKUP "pg_dump fejlede; der er ingen backup (udskrift $UD/backup-$STEMPEL.fejl.txt)"
+    pg_restore -l "$f" > /dev/null 2>> $UD/backup-$STEMPEL.fejl.txt || stop E1_BACKUP "dumpet kan ikke læses igen; brug det ikke"
+    HALV=''
+    chmod 600 "$f"
+    print -r -- "$antal" > $f.antal
+    print "OK backup: $f"
+    print "ANTAL backup_byte $(stat -f %z "$f")"
+    print "OK backup_sha256: $(sha "$f")"
+    print "Næste:"
+    print -r -- "$KALD --generalproeve ${(q)f}"
+    ;;
+
+  generalproeve)
+    [[ -f $DUMP && -r $DUMP ]] || stop E1_GP_DUMP "dumpfilen findes ikke: $DUMP"
+    DUMP=${DUMP:A}
+    [[ $DUMP != $REPO/* ]] || stop E1_GP_DUMP "dumpfilen ligger i repoet; dumps må kun ligge uden for det"
+    pg_restore -l "$DUMP" > /dev/null 2> $UD/gp-dump-$STEMPEL.fejl.txt || stop E1_GP_DUMP "filen kan ikke læses som et dump (pg_dump -Fc)"
+    [[ "$("${P[@]}" -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role', 'postgres')")" == 4 ]] \
+      || stop E1_GP_ROLLER "rollerne anon, authenticated, service_role og postgres skal findes lokalt (runbookens afsnit »Hvis noget går galt«)"
+    fri=$(df -m "$("${P[@]}" -c 'SHOW data_directory')" | awk 'NR==2 {print $4}')
+    print "ANTAL fri_disk_mb $fri"
+    (( fri >= FRI_MB )) || stop E1_GP_PLADS "generalprøven kræver mindst $FRI_MB MB fri disk; intet kørt"
+
+    navn=e1_gp_$STEMPEL; (( ! TEST )) || navn=e1_gptest_$STEMPEL
+    # Navnet vises og huskes, før kopien oprettes, så en afbrudt prøve altid fortæller, hvad der skal slettes.
+    print "OK kopi_navn: $navn"
+    GPDB=$navn
+    createdb $navn 2> $UD/gp-createdb-$STEMPEL.fejl.txt || { GPDB=''; stop E1_GP_KOPI "kan ikke oprette $navn"; }
+    export PGDATABASE=$navn
+    # En fejl må ikke skrive data fra kopien i den lokale Postgres-log, hverken teksten eller sætningen. Gælder fra næste forbindelse.
+    for g in log_min_messages=panic log_min_error_statement=panic log_statement=none log_min_duration_statement=-1 log_min_duration_sample=-1 \
+             log_duration=off log_transaction_sample_rate=0 log_parameter_max_length_on_error=0; do
+      "${P[@]}" -c "ALTER DATABASE $navn SET ${g%%=*} = '${g#*=}'" 2>> $UD/gp-createdb-$STEMPEL.fejl.txt || stop E1_GP_LOG "logningen kunne ikke slås fra på kopien"
+    done
+    [[ "$("${P[@]}" -c "SELECT current_setting('log_min_messages') || current_setting('log_min_error_statement') || current_setting('log_statement')")" == panicpanicnone ]] \
+      || stop E1_GP_LOG "logningen kunne ikke slås fra på kopien"
+
+    # Et Supabase-dump giver fejl i Supabases egne skemaer (9 den 20/12), og pg_restore slutter da med en fejlkode. Det er kun en
+    # fejl, når den rører public eller private. »COPY failed« nævner tabellen uden skema og slås derfor op.
+    f=$UD/gp-restore-$STEMPEL.fejl.txt
+    rc=0
+    LC_ALL=C pg_restore --no-owner -d $navn "$DUMP" > /dev/null 2> $f || rc=$?
+    # 0 = ingen fejl; 1 med linjen »errors ignored on restore« = nået til ende. Et dræbt pg_restore slutter også med 1, men uden den.
+    (( rc == 0 )) || { (( rc == 1 )) && grep -q '^pg_restore: warning: errors ignored on restore: ' $f; } \
+      || stop E1_GP_RESTORE "kopien er ikke hel: pg_restore nåede ikke til ende, exit $rc (udskrift $f)"
+    print "ANTAL restore_fejl $(grep -c '^pg_restore: error:' $f || true)"
+    ! grep -qE '(^|[^A-Za-z0-9_])"?(public|private)"?\."?[a-z_]' $f || stop E1_GP_RESTORE "kopien er ikke hel: en fejl rører public eller private (udskrift $f)"
+    for tb in $(grep -oE 'COPY failed for table "[a-z0-9_]+"' $f | cut -d'"' -f2 | sort -u); do
+      [[ "$("${P[@]}" -c "SELECT coalesce(to_regclass('public.$tb'), to_regclass('private.$tb')) IS NULL")" == t ]] || stop E1_GP_RESTORE "kopien er ikke hel: data mangler i en tabel i public eller private (udskrift $f)"
+    done
+    # I prod giver postgres' standardret service_role EXECUTE på nye funktioner i public (målt 21/12). Kopiens funktioner oprettes af
+    # den lokale bruger, som ikke har den; uden linjen ville prøven ikke vise, om blokken og tilbagerulningen lukker for den.
+    "${P[@]}" -c 'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO service_role'
+    "${P[@]}" -c 'ANALYZE' 2> $UD/gp-analyze-$STEMPEL.fejl.txt || stop E1_GP_KOPI "ANALYZE fejlede på kopien"
+    print "ANTAL kopi_mb $("${P[@]}" -c "SELECT pg_database_size(current_database()) / 1048576")"
+    print "OK kopi: $navn er indlæst, og Postgres-loggen er slået fra på den"
+
+    laes gp-foer $T/foer.sql 'OK foer: ' || stop E1_FOER "kopien står ikke, som blokken forventer (udskrift $UD/gp-foer-$STEMPEL.fejl.txt)"
+    laeg_paa gp-blok
+    enhed -gp1 || stop E1_GP "verify-enheden er ikke grøn på kopien"
+    maal -gp $GRAENSE_KOPI || stop E1_GP "målingen stoppede på kopien (udskrift $UD/maal-gp-$STEMPEL.fejl.txt)"
+    rul_tilbage gp-fortryd
+    print "OK tilbagerulning: kopien er som før blokken"
+    laeg_paa gp-blok-igen
+    enhed -gp2 || stop E1_GP "verify-enheden er ikke grøn efter blok, tilbagerulning og blok"
+    print "ANTAL kopi_mb_efter $("${P[@]}" -c "SELECT pg_database_size(current_database()) / 1048576")"
+    [[ -z $SKAEV ]] || print "BEMÆRK E1_TAL: ikke 0: ${SKAEV}— det hindrer ikke PR 2, men tallene afgøres før PR 3 (runbookens afsnit 3)"
+    gp=($UD/gp-(blok|fortryd|blok-igen)-$STEMPEL.txt)
+    laase=$(cat $gp | grep '^ANTAL laas_' | grep -vxE 'ANTAL laas_[A-Za-z]+_change_set 1' | sort -u | awk '{printf "%s  ", $2}' || true)
+    blok=$(cat $gp | LC_ALL=C awk -v g=$GRAENSE_BLOK '$1=="MAAL" && $2=="blok" && $3+0 > g {printf "%s ms  ", $3}')
+    [[ -z $laase ]] || print -u2 "STOP E1_LAASE: andre tabeller end change_set er låst til COMMIT: $laase"
+    [[ -z $blok ]] || print -u2 "STOP E1_BLOK_LANGSOM: blokken tog over $GRAENSE_BLOK ms på kopien: $blok"
+    [[ -z $LANGSOM ]] || print -u2 "STOP E1_LANGSOM: over $GRAENSE_KOPI ms på kopien: ${LANGSOM}— historikken skal gøres hurtigere først"
+    [[ -z $laase$blok$LANGSOM ]] || exit 1
+    GP_OK=1
+    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_BLOK ms, låser kun change_set, og historikken er under $GRAENSE_KOPI ms"
+    ;;
+esac

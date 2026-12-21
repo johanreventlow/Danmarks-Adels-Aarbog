@@ -19,7 +19,7 @@ function oplysning(over: Partial<Oplysning> = {}): Oplysning {
 function felt(over: Partial<FeltEvidens> = {}, o: Oplysning = oplysning()): FeltEvidens {
   return {
     felt: 'foedt', faktatype: 'fødsel', factId: 11315, konklusionAssertionId: 13833,
-    oplysninger: [o], uenig: false, ...over,
+    oplysninger: [o], uenig: false, stedId: null, stedNavn: null, ...over,
   };
 }
 

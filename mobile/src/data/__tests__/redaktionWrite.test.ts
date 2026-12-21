@@ -298,6 +298,14 @@ describe('tilfoejEjerforhold (#749)', () => {
   test('oversaetFejl bruger godsFejlTekst', () => {
     expect(oversaetFejl('EJERFORHOLD_CITAT_TOMT: bogens ordlyd mangler')).toBe('Bogens ordlyd mangler.');
   });
+  test('oversaetFejl: bogens udsagn og ændret-imens, fuld PostgREST-besked (#552)', () => {
+    expect(oversaetFejl('RELATION_BOGENS_UDSAGN: Bogens udsagn slettes ikke. Er det læst forkert, rettes det.'))
+      .toBe('Bogens udsagn slettes ikke. Er det læst forkert, rettes det.');
+    expect(oversaetFejl('STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det'))
+      .toBe('Stedet er ændret af en anden, siden du åbnede det.');
+    expect(oversaetFejl('GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det'))
+      .toBe('Godset er ændret af en anden, siden du åbnede det.');
+  });
 });
 
 test('sletRelation uden relationId → null', () => {
@@ -834,5 +842,30 @@ describe('buildRpcCall — #558 de fem ekstra oplysningstyper', () => {
       vaerdi: 'Opdigtet', payload: { dateRaw: 's.å.' } });
     expect(c!.args.p_date_raw).toBe('s.å.');
     expect(c!.args.p_date_min).toBeUndefined();
+  });
+});
+
+describe('buildRpcCall — flytFaktaSted (#775)', () => {
+  it('bygger red_flyt_fakta_sted med literal args', () => {
+    expect(buildRpcCall({ art: 'flytFaktaSted', subjektType: 'place', subjektId: '202',
+      payload: { factIds: ['90311'], tilId: '202', navneform: 'Kapellet', detalje: null } } as never)).toEqual({
+      fn: 'red_flyt_fakta_sted',
+      args: { p_fact_ids: [90311], p_til: 202, p_navneform: 'Kapellet', p_detalje: null },
+    });
+  });
+  it('ugyldigt id, tom liste eller over 200 fakta → null', () => {
+    const base = { art: 'flytFaktaSted', subjektType: 'place', subjektId: '202' };
+    expect(buildRpcCall({ ...base, payload: { factIds: ['x'], tilId: '202', navneform: null, detalje: null } } as never)).toBeNull();
+    expect(buildRpcCall({ ...base, payload: { factIds: [], tilId: '202', navneform: null, detalje: null } } as never)).toBeNull();
+    expect(buildRpcCall({ ...base, payload: { factIds: ['1'], tilId: '0', navneform: null, detalje: null } } as never)).toBeNull();
+    expect(buildRpcCall({ ...base, payload: { factIds: Array.from({ length: 201 }, (_, i) => String(i + 1)), tilId: '2', navneform: null, detalje: null } } as never)).toBeNull();
+  });
+  it('PLACE-fejl oversættes til dansk', () => {
+    expect(oversaetFejl('PLACE_7B_LAAST: noget')).toMatch(/import/);
+    expect(oversaetFejl('PLACE_RELATIV: x')).toMatch(/relativ henvisning/);
+  });
+  it('PLACE_DETALJE_KONFLIKT og PLACE_DETALJE_UDENFOR_ORDLYD oversættes som på web', () => {
+    expect(oversaetFejl('PLACE_DETALJE_KONFLIKT: x')).toBe('Detaljen kan ikke forenes med en eksisterende navneform.');
+    expect(oversaetFejl('PLACE_DETALJE_UDENFOR_ORDLYD: x')).toBe('Detaljen skal stå i navneformen. Vælg et udsnit af ordlyden.');
   });
 });

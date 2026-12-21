@@ -78,12 +78,6 @@ udsnit db-migrations.sql "-- BEGIN import-fortryd-l1b" "-- END import-fortryd-l1
   fail "fortryd-blokken mangler eller er dubleret"
 q "$dbp" -1 -f "$tmp/deploy-fortryd.sql"
 q "$dbp" -1 -f "$tmp/deploy-fortryd.sql"
-# schema.sql rummer også red_opret_foraeldrefamilie (blokken red-opret-foraeldrefamilie, lagt efter prods commit); læg den oven på,
-# før kataloget sammenlignes med den friske base.
-udsnit db-migrations.sql "-- BEGIN red-opret-foraeldrefamilie" "-- END red-opret-foraeldrefamilie" > "$tmp/deploy-foraeldrefamilie.sql" ||
-  fail "blokken red-opret-foraeldrefamilie mangler eller er dubleret"
-q "$dbp" -1 -f "$tmp/deploy-foraeldrefamilie.sql"
-q "$dbp" -1 -f "$tmp/deploy-foraeldrefamilie.sql"
 groen "$dbp"
 katalog "$dbp" "$tmp/tredje"
 bash tests/sql/check-catalog-parity.sh "$tmp/frisk" "$tmp/tredje"
