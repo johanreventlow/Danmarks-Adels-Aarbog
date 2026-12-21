@@ -122,6 +122,14 @@ describe('oversaetFejl for godsfunktionerne', () => {
       .toBe('Gods 12 har et narrativ, som ikke kan flyttes ved en sammenlægning; flyt eller fjern den først.');
     expect(oversaetFejl('KILDE_FINDES_IKKE: kilde 99 findes ikke')).toBe('Kilde 99 findes ikke.');
   });
+  it('bogens udsagn og ændret-imens, samme tekst som mobilen (#552)', () => {
+    expect(oversaetFejl('RELATION_BOGENS_UDSAGN: Bogens udsagn slettes ikke. Er det læst forkert, rettes det.'))
+      .toBe('Bogens udsagn slettes ikke. Er det læst forkert, rettes det.');
+    expect(oversaetFejl('STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det'))
+      .toBe('Stedet er ændret af en anden, siden du åbnede det.');
+    expect(oversaetFejl('GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det'))
+      .toBe('Godset er ændret af en anden, siden du åbnede det.');
+  });
 });
 
 describe('opretPerson (#553)', () => {
