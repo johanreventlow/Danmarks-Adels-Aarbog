@@ -52,6 +52,52 @@ partnere, sorteret (invariant 8). Navne hentes altid via modellen/`personNavn`, 
 6. **Mobil**: kortfanens ark (`StedIndholdVisning` / `mobile/src/data/kort.ts`) får vielsesrækken som i 1. Mobilens
    livsrejse viser allerede detaljer (Alert med »viet med X«) og ændres ikke. Besiddelseskortet ændres ikke.
 
+## Afgørelser efter Opus' spec-review (22/12) — går forud for afsnittet ovenfor ved uenighed
+
+R1. **Vielsesrækkens nøgle er de sorterede `partnere`** (samme nøgle som fletningen i `kortSteder.ts` `deltager`),
+    med `unionId` som reserve, når der ikke er to partnere. Samme par gift to gange på samme sted = én række (år-spænd
+    fra begge). Præciseringen matches på samme nøgle. Test med samme par og to `unionId` på samme sted — på web
+    og mobil, så de viser det samme.
+R2. **Rækkerne bygges af `sted.punkter`**; `sted.begivenheder` bruges kun til præciseringen (den findes kun, når et
+    punkt på stedet har `detalje`).
+R3. **Escape:** boksens og rammens Escape-håndtering kalder `e.preventDefault()`; `MapLightbox`'s window-lytter
+    ignorerer hændelser med `e.defaultPrevented`. Første Escape lukker boksen (både med fokus i boksen og på kortet),
+    anden lukker lightboxen. Test begge.
+R4. **Privatliv:** ægtefællen tages **kun** fra `p.partnere` (de synlige), aldrig fra `model.unionById`. Har en vielse
+    ingen anden synlig partner end fokuspersonen, står der »Viet« + år uden navn og uden link. Uden fokus og med én
+    synlig partner: personrække som i dag. Test.
+R5. **Navne i lightboxen:** `ExpandableMiniMap` og `MapLightbox` får også `personNavn`, sat af `PersonSide` fra
+    modellen (samme opslag som `OverviewMapView`).
+R6. **Mobil er additiv:** `BegivenhedLinje`, `begivenhedLinjer` og `livsrejseBegivenheder` ændres ikke (livsrejse-
+    Alerten læser dem). `StedIndhold` får et nyt felt `vielser` (bygget i `mobile/src/data/kort.ts` af de samme rå
+    punkter, nøgle = sorterede synlige partnere); arket viser vielsesrækker derfra og udelader vielsen fra
+    personlinjerne i visningen (en personlinje, der kun havde vielsen, vises ikke). `antalPersoner` uændret.
+    Regressionstest af `livsrejseBegivenheder` og `begivenhedsTekst`. Lokal kopi gemmer `Geo`, ikke dette — ingen
+    formatændring.
+R7. **To implementeringer** (kernens `kortStedRaekker` til web; mobilens `kort.ts` til arket), holdt ens af det delte
+    testtilfælde i R1.
+R8. **Tilgængelighed:** web: vielsesrækken er `<div role="group" aria-label="Vielse 1783: X og Y">` med to `<button>`.
+    Mobil: ingen `accessible` på forælder-`View`; hver `Pressable` får sin egen etiket (»Vielse 1783: X, gift med Y«).
+R9. **`kortStedDeltagere`** erstattes af `kortStedRaekker` i boks og genvej og slettes, hvis den bliver død; ret dens
+    tests. Seglet viser fortsat 2 for et ægtepar, boksen én række — accepteret.
+R10. Beslutningen »ren betragter« findes kun som kommentar (`MapLightbox.tsx:5-6`, `GeoMap.tsx:223`): ny linje i
+    `docs/decisions.md` og ret begge kommentarer.
+R11. **Fokus:** livsrejsen (`geo.byPerson[focusId]`) indeholder kun personens egne begivenheder og vielser med
+    personen; `fokusPersonId` er den kanoniske id, `lifeJourney` bruger. Personrækker for andre forekommer ikke, men
+    koden må gerne håndtere dem som almindelige rækker.
+R12. **Navnerækkefølge i vielsesrækken:** alfabetisk efter visningsnavn (`localeCompare(…, 'da')`); i fokus står
+    ægtefællen alene. `kortStedRaekker` tager en navne-callback til sortering og rækkefølge.
+R13. **År:** spændet fra `p.aar` som boksen i dag.
+R14. **Tekster:** kernen eksporterer mobilens verber uændret (`født, døbt, død, begravet, bisat, viet, gods`) som
+    `BEGIVENHED_VERBUM`; mobil importerer dem (byte-identiske tekster). Web sætter stort begyndelsesbogstav: fokus-
+    rækker »Født«, »Død«, vielse »Viet med <ægtefælle>«.
+R15. Lightboxens eksisterende liste over begivenheder med præcisering bevares uændret (e2e
+    `web/e2e/steder-detalje.spec.ts` afhænger af den).
+R16. **Hop til anden person:** `onVaelgPerson` i lightboxen kalder `onClose()` og navigerer i samme handler (samme
+    tick); `PersonSide` er keyed på `focusId`, så fokus lander på den nye sides normale startpunkt.
+R17. Godssidens minikort (`EstatesView.tsx:177`) sender ingen `fokusPersonId`/`onVaelgPerson` og reagerer fortsat
+    ikke på klik — test det. Grå (udaterede) steder får samme rækker.
+
 ## Krav
 
 - Rækken er ikke én `<button>`, når den har to links (ugyldig HTML): web bruger en beholder med to knapper, mobil to
