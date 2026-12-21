@@ -5,11 +5,12 @@
 import { MAANED_KORT, maanedNummer } from './factEquality';
 import { gyldigDag } from './relativeDates';
 
-// Livsdatotegnene siger det samme som feltets etiket og udelades, når datoen forstås.
-const TEGN = /^(?:[*†⚭]\s*)+/u;
+// Et livsdatotegn siger det samme som feltets etiket og udelades, når datoen forstås. Kun ét: står der to (»*†«),
+// ved vi ikke, hvad datoen gælder.
+const TEGN = /^[*†⚭]\s*/u;
 
 // Kildens forbehold oversættes, men fjernes aldrig. Lange former står før korte, og »o« kræver punktum.
-const FORBEHOLD = /^(?:(omkring|omkr|circa|ca|abt|efter|eft|aft|bef|før|senest|tidligst)(?!\p{L})\.?|(o)\.)\s*/iu;
+const LEDENDE_FORBEHOLD = /^(?:(omkring|omkr|circa|ca|abt|efter|eft|aft|bef|før|senest|tidligst)(?!\p{L})\.?|(o)\.)\s*/iu;
 const FORBEHOLD_VIST: Record<string, string> = {
   abt: 'ca.', ca: 'ca.', circa: 'ca.', omkr: 'ca.', omkring: 'ca.', o: 'ca.',
   aft: 'efter', eft: 'efter', efter: 'efter', bef: 'før', før: 'før', senest: 'senest', tidligst: 'tidligst',
@@ -34,12 +35,15 @@ const KERNER: readonly [RegExp, (m: RegExpExecArray) => string | null][] = [
 ];
 
 function helDato(tekst: string): string | null {
-  const f = FORBEHOLD.exec(tekst);
+  const f = LEDENDE_FORBEHOLD.exec(tekst);
+  // »iu« lader fx »ſ« passe til »s«, så mønstret kan fange et ord, tabellen ikke kender; så vises teksten ordret.
+  const forbehold = f ? FORBEHOLD_VIST[(f[1] ?? f[2]).toLowerCase()] : null;
+  if (f && !forbehold) return null;
   const kerne = f ? tekst.slice(f[0].length) : tekst;
   for (const [moenster, byg] of KERNER) {
     const m = moenster.exec(kerne);
     const vist = m ? byg(m) : null;
-    if (vist != null) return f ? `${FORBEHOLD_VIST[(f[1] ?? f[2]).toLowerCase()]} ${vist}` : vist;
+    if (vist != null) return forbehold ? `${forbehold} ${vist}` : vist;
   }
   return null;
 }

@@ -31,5 +31,6 @@ describe('visDato', () => {
     '3 Juni 1977/78', '1708-1712', '-1353', '(-1358)', '21-22 April 1644', '21.–22. April 1644', '31. april 1500',
     '29 FEB 1701', '03.13.1977', 'ung', '† lille', 's.d.', '10. s.m.', '6 Febr. s. A.', '…', '',
     'BET 1700 AND 1705', 'kort før 1761',
+    'ſenest 1414', 'tidligſt 1414', '* † 1767', '*† 1767',
   ])('ordret: %j', (raw) => expect(visDato(raw)).toBe(raw));
 });

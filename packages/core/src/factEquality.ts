@@ -22,7 +22,7 @@ export const MAANED_KORT: readonly string[] = [
   'jan.', 'feb.', 'marts', 'april', 'maj', 'juni', 'juli', 'aug.', 'sept.', 'okt.', 'nov.', 'dec.',
 ];
 
-// Månedens nummer (1-12) for et dansk månedsnavn eller en forkortelse (»febr.«, »Maj«), ellers null.
+// Månedens nummer (1-12) for et dansk eller engelsk månedsnavn eller en forkortelse (»febr.«, »Maj«), ellers null.
 export function maanedNummer(ord: string): number | null {
   const w = ord.toLowerCase().replace(/\.$/, '');
   return Object.prototype.hasOwnProperty.call(MAANEDER, w) ? Number(MAANEDER[w]) : null;
