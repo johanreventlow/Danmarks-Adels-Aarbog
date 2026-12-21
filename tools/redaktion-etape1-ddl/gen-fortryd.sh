@@ -121,12 +121,17 @@ cat <<SQL
 --
 -- KØRES I ÉN TRANSAKTION: psql -X -1 -v ON_ERROR_STOP=1 -f <denne fil>. Så ruller enhver fejl alt tilbage, og intet står halvt.
 -- Filen har ingen BEGIN/COMMIT og stopper før den første ændring, hvis den ikke køres i en transaktion.
+-- KUN MED PSQL: første linje er en psql-kommando, så filen kan ikke køres gennem MCP (supabase-write) eller Supabases SQL-editor.
+-- Projektejerens vej er zsh tools/redaktion-etape1-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det.
 --
 -- DATATAB: DROP COLUMN handling_noegle sletter de handlingsnøgler, der er gemt siden udrulningen; blokken kan lægges på igen,
 -- men nøglerne kommer ikke tilbage. Ændringssættene selv og historikken i change_event røres ikke. Antallet skrives ud.
+-- Sæt fra red_publicer_udgave, der er skrevet efter udrulningen, beholder kilden som subjekt; før udrulningen havde de intet subjekt.
 -- KLIENTEN: web fra PR 3 kalder red_historik, red_min_handling, red_relation_oprindelse og de nye parametre på
 -- red_saet_estate og red_placer_sted. Rul web tilbage FØR denne fil, ellers fejler de kald.
--- LÅSE: change_set låses ACCESS EXCLUSIVE fra start til COMMIT (højst 2 s ventetid, ellers 55P03 og intet ændret).
+-- LÅSE: change_set låses ACCESS EXCLUSIVE fra start til COMMIT (højst 2 s ventetid, ellers 55P03 og intet ændret). Låsen tages FØR
+-- drift-vagten, så også en kørsel, vagten afviser, kan holde andre skrivere og læsere af change_set i kø: op til 2 s, mens den
+-- venter på låsen, og derefter så længe vagten varer.
 --
 -- Stopper med ERRCODE 55000, uden at noget er ændret:
 --   REDAKTION_ETAPE1_FORTRYD_TRANSAKTION  filen køres ikke i én transaktion
