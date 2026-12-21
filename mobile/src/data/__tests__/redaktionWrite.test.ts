@@ -298,6 +298,14 @@ describe('tilfoejEjerforhold (#749)', () => {
   test('oversaetFejl bruger godsFejlTekst', () => {
     expect(oversaetFejl('EJERFORHOLD_CITAT_TOMT: bogens ordlyd mangler')).toBe('Bogens ordlyd mangler.');
   });
+  test('oversaetFejl: bogens udsagn og ændret-imens, fuld PostgREST-besked (#552)', () => {
+    expect(oversaetFejl('RELATION_BOGENS_UDSAGN: Bogens udsagn slettes ikke. Er det læst forkert, rettes det.'))
+      .toBe('Bogens udsagn slettes ikke. Er det læst forkert, rettes det.');
+    expect(oversaetFejl('STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det'))
+      .toBe('Stedet er ændret af en anden, siden du åbnede det.');
+    expect(oversaetFejl('GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det'))
+      .toBe('Godset er ændret af en anden, siden du åbnede det.');
+  });
 });
 
 test('sletRelation uden relationId → null', () => {
