@@ -1711,7 +1711,8 @@ BEGIN
       ('sted_opret + sted_flyt_fakta', $q$SELECT public.red_opret_sted('Eksempelkjærene', 'by'); SELECT public.red_flyt_fakta_sted(ARRAY[-55841]::bigint[], -55803)$q$),
       ('sted_sammenlaeg + sted_flyt_fakta', $q$SELECT public.red_sammenlaeg_sted(-55802, -55803); SELECT public.red_flyt_fakta_sted(ARRAY[-55842]::bigint[], -55803)$q$),
       ('kort_placer_gods + kort_placer_sted', $q$SELECT public.red_placer_gods(-55804, 55.5, 10.5, 'sikker'); SELECT public.red_placer_sted(-55801, 55.6, 10.6, 'sikker')$q$)) v(gren, kald) LOOP
-    PERFORM pg_temp.th_lig(private.historik_handling(pg_temp.th_som(r.kald)), NULL, format('ceremoni_uden_handling (%s)', r.gren));
+    v_cs := pg_temp.th_som(r.kald);  -- for sig: i samme udtryk ville opslaget se basen før skrivningen og altid svare NULL
+    PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, format('ceremoni_uden_handling (%s)', r.gren));
   END LOOP;
 END
 $loft$;
