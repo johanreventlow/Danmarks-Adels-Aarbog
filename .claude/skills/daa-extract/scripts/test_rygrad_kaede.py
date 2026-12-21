@@ -38,6 +38,7 @@ GATE_FIL = "kandidatgate_eksport.sql"
 @pytest.fixture(autouse=True)
 def _miljoe(monkeypatch):
     monkeypatch.setenv("DAA_REIMPORT_ACTOR_ID", ACTOR)
+    monkeypatch.setattr(rc, "GATE_REGISTRERING_UNDERSTOETTET", True)   # K2: testene af registreringen forudsætter DDL'en; vagten har egne tests
 
     def fake(e, a, p):   # trivial bygger: payloaden er grundlaget (id-feltet står deri)
         return dict(e["grundlag"])
@@ -743,6 +744,36 @@ def test_gaten_fryses_foer_registreringen_og_registreringen_gentages_til_den_lyk
     m.koer("apply", Runner(), p)
     assert [n for n, _ in p.kald].count("write-candidates.sql") == antal   # registreret: ikke igen
     assert all(re.fullmatch(r"[^\x00-\x1f]+", v["cand_file"]) for n, v in p.kald if n == "write-candidates.sql")
+
+
+def test_k2_registreringen_staar_bag_vagten_og_gaten_fryses_til_en_genkoersel(tmp_path, monkeypatch):
+    """K2: uden resternes DDL stopper kæden med venter_paa_ddl, før serveren kaldes; en genkørsel efter DDL'en registrerer den frosne gate."""
+    monkeypatch.setattr(rc, "GATE_REGISTRERING_UNDERSTOETTET", False)
+    m = Miljoe(tmp_path)
+    log: list = []
+    res = m.koer("apply", Runner(), Psql(IMPORT_ID, log=log))
+    assert res["status"] == "venter_paa_ddl" and rc.EXIT[res["status"]] == 12 and res["stoppet_ved"] == "klynge-a", res
+    assert res["fejl"].startswith("KAEDE_DDL_IKKE_I_PROD")
+    assert "write-candidates.sql" not in [e[0] for e in log]                       # intet til serveren
+    k1 = _frossen(tmp_path)
+    assert read(k1 / rc.INDEKS)["gate-A.json"]["registreret"] is False             # frosset, ikke registreret
+    assert "red_record_identity_candidates" not in str(log)
+    # tør kørsel rammes ikke (den registrerer aldrig)
+    assert m.koer("dry-run", Runner(), Psql(IMPORT_ID))["status"] != "venter_paa_ddl"
+    # DDL'en i prod: vagten slås til, og registreringen gentages for den frosne gate
+    monkeypatch.setattr(rc, "GATE_REGISTRERING_UNDERSTOETTET", True)
+    res = m.koer("apply", Runner(), Psql(IMPORT_ID, log=log))
+    assert res["status"] == "venter_paa_autorisation"
+    assert [e[0] for e in log].count("write-candidates.sql") == 1
+    assert read(k1 / rc.INDEKS)["gate-A.json"]["registreret"] is True
+
+
+def test_k2_gate_uden_kandidater_kraever_ikke_ddl(tmp_path, monkeypatch):
+    """En gate uden registreringsrækker kalder aldrig serveren, så vagten rammer den ikke."""
+    monkeypatch.setattr(rc, "GATE_REGISTRERING_UNDERSTOETTET", False)
+    gd = {**gate_dict("A"), "registrering": []}
+    res = Miljoe(tmp_path).koer("apply", Runner(), Psql(IMPORT_ID), FastGate(gd))
+    assert res["status"] != "venter_paa_ddl", res
 
 
 def test_write_candidates_citerer_cand_file():

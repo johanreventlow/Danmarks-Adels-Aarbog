@@ -138,7 +138,7 @@ PROEVE_STATUS = ("already_applied", "finalized")
 #: Exitkoderne pr. kørselsstatus. KaedeFejl (afvist før noget kører) giver også 2.
 EXIT = {"faerdig": 0, "klar_til_s3": 0, "stoppet": 2, "venter_paa_autorisation": 3, "venter_paa_manifest": 4,
         "venter_paa_krydstjek": 5, "venter_paa_identitet": 6, "venter_paa_doedsgrundlag": 7, "venter_paa_koen": 8,
-        "venter_paa_disposition": 9, "venter_paa_daekning": 10, "venter_paa_tillaeg": 11}
+        "venter_paa_disposition": 9, "venter_paa_daekning": 10, "venter_paa_tillaeg": 11, "venter_paa_ddl": 12}
 PREVIEW_FIL = "preview.json"
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -1033,6 +1033,11 @@ RELATIONSPERSONA_PROFIL = "profiler/relationspersona.json"
 KANDIDAT_SKRIVER = HER.parents[3] / "packages" / "identity-candidates" / "sql" / "write-candidates.sql"
 #: Tillægsgodkendelsen (Å1) findes ikke på serveren endnu: driveren stopper ved trinnet, indtil den gør (tests sætter den til True).
 TILLAEG_UNDERSTOETTET = False
+#: Gatekørslernes registrering (`red_record_identity_candidates`, led A og B) er først sikker, når DDL'en fra `fix/7b-l1b-rester` er i prod: uden den
+#: bliver en `import-gate-`-kørsel kildens nyeste kandidatkørsel og bryder identitetssporet (13 steder på serveren, to fejler ikke lukket;
+#: afgørelsen »(a) DDL i rester-blokken«). Driveren stopper derfor med `venter_paa_ddl`, før `registrer` kalder serveren.
+#: SLÅ BEGGE VAGTE TIL (GATE_REGISTRERING_UNDERSTOETTET og TILLAEG_UNDERSTOETTET), når DDL'en fra `fix/7b-l1b-rester` er i prod (delplan §8).
+GATE_REGISTRERING_UNDERSTOETTET = False
 #: Trinrækkefølgen (Å3; dispositionerne samles i godkendelsen, så de har intet eget trin). `udvaelger` er en læse-kun SQL-fil fra 20g.
 #: STUB: RYGRAD_TRIN's klasser valideres ikke mod KAEDE_KLASSER (KAEDE_KLASSE_UKENDT gælder kun L1a-kædefilens trin, :290);
 #: de bindes af rygradsprofilen og bim.build_manifest (delplan §8).
@@ -1275,6 +1280,8 @@ class _Rygrad:
             self.frys(filnavn, json.dumps(gate, ensure_ascii=False, sort_keys=True).encode("utf-8"),
                       registreret=not gate.get("registrering"))
         if frys and self.indeks[filnavn].get("registreret") is False:
+            if not GATE_REGISTRERING_UNDERSTOETTET:   # gaten er frosset; en genkørsel efter DDL'en registrerer den (indekset siger registreret: False)
+                raise _Venter("venter_paa_ddl", fejl="KAEDE_DDL_IKKE_I_PROD: gatekørslens registrering kræver DDL'en fra fix/7b-l1b-rester")
             self.registrer(led, gate, filnavn)
         self.pakke, self.gates[led] = ny, gate
         if led == "A":
@@ -1619,7 +1626,7 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
                 godkendelse_input_sha: "str | None" = None, relationspersona_manifest: "Path | None" = None,
                 relationspersona_manifest_sha: "str | None" = None) -> dict:
     """Kør L1b-trinnene (RYGRAD_TRIN) efter L1a-kæden (forudsætning: den er færdig; --rygrad i main sikrer det). Returnerer
-    {"status": "faerdig"|"stoppet"|"venter_paa_<art>"|"venter_paa_autorisation"|"venter_paa_tillaeg", "trin", "stoppet_ved"?,
+    {"status": "faerdig"|"stoppet"|"venter_paa_<art>"|"venter_paa_autorisation"|"venter_paa_tillaeg"|"venter_paa_ddl", "trin", "stoppet_ved"?,
     "fejl"?, "aabne_kort"?}. KaedeFejl betyder, at intet er kørt. `afgoerelser` er L1b's afgørelsespakke (med rygradsprofilen og
     kortenes afgørelser, bundet af `afgoerelser_sha` = filens sha256); `gate(eksport, led, taerskler)` er import-gate med profilens tærskler.
     Filerne er de input, databasen ikke har: `s3_manifester` (de finaliserede S3-manifester, som L1a's replay), `godkendelse_input`

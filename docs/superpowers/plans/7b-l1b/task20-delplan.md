@@ -504,3 +504,8 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   - **Før Task 21 (MINDRE 7):** `kort: navnepar` giver `MANIFEST_ELEMENT_KORT`, et hårdt `stoppet`, og der er ingen kortart, redaktøren kan lukke det
     med (B37o/B37r). **Antallet af bundne børn, der kun har et navnepar, skal måles (B37o) før kørslen**; er det over 0, sidder Reventlow-kørslen
     fast i `s8-familie`, til de børn får en klausul eller udelades af et nyt valg. Ingen kode ændret.
+- **Slutreview, K1 og K2 (21/12).** K1: relationspersona-manifestets `expected_counts` er profilens to basistællinger + `canonical_delta: 0` +
+  `relation_personas` (R kræver `canonical_delta`, `apply_reimport_helpers.R:309`); testen holder navnene lig `bim.BASIS_TAELLINGER | {relation_personas}`.
+  K2: `GATE_REGISTRERING_UNDERSTOETTET = False` stopper kæden med `venter_paa_ddl` (exit 12) før `registrer` kalder serveren (gaten er da frosset og
+  `registreret: false`; en genkørsel efter DDL'en registrerer den). **Forudsætning for Task 21:** DDL'en fra `fix/7b-l1b-rester` skal være i prod, og
+  **begge vagter, `GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET`, skal slås til i `run_import_chain.py`** (en kommentar ved konstanten siger det).
