@@ -86,7 +86,10 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
       style={{ flex: smal ? undefined : 'none', width: smal ? undefined : bred, minWidth: 0, background: T.surfaceGround, border: rel.konf ? `1.5px dashed ${T.danger}` : `1px solid ${T.line}`, borderRadius: radius.card, padding: '10px 12px', textDecoration: 'none', color: T.ink, display: 'flex', flexDirection: 'column', gap: 2 }}>
       <span style={{ fontFamily: T.serif, fontSize: 17, fontWeight: 600, lineHeight: 1.15 }}>{rel.person.name}</span>
       {(ekstra || rel.person.years) && <span style={aarStil}>{[ekstra, rel.person.years].filter(Boolean).join(' · ')}</span>}
-      {rel.konf && <span style={{ ...etiketStil, color: T.danger }}>{rel.konf}</span>}
+      {/* Udgaverne er uenige om barnets anden forælder: mærket siger hvorfor, så »omstridt« udelades (som personsiden). */}
+      {rel.udgaveUenig
+        ? <span title={rel.udgaveUenig.linje} style={{ ...etiketStil, color: T.goldInk }}>{rel.udgaveUenig.kortMaerke}</span>
+        : rel.konf && <span style={{ ...etiketStil, color: T.danger }}>{rel.konf}</span>}
       {kunI && <span title={kunI.forklaring} style={{ ...etiketStil, color: kunI.fejl ? T.danger : T.goldInk }}>{kunI.maerke}</span>}
     </Link>
     );
