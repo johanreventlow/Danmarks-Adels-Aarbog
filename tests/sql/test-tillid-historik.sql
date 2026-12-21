@@ -824,6 +824,151 @@ BEGIN
 END
 $om_og_modpart$;
 
+-- ---------- fortrudt_partner: en fortrydelse logger ingen hændelse, men partneren var der kun, til den kom ----------
+DO $fortrudt_partner$
+DECLARE v_b bigint; v_a0 bigint; v_c bigint; v_k bigint; v_a1 bigint; v_slet bigint; v_a2 bigint; v_a3 bigint; v_a4 bigint; v_b2 bigint; v_i int;
+  v_konf constant text := 'SELECT public.red_set_familie_konfidens(-55711, -55701, ''partner'', %L)';
+  v_fortryd constant text := 'SELECT public.red_fortryd_change_set(%s)';
+BEGIN
+  INSERT INTO public.person(id, levende, staged) VALUES (-55701, false, false), (-55702, false, false), (-55703, false, false), (-55704, false, false);
+  UPDATE public.person p SET visning_navn = n.navn, visning_fuldt_navn = NULL
+    FROM (VALUES (-55701, 'A Eksempel'), (-55702, 'B Eksempel'), (-55703, 'C Eksempel'), (-55704, 'K Eksempel')) n(id, navn) WHERE p.id = n.id;
+  INSERT INTO public.family(id, type) VALUES (-55711, 'vielse');
+  INSERT INTO public.family_member(family_id, person_id, rolle) VALUES (-55711, -55701, 'partner');
+
+  v_b := pg_temp.th_som('SELECT public.red_tilfoej_partner(-55711, -55702)');
+  v_a0 := pg_temp.th_som(format(v_konf, 'formodet'));
+  PERFORM pg_temp.th_som(format(v_fortryd, v_b));
+  v_c := pg_temp.th_som('SELECT public.red_tilfoej_partner(-55711, -55703)');
+  v_k := pg_temp.th_som('SELECT public.red_tilfoej_barn(-55711, -55704)');
+  v_a1 := pg_temp.th_som(format(v_konf, 'sandsynlig'));
+  v_slet := pg_temp.th_som('SELECT public.red_slet_familie_link(-55711, -55703, ''partner'')');
+  v_a2 := pg_temp.th_som(format(v_konf, 'sikker'));
+  -- Tre gange: straks, når sletningen og derefter tilføjelsen af C også er fortrudt, og når B er tilføjet igen. Intet af det ændrer de ældre linjer.
+  FOR v_i IN 1..3 LOOP
+    IF v_i = 2 THEN
+      PERFORM pg_temp.th_som(format(v_fortryd, v_slet));
+      v_a3 := pg_temp.th_som(format(v_konf, 'omstridt'));
+      PERFORM pg_temp.th_som(format(v_fortryd, v_c));
+      v_a4 := pg_temp.th_som(format(v_konf, 'formodet'));
+    ELSIF v_i = 3 THEN
+      v_b2 := pg_temp.th_som('SELECT public.red_tilfoej_partner(-55711, -55702)');
+    END IF;
+    -- Fra før fortrydelsen: B var partneren dengang.
+    PERFORM pg_temp.th_linjer(v_b, 'person', -55702, 'familie INSERT partner: ∅ → ∅', format('fortrudt_partner %s (B tilføjet)', v_i), 'partner/A Eksempel');
+    PERFORM pg_temp.th_linjer(v_a0, 'person', -55701, 'familie UPDATE konfidens: ∅ → formodet', format('fortrudt_partner %s (før fortrydelsen)', v_i), 'partner/B Eksempel');
+    -- Efter den: B tæller ikke med.
+    PERFORM pg_temp.th_linjer(v_c, 'person', -55703, 'familie INSERT partner: ∅ → ∅', format('fortrudt_partner %s (C tilføjet)', v_i), 'partner/A Eksempel');
+    PERFORM pg_temp.th_lig(pg_temp.th_saet(v_k, 'person', -55704, 'fortrudt_partner')->'linjer'->0->>'modpart', 'A Eksempel og C Eksempel', format('fortrudt_partner %s (barnet)', v_i));
+    PERFORM pg_temp.th_linjer(v_a1, 'person', -55701, 'familie UPDATE konfidens: formodet → sandsynlig', format('fortrudt_partner %s (konfidens på A)', v_i), 'partner/C Eksempel');
+    PERFORM pg_temp.th_linjer(v_slet, 'person', -55703, 'familie DELETE partner: ∅ → ∅', format('fortrudt_partner %s (C slettet)', v_i), 'partner/A Eksempel');
+    PERFORM pg_temp.th_linjer(v_a2, 'person', -55701, 'familie UPDATE konfidens: sandsynlig → sikker', format('fortrudt_partner %s (A alene)', v_i), 'partner/∅');
+    IF v_i > 1 THEN
+      -- Den fortrudte sletning gav C tilbage, indtil også tilføjelsen blev fortrudt.
+      PERFORM pg_temp.th_linjer(v_a3, 'person', -55701, 'familie UPDATE konfidens: sikker → omstridt', format('fortrudt_partner %s (C er tilbage)', v_i), 'partner/C Eksempel');
+      PERFORM pg_temp.th_linjer(v_a4, 'person', -55701, 'familie UPDATE konfidens: omstridt → formodet', format('fortrudt_partner %s (C fortrudt)', v_i), 'partner/∅');
+    END IF;
+  END LOOP;
+  PERFORM pg_temp.th_linjer(v_b2, 'person', -55702, 'familie INSERT partner: ∅ → ∅', 'fortrudt_partner (B igen)', 'partner/A Eksempel');
+  -- En partner uden hændelser (importeret) læses af den levende række.
+  INSERT INTO public.family(id, type) VALUES (-55712, 'vielse');
+  INSERT INTO public.family_member(family_id, person_id, rolle) VALUES (-55712, -55702, 'partner'), (-55712, -55703, 'partner');
+  PERFORM pg_temp.th_linjer(pg_temp.th_som('SELECT public.red_set_familie_konfidens(-55712, -55702, ''partner'', ''sikker'')'), 'person', -55702,
+    'familie UPDATE konfidens: ∅ → sikker', 'fortrudt_partner (uden hændelser)', 'partner/C Eksempel');
+END
+$fortrudt_partner$;
+
+-- ---------- fortrudt_vaerdi: en påstand vises, som den var ved linjen, også når rettelsen af den siden er fortrudt ----------
+DO $fortrudt_vaerdi$
+DECLARE v_ocr bigint; v_ocr2 bigint; v_saet bigint; v_x0 bigint; v_x1 bigint; v_x2 bigint; v_x3 bigint; v_x4 bigint; v_x5 bigint; v_fortryd constant text := 'SELECT public.red_fortryd_change_set(%s)';
+BEGIN
+  INSERT INTO public.person(id, levende, staged) VALUES (-55705, false, false);
+  INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype) VALUES (-55721, 'person', -55705, 'død');
+  INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst, date_min, date_max, date_raw, uforanderlig) VALUES
+    (-55731, 'fact', -55721, '1760', '1760-01-01', '1760-12-31', '1760', true), (-55732, 'fact', -55721, '1762', '1762-01-01', '1762-12-31', '1762', true);
+  INSERT INTO public.conclusion(id, target_type, target_id, valgt_assertion_id, status) VALUES (-55741, 'fact', -55721, -55731, 'afklaret');
+  INSERT INTO public.citation(assertion_id, source_id) VALUES (-55731, -55441), (-55732, -55442);
+
+  v_x0 := pg_temp.th_som('SELECT public.red_set_konklusion(-55732)');
+  PERFORM pg_temp.th_som('SELECT public.red_set_konklusion(-55731)');
+  v_ocr := pg_temp.th_som(pg_temp.th_ocr(-55731, pg_temp.th_dato('1759', '1759-01-01', '1759-12-31')));
+  v_x1 := pg_temp.th_som('SELECT public.red_set_konklusion(-55732)');
+  PERFORM pg_temp.th_som(format(v_fortryd, v_ocr));
+  PERFORM pg_temp.th_linjer(v_x1, 'person', -55705, 'oplysning UPDATE død: 1759 → 1762', 'fortrudt_vaerdi (rettelsen fortrudt)', 'død/∅');
+  v_x2 := pg_temp.th_som('SELECT public.red_set_konklusion(-55731)');
+  -- Rettet igen: den næste hændelses foer er værdien efter fortrydelsen, ikke værdien ved x1.
+  v_ocr2 := pg_temp.th_som(pg_temp.th_ocr(-55731, pg_temp.th_dato('1758', '1758-01-01', '1758-12-31')));
+  PERFORM pg_temp.th_linjer(v_x1, 'person', -55705, 'oplysning UPDATE død: 1759 → 1762', 'fortrudt_vaerdi (rettet igen)', 'død/∅');
+  PERFORM pg_temp.th_linjer(v_x2, 'person', -55705, 'oplysning UPDATE død: 1762 → 1760', 'fortrudt_vaerdi (efter fortrydelsen)', 'død/∅');
+  -- To rettelser oven på hinanden, fortrudt én ad gangen; linjen står mellem de to fortrydelser.
+  v_ocr := pg_temp.th_som(pg_temp.th_ocr(-55731, pg_temp.th_dato('1757', '1757-01-01', '1757-12-31')));
+  PERFORM pg_temp.th_som(format(v_fortryd, v_ocr));
+  v_x3 := pg_temp.th_som('SELECT public.red_set_konklusion(-55732)');
+  PERFORM pg_temp.th_som(format(v_fortryd, v_ocr2));
+  PERFORM pg_temp.th_linjer(v_x3, 'person', -55705, 'oplysning UPDATE død: 1758 → 1762', 'fortrudt_vaerdi (mellem to fortrydelser)', 'død/∅');
+  -- Et sæt, der retter to gange, fortrydes til værdien før den første; bagefter fortrydes rettelsen før det.
+  v_ocr := pg_temp.th_som(pg_temp.th_ocr(-55731, pg_temp.th_dato('1756', '1756-01-01', '1756-12-31')));
+  v_saet := pg_temp.th_syntetisk('eksempel', $q$UPDATE public.assertion SET date_min = '1755-01-01', date_max = '1755-12-31' WHERE id = -55731;
+    UPDATE public.assertion SET date_min = '1754-01-01', date_max = '1754-12-31' WHERE id = -55731$q$);
+  PERFORM pg_temp.th_som(format(v_fortryd, v_saet));
+  v_x4 := pg_temp.th_som('SELECT public.red_set_konklusion(-55731)');
+  PERFORM pg_temp.th_som(format(v_fortryd, v_ocr));
+  PERFORM pg_temp.th_linjer(v_x4, 'person', -55705, 'oplysning UPDATE død: 1762 → 1756', 'fortrudt_vaerdi (to rettelser i sættet)', 'død/∅');
+  -- Rettet efter en fortrydelse: den ældre fortrydelse gælder ikke den nye rettelse.
+  v_ocr := pg_temp.th_som(pg_temp.th_ocr(-55731, pg_temp.th_dato('1753', '1753-01-01', '1753-12-31')));
+  v_x5 := pg_temp.th_som('SELECT public.red_set_konklusion(-55732)');
+  PERFORM pg_temp.th_som(format(v_fortryd, v_ocr));
+  PERFORM pg_temp.th_linjer(v_x5, 'person', -55705, 'oplysning UPDATE død: 1753 → 1762', 'fortrudt_vaerdi (rettet efter en fortrydelse)', 'død/∅');
+  PERFORM pg_temp.th_linjer(v_x0, 'person', -55705, 'oplysning UPDATE død: 1760 → 1762', 'fortrudt_vaerdi (før alle rettelser)', 'død/∅');
+  PERFORM pg_temp.th_linjer(v_x1, 'person', -55705, 'oplysning UPDATE død: 1759 → 1762', 'fortrudt_vaerdi (til sidst)', 'død/∅');
+  PERFORM pg_temp.th_linjer(v_x2, 'person', -55705, 'oplysning UPDATE død: 1762 → 1760', 'fortrudt_vaerdi (til sidst, efter fortrydelsen)', 'død/∅');
+END
+$fortrudt_vaerdi$;
+
+-- ---------- flyttet_siden: forholdet flyttes efter linjen; set fra det nye gods er modparten personen, ikke det gamle gods ----------
+DO $flyttet_siden$
+DECLARE r record; v_x bigint; v_h bigint; v_flyt bigint; v_linje constant text := 'relation UPDATE %s: ∅ → ∅';
+BEGIN
+  INSERT INTO public.person(id, levende, staged) VALUES (-55706, false, false);
+  UPDATE public.person SET visning_navn = 'Hans Eksempel', visning_fuldt_navn = NULL WHERE id = -55706;
+  INSERT INTO public.estate(id, navn, slags) VALUES (-55751, 'Eksempelvig', 'gård'), (-55752, 'Eksempelnæs', 'gård'), (-55753, 'Eksempelborg', 'gård'),
+    (-55754, 'Eksempelhede', 'grevskab'), (-55755, 'Eksempelkær', 'grevskab');
+  SELECT * INTO r FROM pg_temp.th_kald('public.red_tilfoej_ejerforhold(-55706, -55751, ''ejer'', ''1700-1710'', -55441, NULL, ''Eksempelvig, købt 1700'')');
+  INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst, uforanderlig) VALUES (-55733, 'relation', r.svar::bigint, 'ejer', false);
+  v_x := pg_temp.th_som('SELECT public.red_set_konklusion(-55733)');
+  PERFORM pg_temp.th_linjer(v_x, 'estate', -55751, format(v_linje, 'ejer'), 'flyttet_siden (før)', 'ejer/Hans Eksempel');
+  v_flyt := pg_temp.th_som(format('SELECT public.red_flyt_estate_relation(%s, -55752)', r.svar));
+  PERFORM pg_temp.th_linjer(v_x, 'estate', -55752, format(v_linje, 'ejer'), 'flyttet_siden (flyttet)', 'ejer/Hans Eksempel');
+  PERFORM pg_temp.th_linjer(v_x, 'person', -55706, format(v_linje, 'ejer'), 'flyttet_siden (personen ser godset dengang)', 'ejer/Eksempelvig');
+  -- Fortrydes flytningen, står linjen på det gamle gods igen, og ikke på det nye.
+  PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_flyt));
+  PERFORM pg_temp.th_linjer(v_x, 'estate', -55751, format(v_linje, 'ejer'), 'flyttet_siden (flytningen fortrudt)', 'ejer/Hans Eksempel');
+  PERFORM pg_temp.th_ikke(v_x, 'estate', -55752, 'flyttet_siden (flytningen fortrudt)');
+  PERFORM pg_temp.th_som('SELECT public.red_sammenlaeg_estate(-55751, -55752)');
+  PERFORM pg_temp.th_linjer(v_x, 'estate', -55752, format(v_linje, 'ejer'), 'flyttet_siden (sammenlagt)', 'ejer/Hans Eksempel');
+  -- Begge ender er godser: den ende, posten har nu, afgør det.
+  SELECT * INTO r FROM pg_temp.th_kald('public.red_hoerer_under(-55753, -55754, NULL, -55441, ''Eksempelborg under Eksempelhede'')');
+  INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst, uforanderlig) VALUES (-55734, 'relation', r.svar::bigint, 'hører_under', false);
+  v_h := pg_temp.th_som('SELECT public.red_set_konklusion(-55734)');
+  PERFORM pg_temp.th_som('SELECT public.red_sammenlaeg_estate(-55754, -55755)');
+  PERFORM pg_temp.th_linjer(v_h, 'estate', -55755, format(v_linje, 'hører_under'), 'flyttet_siden (majoratet sammenlagt)', 'hører_under/Eksempelborg');
+  PERFORM pg_temp.th_linjer(v_h, 'estate', -55753, format(v_linje, 'hører_under'), 'flyttet_siden (gården)', 'hører_under/Eksempelhede');
+  PERFORM pg_temp.th_som('SELECT public.red_sammenlaeg_estate(-55753, -55752)');
+  PERFORM pg_temp.th_linjer(v_h, 'estate', -55752, format(v_linje, 'hører_under'), 'flyttet_siden (gården sammenlagt)', 'hører_under/Eksempelhede');
+  -- Er forholdet siden slettet, afgør typen det.
+  PERFORM pg_temp.th_syntetisk('eksempel', 'DELETE FROM public.conclusion WHERE target_type = ''relation'' AND valgt_assertion_id = -55733;
+    DELETE FROM public.citation WHERE assertion_id IN (SELECT a.id FROM public.assertion a JOIN public.relation x ON a.target_type = ''relation'' AND a.target_id = x.id WHERE x.subjekt_type = ''person'' AND x.subjekt_id = -55706);
+    DELETE FROM public.assertion WHERE target_type = ''relation'' AND target_id IN (SELECT x.id FROM public.relation x WHERE x.subjekt_type = ''person'' AND x.subjekt_id = -55706);
+    DELETE FROM public.relation WHERE subjekt_type = ''person'' AND subjekt_id = -55706');
+  PERFORM pg_temp.th_syntetisk('eksempel', format('DELETE FROM public.conclusion WHERE target_type = ''relation'' AND target_id = %1$s;
+    DELETE FROM public.citation WHERE assertion_id IN (SELECT a.id FROM public.assertion a WHERE a.target_type = ''relation'' AND a.target_id = %1$s);
+    DELETE FROM public.assertion WHERE target_type = ''relation'' AND target_id = %1$s; DELETE FROM public.relation WHERE id = %1$s', r.svar));
+  PERFORM pg_temp.th_linjer(v_h, 'estate', -55754, format(v_linje, 'hører_under'), 'flyttet_siden (slettet, det gamle majorat)', 'hører_under/Eksempelborg');
+  PERFORM pg_temp.th_linjer(v_x, 'estate', -55752, format(v_linje, 'ejer'), 'flyttet_siden (slettet)', 'ejer/Hans Eksempel');
+  PERFORM pg_temp.th_linjer(v_x, 'person', -55706, format(v_linje, 'ejer'), 'flyttet_siden (slettet, fra personen)', 'ejer/Eksempelvig');
+END
+$flyttet_siden$;
+
 -- ---------- feltliste: hver tabel på listen, præcis de linjer, den må give ----------
 DO $feltliste$
 DECLARE r record;

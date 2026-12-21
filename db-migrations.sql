@@ -74627,12 +74627,16 @@ REVOKE ALL ON FUNCTION private.historik_navn(text,bigint) FROM PUBLIC, anon, aut
 --                  grænser), ellers navnet på objektet, ellers null. felt er faktatypen eller rollen.
 --   om             hvad linjen handler om, også når felt er et kolonnenavn: målets faktatype (oplysning) eller rolle
 --                  (relation, familiemedlem), ellers null.
---   modpart        relationens anden ende set fra p_type/p_id; objektet, når posten ikke selv er en ende (alle poster, eller
---                  et sted, der viser sine godsers historik). Et familiemedlem: personen, eller familiens andre partnere,
---                  når posten er personen selv. Navne slås kun op i de levende poster, ellers 'en slettet post'.
+--   modpart        relationens anden ende set fra p_type/p_id, også når forholdet først siden er flyttet til posten; objektet,
+--                  når posten ikke er en ende (alle poster, eller et sted, der viser sine godsers historik). Et
+--                  familiemedlem: personen, eller familiens andre partnere, når posten er personen selv. Navne slås kun op i de levende poster, ellers 'en slettet post'.
 --   Ingen linje    citation, note, fact_stedform, story_kilde og feed_pin (de tæller stadig til at finde sættet).
--- Påstande, fakta og relationer læses, som de var ved hændelsen: foer i rækkens næste hændelse, ellers den levende række,
--- ellers dens sidste hændelse. Kun de viste linjer slås op, så udgiften følger antallet af sæt og ikke sættenes størrelse.
+-- Påstande, fakta, relationer og familiens partnere læses, som de var ved hændelsen: foer i rækkens næste hændelse, ellers
+-- den levende række, ellers dens sidste hændelse. En fortrydelse logger ingen hændelser og tæller derfor med for sig selv: et sæt,
+-- der var fortrudt før linjens sæt, virker ikke længere, og et, der fortrydes senere, virkede stadig. Den placeres efter
+-- ændringssættenes id; hændelser indbyrdes efter hændelsens id. En importfortrydelse (red_apply_reimport_import_reverse) har
+-- intet reverterer_id og tæller ikke med; den sletter rækkerne.
+-- Kun de viste linjer slås op, så udgiften følger antallet af sæt og ikke sættenes størrelse.
 -- enable_nestloop og jit er slået fra af samme grund som i historik_event_poster.
 CREATE OR REPLACE FUNCTION private.historik_linjer_for(p_event_ids bigint[], p_type text, p_id bigint)
 RETURNS TABLE(change_set_id bigint, linjer jsonb, antal_linjer bigint)
@@ -74827,22 +74831,54 @@ BEGIN
   ), vist AS MATERIALIZED (
     SELECT n.* FROM nummereret n WHERE n.rn <= 10
   ), opslag_id AS MATERIALIZED (
-    SELECT DISTINCT q.t, q.i, v.ev
+    SELECT DISTINCT q.t, q.i, v.ev, v.cs
       FROM vist v JOIN h ON h.ev = v.ev
      CROSS JOIN LATERAL (VALUES (h.mt, h.mi), (CASE v.art WHEN 'paastand' THEN 'assertion' END, v.fi),
                                 (CASE v.art WHEN 'paastand' THEN 'assertion' END, v.ei)) AS q(t, i)
      WHERE q.t IN ('fact','relation','assertion') AND q.i IS NOT NULL
-  ), naboer AS (
-    -- Rækkens første hændelse efter ev; findes den ikke, dens sidste.
-    SELECT DISTINCT ON (o.t, o.i, o.ev) o.t, o.i, o.ev, ce.id > o.ev AS senere,
-           CASE WHEN ce.id > o.ev THEN coalesce(ce.foer, ce.efter) ELSE coalesce(ce.efter, ce.foer) END AS s
-      FROM opslag_id o JOIN public.change_event ce ON ce.tabel = o.t AND (ce.row_pk->>'id')::bigint = o.i
-     WHERE ce.tabel IN ('fact','relation','assertion')
-     ORDER BY o.t, o.i, o.ev, (ce.id > o.ev) DESC, CASE WHEN ce.id > o.ev THEN ce.id ELSE -ce.id END
+  ), medlem AS MATERIALIZED (
+    -- Linjer om personens egen plads i en familie: modparten er familiens andre partnere (en ny union: den anden partner;
+    -- et barn: forældrene), som de var efter sættet, ved DELETE før det.
+    SELECT DISTINCT h.ev, h.cs, h.op, (h.r->>'family_id')::bigint AS fam, (h.r->>'person_id')::bigint AS pers
+      FROM vist v JOIN h ON h.ev = v.ev WHERE h.tab = 'family_member' AND p_type = 'person'
+  ), forloeb AS MATERIALIZED (
+    -- Hver opslået rækkes hændelser (i2 = partneren), sættets første hændelse på rækken og fortrydelsen af sættet. En
+    -- fortrydelse logger ingen hændelser; den sætter rækken tilbage til foer i det fortrudte sæts første hændelse.
+    SELECT q.t, q.i, q.i2, q.id, q.cs, q.foer, q.efter, r.id AS rev, min(q.id) OVER (PARTITION BY q.t, q.i, q.i2, q.cs) AS foerste
+      FROM (SELECT o.t, o.i, 0::bigint AS i2, ce.id, ce.change_set_id AS cs, ce.foer, ce.efter
+              FROM (SELECT DISTINCT x.t, x.i FROM opslag_id x) o JOIN public.change_event ce ON ce.tabel = o.t AND (ce.row_pk->>'id')::bigint = o.i
+             WHERE ce.tabel IN ('fact','relation','assertion')
+            UNION ALL
+            SELECT 'family_member', m.fam, (ce.row_pk->>'person_id')::bigint, ce.id, ce.change_set_id, ce.foer, ce.efter
+              FROM (SELECT DISTINCT x.fam FROM medlem x) m JOIN public.change_event ce ON (ce.row_pk->>'family_id')::bigint = m.fam
+             WHERE ce.tabel = 'family_member' AND ce.row_pk->>'rolle' = 'partner') q
+      LEFT JOIN public.change_set r ON r.reverterer_id = q.cs
+  ), greb AS (
+    -- For hver linje: rækkens første hændelse efter linjen og den sidste til og med den, og de samme to for fortrydelserne.
+    SELECT x.ev, x.t, x.i, x.i2, min(x.id) FILTER (WHERE x.senere) AS n, max(x.id) FILTER (WHERE NOT x.senere) AS p,
+           min(x.rev) FILTER (WHERE x.rev > x.saet) AS rn, max(x.rev) FILTER (WHERE x.rev < x.saet) AS rp
+      FROM (SELECT o.ev, o.cs AS saet, f.t, f.i, f.i2, f.id, f.rev, f.id > o.ev AS senere
+              FROM opslag_id o JOIN forloeb f ON f.t = o.t AND f.i = o.i
+            UNION ALL
+            SELECT m.ev, m.cs, f.t, f.i, f.i2, f.id, f.rev,
+                   CASE WHEN m.op = 'DELETE' THEN f.id > m.ev OR f.cs = m.cs ELSE f.id > m.ev AND f.cs <> m.cs END
+              FROM medlem m JOIN forloeb f ON f.t = 'family_member' AND f.i = m.fam AND f.i2 <> m.pers) x
+     GROUP BY x.ev, x.t, x.i, x.i2
+  ), dengang AS MATERIALIZED (
+    -- Rækken, som den var ved linjen (s; NULL = den fandtes ikke): foer i den næste hændelse, når ingen fortrydelse kom
+    -- før den, ellers resultatet af det sidste, der skete. uroert: intet er sket siden, så den levende række er facit.
+    SELECT g.ev, g.t, g.i, g.i2, g.n IS NULL AND g.rn IS NULL AS uroert,
+           CASE WHEN n.cs < g.rn OR (g.n IS NOT NULL AND g.rn IS NULL) THEN n.foer WHEN g.rp > p.cs THEN u.foer ELSE p.efter END AS s,
+           coalesce(p.foer, p.efter, n.efter) AS ellers
+      FROM greb g
+      LEFT JOIN forloeb n ON n.id = g.n
+      LEFT JOIN forloeb p ON p.id = g.p
+      LEFT JOIN forloeb u ON u.rev = g.rp AND u.t = g.t AND u.i = g.i AND u.i2 = g.i2 AND u.id = u.foerste
   ), opslag AS MATERIALIZED (
-    SELECT o.t, o.i, o.ev, CASE WHEN n.senere THEN n.s ELSE coalesce(to_jsonb(a), to_jsonb(fa), to_jsonb(re), n.s) END AS s
+    SELECT o.t, o.i, o.ev, to_jsonb(re) AS nu,
+           coalesce(CASE WHEN d.uroert IS NOT FALSE THEN coalesce(to_jsonb(a), to_jsonb(fa), to_jsonb(re)) END, d.s, d.ellers) AS s
       FROM opslag_id o
-      LEFT JOIN naboer n ON n.t = o.t AND n.i = o.i AND n.ev = o.ev
+      LEFT JOIN dengang d ON d.t = o.t AND d.i = o.i AND d.ev = o.ev
       LEFT JOIN public.assertion a ON o.t = 'assertion' AND a.id = o.i
       LEFT JOIN public.fact fa ON o.t = 'fact' AND fa.id = o.i
       LEFT JOIN public.relation re ON o.t = 'relation' AND re.id = o.i
@@ -74854,36 +74890,29 @@ BEGIN
            coalesce(h.mt = 'fact' AND m.s->>'faktatype' IN ('navn','tilnavn','titel','fødenavn','adelsnavn'), false) AS tekst_ok,
            CASE WHEN h.tab = 'relation' THEN CASE WHEN mp.ei IS NOT NULL THEN mp.et ELSE mp.ft END
                 WHEN h.tab = 'family_member' AND p_type IS DISTINCT FROM 'person' THEN 'person'
-                WHEN h.mt = 'relation' THEN lower(CASE WHEN er.obj AND NOT er.subj THEN m.s->>'subjekt_type' ELSE m.s->>'objekt_type' END) END AS pt,
+                WHEN h.mt = 'relation' THEN lower(CASE WHEN er.objekt THEN m.s->>'subjekt_type' ELSE m.s->>'objekt_type' END) END AS pt,
            CASE WHEN h.tab = 'relation' THEN CASE WHEN mp.ei IS NOT NULL THEN mp.ei ELSE mp.fi END
                 WHEN h.tab = 'family_member' AND p_type IS DISTINCT FROM 'person' THEN (h.r->>'person_id')::bigint
-                WHEN h.mt = 'relation' THEN (CASE WHEN er.obj AND NOT er.subj THEN m.s->>'subjekt_id' ELSE m.s->>'objekt_id' END)::bigint END AS pi
+                WHEN h.mt = 'relation' THEN (CASE WHEN er.objekt THEN m.s->>'subjekt_id' ELSE m.s->>'objekt_id' END)::bigint END AS pi
       FROM vist v
       JOIN h ON h.ev = v.ev
       LEFT JOIN modpart mp ON mp.ev = v.ev
       LEFT JOIN opslag m ON m.t = h.mt AND m.i = h.mi AND m.ev = v.ev
       LEFT JOIN opslag pf ON pf.t = 'assertion' AND v.art = 'paastand' AND pf.i = v.fi AND pf.ev = v.ev
       LEFT JOIN opslag pe ON pe.t = 'assertion' AND v.art = 'paastand' AND pe.i = v.ei AND pe.ev = v.ev
-     CROSS JOIN LATERAL (SELECT coalesce(lower(m.s->>'subjekt_type') = p_type AND (m.s->>'subjekt_id')::bigint = p_id, false) AS subj,
-                                coalesce(lower(m.s->>'objekt_type') = p_type AND (m.s->>'objekt_id')::bigint = p_id, false) AS obj) er
-  ), medlem AS MATERIALIZED (
-    -- Linjer om personens egen plads i en familie: modparten er familiens andre partnere (en ny union: den anden partner;
-    -- et barn: forældrene), som de var efter sættet, ved DELETE før det.
-    SELECT DISTINCT h.ev, h.cs, h.op, (h.r->>'family_id')::bigint AS fam, (h.r->>'person_id')::bigint AS pers
-      FROM vist v JOIN h ON h.ev = v.ev WHERE h.tab = 'family_member' AND p_type = 'person'
-  ), partner_haendelse AS (
-    SELECT DISTINCT ON (x.ev, x.i) x.ev, x.i, x.gaelder, CASE WHEN x.gaelder THEN x.foer IS NOT NULL ELSE x.efter IS NOT NULL END AS med
-      FROM (SELECT m.ev, (ce.row_pk->>'person_id')::bigint AS i, ce.id, ce.foer, ce.efter,
-                   CASE WHEN m.op = 'DELETE' THEN ce.id > m.ev OR ce.change_set_id = m.cs ELSE ce.id > m.ev AND ce.change_set_id <> m.cs END AS gaelder
-              FROM medlem m JOIN public.change_event ce ON (ce.row_pk->>'family_id')::bigint = m.fam
-             WHERE ce.tabel = 'family_member' AND ce.row_pk->>'rolle' = 'partner' AND (ce.row_pk->>'person_id')::bigint <> m.pers) x
-     ORDER BY x.ev, x.i, x.gaelder DESC, CASE WHEN x.gaelder THEN x.id ELSE -x.id END
+      -- Er posten objektet? Er forholdet flyttet til posten efter linjen, passer ingen ende: så gælder enden nu, ellers typen.
+     CROSS JOIN LATERAL (SELECT CASE WHEN lower(m.s->>'subjekt_type') = p_type AND (m.s->>'subjekt_id')::bigint = p_id THEN false
+                                     WHEN lower(m.s->>'objekt_type') = p_type AND (m.s->>'objekt_id')::bigint = p_id THEN true
+                                     WHEN lower(m.nu->>'subjekt_type') = p_type AND (m.nu->>'subjekt_id')::bigint = p_id THEN false
+                                     WHEN lower(m.nu->>'objekt_type') = p_type AND (m.nu->>'objekt_id')::bigint = p_id THEN true
+                                     ELSE lower(m.s->>'objekt_type') = p_type AND lower(m.s->>'subjekt_type') <> p_type END AS objekt) er
   ), partner_nu AS (
     SELECT m.ev, fm.person_id AS i FROM medlem m JOIN public.family_member fm ON fm.family_id = m.fam WHERE fm.rolle = 'partner' AND fm.person_id <> m.pers
   ), partner AS MATERIALIZED (
-    SELECT coalesce(ph.ev, pn.ev) AS ev, coalesce(ph.i, pn.i) AS i
-      FROM partner_haendelse ph FULL JOIN partner_nu pn ON pn.ev = ph.ev AND pn.i = ph.i
-     WHERE CASE WHEN ph.gaelder THEN ph.med ELSE pn.i IS NOT NULL OR ph.med END
+    SELECT coalesce(d.ev, pn.ev) AS ev, coalesce(d.i2, pn.i) AS i
+      FROM (SELECT x.ev, x.i2, x.uroert, x.s IS NOT NULL AS med FROM dengang x WHERE x.t = 'family_member') d
+      FULL JOIN partner_nu pn ON pn.ev = d.ev AND pn.i = d.i2
+     WHERE d.med OR (d.uroert IS NOT FALSE AND pn.i IS NOT NULL)
   ), dateret AS (
     SELECT l.*, private.historik_dato((l.fp->>'date_min')::date, (l.fp->>'date_max')::date, l.fp->>'date_qualifier') AS fd,
            private.historik_dato((l.ep->>'date_min')::date, (l.ep->>'date_max')::date, l.ep->>'date_qualifier') AS ed,
