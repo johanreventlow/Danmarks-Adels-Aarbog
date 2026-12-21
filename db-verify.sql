@@ -16369,7 +16369,7 @@ BEGIN
     ('private.historik_handling_for(bigint[])','7b9b1d3a872ef4ded5b52184839d8ce4','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_handling_regel()','dfc235cb2e4f8ffbefd06a49967b2229','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer(bigint,text,bigint)','fea15c58580558db7709dbe5f45c9beb','search_path=pg_catalog, public, private','s',NULL),
-    ('private.historik_linjer_for(bigint[],text,bigint)','a623ec0692331675af2ae1ec1133b8ba','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
+    ('private.historik_linjer_for(bigint[],text,bigint)','cfd71c1c747fc6d4b50ec7d932c25fed','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_navn(text,bigint)','c1c168b32d0804aafcaf5c5ad0a0fefa','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_post_findes(text,bigint)','a4102077d5c9fc0575b66def0a1ba8af','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_saet_for_post(text,bigint)','3ba1221c079db203de3e9e4b793c5a0f','search_path=pg_catalog, public, private, enable_nestloop=off, enable_mergejoin=off, enable_memoize=off, jit=off','s',NULL),

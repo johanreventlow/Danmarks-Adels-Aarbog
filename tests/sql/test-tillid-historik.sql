@@ -735,10 +735,10 @@ BEGIN
     'person', -55403, 'oplysning UPDATE titel: eksempeltitel → anden eksempeltitel', 'oplysninger (valgt)');
   PERFORM pg_temp.th_linjer(pg_temp.th_som('SELECT public.red_tilbagetraek_fakta(-55603)'),
     'person', -55403, 'oplysning UPDATE status: afklaret → tilbagetrukket', 'oplysninger (tilbagetrukket)', 'titel/∅');
-  -- »Ret læsefejl« i ét sæt: titlen vises, erhvervet gør ikke; er kun den rå dato rettet, er det »tekst ændret«.
+  -- »Ret læsefejl« i ét sæt: titlen vises, som den står nu, men ikke læsefejlen; erhvervet er kun »tekst ændret«, ligesom den rå dato alene.
   PERFORM pg_temp.th_linjer(pg_temp.th_som(pg_temp.th_ocr(-55613, '{"vaerdi_tekst": "rettet titel"}') || pg_temp.th_ocr(-55612, '{"vaerdi_tekst": "rettet erhverv"}')
       || pg_temp.th_ocr(-55611, pg_temp.th_dato('aar 1759', '1759-01-01', '1759-12-31'))),
-    'person', -55403, 'oplysning UPDATE titel: eksempeltitel → rettet titel | oplysning UPDATE tekst: ∅ → ∅ | oplysning UPDATE tekst: ∅ → ∅', 'oplysninger (på stedet)',
+    'person', -55403, 'oplysning UPDATE titel: ∅ → rettet titel | oplysning UPDATE tekst: ∅ → ∅ | oplysning UPDATE tekst: ∅ → ∅', 'oplysninger (på stedet)',
     'titel/∅ | erhverv/∅ | død/∅');
   -- Faktaets sted, og en faktatype, der ændres: erhvervets gamle tekst bliver ikke synlig af, at typen siden hedder titel.
   PERFORM pg_temp.th_linjer(pg_temp.th_syntetisk('eksempel', $q$UPDATE public.fact SET sted_id = -55431 WHERE id = -55601$q$),
@@ -757,7 +757,7 @@ BEGIN
   INSERT INTO public.change_set(operation, actor_navn) VALUES ('eksempel', 'Eksempel') RETURNING id INTO r.cs;
   INSERT INTO public.change_event(change_set_id, seq, tabel, row_pk, op, foer, efter) VALUES
     (r.cs, 1, 'assertion', '{"id": -55614}', 'DELETE', '{"id": -55614, "target_type": "fact", "target_id": -55604, "vaerdi_tekst": "den Eksemplariske"}', NULL);
-  PERFORM pg_temp.th_linjer(r.cs, 'person', -55403, 'oplysning DELETE tilnavn: den Eksemplariske → ∅', 'oplysninger (faktaet slettet først)');
+  PERFORM pg_temp.th_linjer(r.cs, 'person', -55403, 'oplysning DELETE tekst: ∅ → ∅', 'oplysninger (faktaet slettet først)', 'tilnavn/∅');
 END
 $oplysninger$;
 
@@ -784,10 +784,10 @@ BEGIN
   INSERT INTO public.historical_event(id, navn) VALUES (-55631, 'Eksempelslaget');
   v_opret := pg_temp.th_syntetisk('eksempel', $q$
     INSERT INTO public.relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES ('person', -55408, 'historical_event', -55631, 'deltager'),
-      ('person', -55408, 'historical_event', -55632, 'deltager'), ('person', -55408, 'eksempeltype', -1, 'eksempel')$q$);
+      ('person', -55408, 'historical_event', -55632, 'deltager'), ('person', -55408, 'eksempeltype', -1, 'panthaver')$q$);
   PERFORM pg_temp.th_linjer(v_opret, 'person', -55408,
-    'relation INSERT deltager: ∅ → Eksempelslaget | relation INSERT deltager: ∅ → en slettet post | relation INSERT eksempel: ∅ → ∅', 'modpart_slettet (typer)',
-    'deltager/Eksempelslaget | deltager/en slettet post | eksempel/∅');
+    'relation INSERT deltager: ∅ → Eksempelslaget | relation INSERT deltager: ∅ → en slettet post | relation INSERT panthaver: ∅ → ∅', 'modpart_slettet (typer)',
+    'deltager/Eksempelslaget | deltager/en slettet post | panthaver/∅');
 END
 $slettet_ejerforhold$;
 
@@ -837,6 +837,75 @@ BEGIN
     'person', -55403, 'oplysning UPDATE dato: 1759 → 1758', 'titel_med_dato (død, begge)', 'død/∅');
 END
 $titel_med_dato$;
+
+-- ---------- skjult_tekst: et navn eller en fritekst vises kun, når netop den tekst står i en levende række ----------
+-- change_event kan nævne en person, der siden er slettet helt; personsletningens forhåndsvisning ser kun de levende rækker.
+DO $skjult_tekst$
+DECLARE r record; v_opret bigint; v_ret bigint; v_slet bigint; v_a bigint; v_b bigint; v_navn text; K constant text := 'enke efter Eksempel Slettesen';
+BEGIN
+  INSERT INTO public.person(id, levende) VALUES (-55720, false);
+  -- En almindelig titelrettelse: begge påstande findes, så begge tekster vises.
+  SELECT * INTO r FROM pg_temp.th_kald(format('public.red_opret_fakta(%L, -55720, %L, %L)->>%L', 'person', 'titel', K, 'assertion_id'));
+  v_opret := r.cs; v_a := r.svar::bigint;
+  SELECT * INTO r FROM pg_temp.th_kald(format('public.red_edit_oplysning(%s, %L, p_date_raw => %L, p_date_min => %L, p_date_max => %L)->>%L', v_a, 'enkefrue', '1770', '1770-01-01', '1770-12-31', 'ny_assertion_id'));
+  v_ret := r.cs; v_b := r.svar::bigint;
+  PERFORM pg_temp.th_linjer(v_opret, 'person', -55720, format('oplysning INSERT titel: ∅ → %s', K), 'skjult_tekst (oprettet)');
+  PERFORM pg_temp.th_linjer(v_ret, 'person', -55720, format('oplysning UPDATE titel: %s → enkefrue (1770)', K), 'skjult_tekst (begge påstande findes)');
+  -- Den gamle påstand slettes: kun den levende side vises, og oprettelsen er »tekst ændret«.
+  v_slet := pg_temp.th_som(format('SELECT public.red_slet_oplysning(%s)', v_a));
+  PERFORM pg_temp.th_linjer(v_opret, 'person', -55720, 'oplysning INSERT tekst: ∅ → ∅', 'skjult_tekst (oprettelsen af den slettede)', 'titel/∅');
+  PERFORM pg_temp.th_linjer(v_ret, 'person', -55720, 'oplysning UPDATE titel: ∅ → enkefrue (1770)', 'skjult_tekst (kun foer er skjult)', 'titel/∅');
+  PERFORM pg_temp.th_linjer(v_slet, 'person', -55720, 'oplysning DELETE tekst: ∅ → ∅', 'skjult_tekst (sletningen)', 'titel/∅');
+  -- Den nye rettes på stedet: læsefejlen vises ikke, datoen gør.
+  UPDATE public.assertion SET uforanderlig = true WHERE id = v_b;
+  UPDATE public.citation SET source_id = -55441 WHERE assertion_id = v_b;
+  v_slet := pg_temp.th_som(pg_temp.th_ocr(v_b, '{"vaerdi_tekst": "enkefru"}'));
+  PERFORM pg_temp.th_linjer(v_ret, 'person', -55720, 'oplysning UPDATE titel: ∅ → 1770', 'skjult_tekst (stavefejlen, fra rettelsen)', 'titel/∅');
+  PERFORM pg_temp.th_linjer(v_slet, 'person', -55720, 'oplysning UPDATE titel: 1770 → enkefru (1770)', 'skjult_tekst (rettet på stedet)', 'titel/∅');
+  -- Fortrydes sletningen, står påstanden der igen, og teksten kan vises.
+  SELECT * INTO r FROM pg_temp.th_kald(format('public.red_opret_fakta(%L, -55720, %L, %L)->>%L', 'person', 'tilnavn', K, 'assertion_id'));
+  v_slet := pg_temp.th_som(format('SELECT public.red_slet_oplysning(%s)', r.svar));
+  PERFORM pg_temp.th_linjer(v_slet, 'person', -55720, 'oplysning DELETE tekst: ∅ → ∅', 'skjult_tekst (tilnavnet slettet)');
+  PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_slet));
+  PERFORM pg_temp.th_linjer(r.cs, 'person', -55720, format('oplysning INSERT tilnavn: ∅ → %s', K), 'skjult_tekst (sletningen er fortrudt)');
+
+  -- En type og en rolle er også fritekst i basen. De vises kun, når ordet er kendt; rollen også, når en levende påstand har den.
+  SELECT * INTO r FROM pg_temp.th_kald(format('public.red_opret_fakta(%L, -55720, %L, %L, %L, %L)->>%L', 'person', K, 'x', '1770-01-01', '1770-12-31', 'assertion_id'));
+  v_opret := r.cs;
+  v_slet := pg_temp.th_som(format('SELECT public.red_slet_oplysning(%s)', r.svar));
+  PERFORM pg_temp.th_lig((pg_temp.th_saet(v_opret, 'person', -55720, 'skjult_tekst (typen)')->'linjer')::text,
+    '[{"om": null, "op": "INSERT", "felt": "tekst", "foer": null, "efter": null, "slags": "oplysning", "modpart": null}]', 'skjult_tekst (typen, oprettet)');
+  IF (pg_temp.th_saet(v_slet, 'person', -55720, 'skjult_tekst (typen)'))::text LIKE '%Slettesen%' THEN RAISE EXCEPTION 'TILLID_HISTORIK skjult_tekst: typen står i sletningen'; END IF;
+  SELECT * INTO r FROM pg_temp.th_kald(format('public.red_tilfoej_relation(-55720, %L, -55421, %L)', 'organisation', K));
+  v_opret := r.cs;
+  v_ret := pg_temp.th_syntetisk('eksempel', format('UPDATE public.relation SET rolle = %L, konfidens = %L WHERE id = %s', 'medlem', 'sikker', r.svar));
+  PERFORM pg_temp.th_linjer(v_ret, 'person', -55720, 'relation UPDATE rolle: ∅ → medlem | relation UPDATE konfidens: ∅ → sikker', 'skjult_tekst (rollen rettet)');
+  PERFORM pg_temp.th_lig((pg_temp.th_saet(v_opret, 'person', -55720, 'skjult_tekst (rollen)')->'linjer')::text,
+    '[{"om": null, "op": "INSERT", "felt": "tekst", "foer": null, "efter": null, "slags": "relation", "modpart": "Eksempelorden"}]', 'skjult_tekst (rollen, oprettet)');
+  INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES (-55721, 'person', -55720, 'organisation', -55421, K);
+  INSERT INTO public.assertion(target_type, target_id, vaerdi_tekst) VALUES ('relation', -55721, K);
+  PERFORM pg_temp.th_linjer(v_opret, 'person', -55720, format('relation INSERT %s: ∅ → Eksempelorden', K), 'skjult_tekst (rollen står i en levende påstand)', K || '/Eksempelorden');
+
+  -- Et navn på en post: det gamle vises ikke, og er posten slettet, vises heller ikke det sidste.
+  FOR r IN SELECT * FROM (VALUES ('estate', 'gods', 'navn', 'INSERT INTO public.estate(id, navn, slags) VALUES (-55722, %L, ''gård'')'),
+      ('organisation', 'organisation', 'navn', 'INSERT INTO public.organisation(id, navn) VALUES (-55722, %L)'),
+      ('place', 'sted', 'navn', 'INSERT INTO public.place(id, navn) VALUES (-55722, %L)'),
+      ('place_navneform', 'sted', 'navneform', 'INSERT INTO public.place_navneform(id, place_id, navneform, oprindelse) VALUES (-55722, -55433, %L, ''redaktion'')'),
+      ('lineage', 'linje', 'navn', 'INSERT INTO public.lineage(id, source_id, kode, navn) VALUES (-55722, -55441, ''IX'', %L)'),
+      ('slaegt', 'slaegt', 'navn', 'INSERT INTO public.slaegt(id, navn, sorteringsnavn, slug) VALUES (-55722, %L, ''Eksempel'', ''eksempelslaegt-55722'')'),
+      ('source', 'kilde', 'titel', 'INSERT INTO public.source(id, slags, titel) VALUES (-55722, ''bog'', %L)')) t(tab, slags, kol, dml) LOOP
+    v_opret := pg_temp.th_syntetisk('eksempel', format(r.dml, K));
+    v_navn := pg_temp.th_tekst(private.historik_linjer(v_opret, NULL, NULL)->'linjer');
+    PERFORM pg_temp.th_lig(v_navn, format('%s INSERT %s: ∅ → %s', r.slags, r.kol, K), format('skjult_tekst (%s, oprettet)', r.tab));
+    v_ret := pg_temp.th_syntetisk('eksempel', format('UPDATE public.%I SET %I = %L WHERE id = -55722', r.tab, r.kol, 'Eksempelnavnet'));
+    PERFORM pg_temp.th_lig(pg_temp.th_tekst(private.historik_linjer(v_opret, NULL, NULL)->'linjer'), format('%s INSERT tekst: ∅ → ∅', r.slags), format('skjult_tekst (%s, omdøbt siden)', r.tab));
+    PERFORM pg_temp.th_lig(pg_temp.th_tekst(private.historik_linjer(v_ret, NULL, NULL)->'linjer'), format('%s UPDATE %s: ∅ → Eksempelnavnet', r.slags, r.kol), format('skjult_tekst (%s, omdøbningen)', r.tab));
+    v_slet := pg_temp.th_syntetisk('eksempel', format('DELETE FROM public.%I WHERE id = -55722', r.tab));
+    PERFORM pg_temp.th_lig(pg_temp.th_tekst(private.historik_linjer(v_ret, NULL, NULL)->'linjer') || ' | ' || pg_temp.th_tekst(private.historik_linjer(v_slet, NULL, NULL)->'linjer'),
+      format('%1$s UPDATE tekst: ∅ → ∅ | %1$s DELETE tekst: ∅ → ∅', r.slags), format('skjult_tekst (%s, slettet)', r.tab));
+  END LOOP;
+END
+$skjult_tekst$;
 
 -- ---------- om_og_modpart: linjerne kan skelnes, også når felt er et kolonnenavn ----------
 DO $om_og_modpart$
@@ -1047,7 +1116,7 @@ BEGIN
 END
 $flyttet_siden$;
 
--- ---------- feltliste: hver tabel på listen, præcis de linjer, den må give ----------
+-- ---------- feltliste: hver tabel på listen, præcis de linjer, den må give (et navn kun, når rækken hedder det nu) ----------
 DO $feltliste$
 DECLARE r record;
 BEGIN
@@ -1078,14 +1147,14 @@ BEGIN
     (11, 'place', -55432, $q$INSERT INTO public.place_navneform(id, place_id, navneform, detalje, detalje_redaktion, oprindelse) VALUES (-55661, -55432, 'Ved Eksempelstrand', 'eksempeldetalje', true, 'redaktion')$q$,
       'sted INSERT navneform: ∅ → Ved Eksempelstrand'),
     (12, 'place', -55432, $q$UPDATE public.place_navneform SET navneform = 'Eksempelstrand', detalje = 'anden' WHERE id = -55661$q$,
-      'sted UPDATE navneform: Ved Eksempelstrand → Eksempelstrand | sted UPDATE tekst: ∅ → ∅'),
+      'sted UPDATE navneform: ∅ → Eksempelstrand | sted UPDATE tekst: ∅ → ∅'),
     (13, 'estate', -55453, $q$UPDATE public.estate SET navn = 'Eksempellunden', slags = 'stamhus', sted_id = -55433, godssted_id = -55434 WHERE id = -55453$q$,
-      'gods UPDATE navn: Eksempellund → Eksempellunden | gods UPDATE slags: gård → stamhus | gods UPDATE sted_id: ∅ → Eksempelskov | gods UPDATE godssted_id: Eksempelby → Eksempelmose'),
-    (14, 'organisation', -55652, $q$UPDATE public.organisation SET navn = 'Eksempelhoffet', slags = 'hof' WHERE id = -55652$q$, 'organisation UPDATE navn: Eksempelhof → Eksempelhoffet'),
-    (15, 'lineage', -55472, $q$UPDATE public.lineage SET navn = 'Eksempellinjen II', status = 'eksempel' WHERE id = -55472$q$, 'linje UPDATE navn: Eksempellinjen → Eksempellinjen II'),
-    (16, 'slaegt', -55471, $q$UPDATE public.slaegt SET navn = 'Eksempelslægten', status = 'inactive' WHERE id = -55471$q$, 'slaegt UPDATE navn: Eksempelslægt → Eksempelslægten'),
+      'gods UPDATE navn: ∅ → Eksempellunden | gods UPDATE slags: gård → stamhus | gods UPDATE sted_id: ∅ → Eksempelskov | gods UPDATE godssted_id: Eksempelby → Eksempelmose'),
+    (14, 'organisation', -55652, $q$UPDATE public.organisation SET navn = 'Eksempelhoffet', slags = 'hof' WHERE id = -55652$q$, 'organisation UPDATE navn: ∅ → Eksempelhoffet'),
+    (15, 'lineage', -55472, $q$UPDATE public.lineage SET navn = 'Eksempellinjen II', status = 'eksempel' WHERE id = -55472$q$, 'linje UPDATE navn: ∅ → Eksempellinjen II'),
+    (16, 'slaegt', -55471, $q$UPDATE public.slaegt SET navn = 'Eksempelslægten', status = 'inactive' WHERE id = -55471$q$, 'slaegt UPDATE navn: ∅ → Eksempelslægten'),
     (17, 'source', -55441, $q$UPDATE public.source SET titel = 'Eksempelkilden II', udgave = 'eksempel' WHERE id = -55441$q$,
-      'kilde UPDATE titel: Eksempelkilden → Eksempelkilden II | kilde UPDATE tekst: ∅ → ∅'),
+      'kilde UPDATE titel: ∅ → Eksempelkilden II | kilde UPDATE tekst: ∅ → ∅'),
     (18, 'media', -55461, $q$UPDATE public.media SET slags = 'segl', titel = 'Nyt eksempelportræt', kunstner = 'Eksempel' WHERE id = -55461$q$, NULL),
     (19, 'coat_of_arms', -55651, $q$UPDATE public.coat_of_arms SET blasonering = 'Andet eksempelskjold', note = 'eksempel' WHERE id = -55651$q$, 'vaaben UPDATE tekst: ∅ → ∅'),
     (20, 'person', -55402, $q$UPDATE public.haendelse SET feed_status = 'skjult' WHERE id = -55654$q$, 'tekst UPDATE status: kandidat → skjult'),
@@ -1104,7 +1173,7 @@ BEGIN
     (29, 'person', -55402, $q$DELETE FROM public.story WHERE id = -55662$q$, 'tekst DELETE tekst: ∅ → ∅')
     ) t(nr, ty, id, dml, forventet) ORDER BY nr LOOP
     IF r.nr = 10 THEN
-      r.forventet := 'sted UPDATE navn: Eksempelstrand → Eksempelstranden | sted UPDATE type: ∅ → by | sted UPDATE lat: ∅ → 55.5 | sted UPDATE lon: ∅ → 10.25 | '
+      r.forventet := 'sted UPDATE navn: ∅ → Eksempelstranden | sted UPDATE type: ∅ → by | sted UPDATE lat: ∅ → 55.5 | sted UPDATE lon: ∅ → 10.25 | '
         || 'sted UPDATE koord_sikkerhed: ∅ → sikker | sted UPDATE wikidata_qid: ∅ → Q1 | sted UPDATE parent_id: ∅ → Eksempelby';
     ELSIF r.nr = 18 THEN
       r.forventet := 'billede UPDATE slags: portræt → segl | billede UPDATE tekst: ∅ → ∅';
@@ -1123,12 +1192,13 @@ DO $hoejst_ti$
 DECLARE v_cs bigint; v jsonb;
 BEGIN
   v_cs := pg_temp.th_syntetisk('eksempel', $q$
-    INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype) SELECT 'person', CASE WHEN g % 2 = 0 THEN -55402 ELSE -55401 END, 'eksempel' || lpad(g::text, 2, '0')
+    INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype) SELECT 'person', CASE WHEN g % 2 = 0 THEN -55402 ELSE -55401 END,
+             (ARRAY['navn','titel','fødsel','død','dåb','erhverv','embede','bopæl','floruit','adling'])[1 + (g / 2) % 10]
       FROM generate_series(1, 28) g ORDER BY g$q$);
   v := pg_temp.th_saet(v_cs, 'person', -55402, 'hoejst_ti');
   PERFORM pg_temp.th_lig(v->>'antal_linjer', '14', 'hoejst_ti (antal)');
   PERFORM pg_temp.th_lig((SELECT string_agg(x.l->>'felt', ',' ORDER BY x.nr) FROM jsonb_array_elements(v->'linjer') WITH ORDINALITY x(l, nr)),
-    (SELECT string_agg('eksempel' || lpad((2 * g)::text, 2, '0'), ',' ORDER BY g) FROM generate_series(1, 10) g), 'hoejst_ti (de første ti)');
+    'titel,fødsel,død,dåb,erhverv,embede,bopæl,floruit,adling,navn', 'hoejst_ti (de første ti)');
   PERFORM pg_temp.th_lig(private.historik_linjer(v_cs, NULL, NULL)->>'antal_linjer', '28', 'hoejst_ti (alle poster)');
   PERFORM pg_temp.th_lig(private.historik_linjer(-999999, 'person', -55402)::text, NULL, 'hoejst_ti (ukendt sæt)');
 END
@@ -1172,10 +1242,10 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.person WHERE id = -55682 AND visning_navn LIKE K || '%') THEN RAISE EXCEPTION 'TILLID_HISTORIK kanarie (præmis): modparten har ikke kanarien som navn'; END IF;
   v_cs := pg_temp.th_syntetisk('eksempel', $q$
     INSERT INTO public.family_member(family_id, person_id, rolle) VALUES (-55683, -55670, 'partner'), (-55683, -55682, 'partner');
-    INSERT INTO public.relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES ('person', -55670, 'person', -55682, 'eksempel')$q$);
+    INSERT INTO public.relation(subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES ('person', -55670, 'person', -55682, 'deltager')$q$);
   PERFORM pg_temp.th_som('SELECT public.red_slet_person(-55682)');
-  PERFORM pg_temp.th_linjer(v_cs, 'person', -55670, 'familie INSERT partner: ∅ → ∅ | relation INSERT eksempel: ∅ → en slettet post', 'kanarie (slettet modpart)',
-    'partner/en slettet post | eksempel/en slettet post');
+  PERFORM pg_temp.th_linjer(v_cs, 'person', -55670, 'familie INSERT partner: ∅ → ∅ | relation INSERT deltager: ∅ → en slettet post', 'kanarie (slettet modpart)',
+    'partner/en slettet post | deltager/en slettet post');
   -- Alt på én gang, også navneformens detalje, i ét blandet sæt.
   v_cs := pg_temp.th_syntetisk('eksempel', format($q$
     INSERT INTO public.fact(subjekt_type, subjekt_id, faktatype, sted_id) VALUES ('person', -55670, 'note', -55433);

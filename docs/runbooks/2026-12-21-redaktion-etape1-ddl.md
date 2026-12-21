@@ -229,11 +229,11 @@ zsh tools/redaktion-etape1-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det
 
 | Fil | SHA-256 (står også i `koer-blok.zsh`) |
 |---|---|
-| blokken `redaktion-etape1` i `db-migrations.sql` | `18a63c7dc5adefd482cb75408a4bff07bde57e03078aa99915b34bffdc4fe43a` |
-| verify-enheden `redaktion-etape1` i `db-verify.sql` | `29006c0b9114f60a878bff081759c40b90c08d10f4fbe7ffba51257c943256e8` |
+| blokken `redaktion-etape1` i `db-migrations.sql` | `4848e03e9913490d97711696f46fb0c2e4baa95497f8920fd7f92d0eba049d97` |
+| verify-enheden `redaktion-etape1` i `db-verify.sql` | `db025cc4c72ce341831f4b14118d6ea2b2c65bbab9cc6af608e5b19c3d79c946` |
 | `tools/redaktion-etape1-ddl/foer.sql` | `793c4129b160798c2f07395e9fc88ec58f5adcf8f32203f4955e125e033e36d7` |
 | `tools/redaktion-etape1-ddl/maal.sql` | `6ae0c1d344efb2ce01aec3b6f07909840a91dc04146009dc9e36f2c85e2541c7` |
-| `docs/runbooks/2026-12-21-redaktion-etape1-ddl-fortryd.sql` | `c670b554dc37369765974b0de40ca10a25180afa20e58a30ee06e994e223b055` |
+| `docs/runbooks/2026-12-21-redaktion-etape1-ddl-fortryd.sql` | `e4f8dba4c5372713b25d068e0426b22d16b0fc1b0b6cce4780877c09ee741fae` |
 
 - Ændres en af dem, opdateres værdien her og i scriptet i samme commit, og `tools/redaktion-etape1-ddl/proev-lokalt.sh` køres igen.
   Tilbagerulningsfilen dannes af `gen-fortryd.sh`; opgraderingstesten kontrollerer den.

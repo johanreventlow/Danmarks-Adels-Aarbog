@@ -74708,7 +74708,14 @@ REVOKE ALL ON FUNCTION private.historik_navn(text,bigint) FROM PUBLIC, anon, aut
 -- {slags, op, om, modpart, felt, foer, efter}. Feltlisten er LUKKET: kun kolonnerne i felter og grenene nedenfor kan give
 -- en værdi, og kun kolonnerne i tekster giver »tekst ændret« (felt = 'tekst', foer = efter = null). En kolonne eller tabel, der ikke
 -- står her, giver ingen linje, også når den kommer til senere. Listerne udvides kun med strukturerede felter, aldrig med
--- fritekst: gamle udgaver kan nævne en person, der siden er slettet helt.
+-- fritekst.
+--   Skjult tekst   change_event kan nævne en person, der siden er slettet helt, og personsletningens forhåndsvisning søger kun
+--                  i levende rækker. Et navn eller en fritekst vises derfor kun, når netop den tekst stadig står i en levende
+--                  række; foer og efter vurderes hver for sig. En påstands tekst: påstanden findes, og dens vaerdi_tekst er
+--                  den viste (også efter red_ret_ocr_paastand). Navnet på et sted, en navneform, et gods, en organisation, en
+--                  linje, en slægt eller en kilde: rækken findes og hedder det nu. En faktatype eller rolle, som basen ikke
+--                  begrænser: ordet er kendt (kendt_ord). Den skjulte side er null, og en dato vises stadig; er der intet andet
+--                  at vise, eller er linjens type eller rolle ukendt (om er da null), bliver den »tekst ændret«.
 --   INSERT/DELETE  én linje pr. række (person og person_external_id: én pr. udfyldt felt). Hører flere rækker sammen,
 --                  skrives de som én: relationens påstande og konklusion under relationen, et faktum uden sted under sin
 --                  påstand eller konklusion, og en påstand, sættet selv vælger, under konklusionen.
@@ -74734,48 +74741,49 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, p
 SET enable_nestloop = off SET jit = off AS $$
 BEGIN
   RETURN QUERY
-  WITH felter(tab, slags, kol, felt, nr, vis, post) AS (VALUES
+  WITH felter(tab, slags, kol, felt, nr, vis, art, post) AS (VALUES
     -- vis: 'raekke' = linjen for rækken ved INSERT/DELETE, 'udfyldt' = ved INSERT/DELETE, når feltet er sat (et falsk flag
-    -- er ikke sat), 'ret' = kun ved UPDATE. post: kolonnen er et id, der vises som postens navn.
-    ('person',                    'person',       'levende',           'levende',           1, 'udfyldt', NULL),
-    ('person',                    'person',       'privat',            'privat',            2, 'udfyldt', NULL),
-    ('person',                    'person',       'staged',            'staged',            3, 'udfyldt', NULL),
-    ('person',                    'person',       'koen',              'koen',              4, 'udfyldt', NULL),
-    ('person_external_id',        'person',       'linje',             'linje',             1, 'udfyldt', NULL),
-    ('person_external_id',        'person',       'nr',                'nr',                2, 'udfyldt', NULL),
-    ('person_external_id',        'person',       'slaegtled_lokal',   'slaegtled_lokal',   3, 'ret',     NULL),
-    ('person_external_id',        'person',       'slaegtled_gennem',  'slaegtled_gennem',  4, 'ret',     NULL),
-    ('person_slaegt_membership',  'person',       'slaegt_id',         'slaegt_id',         1, 'raekke',  'slaegt'),
-    ('person_lineage_membership', 'person',       'lineage_id',        'lineage_id',        1, 'raekke',  'lineage'),
-    ('fact',                      'oplysning',    'faktatype',         'faktatype',         1, 'ret',     NULL),
-    ('conclusion',                NULL,           'status',            'status',            2, 'ret',     NULL),
-    ('relation',                  'relation',     'rolle',             'rolle',             1, 'ret',     NULL),
-    ('relation',                  'relation',     'konfidens',         'konfidens',         4, 'ret',     NULL),
-    ('relation',                  'relation',     'erhvervelsesmaade', 'erhvervelsesmaade', 5, 'ret',     NULL),
-    ('family',                    'familie',      'type',              'type',              1, 'raekke',  NULL),
-    ('family_member',             'familie',      'rolle',             'rolle',             2, 'ret',     NULL),
-    ('family_member',             'familie',      'ordinal',           'ordinal',           3, 'ret',     NULL),
-    ('family_member',             'familie',      'konfidens',         'konfidens',         4, 'ret',     NULL),
-    ('place',                     'sted',         'navn',              'navn',              1, 'raekke',  NULL),
-    ('place',                     'sted',         'type',              'type',              2, 'ret',     NULL),
-    ('place',                     'sted',         'lat',               'lat',               3, 'ret',     NULL),
-    ('place',                     'sted',         'lon',               'lon',               4, 'ret',     NULL),
-    ('place',                     'sted',         'koord_sikkerhed',   'koord_sikkerhed',   5, 'ret',     NULL),
-    ('place',                     'sted',         'wikidata_qid',      'wikidata_qid',      6, 'ret',     NULL),
-    ('place',                     'sted',         'parent_id',         'parent_id',         7, 'ret',     'place'),
-    ('place_navneform',           'sted',         'navneform',         'navneform',         1, 'raekke',  NULL),
-    ('estate',                    'gods',         'navn',              'navn',              1, 'raekke',  NULL),
-    ('estate',                    'gods',         'slags',             'slags',             2, 'ret',     NULL),
-    ('estate',                    'gods',         'sted_id',           'sted_id',           3, 'ret',     'place'),
-    ('estate',                    'gods',         'godssted_id',       'godssted_id',       4, 'ret',     'place'),
-    ('organisation',              'organisation', 'navn',              'navn',              1, 'raekke',  NULL),
-    ('lineage',                   'linje',        'navn',              'navn',              1, 'raekke',  NULL),
-    ('slaegt',                    'slaegt',       'navn',              'navn',              1, 'raekke',  NULL),
-    ('source',                    'kilde',        'titel',             'titel',             1, 'raekke',  NULL),
-    ('media',                     'billede',      'slags',             'slags',             1, 'raekke',  NULL),
-    ('haendelse',                 'tekst',        'feed_status',       'status',            1, 'raekke',  NULL),
-    ('story',                     'tekst',        'status',            'status',            1, 'ret',     NULL),
-    ('narrative',                 'tekst',        'privat',            'privat',            1, 'ret',     NULL)
+    -- er ikke sat), 'ret' = kun ved UPDATE. art: 'vaerdi' vises, som den er logget (et tal, et flag eller en lukket liste, som
+    -- basen håndhæver); 'navn' kun, når en levende række bekræfter det; 'kode' kun, når ordet er kendt; 'post' er et id, der vises som navnet på post.
+    ('person',                    'person',       'levende',           'levende',           1, 'udfyldt', 'vaerdi', NULL),
+    ('person',                    'person',       'privat',            'privat',            2, 'udfyldt', 'vaerdi', NULL),
+    ('person',                    'person',       'staged',            'staged',            3, 'udfyldt', 'vaerdi', NULL),
+    ('person',                    'person',       'koen',              'koen',              4, 'udfyldt', 'vaerdi', NULL),
+    ('person_external_id',        'person',       'linje',             'linje',             1, 'udfyldt', 'vaerdi', NULL),
+    ('person_external_id',        'person',       'nr',                'nr',                2, 'udfyldt', 'vaerdi', NULL),
+    ('person_external_id',        'person',       'slaegtled_lokal',   'slaegtled_lokal',   3, 'ret',     'vaerdi', NULL),
+    ('person_external_id',        'person',       'slaegtled_gennem',  'slaegtled_gennem',  4, 'ret',     'vaerdi', NULL),
+    ('person_slaegt_membership',  'person',       'slaegt_id',         'slaegt_id',         1, 'raekke',  'post',   'slaegt'),
+    ('person_lineage_membership', 'person',       'lineage_id',        'lineage_id',        1, 'raekke',  'post',   'lineage'),
+    ('fact',                      'oplysning',    'faktatype',         'faktatype',         1, 'ret',     'kode',   NULL),
+    ('conclusion',                NULL,           'status',            'status',            2, 'ret',     'vaerdi', NULL),
+    ('relation',                  'relation',     'rolle',             'rolle',             1, 'ret',     'kode',   NULL),
+    ('relation',                  'relation',     'konfidens',         'konfidens',         4, 'ret',     'vaerdi', NULL),
+    ('relation',                  'relation',     'erhvervelsesmaade', 'erhvervelsesmaade', 5, 'ret',     'kode',   NULL),
+    ('family',                    'familie',      'type',              'type',              1, 'raekke',  'kode',   NULL),
+    ('family_member',             'familie',      'rolle',             'rolle',             2, 'ret',     'vaerdi', NULL),
+    ('family_member',             'familie',      'ordinal',           'ordinal',           3, 'ret',     'vaerdi', NULL),
+    ('family_member',             'familie',      'konfidens',         'konfidens',         4, 'ret',     'vaerdi', NULL),
+    ('place',                     'sted',         'navn',              'navn',              1, 'raekke',  'navn',   NULL),
+    ('place',                     'sted',         'type',              'type',              2, 'ret',     'vaerdi', NULL),
+    ('place',                     'sted',         'lat',               'lat',               3, 'ret',     'vaerdi', NULL),
+    ('place',                     'sted',         'lon',               'lon',               4, 'ret',     'vaerdi', NULL),
+    ('place',                     'sted',         'koord_sikkerhed',   'koord_sikkerhed',   5, 'ret',     'vaerdi', NULL),
+    ('place',                     'sted',         'wikidata_qid',      'wikidata_qid',      6, 'ret',     'vaerdi', NULL),
+    ('place',                     'sted',         'parent_id',         'parent_id',         7, 'ret',     'post',   'place'),
+    ('place_navneform',           'sted',         'navneform',         'navneform',         1, 'raekke',  'navn',   NULL),
+    ('estate',                    'gods',         'navn',              'navn',              1, 'raekke',  'navn',   NULL),
+    ('estate',                    'gods',         'slags',             'slags',             2, 'ret',     'vaerdi', NULL),
+    ('estate',                    'gods',         'sted_id',           'sted_id',           3, 'ret',     'post',   'place'),
+    ('estate',                    'gods',         'godssted_id',       'godssted_id',       4, 'ret',     'post',   'place'),
+    ('organisation',              'organisation', 'navn',              'navn',              1, 'raekke',  'navn',   NULL),
+    ('lineage',                   'linje',        'navn',              'navn',              1, 'raekke',  'navn',   NULL),
+    ('slaegt',                    'slaegt',       'navn',              'navn',              1, 'raekke',  'navn',   NULL),
+    ('source',                    'kilde',        'titel',             'titel',             1, 'raekke',  'navn',   NULL),
+    ('media',                     'billede',      'slags',             'slags',             1, 'raekke',  'vaerdi', NULL),
+    ('haendelse',                 'tekst',        'feed_status',       'status',            1, 'raekke',  'vaerdi', NULL),
+    ('story',                     'tekst',        'status',            'status',            1, 'ret',     'vaerdi', NULL),
+    ('narrative',                 'tekst',        'privat',            'privat',            1, 'ret',     'vaerdi', NULL)
   ), tekster(tab, slags, kol, raekke) AS (VALUES
     -- raekke: teksten er rækkens indhold, så INSERT/DELETE giver også linjen.
     ('narrative',       'tekst',    'tekst',       true),
@@ -74794,7 +74802,8 @@ BEGIN
   ), h AS MATERIALIZED (
     -- f = før, e = efter, r = den nyeste af dem; mt/mi er påstandens eller konklusionens mål.
     SELECT ce.change_set_id AS cs, ce.seq, ce.id AS ev, ce.tabel AS tab, ce.op, ce.foer AS f, ce.efter AS e, coalesce(ce.efter, ce.foer) AS r,
-           CASE WHEN ce.tabel IN ('fact','relation','assertion') THEN (ce.row_pk->>'id')::bigint END AS id,
+           CASE WHEN ce.tabel IN ('fact','relation','assertion','place','place_navneform','estate','organisation','lineage','slaegt','source')
+             THEN (ce.row_pk->>'id')::bigint END AS id,
            CASE WHEN ce.tabel IN ('assertion','conclusion') THEN lower(coalesce(ce.efter, ce.foer)->>'target_type') END AS mt,
            CASE WHEN ce.tabel IN ('assertion','conclusion') THEN (coalesce(ce.efter, ce.foer)->>'target_id')::bigint END AS mi,
            CASE WHEN ce.tabel IN ('assertion','conclusion')
@@ -74850,11 +74859,11 @@ BEGIN
        AND ROW(h.f->>'start_min', h.f->>'start_max', h.f->>'end_min', h.f->>'end_max', h.f->>'period_type')
            IS DISTINCT FROM ROW(h.e->>'start_min', h.e->>'start_max', h.e->>'end_min', h.e->>'end_max', h.e->>'period_type')
   ), linje(cs, seq, ev, nr, slags, op, felt, art, fx, ex, ft, fi, et, ei, fs, es) AS (
-    -- art: 'vaerdi' (fx/ex er teksten), 'post' (ft/fi og et/ei er posten), 'paastand' (fi/ei er påstandens id, eller fs/es er
+    -- art: 'vaerdi', 'navn' og 'kode' (fx/ex er teksten, se felter), 'post' (ft/fi og et/ei er posten), 'paastand' (fi/ei er påstandens id, eller fs/es er
     -- dens billede), 'paastandstekst' (kun teksten er rettet), 'paastandsdato' (tekst og dato i samme hændelse: én linje,
     -- teksten for de fem typer, ellers datoen). felt NULL = målets faktatype eller rolle.
     SELECT h.cs, h.seq, h.ev, k.nr, coalesce(k.slags, h.maalslags), h.op, k.felt,
-           CASE WHEN k.post IS NULL THEN 'vaerdi' ELSE 'post' END,
+           k.art,
            CASE WHEN k.post IS NULL THEN h.f->>k.kol END, CASE WHEN k.post IS NULL THEN h.e->>k.kol END,
            k.post, CASE WHEN k.post IS NOT NULL THEN (h.f->>k.kol)::bigint END, k.post, CASE WHEN k.post IS NOT NULL THEN (h.e->>k.kol)::bigint END,
            NULL::jsonb, NULL::jsonb
@@ -74974,7 +74983,7 @@ BEGIN
       LEFT JOIN public.relation re ON o.t = 'relation' AND re.id = o.i
   ), laest AS MATERIALIZED (
     -- om og modpartens post (pt/pi); mp er relationens ender, m billedet af påstandens eller konklusionens mål.
-    SELECT v.*, coalesce(v.fs, pf.s) AS fp, coalesce(v.es, pe.s) AS ep,
+    SELECT v.*, h.tab, h.id, coalesce(v.fs, pf.s) AS fp, coalesce(v.es, pe.s) AS ep,
            CASE WHEN h.tab = 'fact' OR h.mt = 'fact' THEN coalesce(m.s, h.r)->>'faktatype'
                 WHEN h.tab IN ('relation','family_member') OR h.mt = 'relation' THEN coalesce(m.s, h.r)->>'rolle' END AS om,
            coalesce(h.mt = 'fact' AND m.s->>'faktatype' IN ('navn','tilnavn','titel','fødenavn','adelsnavn'), false) AS tekst_ok,
@@ -75003,24 +75012,76 @@ BEGIN
       FROM (SELECT x.ev, x.i2, x.uroert, x.s IS NOT NULL AS med FROM dengang x WHERE x.t = 'family_member') d
       FULL JOIN partner_nu pn ON pn.ev = d.ev AND pn.i = d.i2
      WHERE d.med OR (d.uroert IS NOT FALSE AND pn.i IS NOT NULL)
+  ), levende_paastand AS MATERIALIZED (
+    -- Bekræftelsen: påstandens tekst, rækkens navn og ordene for typer og roller, som de står i de levende rækker nu.
+    SELECT a.id, nullif(btrim(a.vaerdi_tekst), '') AS tekst FROM public.assertion a
+     WHERE a.id = ANY (ARRAY(SELECT (x.billede->>'id')::bigint FROM laest l CROSS JOIN LATERAL (VALUES (l.fp), (l.ep)) x(billede) WHERE l.tekst_ok))
+  ), levende_navn AS MATERIALIZED (
+    SELECT q.tab, q.id, CASE WHEN q.tab = 'place_navneform' THEN n.navneform ELSE private.historik_navn(q.tab, q.id) END AS navn
+      FROM (SELECT DISTINCT l.tab, l.id FROM laest l WHERE l.art = 'navn') q
+      LEFT JOIN public.place_navneform n ON q.tab = 'place_navneform' AND n.id = q.id
+  ), kendt_ord AS MATERIALIZED (
+    -- Typer og roller, der må vises: ordlisten, appens og importens egne ord, og en rolle, som en levende påstand om et forhold har
+    -- (bogens embeder). Alt andet kan være fritekst: basen begrænser ikke faktatype og rolle.
+    SELECT v.scheme AS felt, v.code AS ord FROM public.vocab v WHERE v.scheme IN ('faktatype','rolle')
+    UNION
+    SELECT e.felt, e.ord FROM (VALUES ('faktatype', 'navn'), ('faktatype', 'tilnavn'), ('faktatype', 'titel'), ('faktatype', 'dekoration'),
+      ('faktatype', 'dødsårsag'), ('faktatype', 'klosterindgang'), ('faktatype', 'vielse'), ('faktatype', 'skilsmisse'), ('faktatype', 'erhverv'),
+      ('faktatype', 'embede'), ('faktatype', 'uddannelse'), ('faktatype', 'bopæl'), ('faktatype', 'konfirmation'), ('faktatype', 'licens'),
+      ('faktatype', 'kildehenvisning'), ('faktatype', 'gengivelsestilladelse'),
+      ('rolle', 'ejer'), ('rolle', 'medlem'), ('rolle', 'deltager'), ('rolle', 'afbildet'), ('rolle', 'hører_under'), ('rolle', 'sammenlagt_i'),
+      ('rolle', 'gren_af'), ('rolle', 'samme_som'), ('rolle', 'partner'), ('rolle', 'barn'), ('rolle', 'adopteret_barn'), ('rolle', 'plejebarn'),
+      ('rolle', 'stedbarn'), ('erhvervelsesmaade', 'født/arvet'), ('erhvervelsesmaade', 'tildelt'), ('erhvervelsesmaade', 'knyttet_til_ejendom'),
+      ('type', 'vielse'), ('type', 'partnerskab'), ('type', 'ugift union')) e(felt, ord)
+    UNION
+    SELECT 'rolle', a.vaerdi_tekst FROM public.assertion a
+     WHERE a.target_type = 'relation' AND a.vaerdi_tekst = ANY (ARRAY(SELECT o.ord FROM laest l CROSS JOIN LATERAL (VALUES (l.om), (l.fx), (l.ex)) o(ord)
+                                                                       WHERE l.slags = 'relation' AND o.ord IS NOT NULL))
+  ), bekraeftet AS MATERIALIZED (
+    -- fv/ev_tekst: påstandens tekst; fx/ex: linjens egen værdi. skjult: mindst én tekst er ikke bekræftet; om_skjult: typen er det ikke.
+    SELECT l.cs, l.rn, l.antal, l.ev, l.slags, l.op, l.felt, l.art, l.ft, l.fi, l.et, l.ei, l.tab, l.fp, l.ep, l.tekst_ok, l.pt, l.pi,
+           ko.ord AS om, l.om IS NOT NULL AND ko.ord IS NULL AS om_skjult,
+           CASE WHEN l.art NOT IN ('navn','kode') OR l.fx = ln.navn OR kf.ord IS NOT NULL THEN l.fx END AS fx,
+           CASE WHEN l.art NOT IN ('navn','kode') OR l.ex = ln.navn OR ke.ord IS NOT NULL THEN l.ex END AS ex,
+           CASE WHEN t.f = lf.tekst THEN t.f END AS fv, CASE WHEN t.e = le.tekst THEN t.e END AS ev_tekst,
+           (t.f IS NOT NULL AND t.f IS DISTINCT FROM lf.tekst) OR (t.e IS NOT NULL AND t.e IS DISTINCT FROM le.tekst)
+             OR (l.art IN ('navn','kode') AND ((l.fx IS NOT NULL AND l.fx IS DISTINCT FROM ln.navn AND kf.ord IS NULL)
+                                            OR (l.ex IS NOT NULL AND l.ex IS DISTINCT FROM ln.navn AND ke.ord IS NULL))) AS skjult
+      FROM laest l
+     CROSS JOIN LATERAL (SELECT CASE WHEN l.tekst_ok THEN nullif(btrim(l.fp->>'vaerdi_tekst'), '') END AS f,
+                                CASE WHEN l.tekst_ok THEN nullif(btrim(l.ep->>'vaerdi_tekst'), '') END AS e) t
+      LEFT JOIN levende_paastand lf ON lf.id = (l.fp->>'id')::bigint
+      LEFT JOIN levende_paastand le ON le.id = (l.ep->>'id')::bigint
+      LEFT JOIN levende_navn ln ON l.art = 'navn' AND ln.tab = l.tab AND ln.id = l.id
+      LEFT JOIN kendt_ord ko ON ko.felt = CASE WHEN l.tab = 'fact' OR l.slags = 'oplysning' THEN 'faktatype' ELSE 'rolle' END AND ko.ord = l.om
+      LEFT JOIN kendt_ord kf ON l.art = 'kode' AND kf.felt = l.felt AND kf.ord = l.fx
+      LEFT JOIN kendt_ord ke ON l.art = 'kode' AND ke.felt = l.felt AND ke.ord = l.ex
   ), dateret AS (
     SELECT l.*, private.historik_dato((l.fp->>'date_min')::date, (l.fp->>'date_max')::date, l.fp->>'date_qualifier') AS fd,
-           private.historik_dato((l.ep->>'date_min')::date, (l.ep->>'date_max')::date, l.ep->>'date_qualifier') AS ed,
-           CASE WHEN l.tekst_ok THEN nullif(btrim(l.fp->>'vaerdi_tekst'), '') END AS fv,
-           CASE WHEN l.tekst_ok THEN nullif(btrim(l.ep->>'vaerdi_tekst'), '') END AS ev_tekst
-      FROM laest l
-  ), vaerdi AS MATERIALIZED (
-    SELECT l.cs, l.rn, l.antal, l.ev, l.slags, l.op, l.om, l.pt, l.pi,
+           private.historik_dato((l.ep->>'date_min')::date, (l.ep->>'date_max')::date, l.ep->>'date_qualifier') AS ed
+      FROM bekraeftet l
+  ), udfyldt AS (
+    SELECT l.cs, l.rn, l.antal, l.ev, l.slags, l.op, l.om, l.pt, l.pi, l.skjult,
+           -- Linjens felt er selv typen eller rollen, og den er ikke bekræftet.
+           l.om_skjult AND (l.felt IS NULL AND l.art <> 'paastandsdato' OR l.art = 'post' AND l.tab IN ('fact','relation')) AS felt_skjult,
            coalesce(l.felt, CASE WHEN l.tekst_ok OR l.art IN ('paastand','post') THEN l.om WHEN l.art = 'paastandsdato' THEN 'dato' ELSE 'tekst' END) AS felt,
-           CASE WHEN l.art = 'vaerdi' THEN l.fx
+           CASE WHEN l.art IN ('vaerdi','navn','kode') THEN l.fx
                 WHEN l.art IN ('paastand','paastandsdato') OR (l.art = 'paastandstekst' AND l.tekst_ok) THEN coalesce(l.fv || coalesce(' (' || l.fd || ')', ''), l.fd) END AS f,
-           CASE WHEN l.art = 'vaerdi' THEN l.ex
+           CASE WHEN l.art IN ('vaerdi','navn','kode') THEN l.ex
                 WHEN l.art IN ('paastand','paastandsdato') OR (l.art = 'paastandstekst' AND l.tekst_ok) THEN coalesce(l.ev_tekst || coalesce(' (' || l.ed || ')', ''), l.ed) END AS e,
            CASE l.art WHEN 'post' THEN l.ft WHEN 'paastand' THEN lower(l.fp->>'objekt_type') END AS ft,
            CASE l.art WHEN 'post' THEN l.fi WHEN 'paastand' THEN (l.fp->>'objekt_id')::bigint END AS fi,
            CASE l.art WHEN 'post' THEN l.et WHEN 'paastand' THEN lower(l.ep->>'objekt_type') END AS et,
            CASE l.art WHEN 'post' THEN l.ei WHEN 'paastand' THEN (l.ep->>'objekt_id')::bigint END AS ei
       FROM dateret l
+  ), vaerdi AS MATERIALIZED (
+    -- »tekst ændret«: feltet må ikke vises, eller en tekst er skjult, og der er hverken en anden værdi eller et objekt at vise.
+    SELECT u.cs, u.rn, u.antal, u.ev, u.slags, u.op, u.om, u.pt, u.pi, CASE WHEN x.kun_tekst THEN 'tekst' ELSE u.felt END AS felt,
+           CASE WHEN NOT x.kun_tekst THEN u.f END AS f, CASE WHEN NOT x.kun_tekst THEN u.e END AS e,
+           CASE WHEN NOT x.kun_tekst THEN u.ft END AS ft, CASE WHEN NOT x.kun_tekst THEN u.fi END AS fi,
+           CASE WHEN NOT x.kun_tekst THEN u.et END AS et, CASE WHEN NOT x.kun_tekst THEN u.ei END AS ei
+      FROM udfyldt u
+     CROSS JOIN LATERAL (SELECT u.felt_skjult OR (u.skjult AND u.f IS NULL AND u.e IS NULL AND u.fi IS NULL AND u.ei IS NULL) AS kun_tekst) x
   ), post_id AS (
     SELECT v.ft AS t, v.fi AS i FROM vaerdi v WHERE v.ft IS NOT NULL AND v.fi IS NOT NULL
     UNION

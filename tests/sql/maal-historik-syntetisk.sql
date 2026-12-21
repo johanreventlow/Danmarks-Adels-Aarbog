@@ -44,7 +44,7 @@ INSERT INTO public.place(id, navn, type) SELECT -g, 'Eksempelby ' || g, NULL FRO
 INSERT INTO public.estate(id, navn, slags, sted_id) SELECT -g, 'Eksempelgård ' || g, 'gård', CASE WHEN g <= 5 THEN -1 WHEN g % 3 = 0 THEN -(g + 10) END FROM generate_series(1, 300) g;
 -- 12.500 fakta med påstand, citat og konklusion; person -1 har 100.
 INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id)
-  SELECT -g, 'person', CASE WHEN g <= 100 THEN -1 ELSE -(1 + g % 1900) END, (ARRAY['navn','titel','stilling','født','død','bopæl','embede','orden'])[1 + g % 8],
+  SELECT -g, 'person', CASE WHEN g <= 100 THEN -1 ELSE -(1 + g % 1900) END, (ARRAY['navn','titel','erhverv','fødsel','død','bopæl','embede','dekoration'])[1 + g % 8],
          CASE WHEN g % 3 = 0 THEN -(2 + g % 798) END FROM generate_series(1, 12500) g;
 INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst, date_min, date_max, date_raw)
   SELECT -g, 'fact', -g, 'eksempelværdi ' || g, make_date(1600 + g % 300, 1, 1), make_date(1600 + g % 300, 12, 31), (1600 + g % 300)::text FROM generate_series(1, 12500) g;
@@ -91,7 +91,7 @@ END
 $f$;
 CREATE FUNCTION pg_temp.ms_fakta(p_person bigint, p_nr int) RETURNS void LANGUAGE sql AS $f$
   SELECT pg_temp.ms_red(format('public.red_upsert_fakta(''person'', %s, %L, %L, %L, %L, NULL, %L, %L)', p_person,
-    (ARRAY['titel','stilling','født','død','bopæl','embede','orden','navn'])[1 + p_nr % 8], 'ny eksempelværdi ' || p_nr,
+    (ARRAY['titel','erhverv','fødsel','død','bopæl','embede','dekoration','navn'])[1 + p_nr % 8], 'ny eksempelværdi ' || p_nr,
     make_date(1600 + p_nr % 300, 1, 1), make_date(1600 + p_nr % 300, 12, 31), 1600 + p_nr % 300, 'Eksempelnote')) $f$;
 
 -- ---------- Person -1, gods -1 og sted -1 ----------

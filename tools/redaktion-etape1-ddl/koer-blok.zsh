@@ -30,10 +30,10 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=18a63c7dc5adefd482cb75408a4bff07bde57e03078aa99915b34bffdc4fe43a
+SHA_BLOK=4848e03e9913490d97711696f46fb0c2e4baa95497f8920fd7f92d0eba049d97
 SHA_FOER=793c4129b160798c2f07395e9fc88ec58f5adcf8f32203f4955e125e033e36d7
-SHA_FORTRYD=c670b554dc37369765974b0de40ca10a25180afa20e58a30ee06e994e223b055
-SHA_ENHED=29006c0b9114f60a878bff081759c40b90c08d10f4fbe7ffba51257c943256e8
+SHA_FORTRYD=e4f8dba4c5372713b25d068e0426b22d16b0fc1b0b6cce4780877c09ee741fae
+SHA_ENHED=db025cc4c72ce341831f4b14118d6ea2b2c65bbab9cc6af608e5b19c3d79c946
 SHA_MAAL=6ae0c1d344efb2ce01aec3b6f07909840a91dc04146009dc9e36f2c85e2541c7
 GRAENSE_KOPI=700     # ms, median: over det på prod-kopien stopper generalprøven før prod (grov sigte, maskinen er ikke prods)
 GRAENSE_BLOK=1000    # ms, selve blokken i generalprøven: over det stopper den; i prod kan netværket gøre tallet større
