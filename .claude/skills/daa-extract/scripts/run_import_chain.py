@@ -1428,7 +1428,8 @@ class _Rygrad:
 
     def godkendelse_input(self) -> dict:
         """Redaktørens dispositioner (hovedpost, ægteskab, klausul) og forældreparrene (krydstjek_placering.foraeldre_par_dispositioner) står
-        ikke i databasen: de kommer i en pinnet fil {"disposition": [...], "par": [...], "navnepar": [...]} (skrevet af byg_godkendelse_input.py). Tomme lister
+        ikke i databasen: de kommer i en pinnet fil {"disposition": [...], "par": [...], "navnepar": [...], "grundlag": {...}} (skrevet af
+        byg_godkendelse_input.py). Tomme lister
         er et eksplicit »ingen«; `navnepar` ({barn, foraelder} i record_keys) bruges kun af S8; uden fil stopper kæden (en manglende disposition ville først vise sig som et dækningshul, når godkendelsen
         er anvendt)."""
         raa = self._godkendelse_input_bytes()
@@ -1438,10 +1439,20 @@ class _Rygrad:
             d = json.loads(raw)
         except (ValueError, UnicodeError):
             raise KaedeFejl("KAEDE_GODKENDELSE_INPUT_UGYLDIG", "filen er ikke JSON") from None
-        _krav(isinstance(d, dict) and set(d) == {"disposition", "par", "navnepar"} and all(isinstance(d[k], list) for k in d)
+        _krav(isinstance(d, dict) and set(d) == {"disposition", "par", "navnepar", "grundlag"}
+              and all(isinstance(d[k], list) for k in ("disposition", "par", "navnepar"))
               and all(isinstance(n, dict) and set(n) == {"barn", "foraelder"} and all(isinstance(v, str) and v for v in n.values())
-                      for n in d["navnepar"]),
-              "KAEDE_GODKENDELSE_INPUT_UGYLDIG", "filen skal være {disposition: [...], par: [...], navnepar: [{barn, foraelder}]}")
+                      for n in d["navnepar"])
+              and isinstance(d["grundlag"], dict) and set(d["grundlag"]) == {"import_id", "krydstjek_afgoerelser_sha256"},
+              "KAEDE_GODKENDELSE_INPUT_UGYLDIG", "filen skal være {disposition: [...], par: [...], navnepar: [{barn, foraelder}], "
+              "grundlag: {import_id, krydstjek_afgoerelser_sha256}}")
+        # Codex-review af #786, fund 5: `par` og `navnepar` er afledt af krydstjekkets afgørelsesfil. Filen skal være skrevet for denne import
+        # og med den afgørelsesfil, porten før S4 er bundet til (krydstjek-bundet.json); en fil fra et ældre krydstjek (fx før et par fik
+        # par_forkert) ville ellers føre det fravalgte par ind i godkendelsen.
+        _krav(d["grundlag"]["import_id"] == self.import_id
+              and d["grundlag"]["krydstjek_afgoerelser_sha256"] == laes_krydstjek_bundet(self.basis),
+              "KAEDE_GODKENDELSE_INPUT_GRUNDLAG_AFVIGER",
+              "filen er ikke skrevet for denne import med den krydstjekfil, porten før S4 er bundet til; skriv den igen med byg_godkendelse_input.py")
         # V1: dispositionerne skal være dem, den L1b-pakke kæden kører med, giver (samme afledning som værktøjet; uden eksport-opslaget,
         # som kun værktøjet kan). En håndskrevet eller forældet fil (pakken er ændret efter filen blev skrevet) stopper her.
         afledt = dispositioner_fra_afgoerelser(self.pakke, self.kp, None)

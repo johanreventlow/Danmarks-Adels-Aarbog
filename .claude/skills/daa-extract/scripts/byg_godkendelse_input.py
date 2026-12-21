@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Skriv godkendelsens inputfil til L1b-kæden (7b L1b, Task 20h): `{"disposition": [...], "par": [...], "navnepar": [...]}`.
+"""Skriv godkendelsens inputfil til L1b-kæden (7b L1b, Task 20h): `{"disposition": [...], "par": [...], "navnepar": [...], "grundlag": {...}}`.
 
 Filen er `--godkendelse-input` til run_import_chain.py --rygrad; kæden læser den sha-pinnet. Tre lister, som databasen ikke har:
   - `par`: forældreparrene som `foraeldre_par`-dispositionsrækker (krydstjek_placering.foraeldre_par_dispositioner). De afledes af
@@ -22,6 +22,8 @@ viser sig først som et dækningshul. `input_sha256` for et dispositionskort bin
 derfor en tastefejl i sha'en, aldrig ændrede data (record_key, occurrence_key og vielsesnøglen står fast inden for en import).
 Kæden kræver desuden, at filens `disposition` er præcis dem, den afledes af afgørelsespakken, kæden kører med (`KAEDE_GODKENDELSE_INPUT_FORAELDET`),
 og at krydstjekkets afgørelsesfil er den, kæden brugte ved porten før S4 (`krydstjek-bundet.json`; `BYG_INPUT_KRYDSTJEK_AFVIGER`).
+`grundlag` = {import_id, krydstjek_afgoerelser_sha256} (Codex-review af #786, fund 5): kæden kræver kædens import og den krydstjekfil, porten
+før S4 er bundet til (`KAEDE_GODKENDELSE_INPUT_GRUNDLAG_AFVIGER`), så en fil fra et ældre krydstjek ikke kan genbruges.
 Uddata skrives privat (0600), deterministisk (sorteret, kanonisk JSON); stdout er kun antal og sha256 (rækkerne rummer record_keys).
 Exit 0 = skrevet, 2 = stoppet med en kode (stderr).
 """
@@ -102,7 +104,10 @@ def byg_input(kaede_sti: Path, *, fase1_sha: str, fase2_sha: "str | None", kryds
     except PakkeFejl as fejl:
         raise ric.KaedeFejl("KAEDE_AFGOERELSER_UGYLDIG", str(fejl)) from None
     disposition = dispositioner_fra_afgoerelser(afg, ric._rygrad_profil(basis), eksport)
-    return {"disposition": disposition, "navnepar": navnepar, "par": par}
+    # Codex-review af #786, fund 5: filens grundlag (importen og krydstjekkets afgørelsesfil), som kæden kræver uændret ved indlæsningen
+    grundlag = {"import_id": kaede["import_id"],
+                "krydstjek_afgoerelser_sha256": krydstjek_afgoerelser_sha if krydstjek_afgoerelser is not None else None}
+    return {"disposition": disposition, "navnepar": navnepar, "par": par, "grundlag": grundlag}
 
 
 def main(argv: "list[str] | None" = None, psql=ric.standard_psql) -> int:
@@ -126,7 +131,7 @@ def main(argv: "list[str] | None" = None, psql=ric.standard_psql) -> int:
         print(json.dumps({"status": "afvist", "fejl": str(fejl)}, ensure_ascii=False, indent=2), file=sys.stderr)
         return 2
     print(json.dumps({"status": "skrevet", "sha256": hashlib.sha256(raa).hexdigest(),
-                      **{k: len(v) for k, v in data.items()}}, indent=2))
+                      **{k: len(v) for k, v in data.items() if k != "grundlag"}}, indent=2))
     return 0
 
 

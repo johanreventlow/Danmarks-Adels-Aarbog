@@ -143,7 +143,10 @@ def test_vaerktoejet_skriver_par_og_dispositioner_i_driverens_form(inputs, tmp_p
     assert bgi.main(args, psql=psql) == 0
     ud = tmp_path / "ud.json"
     d = json.loads(ud.read_text(encoding="utf-8"))
-    assert set(d) == {"disposition", "par", "navnepar"} and d["disposition"] == [] and d["navnepar"] == []
+    assert set(d) == {"disposition", "par", "navnepar", "grundlag"} and d["disposition"] == [] and d["navnepar"] == []
+    # Codex-review af #786, fund 5: filen bærer sit grundlag (importen og krydstjekkets afgørelsesfil; her ingen), som kæden kontrollerer
+    import_id = read(kopi / rc.ORIGINAL)["import_id"]
+    assert d["grundlag"] == {"import_id": import_id, "krydstjek_afgoerelser_sha256": None}
     assert [r["noegle"] for r in d["par"]] == [f"{b_key}:{f_key}"]
     assert d["par"][0]["art"] == "foraeldre_par"
     assert d["par"][0]["vaerdi"]["klausuler"][0]["occurrence_key"] == "ok-" + f_key
@@ -153,7 +156,14 @@ def test_vaerktoejet_skriver_par_og_dispositioner_i_driverens_form(inputs, tmp_p
     # driveren accepterer filen uændret (samme form og sha-pin)
     r = rc._Rygrad.__new__(rc._Rygrad)
     r.filer, r.pakke, r.kp = {"godkendelse_input": (ud, rapport["sha256"])}, pakke(), KP
+    r.basis, r.import_id = kopi, import_id
     assert r.godkendelse_input() == d
+    # ... men ikke, når porten før S4 er bundet til en anden afgørelsesfil (fx efter et nyt krydstjek med par_forkert)
+    (kopi / rc.KRYDSTJEK_BUNDET).unlink()
+    rc._bind_krydstjek(kopi, "5" * 64)
+    with pytest.raises(rc.KaedeFejl) as e:
+        r.godkendelse_input()
+    assert kode(e) == "KAEDE_GODKENDELSE_INPUT_GRUNDLAG_AFVIGER"
 
 
 def test_vaerktoejet_er_deterministisk(inputs, tmp_path):
