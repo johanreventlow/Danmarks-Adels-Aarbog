@@ -70,6 +70,7 @@ jest.mock('../../lib/supabase', () => {
   };
 });
 
+import { buildModel } from '@daa/core';
 import { fetchNavnProveniens, loadFromSupabase, PROVENIENS_IN_CHUNK } from '../load';
 import { supabase, sessionsloesKlient } from '../../lib/supabase';
 
@@ -270,6 +271,22 @@ test('raaPersonFlag bevarer null', async () => {
     { id: '2', levende: true, privat: false },
     { id: '3', levende: false, privat: true },
   ]);
+});
+
+test('includePrivat: en offentlig person får sine private forældre i modellen', async () => {
+  mock.rows.person = [
+    { id: 1, visning_navn: 'Barn', visning_foedt: '1700', privat: false, levende: false },
+    { id: 2, visning_navn: 'Far', visning_foedt: '1670', privat: true, levende: false, koen: 'm' },
+    { id: 3, visning_navn: 'Mor', visning_foedt: '1675', privat: true, levende: false, koen: 'k' },
+  ];
+  mock.rows.family_member = [
+    { family_id: 9, person_id: 1, rolle: 'barn', ordinal: 1, konfidens: 'sikker' },
+    { family_id: 9, person_id: 2, rolle: 'partner', ordinal: 1, konfidens: null },
+    { family_id: 9, person_id: 3, rolle: 'partner', ordinal: 1, konfidens: null },
+  ];
+  const model = buildModel((await loadFromSupabase({ includePrivat: true })).db);
+  expect([...(model.indexes.parentsByChild['1'] ?? [])].sort()).toEqual(['2', '3']);
+  expect(model.byId['2']).toMatchObject({ name: 'Far', privat: true });
 });
 
 const medHaendelserOk = () => ({
