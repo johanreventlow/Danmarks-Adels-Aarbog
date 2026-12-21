@@ -2,8 +2,9 @@
 // Spejler Lightbox.tsx's overlay-chrome (mørk backdrop, backdrop-klik, Escape, ×-luk), men
 // Lightbox er bevidst hårdkodet til <img> og mobile-spejlet, så vi genbruger ikke den — vi
 // gengiver mønsteret her og renderer i stedet GeoMap i explorer-mode (zoom/pan).
-// Ren betragter: ingen onVaelgPerson/onVaelgGods, så et klik på et sted gør intet (bruger-afklaring 2026-07-05 — punkter navigerer IKKE fra
-// det forstørrede kort; al navigation sker fra de rigtige explorer-kort andre steder).
+// Klik på punkterne (decisions 2026-12-22, ændrer bruger-afklaringen 2026-07-05 »ren betragter«): med fokusPersonId og
+// onVaelgPerson åbner et klik stedets boks med personens egne begivenheder; et hop til en anden person lukker
+// lightboxen først. Uden dem (godssidens minikort) er kortet fortsat en ren betragter.
 // Portal til document.body: ExpandableMiniMap kaldes DYBT i indholdstræet, så et fixed-overlay
 // ville ellers arve en ancestor-stacking-context (fx TreeViews zIndex:1) og male BAG header/
 // sidebar. Portalen hejser overlayet til body-niveau, så backdrop dækker hele viewporten.
@@ -35,9 +36,18 @@ function livsrejsensBegivenheder(points: GeoPoint[]): Map<string, string> {
   return linjer;
 }
 
-export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: () => void }) {
+export type KortKlik = {
+  /** Personen, hvis side man står på: klik åbner boksen med dennes begivenheder som tekst. */
+  fokusPersonId?: string;
+  personNavn?: (personId: string) => string | null;
+  /** Hop til en anden person; lightboxen lukkes først. Udeladt = kortet er en ren betragter. */
+  onVaelgPerson?: (personId: string) => void;
+};
+
+export function MapLightbox({ points, onClose, fokusPersonId, personNavn, onVaelgPerson }: { points: GeoPoint[]; onClose: () => void } & KortKlik) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    // En Escape, som stedets boks allerede har brugt til at lukke sig selv (defaultPrevented), lukker ikke lightboxen.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
@@ -71,7 +81,11 @@ export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: 
         onClick={(e) => e.stopPropagation()}
         style={{ width: 'min(1100px, 92vw)', flex: '0 1 82vh', minHeight: 0, borderRadius: 10, overflow: 'hidden', boxShadow: '0 24px 70px rgba(0,0,0,.55)' }}
       >
-        <GeoMap points={points} mode="explorer" height="100%" pynt={{}} visTal={false} fuldSkaerm tilpasMaxZoom={MINI_MAX_ZOOM} />
+        <GeoMap
+          points={points} mode="explorer" height="100%" pynt={{}} visTal={false} fuldSkaerm tilpasMaxZoom={MINI_MAX_ZOOM}
+          personNavn={personNavn} fokusPersonId={fokusPersonId}
+          onVaelgPerson={onVaelgPerson && ((id) => { onClose(); onVaelgPerson(id); })}
+        />
       </div>
       {begivenheder.size > 0 && (
         <ul aria-label="Livsrejsens begivenheder" onClick={(e) => e.stopPropagation()}
@@ -98,7 +112,7 @@ export function MapLightbox({ points, onClose }: { points: GeoPoint[]; onClose: 
 // -kald: en gennemsigtig klik-overlay ovenpå fanger ALLE klik og åbner det forstørrede kort (i stedet
 // for at slås med MapLibres interne lag-klik-handlers på mini'en). Hele fladen er klikbar — samme UX
 // som billed-thumbnails — med en lille ⤢-badge som affordance.
-export function ExpandableMiniMap({ points }: { points: GeoPoint[] }) {
+export function ExpandableMiniMap({ points, fokusPersonId, personNavn, onVaelgPerson }: { points: GeoPoint[] } & KortKlik) {
   const [open, setOpen] = useState(false);
   return (
     <div style={{ position: 'relative' }}>
@@ -124,7 +138,10 @@ export function ExpandableMiniMap({ points }: { points: GeoPoint[] }) {
           ⤢ Forstør
         </span>
       </button>
-      {open && <MapLightbox points={points} onClose={() => setOpen(false)} />}
+      {open && (
+        <MapLightbox points={points} onClose={() => setOpen(false)}
+          fokusPersonId={fokusPersonId} personNavn={personNavn} onVaelgPerson={onVaelgPerson} />
+      )}
     </div>
   );
 }

@@ -370,7 +370,10 @@ export function PersonSide({ model, focusId, detail, detailError, onRetry, onVis
                   bare flimre ind og ud, mens geo hentes. */}
               <Sektion titel="Livsrejse" vis={livsrejse.length > 0}>
                 <Suspense fallback={<MapFallback />}>
-                  <ExpandableMiniMap points={livsrejse} />
+                  <ExpandableMiniMap
+                    points={livsrejse} fokusPersonId={focusId} onVaelgPerson={onVisPerson}
+                    personNavn={(id) => model.byId[id]?.name ?? null}
+                  />
                 </Suspense>
               </Sektion>
 

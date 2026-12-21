@@ -221,7 +221,7 @@ export function GeoMap({
         const sted = stedMapRef.current.get(feature.properties?.noegle);
         if (!sted) return;
         const { onVaelgPerson: vaelgPerson, onVaelgGods: vaelgGods } = callbacksRef.current;
-        if (!vaelgPerson && !vaelgGods) return; // minikort og lightbox: ingen klik
+        if (!vaelgPerson && !vaelgGods) return; // minikort og lightbox uden klik (godssidens minikort): ingen klik
         popup.remove();
         // Med fokus (livsrejsen) åbner et klik altid boksen: genvejen ville sende læseren til siden, de står på.
         if (!callbacksRef.current.fokusPersonId) {
