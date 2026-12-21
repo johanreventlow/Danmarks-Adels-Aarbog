@@ -4,9 +4,10 @@
 # Basen er prods SQL efter 20/12 §100 (7b L1b, a76db943). Blokken redaktion-etape1 lægges oven på og køres to gange;
 # kataloget skal derefter svare til en frisk base af HEAD, og verify-enheden og testene nedenfor skal være grønne.
 # Til sidst prøves tilbagerulningen docs/runbooks/2026-12-21-redaktion-etape1-ddl-fortryd.sql, og hele db-verify køres.
-# De fire nyoprettede databaser bevares til inspektion; scriptet sletter ingen baser:
+# De fem nyoprettede databaser bevares til inspektion; scriptet sletter ingen baser:
 #   <præfiks>_f frisk HEAD · <præfiks>_b prods base, urørt · <præfiks>_p prods base med blokken · <præfiks>_r tilbagerulningen
-#   med prods standardrettigheder. _b og _p er inddata til tools/redaktion-etape1-ddl/gen-fortryd.sh.
+#   med prods standardrettigheder · <præfiks>_v kopi af _p til hele db-verify, som ændrer rettigheder og efterlader
+#   prøvefunktioner. _b og _p kan derfor bruges som inddata til tools/redaktion-etape1-ddl/gen-fortryd.sh bagefter.
 set -euo pipefail
 
 name=${1:?database-praefiks}
@@ -23,7 +24,7 @@ lokal_miljoe
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-dbf="${name}_f"; dbb="${name}_b"; dbp="${name}_p"; dbr="${name}_r"
+dbf="${name}_f"; dbb="${name}_b"; dbp="${name}_p"; dbr="${name}_r"; dbv="${name}_v"
 fortryd=docs/runbooks/2026-12-21-redaktion-etape1-ddl-fortryd.sql
 blok=redaktion-etape1
 
@@ -238,11 +239,14 @@ afvist "$dbr" REDAKTION_ETAPE1_FORTRYD_DRIFT
 uaendret "$dbr" "$tmp/r0" "tilbagerulning to gange"
 echo "OK 7 tilbagerulning med prods rettigheder; afvist uden blok, uden transaktion, ved drift og to gange; fejl midtvejs ændrer intet"
 
-# 8) Hele db-verify på den opgraderede base (til sidst: kørslen efterlader sine egne prøvefunktioner).
-out=$(psql -X -q -v ON_ERROR_STOP=1 -d "$dbp" -f tests/sql/run-db-verify-disposable.sql 2>&1) || { tail -20 <<<"$out" >&2; fail "db-verify er rød på den opgraderede base"; }
+# 8) Hele db-verify på en kopi af den opgraderede base: kørslen ændrer rettigheder og efterlader sine egne prøvefunktioner, og _p
+#    skal forblive gyldig inddata til generatoren.
+createdb -T "$dbp" "$dbv"
+out=$(psql -X -q -v ON_ERROR_STOP=1 -d "$dbv" -f tests/sql/run-db-verify-disposable.sql 2>&1) || { tail -20 <<<"$out" >&2; fail "db-verify er rød på den opgraderede base"; }
 if grep -q 'VERIFY_FAILED' <<<"$out"; then grep 'VERIFY_FAILED' <<<"$out" >&2; fail "db-verify melder fejl på den opgraderede base"; fi
 grep -qF "OK: $blok — " <<<"$out" && grep -qF 'OK: full db-verify.sql completed' <<<"$out" || fail "db-verify nåede ikke til enden på den opgraderede base"
-echo "OK 8 hele db-verify er grøn på den opgraderede base"
+uaendret "$dbp" "$tmp/blok" "efter db-verify på kopien"
+echo "OK 8 hele db-verify er grøn på en kopi af den opgraderede base"
 
-echo "Baserne bevares: $dbf, $dbb, $dbp og $dbr"
+echo "Baserne bevares: $dbf, $dbb, $dbp, $dbr og $dbv"
 echo "OK test-redaktion-etape1-upgrade"
