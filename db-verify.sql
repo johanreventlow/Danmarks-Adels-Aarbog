@@ -16236,13 +16236,26 @@ BEGIN
   -- Koblingen (designrisiko 2.7.1): indekset og import_vindue_vurder er kun en overmængde-sikker genvej, hvis kandidaterne dækker alle de hændelser, som
   -- betingelsen kan ramme, og den dækning hviler på, at import_fortryd_personer og import_fortryd_entitet slår op via de nøgler, indeksudtrykket
   -- indeholder. De to pinnes i enheden import-fortryd-l1b (ikke her); ændres en af dem, skal indeksudtrykket og import_vindue_vurder gennemgås med.
+  -- Udtrykket sammenlignes med et midlertidigt indeks med samme udtryk (deparset af den kørende server), så pinnen ikke afhænger af PostgreSQL-versionens tekstform.
+  DROP TABLE IF EXISTS pg_temp.verify_vindue_ref;
+  CREATE TEMP TABLE verify_vindue_ref (LIKE public.change_event);
+  CREATE INDEX verify_vindue_ref_idx ON pg_temp.verify_vindue_ref USING gin ((
+    array_remove(ARRAY['t|'||tabel,tabel||'|'||(coalesce(efter,foer)->>'id'),
+    'person|'||(coalesce(efter,foer)->>'person_id'),'fact|'||(coalesce(efter,foer)->>'fact_id'),
+    'assertion|'||(coalesce(efter,foer)->>'assertion_id'),
+    lower(coalesce(efter,foer)->>'subjekt_type')||'|'||(coalesce(efter,foer)->>'subjekt_id'),
+    lower(coalesce(efter,foer)->>'objekt_type')||'|'||(coalesce(efter,foer)->>'objekt_id'),
+    lower(coalesce(efter,foer)->>'target_type')||'|'||(coalesce(efter,foer)->>'target_id'),
+    lower(coalesce(efter,foer)->>'kilde_type')||'|'||(coalesce(efter,foer)->>'kilde_id'),
+    lower(coalesce(efter,foer)->>'maal_type')||'|'||(coalesce(efter,foer)->>'maal_id')],NULL))) WITH (fastupdate = off);
   IF NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_am am ON am.oid=c.relam
                   WHERE i.indexrelid=to_regclass('public.ix_change_event_vindue') AND i.indrelid=to_regclass('public.change_event')
                     AND i.indnatts=1 AND NOT i.indisunique AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NOT NULL
                     AND am.amname='gin' AND c.reloptions=ARRAY['fastupdate=off']
-                    AND md5(pg_get_expr(i.indexprs,i.indrelid))='61cb5bf61318b0b2cef00f8452ab6b74') THEN
+                    AND pg_get_expr(i.indexprs,i.indrelid)=(SELECT pg_get_expr(t.indexprs,t.indrelid) FROM pg_index t WHERE t.indexrelid=to_regclass('pg_temp.verify_vindue_ref_idx'))) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — indekset public.ix_change_event_vindue mangler eller afviger';
   END IF;
+  DROP TABLE pg_temp.verify_vindue_ref;
   FOR r IN SELECT * FROM (VALUES
     ('private.import_vindue_vurder(uuid,boolean)','3fee692973ce92cd6bea1ebbd280289d','search_path=pg_catalog, public, private, TimeZone=UTC',false),
     ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','7e481d77820ef6d59fb57f313998eb93','search_path=pg_catalog, public, private',false),
@@ -16275,14 +16288,19 @@ BEGIN
       RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — % har afvigende EXECUTE',r.sig;
     END IF;
   END LOOP;
-  -- Katalogvagt: kun hjælperen vælger kildens »seneste« kandidatkørsel (højeste run_seq). En anden funktion, der gør det, ville gøre en importgate-kørsel gældende.
+  -- Katalogvagt: kun hjælperen vælger kildens »seneste« kandidatkørsel (højeste run_seq). En anden funktion eller et view, der gør det, ville gøre en importgate-kørsel gældende.
   IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
               WHERE n.nspname IN ('public','private') AND p.prokind='f' AND p.oid<>to_regprocedure('private.gaeldende_kandidatkoersel(bigint)')
-                AND p.prosrc ~* '(run_seq\s+DESC|max\(\s*([a-z_]+\.)?run_seq\s*\))') THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — en funktion vælger seneste kandidatkørsel uden om private.gaeldende_kandidatkoersel: %',
-      (SELECT string_agg(p.oid::regprocedure::text,', ') FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-        WHERE n.nspname IN ('public','private') AND p.prokind='f' AND p.oid<>to_regprocedure('private.gaeldende_kandidatkoersel(bigint)')
-          AND p.prosrc ~* '(run_seq\s+DESC|max\(\s*([a-z_]+\.)?run_seq\s*\))');
+                AND p.prosrc ~* '(run_seq\s+DESC|max\(\s*([a-z_]+\.)?run_seq\s*\))')
+     OR EXISTS (SELECT 1 FROM pg_views v WHERE v.schemaname IN ('public','private') AND v.definition ~* '(run_seq\s+DESC|max\(\s*([a-z_]+\.)?run_seq\s*\))') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — en funktion eller et view vælger seneste kandidatkørsel uden om private.gaeldende_kandidatkoersel: %',
+      (SELECT string_agg(x,', ') FROM (
+        SELECT p.oid::regprocedure::text AS x FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+         WHERE n.nspname IN ('public','private') AND p.prokind='f' AND p.oid<>to_regprocedure('private.gaeldende_kandidatkoersel(bigint)')
+           AND p.prosrc ~* '(run_seq\s+DESC|max\(\s*([a-z_]+\.)?run_seq\s*\))'
+        UNION ALL
+        SELECT v.schemaname||'.'||v.viewname FROM pg_views v WHERE v.schemaname IN ('public','private')
+           AND v.definition ~* '(run_seq\s+DESC|max\(\s*([a-z_]+\.)?run_seq\s*\))') y);
   END IF;
   RAISE NOTICE 'OK: import-l1b-rester — tre fremmednøgleindeks, fortrydelsessættet med børneklausulens v1, tillægsgodkendelsen, vinduets kandidatindeks og gældende kandidatkørsel';
 END $verify_import_l1b_rester$;

@@ -617,10 +617,8 @@ BEGIN
   BEGIN PERFORM pg_temp.pi_apply(w,v_batch,pg_temp.pi_el(v_p2),v_p2); v_res:='OK'; EXCEPTION WHEN OTHERS THEN v_res:=SQLERRM; END;
   PERFORM pg_temp.expect('apply 2 efter gatekørsel',v_res,'OK');
   BEGIN PERFORM pg_temp.pi_finalize(w,v_batch); v_res:='OK'; EXCEPTION WHEN OTHERS THEN v_res:=SQLERRM; END;
-  IF v_res LIKE 'PUBLICATION_IDENTITY_RUN_STALE%' THEN
-    RAISE EXCEPTION 'PUBLICATION_IDENTITY_TEST_FAILED: finalize afviste med RUN_STALE efter en gatekørsel';
-  END IF;
-  RAISE NOTICE 'OK: gatekørsel er ikke »seneste« for publikationsidentitet (apply og finalize; finalize gav %)',v_res;
+  PERFORM pg_temp.expect('finalize efter gatekørsel',v_res,'OK');
+  RAISE NOTICE 'OK: gatekørsel er ikke »seneste« for publikationsidentitet (apply og finalize)';
 END $gate$;
 
 -- 5) Inputdrift: en proposed person.name-fortolkning ændres efter kandidatkørslen. Alle apply-kald og finalize i én

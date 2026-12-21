@@ -56,6 +56,14 @@ groen() {
   grep -q "OK: $enhed — " <<<"$out" || fail "verify nåede ikke sin OK-linje på $1"
 }
 
+# Den læsende før-kontrol (docs/runbooks/2026-12-21-7b-l1b-rester-foer.sql): kører den mod en base og skriver sit resultat eller sin fejlkode.
+foer=docs/runbooks/2026-12-21-7b-l1b-rester-foer.sql
+foer_kode() { q "$1" -f "$foer" 2>&1 || true; }
+foer_forvent() { # <db> <kode> <hvad>
+  local out; out=$(foer_kode "$1")
+  grep -q "$2" <<<"$out" || { echo "$out" >&2; fail "før-kontrollen skulle give $2 ($3)"; }
+}
+
 bootstrap "$dbf"
 for fil in schema.sql db-rls.sql; do q "$dbf" -f "$fil" > /dev/null; done
 groen "$dbf"
@@ -67,7 +75,9 @@ out=$(q "$dbp" -f "$tmp/unit.sql" 2>&1) && fail "verify er grøn før blokken"
 grep -qF 'VERIFY_FAILED: import-l1b-rester — indekset private.creation_import_source_id_idx på private.creation_import(source_id) mangler eller afviger' <<<"$out" ||
   { echo "$out" >&2; fail "forkert verify-fejl før blokken"; }
 
+foer_forvent "$dbp" L1B_RESTER_FOER_OK "basen er grøn"
 q "$dbp" -1 -f "$tmp/deploy.sql"
+foer_forvent "$dbp" L1B_RESTER_FOER_KROP "efter blokken er de 15 kroppe ikke basens"
 groen "$dbp"
 katalog "$dbp" "$tmp/foerste"
 q "$dbp" -1 -f "$tmp/deploy.sql"
@@ -76,40 +86,18 @@ katalog "$dbp" "$tmp/anden"
 cmp -s "$tmp/foerste" "$tmp/anden" || fail "anden kørsel ændrede kataloget"
 bash tests/sql/check-catalog-parity.sh "$tmp/frisk" "$tmp/anden"
 
+# Kun de fortryd-grupper, blokken rører: børneklausulens v1 (import_fortryd_saet), tillægget, personsletningens forhåndsvisning (gældende kørsel) og vinduet
+# (import_vindue_vurder). De øvrige ca. 70 grupper kører i test-import-fortryd-upgrade.sh på basen med blokken lagt på.
 for db in "$dbf" "$dbp"; do
-  for gruppe in begin_uaendret overgang_startstatus overgang_kun_et_element replay_gammel_koersel_afvist \
-      s3_autorisation_uden_for_import_afvist skrevet_kraever_daekning skrevet_kraever_lukkede_batches \
-      skrevet_kraever_godkendelse_nuvaerende_koersel skrevet_kraever_udskudt_forberedt stub_writere_afviser \
-      laaseorden_family_create overgang_replay_afvist_foer_forbrug anden_aktivering_ny_autorisation \
-      laase_samme_som_to_sessioner skriv_og_fjern_rundtur skriv_fjern_skriv slettetilladelse_kraeves \
-      slettetilladelse_lukket_liste slettetilladelse_lever_kun_i_transaktion fjern_bevarer_fremmede \
-      aktiver_skjul_aktiver aktivering_kun_importens_personer \
-      aktivering_atomisk udskudte_skrives_ved_aktivering \
-      skjul_fjerner_udskudte to_narrativer_skjules \
-      udskudte_skriv_tager_selv_advisory \
-      status_overgange anon_rest_og_rpc_foer_under_og_efter \
-      b11_label_for_hovedperson boernekilde_vises_efter_aktivering \
-      uden_koordinat_synlig_paa_slaegtssiden aktivering_roerer_ikke_kort_samme \
-      overgang_forældet_autorisation_afvist overgang_forkert_nr_afvist \
-      slettetilladelse_kun_i_batch fjern_rydder_kun_egne_tilladelser \
-      aktivering_afviser_fremmede_narrativer aktivering_ingen_change_set \
-      start_null_hash_afvist \
-      purge_efter_fortryd_importperson kopi_personbaerende_har_person skelet_boerneklausul_slettet \
-      feed_pin_stopper_fortryd laaseorden_fortryd_struktur_og_p8 \
-      import_fortryd_personer_fan_out purge_historik_slettet_familie skjul_efter_partner_purge purge_redaktoer_slettet_familie \
-      purge_spoegelsesfamilie_alle_medlemmer purge_barnloes_importaegtefaelle purge_fremmed_familie_ikke_spoegelse \
-      fortryd_change_set_afviser_importens_saet redaktion_kan_ikke_fortryde_fortrydelsen \
-      aktivering_ingen_change_set_udskudt \
-      publicer_udgave_springer_import_over publicer_personer_springer_import_over publicer_efter_aktivering_uaendret \
-      publicer_uden_import_bitidentisk \
+  for gruppe in skelet_boerneklausul_slettet tillaeg_fortryd purge_efter_fortryd_importperson \
       fremmed_change_set_lukker aendring_og_tilbagefoering_lukker vindue_foer_foerste_egne_change_set egne_change_sets_lukker_ikke \
       fjorten_dage_lukker frist_efter_skjul_lukker frist_afgraenser_opslaget kortred_praedikat_foelger_kolonnen kortred_aaben_lukker_efter_14_dage genaabn_kun_fra_fortrudt \
       ny_koersel_afspiller_ikke_gammel_batch purge_change_set_lukker_vindue narrativ_fortryd_lukker_vindue \
-      s8_genkoersel_efter_genaabn fjernet_koepost_og_genaabn tillaeg_fortryd; do
+      s8_genkoersel_efter_genaabn fjernet_koepost_og_genaabn; do
     q "$db" -v gruppe="$gruppe" -f tests/sql/test-import-fortryd.sql
   done
 done
-# Tillægsgodkendelsen (a) og K2 (identity_rule/check_import_regel) samt det hurtige vindue (b): på både frisk og opgraderet base.
+# Tillægsgodkendelsen (d) og K2 (identity_rule/check_import_regel) samt det hurtige vindue (b): på både frisk og opgraderet base.
 for db in "$dbf" "$dbp"; do
   q "$db" -v gruppe=tillaeg -f tests/sql/test-import-rygrad.sql
   q "$db" -f tests/sql/test-import-vindue-hurtig.sql
@@ -133,7 +121,25 @@ fortryd=docs/runbooks/2026-12-20-7b-l1b-rester-ddl-fortryd.sql
 bootstrap "$dbb"
 for fil in schema.sql db-migrations.sql db-rls.sql; do q "$dbb" -f "$tmp/base-$fil" > /dev/null; done
 katalog "$dbb" "$tmp/base-katalog"
+foer_forvent "$dbb" L1B_RESTER_FOER_OK "basen er grøn"
+# FINDES: en af de nye funktioner ligger allerede i basen.
+q "$dbb" -c "CREATE FUNCTION private.gaeldende_kandidatkoersel(bigint) RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid'"
+foer_forvent "$dbb" L1B_RESTER_FOER_FINDES "funktionen findes"
+q "$dbb" -c "DROP FUNCTION private.gaeldende_kandidatkoersel(bigint)"
+# GATE / DATA: en opdigtet gatekørsel (kilde -987655999; tabellen er append-only, så den fjernes igen med triggerne slået fra). Før-kontrollen og DDL-fortrydelsen afviser begge.
+gate() { q "$dbb" -c "INSERT INTO public.source(id,titel,import_key) VALUES (-987655999,'gate A','verify:gate:a');
+  INSERT INTO private.source_persona_identity_candidate_run(source_id,generator_version,config,config_sha256,input_spec,input_sha256,candidates_sha256,persona_count,candidate_count,created_by,created_by_name)
+  VALUES (-987655999,'import-gate-2','{}',repeat('a',64),'{\"mode\":\"undecided\"}',repeat('b',64),repeat('c',64),0,0,'11000000-0000-0000-0000-000000005a09','gate')"; }
+ugate() { q "$dbb" -c "SET session_replication_role=replica; DELETE FROM private.source_persona_identity_candidate_run WHERE source_id=-987655999; DELETE FROM public.source WHERE id=-987655999"; }
+gate
+foer_forvent "$dbb" L1B_RESTER_FOER_GATE "gatekørsel findes"
+ugate
+foer_forvent "$dbb" L1B_RESTER_FOER_OK "basen er grøn igen"
 q "$dbb" -1 -f "$tmp/deploy.sql"
+gate
+out=$(q "$dbb" -1 -f "$fortryd" 2>&1) && fail "DDL-fortryd med gatekørsel skulle afvises"
+grep -q 'L1B_RESTER_FORTRYD_DATA' <<<"$out" || { echo "$out" >&2; fail "forkert afvisning af fortryd med gatekørsel"; }
+ugate
 q "$dbb" -1 -f "$fortryd"
 katalog "$dbb" "$tmp/efter-fortryd"
 cmp -s "$tmp/base-katalog" "$tmp/efter-fortryd" || fail "DDL-fortryd bragte ikke kataloget tilbage til basens"

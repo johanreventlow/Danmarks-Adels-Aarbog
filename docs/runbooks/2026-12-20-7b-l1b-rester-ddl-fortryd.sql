@@ -15,12 +15,14 @@
 -- rester-blokken stopper den med L1B_DDL_FORTRYD_DRIFT, indtil denne fil er kørt.
 --
 -- Kørsel: ÉN transaktion, kun efter projektejerens ja: psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-20-7b-l1b-rester-ddl-fortryd.sql
--- Rører ingen data. Allerede fortrudte importer mister ikke noget; en fremtidig fortrydelse efter filen efterlader igen v1 (proposed) af
+-- Rører ingen data, men afvises, hvis kæden har registreret gatekørsler (L1B_RESTER_FORTRYD_DATA): uden blokken bliver en gatekørsel igen kildens nyeste
+-- kandidatkørsel, og stikprøvevagten i red_afgoer_source_persona og undtagelsesarkets rækker er åbne igen. Allerede fortrudte importer mister ikke noget; en fremtidig fortrydelse efter filen efterlader igen v1 (proposed) af
 -- børneklausulen. Bagefter er verify-enheden `import-l1b-rester` RØD (»mangler«); enhederne import-fortryd-l1b og import-rygrad-l1b pinner ikke længere de tre funktioner og er uændret grønne.
 --
 -- Fail-closed (ERRCODE 55000, intet ændret):
 --   L1B_RESTER_FORTRYD_TRANSAKTION  filen køres ikke i én transaktion (psql -1)
 --   L1B_RESTER_FORTRYD_TILSTAND     blokken er ikke i basen (et indeks mangler, eller en funktionskrop er ikke blokkens), eller fortryd er kørt
+--   L1B_RESTER_FORTRYD_DATA         private.source_persona_identity_candidate_run har kørsler med generator_version LIKE 'import-gate-%' (gatekørsler skal fjernes først)
 --   L1B_RESTER_FORTRYD_SLUT         slutkontrollen finder ikke basens funktionskroppe
 SET LOCAL l1b_rester.ddl_fortryd = 'i_transaktion';
 DO $l1b_rester_fortryd_transaktion$
@@ -72,12 +74,22 @@ BEGIN
                      AND md5(prosrc) = 'b4c88e7fc2511c661e32bf63fd1122eb')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.person_purge_preview_fra_plan(bigint,jsonb)')
                      AND md5(prosrc) = '431c2db46d46f77c40b4f8362768feae')
-     OR to_regprocedure('private.gaeldende_kandidatkoersel(bigint)') IS NULL
-     OR to_regprocedure('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)') IS NULL THEN
+     OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.gaeldende_kandidatkoersel(bigint)')
+                     AND md5(prosrc) = '62ee4e173b710aa08d3b63109bdca2bf')
+     OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)')
+                     AND md5(prosrc) = '7e481d77820ef6d59fb57f313998eb93') THEN
     RAISE EXCEPTION 'L1B_RESTER_FORTRYD_TILSTAND: blokken import-l1b-rester er ikke (uændret) i basen — intet fortrudt' USING ERRCODE = '55000';
   END IF;
 END
 $l1b_rester_fortryd_vagt$;
+
+DO $l1b_rester_fortryd_data$
+BEGIN
+  IF EXISTS (SELECT 1 FROM private.source_persona_identity_candidate_run WHERE generator_version LIKE 'import-gate-%') THEN
+    RAISE EXCEPTION 'L1B_RESTER_FORTRYD_DATA: der findes gatekørsler (generator_version import-gate-%%) — uden blokken bliver de kildens nyeste kandidatkørsel; fjern dem først — intet fortrudt' USING ERRCODE = '55000';
+  END IF;
+END
+$l1b_rester_fortryd_data$;
 
 DROP INDEX private.creation_import_source_id_idx;
 DROP INDEX private.creation_import_fortrydelse_batch_idx;

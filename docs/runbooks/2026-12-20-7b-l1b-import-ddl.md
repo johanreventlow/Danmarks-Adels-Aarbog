@@ -24,7 +24,7 @@ stopper **før enhver forbindelse**, hvis en SHA-256 afviger.
 | blok `import-fortryd-l1b` (udtræk, 4.769 linjer) | PR 3's DDL | `569834e81ce6d7c8a63fee70c0998318f97417ac768af79da0d0aaa8a15ef5bd` |
 | [`2026-12-20-7b-l1b-import-foer.sql`](2026-12-20-7b-l1b-import-foer.sql) | før-måling og stopvagter (læsende) | `afca48660726db4bd1e3221a28aa65534a5774d627a753fc9dd783ee75204f35` |
 | [`2026-12-20-7b-l1b-laase-rapport.sql`](2026-12-20-7b-l1b-laase-rapport.sql) | låse holdt til COMMIT (læsende) | `6090a21789bf2769fc7c7f1b25e52f03449456d48a32dbcddafd75bfdf5cf467` |
-| syv verify-enheder i rækkefølge (se afsnit 5) | efterkontrol | `3d37f81ec78648350f2e2f1e1bb8bd5cb3dab33b0952c65378ff03ec2ddcee17` |
+| syv verify-enheder i rækkefølge (se afsnit 5) | efterkontrol | `dbff097f1e4309a8ed373d3113d7aea52dc4ea37ea911f2f8db9e260b1687be0` |
 | [`2026-12-20-7b-l1b-maaling.sql`](2026-12-20-7b-l1b-maaling.sql) | generalprøvens måling (kun kopi) | `13386cc61aedf578e03d48715475882ff237099c33b6a470495781cdd61640f9` |
 | [`2026-12-20-7b-l1b-import-ddl-fortryd.sql`](2026-12-20-7b-l1b-import-ddl-fortryd.sql) | forberedt DDL-fortryd af begge blokke (afsnit 7.2) | `1bc6625937a3e9827d47a4ae296521f1e13ff6342d8c453debf4e8a0bae1bd9d` |
 | [`2026-12-20-7b-l1b-katalog.sql`](2026-12-20-7b-l1b-katalog.sql) | katalogsnapshot til fortrydelsens paritetsprøve (kun kopi, læsende) | `6df0f8bf7075ec73fe11ddb0d0f477912b69198f50961abfb406931e4895c689` |
@@ -410,6 +410,18 @@ Prøvet 20/12: hver fil kørt i én transaktion mod en lokal base med begge L1b-
 - **Rækkefølge ved tilbagerulning:** er blokken `import-l1b-rester` kørt (indeks, børneklausulens v1, tillægsgodkendelsen, vinduets kandidatindeks og den gældende kandidatkørsel),
   skal `2026-12-20-7b-l1b-rester-ddl-fortryd.sql` køres FØRST (blokken rummer også `private.gaeldende_kandidatkoersel` og ti funktioner, der bruger den). `2026-12-20-7b-l1b-import-ddl-fortryd.sql` pinner de gamle `import_fortryd_saet`,
   `import_vindue_vurder`, `red_apply_reimport_import_godkendelse`, `check_import_regel`, `red_apply_reimport_identity_rule` og `person_purge_preview_fra_plan` og stopper ellers med `L1B_DDL_FORTRYD_DRIFT` (fail-closed, korrekt).
+- **Før-kontrol til blokken `import-l1b-rester`:** [`2026-12-21-7b-l1b-rester-foer.sql`](2026-12-21-7b-l1b-rester-foer.sql) (læsende, `BEGIN READ ONLY` og `ROLLBACK`)
+  køres lige før blokken, både i generalprøven og i prod: `psql -X -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-21-7b-l1b-rester-foer.sql`. Grøn betyder sidste linje
+  `L1B_RESTER_FOER_OK`: de 15 funktioner, blokken overskriver, har basens (a76db943) md5, ingen af de fire indeks og ingen af de to nye funktioner findes, og der
+  er 0 gatekørsler. Ellers stopper den med `L1B_RESTER_FOER_KROP`, `_FINDES` eller `_GATE` (`_TRANSAKTION`, hvis den ikke kører i en READ ONLY-transaktion). Blokkens
+  udtræk (præcis ét par `-- BEGIN import-l1b-rester` / `-- END import-l1b-rester` i `db-migrations.sql`, 1.895 linjer) har SHA-256
+  `2f20234a77ad07ded7c5f8b996994df4a68f89e42b58ca2240115f37fd27d971`; kontrollér den på udtrækket før `psql`. Blokken har ikke sin egen tilstand i
+  `koer-blok.zsh`; den køres i generalprøven og i prod med `psql -X -1 -v ON_ERROR_STOP=1 -f <udtræk>`.
+- **`--foer` og `--efter` melder md5-afvigelse, mens rester-blokken ligger i prod:** `L1B_MD5_OK` i før-filen pinner 65725957's krop for 25 funktioner, og blokken
+  erstatter seks af dem (`import_fortryd_saet`, `import_vindue_vurder`, `red_apply_reimport_import_godkendelse`, `check_import_regel`, `red_apply_reimport_identity_rule`
+  og `person_purge_preview_fra_plan`). Afvigelsen for netop de seks er forventet og er ikke en fejl; verify-enheden `import-l1b-rester` pinner de nye kroppe.
+- **Rester-fortryd afviser, hvis kæden har registreret gatekørsler** (`L1B_RESTER_FORTRYD_DATA`): uden blokken bliver en gatekørsel (`generator_version LIKE 'import-gate-%'`)
+  igen kildens nyeste kandidatkørsel, så stikprøvevagten i `red_afgoer_source_persona` og undtagelsesarkets rækker er åbne igen. Gatekørslerne skal fjernes først.
 
 Fra pr3-afgoerelser §7, §9, §15 og slutreviewet; ingen er blokerende:
 - **Låse:** overgangene (aktivér, skjul, fortryd, vinduesluk) tager `change_set` ACCESS EXCLUSIVE uden egen `lock_timeout`
