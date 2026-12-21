@@ -74,7 +74,14 @@ q "$dbp" -1 -f "$tmp/deploy.sql"
 groen "$dbp"
 katalog "$dbp" "$tmp/anden"
 cmp -s "$tmp/foerste" "$tmp/anden" || fail "anden kørsel ændrede kataloget"
-bash tests/sql/check-catalog-parity.sh "$tmp/frisk" "$tmp/anden"
+# schema.sql rummer også red_opret_foraeldrefamilie (blokken red-opret-foraeldrefamilie, lagt efter prods commit); læg den oven på,
+# før kataloget sammenlignes med den friske base.
+udsnit db-migrations.sql "-- BEGIN red-opret-foraeldrefamilie" "-- END red-opret-foraeldrefamilie" > "$tmp/deploy-foraeldrefamilie.sql" ||
+  fail "blokken red-opret-foraeldrefamilie mangler eller er dubleret"
+q "$dbp" -1 -f "$tmp/deploy-foraeldrefamilie.sql"
+q "$dbp" -1 -f "$tmp/deploy-foraeldrefamilie.sql"
+katalog "$dbp" "$tmp/tredje"
+bash tests/sql/check-catalog-parity.sh "$tmp/frisk" "$tmp/tredje"
 
 for db in "$dbf" "$dbp"; do
   for gruppe in begin_uaendret overgang_startstatus overgang_kun_et_element replay_gammel_koersel_afvist \

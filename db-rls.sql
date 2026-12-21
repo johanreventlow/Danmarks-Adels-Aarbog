@@ -784,6 +784,7 @@ BEGIN
     'public.red_opret_organisation(text,text)',
     'public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)',
     'public.red_opret_story(text,bigint,text,text,bigint,bigint,bigint,bigint,date,date,text,text,boolean)',
+    'public.red_opret_foraeldrefamilie(bigint)',
     'public.red_opret_union(bigint,bigint,text,integer)',
     'public.red_paastand_historik(bigint)',
     'public.red_person_grid()',
