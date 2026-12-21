@@ -147,7 +147,7 @@ type Raekke = {
 const RAEKKER: Raekke[] = [
   { navn: 'slet oplysning (sletOplysning)',
     opsaet: () => mocks.fetchPersonEvidence.mockResolvedValue({ koen: null, felter: { foedt: [{
-      felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, oplysninger: [oplysning()] }] } }),
+      felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, stedId: null, stedNavn: null, oplysninger: [oplysning()] }] } }),
     aabn: async () => {
       const slet = () => screen.queryByRole('button', { name: /^Slet oplysningen 1702/ });
       if (!slet()) fireEvent.click(await screen.findByText('1 oplysning')); // folder feltet ud, hvis det ikke allerede er det
@@ -299,7 +299,7 @@ describe('spørg først — øvrige krav', () => {
 
   test('»Gør til konklusion« spørger ikke', async () => {
     mocks.fetchPersonEvidence.mockResolvedValue({ koen: null, felter: { foedt: [{
-      felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false,
+      felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, stedId: null, stedNavn: null,
       oplysninger: [oplysning({ erKonklusion: true }), oplysning({ assertionId: -32, vaerdi: '1703' })] }] } });
     render(<Redaktion />);
     fireEvent.click(await screen.findByText('2 oplysninger')); // folder feltet ud
@@ -397,7 +397,7 @@ describe('spørg først — kun for redaktionen (R1)', () => {
 
   test('slet oplysning sender straks ét kald uden dialog', async () => {
     mocks.fetchPersonEvidence.mockResolvedValue({ koen: null, felter: { foedt: [{
-      felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, oplysninger: [oplysning()] }] } });
+      felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, stedId: null, stedNavn: null, oplysninger: [oplysning()] }] } });
     render(<Redaktion />);
     fireEvent.click(await screen.findByText('1 oplysning'));
     klik(await screen.findByRole('button', { name: /^Slet oplysningen 1702/ }));
