@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-21 — Redaktion: skift en oplysnings sted fra personsiden (#775, web i prod)
+
+PR #785. Ingen databaseændring: bruger den eksisterende `red_flyt_fakta_sted`.
+
+- **Ny knap:** på personsiden i redaktionen (web og mobil) viser oplysninger som fødsel, dåb, død og begravelse »Sted: …« og
+  »Skift sted«. En oplysning uden sted kan få et. Ingen kilde kræves (som i Steder-redaktionen), og hvert skift kan fortrydes.
+- **Præcisering:** har oplysningen en stedpræcisering (fx »i slotskapellet«), henvises redaktøren til Steder-redaktionen, så
+  præciseringen følger med.
+- Mobilens stedsøgning viser overordnet sted og #id, så enslydende steder kan skelnes.
+- Kendte rester: mobilen er ikke prøvet på telefon; mobilen advarer ikke, når målstedet har samme navneform med en præcisering.
+
 ## 2026-12-21 — Bogens udsagn kan ikke længere slettes fra Redaktionen (#552, i prod)
 
 Databaseændring: blokken `redaktion-etape1` (PR #782), `docs/database-current-state.md` §101. Anden del af etape 1.
