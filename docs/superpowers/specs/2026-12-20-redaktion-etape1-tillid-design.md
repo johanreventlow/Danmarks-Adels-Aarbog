@@ -36,7 +36,7 @@ andre poster uden varsel.
 
 ## Udgangspunkt (målt 20/12 i kode og prod)
 
-- 22 kald i `schema.sql` åbner ændringssæt uden subjekt (`begin_change_set(…, NULL, NULL)` eller uden subjektargumenter), og 3 med type men uden id (optalt på main efter #732; gennemgangen 20/12 fandt 14). `red_historik` udleder posten for dem alle. `hist_for_subjekt` finder
+- 22 kald i `schema.sql` åbner ændringssæt uden subjekt (`begin_change_set(…, NULL, NULL)` eller uden subjektargumenter), og 3 med type men uden id (optalt på main efter #732; gennemgangen 20/12 fandt 14). `red_historik` udleder posten for alle på nær `red_apply_reimport_import_reverse`, hvis sæt hverken har hændelser eller subjekt. `hist_for_subjekt` finder
   kun sæt med subjekt. Af 132 sæt fra syv fakta- og relationsfunktioner mangler 105 subjekt.
 - Alle disse sæt har hændelser i `change_event` (21.501 rækker, 18 MB), så subjektet kan udledes.
 - Resuméerne er ulæselige: »Rettede oplysning 8498«.
@@ -92,7 +92,7 @@ andre poster uden varsel.
 - En fortrydelse (`reverterer_id`) følger det sæt, den fortrød, også når den selv mangler subjekt.
 - Hvert sæt returneres med: id, tidspunkt, aktørnavn, operation, `reverteret_af`, `reverterer_id`,
   `antal_poster` (forskellige poster af typerne person, gods, sted, organisation og medie, som sættet vedrører) og
-  `poster`: alle disse poster (type, id og nuværende navn, uden fritekst), og
+  `poster`: disse poster (type, id og nuværende navn, uden fritekst); alle, når sættet har en handling, ellers de 10 første, og
   `linjer`: højst 10 ændringer **for den valgte post** som `{slags, felt, foer, efter}` plus `antal_linjer`.
   `felt` er faktatypen, rollen eller kolonnen. `foer`/`efter` er visningsværdier (strukturerede datoer, navn på modpart),
   ikke id'er.
@@ -320,7 +320,7 @@ og øvetilstand som på web følger senere; mobilens kontakt er uændret i etape
 
 ## Test og færdigbevis
 
-- **Database:** ét sæt fra hver af de 25 kaldesteder uden subjekt eller id findes på den rette post; et ejerforhold findes på både person og
+- **Database:** ét sæt fra hver af 24 af de 25 kaldesteder uden subjekt eller id findes på den rette post (`red_apply_reimport_import_reverse` logger ingen hændelser og kan ikke findes); et ejerforhold findes på både person og
   gods; slettede fakta og relationer findes; fortrydelser følger med; et samlet sæt giver korrekt `antal_poster`;
   grænser og roller afvises; spærringen afviser bogens udsagn og tillader billeder, samme-person og rækker uden påstand;
   oprettelse af et ejerforhold (tilføjet eller kopieret) kan fortrydes trods spærringen, så længe bogen ikke siden har fået en påstand på samme relation; har den det, afvises fortrydelsen, og bogens udsagn består.
@@ -333,7 +333,7 @@ og øvetilstand som på web følger senere; mobilens kontakt er uændret i etape
 - **Paritet:** de nye kald tilføjes og `hist_for_subjekt` omklassificeres i `paritet.test.ts` i PR 3.
 - **Web (Playwright, ny):** åbn person → ret dødsår → kvittering → fortryd; slet egen oplysning → spørg → annullér;
   forlad med ugemt. Supabase er mocket som i de øvrige e2e-tests.
-- **Prod efter PR 2:** kun læsning: alle 105 sæt uden subjekt kan findes på mindst én post, og tidskravet er målt.
+- **Prod efter PR 2:** kun læsning: alle 105 sæt uden subjekt, som har hændelser, kan findes på mindst én post, og tidskravet er målt.
 - **Projektejerens prøve efter PR 3:** ret én oplysning, find den i historikken, og fortryd den.
 
 ## Overladt til udvikleren
