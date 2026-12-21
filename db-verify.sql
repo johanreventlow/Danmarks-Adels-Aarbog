@@ -3154,6 +3154,9 @@ DECLARE
     'public.red_relation_persona_v2_input(bigint)'::regprocedure,
     'public.red_relation_persona_v3_input(bigint)'::regprocedure,
     'public.red_relation_child_sheet_input(bigint)'::regprocedure,
+    to_regprocedure('public.red_relation_oprindelse(bigint[])'),  -- redaktion-etape1, defineres sidst
+    to_regprocedure('public.red_historik(text,bigint,bigint,integer)'),  -- redaktion-etape1, defineres sidst
+    to_regprocedure('public.red_min_handling(uuid)'),  -- redaktion-etape1, defineres sidst
     'public.red_marriage_ordinal_correction_input(bigint)'::regprocedure,
     'public.red_ret_aegteskabsnummer(uuid,integer,text,jsonb)'::regprocedure,
     'public.red_ret_ejerforhold(bigint,text,text)'::regprocedure,
@@ -3217,9 +3220,9 @@ DECLARE
     'public.red_reverse_reimport(uuid,uuid)'::regprocedure,
     'public.red_reverse_reimport_publication(uuid,uuid)'::regprocedure,
     'public.red_revider_publiceret_person_narrative_record(bigint,bigint,text,text,text)'::regprocedure,
-    'public.red_saet_estate(bigint,text,text)'::regprocedure,
+    'public.red_saet_estate(bigint,text,text,text,text)'::regprocedure,
     'public.red_kortredaktoer_liste()'::regprocedure,
-    'public.red_placer_sted(bigint,double precision,double precision,text,boolean)'::regprocedure,
+    'public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)'::regprocedure,
     'public.red_placer_gods(bigint,double precision,double precision,text)'::regprocedure,
     'public.red_sted_brug(bigint)'::regprocedure,
     to_regprocedure('public.red_sted_navneformer(bigint)'),  -- steder-navneform, defineres sidst
@@ -8356,6 +8359,9 @@ BEGIN
   IF (v_res->>'personer_afstaget')::int <> 2 THEN RAISE EXCEPTION 'FEJL: D7 — forventede 2 afstagede, fik %', v_res; END IF;
   SELECT max(id) INTO cs FROM change_set WHERE operation='red_publicer_udgave';
   IF cs IS NULL THEN RAISE EXCEPTION 'FEJL: D7 — red_publicer_udgave åbnede intet ændringssæt'; END IF;
+  -- redaktion-etape1 (#552): kilden er sættets subjekt, så publiceringen står i kildens historik.
+  IF NOT EXISTS (SELECT 1 FROM change_set WHERE id=cs AND subjekt_type='source' AND subjekt_id=-937101) THEN
+    RAISE EXCEPTION 'FEJL: D7 — udgavepubliceringens ændringssæt har ikke kilden som subjekt'; END IF;
   SELECT count(*) INTO n_ev FROM change_event
    WHERE change_set_id=cs AND tabel='person' AND op='UPDATE' AND (efter->>'staged')::boolean IS false
      AND (foer->>'staged')::boolean AND (row_pk->>'id')::bigint IN (-937111,-937112);
@@ -14024,13 +14030,13 @@ END $verify_godser_fase1_relation$;
 DO $verify_godser_fase1_rpc$
 DECLARE f regprocedure;
 BEGIN
-  FOREACH f IN ARRAY ARRAY[to_regprocedure('public.red_saet_estate(bigint,text,text)'),
+  FOREACH f IN ARRAY ARRAY[to_regprocedure('public.red_saet_estate(bigint,text,text,text,text)'),
                            to_regprocedure('public.red_flyt_estate_relation(bigint,bigint)'),
                            to_regprocedure('public.red_sammenlaeg_estate(bigint,bigint)'),
                            to_regprocedure('public.red_kopier_ejerforhold(bigint,bigint,text)'),
                            to_regprocedure('public.red_hoerer_under(bigint,bigint,text,bigint,text)')] LOOP
     IF f IS NULL THEN
-      RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — red_saet_estate(bigint,text,text), red_flyt_estate_relation(bigint,bigint), red_sammenlaeg_estate(bigint,bigint), red_kopier_ejerforhold(bigint,bigint,text) eller red_hoerer_under(bigint,bigint,text,bigint,text) mangler';
+      RAISE EXCEPTION 'VERIFY_FAILED: godser-fase1 — red_saet_estate(bigint,text,text,text,text), red_flyt_estate_relation(bigint,bigint), red_sammenlaeg_estate(bigint,bigint), red_kopier_ejerforhold(bigint,bigint,text) eller red_hoerer_under(bigint,bigint,text,bigint,text) mangler';
     END IF;
     IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = f)
        OR (SELECT p.proconfig FROM pg_proc p WHERE p.oid = f) IS DISTINCT FROM ARRAY['search_path=public']
@@ -15436,7 +15442,7 @@ DECLARE
   f regprocedure; v_def text;
 BEGIN
   FOREACH v_def IN ARRAY ARRAY['public.red_kortredaktoer_liste()',
-                               'public.red_placer_sted(bigint,double precision,double precision,text,boolean)',
+                               'public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)',
                                'public.red_placer_gods(bigint,double precision,double precision,text)'] LOOP
     f := to_regprocedure(v_def);
     IF f IS NULL THEN
@@ -16025,7 +16031,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('private.import_overgang_startstatus(text)','5abb47a586e5b588cf38d8f9d5c48e07','search_path=pg_catalog',NULL),
     ('private.begin_reimport_kerne(uuid,text,text)','e279ace80215ef1d06ae3668707e04a9','search_path=pg_catalog, public, private',NULL),
-    ('private.person_purge_undtagelser()','6af894f57100e5bb098025bbc4d7154c','search_path=pg_catalog, public, private',NULL),
+    ('private.person_purge_undtagelser()','a7373f543fb6ec53d40b3d14e24ee1cb','search_path=pg_catalog, public, private',NULL),  -- redaktion-etape1: handling_noegle
     ('public.red_begin_reimport(uuid,text,text)','c12d08e0001606ce74d5cb763b937d4c','search_path=pg_catalog, public, private','authenticated'),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','88d5f5d958d73e7f55be593841df1a52','search_path=pg_catalog, public, private',NULL),
     ('public.red_begin_import_batch(uuid,uuid,text,text)','1fbc68450bf523ba329f98899e365faa','search_path=pg_catalog, public, private','authenticated'),
@@ -16077,7 +16083,7 @@ BEGIN
     ('public.red_slet_person_helt(bigint,text)','afc8f7a840138864245ea7c167dffe4f','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_fortryd_change_set(bigint,boolean)','a0f403813c2c8899e98440b8f346e624','search_path=public','authenticated'),
     -- Task 15c (B57): importvagten (filter) i de to publiceringsfunktioner, web kalder (prodfunktioner, ACL uændret: kun authenticated).
-    ('public.red_publicer_udgave(bigint)','2de336f90be9467dbc4eb4189afa389d','search_path=public','authenticated'),
+    ('public.red_publicer_udgave(bigint)','14a6d2e301ab0a50b2617997d5fee51a','search_path=public','authenticated'),  -- redaktion-etape1: kilden som subjekt
     ('public.red_publicer_personer(bigint[])','7157447061779f1f3990a181f5db4e71','search_path=public','authenticated'),
     -- Slutreview fund 2(b): kortredaktørens prædikat (prodfunktion fra kortredaktoer-602/steder-navneform; her med 14-dages fristen).
     ('private.kortred_7b_aaben(text,jsonb)','e385147e98a82a45ce09e0aed5490797','search_path=pg_catalog, public, private',NULL)
@@ -16201,3 +16207,205 @@ BEGIN
   RAISE NOTICE 'OK: import-fortryd-l1b — startkerne, overgangsstart, skrevet-port, kørselsvagt, importbundet start, låseorden (samme_som-advisory i begin_import_kerne og i family_create og family_marriage), slettetilladelse, DELETE-grene og udskudte_fjern';
 END $verify_import_fortryd_l1b$;
 -- END-VERIFY import-fortryd-l1b
+
+-- BEGIN-VERIFY redaktion-etape1
+-- Redaktion etape 1, PR 2 (#552, spec 2026-12-20). Task 1: ændringssættets handlingsnøgle. Kolonnen er en nullable uuid
+-- med et delvist indeks, begin_change_set læser headeren x-daa-handling og forbliver lukket for klienterne, og nøglen står
+-- i personsletningens undtagelser, men ikke som afledt kolonne i 7b-projektionen. Task 2: bogens udsagn kan ikke slettes,
+-- redaktionens egne ejerforhold kan (private.relation_oprindelse, red_slet_relation, red_relation_oprindelse). Task 3:
+-- versionsvagten på red_saet_estate og red_placer_sted (nye signaturer, de gamle findes ikke). Task 5: red_historik og dens
+-- private hjælpere (historikken rummer oplysninger om levende; kun red_historik kan kaldes, og kun af authenticated).
+-- Task 6: linjerne (historik_dato, historik_navn, historik_linjer_for, historik_linjer); resuméet må ikke nævnes i nogen af
+-- historikkens funktioner (det kan bære en slettet persons navn). Task 8: red_min_handling giver kun kalderens egne sæt.
+-- Task 10: alle 24 funktioner i blokken er pinnet på md5 af kroppen, SECURITY DEFINER, volatilitet, hele proconfig og klient-ACL.
+DO $verify_redaktion_etape1$
+DECLARE v_r record; v_oid oid;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute a
+      WHERE a.attrelid=to_regclass('public.change_set') AND a.attname='handling_noegle' AND a.attnum>0 AND NOT a.attisdropped
+        AND format_type(a.atttypid,a.atttypmod)='uuid' AND NOT a.attnotnull AND NOT a.atthasdef) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — change_set.handling_noegle mangler eller er ikke en uuid uden NOT NULL og default';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_am am ON am.oid=c.relam
+      WHERE i.indrelid='public.change_set'::regclass AND c.relname='ix_change_set_handling_noegle' AND am.amname='btree'
+        AND NOT i.indisunique AND i.indnatts=1
+        AND i.indkey[0]=(SELECT attnum FROM pg_attribute WHERE attrelid='public.change_set'::regclass AND attname='handling_noegle')
+        AND pg_get_expr(i.indpred,i.indrelid)='(handling_noegle IS NOT NULL)') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — indekset ix_change_set_handling_noegle mangler eller afviger';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.begin_change_set(text,text,text,bigint)')
+        AND strpos(p.prosrc,'x-daa-handling')>0 AND strpos(p.prosrc,'handling_noegle')>0) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — begin_change_set læser ikke headeren x-daa-handling';
+  END IF;
+  IF has_function_privilege('anon','public.begin_change_set(text,text,text,bigint)','EXECUTE')
+     OR has_function_privilege('authenticated','public.begin_change_set(text,text,text,bigint)','EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — begin_change_set kan kaldes af klienterne';
+  END IF;
+  IF EXISTS (SELECT 1 FROM private.creation_import_projektion() WHERE tabel='change_set' AND kolonne='handling_noegle') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — handling_noegle står i creation_import_projektion() (den er ikke afledt)';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM private.person_purge_undtagelser() WHERE tabel='change_set' AND kolonne='handling_noegle') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — handling_noegle mangler i person_purge_undtagelser()';
+  END IF;
+  -- Task 2: spærringen af bogens udsagn. Oprindelseshjælperen er intern (DEFINER, fast search_path, ingen klient-EXECUTE);
+  -- red_slet_relation afviser med RELATION_BOGENS_UDSAGN efter hjælperens svar; læsefunktionen er DEFINER, STABLE og kun
+  -- for authenticated; red_sammenlaeg_estate peger ikke længere på at fjerne relationen.
+  -- Reglen står ét sted (relationers_oprindelse); relation_oprindelse og læsefunktionen spørger den.
+  FOR v_r IN SELECT * FROM (VALUES
+      ('private.relationers_oprindelse(bigint[])', ARRAY['red_tilfoej_ejerforhold','Redaktør (ejerforhold)']),
+      ('private.relation_oprindelse(bigint)', ARRAY['private.relationers_oprindelse(ARRAY[p_relation_id])'])) AS t(f, tekster) LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure(v_r.f)
+          AND p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public, private']
+          AND NOT EXISTS (SELECT 1 FROM unnest(v_r.tekster) x WHERE strpos(p.prosrc,x)=0))
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                   WHERE p.oid=to_regprocedure(v_r.f) AND x.privilege_type='EXECUTE'
+                     AND x.grantee IN (0,'anon'::regrole,'authenticated'::regrole,'service_role'::regrole)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % mangler, afviger eller kan kaldes af klienterne', v_r.f;
+    END IF;
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.red_slet_relation(bigint)')
+        AND strpos(p.prosrc,'RELATION_BOGENS_UDSAGN: Bogens udsagn slettes ikke. Er det læst forkert, rettes det.')>0
+        AND strpos(p.prosrc,'private.relation_oprindelse(p_relation_id)')>0
+        AND strpos(p.prosrc,'private.relation_oprindelse(p_relation_id)')<strpos(p.prosrc,'PERFORM _delete_relation_evidence')) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — red_slet_relation spærrer ikke bogens udsagn før sletningen';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.red_relation_oprindelse(bigint[])')
+        AND p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public, private']
+        AND strpos(p.prosrc,'private.relationers_oprindelse(p_relation_ids)')>strpos(p.prosrc,'42501')
+        AND pg_get_function_result(p.oid)='TABLE(relation_id bigint, oprindelse text)')
+     OR has_function_privilege('anon','public.red_relation_oprindelse(bigint[])','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.red_relation_oprindelse(bigint[])','EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — red_relation_oprindelse(bigint[]) mangler, afviger eller har forkerte rettigheder';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.red_sammenlaeg_estate(bigint,bigint)')
+        AND strpos(p.prosrc,'fortryd dens oprettelse under Historik')>0 AND strpos(p.prosrc,'fjern den relation')=0) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — red_sammenlaeg_estate har den gamle tekst for ESTATE_HOERER_UNDER_INDBYRDES';
+  END IF;
+  -- Task 3: versionsvagten. Kun den nye signatur findes (to kandidater ville give PostgREST et tvetydigt kald); den er
+  -- DEFINER med search_path=public og kun for authenticated, og vagten står mellem rækkelåsen og ændringssættet.
+  FOR v_r IN SELECT * FROM (VALUES
+      ('red_saet_estate','public.red_saet_estate(bigint,text,text)','public.red_saet_estate(bigint,text,text,text,text)',
+       ARRAY['p_estate_id','p_navn','p_slags','p_forventet_navn','p_forventet_slags'],2,'GODS_AENDRET_IMENS','GODS_FORVENTNING_MODSTRIDENDE'),
+      ('red_placer_sted','public.red_placer_sted(bigint,double precision,double precision,text,boolean)',
+       'public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)',
+       ARRAY['p_place_id','p_lat','p_lon','p_sikkerhed','p_fjern_qid','p_forventet_lat','p_forventet_lon','p_forventet_sikkerhed','p_forventet_qid','p_forventet_tom'],6,'STED_AENDRET_IMENS','STED_FORVENTNING_MODSTRIDENDE')
+      ) AS t(navn,gammel,ny,parametre,standarder,kode,modstrid) LOOP
+    IF to_regprocedure(v_r.gammel) IS NOT NULL
+       OR (SELECT count(*) FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname=v_r.navn)<>1 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % findes ikke i præcis én udgave, eller den gamle signatur står tilbage', v_r.navn;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure(v_r.ny)
+          AND p.prosecdef AND p.proconfig=ARRAY['search_path=public'] AND p.proargnames=v_r.parametre AND p.pronargdefaults=v_r.standarder
+          AND strpos(p.prosrc,'FOR NO KEY UPDATE')>0
+          AND strpos(p.prosrc,v_r.kode)>strpos(p.prosrc,'FOR NO KEY UPDATE')
+          AND strpos(p.prosrc,v_r.modstrid)>strpos(p.prosrc,'FOR NO KEY UPDATE')
+          AND strpos(p.prosrc,'begin_change_set(')>greatest(strpos(p.prosrc,v_r.kode),strpos(p.prosrc,v_r.modstrid))) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % mangler, afviger eller har ikke versionsvagten mellem rækkelåsen og ændringssættet', v_r.ny;
+    END IF;
+    -- PT409 giver HTTP 409; en serialiseringsfejl (40001) genkører PostgREST før 16.0 selv, så kaldet kunne hænge.
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure(v_r.ny)
+          AND strpos(p.prosrc,'PT409')>0 AND strpos(p.prosrc,'40001')=0) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % skal afvise en forældet forventning med PT409, ikke 40001', v_r.ny;
+    END IF;
+    IF NOT has_function_privilege('authenticated',v_r.ny,'EXECUTE')
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                   WHERE p.oid=to_regprocedure(v_r.ny) AND x.privilege_type='EXECUTE'
+                     AND x.grantee IN (0,'anon'::regrole,'service_role'::regrole)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % skal kun kunne kaldes af authenticated', v_r.ny;
+    END IF;
+  END LOOP;
+  -- Task 5-7: historikken. Hjælperne er DEFINER, STABLE, har fast search_path, læser ikke resuméet og er lukket for alle
+  -- klientroller; den offentlige funktion har rollegaten og er kun for authenticated.
+  FOR v_r IN SELECT * FROM (VALUES
+      ('private.historik_post_findes(text,bigint)'), ('private.historik_event_poster(bigint[])'),
+      ('private.historik_saet_for_post(text,bigint)'), ('private.historik_side_json(bigint[],text,bigint)'),
+      ('private.historik_saet_json(bigint,text,bigint)'), ('private.historik_dato(date,date,text)'), ('private.historik_navn(text,bigint)'),
+      ('private.historik_linjer_for(bigint[],text,bigint)'), ('private.historik_linjer(bigint,text,bigint)'),
+      ('private.historik_handling_regel()'), ('private.historik_handling_for(bigint[])'), ('private.historik_handling(bigint)')) AS t(f) LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure(v_r.f) AND p.prosecdef AND p.provolatile='s'
+          AND 'search_path=pg_catalog, public, private'=ANY(p.proconfig) AND strpos(p.prosrc,'summary')=0)
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                   WHERE p.oid=to_regprocedure(v_r.f) AND x.privilege_type='EXECUTE'
+                     AND x.grantee IN (0,'anon'::regrole,'authenticated'::regrole,'service_role'::regrole)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % mangler, afviger, læser resuméet eller kan kaldes af klienterne', v_r.f;
+    END IF;
+  END LOOP;
+  -- En ny historikhjælper skal på listen ovenfor, så kravene også gælder den.
+  IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace='private'::regnamespace AND p.proname LIKE 'historik\_%')<>12 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — private.historik_* er ikke de 12 funktioner, enheden kontrollerer';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.red_historik(text,bigint,bigint,integer)')
+        AND p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public, private']
+        AND p.proargnames=ARRAY['p_type','p_id','p_foer_id','p_limit'] AND p.pronargdefaults=2
+        AND pg_get_function_result(p.oid)='jsonb'
+        AND strpos(p.prosrc,'auth.uid() IS NULL')>0 AND strpos(p.prosrc,'42501')>0
+        AND strpos(p.prosrc,'42501')<strpos(p.prosrc,'22023') AND strpos(p.prosrc,'summary')=0)
+     OR NOT has_function_privilege('authenticated','public.red_historik(text,bigint,bigint,integer)','EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                 WHERE p.oid=to_regprocedure('public.red_historik(text,bigint,bigint,integer)') AND x.privilege_type='EXECUTE'
+                   AND x.grantee IN (0,'anon'::regrole,'service_role'::regrole)) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — red_historik mangler, afviger eller har forkerte rettigheder';
+  END IF;
+  -- Task 8: opslaget på handlingsnøglen; rollegaten først, og kun kalderens egne sæt.
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.red_min_handling(uuid)')
+        AND p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public, private']
+        AND p.proargnames=ARRAY['p_noegle'] AND p.pronargdefaults=0 AND pg_get_function_result(p.oid)='jsonb'
+        AND strpos(p.prosrc,'auth.uid() IS NULL')>0 AND strpos(p.prosrc,'42501')>0
+        AND strpos(p.prosrc,'cs.handling_noegle = p_noegle AND cs.actor_id = auth.uid()')>strpos(p.prosrc,'42501')
+        AND strpos(p.prosrc,'summary')=0)
+     OR NOT has_function_privilege('authenticated','public.red_min_handling(uuid)','EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                 WHERE p.oid=to_regprocedure('public.red_min_handling(uuid)') AND x.privilege_type='EXECUTE'
+                   AND x.grantee IN (0,'anon'::regrole,'service_role'::regrole)) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — red_min_handling mangler, afviger eller har forkerte rettigheder';
+  END IF;
+  -- Task 10: pins. Hele proconfig er med, også planner-indstillingerne på historikkens tre opslag (uden dem er svaret det samme,
+  -- men langsomt). De to, som enheden import-fortryd-l1b også pinner (person_purge_undtagelser, red_publicer_udgave), ændres
+  -- begge steder. En ny eller ændret funktion i blokken skal have sin række her; opgraderingstesten prøver hver enkelt.
+  FOR v_r IN SELECT * FROM (VALUES
+    ('private.historik_dato(date,date,text)','b5d4292f8c10b368e43df3233e648b05','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_event_poster(bigint[])','fb482782cbe2de9cf75b8c69cdf6cefc','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
+    ('private.historik_handling(bigint)','f34c2c3c82b5504cdc94b9530eb311ca','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_handling_for(bigint[])','7b9b1d3a872ef4ded5b52184839d8ce4','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_handling_regel()','dfc235cb2e4f8ffbefd06a49967b2229','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_linjer(bigint,text,bigint)','fea15c58580558db7709dbe5f45c9beb','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_linjer_for(bigint[],text,bigint)','cfd71c1c747fc6d4b50ec7d932c25fed','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
+    ('private.historik_navn(text,bigint)','c1c168b32d0804aafcaf5c5ad0a0fefa','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_post_findes(text,bigint)','a4102077d5c9fc0575b66def0a1ba8af','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_saet_for_post(text,bigint)','3ba1221c079db203de3e9e4b793c5a0f','search_path=pg_catalog, public, private, enable_nestloop=off, enable_mergejoin=off, enable_memoize=off, jit=off','s',NULL),
+    ('private.historik_saet_json(bigint,text,bigint)','fa69a35b5b5ee77a0694d6134e1b728f','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_side_json(bigint[],text,bigint)','2c76741af3c98e8a4f4eeeab597ae174','search_path=pg_catalog, public, private','s',NULL),
+    ('private.person_purge_undtagelser()','a7373f543fb6ec53d40b3d14e24ee1cb','search_path=pg_catalog, public, private','i',NULL),
+    ('private.relation_oprindelse(bigint)','1a2c0ccb4011a196837ccb07b4d7caf7','search_path=pg_catalog, public, private','s',NULL),
+    ('private.relationers_oprindelse(bigint[])','c7b824ebea9a0b4c2089b6560a6e5260','search_path=pg_catalog, public, private','s',NULL),
+    ('public.begin_change_set(text,text,text,bigint)','b8f80fbd23bbc7baa8f0138873a157f4','search_path=public','v',NULL),
+    ('public.red_historik(text,bigint,bigint,integer)','e5bbe11eaea7952556832f8b1f1c4687','search_path=pg_catalog, public, private','s','authenticated'),
+    ('public.red_min_handling(uuid)','f3e559f1eca9a67b84b963d9026b20ee','search_path=pg_catalog, public, private','s','authenticated'),
+    ('public.red_placer_sted(bigint,double precision,double precision,text,boolean,double precision,double precision,text,text,boolean)','b245d8bb7e902b97b7b8416cbf3b21d1','search_path=public','v','authenticated'),
+    ('public.red_publicer_udgave(bigint)','14a6d2e301ab0a50b2617997d5fee51a','search_path=public','v','authenticated'),
+    ('public.red_relation_oprindelse(bigint[])','4c98a53f668668c582cf01e8a4769643','search_path=pg_catalog, public, private','s','authenticated'),
+    ('public.red_saet_estate(bigint,text,text,text,text)','9e12941c9682b41dfbf6ab8810629735','search_path=public','v','authenticated'),
+    ('public.red_sammenlaeg_estate(bigint,bigint)','524132220962ba79402ebe10f70f2009','search_path=public','v','authenticated'),
+    ('public.red_slet_relation(bigint)','163e5ea7aad625e822d485f1919737a2','search_path=public','v','authenticated')
+  ) AS p(sig,body_sha,config,volatil,klient)
+  LOOP
+    v_oid := to_regprocedure(v_r.sig);
+    IF v_oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % mangler', v_r.sig; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=v_oid AND p.prosecdef AND md5(p.prosrc)=v_r.body_sha
+          AND p.provolatile::text=v_r.volatil AND array_to_string(p.proconfig,', ')=v_r.config) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % har afvigende krop, SECURITY, volatilitet eller indstillinger', v_r.sig;
+    END IF;
+    -- begin_change_set: service_role er ikke med. Repoet lukker den kun for PUBLIC, anon og authenticated (db-rls), så prods
+    -- standardret til service_role kan stå der; blokken rører den ikke.
+    IF ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol
+              WHERE has_function_privilege(rol,v_oid,'EXECUTE')
+                AND NOT (rol='service_role' AND v_r.sig='public.begin_change_set(text,text,text,bigint)'))
+         IS DISTINCT FROM array_remove(ARRAY[v_r.klient],NULL)
+       OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                   WHERE p.oid=v_oid AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % har afvigende EXECUTE', v_r.sig;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse); spærringen af bogens udsagn (oprindelse, red_slet_relation, red_relation_oprindelse, sammenlægningens tekst); versionsvagten på sted og gods (nye signaturer, de gamle væk); historikken (red_historik og de lukkede hjælpere, også handlingen, uden resuméet); opslaget på handlingsnøglen (red_min_handling, kun egne sæt); 24 funktioner pinnet';
+END $verify_redaktion_etape1$;
+-- END-VERIFY redaktion-etape1

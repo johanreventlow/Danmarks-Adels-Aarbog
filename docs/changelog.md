@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-21 — Bogens udsagn kan ikke længere slettes fra Redaktionen (#552, i prod)
+
+Databaseændring: blokken `redaktion-etape1` (PR #782), `docs/database-current-state.md` §101. Anden del af etape 1.
+
+- **Ændret med det samme:** bogens udsagn om en persons godser, embeder og begivenheder og om, at et gods hører under et andet, kan
+  ikke slettes, hverken på web eller mobil. Ejerforhold, redaktionen selv har tilføjet, kan stadig slettes.
+- **Klar til næste del på web:** databasen kan vise en posts historik i almindelige ord, genkende en handling, hvis svar gik tabt, og
+  sige fra, når en anden har ændret et gods eller et sted imens. Det ses først, når PR 3 er på web.
+- Kendt rest: et slettet navn kan stå tilbage i ændringsloggens gamle tekster om andre (#783).
+
 ## 2026-12-21 — Mobil: redaktøren ser også private personer i læseren
 
 En redaktør kunne på mobilen åbne en person, men ikke personens forældre og aner, hvis de var markeret private. Læserens
