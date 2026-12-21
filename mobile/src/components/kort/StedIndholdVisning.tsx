@@ -1,4 +1,4 @@
-import { periodeVisning, stedEtiket, type GeoKind } from '@daa/core';
+import { BEGIVENHED_VERBUM, periodeVisning, stedEtiket } from '@daa/core';
 import { Ionicons } from '@expo/vector-icons';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { afstandTekst, type BegivenhedLinje, type KortEjer, type KortSted, type NaerSted, type StedGruppe, type StedIndhold } from '../../data/kort';
@@ -6,11 +6,6 @@ import { Border, Colors, NavigationSize, Radius, Space, Type } from '../../theme
 import { Body, BtnLabel, Kicker, Serif } from '../Typography';
 import { arkKanRulle, type ArkHoejde } from './KortArk';
 import { VisVejKnap } from './VisVejKnap';
-
-const BEGIVENHED: Record<GeoKind, string> = {
-  estate: 'gods', fødsel: 'født', dåb: 'døbt', død: 'død',
-  begravelse: 'begravet', bisættelse: 'bisat', vielse: 'viet',
-};
 
 function personerTekst(antal: number) {
   return `${antal} ${antal === 1 ? 'person' : 'personer'}`;
@@ -104,7 +99,7 @@ export function begivenhedsTekst({ kind, aar, partnere, etiket, sted }: Begivenh
   const aarTekst = (kind === 'fødsel' || kind === 'død') && aar !== null ? ` ${aar}` : '';
   // Stedet nævnes kun, når bogen præciserer det (»Testrup Kirke (koret)«); ellers står det allerede i overskriften.
   const stedTekst = sted.detalje?.trim() ? ` · ${stedEtiket(sted)}` : '';
-  return `${BEGIVENHED[kind]}${med}${aarTekst}${stedTekst}${etiket ? ` · ${etiket}` : ''}`;
+  return `${BEGIVENHED_VERBUM[kind]}${med}${aarTekst}${stedTekst}${etiket ? ` · ${etiket}` : ''}`;
 }
 
 export function StedIndholdHoved({ overskrift, onLuk }: { overskrift: string; onLuk(): void }) {

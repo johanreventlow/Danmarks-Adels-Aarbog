@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import { BEGIVENHED_VERBUM, kortStedRaekker, samlKortSteder } from '../kortSteder';
+import type { GeoPoint } from '../types';
+
+let taeller = 0;
+// Fabrik med opdigtede værdier.
+function punkt(over: Partial<GeoPoint> = {}): GeoPoint {
+  taeller += 1;
+  return {
+    placeId: 'pl' + taeller, navn: 'Testby', lat: 55.1, lon: 11.2, kind: 'fødsel', personId: 'p1', estateId: null,
+    unionId: null, year: null, aar: [], aarUfuldstaendig: false, stedType: null, omtrentlig: false, laantFra: null,
+    ...over,
+  };
+}
+const aar = (fra: number | null, til: number | null = fra) => [{ fra, til, omtrentlig: false, relationId: null }];
+const navne: Record<string, string> = { p1: 'Anna Test', p2: 'Bent Test', p3: 'Carl Test', p4: 'Dora Test' };
+const navn = (id: string) => navne[id] ?? 'Ukendt person';
+const vielse = (o: Partial<GeoPoint> = {}) => punkt({
+  kind: 'vielse', personId: null, unionId: 'f1', partnere: ['p1', 'p2'], aar: aar(1783), ...o,
+});
+const sted = (ps: GeoPoint[], medBegivenheder = false) => samlKortSteder(ps, { medBegivenheder }).steder[0];
+
+describe('BEGIVENHED_VERBUM', () => {
+  it('har mobilens verber uændret', () => {
+    expect(BEGIVENHED_VERBUM).toEqual({
+      estate: 'gods', fødsel: 'født', dåb: 'døbt', død: 'død', begravelse: 'begravet', bisættelse: 'bisat', vielse: 'viet',
+    });
+  });
+});
+
+describe('kortStedRaekker (uden fokus)', () => {
+  it('en vielse med to synlige partnere bliver én række, navne alfabetisk', () => {
+    const r = kortStedRaekker(sted([vielse({ partnere: ['p2', 'p1'] })]), { navn });
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ art: 'vielse', fra: 1783, til: 1783 });
+    expect(r[0].art === 'vielse' && r[0].partnere).toEqual([{ id: 'p1', navn: 'Anna Test' }, { id: 'p2', navn: 'Bent Test' }]);
+  });
+
+  it('samme par gift to gange på samme sted (to unionId) er én række med år-spænd', () => {
+    const r = kortStedRaekker(sted([
+      vielse({ unionId: 'f1', aar: aar(1783) }), vielse({ unionId: 'f2', aar: aar(1790) }),
+    ]), { navn });
+    expect(r.filter((x) => x.art === 'vielse')).toHaveLength(1);
+    expect(r[0]).toMatchObject({ fra: 1783, til: 1790 });
+  });
+
+  it('en vielse med én synlig partner er en personrække med vielsens lag', () => {
+    const r = kortStedRaekker(sted([vielse({ partnere: ['p1'] })]), { navn });
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ art: 'person', id: 'p1', lag: ['vielse'], fra: 1783 });
+  });
+
+  it('en vielse uden partnere grupperes på unionId og vises uden navne', () => {
+    const r = kortStedRaekker(sted([vielse({ partnere: undefined })]), { navn });
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ art: 'vielse', partnere: [] });
+  });
+
+  it('en person med både fødsel og vielse står i personrække og vielsesrække', () => {
+    const r = kortStedRaekker(sted([punkt({ aar: aar(1749) }), vielse()]), { navn });
+    expect(r.map((x) => x.art).sort()).toEqual(['person', 'vielse']);
+    const p = r.find((x) => x.art === 'person');
+    expect(p).toMatchObject({ id: 'p1', lag: ['foedsel'], fra: 1749 });
+  });
+
+  it('sorterer efter første år (uden år sidst), så navn; gods sidst', () => {
+    const r = kortStedRaekker(sted([
+      punkt({ personId: 'p3' }), punkt({ personId: 'p2', aar: aar(1700) }), punkt({ personId: 'p4', aar: aar(1700) }),
+      punkt({ kind: 'estate', personId: null, estateId: 'g1', navn: 'Testgaard' }),
+    ]), { navn });
+    expect(r.map((x) => (x.art === 'person' ? x.id : x.art === 'gods' ? x.navn : '?'))).toEqual(['p2', 'p4', 'p3', 'Testgaard']);
+  });
+
+  it('præciseringen står på vielsesrækken; personrækken har sit eget stednavn som før', () => {
+    const r = kortStedRaekker(sted([
+      vielse({ detalje: 'i slotskapellet' }), punkt({ aar: aar(1749) }),
+    ], true), { navn });
+    const v = r.find((x) => x.art === 'vielse');
+    expect(v && v.art === 'vielse' && v.steder).toEqual(['Testby (i slotskapellet)']);
+    const p = r.find((x) => x.art === 'person');
+    expect(p && p.art === 'person' && p.steder).toEqual(['Testby']);
+  });
+});
+
+describe('kortStedRaekker (fokus)', () => {
+  it('egne begivenheder bliver begivenhedsrækker med tekst pr. art', () => {
+    const r = kortStedRaekker(sted([
+      punkt({ kind: 'fødsel', aar: aar(1749) }), punkt({ kind: 'død', aar: aar(1815) }),
+      punkt({ kind: 'begravelse', lat: 55.1 }),
+    ]), { navn, fokusPersonId: 'p1' });
+    expect(r.every((x) => x.art === 'begivenhed')).toBe(true);
+    expect(r.map((x) => x.art === 'begivenhed' && x.tekst)).toEqual(['Født 1749', 'Død 1815', 'Begravet']);
+  });
+
+  it('en vielse med fokuspersonen viser ægtefællen alene', () => {
+    const r = kortStedRaekker(sted([vielse()]), { navn, fokusPersonId: 'p1' });
+    expect(r).toHaveLength(1);
+    expect(r[0].art === 'vielse' && r[0].partnere).toEqual([{ id: 'p2', navn: 'Bent Test' }]);
+  });
+
+  it('privatliv: er ægtefællen ikke synlig, står der ingen navne', () => {
+    const r = kortStedRaekker(sted([vielse({ partnere: ['p1'] })]), { navn, fokusPersonId: 'p1' });
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ art: 'vielse', partnere: [] });
+  });
+
+  it('andre personers punkter er almindelige personrækker', () => {
+    const r = kortStedRaekker(sted([punkt({ personId: 'p3' })]), { navn, fokusPersonId: 'p1' });
+    expect(r[0]).toMatchObject({ art: 'person', id: 'p3' });
+  });
+});

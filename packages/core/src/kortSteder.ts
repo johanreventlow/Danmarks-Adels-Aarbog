@@ -1,6 +1,7 @@
 // Samling af kortpunkter pr. sted (kort spor 4, del 1): tal = personer + godser, lag, periode og
 // dubletfletning. Ren logik over GeoPoint[] — web og mobil bruger samme funktion.
 import { periodeStatus } from './geoSelectors';
+import { stedEtiket } from './stedEtiket';
 import type { GeoKind, GeoPoint, Periode } from './types';
 
 export type KortLag = 'foedsel' | 'vielse' | 'doed' | 'begravelse' | 'gods';
@@ -239,4 +240,113 @@ export function kortStedEgenskaber(s: KortStedSamlet, graa: boolean, visTal: boo
     l_begravelse: s.lag.includes('begravelse'),
     l_gods: s.lag.includes('gods'),
   };
+}
+
+/** Begivenhedens verbum (småt), delt af web og mobil. Mobilens tekster er uændrede. */
+export const BEGIVENHED_VERBUM: Record<GeoKind, string> = {
+  estate: 'gods', fødsel: 'født', dåb: 'døbt', død: 'død',
+  begravelse: 'begravet', bisættelse: 'bisat', vielse: 'viet',
+};
+
+export type KortPartner = { id: string; navn: string };
+export type KortRaekke =
+  | { art: 'person'; noegle: string; id: string; lag: KortLag[]; fra: number | null; til: number | null; steder: string[] }
+  | {
+    art: 'vielse'; noegle: string; partnere: KortPartner[]; fra: number | null; til: number | null; steder: string[];
+    /** Rækken står i fokus: `partnere` er fokuspersonens synlige ægtefælle(r) (ofte ingen). */
+    fokus: boolean;
+  }
+  | { art: 'begivenhed'; noegle: string; kind: GeoKind; tekst: string; fra: number | null; til: number | null; steder: string[] }
+  | { art: 'gods'; noegle: string; id: string; navn: string };
+
+function aarSpaend(punkter: GeoPoint[]): { fra: number | null; til: number | null } {
+  const fra = punkter.flatMap((p) => p.aar.map((a) => a.fra)).filter((v): v is number => v != null);
+  const til = punkter.flatMap((p) => p.aar.map((a) => a.til)).filter((v): v is number => v != null);
+  const lo = fra.length ? Math.min(...fra) : til.length ? Math.min(...til) : null;
+  const hi = til.length ? Math.max(...til) : fra.length ? Math.max(...fra) : null;
+  return { fra: lo, til: hi };
+}
+
+// Nøglen til en vielsesrække, eller null når vielsen vises som personrække (kun én synlig partner uden fokus).
+// De sorterede, synlige partnere er nøglen (som fletningen ovenfor); unionId er reserve uden partnere.
+function vielseNoegle(p: GeoPoint, fokusPersonId?: string): string | null {
+  if (p.kind !== 'vielse') return null;
+  const synlige = [...new Set(p.partnere ?? [])].sort();
+  const fokuseret = fokusPersonId != null && synlige.includes(fokusPersonId);
+  if (synlige.length === 1 && !fokuseret) return null;
+  return 'u:' + (synlige.length > 0 ? synlige.join(',') : p.unionId);
+}
+
+type MedSortNavn = KortRaekke & { sortNavn: string };
+
+/**
+ * Rækkerne i stedets boks: personer, vielser (ét ægtepar = én række), godser — og med `fokusPersonId` fokuspersonens
+ * egne begivenheder som tekstrækker. Ægtefæller tages kun fra punktets synlige `partnere`.
+ */
+export function kortStedRaekker(
+  sted: KortStedSamlet,
+  opts: { fokusPersonId?: string; navn: (personId: string) => string },
+): KortRaekke[] {
+  const fokus = opts.fokusPersonId;
+  const prPerson = new Map<string, GeoPoint[]>();
+  const vielser = new Map<string, { punkter: GeoPoint[]; partnere: string[] }>();
+  const godser = new Map<string, string>();
+  const egne: GeoPoint[] = [];
+  for (const p of sted.punkter) {
+    if (p.estateId) {
+      if (!godser.has(p.estateId)) godser.set(p.estateId, p.navn);
+      continue;
+    }
+    const vk = vielseNoegle(p, fokus);
+    if (vk) {
+      const g = vielser.get(vk) ?? { punkter: [], partnere: [...new Set(p.partnere ?? [])] };
+      g.punkter.push(p);
+      vielser.set(vk, g);
+      continue;
+    }
+    if (p.kind === 'vielse') {
+      for (const id of p.partnere ?? []) prPerson.set(id, [...(prPerson.get(id) ?? []), p]);
+    } else if (p.personId) {
+      if (fokus != null && p.personId === fokus) egne.push(p);
+      else prPerson.set(p.personId, [...(prPerson.get(p.personId) ?? []), p]);
+    }
+  }
+
+  const begivenheder = sted.begivenheder ?? [];
+  const etiketter = (ps: GeoPoint[]) => [...new Set(ps.map(stedEtiket))];
+  const raekker: MedSortNavn[] = [];
+
+  for (const [id, punkter] of prPerson) {
+    const steder = etiketter(begivenheder.filter((p) => p.kind !== 'estate'
+      && (p.personId === id || (p.kind === 'vielse' && vielseNoegle(p, fokus) === null && p.partnere?.includes(id)))));
+    raekker.push({
+      art: 'person', noegle: 'p:' + id, id, lag: [...new Set(punkter.map((p) => lagFor(p.kind)))],
+      ...aarSpaend(punkter), steder, sortNavn: opts.navn(id),
+    });
+  }
+  for (const [noegle, g] of vielser) {
+    const partnere = g.partnere
+      .filter((id) => id !== fokus)
+      .map((id) => ({ id, navn: opts.navn(id) }))
+      .sort((a, b) => a.navn.localeCompare(b.navn, 'da'));
+    const steder = etiketter(begivenheder.filter((p) => vielseNoegle(p, fokus) === noegle && p.detalje?.trim()));
+    raekker.push({
+      art: 'vielse', noegle, partnere, fokus: fokus != null && g.partnere.includes(fokus),
+      ...aarSpaend(g.punkter), steder, sortNavn: partnere[0]?.navn ?? '',
+    });
+  }
+  for (const p of egne) {
+    const verbum = BEGIVENHED_VERBUM[p.kind];
+    const { fra, til } = aarSpaend([p]);
+    const tekst = verbum.charAt(0).toUpperCase() + verbum.slice(1)
+      + ((p.kind === 'fødsel' || p.kind === 'død') && fra != null ? ` ${fra}` : '');
+    const steder = etiketter(begivenheder.filter((b) => b.personId === p.personId && lagFor(b.kind) === lagFor(p.kind)));
+    raekker.push({ art: 'begivenhed', noegle: `b:${p.kind}:${p.placeId}`, kind: p.kind, tekst, fra, til, steder, sortNavn: tekst });
+  }
+
+  const aar = (r: KortRaekke) => (r.art === 'gods' ? null : r.fra) ?? Infinity;
+  const efter = (a: MedSortNavn, b: MedSortNavn) => aar(a) - aar(b) || a.sortNavn.localeCompare(b.sortNavn, 'da');
+  const tilGods: MedSortNavn[] = [...godser].map(([id, navn]) => (
+    { art: 'gods', noegle: 'g:' + id, id, navn, sortNavn: navn }));
+  return [...raekker.sort(efter), ...tilGods.sort(efter)].map(({ sortNavn: _sortNavn, ...r }) => r as KortRaekke);
 }
