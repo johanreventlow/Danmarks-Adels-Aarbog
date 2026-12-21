@@ -81,7 +81,7 @@ const oplysning = (assertionId: number, dato: string, over: Record<string, unkno
 });
 // factId er positivt: -1 betyder »intet faktum endnu« i redaktionen.
 const evidens = (...oplysninger: ReturnType<typeof oplysning>[]) => ({ koen: null, felter: { foedt: [{
-  felt: 'foedt', faktatype: 'foedt', factId: 5, konklusionAssertionId: -31, uenig: false, oplysninger }] } });
+  felt: 'foedt', faktatype: 'foedt', factId: 5, konklusionAssertionId: -31, uenig: false, stedId: null, stedNavn: null, oplysninger }] } });
 const HELE = () => evidens(oplysning(-31, '1702'), oplysning(-32, '1704', { uforanderlig: true, kilder: [{ sourceId: -61, citatTekst: null }] }));
 const historie = (id: number, titel: string, tekst: string) => ({
   id, titel, tekst, dato: { min: null, max: null, qualifier: null, raw: null }, status: 'kladde', publiceretDato: null, privat: false,

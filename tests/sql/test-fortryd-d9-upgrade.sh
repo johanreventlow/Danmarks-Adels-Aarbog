@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# #694: blokken fortryd-d9-694 alene på prods SQL (efter redaktion-etape1, database-current-state §101): verify er rød (målingen
+# #694: blokken fortryd-d9-694 alene på prods SQL (efter red-opret-foraeldrefamilie, database-current-state §102): verify er rød (målingen
 # oplyses) før, blokken to gange, katalogparitet med frisk schema, D-9-adfærden og målingen grønne efter, og fuld
 # nutidig db-verify.
 # Brug fra repo-roden på en lokal, disponibel PostgreSQL-server:
-#   bash tests/sql/test-fortryd-d9-upgrade.sh <database-præfiks> 1f9f03e2cdd19512ef90c1f87d2334fb417fb2e0
+#   bash tests/sql/test-fortryd-d9-upgrade.sh <database-præfiks> 686f65c158feb98fe31d1c6c58135a06403343b6
 #   bash tests/sql/test-fortryd-d9-upgrade.sh --blokvagt      (kun den statiske prøve)
 # Ved fejl står testbaserne tilbage; en ny kørsel med samme præfiks fjerner først netop scriptets egne baser
 # (<præfiks>_f/_p/_m/_a). Eksempeldata er opdigtede.
@@ -53,7 +53,7 @@ fi
 name=${1:?database-praefiks}
 base=${2:?base-commit}
 [[ "$name" =~ ^[a-z][a-z0-9_]*$ && ${#name} -le 61 ]] || fail "ugyldigt databasepræfiks: $name"
-[ "$base" = 1f9f03e2cdd19512ef90c1f87d2334fb417fb2e0 ] || fail "basen skal være prods SQL 1f9f03e2 (§101)"
+[ "$base" = 686f65c158feb98fe31d1c6c58135a06403343b6 ] || fail "basen skal være prods SQL 686f65c1 (§102)"
 dbf="${name}_f"; dbp="${name}_p"; dbm="${name}_m"; dba="${name}_a"
 
 . tests/sql/import-kontrol/lokal-forbindelse.sh
@@ -63,8 +63,8 @@ lokal_server postgres
 for f in schema.sql db-rls.sql db-migrations.sql; do
   git show "$base:$f" > "$tmp/base-$f" || fail "$f findes ikke ved $base"
 done
-[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END redaktion-etape1' ] \
-  || fail "basens db-migrations.sql slutter ikke med redaktion-etape1"
+[ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END red-opret-foraeldrefamilie' ] \
+  || fail "basens db-migrations.sql slutter ikke med red-opret-foraeldrefamilie"
 fra="-- BEGIN-VERIFY $ENHED"; til="-- END-VERIFY $ENHED"
 awk -v fra="$fra" -v til="$til" '$0==fra {p=1} p{print} $0==til {p=0}' db-verify.sql > "$tmp/v-unit.sql"
 [ "$(head -1 "$tmp/v-unit.sql")" = "$fra" ] && [ "$(tail -1 "$tmp/v-unit.sql")" = "$til" ] \

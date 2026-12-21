@@ -2,6 +2,13 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: forældrefamilie med én kendt forælder får sin egen redaktørfunktion (2026-12-21)
+
+`red_opret_foraeldrefamilie(p_foraelder)` opretter en `union` med én partner. Vi lod `red_opret_union` være (to
+forskellige parter krævet), fordi en valgfri anden part ville svække reglen for ægteskaber og ændre signaturen for
+web og mobil. Typen `union` er den neutrale »ukendt slags forhold«, som importen allerede bruger. Funktionen tager
+ikke fortryd/slet-låsen (den indsætter kun). Ingen anon-grant. Kendt rest: afbrydes redaktøren mellem oprettelse og
+kobling af barnet, ligger en tom familie med én forælder tilbage; den fjernes med fortryd.
 ## BESLUTTET: bogens udsagn kan ikke slettes, men redaktionens egne ejerforhold kan trækkes tilbage (#552, 2026-12-20)
 
 > Projektejerens beslutning 20/12. Design: [redaktionens etape 1](superpowers/specs/2026-12-20-redaktion-etape1-tillid-design.md),

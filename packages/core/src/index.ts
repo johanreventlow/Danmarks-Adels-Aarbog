@@ -22,6 +22,7 @@ export * from './sammeSomPreflight';
 export * from './buildFamilyGraph';
 export * from './buildGeo';
 export * from './stedEtiket';
+export * from './stedRelativ';
 export * from './stedForenelighed';
 export * from './aarSpaend';
 export * from './geoSelectors';

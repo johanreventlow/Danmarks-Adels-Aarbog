@@ -91,15 +91,15 @@ export const RED_KILDE = { id: -1, slags: 'DAA-udgave', titel: 'Eksempel-aarboge
 
 // Person -1: dødsfaktum med to oplysninger (bogens og redaktørens egen), to embeder (bogens og redaktørens egen) og ét billede.
 const FAKTA = [
-  { id: -11, faktatype: 'død', subjekt_type: 'person', subjekt_id: -1 },
+  { id: 90011, faktatype: 'død', subjekt_type: 'person', subjekt_id: -1, sted_id: 9101, place: { navn: 'Eksempel-kirken' } },
 ];
 const PAASTANDE = [
-  { id: -111, target_type: 'fact', target_id: -11, vaerdi_tekst: null, date_min: '1760-01-01', date_max: '1760-12-31', date_qualifier: null, date_raw: '1760', uforanderlig: true },
-  { id: -112, target_type: 'fact', target_id: -11, vaerdi_tekst: null, date_min: '1761-01-01', date_max: '1761-12-31', date_qualifier: null, date_raw: '1761', uforanderlig: false },
+  { id: -111, target_type: 'fact', target_id: 90011, vaerdi_tekst: null, date_min: '1760-01-01', date_max: '1760-12-31', date_qualifier: null, date_raw: '1760', uforanderlig: true },
+  { id: -112, target_type: 'fact', target_id: 90011, vaerdi_tekst: null, date_min: '1761-01-01', date_max: '1761-12-31', date_qualifier: null, date_raw: '1761', uforanderlig: false },
   { id: -211, target_type: 'relation', target_id: -21, vaerdi_tekst: null, date_min: null, date_max: null, date_qualifier: null, date_raw: null, uforanderlig: true },
   { id: -221, target_type: 'relation', target_id: -22, vaerdi_tekst: null, date_min: null, date_max: null, date_qualifier: null, date_raw: null, uforanderlig: false },
 ];
-const KONKLUSIONER = [{ target_type: 'fact', target_id: -11, valgt_assertion_id: -111, status: 'afklaret' }];
+const KONKLUSIONER = [{ target_type: 'fact', target_id: 90011, valgt_assertion_id: -111, status: 'afklaret' }];
 const CITATIONER = [
   { assertion_id: -111, source_id: -1, side: '12', side_trykt: '12', citat_tekst: null, citat_dato: null, kvalitet: 'primær', source: { titel: RED_KILDE.titel, udgave: RED_KILDE.udgave, slags: RED_KILDE.slags } },
 ];

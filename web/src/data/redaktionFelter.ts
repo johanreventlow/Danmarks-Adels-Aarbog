@@ -18,3 +18,6 @@ const ETIKETTER = new Map<string, string>([...FELT_DEFS, ...EKSTRA_FELT_DEFS]);
 export function feltEtiket(felt: string): string {
   return ETIKETTER.get(felt) ?? felt;
 }
+
+// #775: faktatyper, hvor et sted giver mening (»Skift sted« på personsidens kort). Ikke titel, erhverv, navn m.fl.
+export const FAKTATYPER_MED_STED: ReadonlySet<string> = new Set(['fødsel', 'dåb', 'død', 'begravelse', 'vielse', 'ægteskab', 'bopæl']);
