@@ -77,6 +77,10 @@ def main() -> None:
             # S3-batchene (serverens mængde) og stamtavlepersonaerne (oprettelsespost-valget) kommer fra databasen; driveren supplerer resten
             assert data["s3_manifester"] and data["stamtavle_personas"], f"{fil}: ingen S3-batches eller stamtavlepersonaer"
             assert data["disposition"] == [] and data["par"] == [] and data["oprettelsesposter"] == {}, f"{fil}: driverens felter er ikke tomme"
+            # Codex-review af #786, fund 6: slægtskortet tilbyder kun slægter, importen selv har skrevet (S5: PERSON_FROM_PERSONA_SLAEGT_FREMMED
+            # ellers). Fixturens andre importer har hver sin slægt med skema i samme kilde (pf-902, pf-904); de er ikke valgbare her.
+            egen = psql("SELECT scenarie->>'slug' FROM public.udvaelg_test WHERE navn = '%s'" % navn).strip()
+            assert {tuple(s["struktur_noegler"]) for s in data["slaegt"]} == {(egen,)}, f"{fil}: slægtskortet tilbyder fremmede slægter"
         print(f"OK {fil}: {len(data.get('elementer', data.get('doedsgrundlag')))}")
     # Task 20h: navneparrene. `-v navnepar` (driveren, fra godkendelsens inputfil) gør børn, hvis eneste par er et navnepar, til børn med
     # kun_navnepar (uden klausuler og uden at røre boerneklausul); byggeren giver så kortet `navnepar` for hele familien (B37r).

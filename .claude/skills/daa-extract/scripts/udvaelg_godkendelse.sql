@@ -3,7 +3,8 @@
 -- Output: ÉN JSON-linje i kontraktens form (rygrad_udvaelg.valider_udvaelg). Rækkefølgen er deterministisk.
 -- SQL kan ikke give kortenes input_sha256 (Python-kanonisk JSON); `kort` er derfor tom, og driveren supplerer dem.
 -- Leverer det, databasen kan give: `doedsgrundlag` for importens egne personaer uden identitet (hovedposter med record_key, ægtefæller med
--- persona_key) og `slaegt` for poster uden accepteret record-placering (kandidater: slægter med et slægtskema i kildens navn).
+-- persona_key) og `slaegt` for poster uden accepteret record-placering (kandidater: slægter, importen selv har indsat, med et slægtskema i
+-- kildens navn).
 -- `s3_manifester` er importens finaliserede S3-batches som [{batch_id, manifest_text_sha256}] (serverens egen S3-mængde, som
 -- import_godkendelse kræver; manifestteksten gemmes kun som sha, så driveren parrer batchene med de S3-manifester, den får som filer).
 -- `stamtavle_personas` er importens egne hovedpost-personaer (persona_key uden '#') hvis record har en accepteret placering: driveren vælger
@@ -57,7 +58,10 @@ pl AS (SELECT sp.persona_key
           AND EXISTS (SELECT 1 FROM private.source_record_placement_current c WHERE c.source_record_id = r.id AND c.decision_status = 'accepted')),
 s AS (SELECT p.noegle AS record_key,
              (SELECT array_agg(DISTINCT sl.slug ORDER BY sl.slug) FROM public.lineage_scheme ls JOIN public.slaegt sl ON sl.id = ls.slaegt_id
-               WHERE ls.source_id = (SELECT source_id FROM i)) AS slugs
+               WHERE ls.source_id = (SELECT source_id FROM i)
+                 -- Codex #786 fund 6: kun slægter, importen selv har indsat (S5 afviser andre med PERSON_FROM_PERSONA_SLAEGT_FREMMED)
+                 AND EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id = (SELECT id FROM i) AND w.tabel = 'slaegt'
+                                AND w.op = 'INSERT' AND w.pk = jsonb_build_object('id', sl.id))) AS slugs
         FROM p JOIN private.source_record r ON r.source_id = (SELECT source_id FROM i) AND r.record_key = p.noegle
        WHERE p.felt = 'record_key' AND NOT EXISTS (SELECT 1 FROM private.source_record_placement_current c WHERE c.source_record_id = r.id AND c.decision_status = 'accepted'))
 SELECT jsonb_build_object('import_id', :'import_id'::uuid, 'koersel', (SELECT ci.koersel FROM private.creation_import ci WHERE ci.id = :'import_id'::uuid), 'kort', '[]'::jsonb,
