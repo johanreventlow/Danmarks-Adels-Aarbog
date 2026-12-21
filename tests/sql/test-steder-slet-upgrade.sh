@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Slet et ubrugt sted (#746): blokken steder-slet alene på prods SQL (to installationer af blokken, katalogparitet mod frisk
-# schema) og fuld verify på en base opgraderet med blokken alene.
-# Brug: test-steder-slet-upgrade.sh <database-præfiks> a76db943
+# schema, sletningens test og historikkens handlingsgruppe) og fuld verify på en base opgraderet med blokken alene.
+# Brug: test-steder-slet-upgrade.sh <database-præfiks> 1f9f03e2cdd19512ef90c1f87d2334fb417fb2e0
 # Brug --blokvagt til den statiske prøve alene. Kør fra repo-roden.
 # Eksempeldata er opdigtede. Kun lokalt/CI. Ved fejl står de oprettede testbaser tilbage; en ny kørsel med samme
 # præfiks fjerner først netop de fire baser, scriptet selv opretter (<præfiks>_f/_b/_p/_v).
@@ -11,7 +11,7 @@ fail() { echo "STEDER_SLET_UPGRADE_FAIL: $1" >&2; exit 1; }
 BLOK=steder-slet
 ENHED=steder-slet
 FRA="-- BEGIN $BLOK"; TIL="-- END $BLOK"
-BASE_SIDSTE_BLOK='-- END import-fortryd-l1b'
+BASE_SIDSTE_BLOK='-- END redaktion-etape1'
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -44,8 +44,12 @@ forventet = (
     + afsnit("-- ===== steder-slet: slet et ubrugt sted (red_slet_sted, #746) =====".encode(),
              b"-- ===== slut: steder-slet =====")
     + b"\n\n"
+    + afsnit("-- Hvilken handling et ændringssæt er:".encode(),
+             b"REVOKE ALL ON FUNCTION private.historik_handling_regel() FROM PUBLIC, anon, authenticated, service_role;")
+    + b"\n\n"
     b"SET LOCAL lock_timeout TO DEFAULT;\n"
     b"SET LOCAL statement_timeout TO DEFAULT;\n"
+    b"NOTIFY pgrst, 'reload schema';\n"
     b"-- END steder-slet\n"
 )
 if deploy != forventet:
@@ -64,7 +68,7 @@ fi
 name=${1:?database-praefiks}
 base=${2:?base-commit}
 [[ "$name" =~ ^[a-z][a-z0-9_]*$ && ${#name} -le 61 ]] || fail "ugyldigt databasepræfiks: $name"
-[ "$base" = a76db943 ] || fail "basen skal være prods SQL a76db943 (main efter PR #732, §100)"
+[ "$base" = 1f9f03e2cdd19512ef90c1f87d2334fb417fb2e0 ] || fail "basen skal være prods SQL 1f9f03e2 (checkouten bag redaktion-etape1, §101)"
 dbf="${name}_f"; dbb="${name}_b"; dbp="${name}_p"; dbv="${name}_v"
 
 . tests/sql/import-kontrol/lokal-forbindelse.sh
@@ -75,7 +79,7 @@ for f in schema.sql db-rls.sql db-migrations.sql; do
   git show "$base:$f" > "$tmp/base-$f" || fail "$f findes ikke ved $base"
 done
 [ "$(tail -1 "$tmp/base-db-migrations.sql")" = "$BASE_SIDSTE_BLOK" ] \
-  || fail "basens db-migrations.sql slutter ikke med import-fortryd-l1b"
+  || fail "basens db-migrations.sql slutter ikke med redaktion-etape1"
 
 fra="-- BEGIN-VERIFY $ENHED"; til="-- END-VERIFY $ENHED"
 awk -v fra="$fra" -v til="$til" '$0==fra {p=1} p{print} $0==til {p=0}' db-verify.sql > "$tmp/v-unit.sql"
@@ -140,6 +144,14 @@ unit "$dbp"
 kat "$dbp" "$tmp/kat-efter2.txt"
 cmp -s "$tmp/kat-efter.txt" "$tmp/kat-efter2.txt" || fail "anden blokinstallation ændrede kataloget"
 echo "OK 4 blokken to gange, katalogparitet med frisk schema, enheden grøn"
+
+# 4b) Sletningen og historikkens handlinger på den opgraderede base (begge ruller tilbage).
+out=$(p "$dbp" -f tests/sql/test-steder-slet.sql 2>&1) || { echo "$out" >&2; fail "test-steder-slet fejlede på den opgraderede base"; }
+grep -qx 'OK test-steder-slet' <<<"$out" || fail "test-steder-slet nåede ikke sin OK-linje"
+out=$(p "$dbp" -v gruppe=handling -f tests/sql/test-tillid-historik.sql 2>&1) \
+  || { echo "$out" | tail -20 >&2; fail "test-tillid-historik handling fejlede på den opgraderede base"; }
+grep -qx 'OK test-tillid-historik handling' <<<"$out" || fail "test-tillid-historik handling nåede ikke sin OK-linje"
+echo "OK 4b sletningen og historikkens handlinger på den opgraderede base"
 
 # 5) Fuld nutidig verify på en særskilt base opgraderet med blokken alene.
 deploy "$dbv"

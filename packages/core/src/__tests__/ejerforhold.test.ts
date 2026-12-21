@@ -29,6 +29,18 @@ describe('godsFejlTekst', () => {
     expect(godsFejlTekst('EJERFORHOLD_CITAT_TOMT: bogens ordlyd mangler')).toBe('Bogens ordlyd mangler.');
     expect(godsFejlTekst('KILDE_FINDES_IKKE: kilden findes ikke (x)')).toBe('Kilden findes ikke (x)');
   });
+  it('bogens udsagn og ændret-imens (etape 1, #552)', () => {
+    expect(godsFejlTekst('RELATION_BOGENS_UDSAGN: Bogens udsagn slettes ikke. Er det læst forkert, rettes det.'))
+      .toBe('Bogens udsagn slettes ikke. Er det læst forkert, rettes det.');
+    expect(godsFejlTekst('STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det'))
+      .toBe('Stedet er ændret af en anden, siden du åbnede det.');
+    expect(godsFejlTekst('GODS_AENDRET_IMENS: godset er ændret af en anden, siden du åbnede det'))
+      .toBe('Godset er ændret af en anden, siden du åbnede det.');
+  });
+  it('programmeringsfejl i klienten oversættes ikke', () => {
+    expect(godsFejlTekst('STED_FORVENTNING_MODSTRIDENDE: x')).toBeNull();
+    expect(godsFejlTekst('GODS_FORVENTNING_MODSTRIDENDE: x')).toBeNull();
+  });
   it('null ved intet match', () => {
     expect(godsFejlTekst('noget andet')).toBeNull();
   });

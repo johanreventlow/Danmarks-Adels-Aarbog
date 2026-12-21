@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-21 — Bogens udsagn kan ikke længere slettes fra Redaktionen (#552, i prod)
+
+Databaseændring: blokken `redaktion-etape1` (PR #782), `docs/database-current-state.md` §101. Anden del af etape 1.
+
+- **Ændret med det samme:** bogens udsagn om en persons godser, embeder og begivenheder og om, at et gods hører under et andet, kan
+  ikke slettes, hverken på web eller mobil. Ejerforhold, redaktionen selv har tilføjet, kan stadig slettes.
+- **Klar til næste del på web:** databasen kan vise en posts historik i almindelige ord, genkende en handling, hvis svar gik tabt, og
+  sige fra, når en anden har ændret et gods eller et sted imens. Det ses først, når PR 3 er på web.
+- Kendt rest: et slettet navn kan stå tilbage i ændringsloggens gamle tekster om andre (#783).
+
+## 2026-12-21 — Mobil: redaktøren ser også private personer i læseren
+
+En redaktør kunne på mobilen åbne en person, men ikke personens forældre og aner, hvis de var markeret private. Læserens
+indlæsning sorterede private personer fra i selve appen, også når databasen havde sendt dem. Nu viser læseren dem, som på
+web og som besluttet 2026-11-13 (»Redaktionen ser alt«). Gæster og medlemmer får dem stadig ikke, for det afgør databasens
+adgangsregler, og offline-kopien hentes fortsat som gæst. Kun mobil, ingen databaseændring.
+
 ## 2026-12-20 — Import af nye slægter kan nu fortrydes som helhed (7b L1b i prod)
 
 Databaseændring: blokkene `import-rygrad-l1b` (PR #725) og `import-fortryd-l1b` (PR #732), `docs/database-current-state.md`

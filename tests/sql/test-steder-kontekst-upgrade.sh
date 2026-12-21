@@ -14,7 +14,8 @@
 #    nutidig reference (bootstrap + nutidens schema + rls) til trin 3.
 # 2) Prod-formet base (<base>): enheden rød med »mangler«; blokken i én transaktion: kataloget = SELF's friske, enheden
 #    grøn; blokken to gange ændrer ikke kataloget. Mutationer af enheden (rullet tilbage) → præcis VERIFY_FAILED-tekst.
-#    test-steder-kontekst og test-kortredaktoer er grønne på den opgraderede base.
+#    test-steder-kontekst og SELF's test-kortredaktoer (nutidens kræver red_placer_sted's signatur fra blokken
+#    redaktion-etape1) er grønne på den opgraderede base.
 # 3) Hele db-migrations.sql to gange + db-rls.sql oven på: kataloget = nutidens friske.
 # 4) Fuld db-verify (SELF's, CI's runner) på en anden, ens opgraderet base.
 # 5) DDL-fortryd-runbooken docs/runbooks/2026-12-08-steder-kontekst-ddl-fortryd.sql på en tredje base: før blokken fejler
@@ -49,6 +50,10 @@ done
 # SELF: blokkens egen leverance (prods SQL efter blokken). Referencen og verify efter blokken alene er SELF's.
 for f in schema.sql db-rls.sql db-verify.sql; do
   git show "$SELF:$f" > "$tmp/self-$f" || fail "$f findes ikke ved $SELF"
+done
+mkdir -p "$tmp/self-tests/fixtures"   # testen \ir'er sin fixture ved siden af sig selv
+for f in test-kortredaktoer.sql fixtures/kalder-matrix.sql; do
+  git show "$SELF:tests/sql/$f" > "$tmp/self-tests/$f" || fail "tests/sql/$f findes ikke ved $SELF"
 done
 [ "$(tail -1 "$tmp/base-db-migrations.sql")" = '-- END kortredaktoer-602' ] \
   || fail "basens db-migrations.sql slutter ikke med kortredaktoer-602"
@@ -185,8 +190,9 @@ unit_roed "$dbp" "sted_kerneord kan kaldes af authenticated" \
   "GRANT EXECUTE ON FUNCTION private.sted_kerneord(text) TO authenticated;"
 unit "$dbp" "efter mutationerne (rullet tilbage)"
 # SQL-testene på den opgraderede base (de rulles selv tilbage).
-for t in test-steder-kontekst test-kortredaktoer; do
-  out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$dbp" -f "tests/sql/$t.sql" 2>&1) \
+for fil in tests/sql/test-steder-kontekst.sql "$tmp/self-tests/test-kortredaktoer.sql"; do
+  t=$(basename "$fil" .sql)
+  out=$(env -u PGOPTIONS psql -X -v ON_ERROR_STOP=1 -d "$dbp" -f "$fil" 2>&1) \
     || { echo "$out" | tail -20 >&2; fail "$t.sql fejlede på den opgraderede base"; }
   grep -qx "OK $t" <<<"$out" || { echo "$out" >&2; fail "$t.sql nåede ikke sin OK-linje"; }
 done

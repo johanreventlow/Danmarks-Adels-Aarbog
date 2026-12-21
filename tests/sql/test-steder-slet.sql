@@ -160,9 +160,13 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.place WHERE id = v_sogn) THEN
     RAISE EXCEPTION 'FEJL: sletningen rørte forælderen';
   END IF;
-  IF v_cs IS NULL OR NOT EXISTS (SELECT 1 FROM public.change_set c WHERE c.id = v_cs AND c.operation = 'steder'
+  IF v_cs IS NULL OR NOT EXISTS (SELECT 1 FROM public.change_set c WHERE c.id = v_cs AND c.operation = 'red_slet_sted'
                                     AND c.subjekt_type = 'place' AND c.subjekt_id = v_pl) THEN
-    RAISE EXCEPTION 'FEJL: sletningen gav ikke ét steder-sæt med stedet som subjekt (sæt %)', v_cs;
+    RAISE EXCEPTION 'FEJL: sletningen gav ikke ét red_slet_sted-sæt med stedet som subjekt (sæt %)', v_cs;
+  END IF;
+  -- Historikken læser sættet som en sletning, ikke som en sammenlægning (begge sletter et sted).
+  IF private.historik_handling(v_cs) IS DISTINCT FROM 'red_slet_sted' THEN
+    RAISE EXCEPTION 'FEJL: historikken læser sletningen som %', private.historik_handling(v_cs);
   END IF;
   PERFORM pg_temp.ss_vagter();
 
