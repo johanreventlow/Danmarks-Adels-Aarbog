@@ -16,8 +16,11 @@ export type StedGruppe = { art: 'gods'; estateId: string; navn: string; omtrentl
   ejere: { raekker: KortEjer[] }; ejerTekst: string } | { art: 'sted'; placeId: string; navn: string; omtrentligTekst: string | null };
 export type BegivenhedLinje = { personId: string; navn: string; begivenheder: { kind: GeoKind; aar: number | null;
   sted: Pick<GeoPoint, 'placeId' | 'navn' | 'detalje'>; etiket: PeriodeEtiket; partnere?: { id: string; navn: string }[] }[] };
+/** Et ægtepar med to synlige partnere på stedet som én række (nøgle = sorterede synlige partner-id'er). */
+export type VielseRaekke = { noegle: string; partnere: { id: string; navn: string }[]; fra: number | null; til: number | null;
+  steder: string[]; etiket: PeriodeEtiket };
 export type StedIndhold = { overskrift: string; ogsaa: string[]; slags: 'gods' | 'sted'; antalPersoner: number;
-  grupper: StedGruppe[]; begivenheder: BegivenhedLinje[]; omtrentlig: Omtrentlig };
+  grupper: StedGruppe[]; begivenheder: BegivenhedLinje[]; vielser: VielseRaekke[]; omtrentlig: Omtrentlig };
 
 export function stedsnoegle(p: LatLon): string {
   const koordinat = (n: number) => n.toFixed(5).replace(/^-0\.00000$/, '0.00000');
@@ -240,6 +243,35 @@ function begivenhedLinjer(punkter: SynligtPunkt[], periode?: Periode | null): Be
   ).map(([, linje]) => linje);
 }
 
+// Additivt ved siden af begivenhedLinjer (som livsrejse-alerten læser): kun vielser med to synlige partnere.
+function vielseRaekker(punkter: SynligtPunkt[], periode?: Periode | null): VielseRaekke[] {
+  const etiketRang = (etiket: PeriodeEtiket) => etiket === null ? 0 : etiket === 'periode omtrentlig' ? 1 : 2;
+  const raekker = new Map<string, VielseRaekke>();
+  for (const { punkt, personer } of punkter) {
+    if (punkt.kind !== 'vielse' || personer.length !== 2) continue;
+    const noegle = 'u:' + personer.map((p) => p.id).sort().join(',');
+    const etiket = periodeEtiket(punkt, periode);
+    const detalje = punkt.detalje?.trim();
+    const sted = detalje ? stedEtiket({ navn: punkt.navn, detalje }) : null;
+    const eksisterende = raekker.get(noegle);
+    if (!eksisterende) {
+      raekker.set(noegle, {
+        noegle, partnere: personer.map((p) => ({ id: p.id, navn: p.name })).sort((a, b) => a.navn.localeCompare(b.navn, 'da')),
+        fra: punkt.year, til: punkt.year, steder: sted ? [sted] : [], etiket,
+      });
+      continue;
+    }
+    if (punkt.year != null) {
+      eksisterende.fra = eksisterende.fra == null ? punkt.year : Math.min(eksisterende.fra, punkt.year);
+      eksisterende.til = eksisterende.til == null ? punkt.year : Math.max(eksisterende.til, punkt.year);
+    }
+    if (sted && !eksisterende.steder.includes(sted)) eksisterende.steder.push(sted);
+    if (etiketRang(etiket) < etiketRang(eksisterende.etiket)) eksisterende.etiket = etiket;
+  }
+  return [...raekker.values()].sort((a, b) =>
+    (a.fra ?? Infinity) - (b.fra ?? Infinity) || a.partnere[0].navn.localeCompare(b.partnere[0].navn, 'da'));
+}
+
 export function stedetsIndhold(noegle: string, points: GeoPoint[], model: Model, aux: Aux, periode?: Periode | null): StedIndhold | null {
   return stedetsIndholdFraPunkter(points.filter((p) => stedsnoegle(p) === noegle), model, aux, periode);
 }
@@ -263,5 +295,5 @@ export function stedetsIndholdFraPunkter(
   const overskrift = navn ?? opsummeret.navn;
   const ogsaa = [...new Set([...godsnavne, ...stednavne])].filter((n) => n !== overskrift);
   return { overskrift, ogsaa, slags, antalPersoner: personer.size, omtrentlig,
-    grupper: stedGrupper(punkter, model, aux, periode), begivenheder: begivenhedLinjer(punkter, periode) };
+    grupper: stedGrupper(punkter, model, aux, periode), begivenheder: begivenhedLinjer(punkter, periode), vielser: vielseRaekker(punkter, periode) };
 }

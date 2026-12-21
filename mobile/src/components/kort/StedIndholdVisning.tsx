@@ -1,7 +1,7 @@
 import { BEGIVENHED_VERBUM, periodeVisning, stedEtiket } from '@daa/core';
 import { Ionicons } from '@expo/vector-icons';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
-import { afstandTekst, type BegivenhedLinje, type KortEjer, type KortSted, type NaerSted, type StedGruppe, type StedIndhold } from '../../data/kort';
+import { afstandTekst, type BegivenhedLinje, type KortEjer, type KortSted, type NaerSted, type StedGruppe, type StedIndhold, type VielseRaekke } from '../../data/kort';
 import { Border, Colors, NavigationSize, Radius, Space, Type } from '../../theme/tokens';
 import { Body, BtnLabel, Kicker, Serif } from '../Typography';
 import { arkKanRulle, type ArkHoejde } from './KortArk';
@@ -51,6 +51,7 @@ type Raekke = { noegle: string } & (
   | { art: 'gruppe'; gruppe: StedGruppe }
   | { art: 'ejer'; ejer: KortEjer }
   | { art: 'begivenhed'; linje: BegivenhedLinje }
+  | { art: 'vielse'; vielse: VielseRaekke }
   | { art: 'godsside'; estateId: string; navn: string }
   | { art: 'andetSted'; naer: NaerSted }
 );
@@ -71,10 +72,18 @@ function stedetsRaekker(indhold: StedIndhold, hoejde: ArkHoejde, andreSteder: Na
     }
   }
 
-  if (indhold.begivenheder.length) {
+  // En vielse med to synlige partnere vises som én række (indhold.vielser); personlinjerne beholder resten.
+  const iVielseRaekke = (b: BegivenhedLinje['begivenheder'][number]) => b.kind === 'vielse' && b.partnere?.length === 1;
+  const personlinjer = indhold.begivenheder
+    .map((linje) => ({ ...linje, begivenheder: linje.begivenheder.filter((b) => !iVielseRaekke(b)) }))
+    .filter((linje) => linje.begivenheder.length > 0);
+  if (personlinjer.length || indhold.vielser.length) {
     raekker.push({ art: 'overskrift', noegle: 'begivenheder', tekst: 'Begivenheder her' });
-    for (const linje of indhold.begivenheder) {
+    for (const linje of personlinjer) {
       raekker.push({ art: 'begivenhed', noegle: `person:${linje.personId}`, linje });
+    }
+    for (const vielse of indhold.vielser) {
+      raekker.push({ art: 'vielse', noegle: vielse.noegle, vielse });
     }
   }
 
@@ -182,6 +191,27 @@ export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder
           </Pressable>
         );
       }
+      case 'vielse': {
+        const { vielse } = item;
+        const aar = vielse.fra == null ? '' : vielse.til == null || vielse.til === vielse.fra ? ` ${vielse.fra}` : ` ${vielse.fra}–${vielse.til}`;
+        const tekst = [`${BEGIVENHED_VERBUM.vielse}${aar}`, ...vielse.steder, vielse.etiket].filter(Boolean).join(' · ');
+        return (
+          // Ingen accessible på forælderen: hver Pressable er sit eget link med egen etiket.
+          <View style={styles.vielse}>
+            {vielse.partnere.map((partner, i) => {
+              const anden = vielse.partnere[1 - i];
+              return (
+                <Pressable key={partner.id} accessibilityRole="link"
+                  accessibilityLabel={`Vielse${aar}: ${partner.navn}, gift med ${anden.navn}`}
+                  onPress={() => onPerson(partner.id)} style={styles.vielseNavn}>
+                  <Serif size={Type.name.fontSize}>{i === 0 ? partner.navn : `og ${partner.navn}`}</Serif>
+                </Pressable>
+              );
+            })}
+            <Body size={Type.label.fontSize}>{tekst}</Body>
+          </View>
+        );
+      }
       case 'godsside':
         return (
           <Pressable accessibilityRole="link" accessibilityLabel={godser.length === 1 ? 'Åbn godset' : `Åbn godset ${item.navn}`}
@@ -221,6 +251,8 @@ const styles = StyleSheet.create({
     ...trykmaal, justifyContent: 'center', paddingVertical: Space[1],
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.light,
   },
+  vielse: { paddingVertical: Space[1], borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.light },
+  vielseNavn: { ...trykmaal, justifyContent: 'center' },
   godsside: {
     alignSelf: 'flex-start', justifyContent: 'center', marginVertical: Space[2],
     paddingHorizontal: Space[3], borderRadius: Radius.field, backgroundColor: Colors.surfaceGround,

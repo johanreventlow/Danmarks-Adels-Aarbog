@@ -1,11 +1,11 @@
-import { buildGeo, buildModel, lifeJourney, samlKortSteder, type AppPerson, type GeoPoint } from '@daa/core';
+import { buildGeo, buildModel, lifeJourney, samlKortSteder, type AppPerson, type GeoKind, type GeoPoint } from '@daa/core';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 import PersonScreen from '../../app/person/[id]';
 import { useStore } from '../../store/useStore';
 import { buildAux } from '../../data/buildAux';
 import { kortSteder, stedetsIndhold, type KortSted } from '../../data/kort';
-import { StedIndholdVisning, StedRaekke } from '../kort/StedIndholdVisning';
+import { begivenhedsTekst, StedIndholdVisning, StedRaekke } from '../kort/StedIndholdVisning';
 
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
 jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({ id: '1' }), useRouter: () => ({ push: jest.fn() }) }));
@@ -120,4 +120,56 @@ test.each([
   render(<StedRaekke sted={sted} onTryk={() => {}} />);
   expect(screen.getByText(tekst)).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: `Prøveby, ${tekst}` })).toBeOnTheScreen();
+});
+
+describe('vielse som én række i arket', () => {
+  const aarPunkt = (patch: Partial<GeoPoint>): GeoPoint => ({
+    placeId: '10', navn: 'Testrup Kirke', lat: 55, lon: 10, kind: 'fødsel', personId: '1', estateId: null, unionId: null,
+    year: 1700, stedType: 'bygning', omtrentlig: false, laantFra: null, aar: [], aarUfuldstaendig: false, ...patch,
+  });
+  const navn: Record<string, string> = { 1: 'Ada Prøvesen', 2: 'Bo Prøvesen' };
+  const personer: AppPerson[] = ['1', '2'].map((id) => ({
+    id, name: navn[id], born: 1700, died: null, koen: null, years: '', title: '', bio: '', privat: false,
+  }));
+  const model = buildModel({ persons: personer, unions: [{ id: 'f1', p1: '2', p2: '1', p2_name: null, year: 1783 }], parentChild: [] });
+  const aux = buildAux({ sources: [], relations: [], estates: [], orgs: [], media: [] });
+  const vielse = aarPunkt({ kind: 'vielse', personId: null, unionId: 'f1', year: 1783, detalje: 'i slotskapellet' });
+
+  function vis(points: GeoPoint[], onPerson = jest.fn()) {
+    const [sted] = grupperKortSteder(points, model);
+    const indhold = stedetsIndhold(sted.noegle, points, model, aux)!;
+    render(<StedIndholdVisning sted={sted} indhold={indhold} hoejde="halv" andreSteder={[]}
+      onPerson={onPerson} onGods={() => {}} onSted={() => {}} />);
+    return onPerson;
+  }
+
+  test('to links med hver sin etiket, og vielsen står ikke igen på personlinjerne', () => {
+    const onPerson = vis([vielse]);
+    fireEvent.press(screen.getByRole('link', { name: 'Vielse 1783: Bo Prøvesen, gift med Ada Prøvesen' }));
+    expect(onPerson).toHaveBeenLastCalledWith('2');
+    fireEvent.press(screen.getByRole('link', { name: 'Vielse 1783: Ada Prøvesen, gift med Bo Prøvesen' }));
+    expect(onPerson).toHaveBeenLastCalledWith('1');
+    expect(screen.getByText('Ada Prøvesen')).toBeOnTheScreen();
+    expect(screen.getByText('og Bo Prøvesen')).toBeOnTheScreen();
+    expect(screen.getByText('viet 1783 · Testrup Kirke (i slotskapellet)')).toBeOnTheScreen();
+    expect(screen.getAllByText(/viet/)).toHaveLength(1);
+  });
+
+  test('begivenhedsTekst er uændret (livsrejse-alerten bruger den): verber, partner, årstal, præcisering', () => {
+    const sted = { placeId: '10', navn: 'Testrup Kirke', detalje: 'koret' };
+    const tekst = (kind: GeoKind, aar: number | null, partnere?: { id: string; navn: string }[]) =>
+      begivenhedsTekst({ kind, aar, partnere, etiket: null, sted });
+    expect(tekst('vielse', 1783, [{ id: '2', navn: 'Bo Prøvesen' }])).toBe('viet med Bo Prøvesen · Testrup Kirke (koret)');
+    expect(tekst('fødsel', 1700)).toBe('født 1700 · Testrup Kirke (koret)');
+    expect(tekst('død', null)).toBe('død · Testrup Kirke (koret)');
+    expect(tekst('dåb', 1700)).toBe('døbt · Testrup Kirke (koret)');
+    expect(tekst('begravelse', 1760)).toBe('begravet · Testrup Kirke (koret)');
+    expect(tekst('bisættelse', 1760)).toBe('bisat · Testrup Kirke (koret)');
+  });
+
+  test('en person med fødsel og vielse beholder sin personlinje med fødslen (uden vielsen)', () => {
+    vis([vielse, aarPunkt({ kind: 'fødsel', personId: '1', year: 1700 })]);
+    expect(screen.getByRole('link', { name: 'Ada Prøvesen, født 1700' })).toBeOnTheScreen();
+    expect(screen.getAllByText(/viet/)).toHaveLength(1);
+  });
 });

@@ -250,6 +250,54 @@ describe('stedetsIndhold', () => {
     ]);
   });
 
+  describe('vielser (ét ægtepar = én række)', () => {
+    const toVielser = modelMed([
+      { id: 'f1', p1: '2', p2: '1', p2_name: null, year: null },
+      { id: 'f2', p1: '1', p2: '2', p2_name: null, year: null },
+      { id: 'f3', p1: '1', p2: '3', p2_name: null, year: null },
+    ]);
+
+    test('samme par med to unionId er én række, navne alfabetisk, år-spænd og præciseringer fra begge', () => {
+      const punkter = [
+        { ...vielse, year: 1783, detalje: 'i slotskapellet' },
+        { ...vielse, unionId: 'f2', year: 1790 },
+      ];
+      const indhold = stedetsIndhold(noegle, punkter, toVielser, tomAux);
+      expect(indhold?.vielser).toEqual([{
+        noegle: 'u:1,2', partnere: [{ id: '1', navn: 'Ada Prøvesen' }, { id: '2', navn: 'Bo Prøvesen' }],
+        fra: 1783, til: 1790, steder: ['Prøveby (i slotskapellet)'], etiket: null,
+      }]);
+    });
+
+    test('forskellige par er hver sin række', () => {
+      const indhold = stedetsIndhold(noegle, [{ ...vielse, year: 1783 }, { ...vielse, unionId: 'f3', year: 1790 }], toVielser, tomAux);
+      expect(indhold?.vielser.map(({ noegle: n }) => n)).toEqual(['u:1,2', 'u:1,3']);
+    });
+
+    test('en skjult partner giver ingen vielsesrække (personlinjen står som før)', () => {
+      const indhold = stedetsIndhold(noegle, [vielse], skjultPartner, tomAux);
+      expect(indhold?.vielser).toEqual([]);
+      expect(indhold?.begivenheder[0].begivenheder[0]).toMatchObject({ kind: 'vielse', partnere: [] });
+    });
+
+    test('begivenhedLinjer er uændret af vielsesrækkerne: begge personers linjer har stadig vielsen med partner', () => {
+      const indhold = stedetsIndhold(noegle, [{ ...vielse, year: 1783 }], toVielser, tomAux);
+      // Rækkefølgen er unionens (p1 = 2, p2 = 1), som før.
+      expect(indhold?.begivenheder).toMatchObject([
+        { personId: '2', begivenheder: [{ kind: 'vielse', aar: 1783, partnere: [{ id: '1', navn: 'Ada Prøvesen' }] }] },
+        { personId: '1', begivenheder: [{ kind: 'vielse', aar: 1783, partnere: [{ id: '2', navn: 'Bo Prøvesen' }] }] },
+      ]);
+      expect(indhold?.antalPersoner).toBe(2);
+    });
+
+    test('livsrejse-alerten læser fortsat vielsen med partner (uændret)', () => {
+      const v = { ...vielse, year: 1783, detalje: 'i slotskapellet' };
+      expect(livsrejseBegivenheder(v, [v], '1', toVielser, tomAux)).toMatchObject([
+        { kind: 'vielse', aar: 1783, partnere: [{ id: '2', navn: 'Bo Prøvesen' }] },
+      ]);
+    });
+  });
+
   test('viser usikkerhed pr. gruppe og samler de øvrige stednavne', () => {
     const laant = punkt({ placeId: '11', navn: 'Prøvekirke', omtrentlig: true, laantFra: 'Sogn X' });
     const usikkert = punkt({ placeId: '12', navn: 'Prøvelund', omtrentlig: true });
