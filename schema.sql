@@ -11202,7 +11202,7 @@ BEGIN
   END IF;
   -- Review 37 D7: publiceringen er ét ændringssæt (som red_publicer_personer), så den står i historikken og kan
   -- fortrydes med ét klik (personerne skjules igen), hvis intet er redigeret siden (projektejeren 2026-11-22).
-  PERFORM begin_change_set('red_publicer_udgave', format('Publicerede udgave %s', p_source_id), NULL, NULL);
+  PERFORM begin_change_set('red_publicer_udgave', format('Publicerede udgave %s', p_source_id), 'source', p_source_id);
   UPDATE person p SET staged = false
   WHERE p.staged = true
     AND (EXISTS (SELECT 1 FROM person_external_id pei
@@ -14047,12 +14047,143 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION private.historik_linjer_for(bigint[],text,bigint) FROM PUBLIC, anon, authenticated, service_role;
 
+-- Hvilken handling et ændringssæt er: reglen som data (PR 2-planens »handling«-regel). Et sæt er handlingen på den første
+-- række (lavest prioritet) med sættets operation, hvor alle sættets hændelser ligger i tabeller, og hvor kraever
+-- (»tabel:OP«) er blandt dem. tabeller er præcis de loggede tabeller, skriveren kan røre (testen måler dem med rigtige
+-- kald), så et sæt, der også rummer andet, ikke er en handling og ikke kan tilbydes som én fortrydelse. Undtagelsen er
+-- story og story_kilde ved sletning af en relation eller en fortælling: databasens kaskade (ON DELETE SET NULL/CASCADE) logges
+-- efter rækken, der udløste den, og sådan et sæt kan red_fortryd_change_set ikke genskabe (23503). Det er derfor ikke en handling.
+-- Personsletning, importer, ceremonier og narrative_record_* står ikke på listen.
+CREATE OR REPLACE FUNCTION private.historik_handling_regel()
+RETURNS TABLE(prioritet int, handling text, operation text, tabeller text[], kraever text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+BEGIN
+  RETURN QUERY
+  -- Delte operationer: hændelserne afgør, hvilken handling det var.
+  SELECT v.p, v.h, v.o, v.t, v.k FROM (VALUES
+    (1, 'sted_sammenlaeg', 'steder', ARRAY['place','place_navneform','fact','fact_stedform','estate'], 'place:DELETE'),
+    (2, 'sted_opret', 'steder', ARRAY['place'], 'place:INSERT'),
+    (3, 'sted_flyt_fakta', 'steder', ARRAY['fact','fact_stedform','place_navneform'], 'fact:UPDATE'),
+    (4, 'sted_navneform_detalje', 'steder', ARRAY['place_navneform'], NULL),
+    (5, 'sted_ret', 'steder', ARRAY['place','place_navneform'], 'place:UPDATE'),
+    (1, 'kort_placer_gods', 'kortredaktoer', ARRAY['place','estate'], 'place:INSERT'),
+    (2, 'kort_placer_sted', 'kortredaktoer', ARRAY['place'], 'place:UPDATE')
+  ) v(p, h, o, t, k)
+  UNION ALL
+  -- Resten har hver sin operation, og handlingen hedder det samme.
+  SELECT 1, v.o, v.o, v.t, NULL FROM (VALUES
+    -- oplysninger
+    ('red_edit_oplysning', ARRAY['assertion','citation','conclusion']),
+    ('red_tilfoej_oplysning', ARRAY['assertion','citation']),
+    ('red_set_konklusion', ARRAY['conclusion']),
+    ('red_slet_oplysning', ARRAY['assertion','citation','conclusion']),
+    ('red_tilbagetraek_fakta', ARRAY['conclusion']),
+    ('red_upsert_fakta', ARRAY['fact','assertion','citation','conclusion']),
+    ('red_opret_fakta', ARRAY['fact','assertion','citation','conclusion']),
+    ('red_ret_ocr_paastand', ARRAY['assertion']),
+    ('red_ret_ocr_felt', ARRAY['import_korrektion','assertion','person']),
+    -- personen selv, feedet og hændelserne
+    ('red_set_koen', ARRAY['person']),
+    ('red_set_levende', ARRAY['person']),
+    ('red_set_privat', ARRAY['person']),
+    ('red_set_feed_pin', ARRAY['feed_pin']),
+    ('red_fjern_feed_pin', ARRAY['feed_pin']),
+    ('red_set_haendelse_status', ARRAY['haendelse']),
+    -- relationer og ejerforhold
+    ('red_relation', ARRAY['relation']),
+    ('red_tilfoej_relation', ARRAY['relation']),
+    ('red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note']),
+    ('red_tilfoej_ejerforhold', ARRAY['relation','assertion','citation','conclusion']),
+    ('red_kopier_ejerforhold', ARRAY['relation','assertion','citation','conclusion']),
+    ('red_ret_ejerforhold', ARRAY['relation','assertion','citation','conclusion']),
+    ('red_hoerer_under', ARRAY['relation','assertion','citation','conclusion']),
+    -- godser, kilder og nye personer
+    ('red_saet_estate', ARRAY['estate','citation']),
+    ('red_sammenlaeg_estate', ARRAY['relation','citation','estate']),
+    ('red_opret_estate', ARRAY['estate']),
+    ('red_opret_kilde', ARRAY['source']),
+    ('red_opret_person', ARRAY['person','fact','assertion','citation','conclusion']),
+    -- familier
+    ('red_opret_union', ARRAY['family','family_member']),
+    ('red_tilfoej_barn', ARRAY['family_member','fact','assertion','citation','conclusion']),
+    ('red_tilfoej_partner', ARRAY['family_member']),
+    ('red_flyt_barn', ARRAY['family_member','fact','assertion','citation','conclusion']),
+    ('red_slet_familie_link', ARRAY['family_member','conclusion']),
+    ('red_set_familie_ordinal', ARRAY['family_member']),
+    ('red_set_familie_konfidens', ARRAY['family_member']),
+    ('red_vaelg_foraeldre', ARRAY['family_member','conclusion']),
+    ('red_tilfoej_foraeldre_paastand', ARRAY['family_member','fact','assertion','citation','conclusion']),
+    -- samme person
+    ('red_samme_som', ARRAY['relation','assertion','conclusion']),
+    ('red_ikke_samme_som', ARRAY['relation','assertion','conclusion']),
+    ('red_fjern_samme_som', ARRAY['relation','assertion','citation','conclusion','note']),
+    ('red_fjern_ikke_samme_som', ARRAY['relation','assertion','citation','conclusion','note']),
+    -- fortællinger og tekst
+    ('red_opret_story', ARRAY['story']),
+    ('red_rediger_story', ARRAY['story']),
+    ('red_slet_story', ARRAY['story']),
+    ('red_set_story_status', ARRAY['story']),
+    ('red_set_story_kilder', ARRAY['story_kilde']),
+    ('red_upsert_narrativ', ARRAY['narrative']),
+    -- billeder og våben
+    ('red_saet_portraet', ARRAY['relation']),
+    ('red_saet_vaaben', ARRAY['relation']),
+    ('red_saet_vaabenmaerke', ARRAY['relation']),
+    ('red_opdater_media', ARRAY['media']),
+    ('red_fjern_media', ARRAY['media']),
+    ('red_genopret_media', ARRAY['media']),
+    ('red_set_media_rettigheder', ARRAY['media','fact','assertion','citation','conclusion']),
+    ('red_erstat_media_fil', ARRAY['media']),
+    ('red_upload_media', ARRAY['media','relation']),
+    ('red_bekraeft_media_upload', ARRAY['media']),
+    ('red_udrens_media', ARRAY['media']),
+    ('red_slet_medierelation_uden_evidens', ARRAY['relation']),
+    -- publicering af personer
+    ('red_publicer_personer', ARRAY['person']),
+    ('red_publicer_udgave', ARRAY['person'])
+  ) v(o, t);
+END $$;
+REVOKE ALL ON FUNCTION private.historik_handling_regel() FROM PUBLIC, anon, authenticated, service_role;
+
+-- Handlingen for flere sæt på én gang (change_event læses én gang). Sæt uden handling er ikke med i svaret: fortrydelser, sæt
+-- uden hændelser, sæt med en publiceringshændelse (den har sin egen fortrydelse) og sæt, ingen række i reglen dækker.
+CREATE OR REPLACE FUNCTION private.historik_handling_for(p_change_set_ids bigint[])
+RETURNS TABLE(change_set_id bigint, handling text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+BEGIN
+  RETURN QUERY
+  WITH haendelse AS MATERIALIZED (
+    SELECT ce.change_set_id AS sid, array_agg(DISTINCT ce.tabel) AS tabeller, array_agg(DISTINCT ce.tabel || ':' || ce.op) AS former
+      FROM public.change_event ce WHERE ce.change_set_id = ANY (p_change_set_ids) GROUP BY ce.change_set_id
+  )
+  SELECT DISTINCT ON (cs.id) cs.id, r.handling
+    FROM public.change_set cs
+    JOIN haendelse h ON h.sid = cs.id
+    JOIN private.historik_handling_regel() r ON r.operation = cs.operation AND h.tabeller <@ r.tabeller
+                                            AND (r.kraever IS NULL OR r.kraever = ANY (h.former))
+   WHERE cs.reverterer_id IS NULL AND cs.operation <> 'fortryd'
+     AND NOT EXISTS (SELECT 1 FROM private.narrative_publication_event ev WHERE ev.change_set_id = cs.id)
+   ORDER BY cs.id, r.prioritet;
+END $$;
+REVOKE ALL ON FUNCTION private.historik_handling_for(bigint[]) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Handlingen for ét sæt; NULL, når det ikke er en handling.
+CREATE OR REPLACE FUNCTION private.historik_handling(p_change_set_id bigint)
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+BEGIN
+  RETURN (SELECT h.handling FROM private.historik_handling_for(ARRAY[p_change_set_id]) h);
+END $$;
+REVOKE ALL ON FUNCTION private.historik_handling(bigint) FROM PUBLIC, anon, authenticated, service_role;
+
 -- Sætobjekterne (PR 2-planens »Kontrakten«) for en hel side på én gang, så change_event ikke læses én gang pr. sæt.
 -- poster er de poster af typerne person, estate, place, organisation og media, som sættet vedrører, og som findes nu:
 -- sættets eget subjekt, hændelsernes poster og personer med en publicering i sættet. En fortrydelse logger ingen hændelser
 -- og viser det fortrudte sæts poster; dens egne linjer er tomme. change_set.summary returneres aldrig (den kan bære en
 -- slettet persons navn). p_type/p_id er den valgte post, som linjer gælder (NULL, NULL = alle poster); et sted viser også
--- linjer fra de godser, der står på stedet nu, ligesom det viser deres sæt.
+-- linjer fra de godser, der står på stedet nu, ligesom det viser deres sæt. Uden en handling er poster skåret til de ti
+-- første; antal_poster er altid det fulde antal. tekstpublicering er sættets publiceringer af personens tekster (NULL, NULL =
+-- alle berørte personers), med kan_fortrydes og blokering fra red_person_narrative_publication_history, som kaldes én gang pr.
+-- person og kun, når siden har en publicering; den kræver en redaktør, og dens tekster kommer aldrig med i svaret.
 CREATE OR REPLACE FUNCTION private.historik_side_json(p_change_set_ids bigint[], p_type text, p_id bigint)
 RETURNS TABLE(change_set_id bigint, saet jsonb)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
@@ -14100,22 +14231,42 @@ BEGIN
     SELECT b.sid, b.t, b.i, o.navn FROM berort b JOIN public.organisation o ON o.id = b.i WHERE b.t = 'organisation'
     UNION ALL
     SELECT b.sid, b.t, b.i, m.titel FROM berort b JOIN public.media m ON m.id = b.i WHERE b.t = 'media'
+  ), handling AS MATERIALIZED (
+    SELECT h.change_set_id AS sid, h.handling FROM private.historik_handling_for(p_change_set_ids) h
+  ), nummereret AS (
+    SELECT n.sid, n.t, n.i, n.navn, row_number() OVER (PARTITION BY n.sid ORDER BY n.t COLLATE "C", n.i) AS nr FROM navngivet n
   ), samlet AS (
     SELECT n.sid, count(*) AS antal,
-           jsonb_agg(jsonb_build_object('type', n.t, 'id', n.i, 'navn', n.navn) ORDER BY n.t COLLATE "C", n.i) AS poster
-      FROM navngivet n GROUP BY n.sid
+           jsonb_agg(jsonb_build_object('type', n.t, 'id', n.i, 'navn', n.navn) ORDER BY n.nr)
+             FILTER (WHERE n.nr <= 10 OR handling.handling IS NOT NULL) AS poster
+      FROM nummereret n LEFT JOIN handling ON handling.sid = n.sid GROUP BY n.sid
+  ), tekstperson AS MATERIALIZED (
+    SELECT DISTINCT n.subjekt_id AS i
+      FROM private.narrative_publication_event ev JOIN public.narrative n ON n.id = ev.narrative_id
+     WHERE ev.change_set_id = ANY (p_change_set_ids) AND n.subjekt_type = 'person'
+       AND (p_type IS NULL OR (p_type = 'person' AND n.subjekt_id = p_id))
+  ), tekst AS (
+    SELECT h.change_set_id AS sid,
+           jsonb_agg(jsonb_build_object('event_id', h.event_id, 'event_type', h.event_type, 'source_record_ref', h.source_record_ref,
+             'legacy_publication_ref', h.legacy_publication_ref, 'kan_fortrydes', h.can_reverse, 'blokering', h.blocking_reason)
+             ORDER BY h.created_at, h.event_id) AS publiceringer
+      FROM tekstperson CROSS JOIN LATERAL public.red_person_narrative_publication_history(tekstperson.i) h
+     WHERE h.change_set_id = ANY (p_change_set_ids) GROUP BY h.change_set_id
   ), fortrudt AS (
     SELECT f.reverterer_id AS sid, max(f.id) AS af FROM public.change_set f
      WHERE f.reverterer_id = ANY (p_change_set_ids) GROUP BY f.reverterer_id
   )
   SELECT cs.id, jsonb_build_object(
-           'id', cs.id, 'tidspunkt', cs.created_at, 'aktoer', cs.actor_navn, 'operation', cs.operation, 'handling', NULL::text,
+           'id', cs.id, 'tidspunkt', cs.created_at, 'aktoer', cs.actor_navn, 'operation', cs.operation, 'handling', handling.handling,
            'reverteret_af', fortrudt.af, 'reverterer_id', cs.reverterer_id,
            'antal_poster', coalesce(samlet.antal, 0), 'poster', coalesce(samlet.poster, '[]'::jsonb),
-           'linjer', coalesce(linje.linjer, '[]'::jsonb), 'antal_linjer', coalesce(linje.antal_linjer, 0), 'tekstpublicering', '[]'::jsonb)
+           'linjer', coalesce(linje.linjer, '[]'::jsonb), 'antal_linjer', coalesce(linje.antal_linjer, 0),
+           'tekstpublicering', coalesce(tekst.publiceringer, '[]'::jsonb))
     FROM public.change_set cs
+    LEFT JOIN handling ON handling.sid = cs.id
     LEFT JOIN samlet ON samlet.sid = cs.id
     LEFT JOIN linje ON linje.sid = cs.id
+    LEFT JOIN tekst ON tekst.sid = cs.id
     LEFT JOIN fortrudt ON fortrudt.sid = cs.id
    WHERE cs.id = ANY (p_change_set_ids);
 END $$;

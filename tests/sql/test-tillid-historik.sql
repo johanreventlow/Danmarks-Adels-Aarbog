@@ -1,15 +1,18 @@
 -- Redaktionens tillid, etape 1 (#552, spec 2026-12-20 afsnit 1): red_historik. Kør fra repo-roden på en base bygget af
 -- schema.sql, db-migrations.sql og db-rls.sql:
 --   psql -X -v ON_ERROR_STOP=1 -v gruppe=<navn> -f tests/sql/test-tillid-historik.sql
--- Grupper: find (hvilke ændringssæt der hører til en post, side og cursor, roller og grænser) og linjer (hvad der blev
--- ændret, som strukturerede værdier og aldrig som fritekst). Hver gruppe kører i sin egen transaktion, som rulles tilbage. Opdigtede data (negative id'er, »Eksempel«-navne). Kun lokalt/CI.
+-- Grupper: find (hvilke ændringssæt der hører til en post, side og cursor, roller og grænser), linjer (hvad der blev
+-- ændret, som strukturerede værdier og aldrig som fritekst) og handling (hvilken handling et sæt er, tekstpubliceringer og
+-- skæringen af lange postlister). Hver gruppe kører i sin egen transaktion, som rulles tilbage. Opdigtede data (negative
+-- id'er, »Eksempel«-navne). Kun lokalt/CI.
 \set ON_ERROR_STOP on
 \if :{?gruppe}
 \else
   \echo 'TILLID_HISTORIK_TEST_FEJL: angiv -v gruppe=<navn>'
   SELECT 1/0 AS gruppe_mangler;
 \endif
-SELECT :'gruppe' IN ('find','linjer') AS gruppe_kendt, :'gruppe' = 'find' AS g_find, :'gruppe' = 'linjer' AS g_linjer \gset
+SELECT :'gruppe' IN ('find','linjer','handling') AS gruppe_kendt, :'gruppe' = 'find' AS g_find, :'gruppe' = 'linjer' AS g_linjer,
+  :'gruppe' = 'handling' AS g_handling \gset
 \if :gruppe_kendt
 \else
   \echo 'TILLID_HISTORIK_TEST_FEJL: ukendt gruppe'
@@ -134,9 +137,9 @@ INSERT INTO public.conclusion(id, target_type, target_id, valgt_assertion_id, st
 
 \if :g_find
 
--- ---------- alle_25_kaldesteder: ét sæt fra hvert kaldested uden subjekt eller id findes på den rette post ----------
+-- ---------- alle_24_kaldesteder: ét sæt fra hvert kaldested uden subjekt eller id findes på den rette post ----------
 CREATE TEMP TABLE th_kaldested(navn text PRIMARY KEY, cs bigint UNIQUE NOT NULL, post_type text, post_id bigint);
-DO $alle_25$
+DO $alle_24$
 DECLARE r record; v_rel bigint; v_id bigint; v_cs bigint; v_saet jsonb; v_operation text;
 BEGIN
   -- De rigtige skrivere.
@@ -183,7 +186,6 @@ BEGIN
   INSERT INTO th_kaldested VALUES ('red_fjern_ikke_samme_som',
     pg_temp.th_som(format('SELECT public.red_fjern_ikke_samme_som(%s)', r.svar)), 'person', -55407);
 
-  INSERT INTO th_kaldested VALUES ('red_publicer_udgave', pg_temp.th_som('SELECT public.red_publicer_udgave(-55442)'), 'person', -55404);
   INSERT INTO th_kaldested VALUES ('red_publicer_personer',
     pg_temp.th_som('SELECT public.red_publicer_personer(ARRAY[-55405]::bigint[])'), 'person', -55405);
 
@@ -219,33 +221,33 @@ BEGIN
   INSERT INTO th_kaldested VALUES ('red_apply_reimport_import_reverse',
     pg_temp.th_syntetisk('creation_import_fortryd', 'SELECT 1'), NULL, NULL);
 
-  IF (SELECT count(*) FROM th_kaldested) <> 25 THEN
-    RAISE EXCEPTION 'TILLID_HISTORIK alle_25_kaldesteder: % kaldesteder prøvet, forventede 25', (SELECT count(*) FROM th_kaldested);
+  IF (SELECT count(*) FROM th_kaldested) <> 24 THEN
+    RAISE EXCEPTION 'TILLID_HISTORIK alle_24_kaldesteder: % kaldesteder prøvet, forventede 24', (SELECT count(*) FROM th_kaldested);
   END IF;
   FOR r IN SELECT k.*, cs.subjekt_type, cs.subjekt_id, cs.operation FROM th_kaldested k JOIN public.change_set cs ON cs.id = k.cs ORDER BY k.navn LOOP
     -- Præmissen: kaldestedet har intet id. Får det et senere, siger testen ikke længere noget om udledningen.
     IF r.subjekt_id IS NOT NULL THEN
-      RAISE EXCEPTION 'TILLID_HISTORIK alle_25_kaldesteder: % har subjektet %/%', r.navn, r.subjekt_type, r.subjekt_id;
+      RAISE EXCEPTION 'TILLID_HISTORIK alle_24_kaldesteder: % har subjektet %/%', r.navn, r.subjekt_type, r.subjekt_id;
     END IF;
     v_operation := CASE WHEN r.navn LIKE 'red_slet_relation%' THEN 'red_slet_relation' WHEN r.navn = 'red_opret_sted' THEN 'steder'
       WHEN r.navn = 'red_promote_placement_memberships' THEN 'placement_membership'
       WHEN r.navn = 'red_apply_reimport_import_reverse' THEN 'creation_import_fortryd' ELSE r.navn END;
-    PERFORM pg_temp.th_lig(r.operation, v_operation, 'alle_25_kaldesteder (operation) ' || r.navn);
+    PERFORM pg_temp.th_lig(r.operation, v_operation, 'alle_24_kaldesteder (operation) ' || r.navn);
     IF r.post_type IS NULL THEN
       IF EXISTS (SELECT 1 FROM public.change_event ce WHERE ce.change_set_id = r.cs) OR pg_temp.th_poster(r.cs) <> ''
          OR (private.historik_saet_json(r.cs, NULL, NULL)->>'antal_poster') <> '0' THEN
-        RAISE EXCEPTION 'TILLID_HISTORIK alle_25_kaldesteder: % har hændelser eller poster', r.navn;
+        RAISE EXCEPTION 'TILLID_HISTORIK alle_24_kaldesteder: % har hændelser eller poster', r.navn;
       END IF;
     ELSE
-      v_saet := pg_temp.th_saet(r.cs, r.post_type, r.post_id, 'alle_25_kaldesteder ' || r.navn);
-      PERFORM pg_temp.th_lig(v_saet->>'operation', r.operation, 'alle_25_kaldesteder (svaret) ' || r.navn);
+      v_saet := pg_temp.th_saet(r.cs, r.post_type, r.post_id, 'alle_24_kaldesteder ' || r.navn);
+      PERFORM pg_temp.th_lig(v_saet->>'operation', r.operation, 'alle_24_kaldesteder (svaret) ' || r.navn);
     END IF;
   END LOOP;
   -- Et feedkort på en familie.
   v_cs := pg_temp.th_som(format('SELECT public.red_set_feed_pin(%L, %L)', 'forbundet:-55411', 'skjul'));
-  PERFORM pg_temp.th_saet(v_cs, 'family', -55411, 'alle_25_kaldesteder (feedkort på en familie)');
+  PERFORM pg_temp.th_saet(v_cs, 'family', -55411, 'alle_24_kaldesteder (feedkort på en familie)');
 END
-$alle_25$;
+$alle_24$;
 
 -- ---------- tabellen: hver række i specens tabel, også de tabeller, kaldestederne ikke rammer ----------
 DO $tabellen$
@@ -337,17 +339,21 @@ $tabellen$;
 
 -- ---------- publicering: et sæt med kun en publicering af personens biografi (uden subjekt og hændelser) ----------
 DO $publicering$
-DECLARE v_cs bigint; v_ev uuid := gen_random_uuid(); v_saet jsonb;
+DECLARE v_cs bigint; v_ev uuid := gen_random_uuid(); v_saet jsonb; v_state jsonb;
 BEGIN
   v_cs := pg_temp.th_syntetisk('narrative_record_contract_cutover', 'SELECT 1');
-  -- En opdigtet publiceringshændelse (triggere og fremmednøgler er slået fra, mens rækken indsættes).
+  -- En opdigtet publiceringshændelse med sin række over udgivne tekster (triggere og fremmednøgler er slået fra, mens rækkerne indsættes).
   SET LOCAL session_replication_role = replica;
+  v_state := private.narrative_legacy_candidate_publication_state(-55513, -55441, v_ev);
+  INSERT INTO private.narrative_legacy_publication(legacy_publication_ref, narrative_id, source_id, baseline_state, baseline_sha256, status, latest_event_id)
+    VALUES (v_ev, -55513, -55441, v_state, encode(extensions.digest(v_state::text, 'sha256'), 'hex'), 'grandfathered_publication', v_ev);
   INSERT INTO private.narrative_publication_event(id, change_set_id, stream_ref, stream_version, event_type, narrative_id, source_id,
     legacy_publication_ref, decision_basis, before_state, after_state, before_state_sha256, after_state_sha256, decided_by_name)
   VALUES (v_ev, v_cs, v_ev, 1, 'baseline', -55513, -55441, v_ev, 'eksempel', '{}', '{}', repeat('a',64), repeat('b',64), 'Eksempel');
   SET LOCAL session_replication_role = origin;
   v_saet := pg_temp.th_saet(v_cs, 'person', -55402, 'publicering');
   PERFORM pg_temp.th_lig(v_saet->>'poster', '[{"id": -55402, "navn": "Bo Eksempel", "type": "person"}]', 'publicering (poster)');
+  PERFORM pg_temp.th_lig(v_saet#>>'{tekstpublicering,0,event_id}', v_ev::text, 'publicering (tekstpublicering)');
   PERFORM pg_temp.th_ikke(v_cs, 'person', -55401, 'publicering');
 END
 $publicering$;
@@ -1170,6 +1176,482 @@ BEGIN
   IF EXISTS (SELECT 1 FROM private.historik_linjer_for(v_ids, NULL, NULL)) THEN RAISE EXCEPTION 'TILLID_HISTORIK lukket_liste: ny_tabel giver linjer'; END IF;
 END
 $lukket_liste$;
+
+\endif
+
+\if :g_handling
+
+-- Fixturer til gruppen handling (uden ændringssæt).
+CREATE TEMP TABLE th_proeve(nr int GENERATED ALWAYS AS IDENTITY, handling text NOT NULL, gren text NOT NULL, cs bigint UNIQUE NOT NULL);
+
+-- Kald den rigtige skriver som redaktør, kræv præcis p_handling af dens ændringssæt, og gem beviset; returnér skriverens svar.
+CREATE FUNCTION pg_temp.th_h(p_handling text, p_gren text, p_expr text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE r record;
+BEGIN
+  SELECT * INTO r FROM pg_temp.th_kald(p_expr);
+  IF r.cs IS NULL THEN RAISE EXCEPTION 'TILLID_HISTORIK alle_handlinger % (%): skriveren åbnede intet ændringssæt', p_handling, p_gren; END IF;
+  PERFORM pg_temp.th_lig(private.historik_handling(r.cs), p_handling, format('alle_handlinger %s (%s), tabeller %s', p_handling, p_gren,
+    (SELECT string_agg(DISTINCT ce.tabel || ':' || ce.op, ' ') FROM public.change_event ce WHERE ce.change_set_id = r.cs)));
+  INSERT INTO th_proeve(handling, gren, cs) VALUES (p_handling, p_gren, r.cs);
+  RETURN r.svar;
+END
+$f$;
+
+-- Mere DML i et sæt, der allerede findes (som når en anden writer kaldes i et genbrugt sæt).
+CREATE FUNCTION pg_temp.th_mere(p_cs bigint, p_sql text) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('app.change_set_id', p_cs::text, true);
+  EXECUTE p_sql;
+  PERFORM set_config('app.change_set_id', '', true);
+END
+$f$;
+
+INSERT INTO public.person(id, levende, staged) SELECT -g, false, false FROM generate_series(55601, 55640) g;
+INSERT INTO public.source(id, slags, titel, udgave, import_key) VALUES (-55641, 'bog', 'Eksempelimport', NULL, 'eksempel:55641'),
+  (-55642, 'bog', 'Eksempeludgave med fire', NULL, NULL), (-55643, 'bog', 'Eksempeludgave med tolv', NULL, NULL),
+  (-55644, 'DAA-udgave', 'Eksempelårbog', 'Eksempelårbog 1900', NULL);
+INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype) VALUES (-55601, 'person', -55601, 'titel'), (-55602, 'person', -55602, 'titel'),
+  (-55603, 'person', -55603, 'erhverv'), (-55604, 'person', -55603, 'uddannelse');
+INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst, date_raw, uforanderlig) VALUES
+  (-55601, 'fact', -55601, 'eksempeltitel', NULL, false), (-55602, 'fact', -55602, 'eksempeltitel', NULL, false),
+  (-55603, 'fact', -55603, 'exempel', NULL, true), (-55604, 'fact', -55604, 'eksempel', '17OO', true);
+INSERT INTO public.citation(assertion_id, source_id, citat_tekst) VALUES (-55603, -55441, 'Eksempelcitat'), (-55604, -55441, 'Eksempelcitat');
+INSERT INTO public.conclusion(target_type, target_id, valgt_assertion_id, status) VALUES ('fact', -55601, -55601, 'afklaret'),
+  ('fact', -55602, -55602, 'afklaret'), ('fact', -55603, -55603, 'afklaret'), ('fact', -55604, -55604, 'afklaret');
+
+-- ---------- alle_handlinger: hver af de 67 handlinger fra et rigtigt kald af skriveren (ingen er syntetiske) ----------
+-- Skriverne til medier rører kun rækker, ikke filerne i Storage, så også de kaldes rigtigt. Grenene dækker de skrivninger,
+-- der kun sker af og til: til sidst skal tabellerne i historik_handling_regel() være præcis dem, kaldene faktisk ramte.
+DO $oplysninger$
+DECLARE v_a text; v_f text; v_ctx text := 'Eksempelcitat'; v_key text := 'eksempel:55641';
+BEGIN
+  v_a := pg_temp.th_h('red_tilfoej_oplysning', 'ny', format('public.red_tilfoej_oplysning(-55601, %L)->>%L', 'anden eksempeltitel', 'assertion_id'));
+  PERFORM pg_temp.th_h('red_set_konklusion', 'skift', format('public.red_set_konklusion(%s)', v_a));
+  PERFORM pg_temp.th_h('red_edit_oplysning', 'valgt', format('public.red_edit_oplysning(%s, %L)', v_a, 'rettet eksempeltitel'));
+  PERFORM pg_temp.th_h('red_slet_oplysning', 'ikke valgt', format('public.red_slet_oplysning(%s)', v_a));
+  PERFORM pg_temp.th_h('red_slet_oplysning', 'valgt og alene', 'public.red_slet_oplysning(-55602)');
+  v_f := pg_temp.th_h('red_opret_fakta', 'ny', format('public.red_opret_fakta(%L, -55604, %L, %L)->>%L', 'person', 'erhverv', 'eksempelerhverv', 'fact_id'));
+  PERFORM pg_temp.th_h('red_tilbagetraek_fakta', 'afklaret', format('public.red_tilbagetraek_fakta(%s)', v_f));
+  PERFORM pg_temp.th_h('red_upsert_fakta', 'nyt faktum', format('public.red_upsert_fakta(%L, -55604, %L, %L)', 'person', 'uddannelse', 'eksempelskole'));
+  PERFORM pg_temp.th_h('red_upsert_fakta', 'findes', format('public.red_upsert_fakta(%L, -55604, %L, %L)', 'person', 'uddannelse', 'anden eksempelskole'));
+
+  PERFORM pg_temp.th_h('red_ret_ocr_paastand', 'tekst', format('public.red_ret_ocr_paastand(-55603, %L, %L)',
+    jsonb_build_object('fact_id', -55603, 'faktatype', 'erhverv', 'vaerdi_tekst', 'exempel', 'date_raw', NULL, 'valgt_assertion_id', -55603,
+      'citation_sources', jsonb_build_array(-55441)), '{"vaerdi_tekst": "eksempel"}'));
+  PERFORM pg_temp.th_h('red_ret_ocr_paastand', 'dato', format('public.red_ret_ocr_paastand(-55604, %L, %L)',
+    jsonb_build_object('fact_id', -55604, 'faktatype', 'uddannelse', 'vaerdi_tekst', 'eksempel', 'date_raw', '17OO', 'valgt_assertion_id', -55604,
+      'citation_sources', jsonb_build_array(-55441)),
+    '{"date_raw": "1700", "date_min": "1700-01-01", "date_max": "1700-12-31", "date_qualifier": "exact", "date_certainty": "certain"}'));
+
+  INSERT INTO public.person_external_id(person_id, source_id, record_key) VALUES (-55605, -55641, 'P1');
+  INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype) VALUES (-55605, 'person', -55605, 'navn'), (-55606, 'person', -55605, 'død');
+  INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst, date_raw) VALUES (-55605, 'fact', -55605, 'Dorte Exempel', NULL), (-55606, 'fact', -55606, NULL, '17O1');
+  INSERT INTO public.citation(assertion_id, source_id, citat_tekst) VALUES (-55605, -55641, v_ctx), (-55606, -55641, v_ctx);
+  INSERT INTO public.conclusion(target_type, target_id, valgt_assertion_id, status) VALUES ('fact', -55605, -55605, 'afklaret'), ('fact', -55606, -55606, 'afklaret');
+  PERFORM pg_temp.th_h('red_ret_ocr_felt', 'navn', format('public.red_ret_ocr_felt(-55605, %L, %L, %L, %L, %L)', v_key, 'P1', 'navn',
+    public.ocr_input_fingerprint(v_key, 'P1', 'navn', '{"value": "Dorte Exempel"}', v_ctx), '{"value": "Dorte Eksempel"}'));
+  PERFORM pg_temp.th_h('red_ret_ocr_felt', 'køn', format('public.red_ret_ocr_felt(-55605, %L, %L, %L, %L, %L)', v_key, 'P1', 'koen',
+    public.ocr_input_fingerprint(v_key, 'P1', 'koen', '{"value": null}', NULL), '{"value": "kvinde"}'));
+  PERFORM pg_temp.th_h('red_ret_ocr_felt', 'udskudt', format('public.red_ret_ocr_felt(-55605, %L, %L, %L, %L, NULL, %L)', v_key, 'P1', 'doed',
+    public.ocr_input_fingerprint(v_key, 'P1', 'doed', '{"raw": "17O1", "min": null, "max": null, "qualifier": null, "certainty": null}', v_ctx), 'udskudt'));
+END
+$oplysninger$;
+
+DO $personen$
+DECLARE v_p text; v_n text;
+BEGIN
+  v_p := pg_temp.th_h('red_opret_person', 'alt udfyldt', format('public.red_opret_person(%L, %L, false, %L, %L, %L)', 'Erik Eksempel', 'mand', '1700', '1750', 'eksempeltitel'));
+  PERFORM pg_temp.th_h('red_set_koen', 'mand', format('public.red_set_koen(-55606, %L)', 'mand'));
+  PERFORM pg_temp.th_h('red_set_levende', 'sand', 'public.red_set_levende(-55606, true)');
+  PERFORM pg_temp.th_h('red_set_privat', 'sand', 'public.red_set_privat(-55606, true)');
+  PERFORM pg_temp.th_h('red_set_feed_pin', 'pin', format('public.red_set_feed_pin(%L, %L)', 'portrait:-55607', 'pin'));
+  PERFORM pg_temp.th_h('red_fjern_feed_pin', 'pin', format('public.red_fjern_feed_pin(%L)', 'portrait:-55607'));
+  v_n := pg_temp.th_h('red_upsert_narrativ', 'ny', format('public.red_upsert_narrativ(%L, -55607, %L, false, -55441)', 'person', 'Eksempeltekst'));
+  PERFORM pg_temp.th_h('red_upsert_narrativ', 'ret', format('public.red_upsert_narrativ(%L, -55607, %L, false, -55441)', 'person', 'Rettet eksempeltekst'));
+  INSERT INTO public.haendelse(id, subjekt_type, subjekt_id, narrative_id, noegle, klausul) VALUES (-55601, 'person', -55607, v_n::bigint, 'eks', 'Eksempelklausul');
+  PERFORM pg_temp.th_h('red_set_haendelse_status', 'skjult', format('public.red_set_haendelse_status(-55601, %L)', 'skjult'));
+  PERFORM pg_temp.th_h('red_opret_kilde', 'ny', format('public.red_opret_kilde(%L)', 'Eksempelkilde nummer to'));
+  INSERT INTO public.person(id, levende, staged) VALUES (-55645, false, true);
+  PERFORM pg_temp.th_h('red_publicer_personer', 'én', 'public.red_publicer_personer(ARRAY[-55645]::bigint[])');
+END
+$personen$;
+
+DO $familien$
+DECLARE v_f1 text; v_f2 text; v_f3 text; v_a text;
+BEGIN
+  v_f1 := pg_temp.th_h('red_opret_union', 'ny', format('public.red_opret_union(-55608, -55609, %L, 1)', 'vielse'));
+  v_f2 := pg_temp.th_h('red_opret_union', 'ny', format('public.red_opret_union(-55608, -55610, %L, 2)', 'vielse'));
+  INSERT INTO public.family(id, type) VALUES (-55601, 'vielse');
+  v_f3 := '-55601';
+  PERFORM pg_temp.th_h('red_tilfoej_partner', 'ny', format('public.red_tilfoej_partner(%s, -55611)', v_f3));
+  PERFORM pg_temp.th_h('red_tilfoej_barn', 'uden forældreslot', format('public.red_tilfoej_barn(%s, -55612)', v_f1));
+  PERFORM pg_temp.th_h('red_tilfoej_barn', 'adopteret', format('public.red_tilfoej_barn(%s, -55613, %L)', v_f1, 'adopteret_barn'));
+  PERFORM pg_temp.th_h('red_set_familie_ordinal', 'barn', format('public.red_set_familie_ordinal(%s, -55612, %L, 2)', v_f1, 'barn'));
+  PERFORM pg_temp.th_h('red_set_familie_konfidens', 'barn', format('public.red_set_familie_konfidens(%s, -55612, %L, %L)', v_f1, 'barn', 'formodet'));
+  PERFORM pg_temp.th_h('red_flyt_barn', 'med forældreslot', format('public.red_flyt_barn(%s, %s, -55612)', v_f1, v_f2));
+  -- Et barn fra importen uden forældreslot: slottet (faktummet) oprettes ved flytningen.
+  INSERT INTO public.family_member(family_id, person_id, rolle) VALUES (v_f1::bigint, -55627, 'barn');
+  PERFORM pg_temp.th_h('red_flyt_barn', 'uden forældreslot', format('public.red_flyt_barn(%s, %s, -55627)', v_f1, v_f2));
+  -- En anden kildes påstand: konflikten skriver på konklusionen og familielinket; så vælges den, og barnet flyttes med.
+  v_a := pg_temp.th_h('red_tilfoej_foraeldre_paastand', 'konflikt', format('public.red_tilfoej_foraeldre_paastand(-55612, %s, -55441)->>%L', v_f1, 'assertion_id'));
+  PERFORM pg_temp.th_h('red_vaelg_foraeldre', 'flytter barnet', format('public.red_vaelg_foraeldre(%s, %L)', v_a, 'sikker'));
+  v_a := pg_temp.th_h('red_tilfoej_foraeldre_paastand', 'første', format('public.red_tilfoej_foraeldre_paastand(-55614, %s, -55441)->>%L', v_f2, 'assertion_id'));
+  PERFORM pg_temp.th_h('red_vaelg_foraeldre', 'barnet uden familie', format('public.red_vaelg_foraeldre(%s)', v_a));
+  PERFORM pg_temp.th_h('red_slet_familie_link', 'barn', format('public.red_slet_familie_link(%s, -55614, %L)', v_f2, 'barn'));
+  PERFORM pg_temp.th_h('red_tilfoej_barn', 'slottet er tilbagetrukket', format('public.red_tilfoej_barn(%s, -55614)', v_f1));
+END
+$familien$;
+
+DO $relationer$
+DECLARE v_r text;
+BEGIN
+  INSERT INTO public.organisation(id, navn) VALUES (-55601, 'Eksempelakademiet');
+  v_r := pg_temp.th_h('red_relation', 'ny', format('public.red_relation(%L, -55615, %L, -55601, %L)', 'person', 'organisation', 'medlem'));
+  -- Relationens note og evidens slettes med.
+  INSERT INTO public.note(target_type, target_id, indhold) VALUES ('relation', v_r::bigint, 'Eksempelnote');
+  INSERT INTO public.assertion(id, target_type, target_id, vaerdi_tekst, uforanderlig) VALUES (-55607, 'relation', v_r::bigint, 'medlem', false);
+  INSERT INTO public.citation(assertion_id, source_id) VALUES (-55607, -55441);
+  INSERT INTO public.conclusion(target_type, target_id, valgt_assertion_id, status) VALUES ('relation', v_r::bigint, -55607, 'afklaret');
+  PERFORM pg_temp.th_h('red_slet_relation', 'med note', format('public.red_slet_relation(%s)', v_r));
+  v_r := pg_temp.th_h('red_tilfoej_relation', 'ny', format('public.red_tilfoej_relation(-55615, %L, -55601, %L)', 'organisation', 'medlem'));
+
+  -- Samme person og forskellige personer; markeringen får noter og kilder, før den fjernes.
+  v_r := pg_temp.th_h('red_samme_som', 'ny', 'public.red_samme_som(-55616, -55617)');
+  INSERT INTO public.note(target_type, target_id, indhold) VALUES ('relation', v_r::bigint, 'Eksempelnote');
+  INSERT INTO public.citation(assertion_id, source_id) SELECT a.id, -55441 FROM public.assertion a WHERE a.target_type = 'relation' AND a.target_id = v_r::bigint;
+  PERFORM pg_temp.th_h('red_fjern_samme_som', 'med note', format('public.red_fjern_samme_som(%s)', v_r));
+  v_r := pg_temp.th_h('red_ikke_samme_som', 'ny', 'public.red_ikke_samme_som(-55616, -55617)');
+  INSERT INTO public.note(target_type, target_id, indhold) VALUES ('relation', v_r::bigint, 'Eksempelnote');
+  INSERT INTO public.citation(assertion_id, source_id) SELECT a.id, -55441 FROM public.assertion a WHERE a.target_type = 'relation' AND a.target_id = v_r::bigint;
+  PERFORM pg_temp.th_h('red_fjern_ikke_samme_som', 'med note', format('public.red_fjern_ikke_samme_som(%s)', v_r));
+END
+$relationer$;
+
+DO $fortaellinger$
+DECLARE v_s text;
+BEGIN
+  v_s := pg_temp.th_h('red_opret_story', 'ny', format('public.red_opret_story(%L, -55618, %L, %L)', 'person', 'Eksempelfortælling', 'Eksempel'));
+  PERFORM pg_temp.th_h('red_rediger_story', 'tekst', format('public.red_rediger_story(%s, %L, %L)', v_s, 'Rettet eksempelfortælling', 'Eksempel'));
+  PERFORM pg_temp.th_h('red_set_story_kilder', 'nye', format('public.red_set_story_kilder(%s, %L)', v_s, '[{"source_id": -55441, "side": "1"}]'));
+  PERFORM pg_temp.th_h('red_set_story_kilder', 'erstat', format('public.red_set_story_kilder(%s, %L)', v_s, '[{"source_id": -55442, "side": "2"}]'));
+  PERFORM pg_temp.th_h('red_set_story_status', 'publiceret', format('public.red_set_story_status(%s, %L)', v_s, 'publiceret'));
+  -- Kun en kladde, der aldrig har været publiceret, kan slettes (her uden kilder; med kilder: kaskade_uden_handling).
+  v_s := pg_temp.th_h('red_opret_story', 'kladde', format('public.red_opret_story(%L, -55618, %L)', 'person', 'Anden eksempelfortælling'));
+  PERFORM pg_temp.th_h('red_slet_story', 'uden kilder', format('public.red_slet_story(%s)', v_s));
+END
+$fortaellinger$;
+
+DO $godser$
+DECLARE v_e text; v_r text; v_r2 text;
+BEGIN
+  INSERT INTO public.estate(id, navn, slags, sted_id, godssted_id) VALUES (-55601, 'Eksempelhus', 'gård', NULL, NULL),
+    (-55602, 'Eksempelhuus', 'gård', NULL, NULL), (-55603, 'Eksempelgrevskabet', 'grevskab', NULL, NULL);
+  INSERT INTO public.place(id, navn, type) VALUES (-55601, 'Eksempelhus', 'gods');
+  v_e := pg_temp.th_h('red_opret_estate', 'ny', format('public.red_opret_estate(%L)', 'Eksempelbro'));
+  -- Navnet gemmes som kildens ordlyd på ejerforholdenes citationer uden citat.
+  v_r := pg_temp.th_h('red_tilfoej_ejerforhold', 'med kilde', format('public.red_tilfoej_ejerforhold(-55619, -55602, %L, %L, -55441, NULL, %L)', 'ejer', '1700-1710', 'til Eksempelhuus'));
+  UPDATE public.citation c SET citat_tekst = NULL FROM public.assertion a WHERE a.id = c.assertion_id AND a.target_type = 'relation' AND a.target_id = v_r::bigint;
+  PERFORM pg_temp.th_h('red_saet_estate', 'nyt navn', format('public.red_saet_estate(-55602, %L, %L)', 'Eksempelhuset', 'gård'));
+  PERFORM pg_temp.th_h('red_ret_ejerforhold', 'rolle og periode', format('public.red_ret_ejerforhold(%s, %L, %L)', v_r, 'medejer', '1700-1712'));
+  v_r2 := pg_temp.th_h('red_tilfoej_ejerforhold', 'med kilde', format('public.red_tilfoej_ejerforhold(-55620, -55602, %L, %L, -55441, NULL, %L)', 'ejer', '1720', 'til Eksempelhuset'));
+  UPDATE public.citation c SET citat_tekst = NULL FROM public.assertion a WHERE a.id = c.assertion_id AND a.target_type = 'relation' AND a.target_id = v_r2::bigint;
+  PERFORM pg_temp.th_h('red_kopier_ejerforhold', 'med citat', format('public.red_kopier_ejerforhold(%s, -55601, %L)', v_r2, 'til Eksempelhuset med Eksempelhus'));
+  v_r2 := pg_temp.th_h('red_tilfoej_ejerforhold', 'med kilde', format('public.red_tilfoej_ejerforhold(-55621, -55602, %L, %L, -55441, NULL, %L)', 'ejer', '1730', 'til Eksempelhuset'));
+  UPDATE public.citation c SET citat_tekst = NULL FROM public.assertion a WHERE a.id = c.assertion_id AND a.target_type = 'relation' AND a.target_id = v_r2::bigint;
+  PERFORM pg_temp.th_h('red_hoerer_under', 'ny', format('public.red_hoerer_under(-55602, -55603, %L, -55441, %L)', '1710-1720', 'under Eksempelgrevskabet'));
+  UPDATE public.estate SET sted_id = -55431, godssted_id = -55601 WHERE id = -55602;
+  PERFORM pg_temp.th_h('red_sammenlaeg_estate', 'med ejer og sted', 'public.red_sammenlaeg_estate(-55602, -55601)');
+END
+$godser$;
+
+DO $medier$
+DECLARE v_m text; v_m2 text; v_r bigint;
+BEGIN
+  INSERT INTO public.coat_of_arms(id, blasonering) VALUES (-55601, 'Eksempelskjold'), (-55602, 'Andet eksempelskjold');
+  -- red_upload_media skriver mediet og dets koblinger; filen selv lægger klienten i Storage, før skriveren kaldes.
+  v_m := pg_temp.th_h('red_upload_media', 'med person', format('public.red_upload_media(%L, %L, %L, %L, p_afbildet_person_id => -55622, p_sha256 => %L)',
+    'portræt', 'Eksempelfoto', 'eksempel/55601.jpg', 'image/jpeg', repeat('a', 64)));
+  PERFORM pg_temp.th_h('red_bekraeft_media_upload', 'klar', format('public.red_bekraeft_media_upload(%s, 10, %L)', v_m, repeat('a', 64)));
+  PERFORM pg_temp.th_h('red_opdater_media', 'titel', format('public.red_opdater_media(%s, %L)', v_m, 'Rettet eksempelfoto'));
+  PERFORM pg_temp.th_h('red_erstat_media_fil', 'ny fil', format('public.red_erstat_media_fil(%s, %L, %L, 11, 10, 10, %L, NULL, %L)', v_m, 'eksempel/55602.jpg', 'image/jpeg', repeat('b', 64),
+    '[{"tier": "thumb", "storage_path": "eksempel/55602-t.jpg", "mime": "image/jpeg"}]'));
+  PERFORM pg_temp.th_h('red_set_media_rettigheder', 'med licens', format('public.red_set_media_rettigheder(%s, %L, true, %L)', v_m, 'fri', 'Eksempellicens'));
+  PERFORM pg_temp.th_h('red_saet_portraet', 'sæt', format('public.red_saet_portraet(-55622, %s)', v_m));
+  PERFORM pg_temp.th_h('red_saet_portraet', 'ryd', 'public.red_saet_portraet(-55622)');
+  SELECT r.id INTO v_r FROM public.relation r WHERE r.subjekt_type = 'person' AND r.subjekt_id = -55622 AND r.objekt_type = 'media' AND r.objekt_id = v_m::bigint;
+  PERFORM pg_temp.th_h('red_slet_medierelation_uden_evidens', 'afbildet', format('public.red_slet_medierelation_uden_evidens(%s)', v_r));
+
+  v_m2 := pg_temp.th_h('red_upload_media', 'med våben', format('public.red_upload_media(%L, %L, %L, %L, p_objekt_type => %L, p_objekt_id => -55601, p_sha256 => %L)',
+    'våben', 'Eksempelvåben', 'eksempel/55603.jpg', 'image/jpeg', 'coat_of_arms', repeat('c', 64)));
+  PERFORM pg_temp.th_h('red_saet_vaabenmaerke', 'sæt', format('public.red_saet_vaabenmaerke(-55601, %s)', v_m2));
+  PERFORM pg_temp.th_h('red_saet_vaaben', 'sæt', format('public.red_saet_vaaben(%L, -55471, -55601)', 'slaegt'));
+  PERFORM pg_temp.th_h('red_saet_vaaben', 'skift', format('public.red_saet_vaaben(%L, -55471, -55602)', 'slaegt'));
+
+  PERFORM pg_temp.th_h('red_fjern_media', 'blødt', format('public.red_fjern_media(%s)', v_m));
+  PERFORM pg_temp.th_h('red_genopret_media', 'igen', format('public.red_genopret_media(%s)', v_m));
+  INSERT INTO public.media(id, slags, titel, upload_status) VALUES (-55601, 'portræt', 'Fjernet eksempelfoto', 'fjernet');
+  PERFORM pg_temp.th_h('red_udrens_media', 'fjernet', 'public.red_udrens_media(-55601)');
+END
+$medier$;
+
+DO $steder$
+DECLARE v_s1 text; v_s2 text; v_f bigint; v_cs bigint;
+BEGIN
+  v_s1 := pg_temp.th_h('sted_opret', 'by', format('public.red_opret_sted(%L, %L)->>%L', 'Eksempelhavn', 'by', 'id'));
+  v_s2 := pg_temp.th_h('sted_opret', 'by', format('public.red_opret_sted(%L, %L)->>%L', 'Eksempelhaven', 'by', 'id'));
+  PERFORM pg_temp.th_h('sted_ret', 'nyt navn', format('public.red_ret_sted(%s, %L, %L, NULL)', v_s1, 'Eksempelhamn', 'by'));
+  PERFORM pg_temp.th_h('sted_ret', 'kun type', format('public.red_ret_sted(%s, %L, %L, NULL)', v_s1, 'Eksempelhamn', 'bydel'));
+
+  INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id) VALUES (-55611, 'person', -55623, 'fødsel', -55432), (-55612, 'person', -55624, 'fødsel', -55432);
+  PERFORM pg_temp.th_h('sted_flyt_fakta', 'med ny navneform', format('public.red_flyt_fakta_sted(ARRAY[-55611, -55612]::bigint[], %s, %L, %L)', v_s1, 'Eksempelhavnen ved Stranden', 'ved Stranden'));
+  SELECT n.id INTO v_f FROM public.place_navneform n WHERE n.place_id = v_s1::bigint AND n.navneform = 'Eksempelhavnen ved Stranden';
+  PERFORM pg_temp.th_h('sted_navneform_detalje', 'fjern', format('public.red_ret_navneform_detalje(%s, NULL)', v_f));
+  PERFORM pg_temp.th_h('sted_flyt_fakta', 'uden navneform', format('public.red_flyt_fakta_sted(ARRAY[-55612]::bigint[], %s)', v_s2));
+
+  -- Sammenlægning af et sted med fakta (ét uden navneform, som kobles til det gamle navn), navneformer, et gods og et barnested.
+  INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id) VALUES (-55614, 'person', -55628, 'fødsel', v_s1::bigint);
+  INSERT INTO public.place(id, navn, type, parent_id) VALUES (-55602, 'Eksempelkirke', 'kirke', v_s1::bigint);
+  INSERT INTO public.estate(id, navn, slags, sted_id) VALUES (-55604, 'Eksempelgaarden', 'gård', v_s1::bigint);
+  PERFORM pg_temp.th_h('sted_sammenlaeg', 'med det hele', format('public.red_sammenlaeg_sted(%s, %s, %L)', v_s1, v_s2, 'hamn'));
+
+  INSERT INTO public.estate(id, navn, slags) VALUES (-55605, 'Eksempelnæs', 'gård');
+  v_s1 := pg_temp.th_h('kort_placer_gods', 'nyt godssted', format('public.red_placer_gods(-55605, 55.5, 10.5, %L)', 'sikker'));
+  PERFORM pg_temp.th_h('kort_placer_sted', 'flyt', format('public.red_placer_sted(%s, 55.6, 10.6, %L)', v_s1, 'omtrentlig'));
+
+  -- Flyttes de sidste fakta fra en relativ henvisning (»sammesteds«), slettes den, og sættet ligner en sammenlægning: hændelsernes
+  -- former er de samme. Kendt rest (#552): handlingen er stadig en, der kan fortrydes, kun navnet er upræcist.
+  INSERT INTO public.place(id, navn, type) VALUES (-55603, 'sammesteds', 'relativ_henvisning');
+  INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id) VALUES (-55613, 'person', -55623, 'død', -55603);
+  v_cs := pg_temp.th_som(format('SELECT public.red_flyt_fakta_sted(ARRAY[-55613]::bigint[], %s)', v_s2));
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), 'sted_sammenlaeg', 'flyt_fra_relativ_henvisning');
+END
+$steder$;
+
+-- ---------- kaskade_uden_handling: sletningen skrev også på en fortælling, og sættet kan ikke fortrydes ----------
+-- Peger en fortælling på den slettede relation, mister den sit link (ON DELETE SET NULL), og slettes en fortælling med kilder,
+-- slettes kilderne med (CASCADE). Databasen logger kaskaden efter rækken, der udløste den, så red_fortryd_change_set genskaber
+-- den først og standses af fremmednøglen (23503). Sættet må derfor ikke være en handling. Lykkes fortrydelsen en dag, kan story
+-- og story_kilde føjes til reglen.
+CREATE FUNCTION pg_temp.th_kaskade(p_hvad text, p_expr text) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_cs bigint; v_fejl text := 'ingen';
+BEGIN
+  v_cs := (pg_temp.th_kald(p_expr)).cs;
+  IF NOT EXISTS (SELECT 1 FROM public.change_event ce WHERE ce.change_set_id = v_cs AND ce.tabel IN ('story','story_kilde')) THEN
+    RAISE EXCEPTION 'TILLID_HISTORIK kaskade_uden_handling: % rørte ingen fortælling', p_hvad;
+  END IF;
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, 'kaskade_uden_handling ' || p_hvad);
+  BEGIN
+    PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_cs));
+  EXCEPTION WHEN foreign_key_violation THEN v_fejl := SQLSTATE;
+  END;
+  PERFORM pg_temp.th_lig(v_fejl, '23503', 'kaskade_uden_handling (fortrydelsen) ' || p_hvad);
+END
+$f$;
+DO $kaskade$
+DECLARE v_r bigint;
+BEGIN
+  INSERT INTO public.story(id, subjekt_type, subjekt_id, tekst, skabt_af) SELECT -g, 'person', -55629, 'Eksempelhistorie', '11000000-0000-0000-0000-00000000ca03' FROM generate_series(55601, 55606) g;
+  INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES (-55601, 'person', -55629, 'organisation', -55601, 'medlem'),
+    (-55602, 'person', -55629, 'media', -55461, 'afbildet'), (-55603, 'lineage', -55472, 'coat_of_arms', -55601, 'vaaben');
+  UPDATE public.story SET relation_id = id WHERE id BETWEEN -55603 AND -55601;
+  PERFORM pg_temp.th_kaskade('red_slet_relation', 'public.red_slet_relation(-55601)');
+  PERFORM pg_temp.th_kaskade('red_slet_medierelation_uden_evidens', 'public.red_slet_medierelation_uden_evidens(-55602)');
+  PERFORM pg_temp.th_kaskade('red_saet_vaaben', format('public.red_saet_vaaben(%L, -55472, -55602)', 'lineage'));
+  v_r := (pg_temp.th_kald('public.red_samme_som(-55616, -55617)')).svar::bigint;
+  UPDATE public.story SET relation_id = v_r WHERE id = -55604;
+  PERFORM pg_temp.th_kaskade('red_fjern_samme_som', format('public.red_fjern_samme_som(%s)', v_r));
+  v_r := (pg_temp.th_kald('public.red_ikke_samme_som(-55616, -55617)')).svar::bigint;
+  UPDATE public.story SET relation_id = v_r WHERE id = -55605;
+  PERFORM pg_temp.th_kaskade('red_fjern_ikke_samme_som', format('public.red_fjern_ikke_samme_som(%s)', v_r));
+  INSERT INTO public.story_kilde(story_id, source_id) VALUES (-55606, -55441);
+  PERFORM pg_temp.th_kaskade('red_slet_story', 'public.red_slet_story(-55606)');
+END
+$kaskade$;
+
+-- ---------- publicering_taeller_personer ----------
+DO $publicering$
+DECLARE v_cs bigint; v_saet jsonb; v_id bigint;
+BEGIN
+  INSERT INTO public.person(id, levende, staged) SELECT -g, false, true FROM generate_series(55651, 55654) g;
+  INSERT INTO public.person_external_id(person_id, source_id) SELECT -g, -55642 FROM generate_series(55651, 55654) g;
+  PERFORM pg_temp.th_h('red_publicer_udgave', 'fire personer', 'public.red_publicer_udgave(-55642)');
+  SELECT p.cs INTO v_cs FROM th_proeve p WHERE p.handling = 'red_publicer_udgave';
+  PERFORM pg_temp.th_lig((SELECT cs.subjekt_type || ':' || cs.subjekt_id FROM public.change_set cs WHERE cs.id = v_cs), 'source:-55642', 'publicering_taeller_personer (subjekt)');
+  v_saet := pg_temp.th_saet(v_cs, 'source', -55642, 'publicering_taeller_personer (kilden)');
+  PERFORM pg_temp.th_lig(v_saet->>'handling', 'red_publicer_udgave', 'publicering_taeller_personer (handling)');
+  PERFORM pg_temp.th_lig(v_saet->>'antal_poster', '4', 'publicering_taeller_personer (antal)');
+  PERFORM pg_temp.th_lig(jsonb_array_length(v_saet->'poster')::text, '4', 'publicering_taeller_personer (poster)');
+  FOR v_id IN SELECT -g FROM generate_series(55651, 55654) g LOOP
+    PERFORM pg_temp.th_lig(pg_temp.th_saet(v_cs, 'person', v_id, 'publicering_taeller_personer')->>'handling', 'red_publicer_udgave', 'publicering_taeller_personer (personen)');
+  END LOOP;
+END
+$publicering$;
+
+-- ---------- alle_handlinger, opgørelsen: 67 handlinger, og hver regels tabeller er præcis de ramte ----------
+DO $opgoerelse$
+DECLARE r record; v_cs bigint; v_n int;
+BEGIN
+  SELECT count(DISTINCT h.handling) INTO v_n FROM private.historik_handling_regel() h;
+  PERFORM pg_temp.th_lig(v_n::text, '67', 'alle_handlinger (reglens handlinger)');
+  PERFORM pg_temp.th_lig(
+    (SELECT string_agg(DISTINCT p.handling, ' ' ORDER BY p.handling) FROM th_proeve p),
+    (SELECT string_agg(DISTINCT h.handling, ' ' ORDER BY h.handling) FROM private.historik_handling_regel() h), 'alle_handlinger (prøvede og regel)');
+  FOR r IN SELECT h.handling, h.kraever, (SELECT string_agg(t, ' ' ORDER BY t COLLATE "C") FROM unnest(h.tabeller) t) AS regel,
+                  (SELECT string_agg(DISTINCT ce.tabel COLLATE "C", ' ' ORDER BY ce.tabel COLLATE "C") FROM th_proeve p JOIN public.change_event ce ON ce.change_set_id = p.cs
+                    WHERE p.handling = h.handling) AS maalt
+             FROM private.historik_handling_regel() h ORDER BY h.prioritet, h.handling LOOP
+    PERFORM pg_temp.th_lig(r.maalt, r.regel, format('alle_handlinger (tabellerne for %s)', r.handling));
+  END LOOP;
+  -- Siden giver det samme som opslaget pr. sæt.
+  IF EXISTS (SELECT 1 FROM private.historik_side_json((SELECT array_agg(p.cs) FROM th_proeve p), 'person', -55601) j JOIN th_proeve p ON p.cs = j.change_set_id
+              WHERE j.saet->>'handling' IS DISTINCT FROM p.handling)
+     OR (SELECT count(*) FROM private.historik_side_json((SELECT array_agg(p.cs) FROM th_proeve p), 'person', -55601)) <> (SELECT count(*) FROM th_proeve) THEN
+    RAISE EXCEPTION 'TILLID_HISTORIK alle_handlinger: siden og opslaget pr. sæt er uenige';
+  END IF;
+  -- Én hændelse i en tabel uden for reglen gør hvert af sættene til ingen handling.
+  FOR v_cs IN SELECT p.cs FROM th_proeve p LOOP
+    INSERT INTO public.change_event(change_set_id, seq, tabel, row_pk, op, foer, efter)
+      VALUES (v_cs, 1000000, 'historical_event', '{"id": -55699}', 'INSERT', NULL, '{"id": -55699}');
+    PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, 'alle_handlinger (en fremmed hændelse)');
+  END LOOP;
+END
+$opgoerelse$;
+
+-- ---------- ingen handling: fremmede tabeller, blandede sæt, fortrydelser, tomme sæt og ukendte operationer ----------
+DO $ingen$
+DECLARE v_cs bigint; v_fortryd bigint; v_saet jsonb;
+BEGIN
+  v_cs := pg_temp.th_som(format('SELECT public.red_edit_oplysning(-55601, %L)', 'tredje eksempeltitel'));
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), 'red_edit_oplysning', 'fremmed_tabel_null (før)');
+  PERFORM pg_temp.th_mere(v_cs, $q$UPDATE public.place SET navn = 'Eksempelmosen' WHERE id = -55434$q$);
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, 'fremmed_tabel_null');
+  PERFORM pg_temp.th_lig(pg_temp.th_saet(v_cs, 'person', -55601, 'fremmed_tabel_null')->>'handling', NULL, 'fremmed_tabel_null (siden)');
+
+  v_cs := pg_temp.th_som(format('SELECT public.red_set_koen(-55625, %L)', 'mand'));
+  PERFORM pg_temp.th_mere(v_cs, $q$UPDATE public.estate SET navn = 'Eksempeldalen' WHERE id = -55454$q$);
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, 'blandet_saet_null');
+
+  v_cs := pg_temp.th_som(format('SELECT public.red_set_koen(-55626, %L)', 'mand'));
+  PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_cs));
+  SELECT cs.id INTO v_fortryd FROM public.change_set cs WHERE cs.reverterer_id = v_cs;
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), 'red_set_koen', 'fortrydelse_null (det fortrudte sæt beholder sin handling)');
+  v_saet := pg_temp.th_saet(v_fortryd, 'person', -55626, 'fortrydelse_null');
+  PERFORM pg_temp.th_lig(coalesce(private.historik_handling(v_fortryd), v_saet->>'handling'), NULL, 'fortrydelse_null');
+  -- Også når sættet bærer hændelser og en operation, der ellers har en handling: reverterer_id eller operationen fortryd er nok.
+  v_cs := pg_temp.th_syntetisk('red_set_koen', $q$UPDATE public.person SET koen = 'kvinde' WHERE id = -55626$q$);
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), 'red_set_koen', 'fortrydelse_null (uden reverterer_id)');
+  UPDATE public.change_set SET reverterer_id = v_fortryd WHERE id = v_cs;
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, 'fortrydelse_null (reverterer_id)');
+  v_cs := pg_temp.th_syntetisk('fortryd', $q$UPDATE public.person SET koen = 'mand' WHERE id = -55626$q$);
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, 'fortrydelse_null (operationen)');
+
+  v_cs := pg_temp.th_syntetisk('red_set_koen', 'SELECT 1');
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, 'tomt_saet_null');
+  v_cs := pg_temp.th_syntetisk('test_ukendt', $q$UPDATE public.person SET koen = 'kvinde' WHERE id = -55626$q$);
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, 'ukendt_operation_null');
+  -- Passer flere rækker, vinder den første: et sted, der både slettes og rettes, er en sammenlægning og ikke en rettelse.
+  v_cs := pg_temp.th_syntetisk('steder', $q$INSERT INTO public.place(id, navn) VALUES (-55691, 'Eksempelsund');
+    UPDATE public.place SET navn = 'Eksempelsundet' WHERE id = -55691$q$);
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), 'sted_opret', 'prioritet (oprettet og rettet)');
+  v_cs := pg_temp.th_syntetisk('steder', $q$UPDATE public.place SET navn = 'Eksempelmose' WHERE id = -55434; DELETE FROM public.place WHERE id = -55691$q$);
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), 'sted_sammenlaeg', 'prioritet (rettet og slettet)');
+  -- En delt operation uden den krævede hændelse.
+  v_cs := pg_temp.th_syntetisk('kortredaktoer', $q$UPDATE public.estate SET navn = 'Eksempeldal' WHERE id = -55454$q$);
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, 'delt_operation_uden_krav_null');
+  PERFORM pg_temp.th_lig(private.historik_handling(-55699), NULL, 'ukendt sæt');
+END
+$ingen$;
+
+-- ---------- poster_skaeres_uden_handling ----------
+DO $skaeres$
+DECLARE v_cs bigint; v_saet jsonb;
+BEGIN
+  INSERT INTO public.person(id, levende, staged) SELECT -g, false, true FROM generate_series(55661, 55672) g;
+  INSERT INTO public.person_external_id(person_id, source_id) SELECT -g, -55643 FROM generate_series(55661, 55672) g;
+  v_cs := pg_temp.th_syntetisk('test_ukendt', $q$UPDATE public.person SET status = 'eksempel' WHERE id BETWEEN -55672 AND -55661$q$);
+  v_saet := pg_temp.th_saet(v_cs, 'person', -55661, 'poster_skaeres_uden_handling');
+  PERFORM pg_temp.th_lig(v_saet->>'antal_poster', '12', 'poster_skaeres_uden_handling (antal)');
+  -- De ti første i den rækkefølge, posterne altid står i.
+  PERFORM pg_temp.th_lig((SELECT string_agg(x.p->>'id', ' ' ORDER BY x.nr) FROM jsonb_array_elements(v_saet->'poster') WITH ORDINALITY x(p, nr)),
+    (SELECT string_agg((-g)::text, ' ' ORDER BY -g) FROM generate_series(55663, 55672) g), 'poster_skaeres_uden_handling (poster)');
+  v_cs := pg_temp.th_som('SELECT public.red_publicer_udgave(-55643)');
+  v_saet := pg_temp.th_saet(v_cs, 'person', -55661, 'poster_skaeres_uden_handling');
+  PERFORM pg_temp.th_lig(concat_ws('/', v_saet->>'handling', v_saet->>'antal_poster', jsonb_array_length(v_saet->'poster')), 'red_publicer_udgave/12/12', 'poster_skaeres_uden_handling (med handling)');
+END
+$skaeres$;
+
+-- ---------- tekstpublicering og faelles_cursor ----------
+-- Udgivelsesreglerne (kontrakt v2) er slået til i prod; en frisk base står i v1 med skriverne lukket, så testen slår dem til her
+-- (rulles tilbage med resten).
+UPDATE private.narrative_record_contract SET version = 2 WHERE version = 1;
+GRANT EXECUTE ON FUNCTION public.red_tilbagetraek_legacy_narrative(uuid,text,text), public.red_fortryd_person_narrative_publication_event(uuid,text) TO authenticated;
+-- En udgivet tekst fra før udgivelsesreglerne (samme form som testen af reglerne selv).
+CREATE FUNCTION pg_temp.th_udgivet_tekst(p_narrative_id bigint, p_person_id bigint, p_ref uuid) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v jsonb;
+BEGIN
+  INSERT INTO public.narrative(id, subjekt_type, subjekt_id, source_id, tekst, side, privat)
+    VALUES (p_narrative_id, 'person', p_person_id, -55644, 'Hemmeligordet står i eksempelteksten', '1', false);
+  v := private.narrative_legacy_candidate_publication_state(p_narrative_id, -55644, p_ref);
+  INSERT INTO private.narrative_legacy_publication(legacy_publication_ref, narrative_id, source_id, baseline_state, baseline_sha256, status)
+    VALUES (p_ref, p_narrative_id, -55644, v, encode(extensions.digest(v::text, 'sha256'), 'hex'), 'grandfathered_publication');
+END
+$f$;
+
+DO $tekst$
+DECLARE v_ref uuid := md5('eksempel-55601')::uuid; v_ref2 uuid := md5('eksempel-55602')::uuid; v_cs bigint; v_cs2 bigint; v_saet jsonb; v_event uuid;
+  v_hist jsonb; v_alle bigint[]; v_side bigint[]; v_faaet bigint[] := '{}'; v_antal text := ''; v_foer bigint;
+BEGIN
+  PERFORM pg_temp.th_udgivet_tekst(-55601, -55630, v_ref);
+  PERFORM pg_temp.th_udgivet_tekst(-55602, -55630, v_ref2);
+  PERFORM pg_temp.th_som(format('SELECT public.red_set_koen(-55630, %L)', 'mand'));
+  v_cs := pg_temp.th_som(format('SELECT public.red_tilbagetraek_legacy_narrative(%L, %L, %L)', v_ref, private.narrative_legacy_state(v_ref, false)->>'state_sha256', 'Eksempelbegrundelse'));
+  SELECT ev.id INTO v_event FROM private.narrative_publication_event ev WHERE ev.change_set_id = v_cs;
+  v_saet := pg_temp.th_saet(v_cs, 'person', -55630, 'tekstpublicering');
+  PERFORM pg_temp.th_lig(v_saet->>'handling', NULL, 'tekstpublicering (handling)');
+  PERFORM pg_temp.th_lig(v_saet->>'tekstpublicering', jsonb_build_array(jsonb_build_object('event_id', v_event, 'event_type', 'legacy_withdrawn',
+    'source_record_ref', NULL, 'legacy_publication_ref', v_ref, 'kan_fortrydes', true, 'blokering', NULL))::text, 'tekstpublicering');
+  IF v_saet::text ~* 'hemmeligordet|eksempelteksten|Eksempelbegrundelse' THEN RAISE EXCEPTION 'TILLID_HISTORIK tekstpublicering: teksten står i svaret'; END IF;
+  -- Uden en valgt post (red_min_handling): den samme publicering, for sættets egne personer.
+  PERFORM set_config('request.jwt.claim.sub', '11000000-0000-0000-0000-00000000ca03', true);
+  PERFORM pg_temp.th_lig(private.historik_saet_json(v_cs, NULL, NULL)->>'tekstpublicering', v_saet->>'tekstpublicering', 'tekstpublicering (uden post)');
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  -- Bærer sættet også en hændelse, der ellers gav en handling, er publiceringen nok til, at det ikke er en.
+  UPDATE public.change_set SET operation = 'red_set_koen' WHERE id = v_cs;
+  PERFORM pg_temp.th_mere(v_cs, $q$UPDATE public.person SET koen = 'kvinde' WHERE id = -55630$q$);
+  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, 'tekstpublicering (blandet sæt)');
+
+  -- En baseline kan ikke fortrydes, og grunden følger med.
+  PERFORM pg_temp.th_som(format('SELECT public.red_set_privat(-55630, %L)', true));
+  PERFORM pg_temp.th_som(format('SELECT public.red_set_privat(-55630, %L)', false));
+  v_cs2 := pg_temp.th_som(format('SELECT public.red_tilbagetraek_legacy_narrative(%L, %L, %L)', v_ref2, private.narrative_legacy_state(v_ref2, false)->>'state_sha256', 'Eksempelbegrundelse'));
+  PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_person_narrative_publication_event(%L, %L)', (SELECT ev.id FROM private.narrative_publication_event ev WHERE ev.change_set_id = v_cs2),
+    private.narrative_legacy_state(v_ref2, false)->>'state_sha256'));
+  v_saet := pg_temp.th_saet(v_cs2, 'person', -55630, 'tekstpublicering (fortrudt)');
+  PERFORM pg_temp.th_lig(concat_ws('/', v_saet#>>'{tekstpublicering,0,kan_fortrydes}', v_saet#>>'{tekstpublicering,0,blokering}'),
+    'false/NARRATIVE_PUBLICATION_EVENT_ALREADY_REVERSED', 'tekstpublicering (blokeringen)');
+
+  -- faelles_cursor: på en anden person 3 almindelige sæt og 2 publiceringssæt, to ad gangen, i faldende id-orden.
+  PERFORM pg_temp.th_udgivet_tekst(-55603, -55631, md5('eksempel-55603')::uuid);
+  PERFORM pg_temp.th_udgivet_tekst(-55604, -55631, md5('eksempel-55604')::uuid);
+  v_alle := ARRAY[pg_temp.th_som(format('SELECT public.red_set_koen(-55631, %L)', 'mand'))];
+  v_alle := pg_temp.th_som(format('SELECT public.red_tilbagetraek_legacy_narrative(%L, %L, %L)', md5('eksempel-55603')::uuid, private.narrative_legacy_state(md5('eksempel-55603')::uuid, false)->>'state_sha256', 'Eksempel')) || v_alle;
+  v_alle := pg_temp.th_som(format('SELECT public.red_set_koen(-55631, %L)', 'kvinde')) || v_alle;
+  v_alle := pg_temp.th_som(format('SELECT public.red_tilbagetraek_legacy_narrative(%L, %L, %L)', md5('eksempel-55604')::uuid, private.narrative_legacy_state(md5('eksempel-55604')::uuid, false)->>'state_sha256', 'Eksempel')) || v_alle;
+  v_alle := pg_temp.th_som(format('SELECT public.red_set_koen(-55631, %L)', 'ukendt')) || v_alle;
+  LOOP
+    v_hist := pg_temp.th_hist('person', -55631, v_foer, 2);
+    v_side := pg_temp.th_ids(v_hist);
+    v_antal := concat_ws(' ', nullif(v_antal, ''), cardinality(v_side));
+    v_faaet := v_faaet || v_side;
+    v_foer := (v_hist->>'naeste_foer_id')::bigint;
+    EXIT WHEN v_foer IS NULL;
+  END LOOP;
+  PERFORM pg_temp.th_lig(v_antal, '2 2 1', 'faelles_cursor (sidernes antal)');
+  PERFORM pg_temp.th_lig(v_faaet::text, v_alle::text, 'faelles_cursor (rækkefølgen)');
+  -- En person uden publiceringer og en anden posttype har en tom liste.
+  PERFORM pg_temp.th_lig((SELECT string_agg(DISTINCT x->>'tekstpublicering', ' ') FROM jsonb_array_elements(pg_temp.th_hist('source', -55643)->'saet') x), '[]', 'tekstpublicering (kilden)');
+END
+$tekst$;
 
 \endif
 

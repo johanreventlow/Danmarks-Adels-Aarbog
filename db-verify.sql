@@ -8358,6 +8358,9 @@ BEGIN
   IF (v_res->>'personer_afstaget')::int <> 2 THEN RAISE EXCEPTION 'FEJL: D7 — forventede 2 afstagede, fik %', v_res; END IF;
   SELECT max(id) INTO cs FROM change_set WHERE operation='red_publicer_udgave';
   IF cs IS NULL THEN RAISE EXCEPTION 'FEJL: D7 — red_publicer_udgave åbnede intet ændringssæt'; END IF;
+  -- redaktion-etape1 (#552): kilden er sættets subjekt, så publiceringen står i kildens historik.
+  IF NOT EXISTS (SELECT 1 FROM change_set WHERE id=cs AND subjekt_type='source' AND subjekt_id=-937101) THEN
+    RAISE EXCEPTION 'FEJL: D7 — udgavepubliceringens ændringssæt har ikke kilden som subjekt'; END IF;
   SELECT count(*) INTO n_ev FROM change_event
    WHERE change_set_id=cs AND tabel='person' AND op='UPDATE' AND (efter->>'staged')::boolean IS false
      AND (foer->>'staged')::boolean AND (row_pk->>'id')::bigint IN (-937111,-937112);
@@ -16079,7 +16082,7 @@ BEGIN
     ('public.red_slet_person_helt(bigint,text)','afc8f7a840138864245ea7c167dffe4f','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_fortryd_change_set(bigint,boolean)','a0f403813c2c8899e98440b8f346e624','search_path=public','authenticated'),
     -- Task 15c (B57): importvagten (filter) i de to publiceringsfunktioner, web kalder (prodfunktioner, ACL uændret: kun authenticated).
-    ('public.red_publicer_udgave(bigint)','2de336f90be9467dbc4eb4189afa389d','search_path=public','authenticated'),
+    ('public.red_publicer_udgave(bigint)','14a6d2e301ab0a50b2617997d5fee51a','search_path=public','authenticated'),  -- redaktion-etape1: kilden som subjekt
     ('public.red_publicer_personer(bigint[])','7157447061779f1f3990a181f5db4e71','search_path=public','authenticated'),
     -- Slutreview fund 2(b): kortredaktørens prædikat (prodfunktion fra kortredaktoer-602/steder-navneform; her med 14-dages fristen).
     ('private.kortred_7b_aaben(text,jsonb)','e385147e98a82a45ce09e0aed5490797','search_path=pg_catalog, public, private',NULL)
@@ -16303,13 +16306,14 @@ BEGIN
       RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % skal kun kunne kaldes af authenticated', v_r.ny;
     END IF;
   END LOOP;
-  -- Task 5-6: historikken. Hjælperne er DEFINER, STABLE, har fast search_path, læser ikke resuméet og er lukket for alle
+  -- Task 5-7: historikken. Hjælperne er DEFINER, STABLE, har fast search_path, læser ikke resuméet og er lukket for alle
   -- klientroller; den offentlige funktion har rollegaten og er kun for authenticated.
   FOR v_r IN SELECT * FROM (VALUES
       ('private.historik_post_findes(text,bigint)'), ('private.historik_event_poster(bigint[])'),
       ('private.historik_saet_for_post(text,bigint)'), ('private.historik_side_json(bigint[],text,bigint)'),
       ('private.historik_saet_json(bigint,text,bigint)'), ('private.historik_dato(date,date,text)'), ('private.historik_navn(text,bigint)'),
-      ('private.historik_linjer_for(bigint[],text,bigint)'), ('private.historik_linjer(bigint,text,bigint)')) AS t(f) LOOP
+      ('private.historik_linjer_for(bigint[],text,bigint)'), ('private.historik_linjer(bigint,text,bigint)'),
+      ('private.historik_handling_regel()'), ('private.historik_handling_for(bigint[])'), ('private.historik_handling(bigint)')) AS t(f) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure(v_r.f) AND p.prosecdef AND p.provolatile='s'
           AND 'search_path=pg_catalog, public, private'=ANY(p.proconfig) AND strpos(p.prosrc,'summary')=0)
        OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
@@ -16319,8 +16323,8 @@ BEGIN
     END IF;
   END LOOP;
   -- En ny historikhjælper skal på listen ovenfor, så kravene også gælder den.
-  IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace='private'::regnamespace AND p.proname LIKE 'historik\_%')<>9 THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — private.historik_* er ikke de 9 funktioner, enheden kontrollerer';
+  IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace='private'::regnamespace AND p.proname LIKE 'historik\_%')<>12 THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — private.historik_* er ikke de 12 funktioner, enheden kontrollerer';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.red_historik(text,bigint,bigint,integer)')
         AND p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public, private']
@@ -16334,6 +16338,6 @@ BEGIN
                    AND x.grantee IN (0,'anon'::regrole,'service_role'::regrole)) THEN
     RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — red_historik mangler, afviger eller har forkerte rettigheder';
   END IF;
-  RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse); spærringen af bogens udsagn (oprindelse, red_slet_relation, red_relation_oprindelse, sammenlægningens tekst); versionsvagten på sted og gods (nye signaturer, de gamle væk); historikken (red_historik og de lukkede hjælpere, uden resuméet)';
+  RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse); spærringen af bogens udsagn (oprindelse, red_slet_relation, red_relation_oprindelse, sammenlægningens tekst); versionsvagten på sted og gods (nye signaturer, de gamle væk); historikken (red_historik og de lukkede hjælpere, også handlingen, uden resuméet)';
 END $verify_redaktion_etape1$;
 -- END-VERIFY redaktion-etape1
