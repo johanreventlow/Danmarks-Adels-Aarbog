@@ -10464,33 +10464,42 @@ END $$;
 -- (red_kopier_ejerforhold, red_hoerer_under: 'Redaktør (godsoprydning)') i et genbrugt sæt. 'bog': alt andet. Importen
 -- logger intet, 7b logger under egne navne, og en påstand uden fundet oprettelse regnes for bogens, så fejl går mod
 -- beskyttelse. En fortrydelse genindsætter uden nye hændelser; den oprindelige oprettelse består, så en genskabt relation
--- bevarer sin oprindelse. Opslaget går fra change_set (operationen) til change_event ad ix_change_event_set. Intern.
+-- bevarer sin oprindelse. Opslaget går fra change_set (operationen) til change_event ad ix_change_event_set, én gang for
+-- alle de spurgte relationer. Intern.
+CREATE OR REPLACE FUNCTION private.relationers_oprindelse(p_relation_ids bigint[])
+RETURNS TABLE(relation_id bigint, oprindelse text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+BEGIN
+  RETURN QUERY
+  WITH paastand AS MATERIALIZED (
+    SELECT a.target_id AS rel, a.id FROM public.assertion a
+     WHERE a.target_type = 'relation' AND a.target_id = ANY (p_relation_ids) AND a.uforanderlig IS NOT FALSE
+  ), oprettet AS MATERIALIZED (
+    SELECT ce.change_set_id AS cs, ce.tabel AS tab, (ce.row_pk->>'id')::bigint AS id,
+           CASE WHEN ce.tabel = 'conclusion' AND ce.efter->>'target_type' = 'relation' AND ce.efter->>'blaastemplet_af' = 'Redaktør (ejerforhold)'
+                THEN (ce.efter->>'target_id')::bigint END AS maal
+      FROM public.change_set cs JOIN public.change_event ce ON ce.change_set_id = cs.id
+     WHERE cs.operation = 'red_tilfoej_ejerforhold' AND ce.op = 'INSERT' AND ce.tabel IN ('assertion','relation','conclusion')
+  ), egen AS MATERIALIZED (
+    SELECT DISTINCT r.id AS rel, a.id
+      FROM oprettet a
+      JOIN oprettet r ON r.cs = a.cs AND r.tab = 'relation'
+      JOIN oprettet k ON k.cs = a.cs AND k.tab = 'conclusion' AND k.maal = r.id
+     WHERE a.tab = 'assertion'
+  )
+  SELECT x.id, CASE WHEN count(p.id) = 0 THEN 'ingen' WHEN bool_and(e.id IS NOT NULL) THEN 'redaktion' ELSE 'bog' END
+    FROM (SELECT DISTINCT u.id FROM unnest(p_relation_ids) AS u(id)) x
+    LEFT JOIN paastand p ON p.rel = x.id
+    LEFT JOIN egen e ON e.rel = p.rel AND e.id = p.id
+   GROUP BY x.id;
+END $$;
+REVOKE ALL ON FUNCTION private.relationers_oprindelse(bigint[]) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Oprindelsen af én relation (red_slet_relation).
 CREATE OR REPLACE FUNCTION private.relation_oprindelse(p_relation_id bigint)
 RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM public.assertion a
-                  WHERE a.target_type = 'relation' AND a.target_id = p_relation_id AND a.uforanderlig IS NOT FALSE) THEN
-    RETURN 'ingen';
-  END IF;
-  IF EXISTS (SELECT 1 FROM public.assertion a
-              WHERE a.target_type = 'relation' AND a.target_id = p_relation_id AND a.uforanderlig IS NOT FALSE
-                AND NOT EXISTS (
-                  SELECT 1 FROM public.change_set cs
-                   WHERE cs.operation = 'red_tilfoej_ejerforhold'
-                     AND EXISTS (SELECT 1 FROM public.change_event ce
-                                  WHERE ce.change_set_id = cs.id AND ce.tabel = 'assertion' AND ce.op = 'INSERT'
-                                    AND ce.row_pk = jsonb_build_object('id', a.id))
-                     AND EXISTS (SELECT 1 FROM public.change_event ce
-                                  WHERE ce.change_set_id = cs.id AND ce.tabel = 'relation' AND ce.op = 'INSERT'
-                                    AND ce.row_pk = jsonb_build_object('id', p_relation_id))
-                     AND EXISTS (SELECT 1 FROM public.change_event ce
-                                  WHERE ce.change_set_id = cs.id AND ce.tabel = 'conclusion' AND ce.op = 'INSERT'
-                                    AND ce.efter->>'target_type' = 'relation'
-                                    AND ce.efter->>'target_id' = p_relation_id::text
-                                    AND ce.efter->>'blaastemplet_af' = 'Redaktør (ejerforhold)'))) THEN
-    RETURN 'bog';
-  END IF;
-  RETURN 'redaktion';
+  RETURN (SELECT o.oprindelse FROM private.relationers_oprindelse(ARRAY[p_relation_id]) o);
 END $$;
 REVOKE ALL ON FUNCTION private.relation_oprindelse(bigint) FROM PUBLIC, anon, authenticated, service_role;
 
@@ -10549,9 +10558,8 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
   RETURN QUERY
-    SELECT r.id, private.relation_oprindelse(r.id)
-      FROM public.relation r
-     WHERE r.id = ANY (p_relation_ids)
+    SELECT r.id, o.oprindelse
+      FROM private.relationers_oprindelse(p_relation_ids) o JOIN public.relation r ON r.id = o.relation_id
      ORDER BY r.id;
 END $$;
 REVOKE ALL ON FUNCTION public.red_relation_oprindelse(bigint[]) FROM PUBLIC, anon, authenticated, service_role;
@@ -13496,7 +13504,8 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION private.historik_post_findes(text,bigint) FROM PUBLIC, anon, authenticated, service_role;
 
--- Hvilke poster vedrører hver hændelse? Specens tabel (afsnit 1) plus feed_pin (via private.feed_pin_maal). NULL = alle sæt.
+-- Hvilke poster vedrører hver hændelse? Specens tabel (afsnit 1) plus feed_pin (via private.feed_pin_maal). NULL = alle sæt
+-- (kun testen og målingen: opslaget på én post står i historik_saet_for_post, og en ændret regel skal ændres begge steder).
 --   postens egen tabel            → row_pk.id
 --   fact, narrative, story        → rækkens subjekt; fact desuden stedet (sted_id)
 --   estate                        → desuden sted_id og godssted_id
@@ -13636,22 +13645,102 @@ END $$;
 REVOKE ALL ON FUNCTION private.historik_event_poster(bigint[]) FROM PUBLIC, anon, authenticated, service_role;
 
 -- Alle ændringssæt, der vedrører posten: sættets eget subjekt (kun når posten findes: et slettet id må ikke føre til et
--- bevaret blandet sæt), hændelserne (historik_event_poster), for en person publiceringerne af personens biografier, og
--- fortrydelser af de fundne sæt. Et sted viser også historikken for de godser, der står på stedet nu.
+-- bevaret blandet sæt), hændelserne, for en person publiceringerne af personens biografier, og fortrydelser af de fundne
+-- sæt. Et sted viser også historikken for de godser, der står på stedet nu.
+-- Hændelserne findes efter samme regler som i historik_event_poster (testen saet_for_post_facit holder de to sammen), men fra
+-- posten og ud: change_event læses én gang (feedkortene for sig) til en smal liste henvisninger (henv); så findes postens fakta, forhold og
+-- navneformer (maal; også de slettede, kendt fra deres egne hændelser), så påstandene om dem, og til sidst de henvisninger,
+-- der peger på noget af det. At kende alle hændelsers poster (historik_event_poster(NULL)) tager ca. dobbelt så lang tid
+-- (#552, Task 9). En slettet hændelse (haendelse) kendes kun på sættets eget subjekt og er derfor allerede fundet.
+-- Planlæggeren kender ikke størrelsen af mellemresultaterne: uden de fire indstillinger vælger den bl.a. at sortere på tekst eller
+-- at gemme svar pr. foer- og efter-billede (memoize), og begge dele koster mere end selve opslaget (målt).
 CREATE OR REPLACE FUNCTION private.historik_saet_for_post(p_type text, p_id bigint)
 RETURNS TABLE(change_set_id bigint)
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private
+SET enable_nestloop = off SET enable_mergejoin = off SET enable_memoize = off SET jit = off AS $$
 BEGIN
   RETURN QUERY
   WITH RECURSIVE post(t, i, findes) AS MATERIALIZED (
     SELECT p_type, p_id, private.historik_post_findes(p_type, p_id)
     UNION ALL
     SELECT 'estate', e.id, true FROM public.estate e WHERE p_type = 'place' AND (e.sted_id = p_id OR e.godssted_id = p_id)
+  ), henv AS MATERIALIZED (
+    -- Hvert billedes (foer og efter) henvisninger: nr 1 er rækkens første ende, 2 og 3 de øvrige. pk er rækkens eget id i de
+    -- tabeller, hvor en slettet række skal kunne findes.
+    SELECT ce.change_set_id AS cs, ce.tabel AS tab, v.nr, v.t, v.i,
+           CASE WHEN ce.tabel IN ('fact','relation','place_navneform','assertion') THEN (ce.row_pk->>'id')::bigint END AS pk
+      FROM public.change_event ce
+     CROSS JOIN LATERAL (VALUES (ce.foer),(ce.efter)) AS b(r)
+     CROSS JOIN LATERAL (
+       SELECT 1, CASE
+           WHEN ce.tabel IN ('assertion','conclusion','note') THEN lower(b.r->>'target_type')
+           WHEN ce.tabel IN ('fact','narrative','story','relation') THEN lower(b.r->>'subjekt_type')
+           WHEN ce.tabel = 'citation' THEN 'assertion'
+           WHEN ce.tabel IN ('family_member','person_external_id','person_slaegt_membership','person_lineage_membership') THEN 'person'
+           WHEN ce.tabel = 'place_navneform' THEN 'place'
+           WHEN ce.tabel = 'fact_stedform' THEN 'fact'
+           ELSE ce.tabel END,
+         (CASE
+           WHEN ce.tabel IN ('assertion','conclusion','note') THEN b.r->>'target_id'
+           WHEN ce.tabel IN ('fact','narrative','story','relation') THEN b.r->>'subjekt_id'
+           WHEN ce.tabel = 'citation' THEN b.r->>'assertion_id'
+           WHEN ce.tabel IN ('family_member','person_external_id','person_slaegt_membership','person_lineage_membership') THEN b.r->>'person_id'
+           WHEN ce.tabel = 'place_navneform' THEN b.r->>'place_id'
+           WHEN ce.tabel = 'fact_stedform' THEN b.r->>'fact_id'
+           ELSE ce.row_pk->>'id' END)::bigint
+       UNION ALL
+       SELECT 2, CASE ce.tabel WHEN 'relation' THEN lower(b.r->>'objekt_type') WHEN 'family_member' THEN 'family'
+                               WHEN 'fact_stedform' THEN 'place_navneform' ELSE 'place' END,
+         (CASE ce.tabel WHEN 'relation' THEN b.r->>'objekt_id' WHEN 'family_member' THEN b.r->>'family_id'
+                        WHEN 'fact_stedform' THEN b.r->>'navneform_id' ELSE b.r->>'sted_id' END)::bigint
+        WHERE ce.tabel IN ('relation','family_member','fact_stedform','fact','estate')
+       UNION ALL
+       SELECT 3, 'place', (b.r->>'godssted_id')::bigint WHERE ce.tabel = 'estate') AS v(nr, t, i)
+     WHERE ce.tabel IN ('person','estate','family','organisation','place','source','coat_of_arms','media','lineage','slaegt','haendelse',
+                        'fact','narrative','story','relation','assertion','conclusion','note','citation','fact_stedform','place_navneform',
+                        'family_member','person_external_id','person_slaegt_membership','person_lineage_membership')
+       AND b.r IS NOT NULL AND v.i IS NOT NULL
+  ), maal(t, i) AS MATERIALIZED (
+    SELECT 'fact', f.id FROM post JOIN public.fact f ON f.subjekt_id = post.i AND lower(f.subjekt_type) = post.t
+    UNION
+    SELECT 'relation', r.id FROM post JOIN public.relation r ON r.subjekt_id = post.i AND lower(r.subjekt_type) = post.t
+    UNION
+    SELECT 'relation', r.id FROM post JOIN public.relation r ON r.objekt_id = post.i AND lower(r.objekt_type) = post.t
+    UNION
+    SELECT 'place_navneform', n.id FROM post JOIN public.place_navneform n ON n.place_id = post.i AND post.t = 'place'
+    UNION
+    -- Slettede: alle de poster, rækken har stået på (et faktums sted er ikke en af dem).
+    SELECT henv.tab, henv.pk
+      FROM henv JOIN post ON post.i = henv.i AND post.t = henv.t
+      LEFT JOIN public.fact f ON henv.tab = 'fact' AND f.id = henv.pk
+      LEFT JOIN public.relation r ON henv.tab = 'relation' AND r.id = henv.pk
+      LEFT JOIN public.place_navneform n ON henv.tab = 'place_navneform' AND n.id = henv.pk
+     WHERE (henv.tab IN ('relation','place_navneform') OR (henv.tab = 'fact' AND henv.nr = 1))
+       AND f.id IS NULL AND r.id IS NULL AND n.id IS NULL
+  ), paastand(i) AS MATERIALIZED (
+    SELECT a.id FROM maal JOIN public.assertion a ON a.target_id = maal.i AND lower(a.target_type) = maal.t
+    UNION
+    SELECT henv.pk FROM henv JOIN maal ON maal.i = henv.i AND maal.t = henv.t LEFT JOIN public.assertion a ON a.id = henv.pk
+     WHERE henv.tab = 'assertion' AND a.id IS NULL
   ), saet(id) AS (
     (SELECT cs.id FROM post JOIN public.change_set cs ON cs.subjekt_type = post.t AND cs.subjekt_id = post.i
       WHERE post.findes
      UNION
-     SELECT h.change_set_id FROM private.historik_event_poster(NULL) h JOIN post ON post.t = h.post_type AND post.i = h.post_id
+     SELECT henv.cs FROM henv JOIN post ON post.i = henv.i AND post.t = henv.t WHERE henv.tab NOT IN ('citation','haendelse','fact_stedform')
+     UNION
+     SELECT henv.cs FROM henv JOIN maal ON maal.i = henv.i AND maal.t = henv.t WHERE henv.tab IN ('assertion','conclusion','note','fact_stedform')
+     UNION
+     SELECT henv.cs FROM henv JOIN paastand ON paastand.i = henv.i WHERE henv.tab = 'citation'
+     UNION
+     SELECT henv.cs FROM henv JOIN public.haendelse h ON h.id = henv.i JOIN post ON post.i = h.subjekt_id AND post.t = lower(h.subjekt_type)
+      WHERE henv.tab = 'haendelse'
+     UNION
+     SELECT ce.change_set_id
+       FROM public.change_event ce
+      CROSS JOIN LATERAL (VALUES (ce.foer),(ce.efter)) AS b(r)
+      CROSS JOIN LATERAL private.feed_pin_maal(b.r->>'kort_noegle') m
+       JOIN post ON post.t = m.typ AND post.i = m.id
+      WHERE ce.tabel = 'feed_pin' AND m.typ IN ('person','family')
      UNION
      SELECT ev.change_set_id FROM public.narrative n JOIN private.narrative_publication_event ev ON ev.narrative_id = n.id
       WHERE p_type = 'person' AND n.subjekt_type = 'person' AND n.subjekt_id = p_id)

@@ -16249,14 +16249,19 @@ BEGIN
   -- Task 2: spærringen af bogens udsagn. Oprindelseshjælperen er intern (DEFINER, fast search_path, ingen klient-EXECUTE);
   -- red_slet_relation afviser med RELATION_BOGENS_UDSAGN efter hjælperens svar; læsefunktionen er DEFINER, STABLE og kun
   -- for authenticated; red_sammenlaeg_estate peger ikke længere på at fjerne relationen.
-  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('private.relation_oprindelse(bigint)')
-        AND p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public, private']
-        AND strpos(p.prosrc,'red_tilfoej_ejerforhold')>0 AND strpos(p.prosrc,'Redaktør (ejerforhold)')>0)
-     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
-                 WHERE p.oid=to_regprocedure('private.relation_oprindelse(bigint)') AND x.privilege_type='EXECUTE'
-                   AND x.grantee IN (0,'anon'::regrole,'authenticated'::regrole,'service_role'::regrole)) THEN
-    RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — private.relation_oprindelse(bigint) mangler, afviger eller kan kaldes af klienterne';
-  END IF;
+  -- Reglen står ét sted (relationers_oprindelse); relation_oprindelse og læsefunktionen spørger den.
+  FOR v_r IN SELECT * FROM (VALUES
+      ('private.relationers_oprindelse(bigint[])', ARRAY['red_tilfoej_ejerforhold','Redaktør (ejerforhold)']),
+      ('private.relation_oprindelse(bigint)', ARRAY['private.relationers_oprindelse(ARRAY[p_relation_id])'])) AS t(f, tekster) LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure(v_r.f)
+          AND p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public, private']
+          AND NOT EXISTS (SELECT 1 FROM unnest(v_r.tekster) x WHERE strpos(p.prosrc,x)=0))
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                   WHERE p.oid=to_regprocedure(v_r.f) AND x.privilege_type='EXECUTE'
+                     AND x.grantee IN (0,'anon'::regrole,'authenticated'::regrole,'service_role'::regrole)) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: redaktion-etape1 — % mangler, afviger eller kan kaldes af klienterne', v_r.f;
+    END IF;
+  END LOOP;
   IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.red_slet_relation(bigint)')
         AND strpos(p.prosrc,'RELATION_BOGENS_UDSAGN: Bogens udsagn slettes ikke. Er det læst forkert, rettes det.')>0
         AND strpos(p.prosrc,'private.relation_oprindelse(p_relation_id)')>0
@@ -16265,6 +16270,7 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure('public.red_relation_oprindelse(bigint[])')
         AND p.prosecdef AND p.provolatile='s' AND p.proconfig=ARRAY['search_path=pg_catalog, public, private']
+        AND strpos(p.prosrc,'private.relationers_oprindelse(p_relation_ids)')>strpos(p.prosrc,'42501')
         AND pg_get_function_result(p.oid)='TABLE(relation_id bigint, oprindelse text)')
      OR has_function_privilege('anon','public.red_relation_oprindelse(bigint[])','EXECUTE')
      OR NOT has_function_privilege('authenticated','public.red_relation_oprindelse(bigint[])','EXECUTE') THEN

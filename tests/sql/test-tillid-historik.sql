@@ -540,6 +540,48 @@ BEGIN
 END
 $graenser_og_roller$;
 
+-- ---------- saet_for_post_facit: de fundne sæt er dem, historik_event_poster kender ----------
+-- Opslaget går fra posten til dens hændelser og har derfor sin egen udgave af reglerne. Her holdes det for hver post i
+-- loggen og i tabellerne op mod reglerne læst den anden vej: alle hændelsers poster.
+DO $saet_for_post_facit$
+DECLARE v_forskel text; v_antal int;
+BEGIN
+  -- Uden de slettede mål ville sammenligningen ikke prøve den svære del.
+  PERFORM pg_temp.th_lig((SELECT string_agg(DISTINCT ce.tabel, ' ' ORDER BY ce.tabel) FROM public.change_event ce
+    WHERE ce.op = 'DELETE' AND ce.tabel IN ('fact','relation','place_navneform','assertion','haendelse','citation')),
+    'assertion citation fact place_navneform relation', 'saet_for_post_facit (slettede mål)');
+  WITH RECURSIVE ep AS MATERIALIZED (
+    SELECT DISTINCT h.change_set_id AS cs, h.post_type AS t, h.post_id AS i FROM private.historik_event_poster(NULL) h
+  ), alle AS MATERIALIZED (
+    SELECT ep.t, ep.i FROM ep
+    UNION SELECT cs.subjekt_type, cs.subjekt_id FROM public.change_set cs WHERE cs.subjekt_id IS NOT NULL
+    UNION SELECT 'person', x.id FROM public.person x UNION SELECT 'estate', x.id FROM public.estate x UNION SELECT 'place', x.id FROM public.place x
+  ), post AS (
+    SELECT a.t, a.i, a.t AS pt, a.i AS pi, private.historik_post_findes(a.t, a.i) AS findes FROM alle a
+    UNION ALL
+    SELECT a.t, a.i, 'estate', e.id, true FROM alle a JOIN public.estate e ON a.t = 'place' AND a.i IN (e.sted_id, e.godssted_id)
+  ), facit(t, i, cs) AS (
+    (SELECT post.t, post.i, ep.cs FROM post JOIN ep ON ep.t = post.pt AND ep.i = post.pi
+     UNION
+     SELECT post.t, post.i, cs.id FROM post JOIN public.change_set cs ON cs.subjekt_type = post.pt AND cs.subjekt_id = post.pi WHERE post.findes
+     UNION
+     SELECT 'person', n.subjekt_id, ev.change_set_id FROM private.narrative_publication_event ev JOIN public.narrative n ON n.id = ev.narrative_id
+      WHERE n.subjekt_type = 'person')
+    UNION
+    SELECT facit.t, facit.i, f.id FROM facit JOIN public.change_set f ON f.reverterer_id = facit.cs
+  ), fundet AS (
+    SELECT a.t, a.i, h.change_set_id AS cs FROM alle a CROSS JOIN LATERAL private.historik_saet_for_post(a.t, a.i) h
+  )
+  SELECT string_agg(format('%s:%s sæt %s %s', coalesce(facit.t, fundet.t), coalesce(facit.i, fundet.i), coalesce(facit.cs, fundet.cs),
+           CASE WHEN fundet.cs IS NULL THEN 'mangler' ELSE 'er for meget' END), ', ') FILTER (WHERE facit.cs IS NULL OR fundet.cs IS NULL),
+         count(*) FILTER (WHERE facit.cs = fundet.cs)
+    INTO v_forskel, v_antal
+    FROM facit FULL JOIN fundet ON fundet.t = facit.t AND fundet.i = facit.i AND fundet.cs = facit.cs;
+  PERFORM pg_temp.th_lig(v_forskel, NULL, 'saet_for_post_facit');
+  IF v_antal < 50 THEN RAISE EXCEPTION 'TILLID_HISTORIK saet_for_post_facit: kun % fund at sammenligne', v_antal; END IF;
+END
+$saet_for_post_facit$;
+
 -- ---------- ingen_dataaendring: 20 kald ændrer hverken katalog, ændringssæt eller hændelser ----------
 CREATE FUNCTION pg_temp.th_tilstand() RETURNS text LANGUAGE sql AS $f$
   SELECT concat_ws('/',
