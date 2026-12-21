@@ -834,14 +834,23 @@ const UDELAD_STEDTYPER = ['land', 'region', 'relativ_henvisning'];
 export async function soegSteder(soeg: string, udeladId: string | null): Promise<StedHit[]> {
   const q = soeg.replace(/[%_,()*\\]/g, ' ').trim();
   if (!supabase || !q) return [];
-  let query = supabase.from('place').select('id,navn,type,foraelder:parent_id(navn)')
+  // place.parent_id har ingen fremmednøgle (schema.sql), så PostgREST kan ikke indlejre forælderen;
+  // forældrenes navne hentes i et separat opslag på id.
+  let query = supabase.from('place').select('id,navn,type,parent_id')
     .ilike('navn', `%${q}%`).or(`type.is.null,type.not.in.(${UDELAD_STEDTYPER.join(',')})`).order('navn').limit(20);
   if (udeladId) query = query.neq('id', Number(udeladId));
-  type Raa = { id: number; navn: string | null; type: string | null; foraelder?: { navn: string | null } | { navn: string | null }[] | null };
-  const rows = orThrow(await query, 'soegSteder') as unknown as Raa[] | null;
-  return (rows ?? []).map((r) => ({
+  type Raa = { id: number; navn: string | null; type: string | null; parent_id: number | null };
+  const rows = (orThrow(await query, 'soegSteder') ?? []) as Raa[];
+  const foraeldreIds = [...new Set(rows.map((r) => r.parent_id).filter((p): p is number => p != null))];
+  const foraeldre = new Map<number, string | null>();
+  if (foraeldreIds.length) {
+    const fr = (orThrow(await supabase.from('place').select('id,navn').in('id', foraeldreIds), 'soegSteder/foraeldre') ?? []) as
+      { id: number; navn: string | null }[];
+    for (const f of fr) foraeldre.set(f.id, f.navn);
+  }
+  return rows.map((r) => ({
     id: String(r.id), navn: r.navn || 'Uden navn', type: r.type,
-    foraelder: (Array.isArray(r.foraelder) ? r.foraelder[0]?.navn : r.foraelder?.navn) ?? null,
+    foraelder: r.parent_id == null ? null : foraeldre.get(r.parent_id) ?? null,
   }));
 }
 
