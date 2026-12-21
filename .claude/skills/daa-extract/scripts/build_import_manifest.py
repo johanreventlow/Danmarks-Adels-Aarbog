@@ -1503,6 +1503,8 @@ SKELET, SLETTES = "skelet", "slettes"
 KOERSEL_MAKS = 2_147_483_647  # R kræver et R-integer
 #: Tællinger, der altid står i expected_counts (R: base_counts); resten er klassens eget navn.
 BASIS_TAELLINGER = frozenset({"source_evidence", "person_creates", "canonical_delta"})
+#: Tællingen for klassen `relation_persona` hedder `relation_personas` i expected_counts (serverens og R's navn); bygges ikke her.
+RELATION_PERSONA_TAELLING = "relation_personas"
 _G, _A, _I = "import_godkendelse", "interpretation_accept", "identity_rule"
 _P, _F, _K, _SN, _SC, _FC, _FM = ("person_from_persona", "fact_create", "koen_rule", "spouse_name", "spouse_create",
                                    "family_create", "family_marriage")
@@ -1520,6 +1522,8 @@ TILLADTE_TAELLINGER = frozenset(frozenset(k) for k in (
     ("membership_create",), (_P, "membership_create"),
     (_G, _A, _P, _I, _F, _K, "membership_create", _SN, _SC, _FC, _FM),
     (_G, _A, _P, _I, _F, _K, _SN, _SC, _FC),
+    # Task 20g: relationspersonaerne (skelet) står alene i deres manifest; tællingen hedder som serverens (flertal).
+    (RELATION_PERSONA_TAELLING,),
 ))
 #: Designvalg 12: nøglekontrakten pr. klasse. `noegle_felter` er felterne i elementets nøgle (sorteret); en klasse uden
 #: afgørelse har navnefrie felter og nøgleformen ``<klasse>:<sha256>``.

@@ -1529,6 +1529,96 @@ test_that("R1 validerer membership_create-operationen og dens tællinger", {
   expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_COUNTS_INVALID")
 })
 
+# --- 7b L1b Task 20g: relation_persona (skelet) ------------------------------------------------------------------
+# Opdigtet fortolkningsnøgle; elementets id er relation-persona:<interpretation_key>, tællingen hedder relation_personas.
+relation_persona_manifest <- function(antal = 1L, counts = NULL) {
+  m <- import_manifest()
+  m$operationsklasse <- "skelet"
+  m$expected_counts <- if (is.null(counts)) list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L,
+                                                 relation_personas = antal) else counts
+  m$operations <- lapply(seq_len(antal), function(i) list(
+    element_id = paste0("relation-persona:testfortolkning-", i), dependency_class = "relation_persona",
+    element_key = paste0("relation_persona:", sha(letters[i])), predicate = "relation.marriage",
+    profile = "relation-persona-2018-20-v3", interpretation_key = paste0("testfortolkning-", i)))
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  m
+}
+
+test_that("R1 validerer relation_persona (skelet): nøgle, tælling og writertællinger", {
+  m <- relation_persona_manifest(2L)
+  expect_no_error(validate_reimport_manifest(m))
+  expect_identical(reimport_writer_expected_counts(m)$relation_personas, 2L)
+  expect_true(reimport_element_key_valid(paste0("relation_persona:", sha("a")), "relation_persona"))
+  expect_false(reimport_element_key_valid("relation_persona:xyz", "relation_persona"))
+  expect_false(reimport_element_key_valid(paste0("relation_personas:", sha("a")), "relation_persona"))
+  bad <- m
+  bad$operations[[1L]]$element_key <- "relation_persona:xyz"
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
+  # Samme nøgle to gange afvises.
+  bad <- m
+  bad$operations[[2L]]$element_key <- bad$operations[[1L]]$element_key
+  bad$manifest_content_sha256 <- reimport_manifest_content_sha256(bad)
+  expect_error(validate_reimport_manifest(bad), "REIMPORT_MANIFEST_ELEMENT_KEY_INVALID")
+})
+
+test_that("relation_persona-tællingen hedder relation_personas; ental, forkert antal og manglende tælling afvises", {
+  for (counts in list(
+    list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L, relation_persona = 1L),
+    list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L, relation_personas = 2L),
+    list(person_creates = 0L, source_evidence = 0L, canonical_delta = 0L))) {
+    expect_error(validate_reimport_manifest(relation_persona_manifest(1L, counts)), "REIMPORT_MANIFEST_COUNTS_INVALID")
+  }
+  # Tællingen uden operationer er også et brud.
+  m <- relation_persona_manifest(1L)
+  m$operations <- list()
+  m$manifest_content_sha256 <- reimport_manifest_content_sha256(m)
+  expect_error(validate_reimport_manifest(m), "REIMPORT_MANIFEST_COUNTS_INVALID")
+})
+
+test_that("relation_persona er skelet: koersel afvises, og slettes uden koersel afvises", {
+  m <- relation_persona_manifest(1L)
+  expect_null(m$koersel)
+  withkoersel <- m
+  withkoersel$koersel <- 2L
+  withkoersel$manifest_content_sha256 <- reimport_manifest_content_sha256(withkoersel)
+  expect_error(validate_reimport_manifest(withkoersel), "REIMPORT_MANIFEST_IMPORT_METADATA_INVALID")
+  slettes <- m
+  slettes$operationsklasse <- "slettes"
+  slettes$manifest_content_sha256 <- reimport_manifest_content_sha256(slettes)
+  expect_error(validate_reimport_manifest(slettes), "REIMPORT_MANIFEST_IMPORT_METADATA_INVALID")
+  # Uden import (ingen R1-metadata) afvises R1-nøglerne også.
+  uden_import <- m
+  uden_import$import <- NULL
+  uden_import$manifest_content_sha256 <- reimport_manifest_content_sha256(uden_import)
+  expect_error(validate_reimport_manifest(uden_import), "REIMPORT_MANIFEST_IMPORT_METADATA_INVALID")
+})
+
+test_that("relation_persona kalder red_apply_reimport_relation_persona og kræver en kvittering med hash", {
+  seen <- character()
+  sent <- NULL
+  m <- relation_persona_manifest(1L)
+  g <- import_gateway(m)
+  inner <- g$gateway$call
+  gateway <- list(call = function(name, ...) {
+    seen <<- c(seen, name)
+    if (identical(name, "relation_persona")) { sent <<- list(...)[[3L]]; return(list(result_receipt_sha256 = sha("c"))) }
+    inner(name, ...)
+  })
+  result <- execute_reimport(m, sha("e"), "dry-run", gateway)
+  expect_true("relation_persona" %in% seen)
+  expect_false("person_create" %in% seen)
+  # Payloaden er operationen uden runnerens felter.
+  expect_identical(sort(names(sent)), c("interpretation_key", "predicate", "profile"))
+  for (receipt in list(NULL, list(), list(result_receipt_sha256 = "xyz"), list(status = "oprettet"))) {
+    broken <- list(call = function(name, ...) {
+      if (identical(name, "relation_persona")) return(receipt)
+      inner(name, ...)
+    })
+    expect_error(execute_reimport(m, sha("e"), "dry-run", broken), "REIMPORT_WRITER_RELATION_PERSONA_RECEIPT_INVALID")
+  }
+})
+
 test_that("R1 tillader person_from_persona og membership_create i samme batch (medlemskab efter personens oprettelse)", {
   m <- import_manifest()
   m$operationsklasse <- "skelet"

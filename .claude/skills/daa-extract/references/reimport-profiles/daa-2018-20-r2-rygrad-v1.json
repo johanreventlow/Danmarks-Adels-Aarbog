@@ -63,7 +63,7 @@
           "sikker": "0.7",
           "gate_version": "import-gate-2"
         },
-        "relation_profile": "relation-persona-2018-20-v1",
+        "relation_profile": "relation-persona-2018-20-v3",
         "regler": {
           "accept": "pakke-accept-v1",
           "relationspersona_accept": "relationspersona-accept-v1",
