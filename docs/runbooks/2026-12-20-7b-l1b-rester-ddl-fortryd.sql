@@ -77,7 +77,7 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.gaeldende_kandidatkoersel(bigint)')
                      AND md5(prosrc) = '62ee4e173b710aa08d3b63109bdca2bf')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)')
-                     AND md5(prosrc) = '7e481d77820ef6d59fb57f313998eb93') THEN
+                     AND md5(prosrc) = 'e2a1474f8ed41bf838b90c3739ab0c46') THEN
     RAISE EXCEPTION 'L1B_RESTER_FORTRYD_TILSTAND: blokken import-l1b-rester er ikke (uændret) i basen — intet fortrudt' USING ERRCODE = '55000';
   END IF;
 END

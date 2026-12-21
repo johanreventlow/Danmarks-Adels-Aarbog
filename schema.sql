@@ -32535,7 +32535,8 @@ BEGIN
     IF v_event.operation IS DISTINCT FROM 'import_godkendelse' OR v_event.payload->>'authorized_payload_sha256' IS DISTINCT FROM v_payload_sha THEN
       RAISE EXCEPTION 'IMPORT_GODKENDELSE_DRIFT';
     END IF;
-    RETURN v_receipt;
+    -- Replay af samme element i samme batch: den gemte kvittering (hændelsens after_sha256), ikke den genberegnede status.
+    RETURN v_event.payload->'result_receipt';
   END IF;
   INSERT INTO private.reimport_event(batch_id,element_id,operation,payload,after_sha256)
   VALUES (p_batch_id,p_element_id,'import_godkendelse',

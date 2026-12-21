@@ -3394,6 +3394,8 @@ BEGIN
   RAISE NOTICE 'OK %',p_navn;
 END $$;
 CREATE TEMP TABLE tl_ctx(navn text PRIMARY KEY,v jsonb NOT NULL) ON COMMIT DROP;
+-- Hvert svar fra writeren (også ved flere kald i samme batch), så en replay kan sammenlignes med hændelsens kvittering.
+CREATE TEMP TABLE tl_svar(tryk text NOT NULL,nr integer NOT NULL,svar jsonb NOT NULL,PRIMARY KEY (tryk,nr)) ON COMMIT DROP;
 
 -- Posterne: hovedpost (ny_person) med en ægtefælle UDEN identitetsrække i basen. tl-b og tl-f er født 1850 (over dødsgrænsen 1800: kort kræves),
 -- tl-c skal bindes til en offentlig person, tl-e er allerede bundet af et menneske, tl-k er en ægtefælles egen hovedpost (K2), tl-l er hendes mand.
@@ -3446,6 +3448,7 @@ BEGIN
     PERFORM set_config('app.creation_import_element','import_godkendelse:'||pg_temp.rygrad_sha(p_tryk),true);
     FOR v_g IN 1..p_gange LOOP
       v_res:=public.red_apply_reimport_import_godkendelse(v_batch,v_element,p_payload);
+      INSERT INTO tl_svar VALUES (p_tryk,v_g,v_res);
     END LOOP;
     PERFORM public.red_finalize_import_batch(v_batch);
   EXCEPTION WHEN OTHERS THEN
@@ -3581,7 +3584,12 @@ BEGIN
   PERFORM pg_temp.tl_koer(v_imp,'tl-genbrug-ekstra-noegle',jsonb_set(v_p,'{dispositioner,0}',(v_p#>'{dispositioner,0}')||'{"x":1}'),'IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG');
   PERFORM pg_temp.tl_koer(v_imp,'tl-genbrug-anden-art',jsonb_set(v_p,'{dispositioner,0,art}','"slaegt"'),'IMPORT_GODKENDELSE_TILLAEG_ART');
   v_res:=pg_temp.tl_koer(v_imp,'tl-samme-batch',pg_temp.tl_payload(s,jsonb_build_array(pg_temp.tl_ny(s,'tl-d#1')),'t2'),NULL,p_gange=>2);
-  PERFORM pg_temp.rygrad_tjek('tillaeg_samme_batch_to_gange',v_res->>'status'='tillaeg_genbruger' AND pg_temp.tl_antal(v_imp)=v_n+1);
+  -- Codex-fund 5: replay af samme element i samme batch giver den gemte kvittering (tillaeg_oprettet), begge svar er hændelsens kvittering.
+  PERFORM pg_temp.rygrad_tjek('tillaeg_samme_batch_to_gange',v_res->>'status'='tillaeg_oprettet' AND pg_temp.tl_antal(v_imp)=v_n+1
+    AND (SELECT count(*) FROM tl_svar t JOIN private.reimport_event e
+           ON e.element_id='import-godkendelse:tillaeg-'||left(pg_temp.rygrad_sha('tl-samme-batch'),8) AND e.operation='import_godkendelse'
+          WHERE t.tryk='tl-samme-batch' AND t.svar=e.payload->'result_receipt'
+            AND e.after_sha256=private.reimport_canonical_json_sha256(t.svar))=2);
   -- Overskriver aldrig: samme nøgle med anden værdi mod et tidligere tillæg og mod en basisrække; kun en del af rækkerne står der.
   v_n:=pg_temp.tl_antal(v_imp);
   PERFORM pg_temp.tl_koer(v_imp,'tl-overskriv-tillaeg',pg_temp.tl_payload(s,jsonb_build_array(jsonb_set(pg_temp.tl_ny(s,'tl-a#1'),'{vaerdi}',
