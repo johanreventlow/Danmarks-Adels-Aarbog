@@ -24,8 +24,8 @@ dbf="${name}_f"; dbp="${name}_p"
 blok=redaktion-etape1
 
 # Testene, der skal være grønne på den opgraderede base (hver fil slutter med »OK <filnavn uden .sql>«). Task 2-9 føjer
-# deres nye testfiler til listen i samme commit.
-tests=(test-tillid-noegle test-tillid-spaerring test-kortredaktoer test-godser-fase1)
+# deres nye testfiler til listen i samme commit. »fil:gruppe« kører filen med -v gruppe=<gruppe> og kræver »OK <fil> <gruppe>«.
+tests=(test-tillid-noegle test-tillid-spaerring test-kortredaktoer test-godser-fase1 test-tillid-historik:find)
 
 # 0) Blokvagt: præcis ét BEGIN/END-par, blokken står sidst i db-migrations.sql uden egen transaktionsstyring, præcis én
 #    verify-enhed, og hver funktion i blokken står byte for byte ens i schema.sql.
@@ -112,9 +112,13 @@ echo "OK 3 blokken to gange, katalogparitet med frisk base, enheden grøn"
 
 # 4) Testene på den opgraderede base.
 for t in "${tests[@]}"; do
-  out=$(q "$dbp" -f "tests/sql/$t.sql" 2>&1) || { echo "$out" | tail -20 >&2; fail "$t fejlede på den opgraderede base"; }
-  grep -qx "OK $t" <<<"$out" || fail "$t nåede ikke sin OK-linje på den opgraderede base"
+  fil=${t%%:*}; gruppe=""; ok="OK $fil"
+  if [ "$fil" != "$t" ]; then gruppe=${t#*:}; ok="OK $fil $gruppe"; fi
+  # Variablen gives kun, når filen har grupper (bash 3.2: ingen tom matrix under set -u).
+  out=$(q "$dbp" ${gruppe:+-v "gruppe=$gruppe"} -f "tests/sql/$fil.sql" 2>&1) \
+    || { echo "$out" | tail -20 >&2; fail "$t fejlede på den opgraderede base"; }
+  grep -qx "$ok" <<<"$out" || fail "$t nåede ikke sin OK-linje på den opgraderede base"
 done
-echo "OK 4 ${#tests[@]} testfil(er) grønne på den opgraderede base"
+echo "OK 4 ${#tests[@]} test(s) grønne på den opgraderede base"
 
 echo "OK test-redaktion-etape1-upgrade ($dbf og $dbp)"
