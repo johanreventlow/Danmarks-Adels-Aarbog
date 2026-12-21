@@ -36,11 +36,12 @@ SHA_FORTRYD=c670b554dc37369765974b0de40ca10a25180afa20e58a30ee06e994e223b055
 SHA_ENHED=29006c0b9114f60a878bff081759c40b90c08d10f4fbe7ffba51257c943256e8
 SHA_MAAL=6ae0c1d344efb2ce01aec3b6f07909840a91dc04146009dc9e36f2c85e2541c7
 GRAENSE_KOPI=700     # ms, median: over det på prod-kopien stopper generalprøven før prod (grov sigte, maskinen er ikke prods)
+GRAENSE_BLOK=1000    # ms, selve blokken i generalprøven: over det stopper den; i prod kan netværket gøre tallet større
 GRAENSE_PROD=1000    # ms, median i --efter: over det merges PR 3 ikke, før det er rettet
 FRI_MB=2048          # mindste fri plads til generalprøven (målt behov: runbookens afsnit 3)
 
 KALD="zsh tools/redaktion-etape1-ddl/koer-blok.zsh"
-GPDB=''
+GPDB=''; GP_OK=0; HALV=''; RYDDET=0
 stop() { print -u2 -- "STOP $1: $2"; exit 1; }
 brug() { print -u2 "Brug: $KALD [--backup | --generalproeve <dumpfil> | --foer | --jeg-mener-det | --efter | fortryd-ddl [--jeg-mener-det]]"; exit 2; }
 
@@ -75,11 +76,23 @@ REPO=${0:A:h:h:h}
   || stop E1_CHECKOUT "scriptet ligger ikke i et checkout af repoet"
 T=$(mktemp -d)
 ryd_op() {
+  (( ! RYDDET )) || return 0
+  RYDDET=1
+  trap '' INT TERM HUP
   rm -rf "$T"
+  if [[ -n $HALV && -e $HALV ]]; then
+    mv -f "$HALV" "$HALV.ufuldstaendig"
+    print -- "HUSK: backuppen blev ikke færdig. Den halve fil hedder nu $HALV.ufuldstaendig og kan rumme oplysninger om nulevende. Brug den ikke"
+  fi
+  [[ $TILSTAND != generalproeve ]] || (( GP_OK )) || print -u2 -- "STOP generalproeve: prod er ikke rørt. Udrul IKKE. Vis linjerne${GPDB:+, og slet kopien}"
   [[ -z $GPDB ]] || print -- "HUSK: kopien $GPDB ligger stadig på maskinen og rummer oplysninger om nulevende. Slet den, når tallene er noteret:
 dropdb $GPDB"
 }
+# zsh kører ikke EXIT-fælden ved et signal, og heller ikke altid ved exit inde i en signalfælde; derfor kaldes ryd_op direkte.
+afbrudt() { ryd_op; trap - EXIT; exit $1; }
+faelder() { trap 'afbrudt 130' INT; trap 'afbrudt 143' TERM; trap 'afbrudt 129' HUP; }
 trap ryd_op EXIT
+faelder
 
 # --- 1. udtræk og SHA-256 (før enhver forbindelse); der køres kun de kontrollerede kopier -----------------------------------
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
@@ -135,6 +148,13 @@ chmod 700 "$UD"
 STEMPEL=$(date -u +%Y%m%d%H%M%S)
 P=(psql -X -q -At -v ON_ERROR_STOP=1 -v VERBOSITY=verbose)
 MILJOE=prod; (( TEST )) && MILJOE=testbase; [[ $TILSTAND != generalproeve ]] || MILJOE='lokal kopi'
+PRAEFIKS=daa-prod; (( TEST )) && PRAEFIKS=daa-test
+# Hvad der gælder efter et ukendt udfald. I generalprøven må teksten ikke sende nogen videre til en kommando mod prod.
+if [[ $TILSTAND == generalproeve ]]; then UKENDT='Det gælder kun kopien'; SE_EFTER='Det gælder kun kopien'
+else
+  UKENDT='UDFALD UKENDT — kør --foer, før noget køres igen (runbookens afsnit »Hvis noget går galt«)'
+  SE_EFTER='Blokken ER lagt på; kør den ikke igen, kør --efter'
+fi
 
 # Kun kendte linjeformer når terminalen: tal, OK-linjer, egne koder (deres tekst nævner kun funktioner og roller) og SQLSTATE.
 tal() { grep -E '^((MAAL|ANTAL) [A-Za-z0-9_.]+ -?[0-9]+([.][0-9]+)?( ms)?|OK .*)$' "$1" || true; }
@@ -182,24 +202,24 @@ maal() {  # <mærke> <grænse i ms>: maal.sql (sine egne to READ ONLY-transaktio
 transaktion() {  # <navn> <psql-argumenter…>: alt eller intet
   local navn=$1 ud=$UD/$1-$STEMPEL rc=0 t=$EPOCHREALTIME
   shift
-  trap "print -u2 'STOP E1_UDFALD_UKENDT: afbrudt under $navn. UDFALD UKENDT — kør --foer, før noget køres igen'; exit 1" INT TERM HUP
+  trap "print -u2 'STOP E1_UDFALD_UKENDT: afbrudt under $navn. $UKENDT'; afbrudt 1" INT TERM HUP
   "${P[@]}" -1 "${GRAENSER[@]}" "$@" -c "SELECT 'e1 sidste linje'" > $ud.txt 2> $ud.fejl.txt || rc=$?
-  trap - INT TERM HUP
+  faelder
   if (( rc )); then
     koder $ud.fejl.txt
     if tabt $rc $ud.fejl.txt; then
-      stop E1_UDFALD_UKENDT "forbindelsen gik tabt under $navn. UDFALD UKENDT — kør --foer, før noget køres igen (runbookens afsnit »Hvis noget går galt«)"
+      stop E1_UDFALD_UKENDT "forbindelsen gik tabt under $navn. $UKENDT"
     fi
     stop E1_RULLET_TILBAGE "$navn er IKKE gennemført; hele transaktionen er rullet tilbage, og intet er ændret (udskrift $ud.fejl.txt)"
   fi
-  grep -qx 'e1 sidste linje' $ud.txt || stop E1_UDFALD_UKENDT "$navn nåede ikke sin sidste linje. UDFALD UKENDT — kør --foer"
+  grep -qx 'e1 sidste linje' $ud.txt || stop E1_UDFALD_UKENDT "$navn nåede ikke sin sidste linje. $UKENDT"
   tal $ud.txt
   print "MAAL ${navn//-/_}_hele_turen $(printf '%.0f' $(( (EPOCHREALTIME - t) * 1000 ))) ms"
 }
 laeg_paa() {  # <navn>: foer.sql, blokken og verify-enheden i én transaktion
   slut_tid blok
   transaktion $1 -f $T/foer.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/enhed.sql
-  grep -qF 'OK: redaktion-etape1 — ' $UD/$1-$STEMPEL.fejl.txt || stop E1_OK_MANGLER "blokken ER lagt på, men verify-enhedens OK-linje mangler; kør den ikke igen, kør --efter"
+  grep -qF 'OK: redaktion-etape1 — ' $UD/$1-$STEMPEL.fejl.txt || stop E1_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
 }
 rul_tilbage() {  # <navn>: tilbagerulningen og foer.sql i én transaktion
   slut_tid fortryd
@@ -211,6 +231,11 @@ rul_tilbage() {  # <navn>: tilbagerulningen og foer.sql i én transaktion
 case $TILSTAND in
   foer)
     laes foer $T/foer.sql 'OK foer: ' || stop E1_FOER "før-målingen er ikke grøn; intet er ændret (udskrift $UD/foer-$STEMPEL.fejl.txt)"
+    # Er der gemt noget siden den nyeste backup? Tallene fra --backup står i <dumpfil>.antal.
+    a=($UD/$PRAEFIKS-*-foer-redaktion-etape1.dump.antal(NOn))
+    if (( ! $#a )) || [[ ! -f ${a[1]%.antal} ]]; then print "BEMÆRK E1_INGEN_BACKUP: der er ingen backup fra --backup; tag en, før blokken lægges på"
+    elif cmp -s $a[1] <(grep '^ANTAL change_' $UD/foer-$STEMPEL.txt); then print "OK backup_passer: der er ikke gemt noget siden ${${a[1]:t}%.antal}"
+    else print "BEMÆRK E1_NYE_DATA: der er gemt noget siden ${${a[1]:t}%.antal}; tag en ny backup, før blokken lægges på"; fi
     ;;
 
   deploy)
@@ -233,14 +258,18 @@ case $TILSTAND in
     ;;
 
   backup)
-    f=$UD/daa-prod-$STEMPEL-foer-redaktion-etape1.dump
-    [[ $MILJOE == prod ]] || f=$UD/daa-test-$STEMPEL-foer-redaktion-etape1.dump
+    f=$UD/$PRAEFIKS-$STEMPEL-foer-redaktion-etape1.dump
     dump_major=$(pg_dump --version | awk '{split($3, v, "."); print v[1]}')
     (( dump_major >= SRV_MAJOR )) || stop E1_BACKUP "pg_dump er version $dump_major, serveren $SRV_MAJOR — installér PostgreSQL $SRV_MAJOR's klient"
     [[ $MILJOE != prod || "${PGPORT:-5432}" == 5432 ]] || stop E1_BACKUP "backup kræver Supabases session pooler (port 5432)"
-    pg_dump -Fc -f "$f" 2> $UD/backup-$STEMPEL.fejl.txt || stop E1_BACKUP "pg_dump fejlede; der er ingen backup (udskrift $UD/backup-$STEMPEL.fejl.txt)"
+    antal=$("${P[@]}" -1 -c 'SET TRANSACTION READ ONLY' -c "SELECT 'ANTAL change_set ' || count(*) FROM public.change_set" \
+      -c "SELECT 'ANTAL change_event ' || count(*) FROM public.change_event" 2> $UD/backup-$STEMPEL.fejl.txt) || stop E1_BACKUP "kan ikke tælle ændringssæt; der er ingen backup (udskrift $UD/backup-$STEMPEL.fejl.txt)"
+    HALV=$f
+    pg_dump -Fc -f "$f" 2>> $UD/backup-$STEMPEL.fejl.txt || stop E1_BACKUP "pg_dump fejlede; der er ingen backup (udskrift $UD/backup-$STEMPEL.fejl.txt)"
     pg_restore -l "$f" > /dev/null 2>> $UD/backup-$STEMPEL.fejl.txt || stop E1_BACKUP "dumpet kan ikke læses igen; brug det ikke"
+    HALV=''
     chmod 600 "$f"
+    print -r -- "$antal" > $f.antal
     print "OK backup: $f"
     print "ANTAL backup_byte $(stat -f %z "$f")"
     print "OK backup_sha256: $(sha "$f")"
@@ -259,9 +288,12 @@ case $TILSTAND in
     print "ANTAL fri_disk_mb $fri"
     (( fri >= FRI_MB )) || stop E1_GP_PLADS "generalprøven kræver mindst $FRI_MB MB fri disk; intet kørt"
 
-    navn=e1_gp_$STEMPEL
-    createdb $navn 2> $UD/gp-createdb-$STEMPEL.fejl.txt || stop E1_GP_KOPI "kan ikke oprette $navn"
-    GPDB=$navn; export PGDATABASE=$navn
+    navn=e1_gp_$STEMPEL; (( ! TEST )) || navn=e1_gptest_$STEMPEL
+    # Navnet vises og huskes, før kopien oprettes, så en afbrudt prøve altid fortæller, hvad der skal slettes.
+    print "OK kopi_navn: $navn"
+    GPDB=$navn
+    createdb $navn 2> $UD/gp-createdb-$STEMPEL.fejl.txt || { GPDB=''; stop E1_GP_KOPI "kan ikke oprette $navn"; }
+    export PGDATABASE=$navn
     # En fejl må ikke skrive data fra kopien i den lokale Postgres-log, hverken teksten eller sætningen. Gælder fra næste forbindelse.
     for g in log_min_messages=panic log_min_error_statement=panic log_statement=none log_min_duration_statement=-1 log_min_duration_sample=-1 \
              log_duration=off log_transaction_sample_rate=0 log_parameter_max_length_on_error=0; do
@@ -273,7 +305,11 @@ case $TILSTAND in
     # Et Supabase-dump giver fejl i Supabases egne skemaer (9 den 20/12), og pg_restore slutter da med en fejlkode. Det er kun en
     # fejl, når den rører public eller private. »COPY failed« nævner tabellen uden skema og slås derfor op.
     f=$UD/gp-restore-$STEMPEL.fejl.txt
-    pg_restore --no-owner -d $navn "$DUMP" > /dev/null 2> $f || true
+    rc=0
+    LC_ALL=C pg_restore --no-owner -d $navn "$DUMP" > /dev/null 2> $f || rc=$?
+    # 0 = ingen fejl; 1 med linjen »errors ignored on restore« = nået til ende. Et dræbt pg_restore slutter også med 1, men uden den.
+    (( rc == 0 )) || { (( rc == 1 )) && grep -q '^pg_restore: warning: errors ignored on restore: ' $f; } \
+      || stop E1_GP_RESTORE "kopien er ikke hel: pg_restore nåede ikke til ende, exit $rc (udskrift $f)"
     print "ANTAL restore_fejl $(grep -c '^pg_restore: error:' $f || true)"
     ! grep -qE '(^|[^A-Za-z0-9_])"?(public|private)"?\."?[a-z_]' $f || stop E1_GP_RESTORE "kopien er ikke hel: en fejl rører public eller private (udskrift $f)"
     for tb in $(grep -oE 'COPY failed for table "[a-z0-9_]+"' $f | cut -d'"' -f2 | sort -u); do
@@ -296,7 +332,14 @@ case $TILSTAND in
     enhed -gp2 || stop E1_GP "verify-enheden er ikke grøn efter blok, tilbagerulning og blok"
     print "ANTAL kopi_mb_efter $("${P[@]}" -c "SELECT pg_database_size(current_database()) / 1048576")"
     [[ -z $SKAEV ]] || print "BEMÆRK E1_TAL: ikke 0: ${SKAEV}— det hindrer ikke PR 2, men tallene afgøres før PR 3 (runbookens afsnit 3)"
-    [[ -z $LANGSOM ]] || stop E1_LANGSOM "over $GRAENSE_KOPI ms på kopien: ${LANGSOM}— udrul IKKE; historikken skal gøres hurtigere først"
-    print "OK generalproeve: alle trin er grønne, og historikken er under $GRAENSE_KOPI ms"
+    gp=($UD/gp-(blok|fortryd|blok-igen)-$STEMPEL.txt)
+    laase=$(cat $gp | grep '^ANTAL laas_' | grep -vxE 'ANTAL laas_[A-Za-z]+_change_set 1' | sort -u | awk '{printf "%s  ", $2}' || true)
+    blok=$(cat $gp | LC_ALL=C awk -v g=$GRAENSE_BLOK '$1=="MAAL" && $2=="blok" && $3+0 > g {printf "%s ms  ", $3}')
+    [[ -z $laase ]] || print -u2 "STOP E1_LAASE: andre tabeller end change_set er låst til COMMIT: $laase"
+    [[ -z $blok ]] || print -u2 "STOP E1_BLOK_LANGSOM: blokken tog over $GRAENSE_BLOK ms på kopien: $blok"
+    [[ -z $LANGSOM ]] || print -u2 "STOP E1_LANGSOM: over $GRAENSE_KOPI ms på kopien: ${LANGSOM}— historikken skal gøres hurtigere først"
+    [[ -z $laase$blok$LANGSOM ]] || exit 1
+    GP_OK=1
+    print "OK generalproeve: alle trin er grønne; blokken er under $GRAENSE_BLOK ms, låser kun change_set, og historikken er under $GRAENSE_KOPI ms"
     ;;
 esac

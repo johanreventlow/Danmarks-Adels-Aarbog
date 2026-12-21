@@ -76,4 +76,4 @@ tests/sql/maal-historik-syntetisk.sql | måling, ikke test; køres lokalt og i g
 tools/redaktion-etape1-ddl/maal.sql | måling, ikke test; køres lokalt og i generalprøven. Læser kun og udskriver kun tal
 
 # Redaktion etape 1 (#552): prod-scriptets lokale prøve.
-tools/redaktion-etape1-ddl/proev-lokalt.sh | prøver koer-blok.zsh fra ende til anden (argumenter, SHA, før-måling med ni afvigelser, backup, generalprøve, udrulning, efterkontrol, tilbagerulning) på syntetiske baser, der ejes af postgres med prods standardrettigheder. Kræver zsh, macOS (stat -f) og en lokal superbruger over unix-socket, og efterlader seks baser. Grøn lokalt 21/12 (OK proev-lokalt)
+tools/redaktion-etape1-ddl/proev-lokalt.sh | prøver koer-blok.zsh fra ende til anden (argumenter, SHA, før-måling med ni afvigelser, backup, generalprøve også afbrudt, udrulning, efterkontrol, tilbagerulning) på syntetiske baser, der ejes af postgres med prods standardrettigheder. Kræver zsh, macOS (stat -f) og en lokal superbruger over unix-socket, og efterlader to kildebaser, som genbruges med samme præfiks, og ti e1_gptest_-baser pr. kørsel. Grøn lokalt 21/12 (OK proev-lokalt)

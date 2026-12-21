@@ -11,6 +11,12 @@ handling i Redaktionen en ændring kom fra, og sige nej, når nogen prøver at s
 Alle kommandoer køres i dit eget Terminal-vindue, stående i det checkout, som PR'en er godkendt fra. Kør én kommando ad gangen,
 og læs svaret, før du går videre. Scriptet viser kun tal, OK-linjer og koder. Står der `STOP`, så gå til afsnit 5.
 
+Begynd med at gå til mappen. Gør det igen, hvis du åbner et nyt vindue.
+
+```sh
+cd /Users/johanreventlow/TypeScript/danmarksadelsaarbog/.claude/worktrees/redaktion-etape1-design
+```
+
 **Send aldrig filerne i `~/.private/redaktion-etape1/` til nogen eller ind i en chat.** De kan rumme oplysninger om nulevende.
 Det, scriptet skriver på skærmen, må du gerne dele.
 
@@ -42,7 +48,7 @@ zsh tools/redaktion-etape1-ddl/koer-blok.zsh --backup
 ```
 
 Kommandoen læser kun. Notér linjerne `OK backup` og `OK backup_sha256`; de skal i §101 til sidst. Den skriver også næste kommando
-med filens navn i.
+med filens navn i. Går den i stykker undervejs, får den halve fil navnet `….ufuldstaendig`. Brug den ikke; tag en ny backup.
 
 ## 3. Generalprøve på din egen maskine
 
@@ -53,28 +59,30 @@ hastigheden, tilbagerulning og ændringen igen. Prod røres ikke. Kopiér komman
 zsh tools/redaktion-etape1-ddl/koer-blok.zsh --generalproeve ~/.private/redaktion-etape1/daa-prod-<tid>-foer-redaktion-etape1.dump
 ```
 
-**Diskplads:** regn med ca. 170 MB, og hav mindst 2 GB fri. Scriptet stopper selv under 2 GB.
+**Diskplads:** regn med op til ca. 300 MB, og hav mindst 2 GB fri. Scriptet stopper selv under 2 GB.
 
 | | Målt på den syntetiske prøve | Ventet for prod |
 |---|---|---|
 | Databasen, der tages backup af | 69 MB | 147 MB |
 | Backupfilen | 6 MB | ca. 22 MB (som 20/12) |
 | Den lokale kopi | 59 MB, og stadig 59 MB til sidst | højst ca. 147 MB |
-| Disken i alt under prøven | 59-78 MB | ca. 150 MB |
+| Disken i alt under prøven | 59-116 MB | 150-250 MB |
 
 Resten af de 2 GB er luft til Postgres' egne arbejdsfiler, som kan fylde op til 1 GB.
 
-**Se på disse linjer:**
+**Du skal kun se på slutningen.** Scriptet holder selv tallene op mod grænserne:
+- Står der `OK generalproeve`, er alt i orden. Står der også `BEMÆRK E1_TAL`, så se nedenfor.
+- Står der `STOP`, må ændringen ikke udrulles. Prod er ikke rørt.
 
-| Linje | Skal være |
+Det kontrollerer scriptet:
+
+| Linje | Grænse |
 |---|---|
-| `ANTAL restore_fejl` | Et lille tal er i orden (9 den 20/12): Supabases egne dele findes ikke på din maskine. Rører en fejl vores data, stopper scriptet selv |
-| `OK foer` | Skal stå der. `ANTAL change_set` og `ANTAL change_event` skal være som i prod (afsnit 4, trin 1) |
-| `MAAL blok` | Under 1000 ms. Er den over, så stop, og vis tallet |
-| `ANTAL laas_…` | Må kun nævne `change_set` |
-| `MAAL historik_…_median` | Alle under **700 ms**. Ellers stopper scriptet med `E1_LANGSOM`, og ændringen må ikke udrulles |
-| `ANTAL uden_subjekt_ufundet`, `ANTAL handling_flere_poster`, `ANTAL handling_faa_poster_…` | 0. Ellers skriver scriptet `BEMÆRK E1_TAL`; se nedenfor |
-| `OK tilbagerulning` og `OK generalproeve` | Skal stå der |
+| `ANTAL restore_fejl` | Et lille tal er i orden (9 den 20/12): Supabases egne dele findes ikke på din maskine. Rører en fejl vores data, eller bliver indlæsningen ikke færdig, kommer `STOP E1_GP_RESTORE` |
+| `MAAL blok` | Højst 1000 ms, ellers `STOP E1_BLOK_LANGSOM` |
+| `ANTAL laas_…` | Må kun nævne `change_set`, ellers `STOP E1_LAASE` |
+| `MAAL historik_…_median` | Højst **700 ms**, ellers `STOP E1_LANGSOM` |
+| `ANTAL uden_subjekt_ufundet`, `ANTAL handling_flere_poster`, `ANTAL handling_faa_poster_…` | 0, ellers `BEMÆRK E1_TAL`; se nedenfor |
 
 **De 700 ms** er et groft skøn, fordi din maskine ikke er prods. Det rigtige krav er 1 sekund og måles i prod bagefter. Kommer
 `E1_LANGSOM`, går opgaven tilbage til udvikling (Task 9: måske et indeks). Så kommer der en ny version med nye kontroltal og en ny
@@ -90,10 +98,17 @@ også passer til de rigtige: er alle medianer under 700 ms, bliver de stående. 
 - `uden_subjekt_ufundet`: nogle ændringer kan ikke findes under nogen post, så historikken ville mangle dem.
 
 **Når du har noteret tallene, sletter du kopien.** Den rummer oplysninger om nulevende, og der ligger allerede ni ældre prod-kopier i
-karantæne. Scriptet skriver kommandoen med det rigtige navn som sidste linje, også når prøven stopper undervejs. Den ser sådan ud:
+karantæne. Scriptet skriver kommandoen med det rigtige navn som sidste linje, også når prøven stopper, eller du afbryder den med Ctrl-C.
+Navnet står også i linjen `OK kopi_navn`, før indlæsningen begynder. Kommandoen ser sådan ud:
 
 ```sh
 dropdb e1_gp_<tid>
+```
+
+Nåede du at lukke vinduet, viser denne kommando navnene på de kopier, der ligger der. (Navne med `e1_gptest_` er opdigtede prøvedata.)
+
+```sh
+psql -X -At -d postgres -c "SELECT datname FROM pg_database WHERE datname ~ '^e1_gp_[0-9]'"
 ```
 
 Går en måling galt, kunne Postgres skrive id'er fra databasen i sin egen log på din maskine. Scriptet slår den logning fra på kopien,
@@ -112,8 +127,8 @@ sekunder.
 zsh tools/redaktion-etape1-ddl/koer-blok.zsh --foer
 ```
 
-Den skal slutte med `OK foer`. Er `ANTAL change_set` eller `ANTAL change_event` steget siden backuppen, har nogen gemt noget. Så tag en ny
-backup (afsnit 2). Generalprøven behøver du ikke gentage for det.
+Den skal skrive `OK foer` og derefter `OK backup_passer`. Står der i stedet `BEMÆRK E1_NYE_DATA`, har nogen gemt noget siden backuppen, og
+ved `BEMÆRK E1_INGEN_BACKUP` mangler den helt. Så tag en ny backup (afsnit 2). Generalprøven behøver du ikke gentage for det.
 
 **Trin 2.** Læg ændringen på prod.
 
@@ -122,6 +137,7 @@ zsh tools/redaktion-etape1-ddl/koer-blok.zsh --jeg-mener-det
 ```
 
 Den skal slutte med `OK udrulning`. Før-måling, ændring og kontrol sker samlet: går én af dem galt, er intet ændret.
+`MAAL blok` må gerne være større her end i generalprøven. Grænsen på 1000 ms gælder kun dér; i prod tæller turen over nettet med.
 
 **Trin 3.** Kontrollér og mål i prod. Kommandoen læser kun.
 
@@ -149,24 +165,29 @@ ville afvise eller overskrive to funktioner, der nu er ændret (`red_publicer_ud
 
 ## 5. Hvis noget går galt
 
-Scriptet skriver `FEJL` og `STOP` med en kode. Find koden her, oppefra:
+**Stopper `--generalproeve`, uanset kode: prod er ikke rørt. Udrul ikke, vis linjerne, og slet kopien.** Resten af afsnittet gælder så ikke.
+
+Ellers: scriptet skriver `FEJL` og `STOP` med en kode. Find koden her, oppefra. Står den der ikke, så stop, og vis linjerne.
 
 | Kode | Hvad er sket | Hvad gør du |
 |---|---|---|
-| `E1_RULLET_TILBAGE` med `FEJL SQLSTATE 55P03` | Nogen brugte tabellen. Intet er ændret | Vent et minut, og kør samme kommando igen. Sker det tre gange, så stop og spørg |
+| `E1_RULLET_TILBAGE` eller `E1_FOER` med `FEJL SQLSTATE 55P03` | Nogen brugte tabellen. Intet er ændret | Vent et minut, og kør samme kommando igen. Sker det tre gange, så stop og spørg |
 | `E1_FOER_BLOK_FINDES` | Ændringen ligger der allerede, og intet nyt er sket | Kør `--efter` (afsnit 4, trin 3) |
 | En anden `E1_FOER_…` | Prod står ikke, som ændringen forventer. Koden nævner funktionen. Intet er ændret | Stop, og vis linjerne. Kør ikke igen |
 | `E1_RULLET_TILBAGE` med en anden `FEJL` | Intet er ændret | Stop, og vis linjerne |
 | `E1_UDFALD_UKENDT` | Forbindelsen røg, så vi ved ikke, om ændringen nåede frem | Se nedenfor |
 | `E1_SHA` | Filerne er ikke dem, der blev godkendt. Intet er kørt | Stop. Du står nok i et forkert checkout |
+| `E1_CHECKOUT`, `E1_UDTRAEK` | Scriptet kan ikke finde sine filer, eller de er ikke hele. Intet er kørt | Kør `cd`-linjen øverst igen. Hjælper det ikke, så stop og spørg |
+| `E1_TESTFLAG`, `E1_IKKE_LOKAL` | Vinduet har en indstilling, der hører til prøverne eller til en anden database. Intet er kørt | Åbn et nyt Terminal-vindue, kør `cd`-linjen, og prøv igen |
 | `E1_FORBINDELSE` | Ingen forbindelse til databasen. Intet er kørt | Tjek netværket, og prøv igen |
-| `E1_BACKUP` | Der er ingen brugbar backup | Udrul ikke, før en backup er lykkedes |
+| `E1_BACKUP` | Der er ingen brugbar backup. En halv fil hedder nu `….ufuldstaendig` | Udrul ikke, før en backup er lykkedes |
 | `E1_EFTER` | Kontrollen eller målingen i prod stoppede. Intet er ændret af den | Vis linjerne. Merge ikke |
 | `E1_OK_MANGLER` | Ændringen er lagt på, men kontrollen svarede ikke | Kør `--efter` |
-| `E1_LANGSOM`, `E1_GP…` | Generalprøven stoppede. Prod er ikke rørt | Udrul ikke. Vis linjerne, og slet kopien |
-| `E1_GP_ROLLER` | Din lokale Postgres mangler en rolle (alle fire fandtes 21/12) | `createuser --no-login <rolle>` for den, der mangler |
 
-**Ved `E1_UDFALD_UKENDT`** kører du før-målingen:
+Siger generalprøven `E1_GP_ROLLER`, mangler din lokale Postgres en rolle (alle fire fandtes 21/12). Opret den med
+`createuser --no-login <rolle>`, og kør generalprøven igen.
+
+**Ved `E1_UDFALD_UKENDT` fra `--jeg-mener-det`** kører du før-målingen:
 
 ```sh
 zsh tools/redaktion-etape1-ddl/koer-blok.zsh --foer
@@ -221,6 +242,7 @@ zsh tools/redaktion-etape1-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det
 - **Standardretten i prod:** nye funktioner i `public`, som `postgres` opretter, får EXECUTE til `service_role`. Blokken og
   tilbagerulningen lukker selv for den. Generalprøven giver kopien samme standardret, fordi den ikke følger med til den lokale bruger.
 - **Prøvet lokalt 21/12** på en syntetisk base, der ejes af `postgres` (ikke superbruger) med den standardret: alle trin ovenfor, ni
-  afvigelser i før-målingen, en låst tabel, en mistet forbindelse, en ufuldstændig kopi og en for lav grænse. Blokken tog 14-27 ms og
+  afvigelser i før-målingen, en låst tabel, en mistet forbindelse, Ctrl-C under indlæsning, blok og måling, en rød verify-enhed, en halv
+  backup, en ufuldstændig kopi og brudte grænser. Blokken tog 14-27 ms og
   hele transaktionen 56-86 ms uden netværk; højeste historikmedian var 264 ms.
 - **Ikke prøvet:** forbindelsen til prod og et rigtigt Supabase-dump. Scriptet læser `~/.Renviron` som L1b's script, der har kørt i prod.
