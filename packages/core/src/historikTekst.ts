@@ -73,51 +73,93 @@ function ændring(l: HistorikLinje, bool: boolean): string {
   return '';
 }
 
+/** Felter, der er rækkens eget navn: ved oprettelse og sletning er værdien nok. */
+const EGET_NAVN: ReadonlySet<string> = new Set(['navn', 'titel', 'navneform']);
+
+const verbum = (l: HistorikLinje): string => (l.op === 'INSERT' ? 'Tilføjede' : l.op === 'DELETE' ? 'Slettede' : 'Rettede');
+const erForbindelse = (l: HistorikLinje): boolean => l.slags === 'relation' || l.slags === 'familie';
+/** Forbindelsens modpart og rolle, så vidt de er kendt. */
+const hvem = (...dele: Array<string | null>): string => dele.filter((x) => x !== null).join(', ');
+
 export function historikLinje(l: HistorikLinje): string {
   const noun = emne(l);
   if (noun === null) return 'Ændring';
-  const verbum = l.op === 'INSERT' ? 'Tilføjede' : l.op === 'DELETE' ? 'Slettede' : 'Rettede';
-  const sted = l.slags === 'sted' && (l.felt === 'lat' || l.felt === 'lon') && l.op === 'UPDATE';
-  if (sted) return 'Flyttede punktet på kortet';
-  if (l.slags === 'tekst' && l.felt === 'tekst') return 'Tekst ændret';
+  if (l.slags === 'sted' && (l.felt === 'lat' || l.felt === 'lon') && l.op === 'UPDATE') return 'Flyttede punktet på kortet';
   if (l.slags === 'person' && l.felt === 'staged' && l.op === 'UPDATE' && l.foer === 'true' && l.efter === 'false') return 'Publicerede personen';
-
-  // Selve rækken (værdien, forbindelsen): felt er målets eget navn.
-  const identitet = l.om !== null && l.felt === l.om;
-  if (l.slags === 'oplysning' && identitet) {
-    if (l.op === 'INSERT') return l.efter !== null ? `${verbum} ${noun}: ${l.efter}` : `${verbum} ${noun}`;
-    if (l.op === 'DELETE') return l.foer !== null ? `${verbum} ${noun}: ${l.foer}` : `${verbum} ${noun}`;
-    if (l.foer !== null && l.foer === l.efter) return `Rettede kilden til ${noun}`;
-    if (l.foer !== null && l.efter !== null) return `Rettede ${noun}: ${l.foer} → ${l.efter}`;
-    const d = ændring(l, false);
-    return d ? `Rettede ${noun} (${d})` : `Rettede ${noun}`;
+  if (l.felt === 'tekst') return tekstLinje(l, noun);
+  // Selve rækken (værdien, forbindelsen): felt er målets eget navn. Alt andet er en kolonne på den.
+  if (l.om !== null && l.felt === l.om) {
+    if (l.slags === 'oplysning') return oplysningRaekke(l, noun);
+    if (erForbindelse(l)) return forbindelseRaekke(l, noun);
   }
-  if ((l.slags === 'relation' || l.slags === 'familie') && identitet && l.op !== 'UPDATE') {
-    const hvem = [l.modpart, l.om].filter((x): x is string => x !== null).join(', ');
-    return hvem ? `${verbum} ${noun}: ${hvem}` : `${verbum} ${noun}`;
-  }
-
-  if (l.felt === 'tekst') return `${verbum} ${noun}: tekst ændret`;
-  const feltNavn = HISTORIK_FELTNAVN[l.felt];
-  if (feltNavn === undefined) return `Ændring af ${noun}`;
-
-  // Et felt på et mål: en forbindelse nævnes med sin modpart og rolle, når de er kendt.
-  let hvad = l.slags === 'person' ? feltNavn : `${noun}, ${feltNavn}`;
-  if ((l.slags === 'relation' || l.slags === 'familie') && (l.modpart !== null || l.om !== null)) {
-    hvad = `${noun} (${[l.modpart, l.om].filter((x) => x !== null).join(', ')}), ${feltNavn}`;
-  }
-  if (l.slags === 'oplysning') hvad = `${noun}, ${feltNavn}`;
-  const d = ændring(l, true);
-  return d ? `${verbum} ${hvad}: ${d}` : `${verbum} ${hvad}`;
+  return kolonne(l, noun);
 }
 
-function saetSaetning(s: HistorikSaet): string {
-  if (s.tekstpublicering.length > 0) {
-    const t = s.tekstpublicering[0].event_type;
-    if (t === 'reversal') return 'Publicering af tekst fortrudt';
-    if (t.startsWith('withdraw')) return 'Tekst taget ned';
-    return 'Tekst publiceret';
+/** Intet at vise ud over, at der er en tekst: »ændret« passer kun ved UPDATE. */
+function tekstLinje(l: HistorikLinje, noun: string): string {
+  if (l.slags === 'tekst') return l.op === 'INSERT' ? 'Tekst tilføjet' : l.op === 'DELETE' ? 'Tekst slettet' : 'Tekst ændret';
+  const navne = erForbindelse(l) ? hvem(l.modpart, l.om) : '';
+  if (l.op === 'UPDATE') return `${verbum(l)} ${noun}${navne ? ` (${navne})` : ''}: tekst ændret`;
+  return `${verbum(l)} ${noun}${navne ? `: ${navne}` : ''}`;
+}
+
+function oplysningRaekke(l: HistorikLinje, noun: string): string {
+  if (l.op !== 'UPDATE') {
+    const v = l.op === 'INSERT' ? l.efter : l.foer;
+    return v !== null ? `${verbum(l)} ${noun}: ${v}` : `${verbum(l)} ${noun}`;
   }
+  if (l.foer !== null && l.foer === l.efter) return `Rettede kilden til ${noun}`;
+  if (l.foer !== null && l.efter !== null) return `Rettede ${noun}: ${l.foer} → ${l.efter}`;
+  const d = ændring(l, false);
+  return d ? `Rettede ${noun} (${d})` : `Rettede ${noun}`;
+}
+
+/** Ved en flytning er modparten selv værdien; så nævnes den ikke også i parentesen. */
+function forbindelseRaekke(l: HistorikLinje, noun: string): string {
+  const navne = hvem(l.modpart, l.om);
+  if (l.op !== 'UPDATE') {
+    const v = l.op === 'INSERT' ? l.efter : l.foer;
+    const tillæg = v !== null && v !== l.modpart ? ` (${v})` : '';
+    return `${verbum(l)} ${noun}: ${navne}${tillæg}`;
+  }
+  if (l.foer !== null && l.foer === l.efter) return `Rettede kilden til ${noun} (${navne})`;
+  const d = ændring(l, false);
+  if (!d) return `Rettede ${noun} (${navne})`;
+  const gentaget = l.modpart === l.foer || l.modpart === l.efter;
+  return `Rettede ${noun} (${gentaget ? l.om : navne}): ${d}`;
+}
+
+/** En kolonne på et mål: en forbindelse nævnes med sin modpart og rolle, når de er kendt. */
+function kolonne(l: HistorikLinje, noun: string): string {
+  const feltNavn = HISTORIK_FELTNAVN[l.felt];
+  if (feltNavn === undefined) return `Ændring af ${noun}`;
+  const navne = erForbindelse(l) ? hvem(l.modpart, l.om) : '';
+  const maal = navne ? `${noun} (${navne})` : noun;
+  const egetNavn = l.op !== 'UPDATE' && EGET_NAVN.has(l.felt) && l.slags !== 'oplysning' && !erForbindelse(l);
+  const hvad = l.slags === 'person' ? feltNavn : egetNavn ? maal : `${maal}, ${feltNavn}`;
+  // Ved oprettelse og sletning er der kun én side; »nu«/»var« hører til en rettelse.
+  const enkelt = l.op === 'INSERT' ? l.efter : l.foer;
+  const d = l.op === 'UPDATE' ? ændring(l, true) : enkelt === null ? '' : vaerdi(enkelt);
+  return d ? `${verbum(l)} ${hvad}: ${d}` : `${verbum(l)} ${hvad}`;
+}
+
+/** Sætningen for hver værdi i CHECK'en `narrative_publication_event_event_type_check` (drifttest). */
+export const HISTORIK_TEKSTHAENDELSER: Readonly<Record<string, string>> = {
+  published: 'Tekst publiceret',
+  published_revision: 'Tekst publiceret',
+  withdrawn: 'Tekst taget ned',
+  legacy_withdrawn: 'Tekst taget ned',
+  reversal: 'Publicering af tekst fortrudt',
+  baseline: 'Ændring af tekst',
+  draft_created: 'Ændring af tekst',
+  draft_updated: 'Ændring af tekst',
+  draft_discarded: 'Ændring af tekst',
+  revalidated: 'Ændring af tekst',
+  legacy_migrated: 'Ændring af tekst',
+};
+
+function saetSaetning(s: HistorikSaet): string {
+  if (s.tekstpublicering.length > 0) return HISTORIK_TEKSTHAENDELSER[s.tekstpublicering[0].event_type] ?? 'Ændring af tekst';
   if (s.reverterer_id !== null) return 'Fortrydelse af en tidligere ændring';
   if (s.handling === null) return 'Samlet ændring';
   return 'Ændring';

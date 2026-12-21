@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { HISTORIK_FELTNAVN, historikLinje, historikTekst } from '../historikTekst';
+import { HISTORIK_FELTNAVN, HISTORIK_TEKSTHAENDELSER, historikLinje, historikTekst } from '../historikTekst';
 import type { HistorikLinje, HistorikSaet } from '../fortrydelse';
 
 const ROD = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -36,8 +36,53 @@ const TABEL: Array<[HistorikLinje, string]> = [
   [l('gods', 'UPDATE', null, null, 'et_felt', 'a', 'b'), 'Ændring af gods'],
 ];
 
+const EF = 'Anna Eksempel og Bent Eksempel';
+
+const RETTELSER: Array<[HistorikLinje, string]> = [
+  // »tekst ændret« er kun rigtigt ved UPDATE.
+  [l('oplysning', 'DELETE', 'titel', null, 'tekst', null, null), 'Slettede titel'],
+  [l('oplysning', 'INSERT', 'titel', null, 'tekst', null, null), 'Tilføjede titel'],
+  [l('vaaben', 'DELETE', null, null, 'tekst', null, null), 'Slettede våben'],
+  [l('tekst', 'DELETE', null, null, 'tekst', null, null), 'Tekst slettet'],
+  [l('tekst', 'INSERT', null, null, 'tekst', null, null), 'Tekst tilføjet'],
+  [l('relation', 'UPDATE', 'ejer', 'Eksempelgård', 'tekst', null, null), 'Rettede forbindelse (Eksempelgård, ejer): tekst ændret'],
+  // Selve forbindelsen rettet.
+  [l('relation', 'UPDATE', 'ejer', 'Eksempelgård', 'ejer', '1700', '1710'), 'Rettede forbindelse (Eksempelgård, ejer): 1700 → 1710'],
+  [l('relation', 'UPDATE', 'ejer', 'Eksempelgård', 'ejer', '1700', '1700'), 'Rettede kilden til forbindelse (Eksempelgård, ejer)'],
+  [
+    l('relation', 'UPDATE', 'ejer', 'Eksempelholm', 'ejer', 'Eksempelgård', 'Eksempelholm'),
+    'Rettede forbindelse (ejer): Eksempelgård → Eksempelholm',
+  ],
+  [l('relation', 'UPDATE', 'ejer', 'Eva Eksempel', 'ejer', 'Eva Eksempel', null), 'Rettede forbindelse (ejer): var Eva Eksempel'],
+  [l('relation', 'UPDATE', 'ejer', 'Eva Eksempel', 'ejer', null, 'Eva Eksempel'), 'Rettede forbindelse (ejer): nu Eva Eksempel'],
+  [l('relation', 'UPDATE', 'ejer', 'Eksempelgård', 'ejer', null, null), 'Rettede forbindelse (Eksempelgård, ejer)'],
+  [l('familie', 'UPDATE', 'barn', EF, 'barn', null, null), `Rettede familieforbindelse (${EF}, barn)`],
+  // Oprettet/slettet forbindelse: værdien vises, når den ikke er modparten.
+  [l('relation', 'INSERT', 'ejer', 'Eksempelgård', 'ejer', null, '1710'), 'Tilføjede forbindelse: Eksempelgård, ejer (1710)'],
+  [l('relation', 'DELETE', 'ejer', 'Eksempelgård', 'ejer', '1710', null), 'Slettede forbindelse: Eksempelgård, ejer (1710)'],
+  // Kolonnefelt ved oprettelse og sletning: værdien alene.
+  [l('gods', 'INSERT', null, null, 'navn', null, 'Eksempelgård'), 'Tilføjede gods: Eksempelgård'],
+  [l('kilde', 'INSERT', null, null, 'titel', null, 'Eksempelbog'), 'Tilføjede kilde: Eksempelbog'],
+  [l('gods', 'DELETE', null, null, 'navn', 'Eksempelgård', null), 'Slettede gods: Eksempelgård'],
+  [l('gods', 'UPDATE', null, null, 'navn', 'Eksempelgård', 'Eksempelholm'), 'Rettede gods, navn: Eksempelgård → Eksempelholm'],
+  [l('person', 'INSERT', null, null, 'levende', null, 'true'), 'Tilføjede levende: ja'],
+  [l('familie', 'INSERT', null, null, 'type', null, 'vielse'), 'Tilføjede familieforbindelse, type: vielse'],
+];
+
+// Former fra tests/sql/test-tillid-historik.sql, som fundenes tabel ikke staver ud.
+const DB_FORMER: Array<[HistorikLinje, string]> = [
+  [l('relation', 'INSERT', 'ejer', 'en slettet post', 'ejer', null, 'en slettet post'), 'Tilføjede forbindelse: en slettet post, ejer'],
+  [l('relation', 'DELETE', 'ejer', 'en slettet post', 'ejer', 'en slettet post', null), 'Slettede forbindelse: en slettet post, ejer'],
+  [l('relation', 'INSERT', null, 'Eksempelorden', 'tekst', null, null), 'Tilføjede forbindelse: Eksempelorden'],
+  [l('oplysning', 'INSERT', null, null, 'tekst', null, null), 'Tilføjede en oplysning'],
+  // Kun kilden rettet: ingen værdi vises, så modparten bliver i parentesen.
+  [l('relation', 'UPDATE', 'ejer', 'Eva Eksempel', 'ejer', 'Eva Eksempel', 'Eva Eksempel'), 'Rettede kilden til forbindelse (Eva Eksempel, ejer)'],
+];
+
 describe('historikLinje', () => {
-  for (const [linje, tekst] of TABEL) it(tekst, () => expect(historikLinje(linje)).toBe(tekst));
+  for (const [linje, tekst] of [...TABEL, ...RETTELSER, ...DB_FORMER]) {
+    it(`${linje.slags} ${linje.op} ${linje.felt}: ${tekst}`, () => expect(historikLinje(linje)).toBe(tekst));
+  }
 
   it('en værdi afkortes aldrig', () => {
     const lang = 'x'.repeat(500);
@@ -74,11 +119,30 @@ describe('historikTekst', () => {
   it('uden linjer: sætningen for sættet', () => {
     expect(historikTekst(saet({ handling: null })).overskrift).toBe('Samlet ændring');
     expect(historikTekst(saet({ handling: null, reverterer_id: -2 })).overskrift).toBe('Fortrydelse af en tidligere ændring');
-    expect(historikTekst(saet({ handling: null, tekstpublicering: [pub('publish')] })).overskrift).toBe('Tekst publiceret');
-    expect(historikTekst(saet({ handling: null, tekstpublicering: [pub('reversal')] })).overskrift).toBe('Publicering af tekst fortrudt');
-    expect(historikTekst(saet({ handling: null, tekstpublicering: [pub('withdraw_x')] })).overskrift).toBe('Tekst taget ned');
     expect(historikTekst(saet({})).linjer).toEqual([]);
   });
+});
+
+describe('tekstpublicering', () => {
+  const FORVENTET: Array<[string, string]> = [
+    ['published', 'Tekst publiceret'],
+    ['published_revision', 'Tekst publiceret'],
+    ['withdrawn', 'Tekst taget ned'],
+    ['legacy_withdrawn', 'Tekst taget ned'],
+    ['reversal', 'Publicering af tekst fortrudt'],
+    ['baseline', 'Ændring af tekst'],
+    ['draft_created', 'Ændring af tekst'],
+    ['draft_updated', 'Ændring af tekst'],
+    ['draft_discarded', 'Ændring af tekst'],
+    ['revalidated', 'Ændring af tekst'],
+    ['legacy_migrated', 'Ændring af tekst'],
+    ['noget_nyt', 'Ændring af tekst'],
+  ];
+  for (const [type, tekst] of FORVENTET) {
+    it(`${type}: ${tekst}`, () => {
+      expect(historikTekst(saet({ handling: null, tekstpublicering: [pub(type)] })).overskrift).toBe(tekst);
+    });
+  }
 });
 
 describe('drift mod databasen', () => {
@@ -90,6 +154,12 @@ describe('drift mod databasen', () => {
   it('læser feltlisten', () => {
     expect(start).toBeGreaterThan(0);
     expect(felter.size).toBeGreaterThan(20);
+  });
+  it('hver teksthændelse i CHECK-listen har en sætning', () => {
+    const check = schema.match(/CONSTRAINT narrative_publication_event_event_type_check CHECK \(\s*event_type IN \(([^)]*)\)/);
+    const typer = [...(check?.[1] ?? '').matchAll(/'(\w+)'/g)].map((m) => m[1]);
+    expect(typer).toHaveLength(11);
+    expect(Object.keys(HISTORIK_TEKSTHAENDELSER).sort()).toEqual(typer.sort());
   });
   it('hvert felt har et dansk navn', () => {
     for (const f of [...felter, 'dato', 'periode', 'tekst']) expect(HISTORIK_FELTNAVN[f], f).toBeTruthy();
