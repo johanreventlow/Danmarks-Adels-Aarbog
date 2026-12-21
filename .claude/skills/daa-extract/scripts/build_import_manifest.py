@@ -1760,6 +1760,12 @@ def _uden_kortafgoerelser(pkg: dict) -> dict:
                                    if not (a["art"] == kg.KORT_ART and a["noegle"].get("klasse") in KORTKLASSER)]}
 
 
+def preview_sha256(database_preview: dict) -> str:
+    """`provenance.database_preview_sha256`: sha af previewet med elementerne i nøgleorden (som build_manifest binder det)."""
+    elementer = sorted(_valider_preview(database_preview), key=_element_key)
+    return _sha({"schema_version": database_preview["schema_version"], "elementer": elementer})
+
+
 def _operationsmetadata(klasser: set, koersel: Any) -> dict:
     """R1 (B22): `operationsklasse` og `koersel` for manifestets klasser; {} for L1a, som intet har (hashene står).
 
@@ -1798,7 +1804,6 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
     profil_normaliseret = dict(profil)
     if "profiles" in profil:
         profil_normaliseret["profiles"] = sorted(profil["profiles"], key=lambda p: p["profile_id"])
-    preview_normaliseret = {"schema_version": database_preview["schema_version"], "elementer": elementer}
 
     aktuelle_input = {_element_key(e): input_sha256(e["art"], e["grundlag"])
                       for e in elementer if NOEGLEKONTRAKT[e["dependency_class"]]["kraever_afgoerelse"]}
@@ -1889,7 +1894,7 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
         "provenance": {
             "generator": GENERATOR,
             "profil_sha256": _sha(profil_normaliseret),
-            "database_preview_sha256": _sha(preview_normaliseret),
+            "database_preview_sha256": preview_sha256(database_preview),
             "afgoerelser": {"skrevet": len(operationer), "sprunget_over": sprunget},
             **({"input_sha256": inputfiler} if inputfiler is not None else {}),
         },

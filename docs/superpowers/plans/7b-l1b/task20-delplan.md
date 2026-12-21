@@ -527,3 +527,12 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   `persona_key_prefix`« (`LIMIT 1`): den rigtige import har både persona- og rygradsprofilen med præfikset `r2:`, og persona-profilen har ingen dødsgrænse.
   `udvaelg-opsaet.sql` giver alle fixturens importer en ekstra persona-profil (`rygrad-persona-v1`, uden grænse, sorterer først); testen kræver grænsen 1800
   og viser, at profilvalget styrer den. Uden rettelsen fejler `test-import-udvaelg.py` (kontrolleret).
+- **Slutreview, V3 (21/12): værktøjet til relationspersonaernes skelet-manifest, `byg_relationspersona_manifest.py`** (`--udtraek --profil --pakke --preview
+  --import-id --ud`). Det bygger manifestet af `relation_persona_extract_v3.py`s udtræk og relationsprofilen: `operations` med `element_key`
+  `relation_persona:` + sha af `{"interpretation_key": k}` (`deterministisk_noegle_tekst`), element-id `relation-persona:<k>`, elementets felter som payload,
+  `operationsklasse: skelet`, `import` (kørslens id og L1a-pakkens sha), `source` (relationsprofilen), `expected_counts` (to basistællinger,
+  `canonical_delta: 0`, `relation_personas`), `provenance.database_preview_sha256` og `manifest_content_sha256`. `database_preview_sha256` kræver ikke et
+  nyt preview: det er L1a's fase 2-`preview.json`, hashet af den nye `bim.preview_sha256` (samme udtryk som `build_manifest` binder; udtrukket til en
+  funktion). Udtrækkets egen fil-sha står i `provenance.udtraek_sha256`. Afvises med `RELPERS_*`-koder (exit 2). Testen sender manifestet gennem driverens
+  `relationspersona_manifest`; at R's `validate_reimport_manifest` tager det, dækker V6. **Stadig ikke prøvet** (delplanens F2): at
+  `red_apply_reimport_relation_persona` kan køre i en importbatch mod en database.
