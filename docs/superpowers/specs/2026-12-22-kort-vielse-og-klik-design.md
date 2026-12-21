@@ -58,8 +58,10 @@ R1. **Vielsesrækkens nøgle er de sorterede `partnere`** (samme nøgle som flet
     med `unionId` som reserve, når der ikke er to partnere. Samme par gift to gange på samme sted = én række (år-spænd
     fra begge). Præciseringen matches på samme nøgle. Test med samme par og to `unionId` på samme sted — på web
     og mobil, så de viser det samme.
-R2. **Rækkerne bygges af `sted.punkter`**; `sted.begivenheder` bruges kun til præciseringen (den findes kun, når et
-    punkt på stedet har `detalje`).
+R2. **Rækkerne bygges af `sted.originaler`** (rettet efter runde 1): stedets uflettede punkter, der har passeret
+    periodefilteret, altid sat. `punkter` (flettede) bruges kun til segl, tal og filtre — fletningen ville ellers slå
+    fødsel og dåb sammen. Præciseringen følger den konkrete begivenheds egen `detalje`; `sted.begivenheder` bruges ikke
+    til rækkerne.
 R3. **Escape:** boksens og rammens Escape-håndtering kalder `e.preventDefault()`; `MapLightbox`'s window-lytter
     ignorerer hændelser med `e.defaultPrevented`. Første Escape lukker boksen (både med fokus i boksen og på kortet),
     anden lukker lightboxen. Test begge.
