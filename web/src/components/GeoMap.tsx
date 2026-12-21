@@ -8,7 +8,7 @@ import maplibregl, { type ExpressionSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  KORT_LAG, boundsOf, kortSkygger, kortStedEgenskaber, samlKortSteder,
+  KORT_LAG, boundsOf, kortSkygger, kortStedEgenskaber, kortStedRaekker, samlKortSteder,
   type KortLag, type KortSamling, type KortStedSamlet, type Periode,
 } from '@daa/core';
 import { KLYNGE_MAX_ZOOM, KLYNGE_RADIUS_PX, KORT_SKRIFTER, MINI_MAX_ZOOM, SKYGGE_ID, skyggeLag } from '@daa/map-style';
@@ -16,7 +16,7 @@ import { minitegnId, seglId } from '@daa/map-style/tegn';
 import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
 import { KortPynt } from './KortPynt';
-import { KortStedBoks, kortStedDeltagere } from './KortStedBoks';
+import { KortStedBoks } from './KortStedBoks';
 import { kortBoksPlacering, type BoksPlacering } from './kortBoksPlacering';
 import { kortStedPopupTekst } from './kortPopupTekst';
 import { talStil } from './kortTalStil';
@@ -111,7 +111,7 @@ function tilfoejLag(map: maplibregl.Map, mode: 'mini' | 'explorer', tallene: boo
 }
 
 export function GeoMap({
-  points, lag = KORT_LAG, periode, visUdenAar = true, visTal = true, mode = 'explorer', personNavn, onVaelgPerson, onVaelgGods, height, pynt,
+  points, lag = KORT_LAG, periode, visUdenAar = true, visTal = true, mode = 'explorer', personNavn, fokusPersonId, onVaelgPerson, onVaelgGods, height, pynt,
   filtre, filtreAabne = false, onLukFiltre, tomTekst, fuldSkaerm = false, tilpasMaxZoom,
 }: {
   /** Linjefiltrerede punkter; lag og periode anvendes her via samlKortSteder. */
@@ -124,7 +124,9 @@ export function GeoMap({
   mode?: 'mini' | 'explorer';
   /** Navn til boksen ved klik på et sted (null/udeladt → »Ukendt person«). */
   personNavn?: (personId: string) => string | null;
-  /** Klik på et sted: er en af disse givet, åbner stedet en boks (eller går direkte, ved præcis én deltager). */
+  /** Livsrejsen: personen, hvis side man står på. Et klik åbner altid boksen, og dennes egne begivenheder vises som tekst. */
+  fokusPersonId?: string;
+  /** Klik på et sted: er en af disse givet, åbner stedet en boks (eller går direkte, når stedet kun har én person- eller godsrække). */
   onVaelgPerson?: (personId: string) => void;
   onVaelgGods?: (estateId: string) => void;
   height?: number | string;
@@ -145,7 +147,7 @@ export function GeoMap({
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const callbacksRef = useRef({ onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre });
+  const callbacksRef = useRef({ onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre, fokusPersonId });
   const rammeRef = useRef<HTMLDivElement>(null);
   // Var et filter åbent, da trykket begyndte? KortFiltre lukker sig selv på pointerdown, så MapLibres click (efter
   // pointerup) ville ellers se et allerede lukket filter og åbne sted/person.
@@ -166,7 +168,7 @@ export function GeoMap({
   );
   // Ref-opdatering SKAL ske i en effect, ikke under render (react-hooks/refs).
   useEffect(() => {
-    callbacksRef.current = { onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre };
+    callbacksRef.current = { onVaelgPerson, onVaelgGods, filtreAabne, onLukFiltre, fokusPersonId };
     periodeRef.current = periode; tallRef.current = tallene;
   });
   const lukBoks = useCallback(() => setAaben(null), []);
@@ -221,11 +223,12 @@ export function GeoMap({
         const { onVaelgPerson: vaelgPerson, onVaelgGods: vaelgGods } = callbacksRef.current;
         if (!vaelgPerson && !vaelgGods) return; // minikort og lightbox: ingen klik
         popup.remove();
-        const { personer, godser } = kortStedDeltagere(sted);
-        if (personer.length + godser.length === 1) {
-          // Præcis én deltager: ingen boks, direkte til personen/godset.
-          if (personer.length === 1) vaelgPerson?.(personer[0].id); else vaelgGods?.(godser[0].id);
-          return;
+        // Med fokus (livsrejsen) åbner et klik altid boksen: genvejen ville sende læseren til siden, de står på.
+        if (!callbacksRef.current.fokusPersonId) {
+          const raekker = kortStedRaekker(sted, { navn: () => '' });
+          // Præcis én person- eller godsrække: ingen boks, direkte til personen/godset. En vielse åbner boksen.
+          if (raekker.length === 1 && raekker[0].art === 'person') { vaelgPerson?.(raekker[0].id); return; }
+          if (raekker.length === 1 && raekker[0].art === 'gods') { vaelgGods?.(raekker[0].id); return; }
         }
         const { x, y } = map.project([sted.lon, sted.lat]);
         const bredde = rammeRef.current?.clientWidth ?? 0;
@@ -337,7 +340,8 @@ export function GeoMap({
       // Capture på rammen kører før KortFiltres dokument-lytter og fanger altså filterets tilstand ved trykket.
       onPointerDownCapture={() => { aabneVedTryk.current = filtreAabne; }}
       // Escape med fokus på kortet lukker boksen (med fokus i boksen klarer den det selv); ikke et dokument-lyt.
-      onKeyDown={(e) => { if (e.key === 'Escape' && aaben) lukBoks(); }}
+      // preventDefault, så en omsluttende lightbox ikke lukker med; uden åben boks røres hændelsen ikke.
+      onKeyDown={(e) => { if (e.key === 'Escape' && aaben) { e.preventDefault(); lukBoks(); } }}
       style={{
         position: 'relative',
         height: height ?? (mode === 'mini' ? 160 : '100%'),
@@ -375,7 +379,7 @@ export function GeoMap({
       {aaben && (
         <div style={{ position: 'absolute', left: aaben.venstre, top: aaben.top, bottom: aaben.bund, zIndex: 4 }}>
           <KortStedBoks
-            key={aaben.sted.noegle} maxHoejde={aaben.maxHoejde} sted={aaben.sted} personNavn={personNavn} onVaelgPerson={onVaelgPerson} onVaelgGods={onVaelgGods} onLuk={lukBoks}
+            key={aaben.sted.noegle} maxHoejde={aaben.maxHoejde} sted={aaben.sted} personNavn={personNavn} fokusPersonId={fokusPersonId} onVaelgPerson={onVaelgPerson} onVaelgGods={onVaelgGods} onLuk={lukBoks}
             fokusFallback={() => containerRef.current?.querySelector('canvas') ?? containerRef.current}
           />
         </div>

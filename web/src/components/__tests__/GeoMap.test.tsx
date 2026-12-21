@@ -329,6 +329,35 @@ describe('GeoMap (kort spor 4)', () => {
     expect(onVaelgGods).toHaveBeenCalledWith('g1');
   });
 
+  it('et sted med kun én vielse åbner boksen (ingen genvej)', async () => {
+    const vielse: GeoPoint = {
+      ...SIKKER, kind: 'vielse', personId: null, unionId: 'f1', partnere: ['per1', 'per2'], aar: [{ fra: 1783, til: 1783, omtrentlig: false, relationId: null }],
+    };
+    const { udloes, onVaelgPerson } = await monter([vielse]);
+    act(() => udloes('click', 'kort-steder', klik(vielse)));
+    expect(onVaelgPerson).not.toHaveBeenCalled();
+    expect(screen.getByRole('group', { name: 'Vielse 1783: Navn per1 og Navn per2' })).toBeTruthy();
+  });
+
+  it('med fokusPersonId åbner et klik altid boksen (aldrig genvejen til siden, man står på)', async () => {
+    const { udloes, onVaelgPerson } = await monter([SIKKER], { ekstra: { fokusPersonId: 'per1' } });
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    expect(onVaelgPerson).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Købstad' })).toBeTruthy();
+    expect(screen.getByText('Født')).toBeTruthy();
+  });
+
+  it('Escape i boksen og på kortet er defaultPrevented, så en lightbox udenom ikke lukker med', async () => {
+    const { udloes } = await monter([SIKKER, SIKKER_DOED]);
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    expect(fireEvent.keyDown(document.activeElement!, { key: 'Escape' })).toBe(false);
+    act(() => udloes('click', 'kort-steder', klik(SIKKER)));
+    const container = screen.getByRole('dialog').parentElement!.parentElement!.firstElementChild as HTMLElement;
+    expect(fireEvent.keyDown(container, { key: 'Escape' })).toBe(false);
+    // Uden åben boks røres hændelsen ikke (lightboxen må selv lukke).
+    expect(fireEvent.keyDown(container, { key: 'Escape' })).toBe(true);
+  });
+
   it('uden callbacks sker der intet ved klik (minikort, lightbox)', async () => {
     const { udloes } = await monter([SIKKER, SIKKER_DOED], { udenCallbacks: true });
     act(() => udloes('click', 'kort-steder', klik(SIKKER)));
