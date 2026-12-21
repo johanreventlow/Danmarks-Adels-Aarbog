@@ -47,7 +47,7 @@ import { AboutView } from './components/AboutView';
 import { useSmalSkaerm } from './useSmalSkaerm';
 import { type TreeSearchBundle } from './components/TreeSearch';
 import { kanoniskeLinjerPrPerson, synligeLinjer } from './data/lineage';
-import { labelOfMode, parseFolgesvendPath, pathForMode, detailOpenFor, type Mode, personPath, estatePath, stamtraePath, soegPath, slaegtskabPath, STANDARD_SLAEGT, SLAEGTER, findSlaegt } from './data/nav';
+import { labelOfMode, parseFolgesvendPath, pathForMode, detailOpenFor, erUkendt, type Mode, personPath, estatePath, stamtraePath, soegPath, slaegtskabPath, STANDARD_SLAEGT, SLAEGTER, findSlaegt } from './data/nav';
 import { sidetitel, VAERK } from './data/sidetitel';
 import { Tilstand, tilstandPrimaer, tilstandSekundaer } from './components/Tilstand';
 import { T } from './theme';
@@ -59,6 +59,8 @@ export default function Folgesvend() {
   const loc = useLocation();
   const parsed = useMemo(() => parseFolgesvendPath(loc.path, loc.search), [loc]);
   const slug = parsed.slaegt ?? STANDARD_SLAEGT;
+  // Ukendt adresse (#462): ingen hentning af modellen eller andre data. Afgøres af adressen, ikke af `mode`.
+  const ukendt = erUkendt(parsed.mode);
   const [model, setModel] = useState<AppModel | null>(null);
   const [err, setErr] = useState<string | null>(null);
   // mode/focusId/estateId initialiseres SYNKRONT fra URL'en ved mount (parseFolgesvendPath er
@@ -250,15 +252,22 @@ export default function Folgesvend() {
   // eller redaktørens) må ikke overskrive den nyeste models data ved login/logout-skift.
   const loadGenRef = useRef(0);
   const loadDataRef = useRef<() => void>(() => {});
+  const ukendtRef = useRef(ukendt);
+  ukendtRef.current = ukendt;
+  // Er der sat en hentning i gang (eller lykkedes den)? Falsk, når den er udskudt på en ukendt adresse.
+  const bestiltRef = useRef(false);
   const loadData = useCallback(() => {
     const gen = ++loadGenRef.current;
     setErr(null);
+    // Efter generationstælleren: på en ukendt adresse skal et sent svar stadig være forældet (W5).
+    bestiltRef.current = !ukendtRef.current;
+    if (ukendtRef.current) return;
     // Den rå fejl (og udviklerens RLS-hint) går til konsollen; læseren får en forklaring i ord.
     loadModel().then((m) => { if (gen === loadGenRef.current) setModel(m); })
       .catch((e) => { console.warn('[Folgesvend] model-hentning fejlede:', describeErr(e)); if (gen === loadGenRef.current) setErr('fejl'); });
   }, []);
   loadDataRef.current = loadData;
-  useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => { if (!ukendt && !bestiltRef.current) loadData(); }, [ukendt, loadData]);
 
   // Resolv et (evt. alias-)id til dets kanoniske (samme_som-collapse). canonicalIdById bor på
   // modellen; alle indgående id'er (fokus, rel, mig) resolves gennem det. Memoized på
@@ -276,7 +285,7 @@ export default function Folgesvend() {
   traeStartRef.current = traeStart;
   // Bogmærker (web v3 Slice 1) — localStorage, kanonisk via canon(). bmSort default 'linje'
   // (designets første segment, spec §4). slaegtOpen = slægt-vælger-modal på header-chippen.
-  const bookmarks = useBookmarks(session?.userId ?? null, model?.canonicalIdById ?? EMPTY_CANONICAL_IDS);
+  const bookmarks = useBookmarks(ukendt ? null : session?.userId ?? null, model?.canonicalIdById ?? EMPTY_CANONICAL_IDS);
   const saveOrPrompt = useCallback(
     (id: string) => { if (bookmarks.canSave) bookmarks.toggle(id); else setLoginOpen(true); },
     [bookmarks],
@@ -307,10 +316,10 @@ export default function Folgesvend() {
   // feedet, men besiddelsessiderne siger fejlen og kan prøve igen. Et ukendt id i adressen siges på siden (fase 7b),
   // ikke ved et tavst skift til listen.
   useEffect(() => {
-    if (estates || estatesFejl) return;
+    if (ukendt || estates || estatesFejl) return;
     fetchEstates().then((d) => { setSammenlagt(d.sammenlagt); setHoererUnder(d.hoererUnder); setIkkeGods(d.ikkeGods); setEstates(d.estates); })
       .catch(() => { setEstates([]); setEstatesFejl(true); });
-  }, [estates, estatesFejl]);
+  }, [ukendt, estates, estatesFejl]);
   // Et link til et sammenlagt gods (/besiddelse/405) ender på det gods, det blev lagt ind i — som alias-personer (replace).
   useEffect(() => {
     if (mode !== 'estates' || !estateId) return;
@@ -390,18 +399,19 @@ export default function Folgesvend() {
   // #607 pkt 3c: mens modellen hentes, begyndes der på personens detalje med et gæt på medlemmerne (personens egne
   // samme_som-naboer). Modellens hentning nedenfor genbruger den, når medlemmerne passer.
   useEffect(() => {
-    if (!focusId || modelKlar || !sessionKlar) return;
+    if (ukendt || !focusId || modelKlar || !sessionKlar) return;
     let aktiv = true;
     hentSammeSomNaboer(supabase, focusId).then(
       (naboer) => { if (aktiv) detaljeCache.forhaandsHent(focusId, [focusId, ...naboer], erRedaktoer); },
       () => {}, // kun et forsprang; modellens hentning prøver selv
     );
     return () => { aktiv = false; };
-  }, [focusId, modelKlar, sessionKlar, erRedaktoer, detaljeCache]);
+  }, [ukendt, focusId, modelKlar, sessionKlar, erRedaktoer, detaljeCache]);
   useEffect(() => {
     if (!focusId) { setDetailFor(null); setDetailError(null); return; }
     setDetailError(null);
     if (!modelKlar || !fokusMedlemmer || !sessionKlar) { setDetailFor(null); return; }
+    if (ukendt) return; // fokus bliver stående fra den forrige side
     const gemt = detaljeCache.slaaOp(focusId, fokusMedlemmer, manglerBogNummer, erRedaktoer, udgaveKontekst);
     // Redaktøren kan have rettet personen i en anden fane: en gemt detalje over 10 s vises, mens en frisk hentes.
     const forny = !!gemt && detaljeCache.skalFornyes(focusId, fokusMedlemmer, erRedaktoer);
@@ -419,7 +429,7 @@ export default function Folgesvend() {
       },
     );
     return () => { current = false; };
-  }, [focusId, modelKlar, fokusMedlemmer, manglerBogNummer, udgaveKontekst, detailForsoeg, erRedaktoer, sessionKlar, detaljeCache]);
+  }, [ukendt, focusId, modelKlar, fokusMedlemmer, manglerBogNummer, udgaveKontekst, detailForsoeg, erRedaktoer, sessionKlar, detaljeCache]);
 
   const persons = model?.persons ?? [];
   const linjeList = useMemo(() => synligeLinjer(model?.lineage?.list ?? []), [model]);
@@ -550,10 +560,11 @@ export default function Folgesvend() {
   }, [parsed, loc.search]);
 
   useEffect(() => {
-    if (!model) return;
     const p = parsed;
+    // Også før modellen: fra en ukendt adresse hentes den først nu, og siden skal følge adressen straks.
     setMode(p.mode);
     setEstateId(p.estateId);
+    if (!model) return;
     setPrevFocusId((window.history.state as { prevFocusId?: string | null } | null)?.prevFocusId ?? null);
     if (p.mode === 'person') {
       // Personsiden: kanonisk id (alias → replace). Findes personen ikke i modellen — forkert id eller en
@@ -683,12 +694,12 @@ export default function Folgesvend() {
   const titelB = relB ? model?.byId[relB]?.name ?? null : null;
   const titelBesiddelse = estateId ? (estatesVist?.find((e) => e.id === estateId) ?? ikkeGods.find((e) => e.id === estateId))?.navn ?? null : null;
   useEffect(() => {
-    document.title = err ? VAERK : sidetitel({ mode, slaegtNavn: titelSlaegt, personNavn: titelPerson, aNavn: titelA, bNavn: titelB,
+    document.title = err && !ukendt ? VAERK : sidetitel({ mode, slaegtNavn: titelSlaegt, personNavn: titelPerson, aNavn: titelA, bNavn: titelB,
       q: soegFiltreNu.q, besiddelseNavn: titelBesiddelse });
     // Ryd op, når læsersiden forlades (fx til /redaktion, der ikke sætter sin egen titel), så fanen ikke beholder
     // læsersidens personnavn (#356). Ved et skift inden for siden sætter næste effekt straks den nye titel.
     return () => { document.title = VAERK; };
-  }, [err, mode, titelSlaegt, titelPerson, titelA, titelB, soegFiltreNu.q, titelBesiddelse]);
+  }, [err, ukendt, mode, titelSlaegt, titelPerson, titelA, titelB, soegFiltreNu.q, titelBesiddelse]);
 
   if (sessionFejl) {
     return (
@@ -703,7 +714,7 @@ export default function Folgesvend() {
       </div>
     );
   }
-  if (err) {
+  if (err && !ukendt) {
     return (
       <div style={{ minHeight: '100vh', background: T.surfaceGround, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
         {/* Vi kender ikke årsagen her: dvale efter en uges stilstand er den hyppigste, men en
@@ -753,7 +764,7 @@ export default function Folgesvend() {
         ) : null}
       />
 
-      {findSlaegt(parsed.slaegt) && mode !== 'ukendtSlaegt' && (
+      {findSlaegt(parsed.slaegt) && !erUkendt(mode) && (
         <Slaegtsbjaelke slaegt={findSlaegt(parsed.slaegt)!} aktivMode={mode} visPraesens={session?.role === 'redaktion'}
           onGaaTil={goToSide} onSkiftSlaegt={(knap) => setMenuAaben(true, false, knap)} />
       )}
@@ -813,11 +824,11 @@ export default function Folgesvend() {
               <SoegView model={model} estates={estatesVist} filtre={soegFiltreNu} linjer={linjeList} bogmaerker={bogmaerkeSaet}
                 visLevende={erRedaktoer} onFiltre={(sti) => navigate(sti, { replace: true, state: window.history.state })} />
             )
-            : mode === 'ukendtSlaegt' ? (
+            : erUkendt(mode) ? (
               <div style={{ padding: 40 }}>
-                <Tilstand etiket="Findes ikke" titel="Slægten findes ikke i Aarbogen"
+                <Tilstand etiket="Findes ikke" titel={mode === 'ukendtSide' ? 'Siden findes ikke' : 'Slægten findes ikke i Aarbogen'}
                   handlinger={<Link href="/" onNavigate={() => goToMode('home')} style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Til forsiden</Link>}>
-                  Linket peger på en slægt eller side, Aarbogen ikke har.
+                  {mode === 'ukendtSide' ? 'Linket peger på en side, Aarbogen ikke har.' : 'Linket peger på en slægt eller side, Aarbogen ikke har.'}
                 </Tilstand>
               </div>
             )
