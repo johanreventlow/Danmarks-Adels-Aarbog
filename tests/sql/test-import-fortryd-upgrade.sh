@@ -74,13 +74,7 @@ q "$dbp" -1 -f "$tmp/deploy.sql"
 groen "$dbp"
 katalog "$dbp" "$tmp/anden"
 cmp -s "$tmp/foerste" "$tmp/anden" || fail "anden kørsel ændrede kataloget"
-# #694: schema.sql rummer nu også blokken fortryd-d9-694 (ny krop i red_fortryd_change_set); læg den oven på før
-# katalogsammenligningen med den friske base.
-udsnit db-migrations.sql "-- BEGIN fortryd-d9-694" "-- END fortryd-d9-694" > "$tmp/deploy-d9.sql" ||
-  fail "fortryd-d9-blokken mangler eller er dubleret"
-q "$dbp" -1 -f "$tmp/deploy-d9.sql"
-katalog "$dbp" "$tmp/d9"
-bash tests/sql/check-catalog-parity.sh "$tmp/frisk" "$tmp/d9"
+bash tests/sql/check-catalog-parity.sh "$tmp/frisk" "$tmp/anden"
 
 for db in "$dbf" "$dbp"; do
   for gruppe in begin_uaendret overgang_startstatus overgang_kun_et_element replay_gammel_koersel_afvist \
