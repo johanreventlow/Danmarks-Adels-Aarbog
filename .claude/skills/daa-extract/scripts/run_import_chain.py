@@ -801,7 +801,7 @@ def koer_kaede(sti: Path, *, modus: str, runner: Runner = standard_runner, psql:
     s3_profiler = _registrerede_s3_profiler(basis, pakke, filer)
     krav_s3 = modus == "apply" and bool(s3_profiler) and not stop_foer_s4
     # --rygrad kræver --s3-pakke-sha256 (til godkendelsen) også i en tør kørsel; kæden bruger den kun ved S3-kontrol.
-    _krav(krav_s3 or not (s3_manifester or (s3_pakke_sha and not s3_sha_valgfri)
+    _krav(krav_s3 or not (s3_manifester or (s3_pakke_sha and (not s3_sha_valgfri or stop_foer_s4))
                           or krydstjek_afgoerelser or krydstjek_afgoerelser_sha), "KAEDE_MODUS_UGYLDIG",
           "S3-kontrol kræver registrerede S3-profiler, --apply og kørsel frem til S4")
     rapport: list[dict] = []
@@ -914,11 +914,13 @@ RYGRAD_MAPPE = "rygrad"
 IMPORT_STATUS_TILLADT = ("forberedt", "delvist skrevet")
 KORT_ARTER = ru.KORT_ARTER
 #: Gyldige valg pr. kortart (som kandidatgate.aabne_kort kræver et gyldigt valg): et kort lukkes kun af et af dem.
-#: Identitetskortets valg er kg.VALG eller `kort_samme:<rang>` (kg.valg_gyldigt, delplan §8).
+#: Identitetskortets valg er kg.VALG eller `kort_samme:<person_id>` (kg.valg_gyldigt, delplan §8).
 #: Å7: køn-kortet har ét valg. Slægtskortets valg er en struktur-slug (disposition, se tjek_kort). Dækning lukkes aldrig af et kort.
 KORT_VALG = {"identitet": tuple(kg.VALG), "doedsgrundlag": ("afdoed", *sorted(bim.SPRING_VALG)), "koen": ("lad_staa_tom",),
              "disposition": (*sorted(bim.SKRIV_VALG), *sorted(bim.SPRING_VALG)), "daekning": ()}
 INDEKS = "index.json"                              #: i k<n>/: {filnavn: {fil_sha256, pakke_sha256?, registreret?}} for de frosne filer
+#: `red_record_identity_candidates`' `p_run` har præcis disse nøgler (schema.sql, IDENTITY_CANDIDATE_RUN_INVALID); import-gate udsender dem.
+REGISTRERING_RUN_NOEGLER = frozenset({"config", "generator_version", "input_sha256", "input_spec", "source_id"})
 KANDIDAT_SKRIVER = HER.parents[3] / "packages" / "identity-candidates" / "sql" / "write-candidates.sql"
 #: Tillægsgodkendelsen (Å1) findes ikke på serveren endnu: driveren stopper ved trinnet, indtil den gør (tests sætter den til True).
 TILLAEG_UNDERSTOETTET = False
@@ -1099,7 +1101,8 @@ class _Rygrad:
         if aabne:
             art = min((k["art"] for k in aabne), key=KORT_ARTER.index)
             raise _Venter(f"venter_paa_{art}", aabne_kort=[
-                {"art": art, "noegle": k["noegle"], "grund": k["grund"]} for k in aabne if k["art"] == art])
+                {"art": art, "noegle": k["noegle"], "grund": k["grund"], "input_sha256": k["input_sha256"]}
+                for k in aabne if k["art"] == art])
 
     # -- gate (klynge A/B) -------------------------------------------------------------------------------------------
     def tjek_gate_profil(self, gate: dict, led: str) -> None:
@@ -1113,7 +1116,12 @@ class _Rygrad:
 
     def registrer(self, led: str, gate: dict, filnavn: str) -> None:
         """Kandidatregistreringen (egen transaktion uden for importbatchen); kun med --apply. Gentages, til indekset siger registreret."""
-        _krav(isinstance(gate.get("registrering_run"), dict), "KAEDE_REGISTRERING_FEJL", "registrering_run mangler")
+        run = gate.get("registrering_run")
+        _krav(isinstance(run, dict) and set(run) == REGISTRERING_RUN_NOEGLER and isinstance(run["config"], dict)   # som serveren
+              and isinstance(run["generator_version"], str) and run["generator_version"].strip()
+              and isinstance(run["input_sha256"], str) and HEX64.fullmatch(run["input_sha256"]) and _heltal(run["source_id"]),
+              "KAEDE_REGISTRERING_FEJL", f"led {led}: registrering_run skal have præcis {', '.join(sorted(REGISTRERING_RUN_NOEGLER))} "
+              f"(config, generator_version og input_sha256 i serverens form); slet {self.frossen.relative_to(self.basis)}/{filnavn} og kør igen")
         cand = self.frossen / f"kandidater-{led}.json"
         _skriv_rygrad(cand, json.dumps({"run": gate["registrering_run"], "candidates": gate["registrering"]}, ensure_ascii=False))
         sti = str(cand.resolve())
@@ -1245,10 +1253,12 @@ class _Rygrad:
             return
         if kode != 0 or proeve not in PROEVE_STATUS:
             raise _Venter("stoppet", fejl=_fejllinje(kode, proeve, stderr))
-        if not frisk and proeve == "finalized" and navn != "godkendelse":
-            # Et frosset, endnu ikke anvendt trin bygget af en anden pakke end den nuværende (godkendelsen er frosset med vilje).
+        if not frisk and proeve == "finalized":
+            # Et frosset, endnu ikke anvendt trin bygget af en anden pakke end den nuværende (også godkendelsen: er den anvendt, er
+            # prøven already_applied og tjekket kører ikke). M1: vejen ud er at slette filen, så trinnet bygges igen.
             _krav(self.indeks[filnavn].get("pakke_sha256") == pakke_sha, "KAEDE_PAKKE_AENDRET",
-                  f"{filnavn} er frosset ud fra en anden afgørelsespakke og er ikke anvendt")
+                  f"{filnavn} er frosset ud fra en anden afgørelsespakke og er ikke anvendt; slet "
+                  f"{self.frossen.relative_to(self.basis)}/{filnavn} for at bygge trinnet igen")
         if self.modus == "apply" and frisk:   # først nu, efter en prøve der kunne køre: det bygget fryses
             sti = self.frys(filnavn, raa, pakke_sha256=pakke_sha)
             argv[1] = str(sti)
@@ -1329,7 +1339,8 @@ def koer_rygrad(sti: Path, *, modus: str, runner: Runner = standard_runner, psql
             return {"status": v.status, "trin": r.rapport, "stoppet_ved": trin["navn"], **v.ekstra}
         except bim.ManifestFejl as fejl:
             if fejl.kode == "MANIFEST_KORT_AABENT" and fejl.art in KORT_ARTER:   # et åbent kort er en ventende kæde, ikke en fejl
-                return {"status": f"venter_paa_{fejl.art}", "trin": r.rapport, "stoppet_ved": trin["navn"], "fejl": str(fejl)}
+                return {"status": f"venter_paa_{fejl.art}", "trin": r.rapport, "stoppet_ved": trin["navn"], "fejl": str(fejl),
+                        "aabne_kort": fejl.aabne_kort}
             return {"status": "stoppet", "trin": r.rapport, "stoppet_ved": trin["navn"], "fejl": str(fejl)}
         except (KaedeFejl, kg.GateFejl, PakkeFejl) as fejl:
             return {"status": "stoppet", "trin": r.rapport, "stoppet_ved": trin["navn"], "fejl": str(fejl)}

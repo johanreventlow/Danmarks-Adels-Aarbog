@@ -69,9 +69,15 @@ def skelet_manifest(import_id, tal=1):
             "operationsklasse": "skelet", "provenance": {"database_preview_sha256": H("d")}, "manifest_content_sha256": H("c")}
 
 
+def registrering_run(led):
+    """Som import-gate udsender den (cli.ts registreringRun): serverens fem nøgler (red_record_identity_candidates)."""
+    return {"config": {"kandidat": 0.5, "sikker": 0.7, "led": led}, "generator_version": "import-gate-2", "input_sha256": H("a"),
+            "input_spec": {}, "source_id": 1}
+
+
 def gate_dict(led, medlemmer=("rygrad:p-1",), udfald="ny_person", prod=()):
     return {"gate_version": "import-gate-2", "led": led, "cfg": {"kandidat": 0.5, "sikker": 0.7},
-            "registrering": [{"x": 1}], "registrering_run": {"source_id": 1, "input_spec": {}, "input_sha256": H("a")},
+            "registrering": [{"x": 1}], "registrering_run": registrering_run(led),
             "klynger": [_klynge(list(medlemmer), udfald, prod=prod, klynge_id=H("1" if led == "A" else "2"))]}
 
 
@@ -661,3 +667,74 @@ def test_rygrad_dry_run_via_main_kraever_ikke_s3_og_bevarer_l1a(tmp_path, monkey
     ud = json.loads(capsys.readouterr().out)
     assert kode == rc.EXIT["venter_paa_tillaeg"] and ud["status"] == "venter_paa_tillaeg", ud
     assert ud["l1a"]["trin"] and all(p["status"] for p in ud["l1a"]["trin"])     # L1a-rapporten bevares ved siden af rygradens
+
+
+# --- review af 20e+20f: K1, V3, M1, M2, M4 ---------------------------------------------------------------------------------
+
+def test_k1_registrerings_run_har_serverens_fem_noegler():
+    # Serverens nøglesæt står i schema.sql (red_record_identity_candidates); driveren og gatens udsendelse skal holde det.
+    sql = (HER.parents[3] / "schema.sql").read_text(encoding="utf-8")
+    funktion = sql[sql.index("CREATE OR REPLACE FUNCTION red_record_identity_candidates"):]
+    server = set(re.search(r"<> ARRAY\[([^\]]+)\]", funktion).group(1).replace("'", "").replace(" ", "").split(","))
+    assert server == {"config", "generator_version", "input_sha256", "input_spec", "source_id"}
+    assert rc.REGISTRERING_RUN_NOEGLER == server
+    for led in ("A", "B"):
+        assert set(registrering_run(led)) == server == set(gate_dict(led)["registrering_run"])
+    # cli.ts' registreringRun bygger samme sæt (klynge.ts REGISTRERING_RUN_NOEGLER; vitest holder den mod funktionen)
+    ts = (HER.parents[3] / "packages" / "identity-candidates" / "src" / "klynge.ts").read_text(encoding="utf-8")
+    assert set(re.findall(r"'(\w+)'", re.search(r"REGISTRERING_RUN_NOEGLER = \[([^\]]+)\]", ts).group(1))) == server
+
+
+@pytest.mark.parametrize("aendring", [lambda r: r.pop("config"), lambda r: r.pop("generator_version"), lambda r: r.update(ekstra=1),
+                                       lambda r: r.update(input_sha256="x"), lambda r: r.update(generator_version=" ")])
+def test_k1_driveren_afviser_en_registrering_uden_serverens_form(tmp_path, aendring):
+    gd = gate_dict("A")
+    aendring(gd["registrering_run"])
+    log: list = []
+    res = Miljoe(tmp_path).koer("apply", Runner(), Psql(IMPORT_ID, log=log), FastGate(gd))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "klynge-a" and res["fejl"].startswith("KAEDE_REGISTRERING_FEJL")
+    assert "write-candidates.sql" not in [e[0] for e in log] and "slet rygrad/k1/gate-A.json" in res["fejl"]
+
+
+def test_v3_godkendelsen_afvises_ved_aendret_pakke_og_kan_bygges_igen(tmp_path):
+    m = Miljoe(tmp_path)
+    runner = Runner()
+    assert m.koer("apply", runner, Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"   # godkendelsen frosset, ikke anvendt
+    foer = read(_frossen(tmp_path) / rc.INDEKS)["01-godkendelse.json"]["pakke_sha256"]
+    _med_aendret_pakke(m)
+    res = m.koer("apply", runner, Psql(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse" and res["fejl"].startswith("KAEDE_PAKKE_AENDRET")
+    assert "slet rygrad/k1/01-godkendelse.json" in res["fejl"]                                  # M1: vejen ud
+    (_frossen(tmp_path) / "01-godkendelse.json").unlink()
+    assert m.koer("apply", runner, Psql(IMPORT_ID))["status"] == "venter_paa_autorisation"
+    assert read(_frossen(tmp_path) / rc.INDEKS)["01-godkendelse.json"]["pakke_sha256"] != foer
+
+
+def test_m2_godkendelsens_aabne_kort_nævnes_alle_med_input_sha256(tmp_path):
+    graenser = [bim.doedsgrundlag(f"rygrad:r-{n}", [1950, 2001], False, 1906) for n in (1, 2)]
+    base = Psql(IMPORT_ID).svar("udvaelg_godkendelse.sql")
+    doeds = [{"noegle": {"record_key": f"rygrad:r-{n}", "klasse": "person_from_persona"}, "grundlag": g} for n, g in zip((1, 2), graenser)]
+    slaegt = [{"record_key": "rygrad:r-9", "struktur_noegler": ["testslaegt-a", "testslaegt-b"]}]
+    res = Miljoe(tmp_path).koer("dry-run", Runner(), Psql(IMPORT_ID, **{"udvaelg_godkendelse.sql": {**base, "doedsgrundlag": doeds, "slaegt": slaegt}}))
+    assert res["status"] == "venter_paa_doedsgrundlag" and res["stoppet_ved"] == "godkendelse"
+    assert [k["noegle"]["record_key"] for k in res["aabne_kort"]] == ["rygrad:r-1", "rygrad:r-2"]       # begge, ikke kun det første
+    assert [k["input_sha256"] for k in res["aabne_kort"]] == [ap.input_sha256("kort", g) for g in graenser]
+    assert all(k["art"] == "doedsgrundlag" for k in res["aabne_kort"])
+    # slægtskortet (næste art) står først åbent, når dødskortene er lukket
+    afg = [Miljoe(tmp_path / "x").kort_afg(d["noegle"], ap.input_sha256("kort", d["grundlag"]), "afdoed") for d in doeds]
+    m = Miljoe(tmp_path / "y", afg)
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, **{"udvaelg_godkendelse.sql": {**base, "doedsgrundlag": doeds, "slaegt": slaegt}}))
+    assert res["status"] == "venter_paa_disposition"
+    assert res["aabne_kort"] == [{"art": "disposition", "noegle": {"record_key": "rygrad:r-9", "klasse": "disposition"},
+                                  "grund": "disposition: slaegt rygrad:r-9",
+                                  "input_sha256": ap.input_sha256("kort", {"art": "slaegt", "record_key": "rygrad:r-9",
+                                                                           "struktur_noegler": ["testslaegt-a", "testslaegt-b"]})}]
+
+
+def test_m4_rygrad_med_stop_foer_s4_afviser_s3_pakke_sha(tmp_path, capsys):
+    from test_run_import_chain import _basis_sha
+    m = Miljoe(tmp_path)
+    kode = rc.main(["--kaede", str(m.kaede), "--fase1-sha256", _basis_sha(m.kaede), "--apply", "--rygrad", "--stop-foer-s4",
+                    "--afgoerelser", str(m.afg), "--afgoerelser-sha256", m.sha, "--s3-pakke-sha256", H("8")],
+                   runner=Runner(), psql=Psql(IMPORT_ID))
+    assert kode == rc.EXIT["stoppet"] and "KAEDE_MODUS_UGYLDIG" in capsys.readouterr().err

@@ -84,7 +84,9 @@ def _koen(elementer: list, antal: Any) -> None:
     for i, e in enumerate(elementer):
         kilder = e["grundlag"].get("kilder")
         _krav(isinstance(kilder, list) and all(isinstance(k, dict) for k in kilder), f"elementer[{i}]: kilder skal være en liste af objekter")
-        n = sum(1 for k in kilder if k.get("status") != "rejected")
+        # V1: kun titelord med prædikatet person.title tæller (som databasens antal); børneklausul, modpart og titelord med et andet
+        # prædikat er andre signaler, ikke ikke-afviste titler.
+        n = sum(1 for k in kilder if k.get("art") == "titelord" and k.get("praedikat") == "person.title" and k.get("status") != "rejected")
         _krav(n == antal[e["noegle"]["persona_key"]],
               f"elementer[{i}]: grundlaget har {n} ikke-afviste kilder, databasen {antal[e['noegle']['persona_key']]} (udvælgeren må ikke frasortere)")
 

@@ -260,9 +260,10 @@ def test_identitetens_fejlveje():
     gate, pakke = _pakke()
     assert _kode(lambda: _disp(gate, pakke, oprettelsesposter={})).kode == "MANIFEST_OPRETTELSESPOST_MANGLER"
     assert _kode(lambda: _disp(gate, pakke, oprettelsesposter={KLYNGE_AB: "rygrad:p-9"})).kode == "MANIFEST_OPRETTELSESPOST_MANGLER"
-    # Flere prod-kandidater: valget bærer intet person-id, så kort_samme er uentydigt.
+    # Flere prod-kandidater: valget bærer intet person-id, så kort_samme er uentydigt og kortet ikke lukket (M5; ellers
+    # MANIFEST_KORT_PERSON_UENTYDIG, byggerens egen vagt).
     pakke["afgoerelser"][1]["valg"] = "kort_samme"
-    assert _kode(lambda: _disp(gate, pakke)).kode == "MANIFEST_KORT_PERSON_UENTYDIG"
+    assert _kode(lambda: _disp(gate, pakke)).kode == "MANIFEST_KORT_AABENT"
     # Led B's samme_klynge bygges ikke her (tillægsgodkendelsen).
     gate_b = {**gate, "led": "B", "klynger": [{**_klynge(["rygrad:p-6"], "samme_klynge"), "klynge_id": H("6")}]}
     assert _kode(lambda: _disp(gate_b, kg.gate_til_pakke(gate_b, _basispakke()), oprettelsesposter={})).kode \

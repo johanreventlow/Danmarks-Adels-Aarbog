@@ -1,4 +1,4 @@
-"""Tests for 7b L1b Task 20f: udvælgerkontrakterne (rygrad_udvaelg), B35i, B34i, B37r/B37q, B35f og kort_samme:<rang>.
+"""Tests for 7b L1b Task 20f: udvælgerkontrakterne (rygrad_udvaelg), B35i, B34i, B37r/B37q, B35f og kort_samme:<person_id>.
 
 Alle data er opdigtede. Byggerne er de rigtige (test_koen_regel/test_family_create_manifest-fixtures); driverens fakes kommer fra
 test_rygrad_kaede.
@@ -190,6 +190,16 @@ def test_b35i_kontrakten_afviser_frasorterede_kilder():
     _fejl("koen_rule", _ramme(elementer=elementer))                                                 # antal_kilder mangler
 
 
+def test_v1_antal_kilder_taeller_kun_ikke_afviste_person_title_titelord():
+    greve = _kilde("titelord", K1, "greve")
+    andre = [_kilde("boerneklausul", K2, "greve"), _kilde("modpart", K3, "fru"), _kilde("titelord", K3, "fru", praedikat="person.name")]
+    elementer = [_koen_element([greve, *andre])]
+    # databasen har 1 ikke-afvist person.title; de tre andre signaler er ikke titler og tæller ikke med
+    assert ru.valider_udvaelg("koen_rule", _koen_data(elementer, {"pk-1": 1})) == []
+    assert "ikke-afviste kilder" in _fejl("koen_rule", _koen_data(elementer, {"pk-1": 4}))
+    assert "ikke-afviste kilder" in _fejl("koen_rule", _koen_data(elementer, {"pk-1": 2}))
+
+
 # --- B35f: køn-kortet --------------------------------------------------------------------------------------------------------
 
 def test_b35f_none_med_grund_bliver_et_koen_kort(monkeypatch):
@@ -219,8 +229,10 @@ def test_b35f_driveren_stopper_ved_koen_kortet_og_lukkes_kun_af_lad_staa_tom(tmp
     m, uenig, psql = _koen_miljoe(tmp_path, monkeypatch)
     res = m.koer("dry-run", Runner(), psql)
     assert res["status"] == "venter_paa_koen" and res["stoppet_ved"] == "koen" and rc.EXIT[res["status"]] == 8
-    assert res["aabne_kort"] == [{"art": "koen", "noegle": {"persona_key": "rygrad:k-1", "klasse": "koen_rule"}, "grund": "uenig"}]
     sha = ru.koen_kort([uenig])[0]["input_sha256"]
+    # M2: kortet bærer den input_sha256, afgørelsen skal binde
+    assert res["aabne_kort"] == [{"art": "koen", "noegle": {"persona_key": "rygrad:k-1", "klasse": "koen_rule"}, "grund": "uenig",
+                                  "input_sha256": sha}]
     noegle = {"persona_key": "rygrad:k-1", "klasse": "koen_rule"}
     for valg, sha_, status in (("ja", sha, "venter_paa_koen"), ("lad_staa_tom", H("6"), "venter_paa_koen"),
                                ("lad_staa_tom", sha, "venter_paa_tillaeg")):
@@ -249,8 +261,6 @@ def test_b34i_klyngemedlem_afvises():
     e, _ = _fakta([])
     elementer, data = _fakta([_p(e[0]), _p(e[1], oprettelsespost="rygrad:p-0")])    # klyngens oprettelsespost er en anden persona
     assert "elementer[1]" in _fejl("fact_create", data) and "klyngemedlem" in _fejl("fact_create", data)
-    # Samme kontrakt for ægtefællernes fact_create (samme klasse, andet trin).
-    _fejl("fact_create", data)
 
 
 @pytest.mark.parametrize("personer", [[], "ikke en liste", [{"record_key": "x"}]])
@@ -305,27 +315,49 @@ def test_b37_driveren_sender_familieelementerne_uændret_til_manifestbyggeren(tm
     assert familie and familie[0] == [fam]
 
 
-# --- kort_samme:<rang> (delplan §8) -----------------------------------------------------------------------------------------
+# --- kort_samme:<person_id> (delplan §8, V2) --------------------------------------------------------------------------------
 
-def test_kort_samme_rang_vælger_kandidaten_i_gatens_liste():
+def test_kort_samme_person_vælger_kandidaten_med_det_id():
     gate, pakke = _pakke()
-    for valg, forventet in (("kort_samme:0", 8), ("kort_samme:1", 9)):
+    for valg, forventet in (("kort_samme:8", 8), ("kort_samme:9", 9)):
         pakke["afgoerelser"][1] = _kort_valg(gate, "rygrad:p-5", valg)
         ved = {(r["art"], r["noegle"]): r for r in _disp(gate, pakke)}
         assert ved[("identitet", "rygrad:p-5")] == {"art": "identitet", "noegle": "rygrad:p-5",
                                                     "vaerdi": {"grundlag": "kort_samme"}, "person_id": forventet}
-    # kort_samme uden rang er stadig uentydigt, når der er flere kandidater (erstatter ikke stoppet for den form)
+    # kort_samme uden id er stadig uentydigt, når der er flere kandidater: kortet er ikke lukket (M5), og byggeren afviser det ikke først
     pakke["afgoerelser"][1] = _kort_valg(gate, "rygrad:p-5", "kort_samme")
-    assert _kode(lambda: _disp(gate, pakke)).kode == "MANIFEST_KORT_PERSON_UENTYDIG"
+    assert _kode(lambda: _disp(gate, pakke)).kode == "MANIFEST_KORT_AABENT"
 
 
-@pytest.mark.parametrize("valg", ["kort_samme:2", "kort_samme:-1", "kort_samme:01", "kort_samme:x", "kort_samme:", "kort_samme:0 ", "Kort_samme:0"])
-def test_kort_samme_rang_uden_for_listen_eller_ugyldig_lukker_ikke_kortet(valg):
+@pytest.mark.parametrize("valg", ["kort_samme:0", "kort_samme:2", "kort_samme:10", "kort_samme:-1", "kort_samme:08", "kort_samme:x",
+                                  "kort_samme:", "kort_samme:8 ", "Kort_samme:8"])
+def test_kort_samme_person_uden_for_listen_eller_ugyldig_lukker_ikke_kortet(valg):
     gate, pakke = _pakke()
     pakke["afgoerelser"][1] = _kort_valg(gate, "rygrad:p-5", valg)
     e = _kode(lambda: _disp(gate, pakke))
     assert e.kode == "MANIFEST_KORT_AABENT"
     assert [k["persona_key"] for k in kg.aabne_kort(gate, pakke)] == ["rygrad:p-5"]
+
+
+def test_aabne_kort_viser_input_sha256_og_prod_kandidaterne_med_rang_fra_1():
+    gate, pakke = _pakke()
+    pakke["afgoerelser"][1] = _kort_valg(gate, "rygrad:p-5", "klynge_findes_ikke")
+    kort = kg.aabne_kort(gate, pakke)
+    k = next(x for x in gate["klynger"] if "rygrad:p-5" in x["medlemmer"])
+    assert [(c["rang"], c["person_id"]) for c in kort[0]["prod_kandidater"]] == [(1, 8), (2, 9)]
+    assert all(set(c) == {"rang", "person_id", "score"} for c in kort[0]["prod_kandidater"])
+    assert kort[0]["input_sha256"] == kg.persona_input_sha256(gate, k)
+
+
+def test_m5_kort_samme_uden_id_og_uden_prod_kandidater_lukker_ikke_kortet():
+    assert not kg.valg_gyldigt("kort_samme", {"prod_kandidater": []}) and not kg.valg_gyldigt("kort_samme", {"prod_kandidater": [{}, {}]})
+    assert kg.valg_gyldigt("kort_samme", {"prod_kandidater": [{"person_id": 4}]}) and kg.valg_gyldigt("kort_samme")
+    gate, pakke = _pakke()
+    k = next(x for x in gate["klynger"] if "rygrad:p-5" in x["medlemmer"])
+    k["prod_kandidater"] = []
+    pakke = kg.gate_til_pakke(gate, {**pakke, "runner_output": [], "afgoerelser": []})
+    pakke["afgoerelser"] = [_kort_valg(gate, "rygrad:p-5", "kort_samme")]
+    assert "rygrad:p-5" in [x["persona_key"] for x in kg.aabne_kort(gate, pakke)]   # p-4 (intet valg i pakken) er også åben
 
 
 def test_kandidatlisten_indgår_i_kortets_input_sha256():
@@ -337,16 +369,17 @@ def test_kandidatlisten_indgår_i_kortets_input_sha256():
         aendring(next(x for x in ny["klynger"] if "rygrad:p-5" in x["medlemmer"])["prod_kandidater"])
         assert kg.persona_input_sha256(ny, next(x for x in ny["klynger"] if "rygrad:p-5" in x["medlemmer"])) != foer
     # Et valg truffet på den gamle liste er forældet mod en ændret liste.
-    pakke["afgoerelser"][1] = _kort_valg(gate, "rygrad:p-5", "kort_samme:1")
+    pakke["afgoerelser"][1] = _kort_valg(gate, "rygrad:p-5", "kort_samme:9")
     ny = copy.deepcopy(gate)
     next(x for x in ny["klynger"] if "rygrad:p-5" in x["medlemmer"])["prod_kandidater"].reverse()
     assert [x["persona_key"] for x in kg.aabne_kort(ny, kg.gate_til_pakke(ny, {**pakke, "runner_output": []}))] == ["rygrad:p-5"]
 
 
-def test_identitetskortet_i_driveren_lukkes_af_kort_samme_rang():
-    # tjek_kort: et identitetskort fra en udvælger lukkes af kort_samme:<rang>, ikke af en ugyldig rang
+def test_identitetskortet_i_driveren_lukkes_af_kort_samme_person():
+    # tjek_kort: et identitetskort fra en udvælger lukkes af kort_samme:<person_id>, ikke af en ugyldig værdi
     assert kg.valg_gyldigt("kort_samme:3") and not kg.valg_gyldigt("kort_samme:") and kg.valg_gyldigt("klynge")
-    assert not kg.valg_gyldigt("kort_samme:3", {"prod_kandidater": [{}, {}]}) and kg.valg_gyldigt("kort_samme:1", {"prod_kandidater": [{}, {}]})
+    kandidater = {"prod_kandidater": [{"person_id": 7}, {"person_id": 9}]}
+    assert not kg.valg_gyldigt("kort_samme:3", kandidater) and kg.valg_gyldigt("kort_samme:9", kandidater)
     assert json.dumps(rc.KORT_VALG["identitet"]) == json.dumps(list(kg.VALG))
 
 

@@ -100,7 +100,11 @@ def test_kort_stopper_kaeden():
     pakke = kg.gate_til_pakke(gate, _pakke())
     st = kg.identitet_status(gate, pakke)
     assert st["status"] == "venter_paa_identitet"
-    assert st["aabne_kort"] == [{"persona_key": "p3", "klynge_id": "k-p3", "aarsag": ["prod_kandidat"]}]
+    k = next(x for x in gate["klynger"] if "p3" in x["medlemmer"])
+    assert st["aabne_kort"] == [{"persona_key": "p3", "klynge_id": "k-p3", "aarsag": ["prod_kandidat"],
+                                 "input_sha256": kg.persona_input_sha256(gate, k),
+                                 "prod_kandidater": [{"rang": i + 1, "person_id": c["person_id"], "score": c["score"]}
+                                                     for i, c in enumerate(k["prod_kandidater"])]}]
     assert kg.EXIT_IDENTITET == 6 == rc.EXIT["venter_paa_identitet"]   # 20e: koden er flyttet ind i kædens EXIT
 
 

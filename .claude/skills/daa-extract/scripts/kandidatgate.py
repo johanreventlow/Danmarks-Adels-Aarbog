@@ -41,9 +41,10 @@ GATE_KLASSE = "identity_rule"
 MODEL = "import-gate-v1"
 #: Menneskets valg på et kort (Task 8's grundlag: klynge, kort_samme, ny_person).
 VALG = ("ny_person", "kort_samme", "klynge")
-#: `kort_samme:<rang>` (delplan §8): kort_samme med flere prod-kandidater bærer kandidatens rang (fra 0) i gatens liste. Listen indgår i
-#: kortets input_sha256, så en ændret kandidatliste gør valget forældet. Uden rang kræver kort_samme præcis én kandidat (manifestbyggeren).
-KORT_SAMME_RANG_RE = re.compile(r"kort_samme:(0|[1-9][0-9]{0,5})")
+#: `kort_samme:<person_id>` (delplan §8, V2): kort_samme med flere prod-kandidater bærer prod-personens id, som skal stå i gatens
+#: `prod_kandidater`. Listen indgår i kortets input_sha256, så en ændret kandidatliste gør valget forældet. Uden id kræver kort_samme præcis
+#: én kandidat (manifestbyggeren, og her: `valg_gyldigt` regner det ellers ikke for et valg, der lukker kortet).
+KORT_SAMME_PERSON_RE = re.compile(r"kort_samme:([1-9][0-9]{0,15})")
 UDFALD = ("ny_person", "kort", "samme_klynge")
 STATUS_VENTER = "venter_paa_identitet"
 STATUS_KLAR = "identitet_klar"
@@ -64,18 +65,21 @@ def _krav(betingelse: bool, kode: str, besked: str = "") -> None:
         raise GateFejl(kode, besked)
 
 
-def kort_samme_rang(valg: Any) -> "int | None":
-    """Rangen i `kort_samme:<rang>`, ellers None (også for det rangløse `kort_samme`)."""
-    m = KORT_SAMME_RANG_RE.fullmatch(valg) if isinstance(valg, str) else None
+def kort_samme_person(valg: Any) -> "int | None":
+    """Prod-personens id i `kort_samme:<person_id>`, ellers None (også for det id-løse `kort_samme`)."""
+    m = KORT_SAMME_PERSON_RE.fullmatch(valg) if isinstance(valg, str) else None
     return int(m.group(1)) if m else None
 
 
 def valg_gyldigt(valg: Any, klynge: "dict | None" = None) -> bool:
-    """Et gyldigt identitetsvalg: et i VALG, eller `kort_samme:<rang>`; med `klynge` skal rangen pege på en prod-kandidat."""
-    if isinstance(valg, str) and valg in VALG:
+    """Et gyldigt identitetsvalg. Med `klynge` skal valget kunne bygges: `kort_samme:<person_id>` peger på en prod-kandidat, og
+    `kort_samme` uden id kræver præcis én prod-kandidat (M5: ellers ville kortet blive regnet for lukket, og byggeren stoppe)."""
+    if valg in ("ny_person", "klynge"):
         return True
-    rang = kort_samme_rang(valg)
-    return rang is not None and (klynge is None or rang < len(klynge["prod_kandidater"]))
+    if valg == "kort_samme":
+        return klynge is None or len(klynge["prod_kandidater"]) == 1
+    person = kort_samme_person(valg)
+    return person is not None and (klynge is None or any(c["person_id"] == person for c in klynge["prod_kandidater"]))
 
 
 def persona_noegle(persona_key: str) -> dict:
@@ -155,7 +159,11 @@ def aabne_kort(gate: dict, pakke: dict) -> list[dict]:
         lukket = any(a.get("art") == KORT_ART and valg_gyldigt(a.get("valg"), k) and a.get("noegle") == forventet["noegle"]
                      and a.get("input_sha256") == forventet["input_sha256"] for a in pakke["afgoerelser"])
         if not lukket:
-            aabne.append({"persona_key": m, "klynge_id": k["klynge_id"], "aarsag": k.get("aarsag", [])})
+            # M2/V2: kortet bærer det, afgørelsen skal binde (input_sha256), og kandidaterne med deres 1-baserede rang som serveren.
+            aabne.append({"persona_key": m, "klynge_id": k["klynge_id"], "aarsag": k.get("aarsag", []),
+                          "input_sha256": forventet["input_sha256"],
+                          "prod_kandidater": [{"rang": i + 1, "person_id": c["person_id"], "score": c["score"]}
+                                              for i, c in enumerate(k["prod_kandidater"])]})
     return aabne
 
 

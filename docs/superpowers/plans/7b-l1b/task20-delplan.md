@@ -342,10 +342,13 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
 
 ## 8. Controllerens afgørelser under de stående tilladelser (20/12)
 
-- **`kort_samme` med flere prod-kandidater:** valget bærer kandidatens rang i gatens sorterede liste
-  (`kort_samme:<rang>`). Listen indgår i kortets `input_sha256`, så en ændret kandidatliste gør valget forældet. Bygget i 20f
-  (`kandidatgate.valg_gyldigt`/`kort_samme_rang`; `prod_kandidater` indgår nu i `persona_input_sha256`). `kort_samme` uden rang
-  kræver stadig præcis én kandidat (`MANIFEST_KORT_PERSON_UENTYDIG`); en rang uden for listen lukker ikke kortet.
+- **`kort_samme` med flere prod-kandidater:** valget bærer prod-personens id (`kort_samme:<person_id>`), som skal stå i gatens
+  `prod_kandidater` (ændret efter reviewet af 20f, V2: det første forslag, `kort_samme:<rang>` med rang fra 0, svarede ikke til serverens
+  rang fra 1, og `aabne_kort` viste ikke kandidaterne). Listen indgår i kortets `input_sha256`, så en ændret kandidatliste gør valget
+  forældet (`kandidatgate.valg_gyldigt`/`kort_samme_person`; `prod_kandidater` indgår i `persona_input_sha256`). `aabne_kort` viser nu
+  `input_sha256` og `prod_kandidater: [{rang, person_id, score}]` (rang fra 1 som serverens). `kort_samme` uden id lukker kun kortet med
+  præcis én kandidat; med ingen eller flere regnes kortet for åbent (M5), så `aabne_kort` og `_identitetsraekker` er enige
+  (`MANIFEST_KORT_PERSON_UENTYDIG` er kun byggerens egen vagt).
 - **Slægtskortets værdi er `struktur_noegle` (slug)**, ikke `slaegt_id`: serveren afviser `*_id`-nøgler i `vaerdi`
   (`schema.sql`, `import_godkendelse`). Delplanens R3-ordlyd er forældet.
 - **Accept, identitetsregel og godkendelse er manifestklasser** (`slettes`), fordi R kører dem som operationer, og S8
@@ -401,3 +404,14 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   ikke var den række, nogen kæde bruger). Rygradsprofilens sha ændres derfor; ingen test pinner den, og den er ikke brugt i et kopibevis.
   Udvælgeren (`udvaelg_relationspersona.sql`) skal levere `expected_counts.relation_personas`, ikke `relation_persona`.
   `PROFILSKEMA_KLASSE` i `bim` er ikke udvidet (klassen har ingen bygger); driveren må selv bære den nye profil til trinnet.
+
+- **Rettelser efter review af 20e/20f (20g, del A):** K1: `import-gate` udsender `registrering_run` med serverens fem nøgler
+  (`config` = `{kandidat, sikker, led}`, `generator_version` = `GATE_VERSION`, `input_sha256`, `input_spec`, `source_id`; `klynge.ts`
+  `registreringRun`, vitest) og driveren afviser en gate, hvis `registrering_run` ikke har den form, før `write-candidates.sql` kaldes
+  (`KAEDE_REGISTRERING_FEJL`; testen holder nøglesættet mod `schema.sql`). V1: `antal_kilder` tæller kun `titelord` med prædikatet
+  `person.title` og status ≠ rejected. V3: godkendelsen er ikke længere undtaget fra `KAEDE_PAKKE_AENDRET`. M1: en frossen, ikke anvendt
+  fil bygget af en anden pakke (og en frossen gate med forkert `registrering_run`) giver en fejl, der nævner filen; vejen ud er at slette
+  `rygrad/k<n>/<fil>`, så trinnet bygges igen (indeksrækken overskrives). Det er det eneste udgangsspor; gate-filen er frosset ved
+  `--apply`, så en gate, der skal eksporteres igen, kræver samme sletning. M2: godkendelsens åbne kort samles (`ManifestFejl.aabne_kort`,
+  alle af den første art, med `input_sha256`), og `tjek_kort` og `kandidatgate.aabne_kort` tager `input_sha256` med. M4: `--stop-foer-s4`
+  sammen med `--rygrad` afviser `--s3-pakke-sha256`.
