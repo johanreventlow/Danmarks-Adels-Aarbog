@@ -93,7 +93,7 @@ beforeEach(() => {
   mocks.fetchRedaktionPersoner.mockResolvedValue([pers('-1', 'Anna Eksempel'), pers('-2', 'Bent Eksempel')]);
   mocks.fetchSources.mockResolvedValue([]);
   mocks.fetchPersonEvidence.mockImplementation(async (id: string) => (id !== '-1' ? { felter: {}, koen: null } : { koen: null, felter: { foedt: [{
-    felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, oplysninger: [oplysning] }] } }));
+    felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, stedId: null, stedNavn: null, oplysninger: [oplysning] }] } }));
   mocks.fetchHaendelserForPerson.mockResolvedValue([]);
   mocks.fetchStoriesForPerson.mockResolvedValue([]);
   mocks.fetchNarrativer.mockResolvedValue([]);
@@ -340,7 +340,7 @@ describe('»Annullér« er låst, mens oplysningen gemmes', () => {
   ];
   test.each(aabninger)('%s', async (navn, aabn, pladsholder, gem) => {
     if (navn === 'Ret læsefejl') mocks.fetchPersonEvidence.mockResolvedValue({ koen: null, felter: { foedt: [{
-      felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, oplysninger: [laesbar] }] } });
+      felt: 'foedt', faktatype: 'foedt', factId: -5, konklusionAssertionId: -31, uenig: false, stedId: null, stedNavn: null, oplysninger: [laesbar] }] } });
     render(<App />);
     await screen.findByText('1 oplysning');
     klik('Øvetilstand til');

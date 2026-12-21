@@ -44,6 +44,7 @@ test('ret dødsår i øvetilstand: formularen bliver stående, kvitteringen sige
   const mock = await aabnPerson(page);
   await expect(page.getByRole('region', { name: 'Øvetilstand' })).toContainText('Øvetilstand: intet bliver gemt');
   await doedeKort(page).click();
+  await expect(page.getByText('Sted: Eksempel-kirken')).toBeVisible(); // #775: dødsfaktummets sted står på kortet
   await oplysningsraekke(page, '1761').getByTitle('Redigér').click();
   const form = page.getByRole('group', { name: 'Redigér oplysning' });
   await form.getByPlaceholder('Værdi').fill('1762');

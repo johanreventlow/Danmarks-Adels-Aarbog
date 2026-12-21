@@ -72,6 +72,9 @@ export type FeltEvidens = {
   konklusionAssertionId: number | null;
   oplysninger: Oplysning[];
   uenig: boolean;
+  // Faktummets sted (fact.sted_id + stedets navn); null når faktummet intet sted har (#775).
+  stedId: number | null;
+  stedNavn: string | null;
 };
 // felter: en LISTE af facts pr. felt — en person kan have flere facts af samme type
 // (fx 6 titler gennem livet). Hvert fact er sin egen FeltEvidens (egne oplysninger +
@@ -79,7 +82,10 @@ export type FeltEvidens = {
 // af distinkte facts (bruger-feedback 2026-06-28, fact-kardinalitet).
 export type PersonEvidence = { felter: Record<string, FeltEvidens[]>; koen: string | null };
 
-type RawFact = { id: number; faktatype: string };
+// place: PostgREST-indlejringen af fact.sted_id (ét objekt eller null; typet som liste uden genererede typer).
+type RawPlace = { navn: string | null };
+type RawFact = { id: number; faktatype: string; sted_id?: number | null; place?: RawPlace | RawPlace[] | null };
+const stedNavnFra = (p: RawFact['place']): string | null => (Array.isArray(p) ? p[0]?.navn : p?.navn) ?? null;
 type RawAssert = { id: number; target_id: number; vaerdi_tekst: string | null;
   date_min: string | null; date_max: string | null; date_qualifier: string | null; date_raw: string | null };
 type RawConc = { target_id: number; valgt_assertion_id: number | null; status?: string | null };
@@ -126,6 +132,7 @@ export function joinEvidence(rows: {
     (felter[felt] ??= []).push({
       felt, faktatype: f.faktatype, factId: f.id,
       konklusionAssertionId: valgt, oplysninger: opl, uenig: distinkte.size > 1,
+      stedId: f.sted_id ?? null, stedNavn: f.sted_id != null ? stedNavnFra(f.place) : null,
     });
   }
   return { felter, koen: rows.koen };
@@ -814,13 +821,53 @@ export async function fetchPersonFamilie(id: string, model: import('./types').Mo
   return mapFamilieRows(id, families, members, model);
 }
 
+// #775: faktatyper, hvor et sted giver mening (»Skift sted« på faktakortet). Spejler web's FAKTATYPER_MED_STED.
+export const FAKTATYPER_MED_STED: ReadonlySet<string> = new Set(['fødsel', 'dåb', 'død', 'begravelse', 'vielse', 'ægteskab', 'bopæl']);
+
+// foraelder: forældrestedets navn, så to steder med samme navn og type kan skelnes (som web's stedEtiket).
+export type StedHit = { id: string; navn: string; type: string | null; foraelder: string | null };
+export const stedHitEtiket = (h: StedHit): string => [h.navn, h.type, h.foraelder, `#${h.id}`].filter(Boolean).join(' · ');
+// Stedtyper, der ikke kan være et faktums sted (som i Steder-redaktionen på web).
+const UDELAD_STEDTYPER = ['land', 'region', 'relativ_henvisning'];
+
+// Søg i stedregistret på navn (højst 20 hits). udeladId = faktummets nuværende sted (tilbydes ikke igen).
+export async function soegSteder(soeg: string, udeladId: string | null): Promise<StedHit[]> {
+  const q = soeg.replace(/[%_,()*\\]/g, ' ').trim();
+  if (!supabase || !q) return [];
+  // place.parent_id har ingen fremmednøgle (schema.sql), så PostgREST kan ikke indlejre forælderen;
+  // forældrenes navne hentes i et separat opslag på id.
+  let query = supabase.from('place').select('id,navn,type,parent_id')
+    .ilike('navn', `%${q}%`).or(`type.is.null,type.not.in.(${UDELAD_STEDTYPER.join(',')})`).order('navn').limit(20);
+  if (udeladId) query = query.neq('id', Number(udeladId));
+  type Raa = { id: number; navn: string | null; type: string | null; parent_id: number | null };
+  const rows = (orThrow(await query, 'soegSteder') ?? []) as Raa[];
+  const foraeldreIds = [...new Set(rows.map((r) => r.parent_id).filter((p): p is number => p != null))];
+  const foraeldre = new Map<number, string | null>();
+  if (foraeldreIds.length) {
+    const fr = (orThrow(await supabase.from('place').select('id,navn').in('id', foraeldreIds), 'soegSteder/foraeldre') ?? []) as
+      { id: number; navn: string | null }[];
+    for (const f of fr) foraeldre.set(f.id, f.navn);
+  }
+  return rows.map((r) => ({
+    id: String(r.id), navn: r.navn || 'Uden navn', type: r.type,
+    foraelder: r.parent_id == null ? null : foraeldre.get(r.parent_id) ?? null,
+  }));
+}
+
+// Faktummets nuværende præcisering (detalje på den navneform, det er koblet til) via viewet fact_steddetalje; null = ingen.
+export async function hentFaktaDetalje(factId: string): Promise<string | null> {
+  if (!supabase) return null;
+  const rows = orThrow(await supabase.from('fact_steddetalje').select('fact_id,detalje').eq('fact_id', Number(factId)), 'hentFaktaDetalje');
+  return ((rows ?? []) as { detalje: string | null }[])[0]?.detalje ?? null;
+}
+
 export async function fetchPersonEvidence(personId: string): Promise<PersonEvidence> {
   const empty: PersonEvidence = { felter: {}, koen: null };
   if (!supabase) return empty;
   const pid = Number(personId);
   const facts = orThrow(await supabase
-    .from('fact').select('id,faktatype').eq('subjekt_type', 'person').eq('subjekt_id', pid), 'fetchPersonEvidence/fact');
-  const factIds = (facts ?? []).map((f: RawFact) => f.id);
+    .from('fact').select('id,faktatype,sted_id,place:sted_id(navn)').eq('subjekt_type', 'person').eq('subjekt_id', pid), 'fetchPersonEvidence/fact');
+  const factIds = (facts ?? []).map((f: { id: number }) => f.id);
   if (!factIds.length) {
     const p0 = orThrow(await supabase.from('person').select('koen').eq('id', pid).maybeSingle(), 'fetchPersonEvidence/person');
     return { felter: {}, koen: p0?.koen ?? null };
@@ -842,7 +889,7 @@ export async function fetchPersonEvidence(personId: string): Promise<PersonEvide
         .in('assertion_id', assertIds), 'fetchPersonEvidence/citation')
     : [];
   return joinEvidence({
-    facts: (facts ?? []) as RawFact[],
+    facts: (facts ?? []) as unknown as RawFact[],
     assertions: (assertions ?? []) as RawAssert[],
     conclusions: (conclusions ?? []) as RawConc[],
     citations: (citations ?? []) as RawCit[],

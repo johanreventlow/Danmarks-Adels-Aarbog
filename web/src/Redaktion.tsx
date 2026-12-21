@@ -54,6 +54,7 @@ import { executeMediaMerge, fetchMediaMergeRelationEvidence, findMediaMergeCandi
 import { executeUdrens } from './data/mediaUdrens';
 import { executePurgeOprydning, executeSletHelt, purgeStorage } from './data/personPurge';
 import { SletPersonDialog } from './components/SletPersonDialog';
+import { SkiftStedDialog } from './components/SkiftStedDialog';
 import { SlettedePersoner } from './components/SlettedePersoner';
 import { PersonPurgeUdbakke } from './components/PersonPurgeUdbakke';
 import { withUrl, fetchMediaFakta, type MediaFakta } from './data/media';
@@ -68,7 +69,7 @@ import { UgemtDialog } from './components/UgemtDialog';
 import { bekraeftLinje, bekraeftUgemt, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './components/BekraeftDialog';
 import { KildepersonaKo } from './components/KildepersonaKo';
 import { KildeFelt, TOM_KILDE, datoForstaaet, kildeFejlTekst, kildeTilAendring, kildeValgKlar, sammeKilde, type KildeValg } from './components/KildeFelt';
-import { FELT_DEFS, EKSTRA_FELT_DEFS } from './data/redaktionFelter';
+import { FELT_DEFS, EKSTRA_FELT_DEFS, FAKTATYPER_MED_STED } from './data/redaktionFelter';
 import { T } from './theme';
 import { SignedImg } from './components/SignedImg';
 import { STORY_DATO_KVALIFIKATORER } from './data/datoKvalifikatorer';
@@ -551,6 +552,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // »Ret læsefejl« (decisions 2026-11-20): OCR-rettelse af en kildepåstand på stedet.
   const [laesefejlAssert, setLaesefejlAssert] = useState<number | null>(null);
   const [addingFact, setAddingFact] = useState<number | null>(null);
+  // #775: »Skift sted« på et faktakort (kun rolle redaktion). Hører til personen, den blev åbnet på.
+  const [skiftSted, setSkiftSted] = useState<{ pid: string; factId: number; stedId: number | null; stedNavn: string | null; label: string } | null>(null);
   // Opret-FØRSTE-oplysning for et felt uden noget fact endnu (factId er den syntetiske -1-
   // placeholder, se renderFactCard) — nøglet på (person, felt), IKKE kun felt-navn: flere tomme
   // felter (fx overhoved + naturalisering) deler ellers samme -1-sentinel og ville åbne samtidigt,
@@ -1849,6 +1852,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           </>
         )}
       </div>
+      {skiftSted && skiftSted.pid === recordId && role === 'redaktion' && <SkiftStedDialog key={skiftSted.factId}
+        factId={skiftSted.factId} stedId={skiftSted.stedId} stedNavn={skiftSted.stedNavn} label={skiftSted.label}
+        send={(change) => runOgLuk(change, 'Skift sted', () => setSkiftSted(null))}
+        onLuk={() => setSkiftSted(null)} />}
       {sletPerson && <SletPersonDialog key={sletPerson.id}
         personId={sletPerson.id} navn={sletPerson.navn} dryRun={dryRun} role={role}
         sletFortrydeligt={async () => {
@@ -2229,7 +2236,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
 
         <div style={sectionHeader(22)}>Kerne-fakta · konklusion ← oplysninger</div>
         {!evidence && <div style={{ color: T.inkMuted, fontSize: 13.5 }}>Henter evidens…</div>}
-        {evidence && FELT_DEFS.flatMap(([felt, label]) => (evidence.felter[felt] ?? [{ felt, faktatype: felt, factId: -1, konklusionAssertionId: null, oplysninger: [], uenig: false } as FeltEvidens]).map((f) => renderFactCard(p.id, label, f)))}
+        {evidence && FELT_DEFS.flatMap(([felt, label]) => (evidence.felter[felt] ?? [{ felt, faktatype: felt, factId: -1, konklusionAssertionId: null, oplysninger: [], uenig: false, stedId: null, stedNavn: null } as FeltEvidens]).map((f) => renderFactCard(p.id, label, f)))}
         {evidence && renderEkstraFelter(p.id, evidence)}
         {evidence?.ukendte?.length ? renderUkendteFelter(evidence.ukendte) : null}
 
@@ -2898,7 +2905,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // #558: ekstra-felterne. Et felt vises, når personen har det, eller når redaktøren er ved at tilføje det (så
   // formularen har et kort at stå i). For MANGE_FELT (dekoration) kan der tilføjes endnu en ved siden af de eksisterende.
   function renderEkstraFelter(pid: string, evidence: PersonEvidence) {
-    const tom = (felt: string) => ({ felt, faktatype: felt, factId: -1, konklusionAssertionId: null, oplysninger: [], uenig: false } as FeltEvidens);
+    const tom = (felt: string) => ({ felt, faktatype: felt, factId: -1, konklusionAssertionId: null, oplysninger: [], uenig: false, stedId: null, stedNavn: null } as FeltEvidens);
     const tilfoejer = (felt: string) => addingNyFelt?.pid === pid && addingNyFelt.felt === felt;
     const mangler = EKSTRA_FELT_DEFS.filter(([felt]) => !(evidence.felter[felt]?.length) && !tilfoejer(felt));
     const start = (felt: string, label: string) => {
@@ -3027,6 +3034,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         {open && (
           <div style={{ padding: '2px 15px 14px' }}>
             {f.oplysninger.map((o) => renderOplysning(pid, f, o))}
+            {role === 'redaktion' && f.factId > 0 && FAKTATYPER_MED_STED.has(f.faktatype) && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '2px 2px 8px', fontSize: 13, color: T.inkMuted }}>
+                <span>{f.stedId != null ? `Sted: ${f.stedNavn ?? `#${f.stedId}`}` : 'Sted: intet'}</span>
+                <button type="button" onClick={() => setSkiftSted({ pid, factId: f.factId, stedId: f.stedId ?? null, stedNavn: f.stedNavn ?? null, label })}
+                  style={{ fontSize: 12, fontWeight: 600, color: T.bordeaux, background: 'none', border: `1px solid ${T.line}`, borderRadius: 7, padding: '3px 9px', cursor: 'pointer' }}>Skift sted</button>
+              </div>
+            )}
             {f.factId > 0 && (addingFact === f.factId ? (
               <div role="group" aria-label="Ny oplysning" style={{ background: T.surfaceRaised, border: '1px solid rgba(34,31,26,.16)', borderRadius: 10, padding: 12, marginTop: 3 }}>
                 <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.1em', textTransform: 'uppercase', color: T.bordeaux, marginBottom: 8 }}>Ny oplysning</div>
