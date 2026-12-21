@@ -146,27 +146,19 @@ def test_rygradsprofilens_tællinger_afvises_hvis_andre(tmp_path):
         indlaes(tmp_path, p)
 
 
-def test_byggeren_bruger_profilens_graense():
-    profil = rp.load_profile(RYGRAD_FIL)
-    g = bim.doedsgrundlag_for_profil(profil, "p", [1850, 1890], False)
-    assert g["graense"] == 1906 and g["regel_opfyldt"] is True
-    lavere = copy.deepcopy(profil)
-    lavere["writer_config"]["doedsgraense"] = 1880
-    g = bim.doedsgrundlag_for_profil(lavere, "p", [1850, 1890], False)
-    assert g["graense"] == 1880 and g["regel_opfyldt"] is False
-    assert g == bim.doedsgrundlag("p", [1850, 1890], False, 1880)
-
-
-@pytest.mark.parametrize("graense", [None, 1907, "1906", True])
-def test_byggeren_afviser_profil_uden_gyldig_graense(graense):
-    profil = rp.load_profile(RYGRAD_FIL)
-    if graense is None:
-        del profil["writer_config"]["doedsgraense"]
-    else:
-        profil["writer_config"]["doedsgraense"] = graense
-    with pytest.raises(bim.ManifestFejl) as e:
-        bim.doedsgrundlag_for_profil(profil, "p", [1850], False)
-    assert e.value.kode == "MANIFEST_PROFIL_UGYLDIG"
+def test_rygradsprofilens_regler_og_relationsprofil_er_byggernes():
+    """MINDRE: profilen binder reglerne i sin sha, men kun `klynge` blev læst; her holdes resten lig byggernes konstanter og relationsprofilens navn.
+    `boerneklausul` har ingen konstant i byggerne (reglen bruges kun som profilbundet navn)."""
+    regler = rp.load_profile(RYGRAD_FIL)["writer_config"]["rendition_metadata"]["rygrad"]
+    assert regler["regler"]["accept"] in bim.ACCEPT_REGLER and regler["regler"]["relationspersona_accept"] in bim.ACCEPT_REGLER
+    assert regler["regler"]["familie_accept"] in bim.ACCEPT_REGLER
+    assert (regler["regler"]["accept"], regler["regler"]["relationspersona_accept"], regler["regler"]["familie_accept"]) \
+        == tuple(bim.ACCEPT_REGLER)
+    assert regler["regler"]["koen"] == bim.KOEN_RULE_REGEL
+    assert regler["regler"]["dato"] == bim.FACT_CREATE_DATOREGEL
+    assert regler["regler"]["klynge"] == bim.IDENTITET_REGEL
+    relation = rp.load_profile(PROFILER / "daa-2018-20-r2-relation-persona-v1.json")
+    assert regler["relation_profile"] == relation["writer_config"]["rendition_metadata"]["relation_profile"]
 
 
 def test_kaedeprofilen_for_rygrad_bærer_doedsgraensen():

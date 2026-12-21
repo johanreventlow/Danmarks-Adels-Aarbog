@@ -545,3 +545,7 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   `manifest_content_sha256`, at `validate_reimport_manifest` accepterer dem, at tællingsnavnet og `canonical_delta` er R's, at nøgleformerne er gyldige og at operationsklassen/`koersel`
   er den rigtige (K1 ville have fanget af den sidste). **R-testen er ikke kørt** (ingen Rscript i skyen): den er skrevet efter en omhyggelig læsning af
   `apply_reimport_helpers.R` og skal køre i CI's r-job. Fixturerne indeholder ingen tomme objekter eller decimaltal (R's kanonisering af `{}` og decimaler er en kendt forskel).
+- **Slutreview, MINDRE (21/12).** `PrivateIOError`/`OSError` i `standard_gate` og `OSError` fra psql i `registrer` er `KaedeFejl` (`KAEDE_GATE_FEJL` / `KAEDE_REGISTRERING_FEJL`),
+  ikke traceback. En test holder profilens `rygrad.regler` (accept, relationspersona_accept, familie_accept, koen, dato, klynge) lig `bim`'s konstanter og
+  `rygrad.relation_profile` lig relationsprofilens; `boerneklausul` har ingen konstant i byggerne. `bim.doedsgrundlag_for_profil` er fjernet (kun brugt af tests; testene med).
+  Øvrige YAGNI-punkter er ikke rørt.

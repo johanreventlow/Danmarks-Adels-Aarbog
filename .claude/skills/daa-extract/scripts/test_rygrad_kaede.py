@@ -682,6 +682,25 @@ def test_frosne_filer_kontrolleres_mod_indekset(tmp_path, monkeypatch):
     assert m.koer("apply", runner, Psql(IMPORT_ID))["fejl"].startswith("KAEDE_FROSSEN_AFVIGER")   # gatefilen har også sha
 
 
+def test_mindre_io_fejl_i_gate_og_registrering_er_kaedestop_ikke_traceback(tmp_path, monkeypatch):
+    """MINDRE: PrivateIOError i standard_gate og OSError fra psql i registrer giver KaedeFejl (status stoppet), ikke en traceback."""
+    def kan_ikke_skrive(*a, **kw):
+        raise rc.PrivateIOError("opdigtet")
+    with monkeypatch.context() as mp:
+        mp.setattr(rc, "write_private_replace", kan_ikke_skrive)
+        with pytest.raises(rc.KaedeFejl, match="KAEDE_GATE_FEJL"):
+            rc.standard_gate({"x": 1}, "A", KP["gate"])
+
+    class PsqlManglerBinaer(Psql):
+        def __call__(self, fil, variabler):
+            if fil.name == "write-candidates.sql":
+                raise FileNotFoundError("psql")
+            return super().__call__(fil, variabler)
+    res = Miljoe(tmp_path).koer("apply", Runner(), PsqlManglerBinaer(IMPORT_ID))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "klynge-a" and res["fejl"].startswith("KAEDE_REGISTRERING_FEJL"), res
+    assert "FileNotFoundError" in res["fejl"]
+
+
 def test_gaten_faar_profilens_taerskler_og_bindes_til_dem(tmp_path, monkeypatch):
     assert KP["gate"] == {"kandidat": "0.5", "sikker": "0.7", "gate_version": "import-gate-2"}
     # standard_gate sender tærsklerne til CLI'en og et miljø uden databaseforbindelsen

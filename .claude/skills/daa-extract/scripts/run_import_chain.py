@@ -1088,7 +1088,10 @@ def standard_gate(eksport: dict, led: str, taerskler: dict) -> dict:
     miljoe = {k: v for k, v in os.environ.items() if not k.startswith("PG") and k != "DATABASE_URL"}
     with tempfile.TemporaryDirectory() as mappe:
         inp, ud = Path(mappe) / "input.json", Path(mappe) / "gate.json"
-        write_private_replace(inp, json.dumps(eksport, ensure_ascii=False))
+        try:
+            write_private_replace(inp, json.dumps(eksport, ensure_ascii=False))
+        except (PrivateIOError, OSError) as fejl:
+            raise KaedeFejl("KAEDE_GATE_FEJL", f"led {led}: {type(fejl).__name__}") from None
         r = subprocess.run(["npm", "run", "cli", "-w", "@daa/identity-candidates", "--", "import-gate", "--input", str(inp),
                             "--led", led, "--kandidat", taerskler["kandidat"], "--sikker", taerskler["sikker"], "--out", str(ud)],
                            capture_output=True, text=True, cwd=HER.parents[3], env=miljoe)
@@ -1259,7 +1262,10 @@ class _Rygrad:
         sti = str(cand.resolve())
         _krav(cand.is_file() and cand.resolve().parent == self.frossen.resolve() and not re.search(r"[\x00-\x1f]", sti),
               "KAEDE_REGISTRERING_FEJL", "kandidatfilens sti er ugyldig")
-        kode, _, stderr = self.psql(KANDIDAT_SKRIVER, {"cand_file": sti, "actor": self.actor})
+        try:
+            kode, _, stderr = self.psql(KANDIDAT_SKRIVER, {"cand_file": sti, "actor": self.actor})
+        except (OSError, UnicodeError) as fejl:
+            raise KaedeFejl("KAEDE_REGISTRERING_FEJL", f"led {led}: {type(fejl).__name__}") from None
         linje = next((l for l in stderr.splitlines() if l.strip()), "")
         _krav(kode == 0, "KAEDE_REGISTRERING_FEJL", f"led {led}: psql exit {kode}" + (f", {linje[:200]}" if linje else ""))
         self.indeks[filnavn] = {**self.indeks[filnavn], "registreret": True}

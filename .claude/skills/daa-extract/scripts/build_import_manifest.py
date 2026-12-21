@@ -513,14 +513,6 @@ def doedsgrundlag(persona_key: str, aarstal: list[int], doedsfaktum: bool, graen
     return {**grund, "regel_opfyldt": opfyldt, "sha256": _sha(grund)}
 
 
-def doedsgrundlag_for_profil(profil: dict, persona_key: str, aarstal: list[int], doedsfaktum: bool) -> dict:
-    """`doedsgrundlag` med grænsen fra batchprofilens `writer_config.doedsgraense` (som serveren: ingen default, fail-closed)."""
-    graense = profil.get("writer_config", {}).get("doedsgraense") if isinstance(profil, dict) else None
-    if not rp._doedsgraense_ok(graense):
-        raise ManifestFejl("MANIFEST_PROFIL_UGYLDIG", "profilen mangler en gyldig doedsgraense (heltal 1000-1906)")
-    return doedsgrundlag(persona_key, aarstal, doedsfaktum, graense)
-
-
 def byg_person_from_persona(element: dict, afgoerelse: dict | None, profil: dict) -> dict:
     # schema.sql public.red_apply_reimport_person_from_persona: præcis seks payloadnøgler.
     g = element["grundlag"]
