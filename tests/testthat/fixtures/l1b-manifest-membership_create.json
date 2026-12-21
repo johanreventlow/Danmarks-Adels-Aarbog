@@ -1,0 +1,41 @@
+{
+  "source": {
+    "id": 77,
+    "profile_id": "testslaegt-a-membership_create-v1",
+    "profile_sha256": "2e0f79247829bf8a6dfc8625e46a70a32cdbddc51b59bb0c27ebc10fff52b8c5"
+  },
+  "expected_counts": {
+    "source_evidence": 0,
+    "person_creates": 0,
+    "canonical_delta": 0,
+    "membership_create": 1
+  },
+  "operations": [
+    {
+      "element_id": "membership-create:rygrad:p-1",
+      "dependency_class": "membership_create",
+      "element_key": "membership_create:71873f6a1dff8875aaa19f84b331fd3848904bd4cdd0bc2d0e85215da22e786e",
+      "persona_key": "rygrad:p-1",
+      "grundlag": {
+        "art": "stamtavle",
+        "source_record_placement_id": "22222222-2222-4222-8222-222222222222"
+      }
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "3fc7165f521071ad54a51b466a32d820a10562946db6103ceb690910bb24c6f7"
+  },
+  "operationsklasse": "slettes",
+  "koersel": 2,
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "731f2e41705755e96cafd9503b4ad8cf227646748ce39501237d704f89d4c35f",
+    "database_preview_sha256": "ba5504d94d09bb3b7cf1bd511ed65f87e97f20890cb6f2fcd12604f2fba38801",
+    "afgoerelser": {
+      "skrevet": 1,
+      "sprunget_over": 0
+    }
+  },
+  "manifest_content_sha256": "bdbeb32eecee7db7609e289b74bcc99090846c27782f308c12afc8a8d19ffe11"
+}

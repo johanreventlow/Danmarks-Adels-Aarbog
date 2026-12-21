@@ -1,0 +1,40 @@
+{
+  "source": {
+    "id": 77,
+    "profile_id": "testslaegt-a-spouse_name-v1",
+    "profile_sha256": "da056fd252f5391745d282edfd2e398a9e3bebad8f9130bd71b54773218b5fef"
+  },
+  "expected_counts": {
+    "source_evidence": 0,
+    "person_creates": 0,
+    "canonical_delta": 0,
+    "spouse_name": 1
+  },
+  "operations": [
+    {
+      "element_id": "spouse-name:rygrad:p-1#sp1",
+      "dependency_class": "spouse_name",
+      "element_key": "spouse_name:d25df3bbb0a27ec7a4ed726334e69488094a06519eea6b1cf087c8c3a3102e8d",
+      "persona_key": "rygrad:p-1#sp1",
+      "observation_id": "11111111-1111-4111-8111-111111111111",
+      "name_from": 9,
+      "name_to": 18
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "8f7473190f10a18f89eec060b004b23216f56445683bd8a08f073958a444bfb6"
+  },
+  "operationsklasse": "slettes",
+  "koersel": 2,
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "3bd5775ac545f756c7190b4662f6c857cf7da19f4a5195490ff08f5f6931d724",
+    "database_preview_sha256": "4aa4a2d25f9727140867b46e37dece67e2ecb7a10fd1638cb8ab2eecaa935bee",
+    "afgoerelser": {
+      "skrevet": 1,
+      "sprunget_over": 0
+    }
+  },
+  "manifest_content_sha256": "f204d2edf197cdff11ff6f7a682605ef59f10f3e8f2ca2e0a8415ac27308ee47"
+}

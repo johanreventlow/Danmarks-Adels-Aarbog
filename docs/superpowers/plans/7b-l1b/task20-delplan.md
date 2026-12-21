@@ -539,3 +539,9 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
 - **Slutreview, V4 (del, 21/12): `udeladt`.** `udvaelg_person_from_persona.sql` leverer `udeladt` (antal poster uden gyldig placering eller dødsgrundlag, kun et tal),
   kontrakten (`rygrad_udvaelg.KLASSE_NOEGLER["person_from_persona"]`) kræver et heltal ≥ 0, og driveren lægger tallet i trinnets rapportpost (`udeladt`). Tallet vises
   kun, når trinnet bygges (et frosset trin bygges ikke igen). Resten af V4 (hullerne selv) er en målekørsel, se »Før Task 21«.
+- **Slutreview, V6 (21/12): R-kontrakttest for de Python-byggede L1b-manifester.** `byg_l1b_kontrakt_fixtures.py` bygger ét opdigtet manifest pr. L1b-klasse (de elleve
+  klasser med byggere plus `relation_persona` via V3's værktøj) til `tests/testthat/fixtures/l1b-manifest-<klasse>.json`; `test_l1b_kontrakt_fixtures.py` kræver, at de committede
+  filer er byte-ens med det, byggerne giver nu. `tests/testthat/test-l1b-manifest-kontrakt.R` læser dem som runneren (`reimport_manifest_from_json`) og kræver, at R genberegner
+  `manifest_content_sha256`, at `validate_reimport_manifest` accepterer dem, at tællingsnavnet og `canonical_delta` er R's, at nøgleformerne er gyldige og at operationsklassen/`koersel`
+  er den rigtige (K1 ville have fanget af den sidste). **R-testen er ikke kørt** (ingen Rscript i skyen): den er skrevet efter en omhyggelig læsning af
+  `apply_reimport_helpers.R` og skal køre i CI's r-job. Fixturerne indeholder ingen tomme objekter eller decimaltal (R's kanonisering af `{}` og decimaler er en kendt forskel).

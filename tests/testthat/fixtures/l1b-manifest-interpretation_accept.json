@@ -1,0 +1,42 @@
+{
+  "source": {
+    "id": 77,
+    "profile_id": "testslaegt-a-interpretation_accept-v1",
+    "profile_sha256": "614a6a61d90ef20763b870965e97d73e21a70a80e5f743f5a63069f507e85b78"
+  },
+  "expected_counts": {
+    "source_evidence": 0,
+    "person_creates": 0,
+    "canonical_delta": 0,
+    "interpretation_accept": 1
+  },
+  "operations": [
+    {
+      "element_id": "interpretation-accept:22222222-2222-4222-8222-222222222222",
+      "dependency_class": "interpretation_accept",
+      "element_key": "interpretation_accept:ffce7716fd0f85141368116b168c3ef1f22b2b8da7ee36f2935c2467d3d2503d",
+      "interpretation_key": "22222222-2222-4222-8222-222222222222",
+      "version": 1,
+      "predicate": "person.birth",
+      "value_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "regel": "pakke-accept-v1",
+      "package_sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "cf11715a9e6ae7d4c854d0fc1b131734f9b6ff60c98e7a7e7de798c8a40a3221"
+  },
+  "operationsklasse": "slettes",
+  "koersel": 2,
+  "provenance": {
+    "generator": "build_import_manifest.py:v1",
+    "profil_sha256": "ca1390a1a558603cdfce37955d10dfb24c97a17afa642e6fe625e56582774f7e",
+    "database_preview_sha256": "1666d9c3001e68733aa607dd5074029d6b44dc8bde55b2c819c3b6a464505dec",
+    "afgoerelser": {
+      "skrevet": 1,
+      "sprunget_over": 0
+    }
+  },
+  "manifest_content_sha256": "d854e7680ca9c9cb96e8546cfa43b25db937f5cc16e5afc15d3347465af707e0"
+}

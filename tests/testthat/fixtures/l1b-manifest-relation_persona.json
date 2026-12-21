@@ -1,0 +1,72 @@
+{
+  "source": {
+    "id": 1,
+    "profile_id": "daa-2018-20-r2-relation-persona-v1",
+    "profile_sha256": "5d592b93d145c29c0fa99feb214c4c227d0ae39641c4e2f692870a4fc0fe0c49"
+  },
+  "expected_counts": {
+    "person_creates": 0,
+    "source_evidence": 0,
+    "canonical_delta": 0,
+    "relation_personas": 2
+  },
+  "operations": [
+    {
+      "element_id": "relation-persona:opdigtet-fortolkning-1",
+      "dependency_class": "relation_persona",
+      "element_key": "relation_persona:9f1c118040bfa82924d16eea5ff446ab9bf19b9cef0ba2f8796276a64684b3b5",
+      "birth_raw": null,
+      "clause_observation_id": 1,
+      "clause_set_seq": 1,
+      "clause_set_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "death_raw": null,
+      "interpretation_key": "opdigtet-fortolkning-1",
+      "interpretation_version": 1,
+      "marriage_ordinal": 1,
+      "name_basis": "tekst",
+      "name_from": 0,
+      "name_to": 5,
+      "post_offset": 10,
+      "predicate": "relation.marriage",
+      "profile": "relation-persona-2018-20-v3",
+      "sheet_line": 1,
+      "sheet_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "span_from": 0,
+      "span_to": 5
+    },
+    {
+      "element_id": "relation-persona:opdigtet-fortolkning-2",
+      "dependency_class": "relation_persona",
+      "element_key": "relation_persona:eaf88e6dd90a89cbfcfe34b819e6302c2b6695ea920ab58a15f9e42bd92a91a1",
+      "birth_raw": null,
+      "clause_observation_id": 2,
+      "clause_set_seq": 1,
+      "clause_set_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "death_raw": null,
+      "interpretation_key": "opdigtet-fortolkning-2",
+      "interpretation_version": 1,
+      "marriage_ordinal": 1,
+      "name_basis": "tekst",
+      "name_from": 0,
+      "name_to": 5,
+      "post_offset": 10,
+      "predicate": "relation.marriage",
+      "profile": "relation-persona-2018-20-v3",
+      "sheet_line": 2,
+      "sheet_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "span_from": 0,
+      "span_to": 5
+    }
+  ],
+  "import": {
+    "id": "0b9c7a52-5d1e-4c1a-9f00-000000000011",
+    "package_sha256": "54bbb48353ca1ecea825f33bfd1eb20e7f8cacc7219242020a820208d9181455"
+  },
+  "operationsklasse": "skelet",
+  "provenance": {
+    "generator": "byg_relationspersona_manifest.py:v1",
+    "database_preview_sha256": "00f499765a7cc59ec63e187f86a3eb3bf0e99d3d0c5f9d81ebd034e74952f659",
+    "udtraek_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "manifest_content_sha256": "76b04ff3fb78ebde1a1982effaf98cb5a5492d47bac57781ade17e6cfb7935e3"
+}
