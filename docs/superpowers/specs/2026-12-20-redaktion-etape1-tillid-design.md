@@ -274,7 +274,7 @@ uden logget oprettelse er bogens; en 7b-påstand er bogens; anon og medlemmer af
   bestående af de forventede gamle værdier: for sted `p_forventet_lat`, `p_forventet_lon`, `p_forventet_sikkerhed`,
   `p_forventet_qid`; for gods `p_forventet_navn`, `p_forventet_slags`. Koordinater sammenlignes med tolerance 1e-9,
   fordi prod udskriver double med `extra_float_digits = 0`. Afviger tilstanden, afvises med `STED_AENDRET_IMENS` eller
-  `GODS_AENDRET_IMENS` (`40001`). Parametrene har standardværdi NULL og betyder da »ingen kontrol«, så web og
+  `GODS_AENDRET_IMENS` (`PT409`, dvs. HTTP 409; ikke `40001`, som PostgREST før 16.0 selv genkører i det uendelige). Forventet slags uden forventet navn afvises (`GODS_FORVENTNING_MODSTRIDENDE`, `22023`). Parametrene har standardværdi NULL og betyder da »ingen kontrol«, så web og
   ceremonier virker som i dag; web sender dem i PR 3. `red_placer_sted` får desuden `p_forventet_tom boolean DEFAULT false`:
   `true` betyder, at stedet forventes uden punkt, sikkerhed og QID, ellers afvises med `STED_AENDRET_IMENS`, så også
   placeringen af et uplaceret sted kan vogtes (projektejeren kan fravælge den). Den gamle signatur DROP'es i samme blok (ellers ser PostgREST to
