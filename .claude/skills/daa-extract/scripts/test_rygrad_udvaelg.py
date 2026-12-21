@@ -407,7 +407,7 @@ def test_hver_udvaelger_findes_og_er_laese_kun():
         tekst = (HER / f).read_text(encoding="utf-8")
         assert "BEGIN READ ONLY;" in tekst and "ROLLBACK;" in tekst, f"{f}: skal være en læse-kun transaktion"
         assert not re.search(r"^\s*(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\b", tekst, re.M | re.I), f"{f}: skriver"
-        assert set(re.findall(r":'?(\w+)'?::?", tekst.replace("::", " ::"))) <= {"import_id", "actor", "koersel"}, f"{f}: ukendte psql-variabler"
+        assert set(re.findall(r":'?(\w+)'?::?", tekst.replace("::", " ::"))) <= {"import_id", "actor", "koersel", "rygrad_profil"}, f"{f}: ukendte psql-variabler"
 
 
 def test_membership_element_maa_bære_database_men_ingen_andre():

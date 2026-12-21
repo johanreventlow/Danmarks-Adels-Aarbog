@@ -1,5 +1,5 @@
 -- KUN LÆSNING (7b L1b, Task 20g). Udvælger til rygradsdriveren: identity_rule (klyngemedlemmer og kort_samme)
--- Brug: psql -q -X -A -t -v ON_ERROR_STOP=1 -v import_id=<uuid> -v actor=<uuid> -v koersel=<n> -f <fil>
+-- Brug: psql -q -X -A -t -v ON_ERROR_STOP=1 -v import_id=<uuid> -v actor=<uuid> -v koersel=<n> -v rygrad_profil=<profile_id> -f <fil>
 -- Output: ÉN JSON-linje i kontraktens form (rygrad_udvaelg.valider_udvaelg). Rækkefølgen er deterministisk.
 -- SQL kan ikke give kortenes input_sha256 (Python-kanonisk JSON); `kort` er derfor tom, og driveren supplerer dem.
 -- Valgt: personaer i importens kilde uden identitet endnu, hvis identitetsdisposition er en klynge (med en anden oprettelsespost, som selv
@@ -12,7 +12,7 @@ pr AS (SELECT w.writer_config->>'persona_key_prefix' AS praefiks, (w.writer_conf
          FROM i CROSS JOIN LATERAL jsonb_array_elements(i.profiles) e
          JOIN private.reimport_writer_profile w ON w.source_id = i.source_id AND w.profile_id = e->>'profile_id'
           AND w.profile_sha256 = e->>'profile_sha256'
-        WHERE w.writer_config ? 'persona_key_prefix' ORDER BY w.profile_id LIMIT 1),
+        WHERE w.profile_id = :'rygrad_profil'),
 g AS (SELECT * FROM private.creation_import_godkendelse WHERE import_id = :'import_id'::uuid AND koersel = :koersel::integer),
 k AS (SELECT sp.id AS persona_id, sp.persona_key, d.vaerdi, d.person_id
         FROM g JOIN private.creation_import_disposition d ON d.import_id = g.import_id AND d.koersel = g.koersel AND d.art = 'identitet'

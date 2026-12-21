@@ -1,5 +1,5 @@
 -- KUN LÆSNING (7b L1b, Task 20g). Udvælger til rygradsdriveren: person_from_persona (S5)
--- Brug: psql -q -X -A -t -v ON_ERROR_STOP=1 -v import_id=<uuid> -v actor=<uuid> -v koersel=<n> -f <fil>
+-- Brug: psql -q -X -A -t -v ON_ERROR_STOP=1 -v import_id=<uuid> -v actor=<uuid> -v koersel=<n> -v rygrad_profil=<profile_id> -f <fil>
 -- Output: ÉN JSON-linje i kontraktens form (rygrad_udvaelg.valider_udvaelg). Rækkefølgen er deterministisk.
 -- SQL kan ikke give kortenes input_sha256 (Python-kanonisk JSON); `kort` er derfor tom, og driveren supplerer dem.
 -- Valgt: importens egne hovedpost-personaer (persona_key = præfiks + record_key) uden identitet endnu, hvis godkendelsens identitetsrække
@@ -13,7 +13,7 @@ pr AS (SELECT w.writer_config->>'persona_key_prefix' AS praefiks, (w.writer_conf
          FROM i CROSS JOIN LATERAL jsonb_array_elements(i.profiles) e
          JOIN private.reimport_writer_profile w ON w.source_id = i.source_id AND w.profile_id = e->>'profile_id'
           AND w.profile_sha256 = e->>'profile_sha256'
-        WHERE w.writer_config ? 'persona_key_prefix' ORDER BY w.profile_id LIMIT 1),
+        WHERE w.profile_id = :'rygrad_profil'),
 g AS (SELECT * FROM private.creation_import_godkendelse WHERE import_id = :'import_id'::uuid AND koersel = :koersel::integer),
 egne AS (SELECT sp.id, sp.persona_key, ident.decision_status AS ident_status, ident.canonical_person_id AS ident_person, ident.version AS ident_version
           FROM private.source_persona sp

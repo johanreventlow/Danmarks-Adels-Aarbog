@@ -32,8 +32,12 @@ FORVENTET = [
 ]
 
 
+RYGRAD_PROFIL = "rygrad-relation-v1"   #: V2: driveren sender rygradsprofilens id som -v rygrad_profil; importerne har også en persona-profil uden dødsgrænse
+
+
 def psql(sql: str, *args: str) -> str:
-    r = subprocess.run(["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", *args, *(["-c", sql] if not sql.endswith(".sql") else ["-f", sql])],
+    standard = ["-v", f"rygrad_profil={RYGRAD_PROFIL}"] if sql.endswith(".sql") else []
+    r = subprocess.run(["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", *standard, *args, *(["-c", sql] if not sql.endswith(".sql") else ["-f", sql])],
                        capture_output=True, text=True)
     if r.returncode != 0:
         raise SystemExit(f"UDVAELG_TEST_FEJL: psql {sql}: {r.stderr.strip()}")
@@ -63,6 +67,8 @@ def main() -> None:
                 assert bim._doedsgrundlag_ens(g), f"{fil}: dødsgrundlaget er ikke Pythons"
                 assert bim.doedsgrundlag(g["persona_key"], g["aarstal"], g["doedsfaktum"], g["graense"]) == g, f"{fil}: sha afviger fra Pythons"
             assert data["doedsgrundlag"] and data["slaegt"], f"{fil}: tomme inputlister"
+            # V2: dødsgrænsen kommer fra rygradsprofilen (1800), ikke fra den første præfiksprofil (persona-profilen har ingen)
+            assert {d["grundlag"]["graense"] for d in data["doedsgrundlag"]} == {1800}, f"{fil}: dødsgrænsen er ikke rygradsprofilens"
             # S3-batchene (serverens mængde) og stamtavlepersonaerne (oprettelsespost-valget) kommer fra databasen; driveren supplerer resten
             assert data["s3_manifester"] and data["stamtavle_personas"], f"{fil}: ingen S3-batches eller stamtavlepersonaer"
             assert data["disposition"] == [] and data["par"] == [] and data["oprettelsesposter"] == {}, f"{fil}: driverens felter er ikke tomme"
@@ -115,6 +121,11 @@ def main() -> None:
     # fakta-formens ekstra nøgler er validerede ovenfor; en tom import giver tomme lister, ikke fejl
     tom = json.loads(psql(str(SCRIPTS / "udvaelg_accept.sql"), "-v", f"import_id={importer['godkendelse']}", "-v", f"actor={ACTOR}", "-v", "koersel=1"))
     assert tom["elementer"] == []
+    # V2: importen har to præfiksprofiler; med persona-profilen som valg bliver grænsen null (det var fejlen, da udvælgerne tog den første)
+    forkert = json.loads(psql(str(SCRIPTS / "udvaelg_godkendelse.sql"), "-v", f"import_id={importer['godkendelse']}", "-v", f"actor={ACTOR}",
+                              "-v", "koersel=1", "-v", "rygrad_profil=rygrad-persona-v1"))
+    assert {d["grundlag"]["graense"] for d in forkert["doedsgrundlag"]} == {None}, "profilvalget styrer ikke grænsen"
+    assert json.loads(psql("SELECT count(*) FROM private.creation_import i, jsonb_array_elements(i.profiles) WHERE i.id = '%s'" % importer["kaede"])) == 2
     print("UDVAELG_TEST_OK")
 
 

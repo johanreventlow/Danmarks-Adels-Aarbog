@@ -746,6 +746,20 @@ def test_gaten_fryses_foer_registreringen_og_registreringen_gentages_til_den_lyk
     assert all(re.fullmatch(r"[^\x00-\x1f]+", v["cand_file"]) for n, v in p.kald if n == "write-candidates.sql")
 
 
+def test_v2_udvaelgerne_faar_rygradsprofilens_id(tmp_path):
+    """V2: hver udvælger kaldes med -v rygrad_profil = rygradsprofilens profile_id (SQL vælger profilen med det, ikke LIMIT 1)."""
+    m = Miljoe(tmp_path)
+    p = Psql(IMPORT_ID)
+    m.autoriser(m.koer("dry-run", Runner(), Psql(IMPORT_ID)))
+    m.koer("dry-run", Runner(), p)
+    udvaelgere = {t["udvaelger"] for t in rc.RYGRAD_TRIN if t.get("udvaelger")}
+    kald = [(n, v) for n, v in p.kald if n in udvaelgere]
+    assert kald and all(v["rygrad_profil"] == KP["profile_id"] for n, v in kald), kald
+    for sql in udvaelgere & {t.name for t in HER.glob("udvaelg_*.sql")}:   # SQL'en, der bruger variablen, vælger ikke længere med LIMIT 1
+        tekst = (HER / sql).read_text(encoding="utf-8")
+        assert "persona_key_prefix' ORDER BY" not in tekst and "LIMIT 1)) AS grund" not in tekst, sql
+
+
 def test_k2_registreringen_staar_bag_vagten_og_gaten_fryses_til_en_genkoersel(tmp_path, monkeypatch):
     """K2: uden resternes DDL stopper kæden med venter_paa_ddl, før serveren kaldes; en genkørsel efter DDL'en registrerer den frosne gate."""
     monkeypatch.setattr(rc, "GATE_REGISTRERING_UNDERSTOETTET", False)

@@ -522,3 +522,8 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   det selv (`schema.sql:31195`, `import_metadata || {import_id: p_import_id}`), og R sender `manifest$import$id` som `p_import_id` (`reimport_import_authorization_args`). Der er ingen
   tillægsautorisation endnu (trinnet står bag `TILLAEG_UNDERSTOETTET=False`); når den slås til, skal den udstedes med `p_import_id` (samme vej), ingen
   kodeændring forventes.
+- **Slutreview, V2 (21/12): udvælgerne vælger rygradsprofilen.** Driveren sender `-v rygrad_profil=<rygradsprofilens profile_id>` til hver udvælger, og
+  CTE'en `pr` (og den indlejrede i `udvaelg_spouse_create.sql`) vælger `w.profile_id = :'rygrad_profil'` i stedet for »første profil med
+  `persona_key_prefix`« (`LIMIT 1`): den rigtige import har både persona- og rygradsprofilen med præfikset `r2:`, og persona-profilen har ingen dødsgrænse.
+  `udvaelg-opsaet.sql` giver alle fixturens importer en ekstra persona-profil (`rygrad-persona-v1`, uden grænse, sorterer først); testen kræver grænsen 1800
+  og viser, at profilvalget styrer den. Uden rettelsen fejler `test-import-udvaelg.py` (kontrolleret).

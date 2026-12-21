@@ -1,5 +1,5 @@
 -- KUN LÆSNING (7b L1b, Task 20g). Udvælger til rygradsdriveren: spouse_create (S6)
--- Brug: psql -q -X -A -t -v ON_ERROR_STOP=1 -v import_id=<uuid> -v actor=<uuid> -v koersel=<n> -f <fil>
+-- Brug: psql -q -X -A -t -v ON_ERROR_STOP=1 -v import_id=<uuid> -v actor=<uuid> -v koersel=<n> -v rygrad_profil=<profile_id> -f <fil>
 -- Output: ÉN JSON-linje i kontraktens form (rygrad_udvaelg.valider_udvaelg). Rækkefølgen er deterministisk.
 -- SQL kan ikke give kortenes input_sha256 (Python-kanonisk JSON); `kort` er derfor tom, og driveren supplerer dem.
 -- Valgt: ægtefælle-personaer uden identitet endnu. Grundlaget bærer det, byggeren afgør på: identitetsrækkens grundlag, om hovedpersonen er
@@ -31,8 +31,7 @@ n AS (SELECT a.*, gr.grund,
         FROM a CROSS JOIN LATERAL (SELECT private.person_from_persona_grundlag(a.persona_key, af.aar, af.faktum,
                                           (SELECT (w.writer_config->>'doedsgraense')::integer FROM i CROSS JOIN LATERAL jsonb_array_elements(i.profiles) e
                                              JOIN private.reimport_writer_profile w ON w.source_id = i.source_id AND w.profile_id = e->>'profile_id'
-                                              AND w.profile_sha256 = e->>'profile_sha256' WHERE w.writer_config ? 'persona_key_prefix'
-                                            ORDER BY w.profile_id LIMIT 1)) AS grund
+                                              AND w.profile_sha256 = e->>'profile_sha256' WHERE w.profile_id = :'rygrad_profil')) AS grund
                                      FROM private.persona_aar_og_faktum(a.persona_id) af) gr
        WHERE NOT EXISTS (SELECT 1 FROM private.source_persona_identity x WHERE x.source_persona_id = a.persona_id)),
 u AS (SELECT n.*, CASE WHEN (n.grund->>'regel_opfyldt')::boolean THEN jsonb_build_object('basis', 'regel')

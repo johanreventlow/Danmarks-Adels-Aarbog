@@ -1353,7 +1353,7 @@ class _Rygrad:
         if trin.get("fil") == "relationspersona":
             raa, m = self.relationspersona_manifest(trin)
             return (raa, m) if m["operations"] else None   # 0 operationer: intet skrives (trin_tomt)
-        variabler = self.vars(koersel=str(self.koersel))
+        variabler = self.vars(koersel=str(self.koersel), rygrad_profil=self.kp["profile_id"])   # V2: udvælgerne vælger rygradsprofilen, ikke "den første med præfiks"
         if trin["navn"] == "s8-familie":   # navneparrene står ikke i databasen: de kommer i godkendelsens inputfil (krydstjek_placering.foraeldre_navnepar)
             self.tjek_godkendelse_input_som_godkendelsen()
             navnepar = json.dumps(self.godkendelse_input()["navnepar"], sort_keys=True, separators=(",", ":"), ensure_ascii=False)

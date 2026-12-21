@@ -12,6 +12,18 @@ BEGIN;
 \ir aegtefaelle-fixture.sql
 \ir accept-fixture.sql
 \ir familie-fixture.sql
+-- V2 (slutreview): den rigtige import har to profiler med persona_key_prefix (persona-profilen uden dødsgrænse sorterer før rygradsprofilen).
+-- Alle importer her får begge, så en udvælger, der tager »den første med præfiks«, giver dødsgrænsen null; driveren sender rygradsprofilens id.
+INSERT INTO private.reimport_writer_profile(source_id,profile_id,profile_version,profile_sha256,writer_config)
+SELECT p.source_id,'rygrad-persona-v1','rygrad-fixture-v1',private.reimport_canonical_json_sha256(c),c
+FROM pg_temp.rygrad_profil() p CROSS JOIN LATERAL (SELECT (p.writer_config-'doedsgraense')||'{"run_key_prefix":"rygrad-fixture-persona:"}'::jsonb AS c) x;
+CREATE OR REPLACE FUNCTION pg_temp.rygrad_import(p_key text) RETURNS uuid LANGUAGE sql AS $$
+  SELECT public.red_create_import(p_key, p.source_id,
+    jsonb_build_array(jsonb_build_object('profile_id',p.profile_id,'profile_sha256',p.profile_sha256),
+                      jsonb_build_object('profile_id',q.profile_id,'profile_sha256',q.profile_sha256)))
+  FROM pg_temp.rygrad_profil() p
+  JOIN private.reimport_writer_profile q ON q.source_id=p.source_id AND q.profile_id='rygrad-persona-v1'
+$$;
 CREATE TABLE public.udvaelg_test(navn text PRIMARY KEY, import_id uuid NOT NULL, scenarie jsonb NOT NULL);
 DO $$
 DECLARE v_s jsonb; v_ex jsonb:=pg_temp.fk_extra()||pg_temp.kn_extra()||pg_temp.ag_extra()||pg_temp.fm_extra(); v_n text; v_pl jsonb:='[]';

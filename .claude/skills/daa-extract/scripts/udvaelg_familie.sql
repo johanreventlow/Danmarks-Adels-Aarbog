@@ -21,7 +21,7 @@ pr AS (SELECT w.writer_config->>'persona_key_prefix' AS praefiks, (w.writer_conf
          FROM i CROSS JOIN LATERAL jsonb_array_elements(i.profiles) e
          JOIN private.reimport_writer_profile w ON w.source_id = i.source_id AND w.profile_id = e->>'profile_id'
           AND w.profile_sha256 = e->>'profile_sha256'
-        WHERE w.writer_config ? 'persona_key_prefix' ORDER BY w.profile_id LIMIT 1),
+        WHERE w.profile_id = :'rygrad_profil'),
 g AS (SELECT * FROM private.creation_import_godkendelse WHERE import_id = :'import_id'::uuid AND koersel = :koersel::integer),
 f AS (SELECT sp.id AS persona_id, sp.persona_key, r.record_key,
              coalesce(pi.decision_status = 'accepted', false) AS bundet,

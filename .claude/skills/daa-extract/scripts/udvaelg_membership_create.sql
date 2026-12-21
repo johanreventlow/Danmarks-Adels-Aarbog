@@ -1,5 +1,5 @@
 -- KUN LÆSNING (7b L1b, Task 20g). Udvælger til rygradsdriveren: membership_create (S8, medlemskab)
--- Brug: psql -q -X -A -t -v ON_ERROR_STOP=1 -v import_id=<uuid> -v actor=<uuid> -v koersel=<n> -f <fil>
+-- Brug: psql -q -X -A -t -v ON_ERROR_STOP=1 -v import_id=<uuid> -v actor=<uuid> -v koersel=<n> -v rygrad_profil=<profile_id> -f <fil>
 -- Output: ÉN JSON-linje i kontraktens form (rygrad_udvaelg.valider_udvaelg). Rækkefølgen er deterministisk.
 -- SQL kan ikke give kortenes input_sha256 (Python-kanonisk JSON); `kort` er derfor tom, og driveren supplerer dem.
 -- Valgt: personaer, der har oprettet deres person i importen (person_from_persona) og endnu ikke har et membership_create-element.
@@ -13,7 +13,7 @@ pr AS (SELECT w.writer_config->>'persona_key_prefix' AS praefiks
          FROM i CROSS JOIN LATERAL jsonb_array_elements(i.profiles) e
          JOIN private.reimport_writer_profile w ON w.source_id = i.source_id AND w.profile_id = e->>'profile_id'
           AND w.profile_sha256 = e->>'profile_sha256'
-        WHERE w.writer_config ? 'persona_key_prefix' ORDER BY w.profile_id LIMIT 1),
+        WHERE w.profile_id = :'rygrad_profil'),
 m AS (SELECT sp.id AS persona_id, sp.persona_key, r.id AS record_id, r.record_key,
              (SELECT coalesce(array_agg(c.id::text ORDER BY c.id::text), '{}') FROM private.source_record_placement_current c
                WHERE c.source_record_id = r.id AND c.decision_status = 'accepted') AS placeringer,
