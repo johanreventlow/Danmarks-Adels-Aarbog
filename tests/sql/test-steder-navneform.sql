@@ -1721,8 +1721,8 @@ BEGIN
   v_res := pg_temp.sn_kald(format('SELECT public.red_fortryd_change_set(%s, false)', v_cs1));
   PERFORM pg_temp.sn_vagter();
   IF (v_res->>'divergenser')::int <> 0 THEN RAISE EXCEPTION 'FEJL: fortryd af NULL → sted gav divergenser: %', v_res; END IF;
-  IF (SELECT sted_id FROM public.fact WHERE id = v_f) IS NOT NULL THEN
-    RAISE EXCEPTION 'FEJL: fortryd af NULL → sted genskabte ikke NULL';
+  IF NOT EXISTS (SELECT 1 FROM public.fact WHERE id = v_f AND subjekt_type = 'person' AND subjekt_id = v_p AND sted_id IS NULL) THEN
+    RAISE EXCEPTION 'FEJL: fortryd af NULL → sted genskabte ikke samme faktum (id %) med sted_id NULL', v_f;
   END IF;
 END
 $t16d2$;
