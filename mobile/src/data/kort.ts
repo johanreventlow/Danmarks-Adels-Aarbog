@@ -1,4 +1,4 @@
-import { byggEjerraekke, distanceKm, kortStedEgenskaber, periodeTekst, periodeStatus, stedEtiket, type EjerRaekke, type GeoKind, type GeoPoint, type KortSamling, type KortStedEgenskaber, type Model, type ModelPerson, type Periode, type Union } from '@daa/core';
+import { byggEjerraekke, distanceKm, kortAarSpaend, kortStedEgenskaber, periodeTekst, periodeStatus, stedEtiket, type EjerRaekke, type GeoKind, type GeoPoint, type KortSamling, type KortStedEgenskaber, type Model, type ModelPerson, type Periode, type Union } from '@daa/core';
 import { ejerRelationer, ejerTekst } from './besiddelser';
 import type { Aux } from './types';
 
@@ -257,14 +257,13 @@ function vielseRaekker(punkter: SynligtPunkt[], periode?: Periode | null): Viels
     if (!eksisterende) {
       raekker.set(noegle, {
         noegle, partnere: personer.map((p) => ({ id: p.id, navn: p.name })).sort((a, b) => a.navn.localeCompare(b.navn, 'da')),
-        fra: punkt.year, til: punkt.year, steder: sted ? [sted] : [], etiket,
+        ...kortAarSpaend([punkt]), steder: sted ? [sted] : [], etiket,
       });
       continue;
     }
-    if (punkt.year != null) {
-      eksisterende.fra = eksisterende.fra == null ? punkt.year : Math.min(eksisterende.fra, punkt.year);
-      eksisterende.til = eksisterende.til == null ? punkt.year : Math.max(eksisterende.til, punkt.year);
-    }
+    const spaend = kortAarSpaend([punkt]);
+    if (spaend.fra != null) eksisterende.fra = eksisterende.fra == null ? spaend.fra : Math.min(eksisterende.fra, spaend.fra);
+    if (spaend.til != null) eksisterende.til = eksisterende.til == null ? spaend.til : Math.max(eksisterende.til, spaend.til);
     if (sted && !eksisterende.steder.includes(sted)) eksisterende.steder.push(sted);
     if (etiketRang(etiket) < etiketRang(eksisterende.etiket)) eksisterende.etiket = etiket;
   }

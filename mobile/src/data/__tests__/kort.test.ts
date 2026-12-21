@@ -1,5 +1,6 @@
 import { buildModel, samlKortSteder, type AppPerson, type GeoPoint, type Union } from '@daa/core';
 import { buildAux } from '../buildAux';
+import { passerTilKortPeriode } from '../kortFiltre';
 import {
   afstandTekst, iNaerheden, kompas, kortSteder, stedetsIndhold, stedetsIndholdFraPunkter, livsrejseBegivenheder, stederIUdsnit, stedsnoegle,
   type KortSted, type StedGruppe,
@@ -20,6 +21,7 @@ const punkt = (patch: Partial<GeoPoint> = {}): GeoPoint => ({
   aar: [], aarUfuldstaendig: false,
   ...patch,
 });
+const spaend = (fra: number, til = fra) => ({ fra, til, omtrentlig: false, relationId: null });
 const proeveSted = { placeId: '10', navn: 'Prøveby', detalje: null };
 const gods = punkt({ kind: 'estate', navn: 'Prøvegård', personId: null, estateId: '20', year: null });
 const vielse = punkt({ kind: 'vielse', personId: null, unionId: 'f1', year: null });
@@ -259,8 +261,8 @@ describe('stedetsIndhold', () => {
 
     test('samme par med to unionId er én række, navne alfabetisk, år-spænd og præciseringer fra begge', () => {
       const punkter = [
-        { ...vielse, year: 1783, detalje: 'i slotskapellet' },
-        { ...vielse, unionId: 'f2', year: 1790 },
+        { ...vielse, year: 1783, aar: [spaend(1783)], detalje: 'i slotskapellet' },
+        { ...vielse, unionId: 'f2', year: 1790, aar: [spaend(1790)] },
       ];
       const indhold = stedetsIndhold(noegle, punkter, toVielser, tomAux);
       expect(indhold?.vielser).toEqual([{
@@ -269,8 +271,29 @@ describe('stedetsIndhold', () => {
       }]);
     });
 
+    test('V2: spændet kommer fra aar (ikke year), og kun punkter efter periodefilteret tæller (som web)', () => {
+      const f1 = { ...vielse, year: 1783, aar: [spaend(1782, 1784)], detalje: 'i kirken' };
+      const f2 = { ...vielse, unionId: 'f2', year: 1790, aar: [spaend(1790)], detalje: 'på slottet' };
+      const alle = stedetsIndhold(noegle, [f1, f2], toVielser, tomAux);
+      expect(alle?.vielser).toMatchObject([{ fra: 1782, til: 1790, steder: ['Prøveby (i kirken)', 'Prøveby (på slottet)'] }]);
+      const periode = { fra: 1780, til: 1785 };
+      const efterFilter = [f1, f2].filter((p) => passerTilKortPeriode(p, { periode, visUdenAar: true }));
+      const indhold = stedetsIndhold(noegle, efterFilter, toVielser, tomAux, periode);
+      expect(indhold?.vielser).toMatchObject([{ fra: 1782, til: 1784, steder: ['Prøveby (i kirken)'] }]);
+    });
+
+    test('V3: to vielser med skjulte ægtefæller giver ingen vielsesrække (personlinjen har begge, uden navne)', () => {
+      const medSkjulte = modelMed([
+        { id: 'f1', p1: '1', p2: 'skjult1', p2_name: null, year: null },
+        { id: 'f2', p1: '1', p2: 'skjult2', p2_name: null, year: null },
+      ]);
+      const indhold = stedetsIndhold(noegle, [{ ...vielse, aar: [spaend(1783)] }, { ...vielse, unionId: 'f2', aar: [spaend(1790)] }], medSkjulte, tomAux);
+      expect(indhold?.vielser).toEqual([]);
+      expect(indhold?.begivenheder[0].begivenheder).toHaveLength(2);
+    });
+
     test('forskellige par er hver sin række', () => {
-      const indhold = stedetsIndhold(noegle, [{ ...vielse, year: 1783 }, { ...vielse, unionId: 'f3', year: 1790 }], toVielser, tomAux);
+      const indhold = stedetsIndhold(noegle, [{ ...vielse, aar: [spaend(1783)] }, { ...vielse, unionId: 'f3', aar: [spaend(1790)] }], toVielser, tomAux);
       expect(indhold?.vielser.map(({ noegle: n }) => n)).toEqual(['u:1,2', 'u:1,3']);
     });
 

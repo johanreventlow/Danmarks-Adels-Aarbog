@@ -273,6 +273,9 @@ function aarSpaend(punkter: GeoPoint[]): { fra: number | null; til: number | nul
   return { fra: lo, til: hi };
 }
 
+/** Samlet år-spænd (`p.aar`) for en gruppe punkter — samme regel på web og mobil (R13). */
+export const kortAarSpaend = aarSpaend;
+
 // Nøglen til en vielsesrække, eller null når vielsen vises som personrække (kun én synlig partner uden fokus).
 // Med to synlige partnere er nøglen de sorterede partnere (samme par gift flere gange = én række); med færre er nøglen
 // unionId, så to vielser med skjulte ægtefæller aldrig smelter sammen.
