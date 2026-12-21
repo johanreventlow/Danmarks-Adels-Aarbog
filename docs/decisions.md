@@ -37,6 +37,9 @@ har ingen uforanderlig; den regnes som »ingen« og kan slettes (fortrydeligt). 
 ingen unik-begrænsning på relationer. Det rettes ved at trække det ene tilbage.
 Sletter to sessioner samme forhold samtidig med `red_slet_relation` og `red_slet_oplysning`, kan den ene afvises med
 `40P01` (deadlock) uden tab af data. Ingen skærm kalder `red_slet_oplysning` på et forholds påstand; det hører til #397 R37B-6.
+Historikkens linjer kan vise en forkert mellemværdi. Rettes en oplysning på stedet (»Ret læsefejl«), rettes den igen, og
+fortrydes den første rettelse bagefter, viser den mellemste linje værdien efter fortrydelsen og ikke værdien dengang.
+Fortrydelser logger ingen hændelser, så historikken kan ikke se det. Data er ikke berørt, og koden ændres ikke for det.
 
 ## BESLUTTET: fortryd af en hel import — vindue, personsletning og kortredaktøren (7b L1b PR 3, 2026-12-20)
 

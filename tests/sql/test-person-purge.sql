@@ -5273,6 +5273,11 @@ BEGIN
   PERFORM purge_test.nyt();
   PERFORM public.red_opret_story('person',v_a,'Eksempel Slettesen var nabo.',p_titel=>'Om Eksempel Slettesen');
   PERFORM purge_test.gem('ir_story_saet',purge_test.saet());
+  -- A og P gift, og et forhold mellem dem: modparten i A's linjer er P.
+  PERFORM purge_test.nyt(); PERFORM public.red_opret_union(v_a,v_p,'partnerskab');
+  PERFORM purge_test.gem('ir_union_saet',purge_test.saet());
+  PERFORM purge_test.nyt(); PERFORM public.red_ikke_samme_som(v_a,v_p);
+  PERFORM purge_test.gem('ir_relation_saet',purge_test.saet());
   -- Det blandede sæt S: begge writere genbruger det åbne sæt.
   PERFORM purge_test.nyt();
   PERFORM set_config('request.headers','{"x-daa-handling":"00000000-0000-4000-8000-0000000000e9"}',true);
@@ -5295,6 +5300,9 @@ BEGIN
   -- Før sletningen står begge personer på sættet, P med sit navn.
   PERFORM pg_temp.ir_assert(v->>'antal_poster'='2' AND strpos(v->>'poster','Eksempel Slettesen')>0 AND strpos(v->>'poster',v_p::text)>0,'forudsætning (poster før)');
   PERFORM pg_temp.ir_assert(jsonb_array_length(pg_temp.ir_saet('person',v_p))>0,'forudsætning (P har historik)');
+  PERFORM pg_temp.ir_assert((SELECT count(*) FROM jsonb_array_elements(pg_temp.ir_saet('person',v_a)) x, jsonb_array_elements(x->'linjer') l
+    WHERE (x->>'id')::bigint IN (purge_test.id('ir_union_saet'),purge_test.id('ir_relation_saet')) AND l->>'modpart'='Eksempel Slettesen')=2,
+    'forudsætning (P er modpart i A''s linjer)');
 END $t$;
 SELECT public.red_slet_person_helt(purge_test.id('P'),public.red_slet_person_helt_preview(purge_test.id('P'))->>'sha256') \g /dev/null
 DO $t$
@@ -5314,7 +5322,7 @@ BEGIN
   PERFORM pg_temp.ir_assert(v_saet->>'antal_linjer'='1' AND v_saet->'linjer'->0->>'felt'='koen','S har A''s linje');
   -- Historiens sæt siger, at teksten er ændret, og ikke hvad der stod.
   SELECT x INTO v_saet FROM jsonb_array_elements(v) x WHERE (x->>'id')::bigint=purge_test.id('ir_story_saet');
-  PERFORM pg_temp.ir_assert(v_saet->'linjer'='[{"op": "INSERT", "felt": "tekst", "foer": null, "efter": null, "slags": "tekst"}]','historiens linje');
+  PERFORM pg_temp.ir_assert(v_saet->'linjer'='[{"om": null, "op": "INSERT", "felt": "tekst", "foer": null, "efter": null, "slags": "tekst", "modpart": null}]','historiens linje');
   -- Ingen posts historik viser navnet eller P's id i poster: alle sæt, der er tilbage, set fra alle deres poster.
   FOR r IN SELECT cs.id, private.historik_saet_json(cs.id,NULL,NULL) AS s FROM public.change_set cs LOOP
     PERFORM pg_temp.ir_assert(strpos(r.s::text,'Slettesen')=0,'navnet i et sæt');

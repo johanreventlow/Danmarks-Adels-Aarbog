@@ -13702,18 +13702,21 @@ END $$;
 REVOKE ALL ON FUNCTION private.historik_navn(text,bigint) FROM PUBLIC, anon, authenticated, service_role;
 
 -- Linjerne for en mængde hændelser, pr. ændringssæt: højst 10 i seq-orden og det samlede antal. Hver linje er
--- {slags, op, felt, foer, efter}. Feltlisten er LUKKET: kun kolonnerne i felter og grenene nedenfor kan give en værdi, og
--- kun kolonnerne i tekster giver »tekst ændret« (felt = 'tekst', foer = efter = null). En kolonne eller tabel, der ikke
+-- {slags, op, om, modpart, felt, foer, efter}. Feltlisten er LUKKET: kun kolonnerne i felter og grenene nedenfor kan give
+-- en værdi, og kun kolonnerne i tekster giver »tekst ændret« (felt = 'tekst', foer = efter = null). En kolonne eller tabel, der ikke
 -- står her, giver ingen linje, også når den kommer til senere. Listerne udvides kun med strukturerede felter, aldrig med
 -- fritekst: gamle udgaver kan nævne en person, der siden er slettet helt.
 --   INSERT/DELETE  én linje pr. række (person og person_external_id: én pr. udfyldt felt). Hører flere rækker sammen,
 --                  skrives de som én: relationens påstande og konklusion under relationen, et faktum uden sted under sin
 --                  påstand eller konklusion, og en påstand, sættet selv vælger, under konklusionen.
 --   UPDATE         én linje pr. ændret felt på listen.
---   Påstand        værdien er datoen (strukturerede grænser), ellers vaerdi_tekst for de fem navne- og titeltyper, ellers
---                  navnet på objektet, ellers null. felt er faktatypen eller rollen.
---   Modpart        relationens anden ende set fra p_type/p_id; objektet, når posten ikke selv er en ende (alle poster, eller
---                  et sted, der viser sine godsers historik). Navnet slås op i den levende post, ellers 'en slettet post'.
+--   Påstand        for de fem navne- og titeltyper vaerdi_tekst med datoen i parentes, ellers datoen (strukturerede
+--                  grænser), ellers navnet på objektet, ellers null. felt er faktatypen eller rollen.
+--   om             hvad linjen handler om, også når felt er et kolonnenavn: målets faktatype (oplysning) eller rolle
+--                  (relation, familiemedlem), ellers null.
+--   modpart        relationens anden ende set fra p_type/p_id; objektet, når posten ikke selv er en ende (alle poster, eller
+--                  et sted, der viser sine godsers historik). Et familiemedlem: personen, eller familiens andre partnere,
+--                  når posten er personen selv. Navne slås kun op i de levende poster, ellers 'en slettet post'.
 --   Ingen linje    citation, note, fact_stedform, story_kilde og feed_pin (de tæller stadig til at finde sættet).
 -- Påstande, fakta og relationer læses, som de var ved hændelsen: foer i rækkens næste hændelse, ellers den levende række,
 -- ellers dens sidste hændelse. Kun de viste linjer slås op, så udgiften følger antallet af sæt og ikke sættenes størrelse.
@@ -13763,7 +13766,9 @@ BEGIN
     ('slaegt',                    'slaegt',       'navn',              'navn',              1, 'raekke',  NULL),
     ('source',                    'kilde',        'titel',             'titel',             1, 'raekke',  NULL),
     ('media',                     'billede',      'slags',             'slags',             1, 'raekke',  NULL),
-    ('haendelse',                 'tekst',        'feed_status',       'status',            1, 'raekke',  NULL)
+    ('haendelse',                 'tekst',        'feed_status',       'status',            1, 'raekke',  NULL),
+    ('story',                     'tekst',        'status',            'status',            1, 'ret',     NULL),
+    ('narrative',                 'tekst',        'privat',            'privat',            1, 'ret',     NULL)
   ), tekster(tab, slags, kol, raekke) AS (VALUES
     -- raekke: teksten er rækkens indhold, så INSERT/DELETE giver også linjen.
     ('narrative',       'tekst',    'tekst',       true),
@@ -13809,7 +13814,8 @@ BEGIN
     SELECT x.*, coalesce(x.fst = p_type AND x.fsi = p_id, false) AS f_subj, coalesce(x.fot = p_type AND x.foi = p_id, false) AS f_obj,
            coalesce(x.est = p_type AND x.esi = p_id, false) AS e_subj, coalesce(x.eot = p_type AND x.eoi = p_id, false) AS e_obj,
            -- Kun subjektet er flyttet: set udefra er det dét, der er ændret.
-           x.op = 'UPDATE' AND ROW(x.fot, x.foi) IS NOT DISTINCT FROM ROW(x.eot, x.eoi) AS subj_flyttet
+           x.op = 'UPDATE' AND ROW(x.fot, x.foi) IS NOT DISTINCT FROM ROW(x.eot, x.eoi)
+             AND ROW(x.fst, x.fsi) IS DISTINCT FROM ROW(x.est, x.esi) AS subj_flyttet
       FROM ender x
   ), modpart AS (
     -- Er posten kun en ende i det ene billede (forholdet er flyttet til eller fra den), er den anden side tom.
@@ -13823,22 +13829,24 @@ BEGIN
     -- Rettede datogrænser som tekst: påstandens dato og relationens periode (start til slut).
     SELECT h.cs, h.seq, h.ev, h.tab, h.maalslags,
            private.historik_dato((h.f->>'date_min')::date, (h.f->>'date_max')::date, h.f->>'date_qualifier') AS f,
-           private.historik_dato((h.e->>'date_min')::date, (h.e->>'date_max')::date, h.e->>'date_qualifier') AS e
+           private.historik_dato((h.e->>'date_min')::date, (h.e->>'date_max')::date, h.e->>'date_qualifier') AS e,
+           h.f->>'vaerdi_tekst' IS DISTINCT FROM h.e->>'vaerdi_tekst' AS med_tekst
       FROM h
      WHERE h.tab = 'assertion' AND h.op = 'UPDATE'
        AND ROW(h.f->>'date_min', h.f->>'date_max', h.f->>'date_qualifier') IS DISTINCT FROM ROW(h.e->>'date_min', h.e->>'date_max', h.e->>'date_qualifier')
     UNION ALL
     SELECT h.cs, h.seq, h.ev, h.tab, NULL,
            private.historik_dato(coalesce(h.f->>'start_min', h.f->>'start_max')::date, coalesce(h.f->>'end_max', h.f->>'end_min')::date, h.f->>'period_type'),
-           private.historik_dato(coalesce(h.e->>'start_min', h.e->>'start_max')::date, coalesce(h.e->>'end_max', h.e->>'end_min')::date, h.e->>'period_type')
+           private.historik_dato(coalesce(h.e->>'start_min', h.e->>'start_max')::date, coalesce(h.e->>'end_max', h.e->>'end_min')::date, h.e->>'period_type'), false
       FROM h
      WHERE h.tab = 'relation' AND h.op = 'UPDATE'
        AND ROW(h.f->>'start_min', h.f->>'start_max', h.f->>'end_min', h.f->>'end_max', h.f->>'period_type')
            IS DISTINCT FROM ROW(h.e->>'start_min', h.e->>'start_max', h.e->>'end_min', h.e->>'end_max', h.e->>'period_type')
-  ), linje(cs, seq, ev, nr, slags, op, felt, mt, mi, art, fx, ex, ft, fi, et, ei, fs, es) AS (
+  ), linje(cs, seq, ev, nr, slags, op, felt, art, fx, ex, ft, fi, et, ei, fs, es) AS (
     -- art: 'vaerdi' (fx/ex er teksten), 'post' (ft/fi og et/ei er posten), 'paastand' (fi/ei er påstandens id, eller fs/es er
-    -- dens billede), 'paastandstekst' (kun vaerdi_tekst). felt NULL = målets faktatype eller rolle (mt/mi).
-    SELECT h.cs, h.seq, h.ev, k.nr, coalesce(k.slags, h.maalslags), h.op, k.felt, NULL::text, NULL::bigint,
+    -- dens billede), 'paastandstekst' (kun teksten er rettet), 'paastandsdato' (tekst og dato i samme hændelse: én linje,
+    -- teksten for de fem typer, ellers datoen). felt NULL = målets faktatype eller rolle.
+    SELECT h.cs, h.seq, h.ev, k.nr, coalesce(k.slags, h.maalslags), h.op, k.felt,
            CASE WHEN k.post IS NULL THEN 'vaerdi' ELSE 'post' END,
            CASE WHEN k.post IS NULL THEN h.f->>k.kol END, CASE WHEN k.post IS NULL THEN h.e->>k.kol END,
            k.post, CASE WHEN k.post IS NOT NULL THEN (h.f->>k.kol)::bigint END, k.post, CASE WHEN k.post IS NOT NULL THEN (h.e->>k.kol)::bigint END,
@@ -13848,54 +13856,56 @@ BEGIN
                 WHEN k.vis = 'udfyldt' THEN h.r->>k.kol IS NOT NULL AND h.r->k.kol <> 'false'::jsonb
                 ELSE k.vis = 'raekke' END
     UNION ALL
-    SELECT DISTINCT h.cs, h.seq, h.ev, 9, t.slags, h.op, 'tekst', NULL::text, NULL::bigint, 'vaerdi', NULL::text, NULL::text,
+    SELECT DISTINCT h.cs, h.seq, h.ev, 9, t.slags, h.op, 'tekst', 'vaerdi', NULL::text, NULL::text,
            NULL::text, NULL::bigint, NULL::text, NULL::bigint, NULL::jsonb, NULL::jsonb
       FROM h JOIN tekster t ON t.tab = h.tab
      WHERE CASE WHEN h.op = 'UPDATE' THEN h.f->>t.kol IS DISTINCT FROM h.e->>t.kol ELSE t.raekke END
     UNION ALL
-    SELECT m.cs, m.seq, m.ev, 2, 'relation', m.op, m.rolle, NULL, NULL, 'post', NULL, NULL, m.ft, m.fi, m.et, m.ei, NULL, NULL
+    SELECT m.cs, m.seq, m.ev, 2, 'relation', m.op, m.rolle, 'post', NULL, NULL, m.ft, m.fi, m.et, m.ei, NULL, NULL
       FROM modpart m WHERE m.op <> 'UPDATE' OR ROW(m.ft, m.fi) IS DISTINCT FROM ROW(m.et, m.ei)
     UNION ALL
-    SELECT d.cs, d.seq, d.ev, 3, coalesce(d.maalslags, 'relation'), 'UPDATE', CASE d.tab WHEN 'relation' THEN 'periode' ELSE 'dato' END, NULL, NULL,
+    SELECT d.cs, d.seq, d.ev, 3, coalesce(d.maalslags, 'relation'), 'UPDATE', CASE d.tab WHEN 'relation' THEN 'periode' ELSE 'dato' END,
            'vaerdi', d.f, d.e, NULL, NULL, NULL, NULL, NULL, NULL
-      FROM datoer d WHERE d.f IS DISTINCT FROM d.e
+      FROM datoer d WHERE d.f IS DISTINCT FROM d.e AND NOT d.med_tekst
     UNION ALL
     -- Familiemedlemmet: navnet, når posten er familien (eller alle poster); er posten personen selv, er rollen nok.
-    SELECT h.cs, h.seq, h.ev, 1, 'familie', h.op, h.r->>'rolle', NULL, NULL, 'post', NULL, NULL,
+    SELECT h.cs, h.seq, h.ev, 1, 'familie', h.op, h.r->>'rolle', 'post', NULL, NULL,
            CASE WHEN p_type IS DISTINCT FROM 'person' THEN 'person' END, (h.f->>'person_id')::bigint,
            CASE WHEN p_type IS DISTINCT FROM 'person' THEN 'person' END, (h.e->>'person_id')::bigint, NULL, NULL
       FROM h
      WHERE h.tab = 'family_member'
        AND (h.op <> 'UPDATE' OR (p_type IS DISTINCT FROM 'person' AND h.f->>'person_id' IS DISTINCT FROM h.e->>'person_id'))
     UNION ALL
-    SELECT h.cs, h.seq, h.ev, 2, 'oplysning', h.op, h.r->>'faktatype', NULL, NULL, 'post', NULL, NULL,
+    SELECT h.cs, h.seq, h.ev, 2, 'oplysning', h.op, h.r->>'faktatype', 'post', NULL, NULL,
            'place', (h.f->>'sted_id')::bigint, 'place', (h.e->>'sted_id')::bigint, NULL, NULL
       FROM h LEFT JOIN samme_evidens s ON s.cs = h.cs AND s.id = h.id AND s.op = h.op
      WHERE h.tab = 'fact'
        AND CASE WHEN h.op = 'UPDATE' THEN h.f->>'sted_id' IS DISTINCT FROM h.e->>'sted_id' ELSE h.r->>'sted_id' IS NOT NULL OR s.id IS NULL END
     UNION ALL
-    SELECT h.cs, h.seq, h.ev, 1, h.maalslags, h.op, NULL, h.mt, h.mi, 'paastand', NULL, NULL,
+    SELECT h.cs, h.seq, h.ev, 1, h.maalslags, h.op, NULL, 'paastand', NULL, NULL,
            NULL, (h.f->>'valgt_assertion_id')::bigint, NULL, (h.e->>'valgt_assertion_id')::bigint, NULL, NULL
       FROM h LEFT JOIN samme_relation s ON h.mt = 'relation' AND s.cs = h.cs AND s.id = h.mi AND s.op = h.op
      WHERE h.tab = 'conclusion' AND s.id IS NULL
        AND (h.op <> 'UPDATE' OR h.f->>'valgt_assertion_id' IS DISTINCT FROM h.e->>'valgt_assertion_id')
     UNION ALL
-    SELECT h.cs, h.seq, h.ev, 1, h.maalslags, h.op, NULL, h.mt, h.mi, 'paastand', NULL, NULL, NULL, NULL, NULL, NULL, h.f, h.e
+    SELECT h.cs, h.seq, h.ev, 1, h.maalslags, h.op, NULL, 'paastand', NULL, NULL, NULL, NULL, NULL, NULL, h.f, h.e
       FROM h LEFT JOIN samme_relation s ON h.mt = 'relation' AND s.cs = h.cs AND s.id = h.mi AND s.op = h.op
              LEFT JOIN valgt v ON v.cs = h.cs AND v.id = h.id AND v.op = h.op
      WHERE h.tab = 'assertion' AND h.op <> 'UPDATE' AND s.id IS NULL AND v.id IS NULL
     UNION ALL
-    SELECT h.cs, h.seq, h.ev, 1, h.maalslags, 'UPDATE', NULL, h.mt, h.mi, 'paastandstekst', NULL, NULL, NULL, NULL, NULL, NULL, h.f, h.e
-      FROM h WHERE h.tab = 'assertion' AND h.op = 'UPDATE' AND h.f->>'vaerdi_tekst' IS DISTINCT FROM h.e->>'vaerdi_tekst'
+    SELECT h.cs, h.seq, h.ev, 1, h.maalslags, 'UPDATE', NULL, CASE WHEN d.ev IS NULL THEN 'paastandstekst' ELSE 'paastandsdato' END,
+           NULL, NULL, NULL, NULL, NULL, NULL, h.f, h.e
+      FROM h LEFT JOIN datoer d ON d.ev = h.ev AND d.f IS DISTINCT FROM d.e
+     WHERE h.tab = 'assertion' AND h.op = 'UPDATE' AND h.f->>'vaerdi_tekst' IS DISTINCT FROM h.e->>'vaerdi_tekst'
     UNION ALL
-    SELECT h.cs, h.seq, h.ev, 4, h.maalslags, 'UPDATE', NULL, h.mt, h.mi, 'post', NULL, NULL,
+    SELECT h.cs, h.seq, h.ev, 4, h.maalslags, 'UPDATE', NULL, 'post', NULL, NULL,
            lower(h.f->>'objekt_type'), (h.f->>'objekt_id')::bigint, lower(h.e->>'objekt_type'), (h.e->>'objekt_id')::bigint, NULL, NULL
       FROM h
      WHERE h.tab = 'assertion' AND h.op = 'UPDATE'
        AND ROW(h.f->>'objekt_type', h.f->>'objekt_id') IS DISTINCT FROM ROW(h.e->>'objekt_type', h.e->>'objekt_id')
     UNION ALL
     -- Kun datoens rå tekst er rettet: hverken grænserne eller værdien siger det.
-    SELECT h.cs, h.seq, h.ev, 9, h.maalslags, 'UPDATE', 'tekst', NULL, NULL, 'vaerdi', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+    SELECT h.cs, h.seq, h.ev, 9, h.maalslags, 'UPDATE', 'tekst', 'vaerdi', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
       FROM h LEFT JOIN datoer d ON d.ev = h.ev AND d.f IS DISTINCT FROM d.e
      WHERE h.tab = 'assertion' AND h.op = 'UPDATE' AND d.ev IS NULL
        AND h.f->>'date_raw' IS DISTINCT FROM h.e->>'date_raw' AND h.f->>'vaerdi_tekst' IS NOT DISTINCT FROM h.e->>'vaerdi_tekst'
@@ -13905,8 +13915,9 @@ BEGIN
     SELECT n.* FROM nummereret n WHERE n.rn <= 10
   ), opslag_id AS MATERIALIZED (
     SELECT DISTINCT q.t, q.i, v.ev
-      FROM vist v CROSS JOIN LATERAL (VALUES (v.mt, v.mi), ('assertion', CASE v.art WHEN 'paastand' THEN v.fi END),
-                                             ('assertion', CASE v.art WHEN 'paastand' THEN v.ei END)) AS q(t, i)
+      FROM vist v JOIN h ON h.ev = v.ev
+     CROSS JOIN LATERAL (VALUES (h.mt, h.mi), (CASE v.art WHEN 'paastand' THEN 'assertion' END, v.fi),
+                                (CASE v.art WHEN 'paastand' THEN 'assertion' END, v.ei)) AS q(t, i)
      WHERE q.t IN ('fact','relation','assertion') AND q.i IS NOT NULL
   ), naboer AS (
     -- Rækkens første hændelse efter ev; findes den ikke, dens sidste.
@@ -13923,33 +13934,69 @@ BEGIN
       LEFT JOIN public.fact fa ON o.t = 'fact' AND fa.id = o.i
       LEFT JOIN public.relation re ON o.t = 'relation' AND re.id = o.i
   ), laest AS MATERIALIZED (
+    -- om og modpartens post (pt/pi); mp er relationens ender, m billedet af påstandens eller konklusionens mål.
     SELECT v.*, coalesce(v.fs, pf.s) AS fp, coalesce(v.es, pe.s) AS ep,
-           CASE v.mt WHEN 'fact' THEN m.s->>'faktatype' ELSE m.s->>'rolle' END AS maalfelt,
-           coalesce(v.mt = 'fact' AND m.s->>'faktatype' IN ('navn','tilnavn','titel','fødenavn','adelsnavn'), false) AS tekst_ok
+           CASE WHEN h.tab = 'fact' OR h.mt = 'fact' THEN coalesce(m.s, h.r)->>'faktatype'
+                WHEN h.tab IN ('relation','family_member') OR h.mt = 'relation' THEN coalesce(m.s, h.r)->>'rolle' END AS om,
+           coalesce(h.mt = 'fact' AND m.s->>'faktatype' IN ('navn','tilnavn','titel','fødenavn','adelsnavn'), false) AS tekst_ok,
+           CASE WHEN h.tab = 'relation' THEN CASE WHEN mp.ei IS NOT NULL THEN mp.et ELSE mp.ft END
+                WHEN h.tab = 'family_member' AND p_type IS DISTINCT FROM 'person' THEN 'person'
+                WHEN h.mt = 'relation' THEN lower(CASE WHEN er.obj AND NOT er.subj THEN m.s->>'subjekt_type' ELSE m.s->>'objekt_type' END) END AS pt,
+           CASE WHEN h.tab = 'relation' THEN CASE WHEN mp.ei IS NOT NULL THEN mp.ei ELSE mp.fi END
+                WHEN h.tab = 'family_member' AND p_type IS DISTINCT FROM 'person' THEN (h.r->>'person_id')::bigint
+                WHEN h.mt = 'relation' THEN (CASE WHEN er.obj AND NOT er.subj THEN m.s->>'subjekt_id' ELSE m.s->>'objekt_id' END)::bigint END AS pi
       FROM vist v
-      LEFT JOIN opslag m ON m.t = v.mt AND m.i = v.mi AND m.ev = v.ev
+      JOIN h ON h.ev = v.ev
+      LEFT JOIN modpart mp ON mp.ev = v.ev
+      LEFT JOIN opslag m ON m.t = h.mt AND m.i = h.mi AND m.ev = v.ev
       LEFT JOIN opslag pf ON pf.t = 'assertion' AND v.art = 'paastand' AND pf.i = v.fi AND pf.ev = v.ev
       LEFT JOIN opslag pe ON pe.t = 'assertion' AND v.art = 'paastand' AND pe.i = v.ei AND pe.ev = v.ev
+     CROSS JOIN LATERAL (SELECT coalesce(lower(m.s->>'subjekt_type') = p_type AND (m.s->>'subjekt_id')::bigint = p_id, false) AS subj,
+                                coalesce(lower(m.s->>'objekt_type') = p_type AND (m.s->>'objekt_id')::bigint = p_id, false) AS obj) er
+  ), medlem AS MATERIALIZED (
+    -- Linjer om personens egen plads i en familie: modparten er familiens andre partnere (en ny union: den anden partner;
+    -- et barn: forældrene), som de var efter sættet, ved DELETE før det.
+    SELECT DISTINCT h.ev, h.cs, h.op, (h.r->>'family_id')::bigint AS fam, (h.r->>'person_id')::bigint AS pers
+      FROM vist v JOIN h ON h.ev = v.ev WHERE h.tab = 'family_member' AND p_type = 'person'
+  ), partner_haendelse AS (
+    SELECT DISTINCT ON (x.ev, x.i) x.ev, x.i, x.gaelder, CASE WHEN x.gaelder THEN x.foer IS NOT NULL ELSE x.efter IS NOT NULL END AS med
+      FROM (SELECT m.ev, (ce.row_pk->>'person_id')::bigint AS i, ce.id, ce.foer, ce.efter,
+                   CASE WHEN m.op = 'DELETE' THEN ce.id > m.ev OR ce.change_set_id = m.cs ELSE ce.id > m.ev AND ce.change_set_id <> m.cs END AS gaelder
+              FROM medlem m JOIN public.change_event ce ON (ce.row_pk->>'family_id')::bigint = m.fam
+             WHERE ce.tabel = 'family_member' AND ce.row_pk->>'rolle' = 'partner' AND (ce.row_pk->>'person_id')::bigint <> m.pers) x
+     ORDER BY x.ev, x.i, x.gaelder DESC, CASE WHEN x.gaelder THEN x.id ELSE -x.id END
+  ), partner_nu AS (
+    SELECT m.ev, fm.person_id AS i FROM medlem m JOIN public.family_member fm ON fm.family_id = m.fam WHERE fm.rolle = 'partner' AND fm.person_id <> m.pers
+  ), partner AS MATERIALIZED (
+    SELECT coalesce(ph.ev, pn.ev) AS ev, coalesce(ph.i, pn.i) AS i
+      FROM partner_haendelse ph FULL JOIN partner_nu pn ON pn.ev = ph.ev AND pn.i = ph.i
+     WHERE CASE WHEN ph.gaelder THEN ph.med ELSE pn.i IS NOT NULL OR ph.med END
+  ), dateret AS (
+    SELECT l.*, private.historik_dato((l.fp->>'date_min')::date, (l.fp->>'date_max')::date, l.fp->>'date_qualifier') AS fd,
+           private.historik_dato((l.ep->>'date_min')::date, (l.ep->>'date_max')::date, l.ep->>'date_qualifier') AS ed,
+           CASE WHEN l.tekst_ok THEN nullif(btrim(l.fp->>'vaerdi_tekst'), '') END AS fv,
+           CASE WHEN l.tekst_ok THEN nullif(btrim(l.ep->>'vaerdi_tekst'), '') END AS ev_tekst
+      FROM laest l
   ), vaerdi AS MATERIALIZED (
-    SELECT l.cs, l.rn, l.antal, l.slags, l.op,
-           coalesce(l.felt, CASE WHEN l.art = 'paastandstekst' AND NOT l.tekst_ok THEN 'tekst' ELSE l.maalfelt END) AS felt,
-           CASE l.art WHEN 'vaerdi' THEN l.fx
-             WHEN 'paastand' THEN coalesce(private.historik_dato((l.fp->>'date_min')::date, (l.fp->>'date_max')::date, l.fp->>'date_qualifier'),
-                                           CASE WHEN l.tekst_ok THEN l.fp->>'vaerdi_tekst' END)
-             WHEN 'paastandstekst' THEN CASE WHEN l.tekst_ok THEN l.fp->>'vaerdi_tekst' END END AS f,
-           CASE l.art WHEN 'vaerdi' THEN l.ex
-             WHEN 'paastand' THEN coalesce(private.historik_dato((l.ep->>'date_min')::date, (l.ep->>'date_max')::date, l.ep->>'date_qualifier'),
-                                           CASE WHEN l.tekst_ok THEN l.ep->>'vaerdi_tekst' END)
-             WHEN 'paastandstekst' THEN CASE WHEN l.tekst_ok THEN l.ep->>'vaerdi_tekst' END END AS e,
+    SELECT l.cs, l.rn, l.antal, l.ev, l.slags, l.op, l.om, l.pt, l.pi,
+           coalesce(l.felt, CASE WHEN l.tekst_ok OR l.art IN ('paastand','post') THEN l.om WHEN l.art = 'paastandsdato' THEN 'dato' ELSE 'tekst' END) AS felt,
+           CASE WHEN l.art = 'vaerdi' THEN l.fx
+                WHEN l.art IN ('paastand','paastandsdato') OR (l.art = 'paastandstekst' AND l.tekst_ok) THEN coalesce(l.fv || coalesce(' (' || l.fd || ')', ''), l.fd) END AS f,
+           CASE WHEN l.art = 'vaerdi' THEN l.ex
+                WHEN l.art IN ('paastand','paastandsdato') OR (l.art = 'paastandstekst' AND l.tekst_ok) THEN coalesce(l.ev_tekst || coalesce(' (' || l.ed || ')', ''), l.ed) END AS e,
            CASE l.art WHEN 'post' THEN l.ft WHEN 'paastand' THEN lower(l.fp->>'objekt_type') END AS ft,
            CASE l.art WHEN 'post' THEN l.fi WHEN 'paastand' THEN (l.fp->>'objekt_id')::bigint END AS fi,
            CASE l.art WHEN 'post' THEN l.et WHEN 'paastand' THEN lower(l.ep->>'objekt_type') END AS et,
            CASE l.art WHEN 'post' THEN l.ei WHEN 'paastand' THEN (l.ep->>'objekt_id')::bigint END AS ei
-      FROM laest l
+      FROM dateret l
   ), post_id AS (
     SELECT v.ft AS t, v.fi AS i FROM vaerdi v WHERE v.ft IS NOT NULL AND v.fi IS NOT NULL
     UNION
     SELECT v.et, v.ei FROM vaerdi v WHERE v.et IS NOT NULL AND v.ei IS NOT NULL
+    UNION
+    SELECT v.pt, v.pi FROM vaerdi v WHERE v.pt IS NOT NULL AND v.pi IS NOT NULL
+    UNION
+    SELECT 'person', p.i FROM partner p
   ), post_navn AS MATERIALIZED (
     -- En ukendt type er ikke bevis for, at posten er slettet: den giver intet navn.
     SELECT p.t, p.i, coalesce(private.historik_navn(p.t, p.i), CASE
@@ -13957,12 +14004,16 @@ BEGIN
                THEN CASE WHEN NOT private.historik_post_findes(p.t, p.i) THEN 'en slettet post' END
              WHEN p.t = 'historical_event' AND NOT EXISTS (SELECT 1 FROM public.historical_event x WHERE x.id = p.i) THEN 'en slettet post' END) AS navn
       FROM post_id p
+  ), partner_navn AS (
+    SELECT p.ev, string_agg(DISTINCT n.navn COLLATE "C", ' og ' ORDER BY n.navn COLLATE "C") AS navn FROM partner p JOIN post_navn n ON n.t = 'person' AND n.i = p.i GROUP BY p.ev
   )
-  SELECT v.cs, jsonb_agg(jsonb_build_object('slags', v.slags, 'op', v.op, 'felt', v.felt,
+  SELECT v.cs, jsonb_agg(jsonb_build_object('slags', v.slags, 'op', v.op, 'om', v.om, 'modpart', coalesce(nm.navn, pa.navn), 'felt', v.felt,
                                             'foer', coalesce(v.f, nf.navn), 'efter', coalesce(v.e, ne.navn)) ORDER BY v.rn), max(v.antal)
     FROM vaerdi v
     LEFT JOIN post_navn nf ON nf.t = v.ft AND nf.i = v.fi
     LEFT JOIN post_navn ne ON ne.t = v.et AND ne.i = v.ei
+    LEFT JOIN post_navn nm ON nm.t = v.pt AND nm.i = v.pi
+    LEFT JOIN partner_navn pa ON pa.ev = v.ev
    GROUP BY v.cs;
 END $$;
 REVOKE ALL ON FUNCTION private.historik_linjer_for(bigint[],text,bigint) FROM PUBLIC, anon, authenticated, service_role;
