@@ -74,6 +74,15 @@ antal() { wc -l < "$1" | tr -d ' '; }
 sort "$tmp/samme" "$tmp/gamle" > "$tmp/base"                       # de erstattede, med basens signatur
 sort "$tmp/samme" "$tmp/nye" > "$tmp/blok"                         # alle funktioner i blokken
 n_gen=$(antal "$tmp/base")
+# Filen genskaber ikke kommentarer (COMMENT ON FUNCTION): en kommentar på en erstattet funktion ville gå tabt eller blive stående
+# uden besked. Får en af dem en, skal generatoren først lære det.
+kommentar=$(for b in "$foer" "$efter"; do
+  q "$b" -c "SELECT p.oid::regprocedure::text FROM pg_proc p WHERE obj_description(p.oid, 'pg_proc') IS NOT NULL
+      AND p.pronamespace IN ('public'::regnamespace, 'private'::regnamespace)" | sort > "$tmp/kommentar"
+  comm -12 "$tmp/kommentar" "$tmp/blok"
+  comm -12 "$tmp/kommentar" "$tmp/base"
+done | sort -u)
+[ -z "$kommentar" ] || fail "har en kommentar, som tilbagerulningen ikke kan genskabe: $kommentar"
 vaerdier() {  # <signaturliste> <måling>: rækkerne (signatur, md5, proconfig) til en VALUES-liste
   local k=''
   while IFS= read -r s; do printf "%s('%s', '%s', '%s')" "$k" "$s" "$(felt "$s" 3 "$2")" "$(felt "$s" 4 "$2")"; k=$',\n    '; done < "$1"

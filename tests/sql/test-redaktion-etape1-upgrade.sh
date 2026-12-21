@@ -199,6 +199,15 @@ echo "OK 5 enheden er rød for hver af de 24 funktioner, når den ændres, og n�
 bash tools/redaktion-etape1-ddl/gen-fortryd.sh "$dbb" "$dbp" > "$tmp/fortryd.sql" || fail "gen-fortryd.sh fejlede"
 cmp -s "$tmp/fortryd.sql" "$fortryd" || fail "$fortryd er ikke generatorens udskrift; dan den igen: bash tools/redaktion-etape1-ddl/gen-fortryd.sh $dbb $dbp $fortryd"
 if grep -Eiq '^[[:space:]]*(BEGIN|COMMIT|ROLLBACK|START TRANSACTION)[[:space:]]*;' "$fortryd"; then fail "tilbagerulningen må ikke have egen BEGIN/COMMIT"; fi
+# Generatoren stopper, når en af basens erstattede funktioner har en kommentar (filen kan ikke genskabe den).
+for sig in 'public.red_slet_relation(bigint)' 'public.red_saet_estate(bigint,text,text)'; do
+  q "$dbb" -c "COMMENT ON FUNCTION $sig IS 'Eksempel'"
+  if out=$(bash tools/redaktion-etape1-ddl/gen-fortryd.sh "$dbb" "$dbp" 2>&1); then out='ingen fejl'; fi
+  q "$dbb" -c "COMMENT ON FUNCTION $sig IS NULL"
+  grep -qF "GEN_FORTRYD_FEJL: har en kommentar, som tilbagerulningen ikke kan genskabe: $sig" <<<"$out" \
+    || { tail -5 <<<"$out" >&2; fail "generatoren stopper ikke ved en kommentar på $sig"; }
+done
+uaendret "$dbb" "$tmp/base" "efter kommentarprøven"
 out=$(rul_tilbage "$dbp") || { echo "$out" >&2; fail "tilbagerulningen fejlede på $dbp"; }
 uaendret "$dbp" "$tmp/base" "efter tilbagerulningen"
 deploy "$dbp"
