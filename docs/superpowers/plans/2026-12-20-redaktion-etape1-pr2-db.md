@@ -37,7 +37,7 @@
 ```
 { "saet": [ { "id", "tidspunkt", "aktoer", "operation", "handling", "reverteret_af", "reverterer_id",
               "antal_poster", "poster": [ {"type","id","navn"} ],
-              "linjer": [ {"slags","op","felt","foer","efter"} ], "antal_linjer",
+              "linjer": [ {"slags","op","om","modpart","felt","foer","efter"} ], "antal_linjer",
               "tekstpublicering": [ {"event_id","event_type","source_record_ref","legacy_publication_ref","kan_fortrydes","blokering"} ] } ],
   "naeste_foer_id": <bigint | null> }
 ```
@@ -45,7 +45,7 @@
 - `aktoer` = `change_set.actor_navn`. `summary` returneres aldrig. `reverteret_af` = højeste id blandt sæt med `reverterer_id = id`.
 - `poster.type` ∈ {`person`, `estate`, `place`, `organisation`, `media`}; `poster` rummer kun poster, der findes nu (en slettet post, også sættets eget subjekt, udelades); `navn`: person `coalesce(visning_fuldt_navn, visning_navn)`, ellers `navn` (media: `titel`), NULL kun hvis den levende post ikke har noget navn. `poster` er fuld, når sættet har en `handling`; er `handling` null (samlede ændringer, importer, cutoveren), rummer den højst de 10 første efter type og id. `antal_poster` = det samlede antal poster, også når listen er skåret (sættets eget subjekt tæller med, hvis det er en af typerne og findes). Modpartsnavne i `linjer` er noget andet: der står en slettet modpart som `'en slettet post'` (Task 6).
 - Sættets eget subjekt knytter kun sættet til en post, der findes: `red_historik('person', <slettet id>)` finder ingen sæt alene, fordi `change_set.subjekt_id` peger på id'et (fuld personsletning bevarer blandede sæt med `subjekt_type='person'`, `subjekt_id=P`, S52b, schema.sql:27460 og 28809-28810). Hændelser i `change_event` knytter fortsat sættet til posten, også når posten er slettet (fx en almindelig sletning med en logget `DELETE`).
-- `linjer`: højst 10 i `seq`-orden for den valgte post; `antal_linjer` = det samlede antal. `slags` ∈ {`person`, `oplysning`, `relation`, `familie`, `tekst`, `sted`, `gods`, `organisation`, `billede`, `kilde`, `vaaben`, `linje`, `slaegt`}; `op` ∈ {`INSERT`, `UPDATE`, `DELETE`} (tilføjet ud over specens fire nøgler: uden den kan »Tilføjede« og »Rettede fra tom« ikke skelnes). `felt` = faktatype, rolle eller kolonnenavn; `felt = 'tekst'` med `foer = efter = null` betyder »tekst ændret«. `foer`/`efter` er tekst eller null.
+- `linjer`: højst 10 i `seq`-orden for den valgte post; `antal_linjer` = det samlede antal. `slags` ∈ {`person`, `oplysning`, `relation`, `familie`, `tekst`, `sted`, `gods`, `organisation`, `billede`, `kilde`, `vaaben`, `linje`, `slaegt`}; `op` ∈ {`INSERT`, `UPDATE`, `DELETE`} (tilføjet ud over specens fire nøgler: uden den kan »Tilføjede« og »Rettede fra tom« ikke skelnes). `felt` = faktatype, rolle eller kolonnenavn; `felt = 'tekst'` med `foer = efter = null` betyder »tekst ændret«. `foer`/`efter` er tekst eller null. `om` = hvad linjen handler om: målets faktatype (oplysning), rolle (relation, familie), ellers null; udfyldt på alle linjer om et mål, også når `felt` er et kolonnenavn som `dato`, `status` eller `konfidens`. `modpart` = den anden endes navn (relation, familie) set fra den valgte post, `'en slettet post'`, eller null. Former, PR 3 skal kende: `foer = efter` (kun kilden er rettet); værdi → null (den nye datotekst blev ikke forstået, ikke »fjernet«); begge null med `felt` = faktatype (fritekst-oplysning). For `navn`, `tilnavn`, `titel`, `fødenavn` og `adelsnavn` vises teksten, og datoen i parentes, når den findes: `'lensgreve (1760)'`.
 - `handling` ∈ den lukkede liste i Task 7 eller null. En handling betyder ikke »kan fortrydes«: klientens liste i PR 3 afgør knappen (fx får `red_erstat_media_fil` en handling, så teksten kan sige »Erstat filen igen«, men aldrig »Fortryd«). `tekstpublicering` er `[]` uden publiceringshændelser.
 - `red_min_handling(p_noegle uuid) RETURNS jsonb` = `{"saet": [<samme objekt>], "antal": n}` (højst 20 sæt, faldende id); `linjer` dækker alle sættets poster.
 - `red_relation_oprindelse(p_relation_ids bigint[]) RETURNS TABLE(relation_id bigint, oprindelse text)`, `oprindelse` ∈ {`bog`, `redaktion`, `ingen`}.
@@ -204,7 +204,7 @@ Feltlisten (alt andet er »tekst ændret« eller springes over):
 | person → person | `levende`, `privat`, `staged`, `koen` |
 | fact → oplysning | `faktatype` (felt), `sted_id` → stedets navn |
 | assertion → oplysning/relation (efter målet) | dato (`date_min`, `date_max`, `date_qualifier` som ét felt `dato`), `vaerdi_tekst` kun for faktatyperne `navn`, `tilnavn`, `titel`, `fødenavn`, `adelsnavn`; `objekt_type/objekt_id` → navn |
-| conclusion → som målet | `status`; ændret `valgt_assertion_id` → felt = faktatype/rolle, `foer`/`efter` = den gamle og den nye valgte påstands visningsværdi (dato, ellers tilladt `vaerdi_tekst`, ellers null). En påstand, som sættet selv indsætter og vælger, giver ingen egen linje |
+| conclusion → som målet | `status`; ændret `valgt_assertion_id` → felt = faktatype/rolle, `foer`/`efter` = den gamle og den nye valgte påstands visningsværdi (tilladt `vaerdi_tekst` med datoen i parentes, ellers dato, ellers null). En påstand, som sættet selv indsætter og vælger, giver ingen egen linje |
 | relation → relation | `rolle` (felt), modpart → navn, `start_*`/`end_*`/`period_type` som felt `periode` via `historik_dato`, `konfidens`, `erhvervelsesmaade` |
 | family / family_member → familie | `type`; `rolle`, `ordinal`, `konfidens`; modpart = personens navn, når den valgte post er familien |
 | place / place_navneform → sted | `navn`, `type`, `lat`, `lon`, `koord_sikkerhed`, `wikidata_qid`, `parent_id` → navn; `navneform` |
@@ -214,6 +214,8 @@ Feltlisten (alt andet er »tekst ændret« eller springes over):
 | haendelse → tekst | `status` |
 | person_external_id → person | `linje`, `nr`, `slaegtled_lokal`, `slaegtled_gennem` |
 | person_*_membership → person | modpart (slægt/linje) → navn |
+| story → tekst | `status` |
+| narrative → tekst | `privat` |
 | narrative, story, note, citation (tekstkolonner), `date_raw`, `periode_raw`, `detalje`, `person.status` | kun `felt = 'tekst'` |
 
 `historik_dato`: hele år (1/1–31/12 samme år) → `'1760'`; samme dag → `'1761-03-04'`; ellers `'<min>–<max>'`; præfiks for kvalifikator `about` `'ca. '`, `before` `'før '`, `after` `'efter '`, `floruit` `'fl. '`; begge NULL → NULL. citation, note, fact_stedform og story_kilde giver ingen linje (de tæller stadig til at finde sættet).

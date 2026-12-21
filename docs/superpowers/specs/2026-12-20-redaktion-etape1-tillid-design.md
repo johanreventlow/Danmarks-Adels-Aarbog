@@ -93,7 +93,7 @@ andre poster uden varsel.
 - Hvert sæt returneres med: id, tidspunkt, aktørnavn, operation, `reverteret_af`, `reverterer_id`,
   `antal_poster` (forskellige poster af typerne person, gods, sted, organisation og medie, som sættet vedrører) og
   `poster`: disse poster (type, id og nuværende navn, uden fritekst); alle, når sættet har en handling, ellers de 10 første, og
-  `linjer`: højst 10 ændringer **for den valgte post** som `{slags, felt, foer, efter}` plus `antal_linjer`.
+  `linjer`: højst 10 ændringer **for den valgte post** som `{slags, op, om, modpart, felt, foer, efter}` plus `antal_linjer` (`om` = oplysningens type eller forholdets rolle, `modpart` = den anden ende).
   `felt` er faktatypen, rollen eller kolonnen. `foer`/`efter` er visningsværdier (strukturerede datoer, navn på modpart),
   ikke id'er.
 - Funktionen ændrer ingen data. `hist_for_subjekt` og `hist_for_subjekter` består, så mobilen virker uændret.
