@@ -143,22 +143,21 @@ function led(model: Model, reach: Reach, ane: string): string[] {
 
 // Er to udgaver uenige om den ene forælder (Anna eller Birte), men enige om den anden (Otto), er de to mulige mødre ikke
 // hver sin forbindelse: den sikre forælder bærer slægtskabet. En mulig forælder udgår derfor, når en forælder uden
-// udgaveuenighed er fælles ane i samme afstand gennem de samme børn. Går vejen til hende også gennem andre børn, er det
-// en forbindelse for sig, og den består. Returnerer pr. sikker forælder de børn, udgaverne er uenige om.
+// udgaveuenighed på nogen af siderne er fælles ane i samme afstand gennem de samme børn. Går en lige så kort vej til
+// hende gennem andre børn, er det en forbindelse for sig, og den består. Returnerer pr. sikker forælder de børn, udgaverne er uenige om.
 function udeladMuligeForaeldre(model: Model, ra: Reach, rb: Reach, mrcas: string[]): { mrcas: string[]; uenigeBoern: Map<string, Set<string>> } {
   const uenigeBoern = new Map<string, Set<string>>();
   const idx = model.indexes.udgaveUenigByEdge;
   if (!idx) return { mrcas, uenigeBoern };
   const uenig = (barn: string, foraelder: string) => !!idx[`${barn}|${foraelder}`];
-  const ledA = new Map(mrcas.map((m) => [m, led(model, ra, m)]));
-  const ledB = new Map(mrcas.map((m) => [m, led(model, rb, m)]));
+  const mulige = new Set(Object.keys(idx).map((k) => k.slice(k.indexOf('|') + 1)));
   const tilbage = mrcas.filter((p) => {
-    const sider = [ledA.get(p)!, ledB.get(p)!];
+    if (!mulige.has(p)) return true;
+    const sider = [led(model, ra, p), led(model, rb, p)];
     const kunMulig = sider.filter((l) => l.length > 0 && l.every((x) => uenig(x, p)));
     if (!kunMulig.length) return true;
     const sikker = mrcas.find((q) => q !== p && ra.dist[q] === ra.dist[p] && rb.dist[q] === rb.dist[p]
-      && sider[0].every((x) => ledA.get(q)!.includes(x)) && sider[1].every((x) => ledB.get(q)!.includes(x))
-      && kunMulig.flat().every((x) => !uenig(x, q)));
+      && sider.flat().every((x) => (model.indexes.parentsByChild[x] ?? []).includes(q) && !uenig(x, q)));
     if (!sikker) return true;
     const boern = uenigeBoern.get(sikker) ?? new Set<string>();
     for (const x of kunMulig.flat()) boern.add(x);
@@ -475,9 +474,11 @@ function mergeSameDistanceLines(model: Model, lines: RelationLine[]): RelationLi
     const key = erBeskrivelse(l.d1, l.d2)
       ? `beskrivelse|${Math.min(l.d1, l.d2)}|${Math.abs(l.d1 - l.d2)}|${l.half}`
       : l.label;
-    const g = groups.find((x) => x.key === key && !x.medlemmer.some((m) => udelukkerHinanden(model, m, l)));
+    // En vej, der udelukker en anden, står for sig selv: hvilken af dem der er rigtig, må id'erne ikke afgøre.
+    const forSigSelv = lines.some((m) => m !== l && udelukkerHinanden(model, m, l));
+    const g = forSigSelv ? undefined : groups.find((x) => x.key === key);
     if (g) g.medlemmer.push(l);
-    else groups.push({ key, medlemmer: [l] });
+    else groups.push({ key: forSigSelv ? '' : key, medlemmer: [l] });
   }
   return groups.map(({ medlemmer: group }) => {
     if (group.length === 1) return group[0];
@@ -522,6 +523,7 @@ export function computeRelationship(model: Model, aId: string, bId: string): Rel
   }
 
   const mrcaSet = new Set(mrcas);
+  const styrke = (id: string) => weakRank(weakestOnPath(buildSteps(model, ra, rb, a.id, b.id, id)));
   const used = new Set<string>();
   const lines: RelationLine[] = [];
 
@@ -538,7 +540,8 @@ export function computeRelationship(model: Model, aId: string, bId: string): Rel
     if (partner) used.add(partner);
 
     const couple = partner != null;
-    const rep = couple ? (c < partner! ? c : partner!) : c;
+    // Parret vises gennem den, hvis vej har det stærkeste svageste led; id afgør kun ved lighed (R38-11).
+    const rep = couple ? ((styrke(c) - styrke(partner!) || (c < partner! ? 1 : -1)) > 0 ? c : partner!) : c;
     const d1 = ra.dist[rep];
     const d2 = rb.dist[rep];
     const half = !couple && isHalfThrough(model, ra, rb, rep);
@@ -549,8 +552,9 @@ export function computeRelationship(model: Model, aId: string, bId: string): Rel
     const coupleNames = couple ? `${lcaName} & ${model.byId[rep === c ? partner! : c]?.name ?? ''}` : undefined;
     const weakestKonfidens = weakestOnPath(steps);
     const usikker = weakestKonfidens != null && KONFIDENS_RANK[weakestKonfidens] <= KONFIDENS_RANK.sandsynlig;
-    const uenige = [...new Set([c, partner].flatMap((id) => [...(id ? uenigeBoern.get(id) ?? [] : [])]))]
-      .sort((x, y) => steps.findIndex((s) => s.id === x) - steps.findIndex((s) => s.id === y));
+    // Børn på den viste vej: enten udgik en mulig forælder, eller vejen går selv gennem en.
+    const uenige = steps.filter((s, i) => [c, partner].some((id) => id && uenigeBoern.get(id)?.has(s.id))
+      || [steps[i - 1], steps[i + 1]].some((n) => n && model.indexes.udgaveUenigByEdge?.[`${s.id}|${n.id}`])).map((s) => s.id);
     lines.push({ ...(uenige.length ? { uenigeBoern: uenige } : {}), label, lcaId: rep, lcaName, coupleNames, half, d1, d2, steps, weakestKonfidens, usikker, multiplicitet: 1, aner: [coupleNames ?? lcaName], uafhaengige: sikkerSti(steps) ? 1 : 0 });
   }
 

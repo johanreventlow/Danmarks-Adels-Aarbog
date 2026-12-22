@@ -5,7 +5,7 @@
 // web re-eksporterer fra den gamle sti.
 import { aneKoen, computeRelationship, definitelyDifferent, naermereLinje, slaegtskabTilMig, type RelationLine } from './relationship';
 import { erTekniskLinje } from './lineage';
-import { UDGAVERNE_ER_UENIGE, udgaveUenighed } from './udgaveUenig';
+import { UDGAVERNE_ER_UENIGE, udgaveUenighed, uenigOmForaelder } from './udgaveUenig';
 import type { Koen, Konfidens, Model } from './types';
 
 // Linjens navn til at skelne personer med samme navn. Tekniske nøgler vises aldrig. Er personen stamfader til en
@@ -90,7 +90,7 @@ export function uenighedsTekst(model: Model, line: RelationLine): string | null 
     grupper.set(`${u.om}|${hvem}`, g);
   }
   if (!grupper.size) return null;
-  const saetninger = [...grupper.values()].map((g) => `${UDGAVERNE_ER_UENIGE} om ${g.om} til ${g.boern.join(' og ')}. ${g.hvem}.`);
+  const saetninger = [...grupper.values()].map((g) => `${UDGAVERNE_ER_UENIGE} om ${g.om} til ${[g.boern.slice(0, -1).join(', '), g.boern[g.boern.length - 1]].filter(Boolean).join(' og ')}. ${g.hvem}.`);
   const helHalv = helEllerHalv(model, line);
   return [...saetninger, ...(helHalv ? [helHalv] : [])].join(' ');
 }
@@ -102,7 +102,8 @@ function helEllerHalv(model: Model, line: RelationLine): string | null {
   const [barn] = line.uenigeBoern;
   const anden = [line.steps[0].id, line.steps[line.steps.length - 1].id].find((id) => id !== barn);
   const u = udgaveUenighed(model, barn);
-  if (!anden || !u || u.om === 'forældrene') return null;
+  // Den fælles forælder skal selv være sikker: ellers er to med samme mor måske kun halvsøskende.
+  if (!anden || !u || u.om === 'forældrene' || uenigOmForaelder(u, line.lcaId)) return null;
   const andens = model.indexes.parentsByChild[anden] ?? [];
   const hel = u.foraeldre.filter((f) => andens.includes(f.id));
   const halv = u.foraeldre.filter((f) => !andens.includes(f.id));

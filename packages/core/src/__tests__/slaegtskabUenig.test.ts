@@ -128,3 +128,62 @@ it('to mulige mødre, der hver for sig giver en vej, tælles ikke sammen til »D
   const r = computeRelationship(m, 'x', 'z');
   expect(r.lines.map((l) => [l.label, l.multiplicitet, l.weakestKonfidens])).toEqual([['Fætre', 1, 'omstridt'], ['Fætre', 1, 'omstridt']]);
 });
+
+describe('reviewets tilfælde (R38-11)', () => {
+  const N = (id: string, koen: Koen | null = null) => P(id, `Navn${id} Slægt${id}`, koen);
+
+  it('modsatrettet uenighed: forbindelsen forsvinder ikke, den er omstridt og forklares', () => {
+    // 1939: begge er Ottos og Annas. 2018-20: Bent er Ottos og Birtes, Carl er Peters og Annas.
+    const m = byg({
+      persons: [P('otto', 'Otto Prøve', 'mand'), P('anna', 'Anna Testrup', 'kvinde'), P('birte', 'Birte Opdigt', 'kvinde'), P('peter', 'Peter Digt', 'mand'), P('bent', 'Bent Prøve', 'mand'), P('carl', 'Carl Prøve', 'mand')],
+      unions: [union('u1', 'otto', 'anna'), union('u2', 'otto', 'birte'), union('u3', 'peter', 'anna')],
+      parentChild: [kant('bent', 'otto', 'u1'), kant('bent', 'anna', 'u1', '3'), kant('bent', 'otto', 'u2'), kant('bent', 'birte', 'u2', '1'),
+        kant('carl', 'anna', 'u1'), kant('carl', 'otto', 'u1', '3'), kant('carl', 'anna', 'u3'), kant('carl', 'peter', 'u3', '1')],
+    });
+    const r = computeRelationship(m, 'bent', 'carl');
+    expect(r.found).toBe(true);
+    expect(r.lines[0]).toMatchObject({ label: 'Brødre', weakestKonfidens: 'omstridt' });
+    expect(uenighedsTekst(m, r.lines[0])).toMatch(/^Udgaverne er uenige om (moderen til Bent Prøve|faderen til Carl Prøve)\. DAA 1939: /);
+    expect(uenighedsTekst(m, r.lines[0])).not.toContain('helsøskende');
+  });
+
+  it('en vej gennem en mulig mor forklares også', () => {
+    const m = familie('a1', 'z1');
+    expect(uenighedsTekst(m, computeRelationship(m, 'bent', 'a1').lines[0])).toBe('Udgaverne er uenige om moderen til Bent Prøve. DAA 1939: Anna Testrup · DAA 2018-20: Birte Opdigt.');
+  });
+
+  it.each([['far', 'mor'], ['z', 'a']])('et par, der nås ad hver sin vej, svarer ens uanset id (%s, %s)', (far, mor) => {
+    const m = byg({
+      persons: [N(far, 'mand'), N(mor, 'kvinde'), N('n', 'kvinde'), N('x', 'mand'), N('k', 'mand'), N('h', 'kvinde'), N('y', 'mand')],
+      unions: [union('u1', far, mor), union('u2', far, 'n'), union('u3', mor, null), union('u4', far, null), union('u5', 'k', 'h')],
+      parentChild: [kant('x', far, 'u1'), kant('x', mor, 'u1', '3'), kant('x', far, 'u2'), kant('x', 'n', 'u2', '1'),
+        kant('k', mor, 'u3'), kant('h', far, 'u4'), kant('y', 'k', 'u5'), kant('y', 'h', 'u5')],
+    });
+    expect(computeRelationship(m, 'x', 'y').lines[0]).toMatchObject({ lcaId: far, usikker: false });
+  });
+
+  it.each([['af', 'bf'], ['zf', 'bf']])('en sikker vej og to mulige: ingen af de mulige tælles med i den sikre (%s, %s)', (af, bf) => {
+    const m = byg({
+      persons: [N('ff', 'mand'), N(af, 'mand'), N(bf, 'mand'), N('far', 'mand'), N('anna', 'kvinde'), N('birte', 'kvinde'), N('x', 'mand'), N('k', 'mand'), N('h', 'kvinde'), N('z', 'mand'), N('k1', 'mand'), N('k2', 'kvinde'), N('h1', 'mand')],
+      unions: [union('u1', 'far', 'anna'), union('u2', 'far', 'birte'), union('u3', af, null), union('u4', bf, null), union('u5', 'k', 'h'), union('u6', 'ff', null), union('u7', 'k1', 'k2'), union('u8', 'h1', null)],
+      parentChild: [kant('x', 'far', 'u1'), kant('x', 'anna', 'u1', '3'), kant('x', 'far', 'u2'), kant('x', 'birte', 'u2', '1'), kant('far', 'ff', 'u6'),
+        kant('anna', af, 'u3'), kant('birte', bf, 'u4'), kant('k1', 'ff', 'u6'), kant('k2', af, 'u3'), kant('h1', bf, 'u4'), kant('k', 'k1', 'u7'), kant('k', 'k2', 'u7'), kant('h', 'h1', 'u8'), kant('z', 'k', 'u5'), kant('z', 'h', 'u5')],
+    });
+    const r = computeRelationship(m, 'x', 'z');
+    expect(r.lines.map((l) => [l.multiplicitet, l.usikker])).toEqual([[1, false], [1, true], [1, true]]);
+    expect(r.lines[0].lcaId).toBe('ff');
+  });
+
+  it('forklaringen nævner kun børn på den viste vej', () => {
+    // a nedstammer fra Otto gennem både k1 og k2 i samme afstand; begge har to mulige mødre.
+    const uenig = (b: string) => [kant(b, 'far', 'u1'), kant(b, 'anna', 'u1', '3'), kant(b, 'far', 'u2'), kant(b, 'birte', 'u2', '1')];
+    const m = byg({
+      persons: [N('far', 'mand'), N('anna', 'kvinde'), N('birte', 'kvinde'), N('k1', 'mand'), N('k2', 'kvinde'), N('a'), N('b')],
+      unions: [union('u1', 'far', 'anna'), union('u2', 'far', 'birte'), union('u3', 'k1', 'k2')],
+      parentChild: [...uenig('k1'), ...uenig('k2'), kant('a', 'k1', 'u3'), kant('a', 'k2', 'u3'), kant('b', 'far', 'u1'), kant('b', 'anna', 'u1')],
+    });
+    const l = computeRelationship(m, 'a', 'b').lines[0];
+    expect(l.uenigeBoern).toHaveLength(1);
+    expect(l.steps.map((s) => s.id)).toContain(l.uenigeBoern![0]);
+  });
+});

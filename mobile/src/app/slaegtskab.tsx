@@ -70,7 +70,8 @@ export default function RelateScreen() {
   // Trinene skifter længere nede på skærmen, så skærmlæseren får valget sagt.
   const vaelgVej = (l: RelationLine | null) => {
     setValgtVej(l ? { par, lcaId: l.lcaId } : null);
-    AccessibilityInfo.announceForAccessibilityWithOptions(l ? `Trinene viser nu: ${l.label} via ${l.aner[0]}.` : 'Trinene viser nu den nærmeste vej.', { queue: true });
+    const forklaring = model && l ? uenighedsTekst(model, l) : null;
+    AccessibilityInfo.announceForAccessibilityWithOptions(l ? `Trinene viser nu: ${l.label} via ${l.aner[0]}.${forklaring ? ` ${forklaring}` : ''}` : 'Trinene viser nu den nærmeste vej.', { queue: true });
   };
   const korrob = rel && rel.found ? korroborationsTekst(rel) : '';
   const ingen = model && rel && !rel.found && a && b ? ingenForbindelseTekst(model, a.id, b.id) : null;
