@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Omform en verificeret OCR-tekst med markeringer til importkædens kildetekst (`### PAGE n ###`) med positionstabel.
 
-  kildetekst_af_ocr.py verificeret-samlet.txt [--ud-mappe MAPPE] [--facit facit.json]
+  kildetekst_af_ocr.py verificeret-samlet.txt [--ekstra poster.json] [--ud-mappe MAPPE] [--facit facit.json]
 
 Linjerne står, som de er trykt; kun markeringerne (`{sp:}`, `{spk:}`, `{k:}`, `**`) og `#`-linjerne fjernes.  Trykte
 sidetal flyttes til `sidekort`.  En planche beholder sin sidemarkør, men billedteksten udelades og tælles: den kan stå midt
@@ -11,7 +11,9 @@ Positionstabellen er løb `[til, fra, antal]`: `antal` tegn fra position `til` i
 `fra` i den verificerede tekst.  Alt uden for løbene er indsatte sidemarkører.
 
 Kontrollen bruger importkædens egen projektion (`build_source_evidence_manifest.project_rendition`), ikke segmenteringens:
-hver post skal kunne findes ordret, i rækkefølge og på de rigtige sider.  Stdout er kun antal og kontrolsummer.
+hver post skal kunne findes ordret, i rækkefølge og på de rigtige sider.  Hvert tegn i kilden, der ikke er med, skal være en
+markering, en `#`-linje eller billedtekst.  `--ekstra` er poster uden for stamrækken, afgrænset i hånden
+(`{"poster": [{adresse, linjenumre, pdfsider}]}`).  Stdout er kun antal og kontrolsummer.
 """
 from __future__ import annotations
 
@@ -27,6 +29,7 @@ from private_io import write_private_replace
 from segment_flok import segmenter
 
 _AABN = re.compile(r"\{(?:sp|spk|k):")
+_KUN_MARKERING = re.compile(r"(?:\{(?:sp|spk|k):|\}|\*\*)*")
 #: Teksten har ingen sidehoveder tilbage, så ingen linje må fjernes som støj.
 INGEN_STOEJ = re.compile(r"(?!)")
 
@@ -138,6 +141,15 @@ def kontroller(verificeret: str, resultat: dict, poster: list[dict]) -> list[str
     daekket.append(tekst[slut:])
     if not re.fullmatch(r"(?:### PAGE \d+ ###\n)*", "".join(daekket)):
         fejl.append("TEGN_UDEN_KILDE")
+    med = {i for _, fra, antal in resultat["loeb"] for i in range(fra, fra + antal)}
+    position, pdf = 0, None
+    for nr, linje in enumerate(verificeret.split("\n"), 1):
+        if linje.startswith("#pdfside "):
+            pdf = int(linje.split()[1])
+        rest = "".join(t for i, t in enumerate(linje, position) if i not in med)
+        if not linje.startswith("#") and resultat["sidekort"].get(pdf) is not None and not _KUN_MARKERING.fullmatch(rest):
+            fejl.append(f"TABT_TEGN linje={nr}")
+        position += len(linje) + 1
     projektion, offsets = kaede.project_rendition(tekst, noise_re=INGEN_STOEJ)
     markoerer, cursor = kaede._page_markers(tekst), 0
     for p in poster:
@@ -157,6 +169,7 @@ def kontroller(verificeret: str, resultat: dict, poster: list[dict]) -> list[str
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("kilde", type=Path)
+    ap.add_argument("--ekstra", type=Path, help="poster uden for stamrækken, afgrænset i hånden")
     ap.add_argument("--ud-mappe", type=Path, help="skriv kildetekst.txt og kildetekst.json (kun i en gitignoreret mappe)")
     ap.add_argument("--facit", type=Path, help="låste tal; enhver forskel giver exit 1")
     a = ap.parse_args(argv)
@@ -166,12 +179,14 @@ def main(argv: list[str] | None = None) -> int:
     except OmformFejl as fejl:
         print(fejl, file=sys.stderr)
         return 1
-    poster = postspaend(r, segmenter(verificeret)["poster"])
-    fejl = kontroller(verificeret, r, poster)
+    stamraekke = segmenter(verificeret)
+    ekstra = json.loads(a.ekstra.read_text(encoding="utf-8"))["poster"] if a.ekstra else []
+    poster = postspaend(r, sorted(ekstra + stamraekke["poster"], key=lambda p: p["linjenumre"]))
+    fejl = kontroller(verificeret, r, poster) + [f"ULAEST linje={i}" for i in stamraekke["ulaeste"]]
     rapport = {
         "kilde_sha256": hashlib.sha256(verificeret.encode("utf-8")).hexdigest(),
         "kildetekst_sha256": hashlib.sha256(r["tekst"].encode("utf-8")).hexdigest(),
-        "tegn": len(r["tekst"]), "sider": len(r["sidekort"]), "poster": len(poster),
+        "tegn": len(r["tekst"]), "sider": len(r["sidekort"]), "poster": len(poster), "ekstra_poster": len(ekstra),
         "plancher": [s for s, trykt in r["sidekort"].items() if trykt is None], "udeladte_linjer": r["udeladte_linjer"]}
     print(json.dumps(rapport, ensure_ascii=False, indent=1))
     if not poster:

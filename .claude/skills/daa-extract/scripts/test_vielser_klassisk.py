@@ -9,7 +9,7 @@ import vielser_klassisk as vk
 
 
 def felter(tekst: str) -> list[tuple]:
-    return [(v["nr"], v["navn"], v["vielsesaar"], v["foedt"], v["doedsaar"]) for v in vk.vielser(tekst)]
+    return [(v["nr"], v["betegnelse"], v["vielsesaar"], v["foedt"], v["doedsaar"]) for v in vk.vielser(tekst)]
 
 
 @pytest.mark.parametrize("tekst,forventet", [
@@ -30,7 +30,7 @@ def test_vielser(tekst, forventet):
 
 def test_parenteser_er_ikke_aegtefaellens_egne_oplysninger():
     v, = vk.vielser("Karen, g. 1920 m. Jens Vidne (g. 1° 1910 m. Ida Prøve, f. 1890 † 1918, 2° 1919 m. Eva Digt) (D.A.A. 1931, 1).")
-    assert (v["navn"], v["foedt"], v["doed"]) == ("Jens Vidne", None, False)
+    assert (v["betegnelse"], v["foedt"], v["doed"]) == ("Jens Vidne", None, False)
 
 
 def test_uafsluttet_parentes_meldes_og_goer_ingen_doed():
@@ -39,7 +39,13 @@ def test_uafsluttet_parentes_meldes_og_goer_ingen_doed():
 
 
 @pytest.mark.parametrize("post,far_doed,forventet", [
-    ("Per. Gift 1940 m. Eva Digt, f. 1910 † 1945.", None, "doed_i_bogen"),
+    ("Per. Gift 1900 m. Eva Digt, f. 1880 † 1945.", None, "doed_i_bogen"),
+    ("Per. Gift 1940 m. Eva Digt, f. 1910 † 1945.", None, "doedskors_skal_ses"),   # korset kan være en andens
+    ("Per. Gift 1935 m. Eva Digt, f. 1910, Enke efter Jens Vidne † 1933.", None, "doedskors_skal_ses"),
+    ("Per. Gift 1935 m. Eva Digt, f. 1910. † 1946 i Testby.", None, "doedskors_skal_ses"),
+    ("Karen, f. 1912 g. m. Jens Vidne.", None, "mulig_nulevende"),            # fødselsåret er ikke vielsesåret
+    ("Per, f. 1880, 1910 Amtmand—†, 1918 Kammerherre † 1950. Gift m. Eva Digt.", None, "mulig_nulevende"),
+    ("Per. Gift m. Eva Digt, f. efter 1900.", None, "mulig_nulevende"),
     ("Per. Gift 1940 m. Eva Digt, f. 1906.", None, "foedt_senest_graense"),
     ("Per. Gift 1920 m. Eva Digt, f. 1907.", None, "mulig_nulevende"),        # fødselsåret går forud for vielsesåret
     ("Per. Gift 1920 m. Eva Digt.", None, "voksen_ved_vielsen"),
@@ -55,6 +61,34 @@ def test_uafsluttet_parentes_meldes_og_goer_ingen_doed():
 def test_status_er_fail_closed(post, far_doed, forventet):
     v, = vk.vielser(post)
     assert vk.status(v, vk.hovedpersonens_aar(post), far_doed) == forventet
+
+
+@pytest.mark.parametrize("tekst", [
+    "Per. Gift 1910 m. Else Fiktiv † 1930; g. 1935 m. Eva Digt, f. 1910.",
+    "Per. Gift 1910 m. Else Fiktiv † 1930, 2. Gang 1935 m. Eva Digt.",
+    "Per. Gift 1° 1910 m. Else Fiktiv † 1930; 2°1935 m. Eva Digt.",
+    "Per. Gift 1° 1910 m. Else Fiktiv † 1930. — Børn: Tredje Slægtled I. — 2° 1935 m. Eva Digt.",
+])
+def test_tabt_vielse_goer_posten_ulaest(tekst):
+    assert vk.opgoer([{"adresse": "A", "tekst": tekst}])["rapport"]["ulaeste"] == ["A"]
+
+
+def test_stort_g_er_ogsaa_en_vielse():
+    assert felter("Per. G. 1935 m. Eva Digt.") == [(1, "Eva Digt", 1935, None, None)]
+
+
+def test_uafsluttet_parentes_foer_vielsen_meldes(tmp_path):
+    poster = [{"adresse": "A", "tekst": "Per (kaldet Bo, f. 1905. Gift 1935 m. Eva Digt, f. 1910."}]
+    assert vk.opgoer(poster)["rapport"]["uafsluttede_parenteser"] == ["A"]
+    kilde = tmp_path / "p.json"
+    kilde.write_text(json.dumps(poster), encoding="utf-8")
+    assert vk.main([str(kilde)]) == 1
+
+
+def test_facit_binder_indholdet_og_ikke_kun_antal():
+    def sha(navn):
+        return vk.opgoer([{"adresse": "A", "tekst": f"Per. Gift 1900 m. {navn}."}])["rapport"]["vielser_sha256"]
+    assert sha("Eva Digt") != sha("Ida Digt")
 
 
 def test_cli_melder_ulaeste_og_skriver_kun_antal(tmp_path, capsys):

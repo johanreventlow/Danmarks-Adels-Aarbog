@@ -6,12 +6,17 @@
 Input er `segment_flok.py --ud`.  Kun tekst uden for parenteser tæller som ægtefællens egen: i parenteserne står
 forældre, ægtefællens andre ægteskaber og henvisninger til andre årgange.
 
-Hver ægtefælle får en grund til at være død eller står som `mulig_nulevende` (fail-closed).  Stdout er kun antal og
-adresser; `--ud` skrives privat (0600).
+Hver ægtefælle får en grund til at være død eller står som `mulig_nulevende` (fail-closed).  Et dødskors kan høre til en
+anden, der nævnes i teksten (»Enke efter …«), og er derfor kun en grund, når et årstal peger samme vej; ellers er status
+`doedskors_skal_ses`.  Vielserne tælles desuden uafhængigt af opdelingen, og en forskel gør posten ulæst.
+
+`betegnelse` er bogens ord om ægtefællen med titel og gods, ikke et rent navn.  Stdout er kun antal, adresser og
+kontrolsummer; `--ud` skrives privat (0600).
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -19,37 +24,25 @@ from collections import Counter
 from pathlib import Path
 
 from private_io import write_private_replace
-from segment_flok import FOEDT_GRAENSE
+from segment_flok import AAR, DOED, FOEDT, FOEDT_GRAENSE, uden_parenteser
 
 #: Var personen voksen (mindst 14 år) senest dette år, er fødslen senest FOEDT_GRAENSE.
 VOKSEN_GRAENSE = FOEDT_GRAENSE + 14
 #: Er hovedpersonen født senest dette år, er ægtefællen født senest FOEDT_GRAENSE, selv med 80 års aldersforskel.
 HOVEDPERSON_FOEDT_GRAENSE = FOEDT_GRAENSE - 80
 
-_VIELSE = re.compile(r"(?<!\w)(?:[Gg]ift\b|[Vv]iet\b|g\.(?=\s|m\.|\d))")
+_VIELSE = re.compile(r"(?<!\w)(?:[Gg]ift\b|[Vv]iet\b|[Gg]\.(?=\s|m\.|\d))")
+#: Uafhængig tælling: hvert nyt vielsesord og hvert nummer over 1, uanset hvor det står i posten.
+_TAEL_ORD = re.compile(r"(?<!\w)(?:gift\b|viet\b|g\.\s*(?=m\.|med\b|sst\b|i\s|\d))", re.I)
+_TAEL_NR = re.compile(r"(?<!\w)[2-9]\s*[°º]|(?<!\w)[2-9]\.\s*Gang\b")
 _ORDEN = re.compile(r"(?<!\w)([1-9])°\s")
 _MED = re.compile(r"(?<!\w)(?:m\.|med|til)\s")
 _BOERN = re.compile(r"(?<!\w)(?:Børn|Sønner|Døtre|Søn|Datter):")
 _NAVN_SLUT = re.compile(r"\(F\.:|\(g\.|,?\s+f\.\s|\s*†|\s*\[|;|,\s+levede\b|\s+—|$")
-_FOEDT = re.compile(r"(?<!\w)f\.[^†;,]*?\b(1\d{3})\b")
-_DOED = re.compile(r"†[^;]*?\b(1\d{3})\b")
-_AAR = re.compile(r"\b(1\d{3})\b")
-
-
-def uden_parenteser(tekst: str) -> tuple[str, bool]:
-    """Teksten med parentesers indhold som mellemrum (samme længde), og om en parentes mangler sin slutning."""
-    ud, dybde = [], 0
-    for tegn in tekst:
-        if tegn == "(":
-            dybde += 1
-        ud.append(" " if dybde else tegn)
-        if tegn == ")" and dybde:
-            dybde -= 1
-    return "".join(ud), dybde > 0
 
 
 def _aar(m: re.Match | None) -> int | None:
-    return int(m.group(1)) if m else None
+    return int(m.group(1)) if m and m.group(1) else None
 
 
 def vielser(tekst: str) -> list[dict]:
@@ -69,17 +62,17 @@ def vielser(tekst: str) -> list[dict]:
     for nr, fra, til in dele:
         med = _MED.search(maske, fra, til)
         if not med:
-            ud.append({"nr": nr, "navn": None, "vielsesaar": None, "foedt": None, "doedsaar": None, "doed": False,
+            ud.append({"nr": nr, "betegnelse": None, "vielsesaar": None, "foedt": None, "doedsaar": None, "doed": False,
                        "uafsluttet_parentes": uafsluttet, "tekst": tekst[fra:til].strip()})
             continue
-        foer = _AAR.search(maske, fra, med.start())
+        foer = AAR.search(maske, fra, med.start())
         if not foer and nr == 1:                        # »1602 g. m. N N«: året står foran markøren
-            foer = re.search(r"\b(1\d{3})\s*$", maske[:start.start()])
+            foer = re.search(r"(?<!f)[;,.]\s*(1\d{3})\s*$", maske[:start.start()])
         navn_slut = _NAVN_SLUT.search(tekst, med.end(), til)
         egen = maske[med.end():til]
-        ud.append({"nr": nr, "navn": tekst[med.end():navn_slut.start() if navn_slut else til].strip(" ,.;—"),
-                   "vielsesaar": _aar(foer), "foedt": _aar(_FOEDT.search(egen)), "doedsaar": _aar(_DOED.search(egen)),
-                   "doed": "†" in egen, "uafsluttet_parentes": uafsluttet, "tekst": tekst[fra:til].strip(" ;—")})
+        ud.append({"nr": nr, "betegnelse": tekst[med.end():navn_slut.start() if navn_slut else til].strip(" ,.;—"),
+                   "vielsesaar": _aar(foer), "foedt": _aar(FOEDT.search(egen)), "doedsaar": _aar(DOED.search(egen)),
+                   "doed": bool(DOED.search(egen)), "uafsluttet_parentes": uafsluttet, "tekst": tekst[fra:til].strip(" ;—")})
     return ud
 
 
@@ -88,14 +81,21 @@ def hovedpersonens_aar(tekst: str) -> tuple[int | None, int | None]:
     maske, _ = uden_parenteser(tekst)
     m = _VIELSE.search(maske)
     egen = maske[:m.start()] if m else maske
-    return _aar(_FOEDT.search(egen)), _aar(_DOED.search(egen))
+    return _aar(FOEDT.search(egen)), _aar(DOED.search(egen))
+
+
+def forventet_antal(tekst: str) -> int:
+    """Vielser i posten efter en uafhængig tælling; -1, når formen er flertydig (flere vielsesord)."""
+    maske, _ = uden_parenteser(tekst)
+    ord_, numre = len(_TAEL_ORD.findall(maske)), len(_TAEL_NR.findall(maske))
+    return -1 if ord_ > 1 or (numre and not ord_) else ord_ + numre
 
 
 def status(v: dict, hoved: tuple[int | None, int | None], foraelder_doed: int | None = None) -> str:
     """Grunden til, at ægtefællen må være død, eller `mulig_nulevende`."""
-    foedt, doed = hoved
     if v["doed"]:
-        return "doed_i_bogen"
+        return "doed_i_bogen" if status({**v, "doed": False}, hoved, foraelder_doed) != "mulig_nulevende" else "doedskors_skal_ses"
+    foedt, doed = hoved
     if v["foedt"] is not None:                          # et kendt fødselsår afgør alene
         return "foedt_senest_graense" if v["foedt"] <= FOEDT_GRAENSE else "mulig_nulevende"
     if v["vielsesaar"] is not None:
@@ -115,7 +115,8 @@ def opgoer(poster: list[dict]) -> dict:
         far = p.get("foraelder")
         far_doed = hovedpersonens_aar(tekst[far])[1] if far in tekst else None
         fundne = vielser(p["tekst"])
-        if [v["nr"] for v in fundne] != list(range(1, len(fundne) + 1)) or any(not v["navn"] for v in fundne):
+        if [v["nr"] for v in fundne] != list(range(1, len(fundne) + 1)) or any(not v["betegnelse"] for v in fundne) \
+                or len(fundne) != forventet_antal(p["tekst"]):
             ulaeste.append(p["adresse"])
         ud += [{"adresse": p["adresse"], **v, "status": status(v, hoved, far_doed)} for v in fundne]
     rapport = {
@@ -123,7 +124,8 @@ def opgoer(poster: list[dict]) -> dict:
         "flere_vielser": sorted({v["adresse"] for v in ud if v["nr"] > 1}),
         "status": dict(sorted(Counter(v["status"] for v in ud).items())),
         "seneste_foedselsaar": max((v["foedt"] for v in ud if v["foedt"]), default=None),
-        "uafsluttede_parenteser": sorted({v["adresse"] for v in ud if v["uafsluttet_parentes"]}), "ulaeste": ulaeste}
+        "uafsluttede_parenteser": [p["adresse"] for p in poster if uden_parenteser(p["tekst"])[1]], "ulaeste": ulaeste,
+        "vielser_sha256": hashlib.sha256(json.dumps(ud, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()}
     return {"vielser": ud, "rapport": rapport}
 
 
@@ -138,6 +140,9 @@ def main(argv: list[str] | None = None) -> int:
     if a.ud:
         write_private_replace(a.ud, json.dumps(r["vielser"], ensure_ascii=False, indent=1) + "\n")
     fejl = bool(r["rapport"]["ulaeste"])
+    if not a.facit and (r["rapport"]["uafsluttede_parenteser"] or r["rapport"]["status"].get("doedskors_skal_ses")):
+        print("SKAL_SES_OG_LAASES", file=sys.stderr)
+        fejl = True
     if a.facit and json.loads(a.facit.read_text(encoding="utf-8")) != r["rapport"]:
         print("FACIT_AFVIGER", file=sys.stderr)
         fejl = True

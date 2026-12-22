@@ -14,7 +14,7 @@ Bogtekst, navne og personlisten ligger kun lokalt i `work_1948_bardenfleth/`.
 - **I alt skal 94 slægtsmedlemmer med:** de 87 og de 7 led i indledningens ældre slægtsfølge. Bogen knytter den ældre
   følge til linje A's stamfader, så hele slægten hænger sammen.
 - **53 vielser i stamrækken, og ingen af ægtefællerne kan leve i dag.** 35 har et dødskors, 10 er født senest 1906 (den
-  yngste i 1902), og 8 uden egne årstal levede i 1600- og 1700-tallet. Den ældre følge og `B.1.-.U` har desuden 4 kvinder.
+  yngste i 1902), og 8 uden fødsels- eller dødsår levede i 1600- og 1700-tallet. Den ældre følge og `B.1.-.U` har desuden 4 kvinder.
 - 7b's vej kan ikke tage slægten, som den er. De største huller er personer uden kendt død, hvem der må
   udtrække fakta, og at bogen skriver børnehenvisninger på en anden måde.
 
@@ -28,10 +28,10 @@ Bogtekst, navne og personlisten ligger kun lokalt i `work_1948_bardenfleth/`.
 To værktøjer mere bygger videre på den, hver med sit facit (`…-vielser.json`, `…-kildetekst.json`):
 
 - `vielser_klassisk.py` finder ægtefællerne og grunden til, at hver af dem må være død. Uden en grund står personen som
-  mulig nulevende.
+  mulig nulevende, og et dødskors alene er ikke nok. `betegnelse` er bogens ord med titel og gods, ikke et rent navn.
 - `kildetekst_af_ocr.py` laver importkædens tekst (`### PAGE n ###`) uden markeringer og med en positionstabel. 7b's egen
-  kode (`project_rendition`) finder alle 88 poster og de 7 ældre led ordret, i rækkefølge og på de rigtige sider. 28
-  linjer billedtekst på plancherne er udeladt og hører til billedsporet.
+  kode (`project_rendition`) finder alle 88 poster og de 7 ældre led ordret, i rækkefølge og på de rigtige sider. De 7
+  gives med `--ekstra poster-indledning.json` (lokal fil, afgrænset i hånden og efterprøvet i review). 28 linjer billedtekst på plancherne er udeladt og hører til billedsporet.
 
 Teksten findes ikke i CI, så CI prøver kun reglerne på en opdigtet stamtavle. Facit skal køres lokalt.
 
@@ -55,7 +55,7 @@ skal med som personer. Andre middelalderlige navne i indledningen (s. 4) står u
 |---|---|---|---|---|
 | 1 | Kæden opretter ikke selv en kilde; writerne kræver, at `source` og profil findes. Redaktionens `red_opret_kilde` kan oprette rækken, men uden `import_key` og uden for importens skriveliste, så fortrydelsen af importen fjerner den ikke | Intet kan begynde, før DAA 1948 findes som kilde | `write_structure_create`, `ensure_reimport_source_evidence`, `red_opret_kilde` | Afgørelse: kilden oprettes før importen som en varig række, eller som et trin i kæden |
 | 2 | Personer oprettes altid som døde. Kortet har kun valget »afdød« | Spærrer de 6, der kan leve; alle er besvaret »ved ikke«, så de skal oprettes som levende | `red_apply_reimport_person_from_persona` (`levende=false`), `build_import_manifest.py:547` | Udvidelse af writer, kort og publicering |
-| 3 | Samme regel for ægtefæller | Ingen spærring: ingen ægtefælle kan leve i dag. De 8 uden egne årstal skal have et kort, og de 7 med dødsår efter 1906 rammer mangel 4 | `schema.sql:34376`, `vielser_klassisk.py` | Kort; ellers som 4 |
+| 3 | Samme regel for ægtefæller | Ingen spærring: ingen ægtefælle kan leve i dag. Op til 8 uden fødsels- eller dødsår skal have et kort (afhænger af udtrækket), og de 7 med dødsår efter 1906 rammer mangel 4 | `red_apply_reimport_spouse_create`, `vielser_klassisk.py` | Kort; ellers som 4 |
 | 4 | Dødsreglen afviser ethvert årstal efter 1906, også når bogen har dødsdatoen, og kræver mindst ét eget årstal eller et dødsfaktum | Op til 37 af 88 poster skal have kort eller en ny regel (32 har et årstal efter 1906, 5 har intet eget; målt på hele posten, og serveren ser kun personens egne fakta) | `private.person_from_persona_grundlag` (`regel_opfyldt`), `private.persona_aar_og_faktum` | Regel: kendt dødsdato er nok, og eget fødselsår er nok |
 | 5 | Der findes ingen politik for modeludtræk af 1948-udgaven. Politikkerne gælder kun 2018-20 og 1939, og eksporten godtager kun 2018-20's kildetekst | Ingen af de 88 poster kan sendes til udtræk. Med 2018-20's årstalsregel ville op til 32 poster stadig falde fra | `POLICY_EDITION`, `LEDGER_POLICY_EDITION_MISMATCH`, `import_rendition_key_v2` | Ny politik i Python og R, uanset hvem der udtrækker |
 | 6 | Udtrækket kører kun gennem Codex (OpenAI) | Afgjort 2026-12-22: Claude udtrækker fakta, og de 6 mulige nulevende indtastes i hånden. Spærrer, til der er en kørsel for Claude | `evidence_runner.py` (`build_argv`) | Ny kørselsvej for Claude med samme manifest, låsning og kontrol |

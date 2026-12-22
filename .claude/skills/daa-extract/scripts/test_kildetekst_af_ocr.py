@@ -65,6 +65,29 @@ def test_kontrollen_finder_fejl(omformet):
         assert any(f.startswith(kode) for f in ko.kontroller(TEKST, r2, p2)), kode
 
 
+def test_tabte_tegn_opdages(monkeypatch):
+    rigtig = ko._tegn
+    monkeypatch.setattr(ko, "_tegn", lambda linje: [i for i in rigtig(linje) if not linje[i].isdigit()])
+    r = ko.omform(TEKST)
+    assert any(f.startswith("TABT_TEGN") for f in ko.kontroller(TEKST, r, []))
+
+
+def test_tekstside_uden_sidefod_stopper(tmp_path, capsys):
+    kilde = tmp_path / "t.txt"
+    kilde.write_text(TEKST.replace("#side 2\n", ""), encoding="utf-8")
+    assert ko.main([str(kilde), "--ud-mappe", str(tmp_path)]) == 1
+    assert "ULAEST" in capsys.readouterr().err and not (tmp_path / "kildetekst.txt").exists()
+
+
+def test_ekstra_poster_fra_indledningen(tmp_path, capsys):
+    kilde, ekstra = tmp_path / "t.txt", tmp_path / "e.json"
+    kilde.write_text(TEKST, encoding="utf-8")
+    ekstra.write_text(json.dumps({"poster": [{"adresse": "I.1", "linjenumre": [3, 3], "pdfsider": [10]}]}), encoding="utf-8")
+    assert ko.main([str(kilde), "--ekstra", str(ekstra), "--ud-mappe", str(tmp_path)]) == 0
+    assert json.loads(capsys.readouterr().out)["poster"] == 9
+    assert json.loads((tmp_path / "kildetekst.json").read_text(encoding="utf-8"))["poster"][0]["raw_text"] == "Indledning om slægten."
+
+
 @pytest.mark.parametrize("gammel,ny", [
     ("{sp:Karen}", "{sp:Karen"), ("{sp:Karen}", "Karen}"), ("{sp:Karen}", "{ny:Karen}"),
     ("#side 2\n", "#side 2\n#note Karen\n"), ("#side 2\n", "#side 2\n#side 3\n"),

@@ -3,7 +3,8 @@
  "kildetekst_sha256": "4ffbdf4f3bb376935b9d2e33adca52f599f29c5d4997f52e0f1a60c466fbe933",
  "tegn": 40959,
  "sider": 27,
- "poster": 88,
+ "poster": 95,
+ "ekstra_poster": 7,
  "plancher": [
   516,
   529,
