@@ -23,10 +23,11 @@ const ROLLE: Record<ForaelderSide['rolle'], string> = { far: 'Far', mor: 'Mor', 
 
 type Side = ForaelderSide & { raekke: string[]; idx: number };
 
-export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoegle, stiVersion, maalForaelder, onTraekStatus, onVaelg }: {
+export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoegle, stiVersion, maalForaelder, onTraekStatus, onVaelg, onSoeskende }: {
   model: Model; barn: string; vist: string; vistRaekke: string[]; bredde: number; traeNoegle: TraeNoegle;
   stiVersion: number; maalForaelder: string | null;
   onTraekStatus: (s: 'vandret' | 'slip') => void; onVaelg: (foraelder: string) => void;
+  onSoeskende: (id: string) => void; // tryk på en af den viste forælders søskende
 }) {
   const router = useRouter();
   const meId = useStore(selectMeId);
@@ -229,10 +230,12 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
                   : null;
                 if (i !== side.idx) {
                   return (
-                    <View key={id} style={[styles.kort, mig && styles.kortMig, { left: x, opacity: SOESKENDE_OPACITET }]}>
+                    <Pressable key={id} disabled={!erVist} onPress={() => onSoeskende(id)} accessibilityRole="button"
+                      accessibilityHint="Flytter visningen hertil"
+                      style={[styles.kort, mig && styles.kortMig, { left: x, opacity: SOESKENDE_OPACITET }]}>
                       {navn}
                       {titelLinje}
-                    </View>
+                    </Pressable>
                   );
                 }
                 return (

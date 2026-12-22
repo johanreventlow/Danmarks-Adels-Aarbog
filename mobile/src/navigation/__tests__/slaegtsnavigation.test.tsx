@@ -2486,3 +2486,15 @@ test('Generationer: et tryk på et kort to generationer oppe flytter visningen o
   fireEvent.press(within(view.getByTestId('generationer-gitter')).getByRole('button', { name: /Gorm Morfarsen/ }));
   expect(useStore.getState().focusId).toBe('707');
 });
+
+test('Generationer: et tryk på moster ved siden af mor flytter visningen til hende', async () => {
+  useStore.setState({ model: kusineTrae, meId: '101', foraeldreValg: { '101': '606' } });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+  act(() => useStore.getState().setFocus('101'));
+  act(() => useStore.getState().vaelgForaelder('101', '606'));
+  sporLayout(view);
+  const side = view.getByTestId('foraelder-side-606');
+  fireEvent.press(within(side).getByRole('button', { name: /Ida Andenborg/ }));
+  expect(useStore.getState().focusId).toBe('909');
+});

@@ -4,7 +4,8 @@ import { buildModel, type AppPerson, type Db, type Model } from '@daa/core';
 import RelateScreen from '../../app/slaegtskab';
 import { useStore } from '../../store/useStore';
 
-jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({}), useFocusEffect: (f: () => void) => jest.requireActual('react').useEffect(f, [f]) }));
+let mockParams: { a?: string; b?: string } = {};
+jest.mock('expo-router', () => ({ useLocalSearchParams: () => mockParams, useFocusEffect: (f: () => void) => jest.requireActual('react').useEffect(f, [f]) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('../TopBar', () => ({ TopBar: () => null }));
 jest.mock('../PersonPicker', () => ({ PersonPicker: () => null }));
@@ -79,4 +80,17 @@ it('svaret siges til skærmlæseren, når det er nyt, og ikke igen ved samme sva
   expect(sig).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('button', { name: 'Første person: Anna Testsen. Skift' })).toBeOnTheScreen();
   sig.mockRestore();
+});
+
+it('åbnet fra et link siges kun linkets svar, ikke det forrige pars (R38-30)', () => {
+  const sig = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+  sig.mockClear();
+  mockParams = { a: 'A', b: 'F' };
+  try {
+    useStore.setState({ status: 'ready', source: 'live', relA: 'A', relB: 'B',
+      model: model({ unions: [{ id: 'u1', p1: 'A', p2: 'B', p2_name: null, year: null }] }) });
+    render(<RelateScreen />);
+    expect(sig).toHaveBeenCalledTimes(1);
+    expect(sig.mock.calls[0][0]).toContain('Frede Opdigtet');
+  } finally { mockParams = {}; sig.mockRestore(); }
 });

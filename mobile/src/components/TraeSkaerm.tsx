@@ -988,7 +988,8 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                   <>
                     <ForaelderRaekke model={model} barn={fokusId} vist={vistForaelder} vistRaekke={r.sibIds} bredde={size.w}
                       traeNoegle={aktivtTrae} stiVersion={stiVersion} maalForaelder={maalForaelder}
-                      onTraekStatus={foraelderTraek} onVaelg={(f) => vaelgForaelder(fokusId, f)} />
+                      onTraekStatus={foraelderTraek} onVaelg={(f) => vaelgForaelder(fokusId, f)}
+                      onSoeskende={(id) => tapCard(r.d, r.sibIds.indexOf(id), r.selIndex, id)} />
                   </>
                 ) : (
                 <ScrollView

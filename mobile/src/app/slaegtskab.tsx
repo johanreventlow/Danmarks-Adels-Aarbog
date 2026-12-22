@@ -73,9 +73,12 @@ export default function RelateScreen() {
   const svar = !a || !b || !rel ? '' : ingen ? `${ingen.overskrift}. ${ingen.tekst}` : `${forbehold}${rel.label}. ${a.name} og ${b.name}.`;
   const sagt = useRef('');
   useFocusEffect(useCallback(() => {
+    // Et link sætter sit par i storen i samme omgang: så hører svaret her til det forrige par og må ikke siges.
+    const nu = useStore.getState();
+    if (nu.relA !== relA || nu.relB !== relB) return;
     if (svar && svar !== sagt.current) AccessibilityInfo.announceForAccessibilityWithOptions(svar, { queue: true });
     sagt.current = svar;
-  }, [svar]));
+  }, [svar, relA, relB]));
 
   return (
     <LoadGate header={<TopBar title="Er vi i familie?" />}>
