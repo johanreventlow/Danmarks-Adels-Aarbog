@@ -3,7 +3,7 @@
 // Ingen værdi afkortes eller gættes. `null` i foer/efter kan betyde »skjult« (ikke »tom«), så der skrives aldrig
 // »fjernet« eller »tom« på det grundlag. Drifttesten holder HISTORIK_FELTNAVN i trit med `private.historik_linjer_for`.
 import { faktaTypeNavn } from './faktaVisning';
-import type { HistorikLinje, HistorikSaet } from './fortrydelse';
+import type { HistorikLinje, HistorikSaet, Tekstpublicering } from './fortrydelse';
 
 /** Danske navne på kolonner og felter, som historikken kan nævne (nøgle = `felt`). */
 export const HISTORIK_FELTNAVN: Readonly<Record<string, string>> = {
@@ -158,8 +158,19 @@ export const HISTORIK_TEKSTHAENDELSER: Readonly<Record<string, string>> = {
   legacy_migrated: 'Ændring af tekst',
 };
 
+const STILLE_TEKST = 'Ændring af tekst';
+
+/** Den teksthændelse, sættet vises og fortrydes som: den fortrydelige, ellers den, der siger mest om, hvad der skete. */
+export function vistTekstpublicering(s: Pick<HistorikSaet, 'tekstpublicering'>): Tekstpublicering | undefined {
+  const alle = s.tekstpublicering;
+  return alle.find((p) => p.kan_fortrydes)
+    ?? alle.find((p) => (HISTORIK_TEKSTHAENDELSER[p.event_type] ?? STILLE_TEKST) !== STILLE_TEKST)
+    ?? alle[0];
+}
+
 function saetSaetning(s: HistorikSaet): string {
-  if (s.tekstpublicering.length > 0) return HISTORIK_TEKSTHAENDELSER[s.tekstpublicering[0].event_type] ?? 'Ændring af tekst';
+  const tekst = vistTekstpublicering(s);
+  if (tekst) return HISTORIK_TEKSTHAENDELSER[tekst.event_type] ?? STILLE_TEKST;
   if (s.reverterer_id !== null) return 'Fortrydelse af en tidligere ændring';
   if (s.handling === null) return 'Samlet ændring';
   if (s.handling === 'red_publicer_personer' || s.handling === 'red_publicer_udgave') return publiceretSaetning(s);

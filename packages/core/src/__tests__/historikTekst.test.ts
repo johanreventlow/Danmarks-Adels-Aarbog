@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HISTORIK_FELTNAVN, HISTORIK_TEKSTHAENDELSER, historikLinje, historikTekst } from '../historikTekst';
-import type { HistorikLinje, HistorikSaet } from '../fortrydelse';
+import { fortrydValg, type HistorikLinje, type HistorikSaet } from '../fortrydelse';
 
 const ROD = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -143,6 +143,20 @@ describe('tekstpublicering', () => {
       expect(historikTekst(saet({ handling: null, tekstpublicering: [pub(type)] })).overskrift).toBe(tekst);
     });
   }
+});
+
+describe('flere teksthændelser i samme sæt (#552)', () => {
+  const med = (type: string, kan_fortrydes: boolean, blokering: string | null = null) => ({ ...pub(type), event_id: type, kan_fortrydes, blokering });
+  it('overskriften beskriver den hændelse, »Fortryd« gælder', () => {
+    const s = saet({ handling: null, tekstpublicering: [med('withdrawn', false, 'Afløst'), med('published', true)] });
+    expect(historikTekst(s).overskrift).toBe('Tekst publiceret');
+    expect(fortrydValg(s)).toMatchObject({ slags: 'tekst', publicering: { event_id: 'published' } });
+  });
+  it('kan ingen fortrydes, vises den mest sigende, og forklaringen er dens egen', () => {
+    const s = saet({ handling: null, tekstpublicering: [med('draft_updated', false, 'Kladde'), med('withdrawn', false, 'Taget ned')] });
+    expect(historikTekst(s).overskrift).toBe('Tekst taget ned');
+    expect(fortrydValg(s)).toEqual({ slags: 'ingen', tekst: 'Taget ned' });
+  });
 });
 
 describe('et slettet sted (#746)', () => {

@@ -2,6 +2,7 @@
 // Listen HANDLINGER_MED_FORTRYD er bevist mod databasen: tests/sql/test-tillid-historik.sql (gruppen handling) prøver
 // red_fortryd_change_set(cs, false) på hver handling og kræver, at rækkerne bagefter er som før. Drifttesten holder de to
 // lister i trit med v_kan dér og med private.historik_handling_regel() i schema.sql.
+import { vistTekstpublicering } from './historikTekst';
 
 export type HistorikLinje = {
   slags: string;
@@ -124,11 +125,8 @@ const UDEN_EGNE_LINJER: ReadonlySet<string> = new Set(['red_publicer_personer', 
 export function fortrydValg(s: HistorikSaet): FortrydValg {
   if (s.reverterer_id !== null) return { slags: 'ingen', tekst: null };
   if (s.reverteret_af !== null) return { slags: 'ingen', tekst: 'Fortrudt' };
-  if (s.tekstpublicering.length > 0) {
-    const mulig = s.tekstpublicering.find((p) => p.kan_fortrydes);
-    if (mulig) return { slags: 'tekst', publicering: mulig };
-    return { slags: 'ingen', tekst: s.tekstpublicering[0].blokering };
-  }
+  const publicering = vistTekstpublicering(s); // samme hændelse som i overskriften
+  if (publicering) return publicering.kan_fortrydes ? { slags: 'tekst', publicering } : { slags: 'ingen', tekst: publicering.blokering };
   const h = s.handling;
   if (h === null) {
     if (s.antal_linjer === 0) return { slags: 'ingen', tekst: null };
@@ -139,7 +137,7 @@ export function fortrydValg(s: HistorikSaet): FortrydValg {
   }
   if (s.antal_linjer === 0 && !UDEN_EGNE_LINJER.has(h)) return { slags: 'ingen', tekst: null };
   if (h === 'red_erstat_media_fil') return { slags: 'ingen', tekst: 'Erstat filen igen' };
-  if (HANDLINGER_MED_FORTRYD.has(h) && !HANDLINGER_UDEN_FORTRYD.has(h)) return { slags: 'fortryd' };
+  if (HANDLINGER_MED_FORTRYD.has(h)) return { slags: 'fortryd' };
   return { slags: 'ingen', tekst: IKKE_HERFRA };
 }
 
