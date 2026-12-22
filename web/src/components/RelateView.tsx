@@ -37,7 +37,7 @@ export function RelateView({ model, relA: relAUrl, relB, meId, slug, onVaelg }: 
   const [svar, setSvar] = useState('');
 
   return (
-    <main style={{ position: 'relative', maxWidth: 1240, margin: '0 auto', padding: smal ? '24px 16px 48px' : '40px 24px 64px', display: 'flex', flexDirection: 'column', gap: smal ? 24 : 32, fontFamily: T.sans, color: T.ink }}>
+    <div style={{ position: 'relative', maxWidth: 1240, margin: '0 auto', padding: smal ? '24px 16px 48px' : '40px 24px 64px', display: 'flex', flexDirection: 'column', gap: smal ? 24 : 32, fontFamily: T.sans, color: T.ink }}>
       <header style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <p style={{ ...etiket, color: T.goldInk }}>På tværs af slægterne</p>
         <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: smal ? 36 : 48, lineHeight: 1.05, fontWeight: 500 }}>Er vi i familie?</h1>
@@ -67,7 +67,7 @@ export function RelateView({ model, relA: relAUrl, relB, meId, slug, onVaelg }: 
         : !a || !b ? <p style={{ margin: 0, fontSize: 15, lineHeight: '24px', color: T.inkSecondary, maxWidth: '52em' }}>Vælg to personer for at se, om og hvordan Aarbogen forbinder dem.</p>
         : rel && <Resultat key={`${a.id}|${b.id}`} lines={rel.lines} found={rel.found}
           ingen={rel.found ? null : ingenForbindelseTekst(model, a.id, b.id)} aNavn={a.name} bNavn={b.name} delSti={slaegtskabPath(a.id, b.id)} slug={slug} smal={smal} onSvar={setSvar} />}
-    </main>
+    </div>
   );
 }
 

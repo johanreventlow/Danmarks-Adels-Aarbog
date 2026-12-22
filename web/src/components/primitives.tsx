@@ -12,16 +12,17 @@ export const Kicker = ({ children }: { children: React.ReactNode }) => (
   <div style={{ fontFamily: T.mono, fontSize: 10, letterSpacing: '.2em', textTransform: 'uppercase', color: T.goldInk, marginBottom: 6 }}>{children}</div>
 );
 export const H1 = ({ children }: { children: React.ReactNode }) => (
-  <div style={{ fontFamily: T.serif, fontSize: 30, fontWeight: 600, lineHeight: 1 }}>{children}</div>
+  <h1 style={{ margin: 0, fontFamily: T.serif, fontSize: 30, fontWeight: 600, lineHeight: 1 }}>{children}</h1>
 );
 // Fælles visnings-overskrift: kicker + titel + bordeaux-streg. mb='6px' når der følger en
 // undertekst, '18px' når overskriften står alene.
 export const ViewHeader = ({ title, mb = '6px' }: { title: string; mb?: string }) => (
-  <>
+  // Ét element: som fragment blev delene spredt ud over rækken, overskriften stod i (R38-18).
+  <div>
     <Kicker>Slægten Reventlow</Kicker>
     <H1>{title}</H1>
     <div style={{ width: 42, height: 1.5, background: T.bordeaux, margin: `11px 0 ${mb}` }} />
-  </>
+  </div>
 );
 export const Avatar = ({ n, size }: { n: string; size: number }) => (
   <div style={{ width: size, height: size, borderRadius: '50%', background: '#f4ece0', border: '1px solid rgba(34,31,26,.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.serif, fontSize: size * 0.4, fontWeight: 600, color: T.bordeaux, flex: 'none' }}>{initials(n)}</div>
