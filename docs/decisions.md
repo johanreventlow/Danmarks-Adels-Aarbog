@@ -2,6 +2,37 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: datoer i faktafelterne skrives ens ved visning; databasen beholder kildens ordlyd (2026-12-22)
+
+> Design: [ensartede datoer](superpowers/specs/2026-12-21-ensartede-datoer-design.md). Gælder web og mobil.
+
+**Reglen.** En dato, der kan læses sikkert, vises ens (»3 Juni 1701« og »03 JUN 1701« → »3. juni 1701«). Kun
+skrivemåden ændres: et forbehold, et »?«, et interval eller anden betydning fjernes aldrig, og en dato bliver aldrig mere
+præcis end kilden. Forstås teksten ikke, vises den ordret. `date_raw` og `vaerdi_tekst` er uændrede (invariant 1 og 5).
+
+**De fem godkendte valg.**
+
+1. »febr.« vises som »feb.«, som i vielser og på forsiden.
+2. »1701 (3. juni)« vendes til »3. juni 1701«.
+3. Noten »<udgave> skriver: …« bruger den ensartede form. Det ændrer trin 6e: noten er ikke længere udgavens tekst
+   bogstav for bogstav.
+4. Leveårslinjen under navnet får samme datoform, og de korte leveår beholder forbeholdet.
+5. »o.«, »omkr.«, »omkring« og »circa« vises som »ca.«.
+
+GEDCOM-ordene `ABT`, `AFT` og `BEF` læses desuden som forbehold og dermed som usikre referencer for »s.å.« og »s.d.«.
+
+**Målt på offentlige prod-data 22/12** (`tools/maal-ensartede-datoer`, 914 afdøde personer efter sammenlægning,
+1.726 personrækker): 5.847 påstande tjekket, 899 ændret (12 af dem kun i mellemrum), 0 afvigende; teksten uden for
+datoerne er uændret. Linjer, ✓ og »skriver« er talt over tre visninger pr. person: ingen ✓ tabt (1.940 → 1.942),
+»skriver« 1.722 → 1.720, linjer 10.227 → 10.226 (to fakta med samme dato står nu som ét). »Kun i …« og opløste relative
+datoer er uændrede. 19 leveårslinjer er ændret. Der var ingen `ABT`, `AFT` eller `BEF` i de målte data, så de regler er
+kun dækket af tests.
+
+**Kendt rest (vises stadig ordret på siden).** 94 datoer med en genkendelig måned: 70 uden årstal, 8 med året først inde
+i en længere tekst eller et spænd, 8 uopløste relative (»s.å.«, »s.A.«), 5 med to mulige dage eller måneder, 2 spænd og
+1 måned + år. Dertil 1 opløst relativ dato med en læsefejl i dagen. I 2 påstande står den ene dato i kort form og den
+anden ordret.
+
 ## BESLUTTET: redaktionen bygges om efter arbejdet — nye etaper 2-5 og tre regler for etape 2 (#552, 2026-12-22)
 
 > Projektejerens ja 22/12. Design: [redaktionen efter arbejdet](superpowers/specs/2026-12-22-redaktion-arbejdsgange-design.md).

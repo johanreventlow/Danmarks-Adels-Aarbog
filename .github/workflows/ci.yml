@@ -943,6 +943,11 @@ jobs:
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
         # efter A's commit; ingen 40P01. Basen droppes kun i CI og kun efter succes.
         run: bash tests/sql/test-steder-struktur-samtidig.sh ci_steder_struktur
+      - name: Opgradering fra prods skema (fortryd D-9 · #694)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # 686f65c1 = main efter PR #780 med prods SQL efter 21/12 §102 (red-opret-foraeldrefamilie). Verify rød før blokken,
+        # blokken to gange, katalogparitet, D-9-adfærden uændret, målingen lineær og fuld nutidig verify.
+        run: bash tests/sql/test-fortryd-d9-upgrade.sh ci_d9_upgrade 686f65c158feb98fe31d1c6c58135a06403343b6
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt

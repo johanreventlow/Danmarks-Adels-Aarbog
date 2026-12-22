@@ -15,6 +15,7 @@ describe('forside-data-funktionens importgraf (Edge)', () => {
     // #607 pkt 1c: kandidat-filtret og de kerne- og feed-filer, det tager med relativ sti (også deres egne importer).
     '../kandidater.ts', '../../../../../packages/core/src/livsdatoFelter.ts', '../../../../../packages/core/src/fields.ts',
     '../../../../../packages/core/src/relativeDates.ts', '../../../../../packages/core/src/factEquality.ts',
+    '../../../../../packages/core/src/visDato.ts',
     '../../../../../packages/feed/src/forsideLivsdato.ts', '../../../../../packages/feed/src/levende.ts',
   ])('%s importerer ikke værdier fra @daa/* eller den env-bundne klient', (rel) => {
     expect(fil(rel)).not.toMatch(vaerdiImportFraDaa);
