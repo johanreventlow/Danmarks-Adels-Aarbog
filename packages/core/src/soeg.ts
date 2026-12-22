@@ -2,10 +2,11 @@
 // filtre og forslag til stavemåder. Flyttet fra web/src/data/soeg.ts (mobil-paritet, bid 9), så web og mobil søger
 // ens; adressens grammatik (soegFiltre/soegSti) bliver i web.
 import { compareDanish } from './collation';
+import { aarSpaend } from './fields';
 import { foldToken } from './navnevarianter';
 import { linjeNavnFor } from './slaegtskab';
 import { kanoniskeLinjer, kanoniskLinje } from './lineage';
-import type { Model } from './types';
+import type { AppPerson, Model } from './types';
 
 // Den del af en besiddelse, søgningen bruger (web's EstateItem og mobilens EstateListEntry har begge felterne).
 export type SoegGods = { id: string; navn: string; slags: string; ownerCount: number };
@@ -57,6 +58,25 @@ export function matchNavn(navn: string, q: string): Ramt | null {
   return null;
 }
 
+// Titler og småord, man siger foran eller i et navn, men som ikke er en del af det i Aarbogen (»grev Christian Ditlev«).
+const TITLER = new Set(['grev', 'greve', 'grevinde', 'lensgreve', 'lensgrevinde', 'rigsgreve', 'rigsgrevinde', 'komtesse', 'comtesse',
+  'baron', 'baronesse', 'friherre', 'friherreinde', 'hr', 'herr', 'fru', 'frøken', 'frk', 'von', 'af', 'til', 'de']);
+const kunTitler = (s: string) => { const o = ordAf(s); return o.length > 0 && o.every((t) => TITLER.has(t)); };
+const UDEN_TITEL = 5; // træf, der kun findes uden titlen, kommer efter alle andre (matchNavn giver 0-4)
+
+// Match af en persons navn: som matchNavn, men en titel i søgeordet spærrer ikke. Først prøves søgeordet, som det står; en
+// titel skal da være et helt ord i navnet (»hr« er ikke »Christian«). Ellers prøves det uden titlerne. Gælder ikke godser og
+// steder, hvor »til« og »af« kan være en del af navnet.
+export function matchPersonnavn(navn: string, q: string): Ramt | null {
+  const titler = ordAf(q).filter((t) => TITLER.has(t));
+  if (!titler.length || kunTitler(q)) return matchNavn(navn, q);
+  const navneord = ordAf(navn);
+  const direkte = titler.every((t) => navneord.includes(t)) ? matchNavn(navn, q) : null;
+  if (direkte) return direkte;
+  const m = matchNavn(navn, q.split(/\s+/).filter((o) => !kunTitler(o)).join(' '));
+  return m && { ...m, rang: m.rang + UDEN_TITEL };
+}
+
 // Levetidens spænd i hele år: fra det tidligste mulige fødselsår til det seneste mulige dødsår. En usikker dato
 // tæller i hele sin bredde (»† 1406/1410« → 1410). Mangler det ene endepunkt, regnes et menneskeliv (100 år) fra
 // det andet, så en person med kun dødsår 1708 rører 1608–1708. Uden årstal: null (kan ikke placeres i en periode).
@@ -80,14 +100,23 @@ export function roererPerioden(p: Leveaar, fra: number | null, til: number | nul
 // Årstal i søgeordet (#444, projektejeren 3/12): »reventlow 1748« betyder født eller død 1748 — sådan skelner man to
 // med samme navn. Et ord på 3-4 cifre er et årstal, ikke en del af navnet; flere årstal skal alle rammes (født det
 // ene, død det andet). En usikker dato rammer i hele sin bredde (»1747/49« rammer 1748). Levede-i-perioden er fra/til.
-const AARSTAL = /^\d{3,4}$/;
+// Årstallet må stå, som man skriver det (#820, R38-09): »f. 1751«, »født ca. 1751«, »*1751 †1801«, »1751-1801«, »(1751)«.
+// Mærket foran smides væk; »d. y.« og andre ord i navnet røres ikke, fordi et mærke kun læses lige foran et årstal.
+const AARSSPAEND = /(^|\D)(\d{3,4})\s*[-–—−/]\s*(?=\d{3,4}(?!\d))/g;
+const AARSTAL = /(^|[\s,;(])(?:(?:født|fødte|døde|død|circa|ca|omkring|omkr|f|d|o|i)(?:\.\s*|\s+)|[*†]\s*)*(\d{3,4})(?=$|[\s,;.)?])/gi;
 export function delAarstal(q: string): { navn: string; aar: number[] } {
-  const ord = q.trim().split(/\s+/).filter(Boolean);
-  return { navn: ord.filter((o) => !AARSTAL.test(o)).join(' '), aar: ord.filter((o) => AARSTAL.test(o)).map(Number) };
+  const aar: number[] = [];
+  const rest = q.trim().replace(AARSSPAEND, '$1$2 ').replace(AARSTAL, (_hele, foran: string, a: string) => { aar.push(Number(a)); return `${foran} `; });
+  if (!aar.length) return { navn: q.trim().split(/\s+/).filter(Boolean).join(' '), aar };
+  // Tegn, der hørte til årstallet, står nu alene (»Prøvesen, « eller »( )«).
+  const navn = rest.split(/\s+/).map((o) => o.replace(/^[,;(]+|[,;)]+$/g, '')).filter((o) => /[^\s.,;:()*†?–—−/-]/.test(o)).join(' ');
+  return { navn, aar };
 }
 const rammerAar = (aar: number, spaend: [number, number] | null | undefined, enkelt: number | null) =>
   spaend ? spaend[0] <= aar && aar <= spaend[1] : enkelt === aar;
-export function foedtEllerDoed(p: Leveaar, aar: number): boolean {
+// Uden livsdatoer viser listen »Nævnes 1363«; så er det det årstal, læseren kan søge på.
+export function foedtEllerDoed(p: Leveaar & { floruit?: string | null }, aar: number): boolean {
+  if (p.floruit && levetid(p) == null) return rammerAar(aar, aarSpaend(p.floruit), null);
   return rammerAar(aar, p.foedtSpaend, p.born) || rammerAar(aar, p.doedSpaend, p.died);
 }
 
@@ -105,6 +134,8 @@ export function ingenTitel(f: SoegFiltre): string {
 // Til læsere, der ikke ser levende (gæster og medlemmer i prøveversionen; kun redaktører ser dem): et tomt
 // resultat kan skyldes, at personen er nulevende og skjult (#444, ordlyd godkendt af projektejeren 3/12).
 export const LEVENDE_SKJULT_TEKST = 'Nulevende personer vises ikke offentligt.';
+// Kun i »Er vi i familie?« (#820, R38-03): dér er en afdød forælder vejen videre; på Min side vælger man sig selv.
+export const BEGYND_MED_AFDOED = 'Begynd med en afdød forælder, bedste- eller oldeforælder.';
 
 export type PersonRaekke = {
   id: string; name: string; years: string; title: string; born: number | null;
@@ -133,7 +164,7 @@ export function soeg(model: Model, estates: readonly SoegGods[], f: SoegFiltre, 
     // Et delt link med bm=1 hos en læser uden bogmærker: filteret gælder ikke (ellers en tom side uden forklaring).
     if (f.bm && bogmaerker && !bogmaerker.has(p.id)) continue;
     if (linje && !kanoniskeLinjer(model.lineage, p.id).includes(linje)) continue;
-    const m = matchNavn(p.name, q);
+    const m = matchPersonnavn(p.name, q);
     if (!m) continue;
     if (!aar.every((a) => foedtEllerDoed(p, a))) continue;
     const r = roererPerioden(p, f.fra, f.til);
@@ -157,6 +188,29 @@ export function soeg(model: Model, estates: readonly SoegGods[], f: SoegFiltre, 
     godser: sortér(godser, f.sort === 'foedt' ? 'navn' : f.sort, (r) => r.navn, () => null),
     udenAar,
   };
+}
+
+// Personvælgernes liste (web og mobil, #820): samme match og årstal som søgesiden. Uden søgeord alle i alfabetisk orden.
+// Ens navne står efter fødeår (ellers dødsår), så de kan skelnes; uden årstal sidst.
+export function personTraef<P extends AppPerson>(model: { persons: readonly P[] }, q: string): P[] {
+  const { navn, aar } = delAarstal(q);
+  const ramte: { p: P; rang: number }[] = [];
+  for (const p of model.persons) {
+    const m = matchPersonnavn(p.name, navn);
+    if (m && aar.every((a) => foedtEllerDoed(p, a))) ramte.push({ p, rang: m.rang });
+  }
+  const ordenAar = (p: P) => p.born ?? p.died ?? 99999;
+  return ramte.sort((a, b) => a.rang - b.rang || compareDanish(a.p.name, b.p.name) || ordenAar(a.p) - ordenAar(b.p)).map((r) => r.p);
+}
+
+export type PersonForslag = { id: string; name: string; years: string; linje: string | null };
+// Webbens vælger. iAlt er alle, der passer, så læseren kan få at vide, at listen er afkortet. Loftet er langt over den
+// største gruppe med samme navn (22 i dag); en person uden årstal kan ikke skilles ud på andet end at stå i listen.
+export const MAKS_FORSLAG = 100;
+export function personForslag(model: Model, q: string, n = MAKS_FORSLAG): { forslag: PersonForslag[]; iAlt: number } {
+  if (!q.trim()) return { forslag: [], iAlt: 0 };
+  const alle = personTraef(model, q);
+  return { iAlt: alle.length, forslag: alle.slice(0, n).map((p) => ({ id: p.id, name: p.name, years: p.years, linje: linjeNavnFor(model, p.id) })) };
 }
 
 // Afstand mellem to ord (Levenshtein), til stavemåde-forslag.
@@ -203,6 +257,7 @@ export function stavemaader(kilde: readonly string[] | Staveordbog, q: string, n
   for (const i of raekkefoelge) {
     if (toks[i].length < MIN_STAVEORD) continue;
     const lt = toks[i].toLowerCase();
+    if (kunTitler(lt) || /\d/.test(lt)) continue; // »greve« er ikke en stavemåde af Grete, og et årstal er ikke et navn
     const tf = foldToken(lt);
     const max = Math.max(1, Math.floor(lt.length / 4));
     const naboer = [...ordbog.entries()]

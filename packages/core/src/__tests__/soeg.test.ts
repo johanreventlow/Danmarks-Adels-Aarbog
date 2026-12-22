@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel, type AppPerson } from '../index';
 import type { Model } from '../types';
-import { byggStaveordbog, ingenTitel, levetid, matchNavn, roererPerioden, soeg, stavemaader, STANDARD_FILTRE } from '../soeg';
+import { byggStaveordbog, delAarstal, ingenTitel, levetid, matchNavn, personForslag, personTraef, roererPerioden, soeg, stavemaader, STANDARD_FILTRE } from '../soeg';
 
 const P = (id: string, name: string, born: number | null = null, died: number | null = null): AppPerson =>
   ({ id, name, born, died, years: '', title: '', bio: '', privat: false, koen: null });
@@ -183,5 +183,63 @@ describe('årstal i søgeordet (#444): født eller død det år', () => {
   it('to- og femcifrede tal er ikke årstal', () => {
     expect(ids('reventlow 17')).toEqual([]);
     expect(ids('reventlow 17480')).toEqual([]);
+  });
+});
+
+describe('søgning, som man siger det (#820, R38-02/04/09)', () => {
+  const model = buildModel({
+    persons: [P('1', 'Johan Ludvig Prøvesen', 1751, 1801), P('2', 'Christian Ditlev Prøvesen', 1748, 1827),
+      P('3', 'Otto Albert Prøvesen', 1700, 1760), P('4', 'Otto Christian Prøvesen', 1710, 1770),
+      { ...P('5', 'Ivar Prøvesen', null, null), floruit: '1349–1391' }, P('6', 'Anna Baron', 1800, 1870)],
+    unions: [], parentChild: [],
+  }) as unknown as Model;
+  const ids = (q: string) => soeg(model, [], { ...STANDARD_FILTRE, q }).personer.map((p) => p.id);
+
+  it.each([
+    'johan f. 1751', 'johan f.1751', 'johan født 1751', 'johan f. ca. 1751', 'johan d. 1801', 'johan død i 1801', 'johan *1751', 'johan †1801',
+    'johan ludvig 1751-1801', 'johan ludvig 1751–1801', 'johan 1751 – 1801', 'johan ludvig (1751-1801)', 'Johan Ludvig Prøvesen * 1751 † 1801',
+    'prøvesen, 1751,', '1751-1801', 'johan 1751/1801',
+  ])('årstal skrevet som »%s« finder Johan Ludvig', (q) => { expect(ids(q)).toEqual(['1']); });
+
+  it('mærket er kun et mærke foran et årstal', () => {
+    expect(delAarstal('otto d. y.')).toEqual({ navn: 'otto d. y.', aar: [] });
+    expect(delAarstal('ingrid 1751')).toEqual({ navn: 'ingrid', aar: [1751] });
+    expect(delAarstal('reventlow 17480')).toEqual({ navn: 'reventlow 17480', aar: [] });
+    expect(delAarstal('(')).toEqual({ navn: '(', aar: [] });
+  });
+
+  it('en titel foran navnet spærrer ikke', () => {
+    expect(ids('grev christian ditlev')).toEqual(['2']);
+    expect(ids('hr. otto')).toEqual(['3', '4']); // »hr« inde i »Christian« er ikke titlen
+    expect(ids('lensgreve von prøvesen 1748')).toEqual(['2']);
+  });
+  it('en titel, der er en del af navnet, tæller som navn; kun titler giver ikke alle', () => {
+    expect(ids('anna baron')).toEqual(['6']);
+    expect(ids('baron')).toEqual(['6']);
+    expect(ids('grev')).toEqual([]);
+  });
+  it('står der kun »Nævnes 1349–1391«, rammer et årstal i det', () => {
+    expect(ids('ivar 1363')).toEqual(['5']);
+    expect(ids('ivar 1400')).toEqual([]);
+  });
+  it('stavemåder skifter hverken titel eller årstal ud', () => {
+    expect(stavemaader(['Grete Holck', 'Otto Reventlow'], 'greve otto revenlow 1700')).toEqual(['greve otto Reventlow 1700']);
+  });
+
+  it('personForslag: alle navnebrødre med, sorteret efter fødeår, og det samlede antal', () => {
+    const mange = buildModel({
+      persons: Array.from({ length: 22 }, (_, i) => P(String(i + 1), 'Detlef Prøvesen', i === 0 ? null : 1700 - i, null)), unions: [], parentChild: [],
+    }) as unknown as Model;
+    const r = personForslag(mange, 'detlev prøvesen');
+    expect(r.iAlt).toBe(22);
+    expect(r.forslag).toHaveLength(22);
+    expect(r.forslag[0].id).toBe('22');
+    expect(r.forslag[21].id).toBe('1'); // uden årstal: sidst, men til at nå
+    expect(personForslag(mange, 'detlef 1690').forslag.map((f) => f.id)).toEqual(['11']);
+    expect(personForslag(mange, 'detlef', 5)).toMatchObject({ iAlt: 22, forslag: { length: 5 } });
+    expect(personForslag(mange, '  ')).toEqual({ forslag: [], iAlt: 0 });
+  });
+  it('personTraef uden søgeord giver alle i alfabetisk orden og kræver kun personerne', () => {
+    expect(personTraef({ persons: model.persons }, '').map((p) => p.id)).toEqual(['6', '2', '5', '1', '3', '4']);
   });
 });
