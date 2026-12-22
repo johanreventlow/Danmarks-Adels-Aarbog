@@ -142,11 +142,15 @@ function startLangsomTimer() {
 }
 // Kører hent(); hvert kald af nytForsoeg starter hent() igen ved siden af. Første svar vinder; fejler kun, når alle er fejlet.
 function hentMedForsoeg<T>(hent: () => Promise<T>): Promise<T> {
+  const gen = loadGeneration;
   return new Promise<T>((resolve, reject) => {
     let iGang = 0;
     const start = () => {
       iGang++;
-      hent().then(resolve, (e) => { if (--iGang === 0) reject(e); });
+      hent().then(resolve, (e) => {
+        if (--iGang === 0) reject(e);
+        else if (gen === loadGeneration && useStore.getState().status === 'loading') useStore.setState({ langsomt: true }); // knappen igen med det samme
+      });
     };
     nytForsoeg = start;
     start();

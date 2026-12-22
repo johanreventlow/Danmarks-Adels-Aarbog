@@ -1,5 +1,6 @@
 // #820, R38-12: en fejlet hentning må ikke blive til »ingen indledning registreret«.
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
 import AboutScreen from '../../app/(tabs)/(slaegter)/slaegt/[slug]/om';
 
 const mockFetchAbout = jest.fn();
@@ -20,6 +21,7 @@ it('siger, at indledningen ikke kunne hentes, og prøver igen', async () => {
 
 it('hænger hentningen, kommer der besked, og et sent svar vises', async () => {
   jest.useFakeTimers();
+  const sig = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
   try {
     let svar: (v: unknown[]) => void = () => {};
     mockFetchAbout.mockReset().mockReturnValueOnce(new Promise((r) => { svar = r; })).mockReturnValue(new Promise(() => {}));
@@ -30,5 +32,8 @@ it('hænger hentningen, kommer der besked, og et sent svar vises', async () => {
     expect(mockFetchAbout).toHaveBeenCalledTimes(2);
     await act(async () => { svar([]); });
     expect(screen.getByText(/registreret endnu/)).toBeOnTheScreen();
+    sig.mockClear();
+    act(() => { jest.advanceTimersByTime(20_000); });
+    expect(sig).not.toHaveBeenCalled(); // det nye forsøgs ur melder ikke noget, når teksten står der
   } finally { jest.useRealTimers(); }
 });

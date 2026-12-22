@@ -1087,6 +1087,17 @@ describe('indlæsning, der trækker ud (#820, R38-14)', () => {
     expect(st().model).toBeNull();
   });
 
+  test('fejler det nye forsøg, mens det første hænger, kommer beskeden straks igen', async () => {
+    loadTiming.langsomtMs = 10_000;
+    mockLoad.mockReturnValueOnce(new Promise(() => undefined)).mockRejectedValue(new Error('net'));
+    void st().load();
+    await flush();
+    st().proevIgen();
+    await vent();
+    expect(st().langsomt).toBe(true);
+    expect(st().status).toBe('loading');
+  });
+
   test('»Prøv igen« gør intet, når data allerede vises', () => {
     useStore.setState({ status: 'ready', source: 'cache' });
     st().proevIgen();

@@ -22,18 +22,19 @@ export default function AboutScreen() {
   const [fejl, setFejl] = useState<string | null>(null);
   const [forsoeg, setForsoeg] = useState(0);
   const monteret = useRef(true);
+  const faerdig = useRef(false); // et sent svar er landet: intet forsøg må melde fejl bagefter
   useEffect(() => { monteret.current = true; return () => { monteret.current = false; }; }, []);
   useEffect(() => {
     let nyeste = true; // en fejl fra et ældre forsøg tæller ikke, men et sent svar gør
     const meld = (tekst: string) => {
-      if (!nyeste) return;
+      if (!nyeste || faerdig.current) return;
       setFejl(tekst);
       if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibilityWithOptions(tekst, { queue: true });
     };
     setFejl(null);
     const t = setTimeout(() => meld('Det tager længere end normalt at hente indledningen.'), LANGSOMT_MS);
     fetchAbout().then(
-      (s) => { clearTimeout(t); if (monteret.current) { setSections(s); setFejl(null); } },
+      (s) => { clearTimeout(t); faerdig.current = true; if (monteret.current) { setSections(s); setFejl(null); } },
       () => { clearTimeout(t); meld('Indledningen kunne ikke hentes.'); },
     );
     return () => { nyeste = false; clearTimeout(t); };
