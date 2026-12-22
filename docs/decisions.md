@@ -129,6 +129,13 @@ Rummer hovedgodkendelsen selv både »nej« og en identitetsrække, vinder »nej
 (`IMPORT_GODKENDELSE_TILLAEG_FAMILIE_SKREVET`), ikke fordi en anden hovedpost om samme menneske har en familie. En fortrydelse sletter ikke
 rækkerne, men en ny kørsel arver dem ikke, så svaret kan være et andet dér. Ingen ny grant.
 
+(g) **Et uafklaret årstal er ikke dødsbevis (kontrol af #787, 22/12):** før kunne et årstal alene fra en `unresolved` fortolkning opfylde dødsreglen (en person med det uafklarede fødselsår 1890 som eneste
+oplysning blev regnet for afdød). Nu kræver reglen mindst ét årstal eller dødsfaktum fra en `proposed`/`accepted` fortolkning. Uafklarede årstal kan fortsat kun blokere: et uafklaret sent år gør reglen
+uopfyldt. `private.persona_aar_og_faktum` giver et år, der kun står i uafklarede fortolkninger, med minus, og `private.person_from_persona_grundlag` lægger dem i det nye felt `aarstal_uafklaret`, som indgår i
+grundlagets sha. `aarstal` er stadig alle år. Feltet findes kun, når der er sådanne år, så sha'en for alle andre personaer er uændret. Et dødskort gælder derfor ikke længere, når et årstal er blevet uafklaret
+eller afklaret siden kortet. Hvilke `person.*`-felter der giver årstal, er uændret. Signaturerne er de samme, så de tre kaldere (`red_apply_reimport_person_from_persona`,
+`red_apply_reimport_spouse_create`, `check_import_regel`) er ikke ændret. Python-spejlet (`build_import_manifest.doedsgrundlag`) følger med i PR #786.
+
 Kommentaren i `red_apply_reimport_family_create` (»v1 … overlever fortrydelsen«) er nu forældet; den rettes ved næste redeploy af writeren (en ændring nu flytter writerens md5-pin).
 
 ## BESLUTTET: bogens udsagn kan ikke slettes, men redaktionens egne ejerforhold kan trækkes tilbage (#552, 2026-12-20)

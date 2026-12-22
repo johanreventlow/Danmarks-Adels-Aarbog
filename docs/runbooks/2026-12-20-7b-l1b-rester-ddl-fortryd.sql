@@ -5,7 +5,8 @@
 -- public.red_apply_reimport_identity_rule(uuid,text,jsonb) genskabes med basens kroppe (kun v2 af børneklausulen i fortrydelsessættet; personfri
 -- fortolkningskopier; det gamle
 -- vindueopslag; godkendelsen uden tillægsgrenen; de to identitetswritere uden K2, uden kravet om en afdød målperson og personaens eget dødsgrundlag og uden vielsens »ja«), og
--- private.write_relation_persona(uuid,text,jsonb) uden kravet om importens egen hovedpersona, og public.red_apply_reimport_spouse_create(uuid,text,jsonb) uden kravet om »ja« til alle ægtefællens vielser. Desuden genskabes de ti funktioner, der bruger
+-- private.write_relation_persona(uuid,text,jsonb) uden kravet om importens egen hovedpersona, og public.red_apply_reimport_spouse_create(uuid,text,jsonb) uden kravet om »ja« til alle ægtefællens vielser, og
+-- private.person_from_persona_grundlag(text,integer[],boolean,integer) og private.persona_aar_og_faktum(uuid), så et årstal fra en uafklaret fortolkning igen tæller som dødsbevis. Desuden genskabes de ti funktioner, der bruger
 -- private.gaeldende_kandidatkoersel (red_source_persona_queue/_detail, red_afgoer_source_persona, write_publication_identity,
 -- verify_publication_identity_input, control_run_status, red_register_identity_control_run, check_family_corroboration, spouse_exception_projection,
 -- person_purge_preview_fra_plan), og hjælperen droppes. CREATE OR REPLACE bevarer ACL.
@@ -32,7 +33,7 @@
 --   L1B_RESTER_FORTRYD_TRANSAKTION  filen køres ikke i én transaktion (psql -1)
 --   L1B_RESTER_FORTRYD_TILSTAND     blokken er ikke i basen (et indeks mangler, eller en funktionskrop er ikke blokkens), eller fortryd er kørt
 --   L1B_RESTER_FORTRYD_DATA         private.source_persona_identity_candidate_run har kørsler med generator_version LIKE 'import-gate-%' (gatekørsler skal fjernes først)
---                                   eller en åben import har en ubundet persona med identitet klynge/kort_samme eller en ubundet ny_person-ægtefælle uden »ja« til alle vielser
+--                                   eller en åben import har en ubundet persona med identitet klynge/kort_samme eller en ubundet ny_person-ægtefælle uden »ja« til alle vielser, eller en ubundet persona, hvis eneste årstal er uafklarede
 --   L1B_RESTER_FORTRYD_SLUT         slutkontrollen finder ikke basens funktionskroppe
 SET LOCAL l1b_rester.ddl_fortryd = 'i_transaktion';
 DO $l1b_rester_fortryd_transaktion$
@@ -74,6 +75,10 @@ BEGIN
                      AND md5(prosrc) = '4fae6949eafd987069a6f15efde4a42c')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_apply_reimport_spouse_create(uuid,text,jsonb)')
                      AND md5(prosrc) = 'b6adb3424dc0e4ed922c4a39c2d21d86')
+     OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.person_from_persona_grundlag(text,integer[],boolean,integer)')
+                     AND md5(prosrc) = '114cfd2894b9036adc5201444cbefd78')
+     OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.persona_aar_og_faktum(uuid)')
+                     AND md5(prosrc) = '4c59df5a65a4918718d6cc41818a2e03')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.write_relation_persona(uuid,text,jsonb)')
                      AND md5(prosrc) = '82afd3f0a72ac255bf85c5132bd9cb01')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_source_persona_queue(text,bigint,uuid,integer,text)')
@@ -134,6 +139,16 @@ BEGIN
                 AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity spi WHERE spi.source_persona_id=sp.id)
                 AND NOT private.import_vielser_er_familie(ci.id,sp.id)) THEN
     RAISE EXCEPTION 'L1B_RESTER_FORTRYD_DATA: en åben import har en ubundet ægtefælle (ny_person), hvis vielser ikke alle er afgjort med »ja«; den gamle spouse_create ville oprette hende — afgør, bind eller fortryd importen først — intet fortrudt' USING ERRCODE = '55000';
+  END IF;
+  -- (3) en ubundet persona med identitetsrække, hvis eneste oplysning om alder er årstal fra uafklarede fortolkninger. Basens regel regner dem for dødsbevis,
+  --     så basens person_from_persona og spouse_create ville kunne oprette personen uden dødskort.
+  IF EXISTS (SELECT 1 FROM private.creation_import ci
+               JOIN private.creation_import_disposition d ON d.import_id=ci.id AND d.koersel=ci.koersel AND d.art='identitet'
+               JOIN private.source_persona sp ON sp.source_id=ci.source_id AND sp.persona_key=d.noegle
+              CROSS JOIN LATERAL private.persona_aar_og_faktum(sp.id) af
+              WHERE ci.status IN ('forberedt','delvist skrevet') AND NOT af.faktum AND cardinality(af.aar)>0 AND 0>ALL(af.aar)
+                AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity spi WHERE spi.source_persona_id=sp.id)) THEN
+    RAISE EXCEPTION 'L1B_RESTER_FORTRYD_DATA: en åben import har en ubundet persona, hvis eneste årstal er uafklarede; de gamle writere regner dem for dødsbevis — afklar dem, bind den eller fortryd importen først — intet fortrudt' USING ERRCODE = '55000';
   END IF;
 END
 $l1b_rester_fortryd_data$;
@@ -742,6 +757,32 @@ BEGIN
           private.reimport_canonical_json_sha256(v_receipt));
   RETURN v_receipt;
 END $$;
+
+-- Basens dødsgrundlag (6e7736e2): uafklarede årstal tæller igen som dødsbevis, og sha'en skelner ikke.
+CREATE OR REPLACE FUNCTION private.person_from_persona_grundlag(p_persona_key text,p_aarstal integer[],p_doedsfaktum boolean,
+  p_graense integer)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+DECLARE v_aar integer[]; v_grund jsonb;
+BEGIN
+  SELECT coalesce(array_agg(DISTINCT y ORDER BY y),ARRAY[]::integer[]) INTO v_aar
+    FROM unnest(coalesce(p_aarstal,ARRAY[]::integer[])) y;
+  v_grund:=jsonb_build_object('persona_key',p_persona_key,'aarstal',to_jsonb(v_aar),
+    'doedsfaktum',coalesce(p_doedsfaktum,false),'graense',p_graense);
+  RETURN v_grund||jsonb_build_object(
+    'regel_opfyldt',(cardinality(v_aar)>0 OR coalesce(p_doedsfaktum,false))
+                    AND NOT EXISTS (SELECT 1 FROM unnest(v_aar) y WHERE y>p_graense),
+    'sha256',private.reimport_canonical_json_sha256(v_grund));
+END $$;
+
+CREATE OR REPLACE FUNCTION private.persona_aar_og_faktum(p_persona uuid)
+RETURNS TABLE(aar integer[], faktum boolean) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+  SELECT coalesce(array_agg(DISTINCT y.aar ORDER BY y.aar) FILTER (WHERE y.aar IS NOT NULL),ARRAY[]::integer[]),
+         coalesce(bool_or(ic.predicate IN ('person.death','person.burial')) FILTER (WHERE ic.status IN ('proposed','accepted')),false)
+    FROM private.interpretation_current ic
+    LEFT JOIN LATERAL (SELECT m[1]::integer AS aar
+                         FROM regexp_matches(coalesce(CASE jsonb_typeof(ic.value) WHEN 'string' THEN ic.value#>>'{}' ELSE ic.value->>'raw' END,''),'(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m) y ON true
+   WHERE ic.source_persona_id=p_persona AND ic.predicate LIKE 'person.%' AND ic.status IN ('proposed','accepted','unresolved')
+$$;
 
 -- Basens relationspersona-skriver (6e7736e2) uden kravet om importens egen hovedpersona.
 CREATE OR REPLACE FUNCTION private.write_relation_persona(p_batch_id uuid,p_element_id text,p_payload jsonb)
@@ -2386,6 +2427,10 @@ BEGIN
                      AND md5(prosrc) = '9ff650fc9d2b31cf6d180996794f34c9')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_apply_reimport_spouse_create(uuid,text,jsonb)')
                      AND md5(prosrc) = 'f6690f47538cf201d092b351b7c96db9')
+     OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.person_from_persona_grundlag(text,integer[],boolean,integer)')
+                     AND md5(prosrc) = '77a50df63336cd3682d0b6635513d814')
+     OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.persona_aar_og_faktum(uuid)')
+                     AND md5(prosrc) = '714c6ba5dfb82bf62689aefc96163130')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.write_relation_persona(uuid,text,jsonb)')
                      AND md5(prosrc) = 'd3c529b877e599a14a2d8ca25d5dfd7c')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_source_persona_queue(text,bigint,uuid,integer,text)')

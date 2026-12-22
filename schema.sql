@@ -33314,19 +33314,26 @@ GRANT EXECUTE ON FUNCTION public.red_apply_reimport_interpretation_accept(uuid,t
 -- vaerdi={"grundlag":"klynge","klynge":<sha256 af den sikre klynge>,"oprettelsespost":<samme persona_key>}, og kun
 -- skrives for en klynge, der er sikker efter kandidatgaten, og kun for en stamtavlepost (placering.art='stamtavle').
 
--- Grundlagets rene del: sorterede, distinkte årstal, dødsfaktum, grænse og sha af de fire grundfelter (samme kanoniske
--- JSON som build_import_manifest.doedsgrundlag; delt testvektor i test_person_from_persona.py og gruppen person).
+-- Grundlagets rene del: sorterede, distinkte årstal, dødsfaktum, grænse og sha af grundfelterne (samme kanoniske JSON som
+-- build_import_manifest.doedsgrundlag; delt testvektor i test_person_from_persona.py og gruppen person). aarstal er alle år, der kan blokere.
+-- Findes der år, som kun står i uafklarede (unresolved) fortolkninger, har grundlaget også feltet aarstal_uafklaret, og det indgår i sha'en: et dødskort
+-- gælder derfor ikke længere, når et årstal bliver uafklaret eller afklaret. Uden sådanne år findes feltet ikke, og sha'en er af de fire felter som før.
+-- Reglen kræver mindst ét årstal eller dødsfaktum fra en afklaret (proposed/accepted) fortolkning, og at intet årstal er over grænsen.
 CREATE OR REPLACE FUNCTION private.person_from_persona_grundlag(p_persona_key text,p_aarstal integer[],p_doedsfaktum boolean,
   p_graense integer)
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
-DECLARE v_aar integer[]; v_grund jsonb;
+DECLARE v_aar integer[]; v_uafklaret integer[]; v_grund jsonb;
 BEGIN
-  SELECT coalesce(array_agg(DISTINCT y ORDER BY y),ARRAY[]::integer[]) INTO v_aar
+  -- Et negativt årstal er et år, som kun står i uafklarede fortolkninger (private.persona_aar_og_faktum). Det blokerer som de andre, men beviser intet.
+  SELECT coalesce(array_agg(DISTINCT abs(y) ORDER BY abs(y)),ARRAY[]::integer[]) INTO v_aar
     FROM unnest(coalesce(p_aarstal,ARRAY[]::integer[])) y;
+  SELECT coalesce(array_agg(DISTINCT -y ORDER BY -y),ARRAY[]::integer[]) INTO v_uafklaret
+    FROM unnest(coalesce(p_aarstal,ARRAY[]::integer[])) y WHERE y<0 AND NOT -y=ANY(p_aarstal);
   v_grund:=jsonb_build_object('persona_key',p_persona_key,'aarstal',to_jsonb(v_aar),
     'doedsfaktum',coalesce(p_doedsfaktum,false),'graense',p_graense);
+  IF cardinality(v_uafklaret)>0 THEN v_grund:=v_grund||jsonb_build_object('aarstal_uafklaret',to_jsonb(v_uafklaret)); END IF;
   RETURN v_grund||jsonb_build_object(
-    'regel_opfyldt',(cardinality(v_aar)>0 OR coalesce(p_doedsfaktum,false))
+    'regel_opfyldt',(cardinality(v_aar)>cardinality(v_uafklaret) OR coalesce(p_doedsfaktum,false))
                     AND NOT EXISTS (SELECT 1 FROM unnest(v_aar) y WHERE y>p_graense),
     'sha256',private.reimport_canonical_json_sha256(v_grund));
 END $$;
@@ -34362,16 +34369,24 @@ REVOKE ALL ON FUNCTION private.aegteskab_markoerer(text) FROM PUBLIC,anon,authen
 
 -- Minor 6: årstal og dødsfaktum for en persona, ÉN definition for S5 (person_from_persona) og S6 (spouse_create). Årstal 1000-2099 i
 -- personaens gældende person.*-fortolkningers tekst (S3 gemmer text/date_raw som JSON-streng, andre former som {"raw":...}); dødsfaktum =
--- person.death eller person.burial. Fail-closed for levende: også unresolved fortolkninger tæller med (et sent år, redaktøren har sat til
--- unresolved, må ikke gøre en levende afdød); rejected og superseded tæller ikke. Et dødsfaktum tæller kun fra proposed/accepted.
+-- person.death eller person.burial. Fail-closed for levende: årstal fra unresolved fortolkninger kommer med, men kan kun blokere (et sent år, redaktøren
+-- har sat til unresolved, må ikke gøre en levende afdød). Et år, der kun står i unresolved fortolkninger, returneres med minus (-1890), så
+-- person_from_persona_grundlag kan skelne; står det også i en proposed/accepted, er det positivt. rejected og superseded tæller ikke. Et dødsfaktum
+-- tæller kun fra proposed/accepted.
 CREATE OR REPLACE FUNCTION private.persona_aar_og_faktum(p_persona uuid)
 RETURNS TABLE(aar integer[], faktum boolean) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
-  SELECT coalesce(array_agg(DISTINCT y.aar ORDER BY y.aar) FILTER (WHERE y.aar IS NOT NULL),ARRAY[]::integer[]),
-         coalesce(bool_or(ic.predicate IN ('person.death','person.burial')) FILTER (WHERE ic.status IN ('proposed','accepted')),false)
-    FROM private.interpretation_current ic
-    LEFT JOIN LATERAL (SELECT m[1]::integer AS aar
-                         FROM regexp_matches(coalesce(CASE jsonb_typeof(ic.value) WHEN 'string' THEN ic.value#>>'{}' ELSE ic.value->>'raw' END,''),'(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m) y ON true
-   WHERE ic.source_persona_id=p_persona AND ic.predicate LIKE 'person.%' AND ic.status IN ('proposed','accepted','unresolved')
+  WITH ic AS (
+    SELECT i.predicate,i.status IN ('proposed','accepted') AS afklaret,
+           coalesce(CASE jsonb_typeof(i.value) WHEN 'string' THEN i.value#>>'{}' ELSE i.value->>'raw' END,'') AS tekst
+      FROM private.interpretation_current i
+     WHERE i.source_persona_id=p_persona AND i.predicate LIKE 'person.%' AND i.status IN ('proposed','accepted','unresolved')
+  ), y AS (
+    SELECT m[1]::integer AS aar,bool_or(ic.afklaret) AS afklaret
+      FROM ic CROSS JOIN LATERAL regexp_matches(ic.tekst,'(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m
+     GROUP BY 1
+  )
+  SELECT coalesce((SELECT array_agg(CASE WHEN y.afklaret THEN y.aar ELSE -y.aar END ORDER BY y.aar) FROM y),ARRAY[]::integer[]),
+         coalesce((SELECT bool_or(ic.predicate IN ('person.death','person.burial')) FROM ic WHERE ic.afklaret),false)
 $$;
 REVOKE ALL ON FUNCTION private.persona_aar_og_faktum(uuid) FROM PUBLIC,anon,authenticated,service_role;
 

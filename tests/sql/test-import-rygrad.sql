@@ -1050,6 +1050,27 @@ BEGIN
     AND NOT private.validate_reimport_writer_config((SELECT writer_config||'{"andet":1}' FROM pg_temp.rygrad_profil())));
 END $test$;
 
+-- Et årstal fra en uafklaret (unresolved) fortolkning kan kun blokere. Hjælperen persona_aar_og_faktum giver det med minus, når intet afklaret udsagn har
+-- samme år; grundlaget viser det i aarstal (alle år) og i aarstal_uafklaret (feltet findes kun, når der er nogen), så sha'en skifter med oplysningen.
+DO $test$
+DECLARE g jsonb; u jsonb;
+BEGIN
+  g:=private.person_from_persona_grundlag('p',ARRAY[1890],false,1906); u:=private.person_from_persona_grundlag('p',ARRAY[-1890],false,1906);
+  PERFORM pg_temp.rygrad_tjek('uafklaret_aar_er_ikke_doedsbevis',(g->>'regel_opfyldt')::boolean AND NOT (u->>'regel_opfyldt')::boolean
+    AND u->'aarstal'='[1890]'::jsonb AND u->'aarstal_uafklaret'='[1890]'::jsonb AND NOT g ? 'aarstal_uafklaret' AND g->>'sha256'<>u->>'sha256');
+  PERFORM pg_temp.rygrad_tjek('uafklaret_aar_blokerer_stadig',
+    NOT (private.person_from_persona_grundlag('p',ARRAY[1790,-1950],true,1906)->>'regel_opfyldt')::boolean
+    AND (private.person_from_persona_grundlag('p',ARRAY[1790,-1840],false,1906)->>'regel_opfyldt')::boolean
+    AND (private.person_from_persona_grundlag('p',ARRAY[-1840],true,1906)->>'regel_opfyldt')::boolean);
+  PERFORM pg_temp.rygrad_tjek('uafklaret_aar_sha',
+    (SELECT count(DISTINCT x->>'sha256')=4 FROM unnest(ARRAY[
+      private.person_from_persona_grundlag('p',ARRAY[1790,1840],false,1906),private.person_from_persona_grundlag('p',ARRAY[1790,-1840],false,1906),
+      private.person_from_persona_grundlag('p',ARRAY[-1790,-1840],false,1906),private.person_from_persona_grundlag('p',ARRAY[1790],false,1906)]) x)
+    AND private.person_from_persona_grundlag('p',ARRAY[1790,-1790],false,1906)=private.person_from_persona_grundlag('p',ARRAY[1790],false,1906)
+    -- Delt testvektor med Python: kanonisk JSON af de fem grundfelter.
+    AND private.person_from_persona_grundlag('testpost-0001',ARRAY[1790,-1840],true,1906)->>'sha256'='209d0b0b06e26472b9ef553b74c24bb2cf9e917dd3dc12731dcf2b3d4987c264');
+END $test$;
+
 -- Positivt: a (stamtavle, ny persona-placering), b (eksisterende accepteret persona-placering, genbruges), f (kun dødsfaktum),
 -- h (dødskort på det rigtige grundlag), k (klynge, valgt oprettelsespost). Personas og mentions oprettes ikke.
 DO $test$
@@ -1151,6 +1172,23 @@ BEGIN
     'PERSON_FROM_PERSONA_PLACERING');
   PERFORM pg_temp.pf_koer(v_import,'kort_mangler',jsonb_build_array(pg_temp.pf_payload(s,'a','{"art":"stamtavle"}',
     pg_temp.pf_kort(s,'a'))),'PERSON_FROM_PERSONA_KORT_MANGLER');
+  -- Kun uafklarede årstal: reglen er ikke opfyldt (før talte de som dødsbevis). Er ét årstal stadig afklaret, bærer det grundlaget; det uafklarede sene år blokerer
+  -- (post v ovenfor). Et dødskort, der blev givet, mens årstallet var afklaret, gælder ikke længere; et kort på det nye grundlag gælder.
+  BEGIN
+    PERFORM pg_temp.pf_uafklar((s#>>'{records,a,persona}')::uuid); PERFORM pg_temp.pf_uafklar((s#>>'{records,h,persona}')::uuid);
+    PERFORM pg_temp.pf_uafklar((s#>>'{records,s,persona}')::uuid,'person.birth');
+    PERFORM pg_temp.pf_koer(v_import,'kun_uafklarede_aar_afvist',jsonb_build_array(pg_temp.pf_payload(s,'a')),'PERSON_FROM_PERSONA_DOEDSGRUNDLAG');
+    PERFORM pg_temp.pf_koer(v_import,'kort_foraeldet_af_uafklaret_aar',jsonb_build_array(pg_temp.pf_payload(s,'h','{"art":"stamtavle"}',pg_temp.pf_kort(s,'h'))),
+      'PERSON_FROM_PERSONA_KORT_FORAELDET');
+    PERFORM pg_temp.pf_koer(v_import,'et_afklaret_aar_er_nok',jsonb_build_array(pg_temp.pf_payload(s,'s')));
+    UPDATE private.creation_import_disposition d SET vaerdi=jsonb_set(d.vaerdi,'{grundlag_sha256}',(SELECT private.person_from_persona_grundlag(
+        s#>>'{records,h,persona_key}',af.aar,af.faktum,1800)->'sha256' FROM private.persona_aar_og_faktum((s#>>'{records,h,persona}')::uuid) af))
+     WHERE d.import_id=v_import AND d.art='doedsgrundlag' AND d.noegle=s#>>'{records,h,key}';
+    PERFORM pg_temp.pf_koer(v_import,'kort_paa_uafklaret_grundlag_gaelder',jsonb_build_array(pg_temp.pf_payload(s,'h','{"art":"stamtavle"}',pg_temp.pf_kort(s,'h'))));
+    RAISE EXCEPTION 'PF_ROLLBACK';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'PF_ROLLBACK' THEN RAISE; END IF;
+  END;
   -- Et nyt fortolkningsår efter kortets afgørelse gør kortet forældet.
   INSERT INTO private.interpretation(id,interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,
     value,schema_version,derivation_kind,confidence,status,method,extraction_run_id)
@@ -2916,6 +2954,16 @@ BEGIN
     jsonb_build_object('basis','kort','noegle',s#>>'{records,ag-w#1,persona_key}','valg','afdoed'))),'SPOUSE_CREATE_KORT_FORAELDET');
   PERFORM pg_temp.ag_koer(v_imp,'spouse_create','kort-forkert-noegle',jsonb_build_array(pg_temp.ag_create(s,'ag-v#1',
     jsonb_build_object('basis','kort','noegle',s#>>'{records,ag-v,key}','valg','afdoed'))),'SPOUSE_CREATE_PAYLOAD_UGYLDIG');
+  -- Ægtefællens årstal er blevet uafklaret, siden kortet blev givet: kortet er forældet, og reglen er ikke opfyldt.
+  BEGIN
+    PERFORM pg_temp.pf_uafklar((s#>>ARRAY['records',k,'persona'])::uuid) FROM unnest(ARRAY['ag-v#1','ag-g#1']) k;
+    PERFORM pg_temp.ag_koer(v_imp,'spouse_create','kort-foraeldet-af-uafklaret',jsonb_build_array(pg_temp.ag_create(s,'ag-v#1',
+      jsonb_build_object('basis','kort','noegle',s#>>'{records,ag-v#1,persona_key}','valg','afdoed'))),'SPOUSE_CREATE_KORT_FORAELDET');
+    PERFORM pg_temp.ag_koer(v_imp,'spouse_create','regel-kun-uafklaret',jsonb_build_array(pg_temp.ag_create(s,'ag-g#1')),'SPOUSE_CREATE_DOEDSGRUNDLAG');
+    RAISE EXCEPTION 'AG_RULLET_TILBAGE';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'AG_RULLET_TILBAGE' THEN RAISE; END IF;
+  END;
   v_res:=pg_temp.ag_koer(v_imp,'spouse_create','kort-ok',jsonb_build_array(pg_temp.ag_create(s,'ag-v#1',
     jsonb_build_object('basis','kort','noegle',s#>>'{records,ag-v#1,persona_key}','valg','afdoed'))));
   PERFORM pg_temp.rygrad_tjek('spouse_create_kort_doedsgrundlag',v_res#>>'{kvitteringer,0,status}'='oprettet'
@@ -3745,6 +3793,12 @@ BEGIN
       PERFORM pg_temp.idf_koer(v_imp,'dg-maalperson-'||v_k,jsonb_build_array(pg_temp.dg_regel(s,split_part(v_k,':',2))),'IMPORT_REGEL_MAALPERSON_IKKE_AFDOED');
       PERFORM pg_temp.idf_kerne(v_imp,'dg-kerne-maalperson-'||v_k,(s#>>ARRAY['records',split_part(v_k,':',2),'persona'])::uuid,(v_pers->>'k')::bigint,v_ev,
         'IMPORT_REGEL_MAALPERSON_IKKE_AFDOED');
+    END LOOP;
+    UPDATE public.person SET levende=false WHERE id=(v_pers->>'k')::bigint;
+    -- Årstallene er blevet uafklarede, siden godkendelsen: reglen er ikke opfyldt, og kortet er forældet (hovedpost og ægtefælle).
+    PERFORM pg_temp.pf_uafklar((s#>>ARRAY['records',m,'persona'])::uuid) FROM unnest(ARRAY['dg-m-regel','dg-m-kort','dg-s-klynge-kort#1']) m;
+    FOREACH v_k IN ARRAY ARRAY['dg-m-regel','dg-m-kort','dg-s-klynge-kort#1'] LOOP
+      PERFORM pg_temp.idf_koer(v_imp,'dg-uafklaret-'||v_k,jsonb_build_array(pg_temp.dg_regel(s,v_k)),'IMPORT_REGEL_DOEDSGRUNDLAG');
     END LOOP;
     -- kort_samme kan aldrig pege på en person, der er levende eller uafklaret: person_offentlig kræver levende=false.
     UPDATE public.person SET levende=NULL WHERE id=-990061;

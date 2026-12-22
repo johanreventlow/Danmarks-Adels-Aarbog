@@ -348,6 +348,20 @@ $$;
 
 -- Én batch under importen med ét element pr. payload (som accept_koer). Ved en forventet fejl ruller undertransaktionen
 -- alt tilbage. Returnerer {kvitteringer: [person_id,...], finalize, batch}.
+-- Sætter personaens gældende person.*-fortolkninger til unresolved (alle eller ét prædikat), som en redaktør kan gøre efter godkendelsen. Tabellen er
+-- append-only, så rækken ændres med triggerne slået fra; kaldes inde i en blok, der rulles tilbage.
+CREATE FUNCTION pg_temp.pf_uafklar(p_persona uuid,p_predikat text DEFAULT NULL) RETURNS integer LANGUAGE plpgsql AS $$
+DECLARE v_antal integer;
+BEGIN
+  PERFORM set_config('session_replication_role','replica',true);
+  UPDATE private.interpretation i SET status='unresolved',decided_by='11000000-0000-0000-0000-00000000ca03',decided_by_name='fixture',
+         decided_at=clock_timestamp(),decision_evidence='{"fixture":"uafklaret"}'
+   WHERE i.source_persona_id=p_persona AND i.predicate LIKE 'person.%' AND (p_predikat IS NULL OR i.predicate=p_predikat) AND i.status IN ('proposed','accepted');
+  GET DIAGNOSTICS v_antal=ROW_COUNT;
+  PERFORM set_config('session_replication_role','origin',true);
+  IF v_antal=0 THEN RAISE EXCEPTION 'TEST_FAILED: pf_uafklar ramte ingen fortolkning'; END IF;
+  RETURN v_antal;
+END $$;
 CREATE FUNCTION pg_temp.pf_koer(p_import uuid,p_tryk text,p_payloads jsonb,p_forventet_fejl text DEFAULT NULL,
   p_aendret jsonb DEFAULT NULL,p_element text DEFAULT NULL,p_gange integer DEFAULT 1,p_uden_import boolean DEFAULT false,
   p_autoriseret_element text DEFAULT NULL)

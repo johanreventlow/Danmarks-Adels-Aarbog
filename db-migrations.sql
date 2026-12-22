@@ -76116,7 +76116,8 @@ NOTIFY pgrst, 'reload schema';
 -- børneklausulens foreslåede version 1 (projektejerens valg 2026-12-20), (d) tillægsgodkendelsen (en gren i red_apply_reimport_import_godkendelse
 -- og private.import_godkendelse_tillaeg; K2/F1b i check_import_regel og red_apply_reimport_identity_rule; fællesreglen private.import_vielser_er_familie i check_import_regel og red_apply_reimport_spouse_create) og (b) et GIN-indeks på change_event og en hurtigere private.import_vindue_vurder (samme svar), og (e) private.gaeldende_kandidatkoersel, som ti funktioner bruger i stedet for
 -- »seneste kandidatkørsel« (gatekørsler tæller ikke), (f) dødsgrundlaget i check_import_regel (en persona bindes kun til en
--- afdød person på sit eget dødsgrundlag) og importens egen hovedperson i private.write_relation_persona.
+-- afdød person på sit eget dødsgrundlag) og importens egen hovedperson i private.write_relation_persona, og (g) et årstal, der kun står i
+-- uafklarede (unresolved) fortolkninger, er ikke længere dødsbevis (person_from_persona_grundlag og persona_aar_og_faktum).
 -- Blokken kan udvides med flere rester.
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '30s';
@@ -76890,6 +76891,52 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,
     JOIN private.interpretation_current ic ON ic.interpretation_key=sp.interpretation_key AND ic.predicate='relation.marriage' AND ic.status<>'rejected'
    WHERE sp.source_persona_id=p_persona_id AND sp.party_role='spouse' $$;
 REVOKE ALL ON FUNCTION private.import_vielser_er_familie(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Grundlagets rene del: sorterede, distinkte årstal, dødsfaktum, grænse og sha af grundfelterne (samme kanoniske JSON som
+-- build_import_manifest.doedsgrundlag; delt testvektor i test_person_from_persona.py og gruppen person). aarstal er alle år, der kan blokere.
+-- Findes der år, som kun står i uafklarede (unresolved) fortolkninger, har grundlaget også feltet aarstal_uafklaret, og det indgår i sha'en: et dødskort
+-- gælder derfor ikke længere, når et årstal bliver uafklaret eller afklaret. Uden sådanne år findes feltet ikke, og sha'en er af de fire felter som før.
+-- Reglen kræver mindst ét årstal eller dødsfaktum fra en afklaret (proposed/accepted) fortolkning, og at intet årstal er over grænsen.
+CREATE OR REPLACE FUNCTION private.person_from_persona_grundlag(p_persona_key text,p_aarstal integer[],p_doedsfaktum boolean,
+  p_graense integer)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+DECLARE v_aar integer[]; v_uafklaret integer[]; v_grund jsonb;
+BEGIN
+  -- Et negativt årstal er et år, som kun står i uafklarede fortolkninger (private.persona_aar_og_faktum). Det blokerer som de andre, men beviser intet.
+  SELECT coalesce(array_agg(DISTINCT abs(y) ORDER BY abs(y)),ARRAY[]::integer[]) INTO v_aar
+    FROM unnest(coalesce(p_aarstal,ARRAY[]::integer[])) y;
+  SELECT coalesce(array_agg(DISTINCT -y ORDER BY -y),ARRAY[]::integer[]) INTO v_uafklaret
+    FROM unnest(coalesce(p_aarstal,ARRAY[]::integer[])) y WHERE y<0 AND NOT -y=ANY(p_aarstal);
+  v_grund:=jsonb_build_object('persona_key',p_persona_key,'aarstal',to_jsonb(v_aar),
+    'doedsfaktum',coalesce(p_doedsfaktum,false),'graense',p_graense);
+  IF cardinality(v_uafklaret)>0 THEN v_grund:=v_grund||jsonb_build_object('aarstal_uafklaret',to_jsonb(v_uafklaret)); END IF;
+  RETURN v_grund||jsonb_build_object(
+    'regel_opfyldt',(cardinality(v_aar)>cardinality(v_uafklaret) OR coalesce(p_doedsfaktum,false))
+                    AND NOT EXISTS (SELECT 1 FROM unnest(v_aar) y WHERE y>p_graense),
+    'sha256',private.reimport_canonical_json_sha256(v_grund));
+END $$;
+
+-- Årstal og dødsfaktum for en persona, ÉN definition for person_from_persona, spouse_create og check_import_regel. Årstal 1000-2099 i
+-- personaens gældende person.*-fortolkningers tekst (S3 gemmer text/date_raw som JSON-streng, andre former som {"raw":...}); dødsfaktum =
+-- person.death eller person.burial. Fail-closed for levende: årstal fra unresolved fortolkninger kommer med, men kan kun blokere (et sent år, redaktøren
+-- har sat til unresolved, må ikke gøre en levende afdød). Et år, der kun står i unresolved fortolkninger, returneres med minus (-1890), så
+-- person_from_persona_grundlag kan skelne; står det også i en proposed/accepted, er det positivt. rejected og superseded tæller ikke. Et dødsfaktum
+-- tæller kun fra proposed/accepted.
+CREATE OR REPLACE FUNCTION private.persona_aar_og_faktum(p_persona uuid)
+RETURNS TABLE(aar integer[], faktum boolean) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
+  WITH ic AS (
+    SELECT i.predicate,i.status IN ('proposed','accepted') AS afklaret,
+           coalesce(CASE jsonb_typeof(i.value) WHEN 'string' THEN i.value#>>'{}' ELSE i.value->>'raw' END,'') AS tekst
+      FROM private.interpretation_current i
+     WHERE i.source_persona_id=p_persona AND i.predicate LIKE 'person.%' AND i.status IN ('proposed','accepted','unresolved')
+  ), y AS (
+    SELECT m[1]::integer AS aar,bool_or(ic.afklaret) AS afklaret
+      FROM ic CROSS JOIN LATERAL regexp_matches(ic.tekst,'(?<![0-9])(1[0-9][0-9][0-9]|20[0-9][0-9])(?![0-9])','g') m
+     GROUP BY 1
+  )
+  SELECT coalesce((SELECT array_agg(CASE WHEN y.afklaret THEN y.aar ELSE -y.aar END ORDER BY y.aar) FROM y),ARRAY[]::integer[]),
+         coalesce((SELECT bool_or(ic.predicate IN ('person.death','person.burial')) FROM ic WHERE ic.afklaret),false)
+$$;
 
 -- (d) K2 (F1b): to writere tager en ny_person-oprettelsespost for en ægtefælle-persona (samme signaturer og ACL).
 CREATE OR REPLACE FUNCTION private.check_import_regel(p_source_persona_id uuid,p_canonical_person_id bigint,
