@@ -46,32 +46,48 @@ De øvrige led i sideordenen og »ned«-reglen (gyldighed, første fødselsfamil
 uændrede i begge linjer.
 
 - **Linjen slutter.** Er mor kendt, men ikke hendes forældre, stopper sporet ved hende med den eksisterende note
-  »Hendes forældre er ikke registreret«. Far nås med et swipe.
+  »Hendes forældre er ikke registreret«. Står barnet i fokus, nås far med et swipe på rækken over. Står mor selv i
+  fokus øverst, går man først et led ned, som i dag.
 - **Efter et swipe til far** følger opstigningen over ham igen kvindelinjen (farmor).
 - **Skift af linje:** fokuspersonen beholdes, `foraeldreValg` tømmes, og sporet bygges om. Tryk på den valgte linje gør
   intet, så egne swipes ikke går tabt.
 - **Fokusrækken** viser stadig den viste forælders børn. Halvsøskende kan derfor skifte, når linjen skifter.
 - **Vejviser og rød streg** finder stadig vej gennem begge forældre. Pil og side følger den nye sideorden.
-- **Husk valget** lokalt på enheden, uafhængigt af login. Manglende eller ukendt værdi giver Mandslinje.
+- **Skift under et stryg:** et linjeskift afbryder et åbent træk og ventende fokus i forælderrækken, som et nyt barn gør.
+  Et sent slut-event fra den gamle sideorden må ikke vælge en forælder.
+- **Husk valget** lokalt på enheden, uafhængigt af login. Det gemmes straks ved trykket, uanset om der vises friske data,
+  lokal kopi eller eksempeldata. Manglende eller ukendt værdi giver Mandslinje.
 
 ## Visning
 
-Øverst i Slægt, under søgefeltet og over hjælpeteksten:
+Øverst i Slægt, under søgefeltet:
 
 ```text
-  ( Mandslinje | Kvindelinje )
-  ↕ generationer · ↔ søskende · ↔ over dig: mor / far
+      ( Mandslinje | Kvindelinje )
+            ▲ 2 op til dig
+
+        MOR · Hendes forældre er ikke registreret
+        [ Moderen      ● ○ ]
+                 │
+   [søster]  [ fokus ]  [bror]
 ```
 
-- Hjælpeteksten siger »far / mor« i Mandslinje og »mor / far« i Kvindelinje.
-- Vælgeren er mindre fremtrædende end Familie | Slægt, men har fuld trykflade (`NavigationSize.pressTarget`).
+- **Vælgeren afløser hjælpeteksten** »↕ generationer · ↔ søskende · ↔ over dig: far / mor«. Begge dele kan ikke være der
+  på en lille telefon: »MOR« står kun i billedet, når gitteret er mindst 394 pt højt, og på iPhone SE er det i dag ca.
+  414 pt (skøn). Vælgeren må derfor højst koste gitteret 20 pt.
+- Vælgeren er et selvstændigt element over vejbeskrivelsens bånd, som ikke tager imod tryk. Den tegnes lavere og roligere
+  end Familie | Slægt, men trykfladen er mindst 44 pt høj.
+- **Noten om manglende forældre** står på samme linje som »MOR«/»FAR«, når barnet er i fokus, så den ses uden at rulle.
+  Er den øverste person selv i fokus, står noten over kortet som i dag.
+- Ved normal tekststørrelse er »MOR« og noten synlige på iPhone SE, når barnet er i fokus.
 - Den vises kun i Slægt i Dit stamtræ.
 - VoiceOver/TalkBack: to faner med valgt tilstand, »Mandslinje – far først« og »Kvindelinje – mor først«. Fokus bliver på
   vælgeren efter et skift.
-- Ved stor tekst må etiketterne ikke klippes væk, og gitteret bruger den højde, der er tilbage.
+- Ved stor tekst må vælgerens etiketter ikke klippes væk. Gitteret må da blive lavere end grænsen ovenfor.
 
 ## Teknisk ramme
 
+- Feltet må ikke hedde bare `linje`; `activeLinje` betyder allerede slægtsgren.
 - Linjevalget er et felt i `NavTilstand` (`navigation.ts`) og i `TraeTilstand` (`useStore.ts`). `slaegt`-træet står altid i
   Mandslinje.
 - `opstigning`, `buildSnapPath`, `nedBarn`, `sporHale` og `foraeldreSider` får linjen som parameter. Alle kald i
@@ -81,17 +97,22 @@ uændrede i begge linjer.
 - `sammeTilstand` og `noegle` i vejviseren medtager linjen, så en restvej fra den anden linje aldrig genbruges.
 - Alle steder, der bygger eller kopierer et træ (`startTraeer`, `overgangsTraeer`, `aktiverTrae`, `setFocus`,
   `setVisning`, kopi → frisk), bevarer linjen. `setFocus` med `nulstilValg` tømmer swipes, ikke linjen.
-- Det gemte valg læses, før det første spor bygges, eller sporet bygges om, når det er læst. Et valg, læseren når at
-  træffe først, vinder over det gemte.
+- Det gemte valg anvendes højst én gang pr. appstart: før det første spor bygges, eller ved en ombygning, når det er
+  læst. Et valg, læseren når at træffe først, vinder. Derefter gælder storens linje ved enhver ombygning, også »Prøv
+  igen« og login/logout.
+- Mandslinjens forbrug af vejviserens budget (4000) må ikke stige; ellers kan en vej, der findes i dag, forsvinde.
 
 ## Test
 
 - Rene regler: standardforælder, sideorden og »ned« i begge linjer; ingen mor; mor uden forældre; to mødre; ukendt køn.
 - Mandslinje: de eksisterende forventninger består uændret.
 - Vejviser: hver fundet vej kan udføres i begge linjer; cachen giver ikke den anden linjes hale; restvej på tværs afvises.
-- Store: skift beholder fokus og tømmer swipes; valget overlever træskift, kopi → frisk og genstart.
-- Skærm: vælgeren findes kun i Slægt i Dit stamtræ, med korrekt valgt tilstand og hjælpetekst.
-- `npm test` og `tsc --noEmit` i `mobile/`. Derefter prøve på telefon af swipe i begge linjer.
+- Forælderrækken: et sent slut-event efter linjeskift ændrer intet.
+- Geometri: »MOR« og noten er inden for gitteret ved 394 pt.
+- Store: skift beholder fokus og tømmer swipes; valget overlever træskift, kopi → frisk (også når
+  fokus mangler i den friske model) og genstart. Et valg truffet i kopifasen gemmes.
+- Skærm: vælgeren findes kun i Slægt i Dit stamtræ, med korrekt valgt tilstand.
+- `npm test`, `tsc --noEmit` og `tsc --noEmit -p tsconfig.test.json` i `mobile/`. Derefter prøve på telefon af swipe i begge linjer.
 
 Alle navne og datoer i tests er opdigtede.
 
