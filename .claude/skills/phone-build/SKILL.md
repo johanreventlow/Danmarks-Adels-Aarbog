@@ -47,7 +47,7 @@ stier ud i fuld længde.
 4. Mangler filen, så stop og giv PE én linje:
    `! cp <hovedmappe>/mobile/.env <arbejdsmappe>/mobile/.env`. Vent, og tjek igen med `ls -lA`.
 
-Uden `.env` kører appen på seed-data (få personer, intet kort).
+Uden `.env` viser appen kun beskeden »Aarbogen kunne ikke hentes« og intet kort.
 
 ## Trin 3 · Telefon, Xcode og signering
 
@@ -95,7 +95,7 @@ Om Xcode er logget ind på Apple-ID'et, kan kun selve bygget afsløre (se *Kendt
 - **Hvad skal testes:** 3–6 konkrete punkter ud fra `git log --oneline <forrige>..<ny> -- mobile packages`.
   - `<forrige>` står i `telefon-sidst-installeret.txt`. Mangler filen, så sig, at udgangspunktet er ukendt, og brug
     `git log --oneline -10 -- mobile packages`.
-  - Tag altid disse to med: appen viser rigtige data (ikke få seed-personer eller hængende »Henter slægtsdata…«),
+  - Tag altid disse to med: appen viser rigtige data (ikke »Aarbogen kunne ikke hentes« eller hængende »Henter slægtsdata…«),
     og kortet viser fliser (ikke beige med prikker).
 
 ## Kendte fejl

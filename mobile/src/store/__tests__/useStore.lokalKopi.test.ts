@@ -160,7 +160,7 @@ describe('generationsbundet vagt', () => {
     useStore.setState({ modelIdentitet: null });
     mockLoad.mockRejectedValue(new Error('net'));
     await st().load();
-    expect(st().source).toBe('seed');
+    expect(st()).toMatchObject({ status: 'error', source: null, model: null });
     mockLoad.mockReset();
     mockLoad.mockResolvedValueOnce(svar());
     await st().load();
@@ -256,26 +256,26 @@ describe('kopien vises (Task 6b)', () => {
     expect(st().model?.byId['1'].name).toBe('Kopi Et');
   });
 
-  test('frisk fejler hurtigt, kopi læses langsomt → kopi, ikke seed', async () => {
+  test('frisk fejler hurtigt, kopi læses langsomt → kopi, ikke fejlbesked', async () => {
     const kopiD = deferred<unknown>();
     mockLaesKopi.mockReturnValue(kopiD.promise);
     mockLoad.mockRejectedValue(new Error('net'));
     useStore.setState({ modelIdentitet: null });
     const p = st().load();
     await flush(); await flush(); await flush(); // frisk er fejlet (efter genforsøget); kopien er endnu ikke læst
-    expect(st().source).not.toBe('seed');
+    expect(st().status).toBe('loading');
     kopiD.resolve(kopi());
     await p;
     expect(st().source).toBe('cache');
     expect(st().friskFejl).toBe(true);
   });
 
-  test('frisk fejler uden kopi → seed', async () => {
+  test('frisk fejler uden kopi → fejlbesked uden model', async () => {
     mockLaesKopi.mockResolvedValue(null);
     mockLoad.mockRejectedValue(new Error('net'));
     useStore.setState({ modelIdentitet: null });
     await st().load();
-    expect(st().source).toBe('seed');
+    expect(st()).toMatchObject({ status: 'error', source: null, model: null });
     expect(st().friskFejl).toBe(false);
   });
 
@@ -403,13 +403,12 @@ describe('defekt kopi og kopilæsning (I1, M2, M3)', () => {
     return k as never;
   };
 
-  test('defekt kopi + frisk fejler → seed, load() afsluttes, kopien slettes', async () => {
+  test('defekt kopi + frisk fejler → fejlbesked, load() afsluttes, kopien slettes', async () => {
     mockLaesKopi.mockResolvedValue(defekt());
     mockLoad.mockRejectedValue(new Error('net'));
     useStore.setState({ modelIdentitet: null });
     await st().load();
-    expect(st().source).toBe('seed');
-    expect(st().status).toBe('ready');
+    expect(st()).toMatchObject({ status: 'error', source: null, model: null });
     expect(mockSletKopi).toHaveBeenCalled();
   });
 
@@ -440,13 +439,13 @@ describe('defekt kopi og kopilæsning (I1, M2, M3)', () => {
     expect(st().model).toBeNull();
   });
 
-  test('kopilæsning der hænger → fejlvejen venter højst kopiVentMs, så seed', async () => {
+  test('kopilæsning der hænger → fejlvejen venter højst kopiVentMs, så fejlbesked', async () => {
     loadTiming.kopiVentMs = 20;
     mockLaesKopi.mockReturnValue(new Promise(() => undefined));
     mockLoad.mockRejectedValue(new Error('net'));
     useStore.setState({ modelIdentitet: null });
     await st().load();
-    expect(st().source).toBe('seed');
+    expect(st()).toMatchObject({ status: 'error', source: null, model: null });
   });
 });
 
@@ -702,7 +701,6 @@ describe('fokus, »mig« og kort ved overgangen (Task 7b)', () => {
     await flush(); await flush();
     expect(st().source).toBe('live');
     expect(st().meId).toBe('2');
-    expect(st().harGemtMe).toBe(true);
     expect(await AsyncStorage.getItem('daa_me_id')).toBe('2');
     expect(await AsyncStorage.getItem('daa_me_rolle')).toBe('mig');
   });
@@ -981,10 +979,9 @@ describe('overgangen bevarer læserens historik (R12)', () => {
 });
 
 describe('harRigtigeData', () => {
-  test('live og cache er rigtige data; seed og null er det ikke', () => {
+  test('live og cache er rigtige data; null er det ikke', () => {
     expect(harRigtigeData({ source: 'live' })).toBe(true);
     expect(harRigtigeData({ source: 'cache' })).toBe(true);
-    expect(harRigtigeData({ source: 'seed' })).toBe(false);
     expect(harRigtigeData({ source: null })).toBe(false);
   });
 });
@@ -1065,11 +1062,11 @@ describe('ufuldstændig indlæsning', () => {
     expect(st().ufuldstaendig).toBe(true);
   });
 
-  test('false for eksempeldata', async () => {
+  test('false efter en fejlet indlæsning', async () => {
     await hentUfuldstaendigt();
     mockLoad.mockRejectedValue(new Error('net'));
     await st().load();
-    expect(st().source).toBe('seed');
+    expect(st()).toMatchObject({ status: 'error', source: null, model: null });
     expect(st().ufuldstaendig).toBe(false);
   });
 

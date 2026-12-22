@@ -20,7 +20,6 @@ import { buildSnapPath, type ForaeldreValg } from '../data/selectors';
 import { anvendHandling, type Handling, type NavTilstand } from '../data/navigation';
 import { taelVisningskanter } from '../data/foraeldreSider';
 import { parseSporLinje, type SporLinje } from '../data/sporLinje';
-import { SEED } from '../data/seed';
 import { buildModel, EMPTY_GEO, noterSenestSet, parseSenestSet, rydPreviewSammeSomCache, slaegtensStamfader, vaelgStartFokus, type GenCoord, type ParentsUnknown } from '@daa/core';
 import type { FeedPinInput, HaendelserBy, LivsdatoBy, StorieBy } from '@daa/feed';
 import type { Aux, Geo, Model } from '../data/types';
@@ -38,12 +37,12 @@ let geoOenskeIKopi = false;
 export const appStartMs = Date.now();
 // En geo-bestilling gælder den indlæsningsgeneration, hvor loadGeo blev kaldt.
 const geoBestilteGen = new Set<number>();
-const intetGemtMe = { meId: null, meRolle: 'mig' as const, harGemtMe: false };
+const intetGemtMe = { meId: null, meRolle: 'mig' as const };
 
-async function laesGemtMe(): Promise<Pick<State, 'meId' | 'meRolle' | 'harGemtMe'> | null> {
+async function laesGemtMe(): Promise<Pick<State, 'meId' | 'meRolle'> | null> {
   try {
     const [[, meId], [, rolle]] = await AsyncStorage.multiGet([ME_KEY, ME_ROLLE_KEY]);
-    return meId ? { meId, meRolle: rolle === 'forfar' ? 'forfar' : 'mig', harGemtMe: true } : intetGemtMe;
+    return meId ? { meId, meRolle: rolle === 'forfar' ? 'forfar' : 'mig' } : intetGemtMe;
   } catch {
     return null;
   }
@@ -223,8 +222,8 @@ export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 // Biografierne hentes i baggrunden efter load() (data/load.ts's loadBios). 'fejl' = ingen bidder lykkedes;
 // 'delvis' = nogle bidder ramte gæsteloftet, resten er stemplet ind.
 export type BiosStatus = 'idle' | 'loading' | 'komplet' | 'delvis' | 'fejl';
-export type DataSource = 'live' | 'cache' | 'seed' | null;
-// Ægte data (frisk eller lokal kopi) — modsat offline-eksempeltræet.
+export type DataSource = 'live' | 'cache' | null;
+// Ægte data (frisk eller lokal kopi).
 export const harRigtigeData = (s: Pick<State, 'source'>) => s.source === 'live' || s.source === 'cache';
 export type Visning = 'familie' | 'generationer' | 'slaegtled';
 export type BrowseSort = 'alpha' | 'born';
@@ -320,7 +319,7 @@ function overgangsTraeer(foer: State, model: Model, rootId: string, lager: Fokus
 
 // Tilstanden for en model bygget af den lokale kopi (Task 6b): som live-grenen i load(), men source 'cache'. Skriver aldrig
 // kopien tilbage. ditVenter: første startkandidat (gemt fokus, ellers »mig«) findes ikke i kopien → Dit stamtræ venter på frisk.
-function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick<State, 'meId' | 'meRolle' | 'harGemtMe'>, friskFejl: boolean): Partial<State> {
+function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick<State, 'meId' | 'meRolle'>, friskFejl: boolean): Partial<State> {
   const d = kopi.data;
   const model: Model = {
     ...buildModel(d.db), ...d.udgaveLag,
@@ -330,7 +329,7 @@ function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick
     if (model.byId[canon]) model.byId[canon].mergedFrom = prov;
   }
   const medBio = withBios(model, d.bioBy ?? {});
-  const { meId, meRolle, harGemtMe } = gemtMe;
+  const { meId, meRolle } = gemtMe;
   const kanon = (id: string | null) => (id ? d.canonicalIdById[id] ?? id : null);
   const kanoniskMe = kanon(meId);
   const foerste = kanon(lager.fokus) ?? kanoniskMe;
@@ -362,7 +361,6 @@ function kopiPatch(foer: State, kopi: LokalKopi, lager: FokusLager, gemtMe: Pick
     canonicalIdById: d.canonicalIdById,
     meId: kanoniskMe,
     meRolle,
-    harGemtMe,
     ditStartId: gyldigtIdIModel(foer.ditStartId, medBio),
     ditTilId: gyldigtDitTil(foer, medBio),
   };
@@ -386,14 +384,14 @@ export type State = TraeTilstand & {
   // Lokal kopi (Task 6b): den friske hentning fejlede, mens kopien vises; kopiens skrivetidspunkt; Dit stamtræ venter på
   // frisk hentning, fordi gemt fokus/»mig« ikke findes i kopien; fornyetEpoch tælles op af den stille overgang (Task 7a).
   friskFejl: boolean;
-  // #444 §3: det viste friske svar mangler oplysninger, der ikke kunne hentes. Altid false for kopi og eksempeldata.
+  // #444 §3: det viste friske svar mangler oplysninger, der ikke kunne hentes. Altid false for en kopi.
   ufuldstaendig: boolean;
   langsomt: boolean; // indlæsningen har varet længere end loadTiming.langsomtMs
   kopiSkrevet: number | null;
   ditVenter: boolean;
   fornyetEpoch: number;
   // Tælles op ved HVER load() (live og seed), men ikke når biografierne stemples ind: forsiden starter sin strøm
-  // forfra på en ny indlæsning (fx »Prøv igen« efter offline-seed), og genoptager blot, når biografierne kommer.
+  // forfra på en ny indlæsning (fx »Prøv igen« efter en fejl), og genoptager blot, når biografierne kommer.
   loadEpoch: number;
   // Generations-koordinater pr. kanonisk person-id (Task C1's hul-reparation); {} indtil load/SEED.
   genCoordsByPerson: Record<string, GenCoord[]>;
@@ -415,8 +413,6 @@ export type State = TraeTilstand & {
 
   meId: string | null;
   meRolle: MeRolle;
-  // Et valg på enheden kan stadig findes, selv om »mig« ryddes i eksempeldata.
-  harGemtMe: boolean;
   // Start og mål for sammenligningen hører kun til Dit stamtræ og gemmes ikke på enheden.
   ditStartId: string | null; // null følger meId
   ditTilId: string | null;
@@ -559,7 +555,6 @@ export const useStore = create<State>((set, get) => ({
   traeer: { dit: tomtTrae(), slaegt: tomtTrae('slaegtled') },
   meId: null,
   meRolle: 'mig',
-  harGemtMe: false,
   ditStartId: null,
   ditTilId: null,
   ditTilLink: null,
@@ -632,7 +627,7 @@ export const useStore = create<State>((set, get) => ({
         set(patch);
         logVisningskanter(get().model as Model);
       } catch (e) {
-        // En kopi, der ikke kan bygges til en model, er defekt: slet den, og lad fejlvejen falde til eksemplet.
+        // En kopi, der ikke kan bygges til en model, er defekt: slet den, og lad fejlvejen vise beskeden.
         if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('lokal kopi: visning fejlede', e instanceof Error ? e.name : 'UkendtFejl');
         void sletKopi().catch(() => undefined);
       }
@@ -649,8 +644,8 @@ export const useStore = create<State>((set, get) => ({
         if (!delt) { klient = sessionsloesKlient() ?? undefined; } else klient = supabase;
       }
       if (gen !== loadGeneration) return;
-      // Ét genforsøg efter en kort pause, før appen falder tilbage til offline-seed: en kold free-tier-base eller et
-      // enkelt 57014 skal ikke efterlade læseren på 5 eksempelpersoner, til appen genstartes.
+      // Ét genforsøg efter en kort pause, før appen viser en fejlbesked: en kold free-tier-base eller et
+      // enkelt 57014 skal ikke efterlade læseren uden Aarbogen.
       // includePrivat: RLS sender kun private personer til redaktionen, som ser alt i læseren (decisions 2026-11-13), som web.
       const hent = () => loadFromSupabase({ klient, includePrivat: true }).catch(async (e) => {
         if (gen !== loadGeneration) throw e; // forældet — intet genforsøg
@@ -701,13 +696,13 @@ export const useStore = create<State>((set, get) => ({
       }
       const foer = get();
       const fraKopi = foer.source === 'cache';
-      // Et live-valg under læsningen gælder med det samme. Eksempeltræets valg gælder kun i seed-modellen.
+      // Et live-valg under læsningen gælder med det samme.
       const migValgtUnderLaesning = meLaesning !== meGeneration;
       // Et »mig« valgt i kopifasen er ikke gemt (setMe gater på 'live'): valget (sporet uafhængigt af load(), så det
       // overlever »Prøv igen«) vinder og gemmes ved overgangen.
       const kopiValg = fraKopi ? migValgIKopi : null;
-      const { meId, meRolle, harGemtMe } = kopiValg
-        ? { meId: kopiValg.id, meRolle: kopiValg.rolle, harGemtMe: !!kopiValg.id }
+      const { meId, meRolle } = kopiValg
+        ? { meId: kopiValg.id, meRolle: kopiValg.rolle }
         : harRigtigeData(foer) && (migValgtUnderLaesning || !gemtMe) ? foer : gemtMe ?? intetGemtMe;
       const geoBestilt = fraKopi && geoOenskeIKopi;
       migValgIKopi = null;
@@ -746,8 +741,7 @@ export const useStore = create<State>((set, get) => ({
         canonicalIdById: res.canonicalIdById,
         meId: kanoniskMe,
         meRolle,
-        harGemtMe,
-        ditStartId: gyldigtIdIModel(foer.ditStartId, model),
+            ditStartId: gyldigtIdIModel(foer.ditStartId, model),
         ditTilId: gyldigtDitTil(foer, model),
       };
       // Stille overgang (Task 7a/7b): vises den lokale kopi, erstattes modellen uden loadEpoch-skift (forside og træer ville
@@ -823,7 +817,7 @@ export const useStore = create<State>((set, get) => ({
     } catch (e) {
       if (gen !== loadGeneration) return; // en forældet fejl må ikke lægge seed oven på en nyere indlæsning
       friskStatus = 'fejlet';
-      // Frisk → kopi → eksempeldata: vent på kopilæsningen, så en hurtig offline-fejl ikke vinder over en langsom kopi.
+      // Frisk → kopi → fejlbesked: vent på kopilæsningen, så en hurtig offline-fejl ikke vinder over en langsom kopi.
       let ventTimer: ReturnType<typeof setTimeout> | undefined;
       const kopi = await Promise.race([
         kopiP,
@@ -840,46 +834,13 @@ export const useStore = create<State>((set, get) => ({
           return;
         }
       }
-      // Offline-fallback: indlejret Reventlow-seed, så appen ikke står blank.
-      const [lager, gemtMe] = await Promise.all([lagerP, laesGemtMe()]);
-      if (gen !== loadGeneration) return;
-      const model: Model = { ...buildModel(SEED.db), ...SEED.udgaveLag };
-      // SEED.geo er allerede fuldt bygget (intet loadGeo() at kalde) — geoLoaded:true gør
-      // loadGeo()-actionen til en no-op i offline-tilstand.
+      // Hverken friske data eller en lokal kopi: ingen model, kun en besked med »Prøv igen« (#820, R38-15). Appen viste før
+      // fem eksempelpersoner, som kunne forveksles med Aarbogen. Læserens egne valg (»mig«, fokus, link) røres ikke.
       stashedLoadGeo = null;
-      migValgIKopi = null; // seed-tilstanden gemmer ikke; et kopi-valg hører ikke til en senere kopi
+      migValgIKopi = null; // et valg fra en kopi, der ikke længere vises, hører ikke til en senere kopi
       geoOenskeIKopi = false;
       geoGeneration++;
-      const foer = get();
-      set({
-        status: 'ready',
-        source: 'seed',
-        error: fejlTekst(e),
-        friskFejl: false,
-        ufuldstaendig: false,
-        kopiSkrevet: null,
-        ditVenter: false,
-        model,
-        aux: SEED.aux,
-        geo: SEED.geo,
-        geoLoading: false,
-        geoLoaded: true,
-        geoFejl: false,
-        loadEpoch: get().loadEpoch + 1,
-        biosStatus: 'komplet', // SEED bærer sine biografier i db
-        genCoordsByPerson: {}, // SEED bærer ikke generations-koordinater — ingen kandidat-ring i offline-tilstand
-        parentsUnknownByPerson: {}, // SEED bærer ingen forældre_ukendt-markeringer
-        livsdatoBy: {}, // SEED bærer ingen livsdatoer — tidslige feed-kort degraderer til års-niveau
-        haendelserBy: {}, // SEED bærer ingen hændelser — arkiv-/hændelseskort udelades
-        storieBy: {}, // SEED bærer ingen stories — historie-kort udelades
-        feedPins: [], // SEED bærer ingen pins — feed'en vises ukurateret
-        rootId: SEED.rootId,
-        ...startTraeer(foer, model, SEED.rootId, lager, foer.meId ?? gemtMe?.meId ?? null),
-        canonicalIdById: {}, // seed har ingen samme_som
-        ditStartId: gyldigtIdIModel(foer.ditStartId, model),
-        ditTilId: gyldigtDitTil(foer, model),
-      });
-      logVisningskanter(model);
+      set({ ...tomLaesermodel(), status: 'error', error: fejlTekst(e) });
     } finally {
       if (friskGen === gen) friskGen = null;
       if (gen === loadGeneration) { clearTimeout(langsomTimer); nytForsoeg = null; }
@@ -965,13 +926,11 @@ export const useStore = create<State>((set, get) => ({
         ...gemtMe,
         ditStartId: gemtMe.meId === get().meId ? get().ditStartId : null,
       });
-    } else {
-      set({ harGemtMe: false });
     }
   },
 
   setMe: async (id, rolle = 'mig') => {
-    const generation = ++meGeneration;
+    meGeneration++;
     const { source } = get();
     if (id) set({ meId: id, meRolle: rolle, ditStartId: null });
     else set({
@@ -984,7 +943,6 @@ export const useStore = create<State>((set, get) => ({
     try {
       if (id) await AsyncStorage.multiSet([[ME_KEY, id], [ME_ROLLE_KEY, rolle]]);
       else await AsyncStorage.multiRemove([ME_KEY, ME_ROLLE_KEY]);
-      if (generation === meGeneration) set({ harGemtMe: !!id });
     } catch {
       // ignore
     }
@@ -1379,9 +1337,6 @@ useStore.subscribe((st, prev) => {
 // Returnerer en primitiv, så `useStore(selectMeId)` ikke behøver shallow-compare.
 export const selectMeId = (s: State): string | null =>
   s.meId ? (s.canonicalIdById[s.meId] ?? s.meId) : null;
-
-export const selectDitTilManglerOffline = (s: State): boolean =>
-  s.source === 'seed' && s.ditTilLink !== null && s.ditTilId === null;
 
 function gyldigtIdIModel(id: string | null, model: Model | null, canonicalIdById = model?.canonicalIdById): string | null {
   const kanonisk = id ? canonicalIdById?.[id] ?? id : null;

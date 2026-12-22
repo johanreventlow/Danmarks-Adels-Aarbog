@@ -1,9 +1,9 @@
 import { slaegtensStamfader } from '@daa/core';
-import { harRigtigeData, type MeRolle, type State, type TraeNoegle, type TraeTilstand } from '@/store/useStore';
+import type { MeRolle, State, TraeNoegle, TraeTilstand } from '@/store/useStore';
 import type { GaaTilForslag } from './gaaTilForslag';
 
 type HjemMaalGrundlag = Pick<State, 'meId' | 'canonicalIdById' | 'model' | 'rootId'>;
-type HjemForslagsgrundlag = HjemMaalGrundlag & Pick<State, 'meRolle' | 'source' | 'harGemtMe'>;
+type HjemForslagsgrundlag = HjemMaalGrundlag & Pick<State, 'meRolle'>;
 
 export function hjemEtiket(trae: TraeNoegle, meRolle: MeRolle): '★ Til dig' | '★ Til din forfar' | 'Til stamfaderen' {
   if (trae === 'slaegt') return 'Til stamfaderen';
@@ -22,11 +22,7 @@ export function hjemMaal(s: HjemMaalGrundlag, trae: TraeNoegle): string | null {
 export function hjemForslag(s: HjemForslagsgrundlag, trae: TraeNoegle, fokus: string | null): GaaTilForslag | null {
   const id = hjemMaal(s, trae);
   const person = id ? s.model?.byId[id] : undefined;
-  if (!person) {
-    return trae === 'dit' && !harRigtigeData(s) && s.harGemtMe
-      ? { etiket: '★ Til dig – du findes ikke i eksemplet', deaktiveret: true }
-      : null;
-  }
+  if (!person) return null;
 
   const etiket = hjemEtiket(trae, s.meRolle);
   return fokus === person.id

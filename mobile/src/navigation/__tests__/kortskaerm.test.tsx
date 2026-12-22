@@ -487,8 +487,11 @@ test('grundkortet er monteret fra koldstart, arket viser genforsøg og har en of
   fireEvent.press(screen.getByRole('button', { name: 'Prøv igen' }));
   expect(genhentGeo).toHaveBeenCalledTimes(1);
 
-  act(() => useStore.setState({ source: 'seed' }));
-  expect(screen.getByText('Kortet kræver internet')).toBeOnTheScreen();
+  const load = jest.fn().mockResolvedValue(undefined);
+  act(() => useStore.setState({ status: 'error', source: null, model: null, load }));
+  expect(screen.getByText('Aarbogen kunne ikke hentes')).toBeOnTheScreen();
+  fireEvent.press(screen.getByRole('button', { name: 'Prøv igen' }));
+  expect(load).toHaveBeenCalledTimes(1);
 });
 
 test('viser menu, bogmærketæller og Min placering, som finder position og flyver til den', () => {

@@ -12,6 +12,7 @@ import { useStore } from '@/store/useStore';
 import { Colors, NavigationSize, Radius, Space } from '@/theme/tokens';
 import { TastaturRamme } from './TastaturRamme';
 import { Body, BtnLabel, Kicker, Serif } from './Typography';
+import { HENTFEJL_TITEL } from './HentFejl';
 import { UfuldstaendigBesked } from './UfuldstaendigBesked';
 import { DaaKort, type DaaKortRef } from './kort/DaaKort';
 import { arkKanRulle, KortArk, type ArkHoejde } from './kort/KortArk';
@@ -282,10 +283,10 @@ export default function KortSkaerm({ fane = false }: { fane?: boolean }) {
       return {
         hoved: (
           <Body accessibilityLiveRegion="polite">
-            {status === 'henter' ? 'Henter steder…' : status === 'fejl' ? 'Kunne ikke hente steder' : 'Kortet kræver internet'}
+            {status === 'henter' ? 'Henter steder…' : status === 'fejl' ? 'Kunne ikke hente steder' : HENTFEJL_TITEL}
           </Body>
         ),
-        indhold: status === 'fejl' ? <ArkKnap tekst="Prøv igen" onTryk={genhent} /> : null,
+        indhold: status !== 'henter' ? <ArkKnap tekst="Prøv igen" onTryk={genhent} /> : null,
       };
     }
     if (valgtSted && valgtIndhold) {
