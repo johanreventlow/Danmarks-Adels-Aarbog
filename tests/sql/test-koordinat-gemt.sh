@@ -61,6 +61,7 @@ for t in person_external_id person_lineage_membership person_slaegt_membership l
   private.source_persona_placement private.source_persona_placement_decision private.source_record_placement \
   private.source_record_placement_decision private.source_persona_identity private.source_record private.source_record_occurrence \
   private.source_record_anchor_event private.narrative_record_publication narrative source; do
+  # INSERT, UPDATE og TRUNCATE dækkes af tgtype i verify-enheden slaegtled-gemt-622.
   p > /dev/null 2> "$tmp/err" <<SQL || { cat "$tmp/err" >&2; fail "tabellen $t"; }
 BEGIN; DELETE FROM $t WHERE false; SELECT kg.kraev('$t',1,NULL); COMMIT; SELECT kg.kraev('$t efter commit',0,true);
 SQL
@@ -78,6 +79,15 @@ DO $$ BEGIN IF kg.nr() IS NOT NULL THEN RAISE EXCEPTION 'TEST_FAILED levende vis
 -- En ren biografirettelse sætter intet mærke; et ændret privat gør. Samme kolonner som red_upsert_narrativ skriver.
 BEGIN; UPDATE narrative SET tekst=coalesce(tekst,'')||' x',privat=privat; SELECT kg.kraev('biografi',0,true);
 UPDATE narrative SET privat=NOT coalesce(privat,false); SELECT kg.kraev('privat',1,NULL); ROLLBACK;
+UPDATE narrative SET source_id=source_id,tekst=tekst; -- uændrede felter er intet mærke
+BEGIN; INSERT INTO source(id,titel) VALUES(622001,'prøve'); COMMIT;
+BEGIN; UPDATE narrative SET source_id=622001 WHERE id=(SELECT min(id) FROM narrative); SELECT kg.kraev('biografiens kilde',1,NULL); ROLLBACK;
+BEGIN; UPDATE source SET titel='x'; SELECT kg.kraev('kildens titel',0,true);
+UPDATE source SET sidekort='[{"pdf_fra":1,"pdf_til":2,"trykt_fra":5}]' WHERE id=622001; SELECT kg.kraev('kildens sidekort',1,NULL); ROLLBACK;
+-- Bygget med en anden beregning: forfra, selv om intet mærke står, og tabellen har en forkert værdi.
+BEGIN; UPDATE private.koordinat_tilstand SET version='x'; UPDATE private.person_kilde_koordinat k SET printed_number=777777 FROM kg.v WHERE k.person_id=v.p;
+SELECT kg.kraev('forkert version',0,false);
+DO $$ BEGIN IF kg.nr() IS NOT DISTINCT FROM 777777 THEN RAISE EXCEPTION 'TEST_FAILED forkert version: gammelt svar'; END IF; END $$; ROLLBACK;
 -- Aldrig bygget eller tom: forfra, aldrig et tomt svar.
 BEGIN; DELETE FROM private.person_kilde_koordinat; DELETE FROM private.koordinat_tilstand; SELECT kg.kraev('aldrig bygget',0,false); ROLLBACK;
 -- Uden for READ COMMITTED bygges der ikke om; mærket står.
