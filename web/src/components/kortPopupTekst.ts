@@ -43,15 +43,16 @@ function stednavneMedDetaljer(navn: string, begivenheder: GeoPoint[]): [string, 
   return hovedsted.length ? [foerste, ...resten] : [navn, foerste, ...resten];
 }
 
-/** Hover-tekst for et samlet sted: ét punkt som før; ellers navn, antal og om placeringen er omtrentlig. */
+/** Hover-tekst for et samlet sted: ét punkt som før plus tal; ellers navn, antal og om placeringen er omtrentlig. */
 export function kortStedPopupTekst(sted: KortStedSamlet, periode?: Periode | null, medAntal = true): string {
+  const tal = kortStedTalTekst(sted.antalPr);
   if (sted.punkter.length === 1) {
     const punkt = sted.punkter[0];
-    if (!sted.begivenheder) return kortPopupTekst(punkt, periode);
+    const taltekst = medAntal && tal ? ` · ${tal}` : '';
+    if (!sted.begivenheder) return `${kortPopupTekst(punkt, periode)}${taltekst}`;
     const [navn, ...andreNavne] = stednavneMedDetaljer(punkt.navn, sted.begivenheder);
-    return [kortPopupTekst(punkt, periode, navn), ...andreNavne].join(' · ');
+    return `${[kortPopupTekst(punkt, periode, navn), ...andreNavne].join(' · ')}${taltekst}`;
   }
-  const tal = kortStedTalTekst(sted.antalPr);
   const antal = medAntal && tal ? ` · ${tal}` : '';
   const navn = stednavneMedDetaljer(sted.navn, sted.begivenheder ?? []).join(' · ');
   return `${navn}${antal}${sted.omtrentlig !== 'ingen' ? ' · omtrentlig placering' : ''}${periodeNote(sted.punkter, periode)}`;

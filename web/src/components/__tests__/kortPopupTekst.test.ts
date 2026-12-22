@@ -84,7 +84,8 @@ const sted = (punkter: GeoPoint[], antal: number, omtrentlig: KortStedSamlet['om
 describe('kortStedPopupTekst', () => {
   it('ét punkt giver samme tekst som kortPopupTekst', () => {
     const p = vesterby('1');
-    expect(kortStedPopupTekst(sted([p], 1))).toBe(kortPopupTekst(p));
+    expect(kortStedPopupTekst(sted([p], 1), null, false)).toBe(kortPopupTekst(p));
+    expect(kortStedPopupTekst(sted([p], 1))).toBe(`${kortPopupTekst(p)} · 1 person`);
   });
 
   it('flere personer: navn og antal', () => {
@@ -108,6 +109,14 @@ describe('kortStedPopupTekst', () => {
     expect(kortStedPopupTekst(s)).toBe('Vesterby · 1 person · 1 vielse');
   });
 
+  it('et sted med én vielse (ét flettet punkt) viser »1 vielse« efter stedets tekst', () => {
+    const v = { ...vesterby('1'), kind: 'vielse' as const, personId: null, partnere: ['1', '2'], unionId: 'u1' };
+    const s = samlKortSteder([v, { ...v, placeId: 'x2', unionId: 'u2' }]).steder[0];
+    expect(s.punkter).toHaveLength(1);
+    expect(kortStedPopupTekst(s)).toBe(`${kortPopupTekst(s.punkter[0])} · 1 vielse`);
+    expect(kortStedPopupTekst(s, null, false)).toBe(kortPopupTekst(s.punkter[0]));
+  });
+
   it('usikkert sted får »omtrentlig placering«', () => {
     expect(kortStedPopupTekst(sted([vesterby('1', true), vesterby('2')], 2, 'nogle'))).toBe('Vesterby · 2 personer · omtrentlig placering');
   });
@@ -128,14 +137,14 @@ it.each([
   });
   const samlet = { ...sted([kirke], 1, 'alle'), navn: kirke.navn, begivenheder: [kirke, { ...kirke, detalje: 'koret' }] };
   expect(kortStedPopupTekst(samlet, { fra: 1700, til: 1750 }))
-    .toBe(`Testrup Kirke (koret) (bygning) · placeret ved Testrup Sogn · ${etiket}`);
+    .toBe(`Testrup Kirke (koret) (bygning) · placeret ved Testrup Sogn · ${etiket} · 1 person`);
 });
 
 it('bevarer typen ved det viste hovedsted, når samme person har en detalje ved et andet sted', () => {
   const sogn = punkt({ navn: 'Testrup Sogn', stedType: 'sogn' });
   const kirke = { ...sogn, placeId: 'kirke', navn: 'Testrup Kirke', stedType: 'bygning', detalje: 'koret' };
   const samlet = { ...sted([sogn], 1), navn: sogn.navn, begivenheder: [sogn, kirke] };
-  expect(kortStedPopupTekst(samlet)).toBe('Testrup Sogn (sogn) · Testrup Kirke (koret)');
+  expect(kortStedPopupTekst(samlet)).toBe('Testrup Sogn (sogn) · Testrup Kirke (koret) · 1 person');
 });
 
 it('gråt sted med flere punkter beholder »uden årstal« i den valgte periode', () => {

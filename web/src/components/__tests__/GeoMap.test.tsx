@@ -243,7 +243,7 @@ describe('GeoMap (kort spor 4)', () => {
       { ...kirke, factId: '2', aar: medAar(1710) },
     ], { periode: { fra: 1700, til: 1750 } });
     udloes('mousemove', 'kort-steder', klik(kirke));
-    expect(setText).toHaveBeenCalledWith('Testrup Kirke (bygning) · placeret ved Bydel');
+    expect(setText).toHaveBeenCalledWith('Testrup Kirke (bygning) · placeret ved Bydel · 1 person');
   });
 
   it('klik på et sted med to personer åbner boksen; Escape lukker', async () => {
@@ -401,7 +401,7 @@ describe('GeoMap (kort spor 4)', () => {
       ({ features: [{ properties: { noegle: stedsnoegle(p) }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }] });
     udloes('mousemove', 'kort-steder', hent(LAANT));
     udloes('mousemove', 'kort-steder', hent(SIKKER));
-    expect(setText).toHaveBeenNthCalledWith(1, 'Huset (bygning) · placeret ved Bydel');
+    expect(setText).toHaveBeenNthCalledWith(1, 'Huset (bygning) · placeret ved Bydel · 1 person');
     expect(setText).toHaveBeenNthCalledWith(2, expect.stringContaining('Købstad'));
     udloes('mouseleave', 'kort-steder');
     expect(fjern).toHaveBeenCalled();
