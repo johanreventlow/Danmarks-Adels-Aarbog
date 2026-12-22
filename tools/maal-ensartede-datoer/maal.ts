@@ -9,7 +9,7 @@
 //
 // Datafilen og filerne i --ud bærer værdier og skal ligge uden for repo'et (repo'et er offentligt). Stdout viser kun
 // antal og person-/fact-id'er. Exit 1 ved en afvigende dato eller en uventet forskel (reglerne står i sammenlign.ts).
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as ny from '../../packages/core/src/index';
 import { factValue, FAKTA_UDELADT } from '../../packages/core/src/personFacts';
@@ -293,10 +293,6 @@ async function maal(fil: string, foer: string, ud: string) {
   const gl = (await import(path.join(foer, 'packages/core/src/index.ts'))) as Core;
   const glFakta = (await import(path.join(foer, 'packages/core/src/personFacts.ts'))) as { factValue: typeof factValue };
   const glEd = (await import(path.join(foer, 'packages/core/src/editionFacts.ts'))) as { relativeDatoer: typeof relativeDatoer };
-  // Er de to versioner ens, ville målingen altid være grøn.
-  const kilde = (rod: string) => readdirSync(path.join(rod, 'packages/core/src')).filter((f) => f.endsWith('.ts')).sort()
-    .map((f) => `${f}\n${readFileSync(path.join(rod, 'packages/core/src', f), 'utf8')}`).join('\n');
-  if (kilde(foer) === kilde(REPO)) throw new Error('--foer er den samme kode som grenens');
   mkdirSync(ud, { recursive: true });
   const { hoved, poster } = laesData(fil);
   if (poster.length !== hoved.antalPersoner || new Set(poster.map((p) => p.id)).size !== poster.length) {
@@ -567,6 +563,11 @@ async function maal(fil: string, foer: string, ud: string) {
   console.log(`uventede forskelle: ${sum(uventede)}`);
   for (const [k, v] of Object.entries(uventede)) console.log(`  ${k}: ${v.size} ids=${[...v].slice(0, 20).join(' ')}`);
   if (afvigelser.length || sum(uventede)) process.exitCode = 1;
+  // Viser de to versioner det samme, er intet målt (fx forkert --foer), og et grønt resultat ville være misvisende.
+  if (!taeller['viste værdipar tjekket'] && !idSaet['leveår: ændrede linjer']?.size) {
+    console.log('INTET MÅLT: --foer viser det samme som grenen');
+    process.exitCode = 1;
+  }
 }
 
 const argv = process.argv.slice(2);
