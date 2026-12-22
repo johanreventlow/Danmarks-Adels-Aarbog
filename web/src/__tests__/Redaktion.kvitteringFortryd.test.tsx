@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(), currentSession: vi.fn(), fetchRedaktionPersoner: vi.fn(), fetchSources: vi.fn(), fetchPersonNarrativeRecords: vi.fn(),
   fetchEntityRecords: vi.fn(), fetchLineages: vi.fn(), fetchVaabenEjere: vi.fn(), fetchMediaBibliotek: vi.fn(),
   fetchFamilieArk: vi.fn(), fetchMatchPersoner: vi.fn(), hentKortredaktoerListe: vi.fn(), fetchHaendelserForPerson: vi.fn(),
-  fetchNarrativer: vi.fn(),
+  fetchNarrativer: vi.fn(), fetchRedObjectMedia: vi.fn(),
   authCb: null as null | ((event: string, userId: string | null) => void), loggetUd: [] as string[],
 }));
 
@@ -34,7 +34,7 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchPersonEvidence: vi.fn(async () => ({ felter: {}, koen: null })), fetchHaendelserForPerson: mocks.fetchHaendelserForPerson,
   fetchStoriesForPerson: vi.fn(async () => []), fetchNarrativer: mocks.fetchNarrativer,
   fetchPersonFamilie: vi.fn(async () => ({ somPartner: [], somBarn: [] })), fetchPersonRelationer: vi.fn(async () => []),
-  fetchSammeSomLinks: vi.fn(async () => []), fetchRedPersonMedia: vi.fn(async () => []), fetchRedObjectMedia: vi.fn(async () => []),
+  fetchSammeSomLinks: vi.fn(async () => []), fetchRedPersonMedia: vi.fn(async () => []), fetchRedObjectMedia: mocks.fetchRedObjectMedia,
   fetchForaeldreUkendtMarkering: vi.fn(async () => null), fetchForaeldreSlot: vi.fn(async () => null),
   fetchBarnFamilie: vi.fn(async () => null), fetchForaeldreKonfliktAntal: vi.fn(async () => 0),
   fetchPersonNarrativeRecords: mocks.fetchPersonNarrativeRecords, fetchOverviewMarks: vi.fn(async () => []),
@@ -142,6 +142,7 @@ beforeEach(() => {
   mocks.fetchPersonNarrativeRecords.mockResolvedValue({ records: [], legacyPublications: [] });
   mocks.fetchHaendelserForPerson.mockResolvedValue([]);
   mocks.fetchNarrativer.mockResolvedValue([]);
+  mocks.fetchRedObjectMedia.mockResolvedValue([]);
   mocks.fetchEntityRecords.mockResolvedValue([]);
   mocks.fetchLineages.mockResolvedValue([]);
   mocks.fetchVaabenEjere.mockResolvedValue({ slaegter: [], linjer: [], koblinger: [] });
@@ -435,17 +436,24 @@ describe('»Fortryd« på en post, mens en anden står fremme', () => {
     await ro();
     await aabnLinjensUdgaveB();
     fireEvent.change(tekstfelt(), { target: { value: 'Ugemt tekst' } });
+    mocks.fetchNarrativer.mockClear();
     await fortrydFraKvitteringen();
     expect(screen.queryByRole('button', { name: 'Bliv' })).toBeNull();
     expect(tekstfelt().value).toBe('Ugemt tekst');
+    expect(mocks.fetchNarrativer).not.toHaveBeenCalled();
   });
 
   test('linje_uden_ugemt_tekst: den valgte udgave bliver stående', async () => {
     await gemLive();
     await ro();
     await aabnLinjensUdgaveB();
+    mocks.fetchNarrativer.mockClear();
+    mocks.fetchRedObjectMedia.mockClear();
     await fortrydFraKvitteringen();
     expect(tekstfelt().value).toBe('Anden tekst');
+    expect(mocks.fetchNarrativer).not.toHaveBeenCalled();
+    // Galleriet hentes alligevel: det rører hverken tekst eller valg, og sættet siger ikke, om linjen er berørt.
+    expect(mocks.fetchRedObjectMedia).toHaveBeenCalledWith('lineage', '-3');
   });
 
   test('linjens egen ændring fra kvitteringen genindlæser teksten', async () => {

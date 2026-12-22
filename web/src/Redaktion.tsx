@@ -1755,10 +1755,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     } else if (ent === 'arms') {
       if (vedroererDetViste) setVaabenRevision((v) => v + 1); // nulstiller ejerlisten og dens valg
       refreshObjMedia();
-    } else if (ent === 'slaegt' && slaegtSubjekt && vedroererDetViste) {
+    } else if (ent === 'slaegt' && slaegtSubjekt) {
       const { type, id: subjektId } = slaegtSubjekt;
-      // Teksten hentes kun oven i det viste, hvis intet er ugemt, eller redaktøren siger ja.
-      forladSikkert(() => { if (erValgt(ent, id)) loadNarrativer(type, subjektId); }, 'narrativ');
+      // Teksten hentes kun igen, når fortrydelsen hører til den (det nulstiller den valgte udgave), og kun oven i det viste,
+      // hvis intet er ugemt, eller redaktøren siger ja.
+      if (vedroererDetViste) forladSikkert(() => { if (erValgt(ent, id)) loadNarrativer(type, subjektId); }, 'narrativ');
       if (type === 'lineage') {
         fetchRedObjectMedia('lineage', String(subjektId)).then((v) => { if (erValgt(ent, id)) visMedia(v); })
           .catch((e) => { if (erValgt(ent, id)) setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); });
