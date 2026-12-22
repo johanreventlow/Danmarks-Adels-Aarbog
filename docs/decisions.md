@@ -9,6 +9,19 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - En lokal kopi går stadig forud for beskeden. Læserens gemte valg (»mig«, fokus og links) røres ikke af en fejl.
 - Et byg uden `mobile/.env` siger, at filen mangler, og har ingen »Prøv igen«, fordi det aldrig kan lykkes.
 
+## BESLUTTET: slægtled og bognumre gemmes færdigberegnet og bygges om ved commit (#622 trin 3, 2026-12-22)
+
+> Design og tal: [gemte slægtled og bognumre](superpowers/specs/2026-12-22-slaegtled-gemt-622-design.md).
+
+- `private.person_kilde_koordinat` er en afledt tabel (invariant 4): skriv den aldrig direkte. **Synligheden gemmes ikke**, den afgøres
+  ved hver læsning i `public_person_source_coordinates()`, så en person, der markeres levende, forsvinder straks.
+- Skrivninger i de 16 tabeller, beregningen læser, sætter et mærke, og samme transaktion bygger tabellen om lige før commit. Så længe et
+  mærke står, regnes svaret forfra. En fejl i ombygningen vælter derfor hverken redaktørens rettelse eller svaret.
+- **`pg_cron` er fravalgt:** en baggrundskørsel giver et vindue med langsomme svar efter hver rettelse og endnu en ting at passe.
+- **Beregningen må ikke læse en 17. tabel uden trigger.** Ændres en af de syv funktioner, `private.koordinat_version()` nævner, skal
+  samme blok slutte med `private.koordinat_genopbyg()`. Glemmes det, regnes svaret forfra (langsomt, men rigtigt), og verify-enheden
+  `slaegtled-gemt-622` bliver rød.
+
 ## BESLUTTET: de tre synlighedsregler skrives i plpgsql (#622 trin 2, 2026-12-22)
 
 > Design og tal: [adgangsreglen](superpowers/specs/2026-12-22-adgangsregel-622-design.md).
@@ -286,6 +299,7 @@ forskellige parter krævet), fordi en valgfri anden part ville svække reglen fo
 web og mobil. Typen `union` er den neutrale »ukendt slags forhold«, som importen allerede bruger. Funktionen tager
 ikke fortryd/slet-låsen (den indsætter kun). Ingen anon-grant. Kendt rest: afbrydes redaktøren mellem oprettelse og
 kobling af barnet, ligger en tom familie med én forælder tilbage; den fjernes med fortryd.
+
 ## BESLUTTET: bogens udsagn kan ikke slettes, men redaktionens egne ejerforhold kan trækkes tilbage (#552, 2026-12-20)
 
 > Projektejerens beslutning 20/12. Design: [redaktionens etape 1](superpowers/specs/2026-12-20-redaktion-etape1-tillid-design.md),
@@ -2374,6 +2388,7 @@ sammenfoldning ikke åbner hullet igen.
 - *Fravalgt:* at udvide `red_ret_paastand` med en fri værdi — ceremoniens garanti »værdien er aldrig fri« gælder
   fortsat der.
 - **Roadmap:** et redaktørværktøj uden for genimportkædens aktive mål (som kvalitetsarket); ingen omprioritering.
+
 ## BESLUTTET: rettelserne fra review 37 genoptages; P1+P2 løses fail-closed; E1 er ikke et fund (2026-11-20)
 
 > Projektejeren 20/11. *Afløser* »ingen rettelser endnu« i posten 2026-11-19 nedenfor; stopreglerne gælder, til
