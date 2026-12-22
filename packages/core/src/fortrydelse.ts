@@ -164,10 +164,8 @@ const SLETNING_MED_HISTORIE: ReadonlySet<string> = new Set([
  * Teksten i kvitteringen om, hvorvidt en gemt handling kan fortrydes. historikSted erstatter »under Historik«, når sættet
  * ikke står i den historik, man har foran sig; det ændrer ikke, om der loves noget.
  */
-export function kanFortrydesTekst(handling: string, o?: { historieMedKilder?: boolean; historikSted?: string }): string {
+export function kanFortrydesTekst(handling: string, o?: { historikSted?: string }): string {
   if (HANDLINGER_UDEN_FORTRYD.has(handling)) return 'Kan ikke fortrydes.';
-  // En fortælling med kilder slettes med kaskade, som fortrydelsen ikke kan genskabe (test-tillid-historik, kaskade_uden_handling).
-  if (handling === 'red_slet_story' && o?.historieMedKilder) return 'Kan ikke fortrydes.';
   if (!HANDLINGER_MED_FORTRYD.has(handling)) return IKKE_HERFRA;
   const sted = o?.historikSted ?? 'under Historik';
   if (SLETNING_MED_HISTORIE.has(handling)) return `Kan normalt fortrydes ${sted}.`;

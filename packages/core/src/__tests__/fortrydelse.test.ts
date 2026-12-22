@@ -84,7 +84,7 @@ describe('kanFortrydesTekst', () => {
       expect(kanFortrydesTekst(h)).toBe('Kan normalt fortrydes under Historik.');
     }
   });
-  it('fortælling med kilder kan ikke fortrydes', () => expect(kanFortrydesTekst('red_slet_story', { historieMedKilder: true })).toBe('Kan ikke fortrydes.'));
+  it('en slettet fortælling kan fortrydes, også med kilder (#784)', () => expect(kanFortrydesTekst('red_slet_story')).toBe('Kan normalt fortrydes under Historik.'));
   it('uden fortryd vinder', () => expect(kanFortrydesTekst('red_upload_media')).toBe('Kan ikke fortrydes.'));
   it('ukendt handling lover ikke fortrydelse', () => expect(kanFortrydesTekst('red_ny_ting')).toBe('Kan ikke fortrydes herfra.'));
   it('øvrige', () => expect(kanFortrydesTekst('red_edit_oplysning')).toBe('Kan fortrydes i kvitteringen og under Historik.'));
@@ -98,7 +98,6 @@ describe('kanFortrydesTekst', () => {
     const o = { historikSted: 'i historikken på personens side' };
     expect(kanFortrydesTekst('red_upload_media', o)).toBe('Kan ikke fortrydes.');
     expect(kanFortrydesTekst('red_ny_ting', o)).toBe('Kan ikke fortrydes herfra.');
-    expect(kanFortrydesTekst('red_slet_story', { ...o, historieMedKilder: true })).toBe('Kan ikke fortrydes.');
   });
 });
 
