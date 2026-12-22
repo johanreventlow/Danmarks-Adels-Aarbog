@@ -7,6 +7,43 @@ Databaseændring: blokken `fortryd-d9-694` (PR #778), `docs/database-current-sta
 - Kontrollen for døde links ved fortryd voksede med kvadratet af antallet af hændelser i sættet: 3000 hændelser tog ca. 7 s mod
   redaktørens loft på 8 s. Nu vokser den lineært (målt lokalt: 3000 hændelser 1,4 s).
 - Ingen ændring i, hvad fortryd gør: samme fejl, samme rækkefølge, samme rettigheder. Kun funktionens krop er skiftet.
+## 2026-12-22 — Ekstra led i adresser, nyt forsøg ved opstart og danske fejltekster på mobil
+
+Ingen databaseændring.
+
+- **Web, i prod (#462, PR #803):** adresser med ekstra led efter en kendt side (fx `/soeg/a/b` og `/person/1/x`) viser
+  »Siden findes ikke« uden at hente slægtens data. Kontrolleret i prod: 0 datakald. Det lukker en af resterne fra PR #793.
+- **Web, i prod (#444 §3, PR #805):** fejler hentningen af linjer, kilder, godser eller postmarkeringer én gang ved opstart,
+  prøver siden igen efter 0,5 s. Før manglede de uden besked, til siden blev genindlæst. Kontrolleret i prod for kilder og
+  godser ved at afvise ét kald i browseren.
+- **Mobil (#397, PR #804):** redaktøren får en dansk besked, når databasen er optaget eller for langsom, i stedet for
+  Postgres' engelske tekst. Ikke prøvet på telefon.
+- Kendte rester: et ukendt person-id henter stadig modellen (#462); mobilens opstart mangler samme genforsøg, og læseren får
+  ingen besked, hvis begge forsøg fejler (#444); webbens redaktion viser stadig den engelske tekst (#397).
+
+## 2026-12-22 — Ukendte adresser, »Er vi i familie?« på mobil og test af »Fortryd«
+
+Ingen databaseændring.
+
+- **Web, i prod (#462, PR #793):** en adresse, der ikke findes, viser »Siden findes ikke« uden at hente slægtens data, så en
+  robot, der opdigter adresser, ikke bruger datakvoten. Kontrolleret i prod: 0 datakald på `/x/y/z` og på en ukendt slægt.
+  `/person`, `/besiddelse`, `/slaegt`, `/estate` og `/gods` uden id viste før forsiden og viser nu også »Siden findes ikke«.
+- **Mobil (#444 §2, PR #791):** »Er vi i familie?« bruger samme tekster som web, når to personer ingen fælles ane har:
+  »Ægtefæller«, de to linjer, som bogen ikke forbinder, eller »Aarbogen viser ingen forbindelse«. Ikke prøvet på telefon.
+- **Test (#397, PR #790):** testen af OCR-rettelser kræver nu, at en fortrydelse genskaber alle fem datokolonner, også
+  `date_certainty`. Den fandt ingen fejl.
+- Kendt rest: ekstra led efter en kendt side (fx `/soeg/a/b`) og et ukendt person-id henter stadig modellen (#462).
+
+## 2026-12-21 — Redaktion: skift en oplysnings sted fra personsiden (#775, web i prod)
+
+PR #785. Ingen databaseændring: bruger den eksisterende `red_flyt_fakta_sted`.
+
+- **Ny knap:** på personsiden i redaktionen (web og mobil) viser oplysninger som fødsel, dåb, død og begravelse »Sted: …« og
+  »Skift sted«. En oplysning uden sted kan få et. Ingen kilde kræves (som i Steder-redaktionen), og hvert skift kan fortrydes.
+- **Præcisering:** har oplysningen en stedpræcisering (fx »i slotskapellet«), henvises redaktøren til Steder-redaktionen, så
+  præciseringen følger med.
+- Mobilens stedsøgning viser overordnet sted og #id, så enslydende steder kan skelnes.
+- Kendte rester: mobilen er ikke prøvet på telefon; mobilen advarer ikke, når målstedet har samme navneform med en præcisering.
 
 ## 2026-12-21 — Redaktionen kan oprette en forældrefamilie med kun én kendt forælder
 

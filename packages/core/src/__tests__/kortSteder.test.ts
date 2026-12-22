@@ -281,7 +281,7 @@ describe('fletDubletter', () => {
 describe('kortStedEgenskaber', () => {
   const sted = (over: Partial<KortStedSamlet> = {}): KortStedSamlet => ({
     noegle: '55.10000,11.20000', lat: 55.1, lon: 11.2, navn: 'Testby', ogsaa: [], lag: ['foedsel'], antal: 3,
-    omtrentlig: 'ingen', punkter: [], ...over,
+    omtrentlig: 'ingen', punkter: [], originaler: [], ...over,
   });
 
   it('giver webbens feature-felter', () => {

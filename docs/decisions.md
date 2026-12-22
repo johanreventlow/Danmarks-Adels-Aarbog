@@ -2,6 +2,37 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: redaktionen bygges om efter arbejdet — nye etaper 2-5 og tre regler for etape 2 (#552, 2026-12-22)
+
+> Projektejerens ja 22/12. Design: [redaktionen efter arbejdet](superpowers/specs/2026-12-22-redaktion-arbejdsgange-design.md).
+> Afløser etape 2-5 fra 20/12; etape 1 er uændret. Reglerne bygges i etape 2 og gælder først, når de er i prod.
+
+**Rækkefølgen.** 2: personen samlet på web. 3: køen »Næste sag« på web. 4: mobil. 5: resten. De nye sider ligger ved siden af de
+gamle, og intet menupunkt fjernes uden projektejerens ja.
+
+**Redaktøren må fjerne embeder, redaktøren selv har tilføjet.** Det udvider reglen fra 20/12, som kun gjaldt ejerforhold.
+Oprindelsen læses af loggen på samme måde, og bogens embeder er stadig spærret.
+
+**En ny rettelse af redaktørens egen oplysning erstatter den gamle.** Den gamle påstand slettes i samme ændringssæt og kan
+hentes tilbage med »Fortryd«. Historikken viser rettelsen; en gammel dato kan læses dér, men ikke en gammel tekst, fordi historikken kun
+viser tekst, der stadig findes (21/12). Ellers ser læseren den gamle under »Andre udsagn«, mens den gældende er skjult. Bogens ord slettes
+aldrig på den måde, heller ikke når redaktøren har skrevet dem af fra en bog (`citation.kvalitet = 'primær'`).
+
+**Mobilens »+ Tilføj hverv« lukkes til etape 4,** fordi den gemmer uden kilde. Imens tilføjes hverv på web.
+
+**Ikke besluttet:** hvad læseren ser, når redaktionen vælger mellem udgaver eller har en bedre oplysning, og om sammenligning af
+udgaver bliver et fast værktøj. Det afgøres med etape 3's design; beslutningerne 12/11, 15/11, 24/11 og 19/12 står.
+
+## BESLUTTET: en vielse er én række på kortet, og webs livsrejse i fuld skærm kan klikkes (2026-12-22)
+
+Stedets boks (web) og kortfanens ark (mobil) viser en vielse med to synlige partnere som én række (»Conrad … og
+Friderica …«, hvert navn sit eget link) i stedet for to løse personrækker; rækken grupperes på de sorterede synlige
+partnere. Webs livsrejse i fuld skærm (`MapLightbox`) er ikke længere »ren betragter« (bruger-afklaring 2026-07-05, som
+kun stod som kommentar i koden): et klik på et punkt åbner stedets boks med fokuspersonens egne begivenheder som tekst
+(»Født 1749«, »Viet med …«) og et link til ægtefællen; et hop til en anden person lukker lightboxen først. Ægtefællen
+tages kun fra de synlige partnere (invariant 8). Godssidens minikort er uændret (ét punkt, godset selv), og mobilens
+livsrejse-Alert er uændret. Ingen databaseændring. Spec: `docs/superpowers/specs/2026-12-22-kort-vielse-og-klik-design.md`.
+
 ## BESLUTTET: forældrefamilie med én kendt forælder får sin egen redaktørfunktion (2026-12-21)
 
 `red_opret_foraeldrefamilie(p_foraelder)` opretter en `union` med én partner. Vi lod `red_opret_union` være (to

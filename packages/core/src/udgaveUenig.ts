@@ -54,3 +54,8 @@ export function udgaveUenighed(model: Model, childId: string): UdgaveUenighed | 
   const linje = foraeldre.map((f) => `${f.udgaver || 'Én udgave'}: med ${f.navn || 'en anden forælder'}`).join(' · ');
   return { om, maerke: `${UDGAVERNE_ER_UENIGE} om ${om}`, kortMaerke: UDGAVERNE_ER_UENIGE, foraeldre, linje };
 }
+
+/** Gælder uenigheden netop denne forælder? Så forklarer mærket »omstridt«, og ordet udelades; ellers bliver konfidensordet stående. */
+export function uenigOmForaelder(u: UdgaveUenighed | null | undefined, foraelderId: string): boolean {
+  return !!u?.foraeldre.some((f) => f.id === foraelderId);
+}

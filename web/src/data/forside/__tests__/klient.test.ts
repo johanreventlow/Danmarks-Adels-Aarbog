@@ -139,7 +139,7 @@ describe('forhaandsHentForsideData', () => {
     await hentForsideData({ nu: () => NU });
   });
 
-  it.each([['/person/1', ''], ['/slaegt/reventlow/stamtrae', ''], ['/soeg', '?q=x'], ['/redaktion', ''], ['/redaktion/person/1', '']])(
+  it.each([['/person/1', ''], ['/slaegt/reventlow/stamtrae', ''], ['/soeg', '?q=x'], ['/x/y/z', ''], ['/findes-ikke', ''], ['/redaktion', ''], ['/redaktion/person/1', '']])(
     'henter ikke på en side uden feedet (%s)', (sti, soeg) => {
       const fetchFn = svar(JSON.stringify(gyldig()));
       expect(forhaandsHentForsideData(sti, soeg, { fetchFn })).toBe(false);

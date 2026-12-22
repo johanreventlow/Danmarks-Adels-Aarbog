@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { T } from '../theme';
 import { radius } from '@daa/theme';
 import { Link } from '../Link';
-import { traeTitel } from '@daa/core';
+import { traeTitel, uenigOmForaelder } from '@daa/core';
 import { personPath } from '../data/nav';
 import type { Model } from '../data/types';
 import { byggFokusRaekker, type FokusRelation, type FokusSoeskende } from '../data/fokusTrae';
@@ -86,7 +86,9 @@ export function FokusTrae({ model, focusId, onPick, onFocus, personHref = person
       style={{ flex: smal ? undefined : 'none', width: smal ? undefined : bred, minWidth: 0, background: T.surfaceGround, border: rel.konf ? `1.5px dashed ${T.danger}` : `1px solid ${T.line}`, borderRadius: radius.card, padding: '10px 12px', textDecoration: 'none', color: T.ink, display: 'flex', flexDirection: 'column', gap: 2 }}>
       <span style={{ fontFamily: T.serif, fontSize: 17, fontWeight: 600, lineHeight: 1.15 }}>{rel.person.name}</span>
       {(ekstra || rel.person.years) && <span style={aarStil}>{[ekstra, rel.person.years].filter(Boolean).join(' · ')}</span>}
-      {rel.konf && <span style={{ ...etiketStil, color: T.danger }}>{rel.konf}</span>}
+      {/* Er udgaverne uenige om netop personen i fokus, forklarer mærket det, og »omstridt« udelades (som personsiden). */}
+      {rel.konf && !uenigOmForaelder(rel.udgaveUenig, focusId) && <span style={{ ...etiketStil, color: T.danger }}>{rel.konf}</span>}
+      {rel.udgaveUenig && <span title={rel.udgaveUenig.linje} style={{ ...etiketStil, color: T.goldInk }}>{rel.udgaveUenig.kortMaerke}</span>}
       {kunI && <span title={kunI.forklaring} style={{ ...etiketStil, color: kunI.fejl ? T.danger : T.goldInk }}>{kunI.maerke}</span>}
     </Link>
     );
