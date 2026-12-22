@@ -2,6 +2,18 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: slægtled og bognumre gemmes færdigberegnet og bygges om ved commit (#622 trin 3, 2026-12-22)
+
+> Design og tal: [gemte slægtled og bognumre](superpowers/specs/2026-12-22-slaegtled-gemt-622-design.md).
+
+- `private.person_kilde_koordinat` er en afledt tabel (invariant 4): skriv den aldrig direkte. **Synligheden gemmes ikke**, den afgøres
+  ved hver læsning i `public_person_source_coordinates()`, så en person, der markeres levende, forsvinder straks.
+- Skrivninger i de 16 tabeller, beregningen læser, sætter et mærke, og samme transaktion bygger tabellen om lige før commit. Så længe et
+  mærke står, regnes svaret forfra. En fejl i ombygningen vælter derfor hverken redaktørens rettelse eller svaret.
+- **`pg_cron` er fravalgt:** en baggrundskørsel giver et vindue med langsomme svar efter hver rettelse og endnu en ting at passe.
+- **Beregningen må ikke læse en 17. tabel uden trigger.** Ændres en af de syv funktioner, `private.koordinat_version()` nævner, skal
+  samme blok slutte med `private.koordinat_genopbyg()`; ellers bliver verify-enheden `slaegtled-gemt-622` rød.
+
 ## BESLUTTET: de tre synlighedsregler skrives i plpgsql (#622 trin 2, 2026-12-22)
 
 > Design og tal: [adgangsreglen](superpowers/specs/2026-12-22-adgangsregel-622-design.md).
