@@ -16,7 +16,13 @@ function vielse(over: Partial<GeoPoint>): GeoPoint {
   };
 }
 
-export type ForventetVielseRaekke = { noegle: string; partnere: string[]; fra: number | null; til: number | null; steder: string[] };
+export type ForventetVielseRaekke = {
+  noegle: string; partnere: string[]; fra: number | null; til: number | null; steder: string[];
+  /** Det synlige årstal/spænd på begge flader (tom = intet årstal). */
+  aarTekst: string;
+  /** Navnene på rækkens links, i rækkefølge (tom = ingen links, fx skjult ægtefælle). */
+  links: string[];
+};
 export type VielseTilfaelde = {
   navn: string;
   punkter: GeoPoint[];
@@ -37,7 +43,7 @@ export const VIELSE_TILFAELDE: VielseTilfaelde[] = [
       vielse({ unionId: 'f1', year: 1783, aar: aar(1783) }),
       vielse({ unionId: 'f2', year: 1790, aar: aar(1790, null) }),
     ],
-    forventet: [{ noegle: 'u:p1,p2', partnere: ['p1', 'p2'], fra: 1783, til: 1790, steder: [] }],
+    forventet: [{ noegle: 'u:p1,p2', partnere: ['p1', 'p2'], fra: 1783, til: 1790, steder: [], aarTekst: '1783–1790', links: ['Anna Test', 'Bent Test'] }],
   },
   {
     // (b1) Samme par, én dateret 1783 og én udateret med præcisering; periode 1780–1795, »vis uden årstal« slået til:
@@ -49,7 +55,7 @@ export const VIELSE_TILFAELDE: VielseTilfaelde[] = [
     ],
     periode: { fra: 1780, til: 1795 },
     visUdenAar: true,
-    forventet: [{ noegle: 'u:p1,p2', partnere: ['p1', 'p2'], fra: 1783, til: 1783, steder: [] }],
+    forventet: [{ noegle: 'u:p1,p2', partnere: ['p1', 'p2'], fra: 1783, til: 1783, steder: [], aarTekst: '1783', links: ['Anna Test', 'Bent Test'] }],
   },
   {
     // (b2) Et rent gråt sted: kun den udaterede vielse, med sin præcisering.
@@ -61,7 +67,7 @@ export const VIELSE_TILFAELDE: VielseTilfaelde[] = [
     periode: { fra: 1780, til: 1795 },
     visUdenAar: true,
     graa: true,
-    forventet: [{ noegle: 'u:p1,p2', partnere: ['p1', 'p2'], fra: null, til: null, steder: ['Testby (i kapellet)'] }],
+    forventet: [{ noegle: 'u:p1,p2', partnere: ['p1', 'p2'], fra: null, til: null, steder: ['Testby (i kapellet)'], aarTekst: '', links: ['Anna Test', 'Bent Test'] }],
   },
   {
     // (d) Samme par, én vielse med kun slutår (til 1770) og én med kun startår (fra 1790) = spændet 1770–1790.
@@ -70,7 +76,7 @@ export const VIELSE_TILFAELDE: VielseTilfaelde[] = [
       vielse({ unionId: 'f1', aar: aar(null, 1770) }),
       vielse({ unionId: 'f2', aar: aar(1790, null) }),
     ],
-    forventet: [{ noegle: 'u:p1,p2', partnere: ['p1', 'p2'], fra: 1770, til: 1790, steder: [] }],
+    forventet: [{ noegle: 'u:p1,p2', partnere: ['p1', 'p2'], fra: 1770, til: 1790, steder: [], aarTekst: '1770–1790', links: ['Anna Test', 'Bent Test'] }],
   },
   {
     // (c) Samme synlige person, samme skjulte ægtefælle, to unionId, samme år og præcisering = to rækker.
@@ -81,8 +87,8 @@ export const VIELSE_TILFAELDE: VielseTilfaelde[] = [
     ],
     fokusPersonId: 'p1',
     forventet: [
-      { noegle: 'uid:f1', partnere: [], fra: 1783, til: 1783, steder: ['Testby (i kapellet)'] },
-      { noegle: 'uid:f2', partnere: [], fra: 1783, til: 1783, steder: ['Testby (i kapellet)'] },
+      { noegle: 'uid:f1', partnere: [], fra: 1783, til: 1783, steder: ['Testby (i kapellet)'], aarTekst: '1783', links: [] },
+      { noegle: 'uid:f2', partnere: [], fra: 1783, til: 1783, steder: ['Testby (i kapellet)'], aarTekst: '1783', links: [] },
     ],
   },
 ];

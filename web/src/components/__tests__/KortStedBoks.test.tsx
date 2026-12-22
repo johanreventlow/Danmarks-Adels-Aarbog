@@ -86,16 +86,24 @@ describe('KortStedBoks', () => {
     expect(screen.getAllByRole('group')).toHaveLength(1);
   });
 
-  it.each(VIELSE_TILFAELDE)('delt fixture, boksen viser samme rækker som mobilens ark: $navn', (t) => {
+  it.each(VIELSE_TILFAELDE)('delt fixture, præcis visning pr. række: $navn', (t) => {
     const samling = samlKortSteder(t.punkter, { periode: t.periode ?? null, visUdenAar: t.visUdenAar });
     const s = t.graa ? samling.graa[0] : samling.steder[0];
-    const { container } = render(
-      <KortStedBoks sted={s} personNavn={(id) => VIELSE_NAVNE[id] ?? null} fokusPersonId={t.fokusPersonId} onLuk={() => {}} />,
-    );
-    // Hver vielsesrække er enten en gruppe (med synlige ægtefæller) eller en almindelig række med »Viet«.
-    const antalRaekker = screen.queryAllByRole('group').length + screen.queryAllByText('Viet').length;
-    expect(antalRaekker).toBe(t.forventet.length);
-    for (const f of t.forventet) for (const sted of f.steder) expect(container.textContent).toContain(sted);
+    render(<KortStedBoks sted={s} personNavn={(id) => VIELSE_NAVNE[id] ?? null} fokusPersonId={t.fokusPersonId} onLuk={() => {}} />);
+    // Vielsesrækkerne: grupper (synlige ægtefæller) eller almindelige rækker med »Viet« (ingen synlige ægtefæller).
+    const raekker = [
+      ...screen.queryAllByRole('group'),
+      ...screen.queryAllByText('Viet').map((e) => e.parentElement!.parentElement!),
+    ];
+    expect(raekker).toHaveLength(t.forventet.length);
+    raekker.forEach((raekke, i) => {
+      const f = t.forventet[i];
+      expect(within(raekke).queryAllByRole('button').map((b) => b.textContent)).toEqual(f.links);
+      const aar = raekke.textContent!.match(/\d{4}(–\d{4})?/)?.[0] ?? '';
+      expect(aar).toBe(f.aarTekst);
+      for (const sted of f.steder) expect(raekke.textContent).toContain(sted);
+      if (f.steder.length === 0) expect(raekke.textContent).not.toContain('Testby');
+    });
   });
 
   it('F4: en vielse uden synlige partnere viser »Viet« også uden fokus', () => {

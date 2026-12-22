@@ -269,7 +269,7 @@ describe('stedetsIndhold', () => {
       const indhold = stedetsIndholdFraPunkter(punkter, navneModel, tomAux, periode, undefined, sted, t.fokusPersonId);
       expect(indhold?.vielser.map((v) => ({
         noegle: v.noegle, partnere: v.partnere.map((x) => x.id), fra: v.fra, til: v.til, steder: v.steder,
-      }))).toEqual(t.forventet);
+      }))).toEqual(t.forventet.map((f) => ({ noegle: f.noegle, partnere: f.partnere, fra: f.fra, til: f.til, steder: f.steder })));
     });
 
     describe('M3: personlinjernes vielser følger det samlede steds originaler (som web)', () => {

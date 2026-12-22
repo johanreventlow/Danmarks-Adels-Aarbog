@@ -4,7 +4,9 @@ import { Alert } from 'react-native';
 import PersonScreen from '../../app/person/[id]';
 import { useStore } from '../../store/useStore';
 import { buildAux } from '../../data/buildAux';
-import { kortSteder, stedetsIndhold, stedetsIndholdFraPunkter, type KortSted } from '../../data/kort';
+import { kortSteder, stedetsIndhold, stedetsIndholdFraPunkter, stedsnoegle, type KortSted } from '../../data/kort';
+import { VIELSE_NAVNE, VIELSE_TILFAELDE } from '../../../../packages/core/src/__tests__/kortVielseFixtures';
+import { passerTilKortPeriode } from '../../data/kortFiltre';
 import { begivenhedsTekst, StedIndholdVisning, StedRaekke } from '../kort/StedIndholdVisning';
 
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
@@ -166,6 +168,35 @@ describe('vielse som én række i arket', () => {
     expect(tekst('dåb', 1700)).toBe('døbt · Testrup Kirke (koret)');
     expect(tekst('begravelse', 1760)).toBe('begravet · Testrup Kirke (koret)');
     expect(tekst('bisættelse', 1760)).toBe('bisat · Testrup Kirke (koret)');
+  });
+
+  test.each(VIELSE_TILFAELDE)('delt fixture, præcis visning pr. række: $navn', (t) => {
+    const fModel = buildModel({
+      persons: ['p1', 'p2'].map((id) => ({ ...personer[0], id, name: VIELSE_NAVNE[id] })),
+      unions: t.punkter.map((p) => ({ id: p.unionId!, p1: p.partnere?.[0] ?? 'p1', p2: p.partnere?.[1] ?? 'skjult', p2_name: null, year: null })),
+      parentChild: [],
+    });
+    const periode = t.periode ?? null;
+    const visUdenAar = t.visUdenAar ?? true;
+    const samling = samlKortSteder(t.punkter, { periode, visUdenAar });
+    const samlet = t.graa ? samling.graa[0] : samling.steder[0];
+    const sted = kortSteder(samling, true).find((s) => s.noegle === samlet.noegle)!;
+    const punkter = t.punkter.filter((p) => stedsnoegle(p) === samlet.noegle && passerTilKortPeriode(p, { periode, visUdenAar }));
+    const indhold = stedetsIndholdFraPunkter(punkter, fModel, aux, periode, undefined, samlet, t.fokusPersonId)!;
+    render(<StedIndholdVisning sted={sted} indhold={indhold} hoejde="halv" andreSteder={[]}
+      onPerson={() => {}} onGods={() => {}} onSted={() => {}} />);
+    // Links: kun vielsernes (fixturen har ingen andre begivenheder); navnet står først i etiketten.
+    const links = screen.queryAllByRole('link').map((l) => String(l.props.accessibilityLabel).split(',')[0]);
+    expect(links).toEqual(t.forventet.flatMap((f) => f.links));
+    // Synlige år og præciseringer: rækkernes tekstlinjer (»viet 1783–1790 · …« eller »1783 · …«) i rækkefølge.
+    const tekster = screen.queryAllByText(/^(viet|\d{4}|Testby)|^viet/).map((e) => String(e.props.children).toString());
+    t.forventet.forEach((f, i) => {
+      const linje = tekster[i] ?? '';
+      expect(linje.match(/\d{4}(–\d{4})?/)?.[0] ?? '').toBe(f.aarTekst);
+      for (const s of f.steder) expect(linje).toContain(s);
+      if (f.steder.length === 0) expect(linje).not.toContain('Testby');
+    });
+    expect(tekster).toHaveLength(t.forventet.length);
   });
 
   test('en persons eget kort: to vielser med skjult ægtefælle er to »Viet«-rækker uden links', () => {

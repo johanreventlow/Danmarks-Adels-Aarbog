@@ -170,6 +170,6 @@ describe('delt vielsesfixture (samme tilfælde køres på mobilens ark)', () => 
     const raekker = kortStedRaekker(s, { fokusPersonId: t.fokusPersonId, navn: (id) => VIELSE_NAVNE[id] ?? 'Ukendt person' });
     const vielser = raekker.flatMap((r) => (r.art === 'vielse'
       ? [{ noegle: r.noegle, partnere: r.partnere.map((p) => p.id), fra: r.fra, til: r.til, steder: r.steder }] : []));
-    expect(vielser).toEqual(t.forventet);
+    expect(vielser).toEqual(t.forventet.map((f) => ({ noegle: f.noegle, partnere: f.partnere, fra: f.fra, til: f.til, steder: f.steder })));
   });
 });
