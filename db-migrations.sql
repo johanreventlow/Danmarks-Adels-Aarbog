@@ -77493,7 +77493,8 @@ BEGIN
      CROSS JOIN LATERAL private.navn_i_log_traef(private.navn_i_log_tekst(s.j), p_navne)) THEN
     RETURN 'publiceringshistorik';
   END IF;
-  IF p_objekt OR p_pk ? p_felt
+  -- kort_noegle rummer andres id'er, som den fulde sletning finder deres poster med.
+  IF p_objekt OR p_pk ? p_felt OR (p_tabel, p_felt) = ('feed_pin', 'kort_noegle')
      OR NOT EXISTS (SELECT 1 FROM public.version_pk_registry r WHERE r.tabel = p_tabel AND p_pk ?& r.pk_cols) THEN
     RETURN 'staar_i_databasen';
   END IF;
@@ -77574,8 +77575,9 @@ BEGIN
     RETURN jsonb_build_object('soegt', false, 'navne', '[]'::jsonb, 'antal', 0, 'rensbare', 0, 'delt_navn', false, 'fund', '[]'::jsonb);
   END IF;
   -- Hedder en anden person det samme, er et fuldt fund heller ikke sikkert. Samme person i en anden udgave (samme_som) tæller ikke.
-  v_delt := EXISTS (SELECT 1 FROM public.person p JOIN unnest(v_fulde) n(navn)
-      ON lower(btrim(regexp_replace(coalesce(p.visning_fuldt_navn, p.visning_navn), '\s+', ' ', 'g'))) = lower(n.navn)
+  -- Et længere navn, som navnet indgår i (»… Lund-Eksempel«), er heller ikke sikkert.
+  v_delt := EXISTS (SELECT 1 FROM public.person p
+      CROSS JOIN LATERAL private.navn_i_log_traef(regexp_replace(coalesce(p.visning_fuldt_navn, p.visning_navn), '\s+', ' ', 'g'), v_fulde)
      WHERE p.id <> p_person_id AND p.id NOT IN (SELECT g.pid FROM public._samme_som_gruppe(p_person_id) g(pid)));
 
   WITH steder AS MATERIALIZED (

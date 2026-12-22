@@ -76,8 +76,8 @@ const RENS_GRUND: Record<RensGrund, string> = {
   publiceringshistorik: 'Kan ikke fjernes: teksten er gemt i publiceringens historik',
   bogens_tekst: 'Står i bogens tekst eller en kildes ord og bliver stående',
   slet_oplysningen: 'Kan ikke fjernes endnu: ret oplysningen, og slet så den gamle',
-  ret_teksten: 'Kan ikke fjernes endnu: ret teksten først',
-  staar_i_databasen: 'Står stadig i databasen og kan ikke fjernes herfra',
+  ret_teksten: 'Kan ikke fjernes endnu: navnet eller et lignende navn står i den nuværende tekst. Ret teksten først',
+  staar_i_databasen: 'Står i databasen eller i en nøgle og kan ikke fjernes herfra',
 };
 const steder = (n: number) => `${n} ${n === 1 ? 'sted' : 'steder'}`;
 type Rens = { valgte: ReadonlySet<string>; vaelg: (sted: string, til: boolean) => void; laast: boolean; udfoer: () => void };
@@ -95,13 +95,16 @@ function NavnILogAfsnit({ t, igen, rens }: { t: NavnILogTilstand; igen: () => vo
   </>;
   const { soegt, navne, antal, fund, delt_navn: deltNavn } = t.svar;
   const kanRenses = (f: NavnILogFund): f is NavnILogFund & { sted: string } => rens !== null && f.sted !== undefined && f.grund === null;
-  const andresSletning = fund.some((f) => f.sletning_af_person && f.sted !== undefined && rens?.valgte.has(f.sted));
+  const valgteFund = fund.filter((f) => f.sted !== undefined && rens?.valgte.has(f.sted));
+  const overskrifter = valgteFund.filter((f) => f.tabel === 'change_set').length;
+  const tekster = valgteFund.length - overskrifter;
+  const andresSletning = valgteFund.some((f) => f.sletning_af_person && f.tabel !== 'change_set');
   if (!soegt) return <p>Der er ikke søgt i ændringsloggen, fordi profilen ikke har både et fornavn og et slægtsnavn. Navnet kan stadig stå i gamle tekster om andre.</p>;
   return <>
     {antal === 0 ? <p>Navnet blev ikke fundet i ændringsloggens tekster om andre.</p>
       : <p><b>Navnet står stadig {antal} {antal === 1 ? 'sted' : 'steder'} i ændringsloggen, også efter sletningen.</b></p>}
     {fund.length < antal && <p>Her vises de første {fund.length} af {antal}.</p>}
-    {fund.length > 0 && <ul>{fund.map((f) => <li key={`${f.tabel}-${JSON.stringify(f.pk)}-${f.felt}`} style={{ marginBottom: 8 }}>
+    {fund.length > 0 && <ul>{fund.map((f) => <li key={f.sted ?? `${f.tabel}-${JSON.stringify(f.pk)}-${f.felt}`} style={{ marginBottom: 8 }}>
       {kanRenses(f)
         ? <label><input type="checkbox" checked={rens!.valgte.has(f.sted)} disabled={rens!.laast}
             onChange={(e) => rens!.vaelg(f.sted, e.target.checked)} /> <q>{f.uddrag}</q></label>
@@ -111,7 +114,7 @@ function NavnILogAfsnit({ t, igen, rens }: { t: NavnILogTilstand; igen: () => vo
           <a href={`/redaktion/person/${encodeURIComponent(String(f.subjekt_id))}`} target="_blank" rel="noreferrer">{f.subjekt_navn ?? `person ${f.subjekt_id}`}</a>{' · '}</>}
         {`${tabelNavn(f.tabel)}, felt ${f.felt} · ${f.antal} ${f.antal === 1 ? 'ændring' : 'ændringer'} · senest ${new Date(f.seneste).toLocaleDateString('da-DK')} · ${f.pk.id != null ? `id ${f.pk.id}` : JSON.stringify(f.pk)} · ændringssæt ${f.change_set_id}`}
         {f.match === 'kort' && ' · kun en del af navnet eller et tidligere navn, kan være en anden person'}
-        {f.match === 'fuldt' && deltNavn && ' · en anden person har samme navn, så det kan være den'}
+        {f.match === 'fuldt' && deltNavn && ' · en anden person har samme navn eller et længere navn med det i, så det kan være den'}
         {f.grund && ` · ${RENS_GRUND[f.grund] ?? RENS_GRUND.staar_i_databasen}`}
       </div>
     </li>)}</ul>}
@@ -120,12 +123,13 @@ function NavnILogAfsnit({ t, igen, rens }: { t: NavnILogTilstand; igen: () => vo
       {!bekraeft && <button type="button" disabled={rens.laast || antalValgte === 0} onClick={() => setBekraeft(true)}>
         {antalValgte === 0 ? 'Fjern teksten på de valgte steder' : `Fjern teksten ${steder(antalValgte)}`}</button>}
       {bekraeft && <div role="group" aria-label="Bekræft fjernelsen" style={{ border: `1px solid ${T.line}`, padding: 12 }}>
-        <p><b>Teksten fjernes for altid fra loggen {steder(antalValgte)}.</b> De ændringer, den hører til, kan ikke fortrydes bagefter.</p>
+        {tekster > 0 && <p><b>Teksten fjernes for altid fra loggen {steder(tekster)}.</b> De ændringer, den hører til, kan ikke fortrydes bagefter. Ældre udgaver af samme tekst med navnet eller en del af det fjernes også, selv om kun den nyeste vises her.</p>}
+        {overskrifter > 0 && <p><b>Navnet fjernes for altid fra {overskrifter} {overskrifter === 1 ? 'overskrift' : 'overskrifter'}.</b> Resten af overskriften bliver stående, og ændringen kan stadig fortrydes.</p>}
         {andresSletning && <p>Et af stederne hører til sletningen af en anden person. Den person kan så ikke genskabes.</p>}
         <button type="button" disabled={rens.laast} onClick={() => setBekraeft(false)}>Annullér</button>{' '}
         <button type="button" disabled={rens.laast} onClick={rens.udfoer}>Ja, fjern teksten</button>
       </div>}
-      <p style={{ fontSize: 12.5 }}>Kun ændringsloggen renses. Navnet kan også stå i biografiernes udgivelseshistorik, i originalen til rettede læsefejl og i sikkerhedskopier i op til 90 dage.</p>
+      <p style={{ fontSize: 12.5 }}>Kun ændringsloggen renses. Navnet kan også stå i biografiernes udgivelseshistorik, i originalen til rettede læsefejl, i kopier fra en fortrudt import og i sikkerhedskopier i op til 90 dage.</p>
     </>}
     <p style={{ fontSize: 12.5 }}>Der er søgt efter: {navne.join(', ')}. Søgningen finder ikke fornavne uden slægtsnavn, kun nogle af fornavnene, en titel midt i navnet, stavevarianter eller omskrivninger som »hans enke«, så den er ikke en garanti.</p>
   </>;

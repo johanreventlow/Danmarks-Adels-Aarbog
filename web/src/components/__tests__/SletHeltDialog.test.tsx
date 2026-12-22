@@ -312,7 +312,7 @@ it('rensning: kun steder uden grund kan vælges, intet er valgt på forhånd, og
   rensSetup(medFund([rensFund({}), rensFund({ sted: 'b', pk: { id: 2 }, grund: 'ret_teksten' }), rensFund({ sted: 'c', pk: { id: 3 }, grund: 'publiceringshistorik' })]));
   const felter = await flueben();
   expect(felter).toHaveLength(1); expect(felter[0]!.checked).toBe(false);
-  expect(screen.getByText(/ret teksten først/)).toBeTruthy(); expect(screen.getByText(/gemt i publiceringens historik/)).toBeTruthy();
+  expect(screen.getByText(/Ret teksten først/)).toBeTruthy(); expect(screen.getByText(/gemt i publiceringens historik/)).toBeTruthy();
   expect((screen.getByRole('button', { name: 'Fjern teksten på de valgte steder' }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.queryByRole('button', { name: /Vælg alle/ })).toBeNull();
 });
@@ -364,4 +364,16 @@ it('rensning: en database uden rensningen viser kun fundene', async () => {
   const { sted: _s, grund: _g, ...gammel } = rensFund({});
   rensSetup(medFund([gammel])); await screen.findByText('enke efter Rå Profil');
   expect(screen.queryByRole('checkbox')).toBeNull();
+});
+it('rensning: en overskrift mister kun navnet og kan stadig fortrydes', async () => {
+  rensSetup(medFund([rensFund({ tabel: 'change_set', felt: 'summary', sletning_af_person: true })]));
+  fireEvent.click((await flueben())[0]!); fireEvent.click(screen.getByRole('button', { name: 'Fjern teksten 1 sted' }));
+  expect(screen.getByText(/Navnet fjernes for altid fra 1 overskrift/).closest('p')!.textContent).toMatch(/kan stadig fortrydes/);
+  expect(screen.queryByText(/kan ikke fortrydes bagefter/)).toBeNull(); expect(screen.queryByText(/sletningen af en anden person/)).toBeNull();
+});
+it('rensning: tabt svar og fejlet forhåndsvisning lover ikke en hentet liste, og sletning er spærret', async () => {
+  const p = rensSetup(medFund([rensFund({})]), vi.fn().mockRejectedValue(new UafklaretFejl('x')));
+  await flueben(); p.loadPreview.mockRejectedValue(new Error('57014'));
+  await vaelgOgBekraeft(); await screen.findByRole('button', { name: 'Hent ny forhåndsvisning' });
+  expect(document.body.textContent).not.toMatch(/er hentet igen/); expect(button().disabled).toBe(true);
 });

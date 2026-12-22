@@ -146,3 +146,16 @@ it('en fejl lader dialogen stå med fejlteksten', async () => {
   await screen.findByRole('alert');
   expect(p.onClose).not.toHaveBeenCalled();
 });
+
+it('rensningen af ændringsloggen (#783) når frem til den fulde sletning', async () => {
+  const { supabase } = await import('../../supabase');
+  vi.mocked(supabase.rpc).mockResolvedValue({ error: null, data: { soegt: true, navne: ['Rå Profil'], antal: 1, rensbare: 1, delt_navn: false, fund: [{ sted: 's', grund: null,
+    sletning_af_person: false, tabel: 'assertion', pk: { id: 1 }, felt: 'vaerdi_tekst', match: 'fuldt', antal: 1, seneste: '2026-01-02T10:00:00Z', change_set_id: 5,
+    subjekt_type: 'person', subjekt_id: 9, subjekt_navn: 'En Anden', uddrag: 'enke efter Rå Profil' }] } } as never);
+  const rensHelt = vi.fn().mockResolvedValue({ dryRun: true });
+  render(<SletPersonDialog personId="1791" navn="Testperson" dryRun role="redaktion" rensHelt={rensHelt} loadPreview={() => Promise.resolve(preview({ kanFortrydes: false, aarsag: null }))}
+    sletFortrydeligt={vi.fn()} executeHelt={vi.fn()} loadPurgePreview={() => Promise.resolve(purgePreview)} onHeltSlettet={vi.fn()} onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Fjern teksten 1 sted' })); fireEvent.click(screen.getByRole('button', { name: 'Ja, fjern teksten' }));
+  await waitFor(() => expect(rensHelt).toHaveBeenCalledWith({ personId: '1791', steder: ['s'], dryRun: true }));
+});

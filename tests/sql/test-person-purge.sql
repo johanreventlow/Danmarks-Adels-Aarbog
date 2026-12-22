@@ -5672,6 +5672,8 @@ BEGIN
   PERFORM purge_test.gem('nr_note',v_id);
   -- Et objekt renses aldrig, heller ikke når rækken er væk.
   PERFORM purge_test.hist_event(purge_test.saet(),900001,'import_korrektion','INSERT',NULL,'{"id":990000805,"importeret":{"value":"Rasmus Viggo Rensesen"}}');
+  -- En feed-nøgle rummer en andens id og renses aldrig.
+  PERFORM purge_test.hist_event(purge_test.saet(),900002,'feed_pin','DELETE','{"id":990000809,"kort_noegle":"embede:990000802:enke efter Rasmus Viggo Rensesen:1700"}',NULL);
   -- Publiceringshistorik: den levende tekst findes ikke, men udgivelsen har gemt navnet.
   v_cs:=pg_temp.nr_saet('red_upsert_narrativ','narrativ','person',v_a);
   PERFORM purge_test.hist_event(v_cs,1,'narrative','UPDATE','{"id":990000806,"tekst":"Gift med Rasmus Viggo Rensesen."}','{"id":990000806,"tekst":"Gift."}');
@@ -5679,6 +5681,15 @@ BEGIN
   INSERT INTO private.narrative_legacy_publication SELECT (jsonb_populate_record(l,jsonb_build_object('legacy_publication_ref',gen_random_uuid(),
     'narrative_id',990000806,'baseline_state',jsonb_build_object('narrative',jsonb_build_object('text',E'Gift med Rasmus\nRensesen.'))))).*
     FROM private.narrative_legacy_publication l LIMIT 1;
+  -- Navnet kun i før- og kun i eftertilstanden af en udgivelse.
+  PERFORM purge_test.hist_event(v_cs,2,'narrative','DELETE','{"id":990000807,"tekst":"Gift med Rasmus Viggo Rensesen."}',NULL);
+  PERFORM purge_test.hist_event(v_cs,3,'narrative','DELETE','{"id":990000808,"tekst":"Gift med Rasmus Viggo Rensesen."}',NULL);
+  INSERT INTO private.narrative_publication_event SELECT (jsonb_populate_record(e,jsonb_build_object('id',gen_random_uuid(),'stream_version',900000+x.id-990000000,
+    'narrative_id',x.id,'before_state',x.foer,'after_state',x.efter))).*
+    FROM private.narrative_publication_event e CROSS JOIN (VALUES
+      (990000807,'{"t":"Gift med Rasmus Viggo Rensesen."}'::jsonb,'{"t":"Gift."}'::jsonb), (990000808,'{"t":"Gift."}','{"t":"Gift med Rasmus Viggo Rensesen."}')) x(id,foer,efter)
+    WHERE e.id=(SELECT id FROM private.narrative_publication_event ORDER BY id LIMIT 1);
+  PERFORM pg_temp.nr_assert((SELECT count(*)=2 FROM private.narrative_publication_event WHERE narrative_id IN (990000807,990000808)),'fixtur (udgivelser)');
   SET LOCAL session_replication_role=origin;
   PERFORM pg_temp.nr_assert(EXISTS (SELECT 1 FROM private.narrative_legacy_publication WHERE narrative_id=990000806),'fixtur (publicering)');
   PERFORM purge_test.nyt();
@@ -5694,7 +5705,9 @@ BEGIN
       ('assertion',purge_test.id('nr_titel'),'vaerdi_tekst',NULL), ('narrative',990000801,'tekst',NULL), ('change_set',purge_test.id('nr_overskrift'),'summary',NULL),
       ('story',purge_test.id('nr_story'),'tekst','ret_teksten'), ('assertion',purge_test.id('nr_nabo'),'vaerdi_tekst','slet_oplysningen'),
       ('assertion',purge_test.id('nr_fader'),'vaerdi_tekst','bogens_tekst'), ('note',purge_test.id('nr_note'),'indhold','staar_i_databasen'),
-      ('import_korrektion',990000805,'importeret','staar_i_databasen'), ('narrative',990000806,'tekst','publiceringshistorik')) x(tabel,id,felt,grund) LOOP
+      ('import_korrektion',990000805,'importeret','staar_i_databasen'), ('narrative',990000806,'tekst','publiceringshistorik'),
+      ('narrative',990000807,'tekst','publiceringshistorik'), ('narrative',990000808,'tekst','publiceringshistorik'),
+      ('feed_pin',990000809,'kort_noegle','staar_i_databasen')) x(tabel,id,felt,grund) LOOP
     PERFORM pg_temp.nr_assert(pg_temp.nr_fund(v_r,r.tabel,r.id,r.felt) IS NOT NULL,'fundet mangler: '||r.tabel||' '||r.id);
     PERFORM pg_temp.nr_assert(pg_temp.nr_fund(v_r,r.tabel,r.id,r.felt)->>'grund' IS NOT DISTINCT FROM r.grund,
       'grunden for '||r.tabel||' '||r.id||' er '||coalesce(pg_temp.nr_fund(v_r,r.tabel,r.id,r.felt)->>'grund','null'));
@@ -5708,6 +5721,8 @@ BEGIN
   PERFORM pg_temp.nr_assert(NOT (v->>'delt_navn')::boolean,'navnet er ikke delt');
   UPDATE public.person SET visning_fuldt_navn='rasmus  viggo RENSESEN' WHERE id=v_a;
   PERFORM pg_temp.nr_assert((public.red_person_navn_i_log(v_r)->>'delt_navn')::boolean,'en anden med samme fulde navn');
+  UPDATE public.person SET visning_fuldt_navn='Rasmus Viggo Rensesen-Eksempel' WHERE id=v_a;
+  PERFORM pg_temp.nr_assert((public.red_person_navn_i_log(v_r)->>'delt_navn')::boolean,'navnet indgår i en andens længere navn');
   RAISE EXCEPTION USING ERRCODE='ZZ001';
 EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
 END $t$;
@@ -5732,6 +5747,11 @@ CREATE TRIGGER nr_modvilje BEFORE UPDATE ON public.change_event FOR EACH ROW EXE
 SELECT pg_temp.nr_afvist(format('SELECT public.red_rens_navn_i_log(%s,%L::text[])',purge_test.id('nr_r'),ARRAY[pg_temp.nr_sted('assertion',purge_test.id('nr_titel'),'vaerdi_tekst')]),
   'RENS_REST','slutkontrollen') \g /dev/null
 DROP TRIGGER nr_modvilje ON public.change_event; DROP FUNCTION public.nr_modvilje();
+CREATE FUNCTION public.nr_modvilje() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.summary:=OLD.summary; RETURN NEW; END $$;
+CREATE TRIGGER nr_modvilje BEFORE UPDATE ON public.change_set FOR EACH ROW EXECUTE FUNCTION public.nr_modvilje();
+SELECT pg_temp.nr_afvist(format('SELECT public.red_rens_navn_i_log(%s,%L::text[])',purge_test.id('nr_r'),ARRAY[pg_temp.nr_sted('change_set',purge_test.id('nr_overskrift'),'summary')]),
+  'RENS_REST','slutkontrollen af overskriften') \g /dev/null
+DROP TRIGGER nr_modvilje ON public.change_set; DROP FUNCTION public.nr_modvilje();
 
 -- Rensningen.
 BEGIN;

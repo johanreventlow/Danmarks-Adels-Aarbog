@@ -54,6 +54,14 @@ it('en fejl oversættes og rækken bliver stående', async () => {
   expect(p.fortryd).toHaveBeenCalledTimes(1);
 });
 
+it('en renset sletning (#783) kan ikke genskabes, og der tilbydes intet tvangsvalg', async () => {
+  setup({ fortryd: () => Promise.reject(new Error('FORTRYD_RENSET')) });
+  await screen.findByText('Christian Reventlow');
+  fireEvent.click(knap('Christian Reventlow'));
+  expect((await screen.findByRole('alert')).textContent).toBe('Kan ikke genskabes: en tekst er fjernet fra loggen.');
+  expect(screen.queryByRole('button', { name: /Fortryd alligevel/ })).toBeNull();
+});
+
 it('en fejl fra databasen får samme danske tekst som andre fortrydelser (23503)', async () => {
   setup({ fortryd: () => Promise.reject(Object.assign(new Error('violates foreign key constraint "x"'), { code: '23503' })) });
   await screen.findByText('Christian Reventlow');

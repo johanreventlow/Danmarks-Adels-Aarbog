@@ -170,11 +170,11 @@ export async function executeRensNavnILog(opts: RensOpts & { role?: string }, su
 /** Fejl fra rensningen. Dialogen henter altid forhåndsvisning og søgning igen, så listen viser, hvad der står nu. */
 export function rensFejl(e: unknown): string {
   const raw = rawError(e);
-  if (e instanceof GemtUdenSvarFejl) return 'Teksten er fjernet, men svaret gik tabt. Listen er hentet igen.';
+  if (e instanceof GemtUdenSvarFejl) return 'Teksten er fjernet, men svaret gik tabt. Listen hentes igen.';
   if (e instanceof UafklaretFejl || /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(raw)) {
-    return 'Vi fik intet svar, så vi ved ikke, om teksten blev fjernet. Listen er hentet igen og viser, hvad der står nu.';
+    return 'Vi fik intet svar, så vi ved ikke, om teksten blev fjernet. Listen hentes igen og viser så, hvad der står nu.';
   }
-  if (/\bRENS_(STED_AENDRET|KAN_IKKE|REST)\b/.test(raw)) return 'Noget har ændret sig siden søgningen, så intet er fjernet. Listen er hentet igen.';
+  if (/\bRENS_(STED_AENDRET|KAN_IKKE|REST)\b/.test(raw)) return 'Noget har ændret sig siden søgningen, så intet er fjernet. Listen hentes igen.';
   if (/\b(57014|40P01|55P03)\b/.test(raw)) return 'Det tog for lang tid, så intet er fjernet. Prøv igen, eventuelt med færre steder.';
   return raw;
 }

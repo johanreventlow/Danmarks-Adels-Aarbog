@@ -70,7 +70,7 @@ export function SlettedePersoner({ role, dryRun, load = fetchSlettedePersoner, f
       const raw = String((e as Error)?.message ?? e);
       // Nyere ændringer rører samme data: tilbyd tvangsvalget som i historikpanelet (HistorikPanel.tsx).
       if (!force && erFortrydKonflikt(raw)) setKonfliktId(r.changeSetId);
-      else setRowFejl((f) => ({ ...f, [r.changeSetId]: fortrydFejlTekst({ message: raw, code: (e as { code?: string }).code }) }));
+      else setRowFejl((f) => ({ ...f, [r.changeSetId]: raw.includes('FORTRYD_RENSET') ? 'Kan ikke genskabes: en tekst er fjernet fra loggen.' : fortrydFejlTekst({ message: raw, code: (e as { code?: string }).code }) }));
     } finally { writing.current = false; setBusy(null); }
   };
 

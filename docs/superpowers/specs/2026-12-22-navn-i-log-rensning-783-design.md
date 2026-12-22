@@ -95,7 +95,8 @@ forbehold. Deler personen navn med andre, skal fundet også mærkes »kan være 
 - Pladsholderen bliver hverken søgenavn eller fund. Øvetilstanden kalder ikke databasen. En ny narrativpost har ingen `fts`.
 - De fem grunde og deres rækkefølge, et ændret sted, over 200 steder, et åbent sæt, forkert rolle og ukendt person afvises uden ændringer.
 - Et fund i publiceringshistorikken kan ikke renses, og publiceringens fortrydelse virker som før.
-- Efter rensning kræver sletningen en ny forhåndsvisning. Et delt fuldt navn mærkes.
+- Efter rensning henter dialogen en ny forhåndsvisning; serveren afviser en gammel, hvis indholdet er ændret. Et delt fuldt navn mærkes, også når det indgår i en andens længere navn.
+- `feed_pin.kort_noegle` renses aldrig: nøglen rummer andres id'er, som den fulde sletning søger på.
 - 200 steder på under 8 s i prods størrelse. Fortrydelse og rensning samtidig uden deadlock. Opgradering fra prods kode, to gange.
 
 ## 7. Prod
