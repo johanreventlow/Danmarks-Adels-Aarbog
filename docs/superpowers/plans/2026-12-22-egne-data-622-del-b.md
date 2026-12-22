@@ -10,7 +10,7 @@ af kald er det samme ved 2.000 og 20.000 personer. Gæster ser præcis det samme
 funktionen mangler.
 
 1. **PR 1, databasen** (opgave 1-5): familiebygger i core og to nye funktioner. `[MERGE IKKE – prod-DDL først]`, DDL først efter grøn CI.
-2. **PR 2, klienten** (opgave 6-12): kun `web/` og typer i core. Kan merges, når PR 1 er i prod.
+2. **PR 2, klienten** (opgave 6-12, heraf 11a): kun `web/` og typer i core. Kan merges, når PR 1 er i prod.
 
 **Regler:** én commit pr. opgave, dansk Conventional Commit, `git add <filer>`. Test først. Kun opdigtede data. Intet kald til prod undervejs.
 
@@ -30,7 +30,8 @@ Tabellen ligger i `private`, som klienterne ikke kan læse, og derfor kræves DE
 
 Hver række prøves med samme adgangskontrol som i dag, `(v_red OR public.entitet_offentlig('person',k.person_id))`. Stiftere prøves én ad gangen i en
 løkke, til den første synlige er fundet; en skjult stifters nummer sendes aldrig. »Tvivl betyder regn forfra« kopieres fra den nuværende funktion,
-og beregningen køres da højst én gang pr. kald.
+og beregningen køres da højst én gang pr. kald: rækkerne lægges i et array (en midlertidig tabel er ikke tilladt i en `STABLE`-funktion).
+**Hver række kommer højst én gang,** også når en stifter selv er på id-listen; klientens byggere fjerner ikke dubletter.
 
 | Emne | Regel |
 |---|---|
@@ -83,6 +84,8 @@ Kun på `/person/<id>`, og kun når ingen fuld model er hentet.
 | Kontrollen afviser en gruppe i kredsen (karantæne) | fuld model. Kredsen vises ikke i mellemtiden |
 | Kredsen er længe om at komme | `LangsomBesked` efter `LANGSOMT_MS` som i dag; »Prøv igen« spørger om kredsen igen, og første svar vinder |
 | Klik til en anden person | navn og årstal straks fra den viste kreds, familien når den nye kreds er landet |
+| Klik til en person uden for den viste kreds | »Henter …«. »Kan ikke vises« afgøres kun af et svar for netop adressens id |
+| Den fulde model er landet først | kredsen kasseres; en færdig side skifter ikke grundlag |
 | Tilbage til en person | den gemte kreds vises straks (højst 30 kredse i 5 minutter, som `personDetaljeCache`) |
 | Klik til stamtræ, søgning m.m. | den fulde model hentes dér, med sidens nuværende »Henter …« |
 | »Det er mig« er valgt | fuld model i baggrunden, når siden er vist. Den går kun til slægtskabslinjen og sidehovedets mærke |
@@ -123,6 +126,8 @@ forældre; ukendt konfidens → `null`. Kør testen mod den gamle kode, før den
   - hjælpefunktionen på listen i `$verify_redaktoer_ser_levende$`; samme gate-tekst, så den eksisterende kontrol passer uændret
   - ny enhed `person-kreds-622` sidst: INVOKER/DEFINER, `search_path`, STABLE, kalderet, lofter, `null` for et ukendt id, og at en gæst får præcis de
     koordinater for en id-liste, som `public_person_source_coordinates()` giver for de samme id'er
+  - hele svaret, også stifterne, er en delmængde af `public_person_source_coordinates()` for en gæst, talt med dubletter (`EXCEPT ALL`), også ved
+    tom liste og under ombygning. Gate-tekstens forekomst alene beviser ikke, at stiftergrenen er spærret; kræv den i begge grene
 - `docs/decisions.md`: hvorfor gæster må kalde de to (de erstatter læsning, gæster allerede har), og at de lukkes sammen med tabellerne bag betaling.
 
 **Test først:** verify-enheden, rød uden funktionerne.
@@ -169,6 +174,10 @@ forældre; ukendt konfidens → `null`. Kør testen mod den gamle kode, før den
 
 - Tal i PR'en, som gæst, ved 2.000 og 20.000 personer: kreds (typisk, største, skjult), hjælpefunktionen, stifterne alene, og alt igen mens tabellen
   venter på ombygning. **Krav:** 95 % af kredse under 50 ms i databasen, og højst 1,5 gange langsommere ved 20.000 end ved 2.000.
+- **Afgør den tidlige biografi før DDL.** Målt på hjemmesiden 23/12 (telefon, langsomt net): navnet er største element på tre af fire sider, men på
+  en person med lang biografi uden billeder er det **biografien**. Prøv kredsvejen i et prøvebyg mod den lokale base: gæst, lang biografi uden billeder,
+  og en ægtefælle uden bognummer, begge med opgave 11a. Browserens forhåndsspørgsmål (CORS) før hvert nyt kald er med i tallet. Er biografien over 2,5 s,
+  hentes den også i den tidlige fil, og den ene linje på listen over biografilæsere føjes til **denne** blok, så der ikke skal en ændring mere i prod.
 - Hele CI lokalt (`python3 tools/ci-lokalt/ci_lokalt.py`) og browsertesten, fordi opgave 1 rører `web/`; uafhængigt review af databasedelen.
   **mobil:** familiebyggeren følger med her; kredsen kræver mobilens eget issue (personskærmen er en del af den lokale kopi).
 
@@ -216,18 +225,27 @@ forældre; ukendt konfidens → `null`. Kør testen mod den gamle kode, før den
 
 - `useKreds` ejer tabellen »Hvornår bruger klienten kredsen?«: tilstand, generationstæller, gemte kredse og `glem()`. `Folgesvend` får
   `sideModel = kreds ?? model` på personsiden og `model` alle andre steder.
+- **En kreds hører til den person, den er hentet for,** og gemmes under alle personens poster. Et delt link til en kopi retter adressen uden at hente
+  igen. Sti-effekten må ikke tømme fokus, fordi personen mangler i en *anden* persons kreds.
 - `loadData` starter ikke længere af sig selv på `/person/<id>`; den kaldes ved `brugFuld`, redaktør, skift til en anden side eller valgt »mig«.
 - Disse steder i `Folgesvend.tsx` skifter til `sideModel`: `canon`, detaljehentningen (`fokusPerson`, `fokusKilder`, `udgaveKontekst`), adressens
-  kanonisering (kopi → `replace`), `titelPerson`, `sidenVist`, sidehovedets mærke. Forhåndshentningen med `hentSammeSomNaboer` udgår på kredsvejen.
+  kanonisering (kopi → `replace`), `titelPerson`, `sidenVist`, `modelKlar` og kortets effekt, der i dag stopper uden
+  `model` og kun skriver til den. Svaret på `loadGeo` skrives til den kreds eller model, det blev hentet for, også den gemte kreds.
+- **`meCanon` og sidehovedets mærke bruger altid den fulde model.** »Mig« er sjældent i kredsen, og et gemt id kan være en kopi. Forhåndshentningen med `hentSammeSomNaboer` udgår på kredsvejen.
+- **Baggrundsmodellen må ikke kunne ses på siden:** de kendte bogmærker bliver stående, til den nye liste er landet (ellers skifter »Gemt« kort til
+  »Gem«); beskeden om ufuldstændige data skjules, mens kredsen vises; efter en skjult fejl henter næste side, der kræver modellen, igen (`bestiltRef`).
 - **Bogmærker:** `useBookmarks` får fortsat kun den fulde models id-kort. Fik den kredsens, ville den hente listen igen ved hvert klik. Personsiden
   slår op på alle personens poster, og knappen fjerner det id, der er gemt.
 - **Login:** `glem()` og `detaljeCache.ryd()` kaldes direkte i `nulstil`, `sessionFejlet`, `doLogin`, `logUdEfterFejl` og bruger-effekten. I dag ryddes
-  detaljen, fordi `model.persons` skifter; på kredsvejen er der ingen fuld model, så det ville ikke ske. `sessionKlar` sættes falsk, mens en ny brugers
-  rolle slås op, så kredsen ikke hentes med en ukendt rolle.
+  detaljen, fordi `model.persons` skifter; på kredsvejen er der ingen fuld model, så det ville ikke ske. `proevSessionIgen` skal med på samme liste.
+- **`sessionKlar`** sættes falsk, mens en ny brugers rolle slås op. Kun nyeste generation sætter den sand; logout, `sessionFejlet` og
+  `logUdEfterFejl` afslutter også ventetiden, så siden aldrig venter for evigt. `doLogin` spærrer kredsen, fra før `signIn` til rollen er kendt.
 - `kredsSvar.ts` laver et gyldigt svar af en tests rækker. De eksisterende personside-tests skal bruge den, så de prøver den nye vej og ikke kun
   tilbagefaldet. Én test pr. tilbagefald bruger den gamle vej. Browserprøvernes attrap kender kaldet fra denne opgave; ellers afviser den det.
 
-**Tests først:** hver linje i tabellen; et sent svar fra før login kasseres; login i anden fane; redaktør kalder aldrig kredsen; besøg som gæst kalder
+**Tests først:** hver linje i tabellen; anden fane logger ind og ud, før rollen er kendt; et gammelt rolleopslag slutter efter et nyere; eget login som
+redaktør; kortet på kredsen med og uden »mig«; delt link til en kopi giver ét kredskald; bogmærkeknappen, når baggrundsmodellen lander; stamtræet efter
+en skjult fejl; et sent svar fra før login kasseres; login i anden fane; redaktør kalder aldrig kredsen; besøg som gæst kalder
 aldrig `person`-tabellen.
 **Færdig:** `npm run test -w web`
 
@@ -237,6 +255,7 @@ aldrig `person`-tabellen.
 
 - Mens den nye kreds er på vej, vises samme ramme med navn og årstal i samme overskrift, og familieafsnittet siger »Henter …«. Aldrig »ingen børn«
   eller en halv liste. Er personen ikke i den viste kreds, vises »Henter …« som i dag.
+- Bogmærker, kort og adresse er bundet til kredsens egen person (opgave 8), så et hurtigt klik ikke blander to personer.
 - Med valgt »mig« holdes slægtskabslinjens plads, fra siden tegnes. Fejler baggrundshentningen, forsvinder kun linjen: ingen fejlside, ingen
   `LangsomBesked`.
 
@@ -247,8 +266,8 @@ aldrig `person`-tabellen.
 
 **Filer:** `web/src/data/kreds.ts` (`loadGeo`), ny `web/src/data/kredsGeo.ts` med test.
 
-- Samme svarform som `AppModel.loadGeo`, så effekten i `Folgesvend.tsx` er uændret. Den henter stedfakta for personens poster, vielser i hendes familier,
-  de steder og deres overordnede steder (led for led), datoer og detaljer med `hentGeoDatoer` og `hentGeoDetaljer`, og kalder `buildGeo` uden godser.
+- Samme svarform som `AppModel.loadGeo`, så effekten i `Folgesvend.tsx` kun skifter til `sideModel` (opgave 8). Den henter stedfakta for personens poster, vielser i hendes familier,
+  de steder og deres direkte overordnede steder (ét opslag; et punkt lånes kun ét led op), datoer og detaljer med `hentGeoDatoer` og `hentGeoDetaljer`, og kalder `buildGeo` uden godser.
   Godsernes punkter indgår ikke i `lifeJourney`.
 - Samme kolonner fra `place` som `model.ts`.
 
@@ -268,11 +287,23 @@ aldrig `person`-tabellen.
   `tag(id)` giver svaret én gang. `hentKontraktVersion` i `public.ts` bruger det tidlige versionsnummer, hvis det er der, og spørger ellers selv.
 - **Appen afgør det selv igen:** svaret bruges kun, når `sessionKlar` er sand og der ingen bruger er. Ellers kasseres det. En fejl giver »intet svar«, og
   appen spørger selv.
-- **Biografien hentes af appen, ikke herfra** (se »Afvigelser«, punkt 4). Personens poster kendes ved appens start, så hentningen begynder da.
+- **Biografien hentes af appen, ikke herfra** (se »Afvigelser«, punkt 4, og målingen i opgave 5). Personens poster kendes ved appens start, så hentningen begynder da.
 - `byg.test.mjs`: loftet på startfilen går fra 3 til 5 kB, som specen siger. »Ingen almindelige imports« og »ét `import()`« står uændret.
 
 **Tests:** gemt login, login-link og `localStorage`-fejl → intet kald; gæstesvar kasseres ved bruger; fejl når aldrig læseren; svaret bruges kun én gang.
 **Færdig:** `npm run build -w web && node --test web/scripts/byg.test.mjs && npm run test -w web`
+
+## Opgave 11a: vis biografien, før resten er slået op
+
+**Filer:** `web/src/data/public.ts`, `web/src/data/personDetaljeCache.ts`, `web/src/components/PersonSide.tsx` og deres tests.
+
+- I dag venter biografien på embedernes og godsernes navne og for personer uden bognummer også på `fetchProveniens` (flere kald efter hinanden). Teksten
+  vises nu, så snart den er hentet; embeder, besiddelser og kilder kommer bagefter, som billederne gør i dag (`mediaSenere`).
+- Pladsen til det senere holdes med »Henter …«, og siden siger aldrig »ingen embeder«, før svaret er der. En fejl i det senere vises for sig og sletter
+  ikke teksten. CLS under 0,1.
+
+**Tests:** teksten vises, mens navneopslaget venter; fejl i navneopslag og proveniens; klik videre, før det senere er landet; cachen gemmer hele svaret.
+**Færdig:** `npm run test -w web`
 
 ## Opgave 12: browserprøver, måling, review og PR 2
 
@@ -298,8 +329,7 @@ skiftevis i samme kørsel.
 | Klik til næste person | 2.000 og 20.000 | navn straks, familie ≤ 0,5 s |
 | Forside, slægt, »Er vi i familie?« | 2.000 | ikke langsommere end før |
 
-**Bliver biografien største element og over 2,5 s,** er næste skridt at lade detaljen vise teksten, før embedernes navne er slået op (`fetchPersonDetail` i
-`public.ts` venter i dag på begge). Først derefter overvejes en tidlig biografi. Begge kræver en ny måling, ikke et skøn.
+Biografiens tid afgøres allerede i opgave 5. Holder kravet ikke i den endelige måling, findes årsagen, og tallet står i PR'en.
 
 ## Vagter, der følger med
 
@@ -323,7 +353,8 @@ Hver liste udvides med den nye post. Ingen kontrol fjernes eller gøres løsere,
 2. **»Forældre ukendt« udelades.** Kun stamtræet bruger den.
 3. **Stifterens personrække udelades.** Kun id og nummer bruges.
 4. **Biografien hentes ikke i den tidlige fil.** Listen over filer, der må læse biografier, er en del af en funktion i databasen og kontrolleres mod
-   koden; en ny fil på den kræver en ændring i prod. Måling viser også, at navnet er største element i dag, ikke biografien.
+   koden; en ny fil på den kræver en ændring i prod. Opgave 5 måler, om det alligevel er nødvendigt; i så fald kommer linjen med i
+   samme blok. Opgave 11a fjerner først den ventetid, der kan fjernes uden.
 5. **Ingen opslag af navne til billedtekster.** Billedteksterne bruger ikke personnavne fra modellen, og kortets personer er i kredsen. Personlinks i
    biografien bærer selv deres tekst og id; peger linket på en kopi, finder den næste side det rigtige id, som ved et delt link.
 6. **Den kendte rest er bredere, end specen skriver.** Afvises en gruppe i yderste ring kun med hele slægten i hånden, foldes den i kredsen. Fordi en
@@ -332,6 +363,8 @@ Hver liste udvides med den nye post. Ingen kontrol fjernes eller gøres løsere,
 7. **`loadGeo` findes på kredsen,** men er dens egen og henter kun personens steder.
 
 ## Kræver projektejerens ja
+
+Kun punkt 1 og 2 er en afgørelse; 3-5 er til orientering.
 
 1. **To nye funktioner, gæster kan kalde.** Samme oplysninger som i dag, men en ny indgang.
 2. **Første klik fra en personside til stamtræ eller søgning venter** på den fulde model (ca. 2 s på telefon). I dag er den hentet i forvejen, og
