@@ -243,7 +243,7 @@ it('viser, hvor navnet stadig står i ændringsloggen, med uddrag, person og for
   expect(screen.getByText(/Påstande, felt vaerdi_tekst · 2 ændringer · senest 1\.12\.2026/)).toBeTruthy();
   expect(screen.getByText(/kun en del af navnet eller et tidligere navn, kan være en anden person/)).toBeTruthy();
   expect(screen.getByText(/Der er søgt efter: Rå profil, Rå Gammelnavn/)).toBeTruthy();
-  expect(screen.getByText(/finder ikke fornavne uden slægtsnavn, kun nogle af fornavnene, en titel midt i navnet, stavevarianter eller omskrivninger som »hans enke«/)).toBeTruthy();
+  expect(screen.getByText(/finder ikke fornavne uden slægtsnavn, kun nogle af fornavnene, en titel midt i navnet, forbogstaver, stavevarianter eller omskrivninger som »hans enke«/)).toBeTruthy();
 });
 it('siger til, når kun de første fund vises', async () => {
   setup(preview(), undefined, vi.fn().mockResolvedValue({ soegt: true, navne: ['Rå profil'], antal: 250, fund: [fund()] }));
@@ -368,7 +368,7 @@ it('rensning: en database uden rensningen viser kun fundene', async () => {
 it('rensning: en overskrift mister kun navnet og kan stadig fortrydes', async () => {
   rensSetup(medFund([rensFund({ tabel: 'change_set', felt: 'summary', sletning_af_person: true })]));
   fireEvent.click((await flueben())[0]!); fireEvent.click(screen.getByRole('button', { name: 'Fjern teksten 1 sted' }));
-  expect(screen.getByText(/Navnet fjernes for altid fra 1 overskrift/).closest('p')!.textContent).toMatch(/kan stadig fortrydes/);
+  expect(screen.getByText(/Navnet fjernes for altid fra 1 overskrift/).closest('p')!.textContent).toMatch(/hindrer ikke i sig selv/);
   expect(screen.queryByText(/kan ikke fortrydes bagefter/)).toBeNull(); expect(screen.queryByText(/sletningen af en anden person/)).toBeNull();
 });
 it('rensning: tabt svar og fejlet forhåndsvisning lover ikke en hentet liste, og sletning er spærret', async () => {
@@ -376,4 +376,9 @@ it('rensning: tabt svar og fejlet forhåndsvisning lover ikke en hentet liste, o
   await flueben(); p.loadPreview.mockRejectedValue(new Error('57014'));
   await vaelgOgBekraeft(); await screen.findByRole('button', { name: 'Hent ny forhåndsvisning' });
   expect(document.body.textContent).not.toMatch(/er hentet igen/); expect(button().disabled).toBe(true);
+});
+it.each([true, false])('et renset eget navn må ikke ligne »ikke fundet« (soegt=%s)', async (soegt) => {
+  rensSetup(medFund([], { soegt, navne: soegt ? ['Rå Nyt'] : [], navn_renset: true }));
+  expect(await screen.findByText(/Et af personens egne navne er tidligere fjernet fra loggen/)).toBeTruthy();
+  expect(screen.queryByText(/ikke har både et fornavn og et slægtsnavn/)).toBeNull();
 });

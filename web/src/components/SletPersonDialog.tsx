@@ -25,6 +25,8 @@ type Props = {
   // Review 37 P5: filoprydningen alene, når profilen allerede er væk (tabt svar efter sletningen).
   oprydningHelt?: () => Promise<PurgeResult>;
   loadPurgePreview?: (id: string) => Promise<PurgePreview>;
+  // #783: personen er allerede slettet fortrydeligt, og sletningen kan ikke genskabes. Åbn den fulde sletning med det samme.
+  direkteHelt?: boolean;
   onHeltSlettet: () => void;
   onClose: () => void;
 };
@@ -32,7 +34,7 @@ type Props = {
 const knap = { fontSize: 13.5, fontWeight: 600, borderRadius: 9, padding: '10px 16px', cursor: 'pointer' } as const;
 
 export function SletPersonDialog({ personId, navn, dryRun, role, loadPreview = fetchSletPreview, sletFortrydeligt,
-  executeHelt, rensHelt, oprydningHelt, loadPurgePreview, onHeltSlettet, onClose }: Props) {
+  executeHelt, rensHelt, oprydningHelt, direkteHelt = false, loadPurgePreview, onHeltSlettet, onClose }: Props) {
   const redaktion = role === 'redaktion';
   const [preview, setPreview] = useState<SletPreview | null>(null);
   const [previewFejl, setPreviewFejl] = useState('');
@@ -42,17 +44,17 @@ export function SletPersonDialog({ personId, navn, dryRun, role, loadPreview = f
   const [fejl, setFejl] = useState('');
   // Status ændret mellem forhåndsvisning og klik: databasen kræver nu den fulde sletning.
   const [raceAarsag, setRaceAarsag] = useState<SletAarsag | null>(null);
-  const [helt, setHelt] = useState<{ grund: 'valgt' } | { grund: 'paakraevet'; aarsag: SletAarsag } | null>(null);
+  const [helt, setHelt] = useState<{ grund: 'valgt' } | { grund: 'paakraevet'; aarsag: SletAarsag } | null>(direkteHelt ? { grund: 'valgt' } : null);
   const writing = useRef(false);
 
   useEffect(() => {
-    if (!redaktion) return; // forhåndsvisningen er kun for redaktionen; andre sender et forslag
+    if (!redaktion || direkteHelt) return; // forhåndsvisningen er kun for redaktionen; andre sender et forslag
     let active = true;
     setPreview(null); setPreviewFejl('');
     loadPreview(personId).then((p) => { if (active) setPreview(p); })
       .catch((e: unknown) => { if (active) setPreviewFejl(oversaetFejl(String((e as Error)?.message ?? e))); });
     return () => { active = false; };
-  }, [personId, loadPreview, redaktion, revision]);
+  }, [personId, loadPreview, redaktion, revision, direkteHelt]);
 
   // Den fulde sletning: påkrævet (personen er ikke offentlig) eller valgt af redaktøren.
   const heltAarsag: SletAarsag | null = helt?.grund === 'paakraevet' ? helt.aarsag
@@ -72,7 +74,7 @@ export function SletPersonDialog({ personId, navn, dryRun, role, loadPreview = f
             <p style={{ margin: '6px 0 0' }}>Den fulde sletning fjerner personen, dens oplysninger, historik og filer. Den kan ikke fortrydes.</p>
           </div>
         : <div data-testid="slet-helt-valgt" style={{ background: T.dangerTint, borderRadius: 11, padding: '12px 14px', margin: '8px 0 12px' }}>
-            <p style={{ margin: 0 }}>Du har valgt den fulde sletning (GDPR): personen, dens oplysninger, historik og filer slettes, og det kan ikke fortrydes. Vil du hellere kunne fortryde, så luk og vælg »Slet (kan fortrydes)«.</p>
+            <p style={{ margin: 0 }}>Du har valgt den fulde sletning (GDPR): personen, dens oplysninger, historik og filer slettes, og det kan ikke fortrydes.{!direkteHelt && ' Vil du hellere kunne fortryde, så luk og vælg »Slet (kan fortrydes)«.'}</p>
           </div>} />;
   }
 

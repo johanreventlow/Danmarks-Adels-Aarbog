@@ -5580,7 +5580,7 @@ ROLLBACK;
 -- Uden et navn på mindst to ord kan der ikke søges; det må ikke ligne »ingen fund«.
 BEGIN;
 INSERT INTO public.person(koen) VALUES ('ukendt') RETURNING id AS nl_uden \gset
-SELECT pg_temp.nl_assert(public.red_person_navn_i_log(:nl_uden)='{"soegt": false, "navne": [], "antal": 0, "rensbare": 0, "delt_navn": false, "fund": []}','person uden navn') \g /dev/null
+SELECT pg_temp.nl_assert(public.red_person_navn_i_log(:nl_uden)='{"soegt": false, "navne": [], "antal": 0, "rensbare": 0, "delt_navn": false, "navn_renset": false, "fund": []}','person uden navn') \g /dev/null
 ROLLBACK;
 SET request.jwt.claim.sub='00000000-0000-4000-8000-0000000000ff';
 SELECT pg_temp.nl_afvist('SELECT public.red_person_navn_i_log(purge_test.id(''tredje''))','Kun redaktion','en bruger uden rolle') \g /dev/null
@@ -5674,6 +5674,7 @@ BEGIN
   PERFORM purge_test.hist_event(purge_test.saet(),900001,'import_korrektion','INSERT',NULL,'{"id":990000805,"importeret":{"value":"Rasmus Viggo Rensesen"}}');
   -- En feed-nøgle rummer en andens id og renses aldrig.
   PERFORM purge_test.hist_event(purge_test.saet(),900002,'feed_pin','DELETE','{"id":990000809,"kort_noegle":"embede:990000802:enke efter Rasmus Viggo Rensesen:1700"}',NULL);
+  PERFORM purge_test.hist_event(purge_test.saet(),900003,'person_external_id','DELETE','{"person_id":990000802,"source_id":990000810,"record_key":"Rasmus Viggo Rensesen 1700"}',NULL);
   -- Publiceringshistorik: den levende tekst findes ikke, men udgivelsen har gemt navnet.
   v_cs:=pg_temp.nr_saet('red_upsert_narrativ','narrativ','person',v_a);
   PERFORM purge_test.hist_event(v_cs,1,'narrative','UPDATE','{"id":990000806,"tekst":"Gift med Rasmus Viggo Rensesen."}','{"id":990000806,"tekst":"Gift."}');
@@ -5718,6 +5719,7 @@ BEGIN
     ORDER BY n LIMIT (v->>'rensbare')::int) y),'de rensbare først');
   PERFORM pg_temp.nr_assert((pg_temp.nr_fund(v_r,'assertion',990000804,'vaerdi_tekst')->>'sletning_af_person')::boolean,'en ældre sletning af en anden person');
   PERFORM pg_temp.nr_assert(NOT (pg_temp.nr_fund(v_r,'assertion',purge_test.id('nr_titel'),'vaerdi_tekst')->>'sletning_af_person')::boolean,'ikke en personsletning');
+  PERFORM pg_temp.nr_assert((SELECT f->>'grund'='staar_i_databasen' FROM jsonb_array_elements(v->'fund') f WHERE f->>'tabel'='person_external_id' AND f->>'felt'='record_key'),'importnøglen');
   PERFORM pg_temp.nr_assert(NOT (v->>'delt_navn')::boolean,'navnet er ikke delt');
   UPDATE public.person SET visning_fuldt_navn='rasmus  viggo RENSESEN' WHERE id=v_a;
   PERFORM pg_temp.nr_assert((public.red_person_navn_i_log(v_r)->>'delt_navn')::boolean,'en anden med samme fulde navn');
@@ -5740,6 +5742,16 @@ SELECT pg_temp.nr_afvist(format('SELECT public.red_rens_navn_i_log(-1,%L::text[]
 BEGIN;
 SELECT set_config('app.change_set_id',purge_test.id('nr_andet')::text,true) \g /dev/null
 SELECT pg_temp.nr_afvist(format('SELECT public.red_rens_navn_i_log(%s,%L::text[])',purge_test.id('nr_r'),ARRAY['x']),'RENS_FREMMED_CHANGE_SET','åbent sæt') \g /dev/null
+ROLLBACK;
+-- Er der kommet en sletning til på stedet siden søgningen, gælder det gamle valg ikke. En fortrudt sletning giver ingen advarsel.
+BEGIN;
+SELECT pg_temp.nr_sted('assertion',purge_test.id('nr_titel'),'vaerdi_tekst') AS nr_gammelt \gset
+SELECT pg_temp.nr_saet('red_slet_person','Slettede person','person',990000802) AS nr_nyt \gset
+SELECT purge_test.hist_event(:nr_nyt,1,'assertion','DELETE',jsonb_build_object('id',purge_test.id('nr_titel'),'vaerdi_tekst','enke efter Rasmus Viggo Rensesen'),NULL) \g /dev/null
+SELECT pg_temp.nr_assert((pg_temp.nr_fund(purge_test.id('nr_r'),'assertion',purge_test.id('nr_titel'),'vaerdi_tekst')->>'sletning_af_person')::boolean,'den nye sletning ses') \g /dev/null
+SELECT pg_temp.nr_afvist(format('SELECT public.red_rens_navn_i_log(%s,%L::text[])',purge_test.id('nr_r'),ARRAY[:'nr_gammelt']),'RENS_STED_AENDRET','et gammelt valg') \g /dev/null
+INSERT INTO public.change_set(operation,summary,reverterer_id) VALUES ('fortryd','Fortrød',:nr_nyt);
+SELECT pg_temp.nr_assert(NOT (pg_temp.nr_fund(purge_test.id('nr_r'),'assertion',purge_test.id('nr_titel'),'vaerdi_tekst')->>'sletning_af_person')::boolean,'en fortrudt sletning') \g /dev/null
 ROLLBACK;
 -- Slutkontrollen: skriver noget navnet tilbage, rulles alt tilbage.
 CREATE FUNCTION public.nr_modvilje() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.foer:=OLD.foer; NEW.efter:=OLD.efter; RETURN NEW; END $$;
@@ -5808,6 +5820,7 @@ BEGIN;
 INSERT INTO public.person(id,koen) OVERRIDING SYSTEM VALUE VALUES (990000802,'ukendt');
 SELECT pg_temp.nr_assert(NOT public.red_person_navn_i_log(990000802)->'navne' @> '["[tekst fjernet]"]'
   AND (SELECT count(*) FROM jsonb_array_elements(public.red_person_navn_i_log(990000802)->'fund') f WHERE strpos(f->>'uddrag','fjernet')>0)=0,'pladsholderen søges ikke') \g /dev/null
+SELECT pg_temp.nr_assert((public.red_person_navn_i_log(990000802)->>'navn_renset')::boolean,'et renset eget navn meldes') \g /dev/null
 ROLLBACK;
 -- En ny narrativpost får ingen fts, og den levende kolonne virker stadig.
 BEGIN;
@@ -5829,7 +5842,8 @@ BEGIN
   PERFORM pg_temp.nr_assert(jsonb_array_length(v->'fund')=200 AND (v->>'antal')::int>230,'loftet');
   PERFORM pg_temp.nr_assert((SELECT count(*) FROM jsonb_array_elements(v->'fund') f WHERE f->>'grund' IS NULL)=(v->>'rensbare')::int AND (v->>'rensbare')::int>0,'de rensbare er alle med');
   PERFORM purge_test.hist_event(v_cs,1000+g,'note','DELETE',jsonb_build_object('id',990200000+g,'indhold','Rasmus Viggo Rensesen'),NULL) FROM generate_series(1,230) g;
-  v:=public.red_rens_navn_i_log(v_r,ARRAY(SELECT jsonb_build_array('note',jsonb_build_object('id',990200000+g),'indhold')::text FROM generate_series(31,230) g));
+  v:=public.red_rens_navn_i_log(v_r,ARRAY(SELECT jsonb_build_array('note',ce.row_pk,'indhold',ce.id)::text FROM public.change_event ce
+    WHERE ce.tabel='note' AND (ce.row_pk->>'id')::bigint BETWEEN 990200031 AND 990200230));
   PERFORM pg_temp.nr_assert(v->>'steder'='200' AND (SELECT count(*) FROM public.change_event WHERE tabel='note' AND foer->>'indhold'='[tekst fjernet]')=200,'200 steder');
 END $t$;
 ROLLBACK;

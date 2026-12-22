@@ -77399,7 +77399,7 @@ END $$;
 -- fund returneres (fulde navne først, så de nyeste); antal er alle. Det, sletningen selv fjerner, er ikke med.
 -- Navnene, der søges på (se ovenfor): fulde (sikre) og korte (kan være en anden person).
 CREATE OR REPLACE FUNCTION private.navn_i_log_navne(p_person_id bigint)
-RETURNS TABLE(fulde text[], korte text[]) LANGUAGE sql STABLE SET search_path = pg_catalog, public, private SET jit = off AS $navn_i_log$
+RETURNS TABLE(fulde text[], korte text[], renset boolean) LANGUAGE sql STABLE SET search_path = pg_catalog, public, private SET jit = off AS $navn_i_log$
   WITH navnefakta AS (
     SELECT f.id::text AS id, f.faktatype FROM public.fact f
      WHERE f.subjekt_type = 'person' AND f.subjekt_id = p_person_id AND f.faktatype IN ('navn', 'fødenavn')
@@ -77458,7 +77458,8 @@ RETURNS TABLE(fulde text[], korte text[]) LANGUAGE sql STABLE SET search_path = 
     INTERSECT SELECT fornavne || ' ' || efternavn FROM alle
     EXCEPT SELECT navn FROM som_staar)
   SELECT ARRAY(SELECT navn FROM fuld ORDER BY navn COLLATE "C"),
-         ARRAY(SELECT navn FROM kort EXCEPT SELECT navn FROM fuld ORDER BY 1);
+         ARRAY(SELECT navn FROM kort EXCEPT SELECT navn FROM fuld ORDER BY 1),
+         EXISTS (SELECT 1 FROM raa WHERE strpos(navn, '[tekst fjernet]') > 0);
 $navn_i_log$;
 
 -- En logværdi som almindelig tekst. Et indlejret objekt læses som JSON-tekst: et skrevet linjeskift og et escapet anførselstegn
@@ -77493,8 +77494,8 @@ BEGIN
      CROSS JOIN LATERAL private.navn_i_log_traef(private.navn_i_log_tekst(s.j), p_navne)) THEN
     RETURN 'publiceringshistorik';
   END IF;
-  -- kort_noegle rummer andres id'er, som den fulde sletning finder deres poster med.
-  IF p_objekt OR p_pk ? p_felt OR (p_tabel, p_felt) = ('feed_pin', 'kort_noegle')
+  -- Den fulde sletning finder andres poster med kort_noegle og record_key.
+  IF p_objekt OR p_pk ? p_felt OR (p_tabel, p_felt) IN (('feed_pin', 'kort_noegle'), ('person_external_id', 'record_key'))
      OR NOT EXISTS (SELECT 1 FROM public.version_pk_registry r WHERE r.tabel = p_tabel AND p_pk ?& r.pk_cols) THEN
     RETURN 'staar_i_databasen';
   END IF;
@@ -77509,8 +77510,8 @@ BEGIN
     ELSE 'staar_i_databasen' END;
 END $$;
 
--- Alle fund uden loft, ét pr. (tabel, række, felt). sted er stedets nøgle i red_rens_navn_i_log; sletning: et af sættene er den
--- fortrydelige sletning af en anden person, som så ikke længere kan fortrydes.
+-- Alle fund uden loft, ét pr. (tabel, række, felt). sted er stedets nøgle i red_rens_navn_i_log. Den rummer den seneste logpost med navnet,
+-- så et valg ikke gælder ændringer, redaktøren ikke har set. sletning: et af sættene er en anden persons sletning, der ikke er fortrudt.
 CREATE OR REPLACE FUNCTION private.navn_i_log_steder(p_person_id bigint, p_fulde text[], p_korte text[])
 RETURNS TABLE(sted text, tabel text, row_pk jsonb, felt text, poster bigint, fuldt boolean, seneste timestamptz, saet bigint, j jsonb,
               uddrag text, sletning boolean, grund text)
@@ -77553,10 +77554,11 @@ BEGIN
            (array_agg(CASE WHEN t.pos > 61 THEN '…' ELSE '' END || substr(t.tekst, greatest(t.pos - 60, 1), least(t.pos - 1, 60) + t.laengde + 60)
                       || CASE WHEN length(t.tekst) >= t.pos + t.laengde + 60 THEN '…' ELSE '' END
                       ORDER BY t.ord > cardinality(p_fulde), t.change_set_id DESC, t.id DESC))[1] AS uddrag,
-           bool_or(t.operation = 'red_slet_person') AS sletning, bool_or(t.objekt) AS objekt
+           bool_or(t.operation = 'red_slet_person' AND NOT EXISTS (SELECT 1 FROM public.change_set r WHERE r.reverterer_id = t.change_set_id)) AS sletning,
+           max(t.id) AS sidste, bool_or(t.objekt) AS objekt
       FROM traef t GROUP BY t.tabel, t.row_pk, t.felt
   )
-  SELECT jsonb_build_array(s.tabel, s.row_pk, s.felt)::text, s.tabel, s.row_pk, s.felt, s.poster, s.fuldt, s.seneste, s.saet, s.j, s.uddrag, s.sletning,
+  SELECT jsonb_build_array(s.tabel, s.row_pk, s.felt, s.sidste)::text, s.tabel, s.row_pk, s.felt, s.poster, s.fuldt, s.seneste, s.saet, s.j, s.uddrag, s.sletning,
          private.navn_i_log_grund(s.tabel, s.row_pk, s.felt, v_navne, s.objekt)
     FROM steder s;
 END
@@ -77566,13 +77568,13 @@ REVOKE ALL ON FUNCTION private.navn_i_log_navne(bigint), private.navn_i_log_teks
 
 CREATE OR REPLACE FUNCTION public.red_person_navn_i_log(p_person_id bigint)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private SET jit = off AS $navn_i_log$
-DECLARE v_fulde text[]; v_korte text[]; v_fund jsonb; v_antal bigint; v_rensbare bigint; v_delt boolean;
+DECLARE v_fulde text[]; v_korte text[]; v_fund jsonb; v_antal bigint; v_rensbare bigint; v_delt boolean; v_renset boolean;
 BEGIN
   IF public.current_rolle() IS DISTINCT FROM 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
   IF NOT private.person_purge_findes(p_person_id) THEN RAISE EXCEPTION 'PURGE_FINDES_IKKE'; END IF;
-  SELECT n.fulde, n.korte INTO v_fulde, v_korte FROM private.navn_i_log_navne(p_person_id) n;
+  SELECT n.fulde, n.korte, n.renset INTO v_fulde, v_korte, v_renset FROM private.navn_i_log_navne(p_person_id) n;
   IF cardinality(v_fulde || v_korte) = 0 THEN
-    RETURN jsonb_build_object('soegt', false, 'navne', '[]'::jsonb, 'antal', 0, 'rensbare', 0, 'delt_navn', false, 'fund', '[]'::jsonb);
+    RETURN jsonb_build_object('soegt', false, 'navne', '[]'::jsonb, 'antal', 0, 'rensbare', 0, 'delt_navn', false, 'navn_renset', v_renset, 'fund', '[]'::jsonb);
   END IF;
   -- Hedder en anden person det samme, er et fuldt fund heller ikke sikkert. Samme person i en anden udgave (samme_som) tæller ikke.
   -- Et længere navn, som navnet indgår i (»… Lund-Eksempel«), er heller ikke sikkert.
@@ -77609,7 +77611,7 @@ BEGIN
         UNION ALL SELECT 4, u.cs_type, u.cs_id) x
        WHERE x.type IS NOT NULL AND x.id IS NOT NULL ORDER BY x.nr LIMIT 1) e ON true;
   RETURN jsonb_build_object('soegt', true, 'navne', to_jsonb(v_fulde || v_korte), 'antal', v_antal, 'rensbare', v_rensbare,
-    'delt_navn', v_delt, 'fund', v_fund);
+    'delt_navn', v_delt, 'navn_renset', v_renset, 'fund', v_fund);
 END
 $navn_i_log$;
 REVOKE ALL ON FUNCTION public.red_person_navn_i_log(bigint) FROM PUBLIC,anon,authenticated,service_role;

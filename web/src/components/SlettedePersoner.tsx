@@ -12,8 +12,11 @@ type Props = {
   load?: (limit: number) => Promise<SlettetPerson[]>;
   // Fortryd ét ændringssæt (force: overskriv nyere ændringer). Returnerer om det kun var dry-run; kaster ved fejl.
   fortryd: (r: SlettetPerson, opts?: { force?: boolean }) => Promise<{ dryRun: boolean }>;
+  // #783: en renset sletning kan ikke genskabes; her er vejen til den fulde sletning.
+  sletHelt?: (r: SlettetPerson) => void;
   revision?: number;
 };
+const RENSET = 'Kan ikke genskabes: en tekst er fjernet fra loggen.';
 
 // Review 37 R37P11-1 (ceremoni 2): listen hentes 100 ad gangen op til databasens loft (red_slettede_personer: 500).
 const SIDE = 100;
@@ -24,7 +27,7 @@ const naar = (iso: string) => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('da-DK', { dateStyle: 'medium', timeStyle: 'short' });
 };
 
-export function SlettedePersoner({ role, dryRun, load = fetchSlettedePersoner, fortryd, revision = 0 }: Props) {
+export function SlettedePersoner({ role, dryRun, load = fetchSlettedePersoner, fortryd, sletHelt, revision = 0 }: Props) {
   const [rows, setRows] = useState<SlettetPerson[] | null>(null);
   const [fejl, setFejl] = useState('');
   const [genhent, setGenhent] = useState(0);
@@ -70,7 +73,7 @@ export function SlettedePersoner({ role, dryRun, load = fetchSlettedePersoner, f
       const raw = String((e as Error)?.message ?? e);
       // Nyere ændringer rører samme data: tilbyd tvangsvalget som i historikpanelet (HistorikPanel.tsx).
       if (!force && erFortrydKonflikt(raw)) setKonfliktId(r.changeSetId);
-      else setRowFejl((f) => ({ ...f, [r.changeSetId]: raw.includes('FORTRYD_RENSET') ? 'Kan ikke genskabes: en tekst er fjernet fra loggen.' : fortrydFejlTekst({ message: raw, code: (e as { code?: string }).code }) }));
+      else setRowFejl((f) => ({ ...f, [r.changeSetId]: raw.includes('FORTRYD_RENSET') ? RENSET : fortrydFejlTekst({ message: raw, code: (e as { code?: string }).code }) }));
     } finally { writing.current = false; setBusy(null); }
   };
 
@@ -99,6 +102,8 @@ export function SlettedePersoner({ role, dryRun, load = fetchSlettedePersoner, f
             {busy === r.changeSetId ? 'Fortryder…' : 'Fortryd sletning'}
           </button>
           {rowFejl[r.changeSetId] && <p role="alert" style={{ color: T.danger, margin: '6px 0 0', textAlign: 'left' }}>{rowFejl[r.changeSetId]}</p>}
+          {sletHelt && rowFejl[r.changeSetId] === RENSET && <button type="button" onClick={() => sletHelt(r)}
+            aria-label={`Slet helt: person ${r.personId}`} style={{ fontSize: 13, borderRadius: 8, padding: '6px 12px', border: `1px solid ${T.danger}`, background: T.surfaceRaised, color: T.danger, marginTop: 6 }}>Slet helt…</button>}
           {konfliktId === r.changeSetId && <div role="alert" style={{ margin: '6px 0 0', textAlign: 'left' }}>
             <p style={{ margin: '0 0 6px' }}>Nyere ændring rører samme data — fortrydes der alligevel, overskrives den.</p>
             <button type="button" disabled={busy !== null} onClick={() => udfoer(r, true)}

@@ -93,16 +93,18 @@ function NavnILogAfsnit({ t, igen, rens }: { t: NavnILogTilstand; igen: () => vo
     <p>Ændringsloggen kunne ikke gennemsøges, så navnet kan stadig stå i gamle tekster om andre. Du kan slette alligevel, men så kan navnet ikke søges frem bagefter.</p>
     <button type="button" onClick={igen}>Søg igen</button>
   </>;
-  const { soegt, navne, antal, fund, delt_navn: deltNavn } = t.svar;
+  const { soegt, navne, antal, fund, delt_navn: deltNavn, navn_renset: navnRenset } = t.svar;
+  const rensetNavn = navnRenset && <p>Et af personens egne navne er tidligere fjernet fra loggen, så der er ikke søgt på det. Det kan stadig stå i gamle tekster om andre.</p>;
   const kanRenses = (f: NavnILogFund): f is NavnILogFund & { sted: string } => rens !== null && f.sted !== undefined && f.grund === null;
   const valgteFund = fund.filter((f) => f.sted !== undefined && rens?.valgte.has(f.sted));
   const overskrifter = valgteFund.filter((f) => f.tabel === 'change_set').length;
   const tekster = valgteFund.length - overskrifter;
   const andresSletning = valgteFund.some((f) => f.sletning_af_person && f.tabel !== 'change_set');
-  if (!soegt) return <p>Der er ikke søgt i ændringsloggen, fordi profilen ikke har både et fornavn og et slægtsnavn. Navnet kan stadig stå i gamle tekster om andre.</p>;
+  if (!soegt) return navnRenset ? <><p>Der er ikke søgt i ændringsloggen.</p>{rensetNavn}</> : <p>Der er ikke søgt i ændringsloggen, fordi profilen ikke har både et fornavn og et slægtsnavn. Navnet kan stadig stå i gamle tekster om andre.</p>;
   return <>
     {antal === 0 ? <p>Navnet blev ikke fundet i ændringsloggens tekster om andre.</p>
       : <p><b>Navnet står stadig {antal} {antal === 1 ? 'sted' : 'steder'} i ændringsloggen, også efter sletningen.</b></p>}
+    {rensetNavn}
     {fund.length < antal && <p>Her vises de første {fund.length} af {antal}.</p>}
     {fund.length > 0 && <ul>{fund.map((f) => <li key={f.sted ?? `${f.tabel}-${JSON.stringify(f.pk)}-${f.felt}`} style={{ marginBottom: 8 }}>
       {kanRenses(f)
@@ -123,15 +125,15 @@ function NavnILogAfsnit({ t, igen, rens }: { t: NavnILogTilstand; igen: () => vo
       {!bekraeft && <button type="button" disabled={rens.laast || antalValgte === 0} onClick={() => setBekraeft(true)}>
         {antalValgte === 0 ? 'Fjern teksten på de valgte steder' : `Fjern teksten ${steder(antalValgte)}`}</button>}
       {bekraeft && <div role="group" aria-label="Bekræft fjernelsen" style={{ border: `1px solid ${T.line}`, padding: 12 }}>
-        {tekster > 0 && <p><b>Teksten fjernes for altid fra loggen {steder(tekster)}.</b> De ændringer, den hører til, kan ikke fortrydes bagefter. Ældre udgaver af samme tekst med navnet eller en del af det fjernes også, selv om kun den nyeste vises her.</p>}
-        {overskrifter > 0 && <p><b>Navnet fjernes for altid fra {overskrifter} {overskrifter === 1 ? 'overskrift' : 'overskrifter'}.</b> Resten af overskriften bliver stående, og ændringen kan stadig fortrydes.</p>}
+        {tekster > 0 && <p><b>Teksten fjernes for altid fra loggen {steder(tekster)}.</b> De ændringer, den hører til, kan ikke fortrydes bagefter. Ældre udgaver af samme tekst fjernes også, hvis et af de navne, der er søgt efter, står i dem. Kun ét uddrag vises her.</p>}
+        {overskrifter > 0 && <p><b>Navnet fjernes for altid fra {overskrifter} {overskrifter === 1 ? 'overskrift' : 'overskrifter'}.</b> Resten af overskriften bliver stående. Det hindrer ikke i sig selv, at ændringen fortrydes.</p>}
         {andresSletning && <p>Et af stederne hører til sletningen af en anden person. Den person kan så ikke genskabes.</p>}
         <button type="button" disabled={rens.laast} onClick={() => setBekraeft(false)}>Annullér</button>{' '}
         <button type="button" disabled={rens.laast} onClick={rens.udfoer}>Ja, fjern teksten</button>
       </div>}
       <p style={{ fontSize: 12.5 }}>Kun ændringsloggen renses. Navnet kan også stå i biografiernes udgivelseshistorik, i originalen til rettede læsefejl, i kopier fra en fortrudt import og i sikkerhedskopier i op til 90 dage.</p>
     </>}
-    <p style={{ fontSize: 12.5 }}>Der er søgt efter: {navne.join(', ')}. Søgningen finder ikke fornavne uden slægtsnavn, kun nogle af fornavnene, en titel midt i navnet, stavevarianter eller omskrivninger som »hans enke«, så den er ikke en garanti.</p>
+    <p style={{ fontSize: 12.5 }}>Der er søgt efter: {navne.join(', ')}. Søgningen finder ikke fornavne uden slægtsnavn, kun nogle af fornavnene, en titel midt i navnet, forbogstaver, stavevarianter eller omskrivninger som »hans enke«, så den er ikke en garanti. En tidligere eller slettet person kan have haft samme navn, uden at det er nævnt ved fundet.</p>
   </>;
 }
 

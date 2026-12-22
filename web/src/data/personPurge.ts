@@ -32,7 +32,7 @@ export type RensGrund = 'publiceringshistorik' | 'bogens_tekst' | 'slet_oplysnin
 export type NavnILogFund = { sted?: string; grund?: RensGrund | null; sletning_af_person?: boolean; tabel: string; pk: Record<string, unknown>; felt: string; match: 'fuldt' | 'kort'; antal: number;
   seneste: string; change_set_id: number | string; subjekt_type: string | null; subjekt_id: number | string | null;
   subjekt_navn: string | null; uddrag: string };
-export type NavnILog = { soegt: boolean; navne: string[]; antal: number; rensbare?: number; delt_navn?: boolean; fund: NavnILogFund[] };
+export type NavnILog = { soegt: boolean; navne: string[]; antal: number; rensbare?: number; delt_navn?: boolean; navn_renset?: boolean; fund: NavnILogFund[] };
 type SubmitFn = (c: Change, o: { dryRun: boolean; role?: string }) => Promise<{ dryRun: boolean; result?: unknown }>;
 type RemoveResult = { data: { name: string }[] | null; error: { message: string } | null };
 export type PurgeStorageDeps = {

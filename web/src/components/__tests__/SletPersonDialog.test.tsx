@@ -159,3 +159,11 @@ it('rensningen af ændringsloggen (#783) når frem til den fulde sletning', asyn
   fireEvent.click(screen.getByRole('button', { name: 'Fjern teksten 1 sted' })); fireEvent.click(screen.getByRole('button', { name: 'Ja, fjern teksten' }));
   await waitFor(() => expect(rensHelt).toHaveBeenCalledWith({ personId: '1791', steder: ['s'], dryRun: true }));
 });
+
+it('direkteHelt (#783): en renset, slettet person går lige til den fulde sletning uden den almindelige forhåndsvisning', async () => {
+  const loadPreview = vi.fn();
+  render(<SletPersonDialog personId="1791" navn="Testperson" dryRun={false} role="redaktion" direkteHelt loadPreview={loadPreview}
+    sletFortrydeligt={vi.fn()} executeHelt={vi.fn()} loadPurgePreview={() => Promise.resolve(purgePreview)} onHeltSlettet={vi.fn()} onClose={vi.fn()} />);
+  await screen.findByLabelText('Personens id');
+  expect(loadPreview).not.toHaveBeenCalled(); expect(screen.queryByText(/Vil du hellere kunne fortryde/)).toBeNull();
+});
