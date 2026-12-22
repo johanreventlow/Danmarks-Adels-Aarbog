@@ -253,6 +253,7 @@ Regler:
 
 > **Afløst 2026-12-22:** #784 er rettet, og parameteren `historieMedKilder` er fjernet. En slettet historie med kilder kan
 > fortrydes.
+
 - `red_relation_oprindelse: web('mobilen følger i #781')` tilføjes i `paritet.test.ts`.
 
 - [ ] **Step 1: Tests:** de fire oprindelser; 501 relationer → 2 kald; fejl i bid 2 → kun dens rækker `'ukendt'`; `traek_tilbage_spoerger` (Annullér → 0 kald; bekræft → `red_slet_relation` med id'et); databasens `RELATION_BOGENS_UDSAGN` vises på dansk, og rækken bliver; `rg "endnu ikke fortrydes" web/src` giver intet.

@@ -16,8 +16,6 @@ Ingen databaseændring. Kommer på web, når PR'en er merget. Mobilen følger i 
   slettes.
 - **Prøvet** med browsertest mod en efterlignet database. Prøven mod den rigtige database gør projektejeren på PR'ens
   testudgave før merge.
-- Kendt: redaktionen er lavet til en bred skærm. På en telefonbredde (390 px) løber topbjælken ud over siden, og kontakten
-  ligger uden for billedet.
 
 ## 2026-12-22 — Læseren får besked, når oplysninger ikke kunne hentes (#444 §3)
 
