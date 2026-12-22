@@ -360,6 +360,29 @@ test('genforsøg efter en fejl siger »henter«, også når der allerede er punk
   expect(screen.queryByText('kortfejl')).toBeNull();
 });
 
+test('rolleopslaget fejler, og »Prøv igen« lykkes for samme bruger: den nye model henter selv stederne', async () => {
+  window.history.replaceState({}, '', '/person/1');
+  mocks.currentSession.mockResolvedValue({ email: 'r@example.test', role: 'redaktion', userId: 'u1' });
+  const loadGeo: ReturnType<typeof vi.fn>[] = [];
+  mocks.loadModel.mockImplementation(async () => {
+    const hent = vi.fn(async () => ({ geo: { points: [{ id: 1 }], maerke: GEO_MAERKE }, fejl: false }));
+    loadGeo.push(hent); // som i produktion: hver model har sin egen loadGeo
+    return { ...lavModel(), loadGeo: hent };
+  });
+  render(<Folgesvend />);
+  await screen.findByText(/Personside 1: Hentet/);
+  fireEvent.click(screen.getByRole('button', { name: 'rul' }));
+  await screen.findByText(/geo landet/);
+  const foer = loadGeo.length;
+
+  mocks.currentSession.mockRejectedValueOnce(new Error('rolleopslag fejlede'));
+  await act(async () => { mocks.authLytter!('USER_UPDATED', 'u1'); });
+  fireEvent.click(await screen.findByRole('button', { name: 'Prøv igen' }));
+  await screen.findByText(/geo landet/);
+  expect(loadGeo.length).toBeGreaterThan(foer);
+  expect(loadGeo.at(-1)).toHaveBeenCalledTimes(1);
+});
+
 describe('billederne kommer efter teksten (R38-23)', () => {
   const billede = (id: string) => ({ media: [{ id }], mediaFejl: false });
   beforeEach(() => { window.history.replaceState({}, '', '/person/1'); });
