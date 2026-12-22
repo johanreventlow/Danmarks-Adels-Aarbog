@@ -376,7 +376,8 @@ test('stedets etiketter følger begivenhedens spænd og ejerens relation', () =>
     punkt({ kind: 'dåb', aar: [omtrentligPeriode] }), punkt({ kind: 'død' }),
     { ...gods, aar: [{ ...omtrentligPeriode, relationId: 'r1' }], aarUfuldstaendig: true },
   ];
-  const indhold = stedetsIndhold(stedsnoegle(gods), punkter, model, aux, valgtPeriode);
+  // Uden samletSted (ingen seglsfiltrering), så etiketlogikken for udaterede punkter prøves for sig.
+  const indhold = stedetsIndholdFraPunkter(punkter, model, aux, valgtPeriode);
   expect(indhold?.begivenheder[0].begivenheder.map((b) => b.etiket)).toEqual(['periode omtrentlig', 'uden årstal']);
   expect(indhold?.grupper[0]).toMatchObject({ ejere: { raekker: [
     { periode: '1710–1712', etiket: 'periode omtrentlig' }, { periode: '†', etiket: 'uden årstal' },
@@ -480,5 +481,35 @@ describe('kortSteder skyggeM', () => {
   });
   test('sted uden skyggeM får null', () => {
     expect(kortSteder(samlKortSteder([punkt()]), true)[0].skyggeM).toBeNull();
+  });
+});
+
+describe('arkets rækker = seglets tal (periode + »uden årstal«)', () => {
+  const periode = { fra: 1780, til: 1790 };
+  const foedsel = punkt({ kind: 'fødsel', personId: '1', year: 1783, aar: [{ fra: 1783, til: 1783, omtrentlig: false, relationId: null }] });
+  const udatereretDoed = punkt({ kind: 'død', personId: '2', year: null, aar: [] });
+  const udateretGods = { ...gods, aar: [] };
+
+  const antalRaekker = (punkter: GeoPoint[]) => {
+    const samling = samlKortSteder(punkter, { periode, visUdenAar: true });
+    const sted = samling.steder[0];
+    const indhold = stedetsIndholdFraPunkter(punkter, model, tomAux, periode, undefined, sted)!;
+    const raekker = indhold.begivenheder.length + indhold.vielser.length + indhold.grupper.filter((g) => g.art === 'gods').length;
+    return { segl: sted.antal, raekker, indhold };
+  };
+
+  test('en udateret død for en anden person på samme koordinat tæller ikke i arket, når seglet ikke tæller den', () => {
+    const { segl, raekker, indhold } = antalRaekker([foedsel, udatereretDoed]);
+    expect(segl).toBe(1);
+    expect(raekker).toBe(1);
+    expect(indhold.begivenheder.map((b) => b.personId)).toEqual(['1']);
+    expect(indhold.antalPersoner).toBe(1);
+  });
+
+  test('et udateret gods på samme koordinat tæller ikke i arket, når seglet ikke tæller det', () => {
+    const { segl, raekker, indhold } = antalRaekker([foedsel, udateretGods]);
+    expect(segl).toBe(1);
+    expect(raekker).toBe(1);
+    expect(indhold.grupper.filter((g) => g.art === 'gods')).toHaveLength(0);
   });
 });

@@ -266,11 +266,12 @@ export function livsrejseBegivenheder(punkt: GeoPoint, journey: GeoPoint[], pers
   return linje?.begivenheder.some((b) => b.sted.detalje?.trim()) ? linje.begivenheder : null;
 }
 
-// Hvilke vielser, der må stå i personlinjerne, afgøres af det samlede steds originaler (periodefilter og »uden årstal«) som på web.
-function vielserEfterOriginaler(punkter: SynligtPunkt[], samletSted?: KortStedSamlet): SynligtPunkt[] {
+// Arkets person-, vielses- og godsrækker bygges af det samlede steds originaler (periodefilter og »uden årstal«) som seglet
+// og webs boks, så antal rækker i arket = seglets tal.
+function efterOriginaler(punkter: SynligtPunkt[], samletSted?: KortStedSamlet): SynligtPunkt[] {
   if (!samletSted) return punkter;
   const originaler = new Set(samletSted.originaler);
-  return punkter.filter(({ punkt }) => punkt.kind !== 'vielse' || originaler.has(punkt));
+  return punkter.filter(({ punkt }) => originaler.has(punkt));
 }
 
 // `navn` (stedets navn fra kortets sted) er overskriften, når den er givet, så arket og tegnet er enige.
@@ -281,10 +282,11 @@ export function stedetsIndholdFraPunkter(
 ): StedIndhold | null {
   const punkter = points.flatMap((p) => synligtPunkt(p, model) ?? []);
   if (punkter.length === 0) return null;
-  const opsummeret = opsummer(punkter);
+  const raekkePunkter = efterOriginaler(punkter, samletSted);
+  const opsummeret = opsummer(raekkePunkter.length > 0 ? raekkePunkter : punkter);
   const { slags, personer, stednavne, godsnavne, omtrentlig } = opsummeret;
   const overskrift = navn ?? opsummeret.navn;
   const ogsaa = [...new Set([...godsnavne, ...stednavne])].filter((n) => n !== overskrift);
   return { overskrift, ogsaa, slags, antalPersoner: personer.size, omtrentlig,
-    grupper: stedGrupper(punkter, model, aux, periode), begivenheder: begivenhedLinjer(vielserEfterOriginaler(punkter, samletSted), periode), vielser: vielseRaekker(samletSted, model, periode, fokusPersonId) };
+    grupper: stedGrupper(raekkePunkter, model, aux, periode), begivenheder: begivenhedLinjer(raekkePunkter, periode), vielser: vielseRaekker(samletSted, model, periode, fokusPersonId) };
 }
