@@ -16574,3 +16574,37 @@ BEGIN
   RAISE NOTICE 'OK: steder-slet — red_slet_sted er lukket for anon og har stedwriternes vagter, låse, 7b-tjek og sin egen handling i historikken';
 END $verify_steder_slet$;
 -- END-VERIFY steder-slet
+
+-- BEGIN-VERIFY adgangsregel-622
+-- ===== De tre synlighedsregler genbruger deres plan (#622, R38-26) =====
+-- Reglernes indhold bevises i tests/sql/test-person-offentlig-gruppe.sql m.fl.; her sprog, ejerret og search_path, og at de tre
+-- kan køre: plpgsql slår først kroppens tabeller og funktioner op ved kaldet, så en manglende hjælpefunktion ville ellers
+-- først vise sig, når gæsterne læser. Kør derfor enheden i samme transaktion som blokkene i prod.
+DO $verify_adgangsregel_622$
+DECLARE v_f text; v_p pg_proc%ROWTYPE; v_t text; v_id bigint; v_svar boolean;
+BEGIN
+  FOREACH v_f IN ARRAY ARRAY['public.person_offentlig(bigint)','public.family_offentlig(bigint)','public.entitet_offentlig(text,bigint)'] LOOP
+    SELECT * INTO v_p FROM pg_proc WHERE oid=to_regprocedure(v_f);
+    IF v_p.oid IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: adgangsregel-622 — % mangler',v_f; END IF;
+    IF (SELECT lanname FROM pg_language WHERE oid=v_p.prolang)<>'plpgsql' THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: adgangsregel-622 — % skal være plpgsql; sql planlægges forfra for hver række',v_f;
+    END IF;
+    IF NOT v_p.prosecdef OR v_p.provolatile<>'s' OR v_p.proconfig IS DISTINCT FROM ARRAY['search_path=public'] THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: adgangsregel-622 — % skal være STABLE SECURITY DEFINER med search_path=public',v_f;
+    END IF;
+  END LOOP;
+  FOR v_t,v_id IN SELECT 'person',(SELECT min(id) FROM public.person) UNION ALL SELECT 'family',(SELECT min(family_id) FROM public.family_member)
+                  UNION ALL SELECT 'media',(SELECT min(id) FROM public.media) UNION ALL SELECT t,-1 FROM unnest(ARRAY['person','family','media']) t LOOP
+    v_svar := public.entitet_offentlig(v_t,v_id);
+    IF v_svar IS NULL OR (coalesce(v_id,-1)=-1 AND v_svar) THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: adgangsregel-622 — entitet_offentlig(%,%) gav %',v_t,v_id,v_svar;
+    END IF;
+  END LOOP;
+  IF public.entitet_offentlig('estate',1) IS NOT TRUE OR public.entitet_offentlig('ukendt',1) IS NOT FALSE
+     OR public.entitet_offentlig(NULL,1) IS NOT FALSE OR public.person_offentlig(NULL) IS NOT FALSE OR public.family_offentlig(NULL) IS NOT FALSE THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: adgangsregel-622 — en fast type, en ukendt type eller NULL får forkert svar';
+  END IF;
+  RAISE NOTICE 'OK: adgangsregel-622 — de tre synlighedsregler er plpgsql, STABLE og SECURITY DEFINER og kan køre';
+END
+$verify_adgangsregel_622$;
+-- END-VERIFY adgangsregel-622
