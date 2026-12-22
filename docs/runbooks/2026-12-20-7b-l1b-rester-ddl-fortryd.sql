@@ -5,22 +5,25 @@
 -- public.red_apply_reimport_identity_rule(uuid,text,jsonb) genskabes med basens kroppe (kun v2 af børneklausulen i fortrydelsessættet; personfri
 -- fortolkningskopier; det gamle
 -- vindueopslag; godkendelsen uden tillægsgrenen; de to identitetswritere uden K2 og uden kravet om personaens eget dødsgrundlag), og
--- private.write_relation_persona(uuid,text,jsonb) uden kravet om importens egen hovedpersona. Desuden genskabes de ti funktioner, der bruger
+-- private.write_relation_persona(uuid,text,jsonb) uden kravet om importens egen hovedpersona, og public.red_apply_reimport_spouse_create(uuid,text,jsonb) uden vagten mod disponerede vielser. Desuden genskabes de ti funktioner, der bruger
 -- private.gaeldende_kandidatkoersel (red_source_persona_queue/_detail, red_afgoer_source_persona, write_publication_identity,
 -- verify_publication_identity_input, control_run_status, red_register_identity_control_run, check_family_corroboration, spouse_exception_projection,
 -- person_purge_preview_fra_plan), og hjælperen droppes. CREATE OR REPLACE bevarer ACL.
 -- Allerede skrevne tillægsrækker (private.creation_import_disposition) står tilbage som gyldige dispositioner (skelet). Undtagelsen er et K2-tillæg, der endnu
 -- ikke er bundet: den genskabte identity_rule ville afvise det, så filen stopper med L1B_RESTER_FORTRYD_DATA.
+-- Tillæggets aegteskab-rækker spærrer ikke: basens writere og dækning læser dem præcis som hovedgodkendelsens. En vielse med »nej« har ingen identitetsrække for
+-- ægtefællen, og efter filen kan ingen writer tilføje en i samme kørsel, så basens spouse_create afviser stadig (SPOUSE_CREATE_OPRETTELSESGATE). Et »ja« har altid
+-- sin identitetsrække og kan skrives færdigt. Er en vielse endnu uafgjort i en åben kørsel, kan den først afgøres, når blokken er tilbage (ellers fortryd og ny kørsel).
 -- Afprøvet af tests/sql/test-import-l1b-rester-upgrade.sh (base + blok + fortryd = basens katalog; anden fortryd afvist; blokken igen = frisk).
 --
 -- RÆKKEFØLGE: denne fil køres FØR 2026-12-20-7b-l1b-import-ddl-fortryd.sql (L1b-tilbagerulningen). Den pinner de gamle kroppe af
--- begin_import_kerne, import_fortryd_saet, import_fortryd_personer, import_vindue_vurder, red_apply_reimport_import_godkendelse, check_import_regel, red_apply_reimport_identity_rule og person_purge_preview_fra_plan og kender ikke det nye indeks og den nye funktion, så efter
+-- begin_import_kerne, import_fortryd_saet, import_fortryd_personer, import_vindue_vurder, red_apply_reimport_import_godkendelse, check_import_regel, red_apply_reimport_identity_rule, red_apply_reimport_spouse_create og person_purge_preview_fra_plan og kender ikke det nye indeks og den nye funktion, så efter
 -- rester-blokken stopper den med L1B_DDL_FORTRYD_DRIFT, indtil denne fil er kørt.
 --
 -- Kørsel: ÉN transaktion, kun efter projektejerens ja: psql -X -1 -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-20-7b-l1b-rester-ddl-fortryd.sql
 -- Rører ingen data, men afvises, hvis kæden har registreret gatekørsler (L1B_RESTER_FORTRYD_DATA): uden blokken bliver en gatekørsel igen kildens nyeste
 -- kandidatkørsel, og stikprøvevagten i red_afgoer_source_persona og undtagelsesarkets rækker er åbne igen. Allerede fortrudte importer mister ikke noget; en fremtidig fortrydelse efter filen efterlader igen v1 (proposed) af
--- børneklausulen. Bagefter er verify-enheden `import-l1b-rester` RØD (»mangler«); enhederne import-fortryd-l1b og import-rygrad-l1b pinner ikke længere de tre funktioner og er uændret grønne.
+-- børneklausulen. Bagefter er verify-enheden `import-l1b-rester` RØD (»mangler«); enhederne import-fortryd-l1b og import-rygrad-l1b pinner ikke længere de kroppe, blokken har overskrevet, og er uændret grønne.
 -- FØR og EFTER (runbooken 2026-12-20-7b-l1b-import-ddl.md §8): stop kæden, og sæt GATE_REGISTRERING_UNDERSTOETTET og TILLAEG_UNDERSTOETTET til False, indtil
 -- blokken er tilbage. Tæl gatekørslerne (generator_version LIKE 'import-gate-%') efter COMMIT; er tallet over 0, køres blokken igen med det samme.
 --
@@ -68,6 +71,8 @@ BEGIN
                      AND md5(prosrc) = '3d32f8758c151d33d0b37940c6be2d3f')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_apply_reimport_identity_rule(uuid,text,jsonb)')
                      AND md5(prosrc) = '4fae6949eafd987069a6f15efde4a42c')
+     OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_apply_reimport_spouse_create(uuid,text,jsonb)')
+                     AND md5(prosrc) = '9b9b9e0b2641bf75fda8d69f61e6d3f9')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.write_relation_persona(uuid,text,jsonb)')
                      AND md5(prosrc) = '82afd3f0a72ac255bf85c5132bd9cb01')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_source_persona_queue(text,bigint,uuid,integer,text)')
@@ -93,7 +98,7 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.gaeldende_kandidatkoersel(bigint)')
                      AND md5(prosrc) = '62ee4e173b710aa08d3b63109bdca2bf')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)')
-                     AND md5(prosrc) = '1a28fd95faf48bce2472cf6bf1aaafd9') THEN
+                     AND md5(prosrc) = 'f770e73793c6d0e6d79533a74b5b7036') THEN
     RAISE EXCEPTION 'L1B_RESTER_FORTRYD_TILSTAND: blokken import-l1b-rester er ikke (uændret) i basen — intet fortrudt' USING ERRCODE = '55000';
   END IF;
 END
@@ -590,6 +595,139 @@ BEGIN
   RETURN v_receipt;
 END $$;
 DROP FUNCTION private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid);
+
+-- Basens spouse_create: uden vagten mod en disponeret vielse.
+CREATE OR REPLACE FUNCTION public.red_apply_reimport_spouse_create(p_batch_id uuid,p_element_id text,p_payload jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private,extensions AS $$
+DECLARE v_actor uuid; v_batch private.reimport_batch%ROWTYPE; v_auth private.reimport_authorization%ROWTYPE;
+  v_profil private.reimport_writer_profile%ROWTYPE; v_import private.creation_import%ROWTYPE;
+  v_godkendelse private.creation_import_godkendelse%ROWTYPE; v_event record; v_persona private.source_persona%ROWTYPE;
+  v_principal private.source_persona%ROWTYPE; v_principal_person bigint; v_graense integer; v_aar integer[]; v_faktum boolean;
+  v_grund jsonb; v_kort jsonb; v_gate jsonb; v_navn text; v_person bigint; v_ident_version integer; v_receipt jsonb; v_basis text;
+BEGIN
+  v_actor:=private.require_reimport_writer_editor();
+  -- Låseorden (Fælles): change_set først, før al anden DML, som person_from_persona.
+  LOCK TABLE public.change_set IN ACCESS EXCLUSIVE MODE;
+  SELECT i.* INTO v_import FROM private.creation_import_batch c JOIN private.creation_import i ON i.id=c.import_id
+   WHERE c.batch_id=p_batch_id AND c.begin_xid=pg_current_xact_id_if_assigned() AND NOT c.import_finaliseret
+     AND current_setting('app.creation_import_batch',true)=p_batch_id::text;
+  IF NOT FOUND THEN RAISE EXCEPTION 'SPOUSE_CREATE_IMPORT_KRAEVET'; END IF;
+  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'SPOUSE_CREATE_ISOLATION'; END IF;
+  v_batch:=private.require_reimport_open_batch(p_batch_id);
+  SELECT * INTO v_auth FROM private.reimport_authorization WHERE id=v_batch.authorization_id;
+  IF p_element_id IS NULL OR p_element_id !~ '^spouse-create:.+$' OR p_payload IS NULL
+     OR v_auth.authorized_elements->p_element_id IS DISTINCT FROM p_payload THEN
+    RAISE EXCEPTION 'REIMPORT_WRITER_ELEMENT_NOT_AUTHORIZED';
+  END IF;
+  -- Lukket payload (B36b): præcis fire nøgler; dødsgrundlaget har sine to former (regel, eller kort med persona_key som nøgle).
+  IF jsonb_typeof(p_payload) IS DISTINCT FROM 'object'
+     OR ARRAY(SELECT key FROM jsonb_object_keys(p_payload) key ORDER BY key COLLATE "C")
+        IS DISTINCT FROM ARRAY['doedsgrundlag','principal_persona_key','source_id','source_persona_id']
+     OR jsonb_typeof(p_payload->'source_id') IS DISTINCT FROM 'number' OR (p_payload->>'source_id') !~ '^-?[0-9]{1,18}$'
+     OR (p_payload->>'source_id')::bigint IS DISTINCT FROM v_batch.source_id
+     OR jsonb_typeof(p_payload->'source_persona_id') IS DISTINCT FROM 'string'
+     OR coalesce(p_payload->>'source_persona_id','') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     OR jsonb_typeof(p_payload->'principal_persona_key') IS DISTINCT FROM 'string' OR btrim(p_payload->>'principal_persona_key')=''
+     OR p_element_id IS DISTINCT FROM 'spouse-create:'||(SELECT sp.persona_key FROM private.source_persona sp
+                                                          WHERE sp.id=(p_payload->>'source_persona_id')::uuid AND sp.source_id=v_batch.source_id)
+     OR jsonb_typeof(p_payload->'doedsgrundlag') IS DISTINCT FROM 'object'
+     OR jsonb_typeof(p_payload#>'{doedsgrundlag,basis}') IS DISTINCT FROM 'string'
+     OR NOT (CASE p_payload#>>'{doedsgrundlag,basis}'
+          WHEN 'regel' THEN p_payload->'doedsgrundlag'='{"basis":"regel"}'::jsonb
+          WHEN 'kort' THEN ARRAY(SELECT key FROM jsonb_object_keys(p_payload->'doedsgrundlag') key ORDER BY key COLLATE "C")
+                             =ARRAY['basis','noegle','valg']
+                           AND jsonb_typeof(p_payload#>'{doedsgrundlag,noegle}')='string'
+                           AND p_payload#>'{doedsgrundlag,valg}'='"afdoed"'::jsonb
+          ELSE false END) THEN
+    RAISE EXCEPTION 'SPOUSE_CREATE_PAYLOAD_UGYLDIG';
+  END IF;
+  v_basis:=p_payload#>>'{doedsgrundlag,basis}';
+  -- Genafspilning i samme batch: samme element og samme payload giver den lagrede kvittering.
+  SELECT operation,payload INTO v_event FROM private.reimport_event WHERE batch_id=p_batch_id AND element_id=p_element_id;
+  IF FOUND THEN
+    IF v_event.operation IS DISTINCT FROM 'spouse_create' OR (v_event.payload-'result_receipt') IS DISTINCT FROM p_payload THEN
+      RAISE EXCEPTION 'SPOUSE_CREATE_DRIFT';
+    END IF;
+    RETURN v_event.payload->'result_receipt';
+  END IF;
+  SELECT * INTO v_godkendelse FROM private.creation_import_godkendelse WHERE import_id=v_import.id AND koersel=v_import.koersel;
+  IF NOT FOUND THEN RAISE EXCEPTION 'SPOUSE_CREATE_GODKENDELSE_MANGLER'; END IF;
+  SELECT * INTO v_profil FROM private.reimport_writer_profile
+   WHERE source_id=v_batch.source_id AND profile_id=v_batch.profile_id AND profile_sha256=v_batch.profile_sha256;
+  v_graense:=CASE WHEN FOUND THEN private.person_from_persona_graense(v_profil.writer_config) END;
+  IF v_graense IS NULL THEN RAISE EXCEPTION 'SPOUSE_CREATE_PROFIL_UGYLDIG'; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-identity-candidates:'||v_batch.source_id::text,0));
+
+  -- Ægtefællens persona: importens egen, en ægtefælle i et gældende ægteskabsforslag, uden identitet.
+  SELECT * INTO v_persona FROM private.source_persona WHERE id=(p_payload->>'source_persona_id')::uuid AND source_id=v_batch.source_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'SPOUSE_CREATE_PERSONA_UKENDT'; END IF;
+  PERFORM private.kraev_egen_persona(v_import.id,v_persona.id);
+  IF NOT EXISTS (SELECT 1 FROM private.interpretation_party_current sp JOIN private.interpretation_current ic
+                   ON ic.interpretation_key=sp.interpretation_key AND ic.predicate='relation.marriage' AND ic.status IN ('proposed','accepted')
+                  WHERE sp.source_persona_id=v_persona.id AND sp.party_role='spouse') THEN
+    RAISE EXCEPTION 'SPOUSE_CREATE_IKKE_AEGTEFAELLE';
+  END IF;
+  -- Hovedpersonen: den opgivne persona er hovedperson i netop disse ægteskaber, og dens accepterede identitet er importens egen person.
+  SELECT * INTO v_principal FROM private.source_persona WHERE source_id=v_batch.source_id AND persona_key=p_payload->>'principal_persona_key';
+  IF NOT FOUND THEN RAISE EXCEPTION 'SPOUSE_CREATE_HOVEDPERSON_UKENDT'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM private.interpretation_party_current sp
+                   JOIN private.interpretation_party_current pr ON pr.interpretation_key=sp.interpretation_key AND pr.party_role='principal'
+                   JOIN private.interpretation_current ic ON ic.interpretation_key=sp.interpretation_key AND ic.predicate='relation.marriage'
+                                                          AND ic.status IN ('proposed','accepted')
+                  WHERE sp.source_persona_id=v_persona.id AND sp.party_role='spouse' AND pr.source_persona_id=v_principal.id) THEN
+    RAISE EXCEPTION 'SPOUSE_CREATE_HOVEDPERSON_AFVIGER';
+  END IF;
+  SELECT canonical_person_id INTO v_principal_person FROM private.source_persona_identity
+   WHERE source_persona_id=v_principal.id AND decision_status='accepted';
+  IF v_principal_person IS NULL THEN RAISE EXCEPTION 'SPOUSE_CREATE_HOVEDPERSON_MANGLER'; END IF;
+  PERFORM private.kraev_egen_person(v_import.id,v_principal_person);
+  -- Ægtefællen står uden identitet (version 0); ellers er den allerede bundet (led B) eller oprettet i en tidligere kørsel.
+  IF EXISTS (SELECT 1 FROM private.source_persona_identity WHERE source_persona_id=v_persona.id)
+     OR EXISTS (SELECT 1 FROM private.source_persona_identity_event WHERE source_persona_id=v_persona.id) THEN
+    RAISE EXCEPTION 'SPOUSE_CREATE_IDENTITET_DRIFT';
+  END IF;
+  -- Navnet er mentionens ordrette tekst; en titel er ikke et navn (B36b, spec §17.5).
+  SELECT m.verbatim_text INTO v_navn FROM private.source_persona_mention pm JOIN private.source_mention m ON m.id=pm.mention_id
+   WHERE pm.persona_id=v_persona.id AND pm.mention_role='spouse' AND pm.ordinal=1;
+  IF v_navn IS NULL OR btrim(v_navn)='' THEN RAISE EXCEPTION 'SPOUSE_CREATE_NAVN_MANGLER'; END IF;
+  IF private.relation_name_has_title(v_navn) THEN RAISE EXCEPTION 'SPOUSE_CREATE_NAME_TITLE'; END IF;
+  -- B25: oprettelsesgate. Kun en afgjort ny person for netop denne persona; payloaden er aldrig bevis.
+  SELECT d.vaerdi INTO v_gate FROM private.creation_import_disposition d
+   WHERE d.import_id=v_import.id AND d.koersel=v_import.koersel AND d.art='identitet' AND d.noegle=v_persona.persona_key
+     AND d.pakke_sha256=v_godkendelse.s3_pakke_sha256 AND d.person_id IS NULL;
+  IF NOT FOUND OR v_gate->>'grundlag' IS DISTINCT FROM 'ny_person' THEN RAISE EXCEPTION 'SPOUSE_CREATE_OPRETTELSESGATE'; END IF;
+
+  -- Dødsgrundlaget genberegnes af personaens egne gældende person.*-fortolkninger (som person_from_persona, Task 7).
+  SELECT a.aar,a.faktum INTO v_aar,v_faktum FROM private.persona_aar_og_faktum(v_persona.id) a;
+  v_grund:=private.person_from_persona_grundlag(v_persona.persona_key,v_aar,v_faktum,v_graense);
+  IF v_basis='regel' THEN
+    IF NOT (v_grund->>'regel_opfyldt')::boolean THEN RAISE EXCEPTION 'SPOUSE_CREATE_DOEDSGRUNDLAG'; END IF;
+  ELSE
+    IF p_payload#>>'{doedsgrundlag,noegle}' IS DISTINCT FROM v_persona.persona_key OR p_payload#>>'{doedsgrundlag,valg}' IS DISTINCT FROM 'afdoed' THEN
+      RAISE EXCEPTION 'SPOUSE_CREATE_PAYLOAD_UGYLDIG';
+    END IF;
+    SELECT d.vaerdi INTO v_kort FROM private.creation_import_disposition d
+     WHERE d.import_id=v_import.id AND d.koersel=v_import.koersel AND d.art='doedsgrundlag' AND d.noegle=v_persona.persona_key
+       AND d.pakke_sha256=v_godkendelse.s3_pakke_sha256;
+    IF NOT FOUND OR v_kort->>'valg' IS DISTINCT FROM 'afdoed' THEN RAISE EXCEPTION 'SPOUSE_CREATE_KORT_MANGLER'; END IF;
+    IF v_kort->>'grundlag_sha256' IS DISTINCT FROM v_grund->>'sha256' THEN RAISE EXCEPTION 'SPOUSE_CREATE_KORT_FORAELDET'; END IF;
+  END IF;
+
+  -- Skrivningerne: personen staged, afdød og ikke privat; identiteten via person_create-oprindelsen (kvitteringen forbruges).
+  v_person:=private.insert_person_with_receipt(true,NULL);
+  UPDATE public.person SET levende=false,privat=false WHERE id=v_person;
+  v_ident_version:=private.decide_source_persona_identity(v_persona.id,v_person,0,'accepted',
+    jsonb_build_object('batch_id',p_batch_id,'profile_sha256',v_batch.profile_sha256,'method','spouse-create-v1'),'person_create');
+  -- I4: hovedpersonens id står ikke i ægtefællens kvittering/hændelse (det kan afledes, og et andet id ville stå uden for sletningens inventar).
+  v_receipt:=jsonb_build_object('status','oprettet','person_id',v_person,'source_persona_id',v_persona.id,
+    'identity_version',v_ident_version,
+    'doedsgrundlag',jsonb_build_object('basis',v_basis,'sha256',v_grund->>'sha256','aarstal',v_grund->'aarstal',
+                                       'doedsfaktum',v_grund->'doedsfaktum','graense',v_graense));
+  INSERT INTO private.reimport_event(batch_id,element_id,operation,canonical_person_id,payload,after_sha256)
+  VALUES (p_batch_id,p_element_id,'spouse_create',v_person,p_payload||jsonb_build_object('result_receipt',v_receipt),
+          private.reimport_canonical_json_sha256(v_receipt));
+  RETURN v_receipt;
+END $$;
 
 -- Basens relationspersona-skriver (686f65c1) uden kravet om importens egen hovedpersona.
 CREATE OR REPLACE FUNCTION private.write_relation_persona(p_batch_id uuid,p_element_id text,p_payload jsonb)
@@ -2229,6 +2367,8 @@ BEGIN
                      AND md5(prosrc) = '31d01673e2964cb38e58a919f221a888')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_apply_reimport_identity_rule(uuid,text,jsonb)')
                      AND md5(prosrc) = '9ff650fc9d2b31cf6d180996794f34c9')
+     OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_apply_reimport_spouse_create(uuid,text,jsonb)')
+                     AND md5(prosrc) = 'f6690f47538cf201d092b351b7c96db9')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.write_relation_persona(uuid,text,jsonb)')
                      AND md5(prosrc) = 'd3c529b877e599a14a2d8ca25d5dfd7c')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_source_persona_queue(text,bigint,uuid,integer,text)')

@@ -35,7 +35,7 @@ stikprøvevagten i `red_afgoer_source_persona` og undtagelsesarkets rækker). De
 `import-gate-`; lukket for PUBLIC, anon, authenticated og service_role; ingen ny grant) erstatter alle 13 opslag i ti funktioner (`red_source_persona_queue`, `red_source_persona_detail`, `red_afgoer_source_persona`,
 `write_publication_identity`, `verify_publication_identity_input`, `control_run_status`, `red_register_identity_control_run`, `check_family_corroboration`, `spouse_exception_projection`,
 `person_purge_preview_fra_plan`). Præfikset `import-gate-` er en kontrakt med `GATE_VERSION` i `packages/identity-candidates/src/klynge.ts` (kæde-grenen); verify-enheden fejler, hvis en anden funktion vælger
-seneste kørsel med `run_seq DESC`. md5-pins for hjælperen, de ti funktioner, de fem tillægs-/vindue-/K2-funktioner, relationspersona-skriveren (f) og indeksudtrykket står i verify-enheden `import-l1b-rester`; DDL-fortryd-runbooken ruller alt tilbage.
+seneste kørsel med `run_seq DESC`. md5-pins for hjælperen, de ti funktioner, de fem tillægs-/vindue-/K2-funktioner, `red_apply_reimport_spouse_create`, relationspersona-skriveren (f) og indeksudtrykket står i verify-enheden `import-l1b-rester`; DDL-fortryd-runbooken ruller alt tilbage.
 
 (f) **To vagter efter dommen over PR #786 (22/12):** `private.check_import_regel` binder kun en persona til en person, der ikke er registreret som levende, når personaens *egne* oplysninger
 opfylder dødsreglen, eller kørslens godkendelse har et dødskort på det aktuelle grundlag (`IMPORT_REGEL_DOEDSGRUNDLAG`). Før kunne en post om en mulig nulevende (sent eller intet
@@ -43,10 +43,12 @@ fødselsår) bindes til en afdød og få sin tekst vist. `private.write_relation
 vejen uden importbatch er uændret. Ingen ny grant.
 **Ægtefællers død afgøres i denne import altid på et kort med bogens klausultekst**, også når ægtefællen bindes til en eksisterende person: v3-udtrækket læser fortsat ikke årstal,
 så relationspersonaerne får ingen år, og reglen kan ikke opfyldes af sig selv (controllerens valg; kan genbesøges, når årene er talt op på kopien).
-**`aegteskab` i tillægget er valgt, men ikke bygget:** projektejeren valgte 22/12, at tillægget også må bære `aegteskab`, så et »nej« til at oprette en ægtefælle kan afsluttes i samme kørsel. I den aftalte smalle form (kun
-`disposition`, kun tilføjelser) når det ikke målet: en vielse, hvis ægtefælle måske skal oprettes, skal have `familie` i hovedgodkendelsen (ellers kan familien ikke skrives efter et »ja«), og rækken kan ikke få en `disposition` ved siden af sig
-(samme nøgle, altså en overskrivning). Tillægget tager derfor fortsat kun `identitet` og `doedsgrundlag`. Foreslået, ikke afprøvet: vielser med uafgjort ægtefælle udelades af hovedgodkendelsen, og tillægget må
-skrive enten `familie` eller `disposition` for netop dem (stadig kun tilføjelser). Afventer projektejeren; indtil da kræver et »nej« fortrydelse og en ny kørsel.
+**`aegteskab` i tillægget (projektejerens valg 22/12):** et »nej« til at oprette en ægtefælle skal kunne afsluttes i samme kørsel. Hovedgodkendelsen udelader derfor en vielse, hvis ægtefælle først afgøres i led B
+(dækningen er rød, til den er afgjort), og tillægget skriver enten `{"valg":"familie"}` (»ja«, sammen med ægtefællens identitetsrække) eller `{"valg":"disposition","grund":"ikke_oprettet"}` (»nej«). Kun tilføjelser: en ens
+række genbruges, en afvigende er `IMPORT_GODKENDELSE_DRIFT`. Kun vielser i importens egne poster, hvor ægtefællen er importens egen, endnu ubundne persona uden hovedpost; aldrig `klausul:`-nøgler eller `person_id`.
+For samme ægtefælle udelukker »nej« både en identitetsrække og et »ja« til en anden vielse, i begge rækkefølger og også mod hovedgodkendelsen (`IMPORT_GODKENDELSE_TILLAEG_UDELUKKER`); »ja« kræver en identitetsrække.
+`red_apply_reimport_spouse_create` opretter desuden aldrig en ægtefælle, hvis vielse har en disposition (`SPOUSE_CREATE_DISPOSITION`), heller ikke når hovedgodkendelsen selv rummer begge rækker. En fortrydelse sletter ikke
+rækkerne, men en ny kørsel arver dem ikke, så svaret kan være et andet dér. Ingen ny grant.
 
 Kommentaren i `red_apply_reimport_family_create` (»v1 … overlever fortrydelsen«) er nu forældet; den rettes ved næste redeploy af writeren (en ændring nu flytter writerens md5-pin).
 

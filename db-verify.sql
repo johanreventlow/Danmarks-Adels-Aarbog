@@ -16041,7 +16041,7 @@ BEGIN
     ('private.import_daekning(uuid)','7514b82217c79678dad288b9d39697d9','search_path=pg_catalog, public, private',NULL),
     ('public.red_import_daekning(uuid)','ca6688ebcee6614e3bbddb9c3b149a14','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_apply_reimport_spouse_name(uuid,text,jsonb)','9d3f00a98c7953820bd5d60608a2cf11','search_path=pg_catalog, public, private, extensions','authenticated'),
-    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','f6690f47538cf201d092b351b7c96db9','search_path=pg_catalog, public, private, extensions','authenticated'),
+    -- red_apply_reimport_spouse_create pinnes i enheden import-l1b-rester, der har overskrevet kroppen (vagten mod disponerede vielser).
     ('private.foraeldre_par_vaerdi_ok(jsonb)','da787e01d95bb92451eac72c35e4de96','search_path=pg_catalog',NULL),
     ('private.boerneklausul_binding_state(uuid)','71b33884187f6b0fd6c7ecea3f91563a','search_path=pg_catalog, public, private',NULL),
     ('private.relation_binding_state(uuid)','bffdd6ff316da003c99022e03df3e83f','search_path=pg_catalog, public, private',NULL),
@@ -16506,7 +16506,7 @@ END $verify_redaktion_etape1$;
 
 -- BEGIN-VERIFY import-l1b-rester
 -- 7b L1b-rester: (a) de tre fremmednøgleindeks, (c) fortrydelsessættet, der også tager børneklausulens foreslåede v1 med, (d) tillægsgodkendelsen
--- (grenen i red_apply_reimport_import_godkendelse, private.import_godkendelse_tillaeg og K2 i check_import_regel og identity_rule), (b) vinduets kandidatindeks og hurtigere vurdering og
+-- (grenen i red_apply_reimport_import_godkendelse, private.import_godkendelse_tillaeg, K2 i check_import_regel og identity_rule og vagten mod disponerede vielser i spouse_create), (b) vinduets kandidatindeks og hurtigere vurdering og
 -- (e) private.gaeldende_kandidatkoersel (gatekørsler er aldrig gældende) med de ti funktioner, der bruger den, og (f) personaens eget dødsgrundlag i
 -- check_import_regel og importens egen hovedpersona i write_relation_persona.
 DO $verify_import_l1b_rester$
@@ -16536,7 +16536,7 @@ BEGIN
                  WHERE p.oid=v_proc AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
     RAISE EXCEPTION 'VERIFY_FAILED: import-l1b-rester — private.import_fortryd_saet(uuid) har afvigende EXECUTE';
   END IF;
-  -- (b) Vinduets kandidatindeks (GIN, fastupdate=off, udtrykket pinnet) og de fem funktioner, der hører til (d) tillægget (med K2) og (b) vinduet.
+  -- (b) Vinduets kandidatindeks (GIN, fastupdate=off, udtrykket pinnet) og funktionerne, der hører til (d) tillægget (med K2 og spouse_create) og (b) vinduet.
   -- Koblingen (designrisiko 2.7.1): indekset og import_vindue_vurder er kun en overmængde-sikker genvej, hvis kandidaterne dækker alle de hændelser, som
   -- betingelsen kan ramme, og den dækning hviler på, at import_fortryd_personer og import_fortryd_entitet slår op via de nøgler, indeksudtrykket
   -- indeholder. import_fortryd_entitet pinnes i enheden import-fortryd-l1b, import_fortryd_personer her (kun grenen private.interpretation er ændret; den
@@ -16565,10 +16565,11 @@ BEGIN
     ('private.import_vindue_vurder(uuid,boolean)','3fee692973ce92cd6bea1ebbd280289d','search_path=pg_catalog, public, private, TimeZone=UTC',false),
     ('private.import_fortryd_personer(text,jsonb)','6b9b1c4d6934e74a7f4b3c4732cbd9d3','search_path=pg_catalog, public, private',false),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','5d0986960f51d34c9e0e5877220b99a5','search_path=pg_catalog, public, private',false),
-    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','1a28fd95faf48bce2472cf6bf1aaafd9','search_path=pg_catalog, public, private',false),
+    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','f770e73793c6d0e6d79533a74b5b7036','search_path=pg_catalog, public, private',false),
     ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','d0556f09e636792b61c706f3c0cb1fab','search_path=pg_catalog, private',true),
     ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','3d32f8758c151d33d0b37940c6be2d3f','search_path=pg_catalog, public, private',false),
     ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','4fae6949eafd987069a6f15efde4a42c','search_path=pg_catalog, public, private, extensions',true),
+    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','9b9b9e0b2641bf75fda8d69f61e6d3f9','search_path=pg_catalog, public, private, extensions',true),
     -- (f) relationspersona-skriveren: under en importbatch kun på importens egen hovedpersona (dødsgrundlaget pinnes med check_import_regel ovenfor).
     ('private.write_relation_persona(uuid,text,jsonb)','82afd3f0a72ac255bf85c5132bd9cb01','search_path=pg_catalog, public, private, extensions',false),
       -- (e) hjælperen og de ti funktioner, der bruger den i stedet for ORDER BY run_seq DESC LIMIT 1.

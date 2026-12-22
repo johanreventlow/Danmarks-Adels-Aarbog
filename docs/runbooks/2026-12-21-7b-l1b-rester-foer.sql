@@ -1,12 +1,12 @@
 -- 7b L1b-rester: LÆSENDE FØR-KONTROL før blokken `import-l1b-rester` (db-migrations.sql). Rører ingenting: kører i en READ ONLY-transaktion og
--- ruller tilbage. Blokken overskriver 18 eksisterende funktioner uden selv at kontrollere deres krop; denne fil kræver, at de har præcis basens krop
+-- ruller tilbage. Blokken overskriver 19 eksisterende funktioner uden selv at kontrollere deres krop; denne fil kræver, at de har præcis basens krop
 -- (prod efter PR #780, 686f65c1; kroppene er uændrede siden PR #732, a76db943; samme md5'er som slutkontrollen i 2026-12-20-7b-l1b-rester-ddl-fortryd.sql), at ingen af de fire indeks og ingen af de
 -- to nye funktioner findes, og at kæden ikke har registreret gatekørsler (generator_version LIKE 'import-gate-%').
 --
 -- Kørsel (generalprøve og prod, lige før blokken): psql -X -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-21-7b-l1b-rester-foer.sql
 -- Grøn: sidste linje er L1B_RESTER_FOER_OK. Rød: psql stopper med en af koderne (ERRCODE 55000) og et exit-kode forskellig fra 0:
 --   L1B_RESTER_FOER_TRANSAKTION  filen kører ikke i en READ ONLY-transaktion (pooleren ignorerer PGOPTIONS; filen åbner selv BEGIN READ ONLY)
---   L1B_RESTER_FOER_KROP         en af de 18 funktioner har ikke basens krop (prods krop er ændret, eller blokken ligger allerede i basen)
+--   L1B_RESTER_FOER_KROP         en af de 19 funktioner har ikke basens krop (prods krop er ændret, eller blokken ligger allerede i basen)
 --   L1B_RESTER_FOER_FINDES       et indeks eller en af de to nye funktioner findes allerede (blokken er (delvist) kørt)
 --   L1B_RESTER_FOER_GATE         der findes gatekørsler; uden blokken ville de være kildens nyeste kandidatkørsel
 BEGIN READ ONLY;
@@ -28,6 +28,7 @@ BEGIN
     ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','fd22d042f0f36024fda1ed997eb9e263'),
     ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','31d01673e2964cb38e58a919f221a888'),
     ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','9ff650fc9d2b31cf6d180996794f34c9'),
+    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','f6690f47538cf201d092b351b7c96db9'),
     ('private.write_relation_persona(uuid,text,jsonb)','d3c529b877e599a14a2d8ca25d5dfd7c'),
     ('public.red_source_persona_queue(text,bigint,uuid,integer,text)','873f2e1a5068ed3bc5f99906ce177ef3'),
     ('public.red_source_persona_detail(uuid)','55393647d81f0b00401ce14f44cb1f6e'),

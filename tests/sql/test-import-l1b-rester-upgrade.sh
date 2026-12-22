@@ -84,7 +84,7 @@ grep -qF 'import-l1b-rester — private.write_relation_persona(uuid,text,jsonb) 
 foer_forvent "$dbp" L1B_RESTER_FOER_OK "blokken rullede tilbage med verify"
 q "$dbp" -c 'REVOKE EXECUTE ON FUNCTION private.write_relation_persona(uuid,text,jsonb) FROM authenticated'
 q "$dbp" -1 -f "$tmp/deploy.sql" -f "$tmp/unit.sql"
-foer_forvent "$dbp" L1B_RESTER_FOER_KROP "efter blokken er de 18 kroppe ikke basens"
+foer_forvent "$dbp" L1B_RESTER_FOER_KROP "efter blokken er de 19 kroppe ikke basens"
 groen "$dbp"
 katalog "$dbp" "$tmp/foerste"
 q "$dbp" -1 -f "$tmp/deploy.sql"
@@ -168,6 +168,23 @@ k2
 out=$(q "$dbb" -1 -f "$fortryd" 2>&1) && fail "DDL-fortryd med et udestående K2-tillæg skulle afvises"
 grep -q 'L1B_RESTER_FORTRYD_DATA' <<<"$out" || { echo "$out" >&2; fail "forkert afvisning af fortryd med et udestående K2-tillæg"; }
 uk2
+# Tillæggets aegteskab-rækker (ægtefællen afgjort med »ja« eller »nej«) spærrer ikke for DDL-fortrydelsen: basens writere læser dem som hovedgodkendelsens. Opdigtede
+# rækker (import -987655997) ligger i basen under den vellykkede fortrydelse nedenfor og fjernes bagefter.
+aeg() { q "$dbb" -c "SET session_replication_role=replica;
+  INSERT INTO public.source(id,titel,import_key) VALUES (-987655997,'aeg A','verify:aeg:a');
+  INSERT INTO private.creation_import(id,import_key,source_id,profiles,profiles_sha256,status,principal_id)
+  SELECT '11000000-0000-0000-0000-00000000ae61','verify:aeg:import',-987655997,pr,private.reimport_canonical_json_sha256(pr),'delvist skrevet',
+          '11000000-0000-0000-0000-000000005a09'::uuid
+    FROM (SELECT jsonb_build_array(jsonb_build_object('profile_id','verify-aeg','profile_sha256',repeat('f',64))) AS pr) x;
+  INSERT INTO private.creation_import_disposition(import_id,koersel,art,noegle,vaerdi,pakke_sha256,afgjort_af) VALUES
+   ('11000000-0000-0000-0000-00000000ae61',1,'identitet','aeg-ja','{\"grundlag\":\"ny_person\"}',repeat('d',64),'11000000-0000-0000-0000-000000005a09'),
+   ('11000000-0000-0000-0000-00000000ae61',1,'aegteskab','11000000-0000-0000-0000-00000000ae62#'||repeat('a',64),'{\"valg\":\"familie\"}',repeat('d',64),'11000000-0000-0000-0000-000000005a09'),
+   ('11000000-0000-0000-0000-00000000ae61',1,'aegteskab','11000000-0000-0000-0000-00000000ae63#'||repeat('b',64),'{\"valg\":\"disposition\",\"grund\":\"ikke_oprettet\"}',repeat('d',64),
+    '11000000-0000-0000-0000-000000005a09')"; }
+uaeg() { q "$dbb" -c "SET session_replication_role=replica;
+  DELETE FROM private.creation_import_disposition WHERE import_id='11000000-0000-0000-0000-00000000ae61';
+  DELETE FROM private.creation_import WHERE id='11000000-0000-0000-0000-00000000ae61'; DELETE FROM public.source WHERE id=-987655997"; }
+aeg
 # Codex-fund 1: en gatekørsel, der registreres, mens DDL-fortrydelsen har bestået sit datatjek, men ikke har committet, skal blokeres (indsættelsen
 # i kandidatkørslerne venter på fortrydelsens tabellås og får lock_timeout), så fortrydelsen aldrig committer med en gældende gatekørsel. To sessioner:
 # fortrydelsen holdes åben med pg_sleep efter sidste sætning; registreringen prøves, mens den sover.
@@ -192,6 +209,7 @@ grep -q 'lock timeout' <<<"$out" || { echo "$out" >&2; wait "$fpid" || true; fai
 wait "$fpid" || { cat "$tmp/race-fortryd.log" >&2; fail "DDL-fortrydelsen fejlede under samtidig registrering"; }
 [ "$(q "$dbb" -At -c "SELECT count(*) FROM private.source_persona_identity_candidate_run WHERE generator_version LIKE 'import-gate-%'")" = 0 ] ||
   fail "en gatekørsel står efter DDL-fortrydelsen"
+uaeg
 katalog "$dbb" "$tmp/efter-fortryd"
 cmp -s "$tmp/base-katalog" "$tmp/efter-fortryd" || fail "DDL-fortryd bragte ikke kataloget tilbage til basens"
 out=$(q "$dbb" -1 -f "$fortryd" 2>&1) && fail "DDL-fortryd uden blok skulle afvises"
