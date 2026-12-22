@@ -21,7 +21,7 @@ import { RaekkePil } from '@/components/stamtrae/RaekkePil';
 import { SammenlignArk } from '@/components/stamtrae/SammenlignArk';
 import { Soegefelt } from '@/components/stamtrae/Soegefelt';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
-import { buildBidirectionalColumns, byggFokusRaekker, erHalvSoeskende, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
+import { buildBidirectionalColumns, byggFokusRaekker, erHalvSoeskende, konfTekst, kunIAeldreTekst, slaegtledTalTekst, slaegtledVisning, synligeLinjer, traeTitel, uenigOmForaelder, visCentrer, type FokusRelation, type KolonneVisning } from '@daa/core';
 import { PersonPicker } from '@/components/PersonPicker';
 import { fokusRulY, naboSoeskende } from '@/data/fokusRul';
 import { hjemForslag, traeSlot } from '@/data/hjem';
@@ -452,7 +452,7 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
               {!g.aegteskab && fam.boerneNote ? (
                 <Mono size={10} color={Colors.inkMuted} style={{ marginBottom: 6, paddingHorizontal: 2 }}>{fam.boerneNote}</Mono>
               ) : null}
-              <BoerneRaekke boern={g.boern} model={model} onFocus={(id) => setFocus(id, trae)} />
+              <BoerneRaekke boern={g.boern} foraelderId={fokusId} model={model} onFocus={(id) => setFocus(id, trae)} />
             </View>
           ))}
         </>
@@ -461,8 +461,9 @@ function VariantA({ model, fokusId, trae, insets, bundlinjeH, soeskendeSkift }: 
   );
 }
 
-function BoerneRaekke({ boern, model, onFocus }: {
-  boern: readonly FokusRelation[]; model: Model; onFocus: (id: string) => void;
+// Eksporteret, så børnekortene kan prøves uden hele skærmen.
+export function BoerneRaekke({ boern, foraelderId, model, onFocus }: {
+  boern: readonly FokusRelation[]; foraelderId: string; model: Model; onFocus: (id: string) => void;
 }) {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const foersteKort = useRef<ViewInstance>(null);
@@ -509,18 +510,21 @@ function BoerneRaekke({ boern, model, onFocus }: {
         onLayout={(e) => setViewportBredde(e.nativeEvent.layout.width)}
         onContentSizeChange={setIndholdBredde}
         onScroll={(e) => setX(e.nativeEvent.contentOffset.x)} scrollEventThrottle={16}>
-        {boern.map(({ person, konf }, i) => {
+        {boern.map(({ person, konf, udgaveUenig }, i) => {
           const kunI = kunIAeldreTekst(model, person.id);
+          // Er udgaverne uenige om netop personen i fokus, forklarer mærket det, og »omstridt« udelades (som på web).
+          const konfOrd = uenigOmForaelder(udgaveUenig, foraelderId) ? null : konf;
           return (
             <Pressable key={person.id} ref={i === 0 ? foersteKort : i === boern.length - 1 ? sidsteKort : undefined}
               style={[styles.childCard, konf ? styles.kortUsikker : null]} onPress={() => onFocus(person.id)}
               accessibilityRole="button"
-              accessibilityLabel={[person.name, person.years, kunI?.maerke, konf].filter(Boolean).join(', ')}
+              accessibilityLabel={[person.name, person.years, kunI?.maerke, konfOrd, udgaveUenig?.kortMaerke, udgaveUenig?.linje].filter(Boolean).join(', ')}
               onLayout={i === 0 ? (e) => setKortBredde(e.nativeEvent.layout.width) : undefined}>
               <Serif size={18} style={{ lineHeight: 19 }}>{person.name}</Serif>
               {person.years ? <Mono size={9.5} color={Colors.inkMuted} style={{ marginTop: 3 }}>{person.years}</Mono> : null}
               {kunI ? <Mono size={8.5} color={kunI.fejl ? Colors.danger : Colors.goldInk} style={{ marginTop: 4, letterSpacing: 0.6, textTransform: 'uppercase' }}>{kunI.maerke}</Mono> : null}
-              {konf ? <Mono size={8.5} color={Colors.danger} style={{ marginTop: 3, letterSpacing: 0.6, textTransform: 'uppercase' }}>{konf}</Mono> : null}
+              {konfOrd ? <Mono size={8.5} color={Colors.danger} style={{ marginTop: 3, letterSpacing: 0.6, textTransform: 'uppercase' }}>{konfOrd}</Mono> : null}
+              {udgaveUenig ? <Mono size={8.5} color={Colors.goldInk} style={{ marginTop: 3, letterSpacing: 0.6, textTransform: 'uppercase' }}>{udgaveUenig.kortMaerke}</Mono> : null}
             </Pressable>
           );
         })}

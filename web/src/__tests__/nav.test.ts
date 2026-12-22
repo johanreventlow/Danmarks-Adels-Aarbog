@@ -38,8 +38,23 @@ describe('parseFolgesvendPath — ny grammatik', () => {
   it('ødelagt kodning i stien kaster ikke', () => {
     expect(parseFolgesvendPath('/slaegt/reventlow%').mode).toBe('ukendtSlaegt');
   });
-  it('ukendt sti øverst → hovedsiden', () => {
-    expect(parseFolgesvendPath('/findes-ikke').mode).toBe('home');
+  it('ukendt sti øverst → ukendtSide, ikke forsiden (#462)', () => {
+    for (const sti of ['/findes-ikke', '/x/y/z', '/slaegt', '/person', '/besiddelse', '/estate', '/gods', '/min-side/x',
+      '/stamtrae/x', '/forside', '/x/index.html', '/constructor', '/toString']) {
+      expect(parseFolgesvendPath(sti), sti).toEqual({ ...tom, mode: 'ukendtSide' });
+    }
+  });
+  it('/index.html (rewrite-målet) og efterstillet skråstreg er stadig kendte', () => {
+    expect(parseFolgesvendPath('/index.html')).toEqual({ ...tom, mode: 'home' });
+    expect(parseFolgesvendPath('/person/1/').mode).toBe('person');
+    expect(parseFolgesvendPath('/besiddelse/7/').mode).toBe('estates');
+    expect(parseFolgesvendPath('/slaegtskab/').mode).toBe('relate');
+    expect(parseFolgesvendPath('/soeg/').mode).toBe('soeg');
+    expect(parseFolgesvendPath('/min-side/bogmaerker/').mode).toBe('bookmarks');
+    expect(parseFolgesvendPath('/slaegt/reventlow/').mode).toBe('about');
+  });
+  it('siden under en kendt slægt, der hedder som en objektegenskab, findes ikke', () => {
+    expect(parseFolgesvendPath('/slaegt/reventlow/constructor').mode).toBe('ukendtSlaegt');
   });
 });
 

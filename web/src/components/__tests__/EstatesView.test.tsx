@@ -3,7 +3,12 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../router', () => ({ navigate: vi.fn() }));
-vi.mock('../lazyMaps', () => ({ GeoMap: () => null, ExpandableMiniMap: () => <div>Kort</div>, MapFallback: () => <div>Henter kort</div> }));
+const minikort = vi.hoisted(() => ({ props: [] as Record<string, unknown>[] }));
+vi.mock('../lazyMaps', () => ({
+  GeoMap: () => null,
+  ExpandableMiniMap: (p: Record<string, unknown>) => { minikort.props.push(p); return <div>Kort</div>; },
+  MapFallback: () => <div>Henter kort</div>,
+}));
 const { EstatesView } = await import('../EstatesView');
 
 const estates = [{ id: '6', navn: 'Wittenberg', slags: 'gods', ownerCount: 3 }];
@@ -59,6 +64,18 @@ describe('besiddelsens side', () => {
     vis({ estateId: '99999', estate: null });
     expect(screen.getByRole('heading', { name: 'Besiddelsen findes ikke i Aarbogen' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Alle slægtens besiddelser' }).getAttribute('href')).toBe('/slaegt/reventlow/besiddelser');
+  });
+
+  it('godssidens minikort sender hverken fokus eller klik videre (ét punkt: godset selv)', () => {
+    minikort.props.length = 0;
+    const point = { placeId: 'pl', navn: 'Wittenberg', lat: 54.1, lon: 10.1, kind: 'estate', personId: null, estateId: '6', unionId: null, year: null, stedType: null, omtrentlig: false, laantFra: null, aar: [], aarUfuldstaendig: false };
+    vis({ geo: { points: [point], byPerson: {}, byEstate: { '6': point } } as never });
+    expect(screen.getByText('Kort')).toBeTruthy();
+    const p = minikort.props.at(-1)!;
+    expect(p.points).toEqual([point]);
+    expect(p.fokusPersonId).toBeUndefined();
+    expect(p.onVaelgPerson).toBeUndefined();
+    expect(p.personNavn).toBeUndefined();
   });
 
   it('listen kunne ikke hentes: fejl, ikke »ingen besiddelser«', () => {

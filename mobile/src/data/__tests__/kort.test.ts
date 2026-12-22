@@ -1,5 +1,7 @@
 import { buildModel, samlKortSteder, type AppPerson, type GeoPoint, type Union } from '@daa/core';
 import { buildAux } from '../buildAux';
+import { passerTilKortPeriode } from '../kortFiltre';
+import { VIELSE_NAVNE, VIELSE_TILFAELDE } from '../../../../packages/core/src/__tests__/kortVielseFixtures';
 import {
   afstandTekst, iNaerheden, kompas, kortSteder, stedetsIndhold, stedetsIndholdFraPunkter, livsrejseBegivenheder, stederIUdsnit, stedsnoegle,
   type KortSted, type StedGruppe,
@@ -248,6 +250,92 @@ describe('stedetsIndhold', () => {
       { personId: '1', begivenheder: [{ partnere: [{ id: '2', navn: 'Bo Prøvesen' }] }] },
       { personId: '2', begivenheder: [{ partnere: [{ id: '1', navn: 'Ada Prøvesen' }] }] },
     ]);
+  });
+
+  describe('vielser: samme rækker som webs boks (delt fixture, kernens kortStedRaekker)', () => {
+    test.each(VIELSE_TILFAELDE)('$navn', (t) => {
+      const navneModel = buildModel({
+        persons: [person('p1', VIELSE_NAVNE.p1, 1700), person('p2', VIELSE_NAVNE.p2, 1720)],
+        unions: t.punkter.map((p) => ({
+          id: p.unionId!, p1: p.partnere?.[0] ?? 'p1', p2: p.partnere?.[1] ?? 'skjult', p2_name: null, year: null,
+        })),
+        parentChild: [],
+      });
+      const periode = t.periode ?? null;
+      const visUdenAar = t.visUdenAar ?? true;
+      const samling = samlKortSteder(t.punkter, { periode, visUdenAar });
+      const sted = t.graa ? samling.graa[0] : samling.steder[0];
+      const punkter = t.punkter.filter((p) => stedsnoegle(p) === sted.noegle && passerTilKortPeriode(p, { periode, visUdenAar }));
+      const indhold = stedetsIndholdFraPunkter(punkter, navneModel, tomAux, periode, undefined, sted, t.fokusPersonId);
+      expect(indhold?.vielser.map((v) => ({
+        noegle: v.noegle, partnere: v.partnere.map((x) => x.id), fra: v.fra, til: v.til, steder: v.steder,
+      }))).toEqual(t.forventet.map((f) => ({ noegle: f.noegle, partnere: f.partnere, fra: f.fra, til: f.til, steder: f.steder })));
+    });
+
+    describe('M3: personlinjernes vielser følger det samlede steds originaler (som web)', () => {
+      const enkelt = modelMed([{ id: 'f1', p1: '1', p2: 'skjult', p2_name: null, year: null }]);
+      const periode = { fra: 1740, til: 1750 };
+      const foedsel = punkt({ kind: 'fødsel', personId: '1', year: 1745, aar: [{ fra: 1745, til: 1745, omtrentlig: false, relationId: null }] });
+      const bygIndhold = (v: GeoPoint) => {
+        const punkter = [foedsel, v];
+        const sted = samlKortSteder(punkter, { periode, visUdenAar: true }).steder[0];
+        return stedetsIndholdFraPunkter(punkter, enkelt, tomAux, periode, undefined, sted);
+      };
+
+      test('en udateret vielse med én synlig partner på et almindeligt sted vises ikke, når web udelader den', () => {
+        const indhold = bygIndhold({ ...vielse, partnere: ['1'], aar: [] });
+        expect(indhold?.begivenheder[0].begivenheder.map((b) => b.kind)).toEqual(['fødsel']);
+      });
+
+      test('R4: en dateret vielse med én synlig partner står fortsat i personlinjen', () => {
+        const indhold = bygIndhold({ ...vielse, partnere: ['1'], aar: [{ fra: 1746, til: 1746, omtrentlig: false, relationId: null }] });
+        expect(indhold?.begivenheder[0].begivenheder.map((b) => b.kind).sort()).toEqual(['fødsel', 'vielse']);
+      });
+    });
+
+    describe('periodeforbehold på vielsesrækken (V1)', () => {
+      const par = modelMed([{ id: 'f1', p1: '1', p2: '2', p2_name: null, year: null }]);
+      const bygVielse = (over: Partial<GeoPoint>) => ({ ...vielse, partnere: ['1', '2'], ...over });
+      const raekkeFor = (p: GeoPoint, periode: { fra: number; til: number }) => {
+        const samling = samlKortSteder([p], { periode, visUdenAar: true });
+        const sted = samling.steder[0] ?? samling.graa[0];
+        return stedetsIndholdFraPunkter([p], par, tomAux, periode, undefined, sted)?.vielser[0];
+      };
+
+      test('en vielse, der kun rammer perioden via et omtrentligt spænd, er »periode omtrentlig«', () => {
+        const p = bygVielse({ aar: [{ fra: 1745, til: 1755, omtrentlig: true, relationId: null }] });
+        expect(raekkeFor(p, { fra: 1740, til: 1750 })?.etiket).toBe('periode omtrentlig');
+      });
+
+      test('et gråt sted (uden årstal) er »uden årstal«', () => {
+        expect(raekkeFor(bygVielse({ aar: [] }), { fra: 1740, til: 1750 })?.etiket).toBe('uden årstal');
+      });
+
+      test('en sikker vielse i perioden har ingen etiket', () => {
+        const p = bygVielse({ aar: [{ fra: 1745, til: 1745, omtrentlig: false, relationId: null }] });
+        expect(raekkeFor(p, { fra: 1740, til: 1750 })?.etiket).toBeNull();
+      });
+    });
+
+    test('begivenhedLinjer er uændret af vielsesrækkerne: begge personers linjer har stadig vielsen med partner', () => {
+      const toVielser = modelMed([{ id: 'f1', p1: '2', p2: '1', p2_name: null, year: null }]);
+      const indhold = stedetsIndhold(noegle, [{ ...vielse, year: 1783, partnere: ['1', '2'] }], toVielser, tomAux);
+      // Rækkefølgen er unionens (p1 = 2, p2 = 1), som før.
+      expect(indhold?.begivenheder).toMatchObject([
+        { personId: '2', begivenheder: [{ kind: 'vielse', aar: 1783, partnere: [{ id: '1', navn: 'Ada Prøvesen' }] }] },
+        { personId: '1', begivenheder: [{ kind: 'vielse', aar: 1783, partnere: [{ id: '2', navn: 'Bo Prøvesen' }] }] },
+      ]);
+      expect(indhold?.antalPersoner).toBe(2);
+      expect(indhold?.vielser).toHaveLength(1);
+    });
+
+    test('livsrejse-alerten læser fortsat vielsen med partner (uændret)', () => {
+      const toVielser = modelMed([{ id: 'f1', p1: '1', p2: '2', p2_name: null, year: null }]);
+      const v = { ...vielse, year: 1783, detalje: 'i slotskapellet', partnere: ['1', '2'] };
+      expect(livsrejseBegivenheder(v, [v], '1', toVielser, tomAux)).toMatchObject([
+        { kind: 'vielse', aar: 1783, partnere: [{ id: '2', navn: 'Bo Prøvesen' }] },
+      ]);
+    });
   });
 
   test('viser usikkerhed pr. gruppe og samler de øvrige stednavne', () => {

@@ -33,6 +33,16 @@ i en længere tekst eller et spænd, 8 uopløste relative (»s.å.«, »s.A.«),
 1 måned + år. Dertil 1 opløst relativ dato med en læsefejl i dagen. I 2 påstande står den ene dato i kort form og den
 anden ordret.
 
+## BESLUTTET: en vielse er én række på kortet, og webs livsrejse i fuld skærm kan klikkes (2026-12-22)
+
+Stedets boks (web) og kortfanens ark (mobil) viser en vielse med to synlige partnere som én række (»Conrad … og
+Friderica …«, hvert navn sit eget link) i stedet for to løse personrækker; rækken grupperes på de sorterede synlige
+partnere. Webs livsrejse i fuld skærm (`MapLightbox`) er ikke længere »ren betragter« (bruger-afklaring 2026-07-05, som
+kun stod som kommentar i koden): et klik på et punkt åbner stedets boks med fokuspersonens egne begivenheder som tekst
+(»Født 1749«, »Viet med …«) og et link til ægtefællen; et hop til en anden person lukker lightboxen først. Ægtefællen
+tages kun fra de synlige partnere (invariant 8). Godssidens minikort er uændret (ét punkt, godset selv), og mobilens
+livsrejse-Alert er uændret. Ingen databaseændring. Spec: `docs/superpowers/specs/2026-12-22-kort-vielse-og-klik-design.md`.
+
 ## BESLUTTET: forældrefamilie med én kendt forælder får sin egen redaktørfunktion (2026-12-21)
 
 `red_opret_foraeldrefamilie(p_foraelder)` opretter en `union` med én partner. Vi lod `red_opret_union` være (to
