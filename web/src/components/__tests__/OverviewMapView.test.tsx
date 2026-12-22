@@ -228,3 +228,24 @@ it('før modellen og stederne er landet, står der »Indlæser«, ikke »0 stede
     unmount();
   }
 });
+
+it('kortets steder står som liste under kortet og følger udsnit og filtre (#820, R38-28)', () => {
+  const syd = punkt('1', 1700), nord = { ...punkt('2', 1750), lat: 57, placeId: 'n', navn: 'Nordby' };
+  const model = {
+    geo: { ...EMPTY_GEO, points: [syd, nord] },
+    byId: { 1: { id: '1', name: 'Eksempel Sydmand' }, 2: { id: '2', name: 'Eksempel Nordmand' } },
+  } as unknown as Model;
+  const vaelg = vi.fn();
+  render(<OverviewMapView model={model} geoLoading={false} onPickPerson={vaelg} onPickEstate={vi.fn()} />);
+  const liste = screen.getByRole('region', { name: 'Steder i udsnittet' });
+  expect(within(liste).getByRole('link', { name: 'Eksempel Sydmand', hidden: true }).getAttribute('href')).toBe('/person/1');
+  expect(within(liste).getByText('Nordby')).toBeTruthy();
+  const kort = geoMap.mock.lastCall![0] as unknown as { onUdsnit: (b: number[]) => void };
+  act(() => kort.onUdsnit([10, 54, 14, 56]));
+  expect(within(liste).queryByText('Nordby')).toBeNull();
+  expect(within(liste).getByText('Prøveby')).toBeTruthy();
+  fireEvent.click(within(liste).getByRole('link', { name: 'Eksempel Sydmand', hidden: true }));
+  expect(vaelg).toHaveBeenCalledWith('1');
+  act(() => kort.onUdsnit([0, 0, 1, 1]));
+  expect(within(liste).getByText('Ingen steder her. Flyt kortet, eller zoom ud.')).toBeTruthy();
+});

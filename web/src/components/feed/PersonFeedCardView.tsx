@@ -23,12 +23,12 @@ export function PersonFeedCardView({ card, href, person, media, onOpen, onSave, 
   return (
     <div onClick={() => onOpen(card)} style={{ position: 'relative', background: T.surfaceRaised, border: `1px solid ${T.line}`, borderRadius: 14, padding: 18, boxShadow: '0 1px 2px rgba(34,31,26,.04)', cursor: 'pointer' }}>
       {/* Ægte link, ikke knap: at åbne en profil ER navigation, så rollen skal være 'link'.
-          stopPropagation, så kortfladens klik ikke navigerer oveni — heller ikke ved cmd-klik. */}
+          stopPropagation, så kortfladens klik ikke navigerer oveni — heller ikke ved cmd-klik.
+          Ingen aria-label: den ville erstatte citatet, historien og kilden for en skærmlæser (#820, R38-05). */}
       <Link href={href ?? personPath(card.personId)} onNavigate={() => onOpen(card)} stopPropagation
-        aria-label={`Åbn profil for ${person.name}`}
         style={{ display: 'block', width: '100%' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 11, paddingRight: 26 }}>
-          <Avatar n={person.name} size={42} />
+          <span aria-hidden="true" style={{ display: 'contents' }}><Avatar n={person.name} size={42} /></span>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontFamily: T.serif, fontSize: 22, lineHeight: 1.08, fontWeight: 600, color: T.ink }}>{person.name}</div>
             {person.years ? <div style={{ fontFamily: T.mono, fontSize: 11, color: T.inkMuted, marginTop: 3 }}>{person.years}</div> : null}

@@ -2,6 +2,31 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## VALGT: Vercel bygger kun main, og en prøveudgave kun på bestilling (2026-12-22)
+
+Den 22/12 nåede vi Vercels byggegrænse: 82 udgivelser på en dag, hvoraf 54 var prøveudgaver af grene. To mergede PR'er
+(#826 og #832) kom derfor ikke på hjemmesiden samme dag.
+
+- `web/vercel.json` slår automatiske udgivelser fra for alle grene undtagen `main` og `preview/**`.
+- Skal en gren ses med rigtige data før merge, skubbes den også som en prøvegren:
+  `git push origin HEAD:preview/<navn>`. Hvert push dertil er ét byg.
+- Valgt frem for `ignoreCommand`, fordi den først afbryder, når udgivelsen er oprettet.
+- Grene fra før ændringen bygger stadig, indtil `main` er flettet ind i dem, da Vercel læser filen fra grenen selv.
+
+## BESLUTTET: læseren vælger mellem mandslinje og kvindelinje i Slægt (2026-12-22)
+
+> Design og de fravalgte løsninger: [mandslinje og kvindelinje](superpowers/specs/2026-12-22-kvindelinje-i-slaegt-design.md).
+> Gælder mobil, Dit stamtræ → Slægt. Familie, Aarbogen, profiler, slægtskabsberegningen og web er uændrede.
+
+- **Mandslinje er standard** og følger samme regler som før. I Kvindelinje står mor først i hvert led; far nås stadig med et swipe.
+- **Linjen stopper ved mor, når hendes forældre ikke er registreret.** Sporet går ikke videre over far, for så ville det
+  ikke være en kvindelinje. Er der ingen mor, bruges far.
+- **Nedad** foretrækkes døtre med egne børn i Kvindelinje, som sønner med egne børn i Mandslinje.
+- **Kvindelinjerne er korte,** fordi Aarbogen følger mandslinjen: 12 % af dem med kendt mor har mindst to led op i mors
+  linje mod 80 % i fars (prod 22/12). Det vises som en note ved »MOR«, ikke skjult.
+- **Vælgeren afløser hjælpeteksten** om generationer og søskende; der er ikke plads til begge på en lille telefon.
+- Valget gemmes på enheden, også uden login. Skift nulstiller læserens far/mor-swipes, men beholder personen.
+
 ## BESLUTTET: læsernes hastighed måles uden at sende, hvem de ser på (#622, 2026-12-22)
 
 > Design: [hastighed, trin 1 og 2](superpowers/specs/2026-12-22-hastighed-trin-1-2-design.md).

@@ -162,6 +162,8 @@ export default function SearchScreen() {
                 return (
                   <Pressable
                     key={l.label}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
                     onPress={() => setActiveLetter(l.key)}
                     style={[styles.letterChip, active && styles.letterChipActive]}>
                     <Mono
@@ -385,7 +387,7 @@ function SortPill({
   onPress: () => void;
 }) {
   return (
-    <Pressable onPress={onPress} style={[styles.sortPill, active && styles.sortPillActive]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} style={[styles.sortPill, active && styles.sortPillActive]}>
       <BtnLabel size={11} color={active ? Colors.inkOnInverse : Colors.inkMuted}>{label}</BtnLabel>
     </Pressable>
   );
@@ -393,7 +395,7 @@ function SortPill({
 
 function PersonRow({ item, onPress }: { item: SearchItem; onPress: () => void }) {
   return (
-    <Pressable style={styles.row} onPress={onPress}>
+    <Pressable accessibilityRole="link" style={styles.row} onPress={onPress}>
       <InitialBadge name={item.name} size={40} bg={Colors.surfaceSunken} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Serif size={18} style={{ lineHeight: 19 }}>{item.name}</Serif>

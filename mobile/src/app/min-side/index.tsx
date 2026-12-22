@@ -39,7 +39,7 @@ export default function Konto() {
               </View>
             </View>
             {rolleFejl ? (
-              <Pressable onPress={() => hydrateAuth()} style={{ marginTop: 10 }}>
+              <Pressable accessibilityRole="button" onPress={() => hydrateAuth()} style={{ marginTop: 10 }}>
                 <Mono size={11} color={Colors.bordeaux}>{rolleFejl} — tryk for at prøve igen</Mono>
               </Pressable>
             ) : null}
@@ -51,7 +51,7 @@ export default function Konto() {
               Log ind for at gemme bogmærker på tværs af dine enheder. Redaktører kan
               derudover bidrage med rettelser.
             </Body>
-            <Pressable style={styles.loginBtn} onPress={() => setLoginOpen(true)}>
+            <Pressable accessibilityRole="button" style={styles.loginBtn} onPress={() => setLoginOpen(true)}>
               <BtnLabel color={Colors.ink}>Log ind</BtnLabel>
             </Pressable>
           </View>
@@ -66,13 +66,13 @@ export default function Konto() {
         ) : null}
 
         {session && rolle === 'redaktion' ? (
-          <Pressable style={styles.redaktionBtn} onPress={() => router.push('/redaktion')}>
+          <Pressable accessibilityRole="link" style={styles.redaktionBtn} onPress={() => router.push('/redaktion')}>
             <BtnLabel color="#fff">Gå til redaktion</BtnLabel>
           </Pressable>
         ) : null}
 
         {session ? (
-          <Pressable style={styles.logout} onPress={doSignOut}>
+          <Pressable accessibilityRole="button" style={styles.logout} onPress={doSignOut}>
             <BtnLabel color={Colors.danger}>Log ud</BtnLabel>
           </Pressable>
         ) : null}

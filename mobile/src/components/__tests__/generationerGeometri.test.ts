@@ -1,4 +1,4 @@
-import { CARD_H, HSTEP, KANT, STEPY, fokusMidte, lodretLuft, skraaGeometri, soeskendeMidte } from '../generationerGeometri';
+import { BAAND_MIN_H, CARD_H, ETIKET_OVER_KORT, HSTEP, KANT, STEPY, VAELGER_H, fokusMidte, lodretLuft, skraaGeometri, soeskendeMidte } from '../generationerGeometri';
 
 describe('skraaGeometri (rød streg til en søskende)', () => {
   // iPhone 17 Pro er 402 pt bred: nabokortets midte (w/2 + HSTEP = 365) lå før et halvt punkt over grænsen, så
@@ -53,5 +53,16 @@ describe('generationerGeometri', () => {
     // kortets midte i viewport = top + CARD_H/2 - rulleforskydning
     expect(top + CARD_H / 2).toBeCloseTo(fokusMidte(h));
     expect(top + (n - 1) * STEPY + CARD_H / 2 - (n - 1) * STEPY).toBeCloseTo(fokusMidte(h));
+  });
+});
+
+describe('plads til linjevælgeren over gitteret', () => {
+  test('MOR og noten er i billedet, når gitteret er 394 pt', () => {
+    const foraelderTop = fokusMidte(394) - CARD_H / 2 - STEPY;
+    expect(foraelderTop - ETIKET_OVER_KORT).toBeGreaterThanOrEqual(0);
+  });
+
+  test('vælger og bånd koster højst 20 pt mere end det gamle bånd (38 pt)', () => {
+    expect(VAELGER_H + BAAND_MIN_H - 38).toBeLessThanOrEqual(20);
   });
 });

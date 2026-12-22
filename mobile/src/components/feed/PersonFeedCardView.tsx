@@ -34,9 +34,12 @@ export function PersonFeedCardView({ card, person, rawMedia, onOpen, onSave, boo
 
   return (
     <View style={[cardBase, { position: 'relative' }, card.kind === 'citat' && quoteSurface]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Åbn profil for ${person.name}`} onPress={() => onOpen(card)} style={{ paddingRight: 28 }}>
+      {/* Ingen accessibilityLabel: den ville erstatte citatet, historien og kilden for en skærmlæser (#820, R38-05). */}
+      <Pressable accessibilityRole="button" accessibilityHint="Åbner profilen" onPress={() => onOpen(card)} style={{ paddingRight: 28 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
-          <InitialBadge name={person.name} size={42} bg={Colors.surfaceSunken} borderColor={Border.light} />
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <InitialBadge name={person.name} size={42} bg={Colors.surfaceSunken} borderColor={Border.light} />
+          </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Serif size={22} style={{ lineHeight: 24 }}>{person.name}</Serif>
             {person.years ? <Mono size={10} color={Colors.inkMuted} style={{ marginTop: 3 }}>{person.years}</Mono> : null}

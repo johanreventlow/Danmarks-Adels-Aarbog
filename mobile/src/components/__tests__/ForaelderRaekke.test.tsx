@@ -42,10 +42,10 @@ function byg({ bodil = false, udenMor = false } = {}): Model {
 }
 
 function start(model: Model, valg: Record<string, string> = {}) {
-  const snap = buildSnapPath(model, 'ida', null, valg);
+  const snap = buildSnapPath(model, 'ida', null, 'mand', valg);
   useStore.setState({
     model, aktivtTrae: 'dit', visning: 'generationer', focusId: 'ida', anchorId: 'ida',
-    snapPath: snap.path, snapDepth: snap.depth, foraeldreValg: valg,
+    snapPath: snap.path, snapDepth: snap.depth, foraeldreValg: valg, sporLinje: 'mand',
   });
 }
 
@@ -53,7 +53,7 @@ const vaelg = jest.fn();
 const traekStatus = jest.fn();
 
 // Som VariantC: props fra storen, stiversion tælles op ved hver ny sti.
-function Ramme({ maal = null }: { maal?: string | null }) {
+function Ramme({ maal = null, note = null }: { maal?: string | null; note?: string | null }) {
   const snapPath = useStore((s) => s.snapPath);
   const snapDepth = useStore((s) => s.snapDepth);
   const model = useStore((s) => s.model)!;
@@ -64,8 +64,8 @@ function Ramme({ maal = null }: { maal?: string | null }) {
   const vistRaekke = d === 0 ? [snapPath[0]] : boernIBogensOrden(model, snapPath[d - 1]).map((p) => p.id);
   return (
     <ForaelderRaekke model={model} barn={barn} vist={snapPath[d]} vistRaekke={vistRaekke} bredde={B} traeNoegle="dit"
-      stiVersion={v.current.n} maalForaelder={maal} onTraekStatus={traekStatus}
-      onVaelg={(f) => { vaelg(f); useStore.getState().vaelgForaelder(barn, f); }} />
+      stiVersion={v.current.n} maalForaelder={maal} note={note} onTraekStatus={traekStatus}
+      onVaelg={(f) => { vaelg(f); useStore.getState().vaelgForaelder(barn, f); }} onSoeskende={jest.fn()} />
   );
 }
 
@@ -110,7 +110,8 @@ describe('sider og prikker', () => {
     expect(within(kort).getByText('Greve')).toBeOnTheScreen();
     expect(StyleSheet.flatten(kort.props.style).paddingBottom).toBeUndefined();
     const etiket = screen.getByTestId('foraelder-etiket', { includeHiddenElements: true });
-    expect(StyleSheet.flatten(etiket.props.style)).toMatchObject({ position: 'absolute', top: -14 });
+    const linje = screen.getByTestId('foraelder-etiketlinje');
+    expect(StyleSheet.flatten(linje.props.style)).toMatchObject({ position: 'absolute', top: -14 });
     expect(within(etiket).getByText('FAR', { includeHiddenElements: true })).toBeTruthy();
   });
 
@@ -324,6 +325,59 @@ describe('tilgængelighed', () => {
       { name: 'vis-else', label: 'Vis mor, Else Brun, 3 af 3' },
     ]);
   });
+});
+
+test('et sent slut-event efter linjeskift vælger ingen forælder', async () => {
+  start(byg());
+  await render(<Ramme />);
+  begynd();
+  act(() => useStore.getState().setSporLinje('kvinde'));
+  momentum(B); // side 1 var mor, er nu far
+  expect(vaelg).not.toHaveBeenCalled();
+  expect(vist()).toBe('else');
+  expect(useStore.getState().foraeldreValg).toEqual({});
+});
+
+test('sent slut-event efter linjeskift: rækken rulles tilbage til den viste side uden valg', async () => {
+  start(byg());
+  await render(<Ramme />);
+  const rul = jest.spyOn(sider().instance as ScrollViewInstance, 'scrollTo');
+  begynd();
+  act(() => useStore.getState().setSporLinje('kvinde'));
+  rul.mockClear(); // synken ved skiftet er ikke det, der prøves
+  momentum(B); // det gamle stryg lander på side 1, mens den viste mor er side 0
+  expect(rul.mock.calls).toEqual([[{ x: 0, animated: false }]]);
+  expect(vaelg).not.toHaveBeenCalled();
+  expect(vist()).toBe('else');
+});
+
+test('almindeligt skift: hviler rækken på den viste side, rulles der ikke en ekstra gang', async () => {
+  start(byg());
+  await render(<Ramme />);
+  const rul = jest.spyOn(sider().instance as ScrollViewInstance, 'scrollTo');
+  rul.mockClear();
+  begynd();
+  momentum(B);
+  momentum(B);
+  expect(rul.mock.calls).toEqual([[{ x: B, animated: false }]]);
+});
+
+test('kvindelinje: mor er side 1, far side 2, og swipe til far virker', async () => {
+  start(byg());
+  useStore.getState().setSporLinje('kvinde');
+  await render(<Ramme />);
+  expect(screen.getByRole('button', { name: 'Mor, Else Brun, 1 af 2' })).toBeOnTheScreen();
+  begynd();
+  momentum(B);
+  expect(vist()).toBe('karl');
+});
+
+test('noten står på etikettens linje', async () => {
+  start(byg());
+  await render(<Ramme note="Hendes forældre er ikke registreret" />);
+  const linje = screen.getByTestId('foraelder-etiketlinje');
+  expect(StyleSheet.flatten(linje.props.style).top).toBe(-14);
+  expect(within(linje).getByTestId('foraelder-note')).toHaveTextContent('Hendes forældre er ikke registreret');
 });
 
 test('forælderrækken bevarer sin instans over et skift', async () => {
