@@ -86,6 +86,8 @@ De tre alvorlige fejl i designet lå alle her. Derfor bevises adfærden først, 
   Sådan bygges den:
   - Testen sætter `UPDATE private.narrative_record_contract SET version = 2 WHERE version = 1;` i sin egen transaktion. En frisk base står i version 1, og `public_person_facts` giver da ingen rækker. Testen fejler, hvis `facts` er tom i en `foer`-tilstand.
   - `fixtures/kalder-matrix.sql` giver kun brugerne. Testen har sin egen hjælper til redaktørkald efter mønsteret `pg_temp.th_som` i `test-tillid-historik.sql`; den nulstiller `app.change_set_id` før hvert kald, så to kald giver to sæt.
+  - Testpersonerne har ingen `person_external_id` med `record_key`, og hver påstand har præcis én citation med kilde. Ellers afviser `red_ret_ocr_paastand` med `PAASTAND_BRUG_KVALITETSARK`.
+  - Kald med dato sender både `p_date_raw`, `p_date_min` og `p_date_max`. `visning_foedt` og `visning_doed` læser kun datoteksten, floruit kun grænserne, og `red_edit_oplysning` bruger kun nye grænser, når datoteksten er ændret.
   - Facit læses ind i en psql-variabel med `\set` og `cat` i backticks og lægges i en temp-tabel, fordi psql ikke fletter variabler ind i `DO`-kroppe. `-v skriv=1` udskriver den målte tilstand i facits form i stedet for at sammenligne.
   - Aflæsning sker som `anon`: `public_person_facts`, `person.visning_*` og særskilt `fact.sted_id`.
   - `foer` er tilstanden lige før det kald, sagen handler om (i `tilfoej_efter_tilbagetrukket` altså efter tilbagetrækningen). Bagefter kaldes `red_fortryd_change_set(cs, false)` på sagens sæt i omvendt orden, og tilstanden skal igen være lig `foer`.
@@ -141,7 +143,9 @@ export function leveaarVirkning(raekker: LivsRaekke[], ny: NyDato):
 Floruit følger databasens `regen_person_floruit`: den er årsspændet over personens andre daterede oplysninger og familiens, og den er tom, så snart rækken har fødsel eller død. For `anden-dato` gælder derfor:
 - Har rækken fødsel eller død: ingen ændring.
 - Har den ingen af delene og ingen floruit, eller lægges en ny til (`opret`): det nye spænd beregnes af den gamle floruit og de nye grænser. Uden grænser sker der intet.
-- Rettes en dato på en række med floruit: `aendret: 'maaske'`, for de øvrige datoer kendes ikke her. Kvitteringen måler det bagefter.
+- Rettes en dato på en række med floruit, kendes de øvrige datoer ikke her. Er rækken den, `leveaarForGruppe` tager årene fra, er svaret `aendret: 'maaske'`, og kvitteringen måler det bagefter. Ellers er det `false`.
+
+Alle andre svar afgøres ved at regne `leveaarForGruppe` på rækkerne før og efter ændringen, ikke ved særregler.
 
 En række, der får sin første dato, overtager hele udsagnet fra den ældre. Derfor kan også en begravelse fjerne den ældres dødsår.
 
@@ -159,6 +163,9 @@ it('fødsel fjerner floruit', () =>
   expect(leveaarVirkning([{ id: '1', foedt: null, doed: null, floruit: '1730–1747' }], { id: '1', felt: 'foedsel', vaerdi: '1702' }).mistet).toEqual(['floruit']));
 it('en rettet begravelse på en række med floruit kan ikke forudsiges', () =>
   expect(leveaarVirkning([{ id: '1', foedt: null, doed: null, floruit: '1747' }], { id: '1', felt: 'anden-dato', slags: 'ret', min: '1748-01-01', max: '1748-12-31' }).aendret).toBe('maaske'));
+it('en rettet begravelse på en ældre række, der ikke bruges, ændrer intet', () =>
+  expect(leveaarVirkning([{ id: '1', foedt: '1702', doed: null, floruit: null }, { id: '2', foedt: null, doed: null, floruit: '1747' }],
+    { id: '2', felt: 'anden-dato', slags: 'ret', min: '1748-01-01', max: '1748-12-31' }).aendret).toBe(false));
 it('rækkerne sorteres på id som tekst', () =>
   expect(leveaarForGruppe([{ id: '1', foedt: null, doed: null, floruit: null }, { id: '9', foedt: '1700', doed: null, floruit: null },
     { id: '10', foedt: '1701', doed: null, floruit: null }]).kildeId).toBe('10'));
@@ -188,7 +195,7 @@ it('kun dagen ændres: leveårene er de samme', () =>
 ```ts
 export type RettemaalRolle = 'linje' | 'enig' | 'skriver' | 'kun-i';
 export type Rettemaal = { rolle: RettemaalRolle; udgave: Udgave | null; personId: string; factId: string;
-  vistAssertionId: string | null; valgtAssertionId: string | null };
+  vistAssertionId: string | null; valgtAssertionId: string | null; egen: boolean };  // egen: den valgte er redaktørens
 export type StedMaal = { udgave: Udgave | null; personId: string; factId: string; stedId: number; stedNavn: string; harDetalje: boolean };
 export type RedaktionsLinje = {
   noegle: string; faktatype: string; vaerdi: string;            // det, læseren ser; ved redaktionens valg: den valgte værdi
@@ -212,7 +219,8 @@ export function byggRedaktionsLinjer(input: UdgaveFaktaInput, valgt: string | nu
 | `uenige_udgaver` | `bogensOrd` = `[{ udgave: 1939, vaerdi: '1741' }]`, og målet for 1939 har `rolle: 'skriver'` |
 | `kun_i_aeldre` | `kunI` = 1939, ét mål med den ældres række |
 | `redaktionens_valgt` | `vaerdi` = redaktørens, `redaktionens.assertionId` = den valgte, `bogensOrd` rummer bogens ord, `vistAssertionId !== valgtAssertionId` |
-| `rettet_laesefejl_er_ikke_egen` | en valgt påstand uden for `egne` giver `redaktionens: null` |
+| `rettet_laesefejl_er_ikke_egen` | en valgt påstand uden for `egne` giver `redaktionens: null` og `egen: false` |
+| `egen_pr_faktum` | to fakta på samme række, redaktørens valgt på det ene: `egen` er kun sand på det mål |
 | `samme_vaerdi_to_fakta` | én linje med to mål i samme udgave |
 | `markeret_post` | målet findes ikke på hovedlinjen |
 | `omstridt`, `uden_valg` | `spaerret` er sat |
@@ -281,11 +289,11 @@ export function laeserVirkning(a: { slags: 'ret' | 'opret'; faktatype: string; p
 export function erLaesefejl(kilde: { sourceId: number | null; bogensOrd: boolean | null }, udgave: Udgave | null): boolean;
 ```
 
-Regler for `maalForBedreOplysning`, i rækkefølge: spærret linje → `lukket`; `redaktionens` sat → `lukket: 'egen'`; flere fakta på den række, svaret ville ramme, og intet `valgtFactId` → `vaelg`; et mål på `nyesteId` → `ret` dér med målets **`valgtAssertionId`**; fødsel eller død uden mål på `nyesteId` → `opret` på `nyesteId`; ellers `ret` på linjens egen række.
+Regler for `maalForBedreOplysning`, i rækkefølge: spærret linje → `lukket`; er `valgtFactId` sat, er det faktum målet; ellers er kandidaterne målene på `nyesteId`; findes ingen dér, og er det fødsel eller død → `opret` på `nyesteId`; ellers er kandidaterne alle linjens mål. Flere kandidater, også fra hver sin ældre række → `vaelg`. Først når ét mål er fundet, afgøres det, om redaktørens egen oplysning er valgt på **det** faktum (`Rettemaal.egen`) → `lukket: 'egen'`; ellers `ret` med målets **`valgtAssertionId`**.
 
 `LAESER_TEKST`: de tre tekster fra Global Constraints plus `side` = »Læserne ser den på siden«, `navn` = »Læserne ser den i navnet øverst« og `titel` = »Læserne ser den ved navnet øverst, hvis det er personens vigtigste titel« og `leveaar-maaske` = »Læserne kan se den i årene ved navnet«. De fire sidste er planens egne, fordi navn, titel og andre datoer også kan slå igennem hos læseren. En titel på en ældre række er `ikke-endnu`, når `nyesteHarTitel` er sand.
 
-- [ ] **Step 1: Skriv testene:** én test pr. regel; `ret` på begravelse → `ikke-endnu`, når rækken har fødsel eller død, og `leveaar-maaske`, når den kun har floruit; `ret` på død, hvor kun dagen ændres → `ikke-endnu`; `opret` af død → `side-og-leveaar`; `opret` af dateret begravelse → `side`, når rækken har fødsel eller død, og ellers `side-og-leveaar`; navn på den ældre række → `ikke-endnu`; titel på den ældre række i begge tilfælde; fødsel og dateret begravelse på den nyeste, når kun den ældre har død → `mistet: ['doed']`; to fakta på samme række → `vaelg`, og med `valgtFactId` → `ret` på netop det. `erLaesefejl` er kun sand ved samme `sourceId` og `bogensOrd === true`. Drifttest: for hver sag i `laeservirkning.json` skal virkningen passe med, om `byggUdgaveFakta` og `leveaarForGruppe` faktisk ændrer sig fra `foer` til `efter`.
+- [ ] **Step 1: Skriv testene:** én test pr. regel; `ret` på begravelse → `ikke-endnu`, når rækken har fødsel eller død, og `leveaar-maaske`, når den kun har floruit; `ret` på død, hvor kun dagen ændres → `ikke-endnu`; `opret` af død → `side-og-leveaar`; `opret` af dateret begravelse → `side`, når rækken har fødsel eller død, og ellers `side-og-leveaar`; navn på den ældre række → `ikke-endnu`; titel på den ældre række i begge tilfælde; fødsel og dateret begravelse på den nyeste, når kun den ældre har død → `mistet: ['doed']`; to fakta på samme række → `vaelg`, og med `valgtFactId` → `ret` på netop det; en linje, der kun står i to ældre rækker → `vaelg`; to fakta, hvor redaktørens oplysning er valgt på det ene → `vaelg`, derefter `lukket: 'egen'` for det ene og `ret` for det andet. `erLaesefejl` er kun sand ved samme `sourceId` og `bogensOrd === true`. Drifttest: for hver sag i `laeservirkning.json` skal virkningen passe med, om `byggUdgaveFakta` og `leveaarForGruppe` faktisk ændrer sig fra `foer` til `efter`.
 - [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(core): afgør svarets række og hvad læserne ser (#552)`.
 
@@ -328,6 +336,7 @@ Beslutninger, der ellers ville være uklare:
 - Linjerne bærer databasens `faktatype` (»død«), skrivelaget bruger feltnøglen (`doed`). Omsætningen sker ét sted, i `samletData.ts`, med `FAKTATYPE_FELT`. En type uden feltnøgle har intet »Ret«, men et link til den gamle skærm.
 - Efter »Gem« genhentes kun personens egne data; `livsraekker` læses fra `person.visning_*` for gruppens id'er.
 - `gemOcrFelt` er ny logik; den nuværende OCR-vej tjekker hverken øvetilstand eller brugerskift. Den går uden om `submitChange`. Den viser i øvetilstand øvekvitteringen uden at kalde noget. Ellers laver den en nøgle med `nyHandling()`, tjekker `erAktuel` før og efter kaldet, tæller `skriveRevision` op og viser kvittering med nøglen, så »Fortryd« findes som ved andre svar.
+- Kvitteringens post er den række, der er skrevet på, ikke adressens id. Den samlede side har ét `HistorikPanel` pr. række, og kun rækkens eget panel får ankeret, når »Se historik« vælges; i dag leder `Redaktion.tsx` efter ét `#historik` på den åbne post. Test: `se_historik_paa_nyeste_fra_alias_adresse`.
 - `suppler` skriver kun, hvis kvitteringen stadig er den fra samme skrivning.
 - Levende, privat og ikke-publiceret vises øverst. For dem står ved »Vis som læser«: »Du ser siden som redaktør. Gæster ser den ikke.«
 - Familie, biografi, billeder, tidslinje og minihistorier vises med læserens komponenter eller som link til den gamle visning. Historikken er `HistorikPanel` for hver række i gruppen, med udgavens navn over, når der er flere.
@@ -400,13 +409,13 @@ export function gentjekValg(maal: { personId: string; factId: string; valgtAsser
 
 **Files:**
 - Create: `web/src/redaktion/svar/StedForkert.tsx`, `web/src/redaktion/__tests__/StedForkert.test.tsx`
-- Modify: `web/src/components/SkiftStedDialog.tsx` (stedvælgeren udskilles som `StedVaelger`, dialogens virkning er uændret), `web/src/redaktion/HvadErGalt.tsx`
+- Modify: `web/src/components/SkiftStedDialog.tsx` (registerhentning, navneform og præciseringstjek udskilles som `StedOgNavneform`, dialogens virkning er uændret), `web/src/redaktion/HvadErGalt.tsx`
 
 **Interfaces:**
 - Consumes: `RedaktionsLinje.stedMaal`, `Change` med `art: 'flytFaktaSted'`.
-- Produces: `StedVaelger({ stedId, stedNavn, onVaelg })`, brugt af både dialogen og formularen.
+- Produces: `StedOgNavneform({ stedId, stedNavn, factIds, onVaelg })`, brugt af både dialogen og formularen. Den bruger den nuværende `web/src/components/kortredaktoer/StedVaelger.tsx`, som ikke ændres. Præciseringen tjekkes for **hvert** valgt faktum (`hentFaktaDetaljer` tager en liste).
 
-- [ ] **Step 1: Skriv testene:** `begge_udgaver_forvalgt` sender ét kald med begge `factIds`; `en_udgave_holdt_ude` sender én; `andet_sted_ikke_med` (kun mål med samme `stedId` som det forkerte vises); `praecisering_linker` (`harDetalje` giver link til Steder og intet »Gem«); `intet_sted_intet_svar`; `ingen_valgt_kan_ikke_gemmes`. De nuværende tests af `SkiftStedDialog` er uændrede.
+- [ ] **Step 1: Skriv testene:** `begge_udgaver_forvalgt` sender ét kald med begge `factIds`; `en_udgave_holdt_ude` sender én; `andet_sted_ikke_med` (kun mål med samme `stedId` som det forkerte vises); `praecisering_linker` (`harDetalje` på blot ét valgt faktum giver link til Steder og intet »Gem«); `intet_sted_intet_svar`; `ingen_valgt_kan_ikke_gemmes`. De nuværende tests af `SkiftStedDialog` er uændrede.
 - [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(redaktion): flyt et forkert sted for flere udgaver (#552)`.
 

@@ -35,7 +35,7 @@ red_edit_oplysning(…de ti nuværende…, p_erstat_egen boolean DEFAULT false) 
 
 | Fejlkode | SQLSTATE | Hvornår |
 |---|---|---|
-| `EMBEDE_ROLLE` | 22023 | rollen er tom eller et af systemets egne ord: `afbildet`, `samme_som`, `ikke_samme_som`, `hører_under`, `sammenlagt_i`, `gren_af` |
+| `EMBEDE_ROLLE` | 22023 | rollen er tom eller et af systemets egne ord: `afbildet`, `samme_som`, `ikke_samme_som`, `hører_under`, `sammenlagt_i`, `gren_af`, `henviser_til`, `fejlpost_af`. Gælder tilføj og ret; sammenlignes med `lower(btrim(p_rolle))`, så »Afbildet« også afvises |
 | `EMBEDE_PERIODE` | 22023 | tilføj: perioden er ikke tom og har intet årstal; begge: perioden slutter, før den starter |
 | `EMBEDE_CITAT_TOMT` | 22023 | tilføj uden bogens ordlyd |
 | `KILDE_UKENDT` | 22023 | tilføj uden kilde |
@@ -68,7 +68,7 @@ red_edit_oplysning(…de ti nuværende…, p_erstat_egen boolean DEFAULT false) 
 ### Task 1: Erstat redaktørens egen oplysning
 
 **Files:**
-- Modify: `schema.sql`, `db-migrations.sql`, `db-rls.sql`, `db-verify.sql` (også enhederne `kildevaelger-389` og `datograenser-564`, som skal godtage både 10 og 11 argumenter, så de er grønne i prod før og efter blokken), `tests/sql/person-purge-lock-inventory.tsv`, `.github/workflows/ci.yml`, øvrige steder fra Task 0 Step 3
+- Modify: `tests/sql/test-tillid-historik.sql`, `schema.sql`, `db-migrations.sql`, `db-rls.sql`, `db-verify.sql` (også enhederne `kildevaelger-389` og `datograenser-564`, som skal godtage både 10 og 11 argumenter, så de er grønne i prod før og efter blokken), `tests/sql/person-purge-lock-inventory.tsv`, `.github/workflows/ci.yml`, øvrige steder fra Task 0 Step 3
 - Create: `tests/sql/test-redaktion-erstat-egen.sql`
 - Modify: `tests/sql/test-redaktion-laeservirkning.sql`, `packages/core/src/__tests__/fixtures/laeservirkning.json`
 
@@ -78,7 +78,9 @@ red_edit_oplysning(…de ti nuværende…, p_erstat_egen boolean DEFAULT false) 
 
 `private.historik_linjer_for` ville i dag give to linjer: »rettet« og »slettet«. CTE'en `valgt` udvides, så en slettet påstand udelades, når samme sæt flytter konklusionen fra den til en påstand, sættet selv indsætter. En almindelig sletning, hvor konklusionen flyttes til en påstand, der fandtes i forvejen, viser stadig sin linje. Den gamle **tekst** vises ikke, fordi historikken kun viser tekster, der stadig findes (beskyttelse ved personsletning); det ændres ikke. Datoer vises. Md5-pins for `historik_linjer_for` og `historik_handling_regel` opdateres.
 
-- [ ] **Step 1: Skriv testen:** `egen_erstattes` (én redaktørpåstand tilbage, konklusionen peger på den nye, `erstattet: true`); `bogens_bevares`; `primaer_bevares` (`erstattet: false`, begge findes); `ikke_valgt_bevares`; `standard_uaendret`; `gammelt_kald` med ti navngivne argumenter; `kun_redaktion` for anon, læser og forsker; `fortryd_genskaber` (den gamle påstand og citation er tilbage med samme id og er valgt); `handling_findes` (`private.historik_handling(cs)` = `red_edit_oplysning`); `relation_erstattes_ikke`; `historik_een_linje` for en dato (gammel → ny) og en titel (rettet, uden den gamle tekst); `almindelig_sletning_viser_linje`.
+**Låseinventaret.** Rækken for `red_edit_oplysning` i `person-purge-lock-inventory.tsv` får de nye led efter mønsteret i rækken for `red_slet_oplysning`: `assertion:DELETE` og `citation:DELETE` med deres triggere, den delte lås og konklusionens `FOR UPDATE`.
+
+- [ ] **Step 1: Skriv testen:** `egen_erstattes` (én redaktørpåstand tilbage, konklusionen peger på den nye, `erstattet: true`); `bogens_bevares`; `primaer_bevares` (`erstattet: false`, begge findes); `ikke_valgt_bevares`; `standard_uaendret`; `gammelt_kald` med ti navngivne argumenter; `kun_redaktion` for anon, læser og forsker; `fortryd_genskaber` (den gamle påstand og citation er tilbage med samme id og er valgt); `handling_findes` (`private.historik_handling(cs)` = `red_edit_oplysning`); `relation_erstattes_ikke`; `historik_een_linje` for en dato (gammel → ny) og en titel (rettet, uden den gamle tekst); `almindelig_sletning_viser_linje`. Datoen i testen har `date_min`/`date_max`, for historikken viser grænserne og ikke datoteksten. Efter en anden erstatning af en titel viser også den første linje kun, at teksten er ændret; det er forventet og står i testen. Desuden får gruppen `handling` i `test-tillid-historik.sql` et kald, der erstatter (`th_h('red_edit_oplysning', …)`).
 - [ ] **Step 2:** Kør på frisk base. Expected: FAIL, parameteren findes ikke. **Step 3:** Implementér i `schema.sql` og blokken.
 - [ ] **Step 4:** Tilføj sagen `bedre_to_gange_erstat` til PR 1's facit: efter to rettelser står den første ikke i `facts`. Kør SQL-testen, kernetesterne, `test-tillid-historik.sql` (alle tre grupper) og hele verify. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(db): lad redaktøren erstatte sin egen oplysning (#552)`.
@@ -88,7 +90,7 @@ red_edit_oplysning(…de ti nuværende…, p_erstat_egen boolean DEFAULT false) 
 ### Task 2: Tilføj og fjern et embede
 
 **Files:**
-- Modify: `schema.sql`, `db-migrations.sql`, `db-rls.sql`, `db-verify.sql`, `tests/sql/person-purge-lock-inventory.tsv`, `.github/workflows/ci.yml`
+- Modify: `schema.sql`, `db-migrations.sql`, `db-rls.sql`, `db-verify.sql`, `tests/sql/person-purge-lock-inventory.tsv`, `tests/sql/test-tillid-historik.sql`, `.github/workflows/ci.yml`
 - Create: `tests/sql/test-redaktion-embeder.sql`
 
 **Regler.**
@@ -98,10 +100,11 @@ red_edit_oplysning(…de ti nuværende…, p_erstat_egen boolean DEFAULT false) 
 - Findes samme person, organisation, rolle, periode, »nævnt som« og kilde, returneres den fundne relation uden ændringssæt.
 - `private.relationers_oprindelse` genkender parrene (`red_tilfoej_ejerforhold`, `Redaktør (ejerforhold)`) og (`red_tilfoej_embede`, `Redaktør (embede)`). Et sæt med den ene operation og det andet stempel tæller ikke. Fjernelsen er den nuværende `red_slet_relation`.
 - `historik_handling_regel` får `('red_tilfoej_embede', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1)`.
+- `test-tillid-historik.sql`, gruppen `handling`, kræver et præcist antal handlinger og et rigtigt kald for hver. Kaldet, `v_kan` og antallet (67 før denne PR) opdateres derfor i **samme commit** som reglen.
 - Md5-pins og markørtjekket for `relationers_oprindelse` i `db-verify.sql` opdateres.
 
-- [ ] **Step 1: Skriv testen:** `tilfoej_skriver_alt`; `naevnt_som_begge_steder`; hver fejlkode i kontraktens tabel for tilføj, og at ingen af dem efterlader et ændringssæt; `periode_saa_afvises` (»s.å.«); `periode_tom_ok`; `gentaget_kald_samme_id`; `anden_kilde_ny_relation`; `summary_uden_rolle`; `eget_kan_fjernes`; `bogens_kan_ikke_fjernes` (`RELATION_BOGENS_UDSAGN`); `forkert_stempel_er_bogens`; `ejerforhold_uaendret`; `fortryd_tilfoej`; `fortryd_fjern`; `kun_redaktion`; `to_samtidige_kald` via dblink giver én relation.
-- [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** Testen, `test-tillid-spaerring.sql`, `test-byejendom-ejerforhold.sql` og hele verify. Expected: PASS.
+- [ ] **Step 1: Skriv testen:** `tilfoej_skriver_alt`; `naevnt_som_begge_steder`; hver fejlkode i kontraktens tabel for tilføj, og at ingen af dem efterlader et ændringssæt; `reserveret_rolle_afvises` for hvert ord og for »Afbildet«; `periode_saa_afvises` (»s.å.«); `periode_tom_ok`; `gentaget_kald_samme_id`; `anden_kilde_ny_relation`; `summary_uden_rolle`; `eget_kan_fjernes`; `bogens_kan_ikke_fjernes` (`RELATION_BOGENS_UDSAGN`); `forkert_stempel_er_bogens`; `ejerforhold_uaendret`; `fortryd_tilfoej`; `fortryd_fjern`; `kun_redaktion`; `to_samtidige_kald` via dblink giver én relation.
+- [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** Testen, `test-tillid-historik.sql`, `test-tillid-spaerring.sql`, `test-byejendom-ejerforhold.sql` og hele verify. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(db): tilføj og fjern egne embeder med kilde (#552)`.
 
 ---
@@ -116,10 +119,10 @@ red_edit_oplysning(…de ti nuværende…, p_erstat_egen boolean DEFAULT false) 
 - Perioden må være tom, relativ (»s.å.«, »s.m.«) eller have et årstal. Kun en omvendt periode afvises.
 - »Nævnt som« til: `date_qualifier` og `period_type` = `'floruit'`. Fra: begge NULL, men kun når `period_type` var `'floruit'`; andre periodetyper bevares.
 - Ny påstand med `uforanderlig = false`. Citationen kopieres. Er perioden uændret, kopieres `date_min` og `date_max`; ellers er de NULL. Konklusionen stemples `'Redaktør (embede rettet)'`. Relationens `rolle`, `periode_raw` og `period_type` opdateres i samme sæt.
-- Ændringssæt: operation `red_ret_embede`, tekst `Rettede embede <id>`, subjekt personen. Historikreglen har samme form som for tilføj.
+- Ændringssæt: operation `red_ret_embede`, tekst `Rettede embede <id>`, subjekt personen. Historikreglen har samme form som for tilføj, og `test-tillid-historik.sql` opdateres i samme commit som i Task 2.
 
-- [ ] **Step 1: Skriv testen:** `rolle_rettet_bogens_paastand_uaendret`; `naevnt_som_til_og_fra`; `anden_periodetype_bevares`; `relativ_periode_ok`; `uden_periode_kan_rettes` med både NULL og `''` som forventet; `aendret_imens` for hver af de fire nøgler; hver øvrig fejlkode for ret, uden ændringssæt; `uden_kilde_afvises`; `gods_afvises`; `rettet_eget_kan_fjernes`; `rettet_bogens_kan_ikke_fjernes`; `fortryd_ret`; `samtidig_ret` via dblink, hvor den sidste får `EMBEDE_AENDRET_IMENS`; `kun_redaktion`.
-- [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** Expected: PASS, også verify.
+- [ ] **Step 1: Skriv testen:** `rolle_rettet_bogens_paastand_uaendret`; `naevnt_som_til_og_fra`; `anden_periodetype_bevares`; `relativ_periode_ok`; `uden_periode_kan_rettes` med både NULL og `''` som forventet; `reserveret_rolle_afvises`; `aendret_imens` for hver af de fire nøgler; hver øvrig fejlkode for ret, uden ændringssæt; `uden_kilde_afvises`; `gods_afvises`; `rettet_eget_kan_fjernes`; `rettet_bogens_kan_ikke_fjernes`; `fortryd_ret`; `samtidig_ret` via dblink, hvor den sidste får `EMBEDE_AENDRET_IMENS`; `kun_redaktion`.
+- [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** Kør også `test-tillid-historik.sql` og hele verify. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(db): ret et embede mod bogen (#552)`.
 
 ---
@@ -127,11 +130,11 @@ red_edit_oplysning(…de ti nuværende…, p_erstat_egen boolean DEFAULT false) 
 ### Task 4: »Fortryd«, historiktekster og fejltekster
 
 **Files:**
-- Modify: `packages/core/src/fortrydelse.ts` (`HANDLINGER_MED_FORTRYD`), `packages/core/src/historikTekst.ts`, `packages/core/src/ejerforhold.ts` (`godsFejlTekst` genkender også `EMBEDE_*` og `ORGANISATION_*`), `tests/sql/test-tillid-historik.sql` (gruppen `handling`: `v_kan` og målingerne)
+- Modify: `packages/core/src/fortrydelse.ts` (`HANDLINGER_MED_FORTRYD`), `packages/core/src/historikTekst.ts`, `packages/core/src/ejerforhold.ts` (`godsFejlTekst` genkender også `EMBEDE_*` og `ORGANISATION_*`)
 - Test: `fortrydelse.test.ts`, `historikTekst.test.ts` og en test af fejlteksterne i `packages/core/src/__tests__/`
 
 - [ ] **Step 1: Skriv testene:** de to nye handlinger kan fortrydes; historikken siger »Tilføjede embede« og »Rettede embede«; erstatningens ene linje (Task 1) bliver til én sætning, også uden den gamle tekst; hver kode i kontrakten giver en dansk sætning uden koden.
-- [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. SQL-gruppen `handling` måler, at rækkerne efter fortrydelse er som før, for begge handlinger og for erstatningen. **Step 4:** Expected: PASS, også drifttesten mellem de to lister.
+- [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** Expected: PASS, også drifttesten mellem kernens liste og databasens.
 - [ ] **Step 5: Commit** `feat(redaktion): vis og fortryd embeder i historikken (#552)`.
 
 ---
