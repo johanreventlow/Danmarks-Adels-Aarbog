@@ -27,23 +27,9 @@ import type { AppModel, Model } from './data/types';
 import { buildBrowse, showSearchResults } from './data/browse';
 import { useBookmarks, type BookmarkSort } from './data/bookmarks';
 import { signIn, signOut, currentSession, onAuthChange, loginFejlTekst, type RedSession } from './data/auth';
-import { BookmarksView } from './components/BookmarksView';
 import { Sidehoved, type HovedpunktAktiv } from './components/Sidehoved';
 import { Slaegtsbjaelke } from './components/Slaegtsbjaelke';
-import { PersonSide } from './components/PersonSide';
-import { HomeView } from './components/HomeView';
-import { TreeView } from './components/TreeView';
-import { StartFra } from './components/StartFra';
-import { RelateView } from './components/RelateView';
-import { MinSide } from './components/MinSide';
-import { SoegView } from './components/SoegView';
 import { soegFiltre } from './data/soeg';
-import { DetailPanel } from './components/DetailPanel';
-import { EstatesView } from './components/EstatesView';
-import { OverviewMapView } from './components/OverviewMapView';
-import PresensView from './components/PresensView';
-import { SlaegtensArmsView } from './components/ArmsView';
-import { AboutView } from './components/AboutView';
 import { useSmalSkaerm } from './useSmalSkaerm';
 import { type TreeSearchBundle } from './components/TreeSearch';
 import { kanoniskeLinjerPrPerson, synligeLinjer } from './data/lineage';
@@ -52,7 +38,24 @@ import { sidetitel, VAERK } from './data/sidetitel';
 import { Tilstand, tilstandPrimaer, tilstandSekundaer } from './components/Tilstand';
 import { LangsomBesked, UfuldstaendigBesked } from './components/UfuldstaendigBesked';
 import { useRulleplads } from './useRulleplads';
+import { SIDER } from './sider';
+import { hentSide, lavSide, naarLedig } from './components/Side';
 import { T } from './theme';
+
+const PersonSide = lavSide(SIDER.person, (m) => m.PersonSide);
+const HomeView = lavSide(SIDER.home, (m) => m.HomeView);
+const TreeView = lavSide(SIDER.tree, (m) => m.TreeView);
+const StartFra = lavSide(SIDER.tree, (m) => m.StartFra);
+const DetailPanel = lavSide(SIDER.tree, (m) => m.DetailPanel, { stille: true });
+const RelateView = lavSide(SIDER.relate, (m) => m.RelateView);
+const EstatesView = lavSide(SIDER.estates, (m) => m.EstatesView);
+const SlaegtensArmsView = lavSide(SIDER.arms, (m) => m.SlaegtensArmsView);
+const AboutView = lavSide(SIDER.about, (m) => m.AboutView);
+const BookmarksView = lavSide(SIDER.bookmarks, (m) => m.BookmarksView);
+const MinSide = lavSide(SIDER.minSide, (m) => m.MinSide);
+const OverviewMapView = lavSide(SIDER.kort, (m) => m.OverviewMapView);
+const PresensView = lavSide(SIDER.praesens, (m) => m.default);
+const SoegView = lavSide(SIDER.soeg, (m) => m.SoegView);
 
 const EMPTY_CANONICAL_IDS: Record<string, string> = {};
 // Mode og URL-grammatik bor i ./data/nav (ren + unit-testet).
@@ -363,14 +366,18 @@ export default function Folgesvend() {
   // nedenfor gav en NY array hvert render, hvilket ville nulstille en useMemo i BookmarksView.
   const bookmarkIds = useMemo(() => [...bookmarks.ids], [bookmarks.ids]);
 
-  // Besiddelserne hentes eager (én gang) — bruges af listen, slægtens tal og feedet. En fejl giver en tom liste til
-  // feedet, men besiddelsessiderne siger fejlen og kan prøve igen. Et ukendt id i adressen siges på siden (fase 7b),
-  // ikke ved et tavst skift til listen.
+  // Besiddelserne hentes, når læseren kommer til en side, der viser dem (#622): forsiden, slægtssiden, besiddelser og
+  // søgning. En fejl giver en tom liste til feedet, men besiddelsessiderne siger fejlen og kan prøve igen. Et ukendt id i
+  // adressen siges på siden (fase 7b), ikke ved et tavst skift til listen.
+  const viserEstates = mode === 'home' || mode === 'about' || mode === 'estates' || mode === 'soeg';
+  // Kaldet er i gang: `estates` er stadig null, hvis læseren skifter væk og tilbage imens.
+  const estatesHentesRef = useRef(false);
   useEffect(() => {
-    if (ukendt || estates || estatesFejl) return;
+    if (!viserEstates || estates || estatesFejl || estatesHentesRef.current) return;
+    estatesHentesRef.current = true;
     fetchEstates().then((d) => { setSammenlagt(d.sammenlagt); setHoererUnder(d.hoererUnder); setIkkeGods(d.ikkeGods); setEstates(d.estates); })
-      .catch(() => { setEstates([]); setEstatesFejl(true); });
-  }, [ukendt, estates, estatesFejl]);
+      .catch(() => { estatesHentesRef.current = false; setEstates([]); setEstatesFejl(true); });
+  }, [viserEstates, estates, estatesFejl]);
   // Et link til et sammenlagt gods (/besiddelse/405) ender på det gods, det blev lagt ind i — som alias-personer (replace).
   useEffect(() => {
     if (mode !== 'estates' || !estateId) return;
@@ -499,6 +506,23 @@ export default function Folgesvend() {
     );
     return () => { current = false; };
   }, [ukendt, focusId, modelKlar, fokusMedlemmer, manglerBogNummer, udgaveKontekst, detailForsoeg, erRedaktoer, sessionKlar, detaljeCache]);
+
+  // Sidens fil hentes, så snart adressen kendes, ikke først når modellen er landet og siden tegnes. Fejl siges af siden.
+  useEffect(() => {
+    if (!erUkendt(mode)) void hentSide(SIDER[mode as keyof typeof SIDER]).catch(() => {});
+  }, [mode]);
+  // De øvrige sider hentes i baggrunden, når den viste side har sine data; på personsiden også biografien, så de ikke
+  // deler linjen med den. Præsenslisten ikke for gæster.
+  const sidenVist = !!model && (mode !== 'person' || !!detail || !!detailError || !focusId || !model.byId[focusId]);
+  const loggetInd = !!session;
+  useEffect(() => {
+    if (!sidenVist || !sessionKlar) return;
+    return naarLedig(() => {
+      for (const [navn, hent] of Object.entries(SIDER)) {
+        if (navn !== 'praesens' || loggetInd) void hentSide(hent).catch(() => {});
+      }
+    });
+  }, [sidenVist, sessionKlar, loggetInd]);
 
   const persons = model?.persons ?? [];
   const linjeList = useMemo(() => synligeLinjer(model?.lineage?.list ?? []), [model]);

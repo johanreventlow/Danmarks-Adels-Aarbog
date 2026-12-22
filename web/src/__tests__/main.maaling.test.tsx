@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Redaktionens elementer har id'er med personnumre, som målescriptet ellers ville sende med. Hele værnet hviler på, at
-// opstartsfilen stopper målingen, når redaktionen vises (#622), så netop det kald efterprøves her.
+// appens opstart (app.tsx) stopper målingen, når redaktionen vises (#622), så netop det kald efterprøves her.
 import { act } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 
@@ -9,13 +9,12 @@ vi.mock('../maaling', () => maaling);
 vi.mock('../Folgesvend', () => ({ default: () => <p>læsersiden</p> }));
 vi.mock('../Redaktion', () => ({ default: () => <p>redaktionen</p> }));
 vi.mock('../data/forside/klient', () => ({ forhaandsHentForsideData: vi.fn() }));
-vi.mock('../fonts', () => ({}));
 
 const aabn = async (sti: string) => {
   window.history.replaceState({}, '', sti);
   document.body.innerHTML = '<div id="root"></div>';
   vi.resetModules();
-  await act(async () => { await import('../main'); });
+  await act(async () => { await import('../app'); });
 };
 beforeEach(() => { vi.clearAllMocks(); });
 
