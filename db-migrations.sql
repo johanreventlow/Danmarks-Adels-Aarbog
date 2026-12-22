@@ -77697,11 +77697,12 @@ CREATE OR REPLACE TRIGGER koordinat_maerk_ret AFTER UPDATE ON public.source FOR 
   EXECUTE FUNCTION private.koordinat_maerk();
 
 -- Mærket sættes også i en session med session_replication_role=replica, som springer almindelige triggere over. Ellers blev tabellen
--- forældet uden mærke, og læserne fik gamle tal. CREATE OR REPLACE TRIGGER nulstiller valget, så løkken køres hver gang.
+-- forældet uden mærke, og læserne fik gamle tal. CREATE OR REPLACE TRIGGER nulstiller valget, så løkken køres hver gang. Triggere, der
+-- allerede står rigtigt, røres ikke: ALTER TABLE afvises, når tabellen har en udskudt trigger i vente i samme transaktion.
 DO $koordinat_altid$
 DECLARE t record;
 BEGIN
-  FOR t IN SELECT tgrelid::regclass AS tabel,tgname FROM pg_trigger WHERE NOT tgisinternal
+  FOR t IN SELECT tgrelid::regclass AS tabel,tgname FROM pg_trigger WHERE NOT tgisinternal AND tgenabled<>'A'
       AND tgfoid IN ('private.koordinat_maerk()'::regprocedure,'private.koordinat_ved_commit()'::regprocedure) ORDER BY 1,2 LOOP
     EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER %I',t.tabel,t.tgname);
   END LOOP;
