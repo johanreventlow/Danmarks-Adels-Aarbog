@@ -57,7 +57,6 @@ export default function BogmaerkerScreen() {
             {people.map((p) => (
               <Pressable
                 key={p.id}
-                accessibilityRole="link"
                 onPress={() => router.push(`/person/${p.id}`)}
                 style={{
                   flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 12,
