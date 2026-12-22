@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-22 — Importen af nye slægter er sikrere, før den tages i brug (7b L1b-rester)
+
+Databaseændring: blokken `import-l1b-rester` (PR #787), i prod 2026-12-22 (`docs/database-current-state.md` §108). Læsere og redaktører mærker
+ingen forskel; der er endnu ingen import i prod.
+
+- **Det er sværere ved en fejl at regne en mulig nulevende for død.** Et årstal, importen er i tvivl om, tæller ikke længere som bevis for, at en person
+  er død, og en post kan kun knyttes til en person, der er registreret som afdød. Er bogens oplysninger ikke nok, afgør et menneske det på et
+  kort.
+- **Et »nej« til at oprette en ægtefælle** kan gøres færdigt i samme import. Før skulle hele importen fortrydes og begyndes forfra.
+- **Fortrydelse af en import** efterlader ikke længere en løs oplysning om børnene, og kontrollen af, om der stadig kan fortrydes, bliver ikke
+  langsommere, når historikken vokser.
+- **Importens egne kontrolkørsler** forstyrrer ikke arbejdet med Reventlows personer.
+- Den første import kræver et særskilt ja fra projektejeren: når den er begyndt, kan databaseændringen ikke længere rulles tilbage. Selve
+  importen kan stadig fortrydes.
+
 ## 2026-12-22 — Hjemmesiden henter mindre fra start (#622 trin 4, del A)
 
 Kun web. Ingen databaseændring, og siderne ser ud som før.

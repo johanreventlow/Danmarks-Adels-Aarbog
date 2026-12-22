@@ -24,7 +24,7 @@ stopper **før enhver forbindelse**, hvis en SHA-256 afviger.
 | blok `import-fortryd-l1b` (udtræk, 4.769 linjer) | PR 3's DDL | `569834e81ce6d7c8a63fee70c0998318f97417ac768af79da0d0aaa8a15ef5bd` |
 | [`2026-12-20-7b-l1b-import-foer.sql`](2026-12-20-7b-l1b-import-foer.sql) | før-måling og stopvagter (læsende) | `afca48660726db4bd1e3221a28aa65534a5774d627a753fc9dd783ee75204f35` |
 | [`2026-12-20-7b-l1b-laase-rapport.sql`](2026-12-20-7b-l1b-laase-rapport.sql) | låse holdt til COMMIT (læsende) | `6090a21789bf2769fc7c7f1b25e52f03449456d48a32dbcddafd75bfdf5cf467` |
-| syv verify-enheder i rækkefølge (se afsnit 5) | efterkontrol | `3d37f81ec78648350f2e2f1e1bb8bd5cb3dab33b0952c65378ff03ec2ddcee17` |
+| syv verify-enheder i rækkefølge (se afsnit 5) | efterkontrol | `0b8dd780bd02ea678dee985770ea9f47f02c1da554d0ca832807312104935a50` |
 | [`2026-12-20-7b-l1b-maaling.sql`](2026-12-20-7b-l1b-maaling.sql) | generalprøvens måling (kun kopi) | `13386cc61aedf578e03d48715475882ff237099c33b6a470495781cdd61640f9` |
 | [`2026-12-20-7b-l1b-import-ddl-fortryd.sql`](2026-12-20-7b-l1b-import-ddl-fortryd.sql) | forberedt DDL-fortryd af begge blokke (afsnit 7.2) | `1bc6625937a3e9827d47a4ae296521f1e13ff6342d8c453debf4e8a0bae1bd9d` |
 | [`2026-12-20-7b-l1b-katalog.sql`](2026-12-20-7b-l1b-katalog.sql) | katalogsnapshot til fortrydelsens paritetsprøve (kun kopi, læsende) | `6df0f8bf7075ec73fe11ddb0d0f477912b69198f50961abfb406931e4895c689` |
@@ -405,7 +405,136 @@ Prøvet 20/12: hver fil kørt i én transaktion mod en lokal base med begge L1b-
 | `2026-12-07-kortredaktoer-602-ddl-fortryd.sql` | dropper `kortred_7b_aaben(text,bigint)` og kortredaktørens RPC'er | Kører, men rører ingen af L1b's 89 funktioner (L1b ændrer jsonb-varianten, som ikke kalder bigint-varianten). |
 | `2026-12-08-steder-kontekst-ddl-fortryd.sql`, `2026-12-03-kort-spor2-ddl-fortryd.sql` | egne funktioner | Kører, rører ingen af L1b's objekter. |
 
-## 8. Kendte rester
+## 8. Blokken `import-l1b-rester`: udrulning, tilbagerulning og kendte rester
+
+Blokken er **i prod siden 2026-12-22** (`docs/database-current-state.md` §108); trin 1-7 nedenfor er kørt og skal ikke køres igen. Det, der gælder nu, er 8.4 (ja før importstart), 8.5 (tilbagerulning) og 8.6.
+Den ændrer 21 funktioner, tilføjer tre private funktioner og fire indeks og rører ingen data. Læsere mærker intet. I Redaktionen kan et »Gem«
+stå i cirka 10 sekunder eller fejle på sin tidsgrænse, mens blokken kører, fordi `change_event` er låst for skrivning, mens indekset bygges (8,9-9,2 s på generalprøvens kopi, 5,9 s i prod 22/12).
+
+### 8.1 Hvad der skal være på plads
+
+- CI på PR #787 er grøn, og du står i et rent checkout af netop det godkendte commit.
+- Ingen andre ændrer databasen imens (heller ikke en anden session), og importkæden står stille.
+- Prods SQL er main `8da9bdbb` (§106, blokken `person-navn-i-log`). Denne kommando skal svare med ingenting; skriver den noget, så stop. (Ved udrulningen 22/12 viste den #831, §107.
+  Det blev bevidst accepteret, fordi generalprøven kørte på en kopi, der allerede havde §107's funktioner.)
+
+  ```sh
+  git fetch origin main && git log --oneline 8da9bdbbace2cba9d2b745d4d4bca4aed9594e56..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
+  ```
+
+Alt køres med ét script, både i generalprøven og i prod: `tools/7b-l1b-rester-ddl/koer-blok.zsh`. Målet skal skrives hver gang (`prod` eller `lokal:<database>`); der er
+ingen standardværdi, så et glemt ord rammer aldrig en server. Scriptet viser kun tal, OK-linjer og koder. **Send aldrig filerne i `~/.private/7b-l1b-rester/` til nogen eller
+ind i en chat**; de kan rumme oplysninger om nulevende.
+
+Blokkens udtræk (præcis ét par `-- BEGIN import-l1b-rester` / `-- END import-l1b-rester` i `db-migrations.sql`, 2.648 linjer) har SHA-256
+  `dca10dcb529e273078b7d5ac83f0de1c3c0aa086abff7662ec58c8f9d5ee72ea`.
+Scriptet kontrollerer den og de tre andre filers sum, før det opretter en forbindelse.
+Før-kontrollen og DDL-fortryd nævner i deres kommentarer `af705c35` (§105). Det er stadig rigtigt: §106 tilføjede kun en ny funktion, og §107 ændrede tre synlighedsfunktioner; blokken rører ingen af dem, og teksterne er bevidst uændrede, så generalprøven gælder.
+
+### 8.2 Udrulning, trin for trin
+
+Kør ét trin ad gangen, og gå kun videre, når linjen i højre kolonne står der. Står der `STOP`, så gå til 8.3.
+
+| Trin | Kommando | Skal slutte med |
+|---|---|---|
+| 1. Tørløb uden forbindelse | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh` | `OK toerloeb`; `checkout` er PR'ens seneste commit |
+| 2. Backup af prod (læser kun) | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod --backup` | `OK backup: <fil>`. Notér også `OK backup_sha256` |
+| 3. Generalprøve på en ny lokal kopi (rører ikke prod) | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh lokal:ny --generalproeve <fil>` | `OK generalproeve`. Sidste linje er kommandoen, der sletter kopien |
+| 4. Slet kopien, når generalprøven er læst | `dropdb l1br_gp_<tid>` (scriptet skriver navnet) | ingen fejl |
+| 5. Før-kontrol i prod (læser kun) | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod --foer` | `OK foer` og `OK backup_passer`. Står der `BEMÆRK L1BR_NYE_DATA`, så gentag trin 2; trin 3 behøver ikke gentages |
+| 6. Blokken i prod | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod --jeg-mener-det` | `OK udrulning` |
+| 7. Efterkontrol i prod (ændrer intet) | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod --efter` | `OK efter` |
+| 8. Aflevér | Vis linjerne fra trin 2, 3, 6 og 7 | Current-state (§108) og changelog skrives, og først derefter merges PR'en |
+
+- **Trin 3** indlæser backuppen i en ny database på din maskine og kører før-kontrol, blok, verify, tilbagerulning, blok og verify. Den stopper selv, hvis blokken tager over 10
+  sekunder på kopien, eller hvis andre tabeller end de ventede bliver låst. Kræver en lokal PostgreSQL med rollerne `anon`, `authenticated`, `service_role` og `postgres` og 2 GB fri disk.
+- **Trin 6: gem ikke i Redaktionen imens**, hverken på web eller mobil, og luk åbne redigeringer først. Blokken tog 8,9 og 9,2 s på kopien, og så længe er `change_event` låst for skrivning: et »Gem«
+  kan stå i cirka 10 sekunder eller fejle på sin tidsgrænse. Fejler det, er det ikke gemt; gem igen, når trin 7 er grønt.
+  Trinnet kører før-kontrollen, blokken og verify-enheden i én transaktion. Fejler en af dem, er intet ændret. Verify fanger det, før-kontrollen ikke ser: en ændret EXECUTE-rettighed
+  (bl.a. på `private.write_relation_persona`) og et forkert indeks med det forventede navn. Ingen af dem ser en ændret funktionsejer.
+- **Trin 7** laver en midlertidig tabel for at sammenligne indeksudtrykket og kan derfor ikke køre skrivebeskyttet; transaktionen rulles altid tilbage.
+- `koer-blok.zsh` for selve L1b (`tools/7b-l1b-ddl/`) må ikke bruges til denne blok (se 8.6).
+
+### 8.3 Hvis noget går galt
+
+| Kode | Hvad er sket | Hvad gør du |
+|---|---|---|
+| `L1BR_RULLET_TILBAGE` med `FEJL SQLSTATE 55P03` | Nogen gemte eller fortrød noget lige da, så blokken fik ikke sin lås inden for 2 sekunder. **Intet er ændret** | Vent et minut, og kør samme trin igen. Sker det tre gange, så stop og spørg |
+| `L1BR_UDFALD_UKENDT` | Forbindelsen røg, eller du afbrød. Vi ved ikke, om ændringen nåede frem | Kør **ikke** trin 6 igen endnu. Kør trin 5: `OK foer` = den nåede ikke frem, kør trin 6 igen. `L1B_RESTER_FOER_FINDES` = den nåede frem, kør trin 7. Er trin 7 rød, så stop og spørg |
+| `L1B_RESTER_FOER_FINDES` | Blokken ligger der allerede | Kør trin 7 |
+| `L1B_RESTER_FOER_KROP` | En funktion i prod er ikke den, blokken forventer. Intet er ændret | Stop, og vis linjerne |
+| `L1B_RESTER_FOER_GATE` | Importkæden har registreret en kandidatkørsel uden blokken. Intet er ændret | Stop, og vis linjerne |
+| `L1BR_RULLET_TILBAGE` med en anden `FEJL` (også `VERIFY_FAILED`) | Intet er ændret | Stop, og vis linjerne |
+| `L1BR_OK_MANGLER` | Ændringen er lagt på, men kontrollen svarede ikke | Kør trin 7 |
+| `L1BR_SHA`, `L1BR_UDTRAEK`, `L1BR_CHECKOUT` | Filerne er ikke de godkendte. Intet er kørt | Stop. Du står nok på en forkert gren |
+| `L1BR_FORBINDELSE`, `L1BR_IKKE_LOKAL` | Ingen eller forkert forbindelse. Intet er kørt | Tjek netværket, åbn et nyt Terminal-vindue, og prøv igen |
+| `L1BR_BACKUP`, `L1BR_GP_…`, `L1BR_BLOK_LANGSOM`, `L1BR_LAASE` | Backup eller generalprøve er ikke i orden. Prod er ikke rørt | Udrul ikke. Vis linjerne, og slet kopien |
+
+### 8.4 Før den første import i prod: et udtrykkeligt ja
+
+**Når importen har registreret sin første kandidatkørsel i prod, kan blokken ikke længere rulles tilbage.** Tilbagerulningen (8.5) afviser da med `L1B_RESTER_FORTRYD_DATA`. Selve
+importen kan stadig fortrydes; det er kun databaseændringen, der er låst fast. Registreringen sker tidligt i kæden, før nogen personer er oprettet, så det er **importstarten**, der er grænsen.
+
+1. Projektejeren skal **udtrykkeligt sige ja til netop dette**, før importen startes i prod første gang. Et ja til blokken (trin 6) er ikke et ja til importen.
+2. Kæden lader det være fra: `GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET` i `run_import_chain.py` (PR #786) står på `False` og sættes først til `True` efter `OK efter`
+   (trin 7) og ja'et i punkt 1.
+3. **`ANALYZE` før `import_daekning`:** kør `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh <maal> analyze --jeg-mener-det`, når kæden har indlæst kilden, og før dækningen beregnes første gang. Lige efter en
+   indlæsning (eller en restore) mangler databasen tal om tabellerne, og dækningen kan da stå i mange minutter. Kommandoen ændrer ingen data og kan køres igen. Gælder også på kopien i importens generalprøve,
+   hvor målet er `lokal:<kopiens navn>`.
+
+Hvorfor den låses: uden blokken bliver en kandidatkørsel fra importen (`generator_version LIKE 'import-gate-%'`) kildens nyeste, så stikprøvevagten i `red_afgoer_source_persona` og
+undtagelsesarkets rækker er åbne igen. Kørslerne skulle fjernes først, men **hvordan det gøres på prod, er ikke afklaret:** tabellen er append-only, og en almindelig `DELETE` afvises med
+`EVIDENCE_APPEND_ONLY`. I testen fjernes rækken kun med triggerne slået fra (`session_replication_role=replica`); om prods rolle må det, er ikke undersøgt. Bliver en funktion i blokken
+forkert efter importstart, er vejen derfor en ny, fremadrettet rettelse af netop den funktion.
+
+**Kunne en del rulles tilbage? (vurdering 22/12, ikke bygget).** Et delvist fortryd, der beholder `private.gaeldende_kandidatkoersel` og de ti funktioner, der bruger den, og ruller resten tilbage, er teknisk
+realistisk. Ingen af de ti bruger resten af blokken, og med dem i basen er en registreret kandidatkørsel ufarlig, så den første af de fire datavagter kunne udgå. Prisen er en tredje godkendt tilstand af databasen
+(hverken basen eller blokken) med sin egen fil, verify-enhed, før-kontrol og opgraderingstest, og de tre andre datavagter skal blive: de standser stadig, mens en import er åben med rækker, de gamle
+funktioner ville behandle forkert. `2026-12-20-7b-l1b-import-ddl-fortryd.sql` ville fortsat nægte, fordi `person_purge_preview_fra_plan` ikke er basens. Gevinsten er lille: det, der rulles tilbage, er især vagter,
+som gør importen sikrere, og indeks, der kan fjernes enkeltvis. Anbefaling: byg det ikke på forhånd; ret fremad.
+
+### 8.5 Tilbagerulning
+
+Kun før den første kandidatkørsel (8.4), og kun efter projektejerens ja. Filen er [`2026-12-20-7b-l1b-rester-ddl-fortryd.sql`](2026-12-20-7b-l1b-rester-ddl-fortryd.sql).
+
+1. Stop kæden, og sæt `GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET` til `False`. De forbliver `False`, til blokken er i basen igen. Uden blokken binder `identity_rule` også igen uden krav
+   om dødsgrundlag, og et uafklaret årstal er igen dødsbevis, så kør heller ikke identitets- eller personopretningstrinnet.
+2. `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod fortryd-ddl --jeg-mener-det`. Den skal slutte med `OK fortryd-ddl`. Den kører i én transaktion og efterlader præcis basens funktioner.
+3. `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod --foer` lige bagefter. Den skal skrive `OK foer`. Siger den `L1B_RESTER_FOER_GATE`, blev en kandidatkørsel registreret efter tilbagerulningen: stop, og vis linjerne straks.
+   Trin 6 nægter i den tilstand, fordi før-kontrollen ser kandidatkørslen; blokken skal lægges på igen uden før-kontrol, og det aftales særskilt. Afgørelser truffet i mellemtiden er truffet uden
+   stikprøvevagten og skal gennemgås i hånden.
+
+| Kode | Hvad betyder den |
+|---|---|
+| `L1B_RESTER_FORTRYD_TILSTAND` | Blokken er ikke (uændret) i basen. Intet er ændret |
+| `L1B_RESTER_FORTRYD_DATA` | Der findes en kandidatkørsel (8.4), eller en åben import (`forberedt` eller `delvist skrevet`) har rækker, de gamle funktioner ville behandle forkert: en ubundet persona med identitet `klynge` (medlem) eller `kort_samme`, en ubundet ægtefælle med `ny_person`, hvis vielser ikke alle har »ja«, eller en ubundet persona, hvis eneste årstal er uafklarede. Bind dem, eller fortryd importen først. `aegteskab`-rækkerne selv spærrer ikke |
+| `55P03` | En registrering var i gang. Filen holder låsen på de to tabeller til commit, så intet kan komme imellem. Prøv igen |
+
+- **Rækkefølge:** skal også selve L1b rulles tilbage, køres denne fil FØRST. `2026-12-20-7b-l1b-import-ddl-fortryd.sql` pinner de gamle `begin_import_kerne`, `import_fortryd_saet`, `import_fortryd_personer`,
+  `import_vindue_vurder`, `red_apply_reimport_import_godkendelse`, `check_import_regel`, `red_apply_reimport_identity_rule`, `red_apply_reimport_spouse_create`, `person_from_persona_grundlag`, `persona_aar_og_faktum`
+  og `person_purge_preview_fra_plan` og stopper ellers med `L1B_DDL_FORTRYD_DRIFT` (fail-closed, korrekt).
+- En vielse, der er uafgjort i en åben kørsel, kan først afgøres, når blokken er i basen igen.
+
+### 8.6 Hvad blokken ændrer for kæden, og kendte rester
+
+- **Vagter i blokken (dom #786, fund 3 og 7; Codex-review af #787):** `private.check_import_regel` afviser med `IMPORT_REGEL_MAALPERSON_IKKE_AFDOED`, når personen, der bindes
+  til, ikke er registreret som afdød (levende eller uafklaret), og med `IMPORT_REGEL_DOEDSGRUNDLAG`, når personaens egne oplysninger ikke opfylder dødsreglen, og kørslens godkendelse intet dødskort har på det aktuelle grundlag. En persona
+  uden år kræver altså altid et kort. `private.write_relation_persona` afviser under en importbatch en hovedpersona, importen ikke selv har skrevet (`IMPORT_PERSONA_FREMMED`).
+- **Ægtefælle uden egen hovedpost: »ja« til alle vielser før binding.** `spouse_create` og `identity_rule` afviser med `IMPORT_VIELSE_IKKE_FAMILIE`, til hver af hendes gældende
+  vielser har `{"valg":"familie"}` i kørslen, fra hovedgodkendelsen eller tillægget. Kæden skal derfor sende rækken også for ægtefæller, hovedgodkendelsen selv har afgjort (ny person, klynge
+  og kort), og må ikke sende `spouse_create` eller `identity_rule` for en ægtefælle, hvis vielse er disponeret eller uafgjort. En post i ventekøen erstatter ikke rækken.
+- **Vielser, hvis ægtefælle først afgøres i led B (`aegteskab` i tillægget):** hovedgodkendelsen udelader rækken, og dækningen har et hul for hver, til tillægget har afgjort den.
+  »Ja« sendes som `{"valg":"familie"}` sammen med (eller efter) ægtefællens identitetsrække og **før** `spouse_create`/`identity_rule` binder hende; »nej« som
+  `{"valg":"disposition","grund":"ikke_oprettet"}` alene. Send tillægget før familietrinnet: er vielsen hovedpostens eneste, og er børnenes familie allerede skrevet uden vielse for netop den hovedpost,
+  afvises »ja« (`IMPORT_GODKENDELSE_TILLAEG_FAMILIE_SKREVET`). Et skrevet svar kan ikke ændres i kørslen; det kræver fortrydelse og en ny kørsel.
+- **`--foer` og `--efter` melder md5-afvigelse, mens rester-blokken ligger i prod:** `L1B_MD5_OK` i før-filen pinner 65725957's krop for 25 funktioner, og blokken
+  erstatter seks af dem (`import_fortryd_saet`, `import_vindue_vurder`, `red_apply_reimport_import_godkendelse`, `check_import_regel`, `red_apply_reimport_identity_rule`
+  og `person_purge_preview_fra_plan`; `write_relation_persona` og `red_apply_reimport_spouse_create` er ikke blandt de 25). Afvigelsen for netop de seks er forventet og er ikke en fejl; verify-enheden `import-l1b-rester` pinner de nye kroppe.
+  Allerede efter blokken `redaktion-etape1` (§101) afviger også `red_publicer_udgave` og `person_purge_undtagelser`, og `koer-blok.zsh` må ikke køres mere
+  (`docs/database-current-state.md` §101).
+- **Uafklarede årstal er ikke dødsbevis:** `person_from_persona`, `spouse_create` og `identity_rule` kræver mindst ét årstal eller dødsfaktum fra en `proposed`/`accepted` fortolkning; et årstal, der kun står i
+  `unresolved` fortolkninger, kan kun blokere. Grundlaget får da feltet `aarstal_uafklaret`, som indgår i sha'en, så et dødskort skal gives på ny, når et årstal bliver uafklaret eller afklaret. Kædens spejl
+  (`build_import_manifest.doedsgrundlag`, PR #786) skal have samme regel, ellers stopper kæden på de personaer.
 
 Fra pr3-afgoerelser §7, §9, §15 og slutreviewet; ingen er blokerende:
 - **Låse:** overgangene (aktivér, skjul, fortryd, vinduesluk) tager `change_set` ACCESS EXCLUSIVE uden egen `lock_timeout`

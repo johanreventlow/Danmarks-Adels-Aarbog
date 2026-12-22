@@ -296,6 +296,61 @@ forskellige parter krævet), fordi en valgfri anden part ville svække reglen fo
 web og mobil. Typen `union` er den neutrale »ukendt slags forhold«, som importen allerede bruger. Funktionen tager
 ikke fortryd/slet-låsen (den indsætter kun). Ingen anon-grant. Kendt rest: afbrydes redaktøren mellem oprettelse og
 kobling af barnet, ligger en tom familie med én forælder tilbage; den fjernes med fortryd.
+
+## BESLUTTET: fortrydelsen fjerner børneklausulens foreslåede version 1 (7b L1b-rester, 2026-12-20)
+
+> Projektejerens valg »fjern v1« (20/12) på rest (a) i [PR 3's afgørelser](superpowers/plans/7b-l1b/pr3-afgoerelser.md) §15.
+
+Familiewriteren opretter børneklausulens v1 (`proposed`, method `boerneklausul-v1`) og accepterer den straks som v2; fortrydelsen slettede kun v2 og
+efterlod én forældreløs v1 pr. fortrudt kørsel. `private.import_fortryd_saet` tager nu også v1 af samme `interpretation_key` med (og dens
+observation og part), når importen selv har indsat den, og v2 er i sættet. `familie-accept-v1`'s v1 er et S3-forslag og overlever. Samme
+blok `import-l1b-rester` lægger indeks på de tre fremmednøgler `creation_import(source_id)`, `creation_import_fortrydelse(batch_id)` og
+`creation_import_udskudt(interpretation_id)`. Skeletinvarianten (`skelet.sql`) kræver nu, at v1 er væk efter en fortrydelse.
+
+Samme blok får tre ting mere (20/12, opgave 2, og 21/12 for (e); ingen ny tabel, ingen ny anon/authenticated-grant). (d) **Tillægsgodkendelse:** `red_apply_reimport_import_godkendelse`
+har en gren, når payload har `tillaeg_til` (afgørelsens sha), og delegerer til `private.import_godkendelse_tillaeg`. Et tillæg tilføjer kun dispositionsrækker af art
+`identitet`/`doedsgrundlag` for ubundne ægtefælle-personaer af importens egen pakke, som skeletrækker under kørslens egen autorisation (`koersel` skal være
+importens nuværende, og autorisationens metadata skal nævne importens `import_id`); en række, der er lig en eksisterende, genbruges (`tillaeg_genbruger`), en afvigende er `IMPORT_GODKENDELSE_DRIFT`.
+(b) **Hurtigere fortrydelsesvindue:** `private.import_vindue_vurder` finder kandidater med GIN-indekset `ix_change_event_vindue` (udtrykket over de nøgler, betingelsen kan
+ramme) og kører den uændrede betingelse kun på dem; `WHERE`/`ORDER BY`/`LIMIT` er ordret. Differenstest (`test-import-vindue-hurtig.sql`) mod den gamle krop og en skalatest.
+**F1b er afgjort med K2:** en ægtefælle med egen hovedpost, der står alene i led A (`ny_person`), kan bindes til en klynge via tillægget; `red_apply_reimport_identity_rule`
+og `private.check_import_regel` tillader nu, at oprettelsesposten er `ny_person`, når medlemmet er en relationspersona (ægtefælle uden egen hovedmention); for andre medlemmer kræves
+stadig klynge på oprettelsesposten.
+(e) **Gatekørsler er aldrig kildens gældende kandidatkørsel (projektejerens valg (a) 21/12):** importkæden registrerer sine gatekørsler (`generator_version` `import-gate-*`, config `{kandidat,sikker,led}`)
+som evidens (Task 5, C18), men serveren vælger »kildens nyeste kandidatkørsel« 13 steder, og en gatekørsel ville blive den nyeste og slå Reventlows identitetsspor i stykker (to steder uden at fejle lukket:
+stikprøvevagten i `red_afgoer_source_persona` og undtagelsesarkets rækker). Den nye private `private.gaeldende_kandidatkoersel(source_id)` (højeste `run_seq` blandt kørsler, hvis `generator_version` ikke begynder med
+`import-gate-`; lukket for PUBLIC, anon, authenticated og service_role; ingen ny grant) erstatter alle 13 opslag i ti funktioner (`red_source_persona_queue`, `red_source_persona_detail`, `red_afgoer_source_persona`,
+`write_publication_identity`, `verify_publication_identity_input`, `control_run_status`, `red_register_identity_control_run`, `check_family_corroboration`, `spouse_exception_projection`,
+`person_purge_preview_fra_plan`). Præfikset `import-gate-` er en kontrakt med `GATE_VERSION` i `packages/identity-candidates/src/klynge.ts` (kæde-grenen); verify-enheden fejler, hvis en anden funktion vælger
+seneste kørsel med `run_seq DESC`. md5-pins for hjælperen, de ti funktioner, de fem tillægs-/vindue-/K2-funktioner, `red_apply_reimport_spouse_create`, relationspersona-skriveren (f) og indeksudtrykket står i verify-enheden `import-l1b-rester`; DDL-fortryd-runbooken ruller alt tilbage.
+
+(f) **To vagter efter dommen over PR #786 (22/12):** `private.check_import_regel` binder kun til en person, der selv er registreret som afdød (`levende=false`; levende og uafklaret afvises med
+`IMPORT_REGEL_MAALPERSON_IKKE_AFDOED`, for importen omfatter kun afdøde), og kun når personaens *egne* oplysninger opfylder dødsreglen, eller kørslens godkendelse har et dødskort på det aktuelle grundlag (`IMPORT_REGEL_DOEDSGRUNDLAG`). Før kunne en post om en mulig nulevende (sent eller intet
+fødselsår) bindes til en afdød og få sin tekst vist. `private.write_relation_persona` kræver under en importbatch, at hovedpersonaen er importens egen (`IMPORT_PERSONA_FREMMED`);
+vejen uden importbatch er uændret. Ingen ny grant.
+**Ægtefællers død afgøres i denne import altid på et kort med bogens klausultekst**, også når ægtefællen bindes til en eksisterende person: v3-udtrækket læser fortsat ikke årstal,
+så relationspersonaerne får ingen år, og reglen kan ikke opfyldes af sig selv (controllerens valg; kan genbesøges, når årene er talt op på kopien).
+**Fællesregel for ægtefæller uden egen hovedpost (Codex-review af #787, 22/12):** de bindes først, når *alle* deres gældende vielser har et udtrykkeligt `{"valg":"familie"}` i kørslen, fra
+hovedgodkendelsen eller tillægget. Mangler en række, eller er en vielse disponeret, afviser både `red_apply_reimport_spouse_create` og `check_import_regel` (`red_apply_reimport_identity_rule`) med
+`IMPORT_VIELSE_IKKE_FAMILIE`. Reglen står ét sted, i den nye private hjælper `private.import_vielser_er_familie` (ingen grant). Uden den kunne en identitetsrække alene binde ægtefællen og gøre dækningen
+grøn, uden at vielsen var afgjort. En køpost (`creation_import_udskudt`) erstatter ikke rækken; den skrives først, når ægtefællen er bundet. `import_daekning` er uændret.
+**`aegteskab` i tillægget (projektejerens valg 22/12):** et »nej« til at oprette en ægtefælle skal kunne afsluttes i samme kørsel. Hovedgodkendelsen udelader derfor en vielse, hvis ægtefælle først afgøres i led B
+(dækningen er rød, til den er afgjort), og tillægget skriver enten `{"valg":"familie"}` (»ja«, sammen med ægtefællens identitetsrække) eller `{"valg":"disposition","grund":"ikke_oprettet"}` (»nej«). Kun tilføjelser: en ens
+række genbruges, en afvigende er `IMPORT_GODKENDELSE_DRIFT`. Kun vielser i importens egne poster, hvor ægtefællen er importens egen, endnu ubundne persona uden hovedpost; aldrig `klausul:`-nøgler eller `person_id`.
+For samme ægtefælle udelukker »nej« både en identitetsrække og et »ja« til en anden vielse, i begge rækkefølger og også mod hovedgodkendelsen (`IMPORT_GODKENDELSE_TILLAEG_UDELUKKER`); »ja« kræver en identitetsrække.
+Rummer hovedgodkendelsen selv både »nej« og en identitetsrække, vinder »nej« (fællesreglen ovenfor). Et sent »ja« afvises kun, når familien uden vielse er skrevet for netop den hovedpost
+(`IMPORT_GODKENDELSE_TILLAEG_FAMILIE_SKREVET`), ikke fordi en anden hovedpost om samme menneske har en familie. En fortrydelse sletter ikke
+rækkerne, men en ny kørsel arver dem ikke, så svaret kan være et andet dér. Ingen ny grant.
+
+(g) **Et uafklaret årstal er ikke dødsbevis (kontrol af #787, 22/12):** før kunne et årstal alene fra en `unresolved` fortolkning opfylde dødsreglen (en person med det uafklarede fødselsår 1890 som eneste
+oplysning blev regnet for afdød). Nu kræver reglen mindst ét årstal eller dødsfaktum fra en `proposed`/`accepted` fortolkning. Uafklarede årstal kan fortsat kun blokere: et uafklaret sent år gør reglen
+uopfyldt. `private.persona_aar_og_faktum` giver et år, der kun står i uafklarede fortolkninger, med minus, og `private.person_from_persona_grundlag` lægger dem i det nye felt `aarstal_uafklaret`, som indgår i
+grundlagets sha. `aarstal` er stadig alle år. Feltet findes kun, når der er sådanne år, så sha'en for alle andre personaer er uændret. Et dødskort gælder derfor ikke længere, når et årstal er blevet uafklaret
+eller afklaret siden kortet. Hvilke `person.*`-felter der giver årstal, er uændret. Signaturerne er de samme, så de tre kaldere (`red_apply_reimport_person_from_persona`,
+`red_apply_reimport_spouse_create`, `check_import_regel`) er ikke ændret. Python-spejlet (`build_import_manifest.doedsgrundlag`) følger med i PR #786.
+
+Kommentaren i `red_apply_reimport_family_create` (»v1 … overlever fortrydelsen«) er nu forældet; den rettes ved næste redeploy af writeren (en ændring nu flytter writerens md5-pin).
+
 ## BESLUTTET: bogens udsagn kan ikke slettes, men redaktionens egne ejerforhold kan trækkes tilbage (#552, 2026-12-20)
 
 > Projektejerens beslutning 20/12. Design: [redaktionens etape 1](superpowers/specs/2026-12-20-redaktion-etape1-tillid-design.md),

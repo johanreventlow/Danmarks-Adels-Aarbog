@@ -5,7 +5,7 @@
 
 ## Aktivt programmål
 
-**Trin 7b — fælles import af von Walstorp, von Muggele og Revenfeld (DAA 2018-20, s. 370–384 og 404–412). Fase L1a færdig (to fund afgjort 2026-12-07), næste L1b.**
+**Trin 7b — fælles import af von Walstorp, von Muggele og Revenfeld (DAA 2018-20, s. 370–384 og 404–412). Fase L1a færdig; L1b's databasedel er i prod (2026-12-22), importkæden (PR #786) mangler.**
 Beslutningspunktet efter trin 6 er lukket med »fortsæt med 7b« (decisions 2026-12-01). Leverancen er én samlet
 importvej for en ny slægt, inkl. opret-benet (B4) og de runder Reventlow fik i separate omgange; beviset dækker
 oprettelse af en ny slægt, ikke »en tredje årbog«. [Spec'en](../superpowers/specs/2026-12-01-7b-samlet-importvej-design.md)
@@ -18,8 +18,10 @@ headeroperationer, 93 placeringer) er kørt på en prod-kopi med grøn sammenlig
 indholdshash og fuld `db-verify` ([kopibevis](../superpowers/plans/7b-l1a/kopibevis.md)). To fund er
 afgjort af projektejeren 2026-12-07 (decisions): udskudte rækker (S8) er mindst 1, så mekanismen bygges, og
 Reventlows preview ville placere 11 records, som 5c-1 med vilje lod stå uplacerede (planlæggeren mangler 5c-1's
-forælder-barn-krydstjek). Næste skridt: L1b (rygrad og fortrydelse), som begynder med krydstjekket, målingen
-af de 93 placeringer og vejen for udskudte rækker, derefter L2-L5. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22 ([færdigbevis](trin6-faerdigbevis.md)). Status,
+forælder-barn-krydstjek). L1b (rygrad og fortrydelse): writerne og fortrydelsen er i prod siden 2026-12-20 (§100), og resterne — sikrere
+dødsgrundlag, tillægsgodkendelsen og et hurtigere fortrydelsesvindue — siden 2026-12-22 (§108, PR #787). Der er 0 importer i prod. Næste skridt:
+importkæden i PR #786, kørt på en prod-kopi; den første import i prod kræver projektejerens særskilte ja, fordi blokken fra §108 ikke kan rulles
+tilbage, når den første kandidatkørsel er registreret ([runbook §8.4](../runbooks/2026-12-20-7b-l1b-import-ddl.md)). Derefter L2-L5. Trin 6's færdigbevis (a)-(c) blev nået 2026-11-22 ([færdigbevis](trin6-faerdigbevis.md)). Status,
 modenhed pr. led og gates: [status.md](status.md). Sektionen her og status' »Aktivt programmål« skal sige det samme.
 
 ## Styrende rækkefølge

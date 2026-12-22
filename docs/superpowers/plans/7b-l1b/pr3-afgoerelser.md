@@ -295,7 +295,7 @@ Controllerens afgørelser under 17/12-tilladelsen. Foreløbige afgørelser kan p
 - **Afledte tabeller i `uberoert.sql`.** En slettet fremmed række i en afledt tabel (`private.creation_import_afledt_tabel`, i dag kun `slaegtsnavn_karantaene`) er en afledning og tillades uden tilladelse. Andre slettede fremmede rækker afvises stadig.
 - **Sammenligning kørsel mod kørsel.** TOTAL beregnes kun over klassen `slettes`. Uklassificerede tabeller kommer altid igennem filteret og giver deres fund.
 - **Kendte rester (ikke blokerende):**
-  - (a) Efter en fortrydelse står én forældreløs børneklausul (v1, `proposed`) tilbage pr. fortrudt kørsel.
+  - (a) Løst 20/12 (blokken `import-l1b-rester`, projektejerens valg »fjern v1«): fortrydelsen fjerner nu børneklausulens v1 med observation og part; se `docs/decisions.md` 2026-12-20.
   - (b) `INDHOLD_AENDRET` lukker ikke vinduet.
   - (c) Status `fjernet` har ingen writer.
   - (d) `red_genaabn_import` har intet revisionsspor og overskriver `vindue_lukket_*`. Det er uden betydning, fordi kolonnen altid er NULL, når status er `fortrudt`.

@@ -139,6 +139,10 @@ BEGIN
      AND i3.source_persona_id IS NULL
      AND NOT EXISTS (SELECT 1 FROM private.identity_control_sample x WHERE x.control_run_id=v_ctl AND x.source_persona_id=c3.source_persona_id)
      AND NOT EXISTS (SELECT 1 FROM private.identity_control_exclusion x WHERE x.control_run_id=v_ctl AND x.source_persona_id=c3.source_persona_id);
+  -- En importgate-kørsel (import-l1b-rester (e)) efter kontrolkørslen er ikke kildens gældende kandidatkørsel: bekræftelsen er uændret.
+  INSERT INTO private.source_persona_identity_candidate_run(source_id,generator_version,config,config_sha256,input_spec,input_sha256,candidates_sha256,
+    persona_count,candidate_count,created_by,created_by_name)
+    VALUES (-5801,'import-gate-2','{}',repeat('7',64),'{"mode":"list"}',repeat('6',64),repeat('5',64),0,0,v_actor,'gate');
   SET LOCAL ROLE authenticated;
   v_n:=red_corroborate_family_identities(v_ctl,v_set);
   IF v_n<>1 THEN RAISE EXCEPTION 'CORROBORATION_TEST_FAILED: % accepteret',v_n; END IF;
