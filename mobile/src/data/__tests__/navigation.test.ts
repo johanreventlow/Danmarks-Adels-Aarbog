@@ -33,23 +33,23 @@ const byg = (): Model => {
 };
 const model = byg();
 const fraIda = (valg = {}): NavTilstand => {
-  const s = buildSnapPath(model, 'ida', null, valg);
-  return { snapPath: s.path, snapDepth: s.depth, foraeldreValg: valg };
+  const s = buildSnapPath(model, 'ida', null, 'mand', valg);
+  return { snapPath: s.path, snapDepth: s.depth, foraeldreValg: valg, sporLinje: 'mand' };
 };
 
 describe('buildSnapPath med forældrevalg', () => {
   test('uden valg = dagens sti; ægteskabet er ét, så barnets parentId er den første forælder', () => {
-    const p = buildSnapPath(model, 'ida', null);
+    const p = buildSnapPath(model, 'ida', null, 'mand');
     expect(p.path[p.depth]).toBe('ida');
     expect(p.path.slice(p.depth)).toEqual(['ida', 'per', 'tove']);
   });
   test('valg af moren stiger op ad moren', () => {
-    const p = buildSnapPath(model, 'ida', null, { ida: 'else' });
+    const p = buildSnapPath(model, 'ida', null, 'mand', { ida: 'else' });
     expect(p.path).toEqual(['else', 'ida', 'per', 'tove']);
     expect(p.depth).toBe(1);
   });
   test('valg der ikke er en gyldig forælder ignoreres', () => {
-    expect(buildSnapPath(model, 'ida', null, { ida: 'tove' })).toEqual(buildSnapPath(model, 'ida', null));
+    expect(buildSnapPath(model, 'ida', null, 'mand', { ida: 'tove' })).toEqual(buildSnapPath(model, 'ida', null, 'mand'));
   });
 });
 
@@ -95,8 +95,8 @@ const bygIda = (foraeldre: Array<[string, 'mand' | 'kvinde']>): Model => {
   };
   return { ...buildModel(db), canonicalIdById: {}, parentsUnknownByPerson: {} } as Model;
 };
-const sideIds = (m: Model, vist: string | null) => foraeldreSider(m, 'ida', vist).map((s) => s.id);
-const udenFor = (vist: string): NavTilstand => ({ snapPath: [vist, 'ida', 'per'], snapDepth: 1, foraeldreValg: {} });
+const sideIds = (m: Model, vist: string | null) => foraeldreSider(m, 'ida', vist, 'mand').map((s) => s.id);
+const udenFor = (vist: string): NavTilstand => ({ snapPath: [vist, 'ida', 'per'], snapDepth: 1, foraeldreValg: {}, sporLinje: 'mand' });
 
 describe('tre sider (far + to mødre)', () => {
   const m3 = bygIda([['karl', 'mand'], ['gudrun', 'kvinde'], ['sigrid', 'kvinde']]);
@@ -145,10 +145,10 @@ describe('op/ned/venstre/højre = storens moveSnapGen/moveSnapSib', () => {
   };
   test.each(['up', 'down', 'left', 'right'] as const)('%s fra Ida og fra Per', (h) => {
     samme(h, fraIda({ ida: 'karl' }));
-    const per = buildSnapPath(model, 'per', null);
-    samme(h, { snapPath: per.path, snapDepth: per.depth, foraeldreValg: {} });
-    const jens = buildSnapPath(model, 'jens', null);
-    samme(h, { snapPath: jens.path, snapDepth: jens.depth, foraeldreValg: {} });
+    const per = buildSnapPath(model, 'per', null, 'mand');
+    samme(h, { snapPath: per.path, snapDepth: per.depth, foraeldreValg: {}, sporLinje: 'mand' });
+    const jens = buildSnapPath(model, 'jens', null, 'mand');
+    samme(h, { snapPath: jens.path, snapDepth: jens.depth, foraeldreValg: {}, sporLinje: 'mand' });
   });
 });
 

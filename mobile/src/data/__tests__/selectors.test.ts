@@ -109,13 +109,13 @@ describe('treeFocusA — variant A fokus', () => {
 
 describe('buildSnapPath — variant C lodret linje', () => {
   test('aner-til-fokus + første-barn-hale; depth peger på fokus', () => {
-    const r = buildSnapPath(model, '3', '1');
+    const r = buildSnapPath(model, '3', '1', 'mand');
     // 3's forælder er 1 → up=[1,3]; 3 har ingen børn → path=[1,3], depth=1 (fokus=3)
     expect(r.path).toEqual(['1', '3']);
     expect(r.depth).toBe(1);
   });
   test('fra roden: depth 0 + ned ad første barn', () => {
-    const r = buildSnapPath(model, '1', '1');
+    const r = buildSnapPath(model, '1', '1', 'mand');
     expect(r.depth).toBe(0);
     expect(r.path[0]).toBe('1');
     expect(r.path[1]).toBe('3'); // første barn
@@ -170,6 +170,6 @@ describe('childrenOf — samme barn i to ægteskaber (review 37 M4)', () => {
   });
   test('slægtsspor og søskende får ingen dubletter', () => {
     expect(siblingsOf(m, '2').map((c) => c.id)).toEqual(['2', '3']);
-    expect(buildSnapPath(m, '1', null).path).toEqual(['1', '2']);
+    expect(buildSnapPath(m, '1', null, 'mand').path).toEqual(['1', '2']);
   });
 });

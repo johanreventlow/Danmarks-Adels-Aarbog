@@ -23,14 +23,14 @@ const gyldig = (model: Model, barn: string | undefined, foraelder: string | unde
   && (model.indexes.parentsByChild[barn] ?? []).includes(foraelder);
 
 function sammeTilstand(a: NavTilstand, b: NavTilstand): boolean {
-  if (a.snapDepth !== b.snapDepth || a.snapPath.length !== b.snapPath.length) return false;
+  if (a.sporLinje !== b.sporLinje || a.snapDepth !== b.snapDepth || a.snapPath.length !== b.snapPath.length) return false;
   for (let i = 0; i < a.snapPath.length; i++) if (a.snapPath[i] !== b.snapPath[i]) return false;
   const ka = Object.keys(a.foraeldreValg);
   if (ka.length !== Object.keys(b.foraeldreValg).length) return false;
   return ka.every((k) => Object.prototype.hasOwnProperty.call(b.foraeldreValg, k) && b.foraeldreValg[k] === a.foraeldreValg[k]);
 }
 const noegle = (t: NavTilstand): string => JSON.stringify([
-  t.snapDepth, t.snapPath, Object.keys(t.foraeldreValg).sort().map((k) => [k, t.foraeldreValg[k]]),
+  t.sporLinje, t.snapDepth, t.snapPath, Object.keys(t.foraeldreValg).sort().map((k) => [k, t.foraeldreValg[k]]),
 ]);
 
 // Opstigning i lag: lag[d] = aner d led over startpersonen → børnene i lag d-1, de nås gennem. Lagene gemmer ikke
@@ -277,7 +277,7 @@ const foer = (t: NavTilstand, trin: VejTrin[], i: number): NavTilstand => (i ===
 
 // Skiftet til én side: rolle og navn, og position (»3 af 3«), når flere sider har samme rolle.
 function skiftTekst(model: Model, t: NavTilstand, barn: string, foraelder: string): string {
-  const sider = foraeldreSider(model, barn, vistForaelder(t) ?? null);
+  const sider = foraeldreSider(model, barn, vistForaelder(t) ?? null, t.sporLinje);
   const maal = sider.find((s) => s.id === foraelder);
   const rolle: ForaelderRolle = maal?.rolle ?? 'forælder';
   const samme = sider.filter((s) => s.rolle === rolle);
@@ -295,7 +295,7 @@ export function ruteTekst(model: Model, t: NavTilstand, trin: VejTrin[]): string
   trin.forEach(({ handling: h }, i) => {
     let ord: string;
     if (h.type === 'skift') {
-      const rolle = foraeldreSider(model, h.barn, vistForaelder(foer(t, trin, i)) ?? null).find((s) => s.id === h.foraelder)?.rolle ?? 'forælder';
+      const rolle = foraeldreSider(model, h.barn, vistForaelder(foer(t, trin, i)) ?? null, t.sporLinje).find((s) => s.id === h.foraelder)?.rolle ?? 'forælder';
       ord = `vælg ${rolle}`;
     } else ord = h.type === 'up' ? 'op' : h.type === 'down' ? 'ned' : 'til siden';
     const sidste = loeb[loeb.length - 1];
@@ -315,7 +315,7 @@ export function vejTilMig(model: Model, t: NavTilstand, meId: string, rest?: Res
   const h = vej.trin[0].handling;
   const tekst = ruteTekst(model, t, vej.trin);
   if (h.type === 'skift') {
-    const sider = foraeldreSider(model, h.barn, vistForaelder(t) ?? null);
+    const sider = foraeldreSider(model, h.barn, vistForaelder(t) ?? null, t.sporLinje);
     // Pilen peger dertil, hvor forælderen står, som ved søskende (projektejeren 15/12).
     const pil: Pil = sideIndeks(sider, h.foraelder) > sideIndeks(sider, vistForaelder(t) ?? '') ? '▸' : '◂';
     return { status: 'vej', pil, tekst, vej, maalForaelder: h.foraelder };
@@ -352,7 +352,7 @@ export function vejRute(model: Model, t: NavTilstand, vej: Vej): VejRute {
       if (py === px - 1) { ud.lodret.push(py); continue; }
       const vist = px >= 1 ? t.snapPath[px - 1] : undefined;
       if (vist === undefined) break;
-      const sider = foraeldreSider(model, x, vist);
+      const sider = foraeldreSider(model, x, vist, t.sporLinje);
       const nu = sideIndeks(sider, vist);
       const maal = sideIndeks(sider, y);
       if (nu >= 0 && maal >= 0) ud.skift = { d: px - 1, maalForaelder: y, rolle: sider[maal].rolle, side: maal > nu ? 'hoejre' : 'venstre' };
