@@ -158,7 +158,8 @@ export function SammenlaegDialog({
   const gaarTabt = til ? ugemtPaaStedet?.(par.fra) : undefined;
 
   // Ændres stederne udefra (en fortrydelse), må intet forudfyldt leve videre: en urørt detalje følger det nye forslag,
-  // og retningslinjen, der byggede på de gamle oplysninger, fjernes. Redaktørens egne valg røres ikke.
+  // og en retning, systemet selv har vendt, foreslås igen. Redaktørens egne valg røres ikke.
+  const [retningForeslaaetIgen, setRetningForeslaaetIgen] = useState(false);
   const [sidsteForslag, setSidsteForslag] = useState(forslagDetalje);
   if (sidsteForslag !== forslagDetalje) {
     setSidsteForslag(forslagDetalje);
@@ -168,7 +169,17 @@ export function SammenlaegDialog({
   const [sidsteGrundlag, setSidsteGrundlag] = useState({ par, grundlag });
   if (sidsteGrundlag.par !== par || sidsteGrundlag.grundlag !== grundlag) {
     setSidsteGrundlag({ par, grundlag });
-    if (sidsteGrundlag.par === par) setRetningslinje(null);
+    // En linje findes kun, når systemet har vendt parret.
+    if (sidsteGrundlag.par === par && retningslinje !== null && par.til !== null && fra && til) {
+      const nyt = foreslaaPar(register, fraId, par.fra === fraId ? par.til : par.fra, null);
+      setRetningslinje(nyt.linje);
+      if (nyt.par.fra !== par.fra) {
+        setPar(nyt.par);
+        setStartPar((start) => (start === par ? nyt.par : start));
+        setAfventerAntal(nyt.afventer ? nyt.par : null);
+        setRetningForeslaaetIgen(true);
+      }
+    }
   }
 
   function skiftPar(nytPar: StedPar, valg: Pick<ParValg, 'linje' | 'afventer'> = { linje: null, afventer: false }) {
@@ -179,6 +190,7 @@ export function SammenlaegDialog({
     ));
     setAfventerAntal(valg.afventer ? nytPar : null);
     setRetningslinje(valg.linje);
+    setRetningForeslaaetIgen(false);
     setLaastFaktum(null);
     redaktoerHandlet.current = false;
     setFeedback(null);
@@ -253,6 +265,7 @@ export function SammenlaegDialog({
         {fra && til ? (
           <>
             {retningslinje ? <p role="status">{retningslinje}</p> : null}
+            {retningForeslaaetIgen ? <p role="status">Stederne er ændret, så retningen er foreslået igen. Se den efter.</p> : null}
             <p>›{fraNavn}‹ (#{fra.id}) forsvinder. Dets fakta, godser, underordnede steder og navneformer flyttes til ›{tilNavn}‹ (#{til.id}).</p>
             {afstand !== null ? <p>{afstandsformat.format(afstand)} km. Målets punkt beholdes</p> : null}
             <button type="button" disabled={!tilladtMaal(fra) || relativtMaal}

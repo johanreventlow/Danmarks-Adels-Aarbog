@@ -472,12 +472,22 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
       const noegle = valgtNu.current;
       const foer = senesteListe.current;
       const foerRegister = senesteRegister.current;
-      await genindlaes(true);
-      await proevValgEfter(noegle); // før spærren slippes
-      setRevision((n) => n + 1);
-      lukForaeldetRetNavn(foerRegister, noegle);
-      forklarForsvundet(foer);
-      setHentetRevision(aendringsRevision);
+      try {
+        await genindlaes(true);
+        await proevValgEfter(noegle); // før spærren slippes
+        setRevision((n) => n + 1);
+        lukForaeldetRetNavn(foerRegister, noegle);
+        forklarForsvundet(foer);
+      } catch (e) {
+        // Intet er prøvet efter: hverken valget eller en åben Flyt må bruges, og ruden må ikke blive låst.
+        console.warn('[steder] genhentningen efter en fortrydelse fejlede:', e);
+        rydFaktavalg();
+        setAabenDialog((dialog) => (dialog?.art === 'flyt' ? null : dialog));
+        setIndlaesFejl(fejlTekst(e));
+        setForaeldet(true);
+      } finally {
+        setHentetRevision(aendringsRevision);
+      }
     };
     const start = () => { if (!tagSpaerren(hent)) void hent(); };
     if (!egenOperation.current) { start(); return; }

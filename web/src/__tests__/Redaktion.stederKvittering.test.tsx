@@ -414,6 +414,23 @@ describe('Steders kvittering', () => {
     expect(screen.queryByText(/Stedet kunne ikke længere vises/)).toBeNull();
   });
 
+  test.each([
+    ['fejler registret, lukkes Flyt, fordi stedet ikke kan bekræftes', () => mocks.register.mockRejectedValueOnce(new Error('Eksempelfejl')),
+      'Stedets oplysninger kunne ikke bekræftes, så »Flyt valgte til…« er lukket.', [true, true]],
+    ['kaster genhentningen, ryddes valget, og Steder låses ikke', () => mocks.register.mockResolvedValueOnce(null), null, [false, false]],
+  ])('%s', async (_navn, fejl, besked, efter) => {
+    await aabnUdfyldtFlyt();
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
+    fejl();
+    fireEvent.click(await fortrydKnap());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    if (besked) expect(screen.getByText(besked)).toBeTruthy();
+    await waitFor(() => expect(valgte()).toEqual(efter));
+    // Efter et kast står ruden som ved en fejlet genhentning: »Hent igen« giver den fri.
+    if (!besked) fireEvent.click(await screen.findByRole('button', { name: 'Hent igen' }));
+    await waitFor(() => expect(boksene()[0].disabled).toBe(false));
+  });
+
   test('skiftes der sted under genhentningen, får det nye sted ingen besked om det gamles valg', async () => {
     await vis();
     await placer();
@@ -454,7 +471,8 @@ describe('Steders kvittering', () => {
       skriv(d.getByLabelText('Navn'), 'Eksempelholm');
       await vaelgForaelderB(d);
       fireEvent.click(await fortrydKnap());
-      expect(await d.findByText(FORAELDER_VAEK)).toBeTruthy();
+      expect(await d.findByText(titel === 'Nyt sted' ? FORAELDER_VAEK
+        : 'Den valgte forælder findes ikke længere, så valget er taget tilbage.')).toBeTruthy();
       expect(d.queryByRole('button', { name: 'Ryd valg' })).toBeNull();
       expect(d.getByLabelText<HTMLInputElement>('Navn').value).toBe('Eksempelholm');
     });

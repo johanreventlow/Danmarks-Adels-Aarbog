@@ -143,13 +143,18 @@ describe('Læg sammen-dialogen', () => {
     expect(detaljeFelt().value).toBe(efter);
   });
 
-  it('fjerner retningslinjen, når stedernes oplysninger ændres udefra', () => {
+  it('en retning, systemet selv vendte, foreslås igen, når grunden falder væk, og sendes ikke videre', async () => {
+    const korMedKvittering = vi.fn<ComponentProps<typeof SammenlaegDialog>['korMedKvittering']>().mockResolvedValue({ ok: 'dryRun' });
     const side = (lat: number | null) => <SammenlaegDialog fraId="3" startMaalId="4" laastIds={new Set()} onLuk={vi.fn()}
-      register={register(sted('3', 'koret i Testrup Kirke', { parent_id: '1', lat, lon: lat }))} korMedKvittering={vi.fn()} vaelgSted={vi.fn()} />;
+      register={register(sted('3', 'koret i Testrup Kirke', { parent_id: '1', lat, lon: lat }))} korMedKvittering={korMedKvittering} vaelgSted={vi.fn()} />;
     const { rerender } = render(side(55));
-    expect(dialog().getAllByRole('status').some((s) => /punkt/i.test(s.textContent ?? ''))).toBe(true);
+    expect(dialog().getByText(/#3 er valgt som mål/)).toBeTruthy();
     rerender(side(null));
-    expect(dialog().queryAllByRole('status').some((s) => /punkt/i.test(s.textContent ?? ''))).toBe(false);
+    await waitFor(() => expect(sammenlaeg().disabled).toBe(false));
+    await userEvent.click(sammenlaeg());
+    expect(korMedKvittering.mock.lastCall?.[0]).toMatchObject({ payload: { fraId: '3', tilId: '4', detalje: 'koret' } });
+    expect(dialog().queryByText(/#3 er valgt som mål/)).toBeNull();
+    expect(dialog().getByText('Stederne er ændret, så retningen er foreslået igen. Se den efter.')).toBeTruthy();
   });
 
   it('bytter både forhåndsvisning og det afsendte par og nulstiller detaljefeltet', async () => {

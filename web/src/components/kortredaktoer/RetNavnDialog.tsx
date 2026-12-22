@@ -91,7 +91,7 @@ export function RetNavnDialog({ sted, register, typer, korSted, dryRunTekst, adv
       </select>
       <StedVaelger label="Forælder" register={register} udelad={new Set([sted.id])}
         udeladTyper={FORAELDER_UDELAD_TYPER} valgt={parentId} onVaelg={(id) => { setForaelderVaek(false); rediger(() => setParentId(id)); }} />
-      {foraelderVaek ? <p role="status" style={{ fontSize: 13 }}>Den valgte forælder findes ikke længere og er fjernet.</p> : null}
+      {foraelderVaek ? <p role="status" style={{ fontSize: 13 }}>Den valgte forælder findes ikke længere, så valget er taget tilbage.</p> : null}
       </fieldset>
       <p style={{ fontSize: 13 }}>
         Det gamle navn gemmes som navneform, når stedet havde et navn, navnet ikke er en relativ henvisning (fx ›s.st.‹), og det ændres mere end i stavemåde.
