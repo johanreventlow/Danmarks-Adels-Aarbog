@@ -1,5 +1,7 @@
 // R38-31: knapperne må ikke ligge inde i baggrundens trykflade; så kan VoiceOver ikke nå dem.
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StatusBar } from 'expo-status-bar';
+import { Modal } from 'react-native';
 import { Lightbox } from '../Lightbox';
 
 jest.mock('../SignedImage', () => ({ SignedImage: () => null }));
@@ -28,4 +30,11 @@ it('et tryk på billedet lukker stadig', () => {
   render(<Lightbox items={items} index={0} onClose={onClose} onNavigate={jest.fn()} />);
   fireEvent.press(screen.getByLabelText('Prøvebillede 1'));
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+// Begge dele skal til: iOS lader skærmen nedenunder bestemme skriftens farve, hvis laget er gennemsigtigt.
+it('ur og batteri er lyse på den mørke baggrund', () => {
+  render(<Lightbox items={items} index={0} onClose={jest.fn()} onNavigate={jest.fn()} />);
+  expect(screen.UNSAFE_getByType(StatusBar).props.style).toBe('light');
+  expect(screen.UNSAFE_getByType(Modal).props.transparent).toBeFalsy();
 });
