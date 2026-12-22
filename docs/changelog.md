@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-22 — Kortet: en vielse er én række, livsrejsen kan klikkes, og seglet tæller rækker (PR #798, #801, web i prod)
+
+Ingen databaseændring.
+
+- **Web og mobil:** i stedets boks og mobilens kortark står en vielse som én række (»X / og Y«, hvert navn et link) og ikke som
+  to løse personrækker. Samme par gift to gange på samme sted bliver én række. Er ægtefællen privat, står der kun »Viet« + år.
+- **Web:** livsrejsen i fuld skærm kan klikkes. Boksen viser personens egne begivenheder (»Født 1748–1750«, »Døbt«, »Viet med
+  X«) med ægtefællen som link. Første Escape lukker boksen, anden kortet. Godssidens minikort er uændret.
+- **Web og mobil (PR #801):** seglets tal tæller rækkerne i boksen (en vielse = 1). Hover og mobil skriver fx »3 personer ·
+  1 vielse · 2 godser«. Filterpanelets persontal er uændret.
+- Web og mobil bygger rækkerne med samme kernefunktion (`kortStedRaekker`), holdt ens af en delt testfixture.
+- Kendt rest: i fokusvisning kan boksen have flere rækker end seglets tal (personens egne begivenheder vises hver for sig).
+  Mobilen er ikke prøvet på telefon.
+
 ## 2026-12-22 — Kortredaktøren kan slette et ubrugt sted (#746, web i prod)
 
 Databaseændring: blokken `steder-slet` (PR #777), i prod 2026-12-22 (`docs/database-current-state.md` §104).

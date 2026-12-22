@@ -99,6 +99,11 @@ kun stod som kommentar i koden): et klik på et punkt åbner stedets boks med fo
 tages kun fra de synlige partnere (invariant 8). Godssidens minikort er uændret (ét punkt, godset selv), og mobilens
 livsrejse-Alert er uændret. Ingen databaseændring. Spec: `docs/superpowers/specs/2026-12-22-kort-vielse-og-klik-design.md`.
 
+Tillæg (PR #801, projektejeren 22/12): **seglets tal tæller rækkerne i stedets boks**, ikke personer, så tallet passer
+med det, man ser ved klik (en vielse = 1). Rækkerne bygges ét sted, `kortStedRaekker` i `@daa/core`, som web og mobil
+begge bruger. Fravalgt: at beholde persontallet (uenigt med boksen) og at lade kun vielsen tælle 1 (blander personer og
+par). Filterpanelets samlede tal forbliver et persontal. I fokusvisning kan boksen bevidst have flere rækker end seglet.
+
 ## BESLUTTET: forældrefamilie med én kendt forælder får sin egen redaktørfunktion (2026-12-21)
 
 `red_opret_foraeldrefamilie(p_foraelder)` opretter en `union` med én partner. Vi lod `red_opret_union` være (to
