@@ -15,6 +15,12 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - **Modellæsning:** beslutningen 2026-12-02 udvides fra OCR-øvelsen til forberedelsen af importen: segmentering,
   personliste og kontrol. Samme 27 sider, samme sha256, stadig kun Claude. Teksten må ikke sendes til andre leverandører,
   heller ikke i reviews. Hvilken model der må udtrække fakta (7b bruger OpenAI-modeller), er ikke besluttet.
+- **Projektejerens svar på personlisten (22/12, arkets sha256 `d2f32489…ba4485`):**
+  - De 6, der kan leve i dag: »ved ikke«. De oprettes som levende og er skjult for læsere, til en død er kendt.
+  - Linje B's stamfader og `A.2.-.4` er **én person**, og vielsen med sønnens mor vises som sandsynlig.
+  - Det nummer, bogen bruger to gange, vises som **4a og 4b**. Bogens trykte »4« bevares i kildeteksten.
+  - Indledningens ældre slægtsfølge (7 led, trykt s. 6) oprettes **som personer**. Bogen gengiver den efter et ældre værk;
+    årstal i parentes er år, hvor personen er nævnt, ikke fødsels- eller dødsår (invariant 5).
 - **Rækkefølge:** ingen databaseændring, profilregistrering eller prøveimport, før 7b's første import er kørt.
 - **Repoet er offentligt:** bogtekst, navne og personlister ligger kun i den gitignorerede `work_1948_bardenfleth/`. I
   repoet står kode, opdigtede testdata, antal og kontrolsummer.
