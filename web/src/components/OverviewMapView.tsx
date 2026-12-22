@@ -3,6 +3,7 @@
 // Udtrukket fra Folgesvend.tsx (review 27 W-K1) — samme komponent, blot flyttet fil.
 import { Suspense, useMemo, useState } from 'react';
 import { T } from '../theme';
+import { useSmalSkaerm } from '../useSmalSkaerm';
 import type { Model } from '../data/types';
 import { kanoniskeLinjerPrPerson, synligeLinjer } from '../data/lineage';
 import { EMPTY_GEO, filterByLineage, samlKortSteder, KORT_LAG, type KortLag, type Periode } from '@daa/core';
@@ -19,6 +20,7 @@ const INGEN: GeoPoint[] = [];
 export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, onProevGeoIgen, onPickPerson, onPickEstate }: {
   model: Model | null; geoLoading: boolean; geoFejl?: boolean; onProevGeoIgen?: () => void; onPickPerson: (id: string) => void; onPickEstate: (id: string) => void;
 }) {
+  const smal = useSmalSkaerm(); // på telefon skal der være plads til at rulle forbi kortet til stedlisten
   const [linje, setLinje] = useState<string | null>(null);
   const [aaben, setAaben] = useState<FilterNavn | null>(null);
   const [periode, setPeriode] = useState<Periode | null>(null);
@@ -65,7 +67,7 @@ export function OverviewMapView({ model, geoLoading: henter, geoFejl = false, on
     : periode ? '' : ' — flere følger efterhånden som slægtens steder kortlægges';
   return (
     <div style={{ padding: '30px clamp(16px, 4vw, 40px) 0' }}>
-    <div style={{ height: 'calc(100vh - 90px)', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ height: smal ? '62vh' : 'calc(100vh - 90px)', display: 'flex', flexDirection: 'column' }}>
       <ViewHeader title="Slægtens kort" />
       <div style={{ fontSize: 14, color: T.inkMuted, marginTop: 4, marginBottom: 12 }}>
         {geoLoading ? 'Indlæser kortlagte steder…'

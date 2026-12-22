@@ -66,13 +66,15 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
     </Link>
   );
   // Hvor mange der er foldet ud, står i historikindgangen, så Tilbage viser den samme liste (R38-16).
-  const [vist, setVistNu] = useState(() => (window.history.state as { soegVist?: { noegle: string; n: number } } | null)?.soegVist ?? { noegle: '', n: SIDE });
+  // Læses ved hver tegning: Tilbage mellem to søgninger skifter indgang, uden at siden oprettes på ny.
+  const [vist, setVistNu] = useState({ noegle: '', n: SIDE });
+  const gemtVist = (window.history.state as { soegVist?: { noegle: string; n: number } } | null)?.soegVist;
   const setVist = (v: { noegle: string; n: number }) => {
     setVistNu(v);
     navigate(window.location.pathname + window.location.search, { replace: true, state: { ...(window.history.state as object | null), soegVist: v } });
   };
   const noegle = soegSti(f);
-  const antalVist = vist.noegle === noegle ? vist.n : SIDE;
+  const antalVist = [gemtVist, vist].find((v) => v?.noegle === noegle)?.n ?? SIDE;
 
   const visPersoner = f.type !== 'besiddelser';
   const visGodser = f.type !== 'personer' && !!res?.godser.length;

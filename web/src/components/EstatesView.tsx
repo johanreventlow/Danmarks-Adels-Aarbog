@@ -43,7 +43,7 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
     if (!estate) {
       return (
         <div style={{ padding: 40 }}>
-          <Tilstand etiket="Findes ikke" titel="Besiddelsen findes ikke i Aarbogen"
+          <Tilstand helSide etiket="Findes ikke" titel="Besiddelsen findes ikke i Aarbogen"
             handlinger={<Link href={besiddelserHref} onNavigate={onBesiddelser} style={{ ...tilstandSekundaer }}>Alle slægtens besiddelser</Link>}>
             Linket peger på en besiddelse, Aarbogen ikke har, eller som er fjernet.
           </Tilstand>

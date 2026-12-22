@@ -21,7 +21,7 @@ export function useRulleplads(ref: RefObject<HTMLElement | null>, sti: string, s
   useEffect(() => {
     // Tastaturet ruller kun en beholder, der har fokus; uden fokus nogen steder får indholdet det.
     const vedTast = (e: KeyboardEvent) => {
-      if (RULLETASTER.has(e.key) && !e.defaultPrevented && (!document.activeElement || document.activeElement === document.body)) {
+      if (RULLETASTER.has(e.key) && !e.defaultPrevented && !dialogAaben() && (!document.activeElement || document.activeElement === document.body)) {
         ref.current?.focus({ preventScroll: true });
       }
     };
@@ -39,13 +39,16 @@ export function useRulleplads(ref: RefObject<HTMLElement | null>, sti: string, s
 
   useLayoutEffect(() => {
     const { rulleId, navIndeks: indeks } = tilstand() ?? {};
-    const erHop = rulleId !== undefined && rulleId !== vist.current?.id;
-    // En erstattet indgang (replace) kan have tabt sit mærke og beholder så det, den havde.
-    const id = rulleId ?? (vist.current && vist.current.indeks === indeks ? vist.current.id : `${Date.now()}-${naeste++}`);
+    // Samme løbenummer = indgangen er erstattet (replace: filter, sammenlagt id). Den beholder sit mærke, og siden bliver,
+    // hvor den er: skiftet kan komme, mens læseren skriver et andet sted.
+    const erstattet = !!vist.current && vist.current.indeks === indeks;
+    const erHop = !erstattet && rulleId !== undefined && rulleId !== vist.current?.id;
+    const id = rulleId ?? (erstattet ? vist.current!.id : `${Date.now()}-${naeste++}`);
     if (rulleId === undefined) window.history.replaceState({ ...tilstand(), rulleId: id }, '');
     vist.current = { id, indeks };
     const nySti = forrigeSti.current !== sti;
     forrigeSti.current = sti;
+    if (erstattet) return;
     if (erHop) {
       genskaber.current?.();
       const el = ref.current;
@@ -53,19 +56,24 @@ export function useRulleplads(ref: RefObject<HTMLElement | null>, sti: string, s
       if (nySti) fokuserIndhold(ref);
       return;
     }
-    if (!nySti) return; // samme side, ny søgning eller fokusperson: siden bliver, hvor den er
     genskaber.current?.();
+    if (!nySti) { // samme side, fx en ny fokusperson: siden bliver, hvor den er, og pladsen gælder også den nye indgang
+      if (ref.current) pladser.current.set(id, ref.current.scrollTop);
+      return;
+    }
     if (ref.current) ref.current.scrollTop = 0;
     fokuserIndhold(ref);
   }, [ref, sti, soegning]);
 }
 
-// Flytter fokus til indholdet, når den nye side er tegnet, medmindre siden selv har sat fokus i et felt.
+const dialogAaben = () => document.querySelector('[aria-modal="true"]') !== null;
+
+// Flytter fokus til indholdet, når den nye side er tegnet, medmindre siden selv har sat fokus i et felt, eller en dialog er åben.
 function fokuserIndhold(ref: RefObject<HTMLElement | null>): void {
   const foer = document.activeElement;
   setTimeout(() => {
     const el = ref.current, nu = document.activeElement;
-    if (!el || (nu && nu !== foer && nu !== document.body)) return;
+    if (!el || dialogAaben() || (nu && nu !== foer && nu !== document.body)) return;
     el.focus({ preventScroll: true });
   }, 0);
 }

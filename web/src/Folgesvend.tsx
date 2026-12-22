@@ -579,7 +579,8 @@ export default function Folgesvend() {
   };
   // En ny side starter øverst, og Tilbage lander, hvor læseren var.
   const centerRef = useRef<HTMLElement>(null);
-  useRulleplads(centerRef, `${loc.path}|${parsed.mode}`, loc.search); // kortet deler sti med besiddelserne
+  // Kortet deler sti med besiddelserne, og et nyt søgeord er en ny side.
+  useRulleplads(centerRef, `${loc.path}|${parsed.mode}|${parsed.mode === 'soeg' ? new URLSearchParams(loc.search).get('q') ?? '' : ''}`, loc.search);
 
   // Menuen lukker ved enhver navigation; besøgte slægter huskes til »Senest besøgt«.
   useEffect(() => { setMenuAabenState(false); }, [loc]);
@@ -791,27 +792,27 @@ export default function Folgesvend() {
 
   if (sessionFejl) {
     return (
-      <div style={{ minHeight: '100vh', background: T.surfaceGround, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-        <Tilstand fejl etiket="Kunne ikke hente" titel="Din rolle kunne ikke hentes"
+      <main style={{ minHeight: '100vh', background: T.surfaceGround, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <Tilstand fejl etiket="Kunne ikke hente" helSide titel="Din rolle kunne ikke hentes"
           handlinger={<>
             <button type="button" onClick={proevSessionIgen} style={tilstandPrimaer}>Prøv igen</button>
             <button type="button" onClick={() => { void logUdEfterFejl(); }} style={tilstandSekundaer}>Log ud</button>
           </>}>
           Du er stadig logget ind, men vi kunne ikke slå din rolle op. Prøv igen om lidt, eller log ud.
         </Tilstand>
-      </div>
+      </main>
     );
   }
   if (err && !ukendt) {
     return (
-      <div style={{ minHeight: '100vh', background: T.surfaceGround, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+      <main style={{ minHeight: '100vh', background: T.surfaceGround, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
         {/* Vi kender ikke årsagen her: dvale efter en uges stilstand er den hyppigste, men en
             rigtig fejl ser ens ud for læseren. Teksten gætter derfor ikke; fejlen står i konsollen. */}
-        <Tilstand fejl etiket="Kunne ikke hente" titel="Aarbogen svarer ikke lige nu"
+        <Tilstand fejl etiket="Kunne ikke hente" helSide titel="Aarbogen svarer ikke lige nu"
           handlinger={<button type="button" onClick={loadData} style={tilstandPrimaer}>Prøv igen</button>}>
           Har der ikke været besøg et stykke tid, tager det et øjeblik at åbne arkivet, så prøv igen om et halvt minut. Hjælper det ikke, er fejlen hos os.
         </Tilstand>
-      </div>
+      </main>
     );
   }
   // En besiddelse (/besiddelse/<id>) hører til en slægt, selv om adressen ligger over slægterne.
@@ -884,7 +885,7 @@ export default function Folgesvend() {
                   redaktionHref={erRedaktoer ? `/redaktion/person/${focusId}` : undefined} />
               ) : !model ? <div style={{ padding: 40, color: T.inkMuted }}>Henter …</div> : (
                 <div style={{ padding: 40 }}>
-                  <Tilstand etiket="Kan ikke vises" titel="Personen kan ikke vises"
+                  <Tilstand helSide etiket="Kan ikke vises" titel="Personen kan ikke vises"
                     handlinger={<Link href={soegPath()} onNavigate={() => goToMode('soeg')} style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Søg efter personen</Link>}>
                     Linket kan være forkert, eller personen vises kun for indloggede.
                   </Tilstand>
@@ -918,7 +919,7 @@ export default function Folgesvend() {
             )
             : erUkendt(mode) ? (
               <div style={{ padding: 40 }}>
-                <Tilstand etiket="Findes ikke" titel={mode === 'ukendtSide' ? 'Siden findes ikke' : 'Slægten findes ikke i Aarbogen'}
+                <Tilstand helSide etiket="Findes ikke" titel={mode === 'ukendtSide' ? 'Siden findes ikke' : 'Slægten findes ikke i Aarbogen'}
                   handlinger={<Link href="/" onNavigate={() => goToMode('home')} style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Til forsiden</Link>}>
                   {mode === 'ukendtSide' ? 'Linket peger på en side, Aarbogen ikke har.' : 'Linket peger på en slægt eller side, Aarbogen ikke har.'}
                 </Tilstand>
@@ -986,7 +987,7 @@ function LoginDialog({ login, setLogin, onClose, onSubmit }: {
 function Placeholder({ label, onHome }: { label: string; onHome: () => void }) {
   return (
     <div style={{ padding: 40 }}>
-      <Tilstand etiket="Ikke bygget endnu" titel={label ? `${label} findes ikke endnu` : 'Siden findes ikke endnu'}
+      <Tilstand helSide etiket="Ikke bygget endnu" titel={label ? `${label} findes ikke endnu` : 'Siden findes ikke endnu'}
         handlinger={<Link href="/" onNavigate={onHome} style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.bordeaux }}>Til forsiden</Link>}>
         Den side, linket peger på, er ikke en del af Aarbogen endnu.
       </Tilstand>

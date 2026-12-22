@@ -64,7 +64,33 @@ test('Page Down ruller uden et klik først, og første Tab-stop springer til ind
   await expect(flade(page)).toBeFocused();
 });
 
+test('en ny søgning begynder øverst, og Tilbage viser den foldede ud liste igen', async ({ page }) => {
+  await page.goto('/soeg?q=Eksempel');
+  await page.getByRole('button', { name: /Vis 25 mere/ }).click({ timeout: 15_000 });
+  await page.locator('main li').nth(45).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(100);
+  const foer = await top(page);
+  await page.evaluate(() => { window.history.pushState({ navIndeks: 1 }, '', '/soeg?q=Testsen'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await expect.poll(() => top(page)).toBe(0);
+  await expect(page.locator('main li')).toHaveCount(25);
+  await page.goBack();
+  await expect(page.locator('main li')).toHaveCount(50);
+  await expect.poll(async () => Math.abs(await top(page) - foer)).toBeLessThanOrEqual(2);
+});
+
+test('stedlisten kan nås på en telefon: der er plads at rulle på ved siden af kortet', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto('/slaegt/reventlow/besiddelser?visning=kort');
+  const kort = page.locator('.maplibregl-canvas').first();
+  await expect(kort).toBeVisible({ timeout: 20_000 });
+  const [k, m] = [(await kort.boundingBox())!, (await flade(page).boundingBox())!];
+  expect(m.height - k.height).toBeGreaterThan(100);
+  expect(k.height).toBeGreaterThan(200);
+});
+
 for (const [sti, titel] of [
+  ['/person/999', 'Personen kan ikke vises'], ['/besiddelse/999', 'Besiddelsen findes ikke i Aarbogen'], ['/findes-ikke', 'Siden findes ikke'],
+  ['/slaegt/findes-ikke', 'Slægten findes ikke i Aarbogen'], ['/slaegt/reventlow/praesens', 'Præsenslisten er ikke offentlig'],
   ['/slaegt/reventlow/stamtrae', 'Stamtræ'], ['/slaegt/reventlow/besiddelser?visning=kort', 'Slægtens kort'],
   ['/slaegt/reventlow/besiddelser', 'Besiddelser'], ['/slaegt/reventlow/vaaben', 'Slægtens våben'],
   ['/person/1', 'Eksempel 1 Testsen'], ['/slaegtskab', 'Er vi i familie?'], ['/soeg', 'Søg i Aarbogen'],

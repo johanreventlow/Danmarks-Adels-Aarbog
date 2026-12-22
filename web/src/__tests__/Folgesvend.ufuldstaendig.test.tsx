@@ -221,6 +221,25 @@ describe('opstarten trækker ud (#820, R38-14)', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  test('skifter login under »Prøv igen«, må svar hentet før skiftet aldrig lande', async () => {
+    mocks.session = { email: 'eksempel@example.invalid', role: 'redaktion', userId: 'u1' };
+    vi.useFakeTimers();
+    try {
+      const foerste = udskudt<ReturnType<typeof model>>(), andet = udskudt<ReturnType<typeof model>>();
+      mocks.loadModel.mockReturnValue(new Promise(() => {})).mockReturnValueOnce(foerste.p).mockReturnValueOnce(andet.p);
+      render(<Folgesvend />);
+      await frem(10_500);
+      fireEvent.click(knap());
+      mocks.session = null;
+      await act(async () => { mocks.auth!('SIGNED_OUT', null); });
+      await frem(0);
+      const kald = mocks.loadModel.mock.calls.length;
+      expect(kald).toBeGreaterThan(2); // skiftet henter selv på ny
+      await act(async () => { foerste.loes(model(true)); andet.loes(model(true)); });
+      expect(screen.queryByText(TEKST)).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
   test('fejler det nye forsøg, mens det første hænger, er knappen der straks; fejlskærmen kommer først, når begge er fejlet', async () => {
     vi.useFakeTimers();
     try {
