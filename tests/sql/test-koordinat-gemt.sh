@@ -91,6 +91,12 @@ SELECT kg.kraev('replica',1,NULL); COMMIT; SELECT kg.kraev('replica efter commit
 BEGIN; UPDATE private.koordinat_tilstand SET version='x'; UPDATE private.person_kilde_koordinat k SET printed_number=777777 FROM kg.v WHERE k.person_id=v.p;
 SELECT kg.kraev('forkert version',0,false);
 DO $$ BEGIN IF kg.nr() IS NOT DISTINCT FROM 777777 THEN RAISE EXCEPTION 'TEST_FAILED forkert version: gammelt svar'; END IF; END $$; ROLLBACK;
+-- En hjælpefunktion er omdøbt, og versionslisten er glemt: forfra, ikke en fejl hos læseren.
+BEGIN; ALTER FUNCTION private.record_key_uden_bognoegle(text) RENAME TO proeve_omdoebt;
+CREATE FUNCTION private.record_key_uden_bognoegle(text,boolean DEFAULT true) RETURNS boolean LANGUAGE sql AS 'SELECT private.proeve_omdoebt($1)';
+UPDATE private.person_kilde_koordinat k SET printed_number=777777 FROM kg.v WHERE k.person_id=v.p;
+DO $$ BEGIN IF private.koordinat_version() IS NOT NULL OR kg.nr() IS NOT DISTINCT FROM 777777 THEN
+  RAISE EXCEPTION 'TEST_FAILED manglende hjælpefunktion'; END IF; END $$; ROLLBACK;
 -- Aldrig bygget eller tom: forfra, aldrig et tomt svar.
 BEGIN; DELETE FROM private.person_kilde_koordinat; DELETE FROM private.koordinat_tilstand; SELECT kg.kraev('aldrig bygget',0,false); ROLLBACK;
 -- Uden for READ COMMITTED bygges der ikke om; mærket står.

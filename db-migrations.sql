@@ -77575,14 +77575,15 @@ BEGIN
   END LOOP;
 END $koordinat_tabeller$;
 
+-- NULL, når en af de syv funktioner mangler: så regnes svaret altid forfra, i stedet for at læserne får en fejl.
 CREATE OR REPLACE FUNCTION private.koordinat_version()
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
-  SELECT md5(string_agg(p.prosrc,'|' ORDER BY v.nr)) FROM (VALUES
+  SELECT CASE WHEN count(p.oid)=7 THEN md5(string_agg(p.prosrc,'|' ORDER BY v.nr)) END FROM (VALUES
       (1,'private.person_kilde_koordinat_beregn()'),(2,'private.membership_current_set()'),
       (3,'private.lineage_of_entry(bigint)'),(4,'private.reimport_canonical_json_sha256(jsonb)'),
       (5,'private.reimport_canonical_json_text(jsonb)'),(6,'private.record_key_uden_bognoegle(text)'),
       (7,'public.source_trykt_side(bigint,text)')) v(nr,sig)
-    JOIN pg_proc p ON p.oid=v.sig::regprocedure
+    LEFT JOIN pg_proc p ON p.oid=to_regprocedure(v.sig)
 $$;
 
 -- Rækkefølgen er afgørende: først slettes de mærker, der kan ses, derefter beregnes der i et nyt øjebliksbillede. En rettelse, der
@@ -77697,8 +77698,9 @@ CREATE OR REPLACE TRIGGER koordinat_maerk_ret AFTER UPDATE ON public.source FOR 
   EXECUTE FUNCTION private.koordinat_maerk();
 
 -- Mærket sættes også i en session med session_replication_role=replica, som springer almindelige triggere over. Ellers blev tabellen
--- forældet uden mærke, og læserne fik gamle tal. CREATE OR REPLACE TRIGGER nulstiller valget, så løkken køres hver gang. Triggere, der
--- allerede står rigtigt, røres ikke: ALTER TABLE afvises, når tabellen har en udskudt trigger i vente i samme transaktion.
+-- forældet uden mærke, og læserne fik gamle tal. CREATE OR REPLACE TRIGGER nulstiller valget, så løkken køres hver gang.
+-- koordinat_ved_commit oprettes kun én gang og springes derfor over, når den står rigtigt: ALTER TABLE afvises, når tabellen har en
+-- udskudt trigger i vente i samme transaktion.
 DO $koordinat_altid$
 DECLARE t record;
 BEGIN
@@ -77727,7 +77729,7 @@ DECLARE
 BEGIN
   -- #622 trin 3: tvivl betyder »regn forfra«: et mærke, en tabel, der aldrig er bygget, eller en, der er bygget med en anden beregning.
   IF EXISTS (SELECT 1 FROM private.koordinat_foraeldet)
-     OR (SELECT t.version FROM private.koordinat_tilstand t) IS DISTINCT FROM private.koordinat_version() THEN
+     OR (SELECT t.version=private.koordinat_version() FROM private.koordinat_tilstand t) IS NOT TRUE THEN
     RETURN QUERY SELECT k.* FROM private.person_kilde_koordinat_beregn() k
       WHERE (v_red OR public.entitet_offentlig('person',k.person_id)) ORDER BY 1,2;
   ELSE

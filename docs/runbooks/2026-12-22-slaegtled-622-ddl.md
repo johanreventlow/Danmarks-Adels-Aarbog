@@ -96,3 +96,6 @@ zsh tools/slaegtled-622-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det
 ```sql
 SELECT private.koordinat_genopbyg();  -- skal svare »bygget«
 ```
+
+- **Efter `pg_restore --disable-triggers` eller `ALTER TABLE … ENABLE TRIGGER USER`** står mærketriggerne ikke længere til »altid«. Kør blokken
+  `DO $koordinat_altid$ … $koordinat_altid$` fra `schema.sql` igen, derefter genopbygningen ovenfor og `--efter`.

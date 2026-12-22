@@ -16673,7 +16673,8 @@ BEGIN
     END IF;
     -- Hver kolonne, beregningen læser, skal stå i betingelsen.
     FOREACH v_f IN ARRAY CASE v_t WHEN 'public.source' THEN ARRAY['id','sidekort'] ELSE ARRAY['id','subjekt_type','subjekt_id','source_id','privat'] END LOOP
-      IF (SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid=v_t::regclass AND tgname='koordinat_maerk_ret') !~ ('old\.'||v_f||'\M') THEN
+      SELECT pg_get_triggerdef(oid) INTO v_def FROM pg_trigger WHERE tgrelid=v_t::regclass AND tgname='koordinat_maerk_ret';
+      IF v_def !~ ('old\.'||v_f||'\M') OR v_def !~ ('new\.'||v_f||'\M') THEN
         RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — % sætter ikke mærket, når % ændres',v_t,v_f;
       END IF;
     END LOOP;
@@ -16701,13 +16702,13 @@ BEGIN
   -- 3. Læsefunktionen er STABLE og har redaktør-gren og gæste-gate i begge grene.
   v_def:=pg_get_functiondef('public.public_person_source_coordinates()'::regprocedure);
   IF (SELECT provolatile FROM pg_proc WHERE oid='public.public_person_source_coordinates()'::regprocedure)<>'s'
-     OR strpos(v_def,'IS DISTINCT FROM private.koordinat_version()')=0
+     OR strpos(v_def,'t.version=private.koordinat_version() FROM private.koordinat_tilstand t) IS NOT TRUE')=0
      OR regexp_count(v_def,'\(v_red OR public\.entitet_offentlig\(''person'',k\.person_id\)\)')<>2
      OR regexp_count(v_def,'RETURN QUERY')<>2 THEN
     RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — læsefunktionen skal være STABLE med gaten i begge grene';
   END IF;
   -- 4. Tabellen er bygget med de nuværende kroppe. Fejler den, er en krop ændret uden private.koordinat_genopbyg() bagefter.
-  IF (SELECT version FROM private.koordinat_tilstand) IS DISTINCT FROM private.koordinat_version() THEN
+  IF (SELECT version=private.koordinat_version() FROM private.koordinat_tilstand) IS NOT TRUE THEN
     RAISE EXCEPTION 'VERIFY_FAILED: slaegtled-gemt-622 — tabellen er bygget med en anden beregning; kør private.koordinat_genopbyg()';
   END IF;
   -- 5. Gemt = beregnet, for alle personer.

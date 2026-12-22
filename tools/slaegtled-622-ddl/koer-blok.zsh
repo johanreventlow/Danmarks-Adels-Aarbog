@@ -29,11 +29,11 @@ umask 077
 zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
-SHA_BLOK=b3d9dac7074085c05c10d32abbadc1131885a63b89f0f4daecb885e8e7519368
+SHA_BLOK=d279576d1ff5dc904822a32bfb1233e8a31180d2f6e0b621e4b8b2e3d363e47b
 SHA_FOER=2b35fd9932e99f14230cc1af3433a8e72579525367457db2b42041f73bf6a793
 SHA_FORTRYD=c7d9b66af811b815324d5b0518295be90a30f85d4705f85dd5956f3d28026d90
 SHA_GAEST=e611c19976457b74daa3ff7e87c1ca5ede70997f0f68bf1be30f84c1ab37b9e4
-SHA_ENHED=27d0a0a6d6fdf2099b8bbd9b443529bc417b8c9ffa498bbcea05332d11601e09
+SHA_ENHED=5b5654d9b09558cad5ecde7990780edd9d28c9b996121c34c464861638d4e78d
 GRAENSE_BLOK=5000    # ms, selve blokken i generalprøven: over det stopper den. Så længe kan redaktionen ikke gemme; læserne mærker intet
 FRI_MB=2048          # mindste fri plads til generalprøven
 
@@ -210,6 +210,7 @@ laeg_paa() {  # <navn>: foer.sql, gæstekontrol, blokken, verify-enheden, gæste
   transaktion $1 -f $T/foer.sql -f $T/gaest.sql "${START_TID[@]}" -f $T/blok.sql "${GRAENSER[@]}" "${SLUT_TID[@]}" -f $T/enhed.sql -f $T/gaest.sql \
     -c "DELETE FROM public.person_external_id WHERE false" -c "SELECT 'ANTAL maerke_sat ' || count(*) FROM private.koordinat_foraeldet"
   grep -qF 'OK gaest: ' $UD/$1-$STEMPEL.txt || stop SLG_OK_MANGLER "gæstekontrollens OK-linje mangler i $1. $SE_EFTER"
+  grep -qxF 'ANTAL maerke_sat 1' $UD/$1-$STEMPEL.txt || stop SLG_OK_MANGLER "prøvegemningen satte ikke mærket i $1. $SE_EFTER"
   grep -qF 'OK: slaegtled-gemt-622 — ' $UD/$1-$STEMPEL.fejl.txt || stop SLG_OK_MANGLER "verify-enhedens OK-linje mangler i $1. $SE_EFTER"
 }
 rul_tilbage() {  # <navn>: gæstekontrol, tilbagerulningen, foer.sql og gæstekontrol i én transaktion
