@@ -9,7 +9,7 @@
 //
 // Datafilen og filerne i --ud bærer værdier og skal ligge uden for repo'et (repo'et er offentligt). Stdout viser kun
 // antal og person-/fact-id'er. Exit 1 ved en afvigende dato eller en uventet forskel (reglerne står i sammenlign.ts).
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as ny from '../../packages/core/src/index';
 import { factValue, FAKTA_UDELADT } from '../../packages/core/src/personFacts';
@@ -290,10 +290,13 @@ function aendredeStykker(a: string, b: string): [string, string][] {
 }
 
 async function maal(fil: string, foer: string, ud: string) {
-  const gl = (await import(path.join(foer, 'packages/core/src/index.ts'))) as Core & { visDato?: unknown };
-  const glFakta = (await import(path.join(foer, 'packages/core/src/personFacts.ts'))) as { factValue: (r: PublicPersonFactRow) => string };
+  const gl = (await import(path.join(foer, 'packages/core/src/index.ts'))) as Core;
+  const glFakta = (await import(path.join(foer, 'packages/core/src/personFacts.ts'))) as { factValue: typeof factValue };
   const glEd = (await import(path.join(foer, 'packages/core/src/editionFacts.ts'))) as { relativeDatoer: typeof relativeDatoer };
-  if (gl.visDato) throw new Error('--foer er ikke koden før grenen (den har visDato)');
+  // Er de to versioner ens, ville målingen altid være grøn.
+  const kilde = (rod: string) => readdirSync(path.join(rod, 'packages/core/src')).filter((f) => f.endsWith('.ts')).sort()
+    .map((f) => `${f}\n${readFileSync(path.join(rod, 'packages/core/src', f), 'utf8')}`).join('\n');
+  if (kilde(foer) === kilde(REPO)) throw new Error('--foer er den samme kode som grenens');
   mkdirSync(ud, { recursive: true });
   const { hoved, poster } = laesData(fil);
   if (poster.length !== hoved.antalPersoner || new Set(poster.map((p) => p.id)).size !== poster.length) {
@@ -329,7 +332,7 @@ async function maal(fil: string, foer: string, ud: string) {
       if (FAKTA_UDELADT.includes(r.faktatype)) continue;
       const kilde = factValue(r, undefined, 'kilde'), vist = factValue(r);
       // »før«-koden skal give præcis kildeformen, ellers er sammenligningsgrundlaget forkert
-      if (glFakta.factValue(r) !== kilde) { basisAfvig++; uventet('»før«-koden afviger fra kildeformen', `påstand ${r.assertion_id}`); }
+      if (glFakta.factValue(r, undefined, 'kilde') !== kilde) { basisAfvig++; uventet('»før«-koden afviger fra kildeformen', `påstand ${r.assertion_id}`); }
       paastande.set(String(r.assertion_id), {
         person: p.id, factId: String(r.fact_id), faktatype: r.faktatype, kilde, vist,
       });
