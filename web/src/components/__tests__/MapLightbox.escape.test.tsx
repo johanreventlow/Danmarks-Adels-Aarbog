@@ -34,8 +34,13 @@ async function aabnLightbox() {
   vi.spyOn(mapProto, 'getSource').mockImplementation((id: unknown) => (
     (id as string) in data ? { setData: () => {}, getClusterExpansionZoom: () => Promise.resolve(0) } : undefined));
   vi.spyOn(mapProto, 'project').mockReturnValue({ x: 100, y: 100 });
+  // Mocken får et rigtigt, fokusérbart canvas i kortfladen (som MapLibres canvas).
+  const canvas = document.createElement('canvas');
+  canvas.tabIndex = 0;
+  vi.spyOn(mapProto, 'getCanvas').mockReturnValue(canvas);
   const onClose = vi.fn();
   render(<MapLightbox points={[PUNKT]} onClose={onClose} fokusPersonId="per1" personNavn={() => 'Anna Test'} onVaelgPerson={vi.fn()} />);
+  screen.getByTestId('kort-flade').appendChild(canvas);
   handlers.filter((h) => h.ev === 'load' && h.lag === null).forEach((h) => h.fn());
   await new Promise((r) => setTimeout(r, 0));
   const klikPaaSted = () => act(() => {
@@ -43,7 +48,7 @@ async function aabnLightbox() {
       features: [{ properties: { noegle: '56.10000,10.10000' }, geometry: { type: 'Point', coordinates: [10.1, 56.1] } }],
     }));
   });
-  return { onClose, klikPaaSted };
+  return { onClose, klikPaaSted, canvas };
 }
 
 describe('MapLightbox med rigtig GeoMap: Escape', () => {
@@ -59,14 +64,17 @@ describe('MapLightbox med rigtig GeoMap: Escape', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('med fokus på kortfladen: første Escape lukker boksen, anden lightboxen', async () => {
-    const { onClose, klikPaaSted } = await aabnLightbox();
+  it('med fokus på kortets canvas: første Escape lukker boksen, anden lightboxen', async () => {
+    const { onClose, klikPaaSted, canvas } = await aabnLightbox();
     klikPaaSted();
     expect(screen.getByRole('dialog', { name: 'Købstad' })).toBeTruthy();
-    fireEvent.keyDown(screen.getByTestId('kort-flade'), { key: 'Escape' });
+    canvas.focus();
+    expect(document.activeElement).toBe(canvas);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Købstad' })).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.keyDown(screen.getByTestId('kort-flade'), { key: 'Escape' });
+    expect(document.activeElement).toBe(canvas);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
