@@ -2,7 +2,7 @@
 // Review 36 P1: persondetaljen (og en besiddelses ejerrække) hentes ÉN gang ved et dybt link — ikke før modellen
 // findes, når den lander og igen, når den lazy geo-kæde laver et nyt model-objekt.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 
 // Geo-svaret bærer et mærke, så testen ser forskel på modellens tomme start-geo og det landede svar.
@@ -80,6 +80,7 @@ vi.mock('../components/EstatesView', () => ({
 }));
 
 import Folgesvend from '../Folgesvend';
+import { hentAlleSider } from '../test/hentSider';
 
 function udskudt<T>() {
   let resolve!: (v: T) => void;
@@ -102,6 +103,7 @@ function lavModel() {
   };
 }
 
+beforeAll(hentAlleSider);
 beforeEach(() => {
   vi.clearAllMocks();
   personSideRenders.length = 0;
