@@ -22,13 +22,14 @@ præcis end kilden. Forstås teksten ikke, vises den ordret. `date_raw` og `vaer
 GEDCOM-ordene `ABT`, `AFT` og `BEF` læses desuden som forbehold og dermed som usikre referencer for »s.å.« og »s.d.«.
 
 **Målt på offentlige prod-data 22/12** (`tools/maal-ensartede-datoer`, 914 afdøde): 5.847 påstande tjekket, 899 ændret,
-0 afvigende. Ingen ✓ tabt (1.940 → 1.942), »skriver« 1.722 → 1.720, linjer 10.227 → 10.226 (to fakta med samme dato
-står nu som ét), »Kun i …« og opløste relative datoer uændret. 19 leveårslinjer er ændret. Der var ingen `ABT`, `AFT`
-eller `BEF` i de målte data, så de regler er kun dækket af tests.
+0 afvigende; teksten uden for datoerne er uændret. Ingen ✓ tabt (1.940 → 1.942), »skriver« 1.722 → 1.720, linjer
+10.227 → 10.226 (to fakta med samme dato står nu som ét), »Kun i …« og opløste relative datoer uændret. 19 leveårslinjer
+er ændret. Der var ingen `ABT`, `AFT` eller `BEF` i de målte data, så de regler er kun dækket af tests.
 
-**Kendt rest (vises stadig ordret).** 108 datoer med en genkendelig måned: 70 uden årstal, 22 relative (»s.å.«, »s.A.«),
-8 med året først inde i en længere tekst eller et spænd, 5 med to mulige dage eller måneder, 2 spænd og 1 måned + år.
-I 2 påstande står den ene dato i kort form og den anden ordret.
+**Kendt rest (vises stadig ordret på siden).** 94 datoer med en genkendelig måned: 70 uden årstal, 8 med året først inde
+i en længere tekst eller et spænd, 8 uopløste relative (»s.å.«, »s.A.«), 5 med to mulige dage eller måneder, 2 spænd og
+1 måned + år. Dertil 1 opløst relativ dato med en læsefejl i dagen. I 2 påstande står den ene dato i kort form og den
+anden ordret.
 
 ## BESLUTTET: forældrefamilie med én kendt forælder får sin egen redaktørfunktion (2026-12-21)
 
