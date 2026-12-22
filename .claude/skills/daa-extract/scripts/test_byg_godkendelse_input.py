@@ -253,6 +253,21 @@ def test_vaerktoejet_accepterer_krydstjekfilen_kaeden_brugte(inputs, tmp_path):
     assert bgi.main([*args, "--krydstjek-afgoerelser", str(fil), "--krydstjek-afgoerelser-sha256", sha], psql=psql) == 0
 
 
+def test_vaerktoejet_laeser_kun_fra_den_kontrollerede_kopi_med_flaget(inputs, tmp_path, monkeypatch, capsys):
+    kopi, f_key, b_key, args, psql = _vaerktoej(inputs, tmp_path, bundet=None)
+
+    def fremmed(*a):
+        raise AssertionError("kalderens forbindelse er brugt")
+    monkeypatch.setattr(bgi.ric, "lokal_kopi_kald", lambda: (psql, None))
+    assert bgi.main([*args, "--lokal-kopi"], psql=fremmed) == 0
+
+    def afvis():
+        raise bgi.ric.KaedeFejl("KAEDE_LOKAL_KOPI_AFVIST", "opdigtet")
+    monkeypatch.setattr(bgi.ric, "lokal_kopi_kald", afvis)
+    capsys.readouterr()
+    assert bgi.main([*args, "--lokal-kopi"], psql=fremmed) == 2 and "KAEDE_LOKAL_KOPI_AFVIST" in capsys.readouterr().err
+
+
 def test_kaeden_binder_krydstjekfilen_en_gang(tmp_path):
     rc._bind_krydstjek(tmp_path, "b" * 64)
     assert rc.laes_krydstjek_bundet(tmp_path) == "b" * 64

@@ -120,8 +120,11 @@ def main(argv: "list[str] | None" = None, psql=ric.standard_psql) -> int:
     p.add_argument("--afgoerelser", required=True, type=Path, help="L1b's afgørelsespakke (redaktørens dispositioner)")
     p.add_argument("--afgoerelser-sha256", required=True)
     p.add_argument("--ud", required=True, type=Path, help="inputfilen (skrives privat, erstattes atomisk)")
+    p.add_argument("--lokal-kopi", action="store_true", help="læs kun fra en lokal kopi, som kædens flag (lokal_kopi.py)")
     a = p.parse_args(argv)
     try:
+        if a.lokal_kopi:
+            psql, _ = ric.lokal_kopi_kald()
         data = byg_input(a.kaede, fase1_sha=a.fase1_sha256, fase2_sha=a.fase2_sha256, krydstjek_afgoerelser=a.krydstjek_afgoerelser,
                          krydstjek_afgoerelser_sha=a.krydstjek_afgoerelser_sha256, afgoerelser=a.afgoerelser,
                          afgoerelser_sha=a.afgoerelser_sha256, psql=psql)
