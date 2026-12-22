@@ -65,13 +65,13 @@ const kunTitler = (s: string) => { const o = ordAf(s); return o.length > 0 && o.
 const UDEN_TITEL = 5; // træf, der kun findes uden titlen, kommer efter alle andre (matchNavn giver 0-4)
 
 // Match af en persons navn: som matchNavn, men en titel i søgeordet spærrer ikke. Først prøves søgeordet, som det står; en
-// titel skal da være et helt ord i navnet (»hr« er ikke »Christian«). Ellers prøves det uden titlerne. Gælder ikke godser og
+// titel skal da begynde et ord i navnet (»hr« er ikke »Christian«, men »otto de« er på vej mod »Otto Detlef«). Ellers prøves det uden titlerne. Gælder ikke godser og
 // steder, hvor »til« og »af« kan være en del af navnet.
 export function matchPersonnavn(navn: string, q: string): Ramt | null {
   const titler = ordAf(q).filter((t) => TITLER.has(t));
   if (!titler.length || kunTitler(q)) return matchNavn(navn, q);
   const navneord = ordAf(navn);
-  const direkte = titler.every((t) => navneord.includes(t)) ? matchNavn(navn, q) : null;
+  const direkte = titler.every((t) => navneord.some((o) => o.startsWith(t))) ? matchNavn(navn, q) : null;
   if (direkte) return direkte;
   const m = matchNavn(navn, q.split(/\s+/).filter((o) => !kunTitler(o)).join(' '));
   return m && { ...m, rang: m.rang + UDEN_TITEL };
@@ -103,7 +103,7 @@ export function roererPerioden(p: Leveaar, fra: number | null, til: number | nul
 // Årstallet må stå, som man skriver det (#820, R38-09): »f. 1751«, »født ca. 1751«, »*1751 †1801«, »1751-1801«, »(1751)«.
 // Mærket foran smides væk; »d. y.« og andre ord i navnet røres ikke, fordi et mærke kun læses lige foran et årstal.
 const AARSSPAEND = /(^|\D)(\d{3,4})\s*[-–—−/]\s*(?=\d{3,4}(?!\d))/g;
-const AARSTAL = /(^|[\s,;(])(?:(?:født|fødte|døde|død|circa|ca|omkring|omkr|f|d|o|i)(?:\.\s*|\s+)|[*†]\s*)*(\d{3,4})(?=$|[\s,;.)?])/gi;
+const AARSTAL = /(^|[\s,;(]|(?=[*†]))(?:(?:født|fødte|døde|død|circa|ca|omkring|omkr|efter|før|senest|nævnes|nævnt|f|d|o|i)(?:\.\s*|\s+)|[*†]\s*)*(\d{3,4})(?=$|[\s,;.)?*†])/gi;
 export function delAarstal(q: string): { navn: string; aar: number[] } {
   const aar: number[] = [];
   const rest = q.trim().replace(AARSSPAEND, '$1$2 ').replace(AARSTAL, (_hele, foran: string, a: string) => { aar.push(Number(a)); return `${foran} `; });

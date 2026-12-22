@@ -33,7 +33,7 @@ Ikke med: databasen, om båndet 270-718 er rigtigt (redaktionen), kortets period
 - Står der kun »Nævnes 1363« ved en person, rammer 1363 også: det er det årstal, læseren ser.
 - Titler: først prøves søgeordet, som det er skrevet. Rammer det ikke personen, prøves det uden titler (greve, grev, grevinde, lensgreve, baron,
   komtesse, friherre, hr., fru, frøken m.fl. og »von«, »af«, »til«, »de«), og træffet rangeres efter de ordrette. I det ordrette
-  forsøg skal en titel være et helt ord i navnet, ellers rammer »hr« inde i »Christian«. Består søgeordet kun af titler,
+  forsøg skal titlen begynde et ord i navnet, ellers rammer »hr« inde i »Christian«. Består søgeordet kun af titler,
   sker der intet nyt. Gælder kun personer, ikke godser (»Grevskabet …« er godsets navn).
 - Forslag til stavemåder skifter ikke titler og årstal ud.
 - `personTraef(model, q)` er den fælles liste til vælgerne: rang, navn, fødeår (ukendt sidst), id.
@@ -65,7 +65,7 @@ Mellemrum og bindestreg kommer før bogstaverne: Anna Holck før Annabel, Johan 
 En ny ren funktion `sikreGraenser(tekst, spaend, 'foedt' | 'doed')` i `aarSpaend.ts` giver de grænser, årstallet kan bevise. `aarSpaend` og kortets
 periodefilter er uændrede, så `aarSpaend.test.ts` står.
 
-Ordet læses pr. årstal: ordet foran det mindste år styrer »tidligst«, ordet foran det største år styrer »senest«.
+Ordet læses pr. årstal, og i »ca. 1475/1480« gælder det begge: ordet foran det mindste år styrer »tidligst«, ordet foran det største år styrer »senest«.
 
 | Bogens ord foran årstallet | Tidligst | Senest |
 |---|---|---|
@@ -74,7 +74,7 @@ Ordet læses pr. årstal: ordet foran det mindste år styrer »tidligst«, ordet
 | før, BEF, senest, var †, var død (også »var død Aaret efter (1364)«) | ukendt | året |
 | levede, nævnt, i live: ved død | året | ukendt |
 | levede, nævnt, i live: ved fødsel | ukendt | året |
-| ca., o., ABT, formentlig, »ikke før«, »?« efter årstallet, »147(5?)« og alle ord, listen ikke kender | ukendt | ukendt |
+| ca., o., ABT, formentlig, »ikke før«, »?«, »(ca.)« eller »eller senere« efter årstallet, »1480erne«, »147(5?)« og alle ord, listen ikke kender | ukendt | ukendt |
 
 »1700/01« og »1700-01« når til 1701. »-1616« læses som 1616 som i dag. Mangler teksten eller dens årstal, gælder spændet som i dag.
 

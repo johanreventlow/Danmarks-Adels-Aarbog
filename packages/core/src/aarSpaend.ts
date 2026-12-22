@@ -23,8 +23,8 @@ function beviser(foran: string, slags: 'foedt' | 'doed'): { nedre: boolean; oevr
   const raa = foran.replace(/[*†+()[\],;:]/g, ' ').split(/\s+/).filter(Boolean);
   const ord = raa.map((o) => o.replace(/\.$/, ''));
   if (har(ord, 'ikke')) return { nedre: false, oevre: false };
+  if (har(ord, 'levede', 'levende', 'nævnt', 'nævnes', 'live')) return { nedre: slags === 'doed', oevre: slags === 'foedt' }; // før »var«: »var i live 1480«
   if (har(ord, 'var')) return { nedre: false, oevre: true }; // »var † 1616«, »var død Aaret efter (1364)«
-  if (har(ord, 'levede', 'nævnt', 'nævnes', 'live')) return { nedre: slags === 'doed', oevre: slags === 'foedt' };
   if (har(ord, 'efter', 'eft', 'aft', 'tidligst')) return { nedre: true, oevre: false };
   if (har(ord, 'før', 'bef', 'senest', 'inden')) return { nedre: false, oevre: true };
   const sikkert = raa.every((o) => NEUTRALT_ORD.test(o));
@@ -35,6 +35,7 @@ export function sikreGraenser(tekst: string | null | undefined, spaend: [number,
   if (!spaend) return [null, null];
   const t = (tekst ?? '').toLowerCase();
   if (/\d\(\d\?\)/.test(t)) return [null, null]; // »147(5?)«
+  let ordForan = '';
   const fund = [...t.matchAll(/\d{3,4}/g)].map((m, i, alle) => {
     const slut = m.index + m[0].length;
     const aar = Number(m[0]);
@@ -42,9 +43,11 @@ export function sikreGraenser(tekst: string | null | undefined, spaend: [number,
     // »1700/01«: det andet år er skrevet med to cifre og når til 1701.
     const kort = /^\s*[-–—/]\s*(\d{2})(?![-\d])/.exec(efter);
     const til = kort ? Math.floor(aar / 100) * 100 + Number(kort[1]) : aar;
-    const tvivl = /^\s*\(?\?/.test(efter);
+    const tvivl = /^(?:\s*\(?\s*(?:\?|ca\b|omkr|o\.)|\s*eller (?:senere|tidligere|før|efter)|['’]?erne|\s*-?\s*tallet)/.test(efter);
     const foran = t.slice(i ? alle[i - 1].index + alle[i - 1][0].length : 0, m.index).replace(/^\/|\/$/g, ' ');
-    const b = beviser(foran, slags);
+    // »ca. 1475/1480«, »1475 eller 1480«: står der kun et bindeled mellem årene, gælder ordet foran det første også det næste.
+    if (!i || !/^[\s,/–—-]*(?:og|eller)?\s*$/.test(foran)) ordForan = foran;
+    const b = beviser(ordForan, slags);
     return { aar, til: Math.max(aar, til), nedre: b.nedre && !tvivl, oevre: b.oevre && !tvivl };
   });
   if (!fund.length) return spaend; // ingen tekst, eller et relativt »s.å.«, som spændet allerede har opløst

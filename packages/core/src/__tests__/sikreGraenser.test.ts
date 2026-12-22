@@ -28,6 +28,17 @@ test.each([
   ['omtr. 1575', [null, null]],
   ['ikke før 1575', [null, null]],
   ['1678 (?)', [null, null]],
+  // Et forbehold foran et spænd gælder begge år.
+  ['ca. 1475/1480', [null, null]],
+  ['formentlig 1475 eller 1480', [null, null]],
+  ['efter 1475-1480', [1475, null]],
+  ['før 1475/1480', [null, 1480]],
+  // »var« alene er »var død«; »var i live« er det modsatte.
+  ['var endnu i live 1480', [1480, null]],
+  ['1480 (ca.)', [null, null]],
+  ['1480 eller senere', [null, null]],
+  ['1480erne', [null, null]],
+  ['1400-tallet', [null, null]],
   ['147(5?)', [null, null]],
 ] as const)('død: %s', (tekst, ventet) => {
   expect(sikreGraenser(tekst, aarSpaend(tekst), 'doed')).toEqual(ventet);

@@ -198,7 +198,7 @@ describe('søgning, som man siger det (#820, R38-02/04/09)', () => {
   it.each([
     'johan f. 1751', 'johan f.1751', 'johan født 1751', 'johan f. ca. 1751', 'johan d. 1801', 'johan død i 1801', 'johan *1751', 'johan †1801',
     'johan ludvig 1751-1801', 'johan ludvig 1751–1801', 'johan 1751 – 1801', 'johan ludvig (1751-1801)', 'Johan Ludvig Prøvesen * 1751 † 1801',
-    'prøvesen, 1751,', '1751-1801', 'johan 1751/1801',
+    'johan *1751†1801', 'Johan Ludvig Prøvesen * ca. 1751 † efter 1801', 'johan f. før 1751', 'prøvesen, 1751,', '1751-1801', 'johan 1751/1801',
   ])('årstal skrevet som »%s« finder Johan Ludvig', (q) => { expect(ids(q)).toEqual(['1']); });
 
   it('mærket er kun et mærke foran et årstal', () => {
@@ -213,6 +213,11 @@ describe('søgning, som man siger det (#820, R38-02/04/09)', () => {
     expect(ids('hr. otto')).toEqual(['3', '4']); // »hr« inde i »Christian« er ikke titlen
     expect(ids('lensgreve von prøvesen 1748')).toEqual(['2']);
   });
+  it('et halvt skrevet navn, der ligner en titel, giver navnet først', () => {
+    const m = buildModel({ persons: [P('1', 'Otto Albert Prøvesen'), P('2', 'Otto Detlef Prøvesen'), P('3', 'Otto Tilemann Prøvesen')], unions: [], parentChild: [] }) as unknown as Model;
+    expect(personTraef(m, 'otto de')[0].id).toBe('2');
+    expect(personTraef(m, 'otto til')[0].id).toBe('3');
+  });
   it('en titel, der er en del af navnet, tæller som navn; kun titler giver ikke alle', () => {
     expect(ids('anna baron')).toEqual(['6']);
     expect(ids('baron')).toEqual(['6']);
@@ -220,6 +225,7 @@ describe('søgning, som man siger det (#820, R38-02/04/09)', () => {
   });
   it('står der kun »Nævnes 1349–1391«, rammer et årstal i det', () => {
     expect(ids('ivar 1363')).toEqual(['5']);
+    expect(ids('Ivar Prøvesen Nævnes 1363')).toEqual(['5']);
     expect(ids('ivar 1400')).toEqual([]);
   });
   it('stavemåder skifter hverken titel eller årstal ud', () => {
