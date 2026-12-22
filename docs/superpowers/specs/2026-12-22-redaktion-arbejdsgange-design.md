@@ -347,7 +347,9 @@ Truffet af mig og ikke af projektejeren; ret dem gerne:
 - En linje viser redaktørens egen oplysning, når den er valgt, med bogens ord nedenunder. Gælder kun redaktionens side.
 - »Tilføj«, og en bedre oplysning om fødsel, død eller en linje fra begge udgaver, lægges på den nyeste udgaves person.
 - »Bedre oplysning« om embeder venter til etape 3 (efter reviewet 22/12); etape 2 kan kun rette læsefejl i dem.
-- En ny rettelse af redaktørens egen oplysning erstatter den gamle, som derefter kun står i historikken.
+- En ny rettelse af redaktørens egen oplysning erstatter den gamle, som kan hentes tilbage med »Fortryd« (7.3).
+- Dækker en linje flere oplysninger, som svaret kan ramme, vælger redaktøren først hvilken (tilføjet med planen 22/12).
+- Et embede uden kilde kan ikke rettes; formularen siger, at det skal fjernes og tilføjes igen med kilde. Systemets egne rolleord, fx »afbildet«, afvises som rolle (tilføjet med planen 22/12).
 - Mobilens »+ Tilføj hverv« lukkes, til mobilen får formularen med kilde i etape 4.
 - Redaktionens godsliste viser også forpagtere, lejere og »ikke et gods«, mærket som skjult for læserne.
 - »Ret« ved godser gælder rolle og periode (»læst forkert«); et nyt gods tilføjes fortsat fra godsets side.

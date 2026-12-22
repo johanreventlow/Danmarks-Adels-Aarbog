@@ -73,9 +73,9 @@ De tre alvorlige fejl i designet lå alle her. Derfor bevises adfærden først, 
 
 **Interfaces:**
 - Produces: JSON-filen, et array af
-  `{ sag: string, foer: Tilstand, efter: Tilstand }`, hvor
+  `{ sag: string, nyesteId: string, foer: Tilstand, efter: Tilstand }`, hvor
   `Tilstand = { facts: PublicPersonFactRow[], personer: { id, visning_navn, visning_titel, visning_foedt, visning_doed, visning_floruit }[], steder: { fact_id, sted_id }[] }`.
-  Rækker sorteres efter `person_id, fact_id, assertion_id`. Id'er oprettet under testen skrives som `900001, 900002 …` i id-orden pr. tabel.
+  `personer` har hele gruppen med `nyesteId` **først** (`-56001`, `-56011`, `-56021` eller `-56031`), derefter id som tekst; den rækkefølge kræver `leveaarForGruppe`. Øvrige rækker sorteres efter `person_id, fact_id, assertion_id`. Id'er oprettet under testen skrives som `900001, 900002 …` i id-orden pr. tabel.
 
 - [ ] **Step 1: Skriv testen.** Alle personer er døde, publicerede og ikke private:
   - »Anna Eksempel« (`-56001`, kun 2018-20) med fødsel, død, titel og begravelse
@@ -90,7 +90,7 @@ De tre alvorlige fejl i designet lå alle her. Derfor bevises adfærden først, 
   - Kald med dato sender både `p_date_raw`, `p_date_min` og `p_date_max`. `visning_foedt` og `visning_doed` læser kun datoteksten, floruit kun grænserne, og `red_edit_oplysning` bruger kun nye grænser, når datoteksten er ændret.
   - Facit læses ind i en psql-variabel med `\set` og `cat` i backticks og lægges i en temp-tabel, fordi psql ikke fletter variabler ind i `DO`-kroppe. `-v skriv=1` udskriver den målte tilstand i facits form i stedet for at sammenligne.
   - Aflæsning sker som `anon`: `public_person_facts`, `person.visning_*` og særskilt `fact.sted_id`.
-  - `foer` er tilstanden lige før det kald, sagen handler om (i `tilfoej_efter_tilbagetrukket` altså efter tilbagetrækningen). Bagefter kaldes `red_fortryd_change_set(cs, false)` på sagens sæt i omvendt orden, og tilstanden skal igen være lig `foer`.
+  - `foer` er tilstanden lige før det kald, sagen handler om (i `tilfoej_efter_tilbagetrukket` altså efter tilbagetrækningen, i `bedre_to_gange` før det første af de to kald). Bagefter fortrydes sagens egne kald, det nyeste først, med `red_fortryd_change_set(cs, false)`, og tilstanden skal igen være lig `foer`. Forberedende sæt, fx tilbagetrækningen, fortrydes først derefter og uden sammenligning.
 
 | `sag` | Kald | Skal gælde i `efter` |
 |---|---|---|
@@ -278,7 +278,7 @@ Læserens opslag henter ikke relationens id og ændres ikke; den sender `relatio
 export type BedreMaal =
   | { slags: 'ret'; personId: string; factId: string; assertionId: string; udgave: Udgave | null }
   | { slags: 'opret'; personId: string; faktatype: string }
-  | { slags: 'vaelg'; maal: Rettemaal[] }                       // flere fakta på samme række: redaktøren vælger
+  | { slags: 'vaelg'; maal: Rettemaal[] }                       // flere mulige mål: redaktøren vælger
   | { slags: 'lukket'; grund: 'egen' | 'omstridt' | 'uden-valg' };
 export function maalForBedreOplysning(l: RedaktionsLinje, nyesteId: string, valgtFactId?: string): BedreMaal;
 export type LaeserVirkning = 'navn' | 'titel' | 'leveaar' | 'leveaar-maaske' | 'side' | 'side-og-leveaar' | 'ikke-endnu';
@@ -293,7 +293,7 @@ Regler for `maalForBedreOplysning`, i rækkefølge: spærret linje → `lukket`;
 
 `LAESER_TEKST`: de tre tekster fra Global Constraints plus `side` = »Læserne ser den på siden«, `navn` = »Læserne ser den i navnet øverst« og `titel` = »Læserne ser den ved navnet øverst, hvis det er personens vigtigste titel« og `leveaar-maaske` = »Læserne kan se den i årene ved navnet«. De fire sidste er planens egne, fordi navn, titel og andre datoer også kan slå igennem hos læseren. En titel på en ældre række er `ikke-endnu`, når `nyesteHarTitel` er sand.
 
-- [ ] **Step 1: Skriv testene:** én test pr. regel; `ret` på begravelse → `ikke-endnu`, når rækken har fødsel eller død, og `leveaar-maaske`, når den kun har floruit; `ret` på død, hvor kun dagen ændres → `ikke-endnu`; `opret` af død → `side-og-leveaar`; `opret` af dateret begravelse → `side`, når rækken har fødsel eller død, og ellers `side-og-leveaar`; navn på den ældre række → `ikke-endnu`; titel på den ældre række i begge tilfælde; fødsel og dateret begravelse på den nyeste, når kun den ældre har død → `mistet: ['doed']`; to fakta på samme række → `vaelg`, og med `valgtFactId` → `ret` på netop det; en linje, der kun står i to ældre rækker → `vaelg`; to fakta, hvor redaktørens oplysning er valgt på det ene → `vaelg`, derefter `lukket: 'egen'` for det ene og `ret` for det andet. `erLaesefejl` er kun sand ved samme `sourceId` og `bogensOrd === true`. Drifttest: for hver sag i `laeservirkning.json` skal virkningen passe med, om `byggUdgaveFakta` og `leveaarForGruppe` faktisk ændrer sig fra `foer` til `efter`.
+- [ ] **Step 1: Skriv testene:** én test pr. regel; alt om leveår følger svaret fra `leveaarVirkning` og regnes ikke om her; `ret` på begravelse → `leveaar-maaske`, når den svarer `'maaske'`, og ellers `ikke-endnu`, også for en ældre række, som årene ikke tages fra; `ret` på død, hvor kun dagen ændres → `ikke-endnu`; `opret` af død → `side-og-leveaar`; `opret` af dateret begravelse → `side-og-leveaar`, når den svarer `true`, og ellers `side`; navn på den ældre række → `ikke-endnu`; titel på den ældre række i begge tilfælde; fødsel og dateret begravelse på den nyeste, når kun den ældre har død → `mistet: ['doed']`; to fakta på samme række → `vaelg`, og med `valgtFactId` → `ret` på netop det; en linje, der kun står i to ældre rækker → `vaelg`; to fakta, hvor redaktørens oplysning er valgt på det ene → `vaelg`, derefter `lukket: 'egen'` for det ene og `ret` for det andet. `erLaesefejl` er kun sand ved samme `sourceId` og `bogensOrd === true`. Drifttest: for hver sag i `laeservirkning.json` skal virkningen passe med, om `byggUdgaveFakta` og `leveaarForGruppe` faktisk ændrer sig fra `foer` til `efter`.
 - [ ] **Step 2:** Expected: FAIL. **Step 3:** Implementér. **Step 4:** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(core): afgør svarets række og hvad læserne ser (#552)`.
 
