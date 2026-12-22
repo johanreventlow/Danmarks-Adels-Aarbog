@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import { buildModel, type AppPerson, type Db, type Model } from '@daa/core';
 import RelateScreen from '../../app/slaegtskab';
+import { sammenlignSvar } from '../../data/ditStamtrae';
 import { useStore } from '../../store/useStore';
 
 let mockParams: { a?: string; b?: string } = {};
@@ -116,4 +117,23 @@ it('en anden vej kan vælges, og trinene åbner personerne (#820, lav 10)', () =
   fireEvent.press(screen.getByRole('button', { name: /Vis den nærmeste vej igen/ }));
   expect(screen.queryByText('Marie Prøvemor')).toBeNull();
   expect(screen.getByRole('link', { name: /Frede Opdigtet/ })).toBeOnTheScreen();
+});
+
+it('udgaverne er uenige om moderen: »Søskende« med forklaring, ikke »Dobbelt« eller et omstridt led (R38-11)', () => {
+  const uenig = (b: string) => [
+    { child: b, parent: 'F', union: 'u1' }, { child: b, parent: 'M', union: 'u1', konfidens: 'omstridt' as const, udgaveUenig: { sourceIds: ['3'] } },
+    { child: b, parent: 'F', union: 'u2' }, { child: b, parent: 'N', union: 'u2', konfidens: 'omstridt' as const, udgaveUenig: { sourceIds: ['1'] } }];
+  const m = model({
+    persons: [...personer, { ...P('M', 'Mette Prøvekone'), koen: 'kvinde' }, { ...P('N', 'Nora Opdigt'), koen: 'kvinde' }],
+    unions: [{ id: 'u1', p1: 'F', p2: 'M', p2_name: null, year: null }, { id: 'u2', p1: 'F', p2: 'N', p2_name: null, year: null }],
+    parentChild: [...uenig('A'), ...uenig('B')],
+  });
+  vis({ ...m, udgaver: [{ sourceId: '1', aar: 2018, label: 'DAA 2018-20' }, { sourceId: '3', aar: 1939, label: 'DAA 1939' }] });
+
+  const tekst = 'Udgaverne er uenige om moderen til Anna Testsen og Bent Prøvesen. DAA 1939: Mette Prøvekone · DAA 2018-20: Nora Opdigt.';
+  expect(screen.getByText('Søskende')).toBeOnTheScreen();
+  expect(screen.getByText(tekst)).toBeOnTheScreen();
+  expect(screen.queryByText(/Forbindelsen går gennem/)).toBeNull();
+  // Stamtræets ark svarer det samme.
+  expect(sammenlignSvar(useStore.getState().model, 'A', 'B', 'Startperson')).toMatchObject({ art: 'blod', svar: 'Søskende', uenighed: tekst });
 });

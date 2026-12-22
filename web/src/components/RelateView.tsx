@@ -2,7 +2,7 @@
 // De to valgte personer ligger i adressen (/slaegtskab?a=&b=), så resultatet kan deles og åbnes direkte.
 // Hver plads har sin egen personvælger (combobox); vejen er en liste af links til personsiderne.
 import { useMemo, useState, type CSSProperties } from 'react';
-import { BEGYND_MED_AFDOED, computeRelationship, type RelationLine } from '@daa/core';
+import { BEGYND_MED_AFDOED, computeRelationship, uenighedsTekst, type RelationLine } from '@daa/core';
 import { T } from '../theme';
 import { Link } from '../Link';
 import { personPath, slaegtskabPath, stamtraePath } from '../data/nav';
@@ -65,14 +65,14 @@ export function RelateView({ model, relA: relAUrl, relB, meId, slug, onVaelg }: 
       <p role="status" data-testid="slaegtskab-svar" style={kunSkaermlaeser}>{svar}</p>
       {!model ? <p style={{ margin: 0, fontSize: 15, color: T.inkMuted }}>Henter Aarbogen …</p>
         : !a || !b ? <p style={{ margin: 0, fontSize: 15, lineHeight: '24px', color: T.inkSecondary, maxWidth: '52em' }}>Vælg to personer for at se, om og hvordan Aarbogen forbinder dem.</p>
-        : rel && <Resultat key={`${a.id}|${b.id}`} lines={rel.lines} found={rel.found}
+        : rel && <Resultat key={`${a.id}|${b.id}`} model={model} lines={rel.lines} found={rel.found}
           ingen={rel.found ? null : ingenForbindelseTekst(model, a.id, b.id)} aNavn={a.name} bNavn={b.name} delSti={slaegtskabPath(a.id, b.id)} slug={slug} smal={smal} onSvar={setSvar} />}
     </div>
   );
 }
 
-function Resultat({ lines, found, ingen, aNavn, bNavn, delSti, slug, smal, onSvar }: {
-  lines: RelationLine[]; found: boolean; ingen: IngenForbindelse | null;
+function Resultat({ model, lines, found, ingen, aNavn, bNavn, delSti, slug, smal, onSvar }: {
+  model: Model; lines: RelationLine[]; found: boolean; ingen: IngenForbindelse | null;
   aNavn: string; bNavn: string; delSti: string; slug: string; smal: boolean; onSvar: (tekst: string) => void;
 }) {
   const [vej, setVej] = useState(0);
@@ -81,8 +81,9 @@ function Resultat({ lines, found, ingen, aNavn, bNavn, delSti, slug, smal, onSva
   const kopier = async () => { setKopieret(await delLink(`${window.location.origin}${delSti}`, document.title, smal)); };
   const vist = found ? lines[Math.min(vej, lines.length - 1)] : null;
   const forbehold = !vist?.usikker ? '' : vist.weakestKonfidens === 'omstridt' ? 'Omstridt: ' : 'Sandsynligvis ';
+  const uenighed = vist ? uenighedsTekst(model, vist) : null;
   const svar = vist
-    ? `${forbehold}${vist.label}. ${aNavn} og ${bNavn}.${lines.length > 1 ? ` Vej ${vej + 1} af ${lines.length}.` : ''}`
+    ? `${forbehold}${vist.label}. ${aNavn} og ${bNavn}.${uenighed ? ` ${uenighed}` : ''}${lines.length > 1 ? ` Vej ${vej + 1} af ${lines.length}.` : ''}`
     : ingen ? `${ingen.overskrift}. ${ingen.tekst}` : '';
   useMeldOp(svar, onSvar);
   if (!found && ingen) {
@@ -123,6 +124,7 @@ function Resultat({ lines, found, ingen, aNavn, bNavn, delSti, slug, smal, onSva
                 : 'Vejen går gennem et formodet led, så slægtskabet er sandsynligt, ikke sikkert.'}
           </p>
         )}
+        {uenighed && <p style={{ margin: 0, fontSize: 14, lineHeight: '21px', color: T.goldOnInverse }}>{uenighed}</p>}
         {korrob && <p style={{ margin: 0, fontSize: 14, lineHeight: '21px', color: T.inkMutedOnInverse }}>✓ {korrob}</p>}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 6 }}>
           <button type="button" onClick={() => { void kopier(); }} style={{ ...knap, border: 0, background: T.surfaceRaised, color: T.ink }}>{smal ? 'Del resultatet' : 'Kopiér link til resultatet'}</button>

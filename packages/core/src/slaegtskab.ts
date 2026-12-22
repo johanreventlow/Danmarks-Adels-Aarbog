@@ -3,8 +3,9 @@
 //
 // Flyttet fra web/src/data/slaegtskab.ts (mobil-paritet, batch 7), så mobilen viser samme slægtskabslinje over navnet;
 // web re-eksporterer fra den gamle sti.
-import { aneKoen, computeRelationship, naermereLinje, slaegtskabTilMig, type RelationLine } from './relationship';
+import { aneKoen, computeRelationship, definitelyDifferent, naermereLinje, slaegtskabTilMig, type RelationLine } from './relationship';
 import { erTekniskLinje } from './lineage';
+import { UDGAVERNE_ER_UENIGE, udgaveUenighed } from './udgaveUenig';
 import type { Koen, Konfidens, Model } from './types';
 
 // Linjens navn til at skelne personer med samme navn. Tekniske nøgler vises aldrig. Er personen stamfader til en
@@ -73,6 +74,42 @@ export function slaegtledTekst(line: RelationLine, aNavn?: string, bNavn?: strin
 export function faellesAneTekst(line: RelationLine): string {
   const flere = line.aner.length > 1;
   return `${flere ? 'Fælles aner' : 'Fælles ane'}: ${line.aner.join(' · ')}`;
+}
+
+// Forklaringen under svaret, når udgaverne er uenige om en forælder til et barn på vejen (R38-11): hvem hver udgave
+// nævner, og for to søskende om de er hel- eller halvsøskende. Det sidste bindes til forælderen, ikke til udgaven: den
+// udgave, der nævner Birte, siger måske intet om den anden søskende.
+export function uenighedsTekst(model: Model, line: RelationLine): string | null {
+  const grupper = new Map<string, { om: string; hvem: string; boern: string[] }>();
+  for (const barn of line.uenigeBoern ?? []) {
+    const u = udgaveUenighed(model, barn);
+    if (!u) continue;
+    const hvem = u.foraeldre.map((f) => `${f.udgaver || 'Én udgave'}: ${f.navn || 'en anden forælder'}`).join(' · ');
+    const g = grupper.get(`${u.om}|${hvem}`) ?? { om: u.om, hvem, boern: [] };
+    g.boern.push(model.byId[barn]?.name || 'et barn på vejen');
+    grupper.set(`${u.om}|${hvem}`, g);
+  }
+  if (!grupper.size) return null;
+  const saetninger = [...grupper.values()].map((g) => `${UDGAVERNE_ER_UENIGE} om ${g.om} til ${g.boern.join(' og ')}. ${g.hvem}.`);
+  const helHalv = helEllerHalv(model, line);
+  return [...saetninger, ...(helHalv ? [helHalv] : [])].join(' ');
+}
+
+// Kun når de to er søskende, og netop den enes forælder er uafklaret. Er en af de mulige forældre måske den samme person
+// som den andens, siges intet.
+function helEllerHalv(model: Model, line: RelationLine): string | null {
+  if (line.d1 !== 1 || line.d2 !== 1 || line.multiplicitet !== 1 || line.uenigeBoern?.length !== 1) return null;
+  const [barn] = line.uenigeBoern;
+  const anden = [line.steps[0].id, line.steps[line.steps.length - 1].id].find((id) => id !== barn);
+  const u = udgaveUenighed(model, barn);
+  if (!anden || !u || u.om === 'forældrene') return null;
+  const andens = model.indexes.parentsByChild[anden] ?? [];
+  const hel = u.foraeldre.filter((f) => andens.includes(f.id));
+  const halv = u.foraeldre.filter((f) => !andens.includes(f.id));
+  if (!hel.length || !halv.length || [...hel, ...halv].some((f) => !f.navn)) return null;
+  if (!halv.every((f) => andens.every((p) => p === line.lcaId || definitelyDifferent(model, f.id, p)))) return null;
+  const navne = (fs: typeof hel) => fs.map((f) => f.navn).join(' eller ');
+  return `De er helsøskende, hvis ${u.om} er ${navne(hel)}, og halvsøskende, hvis ${u.om === 'moderen' ? 'hun' : 'han'} er ${navne(halv)}.`;
 }
 
 // ── Slægtskab som kontekst over navnet (webredesign fase 8) ─────────────────
