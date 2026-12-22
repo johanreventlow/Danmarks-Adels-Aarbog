@@ -1,6 +1,6 @@
 // Hover-teksten på et kortpunkt (kort spor 2, spec F »klikboksen«): »<navn> (<type>)« og evt. hvor sikkert punktet
 // står. Ren funktion, så den kan testes uden kort; mobilen har ingen hover, men kan genbruge den.
-import { periodeStatus, stedEtiket, type KortStedSamlet, type Periode } from '@daa/core';
+import { kortStedTalTekst, periodeStatus, stedEtiket, type KortStedSamlet, type Periode } from '@daa/core';
 import type { GeoPoint } from '../data/types';
 
 // Typer, hvor parentesen fortæller læseren noget: punktet står for hele byen/sognet/bydelen, eller for én bygning.
@@ -51,8 +51,8 @@ export function kortStedPopupTekst(sted: KortStedSamlet, periode?: Periode | nul
     const [navn, ...andreNavne] = stednavneMedDetaljer(punkt.navn, sted.begivenheder);
     return [kortPopupTekst(punkt, periode, navn), ...andreNavne].join(' · ');
   }
-  const enhed = sted.antal === 1 ? 'person/gods' : 'personer/godser';
-  const antal = medAntal ? ` · ${sted.antal} ${enhed}` : '';
+  const tal = kortStedTalTekst(sted.antalPr);
+  const antal = medAntal && tal ? ` · ${tal}` : '';
   const navn = stednavneMedDetaljer(sted.navn, sted.begivenheder ?? []).join(' · ');
   return `${navn}${antal}${sted.omtrentlig !== 'ingen' ? ' · omtrentlig placering' : ''}${periodeNote(sted.punkter, periode)}`;
 }

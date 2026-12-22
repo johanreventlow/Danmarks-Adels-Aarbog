@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BEGIVENHED_VERBUM, kortStedEgenskaber, kortStedRaekker, samlKortSteder } from '../kortSteder';
+import { BEGIVENHED_VERBUM, kortStedEgenskaber, kortStedRaekker, kortStedTalTekst, samlKortSteder } from '../kortSteder';
 import type { GeoPoint } from '../types';
 import { VIELSE_NAVNE, VIELSE_TILFAELDE } from './kortVielseFixtures';
 
@@ -196,6 +196,14 @@ describe('seglets tal = antal rækker i boksen (22/12)', () => {
     const b = [punkt({ kind: 'fødsel', lat: 56.5 }), punkt({ kind: 'død', lat: 56.5 })];
     const samling = samlKortSteder([...a, ...b]);
     expect(samling.steder.reduce((sum, s) => sum + kortStedEgenskaber(s, false, true).antal, 0)).toBe(2);
+  });
+});
+
+describe('kortStedTalTekst', () => {
+  it('kun ikke-tomme dele, ental og flertal', () => {
+    expect(kortStedTalTekst({ personer: 3, vielser: 1, godser: 2 })).toBe('3 personer · 1 vielse · 2 godser');
+    expect(kortStedTalTekst({ personer: 1, vielser: 2, godser: 1 })).toBe('1 person · 2 vielser · 1 gods');
+    expect(kortStedTalTekst({ personer: 0, vielser: 1, godser: 0 })).toBe('1 vielse');
   });
 });
 

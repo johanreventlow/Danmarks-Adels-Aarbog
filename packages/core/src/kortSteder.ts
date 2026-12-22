@@ -309,6 +309,15 @@ const praeciseringer = (ps: GeoPoint[]) => [...new Set(ps.filter((p) => p.detalj
  * egne begivenheder som tekstrækker. Bygges af stedets uflettede originaler (`sted.originaler`), så fødsel og dåb
  * ikke smelter sammen. Ægtefæller tages kun fra punktets synlige `partnere`.
  */
+/** Stedets tal som tekst, kun de ikke-tomme dele: »3 personer · 1 vielse · 2 godser« (ental: person, vielse, gods). */
+export function kortStedTalTekst(antalPr: KortStedSamlet['antalPr']): string {
+  return [
+    antalPr.personer ? `${antalPr.personer} ${antalPr.personer === 1 ? 'person' : 'personer'}` : '',
+    antalPr.vielser ? `${antalPr.vielser} ${antalPr.vielser === 1 ? 'vielse' : 'vielser'}` : '',
+    antalPr.godser ? `${antalPr.godser} ${antalPr.godser === 1 ? 'gods' : 'godser'}` : '',
+  ].filter(Boolean).join(' · ');
+}
+
 export function kortStedRaekker(
   sted: KortStedSamlet,
   opts: { fokusPersonId?: string; navn: (personId: string) => string },
