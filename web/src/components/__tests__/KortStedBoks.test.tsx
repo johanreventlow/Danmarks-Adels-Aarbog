@@ -89,7 +89,8 @@ describe('KortStedBoks', () => {
   it.each(VIELSE_TILFAELDE)('delt fixture, præcis visning pr. række: $navn', (t) => {
     const samling = samlKortSteder(t.punkter, { periode: t.periode ?? null, visUdenAar: t.visUdenAar });
     const s = t.graa ? samling.graa[0] : samling.steder[0];
-    render(<KortStedBoks sted={s} personNavn={(id) => VIELSE_NAVNE[id] ?? null} fokusPersonId={t.fokusPersonId} onLuk={() => {}} />);
+    const onVaelgPerson = vi.fn();
+    render(<KortStedBoks sted={s} personNavn={(id) => VIELSE_NAVNE[id] ?? null} fokusPersonId={t.fokusPersonId} onVaelgPerson={onVaelgPerson} onLuk={() => {}} />);
     // Vielsesrækkerne: grupper (synlige ægtefæller) eller almindelige rækker med »Viet« (ingen synlige ægtefæller).
     const raekker = [
       ...screen.queryAllByRole('group'),
@@ -101,8 +102,16 @@ describe('KortStedBoks', () => {
       expect(within(raekke).queryAllByRole('button').map((b) => b.textContent)).toEqual(f.links);
       const aar = raekke.textContent!.match(/\d{4}(–\d{4})?/)?.[0] ?? '';
       expect(aar).toBe(f.aarTekst);
-      for (const sted of f.steder) expect(raekke.textContent).toContain(sted);
-      if (f.steder.length === 0) expect(raekke.textContent).not.toContain('Testby');
+      // Hele listen af præciseringer eksakt (blokspans uden børn, bortset fra »Viet«/»Viet med«).
+      const praeciseringer = Array.from(raekke.querySelectorAll('span'))
+        .filter((e) => e.style.display === 'block' && e.children.length === 0 && !/^Viet( med)?$/.test(e.textContent ?? ''))
+        .map((e) => e.textContent);
+      expect(praeciseringer).toEqual(f.steder);
+      // Hvert link giver det rigtige person-id.
+      within(raekke).queryAllByRole('button').forEach((knap, j) => {
+        fireEvent.click(knap);
+        expect(onVaelgPerson).toHaveBeenLastCalledWith(f.partnere[j]);
+      });
     });
   });
 

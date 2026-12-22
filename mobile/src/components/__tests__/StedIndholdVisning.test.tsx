@@ -183,8 +183,9 @@ describe('vielse som én række i arket', () => {
     const sted = kortSteder(samling, true).find((s) => s.noegle === samlet.noegle)!;
     const punkter = t.punkter.filter((p) => stedsnoegle(p) === samlet.noegle && passerTilKortPeriode(p, { periode, visUdenAar }));
     const indhold = stedetsIndholdFraPunkter(punkter, fModel, aux, periode, undefined, samlet, t.fokusPersonId)!;
+    const onPerson = jest.fn();
     render(<StedIndholdVisning sted={sted} indhold={indhold} hoejde="halv" andreSteder={[]}
-      onPerson={() => {}} onGods={() => {}} onSted={() => {}} />);
+      onPerson={onPerson} onGods={() => {}} onSted={() => {}} />);
     // Links: kun vielsernes (fixturen har ingen andre begivenheder); navnet står først i etiketten.
     const links = screen.queryAllByRole('link').map((l) => String(l.props.accessibilityLabel).split(',')[0]);
     expect(links).toEqual(t.forventet.flatMap((f) => f.links));
@@ -193,8 +194,15 @@ describe('vielse som én række i arket', () => {
     t.forventet.forEach((f, i) => {
       const linje = tekster[i] ?? '';
       expect(linje.match(/\d{4}(–\d{4})?/)?.[0] ?? '').toBe(f.aarTekst);
-      for (const s of f.steder) expect(linje).toContain(s);
-      if (f.steder.length === 0) expect(linje).not.toContain('Testby');
+      // Hele listen af præciseringer eksakt: linjen er [verbum/år] · præciseringer · [periodeforbehold].
+      const dele = linje.split(' · ').filter((d) => !/^(viet( \d{4}(–\d{4})?)?|\d{4}(–\d{4})?|uden årstal|periode omtrentlig)$/.test(d));
+      expect(dele).toEqual(f.steder);
+    });
+    // Hvert link giver det rigtige person-id (partnere i rækkefølge, række for række).
+    const ider = t.forventet.flatMap((f) => (f.links.length ? f.partnere : []));
+    screen.queryAllByRole('link').forEach((l, j) => {
+      fireEvent.press(l);
+      expect(onPerson).toHaveBeenLastCalledWith(ider[j]);
     });
     expect(tekster).toHaveLength(t.forventet.length);
   });
