@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** Godkendt af projektejeren 2026-12-22; bygges med underagenter (subagent-driven). Venter på PR 1. Kørslen i prod er **ikke** godkendt.
+
 **Goal:** Redaktøren kan tilføje, rette og fjerne egne embeder med kilde, rette ejerforhold og rette sin egen oplysning igen uden at efterlade den gamle hos læseren.
 
 **Architecture:** Én navngiven blok `redaktion-etape2` sidst i `db-migrations.sql` med to nye funktioner efter samme mønster som ejerforholdene og én ny parameter på `red_edit_oplysning`. Webben bygger videre på PR 1's side og formular. Blokken køres i prod efter grøn CI og før merge, fra projektejerens shell.

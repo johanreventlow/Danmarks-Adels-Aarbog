@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** Godkendt af projektejeren 2026-12-22; bygges med underagenter (subagent-driven). Venter på, at etape 1's PR 3 er merget.
+
 **Goal:** Redaktøren får én side pr. person med alle udgaver samlet og én formular, »Hvad er galt?«, der retter læsefejl, tilføjer bedre oplysninger og flytter forkerte steder, og som siger, hvad læserne ser bagefter.
 
 **Architecture:** `@daa/core` bygger linjerne med rettemål ud fra samme interne funktion som læsersiden, så de to ikke kan glide fra hinanden. En ny side i `web/src/redaktion/` bruger etape 1's skrivevej (`run`, kvittering, »Fortryd«, ugemt-advarsel). En SQL-test og en kernetest deler samme fixturefil, så teksten om »hvad læserne ser« er bevist mod databasens rigtige funktioner. Ingen databaseændring.
