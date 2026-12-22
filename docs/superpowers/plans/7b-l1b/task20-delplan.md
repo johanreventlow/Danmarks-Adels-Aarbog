@@ -461,7 +461,7 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
     `praedikat`) springes over. **Begrænsning:** værktøjet kan ikke vide, hvilke dispositioner der mangler (det afhænger af byggerens
     dækning); en manglende disposition viser sig som et dækningshul (`red_import_daekning`), ikke som et værktøjsstop. Redaktøren skal skrive
     disposition-kortene i afgørelsespakken med sha'en ovenfor; der er intet værktøj til at skrive dem endnu.
-  - Tillægstrinnet er uændret bag `TILLAEG_UNDERSTOETTET=False`; DDL'en kommer i en anden PR.
+  - Tillægstrinnet stod bag `TILLAEG_UNDERSTOETTET=False`; det er bygget 22/12 (nedenfor).
 - **Rettelser efter review af a3eed07..e4895a7 (20g, del C).** V-a: indekset gemmer `input_sha256` for de pinnede input pr. frosset trin
   (`godkendelse`: `{godkendelse_input, s3_filer}`, sha'erne af filernes bytes, S3-filerne sorteret; `relationspersona`: `{relationspersona}`).
   Ved en genkørsel af et frosset, ikke anvendt trin (`not frisk and proeve == "finalized"`) beregnes sha'erne igen af de filer, kørslen får;
@@ -507,8 +507,7 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
 - **Slutreview, K1 og K2 (21/12).** K1: relationspersona-manifestets `expected_counts` er profilens to basistællinger + `canonical_delta: 0` +
   `relation_personas` (R kræver `canonical_delta`, `apply_reimport_helpers.R:309`); testen holder navnene lig `bim.BASIS_TAELLINGER | {relation_personas}`.
   K2: `GATE_REGISTRERING_UNDERSTOETTET = False` stopper kæden med `venter_paa_ddl` (exit 12) før `registrer` kalder serveren (gaten er da frosset og
-  `registreret: false`; en genkørsel efter DDL'en registrerer den). **Forudsætning for Task 21:** DDL'en fra `fix/7b-l1b-rester` skal være i prod, og
-  **begge vagter, `GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET`, skal slås til i `run_import_chain.py`** (en kommentar ved konstanten siger det).
+  `registreret: false`; en genkørsel registrerer den). DDL'en er i prod siden 22/12, men vagten bliver stående af en anden grund (runbookens §8.4); se »Vagterne og `--lokal-kopi`« nedenfor.
 - **Slutreview, V1 (21/12): L1b-profilerne i importens profilsæt.** `prepare_import_chain.py` fase 1 (og `--kun-profiler`) tager `--rygrad-profil` og
   `--relationspersona-profil` (begge eller ingen; `FORBEREDELSE_L1B_PROFIL_AFVIGER`): filerne skrives som `profiler/rygrad.json` og
   `profiler/relationspersona.json` (de navne, kæden læser), indgår i `import-profiler.json` og i fase 1's grundlag, og fase 2 bærer dem uændret.
@@ -519,9 +518,8 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   (samme ceremoni som de øvrige profiler), før `red_create_import` kaldes med det samlede sæt, og fase 1 skal køres med de to flag.
 - **Tillægsautorisationen og `import_id` (koordinatorens bemærkning):** rester-DDL'en kræver `import_metadata->>'import_id' = p_import_id` for tillægsgodkendelsen
   (ellers `IMPORT_GODKENDELSE_TILLAEG_KOERSEL`). Kædens autorisationer bærer allerede `import_id`: `red_authorize_import_reimport` sætter
-  det selv (`schema.sql:31195`, `import_metadata || {import_id: p_import_id}`), og R sender `manifest$import$id` som `p_import_id` (`reimport_import_authorization_args`). Der er ingen
-  tillægsautorisation endnu (trinnet står bag `TILLAEG_UNDERSTOETTET=False`); når den slås til, skal den udstedes med `p_import_id` (samme vej), ingen
-  kodeændring forventes.
+  det selv (`schema.sql:31195`, `import_metadata || {import_id: p_import_id}`), og R sender `manifest$import$id` som `p_import_id` (`reimport_import_authorization_args`). Tillæggets
+  autorisation udstedes ad samme vej (prøvet i `test-import-tillaeg.py`).
 - **Slutreview, V2 (21/12): udvælgerne vælger rygradsprofilen.** Driveren sender `-v rygrad_profil=<rygradsprofilens profile_id>` til hver udvælger, og
   CTE'en `pr` (og den indlejrede i `udvaelg_spouse_create.sql`) vælger `w.profile_id = :'rygrad_profil'` i stedet for »første profil med
   `persona_key_prefix`« (`LIMIT 1`): den rigtige import har både persona- og rygradsprofilen med præfikset `r2:`, og persona-profilen har ingen dødsgrænse.
@@ -543,28 +541,40 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   klasser med byggere plus `relation_persona` via V3's værktøj) til `tests/testthat/fixtures/l1b-manifest-<klasse>.json`; `test_l1b_kontrakt_fixtures.py` kræver, at de committede
   filer er byte-ens med det, byggerne giver nu. `tests/testthat/test-l1b-manifest-kontrakt.R` læser dem som runneren (`reimport_manifest_from_json`) og kræver, at R genberegner
   `manifest_content_sha256`, at `validate_reimport_manifest` accepterer dem, at tællingsnavnet og `canonical_delta` er R's, at nøgleformerne er gyldige og at operationsklassen/`koersel`
-  er den rigtige (K1 var blevet fanget af tællingskontrollen på `relation_persona`-fixturen). **R-testen er ikke kørt** (ingen Rscript i skyen): den er skrevet efter en omhyggelig læsning af
-  `apply_reimport_helpers.R` og skal køre i CI's r-job. Fixturerne indeholder ingen tomme objekter eller decimaltal (R's kanonisering af `{}` og decimaler er en kendt forskel).
+  er den rigtige (K1 var blevet fanget af tællingskontrollen på `relation_persona`-fixturen). R-testen er grøn og kører i CI's r-job. Fixturerne indeholder ingen tomme objekter eller decimaltal (R's kanonisering af `{}` og decimaler er en kendt forskel).
 - **Slutreview, MINDRE (21/12).** `PrivateIOError`/`OSError` i `standard_gate` og `OSError` fra psql i `registrer` er `KaedeFejl` (`KAEDE_GATE_FEJL` / `KAEDE_REGISTRERING_FEJL`),
   ikke traceback. En test holder profilens `rygrad.regler` (accept, relationspersona_accept, familie_accept, koen, dato, klynge) lig `bim`'s konstanter og
   `rygrad.relation_profile` lig relationsprofilens; `boerneklausul` har ingen konstant i byggerne. `bim.doedsgrundlag_for_profil` er fjernet (kun brugt af tests; testene med).
   Øvrige YAGNI-punkter er ikke rørt.
-- **Før Task 21 (slutreview, 21/12):**
-  1. **V4, målekørsel:** alle dispositioner står i den ene godkendelse, og en ny payload giver `IMPORT_GODKENDELSE_DRIFT`; dækningsgaten kommer først ved trin 14, og
-     et hul kræver fortryd, genåbning og kørsel 2. Kæden køres derfor **først på en engangskopi** for at høste dækningshullerne (og `udeladt` fra S5) og skrive de manglende
-     dispositionskort, før den rigtige kørsel. `byg_godkendelse_input.py` kan ikke se, hvilke dispositioner der mangler.
-  2. **V5, mål alle fem hårde stop** på kopien før kørslen: `navnepar` (bundne børn, der kun har et navnepar), `flere_klausuler`, `prod_person`, `co_principal`
-     (alle `MANIFEST_ELEMENT_KORT`, hårdt `stoppet`; ingen kortart lukker dem) og `MANIFEST_OPRETTELSESPOST_MANGLER` (en sikker klynge med nul eller flere
-     stamtavleplacerede medlemmer, `run_import_chain.py`, `godkendelse_element`). Er et antal over 0, sidder kørslen fast, til de poster får en klausul/disposition eller udelades af et nyt valg.
-  3. **Slå begge vagter til** (`GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET`), når DDL'en fra `fix/7b-l1b-rester` er i prod; `--rygrad --apply` må ikke køres uden den.
-  4. **Profilerne:** fase 1 med `--rygrad-profil` og `--relationspersona-profil`, og begge registreret i `private.reimport_writer_profile` (ceremoni, ingen DDL) før `red_create_import`.
-  5. **Relationspersonaernes manifest** bygges med `byg_relationspersona_manifest.py`; `red_apply_reimport_relation_persona` i en importbatch er prøvet mod en database 22/12 (F2, `test-import-tillaeg.py`).
+- **Vagterne og `--lokal-kopi` (23/12).** `GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET` står `False` og bliver stående: efter importens første kandidatkørsel i
+  prod kan blokken `import-l1b-rester` ikke rulles tilbage, så importstarten kræver projektejerens **særskilte ja** (runbook `2026-12-20-7b-l1b-import-ddl.md` §8.4). Uden flag stopper
+  kæden med `venter_paa_ddl` og `venter_paa_tillaeg`. På en lokal kopi åbner `--lokal-kopi` begge, også i `byg_godkendelse_input.py`. Det afvises med `KAEDE_LOKAL_KOPI_AFVIST`, medmindre:
+  - miljøet peger på én lokal unix-socket: `PGHOST` er en mappe med serverens socket, `PGDATABASE` er kopiens navn, `PGSERVICE`, `PGSERVICEFILE` og `PGHOSTADDR` er ikke sat, og ingen
+    `PG*`-variabel eller `DATABASE_URL` nævner Supabase eller prods projekt-id (fejlen nævner variablen, aldrig værdien);
+  - serveren selv svarer, at forbindelsen er en unix-socket, at rollen er superbruger, og at basen ikke hedder `postgres`. Det spørges der om i **samme session** som arbejdet, ved hvert
+    psql-kald og på hver forbindelse i `apply_reimport.R`. En socket, der er en tunnel til en server over TCP, afvises dermed.
+
+  Underprocesserne får kun de kontrollerede forbindelsesvariabler. R startes med `--vanilla`, fordi `~/.Renviron` ellers overskriver dem, og gaten (node) får ingen forbindelse. Kendt rest: en
+  tunnel til en fremmed servers egen unix-socket kan ikke skelnes fra en lokal server; Supabase giver ikke den adgang. Test: `test_lokal_kopi.py` og `tests/sql/test-lokal-kopi.py` (egen server).
+- **Tilstanden er bundet til databasen (sikkerhedsfund, rettet 23/12).** Efter en øvelse stod gaten som registreret i kædemappen, så en senere kørsel uden flaget i samme mappe gik uden om vagten og kunne
+  bruge øvelsens svar i prod. `rygrad/k<n>/maal.json` rummer nu base, basens oid, serverens `system_identifier` og om `--lokal-kopi` var givet; det kontrolleres, før noget læses eller skrives (også før
+  L1a), og igen før hver autorisation. Afvigelse eller manglende binding: `KAEDE_FROSSEN_AFVIGER`, ingen opgradering. Vagten ved gaten ser desuden ikke længere på `index.json`: uden flag og uden ja går
+  `--apply` aldrig forbi led A, heller ikke med en gate uden kandidater. Gendannes prod fra en backup, kan oid eller `system_identifier` skifte, og så stopper kæden også; det er tilsigtet.
+- **Før Task 21 (tilstand 23/12).** Koden er klar; det, der mangler, er data og svar. Målekørslen (§9) giver tallene.
+  1. **Dækningshullerne skal høstes på en engangskopi først.** Hovedgodkendelsen kan ikke ændres bagefter (`IMPORT_GODKENDELSE_DRIFT`), og et hul, der først ses ved `daekning`, koster fortryd,
+     genåbning og kørsel 2. Kæden viser nu de huller, kun hovedgodkendelsen kan lukke, før den fryses; parkerede vielser og `udeladt` ses stadig først senere.
+  2. **Seks hårde stop, som intet kort lukker, skal være 0** (eller posten skal have en disposition): `navnepar` (børn, der kun har et navnepar), `flere_klausuler`, `prod_person`, `co_principal` og
+     `klyngebarn` (alle `MANIFEST_ELEMENT_KORT`) og `MANIFEST_OPRETTELSESPOST_MANGLER` (en sikker klynge med nul eller flere stamtavleplacerede medlemmer).
+  3. **Prod:** projektejerens særskilte ja, før vagterne slås til. Task 21 på en kopi kræver det ikke.
+  4. **Profilerne:** fase 1 med `--rygrad-profil` og `--relationspersona-profil`, og alle 14 profiler registreret i `private.reimport_writer_profile` (ceremoni, ingen DDL) før `red_create_import`.
+     Kopi 3's import har kun de 12 fra L1a og kan derfor ikke genbruges.
+  5. **Relationspersonaernes manifest** bygges med `byg_relationspersona_manifest.py`, når kæden når trinnet (efter S5).
   6. **Dispositioner, der skal ligge klar (målt på kopi 3, 22/12):** ti personposter har én ægteskabsmarkør og intet relationsforslag, alle »Gift med NN«: VI-4, VI-6,
      VI-7, VI-8, VI-15, VI-24, VI-25, VI-27, VIII-8 og VIII-13. De skal hver have en klausuldisposition; redaktøren vælger mellem `overset_godkendt-1` og `ikke_aegteskab-1`. De tre
      slægtstekster skal have hovedpostdispositionen `ikke_oprettet` (Walstorps har også en markør uden forslag). **VII-3** har to forslag på én markør (to alternative
-     ægtefæller): sig »nej« til mindst det ene, ellers skrives begge som ægteskaber, og mål på kopien, om de to forslag har samme citat (så parkeres begge, og det ene skal
+     ægtefæller): sig »nej« til mindst det ene, ellers skrives begge som ægteskaber, og mål på kopien (§9), om de to forslag har samme citat (så parkeres begge, og det ene skal
      disponeres i hovedgodkendelsen). Kæden viser de ti poster og slægtsteksterne før hovedgodkendelsen, men ikke VII-3.
-- **Reviewfund i importkæden (22/12; numrene er dommens, ikke dem fra Codex' #786-runde).** Ingen DDL; serverdelen står i #787.
+- **Reviewfund i importkæden (22/12; numrene er dommens, ikke dem fra Codex' #786-runde).** Ingen DDL; serverdelen er i prod (§108).
   - **1:** R's S5-gren nøgler `person_id_map` på payloadens `record_key` (S5 rullede tilbage på første person). Alle tolv fixturer køres nu gennem `execute_reimport`.
   - **2:** `par` må kun bære `foraeldre_par` (`KAEDE_GODKENDELSE_INPUT_UGYLDIG` i driveren, `MANIFEST_GRUNDLAG_UGYLDIG` i byggeren).
   - **3 (Python):** dødskortet »nej« for et medlem af en klynge eller `kort_samme` stopper med **`MANIFEST_IDENTITET_NEJ`**. Vejen ud er »afdoed«, eller for et
@@ -578,12 +588,10 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
     `trin_tomt`. Ægtefæller står aldrig i hovedgodkendelsen; de hører til led B og tillægget, også i kørsel 2.
   - **10:** `main --rygrad` læser tilstanden før L1a og svarer `allerede_skrevet` på en skrevet import.
   - **11:** et barn, hvis person ikke er oprettet af barnets egen post (klyngemedlem), giver familiekortet **`klyngebarn`** (`MANIFEST_ELEMENT_KORT`, hårdt
-    stop) i stedet for en payload, serveren afviser. At lade barnet komme med er en kendt rest (server-DDL). **Føj `klyngebarn` til målingen af de hårde stop
-    før Task 21** (punkt 2 ovenfor).
+    stop) i stedet for en payload, serveren afviser. At lade barnet komme med er en kendt rest (server-DDL). Er med i målingen af de hårde stop.
   - **12:** kønsudvælgeren læser titler fra alle personaer på personen og prøver skrivelisten på alle versioner af `interpretation_key`.
   - **Ny fejl 1:** `--relationspersona-manifest` kræves først, når kæden når trinnet (udtrækket kan først laves efter S5).
-  - **Ikke bygget:** tillægstrinnet, `udvaelg_tillaeg.sql`, fund 8 og klausulteksten på ægtefællens dødskort (fund 13). Begge `*_UNDERSTOETTET`-vagter er `False`.
-- **Tillægstrinnet (22/12, bygget; vagterne er stadig `False`).** Erstatter »Ikke bygget« ovenfor for tillægget, fund 8 og klausulteksten.
+- **Tillægstrinnet (22/12).** Dækker også dommens fund 8 og klausulteksten på ægtefællens dødskort (fund 13).
   - **Population:** `udvaelg_tillaeg.sql` giver importens ubundne ægtefælle-personaer i gældende vielser, som ikke allerede er afgjort, med dødsgrundlag,
     vielsesnøgle, hovedpersonens nøgle og bogens klausultekst. Prædikatet står også i `kandidatgate_eksport.sql` (led B); byggeren kræver, at listerne er ens.
   - **Svar:** ny_person, kort_samme (+ `person_id`) og klynge (hovedpostens persona_key) giver identitetsrækken og `aegteskab: familie`. `opret_ikke` eller »nej« på
@@ -598,9 +606,9 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   - **To fejl i kæden, som først en rigtig database viste:** byggeren regnede L1b's `source_persona_id` med uuid5, mens S2b og relationspersonaerne bruger
     `private.content_uuid` (`import_persona_id`; S5, S6 og identitetsreglen ville have fejlet på hver import), og R afviste en anvendt relationspersona-batch ved afspilning,
     fordi serverens svar har `relation_results`.
-  - **Test:** `tests/sql/test-import-tillaeg.py` kører hele kæden til `red_import_skrevet` med den rigtige driver, gate, runner og writer. Den kræver #787's `schema.sql` og er
-    derfor ikke i ci.yml endnu; **bind den, når #787 er i main**. Udvælgeren alene er i CI via `test-import-udvaelg.py`.
-  - **Alle hendes vielser:** serveren (#787) binder eller opretter kun en ægtefælle, når hver af hendes ikke-afviste vielser har rækken `familie`. Byggeren sender dem altid
+  - **Test:** `tests/sql/test-import-tillaeg.py` kører hele kæden til `red_import_skrevet` med den rigtige driver, gate, runner og writer. Lokalt går den gennem `--lokal-kopi`; i CI (jobbet
+    `interpretation-proposal-db`) svarer serveren over TCP, så dér åbner testen selv vagterne.
+  - **Alle hendes vielser:** serveren binder eller opretter kun en ægtefælle, når hver af hendes ikke-afviste vielser har rækken `familie`. Byggeren sender dem altid
     sammen med identitetsrækken. Kan tillægget ikke nå dem alle (en uafklaret vielse), stopper det med `MANIFEST_TILLAEG_VIELSE_MANGLER` uanset svaret, også
     ved »nej« og `opret_ikke` (`antal_vielser` i udvælgeren).
   - **Målpersonen:** serveren binder kun til en person, der er registreret som afdød. `maalperson_kontrol.sql` prøver `kort_samme`-svarene (led A og B), før godkendelsen
@@ -610,7 +618,7 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   - **Før Task 21:** udtrækket v3 læser ikke årstal, så næsten hver ægtefælle får et dødskort. Tæl også de vielser, relationsudtrækket parkerer: en vielse
     uden ægtefællepersona kan tillægget ikke afgøre (`IMPORT_GODKENDELSE_TILLAEG_VIELSE`), og hullet ses først ved `daekning`, efter S5-S7. Vejen ud er i dag fortryd og
     kørsel 2 med vielsen disponeret i hovedgodkendelsen.
-- **Codex' slutreview af kæden (22/12, ti fund; numrene er rapportens).** Ingen DDL her; fund 1's serverdel står i #787.
+- **Codex' slutreview af kæden (22/12, ti fund; numrene er rapportens).** Ingen DDL her; fund 1's serverdel er i prod (§108).
   - **1:** årstal fra uafklarede fortolkninger kan kun blokere dødsreglen, ikke opfylde den. `bim.doedsgrundlag` har det valgfri felt `aarstal_uafklaret` som serveren;
     uden uafklarede år er grundlagets sha som før.
   - **2 og 3:** hovedgodkendelsens grundlag fryses som `godkendelse-grundlag.json` (0600) lige før manifestet. Ved genkørsel skal pakken stadig give alle de frosne
@@ -648,3 +656,49 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
 - **Dødskortets svar vinder over dødsreglen (22/12).** Er reglen opfyldt, men er kortet på et hvilket som helst grundlag besvaret med andet end »afdoed«, stopper kæden med
   `MANIFEST_DOEDSREGEL_MODSIGER_SVAR` (led A og tillægget). Vejen ud er `opret_ikke` eller at fjerne svaret bevidst.
 - **Slægtsteksterne (22/12).** De tre indledende tekster beskriver slægten, ikke en person, og får hovedpostdispositionen `ikke_oprettet`. Ingen undtagelse i `import_daekning`.
+
+## 9. Målekørslen på en kopi (køreplan, ikke kørt)
+
+Formålet er **kun tal**: hvor mange kort projektejeren får, og hvad der ville standse den rigtige kørsel. Intet svar herfra genbruges. Controlleren kører den fra repo-roden; mapper og logge er 0700/0600
+uden for repoet, og bogens tekst må hverken i chat, commits eller issues. **Rør ikke prod**, `ie_l1a_*` eller andres baser.
+
+**Øvelsens kædemappe genbruges aldrig til prod.** Hele mappen (`rygrad/`, autorisationer, svar) hører til kopien. Den rigtige kørsel starter i en ny, tom mappe. Kæden afviser øvelsens frosne mappe mod prod
+(`KAEDE_FROSSEN_AFVIGER`), men reglen gælder også de filer, kæden ikke kan kende igen: pakken med foreløbige svar og `rygrad-autorisationer.json`.
+
+1. **Kopi.** Restore det seneste dump fra efter §108 til en ny base `l1bm_<dato>`. Sæt `PGHOST=/tmp`, `PGPORT=5432`, `PGDATABASE=l1bm_<dato>` og `DAA_REIMPORT_ACTOR_ID`, og intet andet `PG*`. Kør
+   `ANALYZE`; en frisk restore har ingen statistik. Alle kald af `run_import_chain.py` og `byg_godkendelse_input.py` nedenfor får `--lokal-kopi`.
+2. **Profiler.** `prepare_import_chain.py --kun-profiler` med L1a's 12 profiler plus `--rygrad-profil …/daa-2018-20-r2-rygrad-v1.json` og
+   `--relationspersona-profil …/daa-2018-20-r2-relation-persona-v1.json`. Registrér alle 14 som i L1a (`2026-12-03-7b-l1a-evidens.md`, Task 13 trin 1a), kald `red_create_import` med hele listen, og
+   tag før-snapshottet.
+3. **L1a** som kopi 3 (samme plan, trin 2-2b, og `7b-l1a/kopibevis.md`): fase 1, S0-S2, fase 2, S2b, S3 fra cachen, S4. Nye modelkald er et tegn på, at input er ændret: stop og find årsagen.
+   Resultatet skal være kopi 3's tal: 101 personaer, 104 poster, 93 placeringer. Krydstjekkets åbne afvigelser besvares i dets egen afgørelsesfil.
+4. **Første L1b-prøve, uden svar.** Skriv en L1b-pakke uden afgørelser, byg inputfilen med `byg_godkendelse_input.py`, og kør kæden med `--dry-run --rygrad`. Den skal stoppe ved `klynge-a` med
+   identitetskortene. **Tæl:** identitetskort (ventet ca. 14, `gate-maaling.md`).
+5. **De næste kort uden at svare.** Kæden viser én kortart ad gangen. Kør derfor også `udvaelg_godkendelse.sql` direkte (kun læsning, til en 0600-fil) og tæl kun: poster i `doedsgrundlag` med
+   `regel_opfyldt = false` (dødskort for hovedposter, ventet ca. 29), kort for slægter, og `huller`: poster uden person (ventet 3, slægtsteksterne) og frie markører (ventet 10, »Gift med NN«,
+   plus Walstorps ene). **Her er hovedgodkendelsens kort talt. Vis projektejeren tallene, og stop.**
+6. **Resten kræver svar, så den køres på en kopi af kopien** (`createdb -T`, `l1bm_<dato>_b`, og en
+   kopi af kædemappen; den må ikke have `rygrad/k1` endnu, for den ville være bundet til den første kopi. Punkt 4 er en tør kørsel og laver den ikke). Giv foreløbige svar, mærket »måling« i begrundelsen: »afdoed« på dødskort,
+   `ny_person` på identitet, `ikke_oprettet` på slægtsteksterne og `overset_godkendt-1` på »Gift med NN«. Autorisér trin for trin med `--apply`. Ved `relationspersona`: `relation_persona_input.sql`,
+   `relation_v3_rows.sql`, `relation_persona_extract_v3.py`, `byg_relationspersona_manifest.py`.
+7. **Tæl undervejs:**
+
+   | Hvad | Hvor tallet står |
+   |---|---|
+   | Åbne kort pr. art: identitet A og B, dødsgrundlag (hovedposter, ægtefæller), slægt, køn | driverens `aabne_kort` ved hvert stop |
+   | Ægtefællekort: identitet B og dødskort i tillægget | `klynge-b` og `tillaeg`; `udvaelg_tillaeg.sql` giver dødskortene, før identitet B er besvaret |
+   | »Gift med NN« og slægtstekster | `venter_paa_daekning` ved `godkendelse` |
+   | Parkerede vielser pr. årsag | linjen `RELATION_EXTRACT_OK … parkeret={…}`, kun importens egne poster (træk `udeladt_fremmede` fra) |
+   | Udeladte | `udeladt` ved `s5` (uden placering eller dødsgrundlag) og `tillaeg` (ægtefæller uden for tillægget) |
+   | Vielser overladt til tillægget | `vielser_til_tillaeg` ved `godkendelse` |
+   | Hårde stop, de seks i »Før Task 21« punkt 2 | `MANIFEST_OPRETTELSESPOST_MANGLER` ved `godkendelse`, resten ved `s8-familie`, hele listen i én fejl |
+   | Dækningshuller, der er tilbage | `daekning`; hvert er en disposition, hovedgodkendelsen mangler |
+   | VII-3: står de to alternativer som to vielser eller som `dublet`? | udtrækkets `parkeret` og ægtefællekortene |
+   | Tid pr. trin | loggen; `daekning` især |
+
+   Stopper kæden på et hårdt stop, så notér antallet, og afslut. Ret ikke data for at komme videre.
+8. **Hvor de rigtige kort besvares.** Ikke her og ikke i chatten. I Task 21 får projektejeren ét interaktivt HTML-ark pr. kortsæt (radioknapper, filter, gem/eksport), bygget lokalt af driverens kort og
+   de private filer `rygrad/k<n>-proeve/godkendelse-kort.json`, `godkendelse-huller.json` og `tillaeg-kort.json`. Arket findes ikke endnu; målingens tal afgør, hvor meget det skal kunne. Eksporten
+   bliver til kortafgørelser i L1b-pakken (nøgle og `input_sha256` fra kortet, rygradsprofilens `profile_id`), og pakkens sha godkendes, før kæden kører. Rækkefølgen er kædens: identitet A,
+   dødsgrundlag, slægt, dækningshuller; efter S5 køn; efter udtrækket identitet B og ægtefællernes dødskort.
+9. **Aflevér** tallene som `7b-l1b/maalekoersel.md` (kun tal og hashes), og spørg, før de to kopier og arbejdsmapperne slettes.
