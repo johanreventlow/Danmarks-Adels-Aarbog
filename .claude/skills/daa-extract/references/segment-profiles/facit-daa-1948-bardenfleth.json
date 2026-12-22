@@ -11,6 +11,19 @@
  "indledningslinjer": 194,
  "kontekstlinjer": 2,
  "ulaeste_linjer": 0,
+ "mulige_poststarter": [
+  220,
+  227,
+  364,
+  423,
+  436,
+  833,
+  854
+ ],
+ "krydshenvisninger": [
+  "linje B",
+  "A.2.-.4"
+ ],
  "planchesider": [
   516,
   529,

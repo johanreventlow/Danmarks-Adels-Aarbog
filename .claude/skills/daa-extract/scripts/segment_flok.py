@@ -10,8 +10,13 @@ nummer (`U`), og et dubleret trykt nummer får et løbenummer (`2/2`).
 Forælderleddet læses af bogens egen henvisning sidst i forælderens post (»Børn: Sjette Slægtled II«) og er samtidig
 kontrollen: hver flok efter første slægtled skal have præcis én forælder.
 
-Fail-closed: en linje, som reglerne ikke genkender, er ulæst, og CLI'en ender med exit 1.  Stdout er kun antal og
-adresser, aldrig bogtekst; `--ud` skrives privat (0600).  Personer fra listen kan leve i dag (invariant 8).
+Fail-closed: en linje, som reglerne ikke genkender, er ulæst, og CLI'en ender med exit 1.  En linje inde i en post, der
+ligner begyndelsen på en ny post (et nummer eller en navnemarkering), kan reglerne ikke afgøre: den står i
+`mulige_poststarter` og giver exit 1, til linjerne er læst igennem og låst i `--facit`.  Kendt grænse: ren prosa
+efter den sidste post (fx en kildeliste uden overskrift) ligner postens egen tekst og opdages ikke.
+
+Stdout er kun antal, linjenumre og adresser, aldrig bogtekst; `--ud` skrives privat (0600).  Personer fra listen kan leve
+i dag (invariant 8).
 """
 from __future__ import annotations
 
@@ -39,8 +44,12 @@ _NUMMERERET = re.compile(r"^(\d{1,3})\. (?=\{spk?:|en (?:Datter|Søn)\b)")
 _NAVN_FOERST = re.compile(r"^\{spk?:")
 _HENVISNING = re.compile(
     r"(?<!\w)(?:Børn|Sønner|Døtre|Søn|Datter):(?:\s*(\w+) Slægtled\b(?:\s+([IVX]+)\b)?)?")
-_VIELSE = re.compile(r"(?<!\w)(?:Gift|g\.)(?=\s)")
-_FOEDT = re.compile(r"(?<!\w)f\.[^†;]*?\b(1\d{3})\b")
+#: Herfra kan oplysningerne være en andens: vielse (også »g.m.«, »gift«, »viet«) eller en forældreparentes.
+_ANDRE = re.compile(r"(?<!\w)(?:[Gg]ift\b|[Vv]iet\b|g\.(?=\s|m\.|\d))|\((?:F\.|Forældre)\s*:")
+#: Fødselsåret står før første komma; »f. i Testby, 1704 Fændrik« har intet fødselsår.
+_FOEDT = re.compile(r"(?<!\w)f\.[^†;,]*?\b(1\d{3})\b")
+_LIGNER_POST = re.compile(r"^(?:\d{1,3}\s*(?:[.,—–-]|$)|\{(?:spk?|k):)")
+_KRYDSHENVISNING = re.compile(r"\b[Ss]e (?:videre )?S\. ?\d")
 
 
 def ren(linje: str) -> str:
@@ -63,8 +72,8 @@ def saml(linjer: list[str]) -> str:
 
 
 def livsstatus(tekst: str) -> dict:
-    """Hvad bogen siger om personens eget liv.  Kun teksten før første vielse er sikkert personens egen."""
-    m = _VIELSE.search(tekst)
+    """Hvad bogen siger om personens eget liv.  Kun teksten før vielse og forældre er sikkert personens egen."""
+    m = _ANDRE.search(tekst)
     egen, resten = (tekst[:m.start()], tekst[m.start():]) if m else (tekst, "")
     f = _FOEDT.search(egen)
     foedt = int(f.group(1)) if f else None
@@ -86,14 +95,14 @@ def _navn(foerste: str) -> str:
 
 
 def _sider(linjer: list[str]) -> dict[int, str | None]:
-    """PDF-side -> trykt sidetal; None er en planche (ingen sidefod)."""
+    """PDF-side -> trykt sidetal; None er en side uden sidefod (en planche)."""
     sider, pdf = {}, None
     for linje in linjer:
         if linje.startswith("#pdfside "):
             pdf = int(linje.split()[1])
             sider[pdf] = None
         elif linje.startswith("#side "):
-            sider[pdf] = linje.split(maxsplit=1)[1]
+            sider[pdf] = linje[len("#side "):].strip() or None
     return sider
 
 
@@ -106,6 +115,9 @@ def segmenter(tekst: str) -> dict:
     sidste_nr = 0
     i_stamtavle = i_overskrift = False
     indledning = kontekst = 0
+    mulige: list[int] = []                              # ligner en post, men er læst som løbende tekst
+    kryds: list[str] = []                               # henviser til en anden side: måske samme person to steder
+    tom_flok: int | None = None                         # linjen med en flok, der endnu ingen poster har
 
     def ny(nr: int | None, i: int, indhold: str) -> dict:
         p = {"linje": linje, "slaegtled": led, "flok": flok, "nr": nr, "aegteskab": aegteskab,
@@ -113,30 +125,48 @@ def segmenter(tekst: str) -> dict:
         poster.append(p)
         return p
 
+    def luk_flok() -> None:
+        nonlocal tom_flok
+        if tom_flok is not None:
+            ulaeste.append(tom_flok)
+        tom_flok = None
+
     for i, l in enumerate(linjer, 1):
         if l.startswith("#pdfside "):
             pdf = int(l.split()[1])
             continue
-        if not l.strip() or l.startswith(("#hoved", "#side ")):
+        if not l.strip():
             continue
         if sider.get(pdf) is None:                      # planche: billedtekst, aldrig en del af en post
+            if l.startswith("#") or any(m.match(l) for m in (_START, _LINJE, _SLAEGTLED, _FLOK, _AEGTESKAB, _NUMMERERET)):
+                ulaeste.append(i)                       # en tekstside, der mangler sin sidefod
+            continue
+        if l.startswith(("#hoved", "#side ")):
+            continue
+        if l.startswith("#"):                           # ukendt markering, fx `#note`
+            ulaeste.append(i)
             continue
         if _START.match(l):
+            luk_flok()
             i_stamtavle, linje, led, flok, aegteskab, post, i_overskrift = True, None, None, None, None, None, False
             continue
         if not i_stamtavle:
             indledning += 1
             continue
         if m := _LINJE.match(l):
+            luk_flok()
             linje, led, flok, aegteskab, post, i_overskrift = m.group(1), None, None, None, None, False
             continue
         if m := _SLAEGTLED.match(l):
+            luk_flok()
             led, flok, aegteskab, post, sidste_nr, i_overskrift = (
                 ordinal_to_int(m.group(1)), None, None, None, 0, False)
             if led is None or linje is None:
                 ulaeste.append(i)
             continue
         if m := _FLOK.match(l):
+            luk_flok()
+            tom_flok = i
             flok, aegteskab, post, sidste_nr, i_overskrift = m.group(1), None, None, 0, False
             if led is None:
                 ulaeste.append(i)
@@ -155,13 +185,15 @@ def segmenter(tekst: str) -> dict:
             nr, i_overskrift = int(m.group(1)), False
             if led is None or nr not in (sidste_nr, sidste_nr + 1) or nr == 0:
                 ulaeste.append(i)
-            sidste_nr = nr
+            sidste_nr, tom_flok = nr, None
             post = ny(nr, i, l[m.end():])
             continue
         if post is None and led is not None and _NAVN_FOERST.match(l):
-            i_overskrift = False
+            i_overskrift, tom_flok = False, None
             post = ny(None, i, l)
             continue
+        if _LIGNER_POST.match(l):
+            mulige.append(i)
         if post is not None:
             post["_l"].append(l)
             post["linjenumre"][1] = i
@@ -169,15 +201,20 @@ def segmenter(tekst: str) -> dict:
                 post["pdfsider"].append(pdf)
         elif linje is not None and led is None:
             kontekst += 1                               # linjens egen betegnelse eller henvisning
+            if _KRYDSHENVISNING.search(l):
+                kryds.append(f"linje {linje}")
         else:
             ulaeste.append(i)
+    luk_flok()
     _afslut(poster, sider)
+    kryds += [p["adresse"] for p in poster if _KRYDSHENVISNING.search(p["tekst"])]
     rapport = _slaegtskab(poster)
     rapport.update(
         poster=len(poster), unummererede=sum(p["nr"] is None for p in poster),
         pr_linje=dict(sorted(Counter(str(p["linje"]) for p in poster).items())),
         floks=len({_flok(p) for p in poster}), indledningslinjer=indledning, kontekstlinjer=kontekst,
-        ulaeste_linjer=len(ulaeste), planchesider=[s for s, trykt in sider.items() if trykt is None],
+        ulaeste_linjer=len(ulaeste), mulige_poststarter=mulige, krydshenvisninger=kryds,
+        planchesider=[s for s, trykt in sider.items() if trykt is None],
         dubletter=[p["adresse"].rsplit("/", 1)[0] for p in poster if p["adresse"].endswith("/2")],
         livsstatus=dict(sorted(Counter(p["liv"]["status"] for p in poster).items())),
         kilde_sha256=hashlib.sha256(tekst.encode("utf-8")).hexdigest())
@@ -236,6 +273,9 @@ def main(argv: list[str] | None = None) -> int:
         fejl += 1
     if fejl:
         print(f"STRUKTUR_ULAEST linjer={r['ulaeste']}", file=sys.stderr)
+    if r["rapport"]["mulige_poststarter"] and not a.facit:
+        print(f"MULIGE_POSTSTARTER linjer={r['rapport']['mulige_poststarter']}", file=sys.stderr)
+        fejl += 1
     if a.facit:
         facit = json.loads(a.facit.read_text(encoding="utf-8"))
         afviger = sorted(k for k in facit.keys() | r["rapport"].keys() if facit.get(k) != r["rapport"].get(k))

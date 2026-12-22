@@ -103,6 +103,32 @@ def test_ukendt_form_er_ulaest(gammel, ny):
     assert sf.segmenter(TEKST.replace(gammel, ny))["ulaeste"]
 
 
+@pytest.mark.parametrize("gammel,ny", [
+    ("II.\n**Per", "I.\nII.\n**Per"),                              # flok uden poster
+    ("Else Fiktiv † 1710.", "Else Fiktiv † 1710.\n#note Eva † 1950\n"),  # ukendt markering i en post
+    ("#side 2\n", ""),                                               # tekstside uden sidefod er ikke en planche
+    ("#side 3\n", "#side \n"),
+])
+def test_skjult_tab_er_ulaest(gammel, ny):
+    assert gammel in TEKST
+    assert sf.segmenter(TEKST.replace(gammel, ny))["ulaeste"]
+
+
+@pytest.mark.parametrize("linje", [
+    "3. et dødfødt Barn.", "3, {sp:Bo}, f. 1682.", "3—4. to Døtre.", "3.", "3. Bo, f. 1682.",
+    "{sp:Siv}, f. 1682.", "{k:af tredje Ægteskab med Eva}",
+])
+def test_linje_der_ligner_en_post_meldes(linje):
+    foer = sf.segmenter(TEKST)["rapport"]["mulige_poststarter"]
+    r = sf.segmenter(TEKST.replace("f. 1680 † 1681.\n", f"f. 1680 † 1681.\n{linje}\n"))
+    assert len(r["rapport"]["mulige_poststarter"]) == len(foer) + 1
+
+
+def test_krydshenvisninger_meldes():
+    r = sf.segmenter(TEKST.replace("[Prøvestad.]", "[Prøvestad.] — se videre\nS. 2."))
+    assert r["rapport"]["krydshenvisninger"] == ["linje B", "B.2.-.U"]
+
+
 @pytest.mark.parametrize("tekst,status", [
     ("Per, f. 1640 † 1699. Gift 1670 m. Else † 1710.", "doed_i_bogen"),
     ("Per, dødfødt 1702.", "doed_i_bogen"),
@@ -114,6 +140,11 @@ def test_ukendt_form_er_ulaest(gammel, ny):
     ("Ida, f. 1906.", "foedt_senest_graense"),
     ("Ida, f. 1907.", "mulig_nulevende"),
     ("Ida, 1920 Student.", "uden_eget_aarstal"),
+    ("Per, f. 1920; gift 1945 m. Eva † 1946.", "mulig_nulevende"),
+    ("Per, f. 1920; g.m. Eva † 1946.", "mulig_nulevende"),
+    ("Per, f. 1920; viet 1945 til Eva † 1946.", "mulig_nulevende"),
+    ("Per, f. 1920 (Forældre: Bo † 1930).", "mulig_nulevende"),
+    ("Per, f. i Testby, 1903 Student.", "uden_eget_aarstal"),
 ])
 def test_livsstatus_laeser_kun_personens_egen_del(tekst, status):
     assert sf.livsstatus(tekst)["status"] == status
@@ -127,7 +158,7 @@ def test_livsstatus_melder_bolig_og_kors_efter_vielsen():
 def test_cli_skriver_kun_antal_og_fejler_ved_afvigelse(tmp_path, capsys):
     kilde, ud, facit = tmp_path / "t.txt", tmp_path / "ud.json", tmp_path / "facit.json"
     kilde.write_text(TEKST, encoding="utf-8")
-    assert sf.main([str(kilde), "--ud", str(ud)]) == 0
+    assert sf.main([str(kilde), "--ud", str(ud)]) == 1    # linjer, der ligner poster, er endnu ikke set af et menneske
     out = capsys.readouterr().out
     assert "Ejler" not in out and "Testby" not in out
     assert ud.stat().st_mode & 0o777 == 0o600
