@@ -104,7 +104,7 @@ const nameWords = (name: string): string[] => name.toLowerCase().normalize('NFD'
 // Forskellige id'er kræver desuden modstridende kendt køn, adskilte mulige levetider
 // eller tydeligt forskellige navne. Ens navne/ord-delmængder med kompatible datoer
 // forbliver uafklarede; der udledes ingen ny samme_som-identitet.
-function definitelyDifferent(model: Model, aId: string, bId: string): boolean {
+export function definitelyDifferent(model: Model, aId: string, bId: string): boolean {
   const canonical = (id: string) => model.canonicalIdById?.[id] ?? id;
   if (canonical(aId) === canonical(bId)) return false;
   const a = model.byId[aId];
@@ -132,6 +132,56 @@ function isHalfThrough(model: Model, ra: Reach, rb: Reach, rep: string): boolean
   const pb = (model.indexes.parentsByChild[xb] || []).filter((p) => p !== rep);
   if (!pa.length || !pb.length) return false; // anden forælder ukendt på en side
   return pa.every((p) => pb.every((q) => definitelyDifferent(model, p, q)));
+}
+
+// ── Udgaverne er uenige om en forælder (R38-11, projektejeren 2026-12-22) ─────
+
+// Børnene ét trin tættere på start, som fører til anen i dens mindste afstand.
+function led(model: Model, reach: Reach, ane: string): string[] {
+  return Object.keys(reach.dist).filter((id) => reach.dist[id] === reach.dist[ane] - 1 && (model.indexes.parentsByChild[id] ?? []).includes(ane));
+}
+
+// Er to udgaver uenige om den ene forælder (Anna eller Birte), men enige om den anden (Otto), er de to mulige mødre ikke
+// hver sin forbindelse: den sikre forælder bærer slægtskabet. En mulig forælder udgår derfor, når en forælder uden
+// udgaveuenighed på nogen af siderne er fælles ane i samme afstand gennem de samme børn. Går en lige så kort vej til
+// hende gennem andre børn, er det en forbindelse for sig, og den består. Returnerer pr. sikker forælder de børn, udgaverne er uenige om.
+function udeladMuligeForaeldre(model: Model, ra: Reach, rb: Reach, mrcas: string[]): { mrcas: string[]; uenigeBoern: Map<string, Set<string>> } {
+  const uenigeBoern = new Map<string, Set<string>>();
+  const idx = model.indexes.udgaveUenigByEdge;
+  if (!idx) return { mrcas, uenigeBoern };
+  const uenig = (barn: string, foraelder: string) => !!idx[`${barn}|${foraelder}`];
+  const mulige = new Set(Object.keys(idx).map((k) => k.slice(k.indexOf('|') + 1)));
+  const tilbage = mrcas.filter((p) => {
+    if (!mulige.has(p)) return true;
+    const sider = [led(model, ra, p), led(model, rb, p)];
+    const kunMulig = sider.filter((l) => l.length > 0 && l.every((x) => uenig(x, p)));
+    if (!kunMulig.length) return true;
+    const sikker = mrcas.find((q) => q !== p && ra.dist[q] === ra.dist[p] && rb.dist[q] === rb.dist[p]
+      && sider.flat().every((x) => (model.indexes.parentsByChild[x] ?? []).includes(q) && !uenig(x, q)));
+    if (!sikker) return true;
+    const boern = uenigeBoern.get(sikker) ?? new Set<string>();
+    for (const x of kunMulig.flat()) boern.add(x);
+    uenigeBoern.set(sikker, boern);
+    return false;
+  });
+  return { mrcas: tilbage, uenigeBoern };
+}
+
+// Hviler de to veje på hver sin af et barns mulige forældre, kan højst den ene være rigtig.
+function udelukkerHinanden(model: Model, x: RelationLine, y: RelationLine): boolean {
+  const idx = model.indexes.udgaveUenigByEdge;
+  if (!idx) return false;
+  const valg = (l: RelationLine) => {
+    const out = new Map<string, string>();
+    for (let i = 1; i < l.steps.length; i++) {
+      const [a, b] = [l.steps[i - 1].id, l.steps[i].id];
+      if (idx[`${a}|${b}`]) out.set(a, b);
+      else if (idx[`${b}|${a}`]) out.set(b, a);
+    }
+    return out;
+  };
+  const vy = valg(y);
+  return [...valg(x)].some(([barn, foraelder]) => vy.has(barn) && vy.get(barn) !== foraelder);
 }
 
 // ── Etiketter ────────────────────────────────────────────────────────────────
@@ -326,6 +376,8 @@ export type RelationLine = {
   // Antal indbyrdes NODE-disjunkte stier med uangivet eller 'sikker' på HVERT led.
   // 0 = ingen sikker sti; ≥2 = bekræftet ad uafhængige sikre veje. ≤ multiplicitet.
   uafhaengige: number;
+  // Børn på vejen, hvis anden forælder udgaverne er uenige om (R38-11); forklares med uenighedsTekst. Udeladt = ingen.
+  uenigeBoern?: string[];
 };
 
 export type RelationResult = {
@@ -414,19 +466,21 @@ export function multiplicitetForled(n: number): string {
 // allerede symmetriske afstande ((d1,d2)/(d2,d1)), grad, forskydning, halv OG køn til én
 // streng, så kun reelt ens relationer flettes (et råt (d1,d2)-tuple ville fejle på symmetri).
 // Bevarer nærmeste-først-rækkefølgen (lines er forsorteret).
-function mergeSameDistanceLines(lines: RelationLine[]): RelationLine[] {
-  const groups = new Map<string, RelationLine[]>();
+function mergeSameDistanceLines(model: Model, lines: RelationLine[]): RelationLine[] {
+  const groups: { key: string; medlemmer: RelationLine[] }[] = [];
   for (const l of lines) {
     // Korte ord grupperes på etiketten som før. En beskrivelse nævner anernes køn og retning (»din far og hans
     // bedstefar«), så dér er nøglen afstanden — samme gruppering som de gamle »N. grads … forskudt«-etiketter (#444).
     const key = erBeskrivelse(l.d1, l.d2)
       ? `beskrivelse|${Math.min(l.d1, l.d2)}|${Math.abs(l.d1 - l.d2)}|${l.half}`
       : l.label;
-    const g = groups.get(key);
-    if (g) g.push(l);
-    else groups.set(key, [l]);
+    // En vej, der udelukker en anden, står for sig selv: hvilken af dem der er rigtig, må id'erne ikke afgøre.
+    const forSigSelv = lines.some((m) => m !== l && udelukkerHinanden(model, m, l));
+    const g = forSigSelv ? undefined : groups.find((x) => x.key === key);
+    if (g) g.medlemmer.push(l);
+    else groups.push({ key: forSigSelv ? '' : key, medlemmer: [l] });
   }
-  return Array.from(groups.values()).map((group) => {
+  return groups.map(({ medlemmer: group }) => {
     if (group.length === 1) return group[0];
     const rep = group[0]; // nærmeste medlem driver etiket-base, sti og konfidens-felter
     // Forled foran basen; basens første bogstav gøres lille ("Dobbelt onkel & niece", "Dobbelt fætter/kusine").
@@ -436,7 +490,8 @@ function mergeSameDistanceLines(lines: RelationLine[]): RelationLine[] {
     // Konfidens-felterne arves fra repræsentanten (den viste sti), så usikker og
     // weakestKonfidens forbliver konsistente med det der vises i tidslinjen. Korroborationen
     // (uafhaengige ≥ 2) udtrykker separat at slægtskabet er bekræftet ad uafhængige veje.
-    return { ...rep, label, multiplicitet: group.length, aner: group.map((m) => m.coupleNames ?? m.lcaName), uafhaengige: uafhaengigeAntal(group) };
+    const uenige = [...new Set(group.flatMap((m) => m.uenigeBoern ?? []))];
+    return { ...rep, ...(uenige.length ? { uenigeBoern: uenige } : {}), label, multiplicitet: group.length, aner: group.map((m) => m.coupleNames ?? m.lcaName), uafhaengige: uafhaengigeAntal(group) };
   });
 }
 
@@ -462,12 +517,13 @@ export function computeRelationship(model: Model, aId: string, bId: string): Rel
 
   const ra = ancestorReach(model, a.id);
   const rb = ancestorReach(model, b.id);
-  const mrcas = mostRecentCommon(model, ra, rb);
+  const { mrcas, uenigeBoern } = udeladMuligeForaeldre(model, ra, rb, mostRecentCommon(model, ra, rb));
   if (!mrcas.length) {
     return { found: false, label: 'Ingen påvist forbindelse', lcaId: null, lcaName: '', steps: [], lines: [] };
   }
 
   const mrcaSet = new Set(mrcas);
+  const styrke = (id: string) => weakRank(weakestOnPath(buildSteps(model, ra, rb, a.id, b.id, id)));
   const used = new Set<string>();
   const lines: RelationLine[] = [];
 
@@ -484,7 +540,8 @@ export function computeRelationship(model: Model, aId: string, bId: string): Rel
     if (partner) used.add(partner);
 
     const couple = partner != null;
-    const rep = couple ? (c < partner! ? c : partner!) : c;
+    // Parret vises gennem den, hvis vej har det stærkeste svageste led; id afgør kun ved lighed (R38-11).
+    const rep = couple ? ((styrke(c) - styrke(partner!) || (c < partner! ? 1 : -1)) > 0 ? c : partner!) : c;
     const d1 = ra.dist[rep];
     const d2 = rb.dist[rep];
     const half = !couple && isHalfThrough(model, ra, rb, rep);
@@ -495,13 +552,16 @@ export function computeRelationship(model: Model, aId: string, bId: string): Rel
     const coupleNames = couple ? `${lcaName} & ${model.byId[rep === c ? partner! : c]?.name ?? ''}` : undefined;
     const weakestKonfidens = weakestOnPath(steps);
     const usikker = weakestKonfidens != null && KONFIDENS_RANK[weakestKonfidens] <= KONFIDENS_RANK.sandsynlig;
-    lines.push({ label, lcaId: rep, lcaName, coupleNames, half, d1, d2, steps, weakestKonfidens, usikker, multiplicitet: 1, aner: [coupleNames ?? lcaName], uafhaengige: sikkerSti(steps) ? 1 : 0 });
+    // Børn på den viste vej: enten udgik en mulig forælder, eller vejen går selv gennem en.
+    const uenige = steps.filter((s, i) => [c, partner].some((id) => id && uenigeBoern.get(id)?.has(s.id))
+      || [steps[i - 1], steps[i + 1]].some((n) => n && model.indexes.udgaveUenigByEdge?.[`${s.id}|${n.id}`])).map((s) => s.id);
+    lines.push({ ...(uenige.length ? { uenigeBoern: uenige } : {}), label, lcaId: rep, lcaName, coupleNames, half, d1, d2, steps, weakestKonfidens, usikker, multiplicitet: 1, aner: [coupleNames ?? lcaName], uafhaengige: sikkerSti(steps) ? 1 : 0 });
   }
 
   // Nærmeste først (naermereLinje), så id.
   lines.sort((x, y) => naermereLinje(x, y) || (x.lcaId < y.lcaId ? -1 : x.lcaId > y.lcaId ? 1 : 0));
 
-  const merged = mergeSameDistanceLines(lines);
+  const merged = mergeSameDistanceLines(model, lines);
   const p = merged[0];
   // Tallet kommer fra hele stier, så en uangivet alternativ sti også kan bekræfte;
   // svageste staterede konfidens alene kan ikke afgøre korroboration i en flettet gruppe.
