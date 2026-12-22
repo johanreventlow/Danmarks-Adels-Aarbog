@@ -135,6 +135,10 @@ jobs:
       - name: web · build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run build -w web
+      # #622 trin 4: startfilen er lille, appen højst 185 kB i højst 3 filer, og sidefilerne findes.
+      - name: web · bygtest (node:test)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node --test web/scripts/byg.test.mjs
       # Review 37 C5: lint. Fejl stopper altid; advarsler har et loft (målt 27/11: 10, alle
       # react-hooks/exhaustive-deps — de rettes kun med test, fordi en ændret afhængighedsliste ændrer
       # adfærd). Sænk loftet, når én rettes; hæv det aldrig uden en begrundelse her.
