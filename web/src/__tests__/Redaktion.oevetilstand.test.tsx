@@ -90,8 +90,7 @@ describe('Redaktion — øvetilstand (#552)', () => {
     await aabn();
     erFra();
     await skjul();
-    await ro();
-    expect(skrivekald().map((c) => c[0])).toEqual(['red_set_privat']);
+    await waitFor(() => expect(skrivekald().map((c) => c[0])).toEqual(['red_set_privat']));
   });
 
   test('slået til: båndet vises, og intet sendes', async () => {
