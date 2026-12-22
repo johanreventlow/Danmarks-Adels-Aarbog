@@ -14,6 +14,19 @@ Ingen databaseændring.
 - Kendt rest: i fokusvisning kan boksen have flere rækker end seglets tal (personens egne begivenheder vises hver for sig).
   Mobilen er ikke prøvet på telefon.
 
+## 2026-12-22 — Kortredaktøren kan slette et ubrugt sted (#746, web i prod)
+
+Databaseændring: blokken `steder-slet` (PR #777), i prod 2026-12-22 (`docs/database-current-state.md` §104).
+
+- **Web, i prod:** »Slet sted…« i kortredaktøren fjerner et sted, som intet bruger, sammen med dets navneformer. Før kunne det kun
+  blive stående eller lægges sammen med et andet sted, og så blev et forkert navn gemt som skrivemåde.
+- Bruges stedet stadig, afviser databasen og fortæller på dansk, hvad der bruger det. Skal navnet bevares, henviser dialogen til
+  »Læg sammen…«.
+- Sletningen er én ændring og kan fortrydes fra kvitteringen; stedet og navneformerne kommer da tilbage.
+- Kun redaktionen kan slette (EXECUTE til `authenticated`, ingen anon-grant).
+- Kendte rester: kvitteringen forsvinder ved genindlæsning og faneskift, og der er ingen liste over slettede steder. De 63 ubrugte
+  steder i prod er ikke ryddet op endnu (#746). Mobil følger i #664.
+
 ## 2026-12-22 — Ugyldige id'er henter ingen data, og mobilen prøver igen ved opstart
 
 Ingen databaseændring.
