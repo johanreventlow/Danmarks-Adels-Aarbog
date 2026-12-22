@@ -16,6 +16,7 @@ export function sidetitel(s: {
     case 'soeg': return s.q?.trim() ? med(`Søg: ${s.q.trim()}`) : med('Personer');
     case 'bookmarks': return med('Bogmærker');
     case 'ukendtSlaegt': return med('Slægt ikke fundet');
+    case 'ukendtSide': return med('Siden findes ikke');
     case 'about': return s.slaegtNavn ? med(s.slaegtNavn) : VAERK;
     default:
       if (s.mode === 'estates' && s.besiddelseNavn) return med(s.besiddelseNavn);

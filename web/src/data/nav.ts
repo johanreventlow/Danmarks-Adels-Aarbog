@@ -2,9 +2,13 @@
 // kan unit-testes uafhængigt af Folgesvend-komponenten).
 //
 // 'home' = hovedsiden. 'person' = personsiden /person/<id>. 'bookmarks' = min side/bogmærker. 'soeg' = søgesiden (/soeg?q=);
-// 'ukendtSlaegt' = /slaegt/<slug> med et slug eller en side, der ikke findes. Mode-typen gør
-// center-switchen i Folgesvend exhaustive-tjekket af tsc.
-export type Mode = 'home' | 'person' | 'tree' | 'relate' | 'estates' | 'arms' | 'about' | 'bookmarks' | 'minSide' | 'kort' | 'praesens' | 'soeg' | 'ukendtSlaegt';
+// 'ukendtSlaegt' = /slaegt/<slug> med et slug eller en side, der ikke findes; 'ukendtSide' = alle andre ukendte stier.
+export type Mode = 'home' | 'person' | 'tree' | 'relate' | 'estates' | 'arms' | 'about' | 'bookmarks' | 'minSide' | 'kort' | 'praesens' | 'soeg' | 'ukendtSlaegt' | 'ukendtSide';
+
+// En adresse, der ikke findes. Der hentes ingen data på den: en robot, der opdigter adresser, får ikke slægten (#462).
+export function erUkendt(mode: Mode): boolean {
+  return mode === 'ukendtSlaegt' || mode === 'ukendtSide';
+}
 
 // Sidens navn (overskrifter, slægtsbjælken og pladsholderen for ubyggede sider).
 const MODE_LABEL: Partial<Record<Mode, string>> = {
@@ -69,13 +73,18 @@ export type ParsedPath = {
 };
 
 export function pathForMode(m: Mode, slug: string = STANDARD_SLAEGT): string {
-  if (m === 'home' || m === 'ukendtSlaegt' || m === 'person') return '/';
+  if (m === 'home' || erUkendt(m) || m === 'person') return '/';
   if (m in SLAEGT_SIDE) {
     const side = SLAEGT_SIDE[m] ?? '';
     const base = `/slaegt/${slug}${side ? `/${side}` : ''}`;
     return m === 'kort' ? `${base}?visning=kort` : base;
   }
   return TOP_PATH[m] ?? '/';
+}
+
+// Kun egne nøgler: /constructor og /toString må ikke slå op i objektets arvede egenskaber.
+function slaaOp(tabel: Record<string, Mode>, noegle: string): Mode | undefined {
+  return Object.prototype.hasOwnProperty.call(tabel, noegle) ? tabel[noegle] : undefined;
 }
 
 export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
@@ -86,10 +95,11 @@ export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
   try {
     seg = path.split('/').filter(Boolean).map((x) => decodeURIComponent(x));
   } catch {
-    return ud('ukendtSlaegt'); // ødelagt link (fx »%« uden kode) → »findes ikke«, ikke fejlskærmen
+    return ud(path.startsWith('/slaegt/') ? 'ukendtSlaegt' : 'ukendtSide'); // ødelagt link (fx »%« uden kode) → »findes ikke«, ikke fejlskærmen
   }
 
-  if (seg.length === 0) return ud('home');
+  // /index.html er rewrite-målet (vercel.json) og viser forsiden.
+  if (seg.length === 0 || (seg.length === 1 && seg[0] === 'index.html')) return ud('home');
   const [s0, s1, s2] = seg;
   if (s0 === 'person' && s1) return ud('person', { personId: s1 });
   if (s0 === 'besiddelse' && s1) return ud('estates', { estateId: s1 });
@@ -99,7 +109,7 @@ export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
   if (s0 === 'min-side' && !s1) return ud('minSide');
   if (s0 === 'slaegt' && s1) {
     if (!findSlaegt(s1)) return ud('ukendtSlaegt', { slaegt: s1 });
-    let mode = SIDE_MODE[s2 ?? ''];
+    let mode = slaaOp(SIDE_MODE, s2 ?? '');
     if (!mode || seg.length > 3) return ud('ukendtSlaegt', { slaegt: s1 });
     if (mode === 'estates' && qs.get('visning') === 'kort') mode = 'kort';
     const omdiriger = s2 === 'godser' ? pathForMode(mode, s1) : null; // gammel understi → én omdirigering
@@ -107,12 +117,12 @@ export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
   }
   // Gamle stier.
   if ((s0 === 'estate' || s0 === 'gods') && s1) return ud('estates', { estateId: s1, omdiriger: estatePath(s1) });
-  const gammel = GAMMEL_MODE[s0];
+  const gammel = slaaOp(GAMMEL_MODE, s0);
   if (gammel && seg.length === 1) {
     const ny = pathForMode(gammel);
     return ud(gammel, { slaegt: gammel in SLAEGT_SIDE ? STANDARD_SLAEGT : null, omdiriger: ny });
   }
-  return ud('home');
+  return ud('ukendtSide');
 }
 
 // Id-bærende stier. Et href håndbygges aldrig ved kaldestedet. Ingen kanonisering her:
