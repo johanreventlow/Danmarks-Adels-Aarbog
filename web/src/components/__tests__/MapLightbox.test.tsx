@@ -197,3 +197,14 @@ describe('MapLightbox — tastatur og skærmlæser (review 37 W8)', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+it('fejler det forstørrede kort, bliver dialogen og minikortet stående (#820, R38-01)', () => {
+  const fejl = vi.spyOn(console, 'error').mockImplementation(() => {});
+  geoMap.mockImplementation((p) => { if (p.mode === 'explorer') throw new Error('fejl'); return <div data-testid="mini" />; });
+  render(<ExpandableMiniMap points={POINTS} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Forstør kortet' }));
+  expect(screen.getByRole('dialog', { name: 'Forstørret kort' })).toBeTruthy();
+  expect(screen.getByText('Kortet kunne ikke vises.')).toBeTruthy();
+  expect(screen.getByTestId('mini')).toBeTruthy();
+  fejl.mockRestore();
+});

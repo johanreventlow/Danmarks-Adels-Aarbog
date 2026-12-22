@@ -31,6 +31,16 @@ export function firstQuotableSentence(bio: string): string | null {
 // skal ikke kunne bære et helt portræt-kort alene.
 export const MIN_BIO_LAENGDE = 120;
 
+// Kortet viser højst fem linjer, men en skærmlæser læser hele teksten som kortets navn (#820, R38-05). Teksten afkortes
+// derfor selv, ved en ordgrænse; hele biografien står på personens side.
+const KORT_BIO_TEGN = 600;
+export function kortBio(bio: string): string {
+  if (bio.length <= KORT_BIO_TEGN) return bio;
+  const stykke = bio.slice(0, KORT_BIO_TEGN + 1);
+  const ordgraense = stykke.search(/\s\S*$/);
+  return `${stykke.slice(0, ordgraense > 0 ? ordgraense : KORT_BIO_TEGN).trimEnd()} …`;
+}
+
 export function harBrugbarBio(bio: string): boolean {
   return bio.trim().length >= MIN_BIO_LAENGDE;
 }
@@ -76,7 +86,7 @@ export function buildPortraitAndCitat(
       portraits.push({
         kind: 'portrait', id: 'portrait:' + p.id, personId: p.id, name: p.name,
         years: p.years, initials: initialsOf(p.name), title: p.title !== '' ? p.title : null,
-        bio: rensOrddeling(p.bio), kicker: 'Portræt', // #600
+        bio: kortBio(rensOrddeling(p.bio)), kicker: 'Portræt', // #600
       });
     }
   }

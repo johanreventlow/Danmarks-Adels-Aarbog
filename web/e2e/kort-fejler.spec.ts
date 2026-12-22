@@ -17,8 +17,8 @@ async function mock(page: Page) {
 const besked = (page: Page) => page.getByText('Kortet kan ikke vises i denne browser.');
 
 const SIDER = [
-  { navn: 'personsiden', sti: '/person/1', overskrift: 'Person 1 af Testslægten' },
-  { navn: 'kortsiden', sti: '/slaegt/reventlow/besiddelser?visning=kort', overskrift: null },
+  { navn: 'personsiden', sti: '/person/1', overskrift: 'Person 1 af Testslægten', tekst: null },
+  { navn: 'kortsiden', sti: '/slaegt/reventlow/besiddelser?visning=kort', overskrift: null, tekst: /Godser, gårde, len og stamhuse/ },
 ];
 for (const side of SIDER) {
   test(`${side.navn}: uden WebGL står siden, og kortets plads siger det`, async ({ page }) => {
@@ -32,6 +32,7 @@ for (const side of SIDER) {
     await page.goto(side.sti);
     await expect(besked(page)).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('Noget gik galt.')).toHaveCount(0);
+    if (side.tekst) await expect(page.getByText(side.tekst)).toBeVisible();
     if (side.overskrift) await expect(page.getByRole('heading', { name: side.overskrift })).toBeVisible();
   });
 }

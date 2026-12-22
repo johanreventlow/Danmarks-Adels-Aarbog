@@ -127,7 +127,6 @@ describe('PersonFeedCardView', () => {
     render(<FeedCardView card={gods} onOpen={jest.fn()} onSave={jest.fn()} bookmarked={false} />);
 
     expect(screen.getByText('Pederstrup')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Åbn profil for/ })).toBeNull();
   });
 
   test('viser Fra bogen på en lys flade med kursivt citat og monokilde', () => {

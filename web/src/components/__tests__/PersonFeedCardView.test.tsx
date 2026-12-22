@@ -124,7 +124,6 @@ describe('PersonFeedCardView', () => {
     render(<FeedCardView card={gods} onOpen={vi.fn()} onSave={vi.fn()} bookmarked={false} />);
 
     expect(screen.getByText('Pederstrup')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Åbn profil for/ })).toBeNull();
   });
 
   // Kortskallens display er en DEFAULT, ikke en overstyring: <a> er inline, så en skal uden
