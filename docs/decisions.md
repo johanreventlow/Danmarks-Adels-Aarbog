@@ -2,6 +2,23 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: Bardenfleth (DAA 1948) er næste slægt efter 7b, og alle poster skal med (2026-12-22)
+
+> Projektejerens ja 22/12 til forundersøgelsen: »du skal ikke kun fokusere på de sikkert døde — vi skal have alle
+> posterne med«. Design: [forundersøgelsen](superpowers/specs/2026-12-22-bardenfleth-forundersoegelse-design.md).
+
+- **Kandidat:** Bardenfleth-stamtavlen i DAA 1948, PDF-side 516-542. Foreningens accept (2026-10-28 pkt. 3) gives af
+  projektejeren for denne kandidat. Roadmapets aktive mål er uændret (7b); her laves kun forberedelsen.
+- **Alle poster skal med,** også personer, der kan leve i dag. Det går ud over 7b, hvor levende personer er et ikke-mål
+  (spec §2). Invariant 8 gælder uændret: en person uden kendt død oprettes som levende og er skjult for læsere, til der er
+  samtykke eller en kendt død. En post udelades aldrig stiltiende; kan den ikke oprettes, står den på en liste.
+- **Modellæsning:** beslutningen 2026-12-02 udvides fra OCR-øvelsen til forberedelsen af importen: segmentering,
+  personliste og kontrol. Samme 27 sider, samme sha256, stadig kun Claude. Teksten må ikke sendes til andre leverandører,
+  heller ikke i reviews. Hvilken model der må udtrække fakta (7b bruger OpenAI-modeller), er ikke besluttet.
+- **Rækkefølge:** ingen databaseændring, profilregistrering eller prøveimport, før 7b's første import er kørt.
+- **Repoet er offentligt:** bogtekst, navne og personlister ligger kun i den gitignorerede `work_1948_bardenfleth/`. I
+  repoet står kode, opdigtede testdata, antal og kontrolsummer.
+
 ## BESLUTTET: redaktionen bygges om efter arbejdet — nye etaper 2-5 og tre regler for etape 2 (#552, 2026-12-22)
 
 > Projektejerens ja 22/12. Design: [redaktionen efter arbejdet](superpowers/specs/2026-12-22-redaktion-arbejdsgange-design.md).
