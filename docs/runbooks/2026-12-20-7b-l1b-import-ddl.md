@@ -407,7 +407,7 @@ Prøvet 20/12: hver fil kørt i én transaktion mod en lokal base med begge L1b-
 
 ## 8. Blokken `import-l1b-rester`: udrulning, tilbagerulning og kendte rester
 
-Blokken er **ikke i prod**. Når den er kørt, beskrives den i `docs/database-current-state.md` som næste ledige sektion (§105 den 22/12).
+Blokken er **ikke i prod**. Når den er kørt, beskrives den i `docs/database-current-state.md` som næste ledige sektion (§106 den 22/12).
 Den ændrer 21 funktioner, tilføjer tre private funktioner og fire indeks og rører ingen data. Læsere og Redaktion mærker intet, ud over at »Gem« kan vente
 nogle sekunder, mens indekset på `change_event` bygges.
 
@@ -415,10 +415,10 @@ nogle sekunder, mens indekset på `change_event` bygges.
 
 - CI på PR #787 er grøn, og du står i et rent checkout af netop det godkendte commit.
 - Ingen andre ændrer databasen imens (heller ikke en anden session), og importkæden står stille.
-- Prods SQL er main `6e7736e2` (§104). Denne kommando skal svare med ingenting; skriver den noget, så stop:
+- Prods SQL er main `af705c35` (§105, blokken `fortryd-kaskade`). Denne kommando skal svare med ingenting; skriver den noget, så stop:
 
   ```sh
-  git fetch origin main && git log --oneline 6e7736e2c5fc7fb691827f4e92aae759d4fcdd69..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
+  git fetch origin main && git log --oneline af705c35a885e044088137704b49351e0b9ff896..origin/main -- schema.sql db-migrations.sql db-rls.sql db-verify.sql
   ```
 
 Alt køres med ét script, både i generalprøven og i prod: `tools/7b-l1b-rester-ddl/koer-blok.zsh`. Målet skal skrives hver gang (`prod` eller `lokal:<database>`); der er
@@ -442,7 +442,7 @@ Kør ét trin ad gangen, og gå kun videre, når linjen i højre kolonne står d
 | 5. Før-kontrol i prod (læser kun) | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod --foer` | `OK foer` og `OK backup_passer`. Står der `BEMÆRK L1BR_NYE_DATA`, så gentag trin 2; trin 3 behøver ikke gentages |
 | 6. Blokken i prod | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod --jeg-mener-det` | `OK udrulning` |
 | 7. Efterkontrol i prod (ændrer intet) | `zsh tools/7b-l1b-rester-ddl/koer-blok.zsh prod --efter` | `OK efter` |
-| 8. Aflevér | Vis linjerne fra trin 2, 3, 6 og 7 | Current-state (§105) og changelog skrives, og først derefter merges PR'en |
+| 8. Aflevér | Vis linjerne fra trin 2, 3, 6 og 7 | Current-state (§106) og changelog skrives, og først derefter merges PR'en |
 
 - **Trin 3** indlæser backuppen i en ny database på din maskine og kører før-kontrol, blok, verify, tilbagerulning, blok og verify. Den stopper selv, hvis blokken tager over 10
   sekunder på kopien, eller hvis andre tabeller end de ventede bliver låst. Kræver en lokal PostgreSQL med rollerne `anon`, `authenticated`, `service_role` og `postgres` og 2 GB fri disk.

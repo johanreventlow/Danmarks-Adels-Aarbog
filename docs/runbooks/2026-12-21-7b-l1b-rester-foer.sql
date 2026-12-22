@@ -1,5 +1,5 @@
 -- 7b L1b-rester: LÆSENDE FØR-KONTROL før blokken `import-l1b-rester` (db-migrations.sql). Blokken overskriver 21 eksisterende funktioner uden selv at
--- kontrollere deres krop; denne fil kræver, at de har præcis basens krop (prod efter PR #777, 6e7736e2, §104; kroppene er uændrede siden PR #732,
+-- kontrollere deres krop; denne fil kræver, at de har præcis basens krop (prod efter PR #823, af705c35, §105; kroppene er uændrede siden PR #732,
 -- a76db943; samme md5'er som slutkontrollen i 2026-12-20-7b-l1b-rester-ddl-fortryd.sql), at ingen af de fire indeks og ingen af de tre nye funktioner
 -- findes, og at kæden ikke har registreret gatekørsler (generator_version LIKE 'import-gate-%').
 --

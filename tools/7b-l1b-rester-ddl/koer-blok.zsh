@@ -35,8 +35,8 @@ zmodload zsh/datetime
 
 PROD_ID=xjnvdhajfyrcytatnzos
 SHA_BLOK=dca10dcb529e273078b7d5ac83f0de1c3c0aa086abff7662ec58c8f9d5ee72ea
-SHA_FOER=d99ee1ac637444be6848674269503ca1906002e5e6dde0dcd32140c9bb17bc68
-SHA_FORTRYD=eb300d65ba6b69bae986bf7eb903caa1fcce88f2bc569fabbfeca43cb7c6b7a9
+SHA_FOER=efdf2408f6f128ff21d49a01239e8121e1cc953a71562ed9887b4155166c7ebd
+SHA_FORTRYD=39e55aa59b707e28bee271ea39a2ab8979c824f4a223af4f8735263044e49daa
 SHA_ENHED=979bef28c4f41a18f81b77040e2640201d9d497e312e77f95b0e0fcf8bf268c6
 GRAENSE_BLOK=10000   # ms, selve blokken i generalprøven: over det stopper den. Den låser change_event mod gem, mens indekset bygges
 FRI_MB=2048          # mindste fri plads til generalprøven
