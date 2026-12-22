@@ -89,8 +89,8 @@ function NavnILogAfsnit({ t, igen }: { t: NavnILogTilstand; igen: () => void }) 
       <div style={{ fontSize: 12.5, color: T.inkSecondary }}>
         {f.subjekt_type === 'person' && f.subjekt_id != null && <>Om{' '}
           <a href={`/redaktion/person/${encodeURIComponent(String(f.subjekt_id))}`} target="_blank" rel="noreferrer">{f.subjekt_navn ?? `person ${f.subjekt_id}`}</a>{' · '}</>}
-        {`${tabelNavn(f.tabel)} · ${f.antal} ${f.antal === 1 ? 'ændring' : 'ændringer'} · senest ${new Date(f.seneste).toLocaleDateString('da-DK')}`}
-        {f.match === 'kort' && ' · kun fornavn og efternavn, kan være en anden person'}
+        {`${tabelNavn(f.tabel)} · ${f.antal} ${f.antal === 1 ? 'ændring' : 'ændringer'} · senest ${new Date(f.seneste).toLocaleDateString('da-DK')} · ${f.pk.id != null ? `id ${f.pk.id}` : JSON.stringify(f.pk)} · ændringssæt ${f.change_set_id}`}
+        {f.match === 'kort' && ' · kun en del af navnet eller et tidligere navn, kan være en anden person'}
       </div>
     </li>)}</ul>}
     <p style={{ fontSize: 12.5 }}>Der er søgt efter: {navne.join(', ')}. Søgningen finder ikke fornavne uden slægtsnavn, stavevarianter eller omskrivninger som »hans enke«, så den er ikke en garanti.</p>
@@ -144,9 +144,11 @@ export function SletHeltDialog({ personId, navn, dryRun, loadPreview = fetchPurg
     if (!preview) return;
     let active = true;
     setNavnILog({ tilstand: 'soeger' });
+    // Databasen stopper selv efter 8 s; fristen her dækker et svar, der aldrig når frem. Et sent svar vises stadig.
+    const frist = setTimeout(() => { if (active) setNavnILog({ tilstand: 'fejl' }); }, 15_000);
     loadNavnILog(personId).then((svar) => { if (active) setNavnILog({ tilstand: 'svar', svar }); })
-      .catch(() => { if (active) setNavnILog({ tilstand: 'fejl' }); });
-    return () => { active = false; };
+      .catch(() => { if (active) setNavnILog({ tilstand: 'fejl' }); }).finally(() => clearTimeout(frist));
+    return () => { active = false; clearTimeout(frist); };
   }, [preview, personId, loadNavnILog, soegning]);
   const done = result?.kind === 'completed';
   const canDelete = !!preview && !loading && !busy && !done && !error

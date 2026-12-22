@@ -240,7 +240,7 @@ it('viser, hvor navnet stadig står i ændringsloggen, med uddrag, person og for
   expect(screen.getByText(/enke efter Rå profil/)).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Birgitte Prøve' }).getAttribute('href')).toBe('/redaktion/person/44');
   expect(screen.getByText(/Påstande · 2 ændringer · senest 1\.12\.2026/)).toBeTruthy();
-  expect(screen.getByText(/kun fornavn og efternavn/)).toBeTruthy();
+  expect(screen.getByText(/kun en del af navnet eller et tidligere navn, kan være en anden person/)).toBeTruthy();
   expect(screen.getByText(/Der er søgt efter: Rå profil, Rå Gammelnavn/)).toBeTruthy();
   expect(screen.getByText(/finder ikke fornavne uden slægtsnavn, stavevarianter eller omskrivninger som »hans enke«/)).toBeTruthy();
 });
@@ -272,4 +272,18 @@ it('siger, at brugernavnet bliver stående, når personen selv er bruger', async
   setup(); await screen.findByText(/Brugernavnet bliver stående ved de ændringer, personen har lavet/);
   cleanup(); setup(preview({ levende_bruger: false }));
   await screen.findByText(/blev ikke fundet/); expect(screen.queryByText(/Brugernavnet/)).toBeNull();
+});
+it('to ens fund kan skelnes på række og ændringssæt', async () => {
+  setup(preview(), undefined, vi.fn().mockResolvedValue({ soegt: true, navne: ['Rå profil'], antal: 2, fund: [fund(), fund({ pk: { id: 72 }, change_set_id: 10 })] }));
+  await screen.findByText(/id 71 · ændringssæt 9/); expect(screen.getByText(/id 72 · ændringssæt 10/)).toBeTruthy();
+});
+it('kommer svaret på logsøgningen aldrig, vises det som en fejl, og sletningen er åben hele tiden', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    setup(preview(), undefined, vi.fn(() => new Promise<NavnILog>(() => {})));
+    await screen.findByText(/Søger efter navnet i ændringsloggen/);
+    await typeId(); expect(button().disabled).toBe(false);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await screen.findByText(/Ændringsloggen kunne ikke gennemsøges/); expect(button().disabled).toBe(false);
+  } finally { vi.useRealTimers(); }
 });
