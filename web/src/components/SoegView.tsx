@@ -4,6 +4,7 @@
 import { useDeferredValue, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { T } from '../theme';
 import { Link } from '../Link';
+import { navigate } from '../router';
 import { estatePath, personPath, SLAEGTER } from '../data/nav';
 import { initials } from '../data/format';
 import {
@@ -64,7 +65,12 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
       {x.q}{medAntal ? ` (${x.n})` : ''}
     </Link>
   );
-  const [vist, setVist] = useState({ noegle: '', n: SIDE });
+  // Hvor mange der er foldet ud, står i historikindgangen, så Tilbage viser den samme liste (R38-16).
+  const [vist, setVistNu] = useState(() => (window.history.state as { soegVist?: { noegle: string; n: number } } | null)?.soegVist ?? { noegle: '', n: SIDE });
+  const setVist = (v: { noegle: string; n: number }) => {
+    setVistNu(v);
+    navigate(window.location.pathname + window.location.search, { replace: true, state: { ...(window.history.state as object | null), soegVist: v } });
+  };
   const noegle = soegSti(f);
   const antalVist = vist.noegle === noegle ? vist.n : SIDE;
 
@@ -130,7 +136,7 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
   );
 
   return (
-    <main style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '24px 16px 48px' : '32px 24px 64px', display: 'flex', flexDirection: 'column', gap: 24, fontFamily: T.sans, color: T.ink }}>
+    <div style={{ maxWidth: 1240, margin: '0 auto', padding: smal ? '24px 16px 48px' : '32px 24px 64px', display: 'flex', flexDirection: 'column', gap: 24, fontFamily: T.sans, color: T.ink }}>
       <h1 style={{ ...skjult }}>Søg i Aarbogen</h1>
       <form role="search" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, maxWidth: 760 }}>
         <label htmlFor="soegeside-q" style={skjult}>Søgeord</label>
@@ -244,7 +250,7 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
           )}
         </section>
       </div>
-    </main>
+    </div>
   );
 }
 

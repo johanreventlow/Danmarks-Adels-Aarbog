@@ -4,11 +4,7 @@ import { useEffect, useRef } from 'react';
 import { kortStedRaekker, lagFor, type KortLag, type KortStedSamlet } from '@daa/core';
 import { seglSvg, svgDataUrl } from '@daa/map-style/tegn';
 import { T } from '../theme';
-
-function aarTekst(fra: number | null, til: number | null): string {
-  if (fra == null) return '';
-  return til == null || til === fra ? String(fra) : `${fra}–${til}`;
-}
+import { aarTekst } from './kortAarTekst';
 
 const lille = (lag: KortLag) => (
   <img key={lag} alt="" aria-hidden="true" src={svgDataUrl(seglSvg(lag, 'fuld'))} width={16} height={16} style={{ flexShrink: 0 }} />

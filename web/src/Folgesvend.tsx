@@ -50,11 +50,14 @@ import { kanoniskeLinjerPrPerson, synligeLinjer } from './data/lineage';
 import { labelOfMode, parseFolgesvendPath, pathForMode, detailOpenFor, erUkendt, type Mode, personPath, estatePath, stamtraePath, soegPath, slaegtskabPath, STANDARD_SLAEGT, SLAEGTER, findSlaegt } from './data/nav';
 import { sidetitel, VAERK } from './data/sidetitel';
 import { Tilstand, tilstandPrimaer, tilstandSekundaer } from './components/Tilstand';
-import { UfuldstaendigBesked } from './components/UfuldstaendigBesked';
+import { LangsomBesked, UfuldstaendigBesked } from './components/UfuldstaendigBesked';
+import { useRulleplads } from './useRulleplads';
 import { T } from './theme';
 
 const EMPTY_CANONICAL_IDS: Record<string, string> = {};
 // Mode og URL-grammatik bor i ./data/nav (ren + unit-testet).
+
+const LANGSOMT_MS = 10_000; // så længe venter læseren, før siden siger, at det trækker ud
 
 export default function Folgesvend() {
   const loc = useLocation();
@@ -229,6 +232,7 @@ export default function Folgesvend() {
   })) ?? null, [vaabenData]);
   const [vaabenGalleri, setVaabenGalleri] = useState<{ grundlag: VaabenGrundlag; billeder: MediaItem[] } | null>(null);
   const [about, setAbout] = useState<AboutSection[] | null>(null);
+  const [aboutFejl, setAboutFejl] = useState(false);
   const [estateId, setEstateId] = useState<string | null>(() => initialPath.estateId);
   // Ejer-relationerne for den åbne besiddelse; fejl er en tilstand, ikke en tom liste (fase 7b).
   const [estateOwners, setEstateOwners] = useState<{ status: 'henter' } | { status: 'fejl' } | { status: 'ok'; rel: EjerRelation[] }>({ status: 'henter' });
@@ -260,6 +264,34 @@ export default function Folgesvend() {
   // Er der sat geo i gang for den viste model? (se geo-effekten nedenfor)
   // Den model (dens loadGeo), stederne sidst blev bedt om for; en ny model har ingen og henter dem derfor altid selv.
   const geoHentetForRef = useRef<AppModel['loadGeo'] | null>(null);
+  // Ét forsøg på at hente modellen. »Prøv igen« under langsomt net (R38-14) starter et mere ved siden af det første: første
+  // svar vinder, og først når alle er fejlet, vises fejlen.
+  const forsoegRef = useRef({ gen: 0, iGang: 0, landet: false });
+  const [langsomt, setLangsomt] = useState(false);
+  const langsomUr = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(langsomUr.current), []);
+  const startForsoeg = useCallback(() => {
+    const f = forsoegRef.current;
+    const aktuelt = () => f.gen === loadGenRef.current && !f.landet;
+    f.iGang++;
+    setLangsomt(false);
+    clearTimeout(langsomUr.current);
+    langsomUr.current = setTimeout(() => { if (aktuelt()) setLangsomt(true); }, LANGSOMT_MS);
+    loadModel().then((m) => {
+      if (!aktuelt()) return;
+      f.landet = true;
+      clearTimeout(langsomUr.current);
+      setModel(m);
+    }).catch((e) => {
+      console.warn('[Folgesvend] model-hentning fejlede:', describeErr(e));
+      f.iGang--;
+      if (!aktuelt()) return;
+      if (f.iGang > 0) { setLangsomt(true); return; }
+      clearTimeout(langsomUr.current);
+      setErr('fejl');
+    });
+  }, []);
+  const proevModelIgen = () => { if (forsoegRef.current.gen === loadGenRef.current && !forsoegRef.current.landet) startForsoeg(); };
   const loadData = useCallback(() => {
     const gen = ++loadGenRef.current;
     setErr(null);
@@ -268,9 +300,9 @@ export default function Folgesvend() {
     bestiltRef.current = !ukendtRef.current;
     if (ukendtRef.current) return;
     // Den rå fejl (og udviklerens RLS-hint) går til konsollen; læseren får en forklaring i ord.
-    loadModel().then((m) => { if (gen === loadGenRef.current) setModel(m); })
-      .catch((e) => { console.warn('[Folgesvend] model-hentning fejlede:', describeErr(e)); if (gen === loadGenRef.current) setErr('fejl'); });
-  }, []);
+    forsoegRef.current = { gen, iGang: 0, landet: false };
+    startForsoeg();
+  }, [startForsoeg]);
   loadDataRef.current = loadData;
   // Henter modellen igen, mens den viste side bliver stående (#444 §3). Kun en komplet model tages i brug; er den
   // stadig ufuldstændig, eller fejler hentningen, beholdes den viste. Generationstælleren kasserer svaret ved log ind/ud.
@@ -356,7 +388,7 @@ export default function Folgesvend() {
     });
     return () => { aktiv = false; };
   }, [mode, vaabenGrundlag, vaabenGalleri]);
-  useEffect(() => { if (mode === 'about' && !about) fetchAbout().then(setAbout).catch(() => setAbout([])); }, [mode, about]);
+  useEffect(() => { if (mode === 'about' && !about && !aboutFejl) fetchAbout().then(setAbout).catch(() => setAboutFejl(true)); }, [mode, about, aboutFejl]);
   // Gods-detalje-fetches (review 15 M3): cancelled-guard så en sen resolver for gods A ikke
   // permanent overskriver gods B's data, når man skifter gods hurtigt.
   // Review 36 P1: hentes først, når modellen er landet (ejerrækken bygges alligevel først med modellen), og afhænger
@@ -545,9 +577,9 @@ export default function Folgesvend() {
     setFocusId(cid);
     navigate(traePath(cid), { replace: true, state: { prevFocusId } });
   };
-  // Personsiden starter øverst, også når man går fra person til person (siden forbliver monteret).
-  const centerRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (mode === 'person' && centerRef.current) centerRef.current.scrollTop = 0; }, [mode, focusId]);
+  // En ny side starter øverst, og Tilbage lander, hvor læseren var.
+  const centerRef = useRef<HTMLElement>(null);
+  useRulleplads(centerRef, `${loc.path}|${parsed.mode}`, loc.search); // kortet deler sti med besiddelserne
 
   // Menuen lukker ved enhver navigation; besøgte slægter huskes til »Senest besøgt«.
   useEffect(() => { setMenuAabenState(false); }, [loc]);
@@ -807,6 +839,7 @@ export default function Folgesvend() {
     // data-flade afgrænser læserfladens CSS (base.css) fra redaktionen, som bruger samme stilark. Højden står dér
     // (100vh som reserve, så 100dvh): på iPhone er 100vh højere end det synlige vindue.
     <div data-flade="laeser" style={{ display: 'flex', flexDirection: 'column', background: T.surfaceGround, fontFamily: T.sans, color: T.ink, overflow: 'hidden' }}>
+      <button type="button" className="spring-til-indhold" onClick={() => centerRef.current?.focus()}>Spring til indhold</button>
       <Sidehoved
         aktiv={hovedpunkt} menuAaben={menuAaben} setMenuAaben={setMenuAaben} menuKnap={menuKnap}
         slaegter={SLAEGTER} senestSlaegt={senestSlaegt} aktivSlaegt={parsed.slaegt}
@@ -820,6 +853,7 @@ export default function Folgesvend() {
         ) : null}
       />
 
+      {langsomt && !model && !ukendt && <LangsomBesked onProevIgen={proevModelIgen} />}
       {model?.ufuldstaendig && !ukendt && <UfuldstaendigBesked henter={henterIgen} onProevIgen={hentIgen} />}
 
       {findSlaegt(parsed.slaegt) && !erUkendt(mode) && (
@@ -830,7 +864,7 @@ export default function Folgesvend() {
       <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
 
         {/* Center */}
-        <div ref={centerRef} data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto' }}>
+        <main ref={centerRef} tabIndex={-1} data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', outline: 'none' }}>
           {mode === 'home' ? <HomeView model={model} personCount={persons.length} estates={estatesVist} onPickPerson={visPerson} onBrowseAll={() => goToMode('soeg')} onOpenEstate={(id) => { setEstateId(id); navigate(estatePath(id)); }}
               arms={arms} meId={meCanon} focusId={focusId} bookmarkedIds={bookmarkIds}
               bookmarksReady={bookmarks.ready} bookmarkHydrationVersion={bookmarks.hydrationVersion}
@@ -866,7 +900,7 @@ export default function Folgesvend() {
               besiddelserHref={pathForMode('estates', slug)} onBesiddelser={() => { setEstateId(null); navigate(pathForMode('estates', slug)); }}
               slaegtensKortHref={pathForMode('kort', slug)} onSlaegtensKort={() => goToMode('kort')} />
             : mode === 'arms' ? <SlaegtensArmsView slug={slug} galleri={vaabenGalleri && vaabenGalleri.grundlag === vaabenGrundlag ? vaabenGalleri.billeder : null} />
-            : mode === 'about' ? <AboutView slaegt={findSlaegt(slug) ?? SLAEGTER[0]} model={model} about={about} personCount={persons.length} estateCount={estates?.length ?? null} onPick={visPerson}
+            : mode === 'about' ? <AboutView slaegt={findSlaegt(slug) ?? SLAEGTER[0]} model={model} about={about} aboutFejl={aboutFejl} onProevAboutIgen={() => setAboutFejl(false)} personCount={persons.length} estateCount={estatesFejl ? null : estates?.length ?? null} onPick={visPerson}
                 feed={{ estates: estatesVist, arms, meId: meCanon, focusId, bookmarkedIds: bookmarkIds,
                   bookmarksReady: bookmarks.ready, bookmarkHydrationVersion: bookmarks.hydrationVersion,
                   bookmarkOwnerId: session?.userId ?? null, hasBookmark: bookmarks.has, onSaveBookmark: saveOrPrompt,
@@ -891,7 +925,7 @@ export default function Folgesvend() {
               </div>
             )
             : <Placeholder label={labelOfMode(mode)} onHome={() => goToMode('home')} />}
-        </div>
+        </main>
 
         {/* Højre: person-detalje (kun i person-centriske visninger) */}
         {/* På smal skærm har stamtræets fokuskort selv »Åbn personsiden«; panelet ville klemme træet (fase 5c). */}

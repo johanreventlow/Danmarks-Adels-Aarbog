@@ -24,7 +24,7 @@ class PublicNarrativeFetchError extends Error {
 
 // Tolerant fallback — en dokumenteret undtagelse fra fejlreglen øverst (review 36 K4). Kun for hentninger, hvis
 // kaldere IKKE har en fejl-tilstand, og hvor en tom visning er acceptabel: fetchVaabenGrundlag (slægtens våben + feedets våbenkort),
-// fetchAbout (»Om slægten«) og fetchEstateInfo (besiddelsens historik/beliggenhed/billeder; ejerrækken har sin egen
+// og fetchEstateInfo (besiddelsens historik/beliggenhed/billeder; ejerrækken har sin egen
 // fejl). Kalderne sætter også selv tom ved .catch. Får en af dem en fejl-UI, skal den ud af safe() og kaste.
 async function safe<T>(fn: () => Promise<T>, fallback: T, label: string): Promise<T> {
   try {
@@ -583,19 +583,17 @@ export function fetchPersonDetail(id: string, memberIds?: string[], hentKilder =
 export { byggAboutSections };
 export type { AboutSection, RawAboutRow, RawAboutLineage };
 
-export function fetchAbout(): Promise<AboutSection[]> {
-  return safe(async () => {
-    // Håndfuld rækker (6 subjekter × få udgaver) — ingen getAll-paginering nødvendig. Rå cast
-    // (samme mønster som RawNarr ovenfor): Supabases genererede typer for et embedded
-    // source_id(...)-join matcher ikke automatisk to-en-kardinalitet.
-    const [narr, lin] = await Promise.all([
-      // privat filtreres i query (matcher fetchPersonDetail/fetchEstateInfo); RLS gater også
-      // privat for anon+auth — empirisk verificeret mod prod 2026-07-12.
-      supabase.from('narrative').select('id,subjekt_type,subjekt_id,source_id,tekst,source:source_id(slags,titel,aar,udgave)').in('subjekt_type', ['slaegt', 'lineage']).eq('privat', false),
-      supabase.from('lineage').select('id,navn,kode').order('kode', { ascending: true }),
-    ]);
-    const rows = (orThrow(narr, 'fetchAbout/narrative') ?? []) as unknown as RawAboutRow[];
-    const lineageRows = (orThrow(lin, 'fetchAbout/lineage') ?? []) as RawAboutLineage[];
-    return byggAboutSections(rows, lineageRows);
-  }, [], 'fetchAbout');
+export async function fetchAbout(): Promise<AboutSection[]> {
+  // Håndfuld rækker (6 subjekter × få udgaver) — ingen getAll-paginering nødvendig. Rå cast
+  // (samme mønster som RawNarr ovenfor): Supabases genererede typer for et embedded
+  // source_id(...)-join matcher ikke automatisk to-en-kardinalitet.
+  const [narr, lin] = await Promise.all([
+    // privat filtreres i query (matcher fetchPersonDetail/fetchEstateInfo); RLS gater også
+    // privat for anon+auth — empirisk verificeret mod prod 2026-07-12.
+    supabase.from('narrative').select('id,subjekt_type,subjekt_id,source_id,tekst,source:source_id(slags,titel,aar,udgave)').in('subjekt_type', ['slaegt', 'lineage']).eq('privat', false),
+    supabase.from('lineage').select('id,navn,kode').order('kode', { ascending: true }),
+  ]);
+  const rows = (orThrow(narr, 'fetchAbout/narrative') ?? []) as unknown as RawAboutRow[];
+  const lineageRows = (orThrow(lin, 'fetchAbout/lineage') ?? []) as RawAboutLineage[];
+  return byggAboutSections(rows, lineageRows);
 }

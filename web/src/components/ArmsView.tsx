@@ -3,9 +3,10 @@ import { useState } from 'react';
 import type { VaabenOversigt, VaabenVisning } from '@daa/core';
 import { T } from '../theme';
 import { withUrl, type MediaItem } from '../data/media';
-import { useSlaegtsVaaben } from '../data/useSlaegtsVaaben';
+import { useSlaegtsVaaben, useVaabenFejl } from '../data/useSlaegtsVaaben';
 import { Lightbox } from './Lightbox';
 import { ViewHeader, Label, MediaThumb } from './primitives';
+import { KortFejl } from './KortFejl';
 
 type VaabenKort = { id: string; titel: string; visning: VaabenVisning<MediaItem> };
 
@@ -28,7 +29,9 @@ function VaabenGruppe({ titel, kort, onAabn }: { titel: string; kort: VaabenKort
   );
 }
 
-export function ArmsView({ oversigt, galleri = null }: { oversigt: VaabenOversigt<MediaItem> | null; galleri?: MediaItem[] | null }) {
+export function ArmsView({ oversigt, galleri = null, fejl = false, onProevIgen }: {
+  oversigt: VaabenOversigt<MediaItem> | null; galleri?: MediaItem[] | null; fejl?: boolean; onProevIgen?: () => void;
+}) {
   const [aabentMedieId, setAabentMedieId] = useState<string | null>(null);
   const main = oversigt?.slaegt?.vaaben;
   const mainCrest = oversigt?.slaegt?.farve;
@@ -44,9 +47,9 @@ export function ArmsView({ oversigt, galleri = null }: { oversigt: VaabenOversig
   const lightboxItems = [...new Map([...valgte, ...galleriMedUrl].map((m) => [m.id, m])).values()];
   const lightboxIndex = lightboxItems.findIndex((m) => m.id === aabentMedieId);
   return (
-    <div style={{ padding: '30px 40px 50px', maxWidth: 640 }}>
+    <div style={{ padding: '30px clamp(16px, 4vw, 40px) 50px', maxWidth: 640 }}>
       <ViewHeader title="Slægtens våben" mb="18px" />
-      {!oversigt ? <div style={{ color: T.inkMuted }}>Henter…</div> : (
+      {fejl ? <KortFejl tekst="Våbnene kunne ikke hentes." onProevIgen={onProevIgen} /> : !oversigt ? <div style={{ color: T.inkMuted }}>Henter…</div> : (
         <>
           <div style={{ background: T.surfaceInverse, borderRadius: 16, padding: 26, display: 'flex', gap: 24, alignItems: 'center' }}>
             {mainCrest ? (
@@ -89,5 +92,6 @@ export function ArmsView({ oversigt, galleri = null }: { oversigt: VaabenOversig
 }
 
 export function SlaegtensArmsView({ slug, galleri }: { slug: string; galleri: MediaItem[] | null }) {
-  return <ArmsView oversigt={useSlaegtsVaaben(slug)} galleri={galleri} />;
+  const { fejl, proevIgen } = useVaabenFejl();
+  return <ArmsView oversigt={useSlaegtsVaaben(slug)} galleri={galleri} fejl={fejl} onProevIgen={proevIgen} />;
 }
