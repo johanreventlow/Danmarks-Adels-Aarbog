@@ -2,6 +2,20 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: læseren vælger mellem mandslinje og kvindelinje i Slægt (2026-12-22)
+
+> Design og de fravalgte løsninger: [mandslinje og kvindelinje](superpowers/specs/2026-12-22-kvindelinje-i-slaegt-design.md).
+> Gælder mobil, Dit stamtræ → Slægt. Familie, Aarbogen, profiler, slægtskabsberegningen og web er uændrede.
+
+- **Mandslinje er standard** og følger samme regler som før. I Kvindelinje står mor først i hvert led; far nås stadig med et swipe.
+- **Linjen stopper ved mor, når hendes forældre ikke er registreret.** Sporet går ikke videre over far, for så ville det
+  ikke være en kvindelinje. Er der ingen mor, bruges far.
+- **Nedad** foretrækkes døtre med egne børn i Kvindelinje, som sønner med egne børn i Mandslinje.
+- **Kvindelinjerne er korte,** fordi Aarbogen følger mandslinjen: 12 % af dem med kendt mor har mindst to led op i mors
+  linje mod 80 % i fars (prod 22/12). Det vises som en note ved »MOR«, ikke skjult.
+- **Vælgeren afløser hjælpeteksten** om generationer og søskende; der er ikke plads til begge på en lille telefon.
+- Valget gemmes på enheden, også uden login. Skift nulstiller læserens far/mor-swipes, men beholder personen.
+
 ## BESLUTTET: Bardenfleth (DAA 1948) er næste slægt efter 7b, og alle poster skal med (2026-12-22)
 
 > Projektejerens ja 22/12 til forundersøgelsen: »du skal ikke kun fokusere på de sikkert døde — vi skal have alle
