@@ -436,12 +436,30 @@ export default function Folgesvend() {
     const gemt = detaljeCache.slaaOp(focusId, fokusMedlemmer, manglerBogNummer, erRedaktoer, udgaveKontekst);
     // Redaktøren kan have rettet personen i en anden fane: en gemt detalje over 10 s vises, mens en frisk hentes.
     const forny = !!gemt && detaljeCache.skalFornyes(focusId, fokusMedlemmer, erRedaktoer);
-    setDetailFor(gemt ? { personId: focusId, data: gemt } : null);
-    if (gemt && !forny) return;
     let current = true;
+    // Teksten vises straks; billederne sættes ind, når de lander (R38-23). En fornyelse beholder de viste billeder imens.
+    // Kunne de nye ikke hentes, bliver de viste også stående. Et svar fra en ældre hentning end den viste bruges ikke.
+    let viste: PersonDetailData | null = null;
+    const vis = (data: PersonDetailData) => {
+      viste = data;
+      const gamle = (d: { personId: string; data: PersonDetailData } | null) => (d?.personId === focusId && d.data.media?.length ? d.data.media : null);
+      setDetailFor((foer) => {
+        const beholdt = data.media === null || data.mediaFejl ? gamle(foer) : null;
+        return { personId: focusId, data: beholdt ? { ...data, media: beholdt, mediaFejl: false } : data };
+      });
+      void data.mediaSenere?.then((svar) => {
+        if (!current || viste !== data) return;
+        setDetailFor((nu) => {
+          if (nu?.personId !== focusId || (svar.mediaFejl && gamle(nu))) return nu;
+          return { personId: focusId, data: { ...nu.data, ...svar, mediaSenere: undefined } };
+        });
+      });
+    };
+    if (gemt) vis(gemt); else setDetailFor(null);
+    if (gemt && !forny) return () => { current = false; };
     // Redaktøren får også kladder for medlemmer, gæster ikke kan se (decisions 2026-11-13); et rolleskift henter igen.
     detaljeCache.hent(focusId, fokusMedlemmer, manglerBogNummer, udgaveKontekst, erRedaktoer, { forny }).then(
-      (next) => { if (current) setDetailFor({ personId: focusId, data: next }); },
+      (next) => { if (current) vis(next); },
       (e) => {
         if (!current) return;
         console.warn('[Folgesvend] persondetalje fejlede:', e);
@@ -657,10 +675,18 @@ export default function Folgesvend() {
   // længere et minikort (5b) og henter derfor ikke geo.
   const geoHentRef = useRef(0); // nyeste geo-hentning; kun den afslutter ventetilstanden
   const [geoLoading, setGeoLoading] = useState(false);
+  // Personsiden og besiddelseslisten beder selv om stederne, når kortet er på vej ind på skærmen eller valgt (R38-22).
+  const [geoOensket, setGeoOensket] = useState(false);
+  const bedOmGeo = useCallback(() => setGeoOensket(true), []);
+  // Hentningen fejlede: siden siger det og tilbyder »Prøv igen« i stedet for at påstå, at stederne mangler.
+  const [geoFejl, setGeoFejl] = useState(false);
+  const [geoForsoeg, setGeoForsoeg] = useState(0);
+  const proevGeoIgen = useCallback(() => { geoRequestedRef.current = false; setGeoFejl(false); setGeoForsoeg((n) => n + 1); }, []);
   useEffect(() => {
-    const needsGeo = mode === 'estates' || mode === 'kort' || mode === 'person';
+    const needsGeo = mode === 'kort' || (mode === 'estates' && !!estateId) || (geoOensket && (mode === 'estates' || mode === 'person'));
     if (!needsGeo || !model || geoRequestedRef.current) return;
     geoRequestedRef.current = true;
+    setGeoFejl(false);
     const hent = ++geoHentRef.current;
     // Har modellen punkter med fra før »Prøv igen«, bliver kortet stående, mens de nye hentes.
     setGeoLoading(!model.geo?.points.length);
@@ -668,10 +694,16 @@ export default function Folgesvend() {
     // Svaret hører til den model, det blev hentet for (ikke til en nyere efter log ind/ud eller »Prøv igen«). Et
     // mislykket »Prøv igen« skifter ikke model, og så når svaret stadig frem.
     model.loadGeo()
-      .then((geo) => setModel((m) => (m && m.loadGeo === loadGeo ? { ...m, geo } : m)))
-      .catch((e) => console.warn('[Folgesvend] geo-hentning fejlede — intet kort:', e))
+      .then(({ geo, fejl }) => {
+        setModel((m) => (m && m.loadGeo === loadGeo ? { ...m, geo } : m));
+        if (hent === geoHentRef.current) setGeoFejl(fejl);
+      })
+      .catch((e) => {
+        console.warn('[Folgesvend] geo-hentning fejlede — intet kort:', e);
+        if (hent === geoHentRef.current) setGeoFejl(true);
+      })
       .finally(() => { if (hent === geoHentRef.current) setGeoLoading(false); });
-  }, [mode, model]);
+  }, [mode, model, estateId, geoOensket, geoForsoeg]);
 
   // Modellen hentes igen, når brugeren logger ind eller ud: RLS afgør, hvilke personer (levende)
   // den rummer, og ellers ville fx præsensmurens »Log ind« føre en redaktør til en liste uden
@@ -814,7 +846,7 @@ export default function Folgesvend() {
                   onSlaegt={(s) => goToMode('about', s)}
                   loggetInd={bookmarks.canSave} onLogin={() => setLoginOpen(true)}
                   erBogmaerket={bookmarks.has(focusId)} onToggleBogmaerke={() => saveOrPrompt(focusId)}
-                  geoLoading={geoLoading} meId={meCanon}
+                  geoLoading={geoLoading} geoFejl={geoFejl} onBehovGeo={bedOmGeo} onProevGeoIgen={proevGeoIgen} meId={meCanon}
                   onVisPraesens={erRedaktoer ? () => navigate(pathForMode('praesens', slug), { state: { fokusId: focusId } }) : undefined}
                   redaktionHref={erRedaktoer ? `/redaktion/person/${focusId}` : undefined} />
               ) : !model ? <div style={{ padding: 40, color: T.inkMuted }}>Henter …</div> : (
@@ -831,7 +863,7 @@ export default function Folgesvend() {
             : mode === 'relate' ? <RelateView model={model} relA={relA} relB={relB} meId={meCanon} slug={slug} onVaelg={findSlaegtskab} />
             : mode === 'estates' ? <EstatesView estates={estatesVist} hoererUnder={hoererUnder} estatesFejl={estatesFejl} onRetryEstates={() => { setEstatesFejl(false); setEstates(null); }}
               estateId={estateId} estate={estatesVist?.find((e) => e.id === estateId) ?? ikkeGods.find((e) => e.id === estateId) ?? null} info={estateInfo} ejere={ejere} onRetryEjere={() => setEjereForsoeg((n) => n + 1)}
-              slaegt={findSlaegt(slug) ?? SLAEGTER[0]} geo={model?.geo} geoLoading={geoLoading} onOpen={(id) => { setEstateId(id); navigate(estatePath(id)); }} onPickOwner={visPerson}
+              slaegt={findSlaegt(slug) ?? SLAEGTER[0]} geo={model?.geo} geoLoading={geoLoading} geoFejl={geoFejl} onBehovGeo={bedOmGeo} onProevGeoIgen={proevGeoIgen} onOpen={(id) => { setEstateId(id); navigate(estatePath(id)); }} onPickOwner={visPerson}
               besiddelserHref={pathForMode('estates', slug)} onBesiddelser={() => { setEstateId(null); navigate(pathForMode('estates', slug)); }}
               slaegtensKortHref={pathForMode('kort', slug)} onSlaegtensKort={() => goToMode('kort')} />
             : mode === 'arms' ? <SlaegtensArmsView slug={slug} galleri={vaabenGalleri && vaabenGalleri.grundlag === vaabenGrundlag ? vaabenGalleri.billeder : null} />

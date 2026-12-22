@@ -6,8 +6,10 @@
 // den bruges kun til faktaInput, som sættes ind ved hvert opslag. Kilderne (»Kilde i Aarbogen« for personer uden
 // bogens nummer) hentes for sig og lægges til, så en forhåndshentning ikke er spildt, fordi modellen kræver dem.
 //
-// Kun hele resultater gemmes: et resultat med fejlede fakta (factsError) gives videre, men gemmes ikke, så næste besøg
-// prøver igen. En detalje er højst LEVETID_MS gammel: billedernes signerede adresser har mindst 5 min tilbage, når de
+// Billederne kan komme efter teksten (media: null + mediaSenere, R38-23); de sættes ind i den gemte post, når de lander.
+//
+// Kun hele resultater gemmes: et resultat med fejlede fakta, steder eller billeder gives videre, men gemmes ikke, så næste
+// besøg prøver igen. En detalje er højst LEVETID_MS gammel: billedernes signerede adresser har mindst 5 min tilbage, når de
 // udleveres (media.ts), og <SignedImg> fornyer en udløbet adresse. ryd() glemmer alt, også svar, der er på vej; siden
 // kalder den, når modellen ryddes eller hentes forfra, og når brugeren skifter (Folgesvend). »Prøv igen« behøver den
 // ikke: en fejl gemmes aldrig.
@@ -78,7 +80,16 @@ export function lavPersonDetaljeCache(o: { hent?: Hent; hentKilder?: HentKilder;
     const gen = generation;
     const loefte = hent(id, medlemmer, medKilder, undefined, redaktoer).then((d) => {
       if (gen === generation && medKilder) gem(kildeFaerdige, n, { kilder: d.sources, tid: nu() });
-      if (gen === generation && !d.factsError) gem(faerdige, n, { data: d, tid: nu() });
+      if (gen === generation && !d.factsError && !d.stederUkendt && !d.mediaFejl) {
+        const post = { data: d, tid: nu() };
+        gem(faerdige, n, post);
+        // Kun i netop denne post: er den ryddet eller afløst imens, røres den nye ikke. Samme tid og plads i køen.
+        void d.mediaSenere?.then((svar) => {
+          if (faerdige.get(n) !== post) return;
+          if (svar.mediaFejl) faerdige.delete(n);
+          else faerdige.set(n, { data: { ...d, ...svar, mediaSenere: undefined }, tid: post.tid });
+        });
+      }
       return d;
     }).finally(() => { if (igang.get(n) === loefte) igang.delete(n); });
     igang.set(n, loefte);

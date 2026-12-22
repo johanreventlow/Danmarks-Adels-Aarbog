@@ -70,7 +70,7 @@ const KALD: { tabel: string; fald: string; harData: (m: Model) => boolean | Prom
   { tabel: 'lineage_scheme_entry', fald: 'lineage scheme entries utilgængelige', harData: (m) => m.lineage!.byPerson['1'][0].endsWith(':scheme:6') },
   { tabel: 'lineage_scheme_entry_lineage', fald: 'lineage scheme mapping utilgængelig', harData: (m) => m.lineage!.byPerson['1'][0].endsWith(':scheme:6') },
   { tabel: 'source', fald: 'source utilgængelig', harData: (m) => JSON.stringify(m.sourcesBy).includes('Opdigtet Aarbog') },
-  { tabel: 'estate', fald: 'estate utilgængelig', harData: async (m) => Boolean((await m.loadGeo!()).byEstate['3']) },
+  { tabel: 'estate', fald: 'estate utilgængelig', harData: async (m) => Boolean((await m.loadGeo!()).geo.byEstate['3']) },
   { tabel: 'postmarkering', fald: 'postmarkeringer utilgængelige', harData: (m) => (m.postMarkeringer?.length ?? 0) > 0 },
 ];
 
