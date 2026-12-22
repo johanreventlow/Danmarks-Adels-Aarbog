@@ -42,7 +42,7 @@ describe('PersonFeedCardView', () => {
   // som er knappers tastatur-kontrakt, ikke ankres.
   it('åbner personkortet med klik og Enter på den store profilkontrol', async () => {
     const { onOpen } = renderPersonCard();
-    const profile = screen.getByRole('link', { name: 'Åbn profil for Anna Reventlow' });
+    const profile = screen.getByRole('link', { name: /Anna Reventlow/ });
     const user = userEvent.setup();
 
     expect(profile.getAttribute('href')).toBe('/person/42');
@@ -53,6 +53,16 @@ describe('PersonFeedCardView', () => {
 
     expect(onOpen).toHaveBeenCalledTimes(2);
     expect(onOpen).toHaveBeenLastCalledWith(portrait);
+  });
+
+  it('linkets navn er kortets eget indhold, så en skærmlæser hører citatet og kilden (#820, R38-05)', () => {
+    const citat: Extract<FeedCard, { kind: 'citat' }> = {
+      kind: 'citat', id: 'citat:42', personId: '42', kicker: 'Citat', quote: 'Et opdigtet citat.', source: 'DAA 1939',
+    };
+    render(<PersonFeedCardView card={citat} person={person} media={[]} onOpen={vi.fn()} onSave={vi.fn()} bookmarked={false} />);
+    const navn = screen.getByRole('link', { name: /Anna Reventlow.*Et opdigtet citat\..*DAA 1939/ });
+    expect(navn.getAttribute('aria-label')).toBeNull();
+    expect(screen.queryByRole('link', { name: /^AR/ })).toBeNull(); // forbogstaverne i cirklen læses ikke op
   });
 
   it('åbner lightboxen fra et billede uden at navigere til personen', () => {
@@ -99,7 +109,7 @@ describe('PersonFeedCardView', () => {
     };
     render(<FeedCardView card={arkiv} person={person} media={[]} onOpen={vi.fn()} onSave={vi.fn()} bookmarked={false} />);
 
-    expect(screen.getByRole('link', { name: 'Åbn profil for Anna Reventlow' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Anna Reventlow/ })).toBeTruthy();
     expect(screen.getByText('Arkivfund')).toBeTruthy();
     expect(screen.getByText('Arvede godset i 1764.')).toBeTruthy();
     expect(screen.getByText('1764')).toBeTruthy();
@@ -149,6 +159,6 @@ describe('PersonFeedCardView', () => {
     expect(screen.getByText('Nævnt i Aarbogen')).toBeTruthy();
     expect(screen.getByText('Barn af Conrad Reventlow og Anna Margrethe Gabel')).toBeTruthy();
     expect(screen.queryByText(/§/)).toBeNull();
-    expect(screen.getByRole('link', { name: 'Åbn profil for Sophie Reventlow' }).textContent).not.toMatch(/kun et navn|siger ikke mere/i);
+    expect(screen.getByRole('link', { name: /Sophie Reventlow/ }).textContent).not.toMatch(/kun et navn|siger ikke mere/i);
   });
 });

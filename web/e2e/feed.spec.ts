@@ -128,12 +128,11 @@ test('hovedsiden uddeler alle forsideværdige blade ved rulning og uden huller i
   }
 
   // Hver forsideværdig person har præcis ét kort (krav 6), og ingen andre har et; rækkefølgen er tilfældig pr. besøg.
-  const profiler = feed.getByRole('link', { name: /^Åbn profil for / });
+  // Linkets navn er kortets indhold (#820, R38-05), så personen findes på navnet i det.
+  const profiler = feed.locator('a[href^="/person/"]');
   await expect(profiler).toHaveCount(MED_KORT.length);
-  const navne = (await profiler.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent ?? '')))
-    .map((n) => n.replace(/^Åbn profil for /, ''));
-  expect([...navne].sort()).toEqual([...MED_KORT].sort());
-  for (const navn of UDEN_KORT) await expect(feed.getByRole('link', { name: `Åbn profil for ${navn}` })).toHaveCount(0);
+  for (const navn of MED_KORT) await expect(feed.getByRole('link', { name: navn })).toHaveCount(1);
+  for (const navn of UDEN_KORT) await expect(feed.getByRole('link', { name: navn })).toHaveCount(0);
 
   // De sparsomme personer samles i registeret i stedet for egne blade; ingen »Nævnt i Aarbogen« og ingen §-placering.
   await expect(feed.getByText(`${UDEN_KORT.length} personer i registeret uden eget blad`)).toBeVisible();
