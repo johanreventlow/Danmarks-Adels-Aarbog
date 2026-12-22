@@ -16,13 +16,15 @@ const FORBEHOLD_VIST: Record<string, string> = {
   aft: 'efter', eft: 'efter', efter: 'efter', bef: 'før', før: 'før', senest: 'senest', tidligst: 'tidligst',
 };
 
-// Dag, måned og år hver for sig; null, når måneden er ukendt, eller dagen ikke findes i kalenderen.
-function dato(dag: string | null, maaned: string | number | null, aar: string): string | null {
+// Dag, måned og år hver for sig; null, når måneden er ukendt, eller dagen ikke findes i kalenderen. Uden år gælder
+// skudårets kalender, for 29. februar kan være rigtig.
+function dato(dag: string | null, maaned: string | number | null, aar: string | null): string | null {
   if (maaned == null) return aar;
   const m = typeof maaned === 'number' ? maaned : maanedNummer(maaned);
   if (m == null || m < 1 || m > 12) return null;
   if (dag == null) return `${MAANED_KORT[m - 1]} ${aar}`;
-  return gyldigDag(Number(aar), m, Number(dag)) ? `${Number(dag)}. ${MAANED_KORT[m - 1]} ${aar}` : null;
+  if (!gyldigDag(aar == null ? 4 : Number(aar), m, Number(dag))) return null;
+  return `${Number(dag)}. ${MAANED_KORT[m - 1]}${aar == null ? '' : ` ${aar}`}`;
 }
 
 const KERNER: readonly [RegExp, (m: RegExpExecArray) => string | null][] = [
@@ -32,6 +34,7 @@ const KERNER: readonly [RegExp, (m: RegExpExecArray) => string | null][] = [
   [/^(\d{4}) ?\( ?(\p{L}+)\.? ?\)$/u, (m) => dato(null, m[2], m[1])],
   [/^(\p{L}+)\.? ?(\d{4})$/u, (m) => dato(null, m[1], m[2])],
   [/^(\d{4})$/u, (m) => dato(null, null, m[1])],
+  [/^(\d{1,2})\.? ?(\p{L}+)\.?$/u, (m) => dato(m[1], m[2], null)],
 ];
 
 function helDato(tekst: string): string | null {

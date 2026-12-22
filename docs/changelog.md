@@ -18,6 +18,8 @@ PR #797. Ingen databaseændring.
 - Datoer, der kan læses sikkert, vises ens i fakta og leveår på web og mobil; databasen er uændret (`docs/decisions.md`
   2026-12-22; målt på 914 personer efter sammenlægning (1.726 personrækker): 899 af 5.847 påstande vises anderledes, heraf 12
   kun i mellemrum, 0 afvigende; linjer, ✓ og »skriver« talt over tre visninger pr. person, ingen ✓ tabt).
+- Tilføjet: datoer uden årstal vises også ens (»11 Juni« → »11. juni«; 65 på siden), og kortet opløser »s.d.« og »s.å.« fra
+  samme læsning af fødsel og død som personsiden.
 
 ## 2026-12-22 — Fortryd af store ændringer er hurtigere (#694, i prod)
 
