@@ -324,7 +324,7 @@ test('to felter på et billede er én handling: begge skrivekald bærer samme n�
   expect(anden).toBe(foerste);
   // Handlingen har flere sæt, så kvitteringen lover ikke »Fortryd« fra ét af dem.
   await expect(kvittering(page)).not.toHaveText('');
-  // Et opslag ville starte sammen med kvitteringen; giv det tid til at nå frem og tegne knappen, før fraværet påstås.
+  // Et opslag starter lige efter kvitteringen. Ventetiden gør et forkert opslag sandsynligt at se, men beviser ikke fraværet.
   await page.waitForTimeout(1000);
   expect(mock.kald.filter((k) => k.endsWith('rpc/red_min_handling'))).toEqual([]);
   await expect(kvittering(page).getByRole('button', { name: 'Fortryd', exact: true })).toHaveCount(0);

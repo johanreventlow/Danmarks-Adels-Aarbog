@@ -34,9 +34,12 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
   opslaget én gang til, hvis det fejler, og derefter står der »Prøv igen«. En fortrydelse i øvetilstand erstatter heller
   ikke den kvittering.
 - **Et svar, der ikke er kommet efter 30 sekunder,** behandles som tabt: for de fleste ændringer slås der op, om den blev
-  gemt. Kaldet afbrydes ikke. Undtaget er handlinger i flere trin (upload, erstat fil, udrensning og tekstpublicering med
-  dens fortrydelse), hvor redaktøren bedes se efter selv, og fuld personsletning, som har sin egen fejlhåndtering uden
-  opslag.
+  gemt. Det gælder også kvalitetsarkets OCR-rettelse. Kaldet afbrydes ikke. Undtaget er bl.a. handlinger i flere trin
+  (upload, erstat fil, udrensning og tekstpublicering med dens fortrydelse), hvor redaktøren bedes se efter selv, og fuld
+  personsletning og identitetsafgørelsen af en kildepost, som har deres egen fejlhåndtering uden opslag.
+- **En gemt ændring kaldes aldrig en fejl.** Er den fundet, men svaret tabt, hedder vinduet »Ændringen er gemt«, og
+  formularen lukkes, så det samme ikke gemmes to gange. Er udfaldet ukendt, hedder det »Vi ved ikke, om ændringen er
+  gemt«, og teksten bliver stående.
 - **Ved logout midt i en handling** står der kun »Ændringen er ikke gemt«, når intet skrivekald er sendt; ellers »Se efter,
   om ændringen er gemt«.
 - En publicering uden linjer hedder »Publicerede N personer«, og en tekst, der er taget ned, kaldes aldrig publiceret.
