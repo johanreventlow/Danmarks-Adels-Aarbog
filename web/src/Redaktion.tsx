@@ -557,6 +557,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const [foraeldet, setForaeldet] = useState<string | null>(null);
   // Slægts/linje-narrativ kunne ikke hentes (review 37 W3): vises som fejl, ikke som »ingen tekst endnu«.
   const [narrativFejl, setNarrativFejl] = useState<string | null>(null);
+  const [fortrudtKilde, setFortrudtKilde] = useState<number | null>(null); // udgave, en fortrydelse har slettet
   // Review 37 W1: hvad redaktøren har valgt LIGE NU (det faktiske valg i state, også når /redaktion
   // auto-vælger første person uden at ændre URL'en). En skrivning, der blev startet for person A, må
   // ikke genindlæse A under B's navn, når den afsluttes.
@@ -1359,6 +1360,18 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slaegtSubjekt?.type, slaegtSubjekt?.id, loadNarrativer]);
 
+  // Er den valgte udgave fortrudt, hentes teksten igen. Med ugemt tekst spørges der først; bliver redaktøren, står teksten,
+  // og editoren forklarer, hvorfor den ikke kan gemmes.
+  const udgaveFortrudt = fortrudtKilde !== null && aktivSourceId === fortrudtKilde;
+  useEffect(() => {
+    if (!udgaveFortrudt || !slaegtSubjekt) return;
+    const { type, id } = slaegtSubjekt;
+    const sted = valgtRef.current.recordId;
+    forladSikkert(() => { if (valgtRef.current.recordId === sted) loadNarrativer(type, id); }, 'narrativ');
+    // Kun en ny fortrydelse (eller valget af den fortrudte udgave) udløser det; samme emne må ikke spørge igen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fortrudtKilde, aktivSourceId]);
+
   // Objekt-foto (Slice 0h): estate/arms er de eneste generiske entiteter med et materiale-galleri
   // (jf. renderGenericEditor). Genbruger person-editorens media/mediaPick/mediaForm-state — de to
   // render-stier er gensidigt udelukkende via `entity`, så der er ingen race på delt state.
@@ -1477,7 +1490,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // Slægtens/linjens tekst. Felterne er låst imens, så det sendte er det, der står i dem; det bliver den nye startværdi.
   const narrativHentningRef = useRef(0); // et ældre svar må ikke vise teksten fra før det seneste gem
   const gemNarrativ = async (subjekt: { type: string; id: number | string }) => {
-    if (narrativGemmerRef.current) return;
+    // En fortrudt udgave findes ikke længere: databasen ville afvise kilde-id'et.
+    if (narrativGemmerRef.current || udgaveFortrudt) return;
     const gen = narrativGenRef.current;
     const sendt = narrativUdkast;
     const noegle = `narrativ:tekst:${subjekt.type}:${subjekt.id}:${aktivSourceId}`;
@@ -1724,6 +1738,16 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       try {
         personer = await fetchRedaktionPersoner();
         setPersons(personer);
+      } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
+    }
+    // En fortrudt »Ny udgave« har slettet en kilde. Udgave-listen er global, så den hentes uanset, hvor man står.
+    if (s.handling === 'red_opret_kilde') {
+      try {
+        const nye = await fetchSources();
+        const vaek = sources.find((x) => !nye.some((y) => y.id === x.id));
+        setSources(nye);
+        setKildelisteFejl(false);
+        if (vaek) setFortrudtKilde(vaek.id);
       } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
     }
     const { entity: ent, recordId: id } = valgtRef.current;
@@ -2638,6 +2662,12 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
             <div onClick={() => setNyUdgave((u) => u ?? { titel: '', udgave: '', aar: '' })} style={{ fontSize: 12.5, padding: '4px 10px', borderRadius: 7, cursor: 'pointer', border: '1px dashed rgba(34,31,26,.3)', color: T.inkMuted }}>+ Ny udgave</div>
           </div>
 
+          {udgaveFortrudt && (
+            <div role="alert" style={{ ...annoBox, marginBottom: 10, fontSize: 12.5, color: T.danger }}>
+              Udgaven er fortrudt og findes ikke længere. Teksten kan ikke gemmes her; kopiér den, før du vælger en anden udgave.
+            </div>
+          )}
+
           {/* Ny udgave: vælg eksisterende kilde subjektet ikke har endnu, ELLER opret en ny DAA-udgave */}
           {nyUdgave != null && (
             <div style={{ ...annoBox, marginBottom: 10, padding: '10px 11px', display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -2687,7 +2717,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
               side <input value={narrativUdkast.side} onChange={(e) => setNarrativUdkast((u) => ({ ...u, side: e.target.value }))} placeholder="fx 209-211" style={{ fontSize: 12, padding: '4px 7px', border: '1px solid rgba(34,31,26,.16)', borderRadius: 6, background: '#fff', color: T.inkSecondary, outline: 'none', width: 78 }} />
             </label>
             <div style={{ flex: 1 }} />
-            <div onClick={() => { void gemNarrativ(subjekt); }} aria-disabled={narrativGemmer} style={{ fontSize: 13, fontWeight: 600, color: T.inkOnInverse, background: T.success, borderRadius: 7, padding: '8px 13px', cursor: narrativGemmer ? 'default' : 'pointer', opacity: narrativGemmer ? 0.45 : 1 }}>Gem narrativ</div>
+            <div onClick={() => { void gemNarrativ(subjekt); }} aria-disabled={narrativGemmer || udgaveFortrudt} style={{ fontSize: 13, fontWeight: 600, color: T.inkOnInverse, background: T.success, borderRadius: 7, padding: '8px 13px', cursor: narrativGemmer || udgaveFortrudt ? 'default' : 'pointer', opacity: narrativGemmer || udgaveFortrudt ? 0.45 : 1 }}>Gem narrativ</div>
           </div>
           </fieldset>
         </div>

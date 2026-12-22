@@ -527,3 +527,95 @@ test('sen_kvittering_beholder_sin_post: A svarer efter en skrivning på B: »Se 
   fireEvent.click(kvittering().getByRole('button', { name: 'Se historik' }));
   await waitFor(() => expect(window.location.pathname).toBe('/redaktion/person/-1'));
 });
+
+// Fortrydes »Ny udgave«, må den slettede udgave hverken stå som valgt fane, tilbydes eller sendes med et gem (#552).
+describe('»Fortryd« efter »Ny udgave«', () => {
+  const NY = 900050;
+  const kilde = (id: number, udgave: string) => ({ id, titel: 'Opdigtet bog', udgave, slags: 'DAA-udgave', aar: 1901 });
+  const faste = [kilde(7, 'Udgave A'), kilde(8, 'Udgave B'), kilde(9, 'Udgave C')];
+  const udgave = (sourceId: number, navn: string, tekst: string) => ({ id: sourceId, sourceId, udgave: navn, sourceTitel: null, tekst, privat: false, side: null });
+  let kilder = faste;
+  const tekstfelt = () => document.querySelector('textarea') as HTMLTextAreaElement;
+  const faneVaek = () => screen.queryByText('Nyudg · ny');
+  const gemteKilder = () => kald('red_upsert_narrativ').map((c) => (c[1] as { p_source_id: number }).p_source_id);
+
+  beforeEach(() => {
+    kilder = faste;
+    mocks.fetchSources.mockImplementation(async () => kilder);
+    mocks.fetchLineages.mockResolvedValue([{ id: -3, kode: 'I', navn: 'Eksempellinje' }, { id: -4, kode: 'II', navn: 'Prøvelinje' }]);
+    mocks.fetchNarrativer.mockResolvedValue([udgave(7, 'Udgave A', 'Første tekst'), udgave(8, 'Udgave B', 'Anden tekst')]);
+    opslag = [fundet(privatSaet({ handling: 'red_opret_kilde', poster: [], antal_poster: 0 }))];
+    skriv.red_opret_kilde = () => { kilder = [...faste, kilde(NY, 'Nyudg')]; return ok(NY); };
+    skriv.red_fortryd_change_set = () => { kilder = faste; return ok(); };
+  });
+
+  const opretUdgaven = async (sti: string) => {
+    window.history.pushState(null, '', sti);
+    render(<Redaktion />);
+    await live();
+    fireEvent.click(await screen.findByText('+ Ny udgave'));
+    fireEvent.change(screen.getByPlaceholderText('Titel'), { target: { value: 'Opdigtet udgave' } });
+    fireEvent.click(screen.getByText('Opret', { exact: true }));
+    await screen.findByText('Nyudg · ny');
+    await waitFor(() => expect(fortrydKnap()).not.toBeNull());
+  };
+  const fortryd = async () => {
+    fireEvent.click(fortrydKnap()!);
+    await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
+    await ro();
+  };
+
+  test.each([['linje', '/redaktion/slaegt/-3'], ['Generelt', '/redaktion/slaegt/generelt']])(
+    'udgave_fortrudt (%s): fanen er væk, udgaven tilbydes ikke, og et gem sender ikke det slettede id', async (_n, sti) => {
+      await opretUdgaven(sti);
+      await fortryd();
+      expect(faneVaek()).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Bliv' })).toBeNull();
+      expect(tekstfelt().value).toBe('Første tekst');
+      fireEvent.click(screen.getByText('+ Ny udgave'));
+      expect(screen.queryByText('Nyudg')).toBeNull();
+      fireEvent.change(tekstfelt(), { target: { value: 'Rettet tekst' } });
+      fireEvent.click(screen.getByText('Gem narrativ'));
+      await waitFor(() => expect(gemteKilder()).toHaveLength(1));
+      expect(gemteKilder()).toEqual([7]);
+    });
+
+  test('udgave_fortrudt med ugemt tekst: der spørges; »Bliv« bevarer teksten, forklarer og gemmer ikke', async () => {
+    await opretUdgaven('/redaktion/slaegt/-3');
+    fireEvent.change(tekstfelt(), { target: { value: 'Ugemt tekst' } });
+    await fortryd();
+    fireEvent.click(await screen.findByRole('button', { name: 'Bliv' }));
+    await ro();
+    expect(tekstfelt().value).toBe('Ugemt tekst');
+    expect(screen.getByRole('alert').textContent).toMatch(/Udgaven er fortrudt/);
+    fireEvent.click(screen.getByText('Gem narrativ'));
+    await ro();
+    expect(gemteKilder()).toEqual([]);
+  });
+
+  test('udgave_fortrudt med ugemt tekst: »Forlad uden at gemme« fjerner fanen', async () => {
+    await opretUdgaven('/redaktion/slaegt/-3');
+    fireEvent.change(tekstfelt(), { target: { value: 'Ugemt tekst' } });
+    await fortryd();
+    fireEvent.click(await screen.findByRole('button', { name: 'Forlad uden at gemme' }));
+    await ro();
+    expect(faneVaek()).toBeNull();
+    expect(tekstfelt().value).toBe('Første tekst');
+    expect(screen.queryByText(/Udgaven er fortrudt/)).toBeNull();
+  });
+
+  test('udgave_fortrudt fra en anden linje: intet spørgsmål, tekst og valgt udgave urørt', async () => {
+    await opretUdgaven('/redaktion/slaegt/-3');
+    await act(async () => { navigate('/redaktion/slaegt/-4'); });
+    await ro();
+    fireEvent.click(await screen.findByText('Udgave B'));
+    fireEvent.change(tekstfelt(), { target: { value: 'Ugemt på B' } });
+    mocks.fetchNarrativer.mockClear();
+    await fortryd();
+    expect(screen.queryByRole('button', { name: 'Bliv' })).toBeNull();
+    expect(tekstfelt().value).toBe('Ugemt på B');
+    expect(mocks.fetchNarrativer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Gem narrativ'));
+    await waitFor(() => expect(gemteKilder()).toEqual([8]));
+  });
+});
