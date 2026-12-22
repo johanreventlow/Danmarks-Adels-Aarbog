@@ -53,6 +53,9 @@ gæst og medlem før og efter blokkene: hele rækken i 12 af dem, id'erne i `med
 
 ## Udrulning
 
+Runbook: [2026-12-22-adgangsregel-622-ddl](../../runbooks/2026-12-22-adgangsregel-622-ddl.md). Scriptet kører punkt 3 og stopper ved den
+mindste forskel i, hvad en gæst ser.
+
 1. Backup uden for repoet og projektejerens ja.
 2. Læsende kontrol: krop, ejer, adgang og indstillinger for de tre funktioner i prod er de samme som i main.
 3. I én transaktion: de tre DO-blokke `adgangsregel_622_person`, `review37_s3_tom_familie` og `adgangsregel_622_entitet` fra `db-rls.sql`,
