@@ -94,8 +94,8 @@ export const RED_PERSONER = [
 ];
 export const RED_KILDE = { id: -1, slags: 'DAA-udgave', titel: 'Eksempel-aarbogen', udgave: 'DAA Eksempel 1900', aar: 1900, ekstern: null };
 
-// Person -1: dødsfaktum med to oplysninger (bogens og redaktørens egen), tre embeder (bogens, redaktionens egen påstand og
-// ét helt uden påstand) og ét billede. Det, en prøve kan slette, har positive id'er: skriveren afviser negative.
+// Person -1: dødsfaktum med to oplysninger (bogens og redaktørens egen), to embeder (bogens og redaktørens eget med en
+// foranderlig påstand) og ét billede. Det, en prøve kan slette, har positive id'er: skriveren afviser negative.
 const FAKTA = [
   { id: 90011, faktatype: 'død', subjekt_type: 'person', subjekt_id: -1, sted_id: 9101, place: { navn: 'Eksempel-kirken' } },
   { id: 900011, faktatype: 'død', subjekt_type: 'person', subjekt_id: 900001, sted_id: null, place: null },
@@ -113,7 +113,7 @@ const PAASTANDE = [
 ];
 const KONKLUSIONER = [
   { target_type: 'fact', target_id: 90011, valgt_assertion_id: -111, status: 'afklaret' },
-  { target_type: 'fact', target_id: 900011, valgt_assertion_id: 900111, status: 'afklaret' },
+  { target_type: 'fact', target_id: 900011, valgt_assertion_id: 900112, status: 'afklaret' },
 ];
 const CITATIONER = [
   { assertion_id: -111, source_id: -1, side: '12', side_trykt: '12', citat_tekst: null, citat_dato: null, kvalitet: 'primær', source: { titel: RED_KILDE.titel, udgave: RED_KILDE.udgave, slags: RED_KILDE.slags } },
@@ -142,7 +142,7 @@ type RedSted = {
 };
 export const redSteder = (): RedSted[] => [
   { id: 900061, navn: 'Eksempel-lunden', type: null, parent_id: null, lat: null, lon: null, koord_kilde: null, koord_sikkerhed: null, wikidata_qid: null, fakta: 0, godser: 0, godssted_for: [], laast_7b: false },
-  { id: 900062, navn: 'Eksempelby', type: null, parent_id: null, lat: 55.1, lon: 10.2, koord_kilde: 'redaktionen', koord_sikkerhed: 'sikker', wikidata_qid: null, fakta: 1, godser: 0, godssted_for: [], laast_7b: false },
+  { id: 900062, navn: 'Eksempelby', type: null, parent_id: null, lat: 55.1, lon: 10.2, koord_kilde: 'redaktoer', koord_sikkerhed: 'sikker', wikidata_qid: null, fakta: 1, godser: 0, godssted_for: [], laast_7b: false },
 ];
 
 // Kendte tabeller; alle andre læsninger er »ukendte« og afvises. En tom liste er et bevidst svar: »findes ikke for personen«.
@@ -233,7 +233,7 @@ export async function mockRedaktion(page: Page): Promise<RedMock> {
       saet: nyesteFoerst(gemte.filter((g) => g.saet.poster.some((p) => p.type === b.p_type && p.id === b.p_id))),
       naeste_foer_id: null,
     }),
-    red_relation_oprindelse: (b) => (b.p_relation_ids as number[]).map((id) => ({ relation_id: id, oprindelse: oprindelse(id) })),
+    red_relation_oprindelse: (b) => (b.p_relation_ids as number[]).filter((id) => RELATIONER.some((r) => r.id === id)).map((id) => ({ relation_id: id, oprindelse: oprindelse(id) })),
     red_kortredaktoer_liste: () => ({ steder: mock.steder, godser: [] }),
     red_sted_brug: (b) => {
       const sted = mock.steder.find((s) => s.id === b.p_place_id);

@@ -43,12 +43,13 @@ function noegler(mock: RedMock): string[] {
 
 // Ændringssæt, som red_min_handling og red_historik svarer med (kontrakten: antal_linjer, poster uden slettede poster).
 const saet = (id: number, handling: string | null, over: Partial<HistorikSaet> = {}): HistorikSaet => ({
-  id, tidspunkt: '2026-01-02T10:00:00Z', aktoer: 'Eksempelredaktør', operation: handling ?? 'red_fortryd_change_set', handling,
+  id, tidspunkt: '2026-01-02T10:00:00Z', aktoer: 'Eksempelredaktør', operation: handling ?? 'fortryd', handling,
   reverteret_af: null, reverterer_id: null, antal_poster: 1, poster: [{ type: 'person', id: 900001, navn: 'Eksempel Nielsen' }],
-  linjer: [{ slags: 'oplysning', op: 'UPDATE', om: 'død', modpart: null, felt: 'død', foer: '1780', efter: '1782' }],
-  antal_linjer: 1, tekstpublicering: [], ...over,
+  // En fortrydelses eget sæt (uden handling) har ingen hændelser og derfor ingen linjer.
+  linjer: handling === null ? [] : [{ slags: 'oplysning', op: 'UPDATE', om: 'død', modpart: null, felt: 'død', foer: '1780', efter: '1782' }],
+  antal_linjer: handling === null ? 0 : 1, tekstpublicering: [], ...over,
 });
-const tilladRetDoed = (mock: RedMock) => { mock.tillad.red_edit_oplysning = () => ({ body: { ny_assertion_id: 900113, citation_id: null }, saet: saet(900501, 'red_edit_oplysning') }); };
+const tilladRetDoed = (mock: RedMock) => { mock.tillad.red_edit_oplysning = () => ({ body: { ny_assertion_id: 900113, citation_id: 900301 }, saet: saet(900501, 'red_edit_oplysning') }); };
 const tilladFortryd = (mock: RedMock, fortrudt: HistorikSaet) => {
   mock.tillad.red_fortryd_change_set = () => ({
     body: { reversal_change_set: 900599, divergenser: 0 },
@@ -57,6 +58,8 @@ const tilladFortryd = (mock: RedMock, fortrudt: HistorikSaet) => {
 };
 async function retDoed(page: Page, fra: string, til: string): Promise<Locator> {
   await doedeKort(page).click();
+  // Kun en rettelse af den gældende påstand giver historiklinjen »1780 → 1782«.
+  await expect(oplysningsraekke(page, fra).getByText('konklusion', { exact: true })).toBeVisible();
   await oplysningsraekke(page, fra).getByTitle('Redigér').click();
   const form = page.getByRole('group', { name: 'Redigér oplysning' });
   await form.getByPlaceholder('Værdi').fill(til);
@@ -270,7 +273,8 @@ test('»Træk tilbage« på redaktionens eget ejerforhold: spørger først, »An
   ingenSkrivning(mock);
 
   mock.tillad.red_slet_relation = () => ({ saet: saet(900502, 'red_slet_relation', {
-    linjer: [{ slags: 'relation', op: 'DELETE', om: 'ejer', modpart: 'Eksempelgård', felt: 'ejer', foer: '1740-1750', efter: null }],
+    linjer: [{ slags: 'relation', op: 'DELETE', om: 'ejer', modpart: 'Eksempelgård', felt: 'ejer', foer: 'Eksempelgård', efter: null }],
+    antal_poster: 2, poster: [{ type: 'estate', id: 900031, navn: 'Eksempelgård' }, { type: 'person', id: 900001, navn: 'Eksempel Nielsen' }],
   }) });
   await traek.click();
   await dialog.getByRole('button', { name: 'Træk tilbage' }).click();
@@ -298,7 +302,18 @@ test('»Se historik« i kvitteringen efter et personskift går til den person, d
 
 test('to felter på et billede er én handling: begge skrivekald bærer samme nøgle', async ({ page }) => {
   const mock = await aabnPerson(page, 900001);
-  mock.tillad.red_upsert_fakta = () => ({ body: { fact_id: 900901, assertion_id: 900902, citation_id: null, conclusion_id: 900903 } });
+  // Hvert kald får sit eget sæt, som i databasen: blev der slået op, ville der være noget at tilbyde »Fortryd« på.
+  let nr = 0;
+  mock.tillad.red_upsert_fakta = (b) => {
+    nr++;
+    return {
+      body: { fact_id: 900900 + nr, assertion_id: 900910 + nr, citation_id: 900920 + nr, conclusion_id: 900930 + nr },
+      saet: saet(900503 + nr * 10, 'red_upsert_fakta', {
+        poster: [{ type: 'media', id: 900051, navn: 'Eksempelmaleri' }],
+        linjer: [{ slags: 'oplysning', op: 'INSERT', om: String(b.p_faktatype), modpart: null, felt: String(b.p_faktatype), foer: null, efter: null }],
+      }),
+    };
+  };
   await page.getByRole('img', { name: 'Eksempelmaleri' }).first().click();
   await page.getByLabel('Beskrivelse', { exact: true }).fill('Eksempel på en beskrivelse');
   await page.getByLabel('Alt-tekst', { exact: true }).fill('Eksempel på en alt-tekst');
@@ -309,6 +324,9 @@ test('to felter på et billede er én handling: begge skrivekald bærer samme n�
   expect(anden).toBe(foerste);
   // Handlingen har flere sæt, så kvitteringen lover ikke »Fortryd« fra ét af dem.
   await expect(kvittering(page)).not.toHaveText('');
+  // Et opslag ville starte sammen med kvitteringen; giv det tid til at nå frem og tegne knappen, før fraværet påstås.
+  await page.waitForTimeout(1000);
+  expect(mock.kald.filter((k) => k.endsWith('rpc/red_min_handling'))).toEqual([]);
   await expect(kvittering(page).getByRole('button', { name: 'Fortryd', exact: true })).toHaveCount(0);
   expect(mock.ukendte).toEqual([]);
 });
@@ -318,14 +336,14 @@ test('»Slet sted…« → »Fortryd«: kvitteringen fortryder netop det sæt, d
   // Det slettede sted står ikke i sættets poster (kontrakten): sættet rører ingen post, der findes.
   const slettet = saet(900503, 'red_slet_sted', {
     antal_poster: 0, poster: [],
-    linjer: [{ slags: 'sted', op: 'DELETE', om: null, modpart: null, felt: 'navn', foer: 'Eksempel-lunden', efter: null }],
+    linjer: [{ slags: 'sted', op: 'DELETE', om: null, modpart: null, felt: 'tekst', foer: null, efter: null }],
   });
   mock.tillad.red_slet_sted = () => {
     const sted = mock.steder;
     mock.steder = sted.filter((s) => s.id !== 900061);
     mock.tillad.red_fortryd_change_set = () => {
       mock.steder = sted;
-      return { body: { reversal_change_set: 900599, divergenser: 0 }, saet: saet(900599, null, { reverterer_id: 900503, antal_poster: 0, poster: [] }) };
+      return { body: { reversal_change_set: 900599, divergenser: 0 }, saet: saet(900599, null, { reverterer_id: 900503, poster: [{ type: 'place', id: 900061, navn: 'Eksempel-lunden' }] }) };
     };
     return { body: { id: 900061, navneformer: 0 }, saet: slettet };
   };
