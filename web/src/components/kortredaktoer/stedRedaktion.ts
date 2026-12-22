@@ -14,7 +14,8 @@ export function vaelgFortrydPost(foer: HistPost[], efter: HistPost[]): HistPost 
   const foerIds = new Set(foer.map((post) => post.id));
   const nyesteFoer = Math.max(-Infinity, ...foer.map((post) => tidIMikrosekunder(post.createdAt)));
   const kandidater = efter.filter((post) => (
-    !foerIds.has(post.id) && post.operation === 'steder' && tidIMikrosekunder(post.createdAt) > nyesteFoer
+    !foerIds.has(post.id) && (post.operation === 'steder' || post.operation === 'red_slet_sted') // #746: sletningen har egen operation
+      && tidIMikrosekunder(post.createdAt) > nyesteFoer
   ));
   return kandidater.length === 1 && kandidater[0].canReverse === true ? kandidater[0] : null;
 }

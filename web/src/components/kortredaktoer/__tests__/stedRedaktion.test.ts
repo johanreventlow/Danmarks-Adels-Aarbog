@@ -208,9 +208,11 @@ describe('vaelgFortrydPost', () => {
   const tidlig = post(12, 'steder', '2026-01-01T10:00:00.001+01:00');
   const fortrudt = post(13, 'steder', '2026-01-01T10:06:00Z', true);
   const ligetid = post(14, 'steder', '2026-01-01T11:00:00+01:00');
+  const sletning = post(18, 'red_slet_sted', '2026-01-01T10:05:00Z');
 
   it.each([
     ['én ny stedpost', [ny, gammel], ny],
+    ['en sletning af stedet (#746)', [sletning, gammel], sletning],
     ['en anden operation samtidig', [anden, ny, gammel], ny],
     ['to nye stedposter', [samtidig, ny, gammel], null],
     ['en post fra før udgangspunktet', [tidlig, gammel], null],
