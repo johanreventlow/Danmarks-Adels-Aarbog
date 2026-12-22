@@ -16,7 +16,7 @@ const punkt = (o: Partial<GeoPoint>): GeoPoint => ({
 function sted(punkter: GeoPoint[], o: Partial<KortStedSamlet> = {}): KortStedSamlet {
   return {
     noegle: '56.10000,10.10000', lat: 56.1, lon: 10.1, navn: 'Købstad', ogsaa: [], lag: ['foedsel'],
-    antal: punkter.length, omtrentlig: 'ingen', punkter, originaler: punkter, ...o,
+    antal: punkter.length, antalPr: { personer: punkter.length, vielser: 0, godser: 0 }, omtrentlig: 'ingen', punkter, originaler: punkter, ...o,
   } as KortStedSamlet;
 }
 
