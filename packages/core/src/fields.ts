@@ -27,9 +27,9 @@ export function aarSpaend(s: string | null | undefined): [number, number] | null
 // Forbeholdet er det sidste forbeholdsord foran årstallet (»kort før 1761« → »før 1761«, »† efter 17. jan. 1670« →
 // »efter 1670«). »var † 1616« betyder død senest 1616 og vises som bogens eget »senest«. TNG's engelske ord (ABT, AFT,
 // BEF) og de øvrige ca.-former skrives som i faktafelterne, også når visDato ikke kan læse resten af teksten.
-export const FORBEHOLD = /(?:^|[\s(])(o\.|ca\.|omkr\.|omkring|circa|abt|aft|bef|eft\.|efter|før|senest|tidligst|formentlig|vist ?nok|var †|var død)(?=\s|$)/gi;
+export const FORBEHOLD = /(?:^|[\s(])(o\.|ca\.|omkr\.|omkring|circa|abt\.?|aft\.?|bef\.?|eft\.|efter|før|senest|tidligst|formentlig|vist ?nok|var †|var død)(?=\s|$)/gi;
 const FORBEHOLD_SOM: Record<string, string> = {
-  'o.': 'ca.', 'omkr.': 'ca.', omkring: 'ca.', circa: 'ca.', abt: 'ca.', 'eft.': 'efter', aft: 'efter', bef: 'før',
+  'o.': 'ca.', 'omkr.': 'ca.', omkring: 'ca.', circa: 'ca.', abt: 'ca.', 'abt.': 'ca.', 'eft.': 'efter', aft: 'efter', 'aft.': 'efter', bef: 'før', 'bef.': 'før',
   'var †': 'senest', 'var død': 'senest',
 };
 export function kortLivsdato(tekst: string): string {

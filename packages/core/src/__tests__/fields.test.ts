@@ -149,6 +149,11 @@ describe('kortLivsdato — årstal med bogens forbehold', () => {
     expect(kortLivsdato('omkring 1767 (?)')).toBe('ca. 1767?');
     expect(kortLivsdato('o. 1500 (?)')).toBe('ca. 1500?');
   });
+  test('forbehold skrevet med punktum bevares', () => {
+    expect(kortLivsdato('AFT. 1767 i Kiel')).toBe('efter 1767');
+    expect(kortLivsdato('BEF. 1767/68')).toBe('før 1767/68');
+    expect(kortLivsdato('abt. 1767 (?)')).toBe('ca. 1767?');
+  });
   test('forbehold om dagen, ikke året, giver rent årstal', () => {
     expect(kortLivsdato('† 1496, før 10. okt.')).toBe('1496');
     expect(kortLivsdato('† før 1261 (22. aug.)')).toBe('før 1261');
