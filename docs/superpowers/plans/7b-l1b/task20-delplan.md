@@ -559,6 +559,11 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   3. **Slå begge vagter til** (`GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET`), når DDL'en fra `fix/7b-l1b-rester` er i prod; `--rygrad --apply` må ikke køres uden den.
   4. **Profilerne:** fase 1 med `--rygrad-profil` og `--relationspersona-profil`, og begge registreret i `private.reimport_writer_profile` (ceremoni, ingen DDL) før `red_create_import`.
   5. **Relationspersonaernes manifest** bygges med `byg_relationspersona_manifest.py`; `red_apply_reimport_relation_persona` i en importbatch er prøvet mod en database 22/12 (F2, `test-import-tillaeg.py`).
+  6. **Dispositioner, der skal ligge klar (målt på kopi 3, 22/12):** ti personposter har én ægteskabsmarkør og intet relationsforslag, alle »Gift med NN«: VI-4, VI-6,
+     VI-7, VI-8, VI-15, VI-24, VI-25, VI-27, VIII-8 og VIII-13. De skal hver have en klausuldisposition; redaktøren vælger mellem `overset_godkendt-1` og `ikke_aegteskab-1`. De tre
+     slægtstekster skal have hovedpostdispositionen `ikke_oprettet` (Walstorps har også en markør uden forslag). **VII-3** har to forslag på én markør (to alternative
+     ægtefæller): sig »nej« til mindst det ene, ellers skrives begge som ægteskaber, og mål på kopien, om de to forslag har samme citat (så parkeres begge, og det ene skal
+     disponeres i hovedgodkendelsen). Kæden viser de ti poster og slægtsteksterne før hovedgodkendelsen, men ikke VII-3.
 - **Reviewfund i importkæden (22/12; numrene er dommens, ikke dem fra Codex' #786-runde).** Ingen DDL; serverdelen står i #787.
   - **1:** R's S5-gren nøgler `person_id_map` på payloadens `record_key` (S5 rullede tilbage på første person). Alle tolv fixturer køres nu gennem `execute_reimport`.
   - **2:** `par` må kun bære `foraeldre_par` (`KAEDE_GODKENDELSE_INPUT_UGYLDIG` i driveren, `MANIFEST_GRUNDLAG_UGYLDIG` i byggeren).
@@ -596,7 +601,8 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   - **Test:** `tests/sql/test-import-tillaeg.py` kører hele kæden til `red_import_skrevet` med den rigtige driver, gate, runner og writer. Den kræver #787's `schema.sql` og er
     derfor ikke i ci.yml endnu; **bind den, når #787 er i main**. Udvælgeren alene er i CI via `test-import-udvaelg.py`.
   - **Alle hendes vielser:** serveren (#787) binder eller opretter kun en ægtefælle, når hver af hendes ikke-afviste vielser har rækken `familie`. Byggeren sender dem altid
-    sammen med identitetsrækken og stopper ellers med `MANIFEST_TILLAEG_VIELSE_MANGLER` (`antal_vielser` i udvælgeren).
+    sammen med identitetsrækken. Kan tillægget ikke nå dem alle (en uafklaret vielse), stopper det med `MANIFEST_TILLAEG_VIELSE_MANGLER` uanset svaret, også
+    ved »nej« og `opret_ikke` (`antal_vielser` i udvælgeren).
   - **Målpersonen:** serveren binder kun til en person, der er registreret som afdød. `maalperson_kontrol.sql` prøver `kort_samme`-svarene (led A og B), før godkendelsen
     fryses (`KAEDE_MAALPERSON_IKKE_AFDOED`).
   - **Statistik før dækningen:** `import_daekning` gik i stå uden frisk statistik. Driveren kører `rygrad_analyse.sql` (`ANALYZE` af dens 14 basistabeller) før
@@ -604,3 +610,41 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   - **Før Task 21:** udtrækket v3 læser ikke årstal, så næsten hver ægtefælle får et dødskort. Tæl også de vielser, relationsudtrækket parkerer: en vielse
     uden ægtefællepersona kan tillægget ikke afgøre (`IMPORT_GODKENDELSE_TILLAEG_VIELSE`), og hullet ses først ved `daekning`, efter S5-S7. Vejen ud er i dag fortryd og
     kørsel 2 med vielsen disponeret i hovedgodkendelsen.
+- **Codex' slutreview af kæden (22/12, ti fund; numrene er rapportens).** Ingen DDL her; fund 1's serverdel står i #787.
+  - **1:** årstal fra uafklarede fortolkninger kan kun blokere dødsreglen, ikke opfylde den. `bim.doedsgrundlag` har det valgfri felt `aarstal_uafklaret` som serveren;
+    uden uafklarede år er grundlagets sha som før.
+  - **2 og 3:** hovedgodkendelsens grundlag fryses som `godkendelse-grundlag.json` (0600) lige før manifestet. Ved genkørsel skal pakken stadig give alle de frosne
+    rækker (**`KAEDE_GODKENDELSE_AENDRET`**; identitet beholder `KAEDE_IDENTITET_AENDRET`), og før en frossen, ikke anvendt godkendelse skrives, læses databasens
+    grundlag igen (**`KAEDE_GODKENDELSE_GRUNDLAG_AENDRET`**). Målpersonerne kontrolleres også igen, for begge godkendelser. Mellem kontrollen og skrivningen er der
+    stadig et kort vindue, som kun serveren kan lukke.
+  - **4:** ethvert identitetssvar med forældet sha åbner kortet igen, når gaten ellers selv ville afgøre posten.
+  - **5:** hovedpostens dødskort binder nu også bogens tekst (`tekster`: postens ordrette tekst fra den accepterede forankring, uden overskriften), vises i
+    `rygrad/k<n>-proeve/godkendelse-kort.json` (0600) og stopper med `MANIFEST_KLAUSULTEKST_MANGLER` uden tekst. **Kortets sha har dermed en ny form:** dødskort
+    besvaret før denne ændring skal besvares igen.
+  - **6:** led B i `kandidatgate_eksport.sql` og `udvaelg_tillaeg.sql` har serverens prædikat: spouse-mention nr. 1, ingen primary og ingen identitetsrække eller
+    -hændelse. Andre ægtefæller uden person tælles i `udeladt` på tillæggets rapportpost; de bliver dækningshuller.
+  - **7 og 8:** alle hendes vielser afstemmes uanset svaret (ovenfor), og »samme par« regnes kun på de rækker, der skrives. Et ubesvaret dødskort stilles derfor før
+    kortet om samme par.
+  - **9:** fejl gengiver aldrig redaktørens frie værdi, kun nøgle, kode og gyldige valg (også i `afgoerelsespakke.py`).
+  - **10:** serverens genafspilning af S5 giver et tomt `person_id_map`. Intet i kæden læser det (kun 1939-værktøjet `build_name_completion_manifest_1939_v50.py`,
+    som ikke bruger S5); testen genkører efter S5 og når samme slutresultat.
+  - **Målt på en lokal kopi 22/12:** 0 af importens 41 vielser er mellem de tre slægter, og 0 af 101 automatiske klynger har flere medlemmer. Samme par med egen post på
+    begge sider og `klyngebarn` rammer derfor ikke denne import, men skal løses, før en slægt med indbyrdes gifte slægtninge importeres.
+- **Dækningshuller før hovedgodkendelsen (22/12).** `udvaelg_godkendelse.sql` leverer `huller`: det i dækningsgaten, som kun hovedgodkendelsens dispositioner kan lukke
+  (samme poster og samme `private.aegteskab_markoerer` som `import_daekning`). Er noget åbent, stopper kæden, før godkendelsen fryses (også ved prøvekørsel), med
+  `venter_paa_daekning` ved trinnet `godkendelse`: `record_key`, art, antal og de svar, der lukker hullet. Klausulteksten står kun i
+  `rygrad/k<n>-proeve/godkendelse-huller.json` (0600). Før sås hullerne først ved `daekning`, efter S5-S7, og kostede fortryd og kørsel 2.
+  - **»Gift med NN« uden relationsforslag** lukkes med en klausuldisposition på forekomsten (`overset_godkendt-<antal>` eller `ikke_aegteskab-<antal>`). Dækningen bliver grøn, og barnet kommer i en
+    familie med den kendte forælder (`test-import-tillaeg.py`, forløbet `huller`).
+  - **Slægtstekster er også poster i dækningen.** `import_daekning` ser ikke på `record_kind`, og en slægtstekst har ingen persona (L1a: 101 personaer til 101 personposter
+    og 3 slægtstekster), så den giver altid et hul på hovedposten, uanset markører. Uden en undtagelse på serveren (DDL) skal hver af de tre have
+    hovedpostdispositionen `ikke_oprettet`; den lukker også Walstorp-tekstens markør. Prøvet med en opdigtet slægtstekst; mål `import_daekning` på kopien.
+  - **To alternative ægtefæller på én markør (VII-3):** gaten kræver kun én dækket markør, så den fanger ikke, at begge skrives.
+    - Får begge »ja«, eller afgør dødsreglen begge uden kort, får posten **to ægteskaber**.
+    - Får ét »ja« og ét »nej« (dødskortet i tillægget eller `aegteskab: ikke_oprettet` i hovedgodkendelsen), skrives kun det ene. Udtrækket v3 læser ikke årstal, så i
+      praksis får begge et dødskort.
+    - Børnene står i alle tilfælde i familien med posten alene (B37l: to ægteskaber, også når det ene er disponeret).
+    - Har de to forslag samme citat, parkerer udtrækket dem begge (`dublet`), og hullet ses først ved `daekning`; én disposition i hovedgodkendelsen lukker det.
+- **Dødskortets svar vinder over dødsreglen (22/12).** Er reglen opfyldt, men er kortet på et hvilket som helst grundlag besvaret med andet end »afdoed«, stopper kæden med
+  `MANIFEST_DOEDSREGEL_MODSIGER_SVAR` (led A og tillægget). Vejen ud er `opret_ikke` eller at fjerne svaret bevidst.
+- **Slægtsteksterne (22/12).** De tre indledende tekster beskriver slægten, ikke en person, og får hovedpostdispositionen `ikke_oprettet`. Ingen undtagelse i `import_daekning`.

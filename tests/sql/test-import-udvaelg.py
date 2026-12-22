@@ -70,8 +70,20 @@ def main() -> None:
             for d in data["doedsgrundlag"]:
                 g = d["grundlag"]
                 assert bim._doedsgrundlag_ens(g), f"{fil}: dødsgrundlaget er ikke Pythons"
-                assert bim.doedsgrundlag(g["persona_key"], g["aarstal"], g["doedsfaktum"], g["graense"]) == g, f"{fil}: sha afviger fra Pythons"
             assert data["doedsgrundlag"] and data["slaegt"], f"{fil}: tomme inputlister"
+            # Codex' slutreview, fund 5: dødskortet får postens ordrette tekst fra den accepterede forankring, men kun når reglen ikke er opfyldt.
+            aabne = [d for d in data["doedsgrundlag"] if not d["grundlag"]["regel_opfyldt"]]
+            assert aabne and all(d["tekster"] == [] for d in data["doedsgrundlag"] if d["grundlag"]["regel_opfyldt"]), f"{fil}: tekster"
+            for d in aabne:
+                bogen = json.loads(psql("SELECT coalesce(jsonb_agg(oc.verbatim_text ORDER BY oc.occurrence_key),'[]') FROM private.source_record r JOIN "
+                                        "private.source_record_anchor_current a ON a.source_record_id=r.id AND a.decision_status='accepted' JOIN "
+                                        "private.source_record_occurrence oc ON oc.id=a.occurrence_id WHERE r.source_id=%d AND r.record_key='%s' AND NOT EXISTS "
+                                        "(SELECT 1 FROM private.source_observation o WHERE o.occurrence_id=oc.id AND o.observation_kind='header')"
+                                        % (PROFIL["source_id"], d["noegle"]["record_key"])))
+                assert d["tekster"] == bogen, f"{fil}: {d['noegle']['record_key']} uden bogens tekst"
+            # En post, hvis helpost ikke er ankret, har kun overskriftens stump: den er ikke postens tekst, så listen er tom, og byggeren stopper.
+            uden = {d["noegle"]["record_key"].split("/")[0] for d in aabne if not d["tekster"]}
+            assert uden == {"ag-ua", "ag-uo"}, f"{fil}: poster uden bogens tekst: {sorted(uden)}"
             # V2: dødsgrænsen kommer fra rygradsprofilen (1800), ikke fra den første præfiksprofil (persona-profilen har ingen)
             assert {d["grundlag"]["graense"] for d in data["doedsgrundlag"]} == {1800}, f"{fil}: dødsgrænsen er ikke rygradsprofilens"
             # S3-batchene (serverens mængde) og stamtavlepersonaerne (oprettelsespost-valget) kommer fra databasen; driveren supplerer resten
@@ -81,6 +93,27 @@ def main() -> None:
             # ellers). Fixturens andre importer har hver sin slægt med skema i samme kilde (pf-902, pf-904); de er ikke valgbare her.
             egen = psql("SELECT scenarie->>'slug' FROM public.udvaelg_test WHERE navn = '%s'" % navn).strip()
             assert {tuple(s["struktur_noegler"]) for s in data["slaegt"]} == {(egen,)}, f"{fil}: slægtskortet tilbyder fremmede slægter"
+            # Hullerne, der vises før godkendelsen, er dækningsgatens: samme poster, samme markørregel og samme antal frie markører. Regnes for alle
+            # fixturens importer uafhængigt af udvælgeren: gatens ægteskabsantal pr. post er markørerne, og forslagene trækkes fra pr. klausul.
+            i_alt = 0
+            for n, imp in importer.items():
+                h = {x["record_key"]: x for x in json.loads(psql(str(SCRIPTS / fil), "-v", f"import_id={imp}", "-v", f"actor={ACTOR}", "-v", "koersel=1"))["huller"]}
+                gate = [x.split("|") for x in psql(f"SELECT record_key,art,antal FROM private.import_daekning('{imp}')").splitlines()]
+                antal = {rk: int(a) for rk, art, a in gate if art == "aegteskab"}
+                forslag = {x[0]: (int(x[1]), int(x[2])) for x in (l.split("|") for l in psql(
+                    "SELECT r.record_key,sum(greatest(0,k.m-k.n)),sum(k.m) FROM private.source_record r JOIN private.source_record_anchor_current a ON a.source_record_id=r.id "
+                    "AND a.decision_status='accepted' JOIN LATERAL (SELECT private.aegteskab_markoerer(c.verbatim_text) m,(SELECT count(*) FROM private.interpretation_current ic "
+                    "JOIN private.interpretation_observation io ON io.interpretation_id=ic.id AND io.ordinal=1 AND io.evidence_role='supporting' AND io.observation_id=c.id "
+                    "WHERE ic.predicate='relation.marriage' AND ic.status<>'rejected') n FROM private.clause_observation_current c WHERE c.occurrence_id=a.occurrence_id "
+                    "AND c.clause_classification='record_text') k ON k.m>0 WHERE r.source_id=%d GROUP BY 1" % PROFIL["source_id"]).splitlines())}
+                assert antal == {rk: m for rk, (_, m) in forslag.items() if rk in antal}, f"{n}: gatens markører"
+                frie = {rk: forslag[rk][0] for rk in antal if forslag[rk][0]}
+                assert {rk: sum(f["frie"] for f in x["forekomster"]) for rk, x in h.items() if x["forekomster"]} == frie, f"{n}: frie markører"
+                assert {rk for rk, x in h.items() if x["uden_klausuler"]} == {rk for rk, art, _ in gate if art == "klausuler"}, f"{n}: poster uden klausuler"
+                assert all(sum(bim.aegteskab_markoerer(k) for k in f["klausuler"]) >= f["frie"] for x in h.values() for f in x["forekomster"]), f"{n}: Pythons markørregel"
+                i_alt += sum(frie.values())
+            assert i_alt > 0, "fixturen har ingen frie markører"
+            print(f"OK huller (frie markører i alt: {i_alt})")
         print(f"OK {fil}: {len(data.get('elementer', data.get('doedsgrundlag')))}")
     # Task 20h: navneparrene. `-v navnepar` (driveren, fra godkendelsens inputfil) gør børn, hvis eneste par er et navnepar, til børn med
     # kun_navnepar (uden klausuler og uden at røre boerneklausul); byggeren giver så kortet `navnepar` for hele familien (B37r).
@@ -169,10 +202,36 @@ def main() -> None:
         assert egne == sorted(egne) and egne == ([] if e.get("tom") else sorted(p["persona_key"] for p in e["input"]["personas"])), f"{navn}: gate B"
         for a in d["aegtefaeller"]:
             g = a["doedsgrundlag"]
-            assert bim.doedsgrundlag(g["persona_key"], g["aarstal"], g["doedsfaktum"], 1800) == g, f"{navn}: dødsgrundlaget er ikke Pythons"
+            assert g["graense"] == 1800 and bim._doedsgrundlag_ens(g), f"{navn}: dødsgrundlaget er ikke Pythons"
             assert all(v["klausul"].strip() and v["hovedperson"] == a["persona_key"].split("#")[0] for v in a["vielser"]), f"{navn}: vielserne"
         assert (d["base"] is None) == (navn == "godkendelse") and bool(egne) == (navn != "accept"), navn   # ingen hovedgodkendelse endnu
         print(f"OK udvaelg_tillaeg.sql ({navn}): {len(egne)}")
+    # Codex' slutreview, fund 6: led B er i begge udvælgere præcis de personaer, serverens tillægsgren tager imod. Randtilfældene kan en normal
+    # skrivning ikke lave, så de sættes direkte (replica-rollen springer triggerne over) og fjernes igen.
+    def led_b():
+        e = json.loads(psql(eksport, "-v", f"import_id={importer['godkendelse']}", "-v", f"actor={ACTOR}", "-v", "led=B"))
+        d = json.loads(psql(tillaeg, "-v", f"import_id={importer['godkendelse']}", "-v", f"actor={ACTOR}", "-v", "koersel=1"))
+        return [] if e.get("tom") else sorted(p["persona_key"] for p in e["input"]["personas"]), [a["persona_key"] for a in d["aegtefaeller"]], d["udeladt"]
+    fuld = led_b()
+    assert fuld[0] == fuld[1] and fuld[0], fuld
+    pk = fuld[0][0]
+    pid = psql(f"SELECT id FROM private.source_persona WHERE source_id={PROFIL['source_id']} AND persona_key='{pk}'").strip()
+    raekke = "(source_persona_id,canonical_person_id,decision_status,version,evidence)"
+    for hvad, saet, tilbage in (
+            ("spouse-mention nr. 2", f"UPDATE private.source_persona_mention SET ordinal=2 WHERE persona_id='{pid}' AND ordinal=1",
+             f"UPDATE private.source_persona_mention SET ordinal=1 WHERE persona_id='{pid}' AND ordinal=2"),
+            ("foreslået identitet", f"INSERT INTO private.source_persona_identity{raekke} VALUES ('{pid}',NULL,'proposed',1,'{{}}')",
+             f"DELETE FROM private.source_persona_identity WHERE source_persona_id='{pid}'"),
+            ("identitetshændelse", f"INSERT INTO private.source_persona_identity_event{raekke} VALUES ('{pid}',NULL,'proposed',1,'{{}}')",
+             f"DELETE FROM private.source_persona_identity_event WHERE source_persona_id='{pid}'")):
+        psql("SET session_replication_role=replica; " + saet)
+        try:
+            nu = led_b()
+        finally:
+            psql("SET session_replication_role=replica; " + tilbage)
+        assert nu == (fuld[0][1:], fuld[0][1:], fuld[2] + 1), f"{hvad}: gate B har {pk in nu[0]}, tillægget {pk in nu[1]}, udeladt {nu[2]}"
+    assert led_b() == fuld
+    print(f"OK led B's prædikat (udeladt i forvejen: {fuld[2]})")
     # maalperson_kontrol.sql: levende, uafklarede og ukendte personer afvises, før en godkendelse med kort_samme fryses.
     maal = subprocess.run(["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "personer=[990951,990952,990953,990954,990951]",
                            "-c", "CREATE TEMP TABLE person(id bigint, levende boolean); INSERT INTO person VALUES (990951,false),(990952,true),(990953,NULL)",

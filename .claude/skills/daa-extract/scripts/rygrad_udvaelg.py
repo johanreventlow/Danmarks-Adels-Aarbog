@@ -28,8 +28,9 @@ KORT_ARTER = ("identitet", "doedsgrundlag", "koen", "disposition", "daekning")
 RAMME = {"import_id", "koersel", "kort"}
 #: Nøgler ud over rammen pr. form.
 FORM_NOEGLER = {"elementer": {"elementer"}, "manifest": {"manifest"},
-                "tillaeg": {"base", "hovedposter", "aegtefaeller"},
-                "godkendelse": {"doedsgrundlag", "slaegt", "disposition", "par", "oprettelsesposter", "s3_manifester", "stamtavle_personas"}}
+                "tillaeg": {"base", "hovedposter", "aegtefaeller", "udeladt"},
+                "godkendelse": {"doedsgrundlag", "slaegt", "disposition", "par", "oprettelsesposter", "s3_manifester", "stamtavle_personas",
+                                "huller"}}
 #: Nøgler ud over rammen, som kun hører til en klasse i elementformen.
 #: `udeladt` (person_from_persona, V4): antallet af poster uden gyldig placering eller dødsgrundlag, som udvælgeren ikke tager med (kun et antal).
 KLASSE_NOEGLER = {"fact_create": {"personer"}, "koen_rule": {"antal_kilder"}, "person_from_persona": {"udeladt"}}
@@ -114,6 +115,7 @@ def _tillaeg(data: dict) -> None:
           "base skal være null eller hovedgodkendelsens to sha'er")
     _krav(isinstance(data["hovedposter"], dict) and all(isinstance(v, dict) and v.get("grundlag") in bim.IDENTITET_GRUNDLAG
                                                          for v in data["hovedposter"].values()), "hovedposter er ugyldig")
+    _krav(_heltal(data["udeladt"]) and data["udeladt"] >= 0, "udeladt skal være et heltal fra 0")
     _krav(isinstance(data["aegtefaeller"], list), "aegtefaeller skal være en liste")
     for i, a in enumerate(data["aegtefaeller"]):
         _krav(isinstance(a, dict) and set(a) == {"persona_key", "navn", "hovedperson_egen", "doedsgrundlag", "antal_vielser", "vielser"} and _tekst(a["persona_key"])
@@ -156,8 +158,18 @@ def valider_udvaelg(klasse: "str | tuple[str, ...]", data: Any, *, form: str = "
     elif form == "tillaeg":
         _tillaeg(data)
     else:
-        _krav(all(isinstance(data[f], list) for f in ("doedsgrundlag", "slaegt", "disposition", "par", "s3_manifester", "stamtavle_personas"))
+        _krav(all(isinstance(data[f], list) for f in ("doedsgrundlag", "slaegt", "disposition", "par", "s3_manifester", "stamtavle_personas", "huller"))
               and isinstance(data["oprettelsesposter"], dict), "godkendelsens inputlister er ugyldige")
+        # Fejlen nævner kun pladsen: teksten er bogens ordrette passage til hovedpostens dødskort.
+        for i, d in enumerate(data["doedsgrundlag"]):
+            _krav(isinstance(d, dict) and set(d) == {"noegle", "grundlag", "tekster"} and isinstance(d["tekster"], list)
+                  and all(isinstance(t, str) for t in d["tekster"]), f"doedsgrundlag[{i}] er ugyldig")
+        for i, h in enumerate(data["huller"]):
+            _krav(isinstance(h, dict) and set(h) == {"record_key", "uden_person", "uden_klausuler", "forekomster"} and _tekst(h["record_key"])
+                  and isinstance(h["uden_person"], bool) and isinstance(h["uden_klausuler"], bool) and isinstance(h["forekomster"], list)
+                  and all(isinstance(f, dict) and set(f) == {"occurrence_key", "frie", "klausuler"} and _tekst(f["occurrence_key"])
+                          and _heltal(f["frie"]) and f["frie"] >= 1 and isinstance(f["klausuler"], list) and f["klausuler"]
+                          and all(_tekst(t) for t in f["klausuler"]) for f in h["forekomster"]), f"huller[{i}] er ugyldig")
         # SQL giver S3-batchene som {batch_id, manifest_text_sha256} (teksten har serveren kun som sha); driveren parrer dem med filer.
         _krav(all(isinstance(b, dict) and set(b) == {"batch_id", "manifest_text_sha256"} and bim._uuid(b["batch_id"])
                   and bim._hex(b["manifest_text_sha256"]) for b in data["s3_manifester"]), "s3_manifester er ugyldig")

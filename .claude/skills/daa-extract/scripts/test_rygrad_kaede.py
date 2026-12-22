@@ -103,7 +103,7 @@ def aegtefaelle(persona="rygrad:p-9", aar=(1700,), klausul="opdigtet klausul", e
 
 
 def tillaeg_data(*aegtefaeller, **over):
-    return {"base": {"afgoerelse_sha256": H("9"), "s3_pakke_sha256": H("8")}, "hovedposter": {"rygrad:p-1": {"grundlag": "ny_person"}},
+    return {"udeladt": 0, "base": {"afgoerelse_sha256": H("9"), "s3_pakke_sha256": H("8")}, "hovedposter": {"rygrad:p-1": {"grundlag": "ny_person"}},
             "aegtefaeller": list(aegtefaeller) or [aegtefaelle()], **over}
 
 
@@ -147,7 +147,7 @@ class Psql:
         base = {"import_id": self.import_id, "koersel": self.koersel, "kort": []}
         if navn == "udvaelg_godkendelse.sql":
             return {**base, "doedsgrundlag": [], "slaegt": [], "disposition": [], "par": [], "oprettelsesposter": {},
-                    "s3_manifester": [], "stamtavle_personas": []}
+                    "s3_manifester": [], "stamtavle_personas": [], "huller": []}
         if navn == "udvaelg_tillaeg.sql":
             return {**base, **tillaeg_data()}
         klasser = self.klasser[navn]
@@ -220,8 +220,8 @@ class Miljoe:
     def koer(self, modus, runner, psql, gate=None, **kw):
         filer = {"s3_manifester": self.s3, "godkendelse_input": self.godkendelse_input[0], "godkendelse_input_sha": self.godkendelse_input[1],
                  "relationspersona_manifest": self.relationspersona[0], "relationspersona_manifest_sha": self.relationspersona[1]}
-        return rc.koer_rygrad(self.kaede, modus=modus, runner=runner, psql=psql, s3_pakke_sha=H("8"), afgoerelser=self.afg,
-                              afgoerelser_sha=self.sha, gate=gate or Gate(), **{**filer, **kw})
+        return rc.koer_rygrad(self.kaede, modus=modus, runner=runner, psql=psql, afgoerelser=self.afg,
+                              afgoerelser_sha=self.sha, gate=gate or Gate(), **{"s3_pakke_sha": H("8"), **filer, **kw})
 
     def autoriser(self, res):
         """Autorisationer til alle trin i en tør kørsels rapport (manifestets filsha)."""
@@ -502,7 +502,8 @@ def test_aabent_doedsgrundlag_og_slaegtkort_fra_godkendelsen_venter(tmp_path):
     assert not doeds["regel_opfyldt"]
     base = Psql(IMPORT_ID).svar("udvaelg_godkendelse.sql")
     for felt, vaerdi, art, exitkode in (
-            ("doedsgrundlag", [{"noegle": {"record_key": "rygrad:r-1", "klasse": "person_from_persona"}, "grundlag": doeds}],
+            ("doedsgrundlag", [{"noegle": {"record_key": "rygrad:r-1", "klasse": "person_from_persona"}, "grundlag": doeds,
+                                "tekster": ["opdigtet passage"]}],
              "doedsgrundlag", 7),
             ("slaegt", [{"record_key": "rygrad:r-9", "struktur_noegler": ["testslaegt-a", "testslaegt-b"]}], "disposition", 9)):
         m = Miljoe(tmp_path / art)
@@ -1040,15 +1041,15 @@ def test_v3_godkendelsen_afvises_ved_aendret_pakke_og_kan_bygges_igen(tmp_path):
 def test_m2_godkendelsens_aabne_kort_nævnes_alle_med_input_sha256(tmp_path):
     graenser = [bim.doedsgrundlag(f"rygrad:r-{n}", [1950, 2001], False, 1906) for n in (1, 2)]
     base = Psql(IMPORT_ID).svar("udvaelg_godkendelse.sql")
-    doeds = [{"noegle": {"record_key": f"rygrad:r-{n}", "klasse": "person_from_persona"}, "grundlag": g} for n, g in zip((1, 2), graenser)]
+    doeds = [{"noegle": {"record_key": f"rygrad:r-{n}", "klasse": "person_from_persona"}, "grundlag": g, "tekster": ["opdigtet passage"]} for n, g in zip((1, 2), graenser)]
     slaegt = [{"record_key": "rygrad:r-9", "struktur_noegler": ["testslaegt-a", "testslaegt-b"]}]
     res = Miljoe(tmp_path).koer("dry-run", Runner(), Psql(IMPORT_ID, **{"udvaelg_godkendelse.sql": {**base, "doedsgrundlag": doeds, "slaegt": slaegt}}))
     assert res["status"] == "venter_paa_doedsgrundlag" and res["stoppet_ved"] == "godkendelse"
     assert [k["noegle"]["record_key"] for k in res["aabne_kort"]] == ["rygrad:r-1", "rygrad:r-2"]       # begge, ikke kun det første
-    assert [k["input_sha256"] for k in res["aabne_kort"]] == [ap.input_sha256("kort", g) for g in graenser]
+    assert [k["input_sha256"] for k in res["aabne_kort"]] == [bim.doedskort_sha(g, ["opdigtet passage"]) for g in graenser]
     assert all(k["art"] == "doedsgrundlag" for k in res["aabne_kort"])
     # slægtskortet (næste art) står først åbent, når dødskortene er lukket
-    afg = [Miljoe(tmp_path / "x").kort_afg(d["noegle"], ap.input_sha256("kort", d["grundlag"]), "afdoed") for d in doeds]
+    afg = [Miljoe(tmp_path / "x").kort_afg(d["noegle"], bim.doedskort_sha(d["grundlag"], d["tekster"]), "afdoed") for d in doeds]
     m = Miljoe(tmp_path / "y", afg)
     res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, **{"udvaelg_godkendelse.sql": {**base, "doedsgrundlag": doeds, "slaegt": slaegt}}))
     assert res["status"] == "venter_paa_disposition"
@@ -1166,7 +1167,7 @@ def test_mindre3_aabne_kort_vises_foer_en_manglende_inputfil(tmp_path):
     doeds = bim.doedsgrundlag("rygrad:r-1", [1950, 2001], False, 1906)
     base = Psql(IMPORT_ID).svar("udvaelg_godkendelse.sql")
     over = {"udvaelg_godkendelse.sql": {**base, "doedsgrundlag": [
-        {"noegle": {"record_key": "rygrad:r-1", "klasse": "person_from_persona"}, "grundlag": doeds}]}}
+        {"noegle": {"record_key": "rygrad:r-1", "klasse": "person_from_persona"}, "grundlag": doeds, "tekster": ["opdigtet passage"]}]}}
     m = Miljoe(tmp_path)
     m.godkendelse_input = (None, None)
     res = m.koer("dry-run", Runner(), Psql(IMPORT_ID, **over))
@@ -1489,6 +1490,214 @@ def test_codex5_inputfilen_er_bundet_til_importen_og_krydstjekkets_afgoerelsesfi
     # en fil uden grundlag (den gamle form) har ukendt grundlag
     m.godkendelse_input = m.fil("g-uden-grundlag.json", {"disposition": [], "par": [], "navnepar": []})
     assert m.koer("dry-run", Runner(), Psql(IMPORT_ID))["fejl"].startswith("KAEDE_GODKENDELSE_INPUT_UGYLDIG")
+
+
+# --- hovedgodkendelsens grundlag (Codex' slutreview af #786, fund 2, 3 og 5) -------------------------------------------------
+
+def _doed_post(tekst="hemmelig passage", aar=(1950,)):
+    return {"noegle": {"record_key": "rygrad:r-1", "klasse": "person_from_persona"}, "tekster": [tekst],
+            "grundlag": bim.doedsgrundlag("rygrad:p-1", list(aar), False, KP["doedsgraense"])}
+
+
+class Grundlag:
+    """Hovedgodkendelsen med ét dødskort (besvaret `afdoed`) og ét slægtskort; `post`, `slaegt` og pakken kan ændres mellem kørslerne."""
+
+    def __init__(self, tmp_path):
+        self.m, self.runner, self.post, self.slaegt, self.over = Miljoe(tmp_path), Runner(), _doed_post(), ["test-a", "test-b"], {}
+        self.gate = FastGate(gate_dict("A", ("rygrad:p-1",)))
+        self.svar("afdoed")
+
+    def psql(self):
+        base = Psql(IMPORT_ID).svar("udvaelg_godkendelse.sql")
+        return Psql(IMPORT_ID, **{"udvaelg_godkendelse.sql": {**base, "doedsgrundlag": [self.post], "slaegt": [
+            {"record_key": "rygrad:r-1", "struktur_noegler": self.slaegt}], **self.over}})
+
+    def svar(self, doed, slaegt="test-a", *mere, post=None):
+        d = post or self.post
+        s = {"art": "slaegt", "record_key": "rygrad:r-1", "struktur_noegler": self.slaegt}
+        self.m.pakke([self.m.kort_afg(d["noegle"], bim.doedskort_sha(d["grundlag"], d["tekster"]), doed),
+                      self.m.kort_afg({"record_key": "rygrad:r-1", "klasse": "disposition"}, ap.input_sha256("kort", s), slaegt), *mere])
+
+    def koer(self, autoriser=False):
+        res = self.m.koer("apply", self.runner, self.psql(), self.gate)
+        if autoriser:
+            assert res["status"] == "venter_paa_autorisation" and res["stoppet_ved"] == "godkendelse", res
+            write(self.m.mappe / rc.RYGRAD_AUTORISATIONER, {"godkendelse": {"manifest_sha256": res["trin"][-1]["manifest_sha256"],
+                                                                            "authorization": {"id": str(uuid.uuid4())}}})
+            return self.koer()
+        return res
+
+
+def test_hovedpostens_doedskort_viser_bogens_tekst_kun_i_en_privat_fil(tmp_path):
+    g = Grundlag(tmp_path)
+    g.m.pakke([])
+    res = g.koer()
+    assert res["status"] == "venter_paa_doedsgrundlag" and "emmelig" not in json.dumps(res, ensure_ascii=False), res
+    kort, = res["aabne_kort"]
+    fil = tmp_path / kort["fil"]
+    assert fil.stat().st_mode & 0o777 == 0o600
+    assert read(fil) == [{"noegle": kort["noegle"], "input_sha256": kort["input_sha256"], "valg": ["afdoed", "nej"], "tekster": ["hemmelig passage"]}]
+    g.post = _doed_post(" ")
+    res = g.koer()
+    assert res["status"] == "stoppet" and res["fejl"].startswith("MANIFEST_KLAUSULTEKST_MANGLER"), res
+
+
+@pytest.mark.parametrize("ret", [lambda g: g.svar("nej"), lambda g: g.svar("afdoed", "test-b"), lambda g: g.m.pakke([]),
+                                 lambda g: g.svar("afdoed", "test-a", _disp_afg(g.m, "rygrad:r-7", "ikke_oprettet"))],
+                         ids=["doedskort", "slaegtskort", "svar_fjernet", "ny_disposition"])
+def test_fund2_ethvert_aendret_svar_efter_hovedgodkendelsen_stopper_foer_s5(tmp_path, ret):
+    g = Grundlag(tmp_path)
+    assert g.koer(autoriser=True)["stoppet_ved"] == "accept" and g.runner.anvendte() == ["01-godkendelse"]
+    assert (_frossen(tmp_path) / rc.GODKENDELSE_GRUNDLAG).stat().st_mode & 0o777 == 0o600
+    ret(g)
+    res = g.koer()
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse", res
+    assert res["fejl"].startswith("KAEDE_GODKENDELSE_AENDRET") and "emmelig" not in res["fejl"]
+    g.svar("afdoed")
+    assert g.koer()["stoppet_ved"] == "accept"
+    res = g.m.koer("apply", g.runner, g.psql(), g.gate, s3_pakke_sha=H("7"))
+    assert res["fejl"].startswith("KAEDE_GODKENDELSE_AENDRET") and "S3-pakke" in res["fejl"]
+
+
+def test_fund2_anvendt_godkendelse_foelger_ikke_databasen_men_forældreparrene_i_filen(tmp_path):
+    g = Grundlag(tmp_path)
+    g.koer(autoriser=True)
+    g.post, g.slaegt = _doed_post("en senere passage"), ["test-b"]      # S5 ændrer databasens grundlag: det frosne gælder
+    assert g.koer()["stoppet_ved"] == "accept"
+    par = {"art": "foraeldre_par", "noegle": "rygrad:b-1:rygrad:f-1", "vaerdi": {
+        "klausuler": [{}], "input_sha256": H("e"), "konfidens": "sikker", "kuld": None}}
+    g.m.godkendelse_input = g.m.inp("gi-par.json", {"disposition": [], "par": [par], "navnepar": []})
+    assert g.koer()["fejl"].startswith("KAEDE_GODKENDELSE_AENDRET")
+    g.m.godkendelse_input = (None, None)                                 # en manglende fil siger intet om parrene; s8 kræver den selv
+    assert g.koer()["stoppet_ved"] == "accept"
+
+
+@pytest.mark.parametrize("ret", [lambda g: setattr(g, "post", _doed_post(aar=(1950, 1951))), lambda g: setattr(g, "post", _doed_post("en rettet passage")),
+                                 lambda g: setattr(g, "slaegt", ["test-a"]), lambda g: g.over.update(stamtavle_personas=["rygrad:p-1"])],
+                         ids=["doedsgrundlag", "bogtekst", "slaegt", "placering"])
+def test_fund3_frossen_godkendelse_skrives_ikke_paa_et_aendret_databasegrundlag(tmp_path, ret):
+    g = Grundlag(tmp_path)
+    assert g.koer()["status"] == "venter_paa_autorisation"
+    ret(g)
+    res = g.koer()
+    assert res["fejl"].startswith("KAEDE_GODKENDELSE_GRUNDLAG_AENDRET") and "rettet" not in res["fejl"] and g.runner.anvendte() == [], res
+    (_frossen(tmp_path) / "01-godkendelse.json").unlink()                # vejen ud; grundlagsfilen bygges med igen
+    assert g.koer()["status"] in ("venter_paa_doedsgrundlag", "venter_paa_disposition", "venter_paa_autorisation")
+
+
+def test_frosset_godkendelse_uden_grundlag_stopper_og_et_afbrud_mellem_de_to_filer_kan_genoptages(tmp_path):
+    g = Grundlag(tmp_path)
+    assert g.koer()["status"] == "venter_paa_autorisation"
+    grundlag = _frossen(tmp_path) / rc.GODKENDELSE_GRUNDLAG
+    raa = grundlag.read_bytes()
+    grundlag.unlink()
+    assert g.koer()["fejl"].startswith("KAEDE_FROSSEN_AFVIGER")
+    grundlag.write_bytes(raa)
+    (_frossen(tmp_path) / "01-godkendelse.json").unlink()                # som et afbrud, efter at grundlaget er frosset
+    assert g.koer()["status"] == "venter_paa_autorisation"
+
+
+def test_maalpersonen_kontrolleres_igen_foer_en_frossen_godkendelse_skrives(tmp_path):
+    gd, noegle, sha = _kort_gate(101)
+    m = Miljoe(tmp_path, [])
+    m.pakke([m.kort_afg(noegle, sha, "kort_samme:101")])
+    assert m.koer("apply", Runner(), Psql(IMPORT_ID), FastGate(gd))["status"] == "venter_paa_autorisation"
+    runner = Runner()
+    res = m.koer("apply", runner, Psql(IMPORT_ID, **{rc.MAALPERSON_KONTROL: {"ikke_afdoede": [101]}}), FastGate(gd))
+    assert res["fejl"].startswith("KAEDE_MAALPERSON_IKKE_AFDOED") and runner.anvendte() == []
+
+
+def _hul(rk="gn/1", uden_person=False, uden_klausuler=False, *forekomster):
+    return {"record_key": rk, "uden_person": uden_person, "uden_klausuler": uden_klausuler,
+            "forekomster": [{"occurrence_key": o, "frie": n, "klausuler": ["hemmelig: Gift med NN."]} for o, n in forekomster]}
+
+
+def _koer_huller(tmp_path, huller, *dispositioner, modus="apply"):
+    m = Miljoe(tmp_path)
+    m.pakke([_disp_afg(m, *d) for d in dispositioner])
+    m.godkendelse_input = m.inp("g-hul.json", {"par": [], "navnepar": [], "disposition": sorted(
+        (rc.disposition_element(p, n, v) for n, v, p in dispositioner), key=lambda e: (e["noegle"]["art"], e["noegle"]["noegle"]))})
+    psql = Psql(IMPORT_ID, **{"udvaelg_godkendelse.sql": {**Psql(IMPORT_ID).svar("udvaelg_godkendelse.sql"), "huller": huller}})
+    runner = Runner()
+    return m.koer(modus, runner, psql), runner
+
+
+@pytest.mark.parametrize("modus", ["apply", "dry-run"])
+def test_daekningshuller_vises_foer_hovedgodkendelsen_fryses(tmp_path, modus):
+    """En post med flere ægteskabsmarkører end forslag og klausuldispositioner (»Gift med NN«) og en slægtstekst uden persona ses før godkendelsen
+    og ikke først ved dækningen, hvor vejen ud er fortryd og kørsel 2."""
+    huller = [_hul("gn/1", False, False, ("occ-gn", 2)), _hul("tekst/1", True, False, ("occ-t", 1)), _hul("tom/1", False, True)]
+    res, runner = _koer_huller(tmp_path, huller, modus=modus)
+    assert res["status"] == "venter_paa_daekning" and res["stoppet_ved"] == "godkendelse" and runner.kald == [], res
+    ikke = {"praedikat": "hovedpost", "valg": ["ikke_oprettet"]}
+    assert [{k: v for k, v in x.items() if k != "fil"} for x in res["aabne_kort"]] == [
+        {"record_key": "gn/1", "art": "aegteskab", "hul": 2,
+         "svar": [{"praedikat": "klausul", "noegle": "occ-gn", "valg": ["overset_godkendt-2", "ikke_aegteskab-2"]}]},
+        {"record_key": "tekst/1", "art": "hovedpost", "hul": 1, "svar": [{**ikke, "noegle": "tekst/1"}]},
+        {"record_key": "tekst/1", "art": "aegteskab", "hul": 1,
+         "svar": [{"praedikat": "klausul", "noegle": "occ-t", "valg": ["overset_godkendt-1", "ikke_aegteskab-1"]}]},
+        {"record_key": "tom/1", "art": "klausuler", "hul": 1, "svar": [{**ikke, "noegle": "tom/1"}]}]
+    assert "hemmelig" not in json.dumps(res, ensure_ascii=False)
+    fil = tmp_path / res["aabne_kort"][0]["fil"]
+    assert fil.stat().st_mode & 0o777 == 0o600
+    assert [(x["record_key"], x["occurrence_key"], x["klausuler"]) for x in read(fil)] == [
+        ("gn/1", "occ-gn", ["hemmelig: Gift med NN."]), ("tekst/1", "occ-t", ["hemmelig: Gift med NN."])]
+    assert not list(_frossen(tmp_path).glob("*godkendelse*"))
+
+
+@pytest.mark.parametrize("hul, disposition, tilbage", [
+    (_hul("gn/1", False, False, ("occ-gn", 1)), [("occ-gn", "overset_godkendt-1", "klausul")], 0),
+    (_hul("gn/1", False, False, ("occ-gn", 1)), [("occ-gn", "ikke_aegteskab-5", "klausul")], 0),
+    (_hul("gn/1", False, False, ("occ-gn", 2)), [("occ-gn", "overset_godkendt-1", "klausul")], 1),
+    (_hul("gn/1", False, False, ("occ-a", 1), ("occ-b", 1)), [("occ-a", "overset_godkendt-9", "klausul")], 1),   # loftet er pr. forekomst
+    (_hul("tekst/1", True, True, ("occ-t", 1)), [("tekst/1", "ikke_oprettet", "hovedpost")], 0),
+    (_hul("tekst/1", True, False, ("occ-t", 1)), [("tekst/1", "prod_person", "hovedpost")], 1),                  # som serveren: kun hovedposten
+])
+def test_daekningshuller_lukkes_af_de_samme_dispositioner_som_paa_serveren(tmp_path, hul, disposition, tilbage):
+    res, _ = _koer_huller(tmp_path, [hul], *disposition)
+    if tilbage:
+        assert res["status"] == "venter_paa_daekning" and sum(x["hul"] for x in res["aabne_kort"]) == tilbage, res
+    else:
+        assert res["status"] == "venter_paa_autorisation", res
+
+
+PASSAGE = "Opdigtet Passage, f. 1950"
+
+
+@pytest.mark.parametrize("korttype", ["identitet-a", "identitet-b", "doed-hovedpost", "doed-aegtefaelle", "slaegt", "koen", "hovedpost", "aegteskab",
+                                      "klausul", "art", "klasse", "noeglefelt"])
+def test_fund9_redaktoerens_frie_vaerdi_kommer_aldrig_i_uddata_eller_fejl(tmp_path, monkeypatch, korttype):
+    """Codex' slutreview, fund 9: en passage fra bogen, der står i det forkerte felt i pakken, må ikke gengives i kædens rapport."""
+    monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
+    m = Miljoe(tmp_path)
+    gd = gate_dict("A", ("rygrad:p-1",), "kort", [(7, 0.6)])
+    gb = gate_dict("B", ("rygrad:p-9",), "kort", [(8, 0.6)])
+    a, post = aegtefaelle(aar=()), _doed_post("opdigtet")
+    slaegt = {"record_key": "rygrad:r-9", "struktur_noegler": ["test-a"]}
+    koen = _kort("koen", {"persona_key": "rygrad:k-1", "klasse": "koen_rule"})
+    kort = {"identitet-a": (kg.persona_noegle("rygrad:p-1"), kg.persona_input_sha256(gd, gd["klynger"][0]), "ny_person"),
+            "identitet-b": (kg.persona_noegle("rygrad:p-9"), kg.persona_input_sha256(gb, gb["klynger"][0]), "ny_person"),
+            "doed-hovedpost": (post["noegle"], bim.doedskort_sha(post["grundlag"], post["tekster"]), "afdoed"),
+            "doed-aegtefaelle": ({"persona_key": "rygrad:p-9", "klasse": "person_from_persona"},
+                                 bim.doedskort_sha(a["doedsgrundlag"], ["opdigtet klausul"]), "afdoed"),
+            "slaegt": ({"record_key": "rygrad:r-9", "klasse": "disposition"}, ap.input_sha256("kort", {"art": "slaegt", **slaegt}), "test-a"),
+            "koen": (koen["noegle"], koen["input_sha256"], "lad_staa_tom")}
+    for p, n in (("hovedpost", "rygrad:r-7"), ("aegteskab", VIELSE), ("klausul", "occ-1")):
+        if p == korttype:
+            kort[p] = ({"record_key": n, "praedikat": p, "klasse": "disposition"}, ap.input_sha256("kort", {"art": p, "noegle": n}), None)
+    afg = [m.kort_afg(n, sha, PASSAGE if k == korttype else v) for k, (n, sha, v) in kort.items()]
+    ond = {"art": {"art": PASSAGE}, "klasse": {"noegle": {"record_key": "r", "klasse": PASSAGE}}, "noeglefelt": {"noegle": {"record_key": "r", PASSAGE: "x"}}}
+    m.pakke([*afg, *([{**afg[0], **ond[korttype]}] if korttype in ond else [])])
+    svar = lambda f: Psql(IMPORT_ID).svar(f)   # noqa: E731
+    psql = Psql(IMPORT_ID, **{"udvaelg_godkendelse.sql": {**svar("udvaelg_godkendelse.sql"), "doedsgrundlag": [post], "slaegt": [slaegt]},
+                              "udvaelg_tillaeg.sql": {**svar("udvaelg_tillaeg.sql"), "aegtefaeller": [a]},
+                              "udvaelg_koen_rule.sql": {**svar("udvaelg_koen_rule.sql"), "kort": [koen]}})
+    try:
+        res = m.koer("dry-run", Runner(), psql, lambda e, led, t: gd if led == "A" else gb)
+    except rc.KaedeFejl as fejl:
+        res = {"status": "afvist", "fejl": str(fejl)}
+    assert res["status"] not in ("faerdig", "venter_paa_autorisation"), res
+    assert "Opdigtet" not in json.dumps(res, ensure_ascii=False) and "1950" not in json.dumps(res), res
 
 
 # --- tillægstrinnet (led B) ------------------------------------------------------------------------------------------------

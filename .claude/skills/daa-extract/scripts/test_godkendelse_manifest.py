@@ -149,6 +149,7 @@ def _kort_valg(gate, persona, valg):
 
 
 DOEDS = bim.doedsgrundlag("rygrad:r-1", [1950, 2001], False, 1906)
+TEKST = ["opdigtet postpassage"]   # bogens tekst på hovedpostens dødskort (Codex' slutreview, fund 5: kortets sha binder også den)
 SLAEGT = {"record_key": "rygrad:r-9", "struktur_noegler": ["testslaegt-a", "testslaegt-b"]}
 DOEDS_NOEGLE = {"record_key": "rygrad:r-1", "klasse": "person_from_persona"}
 SLAEGT_NOEGLE = {"record_key": "rygrad:r-9", "klasse": "disposition"}
@@ -174,13 +175,13 @@ def _pakke():
     pakke = kg.gate_til_pakke(gate, _basispakke())
     pakke["afgoerelser"] = [
         _kort_valg(gate, "rygrad:p-4", "kort_samme"), _kort_valg(gate, "rygrad:p-5", "ny_person"),
-        _afg(DOEDS_NOEGLE, ap.input_sha256("kort", DOEDS), "afdoed"),
+        _afg(DOEDS_NOEGLE, bim.doedskort_sha(DOEDS, TEKST), "afdoed"),
         _afg(SLAEGT_NOEGLE, ap.input_sha256("kort", SLAEGT_GRUNDLAG), "testslaegt-b")]
     return gate, pakke
 
 
 def _disp(gate, pakke, **o):
-    kw = {"gate": gate, "doedsgraense": 1906, "oprettelsesposter": {KLYNGE_AB: "rygrad:p-2"}, "doedsgrundlag": [{"noegle": DOEDS_NOEGLE, "grundlag": DOEDS}],
+    kw = {"gate": gate, "doedsgraense": 1906, "oprettelsesposter": {KLYNGE_AB: "rygrad:p-2"}, "doedsgrundlag": [{"noegle": DOEDS_NOEGLE, "grundlag": DOEDS, "tekster": TEKST}],
           "slaegt": [SLAEGT], "elementer": [HOVEDPOST, AEGTESKAB, KLAUSUL], "par": [PAR]}
     kw.update(o)
     return bim.dispositioner_fra_pakke(pakke, **kw)
@@ -210,7 +211,7 @@ def test_doedskort_med_anden_graense_end_profilens_afvises():
     assert _kode(lambda: _disp(gate, pakke, doedsgraense=1900)).kode == "MANIFEST_DOEDSGRAENSE_AFVIGER"
     ok = bim.doedsgrundlag("rygrad:r-3", [1800], False, 1900)
     assert _kode(lambda: _disp(gate, pakke, doedsgrundlag=[{"noegle": {"record_key": "rygrad:r-3", "klasse": "person_from_persona"},
-                                                           "grundlag": ok}])).kode == "MANIFEST_DOEDSGRAENSE_AFVIGER"
+                                                           "grundlag": ok, "tekster": []}])).kode == "MANIFEST_DOEDSGRAENSE_AFVIGER"
     assert _kode(lambda: bim.doedsgrundlag("p", [1800], True, 1907)).kode == "MANIFEST_GRUNDLAG_UGYLDIG"
     assert _kode(lambda: _disp(gate, pakke, doedsgraense=True)).kode == "MANIFEST_PROFIL_UGYLDIG"
 
@@ -218,8 +219,30 @@ def test_doedskort_med_anden_graense_end_profilens_afvises():
 def test_opfyldt_doedsregel_giver_ingen_raekke():
     gate, pakke = _pakke()
     ok = bim.doedsgrundlag("rygrad:r-3", [1800], False, 1906)
-    d = _disp(gate, pakke, doedsgrundlag=[{"noegle": {"record_key": "rygrad:r-3", "klasse": "person_from_persona"}, "grundlag": ok}])
+    d = _disp(gate, pakke, doedsgrundlag=[{"noegle": {"record_key": "rygrad:r-3", "klasse": "person_from_persona"}, "grundlag": ok, "tekster": []}])
     assert not [r for r in d if r["art"] == "doedsgrundlag"]
+
+
+@pytest.mark.parametrize("sha", ["0" * 64, None])   # et ældre svar (forældet sha) og et svar på det aktuelle grundlag
+def test_nej_paa_doedskortet_vinder_over_en_opfyldt_doedsregel(sha):
+    """Et menneskes »ikke død« må ikke stille blive erstattet af reglen, når grundlaget siden har ændret sig: S5/S6 ville oprette en afdød."""
+    gate, pakke = _pakke()
+    ok = bim.doedsgrundlag("rygrad:r-3", [1800], False, 1906)
+    noegle = {"record_key": "rygrad:r-3", "klasse": "person_from_persona"}
+    pakke["afgoerelser"].append(_afg(noegle, sha or bim.doedskort_sha(ok, TEKST), "nej"))
+    post = [{"noegle": noegle, "grundlag": ok, "tekster": []}]
+    fejl = _kode(lambda: _disp(gate, pakke, doedsgrundlag=post))
+    assert fejl.kode == "MANIFEST_DOEDSREGEL_MODSIGER_SVAR" and "rygrad:r-3" in str(fejl)
+    pakke["afgoerelser"][-1]["valg"] = "afdoed"   # et ældre »afdød« siger det samme som reglen
+    assert not [r for r in _disp(gate, pakke, doedsgrundlag=post) if r["art"] == "doedsgrundlag"]
+
+
+def test_nej_vinder_over_doedsreglen_ogsaa_i_tillaegget():
+    a = _aeg("w-1", 1)
+    gate = _gate_b(_klynge(["w-1"], "ny_person"))
+    assert a["doedsgrundlag"]["regel_opfyldt"]
+    fejl = _kode(lambda: _till(gate, [a], _doedskort(a, "nej")))
+    assert fejl.kode == "MANIFEST_DOEDSREGEL_MODSIGER_SVAR" and "w-1" in str(fejl)
 
 
 def test_doedskort_nej_giver_ingen_raekke_og_ukendt_valg_stopper():
@@ -236,8 +259,8 @@ def test_doedskort_nej_paa_et_bundet_medlem_stopper(persona):
     gate, pakke = _pakke()
     d = bim.doedsgrundlag(persona, [1950], False, 1906)
     noegle = {"record_key": persona, "klasse": "person_from_persona"}
-    pakke["afgoerelser"].append(_afg(noegle, ap.input_sha256("kort", d), "nej"))
-    fejl = _kode(lambda: _disp(gate, pakke, doedsgrundlag=[{"noegle": noegle, "grundlag": d}]))
+    pakke["afgoerelser"].append(_afg(noegle, bim.doedskort_sha(d, TEKST), "nej"))
+    fejl = _kode(lambda: _disp(gate, pakke, doedsgrundlag=[{"noegle": noegle, "grundlag": d, "tekster": TEKST}]))
     assert fejl.kode == "MANIFEST_IDENTITET_NEJ" and persona in str(fejl)
 
 
@@ -245,8 +268,8 @@ def test_doedskort_nej_paa_en_ny_person_stopper_ikke():
     gate, pakke = _pakke()
     d = bim.doedsgrundlag("rygrad:p-1", [1950], False, 1906)
     noegle = {"record_key": "rygrad:p-1", "klasse": "person_from_persona"}
-    pakke["afgoerelser"].append(_afg(noegle, ap.input_sha256("kort", d), "nej"))
-    assert not [r for r in _disp(gate, pakke, doedsgrundlag=[{"noegle": noegle, "grundlag": d}]) if r["art"] == "doedsgrundlag"]
+    pakke["afgoerelser"].append(_afg(noegle, bim.doedskort_sha(d, TEKST), "nej"))
+    assert not [r for r in _disp(gate, pakke, doedsgrundlag=[{"noegle": noegle, "grundlag": d, "tekster": TEKST}]) if r["art"] == "doedsgrundlag"]
 
 
 @pytest.mark.parametrize("raekke", [
@@ -400,7 +423,7 @@ def _alt(gate, pakke, vend, valg_p4="kort_samme"):
     g["klynger"] = list(r(g["klynger"]))
     pk["afgoerelser"] = list(r(pk["afgoerelser"]))
     d = bim.dispositioner_fra_pakke(
-        pk, gate=g, doedsgraense=1906, oprettelsesposter={KLYNGE_AB: "rygrad:p-2"}, doedsgrundlag=[{"noegle": DOEDS_NOEGLE, "grundlag": DOEDS}],
+        pk, gate=g, doedsgraense=1906, oprettelsesposter={KLYNGE_AB: "rygrad:p-2"}, doedsgrundlag=[{"noegle": DOEDS_NOEGLE, "grundlag": DOEDS, "tekster": TEKST}],
         slaegt=[SLAEGT], elementer=list(r([HOVEDPOST, AEGTESKAB, KLAUSUL])), par=[PAR])
     s3 = list(r([{"batch_id": B1, "manifest_text": "{}"}, {"batch_id": B2, "manifest_text": "[]"}]))
     godk = bim.byg_import_godkendelse(H("1"), sha, s3, list(r(d)))
@@ -543,7 +566,23 @@ def _nej(record_key, persona, aar=(1950,)):
     """(dødsgrundlag-input, afgørelsen »nej«) for en hovedpost."""
     d = bim.doedsgrundlag(persona, list(aar), False, 1906)
     noegle = {"record_key": record_key, "klasse": "person_from_persona"}
-    return {"noegle": noegle, "grundlag": d}, _afg(noegle, ap.input_sha256("kort", d), "nej")
+    return {"noegle": noegle, "grundlag": d, "tekster": TEKST}, _afg(noegle, bim.doedskort_sha(d, TEKST), "nej")
+
+
+def test_hovedpostens_doedskort_binder_bogens_tekst_og_navner_den_ikke():
+    """Codex' slutreview, fund 5: som ægtefællens kort."""
+    gate, pakke = _pakke()
+    post = lambda *t, aar=(1950, 2001): {"noegle": DOEDS_NOEGLE, "grundlag": bim.doedsgrundlag("rygrad:r-1", list(aar), False, 1906), "tekster": list(t)}  # noqa: E731
+    assert [r["vaerdi"] for r in _disp(gate, pakke, doedsgrundlag=[post(*TEKST)]) if r["art"] == "doedsgrundlag"] == [
+        {"valg": "afdoed", "grundlag_sha256": DOEDS["sha256"]}]                    # rækken bærer serverens sha, ikke kortets
+    for ny in (post("hemmelig passage"), post(*TEKST, "hemmelig fortsættelse"), post(*TEKST, aar=(1950,))):
+        e = _kode(lambda: _disp(gate, pakke, doedsgrundlag=[ny]))                  # ændret tekst eller grundlag: svaret er forældet
+        assert (e.kode, e.art) == ("MANIFEST_KORT_AABENT", "doedsgrundlag") and "hemmelig" not in str(e) + repr(e.aabne_kort)
+        assert e.aabne_kort[0]["valg"] == ["afdoed", "nej"]
+    for uden in ([], [""], [" \n"], ["tekst", ""]):
+        e = _kode(lambda: _disp(gate, pakke, doedsgrundlag=[post(*uden)]))
+        assert e.kode == "MANIFEST_KLAUSULTEKST_MANGLER" and "rygrad:r-1" in str(e)
+    assert _disp(gate, pakke, doedsgrundlag=[post(aar=(1700,))])                   # dødsreglen er opfyldt: intet kort, ingen tekst
 
 
 def _ident(d):
@@ -625,7 +664,7 @@ def _ikke(nr):
 
 def _doedskort(a, valg):
     return _afg({"persona_key": a["persona_key"], "klasse": "person_from_persona"},
-                bim.aegtefaelle_doedskort_sha(a["doedsgrundlag"], [v["klausul"] for v in a["vielser"]]), valg)
+                bim.doedskort_sha(a["doedsgrundlag"], [v["klausul"] for v in a["vielser"]]), valg)
 
 
 def test_tillaeggets_raekker_for_hvert_udfald():
@@ -709,16 +748,30 @@ def test_et_ja_kraever_alle_hendes_vielser():
     a["vielser"].append({**a["vielser"][0], "noegle": VIELSE(2), "hovedperson": "rygrad:h-2"})
     assert _till(gate, [{**a, "antal_vielser": 2}]) == [_ja(1), _ja(2), {"art": "identitet", "noegle": "a#1", "vaerdi": {"grundlag": "ny_person"}}]
     e = _kode(lambda: _till(gate, [{**a, "antal_vielser": 3}]))
-    assert e.kode == "MANIFEST_TILLAEG_VIELSE_MANGLER" and "Opdigtet" not in str(e) and _kort_valg(gate, "a#1", "opret_ikke")["input_sha256"] in str(e)
-    assert _till(gate, [{**a, "antal_vielser": 3}], _kort_valg(gate, "a#1", "opret_ikke")) == [_ikke(1), _ikke(2)]
+    assert e.kode == "MANIFEST_TILLAEG_VIELSE_MANGLER" and "Opdigtet" not in str(e)
+
+
+@pytest.mark.parametrize("svar", ["ja", "nej", "opret_ikke"])
+def test_alle_hendes_vielser_skal_kunne_afgoeres_uanset_svaret(svar):
+    """Codex' slutreview, fund 7: en vielse, tillægget ikke kan nå (unresolved), bliver ellers et dækningshul, som et anvendt tillæg ikke kan
+    lukke. Tidligere ventede testen de to rækker, den kunne afgøre, for `opret_ikke`; det var netop fejlen."""
+    gate = _gate_b(_klynge(["a#1"], "ny_person"))
+    a = _aeg("a#1", 1, aar=())
+    a["vielser"].append({**a["vielser"][0], "noegle": VIELSE(2), "hovedperson": "rygrad:h-2"})
+    afg = {"ja": _doedskort(a, "afdoed"), "nej": _doedskort(a, "nej"), "opret_ikke": _kort_valg(gate, "a#1", "opret_ikke")}[svar]
+    assert len(_till(gate, [{**a, "antal_vielser": 2}], afg)) == (4 if svar == "ja" else 2)
+    e = _kode(lambda: _till(gate, [{**a, "antal_vielser": 3}], afg))
+    assert e.kode == "MANIFEST_TILLAEG_VIELSE_MANGLER" and "opret_ikke" not in str(e)
+    assert _kode(lambda: _till(gate, [{**a, "antal_vielser": 3}])).kode == "MANIFEST_TILLAEG_VIELSE_MANGLER"   # før noget kort stilles
 
 
 def test_samme_par_i_to_vielser_kraever_at_den_ene_tages_ud():
     """Begge ægtefæller har egen post, og begge vielser siger »samme person«: serveren binder ikke en vielse til et par med to familier."""
     gate = _gate_b(_egne(_klynge(["a#1"], "samme_klynge", klynge_id=H("3")), ["rygrad:p-1"]),
                    _egne(_klynge(["b#1"], "samme_klynge", klynge_id=H("4")), ["rygrad:p-3", "rygrad:p-2"]))
-    # p-3's person er oprettet af p-2: parret (p-1, p-2) står i begge vielser. Dødskortet stilles først bagefter.
-    aeg = [_aeg("a#1", 1, aar=(), hovedperson="rygrad:p-3"), _aeg("b#1", 2, hovedperson="rygrad:p-1")]
+    # p-3's person er oprettet af p-2: parret (p-1, p-2) står i begge vielser. (Et ubesvaret dødskort kommer nu før: kun de rækker, der skrives,
+    # tæller med, så a#1 har her et opfyldt dødsgrundlag; rækkefølgen er prøvet i testen nedenfor.)
+    aeg = [_aeg("a#1", 1, hovedperson="rygrad:p-3"), _aeg("b#1", 2, hovedperson="rygrad:p-1")]
     e = _kode(lambda: _till(gate, aeg))
     assert (e.kode, e.art) == ("MANIFEST_KORT_AABENT", "identitet") and "samme par" in e.aabne_kort[0]["grund"]
     assert [(k["noegle"]["persona_key"], k["valg"]) for k in e.aabne_kort] == [("a#1", ["opret_ikke"]), ("b#1", ["opret_ikke"])]
@@ -731,6 +784,39 @@ def test_samme_par_i_to_vielser_kraever_at_den_ene_tages_ud():
     assert len(_till(prod, [_aeg("a#1", 1, hovedperson="rygrad:p-1"), _aeg("b#1", 2, hovedperson="rygrad:p-2")], *svar)) == 4
     selv = _gate_b(_egne(_klynge(["a#1"], "samme_klynge"), ["rygrad:p-1"]))
     assert _kode(lambda: _till(selv, [_aeg("a#1", 1, hovedperson="rygrad:p-1")])).art == "identitet"
+
+
+def test_samme_par_regnes_kun_paa_de_raekker_der_skrives():
+    """Codex' slutreview, fund 8: den ene vielse har »nej« på dødskortet og skrives ikke, så parret står kun én gang."""
+    gate = _gate_b(*(_klynge([f"{c}#1"], "kort", prod=[(7, 0.6)], klynge_id=H(n)) for c, n in (("a", "3"), ("b", "4"))))
+    aeg = [_aeg("a#1", 1, aar=(), hovedperson="rygrad:p-1"), _aeg("b#1", 2, aar=(), hovedperson="rygrad:p-1")]
+    svar = [_kort_valg(gate, f"{c}#1", "kort_samme") for c in "ab"]
+    d = _till(gate, aeg, *svar, _doedskort(aeg[0], "nej"), _doedskort(aeg[1], "afdoed"))
+    assert [r for r in d if r["art"] == "aegteskab"] == [_ikke(1), _ja(2)] and _ident(d) == {"b#1": {"grundlag": "kort_samme"}}
+    # et ubesvaret dødskort besvares først; er begge afdøde, står parret to gange, og kortet stilles stadig, før noget skrives
+    assert _kode(lambda: _till(gate, aeg, *svar, _doedskort(aeg[1], "afdoed"))).art == "doedsgrundlag"
+    e = _kode(lambda: _till(gate, aeg, *svar, _doedskort(aeg[0], "afdoed"), _doedskort(aeg[1], "afdoed")))
+    assert e.art == "identitet" and [k["noegle"]["persona_key"] for k in e.aabne_kort] == ["a#1", "b#1"] and "samme par" in e.aabne_kort[0]["grund"]
+
+
+BOGTEKST = "Opdigtet Passage, f. 1950"
+
+
+def test_fejl_gengiver_aldrig_redaktoerens_frie_vaerdi():
+    """Codex' slutreview, fund 9: står en passage i `valg` i stedet for i begrundelsen, må den ikke komme med i kædens rapport."""
+    for i, noegle in ((2, "rygrad:r-1"), (3, "rygrad:r-9")):
+        gate, pakke = _pakke()
+        pakke["afgoerelser"][i]["valg"] = BOGTEKST
+        e = _kode(lambda: _disp(gate, pakke))
+        assert e.kode == "MANIFEST_VALG_UKENDT" and noegle in str(e) and "Opdigtet" not in str(e)
+    gate, pakke = _pakke()
+    pakke["afgoerelser"][0]["valg"] = BOGTEKST
+    e = _kode(lambda: _disp(gate, pakke))
+    assert e.kode == "MANIFEST_KORT_AABENT" and "Opdigtet" not in str(e) + repr(e.aabne_kort)
+    b = _gate_b(_klynge(["a#1"], "ny_person"))
+    a = _aeg("a#1", 1, aar=())
+    e = _kode(lambda: _till(b, [a], _doedskort(a, BOGTEKST)))
+    assert e.kode == "MANIFEST_KORT_AABENT" and "Opdigtet" not in str(e) + repr(e.aabne_kort)
 
 
 def test_tillaeggets_payload_er_lukket():

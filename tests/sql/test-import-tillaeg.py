@@ -36,7 +36,7 @@ KILDE = "1"   #: fixturernes -990061 skrives om til et positivt kilde-id (reimpo
 RYGRAD_ID, RELATION_ID = "tillaeg-rygrad-v1", "tillaeg-relation-persona-v1"
 #: Ægtefællernes fødselsår. Udtrækkets v3-profil læser ikke årstal (birth_raw er altid null), men writeren tager imod dem; de sættes her for at
 #: få både dem, dødsreglen dækker, og dem, der kræver et dødskort.
-FOEDT = {"va": "1702", "rb": "1704", "dc": "1706", "ed": "1850", "il": "1712"}
+FOEDT = {"va": "1702", "rb": "1704", "dc": "1706", "ed": "1850", "il": "1712", "al": "1718"}
 rc.TILLAEG_UNDERSTOETTET = rc.GATE_REGISTRERING_UNDERSTOETTET = True   # produktionskodens vagter er slået fra; testen slår dem til
 
 
@@ -135,6 +135,7 @@ class Kaede:
         rc._bind_krydstjek(mappe, None)
         (mappe / "s3.json").write_text(s["s3"]["manifest_text"], encoding="utf-8")
         self.afg: list = []
+        self.par: list = []
         self.relation = None
 
     def kopi(self, db, mappe):
@@ -172,7 +173,7 @@ class Kaede:
         pakke = {"schema_version": SCHEMA_VERSION, "import_key": "tillaeg", "runner_output": [], "afgoerelser": self.afg, "profiles": [
             {"profile_id": p["profile_id"], "profile_sha256": p["profile_sha256"]} for p in (self.kp, self.rp)]}
         afg, afg_sha = self.skriv("l1b-pakke.json", pakke)
-        inp, inp_sha = self.skriv("godkendelse-input.json", {"disposition": rc.dispositioner_fra_afgoerelser(pakke, self.kp, None), "par": [],
+        inp, inp_sha = self.skriv("godkendelse-input.json", {"disposition": rc.dispositioner_fra_afgoerelser(pakke, self.kp, None), "par": self.par,
                                                              "navnepar": [], "grundlag": {"import_id": self.import_id, "krydstjek_afgoerelser_sha256": None}})
         os.environ["PGDATABASE"] = self.db
         try:
@@ -246,7 +247,7 @@ class Kaede:
         preview = {"schema_version": bim.PREVIEW_SCHEMA_VERSION, "elementer": [
             {"dependency_class": "record_persona_create", "art": "kort", "noegle": {"record_key": p["key"], "klasse": "record_persona_create"},
              "grundlag": {"source_record_key": p["key"]}}
-            for p in self.poster.values()]}
+            for p in self.poster.values() if p["persona_key"]]}   # en slægtstekst har ingen persona
         l1a = {"schema_version": SCHEMA_VERSION, "import_key": "tillaeg-l1a", "runner_output": [], "afgoerelser": [],
                "profiles": [{"profile_id": self.rp["profile_id"], "profile_sha256": self.rp["profile_sha256"]}]}
         manifest = brm.byg_manifest(udtraek, self.rp, l1a, preview, v1, import_id=self.import_id,
@@ -272,6 +273,7 @@ class Kaede:
 
 # --- forløbene --------------------------------------------------------------------------------------------------------
 
+KK2_TEKST = "Kai Kornblomst, f. 1708, † 1850."   #: posten kk2 i tillaeg-opsaet.sql: hovedpostens dødskort viser den (ikke overskriftens forekomst)
 UDDATA: list = []   #: alt, driveren har svaret; bogens tekst må ikke stå i det
 AUDIT = ("SELECT (SELECT count(*) FROM person)||'/'||(SELECT count(*) FROM family)||'/'||(SELECT count(*) FROM family_member)||'/'||"
          "(SELECT count(*) FROM private.creation_import_disposition)||'/'||(SELECT count(*) FROM private.reimport_event)")
@@ -313,6 +315,9 @@ def til_gate_b(k):
     k.disponer("aegteskab", k.poster["va"]["vielse"], "familie")   # et »ja« i pakken hører til tillægget, ikke til hovedgodkendelsen
     if k.relation is None:
         c = kort(koer(k, "venter_paa_doedsgrundlag", "godkendelse"), "kk2")["kk2"]
+        fil = k.mappe / c["fil"]
+        krav(fil.stat().st_mode & 0o777 == 0o600 and [x["tekster"] for x in json.loads(fil.read_text(encoding="utf-8"))] == [[KK2_TEKST]],
+             "hovedpostens dødskort viser ikke bogens tekst i en privat fil")
         k.svar(c, "nej")
         c = kort(koer(k, "venter_paa_identitet", "godkendelse"), "kk2")["kk2"]
         krav(c["valg"] == ["opret_ikke"], "udtagningskortet viser ikke valget")
@@ -325,10 +330,49 @@ def til_gate_b(k):
         krav(list(dispositioner(k, "aegteskab").values()) == [{"valg": "disposition", "grund": "nn"}], "hovedgodkendelsen har en række for en uafgjort vielse")
         krav(dispositioner(k, "hovedpost") == {k.poster["kk2"]["key"]: {"grund": "ikke_oprettet"}}, "den udtagne post er ikke disponeret")
         krav(person(k, "kk2") is None and person(k, "kk1") is not None, "kk2 må ikke have en person, og kk1 skal")
+        s5_genafspilles(k)
         k.udtraek()
     r = koer(k, "venter_paa_identitet", "klynge-b")
     krav(next(t for t in r["trin"] if t["navn"] == "relationspersona")["status"] == "already_applied", "relationspersona er ikke anvendt")
     return kort(r, "cg", "il", "rb")
+
+
+def s5_genafspilles(k):
+    """Codex' slutreview, fund 10: serverens genafspilning af S5 giver et tomt person_id_map. Intet i kæden læser det: driveren bruger kun status, og de
+    senere trins udvælgere finder personerne i databasen. Hvert kald af driveren genafspiller S5, så efterproev() efter hele kæden er beviset for,
+    at en genkørsel når det samme resultat; her vises udgangspunktet."""
+    m = k.frossen("s5")
+    foer = psql(k.db, AUDIT)
+    kode, ud, fejl = k.runner(["--manifest", str(m), "--manifest-sha256", hashlib.sha256(m.read_bytes()).hexdigest(), "--preview-sha256",
+                               json.loads(m.read_text(encoding="utf-8"))["provenance"]["database_preview_sha256"], "--dry-run"])
+    krav(kode == 0, fejl[-300:])
+    svar = json.loads(ud)
+    krav(svar["status"] == "already_applied" and not svar["person_id_map"] and rc._runner_status(ud) == "already_applied", f"S5 genafspillet: {svar}")
+    krav(psql(k.db, AUDIT) == foer and person(k, "kk1") is not None, "genafspilningen ændrede noget")
+    ok("S5 genafspilles uden personmapping, og personerne findes i databasen")
+
+
+def hovedgodkendelsen(k):
+    """Codex' slutreview, fund 2 og 3: en frossen hovedgodkendelse skrives ikke på et ændret grundlag, og et ændret svar efter den stopper før S5."""
+    k.disponer("aegteskab", k.poster["nn"]["vielse"], "nn")
+    k.svar(kort(koer(k, "venter_paa_doedsgrundlag", "godkendelse"), "kk2")["kk2"], "nej")
+    k.svar(kort(koer(k, "venter_paa_identitet", "godkendelse"), "kk2")["kk2"], "opret_ikke")
+    koer(k, "venter_paa_autorisation", "godkendelse", stop_foer="godkendelse")
+    fortolkning(k, "va", "f. 1850", aegtefaelle=False, uafklaret=True)   # gaten ser ikke en uafklaret fortolkning; dødsgrundlaget gør
+    r = koer(k, "stoppet", "godkendelse")
+    krav(r["fejl"].startswith("KAEDE_GODKENDELSE_GRUNDLAG_AENDRET"), r["fejl"])
+    k.frossen("godkendelse").unlink()
+    va = kort(koer(k, "venter_paa_doedsgrundlag", "godkendelse"), "va")["va"]
+    k.svar(va, "afdoed")
+    koer(k, "venter_paa_autorisation", "s5", stop_foer="s5")
+    krav(list(dispositioner(k, "doedsgrundlag")) == [k.poster["va"]["key"]], "dødskortets række")
+    k.svar(va, "nej")
+    r = koer(k, "stoppet", "godkendelse")
+    krav(r["fejl"].startswith("KAEDE_GODKENDELSE_AENDRET") and person(k, "va") is None, r["fejl"])
+    k.svar(va, "afdoed")
+    koer(k, "stoppet", "relationspersona")
+    krav(person(k, "va") is not None, "S5 oprettede ikke personen, da svaret var sat tilbage")
+    ok("hovedgodkendelsen følger databasen, til den er skrevet, og ethvert ændret svar stopper før S5")
 
 
 def til_tillaeg(k):
@@ -338,16 +382,17 @@ def til_tillaeg(k):
     k.svar(c["rb"], "kort_samme")
     k.svar(c["il"], "opret_ikke")
     k.svar(c["cg"], "klynge")
-    c = kort(koer(k, "venter_paa_identitet", "tillaeg"), "cg", "dc")   # samme par i to vielser: begge har egen post
-    k.svar(c["cg"], "opret_ikke")
-    c = kort(koer(k, "venter_paa_doedsgrundlag", "tillaeg"), "ed", "gh")
+    c = kort(koer(k, "venter_paa_doedsgrundlag", "tillaeg"), "cg", "ed", "gh")
     fil = k.mappe / c["ed"]["fil"]
     krav(fil.stat().st_mode & 0o777 == 0o600, "kortfilen er ikke privat")
     vist = {x["noegle"]["persona_key"]: x["klausuler"] for x in json.loads(fil.read_text(encoding="utf-8"))}
-    krav(vist == {k.persona(p, True): [k.poster[p]["klausul"]] for p in ("ed", "gh")}, "dødskortene viser ikke bogens tekst")
+    krav(vist == {k.persona(p, True): [k.poster[p]["klausul"]] for p in ("cg", "ed", "gh")}, "dødskortene viser ikke bogens tekst")
     ok("led B: dødskortene viser klausulteksten i en privat fil")
+    k.svar(c["cg"], "afdoed")
     k.svar(c["ed"], "afdoed")
     k.svar(c["gh"], "nej")
+    c = kort(koer(k, "venter_paa_identitet", "tillaeg"), "cg", "dc")   # samme par i to vielser (begge har egen post), regnet på det, der ville blive skrevet
+    k.svar(c["cg"], "opret_ikke")
     koer(k, "venter_paa_autorisation", "tillaeg", stop_foer="tillaeg")
     krav((k.frossen("tillaeg").parent / rc.TILLAEG_GRUNDLAG).stat().st_mode & 0o777 == 0o600, "tillæggets grundlag er ikke privat")
 
@@ -378,6 +423,7 @@ def efterproev(k):
 
 def forloeb_fuld(b, t0, tmp):
     print("fuld kæde", flush=True)
+    hovedgodkendelsen(Kaede(b.kopi(t0, "hg"), tmp / "hg"))
     k = Kaede(b.kopi(t0, "a"), tmp / "a")
     til_tillaeg(k)
     foraeldet(k.kopi(b.kopi(k.db, "for"), tmp / "for"))
@@ -399,12 +445,14 @@ def forloeb_fuld(b, t0, tmp):
     koersel2(k.kopi(b.kopi(k.db, "k2"), tmp / "k2"))
 
 
-def fortolkning(k, post, raw):
-    """En senere fortolkning af ægtefællens fødsel (en redaktør eller et nyt udtræk): dødsgrundlaget ændrer sig."""
+def fortolkning(k, post, raw, aegtefaelle=True, uafklaret=False):
+    """En senere fortolkning af en fødsel (en redaktør eller et nyt udtræk): dødsgrundlaget ændrer sig."""
+    status = f"'unresolved','fixture',p.created_run_id,'{ACTOR}','fixture',now(),'{{\"grund\":\"opdigtet\"}}'::jsonb" if uafklaret else \
+        "'proposed','fixture',p.created_run_id,NULL,NULL,NULL,'{}'::jsonb"
     psql(k.db, "WITH ny AS (INSERT INTO private.interpretation(interpretation_key,version,source_id,source_persona_id,interpretation_kind,predicate,value,schema_version,"
-               f"derivation_kind,confidence,status,method,extraction_run_id) SELECT gen_random_uuid(),1,{KILDE},p.id,'property','person.birth',"
-               f"jsonb_build_object('raw','{raw}'),'fixture','model_inference',0.9,'proposed','fixture',p.created_run_id FROM private.source_persona p "
-               f"WHERE p.source_id={KILDE} AND p.persona_key='{k.persona(post, True)}' RETURNING id) "
+               f"derivation_kind,confidence,status,method,extraction_run_id,decided_by,decided_by_name,decided_at,decision_evidence) SELECT gen_random_uuid(),1,{KILDE},p.id,'property','person.birth',"
+               f"jsonb_build_object('raw','{raw}'),'fixture','model_inference',0.9,{status} FROM private.source_persona p "
+               f"WHERE p.source_id={KILDE} AND p.persona_key='{k.persona(post, aegtefaelle)}' RETURNING id) "
                "INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal) SELECT ny.id,o.observation_id,'supporting',1 FROM ny,"
                f" private.interpretation c JOIN private.interpretation_observation o ON o.interpretation_id=c.id AND o.ordinal=1 "
                f"WHERE private.import_vielse_noegle(c.id)='{k.poster[post]['vielse']}' LIMIT 1")
@@ -464,6 +512,69 @@ def koersel2(k):
     ok("kørsel 1, fortryd, genåbn og kørsel 2 giver det samme resultat")
 
 
+def familier(k, post):
+    """Personens familier som partner: [(antal partnere, antal børn)], sorteret."""
+    return sorted(tuple(map(int, x.split("|"))) for x in psql(k.db, "SELECT count(*) FILTER (WHERE m.rolle='partner')||'|'||count(*) FILTER (WHERE m.rolle='barn') "
+        f"FROM family_member p JOIN family_member m USING (family_id) WHERE p.person_id={person(k, post)} AND p.rolle='partner' GROUP BY family_id").splitlines())
+
+
+def forloeb_huller(b, t0, tmp):
+    """»Gift med NN« uden forslag, en slægtstekst uden persona og to alternative ægtefæller på én markør."""
+    print("dækningshuller før hovedgodkendelsen", flush=True)
+    k = Kaede(b.kopi(t0, "hul"), tmp / "hul", "huller")
+    for barn, foraelder in (("gb", "gn"), ("ab", "al")):   # børnene af postens klausul »En datter.«
+        fra, til = psql(k.db, f"SELECT char_from||' '||char_to FROM private.source_observation WHERE id='{k.poster[foraelder]['clauses'][2]}'").split()
+        k.par.append({"art": "foraeldre_par", "noegle": f"{k.poster[barn]['key']}:{k.poster[foraelder]['key']}", "vaerdi": {
+            "input_sha256": "a" * 64, "konfidens": "sikker", "kuld": None, "klausuler": [{"occurrence_key": k.poster[foraelder]["occurrence_key"], "char_from": int(fra),
+                "char_to": int(til), "ref": {"count": 1, "gen_local": None, "gen_through": None, "nr_from": None, "nr_to": None, "section": None, "sex": "kvinde",
+                                             "uncertain": False}}]}})
+    r = koer(k, "venter_paa_daekning", "godkendelse")
+    aabne = {(x["record_key"].split("/")[0], x["art"]): x for x in r["aabne_kort"]}
+    krav(set(aabne) == {("gn", "aegteskab"), ("st", "hovedpost"), ("st", "aegteskab")} and dispositioner(k, "hovedpost") == {}, f"huller: {sorted(aabne)}")
+    fil = k.mappe / aabne[("gn", "aegteskab")]["fil"]
+    krav(fil.stat().st_mode & 0o777 == 0o600 and [x["klausuler"] for x in json.loads(fil.read_text(encoding="utf-8")) if x["record_key"].startswith("gn/")]
+         == [["Gift med NN."]], "hullets klausul står ikke i en privat fil")
+    s = aabne[("gn", "aegteskab")]["svar"][0]
+    k.disponer(s["praedikat"], s["noegle"], s["valg"][0])
+    s = aabne[("st", "hovedpost")]["svar"][0]
+    k.disponer(s["praedikat"], s["noegle"], s["valg"][0])
+    ok("hullerne vises, før hovedgodkendelsen fryses: »Gift med NN« uden forslag og slægtsteksten")
+    en = k.kopi(b.kopi(k.db, "en"), tmp / "en")   # samme import, hvor redaktøren vælger det ene alternativ fra i hovedgodkendelsen
+    en.disponer("aegteskab", en.poster["al"]["alle_vielser"][1], "ikke_oprettet")
+    nej = k.kopi(b.kopi(k.db, "nej"), tmp / "nej")   # samme import, hvor ingen af alternativerne har et årstal: begge får et dødskort i tillægget
+    for x, partnere, fam in ((k, 2, [(1, 1), (2, 0), (2, 0)]), (en, 1, [(1, 1), (2, 0)]), (nej, 1, [(1, 1), (2, 0)])):
+        koer(x, "stoppet", "relationspersona")
+        aar = FOEDT.pop("al") if x is nej else None
+        x.udtraek()
+        if x is nej:
+            FOEDT["al"] = aar
+            c = koer(x, "venter_paa_doedsgrundlag", "tillaeg")["aabne_kort"]
+            krav(len(c) == 2 and all(y["noegle"]["persona_key"].startswith("al/") for y in c), f"alternativernes dødskort: {[y['noegle'] for y in c]}")
+            x.svar(c[0], "afdoed")
+            x.svar(c[1], "nej")
+        koer(x, "faerdig")
+        krav(tal(x.db, f"SELECT count(*) FROM private.import_daekning('{x.import_id}') WHERE hul>0") == 0
+             and psql(x.db, f"SELECT status FROM private.creation_import WHERE id='{x.import_id}'") == "skrevet", "dækningen eller status")
+        krav(familier(x, "gn") == [(1, 1)], f"»Gift med NN«: barnet er ikke i en familie med den kendte forælder: {familier(x, 'gn')}")
+        krav(familier(x, "al") == fam, f"alternativerne: {familier(x, 'al')}, ventede {fam}")
+        bundet = tal(x.db, f"SELECT count(*) FROM private.source_persona p JOIN private.source_persona_identity i ON i.source_persona_id=p.id AND i.decision_status="
+                           f"'accepted' WHERE p.source_id={KILDE} AND left(p.persona_key,5)='{x.poster['al']['key']}#'")
+        krav(bundet == partnere, f"{bundet} ægtefæller oprettet, ventede {partnere}")
+    ok("»Gift med NN« er dækket, og barnet står i en familie med den kendte forælder")
+    ok("to alternativer på én markør: uden svar bliver begge til ægteskaber; er det ene disponeret, eller får det »nej« på dødskortet, kun det andet. Barnet står i alle tilfælde kun hos posten selv")
+    d = Kaede(b.kopi(t0, "du"), tmp / "du", "dublet")
+    en = d.kopi(b.kopi(d.db, "de"), tmp / "de")
+    koer(d, "stoppet", "relationspersona")
+    d.udtraek()
+    r = koer(d, "venter_paa_daekning", "daekning")
+    krav([(x["art"], x["hul"]) for x in r["aabne_kort"]] == [("aegteskab", 1)], f"dubletten: {r['aabne_kort']}")
+    en.disponer("aegteskab", en.poster["ad"]["alle_vielser"][0], "ikke_oprettet")
+    koer(en, "stoppet", "relationspersona")
+    en.udtraek()
+    koer(en, "faerdig")
+    ok("to forslag med samme citat parkeres af udtrækket: hullet ses først ved dækningen, og én disposition i hovedgodkendelsen lukker det")
+
+
 def forloeb_tom(b, t0, tmp):
     print("tomt tillæg", flush=True)
     k = Kaede(b.kopi(t0, "tom"), tmp / "tom", "tom")
@@ -479,7 +590,7 @@ def forloeb_tom(b, t0, tmp):
 def main():
     krav(len(sys.argv) >= 3, "brug: test-import-tillaeg.py <skabelonbase> <præfiks> [forløb ...]")
     miljoe()
-    alle = {"tom": forloeb_tom, "fuld": forloeb_fuld}
+    alle = {"tom": forloeb_tom, "huller": forloeb_huller, "fuld": forloeb_fuld}
     b = Baser(sys.argv[2])
     tmp = Path(tempfile.mkdtemp(prefix="tillaeg-"))
     try:
@@ -488,7 +599,7 @@ def main():
         for navn in sys.argv[3:] or alle:
             alle[navn](b, t0, tmp)
         svar = json.dumps(UDDATA, ensure_ascii=False)
-        krav(not re.search(r"Fyrreskov|Havnegaard|Alfadal|g\. m\.", svar), "bogens tekst står i driverens uddata")
+        krav(not re.search(r"Fyrreskov|Havnegaard|Alfadal|Kornblomst|Malurth|Nøddebo|Lindeskov|opdigtet frue|Gift med|† 1850|g\. m\.", svar), "bogens tekst står i driverens uddata")
         ok("bogens tekst står ikke i driverens uddata")
     finally:
         if os.environ.get("TILLAEG_BEHOLD"):

@@ -32,6 +32,22 @@ SELECT public.red_upsert_fakta('person',x.id,'fødsel',NULL,make_date(x.aar,1,1)
 
 -- En import med posterne i p_specs, som S1-S4 efterlader den: posterne i en fanget setup-batch, fortolkningerne på S3-batchens skriveliste, ingen
 -- ægtefællepersonaer (dem skriver trinnet relationspersona) og ingen godkendelse. `vielser` er S3's relation.marriage-forslag uden parter.
+CREATE FUNCTION pg_temp.tl_slaegtstekst(p_spec jsonb,p_nr integer,p_run uuid,p_rend uuid) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_key text:=(p_spec->>'key')||'/'||p_nr; v_text text:=p_spec->>'text'; v_rec uuid; v_occ uuid; v_help uuid;
+BEGIN
+  INSERT INTO private.source_record(source_id,record_key,record_kind,created_run_id) VALUES (-990061,v_key,'slaegt_tekst',p_run) RETURNING id INTO v_rec;
+  INSERT INTO private.source_record_occurrence(rendition_id,occurrence_key,page_from,page_to,char_from,char_to,verbatim_text,physical_fingerprint,
+    structural_fingerprint,extraction_run_id)
+    VALUES (p_rend,'occ-'||v_key,9,9,1000,1000+char_length(v_text),v_text,repeat('3',64),repeat('4',64),p_run) RETURNING id INTO v_occ;
+  INSERT INTO private.source_record_anchor_event(occurrence_id,source_record_id,decision_status,evidence,version,decided_by,decided_by_name)
+    VALUES (v_occ,v_rec,'accepted','{"fixture":"slaegtstekst"}',1,'11000000-0000-0000-0000-00000000ca03','fixture');
+  INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,quality_status,extraction_method,extraction_run_id)
+    VALUES (v_occ,'slaegt_tekst',9,9,1000,1000+char_length(v_text),v_text,'clear','fixture',p_run) RETURNING id INTO v_help;
+  INSERT INTO private.source_observation(occurrence_id,observation_kind,page_from,page_to,char_from,char_to,verbatim_text,quality_status,extraction_method,
+    extraction_run_id,parent_observation_id,post_char_from,post_char_to,clause_ordinal,clause_classification,clause_flags,clause_set_seq)
+    VALUES (v_occ,'clause',9,9,1000,1000+char_length(v_text),v_text,'clear','clause_segment_v1',p_run,v_help,0,char_length(v_text),1,'record_text','[]',1);
+  RETURN jsonb_build_object('key',v_key,'persona_key',NULL,'occurrence_key','occ-'||v_key);
+END $$;
 CREATE FUNCTION pg_temp.tl_scenarie(p_nr integer,p_specs jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE v_import uuid:=pg_temp.rygrad_import('tillaeg-'||p_nr); v_pakke text:=pg_temp.rygrad_sha('tillaeg-pakke-'||p_nr);
   v_run uuid:=gen_random_uuid(); v_rend uuid:=gen_random_uuid(); v_src jsonb; v_m text:=pg_temp.rygrad_sha('tillaeg-m-'||p_nr);
@@ -50,6 +66,10 @@ BEGIN
   INSERT INTO public.lineage(slaegt_id,canonical_label,navn) VALUES (v_slaegt,'A. linje','Tillægslinje '||p_nr) RETURNING id INTO v_lineage;   -- som mk_linje: S8
   INSERT INTO public.lineage_scheme_entry_lineage(entry_id,lineage_id,slaegt_id,relation_kind) VALUES (v_entry,v_lineage,v_slaegt,'canonical');
   FOR v_spec IN SELECT value FROM jsonb_array_elements(p_specs) LOOP
+    IF v_spec ? 'slaegtstekst' THEN   -- slægtens indledende tekst (S1's art slaegt_tekst): en post med klausul, men uden persona og placering
+      v_res:=v_res||jsonb_build_object(v_spec->>'key',pg_temp.tl_slaegtstekst(v_spec,p_nr,v_run,v_rend));
+      CONTINUE;
+    END IF;
     v_post:=pg_temp.pf_post(v_src,v_entry,v_spec,p_nr);
     FOR v_v IN SELECT value FROM jsonb_array_elements(coalesce(v_spec->'vielser','[]'::jsonb)) LOOP
       v_id:=gen_random_uuid();
@@ -59,7 +79,8 @@ BEGIN
         'fixture','model_inference',0.9,'proposed','fixture',v_run);
       INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal)
         VALUES (v_id,(v_post#>>ARRAY['clauses',v_v->>'klausul'])::uuid,'supporting',1);
-      v_post:=v_post||jsonb_build_object('vielse',private.import_vielse_noegle(v_id),'klausul',v_v->>'raw');
+      v_post:=v_post||jsonb_build_object('vielse',private.import_vielse_noegle(v_id),'klausul',v_v->>'raw',
+        'alle_vielser',coalesce(v_post->'alle_vielser','[]'::jsonb)||to_jsonb(private.import_vielse_noegle(v_id)));
     END LOOP;
     v_res:=v_res||jsonb_build_object(v_spec->>'key',v_post);
   END LOOP;
@@ -100,5 +121,26 @@ SELECT 'fuld',(s->>'import')::uuid,s FROM pg_temp.tl_scenarie(1,$j$[
 INSERT INTO public.tillaeg_test
 SELECT 'tom',(s->>'import')::uuid,s FROM pg_temp.tl_scenarie(2,$j$[
   {"key":"ot","text":"Otto Overgaard, f. 1713.","klausuler":["Otto Overgaard, f. 1713."],"interps":[["person.name","Otto Overgaard"],["person.birth","f. 1713"]]}
+]$j$::jsonb) s;
+-- Ægteskaber, dækningsgaten tæller anderledes end forslagene: »Gift med NN« uden forslag (gn, med barnet gb), to alternative ægtefæller på én markør
+-- (al, med barnet ab: to forskellige citater) og en slægtstekst med en markør. I sin egen import: to ens citater, som udtrækket parkerer (ad).
+INSERT INTO public.tillaeg_test
+SELECT 'huller',(s->>'import')::uuid,s FROM pg_temp.tl_scenarie(3,$j$[
+  {"key":"gb","text":"Gerd Nøddebo, f. 1741.","klausuler":["Gerd Nøddebo, f. 1741."],"interps":[["person.name","Gerd Nøddebo"],["person.birth","f. 1741"]]},
+  {"key":"gn","text":"Gorm Nøddebo, f. 1714. Gift med NN. En datter.","klausuler":["Gorm Nøddebo, f. 1714.","Gift med NN.","En datter."],
+   "interps":[["person.name","Gorm Nøddebo"],["person.birth","f. 1714"]]},
+  {"key":"ab","text":"Aase Lindeskov, f. 1743.","klausuler":["Aase Lindeskov, f. 1743."],"interps":[["person.name","Aase Lindeskov"],["person.birth","f. 1743"]]},
+  {"key":"al","text":"Asta Lindeskov, f. 1716. g. m. Bent Brinkholm, f. 1718, eller Carl Kratmose, f. 1718. En datter.",
+   "klausuler":["Asta Lindeskov, f. 1716.","g. m. Bent Brinkholm, f. 1718, eller Carl Kratmose, f. 1718.","En datter."],
+   "interps":[["person.name","Asta Lindeskov"],["person.birth","f. 1716"]],
+   "vielser":[{"klausul":1,"raw":"g. m. Bent Brinkholm, f. 1718"},{"klausul":1,"raw":"Carl Kratmose, f. 1718"}]},
+  {"key":"st","slaegtstekst":true,"text":"Slægten er opdigtet. Den ældste var gift med en opdigtet frue."}
+]$j$::jsonb) s;
+INSERT INTO public.tillaeg_test
+SELECT 'dublet',(s->>'import')::uuid,s FROM pg_temp.tl_scenarie(4,$j$[
+  {"key":"ad","text":"Tora Østermark, f. 1718. g. m. Uffe Vesterlund eller Rolf Sønderby.",
+   "klausuler":["Tora Østermark, f. 1718.","g. m. Uffe Vesterlund eller Rolf Sønderby."],
+   "interps":[["person.name","Tora Østermark"],["person.birth","f. 1718"]],
+   "vielser":[{"klausul":1,"raw":"g. m. Uffe Vesterlund eller Rolf Sønderby"},{"klausul":1,"raw":"g. m. Uffe Vesterlund eller Rolf Sønderby"}]}
 ]$j$::jsonb) s;
 COMMIT;

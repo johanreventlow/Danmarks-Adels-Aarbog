@@ -135,8 +135,8 @@ def gyldige_valg(klynge: dict, led: str) -> list[str]:
 
 def afgjort_valg(gate: dict, pakke: dict, persona_key: str, klynge: dict) -> "str | None":
     """Det gældende identitetsvalg for en persona: pakkens afgørelse (art kort, samme nøgle og input_sha256, et valg der kan bygges), ellers
-    gatens eget; None betyder et åbent kort. En afgørelse med forældet sha lukker aldrig et kort, og et forældet `opret_ikke` åbner kortet for
-    en persona, gaten har afgjort: redaktørens »tag posten ud« må ikke forsvinde stille, fordi klyngen har ændret sig."""
+    gatens eget; None betyder et åbent kort. En afgørelse med forældet sha lukker aldrig et kort, og den åbner kortet for en persona, gaten ellers
+    selv ville afgøre, uanset valget: redaktørens svar må ikke stille blive erstattet af gatens, fordi klyngen eller kandidaterne har ændret sig."""
     led, sha = gate["led"], persona_input_sha256(gate, klynge)
     egne = [a for a in pakke["afgoerelser"] if a.get("art") == KORT_ART and a.get("noegle") == persona_noegle(persona_key)]
     aktuelle = [a.get("valg") for a in egne if a.get("input_sha256") == sha]
@@ -144,9 +144,7 @@ def afgjort_valg(gate: dict, pakke: dict, persona_key: str, klynge: dict) -> "st
     for v in aktuelle:
         if (valg_gyldigt(v, klynge, led) if klynge["udfald"] == "kort" else v in gyldige_valg(klynge, led)):
             return v
-    if gatens is not None and (aktuelle or any(a.get("valg") == OPRET_IKKE for a in egne)):
-        return None
-    return gatens
+    return None if egne else gatens
 
 
 def persona_noegle(persona_key: str) -> dict:

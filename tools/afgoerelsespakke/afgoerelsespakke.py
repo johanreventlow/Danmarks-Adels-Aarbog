@@ -110,7 +110,7 @@ def _tjek_noegle(noegle, hvor: str) -> None:
     for felt, vaerdi in noegle.items():
         if not isinstance(felt, str) or felt.endswith("_id"):
             raise PakkeFejl("PAKKE_NOEGLE_USTABIL", f"{hvor}: nøglefeltet {felt!r} er et id-felt")
-        _skema(felt in NOEGLE_FELTER, f"{hvor}: ukendt nøglefelt {felt!r}")
+        _skema(felt in NOEGLE_FELTER, f"{hvor}: ukendt nøglefelt (gyldige: {', '.join(sorted(NOEGLE_FELTER))})")
         if isinstance(vaerdi, bool) or not isinstance(vaerdi, (str, int)):
             raise PakkeFejl("PAKKE_NOEGLE_USTABIL", f"{hvor}: {felt} har en ustabil værdi")
         if isinstance(vaerdi, int):
@@ -119,9 +119,9 @@ def _tjek_noegle(noegle, hvor: str) -> None:
         if felt == "klasse":
             if vaerdi in KLASSER_UDEN_AFGOERELSE:
                 raise PakkeFejl("PAKKE_AFGOERELSE_FOR_DETERMINISTISK",
-                                f"{hvor}: klassen {vaerdi!r} har ingen afgørelse (deterministisk nøgle)")
+                                f"{hvor}: klassen {vaerdi} har ingen afgørelse (deterministisk nøgle)")
             if vaerdi not in KLASSER_MED_AFGOERELSE:
-                raise PakkeFejl("PAKKE_KLASSE_UKENDT", f"{hvor}: ukendt klasse {vaerdi!r}")
+                raise PakkeFejl("PAKKE_KLASSE_UKENDT", f"{hvor}: ukendt klasse")
             continue
         if er_deterministisk_noegle(vaerdi):
             # En klasse med deterministisk nøgle har ingen afgørelse (designvalg 12); pakken må ikke pege på den.
@@ -172,7 +172,7 @@ def validate_package(pkg: dict) -> None:
         hvor = f"afgoerelser[{i}]"
         _felter(a, ("noegle", "art", "valg", "input_sha256", "profile_id", "begrundelse"), hvor)
         _tekst(a, ("art", "input_sha256", "profile_id", "begrundelse"), hvor)
-        _skema(a["art"] in ARTER, f"{hvor}: ukendt art {a['art']!r}")
+        _skema(a["art"] in ARTER, f"{hvor}: ukendt art (gyldige: {', '.join(sorted(ARTER))})")
         _skema(a["profile_id"] in profiler, f"{hvor}: profile_id findes ikke i profiles")
         _tjek_noegle(a["noegle"], hvor)
         _skema(a["valg"] not in KRYDSTJEK_VALG or a["noegle"].get("klasse") == "record_placement",

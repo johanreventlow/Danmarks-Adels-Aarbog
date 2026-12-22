@@ -502,22 +502,27 @@ def aarstal_i_tekst(tekst: str) -> list[int]:
     return [int(m) for m in AAR_RE.findall(tekst)]
 
 
-def doedsgrundlag(persona_key: str, aarstal: list[int], doedsfaktum: bool, graense: int) -> dict:
+def doedsgrundlag(persona_key: str, aarstal: list[int], doedsfaktum: bool, graense: int, aarstal_uafklaret: list[int] = ()) -> dict:
     """Dødsgrundlaget for en persona: sorterede, distinkte årstal, om et dødsfaktum findes og grænseåret.
 
-    `regel_opfyldt`: mindst ét årstal eller et dødsfaktum, og alle årstal <= grænsen (fail-closed).
-    Statusreglen hører til serveren (schema.sql, writeren): årstal tæller også fra unresolved fortolkninger, men et
-    dødsfaktum kun fra proposed/accepted; denne funktion får de færdige inputs.
-    `sha256` binder et `kort`-valg til netop dette grundlag (kanonisk JSON af de fire grundfelter).
+    `aarstal` er alle årstal, `aarstal_uafklaret` dem af dem, der kun står i uafklarede (unresolved) fortolkninger. `regel_opfyldt`: mindst ét
+    afklaret årstal eller et dødsfaktum, og alle årstal (også de uafklarede) <= grænsen (fail-closed).
+    Statusreglen hører til serveren (schema.sql, private.persona_aar_og_faktum); et dødsfaktum tæller kun fra proposed/accepted, og denne
+    funktion får de færdige inputs. `sha256` binder et `kort`-valg til netop dette grundlag: kanonisk JSON af de fire grundfelter, og af
+    `aarstal_uafklaret`, når der er nogen (feltet findes ellers ikke).
     """
     _grundlag_krav(_tekst(persona_key), "persona_key er tom")
     _grundlag_krav(isinstance(aarstal, list) and all(_heltal(a) and 1000 <= a <= 2099 for a in aarstal),
                    "aarstal er ugyldige")
+    _grundlag_krav(isinstance(aarstal_uafklaret, (list, tuple)) and all(_heltal(a) and a in aarstal for a in aarstal_uafklaret),
+                   "aarstal_uafklaret er ugyldige")
     _grundlag_krav(isinstance(doedsfaktum, bool), "doedsfaktum er ikke boolsk")
     _grundlag_krav(_heltal(graense) and 1000 <= graense <= DOEDSGRAENSE_MAKS, "graense er ugyldig")
     grund = {"persona_key": persona_key, "aarstal": sorted(set(aarstal)), "doedsfaktum": doedsfaktum,
              "graense": graense}
-    opfyldt = (bool(grund["aarstal"]) or doedsfaktum) and all(a <= graense for a in grund["aarstal"])
+    if aarstal_uafklaret:
+        grund["aarstal_uafklaret"] = sorted(set(aarstal_uafklaret))
+    opfyldt = (bool(set(aarstal) - set(aarstal_uafklaret)) or doedsfaktum) and all(a <= graense for a in grund["aarstal"])
     return {**grund, "regel_opfyldt": opfyldt, "sha256": _sha(grund)}
 
 
@@ -1364,6 +1369,15 @@ def _kortafgoerelse(pakke: dict, noegle: dict, grundlag_sha: str) -> dict | None
     return None
 
 
+def _kraev_ingen_modsigelse(pakke: dict, noegle: dict) -> None:
+    """Dødsreglen er opfyldt, så serveren opretter eller binder personen som afdød uden kort. Har redaktøren på et tidligere eller det aktuelle
+    grundlag svaret andet end »afdoed«, vinder svaret: kæden stopper, og posten tages ud med opret_ikke, eller svaret fjernes bevidst."""
+    if any(a["art"] == kg.KORT_ART and a["noegle"] == noegle and a["valg"] != "afdoed" for a in pakke["afgoerelser"]):
+        navn = noegle.get("record_key") or noegle.get("persona_key")
+        raise ManifestFejl("MANIFEST_DOEDSREGEL_MODSIGER_SVAR", f"{navn}: bogens årstal opfylder nu dødsreglen, men dødskortet er besvaret med andet end "
+                           "afdoed; tag posten ud med identitetsvalget opret_ikke, eller fjern svaret, hvis personen er død")
+
+
 def _identitetsvalg(gate: dict, pakke: dict) -> dict[str, tuple[str, dict]]:
     """{persona_key: (valg, klynge)} for alle gatens personaer (kandidatgate.afgjort_valg); åbne kort er MANIFEST_KORT_AABENT."""
     aabne = kg.aabne_kort(gate, pakke)  # tjekker også, at pakken bærer gatens poster uændret (GateFejl GATE_PAKKE_AFVIGER)
@@ -1431,11 +1445,23 @@ def _identitetsraekker(gate: dict, pakke: dict, oprettelsesposter: dict) -> list
 
 
 def _doedsgrundlag_ens(g: Any) -> bool:
-    """Grundlaget er resultatet af `doedsgrundlag(...)` (sha'en passer til de fire grundfelter)."""
+    """Grundlaget er resultatet af `doedsgrundlag(...)` (sha'en passer til grundfelterne)."""
     try:
-        return isinstance(g, dict) and g == doedsgrundlag(g["persona_key"], g["aarstal"], g["doedsfaktum"], g["graense"])
+        return isinstance(g, dict) and g == doedsgrundlag(g["persona_key"], g["aarstal"], g["doedsfaktum"], g["graense"], g.get("aarstal_uafklaret", []))
     except (KeyError, ManifestFejl):
         return False
+
+
+def doedskort_sha(grundlag: dict, tekster: list[str]) -> str:
+    """Et dødskort (hovedpostens og ægtefællens) binder både dødsgrundlaget og den tekst fra bogen, kortet viser: ændres teksten, er svaret
+    forældet. Dispositionsrækken bærer stadig kun serverens egen sha af dødsgrundlaget."""
+    return input_sha256(kg.KORT_ART, {"doedsgrundlag": grundlag, "klausuler": tekster})
+
+
+def _kraev_bogtekst(noegle: str, tekster: Any) -> None:
+    """Et dødskort stilles aldrig uden bogens tekst."""
+    if not (isinstance(tekster, list) and tekster and all(isinstance(t, str) and t.strip() for t in tekster)):
+        raise ManifestFejl("MANIFEST_KLAUSULTEKST_MANGLER", f"{noegle}: dødskortet kan ikke stilles, fordi bogens tekst mangler eller er tom")
 
 
 def _afgjort_kort(pakke: dict, noegle: dict, grundlag: dict) -> dict | None:
@@ -1449,8 +1475,9 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
     Input (alt kommer fra udvælgerne og er allerede id-frit; pakken er afgørelsespakken med gatens poster):
       - `gate`: en gate-fil (led A; led B bygges af tillægsgodkendelsen) → `identitet`, med pakkens kortvalg og `oprettelsesposter`
         ({klynge_id: persona_key}, udvælgerens valg for klynger med flere medlemmer);
-      - `doedsgrundlag`: [{noegle: {record_key|persona_key, klasse: person_from_persona}, grundlag: doedsgrundlag(...)}]. En regel
-        opfyldt giver ingen række; ellers kræves en afgørelse (valg `afdoed` → række, `nej` → ingen række);
+      - `doedsgrundlag`: [{noegle: {record_key|persona_key, klasse: person_from_persona}, grundlag: doedsgrundlag(...), tekster: [bogens tekst]}]. En
+        regel opfyldt giver ingen række; ellers kræves en afgørelse (valg `afdoed` → række, `nej` → ingen række). Kortets sha binder også
+        teksten (doedskort_sha), og uden tekst stilles kortet ikke (MANIFEST_KLAUSULTEKST_MANGLER); teksten står aldrig i fejl eller kort her;
       - `slaegt`: [{record_key, struktur_noegler: [slug]}] (R3, poster uden koordinat); afgørelsens valg er slug'en;
       - `elementer`: previewelementer af klassen `disposition` (hovedpost, ægteskab, klausul) med deres grundlag (byg_disposition og
         byg_klausul_disposition; de er afgjort af udvælgeren);
@@ -1477,7 +1504,7 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
     nej: set[str] = set()    # personaer, hvis dødskort er besvaret »nej«
     for d in doedsgrundlag:
         felt = "record_key" if "record_key" in d["noegle"] else "persona_key"
-        _grundlag_krav(set(d) == {"noegle", "grundlag"} and set(d["noegle"]) == {felt, "klasse"} and d["noegle"]["klasse"] == "person_from_persona"
+        _grundlag_krav(set(d) == {"noegle", "grundlag", "tekster"} and set(d["noegle"]) == {felt, "klasse"} and d["noegle"]["klasse"] == "person_from_persona"
                        and _doedsgrundlag_ens(d["grundlag"]), "doedsgrundlag-input er ugyldigt")
         _grundlag_krav(d["grundlag"]["graense"] == doedsgraense, "doedsgrundlagets graense er ikke profilens",
                        kode="MANIFEST_DOEDSGRAENSE_AFVIGER")
@@ -1485,16 +1512,21 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
             ude_poster[d["grundlag"]["persona_key"]] = d["noegle"][felt]
             continue
         if d["grundlag"]["regel_opfyldt"]:
+            _kraev_ingen_modsigelse(pakke, d["noegle"])
             continue
-        a = _afgjort_kort(pakke, d["noegle"], d["grundlag"])
+        _kraev_bogtekst(d["noegle"][felt], d["tekster"])
+        kort_sha = doedskort_sha(d["grundlag"], d["tekster"])
+        a = _kortafgoerelse(pakke, d["noegle"], kort_sha)
         if a is None:
             aabne.append({"art": "doedsgrundlag", "noegle": d["noegle"], "grund": f"doedsgrundlag: {d['noegle'][felt]}",
-                          "input_sha256": input_sha256(kg.KORT_ART, d["grundlag"])})
+                          "input_sha256": kort_sha, "valg": ["afdoed", *sorted(spring_valg("person_from_persona"))]})
             continue
         if a["valg"] in spring_valg("person_from_persona"):
             nej.add(d["grundlag"]["persona_key"])
             continue
-        _grundlag_krav(a["valg"] == "afdoed", f"dødskortets valg {a['valg']!r}", kode="MANIFEST_VALG_UKENDT")
+        # Fejlene nævner aldrig svaret selv: det er fri tekst, og kædens rapport skrives til stdout.
+        _grundlag_krav(a["valg"] == "afdoed", f"dødskortet {d['noegle'][felt]}: svaret skal være et af "
+                       f"{', '.join(['afdoed', *sorted(spring_valg('person_from_persona'))])}", kode="MANIFEST_VALG_UKENDT")
         rk.append({"art": "doedsgrundlag", "noegle": d["noegle"][felt],
                    "vaerdi": {"valg": "afdoed", "grundlag_sha256": d["grundlag"]["sha256"]}})
     _grundlag_krav(set(ude_poster) == ude, "en udtaget persona har ingen hovedpost i dødsgrundlaget, så hullet kan ikke disponeres")
@@ -1511,7 +1543,8 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
             aabne.append({"art": "disposition", "noegle": {"record_key": s["record_key"], "klasse": "disposition"},
                           "grund": f"disposition: slaegt {s['record_key']}", "input_sha256": input_sha256(kg.KORT_ART, grundlag)})
             continue
-        _grundlag_krav(a["valg"] in grundlag["struktur_noegler"], f"slægtskortets valg {a['valg']!r}", kode="MANIFEST_VALG_UKENDT")
+        _grundlag_krav(a["valg"] in grundlag["struktur_noegler"], f"slægtskortet {s['record_key']}: svaret skal være et af "
+                       f"{', '.join(grundlag['struktur_noegler'])}", kode="MANIFEST_VALG_UKENDT")
         rk.append({"art": "slaegt", "noegle": s["record_key"], "vaerdi": {"struktur_noegle": a["valg"]}})
     if aabne:   # den første art i kæden melder (doedsgrundlag før disposition), med alle dens åbne kort
         art = "doedsgrundlag" if any(k["art"] == "doedsgrundlag" for k in aabne) else "disposition"
@@ -1557,11 +1590,6 @@ def _udtagningskort(gate: dict, persona_key: str, klynge: dict, grund: str = "d�
             "input_sha256": kg.persona_input_sha256(gate, klynge), "valg": valg or [kg.OPRET_IKKE]}
 
 
-def aegtefaelle_doedskort_sha(grundlag: dict, klausuler: list[str]) -> str:
-    """Ægtefællens dødskort binder både dødsgrundlaget og den klausultekst, kortet viser: ændres teksten, er svaret forældet."""
-    return input_sha256(kg.KORT_ART, {"doedsgrundlag": grundlag, "klausuler": klausuler})
-
-
 def _oprettelsespost_led_b(m: str, v: str, k: dict, hovedposter: dict[str, dict]) -> dict:
     """Klyngerækkens værdi for en ægtefælle, der er samme person som en af importens egne. Oprettelsesposten er den hovedpost, S5 oprettede
     personen af: den blandt kandidatens personaer, der i hovedgodkendelsen er ny_person eller klynge på sig selv. Er den selv en klynge, er
@@ -1576,7 +1604,8 @@ def _oprettelsespost_led_b(m: str, v: str, k: dict, hovedposter: dict[str, dict]
 
 
 def _dobbeltpar_kort(gate: dict, valg: dict, ved: dict, identitet: dict[str, dict], hovedposter: dict[str, dict]) -> list[dict]:
-    """Kort for de ægtefæller, hvis valg giver to familier for samme par (eller en person gift med sig selv). Det sker, når begge ægtefæller
+    """Kort for de ægtefæller, hvis identitetsrækker giver to familier for samme par (eller en person gift med sig selv). `identitet` er kun de
+    rækker, der skrives: en vielse med »nej« på dødskortet giver ingen familie. Det sker, når begge ægtefæller
     har egen post, og begge vielser siger »samme person«: S8 opretter en familie pr. vielse, og serveren binder kun en vielse til et par med
     præcis én familie (relation_binding_state), så S8 ville standse på et tillæg, der ikke kan ændres. Redaktøren tager den ene ud
     (`opret_ikke`); den andens vielse bærer ægteskabet."""
@@ -1603,9 +1632,10 @@ def tillaeg_dispositioner(pakke: dict, *, gate: dict, doedsgraense: int, aegtefa
     `aegtefaeller` er udvaelg_tillaeg.sql's personaer ({persona_key, navn, hovedperson_egen, doedsgrundlag, antal_vielser,
     vielser: [{noegle, hovedperson, klausul}]}) og skal
     være præcis gate B's; `hovedposter` er hovedgodkendelsens identitetsværdier pr. persona_key. Pr. ægtefælle:
-      - ny_person, kort_samme (+ person_id) eller klynge (oprettelsesposten er hovedposten): identitetsrækken, `familie` for ALLE hendes
-        vielser (ellers MANIFEST_TILLAEG_VIELSE_MANGLER) og, når dødsreglen ikke er opfyldt, dødskortet;
+      - ny_person, kort_samme (+ person_id) eller klynge (oprettelsesposten er hovedposten): identitetsrækken, `familie` for alle hendes
+        vielser og, når dødsreglen ikke er opfyldt, dødskortet;
       - `opret_ikke`, eller »nej« på dødskortet ved ny_person/kort_samme: ingen identitet, og hver vielse disponeres `ikke_oprettet`.
+    Uanset svaret skal alle hendes ikke-afviste vielser kunne afgøres (MANIFEST_TILLAEG_VIELSE_MANGLER).
     Åbne kort (MANIFEST_KORT_AABENT) i rækkefølgen identitet, samme par to gange (_dobbeltpar_kort), dødsgrundlag, identitet efter et »nej« i
     en klynge. Dødskortet kræver
     klausulens tekst (MANIFEST_KLAUSULTEKST_MANGLER); teksten er aldrig i fejl eller i kortene her, kun dens sha."""
@@ -1622,12 +1652,17 @@ def tillaeg_dispositioner(pakke: dict, *, gate: dict, doedsgraense: int, aegtefa
     kan_ikke: list[dict] = []    # ny_person, som S6 ikke kan oprette: et valg må træffes, før rækken skrives (den kan ikke ændres bagefter)
     doedskort: list[dict] = []
     udtag: list[dict] = []
-    identitet: dict[str, dict] = {}   # identitetsrækken pr. valg, uanset dødskortet
+    identitet: dict[str, dict] = {}   # identitetsrækken pr. valg; den skrives først (i rk), når dødskortet er besvaret
     for m, (v, k) in sorted(valg.items(), key=lambda x: x[0]):
         a = ved[m]
         d, noegler = a["doedsgrundlag"], [x["noegle"] for x in a["vielser"]]
         _grundlag_krav(_doedsgrundlag_ens(d) and d["persona_key"] == m and bool(noegler), "ægtefællens dødsgrundlag eller vielser er ugyldige")
         _grundlag_krav(d["graense"] == doedsgraense, "doedsgrundlagets graense er ikke profilens", kode="MANIFEST_DOEDSGRAENSE_AFVIGER")
+        # Hver af hendes ikke-afviste vielser skal kunne afgøres nu, uanset svaret: et »ja« kræver `familie` på dem alle, og en vielse uden række
+        # er et hul i dækningen, som et anvendt tillæg ikke kan lukke. Kontrollen står før kortene, så ingen svarer på et kort uden udvej.
+        if len(set(noegler)) != a["antal_vielser"]:
+            raise ManifestFejl("MANIFEST_TILLAEG_VIELSE_MANGLER", f"{m}: {a['antal_vielser']} vielser er ikke afvist, men tillægget kan kun afgøre "
+                                                                  f"{len(set(noegler))}; en uafklaret vielse skal foreslås eller afvises først")
         doed: "list[dict] | None" = []
         if v == "ny_person" and (not a["hovedperson_egen"] or _navn_har_titel(a["navn"])):
             grund = "navnet har en titel og kan ikke oprettes" if a["hovedperson_egen"] else "hovedpersonen er ikke importens egen, så ægtefællen kan ikke oprettes"
@@ -1639,11 +1674,12 @@ def tillaeg_dispositioner(pakke: dict, *, gate: dict, doedsgraense: int, aegtefa
             identitet[m] = {"art": "identitet", "noegle": m, "vaerdi": _oprettelsespost_led_b(m, v, k, hovedposter)}
         elif v != kg.OPRET_IKKE:
             identitet[m] = _kort_samme_raekke(m, v, k)
+        if v != kg.OPRET_IKKE and d["regel_opfyldt"]:
+            _kraev_ingen_modsigelse(pakke, {"persona_key": m, "klasse": "person_from_persona"})
         if v != kg.OPRET_IKKE and not d["regel_opfyldt"]:
             tekster = [x["klausul"] for x in a["vielser"]]
-            if not all(isinstance(t, str) and t.strip() for t in tekster):
-                raise ManifestFejl("MANIFEST_KLAUSULTEKST_MANGLER", f"{m}: dødskortet kan ikke stilles, fordi bogens tekst til vielsen mangler eller er tom")
-            sha = aegtefaelle_doedskort_sha(d, tekster)
+            _kraev_bogtekst(m, tekster)
+            sha = doedskort_sha(d, tekster)
             noegle = {"persona_key": m, "klasse": "person_from_persona"}
             svar = _kortafgoerelse(pakke, noegle, sha)
             if svar is None or svar["valg"] not in ("afdoed", *spring_valg("person_from_persona")):
@@ -1660,15 +1696,10 @@ def tillaeg_dispositioner(pakke: dict, *, gate: dict, doedsgraense: int, aegtefa
         if v == kg.OPRET_IKKE or doed is None:
             rk.extend({"art": "aegteskab", "noegle": n, "vaerdi": dict(VIELSE_NEJ)} for n in noegler)
             continue
-        # Serveren binder eller opretter hende kun, når hver af hendes gældende vielser har rækken `familie`; tillægget kan ikke udvides bagefter.
-        if len(set(noegler)) != a["antal_vielser"]:
-            raise ManifestFejl("MANIFEST_TILLAEG_VIELSE_MANGLER", f"{m}: {a['antal_vielser']} vielser er ikke afvist, men tillægget kan kun afgøre "
-                                                                  f"{len(set(noegler))}; afgør de øvrige, eller tag hende ud med valget opret_ikke "
-                                                                  f"(identitetskort med input_sha256 {kg.persona_input_sha256(gate, k)})")
         rk.append(identitet[m])
         rk.extend({"art": "aegteskab", "noegle": n, "vaerdi": dict(VIELSE_JA)} for n in noegler)
         rk.extend(doed)
-    dobbelt = _dobbeltpar_kort(gate, valg, ved, identitet, hovedposter)
+    dobbelt = _dobbeltpar_kort(gate, valg, ved, {r["noegle"]: r for r in rk if r["art"] == "identitet"}, hovedposter)
     for art, kort in (("identitet", kan_ikke), ("identitet", dobbelt), ("doedsgrundlag", doedskort), ("identitet", udtag)):
         if kort:
             raise ManifestFejl("MANIFEST_KORT_AABENT", f"{art}: {len(kort)} åbne kort, første {kort[0]['noegle']['persona_key']}", art=art, aabne_kort=kort)
@@ -2059,7 +2090,8 @@ def build_manifest(pkg: dict, profil: dict, database_preview: dict, *, import_id
                 sprunget += 1
                 continue
             if a["valg"] not in skriv_valg(klasse):
-                raise ManifestFejl("MANIFEST_VALG_UKENDT", f"{a['valg']!r} for {element_key}")
+                raise ManifestFejl("MANIFEST_VALG_UKENDT", f"{element_key}: svaret skal være et af "
+                                   f"{', '.join(sorted(skriv_valg(klasse) | spring_valg(klasse)))}")
         else:
             a = None  # deterministisk klasse: ingen afgørelse, bygges direkte af profil og preview
         payload = PAYLOAD_BYGGERE[klasse](e, a, profil)

@@ -126,11 +126,21 @@ def test_dublet_afvises_og_flere_klasser_tillades_i_samme_trin():
 def test_manifestform_og_godkendelsesform():
     assert ru.valider_udvaelg("relation_persona", _ramme(manifest={"operations": []}), form="manifest") == []
     _fejl("relation_persona", _ramme(manifest=[]), form="manifest")
-    god = _ramme(doedsgrundlag=[], slaegt=[], disposition=[], par=[], oprettelsesposter={}, s3_manifester=[], stamtavle_personas=[])
+    god = _ramme(doedsgrundlag=[], slaegt=[], disposition=[], par=[], oprettelsesposter={}, s3_manifester=[], stamtavle_personas=[], huller=[])
     assert ru.valider_udvaelg("import_godkendelse", god, form="godkendelse") == []
     for felt, v in (("par", {}), ("oprettelsesposter", []), ("s3_manifester", None)):
         _fejl("import_godkendelse", {**god, felt: v}, form="godkendelse")
     _fejl("import_godkendelse", {k: v for k, v in god.items() if k != "par"}, form="godkendelse")
+    f = {"occurrence_key": "o", "frie": 1, "klausuler": ["opdigtet"]}
+    h = {"record_key": "a", "uden_person": False, "uden_klausuler": False, "forekomster": [f]}
+    assert ru.valider_udvaelg("import_godkendelse", {**god, "huller": [h]}, form="godkendelse") == []
+    for ond in ({**h, "uden_person": None}, {**h, "record_key": ""}, {k: v for k, v in h.items() if k != "forekomster"}, {**h, "forekomster": [{**f, "frie": 0}]},
+                {**h, "forekomster": [{**f, "klausuler": []}]}, {**h, "forekomster": [{**f, "klausuler": ["opdigtet", " "]}]}):
+        assert "opdigtet" not in _fejl("import_godkendelse", {**god, "huller": [ond]}, form="godkendelse")
+    d = {"noegle": {"record_key": "a", "klasse": "person_from_persona"}, "grundlag": {}, "tekster": ["opdigtet"]}
+    assert ru.valider_udvaelg("import_godkendelse", {**god, "doedsgrundlag": [d]}, form="godkendelse") == []
+    for ond in ({k: v for k, v in d.items() if k != "tekster"}, {**d, "tekster": "opdigtet"}, {**d, "tekster": [None]}):
+        assert "opdigtet" not in _fejl("import_godkendelse", {**god, "doedsgrundlag": [ond]}, form="godkendelse")
     # S3-batchene kommer fra SQL som {batch_id, manifest_text_sha256}; stamtavle_personas er tekster
     batch = {"batch_id": "11111111-1111-4111-8111-111111111111", "manifest_text_sha256": H("a")}
     assert ru.valider_udvaelg("import_godkendelse", {**god, "s3_manifester": [batch], "stamtavle_personas": ["rygrad:a"]}, form="godkendelse") == []
@@ -433,7 +443,7 @@ def test_membership_element_maa_bære_database_men_ingen_andre():
 # --- tillæggets form (udvaelg_tillaeg.sql) ----------------------------------------------------------------------------------
 
 def _tillaeg_svar(**over):
-    d = {"base": {"afgoerelse_sha256": "a" * 64, "s3_pakke_sha256": "b" * 64}, "hovedposter": {"p-1": {"grundlag": "ny_person"}},
+    d = {"udeladt": 0, "base": {"afgoerelse_sha256": "a" * 64, "s3_pakke_sha256": "b" * 64}, "hovedposter": {"p-1": {"grundlag": "ny_person"}},
          "aegtefaeller": [{"persona_key": "p-1#sp1", "navn": "Opdigtet Navn", "hovedperson_egen": True,
                            "doedsgrundlag": bim.doedsgrundlag("p-1#sp1", [1700], False, 1800),
                            "antal_vielser": 1, "vielser": [{"noegle": "11111111-1111-4111-8111-111111111111#" + "c" * 64, "hovedperson": "rygrad:p-1", "klausul": "hemmelig klausul"}]}]}
@@ -449,7 +459,7 @@ def test_tillaeggets_form():
     ru.valider_udvaelg("import_godkendelse", _tillaeg_svar(aegtefaeller=[uden_tekst]), form="tillaeg")
     for forkert in ({"aegtefaeller": [{**e, "vielser": []}]}, {"aegtefaeller": [e, e]}, {"aegtefaeller": [{**e, "ekstra": 1}]},
                     {"aegtefaeller": [{**e, "vielser": [{"noegle": "klausul:x", "hovedperson": "rygrad:p-1", "klausul": "hemmelig klausul"}]}]},
-                    {"base": {"afgoerelse_sha256": "a" * 64}}, {"hovedposter": {"p": {"grundlag": "andet"}}}, {"elementer": []}):
+                    {"base": {"afgoerelse_sha256": "a" * 64}}, {"hovedposter": {"p": {"grundlag": "andet"}}}, {"elementer": []}, {"udeladt": -1}, {"udeladt": None}):
         with pytest.raises(ru.UdvaelgFejl) as f:
             ru.valider_udvaelg("import_godkendelse", _tillaeg_svar(**forkert), form="tillaeg")
         assert f.value.kode == "KAEDE_UDVAELG_UGYLDIG" and "hemmelig" not in str(f.value) and "Opdigtet" not in str(f.value)

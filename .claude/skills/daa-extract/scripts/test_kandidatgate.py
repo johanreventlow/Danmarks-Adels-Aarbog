@@ -201,8 +201,15 @@ def test_et_foraeldet_opret_ikke_aabner_kortet_igen_i_stedet_for_at_blive_ignore
     kort = kg.aabne_kort(gate, _med(gate, foraeldet))
     assert [(k["persona_key"], k["valg"], k["aarsag"]) for k in kort] == [("p1", ["klynge", "opret_ikke"], ["afgoerelse_foraeldet"])]
     assert kg.aabne_kort(gate, _med(gate, foraeldet, _afgoerelse(gate, None, "p1", "klynge"))) == []
-    # Et forældet svar af en anden slags hører til et kort, gaten ikke længere stiller, og er uden betydning.
-    assert kg.aabne_kort(gate, _med(gate, {**foraeldet, "valg": "ny_person"})) == []
+
+
+@pytest.mark.parametrize("valg,led", [("kort_samme:7", "A"), ("kort_samme", "A"), ("ny_person", "A"), ("klynge:x", "B"), ("noget andet", "A")])
+def test_ethvert_foraeldet_svar_aabner_kortet_naar_gaten_ellers_selv_ville_afgoere_posten(valg, led):
+    """Codex' slutreview, fund 4: kandidaten bag svaret faldt ud, og gaten ville nu selv vælge noget andet end redaktøren."""
+    gate = _gate(_klynge(["p1"], "ny_person"), led=led)
+    foraeldet = {**_afgoerelse(gate, None, "p1", valg), "input_sha256": "c" * 64}
+    assert [(k["persona_key"], k["aarsag"]) for k in kg.aabne_kort(gate, _med(gate, foraeldet))] == [("p1", ["afgoerelse_foraeldet"])]
+    assert kg.aabne_kort(gate, _med(gate, foraeldet, _afgoerelse(gate, None, "p1", "ny_person"))) == []
 
 
 def test_en_klynge_af_aegtefaeller_uden_hovedpost_er_et_kort_pr_medlem():

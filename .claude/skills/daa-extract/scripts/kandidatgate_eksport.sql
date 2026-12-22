@@ -55,15 +55,18 @@ WITH imp AS (
                                                                   AND d.noegle = r.record_key AND d.vaerdi->>'grund' = 'ikke_oprettet'
                        WHERE io.interpretation_id = c.id AND io.evidence_role = 'supporting' AND io.ordinal = 1))
 ), eje AS (
-  -- Kun importens personas på leddet med uafgjort identitet (ingen identitetsrække eller 'proposed'), som den gamle 'undecided'.
+  -- Led A: kun importens personas med uafgjort identitet (ingen identitetsrække eller 'proposed'), som den gamle 'undecided'.
   -- I kørsel 2 overlever ægtefællepersonaerne i skelettet: de hører til led B, også da.
   SELECT e.pid FROM eje_alle e
    WHERE NOT EXISTS (SELECT 1 FROM private.source_persona_identity i
                       WHERE i.source_persona_id = e.pid::uuid AND i.decision_status <> 'proposed')
      AND EXISTS (SELECT 1 FROM private.source_persona_mention pm WHERE pm.persona_id = e.pid::uuid
-                   AND pm.mention_role = CASE :'led' WHEN 'A' THEN 'primary' WHEN 'B' THEN 'spouse' END)
-     AND (:'led' = 'A' OR NOT EXISTS (SELECT 1 FROM private.source_persona_mention pm
-                                       WHERE pm.persona_id = e.pid::uuid AND pm.mention_role = 'primary'))
+                   AND pm.mention_role = CASE :'led' WHEN 'A' THEN 'primary' WHEN 'B' THEN 'spouse' END AND (:'led' = 'A' OR pm.ordinal = 1))
+     -- Led B er præcis de personaer, serverens tillægsgren tager imod: spouse-mention nr. 1, ingen primary og ingen identitetsrække eller
+     -- -hændelse overhovedet, heller ikke en 'proposed' (IMPORT_GODKENDELSE_TILLAEG_PERSONA og _PERSONA_BUNDET).
+     AND (:'led' = 'A' OR (NOT EXISTS (SELECT 1 FROM private.source_persona_mention pm WHERE pm.persona_id = e.pid::uuid AND pm.mention_role = 'primary')
+                           AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity i WHERE i.source_persona_id = e.pid::uuid)
+                           AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity_event h WHERE h.source_persona_id = e.pid::uuid)))
      -- Led B: kun de ægtefæller, tillægget kan afgøre (samme prædikat som udvaelg_tillaeg.sql): i en gældende vielse, og ingen af hendes vielser
      -- er disponeret, udskudt eller hører til en hovedpost, der er disponeret »ikke_oprettet«.
      AND (:'led' = 'A' OR EXISTS (SELECT 1 FROM uafgjort WHERE uafgjort.persona_id = e.pid::uuid))

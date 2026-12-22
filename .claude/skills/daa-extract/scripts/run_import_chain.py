@@ -972,7 +972,7 @@ def disposition_element(praedikat: str, noegle: str, valg: str) -> dict:
     else:
         m = KLAUSUL_VALG_RE.fullmatch(valg)
         if m is None:
-            raise ValueError(f"klausulvalget {valg!r} er ikke ikke_aegteskab-<n> eller overset_godkendt-<n>")
+            raise ValueError("klausulvalget er ikke ikke_aegteskab-<n> eller overset_godkendt-<n>")
         g = {"occurrence_key": noegle, "grund": m.group(1), "daekker": int(m.group(2))}
         n = {"art": "aegteskab", "noegle": "klausul:" + noegle}
     element = {"dependency_class": "disposition", "noegle": n, "grundlag": g}
@@ -1043,6 +1043,12 @@ KANDIDAT_SKRIVER = HER.parents[3] / "packages" / "identity-candidates" / "sql" /
 TILLAEG_GRUNDLAG = "tillaeg-grundlag.json"
 #: Ægtefællernes åbne dødskort med bogens klausultekst, i prøvemappen (0600). Uddata og fejl nævner kun filens sti.
 TILLAEG_KORT = "tillaeg-kort.json"
+#: Det samme for hovedgodkendelsen: {udvaelg: udvælgerens data, par: inputfilens forældrepar} ved siden af manifestet, og hovedposternes åbne
+#: dødskort med bogens tekst i prøvemappen (0600).
+GODKENDELSE_GRUNDLAG = "godkendelse-grundlag.json"
+GODKENDELSE_KORT = "godkendelse-kort.json"
+#: Bogens tekst til de ægteskabsmarkører, ingen fortolkning eller disposition dækker, i prøvemappen (0600).
+GODKENDELSE_HULLER = "godkendelse-huller.json"
 #: Tillægsgodkendelsen (Å1) findes ikke i prod endnu: driveren stopper ved trinnet, indtil den gør (tests sætter den til True).
 TILLAEG_UNDERSTOETTET = False
 #: Gatekørslernes registrering (`red_record_identity_candidates`, led A og B) er først sikker, når DDL'en fra `fix/7b-l1b-rester` er i prod: uden den
@@ -1166,6 +1172,7 @@ class _Rygrad:
         self.gates: dict = {}
         self.gate_frossen: dict = {}   #: led -> gaten er læst fra en frossen fil (en tidligere kørsel), ikke eksporteret nu
         self.rapport: list = []
+        self.grundlag: dict = {}   #: {filnavn: data} for godkendelsens og tillæggets grundlag, når trinnet er bygget i denne kørsel
         self.til_tillaeg = 0   #: antal `familie`-vielser, hovedgodkendelsen har overladt til tillægget (vises i rapporten)
         self.udeladt: dict = {}   #: trinnets navn -> antal poster, udvælgeren udelod (V4; kun et antal, aldrig navne)
         self.frossen = basis / RYGRAD_MAPPE / f"k{koersel}"
@@ -1394,7 +1401,7 @@ class _Rygrad:
                       f"{len(kontrol['ukendte'])} record_keys i navnepar er ikke records i importen, fx {', '.join(kontrol['ukendte'][:3])}")
         data = _psql_json(self.psql, HER / trin["udvaelger"], variabler, "KAEDE_UDVAELG_FEJL", trin["navn"])
         kort = self.valider_udvaelg(trin, data)
-        if "udeladt" in data:
+        if "udeladt" in data and (data["udeladt"] or trin["form"] != "tillaeg"):   # tillægget: kun når der er nogen (et kommende dækningshul)
             self.udeladt[trin["navn"]] = data["udeladt"]
         if trin["form"] == "elementer":
             kort = [*kort, *ru.koen_kort(data["elementer"])]   # B35f: byggerens None med kortgrund bliver et kort af arten koen
@@ -1555,25 +1562,76 @@ class _Rygrad:
             inp, fil_fejl = self.godkendelse_input(), None
         except KaedeFejl as fejl:
             inp, fil_fejl = {"disposition": [], "par": []}, fejl
-        dispositioner = bim.dispositioner_fra_pakke(
-            self.pakke_a, gate=self.gates["A"], doedsgraense=self.kp["doedsgraense"],
-            oprettelsesposter={**self.oprettelsesposter(data["stamtavle_personas"]), **data["oprettelsesposter"]},
-            doedsgrundlag=data["doedsgrundlag"], slaegt=data["slaegt"], elementer=[*data["disposition"], *inp["disposition"]],
-            par=[*data["par"], *inp["par"]])
+        try:
+            dispositioner, self.til_tillaeg = self._godkendelse_raekker(data, inp["disposition"], inp["par"])
+        except bim.ManifestFejl as fejl:
+            ved = {_kanonisk(d["noegle"]): d["tekster"] for d in data["doedsgrundlag"]}
+            self.doedskort_fil(fejl, GODKENDELSE_KORT, lambda k: {"tekster": ved[_kanonisk(k["noegle"])]})
+            raise
         if fil_fejl is not None:
             raise fil_fejl
         self.tjek_maalpersoner(dispositioner)
-        # »Ja« til en vielse kræver ægtefællens identitet, og den afgøres først i led B: rækken `familie` skrives derfor af tillægget. Redaktørens
-        # disposition af en vielse (nn, uden_navn, ...) og klausuldispositionerne bliver her. Dækningen har et hul, til tillægget har svaret:
-        # en vielse, tillægget ikke når (fx uden ægtefællepersona), standser derfor kæden før S8 i stedet for at forsvinde.
-        foer = len(dispositioner)
-        dispositioner = [d for d in dispositioner if not (d["art"] == "aegteskab" and d["vaerdi"] == bim.VIELSE_JA)]
-        self.til_tillaeg = foer - len(dispositioner)
+        self.tjek_huller(data["huller"], dispositioner)
+        self.grundlag[GODKENDELSE_GRUNDLAG] = {"udvaelg": data, "par": inp["par"]}
         s3 = self.s3_manifester(data["s3_manifester"])
         sha = package_sha256(self.pakke_a)
         return {"noegle": {"afgoerelse_sha256": sha}, "dependency_class": "import_godkendelse",
                 "grundlag": {"s3_pakke_sha256": self.s3_pakke_sha, "afgoerelse_sha256": sha,
                              "s3_manifester": s3, "dispositioner": dispositioner}}
+
+    def _godkendelse_raekker(self, data: dict, disposition: list, par: list) -> "tuple[list, int]":
+        """Hovedgodkendelsens rækker af gate A, pakken, udvælgerens data og inputfilens dispositioner og par, og antallet af vielser, der
+        overlades til tillægget. Bruges både, når manifestet bygges, og når det frosne efterprøves."""
+        dispositioner = bim.dispositioner_fra_pakke(
+            self.pakke_a, gate=self.gates["A"], doedsgraense=self.kp["doedsgraense"],
+            oprettelsesposter={**self.oprettelsesposter(data["stamtavle_personas"]), **data["oprettelsesposter"]},
+            doedsgrundlag=data["doedsgrundlag"], slaegt=data["slaegt"], elementer=[*data["disposition"], *disposition], par=[*data["par"], *par])
+        # »Ja« til en vielse kræver ægtefællens identitet, og den afgøres først i led B: rækken `familie` skrives derfor af tillægget. Redaktørens
+        # disposition af en vielse (nn, uden_navn, ...) og klausuldispositionerne bliver her. Dækningen har et hul, til tillægget har svaret:
+        # en vielse, tillægget ikke når (fx uden ægtefællepersona), standser derfor kæden før S8 i stedet for at forsvinde.
+        beholdt = [d for d in dispositioner if not (d["art"] == "aegteskab" and d["vaerdi"] == bim.VIELSE_JA)]
+        return beholdt, len(dispositioner) - len(beholdt)
+
+    def tjek_huller(self, huller: list, raekker: list) -> None:
+        """De dækningshuller, kun hovedgodkendelsen kan lukke, vises, før den fryses: gaten kommer først efter S5-S7, og godkendelsen kan ikke
+        ændres, så et hul dér koster fortryd og kørsel 2. Reglerne er import_daeknings: en hovedpostdisposition lukker hovedposten, `ikke_oprettet`
+        også postens ægteskaber og klausuler, og en klausuldisposition højst forekomstens frie markører. Vielserne med forslag afgøres i pakken
+        eller tillægget og er ikke med. Uddata har kun nøgler; klausulerne står i en privat fil."""
+        hovedpost = {d["noegle"]: d["vaerdi"]["grund"] for d in raekker if d["art"] == "hovedpost"}
+        klausul = {d["noegle"]: d["vaerdi"]["daekker"] for d in raekker if d["art"] == "aegteskab" and d["noegle"].startswith("klausul:")}
+        aabne, tekster = [], []
+        for h in huller:
+            rk = h["record_key"]
+            if hovedpost.get(rk) == "ikke_oprettet":
+                continue
+            opret_ikke = [{"praedikat": "hovedpost", "noegle": rk, "valg": ["ikke_oprettet"]}]
+            if h["uden_person"] and rk not in hovedpost:
+                aabne.append({"record_key": rk, "art": "hovedpost", "hul": 1, "svar": opret_ikke})
+            if h["uden_klausuler"]:
+                aabne.append({"record_key": rk, "art": "klausuler", "hul": 1, "svar": opret_ikke})
+            frie = [(f, f["frie"] - min(f["frie"], klausul.get("klausul:" + f["occurrence_key"], 0))) for f in h["forekomster"]]
+            frie = [(f, n) for f, n in frie if n > 0]
+            if frie:
+                aabne.append({"record_key": rk, "art": "aegteskab", "hul": sum(n for _, n in frie), "fil": str((self.proeve / GODKENDELSE_HULLER).relative_to(self.basis)),
+                              "svar": [{"praedikat": "klausul", "noegle": f["occurrence_key"],
+                                        "valg": [f"{g}-{f['frie']}" for g in ("overset_godkendt", "ikke_aegteskab")]} for f, _ in frie]})
+                tekster += [{"record_key": rk, **f} for f, _ in frie]
+        if tekster:
+            _mappe(self.proeve)
+            _skriv_rygrad(self.proeve / GODKENDELSE_HULLER, json.dumps(tekster, ensure_ascii=False, indent=2) + "\n")
+        if aabne:
+            raise _Venter("venter_paa_daekning", aabne_kort=aabne)
+
+    def doedskort_fil(self, fejl: "bim.ManifestFejl", filnavn: str, indhold: "Callable[[dict], dict]") -> None:
+        """Åbne dødskort får bogens tekst i en privat fil (0600) i prøvemappen; kortene i uddata bærer kun filens sti."""
+        if fejl.kode != "MANIFEST_KORT_AABENT" or fejl.art != "doedsgrundlag":
+            return
+        sti = self.proeve / filnavn
+        _mappe(self.proeve)
+        _skriv_rygrad(sti, json.dumps([{"noegle": k["noegle"], "input_sha256": k["input_sha256"], "valg": k["valg"], **indhold(k)}
+                                       for k in fejl.aabne_kort], ensure_ascii=False, indent=2) + "\n")
+        for k in fejl.aabne_kort:
+            k["fil"] = str(sti.relative_to(self.basis))
 
     def tjek_maalpersoner(self, raekker: list) -> None:
         """Serveren binder kun til en person, der er registreret som afdød; godkendelsen er uforanderlig, så et kort_samme til en levende eller
@@ -1590,22 +1648,14 @@ class _Rygrad:
 
     # -- tillægget (led B) -------------------------------------------------------------------------------------------
     def _tillaeg_raekker(self, data: dict) -> list:
-        """Tillæggets rækker af gate B, pakken og udvælgerens data. Åbne dødskort får bogens klausultekst i en privat fil (0600); kortene i
-        uddata bærer kun filens sti."""
+        """Tillæggets rækker af gate B, pakken og udvælgerens data."""
         try:
             return bim.tillaeg_dispositioner(self.pakke, gate=self.gates["B"], doedsgraense=self.kp["doedsgraense"],
                                              aegtefaeller=data["aegtefaeller"], hovedposter=data["hovedposter"])
         except bim.ManifestFejl as fejl:
-            if fejl.kode == "MANIFEST_KORT_AABENT" and fejl.art == "doedsgrundlag":
-                ved = {a["persona_key"]: a for a in data["aegtefaeller"]}
-                sti = self.proeve / TILLAEG_KORT
-                _mappe(self.proeve)
-                _skriv_rygrad(sti, json.dumps([{"noegle": k["noegle"], "input_sha256": k["input_sha256"], "valg": k["valg"],
-                                                "navn": ved[k["noegle"]["persona_key"]]["navn"],
-                                                "klausuler": [v["klausul"] for v in ved[k["noegle"]["persona_key"]]["vielser"]]}
-                                               for k in fejl.aabne_kort], ensure_ascii=False, indent=2) + "\n")
-                for k in fejl.aabne_kort:
-                    k["fil"] = str(sti.relative_to(self.basis))
+            ved = {a["persona_key"]: a for a in data["aegtefaeller"]}
+            self.doedskort_fil(fejl, TILLAEG_KORT, lambda k: {"navn": ved[k["noegle"]["persona_key"]]["navn"], "klausuler": [
+                v["klausul"] for v in ved[k["noegle"]["persona_key"]]["vielser"]]})
             raise
 
     def tillaeg_element(self, data: dict) -> "dict | None":
@@ -1619,22 +1669,28 @@ class _Rygrad:
               "hovedgodkendelsen er ikke anvendt i kørslen eller har en anden S3-pakke")
         raekker = self._tillaeg_raekker(data)
         self.tjek_maalpersoner(raekker)
-        self.tillaeg_data = data
+        self.grundlag[TILLAEG_GRUNDLAG] = data
         sha = package_sha256(self.pakke)
         return {"noegle": {"afgoerelse_sha256": sha}, "dependency_class": "import_godkendelse",
                 "grundlag": {"tillaeg_til": base["afgoerelse_sha256"], "s3_pakke_sha256": self.s3_pakke_sha, "afgoerelse_sha256": sha,
                              "dispositioner": raekker}}
 
-    def _tillaeg_grundlag(self) -> dict:
+    def _frosset_grundlag(self, filnavn: str) -> dict:
         try:
-            return json.loads(self.laes_frossen(TILLAEG_GRUNDLAG).decode("utf-8"))
+            return json.loads(self.laes_frossen(filnavn).decode("utf-8"))
         except ValueError:
-            raise KaedeFejl("KAEDE_FROSSEN_AFVIGER", TILLAEG_GRUNDLAG) from None
+            raise KaedeFejl("KAEDE_FROSSEN_AFVIGER", filnavn) from None
+
+    def udvaelg_igen(self, trin: dict) -> dict:
+        data = _psql_json(self.psql, HER / trin["udvaelger"], self.vars(koersel=str(self.koersel), rygrad_profil=self.kp["profile_id"]),
+                          "KAEDE_UDVAELG_FEJL", trin["navn"])
+        self.valider_udvaelg(trin, data)
+        return data
 
     def tjek_tillaeg_uaendret(self, m: dict) -> None:
         """Som tjek_identitet_uaendret, for tillægget: den nuværende pakke skal med den frosne gate B og det frosne grundlag give præcis det
         frosne tillægs rækker. Et rettet valg eller et ændret dødskort efter anvendelsen ville ellers blive ignoreret stille."""
-        grundlag = self._tillaeg_grundlag()
+        grundlag = self._frosset_grundlag(TILLAEG_GRUNDLAG)
         try:
             frosne = m["operations"][0]["dispositioner"]
         except (KeyError, IndexError, TypeError):
@@ -1657,10 +1713,7 @@ class _Rygrad:
     def tjek_tillaeg_grundlag(self, trin: dict) -> None:
         """Et frosset tillæg, der ikke er anvendt: databasen skal stadig give det grundlag, rækkerne og dødskortene er afgjort af (ægtefællerne,
         dødsgrundlaget, klausulteksten og hovedgodkendelsen)."""
-        data = _psql_json(self.psql, HER / trin["udvaelger"], self.vars(koersel=str(self.koersel), rygrad_profil=self.kp["profile_id"]),
-                          "KAEDE_UDVAELG_FEJL", trin["navn"])
-        self.valider_udvaelg(trin, data)
-        _krav(data == self._tillaeg_grundlag(), "KAEDE_TILLAEG_GRUNDLAG_AENDRET",
+        _krav(self.udvaelg_igen(trin) == self._frosset_grundlag(TILLAEG_GRUNDLAG), "KAEDE_TILLAEG_GRUNDLAG_AENDRET",
               f"databasens grundlag for tillægget har ændret sig, siden det blev frosset; slet {self._tillaeg_filer()} og kør igen")
 
     def tjek_tilstand_uaendret(self, navn: str) -> None:
@@ -1707,6 +1760,42 @@ class _Rygrad:
               f"afgørelsespakken giver andre identitetsvalg end den frosne godkendelse for {len(aendret)} personaer, fx {', '.join(aendret[:3])}; "
               "sæt valgene tilbage (en anvendt godkendelse kan ikke ændres; fortryd importen for at vælge om)")
 
+    def tjek_godkendelse_uaendret(self, m: dict) -> None:
+        """Codex' slutreview af #786, fund 2: alle hovedgodkendelsens rækker (også dødskort, slægt, dispositioner og par) skal være dem, den
+        nuværende pakke giver med den frosne gate A og det frosne grundlag. S5 læser databasens rækker, så et svar, der er rettet efter
+        anvendelsen, ville ellers blive ignoreret. Databasens grundlag har flyttet sig efter S5 og spørges ikke. Parrene tages af inputfilen, når
+        den kan læses; ellers af det frosne grundlag (godkendelse_input og s8 melder selv en fil, der mangler eller er forkert)."""
+        self.tjek_identitet_uaendret(m)
+        grundlag = self._frosset_grundlag(GODKENDELSE_GRUNDLAG)
+        op = m["operations"][0]
+        frosne = op["dispositioner"]
+        _krav(op.get("s3_pakke_sha256") == self.s3_pakke_sha, "KAEDE_GODKENDELSE_AENDRET", "den frosne hovedgodkendelse har en anden S3-pakke end --s3-pakke-sha256")
+        try:
+            par = self.godkendelse_input()["par"]
+        except KaedeFejl:
+            par = grundlag["par"]
+        hvorfor = ""
+        try:
+            nu, _ = self._godkendelse_raekker(grundlag["udvaelg"], dispositioner_fra_afgoerelser(self.pakke_a, self.kp, None), par)
+        except bim.ManifestFejl as fejl:   # et svar er fjernet eller kan ikke længere bygges
+            nu, hvorfor = [], f" ({fejl.kode})"
+        aendret = sorted({d["noegle"] for d in frosne if d not in nu} | {d["noegle"] for d in nu if d not in frosne})
+        _krav(not aendret, "KAEDE_GODKENDELSE_AENDRET",
+              f"afgørelsespakken giver andre rækker{hvorfor} end den frosne hovedgodkendelse for {len(aendret)} nøgler, fx {', '.join(aendret[:3])}; "
+              f"sæt svarene tilbage, eller slet {self.frossen.relative_to(self.basis)}/{self._godkendelse_fil()}, hvis godkendelsen ikke er anvendt "
+              "(en anvendt godkendelse kan ikke ændres; fortryd importen for at svare om)")
+
+    @staticmethod
+    def _godkendelse_fil() -> str:
+        return f"{next(i for i, t in enumerate(RYGRAD_TRIN) if t['navn'] == 'godkendelse'):02d}-godkendelse.json"
+
+    def tjek_godkendelse_grundlag(self, trin: dict) -> None:
+        """Codex' slutreview af #786, fund 3: før en frossen, ikke anvendt hovedgodkendelse skrives, skal databasen stadig give det grundlag,
+        svarene er afgivet på (dødsgrundlag, bogens tekst, slægter, stamtavleplaceringer og S3-batches)."""
+        _krav(self.udvaelg_igen(trin) == self._frosset_grundlag(GODKENDELSE_GRUNDLAG)["udvaelg"], "KAEDE_GODKENDELSE_GRUNDLAG_AENDRET",
+              "databasens grundlag for hovedgodkendelsen har ændret sig, siden den blev frosset; slet "
+              f"{self.frossen.relative_to(self.basis)}/{self._godkendelse_fil()} og kør igen")
+
     def runner_trin(self, nr: int, trin: dict) -> None:
         navn = trin["navn"]
         if trin.get("tillaeg") and not TILLAEG_UNDERSTOETTET:
@@ -1724,14 +1813,15 @@ class _Rygrad:
                 ok = False
             _krav(ok, "KAEDE_FROSSEN_AFVIGER", filnavn)
             if navn == "godkendelse":
-                self.tjek_identitet_uaendret(m)
+                self.tjek_godkendelse_uaendret(m)
             elif trin.get("tillaeg"):
                 self.tjek_tillaeg_uaendret(m)
         else:
             # Godkendelsen er altid frosset, før noget senere kører: findes et senere frosset trin uden den, er grundlaget væk
             # (serveren har den, og en ny eksport ville give en anden).
-            _krav(navn != "godkendelse" or not any(not k.startswith("gate-") and k != filnavn and (self.frossen / k).exists()
-                                                    for k in self.indeks), "KAEDE_FROSSEN_MANGLER", f"{filnavn} mangler, men senere trin er frosset")
+            # Godkendelsens egen grundlagsfil fryses lige før manifestet og er ikke et senere trin (et afbrud, eller manifestet er slettet).
+            _krav(navn != "godkendelse" or not any(not k.startswith("gate-") and k not in (filnavn, GODKENDELSE_GRUNDLAG)
+                                                    and (self.frossen / k).exists() for k in self.indeks), "KAEDE_FROSSEN_MANGLER", f"{filnavn} mangler, men senere trin er frosset")
             bygget = self.bygg(trin)
             if bygget is None:
                 self.rapport.append({"navn": navn, "status": "trin_tomt", **({"udeladt": self.udeladt[navn]} if navn in self.udeladt else {})})
@@ -1776,20 +1866,25 @@ class _Rygrad:
         if self.modus == "apply" and frisk:   # først nu, efter en prøve der kunne køre: det bygget fryses
             # MINDRE 2: de sha'er, manifestet er bygget af (`provenance`), ikke læst igen; relationspersonaernes manifest er selv filen.
             ins = self.input_shas(trin) if trin.get("fil") == "relationspersona" else m["provenance"].get("input_sha256")
-            if trin.get("tillaeg"):   # grundlaget først: et frosset tillæg uden det kan ikke efterprøves
-                self.frys(TILLAEG_GRUNDLAG, json.dumps(self.tillaeg_data, ensure_ascii=False, sort_keys=True).encode("utf-8"),
-                          pakke_sha256=pakke_sha)
+            grundlag = TILLAEG_GRUNDLAG if trin.get("tillaeg") else GODKENDELSE_GRUNDLAG if navn == "godkendelse" else None
+            if grundlag is not None:   # grundlaget først: en frossen godkendelse uden det kan ikke efterprøves
+                self.frys(grundlag, json.dumps(self.grundlag[grundlag], ensure_ascii=False, sort_keys=True).encode("utf-8"), pakke_sha256=pakke_sha)
             sti = self.frys(filnavn, raa, pakke_sha256=pakke_sha, **({"input_sha256": ins} if ins is not None else {}))
             argv[1] = str(sti)
         if proeve == "already_applied" or self.modus == "dry-run":
             return
-        if navn == "godkendelse" and self.gate_frossen.get("A"):
-            self.tjek_kandidatgrundlag()
+        if navn == "godkendelse":
+            if self.gate_frossen.get("A"):
+                self.tjek_kandidatgrundlag()
+            if not frisk:
+                self.tjek_godkendelse_grundlag(trin)
         if trin.get("tillaeg"):
             if self.gate_frossen.get("B"):
                 self.tjek_kandidatgrundlag("B")
             if not frisk:
                 self.tjek_tillaeg_grundlag(trin)
+        if not frisk and "import_godkendelse" in trin["klasser"]:
+            self.tjek_maalpersoner(m["operations"][0]["dispositioner"])
         a = self.autor.get(navn)
         if a is None or a["manifest_sha256"] != filsha:
             post["status"] = None

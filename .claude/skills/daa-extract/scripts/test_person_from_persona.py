@@ -40,6 +40,22 @@ def test_doedsgrundlag_sha_afhaenger_af_alle_felter():
     assert a != bim.doedsgrundlag("p", [1800], True, 1900)["sha256"]
 
 
+def test_uafklarede_aar_blokerer_men_beviser_intet():
+    """Codex' slutreview, fund 1: et år, der kun står i en uafklaret fortolkning, er ikke dødsbevis. Delt testvektor med SQL-gruppen `person`."""
+    g = bim.doedsgrundlag("testpost-0001", [1790, 1840], True, 1906, [1840])
+    assert g["aarstal_uafklaret"] == [1840] and g["regel_opfyldt"]
+    assert g["sha256"] == "209d0b0b06e26472b9ef553b74c24bb2cf9e917dd3dc12731dcf2b3d4987c264"
+    kun = bim.doedsgrundlag("p", [1890], False, 1906, [1890])
+    assert not kun["regel_opfyldt"] and kun["sha256"] != bim.doedsgrundlag("p", [1890], False, 1906)["sha256"]
+    assert bim.doedsgrundlag("p", [1890], True, 1906, [1890])["regel_opfyldt"]                 # et afklaret dødsfaktum er bevis nok
+    assert bim.doedsgrundlag("p", [1790, 1840], False, 1906, [1840])["regel_opfyldt"]
+    assert not bim.doedsgrundlag("p", [1790, 1950], True, 1906, [1950])["regel_opfyldt"]       # et sent uafklaret år blokerer stadig
+    assert "aarstal_uafklaret" not in bim.doedsgrundlag("p", [1890], False, 1906, [])          # uden uafklarede år: de fire felter som før
+    for ond in ([1700], ["1890"], None):
+        with pytest.raises(bim.ManifestFejl):
+            bim.doedsgrundlag("p", [1890], False, 1906, ond)
+
+
 def test_aarstal_regex():
     assert bim.aarstal_i_tekst("f. 1790, d. 1840 (12345) 2101 i 1999") == [1790, 1840, 1999]
 
