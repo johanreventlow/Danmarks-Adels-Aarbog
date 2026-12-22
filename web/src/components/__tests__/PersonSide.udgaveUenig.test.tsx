@@ -91,6 +91,15 @@ describe('PersonSide: udgaverne er uenige om moderen', () => {
     expect(screen.queryByText(/Nævnes kun i/)).toBeNull();
   });
 
+  it('formodet far, som udgaverne er enige om: »formodet« bliver stående ved siden af mærket', () => {
+    const m = { ...model, indexes: { ...model.indexes, konfByEdge: { ...model.indexes.konfByEdge, '22|20': 'formodet' } } } as Model;
+    render(<PersonSide {...props('20')} model={m} />);
+    for (const l of within(dd('Børn')).getAllByRole('link', { name: 'Margrethe Opdigt' })) {
+      expect(within(l.closest('li')!).getByText('formodet')).toBeTruthy();
+      expect(within(l.closest('li')!).getByText('Udgaverne er uenige')).toBeTruthy();
+    }
+  });
+
   it('en udgave-uenig mors side: barnet med mærket, uden »omstridt« ved siden af', () => {
     render(<PersonSide {...props('11')} />);
     const li = within(dd('Børn')).getByRole('link', { name: 'Margrethe Opdigt' }).closest('li')!;

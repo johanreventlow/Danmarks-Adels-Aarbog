@@ -16177,7 +16177,7 @@ BEGIN
     ('private.person_purge_findes(bigint)','6ab751a2c3c42acd6d1664dd033e8133','search_path=pg_catalog, public, private',NULL),
     ('public.red_slet_person_helt_preview(bigint)','04f087c20fe057f9a46f70e581dfd109','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_slet_person_helt(bigint,text)','afc8f7a840138864245ea7c167dffe4f','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_fortryd_change_set(bigint,boolean)','a0f403813c2c8899e98440b8f346e624','search_path=public','authenticated'),
+    -- red_fortryd_change_set pinnes i enheden fortryd-d9-694 (#694), som erstatter dens krop.
     -- Task 15c (B57): importvagten (filter) i de to publiceringsfunktioner, web kalder (prodfunktioner, ACL uændret: kun authenticated).
     ('public.red_publicer_udgave(bigint)','14a6d2e301ab0a50b2617997d5fee51a','search_path=public','authenticated'),  -- redaktion-etape1: kilden som subjekt
     ('public.red_publicer_personer(bigint[])','7157447061779f1f3990a181f5db4e71','search_path=public','authenticated'),
@@ -16506,6 +16506,28 @@ BEGIN
   RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse); spærringen af bogens udsagn (oprindelse, red_slet_relation, red_relation_oprindelse, sammenlægningens tekst); versionsvagten på sted og gods (nye signaturer, de gamle væk); historikken (red_historik og de lukkede hjælpere, også handlingen, uden resuméet); opslaget på handlingsnøglen (red_min_handling, kun egne sæt); 24 funktioner pinnet';
 END $verify_redaktion_etape1$;
 -- END-VERIFY redaktion-etape1
+
+-- BEGIN-VERIFY fortryd-d9-694
+-- #694: D-9-kontrollen i red_fortryd_change_set samler sine rækker i et array (lineært). Pin på krop, SECURITY DEFINER,
+-- search_path og EXECUTE (kun authenticated); flyttet hertil fra enheden import-fortryd-l1b, som pinnede den forrige krop.
+DO $verify_fortryd_d9_694$
+DECLARE v_proc oid := to_regprocedure('public.red_fortryd_change_set(bigint,boolean)'); v_acl text[];
+BEGIN
+  IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: fortryd-d9-694 — public.red_fortryd_change_set(bigint,boolean) mangler'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)='15b08f7d238a35d472ce415ebf029c38'
+                 AND array_to_string(proconfig,', ')='search_path=public') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: fortryd-d9-694 — red_fortryd_change_set har afvigende krop, SECURITY eller search_path';
+  END IF;
+  SELECT ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol
+                WHERE has_function_privilege(rol,v_proc,'EXECUTE')) INTO v_acl;
+  IF v_acl IS DISTINCT FROM ARRAY['authenticated']
+     OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                 WHERE p.oid=v_proc AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: fortryd-d9-694 — red_fortryd_change_set har afvigende EXECUTE';
+  END IF;
+  RAISE NOTICE 'OK: fortryd-d9-694 — red_fortryd_change_set med lineær D-9-opsamling, SECURITY DEFINER, search_path og EXECUTE kun for authenticated';
+END $verify_fortryd_d9_694$;
+-- END-VERIFY fortryd-d9-694
 
 -- BEGIN-VERIFY steder-slet
 -- ===== Redaktøren sletter et ubrugt sted (#746, blok steder-slet) =====

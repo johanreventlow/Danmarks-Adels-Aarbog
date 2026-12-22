@@ -78,7 +78,7 @@ describe('kortPopupTekst (kort spor 2)', () => {
 const vesterby = (personId: string, omtrentlig = false): GeoPoint =>
   punkt({ placeId: 'p' + personId, navn: 'Vesterby', lat: 55, lon: 12, personId, stedType: 'by', omtrentlig });
 const sted = (punkter: GeoPoint[], antal: number, omtrentlig: KortStedSamlet['omtrentlig'] = 'ingen'): KortStedSamlet => ({
-  noegle: '55.00000,12.00000', lat: 55, lon: 12, navn: 'Vesterby', ogsaa: [], lag: ['foedsel'], antal, omtrentlig, punkter,
+  noegle: '55.00000,12.00000', lat: 55, lon: 12, navn: 'Vesterby', ogsaa: [], lag: ['foedsel'], antal, omtrentlig, punkter, originaler: punkter,
 });
 
 describe('kortStedPopupTekst', () => {

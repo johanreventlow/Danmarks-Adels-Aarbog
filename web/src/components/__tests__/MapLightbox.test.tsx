@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, within, createEvent } from '@testing-library/react';
 import { MapLightbox, ExpandableMiniMap } from '../MapLightbox';
 import type { GeoPoint } from '../../data/types';
 import { MINI_MAX_ZOOM } from '@daa/map-style';
 
-const geoMap = vi.fn((_props: { tilpasMaxZoom?: number; visTal?: boolean; fuldSkaerm?: boolean; mode?: string; onVaelgPerson?: unknown; onVaelgGods?: unknown; personNavn?: unknown }) => null);
+const geoMap = vi.fn((_props: { tilpasMaxZoom?: number; visTal?: boolean; fuldSkaerm?: boolean; mode?: string; onVaelgPerson?: unknown; onVaelgGods?: unknown; personNavn?: unknown; fokusPersonId?: unknown }) => null);
 vi.mock('../GeoMap', () => ({ GeoMap: (props: Parameters<typeof geoMap>[0]) => geoMap(props) }));
 
 const POINTS: GeoPoint[] = [
@@ -30,6 +30,7 @@ describe('MapLightbox', () => {
     expect(props?.onVaelgPerson).toBeUndefined();
     expect(props?.onVaelgGods).toBeUndefined();
     expect(props?.personNavn).toBeUndefined();
+    expect(props?.fokusPersonId).toBeUndefined();
   });
 
   it('viser hver begivenheds sted ved samme kirke med lånte koordinater', () => {
@@ -126,6 +127,58 @@ describe('ExpandableMiniMap', () => {
     expect(screen.getByTestId('map-lightbox-backdrop')).toBeTruthy();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('map-lightbox-backdrop')).toBeNull();
+  });
+});
+
+describe('MapLightbox — klik på livsrejsens punkter (fokus)', () => {
+  const navn = (id: string) => (id === 'per1' ? 'Anna Test' : null);
+
+  it('giver kortet fokus, navneopslag og et klik, der lukker lightboxen først og så navigerer', () => {
+    const kald: string[] = [];
+    const onClose = vi.fn(() => { kald.push('luk'); });
+    const onVaelgPerson = vi.fn((id: string) => { kald.push('vis:' + id); });
+    render(<MapLightbox points={POINTS} onClose={onClose} fokusPersonId="per1" personNavn={navn} onVaelgPerson={onVaelgPerson} />);
+    const props = geoMap.mock.lastCall![0];
+    expect(props.fokusPersonId).toBe('per1');
+    expect(props.personNavn).toBe(navn);
+    (props.onVaelgPerson as (id: string) => void)('per2');
+    expect(kald).toEqual(['luk', 'vis:per2']);
+  });
+
+  it('ExpandableMiniMap sender fokus videre til lightboxen, men ikke til minikortet', () => {
+    const onVaelgPerson = vi.fn();
+    render(<ExpandableMiniMap points={POINTS} fokusPersonId="per1" personNavn={navn} onVaelgPerson={onVaelgPerson} />);
+    expect(geoMap.mock.lastCall![0]).toMatchObject({ mode: 'mini' });
+    expect(geoMap.mock.lastCall![0].onVaelgPerson).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Forstør kortet' }));
+    const props = geoMap.mock.lastCall![0];
+    expect(props).toMatchObject({ mode: 'explorer', fokusPersonId: 'per1', personNavn: navn });
+    act(() => (props.onVaelgPerson as (id: string) => void)('per2'));
+    expect(screen.queryByTestId('map-lightbox-backdrop')).toBeNull();
+    expect(onVaelgPerson).toHaveBeenCalledWith('per2');
+  });
+
+  it('uden onVaelgPerson (godssidens minikort) er der intet klik', () => {
+    render(<ExpandableMiniMap points={POINTS} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Forstør kortet' }));
+    expect(geoMap.mock.lastCall![0].onVaelgPerson).toBeUndefined();
+    expect(geoMap.mock.lastCall![0].fokusPersonId).toBeUndefined();
+  });
+
+  it('M2: kun callback uden fokusPersonId giver ingen klikhandler', () => {
+    render(<MapLightbox points={POINTS} onClose={vi.fn()} onVaelgPerson={vi.fn()} />);
+    expect(geoMap.mock.lastCall![0].onVaelgPerson).toBeUndefined();
+  });
+
+  it('Escape, som boksen allerede har brugt (defaultPrevented), lukker ikke lightboxen', () => {
+    const onClose = vi.fn();
+    render(<MapLightbox points={POINTS} onClose={onClose} />);
+    const brugt = createEvent.keyDown(window, { key: 'Escape' });
+    brugt.preventDefault();
+    fireEvent(window, brugt);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

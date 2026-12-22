@@ -39,4 +39,8 @@ describe('sidetitel', () => {
     expect(sidetitel({ mode: 'bookmarks' })).toBe('Bogmærker · Danmarks Adels Aarbog');
     expect(sidetitel({ mode: 'ukendtSlaegt' })).toBe('Slægt ikke fundet · Danmarks Adels Aarbog');
   });
+
+  it('ukendt side', () => {
+    expect(sidetitel({ mode: 'ukendtSide' })).toBe('Siden findes ikke · Danmarks Adels Aarbog');
+  });
 });
