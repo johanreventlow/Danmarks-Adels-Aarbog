@@ -109,7 +109,7 @@ const noegler = (navn: string) => svarAf(navn).map((s) => s.headere['x-daa-handl
 const kvittering = () => within(screen.getByRole('status'));
 const fortrydKnap = () => kvittering().queryByRole('button', { name: 'Fortryd' });
 // Redaktøren starter uden øvetilstand (#552): vent på arbejdsbordet, før der klikkes.
-const klar = async () => { await screen.findByRole('button', { name: 'Øvetilstand fra' }); };
+const klar = async () => { await screen.findByRole('button', { name: 'Øvetilstand', pressed: false }); };
 const skjul = async () => {
   fireEvent.click(await screen.findByRole('button', { name: /privat/i }));
   fireEvent.click(await screen.findByRole('button', { name: 'Skjul personen' }));

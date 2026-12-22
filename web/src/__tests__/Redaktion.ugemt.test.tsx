@@ -246,7 +246,7 @@ describe('ugemt oplysning — hvornår er den ændret', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Luk' }));
     expect(ugemteFormularer()).toHaveLength(1);
     mocks.submitChange.mockResolvedValue(svar(false));
-    klik('Øvetilstand til'); // LIVE
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true })); // LIVE
     gem();
     await waitFor(() => expect(ugemteFormularer()).toEqual([]));
     fireEvent.click(screen.getByRole('link', { name: /Bent Eksempel/ }));

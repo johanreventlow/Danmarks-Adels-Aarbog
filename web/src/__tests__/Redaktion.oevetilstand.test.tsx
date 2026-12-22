@@ -42,7 +42,7 @@ import Redaktion from '../Redaktion';
 
 const session = (role: string, userId = 'u1'): RedSession => ({ email: `${userId}@example.dk`, role, userId });
 const baand = () => screen.queryByRole('region', { name: 'Øvetilstand' });
-const kontakt = () => screen.getByRole('button', { name: /^Øvetilstand (til|fra)$/ });
+const kontakt = () => screen.getByRole('button', { name: 'Øvetilstand' });
 const skrivekald = () => mocks.rpc.mock.calls.filter((c) => c[0] === 'red_set_privat' || c[0] === 'red_suggest');
 const ro = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 const skjul = async () => {

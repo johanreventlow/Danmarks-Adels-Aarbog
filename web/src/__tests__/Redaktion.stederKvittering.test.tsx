@@ -109,7 +109,7 @@ const findUgemt = () => screen.findByRole('dialog', { name: 'Du har ugemte ændr
 
 async function vis() {
   render(<Redaktion />);
-  await screen.findByRole('button', { name: 'Øvetilstand fra' }); // redaktøren starter uden øvetilstand (#552)
+  await screen.findByRole('button', { name: 'Øvetilstand', pressed: false }); // redaktøren starter uden øvetilstand (#552)
 }
 async function placer(navn = 'Eksempelby', punkt = '55.1, 10.2') {
   await raekke(navn);

@@ -385,13 +385,20 @@ describe('spørg først — privat fra for en levende person', () => {
   });
 });
 
+// Et medlem starter i øvetilstand, så skrivningen svarer som en øvelse (#552).
+const medlemSvar = () => mocks.submitChange.mockImplementation(async (_c: unknown, o: { dryRun: boolean }) => svar(o.dryRun));
+
 describe('spørg først — kun for redaktionen (R1)', () => {
-  beforeEach(() => mocks.currentSession.mockResolvedValue({ email: 'medlem@example.dk', role: 'medlem', userId: 'u2' }));
+  beforeEach(() => {
+    mocks.currentSession.mockResolvedValue({ email: 'medlem@example.dk', role: 'medlem', userId: 'u2' });
+    medlemSvar();
+  });
 
   test('Privat sender straks ét kald uden dialog', async () => {
     render(<Redaktion />);
     klik(await screen.findByRole('button', { name: 'Privat' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'setPrivat', payload: { privat: true } });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -657,10 +664,12 @@ describe('spørg først — historiens »Privat« ved gem (S2)', () => {
 
   test('et medlem gemmer straks, uden dialog', async () => {
     mocks.currentSession.mockResolvedValue({ email: 'medlem@example.dk', role: 'medlem', userId: 'u2' });
+    medlemSvar();
     const privatBoks = await aabnRedigering('publiceret', false);
     fireEvent.click(privatBoks);
     gem();
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

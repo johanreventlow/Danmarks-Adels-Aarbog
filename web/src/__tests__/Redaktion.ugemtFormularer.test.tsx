@@ -205,7 +205,7 @@ const klik = (navn: string) => fireEvent.click(screen.getByRole('button', { name
 const ugemtDialog = () => screen.queryByRole('dialog', { name: 'Du har ugemte ændringer' });
 const findUgemtDialog = () => screen.findByRole('dialog', { name: 'Du har ugemte ændringer' });
 const sti = () => window.location.pathname;
-// Redaktøren starter uden øvetilstand (#552); herfra svarer skrivningen, at den er gemt.
+// Herfra svarer skrivningen, at den er gemt. Redaktøren starter uden øvetilstand (#552); et medlem skal selv slå den fra.
 const live = () => { mocks.submitChange.mockResolvedValue(svar(false)); };
 const skriv = (el: HTMLElement, v: string) => fireEvent.change(el, { target: { value: v } });
 const val = (el: HTMLElement) => (el as HTMLInputElement).value;
@@ -268,7 +268,7 @@ describe.each(FORMULARER)('formular — $form', ({ sted, noegle, navn, aabn, ny,
     await iRo();
     expect(noegler()).toEqual([noegle]);
     expect(val(felt)).toBe(ny);
-    klik('Øvetilstand til');
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true }));
     mocks.submitChange.mockRejectedValueOnce(new Error('opdigtet fejl'));
     gem();
     const fejl = await screen.findByRole('dialog', { name: /fejlede/ });
@@ -405,8 +405,12 @@ describe('et medlem får ingen besked om lukkede formularer (M5)', () => {
     render(<App />);
     await forbered();
     expect(screen.getByText(gemKnap)).toBeTruthy();
-    live();
+    fireEvent.click(screen.getByRole('button', { name: 'Slå fra' })); // et medlem starter i øvetilstand (#552)
+    // Mocken følger det sendte, så en anden skrivning i øvetilstand ikke kan ligne en gemt.
+    mocks.submitChange.mockImplementation(async (_c: unknown, o: { dryRun: boolean }) => svar(o.dryRun));
     fireEvent.click(screen.getAllByRole('button', { name: 'klar' })[0]);
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: false });
     await waitFor(() => expect(mocks.fetchPersonEvidence).toHaveBeenCalledTimes(2));
     await iRo();
     expect(screen.queryByText(gemKnap)).toBeNull();
@@ -937,7 +941,7 @@ describe('billedvinduet på en person', () => {
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     await iRo();
     staar();
-    klik('Øvetilstand til'); // fra igen
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true })); // fra igen
     live();
     mocks.submitChange.mockRejectedValueOnce(new Error('opdigtet fejl'));
     await spoerg();

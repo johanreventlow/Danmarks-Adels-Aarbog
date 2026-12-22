@@ -99,7 +99,7 @@ beforeEach(() => {
   mocks.fetchForaeldreSlot.mockResolvedValue(null);
   mocks.fetchBarnFamilie.mockResolvedValue(null);
   mocks.loadModel.mockResolvedValue(null);
-  mocks.submitChange.mockResolvedValue({ dryRun: true, call: { fn: 'red_ret_ocr_paastand', args: {} }, direkte: true });
+  mocks.submitChange.mockImplementation(async (_c: unknown, o: { dryRun: boolean }) => ({ dryRun: o.dryRun, call: { fn: 'red_ret_ocr_paastand', args: {} }, direkte: true, result: null }));
 });
 
 describe('Redaktion — Ret læsefejl', () => {

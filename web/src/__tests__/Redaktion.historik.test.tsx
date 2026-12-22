@@ -108,7 +108,7 @@ beforeEach(() => {
 
 const fortryd = async () => fireEvent.click(await screen.findByRole('button', { name: 'Fortryd' }));
 // Redaktøren starter uden øvetilstand (#552): vent på arbejdsbordet, før der klikkes.
-const klar = async () => { await screen.findByRole('button', { name: 'Øvetilstand fra' }); };
+const klar = async () => { await screen.findByRole('button', { name: 'Øvetilstand', pressed: false }); };
 const fejlvinduet = () => screen.findByRole('dialog', { name: 'Fortryd fejlede' });
 
 // Sted → (adresse, red_historik-nøgle, det der åbner panelet).

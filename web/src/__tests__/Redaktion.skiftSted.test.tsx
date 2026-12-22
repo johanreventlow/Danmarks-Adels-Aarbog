@@ -125,7 +125,7 @@ beforeEach(() => {
     sted('101', 'Opdigtby Kirke', 'kirke'), sted('202', 'Fiktivgaard Kapel', 'kirke'),
     sted('303', 'Fiktivland', 'land'), sted('404', 'Fiktivgaard s.st.', 'relativ_henvisning'),
   ]);
-  mocks.submitChange.mockResolvedValue(svar(true));
+  mocks.submitChange.mockImplementation(async (_c: unknown, o: { dryRun: boolean }) => svar(o.dryRun));
   mocks.hentFaktaDetaljer.mockResolvedValue(new Map());
   mocks.hentNavneformer.mockResolvedValue([]);
 });

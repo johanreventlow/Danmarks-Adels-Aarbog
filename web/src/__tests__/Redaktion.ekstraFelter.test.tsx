@@ -51,7 +51,7 @@ beforeEach(() => {
   mocks.fetchPersonFamilie.mockResolvedValue({ somPartner: [], somBarn: [] });
   for (const m of [mocks.fetchForaeldreUkendtMarkering, mocks.fetchForaeldreSlot, mocks.fetchBarnFamilie, mocks.loadModel]) m.mockResolvedValue(null);
   mocks.fetchForaeldreKonfliktAntal.mockResolvedValue(0);
-  mocks.submitChange.mockResolvedValue({ dryRun: true, call: { fn: 'x', args: {} }, direkte: true });
+  mocks.submitChange.mockImplementation(async (_c: unknown, o: { dryRun: boolean }) => ({ dryRun: o.dryRun, call: { fn: 'x', args: {} }, direkte: true, result: null }));
 });
 
 test('ordener vises hver for sig med dato; typer personen ikke har, vises som tilføj-knapper', async () => {

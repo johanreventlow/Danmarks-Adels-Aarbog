@@ -107,7 +107,7 @@ describe('familiens formularer', () => {
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     await iRo();
     expect(noegler()).toEqual([noegle]);
-    klik('Øvetilstand til'); // fra igen
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true })); // fra igen
     live();
     mocks.submitChange.mockRejectedValueOnce(new Error('opdigtet fejl'));
     klik(gem);
@@ -326,7 +326,7 @@ describe('Opret person', () => {
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     await iRo();
     expect(noegler()).toEqual(['person:ny']);
-    klik('Øvetilstand til'); // fra igen
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true })); // fra igen
     live();
     mocks.submitChange.mockRejectedValueOnce(new Error('opdigtet fejl'));
     klik('Opret person');

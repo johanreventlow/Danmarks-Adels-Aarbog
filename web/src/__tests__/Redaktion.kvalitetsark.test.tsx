@@ -426,13 +426,13 @@ describe('Redaktion — prøvekørsel er den globale dryRun-værdi (regression, 
 
     // Flip 1: slå prøvekørsel fra via den EKSISTERENDE topbjælke-kontrol (ikke en ny, testkun
     // kontrol) — panelet skal nu tillade gemning (navn-feltet er allerede udfyldt fra row.navn).
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true }));
     expect(screen.queryByRole('note')).toBeNull();
     expect((screen.getByRole('button', { name: 'Gem OCR-rettelse' }) as HTMLButtonElement).disabled).toBe(false);
 
     // Flip 2: slå den til igen — banneret og blokeringen skal komme tilbage. En hardkodet
     // proevekoersel={true} eller ={false} kan ikke overleve begge flips i samme test.
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand fra' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: false }));
     expect(await screen.findByRole('note')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Gem OCR-rettelse' }) as HTMLButtonElement).disabled).toBe(true);
   });

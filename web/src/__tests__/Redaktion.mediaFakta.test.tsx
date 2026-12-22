@@ -130,7 +130,7 @@ describe('Redaktion — medie-fakta wiring: dryRun følger den globale state (MM
     expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(1);
 
     // Flip 1: slå prøvekørsel fra via den EKSISTERENDE topbjælke-kontrol.
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Gem kilde & beskrivelse' }));
 
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
@@ -145,7 +145,7 @@ describe('Redaktion — medie-fakta wiring: dryRun følger den globale state (MM
     // overleve begge flips i samme test). En ny ændring, da feltet efter refetch'et matcher den
     // gemte værdi og "Gem"-knappen ellers er disabled uden en reel diff.
     fireEvent.change(screen.getByLabelText('Fotograf'), { target: { value: 'Ny fotograf' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand fra' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: false }));
     fireEvent.click(screen.getByRole('button', { name: 'Gem kilde & beskrivelse' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(3));
     expect(mocks.submitChange.mock.calls[2][1]).toEqual({ dryRun: true, role: 'redaktion', erAktuel: expect.any(Function) });
@@ -206,7 +206,7 @@ describe('Redaktion — medie-fakta wiring: Fjern → tilbagetraekFakta + refetc
     expect(mocks.fetchMediaFakta).toHaveBeenCalledTimes(1); // kun det indledende hent-kald
 
     // LIVE: samme knap, nu skal en refetch følge.
-    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand', pressed: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Fjern Fotograf' }));
     await bekraeftFjernOplysning();
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
