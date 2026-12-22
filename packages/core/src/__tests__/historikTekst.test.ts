@@ -145,6 +145,24 @@ describe('tekstpublicering', () => {
   }
 });
 
+describe('et slettet sted (#746)', () => {
+  const linje = (felt: string, foer: string | null) => l('sted', 'DELETE', null, null, felt, foer, null);
+  const slettet = (linjer: HistorikSaet['linjer'], antal = linjer.length) =>
+    historikTekst(saet({ operation: 'red_slet_sted', handling: 'red_slet_sted', linjer, antal_linjer: antal, antal_poster: 0, poster: [] }));
+  // Navneformerne slettes før stedet, så de står først i sættet.
+  it('stedet er overskriften, og dets navneformer kaldes ikke steder', () => {
+    expect(slettet([linje('navneform', 'Eksempelmosen'), linje('navneform', 'Eksempelmoserne'), linje('navn', 'Eksempelmose')]))
+      .toEqual({ overskrift: 'Slettede sted: Eksempelmose', linjer: ['Slettede navneform: Eksempelmosen', 'Slettede navneform: Eksempelmoserne'], flere: 0 });
+  });
+  it('er navnene skjult, gættes de ikke, og ét sted ligner ikke flere', () => {
+    expect(slettet([linje('tekst', null), linje('tekst', null)])).toEqual({ overskrift: 'Slettede et sted', linjer: [], flere: 1 });
+  });
+  it('uden linjer og med flere, end der er hentet', () => {
+    expect(slettet([])).toEqual({ overskrift: 'Slettede et sted', linjer: [], flere: 0 });
+    expect(slettet([linje('navneform', 'Eksempelmosen')], 12)).toEqual({ overskrift: 'Slettede et sted', linjer: ['Slettede navneform: Eksempelmosen'], flere: 10 });
+  });
+});
+
 describe('publicering uden linjer i kildens historik', () => {
   const post = (id: number, type: 'person' | 'estate' = 'person') => ({ type, id, navn: 'Eksempel' });
   for (const handling of ['red_publicer_personer', 'red_publicer_udgave']) {

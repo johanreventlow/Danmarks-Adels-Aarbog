@@ -173,7 +173,15 @@ function publiceretSaetning(s: HistorikSaet): string {
   return `Publicerede ${n} ${n === 1 ? 'person' : 'personer'}`;
 }
 
+/** Et slettet sted (#746): stedet er overskriften. Rækkerne er stedet og dets navneformer; et skjult navn nævnes ikke. */
+function sletStedTekst(s: HistorikSaet): { overskrift: string; linjer: string[]; flere: number } {
+  const navn = s.linjer.find((l) => l.felt === 'navn')?.foer ?? null;
+  const linjer = s.linjer.flatMap((l) => (l.felt === 'navneform' && l.foer !== null ? [`Slettede navneform: ${l.foer}`] : []));
+  return { overskrift: navn === null ? 'Slettede et sted' : `Slettede sted: ${navn}`, linjer, flere: Math.max(0, s.antal_linjer - 1 - linjer.length) };
+}
+
 export function historikTekst(s: HistorikSaet): { overskrift: string; linjer: string[]; flere: number } {
+  if (s.handling === 'red_slet_sted') return sletStedTekst(s);
   const tekster: string[] = [];
   for (const l of s.linjer) {
     const t = historikLinje(l);
