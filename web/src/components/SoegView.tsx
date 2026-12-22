@@ -45,7 +45,8 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
 }) {
   const smal = useSmalSkaerm();
   const saet = (x: Partial<SoegFiltre>) => onFiltre(soegSti({ ...f, ...x }));
-  const res = useMemo(() => (model ? soeg(model, estates ?? [], f, bogmaerker ?? undefined) : null), [model, estates, f, bogmaerker]);
+  // Besiddelserne hentes først her (#622): før de er landet, ville »ingen resultater« og »(0)« være forkerte svar.
+  const res = useMemo(() => (model && estates ? soeg(model, estates, f, bogmaerker ?? undefined) : null), [model, estates, f, bogmaerker]);
   // Andre stavemåder (Reventlow ↔ Reventlou) med antal træffere under de samme filtre; kun dem, der finder noget.
   // Review 37 Y7: ordbogen bygges én gang pr. model, og forslagene (op til tre ekstra søgninger) regnes på en
   // udskudt kopi af filtrene, så de aldrig forsinker selve indtastningen og hovedresultatet.
@@ -88,7 +89,7 @@ export function SoegView({ model, estates, filtre: f, linjer, bogmaerker, visLev
         <legend style={{ ...etiket, marginBottom: 8 }}>Type</legend>
         {([['alt', 'Alt', personer.length + godser.length], ['personer', 'Personer', personer.length], ['besiddelser', 'Besiddelser', godser.length]] as [SoegType, string, number][]).map(([v, navn, n]) => (
           <label key={v} style={{ display: 'flex', gap: 8, fontSize: 14, cursor: 'pointer' }}>
-            <input type="radio" name="soeg-type" checked={f.type === v} onChange={() => saet({ type: v })} /> {navn} ({n})
+            <input type="radio" name="soeg-type" checked={f.type === v} onChange={() => saet({ type: v })} /> {navn}{res ? ` (${n})` : ''}
           </label>
         ))}
       </fieldset>

@@ -25,6 +25,17 @@ const vis = (f: Partial<SoegFiltre> = {}, o: Partial<Parameters<typeof SoegView>
 };
 
 describe('SoegView', () => {
+  // #622 trin 4: besiddelserne hentes først, når læseren kommer til søgningen.
+  it('»Henter …«, til besiddelserne er landet: hverken »Ingen resultater« eller »(0)«', () => {
+    const { rerender, p } = vis({ q: 'Conradsborg' }, { estates: null });
+    expect(screen.getByText('Henter Aarbogen …')).toBeTruthy();
+    expect(screen.queryByText('Ingen resultater')).toBeNull();
+    expect(screen.queryByRole('radio', { name: /\(0\)/ })).toBeNull();
+    rerender(<SoegView {...p} estates={estates} />);
+    expect(screen.getByRole('radio', { name: 'Besiddelser (1)' })).toBeTruthy();
+    expect(screen.queryByText('Henter Aarbogen …')).toBeNull();
+  });
+
   it('floruit vises som Nævnes; uden år står kun titlen', () => {
     const m = buildModel({
       persons: [{ ...P('7', 'Niels Brahe'), years: 'Nævnes 1349–1391', title: 'ridder' }, { ...P('8', 'Anna Brahe'), title: 'frue' }],

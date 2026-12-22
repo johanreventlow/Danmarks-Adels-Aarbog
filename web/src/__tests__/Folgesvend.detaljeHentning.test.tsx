@@ -2,6 +2,7 @@
 // Review 36 P1: persondetaljen (og en besiddelses ejerrække) hentes ÉN gang ved et dybt link — ikke før modellen
 // findes, når den lander og igen, når den lazy geo-kæde laver et nyt model-objekt.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildModel } from '@daa/core';
 
@@ -76,7 +77,13 @@ vi.mock('../components/PersonSide', () => ({
   ),
 }));
 vi.mock('../components/EstatesView', () => ({
-  EstatesView: (props: { ejere: { status: string }; geo?: { maerke?: string } }) => <main>Besiddelse: ejere {props.ejere.status} · {props.geo?.maerke === GEO_MAERKE ? 'geo landet' : 'uden geo'}</main>,
+  EstatesView: (props: { ejere: { status: string }; geo?: { maerke?: string }; estates: unknown[] | null; estatesFejl: boolean; onRetryEstates: () => void }) => (
+    <main>
+      Besiddelse: ejere {props.ejere.status} · {props.geo?.maerke === GEO_MAERKE ? 'geo landet' : 'uden geo'}
+      <p data-testid="godser">{props.estatesFejl ? 'fejl' : props.estates ? `${props.estates.length} godser` : 'henter godser'}</p>
+      <button type="button" onClick={props.onRetryEstates}>prøv godser igen</button>
+    </main>
+  ),
 }));
 
 import Folgesvend from '../Folgesvend';
@@ -423,4 +430,54 @@ describe('billederne kommer efter teksten (R38-23)', () => {
     await act(async () => senere.resolve(billede('kladdebillede')));
     expect(screen.getByTestId('billeder').textContent).toBe('');
   });
+});
+
+// #622 trin 4: besiddelserne hentes kun, hvor de vises (forsiden, slægtssiden, besiddelser og søgning).
+const GODSER = { estates: [{ id: '1', navn: 'Wittenberg', slags: 'gods', ownerCount: 1 }], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] };
+const vent = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+
+test.each(['/person/1', '/slaegt/reventlow/stamtrae?fokus=1', '/slaegtskab'])('%s henter ikke besiddelserne', async (sti) => {
+  window.history.replaceState({}, '', sti);
+  mocks.loadModel.mockResolvedValue({ ...lavModel(), loadGeo: () => new Promise(() => {}) });
+  render(<Folgesvend />);
+  await waitFor(() => expect(mocks.loadModel).toHaveBeenCalled());
+  await vent();
+  expect(mocks.fetchEstates).not.toHaveBeenCalled();
+});
+
+test('går læseren til besiddelserne, hentes de; skift væk og tilbage midt i kaldet giver stadig ét kald', async () => {
+  const svar = udskudt<unknown>();
+  mocks.fetchEstates.mockReturnValue(svar.promise);
+  mocks.loadModel.mockResolvedValue({ ...lavModel(), loadGeo: () => new Promise(() => {}) });
+  window.history.replaceState({}, '', '/person/1');
+  const { rerender } = render(<Folgesvend />);
+  await screen.findByText(/Personside 1: Hentet/);
+  expect(mocks.fetchEstates).not.toHaveBeenCalled();
+  const gaaTil = async (sti: string) => { window.history.replaceState({}, '', sti); rerender(<Folgesvend />); await vent(); };
+  await gaaTil('/slaegt/reventlow/besiddelser');
+  expect(screen.getByTestId('godser').textContent).toBe('henter godser');
+  await gaaTil('/person/1');
+  await gaaTil('/slaegt/reventlow/besiddelser');
+  await act(async () => svar.resolve(GODSER));
+  expect(screen.getByTestId('godser').textContent).toBe('1 godser');
+  expect(mocks.fetchEstates).toHaveBeenCalledTimes(1);
+});
+
+test('en fejlet hentning kan prøves igen', async () => {
+  mocks.fetchEstates.mockRejectedValueOnce(new Error('netværk')).mockResolvedValue(GODSER);
+  mocks.loadModel.mockResolvedValue({ ...lavModel(), loadGeo: () => new Promise(() => {}) });
+  window.history.replaceState({}, '', '/slaegt/reventlow/besiddelser');
+  render(<Folgesvend />);
+  await waitFor(() => expect(screen.getByTestId('godser').textContent).toBe('fejl'));
+  fireEvent.click(screen.getByRole('button', { name: 'prøv godser igen' }));
+  await waitFor(() => expect(screen.getByTestId('godser').textContent).toBe('1 godser'));
+  expect(mocks.fetchEstates).toHaveBeenCalledTimes(2);
+});
+
+test('StrictMode (som i appen): effekten kører to gange, men giver ét kald, og svaret bruges', async () => {
+  mocks.loadModel.mockResolvedValue({ ...lavModel(), loadGeo: () => new Promise(() => {}) });
+  window.history.replaceState({}, '', '/slaegt/reventlow/besiddelser');
+  render(<StrictMode><Folgesvend /></StrictMode>);
+  await waitFor(() => expect(screen.getByTestId('godser').textContent).toBe('1 godser'));
+  expect(mocks.fetchEstates).toHaveBeenCalledTimes(1);
 });
