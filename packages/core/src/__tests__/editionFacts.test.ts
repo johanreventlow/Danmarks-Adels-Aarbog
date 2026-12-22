@@ -2144,7 +2144,7 @@ describe('byggUdgaveFakta: datoer skrives ens på tværs af udgaver', () => {
     ['1712 (25. marts)', '1712, 25. marts', '25. marts 1712'],
   ])('markeret post uden grænser: »%s« dækker »%s«', (egen, omtale, vist) => {
     const v = byggUdgaveFakta(input([
-      a('dåb', null, egen, { date_min: '1700-01-01', date_max: '1700-01-01' }), a('dåb', null, omtale, { person_id: O }),
+      a('dåb', null, egen, { date_min: '1601-03-17', date_max: '1601-03-17' }), a('dåb', null, omtale, { person_id: O }),
     ], {
       udgaveForPersonRaekke: { '700': '1', '702': '1' },
       koordinatForPersonRaekke: {

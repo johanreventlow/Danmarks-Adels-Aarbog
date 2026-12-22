@@ -35,7 +35,7 @@ okt., nov., dec.
 | Kilden skriver | Vises |
 |---|---|
 | `3 Juni 1977`, `03 JUN 1977`, `3. juni 1977`, `03.06.1977` | 3. juni 1977 |
-| `14. febr. 1645`, `14 FEB 1645` | 14. feb. 1645 |
+| `13. febr. 1601`, `13 FEB 1601` | 13. feb. 1601 |
 | `1712 (25. marts)` | 25. marts 1712 |
 | `JUN 1977`, `1977 (juni)` | juni 1977 |
 | `1977` | 1977 |
@@ -43,7 +43,7 @@ okt., nov., dec.
 | `ABT JUN 1977` | ca. juni 1977 |
 | `AFT 1834`, `eft. 1834`, `† efter 1834` | efter 1834 |
 | `BEF 1606`, `† før 1606` | før 1606 |
-| `AFT 17 JAN 1670` | efter 17. jan. 1670 |
+| `AFT 19 JAN 1671` | efter 19. jan. 1671 |
 | `senest 1414` | senest 1414 |
 
 - Linjeskift og dobbelte mellemrum samles til ét mellemrum.
@@ -57,7 +57,7 @@ okt., nov., dec.
 
 Kun skrivemåden af en hel dag-måned-år-dato rettes: »døbt 03 Juni 1977 i X Kirke« → »døbt 3. juni 1977 i X Kirke«.
 Forbeholdsord, taldatoer (`03.06.1977`) og måned + år i teksten røres ikke. Datoen røres heller ikke, når den støder op til `?`, en skråstreg eller et
-interval (»21-22 April 1644«).
+interval (»23-24 April 1602«).
 
 ### Alt andet vises ordret
 
