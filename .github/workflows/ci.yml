@@ -382,8 +382,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.db == 'true'
     runs-on: ubuntu-latest
-    # 30 (fra 20): importkædens ende-til-ende-test ligger i jobbet.
-    timeout-minutes: 30
+    # 45 (fra 20): importkædens ende-til-ende-test ligger i jobbet (lokalt ca. 13 min på en belastet maskine).
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17
@@ -434,7 +434,11 @@ jobs:
           createdb tillaeg_skabelon
           for f in tests/sql/evidence-promotion-bootstrap.sql schema.sql db-rls.sql; do
             psql -X -q -v ON_ERROR_STOP=1 -d tillaeg_skabelon -f "$f" >/dev/null; done
-          python3 tests/sql/test-import-tillaeg.py tillaeg_skabelon tillaeg
+          # To samtidige processer med hver sine baser: forløbene er uafhængige, og i rækkefølge tager de dobbelt så lang tid.
+          python3 tests/sql/test-import-tillaeg.py tillaeg_skabelon tillaeg_a fuld > tillaeg-fuld.log 2>&1 & fuld=$!
+          kode=0; python3 tests/sql/test-import-tillaeg.py tillaeg_skabelon tillaeg_b tom huller || kode=1
+          wait "$fuld" || kode=1
+          cat tillaeg-fuld.log; exit "$kode"
       # Scriptet skriver hvert trins fulde output til ci-out/<rækkefølge>/; kun
       # syntetiske fixtures, ingen dumps. Uploades kun ved fejl (lager er også budget).
       - name: Upload logs ved fejl
