@@ -67,8 +67,8 @@ sha256-værdier og renses ikke i trin 2.
 
 - **Historikken** (`red_historik`) returnerer `renset`. `fortrydValg` svarer »Kan ikke fortrydes: en tekst er fjernet«, lige efter »allerede fortrudt« og før antallet af linjer, for en ændring, hvor
   begge sider er renset, har ingen linjer.
-- **»Slettede personer«** beholder rækken uden knap: »Kan ikke genskabes: en tekst er fjernet«. Ellers forsvandt den eneste indgang til den slettede persons øvrige oplysninger. Er navnet væk, vises
-  »person nr. …«.
+- **»Slettede personer«** beholder rækken, så de øvrige oplysninger om den slettede stadig kan findes. »Fortryd sletning« svarer »Kan ikke genskabes: en tekst er fjernet fra loggen«.
+  Funktionen ændres ikke: en ny kolonne ville ændre returtypen og få en gentagen migration til at fejle.
 - **Mobil** skjuler knappen og oversætter fejlen; `hist_for_subjekt` returnerer allerede hele rækken.
 
 **Låse.** Fortryd/slet-låsen eksklusivt, derefter sættene i id-orden; `lock_timeout` 5 s. Levende rækker skrives ikke.
@@ -91,7 +91,7 @@ forbehold. Deler personen navn med andre, skal fundet også mærkes »kan være 
 
 - Efter rensning og sletning findes navnet ikke i `foer`, `efter` eller `summary` for de valgte steder. Der søges på **hvert ord**, og testbasen får `fts` som i prod.
 - Et sted uden flueben er uændret. Slutkontrollen ruller tilbage ved et resttræf.
-- `FORTRYD_RENSET` med og uden `p_force`; andre sæt kan stadig fortrydes. »Slettede personer« viser et renset sæt uden knap.
+- `FORTRYD_RENSET` med og uden `p_force`; andre sæt kan stadig fortrydes. »Slettede personer« viser stadig rækken, og et klik giver beskeden.
 - Pladsholderen bliver hverken søgenavn eller fund. Øvetilstanden kalder ikke databasen. En ny narrativpost har ingen `fts`.
 - De fem grunde og deres rækkefølge, et ændret sted, over 200 steder, et åbent sæt, forkert rolle og ukendt person afvises uden ændringer.
 - Et fund i publiceringshistorikken kan ikke renses, og publiceringens fortrydelse virker som før.
@@ -100,5 +100,5 @@ forbehold. Deler personen navn med andre, skal fundet også mærkes »kan være 
 
 ## 7. Prod
 
-Én ny kolonne uden standardværdi, én ny funktion, en lukket hjælpefunktion og nye kroppe i søgningen, fortrydelsen, historikken, `red_slettede_personer` og loggens
+Én ny kolonne uden standardværdi, én ny funktion, en lukket hjælpefunktion og nye kroppe i søgningen, fortrydelsen, historikken og loggens
 kolonneliste. Ingen data ændres ved udrulningen. Backup, øvelse på en lokal kopi og særskilt ja som ved trin 1.
