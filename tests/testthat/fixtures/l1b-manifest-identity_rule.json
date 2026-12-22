@@ -19,7 +19,7 @@
       "identitet_version": 1,
       "rule": "import-klynge-v1",
       "source_id": 77,
-      "source_persona_id": "9ca56cfb-f49f-5571-bb5a-f2dcba687adc",
+      "source_persona_id": "10eb22dc-f6dd-5186-873a-efe5a5363c62",
       "klynge": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
     }
   ],
@@ -38,5 +38,5 @@
       "sprunget_over": 0
     }
   },
-  "manifest_content_sha256": "db6f58e6463d4919495bc0ad40c7d8280c60b8881608046d249769c44bb63df9"
+  "manifest_content_sha256": "e60c6822b0b8103db1021f65ce02cbc5b58e2a26270182a69422f54f17e2fb01"
 }

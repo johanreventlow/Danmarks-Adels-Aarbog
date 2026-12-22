@@ -166,6 +166,22 @@ test_that("reimport rejects malformed public batch-result envelopes", {
     "REIMPORT_BATCH_RESULT_INVALID")
 })
 
+test_that("a finalized relation-persona batch may carry the server's relation_results", {
+  # private.relation_batch_results lægger nøglen på en finaliseret batch; en åben batch og en tom liste har den ikke.
+  id <- "33333333-3333-4333-8333-333333333333"
+  result <- list(batch_id = id, status = "finalized", replayed = TRUE, person_id_map = list(),
+    relation_results = list(list(operation = "relation_persona", elements = 8L)))
+  expect_no_error(validate_reimport_batch_result(result, id))
+  expect_error(validate_reimport_batch_result(utils::modifyList(result, list(status = "open", replayed = FALSE)), id),
+    "REIMPORT_BATCH_RESULT_INVALID")
+  result$relation_results <- list()
+  expect_error(validate_reimport_batch_result(result, id), "REIMPORT_BATCH_RESULT_INVALID")
+  result$relation_results <- "x"
+  expect_error(validate_reimport_batch_result(result, id), "REIMPORT_BATCH_RESULT_INVALID")
+  result$relation_results <- NULL
+  expect_error(validate_reimport_batch_result(c(result, list(andet = 1L)), id), "REIMPORT_BATCH_RESULT_INVALID")
+})
+
 test_that("reimport returns an existing finalized batch without replaying operations", {
   manifest <- reimport_manifest()
   calls <- character()

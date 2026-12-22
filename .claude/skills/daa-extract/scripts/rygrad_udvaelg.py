@@ -28,6 +28,7 @@ KORT_ARTER = ("identitet", "doedsgrundlag", "koen", "disposition", "daekning")
 RAMME = {"import_id", "koersel", "kort"}
 #: Nøgler ud over rammen pr. form.
 FORM_NOEGLER = {"elementer": {"elementer"}, "manifest": {"manifest"},
+                "tillaeg": {"base", "hovedposter", "aegtefaeller"},
                 "godkendelse": {"doedsgrundlag", "slaegt", "disposition", "par", "oprettelsesposter", "s3_manifester", "stamtavle_personas"}}
 #: Nøgler ud over rammen, som kun hører til en klasse i elementformen.
 #: `udeladt` (person_from_persona, V4): antallet af poster uden gyldig placering eller dødsgrundlag, som udvælgeren ikke tager med (kun et antal).
@@ -106,6 +107,25 @@ def _fakta(elementer: list, personer: Any) -> None:
               f"elementer[{i}]: personaen er et klyngemedlem (B34i): kun oprettelsesposten får fact_create")
 
 
+def _tillaeg(data: dict) -> None:
+    """Tillæggets form (udvaelg_tillaeg.sql). Fejlene nævner kun pladsen i listen, aldrig navn eller klausultekst."""
+    base = data["base"]
+    _krav(base is None or (isinstance(base, dict) and set(base) == {"afgoerelse_sha256", "s3_pakke_sha256"} and all(map(bim._hex, base.values()))),
+          "base skal være null eller hovedgodkendelsens to sha'er")
+    _krav(isinstance(data["hovedposter"], dict) and all(isinstance(v, dict) and v.get("grundlag") in bim.IDENTITET_GRUNDLAG
+                                                         for v in data["hovedposter"].values()), "hovedposter er ugyldig")
+    _krav(isinstance(data["aegtefaeller"], list), "aegtefaeller skal være en liste")
+    for i, a in enumerate(data["aegtefaeller"]):
+        _krav(isinstance(a, dict) and set(a) == {"persona_key", "navn", "hovedperson_egen", "doedsgrundlag", "antal_vielser", "vielser"} and _tekst(a["persona_key"])
+              and _tekst(a["navn"]) and isinstance(a["hovedperson_egen"], bool) and isinstance(a["doedsgrundlag"], dict) and _heltal(a["antal_vielser"])
+              and isinstance(a["vielser"], list) and a["vielser"]
+              and all(isinstance(v, dict) and set(v) == {"noegle", "hovedperson", "klausul"} and isinstance(v["noegle"], str)
+                      and (v["hovedperson"] is None or _tekst(v["hovedperson"]))
+                      and bim.VIELSE_NOEGLE_RE.fullmatch(v["noegle"]) and (v["klausul"] is None or isinstance(v["klausul"], str))
+                      for v in a["vielser"]), f"aegtefaeller[{i}] er ugyldig")
+    _krav(len({a["persona_key"] for a in data["aegtefaeller"]}) == len(data["aegtefaeller"]), "to ægtefæller har samme persona_key")
+
+
 def valider_udvaelg(klasse: "str | tuple[str, ...]", data: Any, *, form: str = "elementer") -> list[dict]:
     """Validerer udvælgerens JSON for `klasse` (eller flere klasser, når trinnet har flere, som S8) og returnerer dens kort.
     `import_id` og `koersel` er kun typekontrolleret her; at de er kørslens, kontrollerer kæden."""
@@ -133,6 +153,8 @@ def valider_udvaelg(klasse: "str | tuple[str, ...]", data: Any, *, form: str = "
                 _fakta(egne, data["personer"])
     elif form == "manifest":
         _krav(isinstance(data["manifest"], dict), "manifest skal være et objekt")
+    elif form == "tillaeg":
+        _tillaeg(data)
     else:
         _krav(all(isinstance(data[f], list) for f in ("doedsgrundlag", "slaegt", "disposition", "par", "s3_manifester", "stamtavle_personas"))
               and isinstance(data["oprettelsesposter"], dict), "godkendelsens inputlister er ugyldige")

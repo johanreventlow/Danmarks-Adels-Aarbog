@@ -17,7 +17,7 @@
       "element_key": "person_from_persona:ec6bd0837cdcad71667d86da9f46a74ff9257f083a526a57576c62cfc5eddd80",
       "source_id": 77,
       "record_key": "r-1",
-      "source_persona_id": "46d043ce-ccba-5c72-b2b1-8bacd1179b67",
+      "source_persona_id": "2244c2d4-4213-564d-a2b4-ad1f49221b7d",
       "identitet_version": 0,
       "placering": {
         "art": "stamtavle",
@@ -43,5 +43,5 @@
       "sprunget_over": 0
     }
   },
-  "manifest_content_sha256": "d6b4a8e4439d260108d73ab6c4007e07046f4f37954df5614e53e7025955cb04"
+  "manifest_content_sha256": "23521a3574faa499d1fee9797ed0595f746607a620411140bd4cf744e87f6730"
 }

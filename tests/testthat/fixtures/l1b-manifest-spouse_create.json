@@ -16,7 +16,7 @@
       "dependency_class": "spouse_create",
       "element_key": "spouse_create:d25df3bbb0a27ec7a4ed726334e69488094a06519eea6b1cf087c8c3a3102e8d",
       "source_id": 77,
-      "source_persona_id": "a45b79fc-69bf-5698-a709-84a6ee61befd",
+      "source_persona_id": "1abc6d07-d5aa-5f57-bf8c-68161c557d86",
       "principal_persona_key": "rygrad:p-1",
       "doedsgrundlag": {
         "basis": "regel"
@@ -38,5 +38,5 @@
       "sprunget_over": 0
     }
   },
-  "manifest_content_sha256": "8653cefc7aeafc78c6171b84248f8603fcda598f605ddcca90c52f1b8af9d082"
+  "manifest_content_sha256": "ada5f0dee56cb9ab739ee27fab749a0c28760bd91127d86ac531b82fc6b03f78"
 }

@@ -290,8 +290,16 @@ PERSON_FELTER = KILDE_FELTER + ("persona_key", "placement_role", "placement_basi
 
 
 def source_persona_id(source_id: int, persona_key: str) -> str:
-    """Deterministisk persona-uuid af kilden og den stabile persona-nøgle."""
+    """Deterministisk persona-uuid af kilden og den stabile persona-nøgle. Kun person_create (person og persona i ét kald), hvor writeren opretter
+    personaen med payloadens id. L1b's writere finder en persona, L1a eller relationspersonaerne har oprettet: import_persona_id."""
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{PERSONA_NAVNERUM}:{source_id}:{persona_key}"))
+
+
+def import_persona_id(source_id: int, persona_key: str) -> str:
+    """Id'et på en persona, record_persona_create (S2b) eller relation_persona har oprettet: Python-spejl af private.content_uuid('source-persona',
+    {source_id, persona_key}). Teksten er jsonb::text (nøglerne efter længde, så alfabet). Testvektoren er beregnet i SQL."""
+    tekst = json.dumps({"kind": "source-persona", "source_id": source_id, "key_version": 1, "persona_key": persona_key}, ensure_ascii=False)
+    return sem.deterministic_uuid(tekst)
 
 
 def byg_person_create(element: dict, afgoerelse: dict, profil: dict) -> dict:
@@ -551,7 +559,7 @@ def byg_person_from_persona(element: dict, afgoerelse: dict | None, profil: dict
     return {
         "source_id": profil["source_id"],
         "record_key": g["record_key"],
-        "source_persona_id": source_persona_id(profil["source_id"], g["persona_key"]),
+        "source_persona_id": import_persona_id(profil["source_id"], g["persona_key"]),
         "identitet_version": g["identitet_version"],
         "placering": placering,
         "doedsgrundlag": doeds,
@@ -832,7 +840,7 @@ def byg_spouse_create(element: dict, afgoerelse: dict | None, profil: dict) -> d
         return None
     return {
         "source_id": profil["source_id"],
-        "source_persona_id": source_persona_id(profil["source_id"], g["persona_key"]),
+        "source_persona_id": import_persona_id(profil["source_id"], g["persona_key"]),
         "principal_persona_key": g["principal_persona_key"],
         "doedsgrundlag": doeds,
     }
@@ -1255,10 +1263,39 @@ def byg_import_godkendelse(s3_pakke_sha256: str, afgoerelse_sha256: str, s3_mani
             "dispositioner": sorted(rene, key=_disposition_noegle)}
 
 
+#: Tillægsgodkendelsen (B41) må kun rumme disse arter, og en vielse kun afgøres på de to måder (serveren: IMPORT_GODKENDELSE_TILLAEG_ART hhv.
+#: IMPORT_GODKENDELSE_DISPOSITION_UGYLDIG).
+TILLAEG_ARTER = ("identitet", "doedsgrundlag", "aegteskab")
+VIELSE_JA = {"valg": "familie"}
+VIELSE_NEJ = {"valg": "disposition", "grund": "ikke_oprettet"}
+VIELSE_NOEGLE_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#[0-9a-f]{64}")
+
+
+def byg_import_godkendelse_tillaeg(tillaeg_til: str, s3_pakke_sha256: str, afgoerelse_sha256: str, dispositioner: list[dict]) -> dict:
+    """Payloaden til tillægsgodkendelsen: præcis {tillaeg_til, s3_pakke_sha256, afgoerelse_sha256, dispositioner} og mindst én disposition.
+    `tillaeg_til` er hovedgodkendelsens `afgoerelse_sha256`; `s3_pakke_sha256` er den samme som dens. Rækkerne valideres og sorteres som
+    hovedgodkendelsens (byte-stabilt), men kun arterne i TILLAEG_ARTER og kun vielsens to værdier er lovlige."""
+    _grundlag_krav(_hex(tillaeg_til), "tillaeg_til er ikke hex64")
+    p = byg_import_godkendelse(s3_pakke_sha256, afgoerelse_sha256, [], dispositioner)
+    del p["s3_manifester"]
+    _grundlag_krav(bool(p["dispositioner"]), "et tillæg skal have mindst én disposition", kode="MANIFEST_DISPOSITION_UGYLDIG")
+    for d in p["dispositioner"]:
+        _grundlag_krav(d["art"] in TILLAEG_ARTER, f"arten {d['art']!r} hører ikke til et tillæg", kode="MANIFEST_DISPOSITION_UGYLDIG")
+        _grundlag_krav(d["art"] != "aegteskab" or (VIELSE_NOEGLE_RE.fullmatch(d["noegle"]) is not None and d["vaerdi"] in (VIELSE_JA, VIELSE_NEJ)),
+                       "vielsens nøgle eller værdi er ugyldig i et tillæg", kode="MANIFEST_DISPOSITION_UGYLDIG")
+    return {"tillaeg_til": tillaeg_til, **p}
+
+
 def _byg_import_godkendelse_element(element: dict, afgoerelse: Any, profil: dict) -> dict:
-    """Godkendelsen som manifestelement: grundlaget er de fire argumenter; nøglen er `afgoerelse_sha256` (id'et `import-godkendelse:<sha>`)."""
+    """Godkendelsen som manifestelement: grundlaget er de fire argumenter; nøglen er `afgoerelse_sha256` (id'et `import-godkendelse:<sha>`).
+    Et grundlag med `tillaeg_til` er tillægget (uden `s3_manifester`)."""
     g = element["grundlag"]
     _ingen_database(element)
+    if "tillaeg_til" in g:
+        _noegle_felter_lukket(g, {"tillaeg_til", "s3_pakke_sha256", "afgoerelse_sha256", "dispositioner"}, "tillæggets grundlag")
+        _grundlag_krav(g["afgoerelse_sha256"] == element["noegle"]["afgoerelse_sha256"], "afgoerelse_sha256 afviger fra nøglen",
+                       kode="MANIFEST_NOEGLE_UGYLDIG")
+        return byg_import_godkendelse_tillaeg(g["tillaeg_til"], g["s3_pakke_sha256"], g["afgoerelse_sha256"], g["dispositioner"])
     _noegle_felter_lukket(g, {"s3_pakke_sha256", "afgoerelse_sha256", "s3_manifester", "dispositioner"}, "grundlaget")
     _grundlag_krav(g["afgoerelse_sha256"] == element["noegle"]["afgoerelse_sha256"], "afgoerelse_sha256 afviger fra nøglen",
                    kode="MANIFEST_NOEGLE_UGYLDIG")
@@ -1309,7 +1346,7 @@ def byg_identity_rule(element: dict, afgoerelse: Any, profil: dict) -> dict | No
         if g["oprettelsespost"] == g["persona_key"]:
             return None  # oprettelsesposten oprettes af S5; serveren afviser en klynge-regel for den (IDENTITY_RULE_OPRETTELSESPOST)
     payload = {"grundlag": art, "identitet_version": g["identitet_version"], "rule": IDENTITET_REGEL,
-               "source_id": profil["source_id"], "source_persona_id": source_persona_id(profil["source_id"], g["persona_key"])}
+               "source_id": profil["source_id"], "source_persona_id": import_persona_id(profil["source_id"], g["persona_key"])}
     if art == "klynge":
         _grundlag_krav(_hex(g["klynge"]), "klynge er ikke hex64")
         payload["klynge"] = g["klynge"]
@@ -1327,49 +1364,62 @@ def _kortafgoerelse(pakke: dict, noegle: dict, grundlag_sha: str) -> dict | None
     return None
 
 
+def _identitetsvalg(gate: dict, pakke: dict) -> dict[str, tuple[str, dict]]:
+    """{persona_key: (valg, klynge)} for alle gatens personaer (kandidatgate.afgjort_valg); åbne kort er MANIFEST_KORT_AABENT."""
+    aabne = kg.aabne_kort(gate, pakke)  # tjekker også, at pakken bærer gatens poster uændret (GateFejl GATE_PAKKE_AFVIGER)
+    if aabne:
+        # Samme form som de andre arters kort ({art, noegle, grund, input_sha256}) og valgene; gatens rigere kort (kandidater) står i gate-trinnet.
+        kort = [{"art": "identitet", "noegle": kg.persona_noegle(k["persona_key"]), "grund": f"identitet: {k['persona_key']}",
+                 "input_sha256": k["input_sha256"], "valg": k["valg"]} for k in aabne]
+        raise ManifestFejl("MANIFEST_KORT_AABENT", f"identitet: {len(aabne)} åbne kort, første {aabne[0]['persona_key']}",
+                           art="identitet", aabne_kort=kort)
+    return {m: (kg.afgjort_valg(gate, pakke, m, k), k) for m, k in kg.alle_personer(gate)}
+
+
+def udtagne_personaer(gate: dict, pakke: dict) -> set[str]:
+    """De personaer, redaktøren har taget ud med `opret_ikke`. Afhænger kun af gaten og pakken, så en frossen godkendelse kan efterprøves."""
+    return {m for m, k in kg.alle_personer(gate) if kg.afgjort_valg(gate, pakke, m, k) == kg.OPRET_IKKE}
+
+
+def _kort_samme_raekke(m: str, v: str, k: dict) -> dict:
+    person = kg.kort_samme_person(v)   # kort_samme:<person_id>: prod-personen, som skal stå i gatens liste; uden id præcis én kandidat
+    if person is None and len(k["prod_kandidater"]) != 1:
+        raise ManifestFejl("MANIFEST_KORT_PERSON_UENTYDIG", f"{m}: kort_samme uden person_id kræver præcis én prod-kandidat")
+    if person is not None and not any(c["person_id"] == person for c in k["prod_kandidater"]):
+        raise ManifestFejl("MANIFEST_KORT_PERSON_UENTYDIG", f"{m}: kort_samme:{person} peger uden for kandidatlisten")
+    return {"art": "identitet", "noegle": m, "vaerdi": {"grundlag": "kort_samme"},
+            "person_id": k["prod_kandidater"][0]["person_id"] if person is None else person}
+
+
 def _identitetsraekker(gate: dict, pakke: dict, oprettelsesposter: dict) -> list[dict]:
     """Identitetsrækkerne (art identitet, nøgle persona_key) for en gate-fil og de valg, pakken har truffet.
 
     ny_person-udfald: en singleton er `ny_person`, en sikker klynge med flere medlemmer er `klynge` med den oprettelsespost,
     udvælgeren har valgt (medlemmet med stamtavleplacering, B7; gaten kender ikke placeringer). kort: pakkens valg pr. persona
     (kandidatgate.VALG). `kort_samme` binder til prod-kandidaten: uden id kræves præcis én kandidat; `kort_samme:<person_id>` vælger den kandidat i
-    gatens liste, som har det id. samme_klynge (led B) hører til tillægsgodkendelsen og afvises her."""
+    gatens liste, som har det id. En persona med valget `opret_ikke` får ingen række; er der kun ét medlem tilbage i en klynge, gaten har
+    dannet, er det en `ny_person`. samme_klynge (led B) hører til tillægsgodkendelsen (tillaeg_dispositioner) og afvises her."""
     _grundlag_krav(isinstance(gate, dict) and gate.get("led") == "A", "hovedgodkendelsen kræver en gate for led A",
                    kode="MANIFEST_GATE_LED")
-    aabne = kg.aabne_kort(gate, pakke)  # tjekker også, at pakken bærer gatens poster uændret (GateFejl GATE_PAKKE_AFVIGER)
-    if aabne:
-        # Samme form som de andre arters kort ({art, noegle, grund, input_sha256}); gatens rigere kort (kandidater) står i gate-trinnet.
-        kort = [{"art": "identitet", "noegle": kg.persona_noegle(k["persona_key"]), "grund": f"identitet: {k['persona_key']}",
-                 "input_sha256": k["input_sha256"]} for k in aabne]
-        raise ManifestFejl("MANIFEST_KORT_AABENT", f"identitet: {len(aabne)} åbne kort, første {aabne[0]['persona_key']}",
-                           art="identitet", aabne_kort=kort)
-    valg: dict[str, tuple[str, dict]] = {}
-    for m, k in kg.alle_personer(gate):
+    valg = _identitetsvalg(gate, pakke)
+    for m, (_, k) in valg.items():
         if k["udfald"] == "samme_klynge":
             raise ManifestFejl("MANIFEST_IDENTITET_SAMME_KLYNGE", f"{m}: samme_klynge (led B) bygges af tillægsgodkendelsen")
-        if k["udfald"] == "ny_person":
-            valg[m] = ("klynge" if len(k["medlemmer"]) > 1 else "ny_person", k)
-        else:
-            a = _kortafgoerelse(pakke, kg.persona_noegle(m), kg.persona_input_sha256(gate, k))
-            valg[m] = (a["valg"], k)   # aabne_kort har sikret en gyldig afgørelse med et valg i kg.VALG
     raekker = []
-    for m, (v, k) in sorted(valg.items()):
-        if v == "ny_person":
+    for m, (v, k) in sorted(valg.items(), key=lambda x: x[0]):
+        resten = [x for x in k["medlemmer"] if valg[x][0] != kg.OPRET_IKKE]
+        if v == kg.OPRET_IKKE:
+            continue
+        if v == "ny_person" or (v == "klynge" and resten == [m] and len(k["medlemmer"]) > 1 and kg.gatens_valg(k, "A") == "klynge"):
             raekker.append({"art": "identitet", "noegle": m, "vaerdi": {"grundlag": "ny_person"}})
         elif v == "klynge":
             op = oprettelsesposter.get(k["klynge_id"])
-            if op not in k["medlemmer"] or len(k["medlemmer"]) < 2:
+            if op not in resten or len(resten) < 2:
                 raise ManifestFejl("MANIFEST_OPRETTELSESPOST_MANGLER", f"klynge {k['klynge_id'][:12]}: ingen gyldig oprettelsespost")
             raekker.append({"art": "identitet", "noegle": m,
                             "vaerdi": {"grundlag": "klynge", "klynge": k["klynge_id"], "oprettelsespost": op}})
         else:
-            person = kg.kort_samme_person(v)   # kort_samme:<person_id>: prod-personen, som skal stå i gatens liste; uden id præcis én kandidat
-            if person is None and len(k["prod_kandidater"]) != 1:
-                raise ManifestFejl("MANIFEST_KORT_PERSON_UENTYDIG", f"{m}: kort_samme uden person_id kræver præcis én prod-kandidat")
-            if person is not None and not any(c["person_id"] == person for c in k["prod_kandidater"]):
-                raise ManifestFejl("MANIFEST_KORT_PERSON_UENTYDIG", f"{m}: kort_samme:{person} peger uden for kandidatlisten")
-            raekker.append({"art": "identitet", "noegle": m, "vaerdi": {"grundlag": "kort_samme"},
-                            "person_id": k["prod_kandidater"][0]["person_id"] if person is None else person})
+            raekker.append(_kort_samme_raekke(m, v, k))
     # Et klyngemedlem og dets oprettelsespost skal begge være klynge med samme klynge og oprettelsespost (serveren: IDENTITY_RULE_OPRETTELSESPOST).
     ved_nogle = {r["noegle"]: r for r in raekker}
     for r in raekker:
@@ -1406,10 +1456,23 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
         byg_klausul_disposition; de er afgjort af udvælgeren);
       - `par`: rækkerne fra krydstjek_placering.foraeldre_par_dispositioner.
     Et kort uden afgørelse i pakken (identitet, doedsgrundlag, slaegt) er MANIFEST_KORT_AABENT med arten; dublet (art, noegle)
-    er MANIFEST_DISPOSITION_DUBLET. Ingen række bygges af et åbent kort."""
+    er MANIFEST_DISPOSITION_DUBLET. Ingen række bygges af et åbent kort.
+
+    En post, redaktøren har taget ud (`opret_ikke` på identitetskortet), får ingen identitets-, døds- eller slægtsrække, men dispositionen
+    hovedpost `ikke_oprettet`, så hullet i dækningen er lukket af samme valg. Et »nej« på dødskortet for et medlem af en klynge, gaten selv har
+    dannet, åbner identitetskortet med netop det valg."""
     validate_package(pakke)
     _grundlag_krav(rp._doedsgraense_ok(doedsgraense), "doedsgraense (fra profilen) er ugyldig", kode="MANIFEST_PROFIL_UGYLDIG")
-    rk = list(_identitetsraekker(gate, pakke, oprettelsesposter or {}))
+    # En klynge uden gyldig oprettelsespost meldes først efter dødskortene: er et medlem »nej«, er vejen ud at tage det ud af klyngen.
+    uden_post: "ManifestFejl | None" = None
+    try:
+        rk = list(_identitetsraekker(gate, pakke, oprettelsesposter or {}))
+    except ManifestFejl as fejl:
+        if fejl.kode != "MANIFEST_OPRETTELSESPOST_MANGLER":
+            raise
+        rk, uden_post = [], fejl
+    ude = udtagne_personaer(gate, pakke)
+    ude_poster: dict[str, str] = {}   # persona_key -> record_key for de udtagne
     aabne: list[dict] = []   # M2: alle åbne kort samles, så menneskets svar nævner dem alle (med den input_sha256, afgørelsen skal bære)
     nej: set[str] = set()    # personaer, hvis dødskort er besvaret »nej«
     for d in doedsgrundlag:
@@ -1418,6 +1481,9 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
                        and _doedsgrundlag_ens(d["grundlag"]), "doedsgrundlag-input er ugyldigt")
         _grundlag_krav(d["grundlag"]["graense"] == doedsgraense, "doedsgrundlagets graense er ikke profilens",
                        kode="MANIFEST_DOEDSGRAENSE_AFVIGER")
+        if d["grundlag"]["persona_key"] in ude:
+            ude_poster[d["grundlag"]["persona_key"]] = d["noegle"][felt]
+            continue
         if d["grundlag"]["regel_opfyldt"]:
             continue
         a = _afgjort_kort(pakke, d["noegle"], d["grundlag"])
@@ -1431,10 +1497,14 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
         _grundlag_krav(a["valg"] == "afdoed", f"dødskortets valg {a['valg']!r}", kode="MANIFEST_VALG_UKENDT")
         rk.append({"art": "doedsgrundlag", "noegle": d["noegle"][felt],
                    "vaerdi": {"valg": "afdoed", "grundlag_sha256": d["grundlag"]["sha256"]}})
+    _grundlag_krav(set(ude_poster) == ude, "en udtaget persona har ingen hovedpost i dødsgrundlaget, så hullet kan ikke disponeres")
+    udtaget = [{"art": "hovedpost", "noegle": rk_noegle, "vaerdi": {"grund": "ikke_oprettet"}} for rk_noegle in sorted(ude_poster.values())]
     for s in slaegt:
         _noegle_felter_lukket(s, {"record_key", "struktur_noegler"}, "slaegt-input")
         _grundlag_krav(isinstance(s["struktur_noegler"], list) and s["struktur_noegler"]
                        and all(isinstance(x, str) and SLUG_RE.fullmatch(x) for x in s["struktur_noegler"]), "struktur_noegler er ugyldig")
+        if s["record_key"] in ude_poster.values():
+            continue
         grundlag = {"art": "slaegt", "record_key": s["record_key"], "struktur_noegler": sorted(set(s["struktur_noegler"]))}
         a = _afgjort_kort(pakke, {"record_key": s["record_key"], "klasse": "disposition"}, grundlag)
         if a is None:
@@ -1452,13 +1522,24 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
     # medlemmets eget dødskort. Et »nej« for et bundet medlem stopper derfor, i stedet for blot at udelade dødsrækken.
     bundet_nej = sorted(r["noegle"] for r in rk
                         if r["art"] == "identitet" and r["vaerdi"]["grundlag"] != "ny_person" and r["noegle"] in nej)
+    klynger = dict(kg.alle_personer(gate))
+    dannet = [m for m in (bundet_nej if uden_post is None else sorted(nej)) if kg.gatens_valg(klynger[m], "A") == "klynge"
+              and len(set(klynger[m]["medlemmer"]) - ude) > 1]
+    if dannet:   # gaten har dannet klyngen, ikke redaktøren: kortet lader posten tages ud, uden at svaret skal ændres til »afdoed«
+        raise ManifestFejl("MANIFEST_KORT_AABENT", f"identitet: {len(dannet)} medlemmer af en klynge har dødskortet »nej«, første {dannet[0]}",
+                           art="identitet", aabne_kort=[_udtagningskort(gate, m, klynger[m]) for m in dannet])
+    if uden_post is not None:
+        raise uden_post
     if bundet_nej:
-        raise ManifestFejl("MANIFEST_IDENTITET_NEJ", f"{len(bundet_nej)} personaer med dødskortet »nej« er i en klynge eller kort_samme "
-                                                     f"og må ikke bindes, fx {', '.join(bundet_nej[:3])}")
+        raise ManifestFejl("MANIFEST_IDENTITET_NEJ", f"{len(bundet_nej)} personaer med dødskortet »nej« er valgt til en klynge eller kort_samme "
+                                                     f"og må ikke bindes (vælg ny_person eller opret_ikke), fx {', '.join(bundet_nej[:3])}")
     for e in elementer:
         _grundlag_krav(isinstance(e, dict) and e.get("dependency_class") == "disposition" and isinstance(e.get("grundlag"), dict),
                        "disposition-element er ugyldigt")
-        rk.append((byg_klausul_disposition if "occurrence_key" in e["grundlag"] else byg_disposition)(e, None, {}))
+        raekke = (byg_klausul_disposition if "occurrence_key" in e["grundlag"] else byg_disposition)(e, None, {})
+        if raekke not in udtaget:   # redaktørens egen, ens disposition for en udtaget post er den samme række
+            rk.append(raekke)
+    rk.extend(udtaget)
     # Fund 2: parrene har ingen kort og kontrolleres ikke mod pakken; andre arter må ikke kunne komme ind ad den vej.
     _grundlag_krav(all(isinstance(p, dict) and p.get("art") == "foraeldre_par" for p in par), "par må kun bære foraeldre_par")
     rk.extend(copy.deepcopy(list(par)))
@@ -1468,6 +1549,134 @@ def dispositioner_fra_pakke(pakke: dict, *, gate: dict, doedsgraense: int, opret
         raise ManifestFejl("MANIFEST_DISPOSITION_DUBLET", "to dispositioner har samme (art, noegle)")
     return sorted(rk, key=_disposition_noegle)
 
+
+
+def _udtagningskort(gate: dict, persona_key: str, klynge: dict, grund: str = "dødskortet er »nej«", valg: "list[str] | None" = None) -> dict:
+    """Identitetskortet for en persona, der ikke kan bindes eller oprettes som valgt: samme nøgle og sha som gatens kort."""
+    return {"art": "identitet", "noegle": kg.persona_noegle(persona_key), "grund": f"identitet: {persona_key}: {grund}",
+            "input_sha256": kg.persona_input_sha256(gate, klynge), "valg": valg or [kg.OPRET_IKKE]}
+
+
+def aegtefaelle_doedskort_sha(grundlag: dict, klausuler: list[str]) -> str:
+    """Ægtefællens dødskort binder både dødsgrundlaget og den klausultekst, kortet viser: ændres teksten, er svaret forældet."""
+    return input_sha256(kg.KORT_ART, {"doedsgrundlag": grundlag, "klausuler": klausuler})
+
+
+def _oprettelsespost_led_b(m: str, v: str, k: dict, hovedposter: dict[str, dict]) -> dict:
+    """Klyngerækkens værdi for en ægtefælle, der er samme person som en af importens egne. Oprettelsesposten er den hovedpost, S5 oprettede
+    personen af: den blandt kandidatens personaer, der i hovedgodkendelsen er ny_person eller klynge på sig selv. Er den selv en klynge, er
+    klyngens sha dens; ellers er den led B-klyngens."""
+    post = kg.klynge_post(v)
+    kandidater = [c for c in k["egne_kandidater"] if post is None or post in c["persona_keys"]]
+    poster = [p for c in kandidater for p in c["persona_keys"] if p in hovedposter
+              and (hovedposter[p] == {"grundlag": "ny_person"} or hovedposter[p].get("oprettelsespost") == p)]
+    if len(kandidater) != 1 or len(poster) != 1:
+        raise ManifestFejl("MANIFEST_OPRETTELSESPOST_MANGLER", f"{m}: klyngen har ikke præcis én oprettelsespost i hovedgodkendelsen")
+    return {"grundlag": "klynge", "klynge": hovedposter[poster[0]].get("klynge", k["klynge_id"]), "oprettelsespost": poster[0]}
+
+
+def _dobbeltpar_kort(gate: dict, valg: dict, ved: dict, identitet: dict[str, dict], hovedposter: dict[str, dict]) -> list[dict]:
+    """Kort for de ægtefæller, hvis valg giver to familier for samme par (eller en person gift med sig selv). Det sker, når begge ægtefæller
+    har egen post, og begge vielser siger »samme person«: S8 opretter en familie pr. vielse, og serveren binder kun en vielse til et par med
+    præcis én familie (relation_binding_state), så S8 ville standse på et tillæg, der ikke kan ændres. Redaktøren tager den ene ud
+    (`opret_ikke`); den andens vielse bærer ægteskabet."""
+    def person(noegle: str, raekke: dict) -> tuple:
+        v = raekke.get("vaerdi", raekke)
+        pid = raekke.get("person_id")
+        return ("person", pid) if pid is not None else ("persona", v.get("oprettelsespost", noegle))
+
+    par: dict[frozenset, set[str]] = {}
+    antal: dict[frozenset, int] = {}
+    for m, r in identitet.items():
+        for v in ved[m]["vielser"]:
+            if v["hovedperson"] is not None:
+                p = frozenset((person(v["hovedperson"], hovedposter.get(v["hovedperson"], {})), person(m, r)))
+                par.setdefault(p, set()).add(m)
+                antal[p] = antal.get(p, 0) + 1
+    ramt = sorted({m for p, ms in par.items() if len(p) == 1 or antal[p] > 1 for m in ms})
+    return [_udtagningskort(gate, m, valg[m][1], "samme par i mere end én vielse; tag alle undtagen én ud") for m in ramt]
+
+
+def tillaeg_dispositioner(pakke: dict, *, gate: dict, doedsgraense: int, aegtefaeller: list[dict], hovedposter: dict[str, dict]) -> list[dict]:
+    """Tillægsgodkendelsens rækker for led B, sorteret på (art, noegle). Tom liste, når ingen ægtefælle er uafgjort.
+
+    `aegtefaeller` er udvaelg_tillaeg.sql's personaer ({persona_key, navn, hovedperson_egen, doedsgrundlag, antal_vielser,
+    vielser: [{noegle, hovedperson, klausul}]}) og skal
+    være præcis gate B's; `hovedposter` er hovedgodkendelsens identitetsværdier pr. persona_key. Pr. ægtefælle:
+      - ny_person, kort_samme (+ person_id) eller klynge (oprettelsesposten er hovedposten): identitetsrækken, `familie` for ALLE hendes
+        vielser (ellers MANIFEST_TILLAEG_VIELSE_MANGLER) og, når dødsreglen ikke er opfyldt, dødskortet;
+      - `opret_ikke`, eller »nej« på dødskortet ved ny_person/kort_samme: ingen identitet, og hver vielse disponeres `ikke_oprettet`.
+    Åbne kort (MANIFEST_KORT_AABENT) i rækkefølgen identitet, samme par to gange (_dobbeltpar_kort), dødsgrundlag, identitet efter et »nej« i
+    en klynge. Dødskortet kræver
+    klausulens tekst (MANIFEST_KLAUSULTEKST_MANGLER); teksten er aldrig i fejl eller i kortene her, kun dens sha."""
+    validate_package(pakke)
+    _grundlag_krav(rp._doedsgraense_ok(doedsgraense), "doedsgraense (fra profilen) er ugyldig", kode="MANIFEST_PROFIL_UGYLDIG")
+    _grundlag_krav(isinstance(gate, dict) and gate.get("led") == "B", "tillægget kræver en gate for led B", kode="MANIFEST_GATE_LED")
+    valg = _identitetsvalg(gate, pakke)
+    ved = {a["persona_key"]: a for a in aegtefaeller}
+    if len(ved) != len(aegtefaeller) or set(ved) != set(valg):
+        afvig = sorted(set(ved) ^ set(valg))
+        raise ManifestFejl("MANIFEST_TILLAEG_POPULATION_AFVIGER", f"gate B og udvælgeren har ikke de samme ægtefæller ({len(afvig)} afviger, fx "
+                                                                   f"{', '.join(afvig[:3])})")
+    rk: list[dict] = []
+    kan_ikke: list[dict] = []    # ny_person, som S6 ikke kan oprette: et valg må træffes, før rækken skrives (den kan ikke ændres bagefter)
+    doedskort: list[dict] = []
+    udtag: list[dict] = []
+    identitet: dict[str, dict] = {}   # identitetsrækken pr. valg, uanset dødskortet
+    for m, (v, k) in sorted(valg.items(), key=lambda x: x[0]):
+        a = ved[m]
+        d, noegler = a["doedsgrundlag"], [x["noegle"] for x in a["vielser"]]
+        _grundlag_krav(_doedsgrundlag_ens(d) and d["persona_key"] == m and bool(noegler), "ægtefællens dødsgrundlag eller vielser er ugyldige")
+        _grundlag_krav(d["graense"] == doedsgraense, "doedsgrundlagets graense er ikke profilens", kode="MANIFEST_DOEDSGRAENSE_AFVIGER")
+        doed: "list[dict] | None" = []
+        if v == "ny_person" and (not a["hovedperson_egen"] or _navn_har_titel(a["navn"])):
+            grund = "navnet har en titel og kan ikke oprettes" if a["hovedperson_egen"] else "hovedpersonen er ikke importens egen, så ægtefællen kan ikke oprettes"
+            kan_ikke.append(_udtagningskort(gate, m, k, grund, [x for x in kg.gyldige_valg(k, "B") if x != "ny_person"]))
+            continue
+        if v == "ny_person":
+            identitet[m] = {"art": "identitet", "noegle": m, "vaerdi": {"grundlag": "ny_person"}}
+        elif v == "klynge" or kg.klynge_post(v) is not None:
+            identitet[m] = {"art": "identitet", "noegle": m, "vaerdi": _oprettelsespost_led_b(m, v, k, hovedposter)}
+        elif v != kg.OPRET_IKKE:
+            identitet[m] = _kort_samme_raekke(m, v, k)
+        if v != kg.OPRET_IKKE and not d["regel_opfyldt"]:
+            tekster = [x["klausul"] for x in a["vielser"]]
+            if not all(isinstance(t, str) and t.strip() for t in tekster):
+                raise ManifestFejl("MANIFEST_KLAUSULTEKST_MANGLER", f"{m}: dødskortet kan ikke stilles, fordi bogens tekst til vielsen mangler eller er tom")
+            sha = aegtefaelle_doedskort_sha(d, tekster)
+            noegle = {"persona_key": m, "klasse": "person_from_persona"}
+            svar = _kortafgoerelse(pakke, noegle, sha)
+            if svar is None or svar["valg"] not in ("afdoed", *spring_valg("person_from_persona")):
+                doedskort.append({"art": "doedsgrundlag", "noegle": noegle, "grund": f"doedsgrundlag: {m}", "input_sha256": sha,
+                                  "valg": ["afdoed", *sorted(spring_valg("person_from_persona"))]})
+                continue
+            if svar["valg"] == "afdoed":
+                doed = [{"art": "doedsgrundlag", "noegle": m, "vaerdi": {"valg": "afdoed", "grundlag_sha256": d["sha256"]}}]
+            elif v == "klynge" or kg.klynge_post(v) is not None:
+                udtag.append(_udtagningskort(gate, m, k))
+                continue
+            else:
+                doed = None
+        if v == kg.OPRET_IKKE or doed is None:
+            rk.extend({"art": "aegteskab", "noegle": n, "vaerdi": dict(VIELSE_NEJ)} for n in noegler)
+            continue
+        # Serveren binder eller opretter hende kun, når hver af hendes gældende vielser har rækken `familie`; tillægget kan ikke udvides bagefter.
+        if len(set(noegler)) != a["antal_vielser"]:
+            raise ManifestFejl("MANIFEST_TILLAEG_VIELSE_MANGLER", f"{m}: {a['antal_vielser']} vielser er ikke afvist, men tillægget kan kun afgøre "
+                                                                  f"{len(set(noegler))}; afgør de øvrige, eller tag hende ud med valget opret_ikke "
+                                                                  f"(identitetskort med input_sha256 {kg.persona_input_sha256(gate, k)})")
+        rk.append(identitet[m])
+        rk.extend({"art": "aegteskab", "noegle": n, "vaerdi": dict(VIELSE_JA)} for n in noegler)
+        rk.extend(doed)
+    dobbelt = _dobbeltpar_kort(gate, valg, ved, identitet, hovedposter)
+    for art, kort in (("identitet", kan_ikke), ("identitet", dobbelt), ("doedsgrundlag", doedskort), ("identitet", udtag)):
+        if kort:
+            raise ManifestFejl("MANIFEST_KORT_AABENT", f"{art}: {len(kort)} åbne kort, første {kort[0]['noegle']['persona_key']}", art=art, aabne_kort=kort)
+    for r in rk:
+        _disposition_ren(r)
+    if len({_disposition_noegle(r) for r in rk}) != len(rk):   # to ægtefæller i samme vielse (en køpost): serveren kræver præcis én
+        raise ManifestFejl("MANIFEST_DISPOSITION_DUBLET", "to dispositioner har samme (art, noegle)")
+    return sorted(rk, key=_disposition_noegle)
 
 
 PAYLOAD_BYGGERE: dict[str, Callable[[dict, Any, dict], dict | None]] = {

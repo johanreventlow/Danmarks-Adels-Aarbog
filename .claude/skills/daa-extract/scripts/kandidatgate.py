@@ -18,6 +18,10 @@ Klassen ``identity_rule`` står i ``afgoerelsespakke.KLASSER_MED_AFGOERELSE`` (T
 kode ændres. Hvilken prod-person eller egen person et ``kort_samme``/``klynge``-valg binder til, hører til Task 8's
 afgørelsesrække (B2/B23); her er valget kun ``valg``.
 
+Tillægstrinnet (led B) og dødskortets »nej«: valget ``opret_ikke`` på samme kort tager posten ud, så den hverken oprettes eller
+bindes. Det kan også træffes for en persona, gaten selv har afgjort (kortets nøgle og ``input_sha256`` er de samme), og et
+``opret_ikke`` med en forældet sha åbner kortet igen i stedet for at blive ignoreret. ``gyldige_valg`` er listen, kortet viser.
+
 Registreringen af prod-kandidater (``red_record_identity_candidates``, egen transaktion uden for importbatchen) ligger
 ikke her; gate-filens ``registrering`` er allerede i den formats Candidate pr. persona, og kæden kalder databasen (Task 20).
 """
@@ -39,12 +43,17 @@ from private_io import PrivateIOError, write_private_replace  # noqa: E402
 
 GATE_KLASSE = "identity_rule"
 MODEL = "import-gate-v1"
-#: Menneskets valg på et kort (Task 8's grundlag: klynge, kort_samme, ny_person).
-VALG = ("ny_person", "kort_samme", "klynge")
+#: Valget, der tager en post ud: den hverken oprettes eller bindes (også ud af en klynge, gaten selv har dannet).
+OPRET_IKKE = "opret_ikke"
+#: Menneskets valg på et kort (Task 8's grundlag: klynge, kort_samme, ny_person; og opret_ikke, som ikke giver en identitetsrække).
+VALG = ("ny_person", "kort_samme", "klynge", OPRET_IKKE)
 #: `kort_samme:<person_id>` (delplan §8, V2): kort_samme med flere prod-kandidater bærer prod-personens id, som skal stå i gatens
 #: `prod_kandidater`. Listen indgår i kortets input_sha256, så en ændret kandidatliste gør valget forældet. Uden id kræver kort_samme præcis
 #: én kandidat (manifestbyggeren, og her: `valg_gyldigt` regner det ellers ikke for et valg, der lukker kortet).
 KORT_SAMME_PERSON_RE = re.compile(r"kort_samme:(-?[1-9][0-9]{0,15})")
+#: `klynge:<persona_key>` (kun led B): ægtefællen er samme person som den af importens egne personer, hovedposten hører til. Uden nøgle
+#: kræver klynge i led B præcis én egen kandidat.
+KLYNGE_POST_RE = re.compile(r"klynge:(.+)")
 UDFALD = ("ny_person", "kort", "samme_klynge")
 STATUS_VENTER = "venter_paa_identitet"
 STATUS_KLAR = "identitet_klar"
@@ -71,15 +80,73 @@ def kort_samme_person(valg: Any) -> "int | None":
     return int(m.group(1)) if m else None
 
 
-def valg_gyldigt(valg: Any, klynge: "dict | None" = None) -> bool:
+def klynge_post(valg: Any) -> "str | None":
+    """Hovedpostens persona_key i `klynge:<persona_key>` (led B), ellers None (også for det nøgleløse `klynge`)."""
+    m = KLYNGE_POST_RE.fullmatch(valg) if isinstance(valg, str) else None
+    return m.group(1) if m else None
+
+
+def valg_gyldigt(valg: Any, klynge: "dict | None" = None, led: str = "A") -> bool:
     """Et gyldigt identitetsvalg. Med `klynge` skal valget kunne bygges: `kort_samme:<person_id>` peger på en prod-kandidat, og
-    `kort_samme` uden id kræver præcis én prod-kandidat (M5: ellers ville kortet blive regnet for lukket, og byggeren stoppe)."""
-    if valg in ("ny_person", "klynge"):
+    `kort_samme` uden id kræver præcis én prod-kandidat (M5: ellers ville kortet blive regnet for lukket, og byggeren stoppe). I led B
+    peger `klynge` på en af importens egne kandidater på samme måde (`klynge:<persona_key>`, uden nøgle præcis én)."""
+    if valg in ("ny_person", OPRET_IKKE):
         return True
+    if valg == "klynge":
+        return klynge is None or led == "A" or len(klynge["egne_kandidater"]) == 1
     if valg == "kort_samme":
         return klynge is None or len(klynge["prod_kandidater"]) == 1
+    post = klynge_post(valg)
+    if post is not None:
+        return klynge is None or (led == "B" and any(post in c["persona_keys"] for c in klynge["egne_kandidater"]))
     person = kort_samme_person(valg)
     return person is not None and (klynge is None or any(c["person_id"] == person for c in klynge["prod_kandidater"]))
+
+
+def gatens_valg(klynge: dict, led: str) -> "str | None":
+    """Det valg, gaten selv har truffet for klyngens medlemmer; None, når et menneske skal vælge. En klynge af ægtefæller uden en hovedpost
+    (led B, `ny_person` med flere medlemmer) kan tillægsgodkendelsen ikke udtrykke (oprettelsesposten skal være en hovedpost), så den bliver
+    et kort pr. medlem i stedet for flere personer, ingen har valgt."""
+    if klynge["udfald"] == "samme_klynge":
+        return "klynge"
+    if klynge["udfald"] == "ny_person":
+        if len(klynge["medlemmer"]) == 1:
+            return "ny_person"
+        return "klynge" if led == "A" else None
+    return None
+
+
+def gyldige_valg(klynge: dict, led: str) -> list[str]:
+    """De valg, der lukker kortet for et medlem af klyngen, i den form afgørelsens `valg` skal have. For en persona, gaten har afgjort, er
+    det gatens eget udfald og `opret_ikke`."""
+    egen = gatens_valg(klynge, led)
+    if egen is not None:
+        return [egen, OPRET_IKKE]
+    valg = ["ny_person"]
+    prod, egne = klynge["prod_kandidater"], klynge["egne_kandidater"]
+    if klynge["udfald"] == "kort":
+        valg += ["kort_samme"] if len(prod) == 1 else [f"kort_samme:{c['person_id']}" for c in prod]
+        if led == "A":
+            valg += ["klynge"] if len(klynge["medlemmer"]) > 1 else []
+        else:
+            valg += ["klynge"] if len(egne) == 1 else [f"klynge:{c['persona_keys'][0]}" for c in egne]
+    return [*valg, OPRET_IKKE]
+
+
+def afgjort_valg(gate: dict, pakke: dict, persona_key: str, klynge: dict) -> "str | None":
+    """Det gældende identitetsvalg for en persona: pakkens afgørelse (art kort, samme nøgle og input_sha256, et valg der kan bygges), ellers
+    gatens eget; None betyder et åbent kort. En afgørelse med forældet sha lukker aldrig et kort, og et forældet `opret_ikke` åbner kortet for
+    en persona, gaten har afgjort: redaktørens »tag posten ud« må ikke forsvinde stille, fordi klyngen har ændret sig."""
+    led, sha = gate["led"], persona_input_sha256(gate, klynge)
+    egne = [a for a in pakke["afgoerelser"] if a.get("art") == KORT_ART and a.get("noegle") == persona_noegle(persona_key)]
+    aktuelle = [a.get("valg") for a in egne if a.get("input_sha256") == sha]
+    gatens = gatens_valg(klynge, led)
+    for v in aktuelle:
+        if (valg_gyldigt(v, klynge, led) if klynge["udfald"] == "kort" else v in gyldige_valg(klynge, led)):
+            return v
+    if gatens is not None and (aktuelle or any(a.get("valg") == OPRET_IKKE for a in egne)):
+        return None
+    return gatens
 
 
 def persona_noegle(persona_key: str) -> dict:
@@ -142,7 +209,8 @@ def gate_til_pakke(gate: dict, pakke: dict) -> dict:
 
 
 def aabne_kort(gate: dict, pakke: dict) -> list[dict]:
-    """De kort (udfald ``kort``), som pakken ikke har en gyldig afgørelse for. Pakken skal bære gatens poster uændret
+    """De kort (udfald ``kort``, og de poster gaten ikke selv kan afgøre, se ``afgjort_valg``), som pakken ikke har en gyldig afgørelse for,
+    med de valg der lukker dem (``valg``). Pakken skal bære gatens poster uændret
     (``GATE_PAKKE_AFVIGER``): en ændret eksport, tærskel eller klynge gør posten og dermed afgørelserne forældede."""
     poster = {_sortnoegle(r): r for r in pakke["runner_output"]}
     aabne: list[dict] = []
@@ -152,18 +220,19 @@ def aabne_kort(gate: dict, pakke: dict) -> list[dict]:
         _krav(post is not None and post.get("input_sha256") == forventet["input_sha256"]
               and post.get("forslag") == forventet["forslag"], "GATE_PAKKE_AFVIGER",
               f"pakken bærer ikke gatens post for {m}")
-        if k["udfald"] != "kort":
-            continue
         # I5: kun en afgørelse med art kort, gyldigt valg og SAMME nøgle og sha som kortets nuværende lukker det; en
         # forældet afgørelse lukker aldrig, uanset hvilke andre rækker nøglen har.
-        lukket = any(a.get("art") == KORT_ART and valg_gyldigt(a.get("valg"), k) and a.get("noegle") == forventet["noegle"]
-                     and a.get("input_sha256") == forventet["input_sha256"] for a in pakke["afgoerelser"])
-        if not lukket:
-            # M2/V2: kortet bærer det, afgørelsen skal binde (input_sha256), og kandidaterne med deres 1-baserede rang som serveren.
-            aabne.append({"persona_key": m, "klynge_id": k["klynge_id"], "aarsag": k.get("aarsag", []),
-                          "input_sha256": forventet["input_sha256"],
+        if afgjort_valg(gate, pakke, m, k) is None:
+            # M2/V2: kortet bærer det, afgørelsen skal binde (input_sha256), kandidaterne med deres 1-baserede rang som serveren, og valgene.
+            aarsag = list(k.get("aarsag", []))
+            if k["udfald"] != "kort":
+                aarsag.append("aegtefaelleklynge_uden_hovedpost" if gatens_valg(k, gate["led"]) is None else "afgoerelse_foraeldet")
+            aabne.append({"persona_key": m, "klynge_id": k["klynge_id"], "aarsag": aarsag,
+                          "input_sha256": forventet["input_sha256"], "valg": gyldige_valg(k, gate["led"]),
                           "prod_kandidater": [{"rang": i + 1, "person_id": c["person_id"], "score": c["score"]}
-                                              for i, c in enumerate(k["prod_kandidater"])]})
+                                              for i, c in enumerate(k["prod_kandidater"])],
+                          **({"egne_kandidater": [{"persona_keys": c["persona_keys"], "score": c["score"]} for c in k["egne_kandidater"]]}
+                             if gate["led"] == "B" else {})})
     return aabne
 
 

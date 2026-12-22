@@ -156,6 +156,46 @@ def main() -> None:
         e = json.loads(psql(eksport, "-v", f"import_id={importer['tom']}", "-v", f"actor={ACTOR}", "-v", f"led={led}"))
         assert e == {"led": led, "tom": True}, e
     print("OK led A/B og tom gate-population")
+    # Tillægsgodkendelsens udvælger: samme ægtefæller som gate B, bogens tekst til dødskortet, hovedpersonens nøgle og Pythons dødsgrundlag.
+    # Udvælgeren læser kun, så den virker også uden serverens tillægsgren; hele trinnet prøves i test-import-tillaeg.py.
+    tillaeg = str(SCRIPTS / "udvaelg_tillaeg.sql")
+    for navn in ("godkendelse", "forud", "kaede", "accept"):
+        kald = [tillaeg, "-v", f"import_id={importer[navn]}", "-v", f"actor={ACTOR}", "-v"]
+        d = json.loads(psql(*kald, "koersel=1"))
+        ru.valider_udvaelg("import_godkendelse", d, form="tillaeg")
+        assert psql(*kald, "koersel=1") == psql(*kald, "koersel=1") and json.loads(psql(*kald, "koersel=7"))["koersel"] == 1, navn
+        e = json.loads(psql(eksport, "-v", f"import_id={importer[navn]}", "-v", f"actor={ACTOR}", "-v", "led=B"))
+        egne = [a["persona_key"] for a in d["aegtefaeller"]]
+        assert egne == sorted(egne) and egne == ([] if e.get("tom") else sorted(p["persona_key"] for p in e["input"]["personas"])), f"{navn}: gate B"
+        for a in d["aegtefaeller"]:
+            g = a["doedsgrundlag"]
+            assert bim.doedsgrundlag(g["persona_key"], g["aarstal"], g["doedsfaktum"], 1800) == g, f"{navn}: dødsgrundlaget er ikke Pythons"
+            assert all(v["klausul"].strip() and v["hovedperson"] == a["persona_key"].split("#")[0] for v in a["vielser"]), f"{navn}: vielserne"
+        assert (d["base"] is None) == (navn == "godkendelse") and bool(egne) == (navn != "accept"), navn   # ingen hovedgodkendelse endnu
+        print(f"OK udvaelg_tillaeg.sql ({navn}): {len(egne)}")
+    # maalperson_kontrol.sql: levende, uafklarede og ukendte personer afvises, før en godkendelse med kort_samme fryses.
+    maal = subprocess.run(["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "personer=[990951,990952,990953,990954,990951]",
+                           "-c", "CREATE TEMP TABLE person(id bigint, levende boolean); INSERT INTO person VALUES (990951,false),(990952,true),(990953,NULL)",
+                           "-f", "-"], input=(SCRIPTS / "maalperson_kontrol.sql").read_text(encoding="utf-8").replace("public.person", "pg_temp.person"),
+                          capture_output=True, text=True)
+    assert maal.returncode == 0 and json.loads(maal.stdout) == {"ikke_afdoede": [990952, 990953, 990954]}, maal.stderr
+    assert json.loads(psql(str(SCRIPTS / "maalperson_kontrol.sql"), "-v", "personer=[]")) == {"ikke_afdoede": []}
+    print("OK maalperson_kontrol")
+    # Statistikken før dækningen: listen er præcis basistabellerne bag private.import_daekning, og en rolle uden ejerskab stopper.
+    analyse = SCRIPTS / "rygrad_analyse.sql"
+    bag = psql("""WITH RECURSIVE f AS (SELECT DISTINCT to_regclass(m[1])::oid AS o FROM pg_proc p, regexp_matches(p.prosrc, '((?:private|public)[.][a-z_]+)', 'g') m
+                   WHERE p.oid = 'private.import_daekning(uuid)'::regprocedure),
+                 r AS (SELECT o FROM f WHERE o IS NOT NULL UNION SELECT d.refobjid FROM r JOIN pg_rewrite w ON w.ev_class = r.o
+                        JOIN pg_depend d ON d.objid = w.oid AND d.classid = 'pg_rewrite'::regclass AND d.refclassid = 'pg_class'::regclass)
+                 SELECT string_agg(n.nspname || '.' || c.relname, ' ' ORDER BY c.relname) FROM r JOIN pg_class c ON c.oid = r.o AND c.relkind = 'r'
+                   JOIN pg_namespace n ON n.oid = c.relnamespace""").split()
+    liste = analyse.read_text(encoding="utf-8").split("string_to_array('", 1)[1].split("'", 1)[0].split()
+    assert sorted(liste) == sorted(bag), f"rygrad_analyse.sql: {sorted(set(liste) ^ set(bag))}"
+    assert json.loads(psql(str(analyse))) == {"analyseret": len(bag)}
+    r = subprocess.run(["psql", "-q", "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", "BEGIN; GRANT USAGE ON SCHEMA private TO authenticated; SET ROLE authenticated",
+                        "-f", str(analyse)], capture_output=True, text=True)
+    assert r.returncode != 0 and "ANALYSE_RETTIGHED_MANGLER" in r.stderr, r.stderr
+    print("OK rygrad_analyse")
     # MINDRE 6: navnepar_kontrol.sql giver de record_keys i navnepar, som ikke er records importen selv har indsat (sorteret, uden gentagelser).
     kontrol = str(SCRIPTS / "navnepar_kontrol.sql")
     gyldig = [{"barn": noegle("fm-c4"), "foraelder": noegle("fm-a")}]

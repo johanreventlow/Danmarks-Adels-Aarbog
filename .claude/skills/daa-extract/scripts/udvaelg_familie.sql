@@ -7,6 +7,8 @@
 -- `<barn>:<forælder>` (godkendte klausulpar) og børn, hvis eneste par er et navnepar. Navneparrene står ikke i databasen (S3-navnene
 -- afledes i Python, krydstjek_placering.foraeldre_navnepar); driveren giver dem som `-v navnepar='[{"barn":<record_key>,
 -- "foraelder":<record_key>}, ...]'` (default `[]`), og de bliver børn med `kun_navnepar=true`, `par_godkendt=false` og ingen klausuler.
+-- `aegtefaelle_fremmed` er en SKJULT prod-person (serveren: IMPORT_PERSON_FREMMED). En offentlig prod-person (tillæggets kort_samme) kan
+-- importen gifte sig ind til: family_create uden hendes række, og family_marriage lægger den i kø til aktiveringen (private.udskyd_partner).
 -- `familie_element` på family_marriage approksimeres her (forælder og ægtefælle bundet og egne); driveren sætter det efter family_create's
 -- udfald (byggerens payload).
 \set QUIET on
@@ -46,7 +48,8 @@ v AS (SELECT f.persona_key AS foraelder, c.id AS vielse_id, c.interpretation_key
         LEFT JOIN private.interpretation_party_current ps ON ps.interpretation_key = c.interpretation_key AND ps.party_role = 'spouse'),
 vs AS (SELECT v.*, sp.persona_key AS spouse_key, (si.decision_status = 'accepted') AS spouse_bundet,
               coalesce((si.decision_status = 'accepted') AND NOT EXISTS (SELECT 1 FROM private.creation_import_write w WHERE w.import_id = (SELECT id FROM i)
-                 AND w.tabel = 'person' AND w.op = 'INSERT' AND w.pk = jsonb_build_object('id', si.canonical_person_id)), false) AS spouse_fremmed
+                 AND w.tabel = 'person' AND w.op = 'INSERT' AND w.pk = jsonb_build_object('id', si.canonical_person_id))
+                 AND NOT public.person_offentlig(si.canonical_person_id), false) AS spouse_fremmed
          FROM v LEFT JOIN private.source_persona sp ON sp.id = v.spouse_id
          LEFT JOIN private.source_persona_identity si ON si.source_persona_id = v.spouse_id AND si.decision_status = 'accepted'
         WHERE v.ordinal IS NOT NULL),

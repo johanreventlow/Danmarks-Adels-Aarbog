@@ -380,9 +380,9 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   koen_rule, spouse_name, relationspersona_accept, spouse_create, fact_create_aegtefaelle, familie, membership_create. Testet af
   `tests/sql/test-import-udvaelg.py` mod `import-kontrol/udvaelg-opsaet.sql` (committet fixture i en databasekopi; CI-trin ved siden af
   rygrad-grupperne): `valider_udvaelg`, byggerne på hvert element og Pythons dødsgrundlag-sha mod serverens. Huller:
-  - `udvaelg_tillaeg.sql` er ikke skrevet (tillægsgodkendelsens DDL findes ikke, Å1). `udvaelg_relationspersona.sql` er ikke skrevet: manifestformen
+  - `udvaelg_tillaeg.sql` blev først skrevet med tillægstrinnet (22/12, nedenfor). `udvaelg_relationspersona.sql` er ikke skrevet: manifestformen
     kræver et færdigt skelet-manifest med `relation_personas` i expected_counts fra udtrækket (R-klassen), som ikke kan vælges i SQL.
-    Begge er undtaget i `test_rygrad_udvaelg.test_hver_udvaelger_findes_og_er_laese_kun`.
+    Den sidste er undtaget i `test_rygrad_udvaelg.test_hver_udvaelger_findes_og_er_laese_kun`.
   - `kort` er altid `[]` (kortenes `input_sha256` er Pythons kanoniske JSON; driveren supplerer, som med `ru.koen_kort`).
   - Godkendelsens SQL leverer kun `doedsgrundlag` og `slaegt` (kandidater: alle slægter med et slægtskema i kilden). `disposition`, `par`,
     `oprettelsesposter` (kræver gatens klynge_id) og `s3_manifester` (manifestteksten gemmes kun som sha på serveren) er tomme og skal
@@ -558,12 +558,12 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
      stamtavleplacerede medlemmer, `run_import_chain.py`, `godkendelse_element`). Er et antal over 0, sidder kørslen fast, til de poster får en klausul/disposition eller udelades af et nyt valg.
   3. **Slå begge vagter til** (`GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET`), når DDL'en fra `fix/7b-l1b-rester` er i prod; `--rygrad --apply` må ikke køres uden den.
   4. **Profilerne:** fase 1 med `--rygrad-profil` og `--relationspersona-profil`, og begge registreret i `private.reimport_writer_profile` (ceremoni, ingen DDL) før `red_create_import`.
-  5. **Relationspersonaernes manifest** bygges med `byg_relationspersona_manifest.py`; `red_apply_reimport_relation_persona` i en importbatch er stadig ikke prøvet mod en database (F2).
+  5. **Relationspersonaernes manifest** bygges med `byg_relationspersona_manifest.py`; `red_apply_reimport_relation_persona` i en importbatch er prøvet mod en database 22/12 (F2, `test-import-tillaeg.py`).
 - **Reviewfund i importkæden (22/12; numrene er dommens, ikke dem fra Codex' #786-runde).** Ingen DDL; serverdelen står i #787.
   - **1:** R's S5-gren nøgler `person_id_map` på payloadens `record_key` (S5 rullede tilbage på første person). Alle tolv fixturer køres nu gennem `execute_reimport`.
   - **2:** `par` må kun bære `foraeldre_par` (`KAEDE_GODKENDELSE_INPUT_UGYLDIG` i driveren, `MANIFEST_GRUNDLAG_UGYLDIG` i byggeren).
   - **3 (Python):** dødskortet »nej« for et medlem af en klynge eller `kort_samme` stopper med **`MANIFEST_IDENTITET_NEJ`**. Vejen ud er »afdoed«, eller for et
-    `kort_samme`-medlem identitetsvalget `ny_person`. En klynge, gaten har dannet selv, har intet identitetskort at skille ad: kendt rest.
+    `kort_samme`-medlem identitetsvalget `ny_person`. En klynge, gaten har dannet selv, får kortvalget `opret_ikke` (tillægstrinnet nedenfor).
   - **5:** led A var dækket af `tjek_kandidatgrundlag` (nu med `-v led=A`). Led B får kontrollen sammen med tillægstrinnet.
   - **6:** `udvaelg_membership_create.sql` binder »har allerede medlemskab« til personen, så kørsel 2 får medlemskaberne.
   - **7:** `byg_relationspersona_manifest.py` medtager kun relationer på importens egne poster (`record_persona_create` i L1a-previewet). Ny, krævet
@@ -578,3 +578,29 @@ def standard_psql(fil: Path, variabler: dict) -> "tuple[int, str, str]":
   - **12:** kønsudvælgeren læser titler fra alle personaer på personen og prøver skrivelisten på alle versioner af `interpretation_key`.
   - **Ny fejl 1:** `--relationspersona-manifest` kræves først, når kæden når trinnet (udtrækket kan først laves efter S5).
   - **Ikke bygget:** tillægstrinnet, `udvaelg_tillaeg.sql`, fund 8 og klausulteksten på ægtefællens dødskort (fund 13). Begge `*_UNDERSTOETTET`-vagter er `False`.
+- **Tillægstrinnet (22/12, bygget; vagterne er stadig `False`).** Erstatter »Ikke bygget« ovenfor for tillægget, fund 8 og klausulteksten.
+  - **Population:** `udvaelg_tillaeg.sql` giver importens ubundne ægtefælle-personaer i gældende vielser, som ikke allerede er afgjort, med dødsgrundlag,
+    vielsesnøgle, hovedpersonens nøgle og bogens klausultekst. Prædikatet står også i `kandidatgate_eksport.sql` (led B); byggeren kræver, at listerne er ens.
+  - **Svar:** ny_person, kort_samme (+ `person_id`) og klynge (hovedpostens persona_key) giver identitetsrækken og `aegteskab: familie`. `opret_ikke` eller »nej« på
+    dødskortet giver `aegteskab: {disposition, ikke_oprettet}`. Hovedgodkendelsen udelader `familie`-rækker; et svar, der mangler, er et dækningshul, som standser før S8.
+  - **`opret_ikke`** er et nyt valg på identitetskortet (led A og B). Et »nej« for et medlem af en klynge, gaten selv har dannet, åbner kortet med netop det valg. I led A
+    bliver posten til hovedpost `ikke_oprettet`; er der ét medlem tilbage, er det `ny_person`.
+  - **Samme par i to vielser:** har begge ægtefæller egen post, og siger begge vielser »samme person«, opretter S8 to familier, og serveren afviser promotionen
+    (`FAMILY_MARRIAGE_PROMOTION_UGYLDIG`). Tillægget kan ikke ændres bagefter, så kæden kræver, at redaktøren tager den ene ud (`opret_ikke`), før det skrives.
+  - **Dødskortet** binder grundlaget og klausulteksten. Teksten står kun i `rygrad/k<n>-proeve/tillaeg-kort.json` (0600) og i det frosne grundlag; mangler den, stopper
+    kæden med `MANIFEST_KLAUSULTEKST_MANGLER`.
+  - **Trinnene:** `identitetsregel-aegtefaelle` er nyt mellem tillægget og S6 (klynge og kort_samme). Et tomt tillæg er `trin_tomt`.
+  - **To fejl i kæden, som først en rigtig database viste:** byggeren regnede L1b's `source_persona_id` med uuid5, mens S2b og relationspersonaerne bruger
+    `private.content_uuid` (`import_persona_id`; S5, S6 og identitetsreglen ville have fejlet på hver import), og R afviste en anvendt relationspersona-batch ved afspilning,
+    fordi serverens svar har `relation_results`.
+  - **Test:** `tests/sql/test-import-tillaeg.py` kører hele kæden til `red_import_skrevet` med den rigtige driver, gate, runner og writer. Den kræver #787's `schema.sql` og er
+    derfor ikke i ci.yml endnu; **bind den, når #787 er i main**. Udvælgeren alene er i CI via `test-import-udvaelg.py`.
+  - **Alle hendes vielser:** serveren (#787) binder eller opretter kun en ægtefælle, når hver af hendes ikke-afviste vielser har rækken `familie`. Byggeren sender dem altid
+    sammen med identitetsrækken og stopper ellers med `MANIFEST_TILLAEG_VIELSE_MANGLER` (`antal_vielser` i udvælgeren).
+  - **Målpersonen:** serveren binder kun til en person, der er registreret som afdød. `maalperson_kontrol.sql` prøver `kort_samme`-svarene (led A og B), før godkendelsen
+    fryses (`KAEDE_MAALPERSON_IKKE_AFDOED`).
+  - **Statistik før dækningen:** `import_daekning` gik i stå uden frisk statistik. Driveren kører `rygrad_analyse.sql` (`ANALYZE` af dens 14 basistabeller) før
+    `daekning`, kun ved `--apply`. Rollen skal eje tabellerne (i prod `postgres`); ellers stopper kæden med `KAEDE_ANALYSE_FEJL`.
+  - **Før Task 21:** udtrækket v3 læser ikke årstal, så næsten hver ægtefælle får et dødskort. Tæl også de vielser, relationsudtrækket parkerer: en vielse
+    uden ægtefællepersona kan tillægget ikke afgøre (`IMPORT_GODKENDELSE_TILLAEG_VIELSE`), og hullet ses først ved `daekning`, efter S5-S7. Vejen ud er i dag fortryd og
+    kørsel 2 med vielsen disponeret i hovedgodkendelsen.

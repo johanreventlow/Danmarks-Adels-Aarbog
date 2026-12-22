@@ -411,18 +411,11 @@ def test_identitetskortet_i_driveren_lukkes_af_kort_samme_person():
 # ---------------------------------------------------------------------------------------------------------------------
 # Task 20g: SQL-udvælgerne findes og er læse-kun (psql-testen mod fixturen: tests/sql/test-import-udvaelg.py).
 
-#: Trin uden SQL-udvælger i 20g: tillæg (tillægsgodkendelsens DDL findes ikke, Å1). Relationspersona har ingen udvælger overhovedet:
-#: manifestet kommer fra udtrækket som en pinnet fil (--relationspersona-manifest; delplan §8).
-UDEN_SQL = {"udvaelg_tillaeg.sql"}
-
-
+# Relationspersona har ingen udvælger: manifestet kommer fra udtrækket som en pinnet fil (--relationspersona-manifest; delplan §8).
 def test_hver_udvaelger_findes_og_er_laese_kun():
     filer = [t["udvaelger"] for t in rc.RYGRAD_TRIN if "udvaelger" in t]
-    assert len(filer) == 13 and "udvaelg_relationspersona.sql" not in filer
+    assert len(filer) == 14 and "udvaelg_relationspersona.sql" not in filer
     for f in filer:
-        if f in UDEN_SQL:
-            assert not (HER / f).exists(), f"{f}: undtagelsen er ikke længere nødvendig"
-            continue
         tekst = (HER / f).read_text(encoding="utf-8")
         assert "BEGIN READ ONLY;" in tekst and "ROLLBACK;" in tekst, f"{f}: skal være en læse-kun transaktion"
         assert not re.search(r"^\s*(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\b", tekst, re.M | re.I), f"{f}: skriver"
@@ -435,3 +428,28 @@ def test_membership_element_maa_bære_database_men_ingen_andre():
     ru._element(0, el, ("membership_create",))
     with pytest.raises(ru.UdvaelgFejl):
         ru._element(0, {**el, "dependency_class": "koen_rule", "noegle": {"persona_key": "p"}}, ("koen_rule",))
+
+
+# --- tillæggets form (udvaelg_tillaeg.sql) ----------------------------------------------------------------------------------
+
+def _tillaeg_svar(**over):
+    d = {"base": {"afgoerelse_sha256": "a" * 64, "s3_pakke_sha256": "b" * 64}, "hovedposter": {"p-1": {"grundlag": "ny_person"}},
+         "aegtefaeller": [{"persona_key": "p-1#sp1", "navn": "Opdigtet Navn", "hovedperson_egen": True,
+                           "doedsgrundlag": bim.doedsgrundlag("p-1#sp1", [1700], False, 1800),
+                           "antal_vielser": 1, "vielser": [{"noegle": "11111111-1111-4111-8111-111111111111#" + "c" * 64, "hovedperson": "rygrad:p-1", "klausul": "hemmelig klausul"}]}]}
+    return {"import_id": "11111111-1111-4111-8111-111111111111", "koersel": 1, "kort": [], **d, **over}
+
+
+def test_tillaeggets_form():
+    gyldig = _tillaeg_svar()
+    assert ru.valider_udvaelg(("import_godkendelse",), gyldig, form="tillaeg") == []
+    assert ru.valider_udvaelg("import_godkendelse", _tillaeg_svar(base=None, aegtefaeller=[]), form="tillaeg") == []
+    e = gyldig["aegtefaeller"][0]
+    uden_tekst = {**e, "vielser": [{**e["vielser"][0], "klausul": None}]}     # formen er gyldig: byggeren stopper, hvis kortet skal bruge teksten
+    ru.valider_udvaelg("import_godkendelse", _tillaeg_svar(aegtefaeller=[uden_tekst]), form="tillaeg")
+    for forkert in ({"aegtefaeller": [{**e, "vielser": []}]}, {"aegtefaeller": [e, e]}, {"aegtefaeller": [{**e, "ekstra": 1}]},
+                    {"aegtefaeller": [{**e, "vielser": [{"noegle": "klausul:x", "hovedperson": "rygrad:p-1", "klausul": "hemmelig klausul"}]}]},
+                    {"base": {"afgoerelse_sha256": "a" * 64}}, {"hovedposter": {"p": {"grundlag": "andet"}}}, {"elementer": []}):
+        with pytest.raises(ru.UdvaelgFejl) as f:
+            ru.valider_udvaelg("import_godkendelse", _tillaeg_svar(**forkert), form="tillaeg")
+        assert f.value.kode == "KAEDE_UDVAELG_UGYLDIG" and "hemmelig" not in str(f.value) and "Opdigtet" not in str(f.value)

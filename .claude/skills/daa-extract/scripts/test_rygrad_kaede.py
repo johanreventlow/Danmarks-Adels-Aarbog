@@ -93,6 +93,20 @@ def gate_dict(led, medlemmer=("rygrad:p-1",), udfald="ny_person", prod=()):
             "klynger": [_klynge(list(medlemmer), udfald, prod=prod, klynge_id=H("1" if led == "A" else "2"))]}
 
 
+VIELSE = "11111111-1111-4111-8111-111111111111#" + H("7")
+
+
+def aegtefaelle(persona="rygrad:p-9", aar=(1700,), klausul="opdigtet klausul", egen=True, navn="Opdigtet Navn", vielse=VIELSE):
+    """En ægtefælle, som udvaelg_tillaeg.sql giver hende."""
+    return {"persona_key": persona, "navn": navn, "hovedperson_egen": egen, "antal_vielser": 1, "vielser": [{"noegle": vielse, "hovedperson": "rygrad:p-1", "klausul": klausul}],
+            "doedsgrundlag": bim.doedsgrundlag(persona, list(aar), False, KP["doedsgraense"])}
+
+
+def tillaeg_data(*aegtefaeller, **over):
+    return {"base": {"afgoerelse_sha256": H("9"), "s3_pakke_sha256": H("8")}, "hovedposter": {"rygrad:p-1": {"grundlag": "ny_person"}},
+            "aegtefaeller": list(aegtefaeller) or [aegtefaelle()], **over}
+
+
 class Gate:
     def __init__(self, **a):
         self.a, self.kald = a, []
@@ -118,12 +132,16 @@ class Psql:
             return {"import_id": self.import_id, "koersel": self.koersel, "status": self.status}
         if navn == "rygrad_daekning.sql":
             return {"hul": 0, "raekker": []}
+        if navn == "rygrad_analyse.sql":
+            return {"analyseret": 14}
         if navn == "rygrad_skrevet.sql":
             return {"status": "skrevet"}
         if navn == GATE_FIL:
             return {"eksport": 1}
         if navn == "write-candidates.sql":
             return 1
+        if navn == rc.MAALPERSON_KONTROL:
+            return {"ikke_afdoede": []}
         if navn == rc.NAVNEPAR_KONTROL:
             return {"ukendte": []}
         base = {"import_id": self.import_id, "koersel": self.koersel, "kort": []}
@@ -131,9 +149,7 @@ class Psql:
             return {**base, "doedsgrundlag": [], "slaegt": [], "disposition": [], "par": [], "oprettelsesposter": {},
                     "s3_manifester": [], "stamtavle_personas": []}
         if navn == "udvaelg_tillaeg.sql":
-            return {**base, "elementer": [{"noegle": {"afgoerelse_sha256": H("9")}, "dependency_class": "import_godkendelse",
-                                           "grundlag": {"s3_pakke_sha256": H("8"), "afgoerelse_sha256": H("9"),
-                                                        "s3_manifester": [], "dispositioner": []}}]}
+            return {**base, **tillaeg_data()}
         klasser = self.klasser[navn]
         elementer = [element(k, n, navn) for k in klasser for n in (1, 2)]
         return {**base, "elementer": elementer, **{k: v for c in klasser for k, v in klasse_ekstra(c, elementer).items()}}
@@ -241,7 +257,7 @@ def forventet_forloeb(til=None, *, tillaeg=True, skrevet=True):
         if t["art"] == "gate":
             ud += [("psql", GATE_FIL), ("psql", "write-candidates.sql")]
         elif t["art"] == "daekning":
-            ud.append(("psql", "rygrad_daekning.sql"))
+            ud += [("psql", "rygrad_analyse.sql"), ("psql", "rygrad_daekning.sql")]   # frisk statistik lige før dækningen
         elif t["art"] == "skrevet":
             if skrevet:
                 ud.append(("psql", "rygrad_skrevet.sql"))
@@ -279,7 +295,7 @@ def test_kaede_raekkefoelge_med_tillaeg_som_understoettet(tmp_path, monkeypatch)
     # aldrig red_import_skrevet i en tør kørsel
     log: list = []
     assert m.koer("dry-run", Runner(log=log), Psql(IMPORT_ID, log=log))["status"] == "faerdig"
-    assert not any(e[0] == "rygrad_skrevet.sql" for e in log)
+    assert not any(e[0] in ("rygrad_skrevet.sql", "rygrad_analyse.sql") for e in log)   # tør kørsel skriver heller ikke statistik
     m.autoriser(tor)
     log = []
     res = m.koer("apply", Runner(log=log), Psql(IMPORT_ID, log=log))
@@ -288,7 +304,7 @@ def test_kaede_raekkefoelge_med_tillaeg_som_understoettet(tmp_path, monkeypatch)
     psql = [e[0] for e in log if e[0] != "runner"]
     assert psql.count("rygrad_skrevet.sql") == 1 and psql[-1] == "rygrad_skrevet.sql"   # sidst og én gang
     assert psql.index("rygrad_daekning.sql") < [i for i, e in enumerate(psql) if e == "udvaelg_familie.sql"][0]
-    s8 = read(tmp_path / "rygrad" / "k1" / "15-s8-familie.json")
+    s8 = read(tmp_path / "rygrad" / "k1" / "16-s8-familie.json")
     assert [o["dependency_class"] for o in s8["operations"]] == (
         ["family_create"] * 2 + ["interpretation_accept"] * 2 + ["family_marriage"] * 2)
     assert s8["operationsklasse"] == "slettes" and s8["koersel"] == 1
@@ -635,7 +651,7 @@ def test_indeks_har_fil_sha_og_pakke_sha_pr_frosset_trin(tmp_path, monkeypatch):
     m.autoriser(m.koer("dry-run", Runner(), Psql(IMPORT_ID)))
     assert m.koer("apply", Runner(), Psql(IMPORT_ID))["status"] == "faerdig"
     indeks = read(_frossen(tmp_path) / rc.INDEKS)
-    assert {"gate-A.json", "gate-B.json", "01-godkendelse.json", "02-accept.json", "16-s8-medlemskab.json"} <= set(indeks), set(indeks)
+    assert {"gate-A.json", "gate-B.json", "01-godkendelse.json", "02-accept.json", "17-s8-medlemskab.json"} <= set(indeks), set(indeks)
     for filnavn, post in indeks.items():
         assert post["fil_sha256"] == hashlib.sha256((_frossen(tmp_path) / filnavn).read_bytes()).hexdigest()
         assert ("pakke_sha256" in post) == (not filnavn.startswith("gate-"))
@@ -941,8 +957,26 @@ def test_fund9_tom_gatepopulation_giver_trin_tomt_uden_gatekald_og_registrering(
     assert [e[1]["led"] for e in log if e[0] == GATE_FIL] == ["A", "B"]      # aktualitetsprøven (gate A er frosset) og gate B
 
 
+def test_uden_statistik_maales_daekningen_ikke(tmp_path, monkeypatch):
+    """Kan statistikken ikke skrives (rollen ejer ikke tabellerne), stopper kæden før dækningen, som ellers kan ramme tidsgrænsen."""
+    monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
+    m = Miljoe(tmp_path)
+    m.autoriser(m.koer("dry-run", Runner(), Psql(IMPORT_ID)))
+
+    class Uden(Psql):
+        def __call__(self, fil, variabler):
+            r = super().__call__(fil, variabler)
+            return (3, "", "ERROR:  ANALYSE_RETTIGHED_MANGLER: rollen x") if fil.name == "rygrad_analyse.sql" else r
+
+    psql = Uden(IMPORT_ID)
+    res = m.koer("apply", Runner(), psql)
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "daekning", res
+    assert "KAEDE_ANALYSE_FEJL" in res["fejl"] and "ANALYSE_RETTIGHED_MANGLER" in res["fejl"]
+    assert "rygrad_daekning.sql" not in [k[0] for k in psql.kald]
+
+
 def test_laesende_sql_er_laese_kun():
-    for fil in ("rygrad_tilstand.sql", "rygrad_daekning.sql"):
+    for fil in ("rygrad_tilstand.sql", "rygrad_daekning.sql", rc.MAALPERSON_KONTROL, rc.NAVNEPAR_KONTROL):
         assert "BEGIN READ ONLY;" in (HER / fil).read_text(encoding="utf-8"), fil
 
 
@@ -1343,6 +1377,19 @@ def test_codex2_kortafgoerelse_under_en_anden_profil_stopper_kaeden(tmp_path):
     assert m.koer("dry-run", Runner(), Psql(IMPORT_ID), FastGate(gd))["status"] in ("faerdig", "venter_paa_tillaeg")
 
 
+def test_kort_samme_til_en_person_der_ikke_er_afdoed_stopper_foer_godkendelsen(tmp_path):
+    """Serveren binder kun til en registreret afdød; godkendelsen kan ikke ændres bagefter, så svaret afvises, før den fryses."""
+    gd, noegle, sha = _kort_gate(101, 202)
+    m = Miljoe(tmp_path)
+    m.pakke([m.kort_afg(noegle, sha, "kort_samme:202")])
+    psql = Psql(IMPORT_ID, **{rc.MAALPERSON_KONTROL: {"ikke_afdoede": [202]}})
+    res = m.koer("apply", Runner(), psql, FastGate(gd))
+    assert res["status"] == "stoppet" and res["stoppet_ved"] == "godkendelse", res
+    assert "KAEDE_MAALPERSON_IKKE_AFDOED" in res["fejl"] and "202" in res["fejl"]
+    assert [v["personer"] for f, v in psql.kald if f == rc.MAALPERSON_KONTROL] == ["[202]"]
+    assert not list((tmp_path / "rygrad" / "k1").glob("*-godkendelse.json"))
+
+
 def test_codex1_aendret_identitetsvalg_efter_frosset_godkendelse_stopper(tmp_path):
     # Fund 1: godkendelsen er anvendt med kort_samme:101; redaktøren retter valget til 202 (ny pakke). Identitetsudvælgeren læser databasens
     # disposition (101), så et frisk identitetsmanifest ville bære den nye pakkes sha og binde til 101. Kæden stopper ved godkendelsen.
@@ -1442,3 +1489,114 @@ def test_codex5_inputfilen_er_bundet_til_importen_og_krydstjekkets_afgoerelsesfi
     # en fil uden grundlag (den gamle form) har ukendt grundlag
     m.godkendelse_input = m.fil("g-uden-grundlag.json", {"disposition": [], "par": [], "navnepar": []})
     assert m.koer("dry-run", Runner(), Psql(IMPORT_ID))["fejl"].startswith("KAEDE_GODKENDELSE_INPUT_UGYLDIG")
+
+
+# --- tillægstrinnet (led B) ------------------------------------------------------------------------------------------------
+
+@pytest.fixture()
+def med_tillaeg(monkeypatch):
+    monkeypatch.setattr(rc, "TILLAEG_UNDERSTOETTET", True)
+
+
+def _tillaeg_fil(tmp_path):
+    nr = next(i for i, t in enumerate(rc.RYGRAD_TRIN) if t.get("tillaeg"))
+    return _frossen(tmp_path) / f"{nr:02d}-tillaeg.json"
+
+
+def _vielse_afg(m, valg):
+    return m.kort_afg({"record_key": VIELSE, "praedikat": "aegteskab", "klasse": "disposition"},
+                      ap.input_sha256("kort", {"art": "aegteskab", "noegle": VIELSE}), valg)
+
+
+def test_tillaegget_bygges_af_led_b_og_hovedgodkendelsens_sha(tmp_path, med_tillaeg):
+    m = Miljoe(tmp_path)
+    assert m.koer_alle(Runner(), Psql(IMPORT_ID))["status"] == "faerdig"
+    man = read(_tillaeg_fil(tmp_path))
+    op, = man["operations"]
+    assert op["element_id"] == "import-godkendelse:" + op["afgoerelse_sha256"] and op["tillaeg_til"] == H("9") != op["afgoerelse_sha256"]
+    assert op["dispositioner"] == [{"art": "aegteskab", "noegle": VIELSE, "vaerdi": {"valg": "familie"}},
+                                   {"art": "identitet", "noegle": "rygrad:p-9", "vaerdi": {"grundlag": "ny_person"}}]
+    assert "s3_manifester" not in op and man["koersel"] == 1 and man["operationsklasse"] == "slettes"
+    navne = [t["navn"] for t in rc.RYGRAD_TRIN]
+    assert navne.index("tillaeg") + 1 == navne.index("identitetsregel-aegtefaelle") == navne.index("s6") - 1
+
+
+def test_tomt_tillaeg_er_trin_tomt_uden_serverkald(tmp_path, med_tillaeg):
+    runner = Runner()
+    gate = Gate()
+    tom_b = lambda e, led, t: {**gate(e, led, t), **({"klynger": [], "registrering": []} if led == "B" else {})}  # noqa: E731
+    m = Miljoe(tmp_path)
+    res = m.koer_alle(runner, Psql(IMPORT_ID, **{"udvaelg_tillaeg.sql": {"import_id": IMPORT_ID, "koersel": 1, "kort": [],
+                                                                         **tillaeg_data(), "aegtefaeller": []}}), tom_b)
+    assert res["status"] == "faerdig" and next(p for p in res["trin"] if p["navn"] == "tillaeg") == {"navn": "tillaeg", "status": "trin_tomt"}
+    assert not any("tillaeg" in k[1] for k in runner.kald) and not _tillaeg_fil(tmp_path).exists()
+
+
+def test_doedskortet_viser_bogens_tekst_kun_i_en_privat_fil(tmp_path, med_tillaeg):
+    a = aegtefaelle(aar=(), klausul="hemmelig klausul", navn="Hemmeligt Navn")
+    svar = {"import_id": IMPORT_ID, "koersel": 1, "kort": [], **tillaeg_data(a)}
+    psql = Psql(IMPORT_ID, **{"udvaelg_tillaeg.sql": svar})
+    m, runner = Miljoe(tmp_path), Runner()
+    res = m.koer_alle(runner, psql)
+    assert res["status"] == "venter_paa_doedsgrundlag" and res["stoppet_ved"] == "tillaeg", res
+    assert "emmelig" not in json.dumps(res, ensure_ascii=False)
+    kort, = res["aabne_kort"]
+    fil = tmp_path / kort["fil"]
+    assert fil.stat().st_mode & 0o777 == 0o600 and read(fil)[0]["klausuler"] == ["hemmelig klausul"]
+    assert read(fil)[0]["input_sha256"] == kort["input_sha256"]
+    m.pakke([m.kort_afg(kort["noegle"], kort["input_sha256"], "afdoed")])
+    assert m.koer_alle(runner, psql)["status"] == "faerdig"
+    # ændret svar efter anvendelsen: aldrig stille ignoreret
+    m.pakke([m.kort_afg(kort["noegle"], kort["input_sha256"], "nej")])
+    res = m.koer_alle(runner, psql)
+    assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_TILLAEG_AENDRET") and "emmelig" not in res["fejl"]
+
+
+def test_frosset_tillaeg_foelger_databasen_og_gate_b_til_det_er_anvendt(tmp_path, med_tillaeg):
+    svar = {"import_id": IMPORT_ID, "koersel": 1, "kort": [], **tillaeg_data()}
+    psql, runner, m = Psql(IMPORT_ID, **{"udvaelg_tillaeg.sql": lambda: svar}), Runner(), Miljoe(tmp_path)
+    while not _tillaeg_fil(tmp_path).exists():   # frem til tillægget er frosset og venter på autorisation
+        res = m.koer("apply", runner, psql)
+        if res["stoppet_ved"] != "tillaeg":
+            a = read(tmp_path / rc.RYGRAD_AUTORISATIONER) if (tmp_path / rc.RYGRAD_AUTORISATIONER).exists() else {}
+            a[res["stoppet_ved"]] = {"manifest_sha256": res["trin"][-1]["manifest_sha256"], "authorization": {"id": str(uuid.uuid4())}}
+            write(tmp_path / rc.RYGRAD_AUTORISATIONER, a)
+    assert res["status"] == "venter_paa_autorisation"
+    gate = Gate()
+
+    def andet_udfald(e, led, t):
+        g = gate(e, led, t)
+        if led == "B":
+            g["klynger"][0]["kort_hash"] = "ny-prod-kandidat"
+        return g
+    res = m.koer("apply", runner, psql, andet_udfald)
+    assert res["fejl"].startswith("KAEDE_KANDIDATGRUNDLAG_AENDRET") and "gate-B.json" in res["fejl"] and "11-tillaeg.json" in res["fejl"]
+    svar = {**svar, "aegtefaeller": [aegtefaelle(klausul="rettet klausul")]}
+    res = m.koer("apply", runner, psql)
+    assert res["fejl"].startswith("KAEDE_TILLAEG_GRUNDLAG_AENDRET") and "rettet" not in res["fejl"]
+    svar = {**svar, **tillaeg_data()}
+    assert m.koer_alle(runner, psql)["status"] == "faerdig"
+    assert m.koer("apply", runner, psql, andet_udfald)["status"] == "faerdig"   # anvendt: gaten og grundlaget kontrolleres ikke længere
+
+
+def test_tillaegget_kraever_den_anvendte_hovedgodkendelse(tmp_path, med_tillaeg):
+    for base in (None, {"afgoerelse_sha256": H("9"), "s3_pakke_sha256": H("7")}):
+        mappe = tmp_path / ("a" if base is None else "b")
+        svar = {"import_id": IMPORT_ID, "koersel": 1, "kort": [], **tillaeg_data(base=base)}
+        m = Miljoe(mappe)
+        if base is None:
+            tor = m.koer("dry-run", Runner(), Psql(IMPORT_ID, **{"udvaelg_tillaeg.sql": svar}))
+            assert next(p for p in tor["trin"] if p["navn"] == "tillaeg")["status"] == "trin_tomt"
+        res = m.koer_alle(Runner(), Psql(IMPORT_ID, **{"udvaelg_tillaeg.sql": svar}))
+        assert res["status"] == "stoppet" and res["fejl"].startswith("KAEDE_TILLAEG_GRUNDLAG_AFVIGER"), res
+
+
+def test_hovedgodkendelsen_udelader_familie_og_viser_antallet(tmp_path):
+    m = Miljoe(tmp_path)
+    m.pakke([_vielse_afg(m, "familie")])
+    m.godkendelse_input = m.inp("gi.json", {"disposition": rc.dispositioner_fra_afgoerelser(read(m.afg), KP, None), "par": [], "navnepar": []})
+    res = m.koer("dry-run", Runner(), Psql(IMPORT_ID))
+    post = next(p for p in res["trin"] if p["navn"] == "godkendelse")
+    assert post["vielser_til_tillaeg"] == 1, res
+    man = read(tmp_path / "rygrad" / "k1-proeve" / "01-godkendelse.json")
+    assert [d["art"] for d in man["operations"][0]["dispositioner"]] == ["identitet"]

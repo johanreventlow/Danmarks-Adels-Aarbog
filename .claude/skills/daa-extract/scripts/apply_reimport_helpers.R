@@ -575,6 +575,13 @@ validate_reimport_authorization_binding <- function(binding, authorization, mani
 
 validate_reimport_batch_result <- function(result, batch_id) {
   required <- c("batch_id", "status", "replayed", "person_id_map")
+  # En finaliseret batch med relationspersonaer bærer også relation_results (private.relation_batch_results); uden den
+  # undtagelse kan en anvendt relationspersona-batch ikke afspilles, og importkæden går i stå ved trinnet.
+  if (is.list(result) && identical(result$status, "finalized") && !is.null(result$relation_results)) {
+    if (!is.list(result$relation_results) || !length(result$relation_results))
+      stop_reimport("REIMPORT_BATCH_RESULT_INVALID")
+    required <- c(required, "relation_results")
+  }
   if (!reimport_named(result, required) || !identical(result$batch_id, batch_id) ||
       !is.character(result$status) || length(result$status) != 1L || is.na(result$status) ||
       !result$status %in% c("open", "finalized") || !is.logical(result$replayed) ||

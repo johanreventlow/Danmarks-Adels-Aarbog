@@ -86,7 +86,7 @@ def _regel(art="klynge", persona="rygrad:p-2", **g):
 
 
 def test_identity_rule_klynge_og_kort_samme():
-    pid = bim.source_persona_id(77, "rygrad:p-2")
+    pid = bim.import_persona_id(77, "rygrad:p-2")
     assert bim.byg_identity_rule(_regel("klynge"), None, PROFIL) == {
         "grundlag": "klynge", "identitet_version": 1, "klynge": KLYNGE_AB, "rule": "import-klynge-v1", "source_id": 77,
         "source_persona_id": pid}
@@ -230,9 +230,9 @@ def test_doedskort_nej_giver_ingen_raekke_og_ukendt_valg_stopper():
     assert _kode(lambda: _disp(gate, pakke)).kode == "MANIFEST_VALG_UKENDT"
 
 
-@pytest.mark.parametrize("persona", ["rygrad:p-2", "rygrad:p-3", "rygrad:p-4"])
+@pytest.mark.parametrize("persona", ["rygrad:p-4"])   # p-2 og p-3 er i en klynge, gaten har dannet: de får et kort (testene nedenfor)
 def test_doedskort_nej_paa_et_bundet_medlem_stopper(persona):
-    """Fund 3: et klyngemedlem (også oprettelsesposten) eller en kort_samme-persona med »nej« må ikke bindes til en afdød."""
+    """Fund 3: en persona, redaktøren selv har valgt en binding for (kort_samme), må ikke bindes til en afdød, når dødskortet er »nej«."""
     gate, pakke = _pakke()
     d = bim.doedsgrundlag(persona, [1950], False, 1906)
     noegle = {"record_key": persona, "klasse": "person_from_persona"}
@@ -279,7 +279,8 @@ def test_aabent_identitetskort_har_de_andre_arters_form():
     e = _kode(lambda: _disp(gate, _afg_uden(pakke, 0)))
     assert e.kode == "MANIFEST_KORT_AABENT" and e.art == "identitet"
     assert e.aabne_kort == [{"art": "identitet", "noegle": kg.persona_noegle("rygrad:p-4"), "grund": "identitet: rygrad:p-4",
-                             "input_sha256": kg.aabne_kort(gate, _afg_uden(pakke, 0))[0]["input_sha256"]}]
+                             "input_sha256": kg.aabne_kort(gate, _afg_uden(pakke, 0))[0]["input_sha256"],
+                             "valg": ["ny_person", "kort_samme", "opret_ikke"]}]
 
 
 def test_forældet_kort_lukker_ikke():
@@ -534,3 +535,212 @@ def test_uden_kortafgoerelser_fjerner_kun_kortart_paa_kortklasserne():
     anden = {"noegle": {"klasse": "source_evidence", "record_key": "c"}, "art": "kort", "valg": "ja"}
     ud = bim._uden_kortafgoerelser({"afgoerelser": [kort, gennemsyn, anden]})
     assert ud["afgoerelser"] == [gennemsyn, anden]
+
+
+# --- en post tages ud af en klynge, gaten har dannet (opret_ikke) ----------------------------------------------------------
+
+def _nej(record_key, persona, aar=(1950,)):
+    """(dødsgrundlag-input, afgørelsen »nej«) for en hovedpost."""
+    d = bim.doedsgrundlag(persona, list(aar), False, 1906)
+    noegle = {"record_key": record_key, "klasse": "person_from_persona"}
+    return {"noegle": noegle, "grundlag": d}, _afg(noegle, ap.input_sha256("kort", d), "nej")
+
+
+def _ident(d):
+    return {r["noegle"]: r["vaerdi"] for r in d if r["art"] == "identitet"}
+
+
+@pytest.mark.parametrize("persona,anden", [("rygrad:p-2", "rygrad:p-3"), ("rygrad:p-3", "rygrad:p-2")])
+def test_nej_i_en_klynge_gaten_har_dannet_giver_et_kort_med_opret_ikke(persona, anden):
+    gate, pakke = _pakke()
+    doed, nej = _nej("rygrad:r-ud", persona)
+    pakke["afgoerelser"].append(nej)
+    e = _kode(lambda: _disp(gate, pakke, doedsgrundlag=[doed]))
+    assert e.kode == "MANIFEST_KORT_AABENT" and e.art == "identitet"
+    k = next(k for k in gate["klynger"] if persona in k["medlemmer"])
+    assert e.aabne_kort == [{"art": "identitet", "noegle": kg.persona_noegle(persona), "grund": f"identitet: {persona}: dødskortet er »nej«",
+                             "input_sha256": kg.persona_input_sha256(gate, k), "valg": ["opret_ikke"]}]
+    # Kortet lukkes af valget: posten er ude, hullet er disponeret, og den anden går videre alene (også når oprettelsesposten er taget ud).
+    pakke["afgoerelser"].append(_afg(e.aabne_kort[0]["noegle"], e.aabne_kort[0]["input_sha256"], "opret_ikke"))
+    d = _disp(gate, pakke, doedsgrundlag=[doed], oprettelsesposter={})
+    assert _ident(d)[anden] == {"grundlag": "ny_person"} and persona not in _ident(d)
+    assert {"art": "hovedpost", "noegle": "rygrad:r-ud", "vaerdi": {"grund": "ikke_oprettet"}} in d
+    assert not [r for r in d if r["art"] == "doedsgrundlag"]
+
+
+def test_opret_ikke_lader_resten_af_en_stoerre_klynge_gaa_videre_uden_doeds_og_slaegtskort():
+    gate, pakke = _pakke()
+    gate["klynger"][1] = _klynge(["rygrad:p-2", "rygrad:p-3", "rygrad:p-6"], "ny_person", klynge_id=KLYNGE_AB)
+    pakke = {**kg.gate_til_pakke(gate, pakke), "afgoerelser": [*pakke["afgoerelser"], _kort_valg(gate, "rygrad:p-6", "opret_ikke")]}
+    doed, _ = _nej("rygrad:r-6", "rygrad:p-6")   # intet svar på dødskortet: den udtagne post skal ikke have et
+    slaegt = {"record_key": "rygrad:r-6", "struktur_noegler": ["testslaegt-a"]}
+    egen = _disp_element(art="hovedpost", noegle="rygrad:r-6", valg=None, grund="ikke_oprettet")
+    d = _disp(gate, pakke, doedsgrundlag=[doed], slaegt=[slaegt], elementer=[egen])
+    ens = {"grundlag": "klynge", "klynge": KLYNGE_AB, "oprettelsespost": "rygrad:p-2"}
+    assert _ident(d)["rygrad:p-2"] == ens == _ident(d)["rygrad:p-3"] and "rygrad:p-6" not in _ident(d)
+    assert [r for r in d if r["art"] == "hovedpost"] == [{"art": "hovedpost", "noegle": "rygrad:r-6", "vaerdi": {"grund": "ikke_oprettet"}}]
+    # oprettelsesposten kan ikke være en post, der er taget ud; og en modstridende disposition for den udtagne post stopper
+    assert _kode(lambda: _disp(gate, pakke, doedsgrundlag=[doed], oprettelsesposter={KLYNGE_AB: "rygrad:p-6"})).kode == "MANIFEST_OPRETTELSESPOST_MANGLER"
+    prod = _disp_element(art="hovedpost", noegle="rygrad:r-6", valg=None, grund="prod_person")
+    assert _kode(lambda: _disp(gate, pakke, doedsgrundlag=[doed], elementer=[prod])).kode == "MANIFEST_DISPOSITION_DUBLET"
+    # uden hovedpost i udvælgerens dødsgrundlag kan hullet ikke lukkes: aldrig tavst
+    assert _kode(lambda: _disp(gate, pakke, doedsgrundlag=[])).kode == "MANIFEST_GRUNDLAG_UGYLDIG"
+
+
+# --- tillægget (led B) ----------------------------------------------------------------------------------------------------
+
+VIELSE = lambda i: f"{i:08d}-1111-4111-8111-111111111111#" + H("7")  # noqa: E731
+HOVEDPOSTER = {"rygrad:p-1": {"grundlag": "ny_person"},
+               "rygrad:p-2": {"grundlag": "klynge", "klynge": KLYNGE_AB, "oprettelsespost": "rygrad:p-2"},
+               "rygrad:p-3": {"grundlag": "klynge", "klynge": KLYNGE_AB, "oprettelsespost": "rygrad:p-2"}}
+
+
+def _aeg(persona, nr, aar=(1700,), klausul="opdigtet klausul", egen=True, navn="Opdigtet Navn", hovedperson=None):
+    return {"persona_key": persona, "navn": navn, "hovedperson_egen": egen, "antal_vielser": 1,
+            "vielser": [{"noegle": VIELSE(nr), "hovedperson": hovedperson or f"rygrad:h-{nr}", "klausul": klausul}],
+            "doedsgrundlag": bim.doedsgrundlag(persona, list(aar), False, 1906)}
+
+
+def _egne(k, *grupper):
+    return {**k, "egne_kandidater": [{"person_id": 100 + i, "persona_keys": list(g), "score": 0.9} for i, g in enumerate(grupper)]}
+
+
+def _gate_b(*klynger):
+    return {"gate_version": "import-gate-2", "led": "B", "cfg": {"kandidat": 0.5, "sikker": 0.7}, "registrering": [], "klynger": list(klynger)}
+
+
+def _till(gate, aegtefaeller, *afg, **o):
+    pakke = kg.gate_til_pakke(gate, _basispakke())
+    pakke["afgoerelser"] = list(afg)
+    return bim.tillaeg_dispositioner(pakke, **{"gate": gate, "doedsgraense": 1906, "aegtefaeller": aegtefaeller, "hovedposter": HOVEDPOSTER, **o})
+
+
+def _ja(nr):
+    return {"art": "aegteskab", "noegle": VIELSE(nr), "vaerdi": {"valg": "familie"}}
+
+
+def _ikke(nr):
+    return {"art": "aegteskab", "noegle": VIELSE(nr), "vaerdi": {"valg": "disposition", "grund": "ikke_oprettet"}}
+
+
+def _doedskort(a, valg):
+    return _afg({"persona_key": a["persona_key"], "klasse": "person_from_persona"},
+                bim.aegtefaelle_doedskort_sha(a["doedsgrundlag"], [v["klausul"] for v in a["vielser"]]), valg)
+
+
+def test_tillaeggets_raekker_for_hvert_udfald():
+    gate = _gate_b(_klynge(["a#1"], "ny_person", klynge_id=H("1")), _klynge(["b#1"], "kort", prod=[(-7, 0.6), (9, 0.6)], klynge_id=H("2")),
+                   _egne(_klynge(["c#1"], "samme_klynge", klynge_id=H("3")), ["rygrad:p-1"]),
+                   _egne(_klynge(["d#1"], "samme_klynge", klynge_id=H("4")), ["rygrad:p-3", "rygrad:p-2"]),
+                   _egne(_klynge(["e#1"], "kort", klynge_id=H("5")), ["rygrad:p-1"], ["rygrad:p-2"]),
+                   _egne(_klynge(["f#1"], "samme_klynge", klynge_id=H("6")), ["rygrad:p-1"]))
+    aeg = [_aeg(f"{c}#1", i) for i, c in enumerate("abcdef", 1)]
+    d = _till(gate, aeg, _kort_valg(gate, "b#1", "kort_samme:-7"), _kort_valg(gate, "e#1", "klynge:rygrad:p-2"), _kort_valg(gate, "f#1", "opret_ikke"))
+    ident = [r for r in d if r["art"] == "identitet"]
+    klynge = lambda sha, op: {"grundlag": "klynge", "klynge": sha, "oprettelsespost": op}  # noqa: E731
+    assert ident == [{"art": "identitet", "noegle": "a#1", "vaerdi": {"grundlag": "ny_person"}},
+                     {"art": "identitet", "noegle": "b#1", "vaerdi": {"grundlag": "kort_samme"}, "person_id": -7},
+                     {"art": "identitet", "noegle": "c#1", "vaerdi": klynge(H("3"), "rygrad:p-1")},         # ny_person-post: led B-klyngens sha
+                     {"art": "identitet", "noegle": "d#1", "vaerdi": klynge(KLYNGE_AB, "rygrad:p-2")},      # klyngepost: basens sha og dens oprettelsespost
+                     {"art": "identitet", "noegle": "e#1", "vaerdi": klynge(KLYNGE_AB, "rygrad:p-2")}]
+    assert [r for r in d if r["art"] == "aegteskab"] == [_ja(i) for i in range(1, 6)] + [_ikke(6)]
+    assert d == sorted(d, key=lambda r: (r["art"], r["noegle"])) and len(d) == 11
+    p = bim.byg_import_godkendelse_tillaeg(H("1"), H("2"), H("3"), d)
+    assert set(p) == {"tillaeg_til", "s3_pakke_sha256", "afgoerelse_sha256", "dispositioner"} and p["dispositioner"] == d
+
+
+def test_tillaeggets_doedskort_viser_at_teksten_er_bundet_og_navner_den_ikke():
+    gate = _gate_b(_klynge(["a#1"], "ny_person"))
+    a = _aeg("a#1", 1, aar=(), klausul="hemmelig klausul")
+    e = _kode(lambda: _till(gate, [a]))
+    assert e.kode == "MANIFEST_KORT_AABENT" and e.art == "doedsgrundlag" and "hemmelig" not in str(e) + repr(e.aabne_kort)
+    assert e.aabne_kort[0]["valg"] == ["afdoed", "nej"]
+    svar = _doedskort(a, "afdoed")
+    assert svar["input_sha256"] == e.aabne_kort[0]["input_sha256"]
+    d = _till(gate, [a], svar)
+    assert {"art": "doedsgrundlag", "noegle": "a#1", "vaerdi": {"valg": "afdoed", "grundlag_sha256": a["doedsgrundlag"]["sha256"]}} in d
+    # ændret tekst eller ændret grundlag: svaret er forældet
+    for ny in (_aeg("a#1", 1, aar=(), klausul="en anden klausul"), _aeg("a#1", 1, aar=(1950,), klausul="hemmelig klausul")):
+        assert _kode(lambda: _till(gate, [ny], svar)).kode == "MANIFEST_KORT_AABENT"
+
+
+@pytest.mark.parametrize("tekst", [None, "", " \n\t"])
+def test_uden_bogens_tekst_stilles_doedskortet_ikke(tekst):
+    gate = _gate_b(_klynge(["a#1"], "ny_person"))
+    a = _aeg("a#1", 1, aar=(), klausul=tekst)
+    assert _kode(lambda: _till(gate, [a])).kode == "MANIFEST_KLAUSULTEKST_MANGLER"
+    assert _till(gate, [_aeg("a#1", 1, klausul=tekst)])   # dødsreglen er opfyldt: intet kort, teksten bruges ikke
+
+
+def test_nej_giver_disposition_og_ingen_identitet():
+    gate = _gate_b(_klynge(["a#1"], "ny_person"), _klynge(["b#1"], "kort", prod=[(7, 0.6)], klynge_id=H("2")))
+    a, b = _aeg("a#1", 1, aar=()), _aeg("b#1", 2, aar=())
+    assert _till(gate, [a, b], _kort_valg(gate, "b#1", "kort_samme"), _doedskort(a, "nej"), _doedskort(b, "nej")) == [_ikke(1), _ikke(2)]
+
+
+def test_nej_i_led_b_klynge_kraever_opret_ikke():
+    gate = _gate_b(_egne(_klynge(["a#1"], "samme_klynge"), ["rygrad:p-1"]))
+    a = _aeg("a#1", 1, aar=())
+    e = _kode(lambda: _till(gate, [a], _doedskort(a, "nej")))
+    assert (e.kode, e.art, e.aabne_kort[0]["valg"]) == ("MANIFEST_KORT_AABENT", "identitet", ["opret_ikke"])
+    assert _till(gate, [a], _doedskort(a, "nej"), _kort_valg(gate, "a#1", "opret_ikke")) == [_ikke(1)]
+
+
+@pytest.mark.parametrize("over", [{"egen": False}, {"navn": "Grevinde Opdigtet"}])
+def test_en_aegtefaelle_s6_ikke_kan_oprette_bliver_et_kort_foer_raekken_skrives(over):
+    gate = _gate_b(_klynge(["a#1"], "ny_person"), _klynge(["b#1"], "kort", prod=[(7, 0.6)], klynge_id=H("2")))
+    aeg = [_aeg("a#1", 1, **over), _aeg("b#1", 2, **over)]
+    e = _kode(lambda: _till(gate, aeg, _kort_valg(gate, "b#1", "ny_person")))
+    assert [(k["noegle"]["persona_key"], k["valg"]) for k in e.aabne_kort] == [("a#1", ["opret_ikke"]), ("b#1", ["kort_samme", "opret_ikke"])]
+
+
+def test_tillaeggets_population_og_oprettelsespost():
+    gate = _gate_b(_egne(_klynge(["a#1"], "samme_klynge"), ["rygrad:p-9"]))
+    assert _kode(lambda: _till(gate, [])).kode == "MANIFEST_TILLAEG_POPULATION_AFVIGER"
+    assert _kode(lambda: _till(gate, [_aeg("a#1", 1), _aeg("b#1", 2)])).kode == "MANIFEST_TILLAEG_POPULATION_AFVIGER"
+    assert _kode(lambda: _till(gate, [_aeg("a#1", 1)])).kode == "MANIFEST_OPRETTELSESPOST_MANGLER"
+    assert _till(_gate_b(), []) == []
+
+
+def test_et_ja_kraever_alle_hendes_vielser():
+    """Serveren binder kun en ægtefælle, når hver af hendes gældende vielser har rækken `familie`; et hul stopper, før tillægget skrives."""
+    gate = _gate_b(_klynge(["a#1"], "ny_person"))
+    a = _aeg("a#1", 1)
+    a["vielser"].append({**a["vielser"][0], "noegle": VIELSE(2), "hovedperson": "rygrad:h-2"})
+    assert _till(gate, [{**a, "antal_vielser": 2}]) == [_ja(1), _ja(2), {"art": "identitet", "noegle": "a#1", "vaerdi": {"grundlag": "ny_person"}}]
+    e = _kode(lambda: _till(gate, [{**a, "antal_vielser": 3}]))
+    assert e.kode == "MANIFEST_TILLAEG_VIELSE_MANGLER" and "Opdigtet" not in str(e) and _kort_valg(gate, "a#1", "opret_ikke")["input_sha256"] in str(e)
+    assert _till(gate, [{**a, "antal_vielser": 3}], _kort_valg(gate, "a#1", "opret_ikke")) == [_ikke(1), _ikke(2)]
+
+
+def test_samme_par_i_to_vielser_kraever_at_den_ene_tages_ud():
+    """Begge ægtefæller har egen post, og begge vielser siger »samme person«: serveren binder ikke en vielse til et par med to familier."""
+    gate = _gate_b(_egne(_klynge(["a#1"], "samme_klynge", klynge_id=H("3")), ["rygrad:p-1"]),
+                   _egne(_klynge(["b#1"], "samme_klynge", klynge_id=H("4")), ["rygrad:p-3", "rygrad:p-2"]))
+    # p-3's person er oprettet af p-2: parret (p-1, p-2) står i begge vielser. Dødskortet stilles først bagefter.
+    aeg = [_aeg("a#1", 1, aar=(), hovedperson="rygrad:p-3"), _aeg("b#1", 2, hovedperson="rygrad:p-1")]
+    e = _kode(lambda: _till(gate, aeg))
+    assert (e.kode, e.art) == ("MANIFEST_KORT_AABENT", "identitet") and "samme par" in e.aabne_kort[0]["grund"]
+    assert [(k["noegle"]["persona_key"], k["valg"]) for k in e.aabne_kort] == [("a#1", ["opret_ikke"]), ("b#1", ["opret_ikke"])]
+    d = _till(gate, aeg, _kort_valg(gate, "a#1", "opret_ikke"))
+    assert [r for r in d if r["art"] == "aegteskab"] == [_ikke(1), _ja(2)]
+    # samme prod-person i to vielser med samme hovedperson, og en ægtefælle valgt til sin egen hovedperson
+    prod = _gate_b(*(_klynge([f"{c}#1"], "kort", prod=[(7, 0.6)], klynge_id=H(n)) for c, n in (("a", "3"), ("b", "4"))))
+    svar = [_kort_valg(prod, f"{c}#1", "kort_samme") for c in "ab"]
+    assert len(_kode(lambda: _till(prod, [_aeg("a#1", 1, hovedperson="rygrad:p-1"), _aeg("b#1", 2, hovedperson="rygrad:p-1")], *svar)).aabne_kort) == 2
+    assert len(_till(prod, [_aeg("a#1", 1, hovedperson="rygrad:p-1"), _aeg("b#1", 2, hovedperson="rygrad:p-2")], *svar)) == 4
+    selv = _gate_b(_egne(_klynge(["a#1"], "samme_klynge"), ["rygrad:p-1"]))
+    assert _kode(lambda: _till(selv, [_aeg("a#1", 1, hovedperson="rygrad:p-1")])).art == "identitet"
+
+
+def test_tillaeggets_payload_er_lukket():
+    for d in ([], [{"art": "hovedpost", "noegle": "r", "vaerdi": {"grund": "ikke_oprettet"}}],
+              [{"art": "aegteskab", "noegle": VIELSE(1), "vaerdi": {"valg": "disposition", "grund": "nn"}}],
+              [{"art": "aegteskab", "noegle": "k#a", "vaerdi": {"valg": "familie"}}],
+              [{"art": "aegteskab", "noegle": "klausul:x", "vaerdi": {"valg": "klausul", "grund": "overset_godkendt", "daekker": 1}}]):
+        assert _kode(lambda: bim.byg_import_godkendelse_tillaeg(H("1"), H("2"), H("3"), d)).kode == "MANIFEST_DISPOSITION_UGYLDIG"
+    element = {"noegle": {"afgoerelse_sha256": H("3")}, "dependency_class": "import_godkendelse",
+               "grundlag": {"tillaeg_til": H("1"), "s3_pakke_sha256": H("2"), "afgoerelse_sha256": H("3"), "dispositioner": [_ja(1)]}}
+    assert bim._byg_import_godkendelse_element(element, None, PROFIL) == element["grundlag"]
+    element["grundlag"]["s3_manifester"] = []
+    assert _kode(lambda: bim._byg_import_godkendelse_element(element, None, PROFIL)).kode == "MANIFEST_GRUNDLAG_UGYLDIG"
