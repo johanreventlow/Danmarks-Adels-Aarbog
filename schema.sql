@@ -32497,15 +32497,17 @@ BEGIN
         END IF;
         SELECT p.persona_key INTO v_noegle FROM private.interpretation_party_current sp JOIN private.source_persona p ON p.id=sp.source_persona_id
          WHERE sp.interpretation_key=v_vielse.interpretation_key AND sp.party_role='spouse';
-        -- Er vielsen hovedpersonens eneste, afgør valget børnenes familie (family_barn_ordinal): er familien uden vielse allerede skrevet, kommer »ja« for sent.
+        -- Er vielsen hovedpostens eneste, afgør valget børnenes familie (family_barn_ordinal): har importen allerede skrevet familien uden vielse for netop denne
+        -- hovedpost (family_create med ordinal 0, ikke fjernet igen), kommer »ja« for sent. En anden hovedpost om samme menneske tæller ikke.
         IF v_d->'vaerdi'->>'valg'='familie' AND (SELECT count(*) FROM private.interpretation_party_current pr
                JOIN private.interpretation_party_current an ON an.source_persona_id=pr.source_persona_id AND an.party_role='principal'
                JOIN private.interpretation_current ia ON ia.interpretation_key=an.interpretation_key AND ia.predicate='relation.marriage' AND ia.status<>'rejected'
               WHERE pr.interpretation_key=v_vielse.interpretation_key AND pr.party_role='principal')=1 AND EXISTS (
-             SELECT 1 FROM private.interpretation_party_current pr
-               JOIN private.source_persona_identity i ON i.source_persona_id=pr.source_persona_id AND i.decision_status='accepted'
-               JOIN public.family_member fm ON fm.person_id=i.canonical_person_id AND fm.rolle='partner' AND fm.ordinal IS NULL
-               JOIN private.creation_import_write w ON w.import_id=p_import_id AND w.tabel='family' AND w.op='INSERT' AND w.pk=jsonb_build_object('id',fm.family_id)
+             SELECT 1 FROM private.interpretation_party_current pr JOIN private.source_persona hp ON hp.id=pr.source_persona_id
+               JOIN private.reimport_event e ON e.operation='family_create' AND e.payload->>'foraelder_persona_key'=hp.persona_key AND e.payload->'ordinal'='0'::jsonb
+               JOIN private.creation_import_batch cb ON cb.batch_id=e.batch_id AND cb.import_id=p_import_id
+               JOIN private.creation_import_write w ON w.import_id=p_import_id AND w.tabel='family' AND w.op='INSERT' AND w.element_id=e.element_id
+                AND NOT EXISTS (SELECT 1 FROM private.creation_import_write x WHERE x.import_id=w.import_id AND x.tabel='family' AND x.pk=w.pk AND x.op='DELETE' AND x.id>w.id)
               WHERE pr.interpretation_key=v_vielse.interpretation_key AND pr.party_role='principal') THEN
           RAISE EXCEPTION 'IMPORT_GODKENDELSE_TILLAEG_FAMILIE_SKREVET';
         END IF;
@@ -33022,6 +33024,22 @@ CREATE OR REPLACE FUNCTION private.import_vielse_noegle(p_interpretation_id uuid
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
   SELECT i.interpretation_key::text||'#'||private.reimport_canonical_json_sha256(i.value)
     FROM private.interpretation i WHERE i.id=p_interpretation_id $$;
+
+-- import-l1b-rester (d): fællesreglen for ægtefællepersonaer (projektejerens valg 22/12). En ægtefælle uden egen hovedpost må først bindes til en person, når ALLE hendes
+-- gældende vielser i kilden har et udtrykkeligt »ja« ({"valg":"familie"}) i importens nuværende kørsel, fra hovedgodkendelsen eller et tillæg. Mangler en række, er en
+-- vielse disponeret, eller er personaen slet ikke ægtefælle i en gældende vielse, er svaret falsk. En køpost (creation_import_udskudt) erstatter ikke rækken: den skrives
+-- først, når ægtefællen er bundet. Bruges af check_import_regel (identity_rule) og spouse_create, så import_daekning ikke kan blive grøn på en binding uden afgørelse.
+CREATE OR REPLACE FUNCTION private.import_vielser_er_familie(p_import_id uuid,p_persona_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,private AS $$
+  SELECT coalesce(bool_and(EXISTS (
+           SELECT 1 FROM private.creation_import i JOIN private.creation_import_godkendelse g ON g.import_id=i.id AND g.koersel=i.koersel
+             JOIN private.creation_import_disposition d ON d.import_id=i.id AND d.koersel=i.koersel AND d.art='aegteskab' AND d.pakke_sha256=g.s3_pakke_sha256
+                                                       AND d.noegle=private.import_vielse_noegle(ic.id) AND d.vaerdi='{"valg":"familie"}'::jsonb
+            WHERE i.id=p_import_id)),false)
+    FROM private.interpretation_party_current sp
+    JOIN private.interpretation_current ic ON ic.interpretation_key=sp.interpretation_key AND ic.predicate='relation.marriage' AND ic.status<>'rejected'
+   WHERE sp.source_persona_id=p_persona_id AND sp.party_role='spouse' $$;
+REVOKE ALL ON FUNCTION private.import_vielser_er_familie(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION public.red_apply_reimport_interpretation_accept(p_batch_id uuid,p_element_id text,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,private AS $$
@@ -33617,22 +33635,27 @@ BEGIN
       RAISE EXCEPTION 'IMPORT_REGEL_ORIGIN_INVALID';
     END IF;
   END IF;
-  -- import-l1b-rester (dom #786, dødsgrundlag): personaens EGET dødsgrundlag, før den bindes til en person, der ikke er registreret som levende: reglen
-  -- (person_from_persona_grundlag med batchprofilens dødsgrænse) er opfyldt, eller kørslens godkendelse har et dødskort på det aktuelle grundlag. Kortets
-  -- nøgle er persona_key (ægtefælle, som i spouse_create) eller record_key (hovedpost, som i S5). levende=NULL regnes som afdød; ingen dødsgrænse = afvist.
-  IF (SELECT levende FROM public.person WHERE id=p_canonical_person_id) IS DISTINCT FROM true THEN
-    SELECT private.person_from_persona_graense(w.writer_config),w.writer_config->>'persona_key_prefix' INTO v_graense,v_praefiks
-      FROM private.reimport_batch b JOIN private.reimport_writer_profile w
-        ON w.source_id=b.source_id AND w.profile_id=b.profile_id AND w.profile_sha256=b.profile_sha256 WHERE b.id=v_batch::uuid;
-    SELECT private.person_from_persona_grundlag(v_persona.persona_key,af.aar,af.faktum,v_graense) INTO v_g
-      FROM private.persona_aar_og_faktum(v_persona.id) af;
-    IF v_graense IS NULL OR ((v_g->>'regel_opfyldt')::boolean OR EXISTS (
-         SELECT 1 FROM private.creation_import_disposition d
-          WHERE d.import_id=v_import.id AND d.koersel=v_import.koersel AND d.art='doedsgrundlag' AND d.pakke_sha256=v_pakke
-            AND (d.noegle=v_persona.persona_key OR v_praefiks||d.noegle=v_persona.persona_key)
-            AND d.vaerdi=jsonb_build_object('valg','afdoed','grundlag_sha256',v_g->>'sha256'))) IS NOT TRUE THEN
-      RAISE EXCEPTION 'IMPORT_REGEL_DOEDSGRUNDLAG';
-    END IF;
+  -- import-l1b-rester (dødsgrundlag): importen omfatter kun afdøde. Målpersonen skal selv være registreret som afdød (levende=false; levende og uafklaret afvises,
+  -- ellers ville bindingen bestå, hvis personen senere blev sat til afdød), og personaen skal have sit EGET dødsgrundlag: reglen (person_from_persona_grundlag
+  -- med batchprofilens dødsgrænse) er opfyldt, eller kørslens godkendelse har et dødskort på det aktuelle grundlag. Kortets nøgle er persona_key (ægtefælle,
+  -- som i spouse_create) eller record_key (hovedpost, som i S5). Ingen dødsgrænse = afvist.
+  IF (SELECT levende FROM public.person WHERE id=p_canonical_person_id) IS DISTINCT FROM false THEN RAISE EXCEPTION 'IMPORT_REGEL_MAALPERSON_IKKE_AFDOED'; END IF;
+  SELECT private.person_from_persona_graense(w.writer_config),w.writer_config->>'persona_key_prefix' INTO v_graense,v_praefiks
+    FROM private.reimport_batch b JOIN private.reimport_writer_profile w
+      ON w.source_id=b.source_id AND w.profile_id=b.profile_id AND w.profile_sha256=b.profile_sha256 WHERE b.id=v_batch::uuid;
+  SELECT private.person_from_persona_grundlag(v_persona.persona_key,af.aar,af.faktum,v_graense) INTO v_g
+    FROM private.persona_aar_og_faktum(v_persona.id) af;
+  IF v_graense IS NULL OR ((v_g->>'regel_opfyldt')::boolean OR EXISTS (
+       SELECT 1 FROM private.creation_import_disposition d
+        WHERE d.import_id=v_import.id AND d.koersel=v_import.koersel AND d.art='doedsgrundlag' AND d.pakke_sha256=v_pakke
+          AND (d.noegle=v_persona.persona_key OR v_praefiks||d.noegle=v_persona.persona_key)
+          AND d.vaerdi=jsonb_build_object('valg','afdoed','grundlag_sha256',v_g->>'sha256'))) IS NOT TRUE THEN
+    RAISE EXCEPTION 'IMPORT_REGEL_DOEDSGRUNDLAG';
+  END IF;
+  -- import-l1b-rester (d): en ægtefælle uden egen hovedpost bindes kun, når alle hendes vielser er afgjort med »ja«.
+  IF NOT EXISTS (SELECT 1 FROM private.source_persona_mention rm WHERE rm.persona_id=v_persona.id AND rm.mention_role='primary')
+     AND NOT private.import_vielser_er_familie(v_import.id,v_persona.id) THEN
+    RAISE EXCEPTION 'IMPORT_VIELSE_IKKE_FAMILIE';
   END IF;
 END $$;
 
@@ -34617,14 +34640,6 @@ BEGIN
    WHERE d.import_id=v_import.id AND d.koersel=v_import.koersel AND d.art='identitet' AND d.noegle=v_persona.persona_key
      AND d.pakke_sha256=v_godkendelse.s3_pakke_sha256 AND d.person_id IS NULL;
   IF NOT FOUND OR v_gate->>'grundlag' IS DISTINCT FROM 'ny_person' THEN RAISE EXCEPTION 'SPOUSE_CREATE_OPRETTELSESGATE'; END IF;
-  -- import-l1b-rester (d): er en af ægtefællens vielser afgjort med en disposition (»ikke skrevet«), oprettes hun ikke, uanset en identitetsrække i hovedgodkendelsen.
-  IF EXISTS (SELECT 1 FROM private.interpretation_party_current sp
-               JOIN private.interpretation_current ic ON ic.interpretation_key=sp.interpretation_key AND ic.predicate='relation.marriage' AND ic.status<>'rejected'
-               JOIN private.creation_import_disposition d ON d.import_id=v_import.id AND d.koersel=v_import.koersel AND d.art='aegteskab'
-                AND d.noegle=private.import_vielse_noegle(ic.id) AND d.vaerdi->>'valg'='disposition'
-              WHERE sp.source_persona_id=v_persona.id AND sp.party_role='spouse') THEN
-    RAISE EXCEPTION 'SPOUSE_CREATE_DISPOSITION';
-  END IF;
 
   -- Dødsgrundlaget genberegnes af personaens egne gældende person.*-fortolkninger (som person_from_persona, Task 7).
   SELECT a.aar,a.faktum INTO v_aar,v_faktum FROM private.persona_aar_og_faktum(v_persona.id) a;
@@ -34641,6 +34656,9 @@ BEGIN
     IF NOT FOUND OR v_kort->>'valg' IS DISTINCT FROM 'afdoed' THEN RAISE EXCEPTION 'SPOUSE_CREATE_KORT_MANGLER'; END IF;
     IF v_kort->>'grundlag_sha256' IS DISTINCT FROM v_grund->>'sha256' THEN RAISE EXCEPTION 'SPOUSE_CREATE_KORT_FORAELDET'; END IF;
   END IF;
+
+  -- import-l1b-rester (d): kun når alle ægtefællens vielser er afgjort med »ja« i kørslen (fællesreglen, som identity_rule).
+  IF NOT private.import_vielser_er_familie(v_import.id,v_persona.id) THEN RAISE EXCEPTION 'IMPORT_VIELSE_IKKE_FAMILIE'; END IF;
 
   -- Skrivningerne: personen staged, afdød og ikke privat; identiteten via person_create-oprindelsen (kvitteringen forbruges).
   v_person:=private.insert_person_with_receipt(true,NULL);

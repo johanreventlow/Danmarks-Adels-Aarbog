@@ -1,19 +1,20 @@
 -- 7b L1b-rester: FORTRYD DDL-blokken `import-l1b-rester` (db-migrations.sql). Bringer kataloget tilbage til prods stand efter
 -- blokken red-opret-foraeldrefamilie (686f65c1, PR #780; den og redaktion-etape1 rører intet af det følgende, så kroppene er stadig import-fortryd-l1b's, a76db943) for alt, blokken rører: de tre fremmednøgleindeks og vinduets kandidatindeks
--- (ix_change_event_vindue) droppes, private.import_godkendelse_tillaeg droppes, og private.begin_import_kerne(...), private.import_fortryd_saet(uuid), private.import_fortryd_personer(text,jsonb),
+-- (ix_change_event_vindue) droppes, private.import_godkendelse_tillaeg og private.import_vielser_er_familie droppes, og private.begin_import_kerne(...), private.import_fortryd_saet(uuid), private.import_fortryd_personer(text,jsonb),
 -- private.import_vindue_vurder(uuid,boolean), public.red_apply_reimport_import_godkendelse(uuid,text,jsonb), private.check_import_regel(...) og
 -- public.red_apply_reimport_identity_rule(uuid,text,jsonb) genskabes med basens kroppe (kun v2 af børneklausulen i fortrydelsessættet; personfri
 -- fortolkningskopier; det gamle
--- vindueopslag; godkendelsen uden tillægsgrenen; de to identitetswritere uden K2 og uden kravet om personaens eget dødsgrundlag), og
--- private.write_relation_persona(uuid,text,jsonb) uden kravet om importens egen hovedpersona, og public.red_apply_reimport_spouse_create(uuid,text,jsonb) uden vagten mod disponerede vielser. Desuden genskabes de ti funktioner, der bruger
+-- vindueopslag; godkendelsen uden tillægsgrenen; de to identitetswritere uden K2, uden kravet om en afdød målperson og personaens eget dødsgrundlag og uden vielsens »ja«), og
+-- private.write_relation_persona(uuid,text,jsonb) uden kravet om importens egen hovedpersona, og public.red_apply_reimport_spouse_create(uuid,text,jsonb) uden kravet om »ja« til alle ægtefællens vielser. Desuden genskabes de ti funktioner, der bruger
 -- private.gaeldende_kandidatkoersel (red_source_persona_queue/_detail, red_afgoer_source_persona, write_publication_identity,
 -- verify_publication_identity_input, control_run_status, red_register_identity_control_run, check_family_corroboration, spouse_exception_projection,
 -- person_purge_preview_fra_plan), og hjælperen droppes. CREATE OR REPLACE bevarer ACL.
--- Allerede skrevne tillægsrækker (private.creation_import_disposition) står tilbage som gyldige dispositioner (skelet). Undtagelsen er et K2-tillæg, der endnu
--- ikke er bundet: den genskabte identity_rule ville afvise det, så filen stopper med L1B_RESTER_FORTRYD_DATA.
--- Tillæggets aegteskab-rækker spærrer ikke: basens writere og dækning læser dem præcis som hovedgodkendelsens. En vielse med »nej« har ingen identitetsrække for
--- ægtefællen, og efter filen kan ingen writer tilføje en i samme kørsel, så basens spouse_create afviser stadig (SPOUSE_CREATE_OPRETTELSESGATE). Et »ja« har altid
--- sin identitetsrække og kan skrives færdigt. Er en vielse endnu uafgjort i en åben kørsel, kan den først afgøres, når blokken er tilbage (ellers fortryd og ny kørsel).
+-- Allerede skrevne tillægsrækker (private.creation_import_disposition) står tilbage som gyldige dispositioner (skelet). Men i en åben kørsel (forberedt eller
+-- delvist skrevet) stopper filen med L1B_RESTER_FORTRYD_DATA, når basens writere ville behandle en række forkert: en ubundet persona med identitet klynge eller
+-- kort_samme (ingen krav om dødsgrundlag eller vielsens »ja«; et K2-tillæg afvises), eller en ubundet ægtefælle med ny_person uden »ja« til alle hendes vielser.
+-- aegteskab-rækkerne selv spærrer ikke: basens writere og dækning læser dem præcis som før. En vielse med »nej« uden identitetsrække for ægtefællen kan ikke bindes
+-- (basens spouse_create afviser med SPOUSE_CREATE_OPRETTELSESGATE, og efter filen kan ingen writer tilføje rækken i samme kørsel). Et »ja« med ny_person kan
+-- skrives færdigt. Er en vielse endnu uafgjort i en åben kørsel, kan den først afgøres, når blokken er tilbage (ellers fortryd og ny kørsel).
 -- Afprøvet af tests/sql/test-import-l1b-rester-upgrade.sh (base + blok + fortryd = basens katalog; anden fortryd afvist; blokken igen = frisk).
 --
 -- RÆKKEFØLGE: denne fil køres FØR 2026-12-20-7b-l1b-import-ddl-fortryd.sql (L1b-tilbagerulningen). Den pinner de gamle kroppe af
@@ -31,7 +32,7 @@
 --   L1B_RESTER_FORTRYD_TRANSAKTION  filen køres ikke i én transaktion (psql -1)
 --   L1B_RESTER_FORTRYD_TILSTAND     blokken er ikke i basen (et indeks mangler, eller en funktionskrop er ikke blokkens), eller fortryd er kørt
 --   L1B_RESTER_FORTRYD_DATA         private.source_persona_identity_candidate_run har kørsler med generator_version LIKE 'import-gate-%' (gatekørsler skal fjernes først)
---                                   eller en import har et udestående K2-tillæg (klynge-medlem med ny_person-oprettelsespost, endnu ubundet), som den gamle writer afviser
+--                                   eller en åben import har en ubundet persona med identitet klynge/kort_samme eller en ubundet ny_person-ægtefælle uden »ja« til alle vielser
 --   L1B_RESTER_FORTRYD_SLUT         slutkontrollen finder ikke basens funktionskroppe
 SET LOCAL l1b_rester.ddl_fortryd = 'i_transaktion';
 DO $l1b_rester_fortryd_transaktion$
@@ -68,11 +69,11 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)')
                      AND md5(prosrc) = 'd0556f09e636792b61c706f3c0cb1fab')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.check_import_regel(uuid,bigint,integer,text,jsonb)')
-                     AND md5(prosrc) = '3d32f8758c151d33d0b37940c6be2d3f')
+                     AND md5(prosrc) = 'fe181d22617cf67c9cc5521dfeec1573')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_apply_reimport_identity_rule(uuid,text,jsonb)')
                      AND md5(prosrc) = '4fae6949eafd987069a6f15efde4a42c')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_apply_reimport_spouse_create(uuid,text,jsonb)')
-                     AND md5(prosrc) = '9b9b9e0b2641bf75fda8d69f61e6d3f9')
+                     AND md5(prosrc) = 'b6adb3424dc0e4ed922c4a39c2d21d86')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.write_relation_persona(uuid,text,jsonb)')
                      AND md5(prosrc) = '82afd3f0a72ac255bf85c5132bd9cb01')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.red_source_persona_queue(text,bigint,uuid,integer,text)')
@@ -98,7 +99,9 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.gaeldende_kandidatkoersel(bigint)')
                      AND md5(prosrc) = '62ee4e173b710aa08d3b63109bdca2bf')
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)')
-                     AND md5(prosrc) = 'f770e73793c6d0e6d79533a74b5b7036') THEN
+                     AND md5(prosrc) = '7a60cecd69af9ad5307990051126f5fc')
+     OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.import_vielser_er_familie(uuid,uuid)')
+                     AND md5(prosrc) = '1a8816bc249cfda3efede2c9b19ee458') THEN
     RAISE EXCEPTION 'L1B_RESTER_FORTRYD_TILSTAND: blokken import-l1b-rester er ikke (uændret) i basen — intet fortrudt' USING ERRCODE = '55000';
   END IF;
 END
@@ -109,17 +112,28 @@ BEGIN
   IF EXISTS (SELECT 1 FROM private.source_persona_identity_candidate_run WHERE generator_version LIKE 'import-gate-%') THEN
     RAISE EXCEPTION 'L1B_RESTER_FORTRYD_DATA: der findes gatekørsler (generator_version import-gate-%%) — uden blokken bliver de kildens nyeste kandidatkørsel; fjern dem først — intet fortrudt' USING ERRCODE = '55000';
   END IF;
-  -- Et udestående K2-tillæg: et medlem med grundlag klynge, hvis oprettelsespost står som ny_person i samme kørsel og pakke, og som endnu ikke er bundet.
-  -- Den genskabte identity_rule uden K2 ville afvise bindingen (IDENTITY_RULE_OPRETTELSESPOST) og standse importen midt i.
+  -- Åbne importkørsler (forberedt eller delvist skrevet; nuværende kørsel) med rækker, som basens writere ville behandle forkert, uanset om rækken kom fra
+  -- hovedgodkendelsen eller et tillæg:
+  -- (1) en ubundet persona med identitet klynge (medlem) eller kort_samme. Basens identity_rule binder uden personaens eget dødsgrundlag og uden vielsens »ja«
+  --     (og afviser et K2-medlem, hvis oprettelsespost er ny_person).
   IF EXISTS (SELECT 1 FROM private.creation_import ci
-               JOIN private.creation_import_disposition m ON m.import_id=ci.id AND m.koersel=ci.koersel AND m.art='identitet'
-                                                         AND m.vaerdi->>'grundlag'='klynge'
-               JOIN private.creation_import_disposition o ON o.import_id=ci.id AND o.koersel=ci.koersel AND o.art='identitet'
-                                                         AND o.noegle=m.vaerdi->>'oprettelsespost' AND o.pakke_sha256=m.pakke_sha256
-              WHERE o.vaerdi='{"grundlag":"ny_person"}'::jsonb
+               JOIN private.creation_import_disposition d ON d.import_id=ci.id AND d.koersel=ci.koersel AND d.art='identitet'
+              WHERE ci.status IN ('forberedt','delvist skrevet')
+                AND (d.vaerdi->>'grundlag'='kort_samme' OR (d.vaerdi->>'grundlag'='klynge' AND d.vaerdi->>'oprettelsespost' IS DISTINCT FROM d.noegle))
                 AND NOT EXISTS (SELECT 1 FROM private.source_persona sp JOIN private.source_persona_identity spi ON spi.source_persona_id=sp.id
-                                 WHERE sp.source_id=ci.source_id AND sp.persona_key=m.noegle)) THEN
-    RAISE EXCEPTION 'L1B_RESTER_FORTRYD_DATA: et udestående K2-tillæg (klynge med en ny_person-oprettelsespost, endnu ubundet) ville afvises af den gamle identity_rule; bind eller fortryd importen først — intet fortrudt' USING ERRCODE = '55000';
+                                 WHERE sp.source_id=ci.source_id AND sp.persona_key=d.noegle)) THEN
+    RAISE EXCEPTION 'L1B_RESTER_FORTRYD_DATA: en åben import har en ubundet persona med identitet klynge eller kort_samme (også et K2-tillæg); den gamle identity_rule kræver hverken dødsgrundlag eller vielsens »ja« — bind den eller fortryd importen først — intet fortrudt' USING ERRCODE = '55000';
+  END IF;
+  -- (2) en ubundet ægtefælle uden hovedpost med identitet ny_person, hvis vielser ikke alle er afgjort med »ja« (rækken mangler, eller den er en disposition).
+  --     Basens spouse_create ville oprette hende alligevel. Reglen er blokkens egen hjælper, som først droppes nedenfor.
+  IF EXISTS (SELECT 1 FROM private.creation_import ci
+               JOIN private.creation_import_disposition d ON d.import_id=ci.id AND d.koersel=ci.koersel AND d.art='identitet' AND d.vaerdi->>'grundlag'='ny_person'
+               JOIN private.source_persona sp ON sp.source_id=ci.source_id AND sp.persona_key=d.noegle
+              WHERE ci.status IN ('forberedt','delvist skrevet')
+                AND NOT EXISTS (SELECT 1 FROM private.source_persona_mention rm WHERE rm.persona_id=sp.id AND rm.mention_role='primary')
+                AND NOT EXISTS (SELECT 1 FROM private.source_persona_identity spi WHERE spi.source_persona_id=sp.id)
+                AND NOT private.import_vielser_er_familie(ci.id,sp.id)) THEN
+    RAISE EXCEPTION 'L1B_RESTER_FORTRYD_DATA: en åben import har en ubundet ægtefælle (ny_person), hvis vielser ikke alle er afgjort med »ja«; den gamle spouse_create ville oprette hende — afgør, bind eller fortryd importen først — intet fortrudt' USING ERRCODE = '55000';
   END IF;
 END
 $l1b_rester_fortryd_data$;
@@ -596,7 +610,7 @@ BEGIN
 END $$;
 DROP FUNCTION private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid);
 
--- Basens spouse_create: uden vagten mod en disponeret vielse.
+-- Basens spouse_create: uden kravet om »ja« til alle ægtefællens vielser.
 CREATE OR REPLACE FUNCTION public.red_apply_reimport_spouse_create(p_batch_id uuid,p_element_id text,p_payload jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private,extensions AS $$
 DECLARE v_actor uuid; v_batch private.reimport_batch%ROWTYPE; v_auth private.reimport_authorization%ROWTYPE;
@@ -2351,6 +2365,9 @@ $purge_preview$;
 REVOKE ALL ON FUNCTION private.person_purge_preview_fra_plan(bigint,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 DROP FUNCTION private.gaeldende_kandidatkoersel(bigint);
 
+-- Ingen genskabt krop bruger hjælperen længere.
+DROP FUNCTION private.import_vielser_er_familie(uuid,uuid);
+
 DO $l1b_rester_fortryd_slut$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('private.import_fortryd_saet(uuid)')
@@ -2393,8 +2410,9 @@ BEGIN
                      AND md5(prosrc) = '05a106617f8f97eff44b2c08f5d8bd00')
      OR to_regprocedure('private.gaeldende_kandidatkoersel(bigint)') IS NOT NULL
      OR to_regprocedure('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)') IS NOT NULL
+     OR to_regprocedure('private.import_vielser_er_familie(uuid,uuid)') IS NOT NULL
      OR to_regclass('public.ix_change_event_vindue') IS NOT NULL THEN
-    RAISE EXCEPTION 'L1B_RESTER_FORTRYD_SLUT: en funktion har ikke basens krop, eller et indeks eller den nye funktion er ikke fjernet' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'L1B_RESTER_FORTRYD_SLUT: en funktion har ikke basens krop, eller et indeks eller en af de nye funktioner er ikke fjernet' USING ERRCODE = '55000';
   END IF;
 END
 $l1b_rester_fortryd_slut$;

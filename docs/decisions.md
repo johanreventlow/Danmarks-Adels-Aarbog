@@ -37,17 +37,22 @@ stikprøvevagten i `red_afgoer_source_persona` og undtagelsesarkets rækker). De
 `person_purge_preview_fra_plan`). Præfikset `import-gate-` er en kontrakt med `GATE_VERSION` i `packages/identity-candidates/src/klynge.ts` (kæde-grenen); verify-enheden fejler, hvis en anden funktion vælger
 seneste kørsel med `run_seq DESC`. md5-pins for hjælperen, de ti funktioner, de fem tillægs-/vindue-/K2-funktioner, `red_apply_reimport_spouse_create`, relationspersona-skriveren (f) og indeksudtrykket står i verify-enheden `import-l1b-rester`; DDL-fortryd-runbooken ruller alt tilbage.
 
-(f) **To vagter efter dommen over PR #786 (22/12):** `private.check_import_regel` binder kun en persona til en person, der ikke er registreret som levende, når personaens *egne* oplysninger
-opfylder dødsreglen, eller kørslens godkendelse har et dødskort på det aktuelle grundlag (`IMPORT_REGEL_DOEDSGRUNDLAG`). Før kunne en post om en mulig nulevende (sent eller intet
+(f) **To vagter efter dommen over PR #786 (22/12):** `private.check_import_regel` binder kun til en person, der selv er registreret som afdød (`levende=false`; levende og uafklaret afvises med
+`IMPORT_REGEL_MAALPERSON_IKKE_AFDOED`, for importen omfatter kun afdøde), og kun når personaens *egne* oplysninger opfylder dødsreglen, eller kørslens godkendelse har et dødskort på det aktuelle grundlag (`IMPORT_REGEL_DOEDSGRUNDLAG`). Før kunne en post om en mulig nulevende (sent eller intet
 fødselsår) bindes til en afdød og få sin tekst vist. `private.write_relation_persona` kræver under en importbatch, at hovedpersonaen er importens egen (`IMPORT_PERSONA_FREMMED`);
 vejen uden importbatch er uændret. Ingen ny grant.
 **Ægtefællers død afgøres i denne import altid på et kort med bogens klausultekst**, også når ægtefællen bindes til en eksisterende person: v3-udtrækket læser fortsat ikke årstal,
 så relationspersonaerne får ingen år, og reglen kan ikke opfyldes af sig selv (controllerens valg; kan genbesøges, når årene er talt op på kopien).
+**Fællesregel for ægtefæller uden egen hovedpost (Codex-review af #787, 22/12):** de bindes først, når *alle* deres gældende vielser har et udtrykkeligt `{"valg":"familie"}` i kørslen, fra
+hovedgodkendelsen eller tillægget. Mangler en række, eller er en vielse disponeret, afviser både `red_apply_reimport_spouse_create` og `check_import_regel` (`red_apply_reimport_identity_rule`) med
+`IMPORT_VIELSE_IKKE_FAMILIE`. Reglen står ét sted, i den nye private hjælper `private.import_vielser_er_familie` (ingen grant). Uden den kunne en identitetsrække alene binde ægtefællen og gøre dækningen
+grøn, uden at vielsen var afgjort. En køpost (`creation_import_udskudt`) erstatter ikke rækken; den skrives først, når ægtefællen er bundet. `import_daekning` er uændret.
 **`aegteskab` i tillægget (projektejerens valg 22/12):** et »nej« til at oprette en ægtefælle skal kunne afsluttes i samme kørsel. Hovedgodkendelsen udelader derfor en vielse, hvis ægtefælle først afgøres i led B
 (dækningen er rød, til den er afgjort), og tillægget skriver enten `{"valg":"familie"}` (»ja«, sammen med ægtefællens identitetsrække) eller `{"valg":"disposition","grund":"ikke_oprettet"}` (»nej«). Kun tilføjelser: en ens
 række genbruges, en afvigende er `IMPORT_GODKENDELSE_DRIFT`. Kun vielser i importens egne poster, hvor ægtefællen er importens egen, endnu ubundne persona uden hovedpost; aldrig `klausul:`-nøgler eller `person_id`.
 For samme ægtefælle udelukker »nej« både en identitetsrække og et »ja« til en anden vielse, i begge rækkefølger og også mod hovedgodkendelsen (`IMPORT_GODKENDELSE_TILLAEG_UDELUKKER`); »ja« kræver en identitetsrække.
-`red_apply_reimport_spouse_create` opretter desuden aldrig en ægtefælle, hvis vielse har en disposition (`SPOUSE_CREATE_DISPOSITION`), heller ikke når hovedgodkendelsen selv rummer begge rækker. En fortrydelse sletter ikke
+Rummer hovedgodkendelsen selv både »nej« og en identitetsrække, vinder »nej« (fællesreglen ovenfor). Et sent »ja« afvises kun, når familien uden vielse er skrevet for netop den hovedpost
+(`IMPORT_GODKENDELSE_TILLAEG_FAMILIE_SKREVET`), ikke fordi en anden hovedpost om samme menneske har en familie. En fortrydelse sletter ikke
 rækkerne, men en ny kørsel arver dem ikke, så svaret kan være et andet dér. Ingen ny grant.
 
 Kommentaren i `red_apply_reimport_family_create` (»v1 … overlever fortrydelsen«) er nu forældet; den rettes ved næste redeploy af writeren (en ændring nu flytter writerens md5-pin).

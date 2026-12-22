@@ -236,6 +236,10 @@ BEGIN
           v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','identitet','noegle',v_aeg->>'persona_key',
             'vaerdi',jsonb_build_object('grundlag','ny_person')));
         END IF;
+        IF v_aeg#>>'{spec,gate}'='kort_samme' THEN   -- ægtefællen er den offentlige person -990061
+          v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','identitet','noegle',v_aeg->>'persona_key',
+            'vaerdi','{"grundlag":"kort_samme"}'::jsonb,'person_id',-990061));
+        END IF;
         -- gate klynge: ægtefællen er medlem af en klynge, hvis oprettelsespost er posten klynge_post (led B; Task 8's identity_rule binder).
         IF v_aeg#>>'{spec,gate}'='klynge' THEN
           v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','identitet','noegle',v_aeg->>'persona_key',
@@ -287,7 +291,7 @@ BEGIN
     ELSIF v_spec->>'gate'='klynge_andet' THEN
       v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','identitet','noegle',v_post->>'persona_key',
         'vaerdi',jsonb_build_object('grundlag','klynge','klynge',pg_temp.rygrad_sha('klynge-'||p_nr),
-                                    'oprettelsespost',(v_res->'a'->>'persona_key'))));
+                                    'oprettelsespost',(v_res->coalesce(v_spec->>'klynge_post','a')->>'persona_key'))));
     END IF;
     IF v_spec->>'card'='eget' THEN
       v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','slaegt','noegle',v_post->>'key',

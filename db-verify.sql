@@ -16506,8 +16506,8 @@ END $verify_redaktion_etape1$;
 
 -- BEGIN-VERIFY import-l1b-rester
 -- 7b L1b-rester: (a) de tre fremmednøgleindeks, (c) fortrydelsessættet, der også tager børneklausulens foreslåede v1 med, (d) tillægsgodkendelsen
--- (grenen i red_apply_reimport_import_godkendelse, private.import_godkendelse_tillaeg, K2 i check_import_regel og identity_rule og vagten mod disponerede vielser i spouse_create), (b) vinduets kandidatindeks og hurtigere vurdering og
--- (e) private.gaeldende_kandidatkoersel (gatekørsler er aldrig gældende) med de ti funktioner, der bruger den, og (f) personaens eget dødsgrundlag i
+-- (grenen i red_apply_reimport_import_godkendelse, private.import_godkendelse_tillaeg, K2 i check_import_regel og identity_rule og fællesreglen import_vielser_er_familie i check_import_regel og spouse_create), (b) vinduets kandidatindeks og hurtigere vurdering og
+-- (e) private.gaeldende_kandidatkoersel (gatekørsler er aldrig gældende) med de ti funktioner, der bruger den, og (f) en afdød målperson og personaens eget dødsgrundlag i
 -- check_import_regel og importens egen hovedpersona i write_relation_persona.
 DO $verify_import_l1b_rester$
 DECLARE r record; v_proc oid; v_acl text[];
@@ -16565,11 +16565,12 @@ BEGIN
     ('private.import_vindue_vurder(uuid,boolean)','3fee692973ce92cd6bea1ebbd280289d','search_path=pg_catalog, public, private, TimeZone=UTC',false),
     ('private.import_fortryd_personer(text,jsonb)','6b9b1c4d6934e74a7f4b3c4732cbd9d3','search_path=pg_catalog, public, private',false),
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','5d0986960f51d34c9e0e5877220b99a5','search_path=pg_catalog, public, private',false),
-    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','f770e73793c6d0e6d79533a74b5b7036','search_path=pg_catalog, public, private',false),
+    ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','7a60cecd69af9ad5307990051126f5fc','search_path=pg_catalog, public, private',false),
     ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','d0556f09e636792b61c706f3c0cb1fab','search_path=pg_catalog, private',true),
-    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','3d32f8758c151d33d0b37940c6be2d3f','search_path=pg_catalog, public, private',false),
+    ('private.import_vielser_er_familie(uuid,uuid)','1a8816bc249cfda3efede2c9b19ee458','search_path=pg_catalog, private',false),
+    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','fe181d22617cf67c9cc5521dfeec1573','search_path=pg_catalog, public, private',false),
     ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','4fae6949eafd987069a6f15efde4a42c','search_path=pg_catalog, public, private, extensions',true),
-    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','9b9b9e0b2641bf75fda8d69f61e6d3f9','search_path=pg_catalog, public, private, extensions',true),
+    ('public.red_apply_reimport_spouse_create(uuid,text,jsonb)','b6adb3424dc0e4ed922c4a39c2d21d86','search_path=pg_catalog, public, private, extensions',true),
     -- (f) relationspersona-skriveren: under en importbatch kun på importens egen hovedpersona (dødsgrundlaget pinnes med check_import_regel ovenfor).
     ('private.write_relation_persona(uuid,text,jsonb)','82afd3f0a72ac255bf85c5132bd9cb01','search_path=pg_catalog, public, private, extensions',false),
       -- (e) hjælperen og de ti funktioner, der bruger den i stedet for ORDER BY run_seq DESC LIMIT 1.
@@ -16612,6 +16613,6 @@ BEGIN
         SELECT v.schemaname||'.'||v.viewname FROM pg_views v WHERE v.schemaname IN ('public','private')
            AND v.definition ~* '(run_seq\s+DESC|max\(\s*([a-z_]+\.)?run_seq\s*\))') y);
   END IF;
-  RAISE NOTICE 'OK: import-l1b-rester — tre fremmednøgleindeks, fortrydelsessættet med børneklausulens v1, tillægsgodkendelsen, vinduets kandidatindeks, gældende kandidatkørsel, dødsgrundlag og egen hovedpersona';
+  RAISE NOTICE 'OK: import-l1b-rester — tre fremmednøgleindeks, fortrydelsessættet med børneklausulens v1, tillægsgodkendelsen, vinduets kandidatindeks, gældende kandidatkørsel, dødsgrundlag, egen hovedpersona og »ja« til alle ægtefællens vielser';
 END $verify_import_l1b_rester$;
 -- END-VERIFY import-l1b-rester

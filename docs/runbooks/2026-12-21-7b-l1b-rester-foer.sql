@@ -1,13 +1,13 @@
 -- 7b L1b-rester: LÆSENDE FØR-KONTROL før blokken `import-l1b-rester` (db-migrations.sql). Rører ingenting: kører i en READ ONLY-transaktion og
 -- ruller tilbage. Blokken overskriver 19 eksisterende funktioner uden selv at kontrollere deres krop; denne fil kræver, at de har præcis basens krop
 -- (prod efter PR #780, 686f65c1; kroppene er uændrede siden PR #732, a76db943; samme md5'er som slutkontrollen i 2026-12-20-7b-l1b-rester-ddl-fortryd.sql), at ingen af de fire indeks og ingen af de
--- to nye funktioner findes, og at kæden ikke har registreret gatekørsler (generator_version LIKE 'import-gate-%').
+-- tre nye funktioner findes, og at kæden ikke har registreret gatekørsler (generator_version LIKE 'import-gate-%').
 --
 -- Kørsel (generalprøve og prod, lige før blokken): psql -X -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-21-7b-l1b-rester-foer.sql
 -- Grøn: sidste linje er L1B_RESTER_FOER_OK. Rød: psql stopper med en af koderne (ERRCODE 55000) og et exit-kode forskellig fra 0:
 --   L1B_RESTER_FOER_TRANSAKTION  filen kører ikke i en READ ONLY-transaktion (pooleren ignorerer PGOPTIONS; filen åbner selv BEGIN READ ONLY)
 --   L1B_RESTER_FOER_KROP         en af de 19 funktioner har ikke basens krop (prods krop er ændret, eller blokken ligger allerede i basen)
---   L1B_RESTER_FOER_FINDES       et indeks eller en af de to nye funktioner findes allerede (blokken er (delvist) kørt)
+--   L1B_RESTER_FOER_FINDES       et indeks eller en af de tre nye funktioner findes allerede (blokken er (delvist) kørt)
 --   L1B_RESTER_FOER_GATE         der findes gatekørsler; uden blokken ville de være kildens nyeste kandidatkørsel
 BEGIN READ ONLY;
 SET LOCAL lock_timeout = '2s';
@@ -52,6 +52,7 @@ BEGIN
     UNION ALL SELECT 'indeks public.ix_change_event_vindue' WHERE to_regclass('public.ix_change_event_vindue') IS NOT NULL
     UNION ALL SELECT 'funktion private.gaeldende_kandidatkoersel(bigint)' WHERE to_regprocedure('private.gaeldende_kandidatkoersel(bigint)') IS NOT NULL
     UNION ALL SELECT 'funktion private.import_godkendelse_tillaeg(...)' WHERE to_regprocedure('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)') IS NOT NULL
+    UNION ALL SELECT 'funktion private.import_vielser_er_familie(uuid,uuid)' WHERE to_regprocedure('private.import_vielser_er_familie(uuid,uuid)') IS NOT NULL
   ) y;
   IF v_fejl IS NOT NULL THEN
     RAISE EXCEPTION 'L1B_RESTER_FOER_FINDES: findes allerede: %', v_fejl USING ERRCODE = '55000';

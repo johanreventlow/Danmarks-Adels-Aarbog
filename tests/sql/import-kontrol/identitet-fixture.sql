@@ -3,9 +3,11 @@
 -- Hvert scenarie er en ny import (kilde -990061) med en åben, fanget setup-batch, der skriver posterne direkte (som S1/S2b),
 -- en tom S3-batch, en fremmed import med sin egen post og en godkendelse for kørsel 1 med identitetsafgørelserne (B2/B8).
 
--- En relationspersona (ægtefælle) med en mention i en andens helpost (rolle spouse). Kaldes, mens setup-batchen er åben.
+-- En relationspersona (ægtefælle) med en mention i en andens helpost (rolle spouse) og en vielse med hovedposten som principal (bindingen kræver
+-- vielsens familie-række, IMPORT_VIELSE_IKKE_FAMILIE). Kaldes, mens setup-batchen er åben.
 CREATE FUNCTION pg_temp.idf_rel(p_src jsonb,p_post jsonb,p_key text,p_nr integer) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE v_run uuid:=(p_src->>'run')::uuid; v_persona uuid; v_mention uuid; v_pk text:='rygrad:'||p_key||'/'||p_nr;
+  v_vielse uuid:=gen_random_uuid(); v_ik uuid:=gen_random_uuid();
 BEGIN
   INSERT INTO private.source_mention(observation_id,mention_kind,char_from,char_to,verbatim_text,created_run_id)
     SELECT o.id,'spouse',0,5,substr(o.verbatim_text,1,5),v_run FROM private.source_observation o
@@ -13,7 +15,13 @@ BEGIN
   v_persona:=private.content_uuid('source-persona',jsonb_build_object('source_id',-990061,'persona_key',v_pk));
   INSERT INTO private.source_persona(id,source_id,persona_key,created_run_id) VALUES (v_persona,-990061,v_pk,v_run);
   INSERT INTO private.source_persona_mention(persona_id,mention_id,mention_role,ordinal) VALUES (v_persona,v_mention,'spouse',1);
-  RETURN jsonb_build_object('persona',v_persona,'persona_key',v_pk,'key',p_key||'/'||p_nr,'mention',v_mention);
+  INSERT INTO private.interpretation(id,interpretation_key,version,source_id,interpretation_kind,predicate,value,schema_version,derivation_kind,confidence,
+      status,method,extraction_run_id,decision_evidence)
+    VALUES (v_vielse,v_ik,1,-990061,'relation','relation.marriage','{"raw":"g. m.","normalized":"g. m."}','fixture','model_inference',0.9,'proposed','fixture',v_run,'{}');
+  INSERT INTO private.interpretation_observation(interpretation_id,observation_id,evidence_role,ordinal) VALUES (v_vielse,(p_post->>'helpost')::uuid,'supporting',1);
+  INSERT INTO private.interpretation_party(interpretation_key,party_role,version,source_persona_id,marriage_ordinal,post_offset,origin,origin_ref)
+    VALUES (v_ik,'principal',1,(p_post->>'persona')::uuid,NULL,0,'relation_persona',gen_random_uuid()),(v_ik,'spouse',1,v_persona,1,0,'relation_persona',gen_random_uuid());
+  RETURN jsonb_build_object('persona',v_persona,'persona_key',v_pk,'key',p_key||'/'||p_nr,'mention',v_mention,'vielse',v_vielse);
 END $$;
 
 -- Posterne (nøgle: formål). gate: klynge_eget (oprettelsespost) | medlem (sha, op = oprettelsespostens nøgle) | ny_person |
@@ -81,6 +89,9 @@ BEGIN
         'vaerdi',jsonb_build_object('grundlag','kort_samme'),'person_id',-990061));
     END IF;
   END LOOP;
+  -- r's vielse er afgjort med »ja« (fællesreglen for ægtefællepersonaer, import_vielser_er_familie).
+  v_disp:=v_disp||jsonb_build_array(jsonb_build_object('art','aegteskab','noegle',private.import_vielse_noegle((v_res#>>'{r,vielse}')::uuid),
+    'vaerdi','{"valg":"familie"}'::jsonb));
   -- r (ægtefælle-persona) har ingen år i kilden: bindingen til en afdød person kræver et dødskort på det aktuelle grundlag (check_import_regel,
   -- IMPORT_REGEL_DOEDSGRUNDLAG, import-l1b-rester). De øvrige medlemmer er f. 1700/† 1760 og opfylder reglen selv.
   SELECT v_disp||jsonb_build_array(jsonb_build_object('art','doedsgrundlag','noegle',v_res#>>'{r,persona_key}','vaerdi',jsonb_build_object('valg','afdoed',

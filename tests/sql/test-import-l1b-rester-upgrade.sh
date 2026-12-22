@@ -104,7 +104,7 @@ for db in "$dbf" "$dbp"; do
     q "$db" -v gruppe="$gruppe" -f tests/sql/test-import-fortryd.sql
   done
 done
-# Tillægsgodkendelsen (d), K2 og dødsgrundlaget (identity_rule/check_import_regel), relationspersonaens egen hovedpersona (gruppen tillaeg) samt det hurtige vindue (b): på både frisk og opgraderet base.
+# Fællesreglen for ægtefællens vielser prøves også i grupperne aegtefaelle og familie (CI-jobbets øvrige trin). Tillægsgodkendelsen (d), K2 og dødsgrundlaget (identity_rule/check_import_regel), relationspersonaens egen hovedpersona (gruppen tillaeg) samt det hurtige vindue (b): på både frisk og opgraderet base.
 for db in "$dbf" "$dbp"; do
   q "$db" -v gruppe=tillaeg -f tests/sql/test-import-rygrad.sql
   q "$db" -v gruppe=identitet -f tests/sql/test-import-rygrad.sql
@@ -168,7 +168,38 @@ k2
 out=$(q "$dbb" -1 -f "$fortryd" 2>&1) && fail "DDL-fortryd med et udestående K2-tillæg skulle afvises"
 grep -q 'L1B_RESTER_FORTRYD_DATA' <<<"$out" || { echo "$out" >&2; fail "forkert afvisning af fortryd med et udestående K2-tillæg"; }
 uk2
-# Tillæggets aegteskab-rækker (ægtefællen afgjort med »ja« eller »nej«) spærrer ikke for DDL-fortrydelsen: basens writere læser dem som hovedgodkendelsens. Opdigtede
+# Codex-fund 5: rækker fra en rigtig hovedgodkendelse i en åben kørsel, som basens writere ville behandle forkert. Hvert scenarie bygges med importfixturerne i én
+# transaktion, DDL-fortrydelsen køres i samme transaktion, og alt rulles tilbage. Scenariets øvrige dispositioner tages ud, så kun den prøvede ægtefælle afgør svaret.
+aaben() { # <navn> <gate/disp-json for ægtefællen> <status> <forventet fejl eller OK>
+  local out sql="$tmp/aaben-$1.sql"
+  cat > "$sql" <<SQL
+BEGIN;
+\\i $PWD/$D/fortryd-alt.sql
+CREATE TEMP TABLE aaben_ctx AS SELECT pg_temp.pf_scenarie(88,0,true,jsonb_build_array('{"key":"dd-a","text":"Ane Alm, f. 1700. g. m. Tea Te, f. 1703.",
+  "klausuler":["Ane Alm, f. 1700.","g. m. Tea Te, f. 1703."],"interps":[["person.birth","f. 1700"]],"gate":"ny_person"}'::jsonb
+  ||jsonb_build_object('aeg',jsonb_build_array('{"klausul":1,"raw":"g. m. Tea Te, f. 1703.","navn":"Tea Te","aar":"f. 1703"}'::jsonb||'$2'::jsonb)))) AS s;
+SET CONSTRAINTS ALL IMMEDIATE;
+SET LOCAL session_replication_role=replica;
+DELETE FROM private.creation_import_disposition d USING aaben_ctx c WHERE d.import_id=(s->>'import')::uuid
+   AND d.noegle NOT IN (s#>>'{records,dd-a,persona_key}',s#>>'{records,dd-a#1,persona_key}',s#>>'{records,dd-a#1,noegle}');
+UPDATE private.creation_import i SET status='$3' FROM aaben_ctx c WHERE i.id=(s->>'import')::uuid;
+SET LOCAL session_replication_role=origin;
+\\i $fortryd
+SELECT 'FORTRYD_GENNEMFOERT';
+ROLLBACK;
+SQL
+  out=$(q "$dbb" -At -f "$sql" 2>&1) || true
+  grep -qF "$4" <<<"$out" || { echo "$out" | tail -5 >&2; fail "DDL-fortryd med åben import ($1) skulle give: $4"; }
+}
+nej='"disp":{"valg":"disposition","grund":"ikke_oprettet"}'; ja='"disp":{"valg":"familie"}'
+aaben ny-person-nej "{\"gate\":\"ny_person\",$nej}" 'delvist skrevet' 'L1B_RESTER_FORTRYD_DATA: en åben import har en ubundet ægtefælle'
+aaben ny-person-uden-raekke '{"gate":"ny_person"}' 'forberedt' 'L1B_RESTER_FORTRYD_DATA: en åben import har en ubundet ægtefælle'
+aaben kort-samme-nej "{\"gate\":\"kort_samme\",$nej}" 'delvist skrevet' 'L1B_RESTER_FORTRYD_DATA: en åben import har en ubundet persona'
+aaben kort-samme-ja "{\"gate\":\"kort_samme\",$ja}" 'delvist skrevet' 'L1B_RESTER_FORTRYD_DATA: en åben import har en ubundet persona'
+aaben ny-person-ja "{\"gate\":\"ny_person\",$ja}" 'delvist skrevet' FORTRYD_GENNEMFOERT
+aaben nej-uden-identitet "{$nej}" 'delvist skrevet' FORTRYD_GENNEMFOERT
+aaben fortrudt-kort-samme "{\"gate\":\"kort_samme\",$nej}" fortrudt FORTRYD_GENNEMFOERT
+# aegteskab-rækkerne selv (»ja« med ny_person, »nej« uden identitet) spærrer ikke for DDL-fortrydelsen: basens writere læser dem som før. Opdigtede
 # rækker (import -987655997) ligger i basen under den vellykkede fortrydelse nedenfor og fjernes bagefter.
 aeg() { q "$dbb" -c "SET session_replication_role=replica;
   INSERT INTO public.source(id,titel,import_key) VALUES (-987655997,'aeg A','verify:aeg:a');

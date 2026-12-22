@@ -412,22 +412,25 @@ Prøvet 20/12: hver fil kørt i én transaktion mod en lokal base med begge L1b-
   `import_vindue_vurder`, `red_apply_reimport_import_godkendelse`, `check_import_regel`, `red_apply_reimport_identity_rule`, `red_apply_reimport_spouse_create` og `person_purge_preview_fra_plan` og stopper ellers med `L1B_DDL_FORTRYD_DRIFT` (fail-closed, korrekt).
 - **Før-kontrol til blokken `import-l1b-rester`:** [`2026-12-21-7b-l1b-rester-foer.sql`](2026-12-21-7b-l1b-rester-foer.sql) (læsende, `BEGIN READ ONLY` og `ROLLBACK`)
   køres lige før blokken, både i generalprøven og i prod: `psql -X -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-21-7b-l1b-rester-foer.sql`. Grøn betyder sidste linje
-  `L1B_RESTER_FOER_OK`: de 19 funktioner, blokken overskriver, har prods basens md5 (686f65c1, efter red-opret-foraeldrefamilie §102; kroppene er uændrede siden a76db943), ingen af de fire indeks og ingen af de to nye funktioner findes, og der
+  `L1B_RESTER_FOER_OK`: de 19 funktioner, blokken overskriver, har prods basens md5 (686f65c1, efter red-opret-foraeldrefamilie §102; kroppene er uændrede siden a76db943), ingen af de fire indeks og ingen af de tre nye funktioner findes, og der
   er 0 gatekørsler. Ellers stopper den med `L1B_RESTER_FOER_KROP`, `_FINDES` eller `_GATE` (`_TRANSAKTION`, hvis den ikke kører i en READ ONLY-transaktion). Blokkens
-  udtræk (præcis ét par `-- BEGIN import-l1b-rester` / `-- END import-l1b-rester` i `db-migrations.sql`, 2.583 linjer) har SHA-256
-  `20dbf313f3cb8101bb50c18a8c0707b20b1e95e09a2c60da257230f44c9603dd`; kontrollér den på udtrækket før `psql`. Blokken har ikke sin egen tilstand i
+  udtræk (præcis ét par `-- BEGIN import-l1b-rester` / `-- END import-l1b-rester` i `db-migrations.sql`, 2.601 linjer) har SHA-256
+  `f678bcc260ce533d43457a996a15a4fb9eb07dbe16fde0695287c2bba13ac2e8`; kontrollér den på udtrækket før `psql`. Blokken har ikke sin egen tilstand i
   `koer-blok.zsh`; den køres i generalprøven og i prod **sammen med sin verify-enhed i én transaktion**:
   `psql -X -1 -v ON_ERROR_STOP=1 -f <blok-udtræk> -f <verify-udtræk>` (verify-udtrækket er `-- BEGIN-VERIFY import-l1b-rester` til `-- END-VERIFY import-l1b-rester`
   i `db-verify.sql`). Er verify rød, ruller blokken med tilbage. Det fanger det, før-kontrollen ikke ser: en ændret EXECUTE-rettighed og et forkert indeks med det
   forventede navn (som blokken springer over). Hverken før-kontrol eller verify ser en ændret funktionsejer (kendt rest, kræver en manuel `ALTER FUNCTION`).
 - **Verify-enheden `import-l1b-rester` kan ikke køre i en READ ONLY-transaktion** (`cannot execute DROP TABLE in a read-only transaction`): den bygger en midlertidig
   tabel for at sammenligne indeksudtrykket. De øvrige L1b-enheder køres READ ONLY i `--efter`; denne køres med kommandoen ovenfor eller alene i en almindelig transaktion.
-- **To nye vagter i blokken (dom #786, fund 3 og 7):** `private.check_import_regel` afviser med `IMPORT_REGEL_DOEDSGRUNDLAG`, når en persona skal bindes til en person, der
-  ikke er registreret som levende, og personaens egne oplysninger ikke opfylder dødsreglen, og kørslens godkendelse intet dødskort har på det aktuelle grundlag. En persona
+- **Vagter i blokken (dom #786, fund 3 og 7; Codex-review af #787):** `private.check_import_regel` afviser med `IMPORT_REGEL_MAALPERSON_IKKE_AFDOED`, når personen, der bindes
+  til, ikke er registreret som afdød (levende eller uafklaret), og med `IMPORT_REGEL_DOEDSGRUNDLAG`, når personaens egne oplysninger ikke opfylder dødsreglen, og kørslens godkendelse intet dødskort har på det aktuelle grundlag. En persona
   uden år kræver altså altid et kort. `private.write_relation_persona` afviser under en importbatch en hovedpersona, importen ikke selv har skrevet (`IMPORT_PERSONA_FREMMED`).
+- **Ægtefælle uden egen hovedpost: »ja« til alle vielser før binding.** `spouse_create` og `identity_rule` afviser med `IMPORT_VIELSE_IKKE_FAMILIE`, til hver af hendes gældende
+  vielser har `{"valg":"familie"}` i kørslen, fra hovedgodkendelsen eller tillægget. Kæden skal derfor sende rækken også for ægtefæller, hovedgodkendelsen selv har afgjort (ny person, klynge
+  og kort), og må ikke sende `spouse_create` eller `identity_rule` for en ægtefælle, hvis vielse er disponeret eller uafgjort. En post i ventekøen erstatter ikke rækken.
 - **Vielser, hvis ægtefælle først afgøres i led B (`aegteskab` i tillægget):** hovedgodkendelsen udelader rækken, og dækningen har et hul for hver, til tillægget har afgjort den.
   »Ja« sendes som `{"valg":"familie"}` sammen med (eller efter) ægtefællens identitetsrække og **før** `spouse_create`/`identity_rule` binder hende; »nej« som
-  `{"valg":"disposition","grund":"ikke_oprettet"}` alene. Send tillægget før familietrinnet: er vielsen hovedpersonens eneste, og er børnenes familie allerede skrevet uden vielse,
+  `{"valg":"disposition","grund":"ikke_oprettet"}` alene. Send tillægget før familietrinnet: er vielsen hovedpostens eneste, og er børnenes familie allerede skrevet uden vielse for netop den hovedpost,
   afvises »ja« (`IMPORT_GODKENDELSE_TILLAEG_FAMILIE_SKREVET`). Et skrevet svar kan ikke ændres i kørslen; det kræver fortrydelse og en ny kørsel.
 - **`--foer` og `--efter` melder md5-afvigelse, mens rester-blokken ligger i prod:** `L1B_MD5_OK` i før-filen pinner 65725957's krop for 25 funktioner, og blokken
   erstatter seks af dem (`import_fortryd_saet`, `import_vindue_vurder`, `red_apply_reimport_import_godkendelse`, `check_import_regel`, `red_apply_reimport_identity_rule`
@@ -439,8 +442,9 @@ Prøvet 20/12: hver fil kørt i én transaktion mod en lokal base med begge L1b-
   **hvordan det gøres på prod, er ikke afklaret:** tabellen er append-only, og en almindelig `DELETE` afvises med `EVIDENCE_APPEND_ONLY`. Lokalt (i testen) fjernes
   rækken kun med triggerne slået fra (`session_replication_role=replica`). Om prods rolle må det, er ikke undersøgt. Regn derfor DDL-fortrydelsen som lukket, når kæden har
   registreret sin første gatekørsel, indtil en fremgangsmåde er afprøvet og godkendt af projektejeren.
-  Den afviser også et udestående K2-tillæg (klynge med en `ny_person`-oprettelsespost, endnu ubundet), som den gamle `identity_rule` ville afvise. Tillæggets `aegteskab`-rækker spærrer ikke (de gamle writere læser dem som hovedgodkendelsens),
-  men en vielse, der endnu er uafgjort i en åben kørsel, kan først afgøres, når blokken er i basen igen. Filen tager
+  Den afviser også en åben kørsel (`forberedt` eller `delvist skrevet`) med rækker, de gamle writere ville behandle forkert, uanset om de kom fra hovedgodkendelsen eller et tillæg: en ubundet
+  persona med identitet `klynge` (medlem) eller `kort_samme` (også et K2-tillæg), eller en ubundet ægtefælle med `ny_person`, hvis vielser ikke alle har »ja«. Bind dem eller fortryd importen først.
+  `aegteskab`-rækkerne selv spærrer ikke. En vielse, der endnu er uafgjort i en åben kørsel, kan først afgøres, når blokken er i basen igen. Filen tager
   SHARE på `private.source_persona_identity_candidate_run` og `private.creation_import_disposition` før datatjekket og holder den til commit, så en samtidig
   registrering venter (eller fortrydelsen får `55P03`).
 - **Før og efter rester-fortryd:** låsen dækker kun, til fortrydelsen har committet; intet på serveren stopper en registrering bagefter.

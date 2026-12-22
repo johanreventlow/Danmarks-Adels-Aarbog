@@ -3559,7 +3559,7 @@ DO $test$
 DECLARE s jsonb; v_imp uuid; v_noegle text; v_res jsonb; v_rows jsonb; v_fejl text; v_auth uuid; v_batch uuid; v_pers jsonb;
 BEGIN
   s:=pg_temp.pf_scenarie(97,0,true,'[{"key":"tx-a","text":"Ane Alm, f. 1700. g. m. Tea Te, f. 1703.","klausuler":["Ane Alm, f. 1700.","g. m. Tea Te, f. 1703."],
-    "interps":[["person.birth","f. 1700"]],"gate":"ny_person","aeg":[{"klausul":1,"raw":"g. m. Tea Te, f. 1703.","navn":"Tea Te","aar":"f. 1703"}]}]'::jsonb);
+    "interps":[["person.birth","f. 1700"]],"gate":"ny_person","aeg":[{"klausul":1,"raw":"g. m. Tea Te, f. 1703.","navn":"Tea Te","aar":"f. 1703","disp":{"valg":"familie"}}]}]'::jsonb);
   v_imp:=(s->>'import')::uuid; v_noegle:=s#>>'{records,tx-a#1,persona_key}';
   v_pers:=pg_temp.fk_personer(s,'tx-s5-1',ARRAY['tx-a']);
   v_res:=pg_temp.tx_tillaeg(s,'tx-1',1,pg_temp.tx_ny(v_noegle));
