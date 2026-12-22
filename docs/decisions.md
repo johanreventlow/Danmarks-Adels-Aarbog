@@ -76,12 +76,13 @@ En fuld personsletning fjerner personens egne rækker i `change_event`, men ikke
 - **Redaktøren ser et uddrag af teksten** (op til 60 tegn på hver side af navnet) og hvem den handler om. Historikken skjuler de samme tekster, men
   uden uddraget kan et menneske ikke afgøre, om det er den rigtige person. Kun rollen `redaktion` kan kalde funktionen.
 - **Der søges efter** personens navn nu og tidligere med linjens slægtsnavn, fornavnene med fødenavnet, og første fornavn +
-  slægtsnavn eller et tidligere navn, som det står (begge mærket som et muligt fund). 1103 af 2025 personer i prod har ikke slægtsnavnet i bogens navn (22/12). Uden både fornavn og
+  slægtsnavn eller et tidligere navn eller giftenavn, som det står (alle mærket som et muligt fund). 153 personer i prod er født i
+  linjen og har et andet efternavn i bogens navn (22/12). 1103 af 2025 personer i prod har ikke slægtsnavnet i bogens navn (22/12). Uden både fornavn og
   slægtsnavn søges der ikke, og det siger dialogen.
 - **Kendt rest, låse:** søgningen læser loggen. Lukkes et importvindue i de samme sekunder, venter importen på søgningen, og en
   samtidig sletning venter på importen og kan ramme sin låsegrænse på 5 s. Den afvises da uden at ændre noget og kan prøves igen.
 - **Kendte rester:** fornavne uden slægtsnavn søges ikke (de ville ramme alle af samme fornavn og skjule de rigtige fund).
-  Stavevarianter og omskrivninger (»hans enke«) findes ikke. Er personen selv bruger, bliver brugernavnet stående på egne ændringer. Levende tekster dækkes som før af kontrollisten i
+  Kun nogle af fornavnene, en titel midt i navnet, stavevarianter og omskrivninger (»hans enke«) findes ikke. Er personen selv bruger, bliver brugernavnet stående på egne ændringer. Levende tekster dækkes som før af kontrollisten i
   forhåndsvisningen. Sikkerhedskopier er ikke med. Selve rensningen er trin 2 og afventer projektejerens to svar i #783.
 
 ## VALGT: fortryd genskaber en forælder før det, databasen selv slettede med (#784, 2026-12-22)
