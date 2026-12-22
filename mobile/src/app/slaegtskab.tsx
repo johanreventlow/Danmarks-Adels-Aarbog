@@ -9,7 +9,7 @@ import { LoadGate } from '@/components/LoadGate';
 import { PersonPicker } from '@/components/PersonPicker';
 import { TopBar } from '@/components/TopBar';
 import { Body, Kicker, Mono, Serif } from '@/components/Typography';
-import { computeRelationship, ingenForbindelseTekst, trinLed, type RelationResult } from '@daa/core';
+import { BEGYND_MED_AFDOED, computeRelationship, ingenForbindelseTekst, trinLed, type RelationResult } from '@daa/core';
 import type { Konfidens } from '@/data/types';
 import { chooseMeSlot } from '@/lib/relateSlot';
 import { selectMeId, useStore } from '@/store/useStore';
@@ -174,6 +174,7 @@ export default function RelateScreen() {
       <PersonPicker
         visible={picking !== null}
         title={picking === 'A' ? 'Vælg første person' : 'Vælg anden person'}
+        raadVedIngen={BEGYND_MED_AFDOED}
         onClose={() => setPicking(null)}
         onPick={(id) => {
           if (picking === 'A') setRelA(id);
