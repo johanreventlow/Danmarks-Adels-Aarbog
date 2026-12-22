@@ -15,7 +15,7 @@ function lavSted(
   noegle: string, lat: number, lon: number, navn: string, lag: KortLag[], antal: number,
   omtrentlig: KortSted['omtrentlig'], daempet = false,
 ): KortSted {
-  const samlet = { noegle, lat, lon, navn, ogsaa: [], lag, antal, omtrentlig, punkter: [] };
+  const samlet = { noegle, lat, lon, navn, ogsaa: [], lag, antal, omtrentlig, punkter: [], originaler: [] };
   return {
     noegle, lat, lon, navn, slags: lag.includes('gods') ? 'gods' : 'sted', antal, personer: antal, godser: 0,
     daempet, omtrentlig, egenskaber: kortStedEgenskaber(samlet, daempet, true),
