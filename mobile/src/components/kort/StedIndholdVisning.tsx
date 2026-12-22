@@ -73,7 +73,10 @@ function stedetsRaekker(indhold: StedIndhold, hoejde: ArkHoejde, andreSteder: Na
   }
 
   // En vielse med to synlige partnere vises som én række (indhold.vielser); personlinjerne beholder resten.
-  const iVielseRaekke = (b: BegivenhedLinje['begivenheder'][number]) => b.kind === 'vielse' && b.partnere?.length === 1;
+  // Med fokus (en persons eget kort) har alle vielser en række; ellers kun dem med to synlige partnere.
+  const fokusRaekker = indhold.vielser.some((v) => v.fokus);
+  const iVielseRaekke = (b: BegivenhedLinje['begivenheder'][number]) =>
+    b.kind === 'vielse' && (fokusRaekker || b.partnere?.length === 1);
   const personlinjer = indhold.begivenheder
     .map((linje) => ({ ...linje, begivenheder: linje.begivenheder.filter((b) => !iVielseRaekke(b)) }))
     .filter((linje) => linje.begivenheder.length > 0);
@@ -87,7 +90,7 @@ function stedetsRaekker(indhold: StedIndhold, hoejde: ArkHoejde, andreSteder: Na
         raekke: { art: 'begivenhed', noegle: `person:${linje.personId}`, linje } as Raekke,
       })),
       ...indhold.vielser.map((vielse) => ({
-        aar: vielse.fra ?? Infinity, navn: vielse.partnere[0].navn,
+        aar: vielse.fra ?? Infinity, navn: vielse.partnere[0]?.navn ?? '',
         raekke: { art: 'vielse', noegle: vielse.noegle, vielse } as Raekke,
       })),
     ].sort((a, b) => (a.aar === b.aar ? 0 : a.aar - b.aar) || a.navn.localeCompare(b.navn, 'da'));
@@ -201,21 +204,35 @@ export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder
       case 'vielse': {
         const { vielse } = item;
         const aar = vielse.fra == null ? '' : vielse.til == null || vielse.til === vielse.fra ? ` ${vielse.fra}` : ` ${vielse.fra}–${vielse.til}`;
-        const tekst = [`${BEGIVENHED_VERBUM.vielse}${aar}`, ...vielse.steder, vielse.etiket].filter(Boolean).join(' · ');
+        const [foerste, anden] = vielse.partnere;
+        const erPar = !vielse.fokus && vielse.partnere.length === 2;
+        const tekst = [erPar ? `${BEGIVENHED_VERBUM.vielse}${aar}` : aar.trim(), ...vielse.steder].filter(Boolean).join(' · ');
+        // Ingen accessible på forælderen: hver Pressable er sit eget link. Etiketten begynder med den synlige tekst.
         return (
-          // Ingen accessible på forælderen: hver Pressable er sit eget link med egen etiket.
           <View style={styles.vielse}>
-            {vielse.partnere.map((partner, i) => {
-              const anden = vielse.partnere[1 - i];
-              return (
-                <Pressable key={partner.id} accessibilityRole="link"
-                  accessibilityLabel={`Vielse${aar}: ${partner.navn}, gift med ${anden.navn}`}
-                  onPress={() => onPerson(partner.id)} style={styles.vielseNavn}>
-                  <Serif size={Type.name.fontSize}>{i === 0 ? partner.navn : `og ${partner.navn}`}</Serif>
+            {erPar ? (
+              <>
+                <Pressable accessibilityRole="link" accessibilityLabel={`${foerste.navn}, viet${aar} med ${anden.navn}`}
+                  onPress={() => onPerson(foerste.id)} style={styles.vielseNavn}>
+                  <Serif size={Type.name.fontSize}>{foerste.navn}</Serif>
                 </Pressable>
-              );
-            })}
-            <Body size={Type.label.fontSize}>{tekst}</Body>
+                <View style={styles.vielseOg}>
+                  <Body size={Type.label.fontSize}>og</Body>
+                  <Pressable accessibilityRole="link" accessibilityLabel={`${anden.navn}, viet${aar} med ${foerste.navn}`}
+                    onPress={() => onPerson(anden.id)} style={styles.vielseNavn}>
+                    <Serif size={Type.name.fontSize}>{anden.navn}</Serif>
+                  </Pressable>
+                </View>
+              </>
+            ) : foerste ? (
+              <Pressable accessibilityRole="link" accessibilityLabel={`Viet med ${foerste.navn}${aar ? `, ${aar.trim()}` : ''}`}
+                onPress={() => onPerson(foerste.id)} style={styles.vielseNavn}>
+                <Serif size={Type.name.fontSize}>{`Viet med ${foerste.navn}`}</Serif>
+              </Pressable>
+            ) : (
+              <Serif size={Type.name.fontSize}>Viet</Serif>
+            )}
+            {tekst !== '' && <Body size={Type.label.fontSize}>{tekst}</Body>}
           </View>
         );
       }
@@ -260,6 +277,7 @@ const styles = StyleSheet.create({
   },
   vielse: { paddingVertical: Space[1], borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.light },
   vielseNavn: { ...trykmaal, justifyContent: 'center' },
+  vielseOg: { flexDirection: 'row', alignItems: 'center', gap: Space[1] },
   godsside: {
     alignSelf: 'flex-start', justifyContent: 'center', marginVertical: Space[2],
     paddingHorizontal: Space[3], borderRadius: Radius.field, backgroundColor: Colors.surfaceGround,

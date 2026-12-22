@@ -4,7 +4,7 @@ import { Alert } from 'react-native';
 import PersonScreen from '../../app/person/[id]';
 import { useStore } from '../../store/useStore';
 import { buildAux } from '../../data/buildAux';
-import { kortSteder, stedetsIndhold, type KortSted } from '../../data/kort';
+import { kortSteder, stedetsIndhold, stedetsIndholdFraPunkter, type KortSted } from '../../data/kort';
 import { begivenhedsTekst, StedIndholdVisning, StedRaekke } from '../kort/StedIndholdVisning';
 
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
@@ -133,7 +133,7 @@ describe('vielse som én række i arket', () => {
   }));
   const model = buildModel({ persons: personer, unions: [{ id: 'f1', p1: '2', p2: '1', p2_name: null, year: 1783 }], parentChild: [] });
   const aux = buildAux({ sources: [], relations: [], estates: [], orgs: [], media: [] });
-  const vielse = aarPunkt({ kind: 'vielse', personId: null, unionId: 'f1', year: 1783, aar: [{ fra: 1783, til: 1783, omtrentlig: false, relationId: null }], detalje: 'i slotskapellet' });
+  const vielse = aarPunkt({ kind: 'vielse', personId: null, unionId: 'f1', partnere: ['1', '2'], year: 1783, aar: [{ fra: 1783, til: 1783, omtrentlig: false, relationId: null }], detalje: 'i slotskapellet' });
 
   function vis(points: GeoPoint[], onPerson = jest.fn()) {
     const [sted] = grupperKortSteder(points, model);
@@ -145,12 +145,13 @@ describe('vielse som én række i arket', () => {
 
   test('to links med hver sin etiket, og vielsen står ikke igen på personlinjerne', () => {
     const onPerson = vis([vielse]);
-    fireEvent.press(screen.getByRole('link', { name: 'Vielse 1783: Bo Prøvesen, gift med Ada Prøvesen' }));
+    fireEvent.press(screen.getByRole('link', { name: 'Bo Prøvesen, viet 1783 med Ada Prøvesen' }));
     expect(onPerson).toHaveBeenLastCalledWith('2');
-    fireEvent.press(screen.getByRole('link', { name: 'Vielse 1783: Ada Prøvesen, gift med Bo Prøvesen' }));
+    fireEvent.press(screen.getByRole('link', { name: 'Ada Prøvesen, viet 1783 med Bo Prøvesen' }));
     expect(onPerson).toHaveBeenLastCalledWith('1');
     expect(screen.getByText('Ada Prøvesen')).toBeOnTheScreen();
-    expect(screen.getByText('og Bo Prøvesen')).toBeOnTheScreen();
+    expect(screen.getByText('Bo Prøvesen')).toBeOnTheScreen();
+    expect(screen.getByText('og')).toBeOnTheScreen(); // uden for den anden Pressable, som på web
     expect(screen.getByText('viet 1783 · Testrup Kirke (i slotskapellet)')).toBeOnTheScreen();
     expect(screen.getAllByText(/viet/)).toHaveLength(1);
   });
@@ -167,14 +168,28 @@ describe('vielse som én række i arket', () => {
     expect(tekst('bisættelse', 1760)).toBe('bisat · Testrup Kirke (koret)');
   });
 
+  test('en persons eget kort: to vielser med skjult ægtefælle er to »Viet«-rækker uden links', () => {
+    const skjult = buildModel({ persons: personer, unions: [
+      { id: 'f1', p1: '1', p2: 'skjult', p2_name: null, year: 1783 }, { id: 'f2', p1: '1', p2: 'skjult', p2_name: null, year: 1783 },
+    ], parentChild: [] });
+    const punkter = ['f1', 'f2'].map((unionId) => ({ ...vielse, unionId, partnere: ['1'] }));
+    const samling = samlKortSteder(punkter);
+    const [sted] = kortSteder(samling, false);
+    const indhold = stedetsIndholdFraPunkter(punkter, skjult, aux, null, undefined, samling.steder[0], '1')!;
+    render(<StedIndholdVisning sted={sted} indhold={indhold} hoejde="halv" andreSteder={[]}
+      onPerson={() => {}} onGods={() => {}} onSted={() => {}} />);
+    expect(screen.getAllByText('Viet')).toHaveLength(2);
+    expect(screen.queryByRole('link', { name: /Viet med/ })).toBeNull();
+  });
+
   test('M1: person- og vielsesrækker sorteres samlet efter første viste år', () => {
     vis([
       vielse, aarPunkt({ kind: 'fødsel', personId: '1', year: 1700 }), aarPunkt({ kind: 'død', personId: '1', year: 1790 }),
       aarPunkt({ kind: 'død', personId: '2', year: 1750 }),
     ]);
     const etiketter = screen.getAllByRole('link').map((l) => l.props.accessibilityLabel as string);
-    expect(etiketter.filter((e) => !e.startsWith('Vielse'))).toEqual(['Ada Prøvesen, født 1700, død 1790', 'Bo Prøvesen, død 1750']);
-    expect(etiketter.map((e) => e.split(':')[0].split(',')[0])).toEqual(['Ada Prøvesen', 'Bo Prøvesen', 'Vielse 1783', 'Vielse 1783']);
+    expect(etiketter.filter((e) => !e.includes('viet 1783'))).toEqual(['Ada Prøvesen, født 1700, død 1790', 'Bo Prøvesen, død 1750']);
+    expect(etiketter.map((e) => e.split(',')[0])).toEqual(['Ada Prøvesen', 'Bo Prøvesen', 'Ada Prøvesen', 'Bo Prøvesen']);
   });
 
   test('en person med fødsel og vielse beholder sin personlinje med fødslen (uden vielsen)', () => {
