@@ -2533,3 +2533,33 @@ test('Generationer: et tryk på moster ved siden af mor flytter visningen til he
   fireEvent.press(within(side).getByRole('button', { name: /Ida Andenborg/ }));
   expect(useStore.getState().focusId).toBe('909');
 });
+
+test('direkte link til en person venter på data i stedet for at melde »ikke fundet« (#820, lav 7)', async () => {
+  useStore.setState({ status: 'loading', model: null });
+  const view = await vis('/person/101');
+  expect(view.getByText('Henter slægtsdata…')).toBeOnTheScreen();
+  expect(view.queryByText('Personen blev ikke fundet.')).toBeNull();
+  await act(async () => useStore.setState({ status: 'ready', model }));
+  expect(view.getAllByText('Alma Prøvesen').length).toBeGreaterThan(0);
+  await act(async () => router.push('/person/findes-ikke'));
+  expect(view.getByText('Personen blev ikke fundet.')).toBeOnTheScreen();
+});
+
+test('en ukendt adresse forklares på dansk og fører til forsiden (#820, lav 7)', async () => {
+  const view = await vis('/findes/slet/ikke');
+  expect(view.getByText('Siden findes ikke')).toBeOnTheScreen();
+  fireEvent.press(view.getByRole('button', { name: 'Gå til forsiden' }));
+  expect(view.getPathname()).toBe('/');
+});
+
+test('alle hverv kan foldes ud på personsiden (#820, lav 5)', async () => {
+  const hverv = Array.from({ length: 12 }, (_, i) => ({ label: `Prøvehverv ${i + 1}`, period: '', rolle: 'embede', _y: i }));
+  const aux = { ...buildAux({ sources: [], relations: [], estates: [], orgs: [], media: [] }), officesBy: { 101: hverv } };
+  useStore.setState({ aux: aux as unknown as ReturnType<typeof useStore.getState>['aux'] });
+  const view = await vis('/person/101');
+  expect(view.queryByText('Prøvehverv 12')).toBeNull();
+  fireEvent.press(view.getByRole('button', { name: 'Vis alle 12 hverv' }));
+  expect(view.getByText('Prøvehverv 12')).toBeOnTheScreen();
+  fireEvent.press(view.getByRole('button', { name: 'Vis færre hverv' }));
+  expect(view.queryByText('Prøvehverv 12')).toBeNull();
+});

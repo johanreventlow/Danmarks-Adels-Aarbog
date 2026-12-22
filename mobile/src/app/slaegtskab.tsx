@@ -1,7 +1,7 @@
 // Er vi i familie? (README §5.4) — tro port af v2-designet (linje 546-597).
 // To person-felter A & B (→ person-vælger M1), "sæt mig"-genvej, mørkt resultat-kort med
 // relations-etiket + fælles ane, og "Forbindelsen, trin for trin"-tidslinje (A → LCA → B).
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,6 +32,7 @@ function korroborationsTekst(rel: RelationResult): string {
 
 export default function RelateScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const { a: aParam, b: bParam } = useLocalSearchParams<{ a?: string; b?: string }>();
   const anvendt = useRef<{ a?: string; b?: string } | null>(null);
   useFocusEffect(useCallback(() => {
@@ -61,6 +62,11 @@ export default function RelateScreen() {
   );
   const me = meId && model ? model.byId[meId] : null;
   const meSlot = me && meId ? chooseMeSlot(a?.id ?? null, b?.id ?? null, meId) : null;
+  // Trinene følger den nærmeste vej, til læseren vælger en anden; valget hører til parret (#820, lav 10).
+  const [valgtVej, setValgtVej] = useState<{ par: string; lcaId: string } | null>(null);
+  const par = `${relA}|${relB}`;
+  const vej = rel?.found && valgtVej?.par === par ? rel.lines.slice(1).find((l) => l.lcaId === valgtVej.lcaId) : undefined;
+  const trin = vej?.steps ?? rel?.steps ?? [];
   const korrob = rel && rel.found ? korroborationsTekst(rel) : '';
   const ingen = model && rel && !rel.found && a && b ? ingenForbindelseTekst(model, a.id, b.id) : null;
 
@@ -136,40 +142,46 @@ export default function RelateScreen() {
           <View style={styles.alsoBox}>
             <Kicker size={9.5} style={{ marginBottom: 6, letterSpacing: 9.5 * 0.14 }}>Også beslægtet</Kicker>
             {rel.lines.slice(1).map((l) => (
-              <View key={l.lcaId} style={styles.alsoRow}>
+              <Pressable key={l.lcaId} accessibilityRole="button" accessibilityState={{ selected: vej === l }} accessibilityHint="Viser trinene ad denne vej"
+                onPress={() => setValgtVej(vej === l ? null : { par, lcaId: l.lcaId })} style={[styles.alsoRow, vej === l && styles.alsoRowValgt]}>
                 <Serif size={14} style={{ flex: 1, lineHeight: 16 }}>{l.label}</Serif>
                 {l.usikker ? <Mono size={8} color={Colors.bordeaux} style={{ flexShrink: 0, textTransform: 'uppercase', letterSpacing: 0.5 }}>{konfTekst(l.weakestKonfidens)}</Mono> : null}
                 <Body size={11} color={Colors.inkMuted} style={{ flexShrink: 0 }}>via {l.aner.join(' · ')}</Body>
-              </View>
+              </Pressable>
             ))}
           </View>
         ) : null}
 
         {/* Trin for trin */}
-        {rel && rel.steps.length ? (
+        {trin.length ? (
           <View style={{ marginTop: 20 }}>
             <Kicker size={9.5} style={{ marginBottom: 4, letterSpacing: 9.5 * 0.14 }}>Forbindelsen, trin for trin</Kicker>
-            {rel.steps.map((s, i) => {
-              const linkKonf = i < rel.steps.length - 1 ? konfTekst(rel.steps[i + 1]?.edgeKonfidens) : '';
+            {vej ? (
+              <Pressable accessibilityRole="button" onPress={() => setValgtVej(null)} style={{ minHeight: 44, justifyContent: 'center' }}>
+                <Body size={12.5} color={Colors.bordeaux}>{vej.label} via {vej.aner.join(' · ')}. Vis den nærmeste vej igen</Body>
+              </Pressable>
+            ) : null}
+            {trin.map((s, i) => {
+              const linkKonf = i < trin.length - 1 ? konfTekst(trin[i + 1]?.edgeKonfidens) : '';
               return (
                 <View key={`${s.id}-${i}`}>
                   <View style={styles.stepRow}>
                     <View style={styles.dotCol}>
                       <View style={[styles.dot, { backgroundColor: s.isLca ? Colors.gold : Colors.bordeaux, borderColor: s.isLca ? Colors.gold : 'rgba(136,26,51,0.25)' }]} />
                     </View>
-                    <View style={[styles.stepCard, s.isLca ? styles.stepCardLca : styles.stepCardNormal]}>
+                    <Pressable accessibilityRole="link" onPress={() => router.push(`/person/${s.id}`)} style={[styles.stepCard, s.isLca ? styles.stepCardLca : styles.stepCardNormal]}>
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Serif size={17} style={{ lineHeight: 18 }}>{s.name}</Serif>
                         {s.years ? <Mono size={9.5} color={Colors.inkMuted} style={{ marginTop: 2 }}>{s.years}</Mono> : null}
                       </View>
                       {s.isLca ? <Mono size={8} color={Colors.goldInk} style={{ letterSpacing: 0.6, textTransform: 'uppercase' }}>Fælles ane</Mono> : null}
-                    </View>
+                    </Pressable>
                   </View>
-                  {i < rel.steps.length - 1 ? (
+                  {i < trin.length - 1 ? (
                     <View style={styles.stepLink}>
                       <View style={styles.stepArrow} />
-                      {trinLed(rel.steps, i + 1) ? (
-                        <Body size={12} color={Colors.inkSecondary} style={{ flexShrink: 1 }}>{trinLed(rel.steps, i + 1)}</Body>
+                      {trinLed(trin, i + 1) ? (
+                        <Body size={12} color={Colors.inkSecondary} style={{ flexShrink: 1 }}>{trinLed(trin, i + 1)}</Body>
                       ) : null}
                       {linkKonf ? (
                         <Mono size={8} color={Colors.bordeaux} style={{ textTransform: 'uppercase', letterSpacing: 0.5 }}>{linkKonf} led</Mono>
@@ -235,7 +247,8 @@ const styles = StyleSheet.create({
   result: { marginTop: 18, backgroundColor: Colors.surfaceInverse, borderRadius: 14, paddingVertical: 18, paddingHorizontal: 18, alignItems: 'center' },
   resultEmpty: { marginTop: 18, backgroundColor: Colors.surfaceRaised, borderRadius: 14, padding: 18, alignItems: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light },
   alsoBox: { marginTop: 14, backgroundColor: Colors.surfaceRaised, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: Border.light },
-  alsoRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 5 },
+  alsoRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 5, minHeight: 44 },
+  alsoRowValgt: { backgroundColor: Colors.bordeauxTint, borderRadius: 8, paddingHorizontal: 8, marginHorizontal: -8 },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 3 },
   dotCol: { width: 26, alignItems: 'center' },
   dot: { width: 11, height: 11, borderRadius: Radius.round, borderWidth: 2 },

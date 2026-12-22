@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  FlatList, type ListRenderItem, Pressable, RefreshControl, ScrollView, StyleSheet, View,
+  AppState, FlatList, type ListRenderItem, Pressable, RefreshControl, ScrollView, StyleSheet, View,
   type ListViewToken,
 } from 'react-native';
 import { SignedImage } from '../../components/SignedImage';
@@ -97,9 +97,19 @@ export default function HomeScreen() {
 
   // Seed + dagsdato: dagsdatoen hentes ét sted (injicerbar via feedSession.ts); seedet er
   // sessions-lokalt og skifter kun ved mount eller eksplicit pull-to-refresh (§5.2).
-  const today = useMemo(() => todayISO(), []);
+  const [today, setToday] = useState(() => todayISO());
   const [seed, setSeed] = useState(() => newSeed(today));
   const [refreshing, setRefreshing] = useState(false);
+  // Har appen ligget åben natten over, skal »På denne dag« følge med, når den kommer frem igen (#820, lav 6).
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (tilstand) => {
+      const nu = todayISO();
+      if (tilstand !== 'active' || nu === today) return;
+      setToday(nu);
+      setSeed(newSeed(nu));
+    });
+    return () => sub.remove();
+  }, [today]);
 
   // Første uddeling venter højst FEED_FOERSTE_UDDELING_FRIST_MS på biografierne (spejl af web bfef23bb): de tager
   // ~10 s i prod efter modellen, og læseren må ikke stirre på en tom forside så længe. Fristen regnes fra, at
@@ -223,9 +233,11 @@ export default function HomeScreen() {
       hydrationVersion: bookmarkHydrationVersion,
       ids: [...bookmarkedIdSet],
     });
-    setSeed(newSeed(today));
+    const nu = todayISO();
+    setToday(nu);
+    setSeed(newSeed(nu));
     void useStore.getState().genhentVaaben({ tving: true }); // slægternes mærker følger redaktionen uden genstart
-  }, [today, bookmarkOwnerId, bookmarkHydrationVersion, bookmarkedIdSet]);
+  }, [bookmarkOwnerId, bookmarkHydrationVersion, bookmarkedIdSet]);
 
   const openCard = useCallback(
     (card: FeedCard) => {

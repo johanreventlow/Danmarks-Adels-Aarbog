@@ -1,11 +1,12 @@
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import { buildModel, type AppPerson, type Db, type Model } from '@daa/core';
 import RelateScreen from '../../app/slaegtskab';
 import { useStore } from '../../store/useStore';
 
 let mockParams: { a?: string; b?: string } = {};
-jest.mock('expo-router', () => ({ useLocalSearchParams: () => mockParams, useFocusEffect: (f: () => void) => jest.requireActual('react').useEffect(f, [f]) }));
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }), useLocalSearchParams: () => mockParams, useFocusEffect: (f: () => void) => jest.requireActual('react').useEffect(f, [f]) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('../TopBar', () => ({ TopBar: () => null }));
 jest.mock('../PersonPicker', () => ({ PersonPicker: () => null }));
@@ -93,4 +94,24 @@ it('åbnet fra et link siges kun linkets svar, ikke det forrige pars (R38-30)', 
     expect(sig).toHaveBeenCalledTimes(1);
     expect(sig.mock.calls[0][0]).toContain('Frede Opdigtet');
   } finally { mockParams = {}; sig.mockRestore(); }
+});
+
+it('en anden vej kan vælges, og trinene åbner personerne (#820, lav 10)', () => {
+  // Anna og Bent er halvsøskende gennem Frede og fjernere beslægtet gennem Gerda, som er mor til begges mødre.
+  const m = buildModel({
+    persons: [...personer, P('M', 'Marie Prøvemor'), P('N', 'Nora Prøvemor'), P('G', 'Gerda Opdigtet')], unions: [],
+    parentChild: [
+      { child: 'A', parent: 'F', union: 'u1' }, { child: 'B', parent: 'F', union: 'u2' },
+      { child: 'A', parent: 'M', union: 'u1' }, { child: 'B', parent: 'N', union: 'u2' },
+      { child: 'M', parent: 'G', union: 'u3' }, { child: 'N', parent: 'G', union: 'u3' },
+    ],
+  });
+  vis(m);
+  expect(screen.queryByText('Marie Prøvemor')).toBeNull();
+  fireEvent.press(screen.getByRole('button', { name: /via Gerda Opdigtet/ }));
+  fireEvent.press(screen.getByRole('link', { name: /Marie Prøvemor/ }));
+  expect(mockPush).toHaveBeenCalledWith('/person/M');
+  fireEvent.press(screen.getByRole('button', { name: /Vis den nærmeste vej igen/ }));
+  expect(screen.queryByText('Marie Prøvemor')).toBeNull();
+  expect(screen.getByRole('link', { name: /Frede Opdigtet/ })).toBeOnTheScreen();
 });

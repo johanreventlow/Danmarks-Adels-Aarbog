@@ -726,3 +726,12 @@ test('i fokus-tilstand står listerækken for en vielse som én vielse (seglet t
   fireEvent.press(screen.getByRole('button', { name: /Liv Prøvesen/ }));
   expect(screen.getByRole('button', { name: /Prøvekapel/ })).toHaveTextContent('PrøvekapelSted · 1 vielse');
 });
+
+test('Android: Tilbage rydder en søgning, der er skrevet i et allerede åbnet felt (#820, lav 18)', () => {
+  const back = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove: jest.fn() });
+  visSoegning();
+  fireEvent(soegefelt(), 'focus');
+  soegEfter('con');
+  act(() => expect(back.mock.lastCall![1]({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true));
+  expect(soegefelt()).toHaveDisplayValue('');
+});
