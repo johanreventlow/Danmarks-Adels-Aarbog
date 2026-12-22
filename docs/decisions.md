@@ -14,6 +14,11 @@ historien (23503).
   samme sæt (og ikke genindsat). Det kan kun en kaskade gøre, og de hændelser fejlede altid før.
 - **Fast liste med vagt:** seks fremmednøgler, også `fact_stedform.fact_id`, som havde samme fejl. Verify-enheden `fortryd-kaskade`
   bliver rød, hvis databasen får en ny kaskade mellem to loggede tabeller, som ikke er på listen.
+- **»Fortryd alligevel« (force) giver kun historien dens link igen.** Er historien siden arkiveret, gjort privat eller rettet,
+  består det, og er den slettet, kommer den ikke tilbage sammen med forbindelsen.
+- **Kendte rester:** fortrydes selve sletningen af en publiceret historie, bliver den publiceret igen, også hvis den i ren tekst
+  nævner en person, der siden er slettet helt (samme hul som #783; links afvises). Ændrer én og samme SQL-sætning både forælderen
+  og historien, afvises fortrydelsen som før; ingen skriver gør det.
 - **Målt i prod 22/12:** 0 minihistorier og 0 ramte ændringssæt.
 
 ## BESLUTTET: datoer i faktafelterne skrives ens ved visning; databasen beholder kildens ordlyd (2026-12-22)
