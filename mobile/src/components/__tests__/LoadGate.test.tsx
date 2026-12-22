@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Text } from 'react-native';
+import { AccessibilityInfo, Platform, Text } from 'react-native';
 import { useStore } from '../../store/useStore';
 import { LoadGate } from '../LoadGate';
 
@@ -37,3 +37,41 @@ test('kopien får et banner uden dato, når tidsstemplet mangler', () => {
 
   expect(screen.getByText('Viser gemte data · kunne ikke hente nyt')).toBeOnTheScreen();
 });
+
+const UFULDSTAENDIG = 'Nogle oplysninger kunne ikke hentes, så der kan mangle noget. Luk appen helt, og åbn den igen for at prøve igen.';
+
+test('ufuldstændige live-data får en besked, der læses op, ikke afkortes og ikke har en knap', () => {
+  useStore.setState({ status: 'ready', source: 'live', ufuldstaendig: false });
+  render(<LoadGate><Text>Prøveindhold</Text></LoadGate>);
+  expect(screen.queryByText(UFULDSTAENDIG)).toBeNull();
+
+  act(() => useStore.setState({ ufuldstaendig: true }));
+  const tekst = screen.getByText(UFULDSTAENDIG);
+  expect(tekst.props.numberOfLines).toBeUndefined();
+  expect(screen.getByRole('alert')).toBeOnTheScreen();
+  expect(screen.getByRole('alert').props.accessibilityLiveRegion).toBe('polite');
+  expect(screen.getByText('Prøveindhold')).toBeOnTheScreen();
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+test.each(['cache', 'seed'] as const)('ingen besked om ufuldstændige data ved %s', (source) => {
+  useStore.setState({ status: 'ready', source, ufuldstaendig: true });
+  render(<LoadGate><Text>Prøveindhold</Text></LoadGate>);
+  expect(screen.queryByText(UFULDSTAENDIG)).toBeNull();
+});
+
+test.each([['ios', 1], ['android', 0]] as const)(
+  'VoiceOver (%s): beskeden læses højst én gang, når den dukker op, uanset antal skærme', (os, antal) => {
+    jest.replaceProperty(Platform, 'OS', os);
+    const laes = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+    laes.mockClear();
+    useStore.setState({ status: 'ready', source: 'live', ufuldstaendig: false });
+    render(<><LoadGate><Text>Et</Text></LoadGate><LoadGate><Text>To</Text></LoadGate></>);
+    expect(laes).not.toHaveBeenCalled();
+
+    act(() => useStore.setState({ ufuldstaendig: true }));
+    act(() => useStore.setState({ query: 'uvedkommende ændring' }));
+    expect(laes).toHaveBeenCalledTimes(antal);
+    if (antal) expect(laes).toHaveBeenCalledWith(UFULDSTAENDIG, { queue: true });
+    jest.restoreAllMocks();
+  });

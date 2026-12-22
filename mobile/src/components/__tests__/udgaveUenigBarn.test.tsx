@@ -84,6 +84,13 @@ describe('udgaverne er uenige om moderen', () => {
     expect(screen.getByText('formodet')).toBeTruthy();
   });
 
+  it('personskærmen viser beskeden om ufuldstændige data én gang (#444)', async () => {
+    useStore.setState({ model, status: 'ready', source: 'live', ufuldstaendig: true });
+    await render(<PersonSkaerm />);
+    expect(screen.getAllByText(/^Nogle oplysninger kunne ikke hentes/)).toHaveLength(1);
+    useStore.setState({ ufuldstaendig: false });
+  });
+
   it('personskærmen: barnet har mærket og udgavernes udsagn under begge ægteskaber', async () => {
     useStore.setState({ model });
     await render(<PersonSkaerm />);

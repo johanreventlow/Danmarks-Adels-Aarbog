@@ -158,6 +158,12 @@ function soegEfter(q: string) {
   fireEvent.changeText(soegefelt(), q);
 }
 
+test('kortet viser beskeden om ufuldstændige data én gang (#444)', () => {
+  useStore.setState({ ufuldstaendig: true });
+  render(<KortSkaerm fane />);
+  expect(screen.getAllByText(/^Nogle oplysninger kunne ikke hentes/)).toHaveLength(1);
+});
+
 test.each([true, false])('har søgefelt og piller i trækzonen og viser personens steder (fane=%s)', (fane) => {
   visSoegning(fane);
   const traekomraade = within(screen.getByTestId('arkets-trækområde'));

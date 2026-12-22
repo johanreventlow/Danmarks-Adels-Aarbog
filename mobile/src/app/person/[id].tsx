@@ -19,6 +19,7 @@ import { Lightbox } from '../../components/Lightbox';
 import { NarrativRenderer } from '../../components/NarrativRenderer';
 import { StripedPlaceholder } from '../../components/StripedPlaceholder';
 import { TopBar } from '../../components/TopBar';
+import { UfuldstaendigBesked } from '../../components/UfuldstaendigBesked';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '../../components/Typography';
 import {
   byggFokusRaekker, byggStatuslinje, familieIderForPerson, fmtSkilt, foedtISlaegten, parSkilsmisse, skilsmisseNoterPrAegtefaelle, fejlpostSpejl, konfTekst, kunIAeldreTekst, lifeJourney, slaegtskabsKontekst, vielseVisningPrAegtefaelle, uenigOmForaelder,
@@ -145,6 +146,7 @@ export default function PersonScreen() {
     return (
       <View style={{ flex: 1 }}>
         <TopBar title="Person" />
+        <UfuldstaendigBesked />
         <View style={{ padding: 24 }}>
           <Body color={Colors.inkMuted}>Personen blev ikke fundet.</Body>
         </View>
@@ -210,6 +212,7 @@ export default function PersonScreen() {
   return (
     <View style={{ flex: 1 }}>
       <TopBar title={person.name} />
+      <UfuldstaendigBesked />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 28 }}>
         {/* Header: portræt + navn + badges */}
         <View style={styles.header}>
