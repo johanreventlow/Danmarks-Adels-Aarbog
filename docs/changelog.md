@@ -7,15 +7,16 @@ Ingen databaseændring. Kommer på web, når PR'en er merget. Mobilen følger i 
 - **Ændringer gemmes med det samme.** »Øvetilstand« er nu noget, redaktøren selv slår til; før var den slået til fra
   start.
 - **Fortryd lige efter:** kvitteringen nederst har »Fortryd« og »Se historik«. Det gælder også et slettet sted.
-- **Historikken er til at læse:** personer, familier, godser, slægter, våben og billeder viser, hvem der ændrede hvad, i
-  almindeligt dansk, med »Fortryd«, hvor det kan lade sig gøre. Kortredaktøren bruger den samme kvittering som resten.
-- **Ændret af en anden:** har en anden redaktør rettet stedet eller godset imens, siger siden det, og det indtastede bliver
-  stående.
-- **Går svaret tabt,** slår siden selv op, om ændringen blev gemt, i stedet for at kalde den en fejl.
+- **Historikken er til at læse:** personer, familier, godser, steder, slægter og linjer, våben, billeder og en ny kilde
+  viser, hvem der ændrede hvad, i almindeligt dansk, med »Fortryd«, hvor det kan lade sig gøre. Kortredaktøren bruger den samme kvittering som resten.
+- **Ændret af en anden:** har en anden redaktør imens flyttet stedets punkt (eller ændret dets sikkerhed eller Wikidata-id)
+  eller rettet godsets navn eller art, siger siden det, og det indtastede bliver stående. Andre felter har ikke den vagt.
+- **Går svaret tabt,** slår siden for de fleste ændringer selv op, om ændringen blev gemt, i stedet for at kalde den en
+  fejl.
 - **Egne ejerforhold** viser »Tilføjet af redaktionen« med kilde og kan trækkes tilbage. Bogens udsagn kan fortsat ikke
   slettes.
-- **Prøvet** med browsertest mod en efterlignet database. Prøven mod den rigtige database gør projektejeren på PR'ens
-  testudgave før merge.
+- **Prøvet** med browsertest mod en efterlignet database. Prøven mod den rigtige database gør projektejeren på en
+  prøveudgave (`preview/`-gren) før merge.
 
 ## 2026-12-22 — Sletninger, der også rørte en minihistorie, kan fortrydes (#784)
 

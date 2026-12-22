@@ -628,7 +628,7 @@ grøn CI og en generalprøve, efter `docs/runbooks/2026-12-21-redaktion-etape1-d
   blokkens funktioner står i anon-listen (13 kendte).
 - **Afgjort 2026-12-22 (web-delen af #552):** `handling_flere_poster` 16 (gamle sæt, der ligner én handling, men rører mere end
   fem poster) og `handling_faa_poster_sted_flyt_fakta` 19 (to til fem poster) får »Fortryd«, men altid med et spørgsmål, der
-  nævner alle berørte poster og antallet. De syv i `bogens_uden_for_spaerring` får ingen slette-knap (`docs/decisions.md`
+  nævner de berørte personer, godser, steder, organisationer og billeder og antallet af dem (andre posttyper nævnes ikke). De syv i `bogens_uden_for_spaerring` får ingen slette-knap (`docs/decisions.md`
   2026-12-22).
 - **Efter blokken** må `tools/7b-l1b-ddl/koer-blok.zsh` og dens `fortryd-ddl` ikke køres mere: de kender ikke de ændrede
   `red_publicer_udgave` og `person_purge_undtagelser`.

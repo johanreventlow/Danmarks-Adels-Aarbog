@@ -95,9 +95,10 @@ CI-kørsel, og du begynder forfra.
 (`enable_nestloop`, `enable_mergejoin`, `enable_memoize`, `jit`). De er valgt ud fra opdigtede data. Tallene fra din kopi afgør, om de
 også passer til de rigtige: er alle medianer under 700 ms, bliver de stående. Er en af dem over, er de det første, der skal ses på.
 
-**Står der `BEMÆRK E1_TAL`:** du kan godt udrulle PR 2. Notér tallene, og vis dem. De skal afgøres, **før PR 3** bygges færdig:
+**Står der `BEMÆRK E1_TAL`:** du kan godt udrulle PR 2. Notér tallene, og vis dem. (For de to
+`handling_`-tal er det afgjort 2026-12-22, `docs/decisions.md`.) De handler om:
 - `handling_flere_poster` og `handling_faa_poster_…`: nogle gamle, samlede ændringer ligner én enkelt handling. PR 3 skal have en
-  »Fortryd«-knap på enkelte handlinger, og den må ikke dukke op på en stor oprydning. Det skal afgøres, om de sæt skal undtages.
+  »Fortryd«-knap på enkelte handlinger. De sæt får knappen, men altid med et spørgsmål først.
 - `uden_subjekt_ufundet`: nogle ændringer kan ikke findes under nogen post, så historikken ville mangle dem.
 
 **Når du har noteret tallene, sletter du kopien.** Den rummer oplysninger om nulevende, og der ligger allerede ni ældre prod-kopier i

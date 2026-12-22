@@ -10,14 +10,16 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 **Hvornår redaktøren får »Fortryd«**
 
 - **Gamle samlede ændringer, der rører flere poster** (16 + 19 i prod), får »Fortryd«, hvis de har en kendt handling, men
-  altid med et spørgsmål, der nævner alle berørte poster og antallet. Ændringer uden kendt handling får aldrig knappen. En
-  ændring fortrydes altid helt, og der er intet loft over antallet: et loft ville også ramme en ny, lovlig flytning af mange
-  oplysninger.
+  altid med et spørgsmål først. Spørgsmålet nævner de berørte **personer, godser, steder, organisationer og billeder** og
+  antallet af dem; familier, slægter, linjer, våben og kilder hverken nævnes eller tælles. Ændringer uden kendt handling får
+  aldrig knappen. **Undtagelsen er udgivet og tilbagetrukket tekst:** den har ingen kendt handling, men sin egen fortrydelse,
+  når databasen giver lov til den (`kan_fortrydes`). En ændring fortrydes altid helt, og der er intet loft over antallet: et
+  loft ville også ramme en ny, lovlig flytning af mange oplysninger.
 - **De syv bogforbindelser uden for spærringen** (`henviser_til` 4, `fejlpost_af` 2, `gren_af` 1) får ingen slette-knap
   noget sted. Databasen ændres ikke.
 - **Kun handlinger, som en SQL-test har fortrudt, får knappen** (`tests/sql/test-tillid-historik.sql`; drifttesten holder
   listen i `packages/core/src/fortrydelse.ts` i trit). Det gælder også »Slet sted« (`red_slet_sted`), som derfor kan
-  fortrydes fra kvitteringen.
+  fortrydes fra kvitteringen. Tekstpublicering har sin egen fortrydelse og står uden for listen (se ovenfor).
 - **Løftet i spørgsmålet før en handling er forsigtigt.** En handling, der aldrig kan fortrydes, siger »Kan ikke
   fortrydes.«, også når den ellers kunne siges at være »normalt« fortrydelig; en handling, koden ikke kender, siger »Kan
   ikke fortrydes herfra.« To spørgsmål i »Sammenlign udgaver« henviser til historikken på personens side, fordi ændringen
@@ -31,13 +33,15 @@ Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 - Har ændringen ingen post at gå til (fx et slettet sted), er knappen i kvitteringen den eneste vej tilbage. Derfor prøves
   opslaget én gang til, hvis det fejler, og derefter står der »Prøv igen«. En fortrydelse i øvetilstand erstatter heller
   ikke den kvittering.
-- **Et svar, der ikke er kommet efter 30 sekunder,** behandles som tabt: der slås op, om ændringen blev gemt. Kaldet
-  afbrydes ikke.
+- **Et svar, der ikke er kommet efter 30 sekunder,** behandles som tabt: for de fleste ændringer slås der op, om den blev
+  gemt. Kaldet afbrydes ikke. Undtaget er handlinger i flere trin (upload, erstat fil, udrensning og tekstpublicering med
+  dens fortrydelse), hvor redaktøren bedes se efter selv, og fuld personsletning, som har sin egen fejlhåndtering uden
+  opslag.
 - **Ved logout midt i en handling** står der kun »Ændringen er ikke gemt«, når intet skrivekald er sendt; ellers »Se efter,
   om ændringen er gemt«.
 - En publicering uden linjer hedder »Publicerede N personer«, og en tekst, der er taget ned, kaldes aldrig publiceret.
-- En fortrydelse udført et andet sted end i selve dialogen lukker altid »Læg sammen« (der spørges først, hvis noget er
-  udfyldt). Retningen regnes aldrig om i en åben dialog.
+- På Steder lukker enhver fortrydelse fra kvitteringen dialogen »Læg sammen« (der spørges først, hvis noget er udfyldt).
+  Retningen regnes aldrig om i en åben dialog.
 - Kontakten i topbjælken hedder altid »Øvetilstand«; om den er slået til, ses på dens udseende og på båndet under bjælken.
   Redaktøren starter med den slået fra.
 
