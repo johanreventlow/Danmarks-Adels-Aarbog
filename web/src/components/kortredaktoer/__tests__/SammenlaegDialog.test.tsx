@@ -559,3 +559,16 @@ describe('Læg sammen gennem StedPlacering', () => {
 
 
 });
+
+it('lukkes »Læg sammen« af en fortrydelse, der ikke har spurgt, vises den tabte tekst, og intet sendes', async () => {
+  const fortryd = vi.fn<() => Promise<FortrydUdfald>>().mockResolvedValue('ok');
+  const side = (revision: number) => <StedSide role="redaktion" dryRun={false} fortryd={fortryd} aendringsRevision={revision} />;
+  const { rerender } = render(side(0));
+  await aabnFraListe();
+  fireEvent.change(detaljeFelt(), { target: { value: 'tårnet' } });
+  rerender(side(1));
+  expect(await screen.findByText('»Læg sammen« er lukket efter fortrydelsen. Åbn den igen for at se et nyt forslag.')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText(/Dialogen blev lukket/).textContent).toContain('tårnet');
+  expect(submitChange).not.toHaveBeenCalled();
+});

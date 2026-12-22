@@ -518,7 +518,7 @@ describe('Steders kvittering', () => {
     expect(screen.getByRole('dialog', { name: /^Læg ›/ }).textContent).toBe(tekst);
   });
 
-  test('en urørt »Læg sammen« (målet givet ved åbningen) lukkes uden spørgsmål', async () => {
+  test('en urørt »Læg sammen« lukkes uden spørgsmål', async () => {
     eget = { ...eget, handling: 'sted_flyt_fakta' };
     await vis();
     await placer('Eksempelrup');
