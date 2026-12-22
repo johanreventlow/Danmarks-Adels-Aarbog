@@ -5483,6 +5483,45 @@ BEGIN
     AND strpos(concat(foer,efter),'enke efter ANDERS')>0)=2,'advarslen passer: teksten overlever sletningen');
 END $t$;
 SELECT pg_temp.nl_afvist('SELECT public.red_person_navn_i_log(purge_test.id(''P''))','PURGE_FINDES_IKKE','en slettet person') \g /dev/null
+-- Opus-review: slægtsnavnet står for det meste ikke i visning_navn (bogens navn) men i visning_efternavn/visning_fuldt_navn, og
+-- fødenavn er kun et slægtsnavn. B er født i linjen (kun fornavne i navnet), C er gift ind med et fødenavn på to ord.
+BEGIN;
+DO $t$
+DECLARE v_a bigint:=purge_test.id('tredje'); v_b bigint; v_c bigint; v_l bigint; v_b_navn bigint; v jsonb;
+BEGIN
+  PERFORM purge_test.nyt();
+  INSERT INTO public.person(koen) VALUES ('ukendt') RETURNING id INTO v_b;
+  INSERT INTO public.person(koen) VALUES ('ukendt') RETURNING id INTO v_c;
+  PERFORM public.red_opret_fakta('person',v_b,'navn','Conrad Ditmar Testus');
+  PERFORM public.red_opret_fakta('person',v_c,'navn','Anna Birthe Prøve');
+  PERFORM public.red_opret_fakta('person',v_c,'fødenavn','von Eksempelgren');
+  UPDATE public.person SET visning_efternavn='Prøveslægt',visning_fuldt_navn='Conrad Ditmar Testus Prøveslægt' WHERE id=v_b;
+  PERFORM public.red_opret_story('person',v_a,'Enke efter Conrad Prøveslægt. Nabo til Conrad Ditmar Testus Prøveslægt.',p_titel=>'B');
+  PERFORM public.red_opret_story('person',v_a,'Kendte Anna Birthe von Eksempelgren.',p_titel=>'C');
+  PERFORM public.red_opret_story('person',v_a,'Kendte Peter von Eksempelgren og Conrad Andetnavn.',p_titel=>'D');
+  -- Indlejret JSON hos en anden: linjeskiftet står som \n inde i objektet.
+  PERFORM purge_test.hist_event(purge_test.saet(),900001,'import_korrektion','INSERT',NULL,
+    jsonb_build_object('id',1,'import_key','x','record_key','y','importeret',jsonb_build_object('value',E'enke efter "Conrad\nPrøveslægt"')));
+  v:=public.red_person_navn_i_log(v_b);
+  PERFORM pg_temp.nl_assert((v->>'soegt')::boolean AND v->'navne' ?& ARRAY['Conrad Ditmar Testus Prøveslægt','Conrad Prøveslægt'],'B''s navne med slægtsnavn');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Enke efter Conrad Prøveslægt')=1,'B med slægtsnavn');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Andetnavn')=0,'fornavnet alene er ikke et fund');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'import_korrektion','importeret','Conrad Prøveslægt')=1,'indlejret JSON med linjeskift');
+  v:=public.red_person_navn_i_log(v_c);
+  PERFORM pg_temp.nl_assert(v->'navne' ?& ARRAY['Anna Birthe Prøve','Anna Birthe von Eksempelgren','Anna von Eksempelgren'] AND NOT v->'navne' ? 'von Eksempelgren',
+    'C''s fødenavn kun sammen med fornavnet');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Anna Birthe von Eksempelgren')=1,'C med fødenavn');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Peter')=0,'en anden med samme fødenavn er ikke et fund');
+  -- Ét fornavn og et slægtsnavn: der søges.
+  SELECT a.id INTO STRICT v_b_navn FROM public.fact f JOIN public.assertion a ON a.target_type='fact' AND a.target_id=f.id
+   WHERE f.subjekt_type='person' AND f.subjekt_id=v_b AND f.faktatype='navn';
+  UPDATE public.person SET visning_navn='Conrad',visning_fuldt_navn='Conrad Prøveslægt' WHERE id=v_b;
+  UPDATE public.assertion SET vaerdi_tekst='Conrad' WHERE id=v_b_navn;
+  PERFORM pg_temp.nl_assert((public.red_person_navn_i_log(v_b)->>'soegt')::boolean,'ét fornavn + slægtsnavn');
+  UPDATE public.person SET visning_navn='Anders',visning_fuldt_navn='Anders Prøveslægt' WHERE id=v_a;
+  PERFORM pg_temp.nl_assert(public.red_person_navn_i_log(v_b) @> '{"fund": [{"tabel": "story", "subjekt_navn": "Anders Prøveslægt"}]}','den anden persons fulde navn');
+END $t$;
+ROLLBACK;
 -- Uden et navn på mindst to ord kan der ikke søges; det må ikke ligne »ingen fund«.
 BEGIN;
 INSERT INTO public.person(koen) VALUES ('ukendt') RETURNING id AS nl_uden \gset
