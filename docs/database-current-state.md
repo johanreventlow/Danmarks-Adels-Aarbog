@@ -529,6 +529,25 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 104. Slet et ubrugt sted: blokken `steder-slet` — LIVE i prod (2026-12-22)
+
+Kørt med `psql -X -1` over session pooleren efter grøn CI på `0c2744f9` (PR #777, #746), en lokal generalprøve og projektejerens ja.
+Kun den navngivne blok (181 linjer, SHA-256 `31af0ba9…89fa`) og verify-enhederne `steder-slet` og `redaktion-etape1` i én transaktion.
+
+- **Ny funktion** `red_slet_sted(bigint) RETURNS jsonb`: SECURITY DEFINER, `search_path=public`, ejer `postgres`. Sletter et sted, som
+  intet bruger, sammen med dets navneformer i ét ændringssæt, der kan fortrydes. Ellers `PLACE_HAR_HENVISNINGER`.
+- **Erstattet (én):** `private.historik_handling_regel()` har fået en række for `red_slet_sted` (md5 af definitionen `792ab8d6…` →
+  `8a8110b5…`).
+- **Backup:** `~/.private/steder-slet/daa-prod-20261222060526-foer-steder-slet.dump` (22 610 183 B, sha `1e6fa016…199f949`). Intet var
+  gemt mellem backup og deploy (seneste ændringssæt 9901, hændelse 40257).
+- **Generalprøve** på en lokal kopi af backuppen (restore: 8 fejl, ingen i `public` eller `private`): begge verify-enheder grønne;
+  tilbagerulningen gav prods tidligere regel igen (samme md5). Kopien er slettet.
+- **Efterkontrol i prod:** begge verify-enheder grønne. ACL `{postgres=X/postgres,authenticated=X/postgres}`; anon og `service_role` har
+  ikke EXECUTE. Ingen nye ændringssæt (seneste stadig 9901), 987 steder. Security advisors: kun +1
+  `authenticated_security_definer_function_executable` (231 → 232, den nye funktion); øvrige uændrede (77 INFO, 13 anon-WARN, 1 auth-WARN).
+- **Tilbagerulning:** `DROP FUNCTION public.red_slet_sted(bigint);` og `private.historik_handling_regel()` med sin REVOKE fra
+  `git show 686f65c1:schema.sql`. Etape 1's fortryd-runbook (§101) afviser nu at køre, fordi reglens md5 er ændret. Det er tilsigtet.
+
 ## 103. Fortryd: lineær D-9-kontrol (#694): blokken `fortryd-d9-694` — LIVE i prod (2026-12-22)
 
 Projektejeren kørte blokken i egen shell med `tools/fortryd-d9-694-ddl/koer-blok.zsh` fra en separat worktree af

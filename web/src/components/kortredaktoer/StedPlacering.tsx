@@ -8,6 +8,7 @@ import { aendringTekst, tekniskKald } from '../../data/aendringTekst';
 import { oversaetFejl, strukturFejl, submitChange, type Change, type StrukturFejl } from '../../data/redaktionWrite';
 import { fetchHistorik, type HistPost } from '../../data/historik';
 import { forladSikkert, ugemteFormularer, ugemteLinjer, useMeldGemt } from '../../data/ugemt';
+import { bekraeftUgemt, spoergKunForRedaktionen, useBekraeft } from '../BekraeftDialog';
 import { HistorikPanel, type FortrydUdfald } from '../HistorikPanel';
 import { type DryRunTekst, TekniskFold } from './Dialog';
 import { FlytDialog } from './FlytDialog';
@@ -20,7 +21,7 @@ import { StedBrug } from './StedBrug';
 import { placeringNoegle, StedDetalje, type GemInput } from './StedDetalje';
 import { byggRaekker, filtrerOgSorter, fjernKode, type Filter } from './kortRaekke';
 import { erRelativOrdlyd, mistaenkeligeNavn } from './stedNavneTjek';
-import { vaelgFortrydPost } from './stedRedaktion';
+import { sletHenvisningerTekst, stedErUbrugt, vaelgFortrydPost } from './stedRedaktion';
 
 const FILTRE: { key: Filter; label: string }[] = [
   { key: 'mangler', label: 'Mangler på kortet' },
@@ -35,6 +36,8 @@ const RELATIVT = 'Afklares med ›Flyt valgte til…‹';
 type StedSkriveUdfald = { ok: true; result: unknown } | { ok: false; fejl: StrukturFejl } | { ok: 'dryRun' };
 type KvitteringsInput = Pick<KvitteringData, 'maalId' | 'maalNavn' | 'visMaal'> & {
   efterLaes: (result: unknown) => Promise<string[]>;
+  /** Kvitteringen står, til næste skrivning, også når et andet sted vælges (et slettet sted har ingen anden fortrydvej). */
+  bevar?: boolean;
 };
 type StedDialog =
   | { art: 'opret' }
@@ -110,7 +113,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
   const [fejl, setFejl] = useState('');
   const [besked, setBesked] = useState('');
   const [revision, setRevision] = useState(0);
-  const [kvittering, setKvittering] = useState<(KvitteringData & { nummer: number }) | null>(null);
+  const [kvittering, setKvittering] = useState<(KvitteringData & { nummer: number; bevar?: boolean }) | null>(null);
   const kvitteringsNummer = useRef(0);
   const [dryRunVisning, setDryRunVisning] = useState<DryRunTekst | null>(null);
   const [aabenDialog, setAabenDialog] = useState<StedDialog | null>(null);
@@ -251,7 +254,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
       if (res.dryRun) {
         const visning: DryRunTekst = { saetning: `Øvetilstand: ville ${aendringTekst(change).villeGoere}. Intet er gemt.`, teknisk: tekniskKald(res.call) };
         setDryRunVisning(visning);
-        if (placering || change.art === 'retNavneformDetalje') setBesked(visning.saetning);
+        if (placering || change.art === 'retNavneformDetalje' || change.art === 'sletSted') setBesked(visning.saetning);
         return { ok: 'dryRun' };
       }
 
@@ -272,7 +275,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
         nyKvittering = { maalId: k.maalId, maalNavn: k.maalNavn, visMaal: k.visMaal, linjer, fortrydPost };
       }
       await genindlaesEfterAendring();
-      if (nyKvittering) setKvittering({ ...nyKvittering, nummer: ++kvitteringsNummer.current });
+      if (nyKvittering) setKvittering({ ...nyKvittering, nummer: ++kvitteringsNummer.current, bevar: k?.bevar });
       return { ok: true, result: res.result };
     });
     return operation ?? { ok: false, fejl: strukturFejl(new Error('En anden handling er i gang.')) };
@@ -362,7 +365,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
     if (noegle === valgtNu.current) skift(); else forladSikkert(skift, 'kort');
   };
   const vaelgRaekke = (noegle: string) => skiftTil(noegle, () => {
-    setKvittering(null);
+    setKvittering((k) => k?.bevar ? k : null);
     vaelg(noegle);
   });
   const vaelgSted = (id: string, saa?: () => void) => skiftTil(`sted:${id}`, () => {
@@ -379,6 +382,43 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
 
   const lukDialog = () => setAabenDialog(null);
   const sted = valgtRaekke?.kind === 'sted' ? valgtRaekke : null;
+  // »Slet sted« (#746): kun for et sted, kortlisten ikke kender brug af; serveren afviser, hvis andet bruger det.
+  const kanSlettes = sted !== null && liste !== null && stedErUbrugt(sted.id, liste);
+  const { spoerg, dialog: bekraeftDialog } = useBekraeft(valgt ?? '');
+  const spoergSlet = () => {
+    if (!sted) return;
+    const { id, navn } = sted;
+    const ugemt = ugemtPaaStedet(id);
+    // Et relativt sted kan ikke lægges sammen (RELATIVT), så dialogen henviser kun dertil for andre steder.
+    const relativ = sted.sub === 'relativ_henvisning' || erRelativOrdlyd(navn);
+    spoergKunForRedaktionen(role, spoerg, (_titel, tekst) => setFejl(tekst))({
+      titel: `Slet ${navn}?`,
+      tekst: (
+        <>
+          {relativ
+            ? 'Stedet slettes. Navnet gemmes ikke som skrivemåde.'
+            : 'Stedet og dets navneformer slettes. Navnet gemmes ikke som skrivemåde; skal det bevares, så brug ›Læg sammen…‹ i stedet.'}
+          {bekraeftUgemt(ugemt.linjer)}
+        </>
+      ),
+      knap: 'Slet sted',
+      farlig: true,
+      fortrydelse: 'Kan fortrydes fra kvitteringen bagefter.',
+      udfoer: async () => {
+        const svar = await skrivSted({ art: 'sletSted', subjektType: 'place', subjektId: id, placeId: id }, {
+          maalId: id, maalNavn: navn, visMaal: false, bevar: true,
+          efterLaes: async (r) => {
+            const n = Number((r as { navneformer?: unknown } | null)?.navneformer ?? 0);
+            return [n > 0 ? `Stedet er slettet med ${n} navneform${n === 1 ? '' : 'er'}.` : 'Stedet er slettet.'];
+          },
+        }, () => ugemt.noegler.forEach(meldGemt));
+        if (svar.ok === false) {
+          const { kode, besked } = svar.fejl;
+          setFejl(sletHenvisningerTekst(svar.fejl) ?? fjernKode(oversaetFejl(kode ? `${kode}: ${besked}` : besked)));
+        }
+      },
+    });
+  };
   const registerSted = sted ? register.get(sted.id) : undefined;
   const retGrund = sted?.laast ? LAAST : sted?.sub === 'relativ_henvisning' ? RELATIVT : undefined;
   const sammenlaegGrund = retGrund ?? (sted && erRelativOrdlyd(sted.navn) ? RELATIVT : undefined);
@@ -470,6 +510,9 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
                     <button type="button" style={chip(false)} title={retGrund} disabled={travl || !!retGrund || !registerSted} onClick={() => aabnDialog({ art: 'retNavn' })}>Ret navn…</button>
                     <button type="button" style={chip(false)} title={sammenlaegGrund} disabled={travl || !!sammenlaegGrund} onClick={() => aabnDialog({ art: 'sammenlaeg', maalId: null })}>Læg sammen…</button>
+                    {kanSlettes ? (
+                      <button type="button" style={chip(false)} title={sted.laast ? LAAST : undefined} disabled={travl || sted.laast} onClick={spoergSlet}>Slet sted…</button>
+                    ) : null}
                   </div>
                 ) : null}
               />
@@ -489,6 +532,7 @@ export function StedPlacering({ role, dryRun, fortryd, spaerre: deltSpaerre, ren
           </div>
         )}
       </div>
+      {bekraeftDialog}
       {aabenDialog?.art === 'opret' ? (
         <NytStedDialog register={register} typer={typer} korSted={korSted} dryRunTekst={dryRunVisning} advar={advar}
           onLuk={lukDialog} onFaerdig={(id, resultat) => {

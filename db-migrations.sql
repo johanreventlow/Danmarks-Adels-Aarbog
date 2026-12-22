@@ -18987,6 +18987,7 @@ DECLARE
     to_regprocedure('public.red_opret_sted(text,text,bigint)'),  -- steder-navneform, som ovenfor
     to_regprocedure('public.red_sammenlaeg_sted(bigint,bigint,text,boolean)'),  -- steder-navneform, som ovenfor
     to_regprocedure('public.red_flyt_fakta_sted(bigint[],bigint,text,text)'),  -- steder-navneform, som ovenfor
+    to_regprocedure('public.red_slet_sted(bigint)'),  -- steder-slet (#746), defineres i blokken steder-slet sidst i filen
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     to_regprocedure('public.red_saet_vaaben(text,bigint,bigint)'),  -- slaegtens-vaaben, defineres sidst
     to_regprocedure('public.red_saet_vaabenmaerke(bigint,bigint)'),  -- slaegtens-vaaben, defineres sidst
@@ -75927,3 +75928,185 @@ END $$;
 SET LOCAL lock_timeout TO DEFAULT;
 SET LOCAL statement_timeout TO DEFAULT;
 -- END fortryd-d9-694
+
+-- BEGIN steder-slet
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
+
+-- ===== steder-slet: slet et ubrugt sted (red_slet_sted, #746) =====
+-- Sletter sted p_id, når intet bruger det: alt i private.place_henvisninger ud over stedets egne navneformer, og ingen af
+-- formerne er koblet til et faktum. Ellers PLACE_HAR_HENVISNINGER med listen (kilde=antal) i DETAIL; redaktøren flytter
+-- det, der bruger stedet, eller lægger stedet sammen med et andet (red_sammenlaeg_sted gemmer navnet som navneform; en
+-- sletning gemmer intet). Stedets egne navneformer slettes med. Alle steder kan slettes, også relative henvisninger.
+-- Den udskudte trg_place_slet_i_brug bevidner ved commit, at intet committet peger på stedet; en henvisning, som en
+-- samtidig transaktion endnu ikke har committet, ser den ikke (samme hul som ved red_sammenlaeg_sted).
+-- Ét ændringssæt med egen operation red_slet_sted (subjekt det slettede sted), som red_fortryd_change_set kan fortryde:
+-- stedet og navneformerne genskabes. Egen operation, så historikken ikke læser sletningen som en sammenlægning (begge
+-- sletter et sted; private.historik_handling_regel har en række for den).
+-- Svar: {id, navneformer (antal slettede former)}.
+-- Låse: fortryd/slet-låsen delt → strukturlåsen (private.steder_struktur_laas) → stedet FOR UPDATE → formerne FOR UPDATE i
+-- id-orden.
+-- 7b: stedet og hver af formerne.
+-- Fejl: Kun redaktion; PLACE_UKENDT (P0002), PLACE_HAR_HENVISNINGER, PLACE_7B_LAAST (55000).
+CREATE OR REPLACE FUNCTION public.red_slet_sted(p_id bigint)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $red_slet_sted$
+DECLARE v_sted public.place%ROWTYPE; v_henv text; v_tabel text; v_pk jsonb; v_former int;
+BEGIN
+  IF current_rolle() <> 'redaktion' THEN RAISE EXCEPTION 'Kun redaktion'; END IF;
+  PERFORM private.steder_isolation_vagt('red_slet_sted');
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-fortryd-slet',0));
+  PERFORM private.steder_struktur_laas();
+  SELECT * INTO v_sted FROM public.place p WHERE p.id = p_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PLACE_UKENDT: sted % findes ikke', p_id USING ERRCODE = 'P0002';
+  END IF;
+  PERFORM 1 FROM public.place_navneform n WHERE n.place_id = p_id ORDER BY n.id FOR UPDATE;
+  SELECT string_agg(x.kilde || '=' || x.antal, ', ' ORDER BY x.kilde COLLATE "C") INTO v_henv
+    FROM (SELECT h.kilde, h.antal FROM private.place_henvisninger(p_id) h WHERE h.kilde <> 'place_navneform.place_id'
+          UNION ALL
+          SELECT 'fact_stedform.navneform_id', count(*) FROM public.fact_stedform s
+            JOIN public.place_navneform n ON n.id = s.navneform_id
+           WHERE n.place_id = p_id HAVING count(*) > 0) x;
+  IF v_henv IS NOT NULL THEN
+    RAISE EXCEPTION 'PLACE_HAR_HENVISNINGER: sted % bruges stadig (%)', p_id, v_henv
+      USING ERRCODE = '55000', DETAIL = v_henv, HINT = 'Flyt eller fjern det, der bruger stedet, først.';
+  END IF;
+  SELECT x.tabel, x.pk INTO v_tabel, v_pk
+    FROM (SELECT 'place'::text AS tabel, jsonb_build_object('id', p_id) AS pk, p_id AS ord
+          UNION ALL SELECT 'place_navneform', jsonb_build_object('id', n.id), n.id FROM public.place_navneform n
+                     WHERE n.place_id = p_id) x
+   WHERE private.kortred_7b_aaben(x.tabel, x.pk)
+   ORDER BY x.tabel, x.ord LIMIT 1;
+  IF v_tabel IS NOT NULL THEN
+    RAISE EXCEPTION 'PLACE_7B_LAAST: % % er skrevet af en 7b-import, hvis fortrydelsesvindue er åbent', v_tabel, v_pk USING ERRCODE = '55000';
+  END IF;
+
+  PERFORM begin_change_set('red_slet_sted', format('Slettede sted %s (%s)', p_id, coalesce(v_sted.navn, '(uden navn)')), 'place', p_id);
+  DELETE FROM public.place_navneform WHERE place_id = p_id;
+  GET DIAGNOSTICS v_former = ROW_COUNT;
+  DELETE FROM public.place WHERE id = p_id;
+  RETURN jsonb_build_object('id', p_id, 'navneformer', v_former);
+END
+$red_slet_sted$;
+REVOKE ALL ON FUNCTION public.red_slet_sted(bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.red_slet_sted(bigint) TO authenticated;
+-- ===== slut: steder-slet =====
+
+-- Hvilken handling et ændringssæt er: reglen som data (PR 2-planens »handling«-regel). Et sæt er handlingen på den første
+-- række (lavest prioritet) med sættets operation, hvor alle sættets hændelser ligger i tabeller, hvor kraever (»tabel:OP«) er
+-- blandt dem, og hvor hovedtabel højst er rørt maks gange (NULL = intet loft, kun publicering af personer og udgaver).
+-- tabeller er præcis de loggede tabeller, skriveren kan røre (testen måler dem med rigtige kald), så et sæt, der også rummer
+-- andet, ikke er en handling og ikke kan tilbydes som én fortrydelse. Undtagelsen er story og story_kilde ved sletning af en
+-- relation eller en fortælling: databasens kaskade (ON DELETE SET NULL/CASCADE) logges efter rækken, der udløste den, og sådan
+-- et sæt kan red_fortryd_change_set ikke genskabe (23503). Det er derfor ikke en handling. En slettet relativ henvisning
+-- (»sammesteds«) står som relativ_henvisning og ikke som place: kun flytning af fakta og red_slet_sted sletter dem.
+-- Loftet skiller én brugerhandling fra en ceremoni, der kalder samme skriver mange gange i ét sæt (begin_change_set genbruger
+-- transaktionens sæt; prod har 614 personers køn i ét sæt). maks er det, ét kald højst kan røre. hovedtabel er en tabel (dens
+-- forskellige rækker tælles). Kan rækkerne ikke skille ét kald fra to, er den i stedet »tabel:OP« (kun rækkerne med den
+-- operation: hver sammenlægning sletter ét sted hhv. opretter én sammenlagt_i) eller »tabel.ende« (forskellige værdier af
+-- ende_type/ende_id: et portrætskift rører to relationer, men én person).
+-- Personsletning, importer, ceremonier og narrative_record_* står ikke på listen.
+CREATE OR REPLACE FUNCTION private.historik_handling_regel()
+RETURNS TABLE(prioritet int, handling text, operation text, tabeller text[], kraever text, hovedtabel text, maks int)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, private AS $$
+BEGIN
+  RETURN QUERY
+  -- Delte operationer (hændelserne afgør, hvilken handling det var) og handlinger med mere end én række.
+  SELECT v.p, v.h, v.o, v.t, v.k, v.ht, v.m FROM (VALUES
+    (1, 'sted_sammenlaeg', 'steder', ARRAY['place','place_navneform','fact','fact_stedform','estate'], 'place:DELETE', 'place:DELETE', 1),
+    (2, 'sted_opret', 'steder', ARRAY['place'], 'place:INSERT', 'place', 1),
+    -- Ét kald flytter op til 200 fakta til ét sted. Står de der allerede, kobles de kun til én navneform på det.
+    (3, 'sted_flyt_fakta', 'steder', ARRAY['fact','fact_stedform','place_navneform','relativ_henvisning'], 'fact:UPDATE', 'fact.sted', 1),
+    (3, 'sted_flyt_fakta', 'steder', ARRAY['fact_stedform','place_navneform'], 'fact_stedform:INSERT', 'fact_stedform.navneform', 1),
+    (3, 'sted_flyt_fakta', 'steder', ARRAY['fact_stedform','place_navneform'], 'fact_stedform:UPDATE', 'fact_stedform.navneform', 1),
+    (4, 'sted_navneform_detalje', 'steder', ARRAY['place_navneform'], NULL, 'place_navneform', 1),
+    (5, 'sted_ret', 'steder', ARRAY['place','place_navneform'], 'place:UPDATE', 'place', 1),
+    (1, 'kort_placer_gods', 'kortredaktoer', ARRAY['place','estate'], 'place:INSERT', 'place', 1),
+    (2, 'kort_placer_sted', 'kortredaktoer', ARRAY['place'], 'place:UPDATE', 'place', 1),
+    -- Mediets egen række logges kun, når status eller flag ændres; ellers er sættet op til tre oplysninger (licens,
+    -- kildehenvisning og gengivelsestilladelse).
+    (1, 'red_set_media_rettigheder', 'red_set_media_rettigheder', ARRAY['media','fact','assertion','citation','conclusion'], 'media:UPDATE', 'media', 1),
+    (2, 'red_set_media_rettigheder', 'red_set_media_rettigheder', ARRAY['fact','assertion','citation','conclusion'], NULL, 'assertion', 3)
+  ) v(p, h, o, t, k, ht, m)
+  UNION ALL
+  -- Resten har hver sin operation, og handlingen hedder det samme.
+  SELECT 1, v.o, v.o, v.t, NULL, v.ht, v.m FROM (VALUES
+    -- oplysninger
+    ('red_edit_oplysning', ARRAY['assertion','citation','conclusion'], 'assertion', 1),
+    ('red_tilfoej_oplysning', ARRAY['assertion','citation'], 'assertion', 1),
+    ('red_set_konklusion', ARRAY['conclusion'], 'conclusion', 1),
+    ('red_slet_oplysning', ARRAY['assertion','citation','conclusion'], 'assertion', 1),
+    ('red_tilbagetraek_fakta', ARRAY['conclusion'], 'conclusion', 1),
+    ('red_upsert_fakta', ARRAY['fact','assertion','citation','conclusion'], 'assertion', 1),
+    ('red_opret_fakta', ARRAY['fact','assertion','citation','conclusion'], 'assertion', 1),
+    ('red_ret_ocr_paastand', ARRAY['assertion'], 'assertion', 1),
+    ('red_ret_ocr_felt', ARRAY['import_korrektion','assertion','person'], 'import_korrektion', 1),
+    -- personen selv, feedet og hændelserne
+    ('red_set_koen', ARRAY['person'], 'person', 1),
+    ('red_set_levende', ARRAY['person'], 'person', 1),
+    ('red_set_privat', ARRAY['person'], 'person', 1),
+    ('red_set_feed_pin', ARRAY['feed_pin'], 'feed_pin', 1),
+    ('red_fjern_feed_pin', ARRAY['feed_pin'], 'feed_pin', 1),
+    ('red_set_haendelse_status', ARRAY['haendelse'], 'haendelse', 1),
+    -- relationer og ejerforhold
+    ('red_relation', ARRAY['relation'], 'relation', 1),
+    ('red_tilfoej_relation', ARRAY['relation'], 'relation', 1),
+    ('red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
+    ('red_tilfoej_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_kopier_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_ret_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    ('red_hoerer_under', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
+    -- steder: sletning af et ubrugt sted (#746); kun ét sted pr. kald
+    ('red_slet_sted', ARRAY['place','place_navneform','relativ_henvisning'], 'place:DELETE', 1),
+    -- godser, kilder og nye personer
+    ('red_saet_estate', ARRAY['estate','citation'], 'estate', 1),
+    ('red_sammenlaeg_estate', ARRAY['relation','citation','estate'], 'relation:INSERT', 1),
+    ('red_opret_estate', ARRAY['estate'], 'estate', 1),
+    ('red_opret_kilde', ARRAY['source'], 'source', 1),
+    ('red_opret_person', ARRAY['person','fact','assertion','citation','conclusion'], 'person', 1),
+    -- familier
+    ('red_opret_union', ARRAY['family','family_member'], 'family', 1),
+    ('red_tilfoej_barn', ARRAY['family_member','fact','assertion','citation','conclusion'], 'family_member', 1),
+    ('red_tilfoej_partner', ARRAY['family_member'], 'family_member', 1),
+    -- Ét kald sletter barnets gamle link og opretter det nye.
+    ('red_flyt_barn', ARRAY['family_member','fact','assertion','citation','conclusion'], 'family_member', 2),
+    ('red_slet_familie_link', ARRAY['family_member','conclusion'], 'family_member', 1),
+    ('red_set_familie_ordinal', ARRAY['family_member'], 'family_member', 1),
+    ('red_set_familie_konfidens', ARRAY['family_member'], 'family_member', 1),
+    ('red_vaelg_foraeldre', ARRAY['family_member','conclusion'], 'conclusion', 1),
+    ('red_tilfoej_foraeldre_paastand', ARRAY['family_member','fact','assertion','citation','conclusion'], 'assertion', 1),
+    -- samme person
+    ('red_samme_som', ARRAY['relation','assertion','conclusion'], 'relation', 1),
+    ('red_ikke_samme_som', ARRAY['relation','assertion','conclusion'], 'relation', 1),
+    ('red_fjern_samme_som', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
+    ('red_fjern_ikke_samme_som', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
+    -- fortællinger og tekst
+    ('red_opret_story', ARRAY['story'], 'story', 1),
+    ('red_rediger_story', ARRAY['story'], 'story', 1),
+    ('red_slet_story', ARRAY['story'], 'story', 1),
+    ('red_set_story_status', ARRAY['story'], 'story', 1),
+    ('red_set_story_kilder', ARRAY['story_kilde'], 'story_kilde.story', 1),
+    ('red_upsert_narrativ', ARRAY['narrative'], 'narrative', 1),
+    -- billeder og våben
+    ('red_saet_portraet', ARRAY['relation'], 'relation.subjekt', 1),
+    ('red_saet_vaaben', ARRAY['relation'], 'relation.subjekt', 1),
+    ('red_saet_vaabenmaerke', ARRAY['relation'], 'relation.objekt', 1),
+    ('red_opdater_media', ARRAY['media'], 'media', 1),
+    ('red_fjern_media', ARRAY['media'], 'media', 1),
+    ('red_genopret_media', ARRAY['media'], 'media', 1),
+    ('red_erstat_media_fil', ARRAY['media'], 'media', 1),
+    ('red_upload_media', ARRAY['media','relation'], 'media', 1),
+    ('red_bekraeft_media_upload', ARRAY['media'], 'media', 1),
+    ('red_udrens_media', ARRAY['media'], 'media', 1),
+    ('red_slet_medierelation_uden_evidens', ARRAY['relation'], 'relation', 1),
+    -- publicering af personer
+    ('red_publicer_personer', ARRAY['person'], NULL, NULL),
+    ('red_publicer_udgave', ARRAY['person'], NULL, NULL)
+  ) v(o, t, ht, m);
+END $$;
+REVOKE ALL ON FUNCTION private.historik_handling_regel() FROM PUBLIC, anon, authenticated, service_role;
+
+SET LOCAL lock_timeout TO DEFAULT;
+SET LOCAL statement_timeout TO DEFAULT;
+NOTIFY pgrst, 'reload schema';
+-- END steder-slet
