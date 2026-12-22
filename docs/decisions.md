@@ -28,8 +28,13 @@ datoerne er uændret. Linjer, ✓ og »skriver« er talt over tre visninger pr. 
 datoer er uændrede. 19 leveårslinjer er ændret. Der var ingen `ABT`, `AFT` eller `BEF` i de målte data, så de regler er
 kun dækket af tests.
 
-**Kendt rest (vises stadig ordret på siden).** 94 datoer med en genkendelig måned: 70 uden årstal, 8 med året først inde
-i en længere tekst eller et spænd, 8 uopløste relative (»s.å.«, »s.A.«), 5 med to mulige dage eller måneder, 2 spænd og
+**Tilføjet samme dag:** dag og måned uden årstal vises også ens, når teksten ikke rummer andet end et forbehold (»11 Juni« →
+»11. juni«). Målt på de samme data mod den første udgave: 65 datoer på siden, 0 afvigende, og ingen linjer, ✓ eller noter er
+ændret. Kortet læser desuden fødslen og døden på samme måde som personsiden, når en dåb eller begravelse har »s.d.« eller
+»s.å.«.
+
+**Kendt rest (vises stadig ordret på siden).** 29 datoer med en genkendelig måned: 5 uden årstal inde i
+anden tekst, 8 med året først inde i en længere tekst eller et spænd, 8 uopløste relative (»s.å.«, »s.A.«), 5 med to mulige dage eller måneder, 2 spænd og
 1 måned + år. Dertil 1 opløst relativ dato med en læsefejl i dagen. I 2 påstande står den ene dato i kort form og den
 anden ordret.
 
