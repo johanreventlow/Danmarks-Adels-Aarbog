@@ -206,7 +206,7 @@ export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder
         const aar = vielse.fra == null ? '' : vielse.til == null || vielse.til === vielse.fra ? ` ${vielse.fra}` : ` ${vielse.fra}–${vielse.til}`;
         const [foerste, anden] = vielse.partnere;
         const erPar = !vielse.fokus && vielse.partnere.length === 2;
-        const tekst = [erPar ? `${BEGIVENHED_VERBUM.vielse}${aar}` : aar.trim(), ...vielse.steder].filter(Boolean).join(' · ');
+        const tekst = [erPar ? `${BEGIVENHED_VERBUM.vielse}${aar}` : aar.trim(), ...vielse.steder, vielse.etiket].filter(Boolean).join(' · ');
         // Ingen accessible på forælderen: hver Pressable er sit eget link. Etiketten begynder med den synlige tekst.
         return (
           <View style={styles.vielse}>

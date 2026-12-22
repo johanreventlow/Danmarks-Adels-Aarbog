@@ -261,6 +261,8 @@ export type KortRaekke =
     art: 'vielse'; noegle: string; partnere: KortPartner[]; fra: number | null; til: number | null; steder: string[];
     /** Rækken står i fokus: `partnere` er fokuspersonens synlige ægtefælle(r) (ofte ingen). */
     fokus: boolean;
+    /** De originale punkter, der indgår i rækken (til fx mobilens periodeetiket). */
+    punkter: GeoPoint[];
   }
   | { art: 'begivenhed'; noegle: string; kind: GeoKind; tekst: string; fra: number | null; til: number | null; steder: string[] }
   | { art: 'gods'; noegle: string; id: string; navn: string };
@@ -341,7 +343,7 @@ export function kortStedRaekker(
       .map((id) => ({ id, navn: opts.navn(id) }))
       .sort((a, b) => a.navn.localeCompare(b.navn, 'da'));
     raekker.push({
-      art: 'vielse', noegle, partnere, fokus: fokus != null && g.partnere.includes(fokus),
+      art: 'vielse', noegle, partnere, fokus: fokus != null && g.partnere.includes(fokus), punkter: g.punkter,
       ...aarSpaend(g.punkter), steder: praeciseringer(g.punkter), sortNavn: partnere[0]?.navn ?? '',
     });
   }

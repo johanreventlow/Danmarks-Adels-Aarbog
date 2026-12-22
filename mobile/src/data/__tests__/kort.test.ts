@@ -272,6 +272,30 @@ describe('stedetsIndhold', () => {
       }))).toEqual(t.forventet);
     });
 
+    describe('periodeforbehold på vielsesrækken (V1)', () => {
+      const par = modelMed([{ id: 'f1', p1: '1', p2: '2', p2_name: null, year: null }]);
+      const bygVielse = (over: Partial<GeoPoint>) => ({ ...vielse, partnere: ['1', '2'], ...over });
+      const raekkeFor = (p: GeoPoint, periode: { fra: number; til: number }) => {
+        const samling = samlKortSteder([p], { periode, visUdenAar: true });
+        const sted = samling.steder[0] ?? samling.graa[0];
+        return stedetsIndholdFraPunkter([p], par, tomAux, periode, undefined, sted)?.vielser[0];
+      };
+
+      test('en vielse, der kun rammer perioden via et omtrentligt spænd, er »periode omtrentlig«', () => {
+        const p = bygVielse({ aar: [{ fra: 1745, til: 1755, omtrentlig: true, relationId: null }] });
+        expect(raekkeFor(p, { fra: 1740, til: 1750 })?.etiket).toBe('periode omtrentlig');
+      });
+
+      test('et gråt sted (uden årstal) er »uden årstal«', () => {
+        expect(raekkeFor(bygVielse({ aar: [] }), { fra: 1740, til: 1750 })?.etiket).toBe('uden årstal');
+      });
+
+      test('en sikker vielse i perioden har ingen etiket', () => {
+        const p = bygVielse({ aar: [{ fra: 1745, til: 1745, omtrentlig: false, relationId: null }] });
+        expect(raekkeFor(p, { fra: 1740, til: 1750 })?.etiket).toBeNull();
+      });
+    });
+
     test('begivenhedLinjer er uændret af vielsesrækkerne: begge personers linjer har stadig vielsen med partner', () => {
       const toVielser = modelMed([{ id: 'f1', p1: '2', p2: '1', p2_name: null, year: null }]);
       const indhold = stedetsIndhold(noegle, [{ ...vielse, year: 1783, partnere: ['1', '2'] }], toVielser, tomAux);

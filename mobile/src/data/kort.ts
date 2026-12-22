@@ -17,7 +17,7 @@ export type StedGruppe = { art: 'gods'; estateId: string; navn: string; omtrentl
 export type BegivenhedLinje = { personId: string; navn: string; begivenheder: { kind: GeoKind; aar: number | null;
   sted: Pick<GeoPoint, 'placeId' | 'navn' | 'detalje'>; etiket: PeriodeEtiket; partnere?: { id: string; navn: string }[] }[] };
 /** Vielsesrækker bygges af kernens kortStedRaekker (samme som webs boks), ikke af mobilens egen gruppering. */
-export type VielseRaekke = Extract<KortRaekke, { art: 'vielse' }>;
+export type VielseRaekke = Extract<KortRaekke, { art: 'vielse' }> & { etiket: PeriodeEtiket };
 export type StedIndhold = { overskrift: string; ogsaa: string[]; slags: 'gods' | 'sted'; antalPersoner: number;
   grupper: StedGruppe[]; begivenheder: BegivenhedLinje[]; vielser: VielseRaekke[]; omtrentlig: Omtrentlig };
 
@@ -243,10 +243,19 @@ function begivenhedLinjer(punkter: SynligtPunkt[], periode?: Periode | null): Be
 }
 
 // Vielsesrækkerne kommer fra kernens kortStedRaekker på det samlede sted (samme periode, »uden årstal« og nøgler som web).
-function vielseRaekker(samletSted: KortStedSamlet | undefined, model: Model, fokusPersonId?: string): VielseRaekke[] {
+function vielseRaekker(
+  samletSted: KortStedSamlet | undefined, model: Model, periode?: Periode | null, fokusPersonId?: string,
+): VielseRaekke[] {
   if (!samletSted) return [];
+  const etiketRang = (etiket: PeriodeEtiket) => etiket === null ? 0 : etiket === 'periode omtrentlig' ? 1 : 2;
   const raekker = kortStedRaekker(samletSted, { fokusPersonId, navn: (id) => model.byId[id]?.name ?? 'Ukendt person' });
-  return raekker.filter((r): r is VielseRaekke => r.art === 'vielse');
+  return raekker.flatMap((r) => {
+    if (r.art !== 'vielse') return [];
+    // Periodeforbeholdet beregnes af de originaler, der indgår i kernerækken: den mindst usikre vinder.
+    const etiket = r.punkter.map((p) => periodeEtiket(p, periode))
+      .reduce<PeriodeEtiket>((bedst, e) => (etiketRang(e) < etiketRang(bedst) ? e : bedst), r.punkter.length ? 'uden årstal' : null);
+    return [{ ...r, etiket }];
+  });
 }
 
 export function stedetsIndhold(noegle: string, points: GeoPoint[], model: Model, aux: Aux, periode?: Periode | null): StedIndhold | null {
@@ -277,5 +286,5 @@ export function stedetsIndholdFraPunkter(
   const overskrift = navn ?? opsummeret.navn;
   const ogsaa = [...new Set([...godsnavne, ...stednavne])].filter((n) => n !== overskrift);
   return { overskrift, ogsaa, slags, antalPersoner: personer.size, omtrentlig,
-    grupper: stedGrupper(punkter, model, aux, periode), begivenheder: begivenhedLinjer(punkter, periode), vielser: vielseRaekker(samletSted, model, fokusPersonId) };
+    grupper: stedGrupper(punkter, model, aux, periode), begivenheder: begivenhedLinjer(punkter, periode), vielser: vielseRaekker(samletSted, model, periode, fokusPersonId) };
 }
