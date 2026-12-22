@@ -115,7 +115,6 @@ afterEach(iRo);
 
 const send = (event: string, userId: string | null) => act(async () => { mocks.authCb!(event, userId); });
 const klik = (navn: string | RegExp) => fireEvent.click(screen.getByRole('button', { name: navn }));
-const live = () => klik('Øvetilstand til');
 const loginSkaerm = () => screen.queryByRole('heading', { name: 'Redaktør-login' });
 const findUgemtDialog = () => screen.findByRole('dialog', { name: 'Du har ugemte ændringer' });
 const sti = () => window.location.pathname;
@@ -210,7 +209,6 @@ describe('logout udefra lukker straks', () => {
     mocks.submitChange.mockReturnValue(svar.promise);
     render(<App />);
     await screen.findByText('1 oplysning');
-    live();
     await skriv();
     fireEvent.click(screen.getByText('Gem ændring'));
     await send('SIGNED_OUT', null);
@@ -228,7 +226,6 @@ describe('et sent svar rører ikke den næste session', () => {
     mocks.submitChange.mockReturnValue(svar.promise);
     render(<App />);
     await screen.findByText('1 oplysning');
-    live();
     await skriv();
     fireEvent.click(screen.getByText('Gem ændring'));
     await send('SIGNED_OUT', null);
@@ -251,7 +248,6 @@ describe('et sent svar rører ikke den næste session', () => {
     navigate('/redaktion/estate');
     render(<App />);
     fireEvent.change(await screen.findByPlaceholderText('Søg…'), { target: { value: 'Opdigtet Gods' } });
-    live();
     klik('+ Opret gods »Opdigtet Gods«');
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     mocks.currentSession.mockResolvedValue(session('u2'));
@@ -267,7 +263,6 @@ describe('et sent svar rører ikke den næste session', () => {
     mocks.submitChange.mockReturnValueOnce(svar.promise);
     render(<App />);
     const nyt = await screen.findByText('+ Nyt partnerskab');
-    live();
     fireEvent.click(nyt);
     fireEvent.change(screen.getAllByPlaceholderText('Søg…').at(-1)!, { target: { value: 'Cilla Eksempel' } });
     klik('+ Findes ikke? Opret »Cilla Eksempel«');
@@ -297,7 +292,6 @@ describe('et sent svar rører ikke den næste session', () => {
     navigate('/redaktion/sammenlign');
     render(<App />);
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
-    live();
     klik('Markér som ny person');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Afvis kandidaterne' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
@@ -319,7 +313,6 @@ describe('et sent svar rører ikke den næste session', () => {
     navigate('/redaktion/steder');
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: /^Eksempelby/ }));
-    live();
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen…' }).disabled).toBe(false));
     klik('Læg sammen…');
     const d = within(await screen.findByRole('dialog', { name: /^Læg ›/ }));
@@ -342,7 +335,6 @@ describe('et sent svar rører ikke den næste session', () => {
     const nytSted = () => screen.findByRole<HTMLButtonElement>('button', { name: '+ Nyt sted' });
     render(<App />);
     await screen.findByTestId('historik-raekke');
-    live();
     fireEvent.click(within(screen.getByTestId('historik-raekke')).getByRole('button', { name: 'Fortryd' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByText('Steder'));

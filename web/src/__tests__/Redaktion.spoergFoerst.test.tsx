@@ -45,6 +45,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 const session: RedSession = { email: 'red@example.dk', role: 'redaktion', userId: 'u1' };
@@ -490,9 +491,10 @@ describe('spørg først — fjern part uden børn (R5)', () => {
 });
 
 describe('spørg først — fjern part i øvetilstand og ved fejl', () => {
-  const aabnFjernPart = async () => {
+  const aabnFjernPart = async (oevetilstand = false) => {
     mocks.fetchPersonFamilie.mockResolvedValue(FAMILIE);
     render(<Redaktion />);
+    if (oevetilstand) await slaaOevetilstandTil();
     fireEvent.click((await screen.findAllByTitle('Fjern part fra forholdet'))[0]);
     fireEvent.click(within(await dialog()).getByRole('button', { name: 'Fjern parten' }));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
@@ -500,7 +502,8 @@ describe('spørg først — fjern part i øvetilstand og ved fejl', () => {
 
   test('øvetilstand: kvitteringen siger, at intet er gemt, og bekræftelsen lukker', async () => {
     mocks.submitChange.mockResolvedValue(svar(true));
-    await aabnFjernPart();
+    await aabnFjernPart(true);
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Øvetilstand: ville/));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Fjern parten' })).toBeNull());
     expect(screen.queryByRole('dialog')).toBeNull();

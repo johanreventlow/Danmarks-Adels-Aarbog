@@ -70,6 +70,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 import { post as post_, saet } from '../test/historikFixtur';
 
@@ -204,7 +205,8 @@ const klik = (navn: string) => fireEvent.click(screen.getByRole('button', { name
 const ugemtDialog = () => screen.queryByRole('dialog', { name: 'Du har ugemte ændringer' });
 const findUgemtDialog = () => screen.findByRole('dialog', { name: 'Du har ugemte ændringer' });
 const sti = () => window.location.pathname;
-const live = () => { klik('Øvetilstand til'); mocks.submitChange.mockResolvedValue(svar(false)); };
+// Redaktøren starter uden øvetilstand (#552); herfra svarer skrivningen, at den er gemt.
+const live = () => { mocks.submitChange.mockResolvedValue(svar(false)); };
 const skriv = (el: HTMLElement, v: string) => fireEvent.change(el, { target: { value: v } });
 const val = (el: HTMLElement) => (el as HTMLInputElement).value;
 function udsat<T>() {
@@ -253,6 +255,7 @@ describe.each(FORMULARER)('formular — $form', ({ sted, noegle, navn, aabn, ny,
     if (sted) navigate(sted);
     render(<App />);
     const felt = await aabn();
+    await slaaOevetilstandTil();
     const foer = val(felt);
     expect(ugemteFormularer()).toEqual([]);
     skriv(felt, ny);
@@ -416,7 +419,6 @@ describe('et sent svar for A rører ikke B', () => {
     mocks.fetchPersonEvidence.mockImplementation(async () => HELE());
     render(<App />);
     skriv(await aabnRet(), '1703');
-    klik('Øvetilstand til');
     const svaret = udsat<unknown>();
     mocks.submitChange.mockReturnValueOnce(svaret.loefte);
     fireEvent.click(screen.getByText('Gem ændring'));
@@ -490,9 +492,11 @@ describe('historielisten er aldrig ældre end det sidst gemte (I2)', () => {
   test('statusskift i øvetilstand ændrer ikke listen', async () => {
     render(<App />);
     await aabnHistorie();
+    await slaaOevetilstandTil();
     fireEvent.click(screen.getAllByRole('button', { name: 'publiceret' })[0]);
     klik('Vis historien');
     await ventSendt(1);
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
     await iRo();
     fireEvent.click(privat());
     klik('Gem historie');
@@ -784,7 +788,6 @@ describe('kvalitetsark', () => {
   });
   test('en sen fejl fra den forrige celle vises ikke ved den nye', async () => {
     skriv(await iPanelet(), 'Ugemt');
-    klik('Øvetilstand til');
     const svaret = udsat<unknown>();
     mocks.retOcrFelt.mockReturnValueOnce(svaret.loefte);
     klik('Gem OCR-rettelse');
@@ -928,11 +931,13 @@ describe('billedvinduet på en person', () => {
     const staar = () => { expect(val(screen.getByLabelText('Teknik'))).toBe('Ugemt teknik'); expect(noegler()).toEqual(['billede:-71:teknik']); };
     fireEvent.click(within(await spoerg()).getByRole('button', { name: 'Annullér' }));
     staar();
+    await slaaOevetilstandTil();
     await spoerg();
     klik('Fjern billedet'); // øvetilstand
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
     await iRo();
     staar();
+    klik('Øvetilstand til'); // fra igen
     live();
     mocks.submitChange.mockRejectedValueOnce(new Error('opdigtet fejl'));
     await spoerg();

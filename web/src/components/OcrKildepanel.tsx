@@ -38,7 +38,7 @@ export type OcrKildepanelProps = {
   busy: boolean;
   error: string | null;
   // Kontraktfaktum 4: der findes ingen dry-run på red_ret_ocr_felt. Redaktion.tsx's globale
-  // prøvekørsels-tilstand (dryRun, default true) skal trædes ind hertil af integrationen —
+  // prøvekørsels-tilstand (dryRun; fra som standard for redaktionen, #552) skal trædes ind hertil af integrationen —
   // panelet nægter selv at gemme når den er sand, uanset hvad kalderen ellers gør.
   proevekoersel: boolean;
   onSave: (input: RetOcrFeltInput) => Promise<void>;

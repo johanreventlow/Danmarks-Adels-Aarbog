@@ -37,6 +37,7 @@ vi.mock('../data/kortredaktoer', async (importOriginal) => ({
 vi.mock('../components/kortredaktoer/PlaceringsKort', () => ({ PlaceringsKort: () => null }));
 vi.mock('../data/model', () => ({ loadModel: vi.fn(async () => null) }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 const session: RedSession = { email: 'red@example.dk', role: 'redaktion', userId: 'u1' };
@@ -108,7 +109,7 @@ const findUgemt = () => screen.findByRole('dialog', { name: 'Du har ugemte ændr
 
 async function vis() {
   render(<Redaktion />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Slå fra' }));
+  await screen.findByRole('button', { name: 'Øvetilstand fra' }); // redaktøren starter uden øvetilstand (#552)
 }
 async function placer(navn = 'Eksempelby', punkt = '55.1, 10.2') {
   await raekke(navn);
@@ -790,6 +791,7 @@ describe('Steders kvittering', () => {
 
   test('i øvetilstand vises kun Steders egen øvebesked, ingen kvittering', async () => {
     render(<Redaktion />);
+    await slaaOevetilstandTil();
     await raekke('Eksempelby');
     skriv(koord(), '55.1, 10.2');
     klik('Gem');

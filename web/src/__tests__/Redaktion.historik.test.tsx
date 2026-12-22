@@ -107,8 +107,8 @@ beforeEach(() => {
 });
 
 const fortryd = async () => fireEvent.click(await screen.findByRole('button', { name: 'Fortryd' }));
-// Arbejdsbordet starter i øvetilstand.
-const live = async () => fireEvent.click(await screen.findByRole('button', { name: 'Slå fra' }));
+// Redaktøren starter uden øvetilstand (#552): vent på arbejdsbordet, før der klikkes.
+const klar = async () => { await screen.findByRole('button', { name: 'Øvetilstand fra' }); };
 const fejlvinduet = () => screen.findByRole('dialog', { name: 'Fortryd fejlede' });
 
 // Sted → (adresse, red_historik-nøgle, det der åbner panelet).
@@ -160,7 +160,7 @@ describe('fortrydelse', () => {
   test('fk_fejl_paa_dansk: en 23503 fra databasen bliver til almindeligt dansk', async () => {
     fejl.red_fortryd_change_set = { message: 'update or delete violates foreign key constraint "x"', code: '23503' };
     render(<Redaktion />);
-    await live();
+    await klar();
     await fortryd();
     const d = within(await fejlvinduet());
     expect(d.getByText('Ændringen kan ikke fortrydes herfra, fordi andet bygger på den.')).toBeTruthy();
@@ -170,7 +170,7 @@ describe('fortrydelse', () => {
   test('allerede_fortrudt_paa_dansk', async () => {
     fejl.red_fortryd_change_set = { message: 'FEJL: change_set 900001 er allerede fortrudt', code: 'P0001' };
     render(<Redaktion />);
-    await live();
+    await klar();
     await fortryd();
     expect(within(await fejlvinduet()).getByText('Ændringen er allerede fortrudt.')).toBeTruthy();
   });
@@ -178,7 +178,7 @@ describe('fortrydelse', () => {
   test('en ukendt P0001 siger det på dansk og har den rå besked i linjerne', async () => {
     fejl.red_fortryd_change_set = { message: 'FEJL: ukendt opdigtet vagt', code: 'P0001' };
     render(<Redaktion />);
-    await live();
+    await klar();
     await fortryd();
     const d = within(await fejlvinduet());
     expect(d.getByText('Ændringen kan ikke fortrydes herfra.')).toBeTruthy();
@@ -188,7 +188,7 @@ describe('fortrydelse', () => {
   test('en konflikt giver valget i panelet, og »Fortryd alligevel« sender tvang', async () => {
     fejl.red_fortryd_change_set = { message: 'FEJL: nyere ændring — afvist (brug force)', code: 'P0001' };
     render(<Redaktion />);
-    await live();
+    await klar();
     await fortryd();
     const tving = await screen.findByRole('button', { name: 'Fortryd alligevel' });
     fejl = {};
@@ -199,7 +199,7 @@ describe('fortrydelse', () => {
   test('konfliktvalget står, også når den afviste skrivnings genhentning er landet', async () => {
     fejl.red_fortryd_change_set = { message: 'FEJL: nyere ændring — afvist (brug force)', code: 'P0001' };
     render(<Redaktion />);
-    await live();
+    await klar();
     await screen.findByRole('button', { name: 'Fortryd' });
     const foer = historikKald().length;
     let landet = false;
@@ -219,7 +219,7 @@ describe('fortrydelse', () => {
   test('fortrudt_oprettelse: listen vælges med en besked', async () => {
     historik = [saet({ id: CS, handling: 'red_opret_person', poster: [post(-1, 'Anna Eksempel')] })];
     render(<Redaktion />);
-    await live();
+    await klar();
     await screen.findByRole('button', { name: 'Fortryd' });
     mocks.fetchRedaktionPersoner.mockResolvedValue([pers('-2', 'Bent Eksempel')]);
     await fortryd();
@@ -231,7 +231,7 @@ describe('fortrydelse', () => {
     window.history.pushState(null, '', '/redaktion/estate/-5');
     historik = [saet({ id: CS, handling: 'red_opret_estate', poster: [post(-5, 'Eksempelgård', 'estate')] })];
     render(<Redaktion />);
-    await live();
+    await klar();
     await screen.findByRole('button', { name: 'Fortryd' });
     mocks.fetchEntityRecords.mockResolvedValue([]);
     await fortryd();
@@ -241,7 +241,7 @@ describe('fortrydelse', () => {
 
   test('panel_genhentes_efter_gem: en direkte skrivning henter historikken igen uden at fjerne den', async () => {
     render(<Redaktion />);
-    await live();
+    await klar();
     await screen.findByRole('button', { name: 'Fortryd' });
     const foer = historikKald().length;
     historik = [saet({ id: CS + 1, linjer: [linje({ felt: 'privat', foer: 'false', efter: 'true' })] }), ...historik];
@@ -256,7 +256,7 @@ describe('fortrydelse', () => {
     historik = [saet({ id: CS, handling: 'red_publicer_udgave', linjer: [], antal_linjer: 0, antal_poster: 2,
       poster: [post(-1, 'Anna Eksempel'), post(-2, 'Bent Eksempel')] })];
     render(<Redaktion />);
-    await live();
+    await klar();
     fireEvent.click(await screen.findByRole('button', { name: /^Historik \(/ }));
     expect(await screen.findByText('Publicerede 2 personer')).toBeTruthy();
     const foer = mocks.fetchMatchPersoner.mock.calls.length;
@@ -273,7 +273,7 @@ describe('fortrydelse', () => {
     historik = [saet({ id: CS, handling: null, poster: [post(900001, 'Anna Eksempel')], tekstpublicering: [{ event_id: 'eksempel-haendelse',
       event_type: 'published', source_record_ref: 'ref-A', legacy_publication_ref: null, kan_fortrydes: true, blokering: null }] })];
     const { unmount } = render(<Redaktion />);
-    await live();
+    await klar();
     await screen.findByRole('button', { name: 'Fortryd' });
     let loes!: (v: unknown) => void;
     mocks.fetchPersonNarrativeRecords.mockReturnValue(new Promise((r) => { loes = r; }));

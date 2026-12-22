@@ -48,6 +48,7 @@ vi.mock('../data/historik', async (importOriginal) => ({
 }));
 vi.mock('../supabase', () => ({ supabase: { rpc: mocks.rpc, from: vi.fn(), auth: { onAuthStateChange: vi.fn() } } }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
@@ -78,9 +79,9 @@ describe('Tilføj gods fra personsiden', () => {
     const knap = await screen.findByText('+ Tilføj gods (med kilde)');
     expect(knap.getAttribute('title')).toBe('Vælg gods — kilden udfyldes på godsets side');
     if (live) {
-      fireEvent.click(screen.getByText('Slå fra'));
-      await waitFor(() => expect(screen.queryByText('Øvetilstand: intet bliver gemt')).toBeNull());
+      expect(screen.queryByText('Øvetilstand: intet bliver gemt')).toBeNull();
     } else {
+      await slaaOevetilstandTil();
       expect(screen.getByText('Øvetilstand: intet bliver gemt')).toBeTruthy();
     }
     fireEvent.click(knap);

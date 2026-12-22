@@ -112,7 +112,6 @@ describe('W1 — skrivning afsluttes efter personskift', () => {
     const skriv = udsat<unknown>();
     mocks.submitChange.mockReturnValue(skriv.promise);
     render(<Redaktion />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Øvetilstand til' }));
     fireEvent.click(await screen.findByText('Markér'));
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalled());
     const evidensForA = mocks.fetchPersonEvidence.mock.calls.filter((c) => c[0] === '1').length;
@@ -201,7 +200,6 @@ describe('Fund 3 — direkte åbning af /redaktion (auto-valgt første person)',
   test('live-skrivning genindlæser den auto-valgte person', async () => {
     window.history.pushState(null, '', '/redaktion');
     render(<Redaktion />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Øvetilstand til' }));
     const knap = await screen.findByText('Markér');
     await waitFor(() => expect(mocks.fetchPersonEvidence).toHaveBeenCalledWith('1'));
     const foer = mocks.fetchPersonEvidence.mock.calls.filter((c) => c[0] === '1').length;
@@ -219,7 +217,6 @@ describe('Fund 4 — Opret udgave på linje A, skift til B', () => {
     window.history.pushState(null, '', '/redaktion/slaegt/10');
     render(<Redaktion />);
     expect(await screen.findByDisplayValue('Tekst-A')).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button', { name: 'Øvetilstand til' }));
     fireEvent.click(screen.getByText('+ Ny udgave'));
     fireEvent.change(screen.getByPlaceholderText('Titel'), { target: { value: 'Ny' } });
     fireEvent.click(screen.getByText('Opret'));

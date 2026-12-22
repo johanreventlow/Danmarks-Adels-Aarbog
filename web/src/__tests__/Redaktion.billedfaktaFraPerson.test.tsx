@@ -42,6 +42,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 const session: RedSession = { email: 'red@example.dk', role: 'redaktion', userId: 'u1' };
@@ -81,6 +82,7 @@ beforeEach(() => {
 
 test('fjernet billedoplysning fra personens materiale kvitteres som billedoplysning, med uændret RPC-kald', async () => {
   render(<Redaktion />);
+  await slaaOevetilstandTil();
   fireEvent.click(await screen.findByText('▤')); // personens materiale (ikke billedbiblioteket)
   await screen.findByText('Kilde og beskrivelse');
   fireEvent.click(await screen.findByRole('button', { name: 'Fjern Fotograf' }));

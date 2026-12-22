@@ -54,6 +54,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 import { navigate } from '../router';
 
@@ -139,6 +140,7 @@ describe('Redaktion — Ret læsefejl', () => {
 
   test('formularen forudfyldes, fortolker datoen og sender retLaesefejl', async () => {
     await aabnFoedt();
+    await slaaOevetilstandTil();
     fireEvent.click(await screen.findByTitle('Ret læsefejl'));
     expect(screen.getByText(/Retter bogens tekst, som den står trykt/)).toBeTruthy();
     const felt = screen.getByDisplayValue('25 Marts 157');
@@ -159,7 +161,7 @@ describe('Redaktion — Ret læsefejl', () => {
         ny: { date_raw: '25 Marts 1578', date_min: '1578-03-25', date_max: '1578-03-25' },
       },
     });
-    // Prøvekørsel er standard: kaldet planlægges, men sendes ikke.
+    // Øvetilstand slået til: kaldet planlægges, men sendes ikke.
     expect(opts).toMatchObject({ dryRun: true });
   });
 
@@ -198,7 +200,10 @@ describe('Redaktion — Ret læsefejl', () => {
   // Øvetilstand (#552): intet er gemt, så formen og teksten bliver stående; kun en LIVE-skrivning lukker den.
   test('vellykket kald i øvetilstand lukker ikke formen og bevarer teksten', async () => {
     await aabnOgRet('25 Marts 1578');
+    await slaaOevetilstandTil();
     fireEvent.click(screen.getByText('Gem rettelse'));
+    await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
     expect((await screen.findByRole('status')).textContent).toContain('Øvetilstand: ville rette læsefejlen i født. Intet er gemt.');
     expect(screen.getByText('Gem rettelse')).toBeTruthy();
     expect(screen.getByDisplayValue('25 Marts 1578')).toBeTruthy();

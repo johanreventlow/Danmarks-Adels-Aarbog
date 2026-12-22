@@ -44,7 +44,8 @@ const klik = (navn: string) => fireEvent.click(screen.getByRole('button', { name
 const noegler = () => ugemteFormularer().map((f) => f.noegle);
 const ugemtDialog = () => screen.findByRole('dialog', { name: 'Du har ugemte ændringer' });
 const iRo = () => act(async () => { await new Promise((r) => setTimeout(r, 40)); });
-const live = () => { klik('Øvetilstand til'); mocks.submitChange.mockResolvedValue(svar(false)); };
+// Redaktøren starter uden øvetilstand (#552); herfra svarer skrivningen, at den er gemt.
+const live = () => { mocks.submitChange.mockResolvedValue(svar(false)); };
 
 beforeEach(() => {
   vi.clearAllMocks();

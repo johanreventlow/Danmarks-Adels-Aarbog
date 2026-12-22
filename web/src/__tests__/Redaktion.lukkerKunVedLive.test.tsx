@@ -37,6 +37,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 const session: RedSession = { email: 'red@example.dk', role: 'redaktion', userId: 'u1' };
@@ -102,8 +103,10 @@ describe.each(STEDER)('Redaktion — $navn lukker kun ved gemt skrivning', (sted
     mocks.submitChange.mockResolvedValue(svar(true));
     render(<Redaktion />);
     await sted.aabn();
+    await slaaOevetilstandTil();
     sted.handling();
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Øvetilstand: ville/)); // kvitteringen er kommet
     expect(sted.staar()).toBeTruthy();
   });
@@ -156,9 +159,11 @@ describe.each([
     saet();
     mocks.fetchForaeldreUkendtMarkering.mockResolvedValue({ factId: 9001, assertionId: 9002, grade: 'foraelder_ukendt', kilde: null });
     render(<Redaktion />);
+    if (_navn === 'øvetilstand') await slaaOevetilstandTil();
     fireEvent.click(await screen.findByRole('button', { name: 'Fjern markeringen af forældre ukendt' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Fjern oplysningen' })); // spørger først (#552)
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: _navn === 'øvetilstand' });
     expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'tilbagetraekFakta', factId: '9001' });
     await waitFor(() => expect(mocks.fetchForaeldreUkendtMarkering).toHaveBeenCalledTimes(hentninger));
     await new Promise((r) => setTimeout(r, 50));

@@ -57,6 +57,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
@@ -87,12 +88,9 @@ beforeEach(() => {
     : { dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: c.art === 'opretPerson' ? 77 : null }));
 });
 
-const live = () => fireEvent.click(screen.getByRole('button', { name: 'Øvetilstand til' }));
-
 test('opret fra listen: navnet fra søgefeltet, personen åbnes efter LIVE', async () => {
   render(<Redaktion />);
   await screen.findByRole('button', { name: '+ Opret person' });
-  live();
   fireEvent.change(screen.getByPlaceholderText('Søg…'), { target: { value: 'Ny Prøveperson' } });
   fireEvent.click(screen.getByRole('button', { name: '+ Opret person »Ny Prøveperson«' }));
   const dialog = await screen.findByRole('dialog', { name: 'Opret person' });
@@ -110,7 +108,6 @@ test('opret fra listen: navnet fra søgefeltet, personen åbnes efter LIVE', asy
 test('opret fra »Vælg partner« kobler den nye person som partner', async () => {
   render(<Redaktion />);
   const nyt = await screen.findByText('+ Nyt partnerskab');
-  live();
   fireEvent.click(nyt);
   const pickerInput = screen.getAllByPlaceholderText('Søg…').at(-1)!;
   fireEvent.change(pickerInput, { target: { value: 'Prøvepartner' } });
@@ -128,6 +125,7 @@ test('opret fra »Vælg partner« kobler den nye person som partner', async () =
 
 test('i dry-run oprettes og kobles intet', async () => {
   render(<Redaktion />);
+  await slaaOevetilstandTil();
   fireEvent.click(await screen.findByText('+ Nyt partnerskab'));
   fireEvent.change(screen.getAllByPlaceholderText('Søg…').at(-1)!, { target: { value: 'Prøvepartner' } });
   fireEvent.click(screen.getByRole('button', { name: '+ Findes ikke? Opret »Prøvepartner«' }));

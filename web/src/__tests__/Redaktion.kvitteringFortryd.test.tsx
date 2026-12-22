@@ -69,6 +69,7 @@ vi.mock('../data/handling', async (importOriginal) => {
   } };
 });
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 import { navigate } from '../router';
 
@@ -107,7 +108,8 @@ const svarAf = (navn: string) => mocks.rpc.mock.results.filter((_r, i) => mocks.
 const noegler = (navn: string) => svarAf(navn).map((s) => s.headere['x-daa-handling']);
 const kvittering = () => within(screen.getByRole('status'));
 const fortrydKnap = () => kvittering().queryByRole('button', { name: 'Fortryd' });
-const live = async () => fireEvent.click(await screen.findByRole('button', { name: 'Slå fra' }));
+// Redaktøren starter uden øvetilstand (#552): vent på arbejdsbordet, før der klikkes.
+const klar = async () => { await screen.findByRole('button', { name: 'Øvetilstand fra' }); };
 const skjul = async () => {
   fireEvent.click(await screen.findByRole('button', { name: /privat/i }));
   fireEvent.click(await screen.findByRole('button', { name: 'Skjul personen' }));
@@ -118,7 +120,7 @@ const gaaTil = async (navn: RegExp, sti: string) => {
 };
 const gemLive = async () => {
   render(<Redaktion />);
-  await live();
+  await klar();
   await skjul();
   await waitFor(() => expect(screen.getByRole('status').textContent).not.toBe(''));
 };
@@ -216,7 +218,7 @@ describe('»Fortryd« i kvitteringen', () => {
     const gem = udskudt<Svar>();
     skriv.red_set_privat = () => gem.loefte;
     render(<Redaktion />);
-    await live();
+    await klar();
     await skjul();
     await gaaTil(/Bent Eksempel/, '/redaktion/person/-2');
     await gem.loes(ok());
@@ -271,9 +273,11 @@ describe('»Fortryd« i kvitteringen', () => {
 
   test('oevetilstand_uden_opslag', async () => {
     render(<Redaktion />);
+    await slaaOevetilstandTil();
     await skjul();
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Øvetilstand'));
     await ro();
+    expect(kald('red_set_privat')).toHaveLength(0);
     expect(kald('red_min_handling')).toHaveLength(0);
     expect(fortrydKnap()).toBeNull();
     expect(kvittering().queryByRole('button', { name: 'Se historik' })).toBeNull();
@@ -282,7 +286,8 @@ describe('»Fortryd« i kvitteringen', () => {
   test('medlem_uden_opslag', async () => {
     mocks.currentSession.mockResolvedValue(session('medlem'));
     render(<Redaktion />);
-    await live();
+    // Et medlem starter i øvetilstand og slår den selv fra.
+    fireEvent.click(await screen.findByRole('button', { name: 'Slå fra' }));
     fireEvent.click(await screen.findByRole('button', { name: /privat/i }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Forslag sendt'));
     await ro();
@@ -342,7 +347,7 @@ test('»Se historik« efter en sammenlægning går til det gods, der er tilbage'
   window.history.pushState(null, '', '/redaktion/estate/900005');
   opslag = [{ data: null, error: { message: 'opdigtet fejl', code: 'P0001' } }];
   render(<Redaktion />);
-  await live();
+  await klar();
   fireEvent.change(await screen.findByLabelText(/Find det gods/), { target: { value: 'Prøve' } });
   const fieldset = screen.getByLabelText(/Find det gods/).closest('fieldset')!;
   fireEvent.click(within(fieldset).getByRole('button', { name: /Prøvegård/ }));
@@ -360,7 +365,7 @@ describe('handlinger med flere skrivekald', () => {
       spanStart: null, spanLaengde: null, factId: null, relationId: null, sourceId: 7, sourceTitel: 'Opdigtet bog', side: '5' }]);
     skriv.red_opret_story = () => ok(41);
     render(<Redaktion />);
-    await live();
+    await klar();
     fireEvent.click(await screen.findByRole('button', { name: '+ Historie' }));
     fireEvent.change(screen.getByPlaceholderText(/Omskriv til en minihistorie/), { target: { value: 'Opdigtet tekst' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gem historie' }));
@@ -380,7 +385,7 @@ describe('handlinger med flere skrivekald', () => {
     const gem = udskudt<Svar>();
     skriv.red_opret_story = () => gem.loefte;
     render(<Redaktion />);
-    await live();
+    await klar();
     fireEvent.click(await screen.findByRole('button', { name: '+ Historie' }));
     fireEvent.change(screen.getByPlaceholderText(/Omskriv til en minihistorie/), { target: { value: 'Opdigtet tekst' } });
     fireEvent.click(screen.getByRole('button', { name: 'Gem historie' }));
@@ -396,7 +401,7 @@ describe('handlinger med flere skrivekald', () => {
     mocks.fetchMediaBibliotek.mockResolvedValue([{ ...medie, id: '900071' }]);
     window.history.pushState(null, '', '/redaktion/media/900071');
     render(<Redaktion />);
-    await live();
+    await klar();
     await screen.findByRole('button', { name: 'Gem kilde & beskrivelse' });
     const felter = [...document.querySelectorAll<HTMLInputElement>('[id^="media-fakta-900071-"]')]
       .filter((f) => !f.id.endsWith('kilde_url') && !f.id.endsWith('datering')).slice(0, 2);
@@ -459,7 +464,7 @@ describe('»Fortryd« på en post, mens en anden står fremme', () => {
   test('linjens egen ændring fra kvitteringen genindlæser teksten', async () => {
     window.history.pushState(null, '', '/redaktion/slaegt/-3');
     render(<Redaktion />);
-    await live();
+    await klar();
     await screen.findByText('Udgave B');
     fireEvent.change(tekstfelt(), { target: { value: 'Rettet tekst' } });
     fireEvent.click(screen.getByText('Gem narrativ'));
@@ -474,7 +479,7 @@ describe('»Fortryd« på en post, mens en anden står fremme', () => {
     historik = [privatSaet({ poster: [], antal_poster: 0 })];
     window.history.pushState(null, '', '/redaktion/slaegt/-3');
     render(<Redaktion />);
-    await live();
+    await klar();
     await screen.findByText('Udgave B');
     const raekke = (await screen.findAllByTestId('historik-raekke'))[0];
     mocks.fetchNarrativer.mockClear();
@@ -502,7 +507,7 @@ describe('»Fortryd« på en post, mens en anden står fremme', () => {
     historik = [privatSaet({ poster: [], antal_poster: 0 })];
     window.history.pushState(null, '', '/redaktion/arms/900007');
     render(<Redaktion />);
-    await live();
+    await klar();
     await waitFor(() => expect(mocks.fetchVaabenEjere).toHaveBeenCalledTimes(1));
     const raekke = (await screen.findAllByTestId('historik-raekke'))[0];
     fireEvent.click(within(raekke).getByRole('button', { name: 'Fortryd' }));
@@ -516,7 +521,7 @@ test('sen_kvittering_beholder_sin_post: A svarer efter en skrivning på B: »Se 
   const svar = udskudt<Svar>();
   skriv.red_fortryd_change_set = () => svar.loefte;
   render(<Redaktion />);
-  await live();
+  await klar();
   const raekke = (await screen.findAllByTestId('historik-raekke'))[0];
   fireEvent.click(within(raekke).getByRole('button', { name: 'Fortryd' }));
   await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
@@ -552,7 +557,7 @@ describe('»Fortryd« efter »Ny udgave«', () => {
   const opretUdgaven = async (sti: string) => {
     window.history.pushState(null, '', sti);
     render(<Redaktion />);
-    await live();
+    await klar();
     fireEvent.click(await screen.findByText('+ Ny udgave'));
     fireEvent.change(screen.getByPlaceholderText('Titel'), { target: { value: 'Opdigtet udgave' } });
     fireEvent.click(screen.getByText('Opret', { exact: true }));

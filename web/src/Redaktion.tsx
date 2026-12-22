@@ -1,7 +1,7 @@
 // Redaktør-arbejdsbord (web) — port af design/project/Reventlow-redaktion.dc.html.
 // Tre paneler: entitets-nav · record-liste · editor. Person-editoren redigerer evidens-laget
 // (konklusion ← oplysninger) via de rigtige red_*-RPC'er; generiske entiteter foreslås til
-// staging (red_suggest). Øvetilstand viser, hvad der ville ske; ellers skriver den. Pixel-tro mod designet,
+// staging (red_suggest). Øvetilstand viser, hvad der ville ske; ellers skriver den (redaktøren starter uden). Pixel-tro mod designet,
 // men struktur er ren React (ikke prototypens DCLogic).
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { navigate, saetNavigationsvagt, usePath } from './router';
@@ -439,7 +439,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       setFortrydelserUdefra((n) => n - 1);
     }
   }, []);
-  const [dryRun, setDryRun] = useState(true);
+  // Redaktøren gemmer med det samme (det gemte kan fortrydes) og vælger selv øvetilstand til; andre roller starter i den
+  // (#552). Valget huskes ikke. Rollen er kendt, før arbejdsbordet monteres, og et nyt login giver et nyt arbejdsbord.
+  const [dryRun, setDryRun] = useState(() => session.role !== 'redaktion');
   const [showAnno, setShowAnno] = useState(true);
   // Personers OCR-kvalitetsark (Task 9b) — kun for entity==='person' && role==='redaktion'
   // (håndhæves ved render, ikke her). Grid-rækkerne caches for sessionen (kvGridFetchedRef),

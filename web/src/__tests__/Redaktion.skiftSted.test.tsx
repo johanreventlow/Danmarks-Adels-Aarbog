@@ -63,6 +63,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
   submitChange: mocks.submitChange,
 }));
 
+import { slaaOevetilstandTil } from '../test/oevetilstand';
 import Redaktion from '../Redaktion';
 
 const session = (role: string): RedSession => ({ email: 'red@example.dk', role, userId: 'u1' });
@@ -217,12 +218,14 @@ describe('Redaktion — Skift sted (#775)', () => {
 
   test('øvetilstand: dialogen står åben, og personen genindlæses ikke', async () => {
     await aabnKort('1 oplysning');
+    await slaaOevetilstandTil();
     fireEvent.click(await screen.findByRole('button', { name: 'Skift sted' }));
     const dialog =await screen.findByRole('dialog');
     fireEvent.change(await within(dialog).findByPlaceholderText('Søg på navn'), { target: { value: 'fiktivgaard' } });
     fireEvent.click(within(dialog).getByText(/Fiktivgaard Kapel/, { selector: '[role="option"]' }));
     await klikSkift(dialog);
     await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(1));
+    expect(mocks.submitChange.mock.calls[0][1]).toMatchObject({ dryRun: true });
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Øvetilstand: ville/));
     expect(screen.queryByRole('dialog')).not.toBeNull();
     expect(mocks.fetchPersonEvidence).toHaveBeenCalledTimes(1);
@@ -232,7 +235,6 @@ describe('Redaktion — Skift sted (#775)', () => {
   test('LIVE (øvetilstand slået fra): dialogen lukker, og personens evidens genindlæses', async () => {
     mocks.submitChange.mockResolvedValue(svar(false));
     await aabnKort('1 oplysning');
-    fireEvent.click(screen.getByRole('button', { name: 'Slå fra' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Skift sted' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(await within(dialog).findByPlaceholderText('Søg på navn'), { target: { value: 'fiktivgaard' } });
