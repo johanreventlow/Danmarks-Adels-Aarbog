@@ -13,6 +13,7 @@ import { stedEtiket } from '@daa/core';
 import { MINI_MAX_ZOOM } from '@daa/map-style';
 import { createPortal } from 'react-dom';
 import { GeoMap } from './GeoMap';
+import { KortGraense } from './KortGraense';
 import type { GeoPoint } from '../data/types';
 import { T } from '../theme';
 import { knapNulstil } from './Lightbox';
@@ -83,12 +84,15 @@ export function MapLightbox({ points, onClose, fokusPersonId, personNavn, onVael
         onClick={(e) => e.stopPropagation()}
         style={{ width: 'min(1100px, 92vw)', flex: '0 1 82vh', minHeight: 0, borderRadius: 10, overflow: 'hidden', boxShadow: '0 24px 70px rgba(0,0,0,.55)' }}
       >
+        {/* Egen grænse: fejler kun det forstørrede kort, bliver dialogen og minikortet stående. */}
+        <KortGraense noegle={points}>
         <GeoMap
           points={points} mode="explorer" height="100%" pynt={{}} visTal={false} fuldSkaerm tilpasMaxZoom={MINI_MAX_ZOOM}
           personNavn={personNavn} fokusPersonId={fokusPersonId}
           // Klik kræver både fokus og callback (uden fokus ville boksen vise personerne som links til sig selv).
           onVaelgPerson={fokusPersonId && onVaelgPerson ? (id) => { onClose(); onVaelgPerson(id); } : undefined}
         />
+        </KortGraense>
       </div>
       {begivenheder.size > 0 && (
         <ul aria-label="Livsrejsens begivenheder" onClick={(e) => e.stopPropagation()}
