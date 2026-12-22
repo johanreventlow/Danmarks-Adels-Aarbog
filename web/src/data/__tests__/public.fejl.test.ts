@@ -1,5 +1,5 @@
 // Review 36 K4 (læserdelen): en databasefejl må ikke ligne tomme data, når kalderen har en fejl-tilstand med
-// »Prøv igen«. Kun den dokumenterede pynt (fetchVaabenGrundlag/fetchAbout/fetchEstateInfo) må give tom-tilstand.
+// »Prøv igen«. Kun den dokumenterede pynt (fetchVaabenGrundlag/fetchEstateInfo) må give tom-tilstand.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Tabeller, hvis opslag svarer med en PostgREST-fejl ({ data: null, error }), i denne test.
@@ -25,7 +25,7 @@ vi.mock('../../supabase', () => ({
   },
 }));
 vi.mock('../media', () => ({ fetchPersonMedia: async () => [], fetchObjectMedia: async () => new Map() }));
-const { fetchPersonDetail, fetchEstates, fetchEstateOwners, fetchVaabenGrundlag } = await import('../public');
+const { fetchPersonDetail, fetchEstates, fetchEstateOwners, fetchVaabenGrundlag, fetchAbout } = await import('../public');
 
 beforeEach(() => {
   fejlTabeller.clear();
@@ -73,4 +73,9 @@ describe('dokumenteret undtagelse: pynt uden fejl-UI forbliver tolerant', () => 
       vaaben: [], koblinger: [], medierPrVaaben: {}, linjer: [], slaegtIdBySlug: {},
     });
   });
+});
+
+it('fetchAbout afviser ved databasefejl, så »Om slægten« kan sige det (#820, R38-12)', async () => {
+  fejlTabeller.add('narrative');
+  await expect(fetchAbout()).rejects.toThrow('fetchAbout/narrative');
 });

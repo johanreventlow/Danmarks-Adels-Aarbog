@@ -139,3 +139,13 @@ describe('indledningens hjælpere', () => {
     expect(indledningHarMere('# von REVENTLOW\n\nHolstensk uradel.')).toBe(true);
   });
 });
+
+it('en fejlet hentning siges og kan prøves igen; den bliver ikke til »ingen indledning« eller »0 besiddelser« (#820, R38-12)', () => {
+  const igen = vi.fn();
+  vis({ about: null, aboutFejl: true, onProevAboutIgen: igen, estateCount: null });
+  expect(screen.getByText('Indledningen kunne ikke hentes.', { exact: false })).toBeTruthy();
+  expect(screen.queryByText(/ingen indledning/)).toBeNull();
+  expect(screen.queryByText(/besiddelser/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+  expect(igen).toHaveBeenCalledTimes(1);
+});

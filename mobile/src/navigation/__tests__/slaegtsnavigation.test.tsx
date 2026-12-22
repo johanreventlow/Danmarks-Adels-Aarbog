@@ -651,7 +651,7 @@ const kusineTrae = (() => {
 async function foelgPillen(view: Awaited<ReturnType<typeof vis>>) {
   const nu = () => {
     const s = useStore.getState();
-    return { snapPath: s.snapPath, snapDepth: s.snapDepth, foraeldreValg: s.foraeldreValg };
+    return { snapPath: s.snapPath, snapDepth: s.snapDepth, foraeldreValg: s.foraeldreValg, sporLinje: s.sporLinje };
   };
   const foerste = vejTilMig(useStore.getState().model!, nu(), useStore.getState().meId!);
   if (foerste.status !== 'vej') throw new Error('ingen vej fra start');
@@ -859,15 +859,14 @@ test('Familie har ingen visningsoverskrift, og ingen af visningerne har gamle kn
   }
 });
 
-test('Slægt-båndet står over gitteret med hjælpeteksten først', async () => {
+test('Slægt-båndet står over gitteret uden hjælpetekst', async () => {
   useStore.setState({ model: morTrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
   fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
   // getAllByTestId giver træets rækkefølge.
   expect(view.getAllByTestId(/^generationer-(baand|gitter)$/).map((el) => el.props.testID))
     .toEqual(['generationer-baand', 'generationer-gitter']);
-  const baand = view.getByTestId('generationer-baand');
-  expect(within(baand).getAllByText(/./)[0]).toHaveTextContent('↕ generationer · ↔ søskende · ↔ over dig: far / mor');
+  expect(view.queryByText('↕ generationer · ↔ søskende · ↔ over dig: far / mor')).toBeNull();
 });
 
 // #718: far og mor er et par. Et langt navn må ikke skubbe den anden ramme ned under; begge rammer er lige brede.
@@ -923,7 +922,8 @@ test('Åbn profil og Centrér er mindst 44 pt', async () => {
     expect(knap).not.toBeNull();
     expect(StyleSheet.flatten(knap?.props.style).minHeight ?? 0).toBeGreaterThanOrEqual(44);
   }
-  const centrer = view.getByRole('button', { name: '⌖ Centrér' });
+  // Kortet er selv en knap og rummer teksten; den inderste er selve Centrér-knappen.
+  const centrer = view.getAllByRole('button', { name: '⌖ Centrér' }).at(-1)!;
   const stil = StyleSheet.flatten(centrer.props.style);
   expect(stil.minHeight).toBeGreaterThanOrEqual(44);
   expect(stil.minWidth).toBeGreaterThanOrEqual(44);
@@ -1293,7 +1293,7 @@ test.each([
     'Hendes forældre er ikke registreret'],
   ['forælder af ukendt køn', { ...holm, persons: holm.persons.map((p) => p.id === 'else' ? { ...p, koen: null } : p) },
     'Forældrene er ikke registreret'],
-])('noten over rækken: %s', async (_navn, db, note) => {
+])('noten om manglende forældre: %s', async (_navn, db, note) => {
   const view = await visHolm(db);
   if (useStore.getState().snapPath[0] !== 'else') {
     // Under faren (Olav øverst, en mand) er der ingen note.
@@ -1301,22 +1301,141 @@ test.each([
     act(() => useStore.getState().vaelgForaelder('ida', 'else'));
   }
   expect(useStore.getState().snapPath[0]).toBe('else');
-  expect(view.getByText(note)).toBeOnTheScreen();
-  // Noten står lige over forælderkortets FAR/MOR (ETIKET_OVER_KORT over kortets kant) og ikke højere.
+  // Med barnet i fokus står noten én gang, på samme linje som forælderkortets FAR/MOR.
+  expect(view.getAllByText(note)).toHaveLength(1);
+  expect(within(view.getByTestId('foraelder-etiketlinje')).getByText(note)).toBeOnTheScreen();
+  // Står den øverste selv i fokus, står noten over kortet, lige over etikettens højde og ikke højere.
+  act(() => useStore.getState().moveSnapGen(-1));
+  expect(useStore.getState().snapDepth).toBe(0);
+  expect(view.queryByTestId('foraelder-etiketlinje')).toBeNull();
+  expect(view.getAllByText(note)).toHaveLength(1);
   const bund = StyleSheet.flatten(view.getByText(note).props.style).marginBottom;
   expect(bund).toBeGreaterThan(ETIKET_OVER_KORT);
   expect(bund).toBeLessThanOrEqual(ETIKET_OVER_KORT + 8);
+  // To led nede står noten stadig kun over kortet, ikke ved forælderrækkens FAR/MOR.
+  act(() => useStore.getState().moveSnapGen(2));
+  expect(useStore.getState()).toMatchObject({ snapPath: ['else', 'ida', 'per'], snapDepth: 2 });
+  expect(view.getAllByText(note)).toHaveLength(1);
+  expect(within(view.getByTestId('foraelder-etiketlinje')).queryByText(note)).toBeNull();
 });
 
-// #714: båndet står over træet; hjælpeteksten øverst, vejbeskrivelsen under.
-test('vejbeskrivelsen står i båndet over træet, under hjælpeteksten, ikke i gitteret', async () => {
+// Linjevalget (mandslinje/kvindelinje) over gitteret.
+const MANDSLINJE = 'Mandslinje – far først';
+const KVINDELINJE = 'Kvindelinje – mor først';
+
+test('linjevælgeren findes i Slægt i Dit stamtræ, men ikke i Familie', async () => {
+  useStore.setState({ model: morTrae, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  expect(view.queryByTestId('spor-linje')).toBeNull();
+  fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+  expect(view.getByTestId('spor-linje')).toBeOnTheScreen();
+  expect(view.getByRole('tab', { name: MANDSLINJE, selected: true })).toBeOnTheScreen();
+  expect(view.getByRole('tab', { name: KVINDELINJE, selected: false })).toBeOnTheScreen();
+  fireEvent.press(view.getByRole('tab', { name: FAMILIE }));
+  expect(view.queryByTestId('spor-linje')).toBeNull();
+});
+
+test('linjevælgeren findes ikke i Slægtens stamtræ', async () => {
+  useStore.setState({ model: morTrae });
+  const view = await vis('/slaegt/reventlow/stamtrae?fokus=303');
+  expect(view.getByText('Aarbogen')).toBeOnTheScreen();
+  expect(view.queryByTestId('spor-linje')).toBeNull();
+});
+
+// Et tryk på det allerede valgte gemmer intet; vælgeren må derfor ikke kunne trykkes, før det gemte valg er brugt
+// (det sker, når den første model bygges).
+test('linjevælgeren vises ikke, før der er en model', async () => {
+  useStore.setState({ model: null, status: 'loading', visning: 'generationer', meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  expect(view.getByText('Henter slægtsdata…')).toBeOnTheScreen();
+  expect(view.queryByTestId('spor-linje')).toBeNull();
+});
+
+test('rækkefølgen er linjevælger, bånd, gitter, og vælgeren ligger uden for båndet', async () => {
+  const view = await visHolm();
+  expect(view.getAllByTestId(/^(spor-linje|generationer-(baand|gitter))$/).map((el) => el.props.testID))
+    .toEqual(['spor-linje', 'generationer-baand', 'generationer-gitter']);
+  expect(within(view.getByTestId('generationer-baand')).queryByTestId('spor-linje')).toBeNull();
+});
+
+test('tryk på Kvindelinje viser moren først og beholder fokus', async () => {
+  const view = await visHolm();
+  expect(view.getByRole('button', { name: 'Far, Karl Holm, 1 af 2' })).toBeOnTheScreen();
+  fireEvent.press(view.getByRole('tab', { name: KVINDELINJE }));
+  expect(view.getByRole('button', { name: 'Mor, Else Brun, 1 af 2' })).toBeOnTheScreen();
+  expect(view.getByRole('tab', { name: KVINDELINJE, selected: true })).toBeOnTheScreen();
+  expect(useStore.getState()).toMatchObject({ focusId: 'ida', snapPath: ['else', 'ida', 'per'], snapDepth: 1 });
+});
+
+// Et rul, der var i gang ved trykket, kan melde sig færdigt bagefter; det må ikke flytte fokus i det nye spor.
+const sentLodret = (view: RuteVisning) =>
+  fireEvent(lodretSpor(view), 'momentumScrollEnd', { nativeEvent: { contentOffset: { x: 0, y: 2 * 138 } } });
+const sentVandret = (view: RuteVisning) =>
+  fireEvent(fokusRaekke(view), 'momentumScrollEnd', { nativeEvent: { contentOffset: { x: HSTEP, y: 0 } } });
+const begyndRul = (flade: ReturnType<typeof lodretSpor>) =>
+  fireEvent(flade, 'scrollBeginDrag', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+
+// Et ignoreret slut-event flytter ikke fokus, men gitteret rettes ind, så den røde ramme står om fokuspersonen.
+test.each([
+  ['den lodrette flade', sentLodret, lodretSpor, 'per', { x: 0, y: 138, animated: false }, { x: 0, y: 138 }],
+  ['fokusrækken', sentVandret, fokusRaekke, 'agnes', { x: 0, animated: false }, { x: 0, y: 0 }],
+])('sent slut-event efter linjeskift på %s flytter ikke fokus; et nyt træk virker', async (_navn, sent, flade, maal, ret, paaPlads) => {
+  const rul = jest.spyOn(ScrollView.prototype, 'scrollTo');
+  try {
+    const view = await visHolm();
+    fireEvent.press(view.getByRole('tab', { name: KVINDELINJE }));
+    const kald = () => rul.mock.calls.filter((_, i) => rul.mock.contexts[i] === flade(view).instance).map((args) => args[0]);
+    rul.mockClear();
+    sent(view);
+    expect(useStore.getState().focusId).toBe('ida');
+    expect(kald()).toEqual([ret]);
+    // Hviler fladen allerede rigtigt, rulles der ikke igen.
+    rul.mockClear();
+    fireEvent(flade(view), 'momentumScrollEnd', { nativeEvent: { contentOffset: paaPlads } });
+    expect(kald()).toEqual([]);
+    begyndRul(flade(view));
+    sent(view);
+    expect(useStore.getState().focusId).toBe(maal);
+  } finally {
+    rul.mockRestore();
+  }
+});
+
+test.each([
+  ['den lodrette flade', sentLodret, 'per'],
+  ['fokusrækken', sentVandret, 'agnes'],
+])('uden træk virker %s igen 500 ms efter linjeskiftet', async (_navn, sent, maal) => {
+  jest.useFakeTimers();
+  const view = await visHolm();
+  fireEvent.press(view.getByRole('tab', { name: KVINDELINJE }));
+  await act(async () => { jest.advanceTimersByTime(499); });
+  sent(view);
+  expect(useStore.getState().focusId).toBe('ida');
+  await act(async () => { jest.advanceTimersByTime(1); });
+  sent(view);
+  expect(useStore.getState().focusId).toBe(maal);
+});
+
+// #714: båndet står over træet med vejbeskrivelsen.
+test('vejbeskrivelsen er båndets eneste tekst og står over træet, ikke i gitteret', async () => {
   const view = await visHolm();
   const baand = view.getByTestId('generationer-baand');
   const tekster = within(baand).getAllByText(/./).map((t) => String(t.props.children));
-  expect(tekster).toHaveLength(2);
-  expect(tekster[0]).toBe('↕ generationer · ↔ søskende · ↔ over dig: far / mor');
-  expect(tekster[1]).toMatch(/^[▲▼◂▸]/);
+  expect(tekster).toHaveLength(1);
+  expect(tekster[0]).toMatch(/^[▲▼◂▸]/);
   expect(within(view.getByTestId('generationer-gitter')).queryByText(/^[▲▼◂▸] /)).toBeNull();
+});
+
+// Kvindelinjens veje gennem fædre bliver lange (»1 op · vælg far · …«); båndet må ikke skifte højde for hvert trin.
+test('vejteksten holdes på én linje i Kvindelinje, men ikke i Mandslinje', async () => {
+  const view = await visHolm();
+  const vejtekst = () => within(view.getByTestId('generationer-vejtekst')).getByText(/^[▲▼◂▸] /);
+  expect(vejtekst().props.numberOfLines).toBeUndefined();
+  fireEvent.press(view.getByRole('tab', { name: KVINDELINJE }));
+  expect(vejtekst().props.numberOfLines).toBe(1);
+  // Kun visningen afkortes: skærmlæseren får hele teksten.
+  expect(vejtekst()).toHaveTextContent('▼ 1 ned til dig');
+  expect(vejtekst().props.accessibilityLabel).toBeUndefined();
 });
 
 // 17/12: fokus skifter først, når rækken falder til ro; indtil da toner vejen ud, så den ikke peger fra det forrige kort.
@@ -1354,11 +1473,11 @@ test('vejen toner ud under et træk i søskende- og forælderrækken og kommer i
   expect(synlighed()).toBe(1);
 });
 
-test('bjælken og forklaringen er væk; hjælpeteksten nævner far og mor', async () => {
+test('bjælken, forklaringen og hjælpeteksten er væk', async () => {
   const view = await visHolm();
   expect(view.queryByText(/Hendes slægt|Vis slægten|slægt ikke i stamtavlen/)).toBeNull();
   expect(view.queryByText('sporet følger faderens linje · moderen står øverst')).toBeNull();
-  expect(view.getByText('↕ generationer · ↔ søskende · ↔ over dig: far / mor')).toBeOnTheScreen();
+  expect(view.queryByText('↕ generationer · ↔ søskende · ↔ over dig: far / mor')).toBeNull();
 });
 
 test.each([
@@ -1460,9 +1579,9 @@ test('Dit stamtræs små tekster i Spor gengives med mindst 11 px', async () => 
   useStore.setState({ model: stitrae, meId: '101' });
   const view = await vis('/dit-stamtrae');
   fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
-  const sporHint = '↕ generationer · ↔ søskende · ↔ over dig: far / mor';
   fireEvent(view.getByTestId('generationer-gitter'), 'layout', { nativeEvent: { layout: { width: 390, height: 640 } } });
-  for (const tekst of ['★ DIG', '★ Du er her', sporHint]) {
+  expect(view.queryByText('↕ generationer · ↔ søskende · ↔ over dig: far / mor')).toBeNull();
+  for (const tekst of ['★ DIG', '★ Du er her']) {
     expect(StyleSheet.flatten(view.getByText(tekst).props.style).fontSize).toBeGreaterThanOrEqual(11);
   }
 });
@@ -2500,4 +2619,35 @@ test('Familie bruger mindst 11 px, og kortet i fokus er selv knappen til profile
   expect(within(kort).getByText('Alma Prøvesen')).toBeOnTheScreen();
   fireEvent(kort, 'accessibilityTap');
   expect(view.getPathname()).toBe('/person/101');
+});
+
+// R38-32: et tryk på et kort i en anden generation gjorde intet.
+test('Generationer: et tryk på et kort to generationer oppe flytter visningen og vælger personen', async () => {
+  useStore.setState({ model: kusineTrae, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+  act(() => useStore.getState().setFocus('606'));
+  sporLayout(view);
+  const { snapPath, snapDepth } = useStore.getState();
+  expect(snapPath[snapDepth]).toBe('606');
+  // Ned: datteren Alma i rækken under fokus.
+  fireEvent.press(within(view.getByTestId('generationer-gitter')).getByRole('button', { name: /Alma Prøvesen/ }));
+  expect(useStore.getState().focusId).toBe('101');
+  const { snapPath: sti, snapDepth: dybde } = useStore.getState();
+  expect(sti[dybde]).toBe('101');
+  // Op: Gorm står to generationer over Alma, uden for forælderrækken.
+  fireEvent.press(within(view.getByTestId('generationer-gitter')).getByRole('button', { name: /Gorm Morfarsen/ }));
+  expect(useStore.getState().focusId).toBe('707');
+});
+
+test('Generationer: et tryk på moster ved siden af mor flytter visningen til hende', async () => {
+  useStore.setState({ model: kusineTrae, meId: '101', foraeldreValg: { '101': '606' } });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+  act(() => useStore.getState().setFocus('101'));
+  act(() => useStore.getState().vaelgForaelder('101', '606'));
+  sporLayout(view);
+  const side = view.getByTestId('foraelder-side-606');
+  fireEvent.press(within(side).getByRole('button', { name: /Ida Andenborg/ }));
+  expect(useStore.getState().focusId).toBe('909');
 });

@@ -38,7 +38,7 @@ export default function EstatesScreen() {
       <TopBar title="Besiddelser" />
       <View style={styles.toggleRow}>
         {(['liste', 'kort'] as const).map((m) => (
-          <Pressable key={m} onPress={() => setViewMode(m)} style={[styles.toggleBtn, viewMode === m && styles.toggleBtnActive]}>
+          <Pressable key={m} accessibilityRole="button" accessibilityState={{ selected: viewMode === m }} onPress={() => setViewMode(m)} style={[styles.toggleBtn, viewMode === m && styles.toggleBtnActive]}>
             <BtnLabel size={11.5} color={viewMode === m ? Colors.bordeaux : Colors.inkMuted}>
               {m === 'liste' ? 'Liste' : 'Kort'}
             </BtnLabel>
@@ -82,7 +82,7 @@ export default function EstatesScreen() {
               </Body>
             }
             renderItem={({ item }) => (
-              <Pressable style={styles.card} onPress={() => router.push(`/besiddelse/${item.id}`)}>
+              <Pressable accessibilityRole="link" style={styles.card} onPress={() => router.push(`/besiddelse/${item.id}`)}>
                 <View style={styles.crest}>
                   <Serif size={17} color={Colors.bordeaux}>⌂</Serif>
                 </View>

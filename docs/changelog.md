@@ -17,6 +17,17 @@ Ingen databaseændring. Kommer på web, når PR'en er merget. Mobilen følger i 
 - **Prøvet** med browsertest mod en efterlignet database. Prøven mod den rigtige database gør projektejeren på PR'ens
   testudgave før merge.
 
+## 2026-12-22 — Sletninger, der også rørte en minihistorie, kan fortrydes (#784)
+
+Databaseændring: blokken `fortryd-kaskade` (PR #823), i prod 2026-12-22 (`docs/database-current-state.md` §105).
+
+- Sletning af en minihistorie med kilder, eller af en forbindelse en historie peger på, kan nu fortrydes. Før stoppede
+  fortrydelsen med en fejl; intet gik tabt. Prod havde ingen minihistorier og ingen ramte sletninger.
+- Samme fejl er rettet for sletning af en oplysning, der er koblet til en bestemt skrivemåde af et stednavn.
+- »Fortryd alligevel« giver kun historien dens link igen. En historie, der siden er arkiveret eller gjort privat, forbliver skjult.
+- Kendt rest: fortrydes sletningen af en publiceret historie, bliver den offentlig igen, også hvis teksten nævner en person,
+  der siden er slettet helt (#783).
+
 ## 2026-12-22 — Læseren får besked, når oplysninger ikke kunne hentes (#444 §3)
 
 Ingen databaseændring. Vises, når en af opstartens hentninger fejler to gange, og kun ved fejl, der kan gå over.
