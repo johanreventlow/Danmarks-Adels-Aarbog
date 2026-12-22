@@ -14,6 +14,7 @@ import {
   type KandidatDetalje, type MatchAuditPost, type MatchRelationPar, type SourceRow,
 } from '../data/redaktionRead';
 import { oversaetFejl, submitChange, type Change, type RpcCall } from '../data/redaktionWrite';
+import { nyHandling } from '../data/handling';
 import { SkriveKvittering, kvitteringFraSvar, type Kvittering } from './SkriveKvittering';
 import { bekraeftLinje, spoergKunForRedaktionen, useBekraeft, type BekraeftValg } from './BekraeftDialog';
 import { HistorikPanel } from './HistorikPanel';
@@ -91,7 +92,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
   /** En ny skrivning begynder (rydder en gammel kvittering). */
   onBegynd?: () => void;
   /** Svaret på en skrivning (øvelse eller LIVE) vises som kvittering af ejeren; uden den viser komponenten selv én. */
-  onSvar?: (change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown }) => void;
+  onSvar?: (change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown; noegle?: string; svarTabt?: true }, opts?: { samlet?: boolean }) => void;
   // Historikpanelet for udgavens publiceringer (#552); uden `fortryd` vises det ikke.
   revision?: number;
   /** Tæller op efter en fortrydelse: fanen henter sine data igen. */
@@ -377,12 +378,13 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     change: Change,
     key: string,
     onSuccess?: (result: Awaited<ReturnType<typeof submitChange>>) => void | Promise<void>,
+    faelles?: string, // nøglen, når handlingen har flere skrivekald
   ): Promise<boolean> => {
     setBusy(key); setFejl(null); setEgenKvittering(null);
     onBegynd?.();
     try {
-      const result = await send(change, { dryRun, role });
-      if (onSvar) onSvar(change, result);
+      const result = await send(change, { dryRun, role, noegle: faelles });
+      if (onSvar) onSvar(change, result, ...(faelles === undefined ? [] : [{ samlet: true }]));
       else setEgenKvittering(kvitteringFraSvar(change, result));
       if ('dryRun' in result && result.dryRun) return false; // øvetilstand: intet er gemt, så intet nulstilles
       await onSuccess?.(result);
@@ -413,7 +415,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     );
   };
 
-  const afvis = (aId: string, bId: string) => run(
+  const afvis = (aId: string, bId: string, faelles?: string) => run(
     { art: 'ikkeSammeSom', subjektType: 'person', subjektId: aId, payload: { aId, bId } },
     `a:${aId}:${bId}`,
     async (result) => {
@@ -427,6 +429,7 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
         setMatchAudit((prev) => [...prev.filter((p) => p.relationId !== relationId), ...audit]);
       } catch { /* audit display is not critical */ }
     },
+    faelles,
   );
 
   const fortrydSammeSom = (relationId: string, aId: string) => run(
@@ -468,9 +471,10 @@ export function SammenlignUdgaver({ role, dryRun = true, send = submitChange, on
     // Stopper ved første fejl: ellers rydder næste afvisning fejlen, og kvitteringen lover mere, end der er sket. I øvetilstand
     // gemmes intet (run melder false), så der fortsættes og hver kandidat får sin øvelseskvittering.
     const afvisAlle = async () => {
+      const faelles = targets.length > 1 ? nyHandling() : undefined; // én pr. klik
       let antal = 0;
       for (const k of targets) {
-        const lykkedes = await afvis(String(k.aId), String(k.bId));
+        const lykkedes = await afvis(String(k.aId), String(k.bId), faelles);
         if (lykkedes) antal += 1;
         else if (!dryRun) {
           if (targets.length > 1) setFejl((f) => `${antal} af ${targets.length} kandidater blev afvist. ${f ?? ''}`.trim());

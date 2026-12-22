@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   fetchPersonKvalitetsarkRaekke: vi.fn(),
   fetchOcrHistorik: vi.fn(),
   retOcrFelt: vi.fn(),
+  hentMinHandling: vi.fn(),
 }));
 
 // Udbakken hentes ved mount for redaktion; uden mock rammer den et rigtigt netværkskald (ustabil under belastning).
@@ -67,6 +68,10 @@ vi.mock('../data/redaktionRead', async (importOriginal) => ({
   fetchBarnFamilie: mocks.fetchBarnFamilie,
 }));
 
+// Opslaget efter en skrivning (#552): uden mock rammer det et rigtigt netværkskald.
+vi.mock('../data/handling', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data/handling')>()), hentMinHandling: mocks.hentMinHandling,
+}));
 vi.mock('../data/model', () => ({
   loadModel: mocks.loadModel,
 }));
@@ -165,6 +170,7 @@ beforeEach(() => {
   mocks.fetchPersonKvalitetsark.mockResolvedValue([kvRow()]);
   mocks.fetchOcrHistorik.mockResolvedValue([]);
   mocks.retOcrFelt.mockResolvedValue(kvRow());
+  mocks.hentMinHandling.mockResolvedValue({ saet: [], antal: 0 });
 });
 
 // Åbner kvalitetsark-tilstanden og venter på at griddet er hentet — delt opstart for de tests
@@ -331,6 +337,10 @@ describe('Redaktion — gemning erstatter kun den returnerede række', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Gem OCR-rettelse' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/OCR-læsningen er rettet/));
     expect(screen.getByRole('status').textContent).not.toMatch(/red_|\{/);
+    // Samme nøgle til skrivningen og til opslaget af, hvad den gemte (#552).
+    const noegle = mocks.retOcrFelt.mock.calls[0][1];
+    expect(noegle).toMatch(/^[0-9a-f-]{36}$/);
+    expect(mocks.hentMinHandling).toHaveBeenCalledWith(noegle);
   });
 
   test('en gammel kvittering ryddes, før OCR-gem sendes, og en afvist gem efterlader ingen kvittering', async () => {

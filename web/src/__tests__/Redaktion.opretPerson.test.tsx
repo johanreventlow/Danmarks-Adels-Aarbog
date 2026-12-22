@@ -120,6 +120,10 @@ test('opret fra »Vælg partner« kobler den nye person som partner', async () =
   await waitFor(() => expect(mocks.submitChange).toHaveBeenCalledTimes(2));
   expect(mocks.submitChange.mock.calls[0][0]).toMatchObject({ art: 'opretPerson', payload: { navn: 'Prøvepartner' } });
   expect(mocks.submitChange.mock.calls[1][0]).toMatchObject({ art: 'opretUnion', subjektId: '1', payload: { partnerA: '1', partnerB: '77' } });
+  // Oprettelse og kobling er én handling: samme nøgle (#552).
+  const [foerste, anden] = mocks.submitChange.mock.calls.map((c) => c[1].noegle);
+  expect(foerste).toMatch(/^[0-9a-f-]{36}$/);
+  expect(anden).toBe(foerste);
 });
 
 test('i dry-run oprettes og kobles intet', async () => {

@@ -1,4 +1,5 @@
 import type { Change } from './redaktionWrite';
+import { nyHandling } from './handling';
 
 type StoryRunResult = {
   dryRun: boolean;
@@ -9,7 +10,8 @@ type StoryRunResult = {
 export type StoryRun = (
   change: Change,
   titel: string,
-  options?: { refresh?: boolean; kvittering?: boolean },
+  /** `noegle`: handlingens nøgle; `samlet`: flere skrivekald, så kvitteringen slår ikke op efter ét sæt. */
+  options?: { refresh?: boolean; kvittering?: boolean; noegle?: string; samlet?: boolean },
 ) => Promise<StoryRunResult>;
 
 export type StorySaveOutcome =
@@ -52,10 +54,11 @@ export async function saveStoryWithSources(
   run: StoryRun,
 ): Promise<StorySaveOutcome> {
   const originalStoryId = change.storyId ?? null;
+  const noegle = nyHandling(); // tekst og kilder er én handling
   const first = await run(
     change,
     change.art === 'opretStory' ? 'Opret historie' : 'Gem historie',
-    { refresh: false },
+    { refresh: false, noegle, samlet: true },
   );
   if (!first) return { status: 'failed', storyId: originalStoryId };
   if (first.dryRun) return { status: 'dry-run', storyId: originalStoryId };
@@ -67,7 +70,7 @@ export async function saveStoryWithSources(
   const sources = await run({
     art: 'setStoryKilder', subjektType: change.subjektType, subjektId: change.subjektId,
     storyId, kilder,
-  }, 'Gem historiekilder', { refresh: false, kvittering: false });
+  }, 'Gem historiekilder', { refresh: false, kvittering: false, noegle });
   return sources
     ? { status: 'saved', storyId }
     : { status: 'sources-failed', storyId };

@@ -224,6 +224,20 @@ describe('Afvis alle kandidater', () => {
     expect(mocks.submitChange.mock.calls.map(([c]) => c.art)).toEqual(['ikkeSammeSom', 'ikkeSammeSom']);
   });
 
+  test('flere kandidater: kaldene deler nøgle, og kvitteringen er samlet; næste handling får en ny', async () => {
+    kandidater(2);
+    const onSvar = vi.fn();
+    render(<SammenlignUdgaver role="redaktion" dryRun={false} onSvar={onSvar} />);
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: '3' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Markér som ny person' }));
+    fireEvent.click(within(await dialog()).getByRole('button', { name: 'Afvis kandidaterne' }));
+    await waitFor(() => expect(onSvar).toHaveBeenCalledTimes(2));
+    const noegler = mocks.submitChange.mock.calls.map(([, o]) => o.noegle);
+    expect(noegler[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(noegler[1]).toBe(noegler[0]);
+    expect(onSvar.mock.calls.map((c) => c[2])).toEqual([{ samlet: true }, { samlet: true }]);
+  });
+
   // M1: en fejl midtvejs stopper rækken; fejlen står tilbage, og kvitteringen lover ikke, at alle er afvist.
   test('stopper ved første fejl, og fejlen bliver stående uden en kvittering om fuld succes', async () => {
     kandidater(2);

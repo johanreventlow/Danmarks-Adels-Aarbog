@@ -24,8 +24,9 @@ import {
 import { GRADE_FORAELDER_UKENDT, GRADE_INGEN_FORBINDELSE, MEDIA_SLAGS, MEDIA_SLAGS_STANDARD, eksisterendeMedierTilValg, foldePrognose, foretrukketMedieSlags, insertAt, makeToken, mediaSlagsLabel, normaliserOcrDato, fortrydValg, type HistorikSaet, prognoseGrundlag, type OcrFelt, type SameAsEdge, type PersonKvalitetsarkRow } from '@daa/core';
 import { loadModel } from './data/model';
 import type { Model } from './data/types';
-import { submitChange as sendAendring, describeCall, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, type Change, type RpcCall } from './data/redaktionWrite';
-import { SkriveKvittering, byggKvittering, kvitteringFraSvar, type Kvittering } from './components/SkriveKvittering';
+import { submitChange as sendAendring, describeCall, erFortrydKonflikt, fortrydFejlTekst, FORTRYD_IKKE_HERFRA, oversaetFejl, planCall, resumeMediaUpload, DATE_FELT, TEKST_DATO_FELT, datoGraenserFor, harSendt, type Change, type RpcCall } from './data/redaktionWrite';
+import { SkriveKvittering, byggKvittering, kvitteringFraSvar, medTabtSvar, type Kvittering, type KvitteringPost } from './components/SkriveKvittering';
+import { tekniskKald } from './data/aendringTekst';
 import { Dialog } from './components/kortredaktoer/Dialog';
 import { byggOcrPaastand, kanRetteLaesefejl, laesefejlStartvaerdi } from './data/ocrPaastand';
 import { HistorikPanel } from './components/HistorikPanel';
@@ -53,7 +54,7 @@ import {
 } from './data/mediaDedup';
 import { executeMediaMerge, fetchMediaMergeRelationEvidence, findMediaMergeCandidates, mediaMentionFingerprint, sortMediaForQueue } from './data/mediaMerge';
 import { executeUdrens } from './data/mediaUdrens';
-import { LoggetUdFejl } from './data/handling';
+import { LoggetUdFejl, hentMinHandling, nyHandling } from './data/handling';
 import { executePurgeOprydning, executeSletHelt, purgeStorage } from './data/personPurge';
 import { SletPersonDialog } from './components/SletPersonDialog';
 import { SkiftStedDialog } from './components/SkiftStedDialog';
@@ -124,6 +125,23 @@ const NY_UDGAVE_NOEGLE = 'narrativ:ny-udgave';
 const FELTGRUPPE = { border: 0, padding: 0, margin: 0, minWidth: 0 } as const;
 const foraeldetBjaelke: React.CSSProperties = { position: 'sticky', top: 0, zIndex: 5, display: 'flex', alignItems: 'center', gap: 12, padding: '9px 18px', background: T.surfaceGround, borderBottom: `1px solid ${T.danger}`, color: T.danger, fontSize: 13 };
 const beskyttelse = (r: PersonRelation) => (r.fraBogen ? (r.kildeUkendt ? KILDE_UKENDT : BOGENS_UDSAGN) : undefined);
+// Siderne, der har et historikpanel (historikAfsnit); »Se historik« i kvitteringen går kun dertil.
+const HISTORIK_SIDER = new Set(['person', 'estate', 'majorat', 'family', 'slaegt', 'arms', 'media']);
+/**
+ * Posten, kvitteringens »Se historik« går til: den, der var åben, da skrivningen begyndte. En oprettelse går til den nye
+ * post, en sammenlægning til den, der er tilbage; en sletning og en ny kilde har ingen. På en side uden panel (en arbejdskø) bruges ændringens person eller gods.
+ */
+function kvitteringsPost(change: Change, result: unknown, sted: KvitteringPost | undefined): KvitteringPost | undefined {
+  if (change.art === 'opretPerson' || change.art === 'opretEstate') {
+    return result != null ? { entity: change.subjektType, id: String(result) } : undefined;
+  }
+  if (change.art === 'sletPerson' || change.art === 'opretKilde') return undefined;
+  // Efter en sammenlægning findes det gamle gods ikke: historikken står på det, der er tilbage.
+  if (change.art === 'sammenlaegEstate') return { entity: sted?.entity ?? 'estate', id: String(change.payload?.tilId) };
+  if (sted) return sted;
+  const { subjektType: entity, subjektId: id } = change;
+  return (entity === 'person' || entity === 'estate') && id ? { entity, id } : undefined;
+}
 // Change-arter der kan ændre et materiale-galleri (Slice 0h) — bruges til at afgøre om
 // person-editorens/objekt-editorens medieliste skal genhentes efter et gemt kald.
 const MEDIA_ARTER = new Set(['uploadMedia', 'opdaterMedia', 'genopretMedia', 'mediaRettigheder', 'mediaFakta', 'fjernMedia', 'sletRelation', 'sletMediaRelationUdenEvidens', 'tilknytMedia', 'erstatMediaFil', 'udrensMedia', 'saetPortraet', 'saetVaabenmaerke']);
@@ -402,7 +420,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const submitChange = useCallback<typeof sendAendring>((change, opts) => (erAktuelRef.current()
     ? sendAendring(change, { ...opts, erAktuel: () => erAktuelRef.current() })
       .finally(() => { if (!opts.dryRun) setSkriveRevision((n) => n + 1); })
-    : Promise.reject(new LoggetUdFejl())), []);
+    : Promise.reject(new LoggetUdFejl(harSendt(opts.noegle)))), []);
   const [fortrudtBesked, setFortrudtBesked] = useState('');
   const stedSpaerre = useRef<Promise<void> | null>(null);
   const [dryRun, setDryRun] = useState(true);
@@ -521,7 +539,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // 1939-loaderens mor-løse børne-familier uden at flytte børnene).
   const [picker, setPicker] = useState<{ kind: 'barn' | 'partner' | 'unionPartner' | 'hverv' | 'gods' | 'sammeSom'; familyId?: string } | null>(null);
   // #553: opret person. kobling/derefter er sat, når oprettelsen starter fra »Vælg barn/partner«: den nye person kobles straks.
-  const [opretPerson, setOpretPerson] = useState<{ navn: string; kobling?: string; derefter?: (id: string) => void } | null>(null);
+  const [opretPerson, setOpretPerson] = useState<{ navn: string; kobling?: string; derefter?: (id: string, noegle: string) => void } | null>(null);
   const opretPersonRef = useRef(opretPerson);
   opretPersonRef.current = opretPerson;
   const [pickQuery, setPickQuery] = useState('');
@@ -576,28 +594,78 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const [sletPerson, setSletPerson] = useState<{ id: string; navn: string } | null>(null);
   const [purgeRevision, setPurgeRevision] = useState(0);
   // Kvittering nederst efter en skrivning (#552). Kun fejl bruger et vindue (fejlVindue); den afløser det gamle RPC-panel.
+  // Hver kvittering (også ingen) har et løbenummer: et opslag, der svarer efter næste skrivning, »Luk« eller en fejl, kasseres.
   const [kvittering, setKvittering] = useState<Kvittering | null>(null);
+  const kvitteringRef = useRef(kvittering);
+  kvitteringRef.current = kvittering;
+  const kvitteringNr = useRef(0);
+  const saetKvittering = useCallback((k: Kvittering | null) => {
+    setKvittering(k);
+    return ++kvitteringNr.current;
+  }, []);
+  const [historikMaal, setHistorikMaal] = useState<KvitteringPost | null>(null); // »Se historik« på vej
+  // Den post, der var åben, da skrivningen begyndte (kun redaktionen har historik). Er billedvinduet åbent, er det billedet.
+  const stedVedStartRef = useRef<KvitteringPost | undefined>(undefined);
+  const aabentSted = useCallback((): KvitteringPost | undefined => {
+    if (session.role !== 'redaktion') return undefined;
+    const billede = mediaDetaljeRef.current;
+    if (billede) return { entity: 'media', id: billede.id };
+    const { entity: ent, recordId: id } = valgtRef.current;
+    return id && HISTORIK_SIDER.has(ent) ? { entity: ent, id } : undefined;
+  }, [session.role]);
+  // »Se historik« i kvitteringen: rulles til og får fokus, når posten er valgt og panelet tegnet.
+  useEffect(() => {
+    if (!historikMaal || historikMaal.entity !== entity || historikMaal.id !== recordId) return;
+    const overskrift = document.getElementById('historik');
+    if (!overskrift) return;
+    overskrift.scrollIntoView?.({ block: 'start' });
+    overskrift.focus();
+    setHistorikMaal(null);
+  });
   const [fejlVindue, setFejlVindue] = useState<{ titel: string; tekst: string; linjer: string[] } | null>(null);
   // En ny skrivning fjerner den forrige kvittering og fejl; en fejl fjerner kvitteringen (den hørte til en tidligere skrivning).
-  const begyndSkrivning = useCallback(() => { setKvittering(null); setFejlVindue(null); }, []);
+  const begyndSkrivning = useCallback(() => {
+    saetKvittering(null); setFejlVindue(null); setHistorikMaal(null);
+    stedVedStartRef.current = aabentSted();
+    return stedVedStartRef.current;
+  }, [saetKvittering, aabentSted]);
   const visFejl = useCallback((titel: string, tekst: string, linjer: string[] = []) => {
-    setKvittering(null);
+    saetKvittering(null);
     setFejlVindue({ titel, tekst, linjer });
-  }, []);
+  }, [saetKvittering]);
   // Filteret gives videre til komponenter, der spørger (se spoergKunForRedaktionen).
   const spoerg = useCallback(
     (valg: BekraeftValg) => spoergKunForRedaktionen(session.role, spoergRedaktion, visFejl)(valg),
     [session.role, spoergRedaktion, visFejl],
   );
-  const visKvittering = useCallback((slags: Kvittering['slags'], udfoert: string, villeGoere: string, teknisk: string) => {
-    setFejlVindue(null);
-    setKvittering(byggKvittering(slags, { udfoert, villeGoere }, teknisk));
+  // Slår op, hvad handlingen faktisk gemte. Kvitteringen står allerede: fejler eller hænger opslaget, bliver den, som den er.
+  const slaaOp = useCallback((nr: number, noegle: string) => {
+    hentMinHandling(noegle).then(({ saet, antal }) => {
+      if (antal === 1 && saet[0] && kvitteringNr.current === nr) setKvittering((k) => k && { ...k, saet: saet[0] });
+    }).catch((e) => console.warn('[redaktion] opslag af den gemte ændring fejlede:', e));
   }, []);
+  const visKvittering = useCallback((slags: Kvittering['slags'], udfoert: string, villeGoere: string, teknisk: string,
+    valg?: { noegle?: string; post?: KvitteringPost }) => {
+    setFejlVindue(null);
+    const gemtAfRedaktionen = slags === 'gemt' && session.role === 'redaktion';
+    const nr = saetKvittering({ ...byggKvittering(slags, { udfoert, villeGoere }, teknisk), post: gemtAfRedaktionen ? valg?.post : undefined });
+    if (gemtAfRedaktionen && valg?.noegle) slaaOp(nr, valg.noegle);
+  }, [session.role, saetKvittering, slaaOp]);
   // Svar fra submitChange: dansk tekst ud fra ændringen; RPC-navn og JSON ligger under »Teknisk«.
-  const visSvar = useCallback((change: Change, res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown }) => {
+  // `samlet`: handlingen har flere skrivekald, så ét fundet sæt ville ikke dække den; der slås ikke op.
+  const visSvar = useCallback((change: Change,
+    res: { dryRun: boolean; direkte: boolean; call: RpcCall; result?: unknown; noegle?: string; svarTabt?: true },
+    opts?: { samlet?: boolean; linjer?: string[]; sted?: KvitteringPost }) => {
     setFejlVindue(null);
-    setKvittering(kvitteringFraSvar(change, res));
-  }, []);
+    const gemtAfRedaktionen = !res.dryRun && res.direkte && session.role === 'redaktion';
+    const sted = opts && 'sted' in opts ? opts.sted : stedVedStartRef.current;
+    const nr = saetKvittering({ ...kvitteringFraSvar(change, res), linjer: opts?.linjer,
+      post: gemtAfRedaktionen ? kvitteringsPost(change, res.result, sted) : undefined });
+    // En fortrydelse kan ikke selv fortrydes.
+    if (gemtAfRedaktionen && !opts?.samlet && res.noegle && change.art !== 'fortryd' && change.art !== 'fortrydNarrativPublicering') {
+      slaaOp(nr, res.noegle);
+    }
+  }, [session.role, saetKvittering, slaaOp]);
 
   const role = session?.role;
   // Arbejdskø-tal i menuen (#552). Genhentes ved hvert faneskift, så tallet falder, når redaktøren
@@ -826,12 +894,13 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     setKvBusy(true); setKvSaveError(null);
     begyndSkrivning(); // en gammel kvittering må ikke stå ved siden af denne skrivning (#552)
     try {
-      const updated = await retOcrFelt(input);
+      const noegle = nyHandling();
+      const updated = await retOcrFelt(input, noegle);
       setKvRows((rows) => rows.map((r) => (r.personId === updated.personId ? updated : r)));
       const tekst = input.status === 'godkendt' ? ['OCR-læsningen er godkendt', 'godkende OCR-læsningen']
         : input.status === 'udskudt' ? ['OCR-læsningen er udskudt', 'udskyde OCR-læsningen']
           : ['OCR-læsningen er rettet', 'rette OCR-læsningen'];
-      visKvittering('gemt', tekst[0], tekst[1], '');
+      visKvittering('gemt', tekst[0], tekst[1], '', { noegle, post: { entity: 'person', id: updated.personId } });
     } catch (e) {
       // Er en anden celle åbnet imens, hører fejlen ikke til ved den: så siges den i fejlvinduet.
       if (kvSelectedRef.current === celle) setKvSaveError(oversaetOcrFejl(e));
@@ -1351,13 +1420,14 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   }, []);
 
   // --- Skrivning ---
-  const run = useCallback(async (change: Change, titel: string, options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean }) => {
+  const run = useCallback(async (change: Change, titel: string,
+    options?: { refresh?: boolean; kastFejl?: boolean; kastKildeFejl?: boolean; kvittering?: boolean; noegle?: string; samlet?: boolean }) => {
     // kvittering: false = delskrivning i en samlet handling (fx historiens kilder): hovedhandlingens kvittering bliver stående.
     const medKvittering = options?.kvittering !== false;
-    if (medKvittering) begyndSkrivning();
+    const sted = medKvittering ? begyndSkrivning() : undefined;
     try {
-      const res = await submitChange(change, { dryRun, role });
-      if (medKvittering) visSvar(change, res);
+      const res = await submitChange(change, { dryRun, role, noegle: options?.noegle });
+      if (medKvittering) visSvar(change, res, { sted, samlet: options?.samlet });
       // Review 37 R37P11-2 (review-fund): personlisten hentes kun én gang, så privat/levende opdateres her efter en
       // direkte ændring. Ellers viser knapperne den gamle tilstand og tilbyder samme retning igen.
       if (!dryRun && res.direkte && (change.art === 'setPrivat' || change.art === 'setLevende')) {
@@ -1617,9 +1687,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   const opretPersonFlow = async (input: OpretPersonInput) => {
     const ctx = opretPerson;
     const fra = valgtRef.current;
+    const noegle = nyHandling(); // med kobling bagefter er det to skrivekald i én handling
     const res = await run({ art: 'opretPerson', subjektType: 'person', subjektId: '', payload: {
       navn: input.navn, koen: input.koen, levende: input.levende, foedtRaw: input.foedtRaw,
-      doedRaw: input.levende ? '' : input.doedRaw, titelRaw: input.titelRaw } }, 'Opret person');
+      doedRaw: input.levende ? '' : input.doedRaw, titelRaw: input.titelRaw } }, 'Opret person', { noegle, samlet: !!ctx?.derefter });
     if (!res || res.dryRun) return; // fejlen står i fejlvinduet, og øvetilstand intet oprettes; dialogen bliver stående
     // Kun dialogen, der sendte: er redaktøren gået videre, kan en ny være åbnet imens.
     // Sand: gemmet svarede på et åbent spørgsmål, og redaktøren er allerede på vej et andet sted hen.
@@ -1629,7 +1700,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     if (!nyId) return;
     try { setPersons(await fetchRedaktionPersoner()); } catch (e) { setLoadErr(oversaetFejl(String((e as Error)?.message ?? e))); }
     loadModel({ collapse: false }).then(setModel).catch(() => {});
-    if (ctx?.derefter) ctx.derefter(nyId);
+    if (ctx?.derefter) ctx.derefter(nyId, noegle);
     // Er redaktøren gået et andet sted hen imens, åbnes den nye person ikke oveni.
     else if (!gaaet && erValgt(fra.entity, fra.recordId)) forladSikkert(() => { setQuery(''); openRecord('person', nyId); });
   };
@@ -1709,10 +1780,18 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       const tekst = fortrydFejlTekst({ message: raw, code });
       visFejl('Fortryd fejlede', tekst, tekst === FORTRYD_IKKE_HERFRA ? [raw] : []);
     };
+    // Viser kvitteringen netop det sæt, der fortrydes (herfra eller fra panelet), siger den bagefter, hvad der blev af det.
+    const foer = kvitteringRef.current;
+    const egen = foer?.saet?.id === s.id ? foer : null;
+    const oprindelig = egen ? egen.oprindeligTekst ?? egen.tekst : '';
+    let nr = 0;
     const udfoer = async (change: Change): Promise<FortrydUdfald> => {
       try {
         const res = await submitChange(change, { dryRun, role });
-        visSvar(change, res);
+        if (egen && !res.dryRun) {
+          setFejlVindue(null);
+          saetKvittering({ slags: 'gemt', tekst: medTabtSvar(`Fortrudt: ${oprindelig}`, res.svarTabt), teknisk: tekniskKald(res.call), post: egen.post, fortrudt: true });
+        } else visSvar(change, res);
         if (!res.dryRun) {
           efterFortrydelse();
           if (change.art === 'fortrydNarrativPublicering') setPersonNarrativeRefresh((version) => version + 1);
@@ -1720,12 +1799,19 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         }
         return 'ok';
       } catch (e) {
-        if (!force && erFortrydKonflikt(String((e as Error)?.message ?? e))) return 'konflikt';
+        if (!force && erFortrydKonflikt(String((e as Error)?.message ?? e))) {
+          // Uden tvang herfra: valget står i historikken. En nyere skrivnings kvittering røres ikke.
+          if (egen && kvitteringNr.current === nr) {
+            saetKvittering({ ...egen, slags: 'konflikt', tekst: 'Noget nyere rører det samme. Se historik.', oprindeligTekst: oprindelig, linjer: undefined });
+          }
+          return 'konflikt';
+        }
         meldFejl(e);
         return 'fejl';
       }
     };
     begyndSkrivning();
+    nr = kvitteringNr.current;
     const valg = fortrydValg(s);
     if (valg.slags !== 'tekst') return udfoer({ art: 'fortryd', ...subjekt, payload: { changeSetId: String(s.id), force } });
     const { publicering } = valg;
@@ -1753,14 +1839,14 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     let svar: Promise<FortrydUdfald> | undefined;
     forladSikkert(() => { svar = udfoer(change); }, kildepost.noegle);
     return svar ?? 'afbrudt';
-  }, [dryRun, role, begyndSkrivning, visSvar, visFejl, forladSikkert, submitChange, efterFortrydelse]);
+  }, [dryRun, role, begyndSkrivning, visSvar, visFejl, forladSikkert, submitChange, efterFortrydelse, saetKvittering]);
   const { fortryd, dialog: fortrydDialog } = useFortryd(udfoerFortrydelse);
 
   // Ændringshistorikken på en post. Redaktion-only: red_historik er rolle-gated i DB'en, og fortryd kan ikke degradere
   // til forslag.
   const historikAfsnit = (type: HistorikType, id: string) => (role === 'redaktion' ? (
     <>
-      <div style={sectionHeader(24)}>Ændringshistorik</div>
+      <div id="historik" tabIndex={-1} style={sectionHeader(24)}>Ændringshistorik</div>
       <HistorikPanel key={`${type}:${id}`} type={type} id={id} revision={skriveRevision} dryRun={dryRun} fortryd={fortryd} />
     </>
   ) : undefined);
@@ -1878,6 +1964,16 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     void gemStoryNu(personId);
   };
 
+  // Gennem openRecord og dermed vagten for ugemt tekst; står posten allerede fremme, er der intet at forlade.
+  const seHistorik = (post: KvitteringPost) => {
+    const gaa = () => {
+      setHistorikMaal({ ...post });
+      if (post.entity === 'person') setPersonVisning('liste');
+      openRecord(post.entity, post.id);
+    };
+    if (erValgt(post.entity, post.id)) gaa(); else forladSikkert(gaa);
+  };
+
   const doLogout = () => forladSikkert(() => { signOut().catch(() => {}); onLogout(); });
 
   // Kvalitetsark-tilstand er kun reelt aktiv når rollen faktisk er redaktion — falder tilbage
@@ -1970,7 +2066,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           loadModel({ collapse: false }).then(setModel).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
         }} />}
       {renderFejlVindue()}
-      <SkriveKvittering kvittering={kvittering} onLuk={() => setKvittering(null)} />
+      <SkriveKvittering kvittering={kvittering} onLuk={() => saetKvittering(null)}
+        onFortryd={(s) => { void fortryd(s, null); }} onSeHistorik={seHistorik} />
       {renderPicker()}
       {opretPerson && <OpretPersonDialog startNavn={opretPerson.navn} kobling={opretPerson.kobling}
         onOpret={opretPersonFlow} onLuk={() => setOpretPerson(null)} />}
@@ -2761,7 +2858,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                             byteSize: large.byteSize, bredde: large.bredde, hoejde: large.hoejde,
                             originalFilnavn: pick.file.name, storagePath: large.storagePath, sha256,
                             varianter: [thumb, medium],
-                          } }, 'Materiale');
+                          } }, 'Materiale', { samlet: true });
                           // Den valgte fil og indtastningen bliver stående i øvetilstand og ved en fejl.
                           if (res && !res.dryRun && mediaPickRef.current === pick) { setMediaPick(null); setMediaForm(TOM_MEDIAFORM); meldGemt(uploadNoegle(pick.nr)); }
                         } catch (e) {
@@ -2844,6 +2941,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     };
     const fletMedia = async (originalId: string, confirmedMentions: MediaAnvendelse['mentions']) => {
       begyndSkrivning();
+      const noegle = nyHandling(); // fletningens trin er én handling
       const result = await executeMediaMerge({
         copyId: m.id, originalId, dryRun,
         confirmedMentionFingerprint: mediaMentionFingerprint(confirmedMentions),
@@ -2864,7 +2962,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         loadRelationEvidence: fetchMediaMergeRelationEvidence,
         execute: async (change) => {
           // Hvert eksisterende RPC-kald sendes separat: hvert trin ejer dermed sit eget change_set.
-          const response = await submitChange(change, { dryRun: false, role });
+          const response = await submitChange(change, { dryRun: false, role, noegle });
           if (!response.direkte) throw new Error('Flet kræver redaktør-rettigheder');
         },
       }).catch(async (error) => {
@@ -2889,7 +2987,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       const tekniskeLinjer = result.plan.steps.map((step) => `${step.description}: ${describeCall(planCall(step.change, role)).split('\n')[0]}`);
       visKvittering(result.kind === 'dry-run' ? 'oevelse' : 'gemt', 'Kopien er lagt sammen med originalen. Den ligger i papirkurven.',
         'lægge kopien sammen med originalen',
-        result.plan.steps.map((step) => `${step.description}\n${describeCall(planCall(step.change, role))}`).join('\n\n'));
+        result.plan.steps.map((step) => `${step.description}\n${describeCall(planCall(step.change, role))}`).join('\n\n'),
+        { post: { entity: 'media', id: m.id } }); // flere trin: intet opslag
       if (result.kind === 'completed') {
         // En refresh-fejl må ikke omskrive en allerede fuldført fletning til en falsk skrivefejl.
         try {
@@ -2934,10 +3033,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           // her ville et fejlet felt midt i loopet blive tavst overskrevet af et SENERE felts
           // succes-visning, og brugeren ville tro alle felter blev gemt.
           const gemte: string[] = [];
+          const noegle = changes.length > 1 ? nyHandling() : undefined; // felterne er én handling
           for (const ch of changes) {
             const res = await run({ art: 'mediaFakta', subjektType: mediaDetalje.subjektType,
               subjektId: mediaDetalje.subjektId, mediaId: m.id,
-              payload: { ...ch, kildeFritekst: kildeFritekst || null } }, `Gem ${ch.faktatype}`);
+              payload: { ...ch, kildeFritekst: kildeFritekst || null } }, `Gem ${ch.faktatype}`, { noegle, samlet: noegle !== undefined });
             if (!res) break;
             if (!res.dryRun) gemte.push(ch.faktatype);
           }
@@ -3525,8 +3625,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       const sid = recordId!; const familyId = picker.familyId;
       const kobling = kind === 'barn' ? 'som barn i familien' : kind === 'partner' ? 'som partner' : 'som part i forholdet';
       const fraFamilie = entity === 'family';
-      setOpretPerson({ navn: pickQuery.trim(), kobling, derefter: (id) => {
-        void run(koblingsAendring(kind, sid, familyId, id), 'Tilføj').then((r) => {
+      setOpretPerson({ navn: pickQuery.trim(), kobling, derefter: (id, noegle) => {
+        void run(koblingsAendring(kind, sid, familyId, id), 'Tilføj', { noegle, samlet: true }).then((r) => {
           if (r && !r.dryRun && fraFamilie) genhentFamilier();
         });
       } });
@@ -3647,11 +3747,11 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         : (recCache[target.maalType === 'coat_of_arms' ? 'arms' : 'estate'] ?? []).find((r) => r.id === target.maalId)?.label;
 
     const luk = () => setMediaDedup(null);
-    const tilknytEksisterende = async (mediaId: string, maal: MediaDedupTarget): Promise<void> => {
+    const tilknytEksisterende = async (mediaId: string, maal: MediaDedupTarget, noegle?: string): Promise<void> => {
       await submitChange({
         art: 'tilknytMedia', subjektType: 'media', subjektId: mediaId, mediaId,
         payload: { maalType: maal.maalType, maalId: maal.maalId },
-      }, { dryRun: false, role });
+      }, { dryRun: false, role, noegle });
     };
     const refreshAktueltMateriale = async () => {
       const v = target.maalType === 'person' ? await fetchRedPersonMedia(target.maalId) : await fetchRedObjectMedia(target.maalType, target.maalId);
@@ -3670,7 +3770,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     };
 
     const tilknyt = async () => {
-      begyndSkrivning();
+      const post = begyndSkrivning();
+      const noegle = nyHandling();
       if (dryRun) {
         visKvittering('oevelse', 'Det eksisterende billede er tilknyttet', 'tilknytte det eksisterende billede', `Medie ${existing.id} → ${target.maalType} ${target.maalId}`);
         return; // dialogen bliver åben: intet er gemt
@@ -3678,16 +3779,17 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
       setMediaBusy(true); setMediaGemmerNr(pick?.nr ?? null);
       try {
         await ensureExistingMediaLinked({ mediaId: existing.id, target, alreadyLinked }, {
-          link: tilknytEksisterende, refresh: refreshAktueltMateriale,
+          link: (mediaId, maal) => tilknytEksisterende(mediaId, maal, noegle), refresh: refreshAktueltMateriale,
         });
-        visKvittering('gemt', 'Det eksisterende billede er tilknyttet', 'tilknytte det eksisterende billede', `Medie ${existing.id} er tilknyttet det aktuelle subjekt.`);
+        visKvittering('gemt', 'Det eksisterende billede er tilknyttet', 'tilknytte det eksisterende billede', `Medie ${existing.id} er tilknyttet det aktuelle subjekt.`,
+          { post, noegle: alreadyLinked ? undefined : noegle }); // var det allerede tilknyttet, er intet skrevet
         afslutGemt();
       } catch (e) {
         visFejl('Tilknytning fejlede', oversaetFejl(String((e as Error)?.message ?? e)));
       } finally { setMediaBusy(false); setMediaGemmerNr(null); }
     };
     const genoptag = async () => {
-      begyndSkrivning();
+      const post = begyndSkrivning();
       setMediaBusy(true); setMediaGemmerNr(pick?.nr ?? null);
       try {
         const result = await executeMediaDedupResume({
@@ -3702,7 +3804,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           return; // dialogen bliver åben: intet er gemt
         }
         visKvittering('gemt', 'Den afbrudte upload er gjort færdig', 'gøre den afbrudte upload færdig',
-          `Eksisterende medie ${existing.id} er bekræftet, varianterne registreret og tilknytningen kontrolleret.`);
+          `Eksisterende medie ${existing.id} er bekræftet, varianterne registreret og tilknytningen kontrolleret.`, { post }); // flere trin
         afslutGemt();
       } catch (e) {
         visFejl('Færdiggørelse fejlede', oversaetFejl(String((e as Error)?.message ?? e)));

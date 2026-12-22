@@ -1068,6 +1068,9 @@ function erTabt(error: { code?: string }, status: number | undefined): boolean {
   return status === 0 || status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 599);
 }
 
+/** Har databasen bekræftet et skrivekald med nøglen? Så må et brugerskift ikke love, at intet er gemt. */
+export const harSendt = (noegle: string | undefined): boolean => noegle !== undefined && bekraeftede.has(noegle);
+
 /**
  * Ét skrivekald med handlingens nøgle. `tabt` = vi ved ikke, om det nåede frem.
  * Kaldet bygges af kalderen, så paritetstesten stadig kan læse RPC-navnene.
@@ -1168,7 +1171,7 @@ export async function submitChange(c: Change, opts: SubmitValg): Promise<SubmitS
   const { erAktuel } = opts;
   if (opts.dryRun) return { dryRun: true, call, direkte, noegle };
   // Sand, når et skrivekald i handlingen er sendt: her eller tidligere med samme nøgle.
-  let sendt = bekraeftede.has(noegle);
+  let sendt = harSendt(noegle);
   const upload = async (fil: Blob, sti: string) => {
     kraevAktuel(erAktuel, sendt);
     await performUpload(fil, sti);

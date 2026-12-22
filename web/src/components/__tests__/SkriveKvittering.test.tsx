@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { SkriveKvittering, byggKvittering, kvitteringFraSvar, type Kvittering } from '../SkriveKvittering';
+import { saet } from '../../test/historikFixtur';
 
 afterEach(cleanup);
 
@@ -85,5 +86,50 @@ describe('kvitteringFraSvar', () => {
     const k = kvitteringFraSvar(change, { dryRun: false, direkte: false, call });
     expect(k.slags).toBe('forslag');
     expect(k.tekst.toLowerCase()).not.toContain('gemt');
+  });
+});
+
+// #552, opgave 5: »Fortryd« og »Se historik«.
+describe('knapperne i kvitteringen', () => {
+  const post = { entity: 'person', id: '-7' };
+  const vis = (k: Partial<Kvittering>) => {
+    const onFortryd = vi.fn();
+    const onSeHistorik = vi.fn();
+    render(<SkriveKvittering kvittering={{ ...gemt, ...k }} onLuk={() => {}} onFortryd={onFortryd} onSeHistorik={onSeHistorik} />);
+    return { onFortryd, onSeHistorik };
+  };
+
+  test('uden sæt: kun »Se historik«, med posten', () => {
+    const { onSeHistorik } = vis({ post });
+    expect(screen.queryByRole('button', { name: 'Fortryd' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Se historik' }));
+    expect(onSeHistorik).toHaveBeenCalledWith(post);
+  });
+
+  test('et sæt, der kan fortrydes: »Fortryd« med netop det, ved siden af »Se historik«', () => {
+    const s = saet({ id: 900001 });
+    const { onFortryd } = vis({ post, saet: s });
+    fireEvent.click(screen.getByRole('button', { name: 'Fortryd' }));
+    expect(onFortryd).toHaveBeenCalledWith(s);
+    expect(screen.getByRole('button', { name: 'Se historik' })).toBeTruthy();
+  });
+
+  test('fortrudt: ingen knap ud over »Luk«', () => {
+    vis({ post, saet: saet({ id: 900001 }), fortrudt: true });
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Luk']);
+  });
+
+  test('uden post og sæt: ingen knap ud over »Luk«; linjerne står i live-regionen', () => {
+    vis({ linjer: ['Eksempellinje en', 'Eksempellinje to'] });
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Luk']);
+    expect(screen.getByRole('status').textContent).toContain('Eksempellinje to');
+  });
+});
+
+describe('tabt svar', () => {
+  test('en gemt ændring, hvis svar gik tabt, siger det', () => {
+    const k = kvitteringFraSvar({ art: 'redigerOplysning', subjektType: 'person', subjektId: '-1', felt: 'doed', vaerdi: '1761' } as never,
+      { dryRun: false, direkte: true, call: { fn: 'red_opdigtet', args: {} }, svarTabt: true });
+    expect(k.tekst).toBe('Død rettet. Svaret gik tabt undervejs, men ændringen er gemt.');
   });
 });

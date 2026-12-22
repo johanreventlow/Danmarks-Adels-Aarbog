@@ -17,10 +17,22 @@ describe('saveStoryWithSources', () => {
     await expect(saveStoryWithSources(createChange, kilder, run)).resolves.toEqual({
       status: 'sources-failed', storyId: 41,
     });
-    expect(run).toHaveBeenNthCalledWith(1, createChange, 'Opret historie', { refresh: false });
+    const noegle = run.mock.calls[0][2].noegle;
+    expect(run).toHaveBeenNthCalledWith(1, createChange, 'Opret historie', { refresh: false, noegle, samlet: true });
     expect(run).toHaveBeenNthCalledWith(2, {
       art: 'setStoryKilder', subjektType: 'person', subjektId: '7', storyId: 41, kilder,
-    }, 'Gem historiekilder', { refresh: false, kvittering: false });
+    }, 'Gem historiekilder', { refresh: false, kvittering: false, noegle });
+  });
+
+  it('historie_i_to_kald: de to kald deler én nøgle pr. handling, og næste handling får en ny', async () => {
+    const run = vi.fn().mockResolvedValue({ dryRun: false, direkte: true, result: 41 });
+    await saveStoryWithSources(createChange, kilder, run);
+    await saveStoryWithSources(createChange, kilder, run);
+    const noegler = run.mock.calls.map((c) => c[2].noegle);
+    expect(noegler[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(noegler[1]).toBe(noegler[0]);
+    expect(noegler[3]).toBe(noegler[2]);
+    expect(noegler[2]).not.toBe(noegler[0]);
   });
 
   it('melder komplet gemning først efter både story og kilder er gemt', async () => {
