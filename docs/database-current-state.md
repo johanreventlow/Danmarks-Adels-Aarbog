@@ -529,6 +529,65 @@ DDL'en skrev kun tre promotion-regler (`interpretation_promotion_rule`, `_rule_l
   CLI'en dækker færre lint-typer end dashboardet.
 - **Skrivepausen** sluttede ved data-ceremoniens `VERIFY_OK` 2026-10-25 (afsnit 11).
 
+## 104. Slet et ubrugt sted: blokken `steder-slet` — LIVE i prod (2026-12-22)
+
+Kørt med `psql -X -1` over session pooleren efter grøn CI på `0c2744f9` (PR #777, #746), en lokal generalprøve og projektejerens ja.
+Kun den navngivne blok (181 linjer, SHA-256 `31af0ba9…89fa`) og verify-enhederne `steder-slet` og `redaktion-etape1` i én transaktion.
+
+- **Ny funktion** `red_slet_sted(bigint) RETURNS jsonb`: SECURITY DEFINER, `search_path=public`, ejer `postgres`. Sletter et sted, som
+  intet bruger, sammen med dets navneformer i ét ændringssæt, der kan fortrydes. Ellers `PLACE_HAR_HENVISNINGER`.
+- **Erstattet (én):** `private.historik_handling_regel()` har fået en række for `red_slet_sted` (md5 af definitionen `792ab8d6…` →
+  `8a8110b5…`).
+- **Backup:** `~/.private/steder-slet/daa-prod-20261222060526-foer-steder-slet.dump` (22 610 183 B, sha `1e6fa016…199f949`). Intet var
+  gemt mellem backup og deploy (seneste ændringssæt 9901, hændelse 40257).
+- **Generalprøve** på en lokal kopi af backuppen (restore: 8 fejl, ingen i `public` eller `private`): begge verify-enheder grønne;
+  tilbagerulningen gav prods tidligere regel igen (samme md5). Kopien er slettet.
+- **Efterkontrol i prod:** begge verify-enheder grønne. ACL `{postgres=X/postgres,authenticated=X/postgres}`; anon og `service_role` har
+  ikke EXECUTE. Ingen nye ændringssæt (seneste stadig 9901), 987 steder. Security advisors: kun +1
+  `authenticated_security_definer_function_executable` (231 → 232, den nye funktion); øvrige uændrede (77 INFO, 13 anon-WARN, 1 auth-WARN).
+- **Tilbagerulning:** `DROP FUNCTION public.red_slet_sted(bigint);` og `private.historik_handling_regel()` med sin REVOKE fra
+  `git show 686f65c1:schema.sql`. Etape 1's fortryd-runbook (§101) afviser nu at køre, fordi reglens md5 er ændret. Det er tilsigtet.
+
+**Dataoprydning samme dag:** de 63 steder uden henvisninger (målt med `private.place_henvisninger`, ingen med navneformer eller 7b-lås)
+er slettet med `red_slet_sted` i ét ændringssæt, 9902 (`steder-oprydning-746`), efter projektejerens ja.
+
+- **Backup:** `~/.private/steder-oprydning/daa-prod-20261222074951-foer-steder-oprydning.dump` (22 613 765 B, sha `02c36d96…2e2c62`).
+  Script og liste (id og navnets md5) ligger samme sted: `slet.sql`, sha `1481a387…a3da02`.
+- **Generalprøve** på en lokal kopi: sletning 3,3 s, anden kørsel afvist, og fortrydelsen gav alle 987 steder igen (samme digest).
+- **Efterkontrol i prod:** 924 steder, 0 ubrugte, ingen døde links fra fakta, godser eller understeder; antallet af fakta (8513), godser
+  (450) og navneformer (275) uændret.
+- **Fortryd:** `red_fortryd_change_set(9902)` som redaktør.
+
+## 103. Fortryd: lineær D-9-kontrol (#694): blokken `fortryd-d9-694` — LIVE i prod (2026-12-22)
+
+Projektejeren kørte blokken i egen shell med `tools/fortryd-d9-694-ddl/koer-blok.zsh` fra en separat worktree af
+`fix/694-d9-lineaer` på `bfbbbf05` (PR #778) efter grøn CI. Runbook: `docs/runbooks/2026-12-21-fortryd-d9-694-ddl.md`.
+`main` havde ingen databaseændring efter prods SQL (`686f65c1`, §102).
+
+- **Ændret:** kun kroppen af `public.red_fortryd_change_set(bigint,boolean)` (md5 `a0f40381…` → `15b08f7d…`). D-9-kontrollen
+  samler sine rækker i et array i stedet for en jsonb, der blev kopieret for hver hændelse; samme fejl i samme rækkefølge.
+  Signatur, SECURITY DEFINER, `search_path=public`, ejer og ACL uændrede (`CREATE OR REPLACE`); ingen PostgREST-genindlæsning.
+- **Kontroltal (SHA-256):** blok `e44b4ecd…`, før-fil `351321cf…`, DDL-fortryd `5389b793…`, verify-enhed `da6cd91c…`.
+- **Backup:** `daa-prod-20261222000209-foer-fortryd-d9-694.dump` (22.610.183 byte, sha256 `149a23a9…d1ed29`), 0600 i
+  `~/.private/fortryd-d9-694/`.
+- **Generalprøve på kopi af backuppen:** 8 restore-fejl (kun Supabases egne dele), før-kontrol grøn, blok 3,8 ms, verify
+  grøn, tilbagerulning til `a0f40381`, blok igen 3,5 ms, verify grøn; ingen tabel låst. Kopien slettet.
+- **Kørsel:** `--foer` OK (6767 ændringssæt, 26352 hændelser, `backup_passer`); `--jeg-mener-det` OK (blok 345 ms, hele turen
+  1007 ms, verify-enheden i samme transaktion); `--efter`: verify-enheden `fortryd-d9-694` grøn.
+- **Tilbagerulning, hvis nødvendig:** `zsh tools/fortryd-d9-694-ddl/koer-blok.zsh fortryd-ddl --jeg-mener-det` lægger
+  `a0f40381`-kroppen tilbage i én transaktion.
+
+## 102. Forældrefamilie med én kendt forælder: blokken `red-opret-foraeldrefamilie` — LIVE i prod (2026-12-21)
+
+Kørt via `supabase-write` efter grøn CI på PR #780 og projektejerens ja; main var uændret siden grenen blev lavet.
+Kun den navngivne blok (25 linjer, SHA-256 `2b9301c5…292d`) i én transaktion. Spec:
+`docs/superpowers/specs/2026-12-20-red-opret-foraeldrefamilie-design.md`.
+
+- **Ny funktion** `red_opret_foraeldrefamilie(bigint) RETURNS bigint`: SECURITY DEFINER, `search_path=public`, ejer
+  `postgres`. Opretter `family(type='union')` med én partner i et nyt ændringssæt. Ingen eksisterende funktion ændret.
+- **Efterkontrol:** ACL `{postgres=X/postgres,authenticated=X/postgres}`; anon har ikke EXECUTE. Ingen nye ændringssæt
+  (seneste stadig 9898). Security advisors: kun +1 `authenticated_security_definer_function_executable` (den nye funktion,
+  som alle `red_*`); øvrige uændrede (77 INFO, 13 anon-WARN, 1 auth-WARN).
 ## 101. Redaktionens etape 1: blokken `redaktion-etape1` — LIVE i prod (2026-12-21)
 
 Projektejeren kørte blokken i egen shell med `tools/redaktion-etape1-ddl/koer-blok.zsh` fra checkout `1f9f03e2` (PR #782, #552) efter
@@ -1953,6 +2012,19 @@ afvist af klassifikatoren). Kun DDL, ingen data.
   baglæns som redaktør efter `docs/runbooks/2026-11-29-godser-fase1-fortryd.md`. Prøvet lokalt 29/11: alle 507 gav
   0 divergenser, og alle berørte tabeller var bagefter række for række som før kørslen. Restore fra backup'en er sidste
   udvej (den ligger før DDL'en og fjerner alt redigeret siden).
+
+## 60a. Køn for de 22 levende ingifte — DATA i prod (2026-11-29)
+
+**Grundlag:** §59's redaktørliste (levende blev bevidst udeladt af ægteskabsreglen). Udløst af en levende ingift kvinde,
+hvis statuslinje manglede »gift …«, fordi gift-delen kræver `koen = 'kvinde'` (`packages/core/src/statuslinje.ts`).
+Projektejeren gennemså forslagslisten (privat, `~/.private/navnevisning/koen-levende-forslag.tsv`) og sagde ja. Alle 22
+entydige: én ægtefælle, som har køn.
+
+- **Backup:** `~/.private/navnevisning/daa-prod-pre-koen-levende-20261129204252.dump` (21 MB, 0 fejllinjer).
+- **Ændringssæt 4867** via `red_set_koen` (MCP, én transaktion med vagt: tomt køn, levende, reglen giver samme køn):
+  14 kvinde, 8 mand; 22 change_events. Tomt køn i alt nu 23 (21 uden ægtefælle, 2 med ægtefælle uden køn).
+- **Efter:** anon ser 0 levende.
+- **Fortryd:** `red_fortryd_change_set(4867)`.
 
 ## 60. Titel ud af navnet — DATA i prod (2026-11-29)
 

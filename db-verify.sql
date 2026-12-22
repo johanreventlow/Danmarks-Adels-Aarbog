@@ -3184,6 +3184,7 @@ DECLARE
     'public.red_opret_organisation(text,text)'::regprocedure,
     'public.red_opret_person(text,text,boolean,text,text,text,date,date,text,date,date,text)'::regprocedure,
     'public.red_opret_story(text,bigint,text,text,bigint,bigint,bigint,bigint,date,date,text,text,boolean)'::regprocedure,
+    'public.red_opret_foraeldrefamilie(bigint)'::regprocedure,
     'public.red_opret_union(bigint,bigint,text,integer)'::regprocedure,
     'public.red_paastand_historik(bigint)'::regprocedure,
     'public.red_person_grid()'::regprocedure,
@@ -3231,6 +3232,7 @@ DECLARE
     to_regprocedure('public.red_opret_sted(text,text,bigint)'),  -- steder-navneform, defineres sidst
     to_regprocedure('public.red_sammenlaeg_sted(bigint,bigint,text,boolean)'),  -- steder-navneform, defineres sidst
     to_regprocedure('public.red_flyt_fakta_sted(bigint[],bigint,text,text)'),  -- steder-navneform, defineres sidst
+    to_regprocedure('public.red_slet_sted(bigint)'),  -- steder-slet (#746), defineres sidst
     'public.red_saet_portraet(bigint,bigint)'::regprocedure,
     'public.red_saet_vaaben(text,bigint,bigint)'::regprocedure,
     'public.red_saet_vaabenmaerke(bigint,bigint)'::regprocedure,
@@ -12013,6 +12015,100 @@ EXCEPTION WHEN others THEN
 END $$;
 
 
+-- ===== red-opret-foraeldrefamilie: forældrefamilie med netop én kendt forælder =====
+-- Kører som redaktion via transaktions-lokal jwt-claim (som union-redigering ovenfor) og ruller sine rækker tilbage.
+-- app.change_set_id nulstilles før hver oprettelse, fordi begin_change_set genbruger et aktivt sæt.
+DO $$
+DECLARE
+  v_uid uuid; v_mor bigint; v_far bigint; v_barn bigint; v_fam bigint; v_res jsonb; v_fejl text;
+  v_antal_foer bigint; v_cs bigint;
+BEGIN
+  SELECT id INTO v_uid FROM profiles WHERE rolle='redaktion' LIMIT 1;
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie — ingen redaktion-profil'; END IF;
+  PERFORM set_config('request.jwt.claim.sub', v_uid::text, true);
+
+  v_mor  := red_opret_person('Testmor Eksempel');
+  v_far  := red_opret_person('Testfar Eksempel');
+  v_barn := red_opret_person('Testbarn Eksempel');
+
+  -- (a) familien er en union med præcis én partner: moren
+  PERFORM set_config('app.change_set_id','',true);
+  v_fam := red_opret_foraeldrefamilie(v_mor);
+  IF v_fam IS NULL OR (SELECT type FROM family WHERE id=v_fam) IS DISTINCT FROM 'union' THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (a) familien er ikke en union (id=%)', v_fam;
+  END IF;
+  IF (SELECT count(*) FROM family_member WHERE family_id=v_fam) <> 1
+     OR (SELECT count(*) FROM family_member WHERE family_id=v_fam AND rolle='partner' AND person_id=v_mor) <> 1 THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (a) forventede præcis ét partner-medlem (moren)';
+  END IF;
+
+  -- (b) forældrepåstand + valg giver præcis ét barn-medlem i familien
+  v_res := red_tilfoej_foraeldre_paastand(p_barn_id=>v_barn, p_family_id=>v_fam, p_kilde_fritekst=>'test');
+  PERFORM red_vaelg_foraeldre((v_res->>'assertion_id')::bigint);
+  IF (SELECT count(*) FROM family_member WHERE family_id=v_fam AND person_id=v_barn AND rolle='barn') <> 1 THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (b) barnet fik ikke præcis én barn-række i familien (%)',
+      (SELECT count(*) FROM family_member WHERE family_id=v_fam AND person_id=v_barn AND rolle='barn');
+  END IF;
+
+  -- (c) anden forælder kan tilføjes; en tredje afvises
+  PERFORM red_tilfoej_partner(v_fam, v_far);
+  IF (SELECT count(*) FROM family_member WHERE family_id=v_fam AND rolle='partner') <> 2 THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (c) red_tilfoej_partner gav ikke 2 partnere';
+  END IF;
+  v_fejl := NULL;
+  BEGIN PERFORM red_tilfoej_partner(v_fam, red_opret_person('Testtredje Eksempel'));
+  EXCEPTION WHEN others THEN v_fejl := SQLERRM; END;
+  IF v_fejl IS NULL OR v_fejl NOT LIKE '%to parter%' THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (c) tredje partner ikke afvist som forventet (fejl: %)', v_fejl;
+  END IF;
+
+  -- (d) ukendt person afvises uden at oprette en familie
+  SELECT count(*) INTO v_antal_foer FROM family;
+  PERFORM set_config('app.change_set_id','',true);
+  v_fejl := NULL;
+  BEGIN PERFORM red_opret_foraeldrefamilie(-1);
+  EXCEPTION WHEN others THEN v_fejl := SQLERRM; END;
+  IF v_fejl IS DISTINCT FROM 'Person -1 findes ikke' THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (d) forventede ''Person -1 findes ikke'', fik %', v_fejl;
+  END IF;
+  IF (SELECT count(*) FROM family) <> v_antal_foer THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (d) antallet af families ændrede sig ved afvisning';
+  END IF;
+
+  -- (e) uden redaktionsrolle afvises kaldet (uid uden profil → current_rolle() = medlem)
+  SELECT count(*) INTO v_antal_foer FROM family;
+  PERFORM set_config('app.change_set_id','',true);
+  PERFORM set_config('request.jwt.claim.sub','11000000-0000-0000-0000-00000000ca01',true);
+  v_fejl := NULL;
+  BEGIN PERFORM red_opret_foraeldrefamilie(v_mor);
+  EXCEPTION WHEN others THEN v_fejl := SQLERRM; END;
+  PERFORM set_config('request.jwt.claim.sub', v_uid::text, true);
+  IF v_fejl IS DISTINCT FROM 'Kun redaktion' THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (e) forventede ''Kun redaktion'', fik %', v_fejl;
+  END IF;
+  IF (SELECT count(*) FROM family) <> v_antal_foer THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (e) antallet af families ændrede sig ved afvisning';
+  END IF;
+
+  -- (f) fortryd på en frisk familie fjerner familien og dens medlemmer
+  PERFORM set_config('app.change_set_id','',true);
+  v_fam := red_opret_foraeldrefamilie(v_mor);
+  v_cs := nullif(current_setting('app.change_set_id', true),'')::bigint;
+  PERFORM set_config('app.change_set_id','',true);
+  IF v_cs IS NULL THEN RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (f) intet change_set oprettet'; END IF;
+  PERFORM red_fortryd_change_set(v_cs);
+  PERFORM set_config('app.change_set_id','',true);
+  IF (SELECT count(*) FROM family WHERE id=v_fam) <> 0
+     OR (SELECT count(*) FROM family_member WHERE family_id=v_fam) <> 0 THEN
+    RAISE EXCEPTION 'FEJL: red-opret-foraeldrefamilie (f) fortryd fjernede ikke familien og dens medlemmer';
+  END IF;
+
+  RAISE NOTICE 'OK: red-opret-foraeldrefamilie (a-f)';
+  RAISE EXCEPTION 'ROLLBACK_TESTDATA';
+EXCEPTION WHEN others THEN
+  IF SQLERRM = 'ROLLBACK_TESTDATA' THEN RAISE NOTICE 'OK: testdata rullet tilbage'; ELSE RAISE; END IF;
+END $$;
+
 -- ===== 2026-08-20: red_slet_person for en NARRATIV-BUNDET person =====
 -- Lukker den åbne fejl fra 2026-08-20: funktionen er ældre end
 -- private.narrative_record_publication, og FK'en derfra mod narrative(id) (uden
@@ -16081,7 +16177,7 @@ BEGIN
     ('private.person_purge_findes(bigint)','6ab751a2c3c42acd6d1664dd033e8133','search_path=pg_catalog, public, private',NULL),
     ('public.red_slet_person_helt_preview(bigint)','04f087c20fe057f9a46f70e581dfd109','search_path=pg_catalog, public, private','authenticated'),
     ('public.red_slet_person_helt(bigint,text)','afc8f7a840138864245ea7c167dffe4f','search_path=pg_catalog, public, private','authenticated'),
-    ('public.red_fortryd_change_set(bigint,boolean)','a0f403813c2c8899e98440b8f346e624','search_path=public','authenticated'),
+    -- red_fortryd_change_set pinnes i enheden fortryd-d9-694 (#694), som erstatter dens krop.
     -- Task 15c (B57): importvagten (filter) i de to publiceringsfunktioner, web kalder (prodfunktioner, ACL uændret: kun authenticated).
     ('public.red_publicer_udgave(bigint)','14a6d2e301ab0a50b2617997d5fee51a','search_path=public','authenticated'),  -- redaktion-etape1: kilden som subjekt
     ('public.red_publicer_personer(bigint[])','7157447061779f1f3990a181f5db4e71','search_path=public','authenticated'),
@@ -16362,12 +16458,13 @@ BEGIN
   -- Task 10: pins. Hele proconfig er med, også planner-indstillingerne på historikkens tre opslag (uden dem er svaret det samme,
   -- men langsomt). De to, som enheden import-fortryd-l1b også pinner (person_purge_undtagelser, red_publicer_udgave), ændres
   -- begge steder. En ny eller ændret funktion i blokken skal have sin række her; opgraderingstesten prøver hver enkelt.
+  -- historik_handling_regel pinner kroppen fra blokken steder-slet (#746), der tilføjer rækken for red_slet_sted.
   FOR v_r IN SELECT * FROM (VALUES
     ('private.historik_dato(date,date,text)','b5d4292f8c10b368e43df3233e648b05','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_event_poster(bigint[])','fb482782cbe2de9cf75b8c69cdf6cefc','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_handling(bigint)','f34c2c3c82b5504cdc94b9530eb311ca','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_handling_for(bigint[])','7b9b1d3a872ef4ded5b52184839d8ce4','search_path=pg_catalog, public, private','s',NULL),
-    ('private.historik_handling_regel()','dfc235cb2e4f8ffbefd06a49967b2229','search_path=pg_catalog, public, private','s',NULL),
+    ('private.historik_handling_regel()','2741581d53b8a3d6d7eff40391cb5cf9','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer(bigint,text,bigint)','fea15c58580558db7709dbe5f45c9beb','search_path=pg_catalog, public, private','s',NULL),
     ('private.historik_linjer_for(bigint[],text,bigint)','cfd71c1c747fc6d4b50ec7d932c25fed','search_path=pg_catalog, public, private, enable_nestloop=off, jit=off','s',NULL),
     ('private.historik_navn(text,bigint)','c1c168b32d0804aafcaf5c5ad0a0fefa','search_path=pg_catalog, public, private','s',NULL),
@@ -16409,3 +16506,71 @@ BEGIN
   RAISE NOTICE 'OK: redaktion-etape1 — handlingsnøglen på ændringssættet (kolonne, indeks, header i begin_change_set, purge-undtagelse); spærringen af bogens udsagn (oprindelse, red_slet_relation, red_relation_oprindelse, sammenlægningens tekst); versionsvagten på sted og gods (nye signaturer, de gamle væk); historikken (red_historik og de lukkede hjælpere, også handlingen, uden resuméet); opslaget på handlingsnøglen (red_min_handling, kun egne sæt); 24 funktioner pinnet';
 END $verify_redaktion_etape1$;
 -- END-VERIFY redaktion-etape1
+
+-- BEGIN-VERIFY fortryd-d9-694
+-- #694: D-9-kontrollen i red_fortryd_change_set samler sine rækker i et array (lineært). Pin på krop, SECURITY DEFINER,
+-- search_path og EXECUTE (kun authenticated); flyttet hertil fra enheden import-fortryd-l1b, som pinnede den forrige krop.
+DO $verify_fortryd_d9_694$
+DECLARE v_proc oid := to_regprocedure('public.red_fortryd_change_set(bigint,boolean)'); v_acl text[];
+BEGIN
+  IF v_proc IS NULL THEN RAISE EXCEPTION 'VERIFY_FAILED: fortryd-d9-694 — public.red_fortryd_change_set(bigint,boolean) mangler'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE oid=v_proc AND prosecdef AND md5(prosrc)='15b08f7d238a35d472ce415ebf029c38'
+                 AND array_to_string(proconfig,', ')='search_path=public') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: fortryd-d9-694 — red_fortryd_change_set har afvigende krop, SECURITY eller search_path';
+  END IF;
+  SELECT ARRAY(SELECT rol FROM unnest(ARRAY['anon','authenticated','service_role']) rol
+                WHERE has_function_privilege(rol,v_proc,'EXECUTE')) INTO v_acl;
+  IF v_acl IS DISTINCT FROM ARRAY['authenticated']
+     OR EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                 WHERE p.oid=v_proc AND a.grantee=0 AND a.privilege_type='EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: fortryd-d9-694 — red_fortryd_change_set har afvigende EXECUTE';
+  END IF;
+  RAISE NOTICE 'OK: fortryd-d9-694 — red_fortryd_change_set med lineær D-9-opsamling, SECURITY DEFINER, search_path og EXECUTE kun for authenticated';
+END $verify_fortryd_d9_694$;
+-- END-VERIFY fortryd-d9-694
+
+-- BEGIN-VERIFY steder-slet
+-- ===== Redaktøren sletter et ubrugt sted (#746, blok steder-slet) =====
+-- Adfærden (afvisninger, sletning, fortryd, 7b) bevises i tests/sql/test-steder-slet.sql. Læser kun.
+DO $verify_steder_slet$
+DECLARE f regprocedure := to_regprocedure('public.red_slet_sted(bigint)'); v_krop text; v_del text;
+BEGIN
+  IF f IS NULL THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-slet — public.red_slet_sted(bigint) mangler';
+  END IF;
+  IF NOT (SELECT p.prosecdef AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=public'] FROM pg_proc p WHERE p.oid = f) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-slet — red_slet_sted skal være SECURITY DEFINER og have search_path=public';
+  END IF;
+  IF has_function_privilege('anon', f, 'EXECUTE') OR has_function_privilege('service_role', f, 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', f, 'EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                 WHERE p.oid = f AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-slet — red_slet_sted skal kun kunne kaldes af authenticated';
+  END IF;
+  -- Vagterne, som søskendefunktionerne har: redaktion, isolation, låserækkefølge, henvisninger, 7b og ét ændringssæt.
+  v_krop := (SELECT p.prosrc FROM pg_proc p WHERE p.oid = f);
+  FOREACH v_del IN ARRAY ARRAY[
+    'current_rolle() <> ''redaktion''',
+    'private.steder_isolation_vagt(''red_slet_sted'')',
+    'pg_advisory_xact_lock_shared(hashtextextended(''daa-fortryd-slet'',0))',
+    'private.steder_struktur_laas()',
+    'private.place_henvisninger(p_id)',
+    'private.kortred_7b_aaben(',
+    'begin_change_set(''red_slet_sted''',
+    'DELETE FROM public.place WHERE id = p_id'] LOOP
+    IF strpos(v_krop, v_del) = 0 THEN
+      RAISE EXCEPTION 'VERIFY_FAILED: steder-slet — red_slet_sted mangler »%«', v_del;
+    END IF;
+  END LOOP;
+  IF strpos(v_krop, 'private.steder_struktur_laas()') < strpos(v_krop, 'hashtextextended(''daa-fortryd-slet'',0)') THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-slet — strukturlåsen skal tages efter fortryd/slet-låsen';
+  END IF;
+  -- Historikken kender sletningen som sin egen handling (ikke som en sammenlægning).
+  IF NOT EXISTS (SELECT 1 FROM private.historik_handling_regel() r
+                  WHERE r.handling = 'red_slet_sted' AND r.operation = 'red_slet_sted' AND r.kraever IS NULL
+                    AND r.tabeller = ARRAY['place','place_navneform','relativ_henvisning'] AND r.hovedtabel = 'place:DELETE' AND r.maks = 1) THEN
+    RAISE EXCEPTION 'VERIFY_FAILED: steder-slet — private.historik_handling_regel() mangler rækken for red_slet_sted';
+  END IF;
+  RAISE NOTICE 'OK: steder-slet — red_slet_sted er lukket for anon og har stedwriternes vagter, låse, 7b-tjek og sin egen handling i historikken';
+END $verify_steder_slet$;
+-- END-VERIFY steder-slet

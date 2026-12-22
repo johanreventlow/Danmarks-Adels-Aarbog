@@ -18,6 +18,7 @@ export * from './editionSelector';
 export * from './factEquality';
 export { erRelativDato, oploesRelativDato } from './relativeDates';
 export type { OploesValg } from './relativeDates';
+export { visDato } from './visDato';
 export * from './sammeSomPreflight';
 export * from './buildFamilyGraph';
 export * from './buildGeo';

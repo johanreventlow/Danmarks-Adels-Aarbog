@@ -8,6 +8,7 @@ import { hentKortredaktoerListe, hentStedBrug, hentStedRegister, hentStedTyper, 
 import { aendringTekst, tekniskKald } from '../../data/aendringTekst';
 import { laesOpretStedSvar, oversaetFejl, strukturFejl, submitChange, type Change, type StrukturFejl } from '../../data/redaktionWrite';
 import { forladSikkert, ugemteFormularer, ugemteLinjer, useMeldGemt } from '../../data/ugemt';
+import { bekraeftUgemt, spoergKunForRedaktionen, useBekraeft } from '../BekraeftDialog';
 import { HistorikPanel } from '../HistorikPanel';
 import type { Kvittering, KvitteringPost } from '../SkriveKvittering';
 import type { useFortryd, FortrydUdfald } from '../useFortryd';
@@ -21,6 +22,7 @@ import { StedBrug } from './StedBrug';
 import { placeringNoegle, StedDetalje, type Forventet, type GemInput } from './StedDetalje';
 import { byggRaekker, filtrerOgSorter, fjernKode, type Filter } from './kortRaekke';
 import { erRelativOrdlyd, mistaenkeligeNavn } from './stedNavneTjek';
+import { sletHenvisningerTekst, stedErUbrugt } from './stedRedaktion';
 
 const FILTRE: { key: Filter; label: string }[] = [
   { key: 'mangler', label: 'Mangler på kortet' },
@@ -128,7 +130,8 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   const [foraeldet, setForaeldet] = useState(false);
   // Indtil en fortrydelse udefra er hentet ind (og faktavalget prøvet efter), kan intet skrives på det viste.
   const [hentetRevision, setHentetRevision] = useState(aendringsRevision);
-  const travl = skriver || foraeldet || laast || hentetRevision !== aendringsRevision;
+  const forbigaaet = foraeldet || laast || hentetRevision !== aendringsRevision;
+  const travl = skriver || forbigaaet;
   const [valgBesked, setValgBesked] = useState('');
   const [tabt, setTabt] = useState<Tabt[]>([]);
   const advar = role === 'redaktion';
@@ -341,14 +344,15 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
       try {
         res = await send(change, { dryRun, role });
       } catch (e) {
-        if (placering) await genindlaesEfterAendring();
+        // En afvist eller uafklaret sletning betyder, at listen ikke længere passer: stedet er i brug eller måske væk.
+        if (placering || change.art === 'sletSted') await genindlaesEfterAendring();
         return { ok: false, fejl: strukturFejl(e) };
       }
 
       if (res.dryRun) {
         const visning: DryRunTekst = { saetning: `Øvetilstand: ville ${aendringTekst(change).villeGoere}. Intet er gemt.`, teknisk: tekniskKald(res.call) };
         setDryRunVisning(visning);
-        if (placering || change.art === 'retNavneformDetalje') setBesked(visning.saetning);
+        if (placering || change.art === 'retNavneformDetalje' || change.art === 'sletSted') setBesked(visning.saetning);
         return { ok: 'dryRun' };
       }
 
@@ -455,6 +459,8 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
     if (valgtFoer === null || !efter || efter === foer) return; // intet valgt, eller listen kunne ikke hentes
     const raekkerEfter = new Set(byggRaekker(efter).map((r) => r.noegle));
     if (raekkerEfter.has(valgtFoer)) return;
+    // Stod det der heller ikke før (»Slet sted«), har fortrydelsen ikke fjernet det.
+    if (foer && !byggRaekker(foer).some((r) => r.noegle === valgtFoer)) return;
     // Stedets egne dialoger ville ellers dukke op igen ved næste valg. »Nyt sted« hører ikke til noget sted.
     setAabenDialog((dialog) => (dialog?.art === 'opret' ? dialog : null));
     const gods = foer?.steder.find((s) => `sted:${s.id}` === valgtFoer)?.godssted_for
@@ -568,6 +574,44 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
 
   const lukDialog = () => setAabenDialog(null);
   const sted = valgtRaekke?.kind === 'sted' ? valgtRaekke : null;
+  // »Slet sted« (#746): kun for et sted, kortlisten ikke kender brug af; serveren afviser, hvis andet bruger det.
+  const kanSlettes = sted !== null && liste !== null && stedErUbrugt(sted.id, liste);
+  // Spørgsmålet gælder det viste. En fortrydelse udefra, en genhentning og skift af øvetilstand lukker det, så der spørges igen.
+  const { spoerg, dialog: bekraeftDialog } = useBekraeft(`${valgt ?? ''}|${forbigaaet}|${dryRun}`);
+  const spoergSlet = () => {
+    if (!sted) return;
+    const { id, navn } = sted;
+    const ugemt = ugemtPaaStedet(id);
+    // Et relativt sted kan ikke lægges sammen (RELATIVT), så dialogen henviser kun dertil for andre steder.
+    const relativ = sted.sub === 'relativ_henvisning' || erRelativOrdlyd(navn);
+    spoergKunForRedaktionen(role, spoerg, (_titel, tekst) => setFejl(tekst))({
+      titel: `Slet ${navn}?`,
+      tekst: (
+        <>
+          {relativ
+            ? 'Stedet slettes. Navnet gemmes ikke som skrivemåde.'
+            : 'Stedet og dets navneformer slettes. Navnet gemmes ikke som skrivemåde; skal det bevares, så brug ›Læg sammen…‹ i stedet.'}
+          {bekraeftUgemt(ugemt.linjer)}
+        </>
+      ),
+      knap: 'Slet sted',
+      farlig: true,
+      fortrydelse: 'Kan fortrydes fra kvitteringen bagefter.',
+      udfoer: async () => {
+        const svar = await skrivSted({ art: 'sletSted', subjektType: 'place', subjektId: id, placeId: id }, {
+          maalId: id, maalNavn: navn, visMaal: false,
+          efterLaes: async (r) => {
+            const n = Number((r as { navneformer?: unknown } | null)?.navneformer ?? 0);
+            return [n > 0 ? `Stedet er slettet med ${n} navneform${n === 1 ? '' : 'er'}.` : 'Stedet er slettet.'];
+          },
+        }, () => ugemt.noegler.forEach(meldGemt));
+        if (svar.ok === false) {
+          const { kode, besked } = svar.fejl;
+          setFejl(sletHenvisningerTekst(svar.fejl) ?? fjernKode(oversaetFejl(kode ? `${kode}: ${besked}` : besked)));
+        }
+      },
+    });
+  };
   const registerSted = sted ? register.get(sted.id) : undefined;
   const retGrund = sted?.laast ? LAAST : sted?.sub === 'relativ_henvisning' ? RELATIVT : undefined;
   const sammenlaegGrund = retGrund ?? (sted && erRelativOrdlyd(sted.navn) ? RELATIVT : undefined);
@@ -666,6 +710,9 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
                     <button type="button" style={chip(false)} title={retGrund} disabled={travl || !!retGrund || !registerSted} onClick={() => aabnDialog({ art: 'retNavn' })}>Ret navn…</button>
                     <button type="button" style={chip(false)} title={sammenlaegGrund} disabled={travl || !!sammenlaegGrund} onClick={() => aabnDialog({ art: 'sammenlaeg', maalId: null })}>Læg sammen…</button>
+                    {kanSlettes ? (
+                      <button type="button" style={chip(false)} title={sted.laast ? LAAST : undefined} disabled={travl || sted.laast} onClick={spoergSlet}>Slet sted…</button>
+                    ) : null}
                   </div>
                 ) : null}
               />
@@ -686,6 +733,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
           </div>
         )}
       </div>
+      {bekraeftDialog}
       {aabenDialog?.art === 'opret' ? (
         <NytStedDialog register={register} typer={typer} korSted={korSted} dryRunTekst={dryRunVisning} advar={advar} spaerret={travl}
           onLuk={lukDialog} onFaerdig={(id, resultat) => {

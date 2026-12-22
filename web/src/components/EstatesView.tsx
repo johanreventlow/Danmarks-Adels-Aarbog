@@ -1,6 +1,6 @@
 // ---- Besiddelser (gods, gård, len, stamhus …; hed »Godser« før fase 7a) ----
 // Listen over slægtens besiddelser og den enkelte besiddelses side med ejerrækken (fase 7b, tegningen »Gods · Clausholm«).
-import { Suspense, useMemo, useState, type CSSProperties } from 'react';
+import { Suspense, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { T } from '../theme';
 import { Link } from '../Link';
 import { personPath, estatePath, slaegtPath } from '../data/nav';
@@ -8,11 +8,12 @@ import { withUrl } from '../data/media';
 import type { EstateInfo, EstateItem, HoererUnder } from '../data/public';
 import type { Ejerraekke, EjerRaekke } from '../data/ejerraekke';
 import type { Geo } from '../data/types';
-import { estatePoints, periodeVisning, estateArtEtiket, MAJORAT_SLAGS, type EstateSlags } from '@daa/core';
+import { EMPTY_GEO, estatePoints, periodeVisning, estateArtEtiket, MAJORAT_SLAGS, type EstateSlags } from '@daa/core';
 import { NarrativRenderer } from './NarrativRenderer';
 import { Lightbox } from './Lightbox';
 import { ViewHeader, MediaThumb } from './primitives';
 import { GeoMap, ExpandableMiniMap, MapFallback } from './lazyMaps';
+import { KortFejl } from './KortFejl';
 import { Tilstand, tilstandSekundaer } from './Tilstand';
 import { useSmalSkaerm } from '../useSmalSkaerm';
 
@@ -20,17 +21,20 @@ export type EjereTilstand = { status: 'henter' } | { status: 'fejl' } | { status
 
 const etiket: CSSProperties = { margin: 0, fontFamily: T.mono, fontSize: 11, lineHeight: '14px', fontWeight: 500, letterSpacing: '0.16em', textTransform: 'uppercase' };
 
-export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEstates, estateId, estate, info, ejere, onRetryEjere, slaegt, geo, geoLoading, onOpen, onPickOwner, besiddelserHref, onBesiddelser, slaegtensKortHref, onSlaegtensKort }: {
+export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEstates, estateId, estate, info, ejere, onRetryEjere, slaegt, geo, geoLoading, geoFejl = false, onBehovGeo, onProevGeoIgen, onOpen, onPickOwner, besiddelserHref, onBesiddelser, slaegtensKortHref, onSlaegtensKort }: {
   estates: EstateItem[] | null; hoererUnder?: HoererUnder[]; estatesFejl: boolean; onRetryEstates: () => void;
   estateId: string | null; estate: EstateItem | null; info: EstateInfo | null;
   ejere: EjereTilstand; onRetryEjere: () => void;
   slaegt: { slug: string; navn: string };
   geo?: Geo; geoLoading: boolean; onOpen: (id: string) => void; onPickOwner: (id: string) => void;
+  geoFejl?: boolean; onProevGeoIgen?: () => void;
+  onBehovGeo?: () => void; // listen bruger ikke stederne; de hentes, når »Kort« vælges
   besiddelserHref: string; onBesiddelser: () => void;
   // Indgang til oversigtskortet (personernes steder og besiddelserne).
   slaegtensKortHref?: string; onSlaegtensKort?: () => void;
 }) {
   const [viewMode, setViewMode] = useState<'liste' | 'kort'>('liste');
+  useEffect(() => { if (viewMode === 'kort') onBehovGeo?.(); }, [viewMode, onBehovGeo]);
   // Stabil reference: et nyt array pr. gengivelse ville få kortet til at bygge samlingen igen, lukke boksen og zoome ud.
   const points = useMemo(() => (geo ? estatePoints(geo) : []), [geo]);
   if (estateId) {
@@ -67,7 +71,7 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
         {slaegtensKortHref && <> <Link href={slaegtensKortHref} onNavigate={onSlaegtensKort} style={{ color: T.bordeaux, fontWeight: 600 }}>Slægtens kort med personernes steder</Link></>}
       </div>
       {estatesFejl ? <HentFejl onRetry={onRetryEstates} /> : !estates ? <div style={{ color: T.inkMuted }}>Henter…</div> : !estates.length ? <div style={{ color: T.inkMuted }}>Ingen besiddelser registreret.</div> : viewMode === 'kort' ? (
-        geoLoading ? (
+        geoFejl && !points.length ? <KortFejl onProevIgen={onProevGeoIgen} /> : geoLoading || !geo || geo === EMPTY_GEO ? (
           <div style={{ flex: 1, minHeight: 0 }}><MapFallback height="100%" /></div>
         ) : points.length ? (
           <div style={{ flex: 1, minHeight: 0 }}>

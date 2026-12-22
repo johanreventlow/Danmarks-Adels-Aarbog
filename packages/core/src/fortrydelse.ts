@@ -85,6 +85,7 @@ export const HANDLINGER_MED_FORTRYD: ReadonlySet<string> = new Set([
   'red_slet_medierelation_uden_evidens',
   'red_slet_oplysning',
   'red_slet_relation',
+  'red_slet_sted',
   'red_slet_story',
   'red_tilbagetraek_fakta',
   'red_tilfoej_barn',

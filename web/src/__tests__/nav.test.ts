@@ -24,8 +24,8 @@ describe('parseFolgesvendPath — ny grammatik', () => {
     expect(parseFolgesvendPath('/slaegt/reventlow/findes-ikke').mode).toBe('ukendtSlaegt');
   });
   it('sider over slægterne', () => {
-    expect(parseFolgesvendPath('/person/abc')).toEqual({ ...tom, mode: 'person', personId: 'abc' });
-    expect(parseFolgesvendPath('/besiddelse/e1')).toEqual({ ...tom, mode: 'estates', estateId: 'e1' });
+    expect(parseFolgesvendPath('/person/482')).toEqual({ ...tom, mode: 'person', personId: '482' });
+    expect(parseFolgesvendPath('/besiddelse/7')).toEqual({ ...tom, mode: 'estates', estateId: '7' });
     expect(parseFolgesvendPath('/slaegtskab')).toEqual({ ...tom, mode: 'relate' });
     expect(parseFolgesvendPath('/slaegtskab', '?a=1&b=2')).toEqual({ ...tom, mode: 'relate', relA: '1', relB: '2' });
     expect(parseFolgesvendPath('/slaegtskab', '?b=2')).toEqual({ ...tom, mode: 'relate', relB: '2' });
@@ -38,8 +38,53 @@ describe('parseFolgesvendPath — ny grammatik', () => {
   it('ødelagt kodning i stien kaster ikke', () => {
     expect(parseFolgesvendPath('/slaegt/reventlow%').mode).toBe('ukendtSlaegt');
   });
-  it('ukendt sti øverst → hovedsiden', () => {
-    expect(parseFolgesvendPath('/findes-ikke').mode).toBe('home');
+  it('ukendt sti øverst → ukendtSide, ikke forsiden (#462)', () => {
+    for (const sti of ['/findes-ikke', '/x/y/z', '/slaegt', '/person', '/besiddelse', '/estate', '/gods', '/min-side/x',
+      '/stamtrae/x', '/forside', '/x/index.html', '/constructor', '/toString']) {
+      expect(parseFolgesvendPath(sti), sti).toEqual({ ...tom, mode: 'ukendtSide' });
+    }
+  });
+  it('ekstra led efter en kendt side → ukendtSide (#462)', () => {
+    for (const [sti, q = ''] of [['/soeg/a/b'], ['/slaegtskab/x'], ['/person/1/x'], ['/besiddelse/7/x'], ['/min-side/bogmaerker/x'],
+      ['/estate/7/x'], ['/gods/7/x'], ['/soeg/a', '?q=x'], ['/slaegtskab/x', '?a=1&b=2']]) {
+      expect(parseFolgesvendPath(sti, q), sti + q).toEqual({ ...tom, mode: 'ukendtSide' });
+    }
+  });
+  it('/index.html (rewrite-målet) og efterstillet skråstreg er stadig kendte', () => {
+    expect(parseFolgesvendPath('/index.html')).toEqual({ ...tom, mode: 'home' });
+    expect(parseFolgesvendPath('/person/1/').mode).toBe('person');
+    expect(parseFolgesvendPath('/besiddelse/7/').mode).toBe('estates');
+    expect(parseFolgesvendPath('/slaegtskab/').mode).toBe('relate');
+    expect(parseFolgesvendPath('/soeg/').mode).toBe('soeg');
+    expect(parseFolgesvendPath('/soeg/', '?q=x')).toEqual({ ...tom, mode: 'soeg', q: 'x' });
+    expect(parseFolgesvendPath('/estate/7/').omdiriger).toBe('/besiddelse/7');
+    expect(parseFolgesvendPath('/estate/7')).toEqual({ ...tom, mode: 'estates', estateId: '7', omdiriger: '/besiddelse/7' });
+    expect(parseFolgesvendPath('/gods/7')).toEqual({ ...tom, mode: 'estates', estateId: '7', omdiriger: '/besiddelse/7' });
+    expect(parseFolgesvendPath('/min-side/bogmaerker/').mode).toBe('bookmarks');
+    expect(parseFolgesvendPath('/slaegt/reventlow/').mode).toBe('about');
+  });
+  it('siden under en kendt slægt, der hedder som en objektegenskab, findes ikke', () => {
+    expect(parseFolgesvendPath('/slaegt/reventlow/constructor').mode).toBe('ukendtSlaegt');
+  });
+});
+
+describe('id i stien er et positivt heltal (#462)', () => {
+  // Som location.pathname leverer dem: procent-kodede. ١٢ er arabisk-indiske cifre.
+  const ugyldige = ['abc', '1a', 'e1', '-1', '+1', '1.5', '1e3', '0x1', '0', '000', '1%2Fx', '%20', '1%20', '%201', '1%0A', ' ',
+    '12345678901234567890', '١٢', '%D9%A1%D9%A2', '１'];
+  it.each(['person', 'besiddelse', 'estate', 'gods'])('/%s/<ikke et id> → ukendtSide uden omdirigering', (side) => {
+    for (const id of ugyldige) {
+      expect(parseFolgesvendPath(`/${side}/${id}`), id).toEqual({ ...tom, mode: 'ukendtSide' });
+    }
+  });
+  // 19 cifre er over 2^53: id'et må ikke gå gennem Number().
+  it.each(['1', '531', '9223372036854775807'])('id %s går uændret igennem', (id) => {
+    expect(parseFolgesvendPath(`/person/${id}`)).toEqual({ ...tom, mode: 'person', personId: id });
+    expect(parseFolgesvendPath(`/person/${id}/`)).toEqual({ ...tom, mode: 'person', personId: id });
+    expect(parseFolgesvendPath(`/besiddelse/${id}`)).toEqual({ ...tom, mode: 'estates', estateId: id });
+    for (const side of ['estate', 'gods']) {
+      expect(parseFolgesvendPath(`/${side}/${id}`)).toEqual({ ...tom, mode: 'estates', estateId: id, omdiriger: `/besiddelse/${id}` });
+    }
   });
 });
 

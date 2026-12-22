@@ -69,7 +69,8 @@ const SAET = saet({ id: 42 });
 const GEMT = { dryRun: false, call: { fn: 'x', args: {} }, direkte: true, result: null };
 const monter = (dryRun = false, spaerre?: ComponentProps<typeof StedPlacering>['spaerre']) => {
   const fortryd = vi.fn<() => Promise<FortrydUdfald>>().mockResolvedValue('ok');
-  return { ...render(<StedPlacering role="redaktion" dryRun={dryRun} fortryd={fortryd} spaerre={spaerre} />), fortryd };
+  const onSvar = vi.fn();
+  return { ...render(<StedPlacering role="redaktion" dryRun={dryRun} fortryd={fortryd} spaerre={spaerre} onSvar={onSvar} />), fortryd, onSvar };
 };
 
 beforeEach(() => {
@@ -709,6 +710,137 @@ describe('StedPlacering · navnehandlinger', () => {
       art: 'placerSted', subjektType: 'place', subjektId: '6', placeId: '6', ...punkt, fjernQid: true,
       forventet: { ...punkt, qid: 'Q123' },
     }, { dryRun: false, role: 'redaktion' });
+  });
+});
+
+describe('StedPlacering · slet ubrugt sted (#746)', () => {
+  const UBRUGT = sted('6', 'Ubrugt sted');
+  const visUbrugt = async (over: Partial<KortSted> = {}, flere: KortSted[] = []) => {
+    mocks.liste.mockResolvedValue({ steder: [{ ...UBRUGT, ...over }, ...flere], godser: [] });
+    const r = monter();
+    await userEvent.click(screen.getByRole('button', { name: 'Alle' }));
+    await userEvent.click(await screen.findByText('Ubrugt sted'));
+    return r;
+  };
+
+  it('vises ikke for et sted med fakta, godser, godssted-brug eller understeder', async () => {
+    monter();
+    await userEvent.click(await screen.findByText('Teststed'));
+    expect(screen.queryByRole('button', { name: 'Slet sted…' })).toBeNull();
+    cleanup();
+    await visUbrugt({ godssted_for: ['9'] });
+    expect(screen.queryByRole('button', { name: 'Slet sted…' })).toBeNull();
+    cleanup();
+    await visUbrugt({}, [sted('7', 'Understed', { parent_id: '6' })]);
+    expect(screen.queryByRole('button', { name: 'Slet sted…' })).toBeNull();
+  });
+
+  it('er spærret for et 7b-låst sted', async () => {
+    await visUbrugt({ laast_7b: true });
+    const knap = screen.getByRole<HTMLButtonElement>('button', { name: 'Slet sted…' });
+    expect(knap.disabled).toBe(true);
+    expect(knap.getAttribute('title')).toBe('Låst: ny import kan stadig fortrydes');
+  });
+
+  it('spørger, siger at navnet ikke gemmes, sender sletSted og melder svaret til kvitteringen', async () => {
+    mocks.submit.mockResolvedValue({ ...GEMT, result: { id: 6, navneformer: 2 } });
+    const { onSvar } = await visUbrugt({}, [sted('8', 'Andet sted')]);
+    await userEvent.click(screen.getByRole('button', { name: 'Slet sted…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Slet Ubrugt sted?' });
+    expect(dialog.textContent).toContain('Navnet gemmes ikke som skrivemåde');
+    expect(dialog.textContent).toContain('›Læg sammen…‹');
+    expect(mocks.submit).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Slet sted' }));
+    await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
+    expect(mocks.submit).toHaveBeenCalledWith(
+      { art: 'sletSted', subjektType: 'place', subjektId: '6', placeId: '6' }, { dryRun: false, role: 'redaktion' });
+    // Kvitteringen ejes af siden; at den står, når et andet sted vælges, prøves i Redaktion.stederKvittering.
+    await waitFor(() => expect(onSvar).toHaveBeenCalledTimes(1));
+    expect(onSvar.mock.calls[0][0]).toMatchObject({ art: 'sletSted', placeId: '6' });
+    expect(onSvar.mock.calls[0][2].linjer).toEqual(['Ændring i ›Ubrugt sted‹', 'Stedet er slettet med 2 navneformer.']);
+    expect(onSvar.mock.calls[0][2].vis).toBeUndefined();
+  });
+
+  it('henviser ikke til ›Læg sammen…‹ for et relativt sted', async () => {
+    await visUbrugt({ type: 'relativ_henvisning' });
+    await userEvent.click(screen.getByRole('button', { name: 'Slet sted…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Slet Ubrugt sted?' });
+    expect(dialog.textContent).toContain('Navnet gemmes ikke som skrivemåde');
+    expect(dialog.textContent).not.toContain('›Læg sammen…‹');
+  });
+
+  it('melder i øvetilstand, at intet er slettet', async () => {
+    mocks.submit.mockResolvedValue({ dryRun: true, call: { fn: 'red_slet_sted', args: { p_id: 6 } }, direkte: true, result: null });
+    mocks.liste.mockResolvedValue({ steder: [UBRUGT], godser: [] });
+    const { onSvar } = monter(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Alle' }));
+    await userEvent.click(await screen.findByText('Ubrugt sted'));
+    await userEvent.click(screen.getByRole('button', { name: 'Slet sted…' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Slet sted' }));
+    expect(await screen.findByText('Øvetilstand: ville slette et ubrugt sted. Intet er gemt.')).toBeTruthy();
+    expect(onSvar).not.toHaveBeenCalled();
+    expect(screen.getAllByText('Ubrugt sted').length).toBeGreaterThan(0);
+  });
+
+  it('viser, hvad der stadig bruger stedet, når serveren afviser', async () => {
+    mocks.submit.mockRejectedValue(Object.assign(new Error('PLACE_HAR_HENVISNINGER: sted 6 bruges stadig (note.target=1)'),
+      { code: '55000', details: 'note.target=1' }));
+    await visUbrugt();
+    await userEvent.click(screen.getByRole('button', { name: 'Slet sted…' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Slet sted' }));
+    expect(await screen.findByText('Stedet bruges stadig og kan ikke slettes: 1 note. '
+      + 'Flyt eller fjern det, der bruger stedet, først.')).toBeTruthy();
+  });
+
+  it('efter en afvisning hentes listen igen, så en ny brug ses', async () => {
+    mocks.submit.mockRejectedValue(Object.assign(new Error('PLACE_HAR_HENVISNINGER: sted 6 bruges stadig (fact.sted_id=1)'),
+      { code: '55000', details: 'fact.sted_id=1' }));
+    await visUbrugt();
+    await userEvent.click(screen.getByRole('button', { name: 'Slet sted…' }));
+    mocks.liste.mockResolvedValue({ steder: [{ ...UBRUGT, fakta: 1 }], godser: [] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Slet sted' }));
+    expect(await screen.findByText(/^Stedet bruges stadig og kan ikke slettes: 1 begivenhed\./)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Slet sted…' })).toBeNull());
+  });
+
+  it('en senere fortrydelse kalder ikke det slettede sted en fortrudt oprettelse', async () => {
+    mocks.submit.mockResolvedValue({ ...GEMT, result: { id: 6, navneformer: 0 } });
+    mocks.liste.mockResolvedValue({ steder: [UBRUGT, sted('8', 'Andet sted')], godser: [] });
+    const props = { role: 'redaktion', dryRun: false, fortryd: vi.fn(), aendringsRevision: 0 };
+    const { rerender } = render(<StedPlacering {...props} />);
+    await userEvent.click(await screen.findByText('Ubrugt sted'));
+    await userEvent.click(screen.getByRole('button', { name: 'Slet sted…' }));
+    mocks.liste.mockImplementation(async () => ({ steder: [sted('8', 'Andet sted')], godser: [] })); // en ny liste pr. hentning
+    await userEvent.click(await screen.findByRole('button', { name: 'Slet sted' }));
+    await waitFor(() => expect(screen.queryByText('Ubrugt sted')).toBeNull());
+    const hentet = mocks.liste.mock.calls.length;
+    rerender(<StedPlacering {...props} aendringsRevision={1} />);
+    await waitFor(() => expect(mocks.liste.mock.calls.length).toBe(hentet + 1));
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: '+ Nyt sted' }).disabled).toBe(false));
+    expect(screen.queryByText(/oprettelsen er fortrudt/)).toBeNull();
+  });
+
+  // En fortrydelse udefra kan ændre stedet, mens der spørges: så skal der spørges igen på de nye data.
+  it.each([
+    ['en fortrydelse udefra er undervejs', { laast: true }],
+    ['en genhentning efter en fortrydelse er i gang', { aendringsRevision: 1 }],
+  ])('lukker et åbent spørgsmål, når %s, og sletter intet', async (_navn, over) => {
+    mocks.liste.mockResolvedValue({ steder: [UBRUGT], godser: [] });
+    const props = { role: 'redaktion', dryRun: false, fortryd: vi.fn(), aendringsRevision: 0, laast: false };
+    const { rerender } = render(<StedPlacering {...props} />);
+    await userEvent.click(await screen.findByText('Ubrugt sted'));
+    await userEvent.click(screen.getByRole('button', { name: 'Slet sted…' }));
+    const knap = await screen.findByRole('button', { name: 'Slet sted' });
+    let hentet!: (v: KortListe) => void;
+    mocks.liste.mockReturnValue(new Promise((r) => { hentet = r; }));
+    rerender(<StedPlacering {...props} {...over} />);
+    await userEvent.click(knap);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Slet sted…' }).disabled).toBe(true);
+    await act(async () => { hentet({ steder: [UBRUGT], godser: [] }); });
+    rerender(<StedPlacering {...props} {...over} laast={false} />);
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Slet sted…' }).disabled).toBe(false));
+    expect(mocks.submit).not.toHaveBeenCalled();
   });
 });
 

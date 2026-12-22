@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeedPinInput } from '@daa/feed';
 import type { Model, ModelPerson } from '../../data/types';
@@ -80,7 +80,7 @@ describe('AboutView (slægtens forside)', () => {
 
   it('linjerne med antal og stamfader som link; linjens indledning kan foldes ud', async () => {
     vis();
-    const linjer = screen.getByRole('region', { name: 'Linjerne' });
+    const linjer = await screen.findByRole('region', { name: 'Linjerne' });
     expect(within(linjer).getByText('I. linje')).toBeTruthy();
     expect(within(linjer).getByText('Linje uden navn')).toBeTruthy();
     expect(within(linjer).queryByText('Teknisk')).toBeNull();
@@ -90,6 +90,19 @@ describe('AboutView (slægtens forside)', () => {
     expect(within(linjer).getByText('Om I. linje')).toBeTruthy();
     expect(within(linjer).getByText('Om første linje.')).toBeTruthy();
     await screen.findByTestId('feed');
+  });
+
+  it('afsnittene under indledningen vises samlet, når den er hentet — og senest efter 3 sekunder (R38-21)', async () => {
+    vi.useFakeTimers();
+    try {
+      vis({ about: null });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2900); });
+      expect(screen.queryByRole('region', { name: 'Linjerne' })).toBeNull();
+      expect(screen.queryByTestId('feed')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(screen.getByRole('region', { name: 'Linjerne' })).toBeTruthy();
+      expect(screen.getByTestId('feed')).toBeTruthy();
+    } finally { vi.useRealTimers(); }
   });
 
   it('»Redaktionen foreslår« kun når redaktionen har fastgjort portrætter', async () => {

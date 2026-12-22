@@ -1,9 +1,10 @@
-// Indlæsnings-gate med spinner og banner, når appen viser eksempeldata eller en lokal kopi efter fejl.
+// Indlæsnings-gate med spinner og banner, når appen viser eksempeldata, en lokal kopi efter fejl eller ufuldstændige data.
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { formaterKopiDato } from '../lib/kopiDato';
 import { useStore } from '../store/useStore';
 import { Colors } from '../theme/tokens';
 import { Kicker } from './Typography';
+import { UfuldstaendigBesked } from './UfuldstaendigBesked';
 
 export function LoadGate({ children, header }: { children: React.ReactNode; header?: React.ReactNode }) {
   const status = useStore((s) => s.status);
@@ -50,6 +51,7 @@ export function LoadGate({ children, header }: { children: React.ReactNode; head
               </Pressable>
             </View>
           ) : null}
+          <UfuldstaendigBesked />
           {children}
         </View>
       )}

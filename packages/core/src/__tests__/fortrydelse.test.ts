@@ -40,6 +40,7 @@ const pub = (kan: boolean, blokering: string | null) => ({
 
 describe('fortrydValg', () => {
   it('en almindelig rettelse kan fortrydes', () => expect(fortrydValg(saet({}))).toEqual({ slags: 'fortryd' }));
+  it('et slettet sted (#746)', () => expect(fortrydValg(saet({ operation: 'red_slet_sted', handling: 'red_slet_sted' }))).toEqual({ slags: 'fortryd' }));
   it('allerede fortrudt', () => expect(fortrydValg(saet({ reverteret_af: -2 }))).toEqual({ slags: 'ingen', tekst: 'Fortrudt' }));
   it('en fortrydelse', () => expect(fortrydValg(saet({ reverterer_id: -3, handling: null }))).toEqual({ slags: 'ingen', tekst: null }));
   it('intet ændret', () => expect(fortrydValg(saet({ antal_linjer: 0 }))).toEqual({ slags: 'ingen', tekst: null }));
@@ -107,9 +108,9 @@ describe('drift mod databasen', () => {
   const krop = schema.slice(start, schema.indexOf('REVOKE ALL ON FUNCTION private.historik_handling_regel()', start));
   const regel = new Set([...krop.matchAll(/\(\d+, '(\w+)', '/g)].map((m) => m[1]).concat([...krop.matchAll(/\('(\w+)', ARRAY\[/g)].map((m) => m[1])));
 
-  it('reglen har 67 handlinger', () => {
+  it('reglen har 68 handlinger', () => {
     expect(start).toBeGreaterThan(0);
-    expect(regel.size).toBe(67);
+    expect(regel.size).toBe(68);
   });
   it('de to lister er disjunkte, og tilsammen er de reglen', () => {
     for (const h of HANDLINGER_UDEN_FORTRYD) expect(HANDLINGER_MED_FORTRYD.has(h)).toBe(false);
@@ -120,7 +121,7 @@ describe('drift mod databasen', () => {
     const m = sql.match(/v_kan text\[\] := ARRAY\[([^\]]*)\];/);
     expect(m).not.toBeNull();
     const vKan = [...m![1].matchAll(/'(\w+)'/g)].map((x) => x[1]);
-    expect(vKan.length).toBe(63);
+    expect(vKan.length).toBe(64);
     expect([...HANDLINGER_MED_FORTRYD].sort()).toEqual(vKan.sort());
   });
 });

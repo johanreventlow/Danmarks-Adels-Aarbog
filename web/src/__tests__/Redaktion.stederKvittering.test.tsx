@@ -1078,4 +1078,134 @@ describe('Steders kvittering', () => {
     expect(d.getByRole<HTMLButtonElement>('button', { name: 'Gem' }).disabled).toBe(true);
     expect(d.getByLabelText<HTMLInputElement>('Navn').value).toBe('Eksempelrup Ny');
   });
+
+  // --- »Slet sted« (#746): kvitteringen er den eneste vej tilbage ---
+  const U = sted('900005', 'Eksempelmose', { fakta: 0 });
+  const slettet = () => kald('red_slet_sted');
+  const sletKlar = async () => {
+    steder = [A, B, U];
+    eget = { ...eget, operation: 'red_slet_sted', handling: 'red_slet_sted' };
+    svar.red_slet_sted = () => { steder = [A, B]; return { data: { id: 900005, navneformer: 2 }, error: null }; };
+    svar.red_fortryd_change_set = () => { steder = [A, B, U]; return { data: null, error: null }; };
+    await vis();
+    await raekke('Eksempelmose');
+  };
+  const spoergSlet = async () => {
+    klik('Slet sted…');
+    await screen.findByRole('dialog', { name: 'Slet Eksempelmose?' });
+  };
+  const slet = async () => {
+    await sletKlar();
+    await spoergSlet();
+    klik('Slet sted');
+    await fortrydKnap();
+  };
+
+  test('»Slet sted«: kvitteringen siger det, står ved valg af et andet sted og har intet »Se historik«', async () => {
+    await slet();
+    expect(kvittering().getByTestId('kvittering-tekst').textContent).toBe('Sted slettet');
+    expect(kvittering().getByText('Stedet er slettet med 2 navneformer.')).toBeTruthy();
+    expect(raekken('Eksempelmose')).toBeNull();
+    expect(slettet()).toEqual([{ p_id: 900005 }]);
+    expect(kald('red_min_handling')).toEqual([{ p_noegle: noegleFor('red_slet_sted') }]);
+    await raekke('Eksempelrup');
+    expect(kvittering().getByText('Stedet er slettet med 2 navneformer.')).toBeTruthy();
+    expect(await fortrydKnap()).toBeTruthy();
+    expect(kvittering().queryByRole('button', { name: 'Se historik' })).toBeNull();
+    expect(kvittering().queryByRole('button', { name: /^Vis / })).toBeNull();
+  });
+
+  test('»Fortryd« efter »Slet sted« rammer sletningens sæt, låser Steder imens og henter stedet tilbage', async () => {
+    await slet();
+    await raekke('Eksempelrup');
+    const slip = laastIndtil();
+    fireEvent.click(await fortrydKnap());
+    await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
+    expect(kald('red_fortryd_change_set')[0]).toMatchObject({ p_change_set_id: EGET, p_force: false });
+    expect(nytSted().disabled).toBe(true);
+    steder = [A, B, U];
+    await slip();
+    await waitFor(() => expect(raekken('Eksempelmose')).toBeTruthy());
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
+    expect(kvittering().getByTestId('kvittering-tekst').textContent).toBe('Fortrudt: Sted slettet');
+    expect(screen.queryByText(/oprettelsen er fortrudt/)).toBeNull();
+  });
+
+  test('fejler »Fortryd« efter »Slet sted«, står kvitteringen stadig, så der kan prøves igen', async () => {
+    await slet();
+    const virker = svar.red_fortryd_change_set;
+    svar.red_fortryd_change_set = () => ({ data: null, error: { message: 'Eksempelfejl' } });
+    fireEvent.click(await fortrydKnap());
+    await screen.findByRole('dialog', { name: 'Fortryd fejlede' });
+    svar.red_fortryd_change_set = virker;
+    fireEvent.click(await fortrydKnap());
+    await waitFor(() => expect(raekken('Eksempelmose')).toBeTruthy());
+  });
+
+  test('konflikt efter »Slet sted« henviser ikke til en historik, der ikke kan åbnes', async () => {
+    await slet();
+    svar.red_fortryd_change_set = () => ({ data: null, error: { message: 'Fortrydelsen er afvist: nyere ændringer rører samme data. Brug force.' } });
+    fireEvent.click(await fortrydKnap());
+    await waitFor(() => expect(kvittering().getByTestId('kvittering-tekst').textContent)
+      .toBe('Noget nyere rører det samme. Ændringen kan ikke fortrydes herfra.'));
+    expect(kvittering().queryByRole('button', { name: 'Se historik' })).toBeNull();
+  });
+
+  test('går svaret på »Slet sted« tabt, efter at den er gemt, kan den stadig fortrydes', async () => {
+    await sletKlar();
+    svar.red_slet_sted = () => { steder = [A, B]; return tabtSvar; };
+    await spoergSlet();
+    klik('Slet sted');
+    await fortrydKnap();
+    expect(kvittering().getByTestId('kvittering-tekst').textContent).toContain('Sted slettet. Svaret gik tabt undervejs');
+    expect(kvittering().getByText('Stedet er slettet.')).toBeTruthy();
+    expect(raekken('Eksempelmose')).toBeNull();
+  });
+
+  test('uklart udfald af »Slet sted«: listen hentes igen, så det slettede sted ikke bliver stående', async () => {
+    await sletKlar();
+    svar.red_slet_sted = () => { steder = [A, B]; return tabtSvar; };
+    svar.red_min_handling = () => ({ data: null, error: { message: 'Eksempelfejl i opslaget' } });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await spoergSlet();
+    klik('Slet sted');
+    expect(await screen.findByText(/Vi fik intet svar/)).toBeTruthy();
+    await waitFor(() => expect(raekken('Eksempelmose')).toBeNull());
+    expect(slettet()).toHaveLength(1);
+  });
+
+  test('spørgsmålet om »Slet sted« lukkes af en fortrydelse udefra, og intet slettes på de gamle data', async () => {
+    steder = [A, B, U];
+    svar.red_slet_sted = ok({ id: 900005, navneformer: 0 });
+    await vis();
+    await placer('Eksempelrup');
+    const fortrydIgen = await fortrydKnap();
+    await raekke('Eksempelmose');
+    await spoergSlet();
+    const knap = screen.getByRole('button', { name: 'Slet sted' });
+    const slip = laastIndtil();
+    fireEvent.click(fortrydIgen);
+    fireEvent.click(knap);
+    await iRo();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Slet sted…' }).disabled).toBe(true);
+    // Fortrydelsen gav stedet et faktum tilbage: det er ikke længere ubrugt.
+    steder = [A, B, { ...U, fakta: 1 }];
+    await slip();
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
+    expect(screen.queryByRole('button', { name: 'Slet sted…' })).toBeNull();
+    expect(slettet()).toEqual([]);
+  });
+
+  test('»Slet sted« i øvetilstand sletter intet og siger det', async () => {
+    await sletKlar();
+    await slaaOevetilstandTil();
+    await spoergSlet();
+    klik('Slet sted');
+    expect(await screen.findByText('Øvetilstand: ville slette et ubrugt sted. Intet er gemt.')).toBeTruthy();
+    await iRo();
+    expect(slettet()).toEqual([]);
+    expect(raekken('Eksempelmose')).toBeTruthy();
+    expect(kvittering().queryByRole('button', { name: 'Fortryd' })).toBeNull();
+  });
 });

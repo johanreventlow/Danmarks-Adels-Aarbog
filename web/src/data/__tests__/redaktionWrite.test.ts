@@ -309,6 +309,10 @@ describe('buildRpcCall — filside fase 1', () => {
     expect(oversaetFejl('FORTRYD_AF_FORTRYDELSE')).toBe('En fortrydelse kan ikke selv fortrydes. Gentag i stedet den oprindelige ændring.');
   });
 
+  it('fortryd mod et slettet sted (FORTRYD_DOED_LINK) oversættes (#746)', () => {
+    expect(oversaetFejl('FORTRYD_DOED_LINK: place 6')).toBe('Ændringen kan ikke fortrydes, fordi noget, den peger på, er slettet siden. Fortryd først sletningen.');
+  });
+
   // Review 37 R37P11-2: redaktøren kan rette levende; værdien skal være eksplicit, ellers sendes intet (heller ikke forslag).
   it('setLevende bygger red_set_levende begge veje', () => {
     expect(buildRpcCall({ art: 'setLevende', subjektType: 'person', subjektId: '42', payload: { levende: false } }))

@@ -1,16 +1,11 @@
-import { periodeVisning, stedEtiket, type GeoKind } from '@daa/core';
+import { BEGIVENHED_VERBUM, kortStedTalTekst, periodeVisning, stedEtiket } from '@daa/core';
 import { Ionicons } from '@expo/vector-icons';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
-import { afstandTekst, type BegivenhedLinje, type KortEjer, type KortSted, type NaerSted, type StedGruppe, type StedIndhold } from '../../data/kort';
+import { afstandTekst, type BegivenhedLinje, type KortEjer, type KortSted, type NaerSted, type StedGruppe, type StedIndhold, type VielseRaekke } from '../../data/kort';
 import { Border, Colors, NavigationSize, Radius, Space, Type } from '../../theme/tokens';
 import { Body, BtnLabel, Kicker, Serif } from '../Typography';
 import { arkKanRulle, type ArkHoejde } from './KortArk';
 import { VisVejKnap } from './VisVejKnap';
-
-const BEGIVENHED: Record<GeoKind, string> = {
-  estate: 'gods', fødsel: 'født', dåb: 'døbt', død: 'død',
-  begravelse: 'begravet', bisættelse: 'bisat', vielse: 'viet',
-};
 
 function personerTekst(antal: number) {
   return `${antal} ${antal === 1 ? 'person' : 'personer'}`;
@@ -24,13 +19,9 @@ export function afstandOgRetning({ km, retning }: NaerSted, noejagtighedM: numbe
   return [afstandTekst(km, noejagtighedM), retning].filter(Boolean).join(' ');
 }
 
-function godserTekst(antal: number) {
-  return `${antal} ${antal === 1 ? 'gods' : 'godser'}`;
-}
-
-// Tallene som seglet på kortet: personer og godser, nuller udeladt.
-export function stedTal({ personer, godser }: Pick<KortSted, 'personer' | 'godser'>) {
-  return [personer > 0 && personerTekst(personer), godser > 0 && godserTekst(godser)].filter(Boolean).join(' · ');
+// Tallene som seglet på kortet: rækkerne i stedets boks (personer, vielser, godser), nuller udeladt.
+export function stedTal({ personer, vielser, godser }: Pick<KortSted, 'personer' | 'vielser' | 'godser'>) {
+  return kortStedTalTekst({ personer, vielser, godser });
 }
 
 export function StedRaekke({ sted, afstand, onTryk }: {
@@ -56,6 +47,7 @@ type Raekke = { noegle: string } & (
   | { art: 'gruppe'; gruppe: StedGruppe }
   | { art: 'ejer'; ejer: KortEjer }
   | { art: 'begivenhed'; linje: BegivenhedLinje }
+  | { art: 'vielse'; vielse: VielseRaekke }
   | { art: 'godsside'; estateId: string; navn: string }
   | { art: 'andetSted'; naer: NaerSted }
 );
@@ -76,11 +68,29 @@ function stedetsRaekker(indhold: StedIndhold, hoejde: ArkHoejde, andreSteder: Na
     }
   }
 
-  if (indhold.begivenheder.length) {
+  // En vielse med to synlige partnere vises som én række (indhold.vielser); personlinjerne beholder resten.
+  // Med fokus (en persons eget kort) har alle vielser en række; ellers kun dem med to synlige partnere.
+  const fokusRaekker = indhold.vielser.some((v) => v.fokus);
+  const iVielseRaekke = (b: BegivenhedLinje['begivenheder'][number]) =>
+    b.kind === 'vielse' && (fokusRaekker || b.partnere?.length === 1);
+  const personlinjer = indhold.begivenheder
+    .map((linje) => ({ ...linje, begivenheder: linje.begivenheder.filter((b) => !iVielseRaekke(b)) }))
+    .filter((linje) => linje.begivenheder.length > 0);
+  if (personlinjer.length || indhold.vielser.length) {
     raekker.push({ art: 'overskrift', noegle: 'begivenheder', tekst: 'Begivenheder her' });
-    for (const linje of indhold.begivenheder) {
-      raekker.push({ art: 'begivenhed', noegle: `person:${linje.personId}`, linje });
-    }
+    // Person- og vielsesrækker sorteres samlet efter første viste år (kun de begivenheder, der vises), så navn.
+    const aarAf = (aar: (number | null)[]) => Math.min(Infinity, ...aar.filter((a): a is number => a != null));
+    const sorteret = [
+      ...personlinjer.map((linje) => ({
+        aar: aarAf(linje.begivenheder.map((b) => b.aar)), navn: linje.navn,
+        raekke: { art: 'begivenhed', noegle: `person:${linje.personId}`, linje } as Raekke,
+      })),
+      ...indhold.vielser.map((vielse) => ({
+        aar: vielse.fra ?? Infinity, navn: vielse.partnere[0]?.navn ?? '',
+        raekke: { art: 'vielse', noegle: vielse.noegle, vielse } as Raekke,
+      })),
+    ].sort((a, b) => (a.aar === b.aar ? 0 : a.aar - b.aar) || a.navn.localeCompare(b.navn, 'da'));
+    for (const { raekke } of sorteret) raekker.push(raekke);
   }
 
   if (hoejde === 'hel') {
@@ -104,7 +114,7 @@ export function begivenhedsTekst({ kind, aar, partnere, etiket, sted }: Begivenh
   const aarTekst = (kind === 'fødsel' || kind === 'død') && aar !== null ? ` ${aar}` : '';
   // Stedet nævnes kun, når bogen præciserer det (»Testrup Kirke (koret)«); ellers står det allerede i overskriften.
   const stedTekst = sted.detalje?.trim() ? ` · ${stedEtiket(sted)}` : '';
-  return `${BEGIVENHED[kind]}${med}${aarTekst}${stedTekst}${etiket ? ` · ${etiket}` : ''}`;
+  return `${BEGIVENHED_VERBUM[kind]}${med}${aarTekst}${stedTekst}${etiket ? ` · ${etiket}` : ''}`;
 }
 
 export function StedIndholdHoved({ overskrift, onLuk }: { overskrift: string; onLuk(): void }) {
@@ -187,6 +197,41 @@ export function StedIndholdVisning({ sted, indhold, hoejde, afstand, andreSteder
           </Pressable>
         );
       }
+      case 'vielse': {
+        const { vielse } = item;
+        const aar = vielse.fra == null ? '' : vielse.til == null || vielse.til === vielse.fra ? ` ${vielse.fra}` : ` ${vielse.fra}–${vielse.til}`;
+        const [foerste, anden] = vielse.partnere;
+        const erPar = !vielse.fokus && vielse.partnere.length === 2;
+        const tekst = [erPar ? `${BEGIVENHED_VERBUM.vielse}${aar}` : aar.trim(), ...vielse.steder, vielse.etiket].filter(Boolean).join(' · ');
+        // Ingen accessible på forælderen: hver Pressable er sit eget link. Etiketten begynder med den synlige tekst.
+        return (
+          <View style={styles.vielse}>
+            {erPar ? (
+              <>
+                <Pressable accessibilityRole="link" accessibilityLabel={`${foerste.navn}, viet${aar} med ${anden.navn}`}
+                  onPress={() => onPerson(foerste.id)} style={styles.vielseNavn}>
+                  <Serif size={Type.name.fontSize}>{foerste.navn}</Serif>
+                </Pressable>
+                <View style={styles.vielseOg}>
+                  <Body size={Type.label.fontSize}>og</Body>
+                  <Pressable accessibilityRole="link" accessibilityLabel={`${anden.navn}, viet${aar} med ${foerste.navn}`}
+                    onPress={() => onPerson(anden.id)} style={styles.vielseNavn}>
+                    <Serif size={Type.name.fontSize}>{anden.navn}</Serif>
+                  </Pressable>
+                </View>
+              </>
+            ) : foerste ? (
+              <Pressable accessibilityRole="link" accessibilityLabel={`Viet med ${foerste.navn}${aar ? `, ${aar.trim()}` : ''}`}
+                onPress={() => onPerson(foerste.id)} style={styles.vielseNavn}>
+                <Serif size={Type.name.fontSize}>{`Viet med ${foerste.navn}`}</Serif>
+              </Pressable>
+            ) : (
+              <Serif size={Type.name.fontSize}>Viet</Serif>
+            )}
+            {tekst !== '' && <Body size={Type.label.fontSize}>{tekst}</Body>}
+          </View>
+        );
+      }
       case 'godsside':
         return (
           <Pressable accessibilityRole="link" accessibilityLabel={godser.length === 1 ? 'Åbn godset' : `Åbn godset ${item.navn}`}
@@ -226,6 +271,9 @@ const styles = StyleSheet.create({
     ...trykmaal, justifyContent: 'center', paddingVertical: Space[1],
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.light,
   },
+  vielse: { paddingVertical: Space[1], borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.light },
+  vielseNavn: { ...trykmaal, justifyContent: 'center' },
+  vielseOg: { flexDirection: 'row', alignItems: 'center', gap: Space[1] },
   godsside: {
     alignSelf: 'flex-start', justifyContent: 'center', marginVertical: Space[2],
     paddingHorizontal: Space[3], borderRadius: Radius.field, backgroundColor: Colors.surfaceGround,

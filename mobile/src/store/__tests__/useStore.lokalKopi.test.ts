@@ -230,6 +230,21 @@ describe('kopien vises (Task 6b)', () => {
     expect(st().friskFejl).toBe(false);
   });
 
+  test('»Er vi i familie?« starter tomt, og læserens valg overlever, at friske data lander (#820, R38-07)', async () => {
+    const frisk = deferred<unknown>();
+    mockLoad.mockReturnValue(frisk.promise);
+    mockLaesKopi.mockResolvedValue(kopi());
+    useStore.setState({ modelIdentitet: null, relA: null, relB: null });
+    void st().load();
+    await flush(); await flush();
+    expect(st()).toMatchObject({ source: 'cache', relA: null, relB: null });
+    st().setRelA('2'); st().setRelB('9'); // 2 er foldet ind i 1 i de friske data; 9 kender modellen ikke
+    frisk.resolve({ ...svar(), canonicalIdById: { 2: '1' } });
+    await flush(); await flush();
+    expect(st()).toMatchObject({ source: 'live', relA: '1', relB: '9' });
+    useStore.setState({ relA: null, relB: null });
+  });
+
   test('frisk fejler med kopi → kopi, friskFejl true, ikke seed', async () => {
     mockLaesKopi.mockResolvedValue(kopi());
     mockLoad.mockRejectedValue(new Error('net'));
@@ -971,5 +986,57 @@ describe('harRigtigeData', () => {
     expect(harRigtigeData({ source: 'cache' })).toBe(true);
     expect(harRigtigeData({ source: 'seed' })).toBe(false);
     expect(harRigtigeData({ source: null })).toBe(false);
+  });
+});
+
+// #444 §3: storens »ufuldstændig« følger altid det friske svar og hænger aldrig ved.
+describe('ufuldstændig indlæsning', () => {
+  const ufuldstaendigt = () => ({ ...svar(), ufuldstaendig: true });
+  async function hentUfuldstaendigt() {
+    useStore.setState({ modelIdentitet: null });
+    mockLoad.mockResolvedValueOnce(ufuldstaendigt());
+    await st().load();
+    expect(st().ufuldstaendig).toBe(true);
+  }
+
+  test('sættes af et ufuldstændigt svar og ryddes af et efterfølgende fuldstændigt', async () => {
+    await hentUfuldstaendigt();
+    mockLoad.mockResolvedValueOnce(svar());
+    await st().load();
+    expect(st().source).toBe('live');
+    expect(st().ufuldstaendig).toBe(false);
+  });
+
+  test('sættes også ved overgangen fra lokal kopi; false mens kopien vises', async () => {
+    const frisk = deferred<unknown>();
+    mockLoad.mockReturnValue(frisk.promise);
+    mockLaesKopi.mockResolvedValue(kopi());
+    useStore.setState({ modelIdentitet: null, ufuldstaendig: true });
+    void st().load();
+    await flush(); await flush();
+    expect(st().source).toBe('cache');
+    expect(st().ufuldstaendig).toBe(false);
+    frisk.resolve(ufuldstaendigt());
+    await flush(); await flush();
+    expect(st().source).toBe('live');
+    expect(st().ufuldstaendig).toBe(true);
+  });
+
+  test('false for eksempeldata', async () => {
+    await hentUfuldstaendigt();
+    mockLoad.mockRejectedValue(new Error('net'));
+    await st().load();
+    expect(st().source).toBe('seed');
+    expect(st().ufuldstaendig).toBe(false);
+  });
+
+  test('ryddes ved logout, før den nye indlæsning er landet', async () => {
+    useStore.setState({ session: sess('u1'), rolle: 'redaktion', modelIdentitet: 'u1:redaktion' });
+    mockLoad.mockResolvedValueOnce(ufuldstaendigt());
+    await st().load();
+    expect(st().ufuldstaendig).toBe(true);
+    mockLoad.mockReturnValue(deferred<unknown>().promise);
+    st().haandterAuthEvent('SIGNED_OUT', null);
+    expect(st().ufuldstaendig).toBe(false);
   });
 });

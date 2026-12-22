@@ -1,0 +1,190 @@
+"""Tests for segment_flok.py — kun opdigtede personer og datoer (repoet er offentligt)."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+import segment_flok as sf
+
+TEKST = """#pdfside 10
+**Prøveslægten.**
+Indledning om slægten.
+#side 1
+
+#pdfside 11
+**Stamtavle.**
+**A.**
+{sp:Den uddøde Linje}
+Første Slægtled.
+{sp:Ole Prøve} til Testgaard † 1650; g. m. Ane Eksempel (F.:
+Bo E.) † 1660. — Børn:
+1—2.
+Andet Slægtled.
+1. {sp:Karen}, g. m. Jens Vidne † 1700.
+2. {sp:Per} {spk:Bo} til Testgaard, f. 1640 (fejres
+21. Marts 1641) † 1699. Gift 1670 m. Else Fiktiv † 1710. — Børn: Tred-
+je Slægtled II.
+#side 2
+
+#pdfside 12
+Per Prøve
+#pdfside 13
+#hoved Prøveslægten.
+Tredje Slægtled.
+II.
+**Per Bo Prøves Børn**
+{k:af første Ægteskab med Else Fiktiv:}
+1. en Datter, g. m. Kaptajn Test.
+2. {sp:Ib}, f. 1672 † 1673.
+{k:af andet Ægteskab med Ida Opdigtet:}
+2. {sp:Bo}, f. 1680 † 1681.
+#side 3
+
+#pdfside 14
+**Stamrække.**
+**B.**
+(Se S. 1).
+Første Slægtled.
+{sp:Ejler Prøve}, f. 1870 i Testby; g. 1900 m. Eva Digt, f. 1875 † 1946.
+[Testby.] — Søn:
+Andet Slægtled.
+{sp:Finn}, f. 3 Maj 1910 i Testby. [Prøvestad.]
+#side 4
+"""
+
+
+def test_poster_floks_og_adresser():
+    r = sf.segmenter(TEKST)
+    assert r["ulaeste"] == []
+    assert [p["adresse"] for p in r["poster"]] == [
+        "A.1.-.U", "A.2.-.1", "A.2.-.2", "A.3.II.1", "A.3.II.2", "A.3.II.2/2", "B.1.-.U", "B.2.-.U"]
+    assert [p["navn"] for p in r["poster"]] == [
+        "Ole Prøve", "Karen", "Per Bo", "en Datter", "Ib", "Bo", "Ejler Prøve", "Finn"]
+    assert r["rapport"]["dubletter"] == ["A.3.II.2"]
+    assert r["rapport"]["planchesider"] == [12]
+
+
+def test_ordenstal_i_prosa_er_ikke_en_post_og_orddeling_samles():
+    per = sf.segmenter(TEKST)["poster"][2]
+    assert "21. Marts 1641" in per["tekst"] and "Børn: Tredje Slægtled II." in per["tekst"]
+    assert per["pdfsider"] == [11] and per["sider"] == ["2"]
+
+
+def test_aegteskab_foelger_barnet():
+    r = sf.segmenter(TEKST)
+    assert [p["aegteskab"] for p in r["poster"][3:6]] == [
+        "af første Ægteskab med Else Fiktiv:", "af første Ægteskab med Else Fiktiv:",
+        "af andet Ægteskab med Ida Opdigtet:"]
+
+
+def test_hver_flok_har_en_foraelder():
+    r = sf.segmenter(TEKST)
+    assert r["rapport"]["floks_uden_foraelder"] == [] and r["rapport"]["henvisninger_uden_flok"] == []
+    assert {p["adresse"]: p["foraelder"] for p in r["poster"]} == {
+        "A.1.-.U": None, "A.2.-.1": "A.1.-.U", "A.2.-.2": "A.1.-.U", "A.3.II.1": "A.2.-.2",
+        "A.3.II.2": "A.2.-.2", "A.3.II.2/2": "A.2.-.2", "B.1.-.U": None, "B.2.-.U": "B.1.-.U"}
+
+
+def test_brudt_henvisning_opdages():
+    r = sf.segmenter(TEKST.replace("je Slægtled II.", "je Slægtled III."))
+    assert r["rapport"]["floks_uden_foraelder"] == ["A.3.II"]
+    assert r["rapport"]["henvisninger_uden_flok"] == ["A.2.-.2"]
+
+
+@pytest.mark.parametrize("gammel,ny", [
+    ("Andet Slægtled.\n1.", "Andet Slægtled.\nUventet linje\n1."),   # tekst uden post
+    ("Tredje Slægtled.", "Trejde Slægtled."),                      # ukendt ordenstal
+    ("2. {sp:Per}", "4. {sp:Per}"),                                 # spring i numrene
+    ("**B.**", "**Beta.**"),                                          # ukendt overskrift
+])
+def test_ukendt_form_er_ulaest(gammel, ny):
+    assert gammel in TEKST
+    assert sf.segmenter(TEKST.replace(gammel, ny))["ulaeste"]
+
+
+@pytest.mark.parametrize("gammel,ny", [
+    ("II.\n**Per", "I.\nII.\n**Per"),                              # flok uden poster
+    ("Else Fiktiv † 1710.", "Else Fiktiv † 1710.\n#note Eva † 1950\n"),  # ukendt markering i en post
+    ("#side 2\n", ""),                                               # tekstside uden sidefod er ikke en planche
+    ("#side 3\n", "#side \n"),
+])
+def test_skjult_tab_er_ulaest(gammel, ny):
+    assert gammel in TEKST
+    assert sf.segmenter(TEKST.replace(gammel, ny))["ulaeste"]
+
+
+@pytest.mark.parametrize("linje", [
+    "3. et dødfødt Barn.", "3, {sp:Bo}, f. 1682.", "3—4. to Døtre.", "3.", "3. Bo, f. 1682.",
+    "3 {sp:Bo}, f. 1682.", "3) {sp:Bo}, f. 1682.", " 3. {sp:Bo}, f. 1682.", "{sp:Siv}, f. 1682.", "{k:af tredje Ægteskab med Eva}",
+])
+def test_linje_der_ligner_en_post_meldes(linje):
+    foer = sf.segmenter(TEKST)["rapport"]["mulige_poststarter"]
+    r = sf.segmenter(TEKST.replace("f. 1680 † 1681.\n", f"f. 1680 † 1681.\n{linje}\n"))
+    assert len(r["rapport"]["mulige_poststarter"]) == len(foer) + 1
+
+
+def test_krydshenvisninger_meldes():
+    r = sf.segmenter(TEKST.replace("[Prøvestad.]", "[Prøvestad.] — se videre\nS. 2."))
+    assert r["rapport"]["krydshenvisninger"] == ["linje B", "B.2.-.U"]
+
+
+@pytest.mark.parametrize("tekst,status", [
+    ("Per, f. 1640 † 1699. Gift 1670 m. Else † 1710.", "doed_i_bogen"),
+    ("Per, dødfødt 1702.", "doed_i_bogen"),
+    ("Karen, g. m. Jens † 1700.", "uden_eget_aarstal"),
+    ("Karen, g. 1690 m. Jens, f. 1650 † 1700.", "uden_eget_aarstal"),
+    ("en Datter, g. m. Kaptajn Test.", "uden_eget_aarstal"),
+    ("Ejler, f. 1870 i Testby; g. 1900 m. Eva, f. 1875 † 1946. [Testby.]", "foedt_senest_graense"),
+    ("Finn, f. 3 Maj 1910 i Testby. [Prøvestad.]", "mulig_nulevende"),
+    ("Ida, f. 1906.", "foedt_senest_graense"),
+    ("Ida, f. 1907.", "mulig_nulevende"),
+    ("Ida, 1920 Student.", "uden_eget_aarstal"),
+    ("Per, f. 1920; gift 1945 m. Eva † 1946.", "mulig_nulevende"),
+    ("Per, f. 1920; g.m. Eva † 1946.", "mulig_nulevende"),
+    ("Per, f. 1920; viet 1945 til Eva † 1946.", "mulig_nulevende"),
+    ("Per, f. 1920 (Forældre: Bo † 1930).", "mulig_nulevende"),
+    ("Per, f. i Testby, 1903 Student.", "uden_eget_aarstal"),
+    ("Per, f. 1920 (Tvillingbroder † 1921).", "mulig_nulevende"),
+    ("Per, f. 1920, 1945 Amtmand—†.", "mulig_nulevende"),
+    ("Per, f. efter 1900.", "uden_eget_aarstal"),
+])
+def test_livsstatus_laeser_kun_personens_egen_del(tekst, status):
+    assert sf.livsstatus(tekst)["status"] == status
+
+
+@pytest.mark.parametrize("tekst,alene", [
+    ("Per, f. 1920, Søn af Bo † 1930.", True),
+    ("Per † 1930.", True),
+    ("Per † som Barn.", True),
+    ("Per, f. 1880 † 1930.", False),
+    ("Per † 1699.", False),
+    ("Per, f. 1920.", False),
+])
+def test_doedskors_alene_meldes(tekst, alene):
+    assert sf.livsstatus(tekst)["kun_doedskors"] is alene
+
+
+def test_livsstatus_melder_bolig_og_kors_efter_vielsen():
+    s = sf.livsstatus("Ejler, f. 1870; g. 1900 m. Eva † 1946. [Testby.]")
+    assert s["bolig_i_bogen"] and s["kors_efter_vielse"] and s["foedt"] == 1870
+
+
+def test_cli_skriver_kun_antal_og_fejler_ved_afvigelse(tmp_path, capsys):
+    kilde, ud, facit = tmp_path / "t.txt", tmp_path / "ud.json", tmp_path / "facit.json"
+    kilde.write_text(TEKST, encoding="utf-8")
+    assert sf.main([str(kilde), "--ud", str(ud)]) == 1    # linjer, der ligner poster, er endnu ikke set af et menneske
+    out = capsys.readouterr().out
+    assert "Ejler" not in out and "Testby" not in out
+    assert ud.stat().st_mode & 0o777 == 0o600
+    tal = json.loads(out)
+    facit.write_text(json.dumps(tal), encoding="utf-8")
+    assert sf.main([str(kilde), "--facit", str(facit)]) == 0
+    facit.write_text(json.dumps({**tal, "poster": 9}), encoding="utf-8")
+    assert sf.main([str(kilde), "--facit", str(facit)]) == 1
+
+
+def test_cli_uden_genkendt_begyndelse_er_en_fejl(tmp_path):
+    kilde = tmp_path / "t.txt"
+    kilde.write_text(TEKST.replace("**Stamtavle.**", "**X.**").replace("**Stamrække.**", "**X.**"), encoding="utf-8")
+    assert sf.main([str(kilde)]) == 1

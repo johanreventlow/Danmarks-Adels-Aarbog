@@ -158,6 +158,12 @@ function soegEfter(q: string) {
   fireEvent.changeText(soegefelt(), q);
 }
 
+test('kortet viser beskeden om ufuldstændige data én gang (#444)', () => {
+  useStore.setState({ ufuldstaendig: true });
+  render(<KortSkaerm fane />);
+  expect(screen.getAllByText(/^Nogle oplysninger kunne ikke hentes/)).toHaveLength(1);
+});
+
 test.each([true, false])('har søgefelt og piller i trækzonen og viser personens steder (fane=%s)', (fane) => {
   visSoegning(fane);
   const traekomraade = within(screen.getByTestId('arkets-trækområde'));
@@ -703,7 +709,7 @@ test('fokus på en person, hvis steder slukkede lag skjuler, siger lag', () => {
   expect(screen.getByText('Ingen steder med de valgte lag.')).toBeOnTheScreen();
 });
 
-test('i fokus-tilstand står listerækken for en vielse som antal personer', () => {
+test('i fokus-tilstand står listerækken for en vielse som én vielse (seglet tæller rækker, R19)', () => {
   const vielse: GeoPoint = {
     ...foedsel, placeId: 'kapel', navn: 'Prøvekapel', lat: 55.2, kind: 'vielse', unionId: 'u', partnere: ['1', '2'],
   };
@@ -718,5 +724,5 @@ test('i fokus-tilstand står listerækken for en vielse som antal personer', () 
   render(<KortSkaerm fane />);
   soegEfter('liv');
   fireEvent.press(screen.getByRole('button', { name: /Liv Prøvesen/ }));
-  expect(screen.getByRole('button', { name: /Prøvekapel/ })).toHaveTextContent('PrøvekapelSted · 2 personer');
+  expect(screen.getByRole('button', { name: /Prøvekapel/ })).toHaveTextContent('PrøvekapelSted · 1 vielse');
 });

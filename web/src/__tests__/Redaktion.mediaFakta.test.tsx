@@ -6,7 +6,7 @@
 //     false (PR #72-fælden, MM-10, brief-step 3), i begge polariteter.
 //  2. 'onFjernFakta' sender 'tilbagetraekFakta' og — fordi den art IKKE er i MEDIA_ARTER — genhenter
 //     medie-fakta eksplicit efter en LIVE fjernelse, men aldrig ved dry-run (MM-08).
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RedSession } from '../data/auth';
 import type { MediaBibliotekPost } from '../data/redaktionRead';
@@ -100,7 +100,12 @@ beforeEach(() => {
 // færdig-hentet (ikke i sin henter-tilstand).
 async function aabnMediaDetalje() {
   render(<Redaktion />);
-  fireEvent.click(await screen.findByText('Testfoto'));
+  const kort = await screen.findByText('Testfoto');
+  // Kortet står i DOM'en, før Redaktions effekt på [entity, recordId, mediaBibliotek] har kørt. Klikkes der imens, lukker
+  // effekten vinduet igen (recordId var null), og det åbner forfra med endnu en hentning af medie-fakta. Så passer
+  // testenes svar pr. kald ikke længere. Et tomt act() kører de ventende effekter færdig først.
+  await act(async () => {});
+  fireEvent.click(kort);
   await screen.findByText('Kilde og beskrivelse');
   await waitFor(() => expect(screen.queryByText('Henter kildefelter…')).toBeNull());
 }

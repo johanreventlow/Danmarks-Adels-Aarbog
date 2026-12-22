@@ -114,7 +114,7 @@ describe('buildPersonFacts', () => {
 
   it('viser vaerdi_tekst og date_raw én gang, når de er ens', () => {
     const [v] = buildPersonFacts([row({ vaerdi_tekst: '15. febr. 1878.', date_raw: '15. febr. 1878.' })]);
-    expect(v.chosen?.value).toBe('15. febr. 1878.');
+    expect(v.chosen?.value).toBe('15. feb. 1878.');
     const [w] = buildPersonFacts([row({ vaerdi_tekst: 'a', date_raw: 'b' })]);
     expect(w.chosen?.value).toBe('a, b');
   });
@@ -131,8 +131,8 @@ describe('buildPersonFacts', () => {
   });
 
   it('date_raw vises ikke igen, når vaerdi_tekst slutter med den og den er mere end et årstal (afgørelse 13)', () => {
-    expect(factValue(row({ vaerdi_tekst: 'hjemmedøbt 10. febr. 1922', date_raw: '10. febr. 1922' }))).toBe('hjemmedøbt 10. febr. 1922');
-    expect(factValue(row({ vaerdi_tekst: 'hjemmedøbt 10. febr. 1922.', date_raw: '10. febr. 1922' }))).toBe('hjemmedøbt 10. febr. 1922.');
+    expect(factValue(row({ vaerdi_tekst: 'hjemmedøbt 10. febr. 1922', date_raw: '10. febr. 1922' }))).toBe('hjemmedøbt 10. feb. 1922');
+    expect(factValue(row({ vaerdi_tekst: 'hjemmedøbt 10. febr. 1922.', date_raw: '10. febr. 1922' }))).toBe('hjemmedøbt 10. feb. 1922.');
     // et rent årstal kan være et tilfælde → begge vises
     expect(factValue(row({ vaerdi_tekst: 'døbt i kirken opført 1845', date_raw: '1845' }))).toBe('døbt i kirken opført 1845, 1845');
     expect(factValue(row({ vaerdi_tekst: 'døbt 5. sept. 1845 eller 1846', date_raw: '1846' }))).toBe('døbt 5. sept. 1845 eller 1846, 1846');
@@ -150,7 +150,7 @@ describe('buildPersonFacts', () => {
     expect(factValue(row({ vaerdi_tekst: 'nr. 5. sept. 18450 i kirken', date_raw: '5. sept. 1845' }))).toBe('nr. 5. sept. 18450 i kirken, 5. sept. 1845');
     // tjekket sker efter en omformning af hver del (opløsning af relative datoer)
     const opl = (v: string) => v.replace('s.å.', '1922');
-    expect(factValue(row({ vaerdi_tekst: 'hjemmedøbt 10. febr. 1922', date_raw: '10. febr. s.å.' }), opl)).toBe('hjemmedøbt 10. febr. 1922');
+    expect(factValue(row({ vaerdi_tekst: 'hjemmedøbt 10. febr. 1922', date_raw: '10. febr. s.å.' }), opl)).toBe('hjemmedøbt 10. feb. 1922');
   });
 
   it('opløsningen bruger visningens regel (#478): et datofelt inde i teksten er også en gentagelse', () => {
@@ -223,5 +223,34 @@ describe('buildPersonFacts', () => {
 
   it('forklaringsteksten er fælles for web og mobil', () => {
     expect(VURDERING_FORKLARING).toBe('Redaktionens vurdering med henvisning til bogen — bogen siger ikke dette ordret.');
+  });
+});
+
+describe('factValue skriver datoer ens', () => {
+  const v = (faktatype: string, vaerdi_tekst: string | null, date_raw: string | null) =>
+    factValue(row({ faktatype, vaerdi_tekst, date_raw }));
+  it('datofelt og tekst', () => {
+    expect(v('fødsel', null, '03 JUN 1977')).toBe('3. juni 1977');
+    expect(v('fødsel', '03 JUN 1977', '3. juni 1977')).toBe('3. juni 1977');
+    expect(v('titel', 'Kammerherre', '1712 (25. marts)')).toBe('Kammerherre, 25. marts 1712');
+  });
+  it('datoen vises én gang, når den står i teksten før eller efter omskrivningen', () => {
+    expect(v('titel', 'Kammerherre 1712 (25. marts)', '1712 (25. marts)')).toBe('Kammerherre 1712 (25. marts)');
+    expect(v('dåb', 'døbt omkr. 1767 i X Kirke', 'omkr. 1767')).toBe('døbt omkr. 1767 i X Kirke');
+    expect(v('dåb', 'døbt JUN 1977 i X Kirke', 'JUN 1977')).toBe('døbt JUN 1977 i X Kirke');
+    expect(v('dåb', 'døbt 03 JUN 1977', '3. juni 1977')).toBe('døbt 3. juni 1977');
+  });
+  it.each(['navn', 'tilnavn', 'fødenavn', 'overhoved'])('%s omskrives ikke', (t) => {
+    expect(v(t, 'Anna 3 Juni 1977', null)).toBe('Anna 3 Juni 1977');
+  });
+  // visDel og visDato fjerner hver ét livstegn; med to ville det andet forsvinde sporløst
+  it('to ledende livstegn: kildens form, præcis som i dag', () => {
+    expect(v('død', null, '* † 1767')).toBe('† 1767');
+    expect(v('død', '*† 03 JUN 1977', null)).toBe('† 03 JUN 1977');
+  });
+  it('kildeform er uændret', () => {
+    expect(factValue(row({ faktatype: 'fødsel', date_raw: '03 JUN 1977' }), undefined, 'kilde')).toBe('03 JUN 1977');
+    expect(factValue(row({ faktatype: 'dåb', vaerdi_tekst: 'døbt 03 JUN 1977', date_raw: '3. juni 1977' }), undefined, 'kilde'))
+      .toBe('døbt 03 JUN 1977, 3. juni 1977');
   });
 });

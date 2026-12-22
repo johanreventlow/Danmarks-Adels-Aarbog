@@ -1,12 +1,13 @@
 // Person-vælger (M1) — bottom-sheet modal (README §5 modaler). Søgefelt + scroll-liste;
 // vælg en person til slægtskabs-felt A eller B. Port af v2-markup (linje 618-639).
+import { ingenTitel, LEVENDE_SKJULT_TEKST, STANDARD_FILTRE } from '@daa/core';
 import { useEffect, useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import type { GaaTilForslag } from '../data/gaaTilForslag';
 import { usePersonValg } from '../data/personValg';
 import { Border, Colors, Fonts, NavigationSize, Radius, Space, Type } from '../theme/tokens';
 import { TastaturRamme } from './TastaturRamme';
-import { BtnLabel, Mono, Serif } from './Typography';
+import { Body, BtnLabel, Mono, Serif } from './Typography';
 
 export function PersonPicker({
   visible,
@@ -14,6 +15,7 @@ export function PersonPicker({
   onClose,
   onPick,
   forslag,
+  raadVedIngen,
   inline = false,
 }: {
   visible: boolean;
@@ -21,6 +23,7 @@ export function PersonPicker({
   onClose: () => void;
   onPick: (id: string) => void;
   inline?: boolean;
+  raadVedIngen?: string; // lægges til teksten, når ingen passer (kun »Er vi i familie?«)
   // Genveje over søgningen, mens feltet er tomt (stamtræets »Start fra«). Med forslag åbner tastaturet ikke af sig selv,
   // ellers dækker det genvejene.
   // `gruppe`: forslag i træk med samme gruppe står som én blok med gruppens navn én gang og valgene side om side
@@ -82,6 +85,13 @@ export function PersonPicker({
             ))}
           </View>
         ) : undefined}
+        ListEmptyComponent={query.trim() ? (
+          <View style={styles.tom} accessibilityLiveRegion="polite">
+            <Serif size={18}>{ingenTitel({ ...STANDARD_FILTRE, q: query })}</Serif>
+            <Body size={13.5} color={Colors.inkSecondary} style={{ marginTop: 6 }}>Prøv en anden stavemåde, eller skriv kun fornavnet.</Body>
+            <Body size={13.5} color={Colors.inkSecondary} style={{ marginTop: 6 }}>{[LEVENDE_SKJULT_TEKST, raadVedIngen].filter(Boolean).join(' ')}</Body>
+          </View>
+        ) : undefined}
         renderItem={({ item }) => (
           <Pressable
             style={styles.row}
@@ -140,6 +150,7 @@ const styles = StyleSheet.create({
   },
   inline: { flex: 1, paddingHorizontal: Space[4], paddingTop: Space[4] },
   resultater: { marginTop: 12 },
+  tom: { paddingVertical: 14, paddingHorizontal: 4 },
   forslag: { marginBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Border.faint, paddingBottom: 6 },
   forslagDeaktiveret: { opacity: 0.8 },
   forslagRaekke: { minHeight: NavigationSize.pressTarget, paddingVertical: 10 },

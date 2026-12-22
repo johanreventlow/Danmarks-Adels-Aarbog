@@ -9,7 +9,7 @@ import { LoadGate } from '@/components/LoadGate';
 import { PersonPicker } from '@/components/PersonPicker';
 import { TopBar } from '@/components/TopBar';
 import { Body, Kicker, Mono, Serif } from '@/components/Typography';
-import { computeRelationship, trinLed, type RelationResult } from '@daa/core';
+import { BEGYND_MED_AFDOED, computeRelationship, ingenForbindelseTekst, trinLed, type RelationResult } from '@daa/core';
 import type { Konfidens } from '@/data/types';
 import { chooseMeSlot } from '@/lib/relateSlot';
 import { selectMeId, useStore } from '@/store/useStore';
@@ -33,19 +33,18 @@ function korroborationsTekst(rel: RelationResult): string {
 export default function RelateScreen() {
   const insets = useSafeAreaInsets();
   const { a: aParam, b: bParam } = useLocalSearchParams<{ a?: string; b?: string }>();
-  const loadEpoch = useStore((s) => s.loadEpoch);
-  const anvendt = useRef<{ a?: string; b?: string; loadEpoch: number } | null>(null);
+  const anvendt = useRef<{ a?: string; b?: string } | null>(null);
   useFocusEffect(useCallback(() => {
     const a = typeof aParam === 'string' ? aParam : undefined;
     const b = typeof bParam === 'string' ? bParam : undefined;
-    if (anvendt.current?.loadEpoch === loadEpoch && anvendt.current.a === a && anvendt.current.b === b) return;
-    anvendt.current = { a, b, loadEpoch };
+    // Et link anvendes én gang: hverken et genbesøg eller en genindlæsning må overskrive det, læseren har valgt siden.
+    if (anvendt.current && anvendt.current.a === a && anvendt.current.b === b) return;
+    anvendt.current = { a, b };
+    if (a === undefined && b === undefined) return;
     const { canonicalId } = useStore.getState();
-    useStore.setState({
-      ...(a !== undefined ? { relA: a ? canonicalId(a) : null } : {}),
-      ...(b !== undefined ? { relB: b ? canonicalId(b) : null } : {}),
-    });
-  }, [aParam, bParam, loadEpoch]));
+    // Linket bestemmer begge felter, som på web: ?a=7 giver et tomt andet felt, ikke en tidligere valgt person.
+    useStore.setState({ relA: a ? canonicalId(a) : null, relB: b ? canonicalId(b) : null });
+  }, [aParam, bParam]));
   const model = useStore((s) => s.model);
   const relA = useStore((s) => s.relA);
   const relB = useStore((s) => s.relB);
@@ -57,12 +56,13 @@ export default function RelateScreen() {
   const a = relA && model ? model.byId[relA] : null;
   const b = relB && model ? model.byId[relB] : null;
   const rel = useMemo(
-    () => (model && relA && relB ? computeRelationship(model, relA, relB) : null),
-    [model, relA, relB],
+    () => (model && a && b ? computeRelationship(model, a.id, b.id) : null),
+    [model, a, b],
   );
   const me = meId && model ? model.byId[meId] : null;
-  const meSlot = me && meId ? chooseMeSlot(relA, relB, meId) : null;
+  const meSlot = me && meId ? chooseMeSlot(a?.id ?? null, b?.id ?? null, meId) : null;
   const korrob = rel && rel.found ? korroborationsTekst(rel) : '';
+  const ingen = model && rel && !rel.found && a && b ? ingenForbindelseTekst(model, a.id, b.id) : null;
 
   return (
     <LoadGate header={<TopBar title="Er vi i familie?" />}>
@@ -89,7 +89,12 @@ export default function RelateScreen() {
         {rel ? (
           <View style={styles.result}>
             <Mono size={9.5} color={Colors.goldOnInverse} style={{ letterSpacing: 9.5 * 0.16, textTransform: 'uppercase' }}>Slægtskab</Mono>
-            <Serif size={25} color={Colors.inkOnInverse} style={{ marginTop: 7, lineHeight: 27, textAlign: 'center' }}>{rel.label}</Serif>
+            <Serif size={25} color={Colors.inkOnInverse} style={{ marginTop: 7, lineHeight: 27, textAlign: 'center' }}>{ingen ? ingen.overskrift : rel.label}</Serif>
+            {ingen ? (
+              <Body size={12.5} color={Colors.inkMutedOnInverse} style={{ marginTop: 8, textAlign: 'center' }}>
+                {ingen.tekst}
+              </Body>
+            ) : null}
             {rel.found && rel.lines[0]?.aner.length ? (
               <Body size={12.5} color={Colors.inkMutedOnInverse} style={{ marginTop: 8 }}>
                 {rel.lines[0].multiplicitet > 1 ? 'Fælles aner' : 'Fælles ane'}: {rel.lines[0].aner.join(' · ')}
@@ -167,6 +172,7 @@ export default function RelateScreen() {
       <PersonPicker
         visible={picking !== null}
         title={picking === 'A' ? 'Vælg første person' : 'Vælg anden person'}
+        raadVedIngen={BEGYND_MED_AFDOED}
         onClose={() => setPicking(null)}
         onPick={(id) => {
           if (picking === 'A') setRelA(id);
@@ -183,7 +189,7 @@ function PersonField({ label, init, onPress }: { label?: string; init?: string; 
     <Pressable style={styles.field} onPress={onPress}>
       <View style={styles.fieldAvatar}><Serif size={20} color={Colors.bordeaux}>{init ?? '?'}</Serif></View>
       <Serif size={17} style={{ marginTop: 9, lineHeight: 18, textAlign: 'center' }}>{label ?? 'Vælg person'}</Serif>
-      <Body size={11} color={Colors.bordeaux} style={{ marginTop: 6, fontFamily: Fonts.sansSemi }}>skift ▾</Body>
+      <Body size={11} color={Colors.bordeaux} style={{ marginTop: 6, fontFamily: Fonts.sansSemi }}>{label ? 'skift ▾' : 'vælg ▾'}</Body>
     </Pressable>
   );
 }

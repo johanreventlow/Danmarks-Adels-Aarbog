@@ -236,6 +236,7 @@ describe('buildJubilaeer', () => {
       person('efter', { died: 1576, doedTekst: '† efter 1576' }),
       person('ca', { born: 1476, foedtTekst: '* ca. 1476' }),
       person('omkr', { born: 1476, foedtTekst: '* o. 1476' }),
+      person('abt', { born: 1476, foedtTekst: 'ABT 1476' }),
       person('senest', { died: 1576, doedTekst: 'var † 1576' }),
       person('tvivl', { born: 1926, foedtTekst: '* 1926 (?)' }),
       person('mellem', { died: 1576, doedTekst: '† mellem 1576 og 1580' }),

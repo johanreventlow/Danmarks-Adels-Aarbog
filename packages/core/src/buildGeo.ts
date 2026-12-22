@@ -26,6 +26,10 @@ const PERSON_FAKTA: Record<string, GeoKind> = {
   bisættelse: 'bisættelse',
 };
 
+// Giver faktatypen et punkt på personens livsrejse? Så kan en side vide, om der kommer et kort, før geo er hentet.
+export const erLivsrejseFaktum = (faktatype: string | null | undefined): boolean =>
+  PERSON_FAKTA[(faktatype ?? '').toLowerCase()] !== undefined;
+
 type BuildGeoInput = {
   facts: RawFact[];
   estates: RawEstate[];

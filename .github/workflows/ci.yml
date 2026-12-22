@@ -225,7 +225,7 @@ jobs:
           set -o pipefail
           # tools/godser-471: godsernes regel-, ark- og flettests (#471), kun stdlib + node, ingen database.
           # tools/kort-wikidata: kort spor 2's Wikidata-matcher, kun stdlib, intet netværk (injiceret SPARQL-lag).
-          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 tools/dato-409 tools/afgoerelsespakke tools/kort-wikidata tools/steder-fase4 -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
+          python3 -m pytest .claude/skills/daa-extract/scripts .claude/skills/daa-haendelser/scripts .claude/skills/daa-presens/scripts tools/godser-471 tools/dato-409 tools/afgoerelsespakke tools/kort-wikidata tools/steder-fase4 tools/foedenavn-537 -q -rs -p no:cacheprovider "${udeluk[@]}" | tee pytest.log
           # Skip-loft (review 37 C7): skips er tavse huller. Loftet er det målte antal (CI 45, lokalt 44; de fleste
           # kommer fra de gitignorerede 1939-artefakter, bl.a. hele test_build_name_completion_manifest_1939_v50.py).
           # Stiger tallet, skal den nye skip enten fjernes eller loftet hæves bevidst her (og i test_ci_python_coverage.py).
@@ -935,18 +935,18 @@ jobs:
         # Personsletningens samtidighed med stedstrukturen dækkes af trinnet »Fuld personsletning · samtidighed« nedenfor.
         # REST-prøven (test-steder-navneform-rest.sh) kører ikke her: CI har ingen PostgREST (tests/ikke-i-ci.txt).
         run: bash tests/sql/test-steder-navneform-upgrade.sh ci_navneform_upgrade a2ce435c
-      # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse og 7b L1b (rygrad og
-      # fortryd) er pensioneret (tests/ikke-i-ci.txt): deres blokke står ikke længere sidst. Redaktion etape 1's test nedenfor
-      # bygger på prods SQL efter §100.
+      # Upgrade-testene for steder-navneform-detalje, byejendom-ejerforhold, biografi-forlaengelse, 7b L1b (rygrad og
+      # fortryd), redaktion-etape1 og fortryd-d9-694 er pensioneret (tests/ikke-i-ci.txt): deres blokke står ikke længere
+      # sidst. Blokken red-opret-foraeldrefamilie (#780) var i prod, før den blev flettet, og har ingen egen upgrade-test.
       - name: Steder · strukturlåsen med to samtidige sessioner (#602 fase 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # A holder fortryd/slet-låsen delt + strukturlåsen; B (red_placer_sted) venter på strukturlåsen hos A, gennemføres
         # efter A's commit; ingen 40P01. Basen droppes kun i CI og kun efter succes.
         run: bash tests/sql/test-steder-struktur-samtidig.sh ci_steder_struktur
-      - name: Opgradering fra prods skema (redaktion-etape1)
+      - name: Opgradering fra prods skema (steder-slet · blok, katalogparitet og fuld verify)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
-        # a76db943 = prods SQL efter 20/12 §100 (7b L1b)
-        run: bash tests/sql/test-redaktion-etape1-upgrade.sh ci_e1_upgrade a76db94358ca2ac310eeb0bb61deb54a422d4395
+        # b2b20169 = main efter PR #778 (prods SQL efter 22/12 §103: fortryd-d9-694).
+        run: bash tests/sql/test-steder-slet-upgrade.sh ci_steder_slet_upgrade b2b2016915452157ee2c365c7be5a3af30985c3c
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
@@ -1217,6 +1217,19 @@ jobs:
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-navneform-detalje.sql)
           grep -qx 'OK test-steder-navneform-detalje' <<<"$out"
+      - name: Steder · slet et ubrugt sted (#746)
+        run: |
+          out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-steder-slet.sql)
+          grep -qx 'OK test-steder-slet' <<<"$out"
+      - name: Fortryd · lineær D-9-kontrol (#694)
+        # Kørte før i den pensionerede test-fortryd-d9-upgrade.sh. Testen committer sin opsætning: hver gruppe i sin engangsbase.
+        run: |
+          for g in adfaerd maaling; do
+            createdb -T "$PGDATABASE" "ci_d9_$g"
+            out=$(psql -X -v ON_ERROR_STOP=1 -d "ci_d9_$g" -v gruppe=$g -f tests/sql/test-fortryd-d9.sql)
+            grep -qx "OK test-fortryd-d9 $g" <<<"$out"
+            dropdb "ci_d9_$g"
+          done
       - name: Henvisnings- og fejlposter (#541)
         run: |
           out=$(psql -X -v ON_ERROR_STOP=1 -f tests/sql/test-henvisningsposter.sql)

@@ -23,6 +23,13 @@ describe('compareDanish — Æ/Ø/Å sorteres EFTER Z', () => {
   });
 });
 
+describe('compareDanish — mellemrum og bindestreg før bogstaver (#820, lav 8)', () => {
+  test('et kortere fornavn står før et længere, der begynder ens', () => {
+    const input = ['Johanne Holck', 'Annabel Holck', 'Anna Holck', 'Johan Holck', 'Anna-Sofie Holck'];
+    expect([...input].sort(compareDanish)).toEqual(['Anna Holck', 'Anna-Sofie Holck', 'Annabel Holck', 'Johan Holck', 'Johanne Holck']);
+  });
+});
+
 describe('initialOf — bruger efternavn (sidste token)', () => {
   test('fuldt navn grupperes under efternavnets initial', () => {
     expect(initialOf('Christian Ditlev Reventlow')).toBe('R');

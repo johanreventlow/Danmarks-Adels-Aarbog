@@ -3,8 +3,9 @@ import type { Navneform, RegisterSted } from '../../../data/kortredaktoer';
 import { strukturFejl } from '../../../data/redaktionWrite';
 import {
   afstandKm, faellesDetalje, forventetDetaljeVedFlyt, forventetDetaljeVedSammenlaeg,
-  foreslaaDetalje, foreslaaRetning, laastFaktumId, sammenlaegSpaerring, stedEtiket,
+  foreslaaDetalje, foreslaaRetning, laastFaktumId, sammenlaegSpaerring, sletHenvisningerTekst, stedEtiket, stedErUbrugt,
 } from '../stedRedaktion';
+import type { KortListe, KortSted } from '../../../data/kortredaktoer';
 
 vi.mock('../../../supabase', () => ({ supabase: { auth: { onAuthStateChange: vi.fn() } } }));
 vi.mock('../../../data/mediaUpload', () => ({ performUpload: vi.fn() }));
@@ -191,5 +192,54 @@ describe('stedEtiket', () => {
 
   it('viser kun Uden navn og id for et navnløst sted', () => {
     expect(stedEtiket({ ...til, navn: null }, new Map([[fra.id, fra]]))).toBe('Uden navn · #2');
+  });
+});
+
+describe('stedErUbrugt', () => {
+  const kortSted = (id: string, over: Partial<KortSted> = {}): KortSted => ({
+    id, navn: `Sted ${id}`, type: 'by', parent_id: null, lat: null, lon: null, koord_kilde: null, koord_sikkerhed: null,
+    wikidata_qid: null, fakta: 0, godser: 0, godssted_for: [], laast_7b: false, ...over,
+  });
+  const liste = (...steder: KortSted[]): KortListe => ({ steder, godser: [] });
+
+  it('er sand kun uden fakta, godser, godssted-brug og understeder', () => {
+    expect(stedErUbrugt('1', liste(kortSted('1')))).toBe(true);
+    expect(stedErUbrugt('1', liste(kortSted('1', { fakta: 1 })))).toBe(false);
+    expect(stedErUbrugt('1', liste(kortSted('1', { godser: 1 })))).toBe(false);
+    expect(stedErUbrugt('1', liste(kortSted('1', { godssted_for: ['7'] })))).toBe(false);
+    expect(stedErUbrugt('1', liste(kortSted('1'), kortSted('2', { parent_id: '1' })))).toBe(false);
+    expect(stedErUbrugt('1', liste(kortSted('2')))).toBe(false);
+  });
+});
+
+describe('sletHenvisningerTekst', () => {
+  it('oversætter serverens liste og bevarer ukendte kilder', () => {
+    expect(sletHenvisningerTekst(strukturFejl({
+      message: 'PLACE_HAR_HENVISNINGER: sted 3 bruges stadig (note.target=2, story.tekst-maerke=1)',
+      details: 'note.target=2, story.tekst-maerke=1',
+    }))).toBe('Stedet bruges stadig og kan ikke slettes: 2 noter, 1 mærke i en fortælling. '
+      + 'Flyt eller fjern det, der bruger stedet, først.');
+    expect(sletHenvisningerTekst(strukturFejl({ message: 'PLACE_HAR_HENVISNINGER: x', details: 'ny.kilde=1' })))
+      .toBe('Stedet bruges stadig og kan ikke slettes: ny.kilde=1. Flyt eller fjern det, der bruger stedet, først.');
+    // Kun henvisninger, som en sammenlægning flytter med, giver råd om at lægge sammen.
+    expect(sletHenvisningerTekst(strukturFejl({ message: 'PLACE_HAR_HENVISNINGER: x', details: 'fact.sted_id=1, place.parent_id=2' })))
+      .toBe('Stedet bruges stadig og kan ikke slettes: 1 begivenhed, 2 understeder. '
+        + 'Flyt det, der bruger stedet, eller læg stedet sammen med et andet.');
+  });
+
+  it('har en læsbar tekst for hver kilde, private.place_henvisninger kan melde', () => {
+    // Kilderne fra schema.sql (place_henvisninger og place_henvisning_par) undtagen stedets egne navneformer.
+    const kilder = ['fact.sted_id', 'fact_stedform.navneform_id', 'estate.sted_id', 'estate.godssted_id', 'place.parent_id',
+      'fact.subjekt', 'relation.subjekt', 'relation.objekt', 'assertion.objekt', 'assertion.target', 'conclusion.target',
+      'note.target', 'narrative.subjekt', 'story.subjekt', 'haendelse.subjekt', 'suggestion.subjekt', 'text_mention.maal',
+      'story.tekst-maerke', 'story.titel-maerke', 'entity_description.tekst-maerke'];
+    for (const kilde of kilder) {
+      const tekst = sletHenvisningerTekst(strukturFejl({ message: 'PLACE_HAR_HENVISNINGER: x', details: `${kilde}=2` }));
+      expect(tekst, kilde).not.toContain(`${kilde}=`);
+    }
+  });
+
+  it('giver null for andre fejl', () => {
+    expect(sletHenvisningerTekst(strukturFejl({ message: 'PLACE_7B_LAAST: place {"id": 3}' }))).toBeNull();
   });
 });

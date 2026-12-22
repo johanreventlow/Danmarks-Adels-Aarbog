@@ -8,6 +8,7 @@
 // også i én bid — en fejl for det hele: en halv sammenfoldning er værre end ingen.
 import { getAll } from '@daa/core';
 import { chunks, mapLimited, type Sb } from './forside/kilder';
+import { medGenforsoeg } from './genforsoeg';
 import { orThrow } from './orThrow';
 
 export type SammeSomKant = { alias: string; canonical: string };
@@ -17,19 +18,8 @@ type RelationRaekke = { id: number | string; subjekt_id: number | string; objekt
 const IN_BID = 200;
 const SAMTIDIGE_BIDDER = 4;
 
-// Ét genforsøg PR. KALD (relationerne, hver bid) — fx efter at free-tier-basen har været sat på pause, eller en
-// enkelt 500 under belastning. Fejler et kald to gange, afvises det hele: loadModel fejler så, og læseren får
-// fejlskærmen med »Prøv igen« i stedet for en model med tavse dubletpersoner.
-async function medGenforsoeg<T>(hvad: string, ventMs: number, kald: () => Promise<T>): Promise<T> {
-  try {
-    return await kald();
-  } catch (e) {
-    console.warn(`[loadModel] ${hvad} fejlede — prøver igen:`, e);
-    if (ventMs > 0) await new Promise((r) => setTimeout(r, ventMs));
-    return kald();
-  }
-}
-
+// Ét genforsøg PR. KALD (relationerne, hver bid). Fejler et kald to gange, afvises det hele: loadModel fejler så, og
+// læseren får fejlskærmen med »Prøv igen« i stedet for en model med tavse dubletpersoner.
 export async function hentSammeSomKanter(sb: Sb, ventMs = 500): Promise<SammeSomKant[]> {
   const relationer = await medGenforsoeg('samme_som-relationer', ventMs, () => getAll<RelationRaekke>(() =>
     sb.from('relation').select('id,subjekt_id,objekt_id')

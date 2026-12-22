@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { faktaVaerdierEns, erTomFaktaVaerdi, DATO_TYPER, ENKELTVAERDI_TYPER } from '../factEquality';
+import { faktaVaerdierEns, erTomFaktaVaerdi, maanedNummer, DATO_TYPER, ENKELTVAERDI_TYPER } from '../factEquality';
 
 const ens = (t: string, a: string, b: string) => faktaVaerdierEns(t, a, b);
 
@@ -35,4 +35,11 @@ describe('faktaVaerdierEns', () => {
     expect(ENKELTVAERDI_TYPER.has('adling')).toBe(true);
     expect(ENKELTVAERDI_TYPER.has('titel')).toBe(false);
   });
+});
+
+it.each([
+  ['january', 1], ['february', 2], ['march', 3], ['may', 5], ['june', 6], ['july', 7], ['october', 10], ['december', 12],
+  ['oct', 10], ['septbr', 9], ['oktbr', 10], ['octbr', 10], ['novbr', 11], ['decbr', 12],
+] as const)('maanedNummer(%s) = %i', (ord, nr) => {
+  expect(maanedNummer(ord)).toBe(nr);
 });

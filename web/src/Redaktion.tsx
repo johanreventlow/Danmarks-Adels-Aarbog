@@ -137,13 +137,13 @@ const beskyttelse = (r: PersonRelation): Beskyttet | undefined => {
 const HISTORIK_SIDER = new Set(['person', 'estate', 'majorat', 'family', 'slaegt', 'arms', 'media']);
 /**
  * Posten, kvitteringens »Se historik« går til: den, der var åben, da skrivningen begyndte. En oprettelse går til den nye
- * post, en sammenlægning til den, der er tilbage; en sletning og en ny kilde har ingen. På en side uden panel (en arbejdskø) bruges ændringens person eller gods.
+ * post, en sammenlægning til den, der er tilbage; en sletning (også af et sted) og en ny kilde har ingen. På en side uden panel (en arbejdskø) bruges ændringens person eller gods.
  */
 function kvitteringsPost(change: Change, result: unknown, sted: KvitteringPost | undefined): KvitteringPost | undefined {
   if (change.art === 'opretPerson' || change.art === 'opretEstate') {
     return result != null ? { entity: change.subjektType, id: String(result) } : undefined;
   }
-  if (change.art === 'sletPerson' || change.art === 'opretKilde') return undefined;
+  if (change.art === 'sletPerson' || change.art === 'sletSted' || change.art === 'opretKilde') return undefined;
   // Efter en sammenlægning findes det gamle gods ikke: historikken står på det, der er tilbage.
   if (change.art === 'sammenlaegEstate') return { entity: sted?.entity ?? 'estate', id: String(change.payload?.tilId) };
   if (sted) return sted;
@@ -1864,11 +1864,14 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
         if (!force && erFortrydKonflikt(String((e as Error)?.message ?? e))) {
           // Uden tvang herfra: valget står i historikken. En nyere skrivnings kvittering røres ikke.
           if (egen && kvitteringNr.current === nr) {
-            saetKvittering({ ...egen, slags: 'konflikt', tekst: 'Noget nyere rører det samme. Se historik.', oprindeligTekst: oprindelig, linjer: undefined });
+            saetKvittering({ ...egen, slags: 'konflikt', tekst: `Noget nyere rører det samme. ${egen.post ? 'Se historik.' : 'Ændringen kan ikke fortrydes herfra.'}`, oprindeligTekst: oprindelig, linjer: undefined });
           }
           return 'konflikt';
         }
+        const nyeste = kvitteringNr.current === nr;
         meldFejl(e);
+        // Har ændringen ingen historik at gå til (fx et slettet sted), er kvitteringen den eneste vej til at prøve igen.
+        if (egen && !egen.post && nyeste) saetKvittering(egen);
         return e instanceof UafklaretFejl ? 'uafklaret' : 'fejl';
       }
     };
