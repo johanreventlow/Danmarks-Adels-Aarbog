@@ -137,7 +137,9 @@ SELECT format('INSERT INTO import_kontrol.snapshot(navn,tabel,pk,sha,kolonner) S
                   JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
                  WHERE i.indrelid=c.oid AND i.indisprimary) AS pk_udtryk
           FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-         WHERE n.nspname IN ('public','private') AND c.relkind IN ('r','p') AND NOT c.relispartition) rel
+         WHERE n.nspname IN ('public','private') AND c.relkind IN ('r','p') AND NOT c.relispartition
+           -- #622 trin 3: de gemte koordinater er afledte og skrives uden om skrivelisten; enheden slaegtled-gemt-622 dækker dem.
+           AND NOT (n.nspname='private' AND c.relname IN ('person_kilde_koordinat','koordinat_foraeldet','koordinat_tilstand'))) rel
  ORDER BY rel.tabel \gexec
 
 -- Kontrolrækkernes kolonnebillede (samme MVCC-billede; nøglen som i snapshottet).
@@ -150,7 +152,9 @@ ANALYZE import_kontrol.snapshot;
 ANALYZE import_kontrol.snapshot_kontrolraekke;
 
 SELECT (SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-         WHERE n.nspname IN ('public','private') AND c.relkind IN ('r','p') AND NOT c.relispartition) AS relationer,
+         WHERE n.nspname IN ('public','private') AND c.relkind IN ('r','p') AND NOT c.relispartition
+           -- #622 trin 3: de gemte koordinater er afledte og skrives uden om skrivelisten; enheden slaegtled-gemt-622 dækker dem.
+           AND NOT (n.nspname='private' AND c.relname IN ('person_kilde_koordinat','koordinat_foraeldet','koordinat_tilstand'))) AS relationer,
        (SELECT count(*) FROM import_kontrol.snapshot WHERE navn=:'navn') AS raekker,
        (SELECT max_write_id FROM import_kontrol.snapshot_graense WHERE navn=:'navn') AS graense \gset
 COMMIT;

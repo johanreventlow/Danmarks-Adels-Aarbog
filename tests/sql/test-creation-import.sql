@@ -427,7 +427,7 @@ BEGIN
                            WHERE attrelid='public.relation'::regclass AND attname LIKE 'ejerperiode\_%' AND NOT attisdropped)
      OR (SELECT count(*) FROM private.creation_import_projektion() WHERE art='cache' AND tabel='relation') <> 5
      OR EXISTS (SELECT 1 FROM private.creation_import_projektion()
-                 WHERE art='cache' AND tabel NOT IN ('person','relation','slaegtsnavn_karantaene')) THEN
+                 WHERE art='cache' AND tabel NOT IN ('person','relation','slaegtsnavn_karantaene','private.person_kilde_koordinat')) THEN
     RAISE EXCEPTION 'TEST_FAILED projektion_kolonner_findes (cache)';
   END IF;
 END $t$;
@@ -1705,7 +1705,7 @@ BEGIN
   PERFORM pg_temp.forvent('fremmed_sletning_afvist (batch open)',(SELECT status FROM private.reimport_batch WHERE id=v_b),'open');
   PERFORM pg_temp.forvent('fremmed_sletning_afvist (afledte tabeller i kataloget)',
     (SELECT string_agg(k.tabel,',' ORDER BY k.tabel) FROM private.creation_import_tabelklasse() k
-      WHERE private.creation_import_afledt_tabel(k.tabel)),'slaegtsnavn_karantaene');
+      WHERE private.creation_import_afledt_tabel(k.tabel)),'private.person_kilde_koordinat,slaegtsnavn_karantaene');
   PERFORM pg_temp.nulstil();
   CREATE TABLE public.tmp_kun_pk(id bigint PRIMARY KEY);
   PERFORM pg_temp.forvent('fremmed_sletning_afvist (kun primærnøgle er ikke afledt)',
