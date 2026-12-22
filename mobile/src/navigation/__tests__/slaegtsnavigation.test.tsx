@@ -1367,17 +1367,30 @@ const sentVandret = (view: RuteVisning) =>
 const begyndRul = (flade: ReturnType<typeof lodretSpor>) =>
   fireEvent(flade, 'scrollBeginDrag', { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
 
+// Et ignoreret slut-event flytter ikke fokus, men gitteret rettes ind, så den røde ramme står om fokuspersonen.
 test.each([
-  ['den lodrette flade', sentLodret, lodretSpor, 'per'],
-  ['fokusrækken', sentVandret, fokusRaekke, 'agnes'],
-])('sent slut-event efter linjeskift på %s flytter ikke fokus; et nyt træk virker', async (_navn, sent, flade, maal) => {
-  const view = await visHolm();
-  fireEvent.press(view.getByRole('tab', { name: KVINDELINJE }));
-  sent(view);
-  expect(useStore.getState().focusId).toBe('ida');
-  begyndRul(flade(view));
-  sent(view);
-  expect(useStore.getState().focusId).toBe(maal);
+  ['den lodrette flade', sentLodret, lodretSpor, 'per', { x: 0, y: 138, animated: false }, { x: 0, y: 138 }],
+  ['fokusrækken', sentVandret, fokusRaekke, 'agnes', { x: 0, animated: false }, { x: 0, y: 0 }],
+])('sent slut-event efter linjeskift på %s flytter ikke fokus; et nyt træk virker', async (_navn, sent, flade, maal, ret, paaPlads) => {
+  const rul = jest.spyOn(ScrollView.prototype, 'scrollTo');
+  try {
+    const view = await visHolm();
+    fireEvent.press(view.getByRole('tab', { name: KVINDELINJE }));
+    const kald = () => rul.mock.calls.filter((_, i) => rul.mock.contexts[i] === flade(view).instance).map((args) => args[0]);
+    rul.mockClear();
+    sent(view);
+    expect(useStore.getState().focusId).toBe('ida');
+    expect(kald()).toEqual([ret]);
+    // Hviler fladen allerede rigtigt, rulles der ikke igen.
+    rul.mockClear();
+    fireEvent(flade(view), 'momentumScrollEnd', { nativeEvent: { contentOffset: paaPlads } });
+    expect(kald()).toEqual([]);
+    begyndRul(flade(view));
+    sent(view);
+    expect(useStore.getState().focusId).toBe(maal);
+  } finally {
+    rul.mockRestore();
+  }
 });
 
 test.each([

@@ -718,14 +718,14 @@ const FRAME_H = 118; // fokusrammens højde; rammen er centreret om fokusMidte
 const FRAME_NUDGE_X = 0.5; // skubber fokus-ramme en anelse mod højre (afbalancerer venstre/højre margin)
 const SPINE_COLOR = 'rgba(34,31,26,0.13)';
 const GAP_V = STEPY - CARD_H; // tomt lodret mellemrum under et (top-justeret) kort = rygrad-segment-højde
-const SPORSKIFT_VENT_MS = 500;
-
 // Den røde vej og vejteksten toner ud, mens en række trækkes vandret: fokus skifter først, når rækken falder til ro,
 // og indtil da ville stregen pege ud fra det forrige kort (projektejeren 17/12).
 const VEJ_UD_MS = 120;
 const VEJ_IND_MS = 200;
 const VEJ_EFTER_SLIP_MS = 350; // forælderrækken: siden glider på plads efter slip
 const VEJ_UDEN_MOMENTUM_MS = 400; // slip uden fart giver intet momentum-slut
+const SPORSKIFT_VENT_MS = 500; // efter linjeskift: ventetid på et sent slut-event fra et rul, der var i gang
+const PAA_PLADS = 2; // pt: et slut-offset så tæt på sit mål skal ikke rettes ind
 
 function VariantC({ model, visForfar, daekket = 0 }: {
   model: Model;
@@ -823,8 +823,9 @@ function VariantC({ model, visForfar, daekket = 0 }: {
   const hPad = Math.max(0, size.w / 2 - CARD_W / 2);
   const haptic = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
-  // Efter et linjeskift kan et rul, der var i gang, stadig melde sig færdigt mod det nye spor. Slut-events gør derfor
-  // intet, før læseren selv trækker igen, og senest efter SPORSKIFT_VENT_MS (skærmlæseren ruller uden træk).
+  // Efter et linjeskift kan et rul, der var i gang, stadig melde sig færdigt mod det nye spor. Slut-events skifter derfor
+  // ikke fokus, men retter kun gitteret ind, før læseren selv trækker igen, og senest efter SPORSKIFT_VENT_MS
+  // (skærmlæseren ruller uden træk).
   const sporSkift = useRef({ linje: sporLinje, afventer: false });
   if (sporSkift.current.linje !== sporLinje) sporSkift.current = { linje: sporLinje, afventer: true };
   useEffect(() => {
@@ -836,17 +837,24 @@ function VariantC({ model, visForfar, daekket = 0 }: {
 
   // Slut-events kan komme sent; de afgøres mod storens tilstand nu, ikke mod den render, der lagde dem ind.
   const onVEnd = (y: number) => {
-    if (sporSkift.current.afventer) return;
     const { snapPath: sti, snapDepth: dybde } = useStore.getState();
+    // Synken ved skiftet kan være overhalet af et træk, der stadig var i gang: ret ind uden at skifte fokus.
+    if (sporSkift.current.afventer) {
+      if (Math.abs(y - dybde * STEPY) > PAA_PLADS) retLodret();
+      return;
+    }
     const d = Math.round(y / STEPY);
     if (d !== dybde && d >= 0 && d < sti.length) { moveSnapGen(d - dybde); haptic(); }
   };
   const onHEnd = (d: number, raekkeForaelder: string | undefined, x: number) => {
-    if (sporSkift.current.afventer) return;
     const { snapPath: sti, snapDepth: dybde } = useStore.getState();
     if (d !== dybde || sti[d - 1] !== raekkeForaelder) return; // kun fokus-rækken styrer valget
     const sibIds = d === 0 ? [sti[0]] : boernIBogensOrden(model, sti[d - 1]).map((p) => p.id);
     const selIndex = sibIds.indexOf(sti[d]);
+    if (sporSkift.current.afventer) {
+      if (selIndex >= 0 && Math.abs(x - selIndex * HSTEP) > PAA_PLADS) hRefs.current[d]?.scrollTo({ x: selIndex * HSTEP, animated: false });
+      return;
+    }
     const idx = Math.round(x / HSTEP);
     if (selIndex >= 0 && idx !== selIndex && idx >= 0 && idx < sibIds.length) { moveSnapSib(idx - selIndex); haptic(); }
   };
