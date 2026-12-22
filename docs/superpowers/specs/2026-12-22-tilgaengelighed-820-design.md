@@ -23,7 +23,8 @@ opstarten mangler, og en mangelfuld kopi gemmes ikke som hel. Tilbage var to tin
 - »Om slægten« skrev »Ingen slægts-narrativ registreret endnu«, når hentningen fejlede. Nu står der »Indledningen kunne
   ikke hentes.« med »Prøv igen«. Et tomt svar vises som før.
 - En hentning uden svar stod med »Henter slægtsdata…« uden ende. Efter 10 sekunder står der »Det tager længere end
-  normalt.« med »Prøv igen«, som starter en ny hentning i stedet for at dele den, der hænger.
+  normalt.« med »Prøv igen«. Knappen starter et forsøg mere ved siden af det første, og det første svar vinder, så et
+  langsomt net ikke straffes for et tryk. Værnet mod svar fra en tidligere login-identitet er uændret.
 
 Web-delen ligger i filer, som #622 arbejder i, og følger, når #825 er merget.
 

@@ -68,7 +68,7 @@ async function laesFokusLager(): Promise<FokusLager> {
 // Pause før load() prøver igen (testene sætter den ikke; se useStore.load).
 export const LOAD_RETRY_MS = 1500;
 // Tidsindstillinger, som tests kan sætte ned: pause før genforsøg, og hvor længe fejlvejen højst venter på kopilæsningen.
-export const loadTiming = { retryMs: LOAD_RETRY_MS, kopiVentMs: 2000 };
+export const loadTiming = { retryMs: LOAD_RETRY_MS, kopiVentMs: 2000, langsomtMs: 10_000 };
 // Øvre grænse for bio-hentningen i baggrunden (prod 25/11: ~10 s over hotspot).
 export const BIOS_FRIST_MS = 45_000;
 
@@ -129,6 +129,29 @@ let loadGeneration = 0;
 // Generationen for den igangværende friske hentning (null = ingen). Vagten mod dobbeltkald er
 // `friskGen === loadGeneration`: et identitetsskift tæller loadGeneration op, så den gamle vagt ikke blokerer.
 let friskGen: number | null = null;
+// »Prøv igen« under en indlæsning, der trækker ud (#820, R38-14): et ekstra forsøg i SAMME load(), så generationen (og
+// dermed værnet mod en gammel identitets svar) er urørt, og et sent svar på det første forsøg stadig kan bruges.
+let nytForsoeg: (() => void) | null = null;
+let langsomTimer: ReturnType<typeof setTimeout> | undefined;
+function startLangsomTimer() {
+  clearTimeout(langsomTimer);
+  const gen = loadGeneration;
+  langsomTimer = setTimeout(() => {
+    if (gen === loadGeneration && useStore.getState().status === 'loading') useStore.setState({ langsomt: true });
+  }, loadTiming.langsomtMs);
+}
+// Kører hent(); hvert kald af nytForsoeg starter hent() igen ved siden af. Første svar vinder; fejler kun, når alle er fejlet.
+function hentMedForsoeg<T>(hent: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let iGang = 0;
+    const start = () => {
+      iGang++;
+      hent().then(resolve, (e) => { if (--iGang === 0) reject(e); });
+    };
+    nytForsoeg = start;
+    start();
+  });
+}
 // Læsningen af den lokale kopi, startet synkront i load(); Task 6b anvender resultatet.
 let kopiLaesning: Promise<LokalKopi | null> | null = null;
 export const hentKopiLaesning = () => kopiLaesning;
@@ -159,7 +182,7 @@ const tomLaesermodel = () => ({
   status: 'idle' as const, source: null, error: null, model: null, aux: null, geo: EMPTY_GEO,
   geoLoading: false, geoLoaded: false, geoFejl: false, biosStatus: 'idle' as const, genCoordsByPerson: {}, parentsUnknownByPerson: {},
   livsdatoBy: {}, haendelserBy: {}, storieBy: {}, feedPins: [], canonicalIdById: {},
-  friskFejl: false, kopiSkrevet: null, ditVenter: false, ufuldstaendig: false,
+  friskFejl: false, kopiSkrevet: null, ditVenter: false, ufuldstaendig: false, langsomt: false,
 });
 
 // Fælles skrivevej for auth-tilstanden (spejl af web's brugerId-effekt i Folgesvend.tsx). Skifter den effektive
@@ -348,6 +371,7 @@ export type State = TraeTilstand & {
   friskFejl: boolean;
   // #444 §3: det viste friske svar mangler oplysninger, der ikke kunne hentes. Altid false for kopi og eksempeldata.
   ufuldstaendig: boolean;
+  langsomt: boolean; // indlæsningen har varet længere end loadTiming.langsomtMs
   kopiSkrevet: number | null;
   ditVenter: boolean;
   fornyetEpoch: number;
@@ -413,6 +437,7 @@ export type State = TraeTilstand & {
   // »Prøv igen«, mens den lokale kopi vises: starter kun en ny frisk hentning (kopien, træerne og loadEpoch røres ikke).
   // No-op, når en frisk hentning for den aktuelle generation allerede kører, eller kopien ikke vises.
   genhentFrisk: () => Promise<void>;
+  proevIgen: () => void; // »Prøv igen«, mens status er 'loading' (langsomt)
   loadGeo: () => Promise<void>;
   genhentGeo: () => Promise<void>;
   // Henter kun slægtens og linjernes våben igen (data/vaabenGenhent.ts), så ændringer i redaktionen ses uden genstart.
@@ -495,6 +520,7 @@ export const useStore = create<State>((set, get) => ({
   geoFejl: false,
   biosStatus: 'idle',
   friskFejl: false,
+  langsomt: false,
   ufuldstaendig: false,
   kopiSkrevet: null,
   ditVenter: false,
@@ -548,6 +574,7 @@ export const useStore = create<State>((set, get) => ({
     }
     const meLaesning = meGeneration; // et »mig«-valg efter dette punkt (også i kopifasen) vinder over det gemte
     friskGen = gen;
+    nytForsoeg = null; // en ældre indlæsnings forsøg må ikke startes herfra
     const skriverSeq = nySeq(); // løbenummer ved indlæsningens start (ældre resultater kan kun kassere)
     let kopiP: Promise<LokalKopi | null>;
     try {
@@ -559,7 +586,7 @@ export const useStore = create<State>((set, get) => ({
     const identitet = get().modelIdentitet;
     // Vises kopien allerede (»Prøv igen« efter en fejl), bliver den stående; kun en frisk hentning startes.
     if (get().source === 'cache' && get().status === 'ready') set({ error: null, geoFejl: false });
-    else set({ status: 'loading', error: null, geoFejl: false });
+    else { set({ status: 'loading', error: null, geoFejl: false, langsomt: false }); startLangsomTimer(); }
     const lagerP = laesFokusLager(); // læses parallelt med hentningen; generationen tjekkes igen efter await
     // Frisk hentning: afventer → landet (kopien ignoreres) | fejlet (kopien vises med friskFejl).
     let friskStatus = 'afventer' as 'afventer' | 'landet' | 'fejlet';
@@ -603,13 +630,14 @@ export const useStore = create<State>((set, get) => ({
       // Ét genforsøg efter en kort pause, før appen falder tilbage til offline-seed: en kold free-tier-base eller et
       // enkelt 57014 skal ikke efterlade læseren på 5 eksempelpersoner, til appen genstartes.
       // includePrivat: RLS sender kun private personer til redaktionen, som ser alt i læseren (decisions 2026-11-13), som web.
-      const res = await loadFromSupabase({ klient, includePrivat: true }).catch(async (e) => {
+      const hent = () => loadFromSupabase({ klient, includePrivat: true }).catch(async (e) => {
         if (gen !== loadGeneration) throw e; // forældet — intet genforsøg
         console.warn('[useStore] indlæsning fejlede — prøver igen:', e);
         await new Promise((r) => setTimeout(r, loadTiming.retryMs));
         if (gen !== loadGeneration) throw e;
         return loadFromSupabase({ klient, includePrivat: true });
       });
+      const res = await hentMedForsoeg(hent);
       // Resultatet er data fra databasen, også når generationen er forældet: skriveren afgør kopiens skæbne
       // (kun sessionsløse resultater kan skrive; skriveren læser aldrig butikkens tilstand). Fejl sluges dér.
       const redaktoerBios = res.sessionsloes ? null : res.loadBios();
@@ -832,7 +860,15 @@ export const useStore = create<State>((set, get) => ({
       logVisningskanter(model);
     } finally {
       if (friskGen === gen) friskGen = null;
+      if (gen === loadGeneration) { clearTimeout(langsomTimer); nytForsoeg = null; }
     }
+  },
+
+  proevIgen: () => {
+    if (get().status !== 'loading') return;
+    set({ langsomt: false });
+    startLangsomTimer();
+    nytForsoeg?.();
   },
 
   genhentFrisk: async () => {

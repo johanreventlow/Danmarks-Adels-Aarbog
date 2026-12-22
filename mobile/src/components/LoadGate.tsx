@@ -1,5 +1,4 @@
 // Indlæsnings-gate med spinner og banner, når appen viser eksempeldata, en lokal kopi efter fejl eller ufuldstændige data.
-import { useEffect, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { formaterKopiDato } from '../lib/kopiDato';
 import { useStore } from '../store/useStore';
@@ -7,27 +6,18 @@ import { Colors } from '../theme/tokens';
 import { Body, BtnLabel, Kicker } from './Typography';
 import { UfuldstaendigBesked } from './UfuldstaendigBesked';
 
-// #820, R38-14: svarer nettet ikke, stod der »Henter slægtsdata…« for evigt.
-const LANGSOMT_MS = 10_000;
-const LANGSOMT = 'Det tager længere end normalt.';
+// #820, R38-14: svarer nettet ikke, stod der »Henter slægtsdata…« for evigt. Tiden måles i storen, så alle skærme er enige.
+export const LANGSOMT = 'Det tager længere end normalt.';
+
+// Ét abonnement for hele appen, som i UfuldstaendigBesked: flere skærme kan være monteret, men beskeden siges én gang.
+useStore.subscribe((ny, foer) => {
+  if (Platform.OS === 'ios' && ny.langsomt && !foer.langsomt) {
+    AccessibilityInfo.announceForAccessibilityWithOptions(LANGSOMT, { queue: true });
+  }
+});
 
 function Henter() {
-  const [forsoeg, setForsoeg] = useState(0);
-  const [langsomt, setLangsomt] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setLangsomt(true);
-      if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibilityWithOptions(LANGSOMT, { queue: true });
-    }, LANGSOMT_MS);
-    return () => clearTimeout(t);
-  }, [forsoeg]);
-  const proevIgen = () => {
-    setLangsomt(false);
-    setForsoeg((n) => n + 1);
-    // load() deler ellers den hentning, der hænger; kun 'idle' åbner for en ny.
-    useStore.setState({ status: 'idle' });
-    void useStore.getState().load();
-  };
+  const langsomt = useStore((s) => s.langsomt);
   return (
     <View style={styles.center}>
       <ActivityIndicator color={Colors.bordeaux} />
@@ -35,7 +25,7 @@ function Henter() {
       {langsomt ? (
         <>
           <Body accessibilityLiveRegion="polite" size={13} style={{ marginTop: 12 }}>{LANGSOMT}</Body>
-          <Pressable accessibilityRole="button" onPress={proevIgen} style={styles.proevIgen}>
+          <Pressable accessibilityRole="button" onPress={() => useStore.getState().proevIgen()} style={styles.proevIgen}>
             <BtnLabel color={Colors.bordeaux}>Prøv igen</BtnLabel>
           </Pressable>
         </>

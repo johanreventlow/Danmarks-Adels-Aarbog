@@ -1,5 +1,5 @@
 // #820, R38-12: en fejlet hentning må ikke blive til »ingen indledning registreret«.
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import AboutScreen from '../../app/(tabs)/(slaegter)/slaegt/[slug]/om';
 
 const mockFetchAbout = jest.fn();
@@ -16,4 +16,19 @@ it('siger, at indledningen ikke kunne hentes, og prøver igen', async () => {
   fireEvent.press(screen.getByRole('button', { name: 'Prøv igen' }));
   expect(await screen.findByText(/registreret endnu/)).toBeOnTheScreen(); // tomt svar er stadig tomt
   expect(mockFetchAbout).toHaveBeenCalledTimes(2);
+});
+
+it('hænger hentningen, kommer der besked, og et sent svar vises', async () => {
+  jest.useFakeTimers();
+  try {
+    let svar: (v: unknown[]) => void = () => {};
+    mockFetchAbout.mockReset().mockReturnValueOnce(new Promise((r) => { svar = r; })).mockReturnValue(new Promise(() => {}));
+    render(<AboutScreen />);
+    act(() => { jest.advanceTimersByTime(10_500); });
+    expect(screen.getByText(/længere end normalt/)).toBeOnTheScreen();
+    fireEvent.press(screen.getByRole('button', { name: 'Prøv igen' }));
+    expect(mockFetchAbout).toHaveBeenCalledTimes(2);
+    await act(async () => { svar([]); });
+    expect(screen.getByText(/registreret endnu/)).toBeOnTheScreen();
+  } finally { jest.useRealTimers(); }
 });
