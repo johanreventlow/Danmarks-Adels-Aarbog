@@ -22,7 +22,7 @@ export function aarSpaend(s: string | null | undefined): [number, number] | null
 
 // Kort livsdato til en sammenfoldet persons overskrift: årstallet med bogens forbehold, uden dag og måned.
 // »† efter 1575« → »efter 1575«, »17. aug. 1840« → »1840«, »† 1. aug. 147(5?)« → »147(5?)«, »1678 (?)« → »1678?«,
-// »† mellem 1363 og 1364« → »1363/1364«. Tekst uden årstal (»lille«, »ung«) gives ordret. Et forbehold, der står efter
+// »† mellem 1363 og 1364« → »1363/1364«, »1599 eller 1600« → »1599 eller 1600«. Tekst uden årstal (»lille«, »ung«) gives ordret. Et forbehold, der står efter
 // årstallet, gælder dagen (»† 1496, før 10. okt.«) og falder bort med den (projektejeren 2026-11-24).
 // Forbeholdet er det sidste forbeholdsord foran årstallet (»kort før 1761« → »før 1761«, »† efter 17. jan. 1670« →
 // »efter 1670«). »var † 1616« betyder død senest 1616 og vises som bogens eget »senest«. TNG's engelske ord (ABT, AFT,
@@ -32,23 +32,32 @@ const FORBEHOLD_SOM: Record<string, string> = {
   'o.': 'ca.', 'omkr.': 'ca.', omkring: 'ca.', circa: 'ca.', abt: 'ca.', 'abt.': 'ca.', 'eft.': 'efter', aft: 'efter', 'aft.': 'efter', bef: 'før', 'bef.': 'før',
   'var †': 'senest', 'var død': 'senest',
 };
+// Første år med alt foran sig, »eller«, og næste år med højst tre ord eller tal foran (»kort før«, »4. juni«).
+const ENTEN_ELLER = /^(\D*(?:\d{1,2}\D+)?\d{3,4}(?:\(\d\?\))?(?:\s*\(\?\))?)[\s,(]+(?:eller|el\.)\s+((?:[\p{L}\d]{1,9}\.?\s+){0,3}\d{3,4}(?!\d)(?:\(\d\?\))?(?:\s*\(\?\))?)/iu;
 export function kortLivsdato(tekst: string): string {
   // »+« er 1939-OCR'ens † (»+ ung«). MIDLERTIDIG (#604): fjernes, når datoerne er OCR-rettet.
   const t = visDato(tekst).replace(/^[*†+\s]+/, '').replace(/\s+/g, ' ').trim();
-  const mellem = /mellem\s+(\d{3,4})\b.*?\bog\s+(\d{3,4})\b/i.exec(t);
-  if (mellem) return `${mellem[1]}/${mellem[2]}`;
+  const mellem = /mellem\b.*?(?<!\d)(\d{3,4})\b.*?\bog\b.*?(?<!\d)(\d{3,4})\b/i.exec(t);
+  if (mellem) return mellem[1] === mellem[2] ? mellem[1] : `${mellem[1]}/${mellem[2]}`;
+  // »1599 eller 1600« er to mulige år, og begge vises. Mellem årstallene må der kun stå et (?), en parentes, dag, måned
+  // og forbehold; ellers handler »eller« om noget andet end året (»1712 i Kiel, eller …«).
+  const enten = ENTEN_ELLER.exec(t);
+  if (enten) {
+    const [a, b] = [kortLivsdato(enten[1]), kortLivsdato(enten[2])];
+    return a === b ? a : `${a} eller ${b}`;
+  }
   // »levede 1363, var død Aaret efter (1364)« → 1363/1364; »levede 1626, men død ikke længe efter« → efter 1626.
   if (/^levede\b/i.test(t)) {
     const aar = [...t.matchAll(/\d{3,4}/g)].map((x) => x[0]);
     if (aar.length >= 2) return `${aar[0]}/${aar[aar.length - 1]}`;
     if (aar.length === 1) return `efter ${aar[0]}`;
   }
-  const m = /(\d{3,4})(\(\d\?\))?([/–—-]\d{2,4})?/.exec(t);
+  const m = /(\d{3,4})(\(\d\?\))?([/–—-]\d{2,4}|\s+[/–—-]\s*\d{4}(?!\d))?/.exec(t);
   if (!m) return t;
   const ord = [...t.slice(0, m.index).matchAll(FORBEHOLD)].pop()?.[1].toLowerCase().replace('vistnok', 'vist nok');
   const forbehold = ord ? (FORBEHOLD_SOM[ord] ?? ord) + ' ' : '';
   const tvivl = /^\s*\(\?\)/.test(t.slice(m.index + m[0].length)) ? '?' : '';
-  return forbehold + m[0] + tvivl;
+  return forbehold + m[0].replace(/\s+/g, '') + tvivl;
 }
 
 // Som kortLivsdato, men med årstallet som reserve, når bogens tekst mangler. Null, når begge mangler.

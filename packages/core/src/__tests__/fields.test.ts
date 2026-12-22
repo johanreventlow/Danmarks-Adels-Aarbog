@@ -149,6 +149,29 @@ describe('kortLivsdato — årstal med bogens forbehold', () => {
     expect(kortLivsdato('omkring 1767 (?)')).toBe('ca. 1767?');
     expect(kortLivsdato('o. 1500 (?)')).toBe('ca. 1500?');
   });
+  test('to mulige år bevares begge (#820)', () => {
+    expect(kortLivsdato('1599 eller 1600')).toBe('1599 eller 1600');
+    expect(kortLivsdato('† 1599 el. 1600')).toBe('1599 eller 1600');
+    expect(kortLivsdato('* 3. maj 1599 eller 4. juni 1600')).toBe('1599 eller 1600');
+    expect(kortLivsdato('ca. 1599 (eller 1600)')).toBe('ca. 1599 eller 1600');
+    expect(kortLivsdato('1599 (?) eller før 1606')).toBe('1599? eller før 1606');
+    expect(kortLivsdato('1599 – 1600')).toBe('1599–1600');
+  });
+  test('to datoer i samme år giver ét årstal', () => {
+    expect(kortLivsdato('3. maj 1599 eller 4. juni 1599')).toBe('1599');
+    expect(kortLivsdato('mellem 3. maj 1599 og 4. juni 1599')).toBe('1599');
+    expect(kortLivsdato('3. eller 4. maj 1599')).toBe('1599');
+    expect(kortLivsdato('mellem 3. maj og 4. juni 1599')).toBe('1599');
+  });
+  test('»mellem« med dag og måned beholder begge år', () => {
+    expect(kortLivsdato('† mellem 14. juni 1363 og 2. maj 1364')).toBe('1363/1364');
+    expect(kortLivsdato('† mellem 1469 (2. maj) og 1473 (8. maj)')).toBe('1469/1473');
+  });
+  test('et »eller« om andet end året tilføjer intet år', () => {
+    expect(kortLivsdato('1712 i Kiel eller Slesvig')).toBe('1712');
+    expect(kortLivsdato('1712 i Kiel, eller efter kirkebogen i Slesvig 1713')).toBe('1712');
+    expect(kortLivsdato('1496 - 10. okt.')).toBe('1496');
+  });
   test('forbehold skrevet med punktum bevares', () => {
     expect(kortLivsdato('AFT. 1767 i Kiel')).toBe('efter 1767');
     expect(kortLivsdato('BEF. 1767/68')).toBe('før 1767/68');
