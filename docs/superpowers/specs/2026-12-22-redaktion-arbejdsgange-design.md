@@ -1,6 +1,6 @@
 # Redaktionen efter arbejdet, ikke menuen — design for etape 2-5
 
-Dato: 2026-12-22 · Status: **byggertjekket og reviewet mod koden 22/12, rettet efter begge, afventer projektejerens godkendelse** · Samle-issue: #552 (rører #555, #556, #557, #781)
+Dato: 2026-12-22 · Status: **godkendt af projektejeren 22/12 (etapernes rækkefølge og etape 2; ikke 5.1-5.3)** · Samle-issue: #552 (rører #555, #556, #557, #781)
 Afløser etape 2-5 fra 20/12. Etape 1 ([design](2026-12-20-redaktion-etape1-tillid-design.md)) er uændret.
 Review: byggertjek (Opus) og uafhængigt designreview i to runder (Fable; tre blokerende fund i alt, alle rettet). Derefter 1 plan-review pr. etape.
 
@@ -59,7 +59,7 @@ Alt fra de gamle etaper 2-5, som ikke er nævnt i etape 2-4, ligger i etape 5. I
 
 ## 5. Valg, der gælder på tværs
 
-5.1-5.3 er forslag. Et ja til dette dokument godkender etapernes rækkefølge og etape 2 (afsnit 7), ikke 5.1-5.3. Etape 2
+5.1-5.3 er forslag. Projektejerens ja 22/12 gælder etapernes rækkefølge og etape 2 (afsnit 7), ikke 5.1-5.3. Etape 2
 afhænger ikke af dem, og de gældende beslutninger (12/11, 15/11, 24/11 og 19/12) står, til etape 3's design er godkendt.
 
 ### 5.1 Et valg mellem udgaver peger på bogen og kopierer den ikke
@@ -261,7 +261,7 @@ I dag kan embeder tilføjes uden kilde og periode, og de kan ikke rettes. To nye
 | **Tilføj embede** | Organisation, rolle, periode, kilde og bogens ordlyd, som `red_tilfoej_ejerforhold`. Lægges på den nyeste udgaves person. Rollen er fritekst med forslag fra de eksisterende. Perioden er tom eller indeholder et årstal: »s.å.« peger på embedet lige før, og det nye står sidst. Findes samme embede med samme kilde, sker der intet |
 | **Ret: læst forkert** | Rolle og periode rettes i ét embede; bogens citation følger med, som `red_ret_ejerforhold`. »s.å.« og »s.m.« er tilladt |
 | **»Nævnt som«** | Et valg i begge formularer, som både kan sættes og fjernes. Påstandens `date_qualifier` og relationens `period_type` skrives sammen, som #530 har udskudt til netop denne formular |
-| **Fjern** (kræver ja, 7.7) | Kun et embede, redaktøren selv har tilføjet, som et ejerforhold (etape 1, 3b): påstanden er uforanderlig, og `private.relationers_oprindelse` genkender også den nye funktion ud fra loggen. Bogens embeder forbliver spærret |
+| **Fjern** | Kun et embede, redaktøren selv har tilføjet, som et ejerforhold (etape 1, 3b): påstanden er uforanderlig, og `private.relationers_oprindelse` genkender også den nye funktion ud fra loggen. Bogens embeder forbliver spærret |
 | **Bedre oplysning** | **Ikke i etape 2.** Læserne ser embeder uden kilde, så en bedre oplysning ville erstatte bogens ord uden, at det kunne ses. Den kommer med etape 3, hvor læserens visning af redaktionens oplysninger afgøres |
 
 Begge funktioner:
@@ -322,10 +322,10 @@ køres i prod efter grøn CI og før merge.
 
 »mobil:«-linjen i PR'erne: reglerne ligger i `@daa/core`; skærmen følger i etape 4 (issue oprettes ved etape 2's start).
 
-### 7.7 Følger af et ja til etape 2
+### 7.7 Godkendt med etape 2 (22/12, `docs/decisions.md`)
 
 **Én tidligere afgørelse udvides:** redaktøren må fjerne embeder, redaktøren selv har tilføjet. Beslutningen 20/12 gælder kun
-ejerforhold. Den skrives i `docs/decisions.md` efter ja og bygges i PR 2.
+ejerforhold. Bygges i PR 2.
 
 **En ny rettelse af redaktørens egen oplysning erstatter den gamle.** Den gamle forsvinder fra siden, men står i historikken og kan
 hentes tilbage med »Fortryd«. Bøgernes ord slettes aldrig på den måde.
