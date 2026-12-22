@@ -65,3 +65,13 @@ test('en åben dialog beholder fokus, når læseren går tilbage bag den', async
   await hop(-1, '/start');
   expect(document.activeElement).toBe(epost);
 });
+
+test('indgange uden løbenummer (fra før denne udgave) regnes ikke for den samme', async () => {
+  window.history.replaceState(null, '', '/gammel-1');
+  render(<Skal />);
+  rul(500);
+  window.history.pushState(null, '', '/gammel-2');
+  act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+  await vent();
+  expect(flade().scrollTop).toBe(0);
+});

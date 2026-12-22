@@ -38,7 +38,7 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
   // Stabil reference: et nyt array pr. gengivelse ville få kortet til at bygge samlingen igen, lukke boksen og zoome ud.
   const points = useMemo(() => (geo ? estatePoints(geo) : []), [geo]);
   if (estateId) {
-    if (estatesFejl) return <HentFejl onRetry={onRetryEstates} />;
+    if (estatesFejl) return <HentFejl helSide onRetry={onRetryEstates} />;
     if (!estates) return <p style={{ padding: 40, margin: 0, fontFamily: T.sans, color: T.inkMuted }}>Henter besiddelsen …</p>;
     if (!estate) {
       return (
@@ -96,10 +96,10 @@ export function EstatesView({ estates, hoererUnder = [], estatesFejl, onRetryEst
   );
 }
 
-function HentFejl({ onRetry }: { onRetry: () => void }) {
+function HentFejl({ onRetry, helSide = false }: { onRetry: () => void; helSide?: boolean }) {
   return (
     <div style={{ padding: 40 }}>
-      <Tilstand fejl etiket="Fejl" titel="Besiddelserne kunne ikke hentes"
+      <Tilstand fejl helSide={helSide} etiket="Fejl" titel="Besiddelserne kunne ikke hentes"
         handlinger={<button type="button" onClick={onRetry} style={tilstandSekundaer}>Prøv igen</button>}>
         Forbindelsen til arkivet svigtede et øjeblik. Prøv igen om lidt.
       </Tilstand>

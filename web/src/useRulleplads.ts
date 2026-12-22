@@ -41,7 +41,7 @@ export function useRulleplads(ref: RefObject<HTMLElement | null>, sti: string, s
     const { rulleId, navIndeks: indeks } = tilstand() ?? {};
     // Samme løbenummer = indgangen er erstattet (replace: filter, sammenlagt id). Den beholder sit mærke, og siden bliver,
     // hvor den er: skiftet kan komme, mens læseren skriver et andet sted.
-    const erstattet = !!vist.current && vist.current.indeks === indeks;
+    const erstattet = !!vist.current && indeks !== undefined && vist.current.indeks === indeks;
     const erHop = !erstattet && rulleId !== undefined && rulleId !== vist.current?.id;
     const id = rulleId ?? (erstattet ? vist.current!.id : `${Date.now()}-${naeste++}`);
     if (rulleId === undefined) window.history.replaceState({ ...tilstand(), rulleId: id }, '');

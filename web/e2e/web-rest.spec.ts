@@ -125,3 +125,17 @@ test('stedlisten under slægtens kort åbnes med tastatur og fører til personen
   await liste.getByRole('link', { name: 'Eksempel 1 Testsen' }).press('Enter');
   await expect(page).toHaveURL(/\/person\/1$/);
 });
+
+test('en besiddelse, der ikke kan hentes, har stadig en hovedoverskrift', async ({ page }) => {
+  await page.route('**/rest/v1/estate?**', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+  await page.goto('/besiddelse/1');
+  await expect(page.getByRole('heading', { level: 1, name: 'Besiddelserne kunne ikke hentes' })).toBeVisible({ timeout: 25_000 });
+});
+
+test('telefon på tværs: kortet har stadig en brugbar højde', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await page.goto('/slaegt/reventlow/besiddelser?visning=kort');
+  const kort = page.locator('.maplibregl-canvas').first();
+  await expect(kort).toBeVisible({ timeout: 20_000 });
+  expect((await kort.boundingBox())!.height).toBeGreaterThan(200);
+});
