@@ -146,9 +146,11 @@ forældre; ukendt konfidens → `null`. Kør testen mod den gamle kode, før den
   ring og en gruppe, kontrollen afviser. En kæde på 11 led og en familie på over 600 laves i selve testen, så facitfilen forbliver lille.
 - **Data skal også ramme filtrene:** konklusioner, der ikke er afklarede, for `samme_som`, skilsmisse, fødenavn og adelsnavn; to forskellige adelsnavne på
   én linje; rollerne `Partner` og `Barn` med stort. Klienten sammenligner med små bogstaver, og det skal databasen også gøre, både når familierne
-  vælges, og i `er_barn`.
+  vælges, og i `er_barn`. Databasen tillader i dag kun små bogstaver (`family_member_rolle_chk`), så testbasen fjerner den kontrol for at kunne prøve det.
 - **Facitfilen binder database og klient sammen,** fordi de testes i hver sit CI-job. For gæst og medlem rummer den `fuld` (de rækker, `loadModel` henter
-  i dag, læst med samme `SELECT` som den rolle) og `kredse` (svaret for hver testperson). SQL-testen kræver, at databasen stadig svarer præcis sådan;
+  i dag, læst med samme `SELECT` som den rolle) og `kredse` (svaret for hver testperson). De to roller får præcis det samme, og testen kræver det, så
+  filen har ét sæt: `fuld`, `kredse` og `faelles` (navnene på de felter, der er ens for alle og derfor kun står i `fuld`: `linjer`, `skemaer`,
+  `skemaindgange`, `skemalinjer`, `kilder`, `adelsnavne`). Webtesten sætter dem på hver kreds, før den bygger modellen. SQL-testen kræver, at databasen stadig svarer præcis sådan;
   webtesten i opgave 7 bygger begge modeller af samme fil. `--skriv` skriver den på ny.
 - **Aldrig mere end i dag:** for gæst, medlem og redaktør skal hver række i hver kreds findes i det, rollen selv kan læse, også når trin 3's tabel
   venter på ombygning (`private.koordinat_foraeldet`). Kør alle personer i `adgangsregel-622-data.sql` igennem, ikke kun de 60.

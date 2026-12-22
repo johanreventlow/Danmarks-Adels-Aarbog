@@ -955,6 +955,13 @@ jobs:
       - name: Gemte slægtled og bognumre · rigtige commits, fejl, afbrydelse og samtidighed (#622 trin 3)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         run: bash tests/sql/test-koordinat-gemt.sh ci_koordinat
+      - name: Opgradering fra prods skema (person-kreds-622 · katalogdelta og fuld verify)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        # e09376ce = trin 3's sidste SQL-commit (#839).
+        run: bash tests/sql/test-person-kreds-622-upgrade.sh ci_person_kreds_622 e09376ceceadb4c2d5cf82d2c66d19353073e2a9
+      - name: Personens kreds · samme rækker som den fulde model, facitfil og lofter (#622 trin 4)
+        env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
+        run: bash tests/sql/test-person-kreds-622.sh ci_kreds
       - name: Kortets koordinater · datablokken og fortryd-runbooken (spor 2)
         env: {PGHOST: localhost, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres}
         # Genererer en datablok med tools/kort-wikidata/runbook.py (python3 -I, kun stdlib) af en opdigtet, godkendt
