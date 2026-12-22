@@ -113,9 +113,20 @@ describe('hentVielsesSteder', () => {
     expect(ud['265'].sted.kaedeUkendt).toBe(true);
   });
 
+  it('to uenige steder i samme familie: familien udelades, og svaret meldes som ufuldstændigt', async () => {
+    const vedUkendt = vi.fn();
+    await hentVielsesSteder(['265', '266'], vedUkendt);
+    expect(vedUkendt).not.toHaveBeenCalled();
+    svar.fact = { data: [stedFact(1, 265, 10, 'Gammelby'), stedFact(2, 265, 11, 'Nyby')], error: null };
+    expect(await hentVielsesSteder(['265'], vedUkendt)).toEqual({});
+    expect(vedUkendt).toHaveBeenCalled();
+  });
+
   it('fejl i stedopslaget giver {}; tom liste kalder ikke databasen', async () => {
     svar.fact = { data: null, error: { message: 'nede' } };
-    expect(await hentVielsesSteder(['265'])).toEqual({});
+    const vedUkendt = vi.fn();
+    expect(await hentVielsesSteder(['265'], vedUkendt)).toEqual({});
+    expect(vedUkendt).toHaveBeenCalled(); // {} er her ikke »ingen steder«
     kald = [];
     expect(await hentVielsesSteder([])).toEqual({});
     expect(kald).toEqual([]);

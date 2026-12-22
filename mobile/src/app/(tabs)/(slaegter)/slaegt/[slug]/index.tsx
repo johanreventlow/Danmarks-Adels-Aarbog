@@ -5,6 +5,7 @@ import { SignedImage } from '@/components/SignedImage';
 import { CrestRing } from '@/components/CrestRing';
 import { useAabnSlaegtArk } from '@/components/SlaegtArk';
 import { TabTopBar } from '@/components/TabTopBar';
+import { UfuldstaendigBesked } from '@/components/UfuldstaendigBesked';
 import { Body, BtnLabel, Kicker, Mono, Serif } from '@/components/Typography';
 import { counts } from '@/data/selectors';
 import { useSlaegtsVaaben } from '@/data/vaaben';
@@ -76,6 +77,7 @@ export default function SlaegtensSide() {
           </Pressable>
         }
       />
+      <UfuldstaendigBesked />
       <ScrollView
         contentContainerStyle={styles.content}
         onScroll={(e) => setVisNavn(hovedHoejde > 0 && e.nativeEvent.contentOffset.y >= hovedHoejde + Space[5])}

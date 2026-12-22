@@ -70,7 +70,7 @@ const KALD: { tabel: string; fald: string; harData: (m: Model) => boolean | Prom
   { tabel: 'lineage_scheme_entry', fald: 'lineage scheme entries utilgængelige', harData: (m) => m.lineage!.byPerson['1'][0].endsWith(':scheme:6') },
   { tabel: 'lineage_scheme_entry_lineage', fald: 'lineage scheme mapping utilgængelig', harData: (m) => m.lineage!.byPerson['1'][0].endsWith(':scheme:6') },
   { tabel: 'source', fald: 'source utilgængelig', harData: (m) => JSON.stringify(m.sourcesBy).includes('Opdigtet Aarbog') },
-  { tabel: 'estate', fald: 'estate utilgængelig', harData: async (m) => Boolean((await m.loadGeo!()).byEstate['3']) },
+  { tabel: 'estate', fald: 'estate utilgængelig', harData: async (m) => Boolean((await m.loadGeo!()).geo.byEstate['3']) },
   { tabel: 'postmarkering', fald: 'postmarkeringer utilgængelige', harData: (m) => (m.postMarkeringer?.length ?? 0) > 0 },
 ];
 
@@ -128,5 +128,35 @@ describe('loadModel: ét genforsøg for de tolerante opstartskald (#444 §3)', (
     expect(stat.hentet).toMatchObject({ person: 1, family_member: 1, relation: 1 });
     expect(vi.getTimerCount()).toBe(0);
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+// #444 §3, del 2: modellen siger, om et af opstartens tolerante kald endte i sit tilbagefald, så siden kan sige det.
+// Koordinaterne hentes med RPC (»rpc« i tællingen) og har deres eget genforsøg efter 300 ms.
+describe('loadModel: ufuldstaendig, når et tolerant kald faldt tilbage til tomt (#444 §3)', () => {
+  const ALLE = [{ tabel: 'rpc' }, ...KALD.map(({ tabel }) => ({ tabel }))];
+
+  it.each(ALLE)('$tabel: to forbigående fejl → sat', async ({ tabel }) => {
+    stat.fejl[tabel] = { gange: 2, code: '57014' };
+    expect((await indlaes()).ufuldstaendig).toBe(true);
+    expect(stat.hentet[tabel]).toBe(2);
+  });
+
+  it.each(ALLE)('$tabel: varig fejl (42P01) → ikke sat, beskeden må ikke stå permanent', async ({ tabel }) => {
+    stat.fejl[tabel] = { gange: 2, code: '42P01' };
+    const model = await indlaes();
+    expect(stat.fejl[tabel].gange).toBeLessThan(2); // fejlen blev faktisk ramt
+    expect(model.ufuldstaendig).toBeFalsy();
+  });
+
+  it.each(ALLE)('$tabel: én fejl og derefter succes → ikke sat', async ({ tabel }) => {
+    stat.fejl[tabel] = { gange: 1, code: '57014' };
+    const model = await indlaes();
+    expect(stat.hentet[tabel]).toBe(2);
+    expect(model.ufuldstaendig).toBeFalsy();
+  });
+
+  it('alt lykkes → ikke sat', async () => {
+    expect((await loadModel()).ufuldstaendig).toBeFalsy();
   });
 });

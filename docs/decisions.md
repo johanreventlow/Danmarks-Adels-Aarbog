@@ -2,6 +2,81 @@
 
 Kun ikke-oplagte arkitektur-/design-valg. Detaljer i changelog + memory.
 
+## BESLUTTET: læsernes hastighed måles uden at sende, hvem de ser på (#622, 2026-12-22)
+
+> Design: [hastighed, trin 1 og 2](superpowers/specs/2026-12-22-hastighed-trin-1-2-design.md).
+
+- **Vercel Speed Insights** er bygget ind på web og gør intet, før projektejeren slår den til i Vercel. Den er valgt, fordi den kører på sidens
+  egen adresse (CSP'en er uændret) og hverken bruger cookies eller gemmer noget hos læseren.
+- **Kun sidetypen sendes** (`/person/[id]`, `/soeg`), aldrig person-id, valgte personer i »Er vi i familie?« eller søgeord. Scriptet
+  sender desuden navnet (id og klasse) på det element, der flyttede sig. Læsersidernes elementer må derfor ikke få et id med en persons
+  nummer eller navn. Redaktionens har det; den måles ikke, og har den været vist, stopper målingen, til siden genindlæses.
+- **En ny sidetype** skal føjes til `sidetypeSti` i `web/src/maaling.ts`; ukendte adresser sendes ikke. `Referrer-Policy` er strammet til
+  `strict-origin`, så browseren heller ikke sender adressen med.
+- **Begrænsning:** den gratis udgave viser én samlet karakter pr. sidetype. Før/efter-tal kommer derfor fra egne målinger.
+- **»Ved ikke« er ikke »ingen«:** kan steder, billeder eller kortdata ikke hentes, siger siden det, og svaret gemmes ikke. Billeders kreditering
+  står altid synligt på siden, også på telefonen, hvor teksten ved miniaturen er kortet af.
+
+## REVIEW 38: helhedsreview af web og mobil (2026-12-22)
+
+> Rapport: [review 38](reviews/38-helhedsreview-web-mobil-2026-12-22.md). Fundene følges i #820.
+
+Reviewet har ikke ændret kode, data eller indstillinger. Rækkefølgen i rapportens afsnit 12 er et forslag, ikke en beslutning. To valg venter
+på projektejeren og står i #423: om mobilen skal vise eksempelpersoner uden net, og om gæsternes grundmodel må ligge i en færdig fil.
+
+**#622 er ikke længere parkeret:** projektejeren er villig til at arbejde med hastighedsissuet nu (22/12). Det ændrer pausen fra 3/12. Forslag til trin og et
+åbent designspørgsmål står i rapportens afsnit 13; selve ombygningen kræver design og plan først.
+
+**Fast regel fra reviewet:** repoet er offentligt, så sårbarheder, der ikke er rettet, skrives ikke i rapporter, issues, PR'er eller
+commits. Rapporten nævner kun antal og alvor; detaljerne holdes lokalt hos projektejeren.
+
+## BESLUTTET: Bardenfleth (DAA 1948) er næste slægt efter 7b, og alle poster skal med (2026-12-22)
+
+> Projektejerens ja 22/12 til forundersøgelsen: »du skal ikke kun fokusere på de sikkert døde — vi skal have alle
+> posterne med«. Design: [forundersøgelsen](superpowers/specs/2026-12-22-bardenfleth-forundersoegelse-design.md).
+
+- **Kandidat:** Bardenfleth-stamtavlen i DAA 1948, PDF-side 516-542. Foreningens accept (2026-10-28 pkt. 3) gives af
+  projektejeren for denne kandidat. Roadmapets aktive mål er uændret (7b); her laves kun forberedelsen.
+- **Alle poster skal med,** også personer, der kan leve i dag. Det går ud over 7b, hvor levende personer er et ikke-mål
+  (spec §2). Invariant 8 gælder uændret: en person uden kendt død oprettes som levende og er skjult for læsere, til der er
+  samtykke eller en kendt død. En post udelades aldrig stiltiende; kan den ikke oprettes, står den på en liste.
+- **Modellæsning:** beslutningen 2026-12-02 udvides fra OCR-øvelsen til forberedelsen af importen: segmentering,
+  personliste og kontrol. Samme 27 sider, samme sha256, stadig kun Claude. Teksten må ikke sendes til andre leverandører,
+  heller ikke i reviews. **Faktaudtrækket laves også af Claude** (projektejerens ja 22/12), så teksten ikke når flere
+  leverandører. 7b's kørsel bruger OpenAI-modeller og skal udvides. De 6, der kan leve i dag, går ikke gennem udtrækket;
+  deres oplysninger indtastes og kontrolleres i hånden.
+- **Ægtefæller (projektejerens ja 22/12):** en ægtefælle regnes for levende og er skjult, medmindre bogen har en død, eller
+  årstal viser, at personen er født senest 1906. Målt: ingen af de 53 kan leve i dag.
+- **Projektejerens svar på personlisten (22/12, arkets sha256 `d2f32489…ba4485`):**
+  - De 6, der kan leve i dag: »ved ikke«. De oprettes som levende og er skjult for læsere, til en død er kendt.
+  - Linje B's stamfader og `A.2.-.4` er **én person**, og vielsen med sønnens mor vises som sandsynlig.
+  - Det nummer, bogen bruger to gange, vises som **4a og 4b**. Bogens trykte »4« bevares i kildeteksten.
+  - Indledningens ældre slægtsfølge (7 led, trykt s. 6) oprettes **som personer**. Bogen gengiver den efter et ældre værk;
+    årstal i parentes er år, hvor personen er nævnt, ikke fødsels- eller dødsår (invariant 5).
+- **Rækkefølge:** ingen databaseændring, profilregistrering eller prøveimport, før 7b's første import er kørt.
+- **Repoet er offentligt:** bogtekst, navne og personlister ligger kun i den gitignorerede `work_1948_bardenfleth/`. I
+  repoet står kode, opdigtede testdata, antal og kontrolsummer.
+
+## VALGT: fortryd genskaber en forælder før det, databasen selv slettede med (#784, 2026-12-22)
+
+Slettes en minihistorie med kilder eller en forbindelse, som en minihistorie peger på, ændrer databasen selv kilderne eller
+linket bagefter (`ON DELETE CASCADE`/`SET NULL`). Fortryd gik loggen igennem baglæns og prøvede derfor at genskabe kilden før
+historien (23503).
+
+- **Vej A valgt:** `red_fortryd_change_set` tager en sådan afledt hændelse lige efter sin forælder. Vej B (skriverne rydder selv op
+  før sletningen) ville ikke hjælpe sletninger, der allerede står i loggen.
+- **Ingen anden rækkefølge ændres.** En hændelse flyttes kun, når rækken mistede henvisningen, *efter* at forælderen blev slettet i
+  samme sæt (og ikke genindsat). Det kan kun en kaskade gøre, og de hændelser fejlede altid før.
+- **Fast liste med vagt:** seks fremmednøgler, også `fact_stedform.fact_id`, som havde samme fejl. Verify-enheden `fortryd-kaskade`
+  bliver rød, hvis databasen får en ny kaskade mellem to loggede tabeller, som ikke er på listen.
+- **»Fortryd alligevel« (force) giver kun historien dens link igen.** Er historien siden arkiveret, gjort privat eller rettet,
+  består det, og er den slettet, kommer den ikke tilbage sammen med forbindelsen.
+- **Kendte rester:** fortrydes selve sletningen af en publiceret historie, bliver den publiceret igen, også hvis den i ren tekst
+  nævner en person, der siden er slettet helt (samme hul som #783; links afvises), eller nævner en person, der siden er
+  registreret som levende. Det sidste gælder også en historie, der aldrig blev slettet. Ændrer én og samme SQL-sætning både forælderen
+  og historien, afvises fortrydelsen som før; ingen skriver gør det.
+- **Målt i prod 22/12:** 0 minihistorier og 0 ramte ændringssæt.
+
 ## BESLUTTET: datoer i faktafelterne skrives ens ved visning; databasen beholder kildens ordlyd (2026-12-22)
 
 > Design: [ensartede datoer](superpowers/specs/2026-12-21-ensartede-datoer-design.md). Gælder web og mobil.
@@ -75,6 +150,11 @@ kun stod som kommentar i koden): et klik på et punkt åbner stedets boks med fo
 (»Født 1749«, »Viet med …«) og et link til ægtefællen; et hop til en anden person lukker lightboxen først. Ægtefællen
 tages kun fra de synlige partnere (invariant 8). Godssidens minikort er uændret (ét punkt, godset selv), og mobilens
 livsrejse-Alert er uændret. Ingen databaseændring. Spec: `docs/superpowers/specs/2026-12-22-kort-vielse-og-klik-design.md`.
+
+Tillæg (PR #801, projektejeren 22/12): **seglets tal tæller rækkerne i stedets boks**, ikke personer, så tallet passer
+med det, man ser ved klik (en vielse = 1). Rækkerne bygges ét sted, `kortStedRaekker` i `@daa/core`, som web og mobil
+begge bruger. Fravalgt: at beholde persontallet (uenigt med boksen) og at lade kun vielsen tælle 1 (blander personer og
+par). Filterpanelets samlede tal forbliver et persontal. I fokusvisning kan boksen bevidst have flere rækker end seglet.
 
 ## BESLUTTET: forældrefamilie med én kendt forælder får sin egen redaktørfunktion (2026-12-21)
 

@@ -135,16 +135,20 @@ export function fetchThumbPathByMediaId(mediaIds: Array<number | string>): Promi
 // loadMediaItems), så én berigelse her dækker begge retninger uden dublering.
 async function loadMediaItems(mediaIds: number[]): Promise<MediaItem[]> {
   if (!mediaIds.length) return [];
-  const [rows, thumbPathByMediaId, faktaByMediaId] = await Promise.all([
-    getAll<RawMediaRow>(() =>
-      supabase.from('media').select('id,slags,titel,kunstner,datering,storage_path').in('id', mediaIds)),
-    fetchThumbPathByMediaId(mediaIds),
-    fetchMediaFakta(mediaIds),
-  ]);
-  const signed = await signPaths([
-    ...rows.map((r) => r.storage_path ?? ''),
-    ...thumbPathByMediaId.values(),
-  ].filter(Boolean));
+  // Signeringen behøver kun stierne og venter derfor ikke på metadata (R38-23).
+  const hentOgSigner = async () => {
+    const [rows, thumbPathByMediaId] = await Promise.all([
+      getAll<RawMediaRow>(() =>
+        supabase.from('media').select('id,slags,titel,kunstner,datering,storage_path').in('id', mediaIds)),
+      fetchThumbPathByMediaId(mediaIds),
+    ]);
+    const signed = await signPaths([
+      ...rows.map((r) => r.storage_path ?? ''),
+      ...thumbPathByMediaId.values(),
+    ].filter(Boolean));
+    return { rows, thumbPathByMediaId, signed };
+  };
+  const [{ rows, thumbPathByMediaId, signed }, faktaByMediaId] = await Promise.all([hentOgSigner(), fetchMediaFakta(mediaIds)]);
   const byId = new Map(rows.map((r) => [r.id, r]));
   return mediaIds
     .map((id) => byId.get(id))
@@ -168,6 +172,7 @@ async function loadMediaItems(mediaIds: number[]): Promise<MediaItem[]> {
 //   · media→objekt (mediaSide='subjekt'): gods/våben/… (intet person-gating).
 async function fetchMediaByRelation(opts: {
   mediaSide: 'subjekt' | 'objekt'; ankerType: string; ankerIds: number[]; kastVedFejl?: boolean;
+  vedKoblinger?: (antal: number) => void; // kaldes, så snart det vides, om der er billeder; selve billederne kommer senere
 }): Promise<Map<string, MediaItem[]>> {
   const byAnker = new Map<string, MediaItem[]>();
   if (!opts.ankerIds.length) return byAnker;
@@ -177,6 +182,7 @@ async function fetchMediaByRelation(opts: {
       supabase.from('relation').select('subjekt_id,objekt_id,kvalifikator')
         .eq(`${ankerSide}_type`, opts.ankerType).in(`${ankerSide}_id`, opts.ankerIds)
         .eq(`${opts.mediaSide}_type`, 'media').eq('rolle', 'afbildet').order('id'));
+    opts.vedKoblinger?.(rels.length);
     const mediaIdOf = (r: { subjekt_id: number; objekt_id: number }) => opts.mediaSide === 'objekt' ? r.objekt_id : r.subjekt_id;
     const ankerIdOf = (r: { subjekt_id: number; objekt_id: number }) => opts.mediaSide === 'objekt' ? r.subjekt_id : r.objekt_id;
     const items = await loadMediaItems([...new Set(rels.map(mediaIdOf))]);
@@ -247,8 +253,8 @@ export async function fetchMediaAfSlags(slags: string, { udeladVaabenAfbildninge
 }
 
 // Personens billeder (portræt+materiale): union over foldede medlems-id'er, dedup pr. media-id.
-export async function fetchPersonMedia(numIds: number[]): Promise<MediaItem[]> {
-  const byPerson = await fetchMediaByRelation({ mediaSide: 'objekt', ankerType: 'person', ankerIds: numIds });
+export async function fetchPersonMedia(numIds: number[], o: { vedKoblinger?: (antal: number) => void; kastVedFejl?: boolean } = {}): Promise<MediaItem[]> {
+  const byPerson = await fetchMediaByRelation({ mediaSide: 'objekt', ankerType: 'person', ankerIds: numIds, ...o });
   return dedupPreferPrimaer([...byPerson.values()].flat());
 }
 

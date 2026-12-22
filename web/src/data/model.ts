@@ -10,7 +10,7 @@ import { byggUdgaveModel } from './udgaver';
 import { byggErStamtavle } from './stamtavleKilder';
 import { hentSammeSomKanter, type SammeSomKant } from './sammeSomKanter';
 import { kanGaaOver, medGenforsoeg } from './genforsoeg';
-import { normalizeKoen, normalizeKonfidens, type AppModel, type AppPerson, type Db, type Geo, type ParentChild, type RawEstate, type RawExtId, type RawFact, type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage, type RawPlace, type RawSource, type Union } from './types';
+import { normalizeKoen, normalizeKonfidens, type AppModel, type AppPerson, type Db, type ParentChild, type RawEstate, type RawExtId, type RawFact, type RawLineageContext, type RawLineageScheme, type RawLineageSchemeEntry, type RawLineageSchemeEntryLineage, type RawPlace, type RawSource, type Union } from './types';
 import { fetchLinjeAdelsnavne } from './adelsnavn';
 import { fetchSkilsmisser } from './skilsmisser';
 import { fetchFoedenavne } from './foedenavne';
@@ -65,6 +65,14 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
   const skilsmisserP = fetchSkilsmisser();
   // Fødenavne til statuslinjen (tolerant: tomt ved fejl) overlapper ligeledes hoved-batchen.
   const foedenavneP = fetchFoedenavne();
+  // Tilbagefaldet for et tolerant kald i hovedbatchen: advar, giv en tom liste og husk, at modellen er ufuldstændig
+  // (#444 §3). Kun fejl, der kan gå over, huskes: mangler tabellen eller rettigheden, ville beskeden stå der altid.
+  let ufuldstaendig = false;
+  const tomtVedFejl = <T,>(besked: string) => (e: unknown): T[] => {
+    console.warn(besked, e);
+    if (kanGaaOver(e)) ufuldstaendig = true;
+    return [];
+  };
   const [persons, members, extIds, lineageRows, schemes, schemeEntries, schemeMappings, sources, sameAsEdges, estates, postRows] = await Promise.all([
     getAll<RawPerson>(() => supabase.from('person').select('id,visning_navn,visning_fuldt_navn,visning_foedt,visning_doed,visning_floruit,visning_titel,koen,privat,levende').order('id')),
     getAll<RawMember>(() => supabase.from('family_member').select('family_id,person_id,rolle,ordinal,konfidens').order('family_id').order('person_id').order('rolle')),
@@ -76,14 +84,14 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     // Kodereview 36 P2: ét kald (samlet jsonb); fald tilbage til rækkefunktionen via getAll, hvis DDL'en mangler.
     fetchPublicCoordinates(() => supabase.rpc(COORDINATES_RPC_SAMLET), () => supabase.rpc(COORDINATES_RPC_RAEKKER))
       .then((rows) => rows.map(coordinateRowToExtId))
-      .catch((e) => { console.warn('[loadModel] public_person_source_coordinates utilgængelig — linjer/kilder degraderet:', e); return [] as RawExtId[]; }),
+      .catch(tomtVedFejl<RawExtId>('[loadModel] public_person_source_coordinates utilgængelig — linjer/kilder degraderet:')),
     // Linje-navne — lineage-tabellen findes måske ikke endnu (fallback til 'Linje {kode}').
-    getAllMedGenforsoeg<RawLineageContext>('lineage', () => supabase.from('lineage').select('id,source_id,kode,navn,canonical_label,slaegt_id,slaegtsnavn,parent_lineage_id').order('id')).catch((e) => { console.warn('[loadModel] lineage utilgængelig — bruger linje-koder som navne:', e); return [] as RawLineageContext[]; }),
-    getAllMedGenforsoeg<RawLineageScheme>('lineage_scheme', () => supabase.from('lineage_scheme').select('id,slaegt_id,source_id,kind').order('id')).catch((e) => { console.warn('[loadModel] lineage schemes utilgængelige ikke — bruger kanonisk lineage-kontekst:', e); return [] as RawLineageScheme[]; }),
-    getAllMedGenforsoeg<RawLineageSchemeEntry>('lineage_scheme_entry', () => supabase.from('lineage_scheme_entry').select('id,scheme_id,code,label').order('id')).catch((e) => { console.warn('[loadModel] lineage scheme entries utilgængelige ikke — bruger kanonisk lineage-kontekst:', e); return [] as RawLineageSchemeEntry[]; }),
-    getAllMedGenforsoeg<RawLineageSchemeEntryLineage>('lineage_scheme_entry_lineage', () => supabase.from('lineage_scheme_entry_lineage').select('entry_id,lineage_id,relation_kind').order('entry_id').order('lineage_id').order('relation_kind')).catch((e) => { console.warn('[loadModel] lineage scheme mapping utilgængelig ikke — bruger kanonisk lineage-kontekst:', e); return [] as RawLineageSchemeEntryLineage[]; }),
+    getAllMedGenforsoeg<RawLineageContext>('lineage', () => supabase.from('lineage').select('id,source_id,kode,navn,canonical_label,slaegt_id,slaegtsnavn,parent_lineage_id').order('id')).catch(tomtVedFejl<RawLineageContext>('[loadModel] lineage utilgængelig — bruger linje-koder som navne:')),
+    getAllMedGenforsoeg<RawLineageScheme>('lineage_scheme', () => supabase.from('lineage_scheme').select('id,slaegt_id,source_id,kind').order('id')).catch(tomtVedFejl<RawLineageScheme>('[loadModel] lineage schemes utilgængelige ikke — bruger kanonisk lineage-kontekst:')),
+    getAllMedGenforsoeg<RawLineageSchemeEntry>('lineage_scheme_entry', () => supabase.from('lineage_scheme_entry').select('id,scheme_id,code,label').order('id')).catch(tomtVedFejl<RawLineageSchemeEntry>('[loadModel] lineage scheme entries utilgængelige ikke — bruger kanonisk lineage-kontekst:')),
+    getAllMedGenforsoeg<RawLineageSchemeEntryLineage>('lineage_scheme_entry_lineage', () => supabase.from('lineage_scheme_entry_lineage').select('entry_id,lineage_id,relation_kind').order('entry_id').order('lineage_id').order('relation_kind')).catch(tomtVedFejl<RawLineageSchemeEntryLineage>('[loadModel] lineage scheme mapping utilgængelig ikke — bruger kanonisk lineage-kontekst:')),
     // Kilder (trykt værk) — til "Kilde i Aarbogen" pr. person.
-    getAllMedGenforsoeg<RawSource>('source', () => supabase.from('source').select('id,slags,titel,udgave,aar,ekstern').order('id')).catch((e) => { console.warn('[loadModel] source utilgængelig — Kilde-i-Aarbogen degraderet:', e); return [] as RawSource[]; }),
+    getAllMedGenforsoeg<RawSource>('source', () => supabase.from('source').select('id,slags,titel,udgave,aar,ekstern').order('id')).catch(tomtVedFejl<RawSource>('[loadModel] source utilgængelig — Kilde-i-Aarbogen degraderet:')),
     // samme_som-kanter (alias → kanonisk) til collapse — kun afklarede (review 37 Y2: kun samme_som-konklusionerne
     // hentes, og en fejl afviser loadModel efter ét genforsøg pr. kald i stedet for tavst at vise dubletpersoner).
     // Redaktionen (collapse: false) arbejder i det rå id-rum og henter dem slet ikke.
@@ -92,11 +100,11 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     // hentes eager. place+fact (den tunge geo-kæde, ca. 1.300 place-rækker efter kort spor 2) er UDSKUDT (review 27
     // P3): de hentes først af loadGeo() nedenfor, ved første kort-brug, ikke ved cold-start.
     // godssted_id (kort spor 2): stedet, hvis koordinat godsets nål står på; ellers sognet (sted_id), mærket omtrentlig.
-    getAllMedGenforsoeg<RawEstate>('estate', () => supabase.from('estate').select('id,navn,slags,sted_id,godssted_id').order('id')).catch((e) => { console.warn('[loadModel] estate utilgængelig — ingen godskort:', e); return [] as RawEstate[]; }),
+    getAllMedGenforsoeg<RawEstate>('estate', () => supabase.from('estate').select('id,navn,slags,sted_id,godssted_id').order('id')).catch(tomtVedFejl<RawEstate>('[loadModel] estate utilgængelig — ingen godskort:')),
     // #541: henvisnings- og fejlpost-markeringer (poster med anden post som mål) til foldning/noter; tolerant — fejler
     // opslaget, vises personerne uden markeringer.
     getAllMedGenforsoeg<RawPostMarkering>('postmarkeringer', () => supabase.from('relation').select('subjekt_id,objekt_id,rolle').eq('subjekt_type', 'person').eq('objekt_type', 'person').in('rolle', ['henviser_til', 'fejlpost_af']).order('id'))
-      .catch((e) => { console.warn('[loadModel] postmarkeringer utilgængelige — ingen foldning:', e); return [] as RawPostMarkering[]; }),
+      .catch(tomtVedFejl<RawPostMarkering>('[loadModel] postmarkeringer utilgængelige — ingen foldning:')),
   ]);
 
   // Barn uden navn vises som »Unavngivet barn« (#388); erBarn ud fra family_member, ikke et fast id.
@@ -163,6 +171,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
 
   const model: AppModel = {
     ...buildModel(collapsed.db),
+    ...(ufuldstaendig ? { ufuldstaendig } : {}),
     lineage: buildLineage(extIds, lineageRows, collapsed.canonicalIdById, {
       schemes, entries: schemeEntries, mappings: schemeMappings,
     }, sources),
@@ -185,19 +194,20 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
     slaegtsnavn: slaegtsrodensNavn(lineageRows),
     skilsmisser: await skilsmisserP,
     foedenavne: kanoniskeFoedenavne(await foedenavneP, collapsed.canonicalIdById),
-    loadGeo: async (): Promise<Geo> => {
+    loadGeo: async () => {
+      let fejl = false;
       // Geo-lag: godser m. sted (allerede hentet ovenfor), ALLE steder, geo-bærende fakta. Alt tolerant
       // (tomt = ingen kortpunkter). Kort spor 2: også steder uden koordinat hentes (med parent_id, type og
       // koord_sikkerhed), så et sted kan låne sit overordnede steds punkt (effektivKoordinat i @daa/core);
       // .order('id') giver stabil paginering, når place har over 1000 rækker. Samme kald som mobilen.
       const [places, facts, godsRelationer, ejerskaber] = await Promise.all([
-        getAll<RawPlace>(() => supabase.from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed,wikidata_qid,koord_kilde').order('id')).catch((e) => { console.warn('[loadModel] place utilgængelig — intet geo:', e); return [] as RawPlace[]; }),
-        getAll<RawFact>(() => supabase.from('fact').select('id,subjekt_type,subjekt_id,faktatype,sted_id').not('sted_id', 'is', null).order('id')).catch((e) => { console.warn('[loadModel] fact utilgængelig — intet geo:', e); return [] as RawFact[]; }),
+        getAll<RawPlace>(() => supabase.from('place').select('id,navn,lat,lon,parent_id,type,koord_sikkerhed,wikidata_qid,koord_kilde').order('id')).catch((e) => { console.warn('[loadModel] place utilgængelig — intet geo:', e); fejl = true; return [] as RawPlace[]; }),
+        getAll<RawFact>(() => supabase.from('fact').select('id,subjekt_type,subjekt_id,faktatype,sted_id').not('sted_id', 'is', null).order('id')).catch((e) => { console.warn('[loadModel] fact utilgængelig — intet geo:', e); fejl = true; return [] as RawFact[]; }),
         // Sammenlagte godser (#471) får ingen nål; samme filtrerede opslag som fetchEstates. Fejler det, får ingen godser
         // en nål (personernes steder vises stadig), så kortet aldrig viser dublet-skallerne (afgørelse 29/11).
         getAll<{ subjekt_id: number; objekt_id: number; rolle: string | null }>(() => supabase.from('relation').select('subjekt_id,objekt_id,rolle')
           .eq('subjekt_type', 'estate').eq('objekt_type', 'estate').eq('rolle', 'sammenlagt_i').order('id'))
-          .catch((e) => { console.warn('[loadModel] gods→gods-relationer utilgængelige — ingen godsnåle:', e); return null; }),
+          .catch((e) => { console.warn('[loadModel] gods→gods-relationer utilgængelige — ingen godsnåle:', e); fejl = true; return null; }),
         hentGeoEjerskaber(supabase),
       ]);
       const { persons, unions } = collapsed.db;
@@ -229,7 +239,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
       ]);
       const sammenlagt = new Map((godsRelationer ?? []).map((r) => [String(r.subjekt_id), String(r.objekt_id)]));
       // Geo-lag bygget på den COLLAPSED + (RLS-)privat-filtrerede db.persons — samme mønster som mobile.
-      return buildGeo(
+      const geo = buildGeo(
         // Ingen nål for »ikke et gods« eller en sammenlagt række (#471; godserPaaKortet i @daa/core, som mobilen).
         {
           facts, estates: godsRelationer ? godserPaaKortet(estates, godsRelationer) : [], places, persons, unions,
@@ -238,6 +248,7 @@ export async function loadModel(opts?: { collapse?: boolean }): Promise<AppModel
         },
         collapsed.canonicalIdById,
       );
+      return { geo, fejl };
     },
   };
   // Påfør proveniens på de foldede kanoniske personer (til badge i detalje-panelet).

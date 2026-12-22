@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { EMPTY_GEO } from '@daa/core';
 
 vi.mock('../../router', () => ({ navigate: vi.fn() }));
 const minikort = vi.hoisted(() => ({ props: [] as Record<string, unknown>[] }));
@@ -84,5 +85,33 @@ describe('besiddelsens side', () => {
     expect(screen.queryByText('Ingen besiddelser registreret.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
     expect(p.onRetryEstates).toHaveBeenCalled();
+  });
+});
+
+describe('listens kort henter stederne ved behov (R38-22)', () => {
+  const tom = { points: [], byPerson: {}, byEstate: {} } as never;
+  const kort = () => fireEvent.click(screen.getByRole('button', { name: 'Kort' }));
+
+  it('listen beder ikke om steder; det gør »Kort«, og imens står der ikke, at intet er kortlagt', () => {
+    const onBehovGeo = vi.fn();
+    vis({ estateId: null, estate: null, geo: EMPTY_GEO, onBehovGeo });
+    expect(onBehovGeo).not.toHaveBeenCalled();
+    kort();
+    expect(onBehovGeo).toHaveBeenCalled();
+    expect(screen.getByText('Henter kort')).toBeTruthy();
+    expect(screen.queryByText(/er kortlagt endnu/)).toBeNull();
+  });
+
+  it('hentet uden punkter og fejlet er to forskellige svar', () => {
+    const { unmount } = vis({ estateId: null, estate: null, geo: tom });
+    kort();
+    expect(screen.getByText('Ingen besiddelser er kortlagt endnu.')).toBeTruthy();
+    unmount();
+    const onProevGeoIgen = vi.fn();
+    vis({ estateId: null, estate: null, geo: tom, geoFejl: true, onProevGeoIgen });
+    kort();
+    expect(screen.queryByText(/er kortlagt endnu/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv igen' }));
+    expect(onProevGeoIgen).toHaveBeenCalled();
   });
 });

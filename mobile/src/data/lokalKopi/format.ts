@@ -177,7 +177,7 @@ export function byggKopi(
     version: KOPI_FORMAT_VERSION,
     skrevet: nu,
     antalPersoner: persons.length,
-    fuldstaendig: bios.komplet && !Object.values(res.degraderet).some(Boolean),
+    fuldstaendig: bios.komplet && !res.ufuldstaendig && !Object.values(res.degraderet).some(Boolean),
     data: {
       db: { persons, unions, parentChild },
       aux,

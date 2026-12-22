@@ -56,12 +56,14 @@ describe('fetchPersonDetail: stedForFakta (#687)', () => {
     expect(factKald.select).toBe('id,sted_id,faktatype,place:sted_id(navn,type,parent_id)');
     expect(factKald.filtre).toEqual([['eq', 'subjekt_type', 'person'], ['in', 'subjekt_id', [1, 2]], ['not', 'sted_id', 'is', null]]);
     expect(d.faktaInput?.stedForFakta).toEqual({ '7': { stedId: 3, navn: 'Testrup Kirke', detalje: 'koret' } });
+    expect(d.stederUkendt).toBe(false);
   });
   it('fejl i fact-opslaget → {} og personen afvises ikke', async () => {
     fakt.error = { message: 'timeout', code: '57014' };
     const d = await fetchPersonDetail('1');
     expect(d.faktaInput?.stedForFakta).toEqual({});
     expect(d.factsError).toBe(false);
+    expect(d.stederUkendt).toBe(true); // {} betyder her ikke »ingen steder«
   });
   it('en asynkron fejl → {}', async () => {
     kastVedFact = true;

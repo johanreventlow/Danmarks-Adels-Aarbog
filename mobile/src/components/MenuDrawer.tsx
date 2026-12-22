@@ -88,6 +88,7 @@ export function MenuDrawer({ visible, onClose }: { visible: boolean; onClose: ()
             </Pressable>
           )}
 
+          <MenuLink title="Er vi i familie?" onPress={() => go('/slaegtskab')} />
           <MenuLink title="Bogmærker" count={count} onPress={() => go('/min-side/bogmaerker')} />
           <MenuLink
             title="Det er mig"

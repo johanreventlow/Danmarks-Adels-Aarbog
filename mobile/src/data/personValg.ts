@@ -1,14 +1,13 @@
-import { compareDanish } from '@daa/core';
+import { personTraef } from '@daa/core';
 import { useMemo } from 'react';
 import { useStore } from '@/store/useStore';
 
-// Personvælgernes søgning på tværs af slægter går gennem læsermodellen.
+// Personvælgernes søgning på tværs af slægter går gennem læsermodellen og kernens søgning, så vælgeren finder det
+// samme som Søg-fanen og webben (#820, R38-04): mellemnavn udeladt, stavemåder, titel og årstal.
 export function usePersonValg(query: string, synlig: boolean) {
-  const personer = useStore((s) => synlig ? s.model?.persons : undefined);
-  const q = query.trim().toLowerCase();
-  return useMemo(() => (personer ?? [])
-    .filter((p) => !q || p.name.toLowerCase().includes(q))
-    .sort((a, b) => compareDanish(a.name, b.name)), [personer, q]);
+  const model = useStore((s) => synlig ? s.model : undefined);
+  const q = query.trim();
+  return useMemo(() => (model ? personTraef(model, q) : []), [model, q]);
 }
 
 export function usePersonValgNavn(id: string | null) {

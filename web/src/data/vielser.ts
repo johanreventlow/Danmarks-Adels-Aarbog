@@ -31,7 +31,9 @@ export async function hentVielsesDatoer(familyIds: string[]): Promise<Record<str
 // faktummet er citeret fra (assertion → citation), så core kan afgøre udgaven. Tre-fire samlede opslag, ingen N+1.
 // Tolerant: fejl i stedopslaget giver {} (datoen står alene); fejl i kilderne giver steder uden kilder (udgaven ukendt,
 // så core gætter ikke); fejl i forælderkæden giver ukendt kæde (ingen uenighed).
-export async function hentVielsesSteder(familyIds: string[]): Promise<Record<string, VielsesSted>> {
+// vedUkendt kaldes, når svaret ikke dækker alle steder (opslaget fejlede, eller en familie har flere uenige vielsessteder,
+// som udelades), så en manglende familie ikke forveksles med »ingen steder«.
+export async function hentVielsesSteder(familyIds: string[], vedUkendt?: () => void): Promise<Record<string, VielsesSted>> {
   if (!familyIds.length) return {};
   try {
     const facts = await getAll<StedRaekke & { subjekt_id: Id }>(() =>
@@ -58,8 +60,11 @@ export async function hentVielsesSteder(familyIds: string[]): Promise<Record<str
     } catch {
       // udgaven forbliver ukendt
     }
-    return vielsesStederPrFamilie(facts.map((f) => ({ id: f.id, subjekt_id: f.subjekt_id })), kort, kilder);
+    const steder = vielsesStederPrFamilie(facts.map((f) => ({ id: f.id, subjekt_id: f.subjekt_id })), kort, kilder);
+    if (facts.some((f) => !steder[String(f.subjekt_id)])) vedUkendt?.();
+    return steder;
   } catch {
+    vedUkendt?.();
     return {};
   }
 }

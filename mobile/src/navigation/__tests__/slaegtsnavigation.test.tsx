@@ -322,6 +322,13 @@ test('slægtssidens hoved viser det koblede våbens farve', async () => {
   expect(view.queryByText('R')).toBeNull();
 });
 
+test.each(['/slaegt/reventlow', '/dit-stamtrae', '/slaegt/reventlow/stamtrae'])(
+  '%s viser beskeden om ufuldstændige data én gang (#444)', async (adresse) => {
+    useStore.setState({ ufuldstaendig: true });
+    const view = await vis(adresse);
+    expect(view.getAllByText(/^Nogle oplysninger kunne ikke hentes/)).toHaveLength(1);
+  });
+
 test('slægtssiden viser monogrammet, når der findes våben uden en slægtskobling', async () => {
   useStore.setState({ aux: vaabenAux(false) });
   const view = await vis('/slaegt/reventlow');
@@ -496,8 +503,8 @@ const morTrae = buildModel(morData);
 
 const FAMILIE = 'Familie – familien omkring personen';
 const SLAEGT = 'Slægt – op og ned gennem slægten';
-const SLAEGTSKAB = 'Find familieforbindelse';
-const ARKTITEL = { name: 'Find familieforbindelse' };
+const SLAEGTSKAB = 'Er vi i familie?';
+const ARKTITEL = { name: 'Er vi i familie?' };
 const FOER_VALG = 'Vælg Fra og Til for at se slægtskabet.';
 
 type RuteVisning = Awaited<ReturnType<typeof vis>>;
@@ -1996,7 +2003,7 @@ test('et til-link åbner sammenligningen, nulstiller Fra og kan bruges igen', as
   for (let i = 0; i < 2; i++) {
     await lukArk(view);
     await act(async () => router.push('/person/202'));
-    await act(async () => fireEvent.press(view.getByText('Slægtskab')));
+    await act(async () => fireEvent.press(view.getByText('Er vi i familie?')));
     expect(view.getPathnameWithParams()).not.toContain('til=');
     expect(view.getByText('JA · 3 LED')).toBeOnTheScreen();
     const rod = view.getRouterState()?.routes.find((r) => r.name === '__root');
@@ -2022,7 +2029,7 @@ test('et korttryk flytter fokus, og Slægtskab fra profilen regnes stadig fra mi
   expect(within(kort).getByText('Carl Papirsen')).toBeOnTheScreen();
   fireEvent.press(kort);
   expect(view.getPathname()).toBe('/person/303');
-  await act(async () => fireEvent.press(view.getByText('Slægtskab')));
+  await act(async () => fireEvent.press(view.getByText('Er vi i familie?')));
   expect(view.getByRole('link', { name: 'DIG, Alma Prøvesen' })).toBeOnTheScreen();
   expect(view.getByText('JA · 1 LED')).toBeOnTheScreen();
 });
@@ -2094,7 +2101,7 @@ test('profilens Slægtskab fra en vejprofil starter et nyt forløb', async () =>
   await aabnVejprofil(view, /Bertel Eksempelsen$/);
   expect(view.getPathname()).toBe('/person/202');
   await act(async () => router.push('/person/404'));
-  await act(async () => fireEvent.press(view.getByRole('button', { name: 'Slægtskab' })));
+  await act(async () => fireEvent.press(view.getByRole('button', { name: 'Er vi i familie?' })));
   expect(view.getPathnameWithParams()).toBe('/dit-stamtrae');
   expect(view.getByRole('button', { name: 'Fra: Alma Prøvesen. Skift' })).toBeOnTheScreen();
   expect(view.getByRole('button', { name: 'Til: Ditmer Stiborg. Skift' })).toBeOnTheScreen();
@@ -2114,7 +2121,7 @@ test('en ny identitet efter fjernet markering starter i træet uden det tidliger
   expect(view.getByRole('button', { name: 'Gå til person. Viser Bertel Eksempelsen' })).toBeOnTheScreen();
   expect(view.getByRole('tab', { name: SLAEGT })).toBeOnTheScreen();
   await act(async () => router.push('/person/202'));
-  await act(async () => fireEvent.press(view.getByText('Slægtskab')));
+  await act(async () => fireEvent.press(view.getByText('Er vi i familie?')));
   expect(view.getByText('Det er dig selv')).toBeOnTheScreen();
   expect(view.queryByText('JA · 0 LED')).toBeNull();
   expect(view.queryByText('DIG')).toBeNull();
@@ -2129,15 +2136,50 @@ test('samme Slægtskab-link genskaber stien efter markeringen er fjernet og valg
   expect(useStore.getState().ditTilId).toBeNull();
   await act(async () => fireEvent.press(view.getByText('Det er mig i slægten')));
   await act(async () => router.push('/person/202'));
-  await act(async () => fireEvent.press(view.getByText('Slægtskab')));
+  await act(async () => fireEvent.press(view.getByText('Er vi i familie?')));
   expect(view.getPathnameWithParams()).toBe('/dit-stamtrae');
   expect(view.getByText('JA · 3 LED')).toBeOnTheScreen();
 });
 
 test('Slægtskab fra en personside uden identitet åbner forskerens to-personers side', async () => {
   const view = await vis('/person/202');
-  await act(async () => fireEvent.press(view.getByText('Slægtskab')));
+  await act(async () => fireEvent.press(view.getByText('Er vi i familie?')));
   expect(view.getPathnameWithParams()).toBe('/slaegtskab?a=202');
+});
+
+test('fra en personside er det andet felt tomt, og et nyt valg overlever en genindlæsning (#820, R38-07)', async () => {
+  useStore.setState({ model: stitrae, relA: '303', relB: '505' }); // et tidligere valg
+  const view = await vis('/person/202');
+  await act(async () => fireEvent.press(view.getByText('Er vi i familie?')));
+  expect(useStore.getState()).toMatchObject({ relA: '202', relB: null });
+  expect(view.getByText('Vælg to personer for at finde slægtskabet.')).toBeOnTheScreen();
+  await act(async () => useStore.getState().setRelA('404'));
+  await act(async () => useStore.setState((s) => ({ loadEpoch: s.loadEpoch + 1 })));
+  expect(useStore.getState()).toMatchObject({ relA: '404', relB: null });
+});
+
+test('en valgt person, som modellen ikke kender, tæller som et tomt felt i »Sæt mig« (#820, R38-07)', async () => {
+  useStore.setState({ model: stitrae, meId: '101' });
+  const view = await vis('/slaegtskab');
+  act(() => useStore.setState({ relA: 'findes-ikke', relB: null }));
+  fireEvent.press(view.getByText(/^★ Sæt mig .* som første person$/));
+  expect(useStore.getState()).toMatchObject({ relA: '101', relB: null });
+});
+
+test('personsiden har knappen, der gemmer personen (#820, R38-17)', async () => {
+  const view = await vis('/person/202');
+  expect(view.getByRole('button', { name: 'Gem Bertel Eksempelsen' })).toBeOnTheScreen();
+});
+
+test('»Er vi i familie?« kan findes i menuen og på startskærmen for Dit stamtræ (#820, R38-08)', async () => {
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('button', { name: /^Er vi i familie\? Sammenlign to personer/ }));
+  expect(view.getPathname()).toBe('/slaegtskab');
+  await act(async () => router.back());
+  await act(async () => router.navigate('/'));
+  await act(async () => fireEvent.press(view.getByRole('button', { name: 'Åbn menu' })));
+  await act(async () => fireEvent.press(view.getByText('Er vi i familie?')));
+  expect(view.getPathname()).toBe('/slaegtskab');
 });
 
 test('personsiden markerer den valgte forfar med den gemte rolle', async () => {

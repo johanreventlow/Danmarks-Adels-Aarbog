@@ -3,8 +3,11 @@
 jest.mock('../../lib/supabase', () => ({ supabase: null, supabaseEnabled: false }));
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), canGoBack: () => false }), useNavigation: () => ({ addListener: () => () => {} }),
-  useFocusEffect: () => {}, useLocalSearchParams: () => ({ id: '20' }), usePathname: () => '/',
+  useFocusEffect: () => {}, useLocalSearchParams: () => ({ id: mockId }), usePathname: () => '/',
 }));
+
+let mockId = '20';
+afterEach(() => { mockId = '20'; });
 
 // Animationer uden native worklets (som i slaegtsnavigation.test.tsx).
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn(), runOnUISync: jest.fn() }));
@@ -23,6 +26,7 @@ jest.mock('react-native-reanimated', () => {
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('../LivsrejseKort', () => ({ LivsrejseKort: () => null }));
 jest.mock('../Lightbox', () => ({ Lightbox: () => null }));
+jest.mock('../BogmaerkeKnap', () => ({ BogmaerkeKnap: () => null }));
 
 import { buildModel, byggFokusRaekker, collapseSameAs, type AppPerson, type Db } from '@daa/core';
 import { render, screen, within } from '@testing-library/react-native';
@@ -84,6 +88,13 @@ describe('udgaverne er uenige om moderen', () => {
     expect(screen.getByText('formodet')).toBeTruthy();
   });
 
+  it('personskærmen viser beskeden om ufuldstændige data én gang (#444)', async () => {
+    useStore.setState({ model, status: 'ready', source: 'live', ufuldstaendig: true });
+    await render(<PersonSkaerm />);
+    expect(screen.getAllByText(/^Nogle oplysninger kunne ikke hentes/)).toHaveLength(1);
+    useStore.setState({ ufuldstaendig: false });
+  });
+
   it('personskærmen: barnet har mærket og udgavernes udsagn under begge ægteskaber', async () => {
     useStore.setState({ model });
     await render(<PersonSkaerm />);
@@ -100,5 +111,22 @@ describe('udgaverne er uenige om moderen', () => {
     useStore.setState({ model: formodetFar });
     await render(<PersonSkaerm />);
     for (const r of screen.getAllByRole('link', { name: /Margrethe Opdigt/ })) expect(within(r).getByText('formodet')).toBeTruthy();
+  });
+
+  it('barnets personskærm: forældrene får udgaven eller konfidensordet, og uenigheden står under (#820, R38-13)', async () => {
+    mockId = '22';
+    useStore.setState({ model: formodetFar });
+    await render(<PersonSkaerm />);
+    expect(screen.getByText('formodet')).toBeTruthy(); // faderen er udgaverne enige om
+    expect(screen.getByText('ifølge DAA 1939')).toBeTruthy();
+    expect(screen.getByText('ifølge DAA 2018-20')).toBeTruthy();
+    expect(screen.getByLabelText(`Udgaverne er uenige om moderen. ${LINJE}`)).toBeTruthy();
+  });
+
+  it('en sikker forælder får intet forbehold', async () => {
+    mockId = '23';
+    useStore.setState({ model });
+    await render(<PersonSkaerm />);
+    expect(screen.queryByText(/ifølge|formodet|sandsynlig|omstridt|uenige/)).toBeNull();
   });
 });
