@@ -272,6 +272,27 @@ describe('stedetsIndhold', () => {
       }))).toEqual(t.forventet);
     });
 
+    describe('M3: personlinjernes vielser følger det samlede steds originaler (som web)', () => {
+      const enkelt = modelMed([{ id: 'f1', p1: '1', p2: 'skjult', p2_name: null, year: null }]);
+      const periode = { fra: 1740, til: 1750 };
+      const foedsel = punkt({ kind: 'fødsel', personId: '1', year: 1745, aar: [{ fra: 1745, til: 1745, omtrentlig: false, relationId: null }] });
+      const bygIndhold = (v: GeoPoint) => {
+        const punkter = [foedsel, v];
+        const sted = samlKortSteder(punkter, { periode, visUdenAar: true }).steder[0];
+        return stedetsIndholdFraPunkter(punkter, enkelt, tomAux, periode, undefined, sted);
+      };
+
+      test('en udateret vielse med én synlig partner på et almindeligt sted vises ikke, når web udelader den', () => {
+        const indhold = bygIndhold({ ...vielse, partnere: ['1'], aar: [] });
+        expect(indhold?.begivenheder[0].begivenheder.map((b) => b.kind)).toEqual(['fødsel']);
+      });
+
+      test('R4: en dateret vielse med én synlig partner står fortsat i personlinjen', () => {
+        const indhold = bygIndhold({ ...vielse, partnere: ['1'], aar: [{ fra: 1746, til: 1746, omtrentlig: false, relationId: null }] });
+        expect(indhold?.begivenheder[0].begivenheder.map((b) => b.kind).sort()).toEqual(['fødsel', 'vielse']);
+      });
+    });
+
     describe('periodeforbehold på vielsesrækken (V1)', () => {
       const par = modelMed([{ id: 'f1', p1: '1', p2: '2', p2_name: null, year: null }]);
       const bygVielse = (over: Partial<GeoPoint>) => ({ ...vielse, partnere: ['1', '2'], ...over });

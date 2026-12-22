@@ -273,6 +273,13 @@ export function livsrejseBegivenheder(punkt: GeoPoint, journey: GeoPoint[], pers
   return linje?.begivenheder.some((b) => b.sted.detalje?.trim()) ? linje.begivenheder : null;
 }
 
+// Hvilke vielser, der må stå i personlinjerne, afgøres af det samlede steds originaler (periodefilter og »uden årstal«) som på web.
+function vielserEfterOriginaler(punkter: SynligtPunkt[], samletSted?: KortStedSamlet): SynligtPunkt[] {
+  if (!samletSted) return punkter;
+  const originaler = new Set(samletSted.originaler);
+  return punkter.filter(({ punkt }) => punkt.kind !== 'vielse' || originaler.has(punkt));
+}
+
 // `navn` (stedets navn fra kortets sted) er overskriften, når den er givet, så arket og tegnet er enige.
 // `samletSted` er kernens samlede sted (samlKortSteder med kortets periode og »uden årstal«); vielsesrækkerne bygges af det.
 export function stedetsIndholdFraPunkter(
@@ -286,5 +293,5 @@ export function stedetsIndholdFraPunkter(
   const overskrift = navn ?? opsummeret.navn;
   const ogsaa = [...new Set([...godsnavne, ...stednavne])].filter((n) => n !== overskrift);
   return { overskrift, ogsaa, slags, antalPersoner: personer.size, omtrentlig,
-    grupper: stedGrupper(punkter, model, aux, periode), begivenheder: begivenhedLinjer(punkter, periode), vielser: vielseRaekker(samletSted, model, periode, fokusPersonId) };
+    grupper: stedGrupper(punkter, model, aux, periode), begivenheder: begivenhedLinjer(vielserEfterOriginaler(punkter, samletSted), periode), vielser: vielseRaekker(samletSted, model, periode, fokusPersonId) };
 }
