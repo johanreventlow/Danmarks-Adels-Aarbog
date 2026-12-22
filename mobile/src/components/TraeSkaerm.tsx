@@ -906,7 +906,10 @@ function VariantC({ model, visForfar, daekket = 0 }: {
           </Mono>
         ) : way?.status === 'vej' ? (
           <Animated.View testID="generationer-vejtekst" style={vejStil}>
-            <Mono size={10} color={Colors.bordeaux} style={styles.snapVej}>{`${way.pil} ${way.tekst}`}</Mono>
+            {/* Kvindelinjens veje gennem fædre bliver lange; én linje, så gitteret ikke hopper. Kun visningen
+                afkortes: skærmlæseren får hele teksten. */}
+            <Mono size={10} color={Colors.bordeaux} style={styles.snapVej}
+              numberOfLines={sporLinje === 'kvinde' ? 1 : undefined}>{`${way.pil} ${way.tekst}`}</Mono>
           </Animated.View>
         ) : null}
       </View>

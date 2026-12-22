@@ -1425,6 +1425,18 @@ test('vejbeskrivelsen er båndets eneste tekst og står over træet, ikke i gitt
   expect(within(view.getByTestId('generationer-gitter')).queryByText(/^[▲▼◂▸] /)).toBeNull();
 });
 
+// Kvindelinjens veje gennem fædre bliver lange (»1 op · vælg far · …«); båndet må ikke skifte højde for hvert trin.
+test('vejteksten holdes på én linje i Kvindelinje, men ikke i Mandslinje', async () => {
+  const view = await visHolm();
+  const vejtekst = () => within(view.getByTestId('generationer-vejtekst')).getByText(/^[▲▼◂▸] /);
+  expect(vejtekst().props.numberOfLines).toBeUndefined();
+  fireEvent.press(view.getByRole('tab', { name: KVINDELINJE }));
+  expect(vejtekst().props.numberOfLines).toBe(1);
+  // Kun visningen afkortes: skærmlæseren får hele teksten.
+  expect(vejtekst()).toHaveTextContent('▼ 1 ned til dig');
+  expect(vejtekst().props.accessibilityLabel).toBeUndefined();
+});
+
 // 17/12: fokus skifter først, når rækken falder til ro; indtil da toner vejen ud, så den ikke peger fra det forrige kort.
 test('vejen toner ud under et træk i søskende- og forælderrækken og kommer igen, når rækken står stille', async () => {
   jest.useFakeTimers();

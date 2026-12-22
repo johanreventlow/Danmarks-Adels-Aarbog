@@ -188,6 +188,24 @@ describe('gennem begge forældre', () => {
   });
 });
 
+describe('kvindelinje', () => {
+  test('mål over far, mens mor vises: pil og side peger mod højre', () => {
+    const m = byg(
+      [mk('olav', 'Olav Holm', 1640, 'mand'), mk('karl', 'Karl Holm', 1670, 'mand'), mk('else', 'Else Brun', 1672, 'kvinde'),
+        mk('ida', 'Ida Holm', 1700, 'kvinde')],
+      [{ id: 'fo', foraeldre: ['olav'], boern: ['karl'] }, { id: 'fk', foraeldre: ['karl', 'else'], boern: ['ida'] }],
+    );
+    const s = buildSnapPath(m, 'ida', null, 'kvinde', {});
+    const t: NavTilstand = { snapPath: s.path, snapDepth: s.depth, foraeldreValg: {}, sporLinje: 'kvinde' };
+    expect(t.snapPath).toEqual(['else', 'ida']);
+    const v = vejTilMig(m, t, 'olav');
+    if (v.status !== 'vej') throw new Error(`ventede en vej, fik ${v.status}`);
+    expect(v.pil).toBe('▸');
+    expect(v.tekst).toMatch(/^Vælg far/);
+    expect(vejRute(m, t, v.vej).skift?.side).toBe('hoejre');
+  });
+});
+
 describe('kun gyldige kanter', () => {
   // Axel → Tea (gyldig) og Xenius (står under Axel i et andet ægteskab, men hans gyldige forælder er Bent). Halen under
   // Axel går gennem Xenius (søn med børn).
