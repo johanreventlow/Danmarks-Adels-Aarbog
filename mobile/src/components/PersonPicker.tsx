@@ -108,7 +108,7 @@ export function PersonPicker({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <TastaturRamme>
         <View style={styles.backdrop}>
-          <Pressable style={{ flex: 1 }} onPress={onClose} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Luk personvælgeren" style={{ flex: 1 }} onPress={onClose} />
           {indhold}
         </View>
       </TastaturRamme>

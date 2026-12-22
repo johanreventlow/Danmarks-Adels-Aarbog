@@ -923,7 +923,8 @@ test('Åbn profil og Centrér er mindst 44 pt', async () => {
     expect(knap).not.toBeNull();
     expect(StyleSheet.flatten(knap?.props.style).minHeight ?? 0).toBeGreaterThanOrEqual(44);
   }
-  const centrer = view.getByRole('button', { name: '⌖ Centrér' });
+  // Kortet er selv en knap og rummer teksten; den inderste er selve Centrér-knappen.
+  const centrer = view.getAllByRole('button', { name: '⌖ Centrér' }).at(-1)!;
   const stil = StyleSheet.flatten(centrer.props.style);
   expect(stil.minHeight).toBeGreaterThanOrEqual(44);
   expect(stil.minWidth).toBeGreaterThanOrEqual(44);
@@ -2465,4 +2466,23 @@ test('Familie bruger mindst 11 px, og kortet i fokus er selv knappen til profile
   expect(within(kort).getByText('Alma Prøvesen')).toBeOnTheScreen();
   fireEvent(kort, 'accessibilityTap');
   expect(view.getPathname()).toBe('/person/101');
+});
+
+// R38-32: et tryk på et kort i en anden generation gjorde intet.
+test('Generationer: et tryk på et kort to generationer oppe flytter visningen og vælger personen', async () => {
+  useStore.setState({ model: kusineTrae, meId: '101' });
+  const view = await vis('/dit-stamtrae');
+  fireEvent.press(view.getByRole('tab', { name: SLAEGT }));
+  act(() => useStore.getState().setFocus('606'));
+  sporLayout(view);
+  const { snapPath, snapDepth } = useStore.getState();
+  expect(snapPath[snapDepth]).toBe('606');
+  // Ned: datteren Alma i rækken under fokus.
+  fireEvent.press(within(view.getByTestId('generationer-gitter')).getByRole('button', { name: /Alma Prøvesen/ }));
+  expect(useStore.getState().focusId).toBe('101');
+  const { snapPath: sti, snapDepth: dybde } = useStore.getState();
+  expect(sti[dybde]).toBe('101');
+  // Op: Gorm står to generationer over Alma, uden for forælderrækken.
+  fireEvent.press(within(view.getByTestId('generationer-gitter')).getByRole('button', { name: /Gorm Morfarsen/ }));
+  expect(useStore.getState().focusId).toBe('707');
 });

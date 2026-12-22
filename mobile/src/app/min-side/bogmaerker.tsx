@@ -31,7 +31,7 @@ export default function BogmaerkerScreen() {
             <Body size={13} color={Colors.inkMuted}>
               Log ind for at samle dine bogmærker på tværs af dine enheder.
             </Body>
-            <Pressable onPress={() => router.push('/min-side')} style={{ marginTop: 12 }}>
+            <Pressable accessibilityRole="link" onPress={() => router.push('/min-side')} style={{ marginTop: 12 }}>
               <BtnLabel size={13} color={Colors.bordeaux}>Log ind ›</BtnLabel>
             </Pressable>
           </View>
@@ -41,7 +41,7 @@ export default function BogmaerkerScreen() {
             <Body size={13} color={Colors.inkMuted} style={{ marginTop: 6 }}>
               Forbindelsen til arkivet svigtede et øjeblik. Dine bogmærker er ikke væk — prøv igen om lidt.
             </Body>
-            <Pressable onPress={genindlaes} style={{ marginTop: 12 }}>
+            <Pressable accessibilityRole="button" onPress={genindlaes} style={{ marginTop: 12 }}>
               <BtnLabel size={13} color={Colors.bordeaux}>Prøv igen ›</BtnLabel>
             </Pressable>
           </View>
@@ -57,6 +57,7 @@ export default function BogmaerkerScreen() {
             {people.map((p) => (
               <Pressable
                 key={p.id}
+                accessibilityRole="link"
                 onPress={() => router.push(`/person/${p.id}`)}
                 style={{
                   flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 12,

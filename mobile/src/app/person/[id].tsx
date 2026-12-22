@@ -217,7 +217,7 @@ export default function PersonScreen() {
         {/* Header: portræt + navn + badges */}
         <View style={styles.header}>
           {portraitItem ? (
-            <Pressable onPress={() => setLightbox(0)}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Vis portræt af ${person.name} i fuld størrelse`} onPress={() => setLightbox(0)}>
               <SignedImage uri={portraitItem.thumbUri} style={{ width: 96, height: 120, borderRadius: 12, backgroundColor: Colors.surfaceSunken }} contentFit={erPortraetSlags(portraitItem.media.slags) ? 'cover' : 'contain'} transition={150} />
             </Pressable>
           ) : (
@@ -322,7 +322,7 @@ export default function PersonScreen() {
               style={{ lineHeight: 14 * 1.55 }}
               numberOfLines={bioExpanded ? undefined : BIO_CLAMP_LINES} />
             {bioLong ? (
-              <Pressable onPress={() => setBioExpanded((v) => !v)}>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: bioExpanded }} onPress={() => setBioExpanded((v) => !v)}>
                 <BtnLabel size={12.5} color={Colors.bordeaux} style={{ marginTop: 8 }}>
                   {bioExpanded ? 'Vis mindre' : 'Læs hele biografien'}
                 </BtnLabel>
@@ -423,7 +423,7 @@ export default function PersonScreen() {
           <Section title="Billeder og dokumenter">
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9 }}>
               {gallery.map(({ media: m, thumbUri }) => (
-                <Pressable key={String(m.id)} onPress={() => setLightbox(lightboxItems.findIndex((x) => x.id === String(m.id)))}>
+                <Pressable key={String(m.id)} accessibilityRole="button" accessibilityLabel={`Vis ${m.titel || 'billede'} i fuld størrelse`} onPress={() => setLightbox(lightboxItems.findIndex((x) => x.id === String(m.id)))}>
                   <SignedImage
                     uri={thumbUri}
                     style={{ width: 108, height: 108, borderRadius: 10, backgroundColor: Colors.surfaceSunken }}
@@ -496,7 +496,7 @@ export default function PersonScreen() {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <View style={{ marginTop: 22, paddingHorizontal: 22 }}>
-      <Kicker size={9.5} style={{ marginBottom: 8, letterSpacing: 9.5 * 0.14 }}>{title}</Kicker>
+      <Kicker accessibilityRole="header" size={9.5} style={{ marginBottom: 8, letterSpacing: 9.5 * 0.14 }}>{title}</Kicker>
       {children}
     </View>
   );
