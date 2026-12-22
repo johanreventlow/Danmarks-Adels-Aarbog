@@ -76,6 +76,9 @@ vi.mock('../components/PersonSide', () => ({
     </main>
   ),
 }));
+vi.mock('../components/TreeView', () => ({ TreeView: () => <div>Stamtræet</div> }));
+vi.mock('../components/DetailPanel', () => ({ DetailPanel: () => <aside>panel</aside> }));
+vi.mock('../components/RelateView', () => ({ RelateView: () => <div>Slægtskabssiden</div> }));
 vi.mock('../components/EstatesView', () => ({
   EstatesView: (props: { ejere: { status: string }; geo?: { maerke?: string }; estates: unknown[] | null; estatesFejl: boolean; onRetryEstates: () => void }) => (
     <main>
@@ -436,11 +439,15 @@ describe('billederne kommer efter teksten (R38-23)', () => {
 const GODSER = { estates: [{ id: '1', navn: 'Wittenberg', slags: 'gods', ownerCount: 1 }], sammenlagt: new Map(), hoererUnder: [], ikkeGods: [] };
 const vent = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 
-test.each(['/person/1', '/slaegt/reventlow/stamtrae?fokus=1', '/slaegtskab'])('%s henter ikke besiddelserne', async (sti) => {
+test.each([
+  ['/person/1', /Personside 1: Hentet/],
+  ['/slaegt/reventlow/stamtrae?fokus=1', 'Stamtræet'],
+  ['/slaegtskab', 'Slægtskabssiden'],
+])('%s henter ikke besiddelserne', async (sti, synlig) => {
   window.history.replaceState({}, '', sti);
   mocks.loadModel.mockResolvedValue({ ...lavModel(), loadGeo: () => new Promise(() => {}) });
   render(<Folgesvend />);
-  await waitFor(() => expect(mocks.loadModel).toHaveBeenCalled());
+  await screen.findByText(synlig);
   await vent();
   expect(mocks.fetchEstates).not.toHaveBeenCalled();
 });
