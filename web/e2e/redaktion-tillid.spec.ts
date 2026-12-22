@@ -1,17 +1,67 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { HistorikSaet } from '../../packages/core/src/fortrydelse';
 import { logIndSomRedaktoer, mockRedaktion, type RedMock } from './fixtures';
 
 // Redaktionens etape 1 (#552) i en rigtig browser: kvittering, spørgsmål før sletning og advarsel før ugemt tekst går tabt.
 // Alle Supabase-kald er mocket (fixtures.ts, mockRedaktion). Mocken afviser og REGISTRERER enhver skrivning (en red_*-rpc uden
 // kendt læsesvar, POST/PATCH/DELETE mod en tabel, skrivninger til storage) og enhver læsning, den ikke kender; en prøve
-// slutter derfor med at kræve to tomme lister. Så er »0 skrivekald« et bevis og ikke et hul i mocken.
-// Personen, redaktøren og alle id'er er opdigtede (negative id'er, »Eksempel«-navne).
+// slutter derfor med at kræve to tomme lister. Så er »0 skrivekald« et bevis og ikke et hul i mocken. De forløb, der skal
+// gemme, tillader netop de RPC'er, de venter (`mock.tillad`).
+// Personen, redaktøren og alle id'er er opdigtede (»Eksempel«-navne; negative id'er, og fra 900001 hvor der skrives).
 
-async function aabnPerson(page: Page): Promise<RedMock> {
+async function aabnPerson(page: Page, id = -1): Promise<RedMock> {
   const mock = await mockRedaktion(page);
-  await logIndSomRedaktoer(page);
-  await expect(page.getByText('id -1', { exact: true })).toBeVisible();
+  await logIndSomRedaktoer(page, `/redaktion/person/${id}`);
+  await expect(page.getByText(`id ${id}`, { exact: true })).toBeVisible();
   return mock;
+}
+
+const oevetilstand = (page: Page) => page.getByRole('button', { name: 'Øvetilstand', exact: true });
+const baand = (page: Page) => page.getByRole('region', { name: 'Øvetilstand' });
+// Redaktøren starter med skrivning slået til. Det kræves, hvor en »Annullér« skal bevises: i øvetilstand sendes intet kald
+// alligevel, så en Annullér, der ved en fejl udførte handlingen, ville ikke kunne ses.
+async function skrivningErSlaaetTil(page: Page): Promise<void> {
+  await expect(oevetilstand(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(baand(page)).toHaveCount(0);
+}
+async function slaaOevetilstandTil(page: Page): Promise<void> {
+  await skrivningErSlaaetTil(page);
+  await oevetilstand(page).click();
+  await expect(oevetilstand(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(baand(page)).toContainText('Øvetilstand: intet bliver gemt');
+}
+
+// Hvert skrivekald bærer netop én handlingsnøgle. Svaret er nøglerne i kaldenes rækkefølge.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+function noegler(mock: RedMock): string[] {
+  return mock.skrivninger.map((s) => {
+    expect(s.noegler, s.navn).toHaveLength(1);
+    expect(s.noegler[0], s.navn).toMatch(UUID);
+    return s.noegler[0];
+  });
+}
+
+// Ændringssæt, som red_min_handling og red_historik svarer med (kontrakten: antal_linjer, poster uden slettede poster).
+const saet = (id: number, handling: string | null, over: Partial<HistorikSaet> = {}): HistorikSaet => ({
+  id, tidspunkt: '2026-01-02T10:00:00Z', aktoer: 'Eksempelredaktør', operation: handling ?? 'red_fortryd_change_set', handling,
+  reverteret_af: null, reverterer_id: null, antal_poster: 1, poster: [{ type: 'person', id: 900001, navn: 'Eksempel Nielsen' }],
+  linjer: [{ slags: 'oplysning', op: 'UPDATE', om: 'død', modpart: null, felt: 'død', foer: '1780', efter: '1782' }],
+  antal_linjer: 1, tekstpublicering: [], ...over,
+});
+const tilladRetDoed = (mock: RedMock) => { mock.tillad.red_edit_oplysning = () => ({ saet: saet(900501, 'red_edit_oplysning') }); };
+const tilladFortryd = (mock: RedMock, fortrudt: HistorikSaet) => {
+  mock.tillad.red_fortryd_change_set = () => ({
+    body: { reversal_change_set: 900599, divergenser: 0 },
+    saet: saet(900599, null, { reverterer_id: fortrudt.id, poster: fortrudt.poster, antal_poster: fortrudt.antal_poster }),
+  });
+};
+async function retDoed(page: Page, fra: string, til: string): Promise<Locator> {
+  await doedeKort(page).click();
+  await oplysningsraekke(page, fra).getByTitle('Redigér').click();
+  const form = page.getByRole('group', { name: 'Redigér oplysning' });
+  await form.getByPlaceholder('Værdi').fill(til);
+  await form.getByText('Gem ændring', { exact: true }).click();
+  return form;
 }
 
 // Intet er skrevet, og intet ukendt er læst.
@@ -20,17 +70,6 @@ function ingenSkrivning(mock: RedMock): void {
   expect(mock.ukendte).toEqual([]);
 }
 
-// Annullér og Escape skal bevises MED skrivning slået til: i øvetilstand sendes intet kald alligevel, så en Annullér, der
-// ved en fejl udførte handlingen, ville ikke kunne ses. Her er øvetilstanden slået fra, så et udført kald ville ramme mocken.
-async function slaaOevetilstandFra(page: Page): Promise<void> {
-  const baand = page.getByRole('region', { name: 'Øvetilstand' });
-  await baand.getByRole('button', { name: 'Slå fra' }).click();
-  await expect(baand).toHaveCount(0);
-}
-// Det ventede skrivekald, når en relation fjernes. Skriveren afviser id'er, der ikke er positive bigint (parsePostgresBigintId),
-// så de opdigtede negative id'er falder igennem til red_suggest med art »sletRelation«; med et rigtigt id ville det være
-// red_slet_relation. Begge tæller som netop det ventede ene skrivekald.
-const RELATION_SLETTET = /^rpc red_(slet_relation \{"p_relation_id":-\d+\}|suggest .*"p_art":"sletRelation")/;
 // Ingen kvittering vises: intet er sket, hverken som øvelse eller som gemt.
 const ingenKvittering = (page: Page) => expect(kvittering(page)).toHaveText('');
 
@@ -40,9 +79,9 @@ const oplysningsraekke = (page: Page, vaerdi: string): Locator =>
   page.locator('div').filter({ has: page.getByText(vaerdi, { exact: true }) }).filter({ has: page.getByTitle('Redigér') }).last();
 const kvittering = (page: Page) => page.locator('[data-kvittering]');
 
-test('ret dødsår i øvetilstand: formularen bliver stående, kvitteringen siger, at intet er gemt, og intet skrives', async ({ page }) => {
+test('øvetilstand er fra ved start; slået til gemmes intet: formularen står, kvitteringen siger det, og »Slå fra« slår den fra igen', async ({ page }) => {
   const mock = await aabnPerson(page);
-  await expect(page.getByRole('region', { name: 'Øvetilstand' })).toContainText('Øvetilstand: intet bliver gemt');
+  await slaaOevetilstandTil(page);
   await doedeKort(page).click();
   await expect(page.getByText('Sted: Eksempel-kirken')).toBeVisible(); // #775: dødsfaktummets sted står på kortet
   await oplysningsraekke(page, '1761').getByTitle('Redigér').click();
@@ -53,12 +92,15 @@ test('ret dødsår i øvetilstand: formularen bliver stående, kvitteringen sige
   // Formularen med den rettede tekst står stadig; intet er lukket eller nulstillet.
   await expect(form).toBeVisible();
   await expect(form.getByPlaceholder('Værdi')).toHaveValue('1762');
+  await expect(kvittering(page).getByRole('button', { name: 'Fortryd' })).toHaveCount(0);
+  await baand(page).getByRole('button', { name: 'Slå fra' }).click();
+  await skrivningErSlaaetTil(page);
   ingenSkrivning(mock);
 });
 
-test('slet egen oplysning (øvetilstand slået fra): spørger først, »Annullér« og Escape skriver intet, og fokus vender tilbage', async ({ page }) => {
+test('slet egen oplysning: spørger først, »Annullér« og Escape skriver intet, og fokus vender tilbage', async ({ page }) => {
   const mock = await aabnPerson(page);
-  await slaaOevetilstandFra(page);
+  await skrivningErSlaaetTil(page);
   await doedeKort(page).click();
   const slet = page.getByRole('button', { name: 'Slet oplysningen 1761' });
   // Bogens egen oplysning (1760) er importeret og har ingen papirkurv; kun redaktørens egen kan slettes.
@@ -69,8 +111,7 @@ test('slet egen oplysning (øvetilstand slået fra): spørger først, »Annullé
   await expect(dialog).toContainText('Felt: Død');
   await expect(dialog).toContainText('Værdi: 1761');
   await expect(dialog).toContainText('Kilde: ingen kilde');
-  await expect(dialog).toContainText('Kan endnu ikke fortrydes herfra.');
-  await expect(dialog).not.toContainText('historik');
+  await expect(dialog).toContainText('Kan fortrydes i kvitteringen og under Historik.');
   await expect(dialog.getByRole('button', { name: 'Annullér' })).toBeFocused();
   await dialog.getByRole('button', { name: 'Annullér' }).click();
   await expect(dialog).toHaveCount(0);
@@ -86,18 +127,20 @@ test('slet egen oplysning (øvetilstand slået fra): spørger først, »Annullé
   ingenSkrivning(mock);
 });
 
-test('positiv kontrol: bekræftes sletningen (øvetilstand slået fra), sendes netop det ventede skrivekald', async ({ page }) => {
+test('positiv kontrol: bekræftes sletningen, sendes netop det ventede skrivekald', async ({ page }) => {
   const mock = await aabnPerson(page);
-  await slaaOevetilstandFra(page);
+  await skrivningErSlaaetTil(page);
   await doedeKort(page).click();
   await page.getByRole('button', { name: 'Slet oplysningen 1761' }).click();
   await page.getByRole('dialog', { name: 'Slet oplysningen?' }).getByRole('button', { name: 'Slet oplysning' }).click();
-  await expect.poll(() => mock.skrivekald).toEqual(['rpc red_slet_oplysning {"p_assertion_id":-112}']);
+  await expect.poll(() => mock.skrivekald).toEqual(['rpc red_slet_oplysning {"p_assertion_id":900102}']);
+  noegler(mock);
   expect(mock.ukendte).toEqual([]);
 });
 
 test('slet egen oplysning og bekræft i øvetilstand: kvitteringen siger, at intet er slettet, og intet skrives', async ({ page }) => {
   const mock = await aabnPerson(page);
+  await slaaOevetilstandTil(page);
   await doedeKort(page).click();
   await page.getByRole('button', { name: 'Slet oplysningen 1761' }).click();
   await page.getByRole('dialog', { name: 'Slet oplysningen?' }).getByRole('button', { name: 'Slet oplysning' }).click();
@@ -140,19 +183,21 @@ test('ugemt tekst: et klik på en anden person spørger, »Bliv« beholder tekst
   ingenSkrivning(mock);
 });
 
-test('bogens embede har ingen »Fjern«-knap og siger hvorfor; redaktørens eget embede spørger, og »Annullér« skriver intet', async ({ page }) => {
+test('kun et embede uden påstand har »Fjern«: bogens og redaktionens egen påstand siger hvorfor; »Annullér« skriver intet', async ({ page }) => {
   const mock = await aabnPerson(page);
-  await slaaOevetilstandFra(page);
+  await skrivningErSlaaetTil(page);
   await expect(page.getByText('Eksempel-kancelliet', { exact: true })).toBeVisible();
   await expect(page.getByText('Fra bogen', { exact: true })).toBeVisible();
   await expect(page.getByText('Bogens udsagn slettes ikke. Er det læst forkert, rettes det.')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Fjern Eksempel-kancelliet/ })).toHaveCount(0);
-  const eget = page.getByRole('button', { name: /^Fjern Eksempel-rådet/ });
+  await expect(page.getByText('Tilføjet af redaktionen', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Fjern Eksempel-rådet/ })).toHaveCount(0);
+  const eget = page.getByRole('button', { name: /^Fjern Eksempel-kollegiet/ });
   await expect(eget).toHaveCount(1);
   await eget.click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Navn: Eksempel-rådet');
-  await expect(dialog).toContainText('Kan endnu ikke fortrydes herfra.');
+  await expect(dialog).toContainText('Navn: Eksempel-kollegiet');
+  await expect(dialog).toContainText('Kan normalt fortrydes under Historik.');
   await dialog.getByRole('button', { name: 'Annullér' }).click();
   await expect(dialog).toHaveCount(0);
   await ingenKvittering(page);
@@ -160,18 +205,19 @@ test('bogens embede har ingen »Fjern«-knap og siger hvorfor; redaktørens eget
   // Positiv kontrol: bekræftes det, sendes netop det ventede skrivekald.
   await eget.click();
   await page.getByRole('dialog', { name: 'Fjern embedet?' }).getByRole('button', { name: 'Fjern embedet' }).click();
-  await expect.poll(() => mock.skrivekald).toEqual([expect.stringMatching(RELATION_SLETTET)]);
+  await expect.poll(() => mock.skrivekald).toEqual(['rpc red_slet_relation {"p_relation_id":900024}']);
+  noegler(mock);
 });
 
-test('billedvindue (øvetilstand slået fra): »Fjern billedet herfra« ligger øverst, og »Annullér« skriver intet og lader vinduet stå', async ({ page }) => {
+test('billedvindue: »Fjern billedet herfra« ligger øverst, og »Annullér« skriver intet og lader vinduet stå', async ({ page }) => {
   const mock = await aabnPerson(page);
-  await slaaOevetilstandFra(page);
+  await skrivningErSlaaetTil(page);
   await page.getByRole('img', { name: 'Eksempelportræt' }).first().click();
   await page.getByRole('button', { name: 'Fjern tilknytning' }).click();
   const dialog = page.getByRole('dialog', { name: 'Fjern billedet herfra?' });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('Billede: Eksempelportræt');
-  await expect(dialog).toContainText('Kan endnu ikke fortrydes herfra.');
+  await expect(dialog).toContainText('Kan normalt fortrydes under Historik.');
   // Øverst: det, der ligger i midten af dialogen, hører til dialogen og er ikke dækket af billedvinduet.
   const daekket = await dialog.evaluate((el) => {
     const r = el.getBoundingClientRect();
@@ -190,12 +236,148 @@ test('billedvindue (øvetilstand slået fra): »Fjern billedet herfra« ligger �
   // Positiv kontrol: bekræftes det, sendes netop det ventede skrivekald.
   await page.getByRole('button', { name: 'Fjern tilknytning' }).click();
   await page.getByRole('dialog', { name: 'Fjern billedet herfra?' }).getByRole('button', { name: 'Fjern billedet' }).click();
-  await expect.poll(() => mock.skrivekald).toEqual([expect.stringMatching(RELATION_SLETTET)]);
+  await expect.poll(() => mock.skrivekald).toEqual(['rpc red_slet_relation {"p_relation_id":900043}']);
+  noegler(mock);
 });
 
-test('kontrol af mocken: en rigtig skrivning (øvetilstand slået fra) registreres som skrivekald', async ({ page }) => {
+test('ret dødsår → kvittering → »Fortryd«: netop sættets id fortrydes, og hver handling har sin egen nøgle', async ({ page }) => {
+  const mock = await aabnPerson(page, 900001);
+  tilladRetDoed(mock);
+  tilladFortryd(mock, saet(900501, 'red_edit_oplysning'));
+  await retDoed(page, '1780', '1782');
+  await kvittering(page).getByRole('button', { name: 'Fortryd', exact: true }).click();
+  await expect(kvittering(page)).toContainText('Fortrudt:');
+  await expect(kvittering(page).getByRole('button', { name: 'Fortryd', exact: true })).toHaveCount(0);
+  expect(mock.skrivninger.map((s) => s.navn)).toEqual(['red_edit_oplysning', 'red_fortryd_change_set']);
+  expect(mock.skrivninger[1].body).toEqual({ p_change_set_id: 900501, p_force: false });
+  const [ret, fortryd] = noegler(mock);
+  expect(fortryd).not.toBe(ret);
+  expect(mock.ukendte).toEqual([]);
+});
+
+test('»Træk tilbage« på redaktionens eget ejerforhold: spørger først, »Annullér« skriver intet, bogens kan ikke trækkes tilbage', async ({ page }) => {
+  const mock = await aabnPerson(page, 900001);
+  await skrivningErSlaaetTil(page);
+  await expect(page.getByText('Tilføjet af redaktionen · DAA Eksempel 1900, s. 34')).toBeVisible();
+  await expect(page.getByText('Fra bogen', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Træk tilbage Eksempelholm/ })).toHaveCount(0);
+  const traek = page.getByRole('button', { name: 'Træk tilbage Eksempelgård · ejer · 1740-1750' });
+  await traek.click();
+  const dialog = page.getByRole('dialog', { name: 'Træk ejerforholdet tilbage?' });
+  await expect(dialog).toContainText('Gods: Eksempelgård');
+  await expect(dialog).toContainText('Kan normalt fortrydes under Historik.');
+  await dialog.getByRole('button', { name: 'Annullér' }).click();
+  await expect(dialog).toHaveCount(0);
+  await ingenKvittering(page);
+  ingenSkrivning(mock);
+
+  mock.tillad.red_slet_relation = () => ({ saet: saet(900502, 'red_slet_relation', {
+    linjer: [{ slags: 'relation', op: 'DELETE', om: 'ejer', modpart: 'Eksempelgård', felt: 'ejer', foer: '1740-1750', efter: null }],
+  }) });
+  await traek.click();
+  await dialog.getByRole('button', { name: 'Træk tilbage' }).click();
+  await expect(kvittering(page).getByRole('button', { name: 'Fortryd', exact: true })).toBeVisible();
+  expect(mock.skrivninger.map((s) => [s.navn, s.body])).toEqual([['red_slet_relation', { p_relation_id: 900021 }]]);
+  noegler(mock);
+  expect(mock.ukendte).toEqual([]);
+});
+
+test('»Se historik« i kvitteringen efter et personskift går til den person, der blev rettet, og viser ændringen', async ({ page }) => {
+  const mock = await aabnPerson(page, 900001);
+  tilladRetDoed(mock);
+  await retDoed(page, '1780', '1782');
+  await expect(kvittering(page).getByRole('button', { name: 'Fortryd', exact: true })).toBeVisible();
+  // Formularen er lukket efter gemningen, så skiftet stiller intet spørgsmål.
+  await page.getByText('Eksempel Jensen', { exact: true }).first().click();
+  await expect(page.getByText('id -2', { exact: true })).toBeVisible();
+  await kvittering(page).getByRole('button', { name: 'Se historik' }).click();
+  await expect(page).toHaveURL(/\/redaktion\/person\/900001$/);
+  await expect(page.locator('#historik')).toBeFocused();
+  await expect(page.getByText('Rettede død: 1780 → 1782', { exact: true })).toBeVisible();
+  noegler(mock);
+  expect(mock.ukendte).toEqual([]);
+});
+
+test('to felter på et billede er én handling: begge skrivekald bærer samme nøgle', async ({ page }) => {
+  const mock = await aabnPerson(page, 900001);
+  mock.tillad.red_upsert_fakta = () => ({ body: 900901 });
+  await page.getByRole('img', { name: 'Eksempelmaleri' }).first().click();
+  await page.getByLabel('Beskrivelse', { exact: true }).fill('Eksempel på en beskrivelse');
+  await page.getByLabel('Alt-tekst', { exact: true }).fill('Eksempel på en alt-tekst');
+  await page.getByRole('button', { name: 'Gem kilde & beskrivelse' }).click();
+  await expect.poll(() => mock.skrivninger.length).toBe(2);
+  const [foerste, anden] = noegler(mock);
+  expect(anden).toBe(foerste);
+  // Handlingen har flere sæt, så kvitteringen lover ikke »Fortryd« fra ét af dem.
+  await expect(kvittering(page)).not.toHaveText('');
+  await expect(kvittering(page).getByRole('button', { name: 'Fortryd', exact: true })).toHaveCount(0);
+  expect(mock.ukendte).toEqual([]);
+});
+
+test('»Slet sted…« → »Fortryd«: kvitteringen fortryder netop det sæt, der slettede stedet', async ({ page }) => {
+  const mock = await mockRedaktion(page);
+  // Det slettede sted står ikke i sættets poster (kontrakten): sættet rører ingen post, der findes.
+  const slettet = saet(900503, 'red_slet_sted', {
+    antal_poster: 0, poster: [],
+    linjer: [{ slags: 'sted', op: 'DELETE', om: null, modpart: null, felt: 'navn', foer: 'Eksempel-lunden', efter: null }],
+  });
+  mock.tillad.red_slet_sted = () => {
+    const sted = mock.steder;
+    mock.steder = sted.filter((s) => s.id !== 900061);
+    mock.tillad.red_fortryd_change_set = () => {
+      mock.steder = sted;
+      return { body: { reversal_change_set: 900599, divergenser: 0 }, saet: saet(900599, null, { reverterer_id: 900503, antal_poster: 0, poster: [] }) };
+    };
+    return { body: { id: 900061, navneformer: 0 }, saet: slettet };
+  };
+  await logIndSomRedaktoer(page, '/redaktion/steder');
+  await skrivningErSlaaetTil(page);
+  await page.getByRole('button', { name: 'Alle', exact: true }).click();
+  const raekke = page.getByRole('button', { name: /^Eksempel-lunden/ });
+  await raekke.click();
+  await page.getByRole('button', { name: 'Slet sted…' }).click();
+  await page.getByRole('dialog', { name: 'Slet Eksempel-lunden?' }).getByRole('button', { name: 'Slet sted' }).click();
+  await expect(kvittering(page)).toContainText('Stedet er slettet.');
+  await expect(raekke).toHaveCount(0);
+  // Et slettet sted har ingen historik at gå til.
+  await expect(kvittering(page).getByRole('button', { name: 'Se historik' })).toHaveCount(0);
+  await kvittering(page).getByRole('button', { name: 'Fortryd', exact: true }).click();
+  await expect(kvittering(page)).toContainText('Fortrudt:');
+  await expect(raekke).toBeVisible();
+  expect(mock.skrivninger.map((s) => [s.navn, s.body])).toEqual([
+    ['red_slet_sted', { p_id: 900061 }],
+    ['red_fortryd_change_set', { p_change_set_id: 900503, p_force: false }],
+  ]);
+  const [slet, fortryd] = noegler(mock);
+  expect(fortryd).not.toBe(slet);
+  expect(mock.ukendte).toEqual([]);
+});
+
+test('PT409 på et sted: konflikten forklares, det indtastede står der endnu, og intet kaldes gemt', async ({ page }) => {
+  const mock = await mockRedaktion(page);
+  // En anden redaktør har flyttet punktet, siden vi åbnede stedet: databasen afviser med PT409 (HTTP 409).
+  mock.tillad.red_placer_sted = () => {
+    mock.steder = mock.steder.map((s) => (s.id === 900062 ? { ...s, lat: 56.5, lon: 9.5 } : s));
+    return { status: 409, body: { code: 'PT409', details: null, hint: null, message: 'STED_AENDRET_IMENS: stedet er ændret af en anden, siden du åbnede det' } };
+  };
+  await logIndSomRedaktoer(page, '/redaktion/steder');
+  await page.getByRole('button', { name: 'Alle', exact: true }).click();
+  await page.getByRole('button', { name: /^Eksempelby/ }).click();
+  const felt = page.getByLabel('Koordinat (bredde, længde)');
+  await felt.fill('55.700000, 10.900000');
+  await page.getByRole('button', { name: 'Gem', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'stedet er ændret af en anden, siden du åbnede det' })).toBeVisible();
+  await expect(page.getByText(/Ændret imens: nu 56\.500000, 9\.500000/)).toBeVisible();
+  await expect(felt).toHaveValue('55.700000, 10.900000');
+  await ingenKvittering(page);
+  expect(mock.skrivninger.map((s) => s.navn)).toEqual(['red_placer_sted']);
+  noegler(mock);
+  expect(mock.ukendte).toEqual([]);
+});
+
+test('kontrol af mocken: en skrivning, der ikke er tilladt, registreres som skrivekald og afvises', async ({ page }) => {
   const mock = await aabnPerson(page);
-  await page.getByRole('region', { name: 'Øvetilstand' }).getByRole('button', { name: 'Slå fra' }).click();
+  await skrivningErSlaaetTil(page);
   await doedeKort(page).click();
   await oplysningsraekke(page, '1761').getByTitle('Redigér').click();
   const form = page.getByRole('group', { name: 'Redigér oplysning' });
