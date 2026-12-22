@@ -172,6 +172,39 @@ test('oversaetFejl: ukendt kvalifikator og ugyldig billedretning → dansk (revi
     .toBe('Et billede kan kun afbilde en person, et gods, et våben, en linje, en familie eller et sted.');
 });
 
+// #397 »Fra #409«: Postgres' faste engelske tekster ved optaget eller langsom base.
+const OPTAGET = 'En anden ændring var i gang samtidig. Prøv igen om lidt. Var du ved at gemme, så genindlæs først og se, hvad der kom med.';
+const FOR_LANGSOM = 'Databasen var for længe om at svare. Prøv igen om lidt. Var du ved at gemme, så genindlæs først og se, hvad der kom med.';
+
+test.each([
+  ['deadlock detected', OPTAGET],
+  ['canceling statement due to lock timeout', OPTAGET],
+  ['could not obtain lock on row in relation "relation"', OPTAGET],
+  ['canceling statement due to statement timeout', FOR_LANGSOM],
+  // mediaDedup og redaktionRead sætter en dansk forklaring og kolon foran Postgres' tekst.
+  ['Kunne ikke kontrollere mediebiblioteket: canceling statement due to statement timeout', FOR_LANGSOM],
+  ['red_media_interne_felter: canceling statement due to lock timeout', OPTAGET],
+])('oversaetFejl: %s → dansk (#397)', (raa, dansk) => {
+  expect(oversaetFejl(raa)).toBe(dansk);
+});
+
+test.each([
+  ['duplicate key value violates unique constraint "x"', 'Findes allerede.'],
+  ['FEJL: change_set 12 er allerede fortrudt', 'Denne ændring er allerede fortrudt.'],
+  ['PLACE_7B_LAAST: sted 1 er låst', 'Begivenheden er skrevet af en import, der stadig kan fortrydes. Prøv igen senere.'],
+])('oversaetFejl: eksisterende oversættelse af %s er uændret (#397)', (raa, dansk) => {
+  expect(oversaetFejl(raa)).toBe(dansk);
+});
+
+test.each([
+  // schema.sql (40001): databasens egen danske samtidighedstekst vises, som den er.
+  'faktaenes steder skiftede under kaldet; prøv igen',
+  'canceling statement due to user request',
+  'noget helt ukendt',
+])('oversaetFejl: %s returneres råt (#397)', (raa) => {
+  expect(oversaetFejl(raa)).toBe(raa);
+});
+
 test('oversaetFejl: rolle-gating → dansk', () => {
   expect(oversaetFejl('Kun redaktion')).toBe('Kræver redaktør-rettigheder.');
 });

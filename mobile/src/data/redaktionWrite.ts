@@ -686,5 +686,13 @@ export function oversaetFejl(message: string): string {
   // Defensivt fald-tilbage (review10 H2): UI'en skal skjule Fortryd-knappen for allerede
   // fortrudte poster, men hvis en race/forældet liste alligevel rammer DB-guarden direkte.
   if (/allerede fortrudt/i.test(message)) return 'Denne ændring er allerede fortrudt.';
+  // #397: Postgres' egne faste tekster (40P01, 55P03, 57014). Hele teksten til sidst i beskeden, evt. efter »…: «.
+  // Der loves ikke, at intet er gemt: submitChange kan bestå af flere kald (upload, varianter, bekræftelse).
+  if (/(^|: )(deadlock detected$|canceling statement due to lock timeout$|could not obtain lock on )/.test(message)) {
+    return 'En anden ændring var i gang samtidig. Prøv igen om lidt. Var du ved at gemme, så genindlæs først og se, hvad der kom med.';
+  }
+  if (/(^|: )canceling statement due to statement timeout$/.test(message)) {
+    return 'Databasen var for længe om at svare. Prøv igen om lidt. Var du ved at gemme, så genindlæs først og se, hvad der kom med.';
+  }
   return message;
 }
