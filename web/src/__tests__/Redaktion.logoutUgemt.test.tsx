@@ -66,6 +66,7 @@ vi.mock('../data/redaktionWrite', async (importOriginal) => ({
 }));
 
 import Redaktion from '../Redaktion';
+import { UgemtFelt } from '../components/UgemtFelt';
 
 const session = (userId: string, role = 'redaktion'): RedSession => ({ email: `${userId}@example.dk`, role, userId });
 const pers = (id: string, navn: string) => ({ id, navn, aar: '', born: null, levende: false, privat: false, efternavnAfledt: false });
@@ -240,6 +241,18 @@ describe('et sent svar rører ikke den næste session', () => {
     expect(ugemteFormularer().map((f) => f.noegle)).toEqual(['oplysning:-31']);
     expect(screen.getByRole('dialog', { name: 'Du har ugemte ændringer' })).toBeTruthy();
     expect(sti()).toBe('/redaktion/person/-1');
+  });
+
+  test('nyt gods og svaret »Bliv«: knappen står ikke klar til at oprette det samme igen (#820)', async () => {
+    mocks.submitChange.mockResolvedValue(gemt('-77'));
+    navigate('/redaktion/estate');
+    render(<><App /><UgemtFelt noegle="proeve" navn="Opdigtet formular" tekst="ugemt" aendret nulstil={() => undefined} /></>);
+    fireEvent.change(await screen.findByPlaceholderText('Søg…'), { target: { value: 'Opdigtet Gods' } });
+    klik('+ Opret gods »Opdigtet Gods«');
+    fireEvent.click(await screen.findByRole('button', { name: 'Bliv' }));
+    expect(sti()).toBe('/redaktion/estate');
+    expect(screen.queryByRole('button', { name: '+ Opret gods »Opdigtet Gods«' })).toBeNull();
+    expect(mocks.submitChange).toHaveBeenCalledTimes(1);
   });
 
   test.each([['logout', null], ['brugerskift', 'u2']])('nyt gods oprettet lige før %s åbnes ikke bagefter', async (_navn, bruger) => {
