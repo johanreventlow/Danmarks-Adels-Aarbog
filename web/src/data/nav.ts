@@ -39,6 +39,8 @@ export function labelOfMode(mode: Mode): string {
 // Gamle stier (/stamtrae, /about, /estates, /estate/<id>, /kort, /arms, /relate, /bookmarks,
 // /praesens, og fra før fase 7a /slaegt/<slug>/godser og /gods/<id>) forstås stadig, så første render er rigtig, og parseren giver den nye sti som
 // `omdiriger`; Folgesvend erstatter dem med replace, så eksisterende links virker.
+//
+// Antallet af led skal passe præcist: ekstra led (/person/1/x) findes ikke (#462).
 
 export type Slaegt = { slug: string; navn: string };
 export const SLAEGTER: readonly Slaegt[] = [{ slug: 'reventlow', navn: 'Reventlow' }];
@@ -101,12 +103,13 @@ export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
   // /index.html er rewrite-målet (vercel.json) og viser forsiden.
   if (seg.length === 0 || (seg.length === 1 && seg[0] === 'index.html')) return ud('home');
   const [s0, s1, s2] = seg;
-  if (s0 === 'person' && s1) return ud('person', { personId: s1 });
-  if (s0 === 'besiddelse' && s1) return ud('estates', { estateId: s1 });
-  if (s0 === 'slaegtskab') return ud('relate', { relA: qs.get('a') || null, relB: qs.get('b') || null });
-  if (s0 === 'soeg') return ud('soeg', { q: qs.get('q') ?? '' });
-  if (s0 === 'min-side' && s1 === 'bogmaerker') return ud('bookmarks');
-  if (s0 === 'min-side' && !s1) return ud('minSide');
+  const led = seg.length;
+  if (s0 === 'person' && led === 2) return ud('person', { personId: s1 });
+  if (s0 === 'besiddelse' && led === 2) return ud('estates', { estateId: s1 });
+  if (s0 === 'slaegtskab' && led === 1) return ud('relate', { relA: qs.get('a') || null, relB: qs.get('b') || null });
+  if (s0 === 'soeg' && led === 1) return ud('soeg', { q: qs.get('q') ?? '' });
+  if (s0 === 'min-side' && s1 === 'bogmaerker' && led === 2) return ud('bookmarks');
+  if (s0 === 'min-side' && led === 1) return ud('minSide');
   if (s0 === 'slaegt' && s1) {
     if (!findSlaegt(s1)) return ud('ukendtSlaegt', { slaegt: s1 });
     let mode = slaaOp(SIDE_MODE, s2 ?? '');
@@ -116,9 +119,9 @@ export function parseFolgesvendPath(path: string, search = ''): ParsedPath {
     return ud(mode, { slaegt: s1, fokusId: mode === 'tree' ? qs.get('fokus') || null : null, omdiriger });
   }
   // Gamle stier.
-  if ((s0 === 'estate' || s0 === 'gods') && s1) return ud('estates', { estateId: s1, omdiriger: estatePath(s1) });
+  if ((s0 === 'estate' || s0 === 'gods') && led === 2) return ud('estates', { estateId: s1, omdiriger: estatePath(s1) });
   const gammel = slaaOp(GAMMEL_MODE, s0);
-  if (gammel && seg.length === 1) {
+  if (gammel && led === 1) {
     const ny = pathForMode(gammel);
     return ud(gammel, { slaegt: gammel in SLAEGT_SIDE ? STANDARD_SLAEGT : null, omdiriger: ny });
   }
