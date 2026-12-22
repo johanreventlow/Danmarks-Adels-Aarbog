@@ -23,9 +23,11 @@ const ROLLE: Record<ForaelderSide['rolle'], string> = { far: 'Far', mor: 'Mor', 
 
 type Side = ForaelderSide & { raekke: string[]; idx: number };
 
-export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoegle, stiVersion, maalForaelder, onTraekStatus, onVaelg }: {
+export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoegle, stiVersion, maalForaelder, note, onTraekStatus, onVaelg }: {
   model: Model; barn: string; vist: string; vistRaekke: string[]; bredde: number; traeNoegle: TraeNoegle;
   stiVersion: number; maalForaelder: string | null;
+  /** »Forældre ikke registreret« om den viste forælder; står på FAR/MOR's linje. */
+  note: string | null;
   onTraekStatus: (s: 'vandret' | 'slip') => void; onVaelg: (foraelder: string) => void;
 }) {
   const router = useRouter();
@@ -41,10 +43,13 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
   const slipSkift = useRef<{ side: number; version: number } | null>(null);
   const stiVersionNu = useRef(stiVersion);
   stiVersionNu.current = stiVersion;
-  // Rækken er én instans pr. træ (nøglen følger ikke barnet); et nyt barn lukker et åbent træk og et ventende fokus.
+  // Rækken er én instans pr. træ (nøglen følger ikke barnet); et nyt barn eller et linjeskift (ny sideorden) lukker et
+  // åbent træk og et ventende fokus.
   const sidsteBarn = useRef(barn);
-  if (sidsteBarn.current !== barn) {
+  const sidsteLinje = useRef(sporLinje);
+  if (sidsteBarn.current !== barn || sidsteLinje.current !== sporLinje) {
     sidsteBarn.current = barn;
+    sidsteLinje.current = sporLinje;
     traekAabent.current = false;
     ventFokus.current = null;
     slipSkift.current = null;
@@ -261,11 +266,23 @@ export function ForaelderRaekke({ model, barn, vist, vistRaekke, bredde, traeNoe
         })}
       </ScrollView>
       {/* FAR/MOR over kortets øverste kant, så kortet har samme linjer som søskendekortene. Falmer med kortet;
-          skærmlæseren hører rollen i kortets egen tekst. */}
-      <Animated.View pointerEvents="none" testID="foraelder-etiket" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-        style={[styles.etiket, { left: bredde / 2 - CARD_W / 2 + 14, opacity: opacitet }]}>
-        <Mono size={8} color={Colors.goldInk} style={{ letterSpacing: 8 * 0.12 }}>{sider[indeks]?.rolle.toUpperCase()}</Mono>
-      </Animated.View>
+          skærmlæseren hører rollen i kortets egen tekst. Noten står efter etiketten, falmer ikke og læses op. */}
+      <View pointerEvents="none" testID="foraelder-etiketlinje"
+        style={[styles.etiketLinje, note ? styles.etiketLinjeMedNote : { left: bredde / 2 - CARD_W / 2 + 14 }]}>
+        <Animated.View testID="foraelder-etiket" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+          style={[styles.etiket, { opacity: opacitet }]}>
+          <Mono size={8} color={Colors.goldInk} style={{ letterSpacing: 8 * 0.12 }}>{sider[indeks]?.rolle.toUpperCase()}</Mono>
+        </Animated.View>
+        {note ? (
+          <>
+            <Mono size={9} color={Colors.inkMuted} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              {' · '}
+            </Mono>
+            <Mono testID="foraelder-note" size={9} color={Colors.inkMuted} numberOfLines={1} adjustsFontSizeToFit
+              style={styles.note}>{note}</Mono>
+          </>
+        ) : null}
+      </View>
       {flere ? (
         <View pointerEvents="none" style={styles.prikker}>
           {sider.map((s, i) => {
@@ -322,7 +339,10 @@ const styles = StyleSheet.create({
   kortMedPrikker: { paddingBottom: PRIK + 6 },
   mig: { position: 'absolute', top: 6, right: 9, letterSpacing: 0.8 },
   // Lige over kortets kant, i mellemrummet til rækken ovenover (GAP_V = 34 pt).
-  etiket: { position: 'absolute', top: -ETIKET_OVER_KORT },
+  etiketLinje: { position: 'absolute', top: -ETIKET_OVER_KORT, flexDirection: 'row' },
+  etiketLinjeMedNote: { left: 8, right: 8, justifyContent: 'center' },
+  etiket: { flexShrink: 0 },
+  note: { flexShrink: 1, letterSpacing: 9 * 0.04 },
   uenig: { marginTop: 3, letterSpacing: 0.4, textTransform: 'uppercase' },
   titel: { marginTop: 7, fontFamily: Fonts.sansMedium },
   prikker: {

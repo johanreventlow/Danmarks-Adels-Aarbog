@@ -856,11 +856,13 @@ function VariantC({ model, visForfar, daekket = 0 }: {
     if (r && !(glider !== null && glider === r.selIndex * HSTEP)) hRefs.current[dybde]?.scrollTo({ x: r.selIndex * HSTEP, animated: false });
   }, [stiVersion, size.w, size.h, daekket]);
 
-  // Står stiens øverste person uden forældre og er hun ikke en mand, siges det over rækken (intet snaptrin).
+  // Står stiens øverste person uden forældre og er hun ikke en mand, siges det (intet snaptrin): ved hendes FAR/MOR,
+  // når barnet er i fokus, ellers over rækken.
   const oeverst = model.byId[snapPath[0]];
   const note = oeverst && oeverst.koen !== 'mand' && parentsOf(model, oeverst.id).length === 0
     ? (oeverst.koen === 'kvinde' ? 'Hendes forældre er ikke registreret' : 'Forældrene er ikke registreret')
     : null;
+  const noteVedEtiket = snapDepth === 1;
   const fokusId = snapPath[snapDepth];
   const vistForaelder = snapDepth > 0 ? snapPath[snapDepth - 1] : null;
   const maalForaelder = way?.status === 'vej' ? way.maalForaelder : null;
@@ -902,7 +904,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
           contentContainerStyle={{ paddingBottom: vBund }}
         >
           <View style={[styles.snapTopLuft, { height: vPad }]}>
-            {note ? <Mono size={9} color={Colors.inkMuted} style={styles.snapNote}>{note}</Mono> : null}
+            {note && !noteVedEtiket ? <Mono size={9} color={Colors.inkMuted} style={styles.snapNote}>{note}</Mono> : null}
           </View>
           {rows.map((r) => {
             const isFocusRow = r.d === snapDepth;
@@ -978,7 +980,7 @@ function VariantC({ model, visForfar, daekket = 0 }: {
                 {r.d === snapDepth - 1 && vistForaelder ? (
                   <>
                     <ForaelderRaekke model={model} barn={fokusId} vist={vistForaelder} vistRaekke={r.sibIds} bredde={size.w}
-                      traeNoegle={aktivtTrae} stiVersion={stiVersion} maalForaelder={maalForaelder}
+                      traeNoegle={aktivtTrae} stiVersion={stiVersion} maalForaelder={maalForaelder} note={noteVedEtiket ? note : null}
                       onTraekStatus={foraelderTraek} onVaelg={(f) => vaelgForaelder(fokusId, f)} />
                   </>
                 ) : (

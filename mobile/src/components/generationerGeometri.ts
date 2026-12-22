@@ -16,7 +16,8 @@ export function lodretLuft(h: number): { top: number; bund: number } {
   return { top, bund: h - top - STEPY };
 }
 
-// FAR/MOR står så højt over forælderkortets øverste kant; noten »forældre ikke registreret« slutter lige over den.
+// FAR/MOR står så højt over forælderkortets øverste kant. Noten »forældre ikke registreret« står på samme linje, når
+// barnet er i fokus, og slutter ellers lige over den.
 export const ETIKET_OVER_KORT = 14;
 export const NOTE_BUND = ETIKET_OVER_KORT + 6; // note-bundens afstand til toppen af første række
 

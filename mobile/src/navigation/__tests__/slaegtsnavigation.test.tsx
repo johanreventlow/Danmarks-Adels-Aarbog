@@ -1294,8 +1294,14 @@ test.each([
     act(() => useStore.getState().vaelgForaelder('ida', 'else'));
   }
   expect(useStore.getState().snapPath[0]).toBe('else');
-  expect(view.getByText(note)).toBeOnTheScreen();
-  // Noten står lige over forælderkortets FAR/MOR (ETIKET_OVER_KORT over kortets kant) og ikke højere.
+  // Med barnet i fokus står noten én gang, på samme linje som forælderkortets FAR/MOR.
+  expect(view.getAllByText(note)).toHaveLength(1);
+  expect(within(view.getByTestId('foraelder-etiketlinje')).getByText(note)).toBeOnTheScreen();
+  // Står den øverste selv i fokus, står noten over kortet, lige over etikettens højde og ikke højere.
+  act(() => useStore.getState().moveSnapGen(-1));
+  expect(useStore.getState().snapDepth).toBe(0);
+  expect(view.queryByTestId('foraelder-etiketlinje')).toBeNull();
+  expect(view.getAllByText(note)).toHaveLength(1);
   const bund = StyleSheet.flatten(view.getByText(note).props.style).marginBottom;
   expect(bund).toBeGreaterThan(ETIKET_OVER_KORT);
   expect(bund).toBeLessThanOrEqual(ETIKET_OVER_KORT + 8);
