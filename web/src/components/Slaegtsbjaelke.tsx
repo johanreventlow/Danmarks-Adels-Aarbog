@@ -31,7 +31,7 @@ export function Slaegtsbjaelke({ slaegt, aktivMode, visPraesens, onGaaTil, onSki
         <Link href={slaegtPath(slaegt.slug)} onNavigate={() => onGaaTil('about')}
           style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: T.ink, paddingRight: 16, borderRight: `1px solid ${T.lineStrong}` }}>
           <SlaegtsMaerke slaegt={slaegt} size={32} aarbogstone monogram={
-            <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: '50%', border: '1px solid rgba(136,26,51,.55)', boxShadow: `inset 0 0 0 2px ${T.surfaceSunken}, inset 0 0 0 2.5px rgba(136,26,51,.28)`, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', fontFamily: T.serif, fontSize: 15, fontWeight: 600, color: T.bordeaux }}>{slaegt.navn[0]}</span>
+            <span aria-hidden="true" style={{ width: 28, height: 28, margin: 2 /* samme 32 px som våbenmærket, så bjælken ikke rykker */, borderRadius: '50%', border: '1px solid rgba(136,26,51,.55)', boxShadow: `inset 0 0 0 2px ${T.surfaceSunken}, inset 0 0 0 2.5px rgba(136,26,51,.28)`, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', fontFamily: T.serif, fontSize: 15, fontWeight: 600, color: T.bordeaux }}>{slaegt.navn[0]}</span>
           } />
           <span style={{ fontFamily: T.serif, fontSize: 21, fontWeight: 600 }}>{slaegt.navn}</span>
         </Link>

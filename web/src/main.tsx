@@ -4,11 +4,13 @@ import Folgesvend from "./Folgesvend";
 import { navigate, usePath } from "./router";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { forhaandsHentForsideData } from "./data/forside/klient";
+import { startMaaling, stopMaaling } from "./maaling";
 import "./fonts";
 import "./base.css";
 
 // Forsidens færdigpakkede fil hentes fra første øjeblik på sider med feedet, ikke først efter hele modellen (#607 pkt 2).
 forhaandsHentForsideData(window.location.pathname, window.location.search);
+startMaaling();
 
 // Redaktørbordet lazy-loades: det hentes kun på /redaktion og ligger ikke i læsernes hoved-bundle.
 const Redaktion = React.lazy(() => import("./Redaktion"));
@@ -22,7 +24,9 @@ function Root() {
       navigate("/redaktion", { replace: true });
     }
   }, []);
-  if (!path.startsWith("/redaktion")) return <Folgesvend />;
+  const iRedaktionen = path.startsWith("/redaktion");
+  React.useEffect(() => { if (iRedaktionen) stopMaaling(); }, [iRedaktionen]); // redaktionen måles aldrig (#622)
+  if (!iRedaktionen) return <Folgesvend />;
   return (
     <React.Suspense fallback={<div role="status" style={{ padding: 24 }}>Indlæser redaktionen…</div>}>
       <Redaktion />
