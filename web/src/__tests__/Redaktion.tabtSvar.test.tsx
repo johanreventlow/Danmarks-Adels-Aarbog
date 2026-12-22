@@ -219,6 +219,25 @@ describe('A1: svaret gik tabt', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '+ Opret gods »Prøvegård«' })).toBeNull());
   });
 
+  test('opret gods: to hurtige klik opretter kun ét gods (#820)', async () => {
+    let svar!: (s: Svar) => void;
+    skriv.red_opret_estate = () => new Promise<Svar>((r) => { svar = r; });
+    await vis('/redaktion/estate');
+    fireEvent.change(screen.getByPlaceholderText('Søg…'), { target: { value: 'Prøvegård' } });
+    // Begge klik i samme act: knappen når ikke at blive tegnet om imellem dem.
+    act(() => {
+      const knap = screen.getByRole('button', { name: '+ Opret gods »Prøvegård«' });
+      knap.click(); knap.click();
+    });
+    const venter = await screen.findByRole('button', { name: 'Opretter gods…' });
+    expect((venter as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect(kald('red_opret_estate')).toHaveLength(1));
+    await act(async () => { svar(afvist); });
+    // En afvist oprettelse kan prøves igen med det samme navn.
+    fireEvent.click(await screen.findByRole('button', { name: '+ Opret gods »Prøvegård«' }));
+    await waitFor(() => expect(kald('red_opret_estate')).toHaveLength(2));
+  });
+
   const haendelse = { id: -41, klausul: 'Opdigtet hændelse', kategori: 'ANDET', dato: { min: '1701-01-01', max: '1701-12-31', qualifier: null, raw: '1701' },
     feedStatus: 'kandidat', narrativeId: null, spanStart: null, spanLaengde: null, factId: null, relationId: null, sourceId: 7, sourceTitel: 'Opdigtet bog', side: '5' };
   const opretHistorie = async () => {
