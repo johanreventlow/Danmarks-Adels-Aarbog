@@ -5,7 +5,8 @@ import { skalVisePoster, type HistorikSaet } from '@daa/core';
 import { usePath } from '../router';
 import { useBekraeft } from './BekraeftDialog';
 
-export type FortrydUdfald = 'ok' | 'konflikt' | 'fejl' | 'afbrudt'; // 'afbrudt': intet er sket (endnu)
+// 'afbrudt': intet er sket (endnu). 'uafklaret': svaret gik tabt, så fortrydelsen kan være slået igennem.
+export type FortrydUdfald = 'ok' | 'konflikt' | 'fejl' | 'uafklaret' | 'afbrudt';
 
 const VIST = 10;
 

@@ -12,7 +12,7 @@ import { saet } from '../test/historikFixtur';
 import { rpcSvar } from '../test/rpcSvar';
 import { ugemteFormularer } from '../data/ugemt';
 
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), currentSession: vi.fn(), liste: vi.fn(), register: vi.fn(), brug: vi.fn(), former: vi.fn() }));
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), currentSession: vi.fn(), liste: vi.fn(), register: vi.fn(), brug: vi.fn(), former: vi.fn(), personer: vi.fn(), evidens: vi.fn(), slettede: vi.fn() }));
 
 vi.mock('../supabase', () => {
   const tom: unknown = new Proxy(function kaede() {}, {
@@ -26,7 +26,7 @@ vi.mock('../data/personPurge', async (importOriginal) => ({
 vi.mock('../data/auth', () => ({ currentSession: mocks.currentSession, onAuthChange: () => () => undefined, signIn: vi.fn(), signOut: vi.fn() }));
 vi.mock('../data/redaktionRead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/redaktionRead')>()),
-  fetchRedaktionPersoner: vi.fn(async () => []), fetchSources: vi.fn(async () => []), fetchForaeldreKonfliktAntal: vi.fn(async () => 0),
+  fetchRedaktionPersoner: mocks.personer, fetchPersonEvidence: mocks.evidens, fetchSlettedePersoner: mocks.slettede, fetchSources: vi.fn(async () => []), fetchForaeldreKonfliktAntal: vi.fn(async () => 0),
 }));
 vi.mock('../data/kortredaktoer', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../data/kortredaktoer')>()),
@@ -77,6 +77,10 @@ beforeEach(() => {
   mocks.register.mockImplementation(async () => steder);
   mocks.brug.mockImplementation(async (id: string) => brugAf(id));
   mocks.former.mockResolvedValue([]);
+  mocks.personer.mockResolvedValue([]);
+  mocks.slettede.mockResolvedValue([]);
+  mocks.evidens.mockResolvedValue({ felter: { foedt: [{ felt: 'foedt', faktatype: 'fødsel', factId: 900041, konklusionAssertionId: 900051, uenig: false,
+    stedId: 900001, stedNavn: 'Eksempelby', oplysninger: [{ assertionId: 900051, vaerdi: '1700', kilder: [], erKonklusion: true, uforanderlig: true }] }] }, koen: null });
   svar = {
     red_min_handling: () => ({ data: { saet: [eget], antal: 1 }, error: null }),
     red_historik: () => ({ data: { saet: [saet({ id: FREMMED, aktoer: 'Anden Eksempelredaktør' }), eget], naeste_foer_id: null }, error: null }),
@@ -500,22 +504,32 @@ describe('Steders kvittering', () => {
     await waitFor(() => expect(sendtePar()).toEqual([[Number(B.id), Number(A.id)]]));
   });
 
+  // Alt, redaktøren kan have valgt eller skrevet i dialogen, ikke kun dens tekst.
+  const indhold = () => {
+    const d = screen.getByRole('dialog', { name: /^Læg ›/ });
+    return { tekst: d.textContent, felter: [...d.querySelectorAll('input')].map((i) => (i.type === 'checkbox' ? i.checked : i.value)) };
+  };
+
   test.each([
     ['en skrevet detalje', (d: ReturnType<typeof within>) => skriv(d.getByLabelText(/^Detalje \(vises/), 'tårnet')],
     ['et fjernet flueben', (d: ReturnType<typeof within>) => fireEvent.click(d.getByRole('checkbox', { name: /^Importen må genkende/ }))],
     ['»Byt om«', (d: ReturnType<typeof within>) => fireEvent.click(d.getByRole('button', { name: 'Byt om' }))],
     ['et valgt mål', () => {}],
+    ['kun et fjernet flueben', (d: ReturnType<typeof within>) => {
+      fireEvent.click(d.getByRole('checkbox', { name: /^Importen må genkende/ }));
+      fireEvent.click(d.getByRole('button', { name: 'Ryd valg' }));
+    }],
   ])('»Læg sammen« med %s: »Fortryd« spørger, og »Bliv« lader alt stå', async (_navn, udfyld) => {
     const d = await sammenKlar('sted_flyt_fakta');
     udfyld(d);
     await iRo(); // forhåndsvisningen må være færdig, før dialogens indhold aflæses
-    const tekst = screen.getByRole('dialog', { name: /^Læg ›/ }).textContent;
+    const foer = indhold();
     fireEvent.click(await fortrydKnap());
     await findUgemt();
     klik('Bliv');
     await iRo();
     expect(kald('red_fortryd_change_set')).toEqual([]);
-    expect(screen.getByRole('dialog', { name: /^Læg ›/ }).textContent).toBe(tekst);
+    expect(indhold()).toEqual(foer);
   });
 
   test('en urørt »Læg sammen« lukkes uden spørgsmål', async () => {
@@ -781,5 +795,266 @@ describe('Steders kvittering', () => {
     klik('Gem');
     await screen.findByText(/^Øvetilstand: ville/);
     expect(document.querySelector('[data-testid="kvittering-tekst"]')).toBeNull();
+  });
+
+  // --- Låsen: enhver fortrydelse uden for Steders eget panel ---
+  const nytSted = () => screen.getByRole<HTMLButtonElement>('button', { name: '+ Nyt sted' });
+  const laastIndtil = () => {
+    let slip!: (v: unknown) => void;
+    svar.red_fortryd_change_set = () => new Promise((r) => { slip = r; });
+    return async (udfald: () => unknown = ok()) => {
+      await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
+      await act(async () => { slip(udfald()); });
+    };
+  };
+  const tabtSvar = { data: null, error: { message: 'Failed to fetch' }, status: 0 };
+  const PERSONER = [{ id: '900021', navn: 'Eksempel Eksempelsen', aar: '', born: null, levende: false, privat: false, efternavnAfledt: false }];
+  // Fortrydelsen fra personsidens egen historik.
+  const fortrydPaaPersonen = async () => {
+    fireEvent.click(within((await screen.findAllByTestId('historik-raekke'))[1]).getByRole('button', { name: 'Fortryd' }));
+    if (screen.queryByRole('dialog', { name: 'Fortryd ændringen?' })) klik(/^Fortryd for|^Fortryd$/);
+    await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
+  };
+  const visPerson = async () => {
+    window.history.pushState(null, '', '/redaktion/person/900021');
+    mocks.personer.mockResolvedValue(PERSONER);
+    await vis();
+  };
+  const tilSteder = async () => {
+    fireEvent.click(screen.getByText('Steder'));
+    await screen.findByRole('button', { name: '+ Nyt sted' });
+  };
+  // »Skift sted« på en person: kvitteringen hører til personen og følger med over i Steder.
+  const skiftStedOgGaaTilSteder = async () => {
+    eget = { ...eget, handling: 'sted_flyt_fakta' };
+    svar.red_flyt_fakta_sted = ok({ flyttet: 1, navneform_id: null, slettet_relativt: [] });
+    await visPerson();
+    fireEvent.click(await screen.findByText('1 oplysning'));
+    klik('Skift sted');
+    const d = within(await screen.findByRole('dialog'));
+    fireEvent.change(await d.findByPlaceholderText('Søg på navn'), { target: { value: 'Eksempelrup' } });
+    fireEvent.click(d.getByRole('option', { name: /^Eksempelrup/ }));
+    await waitFor(() => expect(d.getByRole<HTMLButtonElement>('button', { name: 'Skift sted' }).disabled).toBe(false));
+    fireEvent.click(d.getByRole('button', { name: 'Skift sted' }));
+    await fortrydKnap();
+    await tilSteder();
+  };
+
+  test('fortrydes »Skift sted« fra Steder, kan »Læg sammen« intet sende, før de nye data er hentet', async () => {
+    antal(9, 5);
+    await skiftStedOgGaaTilSteder();
+    await aabnSammenFraA();
+    const slip = laastIndtil();
+    fireEvent.click(await fortrydKnap());
+    await findUgemt();
+    klik('Forlad uden at gemme');
+    await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
+    const d = within(screen.getByRole('dialog', { name: /^Læg ›/ }));
+    skriv(d.getByLabelText('Mål'), 'Eksempelrup');
+    fireEvent.click(await d.findByRole('option', { name: /^Eksempelrup/ }));
+    await iRo();
+    antal(1, 5); // databasen har udført fortrydelsen, men svaret er undervejs
+    fireEvent.click(d.getByRole('button', { name: 'Læg sammen' }));
+    await iRo();
+    expect(sendtePar()).toEqual([]);
+    await slip();
+    expect(await screen.findByText(LUKKET_SAMMEN)).toBeTruthy();
+    const ny = await aabnSammenFraA();
+    await iRo();
+    fireEvent.click(ny.getByRole('button', { name: 'Læg sammen' }));
+    await waitFor(() => expect(sendtePar()).toEqual([[Number(A.id), Number(B.id)]]));
+  });
+
+  test('en kvittering uden post låser også Steder', async () => {
+    eget = { ...eget, handling: 'sted_opret' };
+    svar.red_opret_sted = ok({ uventet: true });
+    await vis();
+    await screen.findByRole('button', { name: (n) => n.startsWith('Eksempelby') });
+    klik('+ Nyt sted');
+    const nyt = within(screen.getByRole('dialog', { name: 'Nyt sted' }));
+    skriv(nyt.getByLabelText('Navn'), 'Eksempelholm');
+    fireEvent.click(nyt.getByRole('button', { name: 'Gem' }));
+    await fortrydKnap();
+    fireEvent.click(nyt.getByRole('button', { name: 'Annullér' }));
+    const slip = laastIndtil();
+    fireEvent.click(await fortrydKnap());
+    expect(nytSted().disabled).toBe(true);
+    await slip();
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
+  });
+
+  test.each([
+    ['konflikt', () => ({ data: null, error: { message: 'Fortrydelsen er afvist: nyere ændringer rører samme data. Brug force.' } })],
+    ['fejl', () => ({ data: null, error: { message: 'Eksempelfejl' } })],
+    ['kast', () => Promise.reject(new Error('Eksempelkast'))],
+  ])('en klar afvisning (%s) giver Steder fri igen og lader »Læg sammen« og listen være', async (_navn, udfald) => {
+    await skiftStedOgGaaTilSteder();
+    await raekke('Eksempelby');
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen…' }).disabled).toBe(false));
+    klik('Læg sammen…');
+    const hentet = mocks.liste.mock.calls.length;
+    const slip = laastIndtil();
+    fireEvent.click(await fortrydKnap());
+    expect(nytSted().disabled).toBe(true);
+    await slip(udfald);
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
+    await iRo();
+    expect(screen.getByRole('dialog', { name: /^Læg ›/ })).toBeTruthy();
+    expect(mocks.liste.mock.calls.length).toBe(hentet);
+  });
+
+  test('sideskift under fortrydelsen: Steder er stadig låst ved tilbagekomst og fri efter svaret', async () => {
+    await vis();
+    await placer();
+    const slip = laastIndtil();
+    fireEvent.click(await fortrydKnap());
+    fireEvent.click(screen.getByText('Feed-styring'));
+    await waitFor(() => expect(window.location.pathname).not.toBe('/redaktion/steder'));
+    await tilSteder();
+    await raekke('Eksempelby');
+    await iRo();
+    expect(nytSted().disabled).toBe(true);
+    expect(koord().disabled).toBe(true);
+    expect(gemKnap().disabled).toBe(true);
+    await slip();
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
+  });
+
+  test('en fortrydelse fra personsiden venter ikke på en skrivning i Steder, men låser ruden, når man går derhen', async () => {
+    let gemt!: (v: unknown) => void;
+    svar.red_placer_sted = () => new Promise((r) => { gemt = r; });
+    mocks.personer.mockResolvedValue(PERSONER);
+    await vis();
+    await raekke('Eksempelby');
+    skriv(koord(), '55.1, 10.2');
+    klik('Gem');
+    await waitFor(() => expect(kald('red_placer_sted')).toHaveLength(1));
+    // Under rudens egen skrivning findes der ingen kvittering, og dermed ingen fortrydelse udefra.
+    expect(kvittering().queryByRole('button', { name: 'Fortryd' })).toBeNull();
+    act(() => { window.history.pushState(null, '', '/redaktion/person/900021'); window.dispatchEvent(new PopStateEvent('popstate')); });
+    if (ugemt()) klik('Forlad uden at gemme');
+    const slip = laastIndtil();
+    await fortrydPaaPersonen();
+    await tilSteder();
+    await act(async () => { gemt({ data: null, error: null }); });
+    await iRo();
+    expect(nytSted().disabled).toBe(true); // skrivningen er færdig, men fortrydelsen er stadig undervejs
+    await slip();
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
+  });
+
+  test('fra personsidens historik: Steders panel, »Læg sammen« og »Ret navn« er spærret, til de nye data er hentet', async () => {
+    await visPerson();
+    const slip = laastIndtil();
+    await fortrydPaaPersonen();
+    await tilSteder();
+    await raekke('Eksempelby');
+    await iRo();
+    const panel = within(screen.getByText('Historik', { selector: 'summary' }).closest('details')!);
+    const spaerret = () => [nytSted(), screen.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen…' }),
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Ret navn…' }), panel.getAllByRole<HTMLButtonElement>('button', { name: 'Fortryd' })[0]].map((k) => k.disabled);
+    expect(spaerret()).toEqual([true, true, true, true]);
+    let hentet!: () => void;
+    const venter = new Promise<void>((r) => { hentet = r; });
+    mocks.liste.mockImplementation(async () => { await venter; return { steder, godser: [] }; });
+    await slip();
+    await iRo();
+    expect(spaerret()).toEqual([true, true, true, true]);
+    await act(async () => { hentet(); });
+    await waitFor(() => expect(spaerret()).toEqual([false, false, false, false]));
+  });
+
+  test('»Fortryd sletning« af en person låser Steder, til svaret er kommet', async () => {
+    window.history.pushState(null, '', '/redaktion/slettede-personer');
+    mocks.slettede.mockResolvedValue([{ changeSetId: '900103', personId: '900022', navn: 'Eksempel Slettet', slettetNaar: '2026-01-02T10:00:00Z', actorNavn: null }]);
+    await vis();
+    await screen.findByText('Eksempel Slettet');
+    const slip = laastIndtil();
+    klik(/^Fortryd sletning/);
+    await waitFor(() => expect(kald('red_fortryd_change_set')).toHaveLength(1));
+    await tilSteder();
+    await iRo();
+    expect(nytSted().disabled).toBe(true);
+    await slip();
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
+  });
+
+  // --- Uklart udfald: svaret gik tabt, og opslaget fejler ---
+  test('uklart udfald: Steder henter igen, »Læg sammen« lukkes, og intet uden for Steder røres', async () => {
+    await skiftStedOgGaaTilSteder();
+    await raekke('Eksempelby');
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Læg sammen…' }).disabled).toBe(false));
+    klik('Læg sammen…');
+    await screen.findByRole('dialog', { name: /^Læg ›/ });
+    svar.red_fortryd_change_set = () => tabtSvar;
+    svar.red_min_handling = () => ({ data: null, error: { message: 'Eksempelfejl i opslaget' } });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const hentet = mocks.liste.mock.calls.length;
+    const evidens = mocks.evidens.mock.calls.length;
+    fireEvent.click(await fortrydKnap());
+    expect(await screen.findByText(/Vi fik intet svar/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(LUKKET_SAMMEN)).toBeTruthy());
+    expect(screen.queryByRole('dialog', { name: /^Læg ›/ })).toBeNull();
+    expect(mocks.liste.mock.calls.length).toBe(hentet + 1);
+    expect(mocks.evidens.mock.calls.length).toBe(evidens);
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
+  });
+
+  test('uklart udfald fra stedets eget panel: ruden henter igen', async () => {
+    await vis();
+    await raekke('Eksempelby');
+    svar.red_fortryd_change_set = () => { steder = [{ ...A, navn: 'Eksempelnavn' }, B]; return tabtSvar; };
+    svar.red_min_handling = () => ({ data: null, error: { message: 'Eksempelfejl i opslaget' } });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const hentet = mocks.liste.mock.calls.length;
+    await panelFortryd();
+    expect(await screen.findByText(/Vi fik intet svar/)).toBeTruthy();
+    await waitFor(() => expect(raekken('Eksempelnavn')).toBeTruthy());
+    await waitFor(() => expect(nytSted().disabled).toBe(false));
+    expect(mocks.liste.mock.calls.length).toBe(hentet + 1);
+  });
+
+  // --- Udfaldet af rudens egen skrivning ---
+  test('går svaret på en sammenlægning tabt, siger dialogen, at den er gemt, og ingen fortrydelse kan lukke den imens', async () => {
+    const knap = await (async () => { await vis(); await placer('Eksempelrup'); return aabnSammenlaeg(); })();
+    let slip!: (v: unknown) => void;
+    svar.red_sammenlaeg_sted = () => new Promise((r) => { slip = r; });
+    fireEvent.click(knap);
+    await waitFor(() => expect(sendtePar()).toHaveLength(1));
+    expect(kvittering().queryByRole('button', { name: 'Fortryd' })).toBeNull();
+    await act(async () => { slip(tabtSvar); });
+    expect(await within(screen.getByRole('dialog', { name: /^Læg ›/ })).findByText(/Ændringen er gemt, men svaret gik tabt/)).toBeTruthy();
+    expect(screen.queryByText(/så dette er ikke gemt/)).toBeNull();
+    expect(kvittering().queryByRole('button', { name: 'Fortryd' })).toBeNull();
+  });
+
+  test('stedregistrets »Prøv igen« kan ikke afløse en genhentning, der er i gang, så ruden låses op på gamle data', async () => {
+    await vis();
+    await placer();
+    let hentet!: () => void;
+    const venter = new Promise<void>((r) => { hentet = r; });
+    mocks.liste.mockImplementationOnce(async () => { await venter; return { steder, godser: [] }; });
+    mocks.register.mockRejectedValueOnce(new Error('Eksempelfejl'));
+    fireEvent.click(await fortrydKnap());
+    const igen = await screen.findByRole<HTMLButtonElement>('button', { name: 'Prøv igen' });
+    expect(igen.disabled).toBe(true);
+    await act(async () => { hentet(); });
+    await waitFor(() => expect(igen.disabled).toBe(false));
+  });
+
+  test('kunne listen ikke hentes efter en fortrydelse, kan en åben »Ret navn« ikke gemme på de gamle data', async () => {
+    await vis();
+    await placer('Eksempelrup');
+    const d = await aabnRetNavn();
+    mocks.liste.mockRejectedValueOnce(new Error('Eksempelfejl'));
+    fireEvent.click(await fortrydKnap());
+    await screen.findByRole('button', { name: 'Hent igen' });
+    await iRo();
+    skriv(d.getByLabelText('Navn'), 'Eksempelrup Ny');
+    fireEvent.click(d.getByRole('button', { name: 'Gem' }));
+    await iRo();
+    expect(kald('red_ret_sted')).toEqual([]);
+    expect(d.getByRole<HTMLButtonElement>('button', { name: 'Gem' }).disabled).toBe(true);
+    expect(d.getByLabelText<HTMLInputElement>('Navn').value).toBe('Eksempelrup Ny');
   });
 });

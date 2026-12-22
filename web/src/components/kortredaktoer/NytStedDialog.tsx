@@ -11,12 +11,14 @@ const FORAELDER_UDELAD_TYPER = new Set(['relativ_henvisning']);
 
 export const NYT_STED_NOEGLE = 'kort:nyt-sted';
 
-export function NytStedDialog({ register, typer, korSted, dryRunTekst, advar = false, onFaerdig, onLuk }: {
+export function NytStedDialog({ register, typer, korSted, dryRunTekst, advar = false, spaerret = false, onFaerdig, onLuk }: {
   register: Map<string, RegisterSted>;
   typer: StedDialogProps['typer'];
   korSted: StedDialogProps['korSted'];
   dryRunTekst?: DryRunTekst | null;
   advar?: boolean;
+  /** Siden er optaget eller viser gamle data: der kan skrives i felterne, men hverken gemmes eller gås videre på dem. */
+  spaerret?: boolean;
   onFaerdig: (id: string, besked: string) => void;
   onLuk: () => void;
 }) {
@@ -32,7 +34,7 @@ export function NytStedDialog({ register, typer, korSted, dryRunTekst, advar = f
     setParentId(null);
     setForaelderVaek(true);
   }
-  const kanGemme = !!navn.trim() && !travl;
+  const kanGemme = !!navn.trim() && !travl && !spaerret;
   const luk = () => { if (!travl) onLuk(); };
   useUgemt({
     noegle: NYT_STED_NOEGLE, navn: 'Nyt sted', tekst: navn, aendret: advar && (!!navn.trim() || type !== null || parentId !== null),

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import { hentKortredaktoerListe, hentNavneformer, hentStedBrug, hentStedRegister, type KortSted, type Navneform } from '../../../data/kortredaktoer';
 import { strukturFejl, submitChange } from '../../../data/redaktionWrite';
+import { ugemteFormularer } from '../../../data/ugemt';
 import type { FortrydUdfald } from '../../useFortryd';
 import { SammenlaegDialog } from '../SammenlaegDialog';
 import { StedSide } from '../../../test/stedHarness';
@@ -140,6 +141,19 @@ describe('Læg sammen-dialogen', () => {
       art: 'sammenlaegSted', subjektType: 'place', subjektId: '4',
       payload: { fraId: '4', tilId: '3', detalje: null, opslag: true },
     });
+  });
+
+  // Målet er forvalgt (fra »Ret navn«), så klikket er redaktørens eneste ændring. Fra knappen »Læg sammen…« er målet altid også valgt.
+  it.each([
+    ['fluebenet', () => dialog().getByRole('checkbox', { name: /^Importen må genkende/ })],
+    ['»Byt om«', () => dialog().getByRole('button', { name: 'Byt om' })],
+  ])('%s alene melder dialogen ugemt, og samme klik igen gør den urørt', async (_navn, knap) => {
+    monterDialog({ advar: true });
+    expect(ugemteFormularer()).toEqual([]);
+    await userEvent.click(knap());
+    expect(ugemteFormularer().map((f) => f.noegle)).toEqual(['kort:sammenlaeg:3']);
+    await userEvent.click(knap());
+    expect(ugemteFormularer()).toEqual([]);
   });
 
   it('venter med at sende til navneformerne for det ombyttede par er læst', async () => {

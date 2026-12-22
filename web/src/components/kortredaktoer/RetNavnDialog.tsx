@@ -12,13 +12,15 @@ const UDELAD_TYPER = new Set(['relativ_henvisning', 'land', 'region']);
 
 export const retNavnNoegle = (id: string) => `kort:ret-navn:${id}`;
 
-export function RetNavnDialog({ sted, register, typer, korSted, dryRunTekst, advar = false, onFaerdig, onLuk, onSammenlaegMed }: {
+export function RetNavnDialog({ sted, register, typer, korSted, dryRunTekst, advar = false, spaerret = false, onFaerdig, onLuk, onSammenlaegMed }: {
   sted: RegisterSted;
   register: Map<string, RegisterSted>;
   typer: StedDialogProps['typer'];
   korSted: StedDialogProps['korSted'];
   dryRunTekst?: DryRunTekst | null;
   advar?: boolean;
+  /** Siden er optaget eller viser gamle data: der kan skrives i felterne, men hverken gemmes eller gås videre på dem. */
+  spaerret?: boolean;
   onFaerdig: (id: string) => void;
   onLuk: () => void;
   onSammenlaegMed: (maalId: string) => void;
@@ -43,7 +45,7 @@ export function RetNavnDialog({ sted, register, typer, korSted, dryRunTekst, adv
   const trimmetNavn = navn.trim();
   const navnAendret = trimmetNavn !== (oprindelig.navn ?? '').trim();
   const aendret = navnAendret || type !== oprindelig.type || parentId !== oprindelig.parent_id;
-  const kanGemme = !!trimmetNavn && aendret && !travl;
+  const kanGemme = !!trimmetNavn && aendret && !travl && !spaerret;
   const luk = () => { if (!travl) onLuk(); };
   const noegle = retNavnNoegle(sted.id);
   useUgemt({
@@ -97,7 +99,7 @@ export function RetNavnDialog({ sted, register, typer, korSted, dryRunTekst, adv
         Det gamle navn gemmes som navneform, når stedet havde et navn, navnet ikke er en relativ henvisning (fx ›s.st.‹), og det ændres mere end i stavemåde.
       </p>
       {fejl ? <FejlVisning fejl={fejl} /> : null}
-      {dubletId ? <button type="button" disabled={travl} onClick={() => forladSikkert(() => onSammenlaegMed(dubletId), noegle)}>Læg sammen med det i stedet</button> : null}
+      {dubletId ? <button type="button" disabled={travl || spaerret} onClick={() => forladSikkert(() => onSammenlaegMed(dubletId), noegle)}>Læg sammen med det i stedet</button> : null}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
         <button type="button" disabled={travl} onClick={luk}>Annullér</button>
         <button type="button" disabled={!kanGemme} onClick={() => void gem()}>Gem</button>

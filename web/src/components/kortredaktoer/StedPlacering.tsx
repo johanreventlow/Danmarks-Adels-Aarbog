@@ -100,13 +100,13 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   onSvar?: StedSvar;
   onske?: StedOnske | null;
   onOnskeBrugt?: () => void;
-  /** Arbejdsbordet holder spærren (en fortrydelse fra kvitteringen): intet kan skrives imens. */
+  /** En fortrydelse udefra er undervejs: intet kan skrives imens. */
   laast?: boolean;
   /** En ny skrivning begynder: ejeren rydder sin gamle kvittering (#552). */
   onBegynd?: () => void;
   dryRun: boolean;
   fortryd: ReturnType<typeof useFortryd>['fortryd'];
-  /** Tæller op efter en fortrydelse, også en der er udført uden for ruden. */
+  /** Tæller op efter en fortrydelse, også en der er udført uden for ruden, og en, hvis udfald er ukendt. */
   aendringsRevision?: number;
   spaerre?: MutableRefObject<Promise<void> | null>;
   renderDialog?: (props: StedDialogProps) => React.ReactNode;
@@ -144,7 +144,6 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
   const [markeretFaktum, setMarkeretFaktum] = useState<string | null>(null);
   const internSpaerre = useRef<Promise<void> | null>(null);
   const spaerre = deltSpaerre ?? internSpaerre;
-  const egenOperation = useRef(false); // sand, mens det er denne rude, der holder spærren
   const laeseRev = useRef(0);
 
   const senesteListe = useRef<KortListe | null>(null); // til fortrydelsen, der må se den netop hentede liste
@@ -305,19 +304,16 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
     const operation = Promise.resolve().then(handling).finally(frigivSpaerren);
     // En ny rude afventer kun afslutningen. Kalderen får stadig handlingens svar eller fejl.
     spaerre.current = operation.then(() => undefined, () => undefined);
-    egenOperation.current = true;
     setTravl(true);
     return operation;
   }
 
   function frigivSpaerren() {
     spaerre.current = null;
-    egenOperation.current = false;
     setTravl(false);
   }
 
   async function genindlaesEfterAendring() {
-    genhentninger.current++;
     await genindlaes(true);
     rydFaktavalg();
     setRevision((n) => n + 1);
@@ -326,7 +322,8 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
 
   // naarGemt kaldes, så snart databasen har bekræftet (aldrig i øvetilstand), før listen hentes igen.
   async function skrivSted(change: Change, k?: KvitteringsInput, naarGemt?: () => void): Promise<StedSkriveUdfald> {
-    const operation = tagSpaerren<StedSkriveUdfald>(async () => {
+    // »travl« dækker også det, spærren ikke ved: en fortrydelse udefra og data, der endnu ikke er hentet igen.
+    const operation = travl ? null : tagSpaerren<StedSkriveUdfald>(async () => {
       onBegynd?.();
       setFejl('');
       setBesked('');
@@ -435,17 +432,17 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
 
   async function fortrydSted(s: HistorikSaet, valgtPost: { type: string; id: number } | null, force?: boolean): Promise<FortrydUdfald> {
     const operation = tagSpaerren(async () => {
-      foerPanelFortryd.current = genhentninger.current;
+      panelFortryder.current = true;
       try {
         const udfald = await fortryd(s, valgtPost, force);
-        if (udfald === 'ok' && !dryRun) {
+        if ((udfald === 'ok' && !dryRun) || udfald === 'uafklaret') {
           const foer = senesteListe.current;
           await genindlaesEfterAendring();
           forklarForsvundet(foer);
         }
         return udfald;
       } finally {
-        foerPanelFortryd.current = null;
+        panelFortryder.current = false;
       }
     });
     return operation ?? 'fejl';
@@ -467,15 +464,14 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
     setBesked(OPRETTELSE_FORTRUDT);
   }
 
-  // En fortrydelse udført andetsteds (kvitteringen, en anden side): hent igen, og vent med det, mens arbejdsbordet holder
-  // spærren. Udføres den herfra, holder ruden selv spærren, og fortrydSted henter.
+  // En fortrydelse udført andetsteds: hent igen, når arbejdsbordet har sluppet låsen. Ruden kan intet have i gang imens. Er det
+  // stedets eget panel, der fortryder, holder ruden selv spærren, og fortrydSted henter.
   const setAendring = useRef(aendringsRevision);
-  const genhentninger = useRef(0); // hvor mange gange ruden selv har hentet og ryddet valget efter en skrivning
-  // Sat, mens panelets »Fortryd« kører: den henter selv, også når revisionen først når frem, efter hentningen er begyndt.
-  const foerPanelFortryd = useRef<number | null>(null);
+  const panelFortryder = useRef(false);
   useEffect(() => {
     if (laast || setAendring.current === aendringsRevision) return;
     setAendring.current = aendringsRevision;
+    if (panelFortryder.current) { setHentetRevision(aendringsRevision); return; }
     // »Læg sammen« lukkes altid: retning og detalje er dannet af de gamle data og regnes aldrig om, mens den er åben.
     const lukSammenlaeg = aabenDialog?.art === 'sammenlaeg';
     if (lukSammenlaeg) {
@@ -505,14 +501,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
         setHentetRevision(aendringsRevision);
       }
     };
-    const start = () => { if (!tagSpaerren(hent)) void hent(); };
-    if (!egenOperation.current) { start(); return; }
-    // Ruden holder selv spærren. Henter operationen ikke (en skrivning, der fejler), gøres det bagefter.
-    const foerNr = foerPanelFortryd.current ?? genhentninger.current;
-    void spaerre.current?.then(() => {
-      if (genhentninger.current !== foerNr) setHentetRevision(aendringsRevision);
-      else start();
-    });
+    if (!tagSpaerren(hent)) void hent();
     // Kun en ny fortrydelse udløser hentningen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aendringsRevision, laast]);
@@ -611,7 +600,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
         {registerFejl ? (
           <div role="alert" style={{ fontSize: 13, color: T.danger }}>
             Stedregistret kunne ikke hentes. {registerFejl}{' '}
-            <button type="button" onClick={() => void genindlaes()}>Prøv igen</button>
+            <button type="button" disabled={travl} onClick={() => void genindlaes()}>Prøv igen</button>
           </div>
         ) : null}
         {typeFejl ? <div role="alert" style={{ fontSize: 13, color: T.danger }}>{typeFejl}</div> : null}
@@ -698,7 +687,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
         )}
       </div>
       {aabenDialog?.art === 'opret' ? (
-        <NytStedDialog register={register} typer={typer} korSted={korSted} dryRunTekst={dryRunVisning} advar={advar}
+        <NytStedDialog register={register} typer={typer} korSted={korSted} dryRunTekst={dryRunVisning} advar={advar} spaerret={travl}
           onLuk={lukDialog} onFaerdig={(id, resultat) => {
             lukDialog();
             setBesked(`Nyt sted: ${resultat}`); // står der, hvis redaktøren bliver på det viste sted for at gemme dét
@@ -708,7 +697,7 @@ export function StedPlacering({ role, dryRun, fortryd, aendringsRevision = 0, sp
       ) : null}
       {aabenDialog?.art === 'retNavn' && registerSted ? (
         <RetNavnDialog key={registerSted.id} sted={registerSted} register={register} typer={typer}
-          korSted={korSted} dryRunTekst={dryRunVisning} advar={advar} onLuk={lukDialog}
+          korSted={korSted} dryRunTekst={dryRunVisning} advar={advar} spaerret={travl} onLuk={lukDialog}
           onFaerdig={(id) => { lukDialog(); vaelgSted(id); }}
           onSammenlaegMed={(maalId) => aabnDialog({ art: 'sammenlaeg', maalId })} />
       ) : null}

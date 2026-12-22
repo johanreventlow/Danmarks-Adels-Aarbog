@@ -55,7 +55,7 @@ import {
 } from './data/mediaDedup';
 import { executeMediaMerge, fetchMediaMergeRelationEvidence, findMediaMergeCandidates, mediaMentionFingerprint, sortMediaForQueue } from './data/mediaMerge';
 import { executeUdrens } from './data/mediaUdrens';
-import { LoggetUdFejl, hentMinHandling, nyHandling } from './data/handling';
+import { LoggetUdFejl, UafklaretFejl, hentMinHandling, nyHandling } from './data/handling';
 import { executePurgeOprydning, executeSletHelt, purgeStorage } from './data/personPurge';
 import { SletPersonDialog } from './components/SletPersonDialog';
 import { SkiftStedDialog } from './components/SkiftStedDialog';
@@ -413,21 +413,31 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
   // henter igen. aendringsRevision tæller kun op efter en fortrydelse.
   const [skriveRevision, setSkriveRevision] = useState(0);
   const [aendringsRevision, setAendringsRevision] = useState(0);
+  // Fortrydelser med ukendt udfald. De kan være slået igennem, så Steder henter igen; resten af arbejdsbordet røres ikke.
+  const [uklareFortrydelser, setUklareFortrydelser] = useState(0);
   const submitChange = useCallback<typeof sendAendring>((change, opts) => (erAktuelRef.current()
     ? sendAendring(change, { ...opts, erAktuel: () => erAktuelRef.current() })
+      .catch((e) => {
+        if (e instanceof UafklaretFejl && (change.art === 'fortryd' || change.art === 'fortrydNarrativPublicering')) setUklareFortrydelser((n) => n + 1);
+        throw e;
+      })
       .finally(() => { if (!opts.dryRun) setSkriveRevision((n) => n + 1); })
     : Promise.reject(new LoggetUdFejl(harSendt(opts.noegle)))), []);
   const [fortrudtBesked, setFortrudtBesked] = useState('');
   const stedSpaerre = useRef<Promise<void> | null>(null);
-  const [stedLaast, setStedLaast] = useState(false);
+  const [fortrydelserUdefra, setFortrydelserUdefra] = useState(0); // undervejs lige nu; Steder er låst, så længe der er nogen
   const [stedOnske, setStedOnske] = useState<StedOnske | null>(null); // kvitteringens vej til et sted
-  // Steder må ikke skrive, mens en fortrydelse fra kvitteringen er undervejs. Venter først på en skrivning derfra.
-  const laasSteder = useCallback(async () => {
-    while (stedSpaerre.current) await stedSpaerre.current;
-    let faerdig!: () => void;
-    stedSpaerre.current = new Promise<void>((r) => { faerdig = r; });
-    setStedLaast(true);
-    return () => { stedSpaerre.current = null; setStedLaast(false); faerdig(); };
+  // Enhver fortrydelse går herigennem, undtagen den fra Steders eget panel, hvor ruden selv holder spærren. Steder er låst fra
+  // klikket, til udfaldet er kendt, også når man først går derhen imens; så henter ruden igen, før den låses op. Kun når ruden
+  // er åben, ventes der på det, den er i gang med.
+  const medStederLaast = useCallback(async <R,>(fortrydelse: () => Promise<R>): Promise<R> => {
+    setFortrydelserUdefra((n) => n + 1);
+    try {
+      if (valgtRef.current.entity === 'steder') await stedSpaerre.current;
+      return await fortrydelse();
+    } finally {
+      setFortrydelserUdefra((n) => n - 1);
+    }
   }, []);
   const [dryRun, setDryRun] = useState(true);
   const [showAnno, setShowAnno] = useState(true);
@@ -1834,10 +1844,8 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     const fortrudtPaa = valgt ? panelPost(valgt) : egen?.post; // hvor det fortrudte hører til
     let nr = 0;
     let sted: KvitteringPost | undefined;
-    // Fra kvitteringen (valgt === null) på en ændring i Steder: ruden må ikke skrive imens. Panelet dér holder selv spærren.
-    const fraStedKvittering = valgt === null && egen?.post?.entity === 'steder';
-    const udfoer = async (change: Change): Promise<FortrydUdfald> => {
-      const frigiv = fraStedKvittering ? await laasSteder() : undefined;
+    const fraStedersPanel = ent === 'steder' && (valgt?.type === 'place' || valgt?.type === 'estate');
+    const send = async (change: Change): Promise<FortrydUdfald> => {
       try {
         const res = await submitChange(change, { dryRun, role });
         if (egen && !res.dryRun) {
@@ -1859,11 +1867,10 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
           return 'konflikt';
         }
         meldFejl(e);
-        return 'fejl';
-      } finally {
-        frigiv?.();
+        return e instanceof UafklaretFejl ? 'uafklaret' : 'fejl';
       }
     };
+    const udfoer = (change: Change) => (fraStedersPanel ? send(change) : medStederLaast(() => send(change)));
     sted = begyndSkrivning();
     nr = kvitteringNr.current;
     const valg = fortrydValg(s);
@@ -1893,7 +1900,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
     let svar: Promise<FortrydUdfald> | undefined;
     forladSikkert(() => { svar = udfoer(change); }, kildepost.noegle);
     return svar ?? 'afbrudt';
-  }, [dryRun, role, begyndSkrivning, visSvar, visFejl, forladSikkert, submitChange, efterFortrydelse, saetKvittering, laasSteder]);
+  }, [dryRun, role, begyndSkrivning, visSvar, visFejl, forladSikkert, submitChange, efterFortrydelse, saetKvittering, medStederLaast]);
   const { fortryd, dialog: fortrydDialog } = useFortryd(udfoerFortrydelse);
 
   // Ændringshistorikken på en post. Redaktion-only: red_historik er rolle-gated i DB'en, og fortryd kan ikke degradere
@@ -2086,7 +2093,7 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
               : entity === 'foraeldre-konflikter'
               ? <ForaeldreKonflikterListe onOpen={(id) => openRecord('person', id)} />
               : entity === 'slettede-personer'
-              ? <SlettedePersoner role={role} dryRun={dryRun} revision={purgeRevision} fortryd={async (r, opts) => {
+              ? <SlettedePersoner role={role} dryRun={dryRun} revision={purgeRevision} fortryd={(r, opts) => medStederLaast(async () => {
                   const res = await run({ art: 'fortryd', subjektType: 'person', subjektId: r.personId,
                     payload: { changeSetId: r.changeSetId, force: opts?.force ?? false } }, 'Fortryd sletning', { refresh: false, kastFejl: true });
                   const kunDryRun = res?.dryRun ?? dryRun;
@@ -2097,9 +2104,9 @@ function Arbejdsbord({ session, erAktuel, onLogout }: { session: RedSession; erA
                     loadModel({ collapse: false }).then(setModel).catch((e) => setLoadErr(oversaetFejl(String(e?.message ?? e))));
                   }
                   return { dryRun: kunDryRun };
-                }} />
+                })} />
               : entity === 'steder'
-              ? <StedPlacering role={role} dryRun={dryRun} send={submitChange} fortryd={fortryd} aendringsRevision={aendringsRevision} spaerre={stedSpaerre} laast={stedLaast} onBegynd={begyndSkrivning} onSvar={visSvar}
+              ? <StedPlacering role={role} dryRun={dryRun} send={submitChange} fortryd={fortryd} aendringsRevision={aendringsRevision + uklareFortrydelser} spaerre={stedSpaerre} laast={fortrydelserUdefra > 0} onBegynd={begyndSkrivning} onSvar={visSvar}
                   onske={stedOnske} onOnskeBrugt={() => setStedOnske(null)} />
               : <KildepersonaKo role={role} dryRun={dryRun} onBegynd={begyndSkrivning} onKvittering={(slags, udfoert, villeGoere, teknisk) => visKvittering(slags, udfoert, villeGoere, teknisk)} />}
           </div>
