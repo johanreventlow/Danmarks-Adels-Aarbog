@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-22 — Ekstra led i adresser, nyt forsøg ved opstart og danske fejltekster på mobil
+
+Ingen databaseændring.
+
+- **Web, i prod (#462, PR #803):** adresser med ekstra led efter en kendt side (fx `/soeg/a/b` og `/person/1/x`) viser
+  »Siden findes ikke« uden at hente slægtens data. Kontrolleret i prod: 0 datakald. Det lukker en af resterne fra PR #793.
+- **Web, i prod (#444 §3, PR #805):** fejler hentningen af linjer, kilder, godser eller postmarkeringer én gang ved opstart,
+  prøver siden igen efter 0,5 s. Før manglede de uden besked, til siden blev genindlæst. Kontrolleret i prod for kilder og
+  godser ved at afvise ét kald i browseren.
+- **Mobil (#397, PR #804):** redaktøren får en dansk besked, når databasen er optaget eller for langsom, i stedet for
+  Postgres' engelske tekst. Ikke prøvet på telefon.
+- Kendte rester: et ukendt person-id henter stadig modellen (#462); mobilens opstart mangler samme genforsøg, og læseren får
+  ingen besked, hvis begge forsøg fejler (#444); webbens redaktion viser stadig den engelske tekst (#397).
+
 ## 2026-12-22 — Ukendte adresser, »Er vi i familie?« på mobil og test af »Fortryd«
 
 Ingen databaseændring.
