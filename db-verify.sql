@@ -16507,7 +16507,8 @@ END $verify_redaktion_etape1$;
 -- BEGIN-VERIFY import-l1b-rester
 -- 7b L1b-rester: (a) de tre fremmednøgleindeks, (c) fortrydelsessættet, der også tager børneklausulens foreslåede v1 med, (d) tillægsgodkendelsen
 -- (grenen i red_apply_reimport_import_godkendelse, private.import_godkendelse_tillaeg og K2 i check_import_regel og identity_rule), (b) vinduets kandidatindeks og hurtigere vurdering og
--- (e) private.gaeldende_kandidatkoersel (gatekørsler er aldrig gældende) med de ti funktioner, der bruger den.
+-- (e) private.gaeldende_kandidatkoersel (gatekørsler er aldrig gældende) med de ti funktioner, der bruger den, og (f) personaens eget dødsgrundlag i
+-- check_import_regel og importens egen hovedpersona i write_relation_persona.
 DO $verify_import_l1b_rester$
 DECLARE r record; v_proc oid; v_acl text[];
 BEGIN
@@ -16566,8 +16567,10 @@ BEGIN
     ('private.begin_import_kerne(uuid,uuid,text,text,boolean)','5d0986960f51d34c9e0e5877220b99a5','search_path=pg_catalog, public, private',false),
     ('private.import_godkendelse_tillaeg(uuid,text,jsonb,uuid,uuid)','1a28fd95faf48bce2472cf6bf1aaafd9','search_path=pg_catalog, public, private',false),
     ('public.red_apply_reimport_import_godkendelse(uuid,text,jsonb)','d0556f09e636792b61c706f3c0cb1fab','search_path=pg_catalog, private',true),
-    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','e40d1abb20c63baf95996bcc5dff78bb','search_path=pg_catalog, public, private',false),
+    ('private.check_import_regel(uuid,bigint,integer,text,jsonb)','3d32f8758c151d33d0b37940c6be2d3f','search_path=pg_catalog, public, private',false),
     ('public.red_apply_reimport_identity_rule(uuid,text,jsonb)','4fae6949eafd987069a6f15efde4a42c','search_path=pg_catalog, public, private, extensions',true),
+    -- (f) relationspersona-skriveren: under en importbatch kun på importens egen hovedpersona (dødsgrundlaget pinnes med check_import_regel ovenfor).
+    ('private.write_relation_persona(uuid,text,jsonb)','82afd3f0a72ac255bf85c5132bd9cb01','search_path=pg_catalog, public, private, extensions',false),
       -- (e) hjælperen og de ti funktioner, der bruger den i stedet for ORDER BY run_seq DESC LIMIT 1.
     ('private.gaeldende_kandidatkoersel(bigint)','62ee4e173b710aa08d3b63109bdca2bf','search_path=pg_catalog, public, private',false),
     ('public.red_source_persona_queue(text,bigint,uuid,integer,text)','61d7f9e2119ad7fda519696798825b43','search_path=pg_catalog, public, private',true),
@@ -16608,6 +16611,6 @@ BEGIN
         SELECT v.schemaname||'.'||v.viewname FROM pg_views v WHERE v.schemaname IN ('public','private')
            AND v.definition ~* '(run_seq\s+DESC|max\(\s*([a-z_]+\.)?run_seq\s*\))') y);
   END IF;
-  RAISE NOTICE 'OK: import-l1b-rester — tre fremmednøgleindeks, fortrydelsessættet med børneklausulens v1, tillægsgodkendelsen, vinduets kandidatindeks og gældende kandidatkørsel';
+  RAISE NOTICE 'OK: import-l1b-rester — tre fremmednøgleindeks, fortrydelsessættet med børneklausulens v1, tillægsgodkendelsen, vinduets kandidatindeks, gældende kandidatkørsel, dødsgrundlag og egen hovedpersona';
 END $verify_import_l1b_rester$;
 -- END-VERIFY import-l1b-rester

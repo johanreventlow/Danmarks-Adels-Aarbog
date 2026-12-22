@@ -412,21 +412,37 @@ Prøvet 20/12: hver fil kørt i én transaktion mod en lokal base med begge L1b-
   `import_vindue_vurder`, `red_apply_reimport_import_godkendelse`, `check_import_regel`, `red_apply_reimport_identity_rule` og `person_purge_preview_fra_plan` og stopper ellers med `L1B_DDL_FORTRYD_DRIFT` (fail-closed, korrekt).
 - **Før-kontrol til blokken `import-l1b-rester`:** [`2026-12-21-7b-l1b-rester-foer.sql`](2026-12-21-7b-l1b-rester-foer.sql) (læsende, `BEGIN READ ONLY` og `ROLLBACK`)
   køres lige før blokken, både i generalprøven og i prod: `psql -X -v ON_ERROR_STOP=1 -f docs/runbooks/2026-12-21-7b-l1b-rester-foer.sql`. Grøn betyder sidste linje
-  `L1B_RESTER_FOER_OK`: de 17 funktioner, blokken overskriver, har prods basens md5 (686f65c1, efter red-opret-foraeldrefamilie §102; kroppene er uændrede siden a76db943), ingen af de fire indeks og ingen af de to nye funktioner findes, og der
+  `L1B_RESTER_FOER_OK`: de 18 funktioner, blokken overskriver, har prods basens md5 (686f65c1, efter red-opret-foraeldrefamilie §102; kroppene er uændrede siden a76db943), ingen af de fire indeks og ingen af de to nye funktioner findes, og der
   er 0 gatekørsler. Ellers stopper den med `L1B_RESTER_FOER_KROP`, `_FINDES` eller `_GATE` (`_TRANSAKTION`, hvis den ikke kører i en READ ONLY-transaktion). Blokkens
-  udtræk (præcis ét par `-- BEGIN import-l1b-rester` / `-- END import-l1b-rester` i `db-migrations.sql`, 2.089 linjer) har SHA-256
-  `df941e71352434026f706e9db15e3070a74a219587dece50a5da12507a8f4ae5`; kontrollér den på udtrækket før `psql`. Blokken har ikke sin egen tilstand i
-  `koer-blok.zsh`; den køres i generalprøven og i prod med `psql -X -1 -v ON_ERROR_STOP=1 -f <udtræk>`.
+  udtræk (præcis ét par `-- BEGIN import-l1b-rester` / `-- END import-l1b-rester` i `db-migrations.sql`, 2.379 linjer) har SHA-256
+  `6e4e4de7d4423661529f1a204a795e52bedb103c54680ec5d462edce0fe4d48f`; kontrollér den på udtrækket før `psql`. Blokken har ikke sin egen tilstand i
+  `koer-blok.zsh`; den køres i generalprøven og i prod **sammen med sin verify-enhed i én transaktion**:
+  `psql -X -1 -v ON_ERROR_STOP=1 -f <blok-udtræk> -f <verify-udtræk>` (verify-udtrækket er `-- BEGIN-VERIFY import-l1b-rester` til `-- END-VERIFY import-l1b-rester`
+  i `db-verify.sql`). Er verify rød, ruller blokken med tilbage. Det fanger det, før-kontrollen ikke ser: en ændret EXECUTE-rettighed og et forkert indeks med det
+  forventede navn (som blokken springer over). Hverken før-kontrol eller verify ser en ændret funktionsejer (kendt rest, kræver en manuel `ALTER FUNCTION`).
+- **Verify-enheden `import-l1b-rester` kan ikke køre i en READ ONLY-transaktion** (`cannot execute DROP TABLE in a read-only transaction`): den bygger en midlertidig
+  tabel for at sammenligne indeksudtrykket. De øvrige L1b-enheder køres READ ONLY i `--efter`; denne køres med kommandoen ovenfor eller alene i en almindelig transaktion.
+- **To nye vagter i blokken (dom #786, fund 3 og 7):** `private.check_import_regel` afviser med `IMPORT_REGEL_DOEDSGRUNDLAG`, når en persona skal bindes til en person, der
+  ikke er registreret som levende, og personaens egne oplysninger ikke opfylder dødsreglen, og kørslens godkendelse intet dødskort har på det aktuelle grundlag. En persona
+  uden år kræver altså altid et kort. `private.write_relation_persona` afviser under en importbatch en hovedpersona, importen ikke selv har skrevet (`IMPORT_PERSONA_FREMMED`).
 - **`--foer` og `--efter` melder md5-afvigelse, mens rester-blokken ligger i prod:** `L1B_MD5_OK` i før-filen pinner 65725957's krop for 25 funktioner, og blokken
   erstatter seks af dem (`import_fortryd_saet`, `import_vindue_vurder`, `red_apply_reimport_import_godkendelse`, `check_import_regel`, `red_apply_reimport_identity_rule`
-  og `person_purge_preview_fra_plan`). Afvigelsen for netop de seks er forventet og er ikke en fejl; verify-enheden `import-l1b-rester` pinner de nye kroppe.
+  og `person_purge_preview_fra_plan`; `write_relation_persona` er ikke blandt de 25). Afvigelsen for netop de seks er forventet og er ikke en fejl; verify-enheden `import-l1b-rester` pinner de nye kroppe.
   Allerede efter blokken `redaktion-etape1` (§101) afviger også `red_publicer_udgave` og `person_purge_undtagelser`, og `koer-blok.zsh` må ikke køres mere
   (`docs/database-current-state.md` §101).
 - **Rester-fortryd afviser, hvis kæden har registreret gatekørsler** (`L1B_RESTER_FORTRYD_DATA`): uden blokken bliver en gatekørsel (`generator_version LIKE 'import-gate-%'`)
-  igen kildens nyeste kandidatkørsel, så stikprøvevagten i `red_afgoer_source_persona` og undtagelsesarkets rækker er åbne igen. Gatekørslerne skal fjernes først.
+  igen kildens nyeste kandidatkørsel, så stikprøvevagten i `red_afgoer_source_persona` og undtagelsesarkets rækker er åbne igen. Gatekørslerne skulle fjernes først, men
+  **hvordan det gøres på prod, er ikke afklaret:** tabellen er append-only, og en almindelig `DELETE` afvises med `EVIDENCE_APPEND_ONLY`. Lokalt (i testen) fjernes
+  rækken kun med triggerne slået fra (`session_replication_role=replica`). Om prods rolle må det, er ikke undersøgt. Regn derfor DDL-fortrydelsen som lukket, når kæden har
+  registreret sin første gatekørsel, indtil en fremgangsmåde er afprøvet og godkendt af projektejeren.
   Den afviser også et udestående K2-tillæg (klynge med en `ny_person`-oprettelsespost, endnu ubundet), som den gamle `identity_rule` ville afvise. Filen tager
   SHARE på `private.source_persona_identity_candidate_run` og `private.creation_import_disposition` før datatjekket og holder den til commit, så en samtidig
   registrering venter (eller fortrydelsen får `55P03`).
+- **Før og efter rester-fortryd:** låsen dækker kun, til fortrydelsen har committet; intet på serveren stopper en registrering bagefter.
+  1. Før: stop kæden, og sæt både `GATE_REGISTRERING_UNDERSTOETTET` og `TILLAEG_UNDERSTOETTET` til `False` i `run_import_chain.py` (konstanterne kommer med PR #786).
+     De forbliver `False`, til blokken er i basen igen. Uden blokken binder `identity_rule` også igen uden krav om dødsgrundlag, så kør heller ikke identitetstrinnet.
+  2. Efter COMMIT: `SELECT count(*) FROM private.source_persona_identity_candidate_run WHERE generator_version LIKE 'import-gate-%';`. Er tallet over 0, køres blokken igen med
+     det samme (den gældende kørsel er så igen den rigtige). Afgørelser truffet i mellemtiden er truffet uden stikprøvevagten og skal gennemgås i hånden.
 
 Fra pr3-afgoerelser §7, §9, §15 og slutreviewet; ingen er blokerende:
 - **Låse:** overgangene (aktivér, skjul, fortryd, vinduesluk) tager `change_set` ACCESS EXCLUSIVE uden egen `lock_timeout`

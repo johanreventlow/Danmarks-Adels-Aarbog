@@ -81,6 +81,11 @@ BEGIN
         'vaerdi',jsonb_build_object('grundlag','kort_samme'),'person_id',-990061));
     END IF;
   END LOOP;
+  -- r (ægtefælle-persona) har ingen år i kilden: bindingen til en afdød person kræver et dødskort på det aktuelle grundlag (check_import_regel,
+  -- IMPORT_REGEL_DOEDSGRUNDLAG, import-l1b-rester). De øvrige medlemmer er f. 1700/† 1760 og opfylder reglen selv.
+  SELECT v_disp||jsonb_build_array(jsonb_build_object('art','doedsgrundlag','noegle',v_res#>>'{r,persona_key}','vaerdi',jsonb_build_object('valg','afdoed',
+      'grundlag_sha256',private.person_from_persona_grundlag(v_res#>>'{r,persona_key}',af.aar,af.faktum,1800)->>'sha256'))) INTO v_disp
+    FROM private.persona_aar_og_faktum((v_res#>>'{r,persona}')::uuid) af;
   PERFORM public.red_finalize_import_batch(v_setup);
   -- En post i en fremmed import: egen setup-batch under importen v_fremmed.
   v_fauth:=pg_temp.rygrad_autoriser(pg_temp.rygrad_sha('ident-fm-'||p_nr),pg_temp.rygrad_sha('ident-fp-'||p_nr),

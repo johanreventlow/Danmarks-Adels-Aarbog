@@ -76,8 +76,15 @@ grep -qF 'VERIFY_FAILED: import-l1b-rester — indekset private.creation_import_
   { echo "$out" >&2; fail "forkert verify-fejl før blokken"; }
 
 foer_forvent "$dbp" L1B_RESTER_FOER_OK "basen er grøn"
-q "$dbp" -1 -f "$tmp/deploy.sql"
-foer_forvent "$dbp" L1B_RESTER_FOER_KROP "efter blokken er de 17 kroppe ikke basens"
+# Som runbooken (§8): blok og verify-enhed i én transaktion. En forkert EXECUTE (før-kontrollen ser den ikke) gør verify rød og ruller blokken tilbage.
+q "$dbp" -c 'GRANT EXECUTE ON FUNCTION private.write_relation_persona(uuid,text,jsonb) TO authenticated'
+foer_forvent "$dbp" L1B_RESTER_FOER_OK "før-kontrollen ser ikke rettigheder"
+out=$(q "$dbp" -1 -f "$tmp/deploy.sql" -f "$tmp/unit.sql" 2>&1) && fail "blok + verify med en forkert EXECUTE skulle afvises"
+grep -qF 'import-l1b-rester — private.write_relation_persona(uuid,text,jsonb) har afvigende EXECUTE' <<<"$out" || { echo "$out" >&2; fail "forkert verify-fejl ved ændret EXECUTE"; }
+foer_forvent "$dbp" L1B_RESTER_FOER_OK "blokken rullede tilbage med verify"
+q "$dbp" -c 'REVOKE EXECUTE ON FUNCTION private.write_relation_persona(uuid,text,jsonb) FROM authenticated'
+q "$dbp" -1 -f "$tmp/deploy.sql" -f "$tmp/unit.sql"
+foer_forvent "$dbp" L1B_RESTER_FOER_KROP "efter blokken er de 18 kroppe ikke basens"
 groen "$dbp"
 katalog "$dbp" "$tmp/foerste"
 q "$dbp" -1 -f "$tmp/deploy.sql"
@@ -97,9 +104,10 @@ for db in "$dbf" "$dbp"; do
     q "$db" -v gruppe="$gruppe" -f tests/sql/test-import-fortryd.sql
   done
 done
-# Tillægsgodkendelsen (d) og K2 (identity_rule/check_import_regel) samt det hurtige vindue (b): på både frisk og opgraderet base.
+# Tillægsgodkendelsen (d), K2 og dødsgrundlaget (identity_rule/check_import_regel), relationspersonaens egen hovedpersona (gruppen tillaeg) samt det hurtige vindue (b): på både frisk og opgraderet base.
 for db in "$dbf" "$dbp"; do
   q "$db" -v gruppe=tillaeg -f tests/sql/test-import-rygrad.sql
+  q "$db" -v gruppe=identitet -f tests/sql/test-import-rygrad.sql
   q "$db" -f tests/sql/test-import-vindue-hurtig.sql
 done
 # (e) Gatekørsler (import-gate-*) er aldrig kildens gældende kandidatkørsel: hjælperen og de serverstier, der kan prøves uden de særlige bootstraps (kø/detalje,

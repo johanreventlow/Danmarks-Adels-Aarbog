@@ -23549,6 +23549,9 @@ BEGIN
                                       WHERE source_persona_id=v_principal AND decision_status='accepted') THEN
     RAISE EXCEPTION 'REIMPORT_WRITER_RELATION_PERSONA_PRINCIPAL_INVALID';
   END IF;
+  -- import-l1b-rester (dom #786, fund 7): under en importbatch skal hovedpersonaen være importens egen (INSERT på skrivelisten); ellers kunne et
+  -- manifest over hele kilden skrive ægtefællepersonaer på en anden imports poster. Uden importbatch (den gamle vej) er der ingen række og intet krav.
+  PERFORM private.kraev_egen_persona(cb.import_id,v_principal) FROM private.creation_import_batch cb WHERE cb.batch_id=p_batch_id;
   SELECT sr.record_key INTO v_record_key FROM private.source_record_anchor_current ac
     JOIN private.source_record sr ON sr.id=ac.source_record_id
    WHERE ac.occurrence_id=v_clause.occurrence_id AND ac.decision_status='accepted';
@@ -33470,7 +33473,7 @@ CREATE OR REPLACE FUNCTION private.check_import_regel(p_source_persona_id uuid,p
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,private AS $$
 DECLARE v_grundlag text; v_batch text; v_import private.creation_import%ROWTYPE; v_persona private.source_persona%ROWTYPE;
   v_pakke text; v_disp private.creation_import_disposition%ROWTYPE; v_op private.creation_import_disposition%ROWTYPE;
-  v_noegler text[];
+  v_noegler text[]; v_graense integer; v_praefiks text; v_g jsonb;
 BEGIN
   v_grundlag:=CASE WHEN jsonb_typeof(p_evidence->'grundlag')='string' THEN p_evidence->>'grundlag' END;
   v_batch:=CASE WHEN jsonb_typeof(p_evidence->'batch_id')='string' THEN p_evidence->>'batch_id' END;
@@ -33549,6 +33552,23 @@ BEGIN
                    WHERE w.import_id=v_import.id AND w.tabel='person' AND w.op='INSERT'
                      AND w.pk=jsonb_build_object('id',p_canonical_person_id)) THEN
       RAISE EXCEPTION 'IMPORT_REGEL_ORIGIN_INVALID';
+    END IF;
+  END IF;
+  -- import-l1b-rester (dom #786, dødsgrundlag): personaens EGET dødsgrundlag, før den bindes til en person, der ikke er registreret som levende: reglen
+  -- (person_from_persona_grundlag med batchprofilens dødsgrænse) er opfyldt, eller kørslens godkendelse har et dødskort på det aktuelle grundlag. Kortets
+  -- nøgle er persona_key (ægtefælle, som i spouse_create) eller record_key (hovedpost, som i S5). levende=NULL regnes som afdød; ingen dødsgrænse = afvist.
+  IF (SELECT levende FROM public.person WHERE id=p_canonical_person_id) IS DISTINCT FROM true THEN
+    SELECT private.person_from_persona_graense(w.writer_config),w.writer_config->>'persona_key_prefix' INTO v_graense,v_praefiks
+      FROM private.reimport_batch b JOIN private.reimport_writer_profile w
+        ON w.source_id=b.source_id AND w.profile_id=b.profile_id AND w.profile_sha256=b.profile_sha256 WHERE b.id=v_batch::uuid;
+    SELECT private.person_from_persona_grundlag(v_persona.persona_key,af.aar,af.faktum,v_graense) INTO v_g
+      FROM private.persona_aar_og_faktum(v_persona.id) af;
+    IF v_graense IS NULL OR ((v_g->>'regel_opfyldt')::boolean OR EXISTS (
+         SELECT 1 FROM private.creation_import_disposition d
+          WHERE d.import_id=v_import.id AND d.koersel=v_import.koersel AND d.art='doedsgrundlag' AND d.pakke_sha256=v_pakke
+            AND (d.noegle=v_persona.persona_key OR v_praefiks||d.noegle=v_persona.persona_key)
+            AND d.vaerdi=jsonb_build_object('valg','afdoed','grundlag_sha256',v_g->>'sha256'))) IS NOT TRUE THEN
+      RAISE EXCEPTION 'IMPORT_REGEL_DOEDSGRUNDLAG';
     END IF;
   END IF;
 END $$;
