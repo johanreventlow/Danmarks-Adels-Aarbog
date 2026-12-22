@@ -26,6 +26,7 @@ import {
 } from '@daa/feed';
 import { chunks, mapLimited } from './bidder';
 import { fetchFeedPins } from './feedPins';
+import { kanGaaOver, medGenforsoeg } from './genforsoeg';
 import { hentSammeSomKanter, type SammeSomKant } from './sammeSomKanter';
 import { fetchHaendelseRows } from './haendelser';
 import { fetchLivsdatoRows } from './livsdato';
@@ -266,6 +267,10 @@ export function compareParentOrder(
   return koenDiff !== 0 ? koenDiff : (a.ordinal || 0) - (b.ordinal || 0);
 }
 
+// getAll til opstartens tolerante kald: ét genforsøg efter 500 ms, hvis fejlen kan gå over (#444 §3). Som web.
+const getAllMedGenforsoeg = <T,>(hvad: string, makeQuery: Parameters<typeof getAll<T>>[0]) =>
+  medGenforsoeg(hvad, 500, () => getAll<T>(makeQuery), kanGaaOver);
+
 // Henter alt fra Supabase og bygger mellem-formen. Kaster ved fejl — kalderen falder tilbage
 // til offline-seed.
 // Let genhentning af våbenlaget (data/vaabenGenhent.ts): samme tabeller og samme opbygning som opstarten nedenfor.
@@ -403,7 +408,7 @@ export async function loadFromSupabase(opts?: {
         .then((rows) => rows.map(coordinateRowToExtId))
         .catch((e) => { console.warn('[loadFromSupabase] public_person_source_coordinates utilgængelig — linjer/generationer degraderet:', e); return [] as RawExtId[]; }),
       getAll<RawSource>(() => sb.from('source').select('id,slags,titel,udgave,aar,ekstern').order('id')),
-      getAll<RawRelation>(() =>
+      getAllMedGenforsoeg<RawRelation>('person-relationer', () =>
         sb
           .from('relation')
           .select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle,periode_raw,kvalifikator,period_type,id')
@@ -442,34 +447,34 @@ export async function loadFromSupabase(opts?: {
       // billeder). ÉN query for begge tiers (ikke to separate) — samme rækker filtreres i JS
       // nedenfor. Tolerant: tabellen kan mangle på en ikke-migreret base (samme mønster som
       // lineage/arms).
-      getAll<{ media_id: number; tier: string; storage_path: string }>(() =>
+      getAllMedGenforsoeg<{ media_id: number; tier: string; storage_path: string }>('media_variant', () =>
         sb.from('media_variant').select('media_id,tier,storage_path').in('tier', ['thumb', 'medium']).order('id'),
       ).catch(() => [] as { media_id: number; tier: string; storage_path: string }[]),
       // Linjer og stamtavleskemaer (6e) som web (model.ts): små tabeller, sorteret på entydig nøgle til getAll. Tolerant
       // og logget: mangler lineage, bruges de trykte koder som navne; mangler skemaerne, falder linjerne tilbage til de
       // trykte koder i stedet for at fælde hele indlæsningen.
-      getAll<RawLineageContext>(() => sb.from('lineage').select('id,source_id,kode,navn,canonical_label,slaegt_id,slaegtsnavn,parent_lineage_id').order('id'))
+      getAllMedGenforsoeg<RawLineageContext>('lineage', () => sb.from('lineage').select('id,source_id,kode,navn,canonical_label,slaegt_id,slaegtsnavn,parent_lineage_id').order('id'))
         .catch((e) => { console.warn('[loadFromSupabase] lineage utilgængelig — bruger linje-koder som navne:', e); return [] as RawLineageContext[]; }),
-      getAll<RawLineageScheme>(() => sb.from('lineage_scheme').select('id,slaegt_id,source_id,kind').order('id'))
+      getAllMedGenforsoeg<RawLineageScheme>('lineage_scheme', () => sb.from('lineage_scheme').select('id,slaegt_id,source_id,kind').order('id'))
         .catch((e) => { console.warn('[loadFromSupabase] lineage_scheme utilgængelig — linjer vises med trykte koder:', e); return [] as RawLineageScheme[]; }),
-      getAll<RawLineageSchemeEntry>(() => sb.from('lineage_scheme_entry').select('id,scheme_id,code,label').order('id'))
+      getAllMedGenforsoeg<RawLineageSchemeEntry>('lineage_scheme_entry', () => sb.from('lineage_scheme_entry').select('id,scheme_id,code,label').order('id'))
         .catch((e) => { console.warn('[loadFromSupabase] lineage_scheme_entry utilgængelig — linjer vises med trykte koder:', e); return [] as RawLineageSchemeEntry[]; }),
-      getAll<RawLineageSchemeEntryLineage>(() => sb.from('lineage_scheme_entry_lineage').select('entry_id,lineage_id,relation_kind').order('entry_id').order('lineage_id').order('relation_kind'))
+      getAllMedGenforsoeg<RawLineageSchemeEntryLineage>('lineage_scheme_entry_lineage', () => sb.from('lineage_scheme_entry_lineage').select('entry_id,lineage_id,relation_kind').order('entry_id').order('lineage_id').order('relation_kind'))
         .catch((e) => { console.warn('[loadFromSupabase] lineage_scheme_entry_lineage utilgængelig — linjer vises med trykte koder:', e); return [] as RawLineageSchemeEntryLineage[]; }),
       // Tolerant: coat_of_arms-tabellen findes måske ikke endnu.
-      getAll<RawArms>(() => sb.from('coat_of_arms').select('id,blasonering,note').order('id')).catch(() => [] as RawArms[]),
-      getAll<Pick<RawRelation, 'subjekt_type' | 'subjekt_id' | 'objekt_type' | 'objekt_id' | 'rolle'>>(() =>
+      getAllMedGenforsoeg<RawArms>('coat_of_arms', () => sb.from('coat_of_arms').select('id,blasonering,note').order('id')).catch(() => [] as RawArms[]),
+      getAllMedGenforsoeg<Pick<RawRelation, 'subjekt_type' | 'subjekt_id' | 'objekt_type' | 'objekt_id' | 'rolle'>>('våbenkoblinger', () =>
         sb.from('relation').select('subjekt_type,subjekt_id,objekt_type,objekt_id,rolle')
           .in('subjekt_type', ['slaegt', 'lineage']).eq('objekt_type', 'coat_of_arms').eq('rolle', 'vaaben').order('id'),
       ).catch((e) => { console.warn('[loadFromSupabase] våbenkoblinger utilgængelige:', e); return null; }),
-      getAll<{ id: number; slug: string }>(() => sb.from('slaegt').select('id,slug').order('id'))
+      getAllMedGenforsoeg<{ id: number; slug: string }>('slægter', () => sb.from('slaegt').select('id,slug').order('id'))
         .catch((e) => { console.warn('[loadFromSupabase] slægter utilgængelige — viser monogram:', e); return []; }),
       // samme_som-kanter (relation + afklaret konklusion) i bidder med genforsøg; en fejl afviser hele load'en
       // (review 37 Y2, spejl af web). Redaktionen (collapse:false) henter dem slet ikke.
       opts?.collapse === false ? Promise.resolve([] as SammeSomKant[]) : hentSammeSomKanter(sb),
       // #541: henvisnings- og fejlpost-markeringer (poster med anden post som mål) til foldning/noter, som web. Hentes også
       // i redaktionens rå id-rum (collapse:false); tolerant — fejler opslaget, vises personerne uden markeringer.
-      getAll<RawPostMarkering>(() => sb.from('relation').select('subjekt_id,objekt_id,rolle').eq('subjekt_type', 'person').eq('objekt_type', 'person').in('rolle', ['henviser_til', 'fejlpost_af']).order('id'))
+      getAllMedGenforsoeg<RawPostMarkering>('postmarkeringer', () => sb.from('relation').select('subjekt_id,objekt_id,rolle').eq('subjekt_type', 'person').eq('objekt_type', 'person').in('rolle', ['henviser_til', 'fejlpost_af']).order('id'))
         .catch((e) => { console.warn('[loadFromSupabase] postmarkeringer utilgængelige — ingen foldning:', e); return [] as RawPostMarkering[]; }),
       // place+fact (den tunge geo-kæde) er UDSKUDT (review 27 P3): de hentes først af loadGeo()
       // nedenfor, ved første kort-brug, ikke ved cold-start. Se loadGeo-closuren for de faktiske
