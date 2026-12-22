@@ -364,11 +364,11 @@ Hver liste udvides med den nye post. Ingen kontrol fjernes eller gøres løsere,
 
 ## Kræver projektejerens ja
 
-Kun punkt 1 og 2 er en afgørelse; 3-5 er til orientering.
+Punkt 2 er afgjort. Punkt 1 afgøres før prod-DDL. 3-5 er til orientering.
 
 1. **To nye funktioner, gæster kan kalde.** Samme oplysninger som i dag, men en ny indgang.
 2. **Første klik fra en personside til stamtræ eller søgning venter** på den fulde model (ca. 2 s på telefon). I dag er den hentet i forvejen, og
-   klikket er straks. Anbefaling: accepter; del C fjerner det for søgning.
+   klikket er straks. **Accepteret af projektejeren 2026-12-23;** del C fjerner det for søgning.
 3. **Har læseren valgt »Det er mig«,** kommer slægtskabslinjen og mærket i sidehovedet lidt efter resten. Pladsen holdes.
 4. **Redaktørens personside venter på rollen,** før den fulde model hentes. I dag begynder hentningen straks. Det koster ét kort opslag ved en direkte
    åbning. Alternativet er at hente hele modellen for alle indloggede og kassere den for medlemmer.
