@@ -21,6 +21,18 @@ var belastet; forholdene er det, der kan bruges:
 
 Svaret er ens for gæst og redaktør. Resten af gæstens tid er synlighed pr. person og JSON.
 
+Med ti gange så mange personer (20.000 personer, 11.620 rækker, samme antal placeringer; median af 3):
+
+| | Regnet forfra | Gemt |
+|---|---|---|
+| Gæst, hele listen | 555 ms | 438 ms |
+| Redaktør, hele listen | 240 ms | 121 ms |
+| Opslag på 8 personer | – | 0,6 ms |
+| Genopbygning uden ændringer | – | 148 ms |
+
+**Tabellen løser altså ikke vækst, så længe hver side henter hele listen:** synlighed pr. person vokser med antallet. Opslaget på en sides egne
+personer er uændret. Væksten løses i trin 4, som tabellen er en forudsætning for.
+
 Prod kan ikke bruges som målestok i millisekunder: samme læsning tog 4,5 til 399 ms med alt i hukommelsen.
 
 ## Valget
@@ -90,4 +102,5 @@ side kun henter sine egne personer. Opslaget på en liste af personer med loft d
 - Personsletning samtidig med en genopbygning i begge rækkefølger: ingen deadlock, ingen efterladt række.
 - En ren biografirettelse sætter intet mærke.
 - Presprøve med flere forbindelser: ingen forældede svar uden mærke; modprøven med omvendt rækkefølge fanges.
-- Kaldet er mindst tre gange billigere i CPU-tid end efter trin 2, i prods størrelse.
+- Hele listen er mindst tre gange billigere i CPU-tid end efter trin 2 i prods størrelse og ikke dyrere med ti gange så mange personer. Opslag på få
+  personer vokser ikke med antallet.
