@@ -1468,7 +1468,7 @@ BEGIN
   PERFORM pg_temp.th_h('red_set_story_kilder', 'mange', format('public.red_set_story_kilder(%s, %L)', v_s,
     '[{"source_id": -55441, "side": "1"}, {"source_id": -55441, "side": "2"}, {"source_id": -55442, "side": "3"}, {"source_id": -55442, "side": "4"}]'));
   PERFORM pg_temp.th_h('red_set_story_status', 'publiceret', format('public.red_set_story_status(%s, %L)', v_s, 'publiceret'));
-  -- Kun en kladde, der aldrig har været publiceret, kan slettes (her uden kilder; med kilder: kaskade_uden_handling).
+  -- Kun en kladde, der aldrig har været publiceret, kan slettes (her uden kilder; med kilder: kaskade_kan_fortrydes).
   v_s := pg_temp.th_h('red_opret_story', 'kladde', format('public.red_opret_story(%L, -55618, %L)', 'person', 'Anden eksempelfortælling'));
   PERFORM pg_temp.th_h('red_slet_story', 'uden kilder', format('public.red_slet_story(%s)', v_s));
 END
@@ -1581,32 +1581,44 @@ BEGIN
 END
 $steder$;
 
--- ---------- kaskade_uden_handling: sletningen skrev også på en fortælling, og sættet kan ikke fortrydes ----------
+-- ---------- kaskade_kan_fortrydes: sletningen skrev også på en fortælling (#784) ----------
 -- Peger en fortælling på den slettede relation, mister den sit link (ON DELETE SET NULL), og slettes en fortælling med kilder,
--- slettes kilderne med (CASCADE). Databasen logger kaskaden efter rækken, der udløste den, så red_fortryd_change_set genskaber
--- den først og standses af fremmednøglen (23503). Sættet må derfor ikke være en handling. Lykkes fortrydelsen en dag, kan story
--- og story_kilde føjes til reglen.
-CREATE FUNCTION pg_temp.th_kaskade(p_hvad text, p_expr text) RETURNS void LANGUAGE plpgsql AS $f$
-DECLARE v_cs bigint; v_fejl text := 'ingen';
+-- slettes kilderne med (CASCADE). Databasen logger kaskaden efter rækken, der udløste den; red_fortryd_change_set genskaber den
+-- derfor lige efter sin forælder. Sættet er en handling, og fortrydelsen giver fortællingerne og kilderne igen, uændrede.
+CREATE FUNCTION pg_temp.th_fortaellinger() RETURNS text LANGUAGE sql AS $f$
+  SELECT concat((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM public.story s), (SELECT jsonb_agg(to_jsonb(k) ORDER BY k.id) FROM public.story_kilde k),
+                (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM public.relation r));
+$f$;
+CREATE FUNCTION pg_temp.th_kaskade(p_handling text, p_expr text) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_cs bigint; v_foer text := pg_temp.th_fortaellinger();
 BEGIN
-  v_cs := (pg_temp.th_kald(p_expr)).cs;
+  PERFORM pg_temp.th_h(p_handling, 'med fortælling', p_expr);
+  SELECT p.cs INTO v_cs FROM th_proeve p WHERE p.handling = p_handling AND p.gren = 'med fortælling';
   IF NOT EXISTS (SELECT 1 FROM public.change_event ce WHERE ce.change_set_id = v_cs AND ce.tabel IN ('story','story_kilde')) THEN
-    RAISE EXCEPTION 'TILLID_HISTORIK kaskade_uden_handling: % rørte ingen fortælling', p_hvad;
+    RAISE EXCEPTION 'TILLID_HISTORIK kaskade_kan_fortrydes: % rørte ingen fortælling', p_handling;
   END IF;
-  PERFORM pg_temp.th_lig(private.historik_handling(v_cs), NULL, 'kaskade_uden_handling ' || p_hvad);
-  BEGIN
-    PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_cs));
-  EXCEPTION WHEN foreign_key_violation THEN v_fejl := SQLSTATE;
-  END;
-  PERFORM pg_temp.th_lig(v_fejl, '23503', 'kaskade_uden_handling (fortrydelsen) ' || p_hvad);
+  -- En nyere ændring på fortællingen afvises stadig. For red_slet_story er fortællingen væk, så der er intet at ændre.
+  IF p_handling <> 'red_slet_story' THEN
+    BEGIN
+      UPDATE public.story s SET tekst = 'Nyere eksempelhistorie' FROM public.change_event ce
+       WHERE ce.change_set_id = v_cs AND ce.tabel = 'story' AND s.id = (ce.row_pk->>'id')::bigint;
+      PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_cs));
+      RAISE EXCEPTION 'TILLID_HISTORIK kaskade_kan_fortrydes: % overskrev en nyere ændring', p_handling USING ERRCODE = 'TH002';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM NOT LIKE 'FEJL: nyere ændring rører story/%' THEN RAISE; END IF;
+    END;
+  END IF;
+  PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_cs));
+  PERFORM pg_temp.th_lig(pg_temp.th_fortaellinger(), v_foer, 'kaskade_kan_fortrydes ' || p_handling);
 END
 $f$;
 DO $kaskade$
-DECLARE v_r bigint;
+DECLARE v_r bigint; v_cs bigint; v_foer text;
 BEGIN
-  INSERT INTO public.story(id, subjekt_type, subjekt_id, tekst, skabt_af) SELECT -g, 'person', -55629, 'Eksempelhistorie', '11000000-0000-0000-0000-00000000ca03' FROM generate_series(55601, 55606) g;
+  INSERT INTO public.story(id, subjekt_type, subjekt_id, tekst, skabt_af) SELECT -g, 'person', -55629, 'Eksempelhistorie', '11000000-0000-0000-0000-00000000ca03' FROM generate_series(55601, 55609) g;
   INSERT INTO public.relation(id, subjekt_type, subjekt_id, objekt_type, objekt_id, rolle) VALUES (-55601, 'person', -55629, 'organisation', -55601, 'medlem'),
-    (-55602, 'person', -55629, 'media', -55461, 'afbildet'), (-55603, 'lineage', -55472, 'coat_of_arms', -55601, 'vaaben');
+    (-55602, 'person', -55629, 'media', -55461, 'afbildet'), (-55603, 'lineage', -55472, 'coat_of_arms', -55601, 'vaaben'),
+    (-55607, 'person', -55629, 'organisation', -55601, 'stifter');
   UPDATE public.story SET relation_id = id WHERE id BETWEEN -55603 AND -55601;
   PERFORM pg_temp.th_kaskade('red_slet_relation', 'public.red_slet_relation(-55601)');
   PERFORM pg_temp.th_kaskade('red_slet_medierelation_uden_evidens', 'public.red_slet_medierelation_uden_evidens(-55602)');
@@ -1614,11 +1626,32 @@ BEGIN
   v_r := (pg_temp.th_kald('public.red_samme_som(-55616, -55617)')).svar::bigint;
   UPDATE public.story SET relation_id = v_r WHERE id = -55604;
   PERFORM pg_temp.th_kaskade('red_fjern_samme_som', format('public.red_fjern_samme_som(%s)', v_r));
+  PERFORM pg_temp.th_som(format('SELECT public.red_fjern_samme_som(%s)', v_r));
   v_r := (pg_temp.th_kald('public.red_ikke_samme_som(-55616, -55617)')).svar::bigint;
   UPDATE public.story SET relation_id = v_r WHERE id = -55605;
   PERFORM pg_temp.th_kaskade('red_fjern_ikke_samme_som', format('public.red_fjern_ikke_samme_som(%s)', v_r));
-  INSERT INTO public.story_kilde(story_id, source_id) VALUES (-55606, -55441);
+  INSERT INTO public.story_kilde(story_id, source_id) VALUES (-55606, -55441), (-55606, -55442);
   PERFORM pg_temp.th_kaskade('red_slet_story', 'public.red_slet_story(-55606)');
+
+  -- Samme fortælling rørt før, under og efter kaskaden, og to forældre slettet i én sætning: hver rækkes egne hændelser
+  -- fortrydes stadig baglæns.
+  INSERT INTO public.fact(id, subjekt_type, subjekt_id, faktatype, sted_id) VALUES (-55691, 'person', -55629, 'fødsel', -55431), (-55692, 'person', -55629, 'død', -55431);
+  INSERT INTO public.place_navneform(id, place_id, navneform, oprindelse) VALUES (-55691, -55431, 'Eksempelkaskaden', 'redaktion');
+  INSERT INTO public.fact_stedform(fact_id, navneform_id) VALUES (-55691, -55691);
+  UPDATE public.story SET relation_id = -55607, fact_id = -55691 WHERE id = -55607;
+  UPDATE public.story SET fact_id = -55692 WHERE id = -55608;
+  v_foer := pg_temp.th_fortaellinger() || (SELECT jsonb_agg(to_jsonb(f) ORDER BY f.id)::text FROM public.fact f) || (SELECT jsonb_agg(to_jsonb(f) ORDER BY f.fact_id)::text FROM public.fact_stedform f);
+  v_cs := pg_temp.th_syntetisk('eksempel', $q$
+    UPDATE public.story SET tekst = 'Rettet før' WHERE id = -55607;
+    DELETE FROM public.relation WHERE id = -55607;
+    UPDATE public.story SET tekst = 'Rettet imellem' WHERE id = -55607;
+    DELETE FROM public.fact WHERE id IN (-55691, -55692);
+    UPDATE public.story SET tekst = 'Rettet efter' WHERE id = -55607$q$);
+  PERFORM pg_temp.th_lig((SELECT string_agg(ce.tabel || ':' || ce.op, ' ' ORDER BY (ce.tabel || ':' || ce.op) COLLATE "C") FROM public.change_event ce WHERE ce.change_set_id = v_cs),
+    'fact:DELETE fact:DELETE fact_stedform:DELETE relation:DELETE story:UPDATE story:UPDATE story:UPDATE story:UPDATE story:UPDATE story:UPDATE', 'kaskade_kan_fortrydes (hændelserne)');
+  PERFORM pg_temp.th_som(format('SELECT public.red_fortryd_change_set(%s)', v_cs));
+  PERFORM pg_temp.th_lig(pg_temp.th_fortaellinger() || (SELECT jsonb_agg(to_jsonb(f) ORDER BY f.id)::text FROM public.fact f) || (SELECT jsonb_agg(to_jsonb(f) ORDER BY f.fact_id)::text FROM public.fact_stedform f),
+    v_foer, 'kaskade_kan_fortrydes (blandet sæt)');
 END
 $kaskade$;
 

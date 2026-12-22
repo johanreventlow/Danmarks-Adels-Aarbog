@@ -13051,6 +13051,7 @@ DECLARE
   v_div int := 0; pid bigint; v_forventet jsonb; v_contract_version integer; v_lock record; v_pin_maal record;
   v_cur_cmp jsonb; v_forv_cmp jsonb;
   v_ref_kandidater jsonb; v_ref_rows jsonb := '{}'; v_ref_row record; v_ref_foer jsonb; v_sted record; v_ref_tabel record;
+  v_kaskade jsonb;
 BEGIN
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('daa-narrative-record-contract',0));
   v_contract_version:=public.narrative_record_contract_version();
@@ -13250,8 +13251,32 @@ BEGIN
     v_ref_rows := v_ref_rows || v_ref_foer;
   END LOOP;
 
-  -- inverse-apply i OMVENDT seq-orden, alt i denne ene transaktion
-  FOR ev IN SELECT * FROM change_event WHERE change_set_id=p_change_set_id ORDER BY seq DESC LOOP
+  -- #784: databasens egne kaskader (ON DELETE CASCADE/SET NULL) logges efter sletningen, der udløste dem. I ren omvendt orden
+  -- ville barnet derfor blive genskabt før sin forælder og standse på fremmednøglen (23503). v_kaskade = hændelsens id → seq
+  -- for forælderens sletning, når barnet mistede henvisningen EFTER, at forælderen blev slettet i sættet; det kan kun en
+  -- kaskade gøre. Listen er fremmednøglerne mellem loggede tabeller; verify-enheden fortryd-kaskade holder den op mod
+  -- kataloget. haendelse.narrative_id er ikke med: kolonnen logges ikke. Vinduet sorterer én gang (lineært nok, jf. #694).
+  WITH fk(barn, kol, foraelder) AS (VALUES
+    ('story_kilde','story_id','story'), ('story','relation_id','relation'), ('story','fact_id','fact'),
+    ('story','haendelse_id','haendelse'), ('story','historical_event_id','historical_event'),
+    ('fact_stedform','fact_id','fact')
+  ), h AS (
+    SELECT ce.tabel AS foraelder, ce.row_pk->>'id' AS fid, ce.seq, NULL::bigint AS barn_ev
+      FROM change_event ce
+     WHERE ce.change_set_id=p_change_set_id AND ce.op='DELETE' AND ce.tabel IN (SELECT fk.foraelder FROM fk)
+    UNION ALL
+    SELECT fk.foraelder, ce.foer->>fk.kol, ce.seq, ce.id
+      FROM change_event ce JOIN fk ON fk.barn=ce.tabel
+     WHERE ce.change_set_id=p_change_set_id AND ce.foer->>fk.kol IS NOT NULL AND ce.efter->>fk.kol IS NULL
+  ), v AS (
+    SELECT h.barn_ev, max(h.seq) FILTER (WHERE h.barn_ev IS NULL) OVER (PARTITION BY h.foraelder, h.fid ORDER BY h.seq) AS slettet FROM h
+  )
+  SELECT coalesce(jsonb_object_agg(k.barn_ev, k.slettet), '{}') INTO v_kaskade
+    FROM (SELECT v.barn_ev, max(v.slettet) AS slettet FROM v WHERE v.barn_ev IS NOT NULL AND v.slettet IS NOT NULL GROUP BY v.barn_ev) k;
+
+  -- inverse-apply i OMVENDT seq-orden, alt i denne ene transaktion; en kaskade tages lige efter sin forælder (#784)
+  FOR ev IN SELECT * FROM change_event WHERE change_set_id=p_change_set_id
+             ORDER BY coalesce((v_kaskade->>id::text)::int, seq) DESC, v_kaskade ? id::text, seq DESC LOOP
     -- Gamle navneformsnapshots mangler markøren og repræsenterer bogens umarkerede tilstand.
     -- Supplér både til sammenligning og restore. En manglende række (SQL-NULL) bevares.
     IF ev.tabel = 'place_navneform' THEN
@@ -14282,9 +14307,8 @@ REVOKE ALL ON FUNCTION private.historik_linjer_for(bigint[],text,bigint) FROM PU
 -- række (lavest prioritet) med sættets operation, hvor alle sættets hændelser ligger i tabeller, hvor kraever (»tabel:OP«) er
 -- blandt dem, og hvor hovedtabel højst er rørt maks gange (NULL = intet loft, kun publicering af personer og udgaver).
 -- tabeller er præcis de loggede tabeller, skriveren kan røre (testen måler dem med rigtige kald), så et sæt, der også rummer
--- andet, ikke er en handling og ikke kan tilbydes som én fortrydelse. Undtagelsen er story og story_kilde ved sletning af en
--- relation eller en fortælling: databasens kaskade (ON DELETE SET NULL/CASCADE) logges efter rækken, der udløste den, og sådan
--- et sæt kan red_fortryd_change_set ikke genskabe (23503). Det er derfor ikke en handling. En slettet relativ henvisning
+-- andet, ikke er en handling og ikke kan tilbydes som én fortrydelse. Ved sletning af en relation eller en fortælling hører
+-- story og story_kilde med: databasens kaskade (ON DELETE SET NULL/CASCADE) skriver på dem (#784). En slettet relativ henvisning
 -- (»sammesteds«) står som relativ_henvisning og ikke som place: kun flytning af fakta og red_slet_sted sletter dem.
 -- Loftet skiller én brugerhandling fra en ceremoni, der kalder samme skriver mange gange i ét sæt (begin_change_set genbruger
 -- transaktionens sæt; prod har 614 personers køn i ét sæt). maks er det, ét kald højst kan røre. hovedtabel er en tabel (dens
@@ -14337,7 +14361,7 @@ BEGIN
     -- relationer og ejerforhold
     ('red_relation', ARRAY['relation'], 'relation', 1),
     ('red_tilfoej_relation', ARRAY['relation'], 'relation', 1),
-    ('red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
+    ('red_slet_relation', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation', 1),
     ('red_tilfoej_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     ('red_kopier_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
     ('red_ret_ejerforhold', ARRAY['relation','assertion','citation','conclusion'], 'relation', 1),
@@ -14364,18 +14388,18 @@ BEGIN
     -- samme person
     ('red_samme_som', ARRAY['relation','assertion','conclusion'], 'relation', 1),
     ('red_ikke_samme_som', ARRAY['relation','assertion','conclusion'], 'relation', 1),
-    ('red_fjern_samme_som', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
-    ('red_fjern_ikke_samme_som', ARRAY['relation','assertion','citation','conclusion','note'], 'relation', 1),
+    ('red_fjern_samme_som', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation', 1),
+    ('red_fjern_ikke_samme_som', ARRAY['relation','assertion','citation','conclusion','note','story'], 'relation', 1),
     -- fortællinger og tekst
     ('red_opret_story', ARRAY['story'], 'story', 1),
     ('red_rediger_story', ARRAY['story'], 'story', 1),
-    ('red_slet_story', ARRAY['story'], 'story', 1),
+    ('red_slet_story', ARRAY['story','story_kilde'], 'story', 1),
     ('red_set_story_status', ARRAY['story'], 'story', 1),
     ('red_set_story_kilder', ARRAY['story_kilde'], 'story_kilde.story', 1),
     ('red_upsert_narrativ', ARRAY['narrative'], 'narrative', 1),
     -- billeder og våben
     ('red_saet_portraet', ARRAY['relation'], 'relation.subjekt', 1),
-    ('red_saet_vaaben', ARRAY['relation'], 'relation.subjekt', 1),
+    ('red_saet_vaaben', ARRAY['relation','story'], 'relation.subjekt', 1),
     ('red_saet_vaabenmaerke', ARRAY['relation'], 'relation.objekt', 1),
     ('red_opdater_media', ARRAY['media'], 'media', 1),
     ('red_fjern_media', ARRAY['media'], 'media', 1),
@@ -14384,7 +14408,7 @@ BEGIN
     ('red_upload_media', ARRAY['media','relation'], 'media', 1),
     ('red_bekraeft_media_upload', ARRAY['media'], 'media', 1),
     ('red_udrens_media', ARRAY['media'], 'media', 1),
-    ('red_slet_medierelation_uden_evidens', ARRAY['relation'], 'relation', 1),
+    ('red_slet_medierelation_uden_evidens', ARRAY['relation','story'], 'relation', 1),
     -- publicering af personer
     ('red_publicer_personer', ARRAY['person'], NULL, NULL),
     ('red_publicer_udgave', ARRAY['person'], NULL, NULL)
