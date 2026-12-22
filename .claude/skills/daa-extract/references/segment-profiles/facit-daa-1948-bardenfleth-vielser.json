@@ -1,0 +1,24 @@
+{
+ "poster_med_vielse": 47,
+ "vielser": 53,
+ "flere_vielser": [
+  "A.3.I.5",
+  "A.3.II.2",
+  "B.4.-.2",
+  "B.7.I.4",
+  "B.7.I.9",
+  "B.8.III.1"
+ ],
+ "status": {
+  "doed_i_bogen": 35,
+  "foedt_senest_graense": 10,
+  "foraelderens_levetid": 2,
+  "hovedpersonens_levetid": 3,
+  "voksen_ved_vielsen": 3
+ },
+ "seneste_foedselsaar": 1902,
+ "uafsluttede_parenteser": [
+  "B.8.II.1"
+ ],
+ "ulaeste": []
+}
