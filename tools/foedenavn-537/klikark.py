@@ -26,7 +26,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from regel import KLIK_GRUPPER, REGEL_GRUPPER, fornavne_af, klassificer, slut_for  # noqa: E402
+from regel import KLIK_GRUPPER, REGEL_GRUPPER, fornavne_af, fornavne_foran, klassificer, slut_for  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 STIKPROEVE = 40
@@ -35,8 +35,8 @@ STIKPROEVE = 40
 def byg(data: dict, stikproeve: int = STIKPROEVE, seed: int = 537) -> tuple[dict, list[dict]]:
     """(regel-fil, arkets rækker). Rækkerne: stikprøven af reglens resultater først, så klik-grupperne."""
     kandidater = data["kandidater"]
-    # Fornavne i basen: født i slægtens navne + første ord i alle kandidaters navne (altid et fornavn).
-    fornavne = fornavne_af(data.get("fornavne_navne", []) + [k["navn"].split()[0] for k in kandidater if k["navn"].split()])
+    # Fornavne i basen: født i slægtens navne + ordene foran efternavnet i alle kandidaters navne.
+    fornavne = fornavne_af(data.get("fornavne_navne", [])).union(*(fornavne_foran(k["navn"]) for k in kandidater))
     regel: dict[str, str] = {}
     optaelling: Counter[str] = Counter()
     regel_raekker, klik_raekker = [], []
@@ -44,7 +44,8 @@ def byg(data: dict, stikproeve: int = STIKPROEVE, seed: int = 537) -> tuple[dict
         u = klassificer(k["navn"], fornavne)
         optaelling[u.gruppe] += 1
         raekke = {"id": str(k["person_id"]), "ord": list(u.ord), "gruppe": u.gruppe, "start": u.start,
-                  "slut": slut_for(u.ord), "levende": bool(k.get("levende"))}
+                  "slut": slut_for(u.ord), "levende": bool(k.get("levende")),
+                  "privat": bool(k.get("privat"))}
         if u.gruppe in REGEL_GRUPPER:
             regel[raekke["id"]] = u.foedenavn
             regel_raekker.append(raekke)
@@ -91,7 +92,7 @@ function vis() {
     const d = document.createElement('div'); d.className = 'r' + (r.id in svar ? ' ok' : '');
     if (r.id in svar) n++;
     const g = document.createElement('span'); g.className = 'g';
-    g.textContent = (r.stikproeve ? 'stikprøve · ' : '') + r.gruppe + (r.levende ? ' · levende' : '');
+    g.textContent = (r.stikproeve ? 'stikprøve · ' : '') + r.gruppe + (r.levende ? ' · levende' : '') + (r.privat ? ' · privat' : '');
     d.append(g);
     r.ord.forEach((w, i) => {
       const valgt = r.id in svar ? svar[r.id] : r.start; // forslaget vises, men tæller først som afgjort ved klik
@@ -130,11 +131,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--input", required=True, type=Path)
     ap.add_argument("--ud", required=True, type=Path, help="mappe UDEN FOR repo'et")
     a = ap.parse_args(argv)
-    ud = a.ud.expanduser().resolve()
-    if ud == REPO or REPO in ud.parents:
-        print("--ud må ikke ligge i repo'et (arket rummer navne på levende)", file=sys.stderr)
-        return 2
-    regel, raekker = byg(json.loads(a.input.expanduser().read_text(encoding="utf-8")))
+    ud, inp = a.ud.expanduser().resolve(), a.input.expanduser().resolve()
+    for navn, sti in (("--ud", ud), ("--input", inp)):
+        if sti == REPO or REPO in sti.parents:
+            print(f"{navn} må ikke ligge i repo'et (filerne rummer navne på levende)", file=sys.stderr)
+            return 2
+    regel, raekker = byg(json.loads(inp.read_text(encoding="utf-8")))
     ud.mkdir(parents=True, exist_ok=True)
     (ud / "537-regel.json").write_text(json.dumps(regel, ensure_ascii=False, indent=1), encoding="utf-8")
     (ud / "537-klikark.html").write_text(html_ark(raekker), encoding="utf-8")

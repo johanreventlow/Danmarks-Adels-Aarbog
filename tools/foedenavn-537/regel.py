@@ -7,11 +7,14 @@ Ren funktion uden database og uden I/O. Grupperne følger målingen i issue #537
 * ``to_ord_fornavn``  to ord, sidste ord bruges også som fornavn → klik-arket.
 * ``flere_ord``       tre ord eller flere uden partikel → klik-arket.
 * ``til_gods``        »til <gods>« i navnet → klik-arket (godset er aldrig en del af navnet, decisions 2026-10-03).
-* ``komma`` · ``titelord`` · ``tegn`` (parentes/punktum) · ``partikel_foerst`` → klik-arket.
+* ``komma`` · ``titelord`` · ``tegn`` (andet end bogstaver, bindestreg og apostrof; »NN«; usædvanligt mellemrum) ·
+  ``mellemord`` (»født«, »gift«, »kaldet« …) · ``partikel_foerst`` → klik-arket.
 * ``et_ord``          kun ét ord → intet at udskille.
 
 Kun ``partikel`` og ``to_ord`` giver et fødenavn; resten afgøres af projektejeren i klik-arket.
-Fødenavnet er altid en hale af navnet (hele ord), så personsidens deling (#539) kan vise det.
+Reglens fødenavn er altid en hale af navnet (hele ord), så personsidens deling (#539) kan vise det. Et svar fra
+klik-arket kan være afskåret før »til« eller efter et komma (``slut_for``); så er det ingen hale, og personsiden viser
+»Navn: <hele navnet>« og fødenavnet i sin egen række.
 """
 from __future__ import annotations
 
@@ -19,7 +22,7 @@ import re
 from dataclasses import dataclass
 
 REGEL_GRUPPER = ("partikel", "to_ord")
-KLIK_GRUPPER = ("komma", "titelord", "tegn", "til_gods", "partikel_foerst", "to_ord_fornavn", "flere_ord")
+KLIK_GRUPPER = ("komma", "titelord", "tegn", "mellemord", "til_gods", "partikel_foerst", "to_ord_fornavn", "flere_ord")
 
 # Som PARTIKLER i packages/core/src/slaegtsnavn.ts, men uden »til«, der har sin egen gruppe.
 PARTIKLER = frozenset({"von", "van", "de", "du", "da", "di", "af", "zu", "zum", "vom", "der", "la", "le"})
@@ -29,6 +32,11 @@ TITELORD = frozenset({
     "friherreinde", "rigsgreve", "rigsgrevinde", "rigsfriherre", "fürst", "fürstin", "hertug", "hertuginde", "prins",
     "prinsesse",
 })
+
+# Ord, der fortæller noget om navnet i stedet for at være en del af det (»Anna von Hesse født Berg«).
+MELLEMORD = frozenset({"født", "gift", "kaldet", "f", "g", "ugift", "enke", "egl", "eller"})
+# Et ord af bogstaver, evt. med bindestreg eller apostrof inde i (»Hansen-Berg«, »O'Neill«).
+_ORD = re.compile(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*")
 
 
 @dataclass(frozen=True)
@@ -59,6 +67,13 @@ def fornavne_af(navne: list[str]) -> frozenset[str]:
     return frozenset(w.lower() for n in navne for w in ord_i(n))
 
 
+def fornavne_foran(navn: str) -> frozenset[str]:
+    """Ordene foran efternavnet i en kandidats navn: alle før første partikel, ellers alle før sidste ord."""
+    smaa = [w.lower() for w in ord_i(navn)]
+    i = next((j for j, w in enumerate(smaa) if w in PARTIKLER), max(len(smaa) - 1, 1))
+    return frozenset(smaa[:i])
+
+
 def klassificer(navn: str, fornavne: frozenset[str]) -> Udfald:
     """Gruppe og evt. fødenavn for ét navn. `fornavne`: ord, der bruges som fornavn i basen (små bogstaver)."""
     ord_ = ord_i(navn)
@@ -71,8 +86,10 @@ def klassificer(navn: str, fornavne: frozenset[str]) -> Udfald:
         return Udfald("komma", ord_)
     if any(w.strip(".()[]") in TITELORD for w in smaa):
         return Udfald("titelord", ord_)
-    if re.search(r"[()\[\].]", navn):
+    if any(not _ORD.fullmatch(w) or w == "NN" for w in ord_):
         return Udfald("tegn", ord_)
+    if any(w in MELLEMORD for w in smaa):
+        return Udfald("mellemord", ord_)
     if "til" in smaa:
         return Udfald("til_gods", ord_)
     if smaa[0] in PARTIKLER:
