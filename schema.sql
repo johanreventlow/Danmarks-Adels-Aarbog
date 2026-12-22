@@ -29719,15 +29719,21 @@ BEGIN
     -- Navne, som de står: et tidligere navn eller et giftenavn kan have et andet slægtsnavn end linjens. Er sidste ord en andens fornavn,
     -- er navnet nok kun fornavne; det søges så kun, når der ikke er et slægtsnavn fra linjen. Altid et muligt fund.
     SELECT n.navn FROM rene n CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM public.person a
-        WHERE lower(split_part(a.visning_navn, ' ', 1)) = lower(split_part(n.navn, ' ', -1))) AS kun_fornavne) x
+        WHERE lower(split_part(a.visning_navn, ' ', 1)) = lower(split_part(n.navn, ' ', -1))
+          AND (a.visning_navn LIKE '% %' OR a.visning_efternavn IS NOT NULL)) AS kun_fornavne) x
      WHERE n.slags = 'navn' AND n.navn LIKE '% %' AND CASE WHEN x.kun_fornavne THEN NOT EXISTS (SELECT 1 FROM linje)
        ELSE NOT EXISTS (SELECT 1 FROM public.person p WHERE p.id = p_person_id
          AND btrim(regexp_replace(coalesce(p.visning_fuldt_navn, p.visning_navn), '\s+', ' ', 'g')) = n.navn) END
   ), kort AS (
-    SELECT split_part(fornavne, ' ', 1) || ' ' || efternavn AS navn FROM alle
-    UNION SELECT split_part(fornavne, ' ', 1) || ' ' || split_part(efternavn, ' ', -1) FROM alle
-    UNION SELECT navn FROM som_staar
-  ), fuld AS (SELECT DISTINCT fornavne || ' ' || efternavn AS navn FROM alle EXCEPT SELECT navn FROM som_staar)
+    -- Første fornavn + hver slutning af navnet. Så er slægtsnavnet med, uanset hvor mange ord det er på (»von …«).
+    SELECT o.ord[1] || ' ' || array_to_string(o.ord[k:], ' ') AS navn
+      FROM (SELECT string_to_array(fornavne || ' ' || efternavn, ' ') AS ord FROM alle UNION SELECT string_to_array(navn, ' ') FROM som_staar) o
+      CROSS JOIN LATERAL generate_series(2, cardinality(o.ord)) k
+  ), fuld AS (
+    -- Kun det nuværende fulde navn er et sikkert fund.
+    SELECT btrim(regexp_replace(coalesce(p.visning_fuldt_navn, p.visning_navn), '\s+', ' ', 'g')) AS navn FROM public.person p WHERE p.id = p_person_id
+    INTERSECT SELECT fornavne || ' ' || efternavn FROM alle
+    EXCEPT SELECT navn FROM som_staar)
   SELECT ARRAY(SELECT navn FROM fuld ORDER BY navn COLLATE "C"),
          ARRAY(SELECT navn FROM kort EXCEPT SELECT navn FROM fuld ORDER BY 1) INTO v_fulde, v_korte;
   v_navne := v_fulde || v_korte;

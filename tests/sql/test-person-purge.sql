@@ -5532,6 +5532,10 @@ BEGIN
   PERFORM pg_temp.nl_assert(pg_temp.nl_fund(v,'story','tekst','Kasper Logsen')=1,'et tidligere navn, der kun står i loggen');
   PERFORM pg_temp.nl_assert((SELECT f->>'match'='fuldt' AND (f->>'seneste')::timestamptz='2031-02-03 12:00+00' AND f->>'antal'='2'
     FROM jsonb_array_elements(v->'fund') f WHERE f->'pk'->>'id'='990000785'),'fuldt fund med den seneste dato');
+  -- Kun det nuværende fulde navn er et sikkert fund; et tidligere navn med linjens slægtsnavn er et muligt.
+  PERFORM public.red_opret_story('person',v_a,'Kendte Kasper Logsen Prøveslægt.',p_titel=>'M');
+  PERFORM pg_temp.nl_assert((SELECT count(*)=1 AND bool_and(f->>'match'='kort') FROM jsonb_array_elements(public.red_person_navn_i_log(v_b)->'fund') f
+    WHERE strpos(f->>'uddrag','Kasper Logsen Prøveslægt')>0 AND f->>'felt'='tekst'),'tidligere navn med linjens slægtsnavn');
   -- Ejefald er kun »s«: »Prøveslægte« er et andet navn.
   PERFORM public.red_opret_story('person',v_a,'Mødte Conrad Prøveslægte.',p_titel=>'H');
   PERFORM pg_temp.nl_assert(pg_temp.nl_fund(public.red_person_navn_i_log(v_b),'story','tekst','Prøveslægte.')=0,'et andet bogstav end s er et andet navn');
@@ -5547,6 +5551,12 @@ BEGIN
   UPDATE public.person SET visning_efternavn='Prøveslægt',visning_fuldt_navn='Conrad Prøveslægt' WHERE id=v_b;
   v:=public.red_person_navn_i_log(v_b);
   PERFORM pg_temp.nl_assert(v->'navne'='["Conrad Prøveslægt"]' AND pg_temp.nl_fund(v,'story','tekst','Enke efter Conrad Prøveslægt')=1,'ét fornavn + slægtsnavn');
+  -- Første fornavn + et slægtsnavn på flere ord (v_c hedder »Berta Cilia von Prøvegren« ovenfor).
+  PERFORM public.red_opret_story('person',v_a,'Enke efter Berta von Prøvegren.',p_titel=>'L');
+  PERFORM pg_temp.nl_assert(pg_temp.nl_fund(public.red_person_navn_i_log(v_c),'story','tekst','Enke efter Berta von Prøvegren')=1,'første fornavn + von + slægtsnavn');
+  -- En profil, der kun består af et slægtsnavn, gør ikke navnet til et fornavn.
+  INSERT INTO public.person(koen) VALUES ('ukendt') RETURNING id INTO v_c;
+  PERFORM public.red_opret_fakta('person',v_c,'navn','Andetnavn');
   -- Født i linjen, men med et andet efternavn i bogens navn: navnet søges også, som det står.
   INSERT INTO public.person(koen) VALUES ('ukendt') RETURNING id INTO v_c;
   PERFORM public.red_opret_fakta('person',v_c,'navn','Dagny Elna Andetnavn');
